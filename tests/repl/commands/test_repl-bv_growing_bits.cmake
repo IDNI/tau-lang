@@ -73,3 +73,17 @@ add_repl_test(bv_growing_bits-left_by_cvc5_narrow_control
 	FLAGS --memory-limit 300
 	FAIL_REGEX "%1: F|limit reached|undecided|${_bits_fail}"
 	TIMEOUT 60 REQUIRES bv)
+
+# A model of a question with quantifier alternation is found on the bits
+# too (bv_model_on_bits), one bit at a time. The first step of this game
+# asks for an o[0] from which every i[1] has an answer o[1]: cvc5 alone took
+# about 60 s for it over two bits, where the bits decide each question at
+# once. The sat self-check runs the strategy and reads every clause on its
+# trace, so a wrong model fails the case (an internal_error), as does the
+# bitvector time limit.
+add_repl_test(bv_growing_bits-model_with_alternation
+	"sat always ([t > 0] -> ((i9[t]:bv[2] * (o9[t-1]:bv[2] | o9[t]:bv[2])) < ((o9[t-1]:bv[2] & i9[t]:bv[2]) ^ {3}:bv[2])))"
+	"%1: T[\r\n]" NO_TRACE
+	FLAGS --time-limit 60 --bv-solve-timeout 10
+	FAIL_REGEX "%1: F|limit reached|undecided|contradict|${_bits_fail}"
+	TIMEOUT 120 REQUIRES bv)

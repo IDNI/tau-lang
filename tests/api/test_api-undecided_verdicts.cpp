@@ -512,7 +512,7 @@ TEST_SUITE("canonical reduction of a tau constant that does not normalize") {
 				tau::build_wff_or(tau::build_wff_or(x0, y0), bad) }) {
 			auto r = simplify_using_equality<node_t>(fm);
 			CHECK(!r.has_value());
-			CHECK(report_has_code(r.report(), code::runtime_error));
+			CHECK(report_has_code(r.report(), code::type_error));
 			CHECK(!report_has_code(r.report(), code::internal_error));
 		}
 	}
@@ -680,7 +680,7 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 	// unsat with that part's errors beside it.
 	TEST_CASE("a refuting part decides the clause after an undecided part") {
 		auto i = tau_api::get_interpreter(
-			"(fex x (x + o16[t]:bv[4])) = 0 && i16[t]:sbf = 0.");
+			"always ((fex x (x + o16[t]:bv[4])) = 0 && i16[t]:sbf = 0).");
 		CHECK(!i.has_value());
 		CHECK(report_fails_only_with(i.report(), code::unsat));
 	}
@@ -688,7 +688,7 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 	// control: with `o13` and `i13` the refuting part comes first
 	TEST_CASE("a refuting part decides the clause before an undecided part") {
 		auto i = tau_api::get_interpreter(
-			"(fex x (x + o13[t]:bv[4])) = 0 && i13[t]:sbf = 0.");
+			"always ((fex x (x + o13[t]:bv[4])) = 0 && i13[t]:sbf = 0).");
 		CHECK(!i.has_value());
 		CHECK(report_fails_only_with(i.report(), code::unsat));
 	}
@@ -699,7 +699,7 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 	// control: a refuted specification is unsat, and unsat alone
 	TEST_CASE("a refuted specification is unsat") {
 		auto i = tau_api::get_interpreter(
-			"([t > 0] -> o31[t]:sbf != o31[t-1]:sbf) && o31[t]:sbf = i31[t]:sbf.");
+			"always (([t > 0] -> o31[t]:sbf != o31[t-1]:sbf) && o31[t]:sbf = i31[t]:sbf).");
 		CHECK(!i.has_value());
 		CHECK(report_fails_only_with(i.report(), code::unsat));
 	}

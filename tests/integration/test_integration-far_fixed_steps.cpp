@@ -160,6 +160,9 @@ TEST_SUITE("far fixed steps: closed forms") {
 	TEST_CASE("far parity and lookback 3 take the walk") {
 		struct row { const char* spec; bool sat; };
 		const row rows[] = {
+			// The lookback covers the interval up to the guard.
+			// No periodic stretch is long enough to jump.
+			{ "always ([t > 49] -> o1[t]:sbf = o1[t-40]:sbf).", true },
 			{ "always (o1[0]:sbf = 0 && o1[t]:sbf = o1[t-1]:sbf' && "
 				"([t = 100001] -> o1[t]:sbf = 0)).", false },
 			{ "always (o1[0]:sbf = 0 && o1[t]:sbf = o1[t-1]:sbf' && "

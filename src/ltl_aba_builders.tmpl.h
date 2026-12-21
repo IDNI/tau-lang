@@ -21,7 +21,8 @@ inline std::string step_guard_driver(const std::string& g, int_t k) {
 	const size_t n = static_cast<size_t>(k);
 	const std::string low = "!" + g + " & X(";
 	std::string out = "(";
-	out.reserve(low.size() * n + g.size() + 2 * n + 8);
+	// Grow the text as the loop runs. Reserving the entire user-supplied
+	// distance can exhaust address space before the first limit check.
 	for (size_t i = 0; i < n; ++i) {
 		poll_limits();
 		out += low;
@@ -1058,6 +1059,25 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	};
 	// over finite traces a safety formula is a game too: the system may
 	// end the trace at any step
+	// `ltl-safety-route game`: the game decides a safety formula first, and
+	// the Tau fixpoints below only what it leaves open (a part without
+	// streams the skeleton has no proposition for). Each decides
+	// realizability, so they agree where both decide. A limit that stopped
+	// the game is the answer, as it would stop the fixpoints too.
+	if (fixpoints && ltl_safety_by_game() && !ltl_finite_decision
+		&& !realizability_has_game_operators<node>(fm))
+	{
+		auto game = decide_ltl_aba_realizable<node>(fm, start_time,
+			output, split, false);
+		if (game.has_value() || !time_budget_exhausted().empty()) {
+			auto verdict = r.merge_take(std::move(game));
+			if (!verdict) return r;
+			return r.with_value(*verdict);
+		}
+		append_rejected_candidate(r, "ltl-safety-route game: the game "
+			"gave no verdict; the Tau fixpoints decide the safety formula",
+			TAU_TO_STR(fm), std::move(game).report());
+	}
 	if (fixpoints && !ltl_finite_decision
 		&& !realizability_has_game_operators<node>(fm) && no_bool_combs()) {
 		LOG_DEBUG << "Safety formula (no full-LTL operator, no Boolean "
@@ -2731,7 +2751,20 @@ ltl_strategy_as_safety_formula(tref fm,
 		} else on_data(false, true);
 		return data_strategy && (*data_strategy || data_unrealizable);
 	};
-	if (on_data_shared(false) || (!share_stopped && on_data_shared(true))) {
+	// Over independent propositions the abstraction is exact
+	// (abstraction_is_exact), as the realizability check reads it: its
+	// strategy plays on the data as it is, and the data game, whose regions
+	// grow with every atom, is not asked first. A disjunction of five
+	// `a_k && G b_k` under G took no time to decide and minutes to run.
+	// Where ltlsynt gives no strategy, the game is played as below. The
+	// candidate of a revision (ltl_revision_planned) asks the data game
+	// first: its plan is printed, and revised later, as the specification
+	// that game plays, not as one ltlsynt strategy.
+	const bool exact = data_strategy && !ltl_revision_planned
+		&& abstraction_is_exact<node>(game_source, r);
+	if (!exact && (on_data_shared(false)
+		|| (!share_stopped && on_data_shared(true))))
+	{
 		LOG_DEBUG << "The data game gives the strategy to execute";
 		return nothing();
 	}
@@ -2742,7 +2775,29 @@ ltl_strategy_as_safety_formula(tref fm,
 		LOG_DEBUG << "The data game shows no strategy exists";
 		return nothing();
 	}
-	TAU_TRY_VOID(synthesize_abstraction<node>(abstraction));
+	if (exact) {
+		// ltlsynt gives no strategy (none that ltl-verify-strategy
+		// accepts, say): the data game is played before the error is the
+		// answer
+		auto synthesized = synthesize_abstraction<node>(abstraction);
+		if (!synthesized.has_value()) {
+			// the game stopped at its share of a limit plays again on all
+			// that is left, as where the abstraction gives no strategy
+			const bool game_plays = on_data_shared(false)
+				|| (!share_stopped && on_data_shared(true))
+				|| (!data_unrealizable && replayed());
+			if (game_plays || data_unrealizable) {
+				report tried = std::move(synthesized).report();
+				hide_superseded_unknowns(tried);
+				rejected("ltlsynt gave no strategy to play over the "
+					"exact abstraction", std::move(tried));
+				return nothing();
+			}
+			TAU_TRY_VOID(std::move(synthesized));
+		}
+		// counted where ltlsynt's strategy is the one to play
+		count_ltl_route("exact abstraction");
+	} else TAU_TRY_VOID(synthesize_abstraction<node>(abstraction));
 	if (!*abstraction.solved) {
 		LOG_DEBUG << "The abstraction has no winning strategy";
 		// with no game skeleton the abstraction's loss is the verdict,
@@ -2761,7 +2816,7 @@ ltl_strategy_as_safety_formula(tref fm,
 	// ltl_abstraction_decided shows a verdict of realizable. A formula
 	// with no game skeleton, or a call that asks for no data game, has the
 	// abstraction as its only route.
-	const bool after_game = data_strategy
+	const bool after_game = data_strategy && !exact
 		&& !game_source.game_skeleton.empty();
 	auto plays_abstraction = [&]() {
 		if (!after_game) return;

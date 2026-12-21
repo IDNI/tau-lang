@@ -897,9 +897,44 @@ template <NodeType node>
 result<bool> is_run_satisfiable_by_steps(const trefs& steps) {
 	using tau = tree<node>;
 	result<bool> r;
+	// A retained quantifier can make elimination distribute a growing
+	// formula at every earlier time. Try the whole finite game once if
+	// the arithmetic solver owns it. Only fixed stream positions may
+	// remain free here. Wrap from last to first, outputs before inputs
+	// at each step, so the output sees this input and no later one.
+	if constexpr (pack_has_arithmetic_theory_v<node>) {
+		if (std::ranges::any_of(steps, [](tref step) {
+			return tau::get(step).find_top(is_quantifier<node>) != nullptr;
+		})) {
+			check_limits();
+			tref q = tau::build_wff_and(steps);
+			if (pack_can_solve<node>(q)
+				&& !pack_has_preprocessing_residue<node>(q)) {
+				trefs vars = get_free_vars<node>(q);
+				if (std::ranges::all_of(vars, [](tref v) {
+					return tau::get(v).child_is(tau::io_var)
+						&& is_io_initial<node>(v);
+				})) {
+					std::sort(vars.begin(), vars.end(), constant_io_comp<node>);
+					for (auto it = vars.rbegin(); it != vars.rend(); ++it)
+						q = tau::get(*it)[0].is_input_variable()
+							? tau::build_wff_all(*it, q, false)
+							: tau::build_wff_ex(*it, q, false);
+					if (auto sat = pack_sat_status<node>(q))
+						return r.with_value(*sat);
+					if (!time_budget_exhausted().empty())
+						return r.with_error(code::solver_error,
+							"the run question went unanswered");
+				}
+			}
+		}
+	}
 	std::map<int_t, trefs> by_time;
 	tref fm = tau::_T();
-	int_t earliest = 0, latest_all = -1;
+	// Every variable at a time point must be quantified, including
+	// variables occurring only in a constraint on a later step. No
+	// other time point changes the formula.
+	std::set<int_t, std::greater<int_t>> times;
 	for (tref step : steps) {
 		trefs vs = tau::get(step).select_top(is_child<node, tau::io_var>);
 		if (vs.empty()) {
@@ -911,19 +946,13 @@ result<bool> is_run_satisfiable_by_steps(const trefs& steps) {
 			DBG(assert(is_io_initial<node>(v));)
 			const int_t vt = get_io_time_point<node>(v);
 			latest = std::max(latest, vt);
-			earliest = latest_all < 0 ? vt : std::min(earliest, vt);
-			latest_all = std::max(latest_all, vt);
+			times.insert(vt);
 		}
 		by_time[latest].push_back(step);
 	}
-	for (int_t tp = latest_all;
-		tp >= earliest && !tau::get(fm).equals_F(); --tp)
-	{
-		// The steps can lie as far apart as the range of time points:
-		// the walk down visits every time point in between, and most of
-		// them build no node, so the polls of the tree store do not
-		// reach it. The user's limits bound it here.
+	for (int_t tp : times) {
 		check_limits();
+		if (tau::get(fm).equals_F()) break;
 		if (auto it = by_time.find(tp); it != by_time.end())
 			for (tref step : it->second)
 				fm = tau::build_wff_and(fm, step);
@@ -1019,6 +1048,25 @@ result<tref> get_uninterpreted_constants_constraints(tref fm, trefs& io_vars, co
 // and joins `r` as a rejected candidate, not a verdict.
 template <NodeType node>
 bool fixpoint_implies(auto& r, tref a, tref b, bool* undecided = nullptr) {
+	// For a retained arithmetic quantifier the whole counterexample
+	// can be far smaller than its normal form. The implication holds
+	// at every assignment iff no assignment satisfies a && !b. Both
+	// iterates are at a fixed time, so there is no temporal closure.
+	if constexpr (pack_has_arithmetic_theory_v<node>) {
+		using tau = tree<node>;
+		if (tau::get(a).find_top(is_quantifier<node>)
+			|| tau::get(b).find_top(is_quantifier<node>)) {
+			check_limits();
+			tref bad = tau::build_wff_and(a, tau::build_wff_neg(b));
+			if (pack_can_solve<node>(bad)
+				&& !pack_has_preprocessing_residue<node>(bad)) {
+				if (auto sat = pack_sat_status<node>(bad)) return !*sat;
+				// The caller stops on the spent budget. An ordinary
+				// decline still needs the usual implication test.
+				if (!time_budget_exhausted().empty()) return false;
+			}
+		}
+	}
 	auto ir = is_nso_impl<node>(a, b);
 	if (ir.has_value()) {
 		bool v = ir.value();
@@ -1911,7 +1959,14 @@ continuation_schedule_plan<node> plan_continuation_schedule(tref fm,
 		from = int64_t{ e } + 1;
 	}
 	if (from < int64_t{ p.T }) add_stretch(from, int64_t{ p.T } - 1);
-	if (!force && !some_jumped) return p;
+	// A long lookback can cover the entire interval, leaving no
+	// stretch to jump. Walking it explicitly still avoids building
+	// and quantifying a flag stream for every step of a long guard.
+	const bool long_guard = std::ranges::any_of(numerals, [](int_t k) {
+		return k > continuation_schedule_min_run;
+	});
+	if (!force && !some_jumped && !(long_guard
+		&& p.L > continuation_schedule_min_run)) return p;
 	LOG_DEBUG << "Backward walk of the always part: s = " << p.s
 		<< ", T = " << p.T << ", lookback " << p.L << ", "
 		<< explicit_steps.size() << " fixed steps";
@@ -2259,6 +2314,14 @@ result<tref> always_to_unbounded_continuation(tref fm,
 		TAU_TRY(run_end, checked_time_point(int64_t{ s } + 1));
 		conjunct_with_run = false;
 	}
+	// With only absolute reads transform_io_var is the identity at
+	// every step. The nonempty run is then a conjunction of copies
+	// of the same formula. Check it once, keeping its absolute indices
+	// and thus the original time order of input and output choices.
+	if (run_end - int64_t{ s } > 1
+		&& std::ranges::all_of(io_vars, [](tref v) {
+			return is_io_initial<node>(v);
+		})) run_end = s + 1;
 	// variable furthest back needs to pass all initial conditions
 	for (int_t t = s; t < run_end; ++t) {
 		// The run reaches one step past the last fixed step, however far
@@ -2467,10 +2530,29 @@ bool far_plain_body(tref fm) {
 	});
 }
 
+template <NodeType node>
+tref far_run<node>::omitted_prefix() const {
+	if (!last_instance) return tree<node>::_T();
+	trefs instances;
+	for (int_t t = s; t < P; ++t) {
+		check_limits();
+		instances.push_back(shift_state_io_vars<node>(
+			last_instance->get(), 0, t - P));
+	}
+	return far_balanced_and<node>(instances, 0, instances.size());
+}
+
 /** @internal @copydoc build_far_run @endinternal */
 template <NodeType node>
 far_build<node> build_far_run(tref clause, const int_t start_time,
 	const int_t warm_up)
+{
+	return build_far_run_with_walk<node>(clause, start_time, warm_up, false);
+}
+
+template <NodeType node>
+far_build<node> build_far_run_with_walk(tref clause, int_t start_time,
+	int_t warm_up, bool omit_prefix)
 {
 	using tau = tree<node>;
 	using why = continuation_run_fallback_reason;
@@ -2759,13 +2841,19 @@ far_build<node> build_far_run(tref clause, const int_t start_time,
 				&& int64_t{ hi } - lo + 1 >= short_gap;
 			segments.push_back({ lo, hi, jumped });
 		};
-		for (int_t m = s + 1; m <= P; ++m) {
+		// Every position in a gap has the same empty pattern. Visit
+		// only its first position and the positions with fixed clauses.
+		for (int_t m = s + 1; m <= P; ) {
 			check_limits();
 			std::optional<trefs> pat = pattern(m);
-			if (pat && lo_pat && *pat == *lo_pat) continue;
-			close(m - 1);
-			lo = m;
-			lo_pat = std::move(pat);
+			if (!pat || !lo_pat || *pat != *lo_pat) {
+				close(m - 1);
+				lo = m;
+				lo_pat = std::move(pat);
+			}
+			auto it = fixed_at.lower_bound(m);
+			if (it == fixed_at.end()) break;
+			m = it->first == m ? m + 1 : it->first;
 		}
 		close(P);
 	}
@@ -2850,22 +2938,34 @@ far_build<node> build_far_run(tref clause, const int_t start_time,
 		++it) for (tref c : it->second) low = tau::build_wff_and(low, c);
 	auto sat = is_run_satisfiable<node>(tau::build_wff_and(low, w));
 	if (!sat.has_value() || !sat.value()) return fallback(why::walk);
-	// X, its conjunctions balanced
+	// The interpreter asks the walk at every step before P. At P
+	// the earlier instances hold in the history it has played, so
+	// only the instance at P still needs to be checked. Keep that
+	// instance to preserve the last position, and to reconstruct the
+	// others by translation if the walk is dropped. A fixed read in
+	// U would not translate with the other reads.
+	const bool compact = omit_prefix && s < P && !U_io.empty()
+		&& std::ranges::none_of(U_io, [](tref v) {
+			return is_io_initial<node>(v);
+		});
 	trefs conj;
-	conj.reserve(fr.init_list.size() + fx.size()
-		+ static_cast<size_t>(run_end - s));
+	conj.reserve(fr.init_list.size() + fx.size() + 1);
 	conj.insert(conj.end(), fr.init_list.begin(), fr.init_list.end());
 	conj.insert(conj.end(), fx.begin(), fx.end());
 	if (!tau::get(U).equals_T())
-		for (int_t u = s; u < run_end; ++u) {
+		for (int_t u = compact ? P : s; u < run_end; ++u) {
 			check_limits();
 			auto inst = fm_at_time_point<node>(U, U_io, u);
 			if (!inst.has_value()) return fallback(why::shape);
+			if (compact) run->last_instance = tau::geth(inst.value());
 			conj.push_back(inst.value());
 		}
 	far_build<node> res;
 	res.executable = tau::build_wff_and(U,
 		far_balanced_and<node>(conj, 0, conj.size()));
+	if (compact && get_max_initial<node>(tau::get(res.executable)
+		.select_top(is_child<node, tau::io_var>)) != P)
+		return fallback(why::cert_hip);
 	res.run = std::move(run);
 	res.steps = steps;
 	LOG_DEBUG << "Far part built with its walk: s = " << s << ", P = " << P
@@ -3808,6 +3908,128 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 		no_time_point(last_time_point + 1));
 }
 
+// A single eventuality reading only the current step can be forced
+// exactly when some step admits a response to every input. Otherwise
+// the environment can choose a defeating input at each step independently.
+// Its time constraints change only at their numerals and one step later.
+template <NodeType node>
+static std::optional<bool> current_step_event(tref fm) {
+	using tau = tree<node>;
+	if (!tau::get(fm).child_is(tau::wff_sometimes)) return {};
+	const tref body = tau::trim2(fm);
+	const auto& t = tau::get(body);
+	const trefs clocks = t.select_top(is<node, tau::constraint>);
+	if (clocks.empty()) return {};
+	std::set<int_t> steps{ 0 };
+	for (tref clock : clocks) {
+		const auto& op = tau::get(clock)[0];
+		const int_t k = get_payload_int<node>(op[0].is(tau::num)
+			? op[0] : op[1]);
+		if (k >= last_time_point) return {};
+		steps.insert(k);
+		steps.insert(k + 1);
+	}
+	if (*steps.rbegin() <= continuation_schedule_min_run
+		|| !far_plain_body<node>(body)
+		|| t.find_top([](tref n) { return tau::get(n).is_ba_constant(); }))
+		return {};
+	const trefs vars = t.select_top(is_child<node, tau::io_var>);
+	for (tref v : vars)
+		if (is_io_initial<node>(v) || is_io_shift<node>(v)
+			|| is_weak_read<node>(v) || (!tau::get(v).is_input_variable()
+				&& !tau::get(v).is_output_variable())) return {};
+	for (tref v : t.get_free_vars())
+		if (!tau::get(v).child_is(tau::io_var)) return {};
+	// Ground the stream names once. The clock still reads the actual
+	// step. Each instance is a separate decision on fresh stream values.
+	auto instance = fm_at_time_point<node>(body, vars, 0);
+	if (!instance.has_value()) return {};
+	for (int_t step : steps) {
+		check_limits();
+		tref at = decide_ctns_at<node>(instance.value(), step);
+		auto sat = is_run_satisfiable_by_steps<node>({ at });
+		if (!sat.has_value()) return {};
+		if (sat.value()) return true;
+	}
+	return false;
+}
+
+// A simultaneous choice of outputs witnesses the bodies. The
+// fixed-only case also works after an arbitrary warm-up.
+template <NodeType node>
+static bool output_witness(tref scope, const trefs& bodies, bool fixed_only) {
+	using tau = tree<node>;
+	const trefs vars = tau::get(scope).select_top(is_child<node, tau::io_var>);
+	bool fixed = false;
+	for (tref v : vars) {
+		if (!tau::get(v).is_output_variable() || is_weak_read<node>(v))
+			return false;
+		if (!is_io_initial<node>(v)) {
+			if (fixed_only) return false;
+			continue;
+		}
+		if (get_io_time_point<node>(v) < 0) return false;
+		fixed = true;
+	}
+	if (!fixed || tau::get(scope).find_top([](tref n) {
+		return tau::get(n).is_ba_constant();
+	})) return false;
+	for (tref v : tau::get(scope).get_free_vars())
+		if (!tau::get(v).child_is(tau::io_var)) return false;
+	const int_t step = get_max_shift<node>(vars);
+	auto at = fm_at_time_point<node>(tau::build_wff_and(bodies), vars, step);
+	if (!at.has_value()) return false;
+	tref instance = decide_ctns_at<node>(at.value(), step);
+	auto sat = is_run_satisfiable_by_steps<node>({ instance });
+	return sat.has_value() && sat.value();
+}
+
+// On an infinite trace one fixed comparison can witness the whole
+// eventuality, independently of the other disjuncts. Only outputs
+// under the system's control can give such a witness on every input.
+template <NodeType node>
+static bool fixed_output_witnesses_event(tref fm) {
+	using tau = tree<node>;
+	if (!tau::get(fm).child_is(tau::wff_sometimes)) return false;
+	const tref body = tau::trim2(fm);
+	if (!tau::get(body).child_is(tau::wff_or)
+		|| !far_plain_body<node>(body)) return false;
+	for (tref d : get_dnf_wff_clauses<node>(body)) {
+		const auto& t = tau::get(d);
+		if ((t.child_is(tau::bf_eq) || t.child_is(tau::bf_neq))
+			&& output_witness<node>(d, { d }, true)) return true;
+	}
+	return false;
+}
+
+// An environment that holds an input constant prevents any event
+// requiring two different values of that stream. Check this after
+// normalization, which can expose the disequality by substituting an
+// output definition. The prehistory and weak reads have separate rules.
+template <NodeType node>
+static bool constant_input_prevents_event(tref fm) {
+	using tau = tree<node>;
+	if (!tau::get(fm).child_is(tau::wff_sometimes)) return false;
+	for (tref part : get_cnf_wff_clauses<node>(tau::trim2(fm))) {
+		if (!tau::get(part).child_is(tau::bf_neq)) continue;
+		const auto& neq = tau::get(part)[0];
+		if (!neq[0].is_input_variable() || !neq[1].is_input_variable())
+			continue;
+		tref a = neq[0].first(), b = neq[1].first();
+		if (is_io_initial<node>(a) == is_io_initial<node>(b)
+			|| is_weak_read<node>(a) || is_weak_read<node>(b)
+			|| is_io_shift<node>(a) || is_io_shift<node>(b)
+			|| (is_io_initial<node>(a) && get_io_time_point<node>(a) < 0)
+			|| (is_io_initial<node>(b) && get_io_time_point<node>(b) < 0))
+			continue;
+		if (!get_var_name<node>(a).empty()
+			&& get_var_name<node>(a) == get_var_name<node>(b)
+			&& tau::get(a).get_ba_type() == tau::get(b).get_ba_type())
+			return true;
+	}
+	return false;
+}
+
 /** @internal @copydoc transform_to_execution @endinternal */
 template <NodeType node>
 result<tref> transform_to_execution(tref fm, const int_t start_time,
@@ -3909,6 +4131,16 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 			.child_is(tau::wff_always) ? tau::trim2(f) : f;
 	};
 	LOG_TRACE << "transform_to_execution/fm: " << LOG_FM(fm);
+
+	if (use == continuation_use::verdict && start_time == 0
+		&& !ltl_finite_routing()) {
+		if (auto sat = current_step_event<node>(fm))
+			return r.with_value(*sat ? tau::_T() : tau::_F());
+		if (constant_input_prevents_event<node>(fm))
+			return r.with_value(tau::_F());
+		if (fixed_output_witnesses_event<node>(fm))
+			return r.with_value(tau::_T());
+	}
 
 	// Several sometimes clauses are decided together, with one flag each,
 	// and that joint search grows quickly with their number. Each clause
@@ -4383,9 +4615,20 @@ result<tref> pin_written_warm_ups(tref fm) {
 					if (kept_lookback(merged) >= k) {
 						// its warm-up is kept as written
 					} else if (normalizes_to(merged, false)) {
-						// the whole always part is F
-						// from its start on
-						repl[aw[0]] = clock(true, k);
+						// A constant conjunct holds even on a trace
+						// ending before k. Only the other conjuncts
+						// can be discharged by ending the trace early.
+						trefs fixed;
+						leaves.clear();
+						collect(merged);
+						for (tref c : leaves)
+							if (reads_no_stream_or_time<node>(c))
+								fixed.push_back(c);
+						tref end = clock(true, k);
+						repl[aw[0]] = fixed.empty() ? end : raw([&] {
+							return tau::build_wff_and(end,
+								tau::build_wff_always(tau::build_wff_and(fixed)));
+						});
 						for (size_t i = 1; i < aw.size(); ++i)
 							repl[aw[i]] = tau::_T();
 					} else repl[aw[0]] = with_body(aw[0], 0,
@@ -4885,6 +5128,105 @@ static tref always_statements_from_warm_up(tref fm, const int_t warm_up) {
 	return changed ? tau::build_wff_and(conjs) : fm;
 }
 
+// With one bit in each direction and one previous step, the game
+// remembers just four possible pairs besides the outstanding goals.
+// Avoid building a quantified continuation for every subset of goals.
+// At step zero no previous pair exists, so require every safety body
+// to hold and every goal to be false there, independently of the reads.
+template <NodeType node>
+static bool guarded_bit_game(tref fm) {
+	using tau = tree<node>;
+	const auto& t = tau::get(fm);
+	if (!t.child_is(tau::wff_and)) return false;
+	const auto clauses = get_cnf_wff_clauses<node>(fm);
+	bool goal = false, history = false;
+	for (tref c : clauses) {
+		if (tau::get(c).child_is(tau::wff_sometimes)) goal = true;
+		else if (!tau::get(c).child_is(tau::wff_always)) return false;
+	}
+	// A tautological safety condition may have disappeared entirely.
+	if (!goal) return false;
+	// A simplified tautology may leave only the output added by
+	// pin_written_warm_ups. Accept it only as a positive equality
+	// to zero, never by name alone. A constant zero strategy then
+	// satisfies every such equality from the first defined read.
+	auto warm_up = [](tref v) {
+		return tau::get(v).child_is(tau::io_var)
+			&& get_var_name<node>(v) == "o__warmup";
+	};
+	bool pinned = false;
+	std::optional<size_t> input, output;
+	for (tref v : t.select_top(is_child<node, tau::io_var>)) {
+		const auto& x = tau::get(v);
+		if (pack_modular_width<node>(x.get_ba_type()) != 1
+			|| is_io_initial<node>(v) || is_weak_read<node>(v)
+			|| (!x.is_input_variable() && !x.is_output_variable()))
+			return false;
+		if (warm_up(v)) {
+			if (!x.is_output_variable() || !is_io_shift<node>(v)
+				|| get_io_shift<node>(v) != 1) return false;
+			pinned = true;
+			continue;
+		}
+		if (is_io_shift<node>(v)) {
+			if (get_io_shift<node>(v) != 1) return false;
+			history = true;
+		}
+		auto& name = x.is_input_variable() ? input : output;
+		const auto id = get_var_name_sid<node>(v);
+		if (name && *name != id) return false;
+		name = id;
+	}
+	if (!history || !input || !output) return false;
+	for (tref v : t.get_free_vars())
+		if (!tau::get(v).child_is(tau::io_var)) return false;
+	if (t.find_top([](tref n) {
+		const auto& x = tau::get(n);
+		if (x.is(tau::constraint)) {
+			const auto& op = x[0];
+			return get_payload_int<node>(op[0].is(tau::num)
+				? op[0] : op[1]) != 0;
+		}
+		return is_logical_or_functional_quant<node>(n)
+			|| x.is(tau::fwd_shift) || x.is(tau::ref)
+			|| x.is(tau::bf_cast) || x.is(tau::uconst_name);
+	})) return false;
+	for (tref c : clauses) {
+		const tref body = tau::trim2(c);
+		if (tau::get(body).find_top(is_temporal_quantifier<node>))
+			return false;
+		const bool always = tau::get(c).child_is(tau::wff_always);
+		if (pinned) {
+			auto marker = [&](tref n) {
+				const auto& p = tau::get(n);
+				return p.child_is(tau::bf_eq) && p[0][1].equals_0()
+					&& p[0][0].child_is(tau::variable)
+					&& warm_up(p[0][0].first());
+			};
+			if (always && marker(body)) continue;
+			for (tref part : get_cnf_wff_clauses<node>(body))
+				if ((always || !marker(part))
+					&& tau::get(part).find_top(warm_up)) return false;
+		}
+		const auto parts = always ? get_dnf_wff_clauses<node>(body)
+			: get_cnf_wff_clauses<node>(body);
+		if (!std::ranges::any_of(parts, [always](tref part) {
+			// Normalization expands [t != 0] into two strict
+			// inequalities. Both are false at zero. Dually an
+			// equality may become a conjunction true at zero.
+			const auto terms = always ? get_cnf_wff_clauses<node>(part)
+				: get_dnf_wff_clauses<node>(part);
+			return !terms.empty() && std::ranges::all_of(terms,
+				[always](tref term) {
+					const auto& p = tau::get(term);
+					return p.child_is(tau::constraint)
+						&& ctn_holds_at<node>(p.first(), 0) == always;
+				});
+		})) return false;
+	}
+	return true;
+}
+
 /** @internal @copydoc is_tau_formula_sat @endinternal */
 template <NodeType node>
 result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
@@ -5102,13 +5444,28 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 	};
 	// U, R, W, S, T, a nested sometimes and an always over a temporal body
 	// are beyond the safety pipeline. Formulas whose only temporal
-	// operators are un-nested always and sometimes stay with it: its
-	// unrolling reads the initial values of lookback atoms exactly.
+	// operators are un-nested always and sometimes normally stay with
+	// it: its unrolling reads the initial values of lookback atoms exactly.
 	if (sat_has_ltl_operators<node>(fm)) {
 		LOG_DEBUG << "Temporal operators beyond un-nested always and "
 			"sometimes: the safety pipeline does not apply";
 		return decide_by_game();
 	}
+	// `ltl-safety-route game`: the game decides a formula that reads a
+	// stream too; it falls back to the Tau fixpoints where it gives no
+	// verdict (decide_ltl_aba_realizable). Its verdict is the verdict of
+	// the safety pipeline wherever both decide: both decide realizability
+	// (README "Satisfiability"). A formula without streams has no
+	// proposition the game could play, and without ltlsynt there is no
+	// game: the safety pipeline decides those as before.
+	if (ltl_safety_by_game() && ltlsynt_available()
+		&& tree<node>::get(fm).find_top(is_io_var<node>)) {
+		LOG_DEBUG << "ltl-safety-route game: the game decides";
+		return decide_by_game();
+	}
+	if (!start_time && !clause_aw_warm_up && !ltl_finite_routing()
+		&& guarded_bit_game<node>(fm) && ltlsynt_available())
+		return decide_by_game();
 	tref normalized_fm;
 	{
 		auto _s = r.open("normalize");
@@ -5143,6 +5500,56 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 	memoize(false);
 	DBG(assert(r.is_well_formed());)
 	return r;
+}
+
+// Over an infinite trace, a statement about fixed positions has the
+// same truth value at every step. Negating a validity check can leave
+// it under F beside a G. Move it into that G so a distant time guard
+// can still use the backward walk. Finite traces keep their end rules.
+template <NodeType node>
+static tref trace_fixed_conjuncts(tref clause) {
+	using tau = tree<node>;
+	if (ltl_finite_routing() || !tau::get(clause).child_is(tau::wff_and))
+		return clause;
+	tref always = nullptr;
+	trefs fixed;
+	for (tref c : get_cnf_wff_clauses<node>(clause)) {
+		if (tau::get(c).child_is(tau::wff_always) && !always) {
+			always = tau::trim2(c);
+			continue;
+		}
+		if (!tau::get(c).child_is(tau::wff_sometimes)) return clause;
+		tref body = tau::trim2(c);
+		if (tau::get(body).find_top([](tref n) {
+			const auto& t = tau::get(n);
+			return t.is(tau::constraint) || t.is(tau::ref)
+				|| is_temporal_quantifier<node>(n)
+				|| (t.child_is(tau::io_var) && !is_io_initial<node>(n));
+		})) return clause;
+		fixed.push_back(body);
+	}
+	if (!always || fixed.empty()) return clause;
+	fixed.push_back(always);
+	return tau::build_wff_always(tau::build_wff_and(fixed));
+}
+
+// A trace witnessing all the events at one step already refutes the
+// implication. Try the first step at which every lookback is available
+// before building flags for the entire interval up to a fixed read.
+// Failure here says nothing: the events can hold at different steps.
+template <NodeType node>
+static bool simultaneous_trace_witness(tref clause) {
+	using tau = tree<node>;
+	if (ltl_finite_routing()) return false;
+	trefs bodies;
+	for (tref event : get_cnf_wff_clauses<node>(clause)) {
+		if (!tau::get(event).child_is(tau::wff_sometimes)) return false;
+		const tref body = tau::trim2(event);
+		if (!far_plain_body<node>(body)) return false;
+		bodies.push_back(body);
+	}
+	if (bodies.empty()) return false;
+	return output_witness<node>(clause, bodies, false);
 }
 
 /**
@@ -5182,8 +5589,10 @@ result<bool> trace_check_sat(tref fm) {
 	// undecided.
 	auto _s = r.open("expression_paths");
 	TAU_TRY(bool sat, some_path_sat<node>(check, [](tref c) {
-		return transform_to_execution<node>(c, 0, false, 0,
-			continuation_use::verdict);
+		if (simultaneous_trace_witness<node>(c))
+			return result<tref>{tree<node>::_T()};
+		return transform_to_execution<node>(trace_fixed_conjuncts<node>(c),
+			0, false, 0, continuation_use::verdict);
 	}));
 	return r.with_value(sat);
 }

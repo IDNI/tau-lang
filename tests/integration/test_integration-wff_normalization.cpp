@@ -205,13 +205,10 @@ TEST_SUITE("boole_normal_form") {
 		CHECK( res.find_top(is<node_t, tau::bf_eq>) != nullptr );
 	}
 	// Nor is an atom over a fixed step split below a path quantifier, which
-	// reads it on other paths, or below a semantic negation, which reads it
-	// in its own game: splitting `G(o1[0] != 0 || -(o1[0] != 0))` on
-	// `o1[0] = 0` everywhere made the operand of `-` the constant F in one
-	// branch, and the formula T.
-	TEST_CASE("an atom over a fixed step is not split below - or a path quantifier") {
+	// reads it on other paths. (The semantic operators -, &&& and ||| stand
+	// only at the top level, so none is ever below G.)
+	TEST_CASE("an atom over a fixed step is not split below a path quantifier") {
 		for (const char* sample : {
-			"G(o1[0]:sbf != 0 || -(o1[0]:sbf != 0)).",
 			"G(o1[0]:sbf != 0 || A(o1[0]:sbf = 0)).",
 			"G(o1[0]:sbf != 0 || E(o1[0]:sbf = 0)).",
 		}) {
@@ -220,8 +217,7 @@ TEST_SUITE("boole_normal_form") {
 			REQUIRE( res_r.has_value() );
 			CHECK( tau::get(res_r.value()).find_top([](tref n) {
 				return is<node_t, tau::wff_A>(n)
-					|| is<node_t, tau::wff_E>(n)
-					|| is<node_t, tau::wff_semantic_neg>(n);
+					|| is<node_t, tau::wff_E>(n);
 			}) != nullptr );
 		}
 	}
@@ -283,13 +279,12 @@ TEST_SUITE("replace_at_current_step") {
 			CHECK( reach_of_value<node_t>(v) == value_reach::one_step );
 	}
 
-	// One formula with every operator: F reads at other steps of the path,
-	// A on other paths, - in another game.
+	// One formula with every operator that reads elsewhere: F at other
+	// steps of the path, A on other paths.
 	static const char* everywhere() {
 		return "G(o3[t]:sbf = 0"
 			" || F(o1[t]:sbf = 0 || o1[0]:sbf = 0 || x:sbf = 0)"
-			" || A(o1[0]:sbf = 0 || x:sbf = 0)"
-			" || -(x:sbf = 0 || o2[t]:sbf = 0)).";
+			" || A(o1[0]:sbf = 0 || x:sbf = 0)).";
 	}
 
 	static void check_everywhere(tref res, tref relative, tref fixed,
@@ -297,11 +292,8 @@ TEST_SUITE("replace_at_current_step") {
 	{
 		const tref f = tau::get(res).find_top(is<node_t, tau::wff_sometimes>);
 		const tref a = tau::get(res).find_top(is<node_t, tau::wff_A>);
-		const tref n = tau::get(res).find_top(
-			is<node_t, tau::wff_semantic_neg>);
 		REQUIRE( f != nullptr );
 		REQUIRE( a != nullptr );
-		REQUIRE( n != nullptr );
 		// below F: what holds at every step of the path
 		CHECK( contains<node_t>(f, relative) );
 		CHECK( !contains<node_t>(f, fixed) );
@@ -309,8 +301,6 @@ TEST_SUITE("replace_at_current_step") {
 		// below A: what reads no stream
 		CHECK( contains<node_t>(a, fixed) );
 		CHECK( !contains<node_t>(a, rigid) );
-		// below -: nothing
-		CHECK( contains<node_t>(n, rigid) );
 	}
 
 	TEST_CASE("a set of keys, each replaced as far as its value carries") {
@@ -352,20 +342,11 @@ TEST_SUITE("replace_at_current_step") {
 	}
 
 	// The path simplification itself: the conjunct `o1[0] = 0` is no fact
-	// of the game below `-`, nor of the paths below `A`.
-	TEST_CASE("a conjunct is not assumed below - or A") {
-		for (const char* sample : {
-			"G(o1[0]:sbf = 0 && (o2[t]:sbf = 0 || -(o1[0]:sbf != 0))).",
-			"G(o1[0]:sbf = 0 && (o2[t]:sbf = 0 || A(o1[0]:sbf = 0))).",
-			"G(x:sbf = 0 && (o2[t]:sbf = 0 || -(x:sbf != 0))).",
-		}) {
-			const tref res = syntactic_path_simplification<node_t>(
-				parse(sample));
-			CHECK( tau::get(res).find_top([](tref n) {
-				return is<node_t, tau::wff_A>(n)
-					|| is<node_t, tau::wff_semantic_neg>(n);
-			}) != nullptr );
-		}
+	// of the paths below `A`.
+	TEST_CASE("a conjunct is not assumed below A") {
+		const tref res0 = syntactic_path_simplification<node_t>(parse(
+			"G(o1[0]:sbf = 0 && (o2[t]:sbf = 0 || A(o1[0]:sbf = 0)))."));
+		CHECK( tau::get(res0).find_top(is<node_t, tau::wff_A>) != nullptr );
 		// a variable has one value on every path
 		const tref res = syntactic_path_simplification<node_t>(parse(
 			"G(x:sbf = 0 && (o2[t]:sbf = 0 || A(x:sbf != 0)))."));
@@ -1332,5 +1313,11 @@ TEST_SUITE("Normalizer entry points") {
 		CHECK( first.value() == again.value() );
 		CHECK( count_messages(first.report(), "limit of") == 0 );
 		CHECK( count_messages(again.report(), "limit of") == 0 );
+		// The timings and the counts of the first computation are work the
+		// hit does not do again: a caller that asks the same question many
+		// times, as the data game does for each value of a comparison, and
+		// keeps each report would hold a copy of them for every hit.
+		CHECK( !first.report().nodes().empty() );
+		CHECK( again.report().nodes().empty() );
 	}
 }

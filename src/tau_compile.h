@@ -46,7 +46,9 @@ struct codegen_result {
  * then `<exe_dir>/sdk` and the flat Windows zip's `<exe_dir>/cmake/Tau`, each
  * of these last two only when its own platform marker agrees. An empty
  * @p platform asks for the running tau's own SDK: `<exe_dir>/sdk` for a build
- * tree, else the first box beside the installed binary. Only `tau compile` needs it;
+ * tree, else the first box beside the installed binary whose platform marker
+ * is the one this tau was built for (find_sdk_box): a cross SDK installed
+ * beside it is never taken for a native build. Only `tau compile` needs it;
  * `tau gen` embeds everything it writes into the artifact.
  *
  * @param platform A platform name, never a preset name: compile_spec maps a

@@ -1513,8 +1513,7 @@ static result<void> add_shift_chain_constraints(
 					assumption);
 				solver_calls += 4;
 
-				std::string x_hi = hi_prop;
-				for (int_t k = 0; k < delta; ++k) x_hi = "X(" + x_hi + ")";
+				const std::string x_hi = nested_next(hi_prop, delta);
 
 				std::string constraint;
 				if (pp && nn && !pn && !np)
@@ -2577,12 +2576,9 @@ static result<std::string> apply_step_counter_encoding(
 		// The loops below run for as many steps as a numeral of the
 		// formula says and build only text, no tree node, so nothing of
 		// the tree store polls the limits for them: they poll themselves.
-		auto next = [](std::string x, int_t n) {
-			for (int_t i = 0; i < n; ++i) {
-				poll_limits();
-				x = "X(" + x + ")";
-			}
-			return x;
+		auto next = [](const std::string& x, int_t n) {
+			poll_limits();
+			return nested_next(x, n);
 		};
 		std::string out;
 		// over finite traces an instance binds from its earliest step: a
@@ -2795,8 +2791,7 @@ static void add_present_twins(
 			atoms.emplace_back(twin, pname);
 			output_props.push_back(pname);
 		}
-		std::string later = atoms[i].second;
-		for (int_t s = 0; s < *k; ++s) later = "X(" + later + ")";
+		const std::string later = nested_next(atoms[i].second, *k);
 		std::string c = "G(" + pname + " <-> " + later + ")";
 		if (skeleton.find(c) == std::string::npos) skeleton += " && " + c;
 	}
@@ -3146,8 +3141,8 @@ static result<window_oracle_result> window_infeasible_paths(
 		std::string body;
 		for (size_t s = 0; s < label_terms.size(); ++s) {
 			if (label_terms[s].empty()) continue;
-			std::string term = label_terms[s];
-			for (size_t k = 0; k < s; ++k) term = "X(" + term + ")";
+			const std::string term = nested_next(label_terms[s],
+				static_cast<int_t>(s));
 			body += body.empty() ? term : " && " + term;
 		}
 		if (body.empty()) return cr;

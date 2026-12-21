@@ -897,20 +897,20 @@ TEST_SUITE("Tau API - registered definitions") {
 
 	// A quantified variable of the name of a parameter is no occurrence of
 	// it: the definition typed with the argument of its call leaves the
-	// binder's variable its own type. With rd_qe[0](x, y) := x = 0 && (ex x
-	// x = y), the REPL gives z = 0 for rd_qe(z:tau, w:sbf), the bound x an
-	// sbf (ex x x = w is T); with rd_qa[0](x, y) := x = 0 || (all x x !=
-	// y), z = 0 too (all x x != w is F, x = w refutes it). Retyped with
+	// binder's variable its own type. Give y its type inside the scope:
+	// an untyped bound x and the y it equals otherwise default to tau
+	// when the scope closes. For rd_qe(z:tau, w:sbf), ex x x = w is T.
+	// For rd_qa, all x x != w is F. Both give z = 0. Retyped with
 	// the parameter, the bound x would be a tau equated with an sbf, and
 	// the fixed point would not be calculated.
 	TEST_CASE("a quantified variable of a parameter's name keeps its type") {
 		tau_api::reset_definitions();
 		REQUIRE( tau_api::get_definition(
-			"rd_qe[0](x, y) := x = 0 && (ex x x = y)").has_value() );
+			"rd_qe[0](x, y) := x = 0 && (ex x x = y:sbf)").has_value() );
 		REQUIRE( tau_api::get_definition(
 			"rd_qe[n](x, y) := rd_qe[n-1](x, y)").has_value() );
 		REQUIRE( tau_api::get_definition(
-			"rd_qa[0](x, y) := x = 0 || (all x x != y)").has_value() );
+			"rd_qa[0](x, y) := x = 0 || (all x x != y:sbf)").has_value() );
 		REQUIRE( tau_api::get_definition(
 			"rd_qa[n](x, y) := rd_qa[n-1](x, y)").has_value() );
 		auto zero = tau_api::get_formula("z:tau = 0");
@@ -1064,9 +1064,14 @@ TEST_SUITE("Tau API - registered definitions") {
 	// proposition for the call, so realizability could not be decided.
 	TEST_CASE("an undefined call is the user's error on every route") {
 		tau_api::reset_definitions();
-		const std::string defs = "rd_one(x:bv[8]) := x = 1. ";
-		const std::string ltl =
-			"G (i1[t]:bv[8] = 1 -> F rd_undefined(o1[t]:bv[8]))";
+#ifdef TAU_PACK_HAS_BA_BV
+		const std::string type = ":bv[8]";
+#else
+		const std::string type = ":sbf";
+#endif
+		const std::string defs = "rd_one(x" + type + ") := x = 1. ";
+		const std::string ltl = "G (i1[t]" + type
+			+ " = 1 -> F rd_undefined(o1[t]" + type + "))";
 		const std::string spec = defs + ltl + ".";
 		auto refused = [](auto&& res) {
 			INFO( printed(res.report()) );
@@ -1082,28 +1087,29 @@ TEST_SUITE("Tau API - registered definitions") {
 		refused(tau_api::valid(spec));
 		// a spec without a temporal operator: valid normalizes it
 		refused(tau_api::valid(defs
-			+ "rd_one(y:bv[8]) || rd_undefined(y:bv[8])."));
+			+ "rd_one(y" + type + ") || rd_undefined(y" + type + ")."));
 		refused(tau_api::realizable(spec));
 		refused(tau_api::unrealizable(spec));
 		refused(tau_api::get_interpreter(spec));
 		// the call in the body of a definition the spec calls
-		refused(tau_api::realizable("rd_via(x:bv[8]) := rd_undefined(x). "
-			"G (i1[t]:bv[8] = 1 -> F rd_via(o1[t]:bv[8]))."));
+		refused(tau_api::realizable("rd_via(x" + type
+			+ ") := rd_undefined(x). G (i1[t]" + type
+			+ " = 1 -> F rd_via(o1[t]" + type + "))."));
 		preference_order po;
-		po.entries.push_back({ "o1", "{ 1 }:bv[8]" });
+		po.entries.push_back({ "o1", "{ 1 }" + type });
 		refused(tau_api::apply_preferences(spec, po));
-		auto i = tau_api::get_interpreter("always o1[t]:bv[8] = 0.");
+		auto i = tau_api::get_interpreter("always o1[t]" + type + " = 0.");
 		INFO( printed(i.report()) );
 		REQUIRE( i.has_value() );
 		for (const std::string& revision : {
-			std::string("always rd_undefined(o1[t]:bv[8])"), ltl })
+			"always rd_undefined(o1[t]" + type + ")", ltl })
 		{
 			CAPTURE( revision );
 			refused(tau_api::can_extend(i.value(), revision));
 			refused(tau_api::update(i.value(), revision));
 		}
 		// a call of a definition still decides
-		auto defined = tau_api::sat(defs + "always rd_one(o1[t]:bv[8]).");
+		auto defined = tau_api::sat(defs + "always rd_one(o1[t]" + type + ").");
 		INFO( printed(defined.report()) );
 		REQUIRE( defined.has_value() );
 		CHECK( defined.value() );

@@ -1288,6 +1288,7 @@ TEST_SUITE("Tau API - tref - procedures") {
 	// unsatisfiable (unrealizable) under the same rule.
 	TEST_CASE_FIXTURE(api_fixture, "unsat_core starts every statement at "
 			"step 0") {
+		tau_api::reset_definitions();
 		const std::string open = "(always (o2[t-1]:sbf = 0"
 			" && o3[t]:sbf = 1 && o1[t]:sbf = 1))"
 			" && (o3[1]:sbf = 0) && (o1[0]:sbf = 0).";
@@ -1739,6 +1740,7 @@ TEST_SUITE("Tau API - tref - argument guards") {
 
 	TEST_CASE_FIXTURE(api_fixture, "get_interpreter leaves the caller's "
 			"tau_spec as it was") {
+		tau_api::reset_definitions();
 		tau_spec<node_t> spec;
 		REQUIRE(spec.parse("always o1[t]:sbf = 0."));
 		auto built_interpreter = tau_api::get_interpreter(spec);

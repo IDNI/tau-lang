@@ -192,6 +192,12 @@ add_repl_test(evaluator_paths-subst_duplicate_pattern_uninferred_input
 	"s a + b = c [a / d, a / e]"
 	"Duplicate match pattern in substitution \\(value=a\\).*Type inference failed"
 	NO_FAIL_REGEX)
+# instantiate names itself, not a substitution, when a variable gets two
+# values
+add_repl_test(evaluator_paths-instantiate_duplicate_variable
+	"instantiate x [x / y,x / z]"
+	"instantiate gives a variable two values; give each variable one value \\(value=x\\)"
+	FAIL_REGEX "substitution" NO_TRACE)
 
 # When ltlsynt gives no verdict, `valid`, `sat` and `ltl` answer with the
 # error that says so, and add no line of their own after it: a command that

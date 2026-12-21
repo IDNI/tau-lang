@@ -18,6 +18,7 @@
 #include <memory>
 #include <ostream>
 #include <set>
+#include <cctype>
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
@@ -473,6 +474,16 @@ private:
 	/// @brief Adds to @p names the stream a declaration @p t names and
 	/// the streams the formula or definition @p t uses.
 	static void add_stream_names(tref t, std::set<std::string>& names);
+	/// @brief The names add_stream_names gives for the stored definition
+	/// @p d, found once per tree (stream_names_memo_): each line asks them
+	/// for every definition in force.
+	const std::vector<std::string>& stored_stream_names(const htref& d);
+	/// The names of each stored definition's tree, with a handle that
+	/// keeps the tree, so its address names no other tree while it is
+	/// here. Emptied when it holds many more trees than the definitions
+	/// in force.
+	std::unordered_map<tref, std::pair<htref, std::vector<std::string>>>
+		stream_names_memo_;
 
 	/// @brief @p src with each history reference that stands as a whole
 	/// formula inside a command (`(%1) && T`) checked: it names an entry,
@@ -494,6 +505,14 @@ private:
 	/// exact entry or any entry under `overflow off` is refused instead.
 	std::optional<std::string> expand_formula_history_refs(
 		const std::string& src, size_t start = tau::cli);
+
+	/// The source spans, offset by @p offset, of the history references
+	/// standing as a formula inside the text of a tau constant of the
+	/// parse tree @p n of @p src (`{ %1 }:tau`), also in constants nested
+	/// in it. The constant's text is parsed apart from the line, so the
+	/// line's tree holds these references only as text.
+	void collect_constant_history_refs(tref n, const std::string& src,
+		size_t offset, std::vector<std::array<size_t, 2>>& out);
 
 	/// @brief Whether the history entry at 0-based position @p pos, named
 	/// @p ref, may be used in the session's mode: under `overflow off`, not
@@ -754,6 +773,12 @@ private:
 	// definitions this session keeps reading afterwards.
 	/// Stored recurrence relations, in definition order.
 	htrefs rr_defs;
+	/// The position in rr_defs of each stored head, by its
+	/// definition_head_hash: a new definition compares only with heads of
+	/// its own hash instead of rehashing every stored one. Kept wherever
+	/// rr_defs changes (cleared with it, a new head appended; a replaced
+	/// head keeps its hash and its position).
+	std::unordered_multimap<size_t, size_t> rr_def_index;
 	/// Stored input and output stream definitions, as declared.
 	htrefs io_defs;
 	// ADT type_def statements accepted via def_type_cmd, kept so they can be

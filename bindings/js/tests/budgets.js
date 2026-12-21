@@ -185,7 +185,7 @@ function runSeverity(tau) {
 }
 
 function runFixpointSteps(tau) {
-	const spec = 'always o1[t] = o1[t-2]';
+	const spec = 'always ([t > 1] -> o1[t] = o1[t-2])';
 	// The fixpoint search has no step cap of its own: no option names one,
 	// and the search decides the specification.
 	const names = tau.option_names();
@@ -198,8 +198,8 @@ function runFixpointSteps(tau) {
 // Steps the run whose values grow with every step until a step fails;
 // returns that step's diagnostic, or null when every step ran.
 function growingRun(tau, steps) {
-	const h = tau.interpreter_create('always (o1[t] != o1[t-1] && '
-		+ 'o1[t] != 0 && o1[t] != 1 && o1[t] != i1[t]).');
+	const h = tau.interpreter_create('always (([t > 0] -> o1[t] != o1[t-1])'
+		+ ' && o1[t] != 0 && o1[t] != 1 && o1[t] != i1[t]).');
 	if (h === 0) return 'interpreter_create: ' + tau.get_last_error();
 	try {
 		for (let k = 0; k < steps; k++)

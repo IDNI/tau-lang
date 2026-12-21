@@ -43,3 +43,6 @@ if(BUILD_TESTING)
 			SKIP_RETURN_CODE 77)
 	endforeach()
 endif()
+# the tests run with the self-check on, as in every test directory
+include(tau-cross-test-environment)
+tau_set_test_self_check()

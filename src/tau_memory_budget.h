@@ -344,7 +344,15 @@ std::invoke_result_t<F> limited_step(F&& f) {
 	// ends, after every later step was answered from the spent budget
 	// (each query then says unknown at once) and written. The step is
 	// the boundary: its answer is the budget, as with_budget gives it.
-	if (time_budget_exhausted().empty()) return r;
+	// A bdd node table that filled during the step left unknown values in
+	// what it computed (babdd.h reads them as F): the step is no answer,
+	// as with_budget refuses a command, and the run writes nothing of it.
+	if (time_budget_exhausted().empty()) {
+		if (!bdd_node_table_exhausted) return r;
+		take_bdd_node_table_exhausted<node>();
+		r.error(code::runtime_error, messages::bdd_node_table_exhausted);
+		return r;
+	}
 	hide_superseded_unknowns(r.report());
 	r.append(take_time_budget_report());
 	r.error(code::solver_error, take_time_budget_exhausted());

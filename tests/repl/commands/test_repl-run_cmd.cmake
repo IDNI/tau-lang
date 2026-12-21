@@ -1063,7 +1063,7 @@ add_repl_test(run_cmd-refuting_part_before_an_undecided_part_is_unsat
 add_repl_test(run_cmd-refuted_clause_is_unsat
 	"run 3 steps G (([t > 0] -> o1[t]:sbf != o1[t-1]:sbf) && o1[t]:sbf = i1[t]:sbf)"
 	"Tau specification is unsat" NO_TRACE
-	FAIL_REGEX "UNKNOWN|could not be decided|gave up" REQUIRES sbf)
+	FAIL_REGEX "UNKNOWN|could not be decided|gave up" REQUIRES sbf ltlsynt)
 # An undecided disjunct beside a refuted one leaves the spec undecided, in
 # either order: the answer is the time budget the user set for a bitvector
 # question, which stopped it. The spec reads no input, so the safety pipeline
@@ -1134,7 +1134,10 @@ add_repl_test(run_cmd-fixpoint_line_one_part_keeps_flag_name
 # A part with several alternatives, as an update leaves it, is solved once a
 # step too: the step provider takes the first alternative it solves, and
 # nothing probes the alternatives before it.
+# The equality can be both satisfied and violated by a program. A
+# constraint whose negation the inputs can always prevent folds to 1
+# as a tau value and would leave no alternatives to exercise.
 add_multiline_repl_test(run_cmd-one_solve_per_part_with_alternatives
-	"u\\[1\\] *:= always o1\\[t\\]:sbf i3\\[t-2\\]:sbf = 0.*Execution step: 4.*produce_step_solution"
-	STDIN "set benchmarks true\\nrun 5 steps u[t] = i1[t] && o1[t]:sbf = i2[t]:sbf.\\nF.\\n1\\no1[t]:sbf & i3[t-2]:sbf = 0.\\n1\\n1\\n0\\n1\\n0\\nF.\\n1\\n0\\nq\\n"
+	"u\\[1\\] *:= always o1\\[t\\]:sbf = i3\\[t-2\\]:sbf.*kept conditional alternative.*Execution step: 4.*produce_step_solution"
+	STDIN "set benchmarks true\nrun 5 steps always (u[t] = i1[t] && o1[t]:sbf = i2[t]:sbf).\nF.\n1\nalways o1[t]:sbf = i3[t-2]:sbf.\n1\nF.\n1\n0\nF.\n1\n0\nF.\n1\n0\nq\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|select_alternatives|no alternative of the specification part" REQUIRES sbf)

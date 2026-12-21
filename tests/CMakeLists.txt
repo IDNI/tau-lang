@@ -137,9 +137,10 @@ option(TAU_TEST_SKIP_SLOW "Leave out the tests of TAU_SLOW_TESTS" OFF)
 # range of their doctest cases (--dt-first/--dt-last, counted in file order
 # among the cases that are not skipped), so their cases run in parallel. The
 # ranges must be contiguous from 1 and the last one open, so that every case
-# runs once. test_ltl_aba: the second test starts at "smaller tables never
-# change the verdict", which takes over half of the suite's release time.
-set(TAU_TEST_SHARDS_test_ltl_aba 1-496 497-)
+# runs once. test_ltl_aba: the cases 497 to 501, "smaller tables never
+# change the verdict" at 2^11 to 2^15 nodes, took 1,280 s of a release run
+# as one case (timeout 1,500 s): each runs in a test of its own.
+set(TAU_TEST_SHARDS_test_ltl_aba 1-496 497-497 498-498 499-499 500-500 501-)
 # test_integration-far_fixed_steps: the closed forms (1-5), the near
 # counterexamples over sbf (6) and over bv (7, in a pack with bv), the nine
 # parts of the grid (8 to 16) and the walk (17 on). A release run took 53 s
@@ -320,6 +321,7 @@ set(TAU_TEST_REQUIRES_test_integration-bv_case_split bv)
 set(TAU_TEST_REQUIRES_test_integration-bv_definitional_elimination bv)
 set(TAU_TEST_REQUIRES_test_integration-bv_quantifier_free_decision bv)
 set(TAU_TEST_REQUIRES_test_integration-ctl_star bv)
+set(TAU_TEST_REQUIRES_test_integration-far_run bv)
 set(TAU_TEST_REQUIRES_test_integration-heuristics-simplify_using_equality bv)
 set(TAU_TEST_REQUIRES_test_integration-heuristics-trivial_skolem bv)
 set(TAU_TEST_REQUIRES_test_integration-bv_stress_check bv)
@@ -1041,6 +1043,23 @@ if (TAU_PACK_LIST_FITS AND NOT TAU_PACK_LAYERED)
 	add_test(NAME test_pack_instances_list
 		COMMAND ${CMAKE_COMMAND} --build "${CMAKE_BINARY_DIR}"
 			--config $<CONFIG> --target tau_pack_instances_list)
+endif ()
+
+#
+# The pack lists are fresh: the hand-written extern declarations of
+# src/extern_template_test_pack.h match the instantiations of
+# src/instantiate_pack.cpp, and each row of src/pack_instances.def and
+# src/test_pack_instances.def names a template that is declared, once, with a
+# parameter count that fits it (scripts/check-pack-lists.py: textual, no
+# build, a few seconds). It runs in every configuration, layered included;
+# test_pack_instances_list above stays the check by the compiler.
+#
+find_program(TAU_PACK_CHECK_PYTHON NAMES python3 python)
+if (TAU_PACK_CHECK_PYTHON)
+	add_test(NAME test_pack_lists_fresh
+		COMMAND "${TAU_PACK_CHECK_PYTHON}" -I
+			"${PROJECT_SOURCE_DIR}/scripts/check-pack-lists.py"
+			"${PROJECT_SOURCE_DIR}")
 endif ()
 
 #

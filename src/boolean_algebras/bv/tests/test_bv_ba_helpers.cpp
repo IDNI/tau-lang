@@ -352,6 +352,27 @@ TEST_SUITE("bv solver budgets and declines") {
 		CHECK( !sol.has_value() );
 	}
 
+	// The free x can be 2 while the witness is 1. Dropping ex x
+	// would demand one value equal to both, in either operand order.
+	TEST_CASE("an existential witness is independent of a free occurrence") {
+		// Build the scopes before canonical renaming. Parsing the
+		// whole formula would give the binder a fresh id already.
+		tref one = parse_wff_or_fail("x:bv[8] = { 1 }:bv[8]");
+		tref two = parse_wff_or_fail("x:bv[8] = { 2 }:bv[8]");
+		REQUIRE( one );
+		REQUIRE( two );
+		trefs vars = get_free_vars<node_t>(one);
+		REQUIRE( vars.size() == 1 );
+		REQUIRE( get_free_vars<node_t>(two) == vars );
+		tref ex = tau::build_wff_ex(vars.front(), one, false);
+		for (tref fm : { tau::build_wff_and(ex, two),
+				tau::build_wff_and(two, ex) }) {
+			REQUIRE( get_free_vars<node_t>(fm).size() == 1 );
+			CHECK( bv_formula_sat_status<node_t>(fm).value()
+				== bv_sat_status::sat );
+		}
+	}
+
 	TEST_CASE("the quantifier-free decision declines an untranslatable matrix") {
 		const bool saved = bv_quantifier_free_decision;
 		bv_quantifier_free_decision = true;

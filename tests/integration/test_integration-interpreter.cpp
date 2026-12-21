@@ -1767,6 +1767,30 @@ TEST_SUITE("overlap tests of tau values") {
 			overlap_bdd_decisions, overlap_bdd_disagreements };
 	}
 
+	TEST_CASE("a splitter may change between two temporal witnesses") {
+		const size_t tid = tau_type_id<node_t>();
+		auto element = [tid](tref fm) -> tref {
+			auto packed = node_t::ba::pack_tau_ba(fm);
+			REQUIRE(packed.has_value());
+			return build_bf_ba_constant<node_t>(*packed, tid, nullptr);
+		};
+		const tref x = build_out_var_at_t<node_t>(
+			tau::build_var_name("o__split1"), tid);
+		const tref zero = tau::build_bf_eq_0(x);
+		const tref nonzero = tau::build_bf_neq_0(x);
+		const tref sometime = element(tau::build_wff_sometimes(zero));
+		const tref other = element(tau::build_wff_sometimes(nonzero));
+		const tref always = element(tau::build_wff_always(zero));
+		overlap_bdd<node_t> test;
+		CHECK(test.meet_is_zero(sometime, other) == false);
+		CHECK(test.meet_is_zero(always, other) == true);
+		// A fixed step is outside this fragment. It must retain the
+		// general intersection check even with a splitter's name.
+		const tref fixed = build_out_var_at_n<node_t>("o__split1", 1, tid);
+		CHECK_FALSE(test.meet_is_zero(element(tau::build_bf_eq_0(fixed)),
+			other).has_value());
+	}
+
 	TEST_CASE("the overlap tests of a run build no intersection") {
 		const strings in{ "<:a1> != 0", "<:a2> != 0", "<:a3> != 0" };
 		auto r = run_steps(in, false);
@@ -1786,7 +1810,7 @@ TEST_SUITE("overlap tests of tau values") {
 		{
 			auto r = run_steps(in, true);
 			CHECK( r.disagreements == 0 );
-			CHECK( r.built >= r.decided );
+			CHECK( r.built == r.decided );
 			CHECK( r.decided > 0 );
 		}
 	}

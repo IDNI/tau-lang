@@ -55,13 +55,13 @@ add_repl_test(early_time-warning_when_switched_on
 # the warning changes no verdict (a read back under G F, which no start
 # changes, is warned about and decided)
 add_repl_test(early_time-same_verdict_switched_on
-	"sat (G F o1[t-1] = 0) && (F o2[t] = 1)" ": T" NO_TRACE ${_early})
+	"sat (G F o1[t-1] = 0) && (F o2[t] = 1)" ": T" NO_TRACE ${_early} REQUIRES ltlsynt)
 add_repl_test(early_time-same_unsat_verdict_switched_on
-	"sat (G F o1[t-1] = 0) && (G o1[t] = 1)" ": F" NO_TRACE ${_early})
+	"sat (G F o1[t-1] = 0) && (G o1[t] = 1)" ": F" NO_TRACE ${_early} REQUIRES ltlsynt)
 
 # off by default
 add_repl_test(early_time-no_warning_by_default
-	"sat G F o1[t-1] = 0" ": T" FAIL_REGEX "does not exist|Error" NO_TRACE)
+	"sat G F o1[t-1] = 0" ": T" FAIL_REGEX "does not exist|Error" NO_TRACE REQUIRES ltlsynt)
 
 # a value of the switch other than 1 or 0 is reported, not silently off
 # (review c14-03, c16-08)
@@ -72,7 +72,7 @@ add_repl_test(early_time-switch_bad_value_reported
 add_repl_test(early_time-switch_zero_is_off
 	"sat G F o1[t-1] = 0" ": T"
 	FAIL_REGEX "does not exist|neither 1 nor 0|Error" NO_TRACE
-	ENV TAU_EARLY_TIME_WARNINGS_TEMPORARY=0)
+	ENV TAU_EARLY_TIME_WARNINGS_TEMPORARY=0 REQUIRES ltlsynt)
 
 # covered reads: no warning
 add_repl_test(early_time-guarded_read_no_warning
@@ -358,28 +358,22 @@ add_repl_test(early_time-explicit_finite_guards
 	"explicit G i1[t-1]:bv[1]=0"
 	"always \\(\\[t > 0\\] -> i1\\[t-1\\]" FLAGS --ltl-semantics finite NO_TRACE)
 
-# The formula of a semantic negation is decided on its own, started at its
-# own deepest read: today the reads in it do not start the always part
-# around it, so the first formula is F (o2[0] is 0 and 1). explicit guarded
-# the always part from step 1, which made it T; it now keeps the always
-# part and writes the start of the formula of `-` into it as a guard.
-add_repl_test(early_time-semantic_negation_verdict_today
+# These formulas held the old semantic negation `-` (a negated
+# realizability verdict) under G. `-` is now the complement of a set of
+# programs, allowed only at the top level of a specification (see
+# test_repl-semantic_operators), so each is refused.
+add_repl_test(early_time-semantic_negation_verdict_today_refused
 	"fragment ctl_star. sat (G (o2[t] = 0 && -(G i1[t-1] = 0))) && (F ([t = 0] && o2[t] = 1))"
-	"%1: F[\r\n]" NO_TRACE REQUIRES ltlsynt)
-add_repl_test(early_time-explicit_semantic_negation_on_its_own
+	"allowed only at the top level of a specification" NO_TRACE NO_FAIL_REGEX)
+add_repl_test(early_time-explicit_semantic_negation_on_its_own_refused
 	"fragment ctl_star. explicit (G (o2[t] = 0 && -(G i1[t-1] = 0))) && (F ([t = 0] && o2[t] = 1))"
-	"always \\(o2\\[t\\] = 0 && -\\(always \\(\\[t > 0\\] -> i1\\[t-1\\] = 0\\)\\)\\) && F"
-	FAIL_REGEX "not rewritten" NO_TRACE)
-# Today the formula of `-` starts at step 1, where its always part leaves
-# o2[0] free, so it is realizable and the formula is F; from step 0 it
-# would be unrealizable and the formula T. Its rewrite asks the always
-# part from step 1 and is F as well.
-add_repl_test(early_time-semantic_negation_reading_back_verdict_today
+	"allowed only at the top level of a specification" NO_TRACE NO_FAIL_REGEX)
+add_repl_test(early_time-semantic_negation_reading_back_verdict_today_refused
 	"fragment ctl_star. sat G (o3[t] = 0 && -((G (o2[t] = 0 && o1[t-1] = 0)) && F ([t = 0] && o2[t] = 1)))"
-	"%1: F[\r\n]" NO_TRACE REQUIRES ltlsynt)
-add_repl_test(early_time-semantic_negation_rewrite_verdict
+	"allowed only at the top level of a specification" NO_TRACE NO_FAIL_REGEX)
+add_repl_test(early_time-semantic_negation_rewrite_verdict_refused
 	"fragment ctl_star. sat always (o3[t] = 0 && -(always ([t > 0] -> o2[t] = 0 && o1[t-1] = 0) && F ([t = 0] && o2[t] = 1)))"
-	"%1: F[\r\n]" NO_TRACE REQUIRES ltlsynt)
+	"allowed only at the top level of a specification" NO_TRACE NO_FAIL_REGEX)
 
 # The verdicts of explicit over a corpus (review c14-13): today's verdict of
 # each formula, and either a refusal or a rewrite with the same verdict that
@@ -499,14 +493,11 @@ add_repl_test(early_time-explicit_refuses_path_operator_started_later
 	"not rewritten: a path operator A or E in a statement that starts after step 0"
 	FAIL_REGEX "${_after_refusal}" NO_TRACE)
 
-# The engine decides `-φ` before it reads A and E, so an A inside a semantic
-# negation stays reduced under the guard: sat of the formula and of its
-# rewrite are both T. So is an E read positively under the guard of an
-# always statement.
-add_repl_test(early_time-explicit_keeps_path_operator_in_semantic_negation
+# A semantic operator under G is refused (test_repl-semantic_operators). An
+# E read positively under the guard of an always statement is rewritten.
+add_repl_test(early_time-explicit_semantic_complement_under_G_refused
 	"fragment ctl_star. explicit G (o2[t-1] = 0 && -(A (F i1[t] = 1)))"
-	"always \\(\\[t > 0\\] -> o2\\[t-1\\] = 0 && -\\(A F i1\\[t\\] = 1\\)\\)\\."
-	FAIL_REGEX "not rewritten" NO_TRACE)
+	"allowed only at the top level of a specification" NO_TRACE NO_FAIL_REGEX)
 add_repl_test(early_time-explicit_keeps_positive_e_under_guard
 	"fragment ctl_star. explicit (G o3[t-1] = 0) && G (o2[t] = 0 && E (F o1[t] = 1))"
 	"always \\(\\[t > 0\\] -> o3\\[t-1\\] = 0\\) && always \\(\\[t > 0\\] -> o2\\[t\\] = 0 && E F o1\\[t\\] = 1\\)\\."

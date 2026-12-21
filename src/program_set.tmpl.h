@@ -336,6 +336,106 @@ std::vector<program_set_expr<node>> program_set_intersections(
 
 namespace program_set_detail {
 
+// For a decision after the whole expression has compiled. Each literal
+// contributes its membership bit once per occurrence, and a complement
+// toggles the result. Pairs therefore cancel, even across parentheses.
+// Keep the order of first occurrence for the remaining literals.
+template <NodeType node>
+std::optional<program_set_expr<node>> reduce_parity(
+	const program_set_expr<node>& e,
+	const subtree_unordered_map<node, bool>& fixed)
+{
+	using expr = program_set_expr<node>;
+	using kind = typename expr::kind;
+	// An intersection or union preserves equality of either operand.
+	// Keep a separate parity count in each: (A ^ A) & A is empty,
+	// whereas (A ^ A) | A is A. Never cancel across that boundary.
+	if (e.op == kind::literal) return std::nullopt;
+	if (e.op == kind::intersection || e.op == kind::set_union) {
+		check_limits();
+		auto a = reduce_parity<node>(e.args[0], fixed);
+		auto b = reduce_parity<node>(e.args[1], fixed);
+		if (!a && !b) return std::nullopt;
+		auto combine = e.op == kind::intersection
+			? expr::intersection : expr::set_union;
+		return combine(a ? std::move(*a) : expr(e.args[0]),
+			b ? std::move(*b) : expr(e.args[1]));
+	}
+	// Never substitute in a literal factor itself. In particular the
+	// complement of a single literal may supply one of the fixed bits.
+	bool negate = false, cancelled = false, saw_xor = false;
+	trefs order;
+	subtree_unordered_map<node, bool> odd;
+	std::vector<const expr*> todo{ &e };
+	while (!todo.empty()) {
+		poll_limits();
+		const auto& x = *todo.back();
+		todo.pop_back();
+		switch (x.op) {
+		case kind::literal: {
+			if (auto known = fixed.find(x.spec); known != fixed.end()) {
+				negate ^= known->second;
+				cancelled = true;
+				break;
+			}
+			auto [it, fresh] = odd.emplace(x.spec, true);
+			if (fresh) order.push_back(x.spec);
+			else {
+				it->second = !it->second;
+				cancelled = true;
+			}
+			break;
+		}
+		case kind::complement:
+			negate = !negate;
+			todo.push_back(&x.args[0]);
+			break;
+		case kind::symmetric_difference:
+			saw_xor = true;
+			todo.push_back(&x.args[1]);
+			todo.push_back(&x.args[0]);
+			break;
+		default: return std::nullopt;
+		}
+	}
+	if (!saw_xor || !cancelled) return std::nullopt;
+	std::optional<expr> out;
+	for (tref lit : order) if (odd.at(lit)) {
+		if (!out) out = expr::literal(lit);
+		else out = expr::symmetric_difference(std::move(*out),
+			expr::literal(lit));
+	}
+	if (!out) return expr::literal(negate ? tree<node>::_T() : tree<node>::_F());
+	if (negate) return expr::complement(std::move(*out));
+	return out;
+}
+
+// A literal required by the outer intersection has a known membership
+// bit in every surviving program. Retain each requirement and substitute
+// only inside parity expressions. A union supplies no such requirements.
+template <NodeType node>
+std::optional<program_set_expr<node>> cancel_repeated_literals(
+	const program_set_expr<node>& e)
+{
+	using expr = program_set_expr<node>;
+	using kind = typename expr::kind;
+	subtree_unordered_map<node, bool> fixed;
+	std::vector<const expr*> todo{ &e };
+	while (!todo.empty()) {
+		poll_limits();
+		const auto& x = *todo.back();
+		todo.pop_back();
+		if (x.op == kind::intersection) {
+			todo.push_back(&x.args[0]);
+			todo.push_back(&x.args[1]);
+		} else if (x.op == kind::literal)
+			fixed.emplace(x.spec, true);
+		else if (x.op == kind::complement && x.args[0].op == kind::literal)
+			fixed.emplace(x.args[0].spec, false);
+	}
+	return reduce_parity<node>(e, fixed);
+}
+
 // Whether the literals prepared now are the formula of a constant of type
 // tau under its zero test, which reads a stream at a fixed step before step
 // 0 as a value of the past the system chooses (README "Pointwise revision
@@ -766,6 +866,28 @@ tref always_parts_as_own_clauses(tref fm) {
 	return rest ? tau::build_wff_and(rest, w) : w;
 }
 
+// The prepared literal @p spec as a decision reads it: its temporal layer
+// in disjunctive normal form with the always statements of each clause
+// merged (temporal_layer_to_dnf, merge_clause_always_statements), and the
+// always part of each clause written as one weak until
+// (always_parts_as_own_clauses). Its negation then holds one sometimes
+// statement for each part, which starts where the part did, at its deepest
+// lookback, as in the decision's negation of the literal alone, which
+// merges before it negates. A negation normal form alone splits the part:
+// `!(G a && G b)` is `F !a || F !b`, whose `F !a` starts at the lookback of
+// `a` alone, so `{o1[t] = 0 && o2[t] = o2[t-1]}' & {o1[t] = 0 && o2[t] =
+// o2[t-1]}` would hold a program that outputs 1 at step 0. nullptr when the
+// normal form fails or a clause holds a conjunct of another kind (a past
+// operator at its root, a quantifier, a disjunct without a temporal
+// operator).
+template <NodeType node>
+tref clauses_as_own_clauses(tref spec) {
+	auto d = temporal_layer_to_dnf<node>(spec, true);
+	if (!d.has_value()) return nullptr;
+	return always_parts_as_own_clauses<node>(
+		merge_clause_always_statements<node>(d.value()));
+}
+
 // Whether a literal of @p e reads a stream at a relative offset: only then
 // can the statements of its literals start at different steps.
 template <NodeType node>
@@ -846,13 +968,24 @@ struct compiler {
 	// every always part of the compiled specification starts there.
 	int_t start = 0;
 	size_t next = 0;
-	// Over finite traces, in the input-free case: each literal keeps its
-	// start as a clause of its own (always_part_as_own_clause), and so
+	// Over finite traces, when the literals read back: each literal keeps
+	// its start as a clause of its own (always_part_as_own_clause), and so
 	// does each always statement of a complement (complemented), where
 	// the delay to `start` would leave a trace that ends before it free.
 	bool own_clauses = false;
-	// A literal own_clauses cannot write: the compilation is refused.
-	bool refused = false;
+	// When the literals read back, over infinite traces as well: each
+	// always statement of the negation of a complemented literal as a
+	// clause of its own (complemented). The negation holds an always
+	// statement for each sometimes statement of the literal, which the
+	// delay of the positive literals (delay_always_part) does not reach:
+	// merged into the always part of its clause, it would start at
+	// `start`, not where the sometimes started, and leave the steps before
+	// it free (`{sometimes o = 0}' & {sometimes o = 0}` beside a literal
+	// that reads back was nonempty).
+	bool own_complements = false;
+	// A literal whose starts the compilation cannot keep (complemented,
+	// positive under own_clauses): the compilation is refused, naming it.
+	tref refused = nullptr;
 
 	std::string fresh() { return "w_ps" + std::to_string(next++); }
 
@@ -860,24 +993,42 @@ struct compiler {
 	tref positive(tref spec) {
 		if (own_clauses) {
 			tref own = always_part_as_own_clause<node>(spec);
-			if (!own) refused = true;
+			if (!own) refused = spec;
 			return own ? own : spec;
 		}
 		return delay_always_part<node>(spec,
 			start - always_part_lookback<node>(spec));
 	}
 
-	// The input-free complement of the literal @p spec. With own_clauses
-	// it is put in negation normal form, where the negation of each
-	// sometimes statement of the literal is an always statement, written
-	// as a clause of its own: it starts where that sometimes started, as
-	// the complement of the set asks, and not with the always part of the
-	// statements beside it.
+	// The negation of the literal @p spec: the input-free complement, and
+	// what a complement asks on the input path its predictions name
+	// (negative). With own_clauses or own_complements it is put in
+	// negation normal form, where the negation of each sometimes statement
+	// of the literal is an always statement, written as a clause of its
+	// own: it starts where that sometimes started, as the complement of
+	// the set asks, and not with the always part of the statements beside
+	// it. The always part of the literal is a clause of its own first, so
+	// that its negation starts where the part did: over finite traces its
+	// one always part (always_part_as_own_clause), over infinite ones the
+	// always part of each clause of its normal form, as the decision
+	// merges them (clauses_as_own_clauses). A literal over infinite traces
+	// of another form is negated as it is, which the decision reads right
+	// while the negation holds no always statement outside a temporal
+	// operator; one that holds one is refused.
 	tref complemented(tref spec) {
-		if (!own_clauses) return tau::build_wff_neg(spec);
+		if (!own_clauses) {
+			tref neg = tau::build_wff_neg(spec);
+			if (!own_complements) return neg;
+			if (tref own = clauses_as_own_clauses<node>(spec))
+				return always_as_own_clause<node>(
+					to_nnf<node>(tau::build_wff_neg(own)));
+			if (has_always_outside_temporal<node>(to_nnf<node>(neg)))
+				refused = spec;
+			return neg;
+		}
 		tref own = always_part_as_own_clause<node>(spec);
 		if (!own) {
-			refused = true;
+			refused = spec;
 			return tau::build_wff_neg(spec);
 		}
 		return always_as_own_clause<node>(
@@ -924,7 +1075,7 @@ struct compiler {
 		}
 		out.negatives.push_back(std::move(neg));
 		return tau::build_wff_imply(tau::build_wff_always(follow),
-			tau::build_wff_neg(spec));
+			complemented(spec));
 	}
 
 	// The constancy of the hidden stream @p b of type @p type: a statement
@@ -1139,7 +1290,7 @@ result<void> refuse_ctl_star_complement(tref spec) {
 	result<void> r;
 	return r.with_error(code::unsupported_operation,
 		"a complemented program-set literal is a plain specification; "
-		"this one holds a CTL* operator (A, E or -)",
+		"this one holds a CTL* operator (A or E)",
 		{{label::value, truncate_for_message(tau::get(spec).to_str())}});
 }
 
@@ -1260,7 +1411,26 @@ template <NodeType node>
 result<program_set_compiled<node>> compile_program_set(
 	const program_set_expr<node>& e)
 {
-	return compile_program_set<node>(e, {});
+	return compile_program_set<node>(e, program_set_declared_inputs<node>(
+		*definitions<node>::instance().get_io_context()));
+}
+
+/** @internal @copydoc program_set_declared_inputs @endinternal */
+template <NodeType node>
+std::vector<std::pair<std::string, size_t>> program_set_declared_inputs(
+	const io_context<node>& ctx)
+{
+	std::vector<std::pair<std::string, size_t>> out;
+	for (const auto& [v, sid] : ctx.inputs) {
+		std::string name = get_var_name<node>(v->get());
+		if (!ctx.declared.contains(name)) continue;
+		const size_t type = ctx.type_of(v->get());
+		if (!type) continue;
+		if (std::ranges::none_of(out, [&](const auto& p) {
+			return p.first == name; }))
+			out.emplace_back(std::move(name), type);
+	}
+	return out;
 }
 
 /** @internal @copydoc compile_program_set @endinternal */
@@ -1288,17 +1458,28 @@ result<program_set_compiled<node>> compile_program_set(
 			return p.first == x.first; }))
 			out.inputs.push_back(x);
 	out.parameters = program_set_parameters<node>(prepared);
-	// Over finite traces an input-free expression whose literals read back
-	// keeps the start of each statement as a clause of its own
-	// (compiler::own_clauses).
+	// Over finite traces an expression whose literals read back keeps the
+	// start of each statement as a clause of its own (compiler::own_clauses),
+	// with inputs or without: the delay to the deepest start would leave a
+	// trace that ends before it free ({always o = 0} & {always o = 0}' &
+	// {always i[t-1] = 1} was nonempty).
 	auto own_clauses = [](const program_set_expr<node>& x) {
 		return ltl_finite_routing()
 			&& program_set_detail::literals_read_back<node>(x);
 	};
-	static constexpr std::string_view own_clauses_refused = "over finite "
-		"traces a program-set literal whose always statements stand in a "
-		"disjunction does not keep their starts in an expression whose "
-		"literals read back";
+	// The literal named is one whose statements stand in a disjunction of
+	// always statements over finite traces, or, complemented, one with a
+	// sometimes statement beside a past operator or a quantifier at the
+	// root of a clause (compiler::complemented, compiler::positive).
+	static constexpr std::string_view starts_refused = "a program-set "
+		"literal of this form does not keep the start of each of its "
+		"statements in an expression whose literals read back";
+	auto refuse = [&](tref literal) {
+		return r.with_error(code::unsupported_operation,
+			std::string(starts_refused),
+			{{label::value, truncate_for_message(
+				tree<node>::get(literal).to_str())}});
+	};
 	if (program_set_detail::has_symmetric_difference<node>(prepared)) {
 		// compiled over the literals' memberships: the expression is not
 		// put in the normal form, which copies the operands of `^`
@@ -1314,16 +1495,18 @@ result<program_set_compiled<node>> compile_program_set(
 				program_set_detail::always_part_lookback<node>(u.spec));
 		}
 		program_set_detail::compiler<node> c{ out, start };
+		c.own_complements =
+			program_set_detail::literals_read_back<node>(prepared);
+		c.own_clauses = own_clauses(prepared);
+		// each literal keeps its start: nothing is written back to the
+		// deepest one, not the constancy of a hidden bit either, which a
+		// trace that ends before that start would leave free
+		if (c.own_clauses) c.start = 0;
 		if (out.inputs.empty()) {
 			out.input_free = true;
-			c.own_clauses = own_clauses(prepared);
 			out.formula = c.plain_pair(prepared).pos;
-			if (c.refused) return r.with_error(
-				code::unsupported_operation,
-				std::string(own_clauses_refused),
-				{{label::value, truncate_for_message(
-					tree<node>::get(out.formula).to_str())}});
 		} else out.formula = c.emit_memberships(prepared, uses);
+		if (c.refused) return refuse(c.refused);
 		LOG_DEBUG << "Program-set expression compiled: "
 			<< LOG_FM(out.formula);
 		return r.with_value(std::move(out));
@@ -1332,15 +1515,14 @@ result<program_set_compiled<node>> compile_program_set(
 	TAU_TRY_VOID(program_set_detail::refuse_complemented_ctl_star<node>(nnf));
 	program_set_detail::compiler<node> c{ out,
 		program_set_detail::positive_literals_start<node>(nnf) };
+	c.own_complements = program_set_detail::literals_read_back<node>(nnf);
+	c.own_clauses = own_clauses(nnf);
+	if (c.own_clauses) c.start = 0; // as above
 	if (out.inputs.empty()) {
 		out.input_free = true;
-		c.own_clauses = own_clauses(nnf);
 		out.formula = c.plain(nnf);
-		if (c.refused) return r.with_error(code::unsupported_operation,
-			std::string(own_clauses_refused),
-			{{label::value, truncate_for_message(
-				tree<node>::get(out.formula).to_str())}});
 	} else out.formula = c.emit(nnf);
+	if (c.refused) return refuse(c.refused);
 	LOG_DEBUG << "Program-set expression compiled: " << LOG_FM(out.formula);
 	return r.with_value(std::move(out));
 }

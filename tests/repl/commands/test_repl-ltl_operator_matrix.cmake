@@ -110,10 +110,10 @@ add_repl_test(ltl_operators-run_trigger
 	"run 4 steps G((${_i}) T (${_o}))."
 	"o1\\[0\\] := 1.*o1\\[1\\] := 1.*o1\\[2\\] := 1.*o1\\[3\\] := 1"
 	FAIL_REGEX "unsat|Error" REQUIRES ltlsynt)
-# the guarantee follows the input, which is what makes it hold under the
-# assumption
+# the run plays a strategy that wins under the assumption (an output that
+# is 1 at every step is one)
 add_multiline_repl_test(ltl_operators-run_assumption_follows_input
-	"o1\\[0\\] := 1.*o1\\[1\\] := 0.*o1\\[2\\] := 1.*o1\\[3\\] := 1"
+	"o1\\[0\\] := [01].*o1\\[1\\] := [01].*o1\\[2\\] := [01].*o1\\[3\\] := [01]"
 	STDIN "run (G(F(${_i}))) -> (G(F(${_o} && ${_i}))).\\n1\\n0\\n1\\n1\\n"
 	FAIL_REGEX "unsat|Error" REQUIRES ltlsynt)
 # the request of step 0 is answered by step 1

@@ -367,7 +367,8 @@ struct api {
 	 * built makes the answer an internal error (Tau contradicts itself); a
 	 * time or memory limit met during the check gives its own error, and a
 	 * program or setting it needs that is missing leaves the verdict
-	 * unchecked, with a warning. Default 64, 0 = no check.
+	 * unchecked, with a warning. 0 = no check, the default (the tests run
+	 * with 64).
 	 */
 	static void set_ltl_self_check_steps(size_t n);
 	/**
@@ -564,7 +565,7 @@ struct api {
 	/// The effective ABA-oracle refinement round cap
 	/// (default 64, 0 = unlimited).
 	static size_t get_ltl_max_refinement_rounds();
-	/// The steps of the self-check of a realizable verdict (default 64).
+	/// The steps of the self-check of a realizable verdict (default 0, off).
 	static size_t get_ltl_self_check_steps();
 	/// The bound on the states of a strategy (default 0 = no bound).
 	static size_t get_ltl_strategy_max_states();

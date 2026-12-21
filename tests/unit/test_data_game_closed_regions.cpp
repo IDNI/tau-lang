@@ -379,8 +379,9 @@ TEST_SUITE("data game: closed regions") {
 		}
 	}
 
-	// The codes decide the game in the fewest nodes they need, which leave
-	// no room for its moves. The normalizer leaves a quantifier standing, so
+	// The codes decide the game in the fewest nodes they need. Exhaust
+	// the table for the moves independently of whether the BDD can reuse
+	// the nodes of the verdict. The normalizer leaves a quantifier standing, so
 	// the moves are read on the regions that keep it, and the game comes
 	// with the strategy of those regions.
 	TEST_CASE("a game won on codes too small for its moves gives a strategy"
@@ -388,6 +389,11 @@ TEST_SUITE("data game: closed regions") {
 	{
 		const auto s = solution_of(spec_main(until_or_spec));
 		const size_t nodes = fewest_deciding_nodes(s);
+		struct exhaust_moves {
+			bool saved = data_game_test_exhaust_moves;
+			exhaust_moves() { data_game_test_exhaust_moves = true; }
+			~exhaust_moves() { data_game_test_exhaust_moves = saved; }
+		} exhaust;
 		std::shared_ptr<data_game_strategy<node_t>> strategy;
 		REQUIRE(in_table(s, nodes, false, &strategy)
 			== data_game_verdict::realizable);

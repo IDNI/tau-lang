@@ -56,7 +56,7 @@ add_multiline_repl_test(qlt_named_input-a_lookback_reads_the_chosen_value
 add_multiline_repl_test(qlt_named_input-the_data_game_reads_the_chosen_value
 	"o1\\[0\\] := 1[\r\n].*o1\\[1\\] := 3[\r\n]"
 	STDIN "disable benchmarks\\nrun 2 steps G (o1[t]:qlt >= i1[t]:qlt && o1[t]:qlt <= i1[t]:qlt) && G F (o2[t]:qlt > {5}:qlt) && <:c>:qlt = {3}:qlt.\\n{1}:qlt\\nc\\nq\\n"
-	FAIL_REGEX "${_point_fail}|no solution|cannot compare|o1\\[1\\] := c" REQUIRES qlt)
+	FAIL_REGEX "${_point_fail}|no solution|cannot compare|o1\\[1\\] := c" REQUIRES qlt ltlsynt)
 
 # A tau input of the same step that names <:c>:qlt reads the same value as
 # the qlt input c.

@@ -9,19 +9,6 @@
 #include "boolean_algebras/ba_literal_parse.h"
 
 #include <charconv>
-#if defined(_WIN32) && !defined(__CYGWIN__)
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#elif defined(__APPLE__)
-#include <sys/sysctl.h>
-#elif defined(__unix__)
-#include <unistd.h>
-#endif
 #include <sstream>
 
 namespace idni::tau_lang {
@@ -478,25 +465,6 @@ inline std::optional<hsb_rational> parse_unum(const std::string& s) {
 	return hsb_rational::parse(s);
 }
 
-// The bytes of physical memory of the machine; 0 when it cannot be told.
-inline uint64_t hsb_physical_memory() {
-#if defined(_WIN32) && !defined(__CYGWIN__)
-	MEMORYSTATUSEX status;
-	status.dwLength = sizeof(status);
-	if (GlobalMemoryStatusEx(&status)) return status.ullTotalPhys;
-#elif defined(__APPLE__)
-	uint64_t bytes = 0;
-	size_t size = sizeof(bytes);
-	if (sysctlbyname("hw.memsize", &bytes, &size, nullptr, 0) == 0)
-		return bytes;
-#elif defined(__unix__) && !defined(__EMSCRIPTEN__) && defined(_SC_PHYS_PAGES)
-	const long pages = ::sysconf(_SC_PHYS_PAGES);
-	const long page  = ::sysconf(_SC_PAGESIZE);
-	if (pages > 0 && page > 0) return (uint64_t)pages * (uint64_t)page;
-#endif
-	return 0;
-}
-
 // The index n of a variable node `x[n]`; nullopt, with the refusal in r, when
 // it does not fit in 64 bits. A halfspace is a dense vector of n + 1
 // rationals, so an index whose vector cannot be allocated is refused before
@@ -543,7 +511,7 @@ inline std::optional<size_t> eval_var(const tt& v, linexpr_result& r) {
 		r.refuse(std::string(limit_message(limit_kind::memory)), digits);
 		return std::nullopt;
 	}
-	if (const uint64_t ram = hsb_physical_memory(); ram && bytes > ram) {
+	if (const uint64_t ram = physical_memory_bytes(); ram && bytes > ram) {
 		r.refuse("the index of an hsb variable is too large to allocate",
 			digits);
 		return std::nullopt;

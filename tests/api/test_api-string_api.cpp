@@ -71,6 +71,7 @@ TEST_SUITE("Tau API - string") {
 		CHECK(!tau_api::valid_spec("x = 0").value());
 	}
 
+#ifdef TAU_PACK_HAS_BA_BV
 	// A spec with definitions reads as the Python binding reads it; a
 	// formula without its trailing '.' still reads as before.
 	TEST_CASE_FIXTURE(api_fixture, "a definition with a forward reference under since is read with its call"
@@ -113,6 +114,7 @@ TEST_SUITE("Tau API - string") {
 			"&& (o3[0]:bv[1] = 0).");
 		CHECK((!w.has_value() || !w.value()));
 	}
+#endif // TAU_PACK_HAS_BA_BV
 
 	// A refused spec leaves the session as it was: the types it read its
 	// streams with do not reach a later formula.
@@ -208,6 +210,47 @@ TEST_SUITE("Tau API - string") {
 		REQUIRE(lg.has_value());
 		CHECK(lg.value() == std::map<std::string, std::string>{
 			{ "x", "F" } });
+	}
+
+	// A spec read as written (realizable's reading, hooks off: get_spec_as_written)
+	// keeps the arguments of the calls of its own definitions untyped, and no head
+	// matched them (transform_ref_args_to_captures types a head's arguments):
+	// apply_all_defs left the calls in place. Fails before the fix (the call stays).
+#ifdef TAU_PACK_HAS_BA_BV
+	TEST_CASE_FIXTURE(api_fixture, "apply_all_defs expands a spec's own typed definitions read as written") {
+		auto expanded = [](const std::string& text) -> std::string {
+			auto spec = tau_api::get_spec_as_written(text);
+			REQUIRE(spec.has_value());
+			auto a = tau_api::apply_all_defs(spec.value());
+			REQUIRE(a.has_value());
+			CHECK(!tau::get(a.value()).find_top(is<node_t, tau::ref>));
+			return tau::get(a.value()).to_str();
+		};
+		CHECK(expanded("ad_quot(a:bv[8], b:bv[8]) := a / b. "
+			"always o81[t]:bv[8] = ad_quot(i81[t]:bv[8], i82[t]:bv[8]).")
+			== "always o81[t]:bv[8] = i81[t]:bv[8]/i82[t]:bv[8]");
+		CHECK(expanded("ad_p(a:bv[8], b:bv[8]) := a / b = 1. "
+			"always ad_p(i81[t]:bv[8], i82[t]:bv[8]).")
+			== "always i81[t]:bv[8]/i82[t]:bv[8] = 1");
+	}
+#endif
+	TEST_CASE_FIXTURE(api_fixture, "apply_all_defs expands a spec's own definitions over streams read as written") {
+		auto expanded = [](const std::string& text) -> std::string {
+			auto spec = tau_api::get_spec_as_written(text);
+			REQUIRE(spec.has_value());
+			auto a = tau_api::apply_all_defs(spec.value());
+			REQUIRE(a.has_value());
+			CHECK(!tau::get(a.value()).find_top(is<node_t, tau::ref>));
+			return tau::get(a.value()).to_str();
+		};
+		// an untyped parameter, a call in a body, a recurrence
+		CHECK(expanded("ad_f(a) := a'. always o83[t] = ad_f(i83[t]).")
+			== "always o83[t]:tau = i83[t]:tau'");
+		CHECK(expanded("ad_qa(x) := ad_qb(x) = 0. ad_qb(y) := y'. "
+			"always ad_qa(o84[t]).") == "always o84[t]:tau' = 0");
+		CHECK(expanded("ad_g[0](x) := x = 0. ad_g[n](x) := ad_g[n-1](x). "
+			"always ad_g[2](o85[t]).") == "always o85[t]:tau = 0");
+		// unchanged: the sbf case of "apply_all_defs on a spec with real definitions"
 	}
 }
 

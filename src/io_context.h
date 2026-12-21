@@ -506,6 +506,12 @@ struct io_context {
 	subtree_htref_map<node, size_t> types;     ///< IO variable → BA type id.
 	subtree_htref_map<node, size_t> inputs;    ///< IO variable → input stream name id.
 	subtree_htref_map<node, size_t> outputs;   ///< IO variable → output stream name id.
+	/// The names of the streams a declaration the parser read gave
+	/// (`i1 : sbf := in console`), not of those registered by their name
+	/// alone (update_types) or as a run reads them: the inputs every
+	/// program of a set reads (program_set_declared_inputs), so that an
+	/// earlier command that only names a stream does not change them.
+	std::set<std::string> declared;
 	/// Tuple-typed io stream layouts, keyed by the stream's root variable
 	/// name dict id (`adt_stream_layout::root_name_sid`). Populated by the
 	/// ADT flattener; the root's own entry in `inputs`/`outputs` is removed

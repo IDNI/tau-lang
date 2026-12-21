@@ -525,6 +525,14 @@ add_multiline_repl_test(cli-ctrl_v_is_reported
 add_multiline_repl_test(cli-ctrl_v_inside_a_word_is_reported
 	"Unexpected '\\\\x16' at 1:2 \\(2\\): s\\\\x16"
 	FAIL_REGEX "%1[^:]*: T" STDIN "s\\026at T\\nq\\n" TIMEOUT 60)
+# A browser REPL page drops the byte these cases type, so the browser suite
+# cannot replay them.
+foreach(_tau_case ctrl_v_is_reported ctrl_v_inside_a_word_is_reported)
+	if(TEST "test_repl-cli-${_tau_case}")
+		set_property(TEST "test_repl-cli-${_tau_case}" APPEND PROPERTY
+			LABELS browser_skip)
+	endif()
+endforeach()
 # A character outside ASCII is quoted whole in a parse error and its excerpt
 # (the parser quotes the first byte of `é` alone, invalid UTF-8), and a byte
 # that starts no character is written as \xNN. The cases need their exact
@@ -536,6 +544,11 @@ if(NOT CMAKE_HOST_WIN32)
 	add_multiline_repl_test(cli-parse_error_writes_a_broken_byte
 		"Unexpected '\\\\xc3' at 1:1 \\(1\\): \\\\xc3"
 		NO_FAIL_REGEX STDIN "\\303x\\nq\\n" TIMEOUT 60)
+	# a browser REPL page drops the byte, as it drops a Ctrl-V
+	if(TEST "test_repl-cli-parse_error_writes_a_broken_byte")
+		set_property(TEST "test_repl-cli-parse_error_writes_a_broken_byte"
+			APPEND PROPERTY LABELS browser_skip)
+	endif()
 	add_multiline_repl_test(cli-parse_error_quotes_a_three_byte_character
 		"Unexpected '—' at 1:7 \\(7\\): sat T —"
 		NO_FAIL_REGEX STDIN "sat T \\342\\200\\224\\nq\\n" TIMEOUT 60)
@@ -555,6 +568,10 @@ add_raw_repl_test(cli-ltl_guard_max_cubes_short_flag_is_unknown
 add_raw_repl_test(cli-spec_file_parse_error
 	"printf 'o1[t] = = 1.\\n' > cli_bad_spec_fixture.tau && ${TAU_RUN} cli_bad_spec_fixture.tau -q < /dev/null; r=$?; rm -f cli_bad_spec_fixture.tau; exit $r"
 	"Syntax Error: Unexpected '='" NO_FAIL_REGEX REQUIRES hostfs)
+# ... at the line of the file where it is, not that of the statement
+add_raw_repl_test(cli-spec_file_parse_error_names_its_line
+	"printf 'o1 : tau := out console.\\n\\nG (o1[t] = ).\\n' > cli_bad_line_fixture.tau && ${TAU_RUN} cli_bad_line_fixture.tau -q < /dev/null; r=$?; rm -f cli_bad_line_fixture.tau; exit $r"
+	"Syntax Error: Unexpected '\\)' at 3:12 " NO_FAIL_REGEX REQUIRES hostfs)
 
 # --color false and set color off reach the reports, which print through the
 # global colors and not the prompt's
@@ -668,6 +685,11 @@ add_raw_repl_test(cli-run_retry_diagnostic_on_stderr
 add_raw_repl_test(cli-run_retry_diagnostic_is_printed
 	"printf 'run 1 step G(o[t]:bv[1] = i[t])\\n2\\n1\\n' | ${TAU_RUN} -X -b false 2>&1 >/dev/null"
 	"failed to parse the input value for the stream" NO_FAIL_REGEX)
+# and without the timings of the step it retries, under -b false
+add_raw_repl_test(cli-run_retry_diagnostic_has_no_timings
+	"printf 'run 1 step G(o[t]:bv[8] = i[t]:bv[8])\\n#b102\\n#x03\\n' | ${TAU_RUN} -X -b false 2>&1"
+	"failed to parse the input value for the stream[^~]*o\\[0\\] := 3"
+	FAIL_REGEX "read_step_inputs|µs" REQUIRES bv)
 add_raw_repl_test(cli-run_step_timings_on_stderr
 	"${TAU_RUN} -c false -b true -e 'run 1 step G(o[t]:sbf = 0)' 2>/dev/null"
 	"Execution step: 0[^~]*o\\[0\\] := 0" FAIL_REGEX "read_step_inputs")

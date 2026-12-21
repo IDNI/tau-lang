@@ -49,5 +49,5 @@ add_repl_test(functional_binders-inst_bound_variable_refused
 # value, which the history does not store again, so it prints as %1.
 add_repl_test(functional_binders-subst_free_and_bound_name
 	"s (y:sbf & (fex y:sbf (x:sbf & y))) [y:sbf / 0:sbf]. n %1"
-	"%1: [^\r\n]*[\r\n].*%[12]: 0[\r\n]"
+	"%1: [^\r\n]*[\r\n].*%[12]: 0:sbf[\r\n]"
 	FAIL_REGEX "${_fb_fail}|refused")

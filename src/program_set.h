@@ -229,14 +229,20 @@ program_set_expr<node> program_set_with_values(const program_set_expr<node>& e,
  * complemented literal holding a CTL* operator (a tree property has no
  * per-path negation); a positive one is conjoined like any clause.
  *
- * With no input stream the expression is the plain Boolean combination of
- * its literals, since every program has one trace. Otherwise, after the
+ * With no input stream, none read by a literal and none declared
+ * (program_set_declared_inputs), the expression is the plain Boolean
+ * combination of its literals, since every program has one trace. Otherwise, after the
  * NNF, a positive literal is its specification; a complemented literal
  * `{ψ}:tau'` of warm-up `l` gets one hidden output `w_ps<n>_d_<x>` per
  * input `x` of the whole expression and the clause
  * `(always (x[t] = z[t-1] && … && x[t-l] = z[t-l-1])) -> !ψ`, which asks
  * ψ to fail on the input path the predictions name, from the value chosen
- * before step 0 on; an intersection is a conjunction; a union gets one
+ * before step 0 on. When a literal of the expression reads back, the
+ * always statements of the negation of a complemented literal (those of
+ * `!ψ` in negation normal form, one per sometimes statement of ψ) are each
+ * a clause of its own, `φ W F`: so
+ * each keeps the start it has in ψ, beside a literal of a deeper lookback.
+ * An intersection is a conjunction; a union gets one
  * hidden output `w_ps<n>_b`, constant from before step 0
  * (`always b[t] = b[t-1]`), that selects which operand's clauses hold
  * (`(always b[t-1] = 0) -> c` for the first, `(always b[t-1] != 0) -> c`
@@ -270,9 +276,11 @@ program_set_expr<node> program_set_with_values(const program_set_expr<node>& e,
  * @tparam node Tree node type.
  * @param e Expression to compile.
  * @param inputs Inputs the programs read besides those of the literals of
- * @p e: those of an expression @p e is a part of, whose programs read them
- * all. A complement predicts each of them, and with one @p e is never
- * input-free.
+ * @p e: the declared ones (program_set_declared_inputs), whether a literal
+ * reads them or not, since the interface of a program is the streams
+ * declared; and those of an expression @p e is a part of, whose programs
+ * read them all. A complement predicts each of them, and with one @p e is
+ * never input-free.
  * @return The compiled specification and its hidden streams, or the error
  * of a refused literal.
  */
@@ -281,10 +289,29 @@ result<program_set_compiled<node>> compile_program_set(
 	const program_set_expr<node>& e,
 	const std::vector<std::pair<std::string, size_t>>& inputs);
 
-/// @p e over the inputs its own literals read.
+/// @p e over the inputs its own literals read and those the session
+/// declares (program_set_declared_inputs of the io context of the
+/// definitions).
 template <NodeType node>
 result<program_set_compiled<node>> compile_program_set(
 	const program_set_expr<node>& e);
+
+/**
+ * @brief The input streams @p ctx declares, as (name, type) in the order of
+ * its map: the inputs of the interface of a program, which a program-set
+ * expression is decided over whether a literal reads them or not (a
+ * complement can answer a declared input that no literal reads). Declared
+ * is by a declaration the parser read (`i1 : sbf := in console`, recorded
+ * in `io_context::declared`): a stream an earlier command only names, which
+ * the context also registers as an input by its name, is not one, so that
+ * the verdict does not depend on what the session asked before.
+ * @tparam node Tree node type.
+ * @param ctx The I/O context of a session or of a run.
+ * @return The declared inputs with a known type.
+ */
+template <NodeType node>
+std::vector<std::pair<std::string, size_t>> program_set_declared_inputs(
+	const io_context<node>& ctx);
 
 } // namespace idni::tau_lang
 

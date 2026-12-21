@@ -157,5 +157,15 @@ TEST_SUITE("Tau API - overflow warnings") {
 		CHECK( warns(r.report()) );
 		CHECK_FALSE( says_undecided(r.report()) );
 	}
+	// add_overflow_warnings reads a spec's main formula with its definitions
+	// applied (apply_all_defs): a division inside the spec's own definition
+	// warns, as the REPL warns with the definition registered.
+	TEST_CASE("a division inside a definition of the spec warns") {
+		auto r = tau_api::realizable("quot(a:bv[8], b:bv[8]) := a / b. "
+			"always o1[t]:bv[8] = quot(i1[t]:bv[8], i2[t]:bv[8]).");
+		REQUIRE( r.has_value() );
+		CHECK( r.value() );
+		CHECK( warns(r.report()) );
+	}
 }
 #endif // TAU_PACK_HAS_BA_BV

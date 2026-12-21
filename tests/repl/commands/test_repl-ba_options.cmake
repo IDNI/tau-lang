@@ -98,6 +98,13 @@ add_repl_test(ba_options-nlang_api_key_is_masked
 add_repl_test(ba_options-nlang_api_key_env_is_masked "get nlang-api-key"
 	"nlang-api-key: set" NO_TRACE FAIL_REGEX "sk-secret_2"
 	ENV ${_llm_env} TAU_NLANG_API_KEY=sk-secret_2)
+# Nor by the refusal of a value the options cannot read (here a quote that
+# is not closed): the refusal says the value is not shown. Before, it
+# printed the whole value.
+add_raw_repl_test(ba_options-nlang_api_key_refused_is_masked
+	"${TAU_RUN} --nlang-api-key '\"sk-secret_3' -e 'sat T'; echo exit=$?"
+	"does not take the value[^\n]*not shown[^\n]*\n.*exit=1"
+	FAIL_REGEX "sk-secret_3" REQUIRES nlang)
 add_repl_test(ba_options-nlang_api_key_flag "get nlang-api-key"
 	"nlang-api-key: set" NO_TRACE FAIL_REGEX "sk-secret_3"
 	ENV ${_llm_env} FLAGS --nlang-api-key sk-secret_3)

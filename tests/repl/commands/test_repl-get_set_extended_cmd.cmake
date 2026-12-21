@@ -119,7 +119,16 @@ add_repl_test(help_set_marks_pwr_semantic_deprecated
 	"help set" "pwr-semantic[^\n]*\n?[^\n]*DEPRECATED")
 # The two synthesis caps promoted from header constants.
 add_repl_test(get_cmd-ltl_refinement_rounds  "get ltl-refinement-rounds"    "ltl-refinement-rounds: *0")
+# The self-check is off by default and on in the tests: the harness gives
+# every test that sets none TAU_LTL_SELF_CHECK_STEPS=64
+# (cmake/tau-cross-test-environment.cmake).
 add_repl_test(get_cmd-ltl_self_check_steps "get ltl-self-check-steps" "ltl-self-check-steps: *64")
+add_raw_repl_test(get_cmd-ltl_self_check_steps_off_by_default
+	"env -u TAU_LTL_SELF_CHECK_STEPS ${TAU_RUN} -e 'get ltl-self-check-steps'"
+	"ltl-self-check-steps: *0[\r\n]")
+add_raw_repl_test(get_cmd-ltl_self_check_steps_from_the_command_line
+	"env -u TAU_LTL_SELF_CHECK_STEPS ${TAU_RUN} --ltl-self-check-steps 16 -e 'get ltl-self-check-steps'"
+	"ltl-self-check-steps: *16[\r\n]")
 add_repl_test(get_cmd-ltl_fixed_step_split_max_bits "get ltl-fixed-step-split-max-bits" "ltl-fixed-step-split-max-bits: *2")
 add_repl_test(get_cmd-ltl_max_game_aps "get ltl-max-game-aps" "ltl-max-game-aps: *30")
 add_repl_test(set_cmd-ltl_self_check_steps_off "set ltl-self-check-steps 0" "ltl-self-check-steps: *0")
@@ -232,7 +241,7 @@ endforeach()
 add_repl_test(get_cmd-qlt_const_output_max "get qlt-const-output-max"   "qlt-const-output-max: *100")
 add_repl_test(set_cmd-qlt_const_output_max "set qlt-const-output-max 7" "qlt-const-output-max: *7")
 add_repl_test(help_set_marks_qlt_const_output_max_no_effect
-	"help set" "qlt-const-output-max[^\n]*\n?[^\n]*no effect")
+	"help set" "qlt-const-output-max[^\n]*\n?[^\n]*no effect" REQUIRES qlt)
 add_repl_test(get_cmd-qlt_cells_budget "get qlt-cells-budget"   "qlt-cells-budget: *0")
 add_repl_test(set_cmd-qlt_cells_budget "set qlt-cells-budget 9" "qlt-cells-budget: *9")
 add_repl_test(get_cmd-qlt_cells_max_params "get qlt-cells-max-params"   "qlt-cells-max-params: *0")

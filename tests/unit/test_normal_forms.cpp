@@ -2189,13 +2189,14 @@ TEST_SUITE("squeeze_absorb assumption scopes") {
 		CHECK( are_nso_equivalent<node_t>(fm, res).value() );
 	}
 
-	// The equations are related by the variables they had before an
-	// assumption added its own, whichever way the variables sort. The
+	// The equations share a variable directly or through the
+	// assumption they absorb, whichever way the variables sort. The
 	// formulas are bare: squeeze_absorb does not enter a temporal
 	// quantifier, so below `always` nothing would be squeezed; sa_body
 	// takes the body of an `always` the main may still be written under.
 	TEST_CASE("absorbed equations are squeezed whatever the assumption's variable sorts as") {
 		for (const char* src : {
+			"ab|ax|bx' != 0 || (a = 0 && b = 0).",
 			"axy != 0 || (xy = 0 && yz = 0).",
 			"zxy != 0 || (xy = 0 && yw = 0)." })
 		{

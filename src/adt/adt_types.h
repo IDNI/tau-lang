@@ -36,6 +36,7 @@
 #define __IDNI__TAU__ADT_ADT_TYPES_H__
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <unordered_map>
 #include <vector>
@@ -205,10 +206,10 @@ private:
 	/// Hash of a member path, for the index of a flat member list.
 	struct path_hash {
 		size_t operator()(const std::vector<size_t>& p) const {
-			size_t h = 1469598103934665603ull;
+			uint64_t h = 1469598103934665603ull;
 			for (size_t sid : p)
 				h = (h ^ sid) * 1099511628211ull + (h >> 29);
-			return h;
+			return static_cast<size_t>(h);
 		}
 	};
 	/**
@@ -267,6 +268,18 @@ private:
 		mutable std::vector<adt_member<node>> members{};
 		/// Index of `members`, built on the first lookup by path.
 		mutable member_index index{};
+		/// The leaves `members` will hold and the sum of the lengths of
+		/// their paths, saturated: counted by `build` from the types of
+		/// the members, without walking them, so that the memory the
+		/// list takes is known before it is built.
+		uint64_t leaves = 0, path_names = 0;
+
+		/// Adds the leaves of member @p m to the counts, read from
+		/// @p types, which holds the type it links to.
+		void count_leaves(const adt_level_member<node>& m,
+			const std::unordered_map<size_t, resolved_type>& types);
+		/// The bytes the flat list takes at least.
+		uint64_t members_bytes() const;
 	};
 
 	/// @brief name dict id -> resolved definition, populated by `build`.

@@ -151,6 +151,26 @@ TEST_SUITE("Tau API - memory budget") {
 		CHECK( next.value() == true );
 	}
 
+	// A step of a run is a command of its own (limited_step): one that fills
+	// a bdd node table computed unknown values, so it has no value and the
+	// run writes nothing of it; the next step starts clean.
+	TEST_CASE("a run step that fills a bdd node table has no value") {
+		budget_guard g;
+		auto r = limited_step<node_t>([] {
+			bdd_node_table_exhausted = true;
+			return result<bool>{}.with_value(false);
+		});
+		CHECK_FALSE( r.has_value() );
+		CHECK( r.has_error() );
+		CHECK( says(r.report(), "32-bit node ids") );
+		CHECK_FALSE( bdd_node_table_exhausted );
+		auto next = limited_step<node_t>([] {
+			return result<bool>{}.with_value(true);
+		});
+		REQUIRE( next.has_value() );
+		CHECK( next.value() == true );
+	}
+
 	// The outer call cannot turn a nested failure into an answer: the flag
 	// stays up until the outermost call has seen it.
 	TEST_CASE("a nested bdd table overflow fails the outer call") {

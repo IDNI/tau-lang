@@ -199,6 +199,35 @@ add_repl_test(program_set-input_free_meet_keeps_deeper_start_finite
 	"set ltl-semantics finite . sat (${_o1_zero} & ${_o2_zero_late} & { { always o2[0]:sbf = 1 }:tau }) != 0"
 	": T\n" NO_TRACE FAIL_REGEX "${_start_fail}|: F[\r\n]"
 	REQUIRES ltlsynt sbf)
+# The same with an input: each literal keeps its start over finite traces
+# whether or not the expression reads an input. With the always part of
+# the first literal delayed to the start of the third, a trace that ends
+# at step 0 left o2[0] free, and a set met its complement.
+set(_i1_one_late "{ { always i1[t-1]:sbf = 1 }:tau }")
+set(_o2_zero_set "{ { always o2[t]:sbf = 0 }:tau }")
+add_repl_test(program_set-meet_with_complement_over_input_finite
+	"set ltl-semantics finite . sat (${_o2_zero_set} & ${_o2_zero_set}' & ${_i1_one_late}) != 0"
+	": F\n" NO_TRACE FAIL_REGEX "${_start_fail}|: T[\r\n]"
+	REQUIRES ltlsynt sbf)
+# control: without the complement the meet has a program
+add_repl_test(program_set-meet_over_input_finite
+	"set ltl-semantics finite . sat (${_o2_zero_set} & ${_i1_one_late}) != 0"
+	": T\n" NO_TRACE FAIL_REGEX "${_start_fail}|: F[\r\n]"
+	REQUIRES ltlsynt sbf)
+# A union beside them: its selector is constant from step 0 on, not from
+# the deepest start, which a trace may end before.
+add_repl_test(program_set-union_meets_its_complement_over_input_finite
+	"set ltl-semantics finite . sat (({ { always o1[t]:sbf = 1 }:tau } | { { always o1[t]:sbf = 0 }:tau }) & ({ { always o1[t]:sbf = 1 }:tau } | { { always o1[t]:sbf = 0 }:tau })' & ${_i1_one_late}) != 0"
+	": F\n" NO_TRACE FAIL_REGEX "${_start_fail}|: T[\r\n]"
+	REQUIRES ltlsynt sbf)
+# Over infinite traces the negation of a sometimes statement keeps its start
+# too, beside a literal that reads back (compiler::own_complements): it
+# started at step 1 with the always part of the third literal, and a
+# program with o2[0] = 0 only was in the set and in its complement.
+add_repl_test(program_set-complemented_sometimes_keeps_its_start
+	"sat ({ { sometimes o2[t]:sbf = 0 }:tau }' & { { sometimes o2[t]:sbf = 0 }:tau } & { { always o1[t]:sbf = o1[t-1]:sbf }:tau }) != 0"
+	": F\n" NO_TRACE FAIL_REGEX "${_start_fail}|: T[\r\n]"
+	REQUIRES ltlsynt sbf)
 # When the expression that keeps the starts is refused (a complemented CTL*
 # literal), the intersection gives no verdict: the conjunction of the mains
 # would answer with the merged start.
@@ -766,6 +795,29 @@ add_repl_test(program_set-symmetric_difference_chain_is_linear
 	"realizable ${_chain}" ": T\n" NO_TRACE
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|: F|limit" TIMEOUT 300
 	REQUIRES ltlsynt sbf)
+# Appending one copy and one zero leaves every multiplicity even. The
+# full input signature still belongs to both the empty set and its complement.
+set(_even_chain "(${_chain} ^ ${_copy} ^ ${_zero})")
+program_set_verdict(symmetric_difference_chain_cancels
+	"realizable ${_even_chain}" F)
+program_set_verdict(symmetric_difference_chain_complement
+	"realizable ${_even_chain}'" T)
+# A copy outside the symmetric difference is a separate operand.
+program_set_verdict(symmetric_difference_chain_in_intersection
+	"realizable ${_even_chain} & ${_copy}" F)
+program_set_verdict(symmetric_difference_chain_in_union
+	"realizable ${_even_chain} | ${_copy}" T)
+program_set_verdict(symmetric_difference_chain_keep_other_operand
+	"realizable ${_zero} & (${_chain})" T)
+# The chain is copy ^ zero. Substitution must keep its assumptions.
+program_set_verdict(symmetric_difference_chain_negative_factor
+	"realizable (${_chain} ^ ${_zero}) & ${_copy}'" F)
+program_set_verdict(symmetric_difference_chain_both_factors
+	"realizable ${_copy} & (${_chain}) & ${_zero}'" T)
+program_set_verdict(symmetric_difference_chain_contradictory_factors
+	"realizable ${_copy} & (${_chain}) & ${_copy}'" F)
+program_set_verdict(symmetric_difference_chain_union_no_facts
+	"realizable (${_zero} | ${_copy}) & (${_chain})" T)
 # controls: the symmetric difference of a set with itself is empty, and with
 # a set that shares no program with it is not
 program_set_verdict(symmetric_difference_of_a_set_with_itself
@@ -850,3 +902,16 @@ add_repl_test(program_set-formula_union_refusal_names_the_sets
 	"realizable ({ always o1[t]:sbf = 1 }:tau | { always o1[t]:sbf = 0 }:tau) & { always o1[t]:sbf = i1[t]:sbf }:tau"
 	"no specification to decide or run.*write it as the set"
 	NO_TRACE FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN" REQUIRES sbf)
+
+# A stream an earlier command only names is no declared input: the programs
+# of a later set do not read it, and each has one trace.
+add_repl_test(program_set-named_stream_is_not_declared
+	"realizable always o1[t]:sbf = i5[t]:sbf. realizable { { o1[0]:sbf = 1 }:tau }' & { { o1[0]:sbf != 1 }:tau }'"
+	"T\n%[0-9]+: F\n" NO_TRACE REQUIRES ltlsynt sbf)
+# Over finite traces a literal whose always statements stand in a
+# disjunction cannot keep their starts beside a literal that reads back:
+# refused, naming the literal.
+add_repl_test(program_set-finite_disjunction_of_always_is_refused
+	"set ltl-semantics finite . realizable { { always o1[t]:sbf = 0 || always o1[t]:sbf = 1 }:tau } & { { always o2[t]:sbf = o2[t-1]:sbf }:tau }"
+	"does not keep the start of each of its statements" NO_FAIL_REGEX
+	REQUIRES ltlsynt sbf)

@@ -361,9 +361,11 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 			== "a formula is expected after '&&' at 1:19");
 		CHECK(at("x = 1 + . sat T", 8)
 			== "a term is expected after '+' at 1:9");
+#ifdef TAU_PACK_HAS_BA_BV
 		// the operator in the comment at the end is not where it stopped
 		CHECK(at("sat o1[t]:bv[1] == 0 # &&", 17)
 			== "a term is expected after '=' at 1:18");
+#endif // TAU_PACK_HAS_BA_BV
 		// an open bracket is named only when the parser stopped at the end
 		CHECK(at("sat (o1[t] = = 0", 13)
 			== "a term is expected after '=' at 1:14");
@@ -414,6 +416,27 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 			"did you mean") == std::string::npos);
 		CHECK(classify_parse_error<node<bas_pack>>("xyzzy T.").find(
 			"did you mean") == std::string::npos);
+		// a '!' that starts an operand is an argument; '!=' is an operator
+		CHECK(classify_parse_error<node<bas_pack>>("sta !F.", {},
+			parse_failure{ 5 })
+			== "`sta` is not a command; did you mean `sat`?");
+		CHECK(classify_parse_error<node<bas_pack>>("sta != 0.").find(
+			"did you mean") == std::string::npos);
+		// an error in a later statement is not the first word's
+		CHECK(classify_parse_error<node<bas_pack>>("sta x = 0. sat T T.",
+			{}, parse_failure{ 18 }).find("did you mean")
+			== std::string::npos);
+		CHECK(classify_parse_error<node<bas_pack>>("sta T. sat T.", {},
+			parse_failure{ 5 })
+			== "`sta` is not a command; did you mean `sat`?");
+		// an option name as the argument asks for set
+		CHECK(classify_parse_error<node<bas_pack>>("sot ltl-self-check-steps 3",
+			{}, parse_failure{ 25 })
+			== "`sot` is not a command; did you mean `set`?");
+		CHECK(classify_parse_error<node<bas_pack>>("sot T.")
+			== "`sot` is not a command; did you mean `sat`?");
+		CHECK(classify_parse_error<node<bas_pack>>("sot x-y = 0 0")
+			== "`sot` is not a command; did you mean `sat`?");
 	}
 
 	TEST_CASE("NEG-HINT-11: a line with a huge run still gets a hint, not a crash") {

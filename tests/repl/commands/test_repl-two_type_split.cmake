@@ -144,7 +144,7 @@ add_multiline_repl_test(two_type_split-definition_call_in_a_formula_constant_aft
 	"sat {p()}:tau & {always o1[t]:sbf = 1} != 0"
 	"p() := always o1[t]:sbf = 1"
 	"sat {p()}:tau & {always o1[t]:sbf = 1} != 0"
-	FAIL_REGEX "%1: T|%2: F|rror|UNKNOWN|Assertion|Segmentation|dumped" REQUIRES sbf)
+	FAIL_REGEX "%1: T|%2: F|rror|UNKNOWN|Assertion|Segmentation|dumped" REQUIRES sbf ltlsynt)
 # The same inside a formula constant that holds the calling one: the outer
 # constant's answer is not kept either.
 add_multiline_repl_test(two_type_split-definition_call_nested_in_a_formula_constant_after_a_new_definition
@@ -153,7 +153,7 @@ add_multiline_repl_test(two_type_split-definition_call_nested_in_a_formula_const
 	"sat { {p()}:tau & {always o1[t]:sbf = 1} != 0 } != 0"
 	"p() := always o1[t]:sbf = 1"
 	"sat { {p()}:tau & {always o1[t]:sbf = 1} != 0 } != 0"
-	FAIL_REGEX "%1: T|%2: F|rror|UNKNOWN|Assertion|Segmentation|dumped" REQUIRES sbf)
+	FAIL_REGEX "%1: T|%2: F|rror|UNKNOWN|Assertion|Segmentation|dumped" REQUIRES sbf ltlsynt)
 
 # A formula and a set of programs never meet through a substitution, a
 # tuple member or a term built by hand (the last in

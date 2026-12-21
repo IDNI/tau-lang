@@ -122,6 +122,32 @@ TEST_SUITE("satisfiability public API") {
 		CHECK( !is_tau_impl<node_t>(tau::_T(), not_valid_fm).value() );
 	}
 
+	TEST_CASE("trace events can use different steps on independent streams") {
+		auto possible = [](const char* s) {
+			auto negation = tau::build_wff_neg(spec_or_fail(s));
+			auto valid = is_tau_impl<node_t>(tau::_T(), negation);
+			REQUIRE(valid.has_value());
+			return !valid.value();
+		};
+		// A fixed read can witness the disjunction on its own. It
+		// must still agree with every other event on the same trace.
+		CHECK(possible("F (o1[8]:sbf != 0 || "
+			"o71[t]:tau != { always o72[t]:sbf = 0 }:tau)."));
+		CHECK_FALSE(possible("F (o1[1]:sbf != 0 || o2[1]:sbf != 0) && "
+			"F (o1[1]:sbf = 0 && o2[1]:sbf = 0)."));
+		// A joint witness already exists at step 1. There is no
+		// reason to construct the flag history out to step 21.
+		CHECK(possible("F (o1[t]:sbf != o1[t-1]:sbf || "
+			"o1[20]:sbf != 0 || ([t = 21] && o1[t]:sbf != 0)) && "
+			"F (o2[t]:sbf != 1)."));
+		CHECK(possible("F ([t = 1] && o1[t]:sbf = 0) && "
+			"F ([t = 2] && o2[t]:sbf = 1)."));
+		CHECK_FALSE(possible("F ([t = 1] && o1[t]:sbf = 0) && "
+			"F (o1[1]:sbf = 1)."));
+		CHECK_FALSE(possible("F ([t = 1] && o1[t]:sbf = 0) && "
+			"F ([t = 2] && [t = 3] && o2[t]:sbf = 1)."));
+	}
+
 	// Satisfiability quantifies the inputs of a `sometimes` universally,
 	// like the inputs of the `always` part (README "Satisfiability").
 	TEST_CASE("is_tau_formula_sat: the inputs of a sometimes are universal") {
@@ -130,6 +156,10 @@ TEST_SUITE("satisfiability public API") {
 			REQUIRE( r.has_value() );
 			return r.value();
 		};
+		// Holding one input constant defeats the first goal. The
+		// system can vary its own output freely in the second.
+		CHECK_FALSE(sat("F (i1[t]:sbf != i1[7]:sbf && [t < 6])."));
+		CHECK(sat("F (o1[t]:sbf != o1[1]:sbf && [t < 2])."));
 		// the environment can keep i1 away from 1 forever
 		CHECK( !sat("sometimes i1[t] = 1.") );
 		CHECK( !sat("(always o1[t] = 1) && (sometimes i1[t] = 1).") );
@@ -1523,18 +1553,27 @@ TEST_SUITE("satisfiability argument guards and limits") {
 		CHECK( rejected_with(res, code::solver_error) );
 	}
 
-	// The run decided one time point at a time walks every time point from
-	// the latest step down to the earliest, and with steps at 0 and
-	// 2147483647 that is 2^31 iterations, nearly all of them over a formula
-	// that no step touches. The walk polls the limits of the command, so a
-	// command whose time limit has passed ends with that limit instead of
-	// running on for minutes. (Before, this case did not return.)
-	TEST_CASE("the run decided by steps ends at the time limit") {
+	// Both endpoints matter, but there are no variables to quantify
+	// in the gap. A deadline already reached must still be observed.
+	TEST_CASE("the run decided by steps skips gaps and checks its time limit") {
 		const tref at_first = tau::build_bf_eq_0(
 			build_out_var_at_n<node_t>("o1", 0, tau_type_id<node_t>()));
 		const tref at_last = tau::build_bf_eq_0(build_out_var_at_n<node_t>(
 			"o1", 2147483647, tau_type_id<node_t>()));
 		const trefs steps{ at_first, at_last };
+		auto yes = is_run_satisfiable_by_steps<node_t>(steps);
+		REQUIRE(yes.has_value());
+		CHECK(yes.value());
+		const tref at_first_input = build_in_var_at_n<node_t>("i1", 0,
+			tau_type_id<node_t>());
+		const tref at_last_output = build_out_var_at_n<node_t>("o1",
+			2147483647, tau_type_id<node_t>());
+		// The earlier input occurs only in the final constraint.
+		// Quantifying it existentially would give the wrong answer.
+		auto no = is_run_satisfiable_by_steps<node_t>({
+			at_last, tau::build_bf_eq(at_first_input, at_last_output) });
+		REQUIRE(no.has_value());
+		CHECK_FALSE(no.value());
 		const size_t saved = time_limit_param;
 		time_limit_param = 1;
 		limit_kind reached = limit_kind::none;

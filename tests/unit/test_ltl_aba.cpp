@@ -5193,18 +5193,29 @@ TEST_SUITE("Data game strategy") {
 		CHECK(holds_from(*run, "o1[t] = 0", 5, 10));
 	}
 
-	// The revision looks two steps back, further than the run keeps; the
-	// revised spec holds from its lookback on, with values of its own
-	// before.
-	TEST_CASE("a revision reading values the run does not keep starts afresh") {
-		auto run = run_revised("(always o1[t]:bv[1] != o1[t-1]:bv[1]) "
-			"&& (sometimes o2[t]:bv[1] = 1).",
-			"always o1[t-1]:bv[1] = o1[t-2]:bv[1]", 5, 6);
-		REQUIRE(run.has_value());
-		REQUIRE(run->data_game);
-		CHECK(run->accepted);
-		CHECK(holds_from(*run,
-			"o1[t-1]:bv[1] = o1[t-2]:bv[1]", 7, 10));
+	// The revision needs two steps. At step 1 there is only one
+	// recorded value. At step 5 both are recorded, even though the
+	// running specification itself only reads one step back.
+	TEST_CASE("a revision restarts only when a required value is missing") {
+		for (int_t at : { 1, 5 }) {
+			CAPTURE(at);
+			auto run = run_revised("(always o1[t]:bv[1] != o1[t-1]:bv[1]) "
+				"&& (sometimes o2[t]:bv[1] = 1).",
+				"always o1[t-1]:bv[1] = o1[t-2]:bv[1]", at, 6);
+			REQUIRE(run.has_value());
+			REQUIRE(run->data_game);
+			if (at == 1) {
+				CHECK(run->accepted);
+				CHECK(holds_from(*run,
+					"o1[t-1]:bv[1] = o1[t-2]:bv[1]", at + 2, at + 5));
+			} else {
+				// The alternating values already played refute the
+				// revision. The run must keep alternating.
+				CHECK_FALSE(run->accepted);
+				CHECK(holds_from(*run,
+					"o1[t]:bv[1] != o1[t-1]:bv[1]", at - 1, at + 5));
+			}
+		}
 	}
 
 	// o3 is a stream the run has no values of.
@@ -5357,7 +5368,10 @@ TEST_SUITE("Data game node collection") {
 	// Zielonka's recursion, so a region of an outer frame that is not held
 	// is freed under it; a table too small to decide leaves the game
 	// undecided, never decided otherwise.
-	TEST_CASE("smaller tables never change the verdict") {
+	// One case per table size, so that each runs in a CTest shard of its own
+	// (TAU_TEST_SHARDS_test_ltl_aba); together they took about 1,280 s of a
+	// release build as one case, against a timeout of 1,500 s.
+	static void smaller_tables_keep_the_verdict(size_t bits) {
 		bv_question_bound bound(60);
 		const char* products =
 			"(G (({1}:bv[8] <= (o86[t-2]:bv[8] * o86[t-1]:bv[8])) "
@@ -5369,13 +5383,26 @@ TEST_SUITE("Data game node collection") {
 			"(G (o88[t-2]:bv[8] < (o88[t-2]:bv[8] - o88[t]:bv[8]))) "
 			"&& (F ((o88[t]:bv[8] <= (o88[t-1]:bv[8] * o88[t-1]:bv[8])) "
 			"&& (({3}:bv[8] * o88[t-2]:bv[8]) != o88[t]:bv[8]))).";
-		for (size_t bits = 11; bits <= 15; ++bits) {
-			CAPTURE(bits);
-			auto p = realizable_in(size_t{1} << bits, products);
-			if (p) CHECK(*p);
-			auto s = realizable_in(size_t{1} << bits, squares);
-			if (s) CHECK_FALSE(*s);
-		}
+		CAPTURE(bits);
+		auto p = realizable_in(size_t{1} << bits, products);
+		if (p) CHECK(*p);
+		auto s = realizable_in(size_t{1} << bits, squares);
+		if (s) CHECK_FALSE(*s);
+	}
+	TEST_CASE("smaller tables never change the verdict: 2^11 nodes") {
+		smaller_tables_keep_the_verdict(11);
+	}
+	TEST_CASE("smaller tables never change the verdict: 2^12 nodes") {
+		smaller_tables_keep_the_verdict(12);
+	}
+	TEST_CASE("smaller tables never change the verdict: 2^13 nodes") {
+		smaller_tables_keep_the_verdict(13);
+	}
+	TEST_CASE("smaller tables never change the verdict: 2^14 nodes") {
+		smaller_tables_keep_the_verdict(14);
+	}
+	TEST_CASE("smaller tables never change the verdict: 2^15 nodes") {
+		smaller_tables_keep_the_verdict(15);
 	}
 }
 
@@ -5383,9 +5410,9 @@ TEST_SUITE("Data game node collection") {
 
 TEST_SUITE("ltl_explain diagnostics") {
 
-	// the data game decides it, so execution plays that game's strategy
+	// two values of one stream keep the abstraction inexact, the data game decides it, so execution plays that game's strategy
 	TEST_CASE("a realizable relative-time formula prints REALIZABLE with the strategy it executes") {
-		tref fm = parse_wff_or_fail("F (o1[t] = 0)");
+		tref fm = parse_wff_or_fail("F (o1[t] = 0) && F (o1[t] = 1)");
 		REQUIRE(fm != nullptr);
 		std::ostringstream oss;
 		auto ok_r = ltl_explain<node_t>(fm, oss);

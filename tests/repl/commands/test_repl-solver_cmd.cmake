@@ -607,16 +607,18 @@ add_repl_test(solver_cmd-type_option-tau "solve --tau (x != 0)" ":tau" NO_TRACE)
 add_repl_test(solver_cmd-type_option-agrees "solve --sbf (x:sbf != 0)" ":sbf"
 	NO_TRACE)
 # A type the option contradicts is named as written, with its place; a bound
-# variable by the user's name, not the one it is renamed to (b1).
+# variable by the user's name, not the one it is renamed to (b1). The fail
+# patterns read the message only: the browser REPL page opens with a banner
+# that holds the commit, whose hash may hold b1.
 add_repl_test(solver_cmd-type_option-conflict "solve --sbf (x:bv[8] != 0)"
 	"solve --sbf contradicts x:bv\\[8\\] at 1:14; remove the option to keep the written type, or write x:sbf"
 	NO_FAIL_REGEX NO_TRACE REQUIRES bv)
 add_repl_test(solver_cmd-type_option-conflict_bound "solve --sbf (all x:tau x=0)"
 	"solve --sbf contradicts x:tau at 1:18; remove the option to keep the written type, or write x:sbf"
-	FAIL_REGEX "b1" NO_TRACE)
+	FAIL_REGEX "contradicts b1" NO_TRACE)
 add_repl_test(solver_cmd-type_option-conflict_first_written
 	"solve --sbf (all x:tau x=0) && y:tau = 0"
-	"solve --sbf contradicts x:tau at 1:18" FAIL_REGEX "b1" NO_TRACE)
+	"solve --sbf contradicts x:tau at 1:18" FAIL_REGEX "contradicts b1" NO_TRACE)
 # the same text after unrelated commands, among them one with a bound
 # variable of the same name, and in a later command of the line
 add_multiline_repl_test(solver_cmd-type_option-conflict_after_other_commands
@@ -1010,7 +1012,7 @@ add_repl_test(solver_cmd-tau_meet_and_complement_not_empty_control_infinite
 add_repl_test(solver_cmd-control_tau_values_split_inside_a_lookback_clause_infinite
 	"solve x:tau != 0 && y:tau != 0 && x & y = 0 && x | y = {G o1[t-1]:sbf = 1}:tau"
 	"(x := [^\r\n]+[\r\n]+[^\r\n]*y := |y := [^\r\n]+[\r\n]+[^\r\n]*x := )"
-	FAIL_REGEX "UNKNOWN|no solution|rror|Assert|Abort")
+	FAIL_REGEX "UNKNOWN|no solution|rror|Assert|Abort" REQUIRES ltlsynt)
 # A value derived from a constant typed with a read at t-1 keeps the mark
 # tau_ba::written_relative, which keeps a main F from folding into 0. The
 # solver tests its values for 0 by their form, so the empty meet C & C' was
@@ -1021,7 +1023,8 @@ add_repl_test(solver_cmd-control_tau_values_split_inside_a_lookback_clause_infin
 add_repl_test(solver_cmd-tau_value_below_a_lookback_clause_infinite
 	"solve x:tau != 0 && x < {G o1[t-1]:sbf = 1}:tau"
 	"x := \\{"
-	FAIL_REGEX "UNKNOWN|no solution|does not satisfy|failed its own check|rror|Assert|Abort")
+	FAIL_REGEX "UNKNOWN|no solution|does not satisfy|failed its own check|rror|Assert|Abort"
+	REQUIRES ltlsynt)
 add_repl_test(solver_cmd-tau_value_below_a_lookback_clause_finite
 	"set ltl-semantics finite . solve x:tau != 0 && x < {G o1[t-1]:sbf = 1}:tau"
 	"x := \\{"

@@ -232,6 +232,10 @@ NB_MODULE(tau, m) {
 		"types, so the next spec may type a stream differently. "
 		"Interpreters already built keep their own streams.");
 
+	// The global I/O context owns the last successful stream remaps.
+	// Release their Python references while the interpreter is still live.
+	nb::module_::import_("atexit").attr("register")(m.attr("reset_definitions"));
+
 	m.def("reset", []() { return tau_api::reset(); },
 		"Return the engine to a fresh state: drop the definitions, empty "
 		"the caches and free every tree node nothing holds. Options keep "
@@ -868,20 +872,23 @@ NB_MODULE(tau, m) {
 			return decide(spec, [](idni::tref fm) {
 				return tau_api::valid(fm); });
 		}, "spec"_a, "Does every trace satisfy the spec?" TAU_VERDICT_DOC);
-	m.def("realizable", [decide](const std::string& spec) {
-			return decide(spec, [](idni::tref fm) {
-				return tau_api::realizable(fm); });
+	// realizable and unrealizable take the string API's own entry, which
+	// adds the overflow warnings of the operations a run reaches (README,
+	// "Overflow warnings"), as the REPL does; the tree entry has none.
+	m.def("realizable", [](const std::string& spec) {
+			raise_if_init_failed();
+			return to_py_result(tau_api::realizable(spec));
 		}, "spec"_a, "Can the outputs be chosen, step by "
 		"step, so that the spec holds for every input sequence? "
 		"get_interpreter rejects an unrealizable spec." TAU_VERDICT_DOC);
-	m.def("unrealizable", [decide](const std::string& spec) {
-			return decide(spec, [](idni::tref fm) {
-				return tau_api::unrealizable(fm); });
+	m.def("unrealizable", [](const std::string& spec) {
+			raise_if_init_failed();
+			return to_py_result(tau_api::unrealizable(spec));
 		}, "spec"_a, "Negation of realizable." TAU_VERDICT_DOC);
 	// The historical name of realizable.
-	m.def("is_realizable", [decide](const std::string& spec) {
-			return decide(spec, [](idni::tref fm) {
-				return tau_api::realizable(fm); });
+	m.def("is_realizable", [](const std::string& spec) {
+			raise_if_init_failed();
+			return to_py_result(tau_api::realizable(spec));
 		}, "spec"_a, "Alias of realizable." TAU_VERDICT_DOC);
 
 	m.def("unsat_core",

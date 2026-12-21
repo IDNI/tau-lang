@@ -5,6 +5,41 @@
 #include "test_bv_sat_status.h"
 
 
+TEST_SUITE("quantified bitvector continuations") {
+	TEST_CASE("a retained witness does not let an output see the next input") {
+		// A bare wff parse leaves streams unclassified. Supply the
+		// direction tags a run has after specification parsing.
+		const size_t type = bv_type_id<node_t>(2);
+		const tref x = tau::build_bf_variable("x", type);
+		const tref output = build_out_var_at_n<node_t>("o1", 0, type);
+		REQUIRE( tau::get(output).is_output_variable() );
+		for (bool later : { false, true }) {
+			const tref input = build_in_var_at_n<node_t>("i1",
+				later ? 1 : 0, type);
+			REQUIRE( tau::get(input).is_input_variable() );
+			const tref step = tau::build_wff_ex(tau::trim(x),
+				tau::build_wff_and(tau::build_bf_eq(x, output),
+					tau::build_bf_eq(x, input)), false);
+			REQUIRE( tau::get(step).find_top(is_quantifier<node_t>) );
+			REQUIRE( get_free_vars<node_t>(step).size() == 2 );
+			auto sat = is_run_satisfiable_by_steps<node_t>({ step });
+			REQUIRE( sat.has_value() );
+			CHECK( sat.value() == !later );
+		}
+	}
+	TEST_CASE("a fixpoint implication checks all assignments of its state") {
+		tref a = parse_wff_or_fail(
+			"ex x:bv[2] (x = o1[0]:bv[2] && x < { 2 }:bv[2])");
+		tref b = parse_wff_or_fail("o1[0]:bv[2] = { 0 }:bv[2]");
+		result<bool> r;
+		bool undecided = false;
+		CHECK_FALSE( fixpoint_implies<node_t>(r, a, b, &undecided) );
+		CHECK( fixpoint_implies<node_t>(r, b, a, &undecided) );
+		CHECK_FALSE( undecided );
+		CHECK_FALSE( r.has_error() );
+	}
+}
+
 TEST_SUITE("Alignments bv[16]") {
 	TEST_CASE("equal_lookback_one_st") {
 		CHECK_FALSE(sat_or_fail("(always o1[t-1]:bv[16] = { 0 }) && (sometimes o1[t]:bv[16] = { 1 } && o1[t-1]:bv[16] = { 0 })."));

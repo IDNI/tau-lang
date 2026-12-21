@@ -11,6 +11,7 @@
 #include "reset_hooks.h"
 #include "ltl_aba_limits.h"
 #include "boolean_algebras/ba_pack_traits.h"
+#include "backends/bdds/babdd.h"
 
 #include <algorithm>
 #include <cctype>
@@ -50,11 +51,13 @@ struct tau_decision_cache {
 		return ltl_finite_routing() ? fin : inf;
 	}
 	/// The main of a complement built by `operator~` -> the main of the
-	/// element it negates (`negates_realizable`).
+	/// element it negates (`negates_realizable`). Simplified complements
+	/// keep that link only under the routing that simplified them.
 	static auto& complement_bases() {
 		using cache_t = subtree_unordered_map<node, tref>;
-		static cache_t& m = tree<node>::template create_cache<cache_t>();
-		return m;
+		static cache_t& inf = tree<node>::template create_cache<cache_t>();
+		static cache_t& fin = tree<node>::template create_cache<cache_t>();
+		return ltl_finite_routing() ? fin : inf;
 	}
 	/// The term of an intersection -> whether the compilation that keeps
 	/// the start of each operand refused it (`main_with_own_starts`). One
@@ -3002,15 +3005,14 @@ result<tau_ba<BAs...>> normalize_tau(const tau_ba<BAs...>& fm) {
 		}
 		return r.with_value(fm);
 	}
-	// The term of an input-free element stays beside its normalized main:
-	// the expression the element ends up in may read an input, and then
-	// the term decides. A main of F or T that no input changes is the
-	// element in every expression.
+	// A formula read in term form keeps that form through the solver
+	// so the interpreter can commit its zero and one as terms. A set
+	// keeps its expression when another input could change its meaning.
 	auto with_term = [&](tref main) {
 		return tau_ba_detail::marked_written_relative(
 			tau_ba<BAs...>(fm.kind, {}, main,
-				tau_ba_detail::term_outlives_main(fm, main)
-					? fm.term->get() : nullptr),
+				(!fm.is_program_set() || tau_ba_detail::term_outlives_main(fm, main))
+					? tau_ba_detail::element_term_tree(fm) : nullptr),
 			fm.written_relative);
 	};
 	// The main tref identifies the constant only when it carries no rec
@@ -3029,8 +3031,20 @@ result<tau_ba<BAs...>> normalize_tau(const tau_ba<BAs...>& fm) {
 	LOG_DEBUG << "Constant to normalize: " << LOG_FM(applied);
 	TAU_TRY(tref simplified, simp_tau_unsat_valid<node>(applied, 0, false,
 		may_be_valid));
-	if (memoize && !bdd_node_table_exhausted)
+	if (memoize && !bdd_node_table_exhausted) {
 		memo.insert_or_assign(key, simplified);
+		// Normalization can rebuild a complement. The trace of its
+		// realizable base still refutes it after impossible paths
+		// have been removed. Keep that proof for the next validity check.
+		if (!may_be_valid && key != simplified
+			&& !tree<node>::get(simplified).equals_F()) {
+			auto& bases = cache::complement_bases();
+			if (auto it = bases.find(key); it != bases.end()) {
+				tref base = it->second;
+				if (base != simplified) bases.emplace(simplified, base);
+			}
+		}
+	}
 	return r.with_value(with_term(simplified));
 }
 
@@ -3276,6 +3290,8 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 			std::variant<tau_ba<BAs...>, BAs...>(std::move(e)),
 			tau_type<node>() });
 	};
+	// -, &&& and ||| combine whole specifications, never inside a value
+	semantic_operators_refused_scope no_semantic_operators;
 	const auto body = classify_brace_body(src);
 	if (body == brace_body_kind::open_lift)
 		return r.with_error(code::type_error, "Braces make a set of "

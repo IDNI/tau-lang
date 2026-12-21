@@ -231,6 +231,51 @@ TEST_SUITE("program_set symmetric difference") {
 		}
 	}
 
+	TEST_CASE("repeated memberships cancel before a decision of a long chain") {
+		const expr a = set_of("always o1[t]:sbf = i1[t]:sbf.");
+		const expr b = set_of("always o1[t]:sbf = 0.");
+		const expr c = set_of("always o1[t]:sbf = 1.");
+		auto reduce = program_set_detail::cancel_repeated_literals<node_t>;
+		auto diff = expr::symmetric_difference;
+		auto two = reduce(diff(diff(a, b), diff(c, b)));
+		REQUIRE(two.has_value());
+		REQUIRE(two->op == expr::kind::symmetric_difference);
+		CHECK(two->args[0].spec == a.spec);
+		CHECK(two->args[1].spec == c.spec);
+		auto none = reduce(diff(a, a));
+		REQUIRE(none.has_value());
+		CHECK(tau::get(none->spec).equals_F());
+		auto all = reduce(expr::complement(diff(a, a)));
+		REQUIRE(all.has_value());
+		CHECK(tau::get(all->spec).equals_T());
+		auto neg = reduce(diff(a, expr::complement(diff(a, b))));
+		REQUIRE(neg.has_value());
+		REQUIRE(neg->op == expr::kind::complement);
+		CHECK(neg->args[0].spec == b.spec);
+		CHECK_FALSE(reduce(diff(expr::set_union(a, b), a)).has_value());
+		auto mixed = reduce(expr::intersection(
+			expr::set_union(diff(a, a), b), diff(diff(b, c), b)));
+		REQUIRE(mixed.has_value());
+		REQUIRE(mixed->op == expr::kind::intersection);
+		const auto& left = mixed->args[0];
+		REQUIRE(left.op == expr::kind::set_union);
+		REQUIRE(left.args[0].op == expr::kind::literal);
+		CHECK(tau::get(left.args[0].spec).equals_F());
+		CHECK(left.args[1].spec == b.spec);
+		CHECK(mixed->args[1].spec == c.spec);
+		// the outer A fixes A's bit in every surviving program:
+		// (A ^ B) & A is A & B', and A itself is kept
+		auto fixed = reduce(expr::intersection(diff(a, b), a));
+		REQUIRE(fixed.has_value());
+		REQUIRE(fixed->op == expr::kind::intersection);
+		REQUIRE(fixed->args[0].op == expr::kind::complement);
+		CHECK(fixed->args[0].args[0].spec == b.spec);
+		REQUIRE(fixed->args[1].op == expr::kind::literal);
+		CHECK(fixed->args[1].spec == a.spec);
+		// control: a union fixes no bit, so nothing is substituted
+		CHECK_FALSE(reduce(expr::set_union(diff(a, b), a)).has_value());
+	}
+
 	// control: a chain of 24 terms has 2^23 parts, past the most there
 	// are, and is decided whole
 	TEST_CASE("a long chain of ^ is not split") {

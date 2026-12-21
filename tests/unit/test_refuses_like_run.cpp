@@ -476,19 +476,28 @@ TEST_CASE("a specification must bind its time variable") {
 // implicit_always_conjuncts, as everywhere else: the stream its body reads
 // at the current step makes the conjunct an implicit `always`. Before: the
 // call was matched to the exact signature, which has an offset, and the
-// body was not read. The read stands under a past operator, which binds
-// its t: a bare one is refused as too open before.
+// body was not read. H can bind the read in the body or at the call.
 TEST_CASE("a fixpoint call reads the body of the family it names") {
 	using t = tree<node_t>;
 	using tt = t::traverser;
-	auto spec = api<node_t>::get_spec_as_written(
+	for (const char* text : {
 		"h[0](x:sbf) := x = 0. h[n](x:sbf) := H (o197[t]:sbf = x) "
+			"&& h[n-1](x). h(0:sbf).",
+		"h[0](x:sbf) := x = 0. h[n](x:sbf) := o197[t]:sbf = x "
+			"&& h[n-1](x). H (h(0:sbf))." })
+	{
+		CAPTURE(text);
+		auto spec = api<node_t>::get_spec_as_written(text);
+		REQUIRE_MESSAGE(spec.has_value(), spec.report());
+		tref root = spec.value();
+		if (t::get(root).is(t::start)) root = t::get(root).first();
+		const trefs defs = t::get(root).select_top(is<node_t, t::rec_relation>);
+		tref main = tt(root) | t::main | tt::first | tt::ref;
+		REQUIRE(main != nullptr);
+		CHECK(implicit_always_conjuncts<node_t>(main, defs).size() == 1);
+	}
+	auto unbound = api<node_t>::get_spec_as_written(
+		"h[0](x:sbf) := x = 0. h[n](x:sbf) := o197[t]:sbf = x "
 		"&& h[n-1](x). h(0:sbf).");
-	REQUIRE(spec.has_value());
-	tref root = spec.value();
-	if (t::get(root).is(t::start)) root = t::get(root).first();
-	const trefs defs = t::get(root).select_top(is<node_t, t::rec_relation>);
-	tref main = tt(root) | t::main | tt::first | tt::ref;
-	REQUIRE(main != nullptr);
-	CHECK(implicit_always_conjuncts<node_t>(main, defs).size() == 1);
+	CHECK_FALSE(unbound.has_value());
 }

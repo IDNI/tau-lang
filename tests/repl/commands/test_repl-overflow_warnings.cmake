@@ -31,6 +31,11 @@ add_repl_test(overflow_warnings-bound_divisor_is_silent
 	": T" FAIL_REGEX "overflow:|Error" REQUIRES bv)
 # The literal 0 as divisor is the case of every step that reads the atom; a
 # divisor that is another literal is never 0.
+# a comparison chain reaches its operations as its two comparisons do
+add_repl_test(overflow_warnings-division_in_a_comparison_chain
+	"realizable always (o1[t]:bv[2] <= i1[t]:bv[2] / i2[t]:bv[2] <= o2[t]:bv[2])"
+	"overflow: the divisor is 0, where the quotient is the maximum of its type, and a run of the specification reaches it"
+	REQUIRES bv)
 add_repl_test(overflow_warnings-division_by_literal_zero
 	"realizable always o1[t]:bv[8] = i1[t]:bv[8] / {0}:bv[8]"
 	"overflow: the divisor is 0, where the quotient is the maximum of its type, and a run of the specification reaches it"

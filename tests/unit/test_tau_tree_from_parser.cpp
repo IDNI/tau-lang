@@ -3,7 +3,9 @@
 #include "test_init.h"
 #include "test_bool_only_helpers.h"
 
+#include <chrono>
 #include <functional>
+#include <sstream>
 // threads with a stack of a chosen size, for the depth limit that follows it
 #if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
 #include <pthread.h>
@@ -42,6 +44,158 @@ tt get_rec_relation(const char* sample) {
 	return tt(n) | tau::spec | tau::definitions | tau::rec_relation;
 }
 
+
+// Parse the same text with all expression productions enabled, independently
+// of the choices made for text and streams by parse_tau_text.
+static tref full_parse(const std::string& text, tau::get_options opts) {
+	tau_dynamic_context names;
+	opts.parse.dynamic_ctx = &names;
+	auto& parser = tau_parser::instance();
+	auto& grammar = parser.get_grammar();
+	const auto original = grammar.opt().enabled_guards;
+	if (opts.parse.start == tau::cli) {
+		auto guards = original;
+		guards.erase("loosedot");
+		guards.insert("strictdot");
+		grammar.set_enabled_productions(guards);
+	}
+	auto parsed = parser.parse(text.c_str(), text.size(), opts.parse);
+	if (opts.parse.start == tau::cli) grammar.set_enabled_productions(original);
+	REQUIRE(parsed.found);
+	tref written = nullptr;
+	opts.as_written = &written;
+	REQUIRE(tau::get(parsed, opts).has_value());
+	return written;
+}
+
+TEST_SUITE("command grammar") {
+	TEST_CASE("declarations and option commands keep their full parse") {
+		auto& grammar = tau_parser::instance().get_grammar();
+		const auto guards = grammar.opt().enabled_guards;
+		for (std::string src : { "type A = sbf.", " type B is A",
+			"type Tuple = {a:sbf,b:sbf}", "get time-limit.",
+			"set time-limit 2", "set gc-growth-factor 1.5",
+			"set x .", "set time-limit\t.", "set x=.", "set x 1.",
+			"get = 0", "set = 0", "type = 0", "get time-limit. sat T" }) {
+			CAPTURE(src);
+			tref written = nullptr, expected = nullptr;
+			tau::get_options opts{ .parse = { .start = tau::cli },
+				.infer_ba_types = false, .flatten_adts = false,
+				.reget_with_hooks = false, .as_written = &written };
+			REQUIRE(tau::get(src, opts).has_value());
+			REQUIRE(written);
+			CHECK(grammar.opt().enabled_guards == guards);
+			std::istringstream input(src);
+			opts.as_written = &expected;
+			REQUIRE(tau::get(input, opts).has_value());
+			CHECK(written == expected);
+			CHECK(written == full_parse(src, opts));
+		}
+	}
+}
+
+TEST_SUITE("stream input") {
+	TEST_CASE("a nonseekable declaration can be read back by the parser") {
+		struct pipe_buffer : std::streambuf {
+			explicit pipe_buffer(std::string& s) {
+				setg(s.data(), s.data(), s.data() + s.size());
+			}
+		};
+		std::string text = "type Point = {a:sbf,b:sbf}. ex x:Point (x.a = x.b).";
+		pipe_buffer buf(text);
+		std::istream input(&buf);
+		tau::get_options opts{ .infer_ba_types = false, .flatten_adts = false,
+			.reget_with_hooks = false };
+		auto parsed = tau::get(input, opts);
+		REQUIRE(parsed.has_value());
+		auto expected = tau::get(text, opts);
+		REQUIRE(expected.has_value());
+		CHECK(parsed.value() == expected.value());
+	}
+
+	TEST_CASE("a deadline preserves string length and delimiter boundaries") {
+		const auto expected = tau::get(std::string("T."));
+		REQUIRE(expected.has_value());
+		limits_scope command(limits_state::clock::now()
+			+ std::chrono::seconds(10));
+		REQUIRE(limits_bound());
+		tau::get_options opts{ .parse = { .max_length = 2 } };
+		auto check = [&](const std::string& text) {
+			CAPTURE(text);
+			auto parsed = tau::get(text, opts);
+			REQUIRE(parsed.has_value());
+			CHECK(parsed.value() == expected.value());
+		};
+		check("T.F.");
+		opts.parse.eof = ';';
+		check("T.F.;");
+		opts.parse.max_length = 0;
+		check("T.;F.");
+		check("T.");
+		CHECK(opts.parse.eof == ';');
+	}
+
+	TEST_CASE("a stream starts at its cursor and stops before the next input") {
+		std::istringstream input("skipT.F.;T.");
+		input.ignore(4);
+		tau::get_options opts{ .parse = { .max_length = 2 } };
+		auto first = tau::get(input, opts);
+		REQUIRE(first.has_value());
+		CHECK(input.peek() == 'F');
+		opts.parse.max_length = 0;
+		opts.parse.eof = ';';
+		auto second = tau::get(input, opts);
+		REQUIRE(second.has_value());
+		CHECK(input.get() == ';');
+		CHECK(first.value() != second.value());
+		CHECK(input.peek() == 'T');
+		// With a deadline the buffered text is itself read as a stream.
+		limits_scope command(limits_state::clock::now()
+			+ std::chrono::seconds(10));
+		REQUIRE(limits_bound());
+		std::istringstream bounded("T.;F.");
+		auto third = tau::get(bounded, opts);
+		REQUIRE(third.has_value());
+		CHECK(third.value() == first.value());
+		CHECK(bounded.peek() == ';');
+		CHECK(opts.parse.eof == ';');
+	}
+}
+
+TEST_SUITE("long chains") {
+	TEST_CASE("a later temporal operator excludes the whole chain") {
+		std::string prefix = "sat ";
+		for (int i = 0; i < 34; ++i) prefix += "x:sbf = 0 && ";
+		CHECK(try_chain_grammar(prefix + "x = y.", true));
+		CHECK(try_chain_grammar(prefix + "(ex v0:sbf v0 = 0)", true));
+		CHECK_FALSE(try_chain_grammar(prefix + "x=yUT.", true));
+		CHECK_FALSE(try_chain_grammar(prefix + "x=yreleaseT.", true));
+		CHECK_FALSE(try_chain_grammar(prefix + "x=y. sat T.", true));
+	}
+
+
+	// Compare the list grammar with the full grammar before any rewrites.
+	TEST_CASE("list operands group to the right and keep their scopes") {
+		auto& grammar = tau_parser::instance().get_grammar();
+		const auto guards = grammar.opt().enabled_guards;
+		for (std::string operand : { "x = 0", "(ex x x = 0)", "x | y = z",
+			"x", "!(x = 0)", "Gx = 0" }) {
+			CAPTURE(operand);
+			bool term = operand == "x";
+			std::string src = operand;
+			for (int i = 0; i < 34; ++i)
+				src += (term ? " | " : " && ") + operand;
+			src += term ? " | y = 0." : " && y = 1.";
+			tref written = nullptr;
+			tau::get_options opts{ .infer_ba_types = false,
+				.reget_with_hooks = false, .as_written = &written };
+			REQUIRE(tau::get(src, opts).has_value());
+			REQUIRE(written);
+			CHECK(grammar.opt().enabled_guards == guards);
+			CHECK(written == full_parse(src, opts));
+		}
+	}
+}
 
 TEST_SUITE("parsing only main") {
 

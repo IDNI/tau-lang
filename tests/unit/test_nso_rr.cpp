@@ -61,6 +61,17 @@ TEST_SUITE("nso_rr unit tests") {
 		CHECK( !applied.has_value() );
 	}
 
+	TEST_CASE("nso_rr_apply: an identity rule cycles only at a matching call") {
+		for (bool matching : { true, false }) {
+			auto maybe = get_nso_rr(matching
+				? "self136(x) := self136(x). self136(y)."
+				: "self136(x) := self136(x). other136(y).");
+			REQUIRE( maybe.has_value() );
+			auto applied = nso_rr_apply<node_t>(maybe.value());
+			CHECK( applied.has_value() == !matching );
+		}
+	}
+
 	// A cycle of two rounds: the call and its negation alternate, as the
 	// construction hook folds the double negation away.
 	TEST_CASE("nso_rr_apply: a cycle through the negation is refused") {
@@ -598,7 +609,7 @@ TEST_SUITE("definition priority") {
 	TEST_CASE("a definition head holding a constant is refused") {
 		for (const char* sample : {
 			"p(0) := F. p(x) := T. p(1).",
-			"p({x}:sbf) := T. p(y:sbf).",
+			"p({1}:bool) := T. p(y:bool).",
 			"p(o1[0]) := T. p(o1[0]).",
 			"p(x') := T. p(y).",
 			"p[n](0) := T. p[0](1)." }) {
@@ -614,10 +625,11 @@ TEST_SUITE("definition priority") {
 		// free variable is refused as such.
 		for (const char* sample : {
 			"p(x) := x != 0. p(1).",
-			"p(x:sbf) := x = 0. p(0:sbf).",
+			"p(x:bool) := x = 0. p(0:bool).",
 			"p[0](x) := F. p[n](x) := T. p[1](x)." }) {
 			CAPTURE(sample);
-			CHECK( tau::get(std::string(sample)).has_value() );
+			auto parsed = tau::get(std::string(sample));
+			CHECK_MESSAGE(parsed.has_value(), parsed.report());
 		}
 	}
 

@@ -66,13 +66,22 @@ inline constexpr size_t cvc5_bitblast_product_width = 10;
  * @p max_nodes, or a product was wider than @p max_product_width. A larger
  * table and product width may then decide the formula; no other decline
  * changes with them.
+ * @param model Optional out (may be null): when the formula is sat, the
+ * value of each of its free constants (Kind::CONSTANT), as a string of
+ * bits, most significant first. It is read off one path of the formula's
+ * BDD from its root to the true leaf, taking the low branch wherever that
+ * is not the false leaf: in a reduced BDD every node but the false leaf has
+ * a path to the true one, so the walk ends there, and the bits it fixes,
+ * with every bit it skips set to 0, satisfy the formula. Bound variables
+ * are quantified away below the root, so the path reads free bits only.
  */
 inline std::optional<bool> cvc5_bitblast_sat(const cvc5::Term& f,
 	size_t max_width, size_t max_nodes,
 	data_bdd::clock::time_point deadline = data_bdd::clock::time_point::max(),
 	bool* late = nullptr,
 	size_t max_product_width = cvc5_bitblast_product_width,
-	bool* outgrown = nullptr)
+	bool* outgrown = nullptr,
+	std::unordered_map<cvc5::Term, std::string>* model = nullptr)
 {
 	using cvc5::Kind;
 	using cvc5::Term;
@@ -405,6 +414,22 @@ inline std::optional<bool> cvc5_bitblast_sat(const cvc5::Term& f,
 	const bits& r = val.at(f);
 	if (r.size() != 1) return std::nullopt;
 	if (bdd.full) return bdd.late ? std::nullopt : decline_outgrown();
+	if (model && r[0] != data_bdd::F) {
+		std::vector<bool> set(nv * max_w, false);
+		for (id n = r[0]; n != data_bdd::T;) {
+			const data_bdd::nd x = bdd.nodes[n];
+			if (x.lo != data_bdd::F) n = x.lo;
+			else set[x.var] = true, n = x.hi;
+		}
+		model->clear();
+		for (const auto& [t, v] : index) {
+			if (t.getKind() != Kind::CONSTANT) continue;
+			std::string value(widths[v], '0');
+			for (size_t b = 0; b < widths[v]; ++b)
+				if (set[bdd_var(v, b)]) value[widths[v] - 1 - b] = '1';
+			model->emplace(t, std::move(value));
+		}
+	}
 	return r[0] != data_bdd::F;
 }
 

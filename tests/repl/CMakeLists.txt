@@ -13,3 +13,6 @@ if (TAU_BUILD_REPL_TESTS)
 			${CMAKE_CURRENT_SOURCE_DIR}/test_repl_pack_gate.cmake)
 	tau_repl_report_skips()
 endif ()
+# the tests run with the self-check on, as in every test directory
+include(tau-cross-test-environment)
+tau_set_test_self_check()

@@ -77,6 +77,10 @@ bool syntactic_path_simplification_wff_comp(tref l, tref r) {
 template <NodeType node>
 tref syntactic_path_simplification_simplify_wff(tref root) {
 	using tau = tree<node>;
+	// Substitution must fold `T && T` even for a raw tree. Otherwise
+	// the traversal visits that same conjunction again under the
+	// rebuilt assumptions.
+	use_hooks_guard<node> hooks_on(true);
 	tref skip = nullptr;
 	// A conjunction whose conjuncts yield no assignment cannot yield one
 	// at any nested wff_and of its own flattening either: their conjuncts
@@ -195,6 +199,10 @@ tref syntactic_path_simplification_simplify_wff(tref root) {
 template <NodeType node>
 tref syntactic_path_simplification_simplify_bf(tref root) {
 	using tau = tree<node>;
+	// Substitution must fold `1 & 1` even for a raw tree. Otherwise
+	// the traversal visits that same conjunction again under the
+	// rebuilt assumptions.
+	use_hooks_guard<node> hooks_on(true);
 	tref skip = nullptr;
 	auto down = [&skip](tref n) {
 		// Skip intermediate nodes

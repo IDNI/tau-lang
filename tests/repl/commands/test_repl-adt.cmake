@@ -888,17 +888,22 @@ add_multiline_repl_test(adt-stream_of_an_alias_type_declared_first
 	"n always i[t] = 0")
 # A type whose every member names the type before it twice has twice as many
 # leaves at each level: the last of 40 levels has 2^41. The flat member list
-# is built the first time a command needs it, and that walk answers the
-# limits of the command (here 2 s) instead of running out of memory first.
+# is built the first time the line that uses it is read. Its size is counted
+# from the members' types before, and a line whose list no memory can hold is
+# refused at once, with a time limit or without one.
 set(_nested "type N0 = {a: sbf, b: sbf}.")
 foreach(_i RANGE 1 40)
 	math(EXPR _prev "${_i} - 1")
 	string(APPEND _nested " type N${_i} = {a: N${_prev}, b: N${_prev}}.")
 endforeach()
-add_repl_test(adt-nested_type_leaves_answer_time_limit
+add_repl_test(adt-nested_type_no_memory_holds
 	"${_nested} sat ex x:N40 (x != 0)"
-	"time limit reached" NO_TRACE
-	FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN" TIMEOUT 60
+	"the machine ran out of memory" NO_TRACE
+	FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN|time limit" TIMEOUT 60)
+add_repl_test(adt-nested_type_no_memory_holds_under_a_time_limit
+	"${_nested} sat ex x:N40 (x != 0)"
+	"the machine ran out of memory" NO_TRACE
+	FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN|time limit" TIMEOUT 60
 	FLAGS --time-limit 2)
 # The same shape, three levels deep (16 leaves), keeps its answer under the
 # same limit.

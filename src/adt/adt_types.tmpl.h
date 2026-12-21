@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <limits>
 #include <string_view>
 #include <unordered_set>
 #include <utility>
@@ -316,6 +317,8 @@ result<adt_registry<node>> adt_registry<node>::build(tref spec,
 				stack.push_back(open(dep));
 				break;
 			case progress::done:
+				for (const auto& m : stack.back().result.level_members)
+					stack.back().result.count_leaves(m, reg.resolved_);
 				reg.resolved_.emplace(stack.back().name_sid,
 					std::move(stack.back().result));
 				visiting.erase(stack.back().name_sid);
@@ -371,11 +374,45 @@ tref adt_registry<node>::alias_target(size_t name_sid) const {
 	return resolved_.at(name_sid).alias_target;
 }
 
+template <NodeType node>
+void adt_registry<node>::resolved_type::count_leaves(
+	const adt_level_member<node>& m,
+	const std::unordered_map<size_t, resolved_type>& types)
+{
+	auto add = [](uint64_t& to, uint64_t n) {
+		to = to > std::numeric_limits<uint64_t>::max() - n
+			? std::numeric_limits<uint64_t>::max() : to + n;
+	};
+	uint64_t n = 1, names = 1;
+	if (m.adt_type) if (auto it = types.find(m.adt_type); it != types.end()) {
+		n = names = it->second.leaves;
+		add(names, it->second.path_names);
+	}
+	add(leaves, n);
+	add(path_names, names);
+}
+
+template <NodeType node>
+uint64_t adt_registry<node>::resolved_type::members_bytes() const {
+	constexpr uint64_t all = std::numeric_limits<uint64_t>::max();
+	auto times = [](uint64_t n, uint64_t size) {
+		return n > all / size ? all : n * size;
+	};
+	const uint64_t entries = times(leaves, sizeof(adt_member<node>));
+	const uint64_t paths = times(path_names, sizeof(size_t));
+	return entries > all - paths ? all : entries + paths;
+}
+
 /** @internal @copydoc adt_registry::members @endinternal */
 template <NodeType node>
 const std::vector<adt_member<node>>& adt_registry<node>::members(size_t name_sid) const {
 	const resolved_type& t = resolved_.at(name_sid);
 	if (!t.members.empty()) return t.members;
+	// the leaves of nested tuples double with every level (a member naming
+	// a tuple twice per level has 2^n of them): a list no memory can hold
+	// ends the command before it is built, not once it has filled the
+	// memory
+	require_memory(t.members_bytes());
 	// Walk the one-level members to the flat leaf list, once: a
 	// base-typed member is already a leaf; a linking member's leaves are
 	// its target's own, with the names of the links walked down to it
@@ -386,12 +423,9 @@ const std::vector<adt_member<node>>& adt_registry<node>::members(size_t name_sid
 	// native stack frame per level would overflow the process stack, and
 	// keeping the list of every level on the way (each holding a path as
 	// long as the levels below it) would take memory quadratic in the
-	// depth. The leaves of nested tuples double with every level (a member
-	// naming a tuple twice per level has 2^n of them), and this walk is the
-	// first and only place they are counted out, so it polls the limits of
-	// the command for each one: a time or memory limit stops it, and as
-	// nothing is stored before the end, a walk that throws leaves the type
-	// as it was.
+	// depth. It polls the limits of the command for each leaf: a time or
+	// memory limit stops it, and as nothing is stored before the end, a
+	// walk that throws leaves the type as it was.
 	struct level {
 		const std::vector<adt_level_member<node>>* members;
 		size_t next;

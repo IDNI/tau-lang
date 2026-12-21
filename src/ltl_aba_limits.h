@@ -67,9 +67,13 @@ inline size_t ltl_max_refinement_rounds_param = 0;
  *
  * Runtime parameter by policy (`--ltl-self-check-steps`, REPL
  * `set ltl-self-check-steps`, `api::set_ltl_self_check_steps`); 0 = no
- * check. Default 64. Read through @ref ltl_self_check_steps.
+ * check. Off by default: the self-check runs when the user asks for it
+ * (`--ltl-self-check-steps N` on the command line, `set`, the environment)
+ * and in the tests, whose harness gives every test that sets no value of its
+ * own TAU_LTL_SELF_CHECK_STEPS=64 (cmake/tau-cross-test-environment.cmake).
+ * Read through @ref ltl_self_check_steps.
  */
-inline size_t ltl_self_check_steps_param = 64;
+inline size_t ltl_self_check_steps_param = 0;
 
 /**
  * @brief The deepest formula a strategy may encode into for execution, in
@@ -186,6 +190,10 @@ inline size_t program_set_max_disjuncts_param = 64;
  * `ltl-data-game-max-combinations`; no option sets it.
  */
 inline constexpr size_t data_game_tabulate_max = 4096;
+
+/// Simulate a full first code table after the verdict, before the moves.
+/// A small table alone may hold both when the moves reuse existing nodes.
+inline bool data_game_test_exhaust_moves = false;
 
 /**
  * @brief A hook of the tests: most live nodes of the BDD of a data game over
@@ -437,6 +445,15 @@ inline std::string ltl_semantics_param = "infinite";
 /// through @ref ltl_subformula_propositions and @ref ltl_hybrid_propositions.
 inline std::string ltl_propositions_param = "hybrid";
 
+/// `ltl-safety-route`: how sat decides a formula the safety pipeline can
+/// take (no temporal operator beyond un-nested always and sometimes, no
+/// Boolean combination of models). `fixpoints` (or empty): by the Tau
+/// fixpoints, the game deciding only what they leave open; `game`: by the
+/// game, ltlsynt's parity game of the skeleton played on the data, as every
+/// other temporal formula, the fixpoints deciding only what it leaves open
+/// and a formula without streams. Read through @ref ltl_safety_by_game.
+inline std::string ltl_safety_route_param = "fixpoints";
+
 /// `phi-delta-crosscheck`: no effect. The closed form of Φ_Δ it compared
 /// against the solver is gone (the solver always decided); the option stays
 /// settable so that a script naming it still parses.
@@ -539,6 +556,9 @@ inline bool ltl_subformula_propositions() {
 		|| ltl_propositions_param == "hybrid";
 }
 
+/// True when `ltl-safety-route` sends a safety formula to the game.
+inline bool ltl_safety_by_game() { return ltl_safety_route_param == "game"; }
+
 /// True when `ltl-propositions` keeps a data subformula whole only when no
 /// other proposition holds one of its comparisons or their negations.
 inline bool ltl_hybrid_propositions() {
@@ -615,6 +635,25 @@ struct defer_past_forward_shift_scope {
 /// release or weak until, a delayed disjunct beside a statement, a call,
 /// A, E or `-`) is refused.
 inline thread_local bool tau_constant_shift = false;
+
+/// False while a constant of type tau or a stream value is parsed: the
+/// semantic operators -, &&& and ||| combine whole specifications at the
+/// top level of a command or a specification file, never inside a value.
+inline thread_local bool semantic_operators_allowed = true;
+
+/// The extent of a parse of a value, where semantic_operators_allowed is
+/// false.
+struct semantic_operators_refused_scope {
+	bool saved = semantic_operators_allowed;
+	semantic_operators_refused_scope() { semantic_operators_allowed = false; }
+	~semantic_operators_refused_scope() {
+		semantic_operators_allowed = saved;
+	}
+	semantic_operators_refused_scope(
+		const semantic_operators_refused_scope&) = delete;
+	semantic_operators_refused_scope& operator=(
+		const semantic_operators_refused_scope&) = delete;
+};
 
 /// The extent of a parse that sets tau_constant_shift: on for a constant,
 /// off for a stream value, which is decided from step 0 as it is even when
@@ -858,6 +897,17 @@ inline thread_local bool ltl_skeleton_without_warm_up = false;
  * ltl_to_safety_formula_full applies only those too.
  */
 inline thread_local bool ltl_played_from_later_step = false;
+
+/**
+ * @brief Set while the interpreter plays the games of the candidates of a
+ * revision (plan_data_game_update), and while it solves a revised
+ * specification again at a reset (data_game_step_provider::reset_from_start):
+ * the strategy builder asks the data game first also over an exact
+ * abstraction, so an accepted candidate runs, prints and is revised later as
+ * the revised specification, not as the safety formula of one ltlsynt
+ * strategy for it.
+ */
+inline thread_local bool ltl_revision_planned = false;
 
 /**
  * @brief Set while one part of a compositional decision is decided, so the

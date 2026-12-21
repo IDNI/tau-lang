@@ -2602,6 +2602,67 @@ result<interpreter<node>> interpreter<node>::prepare_safety_clause(
 	return r.with_assert_check_value(std::move(i));
 }
 
+// On an infinite trace from zero, F(C(t) && o[t] = i[t]) holds
+// exactly when o[k] = i[k] if C selects just k. The allowed clock
+// comparisons are intervals. Their intersection contains only k iff
+// it contains k but neither neighbor. A fixed comparison is invariant,
+// so G of it has exactly the same traces and causal strategies. This
+// avoids constructing a nested chain of k next operators for the game.
+template <NodeType node>
+static tref fixed_copy_event(tref fm) {
+	using tau = tree<node>;
+	if (ltl_finite_semantics() || !tau::get(fm).child_is(tau::wff_sometimes))
+		return fm;
+	tref copy = nullptr;
+	trefs clocks;
+	int_t k = 0;
+	for (tref part : get_cnf_wff_clauses<node>(tau::trim2(fm))) {
+		const auto& p = tau::get(part);
+		if (p.child_is(tau::constraint)) {
+			const auto& op = p[0][0];
+			if (op.is(tau::ctn_neq)) return fm;
+			// Intersect lower bounds. If zero is excluded, the first
+			// possible step is the numeral or its successor. An empty
+			// interval fails the membership test below. The selected
+			// step need not occur literally, as in 4 < t < 6.
+			if (!ctn_holds_at<node>(p.first(), 0)) {
+				const int_t bound = get_payload_int<node>(
+					op[0].is(tau::num) ? op[0] : op[1]);
+				if (bound < 0 || bound >= last_time_point) return fm;
+				const int_t first = ctn_holds_at<node>(p.first(), bound)
+					? bound : bound + 1;
+				k = std::max(k, first);
+			}
+			clocks.push_back(p.first());
+		} else if (!copy && p.child_is(tau::bf_eq)) copy = part;
+		else return fm;
+	}
+	if (!copy || clocks.empty() || k <= continuation_schedule_min_run
+		|| k <= 0 || k >= last_time_point) return fm;
+	auto holds = [&](int_t t) {
+		return std::ranges::all_of(clocks, [t](tref c) {
+			return ctn_holds_at<node>(c, t);
+		});
+	};
+	if (!holds(k) || holds(k - 1) || holds(k + 1)) return fm;
+	const auto& eq = tau::get(copy)[0];
+	if (!((eq[0].is_input_variable() && eq[1].is_output_variable())
+		|| (eq[1].is_input_variable() && eq[0].is_output_variable())))
+		return fm;
+	const trefs vars = tau::get(copy).select_top(is_child<node, tau::io_var>);
+	if (vars.size() != 2) return fm;
+	for (tref v : vars) {
+		const auto& off = tau::get(v)[0][1];
+		if (off.children_size() != 1 || !off.child_is(tau::variable)
+			|| get_var_name<node>(off.first()) != "t"
+			|| tau::get(v).get_ba_type() == get_ba_type_id<node>(tau_type<node>()))
+			return fm;
+	}
+	auto at = fm_at_time_point<node>(copy, vars, k);
+	if (!at.has_value()) return fm;
+	return tau::build_wff_always(at.value());
+}
+
 /** @internal @copydoc interpreter::make_interpreter @endinternal */
 template <NodeType node>
 result<interpreter<node>>
@@ -2653,6 +2714,7 @@ result<interpreter<node>>
 	// resolved gets the same answer again: a registered stream still wins,
 	// and the name heuristic is deterministic.
 	spec = resolve_io_vars<node>(ctx, spec);
+	spec = fixed_copy_event<node>(spec);
 	LOG_TRACE << "make_interpreter/spec: " << LOG_FM(spec);
 	// An update the run carries is read inside the run by its
 	// normalization alone (tau_ba::run_update, run_update_scope).
@@ -2685,7 +2747,9 @@ result<interpreter<node>>
 	if (tau::get(spec).is(tau::bf)) {
 		TAU_TRY_VOID(program_set_as_specification<node>(spec));
 		TAU_TRY(auto expr, program_set_of_term<node>(spec));
-		TAU_TRY(auto compiled, compile_program_set<node>(expr));
+		// over the inputs the run declares, as its realizability
+		TAU_TRY(auto compiled, compile_program_set<node>(expr,
+			program_set_declared_inputs<node>(ctx)));
 		LOG_DEBUG << "Program-set expression compiled for the run: "
 			<< LOG_FM(compiled.formula);
 		if (!compiled.hidden.empty()) {
@@ -4555,6 +4619,14 @@ struct data_game_step_provider : step_provider<node> {
 		unsolved_after_reset = unrealizable_after_reset = false;
 		reset_report = {};
 		if (solve_from_start) {
+			// the revised spec is solved again as plan_data_game_update
+			// planned it: its data game first, also over an exact
+			// abstraction (ltl_revision_planned)
+			struct revision_scope {
+				bool outer = ltl_revision_planned;
+				~revision_scope() { ltl_revision_planned = outer; }
+			} revision;
+			ltl_revision_planned = true;
 			std::shared_ptr<data_game_strategy<node>> next;
 			bool unrealizable = false;
 			auto full = ltl_to_safety_formula_full<node>(spec->get(),
@@ -4699,8 +4771,8 @@ static result<tref> canonicalize_committed_value(tref value) {
 	if (!tau::get(inner).is_ba_constant()) return r.with_value(value);
 	const size_t tid = tau::get(inner).get_ba_type();
 	if (!is_tau_type<node>(tid)) return r.with_value(value);
-	// the form of the value, read before normalize_ba, which keeps only
-	// the main; and the canonical one or zero of that form
+	// Read the form of the provider's value before testing its normalized
+	// main against the canonical one and zero.
 	const auto cst = tau::get(inner).get_ba_constant();
 	bool term_form = false;
 	std::visit([&](const auto& x) {
@@ -4719,8 +4791,7 @@ static result<tref> canonicalize_committed_value(tref value) {
 		return one ? build_bf_t_type<node>(tid) : build_bf_f_type<node>(tid);
 	};
 	TAU_TRY(tref normalized, normalize_ba<node>(value));
-	// a term keeps the form it was written in, which normalize_ba would
-	// drop for the main
+	// Commit the original term when neither comparison decides it.
 	tref kept = term_form ? value : normalized;
 	for (const bool one : { true, false }) {
 		tref c = one ? build_bf_t_type<node>(tid)
@@ -6163,6 +6234,13 @@ result<trefs> interpreter<node>::part_at_(size_t part_idx, int_t t,
 	part_alts.reserve(part.size());
 	for (const auto& h : part) {
 		tref basis = h->get();
+		// An exhausted outer time budget bypasses the attempt. Do
+		// not ask a continuation without the prefix its walk supplies.
+		if (!demote) {
+			if (const auto* f = far_of_(part); f && f->run->last_instance)
+				basis = tau::build_wff_and(basis, rename_flag_streams<node>(
+					f->run->omitted_prefix(), f->renames));
+		}
 		// a question the step-by-step executable never leads to: what
 		// it notes is the attempt's only (far_attempt_)
 		std::optional<far_only_notes> aside;
@@ -6325,6 +6403,20 @@ result<std::vector<trefs>> interpreter<node>::get_ubt_ctn_at(int_t t,
 	return r.with_assert_check_value(std::move(upd_ubt_ctn));
 }
 
+template <NodeType node>
+void interpreter<node>::expand_far_parts_(std::vector<htrefs>& parts,
+	const far_registry& which) const
+{
+	for (auto& part : parts) {
+		const far_entry* f = far_of_(part, which);
+		if (!f || !f->run->last_instance) continue;
+		tref prefix = rename_flag_streams<node>(
+			f->run->omitted_prefix(), f->renames);
+		part.front() = tau::geth(tau::build_wff_and(
+			part.front()->get(), prefix));
+	}
+}
+
 /** @internal @copydoc interpreter::demote_far_parts_ @endinternal */
 template <NodeType node>
 result<void> interpreter<node>::demote_far_parts_(std::vector<htrefs>& parts,
@@ -6373,6 +6465,7 @@ result<void> interpreter<node>::demote_far_parts_(std::vector<htrefs>& parts,
 			if (!built.has_value()) {
 				if (commit) {
 					drop_commit_builds();
+					expand_far_parts_(parts, which);
 					return r.with_value();
 				}
 				far_timed_out_ = !time_budget_exhausted().empty();
@@ -6394,7 +6487,10 @@ result<void> interpreter<node>::demote_far_parts_(std::vector<htrefs>& parts,
 			staged.emplace_back(i, x);
 		}
 	}
-	if (commit && drop_commit_builds()) return r.with_value();
+	if (commit && drop_commit_builds()) {
+		expand_far_parts_(parts, which);
+		return r.with_value();
+	}
 	for (const auto& [i, x] : staged) parts[i] = htrefs{ tree<node>::geth(x) };
 	++continuation_run_demoted;
 	LOG_DEBUG << "Far parts built step by step: " << staged.size();
@@ -6955,8 +7051,8 @@ result<tref> interpreter<node>::get_executable_spec(
 			report dropped;
 			{
 				far_attempt_budget fb;
-				built = build_far_run<node>(clause, start_time,
-					aw_warm_up);
+				built = build_far_run_with_walk<node>(clause, start_time,
+					aw_warm_up, true);
 				// the constants condition of the step-by-step build is
 				// the run's verdict when it is asked within the run
 				if (built.executable && !fb.ran_out()) {
@@ -7362,7 +7458,7 @@ static bool goal_body_nests_temporal(tref body) {
 	return tau::get(body).find_top([](tref n) {
 		const auto& t = tau::get(n);
 		if (!t.is(tau::wff) || !t.has_child()) return false;
-		const auto nt = t[0].value.nt;
+		const size_t nt = t[0].value.get_nt();
 		return nt == tau::wff_always || nt == tau::wff_sometimes
 			|| sat_needs_ltl_pipeline(nt);
 	}) != nullptr;
@@ -8590,51 +8686,38 @@ result<typename interpreter<node>::update_plan>
 				}
 				htrefs revision = std::move(*revision_r.value());
 				LOG_DEBUG << "Revised part: " << LOG_VAL(revision);
-				// Unchanged-revision early-out: elementwise
-				// syntactic equality first; the semantic
-				// fallback compares the parts' disjunctions
-				// (review B10). Restricted to bv-free
-				// formulas -- see pwr_contains_arith_content
-				// (B11).
-				bool unchanged = revision.size()
-					== current_spec[i].first.size();
-				if (unchanged)
-					for (size_t k = 0; k < revision.size(); ++k)
-						if (!tau::subtree_equals(
-							current_spec[i].first[k]->get(),
-							revision[k]->get()))
-						{
-							unchanged = false;
-							break;
-						}
-				const bool same_text = unchanged;
-				if (!unchanged) {
-					tref old_fm = part_alts_fm<node>(
-						current_spec[i].first);
-					tref new_fm = part_alts_fm<node>(
-						revision);
-					bool equivalent = false;
-					if (!pwr_contains_arith_content<node>(old_fm)
-						&& !pwr_contains_arith_content<node>(new_fm)) {
-						// equal on every trace, inputs read
-						// as outputs: two parts realizable
-						// alike may still play differently
-						tref both;
-						{
-							use_hooks_guard<node> hooks_off(false);
-							both = inputs_as_outputs<node>(
-								tau::build_wff_and(old_fm, new_fm));
-						}
-						const auto& b = tau::get(both);
-						auto eq = b.child_is(tau::wff_and)
-							? are_tau_equivalent<node>(
-								b[0].first(), b[0].second())
-							: are_tau_equivalent<node>(old_fm, new_fm);
-						equivalent = eq.has_value() && eq.value();
-						update_failures.emplace_back(new_fm,
-							std::move(eq).report());
+				// The order of alternatives is observable: the first
+				// one that can play the step wins. Equal disjunctions
+				// can have different preferences. Compare each position
+				// and skip the trace decision if the counts differ.
+				const auto& previous = current_spec[i].first;
+				bool unchanged = revision.size() == previous.size();
+				bool same_text = unchanged;
+				for (size_t k = 0; unchanged && k < revision.size(); ++k) {
+					tref old_fm = previous[k]->get();
+					tref new_fm = revision[k]->get();
+					if (tau::subtree_equals(old_fm, new_fm)) continue;
+					same_text = false;
+					unchanged = false;
+					// No semantic fallback on arithmetic (B11).
+					if (pwr_contains_arith_content<node>(old_fm)
+						|| pwr_contains_arith_content<node>(new_fm)) break;
+					// Compare on every trace. Assign the same output
+					// name to an input on both sides.
+					tref both;
+					{
+						use_hooks_guard<node> hooks_off(false);
+						both = inputs_as_outputs<node>(
+							tau::build_wff_and(old_fm, new_fm));
 					}
-					unchanged = equivalent;
+					const auto& b = tau::get(both);
+					auto eq = b.child_is(tau::wff_and)
+						? are_tau_equivalent<node>(
+							b[0].first(), b[0].second())
+						: are_tau_equivalent<node>(old_fm, new_fm);
+					unchanged = eq.has_value() && eq.value();
+					update_failures.emplace_back(new_fm,
+						std::move(eq).report());
 				}
 				// A kept part plays on with its continuations, and its
 				// goals keep counting from where they did (update());
@@ -10513,9 +10596,14 @@ result<typename interpreter<node>::update_plan>
 	// of the past rewrite that hold only at step 0.
 	struct later_step_scope {
 		bool outer = ltl_played_from_later_step;
-		~later_step_scope() { ltl_played_from_later_step = outer; }
+		bool outer_revision = ltl_revision_planned;
+		~later_step_scope() {
+			ltl_played_from_later_step = outer;
+			ltl_revision_planned = outer_revision;
+		}
 	} later_step;
 	ltl_played_from_later_step = time_point > 0;
+	ltl_revision_planned = true;
 	// the first candidate whose data game is won
 	// A candidate's witnesses enter ctx for its own game only: each
 	// candidate, and the caller, find ctx as it was. The accepted plan
@@ -12244,6 +12332,7 @@ result<void> interpreter<node>::reset() {
 		// A run that did not stop keeps its registered parts: they are in
 		// ubt_ctn from the new step 0 on.
 		if (demote_failure_) {
+			expand_far_parts_(ubt_ctn, far_runs_);
 			demote_failure_.reset();
 			far_timed_out_ = false;
 			far_runs_.clear();

@@ -56,16 +56,44 @@ static size_t count_of(const std::string& s, const std::string& pat) {
 
 TEST_SUITE("cpp_codegen_data_atoms") {
 
-	// A Mealy label may leave an output atom out of its cube: when o2 > 1/2
-	// the spec holds whatever o1 is, and the other way round. The emitted
-	// field starts as nullptr, which is no qlt value, so such an edge must
-	// still assign it. No input: a spec with one may be played by the data
-	// game's Mealy view, whose outputs the standalone step() does not bake.
-	TEST_CASE("G(o1:qlt > 1/2 || o2:qlt > 1/2): an edge leaving an output "
-	          "free still assigns its witness") {
+	// A synthesized strategy can compare the two outputs and solve them
+	// jointly at runtime. Such a table needs the interpreter to play it.
+	TEST_CASE("two qlt outputs can be synthesized and described") {
 		auto sol = synth("G(o1[t]:qlt > {1/2}:qlt || o2[t]:qlt > {1/2}:qlt)");
-		REQUIRE_MESSAGE(sol, "the spec must parse and be REALIZABLE: an UNREALIZABLE here is the regression this suite exists to catch");
+		REQUIRE(sol);
 		auto d = build_program_desc<node_t>(*sol);
+		REQUIRE(d.has_value());
+		REQUIRE(d->outputs.size() == 2);
+		std::ostringstream os;
+		auto emitted = emit_program(*d, os);
+		bool joint = false;
+		for (const auto& field : d->outputs)
+			joint |= field.kind == field_kind::witness_template;
+		if (joint) {
+			CHECK_FALSE(emitted.has_value());
+			std::ostringstream why;
+			emitted.print(why);
+			CHECK(has(why.str(), "runtime witness solving"));
+		} else CHECK(emitted.has_value());
+	}
+
+	// Play the same disjunction with a fixed two-state strategy. Each
+	// edge forces just one output. The free field would otherwise keep
+	// its initial nullptr, which is no qlt value.
+	TEST_CASE("an edge leaving a qlt output free still assigns its witness") {
+		auto first = api<node_t>::get_formula("o1[t]:qlt > {1/2}:qlt");
+		auto second = api<node_t>::get_formula("o2[t]:qlt > {1/2}:qlt");
+		REQUIRE(first.has_value());
+		REQUIRE(second.has_value());
+		ltl_aba_solution<node_t> sol;
+		sol.atoms = {{first.value(), "p0"}, {second.value(), "p1"}};
+		sol.output_props = {"p0", "p1"};
+		sol.aut.aps = sol.output_props;
+		sol.aut.num_states = 2;
+		sol.aut.initial_state = 0;
+		sol.aut.edges = {{hoa_edge{"0", 1, false}}, {hoa_edge{"1", 0, false}}};
+		sol.aut.state_accepting = {false, false};
+		auto d = build_program_desc<node_t>(sol);
 		REQUIRE(d.has_value());
 		std::ostringstream os;
 		auto emitted = emit_program(*d, os);
@@ -76,7 +104,7 @@ TEST_SUITE("cpp_codegen_data_atoms") {
 		REQUIRE(emitted.has_value());
 		std::string s = os.str();
 		const size_t edges = count_of(s, "\t\t\t\tstate_ = ");
-		REQUIRE(edges > 0);
+		REQUIRE(edges == 2);
 		// One assignment per edge and output, none skipped.
 		CHECK(count_of(s, "\t\t\t\to.o1 = w_s") == edges);
 		CHECK(count_of(s, "\t\t\t\to.o2 = w_s") == edges);

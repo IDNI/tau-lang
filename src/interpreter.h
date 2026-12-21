@@ -1017,6 +1017,7 @@ struct interpreter : live_registry<interpreter<node>> {
 	// whole spec) into a stored formula. Stored size grows additively per
 	// update instead of doubling.
 	/// Per spec part, the executable continuations of its alternatives.
+	/// For a registered far part the walk supplies the prefix before P.
 	/// Parallel to `original_spec` (same size, same part order) -- the
 	/// multi-state Mealy initial-output part pushed by make_interpreter
 	/// has a representative-less entry in `original_spec` too (IN-N11).
@@ -1583,6 +1584,8 @@ private:
 	/// warm-up step @p t, its flags renamed as in ubt_ctn; nullptr when the
 	/// walk holds no state for it.
 	tref far_surrogate_(const far_entry& f, int_t t) const;
+	/// Restore instances normally supplied by the walk before discarding it.
+	void expand_far_parts_(std::vector<htrefs>& parts, const far_registry& which) const;
 
 	/// @brief The step-by-step executables of the parts of @p parts that
 	/// are keys of @p which, built as the first build of the run would have

@@ -50,6 +50,33 @@ const idni::option_set core_sample{ {
 
 TEST_SUITE("cli_options") {
 
+	// The options library repeats the text of a value it cannot read; the
+	// value of a secret option is written as not shown, and only the
+	// nodes that name the option are kept (an escape it holds included).
+	TEST_CASE("a rejected secret value is not shown") {
+		idni::diagnostics::report rep;
+		rep.error(code::invalid_argument, "Unknown escape: '\\q' (loc=5)");
+		rep.error(code::invalid_argument, "The option does not take the value",
+			{ { label::name, "nlang-api-key" },
+				{ label::value, "\"sk-secret_4\\q\"" } });
+		redact_secret_option_values(rep);
+		std::ostringstream os;
+		rep.print(os);
+		const std::string out = os.str();
+		CHECK(out.find("does not take the value") != std::string::npos);
+		CHECK(out.find("not shown") != std::string::npos);
+		CHECK(out.find("nlang-api-key") != std::string::npos);
+		CHECK(out.find("sk-secret_4") == std::string::npos);
+		CHECK(out.find("Unknown escape") == std::string::npos);
+		// any other option keeps its value
+		idni::diagnostics::report other;
+		other.error(code::invalid_argument,
+			"The option does not take the value",
+			{ { label::name, "severity" }, { label::value, "bogus" } });
+		redact_secret_option_values(other);
+		CHECK(has_text(other, "bogus"));
+	}
+
 	TEST_CASE("the artifact options are the first seven of the cli set") {
 		const auto& art = tau_artifact_option_set.options;
 		REQUIRE(art.size() == tau_artifact_shared_options + 1);

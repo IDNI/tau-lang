@@ -261,8 +261,48 @@ add_repl_test(sat_cmd-bv_alternating_product "sat all p:bv[8] ex q:bv[8] ex r:bv
 # different steps: questions that stop on their time budget, not hang.
 add_repl_budget_test(sat_cmd-bv_budget_wide_product
 	"sat (((i1[t+1]:bv[16] = (o2[t]:bv[16] + o1[t+1]:bv[16])) && (o2[t+1]:bv[16] != i1[t+1]:bv[16])) U ((i1[t+1]:bv[16] = o2[t]:bv[16]) || ((o2[t+1]:bv[16] * o1[t+1]:bv[16]) < (o1[t+1]:bv[16] + o1[t+1]:bv[16]))))")
-add_repl_budget_test(sat_cmd-bv_budget_product_of_steps
-	"sat (always ([t > 0] -> (((o1[t-1]:bv[8] - i1[t-1]:bv[8]) <= (o1[t]:bv[8] + i1[t-1]:bv[8])) || (i1[t-1]:bv[8] = o1[t]:bv[8])))) && (sometimes ([t > 0] && ((o1[t-1]:bv[8] - o1[t-1]:bv[8]) <= (o1[t-1]:bv[8] * {0}:bv[8])) && (o1[t-1]:bv[8] <= (i1[t]:bv[8] * i1[t-1]:bv[8])))) && (sometimes ([t > 0] && (i1[t-1]:bv[8] - i1[t-1]:bv[8]) < o1[t-1]:bv[8]))")
+set(_bv_product_of_steps "sat (always ([t > 0] -> (((o1[t-1]:bv[8] - i1[t-1]:bv[8]) <= (o1[t]:bv[8] + i1[t-1]:bv[8])) || (i1[t-1]:bv[8] = o1[t]:bv[8])))) && (sometimes ([t > 0] && ((o1[t-1]:bv[8] - o1[t-1]:bv[8]) <= (o1[t-1]:bv[8] * {0}:bv[8])) && (o1[t-1]:bv[8] <= (i1[t]:bv[8] * i1[t-1]:bv[8])))) && (sometimes ([t > 0] && (i1[t-1]:bv[8] - i1[t-1]:bv[8]) < o1[t-1]:bv[8]))")
+add_repl_budget_test(sat_cmd-bv_budget_product_of_steps "${_bv_product_of_steps}")
+# A sequence of short questions may outlive one solver budget. The
+# command deadline must still interrupt it, without a partial verdict.
+add_repl_test(sat_cmd-bv_product_command_limit "${_bv_product_of_steps}"
+	"time limit reached" NO_TRACE
+	FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN|bitvector time limit reached" TIMEOUT 30
+	FLAGS --time-limit 2 --bv-solve-timeout 6 REQUIRES bv)
+unset(_bv_product_of_steps)
+add_repl_test(sat_cmd-bv_history_win
+	"sat G ([t > 0] -> (((o1[t]:bv[1] & i1[t]:bv[1]) = o1[t-1]:bv[1]) || ((i1[t]:bv[1] * o1[t]:bv[1]) != i1[t-1]:bv[1]))) && F ([t > 0] && ((o1[t-1]:bv[1] ^ i1[t-1]:bv[1]) < {1}:bv[1])) && F ([t > 0] && ((o1[t-1]:bv[1] ^ o1[t]:bv[1]) = {0}:bv[1]))"
+	"%1: T" NO_TRACE
+	FAIL_REGEX "%[0-9]+: F|UNKNOWN|limit reached" TIMEOUT 40
+	FLAGS --time-limit 15 REQUIRES ltlsynt bv)
+add_repl_test(sat_cmd-bv_history_loss
+	"sat G ([t > 0] -> (((o1[t-1]:bv[1] ^ o1[t]:bv[1]) <= {1}:bv[1]) && ((o1[t-1]:bv[1] ^ o1[t]:bv[1]) = i1[t-1]:bv[1]))) && F ([t > 0] && ((o1[t-1]:bv[1] | i1[t]:bv[1]) = {1}:bv[1])) && F ([t > 0] && ((i1[t-1]:bv[1] ^ o1[t]:bv[1]) <= {0}:bv[1]))"
+	"%1: F" NO_TRACE
+	FAIL_REGEX "%[0-9]+: T|UNKNOWN|limit reached" TIMEOUT 40
+	FLAGS --time-limit 15 REQUIRES ltlsynt bv)
+# Both spellings of the clock guard must survive normalization.
+add_repl_test(sat_cmd-bv_history_vacuous_safety
+	"sat G ([t = 0] || ((o1[t]:bv[1] + i1[t-1]:bv[1]) < {0}:bv[1]) || ((i1[t]:bv[1] ^ o1[t]:bv[1]) <= {1}:bv[1])) && F ([t != 0] && ((o1[t]:bv[1] ^ i1[t-1]:bv[1]) <= i1[t]:bv[1])) && F ([0 < t] && ((i1[t]:bv[1] + o1[t]:bv[1]) != i1[t-1]:bv[1])) && F ([t > 0] && ((o1[t]:bv[1] + o1[t-1]:bv[1]) <= {0}:bv[1])) && F ([t != 0] && ((i1[t-1]:bv[1] | i1[t]:bv[1]) = o1[t-1]:bv[1]))"
+	"%1: T" NO_TRACE
+	FAIL_REGEX "%[0-9]+: F|UNKNOWN|limit reached" TIMEOUT 40
+	FLAGS --time-limit 15 REQUIRES ltlsynt bv)
+add_repl_test(sat_cmd-bv_history_split_guard
+	"sat G ([0 >= t] || ((o1[t-1]:bv[1] - o1[t]:bv[1]) = {0}:bv[1]) || ((i1[t-1]:bv[1] & i1[t]:bv[1]) <= o1[t-1]:bv[1])) && F ([0 < t] && ((i1[t-1]:bv[1] + o1[t]:bv[1]) <= i1[t]:bv[1])) && F ([t > 0] && ((i1[t-1]:bv[1] | o1[t]:bv[1]) <= o1[t-1]:bv[1])) && F ([t != 0] && ((i1[t]:bv[1] | o1[t]:bv[1]) != {0}:bv[1]))"
+	"%1: T" NO_TRACE
+	FAIL_REGEX "%[0-9]+: F|UNKNOWN|limit reached" TIMEOUT 40
+	FLAGS --time-limit 15 REQUIRES ltlsynt bv)
+# A tautological goal can retain the marker of its written lookback.
+add_repl_test(sat_cmd-bv_history_pinned_goal
+	"sat G ([t <= 0] || ((o1[t]:bv[1] & i1[t]:bv[1]) < o1[t-1]:bv[1]) || ((o1[t-1]:bv[1] | o1[t]:bv[1]) != i1[t]:bv[1])) && F ([t > 0] && ((o1[t]:bv[1] - i1[t]:bv[1]) = i1[t-1]:bv[1])) && F ([t != 0] && ((i1[t-1]:bv[1] - o1[t-1]:bv[1]) <= {1}:bv[1])) && F ([0 < t] && ((i1[t-1]:bv[1] ^ o1[t-1]:bv[1]) <= {0}:bv[1]))"
+	"%1: T" NO_TRACE
+	FAIL_REGEX "%[0-9]+: F|UNKNOWN|limit reached" TIMEOUT 40
+	FLAGS --time-limit 15 REQUIRES ltlsynt bv)
+# The marker cannot make a different goal true against constant zero input.
+add_repl_test(sat_cmd-bv_history_pinned_loss
+	"sat G ([t = 0] || ((o1[t-1]:bv[1] ^ i1[t]:bv[1]) <= {1}:bv[1])) && F ([t > 0] && i1[t-1]:bv[1] = 1) && F ([t > 0] && o1[t-1]:bv[1] = i1[t]:bv[1])"
+	"%1: F" NO_TRACE
+	FAIL_REGEX "%[0-9]+: T|UNKNOWN|limit reached" TIMEOUT 40
+	FLAGS --time-limit 15 REQUIRES ltlsynt bv)
 # asked twice, the question stops on its budget twice: nothing the first
 # command computed from the missing answer serves the second
 add_repl_budget_test(sat_cmd-bv_budget_asked_twice
@@ -699,15 +739,15 @@ add_repl_test(sat_cmd-block_condition_with_free_tau_variable_validity
 # its fixpoint instead of leaving the condition on d undecided.
 add_repl_test(sat_cmd-fixpoint_implication_rigid_constant_in_block
 	"sat G(o1[t]:tau != 0 && o1[t]:tau <= { G(o2[t]:sbf & <:d>:sbf != 0) }:tau)"
-	"%1: T" FAIL_REGEX "%1: F|UNKNOWN|Error|Assert|Abort" REQUIRES sbf)
+	"%1: T" FAIL_REGEX "%1: F|UNKNOWN|Error|Assert|Abort" REQUIRES sbf ltlsynt)
 # The constant read outside the block is the one read inside: at d = 0 the
 # block is empty.
 add_repl_test(sat_cmd-fixpoint_implication_rigid_constant_shared_with_block
 	"sat G(o1[t]:tau != 0 && o1[t]:tau <= { G(o2[t]:sbf & <:d>:sbf != 0) }:tau) && <:d>:sbf = 0"
-	"%1: F" FAIL_REGEX "%1: T|UNKNOWN|Error|Assert|Abort" REQUIRES sbf)
+	"%1: F" FAIL_REGEX "%1: T|UNKNOWN|Error|Assert|Abort" REQUIRES sbf ltlsynt)
 add_repl_test(sat_cmd-fixpoint_implication_rigid_constant_validity
 	"valid G(o1[t]:tau != 0 && o1[t]:tau <= { G(i1[t]:sbf & <:d>:sbf = 0) }:tau) -> F"
-	"%1: F" FAIL_REGEX "%1: T|UNKNOWN|Error|Assert|Abort" REQUIRES sbf)
+	"%1: F" FAIL_REGEX "%1: T|UNKNOWN|Error|Assert|Abort" REQUIRES sbf ltlsynt)
 add_repl_test(sat_cmd-fixpoint_implication_block_without_constant
 	"sat G(o1[t]:tau != 0 && o1[t]:tau <= { G(o2[t]:sbf != 0) }:tau)"
 	"%1: T" FAIL_REGEX "%1: F|UNKNOWN|Error|Assert|Abort" REQUIRES sbf)
@@ -724,10 +764,10 @@ add_repl_test(sat_cmd-finite_block_condition_refusal_is_named
 	"valid { G(i1[t]:sbf & <:d>:sbf = 0) }:tau != 0"
 	"this condition on the constant is not supported yet"
 	FLAGS --ltl-semantics finite
-	FAIL_REGEX "UNKNOWN|%1: |Assert|Abort" REQUIRES sbf)
+	FAIL_REGEX "UNKNOWN|%1: |Assert|Abort" REQUIRES sbf ltlsynt)
 add_repl_test(sat_cmd-block_condition_validity_infinite
 	"valid { G(i1[t]:sbf & <:d>:sbf = 0) }:tau != 0"
-	"%1: F" FAIL_REGEX "%1: T|UNKNOWN|Error|Assert|Abort" REQUIRES sbf)
+	"%1: F" FAIL_REGEX "%1: T|UNKNOWN|Error|Assert|Abort" REQUIRES sbf ltlsynt)
 # A stream equated to a block that reads only a constant takes the block's
 # value at the constant's one value: at x != 0 the block is 0, so o1[2] is 0
 # and not nonzero. Devel decides the block apart from x and answers T. The
@@ -992,52 +1032,35 @@ add_repl_test(sat_cmd-block_condition_complement_over_inputs_some_values
 	"sat <:c>:sbf = 0 && { {G(i1[t]:sbf & <:c>:sbf = 0)}:tau }' != 0"
 	"%[0-9]+: F[\r\n]|UNKNOWN|depends on the value|not supported yet"
 	FAIL_REGEX "%[0-9]+: T|Assert|Abort" REQUIRES ltlsynt sbf)
-# A semantic negation in a block that reads the constant is one truth value
-# for the whole block. `G(i1 & c = 1)` is unrealizable at every value of c,
-# so its negation is T and the block holds the copy of c: T. `G(o2 = c)` is
-# realizable at every value, so its negation is F and the block is empty: F.
-add_repl_test(sat_cmd-block_condition_semantic_negation_true_at_every_value
+# These blocks held the old semantic negation `-` (a negated realizability
+# verdict) inside a constant of type tau. `-` is now the complement of a
+# set of programs, allowed only at the top level of a specification and
+# never inside a constant (see
+# test_repl-semantic_operators), so each is refused.
+add_repl_test(sat_cmd-block_condition_semantic_negation_true_at_every_value_refused
 	"fragment ctl_star. sat { G(o1[t]:sbf = <:c>:sbf) && -(G(i1[t]:sbf & <:c>:sbf = 1)) }:tau != 0 && <:c>:sbf = 1"
-	"%[0-9]+: T[\r\n]"
-	FAIL_REGEX "%[0-9]+: F|UNKNOWN|depends on the value|not supported yet|Assert|Abort|${TAU_REPL_DEFAULT_FAIL_REGEX}"
-	REQUIRES ltlsynt sbf)
-add_repl_test(sat_cmd-block_condition_semantic_negation_false_at_every_value
+	"allowed only at the top level of a specification" NO_FAIL_REGEX
+	REQUIRES sbf)
+add_repl_test(sat_cmd-block_condition_semantic_negation_false_at_every_value_refused
 	"fragment ctl_star. sat { G(o1[t]:sbf = <:c>:sbf) && -(G(o2[t]:sbf = <:c>:sbf)) }:tau != 0 && <:c>:sbf = 1"
-	"%[0-9]+: F[\r\n]"
-	FAIL_REGEX "%[0-9]+: T|UNKNOWN|depends on the value|not supported yet|Assert|Abort|${TAU_REPL_DEFAULT_FAIL_REGEX}"
-	REQUIRES ltlsynt sbf)
-# `G(i1 & c = 0)` is realizable at c = 0 only, so its negation depends on
-# the value: the data game of its operand, which holds c rigid, gives the
-# values it is realizable for (c = 0), and the negation is the condition
-# c != 0 on the constant. At c = 1 the negation holds and the block holds the
-# copy of c: T, never the F of the negation resolved with c chosen afresh,
-# nor the refusal. At c = 0 the negation is false and the block is empty: F.
-add_repl_test(sat_cmd-block_condition_semantic_negation_depends_on_the_value
+	"allowed only at the top level of a specification" NO_FAIL_REGEX
+	REQUIRES sbf)
+add_repl_test(sat_cmd-block_condition_semantic_negation_depends_on_the_value_refused
 	"fragment ctl_star. sat { G(o1[t]:sbf = <:c>:sbf) && -(G(i1[t]:sbf & <:c>:sbf = 0)) }:tau != 0 && <:c>:sbf = 1"
-	"%[0-9]+: T[\r\n]"
-	FAIL_REGEX "%[0-9]+: F|UNKNOWN|depends on the value|not supported yet|Assert|Abort|${TAU_REPL_DEFAULT_FAIL_REGEX}"
-	REQUIRES ltlsynt sbf)
-add_repl_test(sat_cmd-block_condition_semantic_negation_depends_on_the_value_false
+	"allowed only at the top level of a specification" NO_FAIL_REGEX
+	REQUIRES sbf)
+add_repl_test(sat_cmd-block_condition_semantic_negation_depends_on_the_value_false_refused
 	"fragment ctl_star. sat { G(o1[t]:sbf = <:c>:sbf) && -(G(i1[t]:sbf & <:c>:sbf = 0)) }:tau != 0 && <:c>:sbf = 0"
-	"%[0-9]+: F[\r\n]"
-	FAIL_REGEX "%[0-9]+: T|UNKNOWN|depends on the value|not supported yet|Assert|Abort|${TAU_REPL_DEFAULT_FAIL_REGEX}"
-	REQUIRES ltlsynt sbf)
-# Over finite traces no decision gives the values the operand of such a
-# negation is realizable for (the data game plays infinite traces): the
-# refusal says so; T (as over infinite traces) where a decision gets past
-# it, never F.
-add_repl_test(sat_cmd-block_condition_semantic_negation_finite_named
+	"allowed only at the top level of a specification" NO_FAIL_REGEX
+	REQUIRES sbf)
+add_repl_test(sat_cmd-block_condition_semantic_negation_finite_named_refused
 	"fragment ctl_star. sat { G(o1[t]:sbf = <:c>:sbf) && -(G(i1[t]:sbf & <:c>:sbf = 0)) }:tau != 0 && <:c>:sbf = 1"
-	"a semantic negation reads it, and over finite traces|%[0-9]+: T[\r\n]"
-	FAIL_REGEX "%[0-9]+: F|Assert|Abort|Segmentation"
-	FLAGS --ltl-semantics finite REQUIRES ltlsynt sbf)
-# A complement over inputs whose set holds a semantic negation reads the
-# constant afresh there: the refusal names that set.
-add_repl_test(sat_cmd-block_condition_term_literal_branches_named
+	"allowed only at the top level of a specification" NO_FAIL_REGEX
+	REQUIRES sbf)
+add_repl_test(sat_cmd-block_condition_term_literal_branches_named_refused
 	"fragment ctl_star. sat <:c>:sbf = 0 && { {G(i1[t]:sbf & <:c>:sbf = 0) && -(G(o2[t]:sbf = <:c>:sbf))}:tau }' != 0"
-	"a set of its term over inputs holds a path quantifier or a semantic negation"
-	FAIL_REGEX "Assert|Abort|Segmentation"
-	REQUIRES ltlsynt sbf)
+	"allowed only at the top level of a specification" NO_FAIL_REGEX
+	REQUIRES sbf)
 # control: the same block with the operand itself in place of its negation
 # is nonempty at c = 0 only, so at c = 1 it is empty: F.
 add_repl_test(sat_cmd-block_condition_semantic_negation_operand_control
@@ -1258,3 +1281,33 @@ add_multiline_repl_test(sat_cmd-comment_ending_in_tab_inside_open_bracket_contin
 	"%1: F[\r\n]"
 	"sat (T # c	" "&& F)."
 	FAIL_REGEX "%1: T|rror|Assert|Abort|Segmentation")
+
+# `ltl-safety-route game`: the game decides a safety formula. This one (fuzz,
+# gamefuzz seed 63; oracle F) the Tau fixpoints do not decide within their
+# time limit, and ran past it; the game decides it at once.
+add_repl_test(sat_cmd-safety_route_game_decides
+	"sat (o4230[0]:bv[2] = {1}:bv[2]) && (always ((({3}:bv[2] ^ (o4230[t]:bv[2])') <= {0}:bv[2]) || ((({1}:bv[2] * o4230[t]:bv[2]))' >= ((i4230[t]:bv[2] - o4230[t]:bv[2]) ^ o4230[t]:bv[2])))) && (always ([t > 0] -> ((!((o4230[t-1]:bv[2] * o4230[t]:bv[2]) != ((i4230[t-1]:bv[2] - o4230[t-1]:bv[2]) ^ (i4230[t-1]:bv[2])'))) <-> (((({3}:bv[2] | i4230[t]:bv[2]) ^ {3}:bv[2]) > {3}:bv[2]) <-> (((o4230[t-1]:bv[2] ^ i4230[t-1]:bv[2]) & (o4230[t]:bv[2] & o4230[t]:bv[2])) != ((o4230[t]:bv[2] ^ i4230[t-1]:bv[2]) - o4230[t]:bv[2]))))))"
+	"%1: F" FAIL_REGEX "%[0-9]+: T|time limit"
+	FLAGS --ltl-safety-route game --time-limit 30 TIMEOUT 60
+	REQUIRES ltlsynt bv)
+# the same verdict on a safety formula both routes decide at once
+add_repl_test(sat_cmd-safety_route_game_agrees
+	"sat (o4230[0]:bv[2] = {1}:bv[2]) && (always ((({3}:bv[2] ^ (o4230[t]:bv[2])') <= {0}:bv[2]) || ((({1}:bv[2] * o4230[t]:bv[2]))' >= ((i4230[t]:bv[2] - o4230[t]:bv[2]) ^ o4230[t]:bv[2]))))"
+	"%1: F" FAIL_REGEX "%[0-9]+: T"
+	FLAGS --ltl-safety-route game REQUIRES ltlsynt bv)
+add_repl_test(sat_cmd-safety_route_option
+	"set ltl-safety-route game. get ltl-safety-route. set ltl-safety-route fixpoints. get ltl-safety-route"
+	"ltl-safety-route: *game.*ltl-safety-route: *fixpoints")
+# `ltl-safety-route game` keeps every verdict of the Tau fixpoints: a formula
+# without streams (the skeleton has no proposition for it) and one the game
+# leaves open (a free tau variable beside a block) are decided as before.
+add_repl_test(sat_cmd-safety_route_game_no_streams "sat x = 0" ": T"
+	FLAGS --ltl-safety-route game)
+add_repl_test(sat_cmd-safety_route_game_falls_back
+	"sat x:tau & { <:c>:sbf != 0 && always o1[t]:sbf = 0 }:tau != 0"
+	"%1: T" FAIL_REGEX "%1: F|UNKNOWN|Error|Assert|Abort"
+	FLAGS --ltl-safety-route game REQUIRES ltlsynt sbf)
+add_repl_test(sat_cmd-safety_route_game_falls_back_shared_constant
+	"sat x:tau & { <:c>:sbf != 0 && always o1[t]:sbf = 0 }:tau != 0 && <:c>:sbf = 0"
+	"%1: F" FAIL_REGEX "%1: T|UNKNOWN|Error|Assert|Abort"
+	FLAGS --ltl-safety-route game REQUIRES ltlsynt sbf)

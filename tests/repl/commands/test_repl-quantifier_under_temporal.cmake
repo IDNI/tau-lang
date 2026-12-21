@@ -164,93 +164,47 @@ add_repl_test(quantifier_under_temporal-fixed_step_under_some_path_not_unrealiza
 	"no sound reduction to LTL|UNKNOWN|%[0-9]+: T[\r\n]"
 	NO_TRACE FAIL_REGEX "%[0-9]+: F[\r\n]" "Error" TIMEOUT 120 REQUIRES ltlsynt)
 
-# `o1[0] != x` is realizable for every x, so `-(o1[0] != x)` holds for none.
-# The witness o1[0] under `-` made its operand `o1[0] != o1[0]`, which is F,
-# and the answer was T.
-add_repl_test(quantifier_under_temporal-witness_stays_off_semantic_negation
+# These formulas held the old semantic negation `-` (a negated
+# realizability verdict) under ex, all and G, and over the variables those
+# bind. `-` is now the complement of a set of programs, allowed only at the
+# top level of a specification (see
+# test_repl-semantic_operators), so each formula is refused.
+add_repl_test(quantifier_under_temporal-witness_stays_off_semantic_negation_refused
 	"fragment ctl_star. qelim G(ex x:sbf (x = o1[0]:sbf && -(o1[0]:sbf != x)))"
-	"%1: always \\(ex b1 "
-	NO_TRACE FAIL_REGEX "%1: T[\r\n]" "Error")
-add_repl_test(quantifier_under_temporal-semantic_negation_sat_not_true
+	"allowed only at the top level of a specification" NO_TRACE NO_FAIL_REGEX)
+add_repl_test(quantifier_under_temporal-semantic_negation_sat_not_true_refused
 	"fragment ctl_star. sat G(ex x:sbf (x = o1[0]:sbf && -(o1[0]:sbf != x)))"
-	"could not be decided|no sound reduction to LTL|UNKNOWN|%[0-9]+: F[\r\n]"
-	NO_TRACE FAIL_REGEX "%[0-9]+: T[\r\n]" "Error" TIMEOUT 120 REQUIRES ltlsynt)
-# A `-` over a quantified variable of a type of infinitely many values whose
-# operand is realizable for some values of it only is not decided: no
-# expansion of the quantifier is the reference, and the answer is UNKNOWN.
-# The witness 0 put in place of x answered T here.
-add_repl_test(quantifier_under_temporal-constant_witness_stays_off_semantic_negation
+	"allowed only at the top level of a specification" NO_TRACE NO_FAIL_REGEX)
+add_repl_test(quantifier_under_temporal-constant_witness_stays_off_semantic_negation_refused
 	"fragment ctl_star. sat G(ex x:sbf (x = 0 && -(x != 0)))"
-	"no sound reduction to LTL|UNKNOWN" NO_TRACE FAIL_REGEX "%[0-9]+: [TF][\r\n]" "Error")
-# The case split of a bitvector variable stays out of `-`, and the `-` is
-# decided per value, as the expansion of the quantifier reads it: `x = 1`
-# is realizable only for x = 1, so `-(x = 1)` is `x != 1`, which some x
-# meets. Before: UNKNOWN for every `-` over a variable some values win.
-add_repl_test(quantifier_under_temporal-case_split_stays_off_semantic_negation
+	"allowed only at the top level of a specification" NO_TRACE NO_FAIL_REGEX)
+add_repl_test(quantifier_under_temporal-case_split_stays_off_semantic_negation_refused
 	"fragment ctl_star. sat G(ex x:bv[2] (-(x = {1}:bv[2])))"
-	"%[0-9]+: T[\r\n]" NO_TRACE
-	FAIL_REGEX "%[0-9]+: F[\r\n]" "UNKNOWN" "Error" "Aborted|core dumped"
-	TIMEOUT 120 REQUIRES ltlsynt bv)
-add_repl_test(quantifier_under_temporal-free_variable_under_semantic_negation
+	"allowed only at the top level of a specification" NO_TRACE NO_FAIL_REGEX)
+add_repl_test(quantifier_under_temporal-free_variable_under_semantic_negation_refused
 	"fragment ctl_star. sat G(x:sbf = 0 && -(x:sbf != 0))"
-	"%1: F[\r\n]" NO_TRACE FAIL_REGEX "%1: T" "Error" REQUIRES ltlsynt)
-# A `-` over a quantified variable whose operand is realizable for no value
-# of it, or for every value, is the same constant whichever way the variable
-# is read. `G(i2[t] = x)` loses for every x, so its `-` is T and the
-# specification holds. Before: refused, as `-` under a data quantifier was
-# not folded.
-add_repl_test(quantifier_under_temporal-semantic_negation_over_bound_variable_true
+	"allowed only at the top level of a specification" NO_TRACE NO_FAIL_REGEX)
+add_repl_test(quantifier_under_temporal-semantic_negation_over_bound_variable_true_refused
 	"fragment ctl_star. realizable G(all x:bv[4] (-(G(i2[t]:bv[4] = x)) || o1[t-1]:bv[4] = i1[t]:bv[4]))"
-	"%1: T[\r\n]" NO_TRACE
-	FAIL_REGEX "%1: F|UNKNOWN|not implemented|no sound reduction|contradicts itself|Aborted|core dumped"
-	TIMEOUT 120 REQUIRES ltlsynt bv)
-# `G(o2[t] = x)` wins for every x, so its `-` is F, and what is left asks
-# o1[t-1] = i1[t]: the system would have to predict the input. Before:
-# refused.
-add_repl_test(quantifier_under_temporal-semantic_negation_over_bound_variable_false
+	"allowed only at the top level of a specification" NO_TRACE NO_FAIL_REGEX)
+add_repl_test(quantifier_under_temporal-semantic_negation_over_bound_variable_false_refused
 	"fragment ctl_star. realizable G(all x:bv[4] (-(G(o2[t]:bv[4] = x)) || o1[t-1]:bv[4] = i1[t]:bv[4]))"
-	"%1: F[\r\n]" NO_TRACE
-	FAIL_REGEX "%1: T|UNKNOWN|not implemented|no sound reduction|contradicts itself|Aborted|core dumped"
-	TIMEOUT 120 REQUIRES ltlsynt bv)
-# `G(o2[t] & x = i2[t])` wins only for x = 15. A data quantifier over a type
-# of finitely many values reads as its expansion, where each value of x is a
-# parameter of the game of the operand: `-` holds exactly at the values the
-# operand loses for, here `x != 15`. So the specification asks o1[t] = 15,
-# which the system meets. Before: UNKNOWN, as `-` over x was decided only
-# when its operand won for every value or none.
-add_repl_test(quantifier_under_temporal-semantic_negation_over_bound_variable_some_values
+	"allowed only at the top level of a specification" NO_TRACE NO_FAIL_REGEX)
+add_repl_test(quantifier_under_temporal-semantic_negation_over_bound_variable_some_values_refused
 	"fragment ctl_star. realizable G(all x:bv[4] (-(G(o2[t]:bv[4] & x = i2[t]:bv[4])) || o1[t]:bv[4] = x))"
-	"%1: T[\r\n]" NO_TRACE
-	FAIL_REGEX "%1: F|UNKNOWN|not implemented|no sound reduction|contradicts itself|Aborted|core dumped"
-	TIMEOUT 120 REQUIRES ltlsynt bv)
-# The same `-`, at x = 15 only false: there the system must predict the
-# input, so the specification is unrealizable. Reading `-` as T or F at
-# every value would answer T here.
-add_repl_test(quantifier_under_temporal-semantic_negation_over_bound_variable_some_values_lost
+	"allowed only at the top level of a specification" NO_TRACE NO_FAIL_REGEX)
+add_repl_test(quantifier_under_temporal-semantic_negation_over_bound_variable_some_values_lost_refused
 	"fragment ctl_star. realizable G(all x:bv[4] (-(G(o2[t]:bv[4] & x = i2[t]:bv[4])) || o1[t-1]:bv[4] = i1[t]:bv[4]))"
-	"%1: F[\r\n]" NO_TRACE
-	FAIL_REGEX "%1: T|UNKNOWN|not implemented|no sound reduction|contradicts itself|Aborted|core dumped"
-	TIMEOUT 120 REQUIRES ltlsynt bv)
-# Under `ex`: some x the operand loses for (any but 15) is the value of
-# o1[t]. The game choosing x itself would make `-` F and answer F.
-add_repl_test(quantifier_under_temporal-semantic_negation_over_bound_variable_some_values_ex
+	"allowed only at the top level of a specification" NO_TRACE NO_FAIL_REGEX)
+add_repl_test(quantifier_under_temporal-semantic_negation_over_bound_variable_some_values_ex_refused
 	"fragment ctl_star. realizable G(ex x:bv[4] (-(G(o2[t]:bv[4] & x = i2[t]:bv[4])) && o1[t]:bv[4] = x))"
-	"%1: T[\r\n]" NO_TRACE
-	FAIL_REGEX "%1: F|UNKNOWN|not implemented|no sound reduction|contradicts itself|Aborted|core dumped"
-	TIMEOUT 120 REQUIRES ltlsynt bv)
-# Control, no verdict before and after: over sbf, of infinitely many values,
-# the operand winning for x = 1 only leaves the `-` undecided.
-add_repl_test(quantifier_under_temporal-semantic_negation_over_bound_sbf_some_values_control
+	"allowed only at the top level of a specification" NO_TRACE NO_FAIL_REGEX)
+add_repl_test(quantifier_under_temporal-semantic_negation_over_bound_sbf_some_values_control_refused
 	"fragment ctl_star. realizable G(all x:sbf (-(G(o2[t]:sbf & x = i2[t]:sbf)) || o1[t]:sbf = x))"
-	"UNKNOWN|could not be decided|no sound reduction to LTL|not implemented" NO_TRACE
-	FAIL_REGEX "%[0-9]+: [TF][\r\n]" "Aborted|core dumped"
-	TIMEOUT 120 REQUIRES ltlsynt)
-# Control, T before and after: the same `-` over a constant in place of x.
-add_repl_test(quantifier_under_temporal-semantic_negation_over_constant_control
+	"allowed only at the top level of a specification" NO_TRACE NO_FAIL_REGEX)
+add_repl_test(quantifier_under_temporal-semantic_negation_over_constant_control_refused
 	"fragment ctl_star. realizable G(-(G(i2[t]:bv[4] = {3}:bv[4])) || o1[t-1]:bv[4] = i1[t]:bv[4])"
-	"%1: T[\r\n]" NO_TRACE
-	FAIL_REGEX "%1: F|UNKNOWN|contradicts itself|Aborted|core dumped"
-	TIMEOUT 120 REQUIRES ltlsynt bv)
+	"allowed only at the top level of a specification" NO_TRACE NO_FAIL_REGEX)
 
 # Controls. A witness that reads no stream has one value on every path, so
 # it is substituted under a path quantifier.

@@ -96,7 +96,7 @@ add_repl_test(evaluator_coverage-core_refuses_a_position_before_step_0
 	FAIL_REGEX "realizable[\r\n]")
 add_repl_test(evaluator_coverage-core_refuses_ctl_star_in_the_ltl_fragment
 	"unrealizable_core A (G o1[t] = 0)"
-	"CTL[*] operators [(]A/E/-[)] require the ctl_star fragment"
+	"CTL[*] operators [(]A/E[)] require the ctl_star fragment"
 	FAIL_REGEX "realizable[\r\n]")
 
 # a tau value typed at the console may span lines: a line that does not end

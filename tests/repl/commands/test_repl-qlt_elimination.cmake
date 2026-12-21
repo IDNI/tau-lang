@@ -77,3 +77,21 @@ add_repl_test(qlt_elimination-run_of_a_single_point
 	"qelim ex x:qlt ((x = y:qlt || x > {3}:qlt) && (y = {1}:qlt || y > {2}:qlt))"
 	"%[0-9]+: (y = \\{ 1 \\}:qlt \\|\\| \\{ 2 \\}:qlt < y|\\{ 2 \\}:qlt < y \\|\\| y = \\{ 1 \\}:qlt)[\r\n]"
 	NO_TRACE)
+
+# A body whose atoms all bound x on one side is monotone in x: `ex` holds
+# below (or above) every bound, `all` fails above (or below) them. Decided
+# without ordering the bounds; eleven pairs took minutes when every point
+# order of the 22 bounds was enumerated.
+add_repl_test(qlt_elimination-one_sided_upper_bounds_eleven_pairs
+	"normalize ex x:qlt (x<a1:qlt || x<b1:qlt) && (x<a2:qlt || x<b2:qlt) && (x<a3:qlt || x<b3:qlt) && (x<a4:qlt || x<b4:qlt) && (x<a5:qlt || x<b5:qlt) && (x<a6:qlt || x<b6:qlt) && (x<a7:qlt || x<b7:qlt) && (x<a8:qlt || x<b8:qlt) && (x<a9:qlt || x<b9:qlt) && (x<a10:qlt || x<b10:qlt) && (x<a11:qlt || x<b11:qlt)"
+	"%1: T[\r\n]" TIMEOUT 30)
+add_repl_test(qlt_elimination-one_sided_upper_bounds_universal
+	"normalize all x:qlt (x<a1:qlt || x<b1:qlt) && (x<a2:qlt || x<b2:qlt)"
+	"%1: F[\r\n]")
+add_repl_test(qlt_elimination-one_sided_lower_bounds
+	"normalize ex x:qlt (x>a1:qlt || x>=b1:qlt) && (a2:qlt < x)"
+	"%1: T[\r\n]")
+# control: bounds on both sides still depend on the bounds
+add_repl_test(qlt_elimination-two_sided_bounds_not_one_sided
+	"normalize all x:qlt (x<a1:qlt || x>b1:qlt)"
+	"%1: b1:qlt < a1[\r\n]")

@@ -1691,9 +1691,14 @@ void inference_error_message(
 		std::string type_name = nm.has_value() ? nm.value() : std::string();
 		if (!type_name.empty() && type_name.front() == ':')
 			type_name.erase(0, 1);
+		// an unknown name is most often a type of the user's own that
+		// is declared after its use, or in the same command
 		const std::string msg = parse_err.unknown_type
 			? element + ": the type " + type_name + " is not one of "
 				+ std::string(node::ba::types_joined())
+				+ ", and no type declaration names it: declare it "
+				"first, in a command of its own (type " + type_name
+				+ " = ...)"
 			: type_name.empty()
 			? "Unable to parse " + element + ": its type is not one of "
 				+ std::string(node::ba::types_joined())
@@ -3927,6 +3932,27 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 							operand_type = ty;
 						}
 						if (!operand_types_agree) operand_type = 0;
+						// Whether a type is of the family of the cast's own
+						// type (bv for `(bv[8])`).
+						auto same_family_as_cast = [&](size_t ty) {
+							auto family_of = [&](size_t t)
+								-> std::optional<std::string>
+							{
+								auto tree = ba_types<node>::type_tree(t);
+								if (!tree.has_value()) {
+									note_pending_failure(std::move(tree));
+									return std::nullopt;
+								}
+								auto f = pack_type_family_param<node>(
+									tree.value());
+								if (!f) return std::nullopt;
+								return f->first;
+							};
+							const size_t target = tau::get(parent).get_ba_type();
+							if (!target || is_untyped<node>(target)) return false;
+							auto a = family_of(ty), b = family_of(target);
+							return a && b && *a == *b;
+						};
 						// Two leaves of two types are a type error, as
 						// outside a cast. A call's arguments have types of
 						// their own, so the check does not enter a call.
@@ -3981,6 +4007,45 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 							{
 								retyped.insert_or_assign(x,
 									update_tref<node>(x, operand_type));
+								continue;
+							}
+							// A constant with no annotation takes that type
+							// too (`(bv[16]) (x:bv[8] + { 1 })`), when it is of
+							// the cast's family: one of another family is the
+							// type error the family check below reports.
+							if (operand_type && tau::get(x).is(tau::ba_constant)
+								&& !get_effective_ba_type<node>(x)
+								&& same_family_as_cast(operand_type))
+							{
+								tref typed = x;
+								if (tau::get(typed).data() == 0) {
+									auto parsed = tau::get_ba_constant_from_source(
+										tau::get(typed).first_tree().get_string_id(),
+										operand_type);
+									if (!parsed.has_value() || parsed.value() == nullptr) {
+										error = parse_error{ canonize<node>(x),
+											operand_type, parse_detail(std::move(parsed)) };
+										break;
+									}
+									typed = parsed.value();
+								}
+								retyped.insert_or_assign(x,
+									update_tref<node>(typed, operand_type));
+								continue;
+							}
+							// A bare 0 that no other leaf types (`(bv[8]) 0`)
+							// takes the cast's own width: 0 is 0 at every
+							// width, so the cast reads the same either way. A
+							// bare 1 is the top of its width and stays an
+							// error: `(bv[3]) 1` is 7 from 3 bits and 3 from
+							// 2, so it must say its width.
+							if (!operand_type && tau::get(x).is(tau::bf_f)
+								&& !get_effective_ba_type<node>(x)
+								&& cast_type && !is_untyped<node>(cast_type)
+								&& !type_needs_param<node>(cast_type))
+							{
+								retyped.insert_or_assign(x,
+									update_tref<node>(x, cast_type));
 								continue;
 							}
 							// Only a leaf whose own annotation needs a param

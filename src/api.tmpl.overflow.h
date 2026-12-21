@@ -92,7 +92,13 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 	};
 	auto is_case_op = is<node>({ tau::bf_sub, tau::bf_div, tau::bf_mod,
 		tau::bf_shl });
-	for (tref atom : tau::get(spec).select_all(is_atomic_fm<node>)) {
+	// a comparison chain `x <= y <= z` (bf_interval) is an atom here too:
+	// its operations are reached like those of `x <= y && y <= z`
+	auto is_checked_atom = [](tref n) {
+		return is_atomic_fm<node>(n) || (tau::get(n).is(tau::wff)
+			&& tau::get(n).child_is(tau::bf_interval));
+	};
+	for (tref atom : tau::get(spec).select_all(is_checked_atom)) {
 		// The checks below conjoin the atom with spec outside every
 		// binder, where a variable bound above the atom would be free.
 		if (!bound.empty() && reads_bound(atom)) continue;

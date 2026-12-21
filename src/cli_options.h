@@ -275,6 +275,59 @@ inline result<void> declare_program_options(options_repository& repo,
 	return r;
 }
 
+/// Whether the value of the option @p name is a secret, such as an API key,
+/// that no message may show.
+inline bool option_value_is_secret(std::string_view name) {
+	return name == "nlang-api-key";
+}
+
+/// @p rep made safe to print when it names a secret option
+/// (option_value_is_secret): the options library repeats the text of a
+/// value it cannot read, escapes included, so only the nodes that name the
+/// option are kept, each with its value written as "(not shown)". Any other
+/// report is left as it is. The report is rebuilt node by node, as
+/// copy_names_renamed_back rebuilds one; call it on a report with no open
+/// scope.
+inline void redact_secret_option_values(report& rep) {
+	const auto& nodes = rep.nodes();
+	const auto& attrs = rep.attrs();
+	auto names_secret = [&](const diag::node& n) {
+		auto name = node_attr_text(rep, n, label::name);
+		return name && option_value_is_secret(*name);
+	};
+	if (std::none_of(nodes.begin(), nodes.end(), names_secret)) return;
+	report out;
+	auto key_of = [&](idni::int_t k) {
+		return k < 0 ? out.intern_dynamic(rep.str(k)) : k;
+	};
+	// each node that names the option, at the top level
+	for (const auto& n : nodes) {
+		if (!names_secret(n)) continue;
+		// the texts of the attrs, alive until the node is pushed
+		std::vector<std::string> texts;
+		texts.reserve(n.attr_cnt);
+		std::vector<diag::attr_in> extra;
+		for (size_t a = n.attr_off; a < n.attr_off + n.attr_cnt; ++a) {
+			const attr& at = attrs[a];
+			if (idni::parser_strings::is_text_label(at.key)) {
+				texts.push_back(at.key == label::value
+					? std::string("(not shown)")
+					: std::string(rep.str(
+						static_cast<idni::int_t>(at.value))));
+				extra.emplace_back(at.key,
+					std::string_view(texts.back()));
+			} else {
+				diag::attr_in in(at);
+				in.key = key_of(at.key);
+				extra.push_back(in);
+			}
+		}
+		out.push_node(n.tag, key_of(n.key), n.value, extra);
+		out.pop_node();
+	}
+	rep = std::move(out);
+}
+
 } // namespace idni::tau_lang
 
 #endif // __IDNI__TAU__CLI_OPTIONS_H__

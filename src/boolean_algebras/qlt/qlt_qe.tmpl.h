@@ -1031,6 +1031,69 @@ static bool qlt_only_excludes(tref var, tref body) {
 	return check(body) && any;
 }
 
+template<NodeType node>
+static bool qlt_is_point_term(tref term);
+
+// `ex var body` (`all var body` when universal) when every atom of body
+// compares var itself with a point free of var by <, <=, > or >=, the atoms
+// are joined by && and || only, and they all bound var on the same side
+// (all upper or all lower bounds). Such a body is monotone in var, so its
+// truth is decided at the end of the order: for upper bounds, as var
+// decreases an atom can only become true. Hence `ex var body` is body with
+// every atom true (taken at a point below every bound; the order has no
+// least element), and `all var body` is body with every atom false (taken
+// above every bound; it has no greatest), and likewise with the ends swapped
+// for lower bounds. `ex x (x < a1 || x < b1) && ... && (x < an || x < bn)`
+// is so decided in one pass, without ordering the 2n bounds (qlt_cells_qe
+// is exponential in them). nullopt for any other shape: an atom without var,
+// an equation, a negation, bounds on both sides.
+template<NodeType node>
+static std::optional<bool> qlt_one_sided_qe(tref var, tref body,
+	bool universal)
+{
+	using tau = tree<node>;
+	auto is_bare_var = [&](tref side) {
+		const auto& t = tau::get(side);
+		return t.child_is(tau::variable)
+			&& tau::get(t.first()) == tau::get(var);
+	};
+	int side = 0; // -1: upper bounds of var, +1: lower bounds
+	bool any = false;
+	std::function<std::optional<bool>(tref)> eval
+		= [&](tref n) -> std::optional<bool>
+	{
+		const auto& t = tau::get(n);
+		if (t.equals_T()) return true;
+		if (t.equals_F()) return false;
+		if (!t.is(tau::wff) || !t.has_child()) return std::nullopt;
+		const auto& c = t[0];
+		if (c.is(tau::wff_and) || c.is(tau::wff_or)) {
+			auto a = eval(c.first());
+			if (!a) return std::nullopt;
+			auto b = eval(c.second());
+			if (!b) return std::nullopt;
+			return c.is(tau::wff_and) ? (*a && *b) : (*a || *b);
+		}
+		const bool less = c.is(tau::bf_lt) || c.is(tau::bf_lteq);
+		if (!less && !c.is(tau::bf_gt) && !c.is(tau::bf_gteq))
+			return std::nullopt;
+		tref lhs = c.first(), rhs = c.second();
+		const bool in_l = contains<node>(lhs, var);
+		const bool in_r = contains<node>(rhs, var);
+		if (in_l == in_r || !is_bare_var(in_l ? lhs : rhs)
+			|| !qlt_is_point_term<node>(in_l ? rhs : lhs))
+				return std::nullopt;
+		// `var < t` and `t > var` bound var from above
+		const int s = in_l == less ? -1 : 1;
+		if (side && side != s) return std::nullopt;
+		side = s, any = true;
+		return !universal;
+	};
+	auto r = eval(body);
+	if (!any) return std::nullopt;
+	return r;
+}
+
 // The omcat_qe capability: answers satisfiability rather than handing core the
 // interval, which stays qlt's own. body is either a bare existential scoped
 // conjunction or a wff_ex/wff_all node binding var, whose quantifier decides
@@ -1057,6 +1120,7 @@ static std::optional<bool> qlt_omcat_qe(tref var, tref body) {
 		if (universal && (!interval->is_full() || !symbolic))
 			return interval->is_full();
 	}
+	if (auto r = qlt_one_sided_qe<node>(var, inner, universal)) return r;
 	if (auto r = qlt_cells_qe<node>(var, inner, universal)) return r;
 	if (!universal && qlt_only_excludes<node>(var, inner)) return true;
 	return std::nullopt;

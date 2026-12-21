@@ -35,11 +35,14 @@ add_multiline_repl_test(interpreter_paths-ctl_star_reduction_refused_finite
 	"no path quantifiers A and E.*not executable \\(CTL\\* reduction failed\\)"
 	STDIN "fragment ctl_star\\nset ltl-semantics finite\\nrun 2 steps A (G (o1[t] = 1)).\\nq\\nq\\n"
 	NO_FAIL_REGEX)
-# A semantic negation is refused there too, by name.
-add_multiline_repl_test(interpreter_paths-semantic_negation_refused_finite
-	"no path quantifiers A and E and no semantic negation -"
-	STDIN "fragment ctl_star\\nset ltl-semantics finite\\nrealizable -(F i1[t] = 1)\\nq\\n"
-	NO_FAIL_REGEX)
+# -S is the set { { S }:tau }' over finite traces too: no program makes the
+# environment raise i1, so the complement holds every program
+add_multiline_repl_test(interpreter_paths-semantic_complement_finite
+	"%1: T"
+	STDIN "set ltl-semantics finite\\nrealizable -(F i1[t] = 1)\\nq\\n")
+add_multiline_repl_test(interpreter_paths-set_complement_finite
+	"%1: T"
+	STDIN "set ltl-semantics finite\\nrealizable { { F i1[t] = 1 }:tau }'\\nq\\n")
 
 # A disjunction of models over an input is played as a game: one disjunct is
 # kept for the whole run, so one output mirrors every input.
@@ -299,8 +302,10 @@ add_multiline_repl_test(interpreter_paths-clock_kept_alternative_in_revision_war
 # specifications below write the warm-up of their read back as a guard
 # [t > 0]; their updates keep the older start.
 # The first update, written at step 1, takes effect at step 2; the part runs
-# as (([t < 8] -> o1 = i2[t-1]) && o1[t-1] = i3[t-1] && ([t > 5] -> o1 = 1)),
-# else ([t > 5] -> o1 = 1). The second update, written at step 5, takes
+# as (([t < 8] -> o4 ^ o1 = i2[t-1]) && o1[t-1] = i3[t-1] && ([t > 7] -> o1 = 1)),
+# else ([t > 7] -> o1 = 1). The extra output lets the first clause read
+# i2 without requiring the independent inputs i2 and i3 to agree.
+# The second update, written at step 5, takes
 # effect at step 6 and reads two steps back, so the revised specification is
 # asked whole from step 8. Step 6 is in the warm-up of the stronger
 # alternative (it reads one step back, before step 6) and does not read
@@ -308,20 +313,29 @@ add_multiline_repl_test(interpreter_paths-clock_kept_alternative_in_revision_war
 # the stronger alternative reads i2[6], which no step read: step 7 asks the
 # stronger alternative at step 8 alone, which asks o1[7] = i3[7] = 1. Playing
 # the weaker alternative would leave o1[7] free. i2 and i3 come from a file,
-# so their values do not depend on the steps that read them; i1 is read at
-# steps 1, 3, 4, 5 and 8 only (rule 3 of lookback initialization, and the
-# warm-ups of both updates).
+# so their values do not depend on the steps that read them. Keep the
+# update input in a separate part so it is still read when the weaker
+# alternative plays. It is read at steps 0 through 5 and at step 8.
 set(_kept_alt_ones "${CMAKE_CURRENT_BINARY_DIR}/kept_alternative_not_kept_value.in")
 file(WRITE "${_kept_alt_ones}" "1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n")
 add_multiline_repl_test(interpreter_paths-clock_kept_alternative_reads_value_not_kept
-	"Updated specification.*Execution step: 7.*o1\\[7\\] := 1\n.*Execution step: 8.*o1\\[8\\] := 1\n"
+	"Updated specification.*Execution step: 5.*Updated specification.*Execution step: 7.*o1\\[7\\] := 1\n.*Execution step: 8.*o1\\[8\\] := 1\n"
 	"i2:sbf := in file(\"${_kept_alt_ones}\")."
 	"i3:sbf := in file(\"${_kept_alt_ones}\")."
-	"run 9 steps always ([t > 0] -> (u[t] = i1[t] && ([t < 8] -> o1[t]:sbf = i2[t-1]:sbf) && o1[t-1]:sbf = i3[t-1]:sbf))."
-	"always ([t > 3] -> o1[t]:sbf = 1)." "F." "F."
+	"run 9 steps (always u[t] = i1[t]) && (always ([t > 0] -> (([t < 8] -> (o4[t]:sbf ^ o1[t]:sbf) = i2[t-1]:sbf) && o1[t-1]:sbf = i3[t-1]:sbf)))."
+	"F." "always ([t > 5] -> o1[t]:sbf = 1)." "F." "F." "F."
 	"always o5[t]:sbf = o5[t-2]:sbf." "F."
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o1\\[7\\] := 0|no update was performed"
 	REQUIRES hostfs)
+
+# The scenario above before its extra output o4: o1[t] = i2[t-1] and
+# o1[t-1] = i3[t-1] ask i2[t-2] = i3[t-1] of two independent inputs, so no
+# strategy exists and the run refuses the specification before any step.
+add_multiline_repl_test(interpreter_paths-clock_kept_alternative_inputs_must_agree_unsat
+	"Tau specification is unsat"
+	"run 9 steps always ([t > 0] -> (u[t] = i1[t] && ([t < 8] -> o1[t]:sbf = i2[t-1]:sbf) && o1[t-1]:sbf = i3[t-1]:sbf))."
+	FAIL_REGEX ":= ")
+
 # An update with a smaller lookback than the part it revises keeps its own
 # frame in the revised alternatives. Over o1[t] = o2[t-1], the update
 # o1 = i1 && o2 = 1, written at step 2, takes effect at step 3, and every

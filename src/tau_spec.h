@@ -134,9 +134,10 @@ struct tau_spec {
 private:
 	/// @brief get() without the restore of the session on an error.
 	result<tref> build();
-	/// The types a spec declares: @ref type_defs_ (given by add()), then
-	/// those of the parsed parts, one per name, a later declaration
-	/// replacing an earlier one in place.
+	/// The types a spec declares, by add() (@ref type_defs_) and in the
+	/// parsed parts, one per name, in the order they were given: a later
+	/// declaration replaces an earlier one in place, whichever was parsed
+	/// and whichever added (@ref type_def_at_).
 	struct declared_types {
 		htrefs defs{};
 		bool parsed = false; ///< a parsed part declares a type
@@ -174,7 +175,10 @@ private:
 	/// `true` when that parses or ends early.
 	bool parse_with_prev_part(size_t part);
 	/// @brief Combine all parsed parts into one `spec` parse tree; an error
-	/// (also recorded in errors()) for several main formulas or none.
+	/// (also recorded in errors()) for several main formulas or none. When
+	/// the main was given by add() and a parsed `overflow` directive follows
+	/// it, the mode in force where it was given is restated last among the
+	/// definitions (@ref added_main_mode_restated_).
 	result<tref> build_parse_tree();
 
 	std::string current_part_{};
@@ -188,6 +192,13 @@ private:
 	std::vector<std::string> errors_{};
 	trefs defs_{};
 	tref main_ = nullptr;
+	// the number of parts parsed when main_ was given by add(): the
+	// `overflow` mode in force there is the one it is typed in
+	size_t main_at_ = 0;
+	// set by build_parse_tree(): the last definition of its tree restates
+	// the mode of a main given by add(), which build() moves right before
+	// that main, after the definitions given by add()
+	bool added_main_mode_restated_ = false;
 	htref as_written_{};
 	// a type definition was given by add(): it has no tree as written
 	bool added_type_def_ = false;
@@ -203,6 +214,10 @@ private:
 	// live for the parts parsed after it; mutable so the const
 	// get_options() can hand out their addresses
 	mutable htrefs type_defs_{};
+	// for each of type_defs_, the number of parts parsed when it was
+	// given by add(): it replaces a declaration of its name in those
+	// parts and is replaced by one in a later part (declared_type_defs)
+	std::vector<size_t> type_def_at_{};
 	mutable tau_dynamic_context names_{};
 
 	// The streaming operator reads parts_/parsed_.

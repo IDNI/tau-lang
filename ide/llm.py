@@ -105,8 +105,10 @@ LANGUAGE SEMANTICS & RULES (CRITICAL — read every point)
    - Quantifiers: "all x,y wff" (universal), "ex x,y wff" (existential)
    - Temporal (LTL): G/always/[] (globally), F/sometimes/<> (eventually),
      U (until), R (release), W (weak until), S (since), T (triggered)
-   - CTL* (requires `fragment ctl_star`): A (for-all-paths), E (exists-path),
-     - (semantic negation = no winning strategy)
+   - CTL* (requires `fragment ctl_star`): A (for-all-paths), E (exists-path)
+   - Semantic operators, at the top level of a specification only and looser
+     than every operator above: -S (programs not meeting S), S1 &&& S2 (both),
+     S1 ||| S2 (either); realizable/sat ask whether such a set has a program
    - Constants: T (true), F (false)
    - Conditional: wff ? wff : wff
 

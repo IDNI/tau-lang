@@ -147,11 +147,23 @@ result<tref> tau_spec<node>::build() {
 	tref main = added_main ? tau::get(tau::main, added_main)
 			  : (t | tau::main | tt::ref);
 	trefs spec_defs = t | tau::definitions || tt::children || tt::refs;
+	// The mode in force where the main was given by add(), restated last
+	// among the parsed definitions (build_parse_tree), goes right before
+	// that main, after the definitions given by add(), as a parsed main's
+	// does: a directive parsed after it does not type it.
+	tref added_main_mode = nullptr;
+	if (added_main_mode_restated_ && added_main && !spec_defs.empty()
+		&& tau::get(spec_defs.back()).is(tau::overflow_directive))
+	{
+		added_main_mode = spec_defs.back();
+		spec_defs.pop_back();
+	}
 	if (added_defs.size()) {
 		TAU_LOG_DEBUG << "Definitions added with add() joined to the spec: "
 			<< LOG_VAL(added_defs);
 		for (tref def : added_defs) spec_defs.push_back(def);
 	}
+	if (added_main_mode) spec_defs.push_back(added_main_mode);
 	// A later function or predicate definition of the same head, up to the
 	// names of its parameters, replaces the earlier one in place. The heads
 	// are found by their hash, so each is compared with the kept heads of
@@ -250,7 +262,7 @@ typename tau_spec<node>::declared_types
 {
 	using tt = tau::traverser;
 	using ptree = tau_parser::tree;
-	declared_types d{ type_defs_, false };
+	declared_types d{};
 	auto name_of = [](tref td) { return tt(td) | tau::new_type_name | tt::data; };
 	// A later declaration of a name replaces the earlier one in place, as
 	// adt_registry::build does with the parsed ones after the session's.
@@ -268,15 +280,28 @@ typename tau_spec<node>::declared_types
 	opts.infer_ba_types = false;
 	opts.flatten_adts = false;
 	opts.reget_with_hooks = false;
-	for (size_t i = 0; i < parts_.size(); ++i) if (parsed_[i])
-		for (tref c : ptree::get(parsed_[i]).children())
-			if (tau::get(c).is(tau::type_def))
-				if (tref td = tau::get(ptree::get(c), opts)
-					.value_or(nullptr); td)
-				{
-					d.parsed = true;
-					declare(td);
-				}
+	// The declarations go in in the order they were given, as in the spec
+	// written in one piece: one given by add() after the parts parsed
+	// before it (type_def_at_) and before those parsed after it, so the
+	// later of an added and a parsed declaration of a name is the one kept.
+	auto declare_added = [&](size_t at) {
+		for (size_t j = 0; j < type_defs_.size(); ++j)
+			if (std::min(j < type_def_at_.size() ? type_def_at_[j] : 0,
+				parts_.size()) == at) declare(type_defs_[j]->get());
+	};
+	for (size_t i = 0; i < parts_.size(); ++i) {
+		declare_added(i);
+		if (parsed_[i])
+			for (tref c : ptree::get(parsed_[i]).children())
+				if (tau::get(c).is(tau::type_def))
+					if (tref td = tau::get(ptree::get(c), opts)
+						.value_or(nullptr); td)
+					{
+						d.parsed = true;
+						declare(td);
+					}
+	}
+	declare_added(parts_.size());
 	return d;
 }
 
@@ -350,6 +375,30 @@ result<bool> tau_spec<node>::flatten_added(tref& main, trefs& defs,
 	trefs top;
 	if (!ch.empty()) top.push_back(tau::get(tau::definitions, ch));
 	if (main) top.push_back(tau::get(tau::main, main));
+	// An io def given by add() may have been read with no io context to
+	// register its stream in, as tau::get registers a parsed one
+	// (process_io_def). adt_flatten reads the stream of a tuple-typed one
+	// there when it splits it into members, so it is registered here
+	// first, as a parsed one is: else its file source is lost.
+	if (auto ctx = tau_lang::definitions<node>::instance().get_io_context();
+		ctx)
+	{
+		for (tref d : defs) {
+			const auto& io = tau::get(d);
+			const bool in = io.is(tau::input_def);
+			if (!in && !io.is(tau::output_def)) continue;
+			size_t stream_id = 0;
+			if (tref fn = tt(d) | tau::stream | tau::q_file_name
+				| tau::file_name | tt::ref; fn)
+					stream_id = tau::get(fn).get_string_id();
+			tref io_var = tau::get(tau::variable,
+				tau::get(tau::io_var, io.first()));
+			auto key = tau::geth(io_var);
+			(in ? ctx->outputs : ctx->inputs).erase(key);
+			(in ? ctx->inputs : ctx->outputs)[key] = stream_id;
+			ctx->declared.insert(get_var_name<node>(io_var));
+		}
+	}
 	TAU_LOG_DEBUG << "Added parts flattened with the declared types";
 	TAU_TRY(tref flat, tau_lang::adt_flatten<node>(
 		tau::get(tau::spec, top),
@@ -383,6 +432,7 @@ bool tau_spec<node>::add(tref expr) {
 	auto set_main = [this](tref main) {
 		if (main_) return false;
 		main_ = main;
+		main_at_ = parts_.size();
 		TAU_LOG_DEBUG << "Main formula set: " << LOG_FM(main_);
 		return true;
 	};
@@ -405,6 +455,9 @@ bool tau_spec<node>::add(tref expr) {
 				== name_sid) { idx = i; break; }
 		if (idx == defs.size()) defs.push_back(tau::geth(td));
 		else defs[idx] = tau::geth(td);
+		// given after the parts parsed so far (declared_type_defs)
+		type_def_at_.resize(defs.size(), 0);
+		type_def_at_[idx] = parts_.size();
 		TAU_LOG_DEBUG << "Type definition added: " << LOG_FM(td);
 	};
 	switch (nt) {
@@ -533,6 +586,27 @@ std::pair<bool, std::string> tau_spec<node>::parse_(
 	}
 };
 
+/// @p msg, a parse error located in a part as "at L:C (offset)", with L
+/// counted from line @p first_line + 1 of the spec instead of from 1. The
+/// offset stays that in the part, whose text the message quotes after it.
+inline std::string error_at_spec_line(const std::string& msg,
+	size_t first_line)
+{
+	for (size_t at = msg.find(" at "); at != std::string::npos;
+		at = msg.find(" at ", at + 1))
+	{
+		size_t i = at + 4, b = i;
+		while (i < msg.size() && std::isdigit((unsigned char) msg[i])) ++i;
+		if (i == b || i >= msg.size() || msg[i] != ':') continue;
+		size_t j = i + 1;
+		while (j < msg.size() && std::isdigit((unsigned char) msg[j])) ++j;
+		if (j == i + 1 || msg.compare(j, 2, " (") != 0) continue;
+		const size_t line = std::stoull(msg.substr(b, i - b)) + first_line;
+		return msg.substr(0, b) + std::to_string(line) + msg.substr(i);
+	}
+	return msg;
+}
+
 template <NodeType node>
 bool tau_spec<node>::parse_part(size_t part) {
 	// GR-R4: the eof recorded by a premature get() is withdrawn once a
@@ -566,8 +640,14 @@ bool tau_spec<node>::parse_part(size_t part) {
 		// if error other than eof, reparse with previous part to
 		// check if it is actually a continuation
 		if (parse_with_prev_part(part)) return true;
-		// if another error, fail with error message
-		errors_.push_back(error_msg);
+		// if another error, fail with error message, at the line of the
+		// spec: the parser counts from the start of the part, one line
+		// of the spec (several when it continues an earlier one)
+		const size_t first_line = part - std::min<size_t>(part,
+			static_cast<size_t>(std::count(current_part_.begin(),
+				current_part_.end(), '\n')));
+		errors_.push_back(first_line
+			? error_at_spec_line(error_msg, first_line) : error_msg);
 		return false;
 	}
 }
@@ -620,12 +700,20 @@ result<tref> tau_spec<node>::build_parse_tree() {
 	// right before it.
 	tref main_directive = nullptr, last_directive = nullptr;
 	bool directive_after_main = false;
+	// The same for a main given by add() after the first main_at_ parts.
+	tref added_main_directive = nullptr;
+	bool directive_after_added_main = false;
+	added_main_mode_restated_ = false;
 	// find main formula in parsed parts. error when multiple mains.
 	for (size_t i = 0; i < parts_.size(); ++i) if (parsed_[i]) {
 		for (tref c : ptree::get(parsed_[i]).children()) {
 			if (tau::get(c).is(tau::overflow_directive)) {
 				last_directive = c;
 				if (main) directive_after_main = true;
+				if (main_) {
+					if (i < main_at_) added_main_directive = c;
+					else directive_after_added_main = true;
+				}
 			}
 			if (tau::get(c).is(tau::main)) {
 				if (!main_ && !main) { // first main found
@@ -655,20 +743,32 @@ result<tref> tau_spec<node>::build_parse_tree() {
 		r.error(code::parse_error, "No main formula");
 		return r;
 	}
+	// none before the main formula: the mode it was read in
+	auto mode_directive = [this]() -> tref {
+		const std::string src = arith_overflow_off
+			? "overflow off" : "overflow on";
+		auto parsed = tau_parser::instance().parse(src.c_str(),
+			src.size(), { .start = tau_parser::spec_multiline,
+				.dynamic_ctx = &names_ });
+		tref directive = nullptr;
+		if (parsed.found)
+			for (tref c : ptree::get(parsed.get_shaped_tree2()).children())
+				if (tau::get(c).is(tau::overflow_directive))
+					directive = c;
+		return directive;
+	};
 	if (main && directive_after_main) {
-		if (!main_directive) {
-			// none before the main formula: the mode it was read in
-			const std::string src = arith_overflow_off
-				? "overflow off" : "overflow on";
-			auto parsed = tau_parser::instance().parse(src.c_str(),
-				src.size(), { .start = tau_parser::spec_multiline,
-					.dynamic_ctx = &names_ });
-			if (parsed.found)
-				for (tref c : ptree::get(parsed.get_shaped_tree2()).children())
-					if (tau::get(c).is(tau::overflow_directive))
-						main_directive = c;
-		}
+		if (!main_directive) main_directive = mode_directive();
 		if (main_directive) defs.push_back(main_directive);
+	}
+	// A main given by add() goes last too; build() moves this restated
+	// mode after the definitions given by add(), right before it.
+	if (main_ && directive_after_added_main) {
+		if (!added_main_directive) added_main_directive = mode_directive();
+		if (added_main_directive) {
+			defs.push_back(added_main_directive);
+			added_main_mode_restated_ = true;
+		}
 	}
 	// build spec parse tree from parsed parts
 	auto pnode = [](const auto& literal) -> tau_parser::pnode {

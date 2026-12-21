@@ -1,10 +1,41 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-// Tests for CTL* synthesis via LTL synthesis and semantic negation (-).
-// Covers: A/E path quantifiers, nested CTL*, semantic negation, NNF duals,
-// CTL*→LTL reduction, and interaction with existing LTL operators.
+// Tests for CTL* synthesis via LTL synthesis.
+// Covers: A/E path quantifiers, nested CTL*, NNF duals, CTL*→LTL
+// reduction, and interaction with existing LTL operators. The semantic
+// operators -, &&& and ||| are operations of sets of programs, allowed only
+// at the top level of a specification: here only how they parse and where
+// they are refused (their verdicts: test_integration-program_set.cpp).
 
 #include "test_integration-satisfiability_helper.h"
+#include <sstream>
+
+namespace {
+
+// @p src parses with its semantic operators read as the operations of sets
+// of programs: none is left in the tree, and its main part is a term.
+bool parses_as_program_set(const std::string& src) {
+	tref fm = tau::get(src).value_or(nullptr);
+	if (!fm) return false;
+	if (tau::get(fm).find_top(is_semantic_operator<node_t>)) return false;
+	return tau::get(fm).find_top([](tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::main) && t.has_child() && t.child_is(tau::bf);
+	}) != nullptr;
+}
+
+// @p src parses, and is refused as a semantic operator stands below
+// another operator (in parentheses: without them it is no formula).
+bool semantic_operator_refused(const std::string& src) {
+	auto r = tau::get(src);
+	if (r.has_value()) return false;
+	std::ostringstream os;
+	r.print(os);
+	return os.str().find("allowed only at the top level of a "
+		"specification") != std::string::npos;
+}
+
+} // namespace
 
 // ═════════════════════════════════════════════════════════════════════════════
 // 1. PARSING TESTS — grammar acceptance of A, E, -
@@ -168,86 +199,84 @@ TEST_SUITE("CTL* parsing - E operator") {
 	}
 }
 
-TEST_SUITE("CTL* parsing - semantic negation") {
-	TEST_CASE("parse_sem_neg_simple") {
-		auto r = get_nso_rr<node_t>(tau::get("-(o1[t] = 1).").value_or(nullptr));
-		CHECK(r.has_value());
+TEST_SUITE("semantic operators - parsing at the top level") {
+	TEST_CASE("parse_complement_simple") {
+		CHECK(parses_as_program_set("-(o1[t] = 1)."));
 	}
-	TEST_CASE("parse_sem_neg_always") {
-		auto r = get_nso_rr<node_t>(tau::get("-(always o1[t] = 1).").value_or(nullptr));
-		CHECK(r.has_value());
+	TEST_CASE("parse_complement_always") {
+		CHECK(parses_as_program_set("-(always o1[t] = 1)."));
 	}
-	TEST_CASE("parse_sem_neg_sometimes") {
-		auto r = get_nso_rr<node_t>(tau::get("-(sometimes o1[t] = 1).").value_or(nullptr));
-		CHECK(r.has_value());
+	TEST_CASE("parse_complement_sometimes") {
+		CHECK(parses_as_program_set("-(sometimes o1[t] = 1)."));
 	}
-	TEST_CASE("parse_sem_neg_F") {
-		auto r = get_nso_rr<node_t>(tau::get("-(F o1[t] = 1).").value_or(nullptr));
-		CHECK(r.has_value());
+	TEST_CASE("parse_complement_F") {
+		CHECK(parses_as_program_set("-(F o1[t] = 1)."));
 	}
-	TEST_CASE("parse_sem_neg_and") {
-		auto r = get_nso_rr<node_t>(tau::get("-(o1[t] = 1 && o2[t] = 0).").value_or(nullptr));
-		CHECK(r.has_value());
+	TEST_CASE("parse_complement_and") {
+		CHECK(parses_as_program_set("-(o1[t] = 1 && o2[t] = 0)."));
 	}
-	TEST_CASE("parse_sem_neg_or") {
-		auto r = get_nso_rr<node_t>(tau::get("-(o1[t] = 1 || o2[t] = 0).").value_or(nullptr));
-		CHECK(r.has_value());
+	TEST_CASE("parse_complement_or") {
+		CHECK(parses_as_program_set("-(o1[t] = 1 || o2[t] = 0)."));
 	}
-	TEST_CASE("parse_sem_neg_neg") {
-		auto r = get_nso_rr<node_t>(tau::get("-(!o1[t] = 1).").value_or(nullptr));
-		CHECK(r.has_value());
+	TEST_CASE("parse_complement_neg") {
+		CHECK(parses_as_program_set("-(!o1[t] = 1)."));
 	}
-	TEST_CASE("parse_sem_neg_double") {
-		auto r = get_nso_rr<node_t>(tau::get("--(o1[t] = 1).").value_or(nullptr));
-		CHECK(r.has_value());
+	TEST_CASE("parse_complement_double") {
+		CHECK(parses_as_program_set("--(o1[t] = 1)."));
 	}
-	TEST_CASE("parse_sem_neg_A") {
-		auto r = get_nso_rr<node_t>(tau::get("-(A o1[t] = 1).").value_or(nullptr));
-		CHECK(r.has_value());
+	TEST_CASE("parse_complement_A") {
+		CHECK(parses_as_program_set("-(A o1[t] = 1)."));
 	}
-	TEST_CASE("parse_sem_neg_E") {
-		auto r = get_nso_rr<node_t>(tau::get("-(E o1[t] = 1).").value_or(nullptr));
-		CHECK(r.has_value());
+	TEST_CASE("parse_complement_E") {
+		CHECK(parses_as_program_set("-(E o1[t] = 1)."));
 	}
-	TEST_CASE("parse_sem_neg_U") {
-		auto r = get_nso_rr<node_t>(tau::get("-(o1[t] = 0 until o1[t] = 1).").value_or(nullptr));
-		CHECK(r.has_value());
+	TEST_CASE("parse_complement_U") {
+		CHECK(parses_as_program_set("-(o1[t] = 0 until o1[t] = 1)."));
 	}
-	TEST_CASE("parse_sem_neg_R") {
-		auto r = get_nso_rr<node_t>(tau::get("-(o1[t] = 1 release o2[t] = 0).").value_or(nullptr));
-		CHECK(r.has_value());
+	TEST_CASE("parse_complement_R") {
+		CHECK(parses_as_program_set("-(o1[t] = 1 release o2[t] = 0)."));
 	}
-	TEST_CASE("parse_sem_neg_imply") {
-		auto r = get_nso_rr<node_t>(tau::get("-(i1[t] = 1 -> o1[t] = 1).").value_or(nullptr));
-		CHECK(r.has_value());
+	TEST_CASE("parse_complement_imply") {
+		CHECK(parses_as_program_set("-(i1[t] = 1 -> o1[t] = 1)."));
 	}
-	TEST_CASE("parse_sem_neg_equiv") {
-		auto r = get_nso_rr<node_t>(tau::get("-(o1[t] = 1 <-> o2[t] = 1).").value_or(nullptr));
-		CHECK(r.has_value());
+	TEST_CASE("parse_complement_equiv") {
+		CHECK(parses_as_program_set("-(o1[t] = 1 <-> o2[t] = 1)."));
 	}
-	TEST_CASE("parse_sem_neg_paren") {
-		auto r = get_nso_rr<node_t>(tau::get("-((o1[t] = 1)).").value_or(nullptr));
-		CHECK(r.has_value());
+	TEST_CASE("parse_complement_paren") {
+		CHECK(parses_as_program_set("-((o1[t] = 1))."));
 	}
-	TEST_CASE("parse_sem_neg_conditional") {
-		auto r = get_nso_rr<node_t>(tau::get("-(i1[t] = 1 ? o1[t] = 1 : o1[t] = 0).").value_or(nullptr));
-		CHECK(r.has_value());
+	TEST_CASE("parse_complement_conditional") {
+		CHECK(parses_as_program_set("-(i1[t] = 1 ? o1[t] = 1 : o1[t] = 0)."));
 	}
-	TEST_CASE("parse_sem_neg_G") {
-		auto r = get_nso_rr<node_t>(tau::get("-(G o1[t] = 1).").value_or(nullptr));
-		CHECK(r.has_value());
+	TEST_CASE("parse_complement_G") {
+		CHECK(parses_as_program_set("-(G o1[t] = 1)."));
 	}
-	TEST_CASE("parse_sem_neg_multibit") {
-		auto r = get_nso_rr<node_t>(tau::get("-(o1[t]:bv[8] = 0).").value_or(nullptr));
-		CHECK(r.has_value());
+	TEST_CASE("parse_complement_multibit") {
+		CHECK(parses_as_program_set("-(o1[t]:bv[8] = 0)."));
 	}
-	TEST_CASE("parse_sem_neg_xor") {
-		auto r = get_nso_rr<node_t>(tau::get("-(o1[t] = 0 ^^ o2[t] = 1).").value_or(nullptr));
-		CHECK(r.has_value());
+	TEST_CASE("parse_complement_xor") {
+		CHECK(parses_as_program_set("-(o1[t] = 0 ^^ o2[t] = 1)."));
 	}
-	TEST_CASE("parse_sem_neg_lookback") {
-		auto r = get_nso_rr<node_t>(tau::get("-(o1[t] = o1[t-1]).").value_or(nullptr));
-		CHECK(r.has_value());
+	TEST_CASE("parse_complement_lookback") {
+		CHECK(parses_as_program_set("-(o1[t] = o1[t-1])."));
+	}
+	TEST_CASE("parse_intersection_and_union") {
+		CHECK(parses_as_program_set("-(F o1[t] = 1) &&& G o1[t] = 0."));
+		CHECK(parses_as_program_set("-(F o1[t] = 1) ||| G o1[t] = 0."));
+		CHECK(parses_as_program_set(
+			"o1[t] = 1 &&& o2[t] = 0 ||| -(o1[t] = o2[t])."));
+	}
+	TEST_CASE("refused_below_a_syntactic_operator") {
+		CHECK(semantic_operator_refused("!(-(F o1[t] = 1))."));
+		CHECK(semantic_operator_refused("G (-(F o1[t] = 1))."));
+		CHECK(semantic_operator_refused("A (-(F o1[t] = 1))."));
+		CHECK(semantic_operator_refused("E (-(A o1[t] = 1))."));
+		CHECK(semantic_operator_refused(
+			"(G o2[t] = 1) && (F (-(F i1[t] = 1)))."));
+		CHECK(semantic_operator_refused(
+			"ex x:sbf (-(o1[t]:sbf = x))."));
+		// without parentheses `-` after an operator is no formula
+		CHECK_FALSE(tau::get("o1[t] = 1 && -(o2[t] = 1).").has_value());
 	}
 }
 
@@ -280,13 +309,12 @@ TEST_SUITE("CTL* parsing - nested quantifiers") {
 		auto r = get_nso_rr<node_t>(tau::get("A o1[t] = 1 || E o2[t] = 0.").value_or(nullptr));
 		CHECK(r.has_value());
 	}
-	TEST_CASE("parse_E_sem_neg_A") {
-		auto r = get_nso_rr<node_t>(tau::get("E -(A o1[t] = 1).").value_or(nullptr));
-		CHECK(r.has_value());
+	TEST_CASE("parse_E_complement_A_refused") {
+		CHECK_FALSE(tau::get("E -(A o1[t] = 1).").has_value());
+		CHECK(semantic_operator_refused("E (-(A o1[t] = 1))."));
 	}
-	TEST_CASE("parse_sem_neg_A_E") {
-		auto r = get_nso_rr<node_t>(tau::get("-(A E o1[t] = 1).").value_or(nullptr));
-		CHECK(r.has_value());
+	TEST_CASE("parse_complement_A_E") {
+		CHECK(parses_as_program_set("-(A E o1[t] = 1)."));
 	}
 	TEST_CASE("parse_A_GF") {
 		auto r = get_nso_rr<node_t>(tau::get("A G F o1[t] = 1.").value_or(nullptr));
@@ -367,21 +395,17 @@ TEST_SUITE("CTL* parsing - combined with LTL") {
 		auto r = get_nso_rr<node_t>(tau::get("E (o1[t] = 0 T o1[t] = 1).").value_or(nullptr));
 		CHECK(r.has_value());
 	}
-	TEST_CASE("parse_sem_neg_W") {
-		auto r = get_nso_rr<node_t>(tau::get("-(o1[t] = 0 weak_until o1[t] = 1).").value_or(nullptr));
-		CHECK(r.has_value());
+	TEST_CASE("parse_complement_W_binary") {
+		CHECK(parses_as_program_set("-(o1[t] = 0 weak_until o1[t] = 1)."));
 	}
-	TEST_CASE("parse_sem_neg_R") {
-		auto r = get_nso_rr<node_t>(tau::get("-(o1[t] = 0 release o1[t] = 1).").value_or(nullptr));
-		CHECK(r.has_value());
+	TEST_CASE("parse_complement_R_binary") {
+		CHECK(parses_as_program_set("-(o1[t] = 0 release o1[t] = 1)."));
 	}
-	TEST_CASE("parse_sem_neg_S") {
-		auto r = get_nso_rr<node_t>(tau::get("-(o1[t] = 0 since o1[t] = 1).").value_or(nullptr));
-		CHECK(r.has_value());
+	TEST_CASE("parse_complement_S_binary") {
+		CHECK(parses_as_program_set("-(o1[t] = 0 since o1[t] = 1)."));
 	}
-	TEST_CASE("parse_sem_neg_T") {
-		auto r = get_nso_rr<node_t>(tau::get("-(o1[t] = 0 T o1[t] = 1).").value_or(nullptr));
-		CHECK(r.has_value());
+	TEST_CASE("parse_complement_T_binary") {
+		CHECK(parses_as_program_set("-(o1[t] = 0 T o1[t] = 1)."));
 	}
 	TEST_CASE("parse_E_G_F") {
 		auto r = get_nso_rr<node_t>(tau::get("E G F o1[t] = 1.").value_or(nullptr));
@@ -399,9 +423,8 @@ TEST_SUITE("CTL* parsing - combined with LTL") {
 		auto r = get_nso_rr<node_t>(tau::get("E o1[t] = 1 && sometimes o2[t] = 0.").value_or(nullptr));
 		CHECK(r.has_value());
 	}
-	TEST_CASE("parse_sem_neg_with_constraint") {
-		auto r = get_nso_rr<node_t>(tau::get("-([n = 5] && o1[t] = 1).").value_or(nullptr));
-		CHECK(r.has_value());
+	TEST_CASE("parse_complement_with_constraint") {
+		CHECK(parses_as_program_set("-([n = 5] && o1[t] = 1)."));
 	}
 }
 
@@ -510,9 +533,10 @@ TEST_SUITE("CTL* detection") {
 		tref spec = spec_or_fail("E o1[t] = 1.");
 		CHECK(has_ctl_star_operators<node_t>(spec));
 	}
-	TEST_CASE("has_ctl_star_sem_neg") {
+	// a complement is an operation of sets of programs, no CTL*
+	TEST_CASE("no_ctl_star_in_a_complement") {
 		tref spec = spec_or_fail("-(o1[t] = 1).");
-		CHECK(has_ctl_star_operators<node_t>(spec));
+		CHECK(!has_ctl_star_operators<node_t>(spec));
 	}
 	TEST_CASE("no_ctl_star_in_pure_ltl") {
 		tref spec = spec_or_fail("always o1[t] = 1.");
@@ -558,8 +582,7 @@ TEST_SUITE("CTL* stress - 200 parsing formulas") {
 	TEST_CASE("stress_sem_neg_variants") {
 		for (int i = 0; i < 20; ++i) {
 			std::string fm = "-(o" + std::to_string(i + 1) + "[t] = 0).";
-			auto r = get_nso_rr<node_t>(tau::get(fm.c_str()).value_or(nullptr));
-			CHECK(r.has_value());
+			CHECK(parses_as_program_set(fm));
 		}
 	}
 	TEST_CASE("stress_A_always_chain") {
@@ -585,8 +608,7 @@ TEST_SUITE("CTL* stress - 200 parsing formulas") {
 			std::string fm = "";
 			for (int d = 0; d < depth; ++d) fm += "-";
 			fm += "(o1[t] = 1).";
-			auto r = get_nso_rr<node_t>(tau::get(fm.c_str()).value_or(nullptr));
-			CHECK(r.has_value());
+			CHECK(parses_as_program_set(fm));
 		}
 	}
 	TEST_CASE("stress_A_multi_output") {
@@ -629,8 +651,7 @@ TEST_SUITE("CTL* stress - 200 parsing formulas") {
 			std::string fm = "-";
 			fm += (n % 2 == 0) ? "(A o1[t] = " : "(E o1[t] = ";
 			fm += std::to_string(n % 2) + ").";
-			auto r = get_nso_rr<node_t>(tau::get(fm.c_str()).value_or(nullptr));
-			CHECK(r.has_value());
+			CHECK(parses_as_program_set(fm));
 		}
 	}
 }
@@ -666,8 +687,7 @@ TEST_SUITE("CTL* stress - 200 combined formulas") {
 			std::string fm = "-(";
 			fm += ops[i % 4];
 			fm += " o1[t] = " + std::to_string(i % 2) + ").";
-			auto r = get_nso_rr<node_t>(tau::get(fm.c_str()).value_or(nullptr));
-			CHECK(r.has_value());
+			CHECK(parses_as_program_set(fm));
 		}
 	}
 	TEST_CASE("stress_A_binary_ltl") {
@@ -738,69 +758,25 @@ std::optional<bool> ctl_realizable(const char* src) {
 
 } // namespace
 
-TEST_SUITE("CTL* semantics - semantic negation") {
+TEST_SUITE("CTL* semantics - semantic operators refused below CTL*") {
 
-	// In a Boolean context `-φ` is the negated realizability verdict of φ.
-	TEST_CASE("[CTLS-SEM-01] -(always o1=1) is F: the body is realizable") {
-		CHECK(ctl_sat("-(always o1[t] = 1).") == std::optional<bool>(false));
+	// The old `-` (a negated realizability verdict) could stand anywhere;
+	// the complement of a set of programs stands only at the top level.
+	TEST_CASE("[CTLS-SEM-01] below A, E, G, F and the Boolean operators") {
+		for (const char* src : {
+			"(-(F o1[t] = 1)) && (G (o1[t] = 0)).",
+			"(-(F o1[t] = 1)) || (G (o1[t] = 0)).",
+			"G (-(F i1[t] = 1)).",
+			"A (-(F o1[t] = 1)).",
+			"E (-(F o1[t] = 1)).",
+			"(G (o2[t] = 1)) && (F (-(F i1[t] = 1))).",
+			"G (-(always o1[t] = o1[t-1])).",
+			"!(-(F o1[t] = 1)).",
+			"(A (o1[t] = 1)) && (o1[t] = 1 &&& o2[t] = 1)." })
+			CHECK_MESSAGE(semantic_operator_refused(src), src);
 	}
 
-	TEST_CASE("[CTLS-SEM-02] -(F o1=1) && G(o1=0) is F") {
-		CHECK(ctl_sat("(-(F o1[t] = 1)) && (G (o1[t] = 0)).")
-			== std::optional<bool>(false));
-	}
-
-	TEST_CASE("[CTLS-SEM-03] --(always o1=1) is T: -(always o1=1) is F, and F "
-		"is unrealizable") {
-		CHECK(ctl_sat("--(always o1[t] = 1).") == std::optional<bool>(true));
-	}
-
-	TEST_CASE("[CTLS-SEM-04] -T is UNREALIZABLE (folded to F)") {
-		CHECK(ctl_sat("-T.") == std::optional<bool>(false));
-	}
-
-	TEST_CASE("[CTLS-SEM-05] -F is REALIZABLE (folded to T)") {
-		CHECK(ctl_sat("-F.") == std::optional<bool>(true));
-	}
-
-	// The environment owns i1, so F i1 = 1 is unrealizable and its semantic
-	// negation holds.
-	TEST_CASE("[CTLS-SEM-06] -(F i1=1) is T") {
-		CHECK(ctl_sat("-(F i1[t] = 1).") == std::optional<bool>(true));
-		CHECK(ctl_realizable("-(F i1[t] = 1).") == std::optional<bool>(true));
-	}
-
-	TEST_CASE("[CTLS-SEM-07] -(F i1=1) && G(o1=1) is T, -(F o1=1) || G(o1=0) is T") {
-		CHECK(ctl_sat("(-(F i1[t] = 1)) && (G (o1[t] = 1)).")
-			== std::optional<bool>(true));
-		CHECK(ctl_sat("(-(F o1[t] = 1)) || (G (o1[t] = 0)).")
-			== std::optional<bool>(true));
-	}
-
-	// Under a temporal operator `-` means "unrealizable from here on", read
-	// as ψ started fresh at that point: the same game everywhere, so it
-	// folds like a top-level `-`.
-	TEST_CASE("[CTLS-SEM-08] -φ under G / A / F folds") {
-		CHECK(ctl_sat("G (-(F i1[t] = 1)).") == std::optional<bool>(true));
-		CHECK(ctl_sat("G (-(always o1[t] = i1[t])).")
-			== std::optional<bool>(false));
-		CHECK(ctl_sat("A (-(F o1[t] = 1)).") == std::optional<bool>(false));
-		CHECK(ctl_sat("(G (o2[t] = 1)) && (F (-(F i1[t] = 1))).")
-			== std::optional<bool>(true));
-	}
-
-	// "ψ from here on" reads ψ as a specification starting here, so what
-	// precedes is warm-up and the verdict does not depend on the history:
-	// a ψ with lookback or a fixed-time atom folds like any other.
-	TEST_CASE("[CTLS-SEM-09] -φ reading the past folds from a fresh start") {
-		CHECK(ctl_sat("G (-(always o1[t] = o1[t-1])).")
-			== std::optional<bool>(false));
-		CHECK(ctl_sat("G (-(o1[0] = 1)).") == std::optional<bool>(false));
-		CHECK(ctl_sat("G (-(always o1[t] != o1[t-1])).")
-			== std::optional<bool>(false));
-	}
-
-} // TEST_SUITE("CTL* semantics - semantic negation")
+} // TEST_SUITE("CTL* semantics - semantic operators refused below CTL*")
 
 
 TEST_SUITE("CTL* semantics - A / E verdicts") {
@@ -907,14 +883,14 @@ TEST_SUITE("CTL* semantics - A / E verdicts") {
 TEST_SUITE("CTL* printing") {
 
 	// The printed form re-parses to the same tree.
-	TEST_CASE("[CTLS-PRINT-01] semantic negation and path quantifiers round-trip") {
+	TEST_CASE("[CTLS-PRINT-01] semantic operators and path quantifiers round-trip") {
 		for (const char* src : {
-			"(-(always o1[t] = 1)) && (always o1[t] = 0).",
+			"-(always o1[t] = 1) &&& always o1[t] = 0.",
 			"-((always o1[t] = 1) && (always o1[t] = 0)).",
 			"(E (always o1[t] = 1)) && (always o1[t] = 0).",
 			"E ((always o1[t] = 1) && (always o1[t] = 0)).",
 			"-(o1[t] = 1).",
-			"!(-(F o1[t] = 1))." })
+			"o1[t] = 1 ||| -(E (F o1[t] = 1))." })
 		{
 			tref fm = spec_or_fail(src);
 			REQUIRE(fm != nullptr);

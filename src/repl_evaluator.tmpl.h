@@ -152,7 +152,18 @@ void repl_evaluator<BAs...>::print_history(const htref& mem, const size_t id,
 	// needs to keep (print_read_back_types_scope). Only the printing does;
 	// the work of the command keeps the untyped text as its sort keys.
 	print_read_back_types_scope read_back;
-	tau_api::print(out, mem) << "\n";
+	std::stringstream ss;
+	tau_api::print(ss, mem);
+	// A variable printed alone whose name is a command that takes no
+	// argument (`q`, `v`, `h`, `reset`, ...) read back is that command:
+	// in parentheses it is the variable again.
+	static const std::set<std::string> bare_commands{ "q", "quit", "v",
+		"version", "c", "clear", "h", "help", "r", "run", "stop",
+		"memory", "reset", "get", "defs", "definitions", "hist",
+		"history" };
+	const std::string text = ss.str();
+	if (bare_commands.contains(text)) out << "(" << text << ")\n";
+	else out << text << "\n";
 }
 
 /** @internal @copydoc repl_evaluator::history_print_cmd @endinternal */
@@ -665,6 +676,13 @@ tref repl_evaluator<BAs...>::get_applied(tref arg, bool as_written,
 		else fail(applied_r);
 		return nullptr;
 	}
+	// The warnings of reading and applying the definitions reach the user
+	// as those of any command do; a caller that collects failures (it
+	// tries alternatives) reads them from its own attempt instead.
+	if (!failure) {
+		print_warnings(maybe_nso_rr.report());
+		print_warnings(applied_r.report());
+	}
 	tref applied = applied_r.value();
 	TAU_LOG_TRACE << "get_applied/applied: " << TAU_LOG_FM(applied);
 	return applied;
@@ -870,9 +888,9 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 		const auto& p = tau::get(pat);
 		if (!p.is(tau::variable) || !p.child_is(tau::var_name))
 			return false;
-		const size_t name = p[0].data();
+		const uint64_t name = p[0].data();
 		bool bound = false, free = false;
-		std::vector<size_t> scope;
+		std::vector<uint64_t> scope;
 		std::function<void(tref)> walk = [&](tref m) {
 			const auto& t = tau::get(m);
 			if (t.is(tau::variable)) {
@@ -888,7 +906,7 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 				&& ch.size() >= 2 && tau::get(ch[0]).is(tau::variable)
 				&& tau::get(ch[0]).child_is(tau::var_name);
 			if (binder) {
-				const size_t b = tau::get(ch[0])[0].data();
+				const uint64_t b = tau::get(ch[0])[0].data();
 				if (b == name && is_functional_quantifier<node>(m))
 					bound = true;
 				scope.push_back(b);
@@ -999,7 +1017,7 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 		// apart now. A binder named in a pattern keeps its name, so a
 		// pattern that holds a whole fall or fex still matches.
 		if (tau::get(in).find_top(is_functional_quantifier<node>)) {
-			std::set<size_t> avoid, matched;
+			std::set<uint64_t> avoid, matched;
 			for (const auto& [pat, rep] : resolved) {
 				auto names = replacement_names<node>(rep);
 				avoid.insert(names.begin(), names.end());
@@ -1011,9 +1029,9 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 						matched.insert(v[0].data());
 				}
 			}
-			for (size_t name : matched) avoid.erase(name);
+			for (uint64_t name : matched) avoid.erase(name);
 			in = avoid_functional_capture<node>(in, avoid,
-				[](const tau&, size_t) { return true; });
+				[](const tau&, uint64_t) { return true; });
 		}
 		for (size_t p = 0; p < resolved.size(); ++p) {
 			tref thiz = resolved[p].first, with = resolved[p].second;
@@ -1117,8 +1135,13 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 					}
 				}
 				if (!changes.emplace(key, val).second) {
+					// inst gives each variable one value; subst one
+					// replacement per pattern
 					print_error(code::invalid_argument,
-						"Duplicate match pattern in substitution",
+						n.value_tree().is(tau::inst_cmd)
+						? "instantiate gives a variable two values; give "
+							"each variable one value"
+						: "Duplicate match pattern in substitution",
 						{{label::value, truncate_for_message(
 							tau::get(key).to_str())}});
 					return false;
@@ -1458,6 +1481,7 @@ void repl_evaluator<BAs...>::reset_cmd() {
 	H_before_shift.clear();
 	H_relative.clear();
 	rr_defs.clear();
+	rr_def_index.clear();
 	io_defs.clear();
 	type_defs.clear();
 	names = {};
@@ -1868,9 +1892,12 @@ void repl_evaluator<BAs...>::continue_running(
 			// without a step budget
 			if (first && retry && !file_read_failed(st.report())) {
 				// a diagnostic: standard error, as in the file runner,
-				// after the lines the run already wrote
+				// after the lines the run already wrote; the timings
+				// only with the benchmarks, as fail() prints them
 				out.flush();
-				st.print(err);
+				if (opt.print_benchmarks) st.print(err);
+				else st.report().print(idni::diagnostics::sinks{
+					.error = &err, .warning = &err, .info = {} });
 				pending = *retry;
 				reprompt();
 				return; // suspend: wait for the answer
@@ -2677,15 +2704,21 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 	const tref new_head = untyped_definition_head<node>(t[0].get());
 	// only a definition whose head has the hash of the new one can match
 	const size_t new_hash = definition_head_hash<node>(t[0].get());
-	size_t idx = 0;
-	while (idx < rr_defs.size() && (definition_head_hash<node>(
-			tau::get(rr_defs[idx]->get())[0].get()) != new_hash
-		|| !same_definition_head<node>(
-			untyped_definition_head<node>(
-				tau::get(rr_defs[idx]->get())[0].get()), new_head)))
-				++idx;
-	if (idx == rr_defs.size()) rr_defs.push_back(tau::geth(def));
-	else {
+	// the first stored head that matches, as a scan in order would find
+	size_t idx = rr_defs.size();
+	const auto range = rr_def_index.equal_range(new_hash);
+	for (auto it = range.first; it != range.second; ++it)
+		if (it->second < idx && same_definition_head<node>(
+				untyped_definition_head<node>(
+					tau::get(rr_defs[it->second]->get())[0].get()),
+				new_head))
+			idx = it->second;
+	if (idx == rr_defs.size()) {
+		rr_defs.push_back(tau::geth(def));
+		// hashed as a stored head is read back, so equal heads meet
+		rr_def_index.emplace(definition_head_hash<node>(
+			tau::get(def)[0].get()), idx);
+	} else {
 		// The tree caches are keyed on formulas, and a tau constant that
 		// calls the definition is the same tree under the new body: a
 		// result kept for it would answer from the old one.
@@ -2976,6 +3009,54 @@ inline std::string parse_error_in_characters(const std::string& msg,
 		+ "): " + excerpt;
 }
 
+/** @internal @copydoc repl_evaluator::collect_constant_history_refs @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+void repl_evaluator<BAs...>::collect_constant_history_refs(tref n,
+	const std::string& src, size_t offset,
+	std::vector<std::array<size_t, 2>>& out)
+{
+	const auto& t = tau_parser::tree::get(n);
+	if (!t.is_nt()) return;
+	if (t.get_nt() != tau_parser::ba_constant) {
+		for (tref c : t.get_children())
+			collect_constant_history_refs(c, src, offset, out);
+		return;
+	}
+	// only the text of a constant of type tau, typed or not, is a formula
+	tref text_of = nullptr;
+	for (tref c : t.get_children()) {
+		const auto& ct = tau_parser::tree::get(c);
+		if (!ct.is_nt()) continue;
+		if (ct.get_nt() == tau_parser::source) text_of = c;
+		else if (ct.get_nt() == tau_parser::typed) {
+			const auto loc = ct.get_location();
+			std::string type = src.substr(loc[0], loc[1] - loc[0]);
+			std::erase_if(type, [](char ch) {
+				return ch == ':' || std::isspace(
+					static_cast<unsigned char>(ch)); });
+			if (type != "tau") return;
+		}
+	}
+	if (!text_of) return;
+	const auto loc = tau_parser::tree::get(text_of).get_location();
+	const std::string inner = src.substr(loc[0], loc[1] - loc[0]);
+	if (inner.find('%') == std::string::npos) return;
+	limited_reading text(inner);
+	tau_parser::result parsed = parse_tau_text(text,
+		{ .dynamic_ctx = &names });
+	if (!parsed.found) return; // the constant's parser reports it
+	const std::optional<tref> shaped =
+		shaped_tree_within_depth<tau_parser>(parsed,
+			parse_tree_max_depth());
+	if (!shaped) return;
+	std::vector<std::array<size_t, 2>> refs;
+	collect_formula_history_refs(*shaped, false, refs);
+	for (const auto& [b, e] : refs)
+		out.push_back({ offset + loc[0] + b, offset + loc[0] + e });
+	collect_constant_history_refs(*shaped, inner, offset + loc[0], out);
+}
+
 /** @internal @copydoc repl_evaluator::expand_formula_history_refs @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
@@ -2994,6 +3075,18 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 	const tref ptree = *shaped;
 	std::vector<std::array<size_t, 2>> refs;
 	collect_formula_history_refs(ptree, false, refs);
+	// A reference inside a tau constant is read with the constant's text,
+	// which make_cli does not splice into: it is always pasted as text.
+	std::set<size_t> in_constants;
+	{
+		std::vector<std::array<size_t, 2>> inner;
+		collect_constant_history_refs(ptree, src, 0, inner);
+		for (const auto& span : inner) {
+			in_constants.insert(span[0]);
+			refs.push_back(span);
+		}
+		std::sort(refs.begin(), refs.end());
+	}
 	auto holds = [ptree](auto... nts) {
 		return (parse_tree_holds(ptree, static_cast<size_t>(nts))
 			|| ...);
@@ -3083,8 +3176,18 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 		// what it was stored.
 		const bool exact = opt.overflow_off
 			|| off_history_exact<node>(H[pos]->get());
-		if (start == tau::cli
+		const bool in_constant = in_constants.contains(b);
+		if (start == tau::cli && !in_constant
 			&& (exact || tau::get(H[pos]->get()).is(tau::wff))) continue;
+		if (exact && in_constant) {
+			// The text of a tau constant is parsed apart from the line:
+			// a reference left in it would reach the constant raw.
+			print_error(code::invalid_argument, "a history reference "
+				"inside a tau constant is not read under `overflow off`, "
+				"or for an entry that holds an exact node: write the "
+				"formula", {{label::value, ref}});
+			return std::nullopt;
+		}
 		if (exact) {
 			// A tau value a run reads (tau::spec) goes to its stream as
 			// text, never through make_cli: a reference left in it would
@@ -3540,6 +3643,8 @@ void repl_evaluator<BAs...>::set_cmd(const tt& n) {
 	// the quotes stay, so set_text() reads a quoted text as a TGF string
 	auto set = idni::options().set_text(*name, ov | tt::string);
 	if (!set.has_value()) {
+		// a rejected API key is not echoed
+		redact_secret_option_values(set.report());
 		set.report().print(err);
 		error = true;
 		return;
@@ -3613,7 +3718,7 @@ bool repl_evaluator<BAs...>::reject_unsupported_spec(tref fm) const {
 	if (!fm) return false;
 	if (opt.fragment != fragment_ctl_star && has_ctl_star_operators<node>(fm)) {
 		print_error(code::invalid_argument,
-			"CTL* operators (A/E/-) require the ctl_star "
+			"CTL* operators (A/E) require the ctl_star "
 			"fragment. Switch with: fragment ctl_star");
 		return true;
 	}
@@ -4335,6 +4440,7 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 					parse_tree_max_depth());
 			if (t) {
 				collect_formula_history_refs(*t, false, refs);
+				collect_constant_history_refs(*t, filt, 0, refs);
 				collect_cli_command_spans(*t, commands);
 			}
 		}
@@ -4563,6 +4669,23 @@ void repl_evaluator<BAs...>::add_stream_names(tref t,
 	if (t) pre_order<node>(t).visit(collect);
 }
 
+/** @internal @copydoc repl_evaluator::stored_stream_names @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+const std::vector<std::string>& repl_evaluator<BAs...>::stored_stream_names(
+	const htref& d)
+{
+	const tref t = d ? d->get() : nullptr;
+	if (auto it = stream_names_memo_.find(t);
+		it != stream_names_memo_.end()) return it->second.second;
+	std::set<std::string> names;
+	add_stream_names(t, names);
+	auto& slot = stream_names_memo_[t];
+	slot.first = d;
+	slot.second.assign(names.begin(), names.end());
+	return slot.second;
+}
+
 /** @internal @copydoc repl_evaluator::forget_inferred_stream_types @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
@@ -4576,8 +4699,12 @@ void repl_evaluator<BAs...>::forget_inferred_stream_types(
 	// counts. The members of a tuple stream are named <root>.<member>;
 	// tuple streams keep their members.
 	std::set<std::string> session;
-	for (const htref& d : io_defs) add_stream_names(d->get(), session);
-	for (const htref& d : rr_defs) add_stream_names(d->get(), session);
+	if (stream_names_memo_.size() > 2 * (io_defs.size() + rr_defs.size())
+		+ 64) stream_names_memo_.clear();
+	for (const htref& d : io_defs)
+		for (const auto& n : stored_stream_names(d)) session.insert(n);
+	for (const htref& d : rr_defs)
+		for (const auto& n : stored_stream_names(d)) session.insert(n);
 	for (const auto& [sid, layout] : ctx.adt_streams)
 		session.insert(dict(sid));
 	auto in = [](const std::set<std::string>& names, tref var) {
@@ -4772,8 +4899,8 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "\n"
 
 		<< "Fragment selection:\n"
-		<< "  fragment ltl            use default LTL fragment (no A/E/-)\n"
-		<< "  fragment ctl_star       enable CTL* fragment (adds A, E, - operators)\n"
+		<< "  fragment ltl            use default LTL fragment (no A/E)\n"
+		<< "  fragment ctl_star       enable CTL* fragment (adds the A and E operators)\n"
 		<< "\n"
 
 		<< "Arithmetic:\n"
@@ -4966,7 +5093,7 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "the fragment command selects the grammar fragment used to parse formulas\n\n"
 		<< "usage:\n"
 		<< "  fragment ltl            default LTL fragment (F, G, U, R, W, S, T)\n"
-		<< "  fragment ctl_star       CTL* fragment, adds the A, E and - operators\n";
+		<< "  fragment ctl_star       CTL* fragment, adds the A and E operators\n";
 		break;
 	case tau::overflow_sym: out
 		<< "the overflow directive selects the bitvector arithmetic of what follows it\n\n"
@@ -5065,7 +5192,7 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "a formula that reads t outside every temporal operator is refused as too open; write G (...) around it\n"
 		<< "a formula gets T or F, or an error that names why it gets none: a refusal, the\n"
 		<< "user's error, an internal or configuration error, or a limit set for the command; an error that says it could not be\n"
-		<< "decided remains only for the CTL* operators A, E and - and the cases the README names\n"
+		<< "decided remains only for the CTL* operators A and E and the cases the README names\n"
 		<< "as not decided yet (Known LTL limitations, Uninterpreted constants)\n"
 		<< "\n"
 		<< "usage:\n"
@@ -5073,7 +5200,10 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "  sat <tau>               checks the given tau formula for satisfiability\n"
 		<< "  sat <repl_history>      checks the Tau formula stored at the specified repl history position for satisfiability\n"
 		<< "  sat E != 0              checks whether the term E of type tau is realizable ({S}' is the negation of S, & the conjunction,\n"
-		<< "                          | the disjunction), or whether the set of programs E ({{S}}) is nonempty; a bare term is refused\n";
+		<< "                          | the disjunction), or whether the set of programs E ({{S}}) is nonempty; a bare term is refused\n"
+		<< "  sat S1 &&& -S2          checks whether the set of programs of a semantic expression is nonempty, as realizable\n"
+		<< "                          does: -S is the complement of the programs of S, &&& the intersection, ||| the union;\n"
+		<< "                          they combine whole specifications, at the top level only\n";
 		break;
 	case tau::valid_sym: out
 		<< "the valid command checks if a Tau formula is valid and if so prints T and else F\n\n"
@@ -5081,14 +5211,15 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "an environment, so every input stream is read as an output (valid sometimes i1[t] = 1 is F)\n"
 		<< "a formula gets T or F, or an error that names why it gets none: a refusal, the\n"
 		<< "user's error, an internal or configuration error, or a limit set for the command; valid does not decide a formula with\n"
-		<< "the CTL* operators A, E or - and prints an UNKNOWN error for it, and the cases the README\n"
+		<< "the CTL* operators A or E and prints an UNKNOWN error for it, and the cases the README\n"
 		<< "names as not decided yet (Known LTL limitations, Uninterpreted constants) print an error\n"
 		<< "that says the formula could not be decided\n"
 		<< "\n"
 		<< "usage:\n"
 		<< "  valid <rr>              checks the given tau formula with additional predicate and function definitions for validity\n"
 		<< "  valid <tau>             checks the given tau formula for validity\n"
-		<< "  valid <repl_history>    checks the Tau formula stored at the specified repl history position for validity\n";
+		<< "  valid <repl_history>    checks the Tau formula stored at the specified repl history position for validity\n"
+		<< "  valid S1 ||| -S2        checks whether every program is in the set of a semantic expression (-, &&&, |||)\n";
 		break;
 	case tau::unsat_sym: out
 		<< "the unsat command checks if a Tau formula is unsatisfiable and if so prints T and else F\n\n"
@@ -5096,7 +5227,7 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "there exist inputs such that there are no time compatible outputs at some point in time\n"
 		<< "a formula gets T or F, or an error that names why it gets none: a refusal, the\n"
 		<< "user's error, an internal or configuration error, or a limit set for the command; an error that says it could not be\n"
-		<< "decided remains only for the CTL* operators A, E and - and the cases the README names\n"
+		<< "decided remains only for the CTL* operators A and E and the cases the README names\n"
 		<< "as not decided yet (Known LTL limitations, Uninterpreted constants)\n"
 		<< "\n"
 		<< "usage:\n"
@@ -5111,7 +5242,7 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "(an always part at every step, a sometimes part at some step)\n"
 		<< "a specification gets T or F, or an error that names why it gets none: a refusal, the\n"
 		<< "user's error, an internal or configuration error, or a limit set for the command; an error that says it could not be\n"
-		<< "decided remains only for the CTL* operators A, E and - and the cases the README names\n"
+		<< "decided remains only for the CTL* operators A and E and the cases the README names\n"
 		<< "as not decided yet (Known LTL limitations, Uninterpreted constants)\n"
 		<< "\n"
 		<< "usage:\n"
@@ -5127,7 +5258,7 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "sequence of inputs, produces outputs whose trace satisfies the specification\n"
 		<< "a specification gets T or F, or an error that names why it gets none: a refusal, the\n"
 		<< "user's error, an internal or configuration error, or a limit set for the command; an error that says it could not be\n"
-		<< "decided remains only for the CTL* operators A, E and - and the cases the README names\n"
+		<< "decided remains only for the CTL* operators A and E and the cases the README names\n"
 		<< "as not decided yet (Known LTL limitations, Uninterpreted constants)\n"
 		<< "\n"
 		<< "usage:\n"

@@ -729,11 +729,12 @@ add_repl_test(ltl_features-qint-once_tracks_an_input_realizable
 add_repl_test(ltl_features-qint-historically_against_always_unsat
 	"sat (G(o1[t]:qint = ${_q})) && (F(historically o1[t]:qint != ${_q}))"
 	": F" REQUIRES ltlsynt)
-# the obligation ends at the first input in the interval, and no later step
-# reads the input
+# o1 kept in the interval satisfies the weak until whatever the input is:
+# the run's strategy may read no input (a step reads only the inputs its
+# move depends on)
 add_multiline_repl_test(ltl_features-qint-weak_until_run
 	"o1\\[0\\] := \\[0, 1\\)\n.*o1\\[2\\] := "
-	STDIN "run 3 steps (o1[t]:qint = ${_q}) W (i1[t]:qint = ${_q}).\\n[5,6)\\n[0,1)\\nq\\nq\\n"
+	STDIN "run 3 steps (o1[t]:qint = ${_q}) W (i1[t]:qint = ${_q}).\\nq\\nq\\n"
 	FAIL_REGEX "unsat|Error" REQUIRES ltlsynt)
 
 # The time limit bounds the game tau solves as it bounds the ltlsynt child.

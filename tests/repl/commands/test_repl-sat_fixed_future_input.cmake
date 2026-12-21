@@ -145,3 +145,9 @@ add_sat_fixed_future_test(own_step_disjunct_before_fixed_output_nine
 add_sat_fixed_future_test(own_step_disjunct_ruled_out_output_three
 	"sat G(o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[1] = 0) && F(o1[t]:bv[1] != i1[t]:bv[1] || o2[3]:bv[1] = 1)"
 	F)
+add_sat_fixed_future_test(fixed_output_beside_tau_alternatives
+	"sat F(o1[8]:bv[1] != 0 || (i1[t]:bv[2] = 0 && u[t]:tau != { always o1[0]:bv[1] = 0 }:tau) || (i1[t]:bv[2] = 1 && u[t]:tau != o2[t]:tau))" T TIMEOUT 30)
+add_sat_fixed_future_test(fixed_input_is_not_a_witness
+	"sat F(i1[3]:bv[1] != 0 || i2[t]:bv[1] != 0)" F TIMEOUT 30)
+add_sat_fixed_future_test(fixed_output_must_agree_across_events
+	"sat F(o1[3]:bv[1] != 0 || i2[t]:bv[1] != 0) && F(o1[3]:bv[1] = 0)" F TIMEOUT 30)

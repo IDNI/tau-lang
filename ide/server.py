@@ -326,7 +326,7 @@ TEMPLATES = [
      "content": "# Define and use a recurrence relation\nf(x) := x | x'.\n"
                 "valid all y f(y) = 1.\n"},
     {"name": "CTL* Fragment",
-     "content": "# CTL* operators (A, E, semantic negation)\n"
+     "content": "# CTL* operators (A, E)\n"
                 "# Eval, REPL and quick actions need CTL* selected in the top bar.\n\n"
                 "# Forall-paths eventually safe\n# A F (o1[t] = 1).\n"},
     {"name": "Quantifier Elimination",
@@ -868,13 +868,19 @@ stream     := file("filename") | console
 
 ### Well-Formed Formulas (wff)
 ```
+spec := wff
+     | - wff               # complement of the programs (semantic)
+     | wff &&& wff         # intersection of the programs (semantic)
+     | wff ||| wff         # union of the programs (semantic)
+     # the semantic operators stand only at the top level, above
+     # every syntactic one: a &&& b && c is a &&& (b && c)
+
 wff := (wff)              # parenthesized
      | sometimes wff       # <> / sometimes
      | always wff          # [] / always / G
      | F wff               # eventually (LTL F)
      | A wff               # forall-path (CTL*)
      | E wff               # exists-path (CTL*)
-     | - wff               # semantic negation
      | wff ? wff : wff     # conditional
      | all vars wff        # universal quantification
      | ex vars wff         # existential quantification
@@ -1204,20 +1210,22 @@ fragment ltl.
 Extends LTL with branching-time operators:
 - `A phi` — for all computation paths, phi holds
 - `E phi` — there exists a computation path where phi holds
-- `- phi` — semantic negation (no winning strategy satisfying phi)
 
 Switch to CTL*:
 ```tau
 fragment ctl_star.
 ```
 
-### Semantic Negation (`-`)
-Different from syntactic negation (`!`):
-- `! phi` — syntactic complement (flip T/F)
-- `- phi` — strategy-level: "there is no winning strategy satisfying phi"
+### Semantic operators (`-`, `&&&`, `|||`)
+They act on the sets of programs of whole specifications, in every
+fragment, where `!`, `&&` and `||` act on traces:
+- `- S` — the programs that do not meet S
+- `S1 &&& S2` — the programs that meet both
+- `S1 ||| S2` — the programs that meet one of them
 
-The semantic negation is reduced to LTL via the Bloem/Schewe/Khalimov
-witness-output encoding.
+They stand only at the top level of a specification and bind more loosely
+than every syntactic operator. `realizable` and `sat` ask whether the set
+has a program, `valid` whether every program is in it.
 """
 
 HELP_NORMAL_FORMS = """

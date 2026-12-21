@@ -298,15 +298,14 @@ TEST_SUITE("early_time_uncovered_reads") {
 			.empty() );
 	}
 
-	// The formula of `-φ` is a specification of its own: a guard outside
-	// does not cover its reads, a guard inside does
-	TEST_CASE("the formula of a semantic negation starts on its own") {
-		auto u = uncovered("G ([t > 0] -> -(o1[t-1] = 0))");
-		REQUIRE( u.size() == 1 );
-		CHECK( u[0].lookback == 1 );
-		CHECK( u[0].bound == 0 );
-		CHECK( uncovered("G (o2[t] = 0 && -(G ([t > 0] -> i1[t-1] = 0)))")
-			.empty() );
+	// An operand of a semantic operator (-, &&&, |||) is a specification
+	// of its own, a constant whose reads the formula around it does not
+	// see; below another operator a semantic operator is no formula.
+	TEST_CASE("an operand of a semantic operator starts on its own") {
+		CHECK( uncovered("-(G o1[t-1] = 0)").empty() );
+		CHECK( uncovered("(G o1[t-1] = 0) &&& -(G i1[t] = 0)").empty() );
+		CHECK( uncovered("(G o1[t-1] = 0) ||| (G o2[t-2] = 0)").empty() );
+		CHECK( written("G ([t > 0] -> -(o1[t-1] = 0))") == nullptr );
 	}
 }
 
@@ -391,13 +390,11 @@ TEST_SUITE("rewrite_explicit_time") {
 			"(G ([t != 5] -> o1[t] = 1)) && (G o2[t] = o2[t-1])") );
 	}
 
-	// A future operator in the formula of `-φ` is no statement of the
-	// formula around it: a top-level `-φ` is a bare conjunct, not refused
-	TEST_CASE("a semantic negation of a statement is a bare conjunct") {
-		CHECK( refusal(written("(G o1[t-1] = 0) && -(G i1[t] = 0)"))
-			.empty() );
-		CHECK( refusal(written("(G o1[t-1] = 0) && -(F i1[t] = 0)"))
-			.empty() );
+	// `-` after && is no formula: the semantic operators bind more loosely
+	// than every syntactic one
+	TEST_CASE("a semantic complement is no conjunct") {
+		CHECK( written("(G o1[t-1] = 0) && -(G i1[t] = 0)") == nullptr );
+		CHECK( written("(G o1[t-1] = 0) && -(F i1[t] = 0)") == nullptr );
 	}
 
 	TEST_CASE("a sometimes statement starts at its own lookback") {
@@ -491,15 +488,12 @@ TEST_SUITE("rewrite_explicit_time") {
 	}
 
 	// Under the guard of an always or a sometimes statement the engine
-	// still reduces an E read positively and an A read negatively (`E !`),
-	// and an A or E inside a semantic negation, which it decides with the
-	// formula of the negation before it reads the guard: sat of each kept
-	// formula below and of its rewrite agree. An E read negatively there
+	// still reduces an E read positively and an A read negatively (`E !`):
+	// sat of each kept formula below and of its rewrite agree. An E read
+	// negatively there
 	// is `A !` under `->`, which has no reduction.
 	TEST_CASE("a path operator the guard keeps reduced is kept") {
 		for (const char* src : {
-			"G (o2[t-1] = 0 && -(A (F i1[t] = 1)))",
-			"(G o3[t-1] = 0) && G (o2[t] = 0 && -(A (F i1[t] = 1)))",
 			"(G o3[t-1] = 0) && G (o2[t] = 0 && E (F o1[t] = 1))",
 			"(G o3[t-1] = 0) && G (o2[t] = 0 && !(A (F o1[t] = 1)))" })
 		{
@@ -547,12 +541,8 @@ TEST_SUITE("rewrite_explicit_time") {
 			!= "ERROR" );
 	}
 
-	// The formula of a semantic negation is a specification of its own: a
-	// negated sometimes in it is not one beside the until around it, so the
-	// refusal does not name it. The same formula without the negation is
-	// refused.
-	TEST_CASE("a negated sometimes in a semantic negation is not refused "
-		"as one beside an until") {
+	// A negated sometimes beside an until is refused, by name.
+	TEST_CASE("a negated sometimes beside an until is refused by name") {
 		auto text = [](const char* src) {
 			auto r = rewrite_explicit_time<node_t>(written(src));
 			if (r.has_value()) return std::string();
@@ -561,8 +551,6 @@ TEST_SUITE("rewrite_explicit_time") {
 			return os.str();
 		};
 		const std::string key = "a negated sometimes beside an until";
-		CHECK( text("(-(G !F (o1[t] = 0))) && (G o3[t-1] = 0) && "
-			"(o2[t] = 0 U o2[t] = 1)").find(key) == std::string::npos );
 		CHECK( text("(G !F (o1[t] = 0)) && (G o3[t-1] = 0) && "
 			"(o2[t] = 0 U o2[t] = 1)").find(key) != std::string::npos );
 	}
@@ -639,7 +627,6 @@ TEST_SUITE("rewrite_explicit_time") {
 			"p(x) := (o1[t-1] = x && o1[t-1] != x). T",
 			"p(x) := O (o1[t] = x). T",
 			"p(x) := O (F o1[t] = x). T",
-			"p(x) := -(G o1[t-1] = x). G o2[t] = 0",
 			"p(x) := o1[t-1] = x. q(x) := p(x). G o2[t-1] = 0" })
 		{
 			CAPTURE(src);
@@ -793,60 +780,22 @@ TEST_SUITE("rewrite_explicit_time") {
 		}
 	}
 
-	// Today `-φ` is decided apart, φ started at its own deepest read: the
-	// reads in φ do not start the always part around it. sat of the first
-	// formula is F (o2[0] = 0 and o2[0] = 1); guarding the always part from
-	// step 1, as their lookback asked, made it T. φ is rewritten as a
-	// specification of its own, with guards only; without a read back, φ
-	// is kept as it is. The statement around it is guarded, not shifted.
-	TEST_CASE("a semantic negation is a specification of its own") {
-		CHECK( rewritten("(G (o2[t] = 0 && -(G i1[t-1] = 0))) && "
-			"F ([t = 0] && o2[t] = 1)") == "always (o2[t] = 0 && "
-			"-(always ([t > 0] -> i1[t-1] = 0))) && "
-			"F ([t = 0] && o2[t] = 1)." );
-		// today φ starts at step 1, where its always part (o2[t] = 0)
-		// leaves o2[0] free: φ is realizable and `-φ` is F
-		CHECK( rewritten("G (o3[t] = 0 && -((G (o2[t] = 0 && "
-			"o1[t-1] = 0)) && F ([t = 0] && o2[t] = 1)))") == "always "
-			"(o3[t] = 0 && -(always ([t > 0] -> o2[t] = 0 && o1[t-1] = 0) "
-			"&& F ([t = 0] && o2[t] = 1)))." );
-		// nested: each formula on its own
-		CHECK( rewritten("G (o3[t] = 0 && -(G (o2[t] = 0 && "
-			"-(G i1[t-2] = 0))))") == "always (o3[t] = 0 && -(always "
-			"(o2[t] = 0 && -(always ([t > 1] -> i1[t-2] = 0)))))." );
-		// a formula that reads no stream back is kept as it is, whatever
-		// its shape (a path operator at its top would be refused)
-		CHECK( rewritten("G (o3[t] = 0 && -(A (F i1[t] = 1)) && "
-			"-(G i1[t-1] = 0))") != "ERROR" );
-		// a second rewrite keeps the first
+	// The semantic operators stand only at the top level, so no formula
+	// explicit rewrites holds one: below another operator, and in a
+	// definition, a semantic operator is refused when it is read.
+	TEST_CASE("a semantic operator below another operator is no formula") {
 		for (const char* src : {
 			"(G (o2[t] = 0 && -(G i1[t-1] = 0))) && F ([t = 0] && o2[t] = 1)",
-			"G (o3[t] = 0 && -(G (o2[t] = 0 && -(G i1[t-2] = 0))))" })
+			"G (o3[t] = 0 && -(G (o2[t] = 0 && -(G i1[t-2] = 0))))",
+			"G (o3[t] = 0 && -((o1[t-1] = 0) <-> (G o2[t] = 0)))",
+			"G (o3[t] = 0 && (-(A (F i1[t] = 1))) && (-(G i1[t-1] = 0)))",
+			"p(x) := -(G o1[t-1] = x). G o2[t] = 0",
+			"p(x) := -(G o1[t-1] = x). G p(0)",
+			"G ((o2[t] = 0) &&& (o3[t] = 0))" })
 		{
-			const std::string once = rewritten(src);
-			CAPTURE(once);
-			REQUIRE( once != "ERROR" );
-			CHECK( rewritten(once) == once );
+			CAPTURE(src);
+			CHECK( written(src) == nullptr );
 		}
-		// a refusal inside φ refuses the whole
-		auto r = rewrite_explicit_time<node_t>(written("G (o3[t] = 0 && "
-			"-((o1[t-1] = 0) <-> (G o2[t] = 0)))"));
-		REQUIRE( !r.has_value() );
-		std::stringstream os;
-		r.report().print(os);
-		CHECK( os.str().find("in the formula of a semantic negation")
-			!= std::string::npos );
-		// a definition is not rewritten: a read back in the formula of a
-		// semantic negation in a definition that a call reaches refuses
-		// (the call refuses first); one that no call reaches is kept
-		CHECK( rewritten("p(x) := -(G o1[t-1] = x). G p(0)") == "ERROR" );
-		CHECK( rewritten("p(x) := -(G o1[t-1] = x). G o2[t] = 0")
-			!= "ERROR" );
-		CHECK( rewritten("(G (o2[t] = 0 && -(G i1[t] = 0))) && "
-			"F ([t = 0] && o2[t] = 1)") == "always (o2[t] = 0 && "
-			"-(always i1[t] = 0)) && F ([t = 0] && o2[t] = 1)." );
-		CHECK( rewritten("(G o2[t-1] = 0) && -(i1[t] = 0)") == "always "
-			"([t > 0] -> o2[t-1] = 0) && always ([t > 0] -> -(i1[t] = 0))." );
 	}
 
 	TEST_CASE("the operand of H is guarded as well as the witness of O") {

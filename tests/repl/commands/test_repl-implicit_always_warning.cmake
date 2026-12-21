@@ -141,7 +141,7 @@ add_raw_repl_test(implicit_always_warning-spec_file_always_definition_is_silent
 # there, so G (p(1)) would be GF and the answers unsat.
 add_raw_repl_test(implicit_always_warning-spec_file_call_of_sometimes_is_not_scoped
 	"d=$(mktemp -d) && printf 'p(x:sbf) := F (o1[t]:sbf = x).\\no1 : sbf := out console.\\np(1:sbf) && G ([t >= 1] -> o1[t]:sbf = 0).\\n' > $d/s.tau && ${TAU_RUN} --quit $d/s.tau < /dev/null; r=$?; rm -rf $d; exit $r"
-	"o1\\[0\\] := 1" FAIL_REGEX "Error|nsat" REQUIRES hostfs)
+	"o1\\[0\\] := 1" FAIL_REGEX "Error|nsat" REQUIRES hostfs ltlsynt)
 add_repl_test(implicit_always_warning-repl_call_of_sometimes_is_not_scoped
 	"p(x:sbf) := F (o1[t]:sbf = x). sat p(1:sbf) && G ([t >= 1] -> o1[t]:sbf = 0)"
 	"%1: T[\r\n]" FAIL_REGEX "Error|must be scoped|semantic error" NO_TRACE)
@@ -178,6 +178,33 @@ add_repl_test(implicit_always_warning-repl_initial_atom_in_body_of_call_is_scope
 add_repl_test(implicit_always_warning-repl_initial_atom_in_nested_body_of_call_is_scoped
 	"p(x:sbf) := F (o1[t]:sbf = x). r(x:sbf) := p(x) || o2[0]:sbf = x. s(x:sbf) := !r(x). sat s(1:sbf) && G (o3[t]:sbf = 0)"
 	"%1: T[\r\n]" FAIL_REGEX "must be scoped|semantic error|%1: F" NO_TRACE)
+# A definition parameter gets its time at each call. An argument at a
+# fixed step keeps a comparison fixed. A relative read has to be bound
+# everywhere it occurs after substitution, including through another call.
+set(_fixed_body "r(x:sbf) := F (o1[t]:sbf = x) || o2[0]:sbf = x.")
+add_repl_test(implicit_always_warning-repl_fixed_parameter_keeps_false_verdict
+	"${_fixed_body} sat r(1:sbf) && G (o1[t]:sbf = 0) && o2[0]:sbf = 0"
+	"%1: F[\r\n]" FAIL_REGEX "must be scoped|semantic error|%1: T" NO_TRACE)
+add_repl_test(implicit_always_warning-repl_fixed_argument_in_fixed_comparison
+	"${_fixed_body} sat r(o4[2]:sbf)"
+	"%1: T[\r\n]" FAIL_REGEX "must be scoped|semantic error|%1: F" NO_TRACE)
+add_repl_test(free_time-relative_argument_in_fixed_comparison
+	"${_fixed_body} sat r(i1[t]:sbf)"
+	"${_open}" FAIL_REGEX "%[0-9]+: [TF]|must be scoped" NO_TRACE)
+add_repl_test(free_time-relative_argument_in_nested_fixed_comparison
+	"${_fixed_body} s(y:sbf) := !r(y). sat s(i1[t]:sbf)"
+	"${_open}" FAIL_REGEX "%[0-9]+: [TF]|must be scoped" NO_TRACE)
+add_repl_test(free_time-relative_argument_bound_around_entire_call
+	"${_fixed_body} sat G (r(i1[t]:sbf))"
+	"%1: T[\r\n]" FAIL_REGEX "too open|must be scoped|semantic error" NO_TRACE REQUIRES ltlsynt)
+add_repl_test(implicit_always_warning-repl_parameter_is_local_to_its_own_head
+	"${_fixed_body} s(y:sbf) := F (o1[t]:sbf = y) || o2[0]:sbf = x:sbf"
+	"must be scoped by a temporal quantifier .*value=o2" NO_FAIL_REGEX NO_TRACE)
+add_repl_test(implicit_always_warning-repl_free_argument_still_needs_scope
+	"${_fixed_body} sat r(y:sbf)"
+	"must be scoped by a temporal quantifier .*value=o2"
+	FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
+unset(_fixed_body)
 add_repl_test(implicit_always_warning-repl_atom_in_body_of_call_is_refused
 	"p(x:sbf) := F (o1[t]:sbf = x). r(x:sbf) := p(x) || o2[t]:sbf = x. sat r(1:sbf) && G (o3[t]:sbf = 0)"
 	"too open|must be scoped by a temporal quantifier" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
@@ -192,7 +219,7 @@ add_repl_test(implicit_always_warning-repl_definition_calling_sometimes_is_scope
 	"%1: T[\r\n]" FAIL_REGEX "must be scoped|semantic error|Error" NO_TRACE)
 add_raw_repl_test(implicit_always_warning-spec_file_definition_calling_sometimes_is_scoped
 	"d=$(mktemp -d) && printf 'p() := F (o1[t]:sbf = 1).\\no1 : sbf := out console.\\nr() := p() && G ([t >= 1] -> o1[t]:sbf = 0).\\nr().\\n' > $d/s.tau && ${TAU_RUN} --quit $d/s.tau < /dev/null; r=$?; rm -rf $d; exit $r"
-	"o1\\[0\\] := 1" FAIL_REGEX "Error|nsat|must be scoped" REQUIRES hostfs)
+	"o1\\[0\\] := 1" FAIL_REGEX "Error|nsat|must be scoped" REQUIRES hostfs ltlsynt)
 # A recursion that unrolls statically is written out to its end, however
 # deep: each call lowers its constant index.
 add_repl_test(implicit_always_warning-repl_deep_static_unroll_is_scoped

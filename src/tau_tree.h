@@ -24,6 +24,7 @@
 #ifndef __IDNI__TAU__TAU_TREE_H__
 #define __IDNI__TAU__TAU_TREE_H__
 
+#include <algorithm>
 #include <concepts>
 #include <functional>
 #include <cstdint>
@@ -104,6 +105,95 @@ inline bool has_long_ascii_word(std::string_view source) {
 	return false;
 }
 
+// These commands precede a bare expression in the CLI grammar. Their
+// arguments use neither formula nor term productions. Try that reading
+// only for a single command, so another one can still be an expression.
+inline bool try_cli_command_grammar(std::string_view text) {
+	constexpr std::string_view space = " \t\r\n\v\f";
+	const auto first = text.find_first_not_of(space);
+	if (first == text.npos) return false;
+	text.remove_prefix(first);
+	const auto verb = text.substr(0, text.find_first_of(space));
+	if (verb != "type" && verb != "get" && verb != "set") return false;
+	// No comments, quotes or definition syntax (":=") can hide an
+	// additional command or an earlier alternative of cli_command.
+	if (text.find_first_not_of("abcdefghijklmnopqrstuvwxyz"
+		"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-=. \t\r\n\v\f") != text.npos)
+		return false;
+	const auto dot = text.find('.');
+	if (dot == text.npos) return true;
+	if (dot != text.find_last_not_of(space)) return false;
+	// In "set x ." the full grammar can store "set x" as a term.
+	// Without expressions the final dot becomes the option value.
+	return verb != "set" || (text[dot - 1] != '='
+		&& space.find(text[dot - 1]) == space.npos);
+}
+
+// Only admit chains of equalities of sums of simple atoms. A longer
+// name can hide an earlier alternative of the full grammar: in var
+// mode "x=yUT" reads as "x = y U T". The gate must check the *whole*
+// input, even when the first 32 separators look safe.
+//
+//   atom   = (lowercase-letter digits* | 0 | 1) [":sbf"]
+//   sum    = atom ("|" atom)*
+//   clause = sum "=" sum | "(" [("ex" | "all") variable] sum "=" sum ")"
+//
+// Each sum has just one possible top-level operator; likewise the
+// chain of clauses. The full grammar excludes that operator on the
+// left, so induction on the number of separators gives the right fold.
+// Parentheses end a quantifier's scope before the next conjunction.
+inline bool try_chain_grammar(std::string_view s, bool cli) {
+	if (s.size() < 64) return false;
+	constexpr std::string_view space = " \t\r\n\v\f";
+	auto skip = [&] {
+		s.remove_prefix(std::min(s.size(), s.find_first_not_of(space)));
+	};
+	auto take = [&](std::string_view token) {
+		if (!s.starts_with(token)) return false;
+		s.remove_prefix(token.size());
+		skip();
+		return true;
+	};
+	auto atom = [&](bool variable) {
+		if (s.empty()) return false;
+		if ('a' <= s.front() && s.front() <= 'z') {
+			s.remove_prefix(1);
+			while (!s.empty() && '0' <= s.front() && s.front() <= '9')
+				s.remove_prefix(1);
+		} else if (!variable && (s.front() == '0' || s.front() == '1'))
+			s.remove_prefix(1);
+		else return false;
+		if (s.starts_with(":sbf")) s.remove_prefix(4);
+		if (variable && (s.empty() || space.find(s.front()) == space.npos))
+			return false;
+		skip();
+		return true;
+	};
+	size_t separators = 0;
+	auto sum = [&] {
+		if (!atom(false)) return false;
+		while (take("|")) {
+			if (!atom(false)) return false;
+			++separators;
+		}
+		return true;
+	};
+	skip();
+	if (cli && !take("sat ")) return false;
+	for (;;) {
+		const bool group = take("(");
+		if (group && (take("ex ") || take("all "))) {
+			if (!atom(true)) return false;
+		}
+		if (!sum() || !take("=") || !sum() || (group && !take(")")))
+			return false;
+		if (!take("&&")) break;
+		++separators;
+	}
+	take(".");
+	return s.empty() && separators >= 32;
+}
+
 /**
  * @brief Parses the text of @p text with the Tau parser, leaving out the
  * alternatives that cannot take part in an accepted parse of it.
@@ -112,6 +202,11 @@ inline bool has_long_ascii_word(std::string_view source) {
  * `strictdot` on (parser/tau.tgf, definitions): in a `sat` or `run`
  * argument, as between commands, a '.' with no space on either side ends no
  * definition. Every other start reads a '.' as configured.
+ *
+ * Long chains of && and | first try a list of simple operands. A
+ * quantifier must be inside parentheses. A mixed operator or
+ * prefix outside the subset falls back to the full grammar. Both paths
+ * produce the same right-associated tree in tau_tree_from_parser.
  *
  * In a run of letters every position starts a possible reference name, a
  * possible indexed stream name and, in `var` mode, an operand of a product
@@ -153,11 +248,46 @@ inline tau_parser::result parse_tau_text(limited_reading& text,
 		}
 		~restore() { if (changed) g.set_enabled_productions(guards); }
 	} restored{ grammar, configured };
+	const bool whole_text = !options.max_length
+		&& options.eof == std::char_traits<char>::eof();
+	if (whole_text && start == tau_parser::cli && base.contains("general")
+		&& !base.contains("chains") && grammar.opt().auto_disambiguate
+		&& grammar.opt().nodisambig_list.empty()
+		&& options.tree_path == idni::parse_tree_path::bintree_path
+		&& try_cli_command_grammar(source))
+	{
+		auto command = base;
+		for (auto guard : { "general", "nosep", "has_call", "has_index" })
+			command.erase(guard);
+		restored.use(command);
+		auto r = text.parse(p, options);
+		if (r.found || text.stopped()) return r;
+		// A variable can have the spelling of a command. Retry with
+		// the full grammar for that reading and for error positions.
+		text.restart();
+	}
 	restored.use(base);
-	if (!has_long_ascii_word(source)) return text.parse(p, options);
 	const bool ordinary_start = start == tau_parser::start
 		|| start == tau_parser::cli || start == tau_parser::fm_or_term
 		|| start == tau_parser::spec || start == tau_parser::spec_multiline;
+	if (whole_text && ordinary_start && base.contains("general")
+		&& !base.contains("chains")
+		&& grammar.opt().auto_disambiguate
+		&& grammar.opt().nodisambig_list.empty()
+		&& options.tree_path == idni::parse_tree_path::bintree_path
+		&& try_chain_grammar(source, start == tau_parser::cli))
+	{
+		auto chains = base;
+		chains.erase("general");
+		chains.erase("nosep");
+		chains.insert("chains");
+		restored.use(chains);
+		auto r = text.parse(p, options);
+		if (r.found || text.stopped()) return r;
+		text.restart();
+		restored.use(base);
+	}
+	if (!has_long_ascii_word(source)) return text.parse(p, options);
 	if (!ordinary_start || !base.contains("has_call")
 		|| !base.contains("has_index")
 		|| !base.contains("nosep")) return text.parse(p, options);

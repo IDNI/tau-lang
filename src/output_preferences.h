@@ -44,7 +44,9 @@ inline std::optional<std::vector<output_preference>> parse_output_preferences(
 		return s;
 	};
 	auto name_ok = [](const std::string& n) {
-		if (n.empty() || std::isdigit((unsigned char)n[0])) return false;
+		// a stream name starts with a letter, as the grammar reads it;
+		// one starting with '_' would name an internal stream (_f0, _e0)
+		if (n.empty() || !std::isalpha((unsigned char)n[0])) return false;
 		return std::all_of(n.begin(), n.end(), [](unsigned char c) {
 			return std::isalnum(c) || c == '_'; });
 	};

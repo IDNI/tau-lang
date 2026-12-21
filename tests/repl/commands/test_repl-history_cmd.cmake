@@ -140,3 +140,22 @@ add_repl_test(line_commands_apart-stream_type_known_later
 add_repl_test(line_commands_apart-stream_keeps_its_type
 	"sat o1[0]:bv[3] = 1. sat o1[0]:bv[8] = 1"
 	"Incompatible type information in o1" NO_FAIL_REGEX)
+
+# A history reference inside a tau constant stands for the formula stored
+# there, as it does outside one: the constant's text is read apart from the
+# line, so the reference is pasted into it (it answered UNKNOWN before).
+add_repl_test(history_in_tau_constant-read_as_its_formula
+	"o1[0]:sbf = 1. sat { %1 }:tau = 0"
+	"%2: F[\r\n]" FAIL_REGEX "UNKNOWN|%2: T|${TAU_REPL_DEFAULT_FAIL_REGEX}")
+add_repl_test(history_in_tau_constant-nonzero
+	"o1[0]:sbf = 1. sat ({ %1 }:tau) != 0"
+	"%2: T[\r\n]" FAIL_REGEX "UNKNOWN|%2: F|${TAU_REPL_DEFAULT_FAIL_REGEX}")
+add_repl_test(history_in_tau_constant-last_entry
+	"o1[0]:sbf = 1. sat { % }:tau = 0"
+	"%2: F[\r\n]" FAIL_REGEX "UNKNOWN|%2: T|${TAU_REPL_DEFAULT_FAIL_REGEX}")
+# Under `overflow off` an entry stays a reference that make_cli splices; it
+# cannot be spliced into a constant's text, so it is refused with the reason.
+add_repl_test(history_in_tau_constant-overflow_off_refused
+	"overflow off. o1[0]:sbf = 1. sat { %1 }:tau = 0"
+	"history reference inside a tau constant is not read under"
+	FAIL_REGEX "UNKNOWN|%2: [TF]")

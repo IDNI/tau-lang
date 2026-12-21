@@ -637,6 +637,13 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 	// inside the arguments of a call (in_call > 0), which the definition
 	// types
 	size_t in_call = 0;
+	// The head of the definition being printed (the left side of `:=`)
+	// and whether its parameters are being printed (in_def_head > 0): they
+	// print their type as a binder does, since nothing else in the text
+	// gives it back: `p(a:bv[1], b, c) := a < b && b < c` printed as
+	// `p(a, b, c) := ...` reads back as a predicate over tau.
+	tref def_head = nullptr;
+	size_t in_def_head = 0;
 	// ---- typed widths (`overflow off`) --------------------------------
 	// A tree typed under `overflow off` holds the nodes its width rule
 	// built, marked exact (`ext`): each arithmetic operator computed at a
@@ -1459,6 +1466,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			&& !atom_gives_type(ref));
 		if (const std::string* nm = quant_binder(t))
 			scope_binders.push_back(*nm);
+		if (nt == rec_relation) def_head = t.first();
 		if (off_text && nt == bf)
 			arith_frames.push_back(arith_frame_of(ref, parent));
 		if (syntax_highlight(nt)) highlighted.insert(ref);
@@ -1481,7 +1489,11 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			case weak_mark:         out("*"); break;
 			case fp_fallback:       out(" fallback "); break;
 			// wraps
-			case ref_args:          out("("); ++in_call; break;
+			case ref_args:          out("(");
+						if (parent && parent == def_head)
+							++in_def_head;
+						else ++in_call;
+						break;
 			case constraint:
 			case subtype:
 			case offsets:           out("["); break;
@@ -2094,7 +2106,11 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			case tuple:             out("}"); break;
 			case offset:            if (pnt == io_var) out("]");
 						break;
-			case ref_args:          out(")"); --in_call; break;
+			case ref_args:          out(")");
+						if (parent && parent == def_head)
+							--in_def_head;
+						else --in_call;
+						break;
 			case bf_min:
 			case bf_max:            out(")"); break;
 			case bf_f:
@@ -2106,8 +2122,17 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				// arithmetic. The default type, tau, needs none, and
 				// neither does a constant whose atom carries the type
 				// elsewhere (atom_typed).
-				if (!pretty_printer_all_types && in_cast == 0) break;
-				if (in_cast == 0 && !atom_typed.empty()
+				// A 0 or 1 in a term printed as the whole text for the
+				// user (scalar_root) that nothing else in it types, as
+				// `%1: 1` for `{ #b11 }:bv[2]`: read back alone it is tau,
+				// so it prints its type as a variable there does
+				// (atom_needs_type).
+				const bool scalar_free = scalar_root
+					&& atom_needs_type.size() == 1
+					&& atom_needs_type.back() && !in_cast && !in_call;
+				if (!pretty_printer_all_types && in_cast == 0
+					&& !scalar_free) break;
+				if (in_cast == 0 && !scalar_free && !atom_typed.empty()
 					&& atom_typed.back()) break;
 				// The type of the sets of programs has no name in the
 				// language: a 0 or 1 of it takes it from the set it is
@@ -2119,6 +2144,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				if (tref type_tree = ba_types<node>::type_tree_or_null(ty)) {
 					out(get(type_tree));
 					type_printed = true;
+					if (scalar_free) atom_needs_type.back() = false;
 				}
 				break;
 			}
@@ -2166,8 +2192,12 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 					&& t.has_child() && get(t.first()).is(var_name)
 					&& !in_scope(scope_binders,
 						get(t.first()).get_string());
+				// A parameter in the head of a definition (in_def_head),
+				// outside a call in it.
+				const bool head_param = in_def_head && !in_call;
 				if (!(pretty_printer_all_types || in_cast || binder
-					|| constant || member || atom_free) || !t.has_child()
+					|| constant || member || atom_free || head_param)
+					|| !t.has_child()
 					|| get(t.first()).is(io_var) || pnt == offset
 					|| pnt == offsets || pnt == shift
 					|| pnt == fwd_shift) break;

@@ -95,6 +95,7 @@ inline uint64_t ltl_verdict_budget_fingerprint(uint64_t seed = 0) {
 	mix(std::hash<std::string>{}(ltl_decompose_param));
 	mix(std::hash<std::string>{}(ltl_simplification_param));
 	mix(std::hash<std::string>{}(ltl_propositions_param));
+	mix(std::hash<std::string>{}(ltl_safety_route_param));
 	mix(ltl_minimize_strategy_param ? 1 : 0);
 	mix(ltl_verify_strategy_param ? 1 : 0);
 	mix(ltl_strategy_max_states());
@@ -213,6 +214,9 @@ struct past_temporal_tester {
 	/// of `<->` or `^`, or a condition).
 	int         polarity = 0;
 };
+
+template <NodeType node>
+static bool reads_no_stream_or_time(tref c);
 
 /**
  * @brief Build the propositional skeleton with past-operator temporal

@@ -328,7 +328,8 @@ TEST_SUITE("type errors reach the report") {
 	TEST_CASE("an incompatible type is named in the report") {
 		const std::string text = report_of("x:sbf = 0 && x:bool = 0");
 		CHECK( text.find("Incompatible type information in x") != std::string::npos );
-		CHECK( text.find("type inference produced no tree") != std::string::npos );
+		// and only there: no second, internal message follows it
+		CHECK( text.find("type inference produced no tree") == std::string::npos );
 	}
 }
 

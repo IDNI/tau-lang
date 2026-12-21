@@ -1437,7 +1437,7 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 	{
 		io_context<node_t> ctx;
 		auto nso = get_nso_rr<node_t>(ctx,
-			tau::get("always F (o71[t]:bv[1] = 0).").value_or(nullptr));
+			tau::get("always F ([t > 0] && o71[t]:bv[1] = 0 && o71[t-1]:bv[1] = 1).").value_or(nullptr));
 		REQUIRE(nso.has_value());
 		auto made = interpreter<node_t>::make_interpreter(
 			nso.value().main->get(), ctx);
@@ -1478,7 +1478,7 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 	{
 		io_context<node_t> ctx;
 		auto nso = get_nso_rr<node_t>(ctx,
-			tau::get("always F (o1[t] = 0).").value_or(nullptr));
+			tau::get("(always F (o1[t] = 0)) && (always F (o1[t] = 1)).").value_or(nullptr));
 		REQUIRE(nso.has_value());
 		auto made = interpreter<node_t>::make_interpreter(
 			nso.value().main->get(), ctx);
@@ -1501,7 +1501,7 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 	{
 		io_context<node_t> ctx;
 		auto nso = get_nso_rr<node_t>(ctx,
-			tau::get("always F (o1[t]:bv[8] = 0).").value_or(nullptr));
+			tau::get("(always F (o1[t]:bv[8] = 0)) && (always F (o1[t]:bv[8] = {1})).").value_or(nullptr));
 		REQUIRE(nso.has_value());
 		auto made = interpreter<node_t>::make_interpreter(
 			nso.value().main->get(), ctx);
@@ -1540,7 +1540,7 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 				!= std::string::npos ? "o1:sbf" : "o1:tau";
 			io_context<node_t> ctx;
 			auto nso = get_nso_rr<node_t>(ctx,
-				tau::get("always F (o1[t]:bv[8] = 0).").value_or(nullptr));
+				tau::get("(always F (o1[t]:bv[8] = 0)) && (always F (o1[t]:bv[8] = {1})).").value_or(nullptr));
 			REQUIRE(nso.has_value());
 			auto made = interpreter<node_t>::make_interpreter(
 				nso.value().main->get(), ctx);

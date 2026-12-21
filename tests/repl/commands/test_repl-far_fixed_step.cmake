@@ -79,6 +79,39 @@ function(far_sat name cmd verdict)
 		TIMEOUT 120 ${ARGN})
 endfunction()
 
+# An eventuality with no history changes its one-step game only at
+# clock boundaries. A single equality can be its only winning step.
+far_sat(clock_only_after "sat F [t > 1000000]" T ENV TAU_TIME_LIMIT=5)
+far_sat(clock_only_before "sat F [t <= 1000000]" T ENV TAU_TIME_LIMIT=5)
+far_sat(clock_only_no_step "sat F ([t < 1000000] && [t >= 1000000])" F ENV TAU_TIME_LIMIT=5)
+far_sat(clock_only_single_step
+	"sat F ([1000000 <= t] && [t < 1000001] && o1[t]:sbf = i1[t]:sbf)" T ENV TAU_TIME_LIMIT=5)
+far_sat(clock_only_input_can_refuse
+	"sat F (([t < 1000000] && i1[t]:sbf = 0) || ([t >= 1000000] && i1[t]:sbf = 1))" F ENV TAU_TIME_LIMIT=5)
+far_sat(clock_only_input_at_boundary
+	"sat F (([t < 1000000] && i1[t]:sbf = 0) || ([t >= 999999] && i1[t]:sbf != 0))" T ENV TAU_TIME_LIMIT=5)
+# A singleton time guard is a fixed copy. Keep the normal self-check
+# active: compiling the guard as 20000 nested X operators crashed the
+# strategy builder even after the decision itself succeeded.
+# The selected step can be absent from the text, and no particular
+# clock can be assumed to be the tightest one. Check the actual strategy.
+function(far_copy name formula)
+	add_repl_test(far_fixed_step-clock_copy_${name}
+		"sat ${formula}" "%1: T[\r\n]"
+		NO_TRACE FLAGS --time-limit 15 --ltl-self-check-steps 64
+		FAIL_REGEX "${_far_fail}|Tau contradicts|not checked|no strategy"
+		REQUIRES sbf ltlsynt TIMEOUT 60)
+endfunction()
+far_copy(self_check "F ([t = 20000] && o1[t]:sbf = i1[t]:sbf)")
+far_copy(reversed_bounds "F ([20000 <= t] && i1[t]:sbf = o1[t]:sbf && [20000 >= t])")
+far_copy(strict "F ([t > 19999] && [t < 20001] && o1[t]:sbf = i1[t]:sbf)")
+far_copy(redundant "F ([t = 20000] && [t < 20010] && o1[t]:sbf = i1[t]:sbf)")
+far_copy(mixed "F ([20001 > t] && [20000 <= t] && i1[t]:sbf = o1[t]:sbf)")
+far_copy(large "F ([t = 1073741823] && o1[t]:sbf = i1[t]:sbf)")
+far_copy(absolute "G (o1[1073741823]:sbf = i1[1073741823]:sbf)")
+# An output at k must not be allowed to copy a later input.
+far_sat(absolute_input_later
+	"sat G (o1[1000000000]:sbf = i1[1000000001]:sbf)" F ENV TAU_TIME_LIMIT=15)
 # [t > 100000] fixes o1 from 100001 on, o2[100000] one step: nothing clashes.
 far_sat(time_constraint_sat
 	"sat G([t > 100000] -> o1[t]:bv[1] = 1) && o2[100000]:bv[1] = 1" T REQUIRES bv)
@@ -205,6 +238,14 @@ far_verdict(valid_contradiction_far
 	"valid !(always (o1[t]:bv[1] = 0 && o1[100000]:bv[1] = 1))" T REQUIRES bv)
 far_verdict(valid_parity_far_even
 	"valid !(o1[0]:sbf = 0 && G(([t > 0] -> o1[t]:sbf = o1[t-1]:sbf') && ([t = 100000] -> o1[t]:sbf = 0)))" F)
+
+# The same fixed initial value under F. The parity is reversed.
+far_verdict(valid_parity_far_odd
+	"valid !(o1[0]:sbf = 0 && G(([t > 0] -> o1[t]:sbf = o1[t-1]:sbf') && ([t = 100001] -> o1[t]:sbf = 0)))" T)
+# An actual eventuality is not a fixed conjunct. The alternating output
+# witnesses it even though the event does not hold at every step.
+far_verdict(valid_parity_relative_event
+	"valid !(F(o1[t]:sbf = 0) && G([t > 0] -> o1[t]:sbf = o1[t-1]:sbf'))" F)
 
 # The self-check of a T stays on here: these sizes take the backward walk for
 # the verdict (more than continuation_schedule_min_run = 32 steps), and the

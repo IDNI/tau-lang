@@ -129,10 +129,10 @@ option_change_guard<node>::~option_change_guard() {
 
 template <NodeType node>
 void api<node>::set_charvar(bool charvar) {
-	// has_call, has_index, nosep and loosedot stay on: parse_tau_text turns
+	// The general grammar and its guards stay on: parse_tau_text turns
 	// them off for one parse only (parser/tau.tgf)
 	std::set<std::string> guards{ charvar ? "charvar" : "var",
-		"has_call", "has_index", "nosep", "loosedot" };
+		"has_call", "has_index", "nosep", "loosedot", "general" };
 	tau_parser::instance().get_grammar().set_enabled_productions(guards);
 	pack_set_charvar<node>(charvar);
 	pretty_printer_charvar = charvar;
@@ -1061,7 +1061,7 @@ result<size_t> api<node>::add_definition(tref head, tref body) {
 				"type inference produced no tree");
 		const auto& typed = tau::get(inferred.first);
 		TAU_TRY(bool valid, validate_new_definition<node>(
-			defs.get_sym_defs(), typed.first(), typed.second()));
+			defs.get_sym_defs(), typed.first(), typed.second(), true));
 		(void)valid;
 		// AP1-6: 1-based, so the first definition is not 0.
 		return r.with_assert_check_value(defs.add(
@@ -1349,8 +1349,9 @@ result<rewriter::rules> definitions_typed(tref expr,
 	return r.with_assert_check_value(std::move(typed));
 }
 
-// The type of the argument @p arg (a ref_arg) of a call: its term's, or its
-// variable's when the term is left untyped; 0 when it has none.
+// The type of the argument @p arg (a ref_arg) of a call. Wrapping it
+// in an untyped parameter can leave the type only on the term's child,
+// including a literal such as the zero of a simplified f(0).
 template <NodeType node>
 size_t call_argument_type(tref arg) {
 	using tau = tree<node>;
@@ -1361,8 +1362,7 @@ size_t call_argument_type(tref arg) {
 	if (!a.has_child() || !a[0].has_child()) return 0;
 	if (const size_t wrapped = a[0].get_ba_type(); is_typed(wrapped))
 		return wrapped;
-	if (a[0][0].is(tau::variable) && is_typed(a[0][0].get_ba_type()))
-		return a[0][0].get_ba_type();
+	if (is_typed(a[0][0].get_ba_type())) return a[0][0].get_ba_type();
 	return 0;
 }
 
@@ -1908,6 +1908,72 @@ result<tref> calls_typed_and_applied(tref expr, const rewriter::rules& rules,
 	return r.with_assert_check_value(applied);
 }
 
+// @p nso_rr with the arguments of each call of one of its own definitions
+// typed as their terms, in its main formula and in the heads and bodies of
+// those definitions, as type_call_arguments types them for the check. A
+// spec read with the hooks off (parse_as_written, as realizable reads it)
+// keeps the arguments of its calls untyped, while
+// transform_ref_args_to_captures types the arguments of a head and the
+// matcher compares the types: no head with an argument would match such a
+// call, which inference (simplify) types. The calls of other definitions
+// are left as calls_typed_as typed them.
+template <NodeType node>
+rr<node> own_call_arguments_typed(const rr<node>& nso_rr) {
+	using tau = tree<node>;
+	std::vector<rr_sig> own;
+	for (const auto& [head, _] : nso_rr.rec_relations)
+		if (tref h = head ? unwrap_to_ref<node>(head->get()) : nullptr)
+			own.push_back(get_rr_sig<node>(h));
+	if (own.empty()) return nso_rr;
+	use_hooks_guard<node> hooks_off(false);
+	auto type_arguments = [&own](tref m) {
+		const auto& t = tau::get(m);
+		if (!t.is(tau::ref)) return m;
+		const rr_sig sig = get_rr_sig<node>(m);
+		if (std::ranges::none_of(own,
+			[&](const rr_sig& h) { return defines_call(h, sig); }))
+				return m;
+		bool changed = false;
+		trefs children;
+		for (tref c : t.get_children()) {
+			const auto& ct = tau::get(c);
+			if (!ct.is(tau::ref_args)) {
+				children.push_back(c);
+				continue;
+			}
+			trefs args;
+			for (tref a : ct.get_children()) {
+				const auto& at = tau::get(a);
+				const size_t type = at.has_child()
+					? at[0].get_ba_type() : 0;
+				if (!at.is(tau::ref_arg) || at.get_ba_type()
+					|| !type)
+				{
+					args.push_back(a);
+					continue;
+				}
+				args.push_back(at.replace_value(
+					at.value.ba_retype(type)));
+				changed = true;
+			}
+			children.push_back(tau::get(ct.value, args));
+		}
+		return changed ? tau::get(t.value, children) : m;
+	};
+	auto typed = [&type_arguments](const htref& h) {
+		if (!h) return h;
+		tref n = post_order<node>(h->get()).apply_unique(type_arguments);
+		return n == h->get() ? h : tau::geth(n);
+	};
+	rr<node> out(nso_rr);
+	for (auto& [head, body] : out.rec_relations) {
+		head = typed(head);
+		body = typed(body);
+	}
+	out.main = typed(out.main);
+	return out;
+}
+
 // @p applied, the definitions applied to calls whose typed arguments were
 // wrapped in parameters of other types (call_typing::rewrapped), as
 // inference types it, or nullptr when it does not type: an expansion that
@@ -1994,7 +2060,11 @@ result<tref> api<node>::apply_defs(subtree_set<node> defs, tref expr) {
 				if (first) {
 					// the application's own report, apart from r
 					result<tref> r;
-					TAU_TRY(auto nso_rr, get_nso_rr(e));
+					TAU_TRY(auto read, get_nso_rr(e));
+					// the calls of the spec's own definitions typed as
+					// their heads are, before the given ones join
+					auto nso_rr = tau_lang::own_call_arguments_typed<
+						node>(read);
 					for (const auto& [head, body] : given)
 						nso_rr.rec_relations.emplace_back(head,
 							tau::geth(resolve_io_vars<node>(
@@ -2062,7 +2132,11 @@ result<tref> api<node>::apply_all_defs(tref expr) {
 				if (first) {
 					// the application's own report, apart from r
 					result<tref> r;
-					TAU_TRY(auto nso_rr, get_nso_rr(e));
+					TAU_TRY(auto read, get_nso_rr(e));
+					// the calls of the spec's own definitions typed as
+					// their heads are, before the registered ones join
+					auto nso_rr = tau_lang::own_call_arguments_typed<
+						node>(read);
 					nso_rr.rec_relations.insert(nso_rr.rec_relations.end(),
 						defs.begin(), defs.end());
 					rules = nso_rr.rec_relations;
@@ -2981,6 +3055,28 @@ result<bool> api<node>::program_set_realizable(
 		{
 			auto parts = program_set_intersections<node>(expr,
 				program_set_max_disjuncts_param);
+			// A long chain of ^ can exceed the split budget even
+			// when only two literals occur an odd number of times.
+			// The original compilation above checks every literal and
+			// supplies the full input signature to decide_part.
+			if (parts.empty() && !compiled.memberships.empty()) {
+				auto reduced = program_set_detail::cancel_repeated_literals<node>(expr);
+				if (reduced) {
+					parts = program_set_intersections<node>(*reduced,
+						program_set_max_disjuncts_param);
+					if (parts.size() <= 1) {
+						auto v = decide_part(*reduced);
+						if (v.has_value()) {
+							bool nonempty = v.value();
+							r.merge(std::move(v));
+							return r.with_assert_check_value(nonempty);
+						}
+						append_rejected_candidate(r, "the reduced symmetric "
+							"difference was not decided", "",
+							std::move(v).report());
+					}
+				}
+			}
 			LOG_DEBUG << "Program-set union split into intersections: "
 				<< parts.size();
 			if (parts.size() > 1) {
@@ -3207,6 +3303,14 @@ template <NodeType node>
 result<bool> api<node>::sat(tref fm, free_variable_reading& read) {
 	return with_budget<node>([&] {
 		result<bool> r;
+		// A set of programs, as -, &&& and ||| over specifications
+		// give it (sat means realizable there): sat asks
+		// whether the set is nonempty, which is the realizability of its
+		// compiled specification, as realizable decides it.
+		if (tref set = spec_tau_term_main<node>(fm); set
+			&& tau::get(set).is(tau::bf)
+			&& is_program_set_type<node>(tau::get(set).get_ba_type()))
+			return realizable(fm);
 		// The user's input, checked here once: a stream name `run` refuses
 		// as the user's error is refused with the same error. A free
 		// variable is not: sat decides open formulas (README "Variables
@@ -3564,6 +3668,19 @@ template <NodeType node>
 result<bool> api<node>::valid(tref fm, free_variable_reading& read) {
 	return with_budget<node>([&] {
 		result<bool> r;
+		// A set of programs (sat above): valid asks whether every
+		// program is in it, that is whether its complement is empty.
+		if (tref set = spec_tau_term_main<node>(fm); set
+			&& tau::get(set).is(tau::bf)
+			&& is_program_set_type<node>(tau::get(set).get_ba_type()))
+		{
+			TAU_TRY([[maybe_unused]] bool accepted,
+				run_accepts(fm, true));
+			TAU_TRY(auto expr, program_set_of_term<node>(set));
+			TAU_TRY(bool nonempty, program_set_realizable(
+				program_set_expr<node>::complement(std::move(expr))));
+			return r.with_assert_check_value(!nonempty);
+		}
 		// The user's input, checked here once, as written: a stream name
 		// `run` refuses as the user's error is refused, as sat refuses it.
 		TAU_TRY([[maybe_unused]] bool accepted, run_accepts(fm, false));
@@ -4040,12 +4157,24 @@ result<bool> check_spec_time(tref input) {
 		? (tt(spec) | tau::main | tau::wff | tt::ref) : spec;
 	if (!fm) return r.with_value(true);
 	use_hooks_guard<node> hooks_off(false);
+	auto reads_time = [](tref n) {
+		return tau::get(n).is(tau::constraint)
+			|| (is_io_var<node>(n) && !is_io_initial<node>(n));
+	};
 	if (tau::get(fm).find_top_until(is<node, tau::ref>,
 		is_temporal_quantifier<node>))
 	{
 		tref joined = join_registered_definitions<node>(spec);
 		if (has_ctl_star_operators<node>(joined)) return r.with_value(true);
 		if (tau::get(joined).is(tau::spec)) {
+			// If every read in the definitions and the call arguments
+			// is already bound, expansion cannot expose a free time.
+			// In particular, checking the scope of a past operator
+			// in a recurrence need not decide its fixed point.
+			if (!tau::get(joined).find_top_until(reads_time, [](tref n) {
+				return is_temporal_quantifier<node>(n)
+					|| tau::get(n).is(tau::ba_constant);
+			})) return r.with_value(true);
 			// Match the typed captures of transform_ref_args_to_captures.
 			// Rebuilding the whole call with hooks could erase a read.
 			auto type_argument = [](tref n) {
@@ -4066,10 +4195,7 @@ result<bool> check_spec_time(tref input) {
 			}
 		}
 	}
-	const tref read = tau::get(fm).find_top_until([](tref n) {
-		return tau::get(n).is(tau::constraint)
-			|| (is_io_var<node>(n) && !is_io_initial<node>(n));
-	}, [](tref n) {
+	const tref read = tau::get(fm).find_top_until(reads_time, [](tref n) {
 		return is_temporal_quantifier<node>(n)
 			|| tau::get(n).is(tau::ba_constant)
 			|| tau::get(n).is(tau::ref);
@@ -4625,11 +4751,7 @@ tref calls_typed_as(tref fm, const rewriter::rules& rules,
 			if (const size_t wrapped = a[0].get_ba_type();
 				typing && wrapped != type)
 			{
-				// the argument's type: its term's, or its variable's
-				// when the term is left untyped
-				const size_t at = is_typed(wrapped) ? wrapped
-					: a[0][0].is(tau::variable)
-						? a[0][0].get_ba_type() : 0;
+				const size_t at = call_argument_type<node>(arg);
 				if (is_typed(at) && at != type) {
 					// a bare family parameter (`x:bv`) takes
 					// an argument of a width of it (`bv[8]`),

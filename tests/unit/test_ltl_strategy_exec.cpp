@@ -1029,7 +1029,7 @@ TEST_SUITE("Strategy execution: reset of a revised data game") {
 		* doctest::skip(!ltlsynt_available()))
 	{
 		// a strategy to start from: any won game will do
-		tref won = spec_main("G(F(o1[t]:bv[1] = 1)).");
+		tref won = spec_main("G(F([t > 0] && o1[t]:bv[1] = 1 && o1[t-1]:bv[1] = 0)).");
 		REQUIRE(won != nullptr);
 		std::shared_ptr<data_game_strategy<node_t>> strategy;
 		auto full = ltl_to_safety_formula_full<node_t>(won, &strategy,

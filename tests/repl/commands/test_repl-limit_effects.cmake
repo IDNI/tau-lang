@@ -317,3 +317,11 @@ add_repl_test(limit_effect-time_limit_short_lookback_decided
 	"sat sometimes (o1[t+3] = 1 && o1[t] = 0)"
 	": T" NO_TRACE FAIL_REGEX ": F|limit reached"
 	FLAGS --time-limit 30)
+
+# The time limit holds where the work polls it sparsely: this specification's
+# quantifier elimination polled about every 35 ms, and with a check every 4096
+# polls it ran past a 7 s limit for minutes.
+add_repl_test(limit_effects-time_limit_holds_where_polls_are_sparse
+	"sat (o[0]:bv[2] = {1}:bv[2]) && (always (o[t]:bv[2] = {0}:bv[2] || o[t]:bv[2]' >= ((i[t]:bv[2] - o[t]:bv[2]) ^ o[t]:bv[2]))) && (always ([t > 0] -> (((o[t-1]:bv[2] & o[t]:bv[2]) = ((i[t-1]:bv[2] - o[t-1]:bv[2]) ^ i[t-1]:bv[2]')) <-> (((o[t-1]:bv[2] ^ i[t-1]:bv[2]) & o[t]:bv[2]) = ((o[t]:bv[2] ^ i[t-1]:bv[2]) - o[t]:bv[2])))))"
+	"time limit reached" NO_TRACE FAIL_REGEX "%1: [TF]|exceeded"
+	FLAGS --time-limit 7 TIMEOUT 30 REQUIRES bv)

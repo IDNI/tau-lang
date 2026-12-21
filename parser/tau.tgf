@@ -3,7 +3,7 @@
 @use char classes eof, space, digit, xdigit, alpha, alnum, punct, printable,
                  any, cntrl.
 
-@enable productions charvar, has_call, has_index, nosep, loosedot.
+@enable productions charvar, has_call, has_index, nosep, loosedot, general.
 
 # The guards has_call, has_index and nosep mark the alternatives that a long
 # run of letters predicts at each of its positions: a call (it needs a '('),
@@ -84,14 +84,17 @@ temporal_prefix        => wff_sometimes | wff_always | wff_once | wff_historical
 
 # wff and bf expressions
 #
-wff                    => ('(' _ wff _ ')')                  :wff_parenthesis
+wff[general]           => ('(' _ wff _ ')')                  :wff_parenthesis
                           # an earlier alternative binds looser: the binary
                           # temporal operators bind tighter than the
                           # connectives, and the prefix operators tightest,
                           # as in Spot
-                        | (wff _ '?' _ wff _ ':' _ wff)      :wff_conditional
-                        | ("all"     __ q_vars  __ wff)      :wff_all
-                        | ("ex"      __ q_vars  __ wff)      :wff_ex
+                          # the semantic operators bind loosest of all
+                          # (see wff_sem_or at the end)
+                        | wff_sem_or | wff_sem_and | wff_semantic_neg
+                        | (wff_nsem _ '?' _ wff_nsem _ ':' _ wff_nsem) :wff_conditional
+                        | ("all"     __ q_vars  __ wff_nsem) :wff_all
+                        | ("ex"      __ q_vars  __ wff_nsem) :wff_ex
                           # neither a 2-argument min/max call nor a prefix
                           # temporal operator over a parenthesized formula
                           # (see expr_ref)
@@ -106,9 +109,9 @@ wff                    => ('(' _ wff _ ')')                  :wff_parenthesis
                           # of them. The language and the tree are the same
                           # (|| is read as a list, see wff_or; ^^ and && in
                           # wff_tight_op are restricted in the same way)
-                        | ((wff & ~wff_imply) _ "->"  _ wff) :wff_imply
-                        | ((wff & ~wff_rimply) _ "<-" _ wff) :wff_rimply
-                        | ((wff & ~wff_equiv) _ "<->" _ wff) :wff_equiv
+                        | ((wff_nsem & ~wff_imply) _ "->"  _ wff_nsem) :wff_imply
+                        | ((wff_nsem & ~wff_rimply) _ "<-" _ wff_nsem) :wff_rimply
+                        | ((wff_nsem & ~wff_equiv) _ "<->" _ wff_nsem) :wff_equiv
                         | wff_or
                         | wff_tight_op.
 
@@ -128,7 +131,7 @@ wff_or_tail            => wff_all | wff_ex | wff_ref | wff_scoped_or | wff_or_op
 # as in p() || (!ex x q()) || r(). Keep the binary rule at such boundaries.
 # Test the exclusion through the separator so the end of a closed operand
 # does not itself become an error location on malformed input.
-wff_scoped_or          => ((wff_or_operand _ "||") & ~(or_closed_syntax _ "||")) _ wff.
+wff_scoped_or          => ((wff_or_operand _ "||") & ~(or_closed_syntax _ "||")) _ wff_nsem.
 
 # A conservative subset with no exposed formula-valued suffix. Anything
 # outside the subset uses the binary rule. In particular a name followed by
@@ -138,7 +141,7 @@ or_closed_syntax       => wff_parenthesis | constraint | history | capture | wff
                         | or_closed_term _ ("<=" | "=" | "!=" | "<" | "!<" | "!<="
                             | ">" | "!>" | ">=" | "!>=") _ or_closed_term
                         | or_closed_term _ "<=" _ or_closed_term _ "<=" _ or_closed_term
-                        | ("!" | "-" | "sometimes" | "<>" | "F" | "always" | "[]" | "G"
+                        | ("!" | "sometimes" | "<>" | "F" | "always" | "[]" | "G"
                             | "once" | "O" | "historically" | "H" | "A" | "E") _ or_closed_syntax
                         | or_closed_syntax _ ("^^" | "&&" | "U" | "until" | "R" | "release"
                             | "W" | "weak_until" | "S" | "since" | "T" | "trigger") _ or_closed_syntax.
@@ -156,10 +159,11 @@ or_closed_atom         => bf_parenthesis | ba_constant | variable | bf_min | bf_
 # the left operand of ^^ and && is not a chain of the same connective: a
 # chain has the one bracketing the parser picks, grouped to the right
 wff_tight_op           => ((wff_or_operand & ~wff_xor) _ "^^" _ wff_or_operand) :wff_xor
-                        | ((wff_or_operand & ~wff_and) _ "&&" _ wff_or_operand) :wff_and
-                          # one level, grouped to the right: a binary
-                          # temporal left operand needs parentheses
-                        | (wff_temporal_lhs _ ("U" | "until") _ wff_or_operand)      :wff_until
+                        | wff_and.
+wff_and[general]       => ((wff_or_operand & ~wff_and) _ "&&" _ wff_or_operand).
+# One level, grouped to the right. A binary temporal left operand needs
+# parentheses.
+wff_tight_op           => (wff_temporal_lhs _ ("U" | "until") _ wff_or_operand)      :wff_until
                         | (wff_temporal_lhs _ ("R" | "release") _ wff_or_operand)    :wff_release
                         | (wff_temporal_lhs _ ("W" | "weak_until") _ wff_or_operand) :wff_weak_until
                         | (wff_temporal_lhs _ ("S" | "since") _ wff_or_operand)      :wff_since
@@ -173,7 +177,6 @@ wff_tight_op           => ((wff_or_operand & ~wff_xor) _ "^^" _ wff_or_operand) 
                         | (("historically" | "H") _ wff_or_operand)  :wff_historically
                         | ("A" _ wff_or_operand)                     :wff_A
                         | ("E" _ wff_or_operand)                     :wff_E
-                        | ('-' _ wff_or_operand)                     :wff_semantic_neg
                         | 'T'                                :wff_t
                         | 'F'                                :wff_f
                         | (bf    _ "<="  _ bf _ "<=" _ bf)   :bf_interval
@@ -201,7 +204,7 @@ wff_temporal_lhs       => wff_or_operand & ~wff_until & ~wff_release
 # they are named bf_* as they involve boolean functions,
 # but they are not boolean functions themselves, they return a T/F wff value
 # and hence, should be considered as wffs
-bf                     => ('(' _ (bf & ~type) _ ')')          :bf_parenthesis
+bf[general]            => ('(' _ (bf & ~type) _ ')')          :bf_parenthesis
                         |                                     ba_constant
                         |                                     variable
                         | ("fall"     __ q_vars  __ bf)      :bf_fall
@@ -230,8 +233,9 @@ bf                     => ('(' _ (bf & ~type) _ ')')          :bf_parenthesis
                         | (bf  _ "!&" _      (bf & ~bf_nand)):bf_nand
                           # chains of | ^ and & group to the right, as the
                           # connectives of wff do, and are stated so
-                        | ((bf & ~bf_or)  _ '|' _ bf)        :bf_or
-                        | ((bf & ~bf_xor) _ '^' _ bf)        :bf_xor
+                        | bf_or.
+bf_or[general]         => ((bf & ~bf_or) _ '|' _ bf).
+bf[general]            => ((bf & ~bf_xor) _ '^' _ bf)        :bf_xor
                         | ('1' [ typed ])                    :bf_t
                         | ('0' [ typed ])                    :bf_f
                         | ((bf & ~bf_and) (_ '&' _ | __) bf) :bf_and
@@ -528,7 +532,7 @@ fm_or_term     => wff | bf.
         ctnvar, option_name, option_value, type_name, member_name.
 
 # inline intermediate nodes and eliminate parenthesis
-@inline char classes, expr_ref, wff_tight_op, wff_temporal_lhs,
+@inline char classes, expr_ref, wff_tight_op, wff_temporal_lhs, wff_nsem,
         wff_or_tail > wff_or_operand, wff_or_rhs > wff_or_operand,
         wff_or_operand > wff_parenthesis > wff,
         chars, q_var, src_c, uconst, spec_part,
@@ -541,3 +545,30 @@ fm_or_term     => wff | bf.
         bf_and_nosep_1st_oprnd > bf_parenthesis > bf,
         bf_and_nosep_2nd_oprnd > bf_parenthesis > bf,
         bf_and_nosep > bf_parenthesis > bf_and.
+
+# For long chains parse_tau_text first tries this subset. A list item
+# cannot predict another chain at the same level. Quantifiers take a whole
+# formula, so they occur within a chain only inside parentheses. Keep the
+# extra names here at the end to preserve the existing nonterminal ids.
+wff[chains]            => wff_parenthesis | wff_all | wff_ex | wff_and
+                        | constraint | wff_t | wff_f | bf_eq.
+wff_and[chains]        => and_item (_ "&&" _ and_item)+.
+and_item               => wff_parenthesis | constraint | wff_t | wff_f | bf_eq.
+bf[chains]             => bf_parenthesis | variable | bf_t | bf_f | bf_or.
+bf_or[chains]          => or_item (_ '|' _ or_item)+.
+or_item                => bf_parenthesis | variable | bf_t | bf_f.
+@inline and_item > wff_parenthesis > wff, or_item > bf_parenthesis > bf.
+
+# The semantic operators -, &&& and ||| act on
+# sets of programs (complement, intersection, union), the syntactic !, && and
+# || on traces. Every syntactic operator binds more strongly than every
+# semantic one: a &&& b && c is a &&& (b && c), and -a && b is -(a && b).
+# Among the semantic ones - binds tightest, then &&&, then |||; the binary
+# ones group to the right. They stand only at the top level: (-a) || b
+# parses, and is refused when the tree is built (tau_tree_from_parser,
+# desugar_semantic_operators). New names stay at the end to preserve the
+# existing nonterminal ids.
+wff_nsem               => wff & ~wff_sem_or & ~wff_sem_and & ~wff_semantic_neg.
+wff_sem_or             => (wff & ~wff_sem_or) _ "|||" _ wff.
+wff_sem_and            => (wff & ~wff_sem_or & ~wff_sem_and) _ "&&&" _ (wff & ~wff_sem_or).
+wff_semantic_neg       => '-' _ (wff & ~wff_sem_or & ~wff_sem_and).

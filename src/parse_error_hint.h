@@ -328,24 +328,36 @@ inline std::string classify_parse_error(const std::string& formula,
 	}
 
 	// A misspelled command: the first word is one edit away from a command
-	// word and an argument follows it. A word followed by an operator, as in
-	// `sta = 0`, starts a formula, not a command.
+	// word and an argument follows it (command_head_of: a word followed by
+	// an operator, as in `sta = 0`, starts a formula, not a command; `!F`
+	// is an argument). Only where the parser gave up in that first
+	// statement: in `sta x = 0. sat T T.` the error is the second one's.
+	// An argument that names an option (`ltl-timeout`) asks for `set`.
 	{
-		const size_t b = formula.find_first_not_of(" \t\r\n");
-		size_t e = b;
-		while (e < formula.size() && (std::isalpha(
-			static_cast<unsigned char>(formula[e])) || formula[e] == '_'))
-				++e;
-		const size_t n = e < formula.size()
-			? formula.find_first_not_of(" \t", e) : std::string::npos;
-		const bool argument = b != std::string::npos && e > b
-			&& e < formula.size() && (formula[e] == ' ' || formula[e] == '\t')
-			&& n != std::string::npos
-			&& std::string_view("=!<>&|^+-*/%'.:)").find(formula[n])
-				== std::string_view::npos;
-		if (argument) {
-			const std::string word = formula.substr(b, e - b);
-			if (auto w = near_command_word(word); !w.empty())
+		const command_head h = command_head_of(formula);
+		const bool first_statement = !located
+			|| live.text.find('.', h.end) >= stop;
+		if (h.argument && first_statement) {
+			const std::string word = formula.substr(h.begin,
+				h.end - h.begin);
+			std::string_view w = near_command_word(word);
+			const size_t a = formula.find_first_not_of(" \t", h.end);
+			size_t z = a;
+			while (z < formula.size() && (std::isalnum(
+				static_cast<unsigned char>(formula[z]))
+				|| formula[z] == '-')) ++z;
+			const std::string_view arg(formula.data() + a, z - a);
+			// `ltl-timeout 30`, not the difference in `sta x-y = 0`
+			const size_t after = formula.find_first_not_of(" \t", z);
+			const bool option_name = arg.find('-') != std::string_view::npos
+				&& std::isalpha(static_cast<unsigned char>(arg.front()))
+				&& std::isalpha(static_cast<unsigned char>(arg.back()))
+				&& (after == std::string::npos || std::string_view(
+					"=<>!&|^+*/%'").find(formula[after])
+						== std::string_view::npos);
+			if (!w.empty() && option_name && word != "set"
+				&& one_edit_apart(word, "set")) w = "set";
+			if (!w.empty())
 				return "`" + word + "` is not a command; did you mean `"
 					+ std::string(w) + "`?";
 		}

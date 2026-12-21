@@ -54,14 +54,14 @@ add_repl_test(self_check_routes-ctl_star
 	FAIL_REGEX "${_self_check_routes_fail}"
 	REQUIRES ltlsynt)
 
-# `-ψ` folds to F when ψ is realizable; that T of ψ is checked on ψ's
-# program, and a check that stops makes `-ψ` the internal error. The run is ψ's.
-# Before: %1: F, then the run of ψ stops at step 1.
-add_repl_test(self_check_routes-semantic_negation
-	"fragment ctl_star. realizable -(${_self_check_routes_goals}). run 6 steps ${_self_check_routes_goals}."
-	"Tau contradicts itself: [^\n]*could not run step 1: [^\n]+\n.*found no solution|%1: F\n.*o1\\[5\\] := "
+# `-ψ` is the complement of the programs of ψ: a program that never outputs
+# {a} is outside ψ, so the set is nonempty (the old reading, a negated
+# realizability verdict, gave F). The run is ψ's, as above.
+add_repl_test(self_check_routes-semantic_complement
+	"realizable -(${_self_check_routes_goals}). run 6 steps ${_self_check_routes_goals}."
+	"%1: T\n.*(Tau contradicts itself: [^\n]*could not run step 1: [^\n]+\n.*found no solution|o1\\[5\\] := )"
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=16
-	FAIL_REGEX "%1: F\n.*found no solution|could not run step [0-9]+: .*o1\\[5\\] := |%1: T|ssert|Segmentation|Aborted"
+	FAIL_REGEX "%1: F|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt)
 
 # An input-free specification: its T is checked on the program `run` makes,
@@ -144,3 +144,14 @@ add_repl_test(self_check_routes-split_verdict_runs_the_parts
 # file with the cause and what fixes it: two sat_cmd cases, a program_set
 # case, a valid of a past formula (ltl_temporal_semantics), and three cases of
 # the program-set integration suites.
+
+# Over independent propositions the abstraction is exact: the run, and so
+# the self-check of a T, plays its strategy without the data game first.
+# Five `a_k && G b_k` under G were decided at once but took minutes to run
+# (the data game's regions grow with every atom).
+add_repl_test(self_check_routes-exact_abstraction_runs_without_the_game
+	"sat always ((o1[t]:bv[1] = 1 && always (o2[t]:bv[1] = 1)) || (o3[t]:bv[1] = 1 && always (o4[t]:bv[1] = 1)) || (o5[t]:bv[1] = 1 && always (o6[t]:bv[1] = 1)) || (o7[t]:bv[1] = 1 && always (o8[t]:bv[1] = 1)) || (o9[t]:bv[1] = 1 && always (o10[t]:bv[1] = 1)))"
+	"%1: T[\r\n]" TIMEOUT 60)
+add_repl_test(self_check_routes-exact_abstraction_run_steps
+	"run 3 steps always ((o1[t]:bv[1] = 1 && always (o2[t]:bv[1] = 1)) || (o3[t]:bv[1] = 1 && always (o4[t]:bv[1] = 1)) || (o5[t]:bv[1] = 1 && always (o6[t]:bv[1] = 1)) || (o7[t]:bv[1] = 1 && always (o8[t]:bv[1] = 1)) || (o9[t]:bv[1] = 1 && always (o10[t]:bv[1] = 1)))"
+	"o1\\[2\\] +:= " TIMEOUT 60)

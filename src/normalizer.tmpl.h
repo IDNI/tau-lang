@@ -442,10 +442,10 @@ result<tref> normalize(tref form) {
 #ifdef TAU_CACHE
 	using cache_t = subtree_unordered_map<node, tref>;
 	static cache_t& cache = tau::template create_cache<cache_t>();
-	// The report of the first computation carries user-facing warnings
-	// (a limit hit while eliminating quantifiers, a declined blast): a
-	// hit replays it, as boole_normal_form does, so a repeated request
-	// explains an undecided answer the same way the first one did.
+	// The first computation can leave user-facing warnings (a limit hit
+	// while eliminating quantifiers, a declined blast): a hit tells them
+	// again, as boole_normal_form does, so a repeated request explains an
+	// undecided answer the same way the first one did.
 	using report_cache_t = subtree_unordered_map<node, report>;
 	static report_cache_t& report_cache
 		= tau::template create_cache<report_cache_t>();
@@ -519,7 +519,7 @@ result<tref> normalize(tref form) {
 		TAU_TRY(normalized, normalize<node>(expanded));
 #ifdef TAU_CACHE
 		cache.emplace(cache_key, normalized);
-		report_cache.emplace(cache_key, r.report());
+		keep_messages_for_hits(report_cache, cache_key, r.report());
 #endif // TAU_CACHE
 		LOG_TRACE << "normalize/result: " << LOG_FM(normalized);
 		return r.with_assert_check_value(normalized);
@@ -537,9 +537,9 @@ result<tref> normalize(tref form) {
 	}
 #ifdef TAU_CACHE
 	cache.emplace(cache_key, result);
-	report_cache.emplace(cache_key, r.report());
+	keep_messages_for_hits(report_cache, cache_key, r.report());
 	cache.emplace(form, result); // the intermediate is a valid key too
-	report_cache.emplace(form, r.report());
+	keep_messages_for_hits(report_cache, form, r.report());
 #endif // TAU_CACHE
 	LOG_TRACE << "normalize/result: " << LOG_FM(result);
 	return r.with_assert_check_value(result);
@@ -682,7 +682,7 @@ result<tref> normalize_non_temp(tref fm) {
 	using tau = tree<node>;
 	using cache_t = subtree_unordered_map<node, tref>;
 	static cache_t& cache = tau::template create_cache<cache_t>();
-	// Replay the first computation's report on a hit (see normalize).
+	// A hit tells the first computation's messages again (see normalize).
 	using report_cache_t = subtree_unordered_map<node, report>;
 	static report_cache_t& report_cache
 		= tau::template create_cache<report_cache_t>();
@@ -727,7 +727,7 @@ result<tref> normalize_non_temp(tref fm) {
 	result = decide_ground_formula<node>(result);
 #ifdef TAU_CACHE
 	cache.emplace(fm, result);
-	report_cache.emplace(fm, r.report());
+	keep_messages_for_hits(report_cache, fm, r.report());
 #endif // TAU_CACHE
 	LOG_TRACE << "normalize_non_temp/result: " << LOG_FM(result);
 	return r.with_assert_check_value(result);
@@ -2905,10 +2905,47 @@ tref get_unbindable_relative_offset(tref head, tref body) {
  * @endcode
  * @endinternal
  */
+// The rules of @p nso_rr that its main formula reaches through calls, by
+// the name of the relation (an offset-free call reaches the indexed family
+// of its name): those a command uses. Kept in their order.
 template <NodeType node>
-result<bool> is_valid(const rr<node>& nso_rr) {
+rr<node> rules_reached_from_main(const rr<node>& nso_rr) {
+	using tau = tree<node>;
+	const auto& rels = nso_rr.rec_relations;
+	std::vector<bool> reached(rels.size(), false);
+	std::set<size_t> names;
+	std::vector<tref> todo;
+	if (nso_rr.main) todo.push_back(nso_rr.main->get());
+	while (!todo.empty()) {
+		const tref x = todo.back();
+		todo.pop_back();
+		for (tref ref : tau::get(x).select_all(is<node, tau::ref>)) {
+			const size_t name = get_rr_sig<node>(ref).name;
+			if (!names.insert(name).second) continue;
+			for (size_t i = 0; i < rels.size(); ++i) {
+				if (reached[i]) continue;
+				const tref h = get_ref<node>(rels[i].first->get());
+				if (!h || get_rr_sig<node>(h).name != name) continue;
+				reached[i] = true;
+				todo.push_back(rels[i].second->get());
+			}
+		}
+	}
+	rr<node> out(rewriter::rules{}, nso_rr.main);
+	for (size_t i = 0; i < rels.size(); ++i)
+		if (reached[i]) out.rec_relations.push_back(rels[i]);
+	return out;
+}
+
+// Only the rules the main formula reaches are checked
+// (rules_reached_from_main): a definition wrong in itself, which the session
+// keeps (`g[0,0](x) := g[0,1](x)`), refuses the commands that call it, and
+// not every later command of the session (`n x = 0` was refused with it).
+template <NodeType node>
+result<bool> is_valid(const rr<node>& all_rules) {
 	using tau = tree<node>;
 	result<bool> r;
+	const rr<node> nso_rr = rules_reached_from_main<node>(all_rules);
 	LOG_TRACE << "is_valid/nso_rr: " << LOG_RR(nso_rr);
 	for (const auto& rel : nso_rr.rec_relations)
 		if (tref ref = get_unbindable_relative_offset<node>(

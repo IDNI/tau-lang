@@ -39,16 +39,27 @@ add_raw_repl_test(aiger_export-two_step_history
 
 # A read far back is valid, and building its history chain and step guards
 # is linear work the time limit must be able to end: `tau gen --aiger` of a
-# lookback of 100000 steps with a limit of 2 s answers that limit within a
-# few seconds, never a hang or a circuit. The control, a lookback of three
-# steps with a generous limit, still gives its circuit. Every statement
-# starts at step 0, so the reads are written forward: the delay reads back as
-# far.
+# lookback of 100000 steps, or of a million, with a limit of 2 s answers that
+# limit within a few seconds, never a hang or a circuit, nor the internal
+# error of an ltlsynt that overflowed its stack on the nested formula. The
+# control, a lookback of three steps with a generous limit, still gives its
+# circuit. Every statement starts at step 0, so the reads are written forward:
+# the delay reads back as far.
 if(NOT WIN32 AND NOT EMSCRIPTEN)
-	add_raw_repl_test(aiger_export-far_lookback_obeys_the_time_limit
-		"d=$(mktemp -d) && printf 'G(o1[t+100000]:bv[1] = i1[t]:bv[1])\\n' > \"$d/s.tau\" && s=$(date +%s); out=$(${TAU_RUN} --time-limit 2 gen --aiger \"$d/s.tau\" 2>&1); r=$?; e=$(date +%s); echo \"exit=$r took=$((e - s)) $out\"; ls \"$d\"; rm -rf \"$d\""
-		"exit=1 took=[0-9] .*time limit reached"
-		FAIL_REGEX "s\\.aag|Aborted|core dumped|bad_alloc" TIMEOUT 120 REQUIRES hostfs bv ltlsynt)
+	foreach(_name far_lookback lookback_of_a_million_steps)
+		set(_steps 100000)
+		if(_name STREQUAL "lookback_of_a_million_steps")
+			# more stack than macOS gives a process
+			if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+				continue()
+			endif()
+			set(_steps 1000000)
+		endif()
+		add_raw_repl_test(aiger_export-${_name}_obeys_the_time_limit
+			"d=$(mktemp -d) && printf 'G(o1[t+${_steps}]:bv[1] = i1[t]:bv[1])\\n' > \"$d/s.tau\" && s=$(date +%s); out=$(${TAU_RUN} --time-limit 2 gen --aiger \"$d/s.tau\" 2>&1); r=$?; e=$(date +%s); echo \"exit=$r took=$((e - s)) $out\"; ls \"$d\"; rm -rf \"$d\""
+			"exit=1 took=[0-9] .*time limit reached"
+			FAIL_REGEX "s\\.aag|internal error|Aborted|core dumped|bad_alloc" TIMEOUT 120 REQUIRES hostfs bv ltlsynt)
+	endforeach()
 endif()
 add_raw_repl_test(aiger_export-three_step_history_within_a_limit
 	"d=$(mktemp -d) && printf 'G(o1[t+3]:bv[1] = i1[t]:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} --time-limit 120 gen --aiger \"$d/s.tau\" && cat \"$d/s.aag\"; r=$?; rm -rf \"$d\"; exit $r"

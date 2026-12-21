@@ -15,7 +15,7 @@ set(_ba_paths_no_key TAU_NLANG_PROVIDER= TAU_NLANG_ENDPOINT= TAU_NLANG_MODEL=
 	TAU_NLANG_API_KEY= OPENAI_API_KEY= ANTHROPIC_API_KEY= TAU_NLANG_EFFORT=)
 add_repl_test(ba_paths-nlang_structural_folds_without_a_key
 	"n {(it rains) or (not (it rains))}:nlang. n {(it rains) and (not (it rains))}:nlang. n {(nothing) and (it rains)}:nlang. n {(everything) or (it rains)}:nlang"
-	": 1[\r\n].*: 0[\r\n].*: 0[\r\n].*: 1[\r\n]"
+	": 1:nlang[\r\n].*: 0:nlang[\r\n].*: 0:nlang[\r\n].*: 1:nlang[\r\n]"
 	ENV ${_ba_paths_no_key})
 # The same tautology under 10000 nots has a parse tree of 20000 levels,
 # which the parser shapes with a stack frame per level. The CLI reads on a
@@ -29,7 +29,7 @@ if(NOT WIN32 AND NOT EMSCRIPTEN)
 	string(REPEAT ")" 10000 _deep_nots_close)
 	add_repl_test(ba_paths-nlang_nested_10000_deep_folds
 		"n {${_deep_nots_open}(it rains) or (not (it rains))${_deep_nots_close}}:nlang"
-		": 1[\r\n]"
+		": 1:nlang[\r\n]"
 		FAIL_REGEX "too deep to be read|core dumped|Segmentation fault"
 		TIMEOUT 300 ENV ${_ba_paths_no_key})
 endif()
@@ -38,7 +38,7 @@ string(REPEAT "not (" 100 _nots_open)
 string(REPEAT ")" 100 _nots_close)
 add_repl_test(ba_paths-nlang_nested_100_deep_folds
 	"n {${_nots_open}(it rains) or (not (it rains))${_nots_close}}:nlang"
-	": 1[\r\n]" FAIL_REGEX "too deep to be read|core dumped|Segmentation fault"
+	": 1:nlang[\r\n]" FAIL_REGEX "too deep to be read|core dumped|Segmentation fault"
 	ENV ${_ba_paths_no_key})
 # nlang is defunct: a command that uses a constant or a type of it warns, and
 # its answer stays the same
@@ -94,7 +94,7 @@ if(NOT CMAKE_HOST_WIN32 AND TAU_PYTHON3_PROGRAM)
 	# negation, and braces that hold no JSON
 	add_nlang_stub_test(openai_world openai ""
 		"n {it rains and it pours}:nlang. n {a square circle exists}:nlang. n {it is always so}:nlang. n {it rains or it pours}:nlang. n {mind the braces}:nlang"
-		"{ \\(it rains\\) and \\(it pours\\) }:nlang.*: 0[\r\n].*: 1[\r\n].*{ \\(it rains\\) or \\(not \\(it pours\\)\\) }:nlang.*{ mind the braces }:nlang")
+		"{ \\(it rains\\) and \\(it pours\\) }:nlang.*: 0:nlang[\r\n].*: 1:nlang[\r\n].*{ \\(it rains\\) or \\(not \\(it pours\\)\\) }:nlang.*{ mind the braces }:nlang")
 	# a decomposition with one malformed node is not taken in part: the
 	# statement stays one atom, which is kept, so it is asked once
 	add_nlang_stub_test(malformed_decomposition_keeps_the_statement openai ""
@@ -128,10 +128,10 @@ if(NOT CMAKE_HOST_WIN32 AND TAU_PYTHON3_PROGRAM)
 	# a statement cannot close the quotes around it in a prompt
 	add_nlang_stub_test(statement_with_quotes_reaches_the_oracle_whole openai ""
 		"n {it's a 'square circle' \\\"really\\\"}:nlang"
-		"stub: empty it's a 'square circle' .really.[\r\n].*: 0[\r\n]" NO_FAIL_REGEX)
+		"stub: empty it's a 'square circle' .really.[\r\n].*: 0:nlang[\r\n]" NO_FAIL_REGEX)
 	add_nlang_stub_test(anthropic_world anthropic ""
 		"n {it rains and it pours}:nlang. n {a square circle exists}:nlang. n {it is always so}:nlang"
-		"{ \\(it rains\\) and \\(it pours\\) }:nlang.*: 0[\r\n].*: 1[\r\n]")
+		"{ \\(it rains\\) and \\(it pours\\) }:nlang.*: 0:nlang[\r\n].*: 1:nlang[\r\n]")
 	# the splitter asks for a stronger statement once and trims it; a second
 	# solve asks nothing again
 	add_nlang_stub_test(stronger_statement_is_asked_once openai ""

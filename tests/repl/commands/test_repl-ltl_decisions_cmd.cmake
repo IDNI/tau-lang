@@ -232,9 +232,10 @@ add_repl_test(ltl_decisions-ltl_past_only_held_at_every_step
 add_repl_test(ltl_decisions-dnf_keeps_until
 	"dnf (o1[t] = 1 || o2[t] = 1) until (o3[t] = 1)"
 	"\\(o1\\[t\\]:tau = 1 \\|\\| o2\\[t\\]:tau = 1\\) U o3")
-add_repl_test(ltl_decisions-dnf_keeps_semantic_negation
+# a semantic operator is refused below && (test_repl-semantic_operators.cmake)
+add_repl_test(ltl_decisions-dnf_refuses_a_nested_semantic_complement
 	"fragment ctl_star. dnf (-(G o1[t] = 1)) && (G o2[t] = 1)"
-	"-\\(always o1" NO_FAIL_REGEX NO_TRACE)
+	"allowed only at the top level of a specification" NO_FAIL_REGEX NO_TRACE)
 
 # U binds tighter than || in the grammar: the printer keeps the operand
 add_repl_test(ltl_decisions-print_until_operand

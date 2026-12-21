@@ -12,8 +12,9 @@
 // output that holds x's value at step k from step 0 on, so it must be no
 // input of a later step. The bookkeeping outputs (history and fixed copies,
 // step guards, step counters, temporal testers) are removed from it, which changes no other
-// output, so the circuit shipped is the one Spot checked. It is also played
-// on the self-check's traces and its clauses read there
+// output, so the circuit shipped is the one Spot checked. With the
+// self-check on (`ltl-self-check-steps`, off by default, on in the tests)
+// it is also played on the self-check's traces and its clauses read there
 // (aiger_detail::circuit_keeps_spec): a circuit that breaks the
 // specification is not written, whatever Spot said of it. The same game
 // gives the Mealy machine a table program plays (bit_machine_of).

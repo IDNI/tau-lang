@@ -212,7 +212,9 @@ def _set_tokens(info: GrammarInfo):
         ("^^", "exclusive or", "wff_xor"),
         ("&&", "conjunction", "wff_and"),
         ("!", "negation (syntactic)", "wff_neg"),
-        ("-", "negation (semantic, CTL*)", "wff_semantic_neg"),
+        ("|||", "union of the programs (semantic, top level only)", "wff_sem_or"),
+        ("&&&", "intersection of the programs (semantic, top level only)", "wff_sem_and"),
+        ("-", "complement of the programs (semantic, top level only)", "wff_semantic_neg"),
     ]
 
     info.bf_ops = [
@@ -257,7 +259,9 @@ def _build_production_docs(info: GrammarInfo):
         {"syntax": "F wff", "label": "wff_F", "doc": "Future / Eventually"},
         {"syntax": "A wff", "label": "wff_A", "doc": "For-all paths (CTL*)"},
         {"syntax": "E wff", "label": "wff_E", "doc": "Exists-path (CTL*)"},
-        {"syntax": "- wff", "label": "wff_semantic_neg", "doc": "Semantic negation (no winning strategy)"},
+        {"syntax": "- wff", "label": "wff_semantic_neg", "doc": "Complement of the programs of a specification (top level only)"},
+        {"syntax": "wff &&& wff", "label": "wff_sem_and", "doc": "The programs of both specifications (top level only)"},
+        {"syntax": "wff ||| wff", "label": "wff_sem_or", "doc": "The programs of one of the specifications (top level only)"},
         {"syntax": "wff ? wff : wff", "label": "wff_conditional", "doc": "Conditional (if-then-else)"},
         {"syntax": "all vars wff", "label": "wff_all", "doc": "Universal quantification"},
         {"syntax": "ex vars wff", "label": "wff_ex", "doc": "Existential quantification"},

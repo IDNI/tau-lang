@@ -68,8 +68,10 @@ TEST_SUITE("self-check of every route") {
 		}
 	}
 
-	// `-ψ` folds to F when ψ is realizable: that T of ψ is checked too.
-	TEST_CASE("the folding of -ψ checks the T of ψ"
+	// `-ψ` is the complement of the programs of ψ: a program that outputs
+	// 0 once is outside G o146 = 1, so the set is nonempty, and its T is
+	// checked on the program of the compiled set.
+	TEST_CASE("the T of a complement is checked"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		auto fm = api<node_t>::get_formula("-(G (o146[t]:bv[1] = 1))");
@@ -77,7 +79,7 @@ TEST_SUITE("self-check of every route") {
 		auto r = api<node_t>::realizable(fm.value());
 		INFO(report_of(r.report()));
 		REQUIRE(r.has_value());
-		CHECK_FALSE(r.value());
+		CHECK(r.value());
 		CHECK(self_checked(r.report()));
 	}
 

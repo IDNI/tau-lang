@@ -249,9 +249,9 @@ TEST_SUITE("table_step_provider") {
 		REQUIRE(interp.has_value());
 		std::ostringstream printed;
 		std::streambuf* saved = std::cout.rdbuf(printed.rdbuf());
-		auto stepped = api<node_t>::step(*interp);
+		auto stepped = api<node_t>::step_noninteractive(*interp);
 		std::cout.rdbuf(saved);
-		REQUIRE(stepped.has_value());
+		REQUIRE_MESSAGE(stepped.has_value(), stepped.report());
 		CAPTURE(printed.str());
 		CHECK(printed.str().find("o1[0] := ") != std::string::npos);
 		CHECK(printed.str().find("o1[0]  ") == std::string::npos);

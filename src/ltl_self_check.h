@@ -185,15 +185,25 @@ tv eval_step(tref fm, int_t t, const trace<node>& tr, eval_memo& memo) {
 		return ((a == b) == (op.get_type() == tau::wff_equiv))
 			? tv::t : tv::f;
 	}
-	case tau::wff_always: {
-		for (int_t u = t; u < tr.length; ++u)
-			if (sub(0, u) == tv::f) return tv::f;
-		return tv::open;
-	}
-	case tau::wff_sometimes: {
-		for (int_t u = t; u < tr.length; ++u)
-			if (sub(0, u) == tv::t) return tv::t;
-		return tv::open;
+	// `always φ` is false at t when φ is false at some step from t on,
+	// open otherwise; `sometimes φ` is true when φ is true at some step from
+	// t on. Asked at every step, as the operand of `since` is, a scan of the
+	// rest of the trace each time is quadratic in its length. The scan stops
+	// at a later step whose value is known, and the value it finds holds at
+	// every step it passed, which are set: each step is scanned once, and
+	// φ is read at the same steps as by a scan of its own.
+	case tau::wff_always: case tau::wff_sometimes: {
+		const tv decides = op.is(tau::wff_always) ? tv::f : tv::t;
+		tv v = tv::open;
+		int_t u = t;
+		for (; u < tr.length; ++u) {
+			if (u > t) if (auto it = memo.find({ fm, u });
+				it != memo.end()) { v = it->second; break; }
+			if (sub(0, u) == decides) { v = decides; ++u; break; }
+		}
+		for (int_t w = t + 1; w < u && w < tr.length; ++w)
+			memo[{ fm, w }] = v;
+		return v;
 	}
 	case tau::wff_until: case tau::wff_weak_until:
 		return until(false);

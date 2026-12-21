@@ -5388,6 +5388,9 @@ static result<data_game_verdict> solve_data_game_once(
 			// such a game is won with no strategy, and is not solved again
 			// on the formulas for one
 			if (won) constants_won = true;
+			if (data_game_test_exhaust_moves && route && keep_codes
+				&& decided && *wins)
+				codes.failed = codes.ran_out = true;
 			auto b = keep_codes && decided && *wins
 				? build(codes, [&] { return codes.declined
 					? "a move reads past the code window"

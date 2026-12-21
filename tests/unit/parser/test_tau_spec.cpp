@@ -212,6 +212,79 @@ TEST_SUITE("specification multiline parsing") {
 	}
 
 TEST_SUITE("TauSpecAdd") {
+	TEST_CASE("a spec added as a tree expands its nested types") {
+		const std::string source = "type Pair = {a:sbf, b:sbf}. x:Pair = y:Pair.";
+		tau_spec<node_t> from_text;
+		REQUIRE( from_text.parse(source) );
+		auto expected = from_text.get();
+		REQUIRE( expected.has_value() );
+		tref written = from_text.as_written();
+		REQUIRE( written != nullptr );
+		tref defs = tt(written) | tau::definitions | tt::ref;
+		REQUIRE( defs != nullptr );
+		tau_spec<node_t> spec;
+		bool redeclared = false;
+		SUBCASE("the added main uses the declaration") {
+			REQUIRE( spec.add(written) );
+		}
+		SUBCASE("a later parsed main uses the declaration") {
+			REQUIRE( spec.add(tau::get(tau::spec, defs)) );
+			REQUIRE( spec.parse("x:Pair = y:Pair.") );
+		}
+		SUBCASE("a later added declaration replaces one from text") {
+			REQUIRE( spec.parse("type Pair = {other:sbf}.") );
+			REQUIRE( spec.add(written) );
+			redeclared = true;
+		}
+		SUBCASE("a later text declaration replaces one added as a tree") {
+			auto earlier = parse_or_fail("type Pair = {other:sbf}. T.",
+				{ .parse = { .start = tau::spec }, .infer_ba_types = false,
+				  .flatten_adts = false, .reget_with_hooks = false });
+			REQUIRE( spec.add(tau::get(tau::spec, tt(earlier) | tau::definitions | tt::ref)) );
+			REQUIRE( spec.parse(source) );
+			redeclared = true;
+		}
+		auto built = spec.get();
+		REQUIRE( built.has_value() );
+		CHECK( tau::subtree_equals(built.value(), expected.value()) );
+		CHECK( spec.as_written() == nullptr );
+		if (redeclared) {
+			std::ostringstream os;
+			built.report().print(os);
+			CHECK( os.str().find("redeclared, replacing the earlier definition")
+				!= std::string::npos );
+		}
+	}
+
+	TEST_CASE("later directives preserve the mode of a prebuilt main"
+		* doctest::skip(!pack_owns_ba_type_name<node_t>("bv"))) {
+		auto raw = parse_or_fail("type Pair = {a:sbf}. x:Pair = y:Pair "
+			"&& (a:bv[2] + b:bv[2]) = c:bv[2].",
+			{ .parse = { .start = tau::spec }, .infer_ba_types = false,
+			  .flatten_adts = false, .reget_with_hooks = false });
+		tau_spec<node_t> spec;
+		REQUIRE( spec.parse("overflow on.") );
+		REQUIRE( spec.add(raw) );
+		REQUIRE( spec.parse("overflow off.") );
+		CHECK( spec.get().has_value() );
+	}
+
+	TEST_CASE("an added tuple input keeps its file source") {
+		// Parse only syntax, with no I/O context to register this file in.
+		auto raw = parse_or_fail("type Packet = {a:sbf}. "
+			"i863501:Packet := in file(\"tuple-source.in\"). always i863501[t].a = 0.",
+			{ .parse = { .start = tau::spec }, .infer_ba_types = false,
+			  .flatten_adts = false, .reget_with_hooks = false });
+		tau_spec<node_t> spec;
+		REQUIRE( spec.add(raw) );
+		REQUIRE( spec.get().has_value() );
+		const auto& layouts = definitions<node_t>::instance().get_io_context()->adt_streams;
+		auto it = layouts.find(dict("i863501"));
+		REQUIRE( it != layouts.end() );
+		CHECK( it->second.is_input );
+		CHECK( dict(it->second.stream_id) == "tuple-source.in" );
+	}
+
 	TEST_CASE("add(nullptr) returns false") {
 		// The null-guard at the top of add() must fire immediately
 		tau_spec<node_t> spec;

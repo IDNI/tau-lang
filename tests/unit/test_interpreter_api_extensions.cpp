@@ -81,7 +81,7 @@ TEST_SUITE("[IAX-INSP: Inspection]") {
 	TEST_CASE("the API returns the formula a data game plays"
 		* doctest::skip(!ltlsynt_available()))
 	{
-		auto i = make("G(F(o71[t]:sbf = 1)).");
+		auto i = make("G(F(o71[t]:sbf = 1)) && G(F(o71[t]:sbf = 0)).");
 		REQUIRE(i.has_value());
 		REQUIRE(i->plays_data_game());
 		const auto before = api<node_t>::current_spec(*i);
@@ -1002,7 +1002,7 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 		"not empty" * doctest::skip(!ltlsynt_available()))
 	{
 		auto i = make("(sometimes o1[t]:bv[1] = 0) && "
-			"(sometimes o1[t]:bv[1] = 1).");
+			"(sometimes ([t > 0] && o1[t]:bv[1] = 1 && o1[t-1]:bv[1] = 0))).");
 		REQUIRE(i.has_value());
 		REQUIRE(i->plays_data_game());
 		auto admissible = i->admissible_outputs(10);
@@ -1105,8 +1105,8 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 		"specification is played by the data game"
 		* doctest::skip(!ltlsynt_available()))
 	{
-		for (const char* nested : { "sometimes (always o2[t]:tau = 1)",
-			"always (sometimes o2[t]:tau = 1)" })
+		for (const char* nested : { "(sometimes (always o2[t]:tau = 1)) && (sometimes o2[t]:tau = 0)",
+			"(always (sometimes o2[t]:tau = 1)) && (always (sometimes o2[t]:tau = 0))" })
 		{
 			CAPTURE(nested);
 			auto i = make("o1[t] = 1.");
@@ -1177,7 +1177,7 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 		* doctest::skip(!ltlsynt_available()))
 	{
 		auto i = make("(sometimes o1[t]:bv[1] = 0) && "
-			"(sometimes o1[t]:bv[1] = 1).");
+			"(sometimes ([t > 0] && o1[t]:bv[1] = 1 && o1[t-1]:bv[1] = 0))).");
 		REQUIRE(i.has_value());
 		REQUIRE(i->plays_data_game());
 		// before the first step: both running goals are open
@@ -1329,10 +1329,10 @@ TEST_SUITE("[IAX-PREF: apply_preferences]") {
 	}
 
 	// IN-2 / IN-R4: apply_preferences calls is_ltl_aba_realizable directly;
-	// a spec it refuses (semantic negation, CTL*) throws, and that used to
+	// a spec it refuses (a set of programs, CTL*) throws, and that used to
 	// escape apply_preferences and end the process. The preference is
 	// dropped instead.
-	TEST_CASE("[IAX-PREF-03] refused spec (semantic negation) drops the preference, no throw") {
+	TEST_CASE("[IAX-PREF-03] refused spec (a complement of a set of programs) drops the preference, no throw") {
 		io_context<node_t> ctx;
 		auto nso_rr = get_nso_rr<node_t>(ctx, tau::get("-(F o1[t] = 1).").value_or(nullptr));
 		REQUIRE(nso_rr.has_value());
@@ -1600,7 +1600,7 @@ TEST_SUITE("[IAX-CONST: uninterpreted constants]") {
 		"at its value" * doctest::skip(!ltlsynt_available()))
 	{
 		auto i = make("(always o1[t]:bv[1] = <:c>) "
-			"&& (sometimes o1[t]:bv[1] = 0).");
+			"&& (sometimes ([t > 0] && o1[t]:bv[1] = 0 && o1[t-1]:bv[1] = 0)).");
 		REQUIRE(i.has_value());
 		REQUIRE(i->plays_data_game());
 		REQUIRE(i->step().has_value());

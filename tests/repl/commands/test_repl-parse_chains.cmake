@@ -50,6 +50,13 @@ add_repl_test(parse_chains-short_chain_control
 	"sat x:sbf = 0 && x:sbf != 0 && x:sbf = 0" "%1: F[\r\n]" NO_TRACE
 	FAIL_REGEX "%[0-9]+: T")
 
+# In multi-letter mode the full grammar prefers the temporal operator
+# over the variable yUT. Even a late operand can change the reading.
+chain(_before_until 34 " && " "a = b")
+add_repl_test(parse_chains-until_inside_a_name
+	"${_before_until} && x=yUT" "x = y U T"
+	FLAGS --charvar=false NO_TRACE FAIL_REGEX "x = yUT|Error")
+
 # A formula nested deeper than the stack shapes is refused before the
 # parser's shaping of the parse tree (a stack frame per level) overflows the
 # stack. The limit follows the stack of the reading thread, and the CLI

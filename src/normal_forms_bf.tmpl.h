@@ -3,6 +3,8 @@
 // normal_forms_bf.tmpl.h - BF simplification: syntactic simplification, squeeze_absorb
 // Split from normal_forms.tmpl.h for readability.
 
+#include "boolean_algebras/ba_pack_traits.h"
+
 namespace idni::tau_lang {
 
 #undef LOG_CHANNEL_NAME
@@ -127,6 +129,16 @@ bf_dependence bf_var_dependence(tref term, tref var, size_t& one_paths) {
 		if (t.child_is(tau::variable)
 			|| (t[0].is_ba_constant() && !t[0].has_child()))
 		{
+			// A quoted definition may fail to expand. Let cofactor
+			// reduction report that error before the equality pass
+			// forms consequences from the unexpanded constant.
+			if (t[0].is_ba_constant() && is_tau_type<node>(t[0].get_ba_type())
+				&& std::visit([](const auto& c) {
+					if constexpr (is_tau_ba_v<std::decay_t<decltype(c)>>)
+						return !c.nso_rr.rec_relations.empty();
+					return false;
+				}, *t[0].get_ba_constant_shared()))
+				return failed = true, 0;
 			auto [it, added] = atoms.emplace(n, atoms.size());
 			r = mk(it->second, 0, 1);
 		} else if (t.child_is(tau::bf_t)) r = 1;
@@ -864,26 +876,24 @@ tref squeeze_absorb_impl(tref formula, P& p) {
 			const bool is_own = ct.child_is(own);
 			if (!is_own && !ct.child_is(other)) continue;
 			if (!ct[0][1].equals_0()) continue;
-			if (is_own) p.note(c);
 			std::swap(c, cl[eq_idx++]);
 		}
 		// Return early if no equation present
 		if (eq_idx == 0) return n;
-		// Key the equations before absorption: the union-find only knows
-		// their own variables, not those an assumption adds.
-		trefs keys(eq_idx);
-		for (size_t i = 0; i < eq_idx; ++i) keys[i] = p.key(cl[i]);
-		// Apply the other scope's assumptions to the equations
-		for (size_t i = 0; i < eq_idx; ++i)
-			cl[i] = p.apply(cl[i], assms[!d].back(), !d);
-		// Sort the equations of the scope's own polarity up front
-		size_t own_idx = 0;
+		// Absorption can connect two equations through the variables
+		// of an assumption. Build the classes and their keys from the
+		// same absorbed terms, before squeezing any of them.
+		trefs keys;
+		keys.reserve(eq_idx);
 		for (size_t i = 0; i < eq_idx; ++i) {
-			if (tau::get(cl[i]).child_is(own)) {
-				std::swap(keys[i], keys[own_idx]);
-				std::swap(cl[i], cl[own_idx++]);
-			}
+			cl[i] = p.apply(cl[i], assms[!d].back(), !d);
+			if (!tau::get(cl[i]).child_is(own)) continue;
+			p.note(cl[i]);
+			tref key = p.key(cl[i]);
+			std::swap(cl[i], cl[keys.size()]);
+			keys.push_back(key);
 		}
+		size_t own_idx = keys.size();
 		// Squeeze those that are related
 		for (size_t i = 0; i+1 < own_idx; ++i) {
 			const tref k1 = keys[i];

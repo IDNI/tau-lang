@@ -70,6 +70,12 @@ add_repl_test(normalize_cmd-multiindex_fixed_point_second_index_same_is_cyclic
 add_repl_test(normalize_cmd-multiindex_future_in_second_index
 	"g[0,0](x) := g[0,1](x). normalize g[0,0](x)"
 	"a recurrence relation depends on a future state" FAIL_REGEX "%[0-9]+: ")
+# Only the commands that call it are refused: one that calls no relation
+# is answered beside it (every later command was refused with its error).
+add_repl_test(normalize_cmd-future_state_definition_refuses_only_its_calls
+	"g[0,0](x) := g[0,1](x). n x = 0. normalize g[0,0](x)"
+	"%1: x = 0.*a recurrence relation depends on a future state"
+	FAIL_REGEX "%2: ")
 add_repl_test(normalize_cmd-multiindex_shift_in_second_head_index
 	"g[0,n-1](x) := T. normalize g[0,1](x)"
 	"a recurrence relation head contains an offset shift" FAIL_REGEX "%[0-9]+: ")
@@ -349,10 +355,10 @@ add_repl_test(normalize_cmd-fp_two_step_cycle
 	"%1: y[\r\n]")
 add_repl_test(normalize_cmd-fp_two_step_cycle_first
 	"${_fp_two_back}. normalize g(y:sbf) fallback first"
-	"%1: 1[\r\n]")
+	"%1: 1:sbf[\r\n]")
 add_repl_test(normalize_cmd-fp_two_step_cycle_last
 	"${_fp_two_back}. normalize g(y:sbf) fallback last"
-	"%1: 0[\r\n]")
+	"%1: 0:sbf[\r\n]")
 # With no base rule g[0](y) and g[1](y) stay calls: g is g[0](y), g[1](y),
 # g[0](y)', g[1](y)', g[0](y), ...: a loop. A call left at index 1 does not
 # show a mismatch with the rules when the rule reaches back two steps.
@@ -382,8 +388,8 @@ add_repl_test(normalize_cmd-fp_calls_at_two_corners_differ
 # rotate(0,0,1) is 1, 0, 0, 1, ...: its next value is the one of (0,1,0),
 # not one of its own, so two equal values are not a fixed point.
 add_repl_test(normalize_cmd-fp_rotating_arguments_loop
-	"rotate[0](x,y,z):sbf := x & y | z. rotate[n](x,y,z):sbf := rotate[n-1](y,z,x). normalize rotate(0:sbf,0:sbf,1:sbf) fallback v:sbf"
-	"%1: v[\r\n]")
+	"rotate[0](x,y,z):sbf := x & y | z. rotate[n](x,y,z):sbf := rotate[n-1](y,z,x). normalize rotate(0:sbf,0:sbf,1:sbf) fallback y:sbf"
+	"%1: y[\r\n]")
 # g(1,1,0) is 1, 1, 1, 1, 0, 0, 1, ...: four equal values, then a loop.
 add_repl_test(normalize_cmd-fp_rotating_arguments_two_steps_back
 	"g[0](x,y,z):sbf := x. g[1](x,y,z):sbf := x. g[n](x,y,z):sbf := g[n-2](y,z,x). normalize g(1:sbf,1:sbf,0:sbf) fallback w:sbf"
@@ -810,7 +816,7 @@ add_repl_test(normalize_cmd-issue185_fallback_max
 # absolute time are decided on the formula as a whole. The test for one is
 # written on the set of programs, where it is validity.
 add_repl_test(normalize_cmd-tau_absolute_time_zero "set charvar off. normalize { (always o2[t] = 1) && (always o1[t-2] = 0) && (sometimes o2[t-1] = 0) }:tau = 0" ": F")
-add_repl_test(normalize_cmd-tau_absolute_time_one "set charvar off. normalize { { sometimes ((o1[t-2] != 0 && [t < 2]) || (o3[t] = o3[1] && i1[t] = o3[t-1]) || (o4[1] = 0 && [t >= 3])) }:tau } = 1" ": F")
+add_repl_test(normalize_cmd-tau_absolute_time_one "set charvar off. normalize { { sometimes ((o1[t-2] != 0 && [t < 2]) || (o3[t] = o3[1] && i1[t] = o3[t-1]) || (o4[1] = 0 && [t >= 3])) }:tau } = 1" ": F" REQUIRES ltlsynt)
 add_repl_test(normalize_cmd-tau_absolute_time_fixed_point_zero "set charvar off. normalize { (always (o2[0] = 0 && o2[t] = 1)) && (always o1[t-2] = 0) }:tau = 0" ": F")
 add_repl_test(normalize_cmd-tau_absolute_time_constraint_zero "set charvar off. normalize { (always ([t < 2] -> i1[t] = 0)) && (always ((o4[t-2] = 1 && o1[t] = o4[t-2]) -> o1[t] = 1)) }:tau = 0" ": F")
 
@@ -1013,12 +1019,15 @@ add_repl_test(normalize_cmd-qlt_neq-symbolic_singleton
 # A bound variable left untyped when its scope closes is tau, and so is the
 # free variable it equals: `y:sbf` outside the quantifier is a mismatch
 # (README, type inference, example 4).
+# The mismatch is the one message: no second, internal one follows it.
 add_repl_test(normalize_cmd-quantifier_scope_type_mismatch
 	"n (all x x = y) && x = y:sbf"
-	"type inference produced no tree" NO_FAIL_REGEX)
+	"Incompatible type information in y, expected :tau, found :sbf"
+	FAIL_REGEX "produced no tree")
 add_repl_test(normalize_cmd-quantifier_scope_type_mismatch_not_answered
 	"sat (all x x = y) && x = y:sbf"
-	"type inference produced no tree" FAIL_REGEX "%1")
+	"Incompatible type information in y, expected :tau, found :sbf"
+	FAIL_REGEX "%1|produced no tree")
 add_repl_test(normalize_cmd-quantifier_scope_typed_inside
 	"n (all x x = y:sbf) && x = y"
 	": F")

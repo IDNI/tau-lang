@@ -41,3 +41,31 @@ add_repl_test(type_inference_paths-many_sibling_quantifiers_are_quick
 add_repl_test(type_inference_paths-control_two_sibling_quantifiers
 	"sat (ex v0:sbf v0 = 0) && (ex v1:sbf v1 != 0)"
 	": T" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|: F")
+
+# README type inference example 4 also applies to an existential.
+# A free variable unified with an untyped binder takes the binder's
+# default when its scope closes. An earlier annotation prevents defaulting.
+add_repl_test(type_inference_paths-sibling_quantifiers_later_type
+	"sat (ex z a = z) && a = 0:sbf"
+	"Incompatible type information in 0, expected :tau, found :sbf \\(a has :tau\\)"
+	FAIL_REGEX "%[0-9]+:|produced no tree" REQUIRES sbf)
+add_repl_test(type_inference_paths-sibling_quantifiers_earlier_type
+	"sat a = 0:sbf && (ex z a = z)" "%1: T"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|Incompatible type|: F" REQUIRES sbf)
+add_repl_test(type_inference_paths-sibling_quantifiers_universal
+	"sat a = 0:sbf && (all z a = z)" "%1: F"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|Incompatible type|: T" REQUIRES sbf)
+add_repl_test(type_inference_paths-sibling_quantifiers_transitive
+	"sat a = b && (ex z a = z) && b = 0:sbf"
+	"Incompatible type information in 0, expected :tau, found :sbf \\(b has :tau\\)"
+	FAIL_REGEX "%[0-9]+:|produced no tree" REQUIRES sbf)
+add_repl_test(type_inference_paths-sibling_quantifiers_outer_scope
+	"sat ex a ((ex z a = z) && a = 0:sbf)"
+	"Incompatible type information in 0, expected :tau, found :sbf \\(a has :tau\\)"
+	FAIL_REGEX "%[0-9]+:|produced no tree" REQUIRES sbf)
+add_repl_test(type_inference_paths-sibling_quantifiers_shadowing
+	"sat a = 0:sbf && b = 1:bv[1] && (ex z a = z) && (ex z b = z)" "%1: T"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|Incompatible type|: F" REQUIRES sbf bv)
+add_repl_test(type_inference_paths-sibling_quantifiers_real_conflict
+	"sat (ex z:sbf a = z) && a = 1:bv[1]" "Incompatible type information"
+	FAIL_REGEX "%[0-9]+:" REQUIRES sbf bv)

@@ -271,6 +271,11 @@ struct far_run {
 	int_t s = 0, run_end = 0, P = 0;
 	/// The relative body of the part.
 	htref U;
+	/// When the walk serves the prefix, only U at P is stored in the
+	/// interpreter's continuation. Shift this instance to restore the
+	/// earlier ones if the continuation must stand on its own.
+	htref last_instance;
+	tref omitted_prefix() const;
 	/// The fixed conjuncts of X, by their last position.
 	std::map<int_t, htref> fixed;
 	/// The walk states at the steps walked one at a time.
@@ -418,6 +423,11 @@ struct far_build {
 template <NodeType node>
 far_build<node> build_far_run(tref clause, const int_t start_time,
 	const int_t warm_up);
+
+/// Only an interpreter that keeps the walk can omit the prefix.
+template <NodeType node>
+far_build<node> build_far_run_with_walk(tref clause, int_t start_time,
+	int_t warm_up, bool omit_prefix);
 
 /**
  * @brief Transform a normalized Tau formula into execution form.

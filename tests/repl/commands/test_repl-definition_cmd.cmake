@@ -668,6 +668,11 @@ add_repl_test(definitions-predicate_call_unknown_type
 add_repl_test(definitions-predicate_call_unknown_type_beside_atom
 	"n p(y:foo) && x = 0" "y: the type foo is not one of "
 	FAIL_REGEX "terminate|bad_variant_access")
+# The refusal says how to declare a type of one's own.
+add_repl_test(definitions-unknown_type_names_the_declaration
+	"n x:Byte = 0"
+	"x: the type Byte is not one of [^\n]*declare it first, in a command of its own \\(type Byte = \\.\\.\\.\\)"
+	NO_FAIL_REGEX)
 # A parameter annotated with a type the pack does not own names the type,
 # not a constant that failed to parse.
 add_repl_test(definitions-predicate_param_unknown_type
@@ -703,19 +708,19 @@ add_repl_test(def_retyped_predicate_control
 # ... a function redefined at another parameter type replaces it too
 add_repl_test(def_retyped_function_replaces
 	"f(x:bv[8]) := x + x. f(x:bv[16]) := x + 1. defs. sat f(y:bv[16]) = {3}:bv[16]."
-	"Definitions:\n *\\[1\\] f\\(x\\):bv\\[16\\] := .*: T"
+	"Definitions:\n *\\[1\\] f\\(x:bv\\[16\\]\\):bv\\[16\\] := .*: T"
 	FAIL_REGEX "\\[2\\] f\\(|disagree on their argument types|Error"
 	FLAGS -c false -B false NO_TRACE)
 # ... and so does a predicate redefined after a definition of another name
 add_repl_test(def_retyped_predicate_replaces_after_another
 	"p(x:bv[8]) := x = 0. q(x:sbf) := x = 1. p(x:bv[16]) := x = 1. defs. sat p(y:bv[16]) && q(z:sbf)."
-	"Definitions:\n *\\[1\\] p\\(x\\) := \\(?x = 1\\)?\\.\n *\\[2\\] q\\(.*: T"
+	"Definitions:\n *\\[1\\] p\\(x:bv\\[16\\]\\) := \\(?x = 1\\)?\\.\n *\\[2\\] q\\(.*: T"
 	FAIL_REGEX "\\[3\\] [a-z]|disagree on their argument types|Error"
 	FLAGS -c false -B false NO_TRACE)
 # control: another arity is another head, whatever the types
 add_repl_test(def_retyped_other_arity_is_another_head
 	"p(x:bv[8]) := x = 0. p(x:bv[16], y:bv[16]) := x = y. defs"
-	"\\[1\\] p\\(x\\) := .*\\[2\\] p\\(x, y\\)"
+	"\\[1\\] p\\(x:bv\\[8\\]\\) := .*\\[2\\] p\\(x:bv\\[16\\], y:bv\\[16\\]\\)"
 	FAIL_REGEX "disagree on their argument types|Error"
 	FLAGS -c false -B false NO_TRACE)
 # a repeated parameter is another head
@@ -798,12 +803,15 @@ add_repl_test(temporal_word_call-run
 add_repl_test(temporal_word_call-always_realizable
 	"rd_z(x) := x = 1. realizable always(rd_z(o1[t]))"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error" TIMEOUT 60)
+# The fail patterns read the answer only: the browser REPL page echoes the
+# command, with its `G(` and `F(`.
 add_repl_test(temporal_word_call-in_definition_body
 	"rd_z(x) := x = 1. q(x) := G(rd_z(x)). defs"
-	"q\\(x\\) := [(]?always rd_z\\(x\\)[)]?\\." FAIL_REGEX "G\\(|Error")
+	"q\\(x\\) := [(]?always rd_z\\(x\\)[)]?\\."
+	FAIL_REGEX "\\] q\\(x\\) := [^\r\n]*G\\(|Error")
 add_repl_test(temporal_word_call-history_store
 	"rd_z(x) := x = 1. F(rd_z(o1[t]))"
-	"%1: F rd_z\\(o1" FAIL_REGEX "F\\(|Error")
+	"%1: F rd_z\\(o1" FAIL_REGEX "%[0-9]+: [^\r\n]*F\\(|Error")
 # The words are reserved: no definition takes one as its name, so no call
 # of such a name could be read as the operator instead.
 add_repl_test(temporal_word_definition-refused_predicate
@@ -869,7 +877,7 @@ add_repl_test(def_function_return_type_listed
 	"f():bv[2] := 1. defs" "Definitions:\n *\\[1\\] f\\(\\):bv\\[2\\] := 1\\."
 	FAIL_REGEX "f\\(\\) := 1|Error" NO_TRACE REQUIRES bv)
 add_repl_test(def_function_sbf_return_type_listed
-	"g(x):sbf := x'. defs" "\\[1\\] g\\(x\\):sbf := x'\\."
+	"g(x):sbf := x'. defs" "\\[1\\] g\\(x:sbf\\):sbf := x'\\."
 	FAIL_REGEX "g\\(x\\) := x'|Error" NO_TRACE)
 # a tau function shows its type only where its body is a reference, which
 # without the type defines a predicate
@@ -986,3 +994,15 @@ add_multiline_repl_test(definitions-session_definition_in_tau_input-control
 	"o1\\[0\\] := T.*o1\\[1\\] := F"
 	STDIN "rd_z(x) := x = 0.\\nrun 2 steps always (u[t] = i1[t] && o1[t] = 1).\\nalways o1[t] = 0.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "open Tau formula|must be closed|o1\\[1\\] := T|Error")
+
+# The parameters in the head of a definition print their types (tau needs
+# none): printed without them, `p(a, b, c) := a < b && b < c` reads back as
+# a predicate over tau, which another verdict answers.
+add_repl_test(definitions-head_parameters_print_their_types
+	"p(a:bv[1], b, c) := a < b && b < c. defs"
+	"\\[1\\] p\\(a:bv\\[1\\], b:bv\\[1\\], c:bv\\[1\\]\\) := [(]?a < b && b < c[)]?\\."
+	FAIL_REGEX "p\\(a, b, c\\)|Error" NO_TRACE REQUIRES bv)
+# control: a parameter of type tau prints none
+add_repl_test(definitions-tau_head_parameters_print_no_type
+	"r(a, b) := a = b. defs" "\\[1\\] r\\(a, b\\) := [(]?a = b[)]?\\."
+	FAIL_REGEX "r\\(a:|Error" NO_TRACE)

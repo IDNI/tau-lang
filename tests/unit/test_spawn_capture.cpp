@@ -11,6 +11,7 @@
 #include <signal.h>
 #include <spawn.h>
 #include <poll.h>
+#include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #endif
@@ -91,6 +92,29 @@ TEST_SUITE("spawn_capture child processes") {
 
 #if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
 TEST_SUITE("spawn_capture child processes") {
+
+	// A tool that recurses on a formula nested an `X` per step of a delay
+	// (spawn_options::deep_stack) gets the hard limit of the stack; any other
+	// child keeps the limit of this process, which does not change.
+	TEST_CASE("a child with a deep stack gets the hard limit of the stack") {
+		auto limit_in_child = [](const char* command, bool deep) {
+			spawn_options opts;
+			opts.deep_stack = deep;
+			auto out = spawn_capture({ "/bin/sh", "-c", command }, 10,
+				[](int c) { return c == 0; }, opts);
+			REQUIRE( out.has_value() );
+			return out.value();
+		};
+		rlimit before{}, after{};
+		REQUIRE( ::getrlimit(RLIMIT_STACK, &before) == 0 );
+		const std::string hard = limit_in_child("ulimit -H -s", false);
+		const std::string soft = limit_in_child("ulimit -S -s", false);
+		CHECK( limit_in_child("ulimit -S -s", true) == hard );
+		CHECK( limit_in_child("ulimit -S -s", false) == soft );
+		REQUIRE( ::getrlimit(RLIMIT_STACK, &after) == 0 );
+		CHECK( after.rlim_cur == before.rlim_cur );
+		CHECK( after.rlim_max == before.rlim_max );
+	}
 
 	// A child closing its stdout ends the read, not the bound.
 	TEST_CASE("a child that closes its stdout is still timed out") {

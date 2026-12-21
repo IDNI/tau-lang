@@ -40,6 +40,9 @@ add_env_error_test(output_prefer-without_value_is_an_error
 	TAU_OUTPUT_PREFER=o1)
 add_env_error_test(output_prefer-bad_name_is_an_error
 	TAU_OUTPUT_PREFER=1o=0)
+# a stream name starts with a letter: '_' starts only internal streams
+add_env_error_test(output_prefer-underscore_name_is_an_error
+	TAU_OUTPUT_PREFER=_motor=1)
 # a value the stream's type does not parse is an error of the run
 add_repl_test(output_prefer-unparsable_value
 	"o1:bv[8] := out console. run 1 steps G (o1[t] < {10}:bv[8])."

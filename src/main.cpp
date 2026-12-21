@@ -525,6 +525,8 @@ int tau_main(int argc, char** argv) {
 	// a command line never comes near INT_MAX words
 	auto parsed = repo.parse_args(static_cast<int>(arg_ptrs.size()),
 		arg_ptrs.data(), tau_args_config);
+	// a rejected API key is not echoed
+	redact_secret_option_values(parsed.report());
 	parsed.print_pending();
 	if (!parsed.has_value()) return 1;
 	// The options repository keeps the last value of a repeated string

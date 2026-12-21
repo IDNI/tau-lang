@@ -51,3 +51,23 @@ add_repl_test(print_history-binder_still_binds
 add_repl_test(print_history-name_of_charvar_off
 	"set charvar off. aa != a. set charvar on. sat (%1)" "%2: T"
 	FAIL_REGEX "%2: F|%3:|rror")
+
+# A typed 0 or 1 printed as the whole entry keeps its type: `1` read back
+# alone is tau, `1:bv[2]` is the value that was stored.
+add_repl_test(print_history-typed_one_alone_prints_its_type
+	"n {#b11}:bv[2]" "%1: 1:bv\\[2\\][\r\n]" REQUIRES bv)
+add_repl_test(print_history-typed_zero_alone_prints_its_type
+	"n x:sbf & 0" "%1: 0:sbf[\r\n]")
+# control: a 0 or 1 of tau needs no type
+add_repl_test(print_history-tau_one_alone_untyped
+	"n x | 1" "%1: 1[\r\n]")
+# A variable printed alone whose name is a command without argument is
+# printed in parentheses: `q` read back would quit, `(q)` is the variable.
+add_repl_test(print_history-command_name_variable_in_parentheses
+	"n q | 0" "%1: \\(q\\)[\r\n]")
+# `(q)` as printed reads back as the variable q, not the command `q`. (A
+# history reference stands inside a formula, or alone as a term: `n %1 & 1`
+# reads as the bare term `(n % 1) & 1`.)
+add_repl_test(print_history-command_name_variable_reads_back
+	"n q | 0. n (q) | y" "%1: \\(q\\)[\r\n].*%2: q\\|y[\r\n]"
+	FAIL_REGEX "Quit|quit")

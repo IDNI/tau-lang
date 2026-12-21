@@ -349,6 +349,75 @@ TEST_SUITE("program_set lookback of one literal") {
 			" & { always o1[t]:sbf = o1[t-1]:sbf }:tau"
 			" & { always (o1[t]:sbf = i1[t]:sbf || [t > 0]) }:tau") == F );
 	}
+	// The negation of a sometimes statement is an always statement, which
+	// starts where the sometimes started, at step 0, and not with the
+	// always part that a literal with a deeper lookback starts at step 1:
+	// no program is both in a set and outside it. Both answered T.
+	PS_CASE("K12 a complemented sometimes beside a lookback, input-free") {
+		CHECK( nonempty("{ sometimes o2[t]:sbf = 0 }:tau'"
+			" & { sometimes o2[t]:sbf = 0 }:tau"
+			" & { always o1[t]:sbf = o1[t-1]:sbf }:tau") == F );
+	}
+	PS_CASE("K13 a complemented sometimes beside a lookback on an input") {
+		CHECK( nonempty("{ sometimes o2[t]:sbf = 0 }:tau'"
+			" & { sometimes o2[t]:sbf = 0 }:tau"
+			" & { always (i1[t-1]:sbf = 1 -> o2[t]:sbf = 0) }:tau") == F );
+	}
+	// The complement asks step 0 as well: the third literal sets the
+	// first output to 0 there.
+	PS_CASE("K14 a complemented sometimes is asked at step 0") {
+		CHECK( nonempty("{ sometimes o2[t]:sbf = 0 }:tau'"
+			" & { always o1[t]:sbf = o1[t-1]:sbf }:tau"
+			" & { always (o2[t]:sbf = 0 || [t > 0]) }:tau") == F );
+	}
+	// Control: a program that never outputs 0 and keeps the other output.
+	PS_CASE("K14' control: without the step-0 demand") {
+		CHECK( nonempty("{ sometimes o2[t]:sbf = 0 }:tau'"
+			" & { always o1[t]:sbf = o1[t-1]:sbf }:tau") == T );
+	}
+	// The excluded middle: no program is outside X and outside X'.
+	PS_CASE("K15 (X | X')' is empty for X with a lookback") {
+		CHECK( nonempty("(({ sometimes o2[t]:sbf = 0 }:tau"
+			" & { always o1[t]:sbf = o1[t-1]:sbf }:tau)"
+			" | ({ sometimes o2[t]:sbf = 0 }:tau"
+			" & { always o1[t]:sbf = o1[t-1]:sbf }:tau)')'") == F );
+	}
+	// A literal's always statements are one part, which starts at the
+	// deepest lookback among them, and so does the sometimes statement of
+	// its complement: a program that outputs 1 at step 0 is in the literal
+	// and not in its complement.
+	PS_CASE("K16 the complement of two always statements starts with their part") {
+		CHECK( nonempty("{ o1[t]:sbf = 0 && o2[t]:sbf = o2[t-1]:sbf }:tau'"
+			" & { o1[t]:sbf = 0 && o2[t]:sbf = o2[t-1]:sbf"
+			" && o3[t]:sbf = 1 }:tau") == F );
+	}
+	PS_CASE("K17 a literal of two always statements meets its complement") {
+		CHECK( nonempty("{ o1[t]:sbf = 0 && o2[t]:sbf = o2[t-1]:sbf }:tau'"
+			" & { o1[t]:sbf = 0 && o2[t]:sbf = o2[t-1]:sbf }:tau") == F );
+	}
+	PS_CASE("K18 and on an input") {
+		CHECK( nonempty("{ o1[t]:sbf = i1[t]:sbf"
+			" && o2[t]:sbf = o2[t-1]:sbf }:tau'"
+			" & { o1[t]:sbf = i1[t]:sbf"
+			" && o2[t]:sbf = o2[t-1]:sbf }:tau") == F );
+	}
+	// Control: a program that outputs 0 and changes the other output.
+	PS_CASE("K18' control: the complement holds a changing output") {
+		CHECK( nonempty("{ o1[t]:sbf = 0 && o2[t]:sbf = o2[t-1]:sbf }:tau'"
+			" & { o1[t]:sbf = 0 }:tau") == T );
+	}
+	// The complement of `sometimes always` is an always statement with a
+	// temporal body, written as a weak until beside a literal that reads
+	// back.
+	PS_CASE("K19 a complemented sometimes-always meets its literal") {
+		CHECK( nonempty("{ sometimes always o2[t]:sbf = 1 }:tau'"
+			" & { always o1[t]:sbf = o1[t-1]:sbf }:tau"
+			" & { sometimes always o2[t]:sbf = 1 }:tau") == F );
+	}
+	PS_CASE("K19' control: without the literal") {
+		CHECK( nonempty("{ sometimes always o2[t]:sbf = 1 }:tau'"
+			" & { always o1[t]:sbf = o1[t-1]:sbf }:tau") == T );
+	}
 }
 
 TEST_SUITE("program_set abstraction") {
@@ -530,6 +599,7 @@ TEST_SUITE("program_set parameter compilation") {
 		CHECK( c.value().hidden.empty() );
 	}
 
+#ifdef TAU_PACK_HAS_BA_BV
 	TEST_CASE("one name at two types is two parameters, each with its own value") {
 		// A constant has one type in a command: written in one term,
 		// the two literals are a type error and give no tree.
@@ -569,6 +639,7 @@ TEST_SUITE("program_set parameter compilation") {
 			program_set_with_values<node_t>(expr.value(), values))
 				.empty() );
 	}
+#endif // TAU_PACK_HAS_BA_BV
 
 	TEST_CASE("control: two names are two parameters") {
 		auto expr = program_set_of_term<node_t>(term_of(
@@ -637,5 +708,115 @@ TEST_SUITE("program_set parameter compilation") {
 			= tau::_1(params[0].type);
 		CHECK( program_set_parameters<node_t>(
 			program_set_with_values<node_t>(expr.value(), built)).empty() );
+	}
+}
+
+// The semantic operators: at the top level of a
+// specification -S, S1 &&& S2 and S1 ||| S2 are the complement,
+// intersection and union of the sets of programs, the braces
+// { { S }:tau }', { { S1 }:tau } & { { S2 }:tau } and
+// { { S1 }:tau } | { { S2 }:tau }. Each is decided through the API as
+// `realizable`, `sat` and `valid` ask it, and agrees with its braces.
+namespace {
+
+std::optional<bool> api_verdict(result<bool> r) {
+	if (!r.has_value()) {
+		std::ostringstream why;
+		r.report().print(idni::diagnostics::sinks{
+			.error = &why, .warning = &why, .info = {} },
+			term::colors(false));
+		MESSAGE( why.str() );
+		return std::nullopt;
+	}
+	return r.value();
+}
+
+// { { S }:tau } of the specification S
+std::string set_of(const std::string& s) { return "{ { " + s + " }:tau }"; }
+
+const std::string copier = "always o1[t]:sbf = i1[t]:sbf";
+const std::string zero = "always o1[t]:sbf = 0";
+// no program makes the environment raise its input
+const std::string forced = "sometimes i1[t]:sbf = 1";
+
+} // namespace
+
+TEST_SUITE("semantic operators") {
+
+	PS_CASE("each operator is the operation of sets on braces") {
+		struct row {
+			std::string semantic, braces;
+			std::optional<bool> want;
+		};
+		const std::string C = "(" + copier + ")", Z = "(" + zero + ")",
+			I = "(" + forced + ")";
+		for (const row& x : std::initializer_list<row>{
+			{ "-" + C, set_of(copier) + "'", T },
+			{ "-" + I, set_of(forced) + "'", T },
+			{ C + " &&& " + Z, set_of(copier) + " & " + set_of(zero), F },
+			{ C + " &&& -" + Z, set_of(copier) + " & "
+				+ set_of(zero) + "'", T },
+			{ C + " ||| " + Z, set_of(copier) + " | " + set_of(zero), T },
+			{ C + " &&& -" + C, set_of(copier) + " & "
+				+ set_of(copier) + "'", F },
+			{ I + " ||| " + I, set_of(forced) + " | " + set_of(forced), F },
+			{ "--" + C, set_of(copier) + "''", T },
+			{ "-" + I + " &&& " + Z, set_of(forced) + "' & "
+				+ set_of(zero), T } })
+		{
+			CAPTURE( x.semantic );
+			CHECK( api_verdict(api<node_t>::realizable(x.semantic))
+				== x.want );
+			CHECK( nonempty(x.braces.c_str()) == x.want );
+		}
+	}
+
+	// sat of a set is its nonemptiness (sat means realizable), unsat its
+	// emptiness, and valid holds when every program is in the set.
+	PS_CASE("sat, unsat and valid of a set") {
+		const std::string C = "(" + copier + ")";
+		CHECK( api_verdict(api<node_t>::sat("-" + C)) == T );
+		CHECK( api_verdict(api<node_t>::sat(C + " &&& -" + C)) == F );
+		CHECK( api_verdict(api<node_t>::unsat(C + " &&& -" + C)) == T );
+		CHECK( api_verdict(api<node_t>::valid(C + " ||| -" + C)) == T );
+		CHECK( api_verdict(api<node_t>::valid("-" + C)) == F );
+		CHECK( api_verdict(api<node_t>::valid(C)) == F );
+		// De Morgan: -(S1 &&& S2) and -S1 ||| -S2 hold the same programs,
+		// so their symmetric difference is empty
+		const std::string Z = "(" + zero + ")";
+		const std::string lhs = set_of(copier) + " & " + set_of(zero);
+		const std::string rhs = set_of(copier) + "' | " + set_of(zero) + "'";
+		CHECK( nonempty(("(" + lhs + ")' & (" + rhs + ")'").c_str()) == F );
+		CHECK( nonempty(("(" + lhs + ") & (" + rhs + ")").c_str()) == F );
+		CHECK( api_verdict(api<node_t>::sat("-(" + C + " &&& " + Z
+			+ ") &&& " + C + " &&& " + Z)) == F );
+	}
+
+	// syntactic binds more strongly than semantic: a &&& b && c is
+	// a &&& (b && c), and -a && b is -(a && b)
+	PS_CASE("the syntactic operators bind more strongly") {
+		CHECK( api_verdict(api<node_t>::realizable("(" + copier + ") &&& "
+			"(" + copier + ") && (" + zero + ")")) == F );
+		CHECK( api_verdict(api<node_t>::realizable("-(" + copier + ") && ("
+			+ zero + ")")) == T );
+	}
+
+	TEST_CASE("below a syntactic operator a semantic one is refused") {
+		for (const std::string& s : {
+			"G (-(" + copier + "))",
+			"(" + zero + ") && (-(" + copier + "))",
+			"!(" + copier + " &&& " + zero + ")",
+			std::string("ex x:sbf (-(always o1[t]:sbf = x))") })
+		{
+			CAPTURE( s );
+			auto r = api<node_t>::realizable(s);
+			REQUIRE( !r.has_value() );
+			std::ostringstream why;
+			r.report().print(idni::diagnostics::sinks{
+				.error = &why, .warning = &why, .info = {} },
+				term::colors(false));
+			CHECK( why.str().find("allowed only at the top level")
+				!= std::string::npos );
+		}
 	}
 }

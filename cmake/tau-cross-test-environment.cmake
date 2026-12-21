@@ -50,9 +50,30 @@ endfunction()
 # ctest prefixes a built target with the emulator, so a binary a test starts
 # from a script reaches binfmt; qemu takes the loader path from QEMU_LD_PREFIX.
 # Property TESTS covers this directory alone, so call after its last add_test().
+# The self-check of a verdict is off by default and on in the tests: every
+# test that sets no TAU_LTL_SELF_CHECK_STEPS of its own runs with this many
+# steps. A test that sets one, or passes --ltl-self-check-steps, keeps its own.
+set(TAU_TEST_SELF_CHECK_STEPS 64 CACHE STRING
+	"ltl-self-check-steps of every test that sets none (0 = no self-check)")
+
+# Call after the last add_test() of a directory (tau_set_cross_test_environment
+# does).
+function(tau_set_test_self_check)
+	get_property(_tests DIRECTORY PROPERTY TESTS)
+	foreach(_test ${_tests})
+		get_property(_env TEST "${_test}" PROPERTY ENVIRONMENT)
+		if(NOT "${_env}" MATCHES "(^|;)TAU_LTL_SELF_CHECK_STEPS=")
+			set_property(TEST "${_test}" APPEND PROPERTY ENVIRONMENT
+				"TAU_LTL_SELF_CHECK_STEPS=${TAU_TEST_SELF_CHECK_STEPS}")
+		endif()
+	endforeach()
+endfunction()
+
 function(tau_set_cross_test_environment)
-	# Every test directory ends with this call, so it scales the time limits too.
+	# Every test directory ends with this call, so it scales the time limits
+	# and turns the self-check on too.
 	tau_scale_test_time_limits()
+	tau_set_test_self_check()
 	get_property(_tests DIRECTORY PROPERTY TESTS)
 	if(NOT _tests OR NOT CMAKE_CROSSCOMPILING_EMULATOR)
 		return()

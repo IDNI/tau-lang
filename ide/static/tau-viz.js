@@ -419,10 +419,8 @@ const TauViz = {
           }
           break;
 
-        case '-': // semantic negation (same truth table as !)
-          for (let t = 0; t < steps; t++) {
-            arr[t] = child[t] === 'T' ? 'F' : child[t] === 'F' ? 'T' : '?';
-          }
+        case '-': // complement of a set of programs: no value on one trace
+          for (let t = 0; t < steps; t++) arr[t] = '?';
           break;
 
         case 'A': // for-all paths — in single-trace view, same as the child
@@ -672,7 +670,7 @@ const TauViz = {
       'U': 'until', 'R': 'release', 'W': 'weak until',
       'S': 'since (past)', 'T': 'triggered (past)',
       'A': 'for-all paths (CTL*)', 'E': 'exists-path (CTL*)',
-      '!': 'negation', '-': 'semantic negation',
+      '!': 'negation', '-': 'complement of the programs (semantic)',
       '&&': 'conjunction', '||': 'disjunction', '^^': 'exclusive or',
       '->': 'implication', '<-': 'reverse implication', '<->': 'equivalence',
     };

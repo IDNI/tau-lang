@@ -21,8 +21,9 @@ set(_err FAIL_REGEX "%[0-9]+:")
 add_repl_test(overflow_cmd-off "overflow off" "overflow: off" REQUIRES bv)
 add_repl_test(overflow_cmd-on "overflow off. overflow on" "overflow: on"
 	REQUIRES bv)
+# printed alone, the 0 keeps its type: `0` read back is tau
 add_repl_test(overflow_cmd-default_still_wraps "n {255}:bv[8]+{1}:bv[8]"
-	"%1: 0[\r\n]" REQUIRES bv)
+	"%1: 0:bv\\[8\\][\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-holds_until_the_next
 	"overflow off. sat x:bv[8] + y:bv[8] = {510}:bv[9] && x = {255}:bv[8] && y = {255}:bv[8]. overflow on. sat x:bv[8] + y:bv[8] = {254}:bv[8] && x = {255}:bv[8] && y = {255}:bv[8]"
 	"%1: T.*%1: T" REQUIRES bv)
@@ -1473,7 +1474,7 @@ add_repl_test(overflow_cmd-fallback_in_a_sum
 	REQUIRES bv)
 add_repl_test(overflow_cmd-fallback_of_a_stored_call
 	"overflow off. ${_g_alternates}. g({1}:bv[2]) fallback {3}:bv[2]. g({1}:bv[2]) fallback ({2}:bv[2] & x). g({1}:bv[2]) fallback (fex x:bv[2] x). n g({1}:bv[2]) fallback {3}:bv[2]"
-	"%1: g\\([{] 1 [}]:bv\\[2\\]\\) fallback [{] 3 [}]:bv\\[2\\][\r\n].*%2: g\\([{] 1 [}]:bv\\[2\\]\\) fallback [{] 2 [}]:bv\\[2\\] x[\r\n].*%3: g\\([{] 1 [}]:bv\\[2\\]\\) fallback fex x:bv\\[2\\] x[\r\n].*%4: 1[\r\n]"
+	"%1: g\\([{] 1 [}]:bv\\[2\\]\\) fallback [{] 3 [}]:bv\\[2\\][\r\n].*%2: g\\([{] 1 [}]:bv\\[2\\]\\) fallback [{] 2 [}]:bv\\[2\\] x[\r\n].*%3: g\\([{] 1 [}]:bv\\[2\\]\\) fallback fex x:bv\\[2\\] x[\r\n].*%4: 1:bv\\[2\\][\r\n]"
 	REQUIRES bv)
 add_repl_test(overflow_cmd-fallback_of_another_type_refused
 	"overflow off. h(x:bv[2]) := x'. h({1}:bv[2]) fallback {3}:bv[3]"
@@ -1568,3 +1569,13 @@ add_repl_test(overflow_cmd-width_chain_known_first
 add_repl_test(overflow_cmd-width_chain_short
 	"overflow off. sat a1 = a2 + 0 && a2 = a3 + 0 && a3 = {5}:bv[8] && a1 = {5}:bv[8]. sat a1 = a2 + 0 && a2 = a3 + 0 && a3 = {5}:bv[8] && a1 = {6}:bv[8]"
 	"%1: T[\r\n].*%2: F[\r\n]" FAIL_REGEX "%1: F|%2: T" REQUIRES bv)
+
+# The README's example of the `(bv)` row: under `overflow off` a bare cast
+# keeps its operand's width beside a side of another width, and is refused;
+# the width written takes the other side's.
+add_repl_test(overflow_cmd-readme_bare_cast_beside_other_width_refused
+	"overflow off. n (bv) y:bv[8] = x:bv[4]"
+	"Incompatible type information in x:bv\\[4\\]" NO_FAIL_REGEX REQUIRES bv)
+add_repl_test(overflow_cmd-readme_written_cast_takes_other_width
+	"overflow off. n (bv[4]) y:bv[8] = x:bv[4]"
+	"%1: \\(bv\\[4\\]\\) y:bv\\[8\\] = x" FAIL_REGEX "Incompatible|Error" REQUIRES bv)

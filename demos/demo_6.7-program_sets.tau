@@ -118,9 +118,22 @@ run 2 steps { { always o1[t]:sbf = i1[t]:sbf }:tau } & { { always o1[t]:sbf = i1
 
 realizable { { always (i1[t]:sbf & <:c> = 0) }:tau }
 
-# Four negations mean different things: ! inside a specification negates a
-# step formula, ' on a formula constant negates the formula, ' on a set is
-# the complement of the set, and - in the CTL* fragment (demo_6.5) is the
-# negated realizability verdict.
+# The semantic operators write the same sets without braces: -S is the
+# complement { { S }:tau }', S1 &&& S2 the intersection and S1 ||| S2 the
+# union. They stand only at the top level of a specification, above every
+# syntactic operator, so a &&& b && c is a &&& (b && c). The intersection of
+# the copier and the programs that are not always 0 has a program, as above:
+
+realizable (always o1[t]:sbf = i1[t]:sbf) &&& -(always o1[t]:sbf = 0)
+
+# sat of such a specification is realizable, and valid asks whether every
+# program is in the set: a program is a copier or it is not.
+
+sat (always o1[t]:sbf = i1[t]:sbf) &&& -(always o1[t]:sbf = i1[t]:sbf)
+valid (always o1[t]:sbf = i1[t]:sbf) ||| -(always o1[t]:sbf = i1[t]:sbf)
+
+# Three negations mean different things: ! inside a specification negates a
+# step formula, ' on a formula constant negates the formula, and ' on a set,
+# or - at the top level, is the complement of the set.
 
 quit

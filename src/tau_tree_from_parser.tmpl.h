@@ -31,7 +31,8 @@ bool open_time_fragment(tref fm) {
 /// The parse-tree wrappers for a formula, including operands of a disjunction.
 inline bool is_parsed_wff(size_t nt) {
 	return nt == tau_parser::wff || nt == tau_parser::wff_or_operand
-		|| nt == tau_parser::wff_or_rhs || nt == tau_parser::wff_or_tail;
+		|| nt == tau_parser::wff_or_rhs || nt == tau_parser::wff_or_tail
+		|| nt == tau_parser::and_item;
 }
 
 /// The largest step, offset, index, width or count of a specification: half
@@ -257,6 +258,149 @@ result<tref> expand_enclosing_definitions(tref root, io_context<node>* ctx) {
 }
 
 //------------------------------------------------------------------------------
+// The semantic operators -, &&& and ||| act on
+// sets of programs (complement, intersection, union), where !, && and || act
+// on traces. They are allowed only at the top level of a specification,
+// above every syntactic operator: a specification is then a semantic
+// expression whose leaves are formulas. Each is the operation of sets of
+// programs on braces (program_set_type.h): -S is { {S} }', S1 &&& S2 is
+// { {S1} } & { {S2} } and S1 ||| S2 is { {S1} } | { {S2} }. A leaf is
+// written back as the source text of its constant and read as such a
+// constant is read; a stream typed where it is written in one leaf is typed
+// so in every leaf, as a constant is typed by itself.
+template <NodeType node>
+bool is_semantic_operator(tref n) {
+	using tau = tree<node>;
+	const auto& t = tau::get(n);
+	return t.is(tau::wff_semantic_neg) || t.is(tau::wff_sem_and)
+		|| t.is(tau::wff_sem_or);
+}
+
+/// The refusal of a semantic operator below a syntactic one.
+inline const std::string& semantic_operator_nested_message() {
+	static const std::string m = "the semantic operators -, &&& and ||| "
+		"are allowed only at the top level of a specification: not "
+		"under another operator, a quantifier or a definition, nor "
+		"inside a constant";
+	return m;
+}
+
+template <NodeType node>
+result<tref> desugar_semantic_operators(tref root) {
+	using tau = tree<node>;
+	result<tref> r;
+	if (!root || !tau::get(root).find_top(is_semantic_operator<node>))
+		return r.with_value(root);
+	if constexpr (!pack_has_tau_ba_v<node>) {
+		return r.with_error(code::invalid_argument, "the semantic "
+			"operators -, &&& and ||| need the tau algebra");
+	} else {
+		// a semantic operator inside a constant's own formula, or in a
+		// stream value (an update), is under the operators around it
+		if (!semantic_operators_allowed) return r.with_error(
+			code::invalid_argument, semantic_operator_nested_message());
+		// The top of each semantic expression, a wff whose child is a
+		// semantic operator with only commands, specifications and
+		// other semantic operators above it; the first nested one.
+		trefs tops;
+		tref nested = nullptr;
+		auto keeps_top = [](const tau& t) {
+			return t.is(tau::wff) || t.is(tau::spec) || t.is(tau::main)
+				|| t.is(tau::start) || t.is(tau::cli)
+				|| t.is(tau::cli_command) || t.is(tau::sat_cmd)
+				|| t.is(tau::unsat_cmd) || t.is(tau::valid_cmd)
+				|| t.is(tau::realizable_cmd)
+				|| t.is(tau::unrealizable_cmd)
+				|| t.is(tau::unrealizable_core_cmd)
+				|| t.is(tau::explain_cmd) || t.is(tau::run_cmd)
+				|| t.is(tau::ltl_cmd) || t.is(tau::history_store_cmd);
+		};
+		std::function<void(tref, bool, bool)> walk =
+			[&](tref n, bool top, bool inside) {
+			if (nested) return;
+			const auto& t = tau::get(n);
+			if (is_semantic_operator<node>(n)) {
+				if (!top) { nested = n; return; }
+				for (tref c : t.children()) walk(c, true, true);
+				return;
+			}
+			if (!inside && top && t.is(tau::wff) && t.has_child()
+				&& is_semantic_operator<node>(t.first()))
+			{
+				tops.push_back(n);
+				walk(t.first(), true, true);
+				return;
+			}
+			const bool k = top && keeps_top(t);
+			for (tref c : t.children()) walk(c, k, inside);
+		};
+		walk(root, true, false);
+		if (nested) return r.with_error(code::invalid_argument,
+			semantic_operator_nested_message(),
+			{{label::value, truncate_for_message(TAU_TO_STR(nested))}});
+		auto is_stream = [](const tau& t) {
+			return t.is(tau::variable) && t.has_child()
+				&& t.child_is(tau::io_var);
+		};
+		auto typed_child = [](const tau& t) -> tref {
+			for (tref c : t.children())
+				if (tau::get(c).is(tau::typed)) return c;
+			return nullptr;
+		};
+		use_hooks_guard<node> hooks_off(false);
+		subtree_map<node, tref> changes;
+		for (tref top : tops) {
+			// the types written for the streams of this expression
+			std::map<std::string, tref> types;
+			for (tref v : tau::get(top).select_all(
+				[&](tref x) { return is_stream(tau::get(x)); }))
+				if (tref ty = typed_child(tau::get(v)))
+					types.emplace(get_var_name<node>(v), ty);
+			auto typed_leaf = [&](tref leaf) {
+				subtree_map<node, tref> add;
+				for (tref v : tau::get(leaf).select_all(
+					[&](tref x) { return is_stream(tau::get(x)); }))
+				{
+					const auto& t = tau::get(v);
+					if (typed_child(t)) continue;
+					auto it = types.find(get_var_name<node>(v));
+					if (it == types.end()) continue;
+					trefs ch = t.get_children();
+					ch.push_back(it->second);
+					add[v] = tau::get(t.value, ch);
+				}
+				return add.empty() ? leaf
+					: rewriter::replace<node>(leaf, add);
+			};
+			std::function<tref(tref)> build = [&](tref w) -> tref {
+				while (tau::get(w).is(tau::wff)
+					&& tau::get(w).children_size() == 1
+					&& tau::get(w).child_is(tau::wff))
+					w = tau::get(w).first();
+				const auto& t = tau::get(w);
+				if (t.is(tau::wff) && t.has_child()) {
+					const auto& o = tau::get(t.first());
+					if (o.is(tau::wff_semantic_neg))
+						return tau::get(tau::bf, tau::get(tau::bf_neg,
+							build(o.child(0))));
+					if (o.is(tau::wff_sem_and))
+						return tau::get(tau::bf, tau::get(tau::bf_and,
+							build(o.child(0)), build(o.child(1))));
+					if (o.is(tau::wff_sem_or))
+						return tau::get(tau::bf, tau::get(tau::bf_or,
+							build(o.child(0)), build(o.child(1))));
+				}
+				const std::string src = "{" + TAU_TO_STR(typed_leaf(w))
+					+ "}";
+				return tau::get(tau::bf, tau::get(tau::ba_constant,
+					tau::get(tau::source, src)));
+			};
+			changes[top] = build(top);
+		}
+		return r.with_value(rewriter::replace<node>(root, changes));
+	}
+}
+
 // Transformer from tau_parser::tree
 //
 // Converts parser tree nodes to tau tree nodes
@@ -346,6 +490,7 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				case tau_parser::wff_scoped_or:
 					nt = wff_or; break;
 				// bf_and_nosep, bf_neg_oprnd and bf_cast_oprnd
+				case tau_parser::or_item:
 				case bf_and_nosep_1st_oprnd:
 				case bf_and_nosep_2nd_oprnd:
 				case bf_neg_oprnd:
@@ -486,6 +631,7 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			(nt == input_def ? io_ctx.outputs : io_ctx.inputs).erase(key);
 			(nt == input_def ? io_ctx.inputs : io_ctx.outputs)[key]
 				= stream_id;
+			io_ctx.declared.insert(get_var_name<node>(io_var));
 		};
 
 		tref x = nullptr; // result of node transformation
@@ -579,15 +725,19 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			case wff_all:
 			case wff_ex: x = process_quantifier_vars(wff); break;
 
+			case wff_and:
+			case bf_or:
 			case tau_parser::wff_or_list: {
-				// A flat disjunction groups to the right. Use raw nodes
+				// All three lists group to the right. Use raw nodes
 				// here so as_written keeps every operand and its grouping.
 				const auto operands = ptr.get_children();
 				DBG(assert(operands.size() >= 2);)
+				const auto op = nt == tau_parser::wff_or_list ? wff_or : nt;
+				const auto wrapper = op == bf_or ? bf : wff;
 				tref tail = m_ref(operands.back());
 				for (size_t i = operands.size() - 1; i > 1; --i)
-					tail = get(wff, get(wff_or, m_ref(operands[i - 1]), tail));
-				x = get(wff_or, m_ref(operands.front()), tail);
+					tail = get(wrapper, get(op, m_ref(operands[i - 1]), tail));
+				x = get(op, m_ref(operands.front()), tail);
 				break;
 			}
 
@@ -766,15 +916,21 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			return r;
 		}
 
+		// -, &&& and ||| over specifications, as the sets of programs
+		// on braces they stand for, before the types are inferred
+		TAU_TRY(transformed,
+			desugar_semantic_operators<node>(transformed));
+
 		if (options.infer_ba_types) {
 			auto inferred = infer_ba_types<node>(transformed,
 				options.global_scope, options.definition_heads,
 				{ .use_defaults = options.use_default_types,
 					.diagnostics = &r.report() });
 			transformed = inferred.first;
-			// If type inference failed
+			// If type inference failed: its own error says why; this
+			// one is only for an inference that failed without one
 			if (!transformed) {
-				r.error(code::type_error,
+				if (!r.report().has_error()) r.error(code::type_error,
 					"type inference produced no tree");
 				return r;
 			}
@@ -1005,12 +1161,26 @@ result<tref> tree<node>::get(const std::string& source, get_options&& options) {
 /** @internal @copydoc tree::get(std::istream&, get_options&) @endinternal */
 template <NodeType node>
 result<tref> tree<node>::get(std::istream& is, get_options& options) {
-	// See the (const std::string&, get_options&) overload's own comment.
-	tau_dynamic_context fallback_names;
-	auto parse = options.parse;
-	if (!parse.dynamic_ctx) parse.dynamic_ctx = &fallback_names;
-	auto result = tau_parser::instance().parse(is, parse);
-	return tree<node>::get(result, options);
+	// Reading back a type name or an earlier character must not move
+	// the input cursor. Keep the text from the current position, also
+	// for streams that cannot seek. Leave a delimiter for the caller.
+	using traits = std::char_traits<char>;
+	std::string source;
+	auto* buf = is.rdbuf();
+	const auto& opt = options.parse;
+	while (buf && (!opt.max_length || source.size() < opt.max_length)) {
+		poll_limits();
+		const auto c = buf->sgetc();
+		if (traits::eq_int_type(c, traits::eof())
+			|| traits::eq_int_type(c, opt.eof)) break;
+		source.push_back(traits::to_char_type(buf->sbumpc()));
+	}
+	// Both boundaries were applied above. Under a command limit the
+	// parser reads this copy through a buffer whose end is real EOF.
+	auto buffered = options;
+	buffered.parse.eof = traits::eof();
+	buffered.parse.max_length = 0;
+	return get(source, buffered);
 }
 
 /** @internal @copydoc tree::get(std::istream&, get_options&&) @endinternal */

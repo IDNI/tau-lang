@@ -23,16 +23,16 @@ add_repl_test(ctl_star-sat_U_contradictory_target
 
 # F over an input is unrealizable: the environment can keep i1 at 0.
 add_repl_test(ctl_star-realizable_F_input_unrealizable "realizable F i1[t] = 1" ": F" REQUIRES ltlsynt)
-# A tau constant is decided as sat decides its paths: the F inside E, or
-# inside a semantic negation, is no statement of its own, so neither
-# constant is 0 (sat of each is T; -(F i1 = 1) holds as F i1 = 1 is
-# unrealizable).
+# A tau constant is decided as sat decides its paths: the F inside E is no
+# statement of its own, so the constant is not 0 (sat of it is T).
 add_repl_test(ctl_star-tau_constant_of_an_E_path
 	"fragment ctl_star. n { E F (i1[t]:bv[1] = 1) }:tau" "%1: \\{ E F"
 	FAIL_REGEX "%1: 0|Error" REQUIRES bv ltlsynt)
-add_repl_test(ctl_star-tau_constant_of_a_semantic_negation
-	"fragment ctl_star. n { -(F (i1[t]:bv[1] = 1)) }:tau" "%1: \\{ -\\(F"
-	FAIL_REGEX "%1: 0|Error" REQUIRES bv ltlsynt)
+# The semantic operators combine whole specifications at the top level
+# only, never inside a constant (test_repl-semantic_operators.cmake)
+add_repl_test(ctl_star-tau_constant_of_a_semantic_complement_refused
+	"fragment ctl_star. n { -(F (i1[t]:bv[1] = 1)) }:tau"
+	"allowed only at the top level of a specification" NO_FAIL_REGEX)
 add_repl_test(ctl_star-sat_F_output_realizable "sat F o1[t] = 1" ": T")
 
 # crash regressions: these aborted the Debug REPL (normalizer
@@ -89,21 +89,22 @@ add_repl_test(ctl_star-realizable_E_since_undecided
 # negative A / E are decided through their duals
 add_repl_test(ctl_star-sat_neg_A_through_dual
 	"fragment ctl_star. sat !(A (F o1[t] = 1))" ": T" REQUIRES ltlsynt)
-# semantic negation in a Boolean context is the negated realizability
-add_repl_test(ctl_star-sat_semneg_unrealizable_body
+# -S is the complement of the programs of S, in every fragment: no program
+# makes the environment raise i1, so the complement holds every program
+add_repl_test(ctl_star-sat_complement_of_an_empty_set
 	"fragment ctl_star. sat -(F i1[t] = 1)" ": T" REQUIRES ltlsynt)
-add_repl_test(ctl_star-sat_semneg_realizable_body
-	"fragment ctl_star. sat -(always o1[t] = 1)" ": F")
-# a past-free -ψ under a temporal operator is the same constant
-add_repl_test(ctl_star-sat_semneg_under_G
-	"fragment ctl_star. sat G (-(F i1[t] = 1))" ": T" REQUIRES ltlsynt)
-# an update -ψ whose ψ is realizable is F: the value read on i1 is the
-# constant 0, so u solves to 0, and the run keeps its specification and
-# says why
-add_multiline_repl_test(ctl_star-semneg_update_reduces_to_f
-	"u\\[1\\]  := F\n.*the update stream u solved to 0; the rule was not applied"
+# a program that does not always output 1 is outside always o1 = 1
+add_repl_test(ctl_star-sat_complement_of_a_nonempty_set
+	"fragment ctl_star. sat -(always o1[t] = 1)" ": T" REQUIRES ltlsynt)
+# under a temporal operator - is refused
+add_repl_test(ctl_star-sat_complement_under_G_refused
+	"fragment ctl_star. sat G (-(F i1[t] = 1))"
+	"allowed only at the top level of a specification" NO_FAIL_REGEX)
+# and so is an update that holds it: an update is a value of type tau
+add_multiline_repl_test(ctl_star-complement_in_an_update_refused
+	"allowed only at the top level of a specification"
 	STDIN "run 3 steps always (u[t] = i1[t] && o1[t]:sbf = 0).\\nF.\\n-(always o1[t]:sbf = 0).\\nF.\\nq\\nq\\n"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|below 0|Updated specification")
+	FAIL_REGEX "Updated specification")
 add_repl_test(ctl_star-sat_always_A_output
 	"fragment ctl_star. sat always (A (o1[t] = 1))" ": T")
 # unsound placements are refused with a diagnostic, not answered
@@ -188,6 +189,12 @@ foreach(_cmd valid sat realizable)
 		"${_no_spot_error}"
 		FAIL_REGEX "%[0-9]+: [TF]|synthesis backend failed|could not be decided|no verdict is given|UNKNOWN|Aborted|core dumped")
 endforeach()
+# `normalize` leaves a constant of type tau whose zero test needs the game
+# undecided, and says what is missing, in place of an answer with no reason.
+add_raw_repl_test(normalize-no_spot_says_why_a_constant_stays
+	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"set charvar off. normalize { { sometimes ((o1[t-2] != 0 && [t < 2]) || (o3[t] = o3[1] && i1[t] = o3[t-1]) || (o4[1] = 0 && [t >= 3])) }:tau } = 1\""
+	"${_no_spot_error}"
+	FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN|Aborted|core dumped")
 # The decisions that `valid` asks give their error once, and it is the last
 # line: no decision adds a line of its own after it. What may follow is only
 # the timings and counts of the report: a name, a colon and a value at the

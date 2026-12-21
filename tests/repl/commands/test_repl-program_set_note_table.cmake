@@ -6,12 +6,14 @@
 # of programs, F an empty one. A set is written as braces around a tau
 # constant, `{ {S}:tau }`, with the operators of sets outside the braces.
 #
-# The note's interface has one input. An expression none of whose literals
-# reads an input is decided as the plain combination of its literals (see
-# the README, "Program-level combination of specifications"), so a row with
-# no input is written a second time beside `_reads_i1`, a set over i1 and a
-# second output o2 that every program with o2 = 0 is in: there the row is
-# decided over programs that read i1, as in the note.
+# The note's interface has one input. The programs of a set read the
+# declared inputs; an expression none of whose literals reads an input,
+# with no input declared, is decided as the plain combination of its
+# literals (see the README, "Program-level combination of specifications"),
+# so a row with no input is written a second time beside `_reads_i1`, a set
+# over i1 and a second output o2 that every program with o2 = 0 is in:
+# there the row is decided over programs that read i1, as in the note. T9
+# is also asked with i1 declared.
 #
 # Every case passes on devel a67e8080a: they are conformance controls of the
 # note's table, not regressions of a fix. Each verdict is matched as the
@@ -56,6 +58,22 @@ note_verdict(T8_distinct_values_of_one_type
 # its literals, F; the note's T holds over programs that read i1
 note_verdict(T9_first_output_varies_with_first_input_reading_i1
 	"{ { ${_y0} = 1 }:tau }' & { { ${_y0} != 1 }:tau }' & ${_reads_i1}" T)
+# The interface is the declared streams: with i1 declared the programs read
+# it, though no literal does, and T9 as written is T, as in the note; with
+# no input declared each program has one trace and it is F. The same with
+# the semantic operators.
+add_repl_test(program_set_note-T9_with_i1_declared
+	"i1 : sbf := in console. realizable { { ${_y0} = 1 }:tau }' & { { ${_y0} != 1 }:tau }'"
+	"%[0-9]+: T\n" NO_TRACE REQUIRES ltlsynt sbf)
+add_repl_test(program_set_note-T9_with_no_input_declared
+	"realizable { { ${_y0} = 1 }:tau }' & { { ${_y0} != 1 }:tau }'"
+	"%1: F\n" NO_TRACE REQUIRES ltlsynt sbf)
+add_repl_test(program_set_note-T9_semantic_with_i1_declared
+	"i1 : sbf := in console. realizable -(${_y0} = 1) &&& -(${_y0} != 1)"
+	"%[0-9]+: T\n" NO_TRACE REQUIRES ltlsynt sbf)
+add_repl_test(program_set_note-T9_semantic_with_no_input_declared
+	"realizable -(${_y0} = 1) &&& -(${_y0} != 1)"
+	"%1: F\n" NO_TRACE REQUIRES ltlsynt sbf)
 # A fixed step beside a temporal operator is written under one
 note_verdict(T10_zero_input_cannot_have_two_outputs
 	"{ { (G(${_x} = 0)) -> (always ${_y0} != 1) }:tau }' & { { (G(${_x} = 0)) -> (always ${_y0} = 1) }:tau }'" F)

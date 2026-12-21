@@ -136,6 +136,7 @@ TEST_SUITE("Tau_splitter_upper_tests") {
 // algebra (qlt) must imply the formula: `x != c` has no `g != 0` form, and
 // turning it into `x >= c` admitted x = c, which the formula excludes.
 TEST_SUITE("Tau_splitter_qlt_inequality") {
+#ifdef TAU_PACK_HAS_BA_QLT
 	TEST_CASE("the splitter of a qlt inequality implies it") {
 		auto [fm, s] = get_nso_rr_tau_splitter(
 			"x:qlt != {5}:qlt.", splitter_type::upper, true);
@@ -143,6 +144,7 @@ TEST_SUITE("Tau_splitter_qlt_inequality") {
 		REQUIRE( s != nullptr );
 		CHECK( is_nso_impl<node_t>(s, fm).value() );
 	}
+#endif // TAU_PACK_HAS_BA_QLT
 
 	// Control: an inequality of a Boolean algebra still splits.
 	TEST_CASE("the splitter of a Boolean inequality implies it") {

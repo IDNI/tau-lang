@@ -254,6 +254,7 @@ if(BUILD_TESTING)
 			COMMAND ${TAU_PYTHON_EMULATOR} ${Python_EXECUTABLE} "${test_script}")
 		set_tests_properties("binding-python-${test_stem}" PROPERTIES
 			ENVIRONMENT "${_tau_python_test_env}"
+			FAIL_REGULAR_EXPRESSION "nanobind: leaked"
 			SKIP_RETURN_CODE 77)
 	endforeach()
 

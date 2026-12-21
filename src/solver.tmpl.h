@@ -1515,47 +1515,80 @@ result<void> ledger_commit_witness(fresh_element_ledger& ledger, tref value,
 
 // Whether two elements of the tau algebra meet, decided without building
 // their intersection, for elements that are 0, 1, or a constant whose
-// formula (no recurrence relations, no term) is a Boolean combination of
-// atoms `c = 0` and `c != 0` over uninterpreted constants c. Each constant
-// is free and each type has a nonzero element, so the atoms of distinct
-// constants are independent and a formula is 0 exactly when it is
-// unsatisfiable as a proposition over them: a BDD over the atoms decides
-// it. Any other element, a constant name met with two types, or a full
-// table leaves the decision to the caller (nullopt). The atoms are
-// numbered as met, so the table depends on the operands alone.
+// formula is a Boolean combination of atoms `c = 0` and `c != 0` over
+// uninterpreted constants or fresh output splitters at the current step.
+// A non-nested G or F may enclose a propositional formula. One step
+// for the initial valuation and one per temporal subformula suffice.
+// From a model keep the initial step, a witness for each true F and a
+// counterexample for each false G. This preserves every temporal truth
+// value. Conversely repeat the last step forever (or stop there for a
+// finite trace). Only the splitters vary between steps. Other formulas,
+// inconsistent types or an exhausted table use the ordinary intersection.
 template <NodeType node>
 struct overlap_bdd {
 	using tau = tree<node>;
 	using id = data_bdd::id;
 	data_bdd bdd{ size_t{1} << 16 };
 	bool off = false;
-	std::unordered_map<tref, std::optional<id>> elements, formulas;
-	std::unordered_map<tref, uint32_t> atoms;     // the constant's bf
-	std::unordered_map<tref, tref> typed;         // name -> its bf
+	using memo = std::unordered_map<tref, std::optional<id>>;
+	struct step {
+		memo formulas;
+		std::unordered_map<tref, uint32_t> atoms;
+	};
+	std::vector<step> steps{1};
+	memo outer;
+	std::unordered_map<tref, size_t> counts;
+	std::unordered_map<tref, tref> typed;
+	uint32_t next_var = 0;
 
-	// the BDD variable of the constant `c` (a bf), or nullopt
-	std::optional<id> atom(tref c) {
+	std::optional<id> atom(tref c, size_t at) {
+		c = tau::trim_right_sibling(c);
 		const auto& n = tau::get(c);
-		if (!n.is(tau::bf) || !n.child_is(tau::variable)
-			|| !n[0].child_is(tau::uconst_name)) return std::nullopt;
+		if (!n.is(tau::bf) || !n.child_is(tau::variable)) return std::nullopt;
 		tref name = n[0].first();
+		if (n[0].child_is(tau::uconst_name)) at = 0;
+		else {
+			if (!n.is_output_variable() || !is_tau_type<node>(n[0].get_ba_type()))
+				return std::nullopt;
+			const auto& io = tau::get(name);
+			if (io.children_size() != 2 || !io[1].child_is(tau::variable)
+				|| get_var_name<node>(io[1].first()) != "t") return std::nullopt;
+			const auto& stream = get_var_name<node>(name);
+			if (!stream.starts_with("o__split") || stream.size() == 8
+				|| stream.find_first_not_of("0123456789", 8) != std::string::npos)
+				return std::nullopt;
+		}
+		// The bf wrapper can be untyped while the variable is typed.
+		c = tau::trim_right_sibling(n.first());
 		if (auto [it, added] = typed.try_emplace(name, c);
 			!added && it->second != c) return std::nullopt;
-		auto [it, added] = atoms.try_emplace(c, (uint32_t)atoms.size());
+		auto [it, added] = steps[at].atoms.try_emplace(c, next_var);
+		if (added) ++next_var;
 		return bdd.var(it->second);
 	}
 
-	std::optional<id> formula(tref w) {
+	std::optional<id> formula(tref w, size_t at = 0, bool inside = false) {
+		auto& formulas = inside ? steps[at].formulas : outer;
 		if (auto it = formulas.find(w); it != formulas.end())
 			return it->second;
 		std::optional<id> r;
 		const auto& n = tau::get(w);
 		auto sub = [&](size_t i) {
-			return formula(i ? n[0].second() : n[0].first()); };
+			return formula(i ? n[0].second() : n[0].first(), at, inside); };
 		if (!n.is(tau::wff) || !n.has_child()) r = std::nullopt;
 		else if (n.child_is(tau::wff_t)) r = data_bdd::T;
 		else if (n.child_is(tau::wff_f)) r = data_bdd::F;
-		else if (n.child_is(tau::wff_neg)) {
+		else if (!inside && (n.child_is(tau::wff_always)
+			|| n.child_is(tau::wff_sometimes)))
+		{
+			const bool all = n.child_is(tau::wff_always);
+			r = all ? data_bdd::T : data_bdd::F;
+			for (size_t i = 0; i < steps.size(); ++i) {
+				auto x = formula(n[0].first(), i, true);
+				if (!x || bdd.full) return std::nullopt;
+				r = all ? bdd.conj(*r, *x) : bdd.disj(*r, *x);
+			}
+		} else if (n.child_is(tau::wff_neg)) {
 			if (auto x = sub(0)) r = bdd.neg(*x);
 		} else if (n.child_is(tau::wff_and) || n.child_is(tau::wff_or)
 			|| n.child_is(tau::wff_xor) || n.child_is(tau::wff_imply)
@@ -1574,43 +1607,57 @@ struct overlap_bdd {
 			tref lhs = n[0].first(), rhs = n[0].second();
 			if (tau::get(lhs).equals_0()) std::swap(lhs, rhs);
 			if (tau::get(rhs).equals_0())
-				if (auto x = atom(lhs))
+				if (auto x = atom(lhs, at))
 					r = n.child_is(tau::bf_eq) ? bdd.neg(*x) : *x;
 		}
 		formulas.emplace(w, r);
 		return r;
 	}
 
-	std::optional<id> element(tref t) {
-		if (auto it = elements.find(t); it != elements.end())
-			return it->second;
-		std::optional<id> r;
+	tref main_of(tref t) {
 		const auto& n = tau::get(t);
-		if (n.equals_0()) r = data_bdd::F;
-		else if (n.equals_1()) r = data_bdd::T;
-		else if (n.is(tau::bf) && n.has_child() && n[0].is_ba_constant()
+		if (n.equals_0()) return tau::_F();
+		if (n.equals_1()) return tau::_T();
+		if (n.is(tau::bf) && n.has_child() && n[0].is_ba_constant()
 			&& is_tau_type<node>(n[0].get_ba_type()))
 		{
 			tref main = nullptr;
 			std::visit([&](const auto& c) {
 				using C = std::decay_t<decltype(c)>;
 				if constexpr (is_tau_ba_v<C>)
-					if (c.nso_rr.rec_relations.empty() && !c.term
-						&& c.nso_rr.main)
+					if (c.nso_rr.rec_relations.empty() && c.nso_rr.main
+						&& (!c.term || !c.is_program_set()))
 						main = c.nso_rr.main->get();
 			}, n[0].get_ba_constant());
-			if (main) r = formula(main);
+			return main;
 		}
-		elements.emplace(t, r);
-		return r;
+		return nullptr;
+	}
+
+	size_t temporal_count(tref w) {
+		auto [it, added] = counts.try_emplace(w, 0);
+		if (added) it->second = tau::get(w).select_all([](tref n) {
+			const auto& t = tau::get(n);
+			return t.is(tau::wff_always) || t.is(tau::wff_sometimes);
+		}).size();
+		return it->second;
 	}
 
 	// Whether a & b is 0, or nullopt when not decided here.
 	std::optional<bool> meet_is_zero(tref a, tref b) {
 		if (off) return std::nullopt;
-		auto x = element(a);
+		tref left = main_of(a), right = main_of(b);
+		if (!left || !right) return std::nullopt;
+		const size_t needed = 1 + temporal_count(left) + temporal_count(right);
+		// Bound the fast path's work even on a large shared formula.
+		if (needed > 64) return std::nullopt;
+		if (steps.size() < needed) {
+			steps.resize(needed);
+			outer.clear();
+		}
+		auto x = formula(left);
 		if (!x) return std::nullopt;
-		auto y = element(b);
+		auto y = formula(right);
 		if (!y) return std::nullopt;
 		const id z = bdd.conj(*x, *y);
 		if (bdd.full) return off = true, std::nullopt;

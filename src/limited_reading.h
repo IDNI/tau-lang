@@ -64,6 +64,18 @@ public:
 		// which know which of the two readings asks for it
 		setg(nullptr, nullptr, nullptr);
 	}
+	/// Apply the same input boundaries as a parse from memory. The SDK's
+	/// stream reader has no length cap and recognizes only one sentinel.
+	/// End the buffer at the first boundary, then use real EOF for all
+	/// endings, including a cut by the deadline or a missing delimiter.
+	void bound_input(size_t length, int_type delimiter) {
+		if (length && length < static_cast<size_t>(end_))
+			end_ = static_cast<off_type>(length);
+		if (!traits_type::eq_int_type(delimiter, traits_type::eof()))
+			if (const char* p = traits_type::find(text_,
+				static_cast<size_t>(end_), traits_type::to_char_type(delimiter)))
+				end_ = static_cast<off_type>(p - text_);
+	}
 	/// Whether the text was cut short.
 	bool stopped() const { return stopped_; }
 
@@ -149,6 +161,9 @@ public:
 	auto parse(Parser& parser, typename Parser::parse_options opts) {
 		if (!stream_) return parser.parse(text_.c_str(), text_.size(),
 			opts);
+		buf_->bound_input(opts.max_length, opts.eof);
+		opts.max_length = 0;
+		opts.eof = std::char_traits<char>::eof();
 		return parser.parse(*stream_, opts);
 	}
 	/// Whether the parse stopped reading before the end of the text.
@@ -183,13 +198,27 @@ inline std::function<bool()> deadline_due(
 /// Convert and type the parsed REPL line under the deadline that began
 /// before parsing. A limit here rejects the whole line, just as a limit
 /// during parsing does. The caller restores the session on either error.
+/// With no deadline nothing bounds the line, but one that needs more memory
+/// than there is (require_memory, a failed allocation) is rejected the same
+/// way, and does not end tau.
 template <typename F>
 std::invoke_result_t<F> within_reading_deadline(
 	std::optional<limits_state::clock::time_point> deadline,
 	limit_kind& stopped, F&& f)
 {
 	stopped = limit_kind::none;
-	if (!deadline && !limits().depth) return f();
+	if (!deadline && !limits().depth) {
+		try { return f(); }
+		catch (const limit_reached& e) { stopped = e.kind; }
+		catch (const std::bad_alloc&) { stopped = limit_kind::memory; }
+		catch (...) {
+			if (!handling_sat_solver_out_of_memory()) throw;
+			stopped = limit_kind::memory;
+		}
+		// no command is open for the limit to stay reached in
+		limits().reached = limit_kind::none;
+		return limit_result<std::invoke_result_t<F>>(stopped);
+	}
 	limits_scope reading(deadline.value_or(limits_state::clock::time_point::max()));
 	auto result = within_limits([&] {
 		check_limits();

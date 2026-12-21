@@ -37,6 +37,14 @@ struct spawn_options {
 	/// A caller with a bound in milliseconds sets it, so the child is not
 	/// left running up to a second past its bound.
 	int64_t timeout_ms = 0;
+	/// Let the child's stack grow to its hard limit, not to the default
+	/// soft one, where the platform has one (not on Windows). A tool that
+	/// recurses on the formula it reads needs it for a formula nested as
+	/// deep as a delay is long, an `X` per step: with the default it dies on
+	/// its stack before a limit of the command can stop it. The hard limit is
+	/// unbounded on Linux, and 64 MiB on macOS, enough for `ltlsynt` at a
+	/// delay of 100000 steps but not of a million.
+	bool deep_stack = false;
 };
 
 /// Spawn `argv` directly (no shell), capture its stdout, and decide the

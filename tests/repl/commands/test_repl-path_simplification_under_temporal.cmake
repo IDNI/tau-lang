@@ -100,37 +100,30 @@ add_repl_test(path_simplification_under_temporal-variable_simplified_under_event
 
 #
 # A path quantifier (`A`, `E`) reads its operand on the other paths from the
-# current state, and a semantic negation (`-`) reads it in its own game,
-# started fresh. A stream value of the current path is no fact there, one at
-# a fixed step included: before step 1 the paths still differ in `i1[1]`, and
-# `- φ` is the same statement wherever it sits. What reads no stream, a
-# variable, has one value on every path and is still replaced below `A` and
-# `E`; the game below `-` chooses its variables anew, so nothing is replaced
-# there. The cases enter the CTL* fragment first.
+# current state. A stream value of the current path is no fact there, one at
+# a fixed step included: before step 1 the paths still differ in `i1[1]`.
+# What reads no stream, a variable, has one value on every path and is still
+# replaced below `A` and `E`. The cases enter the CTL* fragment first.
 #
 
-# `o1[0] != 0` is realizable, so `-(o1[0] != 0)` is F and so is the formula.
-# The quantifier sends the body through the path simplification of
-# anti-prenexing, which replaced `o1[0] = 0` by T below `-` as well: the
-# operand became F, `-F` is T, and qelim answered `always o1[0]:sbf = 0`,
-# which is satisfiable.
-add_repl_test(path_simplification_under_temporal-semantic_negation_sat
-	"fragment ctl_star. sat G(ex x:sbf (o1[0]:sbf = 0 && (o1[0]:sbf != 0 || -(o1[0]:sbf != 0)) && x = 0))"
-	"%1: F[\r\n]" NO_TRACE FAIL_REGEX "%1: T" "Error" REQUIRES ltlsynt)
-add_repl_test(path_simplification_under_temporal-semantic_negation_qelim_keeps_operand
-	"fragment ctl_star. qelim G(ex x:sbf (o1[0]:sbf = 0 && (o1[0]:sbf != 0 || -(o1[0]:sbf != 0)) && x = 0))"
-	"%1: always \\(o1\\[0\\]:sbf = 0 && -\\(o1\\[0\\]:sbf != 0\\)\\)[\r\n]"
-	NO_TRACE FAIL_REGEX "%1: always o1\\[0\\]:sbf = 0[\r\n]" "Error")
-add_repl_test(path_simplification_under_temporal-semantic_negation_qelim_stays_unsat
-	"fragment ctl_star. qelim G(ex x:sbf (o1[0]:sbf = 0 && (o1[0]:sbf != 0 || -(o1[0]:sbf != 0)) && x = 0)). sat %"
-	"%2: F[\r\n]" NO_TRACE FAIL_REGEX "%2: T" "Error" REQUIRES ltlsynt)
-# The same with a variable: `x != 0` is realizable, whatever x is outside.
-add_repl_test(path_simplification_under_temporal-semantic_negation_variable_sat
-	"fragment ctl_star. sat G(ex y:sbf (x:sbf = 0 && (x:sbf != 0 || -(x:sbf != 0)) && y = 0))"
-	"%1: F[\r\n]" NO_TRACE FAIL_REGEX "%1: T" "Error" REQUIRES ltlsynt)
-add_repl_test(path_simplification_under_temporal-semantic_negation_variable_qelim_stays_unsat
-	"fragment ctl_star. qelim G(ex y:sbf (x:sbf = 0 && (x:sbf != 0 || -(x:sbf != 0)) && y = 0)). sat %"
-	"%2: F[\r\n]" NO_TRACE FAIL_REGEX "%2: T" "Error" REQUIRES ltlsynt)
+# These formulas held the old semantic negation `-` (a negated
+# realizability verdict) under ex and G, where path simplification once
+# rewrote below it. `-` is now the complement of a set of programs, allowed
+# only at the top level of a specification (test_repl-semantic_operators),
+# so each formula is refused before any simplification.
+foreach(_case
+	"sat_|sat G(ex x:sbf (o1[0]:sbf = 0 && (o1[0]:sbf != 0 || -(o1[0]:sbf != 0)) && x = 0))"
+	"qelim_|qelim G(ex x:sbf (o1[0]:sbf = 0 && (o1[0]:sbf != 0 || -(o1[0]:sbf != 0)) && x = 0))"
+	"variable_sat_|sat G(ex y:sbf (x:sbf = 0 && (x:sbf != 0 || -(x:sbf != 0)) && y = 0))"
+	"variable_qelim_|qelim G(ex y:sbf (x:sbf = 0 && (x:sbf != 0 || -(x:sbf != 0)) && y = 0))")
+	string(FIND "${_case}" "|" _bar)
+	string(SUBSTRING "${_case}" 0 ${_bar} _name)
+	math(EXPR _from "${_bar} + 1")
+	string(SUBSTRING "${_case}" ${_from} -1 _cmd)
+	add_repl_test(path_simplification_under_temporal-semantic_complement_${_name}refused
+		"fragment ctl_star. ${_cmd}"
+		"allowed only at the top level of a specification" NO_TRACE NO_FAIL_REGEX)
+endforeach()
 
 # At step 0 a path with i1[1] = 0 has a sibling with i1[1] != 0, so the
 # first disjunct holds there, and the system wins at once. Replacing the

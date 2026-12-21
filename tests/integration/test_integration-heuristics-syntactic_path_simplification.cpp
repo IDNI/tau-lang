@@ -46,6 +46,14 @@ TEST_SUITE("syntactic_path_simplification_wff_comp") {
 // ── syntactic_path_simplification_simplify_wff ───────────────────────────────
 
 TEST_SUITE("syntactic_path_simplification_simplify_wff") {
+	TEST_CASE("simplifying a conjunction restores disabled hooks") {
+		tref fm = get_nso_rr("x = 0 && y = 0.").value().main->get();
+		use_hooks_guard<node_t> hooks_off(false);
+		tref res = syntactic_path_simplification_simplify_wff<node_t>(fm);
+		CHECK_FALSE(tau::use_hooks);
+		CHECK(tau::get(res).select_all(is<node_t, tau::wff_and>).size() == 1);
+	}
+
 
 	TEST_CASE("pure atom returned unchanged") {
 		tref fm  = get_nso_rr("x = 0.").value().main->get();
@@ -89,6 +97,14 @@ TEST_SUITE("syntactic_path_simplification_simplify_wff") {
 // ── syntactic_path_simplification_simplify_bf ────────────────────────────────
 
 TEST_SUITE("syntactic_path_simplification_simplify_bf") {
+	TEST_CASE("simplifying a conjunction restores disabled hooks") {
+		tref fm = get_bf_nso_rr("", "x & y").value().main->get();
+		use_hooks_guard<node_t> hooks_off(false);
+		tref res = syntactic_path_simplification_simplify_bf<node_t>(fm);
+		CHECK_FALSE(tau::use_hooks);
+		CHECK(tau::get(res).select_all(is<node_t, tau::bf_and>).size() == 1);
+	}
+
 
 	TEST_CASE("0 returned unchanged") {
 		tref fm  = get_bf_nso_rr("", "0").value().main->get();

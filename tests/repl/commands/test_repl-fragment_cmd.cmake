@@ -8,7 +8,7 @@ include(add_repl_test)
 add_repl_test(fragment_cmd-ltl "fragment ltl" "fragment: ltl")
 add_repl_test(fragment_cmd-ctl_star "fragment ctl_star" "fragment: ctl_star")
 
-# AP2-2: in the default (ltl) fragment, CTL* operators (A/E/-) must be
+# AP2-2: in the default (ltl) fragment, CTL* operators (A/E) must be
 # rejected with the gate's diagnostic instead of being forwarded to the LTL
 # pipeline.  This case needs NO_FAIL_REGEX because the diagnostic contains
 # "Error". Matching the gate message distinguishes the rejection from any

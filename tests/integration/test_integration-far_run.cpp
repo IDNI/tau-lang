@@ -203,6 +203,57 @@ std::vector<std::string> run_with_update(const char* spec, size_t before,
 
 TEST_SUITE("far fixed steps: the run side") {
 
+	TEST_CASE("the interpreter keeps the walk across long gaps") {
+		run_hooks h(continuation_schedule_setting::automatic);
+		io_context<node_t> ctx;
+		auto built = interpreter<node_t>::make_interpreter(spec_or_fail(
+			"always (o1[t]:bv[1] = o1[t-1]:bv[1]' && "
+			"o1[50000]:bv[1] = 0 && o1[100001]:bv[1] = 1)."), ctx);
+		REQUIRE(built.has_value());
+		auto& i = built.value();
+		REQUIRE(i.ubt_ctn.size() == 1);
+		REQUIRE(i.ubt_ctn.front().size() == 1);
+		// The stored part has the two pins, the relative body and
+		// the last instance. No step in the middle is materialized.
+		CHECK(io_vars_of(i.ubt_ctn[0][0]->get()).size() <= 6);
+		for (int pass = 0; pass < 2; ++pass) {
+			if (pass) REQUIRE(i.reset().has_value());
+			for (int k = 0; k < 3; ++k) {
+				auto step = i.step();
+				REQUIRE(step.has_value());
+				REQUIRE(step.value().first.has_value());
+				const auto& values = *step.value().first;
+				REQUIRE(values.size() == 1);
+				CHECK(tau::get(values.begin()->second).to_str()
+					== std::to_string(k % 2));
+			}
+		}
+		CHECK(continuation_run_demoted == 0);
+		CHECK(continuation_run_served >= 6);
+	}
+
+	TEST_CASE("reset restores the full prefix after a failed fallback") {
+		run_hooks h(continuation_schedule_setting::force, 1, true);
+		io_context<node_t> ctx;
+		auto built = interpreter<node_t>::make_interpreter(spec_or_fail(
+			"always (o1[t]:bv[1] = o1[t-1]:bv[1] && "
+			"o1[8]:bv[1] = 1)."), ctx);
+		REQUIRE(built.has_value());
+		auto& i = built.value();
+		REQUIRE(i.step().has_value());
+		REQUIRE_FALSE(i.step().has_value());
+		REQUIRE(continuation_run_demote_failed == 1);
+		REQUIRE(i.reset().has_value());
+		for (int k = 0; k < 11; ++k) {
+			auto step = i.step();
+			REQUIRE(step.has_value());
+			REQUIRE(step.value().first.has_value());
+			const auto& values = *step.value().first;
+			REQUIRE(values.size() == 1);
+			CHECK(tau::get(values.begin()->second).to_str() == "1");
+		}
+	}
+
 	// o1 is constant and 1 at 40: the executable of the run side is the
 	// step-by-step one at every step, and the formula a warm-up step asks
 	// has the same solutions as the executable at that step, given the
@@ -224,6 +275,11 @@ TEST_SUITE("far fixed steps: the run side") {
 		REQUIRE( fb.executable != nullptr );
 		REQUIRE( fb.run != nullptr );
 		CHECK( continuation_run_engaged == 1 );
+		auto compact = build_far_run_with_walk<node_t>(aw, 0, 0, true);
+		REQUIRE(compact.run != nullptr);
+		REQUIRE(compact.executable != nullptr);
+		const tref expanded = tau::build_wff_and(compact.executable,
+			compact.run->omitted_prefix());
 		const far_run<node_t>& run = *fb.run;
 		CHECK( run.s == 1 );
 		CHECK( run.P == 41 );
@@ -237,6 +293,10 @@ TEST_SUITE("far fixed steps: the run side") {
 			REQUIRE( xr.has_value() );
 			REQUIRE( xh.has_value() );
 			CHECK( equivalent(xr.value(), xh.value()) );
+			auto restored = fm_at_time_point<node_t>(expanded,
+				io_vars_of(expanded), t);
+			REQUIRE(restored.has_value());
+			CHECK(equivalent(restored.value(), xr.value()));
 		}
 		for (int_t t = 0; t <= run.P + 2; ++t) {
 			CAPTURE(t);

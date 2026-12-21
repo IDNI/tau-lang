@@ -238,7 +238,8 @@ result<bool> validate_rr_case_types(const rr<node>& defs) {
 // families of @p rules.
 template <NodeType node>
 result<bool> validate_rr_call_types_in(const rewriter::rules& rules,
-	const std::vector<std::pair<tref, const rewriter::rule*>>& roots)
+	const std::vector<std::pair<tref, const rewriter::rule*>>& roots,
+	const subtree_set<node>* deferred = nullptr)
 {
 	result<bool> r;
 	using tau = tree<node>;
@@ -303,6 +304,16 @@ result<bool> validate_rr_call_types_in(const rewriter::rules& rules,
 			if (args.size() != fs.types.size()) continue;
 			for (size_t i = 0; i < args.size(); ++i)
 				if (norm(args[i]) != norm(fs.types[i])) {
+					// The API specializes an untyped formal when it sees
+					// the actual arguments. Only a direct use of that
+					// formal can defer this check until specialization.
+					if (deferred && !args[i]) {
+						using tt = typename tau::traverser;
+						tref as = tt(call) | tau::ref_args | tt::ref;
+						const auto& a = tau::get(as)[i];
+						if (a.has_child() && a[0].has_child()
+							&& deferred->contains(a[0].first())) continue;
+					}
 					std::string where = caller
 						? "the definition " + truncate_for_message(
 							definition(caller->first->get(),
@@ -424,7 +435,7 @@ std::pair<tref, tref> definition_with_non_parameter_head(tref root) {
 // that failed.
 template <NodeType node>
 result<bool> validate_new_definition(const rewriter::rules& registered,
-	tref head, tref body)
+	tref head, tref body, bool specialize_parameters = false)
 {
 	result<bool> r;
 	using tau = tree<node>;
@@ -464,8 +475,37 @@ result<bool> validate_new_definition(const rewriter::rules& registered,
 		}
 	}
 	rules.push_back(rule);
-	TAU_TRY(bool call_ok,
-		validate_rr_call_types_in<node>(rules, { { body, &rule } }));
+	subtree_set<node> deferred;
+	if (specialize_parameters) {
+		using tt = typename tau::traverser;
+		if (tref h = unwrap_to_ref<node>(head))
+			for (tref a : (tt(h) | tau::ref_args || tau::ref_arg).values()) {
+				const auto& arg = tau::get(a);
+				if (arg.has_child() && arg[0].child_is(tau::variable)
+					&& arg[0][0].child_is(tau::var_name)
+					&& !get_effective_ba_type<node>(arg[0].first()))
+					deferred.insert(arg[0].first());
+			}
+	}
+	// The check reads only the families a call in the body names: it
+	// finds a call's family by its signature, or by its name and argument
+	// count. The rules of other names are left out, so a definition costs
+	// the calls in its body, not a pass over every registered rule's types.
+	std::set<std::pair<size_t, size_t>> called;
+	for (tref call : tau::get(body).select_all(is<node, tau::ref>)) {
+		const rr_sig sig = get_rr_sig<node>(call);
+		called.emplace(sig.name, sig.arg_arity);
+	}
+	rewriter::rules read;
+	if (!called.empty())
+		for (const auto& other : rules)
+			if (tref h = unwrap_to_ref<node>(other.first->get()); h) {
+				const rr_sig sig = get_rr_sig<node>(h);
+				if (called.contains({ sig.name, sig.arg_arity }))
+					read.push_back(other);
+			}
+	TAU_TRY(bool call_ok, validate_rr_call_types_in<node>(read,
+		{ { body, &rule } }, deferred.empty() ? nullptr : &deferred));
 	(void)call_ok;
 	return r.with_value(true);
 }
@@ -2157,16 +2197,23 @@ static tref untyped_head(tref head, untyped_heads<node>& untyped) {
 // and the names of its parameters, as definitions::add and the REPL's
 // definition command (def_rr_cmd) find the definition a new one replaces:
 // the heads untyped (each once, kept in @p untyped), then compared
-// (same_definition_head). rules.size() when there is none.
+// (same_definition_head). rules.size() when there is none. Heads of
+// another definition_head_hash are different heads, so only the heads of
+// the hash of @p head are untyped and compared.
 template <NodeType node>
 static size_t definition_of_head(const rewriter::rules& rules, tref head,
 	untyped_heads<node>& untyped)
 {
-	const tref key = untyped_head<node>(head, untyped);
-	for (size_t i = 0; i < rules.size(); ++i)
+	const size_t hash = definition_head_hash<node>(head);
+	tref key = nullptr;
+	for (size_t i = 0; i < rules.size(); ++i) {
+		const tref other = rules[i].first->get();
+		if (definition_head_hash<node>(other) != hash) continue;
+		if (!key) key = untyped_head<node>(head, untyped);
 		if (same_definition_head<node>(
-			untyped_head<node>(rules[i].first->get(), untyped), key))
+			untyped_head<node>(other, untyped), key))
 				return i;
+	}
 	return rules.size();
 }
 
@@ -2565,7 +2612,8 @@ static result<bool> missing_temp_quants_written_out(tref fm) {
 		fm = post_order<node>(fm).apply_unique(scope_of, visit);
 	}
 	// All parts of the formula have to be under a temporal quantifier
-	trefs fms = tau::get(fm).select_top(is<node, tau::wff>);
+	const trefs fms = tau::get(fm).select_top(
+		is<node>({ tau::wff, tau::rec_relation }));
 	if (fms.empty()) return r.with_value(false);
 	auto atom = [](tref n) {
 		const tau& n_t = tau::get(n);
@@ -2586,18 +2634,21 @@ static result<bool> missing_temp_quants_written_out(tref fm) {
 	// alone, or as a conjunct, where `always` is written around it
 	// (always_of_bare_conjuncts) without changing its meaning. A part that
 	// reads a stream at a relative step, a time constraint, a call, a
-	// capture or a variable other than a stream or an uninterpreted
-	// constant still needs one; a bare t is refused as too open before.
-	auto fixed = [](tref n) {
+	// capture or a free variable still needs one. In a definition,
+	// the head parameters stand for the arguments checked at each call.
+	// A call can introduce a relative read even into a fixed comparison.
+	subtree_set<node> parameters;
+	auto fixed = [&parameters](tref n) {
 		if (reads_stream_at_relative_time<node>(n)) return false;
-		return !tau::get(n).find_top([](tref m) {
+		return !tau::get(n).find_top([&parameters](tref m) {
 			const tau& m_t = tau::get(m);
 			return is_temporal_quantifier<node>(m)
 				|| m_t.is(tau::constraint) || m_t.is(tau::ref)
-				|| m_t.is(tau::capture)
+				|| m_t.is(tau::capture) || is_functional_quantifier<node>(m)
 				|| (m_t.is(tau::variable)
 					&& !m_t.child_is(tau::io_var)
-					&& !m_t.child_is(tau::uconst_name));
+					&& !m_t.child_is(tau::uconst_name)
+					&& !parameters.contains(m));
 		});
 	};
 	// asked of atoms only, so that each part is read once
@@ -2605,6 +2656,22 @@ static result<bool> missing_temp_quants_written_out(tref fm) {
 		return is_temporal_quantifier<node>(n) || (atom(n) && fixed(n));
 	};
 	for (tref f : fms) {
+		// Keep the parameters local to this body. A different definition
+		// or the main formula can share the very same comparison.
+		parameters.clear();
+		if (tau::get(f).is(tau::rec_relation)) {
+			using tt = typename tau::traverser;
+			const tref head = unwrap_to_ref<node>(tau::get(f).first());
+			f = tau::get(f).second();
+			if (!f || !tau::get(f).is(tau::wff)) continue;
+			if (head) for (tref a : (tt(head) | tau::ref_args
+				|| tau::ref_arg).values()) {
+				const auto& arg = tau::get(a);
+				if (arg.has_child() && arg[0].child_is(tau::variable)
+					&& arg[0][0].child_is(tau::var_name))
+					parameters.insert(arg[0].first());
+			}
+		}
 		// Without a future operator each conjunct holds at every step, so
 		// one with no temporal operator needs no scope of its own.
 		const bool invariant = !tau::get(f).find_top(
@@ -4396,7 +4463,7 @@ static result<tref> shift_forward_references_of_wff(tref fm,
 					|| t.child_is(tau::wff_semantic_neg); }))
 		{
 			refused = "a forward reference [t+k] in a constant of type "
-				"tau is not supported in a clause with A, E or -";
+				"tau is not supported in a clause with A or E";
 			return c;
 		}
 		if (tau::get(c).find_top(is<node, tau::ref>)) {

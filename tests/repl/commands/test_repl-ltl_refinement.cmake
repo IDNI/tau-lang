@@ -306,9 +306,11 @@ if(NOT WIN32)
 	# internal error, Tau contradicting itself (no UNKNOWN), and the report
 	# closes its self-check scope before it leaves; an input
 	# the strategy never reads is drawn, so a clause over it is checked too.
-	# The violated clause is named as the decision decides it, normalized
+	# The violated clause is named as the decision decides it, normalized.
+	# Its two atoms share the stream o1, so the abstraction is not exact
+	# and the run plays the (lying) data game, not an ltlsynt strategy.
 	add_raw_repl_test(ltl_refinement-self_check_catches_a_lying_game
-		"TAU_STUB_LTLSYNT=lying TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"realizable (G(o1[t]:bv[1] = 1)) && (F(o2[t]:bv[1] = 1))\""
+		"TAU_STUB_LTLSYNT=lying TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"realizable (G((o1[t]:bv[2] & {1}:bv[2]) = {1}:bv[2])) && (F((o1[t]:bv[2] & {2}:bv[2]) = {2}:bv[2]))\""
 		"Tau contradicts itself: [^\n]*violates the specification when run"
 		FAIL_REGEX "Assertion|Aborted|core dumped|%[0-9]+[^\n]*: T" REQUIRES ltlsynt bv)
 	add_raw_repl_test(ltl_refinement-self_check_draws_unread_inputs

@@ -98,15 +98,15 @@ bool same_definition_head(tref a, tref b) {
 namespace detail {
 
 template <NodeType node>
-size_t definition_head_hash_of(tref x) {
+uint64_t definition_head_hash_of(tref x) {
 	using tau = tree<node>;
 	const auto& n = tau::get(x);
 	// a variable or a capture can be renamed, and an uninterpreted
 	// constant is a variable: only its kind is kept
 	if (n.is(tau::variable)) return 1;
 	if (n.is(tau::capture)) return 2;
-	size_t h = (static_cast<size_t>(n.value.nt) << 1)
-		^ (static_cast<size_t>(n.value.data) * 0x9e3779b97f4a7c15ull);
+	uint64_t h = (static_cast<uint64_t>(n.value.nt) << 1)
+		^ (static_cast<uint64_t>(n.value.data) * 0x9e3779b97f4a7c15ull);
 	for (tref c : n.get_children()) {
 		// a type annotation is not part of the head
 		if (tau::get(c).is(tau::typed)) continue;
@@ -131,7 +131,8 @@ size_t definition_head_hash_of(tref x) {
 template <NodeType node>
 size_t definition_head_hash(tref head) {
 	head = definition_head_ref<node>(head);
-	return head ? detail::definition_head_hash_of<node>(head) : 0;
+	return head ? static_cast<size_t>(
+		detail::definition_head_hash_of<node>(head)) : 0;
 }
 
 /**
