@@ -86,6 +86,19 @@ set(TAU_SOURCES
 	"${CMAKE_CURRENT_BINARY_DIR}/version_license.cpp"
 )
 
+# The start-up check of the cvc5 library version (backends/cvc5/cvc5_version.h)
+# compares what the loaded library reports with the version of the headers this
+# build compiles against. Only this translation unit carries the version.
+if("cvc5" IN_LIST TAU_BA_REQUIRED_PACKAGES)
+	if(NOT cvc5_VERSION MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+")
+		message(FATAL_ERROR
+			"cannot read the cvc5 version: cvc5_VERSION is '${cvc5_VERSION}'")
+	endif()
+	list(APPEND TAU_SOURCES backends/cvc5/cvc5_version.cpp)
+	set_source_files_properties(backends/cvc5/cvc5_version.cpp PROPERTIES
+		COMPILE_DEFINITIONS "TAU_CVC5_BUILD_VERSION=\"${cvc5_VERSION}\"")
+endif()
+
 
 set(CLI_SOURCES
 	main.cpp
