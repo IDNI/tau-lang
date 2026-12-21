@@ -42,7 +42,7 @@
 // value when b is 0, so the atom holding them is false and its negation
 // true. The atom gets the conjunct `b != 0` for each divisor it holds,
 // placed by the enclosing formula node. A function cannot do arithmetic
-// under `overflow off` (a present limitation, owner, 2 December): it is a
+// under `overflow off` (a present limitation, 2 December): it is a
 // Boolean function of one type, typed as under `overflow on`; a predicate is
 // a formula, typed as any other.
 
@@ -963,7 +963,7 @@ struct off_typer {
 			return push_frame(std::move(it), other);
 		}
 		case tau::bf_shr: case tau::bf_shl: {
-			// owner, 2 December: a shift only by a constant for now
+			// decided 2 December: a shift only by a constant for now
 			it.kind = i_arith;
 			size_t a = nt == tau::bf_shl ? new_seg() : s;
 			return push_frame(std::move(it), a);

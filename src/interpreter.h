@@ -918,8 +918,8 @@ struct interpreter : live_registry<interpreter<node>> {
 	std::vector<std::pair<htref, htref>> inputs_as_written_;
 
 	/// @brief Choose a value for @p var, an uninterpreted constant an input
-	/// names before the run has chosen it, and keep it. The owner has not
-	/// ruled on this case; the value is 0 of its type, as for a constant
+	/// names before the run has chosen it, and keep it. This case is not
+	/// decided yet; the value is 0 of its type, as for a constant
 	/// a specification leaves free. The one place that choice is made.
 	result<bool> choose_constant_at_first_sight(tref var);
 

@@ -7684,7 +7684,7 @@ template <NodeType node>
 result<bool> interpreter<node>::choose_constant_at_first_sight(tref var) {
 	using tau = tree<node>;
 	result<bool> r;
-	// NOT RULED BY THE OWNER: a constant the run meets first in an input
+	// NOT DECIDED YET: a constant the run meets first in an input
 	// is chosen there, once, by choose_constant_values with no condition
 	// (its typed default), and kept. This is the one place that choice
 	// is made.
