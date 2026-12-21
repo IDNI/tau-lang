@@ -276,3 +276,17 @@ add_repl_test(adt-alias_on_constant_solve
 add_repl_test(adt-alias_on_constant_meets_its_target
 	"type byte = bv[8]. n {3}:byte = {3}:bv[8]"
 	": T")
+
+# A member of a tuple constant is a constant: one value, chosen before the
+# first input, printed as <:c>.a in the result (a Devel build's tree dump
+# names its node :c.a).
+foreach(_cmd sat realizable)
+	add_repl_test(adt-tuple_constant_before_input_${_cmd}
+		"type Pair={a:sbf,b:sbf}. ${_cmd} G(o1[t]:sbf = <:c>.a:Pair) && (G(i1[0]:sbf = 0 && o1[0]:sbf = 0) || G(i1[0]:sbf != 0 && o1[0]:sbf != 0))"
+		"%1: F[\r\n]" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%[0-9]+: T|UNKNOWN"
+		REQUIRES ltlsynt sbf)
+endforeach()
+add_repl_test(adt-tuple_constant_member_spelling
+	"type Pair={a:sbf,b:sbf}. n G(o1[t]:sbf = <:c>.a:Pair)"
+	"%1: [^\r\n]*<:c>[.]a:sbf" NO_TRACE
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%[0-9]+: [^\r\n]*<:c[.]a>")

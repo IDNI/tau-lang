@@ -106,3 +106,20 @@ ltl_semantics_pair(lookback_eventuality_system_witness
 	"realizable F(o1[t-1]:bv[1] = 1)" T T)
 ltl_semantics_pair(lookback_disjunction_with_always
 	"realizable (F(i1[t-1]:bv[1] = 1)) || (G(o1[t-1]:bv[1] = 1))" T T)
+
+# A constant is chosen before step zero, and cannot match an arbitrary
+# later input. A later output can copy it.
+foreach(_stream i1 o1)
+	if(_stream STREQUAL "i1")
+		set(_want F)
+		set(_bad T)
+	else()
+		set(_want T)
+		set(_bad F)
+	endif()
+	add_repl_test(ltl_finite-fixed_${_stream}_beside_constant
+		"realizable G(${_stream}[1]:bv[1] = <:c>)"
+		"%1: ${_want}[\r\n]" ENV TAU_LTL_SEMANTICS=finite
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%[0-9]+: ${_bad}|UNKNOWN"
+		REQUIRES ltlsynt bv)
+endforeach()

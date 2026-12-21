@@ -286,6 +286,13 @@ tref adt_flatten_build_flat_var(tref head, const std::string& name,
 		trefs new_kids{ tau::build_var_name(name) };
 		for (size_t i = 1; i < kids.size(); ++i) new_kids.push_back(kids[i]);
 		head_node = tau::get(tau::io_var, new_kids);
+	} else if (head && tau::get(head).is(tau::uconst_name)) {
+		// A member of an uninterpreted constant is itself an
+		// uninterpreted constant: one value for the whole run, never a
+		// free variable. Its name is the constant's own name with the
+		// dotted member path (`:c.a`), which the printer writes as the
+		// source form `<:c>.a`.
+		head_node = tau::get(tau::uconst_name, name);
 	} else {
 		head_node = tau::build_var_name(name);
 	}
@@ -376,6 +383,25 @@ template <NodeType node>
 result<tref> adt_flatten_rewrite(tref n, const adt_registry<node>& reg,
 		adt_scope_stack scopes, io_context<node>* ctx);
 
+// A member of an uninterpreted constant whose type is not known here
+// (`<:c>.a`, as the printer writes a flattened constant member) names the
+// same constant as the flattened member: fold the member path into the
+// constant's name (`:c.a`, see adt_flatten_build_flat_var). Any other
+// variable is returned unchanged.
+template <NodeType node>
+tref adt_flatten_fold_uconst_member(tref var_node) {
+	using tau = tree<node>;
+	tref head = tau::get(var_node).first();
+	if (!tau::get(head).is(tau::uconst_name)) return var_node;
+	if (!adt_flatten_find_child<node>(var_node, tau::member_path))
+		return var_node;
+	trefs kids{ tau::get(tau::uconst_name,
+		adt_flatten_describe_var<node>(var_node)) };
+	if (tref typed_node = adt_flatten_find_child<node>(var_node, tau::typed))
+		kids.push_back(typed_node);
+	return tau::get(tau::variable, kids);
+}
+
 // Rule 1 (generic context) / rule 5 (errors): a `variable` node reached
 // anywhere other than as a quantifier's bound variable or a direct bf_eq/
 // bf_neq operand -- i.e. any "other bf context".
@@ -388,7 +414,7 @@ result<tref> adt_flatten_rewrite_variable(tref n,
 	TAU_TRY(adt_resolution<node> res, adt_resolve_var<node>(n, reg, scopes));
 	switch (res.kind) {
 	case adt_resolution<node>::k_not_adt:
-		return r.with_value(n);
+		return r.with_value(adt_flatten_fold_uconst_member<node>(n));
 	case adt_resolution<node>::k_alias:
 		if (res.locally_typed)
 			return r.with_value(tau::get(tau::variable, tau::get(n).first(), res.alias_target));
@@ -1130,7 +1156,17 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 	// adt_resolve_var's own "no known ADT type in scope" check, gated on
 	// adt_registry::declares_locally, is what keeps that case a no-op and
 	// preserves flatten(flatten(x)) == flatten(x); see its comment there.
-	if (registered.empty()) return r.with_value(spec);
+	if (registered.empty()) {
+		// A constant member printed as `<:c>.a` still folds to the
+		// constant it names (adt_flatten_fold_uconst_member).
+		auto is_uconst_member = [](tref n) {
+			return is<node, tau::variable>(n)
+				&& tau::get(tau::get(n).first()).is(tau::uconst_name)
+				&& adt_flatten_find_child<node>(n, tau::member_path);
+		};
+		if (!tau::get(spec).find_top(is_uconst_member))
+			return r.with_value(spec);
+	}
 	const adt_registry<node>& reg = registered;
 
 	adt_scope_stack scopes;

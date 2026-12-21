@@ -939,9 +939,23 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				break;
 			default:
 				if (is_string_nt(nt)) {
-					if (nt == uconst_name) out("<");
-					out(t.get_string());
-					if (nt == uconst_name) out(">");
+					if (nt == uconst_name) {
+						// A flattened member of a tuple-typed
+						// constant is named `:c.a`
+						// (adt_flatten_build_flat_var); its
+						// source form is `<:c>.a`, which reads
+						// back to the same constant.
+						const std::string& s = t.get_string();
+						const size_t dot = s.find(".");
+						// `(<:c>.a:qlt)`: in parentheses, so a REPL
+						// line does not read the `.` as the end of a
+						// command; closed after the type (on_leave of
+						// the variable)
+						if (dot != std::string::npos) out("(");
+						out("<" + s.substr(0, dot) + ">");
+						if (dot != std::string::npos)
+							out(s.substr(dot));
+					} else out(t.get_string());
 				}
 				else if (is_digital_nt(nt)) out(t.data());
 				else if (t.is_integer()) out(t.get_integer());
@@ -1161,18 +1175,30 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				// pretty_printer_all_types: the type of a variable that is
 				// not a stream, which inference keeps in the node and not in
 				// a `typed` child. The default type, tau, needs none.
-				if (!pretty_printer_all_types || !t.has_child()
-					|| get(t.first()).is(io_var)) break;
+				// A member of a tuple-typed constant (`<:c>.a`) always
+				// prints its type: read back on a line that does not
+				// declare the tuple, nothing else gives it.
+				if (!t.has_child() || get(t.first()).is(io_var)) break;
+				const bool const_member = get(t.first()).is(uconst_name)
+					&& get(t.first()).get_string().find('.')
+						!= std::string::npos;
+				if (!pretty_printer_all_types && !const_member) break;
 				bool annotated = false;
 				for (tref c : t.children())
 					if (get(c).is(typed)) annotated = true;
 				const size_t ty = t.get_ba_type();
-				if (annotated || !ty || is_untyped<node>(ty)
-					|| is_tau_type<node>(ty)) break;
-				if (tref type_tree = ba_types<node>::type_tree_or_null(ty)) {
-					out(get(type_tree));
-					type_printed = true;
+				// a constant member prints tau too: nothing else
+				// gives it a type when it is read back
+				if (!annotated && ty && !is_untyped<node>(ty)
+					&& (const_member || !is_tau_type<node>(ty)))
+				{
+					if (tref type_tree = ba_types<node>::type_tree_or_null(ty)) {
+						out(get(type_tree));
+						type_printed = true;
+					}
 				}
+				// the parenthesis opened before `<` (on_enter)
+				if (const_member) out(")");
 				break;
 			}
 			case io_var: {

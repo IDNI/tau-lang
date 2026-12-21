@@ -591,7 +591,8 @@ tref freeze_uninterpreted_constants(tref fm,
 	// one hidden output per name and type, in the order they are met
 	struct frozen { std::string name; size_t type; std::string stream; };
 	std::vector<frozen> streams;
-	subtree_map<node, tref> changes;
+	subtree_map<node, tref> changes, at_start;
+	const bool finite = ltl_finite_routing() || ltl_finite_decision;
 	for (tref c : found) {
 		if (changes.contains(c)) continue;
 		tref var = tau::trim(c);
@@ -609,9 +610,23 @@ tref freeze_uninterpreted_constants(tref fm,
 			it = std::prev(streams.end());
 		}
 		changes[c] = build_out_var_at_t_minus<node>(it->stream, 1, type);
+		if (finite) at_start[c] = build_out_var_at_n<node>(it->stream, 0, type);
 	}
 	if (streams.empty()) return fm;
 	const int_t start = body_max_lookback<node>(fm);
+	// A comparison of fixed steps also reads a fixed constant. Step 0
+	// exists on every finite trace and its held value equals the value
+	// chosen before it. Keeping the atom positional avoids introducing
+	// a forward read that shifts its obligation past the end.
+	if (finite) {
+		subtree_map<node, tref> fixed_atoms;
+		for (tref a : tau::get(fm).select_top(is_aba_comparison<node>)) {
+			if (!atom_is_positional<node>(a)) continue;
+			tref fixed = substitute<node>(a, at_start);
+			if (fixed != a) fixed_atoms[a] = fixed;
+		}
+		fm = substitute<node>(fm, fixed_atoms);
+	}
 	tref out = substitute<node>(fm, changes);
 	for (const frozen& s : streams) {
 		tref kept = tau::build_bf_eq(build_out_var_at_t<node>(
@@ -629,6 +644,16 @@ tref freeze_uninterpreted_constants(tref fm,
 	LOG_DEBUG << "Uninterpreted constants held from before step 0: "
 		<< LOG_FM(out);
 	return out;
+}
+
+// Decide the implicit always before the synthetic invariant or a temporal
+// rewrite changes which operators are visible.
+template <NodeType node>
+tref always_of_past_only(tref fm) {
+	if (has_past_operators<node>(fm)
+		&& !tree<node>::get(fm).find_top(is_future_temporal_quantifier<node>))
+		return always_of_bare_conjuncts<node>(fm);
+	return fm;
 }
 
 // `x[t-k] = x[t-k]` on a stream x of @p fm: the literal that starts an

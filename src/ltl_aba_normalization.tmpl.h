@@ -2347,8 +2347,26 @@ static result<std::string> apply_step_counter_encoding(
 		// A bare wff parse leaves io_vars unclassified (transform_io_var
 		// later rejects that); resolve them here by name-prefix
 		// direction, the way build_carrier_eq_aux does.
-		return rr.with_value(resolve_io_vars<node>(
-			*definitions<node>::instance().get_io_context(), *rel));
+		tref resolved = resolve_io_vars<node>(
+			*definitions<node>::instance().get_io_context(), *rel);
+		// A stream that neither the context nor its name classifies
+		// keeps the direction it had in the atom: the hidden output
+		// w_psc<T>_<k> that holds a constant is in no context
+		// (freeze_uninterpreted_constants), and the data game leaves
+		// an atom with an unclassified stream undecided.
+		std::map<std::string, size_t> owner;
+		for (tref v : tau::get(n).select_top(is_child<node, tau::io_var>))
+			if (size_t d = io_var_direction<node>(tau::trim(v)))
+				owner.emplace(get_var_name<node>(v), d);
+		if (owner.empty()) return rr.with_value(resolved);
+		auto stamp = [&owner](tref m) -> tref {
+			const auto& t = tau::get(m);
+			if (!t.is(tau::io_var) || io_var_direction<node>(m)) return m;
+			auto it = owner.find(get_var_name<node>(m));
+			if (it == owner.end()) return m;
+			return t.replace_value(t.value.replace_data(it->second));
+		};
+		return rr.with_value(pre_order<node>(resolved).apply_unique(stamp));
 	};
 
 	auto drop_prop = [](std::vector<std::string>& props, const std::string& name) {
