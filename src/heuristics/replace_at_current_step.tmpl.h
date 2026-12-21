@@ -8,7 +8,7 @@ namespace replace_at_current_step_detail {
 template <NodeType node>
 value_reach reach_of_node(const tree<node>& t) {
 	using tau = tree<node>;
-	if (t.is(tau::constraint) || t.is(tau::wff_A) || t.is(tau::wff_E))
+	if (t.is(tau::constraint))
 		return value_reach::one_step;
 	if (t.is(tau::offset))
 		return t.has_child() && t[0].is_integer()
@@ -60,14 +60,13 @@ value_reach reach_of_value(tref fm,
 enum class reads_elsewhere {
 	nowhere, ///< not an operator that reads elsewhere
 	steps,   ///< at other steps of the path: G, F, U, R, W, S, T
-	paths    ///< on other paths from the current state: A, E
+	paths    ///< on other paths (no operator of the language does)
 };
 
 template <NodeType node>
 reads_elsewhere reads_elsewhere_of(tref n) {
 	using tau = tree<node>;
 	const tau& t = tau::get(n);
-	if (t.is(tau::wff_A) || t.is(tau::wff_E)) return reads_elsewhere::paths;
 	return is_temporal_quantifier<node>(n) ? reads_elsewhere::steps
 		: reads_elsewhere::nowhere;
 }
@@ -137,12 +136,11 @@ tref replace_at_current_step(tref fm, const subtree_map<node, tref>& changes) {
 		return path_keys.empty() ? fm
 			: rewriter::replace<node>(fm, path_keys);
 	}
-	// Below the temporal operators of this path, but not below a path
-	// quantifier, where another path has its own stream values.
+	// Below the temporal operators of this path.
 	if (!path_keys.empty())
 		fm = rewriter::replace_if<node>(fm, path_keys, on_this_path);
-	// What reads no stream also below the path quantifiers: a variable and
-	// an uninterpreted constant have one value on every path.
+	// What reads no stream: a variable and an uninterpreted constant have
+	// one value everywhere.
 	if (!rigid_keys.empty())
 		fm = rewriter::replace<node>(fm, rigid_keys);
 	return fm;

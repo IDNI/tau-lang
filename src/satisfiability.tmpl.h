@@ -1839,8 +1839,7 @@ continuation_schedule_plan<node> plan_continuation_schedule(tref fm,
 			size_t{ tau::wff_sometimes }, size_t{ tau::wff_until },
 			size_t{ tau::wff_release }, size_t{ tau::wff_weak_until },
 			size_t{ tau::wff_since }, size_t{ tau::wff_trigger },
-			size_t{ tau::wff_once }, size_t{ tau::wff_historically },
-			size_t{ tau::wff_A }, size_t{ tau::wff_E } })
+			size_t{ tau::wff_once }, size_t{ tau::wff_historically } })
 			if (is_child<node>(n, nt)) return true;
 		return false;
 	})) return p;
@@ -4550,7 +4549,7 @@ result<tref> pin_written_warm_ups(tref fm) {
 			return rebuild(n, ch);
 		}
 		// <->, ^, ?: read an operand in both polarities; quantifiers
-		// and CTL* operators are left as written
+		// are left as written
 		default: return n;
 		}
 	};
@@ -5237,12 +5236,6 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 	}
 	// the hidden 0/1 streams of this decision, in the carrier its types name
 	bool_carrier_scope<node> carrier(fm);
-	auto mark_undecided = [&]() {
-		r.error(code::unsupported_operation,
-			"UNKNOWN: the CTL* encoding is unrealizable, but its E "
-			"witnesses range over every input branch, which is "
-			"stricter than E; satisfiability could not be decided");
-	};
 	// This is the cross-revision satisfiability result cache. Any U/R/W/S/T
 	// content routes a query through the full LTL(ABA) pipeline -- one
 	// ltlsynt subprocess per call -- and the pointwise revision asks the
@@ -5265,11 +5258,7 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 	static cache_t& cache = tree<node>::template create_cache<cache_t>();
 	const auto cache_key = std::make_pair(key_fm,
 		std::make_pair(start_time, clause_aw_warm_up));
-	// Full-LTL formulas the realizability shortcut leaves undecided (see
-	// below) are undecided on every call, not just the first -- cache
-	// that verdict too, or a repeated query re-runs ltlsynt for nothing.
-	static cache_t& undecided = tree<node>::template create_cache<cache_t>();
-	// Both memos are keyed on (formula, start_time, warm-up) only, while
+	// The memo is keyed on (formula, start_time, warm-up) only, while
 	// every runtime budget (the LTL(ABA) caps and knobs, the algebras'
 	// options) can change the verdict: `sat φ`, a changed budget, `sat φ`
 	// must not return the first query's answer. Drop the entries whenever
@@ -5278,17 +5267,11 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 	if (const uint64_t fp = verdict_budget_fingerprint<node>(); fp != cache_budget)
 	{
 		cache.clear();
-		undecided.clear();
 		cache_budget = fp;
 	}
 	if (!output) {
 		if (auto it = cache.find(cache_key); it != cache.end())
 			return r.with_assert_check_value(it->second);
-		if (undecided.contains(cache_key)) {
-			mark_undecided();
-			DBG(assert(r.is_well_formed());)
-			return r;
-		}
 	}
 #endif // TAU_CACHE
 	auto memoize = [&](bool value) {
@@ -5311,70 +5294,6 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 	// An input read before step 0 is the text of a Tau constant, whose
 	// past the system chooses, on every route below.
 	fm = inputs_before_start_as_outputs<node>(fm);
-	// CTL* formulas: reduce to LTL first, then check realizability
-	if (has_ctl_star_operators<node>(fm)) {
-		auto _s = r.open("ctl_star_reduction");
-		// same reason as in is_ctl_star_realizable: the witness
-		// constraints are decided over the formula's own atoms
-		// the reduction runs on the unnormalized formula when this fails
-		fm = normalize_or_keep<node>(r, fm,
-			"the CTL* formula could not be normalized");
-		auto reduction = reduce_ctl_star_to_ltl<node>(fm);
-		// a reduction that gave no verdict passes its error on, which is
-		// not the "not implemented" case mark_undecided states
-		if (!reduction.has_value()) {
-			// the error of the reduction says why
-			r.merge(std::move(reduction));
-			return pass_on_no_verdict(r);
-		}
-		LOG_DEBUG << "CTL* formula reduced to LTL, sat decided on: "
-			<< LOG_FM(reduction->ltl_formula);
-		// The reduction is plain LTL, so its satisfiability follows the
-		// same rules as any other LTL formula: sat(A χ) = sat(χ). An E
-		// witness encoded without directions strengthens the formula,
-		// so then only a true verdict carries over to fm and a false
-		// one leaves it undecided.
-		auto reduced = is_tau_formula_sat<node>(
-			reduction->ltl_formula, start_time, output,
-			clause_aw_warm_up);
-		// shared directions only lose: decide again with the tableau
-		if (reduced.has_value() && !reduced.value()
-			&& reduction->shared_directions)
-		{
-			auto again = reduce_ctl_star_to_ltl<node>(fm, true);
-			const bool reduced_again = again.has_value();
-			append_rejected_candidate(r, reduced_again
-				? "one set of directions per E loses"
-				: "the tableau reduction failed", TAU_TO_STR(fm),
-				reduced_again ? std::move(reduced).report()
-					: std::move(again).report());
-			if (reduced_again) {
-				LOG_DEBUG << "Shared E directions lose: deciding "
-					"again with the tableau reduction";
-				reduction = std::move(again);
-				// Decided as realizable() decides it: a safety
-				// formula still goes to the safety pipeline, and a
-				// Boolean combination of models to the game, whose
-				// verdict is the one sat asks for.
-				reduced = is_ltl_aba_realizable<node>(
-					reduction->ltl_formula, start_time, output);
-			}
-		}
-		if (!reduced.has_value()) r.merge(std::move(reduced));
-		else {
-			bool rv = reduced.value();
-			r.merge(std::move(reduced));
-			if (rv || reduction->exact) memoize(rv);
-			else {
-#ifdef TAU_CACHE
-				undecided.emplace(cache_key, true);
-#endif // TAU_CACHE
-				mark_undecided();
-			}
-		}
-		DBG(assert(r.is_well_formed());)
-		return r;
-	}
 	// A specification is satisfiable when it can be executed indefinitely
 	// whatever the inputs (README "Satisfiability"): for full LTL that is
 	// realizability, decided by the game.
@@ -5604,10 +5523,6 @@ result<bool> is_tau_impl(tref f1, tref f2) {
 	if (!f1 || !f2) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 	}
-	if (has_ctl_star_operators<node>(f1) || has_ctl_star_operators<node>(f2))
-		return r.with_error(code::unsupported_operation,
-			"implication between formulas with CTL* operators cannot "
-			"be decided");
 	// The decided formula is f1 && !f2 over traces; its clauses keep the
 	// warm-ups f1 and f2 are written with.
 	tref decided;
@@ -5669,10 +5584,6 @@ result<bool> are_tau_equivalent(tref f1, tref f2) {
 			code::internal_error,
 			"Normalization of the equivalence check failed");
 	}
-	if (has_ctl_star_operators<node>(equiv_check))
-		return r.with_error(code::unsupported_operation,
-			"equivalence of formulas with CTL* operators cannot be "
-			"decided");
 	TAU_TRY(bool sat, trace_check_sat<node>(equiv_check));
 	return r.with_assert_check_value(!sat);
 }
@@ -5785,12 +5696,8 @@ result<tref> simp_tau_unsat_valid(tref fm, const int_t start_time,
 			// sat routes to the LTL pipeline is decided there. So is a
 			// path of a formula kept as written that has a temporal
 			// operator below a negation: the unrolling refuses it, and
-			// is_tau_formula_sat normalizes it first. And so is a path
-			// with an E or an A, which the unrolling
-			// would read as the always and sometimes statements inside
-			// it: E (sometimes x) is not sometimes x.
+			// is_tau_formula_sat normalizes it first.
 			if (sat_has_ltl_operators<node>(clause)
-				|| has_ctl_star_operators<node>(clause)
 				|| !temporal_layer_is_positive<node>(clause))
 			{
 				auto sat = is_tau_formula_sat<node>(clause, start_time,

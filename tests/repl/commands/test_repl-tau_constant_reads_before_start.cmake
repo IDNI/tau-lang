@@ -254,10 +254,6 @@ add_multiline_repl_test(tau_constant_reads_before_start-run_of_term
 	"o2\\[0\\] := 1[\r\n].*o2\\[1\\] := 1[\r\n]"
 	STDIN "run 2 steps { always o2[t]:sbf = 1 && i1[-1]:sbf = 1 }:tau.\\n0\\n0\\nq\\n"
 	FAIL_REGEX "no specification|which no run plays|ssert|Segmentation|Aborted" REQUIRES sbf)
-add_repl_test(tau_constant_reads_before_start-decided_term_with_E
-	"fragment ctl_star. realizable { (E (sometimes i2[t]:sbf = 1)) && (always o2[t]:sbf = 1 && i1[-1]:sbf = 1) }:tau"
-	": T\n" NO_TRACE
-	FAIL_REGEX "${_term_before_start_fail}" REQUIRES sbf)
 # The input-free spelling: the system chooses o2[-1] = 1, so it is not 0
 # (FLIPPED from the refusal).
 add_repl_test(tau_constant_reads_before_start-input_free_value_floats

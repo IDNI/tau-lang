@@ -258,16 +258,6 @@ add_repl_test(ltl_env-qlt_const_output_max_flag
 	"get qlt-const-output-max" "qlt-const-output-max: *3" NO_FAIL_REGEX NO_TRACE
 	FLAGS --qlt-const-output-max 3)
 
-# Every runtime limit of the pipeline carries all three surfaces: a CLI flag,
-# a REPL option and a TAU_* environment variable. The variable shows through
-# `get` when the flag is absent, the flag wins when both are given, and a
-# garbage value is an error.
-add_repl_test(ltl_env-ctl_star_tableau_max_states_env_is_the_fallback
-	"get ltl-ctl-star-tableau-max-states" "ltl-ctl-star-tableau-max-states: *5" NO_FAIL_REGEX NO_TRACE
-	ENV TAU_LTL_CTL_STAR_TABLEAU_MAX_STATES=5)
-add_repl_test(ltl_env-ctl_star_tableau_max_states_flag_beats_env
-	"get ltl-ctl-star-tableau-max-states" "ltl-ctl-star-tableau-max-states: *9" NO_FAIL_REGEX NO_TRACE
-	ENV TAU_LTL_CTL_STAR_TABLEAU_MAX_STATES=5 FLAGS --ltl-ctl-star-tableau-max-states 9)
 # ltl-guard-max-cubes is gone, and so is its variable: nothing reads it.
 add_repl_test(ltl_env-guard_max_cubes_env_is_not_read "sat T" ": T" NO_TRACE
 	ENV TAU_LTL_GUARD_MAX_CUBES=abc

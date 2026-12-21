@@ -605,40 +605,6 @@ TEST_SUITE("Tau_splitter clause paths") {
 		CHECK( is_tau_impl<node_t>(s, fm).value() );
 	}
 
-	// an implication between CTL* clauses is not decided
-	TEST_CASE("an undecided redundancy check is kept in the report") {
-		auto nso_rr = get_nso_rr(
-			"(A (G o1[t] = 0)) || (A (G o2[t] = 0)).");
-		REQUIRE( nso_rr.has_value() );
-		auto r = tau_splitter<bas_pack>(nso_rr.value().main->get(),
-			splitter_type::bad);
-		REQUIRE( r.has_value() );
-		bool found = false;
-		for (const auto& n : r.report().nodes())
-			if (std::string(r.report().str(n.key)).find(
-				"whether this clause implies another one is "
-				"undecided") != std::string::npos) found = true;
-		CHECK( found );
-	}
-
-	// The always clause splits (one of its disjuncts dropped), but whether
-	// the formula with the split clause implies the formula is undecided
-	// beside a CTL* clause: the split is rejected, and the report says why.
-	TEST_CASE("an undecided implication of the split formula is kept in the report") {
-		auto nso_rr = get_nso_rr(
-			"(G (o1[t] = 0 || o3[t] = 0)) || (A (G o2[t] = 0)).");
-		REQUIRE( nso_rr.has_value() );
-		auto r = tau_splitter<bas_pack>(nso_rr.value().main->get(),
-			splitter_type::upper);
-		REQUIRE( r.has_value() );
-		bool found = false;
-		for (const auto& n : r.report().nodes())
-			if (std::string(r.report().str(n.key)).find(
-				"whether the split formula implies the formula is "
-				"undecided") != std::string::npos) found = true;
-		CHECK( found );
-	}
-
 	TEST_CASE("a clause implied by another is dropped before splitting") {
 		auto [fm, s] = get_nso_rr_tau_splitter(
 			"(G o1[t] = 0) || (G (o1[t] = 0 && o2[t] = 0)).",

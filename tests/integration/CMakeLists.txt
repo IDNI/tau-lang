@@ -35,7 +35,6 @@ set(TESTS
 	heuristics-syntactic_path_simplification
 	heuristics-ex_subs_based_elimination
 	heuristics-trivial_skolem
-	ctl_star
 	program_set
 	program_set_execution
 	program_set_crosscheck
@@ -56,7 +55,7 @@ foreach(X IN LISTS TESTS)
 	target_include_directories("test_integration-${X}" PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 endforeach()
 
-foreach(X IN ITEMS ctl_star satisfiability6 ba_component_factoring
+foreach(X IN ITEMS satisfiability6 ba_component_factoring
 		simp_tau_unsat_valid_unitwise)
 	if(NOT TARGET "test_integration-${X}")
 		continue()

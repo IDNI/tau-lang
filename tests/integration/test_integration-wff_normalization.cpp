@@ -204,33 +204,6 @@ TEST_SUITE("boole_normal_form") {
 		CHECK( res.find_top(is<node_t, tau::wff_sometimes>) == nullptr );
 		CHECK( res.find_top(is<node_t, tau::bf_eq>) != nullptr );
 	}
-	// Nor is an atom over a fixed step split below a path quantifier, which
-	// reads it on other paths. (The semantic operators -, &&& and ||| stand
-	// only at the top level, so none is ever below G.)
-	TEST_CASE("an atom over a fixed step is not split below a path quantifier") {
-		for (const char* sample : {
-			"G(o1[0]:sbf != 0 || A(o1[0]:sbf = 0)).",
-			"G(o1[0]:sbf != 0 || E(o1[0]:sbf = 0)).",
-		}) {
-			tref fm = get_nso_rr(sample).value().main->get();
-			auto res_r = boole_normal_form<node_t>(fm);
-			REQUIRE( res_r.has_value() );
-			CHECK( tau::get(res_r.value()).find_top([](tref n) {
-				return is<node_t, tau::wff_A>(n)
-					|| is<node_t, tau::wff_E>(n);
-			}) != nullptr );
-		}
-	}
-	// An atom over a variable has one value on every path, so it is still
-	// split below a path quantifier: `G(x != 0 || A(x = 0))` is T.
-	TEST_CASE("an atom over a variable is split below a path quantifier") {
-		const char* sample = "G(x:sbf != 0 || A(x:sbf = 0)).";
-		tref fm = get_nso_rr(sample).value().main->get();
-		auto res_r = boole_normal_form<node_t>(fm);
-		REQUIRE( res_r.has_value() );
-		CHECK( tau::get(res_r.value()).find_top(is<node_t, tau::wff_A>)
-			== nullptr );
-	}
 }
 
 // ── replace_at_current_step ─────────────────────────────────────────────────
@@ -257,12 +230,6 @@ TEST_SUITE("replace_at_current_step") {
 			== value_reach::one_step );
 		CHECK( !reads_current_step<node_t>(atom_of("G(o1[0]:sbf = 0).")) );
 		CHECK( reads_current_step<node_t>(atom_of("G(o1[t]:sbf = 0).")) );
-		// What a path quantifier says depends on the state it is asked
-		// at, also over a fixed step or over no stream.
-		CHECK( reach_of_value<node_t>(parse("G(E(o1[0]:sbf = 0))."))
-			== value_reach::one_step );
-		CHECK( reach_of_value<node_t>(parse("G(A(x:sbf = 0))."))
-			== value_reach::one_step );
 		// A reference has no body here, and its definition may be given
 		// later as a read at the current step: `k() := o1[t]`.
 		CHECK( reach_of_value<node_t>(atom_of("G(k():sbf = 0)."))
@@ -279,28 +246,22 @@ TEST_SUITE("replace_at_current_step") {
 			CHECK( reach_of_value<node_t>(v) == value_reach::one_step );
 	}
 
-	// One formula with every operator that reads elsewhere: F at other
-	// steps of the path, A on other paths.
+	// One formula with the operator that reads elsewhere: F at other
+	// steps of the path.
 	static const char* everywhere() {
 		return "G(o3[t]:sbf = 0"
-			" || F(o1[t]:sbf = 0 || o1[0]:sbf = 0 || x:sbf = 0)"
-			" || A(o1[0]:sbf = 0 || x:sbf = 0)).";
+			" || F(o1[t]:sbf = 0 || o1[0]:sbf = 0 || x:sbf = 0)).";
 	}
 
 	static void check_everywhere(tref res, tref relative, tref fixed,
 		tref rigid)
 	{
 		const tref f = tau::get(res).find_top(is<node_t, tau::wff_sometimes>);
-		const tref a = tau::get(res).find_top(is<node_t, tau::wff_A>);
 		REQUIRE( f != nullptr );
-		REQUIRE( a != nullptr );
 		// below F: what holds at every step of the path
 		CHECK( contains<node_t>(f, relative) );
 		CHECK( !contains<node_t>(f, fixed) );
 		CHECK( !contains<node_t>(f, rigid) );
-		// below A: what reads no stream
-		CHECK( contains<node_t>(a, fixed) );
-		CHECK( !contains<node_t>(a, rigid) );
 	}
 
 	TEST_CASE("a set of keys, each replaced as far as its value carries") {
@@ -341,17 +302,6 @@ TEST_SUITE("replace_at_current_step") {
 			relative) );
 	}
 
-	// The path simplification itself: the conjunct `o1[0] = 0` is no fact
-	// of the paths below `A`.
-	TEST_CASE("a conjunct is not assumed below A") {
-		const tref res0 = syntactic_path_simplification<node_t>(parse(
-			"G(o1[0]:sbf = 0 && (o2[t]:sbf = 0 || A(o1[0]:sbf = 0)))."));
-		CHECK( tau::get(res0).find_top(is<node_t, tau::wff_A>) != nullptr );
-		// a variable has one value on every path
-		const tref res = syntactic_path_simplification<node_t>(parse(
-			"G(x:sbf = 0 && (o2[t]:sbf = 0 || A(x:sbf != 0)))."));
-		CHECK( tau::get(res).find_top(is<node_t, tau::wff_A>) == nullptr );
-	}
 }
 
 // Helper: returns true if `n` is a wff(wff_always(wff_f)) node — i.e. always(F).

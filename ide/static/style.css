@@ -101,18 +101,6 @@ body {
 .tb-btn.run-btn { background: #2d4a2d; border-color: var(--green); color: var(--green); }
 .tb-btn.run-btn:hover { background: #3a6a3a; }
 
-#fragment-select {
-  background: var(--bg-surface0);
-  border: 1px solid var(--bg-surface1);
-  color: var(--text);
-  padding: 3px 8px;
-  border-radius: 4px;
-  font-size: 12px;
-  font-family: var(--font-sans);
-  cursor: pointer;
-}
-#fragment-select option { background: var(--bg-mantle); }
-
 .status-ready { color: var(--green); font-size: 11px; }
 .status-busy { color: var(--yellow); font-size: 11px; }
 .status-error { color: var(--red); font-size: 11px; }

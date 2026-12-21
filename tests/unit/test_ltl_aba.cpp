@@ -6945,18 +6945,6 @@ TEST_SUITE("safety encoding of a Mealy strategy") {
 
 TEST_SUITE("LTL skeleton builder: refusals") {
 
-	TEST_CASE("a CTL* path quantifier reaching the skeleton is refused") {
-		tref fm = parse_wff_or_fail("A (G (o1[t] = 0))");
-		REQUIRE(fm != nullptr);
-		auto atoms = extract_data_atoms<node_t>(fm);
-		auto r = ltl_skeleton_with_testers<node_t>(fm, atoms);
-		CHECK_FALSE(r.has_value());
-		CHECK(report_has_code(r.report(), code::solver_error));
-		// the realizability check refuses it before any skeleton
-		auto rr = is_ltl_aba_realizable<node_t>(fm, 0, false);
-		CHECK_FALSE(rr.has_value());
-	}
-
 	TEST_CASE("a data quantifier over streams under G has no proposition") {
 		tref fm = parse_wff_or_fail("G(ex x (o1[t] = x && x != 0))");
 		REQUIRE(fm != nullptr);

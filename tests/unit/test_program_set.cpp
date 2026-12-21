@@ -199,26 +199,6 @@ TEST_SUITE("program_set symmetric difference") {
 		CHECK( c.negatives.size() == 2 );
 	}
 
-	// control: a literal beside the symmetric difference, never
-	// complemented, gets no complement
-	TEST_CASE("a literal only in the positive gets no prediction") {
-		auto c = compiled_or_fail(expr::intersection(
-			set_of("E (sometimes i1[t]:sbf = 1)."),
-			expr::symmetric_difference(
-				set_of("always o1[t]:sbf = 0."),
-				set_of("always o1[t]:sbf = 1."))));
-		CHECK( c.memberships.size() == 3 );
-		CHECK( c.negatives.size() == 2 );
-		CHECK( contains(text(c.formula), "E ") );
-	}
-
-	TEST_CASE("a CTL* literal in a symmetric difference is refused") {
-		auto r = compile_program_set<node_t>(expr::symmetric_difference(
-			set_of("E (always o1[t]:sbf = i1[t]:sbf)."),
-			set_of("always o1[t]:sbf = 0.")));
-		CHECK_FALSE( r.has_value() );
-	}
-
 	TEST_CASE("an input-free symmetric difference has no hidden stream") {
 		auto c = compiled_or_fail(expr::symmetric_difference(
 			set_of("always o1[t]:sbf = 1."),
@@ -314,36 +294,6 @@ TEST_SUITE("program_set symmetric difference") {
 }
 
 TEST_SUITE("program_set refusals") {
-
-	TEST_CASE("a complemented literal with a CTL* operator is refused") {
-		auto r = compile_program_set<node_t>(expr::complement(
-			set_of("E (always o1[t]:sbf = i1[t]:sbf).")));
-		CHECK_FALSE( r.has_value() );
-	}
-
-	TEST_CASE("a CTL* literal under a complemented intersection is refused") {
-		auto r = compile_program_set<node_t>(expr::complement(
-			expr::intersection(
-				set_of("E (always o1[t]:sbf = i1[t]:sbf)."),
-				set_of("always o1[t]:sbf = 0."))));
-		CHECK_FALSE( r.has_value() );
-	}
-
-	TEST_CASE("a positive literal with a CTL* operator is conjoined") {
-		auto c = compiled_or_fail(expr::intersection(
-			set_of("E (sometimes i1[t]:sbf = 1)."),
-			expr::complement(set_of("always o1[t]:sbf = 0."))));
-		CHECK( contains(text(c.formula), "E ") );
-		CHECK( c.hidden.size() == 1 );
-	}
-
-	TEST_CASE("a CTL* literal in a union stays under the selector guard") {
-		auto c = compiled_or_fail(expr::set_union(
-			set_of("E (sometimes i1[t]:sbf = 1)."),
-			set_of("always o1[t]:sbf = 0.")));
-		CHECK( contains(text(c.formula), "E ") );
-		CHECK( c.selectors.size() == 1 );
-	}
 
 	// A constant of type tau that a literal holds is a closed value, which
 	// the literal compares with a stream as a specification does: the

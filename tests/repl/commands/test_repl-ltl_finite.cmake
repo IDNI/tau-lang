@@ -103,11 +103,6 @@ add_raw_repl_test(ltl_finite-gen_is_refused
 add_raw_repl_test(ltl_finite-aiger_is_refused
 	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = 1)\\n' > \"$d/s.tau\" && TAU_LTL_SEMANTICS=finite ${TAU_RUN} gen --aiger \"$d/s.tau\"; r=$?; rm -rf \"$d\"; exit $r"
 	"needs ltl-semantics infinite" NO_FAIL_REGEX REQUIRES hostfs bv)
-# CTL* has no LTLf reading
-add_repl_test(ltl_finite-ctl_star_is_refused
-	"fragment ctl_star. sat E(F(${_o} = 1))"
-	"no path quantifiers" NO_FAIL_REGEX NO_TRACE
-	ENV TAU_LTL_SEMANTICS=finite REQUIRES bv)
 
 # A clause with a lookback starts after step 0 over finite traces, and the
 # trace may end before it: a witness stays inside the trace, an `always` asks

@@ -20,15 +20,12 @@ add_repl_test(normal_forms-pnf_refuses_quantifier_under_always
 # Nor can a binder move over a temporal operand: Tau reads the formula by its
 # temporal layer, and ex x (x != y && sometimes o1[t] = 0) is read as always
 # sometimes where the input is a sometimes. A formula with both a quantifier
-# and a temporal operator (LTL and CTL* ones included) is refused.
+# and a temporal operator (LTL ones included) is refused.
 add_repl_test(normal_forms-pnf_refuses_binder_over_sometimes
 	"pnf (ex x x != y) && sometimes o1[t] = 0"
 	"both a quantifier and a temporal operator" NO_FAIL_REGEX TIMEOUT 60)
 add_repl_test(normal_forms-pnf_refuses_binder_over_until
 	"pnf (always (ex x x = o1[t])) || ((o1[t] = 0) U (o2[t] = 0))"
-	"both a quantifier and a temporal operator" NO_FAIL_REGEX TIMEOUT 60)
-add_repl_test(normal_forms-pnf_refuses_binder_over_ctl
-	"fragment ctl_star. pnf (ex x x != y) && A (G (o1[t] = 1))"
 	"both a quantifier and a temporal operator" NO_FAIL_REGEX TIMEOUT 60)
 # A term has no binders to move.
 add_repl_test(normal_forms-pnf_refuses_term "pnf x'"

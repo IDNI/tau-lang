@@ -37,8 +37,8 @@ namespace idni::tau_lang {
 
 /**
  * @brief True for a stream name the interpreter keeps for its own outputs,
- * which it solves every step and never writes: the LTL state bits, the CTL*
- * witnesses `w_<n>`, the step counter bits, a clause's warm-up, and the `_e`
+ * which it solves every step and never writes: the LTL state bits, the
+ * hidden streams `w_<...>` of a compiled program set, the step counter bits, a clause's warm-up, and the `_e`
  * and `_f` streams, and the marks `o__zero_<n>` of a read before step 0
  * (zero_open_mark). A specification may not use one.
  */
@@ -641,8 +641,7 @@ struct interpreter : live_registry<interpreter<node>> {
 	/**
 	 * @brief Build an interpreter from a Tau specification.
 	 *
-	 * Classifies the io vars against @p ctx, reduces CTL* operators,
-	 * normalizes the spec (or, for game operators, synthesizes a strategy
+	 * Classifies the io vars against @p ctx, normalizes the spec (or, for game operators, synthesizes a strategy
 	 * and encodes it as a safety formula), partitions it by output streams
 	 * and opens its streams.
 	 * @param spec Tau formula as parsed, or a term of type tau (the set of
@@ -651,7 +650,7 @@ struct interpreter : live_registry<interpreter<node>> {
 	 * feeds itself: register_compiled_streams); must not be null.
 	 * @param ctx I/O context.
 	 * @return Initialized interpreter, or an error when @p spec is null, a
-	 * term of type tau does not compile, its CTL* reduction fails, it does not normalize, it is unsat or
+	 * term of type tau does not compile, it does not normalize, it is unsat or
 	 * unrealizable, its realizability cannot be decided, or a stream cannot
 	 * be typed or opened.
 	 */
@@ -1055,7 +1054,7 @@ struct interpreter : live_registry<interpreter<node>> {
 	bool plays_data_game() const;
 
 	/// @brief Return `true` if @p var is an internal output a host never
-	/// sees: an auxiliary LTL state bit, a CTL* witness, a clause warm-up or
+	/// sees: an auxiliary LTL state bit, a program-set stream, a clause warm-up or
 	/// an `_e`/`_f` output. Input variables are never excluded.
 	static bool is_excluded_output(tref var);
 
@@ -1518,9 +1517,6 @@ private:
 		/// The io context with the streams the candidate registers;
 		/// update() makes it the interpreter's.
 		std::optional<io_context<node>> ctx;
-		/// The CTL* witness outputs (name, type id) the candidate adds;
-		/// update() registers them in the session's io context.
-		std::vector<std::pair<std::string, size_t>> witnesses;
 		/// A candidate that brought hidden choice constants
 		/// (is_hidden_choice_constant_name): as played, their values put
 		/// in, and as written, them left as constants (this_as_written).

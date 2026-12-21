@@ -529,7 +529,7 @@ bool disjunction_needs_game(tref fm, tref normalized);
 /**
  * @brief Check whether a Tau formula is satisfiable.
  *
- * CTL* formulas are reduced to LTL first; full-LTL formulas (and Boolean
+ * Full-LTL formulas (and Boolean
  * combinations of models the safety pipeline cannot read) go to the
  * LTL(ABA) realizability check; the rest is normalized and each DNF path is
  * decided by `transform_to_execution`. With `TAU_CACHE` the verdict is
@@ -551,7 +551,7 @@ bool disjunction_needs_game(tref fm, tref normalized);
  * indefinitely whatever the inputs (README "Satisfiability"), which for
  * full LTL (U/R/W/S/T, nested temporal operators) is realizability; an
  * error result when that could not be decided (backend failure, a cap that
- * gave up, a CTL* E over inputs whose encoding is unrealizable).
+ * gave up).
  *
  * @par Example
  * @code{.cpp}
@@ -661,9 +661,8 @@ result<tref> pin_written_warm_ups(tref fm);
  * @param f2 Consequent formula.
  * @return `true` if every trace of @p f1 satisfies @p f2, `false` as soon
  * as one disjunct of the check is satisfiable; an error (UNKNOWN) when no
- * disjunct is satisfiable and one of them is undecided, when normalization
- * fails, or (`unsupported_operation`) when either formula holds a CTL*
- * operator. A check with full-LTL operators is decided by
+ * disjunct is satisfiable and one of them is undecided, or when
+ * normalization fails. A check with full-LTL operators is decided by
  * `is_tau_formula_sat` on the same trace reading.
  *
  * @par Example
@@ -696,9 +695,8 @@ result<bool> is_tau_impl(tref f1, tref f2);
  * @param f2 Second formula (closed).
  * @return `true` if @p f1 and @p f2 have identical traces, `false` as soon
  * as one disjunct of the check is satisfiable; an error (UNKNOWN) when no
- * disjunct is satisfiable and one of them is undecided, when normalization
- * fails, or (`unsupported_operation`) when the check holds CTL* operators.
- * A check with full-LTL operators is decided by `is_tau_formula_sat` on
+ * disjunct is satisfiable and one of them is undecided, or when
+ * normalization fails. A check with full-LTL operators is decided by `is_tau_formula_sat` on
  * the same trace reading.
  *
  * @par Example

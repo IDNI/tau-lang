@@ -14,19 +14,17 @@ const TauSyntax = {
     'fallback', 'first', 'last',
   ],
   temporalOps: ['G', 'F', 'U', 'R', 'W', 'S', 'T'],
-  ctlStarOps: ['A', 'E'],
   commands: [
     'help', 'quit', 'version', 'clear', 'valid', 'sat', 'unsat',
     'solve', 'lgrs', 'run', 'ltl', 'normalize',
     'subst', 'substitute', 'inst', 'instantiate',
     'dnf', 'cnf', 'nnf', 'mnf', 'onf', 'pnf', 'qelim',
-    'whatis', 'reset', 'fragment', 'func',
+    'whatis', 'reset', 'func',
     'get', 'set', 'enable', 'disable', 'toggle',
     'defs', 'definitions', 'hist', 'history',
   ],
   constants: ['T', 'F'],
   types: ['bv', 'sbf', 'qlt', 'qint', 'nlang', 'tau'],
-  fragments: ['ltl', 'ctl_star'],
 
   /* Full grammar reference (fetched) */
   grammarData: null,
@@ -49,10 +47,8 @@ const TauSyntax = {
         const tok = await tokResp.json();
         if (tok.keywords)      this.keywords      = tok.keywords;
         if (tok.temporal_ops)  this.temporalOps    = tok.temporal_ops;
-        if (tok.ctl_star_ops)  this.ctlStarOps     = tok.ctl_star_ops;
         if (tok.commands)      this.commands       = tok.commands;
         if (tok.types)         this.types          = tok.types;
-        if (tok.fragments)     this.fragments      = tok.fragments;
       }
       if (acResp.ok) {
         this.grammarCompletions = await acResp.json();
@@ -182,14 +178,10 @@ const TauSyntax = {
           html += `<span class="hl-keyword">${escHtml(word)}</span>`;
         } else if (word.length === 1 && this.temporalOps.includes(word)) {
           html += `<span class="hl-temporal">${escHtml(word)}</span>`;
-        } else if (word.length === 1 && this.ctlStarOps.includes(word)) {
-          html += `<span class="hl-temporal">${escHtml(word)}</span>`;
         } else if (word.length === 1 && this.constants.includes(word)) {
           html += `<span class="hl-bool">${escHtml(word)}</span>`;
         } else if (this.types.includes(word)) {
           html += `<span class="hl-type">${escHtml(word)}</span>`;
-        } else if (this.fragments.includes(word)) {
-          html += `<span class="hl-fragment">${escHtml(word)}</span>`;
         } else {
           html += `<span class="hl-ident">${escHtml(word)}</span>`;
         }
@@ -272,10 +264,8 @@ const TauSyntax = {
     const allWords = [
       ...this.keywords.map(w => ({ label: w, type: 'keyword', doc: '' })),
       ...this.temporalOps.map(w => ({ label: w, type: 'temporal', doc: 'LTL temporal operator' })),
-      ...this.ctlStarOps.map(w => ({ label: w, type: 'ctl_star', doc: 'CTL* path quantifier' })),
       ...this.commands.map(w => ({ label: w, type: 'command', doc: '' })),
       ...this.types.map(w => ({ label: w, type: 'type', doc: '' })),
-      ...this.fragments.map(w => ({ label: w, type: 'fragment', doc: '' })),
     ];
 
     return allWords
@@ -330,12 +320,10 @@ const TauSyntax = {
       constraints: this.grammarData.constraint_rules || [],
       keywords: this.grammarData.keywords || [],
       temporal_ops: this.grammarData.temporal_ops || [],
-      ctl_star_ops: this.grammarData.ctl_star_ops || [],
       types: this.grammarData.types || [],
       wff_ops: this.grammarData.wff_ops || [],
       bf_ops: this.grammarData.bf_ops || [],
       relational_ops: this.grammarData.relational_ops || [],
-      fragments: this.grammarData.fragments || [],
     };
   },
 };
@@ -352,7 +340,6 @@ const highlightCSS = `
 .hl-command    { color: #89b4fa; }
 .hl-bool       { color: #fab387; font-weight: 700; }
 .hl-type       { color: #94e2d5; }
-.hl-fragment   { color: #f9e2af; }
 .hl-constant   { color: #a6e3a1; }
 .hl-string     { color: #a6e3a1; }
 .hl-number     { color: #fab387; }

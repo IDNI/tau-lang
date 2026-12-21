@@ -359,11 +359,6 @@ NB_MODULE(tau, m) {
 			"The ABA oracle's mixed-type coverage expansion "
 			"(--max-cover-products); no effect, the expansion is "
 			"not capped. Default TAU_MAX_COVER_PRODUCTS or 0." },
-		{ "set_ltl_ctl_star_tableau_max_states",
-			&tau_api::set_ltl_ctl_star_tableau_max_states,
-			"States of the tableau that decides a CTL* E asked at "
-			"several steps (--ltl-ctl-star-tableau-max-states); "
-			"default 64, 0 = unlimited." },
 		{ "set_ltl_max_refinement_rounds",
 			&tau_api::set_ltl_max_refinement_rounds,
 			"ABA-oracle refinement rounds of a realizability check "

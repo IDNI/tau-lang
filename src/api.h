@@ -349,12 +349,6 @@ struct api {
 	 */
 	static result<void> set_ltl_propositions(const std::string& mode);
 	/**
-	 * @brief Cap on the states of the tableau that decides a CTL* `E`
-	 * asked at several steps (`ltl_ctl_star_tableau_max_states_param`);
-	 * Default 64, 0 = unlimited. Past it an unrealizable answer is unknown.
-	 */
-	static void set_ltl_ctl_star_tableau_max_states(size_t n);
-	/**
 	 * @brief Retired: the option of the ABA-oracle refinement rounds of a
 	 * realizability check (`ltl_max_refinement_rounds_param`) has no effect;
 	 * the refinement is not capped. Default 0.
@@ -560,8 +554,6 @@ struct api {
 	/// What one proposition of an LTL skeleton stands for: `"atoms"`,
 	/// `"subformulas"` or `"hybrid"` (default).
 	static std::string get_ltl_propositions();
-	/// The effective CTL* E tableau state cap (default 64, 0 = unlimited).
-	static size_t get_ltl_ctl_star_tableau_max_states();
 	/// The effective ABA-oracle refinement round cap
 	/// (default 64, 0 = unlimited).
 	static size_t get_ltl_max_refinement_rounds();
@@ -1319,7 +1311,7 @@ struct api {
 	/// names why it did not answer. An error that says the formula could
 	/// not be decided (one whose message starts with "UNKNOWN:" is a
 	/// `code::solver_error`) remains only for the cases the README names
-	/// as not decided yet: CTL* operators, a data quantifier
+	/// as not decided yet: a data quantifier
 	/// under a temporal operator (Known LTL limitations) and a `{ }`
 	/// constant whose condition on an uninterpreted constant is not
 	/// computed (Uninterpreted constants).
@@ -1354,8 +1346,7 @@ struct api {
 
 	/// Check validity: true iff no trace violates the formula (every
 	/// input stream read as an output). Merges top-level G-conjuncts, then
-	/// checks via valid_spec(). A formula with CTL* operators (A, E, -)
-	/// is an UNKNOWN error; the other cases the README names as not decided
+	/// checks via valid_spec(). The cases the README names as not decided
 	/// yet give an error that says the formula could not be decided (see
 	/// sat()).
 	/// A term of type tau is the set of programs it denotes, valid when

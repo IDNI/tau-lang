@@ -17,7 +17,7 @@ add_repl_test(io_definition_cmd-sbf_out_file "o1:sbf := out file(\\\"data\\\"). 
 add_repl_test(io_definition_cmd-tau_out_file "o1:tau := out file(\\\"data\\\"). defs" "o1:tau := out file\\(\"data\"\\)" REQUIRES hostfs)
 add_repl_test(io_definition_cmd-out_file "o1 := out file(\\\"data\\\"). defs" "o1:untyped := out file\\(\"data\"\\)" REQUIRES hostfs)
 
-# IN-R6: `w_` is the reserved CTL* witness prefix -- a user stream definition
+# IN-R6: `w_` is the reserved internal witness prefix -- a user stream definition
 # with that name would collide with the internal witness outputs an executed
 # E reduction registers.
 add_repl_test(io_definition_cmd-w_prefix_out_rejected

@@ -76,7 +76,6 @@ bool is_temporal_or_connective(tref n) {
 	case tau::wff_always: case tau::wff_sometimes:
 	case tau::wff_until: case tau::wff_release: case tau::wff_weak_until:
 	case tau::wff_since: case tau::wff_trigger:
-	case tau::wff_A: case tau::wff_E:
 		return true;
 	default: return false;
 	}

@@ -25,8 +25,7 @@ bool open_time_fragment(tref fm) {
 	}, [](tref n) {
 		return is_temporal_quantifier<node>(n) || tau::get(n).is(tau::ba_constant);
 	})) return false;
-	return !tau::get(fm).find_top(tau_lang::is<node>({
-		tau::wff_A, tau::wff_E }));
+	return true;
 }
 
 /// The parse-tree wrappers for a formula, including operands of a disjunction.

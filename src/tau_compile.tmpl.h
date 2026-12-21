@@ -850,10 +850,6 @@ result<ltl_aba_solution<Node>> verdict_machine(tref fm,
 			|| !compiled.universe_inputs.empty();
 		fm = resolve_io_vars<Node>(gctx, compiled.formula);
 	}
-	if (has_ctl_star_operators<Node>(fm))
-		return r.with_error(code::unsupported_operation, "a table follows "
-			"the strategy of an LTL specification only, not of a CTL* "
-			"one");
 	// the update stream u of a revising spec, which a table does not read
 	const size_t tau_id = get_ba_type_id<Node>(tau_type<Node>());
 	for (tref v : tau::get(fm).select_top(is_child<Node, tau::io_var>))

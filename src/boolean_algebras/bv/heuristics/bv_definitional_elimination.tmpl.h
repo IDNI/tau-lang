@@ -603,9 +603,7 @@ tref bv_definitional_block_elimination(tref root, subtree_set<node>* settled) {
 		// A witness reading a stream at the current step (`o1[t]`) is
 		// captured as well when x occurs under a temporal operator of the
 		// scope: the operator binds the time anew, and there `t` names
-		// another step. So is one reading any stream (`i1[1]`) when x
-		// occurs under `A` or `E`, which read it on other paths, and any
-		// witness when x occurs under `-`, whose operand is its own game.
+		// another step. So is any witness when x occurs under `-`, whose operand is its own game.
 		if (std::ranges::any_of(d.defs, [&](const dclause& dc) {
 			return moves_witness_out_of_context<node>(bx.var,
 				dc.c, d.scope); }))

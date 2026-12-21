@@ -206,7 +206,7 @@ bool realizability_has_game_operators(tref fm) {
 // Under `ltl-propositions atoms` a proposition of the skeleton stands for one
 // comparison over a stream. Under `subformulas` it stands for a data
 // subformula: a largest subformula that reads a stream and holds no node the
-// skeleton keeps (a temporal operator, a path quantifier, a time
+// skeleton keeps (a temporal operator, a time
 // constraint). The Boolean structure inside it is decided
 // on the data, never by ltlsynt. Inside a temporal operator, the data
 // operands of a conjunction or a disjunction join one subformula; outside
@@ -308,8 +308,7 @@ static bool is_closed_quantified_proposition(tref n) {
 		|| observation_delay<node>(n) != 0) return false;
 	if (t.find_top([](tref m) {
 		const auto& x = tau::get(m);
-		return is_skeleton_operator<node>(m) || x.child_is(tau::wff_ref)
-			|| x.child_is(tau::wff_A) || x.child_is(tau::wff_E);
+		return is_skeleton_operator<node>(m) || x.child_is(tau::wff_ref);
 	})) return false;
 	std::optional<size_t> tid, algebra;
 	bool several = false;
@@ -1536,9 +1535,8 @@ static std::set<int_t> skeleton_step_guards(tref fm) {
 
 // The step from which the skeleton asks the clause @p fm: its deepest
 // lookback, the warm-up of README "Lookback initialization", or step 0
-// under ltl_skeleton_without_warm_up. A clause with no temporal operator,
-// such as the root witness of a CTL* E, has no step guard but reads its
-// lookback all the same. The parts of a split conjunction take their start
+// under ltl_skeleton_without_warm_up. A clause with no temporal operator
+// has no step guard but reads its lookback all the same. The parts of a split conjunction take their start
 // from it too (ltl_output_groups), so that they start where the whole
 // formula does.
 template <NodeType node>
@@ -1912,14 +1910,6 @@ static result<std::string> skeleton_wff_with_testers(
 
 	case tau::constraint:
 		return r.with_value(time_constraint_skeleton<node>(t.first(), nullptr));
-	case tau::wff_A:
-	case tau::wff_E:
-		// A or E that survived the CTL* reduction has no propositional
-		// encoding; refuse instead of reading it as the constant "1".
-		return r.with_error(code::solver_error,
-		    "CTL* node (A / E) survived the CTL* "
-		    "reduction and reached the propositional skeleton; it has no "
-		    "sound propositional encoding");
 	default: {
 		if (has_io_var<node>(n) || is_constant_comparison<node>(n)) {
 			auto p2 = find_prop<node>(n, atoms);

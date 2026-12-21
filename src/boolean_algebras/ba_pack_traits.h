@@ -1269,7 +1269,7 @@ tref pack_bool_carrier_type_among(Keep&& keep) {
 }
 
 /**
- * @brief The type core builds a plain 0/1 in — an LTL state bit, a CTL* witness.
+ * @brief The type core builds a plain 0/1 in — an LTL state bit, a program-set selector.
  *
  * Resolution is per pack, not per build: of the BAs declaring `can_host_bool`,
  * the one ranking earliest in `TAU_PACK_BOOL_CARRIERS` wins, and pack order

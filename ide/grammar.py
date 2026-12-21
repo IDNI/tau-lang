@@ -5,7 +5,7 @@ and the grammar reference of the help panel.
 The REPL commands and their aliases are read from the cli_command production
 of parser/tau.tgf, and the type names from the descriptors of the algebras
 (src/boolean_algebras/<id>/*_descriptor.tmpl.h), when the server starts. The
-keywords, operators, fragments, production summaries and the one line on each
+keywords, operators, production summaries and the one line on each
 command are written here by hand.
 """
 from __future__ import annotations
@@ -27,13 +27,11 @@ class GrammarInfo:
     # Token sets (for highlighting and autocomplete)
     keywords: list[str] = field(default_factory=list)
     temporal_ops: list[str] = field(default_factory=list)
-    ctl_star_ops: list[str] = field(default_factory=list)
     commands: list[str] = field(default_factory=list)
     types: list[str] = field(default_factory=list)
     wff_ops: list[tuple[str, str, str]] = field(default_factory=list)
     bf_ops: list[tuple[str, str, str]] = field(default_factory=list)
     relational_ops: list[tuple[str, str, str]] = field(default_factory=list)
-    fragments: list[str] = field(default_factory=list)
 
     # Production docs for help
     wff_productions: list[dict] = field(default_factory=list)
@@ -182,8 +180,6 @@ COMMAND_DOCS = {
                           "specification, read as valid reads it",
     "reset_cmd": "Reset the session: stop a run, clear the history, "
                  "definitions, IO streams and caches, and free unused memory",
-    "fragment_cmd": "Switch grammar fragment: fragment ltl (default) or "
-                    "fragment ctl_star",
     "get_cmd": "Get the current value of an option",
     "set_cmd": "Set an option: set <name> <value>",
     "enable_cmd": "Enable a boolean option",
@@ -195,14 +191,13 @@ COMMAND_DOCS = {
 
 
 def _set_tokens(info: GrammarInfo):
-    """The keywords, operators and fragments, written by hand."""
+    """The keywords and operators, written by hand."""
     info.keywords = [
         "always", "sometimes", "all", "ex", "fall", "fex",
         "in", "out", "console", "file",
         "fallback", "first", "last",
     ]
     info.temporal_ops = ["G", "F", "U", "R", "W", "S", "T"]
-    info.ctl_star_ops = ["A", "E"]
 
     info.wff_ops = [
         ("->", "implication", "wff_imply"),
@@ -247,7 +242,6 @@ def _set_tokens(info: GrammarInfo):
         ("!>=", "not greater or equal", "bf_ngteq"),
     ]
 
-    info.fragments = ["ltl", "ctl_star", "ctl*"]
 
 
 def _build_production_docs(info: GrammarInfo):
@@ -257,8 +251,6 @@ def _build_production_docs(info: GrammarInfo):
         {"syntax": "sometimes wff / <> wff", "label": "wff_sometimes", "doc": "Eventually (diamond)"},
         {"syntax": "always wff / [] wff / G wff", "label": "wff_always", "doc": "Globally (box)"},
         {"syntax": "F wff", "label": "wff_F", "doc": "Future / Eventually"},
-        {"syntax": "A wff", "label": "wff_A", "doc": "For-all paths (CTL*)"},
-        {"syntax": "E wff", "label": "wff_E", "doc": "Exists-path (CTL*)"},
         {"syntax": "- wff", "label": "wff_semantic_neg", "doc": "Complement of the programs of a specification (top level only)"},
         {"syntax": "wff &&& wff", "label": "wff_sem_and", "doc": "The programs of both specifications (top level only)"},
         {"syntax": "wff ||| wff", "label": "wff_sem_or", "doc": "The programs of one of the specifications (top level only)"},
@@ -344,16 +336,10 @@ def grammar_to_autocomplete(info: GrammarInfo) -> list[dict]:
     # Temporal operators
     for op in info.temporal_ops:
         entries.append({"label": op, "type": "temporal", "doc": "LTL temporal operator"})
-    for op in info.ctl_star_ops:
-        entries.append({"label": op, "type": "ctl_star", "doc": "CTL* path quantifier"})
 
     # Types
     for t in info.types:
         entries.append({"label": t, "type": "type", "doc": "Boolean Algebra type"})
-
-    # Fragments
-    for f in info.fragments:
-        entries.append({"label": f, "type": "fragment", "doc": "Grammar fragment"})
 
     # Special constants
     entries.append({"label": "T", "type": "constant", "doc": "True (wff tautology)"})
@@ -372,12 +358,10 @@ def grammar_to_help_sections(info: GrammarInfo) -> dict:
         "constraint_rules": info.constraint_productions,
         "keywords": info.keywords,
         "temporal_ops": info.temporal_ops,
-        "ctl_star_ops": info.ctl_star_ops,
         "types": info.types,
         "wff_ops": info.wff_ops,
         "bf_ops": info.bf_ops,
         "relational_ops": info.relational_ops,
-        "fragments": info.fragments,
     }
 
 

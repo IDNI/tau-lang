@@ -40,11 +40,6 @@
 
 namespace idni::tau_lang {
 
-/// Logic fragment of a REPL session: which temporal operators a command
-/// accepts. `fragment_ltl` (the default) rejects the CTL* operators A, E
-/// and -; `fragment_ctl_star` accepts them.
-enum logic_fragment { fragment_ltl, fragment_ctl_star };
-
 /**
  * @brief REPL evaluator for the Tau interactive shell.
  *
@@ -99,7 +94,6 @@ struct repl_evaluator {
 			severity = boost::log::trivial::info;
 #endif // DEBUG
 		bool experimental        = false; ///< Enable experimental features.
-		logic_fragment fragment   = fragment_ltl; ///< Active logic fragment (LTL or CTL*).
 		/// The session's arithmetic: true after `overflow off` (typed
 		/// widths, no wrap), false after `overflow on` (overflow_mode.h).
 		bool overflow_off = !overflow_on_by_default;
@@ -551,9 +545,8 @@ private:
 	/// The names that bind_repl_options() bound.
 	std::vector<std::string_view> bound_options;
 
-	/// @brief Specification gate: print an error when @p fm holds a CTL*
-	/// operator and the session is not in the ctl_star fragment, or reads
-	/// a stream at a fixed position before step 0.
+	/// @brief Specification gate: print an error when @p fm reads a
+	/// stream at a fixed position before step 0.
 	/// @return True when @p fm is rejected; false for a null @p fm.
 	bool reject_unsupported_spec(tref fm) const;
 	/// @brief The command argument @p arg as written: a history reference
@@ -564,9 +557,6 @@ private:
 	/// left to the command, which refuses it or compiles it.
 	/// @return True when @p arg is rejected.
 	bool reject_free_variables(tref arg) const;
-
-	/// @brief Execute `fragment ltl|ctl_star` from @p n.
-	void fragment_cmd(const tt& n);
 
 	/// @brief Execute `overflow on|off` from @p n: the arithmetic of what
 	/// the session reads next (overflow_mode.h).
@@ -746,7 +736,7 @@ private:
 	std::vector<htref> H_before_shift;
 	/// For each history entry, whether a decision or a run over infinite
 	/// traces refuses it, alone, inside a formula, in a definition or in a
-	/// value a run reads, unless the formula keeps the old start (CTL*):
+	/// value a run reads:
 	/// a command's result that holds, or was derived from a formula or an
 	/// entry that holds, a relative step other than t (derived_relative);
 	/// a formula typed alone that names such an entry, or that is kept

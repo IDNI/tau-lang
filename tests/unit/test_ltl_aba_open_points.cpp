@@ -1132,37 +1132,6 @@ TEST_SUITE("LTL(ABA) open points: budgets and memos") {
 		CHECK(n2 == 0);
 	}
 
-	// A tau block that reads a qlt constant and an sbf constant at every
-	// step under a path quantifier: no decision computes its condition (the
-	// path E picks is not held to one value of the sbf constant).
-	TEST_CASE("an undecided atom is feasible, not infeasible") {
-		tref fm = spec_main("F (o19[t]:tau & { E(G(i1[t]:qlt"
-			" > <:c>:qlt && i3[t]:sbf & <:d>:sbf = 0)) }:tau != 0).");
-		REQUIRE(fm != nullptr);
-		auto atoms = extract_data_atoms<node_t>(fm);
-		REQUIRE(atoms.size() == 1);
-		tref atom = atoms[0].first;
-		auto sat = is_non_temp_nso_satisfiable<node_t>(atom);
-		REQUIRE_FALSE(sat.has_value());
-		ltl_verdict_undecided = false;
-		auto existential = aba_existential_feasible<node_t>(atom);
-		REQUIRE(existential.has_value());
-		CHECK(existential.value());
-		CHECK(ltl_verdict_undecided);
-		ltl_verdict_undecided = false;
-		auto synthesis = aba_synthesis_feasible<node_t>(atom);
-		REQUIRE(synthesis.has_value());
-		CHECK(synthesis.value());
-		CHECK(ltl_verdict_undecided);
-		// an edge is accepted only on a proven answer
-		ltl_verdict_undecided = false;
-		auto proven = aba_existential_proven_feasible<node_t>(atom);
-		REQUIRE(proven.has_value());
-		CHECK_FALSE(proven.value());
-		CHECK(ltl_verdict_undecided);
-		ltl_verdict_undecided = false;
-	}
-
 	// A rational between two named points: some values of the points
 	// (c < d) leave room for it, so the atom is feasible and proven so.
 	TEST_CASE("an atom between two named points is feasible") {
@@ -1321,35 +1290,6 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 		INFO("calls: " << calls.size() << ", after the game: " << after);
 		REQUIRE(unrealizable);
 		CHECK(after == 0);
-	}
-
-	TEST_CASE("run follows realizable for CTL* specifications"
-		* doctest::skip(!ltlsynt_available()))
-	{
-		for (const char* spec_text : {
-			"A G F (o51[t] = 1)",
-			"A (G F o51[t] = 1) && E (F o52[t] = 1)",
-			"!(E F o51[t] = 1)",
-			"A ((o51[t] = 1) until (o52[t] = 1)) && "
-				"A G (o51[t] = 1 || o51[t] = 0)",
-			"!!(A F o51[t] = 1)",
-			"A (F o51[t] = 1 && (o52[t] = 0 || o52[t] != 0))",
-		}) {
-			const std::string s = spec_text;
-			CAPTURE(s);
-			auto rz = api<node_t>::realizable(s);
-			INFO(report_text(rz.report()));
-			REQUIRE(rz.has_value());
-			REQUIRE(rz.value());
-			io_context<node_t> ctx;
-			auto nso = get_nso_rr<node_t>(ctx,
-				tau::get(s + ".").value_or(nullptr));
-			REQUIRE(nso.has_value());
-			auto i = interpreter<node_t>::make_interpreter(
-				nso.value().main->get(), ctx);
-			INFO(report_text(i.report()));
-			CHECK(i.has_value());
-		}
 	}
 
 	// A self-check that cannot start proves nothing. The stub answers the
@@ -1577,36 +1517,9 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 		CHECK_FALSE(d.has_value());
 	}
 
-	TEST_CASE("preferences keep a realizable CTL* strengthening"
-		* doctest::skip(!ltlsynt_available()))
-	{
-		auto both = api<node_t>::realizable(
-			std::string("A (G F (o91[t] = 1)) && G (o92[t] = 0)"));
-		REQUIRE(both.has_value());
-		REQUIRE(both.value());
-		auto spec = api<node_t>::get_formula("A (G F (o91[t] = 1))");
-		REQUIRE(spec.has_value());
-		preference_order po;
-		po.entries.push_back({"o92", "0"});
-		auto out = apply_preferences<node_t>(spec.value(), po);
-		REQUIRE(out.has_value());
-		CHECK(out.value() != spec.value());
-	}
 }
 
 TEST_SUITE("LTL(ABA) open points: sound abstraction") {
-
-	// a stream named like an input is the environment's even before its
-	// direction is resolved: the E witness gets a direction output for it
-	TEST_CASE("an unresolved input stream gets a direction output") {
-		tref fm = parse_wff_or_fail("always E (F (i43[t]:bv[1] = 1))");
-		REQUIRE(fm != nullptr);
-		auto red = reduce_ctl_star_to_ltl<node_t>(fm);
-		REQUIRE(red.has_value());
-		CHECK(std::ranges::any_of(red.value().witnesses,
-			[](const std::string& w) {
-				return w.find("_d_i43") != std::string::npos; }));
-	}
 
 	// Realizable: o101[1] = i101[0] meets the right-hand side at step 1. With
 	// no data game, the refined abstraction has no strategy and the

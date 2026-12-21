@@ -174,7 +174,7 @@ add_repl_test(start_at_zero-stored_always_under_or_moves_the_group
 	"(G o1[t] = 0) && ((G o2[t+1] = 1) || (G o3[t+1] = 1)) && o1[0] = 1"
 	"%1: [^\r\n]*o1\\[t-1\\]" FAIL_REGEX "%1: [^\r\n]*o1\\[t\\]|rror")
 
-# ── finite traces and CTL*: the old start ──────────────────────────────────
+# ── finite traces: the old start ──────────────────────────────────
 
 # Over finite traces every formula keeps the old start, as before the start
 # at step 0: the trace of length 1 satisfies this one.
@@ -198,11 +198,6 @@ add_repl_test(start_at_zero-infinite_read_back_covered
 	"sat (G [t <= 0]) && (G ([t > 1] -> o2[t] = o2[t-2]))"
 	"%1: F[\r\n]" NO_TRACE
 	ENV TAU_LTL_SEMANTICS=infinite FAIL_REGEX "%1: T|not supported|rror")
-# A formula with a path quantifier (CTL*) keeps the old start and its
-# verdict, also beside a read back
-add_repl_test(start_at_zero-path_quantifier_keeps_old_start
-	"fragment ctl_star. sat (G ([t > 0] -> o5[t] = o5[t-1])) && (E (G o6[t] = 1))"
-	"%1: T[\r\n]" FAIL_REGEX "%1: F|not supported|rror" REQUIRES ltlsynt)
 
 # ── no temporal operator: too open, refused before the start at step 0 ────
 
@@ -396,11 +391,6 @@ add_repl_test(start_at_zero-history_decided_verdict_decided
 add_repl_test(start_at_zero-history_derived_in_definition_refused
 	"n G o1[t] = o1[t-1]. q() := %1"
 	"${_derived_refused}" FAIL_REGEX "Assertion|Segmentation fault")
-add_repl_test(start_at_zero-history_derived_in_ctl_star_definition_refused
-	"n G o1[t] = o1[t-1]. fragment ctl_star. q() := E (%1). defs"
-	"${_derived_refused}"
-	FAIL_REGEX "\\[1\\] q\\(\\)|Assertion|Segmentation fault"
-	REQUIRES ltlsynt)
 add_repl_test(start_at_zero-history_folded_in_definition_with_e_refused
 	"n (always o1[t-1] = 0) && (sometimes o1[t-1] = 1). q() := (E T) && %1. sat q()"
 	"${_derived_refused}"
@@ -444,18 +434,6 @@ add_repl_test(start_at_zero-finite_run_left_as_is
 	"over finite traces only" NO_TRACE
 	ENV TAU_LTL_SEMANTICS=infinite
 	FAIL_REGEX "read before step 0|Execution step|${_zero_verdict}")
-
-# ── CTL* through a call ─────────────────────────────────────────────────────
-
-# A formula that calls a definition with a path quantifier is CTL*: it keeps
-# the old start and its verdict beside a read back, as one that holds the
-# quantifier itself does (path_quantifier_keeps_old_start).
-add_repl_test(start_at_zero-path_quantifier_through_call_keeps_old_start
-	"q() := E G o1[t] = 1. fragment ctl_star. sat (G ([t > 0] -> o5[t] = o5[t-1])) && q()"
-	"%1: T[\r\n]" FAIL_REGEX "%1: F|not supported|rror" REQUIRES ltlsynt)
-add_repl_test(start_at_zero-path_quantifier_through_call_keeps_old_start_uncovered
-	"q() := E G o1[t] = 1. fragment ctl_star. sat (G o5[t] = o5[t-1]) && q()"
-	"%1: T[\r\n]" FAIL_REGEX "%1: F|not supported|rror" REQUIRES ltlsynt)
 
 # ── semantic operators: each operand a specification of its own ───────────
 

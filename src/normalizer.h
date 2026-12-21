@@ -62,7 +62,7 @@ inline bool lean_decide_crosscheck_param = false;
  *     since "cannot decide" is not "false".
  *
  * For formulas with temporal quantifiers, the same pipeline is applied to
- * each inner formula below an `always`/`sometimes`; a full-LTL or CTL*
+ * each inner formula below an `always`/`sometimes`; a full-LTL
  * operator keeps its shape and only has its temporal-free operands folded to
  * `T`/`F` where `normalize_non_temp` decides them. Then the temporal layer is
  * normalized via `normalize_temporal_quantifiers`. Cached per input under
@@ -227,8 +227,7 @@ tref eliminate_functional_quantifiers(tref fm);
  * The expansion holds a copy per value: 2^n for bv[n]. It is built one
  * value at a time, and the tree store checks the user's time and memory
  * limits for each node it builds, so a wide type stops at a limit the user
- * set with that limit's answer. Quantifiers of other types, and those whose
- * scope holds a path quantifier, stay.
+ * set with that limit's answer. Quantifiers of other types stay.
  * @tparam node Tree node type.
  * @param fm Formula to rewrite.
  * @return The rewritten formula, @p fm itself when it has no such
@@ -271,8 +270,8 @@ tref get_new_uninterpreted_constant(tref fm, const std::string& name, size_t typ
  * @brief Check that a formula does not use Boolean combinations of models.
  *
  * What is actually checked: nested `wff_always` only — any formula
- * containing `wff_sometimes` or another full-LTL / CTL* operator
- * (U/R/W/S/T/A/E) anywhere is exempted by the outer scan and
+ * containing `wff_sometimes` or another full-LTL operator
+ * (U/R/W/S/T) anywhere is exempted by the outer scan and
  * returns `true` unconditionally (those manage their own temporal scope),
  * so e.g. `(sometimes a) && (sometimes b)` passes the predicate. Otherwise a
  * formula passes when it is a single top-level `always` with no temporal
@@ -480,7 +479,7 @@ result<bool> is_nso_impl(tref n1, tref n2);
  *      applies (an oscillating expansion is an error; one that keeps
  *      growing runs until a limit of the command is reached).
  *   5. A formula left without temporal quantifiers goes to the owning BA's
- *      ground decision; one with a full-LTL or CTL* operator is returned as
+ *      ground decision; one with a full-LTL operator is returned as
  *      is; otherwise temporal layer simplification removes implied
  *      `always`/`sometimes` parts per DNF clause.
  *
@@ -607,7 +606,7 @@ result<tref> normalizer(tref fm);
 /**
  * @brief Normalize temporal quantifiers (`always`/`sometimes`) in a formula.
  *
- * A formula holding a full-LTL or CTL* operator is returned unchanged. One
+ * A formula holding a full-LTL operator is returned unchanged. One
  * without temporal variables loses its `always`/`sometimes` wrappers; one
  * with temporal variables but no temporal quantifier is wrapped in
  * `always`. Otherwise the temporal layer is converted to DNF and reduced, the
@@ -638,7 +637,7 @@ result<tref> normalize_temporal_quantifiers(tref fm);
 
 /**
  * @brief Whether the temporal layer of @p fm is left as written, for the
- * LTL pipeline to read: @p fm has a U, R, W, S or T, a path quantifier,
+ * LTL pipeline to read: @p fm has a U, R, W, S or T,
  * or an always or sometimes over another temporal
  * operator while every stream is read at step t (no lookback, no fixed
  * step) and every time constraint sits in a top-level always or sometimes

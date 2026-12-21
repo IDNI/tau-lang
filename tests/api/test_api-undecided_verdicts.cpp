@@ -92,18 +92,6 @@ bool names_candidate(const report& rep, std::string_view msg) {
 	return false;
 }
 
-#if defined(TAU_PACK_HAS_BA_BV) && defined(TAU_PACK_HAS_BA_SBF) \
-	&& defined(TAU_PACK_HAS_BA_QLT)
-// Two formulas normalization leaves undecided: a tau block that reads a qlt
-// constant and an sbf constant at every step under a path quantifier, whose
-// condition no decision computes (the path E picks is not held to one value
-// of the sbf constant, and no other route holds a qlt constant rigid).
-const std::string undecided_a =
-	"({ E(G(i1[t]:qlt > <:c>:qlt && i3[t]:sbf & <:d>:sbf = 0)) }:tau != 0)";
-const std::string undecided_b =
-	"({ E(G(i2[t]:qlt > <:e>:qlt && i4[t]:sbf & <:f>:sbf = 0)) }:tau != 0)";
-#endif // TAU_PACK_HAS_BA_BV && TAU_PACK_HAS_BA_SBF && TAU_PACK_HAS_BA_QLT
-
 #ifdef TAU_PACK_HAS_BA_QLT
 // Rationals between two named points, which sat reads as some value of each
 // point: c < d (e < f) leaves room for u (w).
@@ -136,74 +124,6 @@ TEST_SUITE("a rational between two named points is decided") {
 
 #if defined(TAU_PACK_HAS_BA_BV) && defined(TAU_PACK_HAS_BA_SBF) \
 	&& defined(TAU_PACK_HAS_BA_QLT)
-TEST_SUITE("an undecided formula gives no verdict (issue #141)") {
-
-	TEST_CASE("sat, unsat and valid report UNKNOWN") {
-		const std::string fm = undecided_a;
-		CHECK(unknown_verdict("sat", fm));
-		CHECK(unknown_verdict("unsat", fm));
-		CHECK(unknown_verdict("valid", "!(" + fm + ")"));
-	}
-
-	// One satisfiable disjunct decides the disjunction.
-	TEST_CASE("a satisfiable disjunct outweighs an undecided one") {
-		check_verdict("sat", undecided_a + " || z = 0", true);
-	}
-
-	// Two undecided disjuncts and no satisfiable one: no verdict, and the
-	// report holds both.
-	TEST_CASE("two undecided disjuncts give no verdict") {
-		auto r = tau_api::sat(undecided_a + " || " + undecided_b);
-		CHECK(!r.has_value());
-		// both undecided paths are in the report
-		CHECK(nodes_named(r.report(), "the path has no verdict") == 2);
-		CHECK(!verdict("sat", "(always (o1[t]:bv[4] = 0 && "
-			+ undecided_a + ")) || (always (o2[t]:bv[4] = 0 && "
-			+ undecided_b + "))").has_value());
-	}
-
-	// valid of a conjunction asks is_tau_impl about the negation, a
-	// disjunction of two undecided disjuncts.
-	TEST_CASE("valid of two undecided conjuncts gives no verdict") {
-		auto r = tau_api::valid(undecided_a + " && " + undecided_b);
-		CHECK(!r.has_value());
-		CHECK(report_has_code(r.report(), code::solver_error));
-	}
-
-	// The negated equivalence splits into disjuncts that are all undecided.
-	TEST_CASE("equivalence with an undecided side gives no verdict") {
-		auto f1 = tau_api::get_formula(undecided_a);
-		auto f2 = tau_api::get_formula("z = 0");
-		REQUIRE(f1.has_value());
-		REQUIRE(f2.has_value());
-		auto r = are_tau_equivalent<node_t>(f1.value(), f2.value());
-		CHECK(!r.has_value());
-		CHECK(report_has_code(r.report(), code::solver_error));
-		// control: the same formula is equivalent to itself
-		auto same = are_tau_equivalent<node_t>(f1.value(), f1.value());
-		REQUIRE(same.has_value());
-		CHECK(same.value());
-	}
-
-	// An undecided step of an always run is no verdict, not a refutation.
-	TEST_CASE("an undecided always run gives no verdict") {
-		CHECK(!verdict("sat", "always (o1[t]:bv[4] = 0 && "
-			+ undecided_a + ")").has_value());
-		// control: the decidable run
-		check_verdict("sat", "always o1[t]:bv[4] + o2[t] = 0", true);
-	}
-
-	// Lowering the log level to debug does not change the verdict of an
-	// undecided formula.
-	TEST_CASE("debug logging leaves the undecided verdict unchanged") {
-		const auto level = logging::level();
-		logging::debug();
-		auto r = tau_api::sat(undecided_a);
-		logging::set_filter(level);
-		CHECK(!r.has_value());
-	}
-}
-
 TEST_SUITE("unsat_core of undecided and edge-case inputs") {
 
 	std::string core_str(const trefs& core) {
@@ -271,48 +191,6 @@ TEST_SUITE("unsat_core of undecided and edge-case inputs") {
 		CHECK(core.value().size() == 2);
 	}
 
-	// A sub-check without a verdict keeps its conjunct and warns; the
-	// conflicting pair is still found.
-	TEST_CASE("an undecided sub-check keeps its conjunct and warns") {
-		for (bool realizability : { false, true }) {
-			CAPTURE(realizability);
-			// a specification has no free variable: realizability reads
-			// uninterpreted constants
-			auto core = realizability
-				? tau_api::unsat_core("<:a> & <:b> = 1 && <:a> | <:b> = 0"
-					" && " + undecided_a + ".", true)
-				: tau_api::unsat_core("a & b = 1 && a | b = 0"
-					" && " + undecided_a + ".", false);
-			REQUIRE(core.has_value());
-			CAPTURE(core_str(core.value()));
-			CHECK(core.value() == (realizability
-				? std::vector<std::string>{ "<:a><:b> = 1", "<:a>|<:b> = 0" }
-				: std::vector<std::string>{ "ab = 1", "a|b = 0" }));
-			CHECK(report_str(core).find("no verdict for a subset")
-				!= std::string::npos);
-			CHECK(names_candidate(core.report(),
-				"the subset of conjuncts has no verdict"));
-		}
-	}
-
-	// No verdict for the whole spec is an error, not an empty core: the
-	// error of the decision, passed on with no line of the core's own. The
-	// decision names why it has none: the block under the path quantifier
-	// reads the constants, and the path E picks is not held to one value.
-	TEST_CASE("an undecided spec has no core") {
-		for (bool realizability : { false, true }) {
-			CAPTURE(realizability);
-			auto core = tau_api::unsat_core(undecided_a + ".",
-				realizability);
-			CHECK(!core.has_value());
-			CHECK(report_has_code(core.report(), code::solver_error));
-			const std::string text = report_str(core);
-			CAPTURE(text);
-			CHECK(text.find("a path quantifier reads it, and the path it "
-				"picks is not held to one value") != std::string::npos);
-			CHECK(text.find("has no core") == std::string::npos);
-		}
-	}
 }
 #endif // TAU_PACK_HAS_BA_BV && TAU_PACK_HAS_BA_SBF && TAU_PACK_HAS_BA_QLT
 

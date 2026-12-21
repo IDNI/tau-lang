@@ -1329,27 +1329,12 @@ TEST_SUITE("[IAX-PREF: apply_preferences]") {
 	}
 
 	// IN-2 / IN-R4: apply_preferences calls is_ltl_aba_realizable directly;
-	// a spec it refuses (a set of programs, CTL*) throws, and that used to
+	// a spec it refuses (a set of programs) throws, and that used to
 	// escape apply_preferences and end the process. The preference is
 	// dropped instead.
 	TEST_CASE("[IAX-PREF-03] refused spec (a complement of a set of programs) drops the preference, no throw") {
 		io_context<node_t> ctx;
 		auto nso_rr = get_nso_rr<node_t>(ctx, tau::get("-(F o1[t] = 1).").value_or(nullptr));
-		REQUIRE(nso_rr.has_value());
-		tref spec_tref = nso_rr.value().main->get();
-		REQUIRE(spec_tref != nullptr);
-
-		preference_order po;
-		po.entries.push_back({"o1", "1"});
-		auto result = apply_preferences<node_t>(spec_tref, po);
-		REQUIRE(result.has_value());
-		CHECK(result.value() == spec_tref);
-		CHECK(reports_dropped(result.report(), "o1 = 1"));
-	}
-
-	TEST_CASE("[IAX-PREF-04] CTL* spec (A) drops the preference, no throw") {
-		io_context<node_t> ctx;
-		auto nso_rr = get_nso_rr<node_t>(ctx, tau::get("F (A (o1[t] = 1)).").value_or(nullptr));
 		REQUIRE(nso_rr.has_value());
 		tref spec_tref = nso_rr.value().main->get();
 		REQUIRE(spec_tref != nullptr);

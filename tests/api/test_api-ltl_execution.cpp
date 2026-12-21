@@ -111,37 +111,6 @@ TEST_SUITE("Tau API - LTL execution through get_interpreter") {
 		for (auto& x : v) CHECK(x == "T");
 	}
 
-	TEST_CASE("[IN-RT4-CTL] ctl_star A at the root executes as its body") {
-		auto v = drive("A (always o1[t] = 1).", 3, [](size_t) { return "T."; });
-		REQUIRE(v.size() == 3);
-		for (auto& x : v) CHECK(x == "T");
-	}
-
-	// IN-R6: an executed E reduction carries a witness output w_0. It is
-	// registered as an internal stream and force-routed through the LTL
-	// pipeline (its G(w → F χ) shape lies outside the safety pipeline's
-	// eventual-variable transform), so the spec executes — and the
-	// witness never appears among the user-visible outputs.
-	TEST_CASE("[IN-RT4-E] ctl_star E executes; the witness is not printed"
-		* doctest::skip(!ltlsynt_available())) {
-		auto maybe_i = tau_api::get_interpreter(
-			"E (sometimes (o1[t] = 1)).");
-		REQUIRE(maybe_i.has_value());
-		auto& i = maybe_i.value();
-		bool saw_o1 = false;
-		for (size_t step = 0; step < 3; ++step) {
-			std::map<stream_at, std::string> assigned;
-			auto outputs = tau_api::step(i, assigned,
-				/*interactive=*/false);
-			REQUIRE_MESSAGE(outputs.has_value(), "step " << step);
-			for (auto& [at, val] : *outputs) {
-				CHECK(at.name.rfind("w_", 0) != 0);
-				if (at.name == "o1") saw_o1 = true;
-			}
-		}
-		CHECK(saw_o1);
-	}
-
 	// A qlt Since runs through the api as through run: its auxiliary
 	// state bits are not among the step outputs.
 #ifdef TAU_PACK_HAS_BA_QLT

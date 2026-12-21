@@ -110,120 +110,48 @@ add_repl_test(quantifier_under_temporal-control_fixed_step_witness
 	"normalize G(ex x:bv[8] (x = o1[0]:bv[8] && G(o2[t]:bv[8] = x)))"
 	"%1: always always o2\\[t\\]:bv\\[8\\] = o1\\[0\\]:bv\\[8\\]" NO_TRACE)
 
-#
-# A path quantifier (`A`, `E`). A witness that
-# reads streams at fixed steps only (`i1[1]`) has one value at every step of
-# a path, so it goes under `G` and `F` (the control above). `A` and `E` read
-# their operand on the other paths from the current state, where the stream
-# has other values at every step the state has not reached. So a witness
-# that reads any stream stays out of `A` and `E`. The cases enter the CTL*
-# fragment first.
-#
-
-# At step 0 the input of step 1 is open: no x chosen there equals it on
-# every path. The witness i1[1] under A made the body `A(i1[1] = i1[1])`,
-# and the answer was T. With the quantifier kept, `A` sits under it and
-# has no reduction to LTL: the answer is that refusal, or F.
-add_repl_test(quantifier_under_temporal-bv_fixed_step_witness_stays_off_all_paths
-	"fragment ctl_star. normalize G(ex x:bv[1] (x = i1[1]:bv[1] && A(i1[1]:bv[1] = x)))"
-	"%1: always \\(ex b1 "
-	NO_TRACE FAIL_REGEX "%1: T[\r\n]" "Error")
-add_repl_test(quantifier_under_temporal-bv_fixed_step_under_all_paths_not_realizable
-	"fragment ctl_star. realizable G(ex x:bv[1] (x = i1[1]:bv[1] && A(i1[1]:bv[1] = x)))"
-	"no sound reduction to LTL|UNKNOWN|%[0-9]+: F[\r\n]"
-	NO_TRACE FAIL_REGEX "%[0-9]+: T[\r\n]" "Error" TIMEOUT 120 REQUIRES ltlsynt)
-# The same over sbf, where the substitution of a witness in anti-prenexing
-# takes it.
-add_repl_test(quantifier_under_temporal-sbf_fixed_step_witness_stays_off_all_paths
-	"fragment ctl_star. normalize G(ex x:sbf (x = i1[1]:sbf && A(i1[1]:sbf = x)))"
-	"%1: always \\(ex b1 "
-	NO_TRACE FAIL_REGEX "%1: T[\r\n]" "Error")
-add_repl_test(quantifier_under_temporal-sbf_fixed_step_under_all_paths_not_realizable
-	"fragment ctl_star. realizable G(ex x:sbf (x = i1[1]:sbf && A(i1[1]:sbf = x)))"
-	"no sound reduction to LTL|UNKNOWN|%[0-9]+: F[\r\n]"
-	NO_TRACE FAIL_REGEX "%[0-9]+: T[\r\n]" "Error" TIMEOUT 120 REQUIRES ltlsynt)
-# The unique zero of `x ^ i1[1] = 0` and the pin of a qlt order.
-add_repl_test(quantifier_under_temporal-unique_zero_stays_off_all_paths
-	"fragment ctl_star. normalize G(ex x:sbf ((x ^ i1[1]:sbf = 0 || o3[t]:sbf = 0) && A(i2[t]:sbf = x)))"
-	"%1: always \\("
-	NO_TRACE FAIL_REGEX "A i2\\[t\\]:sbf = i1\\[1\\]:sbf" "Error")
-add_repl_test(quantifier_under_temporal-qlt_pin_stays_off_all_paths
-	"fragment ctl_star. normalize G(ex x:qlt (i1[1]:qlt <= x && x <= i1[1]:qlt && A(i2[t]:qlt = x)))"
-	"%1: always \\(ex b1 "
-	NO_TRACE FAIL_REGEX "A i2\\[t\\]:qlt = i1\\[1\\]:qlt" "Error")
-# At step 0 a path has a sibling with another i1[1], so the system wins at
-# once. The witness under E made the body `E(i1[1] != i1[1])`, and the
-# answer was F.
-add_repl_test(quantifier_under_temporal-fixed_step_witness_stays_off_some_path
-	"fragment ctl_star. normalize G(ex x:sbf (x = i1[1]:sbf && E(i1[1]:sbf != x)))"
-	"%1: always \\(ex b1 "
-	NO_TRACE FAIL_REGEX "%1: F[\r\n]" "Error")
-add_repl_test(quantifier_under_temporal-fixed_step_under_some_path_not_unrealizable
-	"fragment ctl_star. realizable F(ex x:sbf (x = i1[1]:sbf && E(i1[1]:sbf != x)))"
-	"no sound reduction to LTL|UNKNOWN|%[0-9]+: T[\r\n]"
-	NO_TRACE FAIL_REGEX "%[0-9]+: F[\r\n]" "Error" TIMEOUT 120 REQUIRES ltlsynt)
-
 # These formulas held the old semantic negation `-` (a negated
 # realizability verdict) under ex, all and G, and over the variables those
 # bind. `-` is now the complement of a set of programs, allowed only at the
 # top level of a specification (see
 # test_repl-semantic_operators), so each formula is refused.
 add_repl_test(quantifier_under_temporal-witness_stays_off_semantic_negation_refused
-	"fragment ctl_star. qelim G(ex x:sbf (x = o1[0]:sbf && -(o1[0]:sbf != x)))"
+	"qelim G(ex x:sbf (x = o1[0]:sbf && -(o1[0]:sbf != x)))"
 	"allowed only at the top level of a specification" NO_TRACE NO_FAIL_REGEX)
 add_repl_test(quantifier_under_temporal-semantic_negation_sat_not_true_refused
-	"fragment ctl_star. sat G(ex x:sbf (x = o1[0]:sbf && -(o1[0]:sbf != x)))"
+	"sat G(ex x:sbf (x = o1[0]:sbf && -(o1[0]:sbf != x)))"
 	"allowed only at the top level of a specification" NO_TRACE NO_FAIL_REGEX)
 add_repl_test(quantifier_under_temporal-constant_witness_stays_off_semantic_negation_refused
-	"fragment ctl_star. sat G(ex x:sbf (x = 0 && -(x != 0)))"
+	"sat G(ex x:sbf (x = 0 && -(x != 0)))"
 	"allowed only at the top level of a specification" NO_TRACE NO_FAIL_REGEX)
 add_repl_test(quantifier_under_temporal-case_split_stays_off_semantic_negation_refused
-	"fragment ctl_star. sat G(ex x:bv[2] (-(x = {1}:bv[2])))"
+	"sat G(ex x:bv[2] (-(x = {1}:bv[2])))"
 	"allowed only at the top level of a specification" NO_TRACE NO_FAIL_REGEX)
 add_repl_test(quantifier_under_temporal-free_variable_under_semantic_negation_refused
-	"fragment ctl_star. sat G(x:sbf = 0 && -(x:sbf != 0))"
+	"sat G(x:sbf = 0 && -(x:sbf != 0))"
 	"allowed only at the top level of a specification" NO_TRACE NO_FAIL_REGEX)
 add_repl_test(quantifier_under_temporal-semantic_negation_over_bound_variable_true_refused
-	"fragment ctl_star. realizable G(all x:bv[4] (-(G(i2[t]:bv[4] = x)) || o1[t-1]:bv[4] = i1[t]:bv[4]))"
+	"realizable G(all x:bv[4] (-(G(i2[t]:bv[4] = x)) || o1[t-1]:bv[4] = i1[t]:bv[4]))"
 	"allowed only at the top level of a specification" NO_TRACE NO_FAIL_REGEX)
 add_repl_test(quantifier_under_temporal-semantic_negation_over_bound_variable_false_refused
-	"fragment ctl_star. realizable G(all x:bv[4] (-(G(o2[t]:bv[4] = x)) || o1[t-1]:bv[4] = i1[t]:bv[4]))"
+	"realizable G(all x:bv[4] (-(G(o2[t]:bv[4] = x)) || o1[t-1]:bv[4] = i1[t]:bv[4]))"
 	"allowed only at the top level of a specification" NO_TRACE NO_FAIL_REGEX)
 add_repl_test(quantifier_under_temporal-semantic_negation_over_bound_variable_some_values_refused
-	"fragment ctl_star. realizable G(all x:bv[4] (-(G(o2[t]:bv[4] & x = i2[t]:bv[4])) || o1[t]:bv[4] = x))"
+	"realizable G(all x:bv[4] (-(G(o2[t]:bv[4] & x = i2[t]:bv[4])) || o1[t]:bv[4] = x))"
 	"allowed only at the top level of a specification" NO_TRACE NO_FAIL_REGEX)
 add_repl_test(quantifier_under_temporal-semantic_negation_over_bound_variable_some_values_lost_refused
-	"fragment ctl_star. realizable G(all x:bv[4] (-(G(o2[t]:bv[4] & x = i2[t]:bv[4])) || o1[t-1]:bv[4] = i1[t]:bv[4]))"
+	"realizable G(all x:bv[4] (-(G(o2[t]:bv[4] & x = i2[t]:bv[4])) || o1[t-1]:bv[4] = i1[t]:bv[4]))"
 	"allowed only at the top level of a specification" NO_TRACE NO_FAIL_REGEX)
 add_repl_test(quantifier_under_temporal-semantic_negation_over_bound_variable_some_values_ex_refused
-	"fragment ctl_star. realizable G(ex x:bv[4] (-(G(o2[t]:bv[4] & x = i2[t]:bv[4])) && o1[t]:bv[4] = x))"
+	"realizable G(ex x:bv[4] (-(G(o2[t]:bv[4] & x = i2[t]:bv[4])) && o1[t]:bv[4] = x))"
 	"allowed only at the top level of a specification" NO_TRACE NO_FAIL_REGEX)
 add_repl_test(quantifier_under_temporal-semantic_negation_over_bound_sbf_some_values_control_refused
-	"fragment ctl_star. realizable G(all x:sbf (-(G(o2[t]:sbf & x = i2[t]:sbf)) || o1[t]:sbf = x))"
+	"realizable G(all x:sbf (-(G(o2[t]:sbf & x = i2[t]:sbf)) || o1[t]:sbf = x))"
 	"allowed only at the top level of a specification" NO_TRACE NO_FAIL_REGEX)
 add_repl_test(quantifier_under_temporal-semantic_negation_over_constant_control_refused
-	"fragment ctl_star. realizable G(-(G(i2[t]:bv[4] = {3}:bv[4])) || o1[t-1]:bv[4] = i1[t]:bv[4])"
+	"realizable G(-(G(i2[t]:bv[4] = {3}:bv[4])) || o1[t-1]:bv[4] = i1[t]:bv[4])"
 	"allowed only at the top level of a specification" NO_TRACE NO_FAIL_REGEX)
 
-# Controls. A witness that reads no stream has one value on every path, so
-# it is substituted under a path quantifier.
-add_repl_test(quantifier_under_temporal-control_constant_witness_under_all_paths
-	"fragment ctl_star. normalize G(ex x:bv[1] (x = {0}:bv[1] && A(i1[1]:bv[1] = x)))"
-	"%1: always A i1\\[1\\]:bv\\[1\\] = 0[\r\n]" NO_TRACE)
-add_repl_test(quantifier_under_temporal-control_variable_witness_under_all_paths
-	"fragment ctl_star. normalize G(ex x:sbf (x = y:sbf && A(o1[t]:sbf = x)))"
-	"%1: always A o1\\[t\\]:sbf = y[\r\n]" NO_TRACE)
-add_repl_test(quantifier_under_temporal-control_variable_witness_under_some_path
-	"fragment ctl_star. normalize G(ex x:sbf (x = y:sbf && E(o1[t]:sbf = x)))"
-	"%1: always E o1\\[t\\]:sbf = y[\r\n]" NO_TRACE)
-add_repl_test(quantifier_under_temporal-control_case_split_under_all_paths
-	"fragment ctl_star. normalize G(ex x:bv[2] (A(x = {1}:bv[2] && i1[1]:bv[2] = {0}:bv[2])))"
-	"%1: always A i1\\[1\\]:bv\\[2\\] = 0[\r\n]" NO_TRACE)
-# Where the variable does not occur under the operator, any witness is
-# substituted.
-add_repl_test(quantifier_under_temporal-control_variable_beside_all_paths
-	"fragment ctl_star. normalize G(ex x:sbf (x = i1[1]:sbf && o1[t]:sbf = x && A(o2[t]:sbf = 0)))"
-	"%1: always \\(o1\\[t\\]:sbf = i1\\[1\\]:sbf && A o2\\[t\\]:sbf = 0\\)[\r\n]" NO_TRACE)
 
 # A reference is no stable term: its definition may come later as a read at
 # the current step (`k() := o1[t]`), so the witness k() is not carried under

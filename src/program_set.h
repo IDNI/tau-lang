@@ -224,9 +224,7 @@ program_set_expr<node> program_set_with_values(const program_set_expr<node>& e,
  * calls of the session's definitions expanded, every conjunct with no
  * future operator scoped by its `always`, forward references shifted. A
  * literal holding a call no definition applies to, a tau constant or a
- * hidden stream of another compilation is refused, and so is a
- * complemented literal holding a CTL* operator (a tree property has no
- * per-path negation); a positive one is conjoined like any clause.
+ * hidden stream of another compilation is refused.
  *
  * With no input stream, none read by a literal and none declared
  * (program_set_declared_inputs), the expression is the plain Boolean

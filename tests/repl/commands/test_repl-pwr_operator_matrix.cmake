@@ -6,7 +6,7 @@
 # one operator on both sides come first, then the pairs of two operators that
 # revise() handles by a case of its own, then a clause the update does not
 # touch, which the revision keeps, and the updates with U, R, W, S or T that
-# only the data game plays, and the CTL* fragment. An update with H reads
+# only the data game plays. An update with H reads
 # the steps before it, where the spec held o1 at 0, so H (o1 = 1) holds at
 # no step it covers: that update is unsat and the run keeps the spec.
 #
@@ -112,46 +112,6 @@ foreach(_row H_H G_GH)
 		PASS_REGULAR_EXPRESSION "accepts a partial refusal: no")
 endforeach()
 
-# The CTL* fragment: an A in the update is played as the LTL formula it
-# reduces to, a spec with an E gives way to a realizable update, and an E
-# update replaces the conflicting part, of a step-formula spec or of one
-# with an E, whose witnesses it keeps apart from its own.
-function(pwr_run_ctl_star name spec update regex)
-	add_multiline_repl_test(pwr_matrix-${name}
-		"Updated specification[^\n]*\n.*${regex}"
-		STDIN "fragment ctl_star.\\nrun 4 steps (always u[t] = i1[t]) && (${spec}).\\nF.\\n${update}.\\nF.\\nF.\\nq\\nq\\n"
-		FAIL_REGEX "Error|UNKNOWN|No solution|no update was performed"
-		REQUIRES ltlsynt)
-endfunction()
-
-pwr_run_ctl_star(ctl_G_AG "G(${_z})" "A(G(${_one}))"
-	"o1\\[2\\] := 1.*o1\\[3\\] := 1")
-pwr_run_ctl_star(ctl_AG_AG "A(G(${_z}))" "A(G(${_one}))"
-	"o1\\[2\\] := 1.*o1\\[3\\] := 1")
-pwr_run_ctl_star(ctl_AG_G "A(G(${_z}))" "G(${_one})"
-	"o1\\[2\\] := 1.*o1\\[3\\] := 1")
-pwr_run_ctl_star(ctl_EG_G "E(G(${_z}))" "G(${_one})"
-	"o1\\[2\\] := 1.*o1\\[3\\] := 1")
-pwr_run_ctl_star(ctl_G_EF "G(${_z})" "E(F(${_one}))" "o1\\[2\\] := 1")
-pwr_run_ctl_star(ctl_EF_EG "E(F(${_z}))" "E(G(${_one}))"
-	"o1\\[2\\] := 1.*o1\\[3\\] := 1")
-pwr_run_ctl_star(ctl_EG_EG "E(G(${_z}))" "E(G(${_one}))"
-	"o1\\[2\\] := 1.*o1\\[3\\] := 1")
-pwr_run_ctl_star(ctl_EG_E_other_output "E(G(${_z}))"
-	"E(G(o2[t]:bv[1] = 1))"
-	"o1\\[2\\] := 0\n.*o2\\[2\\] := 1\n.*o1\\[3\\] := 0\n.*o2\\[3\\] := 1")
-# An update may name a stream w_<digits> of any length (the witnesses of an E
-# are numbered past those it names): a number past int range crashed the
-# numbering with an uncaught exception instead of being ignored.
-pwr_run_ctl_star(ctl_E_update_names_huge_w_stream "G(${_z})"
-	"(E(G(${_one}))) && (G(w_99999999999[t]:bv[1] = 0))"
-	"o1\\[2\\] := 1")
-pwr_run_ctl_star(ctl_E_update_names_small_w_stream "G(${_z})"
-	"(E(G(${_one}))) && (G(w_1[t]:bv[1] = 0))"
-	"o1\\[2\\] := 1")
-pwr_run_ctl_star(ctl_keep_EF_EG "(G(o2[t]:bv[1] = 1)) && (E(F(${_z})))"
-	"E(G(${_one}))"
-	"o1\\[2\\] := 1\n.*o2\\[2\\] := 1\n.*o1\\[3\\] := 1\n.*o2\\[3\\] := 1")
 
 # An update with two always statements that the normalizer keeps apart (one
 # nests a sometimes) is revised with both: the revision read the first one

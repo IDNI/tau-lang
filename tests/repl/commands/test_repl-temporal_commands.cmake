@@ -17,7 +17,7 @@ function(temporal_commands op formula printed)
 	foreach(_cmd cnf mnf "onf o1" qelim)
 		string(REPLACE " " "_" _name "${_cmd}")
 		add_repl_test(temporal_commands-${op}-${_name}
-			"fragment ctl_star. ${_cmd} ${formula}"
+			"${_cmd} ${formula}"
 			"%1: ${printed}\n" NO_TRACE FLAGS ${_plain} REQUIRES bv)
 	endforeach()
 	add_repl_test(temporal_commands-${op}-subst
@@ -40,8 +40,6 @@ temporal_commands(release "(${_i}) R (${_o})" "${_ia} R ${_oa}")
 temporal_commands(weak_until "(${_o}) W (${_i})" "${_oa} W ${_ia}")
 temporal_commands(since "G ((${_i}) S (${_o}))" "always \\(${_ia} S ${_oa}\\)")
 temporal_commands(trigger "G ((${_i}) T (${_o}))" "always \\(${_ia} T ${_oa}\\)")
-temporal_commands(path_all "A (G (${_o}))" "A always ${_oa}")
-temporal_commands(path_some "E (F (${_o}))" "E F ${_oa}")
 
 # An instantiation under the operator folds its atom.
 foreach(_case "always;G" "sometimes;F")

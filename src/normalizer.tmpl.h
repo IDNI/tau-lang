@@ -319,7 +319,7 @@ result<tref> eliminate_arithmetic_and_quantifiers(tref form) {
 	return r.with_value(form);
 }
 
-// Replaces each maximal temporal-free wff below a temporal or CTL* operator
+// Replaces each maximal temporal-free wff below a temporal operator
 // by T or F when normalize_non_temp decides it, and leaves it untouched
 // otherwise; rebuilding through the hooks then applies the constant-operand
 // laws (`φ U F = F`, `F W ψ = ψ`, ...). Data quantifiers are not entered.
@@ -473,7 +473,7 @@ result<tref> normalize(tref form) {
 			for (tref temp : temps) {
 				bool is_aw = is_child<node>(temp, tau::wff_always);
 				// is_child_temporal_quantifier also matches the
-				// full-LTL / CTL* operators (F/U/R/W/S/T, A/E, -). Those
+				// full-LTL operators (F/U/R/W/S/T). Those
 				// manage their own scope in the ltl_aba pipeline (which
 				// normalizes its own data atoms): only their constant
 				// operands are folded here, never rebuilt as `sometimes`,
@@ -868,7 +868,7 @@ tref get_ref(tref n) {
 }
 
 // LTL formulas (containing wff_sometimes / wff_until / wff_release /
-// wff_weak_until / wff_since / wff_trigger / wff_A / wff_E) are handled by
+// wff_weak_until / wff_since / wff_trigger) are handled by
 // the LTL(ABA) pipeline and bypass the safety pipeline entirely, so they are exempt from this check.
 /** @internal @copydoc has_no_boolean_combs_of_models @endinternal */
 template <NodeType node>
@@ -885,8 +885,7 @@ result<bool> has_no_boolean_combs_of_models(tref n) {
 		auto nt = t[0].value.nt;
 		return nt == tau::wff_sometimes || nt == tau::wff_until
 		    || nt == tau::wff_release || nt == tau::wff_weak_until
-		    || nt == tau::wff_since || nt == tau::wff_trigger
-		    || nt == tau::wff_A || nt == tau::wff_E;
+		    || nt == tau::wff_since || nt == tau::wff_trigger;
 	};
 	bool ok = true;
 	if (!tau::get(n).find_top(is_ltl_op)) {
@@ -2627,13 +2626,13 @@ result<tref> normalize_with_temp_simp(tref fm) {
 		return r.with_assert_check_value(decide_ground_formula<node>(fm));
 	}
 	// A formula normalize_temporal_quantifiers leaves as written (a
-	// full-LTL or CTL* operator, or nested temporal operators reading step
+	// full-LTL operator, or nested temporal operators reading step
 	// t only) still has its negations in place and its temporal layer is
 	// not in DNF: expression_paths would fork below a negation and turn
 	// !(X || Y) into !X || !Y. The LTL pipeline owns such a formula and
 	// pushes its negations itself.
 	if (temporal_layer_left_as_written<node>(fm)) {
-		LOG_DEBUG << "Full LTL or CTL* operator, or nested temporal "
+		LOG_DEBUG << "Full LTL operator, or nested temporal "
 			"operators, present: the temporal layer is left to the LTL "
 			"pipeline";
 		LOG_TRACE << "normalize_with_temp_simp/fm: " << LOG_FM(fm);

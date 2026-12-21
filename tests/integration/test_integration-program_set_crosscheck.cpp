@@ -45,8 +45,8 @@
 //    warm-up (body_max_lookback); a time constraint `[t > k]` counts
 //    absolute steps, the proposition s<k+1> ("step >= k+1", driven by the
 //    system).
-// The route declines (and the comparison skips) a formula with a CTL*
-// operator, a binary temporal operator, a quantifier, a stream read at a
+// The route declines (and the comparison skips) a formula with a
+// binary temporal operator, a quantifier, a stream read at a
 // fixed step, a constant other than 0 and 1, or more than 2 lagged
 // coordinates or 7 coordinates in all: the synthesized automaton has to
 // remember the pattern over the lagged coordinates, 2^(2^lagged) states,
@@ -747,15 +747,6 @@ TEST_SUITE("program_set complete-type cross-check") {
 				" && (always (i1[t]:sbf = 0 -> o1[t]:sbf = 0)) }:tau", F },
 			{ "R1'", "{ (always o1[t]:sbf = o1[t-1]:sbf)"
 				" && (always (i1[t]:sbf = 1 -> o1[t]:sbf = 1)) }:tau", T },
-			{ "C1", "{ E (sometimes i1[t]:sbf = 1) }:tau"
-				" & { always o1[t]:sbf = i1[t]:sbf }:tau", T },
-			{ "C2", "{ E (always i1[t]:sbf = 1) }:tau"
-				" & { always o1[t]:sbf = 0 }:tau", F },
-			{ "C3", "{ E (always i1[t]:sbf = 1) }:tau"
-				" | { always o1[t]:sbf = 0 }:tau", T },
-			{ "C4", "{ E (sometimes i1[t]:sbf = 1) }:tau'", std::nullopt },
-			{ "C5", "({ E (sometimes i1[t]:sbf = 1) }:tau"
-				" & { always o1[t]:sbf = 0 }:tau)'", std::nullopt },
 		};
 		tally tl;
 		for (const auto& c : cases) {
@@ -763,8 +754,8 @@ TEST_SUITE("program_set complete-type cross-check") {
 			cross_check(c.term, tl, c.expected);
 		}
 		report_tally("fixed corpus", tl);
-		// the CTL* leaves are the only formulas outside the route's fragment
-		CHECK( tl.route_declined == 5 );
+		// every formula of the fixed corpus is inside the route's fragment
+		CHECK( tl.route_declined == 0 );
 		CHECK( tl.disagree == 0 );
 	}
 

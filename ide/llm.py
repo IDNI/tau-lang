@@ -49,8 +49,6 @@ PROMPT_EXAMPLES: list[tuple[str, str]] = [
     ("Quantifier elimination", "qelim ex x (x & y = x && x != 0)."),
     ("LTL with delay/lookback",
      "i1 := in console.\no1 := out console.\nG (o1[t]:tau = i1[t-1]:tau)."),
-    ("CTL* fragment (requires: fragment ctl_star)",
-     "fragment ctl_star.\nA G (o1[t] = 1)."),
     ("Substitution", "subst x & y [x / 1]."),
     ("Normal form conversion", "dnf (x = 0 || y = 0) && z = 0."),
     ("Type-annotated specification",
@@ -105,8 +103,7 @@ LANGUAGE SEMANTICS & RULES (CRITICAL — read every point)
    - Quantifiers: "all x,y wff" (universal), "ex x,y wff" (existential)
    - Temporal (LTL): G/always/[] (globally), F/sometimes/<> (eventually),
      U (until), R (release), W (weak until), S (since), T (triggered)
-   - CTL* (requires `fragment ctl_star`): A (for-all-paths), E (exists-path)
-   - Semantic operators, at the top level of a specification only and looser
+   - Semantic operators (no fragment needed), at the top level of a specification only and looser
      than every operator above: -S (programs not meeting S), S1 &&& S2 (both),
      S1 ||| S2 (either); realizable/sat ask whether such a set has a program
    - Constants: T (true), F (false)
@@ -162,7 +159,6 @@ LANGUAGE SEMANTICS & RULES (CRITICAL — read every point)
    - whatis <expr>. — type inspection
    - run <spec>. — execute a specification
    - lgrs <wff>. — least general residual solution
-   - fragment ltl. / fragment ctl_star. — switch grammar fragment
 
 8. RECURRENCE RELATIONS
    - Define named relations: name(args) := expr.
@@ -494,7 +490,6 @@ REQUIREMENTS:
 - Then provide a line-by-line or section-by-section breakdown
 - Explain each temporal operator, quantifier, and type annotation
 - Describe the I/O behavior if applicable
-- Mention which grammar fragment is needed (ltl vs ctl_star) if relevant
 - Use precise language — explain what each operator MEANS semantically
 - If this is a REPL command, explain what it computes
 
@@ -593,9 +588,9 @@ def _extract_code_block(text: str) -> str:
             stripped.startswith("i") and ":=" in stripped or
             stripped.startswith("o") and ":=" in stripped or
             any(stripped.startswith(kw) for kw in [
-                "always", "sometimes", "G ", "F ", "A ", "E ",
+                "always", "sometimes", "G ", "F ",
                 "sat ", "valid ", "unsat ", "solve ", "normalize ",
-                "dnf ", "cnf ", "run ", "fragment ", "func ",
+                "dnf ", "cnf ", "run ", "func ",
                 "all ", "ex ",
             ])
         ):

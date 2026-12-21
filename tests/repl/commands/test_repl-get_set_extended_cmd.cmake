@@ -72,10 +72,6 @@ add_repl_test(set_cmd-ltl_alg_d_qlt_still_decides_unsat
 	FAIL_REGEX "Error|UNKNOWN" REQUIRES ltlsynt qlt)
 add_repl_test(help_set_marks_ltl_alg_deprecated
 	"help set" "ltl-alg[^\n]*\n?[^\n]*DEPRECATED")
-add_repl_test(get_cmd-ltl_ctl_star_tableau_max_states
-	"get ltl-ctl-star-tableau-max-states" "ltl-ctl-star-tableau-max-states: *64")
-add_repl_test(set_cmd-ltl_ctl_star_tableau_max_states
-	"set ltl-ctl-star-tableau-max-states 0" "ltl-ctl-star-tableau-max-states: *0")
 # ltl-guard-max-cubes is gone: setting or reading it is an unknown option
 add_repl_test(get_cmd-ltl_guard_max_cubes_is_unknown "get ltl-guard-max-cubes"
 	"Unknown option \\(name=ltl-guard-max-cubes\\)"

@@ -1011,7 +1011,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 	std::string last_text;
 	// The text written since the innermost formula (wff) began: its length
 	// and its first characters. The grammar reads a formula that starts
-	// with `G`, `A`, `E`, `O`, `H`, `F`, `always`, `sometimes`, `once` or
+	// with `G`, `O`, `H`, `F`, `always`, `sometimes`, `once` or
 	// `historically` as that prefix operator, with or without a space
 	// after it, so a term written at the start of a formula must not begin
 	// with one of these words followed by more of the term: `Gx = 0` and
@@ -1205,8 +1205,6 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			{ wff_neg,            500 },
 			{ wff_sometimes,      500 },
 			{ wff_always,         500 },
-			{ wff_A,              500 },
-			{ wff_E,              500 },
 			{ wff_semantic_neg,   500 },
 			{ bf_interval,        501 },
 			{ bf_eq,              502 },
@@ -1317,7 +1315,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 	// };
 	auto inc_indent = [&](size_t nt) {
 		static const std::vector<size_t> indents = {
-			wff_sometimes, wff_A, wff_E, wff_always, wff_conditional,
+			wff_sometimes, wff_always, wff_conditional,
 			wff_all, wff_ex, wff_imply, wff_equiv
 		};
 		bool ret = pretty_printer_indenting &&
@@ -1425,7 +1423,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		static const std::set<size_t> operators = {
 			wff_and, wff_or, wff_xor, wff_imply, wff_rimply, wff_equiv,
 			wff_neg, wff_conditional, wff_all, wff_ex, wff_always,
-			wff_sometimes, wff_A, wff_E, wff_until, wff_release,
+			wff_sometimes, wff_until, wff_release,
 			wff_weak_until, wff_since, wff_trigger, wff_semantic_neg,
 			bf_interval, bf_eq, bf_neq, bf_lt, bf_nlt, bf_lteq, bf_nlteq,
 			bf_gt, bf_ngt, bf_gteq, bf_ngteq,
@@ -1665,8 +1663,6 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			case bf_max:            out("max("); break;
 
 			case wff_sometimes:     out("F "); break;
-			case wff_A:             out("A "); break;
-			case wff_E:             out("E "); break;
 			case wff_always:        out("always "); break;
 
 			case rel_history:       out("%-"); break;

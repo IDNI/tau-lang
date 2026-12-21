@@ -139,7 +139,7 @@ result<tref> apply_preferences(tref spec, const preference_order& po) {
 		// decided by the entry `realizable` decides with, so that it gets
 		// the verdict `realizable` gives it: the same route (the raw
 		// formula under a game operator where a data quantifier survives
-		// normalization, a CTL* formula reduced to LTL) and the same
+		// normalization) and the same
 		// fallbacks (the satisfiability of a formula that reads no
 		// input), not the bare LTL(ABA) pipeline on its normal form.
 		auto verdict = api<node>::decide_realizable(candidate);

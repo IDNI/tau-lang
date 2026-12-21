@@ -14,7 +14,7 @@ namespace idni::tau_lang {
  *
  * For a negated wff (`is_wff`) or bf (`!is_wff`) node, returns the dual of
  * the negated connective with the negation moved onto its operands
- * (De Morgan, quantifier, temporal, LTL, CTL* and comparison duals, and the
+ * (De Morgan, quantifier, temporal, LTL and comparison duals, and the
  * sugar connectives). For a wff whose child is `->`, `<-`, `<->`, `^^` or
  * `? :`, rebuilds it with the construction builders, which desugar it.
  * @tparam node Tree node type.
@@ -80,11 +80,6 @@ tref push_negation_one_in(tref fm) {
 			case tau::wff_trigger: return tau::build_wff_since(
 						tau::build_wff_neg(ct[0].first()),
 						tau::build_wff_neg(ct[0].second()));
-			// CTL* NNF duals: ¬A χ = E ¬χ,  ¬E χ = A ¬χ
-			case tau::wff_A: return tau::build_wff_E(
-						tau::build_wff_neg(ct[0].first()));
-			case tau::wff_E: return tau::build_wff_A(
-						tau::build_wff_neg(ct[0].first()));
 			case tau::bf_lt: return tau::build_bf_nlt(ct[0].first(), ct[0].second());
 			case tau::bf_nlt: return tau::build_bf_lt(ct[0].first(), ct[0].second());
 			case tau::bf_lteq: return tau::build_bf_nlteq(ct[0].first(), ct[0].second());

@@ -363,16 +363,16 @@ add_repl_test(early_time-explicit_finite_guards
 # programs, allowed only at the top level of a specification (see
 # test_repl-semantic_operators), so each is refused.
 add_repl_test(early_time-semantic_negation_verdict_today_refused
-	"fragment ctl_star. sat (G (o2[t] = 0 && -(G i1[t-1] = 0))) && (F ([t = 0] && o2[t] = 1))"
+	"sat (G (o2[t] = 0 && -(G i1[t-1] = 0))) && (F ([t = 0] && o2[t] = 1))"
 	"allowed only at the top level of a specification" NO_TRACE NO_FAIL_REGEX)
 add_repl_test(early_time-explicit_semantic_negation_on_its_own_refused
-	"fragment ctl_star. explicit (G (o2[t] = 0 && -(G i1[t-1] = 0))) && (F ([t = 0] && o2[t] = 1))"
+	"explicit (G (o2[t] = 0 && -(G i1[t-1] = 0))) && (F ([t = 0] && o2[t] = 1))"
 	"allowed only at the top level of a specification" NO_TRACE NO_FAIL_REGEX)
 add_repl_test(early_time-semantic_negation_reading_back_verdict_today_refused
-	"fragment ctl_star. sat G (o3[t] = 0 && -((G (o2[t] = 0 && o1[t-1] = 0)) && F ([t = 0] && o2[t] = 1)))"
+	"sat G (o3[t] = 0 && -((G (o2[t] = 0 && o1[t-1] = 0)) && F ([t = 0] && o2[t] = 1)))"
 	"allowed only at the top level of a specification" NO_TRACE NO_FAIL_REGEX)
 add_repl_test(early_time-semantic_negation_rewrite_verdict_refused
-	"fragment ctl_star. sat always (o3[t] = 0 && -(always ([t > 0] -> o2[t] = 0 && o1[t-1] = 0) && F ([t = 0] && o2[t] = 1)))"
+	"sat always (o3[t] = 0 && -(always ([t > 0] -> o2[t] = 0 && o1[t-1] = 0) && F ([t = 0] && o2[t] = 1)))"
 	"allowed only at the top level of a specification" NO_TRACE NO_FAIL_REGEX)
 
 # The verdicts of explicit over a corpus (review c14-13): today's verdict of
@@ -481,31 +481,7 @@ add_repl_test(early_time-explicit_call_without_clock_kept
 	FAIL_REGEX "${_after_refusal}" NO_TRACE)
 
 
-# A statement with A or E in it is not shifted, and the guard explicit
-# wrote into it put the path operator under `->`, where A has no sound
-# reduction to LTL: sat refused the rewrite of a formula that is F. Such a
-# statement is now refused when it starts after step 0.
-add_repl_test(early_time-path_operator_verdict_today
-	"fragment ctl_star. sat (A (o1[t-1] = 0)) && (F ([t = 0] && o1[t] = 1))"
-	"%1: F[\r\n]" NO_TRACE)
-add_repl_test(early_time-explicit_refuses_path_operator_started_later
-	"fragment ctl_star. explicit (A (o1[t-1] = 0)) && (F ([t = 0] && o1[t] = 1))"
-	"not rewritten: a path operator A or E in a statement that starts after step 0"
-	FAIL_REGEX "${_after_refusal}" NO_TRACE)
 
-# A semantic operator under G is refused (test_repl-semantic_operators). An
-# E read positively under the guard of an always statement is rewritten.
-add_repl_test(early_time-explicit_semantic_complement_under_G_refused
-	"fragment ctl_star. explicit G (o2[t-1] = 0 && -(A (F i1[t] = 1)))"
-	"allowed only at the top level of a specification" NO_TRACE NO_FAIL_REGEX)
-add_repl_test(early_time-explicit_keeps_positive_e_under_guard
-	"fragment ctl_star. explicit (G o3[t-1] = 0) && G (o2[t] = 0 && E (F o1[t] = 1))"
-	"always \\(\\[t > 0\\] -> o3\\[t-1\\] = 0\\) && always \\(\\[t > 0\\] -> o2\\[t\\] = 0 && E F o1\\[t\\] = 1\\)\\."
-	FAIL_REGEX "not rewritten" NO_TRACE)
-add_repl_test(early_time-explicit_refuses_negated_e_under_guard
-	"fragment ctl_star. explicit (G o3[t-1] = 0) && G (o2[t] = 0 && !(E (F o1[t] = 1)))"
-	"not rewritten: a path operator A or E in a statement that starts after step 0"
-	FAIL_REGEX "${_after_refusal}" NO_TRACE)
 
 
 # Seventh and eighth reviews: reading a call through its definitions
@@ -776,10 +752,6 @@ add_repl_test(early_time-explicit_keeps_an_uncalled_definition_with_a_past_opera
 add_repl_test(early_time-explicit_refuses_statements_under_xor
 	"explicit (G o1[t] = 0) ^^ (G o2[t-1] = 0)"
 	"not rewritten: a statement under <->, \\^\\^ or [?]:" FAIL_REGEX "${_after_refusal}" NO_TRACE)
-add_repl_test(early_time-explicit_refuses_a_statement_under_a_path_operator
-	"fragment ctl_star. explicit A (G o1[t-1] = 0)"
-	"not rewritten: a statement under a quantifier or a path operator"
-	FAIL_REGEX "${_after_refusal}" NO_TRACE)
 add_repl_test(early_time-explicit_refuses_two_statements_in_an_alternative
 	"explicit ((G o1[t] = 0) && (G o2[t-1] = 0)) || (G o3[t] = 0)"
 	"not rewritten: two statements in one alternative of a disjunction"
@@ -824,18 +796,3 @@ add_repl_test(early_time-explicit_valid_refuses_bare_read_back_in_alternative
 	"explicit_valid ((o2[t-1] = 0) || (G o3[t] = 0)) -> (G o1[t] = 0)"
 	"must be scoped by a temporal quantifier \\(value=o2\\[t-1\\]"
 	FAIL_REGEX "${_after_refusal}" NO_TRACE)
-# a path operator read with both polarities, under <->, ^^ or the condition
-# of ?:, or read negated on the left of <-, is refused under a guard
-foreach(_case
-		"equiv|(E F o1[t] = 1) <-> o4[t] = 0"
-		"xor|(A F o1[t] = 1) ^^ o4[t] = 0"
-		"conditional|(E F o1[t] = 1) ? o4[t] = 0 : o5[t] = 0"
-		"rimply|o4[t] = 0 <- (E F o1[t] = 1)")
-	string(REPLACE "|" ";" _case "${_case}")
-	list(GET _case 0 _what)
-	list(GET _case 1 _inner)
-	add_repl_test(early_time-explicit_refuses_path_operator_under_${_what}
-		"fragment ctl_star. explicit (G o3[t-1] = 0) && G (o2[t] = 0 && (${_inner}))"
-		"not rewritten: a path operator A or E in a statement that starts after step 0"
-		FAIL_REGEX "${_after_refusal}" NO_TRACE)
-endforeach()

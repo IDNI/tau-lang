@@ -57,7 +57,7 @@ add_repl_test(run_cmd-quoted_update_of_the_running_spec
 	"${_quoted_update_outputs}"
 	FAIL_REGEX "${_quoted_update_fail}"
 	TIMEOUT 240 REQUIRES ltlsynt bv)
-# The same run with no Spot to find (as test_repl-ctl_star_cmd.cmake hides it).
+# The same run with no Spot to find (as test_repl-api_path_cmd.cmake hides it).
 set(_quoted_no_spot_path /nonexistent-dir-without-spot)
 if(CMAKE_CROSSCOMPILING_EMULATOR AND WIN32 AND NOT CMAKE_HOST_WIN32)
 	list(GET CMAKE_CROSSCOMPILING_EMULATOR 0 _emulator)

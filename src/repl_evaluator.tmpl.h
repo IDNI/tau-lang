@@ -242,7 +242,7 @@ requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::history_store_cmd(const tt& command) {
 	tref stored = command | tt::first | tt::ref;
 	// A line that begins with a command word, but whose argument the command
-	// does not take (`help nonexistent`, `fragment foo`), parses as a formula
+	// does not take (`help nonexistent`), parses as a formula
 	// or a term: with charvar the product of its letters, each a variable,
 	// without it the product of its words. It is stored, but said so. The
 	// word is the one the user typed (cmd_text_), a word of its own followed
@@ -401,8 +401,7 @@ tref repl_evaluator<BAs...>::get_spec_as_written(tref arg,
 			tau::get(arg).to_str())) return nullptr;
 	}
 	// A formula that names, inside it, an entry a decision or a run over
-	// infinite traces refuses (H_relative) is refused, unless it keeps the
-	// old start (CTL*): the entry is pasted as it is stored.
+	// infinite traces refuses (H_relative) is refused.
 	if (start_at_zero && !ltl_finite_routing()
 		&& !tau::get(arg).is(tau::history))
 	{
@@ -410,8 +409,7 @@ tref repl_evaluator<BAs...>::get_spec_as_written(tref arg,
 		named.insert(named.end(), expanded_history_refs_.begin(),
 			expanded_history_refs_.end());
 		for (size_t pos : named)
-			if (history_relative(pos)
-				&& !holds_ctl_star<node>(arg, {}))
+			if (history_relative(pos))
 			{
 				refuse_relative_entry("%" + std::to_string(pos + 1));
 				return nullptr;
@@ -473,8 +471,8 @@ tref repl_evaluator<BAs...>::history_started_at_zero(tref arg) const {
 	// a stored call alone, as a formula
 	if (tau::get(read).is(tau::ref))
 		read = tau::get(tau::wff, tau::get(tau::wff_ref, read));
-	// an entry refused here (H_relative), unless it keeps the old start
-	if (history_relative(pos) && !holds_ctl_star<node>(read, {})) {
+	// an entry refused here (H_relative)
+	if (history_relative(pos)) {
 		refuse_relative_entry(tau::get(arg).to_str());
 		return nullptr;
 	}
@@ -1453,7 +1451,6 @@ void repl_evaluator<BAs...>::reset_cmd() {
 	io_defs.clear();
 	type_defs.clear();
 	names = {};
-	opt.fragment = fragment_ltl;
 	opt.overflow_off = !overflow_on_by_default;
 	arith_overflow_off = opt.overflow_off;
 	const size_t freed = api<node>::reset();
@@ -1540,8 +1537,8 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 			TAU_LOG_DEBUG << "Spec to run: " << TAU_LOG_FM(value);
 			// The tau_spec path resolves the io_vars of LTL and safety
 			// formulas. IN-N5: the definition bodies are conjoined into the
-			// spec, so they are gated like the main formula, or A/E smuggled
-			// through a def would bypass the fragment check.
+			// spec, so they are gated like the main formula, or a refused
+			// formula smuggled through a def would bypass the check.
 			return r.with_value(add_session_defs(spec, value, true));
 		});
 		// a limit reached during the preparation is its answer
@@ -1631,7 +1628,7 @@ void repl_evaluator<BAs...>::ltl_cmd(const tt& n) {
 	// the formula realizable decides: every statement starts at step 0
 	tref value = get_spec_as_written(n[1].get(), true);
 	if (!value) return;
-	// IN-N5: `ltl` is fragment-gated like the other formula commands.
+	// IN-N5: `ltl` is gated like the other formula commands.
 	if (reject_unsupported_spec(value)) return;
 	// `ltl` explains the formula realizable decides and gives its verdict,
 	// so it refuses what realizable refuses, as `run` refuses it, before
@@ -1687,7 +1684,7 @@ void repl_evaluator<BAs...>::ltl_cmd(const tt& n) {
 	{
 		auto s = rep.open_if(opt.print_benchmarks, "ltl");
 		// IN-R4: the synthesis backend reports "no verdict" (a slow or
-		// missing ltlsynt, or a refused CTL* placement) as a result<T>
+		// or missing ltlsynt) as a result<T>
 		// error. Print the whole report -- UNKNOWN summary plus the
 		// refusal detail -- exactly once here.
 		//
@@ -2752,9 +2749,9 @@ void repl_evaluator<BAs...>::def_stream_cmd(const tt& n) {
 		print_error(code::invalid_argument, "Invalid stream definition");
 		return;
 	}
-	// IN-R6: `w_` is the reserved CTL* witness prefix -- an executed E
-	// reduction registers internal output streams named w_<n>, so a user
-	// stream with that prefix would collide with them.
+	// IN-R6: `w_` is a reserved internal prefix -- the interpreter names
+	// hidden streams w_<...> (program-set streams), so a user stream with
+	// that prefix would collide with them.
 	if (tref name_node = tau::get(def).first(); name_node) {
 		const std::string sname = tau::get(name_node).to_str();
 		if (is_reserved_stream_name(sname)) {
@@ -3105,14 +3102,10 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 	// An entry a decision or a run over infinite traces refuses
 	// (H_relative) is refused here, before the line is read, where the
 	// command decides or runs it: in a decision or a run, unless the
-	// formula may keep the old start (a path quantifier, a semantic
-	// operator or a call written in it, which get_spec_as_written checks
-	// once the line is read), and in a definition or a value a run reads,
-	// which take the entry as it is stored and that no later decision sees
-	// as an entry. A definition refuses the entry also when it, or the
-	// entry, holds a path quantifier or a semantic negation: the line as
-	// typed is not what is stored, since the hooks fold `(E T) && %1` to
-	// the entry alone, which would then be decided where it is called.
+	// formula may keep the old start (a semantic operator or a call
+	// written in it, which get_spec_as_written checks once the line is
+	// read), and in a definition or a value a run reads, which take the
+	// entry as it is stored and that no later decision sees as an entry.
 	const bool infinite = !ltl_finite_routing();
 	const bool kept_apart = infinite && (start != tau::cli
 		|| holds(tau_parser::rec_relation));
@@ -3121,8 +3114,7 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 		tau_parser::realizable_cmd, tau_parser::unrealizable_cmd,
 		tau_parser::unrealizable_core_cmd, tau_parser::explain_cmd,
 		tau_parser::run_cmd, tau_parser::ltl_cmd)
-		&& !holds(tau_parser::wff_A, tau_parser::wff_E,
-			tau_parser::wff_semantic_neg, tau_parser::wff_sem_and,
+		&& !holds(tau_parser::wff_semantic_neg, tau_parser::wff_sem_and,
 			tau_parser::wff_sem_or, tau_parser::ref);
 	std::string out = src;
 	// right to left, so the spans still to replace keep their offsets
@@ -3169,12 +3161,8 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 				: "Argument has a wrong type", {{label::value, ref}});
 			return std::nullopt;
 		}
-		// The entry as stored was read with the hooks: one that holds A,
-		// E or `-` there may keep the old start in a decision or a run,
-		// which get_spec_as_written checks again on the command as read.
-		// A definition refuses it whatever either holds.
-		if (history_relative(pos) && (kept_apart || (decides
-			&& !holds_ctl_star<node>(H[pos]->get(), {}))))
+		// A decision, a run or a definition refuses it.
+		if (history_relative(pos) && (kept_apart || decides))
 		{
 			refuse_relative_entry(ref);
 			return std::nullopt;
@@ -3748,12 +3736,6 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 bool repl_evaluator<BAs...>::reject_unsupported_spec(tref fm) const {
 	if (!fm) return false;
-	if (opt.fragment != fragment_ctl_star && has_ctl_star_operators<node>(fm)) {
-		print_error(code::invalid_argument,
-			"CTL* operators (A/E) require the ctl_star "
-			"fragment. Switch with: fragment ctl_star");
-		return true;
-	}
 	// An update reads o[-1] as the step before the revision; a
 	// specification has no such step, and the constraint would hold of
 	// nothing a run produces. The C++ run() refuses it the same way.
@@ -3764,28 +3746,6 @@ bool repl_evaluator<BAs...>::reject_unsupported_spec(tref fm) const {
 		return true;
 	}
 	return false;
-}
-
-/** @internal @copydoc repl_evaluator::fragment_cmd @endinternal */
-template <typename... BAs>
-requires BAsPack<BAs...>
-void repl_evaluator<BAs...>::fragment_cmd(const tt& n) {
-	auto fn = n | tau_parser::fragment_name;
-	if (!fn) {
-		print_error(code::invalid_argument, "Missing fragment name");
-		return;
-	}
-	auto fnt = fn | tt::only_child | tt::nt;
-	if (fnt == tau_parser::fragment_ltl) {
-		opt.fragment = fragment_ltl;
-		out << "fragment: ltl\n";
-	} else if (fnt == tau_parser::fragment_ctl_star) {
-		opt.fragment = fragment_ctl_star;
-		out << "fragment: ctl_star\n";
-	} else {
-		print_error(code::invalid_argument,
-			"Unknown fragment. Available: ltl, ctl_star");
-	}
 }
 
 /** @internal @copydoc repl_evaluator::overflow_cmd @endinternal */
@@ -3877,8 +3837,7 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 	// strands the user in a REPL they cannot leave, and limiting
 	// `set`/`clear` takes away the ways to change the limits. `stop`
 	// releases the nodes a run holds; the commands that only print what
-	// the session holds, and `fragment`, which sets an option, build
-	// nothing.
+	// the session holds build nothing.
 	bool control = false;
 	switch (command_type) {
 	case tau::quit_cmd: case tau::clear_cmd: case tau::help_cmd:
@@ -3887,7 +3846,6 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 	case tau::reset_cmd: case tau::comment: case tau::stop_cmd:
 	case tau::memory_cmd: case tau::def_list_cmd: case tau::def_print_cmd:
 	case tau::history_list_cmd: case tau::history_print_cmd:
-	case tau::fragment_cmd:
 		control = true;
 		break;
 	default:
@@ -4035,7 +3993,6 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 	case tau::toggle_cmd:         update_bool_opt_cmd(command,
 					[](bool& b){ return b = !b; });
 					overflow_widening_guard(); break;
-	case tau::fragment_cmd:       fragment_cmd(command); break;
 	case tau::overflow_cmd:       overflow_cmd(command); break;
 	case tau::history_list_cmd:   history_list_cmd(); break;
 	case tau::history_print_cmd:  history_print_cmd(command); break;
@@ -4951,11 +4908,6 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "  select                  store a subformula of a Tau expression, by its number, in the repl history\n"
 		<< "\n"
 
-		<< "Fragment selection:\n"
-		<< "  fragment ltl            use default LTL fragment (no A/E)\n"
-		<< "  fragment ctl_star       enable CTL* fragment (adds the A and E operators)\n"
-		<< "\n"
-
 		<< "Arithmetic:\n"
 		<< "  overflow on             bitvector arithmetic wraps at the declared width (default for now)\n"
 		<< "  overflow off            typed widths: no wrap, arithmetic gives a wider type\n"
@@ -5141,12 +5093,6 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "usage:\n"
 		<< "  stop                    discard the stored run session\n";
 		break;
-	case tau::fragment_sym: out
-		<< "the fragment command selects the grammar fragment used to parse formulas\n\n"
-		<< "usage:\n"
-		<< "  fragment ltl            default LTL fragment (F, G, U, R, W, S, T)\n"
-		<< "  fragment ctl_star       CTL* fragment, adds the A and E operators\n";
-		break;
 	case tau::overflow_sym: out
 		<< "the overflow directive selects the bitvector arithmetic of what follows it\n\n"
 		<< "usage:\n"
@@ -5244,7 +5190,7 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "a formula that reads t outside every temporal operator is refused as too open; write G (...) around it\n"
 		<< "a formula gets T or F, or an error that names why it gets none: a refusal, the\n"
 		<< "user's error, an internal or configuration error, or a limit set for the command; an error that says it could not be\n"
-		<< "decided remains only for the CTL* operators A and E and the cases the README names\n"
+		<< "decided remains only for the cases the README names\n"
 		<< "as not decided yet (Known LTL limitations, Uninterpreted constants)\n"
 		<< "\n"
 		<< "usage:\n"
@@ -5263,8 +5209,7 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "a tau formula is valid if no trace violates it: validity quantifies over traces, not over\n"
 		<< "an environment, so every input stream is read as an output (valid sometimes i1[t] = 1 is F)\n"
 		<< "a formula gets T or F, or an error that names why it gets none: a refusal, the\n"
-		<< "user's error, an internal or configuration error, or a limit set for the command; valid does not decide a formula with\n"
-		<< "the CTL* operators A or E and prints an UNKNOWN error for it, and the cases the README\n"
+		<< "user's error, an internal or configuration error, or a limit set for the command; the cases the README\n"
 		<< "names as not decided yet (Known LTL limitations, Uninterpreted constants) print an error\n"
 		<< "that says the formula could not be decided\n"
 		<< "\n"
@@ -5282,7 +5227,7 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "there exist inputs such that there are no time compatible outputs at some point in time\n"
 		<< "a formula gets T or F, or an error that names why it gets none: a refusal, the\n"
 		<< "user's error, an internal or configuration error, or a limit set for the command; an error that says it could not be\n"
-		<< "decided remains only for the CTL* operators A and E and the cases the README names\n"
+		<< "decided remains only for the cases the README names\n"
 		<< "as not decided yet (Known LTL limitations, Uninterpreted constants)\n"
 		<< "\n"
 		<< "usage:\n"
@@ -5297,7 +5242,7 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "(an always part at every step, a sometimes part at some step)\n"
 		<< "a specification gets T or F, or an error that names why it gets none: a refusal, the\n"
 		<< "user's error, an internal or configuration error, or a limit set for the command; an error that says it could not be\n"
-		<< "decided remains only for the CTL* operators A and E and the cases the README names\n"
+		<< "decided remains only for the cases the README names\n"
 		<< "as not decided yet (Known LTL limitations, Uninterpreted constants)\n"
 		<< "\n"
 		<< "usage:\n"
@@ -5313,7 +5258,7 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "sequence of inputs, produces outputs whose trace satisfies the specification\n"
 		<< "a specification gets T or F, or an error that names why it gets none: a refusal, the\n"
 		<< "user's error, an internal or configuration error, or a limit set for the command; an error that says it could not be\n"
-		<< "decided remains only for the CTL* operators A and E and the cases the README names\n"
+		<< "decided remains only for the cases the README names\n"
 		<< "as not decided yet (Known LTL limitations, Uninterpreted constants)\n"
 		<< "\n"
 		<< "usage:\n"

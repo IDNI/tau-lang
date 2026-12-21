@@ -3,7 +3,7 @@
 # answer from the semantics of LTL: the operators over the constants T and F
 # and over one output, every nesting of two prefix operators, the laws that
 # relate the operators, the long spellings, the prefix operators over an
-# input, the CTL* quantifiers over constants, and every operator over the
+# input, the semantic complement over constants, and every operator over the
 # atoms of one output and one input. The streams are bv[1]; `sat` and
 # `realizable` read the inputs universally, `valid` reads them as outputs.
 #
@@ -165,29 +165,18 @@ ltl_trivial(input_G_or_F_not-realizable
 	"realizable (G(${_i})) || (F(!(${_i})))" T ltlsynt)
 ltl_trivial(input_echo-realizable "realizable G((${_o}) <-> (${_i}))" T ltlsynt)
 
-# The CTL* quantifiers over constants, and over one stream: A and E range
-# over the input sequences, `-` is "unrealizable".
-foreach(_case "A_T:A(T):T" "A_F:A(F):F" "E_T:E(T):T" "E_F:E(F):F"
-		"semneg_T:-(T):F" "semneg_F:-(F):T")
+# The semantic complement over constants, and over one stream: `-` is
+# "unrealizable".
+foreach(_case "semneg_T:-(T):F" "semneg_F:-(F):T")
 	string(REPLACE ":" ";" _case "${_case}")
 	list(GET _case 0 _name)
 	list(GET _case 1 _f)
 	list(GET _case 2 _verdict)
-	ltl_trivial(ctl_star_${_name}
-		"fragment ctl_star. realizable ${_f}" ${_verdict})
+	ltl_trivial(${_name}
+		"realizable ${_f}" ${_verdict})
 endforeach()
-ltl_trivial(ctl_star_A_GF_output
-	"fragment ctl_star. realizable A(G(F(${_o})))" T ltlsynt)
-ltl_trivial(ctl_star_E_G_output
-	"fragment ctl_star. realizable E(G(${_o}))" T ltlsynt)
-ltl_trivial(ctl_star_E_F_input
-	"fragment ctl_star. realizable E(F(${_i}))" T ltlsynt)
-ltl_trivial(ctl_star_E_G_input
-	"fragment ctl_star. realizable E(G(${_i}))" F ltlsynt)
-ltl_trivial(ctl_star_A_F_input
-	"fragment ctl_star. realizable A(F(${_i}))" F ltlsynt)
-ltl_trivial(ctl_star_semneg_F_input
-	"fragment ctl_star. realizable -(F(${_i}))" T ltlsynt)
+ltl_trivial(semneg_F_input
+	"realizable -(F(${_i}))" T ltlsynt)
 
 # The operators over the four atoms of one output and one input: o0 is
 # `o1[t] = 0`, o1 `o1[t] = 1`, i0 `i1[t] = 0` and i1 `i1[t] = 1`. Each

@@ -3,8 +3,7 @@
 # specification: the refinement loop that checks the abstraction's
 # strategy against the data, the abstraction solved again with
 # observations, the `ltl` trace of an ABA-infeasible edge, the time
-# constraints of the skeleton, the CTL* reduction of A and E under each
-# connective and the tableau of an E asked at several steps, the answers
+# constraints of the skeleton, the answers
 # of an ltlfilt that prints what Spot never does, the conjunctions
 # ltl-compositional leaves undecided, and the strategy exports when ltlsynt
 # or autfilt answer what Spot never does.
@@ -118,81 +117,8 @@ add_repl_test(ltl_refinement-positional_atom_under_eventually
 	"realizable (G(o1[0]:bv[1] = 1 || (F(o1[1]:bv[1] = 1)))) && (F(o2[t]:bv[1] = 1))"
 	": T" REQUIRES ltlsynt)
 
-# E under each connective of the reduction. Without inputs the tree is one
-# path, so E reads as the formula itself.
-add_repl_test(ltl_refinement-ctl_star_e_under_or_sat
-	"fragment ctl_star. realizable (E (F o1[t]:bv[1] = 1)) || (G o2[t]:bv[1] = 1)"
-	": T" REQUIRES ltlsynt)
-add_repl_test(ltl_refinement-ctl_star_e_under_or_unsat
-	"fragment ctl_star. realizable (G(o1[t]:bv[1] = 0)) && ((E (F o1[t]:bv[1] = 1)) || (G o2[t]:bv[1] = 1)) && (F o2[t]:bv[1] = 0)"
-	": F" REQUIRES ltlsynt)
-add_repl_test(ltl_refinement-ctl_star_e_under_eventually_sat
-	"fragment ctl_star. realizable F(E (G o1[t]:bv[1] = 1))"
-	": T" REQUIRES ltlsynt)
-add_repl_test(ltl_refinement-ctl_star_e_left_of_until_sat
-	"fragment ctl_star. realizable (E (F o1[t]:bv[1] = 1)) U (o2[t]:bv[1] = 1)"
-	": T" REQUIRES ltlsynt)
-# the environment keeps i1 at 0
-add_repl_test(ltl_refinement-ctl_star_e_left_of_until_input_unsat
-	"fragment ctl_star. realizable (E (F o1[t]:bv[1] = 1)) U (i1[t]:bv[1] = 1)"
-	": F" REQUIRES ltlsynt)
-add_repl_test(ltl_refinement-ctl_star_e_right_of_release_sat
-	"fragment ctl_star. realizable (o2[t]:bv[1] = 1) R (E (F o1[t]:bv[1] = 1))"
-	": T" REQUIRES ltlsynt)
-add_repl_test(ltl_refinement-ctl_star_e_left_of_weak_until_sat
-	"fragment ctl_star. realizable (E (F o1[t]:bv[1] = 1)) W (o2[t]:bv[1] = 1)"
-	": T" REQUIRES ltlsynt)
-add_repl_test(ltl_refinement-ctl_star_e_left_of_since_sat
-	"fragment ctl_star. realizable G((E (F o1[t]:bv[1] = 1)) S (o2[t]:bv[1] = 1))"
-	": T" REQUIRES ltlsynt)
-add_repl_test(ltl_refinement-ctl_star_e_left_of_trigger_sat
-	"fragment ctl_star. realizable G((E (F o1[t]:bv[1] = 1)) T (o2[t]:bv[1] = 1))"
-	": T" REQUIRES ltlsynt)
 
-# With an input the witness path of E is pinned by directions one step
-# later; the input of the step E is asked at is already the environment's.
-add_repl_test(ltl_refinement-ctl_star_e_until_input_sat
-	"fragment ctl_star. realizable E((o1[t]:bv[1] = 1) U (i1[t]:bv[1] = 1))"
-	": T" REQUIRES ltlsynt)
-add_repl_test(ltl_refinement-ctl_star_e_until_input_unsat
-	"fragment ctl_star. realizable (G(o1[t]:bv[1] = 0)) && (E((o1[t]:bv[1] = 1) U (i1[t]:bv[1] = 1)))"
-	": F" REQUIRES ltlsynt)
-add_repl_test(ltl_refinement-ctl_star_e_release_input_sat
-	"fragment ctl_star. realizable E((i1[t]:bv[1] = 1) R (o1[t]:bv[1] = 1))"
-	": T" REQUIRES ltlsynt)
-add_repl_test(ltl_refinement-ctl_star_e_release_input_unsat
-	"fragment ctl_star. realizable (G(o1[t]:bv[1] = 0)) && (E((i1[t]:bv[1] = 1) R (o1[t]:bv[1] = 1)))"
-	": F" REQUIRES ltlsynt)
 
-# An E asked at every step whose shared directions lose is decided again
-# through the tableau of its path formula: two eventualities take turns, and
-# a release unfolds into both of its sides.
-add_repl_test(ltl_refinement-ctl_star_tableau_two_eventualities_unsat
-	"fragment ctl_star. realizable (G(E((F(i1[t]:bv[1] = 1)) && (F(o1[t]:bv[1] = 1))))) && (G(o1[t]:bv[1] = 0))"
-	": F" REQUIRES ltlsynt)
-add_repl_test(ltl_refinement-ctl_star_tableau_release_unsat
-	"fragment ctl_star. realizable (G(E((i1[t]:bv[1] = 1) R (o1[t]:bv[1] = 1)))) && (G(o1[t]:bv[1] = 0))"
-	": F" REQUIRES ltlsynt)
-# past the state cap the directions stay shared, and their loss is no proof
-add_repl_test(ltl_refinement-ctl_star_tableau_state_cap_is_unknown
-	"fragment ctl_star. set ltl-ctl-star-tableau-max-states 1. realizable (G(E((F(i1[t]:bv[1] = 1)) && (F(o1[t]:bv[1] = 1))))) && (G(o1[t]:bv[1] = 0))"
-	"no tableau within --ltl-ctl-star-tableau-max-states.*UNKNOWN: the CTL\\* reduction is unrealizable, but an E witness is encoded more strictly than E"
-	FAIL_REGEX "%[0-9]+: [TF]" REQUIRES ltlsynt)
-add_repl_test(ltl_refinement-ltl_ctl_star_tableau_state_cap_is_unknown
-	"fragment ctl_star. set ltl-ctl-star-tableau-max-states 3. ltl (G(E((F(i1[t]:bv[1] = 1)) && (F(o1[t]:bv[1] = 1))))) && (G(o1[t]:bv[1] = 0))"
-	"CTL\\* reduced to LTL: .*UNKNOWN: the CTL\\* reduction is unrealizable, but an E witness"
-	NO_FAIL_REGEX REQUIRES ltlsynt)
-# `ltl` explains the reduction it decides: the tableau one, once the shared
-# directions of an E asked at every step lose
-add_repl_test(ltl_refinement-ltl_ctl_star_explains_the_tableau_reduction
-	"fragment ctl_star. ltl (always oc[t]:bv[2] = oc[t-1]:bv[2] + {1}:bv[2]) && (always E ((oc[t]:bv[2] = {0}:bv[2] -> always (oc[t]:bv[2] = {2}:bv[2] -> i1[t]:bv[1] = 1)) && (oc[t]:bv[2] = {1}:bv[2] -> always (oc[t]:bv[2] = {2}:bv[2] -> i1[t]:bv[1] = 0))))"
-	"CTL\\* reduced to LTL: [^\n]*w_0_r0"
-	FAIL_REGEX "CTL\\* reduced to LTL: [^\n]*w_0_d_i1|Error" REQUIRES ltlsynt)
-# `ltl` refuses an A under an eventually, as `realizable` does
-add_repl_test(ltl_refinement-ltl_a_under_eventually_is_unknown
-	"fragment ctl_star. ltl F(A(G(o1[t]:bv[1] = 1)))"
-	"A under an existential or eventual context.*no sound reduction to LTL"
-	NO_FAIL_REGEX REQUIRES ltlsynt)
 
 # An ltlfilt that prints no LTLf translation (tests/repl/stubs/odd_ltlfilt).
 if(NOT WIN32)

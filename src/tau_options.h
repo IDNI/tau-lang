@@ -157,11 +157,6 @@ inline const option_set tau_core_option_set{ {
 	{ "ltl-alg", "ltl", std::string("auto"),
 		"DEPRECATED, to be removed: auto is the default routing; A, B "
 		"and D have no effect" },
-	{ "ltl-ctl-star-tableau-max-states", "ltl",
-		std::size_t{ ltl_ctl_star_tableau_max_states_param },
-		"cap the states of the tableau that decides a CTL* E asked at "
-		"several steps; past it an unrealizable answer is unknown "
-		"(0 = unlimited)" },
 	{ "ltl-refinement-rounds", "ltl",
 		std::size_t{ ltl_max_refinement_rounds_param },
 		"no effect: the ABA-oracle refinement of a realizability check "
@@ -368,8 +363,6 @@ result<void> bind_core_options(options_repository& repo) {
 	};
 	TAU_TRY_VOID(repo.bind("ltl-alg", ltl_algorithm_param,
 		ltl_algorithm_codec{}, ltl_alg_hook));
-	TAU_TRY_VOID(repo.bind("ltl-ctl-star-tableau-max-states",
-		ltl_ctl_star_tableau_max_states_param, hook));
 	TAU_TRY_VOID(repo.bind("ltl-refinement-rounds",
 		ltl_max_refinement_rounds_param, hook));
 	TAU_TRY_VOID(repo.bind("ltl-self-check-steps",

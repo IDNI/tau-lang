@@ -12,7 +12,6 @@ const IDE = {
   wsRepl: null,
   bottomVisible: true,
   sidebarVisible: true,
-  fragment: 'ltl',
   commands: [],
   _autocompleteVisible: false,
 
@@ -49,7 +48,6 @@ const IDE = {
     });
     const on = (id, type, handler) =>
       document.getElementById(id).addEventListener(type, handler);
-    on('fragment-select', 'change', (e) => this.setFragment(e.target.value));
     on('help-search', 'input', (e) => this.searchHelp(e.target.value));
     on('palette-input', 'input', (e) => this.filterCommands(e.target.value));
     on('ai-input', 'keydown', (e) => { if (e.key === 'Enter') this.sendAI(); });
@@ -389,9 +387,6 @@ const IDE = {
     // Add period if missing (REPL commands need it)
     if (!cmd.endsWith('.')) cmd += '.';
 
-    const frag = this.typedFragment(cmd);
-    if (frag) { this.setFragment(frag); return; }
-
     this.setStatus('busy', 'Evaluating...');
     this.appendRepl(cmd, 'cmd');
     this.replSend(cmd);
@@ -485,7 +480,7 @@ const IDE = {
       const resp = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...body, fragment: this.fragment }),
+        body: JSON.stringify(body),
       });
       const data = await resp.json();
 
@@ -497,24 +492,6 @@ const IDE = {
       this.appendRepl('Error: ' + e.message, 'error');
     }
     this.setStatus('ready', 'Ready');
-  },
-
-  // -----------------------------------------------------------------------
-  // Fragment selection
-  // -----------------------------------------------------------------------
-  // The fragment stays here: a one-shot command takes it along, and the REPL
-  // session is sent `fragment ...` before its next command (replSend).
-  setFragment(frag) {
-    this.fragment = frag;
-    document.getElementById('fragment-select').value = frag;
-    this.appendRepl(`fragment ${frag}.`, 'cmd');
-    this.toast(`Switched to ${frag} fragment`, 'info');
-  },
-
-  // The fragment a command typed by hand switches to, if it is one.
-  typedFragment(cmd) {
-    const m = cmd.match(/^fragment\s+(ltl|ctl_star|ctl\*)\s*\.$/);
-    return m && (m[1] === 'ltl' ? 'ltl' : 'ctl_star');
   },
 
   // -----------------------------------------------------------------------
@@ -587,7 +564,7 @@ const IDE = {
     s.ws.send(JSON.stringify({ type: 'interrupt' }));
   },
 
-  // The reply to a run's prompt: no period, no fragment line, no hold.
+  // The reply to a run's prompt: no period, no hold.
   replReply(s, text) {
     this.appendRepl(text === '' ? '(continue)' : text, 'cmd');
     if (s.held) { s.held.push(text); return; }
@@ -600,9 +577,6 @@ const IDE = {
     if (!cmd.endsWith('.') && !['q', 'quit', 'help', 'version', 'v', 'h'].includes(cmd.split(/\s/)[0])) {
       cmd += '.';
     }
-
-    const frag = this.typedFragment(cmd);
-    if (frag) { this.setFragment(frag); return; }
 
     this.appendRepl(cmd, 'cmd');
     this.setStatus('busy', 'Evaluating...');
@@ -640,7 +614,7 @@ const IDE = {
       + location.host + '/ws/repl');
     // held: the commands typed after a quit whose prompt is not known yet
     const s = { ws, open: false, started: false, queue: [], buffer: '',
-      fragment: 'ltl', timer: null, held: null, quitting: false,
+      timer: null, held: null, quitting: false,
       atRunPrompt: false, heldTimer: null };
     r.session = s;
     ws.onopen = () => {
@@ -736,12 +710,7 @@ const IDE = {
       s.held.push(cmd);
       return;
     }
-    const lines = [];
-    if (s.fragment !== this.fragment) {
-      lines.push(`fragment ${this.fragment}.`);
-      s.fragment = this.fragment;
-    }
-    lines.push(cmd);
+    const lines = [cmd];
     for (const l of lines) {
       if (s.open && s.ws.readyState === 1) s.ws.send(JSON.stringify({ type: 'command', data: l }));
       else s.queue.push(l);
@@ -799,7 +768,7 @@ const IDE = {
       const resp = await fetch('/api/eval', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ command: cmd, fragment: this.fragment }),
+        body: JSON.stringify({ command: cmd }),
       });
       const data = await resp.json();
       if (data.output) this.appendRepl(data.output.trim(), 'result');
@@ -1102,8 +1071,6 @@ const IDE = {
       { name: 'Convert to NNF', shortcut: '', action: () => this.quickAction('nnf') },
       { name: 'Solve', shortcut: '', action: () => this.quickAction('solve') },
       { name: 'What Is (type inspection)', shortcut: '', action: () => this.quickAction('whatis') },
-      { name: 'Fragment: LTL', shortcut: '', action: () => this.setFragment('ltl') },
-      { name: 'Fragment: CTL*', shortcut: '', action: () => this.setFragment('ctl_star') },
       { name: 'Show REPL', shortcut: '', action: () => this.switchBottomTab('repl') },
       { name: 'Show Output', shortcut: '', action: () => this.switchBottomTab('output') },
       { name: 'Show Problems', shortcut: '', action: () => this.switchBottomTab('problems') },
@@ -1650,10 +1617,6 @@ const IDE = {
 
     html += '<h3>Types</h3><ul>';
     for (const t of (ref.types || [])) { html += `<li><code>${escHtml(t)}</code></li>`; }
-    html += '</ul>';
-
-    html += '<h3>Fragments</h3><ul>';
-    for (const f of (ref.fragments || [])) { html += `<li><code>${escHtml(f)}</code></li>`; }
     html += '</ul>';
 
     const raw = TauSyntax.getRawGrammar();

@@ -124,10 +124,6 @@ add_repl_test(program_set-read_back_realizable_over_finite_traces
 	": T\n" NO_TRACE ENV TAU_LTL_SEMANTICS=finite
 	FAIL_REGEX "${_no_spec}|: F\n|contradicts itself|ssert|Segmentation|Aborted"
 	REQUIRES sbf)
-# Formerly refused, with the set of the same formula as a control (T); the
-# two spellings are one value now.
-program_set_verdict(read_back_beside_E_is_decided
-	"fragment ctl_star. realizable { (E (sometimes i1[t]:sbf = 1)) && (always o1[t]:sbf = o1[t-1]:sbf) }:tau" T)
 # The program chooses i1[-1] (and o2[-1]) before step 0.
 add_repl_test(program_set-read_before_start_realizable
 	"realizable { always o2[t] = 1 && i1[-1] = 1 }:tau"
@@ -243,14 +239,6 @@ add_repl_test(program_set-union_meets_its_complement_over_input_finite
 add_repl_test(program_set-complemented_sometimes_keeps_its_start
 	"sat ({ sometimes o2[t]:sbf = 0 }:tau' & { sometimes o2[t]:sbf = 0 }:tau & { always o1[t]:sbf = o1[t-1]:sbf }:tau) != 0"
 	": F\n" NO_TRACE FAIL_REGEX "${_start_fail}|: T[\r\n]"
-	REQUIRES ltlsynt sbf)
-# When the expression that keeps the starts is refused (a complemented CTL*
-# literal), the intersection gives no verdict: the conjunction of the mains
-# would answer with the merged start.
-add_repl_test(program_set-input_free_meet_with_refused_starts_gives_no_verdict
-	"fragment ctl_star. sat (${_o1_zero} & ${_o2_zero_late} & { E (sometimes o3[t]:sbf = 1) }:tau') != 0"
-	"start of each kept, and its program-set expression is refused"
-	NO_TRACE FAIL_REGEX "UNKNOWN|ssert|Abort|Segmentation|: T[\r\n]|: F[\r\n]"
 	REQUIRES ltlsynt sbf)
 
 # The Tau BA equalities: a constant over inputs is its set of programs
@@ -387,22 +375,6 @@ add_raw_repl_test(program_set-gen_keeps_the_hidden_streams_silent
 	"ctx.add_output[(]\"w_ps0_d_i1\", [0-9]+, make_shared<vector_output_stream>[(][)][)]"
 	FAIL_REGEX "add_output_console[(]\"w_ps" REQUIRES hostfs ltlsynt sbf)
 
-# A positive CTL* leaf is conjoined; a complemented one is refused.
-add_repl_test(program_set-positive_E_leaf_is_conjoined
-	"fragment ctl_star. realizable { E (sometimes i1[t]:sbf = 1) }:tau & { always o1[t]:sbf = i1[t]:sbf }:tau"
-	": T" REQUIRES ltlsynt sbf)
-add_repl_test(program_set-positive_E_leaf_keeps_its_verdict
-	"fragment ctl_star. realizable { E (always i1[t]:sbf = 1) }:tau & { always o1[t]:sbf = 0 }:tau"
-	": F" REQUIRES ltlsynt sbf)
-add_repl_test(program_set-complemented_E_leaf_is_refused
-	"fragment ctl_star. realizable { E (sometimes i1[t]:sbf = 1) }:tau'"
-	"complemented program-set literal is a plain specification" NO_FAIL_REGEX REQUIRES sbf)
-# A run plays an E witness and a complement's prediction together; neither
-# is printed.
-add_multiline_repl_test(program_set-run_mixes_E_witness_and_complement
-	"Execution step: 0\n.*Execution step: 1\n.*Execution step: 2"
-	STDIN "fragment ctl_star.\\nrun 3 steps { E (sometimes i1[t]:sbf = 1) }:tau & ${_zero}'.\\n0\\n1\\n0\\nq\\n"
-	FAIL_REGEX "w_[^\n]*:=|unrealizable|not executable" REQUIRES ltlsynt sbf)
 
 # A constant with no temporal operator is its always: the bare spelling
 # combines with a complement or a union as the always spelling does.

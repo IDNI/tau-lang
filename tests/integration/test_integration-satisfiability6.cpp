@@ -1348,15 +1348,6 @@ TEST_SUITE("satisfiability argument guards and limits") {
 			code::invalid_argument) );
 	}
 
-	TEST_CASE("implication between CTL* formulas is not decided") {
-		tref ctl = spec_or_fail("A (always o5[t]:tau = 0).");
-		REQUIRE( ctl != nullptr );
-		CHECK( rejected_with(is_tau_impl<node_t>(ctl, tau::_T()),
-			code::unsupported_operation) );
-		CHECK( rejected_with(is_tau_impl<node_t>(tau::_T(), ctl),
-			code::unsupported_operation) );
-	}
-
 	TEST_CASE("equivalence of full-LTL formulas is decided by the LTL pipeline"
 		* doctest::skip(!ltlsynt_available()))
 	{
@@ -1405,13 +1396,6 @@ TEST_SUITE("satisfiability argument guards and limits") {
 	}
 #endif // TAU_PACK_HAS_BA_BV
 
-	TEST_CASE("equivalence of CTL* formulas is not decided") {
-		tref ctl = spec_or_fail("A (always o5[t]:tau = 0).");
-		REQUIRE( ctl != nullptr );
-		CHECK( rejected_with(are_tau_equivalent<node_t>(ctl, tau::_T()),
-			code::unsupported_operation) );
-	}
-
 	// The chi search has no step cap either. Its first fixpoint test comes
 	// after as many steps as the lookback, so a lookback of 501 takes it
 	// past step 500, where the former cap (max-fixpoint-steps, 500 by
@@ -1435,53 +1419,6 @@ TEST_SUITE("satisfiability argument guards and limits") {
 		CHECK(res.value().second == 500);
 		CHECK(tau::get(res.value().first).equals_T());
 	}
-
-#if defined(TAU_PACK_HAS_BA_QLT) && defined(TAU_PACK_HAS_BA_SBF)
-	// The chi iterates of o1[t] <= B toward o1[t] != 0, for a tau block B
-	// that reads a qlt constant and an sbf constant at every step under a
-	// path quantifier: the step from the first iterate asks whether B != 0,
-	// which no decision computes (the path E picks is not held to one value
-	// of the sbf constant), so
-	// the implication between the first two iterates is undecided. The
-	// iterates are monotone: the search takes another step instead of
-	// stopping, and the next iterate repeats the one before it, which
-	// confirms the fixpoint.
-	TEST_CASE("the chi search steps past an undecided implication") {
-		tref chi_base = spec_always_body("always (o1[t]:tau <= "
-			"{ E(G(i1[t]:qlt > <:c>:qlt"
-			" && i3[t]:sbf & <:d>:sbf = 0)) }:tau).");
-		tref st = spec_always_body("always (o1[t]:tau != 0).");
-		trefs io_vars = io_vars_of(tau::build_wff_and(chi_base, st));
-		std::set<std::pair<std::string, int_t>> initials;
-		auto res = find_fixpoint_chi<node_t>(chi_base, st, io_vars,
-			initials, 1);
-		REQUIRE(res.has_value());
-		CHECK(res.value().second <= 3);
-	}
-
-	// The same block one delay away from the flag: o2[t] = o1[t-1], and
-	// the flag asks o2[t] != 0. chi_1 adds the states with o1[1] != 0, and
-	// chi_2 the states where B != 0 alone lets the flag down, so both the
-	// implication of chi_1 by chi_2 and the one before it ask whether
-	// B != 0, and chi_2 is a new tree; the next step repeats chi_2. Two
-	// undecided steps in a row do not end the search: it takes the third
-	// step and keeps its fixpoint.
-	TEST_CASE("the chi search steps past undecided implications in a row") {
-		tref chi_base = spec_always_body("always (o2[t]:tau = "
-			"o1[t-1]:tau && o1[t]:tau <= "
-			"{ E(G(i1[t]:qlt > <:c>:qlt"
-			" && i3[t]:sbf & <:d>:sbf = 0)) }:tau).");
-		tref st = spec_always_body("always (o2[t]:tau != 0).");
-		REQUIRE(chi_base != nullptr);
-		REQUIRE(st != nullptr);
-		trefs io_vars = io_vars_of(tau::build_wff_and(chi_base, st));
-		std::set<std::pair<std::string, int_t>> initials;
-		auto res = find_fixpoint_chi<node_t>(chi_base, st, io_vars,
-			initials, 1);
-		REQUIRE(res.has_value());
-		CHECK(res.value().second <= 4);
-	}
-#endif // TAU_PACK_HAS_BA_QLT && TAU_PACK_HAS_BA_SBF
 
 	// The chi search sets itself no bound: only the user's limits end a
 	// chain that has not reached its fixpoint. No chain that never converges

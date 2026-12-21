@@ -2,7 +2,7 @@
 # Every answer T to realizability is checked on the program `run` makes of
 # the specification (--ltl-self-check-steps), whatever procedure gave it.
 # Before, only the LTL route of `realizable` was checked: `sat` (the
-# satisfiability of a specification is its realizability), CTL*, the folding
+# satisfiability of a specification is its realizability), the folding
 # of a semantic negation `-ψ` and the sat fallback of an input-free
 # specification answered without a run. A verdict decided part by part was
 # checked on a run of the parts, while `run` played the whole.
@@ -45,14 +45,6 @@ add_repl_test(self_check_routes-unsat
 	FAIL_REGEX "%1: F\n.*found no solution|could not run step [0-9]+: .*o1\\[5\\] := |%1: T|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt)
 
-# CTL*: `A χ` is decided by its reduction to LTL, and the T is checked on the
-# program `run` makes of `A χ`. Before: %1: T, then the run stops at step 1.
-add_repl_test(self_check_routes-ctl_star
-	"fragment ctl_star. realizable A(${_self_check_routes_goals}). run 6 steps A(${_self_check_routes_goals})."
-	"Tau contradicts itself: [^\n]*could not run step 1: [^\n]+\n.*found no solution|%1: T\n.*o1\\[5\\] := "
-	ENV TAU_TEST_DATA_GAME_MAX_NODES=16
-	FAIL_REGEX "${_self_check_routes_fail}"
-	REQUIRES ltlsynt)
 
 # `-ψ` is the complement of the programs of ψ: a program that never outputs
 # {a} is outside ψ, so the set is nonempty (the old reading, a negated

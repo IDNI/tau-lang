@@ -40,8 +40,7 @@ static std::optional<std::set<std::string>> rigid_names(tref fm) {
 template <NodeType node>
 trefs ltl_output_groups(tref fm) {
 	using tau = tree<node>;
-	if (!fm || has_ctl_star_operators<node>(fm)
-		|| tau::get(fm).find_top(is<node, tau::ref>)) return {};
+	if (!fm || tau::get(fm).find_top(is<node, tau::ref>)) return {};
 	auto peel = [](tref n) {
 		while (tau::get(n).child_is(tau::wff_parenthesis))
 			n = tau::get(n)[0].first();

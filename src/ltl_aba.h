@@ -1,15 +1,12 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-// LTL(ABA) realizability — extends tau-lang's safety fragment to full LTL
-// and CTL*.
+// LTL(ABA) realizability — extends tau-lang's safety fragment to full LTL.
 //
 // Operators: F (finally/eventually), U (until), R (release), W (weak until),
-//   the past S (since) and T (trigger), and the CTL* path quantifiers A and
-//   E. G (globally) reuses wff_always. X (neXt) and Y (Yesterday) are
+//   and the past S (since) and T (trigger). G (globally) reuses wff_always. X (neXt) and Y (Yesterday) are
 //   subsumed by io_var time indices.
 //
 // Pipeline (is_ltl_aba_realizable, solve_ltl_aba):
-//   - A CTL* formula is reduced to LTL first (reduce_ctl_star_to_ltl).
 //   - The data atoms become the propositions of an LTL skeleton,
 //     each classified as input or output, with the ABA consistency
 //     constraints conjoined; ltlsynt decides the skeleton and gives a
@@ -105,7 +102,6 @@ inline uint64_t ltl_verdict_budget_fingerprint(uint64_t seed = 0) {
 	// the decision
 	mix(ltl_finite_routing() ? 1 : 0);
 	mix(ltl_compositional_param);
-	mix(ltl_ctl_star_tableau_max_states());
 	// a revision's game without warm-up decides other formulas than the
 	// same skeleton with it
 	mix(ltl_skeleton_without_warm_up ? 1 : 0);
@@ -170,9 +166,9 @@ std::vector<std::pair<tref, std::string>> extract_data_atoms(tref fm);
  *
  * Non-atom Boolean subformulas are kept.
  *
- * A CTL* node (A or E) with no sound propositional
- * encoding reaching the skeleton walk is a `result<T>` error; the caller
- * must check has_value() before using the skeleton.
+ * A node with no propositional encoding reaching the skeleton walk is a
+ * `result<T>` error; the caller must check has_value() before using the
+ * skeleton.
  * @tparam node Tree node type.
  * @param fm Formula to abstract.
  * @param atoms Data atoms and their proposition names, as returned by
@@ -224,7 +220,7 @@ static bool reads_no_stream_or_time(tref c);
  *
  * Build skeleton with temporal testers.  Returns {skeleton, testers}.
  * Caller must call append_tester_constraints() and add state vars to outputs.
- * A CTL* node with no sound propositional encoding reaching the skeleton
+ * A node with no propositional encoding reaching the skeleton
  * walk is a `result<T>` error; the caller must check has_value() before
  * using the returned skeleton.
  * @tparam node Tree node type.
@@ -371,107 +367,6 @@ result<tref> guard_to_aba(const std::string& guard_label,
     const std::vector<std::string>& aps,
     const std::vector<std::pair<tref, std::string>>& atoms);
 
-// ── CTL* → LTL reduction (Bloem/Schewe/Khalimov, arXiv:1711.10636) ──────────
-//
-// A restricted form of the reduction:
-//   - positive E χ becomes a fresh witness output w with G(w → χ'); with
-//     input streams, one direction output per input pins w's branch;
-//   - positive A χ reachable only through ∧ / G / A becomes χ';
-//   - A/E in negative polarity are rewritten through their NNF duals first;
-//   - every other placement is refused.
-// The result is a pure LTL formula over I ∪ O ∪ W (witnesses); see
-// translate_ctl_star in ltl_aba_builders.tmpl.h for the soundness argument.
-
-/**
- * @brief Result of reducing a CTL* formula to an LTL synthesis problem.
- *
- * Reduce a CTL* formula containing A/E quantifiers to an equivalent LTL
- * synthesis problem: the reduced formula (pure LTL) and its witness
- * outputs. The witness variables classify themselves -- they are built as
- * output variables (direction bit = output), so extract_data_atoms /
- * is_pure_input_atom treat them as outputs. Do NOT additionally add
- * `witnesses` to an output set. The names (`w_<n>`) have no `o` prefix, so
- * the classification rests on the direction bit.
- * @tparam node Tree node type.
- */
-template <NodeType node>
-struct ctl_star_reduction {
-    /// The reduced LTL formula.
-    tref ltl_formula;                    // reduced LTL formula
-    /// Witness output variable names.
-    std::vector<std::string> witnesses;  // witness output variable names
-    /// BA type id per witness (index-aligned with `witnesses`): the pack's
-    /// Boolean carrier (bool_carrier_type), or the input's type for a
-    /// direction output. The interpreter registers each witness as an
-    /// internal output stream.
-    std::vector<size_t> witness_types;
-    /// false when an E witness was encoded without direction outputs while
-    /// the formula has inputs (a past operator inside χ), or with one set
-    /// of directions for an E asked at several steps: the encoding is then
-    /// stricter than E, so an unrealizable verdict is undecided.
-    bool exact = true;
-    /// true when an E asked at several steps got one set of directions:
-    /// the reduction with `by_tableau` decides it exactly.
-    bool shared_directions = false;
-};
-
-/**
- * @brief Reduce a CTL* formula containing A/E quantifiers to an equivalent
- * LTL synthesis problem.
- *
- * Translates the formula (fresh witness output `w_<n>` per E-subformula,
- * with a `G(w -> chi)` constraint each), conjoins the collected constraints
- * onto the translated root and records one Boolean-carrier type id per
- * witness.
- * An error result means the CTL* formula has no sound LTL reduction; see
- * translate_ctl_star's refusal cases.
- * @tparam node Tree node type.
- * @param fm CTL* formula to reduce.
- * @param by_tableau Encode an E asked at several steps through the tableau
- * of its path formula, which is exact, instead of with one set of
- * directions, which is smaller and exact for a realizable verdict only.
- * @param first_witness Number of the first witness, `w_<first_witness>`:
- * a reduction for a running specification starts past its witnesses.
- * @return The reduced LTL formula plus witness names and types, or an
- * error.
- */
-template <NodeType node>
-result<ctl_star_reduction<node>> reduce_ctl_star_to_ltl(tref fm,
-	bool by_tableau = false, int first_witness = 0);
-
-/**
- * @brief Reduce a CTL* formula to LTL as reduce_ctl_star_to_ltl does, and
- * reduce it again by tableau when one set of directions per E loses.
- *
- * A reduction with shared directions is exact for a realizable verdict
- * only, so this decides its realizability first; an unrealizable one is a
- * rejected candidate and the tableau reduction is returned instead.
- * @tparam node Tree node type.
- * @param fm CTL* formula to reduce.
- * @param first_witness Number of the first witness, as for
- * reduce_ctl_star_to_ltl.
- * @param start_time Time point the realizability check starts at.
- * @param output Whether that check prints its verdict trace.
- * @param decided When not null, receives the realizability of the
- * returned reduction when this function decided it, and nullopt
- * otherwise; an undecided check is then an error. When null, an undecided
- * check keeps the reduction with shared directions.
- * @return The reduction, or an error.
- */
-template <NodeType node>
-result<ctl_star_reduction<node>> reduce_ctl_star_deciding(tref fm,
-	int first_witness = 0, int_t start_time = 0, bool output = false,
-	std::optional<bool>* decided = nullptr);
-
-/**
- * @brief Check if a formula contains CTL* path quantifiers (A or E).
- * @tparam node Tree node type.
- * @param fm Formula to inspect.
- * @return `true` iff a `wff_A` or `wff_E` node occurs.
- */
-template <NodeType node>
-bool has_ctl_star_operators(tref fm);
-
 /**
  * @brief True iff @p atom contains an input io_var anywhere.
  * @tparam node Tree node type.
@@ -532,28 +427,13 @@ result<tref> ltl_constants_condition(tref fm);
 template <NodeType node>
 result<tref> ltl_data_game_constants_condition(tref fm);
 
-/**
- * @brief Decide realizability of a formula that may contain CTL* operators.
- *
- * Reduces A / E with reduce_ctl_star_to_ltl first when present, then
- * runs is_ltl_aba_realizable on the result.
- * @tparam node Tree node type.
- * @param fm Formula to decide.
- * @param start_time Time point the check starts at.
- * @param output Whether to print the verdict trace.
- * @return `true` iff @p fm is realizable, or an error when undecided.
- */
-template <NodeType node>
-result<bool> is_ctl_star_realizable(tref fm, int_t start_time, bool output);
-
 // ── Explain pipeline ─────────────────────────────────────────────────────────
 
 /**
  * @brief Print a human-readable trace of the LTL(ABA) translation pipeline.
  *
  * The value is true if realizable, false if unrealizable; an error means
- * the verdict is undecided (backend failure, timeout, or a CTL* placement
- * with no sound reduction) -- the caller must check
+ * the verdict is undecided (backend failure or timeout) -- the caller must check
  * has_value() and must not read an error as a decided false. A synthesis
  * round that ends before a verdict (a backend failure, or a refusal of the
  * solving path) still prints the head of the trace that it built: the
@@ -651,7 +531,7 @@ tref root_past_over_future_at_always_start(tref fm);
  * @tparam node Tree node type.
  * @param fm Formula to split.
  * @return The parts, or none when @p fm has fewer than two, calls a
- * definition, has CTL* operators, reads a relative step outside a
+ * definition, reads a relative step outside a
  * temporal operator, or has a piece that reads the step in a time
  * constraint, has no stream at a relative step to start it with the always
  * part, and would start earlier without one.

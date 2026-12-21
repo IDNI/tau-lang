@@ -2869,25 +2869,12 @@ result<interpreter<node>>
 	// An update the run carries is read inside the run by its
 	// normalization alone (tau_ba::run_update, run_update_scope).
 	run_update_scope run_update_reading;
-	// IN-M9 (found by the IN-RT4 api-level execution tests): CTL* specs
-	// reached this point unreduced.  A/E are not full-LTL operators, so
-	// `A (always phi)` was classified as a plain G spec, normalised as
-	// such and handed to the solver, which refused the A node ("Found
-	// clause containing non-equation") and reported a false "unsat".
-	// is_tau_formula_sat reduces first; so must execution.  The reducer
-	// returns a result<T> error for placements it cannot encode soundly
-	// (LA-N2); the caller here converts it into a compile failure.
-	//
-	// IN-R6: an E reduction introduces witness outputs w_<n>.  They are
-	// registered below as internal output streams (reserved prefix `w_`,
-	// excluded from printing via is_excluded_output) so classification
-	// passes over rebuilt nodes keep treating them as outputs.  A
-	// witness-carrying reduction is also FORCE-ROUTED through the LTL
-	// pipeline: its shape is `w=1 ∧ G(w=1 → sometimes χ)`, whose
-	// sometimes-under-G lies outside the safety pipeline's
-	// eventual-variable transform, while the sat path already sends the
-	// reduced formula to is_ltl_aba_realizable — routing execution the
-	// same way keeps verdict and execution in agreement.
+	// IN-R6: the hidden outputs of a compiled program-set expression
+	// (below) are registered as internal output streams (reserved prefix
+	// `w_`, excluded from printing via is_excluded_output) so
+	// classification passes over rebuilt nodes keep treating them as
+	// outputs, and the run is routed through the LTL pipeline
+	// (witness_ltl_route), as the decision of its realizability is.
 	bool witness_ltl_route = false;
 	io_context<node> ctx_with_witnesses;
 	// the run's term as written, which `this` and a printed specification
@@ -2895,8 +2882,8 @@ result<interpreter<node>>
 	std::vector<std::pair<std::string, htref>> written_terms;
 	// A term of type tau is a program-set expression (program_set.h): the
 	// run plays its compiled specification, whose hidden prediction and
-	// selector outputs are registered like the CTL* witnesses below and
-	// never printed (is_excluded_output).
+	// selector outputs are registered as internal outputs and never
+	// printed (is_excluded_output).
 	if (tau::get(spec).is(tau::bf)) {
 		written_terms.emplace_back("w_ps", tree<node>::geth(spec));
 		TAU_TRY(auto expr, program_set_of_term<node>(spec));
@@ -2925,44 +2912,6 @@ result<interpreter<node>>
 	// the hidden 0/1 streams of the run, in the carrier the spec's types
 	// name; kept on the interpreter for the steps
 	bool_carrier_scope<node> carrier(spec);
-	if (has_ctl_star_operators<node>(spec)) {
-		auto reduction_r = reduce_ctl_star_deciding<node>(spec);
-		if (!reduction_r.has_value() || !reduction_r->ltl_formula) {
-			r.merge(std::move(reduction_r));
-			return r.with_assert_check_error(code::internal_error,
-				"Tau specification is not executable "
-				"(CTL* reduction failed)");
-		}
-		auto& reduction = *reduction_r;
-		spec = reduction.ltl_formula;
-		if (!reduction.witnesses.empty()) {
-			LOG_DEBUG << "Witness outputs of the E reductions, routed "
-				"to the LTL pipeline: " << LOG_VAL(reduction.witnesses);
-			// the hidden streams of a program-set expression stay
-			if (!witness_ltl_route) ctx_with_witnesses = ctx;
-			witness_ltl_route = true;
-			auto& gctx = *definitions<node>::instance()
-				.get_io_context();
-			for (size_t i = 0; i < reduction.witnesses.size(); ++i) {
-				const auto& wname = reduction.witnesses[i];
-				const size_t wtype =
-					i < reduction.witness_types.size()
-					? reduction.witness_types[i]
-					: get_ba_type_id<node>(bool_carrier_type<node>());
-				ctx_with_witnesses.add_output(wname, wtype,
-					std::make_shared<
-						vector_output_stream>());
-				// The global context too: text-parse helpers
-				// (build_state_bit_eq-style) resolve against it, and
-				// the w_ prefix falls outside the i/o name
-				// heuristic.
-				gctx.add_output(wname, wtype,
-					std::make_shared<
-						vector_output_stream>());
-			}
-		}
-		LOG_DEBUG << "CTL* spec reduced to LTL: " << LOG_FM(spec);
-	}
 	const io_context<node>& ctx_eff =
 		witness_ltl_route ? ctx_with_witnesses : ctx;
 	// The values the run chose for the uninterpreted constants of a
@@ -3200,12 +3149,13 @@ post_normalization:
 		std::vector<std::string> unanchored_aux;
 		std::shared_ptr<data_game_strategy<node>> data_strategy;
 		bool unrealizable = false;
-		// A CTL* witness reduction executed as a safety formula carries
-		// every tableau output and is too large to normalize, so the data
-		// game, whose provider solves one move per step, is asked first.
-		// It needs the game skeleton of the default path (no
-		// propositional shortcut) and a synthesis even when the reduction
-		// has no future operator.
+		// A specification with hidden outputs (a compiled program-set
+		// expression) executed as a safety formula carries every hidden
+		// output and can be too large to normalize, so the data game,
+		// whose provider solves one move per step, is asked first. It
+		// needs the game skeleton of the default path (no propositional
+		// shortcut) and a synthesis even when the specification has no
+		// future operator.
 		std::optional<decltype(ltl_to_safety_formula_full<node>(spec,
 			&data_strategy, counter_route, &unrealizable))> by_game;
 		if (witness_ltl_route) {
@@ -3219,7 +3169,7 @@ post_normalization:
 			auto tried = ltl_to_safety_formula_full<node>(spec,
 				&data_strategy, true, &unrealizable);
 			if (tried.has_value() && data_strategy) {
-				LOG_DEBUG << "CTL* witness spec: the data game gives "
+				LOG_DEBUG << "Hidden-output spec: the data game gives "
 					"the strategy";
 				by_game = std::move(tried);
 			} else {
@@ -8514,27 +8464,6 @@ result<typename interpreter<node>::update_plan>
 	// shifted into.
 	if (auto w = early_time_warning_if_on<node>(update); !w.empty())
 		r.warning("the update: " + w);
-	// As in make_interpreter, an A whose reduction needs no witness is
-	// played as the LTL formula it reduces to. An E keeps its place in
-	// the update: its witness streams are not streams of the running
-	// spec.
-	if (has_ctl_star_operators<node>(update)) {
-		auto reduction_r = reduce_ctl_star_to_ltl<node>(update);
-		if (!reduction_r.has_value()) {
-			append_rejected_candidate(r, "the CTL* update has no LTL "
-				"reduction; it is played as written", TAU_TO_STR(update),
-				std::move(reduction_r).report());
-		} else {
-			if (reduction_r->ltl_formula
-				&& reduction_r->witnesses.empty())
-			{
-				LOG_DEBUG << "CTL* update reduced to LTL: "
-					<< LOG_FM(reduction_r->ltl_formula);
-				update = reduction_r->ltl_formula;
-			}
-			r.merge(std::move(reduction_r));
-		}
-	}
 	// A constant is one value for the whole run, chosen once: the update
 	// reads each constant the run has chosen at its value. An update that
 	// agrees with the value is applied; one that contradicts it finds no
@@ -8682,8 +8611,8 @@ result<typename interpreter<node>::update_plan>
 		LOG_DEBUG << "The update has a U, R, W, S or T, or a temporal "
 			"operator below a negation: ask the data game of the "
 			"revised spec";
-		// keep what r holds already: the early-time warning, the CTL*
-		// reduction and the reports of prepare_update_at_time_point
+		// keep what r holds already: the early-time warning and the
+		// reports of prepare_update_at_time_point
 		auto by_game = plan_data_game_update(update_as_given);
 		r.append(std::move(by_game).report());
 		if (!by_game.has_value()) return r;
@@ -9452,8 +9381,7 @@ private:
 		return nt == tau::wff_always || nt == tau::wff_sometimes
 			|| nt == tau::wff_until || nt == tau::wff_release
 			|| nt == tau::wff_weak_until || nt == tau::wff_since
-			|| nt == tau::wff_trigger || nt == tau::wff_A
-			|| nt == tau::wff_E
+			|| nt == tau::wff_trigger
 			|| nt == tau::wff_once || nt == tau::wff_historically;
 	}
 	static bool has_temporal(tref f) {
@@ -9550,9 +9478,7 @@ private:
 				kids[0], kids[1], j) : state_at(fm, j);
 			break;
 		default:
-			if (nt && is_temporal(nt)) fail("a path quantifier reads "
-				"the steps before");
-			else if (has_temporal(fm)) fail("an operator of an unknown "
+			if (has_temporal(fm)) fail("an operator of an unknown "
 				"kind reads the steps before");
 			else v = state_at(fm, j);
 		}
@@ -9948,7 +9874,7 @@ void interpreter<node>::carry_past_operators(int_t step) {
 		switch (t[0].get_type()) {
 		case tau::wff_always: case tau::wff_sometimes:
 		case tau::wff_until: case tau::wff_release:
-		case tau::wff_weak_until: case tau::wff_A: case tau::wff_E:
+		case tau::wff_weak_until:
 		case tau::wff_once: case tau::wff_historically:
 			return true;
 		default: return false;
@@ -10133,15 +10059,10 @@ result<tref> interpreter<node>::read_history(tref fm, int_t anchor) {
 				{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
 		// An undecided fold is not evidence that the requested step lies
 		// outside the retained history.
-		if (!has_ctl_star_operators<node>(fm))
-			return r.with_error(code::solver_error,
-				"the revision cannot read the steps before it: "
-					+ fold.failure,
-				{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
-		r.info("the revision cannot read the steps before it: "
-			+ fold.failure,
+		return r.with_error(code::solver_error,
+			"the revision cannot read the steps before it: "
+				+ fold.failure,
 			{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
-		return r.with_value(nullptr);
 	}
 	if (out != fm) LOG_DEBUG << "The steps from " << anchor << " to "
 		<< start << " read into " << LOG_FM(fm) << ": " << LOG_FM(out);
@@ -10852,37 +10773,6 @@ result<typename interpreter<node>::update_plan>
 		failures.emplace_back(alt, std::move(normalized_rep));
 		return std::nullopt;
 	};
-	// An E keeps its witness outputs apart from those of the run: the
-	// reduction numbers them past every w_<n> the run or the candidate
-	// names.
-	auto first_free_witness = [&](tref fm) {
-		int next_w = 0;
-		auto see = [&](const std::string& name) {
-			if (name.size() < 3 || name[0] != 'w' || name[1] != '_')
-				return;
-			size_t end = 2;
-			while (end < name.size() && std::isdigit(
-				(unsigned char)name[end])) ++end;
-			if (end == 2) return;
-			// An update may name any w_<digits> stream (only the spec's
-			// streams are checked as reserved), so the digit run is no
-			// number std::stoi may be trusted with: it throws past int
-			// and +1 overflows at INT_MAX. The witnesses count up from a
-			// small number, so a name past this bound can never collide
-			// with one and is skipped.
-			constexpr int witness_bound = 1'000'000;
-			int n = 0;
-			for (size_t i = 2; i < end && n <= witness_bound; ++i)
-				n = n * 10 + (name[i] - '0');
-			if (n > witness_bound) return;
-			next_w = std::max(next_w, n + 1);
-		};
-		for (const auto& [v, _] : ctx.outputs)
-			see(get_var_name<node>(v->get()));
-		for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
-			see(get_var_name<node>(v));
-		return next_w;
-	};
 	// Each game below plays its candidate from this step, as
 	// pointwise_revision decides it: after step 0 without the identities
 	// of the past rewrite that hold only at step 0.
@@ -10897,16 +10787,14 @@ result<typename interpreter<node>::update_plan>
 	ltl_played_from_later_step = time_point > 0;
 	ltl_revision_planned = true;
 	// the first candidate whose data game is won
-	// A candidate's witnesses enter ctx for its own game only: each
-	// candidate, and the caller, find ctx as it was. The accepted plan
-	// carries its own copy.
+	// Each candidate, and the caller, find ctx as it was. The accepted
+	// plan carries its own copy.
 	const io_context<node> entry_ctx = ctx;
 	struct restore_ctx {
 		io_context<node>& to;
 		const io_context<node>& from;
 		~restore_ctx() { to = from; }
 	} restore{ ctx, entry_ctx };
-	std::vector<std::pair<std::string, size_t>> candidate_witnesses;
 	// the step the run dropped is named once
 	bool dropped_named = false;
 	// The values the game reads before the revision step: from
@@ -10958,10 +10846,9 @@ result<typename interpreter<node>::update_plan>
 		}
 		return prior;
 	};
-	// The values before the revision step a game reads: a CTL*
-	// candidate (not direct) reads memory only.
-	auto prior_of = [&](const data_game_strategy<node>& g, bool direct) {
-		const assignment<node> played = direct ? played_before(g) : memory;
+	// The values before the revision step a game reads.
+	auto prior_of = [&](const data_game_strategy<node>& g) {
+		const assignment<node> played = played_before(g);
 		return comp
 			? comp->prior_values(g, played, (int_t)time_point)
 			: dg ? dg->prior_values(g, played, (int_t)time_point)
@@ -11011,12 +10898,10 @@ result<typename interpreter<node>::update_plan>
 	// the played values reads a step before the start of a running goal
 	// is not decided from them (reads_before_a_goal_start).
 	// False also when the game does not decide it, or the candidate is
-	// not one it decides directly (a CTL* candidate, one that reads a
-	// fixed step already played, or one that brings an uninterpreted
-	// constant). A goal it keeps is then given up, as the candidate
+	// not one it decides directly (one that reads a fixed step already
+	// played, or one that brings an uninterpreted constant). A goal it keeps is then given up, as the candidate
 	// without the running goals gives them all up.
 	auto goal_game_won = [&](tref fm) {
-		if (has_ctl_star_operators<node>(fm)) return false;
 		tref unread_before = rebase_unread;
 		tref rebased = rebase(fm);
 		rebase_unread = unread_before;
@@ -11032,7 +10917,7 @@ result<typename interpreter<node>::update_plan>
 			&& !unrealizable;
 		if (time_point == 0) return won_from_step;
 		if (won_from_step) {
-			if (!prior_of(*won, true)) return true;
+			if (!prior_of(*won)) return true;
 		} else if (!unrealizable) return false;
 		std::shared_ptr<data_game_strategy<node>> continuous;
 		bool lost = false;
@@ -11049,7 +10934,7 @@ result<typename interpreter<node>::update_plan>
 		if (!won_from_step && continuous
 			&& reads_before_a_goal_start(*continuous, rebased)) return false;
 		if (again.has_value() && continuous)
-			if (auto from = prior_of(*continuous, true); from) {
+			if (auto from = prior_of(*continuous); from) {
 				auto from_played = continuous->start_from(*from);
 				if (!from_played.has_value()) return false;
 				started = from_played.value();
@@ -11058,17 +10943,13 @@ result<typename interpreter<node>::update_plan>
 			}
 		if (started) return true;
 		if (lost || !won_from_step) return false;
-		auto prior = prior_of(*won, true);
+		auto prior = prior_of(*won);
 		if (!prior) return true;
 		auto with_warm_up = won->start_from(*prior);
 		return with_warm_up.has_value() && with_warm_up.value();
 	};
 	bool operator_refuted_noted = false;
 	for (size_t ci = 0;; ++ci) {
-		if (!candidate_witnesses.empty()) {
-			ctx = entry_ctx;
-			candidate_witnesses.clear();
-		}
 		// every candidate so far is refuted: the revision by the next
 		// update clause comes before the update alone (an undecided
 		// candidate stops the search, as it skips the update alone)
@@ -11162,7 +11043,6 @@ result<typename interpreter<node>::update_plan>
 		// These alternatives have a fixed preference order. A later
 		// occurrence of the update alone can be removed by deduplication,
 		// so checking the last-resort marker alone is insufficient.
-		const bool direct = !has_ctl_star_operators<node>(given);
 		const size_t first_report = failures.size();
 		auto fail_candidate = [&](const char* why) -> result<update_plan> {
 			code failed = code::solver_error;
@@ -11182,51 +11062,6 @@ result<typename interpreter<node>::update_plan>
 				"could not be decided because ") + why,
 				{{label::value, truncate_for_message(TAU_TO_STR(given))}});
 		};
-		// The constants the run has chosen are read at their values
-		// above; one the candidate brings is chosen below, from the
-		// values its game is won for. The LTL reduction of a CTL*
-		// candidate gives no such condition yet: that candidate is
-		// skipped.
-		if (!direct && !constants_of<node>(alt).empty()) {
-			undecided = true;
-			r.info("the CTL* revision holds an uninterpreted constant the "
-				"run has not chosen, whose value its LTL reduction does "
-				"not give; the alternative is skipped",
-				{{label::value, truncate_for_message(TAU_TO_STR(alt))}});
-			continue;
-		}
-		// The data game plays the LTL reduction of a CTL* candidate;
-		// its witnesses are internal output streams of the run.
-		bool witnessed = false;
-		if (has_ctl_star_operators<node>(alt)) {
-			auto reduction_r = reduce_ctl_star_deciding<node>(alt,
-				first_free_witness(alt));
-			if (!reduction_r.has_value() || !reduction_r->ltl_formula) {
-				failures.emplace_back(alt,
-					std::move(reduction_r).report());
-				undecided = true;
-				r.info("the CTL* candidate has no LTL reduction; the "
-					"alternative is skipped",
-					{{label::value, truncate_for_message(
-						TAU_TO_STR(alt))}});
-				continue;
-			}
-			auto& reduction = *reduction_r;
-			for (size_t i = 0; i < reduction.witnesses.size(); ++i) {
-				const size_t wtype = i < reduction.witness_types.size()
-					? reduction.witness_types[i]
-					: get_ba_type_id<node>(
-						bool_carrier_type<node>());
-				ctx.add_output(reduction.witnesses[i], wtype,
-					std::make_shared<vector_output_stream>());
-				candidate_witnesses.emplace_back(
-					reduction.witnesses[i], wtype);
-			}
-			witnessed = !reduction.witnesses.empty();
-			alt = reduction.ltl_formula;
-			LOG_DEBUG << "CTL* candidate reduced to LTL: " << LOG_FM(alt);
-			r.merge(std::move(reduction_r));
-		}
 		tref rebased = rebase(alt);
 		if (!rebased) {
 			// a step the run no longer keeps (revision_history_steps)
@@ -11246,13 +11081,8 @@ result<typename interpreter<node>::update_plan>
 							truncate_for_message(TAU_TO_STR(alt))}});
 				}
 			}
-			if (direct) return fail_candidate("the revised specification "
+			return fail_candidate("the revised specification "
 				"reads a fixed step already played");
-			undecided = true;
-			r.info("the revised specification reads a fixed step "
-				"already played; the alternative is skipped",
-				{{label::value, truncate_for_message(TAU_TO_STR(alt))}});
-			continue;
 		}
 		// The game plays the formula its decision decided: from this
 		// step, as a specification from step 0, with the past operators
@@ -11352,14 +11182,7 @@ result<typename interpreter<node>::update_plan>
 			"brings, and other values were not tried";
 		std::shared_ptr<data_game_strategy<node>> next;
 		bool unrealizable = false;
-		// As in make_interpreter, a witness reduction needs the game
-		// skeleton without the propositional shortcut.
 		auto full = [&] {
-			struct restore_t {
-				bool outer;
-				~restore_t() { ltl_propositional_synthesis = outer; }
-			} restore{ ltl_propositional_synthesis };
-			if (witnessed) ltl_propositional_synthesis = false;
 			return ltl_to_safety_formula_full<node>(rebased, &next, true,
 				&unrealizable);
 		}();
@@ -11419,16 +11242,9 @@ result<typename interpreter<node>::update_plan>
 					? std::string{}
 					: encoding_too_large_message(failures.back().second);
 				failures.emplace_back(alt, std::move(full_rep));
-				if (direct) return fail_candidate(too_large.empty()
+				return fail_candidate(too_large.empty()
 					? "the safety formula cannot run from the revision "
 						"step" : too_large.c_str());
-				undecided = true;
-				r.info("the revised specification has no executable "
-					"safety formula from the revision step; the "
-					"alternative is skipped",
-					{{label::value, truncate_for_message(
-						TAU_TO_STR(alt))}});
-				continue;
 			}
 		}
 		// A game lost from the revision step is decided again from the
@@ -11439,14 +11255,13 @@ result<typename interpreter<node>::update_plan>
 		// whose lookback reaches before the revision, so a pending goal
 		// that reads a played step has no witness there, and the game
 		// with it can be lost while the played values give the goal one.
-		// The game won from those values plays the candidate. Not for a
-		// CTL* candidate, whose games read memory only and keep their own
-		// route, and not when the game from the played values reads a step
+		// The game won from those values plays the candidate. Not when
+		// the game from the played values reads a step
 		// before the start of a running goal, whose witness must not read
 		// it (reads_before_a_goal_start): the candidate is decided as
 		// before, from the revision step.
 		bool from_played = false;
-		if (direct && time_point > 0 && unrealizable && !next
+		if (time_point > 0 && unrealizable && !next
 			&& brought.empty())
 		{
 			std::shared_ptr<data_game_strategy<node>> continuous;
@@ -11461,13 +11276,12 @@ result<typename interpreter<node>::update_plan>
 				} restore{ ltl_skeleton_without_warm_up,
 					ltl_propositional_synthesis };
 				ltl_skeleton_without_warm_up = true;
-				if (witnessed) ltl_propositional_synthesis = false;
 				return ltl_to_safety_formula_full<node>(rebased,
 					&continuous, true, &lost);
 			}();
 			if (again.has_value() && continuous
 				&& !reads_before_a_goal_start(*continuous, rebased))
-				if (auto from = prior_of(*continuous, direct); from) {
+				if (auto from = prior_of(*continuous); from) {
 					TAU_TRY(from_played, continuous->start_from(*from));
 				}
 			if (from_played) {
@@ -11488,7 +11302,7 @@ result<typename interpreter<node>::update_plan>
 			failures.emplace_back(alt, std::move(full).report());
 			if (unrealizable && !brought.empty())
 				return fail_candidate(lost_with_chosen);
-			if (direct && !unrealizable) return fail_candidate(
+			if (!unrealizable) return fail_candidate(
 				too_large.empty() ? reason : too_large.c_str());
 			if (unrealizable) refuted.insert(given);
 			else undecided = true;
@@ -11514,7 +11328,7 @@ result<typename interpreter<node>::update_plan>
 			// safety run. The game with the warm-up of its lookbacks asks
 			// no clause at a step whose lookback reaches before the
 			// revision, and starts from values of its own.
-			auto prior = prior_of(*next, direct);
+			auto prior = prior_of(*next);
 			if (!prior)
 				r.info("the revised specification reads a step the run "
 					"has no value of; it restarts, its game starting from "
@@ -11541,7 +11355,6 @@ result<typename interpreter<node>::update_plan>
 					} restore{ ltl_skeleton_without_warm_up,
 						ltl_propositional_synthesis };
 					ltl_skeleton_without_warm_up = true;
-					if (witnessed) ltl_propositional_synthesis = false;
 					return ltl_to_safety_formula_full<node>(rebased,
 						&continuous, true, &lost);
 				}();
@@ -11549,11 +11362,11 @@ result<typename interpreter<node>::update_plan>
 				// predict inputs. The same restriction applies to
 				// a loss from this particular history.
 				auto predictive_loss = [&]() {
-					return direct && past_testers_predict_inputs<node>(rebased);
+					return past_testers_predict_inputs<node>(rebased);
 				};
 				bool started = false;
 				if (again.has_value() && continuous)
-					if (auto from = prior_of(*continuous, direct); from) {
+					if (auto from = prior_of(*continuous); from) {
 						TAU_TRY(started, continuous->start_from(*from));
 						lost = !started && !predictive_loss();
 					}
@@ -11582,7 +11395,7 @@ result<typename interpreter<node>::update_plan>
 						"lookbacks does not decide it",
 						TAU_TO_STR(alt), std::move(again).report());
 					TAU_TRY(started, next->start_from(*prior));
-					if (!started && direct) {
+					if (!started) {
 						if (predictive_loss())
 							return fail_candidate("a tester would have "
 								"to predict future inputs");
@@ -11627,9 +11440,8 @@ result<typename interpreter<node>::update_plan>
 		update_plan plan = make_update_plan(std::vector<htrefs>{},
 			std::vector<std::pair<htrefs, htref>>{}, std::move(uf),
 			std::move(opened.value()),
-			// a CTL* candidate prints as given, without its witnesses
+			// the candidate prints as given
 			TAU_TO_STR(whole(given)));
-		plan.witnesses = std::move(candidate_witnesses);
 		if (!brought.empty()) plan.constants = run_constants();
 		if (alt_written) {
 			plan.played_choices = tree<node>::geth(alt);
@@ -11816,12 +11628,6 @@ result<bool> interpreter<node>::update(tref update) {
 	pending_update_.reset();
 	pending_term_.reset();
 	pending_prefix_.clear();
-	if (!plan->witnesses.empty()) {
-		auto& gctx = *definitions<node>::instance().get_io_context();
-		for (const auto& [name, type_id] : plan->witnesses)
-			gctx.add_output(name, type_id,
-				std::make_shared<vector_output_stream>());
-	}
 	// The goals of a part the revision rebuilt count from the step it
 	// starts at; a part whose continuations it kept as they were plays
 	// on, and its goals keep counting from where they did. The goals met
@@ -11957,9 +11763,7 @@ result<bool> interpreter<node>::can_extend(tref psi) {
 }
 
 // The statements of a clause of the pointwise revision whose operator is
-// @p nt (always or sometimes): its conjuncts with that operator, a path
-// quantifier at the top of a conjunct looked through (the G of `E G p` is
-// one). An operator below another temporal operator, as the F of
+// @p nt (always or sometimes): its conjuncts with that operator. An operator below another temporal operator, as the F of
 // `G (c -> F p)` or the G of `F G p`, is none: it stays in the body of the
 // statement that holds it.
 template <NodeType node>
@@ -11971,9 +11775,7 @@ static trefs pwr_statements(tref clause, size_t nt) {
 		if (t.child_is(tau::wff_and)) {
 			collect(t[0].first());
 			collect(t[0].second());
-		} else if (t.child_is(tau::wff_E) || t.child_is(tau::wff_A))
-			collect(t[0].first());
-		else if (t.child_is(nt)) found.push_back(n);
+		} else if (t.child_is(nt)) found.push_back(n);
 	};
 	collect(clause);
 	return found;
@@ -15031,10 +14833,11 @@ result<bool> interpreter<node>::collect_output_streams(tref dnf,
 	};
 	trefs out_vars = tau::get(dnf).select_all(is_out_var);
 	for (tref var_node : out_vars) {
-		// The internal streams (LTL state bits, CTL* witnesses, ...) are
-		// no user streams: registered here they would become console
-		// outputs that step() completes with zeros. A witness stream is
-		// registered where its CTL* reduction names it.
+		// The internal streams (LTL state bits, program-set streams,
+		// ...) are no user streams: registered here they would become
+		// console outputs that step() completes with zeros. A hidden
+		// stream of a program set is registered where its compilation
+		// names it.
 		if (is_excluded_output(var_node)) continue;
 		size_t type_id = tau::get(var_node).get_ba_type();
 		if (type_id == 0)

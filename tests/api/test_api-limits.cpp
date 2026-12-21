@@ -582,9 +582,6 @@ TEST_SUITE("Tau API - runtime limits") {
 			size_t (*effective)();
 		};
 		const cap caps[] = {
-			{ "TAU_LTL_CTL_STAR_TABLEAU_MAX_STATES",
-				&ltl_ctl_star_tableau_max_states_param,
-				&ltl_ctl_star_tableau_max_states },
 			{ "TAU_LTL_SELF_CHECK_STEPS",
 				&ltl_self_check_steps_param,
 				&ltl_self_check_steps },
@@ -1192,8 +1189,6 @@ TEST_SUITE("Tau API - runtime limits") {
 		check(&tau_api::set_max_consistency_subsets,
 			&max_consistency_subsets_param);
 		check(&tau_api::set_max_cover_products, &max_cover_products_param);
-		check(&tau_api::set_ltl_ctl_star_tableau_max_states,
-			&ltl_ctl_star_tableau_max_states_param);
 		check(&tau_api::set_ltl_max_refinement_rounds,
 			&ltl_max_refinement_rounds_param);
 		check(&tau_api::set_ltl_self_check_steps,

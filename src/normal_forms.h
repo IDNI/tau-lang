@@ -92,9 +92,9 @@ auto lex_var_comp = [](tref x, tref y) {
  * In BDD-based DNF/CNF reductions of well-formed formulas a `wff` node is
  * treated as an atomic BDD variable when its child is `bf_eq`, the ordering
  * comparisons `bf_lt` and `bf_lteq`, `wff_ref`, `wff_ex`, `wff_all`,
- * `constraint`, or one of the temporal and CTL* scopes (`wff_sometimes`,
+ * `constraint`, or one of the temporal scopes (`wff_sometimes`,
  * `wff_always`, `wff_until`, `wff_release`, `wff_weak_until`, `wff_since`,
- * `wff_trigger`, `wff_A`, `wff_E`).
+ * `wff_trigger`).
  *
  * The classification has to cover *every* atom kind that can reach `reduce`,
  * not just the ones it can reason about. An atom missing from this set matches
@@ -132,15 +132,13 @@ inline auto is_wff_bdd_var = [](tref n) {
 		|| t.child_is(tau::wff_always)
 		|| t.child_is(tau::wff_all)
 		|| t.child_is(tau::constraint)
-		// the other temporal and CTL* scopes are opaque literals too
+		// the other temporal scopes are opaque literals too
 		// (kept in sync with is_temporal_quantifier)
 		|| t.child_is(tau::wff_until)
 		|| t.child_is(tau::wff_release)
 		|| t.child_is(tau::wff_weak_until)
 		|| t.child_is(tau::wff_since)
-		|| t.child_is(tau::wff_trigger)
-		|| t.child_is(tau::wff_A)
-		|| t.child_is(tau::wff_E);
+		|| t.child_is(tau::wff_trigger);
 };
 
 /**

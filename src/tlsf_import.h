@@ -246,7 +246,7 @@ struct converter {
 // The names Tau reads as operators or constants, which a stream cannot take.
 inline bool reserved(const std::string& s) {
 	static const std::set<std::string> words{ "T", "F", "G", "U", "R", "W",
-		"S", "O", "H", "A", "E", "always", "sometimes", "once",
+		"S", "O", "H", "always", "sometimes", "once",
 		"historically", "until", "since", "trigger", "release", "ex", "all",
 		"this", "u" };
 	return words.contains(s);
@@ -255,7 +255,7 @@ inline bool reserved(const std::string& s) {
 // Whether Tau reads the name as a prefix operator applied to the rest of it:
 // `Go[t]` is `G o[t]` there.
 inline bool read_as_operator(const std::string& s) {
-	return s.size() > 1 && std::string_view("GFOHAE").find(s[0])
+	return s.size() > 1 && std::string_view("GFOH").find(s[0])
 		!= std::string_view::npos;
 }
 
@@ -443,7 +443,7 @@ inline result<std::string> tlsf_to_tau(const std::string& text) {
 				if (read_as_operator(a)) return rv.with_error(
 					code::unsupported_operation,
 					ln + "a TLSF signal starts with a letter that Tau reads "
-					"as an operator (G, F, O, H, A or E) before the rest "
+					"as an operator (G, F, O or H) before the rest "
 					"of the name; rename the signal",
 					{{label::name, a}});
 				if (starts_with_operator_word(a)) return rv.with_error(

@@ -362,11 +362,6 @@ result<bit_game> bit_game_of(tref fm) {
 		return r.with_error(code::unsupported_operation,
 			"a circuit follows a strategy over infinite traces, so it "
 			"needs ltl-semantics infinite");
-	if (has_ctl_star_operators<node>(fm))
-		return r.with_error(code::unsupported_operation,
-			"the AIGER export does not take CTL* operators: a circuit "
-			"is one linear-time controller, and A/E quantify over its "
-			"runs");
 	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
 		if (get_var_name<node>(v) == "u")
 			return r.with_error(code::unsupported_operation,
@@ -812,7 +807,7 @@ result<bool> circuit_keeps_spec(const std::string& aag,
  * circuit fixes it.
  * @return The circuit; an error for a formula outside the fragment (a
  * non-bv[1] stream, an input at a fixed position after step 0 left in an
- * atom, a CTL* operator, the update stream, an atom that is
+ * atom, the update stream, an atom that is
  * not a comparison of bits), for an unrealizable formula, when
  * ltlsynt's verdict on the circuit's formula differs from the one
  * `realizable` gives, and when the circuit, played on the traces of the

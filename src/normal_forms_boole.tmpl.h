@@ -673,21 +673,17 @@ static bool time_constraints_stand_apart(tref fm) {
 template <NodeType node>
 bool temporal_layer_left_as_written(tref fm) {
 	using tau = tree<node>;
-	// Full LTL / CTL* operators manage their own temporal scope; do not
+	// Full LTL operators manage their own temporal scope; do not
 	// wrap them in wff_always — pass through unchanged. wff_sometimes is
 	// NOT here: like wff_always, it is decided by the safety pipeline and
-	// goes through the always/sometimes machinery. A/E belong here too
-	// (kept in sync with is_temporal_quantifier) — without them a formula whose only
-	// branching-time ops are A/E would fall into the always/sometimes
-	// machinery, where those atoms are not BDD vars and get dropped.
+	// goes through the always/sometimes machinery.
 	auto is_ltl_op_node = [](tref n) {
 		const auto& t = tau::get(n);
 		if (!t.has_child()) return false;
 		auto nt = t[0].value.nt;
 		return nt == tau::wff_until
 		    || nt == tau::wff_release || nt == tau::wff_weak_until
-		    || nt == tau::wff_since || nt == tau::wff_trigger
-		    || nt == tau::wff_A || nt == tau::wff_E;
+		    || nt == tau::wff_since || nt == tau::wff_trigger;
 	};
 	if (tau::get(fm).find_top(is_ltl_op_node)) return true;
 	// An always or sometimes with a temporal operator in its body is full
@@ -744,7 +740,7 @@ result<tref> normalize_temporal_quantifiers(tref fm) {
 				<< LOG_FM(absorbed);
 		}
 		if (temporal_layer_left_as_written<node>(absorbed)) {
-			LOG_DEBUG << "Formula has LTL or CTL* operators, or nests "
+			LOG_DEBUG << "Formula has LTL operators, or nests "
 				"temporal operators and reads step t only: left as is";
 			return r.with_value(absorbed);
 		}
@@ -854,7 +850,7 @@ result<tref> pnf(tref fm) {
 	// under the operator: (ex x x != y) && sometimes o1[t] = 0 is read as
 	// a sometimes, ex x (x != y && sometimes o1[t] = 0) as always
 	// sometimes. A formula with both an `all` or `ex` and a temporal
-	// operator (past, LTL and CTL* ones included) is refused; with no
+	// operator (past and LTL ones included) is refused; with no
 	// temporal operator the formula is read as one whole, under always
 	// when it has a stream, so moving its binders keeps its meaning.
 	auto is_temporal = [](tref x) {

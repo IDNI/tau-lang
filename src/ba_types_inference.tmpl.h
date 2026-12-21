@@ -166,7 +166,7 @@ bool is_processed(tref n) {
 // `wff` > `wff_ref` > `bf` > `bf_ref` > `ref` mix a reclassified head can
 // carry) and returns the `ref` inside, or nullptr if @p n does not wrap one.
 // Only those four kinds are wrappers. An operator with one operand (`!`,
-// `'`, a temporal operator, a path quantifier, `-`) is not: `!q(x)` wraps
+// `'`, a temporal operator, `-`) is not: `!q(x)` wraps
 // no reference, and read as one it lost its `!`.
 template<NodeType node>
 tref unwrap_to_ref(tref n) {

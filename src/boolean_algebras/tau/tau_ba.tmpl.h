@@ -719,14 +719,12 @@ static bool reads_relative_offset(tref m) {
  * merged always part is one sometimes statement of the disjunction of the
  * negated bodies, which keeps the start of the part, and the negation of
  * `φ W F` is `F !φ` (to_nnf, `ψ R T = T`). Negations that read no stream
- * at a relative offset and those of CTL* (`A`, `E`, `-`) are left as they
- * are.
+ * at a relative offset are left as they are.
  * @endinternal
  */
 template <typename node>
 static tref complement_own_starts(tref nnf) {
-	if (!reads_relative_offset<node>(nnf)
-		|| tau_lang::has_ctl_star_operators<node>(nnf)) return nnf;
+	if (!reads_relative_offset<node>(nnf)) return nnf;
 	tref own = program_set_detail::always_as_own_clause<node>(nnf);
 	if (own != nnf) {
 		LOG_DEBUG << "Complement with the start of each of its always "
@@ -828,9 +826,8 @@ namespace tau_ba_detail {
  * may end before a delayed start, so each start is written there as a
  * clause of its own (compile_program_set).
  *
- * When the starts differ and the compilation refuses the term (a
- * complemented CTL* literal), the conjunction would answer with the merged
- * start: the result is then the error of the meet
+ * When the starts differ and the compilation refuses the term, the
+ * conjunction would answer with the merged start: the result is then the error of the meet
  * (messages::tau_meet_own_starts_refused) with the refusal beside it.
  * @endinternal
  */
@@ -901,17 +898,14 @@ static result<tref> main_with_own_starts(tref t) {
  * own lookback, as in the operand: over infinite traces `φ W F` is
  * `always φ` from there. An operand with a conjunct whose start depends on
  * the clause it ends up in keeps the conjunction as it was. Mains that
- * read no stream at a relative offset and those of CTL* (`A`, `E`, `-`)
- * are left as they are.
+ * read no stream at a relative offset are left as they are.
  * @endinternal
  */
 template <typename node>
 static void meet_own_starts(tref& lhs, tref& rhs) {
 	if (!lhs || !rhs
 		|| !(reads_relative_offset<node>(lhs)
-			|| reads_relative_offset<node>(rhs))
-		|| tau_lang::has_ctl_star_operators<node>(lhs)
-		|| tau_lang::has_ctl_star_operators<node>(rhs)) return;
+			|| reads_relative_offset<node>(rhs))) return;
 	tref l = to_nnf<node>(lhs);
 	tref r = to_nnf<node>(rhs);
 	std::set<int_t> ls, rs;
@@ -1070,15 +1064,13 @@ tau_ba<BAs...> tau_ba<BAs...>::operator+(const tau_ba<BAs...>& other) const {
 	// The symmetric difference of sets holds a complement and a union: the
 	// expression is the element, like theirs (program_set.h). Beside it,
 	// the main an input-free expression is decided by: of operands that
-	// read back, outside CTL*, that of `(x & y') | (x' & y)`, whose
+	// read back, that of `(x & y') | (x' & y)`, whose
 	// complements and meets keep the start of each always statement
 	// (complement_own_starts, meet_own_starts), where the decision of the
 	// exclusive or would push the negations in itself and merge the
 	// negated sometimes statements of an operand into one always part.
-	if ((tau_ba_detail::reads_relative_offset<node>(lhs)
-			|| tau_ba_detail::reads_relative_offset<node>(rhs))
-		&& !tau_lang::has_ctl_star_operators<node>(lhs)
-		&& !tau_lang::has_ctl_star_operators<node>(rhs))
+	if (tau_ba_detail::reads_relative_offset<node>(lhs)
+		|| tau_ba_detail::reads_relative_offset<node>(rhs))
 	{
 		auto expanded = (*this & ~other) | (~*this & other);
 		return tau_ba_detail::marked_written_relative(tau_ba<BAs...>(
@@ -1989,8 +1981,7 @@ struct own_types_scope {
 //   environment gives at step 0 is, restricted to one value, a strategy
 //   for that value. It decides what needs the value fixed over time
 //   (`o1[t-1] = c`, `o1[0] = c`), which `i[t]` cannot.
-// Both hold of a game only: a path quantifier in @p fm reads the stand-in
-// as no rigid value (tau_zero_condition).
+// Both hold of a game only (tau_zero_condition).
 template <typename node>
 result<bool> realizable_for_every_value(tref fm,
 	const std::vector<program_set_parameter<node>>& params)
@@ -2052,25 +2043,6 @@ result<bool> nonempty_for_every_value(const program_set_expr<node>& expr) {
 	TAU_TRY(bool every, realizable_for_every_value<node>(
 		compiled.formula, compiled.parameters));
 	return r.with_value(every);
-}
-
-// Whether a literal of the program-set term of @p x holds a path
-// quantifier: the stand-in input of a constant is no rigid value there
-// (realizable_for_every_value). True also when the term is no program-set expression; its report waits for the next
-// boundary.
-template <typename... BAs>
-static bool term_literal_branches(const tau_ba<BAs...>& x) {
-	using node = typename tau_ba<BAs...>::node;
-	using expr = program_set_expr<node>;
-	auto e = program_set_of_term<node>(element_term(x));
-	if (!e.has_value()) return note_pending_failure(std::move(e)), true;
-	auto branches = [](const auto& self, const expr& y) -> bool {
-		if (y.op == expr::kind::literal)
-			return tau_lang::has_ctl_star_operators<node>(y.spec);
-		return std::ranges::any_of(y.args,
-			[&](const expr& a) { return self(self, a); });
-	};
-	return branches(branches, e.value());
 }
 
 // The number of values of the type @p tid when pack_value_constant names
@@ -2182,28 +2154,18 @@ static std::optional<std::vector<dense_order_cell<node>>> dense_order_cells(
 // when it is shown realizable for every value (realizable_for_every_value),
 // else `!W`, W the values the data game of that specification is won for,
 // which holds the constants rigid (ltl_data_game_constants_condition).
-// Nullopt where no such condition is given: a literal holds a path
-// quantifier, which reads a constant afresh where
-// the compiled specification holds it at one value; the traces are finite,
-// which the data game does not play; or the game gives no exact W.
+// Nullopt where no such condition is given: the traces are finite, which
+// the data game does not play, or the game gives no exact W.
 template <typename node>
 static result<std::optional<tref>> empty_for_rigid_constants(
 	const program_set_expr<node>& expr, const subtree_map<node, tref>& values)
 {
 	using tau = tree<node>;
-	using expr_t = program_set_expr<node>;
 	result<std::optional<tref>> r;
 	// A constant can sit in the body of a definition a literal calls: the
 	// values go in once the calls are expanded (program_set_realizable).
 	TAU_TRY(auto expanded, program_set_detail::map_literals<node>(
 		expr, program_set_detail::expand_literal<node>));
-	auto branches = [](const auto& self, const expr_t& y) -> bool {
-		if (y.op == expr_t::kind::literal)
-			return tau_lang::has_ctl_star_operators<node>(y.spec);
-		return std::ranges::any_of(y.args,
-			[&](const expr_t& a) { return self(self, a); });
-	};
-	if (branches(branches, expanded)) return r.with_value(std::nullopt);
 	TAU_TRY(auto compiled, compile_program_set<node>(
 		program_set_with_values<node>(expanded, values)));
 	TAU_TRY(bool some, api<node>::decide_realizable(compiled.formula));
@@ -2246,7 +2208,7 @@ static result<std::optional<tref>> empty_for_rigid_constants(
 // the formula of the cell. A set that is empty at every assignment gives T,
 // at none F. Each assignment fixes the constants in the literals before the
 // set is compiled, so what the compile holds rigid (a stand-in input, the
-// one path a path quantifier picks, the initial point a game sets) plays no
+// initial point a game sets) plays no
 // part. The decisions poll the limits, and so does the walk over the
 // assignments, which grows with the product of the numbers of values and
 // cells. Nullopt when a constant has neither, or its cells are not listed.
@@ -2374,12 +2336,12 @@ static result<std::optional<tref>> empty_at_values(
  *   gives the values W for which R has a program
  *   (ltl_data_game_constants_condition), and the element is empty iff
  *   `!(ex xs P)` or `!W`; where that game gives no exact W the condition
- *   is not expressed and the result is an error. R with a qlt constant, a
- *   path quantifier or a program-set term with inputs is read at each
+ *   is not expressed and the result is an error. R with a qlt constant or
+ *   a program-set term with inputs is read at each
  *   assignment first, a constant of another type of infinitely many
  *   values beside a qlt one left a constant with the condition the routes
  *   above give it at each assignment (empty_for_rigid_constants); a qlt
- *   constant or a path quantifier not so read gives the error. For other
+ *   constant not so read gives the error. For other
  *   types a term with inputs is then read as above.
  * Each error names the route that gave no condition.
  * P and R sharing a free variable other than a constant makes P empty and R
@@ -2532,12 +2494,9 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 	// rigid, one value on every path and at every step. Where they do not
 	// by themselves, the condition is first given value by value
 	// (by_values), and for constants of infinitely many values:
-	// - a path quantifier in R: the path E picks is not bound by the
-	//   stand-in input that holds the constant; no condition is given;
 	// - a program-set term with inputs: its compiled specification holds
 	//   the constant as any specification does, and its stand-in input
-	//   at step 0 is the constant fixed on every path, unless a literal
-	//   holds a path quantifier (no condition);
+	//   at step 0 is the constant fixed on every path;
 	// - a constant of a non-aba omega-categorical type (qlt): its game
 	//   route sets the initial point itself and can find no program for
 	//   a value that has one. Its values are infinitely many, but its
@@ -2545,16 +2504,12 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 	//   many, and by_values reads one value of each. A constant of
 	//   another type with infinitely many values beside it is left a
 	//   constant there, and at each value of the qlt constant it gets the
-	//   condition the routes below give it (empty_for_rigid_constants),
-	//   unless a path quantifier reads it. Where
-	//   none is given, no condition is: none of the routes above or below
+	//   condition the routes below give it (empty_for_rigid_constants).
+	//   Where none is given, no condition is: none of the routes above or below
 	//   holds a qlt constant rigid.
 	if (r_reads) {
 		tref rf = rest[0] ? conjunction<node>(rest) : element_main(x);
 		const bool input_term = has_input_term(x);
-		const bool path_quantifier = tau::get(rf).find_top([](tref n) {
-			const auto& t = tau::get(n);
-			return t.is(tau::wff_A) || t.is(tau::wff_E); });
 		const bool omcat = omcat_in_time
 			|| tau::get(rf).find_top([](tref n) {
 				const auto& t = tau::get(n);
@@ -2562,27 +2517,19 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 					&& t.child_is(tau::uconst_name)
 					&& pack_type_is_non_aba_omcat<node>(
 						t.get_ba_type()); });
-		if (omcat || input_term || path_quantifier) {
-			auto cond = by_values(omcat && !path_quantifier);
+		if (omcat || input_term) {
+			auto cond = by_values(omcat);
 			if (!cond.has_value()) {
 				(void)r.merge_take(std::move(cond));
 				return r;
 			}
 			if (cond.value()) return r.with_value(done(*cond.value()));
-			if (path_quantifier) return unsupported_error(
-				"a path quantifier reads it, and the path it picks is "
-				"not held to one value of the constant");
 			// the routes below hold no qlt constant rigid
 			if (omcat) return unsupported_error(
 				"its qlt constant is read at one value of each of its "
 				"order types, and these are not listed, or at one of them "
 				"a constant of another type of infinitely many values "
 				"gets no exact condition");
-			if (term_literal_branches<BAs...>(x))
-				return unsupported_error(
-					"a set of its term over inputs holds a path "
-					"quantifier, which reads the constant afresh where "
-					"the compiled term holds it at one value");
 		}
 	}
 	auto zero = r.merge_take(re->is_zero());

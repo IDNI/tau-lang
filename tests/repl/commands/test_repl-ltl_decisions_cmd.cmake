@@ -228,13 +228,13 @@ add_repl_test(ltl_decisions-ltl_past_only_held_at_every_step
 	"LTL skeleton: \\(G\\([^\n]*\n\nFirst round: ltlsynt found no strategy\n\nUNREALIZABLE\n"
 	FAIL_REGEX "Strategy:|not the first round|Error" REQUIRES ltlsynt bv)
 
-# normal forms keep U / R / W / S / T and CTL* scopes as opaque literals
+# normal forms keep U / R / W / S / T as opaque literals
 add_repl_test(ltl_decisions-dnf_keeps_until
 	"dnf (o1[t] = 1 || o2[t] = 1) until (o3[t] = 1)"
 	"\\(o1\\[t\\]:tau = 1 \\|\\| o2\\[t\\]:tau = 1\\) U o3")
 # a semantic operator is refused below && (test_repl-semantic_operators.cmake)
 add_repl_test(ltl_decisions-dnf_refuses_a_nested_semantic_complement
-	"fragment ctl_star. dnf (-(G o1[t] = 1)) && (G o2[t] = 1)"
+	"dnf (-(G o1[t] = 1)) && (G o2[t] = 1)"
 	"allowed only at the top level of a specification" NO_FAIL_REGEX NO_TRACE)
 
 # U binds tighter than || in the grammar: the printer keeps the operand
@@ -284,22 +284,6 @@ add_repl_test(ltl_decisions-issue131_bv_term_under_G "ltl G x:bv[1]" "Invalid fo
 add_repl_test(ltl_decisions-issue131_sbf_term "ltl x:sbf" "Invalid formula" NO_FAIL_REGEX)
 add_repl_test(ltl_decisions-issue131_bv_formula_control "ltl <:x>:bv[1] = <:x>:bv[1]" "[^N]REALIZABLE" REQUIRES ltlsynt)
 
-# An atom normalization cannot decide leaves the verdict UNKNOWN, and the
-# UNKNOWN names the undecided check, not a consistency cap. The atom reads a
-# tau block that reads a qlt constant and an sbf constant at every step under
-# a path quantifier, whose condition no decision computes (the path E picks
-# is not held to one value of the sbf constant).
-add_repl_test(ltl_decisions_cmd-undecided_atom_names_the_feasibility_check
-	"fragment ctl_star. realizable F(o1[t]:tau & { E(G(i1[t]:qlt > <:c>:qlt && i3[t]:sbf & <:d>:sbf = 0)) }:tau != 0)"
-	"UNKNOWN: unrealizable only because a feasibility check gave no answer; realizability could not be decided"
-	FLAGS -c false NO_TRACE FAIL_REGEX "consistency cap" REQUIRES ltlsynt qlt sbf)
-# An undecided atom beside the retired consistency option set to 1, which used
-# to add "a consistency cap skipped checks" and the options of the cap: the
-# UNKNOWN names the undecided check alone.
-add_repl_test(ltl_decisions_cmd-undecided_atom_names_no_cap_with_the_retired_option
-	"fragment ctl_star. realizable ((o1[t] | o2[t] = 1) until (o3[t] = 1)) && ((o1[t] & o2[t] = 0) until (o3[t] = 1)) && ((o1[t] = o2[t]) until (o3[t] = 1)) && always (o3[t] = i1[t]) && F(o5[t]:tau & { E(G(i1[t]:qlt > <:c>:qlt && i3[t]:sbf & <:d>:sbf = 0)) }:tau != 0)"
-	"UNKNOWN: unrealizable only because a feasibility check gave no answer; realizability could not be decided"
-	FLAGS -c false --max-consistency-subsets 1 NO_TRACE FAIL_REGEX "consistency cap|max-consistency-subsets" REQUIRES ltlsynt qlt sbf)
 # A rational between two named points is decided: realizable reads some
 # value of each point, and c < d leaves room for o1.
 add_repl_test(ltl_decisions_cmd-atom_between_named_points_is_decided
@@ -319,13 +303,6 @@ add_repl_test(ltl_decisions_cmd-fall_over_arithmetic_is_decided
 	"realizable F((fall x (o1[t]:bv[8] + x:bv[8])) = i1[t]:bv[8])"
 	"%1: F"
 	FLAGS -c false NO_TRACE FAIL_REGEX "UNKNOWN|Error" REQUIRES ltlsynt bv)
-# The checks that gave no answer explain that UNKNOWN: each is named ahead of
-# the closing line. Here the block under the path quantifier is refused by
-# name, and that refusal is listed before the closing UNKNOWN.
-add_repl_test(ltl_decisions_cmd-undecided_atom_lists_the_undecided_checks
-	"fragment ctl_star. realizable F(o1[t]:tau & { E(G(i1[t]:qlt > <:c>:qlt && i3[t]:sbf & <:d>:sbf = 0)) }:tau != 0)"
-	"a path quantifier reads it, and the path it picks is not held to one value of the constant.*UNKNOWN: unrealizable only because a feasibility check gave no answer"
-	FLAGS -c false NO_TRACE NO_FAIL_REGEX REQUIRES ltlsynt qlt sbf)
 # A feasibility check that gives no answer is an attempt: when the decision
 # reaches a verdict all the same, nothing of it prints, on stdout or stderr
 # (ctest matches both). `{0} & {b}` over qlt is such a check.

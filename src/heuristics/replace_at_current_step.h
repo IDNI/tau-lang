@@ -17,10 +17,6 @@
  *   `o1[t] = 0`, can have another value: in `o1[t] = 0 && F(o1[t] != 0)` the
  *   `o1[t]` under `F` names a later step, and replacing it there by what
  *   holds now turns a satisfiable formula into `F`.
- * - A path quantifier (`A`, `E`) reads it on the other paths from the current
- *   state. They share what the state has read, and differ in every stream
- *   value after it, one at a fixed step included: before step 1,
- *   `i1[1] = 0` on this path says nothing about `i1[1]` on another one.
  */
 
 #ifndef __IDNI__TAU__REPLACE_AT_CURRENT_STEP_H__
@@ -44,10 +40,7 @@ enum class value_reach {
 	/// No further than the step it is read at: the formula reads a stream
 	/// at a relative step (an offset that is not an integer, as in `o1[t]`
 	/// or `o1[t-1]`) or through a stream term without an offset, holds a
-	/// time constraint (`[t > 3]`), holds a path quantifier, whose
-	/// statement depends on the state it is asked at (before step 5
-	/// `E(i1[5] = 0)` holds, and after it only where `i1[5]` was 0), or
-	/// holds a reference (`k()`, `k(y)`), whose definition is not known
+	/// time constraint (`[t > 3]`), or holds a reference (`k()`, `k(y)`), whose definition is not known
 	/// here and may be given later as a read at the current step
 	/// (`k() := o1[t]`).
 	one_step
@@ -84,8 +77,6 @@ bool reads_current_step(tref fm);
  *   `is_temporal_quantifier` names): every key.
  * - Below a temporal operator of one path (`G`, `F`, `U`, `R`, `W`, `S`,
  *   `T`): the keys that do not `reads_current_step`.
- * - Below a path quantifier (`A`, `E`): the keys that read no stream, since a
- *   variable and an uninterpreted constant have one value on every path.
  *
  * When @p fm holds none of these operators this is `rewriter::replace`.
  * @tparam node Tree node type.

@@ -4,7 +4,7 @@
 # a variable that only an assignment mentions, a qlt assignment, the bitvector
 # route that reads `var = constant` off before handing the rest to the theory,
 # a reverse implication read by the warm-up pinning of `sat` and `valid`, a
-# CTL* `sat` whose reduction stays undecided, and a cast that lends its width
+# cast that lends its width
 # to a constant which does not fit it. Also the flag search giving up past its
 # step limit, a DNF whose paths merge twice, construction hooks of the
 # negated order operators, the warning on a prefix operator over a
@@ -224,12 +224,6 @@ add_repl_test(solver_paths-valid_reverse_implication_fails
 add_repl_test(solver_paths-sat_negated_reverse_implication
 	"sat !((always o1[t] = 0) <- (always o1[t+1] = 1))" ": T" NO_TRACE)
 
-# Past the tableau cap the E witnesses of `sat` share one set of directions;
-# the reduction that loses then leaves satisfiability unknown, no verdict.
-add_repl_test(solver_paths-ctl_star_sat_tableau_cap_unknown
-	"fragment ctl_star. set ltl-ctl-star-tableau-max-states 1. sat (always oc[t]:bv[2] = oc[t-1]:bv[2] + {1}:bv[2]) && (always E ((oc[t]:bv[2] = {0}:bv[2] -> always (oc[t]:bv[2] = {2}:bv[2] -> i1[t]:bv[1] = 1)) && (oc[t]:bv[2] = {1}:bv[2] -> always (oc[t]:bv[2] = {2}:bv[2] -> i1[t]:bv[1] = 0))))"
-	"UNKNOWN: the CTL\\* encoding is unrealizable" NO_TRACE
-	FAIL_REGEX "%[0-9]+: [TF]" REQUIRES ltlsynt bv)
 
 # A cast to bv[8] lends its width to the `:bv` constant under it; 999 does
 # not fit in 8 bits.

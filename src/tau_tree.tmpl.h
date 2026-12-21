@@ -414,8 +414,7 @@ bool invalid_nesting_of_temp_quants(tref fm);
 /**
  * @brief True when @p n is a data quantifier over time: `all` or `ex` (the
  * wff around it) binding a variable, whose scope holds a temporal operator
- * of LTL (G, F, U, R, W, S, T) and no path quantifier (A, E) or semantic
- * negation (-). Its variable has one value in the whole scope, at every
+ * of LTL (G, F, U, R, W, S, T) and no semantic negation (-). Its variable has one value in the whole scope, at every
  * step the operators there read.
  */
 template <NodeType node>
@@ -493,7 +492,7 @@ tref unnest_nested_always(tref fm);
 
 /**
  * @brief True when @p n is a temporal operator other than the past ones
- * (S, T): G, F, U, R, W, or a path quantifier.
+ * (S, T): G, F, U, R or W.
  */
 template <NodeType node>
 bool is_future_temporal_quantifier(tref n);
@@ -558,10 +557,8 @@ result<tref> shift_forward_references(tref fm);
  * shift_forward_references starts a formula a command written on its line
  * takes: rewritten so that the start the engine gives each clause does not
  * matter, or an error when the rule is not decided for it. Run after
- * scope_bare_clauses and before any shift. A null value for a formula that
- * keeps the old start: one with A or E, also in the body of a definition
- * it calls. @p fm is returned as is when there is
- * nothing to rewrite.
+ * scope_bare_clauses and before any shift. @p fm is returned as is when
+ * there is nothing to rewrite.
  */
 template <NodeType node>
 result<tref> start_at_step_zero(tref fm);

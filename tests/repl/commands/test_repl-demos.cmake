@@ -7,7 +7,7 @@ include(add_repl_test)
 # A demo stops at its first error (--error-quits), except one that shows an
 # error on purpose: a refusal it explains (a relative offset no head binds,
 # lgrs of arithmetic, min of sbf, a bv width past its cap, a definition typed
-# unlike the member it reads, A and E outside the ctl_star fragment, a run of an
+# unlike the member it reads, a run of an
 # empty program set, a formula and a set of programs in one term, a read
 # before step 0 that a statement can depend on), a min or max that does not
 # exist, a limit reached
@@ -24,7 +24,6 @@ set(TAU_DEMOS_SHOWING_ERRORS
 	demo_5.2-limits_and_refusals
 	demo_6.1-ltl_operators_and_normalization
 	demo_6.2-ltl_satisfiability_and_realizability
-	demo_6.5-ctl_star
 	demo_6.7-program_sets
 	demo_6.8-reading_steps
 	demo_7.1-qint

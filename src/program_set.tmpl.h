@@ -611,17 +611,6 @@ tref always_part_body(tref clause) {
 		? body : nullptr;
 }
 
-// Whether the body @p body of an `always` can be read at the previous steps
-// (delay_part): a time translation moves every operator in a body alike,
-// where a path quantifier is read on the paths of its own step, so a body with one is left as written.
-template <NodeType node>
-bool is_delayable_temporal_body(tref body) {
-	using tau = tree<node>;
-	return !tau::get(body).find_top([](tref n) {
-		const auto& t = tau::get(n);
-		return t.is(tau::wff_A) || t.is(tau::wff_E); });
-}
-
 // Whether @p clause is an `always` (a parenthesis around it read through),
 // whatever its body holds.
 template <NodeType node>
@@ -675,7 +664,9 @@ tref delay_always_part(tref spec, int_t d) {
 	for (tref c : clauses) {
 		tref n = c;
 		tref b = always_clause_body<node>(c);
-		if (b && is_delayable_temporal_body<node>(b)) {
+		// a time translation moves every operator in the body alike
+		// (delay_part)
+		if (b) {
 			tref body = b;
 			// a since or a trigger keeps to the steps it read before
 			const std::string tvar = relative_time_variable<node>(b);
@@ -1283,33 +1274,6 @@ result<program_set_expr<node>> prepare_literals(const program_set_expr<node>& e)
 	});
 }
 
-// The error of a complemented literal @p spec holding a CTL* operator.
-template <NodeType node>
-result<void> refuse_ctl_star_complement(tref spec) {
-	using tau = tree<node>;
-	result<void> r;
-	return r.with_error(code::unsupported_operation,
-		"a complemented program-set literal is a plain specification; "
-		"this one holds a CTL* operator (A or E)",
-		{{label::value, truncate_for_message(tau::get(spec).to_str())}});
-}
-
-// A complemented literal holding a CTL* operator is refused: a tree
-// property has no per-path negation, so the guard construction does not
-// apply. A positive one is conjoined like any clause.
-template <NodeType node>
-result<void> refuse_complemented_ctl_star(const program_set_expr<node>& e) {
-	using expr = program_set_expr<node>;
-	result<void> r;
-	if (e.op == expr::kind::complement
-		&& e.args.front().op == expr::kind::literal
-		&& has_ctl_star_operators<node>(e.args.front().spec))
-		return refuse_ctl_star_complement<node>(e.args.front().spec);
-	for (const auto& a : e.args)
-		TAU_TRY_VOID(refuse_complemented_ctl_star<node>(a));
-	return r;
-}
-
 // Appends to @p inputs the input streams the literals of @p e read, each
 // once, in the order they are first met.
 template <NodeType node>
@@ -1510,9 +1474,6 @@ result<program_set_compiled<node>> compile_program_set(
 			false, uses);
 		int_t start = 0;
 		for (const auto& u : uses) {
-			if (u.neg && has_ctl_star_operators<node>(u.spec))
-				TAU_TRY_VOID(program_set_detail::
-					refuse_ctl_star_complement<node>(u.spec));
 			if (u.pos) start = std::max(start,
 				program_set_detail::always_part_lookback<node>(u.spec));
 		}
@@ -1534,7 +1495,6 @@ result<program_set_compiled<node>> compile_program_set(
 		return r.with_value(std::move(out));
 	}
 	const auto nnf = nnf_program_set<node>(prepared);
-	TAU_TRY_VOID(program_set_detail::refuse_complemented_ctl_star<node>(nnf));
 	program_set_detail::compiler<node> c{ out,
 		program_set_detail::positive_literals_start<node>(nnf) };
 	c.own_complements = program_set_detail::literals_read_back<node>(nnf);

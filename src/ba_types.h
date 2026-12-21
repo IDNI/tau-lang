@@ -394,7 +394,7 @@ tref formula_bool_carrier_type(const trefs& fms);
 /**
  * @brief The Boolean carrier of the decision in progress: the one the
  * innermost live `bool_carrier_scope` set, else the pack's. Every hidden
- * 0/1 stream core builds (an LTL state bit, a CTL* witness, a constraint
+ * 0/1 stream core builds (an LTL state bit, a constraint
  * flag, a program-set selector) is of this type.
  * @tparam node Tree node type.
  * @return The carrier's type tree, never null.

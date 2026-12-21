@@ -146,8 +146,8 @@ tref bv_case_split_quantifiers(tref formula) {
 		if (!ok || occ.empty()
 			|| tests.size() > bv_case_split_max_tests) return n;
 		// The cells put constants in place of `var`. A constant has one
-		// value at every step and on every path, so it goes under every
-		// temporal operator and path quantifier (see
+		// value at every step, so it goes under every
+		// temporal operator (see
 		// moves_witness_out_of_context).
 		if (moves_witness_out_of_context<node>(var, tests.front(), scope))
 			return n;

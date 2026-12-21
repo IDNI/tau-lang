@@ -561,15 +561,6 @@ add_repl_test(sat_cmd-fex_bv_arith_stream_at_t
 add_repl_test(sat_cmd-fex_bv_arith_always_stream_at_t
 	"sat G((fex x (x:bv[8] + o1[t]:bv[8])) = 0)"
 	"%1: F" FAIL_REGEX "UNKNOWN|undecided|Error" TIMEOUT 60 REQUIRES bv)
-# A fixpoint implication normalization leaves undecided stops the temporal
-# search at once, and the answer is UNKNOWN. The implication reads a tau
-# block that reads a qlt constant and an sbf constant at every step under a
-# path quantifier, whose condition no decision computes (the path E picks is
-# not held to one value of the sbf constant).
-add_repl_test(sat_cmd-undecided_implication_stops_the_search
-	"fragment ctl_star. sat G ((o1[t]:tau != 0 && o1[t]:tau <= { E(G(i1[t]:qlt > <:c>:qlt && i3[t]:sbf & <:d>:sbf = 0)) }:tau))"
-	"the search stopped once a fixpoint implication went undecided"
-	FAIL_REGEX "%[0-9]+: [TF]" TIMEOUT 60 REQUIRES qlt sbf)
 # A rational between two named points is decided: sat reads some value of
 # each point, and c < d leaves room for o1.
 add_repl_test(sat_cmd-stream_between_named_points_is_sat
@@ -899,16 +890,6 @@ add_multiline_repl_test(sat_cmd-block_condition_after_a_redefinition
 add_repl_test(sat_cmd-block_condition_finite_keeps_the_start
 	"sat { G (o1[t-1]:sbf != o1[t]:sbf && <:c>:sbf != 0) }:tau = 0" ": F"
 	FLAGS --ltl-semantics finite REQUIRES ltlsynt sbf)
-# Where the decision of the part with streams does not keep the constant
-# rigid, no condition is drawn from it as it is: a path quantifier (the path
-# E picks would pick the values of the probe's stand-in input too), and qlt,
-# whose game sets the initial point itself (read at one value of each order
-# type of the constant, below). Never the T these gave: the path quantifier
-# is refused by name and no verdict is printed.
-add_repl_test(sat_cmd-block_condition_path_quantifier_unknown
-	"fragment ctl_star. sat { <:c>:sbf = 1 && E(F(i1[t]:sbf != 0 && <:c>:sbf = 0)) }:tau != 0"
-	"a path quantifier reads it, and the path it picks is not held to one value of the constant"
-	FAIL_REGEX "%1: [TF]|rror|Assert|Abort" REQUIRES ltlsynt sbf)
 add_repl_test(sat_cmd-block_condition_qlt_game_unknown
 	"sat <:c>:qlt = {2}:qlt && { T U (<:c>:qlt = {2}:qlt) }:tau = 0"
 	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|rror|Assert|Abort" REQUIRES qlt)
@@ -971,14 +952,6 @@ add_repl_test(sat_cmd-block_condition_qlt_beside_sbf_control_value
 	"sat <:c>:qlt > {2}:qlt && { always (o1[t]:qlt > <:c>:qlt && o1[t]:qlt < {2}:qlt && o2[t]:sbf = 0) }:tau != 0"
 	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|not supported|rror|Assert|Abort|Segmentation"
 	REQUIRES ltlsynt qlt sbf)
-# Read through a path quantifier the block still gets no condition (the
-# path E picks is not held to one value of d): its refusal names the path
-# quantifier; T (c < 2) where a decision gets past it, never F.
-add_repl_test(sat_cmd-block_condition_qlt_beside_sbf_path_quantifier_named
-	"fragment ctl_star. sat <:c>:qlt < {2}:qlt && { E(G(o1[t]:qlt > <:c>:qlt && o1[t]:qlt < {2}:qlt && o2[t]:sbf = <:d>:sbf)) }:tau != 0"
-	"a path quantifier reads it|%1: T[\r\n]"
-	FAIL_REGEX "%1: F|Assert|Abort|Segmentation"
-	REQUIRES ltlsynt qlt sbf)
 # control: no stream, no temporal operator, so no game; F as before
 add_repl_test(sat_cmd-block_condition_qlt_cells_control_no_time
 	"sat <:c>:qlt < {2}:qlt && { <:c>:qlt > {2}:qlt }:tau != 0"
@@ -996,23 +969,6 @@ add_repl_test(sat_cmd-block_condition_bv_values_nonempty_at_another
 	"sat { always (o1[t]:bv[2] > <:c>:bv[2]) }:tau != 0 && <:c>:bv[2] = {2}:bv[2]"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|rror|Assert|Abort|Segmentation"
 	REQUIRES ltlsynt bv)
-# The same read through a path quantifier, which the probe of the stand-in
-# input cannot keep rigid: `E G (i1 > c)` has a path for c = 0, 1, 2 and
-# none for c = 3.
-add_repl_test(sat_cmd-block_condition_bv_path_quantifier_values_empty
-	"fragment ctl_star. sat { E(G(i1[t]:bv[2] > <:c>:bv[2])) }:tau != 0 && <:c>:bv[2] = {3}:bv[2]"
-	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|rror|Assert|Abort|Segmentation"
-	REQUIRES ltlsynt bv)
-add_repl_test(sat_cmd-block_condition_bv_path_quantifier_values_nonempty
-	"fragment ctl_star. sat { E(G(i1[t]:bv[2] > <:c>:bv[2])) }:tau != 0 && <:c>:bv[2] = {2}:bv[2]"
-	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|rror|Assert|Abort|Segmentation"
-	REQUIRES ltlsynt bv)
-# control: a constant of an infinite type (sbf) is not read value by value,
-# so a path quantifier beside it still gives no condition: F (the block is
-# empty at c = 1) or the refusal, never T.
-add_repl_test(sat_cmd-block_condition_sbf_path_quantifier_not_enumerated
-	"fragment ctl_star. sat { E(G(i1[t]:sbf != 0 && <:c>:sbf = 0)) }:tau != 0 && <:c>:sbf = 1"
-	"%1: F|UNKNOWN" FAIL_REGEX "%1: T|Assert|Abort|Segmentation" REQUIRES ltlsynt sbf)
 # A rigid operand of a temporal operator is the same at every step: T U P
 # is P, so lifting the block's condition leaves no game to decide it.
 add_repl_test(sat_cmd-block_condition_qlt_until_lifted
@@ -1056,27 +1012,27 @@ add_repl_test(sat_cmd-block_condition_complement_over_inputs_some_values
 # specification or of a constant's body, never under `&&` as here (see
 # test_repl-semantic_operators), so each is still refused.
 add_repl_test(sat_cmd-block_condition_semantic_negation_true_at_every_value_refused
-	"fragment ctl_star. sat { G(o1[t]:sbf = <:c>:sbf) && -(G(i1[t]:sbf & <:c>:sbf = 1)) }:tau != 0 && <:c>:sbf = 1"
+	"sat { G(o1[t]:sbf = <:c>:sbf) && -(G(i1[t]:sbf & <:c>:sbf = 1)) }:tau != 0 && <:c>:sbf = 1"
 	"allowed only at the top level of a specification" NO_FAIL_REGEX
 	REQUIRES sbf)
 add_repl_test(sat_cmd-block_condition_semantic_negation_false_at_every_value_refused
-	"fragment ctl_star. sat { G(o1[t]:sbf = <:c>:sbf) && -(G(o2[t]:sbf = <:c>:sbf)) }:tau != 0 && <:c>:sbf = 1"
+	"sat { G(o1[t]:sbf = <:c>:sbf) && -(G(o2[t]:sbf = <:c>:sbf)) }:tau != 0 && <:c>:sbf = 1"
 	"allowed only at the top level of a specification" NO_FAIL_REGEX
 	REQUIRES sbf)
 add_repl_test(sat_cmd-block_condition_semantic_negation_depends_on_the_value_refused
-	"fragment ctl_star. sat { G(o1[t]:sbf = <:c>:sbf) && -(G(i1[t]:sbf & <:c>:sbf = 0)) }:tau != 0 && <:c>:sbf = 1"
+	"sat { G(o1[t]:sbf = <:c>:sbf) && -(G(i1[t]:sbf & <:c>:sbf = 0)) }:tau != 0 && <:c>:sbf = 1"
 	"allowed only at the top level of a specification" NO_FAIL_REGEX
 	REQUIRES sbf)
 add_repl_test(sat_cmd-block_condition_semantic_negation_depends_on_the_value_false_refused
-	"fragment ctl_star. sat { G(o1[t]:sbf = <:c>:sbf) && -(G(i1[t]:sbf & <:c>:sbf = 0)) }:tau != 0 && <:c>:sbf = 0"
+	"sat { G(o1[t]:sbf = <:c>:sbf) && -(G(i1[t]:sbf & <:c>:sbf = 0)) }:tau != 0 && <:c>:sbf = 0"
 	"allowed only at the top level of a specification" NO_FAIL_REGEX
 	REQUIRES sbf)
 add_repl_test(sat_cmd-block_condition_semantic_negation_finite_named_refused
-	"fragment ctl_star. sat { G(o1[t]:sbf = <:c>:sbf) && -(G(i1[t]:sbf & <:c>:sbf = 0)) }:tau != 0 && <:c>:sbf = 1"
+	"sat { G(o1[t]:sbf = <:c>:sbf) && -(G(i1[t]:sbf & <:c>:sbf = 0)) }:tau != 0 && <:c>:sbf = 1"
 	"allowed only at the top level of a specification" NO_FAIL_REGEX
 	REQUIRES sbf)
 add_repl_test(sat_cmd-block_condition_term_literal_branches_named_refused
-	"fragment ctl_star. sat <:c>:sbf = 0 && { G(i1[t]:sbf & <:c>:sbf = 0) && -(G(o2[t]:sbf = <:c>:sbf)) }:tau' != 0"
+	"sat <:c>:sbf = 0 && { G(i1[t]:sbf & <:c>:sbf = 0) && -(G(o2[t]:sbf = <:c>:sbf)) }:tau' != 0"
 	"allowed only at the top level of a specification" NO_FAIL_REGEX
 	REQUIRES sbf)
 # control: the same block with the operand itself in place of its negation

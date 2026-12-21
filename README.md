@@ -22,20 +22,19 @@
 4. [The Tau Language](#the-tau-language)
     1. [Tau specifications](#tau-specifications)
     2. [Full LTL operators](#full-ltl-operators)
-    3. [CTL\* fragment](#ctl-fragment)
-    4. [Program-level combination of specifications](#program-level-combination-of-specifications)
-    5. [Satisfiability and execution](#satisfiability-and-execution)
-    6. [Boolean functions](#boolean-functions)
-    7. [Bitvectors](#bitvectors)
-    8. [Functions and predicates](#functions-and-predicates)
-    9. [Constants](#constants)
-    10. [Streams](#streams)
-    11. [Variables and uninterpreted constants](#variables-and-uninterpreted-constants)
-    12. [Type system](#type-system)
-    13. [Abstract data types](#abstract-data-types)
-    14. [Constant time constraints](#constant-time-constraints)
-    15. [Pointwise revision](#pointwise-revision)
-    16. [Reserved symbols](#reserved-symbols)
+    3. [Program-level combination of specifications](#program-level-combination-of-specifications)
+    4. [Satisfiability and execution](#satisfiability-and-execution)
+    5. [Boolean functions](#boolean-functions)
+    6. [Bitvectors](#bitvectors)
+    7. [Functions and predicates](#functions-and-predicates)
+    8. [Constants](#constants)
+    9. [Streams](#streams)
+    10. [Variables and uninterpreted constants](#variables-and-uninterpreted-constants)
+    11. [Type system](#type-system)
+    12. [Abstract data types](#abstract-data-types)
+    13. [Constant time constraints](#constant-time-constraints)
+    14. [Pointwise revision](#pointwise-revision)
+    15. [Reserved symbols](#reserved-symbols)
 5. [Command line interface](#command-line-interface)
 	1. [`tau` — interpreter and REPL](#tau--interpreter-and-repl)
 	2. [`tau gen` (`tau codegen`) and `tau compile`](#tau-gen-tau-codegen-and-tau-compile--synthesis-to-executable-compiler)
@@ -363,8 +362,7 @@ not need libcurl. Annotating a term with the type of an algebra the build does
 not contain is an error that lists the types it does contain
 (`<term>: the type <type> is not one of <types>`).
 
-Some internal machinery — the state bits of an LTL synthesis, a CTL* witness
-output — needs a type holding a plain 0 or 1. Which algebra provides it is the
+Some internal machinery — the state bits of an LTL synthesis — needs a type holding a plain 0 or 1. Which algebra provides it is the
 *Boolean carrier*, chosen from an ordered preference:
 
 ```bash
@@ -477,7 +475,7 @@ directory of other files.
 controller for the spec instead, to `<spec>.aag` (`a.aag` for stdin, the `-o`
 path when given). The spec must be LTL over `bv[1]` streams whose atoms
 compare bits (`=`, `!=`, `<`, `<=`, `>`, `>=` of terms with `'`, `&`, `|`, `^`,
-`+`, `-`, `0` and `1`), with no CTL\* operator (a circuit is one linear-time
+`+`, `-`, `0` and `1`), (a circuit is one linear-time
 controller) and no update stream `u`, under `ltl-semantics infinite` (a
 circuit follows a strategy over infinite traces). A fixed position `x[k]` is
 read when the run reaches step k, as by `realizable`, and kept in a latch from
@@ -840,7 +838,6 @@ local_spec => ("(" local_spec ")")
             | (local_spec ("S" | "since")      local_spec)   -- past LTL
             | (local_spec ("T" | "trigger")    local_spec)   -- past LTL
             | (("O" | "once" | "H" | "historically") local_spec)   -- past LTL
-            | (("A" | "E") local_spec)                      -- CTL* fragment only
             | (local_spec "?" local_spec ":" local_spec)
             | ("all" variable ("," variable)* local_spec)
             | ("ex"  variable ("," variable)* local_spec)
@@ -911,10 +908,11 @@ shorthand for `all x all y all z ...`, and likewise for `ex`.
 
 The precedence of the logical operators/quantifiers is as follows (from higher
 precedence to lower):
-`! ...`, `- ...`, `F ...`, `G ...`, `O ...`, `H ...`, `A ...`, `E ...` >
+`! ...`, `F ...`, `G ...`, `O ...`, `H ...` >
 `... U ...`, `... R ...`, `... W ...`, `... S ...`, `... T ...` > `&&` > `^^` >
 `||` > `<->` > `<-` > `->` >
-`ex ... ...` > `all ... ...` > `... ? ... : ...` (see
+`ex ... ...` > `all ... ...` > `... ? ... : ...` > and, loosest of all, the
+semantic operators `- ...` > `... &&& ...` > `... ||| ...` (see
 [Operator precedence](#operator-precedence)).
 
 Using this notation, a slightly bigger example of a Tau spec would be
@@ -1019,8 +1017,7 @@ steps before step 0, where `S` finds no witness and `T` asks nothing, so
 step, and each of its conjuncts with `S` or `T` is such a clause, read from
 its own lookback, not with the other conjuncts:
 `(o1[t+1] = 1) S (o2[t+1] = 1)` is `G((o1[t] = 1) S (o2[t] = 1 && [t >=
-1]))` read from step 1. Such a clause under `E` or `A`, whose path is read
-from step 0, is refused. On finite traces a forward reference is not
+1]))` read from step 1. On finite traces a forward reference is not
 rewritten: each comparison reads its value ahead at its own step, and a
 value past the end of the trace makes it false (see
 [Finite traces (LTLf)](#finite-traces-ltlf)); one inside `S` or `T` is
@@ -1283,8 +1280,7 @@ Under finite semantics even a safety specification goes through the game,
 since the system may end the trace after any step. A run, a self-check of a
 verdict and `tau gen` follow a strategy over infinite traces, so `run` and
 `gen` refuse a specification while `ltl-semantics` is `finite`, and a
-realizable verdict is not self-checked. CTL\* (`A`, `E`) has no LTLf
-reading and is refused too.
+realizable verdict is not self-checked.
 
 A forward or fixed read is read for the semantics in force when the formula
 is read, not when it is decided. Set `ltl-semantics` before the formula is
@@ -1432,8 +1428,7 @@ uninterpreted constants from that strategy, adds 1 to the count
    proposition (whether the data lets the system keep it now), and only
    combinations no data satisfies forbidden. That abstraction gives the
    environment choices the data may not allow, so it answers REALIZABLE
-   when its strategy wins against the data and UNKNOWN otherwise. Outside
-   the CTL\* fragment that UNKNOWN is not reached, since the data game of
+   when its strategy wins against the data and UNKNOWN otherwise. That UNKNOWN is not reached, since the data game of
    (6) decides first or the formula is refused before with its reason,
    unless the test hook `TAU_TEST_DATA_GAME_NO_FORMULAS` holds that game to
    codes (see [Options and the environment](#options-and-the-environment)).
@@ -1691,7 +1686,7 @@ tau --time-limit 120 -e "realizable G (F (o1[t] = i1[t]))."
 |--------|---------|-------------|
 | `ltl-alg` | `auto` (the default abstraction and the data game) | Deprecated. `A`, `B` and `D` print a one-time warning, have no effect and route as `auto`. Any other word is an error. |
 | `ltl-refinement-rounds` | 0 | No effect: the ABA-oracle refinement rounds of one realizability check are not capped; only the time or memory limit stops them. |
-| `ltl-self-check-steps` | 0 (off) | Steps of the run that checks a realizable verdict, whichever procedure gave it (off by default: it runs when asked for, with `--ltl-self-check-steps N`, `set ltl-self-check-steps N` or `TAU_LTL_SELF_CHECK_STEPS`, and in the tests, whose harness sets 64): `realizable` on every route, `sat` (the satisfiability of a specification is its realizability), CTL\*, and the folding of `-ψ`. The program `run` makes of the specification is run on generated inputs (`0` or `1` of each input type and, for the atomless input types (`sbf`, `qint`, `hsb`, `tau`), also values strictly between 0 and 1, chosen deterministically from the same fixed seed). A top-level clause the run violates, a run that stops before its last step (a step with no solution, say), or a program the check cannot build makes the answer an internal error: Tau contradicts itself, since the program the verdict promises does not keep the specification, and the error asks for a bug report. One program that cannot be built is no finding: that of a verdict decided part by part, on the parts of a conjunction that share no output, which `run` refuses (an unsupported operation): as a program it cannot express, or as a game whose strategy fails `ltl-verify-strategy` with every construction of ltlsynt. The program of each part is then run instead; with no finding in any, the verdict stands, and a warning says that `run` refuses the program of the whole. A time or memory limit met during the check (`nlang-http-timeout` among them) gives that limit's own error. A program or setting the run needs that is missing or not set up here (`ltlsynt`, the key of the nlang oracle) is no finding either: the verdict stands, and a warning says that it was not checked, or on which steps it was, and what was missing. The run plays the strategy of the verdict's data game, without solving that game again. The game builds that strategy after its verdict, so building it changes no verdict: a strategy that does not fit (the node table of the codes, the budget of a bitvector question) leaves the verdict as it is, the check does not run, and a warning says what stopped it. A game won on formulas that keep their quantifiers gives its strategy over bitvectors, played online. A T that is the satisfiability of a specification that reads no input, taken when the LTL pipeline gives no verdict (`realizable F(o1[t]:bv[1] = 1 && all x:bv[8] (x * <:c>:bv[8] = {0}:bv[8]))`, whose quantifier reads an uninterpreted constant), rests on no strategy: `run` may have no program for it, and a program that cannot be built is no contradiction of a right T, so the verdict stands, the check does not run, and a warning says so. `sat` of such a formula answers the same way; a T of `sat` that the LTL pipeline gives is checked as `realizable` checks it. A program `run` does not build because it refutes the specification (it is unsat, or unrealizable) still makes the answer the internal error. Any other strategy is synthesized again by the interpreter of the run. A formula that looks back as many steps as the check runs, or more, is not checked: the clause that reads that far starts after the last step. The check then builds no program, and a warning names the lookback, the steps and this option (`sat F(o1[t-800]:bv[1] = 1)` looks 800 steps back; `set ltl-self-check-steps 801` checks it). Nor is a formula that reads a stream at a fixed step before step 0, which `run` refuses and only the zero test of a constant of type tau decides: the check builds no program, and a warning says so. 0 = no check. |
+| `ltl-self-check-steps` | 0 (off) | Steps of the run that checks a realizable verdict, whichever procedure gave it (off by default: it runs when asked for, with `--ltl-self-check-steps N`, `set ltl-self-check-steps N` or `TAU_LTL_SELF_CHECK_STEPS`, and in the tests, whose harness sets 64): `realizable` on every route, `sat` (the satisfiability of a specification is its realizability), and the folding of `-ψ`. The program `run` makes of the specification is run on generated inputs (`0` or `1` of each input type and, for the atomless input types (`sbf`, `qint`, `hsb`, `tau`), also values strictly between 0 and 1, chosen deterministically from the same fixed seed). A top-level clause the run violates, a run that stops before its last step (a step with no solution, say), or a program the check cannot build makes the answer an internal error: Tau contradicts itself, since the program the verdict promises does not keep the specification, and the error asks for a bug report. One program that cannot be built is no finding: that of a verdict decided part by part, on the parts of a conjunction that share no output, which `run` refuses (an unsupported operation): as a program it cannot express, or as a game whose strategy fails `ltl-verify-strategy` with every construction of ltlsynt. The program of each part is then run instead; with no finding in any, the verdict stands, and a warning says that `run` refuses the program of the whole. A time or memory limit met during the check (`nlang-http-timeout` among them) gives that limit's own error. A program or setting the run needs that is missing or not set up here (`ltlsynt`, the key of the nlang oracle) is no finding either: the verdict stands, and a warning says that it was not checked, or on which steps it was, and what was missing. The run plays the strategy of the verdict's data game, without solving that game again. The game builds that strategy after its verdict, so building it changes no verdict: a strategy that does not fit (the node table of the codes, the budget of a bitvector question) leaves the verdict as it is, the check does not run, and a warning says what stopped it. A game won on formulas that keep their quantifiers gives its strategy over bitvectors, played online. A T that is the satisfiability of a specification that reads no input, taken when the LTL pipeline gives no verdict (`realizable F(o1[t]:bv[1] = 1 && all x:bv[8] (x * <:c>:bv[8] = {0}:bv[8]))`, whose quantifier reads an uninterpreted constant), rests on no strategy: `run` may have no program for it, and a program that cannot be built is no contradiction of a right T, so the verdict stands, the check does not run, and a warning says so. `sat` of such a formula answers the same way; a T of `sat` that the LTL pipeline gives is checked as `realizable` checks it. A program `run` does not build because it refutes the specification (it is unsat, or unrealizable) still makes the answer the internal error. Any other strategy is synthesized again by the interpreter of the run. A formula that looks back as many steps as the check runs, or more, is not checked: the clause that reads that far starts after the last step. The check then builds no program, and a warning names the lookback, the steps and this option (`sat F(o1[t-800]:bv[1] = 1)` looks 800 steps back; `set ltl-self-check-steps 801` checks it). Nor is a formula that reads a stream at a fixed step before step 0, which `run` refuses and only the zero test of a constant of type tau decides: the check builds no program, and a warning says so. 0 = no check. |
 | `ltl-compositional` | off | Decide and run the parts of a conjunction that share no output each for itself (see [Compositional synthesis](#compositional-synthesis)). Without it, `realizable` and `sat` still decide part by part first a conjunction that reads more than 8 stream positions. |
 | `overflow-warnings` | on | Warn after a realizability check where a run reaches an operation without an exact value (see [Overflow warnings](#overflow-warnings)). |
 | `ltl-window-max-paths` | 0 | No effect: the strategy paths the multi-step window oracle examines per check are not capped; only the time or memory limit stops it. |
@@ -1701,7 +1696,6 @@ tau --time-limit 120 -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-max-observations` | 0 | No effect: the observation props whose impossible joint values the synthesis skeleton assumes away are not capped, however many there are; only the time or memory limit stops the feasibility checks. |
 | `ltl-mealy-max-states` | 0 | No effect: the Mealy view of a program's strategy (`tau gen` / `tau compile`) is not bounded; only the time or memory limit stops it. |
 | `ltl-mealy-max-edges` | 0 | No effect, as `ltl-mealy-max-states`. |
-| `ltl-ctl-star-tableau-max-states` | 64 | States of the tableau that decides a CTL\* `E` asked at several steps (0 = unlimited). Past it the witness paths share one set of directions, and an unrealizable answer is UNKNOWN. |
 | `ltl-witness` | off | On UNREALIZABLE, print an environment counter-strategy (HOA) to stderr. This works only when the UNREAL verdict comes from `ltlsynt`, not from an earlier rejection in tau. When ltlsynt does not solve the counter-strategy game, a `none:` line gives the reason instead. ltlsynt finds it on the propositional abstraction, so it prints only once the verdict is UNREALIZABLE; an UNKNOWN verdict whose abstraction had one prints a single `none:` line. |
 | `ltl-export-strategy` | _empty_ | `hoa` prints the winning-strategy HOA to stderr. `dot` prints Graphviz dot, or HOA when `autfilt` is not available. Any other word is an error. |
 | `ltl-export-strategy-file` | _empty_ | A path. tau also writes the HOA strategy to that file on success, after the self-check of the verdict. A verdict that rests on several strategies (the parts of a conjunction decided part by part) writes them all, as one HOA stream. |
@@ -1747,7 +1741,7 @@ command adding at most the limit to it.
 A command is:
 
 - a REPL command. `get`, `set`, `help`, `version`, `enable`, `disable`,
-  `toggle`, `reset`, `clear`, `quit`, `stop`, `memory`, `fragment`, `defs`
+  `toggle`, `reset`, `clear`, `quit`, `stop`, `memory`, `defs`
   and `history` (with their forms that print one entry) are not bounded;
 - a step of `run`, the writing of its outputs, an update of the
   specification it makes, and the setup before its first step. The time a
@@ -1992,9 +1986,6 @@ apply `G` to a conjunction.
 `a U b U c` is `a U (b U c)`, and `a R b U c` is `a R (b U c)`. The printer
 always parenthesises a binary temporal operand of a binary temporal operator.
 
-In the CTL\* fragment the prefix operators `A`, `E` and `-` sit at the level
-of `F` and `G`, so `A G a && b` is `(A G a) && b`.
-
 ### Multi-type LTL formulas
 
 Different LTL sub-formulas may use different BA types (for example tau, sbf
@@ -2044,12 +2035,9 @@ entry is refused in a value a run reads too, and in a definition, even one
 that nothing decides or runs. The verdict `T` or `F` that `sat`, `unsat`,
 `valid`, `realizable` or `unrealizable` stored was decided from step 0
 already and is never refused. Over finite traces nothing is refused, and
-neither is an entry in a formula decided or run that holds `A` or `E`
-as written: that formula is read as one of CTL*, as it would be if typed
-directly. Nor is one under a semantic operator (`-`, `&&&`, `|||`) of a
+nor is one under a semantic operator (`-`, `&&&`, `|||`) of a
 formula decided or run: each operand is a set of programs that keeps its
-own start (see "Program-level combination of specifications"). Over infinite traces a definition refuses such an entry
-even when the definition or the entry holds `A` or `E`. Listing or
+own start (see "Program-level combination of specifications"). Listing or
 printing an entry is never refused. A read `x[t-k]` at a step `t < k` reads a step before
 step 0, which does not exist: a *missing sample*. The rule for it: each
 comparison as written gets, at each step where it reads a missing sample,
@@ -2059,8 +2047,7 @@ changes its truth on any trace, and its verdict is then the one all
 choices give. Otherwise it is rejected, naming a read. Over infinite
 traces the interpreter decides this rule for the shapes below and refuses
 the others as not supported yet, also beside a capture; it gives no
-verdict there that the rule does not give. Finite traces and CTL\* (`A`
-and `E`) are not covered yet (see the end of
+verdict there that the rule does not give. Finite traces are not covered yet (see the end of
 this section).
 
 1. **A read under a time constraint.** `always ([t > 0] -> o1[t] = o1[t-1])`
@@ -2140,9 +2127,8 @@ is unsatisfiable.
 What the rule does not cover yet keeps the older start, each clause at its
 deepest lookback, with the verdicts it gave before: a formula read over
 finite traces (`ltl-semantics finite`, also when a `set ltl-semantics
-finite` comes earlier on the same command line), a formula of the CTL\*
-fragment, with a path quantifier `A` or `E`,
-also one that calls a definition with one, the updates of a run and
+finite` comes earlier on the same command line), a formula
+that calls a definition with one, the updates of a run and
 `{ }` constants, as `explicit` writes it (see
 [Reads before step 0](#reads-before-step-0-and-the-explicit-command)).
 Such a formula keeps the older grouping of its always statements by the
@@ -2195,7 +2181,7 @@ specifications](#program-level-combination-of-specifications)).
   past operator over a future operand is refused there as not supported
   yet, so the always part of such a formula starts at step 0 and these
   identities apply. Where the older start stays (an update of a run, a
-  `{ }` constant, a formula with `A` or `E`; `run` refuses a
+  `{ }` constant; `run` refuses a
   specification under `ltl-semantics finite`), a lookback in the always
   part, such as `i2[t-1]` in an always statement, starts it later, so the
   formula keeps those operators, and a lookback in a top-level sometimes,
@@ -2251,19 +2237,11 @@ specifications](#program-level-combination-of-specifications)).
 - **No `X` operator**: `X` is not a keyword. In `G(X o1[t] = 1)` it is read
   as a variable `X` conjoined with `o1[t]`, and a warning says so (the same
   for `Y`); a specification command then refuses the free variable `X`. A next-step
-  condition is a forward index, `o1[t+1]` (see [Grammar](#grammar)); a
-  forward index in a clause with `E` in a formula that reads an input is
-  refused, since the path of `E` is chosen before the input of the next
-  step.
+  condition is a forward index, `o1[t+1]` (see [Grammar](#grammar)).
 - **Finite traces decide only**: `ltl-semantics finite` reads a specification
   over the finite traces of LTLf for `sat`, `unsat`, `valid`, `realizable` and
-  `unrealizable`; `run`, `gen`, `gen --aiger` and CTL\* refuse it, and a
+  `unrealizable`; `run`, `gen`, `gen --aiger` refuse it, and a
   realizable verdict is not checked by the `ltl-self-check-steps` run.
-- **CTL\***: `valid` does not decide a formula with `A` or `E`, and an
-  `A` or `E` with no sound reduction to LTL is refused with an error that
-  says so; see
-  [CTL\* fragment](#ctl-fragment)
-  for which positions reduce.
 - **`u` and `this` in a decision**: `sat`, `realizable` and the test whether
   a `:tau` constant is 0 (`{ ... }:tau = 0`) read `u` as an output stream
   and `this` as an input stream of type `tau`, as any other stream: they ask
@@ -2299,112 +2277,6 @@ specifications](#program-level-combination-of-specifications)).
   counts toward the limit the same way.  Below the limit, a formula nested
   deep enough may still exceed stack or memory limits in the steps after
   parsing; use shallower formulas or a larger stack when needed.
-
-## **CTL\* fragment**
-
-The default grammar fragment is **LTL** (linear temporal logic).  To use
-branching-time operators, switch to the CTL\* fragment (`fragment ctl*` is the
-same command):
-
-```
-fragment ctl_star
-```
-
-To switch back:
-
-```
-fragment ltl
-```
-
-Outside the fragment the REPL refuses a formula with `A` or `E` (a
-constant of type `tau` may hold them): "CTL* operators (A/E) require the
-ctl_star fragment. Switch with: fragment ctl_star". The semantic operators
-`-`, `&&&` and `|||` are no CTL\* operators: they combine whole
-specifications in every fragment (see
-[Semantic operators](#semantic-operators)).
-
-### CTL\* operators
-
-The CTL\* fragment extends the LTL grammar with path quantifiers:
-
-| Operator | Syntax | Meaning |
-|----------|--------|---------|
-| **A** (for-all paths) | `A φ` | φ holds on every path from the current state |
-| **E** (exists path) | `E φ` | φ holds on at least one path from the current state |
-
-`A` and `E` quantify over the tree of possible strategy executions, one
-branch per input sequence, not over individual traces.  Not every placement
-is supported by the encoding:
-
-- `E χ` in positive polarity is encoded through a fresh witness output.  When
-  the specification has inputs, the witness path is pinned by one *direction*
-  output per input stream, which names the value that path takes next, and the
-  constraint is read one step later, where "the path follows the directions"
-  is a plain `always`.  The encoding is then exact for an `E` asked at one
-  step.  An `E` asked at several steps of a path (under `always`, on the left
-  of `until`, ...) has a witness path from each, and two of them may have to
-  part where they meet: in
-  `always E ((oc[t]:bv[2] = {0} -> always (oc[t]:bv[2] = {2} -> i1[t]:bv[1] = 1)) && (oc[t]:bv[2] = {1} -> always (oc[t]:bv[2] = {2} -> i1[t]:bv[1] = 0)))`
-  the paths from `oc = 0` and from `oc = 1` ask opposite inputs.  Such an `E` is decided first with one set of
-  directions, which answers a realizable spec, and when that loses, again
-  through a tableau of χ with one set of directions per set of obligations
-  χ leaves (GPVW), and a breakpoint over the paths for its eventualities.
-  Past `ltl-ctl-star-tableau-max-states` states (64) the tableau is not
-  built and an unrealizable result is reported as UNKNOWN.  The witness
-  state has
-  already read its input, so its branch starts with the input the
-  environment gave: `E (F i1[t] = 1)` is realizable, `E (always i1[t] = 1)`
-  is not, since the first input may be 0.  A past operator (`S`,
-  `T`) inside χ has no such form: that witness keeps the all-paths encoding,
-  which is stricter than `E`, so an unrealizable result is reported as UNKNOWN.
-  Like any clause, `E χ` is asked from the deepest lookback χ reads:
-  `(always o1[t] = 1) && E (sometimes (o1[t] = 0 && o2[t-1] = 0))` is
-  unrealizable, as it is without the `E`.
-- `A χ` in positive polarity inside a universal context (under `&&`, `G` or
-  another `A`) reduces to `χ` itself.
-- `A` or `E` in negative polarity (under `!`, on the left of `->`) is first
-  rewritten through its dual (`!A χ = E !χ`, `!E χ = A !χ`).
-- Anything that still has no sound encoding -- `A` under an existential or
-  eventual context (`||`, `F`, `U`, ...), `A`/`E` on either side of
-  `<->`/`^^` or in the guard of `?:` -- has no sound reduction to LTL: the
-  command is refused with the error `the CTL* formula has no sound reduction
-  to LTL`, after one that names the reason.
-
-`sat` of a CTL\* formula is `sat` of its encoding, so `sat A φ` and `sat φ`
-agree.  `valid` does not decide formulas
-with `A` or `E` and reports UNKNOWN.
-
-### Examples
-
-```
-# In the CTL* fragment (REPL command, no terminator):
-fragment ctl_star
-
-# For all paths, eventually the output is 1: realizable
-realizable A F(o1[t] = 1).
-
-# There exists a path where the output is always 0: realizable
-realizable E G(o1[t] = 0).
-
-
-# There exists a branch where the environment raises i1: realizable
-realizable E (F i1[t] = 1).
-```
-
-### Reduction to LTL
-
-CTL\* formulas are reduced to LTL synthesis problems with the
-Bloem/Schewe/Khalimov witness-output encoding (arXiv:1711.10636): each
-existential path choice becomes a witness output, with one direction output
-per input stream pinning the path it witnesses, so the existing
-`ltlsynt`-based pipeline handles the branching-time property.  The witness
-constraint is stated one step after the witness, where "the path follows the
-directions" needs no next-step operator: the path formula is rewritten by its
-one-step expansion laws (`G φ = φ ∧ X G φ`, `φ U ψ = ψ ∨ (φ ∧ X(φ U ψ))`, …)
-and its present part is read back through lookback.  The witness and direction
-streams are internal: they use the reserved `w_` prefix and are never printed.
-The `fragment ctl_star` switch is a REPL setting: specification files and the
-API accept `A` and `E` without it.
 
 ## **Program-level combination of specifications**
 
@@ -2634,16 +2506,11 @@ inputs do, which is `F χ` under the game. The programs with *some* input
 sequence that reaches `χ` are `{ always !χ }:tau'`, written
 `-(always !χ)` as a specification:
 `realizable -(always ([t > 0] || i1[t]:sbf != 1))` is `T`.
-`E (sometimes χ)` in the CTL\* fragment is not the same set: the branch of
-an `E` starts with the input the environment gave (see
-[CTL\* operators](#ctl-operators)).
 
 Two negations are available, and they mean different things. `!` negates a
 formula on each trace (`always !(o1[t] = 1)`, `{ !S }:tau`). `'` on a value
 of type tau, and `-` before a specification, are the complement of a set of
-programs. An operand whose specification holds `A` or `E` joins `&&&` and
-`|||` like any other, but its complement is refused: a tree property has no
-per-path negation, so no predicted path can witness it. Every complement of
+programs. Every complement of
 a set over inputs adds one atom per input stream to the formula `ltlsynt`
 decides, and a union adds one, so the game grows with each of them: a union
 of eight complements of a copier already takes `ltlsynt` more than a
@@ -2844,7 +2711,7 @@ answer. A formula without a temporal operator (so one that reads streams
 only at fixed steps) over an algebra whose solver
 decides a whole query (bitvectors) is first asked of that solver once, with
 every stream position read as a value of its own; for `realizable` only
-when the formula reads no input and has no CTL\* operator. An unsatisfiable
+when the formula reads no input. An unsatisfiable
 answer is F at once: `sat o1[0]:bv[8] * {2}:bv[8] = {1}:bv[8]` is F without
 the temporal pipeline, since twice a value is even. A satisfiable answer is
 taken only when the formula reads no stream and no time constraint, as a
@@ -2905,11 +2772,7 @@ that gives no verdict, say; see [Realizability
 algorithm](#realizability-algorithm)), or the `time-limit` or `memory-limit`
 of the command (see [Time and memory limits](#time-and-memory-limits)). A
 verdict that cannot be decided is reported as UNKNOWN (an error, never a T
-or F answer) only in the cases this README names as not decided yet: in the
-CTL\* fragment, `valid` of a formula with `A` or `E`, and an `E` over
-inputs whose path formula holds a past operator or whose tableau exceeds
-`ltl-ctl-star-tableau-max-states` (see [CTL\*
-fragment](#ctl-fragment)); a data quantifier under a
+or F answer) only in the cases this README names as not decided yet: a data quantifier under a
 temporal operator that no procedure decides yet (see [Known LTL
 limitations](#known-ltl-limitations)); and a `{ }` constant whose condition
 on an uninterpreted constant is not computed (see [Uninterpreted
@@ -4167,7 +4030,7 @@ before the current step (`o1[t-k*]`) makes its comparison true at a step
 [Lookback initialization](#lookback-initialization)), so it is read only where
 its clause starts at step `k` or later all the same: where its comparison, or
 the body of the `always` statement that holds it (with no temporal operator in
-that body, and not inside `S`, `T`, `O`, `H`, `A`, `E` or a definition),
+that body, and not inside `S`, `T`, `O`, `H` or a definition),
 reads `k` or more steps back with a plain read. There it never falls before
 step 0 and reads as `o1[t-k]`: `G(o2[t-1] = 1 && o1[t] = o1[t-1*])` is
 `G(o2[t-1] = 1 && o1[t] = o1[t-1])`. Any other starred lookback, such as
@@ -4278,12 +4141,11 @@ an arbitrary sequence of numbers.
 If `charvar` is disabled, a variable can be any sequence of letters, numbers and `_`,
 must however be started by a letter other than `T` and `F`.
 
-With either setting, where a formula can start, a `G`, `H`, `O`, `A` or `E`
+With either setting, where a formula can start, a `G`, `H` or `O`
 written right before a letter or a digit is read as that operator whenever
 the rest is a formula: `Gx = 0` and `G1 = 0` are `G (x = 0)` and
 `G (1 = 0)` with `charvar` enabled, `Goo = 0` is `G (oo = 0)` with it
-disabled, and `Go1[t] = 0` is `G (o1[t] = 0)` with either; `A` and `E` then
-ask for the CTL\* fragment. Inside a term the same text is read as variables
+disabled, and `Go1[t] = 0` is `G (o1[t] = 0)` with either. Inside a term the same text is read as variables
 are: `x & G1 = 0` reads the variable `G1` with `charvar` enabled, and
 `x & Goo = 0` the variable `Goo` with it disabled. So start a variable of
 more than one character with a lower-case letter.
@@ -4399,12 +4261,12 @@ the constants from those the game is won for, puts them into the blocks
 too, and plays the specification with them (here `<:c>:sbf := 0`). An update whose block reads
 a constant the update brings is declined. Neither is a condition given
 where the part with streams reads a constant of a type with infinitely
-many values under a path quantifier `A`/`E`, or a `qlt` constant whose
+many values, or a `qlt` constant whose
 order types are not listed: there the answer is `UNKNOWN` too. Any other
 constant of a type with infinitely many values is held as one value fixed
 at step 0 on every path. A complement or union of sets over inputs that reads it
 is decided as above, when it is nonempty for every value or by the
-condition of its data game (unless one of its sets holds `A` or `E`).
+condition of its data game.
 Over finite traces (`ltl-semantics finite`)
 an always part is kept whole, since the program may end the trace before
 it starts.
@@ -5301,7 +5163,7 @@ A read does not depend on that choice when the formula *covers* it: on the
 way from the top of the formula to the read, a time constraint makes sure
 that `t >= k` wherever the read matters. `G ([t > 0] -> o1[t-1] = 0)`
 covers its read, and so do `G ([t > 0] && ...)`, `G ([t < 1] || ...)` and
-`always ([t > 0] -> sometimes o1[t-1] = 0)`, since a future operator, `A`, `E` and a
+`always ([t > 0] -> sometimes o1[t-1] = 0)`, since a future operator and a
 quantifier keep the bound. A past operator does not keep it, because its
 operand is read at earlier steps: write the guard inside it, as in
 `G H ([t > 0] -> o1[t-1] = 0)`. Fixed positions (`o1[3]`), reads at `t`
@@ -5329,10 +5191,8 @@ always ([t > 0] && [t != 5] -> o1[t] = 1) && always ([t > 0] -> o2[t] = o2[t-1])
 The statements a formula joins with `&&` form one clause. Its `always`
 statements and bare conjuncts start together at the deepest lookback `K` of
 any of them. Each is shifted forward by `K` (every stream offset `+ K`) when
-none has a time constraint, a fixed position, a past operator, `A` or `E`.
-Otherwise each is guarded with `always ([t > K-1] -> ...)` (a statement
-with `A` or `E` in it may be refused instead, see below),
-also a bare conjunct, and a conjunct such as `o2[0] = 0`, which reads no
+none has a time constraint, a fixed position or a past operator.
+Otherwise each is guarded with `always ([t > K-1] -> ...)` also a bare conjunct, and a conjunct such as `o2[0] = 0`, which reads no
 relative stream, keeps an `always` of its own. A `sometimes` statement that
 reads `k` back becomes `sometimes ([t > k-1] && ...)` or is shifted forward
 by `k`. Another statement, such as an `until`, is asked at step `k`:
@@ -5356,19 +5216,13 @@ call reaches reads no stream, so it is kept as written, whatever it reads:
 `p(x) := (o1[t-1] = x). always o2[t] = 0.`
 
 `explicit` refuses, with "not rewritten: ...", every shape where it cannot
-keep the verdicts: a `{ }` constant that reads back, a statement under `<->`, `^^`, `?:`, a quantifier, `A`, `E` or
+keep the verdicts: a `{ }` constant that reads back, a statement under `<->`, `^^`, `?:`, a quantifier or
 a past operator, two statements in one alternative of a disjunction, a read
 back outside every statement but beside one, and, on finite traces, an
 `until`, `release` or `weak_until` that reads back, and an `always` statement
 (or a negated `sometimes`) that holds a conjunct such as `o2[0] = 0` and is
 not a top-level `always`: a trace can end before its guard opens, and the
-guard would drop the conjunct that the warm-up asks. It also refuses a
-statement that starts after step 0 and holds an `A` read positively or an
-`E` read negatively: its guard would put the path operator under `->`,
-where `A` has no sound reduction to LTL. An `E` read positively (or an `A`
-read negatively) is kept under the guard of an `always` or a `sometimes`
-statement, and refused in any other statement, whose guard can ask it at
-every step.
+guard would drop the conjunct that the warm-up asks.
 
 A `{ }` constant reads back when the specification it holds reads a stream
 before the current step, `x[t-k]` with `k > 0`: in its main formula, in a
@@ -5770,9 +5624,7 @@ rewrites to `F`. Any other tau value is data and is decided as a specification i
 with `G((i1[t]:tau = 0) <-> (o1[t] = 1))` and no `u`, the value `G((o2[t] = 1) && O(i2[t] = 1))`
 on `i1` has no program, and `o1 = 1`.
 
-In the CTL\* fragment, an `A` in `update` is reduced as in a specification (`A χ` in a
-universal context is `χ`) before the update is played. An `E` in `update` is played as
-written by a safety run. A run whose strategy comes from the data game plays the LTL
+A run whose strategy comes from the data game plays the LTL
 reduction of each revised candidate. The candidate's witness outputs are numbered past the
 run's own, and like those they are never printed.
 
@@ -5786,7 +5638,7 @@ algebra elements. The names `min` and `max` are reserved for the builtin
 bitvector operations (see [Bitvectors](#bitvectors)): a two-argument call
 `min(x, y)` or `max(x, y)` always denotes the builtin, never a user-defined
 function of the same name.
-The prefix temporal operator words `G`, `F`, `O`, `H`, `A`, `E`, `always`,
+The prefix temporal operator words `G`, `F`, `O`, `H`, `always`,
 `sometimes`, `once` and `historically` are reserved too: `G(p(x))` is the
 operator `G` over the formula `p(x)`, the same as `G (p(x))`, and a
 definition named by one of these words is refused. Only these exact words are
@@ -5923,7 +5775,6 @@ over the variable:
 |     --ltl-max-observations    | no effect: the observation props whose impossible joint values the synthesis skeleton assumes away are not capped (default 0) |
 |     --ltl-mealy-max-states    | no effect: the Mealy view of a program's strategy is not bounded (default 0) |
 |     --ltl-mealy-max-edges     | no effect: the Mealy view of a program's strategy is not bounded (default 0) |
-|     --ltl-ctl-star-tableau-max-states | most states of the tableau that decides a CTL\* `E` asked at several steps (default 64; 0 = unlimited) |
 |     --ltl-witness             | on UNREALIZABLE, print the environment's winning strategy (HOA) to stderr |
 |     --ltl-export-strategy     | print the winning strategy to stderr: `hoa` or `dot` (empty = off) |
 |     --ltl-export-strategy-file | also write the winning strategy (HOA) to this file (empty = off) |
@@ -6083,10 +5934,9 @@ operator letter `U`, `R` or `W` that touches a name on one side only, as in
 `aU b` or `a Ub`, is refused with its line and column. A signal
 named like a Tau operator or constant, or like the special streams `u` and
 `this`, is refused, naming it, and so is one that starts
-with `G`, `F`, `O`, `H`, `A` or `E`, or with the word `always`, `sometimes`,
+with `G`, `F`, `O` or `H`, or with the word `always`, `sometimes`,
 `once` or `historically`, before more of its name, since Tau reads `Go[t]` as
-`G o[t]` and `oncereq[t]` as `once req[t]`, one named like a stream Tau keeps for its own (`w_a`,
-as the CTL\* witnesses are named), and one declared both as an input and as
+`G o[t]` and `oncereq[t]` as `once req[t]`, one named like a stream Tau keeps for its own (`w_a`), and one declared both as an input and as
 an output.
 Each error starts with the line of the file it is about, and names an
 unknown section, a signal or formula without its `;`, and an undeclared
@@ -6177,15 +6027,12 @@ algebras of its pack, as `tau --version` does.
 
 * `reset`: returns the session to the state it started in. It stops a run in
   progress, clears the history, the definitions, the input/output streams and
-  the caches, and frees the memory nothing uses any more. The fragment returns
-  to `ltl` and the arithmetic to `overflow on`. Options keep their values.
+  the caches, and frees the memory nothing uses any more. The arithmetic returns
+  to `overflow on`. Options keep their values.
 
 * `overflow on|off`: selects the bitvector arithmetic of what follows, until
   the next `overflow` directive: `on` wraps at the declared width (the
   default for now), `off` types widths (see [Typed widths](#typed-widths-overflow-off)).
-
-* `fragment ltl|ctl_star` (also spelled `ctl*`): selects the grammar fragment; `ctl_star` adds the
-`A` and `E` operators (see [CTL\* fragment](#ctl-fragment)).
 
 ## **REPL options**
 
@@ -6419,7 +6266,7 @@ clause, or at the `time-limit` or `memory-limit`. 0 by default.
 
 * `ltl-self-check-steps`: steps of the run that checks a realizable verdict
 (0, the default, is no check; the tests run with 64),
-whichever procedure gave it (`realizable`, `sat`, CTL\*, the folding of
+whichever procedure gave it (`realizable`, `sat`, the folding of
 `-ψ`). The program `run` makes of the specification is run on generated
 inputs, and each top-level clause of the formula the decision decides is
 read on the trace from the step the decision starts it (see
@@ -6499,11 +6346,6 @@ specification. 0 = never split.
 the strategy `tau gen` / `tau compile` build a program from is not bounded, and
 only the `time-limit` or `memory-limit` stops it; a `run` plays its view within
 4096 states and 65536 edges, and the moves directly past them. 0 by default.
-
-* `ltl-ctl-star-tableau-max-states`: the states of the tableau that decides a
-CTL\* `E` asked at several steps. 64 by default, 0 = unlimited. Past it the
-witness paths share one set of directions, and an unrealizable answer is
-UNKNOWN.
 
 * `ltl-witness`, `ltl-export-strategy`, `ltl-export-strategy-file`,
 `spot-bin`: the LTL synthesis outputs and the Spot directory, as in the
@@ -6774,8 +6616,7 @@ is no verdict: a refusal with its reason, the user's error, an internal or
 configuration error, or a limit (`time-limit`, `memory-limit`,
 `bv-solve-timeout`); the full list is in [Satisfiability](#satisfiability).
 An UNKNOWN error remains only
-for the cases named as not decided yet (see [Satisfiability](#satisfiability)),
-`valid` of a formula with `A` or `E` among them.
+for the cases named as not decided yet (see [Satisfiability](#satisfiability)).
 
 * `solve [<options>] <repl_memory|tau>`: solves the given system of equations given
 by the well-formed formula, computing a single satisfying assignment for its free
@@ -6828,8 +6669,7 @@ expression.
 exists for every input sequence and prints `T` or `F`, or an error that names
 why there is no verdict: a refusal with its reason, the user's error, an
 internal or configuration error (for example a missing `ltlsynt`), or a
-limit (`time-limit`, `memory-limit`, `bv-solve-timeout`); a CTL* formula
-with no sound reduction to LTL gives a no-verdict error; an UNKNOWN error
+limit (`time-limit`, `memory-limit`, `bv-solve-timeout`); an UNKNOWN error
 remains only for the cases
 named as not decided yet (see [Satisfiability](#satisfiability)). A
 specification with semantic operators (see
@@ -7126,18 +6966,7 @@ In the REPL panel, `Up` and `Down` walk the command history, `Ctrl+L` clears
 the panel and `Ctrl+C` stops the running command: that REPL ends, and the
 next command starts a new one.
 
-### Fragment switching
-
-Use the dropdown in the top bar or the REPL command to switch between grammar
-fragments:
-
-```
-fragment ltl         # default - standard LTL operators
-fragment ctl_star    # enable CTL* path quantifiers A and E
-```
-
-The choice applies to Eval, the REPL panel and the quick actions.  Run does not
-need it: a spec file takes the CTL* operators in any fragment.  Run gives a
+Run gives a
 console input no value, so its run ends at the first step that reads one;
 `run` in the REPL panel asks for the values.
 
@@ -7147,7 +6976,7 @@ When the server starts, the IDE reads its REPL commands and their aliases
 from the `cli_command` production of `parser/tau.tgf`, and its type names
 from the descriptors of the algebras
 (`src/boolean_algebras/<id>/*_descriptor.tmpl.h`). The keywords, the
-operators, the fragments, the summaries of the `wff`, `bf` and constraint
+operators, the summaries of the `wff`, `bf` and constraint
 productions and the line on each command are written in `ide/grammar.py`.
 From these come:
 
@@ -7219,7 +7048,7 @@ default `--host 127.0.0.1` in that case.
 
 3. **Explain code** — Select code (or use the full editor content) and get a
    structured natural-language explanation: one-sentence summary, operator-by-
-   operator breakdown, I/O behavior, required fragment.
+   operator breakdown, I/O behavior.
 
 **Models:** Choose between DeepSeek R1 (reasoning, slower, more accurate),
 DeepSeek V3 (fast chat) and Claude Opus 5.5 (Anthropic).  An OpenAI model is
@@ -7420,7 +7249,6 @@ Its other functions are `get_spec`, `normalize_formula`, `sat`, `unsat`,
 it has no `realizable`, `unrealizable` or `unsat_core`.
 The WebAssembly build cannot run `ltlsynt`, so the options of that route and
 of the data game played on its game (`set_ltl_algorithm`, `set_ltl_propositions`,
-`set_ltl_ctl_star_tableau_max_states`,
 `set_ltl_self_check_steps`, `set_ltl_strategy_max_states`,
 `set_ltl_fixed_step_split_max_bits`, `set_ltl_max_game_aps`, `set_ltl_compositional`, `set_ltl_minimize_strategy`,
 `set_ltl_verify_strategy`,
@@ -7495,9 +7323,6 @@ This is a short list of known issues that will be fixed in a subsequent release:
 * **Term algebras**: support for term algebras (theory of trees) as a concrete
   domain — decidable ω-categorical theories admitting quantifier elimination.
 * **`qint`**: extend the reactive-synthesis oracle over `qint`.
-* **CTL\***: decide `valid` for formulas with `A` or `E`, give `E` an exact
-  encoding when its path formula contains `S` or `T`, and encode the placements
-  of `A`/`E` that are refused today.
 * **Boolean-function quantifiers in LTL synthesis**: `fall` and `fex` over
   arithmetic inside temporal formulas.
 * **Pointwise revision**: more refined ways of building the revised

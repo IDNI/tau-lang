@@ -1090,11 +1090,6 @@ struct
 	static tref build_wff_sometimes(tref n);
 	/** @brief Build `always n`. */
 	static tref build_wff_always(tref n);
-	// CTL* path quantifiers
-	/** @brief Build CTL* `A n` — n holds on ALL paths. */
-	static tref build_wff_A(tref n);
-	/** @brief Build CTL* `E n` — n holds on SOME path. */
-	static tref build_wff_E(tref n);
 	// LTL(ABA) operators (F/finally is build_wff_sometimes above)
 	/** @brief Build `l U r` — strong until (r must eventually hold). */
 	static tref build_wff_until(tref l, tref r);
@@ -1508,7 +1503,7 @@ template <NodeType node>
 bool is_child_quantifier(tref n);
 
 /** @brief Return `true` if @p n is a temporal operator: `always`,
- * `sometimes`, the LTL operators F/U/R/W/S/T, or the CTL* nodes A/E. */
+ * `sometimes`, or the LTL operators F/U/R/W/S/T. */
 template <NodeType node>
 bool is_temporal_quantifier(tref n);
 
@@ -1600,18 +1595,11 @@ bool reads_stream_at_relative_time(tref term);
  *   every step from the current one on. A function call (`h(x) = 0`) does
  *   not, since a function body is a term read at the step of the call.
  * - A read of a stream at a fixed step (`i1[1]`) has one value at every
- *   step of a path, so it may go under `G`, `F`, `U` and the like. Under a
- *   path quantifier (`A`, `E`) it is read on the other paths from the
- *   current state, where the stream has other values at every step the
- *   state has not reached: at step 0 no `x` chosen as `i1[1]` equals
- *   `i1[1]` on every path.
- * - A term that reads no stream has one value on every path, so it may go
- *   under `A` and `E`.
+ *   step, so it may go under `G`, `F`, `U` and the like.
  *
  * So the answer is `true` when @p var occurs in @p scope under a temporal
  * operator and @p term reads a stream at a relative time or holds a
- * reference, under `A` or `E`
- * and @p term reads a stream, or under `-`.
+ * reference, or under `-`.
  */
 template <NodeType node>
 bool moves_witness_out_of_context(tref var, tref term, tref scope);

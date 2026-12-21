@@ -3,7 +3,7 @@
 // Every answer T to realizability is checked on a run of the program `run`
 // makes of the specification (--ltl-self-check-steps), whichever procedure
 // gave it. Before, only the LTL route of `realizable` ran the check: the
-// whole-query solver, the safety fixpoints, CTL*, `sat`, the answer to
+// whole-query solver, the safety fixpoints, `sat`, the answer to
 // a semantic negation and the sat fallback of an input-free formula answered
 // T with no run.
 
@@ -50,7 +50,6 @@ TEST_SUITE("self-check of every route") {
 			route{ "fast path", "o141[0]:bv[8] = {1}:bv[8]", false },
 			// no game operator: the safety fixpoints
 			route{ "safety", "G(o142[t]:bv[1] = i142[t]:bv[1])", false },
-			route{ "CTL*", "A (always o143[t]:bv[1] = 1)", false },
 			route{ "sat", "G(F(o144[t]:bv[2] < {2}:bv[2])) && "
 				"G(F(o144[t]:bv[2] > {0}:bv[2]))", true },
 			route{ "sat of a safety specification",

@@ -18,8 +18,6 @@ const TauViz = {
     W:     '#89b4fa',  // weak until — blue
     S:     '#f9e2af',  // since — yellow
     T:     '#94e2d5',  // triggered — teal
-    A:     '#f5c2e7',  // for-all paths — pink
-    E:     '#74c7ec',  // exists path — sapphire
     and:   '#89dceb',  // conjunction
     or:    '#89dceb',
     neg:   '#eba0ac',  // negation — maroon
@@ -100,7 +98,7 @@ const TauViz = {
       return { type: 'unary', op: 'F', child: this._parseExpr(src.slice(2).trim()) };
     }
 
-    for (const op of ['always', 'sometimes', 'G', 'F', 'A', 'E', '!']) {
+    for (const op of ['always', 'sometimes', 'G', 'F', '!']) {
       if (src.startsWith(op + ' ') || src.startsWith(op + '(')) {
         return {
           type: 'unary', op,
@@ -423,11 +421,6 @@ const TauViz = {
           for (let t = 0; t < steps; t++) arr[t] = '?';
           break;
 
-        case 'A': // for-all paths — in single-trace view, same as the child
-        case 'E': // exists-path — in single-trace view, same as the child
-          for (let t = 0; t < steps; t++) arr[t] = child[t];
-          break;
-
         default:
           for (let t = 0; t < steps; t++) arr[t] = child[t];
       }
@@ -669,7 +662,6 @@ const TauViz = {
       'always': 'globally', 'sometimes': 'eventually',
       'U': 'until', 'R': 'release', 'W': 'weak until',
       'S': 'since (past)', 'T': 'triggered (past)',
-      'A': 'for-all paths (CTL*)', 'E': 'exists-path (CTL*)',
       '!': 'negation', '-': 'complement of the programs (semantic)',
       '&&': 'conjunction', '||': 'disjunction', '^^': 'exclusive or',
       '->': 'implication', '<-': 'reverse implication', '<->': 'equivalence',
@@ -694,10 +686,8 @@ const TauViz = {
         ['S', '\u03c6 S \u03c8 \u2261 \u2203k\u2264t: \u03c8(k) \u2227 \u2200j\u2208(k,t]: \u03c6(j)', this.colors.S],
         ['T', '\u03c6 T \u03c8 \u2261 \u00ac(\u00ac\u03c6 S \u00ac\u03c8) \u2014 past dual of Release', this.colors.T],
       ]},
-      { title: 'CTL* Path Quantifiers', ops: [
-        ['A', 'A(\u03c6) \u2261 \u03c6 holds on all computation paths', this.colors.A],
-        ['E', 'E(\u03c6) \u2261 \u03c6 holds on some computation path', this.colors.E],
-        ['\u2212', 'Semantic negation \u2014 no winning strategy exists', this.colors.sem],
+      { title: 'Semantic Operators', ops: [
+        ['\u2212', 'Semantic negation \u2014 the programs that do not meet \u03c6', this.colors.sem],
       ]},
       { title: 'Logical Connectives', ops: [
         ['&&', 'Conjunction \u2014 both must hold', this.colors.and],

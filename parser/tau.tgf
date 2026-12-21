@@ -78,9 +78,8 @@ temporal_call          => temporal_word_ref & temporal_prefix.
 temporal_word_ref      => temporal_word [offsets] ref_args [typed]
                           [_ "fallback" __ fp_fallback].
 temporal_word          => "sometimes" | "F" | "always" | "G" | "once" | "O"
-                        | "historically" | "H" | "A" | "E".
-temporal_prefix        => wff_sometimes | wff_always | wff_once | wff_historically
-                        | wff_A | wff_E.
+                        | "historically" | "H".
+temporal_prefix        => wff_sometimes | wff_always | wff_once | wff_historically.
 
 # wff and bf expressions
 #
@@ -142,7 +141,7 @@ or_closed_syntax       => wff_parenthesis | constraint | history | capture | wff
                             | ">" | "!>" | ">=" | "!>=") _ or_closed_term
                         | or_closed_term _ "<=" _ or_closed_term _ "<=" _ or_closed_term
                         | ("!" | "sometimes" | "<>" | "F" | "always" | "[]" | "G"
-                            | "once" | "O" | "historically" | "H" | "A" | "E") _ or_closed_syntax
+                            | "once" | "O" | "historically" | "H") _ or_closed_syntax
                         | or_closed_syntax _ ("^^" | "&&" | "U" | "until" | "R" | "release"
                             | "W" | "weak_until" | "S" | "since" | "T" | "trigger") _ or_closed_syntax.
 or_closed_call[has_call] => sym [offsets] ref_args [typed].
@@ -175,8 +174,6 @@ wff_tight_op           => (wff_temporal_lhs _ ("U" | "until") _ wff_or_operand) 
                           # T S wff and !(T S !wff)
                         | (("once" | "O") _ wff_or_operand)          :wff_once
                         | (("historically" | "H") _ wff_or_operand)  :wff_historically
-                        | ("A" _ wff_or_operand)                     :wff_A
-                        | ("E" _ wff_or_operand)                     :wff_E
                         | 'T'                                :wff_t
                         | 'F'                                :wff_f
                         | (bf    _ "<="  _ bf _ "<=" _ bf)   :bf_interval
@@ -506,8 +503,6 @@ cli_command            =>
         | ("explicit_valid":explicit_valid_sym __ spec_arg)   :explicit_valid_cmd
 # session management
         | ("reset" :reset_sym)                                :reset_cmd
-# fragment selection (default: ltl)
-        | ("fragment":fragment_sym __ fragment_name)           :fragment_cmd
 # arithmetic overflow (default: on; see overflow_directive)
         | overflow_directive                                  :overflow_cmd
 # option commands
@@ -554,8 +549,6 @@ option_name            => (alnum | '-')+.
 # quote, before the next command of the line.
 option_value           => (alnum | '.' | '-' | '_' | ':' | '/')+
                         | '"' (printable & ~'"')* '"'.
-fragment_name          => ("ltl" :fragment_ltl | "ctl_star" :fragment_ctl_star
-                        | "ctl*" :fragment_ctl_star).
 
 # command arguments
 #
@@ -607,7 +600,7 @@ help_arg               => help_sym | version_sym | quit_sym
                         | nnf_sym  | mnf_sym | onf_sym | qelim_sym
                         | subformulas_sym | select_sym
                         | whatis_sym | explicit_sym | explicit_valid_sym
-                        | reset_sym | fragment_sym
+                        | reset_sym
                         | overflow_sym
                         | "type":type_sym
                         | ("example" 's'?):examples_sym.

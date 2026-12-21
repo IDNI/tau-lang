@@ -130,18 +130,8 @@ struct messages {
 	static constexpr sv no_verdict_refused
 		= "the decision refused the specification (see above), so no "
 		  "verdict is given";
-	static constexpr sv unknown_ctl_star_e_witness
-		= "UNKNOWN: the CTL* reduction is unrealizable, but an E "
-		  "witness is encoded more strictly than E (over a past "
-		  "operator it ranges over every input branch; asked at "
-		  "several steps past --ltl-ctl-star-tableau-max-states, it "
-		  "shares its directions with the witnesses of the other "
-		  "steps); realizability could not be decided";
 	static constexpr sv non_temporal_normalization_failed
 		= "non-temporal normalization failed";
-	static constexpr sv a_e_both_polarity_unsound
-		= "A/E under a both-polarity connective (<->, ^, conditional "
-		  "guard) has no sound LTL encoding here";
 	static constexpr sv invalid_ba_type_id
 		= "the Boolean-algebra type id is invalid";
 	static constexpr sv ba_option_without_type_prefix

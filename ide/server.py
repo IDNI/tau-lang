@@ -177,20 +177,9 @@ async def _run_tau(args: list[str], *, timeout: float) -> subprocess.CompletedPr
 
 async def _run_command(binary: str, cmd: str, body: dict[str, Any], *,
                        timeout: float) -> subprocess.CompletedProcess:
-    """Run one REPL command in the fragment the request names.
-
-    Each command is a new process, so a fragment lasts only if the client
-    sends it every time. ltl is tau's default and needs no switch.
-    """
-    fragment = body.get("fragment", "ltl")
-    if fragment not in ("ltl", "ctl_star"):
-        raise ValueError(f"Unknown fragment: {fragment}")
-    if fragment == "ctl_star":
-        cmd = f"fragment ctl_star. {cmd}"
-    result = await _run_tau(
+    """Run one REPL command in a new tau process."""
+    return await _run_tau(
         [binary, "--evaluate", cmd, *TAU_OUTPUT_OPTIONS, "--quit"], timeout=timeout)
-    result.stdout = result.stdout.removeprefix("fragment: ctl_star\n\n")
-    return result
 
 
 TAU_EXECUTABLE = "tau.exe" if os.name == "nt" else "tau"
@@ -249,12 +238,10 @@ async def api_grammar():
         "constraint_rules": gi.constraint_productions,
         "keywords": gi.keywords,
         "temporal_ops": gi.temporal_ops,
-        "ctl_star_ops": gi.ctl_star_ops,
         "types": gi.types,
         "wff_ops": [(op, desc, label) for op, desc, label in gi.wff_ops],
         "bf_ops": [(op, desc, label) for op, desc, label in gi.bf_ops],
         "relational_ops": [(op, desc, label) for op, desc, label in gi.relational_ops],
-        "fragments": gi.fragments,
     })
 
 
@@ -272,10 +259,8 @@ async def api_grammar_tokens():
     return JSONResponse({
         "keywords": gi.keywords,
         "temporal_ops": gi.temporal_ops,
-        "ctl_star_ops": gi.ctl_star_ops,
         "commands": gi.commands,
         "types": gi.types,
-        "fragments": gi.fragments,
         "wff_ops": [op for op, _, _ in gi.wff_ops],
         "bf_ops": [op for op, _, _ in gi.bf_ops],
         "relational_ops": [op for op, _, _ in gi.relational_ops],
@@ -325,10 +310,6 @@ TEMPLATES = [
     {"name": "Recurrence Relation",
      "content": "# Define and use a recurrence relation\nf(x) := x | x'.\n"
                 "valid all y f(y) = 1.\n"},
-    {"name": "CTL* Fragment",
-     "content": "# CTL* operators (A, E)\n"
-                "# Eval, REPL and quick actions need CTL* selected in the top bar.\n\n"
-                "# Forall-paths eventually safe\n# A F (o1[t] = 1).\n"},
     {"name": "Quantifier Elimination",
      "content": "# Quantifier elimination example\nqelim ex x (x & y = x).\n"},
     {"name": "Substitution",
@@ -796,9 +777,9 @@ def get_help_content() -> dict[str, Any]:
                 "title": "Examples",
                 "content": HELP_EXAMPLES,
             },
-            "fragments": {
-                "title": "Logic Fragments",
-                "content": HELP_FRAGMENTS,
+            "semantic-ops": {
+                "title": "Semantic Operators",
+                "content": HELP_SEMANTIC_OPS,
             },
             "normal-forms": {
                 "title": "Normal Forms",
@@ -879,8 +860,6 @@ wff := (wff)              # parenthesized
      | sometimes wff       # <> / sometimes
      | always wff          # [] / always / G
      | F wff               # eventually (LTL F)
-     | A wff               # forall-path (CTL*)
-     | E wff               # exists-path (CTL*)
      | wff ? wff : wff     # conditional
      | all vars wff        # universal quantification
      | ex vars wff         # existential quantification
@@ -957,12 +936,12 @@ HELP_OPERATORS = """
 | Since | `phi S psi` | (past) phi has held since psi was true |
 | Triggered | `phi T psi` | (past) triggered operator |
 
-### CTL* Operators (requires `fragment ctl_star`)
+### Semantic Operators (whole specifications, no fragment needed)
 | Operator | Syntax | Meaning |
 |----------|--------|---------|
-| For-all paths | `A phi` | phi holds on all computation paths |
-| Exists path | `E phi` | phi holds on some computation path |
-| Semantic neg | `- phi` | no winning strategy satisfying phi |
+| Semantic neg | `- phi` | the programs that do not meet phi |
+| Semantic and | `phi &&& psi` | the programs that meet both |
+| Semantic or | `phi \\|\\|\\| psi` | the programs that meet one of them |
 
 ### Boolean Operators (wff level)
 | Operator | Syntax | Meaning |
@@ -1063,8 +1042,6 @@ HELP_COMMANDS = """
 | `%N` | Reference history entry N |
 | `%-N` | Reference Nth-from-last entry |
 | `reset.` | Reset the session |
-| `fragment ltl.` | Switch to LTL fragment (default) |
-| `fragment ctl_star.` | Switch to CTL* fragment |
 
 ### Options
 | Command | Description |
@@ -1164,15 +1141,6 @@ dnf (a = 0 || b = 0) && c = 0.
 nnf !(a = 0 && b = 0 -> c = 0).
 ```
 
-### CTL* (requires fragment switch)
-```tau
-fragment ctl_star.
-# For all paths, eventually safe
-A F (o1[t] = 1).
-# There exists a path where o2 reaches 1
-E F (o2[t] = 1).
-```
-
 ### Quantifier Elimination
 ```tau
 qelim ex x (x & y = x).
@@ -1185,40 +1153,10 @@ subst a = 0 && b = 0 [a / c | d].
 ```
 """
 
-HELP_FRAGMENTS = """
-## Logic Fragments
+HELP_SEMANTIC_OPS = """
+## Semantic Operators
 
-Tau supports multiple logic fragments that determine which operators are available.
-
-### LTL Fragment (default)
-The default fragment. Supports standard LTL temporal operators:
-- `always` / `[]` / `G` — globally
-- `sometimes` / `<>` — eventually
-- `F` — future/eventually
-- `U` — until
-- `R` — release
-- `W` — weak until
-- `S` — since (past)
-- `T` — triggered (past)
-
-Switch to LTL:
-```tau
-fragment ltl.
-```
-
-### CTL* Fragment
-Extends LTL with branching-time operators:
-- `A phi` — for all computation paths, phi holds
-- `E phi` — there exists a computation path where phi holds
-
-Switch to CTL*:
-```tau
-fragment ctl_star.
-```
-
-### Semantic operators (`-`, `&&&`, `|||`)
-They act on the sets of programs of whole specifications, in every
-fragment, where `!`, `&&` and `||` act on traces:
+They act on the sets of programs of whole specifications, where `!`, `&&` and `||` act on traces:
 - `- S` — the programs that do not meet S
 - `S1 &&& S2` — the programs that meet both
 - `S1 ||| S2` — the programs that meet one of them

@@ -100,10 +100,6 @@ add_repl_test(evaluator_coverage-core_refuses_a_position_before_step_0
 	"unrealizable_core G o1[-1] = 0"
 	"the stream position o1\\[-1\\]:tau is before step 0, which no run plays"
 	FAIL_REGEX "realizable[\r\n]")
-add_repl_test(evaluator_coverage-core_refuses_ctl_star_in_the_ltl_fragment
-	"unrealizable_core A (G o1[t] = 0)"
-	"CTL[*] operators [(]A/E[)] require the ctl_star fragment"
-	FAIL_REGEX "realizable[\r\n]")
 
 # a tau value typed at the console may span lines: a line that does not end
 # the value waits for the next

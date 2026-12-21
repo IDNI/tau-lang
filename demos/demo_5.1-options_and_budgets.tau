@@ -172,7 +172,7 @@ set bv-bitblast-max-nodes 1048576
 
 # reset returns the session to the state it started in: it stops a run in
 # progress, clears the history, the definitions, the streams, the declared
-# types and the caches, and sets the fragment back to ltl and the arithmetic
+# types and the caches, and sets the arithmetic
 # back to overflow on. The options keep their values. The synthesis options
 # below start from this clean session:
 

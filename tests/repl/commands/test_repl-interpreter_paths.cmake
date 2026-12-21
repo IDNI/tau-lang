@@ -1,7 +1,7 @@
 #
 # Paths of the execution engine that the other run suites leave out: the
 # routes make_interpreter takes for a fixed step or a disjunction the safety
-# pipeline cannot play, a CTL* specification over finite traces, the
+# pipeline cannot play, the
 # atomless decode of a warm-up step before outputs that must differ, streams a
 # run cannot open or write, a compositional part without a data-game
 # strategy, an update that joins two parts of the running specification,
@@ -29,12 +29,6 @@ add_multiline_repl_test(interpreter_paths-fixed_step_read_by_input_unsat
 	STDIN "run 3 steps (always o1[t]:bv[1] = i1[t]:bv[1]) && (o1[2]:bv[1] = 1).\\n1\\n1\\n1\\nq\\nq\\n"
 	FAIL_REGEX ":= " REQUIRES ltlsynt)
 
-# Over finite traces a CTL* specification has no reduction to LTL, so the
-# run refuses it.
-add_multiline_repl_test(interpreter_paths-ctl_star_reduction_refused_finite
-	"no path quantifiers A and E.*not executable \\(CTL\\* reduction failed\\)"
-	STDIN "fragment ctl_star\\nset ltl-semantics finite\\nrun 2 steps A (G (o1[t] = 1)).\\nq\\nq\\n"
-	NO_FAIL_REGEX)
 # -S is the set { S }:tau' over finite traces too: no program makes the
 # environment raise i1, so the complement holds every program
 add_multiline_repl_test(interpreter_paths-semantic_complement_finite

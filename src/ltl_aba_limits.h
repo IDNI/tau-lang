@@ -29,18 +29,6 @@
 namespace idni::tau_lang {
 
 /**
- * @brief Cap on the states, and on the covers of one state, of the tableau
- * of a CTL* `E` asked at several steps; past it the witness paths share one
- * set of directions and an unrealizable verdict is undecided.
- *
- * Runtime parameter by policy (`--ltl-ctl-star-tableau-max-states`, REPL
- * `set ltl-ctl-star-tableau-max-states`,
- * `api::set_ltl_ctl_star_tableau_max_states`); 0 = unlimited. Default 64.
- * Read through @ref ltl_ctl_star_tableau_max_states.
- */
-inline size_t ltl_ctl_star_tableau_max_states_param = 64;
-
-/**
  * @brief Retired: the option `--ltl-refinement-rounds` (REPL
  * `set ltl-refinement-rounds`, `api::set_ltl_max_refinement_rounds`) has no
  * effect. The ABA-oracle refinement of `is_ltl_aba_realizable` blocks one
@@ -513,14 +501,6 @@ inline void warn_ltl_alg_retired() {
 		"the formula";
 }
 
-/**
- * @brief Effective cap on the tableau of a CTL* `E` asked at several steps
- * (0 = unlimited).
- */
-inline size_t ltl_ctl_star_tableau_max_states() {
-	return ltl_ctl_star_tableau_max_states_param;
-}
-
 /// The steps of the self-check of a realizable verdict (0 = no check).
 inline size_t ltl_self_check_steps() { return ltl_self_check_steps_param; }
 
@@ -857,8 +837,8 @@ inline thread_local bool ltl_input_twins = false;
 /**
  * @brief Read by no route: no algebra synthesises its formulas
  * propositionally any more, so every formula gets the abstraction and the
- * game skeleton of the data game. The execution of a CTL* witness reduction
- * still clears it.
+ * game skeleton of the data game. The execution of a specification with
+ * hidden witness streams still clears it.
  */
 inline thread_local bool ltl_propositional_synthesis = true;
 

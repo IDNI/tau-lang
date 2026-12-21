@@ -69,8 +69,6 @@ add_repl_test(help_set_names_zero_exceptions "help set"
 # silently. A misspelled command gets the command's name in its hint.
 add_repl_test(help_cmd-unknown_topic_is_not_read_silently "help nonexistent"
 	"command `help`" NO_FAIL_REGEX)
-add_repl_test(help_cmd-unknown_fragment_is_not_read_silently "fragment foo."
-	"command `fragment`" NO_FAIL_REGEX)
 add_repl_test(help_cmd-misspelled_command_gets_a_hint "sta T."
 	"did you mean `sat`" NO_FAIL_REGEX)
 # The fail patterns read the warning, which quotes the command word: the

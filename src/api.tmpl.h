@@ -322,12 +322,6 @@ result<void> api<node>::set_ltl_propositions(const std::string& mode) {
 }
 
 template <NodeType node>
-void api<node>::set_ltl_ctl_star_tableau_max_states(size_t n) {
-	option_change_guard<node> guard;
-	ltl_ctl_star_tableau_max_states_param = api_count_param(n);
-}
-
-template <NodeType node>
 void api<node>::set_ltl_max_refinement_rounds(size_t n) {
 	option_change_guard<node> guard;
 	ltl_max_refinement_rounds_param = api_count_param(n);
@@ -551,11 +545,6 @@ std::string api<node>::get_ltl_propositions() {
 }
 
 template <NodeType node>
-size_t api<node>::get_ltl_ctl_star_tableau_max_states() {
-	return ltl_ctl_star_tableau_max_states();
-}
-
-template <NodeType node>
 size_t api<node>::get_ltl_max_refinement_rounds() {
 	return ltl_max_refinement_rounds_param;
 }
@@ -670,9 +659,6 @@ std::span<const typename api<node>::count_limit> api<node>::count_limits() {
 		{ "cache_bound", &a::set_cache_bound, &a::get_cache_bound },
 		{ "max_cover_products", &a::set_max_cover_products,
 			&a::get_max_cover_products },
-		{ "ltl_ctl_star_tableau_max_states",
-			&a::set_ltl_ctl_star_tableau_max_states,
-			&a::get_ltl_ctl_star_tableau_max_states },
 		{ "ltl_max_refinement_rounds", &a::set_ltl_max_refinement_rounds,
 			&a::get_ltl_max_refinement_rounds },
 		{ "ltl_self_check_steps", &a::set_ltl_self_check_steps,
@@ -2907,7 +2893,7 @@ result<bool> api<node>::decide_realizable(tref fm) {
 		// realizability only when no input stream is involved: over inputs it
 		// would answer `(o1:bv[1] = 1) && (i1:bv[1] = 0)` REALIZABLE, although
 		// the environment owns i1.
-		if (!atom_has_any_input<node>(fm) && !has_ctl_star_operators<node>(fm))
+		if (!atom_has_any_input<node>(fm))
 			if (auto fast = ba_fast_path_sat<node>(fm); fast.has_value()) {
 				return checked(by_satisfiability(fast.value()));
 			}
@@ -2982,9 +2968,7 @@ result<bool> api<node>::decide_realizable(tref fm) {
 			r.append(std::move(asked));
 			sat_r.reset();
 		};
-		if (has_ctl_star_operators<node>(fm)) {
-			return checked(is_ctl_star_realizable<node>(target, 0, true));
-		} else if (realizability_has_game_operators<node>(fm)) {
+		if (realizability_has_game_operators<node>(fm)) {
 			// is_tau_formula_sat answers satisfiability, and
 			// realizable() needs realizability, so it asks the
 			// realizability procedure directly.
@@ -3449,10 +3433,7 @@ result<bool> api<node>::decide_sat(tref fm, free_variable_reading& read,
 		// asked only when the program of a T cannot be built: a T the
 		// pipeline gives is checked as realizable checks it.
 		auto pipeline_gives_no_verdict = [fm]() -> result<bool> {
-			// CTL* is checked as before: the LTL pipeline always
-			// refuses it, which says nothing about this route
-			if (atom_has_any_input<node>(fm) || !is_formula(fm)
-				|| has_ctl_star_operators<node>(fm))
+			if (atom_has_any_input<node>(fm) || !is_formula(fm))
 					return result<bool>(false);
 			auto target = realizability_target_of(fm);
 			if (!target.has_value() || !target.value())
@@ -3824,14 +3805,6 @@ result<bool> api<node>::decide_valid(tref fm) {
 		// aborted on a cvc5 exception).
 		if (!is_formula_or_spec_root<node>(fm)) {
 			return r.with_assert_check_error(code::invalid_argument, "Invalid formula");
-		}
-		// Validity of a CTL* formula quantifies over every computation tree,
-		// which no procedure here decides; is_tau_impl would read the opaque
-		// A / E nodes as "not valid".
-		if (has_ctl_star_operators<node>(fm)) {
-			return r.with_error(code::solver_error,
-				"UNKNOWN: validity of a formula with CTL* operators "
-				"(A / E) cannot be decided");
 		}
 		// Deciding a counterexample can register the temporary outputs
 		// used for its inputs. A later command is free to declare those
@@ -4245,7 +4218,7 @@ result<bool> check_spec_time(tref input) {
 	using tt = typename tau::traverser;
 	result<bool> r;
 	const tref spec = run_input_of<node>(input);
-	if (!spec || has_ctl_star_operators<node>(spec)) return r.with_value(true);
+	if (!spec) return r.with_value(true);
 	tref fm = tau::get(spec).is(tau::spec)
 		? (tt(spec) | tau::main | tau::wff | tt::ref) : spec;
 	if (!fm) return r.with_value(true);
@@ -4258,7 +4231,6 @@ result<bool> check_spec_time(tref input) {
 		is_temporal_quantifier<node>))
 	{
 		tref joined = join_registered_definitions<node>(spec);
-		if (has_ctl_star_operators<node>(joined)) return r.with_value(true);
 		if (tau::get(joined).is(tau::spec)) {
 			// If every read in the definitions and the call arguments
 			// is already bound, expansion cannot expose a free time.
@@ -4283,8 +4255,7 @@ result<bool> check_spec_time(tref input) {
 			// as the scoping check reads it (expand_calls_for_check).
 			if (!calls_recur_growing<node>(defs)) {
 				TAU_TRY(fm, nso_rr_apply<node>(defs));
-				if (!fm || has_ctl_star_operators<node>(fm))
-					return r.with_value(true);
+				if (!fm) return r.with_value(true);
 			}
 		}
 	}

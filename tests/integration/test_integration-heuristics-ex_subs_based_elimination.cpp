@@ -201,9 +201,9 @@ TEST_SUITE("ex_subs_based_elimination") {
 	}
 
 	// What a witness holds decides the operators it may be moved under: one
-	// that reads no stream goes under a path quantifier, a stream at a fixed
-	// step only under the temporal operators of one path, and a stream at a
-	// relative time under none.
+	// that reads no stream goes under a temporal operator, a stream at a
+	// fixed step stays out of the temporal operators, and a stream at a
+	// relative time goes under none.
 	TEST_CASE("witness check: by what the witness holds and where the variable occurs") {
 		auto var = build_variable<node_t>("x", tau_type_id<node_t>()); // tau typed variable 'x'
 		auto bx = build_bf_variable<node_t>("x", tau_type_id<node_t>());
@@ -216,26 +216,17 @@ TEST_SUITE("ex_subs_based_elimination") {
 			build_var_name<node_t>("o1"), tau_type_id<node_t>(), "t");
 		tref plain = atom;
 		tref under_g = build_wff_always<node_t>(atom);
-		tref under_a = build_wff_A<node_t>(atom);
-		tref under_e = build_wff_E<node_t>(atom);
-		// a path quantifier below a temporal operator
-		tref under_g_a = build_wff_always<node_t>(build_wff_or<node_t>(
-			build_bf_eq<node_t>(variable, constant), under_a));
 		auto moves = [&](tref witness, tref scope) {
 			return moves_witness_out_of_context<node_t>(var, witness, scope);
 		};
 		for (tref witness : { constant, variable }) {
-			for (tref scope : { plain, under_g, under_a, under_e,
-					under_g_a })
+			for (tref scope : { plain, under_g })
 				CHECK( !moves(witness, scope) );
 		}
 		for (tref scope : { plain, under_g })
 			CHECK( !moves(fixed, scope) );
-		for (tref scope : { under_a, under_e, under_g_a })
-			CHECK( moves(fixed, scope) );
 		CHECK( !moves(relative, plain) );
-		for (tref scope : { under_g, under_a, under_e, under_g_a })
-			CHECK( moves(relative, scope) );
+		CHECK( moves(relative, under_g) );
 		// A reference has no body here, and its definition may be given
 		// later as a read at the current step (`k() := o1[t]`): it counts
 		// as a stream at a relative time, with or without an argument.
@@ -245,13 +236,7 @@ TEST_SUITE("ex_subs_based_elimination") {
 			tref reference = tau::get(eq).find_top(is<node_t, tau::bf_ref>);
 			REQUIRE( reference != nullptr );
 			CHECK( !moves(reference, plain) );
-			for (tref scope : { under_g, under_a, under_e, under_g_a })
-				CHECK( moves(reference, scope) );
+			CHECK( moves(reference, under_g) );
 		}
-		// where the variable does not occur under the operator, nothing moves
-		tref beside = build_wff_and<node_t>(atom, build_wff_A<node_t>(
-			build_bf_eq<node_t>(variable, constant)));
-		CHECK( !moves(fixed, beside) );
-		CHECK( !moves(relative, beside) );
 	}
 }

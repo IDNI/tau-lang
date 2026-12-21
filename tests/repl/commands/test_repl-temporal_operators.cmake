@@ -2,7 +2,7 @@
 # Every temporal spelling through the REPL: the prefix operators in their
 # three spellings each (always/G/[], sometimes/F/<>), the binary operators
 # in their word and letter spellings (until/U, release/R, weak_until/W,
-# since/S, trigger/T) and the CTL* path quantifiers A and E.
+# since/S, trigger/T).
 #
 # A parity case enters several spellings of one formula: the REPL reuses
 # the history slot of a formula it already holds, so the "%1[^%]*%1" regex
@@ -117,44 +117,17 @@ add_repl_test(temporal_ops-nnf_nested_until_in_since
 	"nnf !((o1[t] = 1) S ((o2[t] = 1) U (o1[t] = 1)))"
 	"o1\\[t\\]:tau != 1 T \\(o2\\[t\\]:tau != 1 R o1\\[t\\]:tau != 1\\)")
 
-# ── the CTL* path quantifiers A and E ───────────────────────────────────────
+# ── CTL* is dropped ──────────────────────────────────────────────────────────
 
-# the default fragment rejects them
-add_repl_test(temporal_ops-sat_A_rejected_by_default
-	"sat A (G (o1[t] = 1))" "require the ctl_star" NO_FAIL_REGEX)
-add_repl_test(temporal_ops-sat_E_rejected_by_default
-	"sat E (F (o1[t] = 1))" "require the ctl_star" NO_FAIL_REGEX)
-
-# every prefix spelling under A and E
-add_repl_test(temporal_ops-sat_A_brackets_output "fragment ctl_star. sat A ([] o1[t] = 1)" ": T")
-add_repl_test(temporal_ops-sat_A_G_output "fragment ctl_star. sat A (G (o1[t] = 1))" ": T")
-add_repl_test(temporal_ops-sat_A_sometimes_output "fragment ctl_star. sat A (sometimes o1[t] = 1)" ": T")
-add_repl_test(temporal_ops-sat_A_diamond_input "fragment ctl_star. sat A (<> i1[t] = 1)" ": F")
-add_repl_test(temporal_ops-sat_E_diamond_output "fragment ctl_star. sat E (<> o1[t] = 1)" ": T" REQUIRES ltlsynt)
-add_repl_test(temporal_ops-sat_E_F_output "fragment ctl_star. sat E (F (o1[t] = 1))" ": T" REQUIRES ltlsynt)
-
-# every binary operator under A and E
-add_repl_test(temporal_ops-sat_E_until_output "fragment ctl_star. sat E ((o1[t] = 0) until (o1[t] = 1))" ": T" REQUIRES ltlsynt)
-add_repl_test(temporal_ops-sat_A_until_input "fragment ctl_star. sat A ((o1[t] = 0) until (i1[t] = 1))" ": F" REQUIRES ltlsynt)
-add_repl_test(temporal_ops-sat_A_release_output "fragment ctl_star. sat A ((o1[t] = 1) release (o1[t] = 0))" ": T" REQUIRES ltlsynt)
-add_repl_test(temporal_ops-sat_A_weak_until_input "fragment ctl_star. sat A ((o1[t] = 1) weak_until (i1[t] = 1))" ": T" REQUIRES ltlsynt)
-add_repl_test(temporal_ops-sat_E_since_output "fragment ctl_star. sat E ((o1[t] = 1) since (o1[t] = 0))" ": T" REQUIRES ltlsynt)
-add_repl_test(temporal_ops-sat_A_trigger_output "fragment ctl_star. sat A ((o1[t] = 1) trigger (o1[t] = 0))" ": T" REQUIRES ltlsynt)
-
-# normalize and whatis keep the path quantifier
-add_repl_test(temporal_ops-normalize_A_prints_A_always
-	"fragment ctl_star. normalize A (G (o1[t] = 1))" "A always o1")
-add_repl_test(temporal_ops-normalize_E_prints_E_F
-	"fragment ctl_star. normalize E (<> o1[t] = 1)" "E F o1")
-# nnf turns !A into E! and !E into A!
-add_repl_test(temporal_ops-nnf_not_A_is_E
-	"fragment ctl_star. nnf !(A(G(o1[t] = 1)))" "E F o1\\[t\\]:tau != 1")
-add_repl_test(temporal_ops-nnf_not_E_is_A
-	"fragment ctl_star. nnf !(E(F(o1[t] = 1)))" "A always o1\\[t\\]:tau != 1")
-add_repl_test(temporal_ops-whatis_A_is_wff
-	"fragment ctl_star. whatis A (always o1[t] = 1)" "node type: wff")
-add_repl_test(temporal_ops-whatis_E_is_wff
-	"fragment ctl_star. whatis E (sometimes o1[t] = 1)" "node type: wff")
+# The path quantifiers A and E are no longer part of the language: with a
+# space before the parenthesis the text cannot be read as a call either, so
+# it is a syntax error. The `fragment` command is gone as well.
+add_repl_test(temporal_ops-ctl_star_path_quantifiers_are_syntax_errors
+	"sat A (G o1[t] = 1)." "Syntax Error" NO_FAIL_REGEX)
+add_repl_test(temporal_ops-ctl_star_E_is_a_syntax_error
+	"sat E (F o1[t] = 1)." "Syntax Error" NO_FAIL_REGEX)
+add_repl_test(temporal_ops-fragment_command_is_a_syntax_error
+	"fragment ctl_star." "Syntax Error" NO_FAIL_REGEX)
 
 # A constant next to a temporal formula needs no temporal quantifier of its
 # own: it does not depend on time.
@@ -162,5 +135,3 @@ add_repl_test(temporal_ops-always_and_T
 	"sat (always o1[t] = 1) && T" ": T")
 add_repl_test(temporal_ops-always_and_F
 	"sat (always o1[t] = 1) && F" ": F")
-add_repl_test(temporal_ops-ctl_star_and_T
-	"fragment ctl_star. sat (A F o51[t] = 1) && T" ": T")
