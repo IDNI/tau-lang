@@ -28,8 +28,12 @@ namespace idni::tau_lang {
  * @brief True for a hidden stream of a program-set expression: the
  * prediction outputs `w_ps<n>_d_<input>` and the selector outputs
  * `w_ps<n>_b` and the membership outputs `w_ps<n>_m` that
- * compile_program_set adds (program_set.h). They are
- * solved by the system and never written. A lag on such a stream gives no
+ * compile_program_set adds (program_set.h), solved by the system and never
+ * written, and the fresh inputs `w_ps_u<j>` of the universe of programs
+ * (program_set_compiled::universe_inputs), never named by a user (the parse
+ * refuses a text that declares one or reads one in the body of a constant,
+ * engine_streams.h; `run` and the verdicts refuse a specification that reads
+ * one). A lag on such a stream gives no
  * clause a warm-up (see body_max_lookback): an output was chosen before
  * the step it is read at.
  * @param name Stream name.

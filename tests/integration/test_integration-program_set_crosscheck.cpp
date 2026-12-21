@@ -708,10 +708,16 @@ TEST_SUITE("program_set complete-type cross-check") {
 			{ "T9", "{ always (o1[t]:sbf = 1 || [t > 0]) }:tau'"
 				" & { always (o1[t]:sbf != 1 || [t > 0]) }:tau'"
 				" & { always o2[t]:sbf = i1[t]:sbf }:tau", T },
+			// T9' and T10: FLIPPED from F. The universe of programs is
+			// fixed (one Boolean algebra for tau, 21 Dec 2026): a program
+			// may read an input no literal names, and its first output
+			// may follow it, so both complements meet. The compiled
+			// formula carries that input (a fresh carrier input), and the
+			// route reads it as any other input.
 			{ "T9'", "{ always (o1[t]:sbf = 1 || [t > 0]) }:tau'"
-				" & { always (o1[t]:sbf != 1 || [t > 0]) }:tau'", F },
+				" & { always (o1[t]:sbf != 1 || [t > 0]) }:tau'", T },
 			{ "T10", "{ (always i1[t]:sbf = 0) -> always (o1[t]:sbf != 1 || [t > 0]) }:tau'"
-				" & { (always i1[t]:sbf = 0) -> always (o1[t]:sbf = 1 || [t > 0]) }:tau'", F },
+				" & { (always i1[t]:sbf = 0) -> always (o1[t]:sbf = 1 || [t > 0]) }:tau'", T },
 			{ "T11", "{ sometimes o1[t]:sbf = 1 }:tau"
 				" & { always sometimes o1[t]:sbf = 1 }:tau'", T },
 			{ "T12", "{ always (i1[t]:sbf != 0 -> sometimes o1[t]:sbf = 1) }:tau"

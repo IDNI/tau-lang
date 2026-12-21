@@ -536,6 +536,17 @@ add_repl_test(sat_cmd-x_beside_a_stream_warns
 	"sat G(X o1[t]:bv[8] = 1)" "X is not an operator: .*o1\\[t\\+1\\]" FLAGS -c false NO_TRACE REQUIRES bv)
 add_repl_test(sat_cmd-y_beside_a_stream_warns
 	"sat G(Y o1[t]:bv[8] = 1)" "Y is not an operator: .*o1\\[t-1\\]" FLAGS -c false NO_TRACE REQUIRES bv)
+# A command that refuses the free variable X says the same.
+add_repl_test(sat_cmd-x_free_variable_refusal_names_the_operator
+	"realizable G (X o1[t]:sbf = 1)"
+	"X is a free variable\\.[^\n]*X is not an operator: [^\n]*o1\\[t\\+1\\]"
+	NO_TRACE)
+# X with parentheses reads as a call and is a syntax error: the hint says
+# that X is no operator.
+add_repl_test(sat_cmd-x_with_parentheses_hint
+	"realizable G (i1[t]:sbf = 1 -> X (o1[t]:sbf = 1))"
+	"Syntax Error.*hint: X is not an operator: [^\n]*o1\\[t\\+1\\]"
+	NO_FAIL_REGEX NO_TRACE)
 add_repl_test(sat_cmd-x_without_streams_does_not_warn
 	"sat X = 0" "%1: T" FLAGS -c false NO_TRACE FAIL_REGEX "not an operator")
 
@@ -1022,13 +1033,13 @@ add_multiline_repl_test(sat_cmd-block_condition_definition_fresh_session
 # an input fixed at step 0 in the compiled term. T, never the F of the
 # negation of the formula, nor the refusal.
 add_repl_test(sat_cmd-block_condition_definition_reads_an_input
-	"sat <:c>:sbf = 0 && { {p(x:sbf) := G(i1[t]:sbf = x). p(<:c>:sbf)}:tau }' != 0"
+	"sat <:c>:sbf = 0 && { p(x:sbf) := G(i1[t]:sbf = x). p(<:c>:sbf) }:tau' != 0"
 	"%[0-9]+: T[\r\n]"
 	FAIL_REGEX "%[0-9]+: F|UNKNOWN|depends on the value|not supported yet|Assert|Abort|${TAU_REPL_DEFAULT_FAIL_REGEX}"
 	REQUIRES ltlsynt sbf)
 # The same complement written without a definition.
 add_repl_test(sat_cmd-block_condition_complement_over_inputs_every_value
-	"sat <:c>:sbf = 0 && { {G(i1[t]:sbf = <:c>:sbf)}:tau }' != 0"
+	"sat <:c>:sbf = 0 && { G(i1[t]:sbf = <:c>:sbf) }:tau' != 0"
 	"%[0-9]+: T[\r\n]"
 	FAIL_REGEX "%[0-9]+: F|UNKNOWN|depends on the value|not supported yet|Assert|Abort|${TAU_REPL_DEFAULT_FAIL_REGEX}"
 	REQUIRES ltlsynt sbf)
@@ -1036,14 +1047,14 @@ add_repl_test(sat_cmd-block_condition_complement_over_inputs_every_value
 # G(i1 & c = 0) holds on every trace) has no condition over sbf: F or the
 # refusal, never T.
 add_repl_test(sat_cmd-block_condition_complement_over_inputs_some_values
-	"sat <:c>:sbf = 0 && { {G(i1[t]:sbf & <:c>:sbf = 0)}:tau }' != 0"
+	"sat <:c>:sbf = 0 && { G(i1[t]:sbf & <:c>:sbf = 0) }:tau' != 0"
 	"%[0-9]+: F[\r\n]|UNKNOWN|depends on the value|not supported yet"
 	FAIL_REGEX "%[0-9]+: T|Assert|Abort" REQUIRES ltlsynt sbf)
 # These blocks held the old semantic negation `-` (a negated realizability
 # verdict) inside a constant of type tau. `-` is now the complement of a
-# set of programs, allowed only at the top level of a specification and
-# never inside a constant (see
-# test_repl-semantic_operators), so each is refused.
+# set of programs (`{ S }:tau'`), allowed only at the top level of a
+# specification or of a constant's body, never under `&&` as here (see
+# test_repl-semantic_operators), so each is still refused.
 add_repl_test(sat_cmd-block_condition_semantic_negation_true_at_every_value_refused
 	"fragment ctl_star. sat { G(o1[t]:sbf = <:c>:sbf) && -(G(i1[t]:sbf & <:c>:sbf = 1)) }:tau != 0 && <:c>:sbf = 1"
 	"allowed only at the top level of a specification" NO_FAIL_REGEX
@@ -1065,7 +1076,7 @@ add_repl_test(sat_cmd-block_condition_semantic_negation_finite_named_refused
 	"allowed only at the top level of a specification" NO_FAIL_REGEX
 	REQUIRES sbf)
 add_repl_test(sat_cmd-block_condition_term_literal_branches_named_refused
-	"fragment ctl_star. sat <:c>:sbf = 0 && { {G(i1[t]:sbf & <:c>:sbf = 0) && -(G(o2[t]:sbf = <:c>:sbf))}:tau }' != 0"
+	"fragment ctl_star. sat <:c>:sbf = 0 && { G(i1[t]:sbf & <:c>:sbf = 0) && -(G(o2[t]:sbf = <:c>:sbf)) }:tau' != 0"
 	"allowed only at the top level of a specification" NO_FAIL_REGEX
 	REQUIRES sbf)
 # control: the same block with the operand itself in place of its negation

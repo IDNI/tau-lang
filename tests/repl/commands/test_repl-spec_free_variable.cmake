@@ -201,3 +201,10 @@ add_multiline_repl_test(spec_free_variable-namespaced_tuple_constant_realizable
 	"%[0-9]+: T[\r\n]"
 	"type Point = {a: sbf, b: sbf}" "realizable <ns:p>:Point = 0"
 	FAIL_REGEX "free variable|Error|${_tau_spec_fv_crash}")
+
+# `bot:qint` without braces is the product of the free variables b, o and t,
+# not the least element: the warning says how the element is written
+add_repl_test(spec_free_variable-warning_names_braced_bot
+	"valid {[0,1)}:qint & {[1,2)}:qint = bot:qint"
+	"the least and the greatest element are written \\{bot\\}:T and \\{top\\}:T"
+	NO_TRACE REQUIRES qint)

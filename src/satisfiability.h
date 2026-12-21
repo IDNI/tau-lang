@@ -583,8 +583,9 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time = 0,
  * Such a read is in the text of a Tau constant only, as in an update: a
  * specification and a run refuse it. The zero test of a Tau constant is
  * unrealizability with the inputs universal and the past chosen by the
- * system, and the past is every step before step 0, its inputs included: a
- * Tau constant is a formula read at any position of a trace, and its value
+ * system, and the past is every step before step 0, its inputs included: the
+ * specification of a Tau constant (a set of programs) floats, read at any
+ * position of a trace, and its value
  * must not change when it is put into an update that reads the run's
  * history there. So an input read before step 0 is decided as an output
  * read before step 0 is: one value the system chooses before the play. The
@@ -649,10 +650,12 @@ result<tref> pin_written_warm_ups(tref fm);
  * output (`inputs_as_outputs`, as `api::valid_spec` does; `trace_check_sat`),
  * and `false` means some trace satisfies @p f1 and violates @p f2. This is the
  * reading of a validity check (`is_tau_impl(T, fm)`), of the Tau algebra's
- * `= 1`, of the splitter and of the pointwise revision checks; which
- * programs a specification admits, with the inputs chosen by an
- * environment, is the question of the program-set compiler
- * (`api::program_set_realizable`), not of this check.
+ * `= 1` of a literal (every program realizes a specification exactly when
+ * it holds on every trace), of the trace-level formula splitter
+ * (splitter.h) and of the pointwise revision checks; which programs a
+ * specification or an expression of tau values admits, with the inputs
+ * chosen by an environment, is the question of the compiler of set
+ * expressions (`api::program_set_realizable`), not of this check.
  * @tparam node Tree node type.
  * @param f1 Antecedent formula.
  * @param f2 Consequent formula.

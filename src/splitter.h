@@ -7,6 +7,14 @@
  * Provides `tau_splitter` and `tau_bad_splitter`, which compute a splitter of
  * a normalized Tau formula: a satisfiable formula strictly implying it and
  * not equivalent to it. Internal helpers reside in `splitter.tmpl.h`.
+ *
+ * These split the traces of a formula, which is not the splitter of the tau
+ * algebra: a value `{ S }:tau` is the set of programs that realize S, and a
+ * formula strictly below S can have the same programs or none. A value of
+ * type tau is split by `splitter()` of tau_ba.tmpl.h: the value intersected
+ * with a test of an output stream it already reads when one gives a proper
+ * part, and otherwise with `{ always o__split<n>[t]:tau = 0 }:tau`
+ * (`temporal_split_guard_avoiding`), n fresh for every literal of the value.
  */
 
 #ifndef __IDNI__TAU__SPLITTER_H__

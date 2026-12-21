@@ -40,27 +40,28 @@ struct ba_descriptor<tau_ba<BaseBAs...>, node<PackBAs...>> {
 		if (x.term && x.term->get())
 			idni::hash_combine(seed, tau::get(x.term->get()).hash);
 		if (x.run_update) idni::hash_combine(seed, x.run_update);
-		if (x.kind != tau_ba_kind::formula)
-			idni::hash_combine(seed,
-				static_cast<std::uint64_t>(x.kind));
 		return seed;
 	}
+	/// Atomless: every nonzero value E has a proper nonzero part, at worst
+	/// its intersection with the guard of an output no literal of E reads
+	/// (splitter(), which first tries the outputs E reads). This needs the universe of programs to hold an output
+	/// of every stream name, also those no specification names; a universe
+	/// fixed to the declared streams would make, e.g., the value of
+	/// `{ always o1[t]:bv[1] = 0 }:tau` an atom when nothing else is
+	/// declared.
 	static constexpr bool atomless = true;
 	static constexpr bool non_aba_omcat = false;
 
-	/// True iff @p type_tree is the tau type or the type of the sets of
-	/// programs (program_set_type.h): one C++ element serves both, its
-	/// kind telling them apart.
+	/// True iff @p type_tree is the tau type, whose values are sets of
+	/// programs (the set of programs that realize a specification).
 	static bool matches_type(tref type_tree) {
-		return is_tau_type<node_t>(type_tree)
-			|| is_program_set_type<node_t>(type_tree);
+		return is_tau_type<node_t>(type_tree);
 	}
 
 	/// The tau type tree.
 	static tref type_tree() { return tau_type<node_t>(); }
 
-	/// True iff @p ba_type_id is the id of the tau type or of the sets of
-	/// programs.
+	/// True iff @p ba_type_id is the id of the tau type.
 	static bool owns_type(size_t ba_type_id) {
 		return is_spec_type<node_t>(ba_type_id);
 	}
@@ -76,10 +77,13 @@ struct ba_descriptor<tau_ba<BaseBAs...>, node<PackBAs...>> {
 		return is_tau_syntactic_zero(x);
 	}
 
-	/// Whether @p x is valid; an error when the decision fails.
+	/// Whether @p x holds every program (its complement is empty; of a
+	/// literal, its specification is valid); an error when the decision
+	/// fails.
 	static result<bool> is_one(const ba_t& x) { return x.is_one(); }
 
-	/// Whether @p x is unrealizable; an error when the decision fails.
+	/// Whether @p x holds no program (of a literal, its specification is
+	/// unrealizable); an error when the decision fails.
 	static result<bool> is_zero(const ba_t& x) { return x.is_zero(); }
 
 	/// The condition on the uninterpreted constants under which @p x is
@@ -103,46 +107,28 @@ struct ba_descriptor<tau_ba<BaseBAs...>, node<PackBAs...>> {
 	/// Whether the spec embedded in @p x is closed (is_tau_closed).
 	static result<bool> is_closed(const ba_t& x) { return is_tau_closed<BaseBAs...>(x); }
 
-	/// The literal of the tau one, `T`; of the set of every program, the
-	/// source `{T}:tau`, whose braces make the set of programs of T.
-	static std::string literal_one(tref type_tree) {
-		return type_tree && is_program_set_type<node_t>(type_tree)
-			? "{T}:tau" : "T";
-	}
+	/// The literal of the tau one, `T`: the set of every program.
+	static std::string literal_one(tref) { return "T"; }
 
-	/// The literal of the tau zero, `F`; of the empty set of programs,
-	/// the source `{F}:tau`.
-	static std::string literal_zero(tref type_tree) {
-		return type_tree && is_program_set_type<node_t>(type_tree)
-			? "{F}:tau" : "F";
-	}
+	/// The literal of the tau zero, `F`: the empty set of programs.
+	static std::string literal_zero(tref) { return "F"; }
 
 	/// The normal form of @p x (normalize_tau), or the normalizer's error.
 	static result<ba_t> normalize(const ba_t& x) { return normalize_tau(x); }
 
-	// tau_splitter's documented precondition is a normalized formula;
-	// establish it here, once, for every caller, the same way
-	// tau_ba.tmpl.h's own free splitter() does. Routed through
-	// normalize_for_splitter (memoized) rather than a raw normalizer()
-	// call, since this is the solver's per-candidate hot path
-	// (atomless_choose_value's ladder). A failed normalization is an
-	// error in the caller's report, never a silent fallback, and the
-	// splitter's own report travels the same way.
+	/// A proper nonzero part of the nonzero value @p x, as a set of
+	/// programs: a test of an output @p x already reads when one gives a
+	/// proper part, else `x & { always o__split<n>[t]:tau = 0 }:tau` with
+	/// an output no literal of @p x reads (tau_ba.tmpl.h splitter(), which
+	/// proves 0 < split < x). Not a split of the main formula: the main of an
+	/// expression is no specification of its set, and a formula strictly
+	/// below a literal's can have the same programs or none.
 	static result<ba_t> splitter(const ba_t& x, splitter_type st) {
-		result<ba_t> r;
-		TAU_TRY(tref n, normalize_for_splitter(x.nso_rr));
-		TAU_TRY(tref s, (tau_splitter<ba_t, BaseBAs...>(n, st)));
-		return r.with_value(ba_t(x.kind, {}, s, nullptr));
+		return idni::tau_lang::splitter<BaseBAs...>(x, st);
 	}
 
-	/// The bf constant holding tau_splitter_one, the splitter of one, of
-	/// the type @p type_tree (tau when null).
-	static tref splitter_one(tref type_tree) {
-		if (type_tree && is_program_set_type<node_t>(type_tree))
-			return tau::get(tau::bf, tau::get_ba_constant(
-				typename tau::constant(ba_t::lift(
-					tau_splitter_one<BaseBAs...>())),
-				program_set_type<node_t>()));
+	/// The bf constant holding tau_splitter_one, the splitter of one.
+	static tref splitter_one(tref) {
 		return tau::get(tau::bf, tau::get_ba_constant(
 			typename tau::constant(tau_splitter_one<BaseBAs...>()),
 			tau_type<node_t>()));
@@ -154,13 +140,14 @@ struct ba_descriptor<tau_ba<BaseBAs...>, node<PackBAs...>> {
 	/// The constant embedding the formula @p t; never nullopt.
 	static std::optional<ba_t> pack(tref t) { return ba_t{t}; }
 
-	/// @p x as an update the run carries (tau_ba::run_update), when it is
-	/// a formula that reads a step before the one it is read at; nullopt
-	/// when it reads none, is marked already or is a set of programs,
-	/// which no stream holds.
+	/// @p x as an update the run carries (tau_ba::run_update), when its
+	/// specification, or one of the literals of its expression, reads a
+	/// step before the one it is read at; nullopt when it reads none or is
+	/// marked already. An expression (a union, a complement, ...) is an
+	/// update too: the run compiles it into one specification with hidden
+	/// streams before it revises (interpreter::update_specification).
 	static std::optional<ba_t> as_run_update(const ba_t& x) {
-		if (x.run_update || x.is_program_set()
-			|| !tau_ba_detail::reads_steps_before(x))
+		if (x.run_update || !tau_ba_detail::reads_steps_before(x))
 			return std::nullopt;
 		return ba_t(x, true);
 	}
@@ -182,23 +169,20 @@ struct ba_descriptor<tau_ba<BaseBAs...>, node<PackBAs...>> {
 	/// @p term unchanged: tau has no term simplification.
 	static result<tref> simplify_term(tref term) { return result<tref>{term}; }
 
-	/// Parses @p src as a tau spec, or, when @p type_tree is the type of
-	/// the sets of programs, as a closed term of type tau (parse_tau).
+	/// Parses @p src as the body of a tau constant (parse_tau).
 	static result<typename node_t::constant_with_type>
-	parse(const std::string& src, tref type_tree)
+	parse(const std::string& src, tref)
 	{
-		return parse_tau<BaseBAs...>(src,
-			type_tree && is_program_set_type<node_t>(type_tree));
+		return parse_tau<BaseBAs...>(src);
 	}
 
 	/// Parses the stream value @p src: as parse(), and a term over tau
-	/// constants is the formula the operators of formulas give, in term
-	/// form (parse_tau).
+	/// constants is the set expression the operations of type tau give
+	/// (parse_tau).
 	static result<typename node_t::constant_with_type>
-	parse_value(const std::string& src, tref type_tree)
+	parse_value(const std::string& src, tref)
 	{
-		return parse_tau<BaseBAs...>(src,
-			type_tree && is_program_set_type<node_t>(type_tree), true);
+		return parse_tau<BaseBAs...>(src, true);
 	}
 
 	/// Set tau's component-factoring switch, owned by tau_ba.h.

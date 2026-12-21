@@ -287,16 +287,19 @@ void stream_names_read(tref f, std::set<std::string>& names) {
 }
 
 // The atom `o__split<n>[t]:tau = 0` of an output stream that no formula of
-// @p avoid reads, n the least such. A tau constant is a closed
-// specification: its streams are its own, so a stream it does not read
-// splits it. An uninterpreted constant does not: it is one symbol of the
+// @p avoid reads, n the least such. A program may write any output, also
+// one a specification does not name. A test of such a stream splits the set
+// of programs of a value of type tau (tau_ba.tmpl.h splitter()), and the
+// traces of a formula. An uninterpreted constant does not: it is one symbol of the
 // signature in every constant, and once its value is fixed a test of it
 // holds of every program or of none. The name is a function of @p avoid
 // alone, never of what the session declared or read before (determinism).
-// The `o__split` family is the engine's, to be reserved with the other
-// streams Tau keeps for itself, so that no user's text names one; while it
-// is not, the value it is printed in reads back unless the session
-// declared an `o__split` stream of another type.
+// The `o__split<n>` streams are ordinary output streams (engine_streams.h):
+// a user may name one, and a printed split typed back names the same
+// stream. Only the formulas of @p avoid matter: a stream none of them
+// reads splits them whatever else names it. The tau algebra's splitter
+// uses this stream only when no stream its value reads gives a proper
+// part (tau_ba.tmpl.h splitter()).
 template <NodeType node>
 tref fresh_split_atom(const trefs& avoid) {
 	using tau = tree<node>;
@@ -322,23 +325,43 @@ tref tau_bad_splitter_avoiding(tref fm, tref avoid) {
 	return tau::build_wff_and(fm, fresh_split_atom<node>({ fm, avoid }));
 }
 
-// The guard of the temporal bad splitter of @p fm over finite traces:
-// `sometimes (o__split<n>[t]:tau = 0 && [t = 0])`, an obligation at step 0
-// of its own. An always guard would share the warm-up of fm's always part:
-// over finite traces fm can end before that part starts
-// (`G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])` ends at step 0), and the
-// guarded set would be fm's again.
-// Over infinite traces an always part is enforced from its start on, so
-// `always o__split<n>[t]:tau = 0` is the guard there: cheaper to decide than
-// an eventuality in every later value a run builds from it.
+// A split guard of the shape below over the atom @p atom, an atom at step
+// t: `always atom`, and over finite traces `sometimes (atom && [t = 0])`.
+// The tau algebra's splitter also builds its candidate parts over the
+// streams a value reads with it (tau_ba.tmpl.h, split_over_read_streams).
 template <NodeType node>
-tref temporal_split_guard(tref fm) {
+tref temporal_split_guard_on(tref atom) {
 	using tau = tree<node>;
-	tref atom = fresh_split_atom<node>({ fm });
 	if (!ltl_finite_routing()) return tau::build_wff_always(atom);
 	return tau::build_wff_sometimes(tau::build_wff_and(atom,
 		tau::build_wff_ctn_eq(tau::get(tau::ctnvar, "t"),
 			tau::get(node(tau::num, (size_t) 0)))));
+}
+
+// The guard of a split, over the output `o__split<n>` of fresh_split_atom
+// for the formulas @p avoid (n the least name none of them reads). Over
+// finite traces: `sometimes (o__split<n>[t]:tau = 0 && [t = 0])`, an
+// obligation at step 0 of its own. An always guard would share the warm-up
+// of an always part it is conjoined with: over finite traces a formula can
+// end before that part starts (`G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])`
+// ends at step 0), and the guarded set would be the formula's again.
+// Over infinite traces an always part is enforced from its start on, so
+// `always o__split<n>[t]:tau = 0` is the guard there: cheaper to decide than
+// an eventuality in every later value a run builds from it.
+// Either guard is a specification of its own that a program meets by
+// writing 0 on o__split<n> at step 0 (and on), and breaks by writing
+// anything else there; this is what makes it split a value of type tau
+// (the set of programs of a specification, tau_ba.tmpl.h splitter()).
+template <NodeType node>
+tref temporal_split_guard_avoiding(const trefs& avoid) {
+	return temporal_split_guard_on<node>(fresh_split_atom<node>(avoid));
+}
+
+// The guard of the temporal bad splitter of the formula @p fm
+// (temporal_split_guard_avoiding over fm alone).
+template <NodeType node>
+tref temporal_split_guard(tref fm) {
+	return temporal_split_guard_avoiding<node>({ fm });
 }
 
 /** @internal @copydoc tau_bad_splitter @endinternal */
@@ -536,6 +559,13 @@ result<std::pair<tref, splitter_type>> nso_tau_splitter(tref fm,
 // satisfiable and not equivalent to it. Non-temporal formulas go to
 // nso_tau_splitter; temporal ones are split per DNF clause, falling back
 // to a bad splitter on the always part when no clause splits.
+// This splits the traces of a formula. It is NOT the splitter of the tau
+// algebra: a value `{ S }:tau` is the set of programs that realize S, and a
+// formula that strictly implies S can have the same programs (an added
+// disjunct no program needs) or none (a realizable S split into
+// unrealizable parts). The algebra's splitter is tau_ba.tmpl.h splitter(),
+// which intersects the value with the guard of a fresh output
+// (temporal_split_guard_avoiding) and never calls this function.
 // We assume fm to be normalized
 template <typename... BAs>
 requires BAsPack<BAs...>

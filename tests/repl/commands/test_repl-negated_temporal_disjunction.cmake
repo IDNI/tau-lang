@@ -153,19 +153,20 @@ add_repl_test(negated_temporal_disjunction-constant_conditional_kept_whole
 
 # The operations of the algebra on such a constant. With N for
 # !(G p || F q), the join N | G p and the symmetric difference N ^ G p are
-# both N || G p (N implies !G p). The trace with o1 = 0 and o3 = 1 at step 0
-# falsifies N || G p, so neither is T, the old value of both. Each prints
-# as that formula, or as a term over N and G p, either holding N whole; the
-# difference also as G p || !G p && N, its folded form. The
+# the union of the two sets of programs (one Boolean algebra for tau, 21
+# Dec 2026), which is not the set of the formula N || G p: the universe of
+# programs is fixed, and a program may pick its side by an input neither
+# reads. So each prints as a term over N and G p, holding N whole, never
+# as the folded formula N || G p (an earlier accepted print) nor as T. The
 # double complement is N again, not the split !G p || !F q.
 add_repl_test(negated_temporal_disjunction-constant_join_kept_whole
 	"n { !((G (o1[t]:bv[1] = 1)) || (T U (o3[t]:bv[1] = 1))) }:tau | { (G (o1[t]:bv[1] = 1)) }:tau"
-	"%1: \\{ (!\\(always o1\\[t\\]:bv\\[1\\] = 1 \\|\\| T U o3\\[t\\]:bv\\[1\\] = 1\\) \\|\\| always o1\\[t\\]:bv\\[1\\] = 1|[^\n]*\\{ !\\(always o1\\[t\\]:bv\\[1\\] = 1 \\|\\| T U o3\\[t\\]:bv\\[1\\] = 1\\) \\}:tau'?[^\n]*) \\}:tau"
-	NO_TRACE FAIL_REGEX "%1: \\{ T \\}|Error" REQUIRES ltlsynt bv)
+	"%1: [^\n]*(\\{ !\\(always o1\\[t\\]:bv\\[1\\] = 1 \\|\\| T U o3\\[t\\]:bv\\[1\\] = 1\\) \\}:tau[^\n]*[|]|[|][^\n]*\\{ !\\(always o1\\[t\\]:bv\\[1\\] = 1 \\|\\| T U o3\\[t\\]:bv\\[1\\] = 1\\) \\}:tau)"
+	NO_TRACE FAIL_REGEX "%1: \\{ T \\}|%1: \\{ !\\([^\n]*\\) \\|\\| always o1|Error" REQUIRES ltlsynt bv)
 add_repl_test(negated_temporal_disjunction-constant_symmetric_difference_kept_whole
 	"n { !((G (o1[t]:bv[1] = 1)) || (T U (o3[t]:bv[1] = 1))) }:tau ^ { (G (o1[t]:bv[1] = 1)) }:tau"
-	"%1: \\{ (always o1\\[t\\]:bv\\[1\\] = 1 \\|\\| T U o3\\[t\\]:bv\\[1\\] = 1 && always o1\\[t\\]:bv\\[1\\] = 1 \\|\\| !always o1\\[t\\]:bv\\[1\\] = 1 && !\\(always o1\\[t\\]:bv\\[1\\] = 1 \\|\\| T U o3\\[t\\]:bv\\[1\\] = 1\\)|always o1\\[t\\]:bv\\[1\\] = 1 \\|\\| !always o1\\[t\\]:bv\\[1\\] = 1 && !\\(always o1\\[t\\]:bv\\[1\\] = 1 \\|\\| T U o3\\[t\\]:bv\\[1\\] = 1\\)|[^\n]*\\{ !\\(always o1\\[t\\]:bv\\[1\\] = 1 \\|\\| T U o3\\[t\\]:bv\\[1\\] = 1\\) \\}:tau'?[^\n]*) \\}:tau"
-	NO_TRACE FAIL_REGEX "%1: \\{ T \\}|Error" REQUIRES ltlsynt bv)
+	"%1: [^\n]*\\{ !\\(always o1\\[t\\]:bv\\[1\\] = 1 \\|\\| T U o3\\[t\\]:bv\\[1\\] = 1\\) \\}:tau"
+	NO_TRACE FAIL_REGEX "%1: \\{ T \\}|%1: \\{ always o1\\[t\\]:bv\\[1\\] = 1 \\|\\||Error" REQUIRES ltlsynt bv)
 add_repl_test(negated_temporal_disjunction-constant_double_complement_kept_whole
 	"n { !((G (o1[t]:bv[1] = 1)) || (T U (o3[t]:bv[1] = 1))) }:tau''"
 	"%1: \\{ !\\(always o1\\[t\\]:bv\\[1\\] = 1 \\|\\| T U o3\\[t\\]:bv\\[1\\] = 1\\) \\}:tau"
@@ -187,14 +188,15 @@ add_repl_test(negated_temporal_disjunction-solve_value_kept_whole
 	NO_TRACE FAIL_REGEX "x := [^\n]*!always|Error" REQUIRES ltlsynt bv)
 
 # The value of a tau output that is a meet or a join with such a
-# constant: the meet N & G p is empty (F), the join N | G p is N || G p
-# (or printed as a term over N and G p).
+# constant: the meet N & G p is empty (F, 0, or the meet as written, since
+# a value is kept as written, 21 Dec 2026), the join N | G p is the union,
+# printed as the term over N and G p (not the formula N || G p).
 # They used to be !F q && G p and T.
 add_multiline_repl_test(negated_temporal_disjunction-tau_output_of_a_meet
-	"o9\\[0\\] *:= F[\r\n]"
+	"o9\\[0\\] *:= (F[\r\n]|0[\r\n]|\\{ F \\}:tau|[^\n]*\\}:tau & \\{)"
 	STDIN "run 1 steps always (o9[t]:tau = ({ !((G (o1[t]:bv[1] = 1)) || (T U (o3[t]:bv[1] = 1))) }:tau & { (G (o1[t]:bv[1] = 1)) }:tau))\\nq\\nq\\n"
-	FAIL_REGEX "o9\\[0\\] *:= [^F]|Error" REQUIRES ltlsynt bv)
+	FAIL_REGEX "o9\\[0\\] *:= (T|1)[\r\n]|Error" REQUIRES ltlsynt bv)
 add_multiline_repl_test(negated_temporal_disjunction-tau_output_of_a_join
-	"o9\\[0\\] *:= (!\\(always o1\\[t\\]:bv\\[1\\] = 1 \\|\\| T U o3\\[t\\]:bv\\[1\\] = 1\\) \\|\\| always o1\\[t\\]:bv\\[1\\] = 1|[^\n]*\\{ !\\(always o1\\[t\\]:bv\\[1\\] = 1 \\|\\| T U o3\\[t\\]:bv\\[1\\] = 1\\) \\}:tau'?[^\n]*)"
+	"o9\\[0\\] *:= [^\n]*\\{ !\\(always o1\\[t\\]:bv\\[1\\] = 1 \\|\\| T U o3\\[t\\]:bv\\[1\\] = 1\\) \\}:tau"
 	STDIN "run 1 steps always (o9[t]:tau = ({ !((G (o1[t]:bv[1] = 1)) || (T U (o3[t]:bv[1] = 1))) }:tau | { (G (o1[t]:bv[1] = 1)) }:tau))\\nq\\nq\\n"
-	FAIL_REGEX "o9\\[0\\] *:= T[\r\n]|Error" REQUIRES ltlsynt bv)
+	FAIL_REGEX "o9\\[0\\] *:= T[\r\n]|o9\\[0\\] *:= !\\([^\n]*\\) \\|\\| always o1|Error" REQUIRES ltlsynt bv)

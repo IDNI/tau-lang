@@ -580,6 +580,11 @@ tref get_hook<node>::wff_eq(const node& v, const tref* ch, size_t len, tref r) {
 		return wff_eq_cte(v, ch, len, r);
 	}
 	//RULE(BF_DEF_SIMPLIFY_N, "{c} = 1 ::= T or F")
+	// As `{c}' = 0`: the complement of c is empty. Over tau `'` is the
+	// complement of a set of programs (tau_ba::operator~), so this is
+	// "every program realizes c", for a literal the validity of its
+	// specification (tau_ba::is_one); never the realizability of the
+	// negated formula.
 	if (arg1(ch).is_ba_constant() && arg1(ch).get_ba_type() > 0
 		&& arg2(ch).is(tau::bf_t)
 		&& !pack_type_is_non_aba_omcat<node>(arg1(ch).get_ba_type()))
@@ -591,7 +596,10 @@ tref get_hook<node>::wff_eq(const node& v, const tref* ch, size_t len, tref r) {
 
 	// Rule {c} = {d} ::= {c} + {d} = 0
 	// (not for the points of an order that is no Boolean algebra, qlt:
-	// they have no xor, and the owner's hook below compares them)
+	// they have no xor, and the owner's hook below compares them). Over
+	// tau `+` is the symmetric difference of sets of programs
+	// (tau_ba::operator+), so this is "the same programs realize c and d",
+	// not the realizability of the exclusive or of their formulas.
 	if (arg1(ch).is_ba_constant() && arg2(ch).is_ba_constant())
 		if (size_t t = arg1(ch).get_ba_type();
 			t > 0 && t == arg2(ch).get_ba_type()
@@ -717,6 +725,7 @@ tref get_hook<node>::wff_neq(const node& v, const tref* ch, size_t len, tref r) 
 		return wff_neq_cte(v, ch, len, r);
 	}
 	//RULE(BF_DEF_SIMPLIFY_N, "{c} != 1 ::= T or F")
+	// As `{c}' != 0`, with the set complement over tau (see `{c} = 1`).
 	if (arg1(ch).is_ba_constant() && arg1(ch).get_ba_type() > 0
 		&& arg2(ch).is(tau::bf_t)
 		&& !pack_type_is_non_aba_omcat<node>(arg1(ch).get_ba_type()))
@@ -728,7 +737,8 @@ tref get_hook<node>::wff_neq(const node& v, const tref* ch, size_t len, tref r) 
 
 	// Rule {c} != {d} ::= {c} + {d} != 0
 	// (not for the points of an order that is no Boolean algebra, qlt:
-	// they have no xor, and the owner's hook below compares them)
+	// they have no xor, and the owner's hook below compares them), with
+	// the symmetric difference of sets over tau (see `{c} = {d}`).
 	if (arg1(ch).is_ba_constant() && arg2(ch).is_ba_constant())
 		if (size_t t = arg1(ch).get_ba_type();
 			t > 0 && t == arg2(ch).get_ba_type()

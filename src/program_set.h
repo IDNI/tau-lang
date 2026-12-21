@@ -97,8 +97,15 @@ struct program_set_compiled {
 	/// nonemptiness: a wff over the visible streams and the hidden ones.
 	tref formula = nullptr;
 	/// The input streams the literals read, name and type id, in the
-	/// order they are first met.
+	/// order they are first met, then those given to the compilation and
+	/// the fresh ones of universe_inputs.
 	std::vector<std::pair<std::string, size_t>> inputs;
+	/// The inputs of the universe of programs that no literal reads and
+	/// that were not given, added so that the complements of one
+	/// intersection have the input paths they ask for (a program may read
+	/// every input stream): names `w_ps_u<j>`, of the Boolean carrier. A
+	/// run of the compiled specification feeds them; no user names them.
+	std::vector<std::string> universe_inputs;
 	/// The hidden output streams, name and type id: the predictions of
 	/// every complemented literal, the selector of every union and the
 	/// membership of every literal of a symmetric difference.
@@ -113,51 +120,38 @@ struct program_set_compiled {
 	std::vector<std::string> memberships;
 	/// The parameters of the expression, in the order they are first met.
 	std::vector<program_set_parameter<node>> parameters;
-	/// True when no literal reads an input: the expression is then the
-	/// plain Boolean combination of its literals, with no hidden stream.
+	/// True when it has no input, none read, given or added: the
+	/// expression is then the plain Boolean combination of its literals,
+	/// with no hidden stream.
 	bool input_free = false;
 };
 
 /**
  * @brief The program-set expression a term of type tau spells: `{S}:tau`
  * is a literal, `'` the complement, `&` the intersection, `|` the union,
- * `^` the symmetric difference. A constant of the type of the sets of
- * programs (program_set_type.h) is the expression it holds.
+ * `^` the symmetric difference. A constant that is an expression
+ * (tau_ba::term) is the expression it holds.
  *
  * The term is read as written, so it has to be built with the construction
  * hooks off (use_hooks_guard): the hooks fold the Boolean operations of two
  * tau constants into one constant, where the structure is lost.
  * @tparam node Tree node type.
- * @param term A `bf` of type tau, or of the sets of programs.
+ * @param term A `bf` of type tau.
  * @return The expression, or an error naming the first subterm that is no
  * Boolean combination of tau constants, or a constant that carries
- * recurrence relations, or a type error when the term joins a set of
- * programs and a constant of type tau.
+ * recurrence relations.
  */
 template <NodeType node>
 result<program_set_expr<node>> program_set_of_term(tref term);
 
 /**
- * @brief The refusal of @p term as a specification to decide or play, when
- * it is a set of programs and program_set_is_a_specification is false
- * (program_set_type.h); no error otherwise.
+ * @brief The refusal of @p term, a term of type tau or a spec whose main
+ * part is one, by a procedure that does not take the set of programs it
+ * denotes yet. realizable, unrealizable, ltl, run, explain and the
+ * realizability core decide or play it as its compiled expression; the
+ * callers left are the sat core, decide_sat, decide_valid and compile.
  * @tparam node Tree node type.
- * @param term The specification or term given to realizable,
- * unrealizable, unrealizable_core, ltl, run or gen.
- */
-template <NodeType node>
-result<void> program_set_as_specification(tref term);
-
-/**
- * @brief The refusal of @p term as a specification to decide or play,
- * when it is a term of type tau, or a spec whose main part is one: such a
- * term is a formula of the tau algebra, whose realizability is asked as
- * `E != 0` and its unrealizability as `E = 0`. A set of programs is no
- * such term (program_set_as_specification). A term built by hand that
- * joins a set of programs and a constant of type tau is a type error.
- * @tparam node Tree node type.
- * @param term The specification or term given to sat, valid, realizable,
- * unrealizable, unrealizable_core, explain, ltl, run or gen.
+ * @param term The specification or term given to such a procedure.
  */
 template <NodeType node>
 result<void> tau_term_as_specification(tref term);

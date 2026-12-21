@@ -366,6 +366,11 @@ constraint =>
         | ("[" ctnvar _ "<"  _ num "]" | "[" num _ "<"  _ ctnvar "]"):ctn_lt.
 
 # constants
+# A tau constant { S }:tau is the set of programs that realize S. Braces
+# around a term of type tau ({{ S }}, { {A}:tau | {B}:tau }) are a syntax
+# error: the grammar cannot refuse them, since a body may begin with a
+# brace group ({ {A}:tau = 0 } is a formula), so the parse of the constant
+# does (parse_tau, tau_brace_body.h), placed at the outer brace.
 ba_constant            => '{' space* (capture | source) space* '}' [ typed ].
 source                 => src_c [ (src_c | space)* src_c ].
 src_c                  => alnum | punct & ~'{' & ~'}' | '{' (src_c | space)* '}'.
@@ -672,9 +677,11 @@ bf_or[chains]          => or_item (_ '|' _ or_item)+.
 or_item                => bf_parenthesis | variable | bf_t | bf_f.
 @inline and_item > wff_parenthesis > wff, or_item > bf_parenthesis > bf.
 
-# The semantic operators -, &&& and ||| act on
-# sets of programs (complement, intersection, union), the syntactic !, && and
-# || on traces. Every syntactic operator binds more strongly than every
+# The semantic operators -, &&& and ||| are the operations of the tau
+# Boolean algebra, whose elements are sets of programs: -S is { S }:tau',
+# S1 &&& S2 is { S1 }:tau & { S2 }:tau, S1 ||| S2 is { S1 }:tau | { S2 }:tau
+# (complement, intersection, union); the syntactic !, && and || act on
+# traces, inside a specification. Every syntactic operator binds more strongly than every
 # semantic one: a &&& b && c is a &&& (b && c), and -a && b is -(a && b).
 # Among the semantic ones - binds tightest, then &&&, then |||; the binary
 # ones group to the right. They stand only at the top level: (-a) || b

@@ -1626,7 +1626,7 @@ struct overlap_bdd {
 				using C = std::decay_t<decltype(c)>;
 				if constexpr (is_tau_ba_v<C>)
 					if (c.nso_rr.rec_relations.empty() && c.nso_rr.main
-						&& (!c.term || !c.is_program_set()))
+						&& !(c.term && c.term->get()))
 						main = c.nso_rr.main->get();
 			}, n[0].get_ba_constant());
 			return main;
@@ -1892,14 +1892,14 @@ result<std::optional<tref>> atomless_choose_value(
 			// No row is identically 0, so over an atomless algebra a
 			// value exists (TABA cor. Multivariate-BFs-over); this one
 			// was built wrong, by an operation on the representatives
-			// that broke a Boolean law. A tau value does: the always
-			// parts of a clause share one start, so a conjunction can
-			// start an operand's always part later than it started
-			// alone. Over finite traces `C & ~S`, for the bad split S
-			// of a clause C that ends before its always part starts,
-			// is C again. The caller sees a rejected candidate, as
-			// before; `solve` reads the count and reports an
-			// internal error.
+			// that broke a Boolean law. Tau values combine as sets of
+			// programs (`&`, `|`, `'` of tau_ba, each literal keeping
+			// the start of its always parts), which keep every law, and
+			// their split is a proper part by construction (tau_ba.tmpl.h
+			// splitter()), so a hit is a defect of an operation or of a
+			// zero test, never an answer. The caller sees a rejected
+			// candidate, as before; `solve` reads the count and reports
+			// an internal error.
 			LOG_DEBUG << "The value built for " << LOG_FM(var)
 				<< " fails a row it was built for: " << LOG_FM(x);
 			++unbuilt_value_hits;

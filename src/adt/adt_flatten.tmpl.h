@@ -548,20 +548,35 @@ result<tref> adt_flatten_rewrite(tref n, const adt_registry<node>& reg,
 // A member path on an uninterpreted constant whose type no scope knows is
 // the printed form of a flattened member of a tuple constant: the printer
 // writes the constant `<:c.a>` as `<:c>.a`, which the grammar reads. It
-// names that same constant again. Any other @p var_node is returned as is.
+// names that same constant again. The same holds for a stream: the printer
+// writes the flattened member `o.a[t]` as `o[t].a` (var_name, on_leave of
+// io_var), which reads back as the stream `o[t]` with a sibling member_path.
+// Left like that, every place that rebuilds or compares a stream from its
+// name and offset alone (canonize<node>, the shifting of offsets, the
+// temporal normalization) drops the path and takes `o[t].a` for `o[t]`.
+// It names the same flattened member stream again, `o.a[t]` (the head's
+// offset kept, adt_flatten_build_flat_var), so that both forms are one
+// stream, at a fixed time and at a relative one. Any other @p var_node is
+// returned as is.
 template <NodeType node>
 tref adt_flatten_fold_uconst_member(tref var_node) {
 	using tau = tree<node>;
 	tref head = tau::get(var_node).first();
-	if (!tau::get(head).is(tau::uconst_name)) return var_node;
+	const bool is_const = tau::get(head).is(tau::uconst_name);
+	const bool is_stream = tau::get(head).is(tau::io_var);
+	if (!is_const && !is_stream) return var_node;
 	tref mp = adt_flatten_find_child<node>(var_node, tau::member_path);
 	if (!mp) return var_node;
-	std::string name = tau::get(head).get_string();
+	tref typed = adt_flatten_find_child<node>(var_node, tau::typed);
+	std::string name = is_const ? tau::get(head).get_string()
+		: tau::get(tau::get(head).first()).get_string();
 	for (tref c : tau::get(mp).get_children())
 		name += "." + tau::get(c).get_string();
+	if (is_stream)
+		return adt_flatten_build_flat_var<node>(head, name, typed,
+			typed != nullptr);
 	trefs kids{ tau::get(tau::uconst_name, name) };
-	if (tref typed = adt_flatten_find_child<node>(var_node, tau::typed); typed)
-		kids.push_back(typed);
+	if (typed) kids.push_back(typed);
 	return tau::get(tau::variable, kids);
 }
 
@@ -1878,7 +1893,15 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 	// preserves flatten(flatten(x)) == flatten(x); see its comment there.
 	// A member of a tuple constant printed by an earlier command still
 	// reads as that constant (adt_flatten_fold_uconst_member).
-	if (registered.empty())
+	// A spec read apart from the session's type declarations (the text of
+	// a tau constant, parse_tau) has an empty registry, yet it can name a
+	// stream an earlier line declared with a tuple type: that stream's
+	// layout (ctx->adt_streams) is pinned below, so it is flattened as in
+	// a plain formula and not typed with the member's type and then
+	// refused against its declaration.
+	const bool pinned_streams = ctx && std::ranges::any_of(
+		ctx->adt_streams, [](const auto& p) { return p.second.type_sid; });
+	if (registered.empty() && !pinned_streams)
 		return r.with_value(adt_flatten_fold_uconst_members<node>(spec));
 	const adt_registry<node>& reg = registered;
 

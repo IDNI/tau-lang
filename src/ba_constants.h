@@ -163,8 +163,10 @@ struct ba_constants {
 	 * @brief Parse a bare stream value (an input written without braces).
 	 *
 	 * As get(), but through the owner's `parse_value` when it declares one
-	 * (bv reads a bare `1` as all ones, as a formula does; tau reads a term
-	 * over tau constants as its formula, in term form).
+	 * (bv reads a bare `1` as all ones, as a formula does; tau reads a bare
+	 * term over tau constants, `{a}:tau | {b}:tau'`, as the element the
+	 * term denotes with the operations of sets of programs, kept as the
+	 * term written).
 	 */
 	static result<typename node::constant_with_type> get_value(
 		const std::string& value_source, tref type_tree);

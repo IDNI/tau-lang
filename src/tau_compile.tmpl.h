@@ -658,7 +658,13 @@ inline void emit_main(const program_desc& d, std::ostream& f) {
 		f << "\tflag_outputs.push_back(\"" << v << "\");\n";
 	f << "\n\tio_context<node_t> ctx;\n";
 	for (auto& s : d.input_streams) {
-		if (s.bind == stream_desc::binding::file)
+		// An input of the universe of programs a compiled value of type
+		// tau adds (w_ps_u<j>) is fed by the program itself, as `run`
+		// feeds it (universe_input_stream): never asked for.
+		if (is_program_set_stream(s.name))
+			f << "\tctx.add_input(\"" << s.name << "\", "
+			  << s.ba_type << ", make_shared<universe_input_stream>());\n";
+		else if (s.bind == stream_desc::binding::file)
 			f << "\tctx.add_input_file(\"" << s.name << "\", "
 			  << s.ba_type << ", \""
 			  << idni::escapes::encode(s.filename, idni::escapes::c_like)
@@ -825,24 +831,23 @@ result<ltl_aba_solution<Node>> verdict_machine(tref fm,
 {
 	using tau = tree<Node>;
 	result<ltl_aba_solution<Node>> r;
-	// A term of type tau is no specification to play. A set of programs
-	// is played as its compiled specification, whose hidden prediction and
-	// selector streams are registered as `run` registers them: outputs a
-	// program never prints (is_excluded_output).
+	// A term of type tau, a set of programs, is played as its compiled
+	// specification, whose hidden prediction and selector streams are
+	// registered as `run` registers them: outputs a program never prints
+	// (is_excluded_output).
 	bool hidden_streams = false;
-	TAU_TRY_VOID(tau_term_as_specification<Node>(fm));
 	// the values of the constants are chosen from the text `run` chooses
 	// them from (make_interpreter)
 	constant_choice_text_scope<Node> choice_text(fm);
 	if (tau::get(fm).is(tau::bf)) {
-		TAU_TRY_VOID(program_set_as_specification<Node>(fm));
 		TAU_TRY(auto expr, program_set_of_term<Node>(fm));
 		TAU_TRY(auto compiled, compile_program_set<Node>(expr));
 		auto& gctx = *definitions<Node>::instance().get_io_context();
-		for (const auto& [name, type] : compiled.hidden)
-			gctx.add_output(name, type,
-				std::make_shared<vector_output_stream>());
-		hidden_streams = !compiled.hidden.empty();
+		// the hidden outputs, and the inputs of the universe of programs
+		// the run feeds itself (universe_input_stream)
+		register_compiled_streams<Node>(gctx, compiled);
+		hidden_streams = !compiled.hidden.empty()
+			|| !compiled.universe_inputs.empty();
 		fm = resolve_io_vars<Node>(gctx, compiled.formula);
 	}
 	if (has_ctl_star_operators<Node>(fm))
@@ -1200,8 +1205,10 @@ result<codegen_result> gen_spec(
 	TAU_TRY(tref spec_tree, tau_api::get_spec_as_written(spec_src));
 	if (!spec_tree) return r.with_error(code::parse_error,
 		verb + ": failed to parse spec");
-	// a main part of type tau is a formula, no specification to compile
-	TAU_TRY_VOID(tau_term_as_specification<Node>(spec_tree));
+	// A main part of type tau is the set of programs it denotes: the
+	// program plays its compiled specification, as `run` plays it
+	// (make_interpreter, verdict_machine), its hidden streams solved and
+	// never printed, its universe inputs fed by the program itself.
 	// the warnings `run` gives about the spec as written (get_interpreter)
 	warn_dead_time_constraints<Node>(spec_tree, r);
 	warn_next_operator_names<Node>(spec_tree, r);

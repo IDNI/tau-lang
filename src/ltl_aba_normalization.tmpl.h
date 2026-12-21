@@ -2021,6 +2021,9 @@ static result<tref> get_built_text(const std::string& txt, size_t start) {
 	typename tau::get_options opts;
 	opts.parse.start = start;
 	opts.use_default_types = false;
+	// the decision's own text, which may name the streams Tau makes for
+	// itself (o__ltl_alive, w_ps..., o__split<n>: engine_streams.h)
+	engine_stream_names_scope own_names;
 	auto parsed = r.merge_take(tau::get(txt, std::move(opts)));
 	if (!parsed) return r;
 	if (!*parsed) return r.with_error(code::internal_error,

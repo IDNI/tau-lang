@@ -71,8 +71,8 @@ template <typename T>
 concept holds_spec = requires(const T& c) { c.nso_rr.main; c.nso_rr.rec_relations; };
 
 // The main formula of the tau constant @p c, its recurrence relations
-// applied (nso_rr_apply), or the set expression of a set of programs that
-// has one, or an error when the relations cannot be applied.
+// applied (nso_rr_apply), or the term of an expression (tau_ba::term), or
+// an error when the relations cannot be applied.
 template <NodeType node>
 result<tref> spec_of_constant(const typename node::constant& c) {
 	result<tref> r;
@@ -83,8 +83,7 @@ result<tref> spec_of_constant(const typename node::constant& c) {
 		using T = std::decay_t<decltype(v)>;
 		if constexpr (holds_spec<T>) {
 			is_spec = true;
-			if (v.term && v.term->get() && v.is_program_set())
-				main = v.term->get();
+			if (v.term && v.term->get()) main = v.term->get();
 			else if (!v.nso_rr.rec_relations.empty())
 				applied = nso_rr_apply<node>(v.nso_rr);
 			else main = v.nso_rr.main ? v.nso_rr.main->get() : nullptr;
@@ -97,54 +96,7 @@ result<tref> spec_of_constant(const typename node::constant& c) {
 	return r.with_value(main);
 }
 
-// Whether the connectives of @p term join a constant of the type of the
-// sets of programs and one of type tau: a term built by hand, which type
-// inference never saw.
-template <NodeType node>
-bool joins_a_set_and_a_formula(tref term) {
-	using tau = tree<node>;
-	bool set = false, formula = false;
-	std::vector<tref> todo{ term };
-	while (!todo.empty() && !(set && formula)) {
-		const auto& t = tau::get(todo.back());
-		todo.pop_back();
-		if (t.is_ba_constant()) {
-			if (is_program_set_type<node>(t.get_ba_type())) set = true;
-			else if (is_tau_type<node>(t.get_ba_type())) formula = true;
-			continue;
-		}
-		if (t.is(tau::bf) || t.is(tau::bf_and) || t.is(tau::bf_or)
-			|| t.is(tau::bf_neg) || t.is(tau::bf_xor))
-			for (tref c : t.children()) todo.push_back(c);
-	}
-	return set && formula;
-}
-
-} // namespace program_set_detail
-
-/** @internal @copydoc program_set_as_specification @endinternal */
-template <NodeType node>
-result<void> program_set_as_specification([[maybe_unused]] tref term) {
-	result<void> r;
-	if constexpr (!program_set_is_a_specification) {
-		using tau = tree<node>;
-		using tt = typename tau::traverser;
-		if (term && tau::get(term).is(tau::spec))
-			term = tt(term) | tau::main | tau::bf | tt::ref;
-		if (term && tau::get(term).is(tau::bf)
-			&& is_program_set_type<node>(tau::get(term).get_ba_type()))
-			return r.with_error(code::unsupported_operation,
-				std::string(messages::program_set_is_no_specification),
-				{{label::value, truncate_for_message(
-					tau::get(term).to_str())}});
-	}
-	return r;
-}
-
-namespace program_set_detail {
-
-// program_set_of_term below the root, whose check that no set and formula
-// are joined covers every subterm.
+// program_set_of_term, for a subterm.
 template <NodeType node>
 result<program_set_expr<node>> expr_of_term(tref term) {
 	using tau = tree<node>;
@@ -217,13 +169,6 @@ result<program_set_expr<node>> expr_of_term(tref term) {
 /** @internal @copydoc program_set_of_term @endinternal */
 template <NodeType node>
 result<program_set_expr<node>> program_set_of_term(tref term) {
-	using tau = tree<node>;
-	result<program_set_expr<node>> r;
-	if (term && program_set_detail::joins_a_set_and_a_formula<node>(term))
-		return r.with_error(code::type_error, std::string(
-			messages::formula_and_program_set_do_not_combine),
-			{{label::value, truncate_for_message(
-				tau::get(term).to_str())}});
 	return program_set_detail::expr_of_term<node>(term);
 }
 
@@ -436,6 +381,44 @@ std::optional<program_set_expr<node>> cancel_repeated_literals(
 	return reduce_parity<node>(e, fixed);
 }
 
+// The most complemented literals one intersection holds, with the
+// complements pushed to the literals: of @p e (first) and of its
+// complement (second). A symmetric difference counts as its expansion
+// `(a & b') | (a' & b)`, its complement as `(a & b) | (a' & b')`. The count
+// may exceed what a decision needs (an intersection that holds F counts
+// too): it only sizes the fresh inputs of compile_program_set, and more of
+// them change no answer, as every program may read every input.
+template <NodeType node>
+std::pair<size_t, size_t> complements_in_intersection(
+	const program_set_expr<node>& e)
+{
+	using kind = typename program_set_expr<node>::kind;
+	switch (e.op) {
+	case kind::literal: return { 0, 1 };
+	case kind::complement: {
+		auto a = complements_in_intersection<node>(e.args[0]);
+		return { a.second, a.first };
+	}
+	case kind::intersection: {
+		auto a = complements_in_intersection<node>(e.args[0]);
+		auto b = complements_in_intersection<node>(e.args[1]);
+		return { a.first + b.first, std::max(a.second, b.second) };
+	}
+	case kind::set_union: {
+		auto a = complements_in_intersection<node>(e.args[0]);
+		auto b = complements_in_intersection<node>(e.args[1]);
+		return { std::max(a.first, b.first), a.second + b.second };
+	}
+	case kind::symmetric_difference: {
+		auto a = complements_in_intersection<node>(e.args[0]);
+		auto b = complements_in_intersection<node>(e.args[1]);
+		return { std::max(a.first + b.second, a.second + b.first),
+			std::max(a.first + b.first, a.second + b.second) };
+	}
+	}
+	return { 0, 0 };
+}
+
 // Whether the literals prepared now are the formula of a constant of type
 // tau under its zero test, which reads a stream at a fixed step before step
 // 0 as a value of the past the system chooses (README "Pointwise revision
@@ -443,8 +426,9 @@ std::optional<program_set_expr<node>> cancel_repeated_literals(
 // constants (tau_zero_condition) decides it as the literal of a set of
 // programs; that literal keeps the reading of the zero test, and is not
 // refused as one that a program plays from step 0 (prepare_literal).
-// tau_zero_condition sets it for the element it decides: false for a set
-// of programs, which keeps that refusal.
+// Every decision of a value of type tau sets it (floating_literals_scope in
+// tau_ba.tmpl.h); a specification decided at the top level, `A ||| B`
+// included, keeps that refusal.
 inline thread_local bool zero_test_literal = false;
 
 // The literal @p spec with its calls of the session's definitions expanded
@@ -490,10 +474,11 @@ result<tref> prepare_literal(tref spec) {
 			{{label::value, truncate_for_message(tau::get(spec).to_str())}});
 	};
 	// A constant of type tau the literal holds, a quotation inside the
-	// quotation, is a closed value: the literal compares a stream with it
-	// as a specification does, and the decision of the compiled
-	// specification reads it as there. Its own streams are its own, and
-	// no walk below looks inside a constant.
+	// quotation, is a value: the literal compares a stream with it as a
+	// specification does, and the decision of the compiled specification
+	// reads it as there. Its streams are the same streams as everywhere
+	// (an update names the streams of the specification it revises); no
+	// walk below looks inside a constant, which is compared as written.
 	if (has_program_set_stream<node>(spec))
 		return refuse("a hidden stream of a program-set expression");
 	// A program of the set plays the literal from step 0, so the literal
@@ -1416,11 +1401,6 @@ result<void> tau_term_as_specification(tref term) {
 	if (!term || !tau::get(term).is(tau::bf)
 		|| !is_tau_type<node>(tau::get(term).get_ba_type()))
 		return r;
-	if (program_set_detail::joins_a_set_and_a_formula<node>(term))
-		return r.with_error(code::type_error, std::string(
-			messages::formula_and_program_set_do_not_combine),
-			{{label::value, truncate_for_message(
-				tau::get(term).to_str())}});
 	return r.with_error(code::invalid_argument,
 		std::string(messages::tau_term_is_no_specification),
 		{{label::value, truncate_for_message(tau::get(term).to_str())}});
@@ -1477,6 +1457,27 @@ result<program_set_compiled<node>> compile_program_set(
 		if (std::ranges::none_of(out.inputs, [&](const auto& p) {
 			return p.first == x.first; }))
 			out.inputs.push_back(x);
+	// The universe of programs is fixed: a program may read every input
+	// stream, also one that no literal reads and no session declares. For k
+	// complements in one intersection ceil(log2 k) fresh inputs of the
+	// carrier, each taking 0 and 1, are added: without them `{o1[0] =
+	// 1}:tau' & {o1[0] != 1}:tau'` would be
+	// empty, yet nonempty beside a literal that reads an input (a program
+	// that copies an input to o1 realizes neither literal). An answer does
+	// not depend on the inputs the expression happens to name.
+	if (const size_t k = program_set_detail::complements_in_intersection<
+		node>(prepared).first; k >= 2)
+	{
+		const size_t carrier = get_ba_type_id<node>(
+			bool_carrier_type<node>());
+		size_t bits = 0;
+		for (size_t paths = 1; paths < k; paths <<= 1) ++bits;
+		for (size_t j = 0; j < bits; ++j) {
+			std::string name = "w_ps_u" + std::to_string(j);
+			out.universe_inputs.push_back(name);
+			out.inputs.emplace_back(std::move(name), carrier);
+		}
+	}
 	out.parameters = program_set_parameters<node>(prepared);
 	// Over finite traces an expression whose literals read back keeps the
 	// start of each statement as a clause of its own (compiler::own_clauses),

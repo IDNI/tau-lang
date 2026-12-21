@@ -53,6 +53,72 @@ inline bool is_reserved_stream_name(const std::string& name) {
 			|| name.starts_with("_f")));
 }
 
+/**
+ * @brief The input stream a run feeds to an input of the universe of
+ * programs that a compiled value of type tau adds (`w_ps_u<j>`,
+ * program_set_compiled::universe_inputs): no user names such an input, so
+ * it is never asked for and never printed. The run plays the environment
+ * that keeps it at @p value (the carrier's 0) at every step: a program in
+ * the set meets the specification on every input path, so one path is as
+ * good as another for the run, and this one makes every run of the same
+ * specification and inputs the same.
+ */
+struct universe_input_stream : public serialized_constant_input_stream {
+	explicit universe_input_stream(std::string v = "0")
+		: value(std::move(v)) {}
+	std::shared_ptr<serialized_constant_input_stream> rebuild() override {
+		return std::make_shared<universe_input_stream>(value);
+	}
+	std::optional<std::string> get() override { return value; }
+	std::string value;
+};
+
+/**
+ * @brief Register the streams of @p compiled, a value of type tau compiled
+ * for a run (compile_program_set), in @p ctx: its hidden outputs
+ * (predictions, selectors, memberships), which the run solves and never
+ * prints (is_reserved_stream_name), and its universe inputs, which the run
+ * feeds itself (universe_input_stream). A stream @p ctx has already is
+ * left as it is.
+ * @tparam node Tree node type.
+ * @tparam C program_set_compiled<node>.
+ * @param ctx The context the run reads its streams from.
+ * @param compiled The compiled value.
+ */
+template <NodeType node, typename C>
+void register_compiled_streams(io_context<node>& ctx, const C& compiled) {
+	auto has = [&](const std::string& name) {
+		return ctx.input_remaps.contains(name)
+			|| ctx.output_remaps.contains(name);
+	};
+	for (const auto& [name, type] : compiled.hidden)
+		if (!has(name)) ctx.add_output(name, type,
+			std::make_shared<vector_output_stream>());
+	for (const auto& name : compiled.universe_inputs) {
+		if (has(name)) continue;
+		size_t type = 0;
+		for (const auto& [n, t] : compiled.inputs)
+			if (n == name) { type = t; break; }
+		if (type) ctx.add_input(name, type,
+			std::make_shared<universe_input_stream>());
+	}
+}
+
+/**
+ * @brief True for the name (as a `uconst_name` holds it, `:` first) of an
+ * uninterpreted constant the run makes for a choice of an update value
+ * compiled from an expression (interpreter::update_specification): the
+ * selector of a union, the membership of a literal of a symmetric
+ * difference. Its name starts with `_`, which no constant a user writes
+ * can (the grammar's `chars` starts with a letter), so it is fresh against
+ * every text. It is chosen once by the revision, never printed
+ * (print_chosen_constants), and a revision that reads one is planned by
+ * the data game (plan_update).
+ */
+inline bool is_hidden_choice_constant_name(const std::string& name) {
+	return name.starts_with(":_w_psup") || name.starts_with("_w_psup");
+}
+
 /** @brief Map from variables to their assigned tree values (solution map). */
 template <NodeType node>
 using assignment = subtree_map<node, tref>;
@@ -567,11 +633,13 @@ struct interpreter : live_registry<interpreter<node>> {
 	 * normalizes the spec (or, for game operators, synthesizes a strategy
 	 * and encodes it as a safety formula), partitions it by output streams
 	 * and opens its streams.
-	 * @param spec Tau formula as parsed, or a set of programs; must not be
-	 * null.
+	 * @param spec Tau formula as parsed, or a term of type tau (the set of
+	 * programs it denotes, played as its compiled specification, whose
+	 * hidden streams are never printed and whose universe inputs the run
+	 * feeds itself: register_compiled_streams); must not be null.
 	 * @param ctx I/O context.
 	 * @return Initialized interpreter, or an error when @p spec is null, a
-	 * term of type tau (tau_term_as_specification), its CTL* reduction fails, it does not normalize, it is unsat or
+	 * term of type tau does not compile, its CTL* reduction fails, it does not normalize, it is unsat or
 	 * unrealizable, its realizability cannot be decided, or a stream cannot
 	 * be typed or opened.
 	 */
@@ -653,6 +721,38 @@ struct interpreter : live_registry<interpreter<node>> {
 	 *         internal invariant.
 	 */
 	result<bool> update(tref update);
+
+	/**
+	 * @brief The one specification update() revises with for @p value, the
+	 * value of type tau the update stream u carries.
+	 *
+	 * A literal `{ S }:tau` is S (unpack_tau_constant). An expression over
+	 * literals, a union or a complement among them (`{A}:tau | {B}:tau`,
+	 * `{A}:tau'`), is no one formula of its literals (the formula
+	 * disjunction is another set): it is compiled into one specification
+	 * (compile_program_set) over the inputs of the running specification,
+	 * whose programs are those of the value. The selector of a union and
+	 * the membership bit of a literal of a symmetric difference, constant
+	 * streams there, become hidden uninterpreted constants here
+	 * (is_hidden_choice_constant_name): `<:s> = 0 -> A`, `<:s> != 0 -> B`.
+	 * The revision chooses each once, when it is planned, from the values
+	 * its game is won for, the candidates in their order of preference
+	 * (the one keeping the running specification first), before any input
+	 * of the update's first step: a program of the union is in one
+	 * operand whatever its inputs. A complement keeps the hidden
+	 * predictions of the input path that breaks the literal. The hidden
+	 * streams get names no other compilation of the run has (a number per
+	 * call, update_compiles_); they are registered in the run's context
+	 * and the global one, never printed (is_excluded_output), the universe
+	 * inputs fed by the run (universe_input_stream), and dropped again when
+	 * update() does not commit this update (drop_pending_hidden_streams).
+	 * An intersection of literals is a literal already (`&` is the
+	 * conjunction there).
+	 * @param value The committed value of u, possibly wrapped.
+	 * @return The specification, nullptr when @p value is no tau value,
+	 * or the error of an expression that does not compile.
+	 */
+	result<tref> update_specification(tref value);
 
 	/**
 	 * @brief The interactive stepping loop run() drives after construction.
@@ -1113,6 +1213,46 @@ private:
 
 	/// Counts applied updates; see spec_revision().
 	size_t spec_revision_ = 0;
+
+	/// Counts the compilations of update_specification, accepted or not:
+	/// each names its hidden streams and constants `w_psup<n>_...` with
+	/// its own number, so that no two compilations (a rejected update and
+	/// the next one among them) share a name.
+	size_t update_compiles_ = 0;
+	/// The hidden streams update_specification registered (in ctx and the
+	/// global context) for the update it returned last, pending_update_,
+	/// until update() commits that update; dropped otherwise
+	/// (drop_pending_hidden_streams).
+	std::vector<std::string> pending_hidden_;
+	htref pending_update_;
+	/// The value of u that pending_update_ was compiled from, as written,
+	/// and the prefix of the names of its hidden streams.
+	htref pending_term_;
+	std::string pending_prefix_;
+	/// The terms of type tau, as written, whose compiled specifications
+	/// the run plays: the run's own term (make_interpreter) and each
+	/// committed update compiled from an expression, with the prefix of
+	/// the hidden streams of that compilation (`w_ps` for the run's own,
+	/// `w_psup<n>_` for an update). A `this` value and the printed
+	/// specification take such a term in place of the clauses that read
+	/// its hidden streams (this_as_written).
+	std::vector<std::pair<std::string, htref>> written_terms_;
+	/// Takes the hidden streams of an update that was compiled and not
+	/// committed out of ctx and the global context again.
+	void drop_pending_hidden_streams();
+public:
+	/// @p fm, a specification the run plays, as a value of type tau that
+	/// names no hidden stream: @p fm itself (packed as a constant) when it
+	/// names none; otherwise the intersection of `{ V }:tau`, V the clauses
+	/// of @p fm that name no hidden stream, with each term of
+	/// written_terms_ whose hidden streams @p fm still reads, as written.
+	/// Exact when the clauses that read a term's hidden streams are that
+	/// term's compiled clauses (a revision that kept the update whole);
+	/// after a revision that mixed them with the running specification it
+	/// is a superset of the programs (V loses those clauses). nullptr when
+	/// @p fm cannot be packed.
+	tref this_as_written(tref fm) const;
+private:
 
 	/// Per io var, the file stream id its current stream object was opened
 	/// from (entries exist for file-backed streams only). Lets
@@ -1835,6 +1975,22 @@ private:
  */
 template <NodeType node>
 tref unpack_tau_constant(tref constant);
+
+/**
+ * @brief Whether the committed value @p value of the update stream u is 0:
+ * no update. A value of type tau is kept as written
+ * (canonicalize_committed_value), so 0 is decided here by the zero test of
+ * the set, `value = 0` normalized: no program realizes it (17 Dec ruling:
+ * the zero of an update is unrealizability). `0` and `F` are 0 at once. An
+ * update the run carries (tau_ba::run_update), which reads the run's
+ * steps, is decided by the revision with them, and so is a value whose
+ * test gives no verdict: neither is 0 here.
+ * @tparam node Tree node type.
+ * @param value The committed value of u, possibly wrapped.
+ * @return `true` when @p value is 0.
+ */
+template <NodeType node>
+bool is_update_value_zero(tref value);
 
 /**
  * @brief Return `true` if @p fm contains a variable that must be quantified

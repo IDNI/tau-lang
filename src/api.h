@@ -1124,9 +1124,9 @@ struct api {
 	/// pipeline. A specification `run` refuses as the user's error, a
 	/// stream named with a reserved internal prefix or a free variable, is
 	/// refused first, with the error `run` gives (code::invalid_argument).
-	/// A term of type tau is a formula of the tau algebra and no
-	/// specification: it is refused (code::invalid_argument), and `E != 0`
-	/// asks its realizability. A set of programs is decided.
+	/// A term of type tau is the set of programs it denotes: it is
+	/// realizable when the set is nonempty, decided as its compiled
+	/// expression (program_set_realizable), as `E != 0` decides it.
 	static result<bool> realizable(const std::string& spec);
 	/// @copydoc realizable(const std::string&)
 	static result<bool> realizable(tref spec);
@@ -1161,7 +1161,8 @@ struct api {
 	 * user's: what Tau builds of the input (a program set's compiled
 	 * specification, a prepared formula with the marker of a kept warm-up)
 	 * is decided by decide_realizable() and its kin, unchecked. A term of
-	 * type tau or a set of programs, which `run` reads itself, is taken.
+	 * type tau (the set of programs it denotes), which `run` reads itself,
+	 * is taken.
 	 * The REPL's `ltl` asks both before it explains a specification.
 	 * @return true; `run`'s error for a refused specification, and the
 	 * error `run` gives where it cannot build that normal form.
@@ -1199,12 +1200,12 @@ struct api {
 	 * @brief Compile a program-set expression (program_set.h): a term
 	 * whose constants are specifications, `'` the complement of a set of
 	 * programs, `&` the intersection, `|` the union, `^` the symmetric
-	 * difference. The term is a set of programs (`{ {A}:tau } & { {B}:tau
-	 * }'`) or a term over constants of type tau, each read as its set of
-	 * programs. The term is read as written, so it has to be built with
+	 * difference. The term is a term over constants of type tau
+	 * (`{A}:tau & {B}:tau'`), each the set of programs that realize its
+	 * specification. The term is read as written, so it has to be built with
 	 * the construction hooks off (use_hooks_guard), which otherwise fold
 	 * two tau constants into one and read the operators of formulas.
-	 * @param term A `bf` of type tau or of the sets of programs.
+	 * @param term A `bf` of type tau.
 	 * @return The compiled specification with its hidden streams, or the
 	 * error of a term that is no such expression.
 	 */
@@ -1215,16 +1216,15 @@ struct api {
 	/**
 	 * @brief Whether a program-set expression denotes a nonempty set: some
 	 * causal program is in it. Decided as the realizability of the
-	 * compiled specification (program_set_compile); realizable(tref) asks
-	 * this for a set of programs, and refuses a term of type tau, a
-	 * formula of the tau algebra (tau_term_as_specification). A union
+	 * compiled specification (program_set_compile); realizable(tref),
+	 * sat(tref) and their cores ask this for a term of type tau, and
+	 * valid(tref) asks it of the complement. A union
 	 * or a symmetric difference over inputs is decided as its
 	 * intersections (program_set_intersections), each alone over the
 	 * inputs of the whole: T at the first nonempty one, F when each is
 	 * empty, and the whole compiled specification when one gives no
 	 * verdict and none is nonempty.
-	 * @param term A `bf` of type tau or of the sets of programs, built with
-	 * the hooks off.
+	 * @param term A `bf` of type tau, built with the hooks off.
 	 * @return `true` iff the set has a program, or an error when the
 	 * expression is refused or the verdict could not be obtained.
 	 */
@@ -1236,8 +1236,7 @@ struct api {
 	 * @brief program_set_realizable with the parameters in @p values
 	 * fixed to them (program_set_with_values). A parameter without a
 	 * value stays the uninterpreted constant it is.
-	 * @param term A `bf` of type tau or of the sets of programs, built with
-	 * the hooks off.
+	 * @param term A `bf` of type tau, built with the hooks off.
 	 * @param values The value of each fixed parameter, keyed by its
 	 * constant (program_set_parameter::constant, or the `bf` that
 	 * `build_bf_uconst` builds for the name and type).
@@ -1278,7 +1277,7 @@ struct api {
 	/// hint when the verdict is false and @p spec holds a `sometimes` or a
 	/// negated `always` whose body reads an input: either asks for every
 	/// input sequence, and the programs with some input sequence reaching
-	/// χ are the complement of a set, `{{ always !χ }}'`. The REPL's `sat`
+	/// χ are the complement of a set, `{ always !χ }:tau'`. The REPL's `sat`
 	/// calls it.
 	static void add_sometimes_input_hint(tref spec, result<bool>& r);
 	/// The free variables that `sat`, `unsat` and `valid` read as
@@ -1328,7 +1327,9 @@ struct api {
 	/// error `run` gives. A free variable is decided; a T of a formula with
 	/// one cannot be self-checked, since `run` refuses it: where the check
 	/// applies (self_check_applies), the T carries a warning that says so.
-	/// A term of type tau is refused, as realizable() refuses it.
+	/// A term of type tau is the set of programs it denotes, and sat asks
+	/// whether it is nonempty (sat means realizable), as realizable()
+	/// decides it.
 	static result<bool> sat(const std::string& formula);
 	/// @copydoc sat(const std::string&)
 	static result<bool> sat(tref formula);
@@ -1357,7 +1358,8 @@ struct api {
 	/// is an UNKNOWN error; the other cases the README names as not decided
 	/// yet give an error that says the formula could not be decided (see
 	/// sat()).
-	/// A term of type tau is refused, as realizable() refuses it.
+	/// A term of type tau is the set of programs it denotes, valid when
+	/// every program is in it: when its semantic complement is empty.
 	static result<bool> valid(const std::string& formula);
 	/// @copydoc valid(const std::string&)
 	static result<bool> valid(tref formula);
@@ -1401,6 +1403,12 @@ struct api {
 	 * before k and `always ([t > k-1] -> B)`, each of which holds the same
 	 * from any start up to k. The tref overload decides @p spec as given,
 	 * as sat(tref) and realizable(tref) do.
+	 *
+	 * A term of type tau (a spec whose main part is one) is a set of
+	 * programs, with or without @p realizability: its core is a
+	 * subset-minimal part of the operands of its top intersections whose
+	 * intersection is empty, each as written (never the conjuncts of its
+	 * compiled specification, which name hidden streams).
 	 *
 	 * @return The core in source order; empty when @p spec is satisfiable
 	 *         (realizable). An error when the whole spec gets no verdict.
@@ -1769,7 +1777,9 @@ private:
 	static result<bool> decide_sat(tref fm, free_variable_reading& read,
 		tref program = nullptr);
 	/// valid_spec() of @p fm without its check of the user's input, which
-	/// valid() and valid_spec() make first.
+	/// valid() and valid_spec() make first. A term of type tau is valid
+	/// when its semantic complement is empty; decide_sat() of one asks
+	/// whether it is nonempty.
 	static result<bool> decide_valid(tref fm);
 	/// Whether the normal form `run` builds its program from leaves a
 	/// variable of @p spec free, the error `run` refuses it for; false

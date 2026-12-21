@@ -61,12 +61,16 @@ inline size_t api_count_param(size_t n) {
 	return std::min(n, static_cast<size_t>(std::numeric_limits<long>::max()));
 }
 
-// Extracts the spec update carried by the step's outputs: the tau
-// constant assigned to the `u` output stream at the just-finished time
-// point. Returns nullptr when the context types `u` as anything but tau
-// or the assignment is absent or 0 (i.e. no update requested).
+// Extracts the spec update carried by the step's outputs: the
+// specification of the tau value assigned to the `u` output stream at the
+// just-finished time point (interpreter::update_specification: a union or
+// a complement compiled into one, with hidden streams). nullptr when the
+// context types `u` as anything but tau or the assignment is absent or 0
+// (is_update_value_zero: no update requested); the error of a value that
+// does not compile.
 template <NodeType node>
-tref get_update(interpreter<node>& i, const assignment<node>& output) {
+result<tref> get_update(interpreter<node>& i, const assignment<node>& output) {
+	result<tref> r;
 	auto update_stream = build_out_var_at_n<node>(
 		"u", i.time_point - 1, get_ba_type_id<node>(tau_type<node>()));
 	// Update only if u is of type tau
@@ -75,12 +79,10 @@ tref get_update(interpreter<node>& i, const assignment<node>& output) {
 	{
 		auto it = output.find(update_stream);
 		if (it != output.end()
-			&& !tree<node>::get(it->second).equals_0())
-		{
-			return unpack_tau_constant<node>(it->second);
-		}
+			&& !is_update_value_zero<node>(it->second))
+			return i.update_specification(it->second);
 	}
-	return nullptr;
+	return r.with_value(nullptr);
 }
 
 // ------------------------------------------------------------
@@ -2673,26 +2675,70 @@ bool is_formula_or_spec_root(tref fm) {
 	using tt = tau::traverser;
 	if (!fm) return false;
 	const auto& t = tau::get(fm);
-	// a spec whose main is a term of type tau or a set of programs is
-	// decided as that term
+	// a spec whose main is a term of type tau is decided as that term,
+	// the set of programs it denotes
 	return t.is(tau::wff)
 		|| (t.is(tau::spec) && ((tt(fm) | tau::main | tau::wff | tt::ref)
 			|| (tt(fm) | tau::main | tau::bf | tt::ref)));
 }
 
-/// A spec whose main part is a term of type tau or a set of programs is
-/// that term, which the realizability routes below read as a bare term:
-/// a term of type tau is refused (tau_term_as_specification), and a set
-/// of programs is compiled (program_set_compile). Anything else is
+/// A spec (or the start node over one) whose main part is a term of type
+/// tau is that term, which every decision below reads as a bare term: a
+/// value of type tau is the set of programs that realize it, decided as
+/// its compiled expression (program_set_compile). Anything else is
 /// returned as given.
 template <NodeType node>
 tref spec_tau_term_main(tref fm) {
 	using tau = tree<node>;
 	using tt = tau::traverser;
-	if (!fm || !tau::get(fm).is(tau::spec)) return fm;
-	tref term = tt(fm) | tau::main | tau::bf | tt::ref;
+	tref s = fm;
+	if (s && tau::get(s).is(tau::start) && tau::get(s).child_is(tau::spec))
+		s = tau::get(s).first();
+	if (!s || !tau::get(s).is(tau::spec)) return fm;
+	tref term = tt(s) | tau::main | tau::bf | tt::ref;
 	return term && is_spec_type<node>(tau::get(term).get_ba_type())
 		? term : fm;
+}
+
+/// The term of type tau @p fm is, or a spec's main part is
+/// (spec_tau_term_main); nullptr for anything else.
+template <NodeType node>
+tref tau_term_of(tref fm) {
+	using tau = tree<node>;
+	tref set = spec_tau_term_main<node>(fm);
+	return set && tau::get(set).is(tau::bf)
+		&& is_tau_type<node>(tau::get(set).get_ba_type()) ? set : nullptr;
+}
+
+/// The operands of the intersections at the top of the term of type tau
+/// @p term, in the order written: `a & (b & c')` gives a, b and c'. A
+/// constant that holds an expression (tau_ba::term) is split as the
+/// expression it holds. Each operand is a set; their intersection is
+/// @p term.
+template <NodeType node>
+void tau_intersection_operands(tref term, trefs& out) {
+	using tau = tree<node>;
+	const auto& t = tau::get(term);
+	if (t.is(tau::bf) && t.child_is(tau::bf_and)) {
+		tau_intersection_operands<node>(t[0].first(), out);
+		tau_intersection_operands<node>(t[0].second(), out);
+		return;
+	}
+	if constexpr (pack_has_tau_ba_v<node>) {
+		tref c = t.is(tau::bf) ? tau::trim(term) : nullptr;
+		if (c && tau::get(c).is_ba_constant()) {
+			tref held = nullptr;
+			std::visit([&](const auto& x) {
+				using BA = std::decay_t<decltype(x)>;
+				if constexpr (is_tau_ba_v<BA>)
+					if (x.term && x.term->get()
+						&& tau::get(x.term->get()).child_is(tau::bf_and))
+						held = x.term->get();
+			}, tau::get(c).get_ba_constant());
+			if (held) return tau_intersection_operands<node>(held, out);
+		}
+	}
+	out.push_back(term);
 }
 
 /// Fast path for validity: fm is valid iff !fm is unsat.
@@ -2761,12 +2807,10 @@ result<tref> api<node>::realizability_target(tref fm) {
 		result<tref> r;
 		// a spec whose main is such a term is the same expression
 		fm = spec_tau_term_main<node>(fm);
-		TAU_TRY_VOID(program_set_as_specification<node>(fm));
-		// a term of type tau is no specification, and a set of programs
-		// is decided as its compiled expression
-		TAU_TRY_VOID(tau_term_as_specification<node>(fm));
+		// a term of type tau is the set of programs it denotes, decided
+		// as its compiled expression
 		if (fm && tau::get(fm).is(tau::bf)
-			&& is_program_set_type<node>(tau::get(fm).get_ba_type())) {
+			&& is_tau_type<node>(tau::get(fm).get_ba_type())) {
 			TAU_TRY(auto compiled, program_set_compile(fm));
 			fm = compiled.formula;
 		}
@@ -2808,13 +2852,11 @@ result<bool> api<node>::decide_realizable(tref fm) {
 		result<bool> r;
 		// a spec whose main is a term of type tau is that term
 		fm = spec_tau_term_main<node>(fm);
-		TAU_TRY_VOID(program_set_as_specification<node>(fm));
-		// a term of type tau is no specification, and a set of programs
-		// is a program-set expression; any other term is no formula to
-		// decide (the shape check below says so)
-		TAU_TRY_VOID(tau_term_as_specification<node>(fm));
+		// a term of type tau is the set of programs it denotes, a
+		// program-set expression; any other term is no formula to decide
+		// (the shape check below says so)
 		if (fm && tau::get(fm).is(tau::bf)
-			&& is_program_set_type<node>(tau::get(fm).get_ba_type())) {
+			&& is_tau_type<node>(tau::get(fm).get_ba_type())) {
 			auto v = r.merge_take(program_set_realizable(fm));
 			if (!v) return r;
 			return r.with_assert_check_value(*v);
@@ -3303,13 +3345,13 @@ template <NodeType node>
 result<bool> api<node>::sat(tref fm, free_variable_reading& read) {
 	return with_budget<node>([&] {
 		result<bool> r;
-		// A set of programs, as -, &&& and ||| over specifications
-		// give it (sat means realizable there): sat asks
+		// A term of type tau, as -, &&& and ||| over specifications give
+		// it, is a set of programs (sat means realizable there): sat asks
 		// whether the set is nonempty, which is the realizability of its
 		// compiled specification, as realizable decides it.
 		if (tref set = spec_tau_term_main<node>(fm); set
 			&& tau::get(set).is(tau::bf)
-			&& is_program_set_type<node>(tau::get(set).get_ba_type()))
+			&& is_tau_type<node>(tau::get(set).get_ba_type()))
 			return realizable(fm);
 		// The user's input, checked here once: a stream name `run` refuses
 		// as the user's error is refused with the same error. A free
@@ -3338,8 +3380,15 @@ result<bool> api<node>::decide_sat(tref fm, free_variable_reading& read,
 	strategy_export_scope exports;
 	auto final_verdict = with_budget<node>([&] {
 		result<bool> r;
-		// a term of type tau is no formula to decide (E != 0 is one)
-		TAU_TRY_VOID(tau_term_as_specification<node>(fm));
+		// A term of type tau is a set of programs, and sat of it asks
+		// whether the set is nonempty (sat means realizable: 21 Dec
+		// 2026), decided as its compiled expression, as realizable
+		// decides it.
+		if (tref set = tau_term_of<node>(fm)) {
+			auto v = r.merge_take(program_set_realizable(set));
+			if (!v) return r;
+			return r.with_assert_check_value(*v);
+		}
 		// the specification as written: the check runs the program `run`
 		// makes of it
 		const tref written = program ? program : fm;
@@ -3524,17 +3573,60 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 		// decided unchecked, each prepared once.
 		TAU_TRY([[maybe_unused]] bool accepted,
 			run_accepts(fm, realizability));
-		// a term of type tau is no specification, of sat as of realizable
-		TAU_TRY_VOID(tau_term_as_specification<node>(fm));
-		// a spec whose main is a set of programs is read as that set
-		if (realizability) fm = spec_tau_term_main<node>(fm);
-		if (realizability)
-			TAU_TRY_VOID(program_set_as_specification<node>(fm));
-		// a set of programs is read as its compiled expression
-		if (realizability && tau::get(fm).is(tau::bf)
-			&& is_program_set_type<node>(tau::get(fm).get_ba_type())) {
-			TAU_TRY(auto compiled, program_set_compile(fm));
-			fm = compiled.formula;
+		// A term of type tau is a set of programs: sat and realizable
+		// both ask whether it is nonempty (sat means realizable there).
+		// Its core is a subset-minimal part of the operands of its top
+		// intersections (tau_intersection_operands) whose intersection is
+		// still empty, each operand as written: the conjuncts of its
+		// compiled specification name the hidden streams of the
+		// compilation, which no user wrote and none is shown.
+		if (tref set = tau_term_of<node>(fm)) {
+			trefs ops;
+			tau_intersection_operands<node>(set, ops);
+			size_t checks = 0;
+			auto meet = [](const trefs& part) {
+				use_hooks_guard<node> hooks_off(false);
+				tref m = part[0];
+				for (size_t j = 1; j < part.size(); ++j)
+					m = tau::build_bf_and(m, part[j]);
+				return m;
+			};
+			auto whole = program_set_realizable(set);
+			++checks;
+			const std::optional<bool> decided = whole.has_value()
+				? std::optional<bool>(whole.value()) : std::nullopt;
+			r.merge(std::move(whole));
+			if (!decided) return pass_on_no_verdict(r);
+			if (*decided) return r.with_assert_check_value(trefs{});
+			// Deletion, as below: monotone, as a smaller intersection is
+			// a larger set.
+			for (size_t i = 0; i < ops.size() && ops.size() > 1; ) {
+				trefs rest;
+				for (size_t j = 0; j < ops.size(); ++j)
+					if (j != i) rest.push_back(ops[j]);
+				auto sg = r.open("unsat_core check", code::info_count,
+					rest.size());
+				++checks;
+				tref part = meet(rest);
+				auto v = program_set_realizable(part);
+				if (!v.has_value()) {
+					r.warning("no verdict for a subset of "
+						+ std::to_string(rest.size())
+						+ " sets; the core may not be minimal");
+					append_rejected_candidate(r, "the subset of sets "
+						"has no verdict", tau::get(part).to_str(),
+						std::move(v).report());
+					++i;
+					continue;
+				}
+				if (!*r.merge_take(std::move(v))) {
+					ops = std::move(rest);
+					continue;
+				}
+				++i;
+			}
+			r.report().count("unsat_core checks", checks);
+			return r.with_assert_check_value(std::move(ops));
 		}
 		const tref as_given = fm;
 		// Each checked subset keeps the warm-ups its conjuncts are
@@ -3668,24 +3760,18 @@ template <NodeType node>
 result<bool> api<node>::valid(tref fm, free_variable_reading& read) {
 	return with_budget<node>([&] {
 		result<bool> r;
-		// A set of programs (sat above): valid asks whether every
-		// program is in it, that is whether its complement is empty.
-		if (tref set = spec_tau_term_main<node>(fm); set
-			&& tau::get(set).is(tau::bf)
-			&& is_program_set_type<node>(tau::get(set).get_ba_type()))
-		{
+		// A term of type tau, a set of programs (sat above): valid asks
+		// whether every program is in it, that is whether its complement
+		// is empty.
+		if (tau_term_of<node>(fm)) {
 			TAU_TRY([[maybe_unused]] bool accepted,
 				run_accepts(fm, true));
-			TAU_TRY(auto expr, program_set_of_term<node>(set));
-			TAU_TRY(bool nonempty, program_set_realizable(
-				program_set_expr<node>::complement(std::move(expr))));
-			return r.with_assert_check_value(!nonempty);
+			TAU_TRY(bool every, decide_valid(fm));
+			return r.with_assert_check_value(every);
 		}
 		// The user's input, checked here once, as written: a stream name
 		// `run` refuses as the user's error is refused, as sat refuses it.
 		TAU_TRY([[maybe_unused]] bool accepted, run_accepts(fm, false));
-		// a term of type tau is no formula to decide (E != 0 is one)
-		TAU_TRY_VOID(tau_term_as_specification<node>(fm));
 		TAU_TRY(auto simplified, simplify_as_written(fm));
 		{
 			use_hooks_guard<node> hooks_off(false);
@@ -3717,8 +3803,15 @@ template <NodeType node>
 result<bool> api<node>::decide_valid(tref fm) {
 	return with_budget<node>([&] {
 		result<bool> r;
-		// a term of type tau is no formula to decide (E != 0 is one)
-		TAU_TRY_VOID(tau_term_as_specification<node>(fm));
+		// A term of type tau is a set of programs: it is valid when every
+		// program is in it (21 Dec 2026: "valid = every program"),
+		// that is when its complement, the semantic one, is empty.
+		if (tref set = tau_term_of<node>(fm)) {
+			TAU_TRY(auto expr, program_set_of_term<node>(set));
+			TAU_TRY(bool nonempty, program_set_realizable(
+				program_set_expr<node>::complement(std::move(expr))));
+			return r.with_assert_check_value(!nonempty);
+		}
 		// the formula as written: a T of its negation is checked on the
 		// program `run` makes of that negation as written
 		const tref written = fm;

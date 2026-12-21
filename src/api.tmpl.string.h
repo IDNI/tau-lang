@@ -682,6 +682,10 @@ result<std::vector<stream_at>> api<node>::get_inputs_for_step(
 		TAU_LOG_DEBUG << "Inputs needed at time point " << i.time_point
 			<< ": " << LOG_VAL(step_inputs);
 		for (auto& var : step_inputs) {
+			// an input of the universe of programs of a compiled value of
+			// type tau (w_ps_u<j>) is fed by the run itself (step below),
+			// never asked of the caller
+			if (is_program_set_stream(get_var_name<node>(var))) continue;
 			inputs.emplace_back(get_var_name<node>(var), i.time_point);
 		}
 		return r.with_assert_check_value(std::move(inputs));
@@ -732,7 +736,14 @@ result<std::map<stream_at, std::string>> api<node>::finish_step(
 	// Run update if update stream is present and unequal to 0. Only the
 	// report is wanted here -- step()'s own value is the outputs map, not
 	// the embedded revision's verdict -- so merge it in and drop the value.
-	tref update = get_update<node>(i, output.value());
+	auto update_r = get_update<node>(i, output.value());
+	// a value of u that does not compile into one specification stops
+	// the run with its error, as the interpreter's own loop does
+	if (!update_r.has_value()) {
+		r.merge(std::move(update_r));
+		return r;
+	}
+	tref update = update_r.value();
 	// An update with a time t outside every temporal operator is too
 	// open, as update() refuses it: it is not performed, the step is taken
 	// and the refusal is a warning beside its outputs. Any other error
@@ -785,6 +796,17 @@ result<std::map<stream_at, std::string>> api<node>::step(
 		}
 		// The inputs the step reads, as interpreter::step reads them
 		TAU_TRY(auto needed, get_inputs_for_step(i));
+		// The inputs of the universe of programs of a compiled value of
+		// type tau (w_ps_u<j>) are no caller's: the run plays them as
+		// `run` does (universe_input_stream), and a value the caller
+		// gives them is not taken.
+		std::erase_if(inputs, [](const auto& in) {
+			return is_program_set_stream(in.first.name); });
+		for (const auto& stream : i.inputs)
+			if (const std::string& name = get_var_name<node>(stream.first);
+				is_program_set_stream(name))
+				inputs[{ name, static_cast<size_t>(i.time_point) }]
+					= universe_input_stream{}.value;
 		// Build inputs for the step
 		subtree_map<node, stream_at> step_input_map;
 		trefs step_inputs;

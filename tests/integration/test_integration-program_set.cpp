@@ -110,17 +110,23 @@ TEST_SUITE("program_set Boolean operations") {
 			" & { always (o1[t]:sbf != 1 || [t > 0]) }:tau'"
 			" & { always o2[t]:sbf = i1[t]:sbf }:tau") == T );
 	}
-	// Without an input the expression is input-free: a program has one
-	// trace, whose first output is one value.
-	PS_CASE("T9' with no input the two complements are disjoint") {
+	// The universe of programs is fixed (one Boolean algebra, 21 Dec
+	// 2026): every program may read any input stream, named or not. So
+	// with no input named the two complements still meet, in a program
+	// whose first output follows an input no literal reads. FLIPPED from
+	// F, which gave each input-free program one trace.
+	PS_CASE("T9' with no input named the two complements still meet") {
 		CHECK( nonempty("{ always (o1[t]:sbf = 1 || [t > 0]) }:tau'"
-			" & { always (o1[t]:sbf != 1 || [t > 0]) }:tau'") == F );
+			" & { always (o1[t]:sbf != 1 || [t > 0]) }:tau'") == T );
 	}
-	PS_CASE("T10 the zero input path cannot have both first outputs") {
+	// FLIPPED from F for the same reason: with i1 kept at 0, the first
+	// output may still follow another input, and break each implication
+	// on some input sequence.
+	PS_CASE("T10 the zero input path may have both first outputs by another input") {
 		CHECK( nonempty(
 			"{ (always i1[t]:sbf = 0) -> always (o1[t]:sbf != 1 || [t > 0]) }:tau'"
 			" & { (always i1[t]:sbf = 0) -> always (o1[t]:sbf = 1 || [t > 0]) }:tau'")
-			== F );
+			== T );
 	}
 	PS_CASE("T11 eventual but not recurring") {
 		CHECK( nonempty("{ sometimes o1[t]:sbf = 1 }:tau"
@@ -140,29 +146,40 @@ TEST_SUITE("program_set Boolean operations") {
 	}
 }
 
-TEST_SUITE("program_set two types") {
-	// A term built by hand never met type inference: a set of programs
-	// and a formula joined by a connective are refused, not read as two
-	// sets (the formula's own set of programs).
-	TEST_CASE("a set and a formula in one built term are refused") {
-		tref set = term_of("{{ T }}");
-		tref formula = term_of("{ T }:tau");
-		tref both = nullptr;
+TEST_SUITE("program_set one type") {
+	// There is one type: a value `{ S }:tau` is its set of programs, and
+	// braces around a term of type tau are a syntax error (they made a
+	// second type, the sets of programs, which is gone).
+	TEST_CASE("braces around a term of type tau do not parse") {
+		use_hooks_guard<node_t> hooks_off(false);
+		for (const char* src : { "{{ T }}", "{ { T }:tau }",
+			"{ { T }:tau | { F }:tau }" })
 		{
-			use_hooks_guard<node_t> hooks_off(false);
-			both = tau::build_bf_and(set, formula);
+			CAPTURE( src );
+			CHECK( !tau::get(src, parse_bf()).has_value() );
 		}
-		auto r = api<node_t>::program_set_realizable(both);
-		CHECK( !r.has_value() );
-		CHECK( report_has_code(r.report(), code::type_error) );
 	}
-	TEST_CASE("two sets in one built term are a set expression") {
-		tref a = term_of("{{ T }}");
-		tref b = term_of("{{ F }}");
+	TEST_CASE("two values in one built term are a set expression") {
+		tref a = term_of("{ T }:tau");
+		tref b = term_of("{ F }:tau");
 		tref both = nullptr;
 		{
 			use_hooks_guard<node_t> hooks_off(false);
 			both = tau::build_bf_or(a, b);
+		}
+		auto r = api<node_t>::program_set_realizable(both);
+		REQUIRE( r.has_value() );
+		CHECK( r.value() );
+	}
+	// the meet that was refused as "a set and a formula" is the meet of
+	// two values now
+	TEST_CASE("a built meet of two values is decided") {
+		tref a = term_of("{ T }:tau");
+		tref b = term_of("{ always o1[t]:sbf = 0 }:tau");
+		tref both = nullptr;
+		{
+			use_hooks_guard<node_t> hooks_off(false);
+			both = tau::build_bf_and(a, b);
 		}
 		auto r = api<node_t>::program_set_realizable(both);
 		REQUIRE( r.has_value() );
@@ -492,7 +509,12 @@ TEST_SUITE("program_set bare literals") {
 			"{ (o1[t]:sbf = 1) S (i1[t]:sbf = 1) }:tau'",
 			"{ always ((o1[t]:sbf = 1) S (i1[t]:sbf = 1)) }:tau'");
 	}
-	TEST_CASE("an input-free bare complement is its sometimes") {
+	// A single complement of an input-free literal is empty exactly when
+	// its negation is unsatisfiable, so it compiles to the negation; the
+	// set is not that of the negation (the universe of programs is fixed,
+	// see T9'), which only a second complement in the same intersection
+	// shows.
+	TEST_CASE("an input-free bare complement compiles to the negation of its always") {
 		auto c = compiled("{ o1[t]:sbf = 1 }:tau'");
 		CHECK( c.input_free );
 		CHECK( matches_wff_mod_and_or(c.formula,
@@ -713,10 +735,10 @@ TEST_SUITE("program_set parameter compilation") {
 
 // The semantic operators: at the top level of a
 // specification -S, S1 &&& S2 and S1 ||| S2 are the complement,
-// intersection and union of the sets of programs, the braces
-// { { S }:tau }', { { S1 }:tau } & { { S2 }:tau } and
-// { { S1 }:tau } | { { S2 }:tau }. Each is decided through the API as
-// `realizable`, `sat` and `valid` ask it, and agrees with its braces.
+// intersection and union of the sets of programs, the values
+// { S }:tau', { S1 }:tau & { S2 }:tau and { S1 }:tau | { S2 }:tau (one
+// Boolean algebra for type tau). Each is decided through the API as
+// `realizable`, `sat` and `valid` ask it, and agrees with its values.
 namespace {
 
 std::optional<bool> api_verdict(result<bool> r) {
@@ -731,8 +753,8 @@ std::optional<bool> api_verdict(result<bool> r) {
 	return r.value();
 }
 
-// { { S }:tau } of the specification S
-std::string set_of(const std::string& s) { return "{ { " + s + " }:tau }"; }
+// { S }:tau, the value (the set of programs) of the specification S
+std::string set_of(const std::string& s) { return "{ " + s + " }:tau"; }
 
 const std::string copier = "always o1[t]:sbf = i1[t]:sbf";
 const std::string zero = "always o1[t]:sbf = 0";

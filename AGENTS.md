@@ -493,6 +493,49 @@ interface (`ba_descriptor.h`, `ba_pack_traits.h`), `bool_ba.h` and its
 descriptor, and the `nso_ba` / `variant_ba` / `product_ba` combinators. Include
 a BA as `boolean_algebras/<id>/<id>[_ba].h` — the flat `<id>.h` paths are gone.
 
+#### The Tau BA is one Boolean algebra, under the semantic operations
+
+A `{ spec }:tau` value stands for the set of programs that realize `spec`. Its
+zero is "unrealizable", and the Boolean algebra is the one of these sets:
+between tau values, `|` is `|||` (union of program sets), `&` is `&&&`, and
+`'` is the semantic complement `-` (the programs that do not realize the
+spec, which is not `{ !spec }`). So `x = 1` means every program realizes `x`
+(the spec is valid), and `x = y` means `x` and `y` are realized by exactly
+the same programs. The formula connectives `&&`, `||`, `!` and the temporal
+operators remain, but only inside a specification (and inside a constant's
+braces): `{A} | {B}` is `{A ||| B}`, a different element from `{A || B}`.
+Streams named inside a constant's braces are the same streams as
+everywhere else: `u[t] = { always o2[t] = 0 }:tau` constrains the o2 of the
+specification it revises, and two constants that name o1 speak of one o1.
+Never rename or separate a constant's streams; only the engine's own hidden
+streams must be fresh with respect to everything they are combined with.
+Program-set brackets `{{ ... }}` are not part of the language; they are a
+syntax error. (This is the design; the interpreter is being moved to it, and
+until that change lands some of these are still decided the old way.)
+
+Tau values with the formula operations and the realizability zero do NOT form
+a Boolean algebra. `{always i1[t]:bv[1] = 0}` and `{sometimes i1[t]:bv[1] != 0}`
+are each unrealizable, so each is 0, yet their formula disjunction holds on
+every trace and is realizable. Any Boolean-algebra law applied to tau values
+through formula operations can therefore give a wrong answer. Code that
+handles tau values must be reviewed for these mistakes:
+- tau values combined or simplified with `&&`, `||` or `!` of their formulas
+  where the algebra's `&`, `|` or `'` is meant (normalizer, solver,
+  quantifier elimination, recurrence fixpoints, hooks);
+- `x = 1` or `x = y` decided by realizability of the formula complement or of
+  the formula xor;
+- a tau value replaced by `T`, `F` or another value because a test said they
+  are equal (run values, revision updates, recurrence fixpoints, the data
+  game's coding of stream values): keep the value as written, and decide
+  "same element" by identity;
+- reasoning that treats an atomless algebra (`tau`, `sbf`, `qint`, `hsb`) as
+  the two-element one: such an algebra has elements strictly between 0 and 1,
+  and every nonzero element has a nonzero part strictly below it.
+
+`tests/repl/commands/test_repl-atomless.cmake` guards the atomless property.
+Tests for the tau algebra's laws belong next to any change to the operations
+above.
+
 ### Backends (`src/backends/`)
 
 What algebras stand on, and no algebra itself — no manifest, no descriptor, no

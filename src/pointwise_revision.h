@@ -292,13 +292,73 @@ trefs select_output_vars(tref fm) {
 }
 
 /**
+ * @brief The outputs of its own step that @p body reads: the relative reads
+ * `o[t]`, not a lookback `o[t-k]` (a value already played) and not a fixed
+ * position `o[n]`. Each once, in the order of the formula. These are the
+ * outputs `o` of `ex o.` in the pointwise revision operator.
+ * @tparam node Tree node type.
+ * @param body A non-temporal formula, an always body.
+ * @return The current-step outputs of @p body.
+ */
+template <NodeType node>
+trefs pwr_step_outputs(tref body) {
+	trefs outs;
+	for (tref v : select_output_vars<node>(body))
+		if (!is_io_initial<node>(v)
+			&& std::find(outs.begin(), outs.end(), v) == outs.end())
+				outs.push_back(v);
+	return outs;
+}
+
+/**
+ * @brief The step formula "@p body has a solution at this step":
+ * `ex o. body`, o the outputs of the step (pwr_step_outputs), normalized.
+ * The inputs and the lookback reads stay free: the run reads them before
+ * the step solves. This is the antecedent `ex o. phi && psi` of the
+ * pointwise revision operator, and the guard "the alternative solves" of
+ * an iterated revision (interpreter::pointwise_revision).
+ * @tparam node Tree node type.
+ * @param body A non-temporal formula, an always body.
+ * @return The normalized existential (@p body itself, normalized, when it
+ * reads no output of its step); an error when the normalization fails.
+ */
+template <NodeType node>
+result<tref> pwr_exists_current_outputs(tref body) {
+	using tau = tree<node>;
+	const trefs outs = pwr_step_outputs<node>(body);
+	return normalize_non_temp<node>(outs.empty() ? body
+		: tau::build_wff_ex_many(outs, body));
+}
+
+/**
+ * @brief Whether @p body reads every stream at its own step only: no
+ * lookback, no fixed position and no time constraint. Such a body has a
+ * solution at a step exactly when `ex o. body` holds for the inputs of the
+ * step, whatever was played before, so a run plays it where
+ * pwr_exists_current_outputs holds.
+ * @tparam node Tree node type.
+ * @param body A non-temporal formula, an always body.
+ * @return True when @p body reads its own step only.
+ */
+template <NodeType node>
+bool pwr_reads_its_step_only(tref body) {
+	using tau = tree<node>;
+	for (tref v : tau::get(body).select_top(is_child<node, tau::io_var>))
+		if (is_io_initial<node>(v) || get_io_var_shift<node>(v) != 0)
+			return false;
+	return tau::get(body).find_top(is<node, tau::constraint>) == nullptr;
+}
+
+/**
  * @brief Semantic per-step formula:
  * ((exists o. alpha && beta) -> alpha) && beta.
  *
- * The existential quantifies the current-time output variables of alpha&&beta
- * (see `select_output_vars`) and is normalized, so a compatibility the
- * outputs decide alone folds to T or F instead of staying a quantifier in
- * the revised specification.
+ * This is the pointwise revision operator (TABA, "Pointwise Revision")
+ * on one step: alpha * beta = beta && ((ex o. alpha && beta) -> alpha).
+ * The existential quantifies the outputs of the step alpha&&beta reads
+ * (pwr_step_outputs: no lookback, no fixed position) and is normalized, so
+ * a compatibility the outputs decide alone folds to T or F instead of
+ * staying a quantifier in the revised specification.
  * @tparam node Tree node type.
  * @param alpha Spec side, a non-temporal formula.
  * @param beta Update side, a non-temporal formula.
@@ -308,15 +368,12 @@ trefs select_output_vars(tref fm) {
 
 template <NodeType node>
 result<tref> semantic_revise_atoms(tref alpha, tref beta) {
-	using tau = tree<node>;
 	result<tref> r;
 	// Build α ∧ β
 	tref alpha_and_beta = build_wff_and<node>(alpha, beta);
-	// Collect output variables from α ∧ β
-	trefs out_vars = select_output_vars<node>(alpha_and_beta);
-	// ∃o. (α ∧ β)
-	TAU_TRY(tref compat, normalize_non_temp<node>(
-		tau::build_wff_ex_many(out_vars, alpha_and_beta)));
+	// ∃o. (α ∧ β), o the outputs of the step
+	TAU_TRY(tref compat,
+		pwr_exists_current_outputs<node>(alpha_and_beta));
 	// (∃o. α∧β) → α    ≡    ¬(∃o. α∧β) ∨ α
 	tref impl = build_wff_or<node>(
 		build_wff_neg<node>(compat), alpha);
@@ -714,6 +771,34 @@ result<tref> pointwise_revision_temporal(
 	gather_top_conjuncts<node>(spec_d, spec_clauses);
 	std::vector<tref> update_clauses;
 	gather_top_conjuncts<node>(update_d, update_clauses);
+	// The always clauses with a non-temporal body are one body again, on
+	// either side. The revision operator keeps the running always part at a step
+	// exactly where `ex o. phi && psi` holds, phi its whole body; and_distribute
+	// split G(a && b) into G a && G b, and keeping each conjunct the update
+	// admits on its own kept a where the update admits a and b, but not both
+	// together, at the same step.
+	auto join_always = [](std::vector<tref>& cs) {
+		trefs bodies;
+		std::vector<tref> rest;
+		for (tref c : cs) {
+			if (get_temporal_op<node>(c) == temporal_op::ALWAYS
+				&& is_non_temporal_fm<node>(tau::get(c)[0].first()))
+					bodies.push_back(tau::get(c)[0].first());
+			else rest.push_back(c);
+		}
+		if (bodies.size() < 2) return;
+		cs.clear();
+		cs.push_back(tau::build_wff_always(build_wff_and<node>(bodies)));
+		cs.insert(cs.end(), rest.begin(), rest.end());
+	};
+	join_always(spec_clauses);
+	join_always(update_clauses);
+	// the always clause of the update with a non-temporal body, if any
+	tref update_always = nullptr;
+	for (tref uc : update_clauses)
+		if (get_temporal_op<node>(uc) == temporal_op::ALWAYS
+			&& is_non_temporal_fm<node>(tau::get(uc)[0].first()))
+				update_always = uc;
 
 	// Step 1: Global vacuity. The update repeats the clauses it shares
 	// with the spec (a replayed spec): each is kept once.
@@ -732,6 +817,23 @@ result<tref> pointwise_revision_temporal(
 	untouched.reserve(spec_clauses.size());
 
 	for (tref sc : spec_clauses) {
+		// The always part of the spec against the always part of the
+		// update is the operator itself, at every step:
+		// G(psi && ((ex o. phi && psi) -> phi)). Kept whole where the
+		// update admits it, it would be kept where the clauses of the
+		// update that are no always statement need it given up; the
+		// operator keeps it where it holds with psi, and no more.
+		if (update_always
+			&& get_temporal_op<node>(sc) == temporal_op::ALWAYS
+			&& is_non_temporal_fm<node>(tau::get(sc)[0].first()))
+		{
+			TAU_TRY(tref chi, semantic_revise_atoms<node>(
+				tau::get(sc)[0].first(),
+				tau::get(update_always)[0].first()));
+			revised.push_back(tau::build_wff_always(chi));
+			untouched.push_back(false);
+			continue;
+		}
 		// Step 2: Per-clause vacuity
 		tref clause_conj = build_wff_and<node>(sc, update);
 		TAU_TRY(bool clause_real,

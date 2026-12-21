@@ -69,6 +69,28 @@ TEST_SUITE("program_set compile") {
 		CHECK_FALSE( has_program_set_stream<node_t>(c.formula) );
 	}
 
+	// The universe of programs is fixed (one Boolean algebra for tau, 21
+	// Dec 2026): two complements in one intersection ask for two input
+	// paths, which an input no literal reads gives. The compilation adds
+	// such a carrier input, so the expression is no longer input-free and
+	// the two complements of an output test meet.
+	TEST_CASE("two complements of input-free literals get a carrier input") {
+		auto c = compiled_or_fail(expr::intersection(
+			expr::complement(set_of("o1[0]:sbf = 1.")),
+			expr::complement(set_of("o1[0]:sbf != 1."))));
+		CHECK_FALSE( c.input_free );
+		REQUIRE( c.universe_inputs.size() >= 1 );
+		CHECK( c.universe_inputs[0].rfind("w_ps_u", 0) == 0 );
+		CHECK( c.negatives.size() == 2 );
+	}
+	// control: one complement needs one path, and stays input-free
+	TEST_CASE("one complement of an input-free literal gets no carrier input") {
+		auto c = compiled_or_fail(expr::intersection(
+			set_of("always o1[t]:sbf = 1."),
+			expr::complement(set_of("o1[0]:sbf != 1."))));
+		CHECK( c.universe_inputs.empty() );
+	}
+
 	TEST_CASE("a complement over an input gets one prediction stream per input") {
 		auto c = compiled_or_fail(expr::complement(
 			set_of("always o1[t]:sbf = i1[t]:sbf.")));

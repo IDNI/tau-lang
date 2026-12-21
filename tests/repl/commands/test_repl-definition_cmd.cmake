@@ -149,10 +149,11 @@ add_repl_test(definitions-predicate_call_arg_type_mismatch_refused
 	"disagrees with the argument types"
 	FAIL_REGEX "[[]2[]] dpm_r")
 set_tests_properties("test_repl-definitions-predicate_call_arg_type_mismatch_refused" PROPERTIES TIMEOUT 60)
-# The calls that agree are accepted.
+# The calls that agree are accepted. A parameter that is not tau prints its
+# type in the head: `dfa_r(x)` would read back over tau.
 add_repl_test(definitions-fixpoint_and_predicate_calls_that_agree
 	"dfa_b[0](x:tau):tau := 0. dfa_a(x:tau):tau := dfa_b(x). dfa_p(x:sbf) := x = 0. dfa_r(x:sbf) := dfa_p(x). defs"
-	"[[]4[]] dfa_r[(]x[)] := dfa_p[(]x[)]")
+	"[[]4[]] dfa_r[(]x:sbf[)] := dfa_p[(]x[)]")
 # Definitions that call each other with arguments of the other's types can
 # never expand. The one given second is refused before it is stored, and the
 # error names both definitions and both types.
@@ -1006,3 +1007,16 @@ add_repl_test(definitions-head_parameters_print_their_types
 add_repl_test(definitions-tau_head_parameters_print_no_type
 	"r(a, b) := a = b. defs" "\\[1\\] r\\(a, b\\) := [(]?a = b[)]?\\."
 	FAIL_REGEX "r\\(a:|Error" NO_TRACE)
+
+# A bare numeral other than 0 and 1 as a call's argument, with no bitvector
+# operand beside it to give its type, is refused with how a constant is
+# written.
+add_repl_test(definitions-bare_numeral_argument_hint
+	"h(a:bv[8], b:bv[8]) := a < b. normalize h(1, 2)"
+	"Unexpected '2'.*hint: only 0 and 1 are written bare: another constant is written in braces with its type, as \\{ 2 \\}:bv\\[8\\]"
+	NO_FAIL_REGEX)
+# Digits inside a name are no numeral: no such hint
+add_repl_test(definitions-digits_in_a_name_no_numeral_hint
+	"h(a:bv[8], b:bv[8]) := a < b. normalize h(1, 2x)"
+	"Unexpected '2'"
+	FAIL_REGEX "only 0 and 1 are written bare")

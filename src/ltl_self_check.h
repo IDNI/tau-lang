@@ -21,6 +21,7 @@
 #include <string>
 #include <vector>
 
+#include "engine_streams.h"
 #include "global_limits.h"
 
 namespace idni::tau_lang {
@@ -600,8 +601,8 @@ tref first_violated_clause(tref spec, const trace<node>& tr,
  * (@p program; @p fm when null), through a `tau_spec` that keeps the
  * warm-ups it is written with, and the same interpreter. So the check plays
  * what `run` executes, part by part exactly when `run` plays the parts.
- * A program set's compiled specification, which `run` is never given as
- * such (it compiles the set of programs itself), is run from the prepared
+ * The compiled specification of a value of type tau, which `run` is never
+ * given as such (it compiles the set of programs itself), is run from the prepared
  * formula through the formula overload of `get_interpreter`.
  *
  * Each input of a step takes `0` or `1` of its type (a qlt input the
@@ -727,7 +728,7 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 			return r.with_value(std::nullopt);
 		}
 	}
-	// A program set's compiled specification, with its hidden streams
+	// The compiled specification of a value of type tau, with its hidden streams
 	// (w_ps..., compile_program_set), is no text `run` is given: `run`
 	// takes the set of programs and compiles it itself (make_interpreter),
 	// and the tau_spec overload refuses the reserved prefix of the hidden
@@ -841,12 +842,92 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 	i.announce_no_output = false;
 	trace<node> tr;
 	std::mt19937 rng(0x5e1fc4ec);
-	// One input value: 0 or 1 of the type, drawn from the seed. A qlt
-	// stream holds points, which `run` reads a typed 0 or 1 as, while the
-	// algebra's 0 and 1 are the empty set and the whole line, which no
-	// step of the program reads: a qlt input takes the point.
-	auto draw = [&rng](size_t type) -> tref {
-		const bool one = rng() & 1;
+	// The values strictly between 0 and 1 an input of an atomless type
+	// (sbf, qint, hsb, tau) is also drawn from, built once per type. With
+	// 0 and 1 alone a strategy is never played on a value a two-element
+	// algebra does not have: a branch on `i1 != 0 && i1 != 1`, a split of
+	// an input, an output that must copy one of two distinct inputs. The
+	// values are related as a strategy may tell them apart: m, a value
+	// disjoint from m, a proper part of m, and one independent of m.
+	// - sbf, qint, hsb: m the type's splitter of 1 (splitter_one), its
+	//   complement, the type's own split of m, and m without that split.
+	// - tau: literals over output streams of their own, kept as written:
+	//   `{always o__chk1[t]:bv[1] = 0}:tau`, the same stream at 1 (no
+	//   program realizes both), both streams at 0 (a proper part: fewer
+	//   programs), and the second stream alone at 0. Each is realized by
+	//   some program and not by every one. The streams are `:tau` when
+	//   the build has no bv.
+	// A value that cannot be built is left out; a type with none is drawn
+	// at 0 and 1 only, as a finite type always is.
+	std::map<size_t, std::vector<htref>> middles;
+	auto middle_values = [&middles](size_t type)
+		-> const std::vector<htref>&
+	{
+		if (auto it = middles.find(type); it != middles.end())
+			return it->second;
+		std::vector<htref>& out = middles[type];
+		if (!pack_type_is_atomless<node>(type)) return out;
+		tref type_tree = get_ba_type_tree<node>(type);
+		auto keep = [&out, type](tref v) {
+			if (!v || tau::get(v).get_ba_type() != type) return false;
+			if (tau::get(v).equals_0() || tau::get(v).equals_1())
+				return false;
+			for (const htref& h : out) if (h->get() == v) return false;
+			out.push_back(tau::geth(v));
+			return true;
+		};
+		if (is_tau_type<node>(type)) {
+			const std::string forms[] = {
+				"always o__chk1[t]:S = 0",
+				"always o__chk1[t]:S = 1",
+				"always (o__chk1[t]:S = 0 && o__chk2[t]:S = 0)",
+				"always o__chk2[t]:S = 0" };
+			for (const char* s : { "bv[1]", "tau" }) {
+				std::vector<tref> built;
+				for (std::string f : forms) {
+					for (size_t at; (at = f.find(":S")) != f.npos;)
+						f.replace(at, 2, std::string(":") + s);
+					// over the self-check's own output
+					// streams o__chk<n>, ordinary streams a
+					// user may name too (engine_streams.h)
+					auto c = ba_constants<node>::get_input(
+						"{" + f + "}", type_tree);
+					if (!c.has_value()) break;
+					built.push_back(build_bf_ba_constant<node>(
+						c.value().first, type));
+				}
+				if (built.size() < std::size(forms)) continue;
+				for (tref v : built) keep(v);
+				break;
+			}
+			return out;
+		}
+		tref m = node::ba::splitter_one(type_tree);
+		if (!keep(m)) return out;
+		if (auto neg = normalize_ba<node>(tau::build_bf_neg(m));
+			neg.has_value()) keep(neg.value());
+		using tt = tau::traverser;
+		tref held = tt(m) | tau::ba_constant | tt::ref;
+		if (!held) return out;
+		auto part = tau_splitter(tau::get(held));
+		if (!part.has_value() || part.value() == m) return out;
+		if (!keep(part.value())) return out;
+		if (auto rest = normalize_ba<node>(tau::build_bf_and(m,
+			tau::build_bf_neg(part.value()))); rest.has_value())
+				keep(rest.value());
+		return out;
+	};
+	// One input value, drawn from the seed: 0 or 1 of the type, and for an
+	// atomless type also one of its middle values above. One number is
+	// drawn per value whatever the type, and its lowest bit picks 0 or 1
+	// as before, so the draws of the other inputs, and every draw of a
+	// finite type, stay what they were. A qlt stream holds points, which
+	// `run` reads a typed 0 or 1 as, while the algebra's 0 and 1 are the
+	// empty set and the whole line, which no step of the program reads: a
+	// qlt input takes the point.
+	auto draw = [&rng, &middle_values](size_t type) -> tref {
+		const auto drawn = rng();
+		const bool one = drawn & 1;
 		if (auto name = get_ba_type_name<node>(type);
 			name.has_value() && (name.value() == "qlt"
 				|| name.value() == ":qlt"))
@@ -856,6 +937,10 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 			if (c.has_value())
 				return build_bf_ba_constant<node>(c.value().first, type);
 		}
+		// every other value of an atomless input is a middle one
+		if (const auto& mid = middle_values(type);
+			!mid.empty() && ((drawn >> 1) & 1))
+				return mid[(drawn >> 2) % mid.size()]->get();
 		return one ? tau::_1(type) : tau::_0(type);
 	};
 	// the step the run stopped at, and why

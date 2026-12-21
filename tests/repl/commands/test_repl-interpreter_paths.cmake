@@ -35,14 +35,14 @@ add_multiline_repl_test(interpreter_paths-ctl_star_reduction_refused_finite
 	"no path quantifiers A and E.*not executable \\(CTL\\* reduction failed\\)"
 	STDIN "fragment ctl_star\\nset ltl-semantics finite\\nrun 2 steps A (G (o1[t] = 1)).\\nq\\nq\\n"
 	NO_FAIL_REGEX)
-# -S is the set { { S }:tau }' over finite traces too: no program makes the
+# -S is the set { S }:tau' over finite traces too: no program makes the
 # environment raise i1, so the complement holds every program
 add_multiline_repl_test(interpreter_paths-semantic_complement_finite
 	"%1: T"
 	STDIN "set ltl-semantics finite\\nrealizable -(F i1[t] = 1)\\nq\\n")
 add_multiline_repl_test(interpreter_paths-set_complement_finite
 	"%1: T"
-	STDIN "set ltl-semantics finite\\nrealizable { { F i1[t] = 1 }:tau }'\\nq\\n")
+	STDIN "set ltl-semantics finite\\nrealizable { F i1[t] = 1 }:tau'\\nq\\n")
 
 # A disjunction of models over an input is played as a game: one disjunct is
 # kept for the whole run, so one output mirrors every input.

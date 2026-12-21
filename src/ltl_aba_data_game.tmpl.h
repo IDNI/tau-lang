@@ -2836,6 +2836,23 @@ struct data_game_strategy {
 	std::vector<stream> streams;
 	std::map<std::string, size_t> index;
 	size_t depth = 0;
+	// The streams an equality of the specification names beside a
+	// stream: named[s] holds (s2, back, flip) for an atom `s = s2` (the
+	// complement of s2 with flip) that reads s2 `back` steps further back
+	// than s, in the order the atoms state them (describe_strategy). An
+	// output whose code another value of the window shares takes the
+	// value of such a stream first: values with one code are equal, but
+	// the output keeps the value the specification names, as written
+	// (code_strategy::decode, build_mealy).
+	struct named_slot { size_t s = 0; int_t back = 0; bool flip = false; };
+	std::vector<std::vector<named_slot>> named;
+	// Whether named[s] names slot (s2, k2) beside slot (s, k).
+	bool names(size_t s, size_t k, size_t s2, size_t k2) const {
+		if (s >= named.size()) return false;
+		for (const auto& n : named[s])
+			if (n.s == s2 && (int_t)k + n.back == (int_t)k2) return true;
+		return false;
+	}
 	// picks 0: the environment chooses the inputs, 1: the system the
 	// outputs, -1: nobody (a coloured vertex or a sink)
 	std::vector<vertex> v;
@@ -3205,21 +3222,6 @@ protected:
 	}
 };
 
-// Whether the value @p v (bf-wrapped) is a tau constant in term form
-// (tau_ba::is_term_form): written as a term `{...}`, not as a formula.
-template <NodeType node>
-static bool is_term_form_value(tref v) {
-	using tau = tree<node>;
-	tref inner = tau::trim(v);
-	if (!inner || !tau::get(inner).is_ba_constant()) return false;
-	bool term_form = false;
-	std::visit([&](const auto& x) {
-		using BA = std::decay_t<decltype(x)>;
-		if constexpr (is_tau_ba_v<BA>) term_form = x.is_term_form();
-	}, tau::get(inner).get_ba_constant());
-	return term_form;
-}
-
 // The strategy of a game played on code_regions.
 template <NodeType node>
 struct code_strategy : data_game_strategy<node> {
@@ -3569,23 +3571,33 @@ protected:
 			if (ws.two || (ws.orbit ? pair == 0 : c < 2)) {
 				tref v = (ws.orbit ? side : c) ? build_bf_t_type<node>(tid)
 					: build_bf_f_type<node>(tid);
-				// A tau value is a formula or a term (decision 12): code
-				// 1 or 0 is played as the first value of the window with
-				// that code when it is a term, so that the commit gives
-				// it the canonical constant of its form (`1` or `0`), as
-				// it does on the route that solves the step.
+				// Code 1 or 0 of type tau (the value is the set of all
+				// programs, or none): played as a value of the window
+				// with that code, as written, whatever its form (a
+				// literal `{ S }:tau` or an expression): the commit keeps
+				// every value as written, and a value is never replaced
+				// by another element, T or F among them, because a test
+				// says it is equal. A value the specification equates the
+				// slot with (an atom `o3 = i1`) first; else the first
+				// value of the window with the code. Only a code no
+				// window value has is played as the constant 1 or 0 of
+				// type tau, which is that element itself.
 				if (!ws.two && is_tau_type<node>(tid)) {
-					tref first = nullptr;
-					for (size_t s2 = 0; s2 < streams.size() && !first; ++s2)
+					tref first = nullptr, named = nullptr;
+					for (size_t s2 = 0; s2 < streams.size() && !named; ++s2)
 						if (streams[s2].tid == tid && !w.streams[s2].two)
 							for (size_t k2 = 0; k2 < win[s2].size(); ++k2)
 								if (win[s2][k2]
 									&& code_of(bits, s2, k2) == c)
 								{
-									first = win[s2][k2];
-									break;
+									if (!first) first = win[s2][k2];
+									if (this->names(s, k, s2, k2)) {
+										named = win[s2][k2];
+										break;
+									}
 								}
-					if (first && is_term_form_value<node>(first)) v = first;
+					if (named) v = named;
+					else if (first) v = first;
 				}
 				f = tau::build_wff_and(f, tau::build_bf_eq(x, v));
 				continue;
@@ -3597,16 +3609,37 @@ protected:
 			auto side_of = [&](size_t c2) {
 				return ws.orbit ? c2 >> (ws.width - 1) : 0;
 			};
+			// The value of the code: first a value of the window the
+			// specification equates the slot with (an atom `o3 = i1`), as
+			// written; then an earlier slot it equates the slot with,
+			// whose value this one copies; then the first value of the
+			// window with the code. Values with one code are equal, but
+			// the output keeps the value the specification names, not
+			// another input's that the window happens to list first.
 			tref known = nullptr;
-			for (size_t s2 = 0; s2 < streams.size() && !known; ++s2)
-				if (streams[s2].tid == tid && !w.streams[s2].two)
-					for (size_t k2 = 0; k2 < win[s2].size(); ++k2)
-						if (win[s2][k2] && same_pair(code_of(bits, s2, k2))) {
-							TAU_TRY(tref known_v, as(win[s2][k2],
-								side_of(code_of(bits, s2, k2))));
-							known = known_v;
-							break;
-						}
+			for (bool any : { false, true }) {
+				for (size_t s2 = 0; s2 < streams.size() && !known; ++s2)
+					if (streams[s2].tid == tid && !w.streams[s2].two)
+						for (size_t k2 = 0; k2 < win[s2].size(); ++k2)
+							if (win[s2][k2]
+								&& (any || this->names(s, k, s2, k2))
+								&& same_pair(code_of(bits, s2, k2)))
+							{
+								TAU_TRY(tref known_v, as(win[s2][k2],
+									side_of(code_of(bits, s2, k2))));
+								known = known_v;
+								break;
+							}
+				if (known || any) break;
+				for (size_t i2 = 0; i2 < i && !known; ++i2) {
+					auto [s2, k2, y] = slots[i2];
+					if (streams[s2].tid != tid || w.streams[s2].two
+						|| !this->names(s, k, s2, k2)) continue;
+					const size_t c2 = code_of(bits, s2, k2);
+					if (same_pair(c2)) known = side_of(c2) == side ? y
+						: tau::build_bf_neg(y);
+				}
+			}
 			if (known) {
 				f = tau::build_wff_and(f, tau::build_bf_eq(x, known));
 				continue;
@@ -4011,6 +4044,15 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 					ps.emplace_back(s2, 0);
 		return ps;
 	};
+	// partners(s, current) with the slots an equality of the
+	// specification names beside s first (data_game_strategy::named), the
+	// order of each part kept
+	auto named_first = [&](size_t s, const std::vector<bool>& current) {
+		auto ps = partners(s, current);
+		std::stable_partition(ps.begin(), ps.end(), [&](const auto& p) {
+			return this->names(s, 0, p.first, p.second); });
+		return ps;
+	};
 	// The moves of system vertex u, with the relations of the outputs of
 	// order streams to the points `ins` and the window know kept to weak
 	// orders, those points placed as `known` places them.
@@ -4309,16 +4351,17 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 				else if (!x.values.empty())
 					e.out.push_back(atom(true, 1, s, 0, 0, c));
 				else if (constant(s, c) >= 0) {
-					// A tau value is a formula or a term (decision 12):
-					// code 1 or 0 is played as a partner with that code
-					// when there is one, as decode plays it, so that the
-					// output is that value in its own form and the commit
-					// gives it the canonical constant of that form (`1`
-					// or `0` for a term, T or F for a formula); the
-					// constant atom would make it the formula T or F.
+					// Code 1 or 0 of type tau (all programs, or none):
+					// played as a partner with that code when there is
+					// one, as decode plays it, so that the output is that
+					// value as written (a literal or an expression); the
+					// constant atom plays the constant 1 or 0 of type
+					// tau, the same element in another form.
+					// A partner the specification equates the output
+					// with comes first (named_first), as in decode.
 					size_t a = SIZE_MAX;
 					if (is_tau_type<node>(tid))
-						for (auto [s2, k2] : partners(s, current))
+						for (auto [s2, k2] : named_first(s, current))
 							if (code_of(full, s2, k2) == c) {
 								a = atom(true, 2, s, s2, k2, 0);
 								break;
@@ -4326,7 +4369,10 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 					e.out.push_back(a != SIZE_MAX ? a : atom(true, 0, s,
 						0, 0, (size_t)constant(s, c)));
 				} else {
-					auto ps = partners(s, current);
+					// the partner the specification equates the output
+					// with first: its value as written, not another
+					// value with the same code
+					auto ps = named_first(s, current);
 					bool found = false;
 					for (auto [s2, k2] : ps) {
 						const size_t c2 = code_of(full, s2, k2);
@@ -5056,6 +5102,30 @@ static void describe_strategy(data_game_strategy<node>& st,
 				st.streams.size());
 			if (fresh) st.streams.push_back({ it->first,
 				find_ba_type<node>(x), is_input_stream<node>(x) });
+		}
+	// the equalities of two streams the atoms state, either way round
+	st.named.assign(st.streams.size(), {});
+	for (auto& [atom, _] : atoms)
+		for (tref c : tau::get(atom).select_all(is_aba_comparison<node>)) {
+			bool equal = false, flip = false;
+			auto sides = code_equality<node>(c, equal, flip);
+			if (!sides || !equal || !(*sides)[0].var || !(*sides)[1].var)
+				continue;
+			tref a = (*sides)[0].var, b = (*sides)[1].var;
+			auto ia = st.index.find(get_var_name<node>(a));
+			auto ib = st.index.find(get_var_name<node>(b));
+			if (ia == st.index.end() || ib == st.index.end()
+				|| ia->second == ib->second) continue;
+			const int_t ka = get_io_var_shift<node>(a);
+			const int_t kb = get_io_var_shift<node>(b);
+			auto add = [&](size_t s, size_t s2, int_t back) {
+				for (const auto& n : st.named[s])
+					if (n.s == s2 && n.back == back && n.flip == flip)
+						return;
+				st.named[s].push_back({ s2, back, flip });
+			};
+			add(ia->second, ib->second, kb - ka);
+			add(ib->second, ia->second, ka - kb);
 		}
 	for (const auto& x : arena.v) {
 		typename data_game_strategy<node>::vertex y;

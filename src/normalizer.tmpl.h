@@ -1957,7 +1957,9 @@ result<bool> is_nso_impl(tref n1, tref n2) {
  */
 // An equality that does not normalize, or normalizes to neither T nor F, is
 // an error, not "not equal": calculate_fixed_point would open a class for
-// a value it has seen.
+// a value it has seen. Over tau, `x + y = 0` is the equality of sets of
+// programs (the symmetric difference of tau_ba is empty), never the
+// realizability of the exclusive or of two formulas.
 template <NodeType node>
 result<bool> are_bf_equal(tref n1, tref n2) {
 	using tau = tree<node>;
@@ -4429,7 +4431,14 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 
 	// The class of each template's values: equal trees first, then
 	// equivalence with a representative of each class, the newest first
-	// (normalization is not canonical).
+	// (normalization is not canonical). Over tau the equality is that of
+	// sets of programs (are_bf_equal: the symmetric difference `+` is
+	// empty), a congruence of the operations `&`, `|`, `'` the rules apply,
+	// so a repeated state is a repeat of the values; `g[n](y) := g[n-1](y)
+	// | B` reaches its fixed point at the value equal to the one before as
+	// a set. A class only decides the end of the search: every value read
+	// on, and the one returned, is the value as the rules computed it
+	// (values, unfolded_value), never a representative put in its place.
 	std::vector<trefs> reps(tmpl.size());
 	std::vector<subtree_map<node, size_t>> known(tmpl.size());
 	// A comparison left undecided is the error of the search: read as

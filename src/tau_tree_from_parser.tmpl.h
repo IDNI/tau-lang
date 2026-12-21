@@ -4,6 +4,7 @@
 
 #include "tau_tree.h"
 #include "ltl_aba_limits.h" // defer_past_forward_shift_scope
+#include "engine_streams.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "from_parser"
@@ -279,13 +280,14 @@ result<tref> expand_enclosing_definitions(tref root, io_context<node>* ctx) {
 //------------------------------------------------------------------------------
 // The semantic operators -, &&& and ||| act on
 // sets of programs (complement, intersection, union), where !, && and || act
-// on traces. They are allowed only at the top level of a specification,
-// above every syntactic operator: a specification is then a semantic
-// expression whose leaves are formulas. Each is the operation of sets of
-// programs on braces (program_set_type.h): -S is { {S} }', S1 &&& S2 is
-// { {S1} } & { {S2} } and S1 ||| S2 is { {S1} } | { {S2} }. A leaf is
-// written back as the source text of its constant and read as such a
-// constant is read, typed by itself. So that a stream has one type in the
+// on traces. They are allowed only at the top level of a specification or
+// of a constant's body, above every syntactic operator: a specification is
+// then a semantic expression whose leaves are formulas. Each is the
+// operation of type tau on the values of its leaves, the sets of programs
+// that realize them: -S is {S}:tau', S1 &&& S2 is {S1}:tau & {S2}:tau and
+// S1 ||| S2 is {S1}:tau | {S2}:tau. A leaf is written back as the source
+// text of its constant `{ S }:tau` and read as such a constant is read,
+// typed by itself. So that a stream has one type in the
 // whole specification, each stream in a leaf is written with the type the
 // whole expression read as one formula gives it (the conjunction of its
 // leaves, typed with the session's declared streams and definitions, when
@@ -304,9 +306,9 @@ bool is_semantic_operator(tref n) {
 /// The refusal of a semantic operator below a syntactic one.
 inline const std::string& semantic_operator_nested_message() {
 	static const std::string m = "the semantic operators -, &&& and ||| "
-		"are allowed only at the top level of a specification: not "
-		"under another operator, a quantifier or a definition, nor "
-		"inside a constant";
+		"are allowed only at the top level of a specification or of a "
+		"constant's body: not under another operator, a quantifier or a "
+		"definition, nor in a stream value";
 	return m;
 }
 
@@ -460,8 +462,8 @@ result<tref> desugar_semantic_operators(tref root, bool infer = false,
 				[&](tref x) { return is_stream(tau::get(x)); }))
 			{
 				const size_t ty = tau::get(v).get_ba_type();
-				if (!ty || is_untyped<node>(ty) || is_tau_type<node>(ty)
-					|| is_program_set_type<node>(ty)) continue;
+				if (!ty || is_untyped<node>(ty) || is_tau_type<node>(ty))
+					continue;
 				auto [it, fresh] = inferred.emplace(
 					get_var_name<node>(v), ty);
 				if (!fresh && it->second != ty) twice.insert(it->first);
@@ -532,12 +534,14 @@ result<tref> desugar_semantic_operators(tref root, bool infer = false,
 							build(o.child(0)), build(o.child(1))));
 				}
 				// a leaf that calls a definition reads those of its
-				// specification as its own, before its formula
-				const std::string src = "{" + (tau::get(w).find_top(
+				// specification as its own, before its formula; the
+				// leaf is the constant `{ S }:tau`, the set of programs
+				// that realize S
+				const std::string src = (tau::get(w).find_top(
 					is<node, tau::ref>) ? defs_text : std::string())
-					+ TAU_TO_STR(typed_leaf(w)) + "}";
+					+ TAU_TO_STR(typed_leaf(w));
 				return tau::get(tau::bf, tau::get(tau::ba_constant,
-					tau::get(tau::source, src)));
+					tau::get(tau::source, src), tau_type<node>()));
 			};
 			changes[top] = build(top);
 		}
@@ -959,6 +963,29 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 					else x = stored, spliced.insert(stored);
 				}
 
+				// A stream Tau makes for itself (engine_streams.h) is
+				// refused where the text names it: read, or declared
+				// (before the declaration is recorded). Only a text is
+				// checked here: a tree Tau built, a stored history entry
+				// among them, is never parsed.
+				if ((nt == io_var || nt == input_def || nt == output_def)
+					&& x && tree<node>::get(x).has_child())
+				{
+					tref name_node = tree<node>::get(x).first();
+					const std::string name = tree<node>::get(name_node)
+						.is(tree<node>::var_name)
+						? tree<node>::get(name_node).get_string()
+						: std::string();
+					if (!name.empty() && refuses_engine_stream_name(name,
+						nt != io_var))
+					{
+						r.error(code::invalid_argument,
+							std::string(engine_stream_name_refused),
+							{{label::name, name}});
+						break;
+					}
+				}
+
 				// update io_context by stream's input_def or output_def
 				if ((nt == input_def || nt == output_def)
 					&& options.context) process_io_def(x);
@@ -1031,25 +1058,6 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		if (transformed) for (tref c : tree<node>::get(transformed)
 			.select_all(tau_lang::is<node, tree<node>::bf_cast>))
 		{
-			// A set of programs is cast to no other type, and no value
-			// to a set: braces around a closed term of type tau make
-			// one (program_set_type.h). The grammar spells no cast to
-			// the set type, whose name is no type_name terminal, but
-			// a cast tree built otherwise is refused too.
-			if (is_program_set_type<node>(
-					tree<node>::get(c).get_ba_type())
-				|| tree<node>::get(c).find_top([](tref x) {
-				return tree<node>::get(x).is_ba_constant()
-					&& is_program_set_type<node>(
-						get_effective_ba_type<node>(x)); }))
-			{
-				r.error(code::type_error, "A set of programs is cast "
-					"to no other type, and no value is cast to a set "
-					"of programs",
-					{{label::value, truncate_for_message(
-						TAU_TO_STR(c))}});
-				return r;
-			}
 			tref type_tree = tau_lang::get_ba_type_tree<node>(
 				tree<node>::get(c).get_ba_type());
 			if (!type_tree) continue; // an invalid id reports at the boundary
@@ -1089,9 +1097,8 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				*options.global_scope = std::move(inferred.second);
 			// A term as the main part of a spec stands for a
 			// specification only when it is a combination of
-			// constants of type tau (their formula) or of sets of
-			// programs; any other term stands where a formula must
-			// be.
+			// constants of type tau, the set of programs it denotes;
+			// any other term stands where a formula must be.
 			using tt = tau::traverser;
 			if (tref sp = tau::get(transformed).is(tau::spec)
 					? transformed

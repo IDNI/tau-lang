@@ -1517,14 +1517,24 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			case offset:            if (pnt == io_var) out("[");
 						break;
 			case ba_constant: {
-				// A set of programs prints without its type name: the
-				// braces around a closed term of type tau make one
-				// (program_set_type.h). One the operators built has no
-				// source and prints as its set expression.
-				const bool program_set = is_program_set_type<node>(
-					t.get_ba_type());
+				// A value of type tau that is an expression, a term over
+				// literals the operations built, has no source and
+				// prints as its term, without braces or type: braces
+				// around a term of type tau are a syntax error. The
+				// constant `1` or `0` written so is a literal.
 				tref src = tt(ref) | source | tt::ref;
-				if (program_set && !src) {
+				bool expression = false;
+				if (!src && is_tau_type<node>(t.get_ba_type()))
+					std::visit([&](const auto& v) {
+						if constexpr (requires {
+							v.term; v.nso_rr; v.is_term_form(); })
+							if (v.is_term_form()) {
+								const auto& tt0 = tau::get(v.term->get());
+								expression = !tt0.child_is(tau::bf_t)
+									&& !tt0.child_is(tau::bf_f);
+							}
+					}, *tau::get(ref).get_ba_constant_shared());
+				if (expression) {
 					out(*tau::get(ref).get_ba_constant_shared());
 					type_end = written;
 					break;
@@ -1540,7 +1550,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				// operator its own (off_text, op_plan).
 				const arith_frame* f = arith_frame_at(ref);
 				if (const size_t ty = t.get_ba_type();
-					is_untyped<node>(ty) || program_set) {}
+					is_untyped<node>(ty)) {}
 				else if (f && f->how == arith_print::const_narrow) {
 					if (tref ba_type_tree = ba_types<node>::
 						type_tree_or_null(f->type); ba_type_tree)
@@ -2159,12 +2169,8 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 					&& !scalar_free) break;
 				if (in_cast == 0 && !scalar_free && !atom_typed.empty()
 					&& atom_typed.back()) break;
-				// The type of the sets of programs has no name in the
-				// language: a 0 or 1 of it takes it from the set it is
-				// compared with.
 				const size_t ty = t.get_ba_type();
-				if (!ty || is_untyped<node>(ty) || is_tau_type<node>(ty)
-					|| is_program_set_type<node>(ty))
+				if (!ty || is_untyped<node>(ty) || is_tau_type<node>(ty))
 					break;
 				if (tref type_tree = ba_types<node>::type_tree_or_null(ty)) {
 					out(get(type_tree));

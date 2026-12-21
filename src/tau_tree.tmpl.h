@@ -361,13 +361,22 @@ inline std::string spec_free_variables_message(
 		if (!list.empty()) list += ", ", uconsts += ", ";
 		list += n, uconsts += "<:" + n + ">";
 	}
-	return names.size() == 1
+	std::string m = names.size() == 1
 		? list + " is a free variable. A specification cannot have one: "
 			"write " + uconsts + " for an uninterpreted constant, or "
 			"bind " + list + " with a quantifier."
 		: list + " are free variables. A specification cannot have "
 			"them: write " + uconsts + " for uninterpreted constants, "
 			"or bind " + list + " with quantifiers.";
+	// `X` and `Y` are often meant as next and previous operators, which
+	// Tau does not have (warn_next_operator_names says so where the
+	// formula is decided; here the command refuses it first)
+	for (const auto& n : names)
+		if (n == "X") m += " X is not an operator: the value of a stream "
+			"at the next step is a forward index such as o1[t+1].";
+		else if (n == "Y") m += " Y is not an operator: the value of a "
+			"stream at the previous step is a lookback such as o1[t-1].";
+	return m;
 }
 
 /**

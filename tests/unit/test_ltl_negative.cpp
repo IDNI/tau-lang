@@ -437,6 +437,23 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 			== "`sot` is not a command; did you mean `sat`?");
 		CHECK(classify_parse_error<node<bas_pack>>("sot x-y = 0 0")
 			== "`sot` is not a command; did you mean `sat`?");
+		// a bare numeral other than 0 and 1 where the parser stopped says
+		// how a constant is written; the digits that start a name do not
+		CHECK(classify_parse_error<node<bas_pack>>("normalize h(1, 2)",
+			{}, parse_failure{ 15 })
+			== "only 0 and 1 are written bare: another constant is "
+				"written in braces with its type, as { 2 }:bv[8]");
+		CHECK(classify_parse_error<node<bas_pack>>("normalize h(1, 2x)",
+			{}, parse_failure{ 15 }).find("written bare")
+			== std::string::npos);
+		// X or Y before parentheses is taken for an operator Tau lacks
+		CHECK(classify_parse_error<node<bas_pack>>(
+			"realizable G (i1[t]:sbf = 1 -> X (o1[t]:sbf = 1))", {},
+			parse_failure{ 44 }).starts_with("X is not an operator"));
+		CHECK(classify_parse_error<node<bas_pack>>(
+			"realizable G (i1[t]:sbf = 1 -> AX (o1[t]:sbf = 1))", {},
+			parse_failure{ 45 }).find("not an operator")
+			== std::string::npos);
 	}
 
 	TEST_CASE("NEG-HINT-11: a line with a huge run still gets a hint, not a crash") {

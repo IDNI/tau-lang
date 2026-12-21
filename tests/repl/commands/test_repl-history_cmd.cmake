@@ -104,6 +104,20 @@ add_repl_test(history_ref_in_formula-term_entry "x & y. sat (%1) && x = 0."
 add_repl_test(history_ref_in_formula-term_entry_overflow_off
 	"overflow off. x & y. sat (%1) && x = 0."
 	"Argument has a wrong type" NO_FAIL_REGEX REQUIRES bv)
+# A semantic expression typed alone is stored as the set of programs it is,
+# a term: a semantic operator on its reference is refused with the reason,
+# and the entry is decided alone.
+add_repl_test(history_ref_in_formula-stored_set_under_a_semantic_operator
+	"-(o1[0]:sbf = 1) &&& -(o1[0]:sbf != 1). realizable -%1"
+	"the entry is a term.*give the entry alone" NO_FAIL_REGEX REQUIRES sbf)
+add_repl_test(history_ref_in_formula-stored_set_alone
+	"-(o1[0]:sbf = 1) &&& -(o1[0]:sbf != 1). realizable %1"
+	"%2: F\n" NO_TRACE REQUIRES ltlsynt sbf)
+# A command word before `%1` is read with the reference as a remainder
+# (`sat %1 = 0` is `s a t % 1 = 0`): the line is stored, and said so.
+add_repl_test(history_ref_in_formula-command_word_before_a_reference
+	"x = 0. sat %1 = 0"
+	"not run as the command `sat`" NO_FAIL_REGEX)
 add_repl_test(history_ref_in_formula-remainder_kept
 	"solve x:bv[8] % {3}:bv[8] = {1}:bv[8] && x:bv[8] < {5}:bv[8]."
 	"x := \\{ [14] \\}:bv\\[8\\]")

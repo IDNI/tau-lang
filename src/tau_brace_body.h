@@ -1,20 +1,21 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
 /**
- * @file program_set_type.h
- * @brief The name of the type of sets of programs, and the reading of the
- * braces that make one.
+ * @file tau_brace_body.h
+ * @brief The reading of the body of a pair of braces from its source text,
+ * and the message that refuses braces around a term of type tau.
  *
- * Braces around a closed term of type `tau` make a set of programs, an
- * element of a type of its own: `{ {A} }` is the set of programs that
- * satisfy A on every input, and its `'`, `&`, `|`, `^` are the complement,
- * intersection, union and symmetric difference of sets. The type's name is
- * provisional; it is written here and nowhere else, as is the switch that
- * says whether a set of programs is taken as a specification.
+ * A value `{ A }:tau` is the set of programs that realize A, and the
+ * operations of type tau (`'`, `&`, `|`, `^`) are those of sets of
+ * programs. So braces around a term of type tau, `{ {A}:tau | {B}:tau }`,
+ * add nothing and are not part of the language: the parse refuses them
+ * with tau_term_in_braces_hint as a syntax error. The grammar cannot refuse
+ * them itself, since a body may begin with a brace group legitimately
+ * (`{ {A}:tau = 0 }` is a formula), so the body is classified here.
  */
 
-#ifndef __IDNI__TAU__PROGRAM_SET_TYPE_H__
-#define __IDNI__TAU__PROGRAM_SET_TYPE_H__
+#ifndef __IDNI__TAU__TAU_BRACE_BODY_H__
+#define __IDNI__TAU__TAU_BRACE_BODY_H__
 
 #include <cctype>
 #include <cstddef>
@@ -23,14 +24,13 @@
 
 namespace idni::tau_lang {
 
-/// The name of the type of sets of programs (provisional: rename it here).
-inline constexpr const char program_set_type_name[] = "progs";
-
-/// Whether `realizable`, `unrealizable`, `unrealizable_core`, `ltl`, `run`
-/// and `gen` take a set of programs as a specification: its compiled
-/// specification is decided or played. When false they refuse it, and its
-/// emptiness is asked as `sat E != 0` (provisional: switch it here).
-inline constexpr bool program_set_is_a_specification = true;
+/// The hint given with the syntax error of braces around a term of type
+/// tau, and with the unknown type `progs` that named such braces before.
+inline constexpr const char tau_term_in_braces_hint[] =
+	"`{{ ... }}` was removed: a value `{ A }:tau` is already the set of "
+	"programs that realize A. Write `{ A }:tau | { B }:tau` (or "
+	"`A ||| B` at the top of a specification) for the union, `&` / `&&&` "
+	"for the intersection, `'` / `-` for the complement";
 
 /// What the body of a pair of braces is, read from its source text alone.
 enum class brace_body_kind {
@@ -39,14 +39,15 @@ enum class brace_body_kind {
 	other,
 	/// A closed term over constants of type tau: one or more brace groups,
 	/// each without a type or typed `:tau`, joined by `'`, `&`, `|`, `^`,
-	/// parentheses and the constants 0 and 1.
-	lift,
+	/// parentheses and the constants 0 and 1. Braces around it are a
+	/// syntax error (tau_term_in_braces_hint).
+	tau_term,
 	/// Such brace groups beside a name, a stream or a call: braces around
-	/// a term of type tau that is not closed.
-	open_lift
+	/// a term of type tau that is not closed, a syntax error as well.
+	open_tau_term
 };
 
-namespace program_set_type_detail {
+namespace tau_brace_body_detail {
 
 // The end of the brace group that starts at @p i (s[i] == '{'), one past
 // its closing brace; npos when it does not close.
@@ -63,12 +64,12 @@ inline bool is_name_char(char c) {
 	return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
 }
 
-} // namespace program_set_type_detail
+} // namespace tau_brace_body_detail
 
 /**
  * @brief Reads the body @p body of a pair of braces: a closed term of type
- * tau (whose braces then make a set of programs), such a term that is not
- * closed, or anything else.
+ * tau, such a term that is not closed (both refused by the parse of the
+ * constant), or anything else.
  *
  * Only the source text is read, so the answer is the same wherever the
  * constant stands. A formula always reads as `other`: it holds a comparison,
@@ -77,7 +78,7 @@ inline bool is_name_char(char c) {
  * `{ o1[t]:tau = { G p }:tau }` and `{ {x}:sbf = 0 }` stay formulas.
  */
 inline brace_body_kind classify_brace_body(std::string_view body) {
-	using namespace program_set_type_detail;
+	using namespace tau_brace_body_detail;
 	size_t groups = 0;
 	bool names = false;
 	for (size_t i = 0; i < body.size(); ) {
@@ -178,9 +179,10 @@ inline brace_body_kind classify_brace_body(std::string_view body) {
 		return brace_body_kind::other;
 	}
 	if (groups == 0) return brace_body_kind::other;
-	return names ? brace_body_kind::open_lift : brace_body_kind::lift;
+	return names ? brace_body_kind::open_tau_term
+		: brace_body_kind::tau_term;
 }
 
 } // namespace idni::tau_lang
 
-#endif // __IDNI__TAU__PROGRAM_SET_TYPE_H__
+#endif // __IDNI__TAU__TAU_BRACE_BODY_H__

@@ -1293,9 +1293,51 @@ template <NodeType node>
 result<tref> refuse_unresolved_calls(tref fm, const rewriter::rules& rules) {
 	using tau = tree<node>;
 	result<tref> r;
-	auto refuse = [&r](tref ref) {
+	// Definitions of the call's name that take another number of
+	// arguments, among the rules given and the session's (most callers
+	// pass none, the definitions being applied already): the call gives
+	// the wrong number. A tuple argument is passed as one argument per
+	// member (adt_flatten), so with one in the call the count is not the
+	// one the user wrote: say so.
+	auto arity_note = [&rules](tref ref) -> std::string {
+		const rr_sig sig = get_rr_sig<node>(ref);
+		std::set<size_t> takes;
+		bool own_arity = false;
+		auto see_head = [&](tref h_tree) {
+			const tref head = unwrap_to_ref<node>(h_tree);
+			if (!head) return;
+			const rr_sig h = get_rr_sig<node>(head);
+			if (h.name != sig.name) return;
+			if (h.arg_arity == sig.arg_arity) own_arity = true;
+			else takes.insert(h.arg_arity);
+		};
+		for (const auto& rule : rules) see_head(rule.first->get());
+		if (const auto* heads =
+			definitions<node>::instance().get_definition_heads())
+			for (const auto& h : *heads) see_head(h->get());
+		// a definition with the call's own number of arguments is refused
+		// for another reason (its offsets, a rule that does not rewrite):
+		// the count is not why
+		if (own_arity) return {};
+		if (takes.empty()) return {};
+		std::string n;
+		for (size_t k : takes)
+			n += (n.empty() ? "" : " or ") + std::to_string(k);
+		std::string note = "; a definition of this name takes " + n
+			+ " argument(s), the call gives "
+			+ std::to_string(sig.arg_arity);
+		const bool member = std::ranges::any_of(
+			tau::get(ref).select_all(is<node, tau::var_name>),
+			[](tref v) { return tau::get(v).get_string().find('.')
+				!= std::string::npos; });
+		if (member) note += " (a tuple argument is passed as one "
+			"argument per member)";
+		return note;
+	};
+	auto refuse = [&r, &arity_note](tref ref) {
 		return r.with_error(code::not_found, "unresolved function or "
-			"predicate symbol: no definition applies to it",
+			"predicate symbol: no definition applies to it"
+			+ arity_note(ref),
 			{{ label::value, truncate_for_message(TAU_TO_STR(ref)) }});
 	};
 	tref first = fm ? tau::get(fm).find_top(is<node, tau::ref>) : nullptr;

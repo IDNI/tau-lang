@@ -5753,11 +5753,16 @@ result<tref> simp_tau_unsat_valid(tref fm, const int_t start_time,
 			// (G o = i) && (F o = 1 || G o = 0) is realizable although
 			// neither disjunct is. Beside another path it is kept, and
 			// the decision of the whole formula judges it. Alone it is
-			// kept too: the formula is a constant of type tau that a
-			// later `|` may join to another one, and two such zeros can
-			// join to one (`{ always i1[t] = 0 }:tau` and its negation),
-			// so F in its place would answer that join with the other
-			// operand alone. Its zero test still decides it unrealizable.
+			// kept too: it has traces, so F is no formula equivalent to
+			// it, and a constant of type tau keeps its value as written.
+			// Its formula is what a conjunction with another literal
+			// (`&` of two literals) and a revision read, and there the
+			// clause may meet one that makes it realizable. Its zero test
+			// still decides it unrealizable. An input-free clause is
+			// dropped below only when it is unrealizable, which for it
+			// (no input to answer) means it has no trace: the formula
+			// stays equivalent over traces, and the set of programs of
+			// a literal stays as it was.
 			if (atom_has_any_input<node>(clause)) {
 				clauses.push_back(clause);
 				return true;

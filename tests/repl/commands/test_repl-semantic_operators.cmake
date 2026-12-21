@@ -1,12 +1,15 @@
 #
 # The semantic operators -, &&& and ||| over specifications: the complement,
 # the intersection and the union of the sets of programs the specifications
-# denote. They are the operations of sets of programs on braces: -S is
-# { {S} }', S1 &&& S2 is { {S1} } & { {S2} } and S1 ||| S2 is
-# { {S1} } | { {S2} } (test_repl-program_set_note_table.cmake writes the same
-# rows in that form, and every row here must give its verdict there).
+# denote. They are the operations of type tau (one Boolean algebra, 21 Dec
+# 2026): -S is { S }:tau', S1 &&& S2 is { S1 }:tau & { S2 }:tau and S1 ||| S2
+# is { S1 }:tau | { S2 }:tau (test_repl-program_set_note_table.cmake writes
+# the same rows in that form, and every row here must give its verdict
+# there). Programs range over the fixed universe of all input and output
+# streams.
 #
-# They are allowed only at the top level of a specification, above every
+# They are allowed only at the top level of a specification (the body of a
+# constant's braces included: `{ A ||| B }:tau`), above every
 # syntactic operator, and bind more loosely than all of them: - binds
 # tightest of the three, then &&&, then |||, and the binary ones group to
 # the right. `-a && b` is `-(a && b)` and `a &&& b && c` is `a &&& (b && c)`.
@@ -22,8 +25,15 @@ include(add_repl_test)
 
 # sem_verdict(<name> <expression> <T|F>): realizable of the expression
 function(sem_verdict name expr verdict)
+	if(verdict STREQUAL "T")
+		set(_other "F")
+	else()
+		set(_other "T")
+	endif()
 	add_repl_test(semantic_operators-${name} "realizable ${expr}"
-		"%1: ${verdict}\n" NO_TRACE REQUIRES ltlsynt sbf)
+		"%1: ${verdict}\n" NO_TRACE
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: ${_other}"
+		REQUIRES ltlsynt sbf)
 endfunction()
 
 # sem_refused(<name> <command>): refused as a semantic operator under a
@@ -51,8 +61,11 @@ sem_verdict(T7_complement_of_a_tautology
 	"-(o1[0]:sbf = o1[0])" F)
 sem_verdict(T8_distinct_values_of_one_type
 	"-((i1[0]:sbf != 0 && i1[0] != 1) -> o1[0]:sbf != i1[0]) &&& -((i1[0] != 0 && i1[0] != 1) -> o1[0] != i1[0]')" T)
-sem_verdict(T10_zero_input_cannot_have_two_outputs
-	"-((G(i1[t]:sbf = 0)) -> (always o1[0]:sbf != 1)) &&& -((G(i1[t] = 0)) -> (always o1[0] = 1))" F)
+# FLIPPED from F (the note's one-input interface): the universe of programs
+# is fixed, and with i1 kept at 0 a program may still set o1[0] by another
+# input it reads, breaking each implication on some input sequence.
+sem_verdict(T10_zero_input_can_have_two_outputs_by_another_input
+	"-((G(i1[t]:sbf = 0)) -> (always o1[0]:sbf != 1)) &&& -((G(i1[t] = 0)) -> (always o1[0] = 1))" T)
 sem_verdict(T10_first_failure_alone
 	"-((G(i1[t]:sbf = 0)) -> (always o1[0]:sbf != 1))" T)
 sem_verdict(T11_eventually_but_not_recurring
@@ -184,5 +197,52 @@ sem_refused(under_negation "realizable !(-(G(o1[t]:sbf = 0)))")
 sem_refused(under_always "realizable G(-(o1[t]:sbf = i1[t]:sbf))")
 sem_refused(under_quantifier "realizable all x:sbf (-(G(o1[t]:sbf = x)))")
 sem_refused(in_a_definition "f(x:sbf) := -(G(o1[t]:sbf = x)). realizable f(0)")
-sem_refused(inside_a_constant "realizable { { -(G(o1[t]:sbf = 0)) }:tau }")
+# At the top of a constant's body a semantic operator is allowed now (it
+# was refused): `{ -S }:tau` is `{ S }:tau'`, here not 0. Under a syntactic
+# operator inside the braces it is still refused.
+add_repl_test(semantic_operators-at_the_top_of_a_constant
+	"realizable { -(G(o1[t]:sbf = 0)) }:tau"
+	"%1: T\n" NO_TRACE FAIL_REGEX "allowed only at the top level|%1: F|Error"
+	REQUIRES ltlsynt sbf)
+sem_refused(under_and_inside_a_constant
+	"realizable { (-(G(o1[t]:sbf = 0))) && G(o1[t] = 1) }:tau")
 sem_refused(in_a_normal_form "dnf -(G(o1[t]:sbf = 0))")
+
+# A call's fallback is a formula: written without parentheses, the semantic
+# operator after it is at the top (p forces o1[0] = 0, so the intersection
+# with o1[0] = 1 is empty); written inside the fallback, it is under the
+# call, and refused.
+set(_sem_fp "p[0](x:sbf) := x = 0. p[n](x:sbf) := p[n-1](x).")
+add_repl_test(semantic_operators-fallback_then_intersection
+	"${_sem_fp} realizable p(o1[0]:sbf) fallback F &&& (o1[0]:sbf = 1)"
+	"%1: F\n" NO_TRACE REQUIRES ltlsynt sbf)
+add_repl_test(semantic_operators-fallback_then_union
+	"${_sem_fp} realizable p(o1[0]:sbf) fallback F ||| (o1[0]:sbf = 1)"
+	"%1: T\n" NO_TRACE REQUIRES ltlsynt sbf)
+sem_refused(inside_a_fallback
+	"${_sem_fp} realizable p(o1[0]:sbf) fallback (F &&& (o1[0]:sbf = 1))")
+
+# A stream declared in the session and written without a type in an operand
+# has its declared type, as in a plain formula
+set(_sem_decl "i1 : sbf := in console. o1 : sbf := out console.")
+add_repl_test(semantic_operators-declared_stream_in_a_complement
+	"${_sem_decl} realizable -(o1[0] = 1)"
+	"%1: T\n" FAIL_REGEX "Incompatible type|Type inference failed|%1: F"
+	NO_TRACE REQUIRES ltlsynt sbf)
+add_repl_test(semantic_operators-declared_streams_in_an_intersection
+	"${_sem_decl} realizable (o1[0]:sbf = 0) &&& (i1[0] = 1)"
+	"%1: F\n" FAIL_REGEX "Incompatible type|Type inference failed|%1: T"
+	NO_TRACE REQUIRES ltlsynt sbf)
+# a constant is typed by itself: its untyped o1 is not the declared one
+add_repl_test(semantic_operators-declared_stream_in_braces_refused
+	"${_sem_decl} realizable { o1[0] = 1 }:tau"
+	"Incompatible type information in o1" NO_FAIL_REGEX REQUIRES sbf)
+
+# An operand that does not read says why once, and does not name the
+# internal type of the sets of programs
+add_repl_test(semantic_operators-open_operand_names_the_variable
+	"realizable x:sbf = 1 &&& x = 1"
+	"x is a free variable" FAIL_REGEX "progs" NO_TRACE REQUIRES sbf)
+add_repl_test(semantic_operators-open_set_literal_names_the_variable
+	"realizable { x:sbf = 1 }:tau"
+	"x is a free variable" FAIL_REGEX "progs" NO_TRACE REQUIRES sbf)

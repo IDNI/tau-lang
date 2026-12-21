@@ -100,6 +100,12 @@ inline command_head command_head_of(std::string_view text) {
 	if (c == '!') h.argument = n + 1 < text.size()
 		&& std::string_view("=<>").find(text[n + 1])
 			== std::string_view::npos;
+	// `%` followed by a digit, `-`, a blank or nothing is as likely a
+	// history reference (`sat %1 = 0`, read as the remainder `s a t % 1`)
+	// as a remainder: either way the line is not run as the command
+	else if (c == '%') h.argument = n + 1 >= text.size()
+		|| std::isdigit(static_cast<unsigned char>(text[n + 1]))
+		|| text[n + 1] == '-' || text[n + 1] == ' ' || text[n + 1] == '\t';
 	else h.argument = std::string_view("=<>&|^+-*/%'.:)").find(c)
 		== std::string_view::npos;
 	return h;
@@ -361,6 +367,59 @@ inline std::string classify_parse_error(const std::string& formula,
 				return "`" + word + "` is not a command; did you mean `"
 					+ std::string(w) + "`?";
 		}
+	}
+
+	// The parser stopped inside parentheses opened right after a lone `X`
+	// or `Y`, as in `G (i1[t] = 1 -> X (o1[t] = 1))`: Tau has no next or
+	// previous operator, and `X (` reads as the start of a call, whose
+	// argument is no formula. (Without the parentheses, `X o1[t]` reads as
+	// a variable conjoined with o1[t]: warn_next_operator_names.)
+	if (located && live.sure && stop <= live.text.size()) {
+		const std::string& text = live.text;
+		std::vector<size_t> open;
+		for (size_t i = 0; i < stop; ++i)
+			if (text[i] == '(') open.push_back(i);
+			else if (text[i] == ')' && !open.empty()) open.pop_back();
+		auto word_char = [](char c) {
+			return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
+		};
+		for (auto it = open.rbegin(); it != open.rend(); ++it) {
+			size_t k = *it;
+			while (k > 0 && (text[k - 1] == ' ' || text[k - 1] == '\t'))
+				--k;
+			if (k == 0) continue;
+			const char op = text[k - 1];
+			if ((op != 'X' && op != 'Y')
+				|| (k >= 2 && word_char(text[k - 2]))) continue;
+			return op == 'X'
+				? "X is not an operator: the value of a stream at the "
+					"next step is a forward index such as o1[t+1]"
+				: "Y is not an operator: the value of a stream at the "
+					"previous step is a lookback such as o1[t-1]";
+		}
+	}
+
+	// A bare numeral other than 0 and 1 where the parser stopped (after the
+	// misspelled command: `sot ltl-timeout 30` asks for `set`), with no
+	// bitvector operand beside it to give its type (a call's argument, as
+	// in `h(1, 2)`): only 0 and 1 are numerals of every algebra. Digits
+	// inside a name (`x2`, `2x`) are no numeral.
+	if (located && !at_end && stop < live.text.size()
+		&& std::isdigit(static_cast<unsigned char>(live.text[stop])))
+	{
+		size_t e = stop;
+		while (e < live.text.size() && std::isdigit(
+			static_cast<unsigned char>(live.text[e]))) ++e;
+		auto word_char = [](char c) {
+			return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
+		};
+		const std::string n = live.text.substr(stop, e - stop);
+		if ((stop == 0 || !word_char(live.text[stop - 1]))
+			&& (e >= live.text.size() || !word_char(live.text[e]))
+			&& n != "0" && n != "1")
+				return "only 0 and 1 are written bare: another constant "
+					"is written in braces with its type, as { " + n
+					+ " }:bv[8]";
 	}
 
 	// A bracket that is not closed, or that closes nothing: the parser

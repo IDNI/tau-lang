@@ -15,7 +15,7 @@
 
 #include "tau_diagnostics.h"
 #include "tau_string_hash.h"
-#include "program_set_type.h"
+#include "tau_brace_body.h"
 
 namespace idni::tau_lang {
 
@@ -116,28 +116,10 @@ template <NodeType node>
 bool is_bool_type(size_t t);
 
 /**
- * @brief The type tree of the sets of programs, `:` followed by
- * program_set_type_name (program_set_type.h): what braces around a closed
- * term of type tau make.
- */
-template <NodeType node>
-tref program_set_type();
-
-/** @brief The type id of program_set_type, registered on first call. */
-template <NodeType node>
-inline size_t program_set_type_id();
-
-/** @brief Whether @p t is the type tree of the sets of programs. */
-template <NodeType node>
-bool is_program_set_type(tref t);
-
-/** @brief Whether type id @p t is that of the sets of programs; `false` for an invalid id. */
-template <NodeType node>
-bool is_program_set_type(size_t t);
-
-/**
- * @brief Whether type id @p t is one of the two types whose constants are
- * specifications held by the tau algebra: tau, or the sets of programs.
+ * @brief Whether type id @p t is that of the constants that are
+ * specifications, held by the tau algebra: the type tau. A value of type
+ * tau is the set of programs that realize its specification; there is no
+ * other type over specifications.
  */
 template <NodeType node>
 bool is_spec_type(size_t t);
@@ -160,7 +142,6 @@ struct tau_name;
 struct nat_name;
 struct untyped_name;
 struct bool_name;
-struct program_set_name;
 
 // Templated on the owning BA (or a tag above) so the memo is per name; one
 // cache shared across names would answer a later name from an earlier

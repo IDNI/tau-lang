@@ -1021,3 +1021,52 @@ add_multiline_repl_test(adt-fixed_point_after_an_indexed_call
 	"%1: y:sbf = 0[\r\n].*%1: y:sbf = 0[\r\n]"
 	STDIN "qz[0](x) := (x:sbf = 0)\\nqz[n](x) := qz[n-1](x) && (x:sbf != 1)\\nn (y:sbf = y) && qz[3](y)\\nn (y:sbf = y) && qz(y)\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|oscillates|%2:")
+
+# A member path on a stream of no tuple type (`o[t].a`) is the printed form of
+# a flattened member of a tuple stream, so it names the stream `o.a`, apart
+# from `o`, at a relative time as at a fixed one. The path was lost on the way
+# (canonize drops all but the stream's name and offset), and `o[t].a` and
+# `o[t]` were one stream.
+add_repl_test(adt-stream_member_path_relative_time_is_its_own_stream
+	"sat always (o[t].a = 1 && o[t] = 0)"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: F|%2:" NO_TRACE)
+# The path is kept on the stream of the answer, with the type.
+add_repl_test(adt-stream_member_path_relative_time_is_printed
+	"normalize always (o[t].a:sbf = 1)"
+	"%1: always o\\[t\\]\\.a"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o\\[t\\]:sbf" NO_TRACE)
+# One member, one stream: it cannot be 1 and 0 at once.
+add_repl_test(adt-stream_member_path_relative_time_one_stream
+	"sat always (o[t].a:sbf = 1 && o[t].a:sbf = 0)"
+	"%1: F[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: T" NO_TRACE)
+# At a fixed time the two are two streams as well.
+add_repl_test(adt-stream_member_path_fixed_time_is_its_own_stream
+	"sat (o[0].a = 1 && o[0] = 0)"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: F|%2:" NO_TRACE)
+# The same with the stream declared with a type that has no members: the
+# path names a stream of its own at a relative time too (it was dropped
+# there, and the specification read o[t] = 1 && o[t] = 0).
+add_repl_test(adt-declared_scalar_stream_member_path_relative_time
+	"o : sbf := out console. sat always (o[t].a = 1 && o[t] = 0)"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: F" NO_TRACE)
+# A stream of a tuple type keeps its member as before.
+add_repl_test(adt-tuple_stream_member_relative_time
+	"type P = {a: sbf}. o : P := out console. normalize always (o[t].a = 1)"
+	"%1: always o\\[t\\]\\.a"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}" NO_TRACE)
+
+# A call that gives a definition the wrong number of arguments says so; a
+# tuple argument is passed as one argument per member, so with one in the
+# call the count differs from the one written.
+add_repl_test(adt-tuple_argument_to_scalar_parameters_counts_members
+	"type Point = {a: sbf, b: sbf}. o : Point := out console. i : Point := in console. h(x:sbf, y:sbf) := x = y. sat always (h(o[t], i[t]))"
+	"takes 2 argument\\(s\\), the call gives 4 \\(a tuple argument is passed as one argument per member\\)"
+	NO_TRACE)
+add_repl_test(adt-wrong_argument_count_named
+	"h(x:sbf, y:sbf) := x = y. sat h(o1[0]:sbf)"
+	"takes 2 argument\\(s\\), the call gives 1 \\(value="
+	FAIL_REGEX "tuple argument" NO_TRACE)

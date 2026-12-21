@@ -477,10 +477,11 @@ tref get_hook<node>::term_neg(const node& v, const tref* ch, size_t len, tref r)
 	//RULE "{c}' := ~c": constant negation folds like or/and/xor
 	// do, so the `{c} = 1 ::= T or F` wff rules see a folded constant.
 	//
-	// A tau-type constant, or a set of programs, is exempt: cte_neg
-	// normalizes through the wrapped spec's full solve pass, while a
-	// `{...}:tau` constant holds what was written. tau_ba::operator~ keeps
-	// a negated tau_ba canonical on its own.
+	// A tau-type constant is exempt: cte_neg normalizes through the
+	// wrapped spec's full solve pass, while a `{...}:tau` constant holds
+	// what was written, and its complement is the set of the programs that
+	// do not realize it (the term `{...}:tau'`, tau_ba::operator~), not the
+	// constant of the negated formula.
 	if (arg1(ch).is_ba_constant() && arg1(ch).get_ba_type() > 0
 		&& !is_spec_type<node>(arg1(ch).get_ba_type()) && !width_waits) {
 		HOOK_LOGGING(applied("{ $X }' := bf_neg_cb $X.");)
@@ -670,12 +671,6 @@ tref get_hook<node>::cte_binary(const node& v, const tref* ch, size_t len,
 	HOOK_LOGGING(log("cte_binary", v, ch, len, right);)
 	auto type_l = arg1(ch).get_ba_type();
 	auto type_r = arg2(ch).get_ba_type();
-	// A formula and a set of programs are not folded: type inference
-	// reports the mix on the raw node.
-	if (type_l && type_r && type_l != type_r
-		&& (is_program_set_type<node>(type_l)
-			|| is_program_set_type<node>(type_r)))
-		return tau::get_raw(v, ch, len, right);
 	auto type = type_l ? type_l : type_r;
 	// a point type (qlt) has no Boolean operation: nothing is computed
 	if (pack_type_is_non_aba_omcat<node>(type))
