@@ -62,6 +62,7 @@ set(TESTS
 	canonicalize_tref
 	hash_order
 	temporal_connectives
+	fixpoint_reduction
 	fixpoint_route
 	eliminability
 	execution
