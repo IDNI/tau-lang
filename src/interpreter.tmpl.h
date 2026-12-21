@@ -11016,6 +11016,12 @@ result<typename interpreter<node>::update_plan>
 	// shared by the revisions of every update clause: a candidate one of
 	// them already gave is not played again
 	std::unordered_set<tref> seen;
+	// The update clause a revision was made by, with the parts it does
+	// not touch: the alternative pointwise_revision appends where the
+	// update has no solution with the running part (its gate), which
+	// drops the running part at every step, as the last resort does. An
+	// undecided revision skips it as it skips the last resort (below).
+	std::unordered_set<tref> update_alone;
 	// The candidates of `alternatives`, the revision by the update clause
 	// `clause`, in order.
 	auto revision_candidates = [&](const htrefs& alternatives, tref clause) {
@@ -11192,6 +11198,7 @@ result<typename interpreter<node>::update_plan>
 	// running part at every step, is skipped, and with no candidate won
 	// the update could not be decided, not unsat.
 	if (revised && !nothing_to_revise && revised_clause) {
+		update_alone.insert(with_kept(revised_clause));
 		auto chis = operator_candidates(revised_clause);
 		if (chis.has_value()) {
 			insert_operator(candidates, revised_clause, chis.value());
@@ -11259,6 +11266,7 @@ result<typename interpreter<node>::update_plan>
 			htrefs next_revision = std::move(*next_r.value());
 			r.append(std::move(next_r).report());
 			auto more = revision_candidates(next_revision, by ? by : c);
+			update_alone.insert(with_kept(by ? by : c));
 			// The revision operator by this clause, as by the first one. One
 			// that cannot be built is no candidate; the clause's other
 			// candidates still are. Not refuted, it leaves the revision
@@ -11656,7 +11664,7 @@ result<typename interpreter<node>::update_plan>
 		const bool last_resort = cand.last_resort;
 		LOG_DEBUG << "Revised spec candidate for the data game: "
 			<< LOG_FM(given);
-		if (last_resort && undecided) {
+		if ((last_resort || update_alone.contains(given)) && undecided) {
 			r.info("an alternative of the revision is undecided, not "
 				"refuted; the update alone is skipped",
 				{{label::value, hidden_free_message<node>(given)}});
