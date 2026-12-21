@@ -95,9 +95,7 @@ For viewing known issues, future work and how to submit issues, [click here](#kn
 
 For visiting the theory behind the Tau Language [click here](#the-theory-behind-the-tau-language).
 
-Please note that the Tau language is work in progress. Releases are currently in an alpha state
-and can contain bugs. See the [submitting issues](#submitting-issues) section if you want to submit a report.
-All features discussed below in this readme are available but can have performance issues.
+See the [submitting issues](#submitting-issues) section if you want to submit a report.
 
 
 # **Installing the Tau Language Framework**
