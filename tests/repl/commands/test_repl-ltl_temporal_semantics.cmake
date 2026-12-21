@@ -156,17 +156,32 @@ add_repl_test(ltl_temporal-bare_atom_beside_always_lookback_and_until_refused
 	"${_bare_open}" FAIL_REGEX "${_bare_verdict}" NO_TRACE REQUIRES ltlsynt)
 
 # A constant left operand leaves ψ read at the first step only: `T R ψ`,
-# `F U ψ` and `F W ψ` are weaker than the always that a bare ψ means, so the
-# growth that no bv[2] stream keeps up forever is satisfiable once. A past
-# operator folds: `F S ψ` holds at every step, as ψ does.
+# `F U ψ`, `F W ψ` and `F S ψ` are ψ at step 0, weaker than an always, so
+# the growth that no bv[2] stream keeps up forever is satisfiable once.
 add_repl_test(ltl_temporal-true_release_reads_first_step
 	"sat T R (o3[t+1]:bv[2] > o3[t]:bv[2])" ": T" REQUIRES ltlsynt)
 add_repl_test(ltl_temporal-false_until_reads_first_step
 	"sat F U (o3[t+1]:bv[2] > o3[t]:bv[2])" ": T" REQUIRES ltlsynt)
 add_repl_test(ltl_temporal-false_weak_until_reads_first_step
 	"sat F W (o3[t+1]:bv[2] > o3[t]:bv[2])" ": T" REQUIRES ltlsynt)
-add_repl_test(ltl_temporal-false_since_holds_every_step
-	"sat F S (o3[t+1]:bv[2] > o3[t]:bv[2])" ": F")
+add_repl_test(ltl_temporal-false_since_reads_first_step
+	"sat F S (o3[t+1]:bv[2] > o3[t]:bv[2])" ": T" REQUIRES ltlsynt)
+# `F S ψ` (false since ψ) and `T T ψ` (true trigger ψ) equal ψ at every
+# step, but at the top level the fold would leave ψ reading t outside every
+# temporal operator, which is refused: the operator is kept there, and the
+# formula is the statement of step 0 the user wrote (o1 at step 0).
+add_repl_test(ltl_temporal-false_since_at_top_level_is_o1_at_step_0
+	"valid (F S (o1[t]:bv[1] = 1)) <-> o1[0]:bv[1] = 1" ": T"
+	FAIL_REGEX "too open|must be scoped|: F[\r\n]" REQUIRES ltlsynt)
+add_repl_test(ltl_temporal-false_since_at_top_level_holds_at_step_0_only
+	"sat (F S (o1[t]:bv[1] = 1)) && G ([t > 0] -> o1[t]:bv[1] = 0)" ": T"
+	FAIL_REGEX "too open|must be scoped|: F[\r\n]" REQUIRES ltlsynt)
+add_repl_test(ltl_temporal-false_since_at_top_level_contradicts_o1_0_at_step_0
+	"sat (F S (o1[t]:bv[1] = 1)) && o1[0]:bv[1] = 0" ": F"
+	FAIL_REGEX "too open|must be scoped|: T[\r\n]" REQUIRES ltlsynt)
+add_repl_test(ltl_temporal-true_trigger_at_top_level_is_o1_at_step_0
+	"valid ((T) T (o1[t]:bv[1] = 1)) <-> o1[0]:bv[1] = 1" ": T"
+	FAIL_REGEX "too open|must be scoped|: F[\r\n]" REQUIRES ltlsynt)
 add_repl_test(ltl_temporal-true_release_beside_eventually
 	"sat (T R (o1[t]:bv[1] = 0)) && (F (o1[t]:bv[1] != 0))" ": T" REQUIRES ltlsynt)
 add_repl_test(ltl_temporal-false_until_does_not_imply_always

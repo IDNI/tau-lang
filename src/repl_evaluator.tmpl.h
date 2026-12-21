@@ -3306,7 +3306,32 @@ bool repl_evaluator<BAs...>::history_arg_unscoped(tref cmd) const {
 		// check writes out its calls by the definitions in force now.
 		entries.emplace(h, unnest_nested_always<node>(e));
 	}
-	if (!calls) return false;
+	// the warning about a part read at step 0 only, as the parse gives it
+	// for a formula with a future operator typed in place of the entry (a
+	// decision warns about one without)
+	auto warn = [this](tref line) {
+		report rep;
+		warn_implicit_always_of_input<node>(line, rep);
+		print_warnings(rep);
+	};
+	if (!calls) {
+		if (entries.empty()) return false;
+		// An entry is stored as written, with its time open
+		// (stored_fragments_under_always): a command that decides or
+		// runs it refuses a time t outside every temporal operator, as
+		// for the formula typed in its place.
+		const tref line = tau::get(tau::cli, trefs{
+			rewriter::replace<node>(cmd, entries) });
+		for (tref spec : input_specifications<node>(line))
+			if (auto bound = check_spec_time<node>(spec);
+				!bound.has_value())
+			{
+				fail(bound);
+				return true;
+			}
+		warn(line);
+		return false;
+	}
 	// the entries as they run (unnesting keeps the meaning), as written:
 	// the check scopes nothing more
 	tref fm = tau::get(tau::cli, trefs{ rewriter::replace<node>(cmd,
@@ -3321,7 +3346,10 @@ bool repl_evaluator<BAs...>::history_arg_unscoped(tref cmd) const {
 	}
 	fm = unnest_nested_always<node>(fm);
 	auto missing = missing_temp_quants<node>(fm);
-	if (missing.has_value() && !missing.value()) return false;
+	if (missing.has_value() && !missing.value()) {
+		warn(fm);
+		return false;
+	}
 	report rep;
 	rep.append(std::move(missing).report());
 	rep.error(code::type_error, "the formula has a semantic error");

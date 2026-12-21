@@ -41,9 +41,8 @@ endforeach()
 # ltl_trivial_binary(<left> <right> <U> <R> <W> <S> <T>): each of the five
 # binary operators over the two operands, as the pair of verdicts of `sat`
 # and of `valid` (`TF` is satisfiable and no tautology). `o` stands for the
-# output. A top-level formula is read at its first step, and one whose only
-# operators are S and T at every step, so `T R o` is o now and `F S o` is
-# `G o`.
+# output. A top-level formula is read at its first step, one whose only
+# operators are S and T too, so `T R o` and `F S o` are o now.
 function(ltl_trivial_binary left right)
 	set(_ops U R W S T)
 	set(_names until release weak_until since trigger)
@@ -74,14 +73,14 @@ ltl_trivial_binary(F    F     FF FF FF FF FF)
 # T U F needs an F; T R F needs F now; T W F is G T
 ltl_trivial_binary(T    F     FF FF TT FF FF)
 ltl_trivial_binary(F    T     TT TT TT TT TT)
-# T U o is F o, T R o is o now, T W o holds, T S o is G(O o), T T o is G o
+# T U o is F o, T R o is o now, T W o holds, T S o and T T o are o now
 ltl_trivial_binary(T    o     TF TF TT TF TF)
-# F U o and F W o are o now, F R o is G o, F S o and F T o are G o
+# F U o and F W o are o now, F R o is G o, F S o and F T o are o now
 ltl_trivial_binary(F    o     TF TF TF TF TF)
 ltl_trivial_binary(o    T     TT TT TT TT TT)
 # o W F is G o; the others need F at the first step
 ltl_trivial_binary(o    F     FF FF TF FF FF)
-# each of them is o now, or G o for S and T
+# each of them is o now
 ltl_trivial_binary(o    o     TF TF TF TF TF)
 
 # Every nesting of two prefix operators over an output can hold (the output

@@ -32,6 +32,37 @@ bool open_time_fragment(tref fm) {
 	return true;
 }
 
+// @p fm, a REPL line, with the formula of each command that stores it in the
+// history with its time open (open_time_fragment) written under `always`,
+// for the checks of the parse only. A stored formula is a term, not a
+// specification: it gets its time scope where a command uses it (`always
+// %1`, or a formula around it), and the refusal of a time t outside every
+// temporal operator and the warning about a part read at step 0 only are
+// made where a command decides or runs it. Under `always` every part of it
+// is scoped, and every other check reads it as written. The line keeps the
+// command as typed (tree::get, history_lookup). Commands are rebuilt by
+// position: the same formula as an argument of a decision is left as is.
+template <NodeType node>
+tref stored_fragments_under_always(tref fm) {
+	using tau = tree<node>;
+	if (!fm || !tau::get(fm).is(tau::cli)) return fm;
+	trefs commands = tau::get(fm).get_children();
+	bool changed = false;
+	for (tref& c : commands) {
+		const auto& cmd = tau::get(c);
+		if (!cmd.child_is(tau::history_store_cmd)
+			|| !cmd[0].child_is(tau::wff)
+			|| !open_time_fragment<node>(c)) continue;
+		trefs store = cmd[0].get_children();
+		store[0] = tau::build_wff_always(store[0]);
+		trefs parts = cmd.get_children();
+		parts[0] = tau::get(cmd[0].value, store);
+		c = tau::get(cmd.value, parts);
+		changed = true;
+	}
+	return changed ? tau::get(tau::cli, commands) : fm;
+}
+
 /// The parse-tree wrappers for a formula, including operands of a disjunction.
 inline bool is_parsed_wff(size_t nt) {
 	return nt == tau_parser::wff || nt == tau_parser::wff_or_operand
@@ -1100,10 +1131,16 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		// above, and the scoping check below). A fragment gets its time
 		// scope where it is used (`always (%1)`): it is checked with its
 		// bare conjuncts beside a future operator under `always`, and given
-		// back as written (below).
+		// back as written (below). A formula a REPL line stores in the
+		// history is checked under `always` as a whole, and stored as
+		// written (stored_fragments_under_always): it is refused only
+		// where a command decides or runs it.
 		if (options.warn_implicit_always && !fragment)
 			warn_implicit_always_of_input<node>(transformed, r);
 		if (fragment) transformed = scope_bare_clauses<node>(transformed);
+		else if (options.history_lookup)
+			transformed = stored_fragments_under_always<node>(
+				transformed);
 		if (options.before_shift) *options.before_shift = transformed;
 		{
 			std::optional<defer_past_forward_shift_scope> defer;

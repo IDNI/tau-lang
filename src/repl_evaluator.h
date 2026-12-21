@@ -521,9 +521,12 @@ private:
 	/// (check_spec_time_written_out) or the scoping check
 	/// (missing_temp_quants) as that command typed now would be: its calls
 	/// written out by the definitions in force now, not by those in force
-	/// when the entry was stored. Prints the refusal. Only an entry with a
-	/// call is read again: one without reads as it did when it was stored.
-	/// The command runs an entry as stored, scoped by the definitions in
+	/// when the entry was stored. Prints the refusal. An entry is stored
+	/// as written, its time open (stored_fragments_under_always): a command
+	/// that decides or runs an entry without a call refuses a time t
+	/// outside every temporal operator of it (check_spec_time), and warns
+	/// about a part of it read at step 0 only, as for the formula typed in
+	/// its place. The command runs an entry as stored, scoped by the definitions in
 	/// force then: an entry with a call that those in force now would
 	/// scope otherwise is refused, so the check reads the entries as they
 	/// run.
