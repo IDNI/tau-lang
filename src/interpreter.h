@@ -1432,6 +1432,8 @@ private:
 	/// continuations after it it is conjoined with (nullptr for none). The
 	/// warm-up of a revision asks such a body at the step it plays, not at
 	/// the end of the lookback, where the inputs are not read yet (part_at_).
+	/// It describes ubt_ctn and goes with it: update() sets both from the
+	/// plan, reset() keeps both, or builds the parts anew and clears it.
 	std::unordered_map<tref, tref> body_played_;
 	/// Highest fixed position (o[3]) the spec reads.
 	int_t highest_initial_pos = 0;

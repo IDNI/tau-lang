@@ -13467,6 +13467,8 @@ result<void> interpreter<node>::reset() {
 						std::move(rep));
 				clear_snapshot();
 				ubt_ctn = std::move(state.ubt_ctn);
+				// its parts are built anew, none played by a body
+				body_played_.clear();
 				far_runs_ = std::move(state.far_runs_);
 				original_spec = std::move(state.original_spec);
 				output_partition = std::move(state.output_partition);
