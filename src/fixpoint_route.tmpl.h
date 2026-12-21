@@ -602,6 +602,88 @@ std::optional<fixpoint_shape<node>> fixpoint_route_shape(tref fm) {
 	return s;
 }
 
+namespace fixpoint_route_detail {
+
+// The game of @p fm as asked from @p start_time, when the route takes it. An
+// output of ltlsynt asked for beside the verdict needs its call.
+template <NodeType node>
+std::optional<game<node>> game_of(tref fm, int_t start_time) {
+	if (start_time != 0 || ltlsynt_outputs_asked()) return std::nullopt;
+	auto shape = fixpoint_route_shape<node>(fm);
+	if (!shape) return std::nullopt;
+	auto g = build_game<node>(*shape);
+	if (!g) {
+		LOG_DEBUG << "Fixpoint route: a statement read at the repeating "
+			"steps reads a fixed position, or a stream is neither an "
+			"input nor an output; the LTL pipeline decides";
+	}
+	return g;
+}
+
+// Plays the game of @p fm. With @p strategy, a verdict of realizable comes
+// with the strategy there; with @p needs_machine too, with one that has a
+// machine.
+template <NodeType node>
+result<fixpoint_verdict> play(tref fm, int_t start_time,
+	std::shared_ptr<data_game_strategy<node>>* strategy, bool needs_machine)
+{
+	result<fixpoint_verdict> r;
+	const auto g = game_of<node>(fm, start_time);
+	if (!g) return r.with_value(fixpoint_verdict::not_taken);
+	auto _s = r.open("fixpoint_route");
+	ltl_verdict_scope verdict_scope;
+	ltl_undecided_checks_scope undecided_checks;
+	// A machine is read off the first codes alone: the formula regions give
+	// none, and codes without bounds can take minutes where the strategy of
+	// the abstraction is a machine already.
+	auto game = solve_data_game<node>(std::string{}, g->atoms, {}, {},
+		!needs_machine, strategy, nullptr, false, !needs_machine,
+		&g->arena);
+	if (!game.has_value()) {
+		if (strategy) *strategy = nullptr;
+		// the pipeline answers, and says itself what it finds missing
+		report tried = std::move(game).report();
+		hide_superseded_unknowns(tried);
+		hide_replaced_route_configuration(tried);
+		append_rejected_candidate(r, "the game of the direct fixpoint "
+			"route could not be decided", tree<node>::get(fm).to_str(),
+			std::move(tried));
+		return r.with_value(fixpoint_verdict::not_taken);
+	}
+	const data_game_verdict v = game.value();
+	r.merge(std::move(game));
+	if (v == data_game_verdict::unrealizable) {
+		count_ltl_route("direct fixpoints");
+		return r.with_value(fixpoint_verdict::unrealizable);
+	}
+	const bool played = !strategy
+		|| (*strategy && (!needs_machine || (*strategy)->view));
+	if (v == data_game_verdict::realizable && played) {
+		count_ltl_route("direct fixpoints");
+		return r.with_value(fixpoint_verdict::realizable);
+	}
+	if (strategy) *strategy = nullptr;
+	LOG_DEBUG << "Fixpoint route: the data game leaves the game undecided "
+		"or gives no strategy to play; the LTL pipeline decides";
+	return r.with_value(fixpoint_verdict::not_taken);
+}
+
+inline const char* verdict_text(fixpoint_verdict v) {
+	return v == fixpoint_verdict::realizable ? "T"
+		: v == fixpoint_verdict::unrealizable ? "F" : "not taken";
+}
+
+} // namespace fixpoint_route_detail
+
+/** @internal @copydoc fixpoint_route_plays @endinternal */
+template <NodeType node>
+bool fixpoint_route_plays(tref fm) {
+	return realizability_has_game_operators<node>(fm)
+		&& fixpoint_route_detail::game_of<node>(
+			inputs_before_start_as_outputs<node>(
+				flatten_always_conjuncts<node>(fm)), 0).has_value();
+}
+
 /** @internal @copydoc fixpoint_route_realizable @endinternal */
 template <NodeType node>
 result<fixpoint_verdict> fixpoint_route_realizable(tref fm,
@@ -609,33 +691,26 @@ result<fixpoint_verdict> fixpoint_route_realizable(tref fm,
 {
 	result<fixpoint_verdict> r;
 	LOG_TRACE << "fixpoint_route_realizable/fm: " << LOG_FM(fm);
-	if (start_time != 0)
-		return r.with_value(fixpoint_verdict::not_taken);
-	auto shape = fixpoint_route_shape<node>(fm);
-	if (!shape) return r.with_value(fixpoint_verdict::not_taken);
-	auto g = fixpoint_route_detail::build_game<node>(*shape);
-	if (!g) {
-		LOG_DEBUG << "Fixpoint route: a statement read at the repeating "
-			"steps reads a fixed position, or a stream is neither an "
-			"input nor an output; the LTL pipeline decides";
-		return r.with_value(fixpoint_verdict::not_taken);
-	}
-	auto _s = r.open("fixpoint_route");
-	TAU_TRY(data_game_verdict v, solve_data_game_once<node>(std::string{},
-		g->atoms, {}, {}, true, nullptr, nullptr, nullptr, false, false,
-		true, &g->arena));
-	const fixpoint_verdict out =
-		v == data_game_verdict::realizable ? fixpoint_verdict::realizable
-		: v == data_game_verdict::unrealizable
-			? fixpoint_verdict::unrealizable
-		: fixpoint_verdict::not_taken;
-	if (out == fixpoint_verdict::not_taken)
-		LOG_DEBUG << "Fixpoint route: the data game leaves the game "
-			"undecided; the LTL pipeline decides";
+	TAU_TRY(const fixpoint_verdict v, fixpoint_route_detail::play<node>(fm,
+		start_time, nullptr, false));
 	LOG_TRACE << "fixpoint_route_realizable/result: "
-		<< (out == fixpoint_verdict::realizable ? "T"
-			: out == fixpoint_verdict::unrealizable ? "F" : "not taken");
-	return r.with_value(out);
+		<< fixpoint_route_detail::verdict_text(v);
+	return r.with_value(v);
+}
+
+/** @internal @copydoc fixpoint_route_strategy @endinternal */
+template <NodeType node>
+result<fixpoint_verdict> fixpoint_route_strategy(tref fm,
+	std::shared_ptr<data_game_strategy<node>>& strategy, bool needs_machine)
+{
+	result<fixpoint_verdict> r;
+	LOG_TRACE << "fixpoint_route_strategy/fm: " << LOG_FM(fm);
+	strategy = nullptr;
+	TAU_TRY(const fixpoint_verdict v, fixpoint_route_detail::play<node>(fm,
+		0, &strategy, needs_machine));
+	LOG_TRACE << "fixpoint_route_strategy/result: "
+		<< fixpoint_route_detail::verdict_text(v);
+	return r.with_value(v);
 }
 
 } // namespace idni::tau_lang
