@@ -1,5 +1,5 @@
 #
-# Verdicts of the shapes of the direct fixpoint route (src/fixpoint_route.h):
+# Verdicts and runs of the shapes of the direct fixpoint route (src/fixpoint_route.h):
 # conjunctions of always, sometimes and always-sometimes statements, and one
 # implication between such conjunctions (GR(1)). Over bv[1] each verdict has
 # one right answer, the same as ltlsynt's on the propositional formula (noted
@@ -92,3 +92,22 @@ add_repl_test(fixpoint_route-always_beside_recurring_goals
 add_repl_test(fixpoint_route-fixed_assumption
 	"realizable i1[0]:bv[1] != 0 -> (i1[0] = 1 && (always sometimes o1[t]:bv[1] = 1))"
 	": T" REQUIRES ltlsynt)
+
+# a run plays the strategy of the route: each recurring goal in turn
+add_repl_test(fixpoint_route-run_two_recurring_goals
+	"run 6 steps (always sometimes o1[t]:bv[1] = 0) && (always sometimes o1[t] = 1)."
+	"o1\\[[0-5]\\] := 0.*o1\\[[0-5]\\] := 1.*o1\\[[0-5]\\] := 0"
+	FAIL_REGEX "unsat|Error")
+add_repl_test(fixpoint_route-run_two_sometimes_goals
+	"run 6 steps (sometimes o1[t]:bv[1] = 0) && (sometimes o1[t] = 1)."
+	"o1\\[[0-5]\\] := (0.*o1\\[[0-5]\\] := 1|1.*o1\\[[0-5]\\] := 0)"
+	FAIL_REGEX "unsat|Error")
+add_repl_test(fixpoint_route-run_alternation
+	"run 4 steps (always ([t > 0] -> o1[t]:bv[1] != o1[t-1])) && (always sometimes o1[t] = 1)."
+	"o1\\[0\\] := (0.*:= 1.*:= 0.*:= 1|1.*:= 0.*:= 1.*:= 0)"
+	FAIL_REGEX "unsat|Error")
+# the guarantees hold while the inputs keep the assumption
+add_multiline_repl_test(fixpoint_route-run_arbiter
+	"o1\\[0\\] := 1.*o1\\[1\\] := 0"
+	STDIN "run ((G !(i1[t]:bv[1] = 1 && i2[t]:bv[1] = 1))) -> ((G (i1[t] = 1 -> o1[t]:bv[1] = 1)) && (G (i2[t] = 1 -> o1[t] = 0))).\\n1\\n0\\n0\\n1\\nq\\nq\\n"
+	FAIL_REGEX "unsat|Error")

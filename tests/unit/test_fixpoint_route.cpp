@@ -1,13 +1,15 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
 // The direct fixpoint route (src/fixpoint_route.h): which shapes it takes,
-// read as written and as `realizable` and `sat` hand them over, and what it
-// decides.
+// read as written and as `realizable` and `sat` hand them over, what it
+// decides, and what a run that plays its strategy writes.
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
 #include "api.h"
 #include "fixpoint_route.h"
+
+#include <algorithm>
 
 using namespace idni::tau_lang;
 using K = fixpoint_part_kind;
@@ -49,6 +51,46 @@ fixpoint_verdict verdict(const char* spec) {
 	auto v = fixpoint_route_realizable<node_t>(prepared(spec), 0);
 	REQUIRE(v.has_value());
 	return v.value();
+}
+
+// The verdict of the strategy of @p spec, which goes to @p strategy.
+fixpoint_verdict strategy_of(const char* spec,
+	std::shared_ptr<data_game_strategy<node_t>>& strategy,
+	bool needs_machine = false)
+{
+	auto v = fixpoint_route_strategy<node_t>(prepared(spec), strategy,
+		needs_machine);
+	REQUIRE(v.has_value());
+	return v.value();
+}
+
+// What `run` writes to o1 in @p steps steps of @p spec, i1 reading
+// @p inputs, when the route gives the strategy it plays.
+strings run_o1(const char* spec, const strings& inputs, size_t steps) {
+	interpreter_options options;
+	if (!inputs.empty()) options.input_remaps["i1"]
+		= std::make_shared<vector_input_stream>(inputs);
+	auto o1 = std::make_shared<vector_output_stream>();
+	options.output_remaps["o1"] = o1;
+	auto played = [] {
+		auto it = ltl_route_tally.find("direct fixpoints");
+		return it == ltl_route_tally.end() ? 0 : it->second;
+	};
+	const size_t before = played();
+	auto i = api<node_t>::get_interpreter(spec, options);
+	REQUIRE(i.has_value());
+	CHECK(played() > before);
+	auto ran = i.value().run_loop(steps);
+	REQUIRE(ran.has_value());
+	CHECK(ran.value());
+	auto values = o1->get_values();
+	REQUIRE(values.size() >= steps);
+	return values;
+}
+
+bool holds_from(const strings& values, size_t from, const char* value) {
+	return std::find(values.begin() + (std::ptrdiff_t) from, values.end(),
+		value) != values.end();
 }
 
 } // namespace
@@ -288,5 +330,91 @@ TEST_SUITE("fixpoint route: verdicts") {
 			== fixpoint_verdict::realizable);
 		CHECK(verdict("always ([t < 2] -> o1[t]:sbf = i1[1]:sbf).")
 			== fixpoint_verdict::unrealizable);
+	}
+}
+
+TEST_SUITE("fixpoint route: strategies") {
+
+	TEST_CASE("a strategy comes with realizable alone") {
+		std::shared_ptr<data_game_strategy<node_t>> strategy;
+		CHECK(strategy_of("(always sometimes o1[t]:sbf = 0)"
+			" && (always sometimes o1[t] = 1).", strategy)
+			== fixpoint_verdict::realizable);
+		CHECK(strategy != nullptr);
+		CHECK(strategy_of("always sometimes (o1[t]:sbf = 1"
+			" && i1[t]:sbf = 1).", strategy)
+			== fixpoint_verdict::unrealizable);
+		CHECK(strategy == nullptr);
+	}
+
+	TEST_CASE("a machine when one is needed") {
+		std::shared_ptr<data_game_strategy<node_t>> strategy;
+		CHECK(strategy_of("(always sometimes o1[t]:sbf = 0)"
+			" && (always sometimes o1[t] = 1).", strategy, true)
+			== fixpoint_verdict::realizable);
+		REQUIRE(strategy != nullptr);
+		CHECK(strategy->view != nullptr);
+	}
+
+	// `run` takes these as written: the normal form of the implication is a
+	// disjunction of `sometimes` and `always`
+	TEST_CASE("the formulas a run takes as written") {
+		CHECK(fixpoint_route_plays<node_t>(prepared(
+			"(always i1[t]:sbf = 1) -> (always o1[t]:sbf = 1).")));
+		CHECK(!fixpoint_route_plays<node_t>(prepared(
+			"always o1[t]:sbf = i1[t]:sbf.")));
+		CHECK(!fixpoint_route_plays<node_t>(prepared(
+			"(o1[t]:sbf = 0) until (o1[t] = 1).")));
+	}
+}
+
+TEST_SUITE("fixpoint route: runs") {
+
+	// no single step meets both goals, and each recurs
+	TEST_CASE("two recurring goals in conflict") {
+		auto o1 = run_o1("(always sometimes o1[t]:tau = 0)"
+			" && (always sometimes o1[t] = 1).", {}, 8);
+		CHECK(holds_from(o1, 4, "F"));
+		CHECK(holds_from(o1, 4, "T"));
+	}
+
+	TEST_CASE("two sometimes goals in conflict") {
+		auto o1 = run_o1("(sometimes o1[t]:tau = 0)"
+			" && (sometimes o1[t] = 1).", {}, 8);
+		CHECK(holds_from(o1, 0, "F"));
+		CHECK(holds_from(o1, 0, "T"));
+	}
+
+	TEST_CASE("a recurring goal beside a safety statement") {
+		auto o1 = run_o1("(always ([t > 0] -> o1[t]:tau = o1[t-1]'))"
+			" && (always sometimes o1[t] = 1).", {}, 6);
+		for (size_t t = 1; t < 6; ++t) CHECK(o1[t] != o1[t - 1]);
+	}
+
+	TEST_CASE("a recurring goal that waits for its assumption") {
+		const strings i1{ "F", "T", "F", "T", "F", "T", "F", "T" };
+		auto o1 = run_o1("(always sometimes i1[t]:tau = 1) -> (always"
+			" sometimes (o1[t]:tau = 1 && i1[t] = 1)).", i1, 8);
+		bool met = false;
+		for (size_t t = 0; t < 8; ++t)
+			met = met || (i1[t] == "T" && o1[t] == "T");
+		CHECK(met);
+	}
+
+	// the guarantee holds up to the step that breaks the assumption
+	TEST_CASE("an assumption the inputs break") {
+		auto o1 = run_o1("(always i1[t]:tau = 1) -> (always"
+			" o1[t]:tau = 1).", { "T", "T", "F", "T" }, 4);
+		CHECK(o1[0] == "T");
+		CHECK(o1[1] == "T");
+	}
+
+	TEST_CASE("a revision adds a goal in conflict") {
+		auto o1 = run_o1("(always u[t]:tau = i1[t]:tau)"
+			" && (always sometimes o1[t]:tau = 1).",
+			{ "F", "always sometimes o1[t] = 0", "F", "F",
+				"F", "F", "F", "F", "F", "F" }, 10);
+		CHECK(holds_from(o1, 4, "F"));
+		CHECK(holds_from(o1, 4, "T"));
 	}
 }
