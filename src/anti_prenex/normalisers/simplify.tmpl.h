@@ -514,29 +514,22 @@ private:
 		std::unordered_set<tref> spine;
 		std::unordered_map<tref, tref> pending;
 	};
-	/// A map keyed by a node, by content, and a number.
-	template <typename V>
-	using by_node = std::unordered_map<std::pair<tref, size_t>, V,
-		subtree_pair_hash<node, size_t>,
-		subtree_pair_equal<node, size_t>>;
-	/// One fact of an interned FACT SET, after the set `before` it: a pin
-	/// `(variable, witness, own)` or a constant entry `(from, to, 0)`.
-	/// `own` is in it because the cap of a range read below depends on it.
+	/// One fact of an interned FACT SET: a pin `(variable, witness, own)`
+	/// or a constant entry `(from, to, 0)`. `own` is in it because the cap
+	/// of a range read below depends on it.
 	struct fact {
-		size_t before = 0;
 		tref from = nullptr;
 		tref to = nullptr;
 		size_t own = 0;
 		bool operator==(const fact& o) const {
-			return before == o.before && own == o.own
-				&& tau::subtree_equals(from, o.from)
+			return own == o.own && tau::subtree_equals(from, o.from)
 				&& tau::subtree_equals(to, o.to);
 		}
 	};
 	struct fact_hash {
 		size_t operator()(const fact& f) const {
 			std::uint64_t seed = 0;
-			hash_combine(seed, f.before, hash_lcrs_tref<node>{}(f.from),
+			hash_combine(seed, hash_lcrs_tref<node>{}(f.from),
 				hash_lcrs_tref<node>{}(f.to), f.own);
 			return static_cast<size_t>(seed);
 		}
@@ -597,11 +590,11 @@ private:
 	/// THE STORE (§3): (node, fact set) → the variants computed for it,
 	/// each used where every lookup it noted comes out the same.
 	std::vector<variant> variants;
-	by_node<std::vector<size_t>> store;
+	by_node<node, std::vector<size_t>> store;
 	/// (node, version) → the variant that applied there last: a repeat
 	/// visit under the same pins and entries skips forming the fact set.
-	by_node<size_t> fast;
-	std::unordered_map<fact, size_t, fact_hash> fact_sets;
+	by_node<node, size_t> fast;
+	fact_sets<fact, fact_hash> sets;
 	/// Scratch of `facts_of`, kept to spare an allocation per node.
 	std::vector<size_t> relevant;
 	subtree_unordered_map<node, std::optional<pin<node>>> pin_memo;
@@ -977,8 +970,7 @@ private:
 	size_t facts_of(tref n) {
 		size_t id = 0;
 		auto add = [&](tref from, tref to, size_t own) {
-			id = fact_sets.try_emplace(fact{ id, from, to, own },
-				fact_sets.size() + 1).first->second;
+			id = sets.add(id, fact{ from, to, own });
 		};
 		// Whichever is shorter is walked: the free variables of the
 		// node, sorted already, or the pins in force.
@@ -1543,7 +1535,7 @@ tref simplify(tref phi, regime rg, const block& X, bool ref_args,
 	// A compound guard is a sweep key with its `neg`, like a literal.
 	return syntactic_path_simplification_unchanged_negations<node>(
 		propagated, [](tref m) { return guard_neg<node>(m); },
-		rg == regime::backed);
+		guard_size_max, rg == regime::backed);
 }
 
 } // namespace idni::tau_lang::anti_prenexing

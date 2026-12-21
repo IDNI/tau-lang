@@ -1389,3 +1389,88 @@ TEST_SUITE("syntactic_path_simplification_ranges") {
 	}
 #endif // TAU_PACK_HAS_BA_QLT
 }
+
+// ── a result per node and the facts that matter to it (anti_prenex.md §10) ───
+
+TEST_SUITE("syntactic_path_simplification_fact_sets") {
+
+	tref parsed(const char* src) {
+		return get_nso_rr(src).value().main->get();
+	}
+
+	tref swept(tref fm) {
+		return syntactic_path_simplification_unchanged_negations<node_t>(fm);
+	}
+
+	// The disjunction of @p members as the sweep rebuilds a junction:
+	// sorted, then joined.
+	tref sorted_or(trefs members) {
+		std::ranges::sort(members,
+			syntactic_path_simplification_wff_comp<node_t>);
+		return tau::build_wff_or(members);
+	}
+
+	TEST_CASE("a key the shared subformula does not hold leaves it one result") {
+		tref a = parsed("w = 0."), na = parsed("!(w = 0).");
+		tref s = parsed("x = 0 || (x = 0 && y = 0).");
+		tref x = parsed("x = 0.");
+		for (const auto& [l, r] : { std::pair{ a, na }, std::pair{ na, a } }) {
+			tref fm = tau::build_wff_or(tau::build_wff_and(l, s),
+				tau::build_wff_and(r, s));
+			CHECK(matches_tree_mod_and_or(swept(fm), tau::build_wff_or(
+				tau::build_wff_and(l, x), tau::build_wff_and(r, x))));
+		}
+	}
+
+#ifdef TAU_PACK_HAS_BA_BV
+	TEST_CASE("a bound on a term of the subformula gives it another result") {
+		tref under = parsed("c:bv[8] < { 3 }:bv[8].");
+		tref beside = parsed("z = 0.");
+		tref s = parsed("c:bv[8] < { 5 }:bv[8] || y = 0.");
+		tref want = tau::build_wff_or(under, tau::build_wff_and(beside, s));
+		for (bool under_first : { true, false }) {
+			tref u = tau::build_wff_and(under, s);
+			tref b = tau::build_wff_and(beside, s);
+			tref fm = under_first ? tau::build_wff_or(u, b)
+				: tau::build_wff_or(b, u);
+			CAPTURE(under_first);
+			CHECK(matches_tree_mod_and_or(swept(fm), want));
+		}
+	}
+#endif // TAU_PACK_HAS_BA_BV
+
+	TEST_CASE("a key captured by a binder is no fact of its body") {
+		tref key = parsed("x = 0.");
+		tref s = parsed("x = 0 || y = 0.");
+		tref x = tau::get(key).find_top(is<node_t, tau::variable>);
+		REQUIRE(x != nullptr);
+		tref bound = tau::build_wff_ex(x, s, false);
+		for (bool bound_first : { true, false }) {
+			tref fm = tau::build_wff_and(key, bound_first
+				? tau::build_wff_and(bound, s)
+				: tau::build_wff_and(s, bound));
+			CAPTURE(bound_first);
+			CHECK(matches_tree_mod_and_or(swept(fm),
+				tau::build_wff_and(key, bound)));
+		}
+	}
+
+	TEST_CASE("a compound key equal to a rebuilt chain is a fact of the chain") {
+		tref x = parsed("x = 0."), y = parsed("y = 0.");
+		tref nz = parsed("!(z = 0)."), v = parsed("v = 0.");
+		// The chain loses `z = 0` and is rebuilt as `x = 0 || y = 0`,
+		// the key of the negated compound literal.
+		tref key = tau::build_wff_neg(sorted_or({ x, y }));
+		tref s = parsed("x = 0 || y = 0 || z = 0.");
+		tref under = tau::build_wff_and(key, tau::build_wff_and(nz, s));
+		tref beside = tau::build_wff_and(v, tau::build_wff_and(nz, s));
+		tref want = tau::build_wff_and(v,
+			tau::build_wff_and(nz, sorted_or({ x, y })));
+		for (bool under_first : { true, false }) {
+			tref fm = under_first ? tau::build_wff_or(under, beside)
+				: tau::build_wff_or(beside, under);
+			CAPTURE(under_first);
+			CHECK(matches_tree_mod_and_or(swept(fm), want));
+		}
+	}
+}

@@ -73,14 +73,9 @@ bool syntactic_path_simplification_wff_comp(tref l, tref r) {
 // flag consumed by the immediately following `visit` call -- the convention
 // the former `skip` used, without its structural matching.
 //
-// Results are memoised on (node, environment version). The version is a
-// counter the environment advances whenever it changes and restores exactly
-// when it is undone, so siblings under one join share it and a re-entered
-// state gets its old id back; a lookup is one hash of the node and that
-// number, whatever the environment holds. With no key in force the result is
-// a property of the node alone and lives in a cache shared across calls: the
-// root of every call, and every subtree a near-repeat call left untouched,
-// cost one lookup.
+// A result is remembered under the node and the facts in force that matter to
+// it (anti_prenex.md §10); under no facts it lives across calls. The version
+// names one environment, so a repeat visit under it is one lookup.
 //
 // Variable capture is decided at a match, not at binder entry: the sweep
 // keeps the variables of the binders open along its path, every key records
@@ -88,10 +83,9 @@ bool syntactic_path_simplification_wff_comp(tref l, tref r) {
 // only if none of its free variables is bound by a binder entered since. A
 // key pushed inside a binder over its own variable keeps firing there; the
 // same key met inside a nested binder over that variable does not. Free
-// variables are therefore collected only for keys that match something,
-// never for a binder pushed as a compound key that no sibling repeats.
-// Entering a binder advances the environment version, since it changes
-// which keys apply.
+// variables are therefore collected only for a key that is found or that
+// matters to a node. Entering a binder advances the environment version,
+// since it changes which keys apply.
 //
 // A key that bounds a term against a constant also tightens that term's
 // RANGE (anti_prenex.md §1), which answers the keys on the term an exact
@@ -114,6 +108,9 @@ struct path_sweep_options {
 	/// key too, assumed with its complement `compound_neg(member)` in its
 	/// siblings; `nullptr` from the callback, or no callback, makes none.
 	tref (*compound_neg)(tref) = nullptr;
+	/// The size limit `compound_neg` applies. The sweep does not read it:
+	/// a result kept across calls is filed under it, as it changes results.
+	size_t compound_size_max = 0;
 	/// The BDD-backed regime (anti_prenex.md §1): an order atom's side is
 	/// read as an equation there holds it (`range_term`).
 	bool backed_terms = false;
@@ -614,7 +611,8 @@ struct path_sweep {
 		DBG(assert(tau::use_hooks);) // every fold below is a construction hook
 		tref res = sweep(root);
 		DBG(assert(markers.empty() && frames.empty() && undo.empty()
-			&& bound.empty() && ranges.empty() && range_undos.empty());)
+			&& bound.empty() && ranges.empty() && range_undos.empty()
+			&& compound_keys.empty() && ceilings.empty());)
 		return res;
 	}
 
@@ -625,7 +623,8 @@ struct path_sweep {
 		tref res = push_context(context) ? sweep(root) : nullptr;
 		pop_keys_to(0);
 		DBG(assert(markers.empty() && frames.empty() && undo.empty()
-			&& bound.empty() && ranges.empty() && range_undos.empty());)
+			&& bound.empty() && ranges.empty() && range_undos.empty()
+			&& compound_keys.empty() && ceilings.empty());)
 		return res;
 	}
 
@@ -640,9 +639,13 @@ private:
 		tref key; bool had_previous; entry previous;
 		uint64_t version_before;
 		bool range_changed = false; // undone with the top of `range_undos`
+		bool compound = false;      // undone with the top of `compound_keys`
 	};
 	subtree_unordered_map<node, entry> keys;
 	std::vector<undo_record> undo;
+	/// The keys pushed that are a whole subformula, which matter to a node
+	/// by their own list; a key pushed twice is here twice.
+	trefs compound_keys;
 	/// One side of a RANGE and the key, with the value, that set it;
 	/// `key` is nullptr for a side never set.
 	struct range_bound : order_bound { tref key = nullptr; bool value = false; };
@@ -657,18 +660,20 @@ private:
 	/// applies to a node only if none of its free variables is bound by
 	/// a binder entered since the key was pushed -- a binder entered
 	/// before it binds the very variable the key talks about. The test
-	/// runs at a match, and `narrow_relevance` asks no compound key for its
-	/// free variables, so a binder pushed as a compound key has its body's
-	/// variables collected only if an identical binder is matched or checked.
+	/// runs only for a key that is found or that matters to a node.
 	trefs bound;
 	subtree_unordered_map<node, std::vector<size_t>> bound_at;
 	/// The id of the environment's current state and the source of the
 	/// next one. Every change mints a fresh id and every undo restores
 	/// the id the change found, so equal ids mean the same keys in force
 	/// with the same values and the same suspensions -- which is all the
-	/// memo needs to know about the environment.
+	/// fast path needs to know about the environment.
 	uint64_t version = 0;
 	uint64_t next_version = 0;
+
+	/// Whether the key @p k is a whole subformula rather than an atom: it
+	/// matters to a node by its own list, not by being on the node's.
+	static bool compound(tref k) { return L::is_connective(tau::get(k)[0]); }
 
 	/// The key's entry if it applies here: in force, not suspended, and
 	/// not captured by a binder entered since its push.
@@ -707,6 +712,10 @@ private:
 		auto [it, fresh] = keys.try_emplace(key, e);
 		undo.push_back({key, !fresh, fresh ? entry{} : it->second,
 				version});
+		if (compound(key)) {
+			undo.back().compound = true;
+			compound_keys.push_back(key);
+		}
 		version = ++next_version;
 		if (!fresh) it->second = e;
 		if constexpr (!is_wff) return false;
@@ -721,6 +730,7 @@ private:
 			const undo_record& u = undo.back();
 			if (u.had_previous) keys[u.key] = u.previous;
 			else keys.erase(u.key);
+			if (u.compound) compound_keys.pop_back();
 			if (u.range_changed) {
 				range_undo& ru = range_undos.back();
 				if (ru.fresh) ranges.erase(ru.term);
@@ -759,7 +769,8 @@ private:
 			&& range_crosses<node>(r.type, r.upper, r.lower);
 	}
 
-	/// The value the live sides of its term's RANGE give @p key (§1 LOOKUP).
+	/// The value the live sides of its term's RANGE give @p key (§1 LOOKUP),
+	/// when the term matters to the node swept.
 	std::optional<bool> range_value(tref key) const {
 		if constexpr (!is_wff) return std::nullopt;
 		if (ranges.empty()) return std::nullopt;
@@ -767,7 +778,8 @@ private:
 			[this](tref term) -> std::optional<term_range<const order_bound*>>
 		{
 			const auto it = ranges.find(term);
-			if (it == ranges.end()) return std::nullopt;
+			if (it == ranges.end() || !governed(term))
+				return std::nullopt;
 			const range& r = it->second;
 			return term_range<const order_bound*>{ r.type, r.words,
 				live(r.upper) ? &r.upper : nullptr,
@@ -775,9 +787,146 @@ private:
 		});
 	}
 	/// The value of @p key on this path: its entry's, else its RANGE's.
-	std::optional<bool> value_of(tref key) const {
-		if (const entry* e = find_active(key)) return e->value;
+	std::optional<bool> value_of(tref key) {
+		if (const entry* e = find_governed(key)) return e->value;
 		return range_value(key);
+	}
+
+	// ── what matters (anti_prenex.md §10) ─────────────────────────────
+	/// The list that governs the lookups now: the LIST of the innermost
+	/// node swept as a whole, nullptr outside every node. `gov_ok` when it
+	/// lies within every ceiling.
+	const trefs* gov = nullptr;
+	bool gov_ok = true;
+	/// The lists of the nodes whose rebuilt form is swept again, when that
+	/// form's list does not lie within theirs: their list still governs.
+	std::vector<const trefs*> ceilings;
+
+	static bool on(const trefs& list, tref x) {
+		return std::ranges::binary_search(list, x,
+			[](tref a, tref b) { return tau::subtree_less(a, b); });
+	}
+	static bool subset(const trefs& part, const trefs& whole) {
+		return std::ranges::all_of(part,
+			[&whole](tref x) { return on(whole, x); });
+	}
+	/// Whether the atom key or term @p x is on the governing lists.
+	bool governed(tref x) const {
+		if (gov == nullptr) return true;
+		return on(*gov, x) && (gov_ok || std::ranges::all_of(ceilings,
+			[x](const trefs* c) { return on(*c, x); }));
+	}
+	/// Whether the key @p key matters to the node swept: an atom key on
+	/// its list, a compound key whose own list lies within it.
+	bool matters(tref key) {
+		if (gov == nullptr) return true;
+		if (!compound(key)) return governed(key);
+		const trefs& l = list_of(key);
+		return subset(l, *gov) && (gov_ok || std::ranges::all_of(ceilings,
+			[&l](const trefs* c) { return subset(l, *c); }));
+	}
+	/// The key's entry if it applies here and matters to the node swept;
+	/// a key that does not matter is not there.
+	const entry* find_governed(tref key) {
+		const entry* e = find_active(key);
+		return e && matters(key) ? e : nullptr;
+	}
+
+	/// A LIST as the cache holds it. The collector keeps its keys only
+	/// because it names them: most are built for it and occur in no tree.
+	struct listed {
+		trefs keys;
+		void for_each_tref(auto&& f) const { for (tref k : keys) f(k); }
+	};
+	/// The LIST of @p n: the keys of the literals the sweep meets in it,
+	/// the keys derived from them and the terms they bound, sorted. A link
+	/// of a chain in it adds its operands to the chain's node, as it has
+	/// no list of its own.
+	const trefs& list_of(tref n) {
+		static by_node<node, listed>& cache =
+			tau::template create_cache<by_node<node, listed>>();
+		const size_t mode = size_t{ opts.units_opaque }
+			| size_t{ is_wff && opts.backed_terms } << 1;
+		if (const auto it = cache.find({ n, mode }); it != cache.end())
+			return it->second.keys;
+		auto less = [](tref a, tref b) { return tau::subtree_less(a, b); };
+		auto equal = [](tref a, tref b) { return tau::subtree_equals(a, b); };
+		// What the node being listed holds so far: single keys in
+		// `loose`, lists of nodes listed on their own in `parts`.
+		struct owner { tref at; size_t loose_mark, parts_mark; };
+		trefs loose;
+		std::vector<const trefs*> parts;
+		std::vector<owner> owners;
+		subtree_unordered_set<node> opened;
+		auto add_range_term = [&](tref key) {
+			tref h = nullptr;
+			range_source_of<node>(key, std::nullopt, opts.backed_terms, &h);
+			if (h != key) loose.push_back(tau::trim_right_sibling(h));
+		};
+		auto add_leaf = [&](tref m) {
+			if (L::is_true(m) || L::is_false(m)) return;
+			const tref key = tau::trim_right_sibling(L::canon(m).key);
+			loose.push_back(key);
+			if constexpr (is_wff) {
+				add_range_term(key);
+				for_each_derived_key<node>(key, true, [&](tref k, bool) {
+					loose.push_back(tau::trim_right_sibling(k));
+					add_range_term(k);
+					return false;
+				});
+			}
+		};
+		auto combine = [&](const owner& f) {
+			for (size_t i = f.parts_mark; i < parts.size(); ++i)
+				loose.insert(loose.end(), parts[i]->begin(),
+					parts[i]->end());
+			parts.resize(f.parts_mark);
+			trefs out(loose.begin()
+				+ static_cast<std::ptrdiff_t>(f.loose_mark), loose.end());
+			loose.resize(f.loose_mark);
+			std::ranges::sort(out, less);
+			out.erase(std::ranges::unique(out, equal).begin(), out.end());
+			return out;
+		};
+		auto down = [&](tref m, tref parent) -> bool {
+			const tau& t = tau::get(m);
+			if (!t.is(L::top)) return true;
+			const tau& c = t[0];
+			if (!L::is_connective(c)
+				|| (opts.units_opaque && L::is_binder(c)))
+				return add_leaf(m), false;
+			if (m != n) {
+				if (parent && tau::get(parent).is(c.value.nt)
+					&& !opened.contains(m))
+				{
+					opened.insert(m);
+					return true;
+				}
+				if (const auto it = cache.find({ m, mode });
+					it != cache.end())
+				{
+					parts.push_back(&it->second.keys);
+					return false;
+				}
+			}
+			owners.push_back({ m, loose.size(), parts.size() });
+			return true;
+		};
+		auto up = [&](tref m) {
+			if (owners.empty() || owners.back().at != m) return;
+			const owner f = owners.back();
+			owners.pop_back();
+			const trefs& l = cache.emplace(std::pair{ m, mode },
+				listed{ combine(f) }).first->second.keys;
+			if (!owners.empty()) parts.push_back(&l);
+		};
+		auto visit = [](tref m) { return L::visit(m); };
+		pre_order<node>(n).visit(down, visit, up);
+		// A leaf owns nothing: its keys are its list.
+		if (const auto it = cache.find({ n, mode }); it != cache.end())
+			return it->second.keys;
+		return cache.emplace(std::pair{ n, mode },
+			listed{ combine({ n, 0, 0 }) }).first->second.keys;
 	}
 
 	// ── frames ────────────────────────────────────────────────────────
@@ -832,24 +981,20 @@ private:
 		binder_,     // put its variable on the bound stack
 		literal_pos, // a literal conjunct's position; may hold a scope / a bound variable
 	};
-	/// The keys in force that may fire inside a node: `relevant[begin, end)`
-	/// and the keys `undo` holds from `undo_depth` on. A node not checked
-	/// itself hands on its parent's.
-	struct relevance {
-		size_t begin = 0, end = 0, undo_depth = 0;
-		bool independent = false; // no key in force is relevant to it
-	};
 	struct marker {
 		tref orig; kind_t kind; bool scoped;
-		/// The environment's version when the node was entered. `up`
-		/// is back at that state by the time it memoises.
+		/// The environment's version when the node's own computation
+		/// starts. `up` is back at that state by the time it memoises.
 		uint64_t version;
 		bool bound; // the node's binder variable is on the bound stack
-		relevance rel{};
+		/// The list that governs the lookups inside the node: its own,
+		/// or its parent's for a link and any node not swept as a whole.
+		const trefs* list = nullptr;
+		bool ok = true;     // `list` lies within every ceiling
+		bool memo = false;  // remembered under its own list
+		size_t facts = 0;   // the FACT SET it is remembered under
 	};
 	std::vector<marker> markers;
-	/// The stack the markers' `relevance` ranges index.
-	trefs relevant;
 	/// The markers below it belong to the walk this re-sweep runs inside.
 	size_t sweep_base = 0;
 	bool no_descend = false;
@@ -861,98 +1006,139 @@ private:
 		return result;
 	}
 
-	// ── memo: (node, environment version) -> result ───────────────────
-	// An independent node has its result under no keys, kept under
-	// `keyless` and across calls (GC-swept, TAU_CACHE-gated); any other
-	// node's result is kept under the environment's version.
-	struct memo_key { tref orig; uint64_t version; };
-	/// The version of the environment without keys, the one a sweep starts at.
-	static constexpr uint64_t keyless = 0;
-	struct memo_hash {
-		size_t operator()(const memo_key& k) const {
+	// ── memo: (node, FACT SET) -> result ─────────────────────────────
+	/// One fact of a FACT SET: a key in force with its value, or a live
+	/// side of the RANGE of the term `subject`.
+	struct fact {
+		enum fact_kind : uint8_t { key_false, key_true, upper, lower };
+		tref subject;
+		fact_kind kind;
+		order_bound bound{};
+		bool operator==(const fact& o) const {
+			return kind == o.kind && bound.strict == o.bound.strict
+				&& bound.at.word == o.bound.at.word
+				&& tau::subtree_equals(subject, o.subject)
+				&& tau::subtree_equals(bound.at.constant,
+					o.bound.at.constant);
+		}
+		bool operator<(const fact& o) const {
+			if (tau::subtree_less(subject, o.subject)) return true;
+			return tau::subtree_equals(subject, o.subject) && kind < o.kind;
+		}
+	};
+	struct fact_hash {
+		size_t operator()(const fact& f) const {
+			const tref c = f.bound.at.constant;
 			std::uint64_t seed = 0;
-			hash_combine(seed, hash_lcrs_tref<node>{}(k.orig),
-					k.version);
+			hash_combine(seed, hash_lcrs_tref<node>{}(f.subject), f.kind,
+				f.bound.strict,
+				f.bound.at.word ? f.bound.at.word->hash() : 0,
+				c ? hash_lcrs_tref<node>{}(c) : 0);
 			return static_cast<size_t>(seed);
 		}
 	};
-	struct memo_equal {
-		bool operator()(const memo_key& a, const memo_key& b) const {
-			return a.version == b.version
-				&& tau::subtree_equals(a.orig, b.orig);
-		}
-	};
-	std::unordered_map<memo_key, tref, memo_hash, memo_equal> memo;
+	fact_sets<fact, fact_hash> sets;
+	/// Scratch of `facts_of`, kept to spare an allocation per node.
+	std::vector<fact> collected;
+	/// (node, fact set) -> result, for this call.
+	by_node<node, tref> store;
+	/// (node, version) -> result: a repeat visit under one environment
+	/// skips forming the fact set.
+	by_node<node, tref> fast;
 
-	/// The cross-call cache of env-independent results, one per mode.
-	static subtree_unordered_map<node, tref>* global_memo(path_sweep_options o) {
+	/// The store of results under the empty fact set, kept across calls,
+	/// one per set of switches and keyed by the node and the size limit.
+	static by_node<node, tref>* global_store(const path_sweep_options& o) {
 #ifdef TAU_CACHE
-		using cache_t = subtree_unordered_map<node, tref>;
-		static cache_t& c00 = tau::template create_cache<cache_t>();
-		static cache_t& c01 = tau::template create_cache<cache_t>();
-		static cache_t& c10 = tau::template create_cache<cache_t>();
-		static cache_t& c11 = tau::template create_cache<cache_t>();
-		// Compound keys fold more, so their results are kept apart.
-		static cache_t& cg = tau::template create_cache<cache_t>();
-		if (o.compound_neg) return &cg;
-		return o.tautologies ? (o.units_opaque ? &c11 : &c10)
-				     : (o.units_opaque ? &c01 : &c00);
+		using cache_t = by_node<node, tref>;
+		static const std::array<cache_t*, 16> stores = [] {
+			std::array<cache_t*, 16> s;
+			for (cache_t*& c : s)
+				c = &tau::template create_cache<cache_t>();
+			return s;
+		}();
+		return stores[size_t{ o.tautologies } | size_t{ o.units_opaque } << 1
+			| size_t{ o.compound_neg != nullptr } << 2
+			| size_t{ o.backed_terms } << 3];
 #else
 		(void)o;
 		return nullptr;
 #endif // TAU_CACHE
 	}
+	size_t global_limit() const {
+		return opts.compound_neg ? opts.compound_size_max : 0;
+	}
 
-	const tref* memo_find(const marker& m) const {
-		const bool node_only = m.rel.independent;
-		if (auto it = memo.find(memo_key{m.orig,
-				node_only ? keyless : m.version}); it != memo.end())
-			return &it->second;
-		if (!node_only) return nullptr;
-		if (auto* g = global_memo(opts)) if (auto it = g->find(m.orig); it != g->end())
-			return &it->second;
-		return nullptr;
+	/// The FACT SET of the facts in force that matter to the node of
+	/// @p list: the atom keys on it, the live RANGE sides of the terms on
+	/// it, by content order; then the compound keys whose list lies within
+	/// it. Whichever is shorter is walked: the list or what is in force.
+	size_t facts_of(const trefs& list) {
+		collected.clear();
+		auto add_key = [this](tref k, const entry& e) {
+			if (e.suspended || compound(k) || captured(k, e)) return;
+			collected.push_back({ k, e.value ? fact::key_true
+				: fact::key_false });
+		};
+		auto add_range = [this](tref t, const range& r) {
+			if (live(r.upper)) collected.push_back({ t, fact::upper, r.upper });
+			if (live(r.lower)) collected.push_back({ t, fact::lower, r.lower });
+		};
+		if (list.size() <= keys.size() + ranges.size()) {
+			for (tref x : list)
+				if (const auto k = keys.find(x); k != keys.end())
+					add_key(k->first, k->second);
+				else if (const auto r = ranges.find(x); r != ranges.end())
+					add_range(r->first, r->second);
+		} else {
+			for (const auto& [k, e] : keys) if (on(list, k)) add_key(k, e);
+			for (const auto& [t, r] : ranges) if (on(list, t)) add_range(t, r);
+			std::ranges::sort(collected, std::less<>{});
+		}
+		const auto atoms = static_cast<std::ptrdiff_t>(collected.size());
+		for (tref c : compound_keys) {
+			if (!subset(list_of(c), list)) continue;
+			if (const entry* e = find_active(c)) collected.push_back({ c,
+				e->value ? fact::key_true : fact::key_false });
+		}
+		const auto from = collected.begin() + atoms;
+		std::sort(from, collected.end(), std::less<>{});
+		collected.erase(std::unique(from, collected.end()), collected.end());
+		size_t id = 0;
+		for (const fact& f : collected) id = sets.add(id, f);
+		return id;
+	}
+
+	/// The result remembered for @p m's node here, or nullptr. On a miss
+	/// @p m takes the fact set its result is to be stored under.
+	tref memo_find(marker& m) {
+		if (const auto it = fast.find({ m.orig, m.version }); it != fast.end())
+			return it->second;
+		m.facts = facts_of(*m.list);
+		tref hit = nullptr;
+		if (const auto it = store.find({ m.orig, m.facts }); it != store.end())
+			hit = it->second;
+		else if (auto* g = m.facts == 0 ? global_store(opts) : nullptr)
+			if (const auto it = g->find({ m.orig, global_limit() });
+				it != g->end())
+					hit = store.emplace(std::pair{ m.orig, m.facts },
+						it->second).first->second;
+		if (hit) fast.emplace(std::pair{ m.orig, m.version }, hit);
+		return hit;
 	}
 	void memo_store(const marker& m, tref res) {
 		// `up` has undone whatever the node's own descent pushed, so the
 		// environment is the one `down` saw -- the state the marker's
 		// version names.
 		DBG(assert(m.version == version);)
-		if (!m.rel.independent) {
-			memo.emplace(memo_key{m.orig, m.version}, res);
-			return;
-		}
-		memo.emplace(memo_key{m.orig, keyless}, res);
+		fast.emplace(std::pair{ m.orig, m.version }, res);
+		store.emplace(std::pair{ m.orig, m.facts }, res);
+		if (m.facts != 0) return;
 		// Stored trimmed: a value shared across calls must not carry
 		// the sibling of the position that first produced it.
-		if (auto* g = global_memo(opts))
-			g->emplace(m.orig, tau::trim_right_sibling(res));
-	}
-
-	/// Keeps the candidate keys whose free variables are all `m.orig`'s; a
-	/// suspended or compound key is kept unasked. A key dropped here is
-	/// captured wherever below it could fire.
-	void narrow_relevance(marker& m) {
-		const relevance from = m.rel;
-		DBG(assert(relevant.size() >= from.end);)
-		relevant.resize(from.end); // the rest belongs to finished subtrees
-		const trefs* fv = nullptr;
-		auto keep = [&](tref k) {
-			DBG(assert(keys.contains(k));)
-			if (!keys.find(k)->second.suspended
-				&& !L::is_connective(tau::get(k)[0]))
-			{
-				if (fv == nullptr) fv = &get_free_vars<node>(m.orig);
-				if (!std::ranges::includes(*fv, get_free_vars<node>(k),
-					tau::subtree_less)) return;
-			}
-			relevant.push_back(k);
-		};
-		for (size_t i = from.begin; i < from.end; ++i) keep(relevant[i]);
-		for (size_t i = from.undo_depth; i < undo.size(); ++i)
-			keep(undo[i].key);
-		m.rel = { from.end, relevant.size(), undo.size(),
-			relevant.size() == from.end };
+		if (auto* g = global_store(opts)) g->emplace(
+			std::pair{ m.orig, global_limit() },
+			tau::trim_right_sibling(res));
 	}
 
 	const path_sweep_options opts;
@@ -1003,7 +1189,7 @@ private:
 	/// form could only match a sibling that spelled it out to begin with.
 	/// Re-sweeping for it would traverse the whole join once per rewritten
 	/// binder, which is quadratic on nested quantifiers.
-	bool exposes_new_literal(tref rest, const frame& fr) const {
+	bool exposes_new_literal(tref rest, const frame& fr) {
 		trefs leaves;
 		get_leaves<node>(rest, fr.conj ? L::land : L::lor, leaves);
 		for (tref l : leaves) {
@@ -1027,8 +1213,7 @@ private:
 	tref down(tref n) {
 		DBG(assert(!no_descend);)
 		const tau& t = tau::get(n);
-		marker m{n, plain, false, version, false};
-		if (!markers.empty()) m.rel = markers.back().rel;
+		marker m{ n, plain, false, version, false, gov, gov_ok };
 		if (!t.is(L::top)) return markers.push_back(m), n;
 		if (frame* fr = member_join()) {
 			if (fr->literal_positions.contains(n)) return enter_literal(n, m);
@@ -1042,6 +1227,7 @@ private:
 			{
 				open_scope(it->second);
 				m.scoped = true;
+				m.version = version;
 			}
 		}
 		if (const canon_t k = L::canon(n); const auto v = value_of(k.key))
@@ -1050,18 +1236,21 @@ private:
 		// Never memoised: its result is itself.
 		if (!L::is_connective(c) || (opts.units_opaque && L::is_binder(c)))
 			return finish(m, n);
-		// A link below a dependent node of its own connective takes that
-		// node's keys unchecked: asking every link of a chain for its free
-		// variables is quadratic in the chain.
-		const bool link = !m.rel.independent && !markers.empty()
-			&& tau::get(markers.back().orig).is(c.value.nt);
-		m.rel.independent = false;
-		if (!undo.empty()) if (const tref* hit = memo_find(m))
-			return finish(m, *hit);
-		if (!link) {
-			narrow_relevance(m);
-			if (m.rel.independent) if (const tref* hit = memo_find(m))
-				return finish(m, *hit);
+		// A link of a chain is swept as a part of the chain's node, under
+		// its list: listing every link on its own is quadratic in the chain.
+		if (markers.size() <= sweep_base
+			|| !tau::get(markers.back().orig).is(c.value.nt))
+		{
+			m.list = &list_of(n);
+			m.ok = gov_ok || std::ranges::all_of(ceilings,
+				[&m](const trefs* l) { return subset(*m.list, *l); });
+			// A ceiling refuses some lookups of a node whose list leaves
+			// it, so that node's result is not remembered.
+			m.memo = m.ok;
+			gov = m.list;
+			gov_ok = m.ok;
+			if (m.memo) if (const tref hit = memo_find(m))
+				return finish(m, hit);
 		}
 		if (c.is(L::land)) return open_join(n, m, true);
 		if (opts.tautologies && c.is(L::lor)) return open_join(n, m, false);
@@ -1178,7 +1367,7 @@ private:
 		for (const auto& [key, value] : { std::pair{ l, conj },
 			std::pair{ nl, !conj } })
 		{
-			if (const entry* e = find_active(key)) {
+			if (const entry* e = find_governed(key)) {
 				if (e->value != value) return true;
 				continue;
 			}
@@ -1231,9 +1420,19 @@ private:
 	}
 
 	// ── up ────────────────────────────────────────────────────────────
+	/// The node's own list governs its post-check; its parent's, after.
 	tref up(tref r) {
-		marker m = markers.back();
+		const marker m = markers.back();
 		markers.pop_back();
+		gov = m.list;
+		gov_ok = m.ok;
+		r = leave(m, r);
+		if (markers.empty()) gov = nullptr, gov_ok = true;
+		else gov = markers.back().list, gov_ok = markers.back().ok;
+		return r;
+	}
+
+	tref leave(const marker& m, tref r) {
 		switch (m.kind) {
 		case final_:
 			if (m.scoped) close_scope();
@@ -1242,14 +1441,14 @@ private:
 		case plain: {
 			tref res = post_check(fold_binder(r), m);
 			if (m.scoped) close_scope();
-			else if (tau::get(m.orig).is(L::top)) memo_store(m, res);
+			else if (m.memo) memo_store(m, res);
 			return res;
 		}
 		case binder_: {
 			pop_bound();
 			version = m.version;
 			tref res = post_check(fold_binder(r), m);
-			memo_store(m, res);
+			if (m.memo) memo_store(m, res);
 			return res;
 		}
 		case literal_pos: {
@@ -1277,20 +1476,36 @@ private:
 					tau::subtree_equals), lits.end());
 				tref block = L::join_all(conj, lits, m.orig);
 				res = L::join(conj, block, r);
-				if (exposes_new_literal(r, fr)) res = sweep(res);
+				if (exposes_new_literal(r, fr)) res = resweep(res, m);
 			}
 			res = post_check(res, m);
 			if (m.scoped) close_scope();
-			else memo_store(m, res);
+			else if (m.memo) memo_store(m, res);
 			return res;
 		}
 		}
 		return r;
 	}
 
+	/// @p res, rebuilt from @p m's node, swept again from its top. The
+	/// node's list still governs: when @p res holds a key off it, that list
+	/// becomes a ceiling over every lookup of the second sweep.
+	tref resweep(tref res, const marker& m) {
+		const bool ceiled = !subset(list_of(res), *m.list);
+		if (ceiled) {
+			ceilings.push_back(m.list);
+			gov_ok = false;
+		}
+		res = sweep(res);
+		if (ceiled) ceilings.pop_back();
+		gov = m.list;
+		gov_ok = m.ok;
+		return res;
+	}
+
 	/// A node that became equal to a key in force only after its subtree
 	/// was rewritten still takes the key's value.
-	tref post_check(tref r, const marker& m) const {
+	tref post_check(tref r, const marker& m) {
 		if (r == m.orig) return r;
 		if (const canon_t k = L::canon(r); const auto v = value_of(k.key))
 			return L::constant(*v != k.flipped, r);
@@ -1359,7 +1574,7 @@ template <NodeType node>
 tref syntactic_path_simplification(tref fm) {
 	using tau = tree<node>;
 	// No entry cache: the sweep's cross-call memo answers at the root
-	// (empty key signature) with one lookup, and the passes before it
+	// (no fact in force) with one lookup, and the passes before it
 	// carry their own caches.
 	LOG_TRACE << "syntactic_path_simplification/fm: " << LOG_FM(fm);
 	// One sweep with both kinds of assumption in force along every path: a
@@ -1423,7 +1638,7 @@ tref syntactic_path_simplification_under(tref context, tref fm) {
 
 template <NodeType node>
 tref syntactic_path_simplification_unchanged_negations(tref fm,
-	tref (*compound_neg)(tref), bool backed_terms)
+	tref (*compound_neg)(tref), size_t compound_size_max, bool backed_terms)
 {
 	using tau = tree<node>;
 	// Both kinds of assumption, and `units_opaque` false, so a binder body
@@ -1434,6 +1649,7 @@ tref syntactic_path_simplification_unchanged_negations(tref fm,
 	path_sweep_options opts;
 	opts.tautologies = true;
 	opts.compound_neg = compound_neg;
+	opts.compound_size_max = compound_size_max;
 	opts.backed_terms = backed_terms;
 	if (tau::get(fm).is_term()) {
 		if (tau::get(fm).equals_0() || tau::get(fm).equals_1()) return fm;

@@ -215,6 +215,13 @@ public:
 
 	bool operator==(const modular_word&) const = default;
 
+	/// The width and the value folded into one number, for hashing.
+	uint64_t hash() const {
+		uint64_t h = n_;
+		for (uint64_t w : words()) h = (h ^ w) * 0x100000001b3ull;
+		return h;
+	}
+
 	/// Width first, then the numeric order.
 	std::strong_ordering operator<=>(const modular_word& o) const {
 		if (auto c = n_ <=> o.n_; c != 0) return c;

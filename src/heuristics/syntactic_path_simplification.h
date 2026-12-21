@@ -15,6 +15,8 @@
 #define __IDNI__TAU__SYNTACTIC_PATH_SIMPLIFICATION_H__
 
 #include <algorithm>
+#include <array>
+#include <functional>
 #include <optional>
 #include <unordered_map>
 #include <unordered_set>
@@ -104,6 +106,8 @@ tref syntactic_path_simplification_unsat_on_unchanged_negations(tref fm);
  *
  * @tparam node Tree node type.
  * @param fm Formula or boolean term to simplify.
+ * @param compound_size_max The size limit @p compound_neg applies, which a
+ * result kept across calls is filed under (`path_sweep_options`).
  * @param backed_terms @p fm is in that spec's BDD-backed regime: a RANGE
  * reads an order atom's side as an equation there holds it (`range_source_of`).
  * @return Simplified formula/term, with every negation where it was.
@@ -117,7 +121,8 @@ tref syntactic_path_simplification_unsat_on_unchanged_negations(tref fm);
  */
 template <NodeType node>
 tref syntactic_path_simplification_unchanged_negations(tref fm,
-	tref (*compound_neg)(tref) = nullptr, bool backed_terms = false);
+	tref (*compound_neg)(tref) = nullptr, size_t compound_size_max = 0,
+	bool backed_terms = false);
 
 /**
  * @brief `syntactic_path_simplification` of the formula @p fm with the
@@ -279,6 +284,42 @@ bool range_crosses(size_t type, const order_bound& upper,
  */
 template <NodeType node, typename F>
 std::optional<bool> range_lookup(tref key, bool backed_terms, F&& find);
+
+// ── FACT SETS (anti_prenex.md §10) ───────────────────────────────────────────
+//
+// A pass whose result depends on the facts in force remembers it under the
+// node and the set of the facts that matter to it, named by one number.
+
+/// A map keyed by a node, compared by content, and a number.
+template <NodeType node, typename V>
+using by_node = std::unordered_map<std::pair<tref, size_t>, V,
+	subtree_pair_hash<node, size_t>, subtree_pair_equal<node, size_t>>;
+
+/**
+ * @brief FACT SETS interned by content into one number each. A set is the
+ * set before it with one fact added, starting from the empty set, 0; added in
+ * an order fixed by content, the same facts give the same number wherever
+ * they are met.
+ * @tparam Fact A fact, compared with `==`.
+ * @tparam Hash Its hash.
+ */
+template <typename Fact, typename Hash>
+class fact_sets {
+public:
+	/// The number of the set @p before with @p f added.
+	size_t add(size_t before, const Fact& f) {
+		return ids.try_emplace({ before, f }, ids.size() + 1).first->second;
+	}
+private:
+	struct entry_hash {
+		size_t operator()(const std::pair<size_t, Fact>& e) const {
+			std::uint64_t seed = 0;
+			hash_combine(seed, e.first, Hash{}(e.second));
+			return static_cast<size_t>(seed);
+		}
+	};
+	std::unordered_map<std::pair<size_t, Fact>, size_t, entry_hash> ids;
+};
 
 } // namespace idni::tau_lang
 

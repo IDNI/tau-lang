@@ -1336,4 +1336,76 @@ TEST_CASE("S20c: a pin the shared formula does not mention leaves it alone") {
 		conj(eq(u, land(c, d)), s)), conj(eq(z, land(a, b)), s_z))));
 }
 
+// --- a sweep result per node and the facts that matter to it (§10) -------------
+
+#ifdef TAU_PACK_HAS_BA_BV
+TEST_CASE("S21: a key the shared formula does not hold leaves it one result") {
+	const tref a = parse_wff_or_fail("c:bv[8] < {4}:bv[8]");
+	const tref na = neg(a);
+	const tref s = parse_wff_or_fail("d:bv[8] < {2}:bv[8] "
+		"|| (d:bv[8] < {2}:bv[8] && e:bv[8] < {3}:bv[8])");
+	const tref d2 = parse_wff_or_fail("d:bv[8] < {2}:bv[8]");
+	for (const auto& [l, r] : { std::pair{ a, na }, std::pair{ na, a } }) {
+		const tref got = simp(disj(conj(l, s), conj(r, s)));
+		INFO("got: ", tau::get(got).to_str());
+		CHECK(matches_tree_mod_and_or(got, disj(conj(l, d2), conj(r, d2))));
+	}
+}
+
+TEST_CASE("S21a: a bound on a term of the shared formula gives it another "
+	"result")
+{
+	const tref under = parse_wff_or_fail("c:bv[8] < {3}:bv[8]");
+	const tref beside = parse_wff_or_fail("e:bv[8] < {4}:bv[8]");
+	const tref s = parse_wff_or_fail("c:bv[8] < {5}:bv[8] "
+		"|| d:bv[8] < {2}:bv[8]");
+	const tref want = disj(under, conj(beside, s));
+	for (const tref in : { disj(conj(under, s), conj(beside, s)),
+		disj(conj(beside, s), conj(under, s)) })
+	{
+		const tref got = simp(in);
+		INFO("got: ", tau::get(got).to_str());
+		CHECK(matches_tree_mod_and_or(got, want));
+	}
+}
+
+TEST_CASE("S21b: a key captured by a binder is no fact of its body") {
+	const tref key = parse_wff_or_fail("c:bv[8] < {5}:bv[8]");
+	const tref s = parse_wff_or_fail("c:bv[8] < {5}:bv[8] "
+		"|| d:bv[8] < {2}:bv[8]");
+	const tref c = tau::get(key).find_top(is<node_t, tau::variable>);
+	REQUIRE(c != nullptr);
+	const tref bound = tau::build_wff_ex(c, s, false);
+	for (const tref in : { conj(key, conj(bound, s)),
+		conj(key, conj(s, bound)) })
+	{
+		const tref got = simp(in);
+		INFO("got: ", tau::get(got).to_str());
+		CHECK(matches_tree_mod_and_or(got, conj(key, bound)));
+	}
+}
+
+TEST_CASE("S21c: a compound guard equal to a rebuilt chain is a fact of the "
+	"chain")
+{
+	trefs gs{ parse_wff_or_fail("c:bv[8] < {3}:bv[8]"),
+		parse_wff_or_fail("d:bv[8] < {2}:bv[8]") };
+	// As the sweep rebuilds a junction: its literals sorted, then joined.
+	std::ranges::sort(gs, syntactic_path_simplification_wff_comp<node_t>);
+	const tref g = tau::build_wff_or(gs);
+	const tref ne = neg(parse_wff_or_fail("e:bv[8] < {4}:bv[8]"));
+	const tref f = parse_wff_or_fail("f:bv[8] < {6}:bv[8]");
+	// The chain loses `e < 4` and is rebuilt as `g`, which holds.
+	const tref s = parse_wff_or_fail("c:bv[8] < {3}:bv[8] "
+		"|| d:bv[8] < {2}:bv[8] || e:bv[8] < {4}:bv[8]");
+	const tref under = conj(g, conj(ne, s)), beside = conj(f, conj(ne, s));
+	const tref want = disj(conj(g, ne), conj(f, conj(ne, g)));
+	for (const tref in : { disj(under, beside), disj(beside, under) }) {
+		const tref got = simp(in);
+		INFO("got: ", tau::get(got).to_str());
+		CHECK(matches_tree_mod_and_or(got, want));
+	}
+}
+#endif // TAU_PACK_HAS_BA_BV
+
 }

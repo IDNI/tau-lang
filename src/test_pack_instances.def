@@ -406,7 +406,7 @@ TAU_TEST_PACK_INST(2, tref simplify_using_equality_simplify_equation<test_node_t
 TAU_TEST_PACK_INST(7, tref single_atom_complement<test_node_t>(tref))
 TAU_TEST_PACK_INST(7, tref strict_order_literal<test_node_t>(tref, bool))
 TAU_TEST_PACK_INST(1, tref syntactic_path_simplification<test_node_t>(tref))
-TAU_TEST_PACK_INST(7, tref syntactic_path_simplification_unchanged_negations<test_node_t>(tref, tref (*)(tref), bool))
+TAU_TEST_PACK_INST(7, tref syntactic_path_simplification_unchanged_negations<test_node_t>(tref, tref (*)(tref), size_t, bool))
 TAU_TEST_PACK_INST(5, tref syntactic_path_simplification_under<test_node_t>(tref, tref))
 TAU_TEST_PACK_INST(7, tref tau_type<test_node_t>())
 TAU_TEST_PACK_INST(0, tref to_nnf<test_node_t>(tref))
