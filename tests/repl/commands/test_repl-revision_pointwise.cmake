@@ -136,48 +136,130 @@ add_multiline_repl_test(revision_pointwise-this_after_complement_update_names_no
 	FAIL_REGEX "Updated specification[^\n]*w_ps|:= [^\n]*w_ps|no update|Assertion|Aborted"
 	REQUIRES bv)
 
-# UNVERIFIED (hand derivation, not run; semops/wip, 21 Dec 2026). A complement
-# update is exactly the complement: the input path it breaks the literal on may
-# start with any value.
-#   phi = G(o2 = 0) (and u = i1, o3 = this). Step 0: u = {A}:tau', A =
+# UNVERIFIED (hand derivation, not run; 21 Dec 2026). A complement update is
+# exactly the complement: the input path it breaks the literal on may start
+# with any value.
+#   phi = G(u = i1 && o3 = this) && G(o2 = 0). Step 0: u = {A}:tau', A =
 #   `i1[0] = 0 || o2[0]:bv[1] = 0`, in effect from step 1, so A reads step 1:
 #   a program breaks A on a path exactly when it plays o2[1] = 1 where
-#   i1[1] != 0. A' is realizable (o2[1] = 1 always does it); phi && A' is not
-#   (o2 = 0 at every step), so the revision plays the update with the parts it
-#   does not touch.
-#   Before: the guard read the prediction of i1[1] from the step before the
-#   update, where the hidden stream had no value, as 0: the path had to start
-#   with i1[1] = 0, where A holds, so no program broke it: every candidate was
-#   refuted and no update was performed. Now the first value is a hidden
-#   choice constant, chosen nonzero when the revision is planned.
-#   `this` from step 1 is the kept clauses intersected with the complement as
-#   written, its fixed steps moved to step 1 (A read at step 1, as the update
-#   reads it): `{ i1[1] = 0 || o2[1]:bv[1] = 0 }:tau'`; before, the term was
-#   shown unmoved (o2[0]). No hidden name and no hidden constant is shown.
+#   i1[1] != 0. The compiled update is one clause, `G(guard) -> !A`, the
+#   guard reading i1 on the update's clock and a hidden prediction of it,
+#   the first value <:f> a hidden choice constant chosen when the revision
+#   is planned, nonzero (with 0 the guard asks i1[1] = 0 and !A asks
+#   i1[1] != 0: the environment follows the path and the game is lost).
+#   A' is realizable (o2[1] = 1 does it); phi && A' is not (o2 = 0 at every
+#   step). The update is no conjunction of always and sometimes statements,
+#   so no candidate of the revision operator is built; a candidate revised by
+#   one disjunct of the clause, `!G(guard)` or `!A`, is lost (the
+#   environment follows the predicted path, or plays i1[1] = 0), and so is
+#   any with G(o2 = 0). The last candidate is played: the update whole with
+#   the part it does not touch, G(u = i1 && o3 = this). Its clause is the
+#   update's as prepared (update() finds it there), so the term stands for
+#   it.
+#   Before the update's clauses were read on its own clock, the guard read
+#   the prediction of i1[1] from the step before the update as 0: no
+#   program broke A, every candidate was refuted, and no update was
+#   performed.
+#   `this` from step 1, and the "Updated specification" line, which takes
+#   the same path (spec_as_shown): the kept clauses that read nothing
+#   hidden, intersected with the complement as written, its fixed steps
+#   moved to step 1 (A read at step 1, as the update reads it):
+#   `{ ... }:tau & { i1[1] = 0 || o2[1]:bv[1] = 0 }:tau'`. The values the
+#   run plays at i1[1] and o2[1] go into the clause that reads the hidden
+#   prediction, which still reads it, so the term is shown at steps 1 and
+#   2 alike. No hidden name and no hidden constant is shown.
 add_multiline_repl_test(revision_pointwise-complement_update_breaks_on_any_first_input
 	"Updated specification[^\n]*o2\\[1\\](:bv\\[1\\])? = 0[^\n]*\n.*o3\\[[12]\\] *:= [^\n]*o2\\[1\\](:bv\\[1\\])? = 0"
 	STDIN "run 3 steps G(u[t] = i1[t] && o3[t]:tau = this[t]) && G(o2[t]:bv[1] = 0)\\n{ i1[0] = 0 || o2[0]:bv[1] = 0 }:tau'\\nF\\nF\\nq\\nq\\nq\\n"
-	FAIL_REGEX "no update was performed|Updated specification[^\n]*w_ps|:= [^\n]*w_ps|Assertion|Aborted"
+	FAIL_REGEX "no update was performed|no exact written form|w_ps|Assertion|Aborted"
 	REQUIRES bv)
 
-# UNVERIFIED (hand derivation, not run; semops/wip, 21 Dec 2026). `this` has
-# no exact written form once a later revision fixed the first value of the path
-# a complement predicts; it says so and names no hidden stream.
-#   Step 0: u = {A}:tau' as above (accepted, in effect from step 1, its hidden
-#   first value <:f> chosen nonzero). Step 1: u = {always o5[t]:bv[1] = 1}:tau,
-#   a new output, in effect from step 2: nothing is revised, the running parts
-#   are kept as they run, and they hold the complement's clauses with <:f> at
-#   its chosen value v (a revision reads every constant the run chose at its
-#   value). Those clauses admit the programs that break A on a path starting
-#   with i1[1] = v: the complement of `(i1[1] = v) -> A`, not {A}' (written as
-#   such only for one complemented literal with no universe input; not built),
-#   so `this` at step 2 is an error naming the reason, never the superset {A}'.
-#   (The revision reads the played steps into the kept clauses, i1[1] and
-#   o2[1] among them; if that makes them differ from the running ones, the
-#   reason given is the other one, "a revision combined ...": both start
-#   "a revision".)
+# UNVERIFIED (hand derivation, not run; 21 Dec 2026). After a later revision,
+# `this` never shows a complement update as written while the run plays it
+# with its hidden choice fixed: either the clause is no longer there, or
+# `this` is an error naming the reason. Whether a later revision may fix an
+# earlier hidden choice is not settled; this is the current behaviour (a
+# revision reads every constant the run chose at its value).
+#   phi = G(u = i1 && o1 = 1 && o3 = this), no o2, no o5.
+#   Step 0: u = {G o2 = 0}:tau', in effect from step 1. Compiled: one clause
+#   C = `G(guard) -> F(o2 != 0)` (complemented(G o2 = 0)), the guard over i1
+#   with its first value <:f>. phi shares no output with it, so the
+#   revision plays phi && C, <:f> at a value v the game is won for (any:
+#   o2 != 0 at some step does it). `this` at step 1 and the Updated line:
+#   `{ phi }:tau & { always o2[t]:bv[1] = 0 }:tau'`, with <:f> as a constant
+#   again (with_choices_written; with_played_values leaves it so).
+#   Step 1: u = {G o5 = 1}:tau, in effect from step 2: a new output, nothing
+#   to revise; the candidate is the running specification, as it runs, with
+#   the update. The run's specification holds C with v in it. Then:
+#   - C kept as it runs: it is a clause of the running specification only
+#     with v in it, not as written (its <:f> as a constant): update() records
+#     "a revision after the update fixed the first value ...", and `this` at
+#     step 2 is that error (the clause admits the programs that break
+#     G o2 = 0 on a path starting with i1[1] = v, not {G o2 = 0}'). Were the
+#     clause rewritten as the revision reads the run before it, the reason
+#     is the other one, "a revision combined ..."; both start "a revision".
+#   - C dropped as a goal met (when the normalizer makes it one sometimes
+#     statement, met at step 1 by i1[1] off the predicted path or by
+#     o2[1] != 0): nothing hidden is left, and o3[2] is phi && G o5 = 1,
+#     exact, with no o2 in it.
+# Before, with_played_values put v back into the running specification as
+# written, so the kept C counted as kept whole, and o3[2] showed
+# `{ ... }:tau & { always o2[t]:bv[1] = 0 }:tau'`, a superset; with no
+# error the step went on.
 add_multiline_repl_test(revision_pointwise-this_after_a_fixed_complement_choice_is_an_error
-	"no exact written form: a revision"
-	STDIN "run 3 steps G(u[t] = i1[t] && o3[t]:tau = this[t]) && G(o2[t]:bv[1] = 0)\\n{ i1[0] = 0 || o2[0]:bv[1] = 0 }:tau'\\n{ always o5[t]:bv[1] = 1 }:tau\\nF\\nq\\nq\\nq\\n"
-	FAIL_REGEX "Updated specification[^\n]*w_ps|:= [^\n]*w_ps|Assertion|Aborted"
+	"o3\\[1\\] *:= [^\n]*o2\\[t\\](:bv\\[1\\])? = 0[^\n]*\n.*(no exact written form: a revision|o3\\[2\\] *:= [^\n]*o5\\[t\\](:bv\\[1\\])? = 1)"
+	STDIN "run 4 steps G(u[t] = i1[t] && o1[t]:bv[1] = 1 && o3[t]:tau = this[t])\\n{ always o2[t]:bv[1] = 0 }:tau'\\n{ always o5[t]:bv[1] = 1 }:tau\\nF\\nF\\nq\\nq\\nq\\n"
+	FAIL_REGEX "o3\\[2\\] *:= [^\n]*o2\\[t\\]|w_ps|Assertion|Aborted"
+	REQUIRES bv)
+
+# UNVERIFIED (hand derivation, not run; 21 Dec 2026). A union update: `this`
+# and the "Updated specification" line show the same value, the union as
+# written, never only the operand the run chose.
+#   phi = G(u = i1 && o1 = 1 && o3 = this). Step 0: u = {B}:tau | {A}:tau',
+#   B = G o2 = 0, A = G o4 = 0, in effect from step 1. Compiled: the selector
+#   is a hidden choice constant <:s>, B's clauses read `<:s> = 0`, the
+#   clause of A' (with its first prediction <:f>) `<:s> != 0`. phi shares no
+#   output with it: the revision plays phi with the update, <:s> and <:f> at
+#   the values its game is won for (either operand wins).
+#   The run's specification holds those values; `this` (from step 1) and
+#   the Updated line both read it with the choices as constants again
+#   (with_choices_written) and take the union over <:s> = 0 and 1: with 0,
+#   `{ phi && B }:tau` (and the term as written, B being a subset of it, if
+#   the clause of A' is still there); with 1, `{ phi }:tau & ({B}:tau |
+#   {A}:tau')`. The union is phi & (B | A'), exact, and it holds both
+#   operands as written, A' last: o2 then o4, and the complement mark.
+# Before, with_played_values put the chosen value of <:s> back, so `this`
+# showed only the operand the run chose (phi && B with <:s> = 0, no o4),
+# while the Updated line showed the union: two answers for one
+# specification.
+add_multiline_repl_test(revision_pointwise-this_and_updated_line_show_a_union_update_as_written
+	"Updated specification[^\n]*o2\\[t\\](:bv\\[1\\])? = 0[^\n]*o4\\[t\\](:bv\\[1\\])? = 0[^\n]*'[^\n]*\n.*o3\\[1\\] *:= [^\n]*o2\\[t\\](:bv\\[1\\])? = 0[^\n]*o4\\[t\\](:bv\\[1\\])? = 0[^\n]*'"
+	STDIN "run 3 steps G(u[t] = i1[t] && o1[t]:bv[1] = 1 && o3[t]:tau = this[t])\\n{ always o2[t]:bv[1] = 0 }:tau | { always o4[t]:bv[1] = 0 }:tau'\\nF\\nF\\nq\\nq\\nq\\n"
+	FAIL_REGEX "no exact written form|no update|w_ps|Assertion|Aborted"
+	REQUIRES bv)
+
+# UNVERIFIED (hand derivation, not run; 21 Dec 2026). A term shown as written
+# is shown only while the specification still holds every clause of it:
+# never beside a clause a later revision put in place of one of its own.
+#   phi = G(u = i1 && o1 = 1 && o3 = this). Step 0: u = {G o2 = 0}:tau' &
+#   {G o4 = 0}:tau, in effect from step 1: the clause C of the complement
+#   (reads its hidden streams) and `always o4 = 0` (reads nothing hidden).
+#   phi shares no output with it: the revision plays phi with both. `this`
+#   at step 1: `{ phi && G o4 = 0 }:tau & ({G o2 = 0}:tau' & {G o4 = 0}:tau)`.
+#   Step 1: u = {G o4 = 1}:tau, in effect from step 2: `always o4 = 0` gives
+#   way to `always o4 = 1` (the update holds unconditionally), C is kept as
+#   it runs (or dropped as a goal met, as in the test above).
+#   - C kept: its first prediction is fixed (the reason of the test above),
+#     and `always o4 = 0`, a clause of the term, is no clause of the revised
+#     specification (update(): "a revision changed a statement of a union
+#     or complement value after it took effect ..."): `this` at step 2 is
+#     an error that starts "a revision".
+#   - C dropped: nothing hidden is left, and o3[2] is phi && G o4 = 1.
+# Before, `this` at step 2 was `{ phi && G o4 = 1 }:tau & ({G o2 = 0}:tau' &
+# {G o4 = 0}:tau)`: the term's old `o4 = 0` beside the new `o4 = 1`, 0 for a
+# realizable specification.
+add_multiline_repl_test(revision_pointwise-this_after_a_revised_clause_of_a_term_is_exact_or_an_error
+	"o3\\[1\\] *:= [^\n]*o4\\[t\\](:bv\\[1\\])? = 0[^\n]*\n.*(no exact written form: a revision|o3\\[2\\] *:= [^\n]*o4\\[t\\](:bv\\[1\\])? = 1)"
+	STDIN "run 4 steps G(u[t] = i1[t] && o1[t]:bv[1] = 1 && o3[t]:tau = this[t])\\n{ always o2[t]:bv[1] = 0 }:tau' & { always o4[t]:bv[1] = 0 }:tau\\n{ always o4[t]:bv[1] = 1 }:tau\\nF\\nF\\nq\\nq\\nq\\n"
+	FAIL_REGEX "o3\\[2\\] *:= [^\n]*o4\\[t\\](:bv\\[1\\])? = 0|w_ps|Assertion|Aborted"
 	REQUIRES bv)

@@ -1261,9 +1261,17 @@ private:
 	std::map<std::string, int_t> written_term_steps_;
 	/// By prefix, why a term of written_terms_ no longer stands for the
 	/// clauses that read its hidden streams: a revision combined them
-	/// with other clauses inside one statement, or fixed the first value
-	/// of the path a complement predicts (update()).
+	/// with other clauses inside one statement, fixed the first value
+	/// of the path a complement predicts, or changed a clause of the term
+	/// that reads nothing hidden (update()).
 	std::map<std::string, std::string> written_term_unwritable_;
+	/// By prefix, the clauses of a term of written_terms_ that read no
+	/// hidden stream, as the specification the run first played with the
+	/// term held them (the run's own: those of the specification it
+	/// started with). this_as_written shows the term whole, so each must
+	/// stay a clause of the specification while it reads the term's
+	/// hidden streams; update() checks it at every later revision.
+	std::map<std::string, std::vector<htref>> written_term_clauses_;
 	/// The candidates the run plays with the values of the hidden choices
 	/// of the last revision put in, each with its written form
 	/// (update_plan::played_choices); with_choices_written reads them back.
@@ -1279,7 +1287,29 @@ private:
 	/// @p fm with each candidate of choices_written_ in it as written:
 	/// the hidden choices of the last revision as constants again.
 	tref with_choices_written(tref fm) const;
+	/// this_as_written: the value, or nullptr with @p why set to the
+	/// reason there is no exact written form (nullptr with @p why empty:
+	/// @p fm cannot be packed). The reason names nothing hidden.
+	tref written_form(tref fm, std::string& why) const;
+	/// The text of spec_as_shown(@p fm), or of why it has none: what the
+	/// "Updated specification" line and current_spec() print when @p fm
+	/// reads something hidden.
+	std::string shown_spec_text(tref fm) const;
 public:
+	/// @p fm, a specification the run plays, as `this` shows it and the
+	/// printed specification of a compiled value of type tau: the hidden
+	/// choices of the last revision as constants again
+	/// (with_choices_written), the values the run played at its fixed
+	/// steps (with_played_values), re-wrapped in always, then
+	/// this_as_written. The one path for all of them, so `this` and the
+	/// printed specification agree. nullptr with @p why set when there is
+	/// no exact written form (see written_form).
+	tref spec_as_shown(tref fm, std::string& why) const;
+	/// Whether the running specification, the hidden choices of the last
+	/// revision as constants again, reads a hidden stream or a hidden
+	/// choice constant of a compiled union or complement: then it is
+	/// printed only as current_spec() prints it (spec_as_shown).
+	bool spec_reads_hidden() const;
 	/// @p fm, a specification the run plays (with_choices_written applied
 	/// first), as a value of type tau that names nothing hidden: the set
 	/// of programs it admits, its hidden streams projected away.
@@ -1294,15 +1324,17 @@ public:
 	///   written_terms_ whose hidden streams @p fm reads, as written, its
 	///   fixed steps and time constraints moved to the step it took effect
 	///   at. The clauses that read Tk's hidden streams are its compiled
-	///   clauses (update() checks that every revision kept them), whose
-	///   programs, the hidden outputs projected away, are Tk's: so the
-	///   value is exact.
+	///   clauses, and Tk's clauses that read nothing hidden are still
+	///   clauses of @p fm (update() checks both at every revision): the
+	///   programs of those clauses, the hidden outputs projected away,
+	///   are Tk's, so the value is exact.
 	/// An error, naming the reason, when no exact written form is known:
 	/// a revision combined a term's clauses with others inside one
-	/// statement, or fixed the first value of the path a complement
-	/// predicts (written_term_unwritable_, choices_unwritable_), or a clause
-	/// reads hidden streams of no written term or of two. nullptr when
-	/// @p fm cannot be packed.
+	/// statement, fixed the first value of the path a complement
+	/// predicts or changed a clause of a term (written_term_unwritable_,
+	/// choices_unwritable_), or a clause reads hidden streams of no
+	/// written term or of two. The reason names no hidden stream or
+	/// constant. nullptr when @p fm cannot be packed.
 	result<tref> this_as_written(tref fm) const;
 private:
 
@@ -1660,7 +1692,11 @@ private:
 	/// steps it names. Each uninterpreted constant the run chose is read
 	/// at its value, inside the `{ }` blocks too. The `this` stream quotes
 	/// the running spec so, at every step, whether or not a revision
-	/// substituted them before.
+	/// substituted them before. A hidden choice constant
+	/// (is_hidden_choice_constant_name) stays a constant: its value is
+	/// the program's choice, kept for running only, and never shown or
+	/// compared as part of the specification (with_choices_written,
+	/// this_as_written).
 	tref with_played_values(tref fm) const;
 
 	/// @brief Drop dead and duplicate alternatives (keeping the earliest,

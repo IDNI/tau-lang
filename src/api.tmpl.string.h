@@ -648,7 +648,11 @@ template <NodeType node>
 std::string api<node>::current_spec(const interpreter<node>& i) {
 	// with the values the run played at its fixed steps, as
 	// interpreter::current_spec reports it, and with the types its text
-	// needs to read back (print_read_back_types_scope)
+	// needs to read back (print_read_back_types_scope). One that reads
+	// a hidden stream or a hidden choice of a compiled union or
+	// complement is reported as interpreter::current_spec reports it, as
+	// written: never a hidden name.
+	if (i.spec_reads_hidden()) return i.current_spec();
 	const tref fm = i.with_played_values(i.current_spec_fm());
 	print_read_back_types_scope read_back;
 	return TAU_TO_STR(fm);
