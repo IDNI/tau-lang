@@ -375,6 +375,9 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 
 		// Rewrite G(A && G(B)) → G(A) && G(B) before semantic error check.
 		transformed = unnest_nested_always<node>(transformed);
+		// before the bare conjuncts beside a future operator are scoped
+		if (options.warn_implicit_always)
+			warn_implicit_always_of_input<node>(transformed, r);
 		transformed = scope_bare_clauses<node>(transformed);
 		TAU_TRY(transformed, shift_forward_references<node>(transformed));
 

@@ -598,6 +598,9 @@ struct
 		// earlier `type` statement's name via adt_flatten's registry. The
 		// parser's own resolution of that name is parse.dynamic_ctx's job.
 		const std::vector<htref>* session_type_defs = nullptr;
+		// Warn about the bare conjuncts that scope_bare_clauses scopes in
+		// a specification the input states (warn_implicit_always_of_input).
+		bool warn_implicit_always = false;
 	};
 
 	/** @brief Convert parser @p result to a tree using @p options. */
