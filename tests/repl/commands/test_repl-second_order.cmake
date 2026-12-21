@@ -75,6 +75,8 @@ add_repl_test(second_order-solve_complement
 add_repl_test(second_order-solve_everywhere
 	"solve ex f:bf[2]<sbf> all x, y f(x,y) = x & y'"
 	"f := (x1[ &]*x2'|x2'[ &]*x1)" NO_TRACE)
+add_repl_test(second_order-solve_written_value
+	"solve ex f:bf[1]<sbf> f = {x1'}:sbf" "f := x1'" NO_TRACE)
 add_repl_test(second_order-solve_none
 	"solve ex f:bf[1]<sbf> (f(0) = 1 && (all x f(x) = 0))" "no solution" NO_TRACE)
 
@@ -94,6 +96,9 @@ add_repl_test(second_order-stream
 	"is for the functions of ex and all" NO_FAIL_REGEX NO_TRACE)
 add_repl_test(second_order-element_and_function
 	"sat ex f:bf[1]<sbf> ex x:sbf f = x" "x.* is an element, compared with a function"
+	NO_FAIL_REGEX NO_TRACE)
+add_repl_test(second_order-sbf_applied
+	"sat ex f:sbf f(0) = 1" "f:sbf has any number of letters and cannot be applied"
 	NO_FAIL_REGEX NO_TRACE)
 # an undefined call is no function to solve for
 add_repl_test(second_order-solve_undefined_call

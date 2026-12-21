@@ -37,6 +37,9 @@
  * In `solve ex f phi` the functions bound at the front are what is asked for:
  * they stay free, and solve prints one value for each.
  *
+ * A variable of type sbf without a number of arguments keeps its meaning, an
+ * element of that algebra, and cannot be applied.
+ *
  * A quantifier over functions around a temporal operator, function streams
  * and functions passed to definitions are refused.
  */
