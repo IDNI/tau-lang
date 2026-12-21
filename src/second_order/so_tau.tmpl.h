@@ -66,6 +66,10 @@ struct tree_constants : constants {
 		if (tau::get(w).equals_F()) return false;
 		return pack_decide_ground<node>(type, w);
 	}
+	cid at_letters(cid a, const std::vector<bool>& bits) override {
+		tref c = pack_constant_at_letters<node>(type, table[a], bits);
+		return c ? add(c) : a;
+	}
 	bool atomless() override { return pack_type_is_atomless<node>(type); }
 	unsigned bits() override {
 		return static_cast<unsigned>(pack_modular_width<node>(type)); }
@@ -128,6 +132,7 @@ struct translation {
 		auto h = heads.find(v);
 		const vid x = h == heads.end() ? g.new_var(name)
 			: g.new_fn(name, h->second.arity, h->second.apply == apply_sbf);
+		if (h != heads.end()) g.vars[x].letters = h->second.apply == apply_letters;
 		ids.emplace(v, x);
 		variables[x] = v;
 		return x;
@@ -463,6 +468,13 @@ tref is_bit(tref c) {
 		tau::build_bf_eq_0(tau::build_bf_neg(z)));
 }
 
+/// Where an applied variable of type sbf cannot be handled.
+inline constexpr const char* letters_message = "a variable of type sbf is "
+	"applied to arguments in a formula with free variables, streams or terms "
+	"that cannot be split by its letters x1, x2, .... Write its number of "
+	"arguments: f:sbf[n] for values 0 and 1 at the arguments 0 and 1, "
+	"f:bf[n]<sbf> for any values";
+
 /// The work units one sentence may take (so_cegar.h).
 inline constexpr uint64_t decision_budget = 20000000;
 
@@ -529,7 +541,18 @@ result<tref> eliminate_in(tref n, size_t& names) {
 		}
 		translation<node> tr(type, names);
 		tr.read_heads(n);
-		const fid phi = tr.formula(n);
+		fid phi = tr.formula(n);
+		if (std::ranges::any_of(tr.g.vars,
+			[](const var_info& v) { return v.letters; }))
+		{
+			auto spread = get_free_vars<node>(n).empty()
+				? letter_spread(tr.g).run(phi) : std::nullopt;
+			if (!spread) {
+				r.error(code::unsupported_operation, letters_message);
+				return r;
+			}
+			phi = *spread;
+		}
 		elimination_options o;
 #ifdef TAU_SECOND_ORDER_HAS_SOLVER
 		// a sentence over a finite algebra all of whose constants are read
@@ -576,12 +599,21 @@ result<tref> eliminate_functions(tref phi) {
 		}
 		return false;
 	};
+	// an applied variable of type sbf is read in a closed formula: the
+	// outermost quantifier that closes it, not the one that binds it
+	auto closes_letters = [](tref n) {
+		return is_child_quantifier<node>(n)
+			&& tau::get(n).find_top([](tref x) {
+				return is_application<node>(x)
+					&& tau::get(x)[0].get_string() == apply_letters; })
+			&& get_free_vars<node>(n).empty();
+	};
 	std::function<tref(tref)> rec = [&](tref n) -> tref {
 		const auto& t = tau::get(n);
 		if (r.has_error() || t.is(tau::bf) || !t.has_child()) return n;
 		if (auto it = memo.find(n); it != memo.end()) return it->second;
 		tref out = n;
-		if (t.is(tau::wff) && binds_function(n)) {
+		if (t.is(tau::wff) && (closes_letters(n) || binds_function(n))) {
 			auto e = detail::eliminate_in<node>(n, names);
 			if (e.has_value()) out = e.value();
 			r.merge(std::move(e));
@@ -612,6 +644,10 @@ result<asked_functions<node>> open_functions(tref phi) {
 		const size_t k = call_arguments<node>(a).size() - 1;
 		if (k > detail::max_written_arity) {
 			r.error(code::invalid_argument, detail::arity_message(k));
+			return r;
+		}
+		if (tau::get(a)[0].get_string() == apply_letters) {
+			r.error(code::unsupported_operation, detail::letters_message);
 			return r;
 		}
 		typename asked_functions<node>::one f{ v,

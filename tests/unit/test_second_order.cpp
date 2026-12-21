@@ -19,6 +19,7 @@
 #endif
 
 #include "second_order/so_eliminate.h"
+#include "second_order/so_letters.h"
 #include "second_order_oracle.h"
 
 using namespace second_order_test;
@@ -497,6 +498,115 @@ TEST_SUITE("second order") {
 			CHECK(x.eval(r) == (w == 1 ? k.one : k.two));
 			CHECK_FALSE(x.gave_up);
 		}
+	}
+	TEST_CASE("an sbf applied by its letters") {
+		// B = A (x) 2^(2^L): the sentence over B, functions without letters
+		// x1 .. xk by enumeration, against the one over A it is split into,
+		// before and after its functions are eliminated
+		size_t same = 0, truths = 0, skipped = 0;
+		for (size_t i = 0; i < 900 * rounds(); ++i) {
+			const unsigned L = i % 5 > 2 ? 2 : 1;
+			const unsigned a = i % 5 == 2 ? 2 : 1; // atoms of A
+			mask_constants c(a << L);
+			c.letters = L;
+			ir g(c);
+			generator r(g, c.full, 20 + static_cast<uint32_t>(i) * 7919u);
+			for (unsigned l = 1; l <= L; ++l) r.often.push_back(c.letter(l));
+			// with two letters mostly two functions, one of which keeps x2
+			std::vector<vid> fs{ g.new_fn("f", L == 2 && r.chance(75) ? 2 : 1) };
+			g.vars[fs[0]].letters = true;
+			if (r.chance(L == 2 ? 85 : 35)) {
+				fs.push_back(g.new_fn("h", 1, r.chance(L == 2 ? 20 : 50)));
+				g.vars[fs[1]].letters = !g.vars[fs[1]].bool_coeffs && r.chance(60);
+			}
+			const vid x = r.element();
+			fid phi = r.formula({ x }, fs, 1, c.w == 2 ? 2 : 1);
+			// a value that is a constant, which may hold a letter
+			if (r.chance(50)) {
+				const vid f = r.pick(fs);
+				std::vector<tid> at;
+				for (unsigned j = 0; j < g.vars[f].arity; ++j)
+					at.push_back(r.chance(50) ? g.zero() : g.one());
+				phi = g.conj(phi, g.eq(g.app(f, at), r.constant()));
+			}
+			// the order of x and of the functions matters here
+			std::vector<vid> order = fs;
+			order.insert(order.begin() + r.roll(0, static_cast<int>(fs.size())), x);
+			for (size_t j = order.size(); j-- > 0; )
+				phi = r.chance(50) ? g.all({ order[j] }, phi) : g.ex({ order[j] }, phi);
+			letter_spread s(g);
+			s.may_keep = false;
+			auto split = s.run(phi);
+			REQUIRE(split);
+			if (!s.split) continue; // no such function was left in it
+			const unsigned w = c.w >> s.split;
+			oracle whole(g, c.w, 3000000), part(g, w, 3000000), end(g, w, 3000000);
+			whole.with_letters = &c;
+			whole.env.resize(g.vars.size());
+			part.env.resize(g.vars.size());
+			const bool t = whole.eval(phi), p = part.eval(*split);
+			eliminator e(g);
+			const fid done = e.eliminate_all(*split);
+			end.env.resize(g.vars.size());
+			const bool q = end.eval(done);
+			if (whole.gave_up || (part.gave_up && end.gave_up)) { ++skipped; continue; }
+			INFO("case ", i, " L=", L, " a=", a, ": ", g.str(phi), " into ", g.str(*split));
+			if (!part.gave_up) REQUIRE(p == t);
+			if (!end.gave_up) REQUIRE(q == t);
+			++same;
+			truths += t;
+		}
+		std::cout << "letters: same " << same << ", skipped " << skipped
+			<< ", true " << truths << "\n";
+		CHECK(same * 10 > 900 * rounds() * 5);
+		CHECK(truths * 10 > same);
+		CHECK(truths * 10 < same * 9);
+	}
+	TEST_CASE("an sbf applied by its letters, where it may range over all sbfs") {
+		// one atom has one answer in every algebra, so the case that is
+		// proved for atomless ones shows here: no constant holds a letter,
+		// and the functions of type sbf are bound first
+		size_t kept = 0, split = 0, truths = 0;
+		for (size_t i = 0; i < 600 * rounds(); ++i) {
+			mask_constants c(2, false, true);
+			c.letters = 1;
+			ir g(c);
+			generator r(g, 0, 21 + static_cast<uint32_t>(i) * 7919u);
+			const vid f = g.new_fn("f", 1), h = g.new_fn("h", 1);
+			g.vars[f].letters = true;
+			g.vars[h].letters = r.chance(50);
+			std::vector<vid> xs{ r.element(), r.element() };
+			const tid t = r.term(xs, { f, h }, 2);
+			std::vector<vid> order{ f, h, xs[0], xs[1] };
+			// h bound below an element: then its letters matter
+			if (r.chance(60)) std::swap(order[1], order[2]);
+			const bool eq = r.chance(60);
+			fid phi = eq ? g.eq0(t) : g.ne0(t);
+			for (size_t j = order.size(); j-- > 0; )
+				phi = r.chance(55) == eq ? g.all({ order[j] }, phi)
+					: g.ex({ order[j] }, phi);
+			oracle before(g, 2, 3000000);
+			before.with_letters = &c;
+			before.env.resize(g.vars.size());
+			const bool t0 = before.eval(phi);
+			letter_spread s(g);
+			auto out = s.run(phi);
+			REQUIRE(out);
+			const unsigned w = c.w >> s.split;
+			oracle after(g, w, 3000000);
+			after.env.resize(g.vars.size());
+			const bool t1 = after.eval(*out);
+			if (before.gave_up || after.gave_up) continue;
+			INFO("case ", i, ", split by ", s.split, ": ", g.str(phi));
+			REQUIRE(t0 == t1);
+			++(s.split ? split : kept);
+			truths += t0;
+		}
+		std::cout << "letters: kept " << kept << ", split " << split
+			<< ", true " << truths << "\n";
+		CHECK(kept * 10 > 600 * rounds() * 3);
+		CHECK(split * 20 > 600 * rounds());
+		CHECK(truths * 10 > kept + split);
 	}
 	TEST_CASE("values are named after all openings") {
 		// ex f all v all a. v' a f(a,v) | v a' f(v,a)' = 0 asks f(1,0) to be 0

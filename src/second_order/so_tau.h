@@ -29,6 +29,7 @@
 #define __IDNI__TAU__SECOND_ORDER__SO_TAU_H__
 
 #include "so_eliminate.h"
+#include "so_letters.h"
 #include "so_link.h"
 
 namespace idni::tau_lang::second_order {

@@ -109,6 +109,30 @@ add_repl_test(second_order-sbf_coefficients
 	"sat ex f:sbf[1] (f(0) != 0 && f(0) != 1)" ": F" NO_TRACE)
 add_repl_test(second_order-bf_coefficients
 	"sat ex f:bf[1]<sbf> (f(0) != 0 && f(0) != 1)" ": T" NO_TRACE)
+# an sbf without a number of arguments has letters of its own: applied to k
+# arguments, its letters x1 .. xk are replaced and the others stay
+add_repl_test(second_order-sbf_applied
+	"sat ex f:sbf (f(0) = 1 && f(1) = 0)" ": T" NO_TRACE)
+add_repl_test(second_order-sbf_keeps_other_letters
+	"sat ex f:sbf (f(0) | f(1)) = {x2}:sbf" ": T" NO_TRACE)
+add_repl_test(second_order-sbf_loses_its_argument
+	"sat ex f:sbf f(0) = {x1}:sbf" ": F" NO_TRACE)
+add_repl_test(second_order-bf_may_hold_any_letter
+	"sat ex f:bf[1]<sbf> f(0) = {x1}:sbf" ": T" NO_TRACE)
+add_repl_test(second_order-sbf_with_n_holds_no_letter
+	"sat ex f:sbf[1] (f(0) | f(1)) = {x2}:sbf" ": F" NO_TRACE)
+add_repl_test(second_order-sbf_applied_and_element
+	"valid all f:sbf (f = {x1 x2}:sbf -> (f(1) = {x2}:sbf && f(0) = 0))" ": T"
+	NO_TRACE)
+add_repl_test(second_order-sbf_below_an_element
+	"sat all x:sbf ex f:sbf f(0) = x" ": F" NO_TRACE)
+add_repl_test(second_order-sbf_two_arities
+	"sat ex f:sbf (f(0) = 0 && f(0,1) = 0)"
+	"f is applied to 1 and to 2 arguments|f is applied to 2 and to 1 arguments"
+	NO_FAIL_REGEX NO_TRACE)
+add_repl_test(second_order-sbf_free_variable
+	"n ex f:sbf f(0) = a" "a variable of type sbf is applied to arguments in a formula with free variables"
+	NO_FAIL_REGEX NO_TRACE)
 # the letters x1, x2 of a written value are its arguments
 add_repl_test(second_order-letters
 	"valid all f:sbf[2] (f = {x1 x2'}:sbf -> (all x, y f(x,y) = x & y'))"
@@ -151,9 +175,6 @@ add_repl_test(second_order-stream
 	"is for the functions of ex and all" NO_FAIL_REGEX NO_TRACE)
 add_repl_test(second_order-element_and_function
 	"sat ex f:bf[1]<sbf> ex x:sbf f = x" "x.* is an element, compared with a function"
-	NO_FAIL_REGEX NO_TRACE)
-add_repl_test(second_order-sbf_applied
-	"sat ex f:sbf f(0) = 1" "f:sbf has any number of letters and cannot be applied"
 	NO_FAIL_REGEX NO_TRACE)
 # an undefined call is no function to solve for
 add_repl_test(second_order-solve_undefined_call
