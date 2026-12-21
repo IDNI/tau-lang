@@ -387,6 +387,26 @@ bool atom_has_any_input(tref atom);
 template <NodeType node>
 bool has_program_set_stream(tref fm);
 
+/// The answer of the direct fixpoint route (fixpoint_route.h): not taken,
+/// or the verdict.
+enum class fixpoint_verdict { not_taken, realizable, unrealizable };
+
+/**
+ * @brief The realizability of @p fm by the direct fixpoint route
+ * (fixpoint_route.h), or `not_taken` when the route does not take it: a
+ * formula of no shape of the route, one asked from a later step than 0, one
+ * whose statement read at the steps that repeat reads a fixed position, one
+ * that reads a stream that is neither an input nor an output, and a game the
+ * data game leaves undecided. Each goes to the LTL(ABA) pipeline as before.
+ * @tparam node Tree node type.
+ * @param fm The formula, as written.
+ * @param start_time The step the formula is asked from.
+ * @return The verdict, `not_taken`, or the error of the game.
+ */
+template <NodeType node>
+result<fixpoint_verdict> fixpoint_route_realizable(tref fm,
+	int_t start_time);
+
 /**
  * @brief The values of the uninterpreted constants of @p fm for which the
  * system wins the game of @p fm: a formula over the constants alone.

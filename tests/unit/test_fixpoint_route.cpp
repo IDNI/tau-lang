@@ -8,6 +8,8 @@
 #include "fixpoint_route.h"
 
 using namespace idni::tau_lang;
+using K = fixpoint_part_kind;
+using R = fixpoint_part_role;
 
 namespace {
 
@@ -28,24 +30,24 @@ TEST_SUITE("fixpoint route: shapes taken") {
 			" && (always sometimes o3[t] = 1).");
 		REQUIRE(s.has_value());
 		CHECK(!s->implication);
-		CHECK(s->guarantee_always.size() == 1);
-		CHECK(s->guarantee_sometimes.size() == 1);
-		CHECK(s->guarantee_recurring.size() == 1);
-		CHECK(s->hard_always.empty());
+		CHECK(s->count(K::always, R::guarantee) == 1);
+		CHECK(s->count(K::sometimes, R::guarantee) == 1);
+		CHECK(s->count(K::recurring, R::guarantee) == 1);
+		CHECK(s->count(K::always, R::hard) == 0);
 	}
 
 	TEST_CASE("the spellings G, F and parentheses") {
 		auto s = shape_of("(G (o1[t] = 0)) && (G (F (o1[t] = 1))).");
 		REQUIRE(s.has_value());
-		CHECK(s->guarantee_always.size() == 1);
-		CHECK(s->guarantee_recurring.size() == 1);
+		CHECK(s->count(K::always, R::guarantee) == 1);
+		CHECK(s->count(K::recurring, R::guarantee) == 1);
 	}
 
 	TEST_CASE("fixed conjuncts") {
 		auto s = shape_of("(always o1[t] = o1[0]) && o1[0] = 1.");
 		REQUIRE(s.has_value());
-		CHECK(s->guarantee_always.size() == 1);
-		CHECK(s->guarantee_fixed.size() == 1);
+		CHECK(s->count(K::always, R::guarantee) == 1);
+		CHECK(s->count(K::fixed, R::guarantee) == 1);
 	}
 
 	TEST_CASE("a formula over fixed positions alone") {
@@ -59,12 +61,12 @@ TEST_SUITE("fixpoint route: shapes taken") {
 			" && (always (i2[t] = 1 -> o1[t] = 0))).");
 		REQUIRE(s.has_value());
 		CHECK(s->implication);
-		CHECK(s->assume_recurring.size() == 1);
-		CHECK(s->assume_always.size() == 1);
-		CHECK(s->assume_fixed.size() == 1);
-		CHECK(s->guarantee_recurring.size() == 1);
-		CHECK(s->guarantee_sometimes.size() == 1);
-		CHECK(s->guarantee_always.size() == 1);
+		CHECK(s->count(K::recurring, R::assumption) == 1);
+		CHECK(s->count(K::always, R::assumption) == 1);
+		CHECK(s->count(K::fixed, R::assumption) == 1);
+		CHECK(s->count(K::recurring, R::guarantee) == 1);
+		CHECK(s->count(K::sometimes, R::guarantee) == 1);
+		CHECK(s->count(K::always, R::guarantee) == 1);
 	}
 
 	TEST_CASE("always statements and fixed conjuncts beside the implication")
@@ -74,9 +76,9 @@ TEST_SUITE("fixpoint route: shapes taken") {
 			" -> (always sometimes o1[t] = 1)).");
 		REQUIRE(s.has_value());
 		CHECK(s->implication);
-		CHECK(s->hard_always.size() == 1);
-		CHECK(s->hard_fixed.size() == 1);
-		CHECK(s->guarantee_recurring.size() == 1);
+		CHECK(s->count(K::always, R::hard) == 1);
+		CHECK(s->count(K::fixed, R::hard) == 1);
+		CHECK(s->count(K::recurring, R::guarantee) == 1);
 	}
 
 	TEST_CASE("an F assumption") {

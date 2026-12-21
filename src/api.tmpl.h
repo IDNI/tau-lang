@@ -2929,6 +2929,17 @@ result<bool> api<node>::decide_realizable(tref fm) {
 			if (auto fast = ba_fast_path_sat<node>(fm); fast.has_value()) {
 				return checked(by_satisfiability(fast.value()));
 			}
+		// The direct fixpoint route reads the formula as written, before
+		// normalization changes its shape.
+		{
+			auto fv = r.merge_take(fixpoint_route_realizable<node>(
+				inputs_before_start_as_outputs<node>(
+					flatten_always_conjuncts<node>(fm)), 0));
+			if (!fv) return r;
+			if (*fv != fixpoint_verdict::not_taken)
+				return checked(result<bool>(
+					*fv == fixpoint_verdict::realizable));
+		}
 		// LT-7: the synthesis backend reports "no verdict" as a result<T>
 		// error, not an UNREALIZABLE answer; is_ltl_aba_realizable propagates
 		// it through r below, same as any other error.
@@ -3505,6 +3516,17 @@ result<bool> api<node>::sat_prepared(tref fm) {
 		// whole-query BA fast path; falls through when undecided.
 		if (auto fast = ba_fast_path_sat<node>(fm); fast.has_value()) {
 			return r.with_assert_check_value(fast.value());
+		}
+		// The direct fixpoint route reads the formula as written, before
+		// normalization changes its shape (as is_tau_formula_sat reads it).
+		{
+			auto fv = r.merge_take(fixpoint_route_realizable<node>(
+				inputs_before_start_as_outputs<node>(
+					flatten_always_conjuncts<node>(fm)), 0));
+			if (!fv) return r;
+			if (*fv != fixpoint_verdict::not_taken)
+				return r.with_assert_check_value(
+					*fv == fixpoint_verdict::realizable);
 		}
 		// A normalization failure is an error without a verdict, as in
 		// realizability_target_of().
