@@ -5574,7 +5574,13 @@ step by step: after the conjunction of the running part with the update (played 
 won, a program of the revision), it plays the revision as one formula, the revision operator
 `always (u && ((ex [outputs] b && u) -> b))` with the goals of `update` (first with the running
 goals), `b` and `u` the `always` bodies of the revised part and of the update; only when that game
-is refuted does the update alone follow, with a warning that the revision is unrealizable. After
+is refuted does the update alone follow, with a warning that the revision is unrealizable. The
+operator is built for every clause of `update` the revision is made by, the later ones the game
+reaches when it refutes every candidate of the earlier ones included, whenever both `always` bodies
+are step formulas (no temporal operator inside them). The guards of a revision played step by step
+(see the revision details above) are no candidates here: decided as a whole, "the update where the
+running part has a solution" is the update alone, or one the inputs must keep, and played before
+the operator it would drop the running part at every step. After
 `G(o2[t]:bv[1] = 1)` and an update `always ((i3[t]:bv[1] = 1 -> o2[t]:bv[1] = 0) && o6[t]:bv[1] = 1)`
 on a run of the data game, `o2` is 1 at every step with `i3 = 0`.
 For LTL revisions the game tries a weaker alternative only after refuting

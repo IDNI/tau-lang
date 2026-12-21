@@ -37,7 +37,24 @@ add_multiline_repl_test(revision_pointwise-data_game_keeps_phi_where_compatible
 	FAIL_REGEX "o2\\[3\\] *:= (\\{ )?0|Error|Assertion|Aborted"
 	REQUIRES bv)
 
-# rD2: an update that shares no output with the running part keeps that
+# UNVERIFIED (hand derivation, not run; 21 Dec 2026). The same run as r9, with
+# an update of two clauses, the first one no program realizes:
+#   psi = always (i3 = 0 && o6 = 1) || always ((i3 = 1 -> o2 = 0) && o7 = 1).
+# The first clause asks i3 = 0 of the inputs: no program realizes it, and
+# the revision is by the second one, psi2 (the revision skips the first, or
+# the game refutes each of its candidates and revises by the next clause).
+# The operator by psi2 is a candidate either way: chi = psi2 && (i3 = 0 ->
+# o2 = 1), step 3, i3 = 0: o2 = 1; step 4, i3 = 1: o2 = 0.
+# Before, a revision by a later clause gave the conjunction and the guard
+# "psi2 where o2 = 1 solves" (psi2 alone as a whole) and no operator: the
+# game played psi2 alone at every step, o2[3] = 0.
+add_multiline_repl_test(revision_pointwise-data_game_operator_by_a_later_clause
+	"Execution step: 3\n.*o2\\[3\\] *:= (\\{ )?1( \\})?\n.*Execution step: 4\n.*o2\\[4\\] *:= (\\{ )?0( \\})?\n"
+	STDIN "run 5 steps G(u[t] = i1[t]) && G(o2[t]:bv[1] = 1) && G(o4[t]:bv[1] = i3[t]:bv[1])\\nalways o5[t]:bv[1] = i3[t-1]:bv[1]\\n1\\nF\\n0\\nalways (i3[t]:bv[1] = 0 && o6[t]:bv[1] = 1) || always ((i3[t]:bv[1] = 1 -> o2[t]:bv[1] = 0) && o7[t]:bv[1] = 1)\\n0\\nF\\n0\\nF\\n1\\nq\\nq\\nq\\n"
+	FAIL_REGEX "o2\\[3\\] *:= (\\{ )?0|Error|Assertion|Aborted"
+	REQUIRES bv)
+
+# rD2:an update that shares no output with the running part keeps that
 # part as it runs, and the operator keeps phi at every step (psi says
 # nothing of o1): o1[t] != o1[t-1] holds at the first step after the
 # revision as well, reading the value played at the revision step.

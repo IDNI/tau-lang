@@ -2001,12 +2001,19 @@ private:
 	/// revision ask its always statements from there (is_tau_formula_sat),
 	/// as the restart of the revised specification does (README "Pointwise
 	/// revision details").
+	/// @param step_guards True for a list a run plays step by step, its
+	/// first alternative that solves at each step: the guards "the update
+	/// where an alternative solves" go in, so the list is the revision operator
+	/// at every step. False for a caller that decides each alternative as
+	/// a whole (the data game): a guard is no program of the revision
+	/// there, and the caller builds the operator as one formula itself.
 	/// @return The revised ordered alternatives, or a value of
 	/// `std::nullopt` when no update clause yields a satisfiable
 	/// revision; the report carries the probes tried along the way.
 	result<std::optional<htrefs>> pointwise_revision(const htrefs& alts,
 		tref update, const int_t start_time, bool check_goals = true,
-		tref* revised_clause = nullptr, const int_t aw_warm_up = 0);
+		tref* revised_clause = nullptr, const int_t aw_warm_up = 0,
+		bool step_guards = true);
 
 	/// @brief Return those variables in @p vars that still occur, after
 	/// substituting `memory` and simplifying, in a continuation at some time

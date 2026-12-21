@@ -10371,7 +10371,8 @@ result<typename interpreter<node>::update_plan>
 		? result<std::optional<htrefs>>{}.with_value(
 			htrefs{ tree<node>::geth(shifted_update) })
 		: pointwise_revision(htrefs{ tree<node>::geth(revised_part) },
-			shifted_update, time_point, false, &revised_clause);
+			shifted_update, time_point, false, &revised_clause, 0,
+			false);
 	if ((!revision_r.has_value() || revision_r.has_error())
 		&& !report_refutes(revision_r.report()))
 	{
@@ -10556,13 +10557,24 @@ result<typename interpreter<node>::update_plan>
 	// clause, each the conjunction of its always statements, lookbacks
 	// included (they read the values played); the goals are the update's,
 	// first with the running ones, then without them (as for the other
-	// candidates). Built when both are conjunctions of always and
-	// sometimes statements; any other form is revised by the temporal
-	// procedure (pointwise_revision), whose result is the candidate.
-	if (revised && !nothing_to_revise && revised_clause) {
+	// candidates). Built for every update clause a revision is made by
+	// (the first one below, a later one in revise_next) when both are
+	// conjunctions of always and sometimes statements whose always bodies
+	// are step formulas; any other form is revised by the temporal
+	// procedure (pointwise_revision), whose result is the candidate. The
+	// revision gives no guard here (pointwise_revision, step_guards): "the
+	// update where the running part solves", decided as a whole, is the
+	// update alone or one the inputs must keep, never a revision played
+	// before the operator.
+	auto operator_candidates = [&](tref clause)
+		-> result<std::vector<candidate>>
+	{
+		result<std::vector<candidate>> r;
+		std::vector<candidate> chis;
 		trefs p_alws, p_sts, u_alws, u_sts;
-		const bool of_statements = statements(revised_part, p_alws, p_sts)
-			&& statements(revised_clause, u_alws, u_sts)
+		const bool of_statements = clause
+			&& statements(revised_part, p_alws, p_sts)
+			&& statements(clause, u_alws, u_sts)
 			&& !p_alws.empty() && !u_alws.empty()
 			&& [&] {
 				size_t k = 0;
@@ -10570,64 +10582,90 @@ result<typename interpreter<node>::update_plan>
 					: expression_paths<node>(revised_part))
 						if (++k > 1) return false;
 				return true; }();
-		if (of_statements) {
-			trefs pb, ub;
-			for (tref a : p_alws) pb.push_back(tau::trim2(a));
-			for (tref a : u_alws) ub.push_back(tau::trim2(a));
-			auto chi_r = semantic_revise_atoms<node>(
-				build_wff_and<node>(pb), build_wff_and<node>(ub));
-			tref chi_body = nullptr;
-			if (chi_r.has_value()) {
-				auto body_r = normalize_non_temp<node>(chi_r.value());
-				if (body_r.has_value()) chi_body = body_r.value();
-				r.append(std::move(body_r).report());
-			}
-			r.append(std::move(chi_r).report());
-			if (!chi_body) {
-				fold_failures();
-				demote_errors_with_code(r.report(), code::unsat);
-				if (r.has_error()) return r;
-				return r.with_error(code::solver_error,
-					"the revision of the running specification by the "
-					"update could not be built",
-					{{label::value, truncate_for_message(
-						hidden_free_text<node>(revised_clause))}});
-			}
-			// the update's goals, and the running goals the update does
-			// not issue itself
-			trefs running_goals;
-			for (tref st : p_sts)
-				if (std::ranges::find(u_sts, st) == u_sts.end())
-					running_goals.push_back(st);
-			tref with_update_goals = build_wff_and<node>(
-				build_wff_always<node>(chi_body),
-				build_wff_and<node>(u_sts));
-			std::vector<candidate> chis;
-			if (!tau::get(chi_body).equals_F()) {
-				if (!running_goals.empty()) {
-					tref all = with_kept(build_wff_and<node>(
-						with_update_goals,
-						build_wff_and<node>(running_goals)));
-					if (seen.insert(all).second)
-						chis.push_back({ all, nullptr, false, {}, {},
-							true });
-				}
-				tref own = with_kept(with_update_goals);
-				if (seen.insert(own).second)
-					chis.push_back({ own, nullptr, false, {}, {}, true });
-			}
-			const tref alone = with_kept(revised_clause);
-			auto at = std::ranges::find_if(candidates,
-				[&](const candidate& c) {
-					return c.last_resort || c.fm == alone
-						|| c.keeps_goals == alone; });
-			for (const candidate& c : chis)
-				LOG_DEBUG << "The revision as one formula: "
-					<< LOG_FM(c.fm);
-			candidates.insert(at, chis.begin(), chis.end());
-		} else LOG_DEBUG << "The running part or the update clause is no "
-			"conjunction of always and sometimes statements: the "
-			"revision is the temporal procedure's";
+		if (!of_statements) {
+			LOG_DEBUG << "The running part or the update clause is no "
+				"conjunction of always and sometimes statements: the "
+				"revision is the temporal procedure's";
+			return r.with_value(std::move(chis));
+		}
+		trefs pb, ub;
+		for (tref a : p_alws) pb.push_back(tau::trim2(a));
+		for (tref a : u_alws) ub.push_back(tau::trim2(a));
+		// the operator binds the outputs of one step: a body that
+		// nests a temporal operator reads other steps through it
+		if (std::ranges::any_of(pb, goal_body_nests_temporal<node>)
+			|| std::ranges::any_of(ub, goal_body_nests_temporal<node>))
+		{
+			LOG_DEBUG << "An always body nests a temporal operator: the "
+				"revision is the temporal procedure's";
+			return r.with_value(std::move(chis));
+		}
+		auto chi_r = semantic_revise_atoms<node>(
+			build_wff_and<node>(pb), build_wff_and<node>(ub));
+		tref chi_body = nullptr;
+		if (chi_r.has_value()) {
+			auto body_r = normalize_non_temp<node>(chi_r.value());
+			if (body_r.has_value()) chi_body = body_r.value();
+			r.append(std::move(body_r).report());
+		}
+		r.append(std::move(chi_r).report());
+		if (!chi_body) {
+			demote_errors_with_code(r.report(), code::unsat);
+			if (r.has_error()) return r;
+			return r.with_error(code::solver_error,
+				"the revision of the running specification by the "
+				"update could not be built",
+				{{label::value, truncate_for_message(
+					hidden_free_text<node>(clause))}});
+		}
+		if (tau::get(chi_body).equals_F())
+			return r.with_value(std::move(chis));
+		// the update's goals, and the running goals the update does
+		// not issue itself
+		trefs running_goals;
+		for (tref st : p_sts)
+			if (std::ranges::find(u_sts, st) == u_sts.end())
+				running_goals.push_back(st);
+		tref with_update_goals = build_wff_and<node>(
+			build_wff_always<node>(chi_body),
+			build_wff_and<node>(u_sts));
+		if (!running_goals.empty()) {
+			tref all = with_kept(build_wff_and<node>(with_update_goals,
+				build_wff_and<node>(running_goals)));
+			if (seen.insert(all).second)
+				chis.push_back({ all, nullptr, false, {}, {}, true });
+		}
+		tref own = with_kept(with_update_goals);
+		if (seen.insert(own).second)
+			chis.push_back({ own, nullptr, false, {}, {}, true });
+		return r.with_value(std::move(chis));
+	};
+	// Puts @p chis, the operator candidates of the update clause @p clause,
+	// into @p list right after the conjunctions with that clause: before
+	// the clause alone (as it is, or as the candidate without the running
+	// goals of one that keeps them) or the last resort, else at the end.
+	auto insert_operator = [&](std::vector<candidate>& list, tref clause,
+		const std::vector<candidate>& chis)
+	{
+		const tref alone = with_kept(clause);
+		auto at = std::ranges::find_if(list, [&](const candidate& c) {
+			return c.last_resort || c.fm == alone
+				|| c.keeps_goals == alone; });
+		for (const candidate& c : chis)
+			LOG_DEBUG << "The revision as one formula: " << LOG_FM(c.fm);
+		list.insert(at, chis.begin(), chis.end());
+	};
+	if (revised && !nothing_to_revise && revised_clause) {
+		auto chis = r.merge_take(operator_candidates(revised_clause));
+		if (!chis) {
+			fold_failures();
+			demote_errors_with_code(r.report(), code::unsat);
+			if (r.has_error()) return r;
+			return r.with_error(code::internal_error, "the revision of "
+				"the running specification by the update failed without "
+				"a reason");
+		}
+		insert_operator(candidates, revised_clause, *chis);
 	}
 	// The update clauses after the one the revision conjoined, in the
 	// order pointwise_revision reads them (the paths of the normalized
@@ -10669,7 +10707,7 @@ result<typename interpreter<node>::update_plan>
 				ltl_played_from_later_step = revision_from_later_step;
 				return pointwise_revision(
 					htrefs{ tree<node>::geth(revised_part) }, c,
-					time_point, false, &by);
+					time_point, false, &by, 0, false);
 			}();
 			if ((!next_r.has_value() || next_r.has_error())
 				&& !report_refutes(next_r.report()))
@@ -10685,6 +10723,15 @@ result<typename interpreter<node>::update_plan>
 			htrefs next_revision = std::move(*next_r.value());
 			r.append(std::move(next_r).report());
 			auto more = revision_candidates(next_revision, by ? by : c);
+			// The revision operator by this clause, as by the first one
+			auto chis = operator_candidates(by ? by : c);
+			if (!chis.has_value()) {
+				failures.emplace_back(c, std::move(chis).report());
+				undecided = true;
+				return false;
+			}
+			insert_operator(more, by ? by : c, chis.value());
+			r.append(std::move(chis).report());
 			if (more.empty()) continue;
 			candidates.insert(candidates.begin()
 				+ static_cast<std::ptrdiff_t>(at),
@@ -12029,7 +12076,8 @@ static bool pwr_always_parts_imply(const trefs& alts, tref clause) {
 template <NodeType node>
 result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 	const htrefs& alts_in, tref update, const int_t start_time,
-	bool check_goals, tref* revised_clause, const int_t aw_warm_up)
+	bool check_goals, tref* revised_clause, const int_t aw_warm_up,
+	bool step_guards)
 {
 	// the update clause the returned alternatives are revised by
 	auto revised_by = [&](tref c) {
@@ -12373,7 +12421,9 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 			std::vector<bool> is_guard;
 			auto guard_entry = [&](size_t g) -> result<tref> {
 				result<tref> r;
-				if (!u_body) return r.with_value(nullptr);
+				// a caller that decides each alternative as a whole
+				// (the data game) takes no guard: see step_guards
+				if (!u_body || !step_guards) return r.with_value(nullptr);
 				trefs solves;
 				for (size_t j = 0; j < n; ++j) {
 					if (alt_group[j] != g) continue;
