@@ -853,19 +853,12 @@ bool pack_type_is_atomic(size_t ba_type) {
 }
 
 /**
- * @brief `false` when the BA holding constant @p c reports it inexact (see
- * ba_has_exact_constant); a BA without the capability answers `true`.
+ * @brief Whether constant @p c folds exactly. Every constant does: a qlt value
+ * is one rational, so no Boolean algebra holds an inexact constant. Kept so
+ * the folding hooks state the condition they rely on.
  */
 template <typename Node>
-bool folds_exactly(const auto& c) {
-	return std::visit([](const auto& a) {
-		using BA = std::decay_t<decltype(a)>;
-		if constexpr (ba_has_exact_constant<Node, BA>)
-			return static_cast<bool>(
-				ba_descriptor<BA, Node>::exact_constant(a));
-		else return true;
-	}, c);
-}
+bool folds_exactly(const auto&) { return true; }
 
 /**
  * @brief Canonical zero constant for @p ba_type, from the BA that owns it.
