@@ -43,6 +43,7 @@
 #include "backends/cvc5/cvc5.h"
 #include "backends/cvc5/cvc5_options.h"
 #include "backends/cvc5/cvc5_bitblast.h"
+#include "boolean_algebras/bv/bv_identity.h"
 #include "bounded_call.h"
 #include "boolean_algebras/ba_pack_traits.h"
 #include "tau_tree.h"
@@ -91,6 +92,11 @@ inline bool bv_quantifier_free_decision = true;
 /// Count of the closed formulas `bv_formula_sat_status` decided
 /// quantifier-free; a test reads it to pin that a question took that path.
 inline size_t bv_quantifier_free_decisions = 0;
+
+/// Optional identity check on a single polynomial disequality.
+inline bool bv_polynomial_identities = false;
+inline size_t bv_identity_decisions = 0;
+extern bool bv_widening;
 
 /// Budget of `bv_formula_sat_status`'s BDD decision (cvc5_bitblast_sat):
 /// the nodes it may keep in use at once before it leaves the formula to
