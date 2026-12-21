@@ -4,11 +4,15 @@
 #include "boolean_algebras/bv/parser/bitvector_parser.generated.h"
 #include "backends/cvc5/cvc5_term_text.h"
 #include "bounded_child.h"
+#include "boolean_algebras/bv/bv_residue.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "bv_ba_solver"
 
 namespace idni::tau_lang {
+
+// Defined by bv_widening.h after this file.
+extern bool bv_widening;
 
 using namespace cvc5;
 using namespace idni;
@@ -860,6 +864,14 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form) {
 				// wide one goes to the solver before its bits cost more
 				// than the solver does.
 				const auto qf_deadline = bv_question_deadline();
+				if (bv_residue_decision && !bv_widening) {
+					if (auto v = bv_residue::decide(qf_expr.value(),
+						qf_deadline)) {
+						++bv_residue_decisions;
+						return memo(*v != invert ? bv_sat_status::sat
+							: bv_sat_status::unsat);
+					}
+				}
 				if (bv_bitblast_qf_max_nodes) {
 					bool late = false;
 					if (auto v = cvc5_bitblast_sat(qf_expr.value(),
@@ -943,6 +955,12 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form) {
 	// The bits and cvc5 share the question's time budget: one they
 	// cannot decide within it is unknown.
 	const auto deadline = bv_question_deadline();
+	if (alternating && bv_residue_decision && !bv_widening) {
+		if (auto result = bv_residue::total(expr.value(), deadline)) {
+			++bv_residue_decisions;
+			return memo(*result ? bv_sat_status::sat : bv_sat_status::unsat);
+		}
+	}
 	if (bv_bitblast_max_nodes) {
 		bool late = false;
 		if (auto v = cvc5_bitblast_sat(expr.value(), bv_bitblast_max_width,
