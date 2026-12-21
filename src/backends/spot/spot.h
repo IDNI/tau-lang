@@ -128,8 +128,12 @@ result<bool> strategy_answers_every_input(const std::string& hoa,
 /// a verdict so found carries a warning. When every call gives up, the
 /// call is refused (`code::solver_error` with `label::limit`, the limit
 /// ltlsynt printed): the limit is one of how Spot was built
-/// (`--enable-max-accsets`), and the error names it. Any other failure is
-/// not asked again. `--algo=sd` is asked as
+/// (`--enable-max-accsets`), and the error names it. A call that exits
+/// with no verdict otherwise, while decomposing, is asked once more with
+/// `--decompose=no` (Spot 2.16.3 fails so on some formulas); any other
+/// failure is not asked again. `--global-equivalence=no` goes with every
+/// call: up to 2.16.3 that simplification answers UNREALIZABLE for some
+/// realizable formulas. `--algo=sd` is asked as
 /// `--algo=acd`, with a warning: Spot 2.16.3 answers UNREALIZABLE with it
 /// for some realizable formulas.
 ///

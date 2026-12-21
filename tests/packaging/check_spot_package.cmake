@@ -111,3 +111,11 @@ _check_answer(UNREALIZABLE --ins=i --outs=o --semantics=Moore
 	--obligation-synthesis=no --global-equivalence=no -f "G(o <-> i)")
 _check_answer(REALIZABLE --ins=i,j --outs=o --semantics=Moore
 	--obligation-synthesis=no -f "G(o -> (i & j))")
+# 0005-global-equivalence-disjunction-at-first-step.patch: without it the
+# global equivalence reads the disjunctions of the first step as holding at
+# every step and the answer is UNREALIZABLE.
+_check_answer(REALIZABLE --ins=i --outs=p -f "Fp & (i | p) & (!i | !p)")
+# 0006-ltlsynt-decomposition-equal-sides.patch: without it the decomposition
+# hands on a part simplified to true and ltlsynt exits with "access to
+# non-existing child".
+_check_answer(REALIZABLE --ins=i --outs=q -f "G(i & q) -> (Gq & Gi)")

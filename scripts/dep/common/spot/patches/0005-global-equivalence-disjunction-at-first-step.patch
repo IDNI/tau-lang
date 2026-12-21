@@ -1,0 +1,36 @@
+collect_equivalent_literals: read a disjunction as an implication under G only
+
+With the default global equivalence, ltlsynt answers UNREALIZABLE for
+realizable formulas, e.g.
+
+    ltlsynt --ins=i --outs=p --realizability -f 'Fp & (i | p) & (!i | !p)'
+
+The controller plays p != i at the first step and p = 1 at the second.
+
+collect_equivalent_literals() (spot/tl/apcollect.cc) collects the
+implications between literals that hold at every step, those under G, and
+ltlsynt replaces an output equivalent to another literal everywhere.  The
+cases Xor, Equiv and Implies ask for in_g; the case Or did not, so two
+disjunctions that hold at the first step alone read as G(p <-> !i), and the
+formula became F!i.
+
+The fix: the case Or asks for in_g too.
+
+Applies to the 2.16.3 release tarball with "patch -p1".
+
+This patch changes Spot 2.16.3 and is not part of that release. It was
+written on 2026-12-21 for the Tau project and is distributed under the
+license of Spot, the GNU General Public License version 3 or later.
+
+--- a/spot/tl/apcollect.cc
++++ b/spot/tl/apcollect.cc
+@@ -374,7 +374,8 @@
+           self(f[0], true, self);
+           return;
+         case op::Or:
+-          if (f.size() == 2 && f[0].is_literal() && f[1].is_literal())
++          if (in_g && f.size() == 2 && f[0].is_literal()
++              && f[1].is_literal())
+             implies(formula::Not(f[0]), f[1]);
+           return;
+         case op::And:
