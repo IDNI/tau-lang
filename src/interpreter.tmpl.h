@@ -6408,6 +6408,57 @@ tref interpreter<node>::far_surrogate_(const far_entry& f, int_t t) const {
 	return rename_flag_streams<node>(z, f.renames);
 }
 
+// The conjuncts of the always statements of the alternative @p alt (the
+// statements conjoined at its top) that read their own step only
+// (pwr_reads_its_step_only), name a stream and no uninterpreted constant:
+// the clauses of the alternative that look back no step. Of a body that is
+// a disjunction, those of every disjunct; a disjunction that reads its own
+// step only is one such conjunct.
+template <NodeType node>
+static trefs own_step_conjuncts(tref alt) {
+	using tau = tree<node>;
+	auto own = [](tref f) {
+		const auto& t = tau::get(f);
+		return pwr_reads_its_step_only<node>(f)
+			&& t.find_top(is_child<node, tau::io_var>) != nullptr
+			&& t.find_top(is_uconst<node>) == nullptr;
+	};
+	auto has = [](const trefs& cs, tref c) {
+		return std::ranges::any_of(cs, [&](tref d) {
+			return tau::subtree_equals(c, d); });
+	};
+	std::function<trefs(tref)> of_body = [&](tref f) -> trefs {
+		if (own(f)) return { f };
+		const auto& t = tau::get(f);
+		if (t.child_is(tau::wff_and)) {
+			trefs cs = of_body(t[0].first());
+			for (tref c : of_body(t[0].second()))
+				if (!has(cs, c)) cs.push_back(c);
+			return cs;
+		}
+		if (t.child_is(tau::wff_or)) {
+			const trefs right = of_body(t[0].second());
+			trefs both;
+			for (tref c : of_body(t[0].first()))
+				if (has(right, c)) both.push_back(c);
+			return both;
+		}
+		return {};
+	};
+	trefs out;
+	std::function<void(tref)> walk = [&](tref n) {
+		const auto& t = tau::get(n);
+		if (t.child_is(tau::wff_and)) {
+			walk(t[0].first());
+			walk(t[0].second());
+		} else if (t.child_is(tau::wff_always))
+			for (tref c : of_body(t[0].first()))
+				if (!has(out, c)) out.push_back(c);
+	};
+	walk(alt);
+	return out;
+}
+
 /** @internal @copydoc interpreter::part_at_ @endinternal */
 template <NodeType node>
 result<trefs> interpreter<node>::part_at_(size_t part_idx, int_t t,
@@ -6514,27 +6565,51 @@ result<trefs> interpreter<node>::part_at_(size_t part_idx, int_t t,
 					step_ubt_ctn = tau::build_wff_and(step_ubt_ctn,
 						held);
 				}
-			} else if (!revision_step_clauses_.empty()) {
+			} else {
 				// A part the revision rebuilt, or one the update
-				// brought: every alternative of it holds the update,
-				// which holds from the step it takes effect at. Its
-				// conjuncts that read their own step only are asked at
-				// step t as well, each one whose streams the
-				// alternative reads (the update's statements on this
-				// part); the clauses that read back keep the warm-up.
+				// brought. A clause that looks back k steps holds from
+				// k steps after the revision; one that reads its own
+				// step only (k = 0) holds from the step the revision
+				// takes effect at, whoever wrote it: the running
+				// specification, an earlier update or this one (the revision
+				// operator keeps the running specification at every
+				// step where it holds with the update). So the
+				// conjuncts of the alternative's always statements that
+				// read their own step only are asked at step t as well,
+				// and so are those of the update (revision_step_clauses_),
+				// each one whose streams the alternative reads: an
+				// alternative aligned to a deeper lookback reads them
+				// shifted back (pointwise_revision). The clauses that
+				// read back keep the warm-up.
+				trefs own;
+				auto add = [&](tref at_t) {
+					if (std::ranges::none_of(own, [&](tref o) {
+						return tau::subtree_equals(o, at_t); }))
+							own.push_back(at_t);
+				};
+				const size_t j = static_cast<size_t>(&h - part.data());
+				if (part_idx < original_spec.size()
+					&& original_spec[part_idx].first.size()
+						== part.size())
+					for (tref c : own_step_conjuncts<node>(
+						original_spec[part_idx].first[j]->get()))
+					{
+						TAU_TRY(tref at_t, tau_lang::update_to_time_point<
+							node>(c, t));
+						add(at_t);
+					}
 				std::set<std::string> streams;
 				for (tref v : tau::get(basis).select_top(
 					is_child<node, tau::io_var>))
 						streams.insert(get_var_name<node>(v));
-				trefs own;
-				for (const htref& h : revision_step_clauses_) {
-					if (!std::ranges::all_of(tau::get(h->get())
+				for (const htref& c : revision_step_clauses_) {
+					if (!std::ranges::all_of(tau::get(c->get())
 						.select_top(is_child<node, tau::io_var>),
 						[&](tref v) { return streams.contains(
 							get_var_name<node>(v)); })) continue;
 					TAU_TRY(tref at_t, tau_lang::update_to_time_point<
-						node>(h->get(), t));
-					own.push_back(at_t);
+						node>(c->get(), t));
+					add(at_t);
 				}
 				if (!own.empty()) {
 					tref clauses = own.size() == 1 ? own.front()
@@ -6542,8 +6617,9 @@ result<trefs> interpreter<node>::part_at_(size_t part_idx, int_t t,
 					LOG_DEBUG << "Warm-up step " << t << " of the "
 						"revision that took effect at step "
 						<< revision_start_ << ": the clauses of the "
-						"update that read their own step are asked at "
-						"step " << t << ": " << LOG_FM(clauses);
+						"alternative and of the update that read their "
+						"own step are asked at step " << t << ": "
+						<< LOG_FM(clauses);
 					step_ubt_ctn = tau::build_wff_and(step_ubt_ctn,
 						clauses);
 				}

@@ -5534,14 +5534,19 @@ from the step the revision takes effect at, whether the update brings it or the 
 also beside an update clause that looks back: `always o2[t] = 1` holds there, and so does a running
 `u[t] = i1[t]`, which reads its input from that step on. In a rebuilt part, one that reads back,
 among them one whose time constraint or goal the executable form keeps in a flag that reads its
-previous step, is not asked before the end of the deepest lookback of the revised specification,
-current-time conjuncts included; nor is one that asks a fixed position at the step. Its flags still
-take their values at every warm-up step, as at every step of a run, so that a time constraint the
-revision keeps reads its step from there. The conjuncts of the `always` statements of `update` that
-read only their own step are the exception: `update` holds from the step it takes effect at, so
-they are asked from there in every alternative of the part. Beside a running
-`[t > 0] -> o1[t]:bv[2] != o1[t-1]:bv[2]`, an update `always o1[t]:bv[2] != { 3 }:bv[2]` written at
-step `s` asks `o1[s+1] != 3`, while `o1[s+1] != o1[s]` waits for the end of the lookback.
+previous step, is not asked whole before the end of the deepest lookback of the revised
+specification; nor is one that asks a fixed position at the step. Its flags still take their values
+at every warm-up step, as at every step of a run, so that a time constraint the revision keeps
+reads its step from there. Its conjuncts that read only their own step, with no time constraint,
+look back no step: they hold from the step the revision takes effect at, whether the running
+specification, an earlier update or `update` wrote them, as the operator keeps the running
+specification wherever it holds with the update. So are the conjuncts of the `always` statements of
+`update` that read only their own step, in every alternative of the part that reads their streams.
+Beside a running `[t > 0] -> o1[t]:bv[2] != o1[t-1]:bv[2]`, an update
+`always o1[t]:bv[2] != { 3 }:bv[2]` written at step `s` asks `o1[s+1] != 3`, and so does a running
+`o1[t]:bv[2] != { 3 }:bv[2]` beside an update `always o1[t]:bv[2] != 0`, which asks
+`o1[s+1] != 0` too, while `o1[s+1] != o1[s]`, which looks back one step, waits for the end of the
+lookback.
 
 A part the revision keeps as it ran is not restarted: its clauses hold at every step, the first
 steps after the revision included, each reading the values the run played under it (the revision

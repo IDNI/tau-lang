@@ -82,11 +82,46 @@ add_multiline_repl_test(revision_pointwise-kept_clause_holds_at_every_step
 #   {1,2} as well.
 # Before, step 2 asked the alternative only at step 3 (o1[3] != o1[2] &&
 # o1[3] in {1,2} for some o1[3]), which leaves o1[2] free: the update did
-# not hold at its first step, and a free step plays 0 (rD2 above, before).
+# not hold at its first step. A free output takes 0 (README, output-prefer);
+# one the step constrains otherwise takes the preferred 3 when it can, so
+# the code before gives o1[2] in {0,3} either way.
 add_multiline_repl_test(revision_pointwise-update_holds_in_the_warm_up_of_a_rebuilt_part
 	"o1\\[2\\] *:= (\\{ )?[12]( \\})?\n.*o1\\[3\\] *:= (\\{ )?[12]( \\})?\n.*o1\\[4\\] *:= (\\{ )?[12]( \\})?\n"
 	STDIN "run 5 steps always (u[t] = i1[t] && ([t > 0] -> o1[t]:bv[2] != o1[t-1]:bv[2]))\\nF\\nalways (o1[t]:bv[2] != 0 && o1[t]:bv[2] != { 3 }:bv[2])\\nF\\nF\\nF\\nq\\nq\\nq\\n"
+	ENV "TAU_OUTPUT_PREFER=o1=3"
 	FAIL_REGEX "o1\\[[234]\\] *:= (\\{ )?[03]|Error|Assertion|Aborted"
+	REQUIRES bv)
+
+# UNVERIFIED (hand derivation, not run; 21 Dec 2026). In the warm-up of a
+# rebuilt part every clause of the alternative that reads its own step only
+# holds from the step the revision takes effect at, an earlier update's
+# included; one that looks back k steps waits k steps (documented).
+#   phi = [t > 0] -> o1[t] != o1[t-1] (bv[2]). Step 1: psi1 = o1 != 1, in
+#   effect from step 2. Step 2: psi2 = o1 != 0, in effect from step 3; the
+#   part plays phi && psi1 && psi2 (lookback 1). At step 3 chi keeps psi1:
+#   ex o. (o1 != o1[2] && o1 != 1) && o1 != 0 holds, so o1[3] in {2,3}
+#   (o1[3] != o1[2] waits); from step 4 o1 alternates in {2,3}.
+# Before, step 3 asked the clauses of psi2 alone: o1[3] in {1,2,3}, and the
+# preferred 1 there.
+add_multiline_repl_test(revision_pointwise-earlier_update_holds_in_the_warm_up
+	"o1\\[3\\] *:= (\\{ )?[23]( \\})?\n.*o1\\[4\\] *:= (\\{ )?[23]( \\})?\n.*o1\\[5\\] *:= (\\{ )?[23]( \\})?\n"
+	STDIN "run 6 steps always (u[t] = i1[t] && ([t > 0] -> o1[t]:bv[2] != o1[t-1]:bv[2]))\\nF\\nalways o1[t]:bv[2] != { 1 }:bv[2]\\nalways o1[t]:bv[2] != 0\\nF\\nF\\nF\\nq\\nq\\nq\\n"
+	ENV "TAU_OUTPUT_PREFER=o1=1"
+	FAIL_REGEX "o1\\[[345]\\] *:= (\\{ )?[01]|Error|Assertion|Aborted"
+	REQUIRES bv)
+
+# UNVERIFIED (hand derivation, not run; 21 Dec 2026). The same for a clause
+# of the running specification: phi = ([t > 0] -> o1[t] != o1[t-1]) &&
+# o1 != 1 (bv[2]); at step 1 psi = o1 != 0, in effect from step 2. At step
+# 2 chi keeps phi's o1 != 1 (phi && psi has a solution): o1[2] in {2,3};
+# from step 3 o1 alternates in {2,3}.
+# Before, step 2 asked psi's clause alone: o1[2] in {1,2,3}, and the
+# preferred 1 there.
+add_multiline_repl_test(revision_pointwise-running_clause_holds_in_the_warm_up
+	"o1\\[2\\] *:= (\\{ )?[23]( \\})?\n.*o1\\[3\\] *:= (\\{ )?[23]( \\})?\n.*o1\\[4\\] *:= (\\{ )?[23]( \\})?\n"
+	STDIN "run 5 steps always (u[t] = i1[t] && ([t > 0] -> o1[t]:bv[2] != o1[t-1]:bv[2]) && o1[t]:bv[2] != { 1 }:bv[2])\\nF\\nalways o1[t]:bv[2] != 0\\nF\\nF\\nF\\nq\\nq\\nq\\n"
+	ENV "TAU_OUTPUT_PREFER=o1=1"
+	FAIL_REGEX "o1\\[[234]\\] *:= (\\{ )?[01]|Error|Assertion|Aborted"
 	REQUIRES bv)
 
 # UNVERIFIED (hand derivation, not run; 21 Dec 2026). An update with a goal
