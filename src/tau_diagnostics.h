@@ -639,6 +639,26 @@ void hide_scope_messages(const report& rep, std::string_view scope, F&& each) {
 	}
 }
 
+/// @brief The text of a rendered candidate for a message: the candidate,
+/// unless it names a stream or a choice constant that Tau adds to decide a
+/// union or complement value (a program-set stream, `w_ps...`, or a hidden
+/// choice constant, `_w_psup...`). Those names only decide realizability
+/// and are never shown, so a description stands in its place.
+inline std::string hidden_free_candidate(std::string_view candidate) {
+	auto ident = [](char c) {
+		return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+			|| (c >= '0' && c <= '9') || c == '_';
+	};
+	bool hidden = candidate.find("_w_psup") != std::string_view::npos;
+	for (size_t p = candidate.find("w_ps"); !hidden
+		&& p != std::string_view::npos; p = candidate.find("w_ps", p + 1))
+			hidden = (p == 0 || !ident(candidate[p - 1]))
+				&& p + 4 < candidate.size() && ident(candidate[p + 4]);
+	if (!hidden) return std::string(candidate);
+	return "(a specification over the streams Tau adds to decide a union "
+		"or complement value, not shown)";
+}
+
 /// @brief Appends the report of a candidate that lost a search to @p r,
 /// under a "rejected candidate" scope whose info says why it lost and
 /// names it in a label::value attr.
@@ -646,7 +666,7 @@ void hide_scope_messages(const report& rep, std::string_view scope, F&& each) {
 /// @param r The report of the search.
 /// @param why Why the candidate was rejected.
 /// @param candidate The rendered candidate; it goes through
-///        truncate_for_message.
+///        hidden_free_candidate and truncate_for_message.
 /// @param cand The report of the candidate.
 /// @param demote Whether the errors of @p cand become warnings. Pass false
 ///        when the search itself fails, so that the errors of the losing
@@ -656,7 +676,8 @@ void append_rejected_candidate(R& r, std::string_view why,
 	std::string_view candidate, report&& cand, bool demote = true)
 {
 	auto sc = r.open(messages::rejected_candidate);
-	r.info(why, {{label::value, truncate_for_message(candidate)}});
+	r.info(why, {{label::value,
+		truncate_for_message(hidden_free_candidate(candidate))}});
 	if (demote) cand.demote_errors_to_warnings();
 	r.append(std::move(cand));
 }
@@ -725,7 +746,8 @@ void append_kept_conditional_alternative(R& r, std::string_view alternative,
 	auto sc = r.open(messages::kept_conditional_alternative);
 	r.info("the alternative holds only for some inputs; a step plays it "
 		"when the inputs allow it",
-		{{label::value, truncate_for_message(alternative)}});
+		{{label::value,
+			truncate_for_message(hidden_free_candidate(alternative))}});
 	r.append(std::move(alt));
 }
 
