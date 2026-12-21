@@ -2412,16 +2412,13 @@ static std::vector<rewriter::rules> definitions_in_force(
 //
 // An outermost formula has its calls expanded by the definitions it knows
 // (expand_calls_statically, the arguments read as captures as
-// apply_defs_to_spec reads them), and, with `scope`, is then scoped as the
-// parse scopes a formula (unnest_nested_always, scope_bare_clauses), as
-// missing_temp_quants reads a formula typed. A bare conjunct a body brings
-// among the conjuncts of the formula is so read as `always`, and one the
-// call has under a negation or beside a disjunct is not, as in the formula
-// written out. Neither is scoped for the time check, which the parse runs
-// before it scopes a formula typed: a bare conjunct reading t that a body
-// brings beside a temporal operator is refused as too open there, as it is
-// in the formula written out (`sat o1[t]:sbf = 0 && F (o1[t]:sbf = 1)`),
-// though the scoping check alone would read it as `always`.
+// apply_defs_to_spec reads them), and unnested as the parse unnests a
+// formula (unnest_nested_always). Neither check reads an implicit always
+// into it, as the parse reads none into a formula typed (`scope` is kept for
+// the callers and changes nothing): a bare conjunct reading t that a body
+// brings beside a temporal operator is refused as too open, as it is in the
+// formula written out (`sat o1[t]:sbf = 0 && F (o1[t]:sbf = 1)`), and the
+// scoping check refuses it as well.
 //
 // A definition body has its calls expanded by the definitions known where
 // it is stated: those in force when its command runs and the command's own
@@ -2440,8 +2437,9 @@ static std::vector<rewriter::rules> definitions_in_force(
 // set when two copies there would read differently, and fm or a text
 // written out has a temporal quantifier (the caller then refuses fm).
 template <NodeType node>
-static tref expand_calls_for_check(tref fm, bool& differ, bool scope,
-	bool refused = false, bool* replaces = nullptr)
+static tref expand_calls_for_check(tref fm, bool& differ,
+	[[maybe_unused]] bool scope, bool refused = false,
+	bool* replaces = nullptr)
 {
 	using tau = tree<node>;
 	differ = false;
@@ -2510,7 +2508,7 @@ static tref expand_calls_for_check(tref fm, bool& differ, bool scope,
 		return known;
 	};
 	// w written out by the definitions ds, nullptr when a call is left
-	auto expand = [&defined, scope](tref w, const rewriter::rules& ds,
+	auto expand = [&defined](tref w, const rewriter::rules& ds,
 		bool body) -> tref
 	{
 		// the arguments typed as the heads, which the matcher compares
@@ -2527,8 +2525,7 @@ static tref expand_calls_for_check(tref fm, bool& differ, bool scope,
 		tref e = expand_calls_statically<node>(
 			body ? w : captured.main->get(), rules, defined);
 		if (!e) return nullptr;
-		e = unnest_nested_always<node>(canonize_quantifier_ids<node>(e));
-		return body || !scope ? e : scope_bare_clauses<node>(e);
+		return unnest_nested_always<node>(canonize_quantifier_ids<node>(e));
 	};
 	// fm written out command by command, each by its own replacements,
 	// which replace whole parts and reach nothing within a part. Two copies
@@ -2634,9 +2631,9 @@ static tref expand_calls_for_check(tref fm, bool& differ, bool scope,
 // (is_finite_quantifier_over_time), each scoped as its scope is: the check
 // reads the scope in its place.
 //
-// A definition body and the argument of explicit_valid keep their bare
-// conjuncts as written (scope_bare_clauses), though they are scoped all the
-// same: the check reads them with that scope written out.
+// A definition body keeps its bare conjuncts as written, though they get
+// their scope at each call: the check reads them with that scope written
+// out (scope_bare_conjuncts_for_check).
 //
 // A call of a definition is read as its expansion scopes it: the check
 // reads the formula written out (expand_calls_for_check), so it refuses a
@@ -2772,7 +2769,8 @@ static result<bool> missing_temp_quants_written_out(tref fm) {
 		// Keep the parameters local to this body. A different definition
 		// or the main formula can share the very same comparison.
 		parameters.clear();
-		if (tau::get(f).is(tau::rec_relation)) {
+		const bool body = tau::get(f).is(tau::rec_relation);
+		if (body) {
 			using tt = typename tau::traverser;
 			const tref head = unwrap_to_ref<node>(tau::get(f).first());
 			f = tau::get(f).second();
@@ -2785,9 +2783,12 @@ static result<bool> missing_temp_quants_written_out(tref fm) {
 					parameters.insert(arg[0].first());
 			}
 		}
-		// Without a future operator each conjunct holds at every step, so
-		// one with no temporal operator needs no scope of its own.
-		const bool invariant = !tau::get(f).find_top(
+		// A body gets its scope at each call: without a future operator,
+		// a conjunct of it with no temporal operator needs no scope of its
+		// own (a call outside every temporal operator that brings a time t
+		// is refused there, check_spec_time). A formula a command reads
+		// has no implicit always: each of its parts needs a scope.
+		const bool invariant = body && !tau::get(f).find_top(
 			is_future_temporal_quantifier<node>);
 		for (tref c : invariant ? get_cnf_wff_clauses<node>(f) : trefs{ f }) {
 			if (invariant && !tau::get(c).find_top(is_temporal_quantifier<node>))
@@ -3147,91 +3148,36 @@ tref scope_bare_clauses(tref fm) {
 	return changes.empty() ? fm : rewriter::replace<node>(fm, changes);
 }
 
-// w, read with polarity pos, with `always` written around each part that is
-// a conjunct of its negation (every operator above it is a conjunction once
-// negations are pushed inward) and holds no future operator. valid reads a
-// formula by the clauses of its negation, where such a part is an always
-// statement as a bare conjunct is beside a future operator in a sat formula
-// (early_time's visit reads explicit_valid so). The parts are found by
-// position: hash consing makes one subtree stand wherever it is written.
-template <NodeType node>
-static tref scope_negation_conjuncts(tref w, bool pos) {
-	using tau = tree<node>;
-	const auto& t = tau::get(w);
-	if (!t.is(tau::wff) || !t.has_child()) return w;
-	if (!t.find_top(is_future_temporal_quantifier<node>))
-		return t.equals_T() || t.equals_F() ? w : tau::build_wff_always(w);
-	const auto& o = t[0];
-	const bool conjunctive = o.is(tau::wff_neg) || o.is(tau::wff_parenthesis)
-		|| (o.is(tau::wff_and) ? pos : (o.is(tau::wff_or)
-			|| o.is(tau::wff_imply) || o.is(tau::wff_rimply)) && !pos);
-	if (!conjunctive) return w;
-	trefs ch = o.get_children();
-	bool changed = false;
-	for (size_t i = 0; i < ch.size(); ++i) {
-		if (!tau::get(ch[i]).is(tau::wff)) continue;
-		const bool flip = o.is(tau::wff_neg)
-			|| (o.is(tau::wff_imply) && i == 0)
-			|| (o.is(tau::wff_rimply) && i == 1);
-		if (tref n = scope_negation_conjuncts<node>(ch[i], flip ? !pos : pos);
-			n != ch[i]) ch[i] = n, changed = true;
-	}
-	return changed ? tau::get(t.value, tau::get(o.value, ch)) : w;
-}
-
-// fm with the bare conjuncts that scope_bare_clauses leaves as written but
-// that are scoped all the same written under `always`, for
-// missing_temp_quants: those beside a future operator in a definition body,
-// which gets its scope at the call, and the conjuncts of the negation of the
-// argument of explicit_valid. A part that no reading scopes is still found.
+// fm with the bare conjuncts of a definition body beside a future operator
+// written under `always`, for missing_temp_quants: a body gets its scope at
+// each call. A formula a command reads, the argument of explicit_valid too,
+// is checked as written (no implicit always). A part that no reading scopes
+// is still found.
 template <NodeType node>
 static tref scope_bare_conjuncts_for_check(tref fm) {
 	using tau = tree<node>;
-	if (!tau::get(fm).find_top(is<node>(
-		{ tau::rec_relation, tau::explicit_valid_cmd }))) return fm;
+	if (!tau::get(fm).find_top(is<node, tau::rec_relation>)) return fm;
 	const call_definitions<node> defs = definitions_of_calls<node>(fm);
-	// a definition rebuilt as a whole: a body may also stand outside it
-	auto scope_definition = [&](tref d) {
+	subtree_map<node, tref> changes;
+	for (tref d : tau::get(fm).select_top(is<node, tau::rec_relation>)) {
+		// a definition rebuilt as a whole: a body may also stand
+		// outside it
 		subtree_map<node, tref> body;
 		for (tref w : tau::get(d).select_top(is<node, tau::wff>))
 			if (tref s = scope_bare_clauses_of_wff<node>(w, defs); s != w)
 				body[w] = s;
-		return body.empty() ? d : rewriter::replace<node>(d, body);
-	};
-	subtree_map<node, tref> changes;
-	for (tref n : tau::get(fm).select_top(
-		is<node>({ tau::rec_relation, tau::explicit_valid_cmd })))
-	{
-		tref s = n;
-		if (tau::get(n).is(tau::rec_relation)) s = scope_definition(n);
-		else {
-			subtree_map<node, tref> parts;
-			for (tref p : tau::get(n).select_top(
-				is<node>({ tau::wff, tau::rec_relation })))
-			{
-				tref q = p;
-				if (tau::get(p).is(tau::rec_relation))
-					q = scope_definition(p);
-				// a formula without a future operator is read as an
-				// invariant, as scope_bare_clauses_of_wff leaves it
-				else if (tau::get(p).find_top(
-					is_future_temporal_quantifier<node>))
-					q = scope_negation_conjuncts<node>(p, false);
-				if (q != p) parts[p] = q;
-			}
-			if (!parts.empty()) s = rewriter::replace<node>(n, parts);
-		}
-		if (s != n) changes[n] = s;
+		if (!body.empty()) changes[d] = rewriter::replace<node>(d, body);
 	}
 	return changes.empty() ? fm : rewriter::replace<node>(fm, changes);
 }
 
 // -----------------------------------------------------------------------------
-// The implicit always, stage 1: a warning. A conjunct that
-// always_of_bare_conjuncts reads as `always` (and a formula with no future
-// operator, which the decision procedures read as an invariant) is read at
-// step 0 only by a coming change, as TLSF and LTL read it (ruling of
-// 4 December 2026). Until then each command warns about such conjuncts.
+// No implicit always: a warning. A specification starts at step 0, and a
+// conjunct without a future operator (one whose only temporal operators are
+// past ones, or a formula with no future operator at all) is read at step 0
+// only, as TLSF and LTL read it, never as `always`. Each command warns about
+// such a conjunct and suggests `always`; a time t outside every temporal
+// operator is refused before (check_spec_time).
 
 /// Depth of the checks that decide parts of a specification already warned
 /// about (the subsets of an unrealizable core): warn_implicit_always is
@@ -3247,16 +3193,19 @@ struct quiet_implicit_always {
 };
 
 /**
- * @brief The top-level conjuncts of @p fm, as written, that are read as
- * `always` today and whose meaning a reading at step 0 changes.
+ * @brief The parts of @p fm, as written, that are read at step 0 only and
+ * whose meaning an `always` around them would change.
  *
- * A conjunct qualifies as always_of_bare_conjuncts decides: it is not `T` or
- * `F` and has no future temporal operator (is_future_temporal_quantifier),
- * neither in itself nor in the body of a definition of @p defs that it calls,
- * directly or through another one. Of those, the ones that read a stream at
- * a relative position (`o1[t]`, `o1[t-1]`) are returned: a conjunct that
- * reads streams only at fixed positions (`o1[0]`), or none, means the same
- * in both readings.
+ * The walk goes down the Boolean structure of @p fm (`&&`, `||`, `!`, `->`,
+ * `<-`, `<->`, `^^`, `?:`, data quantifiers) above its temporal operators,
+ * and stops at a part that is not `T` or `F` and has no future temporal
+ * operator (is_future_temporal_quantifier), neither in itself nor in the
+ * body of a definition of @p defs that it calls, directly or through another
+ * one. Of those, the ones that read a stream at a relative position
+ * (`o1[t]`, `o1[t-1]`, inside a past operator: a bare one is refused before)
+ * are returned, each once: a part that reads streams only at fixed
+ * positions (`o1[0]`), or none, means the same at step 0 and at every step.
+ * So in `(a S b) <-> always (a S b)` the left side is returned.
  * @param fm A formula (wff).
  * @param defs The definitions (rec_relation) its calls may name.
  */
@@ -3264,10 +3213,9 @@ template <NodeType node>
 trefs implicit_always_conjuncts(tref fm, const trefs& defs) {
 	using tau = tree<node>;
 	trefs out;
-	for (tref c : get_cnf_wff_clauses<node>(fm)) {
-		const auto& tc = tau::get(c);
-		if (tc.equals_T() || tc.equals_F()) continue;
-		// the conjunct and the bodies of the definitions it calls
+	// whether c, with the bodies of the definitions it calls, holds a
+	// future operator, and whether it reads a stream at a relative step
+	auto inspect = [&](tref c, bool& future, bool& current) {
 		trefs parts{ c };
 		for (size_t i = 0; i < parts.size(); ++i)
 			for (tref call : tau::get(parts[i]).select_all(
@@ -3285,7 +3233,6 @@ trefs implicit_always_conjuncts(tref fm, const trefs& defs) {
 					for (tref p : parts) seen = seen || p == body;
 					if (!seen) parts.push_back(body);
 				}
-		bool future = false, current = false;
 		for (tref p : parts) {
 			future = future || tau::get(p).find_top(
 				is_future_temporal_quantifier<node>);
@@ -3293,14 +3240,38 @@ trefs implicit_always_conjuncts(tref fm, const trefs& defs) {
 				is_child<node, tau::io_var>))
 					current = current || !is_io_initial<node>(v);
 		}
-		if (!future && current) out.push_back(c);
-	}
+	};
+	std::function<void(tref)> walk = [&](tref c) {
+		const auto& tc = tau::get(c);
+		if (!tc.is(tau::wff) || tc.equals_T() || tc.equals_F()) return;
+		bool future = false, current = false;
+		inspect(c, future, current);
+		if (!future) {
+			if (current && std::ranges::find(out, c) == out.end())
+				out.push_back(c);
+			return;
+		}
+		if (!tc.has_child()) return;
+		const auto& op = tc[0];
+		switch (op.value.nt) {
+		case tau::wff_and: case tau::wff_or: case tau::wff_neg:
+		case tau::wff_imply: case tau::wff_rimply: case tau::wff_equiv:
+		case tau::wff_xor: case tau::wff_conditional:
+		case tau::wff_parenthesis: case tau::wff_ex: case tau::wff_all:
+			for (tref ch : op.children())
+				if (tau::get(ch).is(tau::wff)) walk(ch);
+			return;
+		// a temporal operator, a call: what is below it is in its scope
+		default: return;
+		}
+	};
+	walk(fm);
 	return out;
 }
 
 /**
- * @brief The warning about the conjuncts of @p fm that implicit_always_conjuncts
- * returns: its message and the conjuncts, as written and shortened.
+ * @brief The warning about the parts of @p fm that implicit_always_conjuncts
+ * returns: its message and the parts, as written and shortened.
  * @param fm A formula or a specification; of a specification its main formula
  * is checked, with the definitions of the specification.
  * @return Nothing when no conjunct qualifies, or for a term (a set of programs
@@ -3326,20 +3297,19 @@ std::optional<std::pair<std::string, std::string>>
 		value += (value.empty() ? "" : "; ") + TAU_TO_STR(c);
 	const bool one = cs.size() == 1;
 	return std::make_pair(std::string(one
-		? "a conjunct with no future temporal operator: Tau reads it "
-			"as G (...) today; a coming change will read it at step 0 "
-			"only, as TLSF and LTL do; write G (...) around it to keep "
-			"this meaning"
-		: "conjuncts with no future temporal operator: Tau reads each "
-			"as G (...) today; a coming change will read them at step "
-			"0 only, as TLSF and LTL do; write G (...) around each to "
-			"keep this meaning"),
+		? "a part with no future temporal operator: Tau reads it at "
+			"step 0 only, as TLSF and LTL do, not at every step; "
+			"write G (...) around it to state it at every step"
+		: "parts with no future temporal operator: Tau reads each at "
+			"step 0 only, as TLSF and LTL do, not at every step; "
+			"write G (...) around each to state it at every step"),
 		truncate_for_message(value));
 }
 
 /**
- * @brief Warn about the conjuncts of @p fm, as written, that a reading at step
- * 0 changes (implicit_always_warning): one warning naming them.
+ * @brief Warn about the parts of @p fm, as written, that are read at step 0
+ * only (implicit_always_warning): one warning naming them, suggesting
+ * `always`.
  * @tparam R A result or report type with a `warning(msg, attrs)` member.
  * @param fm Formula or specification as written, before its definitions are
  * applied; may be null.
@@ -4101,10 +4071,10 @@ static void warn_reads_outside_trace(tref fm, R& r, bool past_end,
 			return;
 		}
 	};
-	// today a formula without a future operator is one invariant
+	// no implicit always: a part outside every temporal operator is read
+	// at step 0 only
 	for (tref w : tau::get(fm).select_top(is<node, tau::wff>))
-		walk(w, true, !tau::get(w).find_top(
-			is_future_temporal_quantifier<node>), 0);
+		walk(w, true, false, 0);
 }
 
 // How far ahead `part` reads, plainly and weakly: a plain read past the end
@@ -4310,34 +4280,17 @@ static result<tref> shift_forward_references_of_wff(tref fm,
 			return t.child_is(tau::wff_since)
 				|| t.child_is(tau::wff_trigger); }) != nullptr;
 	};
-	// Without a future operator the formula is one invariant. A conjunct of
-	// it with since or trigger is read as a clause of its own, from its own
-	// lookback, so the anchor of its delay must sit in its body: each
-	// conjunct is written out as `always`, as scope_bare_clauses does beside
-	// a future operator. A refusal names the conjunct as written.
+	// No implicit always: a conjunct without a future operator is a
+	// statement of its own, read at step 0, as written. Without a future
+	// operator, each conjunct of a formula with since or trigger is such a
+	// clause, read from its own lookback, and delayed alone.
 	const bool future = tau::get(fm).find_top(
 		is_future_temporal_quantifier<node>) != nullptr;
 	const bool bare_past = !future && has_past(fm);
-	// Beside a future operator a conjunct without one reads as `always`
-	// (scope_bare_clauses), and joins the always part. A formula whose
-	// future operator came in by a call, expanded now (nso_rr_apply, a
-	// command's shift_now), had no future operator when it was parsed, so
-	// it is scoped here, as the same formula written in place was at
-	// parse: else a conjunct with since or trigger would be delayed alone,
-	// away from the always part it joins. A formula that still calls a
-	// definition is left as it was scoped: the body of the call is not
-	// seen here (scope_bare_clauses leaves a call to a definition with a
-	// future operator unwrapped, so that F does not become G F). On a
-	// formula scoped at parse this changes nothing.
-	const bool scope_future = future
-		&& !tau::get(fm).find_top(is<node, tau::ref>);
 	trefs conjuncts = future || bare_past
 		? get_cnf_wff_clauses<node>(fm) : trefs{ fm };
-	subtree_map<node, tref> written;
 	// A call to a definition with a future operator in its body hides that
-	// operator here: `always` around the call would read its F as G F once
-	// it is expanded, and the formula, with a future operator once
-	// expanded, groups its since or trigger with the always part. A
+	// operator here, and with it the reads that delay its clause. A
 	// specification that states its definitions is shifted with its calls
 	// expanded (nso_rr_apply) and a command line shifts it once its
 	// command expands them, so this is a call to a registered definition
@@ -4354,34 +4307,19 @@ static result<tref> shift_forward_references_of_wff(tref fm,
 					{{label::value, truncate_for_message(
 						TAU_TO_STR(c))}});
 	}
-	if (bare_past || scope_future) for (tref& c : conjuncts) {
-		if (tau::get(c).equals_T() || tau::get(c).equals_F()) continue;
-		if (scope_future && tau::get(c).find_top(
-			is_future_temporal_quantifier<node>)) continue;
-		tref a = tau::build_wff_always(c);
-		written[a] = c;
-		c = a;
-	}
-	auto as_written = [&](tref c) {
-		auto it = written.find(c);
-		return truncate_for_message(TAU_TO_STR(
-			it == written.end() ? c : it->second));
+	auto as_written = [](tref c) {
+		return truncate_for_message(TAU_TO_STR(c));
 	};
 	auto is_temporal = [](tref n) {
 		return tau::get(n).find_top(is_temporal_quantifier<node>) != nullptr;
 	};
-	// A formula without a future operator (bare_past) keeps the grouping
-	// it had: only the always clauses whose bodies have no temporal
-	// operator are its always part here, with one anchor on the first that
-	// reads a relative stream when none of them reads at `t` or before:
-	// each conjunct of it with since or trigger is read from its own
-	// lookback, not from the start of the always part (`(o2[t-1] = 0) &&
-	// ((o1[t+1] = 1) S (o3[t] = 1)) && o3[0] = 0` is unsat: the since asks
-	// o3[0] = 1), so it is delayed alone; delayed with the others, it would
-	// start at their deepest lookback and lose step 0. A formula the caller
-	// does not start at step 0 (not @p joint_always) keeps the grouping of
-	// the others, a conjunct that joins the always part from under a
-	// connective included, and has the one anchor below.
+	// A formula without a future operator (bare_past) has no always
+	// statement: each conjunct of it, one with since or trigger too, is
+	// read from its own lookback and delayed alone (`((o1[t+1] = 1) S
+	// (o3[t] = 1)) && o3[0] = 0` is unsat: the since asks o3[0] = 1). A
+	// formula the caller does not start at step 0 (not @p joint_always)
+	// keeps the grouping of the others, a conjunct that joins the always
+	// part from under a connective included, and has the one anchor below.
 	const bool old_grouping = bare_past;
 	// A top-level clause that is an always statement. Otherwise every
 	// always statement of the formula belongs to one group, also one whose
@@ -5221,10 +5159,9 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 	// instance, a mark in it, the instances a sometimes statement takes
 	// before its lookback), or one written outside every statement that a
 	// negation normal form leaves beside them, reads fixed steps only and
-	// says the same at every step: it is written as `always`, as
-	// scope_bare_clauses writes a bare conjunct beside a temporal
-	// statement, so that the check that every part is scoped by a temporal
-	// quantifier (missing_temp_quants) reads it as scoped. A mark keeps its
+	// says the same at every step: it is written as `always`, which
+	// changes nothing there, so that the check that every part is scoped by
+	// a temporal quantifier (missing_temp_quants) reads it as scoped. A mark keeps its
 	// tree under the `always`, so the command still finds it.
 	auto at_every_step = [](tref x) {
 		const auto& t = tau::get(x);

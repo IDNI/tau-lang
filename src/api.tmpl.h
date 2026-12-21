@@ -2329,13 +2329,6 @@ result<tref> normal_form(tref expr, W&& on_wff, B&& on_bf,
 	TAU_TRY(tref simplified, api<node>::simplify(
 		join_registered_definitions<node>(expr)));
 	TAU_TRY(tref a, api<node>::apply_all_defs(simplified));
-	// A form that pushes a negation into an antecedent, or into an operand
-	// of `<->` or `^^`, without a future operator beside one with it would
-	// move that part's implicit `always` below the negation: it is made
-	// explicit first.
-	if (tau::get(a).is(tau::wff)) {
-		TAU_TRY(a, (place_implicit_always<node, true>(a)));
-	}
 	tref n = nullptr;
 	switch (tau::get(a).get_type()) {
 	case tau::wff: { TAU_TRY(n, on_wff(a)); break; }
@@ -3857,9 +3850,9 @@ result<bool> api<node>::decide_valid(tref fm) {
 			// The formula sat decides of f: a spec root is unwrapped, with
 			// its definitions applied, before it is negated (sat takes a
 			// formula, and negating the spec node itself wraps it instead
-			// of its main formula); the invariant reading of a past formula
-			// is the `always` of its conjuncts, which has to sit under the
-			// negation; every input is read as an output.
+			// of its main formula); a past formula is read at step 0, as
+			// written (no implicit always); every input is read as an
+			// output.
 			auto negation_of = [](tref f) -> result<tref> {
 				result<tref> r;
 				tref main = f;
@@ -3869,10 +3862,6 @@ result<bool> api<node>::decide_valid(tref fm) {
 						return r.with_assert_check_error(
 							code::invalid_argument, "Invalid formula");
 				}
-				if (has_past_operators<node>(main)
-					&& !tau::get(main).find_top(
-						is_future_temporal_quantifier<node>))
-						main = always_of_bare_conjuncts<node>(main);
 				return r.with_assert_check_value(inputs_as_outputs<node>(
 					tau::build_wff_neg(main),
 					definitions<node>::instance().get_io_context()));
@@ -4404,7 +4393,10 @@ result<interpreter<node>> api<node>::get_interpreter(tref spec,
 		warn_dead_time_constraints<node>(spec, r);
 		warn_next_operator_names<node>(spec, r);
 		TAU_TRY([[maybe_unused]] bool bound, check_spec_time<node>(spec));
-		warn_implicit_always<node>(spec, r);
+		// the parse warned about a formula with a future operator
+		// (warn_implicit_always_of_input)
+		if (!tau::get(spec).find_top(is_future_temporal_quantifier<node>))
+			warn_implicit_always<node>(spec, r);
 		if (auto names = spec_free_variables<node>(spec); !names.empty())
 			return r.with_error(code::invalid_argument,
 				spec_free_variables_message(names));
@@ -4652,7 +4644,9 @@ result<tref> api<node>::infer(tref expr, bool use_defaults,
 		const tref fragment = tau::get(inferred).is(tau::wff)
 			&& open_time_fragment<node>(inferred) ? inferred : nullptr;
 		inferred = unnest_nested_always<node>(inferred);
-		inferred = scope_bare_clauses<node>(inferred);
+		// no implicit always; a fragment is checked as the parse checks
+		// it, and given back as written (below)
+		if (fragment) inferred = scope_bare_clauses<node>(inferred);
 		TAU_TRY(inferred, shift_forward_references<node>(inferred));
 
 		if constexpr (pack_has_tau_ba_v<node>) {
@@ -4926,7 +4920,10 @@ result<tref> api<node>::simplify_keeping_warm_ups(tref expr, bool negate) {
 		TAU_TRY(tref inferred, simplify_as_written(joined));
 		warn_dead_time_constraints<node>(inferred, r);
 		warn_next_operator_names<node>(inferred, r);
-		warn_implicit_always<node>(inferred, r);
+		// the parse warned about a formula with a future operator
+		// (warn_implicit_always_of_input)
+		if (!tau::get(inferred).find_top(is_future_temporal_quantifier<node>))
+			warn_implicit_always<node>(inferred, r);
 		TAU_TRY(tref pinned, pin_main(inferred, negate));
 		tref e = canonize_quantifier_ids<node>(tau::reget(pinned));
 		if (!e) r.error(code::internal_error, "Simplification failed");

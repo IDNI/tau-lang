@@ -3299,34 +3299,14 @@ bool repl_evaluator<BAs...>::history_arg_unscoped(tref cmd) const {
 			continue;
 		}
 		calls = true;
-		// The command runs the entry as stored: its bare conjuncts
-		// beside a future operator were scoped by the definitions in
-		// force when it was stored, a call whose body then had a
-		// future operator left bare. The check writes out the calls
-		// by the definitions in force now, as the parse now reads a
-		// formula: an entry the parse would now scope otherwise would
-		// be read by the check as it does not run, and is refused.
-		const tref u = unnest_nested_always<node>(e);
-		if (scope_bare_clauses<node>(u) != u) {
-			report rep;
-			rep.warning("the formula must be scoped by a temporal "
-				"quantifier: the history entry "
-				+ tau::get(h).to_str() + " runs as the definitions "
-				"in force when it was stored scoped it, and those in "
-				"force now scope it otherwise: write the formula "
-				"again",
-				{{label::value, truncate_for_message(
-					tau::get(e).to_str())}});
-			rep.error(code::type_error,
-				"the formula has a semantic error");
-			fail(rep);
-			return true;
-		}
-		entries.emplace(h, u);
+		// The command runs the entry as stored, its bare conjuncts as
+		// written (no implicit always is read into a formula), and the
+		// check writes out its calls by the definitions in force now.
+		entries.emplace(h, unnest_nested_always<node>(e));
 	}
 	if (!calls) return false;
-	// the entries as they run (unnesting keeps the meaning), each scoped
-	// as the parse scopes it now: the check scopes nothing more
+	// the entries as they run (unnesting keeps the meaning), as written:
+	// the check scopes nothing more
 	tref fm = tau::get(tau::cli, trefs{ rewriter::replace<node>(cmd,
 		entries) });
 	// first the time check of the command, its calls written out, as the
@@ -5191,6 +5171,8 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "such that for all possible inputs there exist time compatible outputs at each point in time\n"
 		<< "inputs under sometimes are read the same way (sat sometimes i1[t] = 1 is F)\n"
 		<< "a formula that reads t outside every temporal operator is refused as too open; write G (...) around it\n"
+		<< "a formula specifies from step 0: a conjunct with no future temporal operator, such as (a S b),\n"
+		<< "is read at step 0 only, with a warning; write G (...) around it to state it at every step\n"
 		<< "a formula gets T or F, or an error that names why it gets none: a refusal, the\n"
 		<< "user's error, an internal or configuration error, or a limit set for the command; an error that says it could not be\n"
 		<< "decided remains only for the cases the README names\n"

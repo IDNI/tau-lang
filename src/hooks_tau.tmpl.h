@@ -60,10 +60,10 @@ tref get_hook<node>::wff_unary_cte(const node& v, const tref* ch, size_t len,
 
 /** @internal @copydoc get_hook::wff_binary_temporal @endinternal */
 // Constant-operand laws that need no other temporal operator on the result.
-// `F U ψ`, `T R ψ` and `F W ψ` are ψ at the current step only: at the top
-// level that is the first step, while a bare ψ there holds at every step,
-// so they stay. `F S ψ` and `T T ψ` fold to ψ, since a top-level past
-// formula holds at every step as well (scope_bare_clauses).
+// `F U ψ`, `T R ψ` and `F W ψ` are ψ at the current step, but they stay: a
+// bare ψ that reads the step outside every temporal operator is refused
+// from the user. `F S ψ` and `T T ψ` fold to ψ, which they equal at every
+// step.
 template <NodeType node>
 tref get_hook<node>::wff_binary_temporal(const node& v, const tref* ch,
 	size_t len, tref r)

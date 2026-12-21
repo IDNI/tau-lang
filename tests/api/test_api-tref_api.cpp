@@ -205,11 +205,13 @@ TEST_SUITE("Tau API - tref - parsing") {
 	}
 
 	// The report of a specification that parses is the caller's: here the
-	// warning about a bare conjunct beside a future operator.
+	// warning about a past conjunct beside a future operator, read at step
+	// 0 only (a bare o31[t] = 0 there is refused: no implicit always).
 	TEST_CASE_FIXTURE(api_fixture, "get_spec_or_term keeps the warnings of "
 		"the spec")
 	{
-		auto r = tau_api::get_spec_or_term("o31[t] = 0 && F o32[t] = 1.");
+		auto r = tau_api::get_spec_or_term(
+			"((o31[t] = 0) S (o33[t] = 0)) && F o32[t] = 1.");
 		REQUIRE(r.has_value());
 		const auto& rep = r.report();
 		CHECK(std::ranges::any_of(rep.nodes(), [&](const auto& n) {

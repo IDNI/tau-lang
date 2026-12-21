@@ -537,7 +537,7 @@ tref guard_past(tref w) {
 	return changed ? wff_of<node>(ot.get_type(), ch) : w;
 }
 
-// The body a statement asks at each step: B of `G B`, the bare conjunct.
+// The body a statement asks at each step: B of `G B`, else the statement.
 template <NodeType node>
 tref always_body(tref s) {
 	using tau = tree<node>;
@@ -679,7 +679,9 @@ tref start_as_today(tref s, start_kind kind, bool top, bool pos,
 	plan<node>& p)
 {
 	using tau = tree<node>;
-	const bool is_g = op_is<node>(s, tau::wff_always) || !has_future_op<node>(s);
+	// no implicit always: a statement without a future operator is asked
+	// at its start, as an until is
+	const bool is_g = op_is<node>(s, tau::wff_always);
 	const bool is_f = op_is<node>(s, tau::wff_sometimes);
 	if (kind == start_kind::always) {
 		if (p.K == 0) return s;
@@ -731,8 +733,8 @@ tref start(tref s, start_kind kind, bool top, bool pos, plan<node>& p) {
 // is a disjunction; top: w is reached from the root through `&&` only.
 // clause: w is a conjunct of the clause valid reads, the negation of the
 // root, so every operator above w is a conjunction once negations are
-// pushed inward (a bare read back there is a top-level always statement,
-// as in a sat formula); only seeded for valid.
+// pushed inward (a bare read back there is a statement of its own, as a
+// bare top-level conjunct is in a sat formula); only seeded for valid.
 // The first pass (p.rebuild false) collects the always part, the second
 // builds the result by position: one subtree may stand at two places (hash
 // consing makes them one tref), so statements are not replaced by value.
@@ -745,13 +747,11 @@ tref visit(tref w, bool pos, bool disj, bool top, bool clause, plan<node>& p,
 	if (!o) return w;
 	const auto& ot = tau::get(o);
 	if (!has_future_op<node>(w)) {
-		// a bare top-level conjunct is an always statement
+		// a bare top-level conjunct is a statement of its own, read at
+		// its start (step 0, or its deepest lookback), not at every step
 		if (top || (clause && deepest_lookback<node>(w) > 0)) {
-			if (!p.rebuild) {
-				always_members.push_back({ w, true });
-				return w;
-			}
-			return start<node>(w, start_kind::always, true, pos, p);
+			if (!p.rebuild) return w;
+			return start<node>(w, start_kind::own, top, pos, p);
 		}
 		if (deepest_lookback<node>(w) > 0)
 			p.refuse("a read back beside a statement, outside it");
@@ -1447,13 +1447,13 @@ std::string early_time_warning(tref spec) {
 	const auto& rd = reads.front();
 	use_hooks_guard<node> hooks_off(false);
 	// The statement alone, started at its own deepest lookback k: an
-	// always statement (bare, or `G B`) guarded inside, `F B` as
-	// `F ([t > k-1] && B)`, any other asked at step k.
+	// always statement `G B` guarded inside, `F B` as
+	// `F ([t > k-1] && B)`, any other (a bare one too) asked at step k.
 	tref st = rd.statement;
 	const size_t k = deepest_lookback<node>(st);
 	const std::string v = time_var<node>(st);
 	tref guarded;
-	if (!has_future_op<node>(st) || op_is<node>(st, tau::wff_always))
+	if (op_is<node>(st, tau::wff_always))
 		guarded = always_from<node>(st, k);
 	else if (op_is<node>(st, tau::wff_sometimes))
 		guarded = sometimes_from<node>(st, k);

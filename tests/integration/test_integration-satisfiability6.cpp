@@ -183,14 +183,14 @@ TEST_SUITE("satisfiability public API") {
 			REQUIRE( r.has_value() );
 			return r.value();
 		};
-		CHECK( sat("(always o2[t] = 0 && o1[t-1] = 1) && "
+		CHECK( sat("(always (o2[t] = 0 && o1[t-1] = 1)) && "
 			"(sometimes o2[t] = 1).") );
 		// the unbounded continuation of this always part reads only one
 		// step back, the always part as written two
-		CHECK( sat("(always (i2[t] = o1[t-2] || o1[t-1] = 0) && "
-			"o1[t-1] = o1[t]) && (sometimes i1[t] != o1[t]).") );
+		CHECK( sat("(always ((i2[t] = o1[t-2] || o1[t-1] = 0) && "
+			"o1[t-1] = o1[t])) && (sometimes i1[t] != o1[t]).") );
 		// no warm-up left once the sometimes part reads as far back
-		CHECK( !sat("(always o2[t] = 0 && o1[t-1] = 1) && "
+		CHECK( !sat("(always (o2[t] = 0 && o1[t-1] = 1)) && "
 			"(sometimes (o2[t] = 1 && o1[t-1] = 1)).") );
 		CHECK( !sat("(always o2[t] = 0) && (sometimes o2[t] = 1).") );
 	}
@@ -203,7 +203,7 @@ TEST_SUITE("satisfiability public API") {
 			REQUIRE( r.has_value() );
 			return r.value();
 		};
-		tref taut = pinned("(always o2[t] = 1 && o1[t-2] = o1[t-2]) && "
+		tref taut = pinned("(always (o2[t] = 1 && o1[t-2] = o1[t-2])) && "
 			"(sometimes o2[t-1] = 0).");
 		CHECK( warm_up_pin(taut) == 2 );
 		auto sat = is_tau_formula_sat<node_t>(taut);
@@ -211,17 +211,17 @@ TEST_SUITE("satisfiability public API") {
 		CHECK( sat.value() );
 		// a semantic tautology, and a literal another always statement
 		// absorbs
-		CHECK( warm_up_pin(pinned("(always o2[t] = 1 && "
-			"(o1[t-2] = 0 || o1[t-2] != 0)) && (sometimes o2[t-1] = 0).")) == 2 );
+		CHECK( warm_up_pin(pinned("(always (o2[t] = 1 && "
+			"(o1[t-2] = 0 || o1[t-2] != 0))) && (sometimes o2[t-1] = 0).")) == 2 );
 		CHECK( warm_up_pin(pinned("(always o2[t] = 1) && "
 			"(always (o2[t] = 1 || o1[t-2] = 0)) && "
 			"(sometimes o2[t-1] = 0).")) == 2 );
 		// a sometimes clause, and a formula without temporal operator
-		CHECK( warm_up_pin(pinned("(always o2[t] = 1 && o3[t-1] = 0) && "
+		CHECK( warm_up_pin(pinned("(always (o2[t] = 1 && o3[t-1] = 0)) && "
 			"(sometimes (o2[t] = 0 && o1[t-1] = o1[t-1])).")) == 1 );
 		CHECK( warm_up_pin(pinned("o2[t] = 1 && i1[t-1] = i1[t-1].")) == 1 );
 		// a lookback that normalization keeps needs no pin
-		CHECK( warm_up_pin(pinned("(always o2[t] = 1 && o1[t-2] = 0) && "
+		CHECK( warm_up_pin(pinned("(always (o2[t] = 1 && o1[t-2] = 0)) && "
 			"(sometimes o2[t-1] = 0).")) == -1 );
 		CHECK( warm_up_pin(pinned("(always o2[t] = 1) && "
 			"(sometimes o2[t-1] = 0).")) == -1 );
@@ -253,7 +253,7 @@ TEST_SUITE("satisfiability public API") {
 	// as written: the tautology still delays the always part.
 	TEST_CASE("is_tau_impl / are_tau_equivalent: warm-ups as written") {
 		tref plain = spec_as_written("always o2[t] = 1.");
-		tref late = spec_as_written("always o2[t] = 1 && o1[t-2] = o1[t-2].");
+		tref late = spec_as_written("always (o2[t] = 1 && o1[t-2] = o1[t-2]).");
 		auto impl = [](tref a, tref b) {
 			auto r = is_tau_impl<node_t>(a, b);
 			REQUIRE( r.has_value() );
@@ -432,7 +432,7 @@ TEST_SUITE("satisfiability public API") {
 	TEST_CASE("simp_tau_unsat_valid: fully unsatisfiable formula yields F") {
 		// From test_integration-satisfiability1.cpp:13 (known unsat).
 		tref fm = spec_or_fail(
-			"(always o1[t-1] = 0) && (sometimes o1[t] = 1 && o1[t-1] = 0).");
+			"(always o1[t-1] = 0) && (sometimes (o1[t] = 1 && o1[t-1] = 0)).");
 		tref res = simp_tau_unsat_valid<node_t>(fm).value();
 		REQUIRE( res != nullptr );
 		CHECK( tau::get(res).equals_F() );
@@ -959,7 +959,7 @@ TEST_SUITE("satisfiability helpers") {
 	TEST_CASE("always_to_unbounded_continuation: satisfiable always-part is not F") {
 		// Always-part of "smaller_lookback_one_st"
 		// (test_integration-satisfiability1.cpp:17): o1 constantly 1.
-		tref spec = spec_or_fail("always o1[t] = o1[t-1] && o1[t-1] = 1.");
+		tref spec = spec_or_fail("always (o1[t] = o1[t-1] && o1[t-1] = 1).");
 		tref aw = tau::get(spec).find_top(is_child<node_t, tau::wff_always>);
 		REQUIRE( aw != nullptr );
 		auto res = always_to_unbounded_continuation<node_t>(aw, 0, false);
@@ -1157,9 +1157,9 @@ TEST_SUITE("pin_written_warm_ups on the folded body") {
 #ifdef TAU_PACK_HAS_BA_BV
 			// a definition over the previous value and an input, and a
 			// conditional second output
-			"always o1[t]:bv[8] = o1[t-1]:bv[8] + i1[t]:bv[8] && "
+			"always (o1[t]:bv[8] = o1[t-1]:bv[8] + i1[t]:bv[8] && "
 				"(i1[t]:bv[8] = { 0 } ? o2[t]:bv[8] = o1[t-1]:bv[8] "
-				": o2[t]:bv[8] = { 1 }).",
+				": o2[t]:bv[8] = { 1 })).",
 			// the same always part under a negation
 			"!(always o1[t]:bv[8] = o1[t-1]:bv[8] + i1[t]:bv[8]).",
 #endif
@@ -1167,7 +1167,7 @@ TEST_SUITE("pin_written_warm_ups on the folded body") {
 			// its condition
 			"always (o1[t-2] = 0 ? o2[t] = 1 : o2[t] = 0).",
 			// an always part and a sometimes clause, both reading the past
-			"(always o2[t] = 1 && o1[t-2] = 0) && (sometimes o3[t] = o3[t-1]).",
+			"(always (o2[t] = 1 && o1[t-2] = 0)) && (sometimes o3[t] = o3[t-1]).",
 			// no temporal operator
 			"o2[t] = 1 && i1[t-1] = 0.",
 		};
@@ -1196,12 +1196,12 @@ TEST_SUITE("pin_written_warm_ups on the folded body") {
 	TEST_CASE("pin_written_warm_ups: without a marker the decided tree is the folded one") {
 		const char* specs[] = {
 #ifdef TAU_PACK_HAS_BA_BV
-			"always o1[t]:bv[8] = o1[t-1]:bv[8] + i1[t]:bv[8] && "
+			"always (o1[t]:bv[8] = o1[t-1]:bv[8] + i1[t]:bv[8] && "
 				"(i1[t]:bv[8] = { 0 } ? o2[t]:bv[8] = o1[t-1]:bv[8] "
-				": o2[t]:bv[8] = { 1 }).",
+				": o2[t]:bv[8] = { 1 })).",
 #endif
 			"always (o1[t-2] = 0 ? o2[t] = 1 : o2[t] = 0).",
-			"(always o2[t] = 1 && o1[t-2] = 0) && (sometimes o3[t] = o3[t-1]).",
+			"(always (o2[t] = 1 && o1[t-2] = 0)) && (sometimes o3[t] = o3[t-1]).",
 		};
 		for (const char* spec : specs) {
 			CAPTURE( spec );

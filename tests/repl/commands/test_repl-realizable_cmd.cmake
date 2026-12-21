@@ -1317,22 +1317,36 @@ add_multiline_repl_test(realizable_cmd-revision_with_a_constant_no_value_wins
 # the game is won for. It was held in a hidden output `always w[t] = w[t-1]`,
 # which every reader of the formula took for a stream of the user's.
 
-# A formula of past operators only is an invariant. The hidden output's
-# `always` hid that, and the formula was read at step 0 only: these were T.
-add_repl_test(realizable_cmd-constant_keeps_a_past_formula_an_invariant
+# No implicit always: a formula of past operators only, and a since beside
+# an always, speak of step 0, where [t = 0] holds, with a constant as
+# without one. Under always the first fails at step 1, and the since asks
+# o1 = 1 from step 1 on, which G o1 = 0 breaks.
+add_repl_test(realizable_cmd-constant_keeps_a_past_formula_at_step_0
 	"sat H ([t = 0] && <:c>:sbf = 0)"
-	": F" FAIL_REGEX ": T|UNKNOWN" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-constant_keeps_a_since_formula_an_invariant
+	": T" FAIL_REGEX ": F|UNKNOWN" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-constant_keeps_a_since_formula_at_step_0
 	"sat (o1[t]:sbf = 1 S [t = 0]) && G (o1[t]:sbf = 0) && <:c>:sbf = 0"
+	"%[0-9]+: T" FAIL_REGEX "%[0-9]+: F|UNKNOWN" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-constant_keeps_an_always_past_formula_an_invariant
+	"sat G (H ([t = 0] && <:c>:sbf = 0))"
+	": F" FAIL_REGEX ": T|UNKNOWN" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-constant_keeps_an_always_since_formula_an_invariant
+	"sat (G (o1[t]:sbf = 1 S [t = 0])) && G (o1[t]:sbf = 0) && <:c>:sbf = 0"
 	"%[0-9]+: F" FAIL_REGEX "%[0-9]+: T|UNKNOWN" REQUIRES ltlsynt)
-# with c = 1 and o1 = 1 at every step; the self-check of the strategy said
-# it was violated, and the run wrote o1 = 0 at every step
+# with c = 1 and o1 = 1 at every step under always; the self-check of the
+# strategy said it was violated, and the run wrote o1 = 0 at every step. The
+# since read at step 0 (no implicit always) holds there whatever o1 is, so
+# the run holds o1 at the value of c, either one.
 add_repl_test(realizable_cmd-constant_beside_since_is_realizable
 	"realizable (o1[t]:sbf = 1 S [t = 0]) && G (<:c>:sbf = o1[t]:sbf)"
 	": T" FAIL_REGEX "UNKNOWN|: F" REQUIRES ltlsynt)
 add_multiline_repl_test(realizable_cmd-run_of_a_constant_beside_since
-	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 1.*o1\\[0\\] := 1.*o1\\[1\\] := 1.*o1\\[2\\] := 1.*o1\\[3\\] := 1"
+	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 1.*o1\\[0\\] := 1.*o1\\[1\\] := 1.*o1\\[2\\] := 1.*o1\\[3\\] := 1|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 0.*o1\\[0\\] := 0.*o1\\[1\\] := 0.*o1\\[2\\] := 0.*o1\\[3\\] := 0"
 	STDIN "o1:sbf := out console. run 4 steps (o1[t]:sbf = 1 S [t = 0]) && G (<:c>:sbf = o1[t]:sbf).\\nq\\nq\\n"
+	FAIL_REGEX "rror" REQUIRES ltlsynt)
+add_multiline_repl_test(realizable_cmd-run_of_a_constant_beside_always_since
+	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 1.*o1\\[0\\] := 1.*o1\\[1\\] := 1.*o1\\[2\\] := 1.*o1\\[3\\] := 1"
+	STDIN "o1:sbf := out console. run 4 steps (G (o1[t]:sbf = 1 S [t = 0])) && G (<:c>:sbf = o1[t]:sbf).\\nq\\nq\\n"
 	FAIL_REGEX ":= 0|rror" REQUIRES ltlsynt)
 # The run counted the lag of the hidden output as a lookback: step 0 became
 # a warm-up step, and o1[0] := 0 broke G o1[t] = <:c> beside o1[1] := a.

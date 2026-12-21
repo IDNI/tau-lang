@@ -697,12 +697,13 @@ add_repl_test(early_time-explicit_weak_until_shifts
 	"explicit ((o1[t-1] = 0) W (o2[t] = 1))"
 	"o1\\[t\\] = 0 W o2\\[t\\+1\\] = 1\\.[\r\n]" FAIL_REGEX "${_after_refusal}" NO_TRACE)
 # beside an until that reads back, a bare conjunct under <->, ^^, ?: or <-
-# keeps its place
+# keeps its place (it reads fixed steps: one that reads t outside every
+# temporal operator is refused, no implicit always is read into it)
 foreach(_case
-		"equiv|o3[t] = 0 <-> o4[t] = 0|o3\\[t\\] = 0 <-> o4\\[t\\] = 0"
-		"xor|o3[t] = 0 ^^ o4[t] = 0|o3\\[t\\] = 0 \\^\\^ o4\\[t\\] = 0"
-		"conditional|o3[t] = 0 ? o4[t] = 0 : o5[t] = 0|o3\\[t\\] = 0 [?] o4\\[t\\] = 0 : o5\\[t\\] = 0"
-		"rimply|o3[t] = 0 <- o4[t] = 0|o3\\[t\\] = 0 <- o4\\[t\\] = 0")
+		"equiv|o3[0] = 0 <-> o4[0] = 0|o3\\[0\\] = 0 <-> o4\\[0\\] = 0"
+		"xor|o3[0] = 0 ^^ o4[0] = 0|o3\\[0\\] = 0 \\^\\^ o4\\[0\\] = 0"
+		"conditional|o3[0] = 0 ? o4[0] = 0 : o5[0] = 0|o3\\[0\\] = 0 [?] o4\\[0\\] = 0 : o5\\[0\\] = 0"
+		"rimply|o3[0] = 0 <- o4[0] = 0|o3\\[0\\] = 0 <- o4\\[0\\] = 0")
 	string(REPLACE "|" ";" _case "${_case}")
 	list(GET _case 0 _what)
 	list(GET _case 1 _conjunct)
@@ -712,9 +713,10 @@ foreach(_case
 		"o1\\[t\\] = 0 U o2\\[t\\+1\\] = 1 && \\(${_printed}\\)\\.[\r\n]"
 		FAIL_REGEX "${_after_refusal}" NO_TRACE)
 endforeach()
-# a conditional with a clock beside the always part is guarded with it
+# a conditional with a clock in the always part is guarded with it (written
+# under G: a bare one reads t outside every temporal operator)
 add_repl_test(early_time-explicit_conditional_beside_the_always_part
-	"explicit (G o1[t-1] = 0) && ([t = 0] ? o2[t] = 0 : o2[t] = 1)"
+	"explicit (G o1[t-1] = 0) && G ([t = 0] ? o2[t] = 0 : o2[t] = 1)"
 	"always \\(\\[t > 0\\] -> o1\\[t-1\\] = 0\\) && always \\(\\[t > 0\\] -> \\(\\[t = 0\\] [?] o2\\[t\\] = 0 : o2\\[t\\] = 1\\)\\)\\.[\r\n]"
 	FAIL_REGEX "${_after_refusal}" NO_TRACE)
 # alternatives start at their own lookback; under <- the antecedent is read
@@ -761,27 +763,27 @@ add_repl_test(early_time-explicit_valid_refuses_forward_read_beside_unread_const
 	"explicit_valid (G [t<0]) && (G ([t<0] && o1[t+1]=0))"
 	"not rewritten: a forward read beside an alternative of a disjunction that holds a time constraint and reads no stream"
 	FAIL_REGEX "${_after_refusal}" NO_TRACE)
-# read as valid, a bare read back on the left of -> is a top-level conjunct
-# of the negation, an always statement as in a sat formula: it is written
-# with its start, not refused (the G beside it starts with it)
+# No implicit always: a bare read back beside G reads t outside every
+# temporal operator, read as valid (a conjunct of the negation) and as sat
+# alike, and the parse-time scoping check refuses it, as valid and sat
+# refuse it.
 add_repl_test(early_time-explicit_valid_bare_read_back_conjunct
 	"explicit_valid (o1[t-1] = 0 && (G o2[t] = 0)) -> (G o3[t] = 0)"
-	"always \\(\\[t > 0\\] -> o1\\[t-1\\] = 0\\)"
-	FAIL_REGEX "not rewritten|${_after_refusal}" NO_TRACE)
-# control: the same shape read as sat is rewritten
+	"must be scoped by a temporal quantifier \\(value=o1\\[t-1\\]"
+	FAIL_REGEX "${_after_refusal}" NO_TRACE)
 add_repl_test(early_time-explicit_sat_bare_read_back_conjunct
 	"explicit (o1[t-1] = 0 && (G o2[t] = 0))"
-	"o1\\[t\\] = 0 && always o2\\[t\\+1\\] = 0"
-	FAIL_REGEX "not rewritten|${_after_refusal}" NO_TRACE)
-# the parse-time scoping check reads the argument of explicit_valid by the
-# clauses of its negation too: a bare read back that is a conjunct of the
-# negation passes it, also when the root is the negation, and is written
-# with its start (shifted or guarded)
+	"must be scoped by a temporal quantifier \\(value=o1\\[t-1\\]"
+	FAIL_REGEX "${_after_refusal}" NO_TRACE)
 add_repl_test(early_time-explicit_valid_bare_read_back_under_negation
 	"explicit_valid !(o1[t-1] = 0 && (G o2[t] = 0))"
-	"o1\\[t\\] = 0|\\[t > 0\\] -> o1\\[t-1\\] = 0"
-	FAIL_REGEX "not rewritten|must be scoped|semantic error|${_after_refusal}"
-	NO_TRACE)
+	"must be scoped by a temporal quantifier \\(value=o1\\[t-1\\]"
+	FAIL_REGEX "${_after_refusal}" NO_TRACE)
+# written under G, the read back is a statement of the always part
+add_repl_test(early_time-explicit_sat_always_read_back_conjunct
+	"explicit (G o1[t-1] = 0) && (G o2[t] = 0)"
+	"always o1\\[t\\] = 0 && always o2\\[t\\+1\\] = 0"
+	FAIL_REGEX "not rewritten|${_after_refusal}" NO_TRACE)
 # control: valid itself still reads its formula as written, where the bare
 # read back stands beside G unscoped (refused as too open by the time check,
 # which runs first, or as unscoped by the scoping check)

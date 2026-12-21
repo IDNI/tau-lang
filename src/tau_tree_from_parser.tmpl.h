@@ -1069,10 +1069,16 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			&& open_time_fragment<node>(transformed) ? transformed : nullptr;
 		// Rewrite G(A && G(B)) → G(A) && G(B) before semantic error check.
 		transformed = unnest_nested_always<node>(transformed);
-		// before the bare conjuncts beside a future operator are scoped
+		// No implicit always: a conjunct without a future operator is read
+		// at step 0, as written, and the warning suggests `always`. A time
+		// t outside every temporal operator is refused (check_spec_time
+		// above, and the scoping check below). A fragment gets its time
+		// scope where it is used (`always (%1)`): it is checked with its
+		// bare conjuncts beside a future operator under `always`, and given
+		// back as written (below).
 		if (options.warn_implicit_always && !fragment)
 			warn_implicit_always_of_input<node>(transformed, r);
-		transformed = scope_bare_clauses<node>(transformed);
+		if (fragment) transformed = scope_bare_clauses<node>(transformed);
 		if (options.before_shift) *options.before_shift = transformed;
 		{
 			std::optional<defer_past_forward_shift_scope> defer;
@@ -1103,8 +1109,8 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		}
 
 		// A stored formula can acquire its temporal scope at the use of %1.
-		// Keep the typed command after checking it, before any implicit G
-		// or shift of its free time indices.
+		// Keep the typed command after checking it, before any shift of its
+		// free time indices.
 		if (options.history_lookup && before_scope != transformed
 			&& tau::get(before_scope).is(tau::cli))
 		{
@@ -1122,7 +1128,7 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			if (changed) transformed = tau::get(tau::cli, commands);
 		}
 		// Validate the complete input above, then give a fragment back
-		// without inventing G or shifting its written positions.
+		// without shifting its written positions.
 		if (fragment) transformed = fragment;
 	}
 	if (options.reget_with_hooks) transformed = reget(transformed);

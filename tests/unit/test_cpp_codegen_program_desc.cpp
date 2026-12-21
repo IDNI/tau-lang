@@ -597,8 +597,8 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		// the abstraction's table chose o1[0] = 1 and broke the spec at
 		// step 2
 		const char* specs[] = {
-			"always o2[t]:bv[1] = o1[t-1]:bv[1] "
-			"&& o3[t]:bv[1] = o2[t-1]:bv[1] && o3[t-1]:bv[1] = 0.",
+			"always (o2[t]:bv[1] = o1[t-1]:bv[1] "
+			"&& o3[t]:bv[1] = o2[t-1]:bv[1] && o3[t-1]:bv[1] = 0).",
 			"(always o2[t] = o1[t-1]) && (sometimes o1[t-2] = 1)." };
 		for (const char* spec : specs) {
 			CAPTURE(spec);
@@ -622,8 +622,8 @@ TEST_SUITE("cpp_codegen_program_desc") {
 
 	TEST_CASE("build_program_desc: atoms over earlier outputs get a Mealy view whatever the retired bound") {
 		tref fm = parse_like_compile_spec(
-			"always o2[t]:bv[1] = o1[t-1]:bv[1] "
-			"&& o3[t]:bv[1] = o2[t-1]:bv[1] && o3[t-1]:bv[1] = 0.");
+			"always (o2[t]:bv[1] = o1[t-1]:bv[1] "
+			"&& o3[t]:bv[1] = o2[t-1]:bv[1] && o3[t-1]:bv[1] = 0).");
 		REQUIRE(fm != nullptr);
 		auto sol = solve_ltl_aba<node_t>(fm);
 		REQUIRE(sol.has_value());

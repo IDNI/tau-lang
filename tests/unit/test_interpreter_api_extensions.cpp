@@ -855,7 +855,7 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 				nso_rr.value().main->get(), ctx);
 			REQUIRE(i.has_value());
 			tref psi = parse_formula(
-				"always o2[t]:tau = 1 && o3[t]:tau = 1");
+				"always (o2[t]:tau = 1 && o3[t]:tau = 1)");
 			REQUIRE(psi != nullptr);
 			// Fill every free descriptor number up to the highest open
 			// one, so that the next one is above them all, then allow

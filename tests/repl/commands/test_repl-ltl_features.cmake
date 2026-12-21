@@ -400,9 +400,15 @@ add_repl_test(ltl_features-forward_reference_bare_since_beside_now_sat
 add_repl_test(ltl_features-forward_reference_bare_since_beside_now_unsat
 	"sat ((o1[t+1]:bv[1] = 1) S (o2[t+1]:bv[1] = 1)) && G (o3[t]:bv[1] = 1) && (o2[1]:bv[1] = 0)"
 	"%1: F" FAIL_REGEX "%1: T|forward reference|UNKNOWN|rror")
-add_repl_test(ltl_features-forward_reference_bare_since_every_step
+# no implicit always: the bare since asks o2[1] = 1 at step 0 only, so steps
+# 2 on are free (read at every step, as `always`, o2[2] = 0 and o1[2] = 1
+# break it at step 1)
+add_repl_test(ltl_features-forward_reference_bare_since_step_0_only
 	"sat ((o1[t+1]:bv[1] = 0) S (o2[t+1]:bv[1] = 1)) && (o1[2]:bv[1] = 1) && (o2[2]:bv[1] = 0)"
-	": F" FAIL_REGEX ": T|forward reference|UNKNOWN|rror")
+	": T" FAIL_REGEX ": F|forward reference|UNKNOWN|rror")
+add_repl_test(ltl_features-forward_reference_always_since_every_step
+	"sat (G ((o1[t+1]:bv[1] = 0) S (o2[t+1]:bv[1] = 1))) && (o1[2]:bv[1] = 1) && (o2[2]:bv[1] = 0)"
+	": F" FAIL_REGEX ": T|forward reference|UNKNOWN|rror" REQUIRES ltlsynt)
 # Every always statement joins the always part, also one with since or a
 # future operator in its body: the delay moves them together, so
 # `always o2[t] = 0` keeps step 0 (a statement delayed alone moved the start
@@ -427,8 +433,8 @@ add_repl_test(ltl_features-forward_reference_bare_since_keeps_own_start
 add_repl_test(ltl_features-forward_reference_bare_since_keeps_own_start_unshifted
 	"sat (historically o2[t-1]:bv[1] = 0) && ((o1[t]:bv[1] = 1) S (o3[t]:bv[1] = 1)) && (o3[0]:bv[1] = 0)"
 	"not supported|: F(\r|\n|$)" FAIL_REGEX ": T|UNKNOWN|Assertion|Segmentation fault" TIMEOUT 60)
-# With a future operator the since conjunct is an `always` statement, and
-# every statement starts at step 0, where it asks o3[0] = 1: F by the rule,
+# With a future operator the since conjunct is read at step 0 (no implicit
+# always), as every statement starts there, and asks o3[0] = 1: F by the rule,
 # whatever the always statement o2[t-1] reads at step 0 (written under
 # `always`: a bare one is refused as too open), in place and with the since
 # and the future operator brought in by definitions (before, the always part

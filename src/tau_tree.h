@@ -1043,8 +1043,8 @@ struct
 		// references shifted into lookbacks). Read by the early-time
 		// analysis (early_time.h).
 		tref* as_written = nullptr;
-		// Warn about the bare conjuncts that scope_bare_clauses scopes in
-		// a specification the input states (warn_implicit_always_of_input).
+		// Warn about the bare conjuncts, read at step 0 only, of a
+		// specification the input states (warn_implicit_always_of_input).
 		bool warn_implicit_always = false;
 		// A decision or run checks the written input before any time shifts.
 		result<bool> (*check_spec_time)(tref) = nullptr;

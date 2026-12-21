@@ -4392,7 +4392,9 @@ result<tref> pin_written_warm_ups(tref fm) {
 	// construction hooks fold a marker beside a constant, so such a
 	// clause is written with the time constraint of its start instead:
 	// `always [t < k]` and `sometimes [t >= k]`. A formula without
-	// temporal operator (read as its implicit always) is left as before.
+	// temporal operator (one clause body, read at every step; it reads
+	// fixed steps only when it comes from the user, check_spec_time) is
+	// left as before.
 	const bool finite = ltl_finite_routing();
 	bool implicit_always = false;
 	auto normalizes_to = [&](tref n, bool value) -> bool {
@@ -4702,8 +4704,10 @@ result<tref> pin_written_warm_ups(tref fm) {
 		default: return n;
 		}
 	};
-	// A formula without temporal operator is one clause, read as its
-	// implicit always.
+	// A formula without temporal operator is one clause body, read at
+	// every step: from the user it reads streams at fixed steps only (a
+	// time t outside every temporal operator is refused, check_spec_time),
+	// which says the same at every step.
 	implicit_always = !is_temporal(fm);
 	tref pfm = pin_past(fm, true);
 	if (failed) return r;

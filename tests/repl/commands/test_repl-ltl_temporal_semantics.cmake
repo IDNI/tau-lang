@@ -103,20 +103,28 @@ add_repl_test(ltl_temporal-run_since_beside_always_lookback_in_psi
 	"run 4 steps (always (o3[t]:bv[1] = 1)) && ((o1[t]:bv[1] = 1) S (o2[t-1]:bv[1] = 1))"
 	"not supported yet" FAIL_REGEX "Execution step|:= |Assertion|Segmentation fault")
 
-# A top-level conjunct without a future operator holds at every step, beside
-# temporal conjuncts as alone. For a past formula `realizable`, `sat` and
-# `run` therefore agree: `(o2 = 1) T (o1 = 1 && o1[t-1] = 0)` asks
-# `o1 = 1 && o1[t-1] = 0` at every step, which no trace gives.
-add_repl_test(ltl_temporal-top_level_trigger_invariant_realizable
+# No implicit always: a top-level conjunct without a future operator is read
+# at step 0 only, beside temporal conjuncts as alone. For a past formula
+# `realizable` and `sat` therefore agree: `(o2 = 1) T (o1 = 1 && o1[t-1] =
+# 0)`, its reads one step ahead, asks `o1[1] = 1 && o1[0] = 0` once, which a
+# trace gives (read at every step, as `always`, no trace gives it). The run
+# plays it, or refuses the top-level trigger whose right side reads back
+# once the forward reads are moved (as the run of such a since above).
+add_repl_test(ltl_temporal-top_level_trigger_step_0_realizable
 	"realizable (o2[t+1]:bv[1] = 1) T (o1[t+1]:bv[1] = 1 && o1[t]:bv[1] = 0)"
-	": F" REQUIRES ltlsynt)
-add_repl_test(ltl_temporal-top_level_trigger_invariant_sat
+	": T" REQUIRES ltlsynt)
+add_repl_test(ltl_temporal-top_level_trigger_step_0_sat
 	"sat (o2[t+1]:bv[1] = 1) T (o1[t+1]:bv[1] = 1 && o1[t]:bv[1] = 0)"
-	": F" REQUIRES ltlsynt)
-add_repl_test(ltl_temporal-top_level_trigger_invariant_run
+	": T" REQUIRES ltlsynt)
+add_repl_test(ltl_temporal-top_level_trigger_step_0_run
 	"run 3 steps (o2[t+1]:bv[1] = 1) T (o1[t+1]:bv[1] = 1 && o1[t]:bv[1] = 0)"
-	"unsat|unrealizable" NO_FAIL_REGEX REQUIRES ltlsynt)
-add_repl_test(ltl_temporal-top_level_since_invariant_realizable
+	"not supported yet|o1\\[1\\] := 1"
+	FAIL_REGEX "unsat|unrealizable|Assertion|Segmentation fault" REQUIRES ltlsynt)
+# under always it is the invariant no trace gives
+add_repl_test(ltl_temporal-always_trigger_invariant_sat
+	"sat G((o2[t+1]:bv[1] = 1) T (o1[t+1]:bv[1] = 1 && o1[t]:bv[1] = 0))"
+	": F" REQUIRES ltlsynt)
+add_repl_test(ltl_temporal-top_level_since_step_0_realizable
 	"realizable (o1[t+1]:bv[1] = 1) S (o2[t]:bv[1] = 1)"
 	": T" REQUIRES ltlsynt)
 # A bare atom beside a weak until is refused, not read as an always.
@@ -190,22 +198,28 @@ add_multiline_repl_test(ltl_temporal-once_through_warm_up_step_runs
 	STDIN "run 3 steps always (o2[t]:bv[1] = o2[t-1]:bv[1] && o3[t]:bv[1] = 0 && (once (o3[t]:bv[1] = 1))).\\nq\\nq\\n"
 	FAIL_REGEX "o3\\[0\\] :=|Assertion|Segmentation fault" REQUIRES ltlsynt bv)
 
-# A formula without a future operator is an invariant, which `valid` reads
-# under its negation: a trace that breaks it at any step refutes it.
-add_repl_test(ltl_temporal-valid_past_invariant_output
-	"valid (H(o1[t]:bv[1] = 0)) || (H(o1[t]:bv[1] = 1))" ": F"
+# A formula without a future operator speaks of step 0 only (no implicit
+# always), and `valid` reads it so under its negation: at step 0 `H` and `O`
+# read step 0 alone, so the first, second and fourth are T. The third reads
+# o1[1] beside o1[0], which a trace can break. Under `always` the first is
+# F: a trace that breaks it at a later step refutes it.
+add_repl_test(ltl_temporal-valid_past_step_0_output
+	"valid (H(o1[t]:bv[1] = 0)) || (H(o1[t]:bv[1] = 1))" ": T"
 	REQUIRES ltlsynt bv)
-add_repl_test(ltl_temporal-valid_past_invariant_input
-	"valid (H(i1[t]:bv[1] = 0)) || (H(i1[t]:bv[1] = 1))" ": F"
+add_repl_test(ltl_temporal-valid_past_step_0_input
+	"valid (H(i1[t]:bv[1] = 0)) || (H(i1[t]:bv[1] = 1))" ": T"
 	REQUIRES ltlsynt bv)
-add_repl_test(ltl_temporal-valid_past_invariant_lookback
+add_repl_test(ltl_temporal-valid_past_step_0_lookback
 	"valid (O(o1[t]:bv[1] = 0)) || (O(o1[t+1]:bv[1] = o1[t]:bv[1]))" ": F"
 	REQUIRES ltlsynt bv)
-add_repl_test(ltl_temporal-valid_past_invariant_implication
-	"valid (O(i1[t]:bv[1] = 1)) -> (H(i1[t]:bv[1] = 1))" ": F"
+add_repl_test(ltl_temporal-valid_past_step_0_implication
+	"valid (O(i1[t]:bv[1] = 1)) -> (H(i1[t]:bv[1] = 1))" ": T"
 	REQUIRES ltlsynt bv)
-add_repl_test(ltl_temporal-valid_past_invariant_holds
+add_repl_test(ltl_temporal-valid_past_step_0_holds
 	"valid H((o1[t]:bv[1] = 1) || (o1[t]:bv[1] = 0))" ": T"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-valid_past_invariant_output
+	"valid G((H(o1[t]:bv[1] = 0)) || (H(o1[t]:bv[1] = 1)))" ": F"
 	REQUIRES ltlsynt bv)
 
 # The scope of a formula is decided on the formula as written: one with a
@@ -223,10 +237,14 @@ add_repl_test(ltl_temporal-past_over_future_sat_at_step_zero
 	"%1: T[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|%1: F"
 	REQUIRES ltlsynt bv)
-# Control: without a future operator the formula holds at every step, where
-# [t = 0] fails at step 1.
-add_repl_test(ltl_temporal-past_only_sat_holds_at_every_step
-	"sat H([t = 0])" "%1: F[\r\n]"
+# Control: without a future operator the formula speaks of step 0 only (no
+# implicit always), where [t = 0] holds; under always it fails at step 1.
+add_repl_test(ltl_temporal-past_only_sat_at_step_zero
+	"sat H([t = 0])" "%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|%1: F"
+	REQUIRES ltlsynt)
+add_repl_test(ltl_temporal-past_only_sat_under_always
+	"sat G(H([t = 0]))" "%1: F[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|%1: T"
 	REQUIRES ltlsynt)
 # The program of that verdict keeps the scope too: it is built from the
@@ -245,12 +263,13 @@ add_repl_test(ltl_temporal-past_over_future_program_sat_at_step_zero
 	FLAGS --ltl-self-check-steps 64
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|contradicts itself|not executable|UNKNOWN|%1: F"
 	REQUIRES ltlsynt bv)
-# Control: a past-only formula with no future operator to remove is still held
-# at every step by the program path, where [t = 0] fails at step 1.
-add_repl_test(ltl_temporal-past_only_program_held_at_every_step
-	"realizable H([t = 0] && o1[t]:bv[1] = 1)" "%1: F[\r\n]"
+# Control: a past-only formula with no future operator to remove is read at
+# step 0 by the program path too (no implicit always): o1[0] = 1 meets it,
+# and the self-check reads the program's trace at step 0.
+add_repl_test(ltl_temporal-past_only_program_at_step_zero
+	"realizable H([t = 0] && o1[t]:bv[1] = 1)" "%1: T[\r\n]"
 	FLAGS --ltl-self-check-steps 64
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|contradicts itself|UNKNOWN|%1: T"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|contradicts itself|UNKNOWN|%1: F"
 	REQUIRES ltlsynt bv)
 
 # A bare conjunct beside a past clause is refused too, as is a bare

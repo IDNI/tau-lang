@@ -863,8 +863,12 @@ The naming conventions for `variable` are discussed in
 Furthermore, `term` is discussed in the sections
 [Boolean functions](#boolean-functions) and [Bitvectors](#bitvectors).
 Note that `always` and `sometimes` are ordinary formula-level operators, and no
-specification is read inside an implicit `always`: one that reads `t` outside
-every temporal operator is refused as too open (see above), and
+specification is read inside an implicit `always`. A specification starts at
+step 0: one that reads `t` outside every temporal operator is refused as too
+open (see above); a formula, or a conjunct of one, without a future operator,
+such as `H (o1[t] = 0)` or `(o1[t] = 1) S (o2[t] = 1)`, is a statement about
+step 0 only, as in TLSF and LTL, and each command warns about it and suggests
+writing `always (...)` around it to state it at every step; and
 `(o1[t] = 1) U [t = 0]` is satisfiable as written and unsatisfiable inside `G(...)`.
 The `predicate` non-terminal in the above grammar describes how
 to add predicate definitions directly into a formula. See the subsection
@@ -1015,16 +1019,15 @@ read from step 1, which is step 0 of the formula as written.
 to the steps it read before the rewrite: the steps the delay adds stand for
 steps before step 0, where `S` finds no witness and `T` asks nothing, so
 `G((o1[t+1] = 1) S (o2[t] = 1))` is `G((o1[t] = 1) S (o2[t-1] = 1 && [t >=
-1]))` read from step 1. A formula without a future operator holds at every
-step, and each of its conjuncts with `S` or `T` is such a clause, read from
-its own lookback, not with the other conjuncts:
-`(o1[t+1] = 1) S (o2[t+1] = 1)` is `G((o1[t] = 1) S (o2[t] = 1 && [t >=
-1]))` read from step 1. Beside a future operator, such a part holds at
-every step as the operand it is written as, before `->`, `<->` or `^^`
-negates it: `P -> always Q` is `(always P) -> always Q`, and `<->` and
-`^^` likewise, so `valid ((o1[t] = 1) S (o2[t] = 1)) <-> always ((o1[t] =
-1) S (o2[t] = 1))` is `T`. A negated member of a disjunction is read as
-the antecedent it stands for: `!P || always Q` is `P -> always Q`. On finite traces a forward reference is not
+1]))` read from step 1. No `always` is read into a formula: a part
+without a future operator, such as a conjunct with `S` or `T` only, is a
+statement about the step it starts at, read from its own lookback and
+delayed alone, not with the other conjuncts, and not at every step:
+`(o1[t+1] = 1) S (o2[t+1] = 1)` is `(o1[t] = 1) S (o2[t] = 1 && [t >= 1])`
+read at step 1, which is step 0 of the formula as written. So
+`valid ((o1[t] = 1) S (o2[t] = 1)) <-> always ((o1[t] = 1) S (o2[t] =
+1))` is `F` (the left side speaks of step 0 only), with a warning that
+suggests `always`; with `always` written on both sides it is `T`. On finite traces a forward reference is not
 rewritten: each comparison reads its value ahead at its own step, and a
 value past the end of the trace makes it false (see
 [Finite traces (LTLf)](#finite-traces-ltlf)); one inside `S` or `T` is
@@ -1036,9 +1039,9 @@ A formula stored in the history keeps the reading of the line that stored
 it. A formula that calls a
 definition is read with the call expanded, so the clause and the
 definition move together, and is read as the same formula written in place:
-a future operator that the call brings in makes the conjuncts beside it
-`always` clauses that move with the `always` part. In a specification read
-whole, such as a file or a string given to the API, too.
+a future operator that the call brings in leaves the conjuncts beside it
+as written, statements of their own. In a specification read whole, such
+as a file or a string given to the API, too.
 The result of a command that rewrites a formula, such as `normalize` or `dnf`,
 is the rewritten formula. A forward reference in the offsets of a recurrence
 relation is refused.
@@ -5197,11 +5200,13 @@ always ([t > 0] && [t != 5] -> o1[t] = 1) && always ([t > 0] -> o2[t] = o2[t-1])
 ```
 
 The statements a formula joins with `&&` form one clause. Its `always`
-statements and bare conjuncts start together at the deepest lookback `K` of
-any of them. Each is shifted forward by `K` (every stream offset `+ K`) when
-none has a time constraint, a fixed position or a past operator.
-Otherwise each is guarded with `always ([t > K-1] -> ...)` also a bare conjunct, and a conjunct such as `o2[0] = 0`, which reads no
-relative stream, keeps an `always` of its own. A `sometimes` statement that
+statements start together at the deepest lookback `K` of any of them. Each
+is shifted forward by `K` (every stream offset `+ K`) when none has a time
+constraint, a fixed position or a past operator.
+Otherwise each is guarded with `always ([t > K-1] -> ...)`, and a conjunct such as `o2[0] = 0`, which reads no
+relative stream, keeps an `always` of its own. A bare conjunct (no future
+operator) is no `always` statement: it is a statement about its start
+(no implicit `always`), asked at its own lookback `k`, as an `until` is. A `sometimes` statement that
 reads `k` back becomes `sometimes ([t > k-1] && ...)` or is shifted forward
 by `k`. Another statement, such as an `until`, is asked at step `k`:
 `sometimes ([t = k] && ...)`. Each alternative of a disjunction is a clause

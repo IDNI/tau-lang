@@ -49,9 +49,9 @@ std::vector<std::string> temporal_formulas() {
 	fs.push_back(bin(bin(a, "R", b), "^^", un("F", c)));
 	fs.push_back(neg(bin(bin(a, "U", b), "->", bin(c, "W", a))));
 	fs.push_back(neg(bin(a, "S", bin(b, "U", a))));
-	// A past-only operand beside a temporal statement holds at every
-	// step as an operand: the negation forms put its `always` in before
-	// they push the expansion's negation into it.
+	// A past-only operand beside a temporal statement is read at step 0:
+	// a negation form that pushes the expansion's negation into it keeps
+	// its meaning.
 	fs.push_back(bin(bin(a, "S", b), "->", un("G", c)));
 	fs.push_back(bin(un("H", a), "<->", un("F", c)));
 	fs.push_back(bin(neg(bin(a, "T", b)), "^^", un("G", c)));
@@ -139,39 +139,34 @@ TEST_SUITE("normal forms of temporal formulas") {
 		}
 	}
 
-	// A formula without a future operator holds at every step, and so does
-	// one as an operand of `<->`, `->` or `^^` beside a temporal statement:
-	// `P <-> always Q` is `(always P) <-> always Q`. The `always` goes on
-	// the operand before the expansion of the connective negates it; on
-	// `always !P` instead the first formula was F, so the normal forms of a
-	// past-only formula, which make its `always` explicit, were not
-	// equivalent to it.
-	TEST_CASE("a past-only operand beside a temporal statement holds at "
-		"every step" * doctest::skip(!ltlsynt_available()))
+	// No implicit always: a specification starts at step 0, and a part
+	// without a future operator, alone or as an operand of `<->`, `->` or
+	// `^^` beside a temporal statement, speaks of step 0 only. So `P <->
+	// always P` is no tautology for a past formula P, `always P -> P` is,
+	// and with `always` written on both sides the equivalence holds.
+	TEST_CASE("a past-only operand beside a temporal statement is read at "
+		"step 0" * doctest::skip(!ltlsynt_available()))
 	{
 		const std::string s = bin(a, "S", b);
 		const std::string h = un("H", a);
-		const std::string fs[] = {
-			bin(s, "<->", un("G", s)),
-			bin(un("G", s), "<->", s),
-			bin(s, "->", un("G", s)),
-			bin(un("G", s), "->", s),
-			neg(bin(s, "^^", un("G", s))),
-			bin(neg(s), "<->", un("G", neg(s))),
-			bin(h, "<->", un("G", h)),
-			bin(bin(s, "->", un("G", s)), "&&",
-				bin(h, "<->", un("G", h))),
+		struct { std::string f; bool valid; } cases[] = {
+			{ bin(s, "<->", un("G", s)), false },
+			{ bin(un("G", s), "<->", s), false },
+			{ bin(s, "->", un("G", s)), false },
+			{ bin(un("G", s), "->", s), true },
+			{ neg(bin(s, "^^", un("G", s))), false },
+			{ bin(neg(s), "<->", un("G", neg(s))), false },
+			{ bin(h, "<->", un("G", h)), false },
+			{ bin(un("G", s), "<->", un("G", s)), true },
+			{ bin(un("G", h), "<->", un("G", un("G", h))), true },
+			{ bin(s, "->", un("G", c)), false },
 		};
-		for (const auto& f : fs) {
-			CAPTURE(f);
-			auto r = tau_api::valid(f);
+		for (const auto& cs : cases) {
+			CAPTURE(cs.f);
+			auto r = tau_api::valid(cs.f);
 			REQUIRE(r.has_value());
-			CHECK(r.value());
+			CHECK(r.value() == cs.valid);
 		}
-		// The antecedent's always is its own, not the statement's.
-		auto r = tau_api::valid(bin(s, "->", un("G", c)));
-		REQUIRE(r.has_value());
-		CHECK_FALSE(r.value());
 	}
 
 	// `!always a` is `sometimes !a`, and `!sometimes a` is `always !a`

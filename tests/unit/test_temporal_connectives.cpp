@@ -263,10 +263,12 @@ TEST_SUITE("temporal connectives — unsat negative cases stay unsat") {
 		CHECK(unsat_str("(G (o1[t] = 0)) && (G (o1[t] = 1))."));
 	}
 
-	TEST_CASE("G(o1=0) && o1[t] = 1 (mix of G and bare equation)") {
-		// A G-conjunct with a non-temporal contradiction should
-		// stay unsat.
-		CHECK(unsat_str("(G (o1[t] = 0)) && o1[t] = 1."));
+	TEST_CASE("G(o1=0) && o1[0] = 1 (mix of G and bare equation)") {
+		// A G-conjunct with a non-temporal contradiction should stay
+		// unsat. The bare equation reads a fixed step: one that reads t
+		// outside every temporal operator is refused (no implicit
+		// always).
+		CHECK(unsat_str("(G (o1[t] = 0)) && o1[0] = 1."));
 	}
 
 	TEST_CASE("triple-G with internal contradiction") {

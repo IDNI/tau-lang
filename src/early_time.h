@@ -143,26 +143,27 @@ std::string early_time_warning(tref spec);
  *
  * Today (README "Lookback initialization") the statements a formula
  * reaches through conjunctions (with negations pushed inward) form one
- * clause: its `G` statements (an `F` under a negation) and its bare
- * top-level conjuncts are the always part, which starts at the deepest
- * lookback K of any of them, and each other statement starts at its own
- * deepest lookback k. Each alternative of a disjunction (`||`, `->`, a
- * negated `&&`) is a clause of its own, starting at its own lookback.
- * - the always part with K > 0: when each of its statements is a top-level
- *   bare conjunct or `G B` with a body free of temporal operators, and none
- *   has a time constraint, a fixed position or a past operator,
- *   every one is shifted forward by K (every stream offset
- *   + K). Otherwise every one is guarded: `G ([t > K-1] -> B)`, also a bare
- *   B, with the conjuncts of B that read no relative stream (`o2[0] = 0`)
- *   kept in a `G` of their own; `F ([t > K-1] && B)` for an `F` there. A
- *   statement that already holds before K is kept. Shifting some and
- *   guarding others would change today's meaning: forward reads move the
- *   shared start.
+ * clause: its `G` statements (an `F` under a negation) are the always
+ * part, which starts at the deepest lookback K of any of them, and each
+ * other statement starts at its own deepest lookback k. A bare top-level
+ * conjunct (no future operator) is no always statement: no implicit always
+ * is read into a specification, and it is a statement of its own, asked at
+ * its start. Each alternative of a disjunction (`||`, `->`, a negated
+ * `&&`) is a clause of its own, starting at its own lookback.
+ * - the always part with K > 0: when each of its statements is `G B` with
+ *   a body free of temporal operators, and none has a time constraint, a
+ *   fixed position or a past operator, every one is shifted forward by K
+ *   (every stream offset + K). Otherwise every one is guarded:
+ *   `G ([t > K-1] -> B)`, with the conjuncts of B that read no relative
+ *   stream (`o2[0] = 0`) kept in a `G` of their own; `F ([t > K-1] && B)`
+ *   for an `F` there. A statement that already holds before K is kept.
+ *   Shifting some and guarding others would change today's meaning:
+ *   forward reads move the shared start.
  * - a top-level statement of its own: shifted forward by k under the same
  *   conditions; otherwise, and inside a disjunction always,
  *   `G ([t > k-1] -> B)`, `F ([t > k-1] && B)`, or `F ([t = k] && S)` for
- *   U, R and W (S asked at step k; `G ([t = k] -> S)` under a negation,
- *   so that the negated statement stays a sometimes).
+ *   U, R, W and a bare statement (S asked at step k; `G ([t = k] -> S)`
+ *   under a negation, so that the negated statement stays a sometimes).
  * - the operand of a past operator is asked from its deepest lookback k on:
  *   `[t > k-1] -> x` on the left of `S`, the right of `T` and under `H`,
  *   `[t > k-1] && x` on the right of `S`, the left of `T` and under `O`.

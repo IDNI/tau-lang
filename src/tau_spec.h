@@ -116,7 +116,7 @@ struct tau_spec {
 	void keep_as_written() { mode_ = build_mode::as_written; }
 	/// Check the parsed main before a rewrite can change its time indices.
 	void check_spec_time(result<bool> (*check)(tref)) { check_time_ = check; }
-	/// @brief Give no warning about bare conjuncts read as `always`
+	/// @brief Give no warning about bare conjuncts read at step 0 only
 	/// (warn_implicit_always_of_input), as for a constant of type tau.
 	void no_implicit_always_warning() { warn_implicit_always_ = false; }
 	/// @brief The main formula as it was added, or `nullptr` until a

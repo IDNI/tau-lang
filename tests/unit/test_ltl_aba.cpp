@@ -4584,16 +4584,16 @@ TEST_SUITE("Positional atoms: X-encoding") {
 	// The prop of a hoisted initial value reads its relativized atom at
 	// every step; only its own step fixes it, so o1 may stay 0 afterwards.
 	TEST_CASE("an initial value leaves its stream free at later steps") {
-		tref fm = spec_main("(always o1[0]:bv[2] = {0} "
-			"&& o1[t]:bv[2] = o1[t-1]:bv[2]) "
+		tref fm = spec_main("(always (o1[0]:bv[2] = {0} "
+			"&& o1[t]:bv[2] = o1[t-1]:bv[2])) "
 			"&& (sometimes o2[t]:bv[2] = {1}).");
 		REQUIRE(fm != nullptr);
 		CHECK(realizable(fm));
 	}
 
 	TEST_CASE("initial values with a delay chain and sometimes are REALIZABLE") {
-		tref fm = spec_main("(always o1[0]:bv[2] = {0} && o2[0]:bv[2] = {0} "
-			"&& o2[t]:bv[2] = o1[t-1]:bv[2]) "
+		tref fm = spec_main("(always (o1[0]:bv[2] = {0} && o2[0]:bv[2] = {0} "
+			"&& o2[t]:bv[2] = o1[t-1]:bv[2])) "
 			"&& (sometimes o2[t]:bv[2] = {1}).");
 		REQUIRE(fm != nullptr);
 		CHECK(realizable(fm));
@@ -4602,8 +4602,8 @@ TEST_SUITE("Positional atoms: X-encoding") {
 	// o1[0] = 1 and o1[1] = 1 relativize to the same o1[t] = 1: one prop,
 	// guarded at both steps.
 	TEST_CASE("equal relativized atoms of two conjuncts share one prop") {
-		tref fm = spec_main("(always o1[0]:bv[2] = {1} && o1[1]:bv[2] = {1} "
-			"&& o2[0]:bv[2] = {1} && o2[t]:bv[2] = o1[t-1]:bv[2]) "
+		tref fm = spec_main("(always (o1[0]:bv[2] = {1} && o1[1]:bv[2] = {1} "
+			"&& o2[0]:bv[2] = {1} && o2[t]:bv[2] = o1[t-1]:bv[2])) "
 			"&& (sometimes (o1[t-1]:bv[2] = o2[t]:bv[2] "
 			"&& o2[t]:bv[2] != o1[t]:bv[2])).");
 		REQUIRE(fm != nullptr);
@@ -4646,10 +4646,10 @@ TEST_SUITE("Strategy played against the data") {
 	}
 
 	TEST_CASE("a contradiction chain longer than the lookback window is UNREALIZABLE") {
-		tref fm = spec_main("(always o2[t]:bv[1] = o1[t-2]:bv[1] "
+		tref fm = spec_main("(always (o2[t]:bv[1] = o1[t-2]:bv[1] "
 			"&& o3[t]:bv[1] = o2[t-2]:bv[1] "
 			"&& !(o1[t]:bv[1] = o3[t]:bv[1]) "
-			"&& o3[t-2]:bv[1] = o1[t]:bv[1]) "
+			"&& o3[t-2]:bv[1] = o1[t]:bv[1])) "
 			"&& (sometimes o1[t-1]:bv[1] = 1).");
 		REQUIRE(fm != nullptr);
 		CHECK_FALSE(realizable(fm));
@@ -4682,16 +4682,16 @@ TEST_SUITE("Data game") {
 	}
 
 	TEST_CASE("a delayed copy of a past input meets it") {
-		tref fm = spec_main("(always o1[1]:bv[1] = 1 "
-			"&& o2[t]:bv[1] = o1[t-1]:bv[1]) "
+		tref fm = spec_main("(always (o1[1]:bv[1] = 1 "
+			"&& o2[t]:bv[1] = o1[t-1]:bv[1])) "
 			"&& (sometimes i1[t-1]:bv[1] = o2[t]:bv[1]).");
 		REQUIRE(fm != nullptr);
 		CHECK(decided(fm) == std::optional<bool>(true));
 	}
 
 	TEST_CASE("a value fixed two steps before the input is UNREALIZABLE") {
-		tref fm = spec_main("(always o1[0]:bv[1] = 0 "
-			"&& o1[t]:bv[1] = o2[t-1]:bv[1]) "
+		tref fm = spec_main("(always (o1[0]:bv[1] = 0 "
+			"&& o1[t]:bv[1] = o2[t-1]:bv[1])) "
 			"&& (sometimes i1[t-1]:bv[1] = o1[t-1]:bv[1]).");
 		REQUIRE(fm != nullptr);
 		CHECK(decided(fm) == std::optional<bool>(false));
@@ -4710,8 +4710,8 @@ TEST_SUITE("Data game") {
 	// o1 mirrors i1, so the goal is !(i1[t] = 1) || i1[t-1] = 1, which two
 	// steps of any input sequence meet.
 	TEST_CASE("an output that mirrors an input can still meet a goal over it") {
-		tref fm = spec_main("(always o2[1]:bv[1] = 0 && o2[0]:bv[1] = 0 "
-			"&& o1[t]:bv[1] = i1[t]:bv[1]) "
+		tref fm = spec_main("(always (o2[1]:bv[1] = 0 && o2[0]:bv[1] = 0 "
+			"&& o1[t]:bv[1] = i1[t]:bv[1])) "
 			"&& (sometimes (!(o1[t]:bv[1] = 1) || i1[t-1]:bv[1] = 1)).");
 		REQUIRE(fm != nullptr);
 		CHECK(decided(fm) == std::optional<bool>(true));
@@ -4720,8 +4720,8 @@ TEST_SUITE("Data game") {
 	// The always part reads two steps back, so o1[0] and o1[1] are free and
 	// the goal holds at step 1.
 	TEST_CASE("an outputs-only goal met during the warm-up is REALIZABLE") {
-		tref fm = spec_main("(always (o1[0] = 1 || o2[0] = 1) && o2[t] = o1[t-1] "
-			"&& (o2[t-1] = 1 && o2[t-1] = o1[t-1]) && !(o1[t-2] = 0)) "
+		tref fm = spec_main("(always ((o1[0] = 1 || o2[0] = 1) && o2[t] = o1[t-1] "
+			"&& (o2[t-1] = 1 && o2[t-1] = o1[t-1]) && !(o1[t-2] = 0))) "
 			"&& (sometimes o1[t] = o2[t-1]).");
 		REQUIRE(fm != nullptr);
 		CHECK(decided(fm) == std::optional<bool>(true));
@@ -4920,8 +4920,8 @@ TEST_SUITE("Data game strategy") {
 	// The always part holds at every step after its warm-up and the goal
 	// is met, whatever the input.
 	TEST_CASE("the strategy keeps the always part and meets the goal") {
-		tref fm = spec_main("(always o1[1]:bv[1] = 1 "
-			"&& o2[t]:bv[1] = o1[t-1]:bv[1]) "
+		tref fm = spec_main("(always (o1[1]:bv[1] = 1 "
+			"&& o2[t]:bv[1] = o1[t-1]:bv[1])) "
 			"&& (sometimes i1[t-1]:bv[1] = o2[t]:bv[1]).");
 		REQUIRE(fm != nullptr);
 		tref always = spec_main("o1[1]:bv[1] = 1 "
@@ -5232,8 +5232,8 @@ TEST_SUITE("Data game strategy") {
 	// Deciding whether the running spec, goals included, implies the
 	// update took minutes here; the check reads its always part only.
 	TEST_CASE("a revision of a spec with goals is decided quickly") {
-		auto run = run_revised("(always o1[0] = 0 && (o1[t-1] = o2[t] "
-			"|| !(o1[t-2] = 1))) && (sometimes o1[t-1] = 0) "
+		auto run = run_revised("(always (o1[0] = 0 && (o1[t-1] = o2[t] "
+			"|| !(o1[t-2] = 1)))) && (sometimes o1[t-1] = 0) "
 			"&& (sometimes !(o1[t-2] = o2[t-2])).",
 			"always o1[t] = 0", 5, 4);
 		REQUIRE(run.has_value());

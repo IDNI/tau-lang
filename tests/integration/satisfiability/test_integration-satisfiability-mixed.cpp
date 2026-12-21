@@ -5,19 +5,19 @@
 
 TEST_SUITE("Mixed Boolean algebras specs") {
 	TEST_CASE("simple always: no loopback") {
-		CHECK(sat_or_fail("(always o1[t]:bv[4] = { 1 } && o2[t] = 1)."));
+		CHECK(sat_or_fail("(always (o1[t]:bv[4] = { 1 } && o2[t] = 1))."));
 	}
 	TEST_CASE("simple always: loopback in tau") {
-		CHECK(sat_or_fail("(always o1[t]:bv[4] = { 1 } && o2[t-2] = o2[t])."));
+		CHECK(sat_or_fail("(always (o1[t]:bv[4] = { 1 } && o2[t-2] = o2[t]))."));
 	}
 	TEST_CASE("simple always: loopback in bv") {
-		CHECK(sat_or_fail("(always o1[t]:bv[4] = o1[t-2] && o2[t] = 1)."));
+		CHECK(sat_or_fail("(always (o1[t]:bv[4] = o1[t-2] && o2[t] = 1))."));
 	}
 	TEST_CASE("simple always: loopback in bv and tau") {
-		CHECK(sat_or_fail("(always o1[t]:bv[4] = o1[t-2] && o2[t] = o2[t])."));
+		CHECK(sat_or_fail("(always (o1[t]:bv[4] = o1[t-2] && o2[t] = o2[t]))."));
 	}
 	TEST_CASE("simple always: constant position") {
-		CHECK(sat_or_fail("(always o1[0]:bv[4] = { 1 } && o2[0] = 1)."));
+		CHECK(sat_or_fail("(always (o1[0]:bv[4] = { 1 } && o2[0] = 1))."));
 	}
 	TEST_CASE("simple sometimes: no loopback") {
 		CHECK(sat_or_fail("(sometimes (o1[t]:bv[4] = { 0 } || o2[t] = 0))."));
@@ -35,16 +35,16 @@ TEST_SUITE("Mixed Boolean algebras specs") {
 		CHECK(sat_or_fail("(always (o1[t]:bv[4] = o1[t-1] && o2[t] = o2[t-1])) || (sometimes (o1[t]:bv[4] = { 1 } && o2[t] = 1))."));
 	}
 	TEST_CASE("mixing always and sometimes: unsat") {
-		CHECK_FALSE(sat_or_fail("(always o1[t]:bv[4] = { 1 } && o2[t] = 1) && (sometimes (o1[t-1]:bv[4] = { 0 } || o2[t-1] = 0))."));
+		CHECK_FALSE(sat_or_fail("(always (o1[t]:bv[4] = { 1 } && o2[t] = 1)) && (sometimes (o1[t-1]:bv[4] = { 0 } || o2[t-1] = 0))."));
 	}
 }
 
 TEST_SUITE("Mixed: qlt with Bool") {
 	TEST_CASE("qlt and Bool always sat") {
-		CHECK(sat_or_fail("(always o1[t]:qlt > {0}:qlt && o2[t] = 1)."));
+		CHECK(sat_or_fail("(always (o1[t]:qlt > {0}:qlt && o2[t] = 1))."));
 	}
 	TEST_CASE("qlt and Bool unsat from qlt contradiction") {
-		CHECK_FALSE(sat_or_fail("(always o1[t]:qlt > {3/4}:qlt && o1[t]:qlt < {1/4}:qlt && o2[t] = 1)."));
+		CHECK_FALSE(sat_or_fail("(always (o1[t]:qlt > {3/4}:qlt && o1[t]:qlt < {1/4}:qlt && o2[t] = 1))."));
 	}
 	TEST_CASE("qlt positive sometimes and Bool sometimes sat") {
 		CHECK(sat_or_fail("(sometimes o1[t]:qlt > {0}:qlt) && (sometimes o2[t] = 0)."));
@@ -53,7 +53,7 @@ TEST_SUITE("Mixed: qlt with Bool") {
 
 TEST_SUITE("Mixed: qlt with bv") {
 	TEST_CASE("qlt and bv[4] always sat") {
-		CHECK(sat_or_fail("(always o1[t]:qlt = {1/2}:qlt && o2[t]:bv[4] = { 1 })."));
+		CHECK(sat_or_fail("(always (o1[t]:qlt = {1/2}:qlt && o2[t]:bv[4] = { 1 }))."));
 	}
 	TEST_CASE("qlt contradiction with bv[4] unsat") {
 		CHECK_FALSE(sat_or_fail("(always o1[t]:qlt > {3/4}:qlt) && (always o1[t]:qlt < {1/4}:qlt) && (always o2[t]:bv[4] = { 1 })."));
@@ -62,7 +62,7 @@ TEST_SUITE("Mixed: qlt with bv") {
 
 TEST_SUITE("Mixed: hsb with Bool") {
 	TEST_CASE("hsb top and Bool always sat") {
-		CHECK(sat_or_fail("(always o1[t]:hsb = {top}:hsb && o2[t] = 1)."));
+		CHECK(sat_or_fail("(always (o1[t]:hsb = {top}:hsb && o2[t] = 1))."));
 	}
 	TEST_CASE("hsb conflict with Bool sometimes unsat") {
 		CHECK_FALSE(sat_or_fail("(always o1[t]:hsb = {top}:hsb) && (always o1[t]:hsb = {bot}:hsb) && (sometimes o2[t] = 1)."));
@@ -71,7 +71,7 @@ TEST_SUITE("Mixed: hsb with Bool") {
 
 TEST_SUITE("Mixed: qint with Bool") {
 	TEST_CASE("qint interval and Bool always sat") {
-		CHECK(sat_or_fail("(always o1[t]:qint = {[0, 1)}:qint && o2[t] = 0)."));
+		CHECK(sat_or_fail("(always (o1[t]:qint = {[0, 1)}:qint && o2[t] = 0))."));
 	}
 	TEST_CASE("qint contradiction with Bool unsat") {
 		CHECK_FALSE(sat_or_fail("(always o1[t]:qint = {[0, 1/2)}:qint) && (always o1[t]:qint = {[1/2, 1)}:qint) && (always o2[t] = 1)."));
@@ -80,7 +80,7 @@ TEST_SUITE("Mixed: qint with Bool") {
 
 TEST_SUITE("Mixed: qlt, hsb and bv") {
 	TEST_CASE("qlt, hsb and bv[4] three streams sat") {
-		CHECK(sat_or_fail("(always o1[t]:qlt = {1/2}:qlt && o2[t]:hsb = {top}:hsb && o3[t]:bv[4] = { 1 })."));
+		CHECK(sat_or_fail("(always (o1[t]:qlt = {1/2}:qlt && o2[t]:hsb = {top}:hsb && o3[t]:bv[4] = { 1 }))."));
 	}
 	TEST_CASE("qlt, hsb and bv[4] qlt contradiction unsat") {
 		CHECK_FALSE(sat_or_fail("(always o1[t]:qlt > {3/4}:qlt) && (always o1[t]:qlt < {1/4}:qlt) && (always o2[t]:hsb = {top}:hsb) && (always o3[t]:bv[4] = { 1 })."));
@@ -89,7 +89,7 @@ TEST_SUITE("Mixed: qlt, hsb and bv") {
 
 TEST_SUITE("Mixed: tau with sbf") {
 	TEST_CASE("tau and sbf always sat") {
-		CHECK(sat_or_fail("(always o1[t] = 1 && o2[t]:sbf = 1)."));
+		CHECK(sat_or_fail("(always (o1[t] = 1 && o2[t]:sbf = 1))."));
 	}
 	TEST_CASE("sbf contradiction with tau unsat") {
 		CHECK_FALSE(sat_or_fail("(always o2[t]:sbf = 0) && (always o2[t]:sbf = 1) && (always o1[t] = 1)."));
@@ -98,7 +98,7 @@ TEST_SUITE("Mixed: tau with sbf") {
 
 TEST_SUITE("Mixed: sbf with qint") {
 	TEST_CASE("sbf and qint always sat") {
-		CHECK(sat_or_fail("(always o1[t]:sbf = 1 && o2[t]:qint = {[0, 1)}:qint)."));
+		CHECK(sat_or_fail("(always (o1[t]:sbf = 1 && o2[t]:qint = {[0, 1)}:qint))."));
 	}
 	TEST_CASE("sbf contradiction with qint unsat") {
 		CHECK_FALSE(sat_or_fail("(always o1[t]:sbf = 1) && (sometimes o1[t]:sbf = 0) && (always o2[t]:qint = {[0, 1)}:qint)."));
@@ -107,7 +107,7 @@ TEST_SUITE("Mixed: sbf with qint") {
 
 TEST_SUITE("Mixed: sbf with hsb") {
 	TEST_CASE("sbf and hsb always sat") {
-		CHECK(sat_or_fail("(always o1[t]:sbf = 1 && o2[t]:hsb = {top}:hsb)."));
+		CHECK(sat_or_fail("(always (o1[t]:sbf = 1 && o2[t]:hsb = {top}:hsb))."));
 	}
 	TEST_CASE("sbf contradiction with hsb unsat") {
 		CHECK_FALSE(sat_or_fail("(always o1[t]:sbf = 1) && (sometimes o1[t]:sbf = 0) && (always o2[t]:hsb = {top}:hsb)."));
@@ -116,7 +116,7 @@ TEST_SUITE("Mixed: sbf with hsb") {
 
 TEST_SUITE("Mixed: sbf with bv") {
 	TEST_CASE("sbf and bv[4] always sat") {
-		CHECK(sat_or_fail("(always o1[t]:sbf = 1 && o2[t]:bv[4] = { 1 })."));
+		CHECK(sat_or_fail("(always (o1[t]:sbf = 1 && o2[t]:bv[4] = { 1 }))."));
 	}
 	TEST_CASE("sbf contradiction with bv unsat") {
 		CHECK_FALSE(sat_or_fail("(always o1[t]:sbf = 1) && (sometimes o1[t]:sbf = 0) && (always o2[t]:bv[4] = { 1 })."));
@@ -125,7 +125,7 @@ TEST_SUITE("Mixed: sbf with bv") {
 
 TEST_SUITE("Mixed: qint with hsb") {
 	TEST_CASE("qint and hsb always sat") {
-		CHECK(sat_or_fail("(always o1[t]:qint = {[0, 1)}:qint && o2[t]:hsb = {top}:hsb)."));
+		CHECK(sat_or_fail("(always (o1[t]:qint = {[0, 1)}:qint && o2[t]:hsb = {top}:hsb))."));
 	}
 	TEST_CASE("qint contradiction with hsb unsat") {
 		CHECK_FALSE(sat_or_fail("(always o1[t]:qint = {[0, 1/2)}:qint) && (always o1[t]:qint = {[1/2, 1)}:qint) && (always o2[t]:hsb = {top}:hsb)."));
@@ -134,7 +134,7 @@ TEST_SUITE("Mixed: qint with hsb") {
 
 TEST_SUITE("Mixed: qint with bv") {
 	TEST_CASE("qint and bv[4] always sat") {
-		CHECK(sat_or_fail("(always o1[t]:qint = {[0, 1)}:qint && o2[t]:bv[4] = { 1 })."));
+		CHECK(sat_or_fail("(always (o1[t]:qint = {[0, 1)}:qint && o2[t]:bv[4] = { 1 }))."));
 	}
 	TEST_CASE("qint contradiction with bv unsat") {
 		CHECK_FALSE(sat_or_fail("(always o1[t]:qint = {[0, 1/2)}:qint) && (always o1[t]:qint = {[1/2, 1)}:qint) && (always o2[t]:bv[4] = { 1 })."));
@@ -143,7 +143,7 @@ TEST_SUITE("Mixed: qint with bv") {
 
 TEST_SUITE("Mixed: hsb with bv") {
 	TEST_CASE("hsb and bv[4] always sat") {
-		CHECK(sat_or_fail("(always o1[t]:hsb = {top}:hsb && o2[t]:bv[4] = { 1 })."));
+		CHECK(sat_or_fail("(always (o1[t]:hsb = {top}:hsb && o2[t]:bv[4] = { 1 }))."));
 	}
 	TEST_CASE("hsb contradiction with bv unsat") {
 		CHECK_FALSE(sat_or_fail("(always o1[t]:hsb = {top}:hsb) && (always o1[t]:hsb = {bot}:hsb) && (always o2[t]:bv[4] = { 1 })."));
@@ -152,7 +152,7 @@ TEST_SUITE("Mixed: hsb with bv") {
 
 TEST_SUITE("Mixed: all five BAs (sbf, tau, qint, hsb, bv)") {
 	TEST_CASE("all five BAs independent constraints sat") {
-		CHECK(sat_or_fail("(always o1[t]:sbf = 1 && o2[t] = 1 && o3[t]:qint = {[0, 1)}:qint && o4[t]:hsb = {top}:hsb && o5[t]:bv[4] = { 1 })."));
+		CHECK(sat_or_fail("(always (o1[t]:sbf = 1 && o2[t] = 1 && o3[t]:qint = {[0, 1)}:qint && o4[t]:hsb = {top}:hsb && o5[t]:bv[4] = { 1 }))."));
 	}
 	TEST_CASE("sbf contradiction in presence of all five BAs unsat") {
 		CHECK_FALSE(sat_or_fail("(always o1[t]:sbf = 1) && (sometimes o1[t]:sbf = 0) && (always o2[t] = 1) && (always o3[t]:qint = {[0, 1)}:qint) && (always o4[t]:hsb = {top}:hsb) && (always o5[t]:bv[4] = { 1 })."));

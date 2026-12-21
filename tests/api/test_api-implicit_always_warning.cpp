@@ -53,15 +53,35 @@ TEST_SUITE("Tau API - implicit always warning") {
 		CHECK( says(r.report(), "Specification is too open") );
 	}
 
-	// Parsed as a specification, the bare conjunct would get an always
-	// written around it beside the other one; get_formula gives the
-	// formula back as written.
+	// get_formula gives the formula back as written, and run refuses it.
 	TEST_CASE("the C++ run refuses a bare conjunct beside an always") {
 		auto fm = tau_api::get_formula("always o3[t] = 0 && o4[t] = 0");
 		REQUIRE( fm.has_value() );
 		auto r = run_one_step(fm.value());
 		CHECK( !r.has_value() );
 		CHECK( says(r.report(), "Specification is too open") );
+	}
+
+	// Parsed as a specification, the bare conjunct gets no always written
+	// around it either: the parse refuses it as unscoped, or the run as too
+	// open; never is it run as an always.
+	TEST_CASE("a specification with a bare conjunct beside an always is "
+		"refused")
+	{
+		auto spec = tau_api::get_spec("always o3[t] = 0 && o4[t] = 0.");
+		if (spec.has_value()) {
+			auto r = run_one_step(spec.value());
+			CHECK( !r.has_value() );
+			CHECK( says(r.report(), "Specification is too open") );
+		}
+	}
+
+	// No implicit always: a past formula is read at step 0 only, and the run
+	// warns about it before it plays it, suggesting always.
+	TEST_CASE("the C++ run of a past formula warns that it reads step 0") {
+		auto r = run_one_step("(o1[t] = 0) S (o1[t] = 0).");
+		CHECK( warns(r.report()) );
+		CHECK( says(r.report(), "at step 0 only") );
 	}
 
 	TEST_CASE("the C++ run takes an absolute step outside a temporal operator") {

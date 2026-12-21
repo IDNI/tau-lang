@@ -373,16 +373,11 @@ result<bit_game> bit_game_of(tref fm) {
 				{{label::name, get_var_name<node>(v)},
 				 {label::type_name, tname}});
 	}
-	// fm is the formula `realizable` decides (api::bit_spec). As
-	// is_ltl_aba_realizable reads it, a formula with past operators only
-	// holds at every step, which the normalizer does not write out for
-	// it: read once, at its first step, `(o1[t]:bv[1] = 0) T
-	// (o1[t]:bv[1] = 0)` gave the circuit o1 = 0, 1, 1, ... where `run`
-	// gives 0 at every step, and both verdicts were T.
+	// fm is the formula `realizable` decides (api::bit_spec), read as
+	// is_ltl_aba_realizable reads it: at step 0, with no implicit always,
+	// so a formula with past operators only holds at its first step, as
+	// `run` plays it.
 	tref target = fm;
-	if (has_past_operators<node>(target) && !tau::get(target).find_top(
-		is_future_temporal_quantifier<node>))
-			target = always_of_bare_conjuncts<node>(target);
 	ltl_aba_solution<node> partial;
 	TAU_TRY(auto solved, solve_ltl_aba<node>(target, &partial));
 	const auto& sol = solved ? *solved : partial;

@@ -398,7 +398,7 @@ TAU_TEST_PACK_INST(5, idni::diagnostics::result<std::string> ltl_skeleton<test_n
 TAU_TEST_PACK_INST(1, idni::diagnostics::result<tref> anti_prenexing::anti_prenex<test_node_t>(tref, std::function<bool (tref)> const&, std::chrono::duration<int64_t, std::ratio<1l, 1000000000l>>))
 TAU_TEST_PACK_INST(2, idni::diagnostics::result<tref> normalize_ba_terms<test_node_t>(tref))
 TAU_TEST_PACK_INST(3, idni::diagnostics::result<tref> normalize_parts<test_node_t, idni::diagnostics::result<tref> (&)(tref)>(tref, idni::diagnostics::result<tref> (&)(tref)))
-TAU_TEST_PACK_INST(3, idni::diagnostics::result<tref> place_implicit_always<test_node_t>(tref))
+TAU_TEST_PACK_INST(3, idni::diagnostics::result<tref> scope_temporal_layer<test_node_t>(tref))
 TAU_TEST_PACK_INST(2, idni::diagnostics::result<tref> sometimes_as_negated_always<test_node_t>(tref))
 TAU_TEST_PACK_INST(6, int get_deepest_lookback<test_node_t>(tref))
 TAU_TEST_PACK_INST(5, size_t anti_prenexing::formula_size<test_node_t>(tref))
