@@ -260,8 +260,13 @@ struct linker {
 		return out;
 	}
 
-	static tref apply(const std::string& name, const trefs& args) {
-		return tau::get(tau::bf, tau::get(tau::bf_ref, tau::build_ref(name, args)));
+	/// @p typed is the type written after the call, or nullptr.
+	static tref apply(const std::string& name, const trefs& args,
+		tref typed = nullptr)
+	{
+		trefs ch{ tau::build_sym(name), tau::build_ref_args(args) };
+		if (typed) ch.push_back(typed);
+		return tau::get(tau::bf, tau::get(tau::bf_ref, tau::get(tau::ref, ch)));
 	}
 	/// The function @p e as the first argument of its applications.
 	static tref function_term(const entry& e) {
@@ -311,7 +316,10 @@ struct linker {
 				args.push_back(at(a, inner, z));
 			}
 			args.insert(args.end(), z.begin(), z.end());
-			return apply(f.apply, args);
+			tref typed = nullptr;
+			for (tref x : tau::get(c.first()).children())
+				if (tau::get(x).is(tau::typed)) typed = x;
+			return apply(f.apply, args, typed);
 		}
 		const bool binds = c.is(tau::bf_fall) || c.is(tau::bf_fex);
 		if (binds) scope.push_back({ .name = name_of(c.first()),

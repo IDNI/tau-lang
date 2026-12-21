@@ -30,7 +30,9 @@ add_repl_test(second_order-strictly_above
 
 # one function under a universal quantifier
 add_repl_test(second_order-complement
-	"sat ex f all x f(x) = x':sbf" ": T" NO_TRACE)
+	"sat ex f all x f(x):sbf = x'" ": T" NO_TRACE)
+add_repl_test(second_order-type_on_a_call
+	"valid all f ex x f(x):sbf >= f(0)" ": T" NO_TRACE)
 add_repl_test(second_order-no_fixed_point
 	"sat ex f:bf[1]<sbf> all x f(x) != x" ": T" NO_TRACE)
 add_repl_test(second_order-fixed_point_not_always
@@ -72,7 +74,7 @@ add_repl_test(second_order-solve_complement
 	"solve ex f:bf[1]<sbf> (f(0) = 1 && f(1) = 0)" "f := x1'" NO_TRACE)
 add_repl_test(second_order-solve_everywhere
 	"solve ex f:bf[2]<sbf> all x, y f(x,y) = x & y'"
-	"f := (x1 x2'|x2' x1)" NO_TRACE)
+	"f := (x1[ &]*x2'|x2'[ &]*x1)" NO_TRACE)
 add_repl_test(second_order-solve_none
 	"solve ex f:bf[1]<sbf> (f(0) = 1 && (all x f(x) = 0))" "no solution" NO_TRACE)
 

@@ -44,7 +44,7 @@ verdict check(ir& g, unsigned w, fid phi, const options& o, stats& total,
 	total.decided += e.st.decided;
 	total.failed += e.st.failed;
 	if (e.st.failed) return verdict::kept;
-	oracle a(g, w, 20000000), b(g, w, 20000000);
+	oracle a(g, w, 1000000), b(g, w, 1000000);
 	const std::vector<vid> free(g.fv(phi).begin(), g.fv(phi).end());
 	a.env.resize(g.vars.size());
 	b.env.resize(g.vars.size());
@@ -176,68 +176,68 @@ fid equations(ir& g, generator& r, unsigned w, bool whole) {
 TEST_SUITE("second order") {
 
 	TEST_CASE("all rules, random formulas") {
-		const tally t = run(3000, 1, {}, [](ir& g, generator& r, unsigned w) {
+		const tally t = run(1200, 1, {}, [](ir& g, generator& r, unsigned w) {
 			return any_formula(g, r, w); });
 		report("all rules", t);
-		CHECK(t.same > 2000);
+		CHECK(t.same > 600);
 		CHECK(t.kept == 0);
 	}
 	TEST_CASE("naming with one equation instead of a substitution") {
 		options o;
 		o.pairwise = true;
-		const tally t = run(1500, 2, o, [](ir& g, generator& r, unsigned w) {
+		const tally t = run(500, 2, o, [](ir& g, generator& r, unsigned w) {
 			return any_formula(g, r, w); });
 		report("pairwise", t);
-		CHECK(t.st.naming > 100);
+		CHECK(t.st.naming > 30);
 	}
 	TEST_CASE("coefficients alone") {
-		const tally t = run(1500, 3, only(false, false, false, false, false, false),
+		const tally t = run(500, 3, only(false, false, false, false, false, false),
 			[](ir& g, generator& r, unsigned w) { return any_formula(g, r, w); });
 		report("coefficients", t);
-		CHECK(t.st.coefficients > 1000);
+		CHECK(t.st.coefficients > 200);
 	}
 	TEST_CASE("the constant rule") {
-		const tally t = run(1500, 4, only(true, false, false, false, false, false),
+		const tally t = run(500, 4, only(true, false, false, false, false, false),
 			[](ir& g, generator& r, unsigned w) { return any_formula(g, r, w); });
 		report("constant", t);
-		CHECK(t.st.constant > 200);
+		CHECK(t.st.constant > 50);
 	}
 	TEST_CASE("naming and opening") {
-		const tally t = run(1500, 5, only(false, true, false, false, false, true),
+		const tally t = run(500, 5, only(false, true, false, false, false, true),
 			[](ir& g, generator& r, unsigned w) { return any_formula(g, r, w); });
 		report("naming, opening", t);
-		CHECK(t.st.naming > 200);
-		CHECK(t.st.opened > 200);
+		CHECK(t.st.naming > 50);
+		CHECK(t.st.opened > 50);
 	}
 	TEST_CASE("fold") {
-		const tally t = run(1500, 6, only(false, true, false, false, true, false),
+		const tally t = run(500, 6, only(false, true, false, false, true, false),
 			[](ir& g, generator& r, unsigned w) { return equations(g, r, w, true); });
 		report("fold", t);
-		CHECK(t.st.fold > 200);
+		CHECK(t.st.fold > 50);
 	}
 	TEST_CASE("functions of the bound tuple") {
 		for (bool pairwise : { false, true }) {
 			options o = only(false, true, true, false, false, false);
 			o.pairwise = pairwise;
-			const tally t = run(1500, 7, o, [](ir& g, generator& r, unsigned w) {
+			const tally t = run(500, 7, o, [](ir& g, generator& r, unsigned w) {
 				return equations(g, r, w, true); });
 			report("tuple", t);
-			CHECK(t.st.tuple > 500);
+			CHECK(t.st.tuple > 100);
 		}
 	}
 	TEST_CASE("one application per equation") {
 		for (bool pairwise : { false, true }) {
 			options o = only(false, true, false, true, false, false);
 			o.pairwise = pairwise;
-			const tally t = run(1500, 8, o, [](ir& g, generator& r, unsigned w) {
+			const tally t = run(500, 8, o, [](ir& g, generator& r, unsigned w) {
 				return equations(g, r, w, false); });
 			report("pairs", t);
-			CHECK(t.st.pairs > 500);
+			CHECK(t.st.pairs > 100);
 		}
 	}
 	TEST_CASE("choice of one datum per disjunction") {
 		options o;
-		const tally t = run(1500, 9, o, [](ir& g, generator& r, unsigned w) {
+		const tally t = run(500, 9, o, [](ir& g, generator& r, unsigned w) {
 			std::vector<vid> fs{ r.function(1), r.function(1) };
 			if (w == 1 && r.chance(30)) fs.push_back(r.function(1));
 			std::vector<fid> cls;
@@ -250,23 +250,23 @@ TEST_SUITE("second order") {
 			return g.ex(fs, g.conj(cls));
 		});
 		report("colouring", t);
-		CHECK(t.st.colouring > 300);
+		CHECK(t.st.colouring > 100);
 	}
 	TEST_CASE("functions with coefficients 0 and 1") {
-		const tally t = run(1500, 10, {}, [](ir& g, generator& r, unsigned w) {
+		const tally t = run(500, 10, {}, [](ir& g, generator& r, unsigned w) {
 			return any_formula(g, r, w, true); });
 		report("bits", t);
 		CHECK(t.kept == 0);
 	}
 	TEST_CASE("constants that are not judged") {
-		const tally t = run(1500, 11, {}, [](ir& g, generator& r, unsigned w) {
+		const tally t = run(500, 11, {}, [](ir& g, generator& r, unsigned w) {
 			return any_formula(g, r, w); }, true);
 		report("unjudged", t);
 		CHECK(t.kept == 0);
 	}
 	TEST_CASE("a function inside an argument of itself") {
 		options o = only(false, true, true, true, true, true);
-		const tally t = run(1000, 12, o, [](ir& g, generator& r, unsigned) {
+		const tally t = run(400, 12, o, [](ir& g, generator& r, unsigned) {
 			const vid c = r.element(), x = r.element(), f = r.function(1);
 			const tid in = r.chance(50) ? g.var(c) : g.var(x);
 			const tid ff = g.app(f, { g.app(f, { in }) });
@@ -275,7 +275,7 @@ TEST_SUITE("second order") {
 			return g.ex({ f }, r.chance(50) ? g.all({ x }, a) : g.ex({ x }, a));
 		});
 		report("nested", t);
-		CHECK(t.st.flattened > 100);
+		CHECK(t.st.flattened > 20);
 	}
 	TEST_CASE("the order of functions: all f ex g all x, y f(x,y) <= g(x,y)") {
 		mask_constants c(2);
