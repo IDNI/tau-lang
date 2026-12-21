@@ -6329,12 +6329,16 @@ static result<tref> state_rules_at(tref f, const int_t t, const int_t start,
 // revision kept as it ran, that hold at @p t: its top-level conjuncts that
 // read a stream of the run (not only the flags of its executable form,
 // state_rules_at), grounded at @p t, each read before @p t a value @p memory
-// holds (the run played it under this same part), no read of a fixed
-// position, none after @p t, and no flag read before @p start, the step the
-// part was built from. The revision operator keeps the running specification at
-// every step where it holds with the update, so a kept clause that looks back
-// holds at the first steps after the revision as well, reading the values
-// the run played: `o1[t] != o1[t-1]` asks `o1[s+1] != o1[s]`. Their
+// holds that the run played under this same part, no read of a fixed
+// position, none after @p t, and no read of any stream before @p start, the
+// step the part was built from. The revision operator keeps the running
+// specification at every step where it holds with the update, so a kept
+// clause that looks back holds at the first steps after the revision as
+// well, reading the values the run played: `o1[t] != o1[t-1]` asks
+// `o1[s+1] != o1[s]`. A step before @p start was played under another
+// specification: a part an earlier revision rebuilt, its bodies aligned to
+// the lookback of that update (pointwise_revision), reads there no value of
+// its own, and its clause waits for the end of its own warm-up. Their
 // conjunction, or nullptr when none is left.
 template <NodeType node>
 static result<tref> held_clauses_at(tref f, const int_t t, const int_t start,
@@ -6357,8 +6361,7 @@ static result<tref> held_clauses_at(tref f, const int_t t, const int_t start,
 		if (std::ranges::any_of(tau::get(at_t).select_top(
 			is_child<node, tau::io_var>), [&](tref v) {
 				const int_t at = get_io_time_point<node>(v);
-				return at > t || (at < start && is_reserved_stream_name(
-					get_var_name<node>(v))); }))
+				return at > t || at < start; }))
 			continue;
 		tref read = rewriter::replace<node>(at_t, memory);
 		if (std::ranges::any_of(tau::get(read).select_top(

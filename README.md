@@ -5510,27 +5510,33 @@ as every term of type tau is (see
 A specification with semantic operators is anchored at step 0 and refuses such a read as any specification does
 (see [Lookback initialization](#lookback-initialization)).
 
-The restart applies to the whole revised specification, the parts it keeps from the running one
-included: an always clause that looks back `k` steps holds only from `k` steps after the
-revision. An update that every part it touches already implies, and that adds no part, leaves the
-specification as it is: there is no restart, and the run goes on as it did, a warm-up an earlier
-revision started included. So `u[t] = this[t]`, which writes the running specification back at
-every step, leaves a counter of it counting. A part of the revised specification, or an
-alternative of one, whose executable form reads no step before its own holds from the step the
-revision takes effect at, whether the update brings it or the revision keeps it, also beside an
-update clause that looks back: `always o2[t] = 1` holds there, and so does a running `u[t] = i1[t]`, which reads its input
-from that step on. One that reads back, among them one whose time constraint or goal the
-executable form keeps in a flag that reads its previous step, is not asked before the end of
-the deepest lookback of the revised specification, current-time conjuncts included; nor is one
-that asks a fixed position at the step. Its flags still take their values at every warm-up step,
-as at every step of a run, so that a time constraint the revision keeps reads its step from there:
+The restart applies to the parts the revision rebuilds, those whose alternatives it changes and
+those `update` brings: in such a part an always clause that looks back `k` steps holds only from
+`k` steps after the revision. An update that every part it touches already implies, and that adds
+no part, leaves the specification as it is: there is no restart, and the run goes on as it did, a
+warm-up an earlier revision started included. So `u[t] = this[t]`, which writes the running
+specification back at every step, leaves a counter of it counting. A part of the revised
+specification, or an alternative of one, whose executable form reads no step before its own holds
+from the step the revision takes effect at, whether the update brings it or the revision keeps it,
+also beside an update clause that looks back: `always o2[t] = 1` holds there, and so does a running
+`u[t] = i1[t]`, which reads its input from that step on. In a rebuilt part, one that reads back,
+among them one whose time constraint or goal the executable form keeps in a flag that reads its
+previous step, is not asked before the end of the deepest lookback of the revised specification,
+current-time conjuncts included; nor is one that asks a fixed position at the step. Its flags still
+take their values at every warm-up step, as at every step of a run, so that a time constraint the
+revision keeps reads its step from there.
+
 A part the revision keeps as it ran is not restarted: its clauses hold at every step, the first
-steps after the revision included, each reading the values the run played under it (the revision operator
-keeps the running specification at every step where it holds with the update). In
+steps after the revision included, each reading the values the run played under it (the revision
+operator keeps the running specification at every step where it holds with the update, and a part
+that shares no output with `update` holds with it wherever it holds). A clause whose lookback
+reaches a step before the part started, as in a part an earlier revision rebuilt, reads there no
+value of its own and holds from the end of that lookback. In
 `run always ([t > 0] -> (u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1]))`, an update
 `always o4[t]:bv[1] = 1` written to `u` at step 2 asks `o4[3] = 1` and `o1[3] != o1[2]`, and the
-clause at every later step; beside `o1[t] != o1[t-2]` under `[t > 1]` instead, an update written at
-step 4 asks `o1[5] != o1[3]` and `o1[6] != o1[4]`. A part the revision rebuilds keeps the warm-up
+clause at every later step, reading the update channel `i1` at step 3 as well; beside
+`o1[t] != o1[t-2]` under `[t > 1]` instead, an update written at step 4 asks `o1[5] != o1[3]` and
+`o1[6] != o1[4]`. A part the revision rebuilds keeps the warm-up
 below. The rule of the data game
 applies to a safety revision too: a stream the run never had, input or output, takes the value 0
 before the revision step. In
