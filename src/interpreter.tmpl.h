@@ -11012,15 +11012,14 @@ result<typename interpreter<node>::update_plan>
 			htrefs next_revision = std::move(*next_r.value());
 			r.append(std::move(next_r).report());
 			auto more = revision_candidates(next_revision, by ? by : c);
-			// The revision operator by this clause, as by the first one
+			// The revision operator by this clause, as by the first one. One
+			// that cannot be built is no candidate; the clause's other
+			// candidates still are, and the update alone after them.
 			auto chis = operator_candidates(by ? by : c);
-			if (!chis.has_value()) {
-				failures.emplace_back(c, std::move(chis).report());
-				undecided = true;
-				return false;
-			}
-			insert_operator(more, by ? by : c, chis.value());
-			r.append(std::move(chis).report());
+			if (chis.has_value()) {
+				insert_operator(more, by ? by : c, chis.value());
+				r.append(std::move(chis).report());
+			} else failures.emplace_back(c, std::move(chis).report());
 			if (more.empty()) continue;
 			candidates.insert(candidates.begin()
 				+ static_cast<std::ptrdiff_t>(at),
