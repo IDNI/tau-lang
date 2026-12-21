@@ -39,3 +39,34 @@ TEST_SUITE("bv modulo hook") {
 			== tau::get("1:bv[8]", parse_opts_bf).value_or(nullptr)); // <- top element 1111....
 	}
 }
+
+TEST_SUITE("bv subtraction hook") {
+	TEST_CASE("literal subtraction wraps at the carrier width") {
+		for (auto width : { 7u, 256u, 257u, 4096u }) {
+			auto type = bv_type_id<node_t>(width);
+			auto literal = [type](const bv& x) {
+				return tau::build_bf_ba_constant(x, type);
+			};
+			auto a = make_bitvector_value(width, 2);
+			auto b = make_bitvector_value(width, 5);
+			for (int i = 0; i < 2; ++i) {
+				auto expected = normalize_bv(make_bitvector_sub(a, b));
+				CHECK(tau::build_bf_sub(literal(a), literal(b)) == literal(expected));
+				std::swap(a, b);
+			}
+		}
+	}
+}
+
+TEST_CASE("bv literal extremes include the high partial digit") {
+	for (auto w : { 1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 256u, 257u, 4096u }) {
+		auto zero = make_bitvector_bottom_elem(w);
+		auto top = make_bitvector_top_elem(w);
+		CHECK(is_bv_syntactic_zero(zero));
+		CHECK_FALSE(is_bv_syntactic_one(zero));
+		CHECK(is_bv_syntactic_one(top));
+		CHECK_FALSE(is_bv_syntactic_zero(top));
+		auto low = make_bitvector_value(w, "0" + std::string(w - 1, '1'), 2);
+		CHECK_FALSE(is_bv_syntactic_one(low));
+	}
+}

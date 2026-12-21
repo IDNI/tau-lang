@@ -546,6 +546,17 @@ result<typename node<BAs...>::constant_with_type> parse_bv(const std::string& sr
 // -----------------------------------------------------------------------------
 // Basic Boolean algebra infrastructure
 
+// Hooks that already memoize on the Tau tree share the solver without
+// retaining a second cache entry for the same operation.
+inline cvc5::Term simplify_bv_uncached(const cvc5::Term& fm) {
+	static cvc5::Solver* solver = [] {
+		auto* s = new cvc5_solver();
+		config_cvc5_solver(*s);
+		return s;
+	}();
+	return solver->simplify(fm);
+}
+
 /** @brief Normalise a BV term via cvc5's simplifier.
  *
  * One long-lived solver plus a result cache: constructing a solver per
@@ -567,13 +578,7 @@ inline cvc5::Term normalize_bv(const cvc5::Term& fm) {
 	static std::unordered_map<cvc5::Term, cvc5::Term> cache;
 	if (auto it = cache.find(fm); it != cache.end()) return it->second;
 #endif // TAU_CACHE
-	static cvc5::Solver* solver = [] {
-		auto* s = new cvc5_solver();
-		config_cvc5_solver(*s);
-		return s;
-	}();
-	// Use general simplification procedure
-	cvc5::Term res = solver->simplify(fm);
+	cvc5::Term res = simplify_bv_uncached(fm);
 #ifdef TAU_CACHE
 	cache.emplace(fm, res);
 #endif // TAU_CACHE
@@ -582,18 +587,20 @@ inline cvc5::Term normalize_bv(const cvc5::Term& fm) {
 
 /** @brief Return `true` if @p fm is the all-zeros bitvector constant. */
 inline bool is_bv_syntactic_zero(const cvc5::Term& fm) {
-	// Check if represented bitvector is just bottom element in Boolean algebra
-	if (!fm.isBitVectorValue()) return false;
-	return fm.getBitVectorValue(2) ==
-		std::string(fm.getSort().getBitVectorSize(), '0');
+	return fm.isBitVectorValue()
+		&& fm.getBitVectorValue(16).find_first_not_of('0') == std::string::npos;
 }
 
 /** @brief Return `true` if @p fm is the all-ones bitvector constant. */
 inline bool is_bv_syntactic_one(const cvc5::Term& fm) {
-	// Check if represented bitvector is just top element in Boolean algebra
 	if (!fm.isBitVectorValue()) return false;
-	return fm.getBitVectorValue(2) ==
-		std::string(fm.getSort().getBitVectorSize(), '1');
+	// Hex omits leading zeros. Check the full digit count and the
+	// partial high digit before accepting the remaining all-one digits.
+	const size_t width = fm.getSort().getBitVectorSize();
+	const auto hex = fm.getBitVectorValue(16);
+	return hex.size() == (width - 1) / 4 + 1
+		&& hex.front() == "f137"[width % 4]
+		&& hex.find_first_not_of('f', 1) == std::string::npos;
 }
 
 } // namespace idni::tau_lang
