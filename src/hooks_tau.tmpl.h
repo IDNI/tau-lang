@@ -44,6 +44,29 @@ static bool is_rigid_wff(tref f) {
 	});
 }
 
+// Whether @p f may read the current step outside every temporal operator:
+// a stream at a relative step, a time constraint, or a definition, capture
+// or variable that can bring one (a call's body, a substitution). Fixed
+// steps and the reads under a temporal operator are bound.
+template <NodeType node>
+static bool may_read_open_step(tref f) {
+	using tau = tree<node>;
+	return tau::get(f).find_top_until([](tref n) {
+		const auto& t = tau::get(n);
+		if (t.is(tau::constraint) || t.is(tau::ref) || t.is(tau::capture))
+			return true;
+		if (t.is(tau::variable) && !t.child_is(tau::io_var)
+			&& !t.child_is(tau::uconst_name)) return true;
+		if (!t.is(tau::io_var)) return false;
+		const tref off = t.child(1);
+		return !off || !tau::get(off).has_child()
+			|| !tau::get(off)[0].is_integer();
+	}, [](tref n) {
+		return is_temporal_quantifier<node>(n)
+			|| tau::get(n).is(tau::ba_constant);
+	}) != nullptr;
+}
+
 /** @internal @copydoc get_hook::wff_unary_cte @endinternal */
 template <NodeType node>
 tref get_hook<node>::wff_unary_cte(const node& v, const tref* ch, size_t len,
@@ -62,8 +85,13 @@ tref get_hook<node>::wff_unary_cte(const node& v, const tref* ch, size_t len,
 // Constant-operand laws that need no other temporal operator on the result.
 // `F U ψ`, `T R ψ` and `F W ψ` are ψ at the current step, but they stay: a
 // bare ψ that reads the step outside every temporal operator is refused
-// from the user. `F S ψ` and `T T ψ` fold to ψ, which they equal at every
-// step.
+// from the user. `F S ψ` and `T T ψ` equal ψ at every step, and fold to it
+// only when ψ reads no step outside its own temporal operators
+// (may_read_open_step): a hook does not see whether the operator stands
+// under another temporal operator, and at the top level `F S o1[t] = 1` is
+// a statement of step 0 (o1[0] = 1), while a bare `o1[t] = 1` there reads
+// t outside every temporal operator and is refused. Kept as written, the
+// operator means exactly what it says at every level.
 template <NodeType node>
 tref get_hook<node>::wff_binary_temporal(const node& v, const tref* ch,
 	size_t len, tref r)
@@ -90,8 +118,11 @@ tref get_hook<node>::wff_binary_temporal(const node& v, const tref* ch,
 	case tau::wff_trigger:    // φ T T = T, φ T F = F
 		if (r_t) return tau::_T();
 		if (r_f) return tau::_F();
-		if (nt == tau::wff_since && l_f) return rhs();   // F S ψ = ψ
-		if (nt == tau::wff_trigger && l_t) return rhs(); // T T ψ = ψ
+		// F S ψ = ψ, T T ψ = ψ, where the fold keeps every read bound
+		if (((nt == tau::wff_since && l_f)
+			|| (nt == tau::wff_trigger && l_t))
+			&& !may_read_open_step<node>(arg2_fm(ch).get()))
+				return rhs();
 		break;
 	case tau::wff_weak_until: // φ W T = T, T W ψ = T
 		if (r_t || l_t) return tau::_T();
