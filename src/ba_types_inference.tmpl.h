@@ -2645,8 +2645,9 @@ bool holds_unread_tau_constant(tref n) {
 // constants. A constant of no type yet counts when its body names a stream
 // or holds a constant, at any depth. A definition a body gives is its
 // own: one whose name @p n, another body or the session (@p
-// definition_heads) defines too is renamed apart. A body that does not
-// parse is left out: its reading says why.
+// definition_heads) defines too is renamed apart, and prints with its
+// written name. A body that does not parse is left out: its reading says
+// why.
 template <NodeType node>
 trefs tau_constant_bodies(tref n, std::vector<std::string> sources,
 	const std::vector<htref>* definition_heads)
@@ -2697,34 +2698,42 @@ trefs tau_constant_bodies(tref n, std::vector<std::string> sources,
 		collect(body);
 		bodies.push_back(body);
 	}
-	// The definitions of each name in the bodies and in @p n, and the
-	// names the session defines: a body's definition is renamed apart
-	// when its name has another definition (the leaves of a semantic
-	// expression repeat the definitions of their specification, which
-	// stay as they are).
-	auto defined = [](tref t, auto&& f) {
+	// The names each body defines, @p n defines and the session defines:
+	// the definitions of a body are its own, each renamed apart when
+	// another body, @p n or the session defines its name too, by where
+	// it is written, not by what it is (two bodies that write the same
+	// definition each type their own, a leaf that repeats the
+	// definitions of its specification too). The new names print as
+	// written in what the typing says (tau_body_definition_names).
+	auto defined = [](tref t) {
+		std::set<size_t> names;
 		for (tref rr : tau::get(t).select_all(is<node, tau::rec_relation>))
 			if (tref h = unwrap_to_ref<node>(tau::get(rr).first()); h)
-				f(tau::get(h)[0].get_string_id(), rr);
+				names.insert(tau::get(h)[0].get_string_id());
+		return names;
 	};
-	std::map<size_t, std::set<tref>> definitions_of;
-	for (tref b : bodies) defined(b, [&](size_t sid, tref rr) {
-		definitions_of[sid].insert(rr); });
-	if (n) defined(n, [&](size_t sid, tref rr) {
-		definitions_of[sid].insert(rr); });
-	std::set<size_t> in_session;
+	std::vector<std::set<size_t>> own;
+	std::map<size_t, size_t> bodies_defining;
+	for (tref b : bodies) {
+		own.push_back(defined(b));
+		for (size_t sid : own.back()) ++bodies_defining[sid];
+	}
+	std::set<size_t> elsewhere;
+	if (n) elsewhere = defined(n);
 	if (definition_heads) for (const htref& h : *definition_heads)
 		if (tref r = unwrap_to_ref<node>(h->get()); r)
-			in_session.insert(tau::get(r)[0].get_string_id());
+			elsewhere.insert(tau::get(r)[0].get_string_id());
 	for (size_t k = 0; k < bodies.size(); ++k) {
 		std::map<size_t, tref> apart;
-		defined(bodies[k], [&](size_t sid, tref) {
-			if ((definitions_of[sid].size() > 1
-					|| in_session.contains(sid))
-				&& !apart.contains(sid))
-					apart.emplace(sid, build_sym<node>(std::string(
-						dict(sid)) + "#" + std::to_string(k + 1)));
-		});
+		for (size_t sid : own[k])
+			if (bodies_defining[sid] > 1 || elsewhere.contains(sid)) {
+				const std::string written(dict(sid));
+				const std::string name = written + "#"
+					+ std::to_string(k + 1);
+				tau_body_definition_names.insert_or_assign(name,
+					written);
+				apart.emplace(sid, build_sym<node>(name));
+			}
 		if (apart.empty()) continue;
 		subtree_map<node, tref> renamed;
 		for (tref s : tau::get(bodies[k]).select_all(is<node, tau::sym>))

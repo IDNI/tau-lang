@@ -429,16 +429,23 @@ tau_one_case(untyped_constant_counts_at_any_depth
 	"sat always (u[t]:tau = { -(always o2[t] = 1) } && v[t]:tau = { -(always o2[t]:bv[1] = 1) } && u[t] != v[t])" F)
 tau_one_case(untyped_constant_counts_at_any_depth_annotated_first
 	"sat always (v[t]:tau = { -(always o2[t]:bv[1] = 1) } && u[t]:tau = { -(always o2[t] = 1) } && u[t] != v[t])" F)
-# A definition of a constant's body is its own and keeps its name in what
-# is printed: renamed apart only when another one of its name is there, as
-# in the second test, where the two bodies' f differ (o1 = o2 and o1 = o2'
-# are other sets of programs: F).
-add_repl_test(tau_one_algebra-body_definition_keeps_its_name
-	"overflow off. normalize { f(x) := x + 1. always o1[t]:bv[8] = f(o2[t]) }:tau"
-	"%[0-9]+: |f\\(x\\)"
-	FAIL_REGEX "f#[0-9]|#[0-9]+#f|ssert|Segmentation|Aborted|time limit" NO_TRACE REQUIRES ltlsynt bv)
+# UNVERIFIED (derived by hand 21 Dec 2026, not run). A definition of a
+# constant's body is its own: renamed apart for the typing of its command
+# when another body, the command or the session defines its name too, and
+# named as written in what that typing says. Here the session defines f,
+# so the body's f is renamed, and the type error of its definition (a
+# function under overflow off cannot do arithmetic) names f(x), not f#1(x).
+add_multiline_repl_test(tau_one_algebra-body_definition_keeps_its_name
+	"in the definition of `f\\(x\\)`"
+	STDIN "f(x) := x.\\noverflow off. normalize { f(x) := x + 1. always o1[t]:bv[8] = f(o2[t]) }:tau\\nq\\n"
+	FAIL_REGEX "f#[0-9]|#[0-9]+#f|ssert|Segmentation|Aborted|time limit" REQUIRES ltlsynt bv)
+# Two constants that write the same definition each type their own, as
+# each does alone: f of the first is a bv[8] function, f of the second a
+# bv[16] one, and the two sets of programs differ (they keep other
+# streams): F. (Before, the two definitions were one tree, typed once,
+# with both widths.)
 tau_one_case(body_definitions_of_one_name_apart
-	"normalize { f(x) := x. always o1[t]:sbf = f(o2[t]) }:tau = { f(x) := x'. always o1[t]:sbf = f(o2[t]) }:tau" F)
+	"normalize { f(x) := x + 1. always o1[t]:bv[8] = f(o2[t]) }:tau = { f(x) := x + 1. always o3[t]:bv[16] = f(o4[t]) }:tau" F)
 # A type reaches every constant through the joint typing: o1 = o2 in the
 # first constant, o1:bv[1] in the second, so the third's o2 is bv[1], and
 # o1 = o2, o1 = 0, o2 = 1 leave no program: 0.

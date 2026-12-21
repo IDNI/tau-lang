@@ -645,6 +645,14 @@ struct tau_stream_typing {
 /// The typing of the command being typed, or nullptr.
 inline thread_local tau_stream_typing* tau_stream_typing_in_force = nullptr;
 
+/// The names the typing of a command gives the definitions of the bodies of
+/// its constants to keep them apart (tau_constant_bodies), `f#2`, each with
+/// the name it is written with, `f`: while such a typing runs, a tree is
+/// printed with the written names, so that its messages name a definition
+/// as the user wrote it. (A user's name has no `#`.)
+inline thread_local std::map<std::string, std::string>
+	tau_body_definition_names;
+
 /// The extent in which @p t is the typing in force.
 struct tau_stream_typing_scope {
 	tau_stream_typing* const saved;

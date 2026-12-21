@@ -6,6 +6,7 @@
 #include "tau_tree.h"
 #include "utils.h"
 #include "natural_bits.h"
+#include "ltl_aba_limits.h" // tau_body_definition_names
 
 #include <algorithm>
 #include <optional>
@@ -1761,6 +1762,14 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 					}
 					// the name of a file stream reads back in its call
 					else if (nt == file_name) out("file(\"" + s + "\")");
+					// a definition of the body of a constant, renamed
+					// apart for the typing of its command, is named as
+					// written in what that typing says
+					// (tau_body_definition_names)
+					else if (nt == sym && tau_stream_typing_in_force
+						&& tau_stream_typing_in_force->typing
+						&& tau_body_definition_names.contains(s))
+							out(tau_body_definition_names.at(s));
 					else out(s);
 				}
 				else if (is_digital_nt(nt)) out(t.data());
