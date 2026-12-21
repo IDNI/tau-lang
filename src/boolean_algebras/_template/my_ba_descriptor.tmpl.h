@@ -32,18 +32,19 @@ struct ba_descriptor<my_ba, node<PackBAs...>>
 	/** @brief Lower wins when core picks a pack's default type. */
 	static constexpr int default_type_priority = 50;
 
-	/** @brief An atomless Boolean algebra? A two-element one is not. */
-	static constexpr bool atomless = false;
+	/** @brief Placeholder row: pick exactly one of atomless, finite (declare
+	 * modular_bits) or non_aba_omcat for your algebra. */
+	static constexpr bool atomless = true;
 
 	/**
-	 * @brief Is every type of it the two-element algebra? An algebra that
-	 * is neither atomless nor two-element must declare `splitter` and
-	 * `splitter_one`, unless it decides its systems with a `solve` of its
-	 * own: `ba_descriptor_complete` refuses it otherwise.
+	 * @brief Is every type of it the two-element algebra? Never with
+	 * atomless. An algebra that is not two-element must declare `splitter`
+	 * and `splitter_one`, unless it is not atomless and decides its systems
+	 * with a `solve` of its own: `ba_descriptor_complete` refuses it
+	 * otherwise.
 	 */
-	static constexpr bool two_element = true;
+	static constexpr bool two_element = false;
 
-	/** @brief An ω-categorical theory that is not a Boolean algebra? */
 	static constexpr bool non_aba_omcat = false;
 
 	// ── type system ─────────────────────────────────────────────────────
@@ -65,6 +66,10 @@ struct ba_descriptor<my_ba, node<PackBAs...>>
 	static result<my_ba> normalize(const my_ba& x) {
 		return result<my_ba>{x};
 	}
+	static result<my_ba> splitter(const my_ba& x, splitter_type) {
+		return result<my_ba>{x};
+	}
+	static tref splitter_one(tref) { return nullptr; }
 
 	// ── term rewriting owned by this BA ─────────────────────────────────
 	static tref simplify_symbol(tref sym) { return sym; }

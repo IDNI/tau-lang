@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__NORMAL_FORMS_TMPL_H__
+#define __IDNI__TAU__NORMAL_FORMS_TMPL_H__
+
 #include <list>
 #include <numeric>
 
@@ -17,3 +20,5 @@
 #include "normal_forms_nnf.tmpl.h"
 #include "normal_forms_bf.tmpl.h"
 #include "normal_forms_boole.tmpl.h"
+
+#endif // __IDNI__TAU__NORMAL_FORMS_TMPL_H__

@@ -55,10 +55,8 @@ std::string subset_sum(size_t k, const std::string& quantifier, unsigned target)
 TEST_SUITE("quantifier-free bitvector decision") {
 
 	// The existential closure of a trace check over bitvector streams, as
-	// `is_run_satisfiable` builds it: the inputs read as outputs beside
-	// the output they decide, every stream a binder. cvc5's quantified
-	// logic takes about a second on it, so the question must take the
-	// quantifier-free path, which the counter shows.
+	// `is_run_satisfiable` builds it: cvc5's quantified logic takes about a
+	// second on it, so the bitvector decision must take the quantifier-free path.
 	TEST_CASE("on by default: a wide existential closure is decided quantifier-free") {
 		CHECK(bv_quantifier_free_decision);
 		std::string fm = "ex v5:bv[24], v1:bv[24], v12:bv[8]";
@@ -73,8 +71,12 @@ TEST_SUITE("quantifier-free bitvector decision") {
 		fm += " ((v12:bv[8] = { 1 }:bv[8]) ? ((" + terms
 			+ ") ? (v5:bv[24] = { 0 }:bv[24]) : (v5:bv[24] = { 1 }:bv[24]))"
 			" : (v5:bv[24] = { 1 }:bv[24]))";
+		auto wff = parse_wff_or_fail(fm);
+		REQUIRE(wff);
 		const size_t before = bv_quantifier_free_decisions;
-		CHECK(norm(fm, true) == "T");
+		auto r = bv_formula_sat_status<node_t>(wff).value();
+		REQUIRE(r.has_value());
+		CHECK(r.value() == bv_sat_status::sat);
 		CHECK(bv_quantifier_free_decisions == before + 1);
 	}
 

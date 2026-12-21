@@ -3,6 +3,9 @@
 // ltl_aba_builders.tmpl.h - solve, refine, realize, strategy to safety
 // formula, explain
 
+#ifndef __IDNI__TAU__LTL_ABA_BUILDERS_TMPL_H__
+#define __IDNI__TAU__LTL_ABA_BUILDERS_TMPL_H__
+
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "ltl_aba"
 
@@ -3265,3 +3268,5 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__LTL_ABA_BUILDERS_TMPL_H__

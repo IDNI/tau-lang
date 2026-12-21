@@ -492,6 +492,80 @@ TEST_CASE("absorption: F | (F & T) = F") {
 } // TEST_SUITE Boolean algebra laws
 
 // ============================================================================
+// The operators return the element a term reduces to, and decide the meet
+// and the join of two mains that are each other's negation, without running
+// a decision procedure.
+TEST_SUITE("tau_ba — reduced terms and complementary mains") {
+// ============================================================================
+
+static test_ba from_wff(const char* s) { return test_ba(parse_wff_or_fail(s)); }
+
+TEST_CASE("complementary mains meet in zero") {
+	auto a = from_wff("always o1[t]:sbf = 0");
+	auto b = from_wff("sometimes o1[t]:sbf != 0");
+	REQUIRE( ba_complement_program() );
+	CHECK( is_tau_syntactic_zero(a & b) );
+	tau_ba_trace_scope trace;
+	CHECK( is_tau_syntactic_zero(a & b) );
+}
+
+TEST_CASE("under the trace reading complementary mains join in one") {
+	auto a = from_wff("always o1[t]:sbf = 0");
+	auto b = from_wff("sometimes o1[t]:sbf != 0");
+	tau_ba_trace_scope trace;
+	REQUIRE_FALSE( ba_complement_program() );
+	CHECK( is_tau_syntactic_one(a | b) );
+	CHECK( is_tau_syntactic_one(a + b) );
+}
+
+TEST_CASE("mains under different recurrence relations are not complementary") {
+	auto a = from_spec("g(x) := x = 0. always o1[t]:sbf = 0.");
+	auto b = from_wff("sometimes o1[t]:sbf != 0");
+	REQUIRE_FALSE( a.nso_rr.rec_relations.empty() );
+	auto c = a & b;
+	CHECK_FALSE( is_tau_syntactic_zero(c) );
+	CHECK( matches_tree_mod_and_or(c.nso_rr.main->get(),
+		tau::build_wff_and(a.nso_rr.main->get(), b.nso_rr.main->get())) );
+}
+
+TEST_CASE("a set and its complement reduce to zero and one") {
+	auto x = from_wff("always o1[t]:sbf = i1[t]:sbf");
+	REQUIRE( ba_complement_program() );
+	REQUIRE( (~x).term );
+	auto meet = x & ~x;
+	CHECK( is_tau_syntactic_zero(meet) );
+	CHECK_FALSE( meet.term );
+	auto join = x | ~x;
+	CHECK( is_tau_syntactic_one(join) );
+	CHECK_FALSE( join.term );
+}
+
+TEST_CASE("a double complement is the element") {
+	auto x = from_wff("always o1[t]:sbf = i1[t]:sbf");
+	REQUIRE( ba_complement_program() );
+	auto xx = ~~x;
+	CHECK( xx == x );
+	CHECK_FALSE( xx.term );
+}
+
+TEST_CASE("a union over an input is not one by its mains") {
+	auto a = from_wff("always o1[t]:sbf = i1[t]:sbf");
+	auto b = from_wff("sometimes o1[t]:sbf != i1[t]:sbf");
+	REQUIRE( ba_complement_program() );
+	auto u = a | b;
+	CHECK( u.term );
+	CHECK_FALSE( is_tau_syntactic_one(u) );
+	// the hooks fold this main to T; the term over the input decides
+	auto n = from_wff("!(always o1[t]:sbf = i1[t]:sbf)");
+	auto v = a | n;
+	REQUIRE( v.term );
+	REQUIRE( tau::get(v.nso_rr.main).equals_T() );
+	CHECK_FALSE( is_tau_syntactic_one(v) );
+}
+
+} // TEST_SUITE reduced terms and complementary mains
+
+// ============================================================================
 TEST_SUITE("tau_ba — normalize_tau") {
 // ============================================================================
 

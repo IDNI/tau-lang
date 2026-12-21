@@ -3,6 +3,9 @@
 // normal_forms_boole.tmpl.h - Boole decomposition, anti_prenex, quantifier elimination
 // Split from normal_forms.tmpl.h for readability.
 
+#ifndef __IDNI__TAU__NORMAL_FORMS_BOOLE_TMPL_H__
+#define __IDNI__TAU__NORMAL_FORMS_BOOLE_TMPL_H__
+
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "normal_forms"
 
@@ -707,130 +710,6 @@ bool temporal_layer_left_as_written(tref fm) {
 		&& time_constraints_stand_apart<node>(fm);
 }
 
-/** @internal @copydoc normalize_temporal_quantifiers @endinternal */
-template <NodeType node, bool normalize_scopes>
-result<tref> normalize_temporal_quantifiers(tref fm) {
-	using tau = tree<node>;
-	result<tref> r;
-	LOG_TRACE << "normalize_temporal_quantifiers/fm: " << LOG_FM(fm);
-	// norm keeps returning a plain tref -- the tree walker below uses its
-	// return value as the replacement node -- but merges each decomposition
-	// report into r first, falling back to the argument only afterward; an
-	// error it merged ends the function before a value is set.
-	auto norm = [&r](tref arg) {
-		if (!normalize_scopes) return arg;
-		return r.merge_take(term_boole_normal_form<node>(arg)).value_or(arg);
-	};
-	auto st_aw = [](tref n) {
-		return is_child<node>(n, tau::wff_sometimes)
-			|| is_child<node>(n, tau::wff_always);
-	};
-	auto rm_temp_quant = [&st_aw](tref n) {
-		if (st_aw(n)) return tau::trim2(n);
-		return n;
-	};
-	if (temporal_layer_left_as_written<node>(fm)) {
-		// The reductions that need no DNF still run: absorption can drop
-		// the operand that makes the formula full LTL, or one the LTL
-		// pipeline cannot read, and what is left is decided as before.
-		tref absorbed = streams_read_step_t_only<node>(fm)
-			? absorb_temporal_layer<node>(fm) : fm;
-		if (absorbed != fm) {
-			LOG_DEBUG << "Absorbed above the temporal operators: "
-				<< LOG_FM(absorbed);
-		}
-		if (temporal_layer_left_as_written<node>(absorbed)) {
-			LOG_DEBUG << "Formula has LTL operators, or nests "
-				"temporal operators and reads step t only: left as is";
-			return r.with_value(absorbed);
-		}
-		LOG_DEBUG << "Nothing of what is left is kept as written: its "
-			"temporal layer is normalized";
-		fm = absorbed;
-	}
-	if (has_temp_var<node>(fm)) {
-		const bool has_temp_quant = tau::get(fm).find_top(st_aw);
-		if (has_temp_quant) {
-			// By assumption, all temporal variables are explicitly
-			// quantified by temporal quantifier without nesting.
-			// DNF conversion is only done on temporal level
-			TAU_TRY(fm, temporal_layer_to_dnf<node>(fm));
-			// reduce reads each always statement as a variable of its
-			// own, but the always statements of a clause form one always
-			// part, enforced from its deepest lookback. Merge them first,
-			// or reduce folds statements that start at different steps.
-			fm = merge_clause_always_statements<node>(fm);
-			// Simplify temporal layer
-			TAU_TRY(fm, reduce<node>(fm));
-			LOG_DEBUG << "Temporal layer in reduced DNF: " << LOG_FM(fm);
-			trefs clauses = get_dnf_wff_clauses<node>(fm);
-			tref non_temp_clauses = tau::_F();
-			tref res = tau::_F();
-			for (tref clause : clauses) {
-				if (!has_temp_var<node>(clause)) {
-					// Remove all temporal quantifiers
-					clause = pre_order<node>(clause).
-							apply_unique(rm_temp_quant);
-					non_temp_clauses = tau::build_wff_or(
-						non_temp_clauses, clause);
-					continue;
-				}
-				tref always_part = tau::_T();
-				tref staying = tau::_T();
-				// In each clause squeeze all always statements
-				for (tref conj : get_cnf_wff_clauses<node>(clause)) {
-					// All parts are temporally quantified
-					// NOTE: conjuncts may be temporal without G/F wrapping (e.g. bare
-					// constraints like [t>0], S/T operators, pointwise revision output);
-					// the code below handles them correctly so the assertion is removed.
-					if (!has_temp_var<node>(conj))
-						always_part = tau::build_wff_and(
-							always_part, rm_temp_quant(conj));
-					// TODO: always conjunction is inefficient
-					else if (!is_child<node>(conj, tau::wff_sometimes))
-						always_part = always_conjunction<node>(
-							always_part, conj);
-					else staying = tau::build_wff_and(
-						staying,
-						tau::build_wff_sometimes(
-							norm(tau::trim2(conj))));
-				}
-				always_part = tau::build_wff_always(norm(always_part));
-				clause = tau::build_wff_and(always_part, staying);
-				LOG_DEBUG << "Clause with its always statements merged"
-					" into one: " << LOG_FM(clause);
-				res = tau::build_wff_or(res, clause);
-			}
-			if (!tau::get(non_temp_clauses).equals_F()) {
-				non_temp_clauses = tau::build_wff_always(
-					norm(non_temp_clauses));
-				res = tau::build_wff_or(res, non_temp_clauses);
-			}
-			if (r.has_error()) return r;
-			LOG_TRACE << "normalize_temporal_quantifiers/res: " << LOG_FM(res);
-			return r.with_value(res);
-		} else {
-			// Temporal variable without temporal quantifier
-			// By assumption we quantify fm universally
-			LOG_DEBUG << "Temporal variables without a temporal quantifier:"
-				" the formula is quantified by always";
-			tref res = build_wff_always<node>(norm(fm));
-			if (r.has_error()) return r;
-			LOG_TRACE << "normalize_temporal_quantifiers/res: " << LOG_FM(res);
-			return r.with_value(res);
-		}
-	} else {
-		// No temporal variable, so no temporal quantifier needed
-		LOG_DEBUG << "No temporal variable: temporal quantifiers dropped";
-		fm = pre_order<node>(fm).apply_unique(rm_temp_quant);
-		tref res = norm(fm);
-		if (r.has_error()) return r;
-		LOG_TRACE << "normalize_temporal_quantifiers/res: " << LOG_FM(res);
-		return r.with_value(res);
-	}
-}
-
-
 /** @internal @copydoc pnf @endinternal */
 template <NodeType node>
 result<tref> pnf(tref fm) {
@@ -965,3 +844,5 @@ result<tref> pnf(tref fm) {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__NORMAL_FORMS_BOOLE_TMPL_H__

@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__TAU_TREE_PRINTERS_TMPL_H__
+#define __IDNI__TAU__TAU_TREE_PRINTERS_TMPL_H__
+
 #include "tau_tree.h"
 #include "utils.h"
 #include "natural_bits.h"
@@ -111,7 +114,8 @@ std::ostream& operator<<(std::ostream& os, const node<BAs...>& n) {
 			note_pending_failure(std::move(c));
 			os << " { INVALID } : " << type_name;
 		}
-	} else if (tau::is_digital_nt(n.nt)) os << " { " << n.data << " }";
+	} else if (tau::is_digital_nt(n.nt) || n.nt == tau::BDD_ID)
+		os << " { " << n.data << " }";
 	else if (n.nt == tau::uconst_name) {
 		os << "<" << dict(n.get_string_id()) << ">";
 	} else if (tau::is_string_nt(n.nt)) {
@@ -1491,6 +1495,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		switch (nt) {
 			case bf_f:              out('0'); break;
 			case bf_t:              out('1'); break;
+			case BDD_ID:            out(t.data()); break;
 			case wff_f:             out('F'); break;
 			case wff_t:             out('T'); break;
 			case wff_neg:           out("!");
@@ -2302,3 +2307,5 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__TAU_TREE_PRINTERS_TMPL_H__

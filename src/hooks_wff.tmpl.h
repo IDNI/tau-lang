@@ -3,6 +3,9 @@
 // hooks_wff.tmpl.h - WFF hooks: logical ops, equality, containment
 // Split from hooks.tmpl.h for readability.
 
+#ifndef __IDNI__TAU__HOOKS_WFF_TMPL_H__
+#define __IDNI__TAU__HOOKS_WFF_TMPL_H__
+
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "hooks"
 
@@ -160,10 +163,6 @@ tref get_hook<node>::wff(const node& v, const tref* ch, size_t len, tref r) {
 template <NodeType node>
 tref get_hook<node>::wff_and(const node& v, const tref* ch, size_t len, tref r) {
 	HOOK_LOGGING(log("wff_and", v, ch, len, r);)
-	// Guard: arg1/arg2 navigate ch[0][0][0] which crashes on
-	// hash-wrapped T/F nodes (childless). Detect via address
-	// comparison OR structural child_is check. Return bare wff
-	// nodes for T/F to satisfy the nt assertion.
 	auto lhs = arg1_fm(ch).get();
 	auto rhs = arg2_fm(ch).get();
 	bool lhs_is_T = (lhs == tau::_T()) || arg1_fm(ch).equals_T();
@@ -173,25 +172,25 @@ tref get_hook<node>::wff_and(const node& v, const tref* ch, size_t len, tref r) 
 	//RULE(WFF_SIMPLIFY_ONE_2, "T && $X ::= $X.")
 	if (lhs_is_T) {
 		HOOK_LOGGING(applied("T && $X ::= $X.");)
-		if (rhs_is_T) return tau::get(tau::get(tau::wff, tau::_T_trimmed()), r);
-		if (rhs_is_F) return tau::get(tau::get(tau::wff, tau::_F_trimmed()), r);
+		if (rhs_is_T) return tau::_T();
+		if (rhs_is_F) return tau::_F();
 		return tau::get(rhs, r);
 	}
 	//RULE(WFF_SIMPLIFY_ONE_3, "$X && T ::= $X.")
 	if (rhs_is_T) {
 		HOOK_LOGGING(applied("$X && T ::= $X.");)
-		if (lhs_is_F) return tau::get(tau::get(tau::wff, tau::_F_trimmed()), r);
+		if (lhs_is_F) return tau::_F();
 		return tau::get(lhs, r);
 	}
 	//RULE(WFF_SIMPLIFY_ZERO_0, "F && $X ::= F.")
 	if (lhs_is_F) {
 		HOOK_LOGGING(applied("F && $X ::= F.");)
-		return tau::get(tau::get(tau::wff, tau::_F_trimmed()), r);
+		return tau::_F();
 	}
 	//RULE(WFF_SIMPLIFY_ZERO_1, "$X && F ::= F.")
 	if (rhs_is_F) {
 		HOOK_LOGGING(applied("$X && F ::= F.");)
-		return tau::get(tau::get(tau::wff, tau::_F_trimmed()), r);
+		return tau::_F();
 	}
 	//RULE(WFF_SIMPLIFY_SELF_0, "$X && $X ::= $X.")
 	if (arg1_fm(ch) == arg2_fm(ch)) {
@@ -199,18 +198,18 @@ tref get_hook<node>::wff_and(const node& v, const tref* ch, size_t len, tref r) 
 		return tau::get(arg1_fm(ch).get(), r);
 	}
 	//RULE(WFF_SIMPLIFY_SELF_2, "$X && ! $X ::= F.")
-	if (auto negated = arg2_fm(ch)() | tau::wff_neg | tau::wff;
-		negated && negated.value_tree() == arg1_fm(ch))
+	if (const tref negated = grandchild(arg2_fm(ch), tau::wff_neg, tau::wff);
+		negated && tau::get(negated) == arg1_fm(ch))
 	{
 		HOOK_LOGGING(applied("$X && ! $X ::= F.");)
-		return tau::get(tau::get(tau::wff, tau::_F_trimmed()), r);
+		return tau::_F();
 	}
 	//RULE(WFF_SIMPLIFY_SELF_4, "!$X && $X ::= F.")
-	if (auto negated = arg1_fm(ch)() | tau::wff_neg | tau::wff;
-		negated && negated.value_tree() == arg2_fm(ch))
+	if (const tref negated = grandchild(arg1_fm(ch), tau::wff_neg, tau::wff);
+		negated && tau::get(negated) == arg2_fm(ch))
 	{
 		HOOK_LOGGING(applied("!$X && $X ::= F.");)
-		return tau::get(tau::get(tau::wff, tau::_F_trimmed()), r);
+		return tau::_F();
 	}
 	//RULE(BF_EQ_AND_SIMPLIFY_0, "$X != 0 && $X = 0 ::= F.")
 	//RULE(BF_EQ_AND_SIMPLIFY_1, "$X = 0 && $X != 0 ::= F.")
@@ -221,7 +220,6 @@ tref get_hook<node>::wff_and(const node& v, const tref* ch, size_t len, tref r) 
 template <NodeType node>
 tref get_hook<node>::wff_or(const node& v, const tref* ch, size_t len, tref r) {
 	HOOK_LOGGING(log("wff_or", v, ch, len, r);)
-	// Guard: same as wff_and — detect hash-wrapped T/F via address.
 	auto lhs = arg1_fm(ch).get();
 	auto rhs = arg2_fm(ch).get();
 	bool lhs_is_T = (lhs == tau::_T()) || arg1_fm(ch).equals_T();
@@ -231,24 +229,24 @@ tref get_hook<node>::wff_or(const node& v, const tref* ch, size_t len, tref r) {
 	//RULE(WFF_SIMPLIFY_ONE_0, "T || $X ::= T.")
 	if (lhs_is_T) {
 		HOOK_LOGGING(applied("T || $X ::= T.");)
-		return tau::get(tau::get(tau::wff, tau::_T_trimmed()), r);
+		return tau::_T();
 	}
 	//RULE(WFF_SIMPLIFY_ONE_1, "$X || T ::= T.")
 	if (rhs_is_T) {
 		HOOK_LOGGING(applied("$X || T ::= T.");)
-		return tau::get(tau::get(tau::wff, tau::_T_trimmed()), r);
+		return tau::_T();
 	}
 	//RULE(WFF_SIMPLIFY_ZERO_2, "F || $X ::= $X.")
 	if (lhs_is_F) {
 		HOOK_LOGGING(applied("F || $X ::= $X.");)
-		if (rhs_is_T) return tau::get(tau::get(tau::wff, tau::_T_trimmed()), r);
-		if (rhs_is_F) return tau::get(tau::get(tau::wff, tau::_F_trimmed()), r);
+		if (rhs_is_T) return tau::_T();
+		if (rhs_is_F) return tau::_F();
 		return tau::get(rhs, r);
 	}
 	//RULE(WFF_SIMPLIFY_ZERO_3, "$X || F ::= $X.")
 	if (rhs_is_F) {
 		HOOK_LOGGING(applied("$X || F ::= $X.");)
-		if (lhs_is_T) return tau::get(tau::get(tau::wff, tau::_T_trimmed()), r);
+		if (lhs_is_T) return tau::_T();
 		return tau::get(lhs, r);
 	}
 	//RULE(WFF_SIMPLIFY_SELF_1, "$X || $X ::= $X.")
@@ -257,18 +255,18 @@ tref get_hook<node>::wff_or(const node& v, const tref* ch, size_t len, tref r) {
 		return tau::get(arg1_fm(ch).get(), r);
 	}
 	//RULE(WFF_SIMPLIFY_SELF_3, "$X || ! $X ::= T.")
-	if (auto negated = arg2_fm(ch)() | tau::wff_neg | tau::wff;
-			negated && negated.value_tree() == arg1_fm(ch))
+	if (const tref negated = grandchild(arg2_fm(ch), tau::wff_neg, tau::wff);
+			negated && tau::get(negated) == arg1_fm(ch))
 	{
 		HOOK_LOGGING(applied("$X || ! $X ::= T.");)
-		return tau::get(tau::get(tau::wff, tau::_T_trimmed()), r);
+		return tau::_T();
 	}
 	//RULE(WFF_SIMPLIFY_SELF_5, "!$X || $X ::= T.")
-	if (auto negated = arg1_fm(ch)() | tau::wff_neg | tau::wff;
-			negated && negated.value_tree() == arg2_fm(ch))
+	if (const tref negated = grandchild(arg1_fm(ch), tau::wff_neg, tau::wff);
+			negated && tau::get(negated) == arg2_fm(ch))
 	{
 		HOOK_LOGGING(applied("!$X || $X ::= T.");)
-		return tau::get(tau::get(tau::wff, tau::_T_trimmed()), r);
+		return tau::_T();
 	}
 	//RULE(BF_EQ_OR_SIMPLIFY_0, "$X != 0 || $X = 0 ::= T.")
 	//RULE(BF_EQ_OR_SIMPLIFY_1, "$X = 0 || $X != 0 ::= T.")
@@ -318,12 +316,13 @@ tref get_hook<node>::wff_neg(const node& v, const tref* ch, size_t len, tref r) 
 	DBG(assert(len == 1));
 	//RULE(WFF_SIMPLIFY_ONE_4, " ! T ::= F.")
 	//RULE(WFF_SIMPLIFY_ZERO_4, "! F ::= T.")
-	if (tref c = unary_cte(ch, r, false)) return c;
+	if (tref c = unary_cte(ch, false)) return c;
 	//RULE(WFF_ELIM_DOUBLE_NEGATION_0, "! ! $X ::=  $X.")
-	if (auto double_neg = arg1_fm(ch)() | tau::wff_neg | tau::wff;
+	if (const tref double_neg = grandchild(arg1_fm(ch),
+		tau::wff_neg, tau::wff);
 		double_neg) {
 		HOOK_LOGGING(applied("! ! $X ::=  $X.");)
-		return tau::get(double_neg.value(), r);
+		return tau::get(double_neg, r);
 	}
 	if (arg1(ch).is(tau::constraint)) {
 		HOOK_LOGGING(applied("! [a op b] ::=  [a op' b].");)
@@ -439,8 +438,8 @@ std::optional<tref> parity_rewrite(tref l, tref r, bool equiv) {
 		}
 	}
 	if (!cancelled && kept.size() < 4) return std::nullopt;
-	if (kept.empty()) return c.odd ? bare_wff_T<node_t>(nullptr)
-		: bare_wff_F<node_t>(nullptr);
+	if (kept.empty()) return c.odd ? tau::_T()
+		: tau::_F();
 	if (kept.size() == 1) return c.odd ? tau::build_wff_neg(kept[0])
 		: kept[0];
 	const size_t mid = kept.size() / 2;
@@ -471,21 +470,21 @@ tref get_hook<node>::wff_xor([[maybe_unused]] const node& v, const tref* ch,
 	//RULE(BF_XOR_SIMPLIFY_2, "$X ^ $X ::= F.")
 	if (arg1_fm(ch) == arg2_fm(ch)) {
 		HOOK_LOGGING(applied("$X ^ $X ::= F.");)
-		return bare_wff_F<node>(r);
+		return tau::_F();
 	}
 	//RULE(BF_XOR_SIMPLIFY_3, "$X ^ ! $X ::= T.")
-	if (auto negated = arg2_fm(ch)() | tau::wff_neg | tau::wff;
-			negated && negated.value_tree() == arg1_fm(ch))
+	if (const tref negated = grandchild(arg2_fm(ch), tau::wff_neg, tau::wff);
+			negated && tau::get(negated) == arg1_fm(ch))
 	{
 		HOOK_LOGGING(applied("$X ^ ! $X ::= T.");)
-		return bare_wff_T<node>(r);
+		return tau::_T();
 	}
 	//RULE(BF_XOR_SIMPLIFY_4, "! $X ^ $X ::= T.")
-	if (auto negated = arg1_fm(ch)() | tau::wff_neg | tau::wff;
-			negated && negated.value_tree() == arg2_fm(ch))
+	if (const tref negated = grandchild(arg1_fm(ch), tau::wff_neg, tau::wff);
+			negated && tau::get(negated) == arg2_fm(ch))
 	{
 		HOOK_LOGGING(applied("! $X ^ $X ::= T.");)
-		return bare_wff_T<node>(r);
+		return tau::_T();
 	}
 	//RULE(BF_XOR_SIMPLIFY_5, "$X ^ T ::= ! $X.")
 	if (arg2(ch).is(tau::wff_t)) {
@@ -543,31 +542,35 @@ tref get_hook<node>::wff_ctn(const node& v, const tref* ch, size_t len, tref r) 
 template <NodeType node>
 tref get_hook<node>::wff_eq(const node& v, const tref* ch, size_t len, tref r) {
 	HOOK_LOGGING(log("wff_eq", v, ch, len, r);)
+	// Two concrete types are a type error: no rule decides or rewrites it.
+	if (operand_types_clash(ch)) {
+		HOOK_LOGGING(applied("X = Y of two types ::= X = Y.");)
+		return tau::get_raw(v, ch, len, r);
+	}
 	// A constant that is 0 or 1 by a condition on the uninterpreted
 	// constants: the case split on that condition.
 	if (auto split = split_comparison<node>(v, ch, len))
 		return tau::get(*split, r);
 
-
 	//RULE(BF_EQ_SIMPLIFY_0, "1 = 0 ::= F.")
 	if (arg1(ch).is(tau::bf_t) && arg2(ch).is(tau::bf_f)) {
 		HOOK_LOGGING(applied("1 = 0 ::= F.");)
-		return _F(v, ch, len, r);
+		return tau::_F();
 	}
 	//RULE(BF_EQ_SIMPLIFY_1, "0 = 0 ::= T.")
 	if (arg1(ch).is(tau::bf_f) && arg2(ch).is(tau::bf_f)) {
 		HOOK_LOGGING(applied("0 = 0 ::= T.");)
-		return _T(v, ch, len, r);
+		return tau::_T();
 	}
 	//RULE(BF_DEF_SIMPLIFY_0, "0 = 1")
 	if (arg1(ch).is(tau::bf_f) && arg2(ch).is(tau::bf_t)) {
 		HOOK_LOGGING(applied("0 = 1 ::= F.");)
-		return _F(v, ch, len, r);
+		return tau::_F();
 	}
 	//RULE(BF_DEF_SIMPLIFY_1, "1 = 1")
 	if (arg1(ch).is(tau::bf_t) && arg2(ch).is(tau::bf_t)) {
 		HOOK_LOGGING(applied("1 = 1 ::= T.");)
-		return _T(v, ch, len, r);
+		return tau::_T();
 	}
 	//RULE(BF_DEF_SIMPLIFY_N, "{c} = 0 ::= T or F"): this should never happen
 	if (arg1(ch).is_ba_constant() && arg1(ch).get_ba_type() > 0
@@ -588,6 +591,12 @@ tref get_hook<node>::wff_eq(const node& v, const tref* ch, size_t len, tref r) {
 		&& !pack_type_is_non_aba_omcat<node>(arg1(ch).get_ba_type()))
 	{
 		HOOK_LOGGING(applied("{c} = 1 ::= T or F");)
+		const auto c = arg1(ch).get_ba_constant();
+		if (folds_exactly<node>(c))
+			if (auto is_one = node::ba::is_one(c); is_one.has_value())
+				return is_one.value() ? tau::_T() : tau::_F();
+		// An inexact or undecided constant leaves the atom: its owner's
+		// hook or the normalization that reaches it decides it.
 		return tau::get(tau::build_bf_eq_0(tau::build_bf_neg(
 			arg1_fm(ch).get())), r);
 	}
@@ -602,6 +611,19 @@ tref get_hook<node>::wff_eq(const node& v, const tref* ch, size_t len, tref r) {
 		if (size_t t = arg1(ch).get_ba_type();
 			t > 0 && t == arg2(ch).get_ba_type()
 			&& !pack_type_is_non_aba_omcat<node>(t)) {
+			// Identical operands are decided by the syntactic rules.
+			if (arg1_fm(ch) != arg2_fm(ch)) {
+				const auto k = arg1(ch).get_ba_constant()
+					^ arg2(ch).get_ba_constant();
+				if (folds_exactly<node>(k))
+					if (auto is_zero = node::ba::is_zero(k);
+						is_zero.has_value())
+					{
+						HOOK_LOGGING(applied("{c} = {d} ::= T or F");)
+						return is_zero.value()
+							? tau::_T() : tau::_F();
+					}
+			}
 			HOOK_LOGGING(applied("{c} = {d} ::= {c} + {d} = 0");)
 			return tau::get(tau::build_bf_eq_0(
 				build_bf_xor<node>(
@@ -618,19 +640,19 @@ tref get_hook<node>::wff_eq(const node& v, const tref* ch, size_t len, tref r) {
 	// Rule X = X ::= T
 	if (arg1_fm(ch) == arg2_fm(ch)) {
 		HOOK_LOGGING(applied("X = X ::= T");)
-		return bare_wff_T<node>(r);
+		return tau::_T();
 	}
 
 	//Rule X = X' ::= F
 	if (arg1(ch).is(tau::bf_neg)) {
 		if (arg1(ch)[0] == arg2_fm(ch)) {
 			HOOK_LOGGING(applied("X' = X ::= F");)
-			return bare_wff_F<node>(r);
+			return tau::_F();
 		}
 	} else if (arg2(ch).is(tau::bf_neg)) {
 		if (arg2(ch)[0] == arg1_fm(ch)) {
 			HOOK_LOGGING(applied("X = X' ::= F");)
-			return bare_wff_F<node>(r);
+			return tau::_F();
 		}
 	}
 
@@ -681,38 +703,42 @@ tref get_hook<node>::wff_eq_cte(const node& v, const tref* ch, size_t len, tref 
 		note_pending_undecided_reason(std::move(is_zero));
 		return tau::get_raw(v, ch, len, r);
 	}
-	return is_zero.value() ? bare_wff_T<node>(r) : bare_wff_F<node>(r);
+	return is_zero.value() ? tau::_T() : tau::_F();
 }
 
 /** @internal @copydoc get_hook::wff_neq @endinternal */
 template <NodeType node>
 tref get_hook<node>::wff_neq(const node& v, const tref* ch, size_t len, tref r) {
 	HOOK_LOGGING(log("wff_neq", v, ch, len, r);)
+	// Two concrete types are a type error: no rule decides or rewrites it.
+	if (operand_types_clash(ch)) {
+		HOOK_LOGGING(applied("X != Y of two types ::= X != Y.");)
+		return tau::get_raw(v, ch, len, r);
+	}
 	// A constant that is 0 or 1 by a condition on the uninterpreted
 	// constants: the case split on that condition.
 	if (auto split = split_comparison<node>(v, ch, len))
 		return tau::get(*split, r);
 
-
 	//RULE(BF_NEQ_SIMPLIFY_0, "0 != 0 ::= F.")
 	if (arg1(ch).is(tau::bf_f) && arg2(ch).is(tau::bf_f)) {
 		HOOK_LOGGING(applied("0 != 0 ::= F.");)
-		return _F(v, ch, len, r);
+		return tau::_F();
 	}
 	//RULE(BF_NEQ_SIMPLIFY_1, "1 != 0 ::= T.")
 	if (arg1(ch).is(tau::bf_t) && arg2(ch).is(tau::bf_f)) {
 		HOOK_LOGGING(applied("1 != 0 ::= T.");)
-		return _T(v, ch, len, r);
+		return tau::_T();
 	}
 	//RULE(BF_NEQ_SIMPLIFY_2, "0 != 1 ::= T.")
 	if (arg1(ch).is(tau::bf_f) && arg2(ch).is(tau::bf_t)) {
 		HOOK_LOGGING(applied("0 != 1 ::= T.");)
-		return _T(v, ch, len, r);
+		return tau::_T();
 	}
 	//RULE(BF_NEQ_SIMPLIFY_3, "1 != 1 ::= F.")
 	if (arg1(ch).is(tau::bf_t) && arg2(ch).is(tau::bf_t)) {
 		HOOK_LOGGING(applied("1 != 1 ::= F.");)
-		return _F(v, ch, len, r);
+		return tau::_F();
 	}
 	//RULE(BF_DEF_SIMPLIFY_N, "{c} != 0 ::= T or F")
 	if (arg1(ch).is_ba_constant() && arg1(ch).get_ba_type() > 0
@@ -729,6 +755,12 @@ tref get_hook<node>::wff_neq(const node& v, const tref* ch, size_t len, tref r) 
 		&& !pack_type_is_non_aba_omcat<node>(arg1(ch).get_ba_type()))
 	{
 		HOOK_LOGGING(applied("{c} != 1 ::= T or F");)
+		const auto c = arg1(ch).get_ba_constant();
+		if (folds_exactly<node>(c))
+			if (auto is_one = node::ba::is_one(c); is_one.has_value())
+				return is_one.value() ? tau::_F() : tau::_T();
+		// An inexact or undecided constant leaves the atom: its owner's
+		// hook or the normalization that reaches it decides it.
 		return tau::get(tau::build_bf_neq_0(tau::build_bf_neg(
 			arg1_fm(ch).get())), r);
 	}
@@ -741,6 +773,19 @@ tref get_hook<node>::wff_neq(const node& v, const tref* ch, size_t len, tref r) 
 		if (size_t t = arg1(ch).get_ba_type();
 			t > 0 && t == arg2(ch).get_ba_type()
 			&& !pack_type_is_non_aba_omcat<node>(t)) {
+			// Identical operands are decided by the syntactic rules.
+			if (arg1_fm(ch) != arg2_fm(ch)) {
+				const auto k = arg1(ch).get_ba_constant()
+					^ arg2(ch).get_ba_constant();
+				if (folds_exactly<node>(k))
+					if (auto is_zero = node::ba::is_zero(k);
+						is_zero.has_value())
+					{
+						HOOK_LOGGING(applied("{c} != {d} ::= T or F");)
+						return is_zero.value()
+							? tau::_F() : tau::_T();
+					}
+			}
 			HOOK_LOGGING(applied("{c} != {d} ::= {c} + {d} != 0");)
 			return tau::get(tau::build_bf_neq_0(
 				build_bf_xor<node>(
@@ -757,19 +802,19 @@ tref get_hook<node>::wff_neq(const node& v, const tref* ch, size_t len, tref r) 
 	//Rule X != X ::= F
 	if (arg1_fm(ch) == arg2_fm(ch)) {
 		HOOK_LOGGING(applied("X != X ::= F");)
-		return bare_wff_F<node>(r);
+		return tau::_F();
 	}
 
 	//Rule X != X' ::= T
 	if (arg1(ch).is(tau::bf_neg)) {
 		if (arg1(ch)[0] == arg2_fm(ch)) {
 			HOOK_LOGGING(applied("X' != X ::= T");)
-			return bare_wff_T<node>(r);
+			return tau::_T();
 		}
 	} else if (arg2(ch).is(tau::bf_neg)) {
 		if (arg2(ch)[0] == arg1_fm(ch)) {
 			HOOK_LOGGING(applied("X != X' ::= T");)
-			return bare_wff_T<node>(r);
+			return tau::_T();
 		}
 	}
 
@@ -807,7 +852,9 @@ tref get_hook<node>::wff_neq_cte(const node& v, const tref* ch, size_t len, tref
 		note_pending_undecided_reason(std::move(is_zero));
 		return tau::get_raw(v, ch, len, r);
 	}
-	return is_zero.value() ? bare_wff_F<node>(r) : bare_wff_T<node>(r);
+	return is_zero.value() ? tau::_F() : tau::_T();
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__HOOKS_WFF_TMPL_H__

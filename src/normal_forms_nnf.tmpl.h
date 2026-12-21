@@ -3,6 +3,9 @@
 // normal_forms_nnf.tmpl.h - Negation normal form, push_negation, to_dnf/to_cnf
 // Split from normal_forms.tmpl.h for readability.
 
+#ifndef __IDNI__TAU__NORMAL_FORMS_NNF_TMPL_H__
+#define __IDNI__TAU__NORMAL_FORMS_NNF_TMPL_H__
+
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "normal_forms"
 
@@ -19,10 +22,13 @@ namespace idni::tau_lang {
  * `? :`, rebuilds it with the construction builders, which desugar it.
  * @tparam node Tree node type.
  * @tparam is_wff `true` for wff rules, `false` for bf rules.
+ * @tparam fuse_atoms `true` (default) fuses a negated atom into its negated
+ * operator; `false` returns such a node unchanged, so the `!` stays at
+ * formula level.
  * @param fm A `wff` or `bf` node.
  * @return The rewritten node, or @p fm when no rule applies.
  */
-template <NodeType node, bool is_wff>
+template <NodeType node, bool is_wff, bool fuse_atoms>
 tref push_negation_one_in(tref fm) {
 	using tau = tree<node>;
 	const auto& t = tau::get(fm);
@@ -30,6 +36,12 @@ tref push_negation_one_in(tref fm) {
 	if constexpr (is_wff) if (t.child_is(tau::wff_neg)) {
 		const tau& ct = t[0][0];
 		if (!ct.has_child()) return fm;
+		// Without atom fusion the ten atom cases below -- `bf_eq`,
+		// `bf_neq` and the eight order operators, which are what
+		// `is_atomic_fm` lists -- are skipped in one test and the
+		// negation stays where it is.
+		if constexpr (!fuse_atoms)
+			if (is_atomic_fm<node>(ct.get())) return fm;
 		switch (ct[0].value.nt) {
 			// !!A ::= A. Without this case to_nnf cannot remove a
 			// double negation and depends on the construction hooks
@@ -162,16 +174,19 @@ tref push_negation_one_in(tref fm) {
 }
 
 /** @internal @copydoc push_negation_in @endinternal */
-template <NodeType node, bool is_wff>
+template <NodeType node, bool is_wff, bool fuse_atoms>
 tref push_negation_in(tref fm) {
 	auto pn = [](tref n) {
-		return push_negation_one_in<node, is_wff>(n);
+		return push_negation_one_in<node, is_wff, fuse_atoms>(n);
 	};
+	// The two `fuse_atoms` instantiations produce different trees for the
+	// same input, so each needs its own memo slot.
+	constexpr size_t slot = fuse_atoms
+		? MemorySlotPre::push_negation_in_m
+		: MemorySlotPre::push_negation_in_nofuse_m;
 	if constexpr (is_wff) return pre_order<node>(fm)
-		.template apply_unique<MemorySlotPre::push_negation_in_m>(
-							pn, visit_wff<node>);
-	else return pre_order<node>(fm)
-		.template apply_unique<MemorySlotPre::push_negation_in_m>(pn);
+		.template apply_unique<slot>(pn, visit_wff<node>);
+	else return pre_order<node>(fm).template apply_unique<slot>(pn);
 }
 
 // The distribution step of to_dnf (an `&` of two DNFs at n) or to_cnf (cnf:
@@ -232,10 +247,10 @@ result<tref> to_dnf(tref fm) {
 	};
 	tref out;
 	if constexpr (is_wff) out = pre_order<node>(fm)
-		.template apply_unique<MemorySlotPre::to_dnf_m>(
+		.template apply_unique_pure<MemorySlotPre::to_dnf_m>(
 					pn, visit_wff<node>, layer_to_dnf);
 	else out = pre_order<node>(fm)
-		.template apply_unique<MemorySlotPre::to_dnf_m>(
+		.template apply_unique_pure<MemorySlotPre::to_dnf_m>(
 					pn, all, layer_to_dnf);
 	LOG_TRACE << "to_dnf/out: " << LOG_FM(out);
 	return r.with_value(out);
@@ -462,10 +477,10 @@ result<tref> to_cnf(tref fm) {
 	};
 	tref out;
 	if constexpr (is_wff) out = pre_order<node>(fm)
-		.template apply_unique<MemorySlotPre::to_cnf_m>(
+		.template apply_unique_pure<MemorySlotPre::to_cnf_m>(
 					pn, visit_wff<node>, layer_to_cnf);
 	else out = pre_order<node>(fm)
-		.template apply_unique<MemorySlotPre::to_cnf_m>(
+		.template apply_unique_pure<MemorySlotPre::to_cnf_m>(
 					pn, all, layer_to_cnf);
 	LOG_TRACE << "to_cnf/out: " << LOG_FM(out);
 	return r.with_value(out);
@@ -690,3 +705,5 @@ tref replace_free_vars_by(tref fm, tref val) {
 
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__NORMAL_FORMS_NNF_TMPL_H__

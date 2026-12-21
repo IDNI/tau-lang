@@ -51,7 +51,6 @@ result<tref> anti_prenex(tref formula, const eliminability<node>& el);
  * @param clause Clause to eliminate over.
  * @param block Block variables, outermost first.
  * @param elim Verdicts for @p block against @p clause's conjuncts.
- * @param order Unused; the squeezes build their own BDD orders.
  * @return Clause with the eliminable part of the block removed and the frozen
  * part re-wrapped around only its own conjuncts (`F` when the clause is
  * unsatisfiable for every value of the block). Dependent conjuncts of mixed BA
@@ -60,8 +59,7 @@ result<tref> anti_prenex(tref formula, const eliminability<node>& el);
  */
 template <NodeType node>
 result<tref> eliminate_block_over_clause(tref clause, const trefs& block,
-	const block_eliminability<node>& elim,
-	const typename term_handle<node>::order& order);
+	const block_eliminability<node>& elim);
 
 } // namespace idni::tau_lang
 

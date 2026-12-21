@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__API_TMPL_H__
+#define __IDNI__TAU__API_TMPL_H__
+
 #include <algorithm>
 #include <cctype>
 #include <functional>
@@ -12,6 +15,7 @@
 
 #include "tau_tree_builders.h"
 #include "tau_options.h"
+#include "anti_prenex/anti_prenex.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "api"
@@ -105,7 +109,7 @@ uint64_t semantic_options_fingerprint() {
 	mix(lgrs_max_vars);
 	mix(max_blast_reentry_depth);
 	mix(block_squeeze_cap);
-	mix(max_simplify_rounds);
+	mix(anti_prenexing::time_limit_sec);
 	mix(bf_dependence_max_nodes);
 	mix((size_t) preprocess_placement);
 	mix((size_t) preprocess_method);
@@ -175,9 +179,12 @@ template <NodeType node>
 void api<node>::set_cvc5_options(int set) {
 	option_change_guard<node> guard;
 	cvc5_options = (set >= static_cast<int>(cvc5_option_set::baseline)
-		&& set <= static_cast<int>(cvc5_option_set::combined_best))
+		&& set <= static_cast<int>(cvc5_option_set::nested_qe))
 			? static_cast<cvc5_option_set>(set)
 			: cvc5_option_set::ext_rewrite_no_models;
+	// The anti-prenexing tables that may embed a solver verdict hold for
+	// the option set just replaced (anti_prenex.md §1, cache scope).
+	anti_prenexing::flush_solver_dependent<node>();
 }
 
 // The two block budgets keep SIZE_MAX as their internal "unlimited" sentinel
@@ -241,12 +248,6 @@ template <NodeType node>
 void api<node>::set_max_rewrite_rounds(size_t n) {
 	option_change_guard<node> guard;
 	max_rewrite_rounds = n;
-}
-
-template <NodeType node>
-void api<node>::set_max_simplify_rounds(size_t n) {
-	option_change_guard<node> guard;
-	max_simplify_rounds = n;
 }
 
 template <NodeType node>
@@ -386,6 +387,12 @@ void api<node>::set_compile_build_timeout(size_t seconds) {
 }
 
 template <NodeType node>
+void api<node>::set_normalize_timeout(size_t seconds) {
+	option_change_guard<node> guard;
+	anti_prenexing::time_limit_sec = seconds;
+}
+
+template <NodeType node>
 void api<node>::set_bf_dependence_max_nodes(size_t n) {
 	option_change_guard<node> guard;
 	bf_dependence_max_nodes = n;
@@ -492,9 +499,6 @@ size_t api<node>::get_max_probe_steps() { return max_probe_steps; }
 
 template <NodeType node>
 size_t api<node>::get_max_rewrite_rounds() { return max_rewrite_rounds; }
-
-template <NodeType node>
-size_t api<node>::get_max_simplify_rounds() { return max_simplify_rounds; }
 
 template <NodeType node>
 size_t api<node>::get_gc_min_size() {
@@ -611,6 +615,11 @@ size_t api<node>::get_compile_build_timeout() {
 }
 
 template <NodeType node>
+size_t api<node>::get_normalize_timeout() {
+	return anti_prenexing::time_limit_sec;
+}
+
+template <NodeType node>
 size_t api<node>::get_bf_dependence_max_nodes() {
 	return bf_dependence_max_nodes;
 }
@@ -646,8 +655,6 @@ std::span<const typename api<node>::count_limit> api<node>::count_limits() {
 			&a::get_max_probe_steps },
 		{ "max_rewrite_rounds", &a::set_max_rewrite_rounds,
 			&a::get_max_rewrite_rounds },
-		{ "max_simplify_rounds", &a::set_max_simplify_rounds,
-			&a::get_max_simplify_rounds },
 		{ "gc_min_size", &a::set_gc_min_size, &a::get_gc_min_size },
 		{ "time_limit", &a::set_time_limit, &a::get_time_limit },
 		{ "memory_limit", &a::set_memory_limit, &a::get_memory_limit },
@@ -684,6 +691,8 @@ std::span<const typename api<node>::count_limit> api<node>::count_limits() {
 			&a::get_compile_max_table_edges },
 		{ "compile_build_timeout", &a::set_compile_build_timeout,
 			&a::get_compile_build_timeout },
+		{ "normalize_timeout", &a::set_normalize_timeout,
+			&a::get_normalize_timeout },
 		{ "bf_dependence_max_nodes", &a::set_bf_dependence_max_nodes,
 			&a::get_bf_dependence_max_nodes },
 		{ "log_max_nodes", &a::set_log_max_nodes, &a::get_log_max_nodes },
@@ -2230,7 +2239,13 @@ result<tref> api<node>::substitute(tref expr, tref that, tref with) {
 		expr = resolve_io_vars<node>(ctx, expr);
 		that = resolve_io_vars<node>(ctx, that);
 		with = resolve_io_vars<node>(ctx, with);
+		// Substitute, then renumber the binder ids by depth when the
+		// replacement brings binders of its own, so the API publishes
+		// canonical ids.
 		tref s = tau::get(expr).substitute(that, with);
+		if (s && tau::get(with).find_top(
+				is_logical_or_functional_quant<node>))
+			s = canonize_quantifier_ids<node>(s);
 		if (!s) r.error(code::internal_error, "Substitution failed");
 		else {
 			LOG_TRACE << "substitute/s: " << LOG_FM(s);
@@ -2263,6 +2278,7 @@ result<tref> api<node>::substitute(tref expr, std::map<tref, tref> that_with) {
 		bool e = is_term(expr);
 		const auto& ctx = *definitions<node>::instance().get_io_context();
 		expr = resolve_io_vars<node>(ctx, expr);
+		bool canonize = false;
 		subtree_map<node, tref> changes;
 		for (auto [raw_that, raw_with] : that_with) {
 			if (!raw_that || !raw_with)
@@ -2275,8 +2291,12 @@ result<tref> api<node>::substitute(tref expr, std::map<tref, tref> that_with) {
 			// two structurally equal match patterns are ambiguous
 			if (!changes.emplace(that, with).second)
 				return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
+			if (tau::get(with).find_top(
+					is_logical_or_functional_quant<node>))
+				canonize = true;
 		}
 		tref s = tau::get(expr).substitute(changes);
+		if (s && canonize) s = canonize_quantifier_ids<node>(s);
 		if (!s) r.error(code::internal_error, "Substitution failed");
 		else    r = s;
 		hooks_off.reset();
@@ -2561,10 +2581,13 @@ result<tref> api<node>::anti_prenex(tref fm) {
 			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 		}
 		// Anti-prenexing substitutes and inverts arithmetic as it is
-		// written, so an atom must be widened first when widening is on.
-		TAU_TRY(auto widened, pack_widen_arithmetic<node>(fm));
+		// written, so an atom must be widened first when widening is on;
+		// widening reads only a bare constant, so complements go into the
+		// constants first.
+		TAU_TRY(auto widened, pack_widen_arithmetic<node>(
+			fuse_constants<node>(fm)));
 		TAU_TRY(auto simplified, simplify(widened));
-		TAU_TRY(auto a, tau_lang::anti_prenex<node>(simplified));
+		TAU_TRY(auto a, anti_prenexing::anti_prenex<node>(simplified));
 		r = a;
 		DBG(assert(r.is_well_formed());)
 		return r;
@@ -2586,12 +2609,12 @@ result<tref> api<node>::eliminate_quantifiers(tref fm) {
 		TAU_TRY(auto expanded, apply_all_defs(fm));
 		// The elimination substitutes and inverts arithmetic as it is
 		// written, so the atoms are widened first when widening is on, as
-		// the normalizer widens what it decides.
-		TAU_TRY(expanded, pack_widen_arithmetic<node>(expanded));
+		// the normalizer widens what it decides; widening reads only a bare
+		// constant, so complements go into the constants first.
+		TAU_TRY(expanded, pack_widen_arithmetic<node>(
+			fuse_constants<node>(expanded)));
 		TAU_TRY(auto applied, simplify(expanded));
-		applied = eliminate_functional_quantifiers<node>(applied);
-		TAU_TRY(auto prenexed, tau_lang::anti_prenex<node>(applied));
-		TAU_TRY(auto e, resolve_quantifiers<node>(prenexed));
+		TAU_TRY(auto e, anti_prenexing::anti_prenex<node>(applied));
 		// The substitutions of the elimination build atoms whose folds
 		// wait for the widening pass; the pass gives them their folds.
 		TAU_TRY(e, pack_widen_arithmetic<node>(e));
@@ -2612,6 +2635,8 @@ result<tref> api<node>::eliminate_quantifiers(tref fm) {
 			r.warning("quantifier elimination kept a quantifier, as "
 				+ why + ": " + truncate_for_message(TAU_TO_STR(q)));
 		}
+		if (tau::get(e).find_top(is_functional_quantifier<node>))
+			r.warning("not every quantifier could be eliminated");
 		r = e;
 		DBG(assert(r.is_well_formed());)
 		return r;
@@ -4933,3 +4958,5 @@ result<tref> api<node>::simplify_keeping_warm_ups(tref expr, bool negate) {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__API_TMPL_H__

@@ -1,0 +1,214 @@
+// To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
+
+/**
+ * @file isolate.h
+ * @brief §7 "Finite — arithmetic isolation": THE READING, the occurrence
+ * each block variable has in one conjunct, and `ISOLATE_ARITHMETIC`, the
+ * router's step 1′, with its moves COUNT, SOLVE, CONVERT, RENAME and FM and
+ * the transaction that keeps or drops a part's rewrite.
+ *
+ * A conjunct is read once for the whole block, in the backed regime: the
+ * forms of its sides, and from them every block variable's occurrence.
+ * What a move then asks of one variable — its kind, its coefficient, its
+ * rest free of it — is a lookup in the reading.
+ */
+
+#ifndef __IDNI__TAU__ANTI_PRENEX__ELIMINATE__ISOLATE_H__
+#define __IDNI__TAU__ANTI_PRENEX__ELIMINATE__ISOLATE_H__
+
+#include <array>
+#include <optional>
+#include <span>
+#include <vector>
+
+#include "../foundations/fwd.h"
+#include "../foundations/dag.h"
+#include "../foundations/terms.h"
+#include "../foundations/subst.h"
+#include "../shared/parts.h"
+#include "../normalisers/joins.h"
+#include "../normalisers/simplify.h"
+
+namespace idni::tau_lang::anti_prenexing {
+
+/// §7 the OCCURRENCE of a block variable `x` in one conjunct.
+enum class occurrence_kind : unsigned char {
+	/// A (¬)equation `p = a·x + q`, the monomial `x` the only one holding `x`.
+	ring_linear,
+	/// An order-atom side `c·x + r`, `c` odd.
+	affine,
+	/// The one monomial holding `x`, of an arithmetic leaf or an order-atom
+	/// side, is a Boolean atom with every `x` in it at a Boolean position.
+	slot,
+	/// Every atom of a (¬)equation holding `x` is a whole side read as one
+	/// Boolean atom, one side or both.
+	boolean_side,
+	/// `x` in a product, under an opaque operator, with an even coefficient
+	/// in an order atom, in two monomials of one form, or hidden.
+	unreadable,
+	/// `x` in a conjunct that is no literal: a negative tree, a binder unit.
+	unread
+};
+
+/// One occurrence of a block variable, read in one form of its conjunct.
+struct occurrence {
+	tref x;  ///< the variable node, trimmed
+	occurrence_kind kind;
+	/// The form: `0` the equation's difference or the order atom's left
+	/// side, `1` its right side.
+	unsigned char side = 0;
+	/// A leaf of a Boolean atom holds `x`; set on an unreadable occurrence.
+	bool hidden = false;
+	/// The summand of `x` in the form, the first of two Boolean sides; any
+	/// kind but unreadable and unread.
+	size_t index = 0;
+	/// The slot's key, its BDD under the global order; for a Boolean side
+	/// the stored side itself.
+	tref key = nullptr;
+	/// The other side when both sides of the equation are Boolean sides.
+	tref second_key = nullptr;
+};
+
+/// A form without one of its summands: the rest of an occurrence, free of
+/// its variable.
+struct form_rest {
+	const arith_form* f;
+	size_t skip;
+	size_t size() const { return f->terms.size() - 1; }
+	const arith_summand& operator[](size_t i) const {
+		return f->terms[i < skip ? i : i + 1];
+	}
+	const modular_word& constant() const { return f->constant; }
+};
+
+/**
+ * @brief §7 THE READING of the conjunct @p c for the block @p X.
+ *
+ * A SIDE reads as a form: a BDD-backed side whose BDD is one decision
+ * variable alone as its monomial, its complement as `−v − 1`, any other
+ * BDD as ONE Boolean atom, the side itself its key; a constant as its value,
+ * the terminal `1` as `2ⁿ − 1`; any other plain side — one arithmetic leaf
+ * or its complement — as `arith_form_of` reads it. An equation, under its
+ * `¬` or not, reads as the difference `READ(l) − READ(r)`; an order atom as
+ * its two sides. A side read as one Boolean atom holding a variable of @p X
+ * gives it a BOOLEAN SIDE occurrence. A plain Boolean atom of a form — of an
+ * arithmetic leaf or an order-atom side — holding a variable of @p X is
+ * keyed by its BDD, built as the key alone through `term_of`, so its
+ * restricts are read off a BDD as a Boolean side's are; a variable of @p X
+ * in a leaf of a key is HIDDEN there.
+ *
+ * Every variable of @p X free in @p c has its occurrences listed, one per
+ * form holding it; a conjunct that is no literal makes each one UNREAD, a
+ * literal of no arithmetic type of width at least 2 or of another kind
+ * UNREADABLE.
+ *
+ * Cost: one lookup or BDD root test per side, one sum for an equation, and
+ * per atom one cached free-variable set, a key and its leaf set for a
+ * Boolean atom; then a sort of the occurrences.
+ */
+template <NodeType node>
+class arith_reading {
+public:
+	arith_reading(tref c, const block& X);
+
+	/// Every occurrence, by variable in content order, then by form.
+	std::span<const occurrence> occurrences() const { return occ; }
+	/// The occurrences of the trimmed variable node @p x: binary search.
+	std::span<const occurrence> of(tref x) const;
+	/// The variables of the block free in the conjunct, in content order.
+	/// One without an occurrence sits in a literal whose form cancels it.
+	std::span<const tref> vars() const { return fv; }
+
+	bool is_equation() const { return kind == literal::equation; }
+	bool is_order_atom() const { return kind == literal::order; }
+	/// The literal is under one `¬`.
+	bool negated() const { return neg; }
+
+	/// The form @p side (`occurrence::side`) of an equation or order atom.
+	const arith_form& form(unsigned char side) const {
+		return own[side] ? *own[side] : *shared[side];
+	}
+	/// The coefficient of @p o's monomial.
+	const modular_word& coefficient(const occurrence& o) const {
+		return form(o.side).terms[o.index].c;
+	}
+	/// @p o's form without its monomial.
+	form_rest rest(const occurrence& o) const {
+		return { &form(o.side), o.index };
+	}
+
+private:
+	enum class literal : unsigned char { none, equation, order };
+	literal kind = literal::none;
+	bool neg = false;
+	/// A form is owned when built here, else held in `arith_form_memo`.
+	std::array<std::optional<arith_form>, 2> own;
+	std::array<const arith_form*, 2> shared{};
+	block fv;
+	std::vector<occurrence> occ;
+};
+
+/// §7 `ISOLATE_ARITHMETIC`'s answer for a clause it rewrote.
+template <NodeType node>
+struct isolation {
+	/// The conjuncts its moves left free of the block, joined; `F` when the
+	/// clause is unsatisfiable, the other fields then empty.
+	tref indep;
+	/// The clause's conjuncts, holding what is left of the block.
+	trefs conjuncts;
+	/// The block narrowed to the conjuncts, in its order.
+	block X;
+};
+
+/**
+ * @brief §7 `ISOLATE_ARITHMETIC(clause, X)`: the clause rewritten, or
+ * nothing when no part kept a move.
+ *
+ * Per PART (§6). A part is declined, kept as it is, when its variables are
+ * not of one arithmetic type of width at least 2, when it holds a cast, or
+ * when it holds no CANDIDATE: a variable of the block under an arithmetic
+ * operator or in an order atom, a tree's and a unit's atoms included.
+ * Otherwise `ISOLATE_PART` runs with ALL the moves: COUNT on every candidate
+ * it takes, then each candidate tried once in PIVOT ORDER, a pivot failing
+ * `RE_CHECK` skipped, any other through `ISOLATE_VARIABLE` — RENAME, SOLVE or
+ * CONVERT, then FM.
+ *
+ * THE GUARD ON SOLVE: its substitution, the mask's included, passes the
+ * WIDTH GUARD (`width_guard`, simplify.h) over the atoms mentioning `x` of
+ * the binder units holding it, all or nothing; in the SAFE pass over the
+ * part's other atoms mentioning `x` too. A refused SOLVE leaves `e` as it
+ * stands, and the ALL pass CONVERTS every ring-linear disequation of `x`.
+ *
+ * THE TRANSACTION: a part keeps that pass when it fired no unsafe move or
+ * left the part FULLY PURE; else `ISOLATE_PART` runs again from the part as
+ * it entered, with the SAFE moves alone — COUNT, FM, and SOLVE with `v = 0`
+ * and `a ∈ {1, 2ⁿ − 1}` guarded over the whole part. A SOLVE in the ALL
+ * pass that the SAFE pass's guard would refuse counts as an unsafe move, so
+ * the SAFE pass takes the same steps as an ALL pass that fired none.
+ *
+ * A substitution — SOLVE's, and the mask of SOLVE with `v > 0` — enters
+ * negative trees and binder units, and CONVERT rewrites one literal alone,
+ * so neither needs another occurrence read; COUNT, RENAME and FM need every
+ * occurrence of their variable read. A literal whose form cancels `x` keeps
+ * its value under `x ← 0`, and gets it before `x` leaves the block by COUNT
+ * or FM, where `x` must not stay free once its binder is gone, and before a
+ * slot RENAME, whose atoms it then need not hand over.
+ *
+ * Cost: when no conjunct of the clause gives a candidate, one walk of cached
+ * sets per conjunct and nothing else. A part taken is read once, each
+ * conjunct's reading kept for the whole loop, and a move reads only the
+ * conjuncts it builds; the SAFE pass reads the part again, its forms and
+ * keys memoised. Every test on a variable is a scan of its stored
+ * occurrences, redone only after a move touched one of its conjuncts. The
+ * guard on SOLVE reads cached free-variable sets of the atoms mentioning
+ * `x` before anything is dropped or substituted.
+ */
+template <NodeType node>
+std::optional<isolation<node>> isolate_arithmetic(const trefs& conjuncts,
+	const block& X);
+
+} // namespace idni::tau_lang::anti_prenexing
+
+#include "isolate.tmpl.h"
+
+#endif // __IDNI__TAU__ANTI_PRENEX__ELIMINATE__ISOLATE_H__

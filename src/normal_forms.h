@@ -32,7 +32,7 @@ struct bf_reduce_canonical;
 template <NodeType node>
 result<tref> syntactic_formula_simplification(tref formula);
 
-template <NodeType node, bool is_wff = true>
+template <NodeType node, bool is_wff = true, bool fuse_atoms = true>
 tref push_negation_one_in(tref fm);
 
 template <NodeType node>
@@ -276,6 +276,19 @@ template <NodeType node, bool is_cnf = false>
 result<tref> reduce(tref fm);
 
 /**
+ * @brief Read a `sometimes` statement by the duality `sometimes φ` ≡
+ * `!always !φ`, the key under which reduce and the temporal walk compare it
+ * with `always` statements.
+ * @tparam node Tree node type.
+ * @param n A formula.
+ * @return `!always ψ`, ψ the `syntactic_formula_simplification` of `!φ`,
+ * when @p n is `sometimes φ`; @p n itself otherwise; or the error of the
+ * simplification.
+ */
+template <NodeType node>
+result<tref> sometimes_as_negated_always(tref n);
+
+/**
  * @brief Compute the reduced DNF of a Boolean function.
  *
  * Expands XOR, then enumerates the assignments of the variables
@@ -493,6 +506,7 @@ result<tref> pnf(tref n);
 #include "antiprenexing/boole_atom_analysis.h"
 #include "heuristics/replace_at_current_step.h"
 #include "heuristics/ex_subs_based_elimination.h"
+#include "heuristics/modular_word.h"
 #include "heuristics/syntactic_path_simplification.h"
 #include "heuristics/trivial_skolem.h"
 #include "normal_forms.tmpl.h"

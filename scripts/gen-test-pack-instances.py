@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# gen-test-pack-instances.py <build-dir> [--min-tus N] [--shards K]
+# gen-test-pack-instances.py <build-dir> [--min-tus N] [--shards K] [--cxxfilt PATH]
 #
 # Writes src/test_pack_instances.def from the test objects of a release build
 # of the default pack on x86_64 Linux, built with an empty .def: the list
@@ -19,14 +19,25 @@
 # afterwards, which marks TAU_TEST_PACK_LIB the lines src/pack_instances.def
 # lists too, so a layered build (-DTAU_PACK_SHARDS=N) does not instantiate them
 # a second time.
-import argparse, collections, glob, os, re, subprocess, sys
+#
+# The demangler must read the constrained template parameters of C++20
+# (`TkNS0_8NodeType...`): llvm-cxxfilt 17 or newer does, binutils' c++filt
+# 2.42 does not.
+import argparse, collections, glob, os, re, shutil, subprocess, sys
 
 ap = argparse.ArgumentParser()
 ap.add_argument("build")
 ap.add_argument("--min-tus", type=int, default=8)
 ap.add_argument("--shards", type=int, default=8)
+ap.add_argument("--cxxfilt", default=os.environ.get("CXXFILT", "llvm-cxxfilt"))
 a = ap.parse_args()
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+if not shutil.which(a.cxxfilt): sys.exit(f"{a.cxxfilt}: not found (set --cxxfilt)")
+probe = "_ZN4idni8tau_lang1fITkNS0_8NodeTypeENS0_4nodeIJNS0_4BoolEEEEEEvPKl"
+got = subprocess.run([a.cxxfilt], input=probe, capture_output=True, text=True).stdout
+if "idni::tau_lang::f<" not in got:
+	sys.exit(f"{a.cxxfilt} cannot demangle constrained templates; use llvm-cxxfilt 17+")
 
 pack_h = glob.glob(f"{a.build}/generated/include/tau_pack.h")
 if not pack_h: sys.exit(f"{a.build}: no generated/include/tau_pack.h")
@@ -46,23 +57,30 @@ for o in objs:
 		except ValueError: continue
 		tus[p[3]] += 1
 names = [n for n in size if tus[n] >= a.min_tus]
-dem = subprocess.run(["c++filt"], input="\n".join(names),
+dem = subprocess.run([a.cxxfilt], input="\n".join(names),
 	capture_output=True, text=True).stdout.splitlines()
 # A demangler that spells the default options' zero member (fixed_ids) too
 # gives them the spelling SBF holds.
 dem = [d.replace("(unsigned char)32, false}", "(unsigned char)32}") for d in dem]
 
-SBF = ("std::shared_ptr<idni::tau_lang::bdd_handle<idni::tau_lang::Bool, "
-	"idni::tau_lang::bdd_options{(unsigned char)18, (unsigned char)32}> >")
-REPL = [(SBF, "sbf_ba"), ("cvc5::Term", "bv"), ("[abi:cxx11]", ""),
-	("std::__cxx11::basic_string<char, std::char_traits<char>, "
-	 "std::allocator<char> >", "std::string"),
-	("idni::tau_lang::", "")]
+# patterns: one demangler closes nested templates as `> >`, the other as `>>`;
+# the default options are spelled with or without their parameter list
+SBF = (r"std::shared_ptr<idni::tau_lang::bdd_handle<idni::tau_lang::Bool, "
+	r"idni::tau_lang::bdd_options(?:<\(unsigned char\)\d+>)?"
+	r"\{\(unsigned char\)18, \(unsigned char\)(?:12|32)\}> ?>")
+REPL = [(SBF, "sbf_ba"), (r"cvc5::Term", "bv"), (r"\[abi:cxx11\]", ""),
+	(r"std::__cxx11::basic_string<char, std::char_traits<char>, "
+	 r"std::allocator<char> ?>", "std::string"),
+	(r"idni::tau_lang::", "")]
 GUARD = {"sbf_ba": "SBF", "bv": "BV", "qint": "QINT", "qlt": "QLT",
 	"nlang_ba": "NLANG", "hsb": "HSB"}
-# a local entity, an inline member or a name the source cannot spell
+# a local entity, an inline member or a name the source cannot spell, as
+# binutils' c++filt and as llvm-cxxfilt write it
 LOCAL = ("{lambda", "(anonymous namespace)", "{unnamed", "::{", "_GLOBAL",
-	"guard variable", "typeinfo", "vtable", "clone ", "operator", "TLS ")
+	"guard variable", "typeinfo", "vtable", "clone ", "operator", "TLS ",
+	"'lambda", "'unnamed", "thread-local ", " (.",
+	# `f(...)::x`: a static or a type defined inside a function
+	")::")
 
 # declared in cpp_codegen.h, which extern_template_test_pack.h does not include:
 # only the codegen suites read it, and every other suite would parse it too
@@ -98,9 +116,13 @@ plugin = {}
 for n, d in zip(names, dem):
 	if "idni::tau_lang::node<" not in d or any(x in d for x in LOCAL): continue
 	s = d
-	for x, y in REPL: s = s.replace(x, y)
+	for x, y in REPL: s = re.sub(x, y, s)
 	s = s.replace(PACK_NODE, "test_node_t")
 	if "{" in s or "long long" in s: continue
+	# llvm-cxxfilt leaves a template parameter unresolved: `tree<node<T...>>`
+	if re.search(r"(?<![\w:])T(?![\w:])", s): continue
+	# a const function type, `tref  const(&)(tref)`, names no declarable parameter
+	if re.search(r"\bconst\s*\([&*]\)\(", s): continue
 	# the LP64 spellings of the tree's aliases, so a line reads as its source does
 	s = re.sub(r"\bunsigned long\b", "size_t", s)
 	s = s.replace("long const*", "tref")

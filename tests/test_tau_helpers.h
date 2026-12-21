@@ -3,7 +3,7 @@
 #ifndef __IDNI__TAU__TESTS__TEST_TAU_HELPERS_H__
 #define __IDNI__TAU__TESTS__TEST_TAU_HELPERS_H__
 
-// helper types and functions for tau with just Bool BA as tree<node<Bool>>
+// helper types and functions for tau on the full pack, TAU_PACK_FULL_BAS
 // tau_pack.h includes the header of every configured BA, so none is named here.
 #include "tau_pack.h"
 #define bas_pack TAU_PACK_FULL_BAS
@@ -114,6 +114,19 @@ template<NodeType node>
 static size_t bv32_type_id() {
 	static const size_t id = ba_types<node>::id(bv_type<node>(32));
 	return id;
+}
+
+/// A sum of unit monomials, given as source, as the arithmetic spelling
+/// writes it: added in content order (anti_prenex.md §3).
+inline tref sum_in_content_order(std::initializer_list<const char*> monomials) {
+	trefs ms;
+	for (const char* m : monomials) ms.push_back(parse_bf_or_fail(m));
+	std::ranges::sort(ms, [](tref l, tref r) {
+		return tau::subtree_less(l, r); });
+	tref sum = ms[0];
+	for (size_t i = 1; i < ms.size(); ++i)
+		sum = tau::build_bf_add(sum, ms[i]);
+	return sum;
 }
 
 #endif // TAU_PACK_HAS_BA_BV

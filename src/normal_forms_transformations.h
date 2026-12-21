@@ -30,7 +30,16 @@ enum MemorySlotPre {
 	push_negation_in_m,      ///< Cache slot for push_negation_in traversals.
 	to_dnf_m,                ///< Cache slot for to_dnf traversals.
 	to_cnf_m,                ///< Cache slot for to_cnf traversals.
-	synt_path_simp_m         ///< Cache slot for syntactic path simplification traversals.
+	synt_path_simp_m,        ///< Cache slot for syntactic path simplification traversals.
+	/// Cache slot for `push_negation_in<node, is_wff, false>`. The two
+	/// `fuse_atoms` instantiations rewrite an atom differently, so a shared
+	/// memo would hand one caller the other's tree.
+	push_negation_in_nofuse_m,
+	/// Cache slot for `to_canonically_factored_nnf`
+	/// (anti_prenex/normalisers/nnf.h). Separate from
+	/// `push_negation_in_m`, whose pass fuses a negated atom into `!=` and
+	/// friends — which that module must never build.
+	factored_nnf_m
 };
 
 /**
@@ -125,10 +134,16 @@ tref apply_all_xor_def(tref fm);
  * `push_negation_in_m`. Operates on wff or bf depending on `is_wff`.
  * @tparam node Tree node type.
  * @tparam is_wff `true` for wff, `false` for bf (default: `true`).
+ * @tparam fuse_atoms `true` (default) fuses a negated atom into its negated
+ * operator (`!(x = y)` becomes `x != y`, `!(x < y)` becomes `x !< y`, ...);
+ * `false` leaves every atom under its `!` and pushes only through the
+ * connectives, the binders, the temporal operators and the sugar, which is
+ * what the anti-prenexing module needs. Each instantiation has its own memo
+ * slot.
  * @param fm Formula to transform.
  * @return Formula with all negations pushed to literals.
  */
-template <NodeType node, bool is_wff = true>
+template <NodeType node, bool is_wff = true, bool fuse_atoms = true>
 tref push_negation_in(tref fm);
 
 /**

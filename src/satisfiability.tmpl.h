@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__SATISFIABILITY_TMPL_H__
+#define __IDNI__TAU__SATISFIABILITY_TMPL_H__
+
 #include "satisfiability.h"
 #include "normalizer.h"
 #include "ltl_aba.h"
@@ -4177,9 +4180,8 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 	// (README "Lookback initialization"), or before that of the clause
 	// fm is a part of; its unbounded continuation can read less far back,
 	// so the sometimes transformation is given this lookback explicitly.
-	const int_t aw_warm_up = aw_fm ? std::max(get_max_shift<node>(
-		tau::get(aw_fm).select_top(is_child<node, tau::io_var>)),
-		clause_aw_warm_up) : 0;
+	const int_t aw_warm_up = aw_fm ? std::max(
+		get_deepest_lookback<node>(aw_fm), clause_aw_warm_up) : 0;
 	std::pair<tref, int_t> ev_t;
 	tref ubd_aw_fm = nullptr;
 	{
@@ -5754,3 +5756,5 @@ result<tref> simp_tau_unsat_valid(tref fm, const int_t start_time,
  */
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__SATISFIABILITY_TMPL_H__

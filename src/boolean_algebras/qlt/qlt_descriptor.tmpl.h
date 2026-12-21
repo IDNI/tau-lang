@@ -119,13 +119,23 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 	/// @brief `true` when @p x has no piece.
 	static bool is_syntactic_zero(const qlt& x) { return is_qlt_zero(x); }
 
-	/// @brief Same structural test as `is_syntactic_one`; never fails.
+	/// @brief Whether @p x covers Q when it is exact; an UNKNOWN error
+	/// otherwise, its covering Q depending on named endpoints.
 	static result<bool> is_one(const qlt& x) {
-		return result<bool>{is_syntactic_one(x)};
+		if (exact_constant(x)) return result<bool>{is_qlt_one(x)};
+		result<bool> r;
+		return r.with_error(code::solver_error, "UNKNOWN: whether a qlt "
+			"constant covers Q depends on its named endpoints");
 	}
 
-	/// @brief Same test as `is_syntactic_zero`; never fails.
-	static result<bool> is_zero(const qlt& x) { return result<bool>{is_qlt_zero(x)}; }
+	/// @brief Whether @p x is empty when it is exact; an UNKNOWN error
+	/// otherwise, its emptiness depending on named endpoints.
+	static result<bool> is_zero(const qlt& x) {
+		if (exact_constant(x)) return result<bool>{is_qlt_zero(x)};
+		result<bool> r;
+		return r.with_error(code::solver_error, "UNKNOWN: the emptiness of "
+			"a qlt constant depends on its named endpoints");
+	}
 
 	/// @brief The literal `1`: the typed 1 of qlt is the rational 1.
 	static std::string literal_one(tref) { return "1"; }
@@ -290,6 +300,29 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 		const auto& y = operand(b);
 		if (!x.is_ba_constant() || !y.is_ba_constant()) return std::nullopt;
 		return qlt_singleton_cmp<node_t>(x, y);
+	}
+
+	/**
+	 * @brief Whether @p t denotes one point whatever its variables: a
+	 * variable, or an exact constant of one point. The typed 0 and 1 are
+	 * the order's ends, which dense_order_compare refuses; a set constant
+	 * and a compound term are no point.
+	 */
+	static bool term_is_domain_element(size_t ba_type, tref t) {
+		const auto& x = tau::get(t);
+		const auto& v = x.is(tau::bf) && x.has_child() ? x[0] : x;
+		if (v.is(tau::variable)) return true;
+		return dense_order_compare(ba_type, t, t) == 0
+			&& exact_constant(std::get<qlt>(v.get_ba_constant()));
+	}
+
+	/**
+	 * @brief Whether `<` is total between @p a and @p b: it is on the
+	 * points, not on a set of them.
+	 */
+	static bool order_is_total(size_t ba_type, tref a, tref b) {
+		return term_is_domain_element(ba_type, a)
+			&& term_is_domain_element(ba_type, b);
 	}
 
 	/**

@@ -115,7 +115,7 @@ get bv-max-width
 # procedures search rather than compute: a search that does not converge is better cut off loudly than
 # left running. Reaching a budget is a bound on the search, never an answer
 # about the input. Every budget has a command line twin (--block-max-rounds,
-# --max-simplify-rounds, ... -- see the README).
+# --cqe-max-clauses, ... -- see the README).
 
 # The fixpoint enumeration of recurrence relations (demo_1.3) and the
 # expansion of definitions have no budget: they end with their answer, with an
@@ -140,7 +140,7 @@ n g2(0:sbf)
 # The remaining budgets follow the same pattern on other searches:
 # block-max-splits, block-max-rounds, bv-blastdepth and block-squeeze-cap bound
 # anti-prenexing, cqe-max-clauses bounds complete quantifier elimination,
-# max-simplify-rounds bounds bitvector rewriting,
+# normalize-timeout bounds the time of one quantifier elimination,
 # bv-case-split-max-tests bounds the bitvector
 # case split, ba-decision-pins pins decided tau-algebra rows across the step
 # sweep, and spec-size-warn guards the updatable runs of demo_3.5. gc-min-size

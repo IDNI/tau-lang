@@ -80,7 +80,7 @@ TEST_SUITE("hash order") {
 		check_prints({
 			{ "x:bv[8] = { #x07 }:bv[8] || y:bv[8] = { #x2a }:bv[8]"
 				" || z:bv[8] = { #xff }:bv[8]",
-				"y = { 42 }:bv[8] || x = { 7 }:bv[8] || z' = 0" },
+				"y = { 42 }:bv[8] || z = 1 || x = { 7 }:bv[8]" },
 		});
 	}
 #endif

@@ -3,6 +3,9 @@
 // normal_forms_bf.tmpl.h - BF simplification: syntactic simplification, squeeze_absorb
 // Split from normal_forms.tmpl.h for readability.
 
+#ifndef __IDNI__TAU__NORMAL_FORMS_BF_TMPL_H__
+#define __IDNI__TAU__NORMAL_FORMS_BF_TMPL_H__
+
 #include "boolean_algebras/ba_pack_traits.h"
 
 namespace idni::tau_lang {
@@ -1028,3 +1031,5 @@ tref squeeze_absorb(tref formula) {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__NORMAL_FORMS_BF_TMPL_H__

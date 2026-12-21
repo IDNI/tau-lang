@@ -16,7 +16,7 @@ using namespace idni::tau_lang;
 
 namespace {
 
-constexpr auto tiny = bdd_options::create(4, 12);
+constexpr auto tiny = bdd_options<>::create(4, 12);
 using tbdd = bdd<Bool, tiny>;
 using th = bdd_handle<Bool, tiny>;
 using thbdd = hbdd<Bool, tiny>;
@@ -38,7 +38,7 @@ size_t capacity() { return size_t{1} << tiny.idW; }
 
 // A second table of 32 entries for the interning cases, so their nodes
 // do not depend on what the cases above left in the tiny one.
-constexpr auto small = bdd_options::create(5, 12);
+constexpr auto small = bdd_options<>::create(5, 12);
 using sbdd = bdd<Bool, small>;
 using sh = bdd_handle<Bool, small>;
 

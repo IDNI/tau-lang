@@ -1,5 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#ifndef __IDNI__TAU__INTERPRETER_TMPL_H__
+#define __IDNI__TAU__INTERPRETER_TMPL_H__
+
 #include <algorithm>
 #include <cstddef>
 #include <filesystem>
@@ -5581,8 +5584,8 @@ interpreter<node>::step_attempt_(const assignment<node>& values,
 			// the general solve()'s unbounded growth on a repeated disequality
 			// system. Eligibility is checked on the raw, still-symbolic atom
 			// (grounding is pure substitution and preserves the bf_neq shape,
-			// but normalize_non_temp's boole-normal-form pass on direct_conj
-			// above can reshape it), so the fast path grounds its own copy.
+			// but normalize_non_temp on direct_conj above can reshape it),
+			// so the fast path grounds its own copy.
 			if (std::ranges::all_of(raw_atoms,
 					[](tref a) { return atomless_disequality_shaped<node>(a); })) {
 				trefs grounded_atoms;
@@ -6120,8 +6123,8 @@ void interpreter<node>::maybe_gc(const assignment<node>* pin) {
 	// maps hold htrefs — gc() preserves their nodes via M's non-expired
 	// weak_ptr entries, no explicit walk needed. Caches made with
 	// tree<node>::create_cache<>() are filtered by gc_callbacks, and
-	// (under TAU_CACHE) tau_term_bdd's ex_memo/quant_memo by its own
-	// gc_callback -- see tau_term_bdd::prune_caches.
+	// (under TAU_CACHE) tau_term_bdd's operation tables are cleared by its
+	// own gc_callback.
 	bintree<node>::gc(keep);
 
 	const size_t m_post = tau::m_size();
@@ -15530,3 +15533,5 @@ std::string interpreter<node>::dump_to_str() const {
 }
 
 } // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__INTERPRETER_TMPL_H__

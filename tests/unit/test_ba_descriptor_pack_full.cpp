@@ -149,6 +149,11 @@ TEST_SUITE("capability concepts name what each descriptor declares") {
 		static_assert(ba_has_value_constant<N, bv> && ba_has_value_constant<N, sbf_ba>);
 		static_assert(!ba_has_value_constant<N, qlt>);
 		static_assert(ba_has_bool_carrier_type<N, bv> && !ba_has_bool_carrier_type<N, sbf_ba>);
+		static_assert(ba_has_modular_bits<N, bv>);
+		static_assert(!ba_has_modular_bits<N, sbf_ba> && !ba_has_modular_bits<N, qlt>);
+		static_assert(ba_has_term_is_domain_element<N, qlt>);
+		static_assert(!ba_has_term_is_domain_element<N, sbf_ba>
+			&& !ba_has_term_is_domain_element<N, bv>);
 		static_assert(ba_has_omcat_qe<N, qlt>);
 		static_assert(!ba_has_omcat_qe<N, bv>);
 		static_assert(ba_has_codegen_witness<N, bv> && ba_has_codegen_witness<N, qlt>);
@@ -179,6 +184,8 @@ TEST_SUITE("capability concepts name what each descriptor declares") {
 	TEST_CASE("a type that is no BA declares nothing") {
 		using N = conv_node;
 		static_assert(!ba_has_solve<N, int> && !ba_has_literal_incomplete<N, int>);
+		static_assert(!ba_has_modular_bits<N, int>);
+		static_assert(!ba_has_term_is_domain_element<N, int>);
 		static_assert(!ba_arith_ops_v<N, int> && !ba_can_host_bool_v<N, int>);
 		static_assert(!ba_uses_oracle_v<N, int>);
 		static_assert(!ba_output_always_satisfiable_v<N, int>);
@@ -198,6 +205,15 @@ TEST_SUITE("carriers, solvers and the wrapper: what a pack resolves") {
 		REQUIRE(zero != nullptr);
 		CHECK(one != zero);
 		CHECK(pack_value_constant<N>(bid, 2) == nullptr);
+	}
+
+	TEST_CASE("Bool is a finite type of width 1 without arithmetic") {
+		using N = node<bv, Bool>;
+		static_assert(ba_has_modular_bits<N, Bool>);
+		static_assert(!ba_arith_ops_v<N, Bool>);
+		const size_t bid = ba_types<N>::id(ba_descriptor<Bool, N>::type_tree());
+		CHECK(pack_type_is_finite<N>(bid));
+		CHECK(pack_modular_width<N>(bid) == 1);
 	}
 
 	TEST_CASE("the arithmetic pipeline is on exactly when a BA has arith_ops and solve") {
@@ -249,7 +265,7 @@ TEST_SUITE("folds over an owner without the capability") {
 		CHECK( pack_decide_closed<N>(sid, nullptr).value_or(true)
 			== std::nullopt );
 		CHECK_FALSE( pack_decide_ground<N>(sid, nullptr).has_value() );
-		CHECK_FALSE( pack_modular_value<N>(sid, nullptr).has_value() );
+		CHECK_FALSE( pack_modular_bits<N>(sid, nullptr).has_value() );
 		CHECK_FALSE( pack_dense_order_compare<N>(sid, nullptr, nullptr)
 			.has_value() );
 		CHECK( pack_dense_order_between<N>(sid, nullptr, nullptr) == nullptr );
