@@ -61,32 +61,129 @@ bool is_fixed_conjunct(tref n) {
 	return true;
 }
 
-// The kind and the body of the statement @p n, or nullopt when it is none
-// of the route's.
+// The formula over fixed positions @p n says, else nullptr: such a formula, or
+// one start_reads_at_zero writes with an `always` over its disjuncts.
 template <NodeType node>
-std::optional<std::pair<kind, tref>> read_part(tref n) {
+tref fixed_formula_of(tref n) {
 	using tau = tree<node>;
 	n = peel<node>(n);
+	if (is_fixed_conjunct<node>(n)) return n;
 	const auto& t = tau::get(n);
-	auto body_ok = [](tref b) { return !has_temporal_operator<node>(b); };
-	if (t.child_is(tau::wff_sometimes)) {
-		tref b = t[0].first();
-		if (!body_ok(b)) return std::nullopt;
-		return std::make_pair(kind::sometimes, b);
+	if (t.child_is(tau::wff_always))
+		return fixed_formula_of<node>(t[0].first());
+	const bool is_or = t.child_is(tau::wff_or);
+	if (!is_or && !t.child_is(tau::wff_and)) return nullptr;
+	tref a = fixed_formula_of<node>(t[0].first());
+	tref b = a ? fixed_formula_of<node>(t[0].second()) : nullptr;
+	if (!b) return nullptr;
+	return is_or ? tau::build_wff_or(a, b) : tau::build_wff_and(a, b);
+}
+
+// The body of `@p outer B` when @p n is one (`@p outer @p inner B` with
+// @p inner given) and B has no temporal operator, else nullptr.
+template <NodeType node>
+tref body_of(tref n, typename node::type outer,
+	std::optional<typename node::type> inner = std::nullopt)
+{
+	using tau = tree<node>;
+	n = peel<node>(n);
+	if (!tau::get(n).child_is(outer)) return nullptr;
+	tref b = tau::get(n)[0].first();
+	if (inner) return body_of<node>(b, *inner);
+	return has_temporal_operator<node>(b) ? nullptr : b;
+}
+
+// Appends the parts of the conjunct @p n with role @p r to @p out; false
+// when it is no statement of the route. A body over fixed positions only
+// says the same at every step, so its statement is a fixed conjunct.
+// `always (B && C)` is `(always B) && (always C)`, and
+// flatten_always_conjuncts merges the always statements of a conjunction, the
+// always sometimes ones too, so each conjunct of an always body is read alone.
+template <NodeType node>
+bool read_parts(tref n, role r, std::vector<fixpoint_part<node>>& out) {
+	using tau = tree<node>;
+	n = peel<node>(n);
+	auto add = [&](kind k, tref body, tref first = nullptr) {
+		if (!first && is_fixed_conjunct<node>(body)) k = kind::fixed;
+		out.push_back({ k, r, body, n, first });
+		return true;
+	};
+	if (tref f = fixed_formula_of<node>(n); f) return add(kind::fixed, f);
+	if (tref b = body_of<node>(n, tau::wff_sometimes); b)
+		return add(kind::sometimes, b);
+	if (tau::get(n).child_is(tau::wff_always)) {
+		tref rest = nullptr;
+		for (tref c : conjuncts<node>(tau::get(n)[0].first()))
+			if (is_fixed_conjunct<node>(c)) add(kind::fixed, c);
+			else if (tref b = body_of<node>(c, tau::wff_sometimes); b)
+				add(kind::recurring, b);
+			else if (has_temporal_operator<node>(c)) return false;
+			else rest = rest ? tau::build_wff_and(rest, c) : c;
+		return !rest || add(kind::always, rest);
 	}
-	if (t.child_is(tau::wff_always)) {
-		tref b = peel<node>(t[0].first());
-		if (const auto& bt = tau::get(b); bt.child_is(tau::wff_sometimes)) {
-			tref g = bt[0].first();
-			if (!body_ok(g)) return std::nullopt;
-			return std::make_pair(kind::recurring, g);
-		}
-		if (!body_ok(b)) return std::nullopt;
-		return std::make_pair(kind::always, t[0].first());
+	// `sometimes B` of a formula that reads back, as start_reads_at_zero
+	// writes it: its instances at the first steps, which read fixed positions,
+	// or B later, under a time constraint
+	if (tau::get(n).child_is(tau::wff_or)) {
+		tref early = fixed_formula_of<node>(tau::get(n)[0].first());
+		tref later = body_of<node>(tau::get(n)[0].second(),
+			tau::wff_sometimes);
+		if (early && later
+			&& tau::get(conjuncts<node>(later).front())
+				.child_is(tau::constraint))
+			return add(kind::sometimes, later, early);
 	}
-	if (is_fixed_conjunct<node>(n))
-		return std::make_pair(kind::fixed, n);
-	return std::nullopt;
+	return false;
+}
+
+// Appends the assumptions whose negations the disjunction @p n holds, as
+// start_reads_at_zero writes the antecedent of an implication that reads
+// back: `sometimes B` for `always !B`, `sometimes always B` for `always
+// sometimes !B`, a formula over fixed positions for its negation. False when
+// a disjunct is none of these.
+template <NodeType node>
+bool read_negated_assumptions(tref n, std::vector<fixpoint_part<node>>& out) {
+	using tau = tree<node>;
+	n = peel<node>(n);
+	const tref fixed = fixed_formula_of<node>(n);
+	if (!fixed && tau::get(n).child_is(tau::wff_or))
+		return read_negated_assumptions<node>(tau::get(n)[0].first(), out)
+			&& read_negated_assumptions<node>(
+				tau::get(n)[0].second(), out);
+	auto add = [&](kind k, tref body) {
+		if (is_fixed_conjunct<node>(body)) k = kind::fixed;
+		out.push_back({ k, role::assumption, tau::build_wff_neg(body), n,
+			nullptr });
+		return true;
+	};
+	if (fixed) return add(kind::fixed, fixed);
+	if (tref b = body_of<node>(n, tau::wff_sometimes); b)
+		return add(kind::always, b);
+	if (tref b = body_of<node>(n, tau::wff_sometimes, tau::wff_always); b)
+		return add(kind::recurring, b);
+	return false;
+}
+
+// The antecedent and the consequent of the implication @p n, each a wff, the
+// antecedent negated when `negated` says so; nullopt when @p n is none. The
+// construction hooks write `a -> b` as `!a || b`, and as `n || b` when a is
+// `!n`, as `x != 0` is; start_reads_at_zero writes one that reads back as `n ||
+// b`, n the negation normal form of `!a`.
+struct implication_sides { tref antecedent, consequent; bool negated; };
+template <NodeType node>
+std::optional<implication_sides> implication_of(tref n) {
+	using tau = tree<node>;
+	const auto& t = tau::get(n);
+	if (t.child_is(tau::wff_imply))
+		return implication_sides{ t[0].first(), t[0].second(), false };
+	if (!t.child_is(tau::wff_or)) return std::nullopt;
+	tref a = peel<node>(t[0].first());
+	if (tau::get(a).child_is(tau::wff_neg))
+		return implication_sides{ tau::get(a)[0].first(),
+			t[0].second(), false };
+	if (!fixed_formula_of<node>(a) && body_max_lookback<node>(n) == 0)
+		return std::nullopt;
+	return implication_sides{ a, t[0].second(), true };
 }
 
 // The last fixed step @p f reads, -1 when it reads none.
@@ -114,18 +211,24 @@ int_t last_constraint_numeral(tref f) {
 	return last;
 }
 
-// The instance of @p f at step @p t, read from step @p s >= t: its time
-// constraints decided at t, a read x[t-k] spelled x[t-(s-t+k)] and a read
-// x[p] of a fixed step p <= s spelled x[t-(s-p)], each stream on its side.
-// The game reads it at step s, where every position it reads is known.
+// @p f with its time constraints decided at step @p t.
 template <NodeType node>
-tref instance_from(tref f, int_t t, int_t s) {
+tref constraints_at(tref f, int_t t) {
 	using tau = tree<node>;
 	subtree_map<node, tref> values;
 	for (tref c : tau::get(f).select_top(is<node, tau::constraint>))
 		values.emplace(c, tau::trim(ctn_holds_at<node>(c, t)
 			? tau::_T() : tau::_F()));
-	if (!values.empty()) f = rewriter::replace<node>(f, values);
+	return values.empty() ? f : rewriter::replace<node>(f, values);
+}
+
+// The instance at step @p t of @p f, which has no time constraint, read from
+// step @p s >= t: a read x[t-k] is spelled x[t-(s-t+k)] and a read x[p] of a
+// fixed step p <= s is spelled x[t-(s-p)], each stream on its side. The game
+// reads it at step s, where every position it reads is known.
+template <NodeType node>
+tref read_from(tref f, int_t t, int_t s) {
+	using tau = tree<node>;
 	subtree_map<node, tref> m;
 	for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>)) {
 		const int_t back = is_io_initial<node>(v)
@@ -183,20 +286,22 @@ std::optional<game<node>> build_game(const fixpoint_shape<node>& s) {
 	using arena_t = data_arena<node>;
 	using chooser = typename arena_t::chooser;
 	const auto& parts = s.parts;
-	for (const auto& p : parts)
-		for (tref v : tau::get(p.body).select_top(
+	for (const auto& p : parts) for (tref f : { p.body, p.first })
+		if (f) for (tref v : tau::get(f).select_top(
 				is_child<node, tau::io_var>))
 			if (io_var_direction<node>(tau::trim(v)) == 0)
 				return std::nullopt;
-	// the start of each part: the deepest lookback of its clause
+	// the start of each statement: the deepest lookback of its clause
 	std::vector<int_t> start(parts.size(), 0);
 	// n: the first step from which every step reads the same predicates
 	int_t n = 0;
 	for (size_t i = 0; i < parts.size(); ++i) {
 		const auto& p = parts[i];
-		start[i] = skeleton_clause_start<node>(p.clause);
+		if (p.kind != kind::fixed)
+			start[i] = skeleton_clause_start<node>(p.clause);
 		n = std::max({ n, start[i], last_constraint_numeral<node>(p.body)
 			+ 1, last_fixed_step<node>(p.body) + 1 });
+		if (p.first) n = std::max(n, last_fixed_step<node>(p.first) + 1);
 	}
 	// the sometimes goals, assumed and guaranteed, in the order of parts
 	std::vector<size_t> sometimes_of(parts.size(), 0);
@@ -218,10 +323,11 @@ std::optional<game<node>> build_game(const fixpoint_shape<node>& s) {
 	// position, which no repeating vertex can name.
 	auto place = [&](size_t i, int_t t) {
 		const auto& p = parts[i];
-		const int_t at = std::max(t, last_fixed_step<node>(p.body));
-		if (t >= n && at > t) return false;
-		tref inst = instance_from<node>(p.body, t, at);
-		if (t >= n && last_fixed_step<node>(inst) >= 0) return false;
+		tref inst = constraints_at<node>(p.body, t);
+		const int_t fixed = last_fixed_step<node>(inst);
+		if (t >= n && fixed >= 0) return false;
+		const int_t at = std::max(t, fixed);
+		inst = read_from<node>(inst, t, at);
 		const size_t k = static_cast<size_t>(std::min(at, n));
 		switch (p.kind) {
 		case kind::always: case kind::fixed: {
@@ -241,14 +347,24 @@ std::optional<game<node>> build_game(const fixpoint_shape<node>& s) {
 		}
 		return true;
 	};
+	// @p f, over fixed positions, read at the last of them, and that step
+	auto fixed_formula = [](tref f) {
+		const int_t at = std::max<int_t>(last_fixed_step<node>(f), 0);
+		return std::make_pair(static_cast<size_t>(at),
+			read_from<node>(f, at, at));
+	};
 	for (size_t i = 0; i < parts.size(); ++i) {
 		const auto& p = parts[i];
 		if (p.kind == kind::fixed) {
-			const int_t at = std::max<int_t>(last_fixed_step<node>(p.body),
-				0);
-			tref& o = obligation(p.role, static_cast<size_t>(at));
-			o = tau::build_wff_and(o, instance_from<node>(p.body, at, at));
+			const auto [at, f] = fixed_formula(p.body);
+			tref& o = obligation(p.role, at);
+			o = tau::build_wff_and(o, f);
 			continue;
+		}
+		if (p.first) {
+			const auto [at, f] = fixed_formula(p.first);
+			tref& d = steps[at].sometimes[sometimes_of[i]];
+			d = tau::build_wff_or(d, f);
 		}
 		if (p.kind != kind::recurring)
 			for (int_t t = start[i]; t < n; ++t) {
@@ -261,8 +377,8 @@ std::optional<game<node>> build_game(const fixpoint_shape<node>& s) {
 	// steps, or the sometimes goal met (a latch of the control).
 	struct goal { tref body; size_t met; };
 	std::vector<goal> gs, as;
-	for (tref g : steps[n].recurring_guaranteed) gs.push_back({ g, 0 });
-	for (tref a : steps[n].recurring_assumed) as.push_back({ a, 0 });
+	for (tref g : steps.back().recurring_guaranteed) gs.push_back({ g, 0 });
+	for (tref a : steps.back().recurring_assumed) as.push_back({ a, 0 });
 	for (size_t i = 0; i < parts.size(); ++i)
 		if (parts[i].kind == kind::sometimes)
 			(parts[i].role == role::assumption ? as : gs)
@@ -448,44 +564,40 @@ template <NodeType node>
 std::optional<fixpoint_shape<node>> fixpoint_route_shape(tref fm) {
 	using tau = tree<node>;
 	using namespace fixpoint_route_detail;
-	if (!fm || ltl_finite_routing() || has_program_set_stream<node>(fm)
+	if (!fm || !tau::get(fm).is(tau::wff) || ltl_finite_routing()
+		|| has_program_set_stream<node>(fm)
 		// a call hides what its definition reads
 		|| tau::get(fm).find_top(is<node, tau::ref>))
 		return std::nullopt;
+	// nobody plays a free variable that is no stream
+	for (tref v : tau::get(fm).get_free_vars())
+		if (!tau::get(v).child_is(tau::io_var)
+			&& !tau::get(v).child_is(tau::uconst_name)) return std::nullopt;
 	fixpoint_shape<node> s;
-	// Adds the parts of @p f with role @p r, read in clause @p clause, or
-	// of each conjunct as its own clause when @p clause is null; false
-	// when one is not of the route.
-	auto add = [&s](tref f, role r, tref clause) {
-		for (tref c : conjuncts<node>(f)) {
-			auto p = read_part<node>(c);
-			if (!p) return false;
-			s.parts.push_back({ p->first, r, p->second,
-				clause ? clause : c });
-		}
+	// Adds the parts of each conjunct of @p f with role @p r; false when one
+	// is not of the route.
+	auto add = [&s](tref f, role r) {
+		for (tref c : conjuncts<node>(f))
+			if (!read_parts<node>(c, r, s.parts)) return false;
 		return true;
 	};
-	trefs outside;
-	for (tref c : conjuncts<node>(fm)) {
-		if (!tau::get(c).child_is(tau::wff_imply)) {
-			outside.push_back(c);
-			continue;
-		}
-		// one implication only: two make a Streett condition
-		if (s.implication) return std::nullopt;
+	const trefs top = conjuncts<node>(fm);
+	for (tref c : top) {
+		if (read_parts<node>(c, role::guarantee, s.parts)) continue;
+		const auto sides = implication_of<node>(c);
+		// a conjunct beside the implication is left to the LTL pipeline
+		if (!sides || top.size() > 1) return std::nullopt;
 		s.implication = true;
-		const auto& t = tau::get(c);
-		if (!add(t[0].first(), role::assumption, c)
-			|| !add(t[0].second(), role::guarantee, c))
-			return std::nullopt;
-	}
-	for (tref c : outside) {
-		if (!add(c, s.implication ? role::hard : role::guarantee, nullptr))
-			return std::nullopt;
-		// Beside an implication a goal would be a second Streett pair.
-		const auto& p = s.parts.back();
-		if (s.implication && p.kind != kind::always
-			&& p.kind != kind::fixed) return std::nullopt;
+		if (!(sides->negated
+			? read_negated_assumptions<node>(sides->antecedent, s.parts)
+			: add(sides->antecedent, role::assumption))) return std::nullopt;
+		// the LTL pipeline reads the antecedent as one clause, with one
+		// start, and each conjunct of the consequent as its own
+		if (!sides->negated)
+			for (auto& p : s.parts) p.clause = sides->antecedent;
+		// so is a sometimes statement among the assumptions
+		if (s.count(kind::sometimes, role::assumption)) return std::nullopt;
+		if (!add(sides->consequent, role::guarantee)) return std::nullopt;
 	}
 	return s;
 }

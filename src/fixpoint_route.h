@@ -5,9 +5,8 @@
 // without the LTL synthesis tool. Two shapes, read as written:
 //   - a conjunction of `always B`, `sometimes B`, `always sometimes B` and
 //     conjuncts over fixed positions, each B without temporal operator;
-//   - the same with one implication `(assumptions) -> (guarantees)` among
-//     the conjuncts, each side such a conjunction (GR(1)), the conjuncts
-//     beside it `always` statements and fixed conjuncts only.
+//   - one implication `(assumptions) -> (guarantees)`, each side such a
+//     conjunction, the assumptions without `sometimes B` (GR(1)).
 // The game of such a specification is built from its shape: a parity
 // arena with three priorities whose vertices hold the step of the first
 // steps, a mode (no guarantee broken, a guarantee broken, an assumption
@@ -38,7 +37,9 @@ enum class fixpoint_part_role { hard, assumption, guarantee };
  * @brief One part of a specification of the route: the body of its
  * statement (the B of `always B`, of `sometimes B`, of `always sometimes B`)
  * or a fixed conjunct whole, and the top-level clause it belongs to, whose
- * deepest lookback is its start (as the LTL pipeline reads it).
+ * deepest lookback is its start (as the LTL pipeline reads it). `first`, for
+ * a `sometimes` statement that reads back, is the disjunction of its instances
+ * before that start, over fixed positions; nullptr without any.
  */
 template <NodeType node>
 struct fixpoint_part {
@@ -46,13 +47,14 @@ struct fixpoint_part {
 	fixpoint_part_role role;
 	tref body;
 	tref clause;
+	tref first = nullptr;
 };
 
 /**
  * @brief The parts of a specification of the route, in the order they are
  * written. Without an implication every part is a guarantee. With one, the
- * parts of its antecedent are assumptions, those of its consequent
- * guarantees, and the conjuncts beside it hard.
+ * parts of its antecedent are assumptions and those of its consequent
+ * guarantees.
  */
 template <NodeType node>
 struct fixpoint_shape {
@@ -68,10 +70,16 @@ struct fixpoint_shape {
 /**
  * @brief The parts of @p fm when it has a shape of the direct fixpoint
  * route, as written: up to parentheses, the spellings of the operators and
- * the grouping of `&&`. Nothing is normalized to reach a shape: a negated
- * statement, a disjunction of statements, `!a || b` for `a -> b`, a past or
- * binary temporal operator, `sometimes always` and every other nesting give
- * nullopt, as do program-set streams and finite traces.
+ * the grouping of `&&`, and with `always (B && C)` read as
+ * `(always B) && (always C)`, since the callers merge the always statements
+ * of a conjunction. `a -> b` is read in the spellings the reader leaves of it:
+ * `!a || b`, `n || b` with n over fixed positions and a = `!n`, and, where the
+ * formula reads back, `n || b` with n the negation normal form of `!a`.
+ * Nothing is normalized to reach a shape: a negated statement, any other
+ * disjunction of statements, a past or binary temporal operator, `sometimes
+ * always` and every other nesting give nullopt, as do a conjunct beside the
+ * implication, a `sometimes` assumption, a free variable, program-set streams
+ * and finite traces.
  * @tparam node Tree node type.
  * @param fm The formula, after definitions are expanded and before it is
  * normalized.
