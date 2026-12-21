@@ -12,6 +12,7 @@
 #ifdef TAU_SECOND_ORDER_STANDALONE
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "doctest.h"
+#include <cstdlib>
 #include <iostream>
 #else
 #include "test_init.h"
@@ -49,7 +50,8 @@ verdict check(ir& g, unsigned w, fid phi, const options& o, stats& total,
 	a.env.resize(g.vars.size());
 	b.env.resize(g.vars.size());
 	for (vid v : g.fv(r)) if (!g.fv(phi).contains(v)) {
-		if (why) *why = "a new free variable " + g.vars[v].name;
+		if (why) *why = "a new free variable " + g.vars[v].name + " in "
+			+ g.str(r) + ", from " + g.str(phi);
 		return verdict::differs;
 	}
 	bool differs = false;
@@ -77,10 +79,19 @@ struct tally {
 	stats st;
 };
 
+/// How many times the cases of each suite are run, with new formulas each
+/// time: TAU_SECOND_ORDER_ROUNDS, 1 when it is not set.
+size_t rounds() {
+	const char* s = std::getenv("TAU_SECOND_ORDER_ROUNDS");
+	const long n = s ? std::strtol(s, nullptr, 10) : 1;
+	return n < 1 ? 1 : static_cast<size_t>(n);
+}
+
 /// n formulas made by @p make, each in a store of its own.
 template <typename Make>
 tally run(size_t n, uint32_t seed, const options& o, Make&& make, bool coy = false) {
 	tally t;
+	n *= rounds();
 	for (size_t i = 0; i < n; ++i) {
 		const unsigned w = i % 3 == 0 ? 2 : 1;
 		mask_constants c(w, coy);

@@ -324,8 +324,9 @@ struct ir {
 		case fk::all: r = ex(n.vars, neg(n.ch[0])); break;
 		default: r = x;
 		}
+		// never the reverse: where the negation folds, to T say, x is no
+		// negation of it to give back
 		neg_memo[x] = r;
-		neg_memo[r] = x;
 		return r;
 	}
 
