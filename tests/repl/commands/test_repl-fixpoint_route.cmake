@@ -62,3 +62,33 @@ add_repl_test(fixpoint_route-cannot_wait_without_assumption
 # an early instance: o1[0] = 0, o1[1] = 1, and at step 2 one of them equals i1[2]
 add_repl_test(fixpoint_route-sometimes_reads_later_fixed_step
 	"sat sometimes (o1[t]:bv[1] = i1[2]:bv[1] && [t < 2])" ": T")
+
+# a fixed position read at every step: i1[0] is the same input at each of
+# them, so an output equal to it is constant
+add_repl_test(fixpoint_route-fixed_position_every_step
+	"realizable always o1[t]:bv[1] = i1[0]:bv[1]" ": T" REQUIRES ltlsynt)
+add_repl_test(fixpoint_route-fixed_position_every_step_constant
+	"realizable (always o1[t]:bv[1] = i1[0]:bv[1]) && (always ([t > 0] -> o1[t] = o1[t-1]))"
+	": T" REQUIRES ltlsynt)
+add_repl_test(fixpoint_route-fixed_position_every_step_by_cases
+	"realizable always ((i1[0]:bv[1] = 0 && o1[t]:bv[1] = 0) || (i1[0] = 1 && o1[t] = 1))"
+	": T" REQUIRES ltlsynt)
+add_repl_test(fixpoint_route-fixed_position_against_read_back
+	"realizable always (o1[t-1]:bv[1] = 0 && o1[0] = 1)" ": F"
+	REQUIRES ltlsynt)
+
+# fixed positions alone
+add_repl_test(fixpoint_route-fixed_output_follows_input
+	"realizable (i1[0]:bv[1] = 0 && o1[0]:bv[1] = 0) || (i1[0] = 1 && o1[0] = 1)"
+	": T")
+add_repl_test(fixpoint_route-fixed_input "realizable i1[0]:bv[1] = 0" ": F")
+
+# the merge of the always statements holds the recurring goals too
+add_repl_test(fixpoint_route-always_beside_recurring_goals
+	"realizable (always o1[t]:bv[1] = i1[t]:bv[1]) && (always sometimes o2[t]:bv[1] = 0) && (always sometimes o2[t] = 1)"
+	": T" REQUIRES ltlsynt)
+
+# an assumption at a fixed position, spelled with !=
+add_repl_test(fixpoint_route-fixed_assumption
+	"realizable i1[0]:bv[1] != 0 -> (i1[0] = 1 && (always sometimes o1[t]:bv[1] = 1))"
+	": T" REQUIRES ltlsynt)
