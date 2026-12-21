@@ -97,14 +97,14 @@ foreach(_cmd valid sat realizable)
 		set(_fm "(o1[t] = 1) U (o1[t] = 0)")
 	endif()
 	add_raw_repl_test(${_cmd}-no_spot_passes_its_error_on
-		"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"${_cmd} ${_fm}\""
+		"TAU_LTL_FIXPOINT_ROUTE=off TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"${_cmd} ${_fm}\""
 		"${_no_spot_error}"
 		FAIL_REGEX "%[0-9]+: [TF]|synthesis backend failed|could not be decided|no verdict is given|UNKNOWN|Aborted|core dumped")
 endforeach()
 # `normalize` leaves a constant of type tau whose zero test needs the game
 # undecided, and says what is missing, in place of an answer with no reason.
 add_raw_repl_test(normalize-no_spot_says_why_a_constant_stays
-	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"set charvar off. normalize { sometimes ((o1[t-2] != 0 && [t < 2]) || (o3[t] = o3[1] && i1[t] = o3[t-1]) || (o4[1] = 0 && [t >= 3])) }:tau = 1\""
+	"TAU_LTL_FIXPOINT_ROUTE=off TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"set charvar off. normalize { sometimes ((o1[t-2] != 0 && [t < 2]) || (o3[t] = o3[1] && i1[t] = o3[t-1]) || (o4[1] = 0 && [t >= 3])) }:tau = 1\""
 	"${_no_spot_error}"
 	FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN|Aborted|core dumped")
 # The decisions that `valid` asks give their error once, and it is the last
@@ -115,7 +115,7 @@ add_raw_repl_test(normalize-no_spot_says_why_a_constant_stays
 # and value, each indented by tabs). A message is never indented.
 if(NOT EMSCRIPTEN)
 	add_raw_repl_test(valid-no_spot_error_is_the_last_line
-		"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"valid (o1[t] = 1) U (o1[t] = 0)\""
+		"TAU_LTL_FIXPOINT_ROUTE=off TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"valid (o1[t] = 1) U (o1[t] = 0)\""
 		"configuration error: ltlsynt is neither in spot-bin[^\n]*\n(\t[^\n]*\n|[a-z_]+:[^\n]*\n)*\n*$"
 		FAIL_REGEX "ltlsynt is neither.*ltlsynt is neither|%[0-9]+: [TF]|no verdict is given|UNKNOWN|Aborted|core dumped")
 endif()
@@ -125,16 +125,16 @@ endif()
 # self-check cannot run, which shows nothing against the verdict. The verdict
 # stands, with a warning, and is not an internal error.
 add_raw_repl_test(sat-self_check_without_spot_keeps_the_verdict
-	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"sat F (o1[t] = 1)\""
+	"TAU_LTL_FIXPOINT_ROUTE=off TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"sat F (o1[t] = 1)\""
 	": T" FAIL_REGEX "contradicts itself|Aborted|core dumped")
 add_raw_repl_test(sat-self_check_without_spot_says_so
-	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"sat F (o1[t] = 1)\""
+	"TAU_LTL_FIXPOINT_ROUTE=off TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"sat F (o1[t] = 1)\""
 	"self-check did not run" FAIL_REGEX "contradicts itself|Aborted|core dumped")
 
 # A REALIZABLE line followed by a garbled HOA must not become a REALIZABLE
 # verdict with the oracle skipped; it is an internal error.
 add_raw_repl_test(sat-garbled_hoa_is_an_internal_error
-	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/garbled:$PATH ${TAU_RUN} -e \"sat F o1[t] = 1\""
+	"TAU_LTL_FIXPOINT_ROUTE=off TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/garbled:$PATH ${TAU_RUN} -e \"sat F o1[t] = 1\""
 	"the HOA strategy is not a HOA automaton[^\n]*\ninternal error: the strategy ltlsynt printed is not one tau reads"
 	FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN|synthesis backend failed|Aborted|core dumped" REQUIRES shstub)
 
@@ -157,7 +157,7 @@ add_raw_repl_test(ltl_cmd-garbage_output_is_an_internal_error
 # registers through the raw helper; REQUIRES qlt carries the pack gate the
 # command text used to name by hand.
 add_raw_repl_test(realizable-data_game_no_game_stays_in_the_report
-	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs:$PATH ${TAU_RUN} -e \"realizable F o1[t]:qlt = {1/2}:qlt\""
+	"TAU_LTL_FIXPOINT_ROUTE=off TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs:$PATH ${TAU_RUN} -e \"realizable F o1[t]:qlt = {1/2}:qlt\""
 	"ltlsynt --print-game-hoa produced no game\ninternal error: ltlsynt printed no game\n.*the self-check did not run, so the verdict is not checked: [^\n]*reads no input[^\n]*\n.*%1: T"
 	FAIL_REGEX "%[0-9]+: F|contradicts itself|UNKNOWN|synthesis backend failed|Aborted|core dumped" REQUIRES qlt shstub)
 
@@ -179,12 +179,12 @@ foreach(_case "realizable;T" "unrealizable;F")
 	list(GET _case 0 _cmd)
 	list(GET _case 1 _answer)
 	add_raw_repl_test(${_cmd}-no_spot_no_input_decided_by_sat
-		"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"${_cmd} F o1[t] = 1\""
+		"TAU_LTL_FIXPOINT_ROUTE=off TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"${_cmd} F o1[t] = 1\""
 		"%1[^\n]*: ${_answer}"
 		FAIL_REGEX "configuration error|no verdict is given|UNKNOWN|Aborted|core dumped")
 endforeach()
 add_raw_repl_test(realizable-no_spot_with_input_is_a_configuration_error
-	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"realizable (G(o1[t]:bv[1] = i1[t]:bv[1])) && (F(o2[t]:bv[1] = 1))\""
+	"TAU_LTL_FIXPOINT_ROUTE=off TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"realizable (G(o1[t]:bv[1] = i1[t]:bv[1])) && (F(o2[t]:bv[1] = 1))\""
 	"${_no_spot_error}"
 	FAIL_REGEX "no verdict is given|UNKNOWN|%1[^\n]*: [TF]|Aborted|core dumped")
 # Its conjunction is decided as one game and then part by part, or part by
@@ -195,7 +195,7 @@ foreach(_case "one_game_first;" "parts_first;set ltl-compositional on. ")
 	list(GET _case 0 _name)
 	list(GET _case 1 _set)
 	add_raw_repl_test(realizable-no_spot_with_input_${_name}_error_is_given_once
-		"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"${_set}realizable (G(o1[t]:bv[1] = i1[t]:bv[1])) && (F(o2[t]:bv[1] = 1))\""
+		"TAU_LTL_FIXPOINT_ROUTE=off TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"${_set}realizable (G(o1[t]:bv[1] = i1[t]:bv[1])) && (F(o2[t]:bv[1] = 1))\""
 		"${_no_spot_error}"
 		FAIL_REGEX "${_no_spot_twice}|no verdict is given|UNKNOWN|%1[^\n]*: [TF]|Aborted|core dumped")
 endforeach()

@@ -66,10 +66,13 @@ def test_time_limit_is_reached(real):
 		# spot-bin is searched before PATH
 		saved_bin = tau.get_option("spot-bin").value
 		assert tau.set_option("spot-bin", d)
+		# the direct fixpoint route asks no ltlsynt
+		assert tau.set_option("ltl-fixpoint-route", "off")
 		try:
 			assert tau.set_option("time-limit", "1")
 			r = tau.realizable("F(o3[t] = 1).")
 		finally:
+			assert tau.set_option("ltl-fixpoint-route", "on")
 			assert tau.set_option("spot-bin", saved_bin)
 			assert tau.set_option("time-limit", "0")
 		assert not r, f"a verdict: {r.value!r}"

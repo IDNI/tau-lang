@@ -23,6 +23,15 @@ function(tau_repl_refuse_empty_branch test regex)
 	endif()
 endfunction()
 
+# tau_repl_file_env(<VAR=value>...)
+#
+# The environment of every case that the calling file registers after it. The
+# ENV of a case comes on top.
+function(tau_repl_file_env)
+	set_property(GLOBAL PROPERTY
+		"TAU_REPL_FILE_ENV_${CMAKE_CURRENT_LIST_FILE}" "${ARGN}")
+endfunction()
+
 # The epilogue of a helper that checks the output of tau, over the _tau_<OPTION>
 # values its cmake_parse_arguments sets. The fail pattern is
 # TAU_REPL_DEFAULT_FAIL_REGEX unless FAIL_REGEX replaces it or NO_FAIL_REGEX
@@ -67,13 +76,16 @@ function(tau_repl_check_case test regex)
 	   AND NOT TAU_ADDRESS_SANITIZER)
 		set_tests_properties("${test}" PROPERTIES TIMEOUT "${_tau_TIMEOUT}")
 	endif()
+	get_property(_env GLOBAL PROPERTY
+		"TAU_REPL_FILE_ENV_${CMAKE_CURRENT_LIST_FILE}")
+	list(APPEND _env ${_tau_ENV})
 	# The browser suite reads the node build's registration, where a ltlsynt
 	# or hostfs case is present, so the label carries its skip over. It
 	# cannot reproduce the process environment of an ENV case either.
-	if(_tau_ENV)
-		set_tests_properties("${test}" PROPERTIES ENVIRONMENT "${_tau_ENV}")
+	if(_env)
+		set_tests_properties("${test}" PROPERTIES ENVIRONMENT "${_env}")
 	endif()
-	if(_tau_ENV OR "${_tau_REQUIRES}" MATCHES "(^|;)(ltlsynt|hostfs)(;|$)")
+	if(_env OR "${_tau_REQUIRES}" MATCHES "(^|;)(ltlsynt|hostfs)(;|$)")
 		set_tests_properties("${test}" PROPERTIES LABELS browser_skip)
 	endif()
 	tau_repl_measure_case("${test}")

@@ -507,7 +507,7 @@ add_multiline_repl_test(interpreter_paths-safety_formula_update_output_file_cann
 	STDIN "o5:bv[1] := out file(\"/nonexistent-tau-test-dir/out.txt\").\\nrun 4 steps (always (u[t] = i1[t] && o1[t]:bv[1] = 1)) && (sometimes o2[t]:bv[1] = 1).\\nF.\\nalways ((o4[t]:bv[4] << {1}:bv[4]) = {8}:bv[4] && max(o6[t]:bv[4], i2[t]:bv[4]) = {15}:bv[4] && o5[t]:bv[1] = 1).\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "could not be decided|no update was performed|o1\\[2\\] :="
 	REQUIRES ltlsynt hostfs
-	ENV TAU_TEST_DATA_GAME_MAX_NODES=128 TAU_TEST_DATA_GAME_NO_FORMULAS=1)
+	ENV TAU_LTL_FIXPOINT_ROUTE=off TAU_TEST_DATA_GAME_MAX_NODES=128 TAU_TEST_DATA_GAME_NO_FORMULAS=1)
 
 # The revision tries keeping o1 = i3 first. The game decides that candidate
 # unrealizable (i3 = 5 cannot give o1 << 1 = 8), so it is skipped with that
@@ -531,7 +531,7 @@ add_multiline_repl_test(interpreter_paths-data_game_revision_undecided_under_nod
 	STDIN "run 5 steps (always ([t > 0] -> (u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1]))) && (sometimes o2[t]:bv[1] = 1).\\nF.\\nalways ((o4[t]:bv[4] << {1}:bv[4]) = {8}:bv[4] && max(o5[t]:bv[4], i2[t]:bv[4]) = {15}:bv[4]).\\nF.\\n{0}:bv[4]\\nF.\\n{0}:bv[4]\\nq\\nq\\n"
 	FAIL_REGEX "no update was performed|could not be decided|updated specification is unsat|start at step 0"
 	REQUIRES ltlsynt
-	ENV TAU_TEST_DATA_GAME_MAX_NODES=128 TAU_TEST_DATA_GAME_NO_FORMULAS=1)
+	ENV TAU_LTL_FIXPOINT_ROUTE=off TAU_TEST_DATA_GAME_MAX_NODES=128 TAU_TEST_DATA_GAME_NO_FORMULAS=1)
 
 # --- revisions of a compositional run ------------------------------------------------
 # The second revision reads o2 two steps back, before the first revised
@@ -692,7 +692,7 @@ add_multiline_repl_test(interpreter_paths-mealy_revision_restarts_its_lookback
 	"Updated specification[^\n]*\n.*o4\\[2\\] := 1\n.*o1\\[3\\] := 1\n.*o4\\[3\\] := 1\n.*o1\\[4\\] := 0\n.*o4\\[4\\] := 1\n.*o1\\[5\\] := 1\n.*o4\\[5\\] := 1\n|Updated specification[^\n]*\n.*o4\\[2\\] := 1\n.*o1\\[3\\] := 0\n.*o4\\[3\\] := 1\n.*o1\\[4\\] := 1\n.*o4\\[4\\] := 1\n.*o1\\[5\\] := 0\n.*o4\\[5\\] := 1\n"
 	STDIN "run 6 steps (always ([t > 0] -> (u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1]))) && (sometimes o2[t]:bv[1] = 1).\\nF.\\nalways o4[t]:bv[1] = 1.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	REQUIRES ltlsynt
-	ENV TAU_TEST_DATA_GAME_MAX_NODES=16 TAU_TEST_DATA_GAME_NO_FORMULAS=1)
+	ENV TAU_LTL_FIXPOINT_ROUTE=off TAU_TEST_DATA_GAME_MAX_NODES=16 TAU_TEST_DATA_GAME_NO_FORMULAS=1)
 # the same restart in a safety run: o1 != o1[t-1] looks back one step and
 # leaves o1[3] free; the update o4 = 1 reads no step before its own and holds
 # from step 3, the step it takes effect at (README, pointwise revision

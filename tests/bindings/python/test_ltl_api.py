@@ -23,15 +23,18 @@ def test_valid():
 		got = verdict(tau.valid(spec))
 		assert got is expected, f"valid {spec}: {got}"
 
-def test_no_backend_gives_no_verdict():
-	# Without ltlsynt the realizability of a full-LTL spec is not decided:
-	# the result is a configuration error, never the verdict False, and
-	# never UNKNOWN.
+def test_no_backend():
+	# Without ltlsynt the direct fixpoint route decides a full-LTL spec.
+	# With the route off its realizability is not decided: the result is a
+	# configuration error, never the verdict False, and never UNKNOWN.
 	path, spot_bin = os.environ.get("PATH", ""), tau.get_option("spot-bin")
 	assert spot_bin, "no spot-bin option"
 	os.environ["PATH"] = ""
 	assert tau.set_option("spot-bin", ""), "spot-bin refused"
 	try:
+		assert verdict(tau.realizable("F(o1[t] = 0).")) is True
+		assert verdict(tau.realizable("F(i1[t] = 0).")) is False
+		assert tau.set_option("ltl-fixpoint-route", "off")
 		for command in (tau.realizable, tau.unrealizable):
 			r = command("(o1[t] = 0) until (i1[t] = 0).")
 			assert not r and r.value is None, \
@@ -42,11 +45,12 @@ def test_no_backend_gives_no_verdict():
 			assert not any("UNKNOWN" in e for e in errors), \
 				f"{command.__name__}: {errors}"
 	finally:
+		assert tau.set_option("ltl-fixpoint-route", "on")
 		os.environ["PATH"] = path
 		tau.set_option("spot-bin", spot_bin.value)
 
 def main():
-	test_no_backend_gives_no_verdict()
+	test_no_backend()
 	if not ltlsynt():
 		tau.skip("valid needs ltlsynt")
 	test_valid()

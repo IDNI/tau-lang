@@ -6,6 +6,9 @@
 include(add_repl_test)
 
 set(_comp ENV TAU_LTL_COMPOSITIONAL=on)
+# the LTL pipeline counts a safety part too, the direct fixpoint route only the
+# parts that play a game
+set(_comp_pipeline ENV TAU_LTL_COMPOSITIONAL=on TAU_LTL_FIXPOINT_ROUTE=off)
 
 # two parts, both realizable: the conjunction is
 add_repl_test(ltl_compositional-realizable_parts
@@ -53,7 +56,7 @@ add_repl_test(ltl_compositional-small_node_table_whole_decides
 	"realizable ${_flip1} && ${_flip2}"
 	"%1: T[\r\n]"
 	FAIL_REGEX "%1: F|contradicts itself|UNKNOWN|Error|ltl_compositional_parts"
-	ENV TAU_TEST_DATA_GAME_MAX_NODES=48
+	ENV TAU_LTL_FIXPOINT_ROUTE=off TAU_TEST_DATA_GAME_MAX_NODES=48
 	REQUIRES ltlsynt bv TIMEOUT 120)
 
 # parts that share a constant are decided together
@@ -222,7 +225,7 @@ add_repl_test(ltl_compositional-safety_part_is_asked_from_clause_start
 add_repl_test(ltl_compositional-time_guard_without_lookback_is_split
 	"realizable (G ([t < 1] -> o1[t] = 0)) && (G (F (o2[t] = 1)))"
 	"ltl_compositional_parts:[^\n]*[^0-9]2[^0-9].*%1: T" NO_TRACE
-	FAIL_REGEX "%1: F" ${_comp} REQUIRES ltlsynt)
+	FAIL_REGEX "%1: F" ${_comp_pipeline} REQUIRES ltlsynt)
 
 # Over finite traces the parts share the end of the trace, which the system
 # chooses once: the conjunction is decided whole. The trace ends at step 0
@@ -311,4 +314,4 @@ add_repl_test(ltl_compositional-frozen_constant_guard_past_the_clause_start
 add_repl_test(ltl_compositional-frozen_constant_beside_a_stream_is_split
 	"realizable G (([t >= 1] || <:c>:sbf = o2[t]:sbf) && F (o1[t] = 1))"
 	"ltl_compositional_parts:[^\n]*[^0-9]2[^0-9].*%1: T" NO_TRACE
-	FAIL_REGEX "%1: F" ${_comp} REQUIRES ltlsynt)
+	FAIL_REGEX "%1: F" ${_comp_pipeline} REQUIRES ltlsynt)

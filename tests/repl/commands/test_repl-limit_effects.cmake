@@ -206,26 +206,30 @@ add_multiline_repl_test(limit_effect-specsizewarn_off_by_default
 add_repl_test(limit_effect-max_consistency_subsets_has_no_effect
 	"sat ((o1[t] | o2[t] = 1) until (o3[t] = 1)) && ((o1[t] & o2[t] = 0) until (o3[t] = 1)) && ((o1[t] = o2[t]) until (o3[t] = 1))"
 	": T" NO_TRACE FAIL_REGEX "walk capped|UNKNOWN"
-	FLAGS --max-consistency-subsets 1 REQUIRES ltlsynt)
+	FLAGS --max-consistency-subsets 1 REQUIRES ltlsynt
+	ENV TAU_LTL_FIXPOINT_ROUTE=off)
 
 # The same workload where every subset is feasible: nothing to forbid, and the
 # verdict is T with the option set to 1 as with any other value.
 add_repl_test(limit_effect-max_consistency_subsets_all_feasible
 	"sat ((o1[t] = o2[t]) until (o4[t] = 1)) && ((o2[t] = o3[t]) until (o4[t] = 1)) && ((o3[t] = o1[t]) until (o4[t] = 1))"
 	": T" NO_TRACE FAIL_REGEX "walk capped|UNKNOWN"
-	FLAGS --max-consistency-subsets 1 REQUIRES ltlsynt)
+	FLAGS --max-consistency-subsets 1 REQUIRES ltlsynt
+	ENV TAU_LTL_FIXPOINT_ROUTE=off)
 
 # Under the shipped default (0) the same workload completes silently with the
 # same verdict.
 add_repl_test(limit_effect-max_consistency_subsets_default_completes
 	"sat ((o1[t] | o2[t] = 1) until (o3[t] = 1)) && ((o1[t] & o2[t] = 0) until (o3[t] = 1)) && ((o1[t] = o2[t]) until (o3[t] = 1))"
-	": T" NO_TRACE FAIL_REGEX "consistency walk capped" REQUIRES ltlsynt)
+	": T" NO_TRACE FAIL_REGEX "consistency walk capped" REQUIRES ltlsynt
+	ENV TAU_LTL_FIXPOINT_ROUTE=off)
 
 # The same option reached through the REPL `set` instead of the CLI flag.
 add_repl_test(limit_effect-max_consistency_subsets_via_set
 	"set max-consistency-subsets 1. sat ((o1[t] | o2[t] = 1) until (o3[t] = 1)) && ((o1[t] & o2[t] = 0) until (o3[t] = 1)) && ((o1[t] = o2[t]) until (o3[t] = 1))"
 	": T" NO_TRACE FAIL_REGEX "walk capped|UNKNOWN"
-	REQUIRES ltlsynt)
+	REQUIRES ltlsynt
+	ENV TAU_LTL_FIXPOINT_ROUTE=off)
 
 # qlt-t3-cap is retired: a cap of 1 on two data atoms changes nothing, and
 # the default routing decides.

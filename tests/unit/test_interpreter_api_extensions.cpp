@@ -451,15 +451,18 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 		struct cap_guard {
 			size_t saved = data_game_test_max_nodes;
 			bool saved_codes_only = data_game_test_no_formulas;
+			bool saved_direct = ltl_fixpoint_route_param;
 			cap_guard() {
 				option_change_guard<node_t> g;
 				data_game_test_max_nodes = 16;
 				data_game_test_no_formulas = true;
+				ltl_fixpoint_route_param = false;
 			}
 			~cap_guard() {
 				option_change_guard<node_t> g;
 				data_game_test_max_nodes = saved;
 				data_game_test_no_formulas = saved_codes_only;
+				ltl_fixpoint_route_param = saved_direct;
 			}
 		} guard;
 		auto i = make("(always o1[t]:bv[1] != o1[t-1]:bv[1]) "
