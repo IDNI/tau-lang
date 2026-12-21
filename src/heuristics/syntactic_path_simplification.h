@@ -149,7 +149,7 @@ struct canon_t {
 	bool flipped;
 	// A cache holding these as values must keep `key` alive: the garbage
 	// collector looks only into values that name their nodes.
-	void for_each_tref(auto&& f) const { f(key); }
+	void for_each_tref(auto&& f) const { if (key) f(key); }
 };
 
 /**
