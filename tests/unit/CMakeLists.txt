@@ -100,6 +100,19 @@ set(TESTS
 	variant_ba
 )
 
+option(TAU_TEST_PREPARED_BV "Test the optional GMP bitvector stream" OFF)
+if(TAU_TEST_PREPARED_BV AND "bv" IN_LIST TAU_PACK_BA_IDS)
+	find_path(TAU_GMPXX_INCLUDE gmpxx.h REQUIRED)
+	find_library(TAU_GMPXX_LIBRARY gmpxx REQUIRED)
+	find_library(TAU_GMP_LIBRARY gmp REQUIRED)
+	add("test_prepared_bv_stream")
+	if(TARGET test_prepared_bv_stream)
+		target_include_directories(test_prepared_bv_stream PRIVATE ${TAU_GMPXX_INCLUDE})
+		target_link_libraries(test_prepared_bv_stream
+			${TAU_GMPXX_LIBRARY} ${TAU_GMP_LIBRARY})
+	endif()
+endif()
+
 foreach(X IN LISTS TESTS)
 	add("test_${X}")
 endforeach()

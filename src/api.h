@@ -40,6 +40,9 @@ namespace idni::tau_lang {
 /// reference crosses the api boundary.
 struct preference_order;
 
+template <NodeType node>
+class prepared_bv_stream;
+
 /**
  * @brief Identifies a named I/O stream at a specific discrete time point.
  */
@@ -1359,6 +1362,19 @@ struct api {
 	static result<interpreter<node>> get_interpreter(
 		tau_spec<node>& spec,
 		interpreter_options& options);
+
+	/// Explicit named I/O for an opt-in stream from prepared_bv_stream.h.
+	template <typename Stream> requires std::same_as<Stream, prepared_bv_stream<node>>
+	static result<std::vector<stream_at>> get_inputs_for_step(Stream& s) {
+		return s.inputs();
+	}
+
+	template <typename Stream> requires std::same_as<Stream, prepared_bv_stream<node>>
+	static result<std::map<stream_at, std::string>> step(Stream& s,
+		const std::map<stream_at, std::string>& inputs, bool = true)
+	{
+		return s.step(inputs);
+	}
 
 	/// Query which input streams the interpreter needs for its next step.
 	/// @return A vector of (stream_name, time_point) pairs that must be
