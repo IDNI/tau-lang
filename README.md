@@ -5152,6 +5152,10 @@ built before the call is released: `interpreter.released` reads `True`, and a
 call on it gives an error. See
 [`docs/tau_result.md`](docs/tau_result.md) for the result type.
 
+If `unsat_core` cannot decide a subset, it warns that the core may contain
+extra clauses. The optional [batch deletion schedule](docs/core_deletion.md)
+can reduce solver calls when few clauses conflict.
+
 ```python
 import tau   # the built module lives in <build dir>/bindings/python/nanobind
 

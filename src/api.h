@@ -1273,16 +1273,20 @@ struct api {
 	 * deepest lookback of the whole always part. Both properties are then
 	 * monotone in the conjunct set, so a deletion pass that drops a
 	 * conjunct whenever the rest still conflicts ends on a subset-minimal
-	 * core: n + 1 decisions for n conjuncts.
+	 * core. By default it tries one conjunct at a time. The optional
+	 * `core-batch-deletion` probes runs in the same source order and
+	 * uses at most n + bit_width(n) subset checks for n conjuncts.
+	 * Inconclusive probes may change the warnings and the retained
+	 * subset. An inconclusive run is retried one conjunct at a time.
 	 *
 	 * The string overload parses a full specification (definitions,
 	 * trailing '.'), as get_interpreter does.
 	 *
 	 * @return The core in source order; empty when @p spec is satisfiable
 	 *         (realizable). An error when the whole spec gets no verdict.
-	 *         A sub-check that gets no verdict keeps its conjunct and adds
-	 *         a warning: the core then still conflicts but may not be
-	 *         minimal.
+	 *         An undecided subset adds a warning. A singleton deletion
+	 *         with no verdict keeps its conjunct. The result still
+	 *         conflicts but may not be minimal.
 	 */
 	static result<std::vector<std::string>> unsat_core(
 		const std::string& spec, bool realizability = true);

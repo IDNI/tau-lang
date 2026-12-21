@@ -96,6 +96,8 @@ struct output_prefer_codec {
 	}
 };
 
+inline bool core_batch_deletion = false;
+
 /// The engine limits and flags of the library. The defaults of the
 /// interpreter fields are written out: those fields exist per node type.
 inline const option_set tau_core_option_set{ {
@@ -108,6 +110,8 @@ inline const option_set tau_core_option_set{ {
 		zero_is_unlimited_codec{}.to_value(block_max_rounds),
 		"cap anti-prenexing quantifier-block driver rounds "
 		"(0 = unlimited)" },
+	{ "core-batch-deletion", "solver", bool{ core_batch_deletion },
+		"try deleting runs of conjuncts when finding a conflict core" },
 	{ "cqe-max-clauses", "solver",
 		zero_is_unlimited_codec{}.to_value(cqe_max_clauses),
 		"cap the DNF clauses complete quantifier elimination may "
@@ -363,6 +367,7 @@ result<void> bind_core_options(options_repository& repo) {
 		zero_is_unlimited_codec{}, hook));
 	TAU_TRY_VOID(repo.bind("block-max-rounds", block_max_rounds,
 		zero_is_unlimited_codec{}, hook));
+	TAU_TRY_VOID(repo.bind("core-batch-deletion", core_batch_deletion));
 	TAU_TRY_VOID(repo.bind("cqe-max-clauses", cqe_max_clauses,
 		zero_is_unlimited_codec{}, hook));
 	TAU_TRY_VOID(repo.bind("lgrs-max-vars", lgrs_max_vars,
