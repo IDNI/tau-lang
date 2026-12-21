@@ -34,6 +34,7 @@ verdict check(ir& g, unsigned w, fid phi, const elimination_options& o, eliminat
 	eliminator e(g, o);
 	const fid r = e.eliminate_all(phi);
 	total.constant += e.st.constant;
+	total.dropped += e.st.dropped;
 	total.colouring += e.st.colouring;
 	total.naming += e.st.naming;
 	total.tuple += e.st.tuple;
@@ -121,6 +122,7 @@ tally run(size_t n, uint32_t seed, elimination_options o, Make&& make,
 void print_tally(const char* name, const tally& t) {
 	std::cout << name << ": same " << t.same << ", skipped " << t.skipped
 		<< ", kept " << t.kept << ", true " << t.truths << " | constant " << t.st.constant
+		<< " dropped " << t.st.dropped
 		<< " colouring " << t.st.colouring << " naming " << t.st.naming
 		<< " tuple " << t.st.tuple << " pairs " << t.st.pairs
 		<< " pinned " << t.st.pinned << " inequations " << t.st.inequations
@@ -132,7 +134,7 @@ void print_tally(const char* name, const tally& t) {
 elimination_options only(bool constant, bool naming, bool tuple, bool pairs, bool fold, bool open) {
 	elimination_options o;
 	o.constant = constant;
-	o.colouring = false;
+	o.colouring = o.dropped = false;
 	o.naming = naming;
 	o.tuple = tuple;
 	o.pairs = pairs;
@@ -382,6 +384,118 @@ TEST_SUITE("second order") {
 			// neither answer is rare
 			CHECK(t.truths * 10 > t.same);
 			CHECK(t.truths * 10 < t.same * 9);
+		}
+	}
+	TEST_CASE("a variable that only fills one place of f") {
+		elimination_options o = only(false, false, false, false, false, false);
+		o.dropped = true;
+		const tally t = run(1000, 19, o, [](ir& g, generator& r, unsigned) {
+			// the first argument of every application is v, or once in a
+			// while v stands somewhere else too and has to stay
+			const vid c = r.element(), v = r.element(), h = r.function(1);
+			const vid f = r.function(2);
+			const bool clean = r.chance(75);
+			std::vector<vid> in{ c };
+			std::function<fid(fid)> close = [](fid x) { return x; };
+			if (r.chance(60)) {
+				const vid w = r.element();
+				in.push_back(w);
+				const bool all = r.chance(50);
+				close = [&g, w, all](fid x) { return all ? g.all({ w }, x)
+					: g.ex({ w }, x); };
+			}
+			auto atom = [&] {
+				const tid a = g.app(f, { g.var(v), r.term(in, {}, 1) });
+				const tid b = r.chance(50) ? g.app(h, { r.leaf(in) })
+					: g.app(f, { clean ? g.var(v) : r.leaf(in), r.leaf(in) });
+				const tid t = r.chance(50) ? g.xr(a, b) : g.conj(a, g.disj(b,
+					clean || r.chance(50) ? r.leaf(in) : g.var(v)));
+				return r.chance(60) ? g.eq0(t) : g.ne0(t);
+			};
+			const fid body = r.chance(50) ? g.conj(atom(), atom())
+				: g.disj(atom(), g.conj(atom(), atom()));
+			return g.ex({ f, h }, g.all({ v }, close(body)));
+		}, false, 1);
+		print_tally("dropped", t);
+		CHECK(t.st.dropped > 300);
+		CHECK(t.st.dropped < t.same); // the control cases keep v
+	}
+	TEST_CASE("sentences with known answers") {
+		// each one is a mistake some rule could make
+		struct known { const char* what; bool one, two; std::function<fid(ir&)> make; };
+		auto xs = [](ir& g, int n) {
+			std::vector<vid> v;
+			for (int i = 0; i < n; ++i) v.push_back(g.new_var("x" + std::to_string(i)));
+			return v; };
+		const std::vector<known> all{
+		{ "ex f f(0) = 0 && f(1) != 0: the least function is not enough", true, true,
+			[](ir& g) { const vid f = g.new_fn("f", 1); return g.ex({ f }, g.conj(
+				g.eq0(g.app(f, { g.zero() })), g.ne0(g.app(f, { g.one() })))); } },
+		{ "ex f f(0) = 1 && f(f(0)) = 1 && f(f(f(0))) = 0", false, false,
+			[](ir& g) { const vid f = g.new_fn("f", 1);
+				const tid a = g.app(f, { g.zero() }), b = g.app(f, { a }), c = g.app(f, { b });
+				return g.ex({ f }, g.conj({ g.eq0(g.neg(a)), g.eq0(g.neg(b)), g.eq0(c) })); } },
+		{ "all x all y ex f f(x) | f(y)' = 0: two values are not independent", false, false,
+			[&](ir& g) { const vid f = g.new_fn("f", 1); const auto v = xs(g, 2);
+				return g.all(v, g.ex({ f }, g.eq0(g.disj(g.app(f, { g.var(v[0]) }),
+					g.neg(g.app(f, { g.var(v[1]) })))))); } },
+		{ "all x all y ex f f(f(x)) = y", true, true,
+			[&](ir& g) { const vid f = g.new_fn("f", 1); const auto v = xs(g, 2);
+				return g.all(v, g.ex({ f }, g.eq(g.app(f, { g.app(f, { g.var(v[0]) }) }),
+					g.var(v[1])))); } },
+		{ "ex f all w ex x x = w && f(x) = w: x is chosen after w", true, true,
+			[&](ir& g) { const vid f = g.new_fn("f", 1); const auto v = xs(g, 2);
+				return g.ex({ f }, g.all({ v[0] }, g.ex({ v[1] }, g.conj(
+					g.eq(g.var(v[1]), g.var(v[0])),
+					g.eq(g.app(f, { g.var(v[1]) }), g.var(v[0])))))); } },
+		{ "ex f all w ex x x = 0 && f(x) = w", false, false,
+			[&](ir& g) { const vid f = g.new_fn("f", 1); const auto v = xs(g, 2);
+				return g.ex({ f }, g.all({ v[0] }, g.ex({ v[1] }, g.conj(
+					g.eq0(g.var(v[1])),
+					g.eq(g.app(f, { g.var(v[1]) }), g.var(v[0])))))); } },
+		{ "ex f all x f(x,0) = x", true, true,
+			[&](ir& g) { const vid f = g.new_fn("f", 2); const auto v = xs(g, 1);
+				return g.ex({ f }, g.all(v, g.eq(g.app(f, { g.var(v[0]), g.zero() }),
+					g.var(v[0])))); } },
+		{ "ex f all x all z f(x,0) = z", false, false,
+			[&](ir& g) { const vid f = g.new_fn("f", 2); const auto v = xs(g, 2);
+				return g.ex({ f }, g.all(v, g.eq(g.app(f, { g.var(v[0]), g.zero() }),
+					g.var(v[1])))); } },
+		{ "ex f all x all y f(x) = y", false, false,
+			[&](ir& g) { const vid f = g.new_fn("f", 1); const auto v = xs(g, 2);
+				return g.ex({ f }, g.all(v, g.eq(g.app(f, { g.var(v[0]) }), g.var(v[1])))); } },
+		{ "ex f, h all x all y f(x) ^ h(y) = x & y: Skolem values of both are too much",
+			false, false, [&](ir& g) { const vid f = g.new_fn("f", 1), h = g.new_fn("h", 1);
+				const auto v = xs(g, 2);
+				return g.ex({ f, h }, g.all(v, g.eq(g.xr(g.app(f, { g.var(v[0]) }),
+					g.app(h, { g.var(v[1]) })), g.conj(g.var(v[0]), g.var(v[1]))))); } },
+		{ "ex f all x, y (f(x,y) = x -> x = y) && (f(x,y) = y -> x = y)", false, true,
+			[&](ir& g) { const vid f = g.new_fn("f", 2); const auto v = xs(g, 2);
+				const tid x = g.var(v[0]), y = g.var(v[1]), t = g.app(f, { x, y });
+				return g.ex({ f }, g.all(v, g.conj(
+					g.disj(g.ne0(g.xr(t, x)), g.eq(x, y)),
+					g.disj(g.ne0(g.xr(t, y)), g.eq(x, y))))); } },
+		{ "three data, two functions: each atom alone could be shared out", true, false,
+			[](ir& g) { const vid f = g.new_fn("f", 1), h = g.new_fn("h", 1);
+				std::vector<fid> m;
+				for (cid y : { 0u, 1u, 2u }) {
+					const tid b = g.cst(y & g.C.one());
+					m.push_back(g.disj(g.eq(g.app(f, { g.zero() }), b),
+						g.eq(g.app(h, { g.zero() }), b)));
+				}
+				return g.ex({ f, h }, g.conj(m)); } } };
+		for (const known& k : all) for (unsigned w : { 1u, 2u }) {
+			INFO(k.what, ", W=", w);
+			mask_constants c(w);
+			ir g(c);
+			const fid phi = k.make(g);
+			eliminator e(g);
+			const fid r = e.eliminate_all(phi);
+			oracle x(g, w);
+			x.env.resize(g.vars.size());
+			CHECK(x.eval(phi) == (w == 1 ? k.one : k.two));
+			CHECK(x.eval(r) == (w == 1 ? k.one : k.two));
+			CHECK_FALSE(x.gave_up);
 		}
 	}
 	TEST_CASE("values are named after all openings") {

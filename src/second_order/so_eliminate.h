@@ -16,6 +16,9 @@
  *
  *   constant      every application of f only helps when f grows, or only
  *                 when it shrinks: f is 1, or 0.
+ *   dropped       phi is all v psi, and v fills the same places of every
+ *                 application of f and stands nowhere else: v is 0. The
+ *                 function that ignores v is as good, whatever psi is.
  *   colouring     a conjunction of disjunctions of data f_k(a) = b with
  *                 closed a, b: choose one datum per disjunction so that the
  *                 data chosen for each function agree pairwise.
@@ -81,7 +84,7 @@ using vidset = std::set<vid>;
 /// The switches and budgets of the method. The rule switches exist for the
 /// tests, which run each rule against the oracle on its own.
 struct elimination_options {
-	bool constant = true, colouring = true, naming = true, tuple = true,
+	bool constant = true, dropped = true, colouring = true, naming = true, tuple = true,
 		pairs = true, pinned = true, inequations = true, prefix = true,
 		fold = true, open = true;
 	/// up to how many points that can meet a value is U_j t_i^{t_j} y_j; past
@@ -103,7 +106,7 @@ struct elimination_options {
 
 /// How often each step was taken.
 struct elimination_stats {
-	size_t constant = 0, colouring = 0, naming = 0, tuple = 0, pairs = 0,
+	size_t constant = 0, dropped = 0, colouring = 0, naming = 0, tuple = 0, pairs = 0,
 		pinned = 0, inequations = 0, prefix = 0, fold = 0, opened = 0, flattened = 0, coefficients = 0, decided = 0,
 		failed = 0;
 };
@@ -404,6 +407,8 @@ private:
 			}
 			if (o.constant)
 				if (auto r = constant(F, phi)) { phi = *r; continue; }
+			if (o.dropped)
+				if (auto r = dropped(F, phi)) { phi = *r; continue; }
 			vidset bits;
 			for (vid f : F) if (g.vars[f].bool_coeffs) bits.insert(f);
 			if (!bits.empty()) {
@@ -577,6 +582,67 @@ private:
 		}
 		memo.emplace(t, r);
 		return r;
+	}
+
+	// --- dropped ---------------------------------------------------------------------------
+
+	std::optional<fid> dropped(const vidset& F, fid phi) {
+		const fnode n = g.f(phi);
+		if (n.k != fk::all) return std::nullopt;
+		const auto as = op.apps(n.ch[0]);
+		for (vid v : n.vars) {
+			if (g.is_fn(v) || op.hidden_in_leaf(phi, { v })) continue;
+			// where v stands in the applications of each function
+			std::map<vid, std::vector<size_t>> at;
+			bool ok = true, any = false;
+			for (tid a : as) {
+				const tnode& t = g.t(a);
+				std::vector<size_t> places;
+				for (size_t i = 0; i < t.ch.size(); ++i) {
+					const tid c = t.ch[i];
+					if (c == g.var(v)) places.push_back(i);
+					else if (g.mentions_t(c, v)) ok = false;
+				}
+				if (!places.empty() && !F.contains(t.a)) ok = false;
+				any = any || !places.empty();
+				auto [it, fresh] = at.try_emplace(t.a, places);
+				if (!fresh && it->second != places) ok = false;
+			}
+			if (!ok || !any || outside_arguments(n.ch[0], v)) continue;
+			substitution s;
+			s.vars[v] = g.zero();
+			auto r = op.subst(n.ch[0], s);
+			if (!r) continue;
+			++st.dropped;
+			vids left = n.vars;
+			std::erase(left, v);
+			return g.all(left, *r);
+		}
+		return std::nullopt;
+	}
+	/// Does v stand in phi outside all arguments?
+	bool outside_arguments(fid phi, vid v) {
+		std::set<fid> fs;
+		std::set<tid> ts;
+		std::vector<fid> todo{ phi };
+		std::vector<tid> terms;
+		while (!todo.empty()) {
+			const fid x = todo.back();
+			todo.pop_back();
+			if (!fs.insert(x).second) continue;
+			const fnode& n = g.f(x);
+			if (n.k == fk::eq0 || n.k == fk::ne0) terms.push_back(n.a);
+			todo.insert(todo.end(), n.ch.begin(), n.ch.end());
+		}
+		while (!terms.empty()) {
+			const tid x = terms.back();
+			terms.pop_back();
+			if (!ts.insert(x).second) continue;
+			if (x == g.var(v)) return true;
+			const tnode& t = g.t(x);
+			if (t.k != tk::app) terms.insert(terms.end(), t.ch.begin(), t.ch.end());
+		}
+		return false;
 	}
 
 	// --- colouring -----------------------------------------------------------------------
