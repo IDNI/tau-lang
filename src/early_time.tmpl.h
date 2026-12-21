@@ -112,9 +112,7 @@ bool is_future_op(const tree<node>& t) {
 }
 
 // Whether a sometimes is read with negative polarity anywhere in w,
-// inside temporal operators and quantifiers too, w read with polarity pos
-// (the formula of a semantic negation `-φ` is not entered: it is a
-// specification of its own):
+// inside temporal operators and quantifiers too, w read with polarity pos:
 // `G !F B` holds one. Under `<->`, `^^` and the condition of `?:` both
 // polarities are read.
 template <NodeType node>
@@ -122,7 +120,6 @@ bool has_negated_sometimes(tref w, bool pos) {
 	using tau = tree<node>;
 	const auto& t = tau::get(w);
 	if (t.is(tau::wff_sometimes) && !pos) return true;
-	if (t.is(tau::wff_semantic_neg)) return false;
 	if (t.is(tau::io_var) || t.is(tau::bf) || t.is(tau::ba_constant)
 		|| t.is(tau::constraint)) return false;
 	for (size_t i = 0; i < t.children_size(); ++i) {
@@ -138,15 +135,12 @@ bool has_negated_sometimes(tref w, bool pos) {
 	return false;
 }
 
-// Whether n holds a future operator. The formula φ of a semantic negation
-// `-φ` is not entered: the engine decides it on its own, so a future
-// operator in it is not a statement of the formula around it.
+// Whether n holds a future operator.
 template <NodeType node>
 bool has_future_op(tref n) {
 	using tau = tree<node>;
 	const auto& t = tau::get(n);
 	if (is_future_op<node>(t)) return true;
-	if (t.is(tau::wff_semantic_neg)) return false;
 	for (tref c : t.get_children())
 		if (has_future_op<node>(c)) return true;
 	return false;
@@ -282,12 +276,7 @@ size_t lookback_of(tref io_var) {
 }
 
 // Calls f(io_var, first step) on each read under n, n asked at the steps C.
-// With stop_at_past, the operands of past operators are not entered. The
-// operand of a semantic negation `-φ` is not entered either: φ is decided
-// as a specification of its own, started at its own deepest lookback, so
-// its reads neither depend on the steps n is asked at nor move the start
-// of the statement around it (sat of `(G (o2[t] = 0 && -(G i1[t-1] = 0)))
-// && F ([t = 0] && o2[t] = 1)` is F: the always part starts at step 0).
+// With stop_at_past, the operands of past operators are not entered.
 template <NodeType node, typename F>
 void walk(tref n, const step_set& C, bool stop_at_past, F& f) {
 	using tau = tree<node>;
@@ -299,7 +288,6 @@ void walk(tref n, const step_set& C, bool stop_at_past, F& f) {
 		tref o = op_of<node>(n);
 		if (!o) return;
 		const auto& ot = tau::get(o);
-		if (ot.is(tau::wff_semantic_neg)) return;
 		auto go = [&](size_t i, const step_set& s) {
 			if (i < ot.children_size())
 				walk<node>(ot.child(i), s, stop_at_past, f);
@@ -312,6 +300,12 @@ void walk(tref n, const step_set& C, bool stop_at_past, F& f) {
 			return i < ot.children_size() ? false_steps<node>(ot.child(i))
 				: step_set::all();
 		};
+		// An operand of a semantic operator (-, &&&, |||) is a
+		// specification of its own, started on its own: the formula
+		// around it reads nothing of it (desugar_semantic_operators
+		// makes each a constant).
+		if (ot.is(tau::wff_semantic_neg) || ot.is(tau::wff_sem_and)
+			|| ot.is(tau::wff_sem_or)) return;
 		if (is_past_op<node>(ot)) {
 			if (stop_at_past) return;
 			// the tester of `a S b` is `b || (a && the state one step
@@ -376,8 +370,8 @@ void disjuncts(tref w, trefs& out) {
 	} else out.push_back(w);
 }
 
-// The deepest lookback read under n, outside semantic negations (walk): the
-// lookback that starts n today.
+// The deepest lookback read under n (walk): the lookback that starts n
+// today.
 template <NodeType node>
 size_t deepest_lookback(tref n) {
 	size_t k = 0;
@@ -386,7 +380,7 @@ size_t deepest_lookback(tref n) {
 	return k;
 }
 
-// Whether a read under n looks back, inside semantic negations too.
+// Whether a read under n looks back.
 template <NodeType node>
 bool reads_back(tref n) {
 	using tau = tree<node>;
@@ -445,9 +439,7 @@ tref imply_guard(tref g, tref b) {
 
 // Whether every stream offset of s can move forward: no time constraint,
 // no fixed position, no past operator (a forward read beside S or T is
-// refused), no A or E, no definition call (its body is not seen here), no
-// semantic negation (its formula is a specification of its own, which a
-// shift would change).
+// refused), no A or E, no definition call (its body is not seen here).
 template <NodeType node>
 bool shiftable(tref s) {
 	using tau = tree<node>;
@@ -455,7 +447,6 @@ bool shiftable(tref s) {
 		const auto& t = tau::get(x);
 		if (t.is(tau::constraint) || t.is(tau::ref) || t.is(tau::capture)
 			|| t.is(tau::wff_A) || t.is(tau::wff_E)
-			|| t.is(tau::wff_semantic_neg)
 			|| is_past_op<node>(t)) return true;
 		if (t.is(tau::io_var) && t.children_size() > 1
 			&& t[1].has_child() && (t[1][0].is(tau::integer)
@@ -520,9 +511,6 @@ tref guard_past(tref w) {
 	tref o = op_of<node>(w);
 	if (!o || !has_past_op<node>(w)) return w;
 	const auto& ot = tau::get(o);
-	// the formula of `-φ` is rewritten on its own
-	// (rewrite_semantic_negations)
-	if (ot.is(tau::wff_semantic_neg)) return w;
 	trefs ch = ot.get_children();
 	bool changed = false;
 	for (size_t i = 0; i < ch.size(); ++i) {
@@ -738,17 +726,14 @@ tref start_as_today(tref s, start_kind kind, bool top, bool pos,
 // universal_only, only an `A` read positively or an `E` read negatively
 // (`!E χ` is `A !χ`); without it, any `A` or `E`. Only the outermost path
 // operators count: below one, the context of the next is the same with
-// the guard and without it. The formula φ of a semantic negation `-φ` is
-// not entered: the engine folds every `-φ` to `T` or `F`, deciding φ on
-// its own, before it reads `A` and `E` (resolve_semantic_negations). Under
-// `<->`, `^^` and the condition of `?:` both polarities are read.
+// the guard and without it. Under `<->`, `^^` and the condition of `?:` both polarities are read.
 template <NodeType node>
 bool has_guarded_path_op(tref w, bool pos, bool universal_only) {
 	using tau = tree<node>;
 	const auto& t = tau::get(w);
 	if (t.is(tau::wff_A)) return pos || !universal_only;
 	if (t.is(tau::wff_E)) return !pos || !universal_only;
-	if (t.is(tau::wff_semantic_neg) || t.is(tau::io_var) || t.is(tau::bf)
+	if (t.is(tau::io_var) || t.is(tau::bf)
 		|| t.is(tau::ba_constant) || t.is(tau::constraint)) return false;
 	for (size_t i = 0; i < t.children_size(); ++i) {
 		tref c = t.child(i);
@@ -782,9 +767,7 @@ bool has_guarded_path_op(tref w, bool pos, bool universal_only) {
 //   bare conjunct or an until, can wrap a `G` around the operator
 //   (`G ([t > K-1] -> B)`, `G ([t = k] -> S)`), so there every path
 //   operator is refused.
-// An `A` or `E` inside a semantic negation `-φ` is decided with φ, before
-// the guard is read, so it is kept. The rewrite keeps the verdict or
-// refuses.
+// The rewrite keeps the verdict or refuses.
 template <NodeType node>
 tref start(tref s, start_kind kind, bool top, bool pos, plan<node>& p) {
 	using tau = tree<node>;
@@ -1016,57 +999,6 @@ std::pair<tref, std::string> rewrite_main(tref fm, bool as_valid,
 	tref r = visit<node>(fm, pos, false, pos, as_valid, p, members);
 	if (!p.refused.empty()) return { fm, p.refused };
 	return { guard_past<node>(r), {} };
-}
-
-// The outermost semantic negations `-φ` under n, outside { } constants.
-template <NodeType node>
-void semantic_negations(tref n, trefs& out) {
-	using tau = tree<node>;
-	const auto& t = tau::get(n);
-	if (t.is(tau::wff_semantic_neg)) { out.push_back(n); return; }
-	if (t.is(tau::ba_constant) || t.is(tau::io_var)) return;
-	for (tref c : t.get_children()) semantic_negations<node>(c, out);
-}
-
-// fm with the formula φ of each semantic negation `-φ` in it rewritten as a
-// specification of its own, or the reason one is not rewritten. The engine
-// decides `-φ` apart, by the realizability of φ started at φ's own deepest
-// lookback (resolve_semantic_negations), so φ gets the starts rewrite_main
-// writes into a specification. Each start is written as a guard: a shift
-// would put forward reads into φ, which the formula around it would read
-// as its own. φ is read as on the game route (realizability), so a negated
-// sometimes in a φ that reads back is refused. The rewrite of φ does not
-// depend on where `-φ` stands, so `-φ` is replaced by value; the
-// negations inside φ are rewritten with it. rewrite_main never changes a
-// `-φ` (walk and visit do not enter it, shiftable keeps it whole), so fm
-// may be its result.
-template <NodeType node>
-std::pair<tref, std::string> rewrite_semantic_negations(tref fm) {
-	using tau = tree<node>;
-	trefs xs;
-	semantic_negations<node>(fm, xs);
-	subtree_map<node, tref> m;
-	for (tref x : xs) {
-		const auto& t = tau::get(x);
-		if (m.find(x) != m.end() || !t.has_child()
-			|| !t[0].is(tau::wff)) continue;
-		tref phi = t.first();
-		// a φ that reads nothing back, outside the negations inside it,
-		// starts at step 0 under both rules: kept as it is
-		tref n = phi;
-		if (deepest_lookback<node>(phi) > 0) {
-			auto [rw, why] = rewrite_main<node>(phi, false, true, true);
-			if (!why.empty()) return { fm, why };
-			n = rw;
-		}
-		auto [inner, why_inner] = rewrite_semantic_negations<node>(n);
-		if (!why_inner.empty()) return { fm, why_inner };
-		if (inner == phi) continue;
-		trefs ch = t.get_children();
-		ch[0] = inner;
-		m[x] = tau::get(t.get_type(), ch);
-	}
-	return { m.empty() ? fm : rewriter::replace<node>(fm, m), {} };
 }
 
 // The main formulas (is_body false) and definition bodies under n, but
@@ -1382,13 +1314,7 @@ std::string refusal_of(tref spec) {
 	for (tref d : tau::get(spec).select_all(is<node, tau::rec_relation>)) {
 		const auto& t = tau::get(d);
 		if (t.children_size() < 2 || uncalled.contains(d)) continue;
-		// a read in the formula of a semantic negation counts too: a
-		// definition is not rewritten (rewrite_semantic_negations)
-		trefs negs;
-		semantic_negations<node>(t.child(1), negs);
-		if (deepest_lookback<node>(t.child(1)) > 0
-			|| std::ranges::any_of(negs, [](tref x) {
-				return reads_back<node>(x); }))
+		if (deepest_lookback<node>(t.child(1)) > 0)
 			return "a definition that reads back, "
 				+ ref_name<node>(t.child(0));
 		if (has_past_op<node>(t.child(1)))
@@ -1411,12 +1337,6 @@ std::string refusal_of(tref spec) {
 			is<node, tau::ba_constant>, skipped))
 		if (constant_reads_back<node>(c))
 			return "a { } constant that reads back";
-	// The formula φ of `-φ` is decided as a specification of its own, which
-	// today starts at its deepest read: `-(o1[t-1] = 0)` is F today (o1[t-1]
-	// = 0 is realizable from step 1) and T under the early-time rule (it is
-	// false at step 0). In a main formula φ is rewritten on its own
-	// (rewrite_semantic_negations); in a definition, which is not
-	// rewritten, a read back in φ is refused above (reads_back).
 	return {};
 }
 
@@ -1453,17 +1373,10 @@ template <NodeType node>
 std::vector<early_time_read> uncovered_reads(tref spec,
 	const std::set<tref>& skip)
 {
-	using tau = tree<node>;
 	std::vector<early_time_read> out;
 	if (!spec) return out;
 	std::vector<std::pair<tref, bool>> fms;
 	formulas_of<node>(spec, fms, &skip);
-	// the formula of each semantic negation `-φ` is a specification of its
-	// own, which walk does not enter: checked from L = 0 as well
-	for (tref x : tau::get(spec).select_all_until(
-			is<node, tau::wff_semantic_neg>, in_definitions<node>(skip)))
-		if (tau::get(x).has_child() && tau::get(x)[0].is(tau::wff))
-			fms.push_back({ tau::get(x).first(), false });
 	for (const auto& [fm, body] : fms) {
 		trefs cs;
 		conjuncts<node>(fm, cs);
@@ -1541,6 +1454,17 @@ result<tref> rewrite_explicit_time(tref spec, bool as_valid, tref inferred) {
 			"them by hand, or write the formula without them");
 	if (auto why = refusal_of<node>(spec); !why.empty())
 		return refused(why);
+	// The operands of a semantic operator are specifications of their
+	// own, each started on its own (walk): the rewrite of the formula
+	// around them would read them as one formula.
+	if (tree<node>::get(spec).find_top([](tref n) {
+		const auto& x = tree<node>::get(n);
+		return x.is(tree<node>::wff_semantic_neg)
+			|| x.is(tree<node>::wff_sem_and)
+			|| x.is(tree<node>::wff_sem_or); }))
+		return refused("explicit does not rewrite a specification "
+			"written with -, &&& or |||: rewrite each operand on its "
+			"own");
 	std::vector<std::pair<tref, bool>> fms;
 	formulas_of<node>(spec, fms);
 	subtree_map<node, tref> m;
@@ -1549,10 +1473,7 @@ result<tref> rewrite_explicit_time(tref spec, bool as_valid, tref inferred) {
 		auto [n, why] = rewrite_main<node>(fm, as_valid,
 			has_game_route_op<node>(fm));
 		if (!why.empty()) return refused(why);
-		auto [out, why_neg] = rewrite_semantic_negations<node>(n);
-		if (!why_neg.empty()) return refused(why_neg
-			+ ", in the formula of a semantic negation -");
-		if (out != fm) m[fm] = out;
+		if (n != fm) m[fm] = n;
 	}
 	// a definition is not rewritten: a formula equal to a main formula in
 	// its body stays as written

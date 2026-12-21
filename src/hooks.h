@@ -185,9 +185,8 @@ private:
 	/// the operand itself when @p keeps, its negation otherwise; nullptr for
 	/// any other operand.
 	static tref unary_cte(const tref* ch, tref r, bool keeps);
-	/// @brief Hook for `always`, `sometimes`, the path quantifiers `A` and
-	/// `E`, which keep `T` and `F`, and the semantic negation `-`, which
-	/// swaps them.
+	/// @brief Hook for `always`, `sometimes` and the path quantifiers `A`
+	/// and `E`, which keep `T` and `F`.
 	static tref wff_unary_cte  (const node& v, const tref* ch, size_t len, tref r);
 	/// @brief Hook for the binary temporal nodes `U`, `R`, `W`, `S`, `T`.
 	static tref wff_binary_temporal(const node& v, const tref* ch, size_t len, tref r);

@@ -51,9 +51,8 @@ tref get_hook<node>::wff_unary_cte(const node& v, const tref* ch, size_t len,
 	//RULE(WFF_SIMPLIFY_ZERO_5, "always F ::= F.")
 	//RULE(WFF_SIMPLIFY_ONE_6, "sometimes T ::= T.")
 	//RULE(WFF_SIMPLIFY_ZERO_6, "sometimes F ::= F.")
-	// `A`, `E` alike; `-T ::= F` and `-F ::= T`.
-	if (tref c = unary_cte(ch, r,
-		!logic_operator(ch).is(tau::wff_semantic_neg))) return c;
+	// `A`, `E` alike.
+	if (tref c = unary_cte(ch, r, true)) return c;
 	return tau::get_raw(v, ch, len, r);
 }
 

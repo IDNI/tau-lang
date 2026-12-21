@@ -2290,20 +2290,9 @@ requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::solve_cmd(const tt& n) {
 	tref value = solver_cmd_arg(n);
 	if (!value || reject_term_argument(n, value, "solve")) return;
-	// The grammar gives an unparenthesized argument priority over an
-	// option, so `solve --min x = y` arrives as `- - (m & i & n & x = y)`.
-	// Beside a binary operator (`solve --qlt x < y && y < z`) the negations
-	// sit on its first operand, not at the root.
-	if (tau::get(value).find_top([](tref x) {
-		const auto& v = tau::get(x);
-		return v.child_is(tau::wff_semantic_neg)
-			&& tau::get(v[0].first()).child_is(tau::wff_semantic_neg);
-	})) {
-		print_error(code::invalid_argument, "solve read `--` as two "
-			"semantic negations of its formula; put the formula in "
-			"parentheses to pass an option: solve --min (x = y)");
-		return;
-	}
+	// `solve --min x = y` (`--` read as two semantic negations) is
+	// refused where the semantic operators are read
+	// (desugar_semantic_operators), with the form that passes the option.
 	// the first option of a kind would win silently over a later one
 	if (has_contradictory_solver_options<node>(n.value())) {
 		print_error(code::invalid_argument, "solve got contradictory "
@@ -2815,6 +2804,15 @@ void repl_evaluator<BAs...>::def_stream_cmd(const tt& n) {
 			return stream_sid(hd->get()) == sid;
 		});
 	io_defs.push_back(tau::geth(def));
+	// The reading of the line registered the stream only: it is declared,
+	// and so an input of every program of a set, when this command runs. A
+	// command before it on the line does not see it; what was decided
+	// without it is no answer now, nor what was decided with the stream
+	// of another type (a definition again replaces the earlier one).
+	if (auto* ctx = definitions<node>::instance().get_io_context())
+		(void)ctx->declare(tau::get(tau::variable,
+			tau::get(tau::io_var, tau::get(def).first())));
+	tau::clear_caches();
 	size_t idx = io_defs.size() - 1;
 	out << "[" << idx + 1 << "] " << tau::get(io_defs[idx]->get()).to_str() << "\n";
 }
@@ -3095,7 +3093,7 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 	// (H_relative) is refused here, before the line is read, where the
 	// command decides or runs it: in a decision or a run, unless the
 	// formula may keep the old start (a path quantifier, a semantic
-	// negation or a call written in it, which get_spec_as_written checks
+	// operator or a call written in it, which get_spec_as_written checks
 	// once the line is read), and in a definition or a value a run reads,
 	// which take the entry as it is stored and that no later decision sees
 	// as an entry. A definition refuses the entry also when it, or the
@@ -3111,7 +3109,8 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 		tau_parser::unrealizable_core_cmd, tau_parser::explain_cmd,
 		tau_parser::run_cmd, tau_parser::ltl_cmd)
 		&& !holds(tau_parser::wff_A, tau_parser::wff_E,
-			tau_parser::wff_semantic_neg, tau_parser::ref);
+			tau_parser::wff_semantic_neg, tau_parser::wff_sem_and,
+			tau_parser::wff_sem_or, tau_parser::ref);
 	std::string out = src;
 	// right to left, so the spans still to replace keep their offsets
 	for (auto it = refs.rbegin(); it != refs.rend(); ++it) {
@@ -3492,6 +3491,9 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 		.definition_heads = defs.get_definition_heads(),
 		.global_scope = defs.get_global_scope(),
 		.context = defs.get_io_context(),
+		// a stream definition declares its stream when its command runs
+		// (eval_cmd, def_stream_cmd), not when the line is read
+		.defer_declarations = true,
 		.session_type_defs = &type_defs,
 		.as_written = &as_written,
 		.warn_implicit_always = true,
@@ -3864,6 +3866,27 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 		// typed now would be, before it runs.
 		if (history_arg_unscoped(n.value())) return 0;
 		break;
+	}
+	// A stream declared inside the specification of a command, as in
+	// `sat i1 : sbf := in console. {{ ... }} != 0`, is declared when that
+	// command starts, as one declared by a command of its own is when that
+	// command runs (def_stream_cmd): the reading of the line only
+	// registered it. A command refused after it starts leaves it declared,
+	// as a declaration read with the line was. What was decided without it
+	// is no answer now.
+	if (command_type != tau::def_input_cmd
+		&& command_type != tau::def_output_cmd)
+		if (auto* ctx = definitions<node>::instance().get_io_context())
+	{
+		bool fresh = false;
+		if (tref cmd = command | tt::ref)
+			for (tref d : tau::get(cmd).select_all([](tref x) {
+				const auto& t = tau::get(x);
+				return t.is(tau::input_def) || t.is(tau::output_def);
+			}))
+				fresh |= ctx->declare(tau::get(tau::variable,
+					tau::get(tau::io_var, tau::get(d).first())));
+		if (fresh) tau::clear_caches();
 	}
 	// The time and memory limits (global_limits.h) bound the whole command
 	// and every api call in it, the tree store it grows included. A run is

@@ -1002,7 +1002,7 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 		"not empty" * doctest::skip(!ltlsynt_available()))
 	{
 		auto i = make("(sometimes o1[t]:bv[1] = 0) && "
-			"(sometimes ([t > 0] && o1[t]:bv[1] = 1 && o1[t-1]:bv[1] = 0))).");
+			"(sometimes ([t > 0] && o1[t]:bv[1] = 1 && o1[t-1]:bv[1] = 0)).");
 		REQUIRE(i.has_value());
 		REQUIRE(i->plays_data_game());
 		auto admissible = i->admissible_outputs(10);
@@ -1177,7 +1177,7 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 		* doctest::skip(!ltlsynt_available()))
 	{
 		auto i = make("(sometimes o1[t]:bv[1] = 0) && "
-			"(sometimes ([t > 0] && o1[t]:bv[1] = 1 && o1[t-1]:bv[1] = 0))).");
+			"(sometimes ([t > 0] && o1[t]:bv[1] = 1 && o1[t-1]:bv[1] = 0)).");
 		REQUIRE(i.has_value());
 		REQUIRE(i->plays_data_game());
 		// before the first step: both running goals are open

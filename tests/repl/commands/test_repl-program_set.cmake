@@ -907,7 +907,29 @@ add_repl_test(program_set-formula_union_refusal_names_the_sets
 # of a later set do not read it, and each has one trace.
 add_repl_test(program_set-named_stream_is_not_declared
 	"realizable always o1[t]:sbf = i5[t]:sbf. realizable { { o1[0]:sbf = 1 }:tau }' & { { o1[0]:sbf != 1 }:tau }'"
-	"T\n%[0-9]+: F\n" NO_TRACE REQUIRES ltlsynt sbf)
+	"%[0-9]+: T\n.*%[0-9]+: F\n" FAIL_REGEX "%[0-9]+: [TF]\n.*%[0-9]+: T\n" NO_TRACE REQUIRES ltlsynt sbf)
+
+# A stream definition declares its stream when its command runs, not when
+# its line is read: a declaration later on the line reaches no command
+# before it, one after a `reset.` on the line holds, and a refused one
+# declares nothing. With a declared input a program can make o1[0] follow
+# it, so the two complements below meet (T); without one they do not (F).
+set(_ps_meet "{ { o1[0]:sbf = 1 }:tau }' & { { o1[0]:sbf != 1 }:tau }'")
+add_repl_test(program_set-declared_input_lets_both_complements_meet
+	"i9 : sbf := in console. realizable ${_ps_meet}"
+	"%[0-9]+: T\n" FAIL_REGEX "%[0-9]+: F" NO_TRACE REQUIRES ltlsynt sbf)
+add_repl_test(program_set-later_declaration_reaches_no_earlier_command
+	"realizable ${_ps_meet}. i9 : sbf := in console"
+	"%[0-9]+: F\n" FAIL_REGEX "%[0-9]+: T" NO_TRACE REQUIRES ltlsynt sbf)
+add_repl_test(program_set-declaration_after_a_reset_on_the_line_holds
+	"reset. i9 : sbf := in console. realizable ${_ps_meet}"
+	"%[0-9]+: T\n" FAIL_REGEX "%[0-9]+: F" NO_TRACE REQUIRES ltlsynt sbf)
+add_repl_test(program_set-refused_declaration_declares_nothing
+	"w_9 : sbf := in console. realizable ${_ps_meet}"
+	"%[0-9]+: F\n" FAIL_REGEX "%[0-9]+: T" NO_TRACE REQUIRES ltlsynt sbf)
+add_repl_test(program_set-declaration_inside_the_specification_of_its_command
+	"realizable i9 : sbf := in console. ${_ps_meet}"
+	"%[0-9]+: T\n" FAIL_REGEX "%[0-9]+: F" NO_TRACE REQUIRES ltlsynt sbf)
 # Over finite traces a literal whose always statements stand in a
 # disjunction cannot keep their starts beside a literal that reads back:
 # refused, naming the literal.
@@ -915,3 +937,22 @@ add_repl_test(program_set-finite_disjunction_of_always_is_refused
 	"set ltl-semantics finite . realizable { { always o1[t]:sbf = 0 || always o1[t]:sbf = 1 }:tau } & { { always o2[t]:sbf = o2[t-1]:sbf }:tau }"
 	"does not keep the start of each of its statements" NO_FAIL_REGEX
 	REQUIRES ltlsynt sbf)
+
+# An equation or a comparison of sets is decided over the declared inputs
+# too, as a decision of the set is: with i9 declared, a program may set
+# o1[0] from i9[0], so it is in neither set of the union, and the
+# intersection of the complements is not empty. With no input declared
+# every program is in one of the two.
+set(_ps_union "({ { o1[0]:sbf = 0 }:tau } | { { o1[0]:sbf != 0 }:tau })")
+add_repl_test(program_set-union_is_everything_with_no_input_declared
+	"sat ${_ps_union} = 1"
+	"%[0-9]+: T\n" FAIL_REGEX "%[0-9]+: F" NO_TRACE REQUIRES ltlsynt sbf)
+add_repl_test(program_set-declared_input_keeps_a_program_outside_the_union
+	"i9 : sbf := in console. sat ${_ps_union} = 1"
+	"%[0-9]+: F\n" FAIL_REGEX "%[0-9]+: T" NO_TRACE REQUIRES ltlsynt sbf)
+add_repl_test(program_set-declared_input_lets_complements_meet_in_an_equation
+	"i9 : sbf := in console. sat ${_ps_meet} != 0"
+	"%[0-9]+: T\n" FAIL_REGEX "%[0-9]+: F" NO_TRACE REQUIRES ltlsynt sbf)
+add_repl_test(program_set-declaration_between_two_equal_equations
+	"sat ${_ps_union} = 1. i9 : sbf := in console. sat ${_ps_union} = 1"
+	"%[0-9]+: T\n.*%[0-9]+: F\n" NO_TRACE REQUIRES ltlsynt sbf)

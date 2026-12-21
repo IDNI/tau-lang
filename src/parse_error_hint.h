@@ -453,6 +453,19 @@ inline std::string classify_parse_error(const std::string& formula,
 				!= formula_ops.end();
 			const bool binder = std::ranges::find(binder_ops, op)
 				!= binder_ops.end();
+			// A semantic operator as the operand of a formula operator,
+			// as in `a && -(b)`: the grammar takes `-`, `&&&` and `|||`
+			// only at the top of a specification (`-5` is a literal).
+			const auto at = [&](std::string_view w) {
+				return code.compare(stop, w.size(), w) == 0; };
+			if (logical && ((at("-") && stop + 1 < code.size()
+					&& !std::isdigit(static_cast<unsigned char>(
+						code[stop + 1])))
+				|| at("&&&") || at("|||")))
+				return "the semantic operators -, &&& and ||| are "
+					"allowed only at the top level of a specification, "
+					"not as an operand of '" + op + "' at "
+					+ position(formula, stop);
 			const std::string what = binder ? "a variable"
 				: logical ? "a formula"
 				: op == "!" || op == ":=" ? "an operand" : "a term";

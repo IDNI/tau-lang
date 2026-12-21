@@ -644,6 +644,9 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 	// `p(a, b, c) := ...` reads back as a predicate over tau.
 	tref def_head = nullptr;
 	size_t in_def_head = 0;
+	// Whether the head's arguments were printed: a call in the body equal
+	// to the head is the same node (trees are shared), and is a call.
+	bool def_head_done = false;
 	// ---- typed widths (`overflow off`) --------------------------------
 	// A tree typed under `overflow off` holds the nodes its width rule
 	// built, marked exact (`ext`): each arithmetic operator computed at a
@@ -1179,6 +1182,10 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			{ spec,                50 },
 			{ main,                60 },
 			{ ref,                 80 },
+			// the semantic operators bind more loosely than every
+			// syntactic one, ||| the loosest
+			{ wff_sem_or,         380 },
+			{ wff_sem_and,        390 },
 			{ wff_conditional,    400 },
 			{ wff_ex,             430 },
 			{ wff_all,            430 },
@@ -1466,7 +1473,16 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			&& !atom_gives_type(ref));
 		if (const std::string* nm = quant_binder(t))
 			scope_binders.push_back(*nm);
-		if (nt == rec_relation) def_head = t.first();
+		// The head is a reference: bare as written, or wrapped in
+		// wff > wff_ref or bf > bf_ref once type inference has run
+		// (definitions::head_key); its arguments are those of the ref.
+		if (nt == rec_relation) {
+			def_head_done = false;
+			def_head = t.first();
+			while (def_head && !get(def_head).is(tau::ref)
+				&& get(def_head).has_child())
+					def_head = get(def_head).first();
+		}
 		if (off_text && nt == bf)
 			arith_frames.push_back(arith_frame_of(ref, parent));
 		if (syntax_highlight(nt)) highlighted.insert(ref);
@@ -1490,7 +1506,8 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			case fp_fallback:       out(" fallback "); break;
 			// wraps
 			case ref_args:          out("(");
-						if (parent && parent == def_head)
+						if (parent && parent == def_head
+							&& !def_head_done)
 							++in_def_head;
 						else ++in_call;
 						break;
@@ -1944,6 +1961,10 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 
 			case wff_and:           out(" && ");
 						last_quant_nt = nul; break;
+			case wff_sem_and:       out(" &&& ");
+						last_quant_nt = nul; break;
+			case wff_sem_or:        out(" ||| ");
+						last_quant_nt = nul; break;
 			case wff_or:            out(" || ");
 						last_quant_nt = nul; break;
 			case wff_xor:           out(" ^^ ");
@@ -2107,8 +2128,12 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			case offset:            if (pnt == io_var) out("]");
 						break;
 			case ref_args:          out(")");
-						if (parent && parent == def_head)
+						if (parent && parent == def_head
+							&& in_def_head)
+						{
 							--in_def_head;
+							def_head_done = true;
+						}
 						else --in_call;
 						break;
 			case bf_min:

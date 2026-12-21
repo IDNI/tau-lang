@@ -203,7 +203,7 @@ TEST_SUITE("ex_subs_based_elimination") {
 	// What a witness holds decides the operators it may be moved under: one
 	// that reads no stream goes under a path quantifier, a stream at a fixed
 	// step only under the temporal operators of one path, and a stream at a
-	// relative time under none. Nothing goes under a semantic negation.
+	// relative time under none.
 	TEST_CASE("witness check: by what the witness holds and where the variable occurs") {
 		auto var = build_variable<node_t>("x", tau_type_id<node_t>()); // tau typed variable 'x'
 		auto bx = build_bf_variable<node_t>("x", tau_type_id<node_t>());
@@ -218,8 +218,7 @@ TEST_SUITE("ex_subs_based_elimination") {
 		tref under_g = build_wff_always<node_t>(atom);
 		tref under_a = build_wff_A<node_t>(atom);
 		tref under_e = build_wff_E<node_t>(atom);
-		tref under_neg = build_wff_semantic_neg<node_t>(atom);
-		// a path quantifier or a semantic negation below a temporal operator
+		// a path quantifier below a temporal operator
 		tref under_g_a = build_wff_always<node_t>(build_wff_or<node_t>(
 			build_bf_eq<node_t>(variable, constant), under_a));
 		auto moves = [&](tref witness, tref scope) {
@@ -229,14 +228,13 @@ TEST_SUITE("ex_subs_based_elimination") {
 			for (tref scope : { plain, under_g, under_a, under_e,
 					under_g_a })
 				CHECK( !moves(witness, scope) );
-			CHECK( moves(witness, under_neg) );
 		}
 		for (tref scope : { plain, under_g })
 			CHECK( !moves(fixed, scope) );
-		for (tref scope : { under_a, under_e, under_neg, under_g_a })
+		for (tref scope : { under_a, under_e, under_g_a })
 			CHECK( moves(fixed, scope) );
 		CHECK( !moves(relative, plain) );
-		for (tref scope : { under_g, under_a, under_e, under_neg, under_g_a })
+		for (tref scope : { under_g, under_a, under_e, under_g_a })
 			CHECK( moves(relative, scope) );
 		// A reference has no body here, and its definition may be given
 		// later as a read at the current step (`k() := o1[t]`): it counts
@@ -247,8 +245,7 @@ TEST_SUITE("ex_subs_based_elimination") {
 			tref reference = tau::get(eq).find_top(is<node_t, tau::bf_ref>);
 			REQUIRE( reference != nullptr );
 			CHECK( !moves(reference, plain) );
-			for (tref scope : { under_g, under_a, under_e, under_neg,
-					under_g_a })
+			for (tref scope : { under_g, under_a, under_e, under_g_a })
 				CHECK( moves(reference, scope) );
 		}
 		// where the variable does not occur under the operator, nothing moves

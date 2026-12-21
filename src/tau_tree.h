@@ -871,6 +871,12 @@ struct
 		const std::vector<htref>* definition_heads = nullptr; ///< Known definition heads.
 		subtree_map<node, size_t>* global_scope = nullptr;    ///< Pre-known global types.
 		io_context<node>* context = nullptr;        ///< I/O stream context.
+		/// A stream definition registers its stream in `context` but does
+		/// not declare it (io_context::declared): the REPL declares it
+		/// when its command runs (io_context::declare), so a declaration
+		/// later on a line, after a `reset.` or refused, does not reach the
+		/// commands before it.
+		bool defer_declarations = false;
 		// `type_def` trees accepted by earlier, separate parses, so a later
 		// part of the same spec (or a later REPL line) can still resolve an
 		// earlier `type` statement's name via adt_flatten's registry. The
@@ -1089,9 +1095,6 @@ struct
 	static tref build_wff_A(tref n);
 	/** @brief Build CTL* `E n` — n holds on SOME path. */
 	static tref build_wff_E(tref n);
-	/** @brief Build `-n` — strategy-level semantic negation (role swap
-	 * at the synthesis layer, not Boolean negation). */
-	static tref build_wff_semantic_neg(tref n);
 	// LTL(ABA) operators (F/finally is build_wff_sometimes above)
 	/** @brief Build `l U r` — strong until (r must eventually hold). */
 	static tref build_wff_until(tref l, tref r);
@@ -1505,9 +1508,7 @@ template <NodeType node>
 bool is_child_quantifier(tref n);
 
 /** @brief Return `true` if @p n is a temporal operator: `always`,
- * `sometimes`, the LTL operators F/U/R/W/S/T, or the CTL* nodes A/E and
- * `wff_semantic_neg` (the last is not itself temporal but scopes a full
- * temporal formula, so temporal-block detection must not descend into it). */
+ * `sometimes`, the LTL operators F/U/R/W/S/T, or the CTL* nodes A/E. */
 template <NodeType node>
 bool is_temporal_quantifier(tref n);
 
@@ -1603,18 +1604,9 @@ bool reads_stream_at_relative_time(tref term);
  *   path quantifier (`A`, `E`) it is read on the other paths from the
  *   current state, where the stream has other values at every step the
  *   state has not reached: at step 0 no `x` chosen as `i1[1]` equals
- *   `i1[1]` on every path. Under a semantic negation (`-`) it is a stream
- *   of another game.
+ *   `i1[1]` on every path.
  * - A term that reads no stream has one value on every path, so it may go
  *   under `A` and `E`.
- * - No term may go under a semantic negation. `- φ` is a closed statement
- *   about φ's own game, which chooses its free variables itself
- *   (`x = 0 && -(x != 0)` is `F`, since `x != 0` is realizable), and a `-`
- *   over a quantified variable is decided only where φ is realizable for
- *   every value of it or for none (resolve_semantic_negations); otherwise
- *   the answer is UNKNOWN. A witness put there, a constant included, would
- *   decide it by reading the variable as a parameter of that game:
- *   `ex x (x = 0 && -(x != 0))` would become `-(0 != 0)`, which is `T`.
  *
  * So the answer is `true` when @p var occurs in @p scope under a temporal
  * operator and @p term reads a stream at a relative time or holds a

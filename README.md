@@ -815,15 +815,21 @@ stream at a relative step is accepted where it is called under one.
 Formally, a specification is a (possibly empty) list of definitions followed by
 a single formula, its *main* formula, or by a term:
 ```
-spec        => [ definitions ] (local_spec | term) [ "." ]
+spec        => [ definitions ] (semantic_spec | term) [ "." ]
 definitions => ( (function_def | predicate_def | stream_def | type_def) "." )+
+semantic_spec => local_spec | "-" semantic_spec | "(" semantic_spec ")"
+               | semantic_spec "&&&" semantic_spec
+               | semantic_spec "|||" semantic_spec
 ```
 where `type_def` declares an abstract data type (see
 [Abstract data types](#abstract-data-types)), a `term` main part is a Boolean
 combination of sets of programs, whose compiled specification is played (see
 [Program-level combination of specifications](#program-level-combination-of-specifications);
 a term of type `tau` is a formula and no specification, and is refused),
-and `local_spec` is a formula defined by the rules:
+a `semantic_spec` combines whole specifications as sets of programs, `-`
+the complement, `&&&` the intersection and `|||` the union, above every
+operator of a formula (same section), and `local_spec` is a formula
+defined by the rules:
 
 ```
 local_spec => ("(" local_spec ")")
@@ -835,7 +841,7 @@ local_spec => ("(" local_spec ")")
             | (local_spec ("S" | "since")      local_spec)   -- past LTL
             | (local_spec ("T" | "trigger")    local_spec)   -- past LTL
             | (("O" | "once" | "H" | "historically") local_spec)   -- past LTL
-            | (("A" | "E" | "-") local_spec)                -- CTL* fragment only
+            | (("A" | "E") local_spec)                      -- CTL* fragment only
             | (local_spec "?" local_spec ":" local_spec)
             | ("all" variable ("," variable)* local_spec)
             | ("ex"  variable ("," variable)* local_spec)
@@ -2042,9 +2048,11 @@ entry is refused in a value a run reads too, and in a definition, even one
 that nothing decides or runs. The verdict `T` or `F` that `sat`, `unsat`,
 `valid`, `realizable` or `unrealizable` stored was decided from step 0
 already and is never refused. Over finite traces nothing is refused, and
-neither is an entry in a formula decided or run that holds `A`, `E` or
-`-` as written: that formula is read as one of CTL*, as it would be if
-typed directly. Over infinite traces a definition refuses such an entry
+neither is an entry in a formula decided or run that holds `A` or `E`
+as written: that formula is read as one of CTL*, as it would be if typed
+directly. Nor is one under a semantic operator (`-`, `&&&`, `|||`) of a
+formula decided or run: each operand is a set of programs that keeps its
+own start (see "Program-level combination of specifications"). Over infinite traces a definition refuses such an entry
 even when the definition or the entry holds `A` or `E`. Listing or
 printing an entry is never refused. A read `x[t-k]` at a step `t < k` reads a step before
 step 0, which does not exist: a *missing sample*. The rule for it: each

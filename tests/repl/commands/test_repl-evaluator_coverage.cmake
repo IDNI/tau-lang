@@ -82,6 +82,12 @@ add_repl_test(evaluator_coverage-solve_without_a_solution
 add_repl_test(evaluator_coverage-solve_double_semantic_negation
 	"solve --(x = 0)" "solve read `--` as two semantic negations of its formula"
 	FAIL_REGEX "solution")
+# The hint is solve's: a `--` under another command on the line, beside a
+# solve, is refused as any nested semantic operator is.
+add_repl_test(evaluator_coverage-double_semantic_negation_beside_a_solve_is_not_solves
+	"normalize --(x = 0). solve x = 0"
+	"allowed only at the top level of a specification"
+	FAIL_REGEX "solve read `--`")
 # The browser REPL page shows a tab as spaces.
 add_repl_test(evaluator_coverage-solve_type_option_on_a_history_entry
 	"x:sbf = {a}:sbf. solve --sbf %1" "solution: [{]\n[\t ]+x := [{] a [}]:sbf\n[}]")

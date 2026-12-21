@@ -228,7 +228,7 @@ tref eliminate_functional_quantifiers(tref fm);
  * value at a time, and the tree store checks the user's time and memory
  * limits for each node it builds, so a wide type stops at a limit the user
  * set with that limit's answer. Quantifiers of other types, and those whose
- * scope holds a path quantifier or a semantic negation, stay.
+ * scope holds a path quantifier, stay.
  * @tparam node Tree node type.
  * @param fm Formula to rewrite.
  * @return The rewritten formula, @p fm itself when it has no such
@@ -272,7 +272,7 @@ tref get_new_uninterpreted_constant(tref fm, const std::string& name, size_t typ
  *
  * What is actually checked: nested `wff_always` only — any formula
  * containing `wff_sometimes` or another full-LTL / CTL* operator
- * (U/R/W/S/T/A/E/semantic_neg) anywhere is exempted by the outer scan and
+ * (U/R/W/S/T/A/E) anywhere is exempted by the outer scan and
  * returns `true` unconditionally (those manage their own temporal scope),
  * so e.g. `(sometimes a) && (sometimes b)` passes the predicate. Otherwise a
  * formula passes when it is a single top-level `always` with no temporal
@@ -638,8 +638,8 @@ result<tref> normalize_temporal_quantifiers(tref fm);
 
 /**
  * @brief Whether the temporal layer of @p fm is left as written, for the
- * LTL pipeline to read: @p fm has a U, R, W, S or T, a path quantifier or
- * a semantic negation, or an always or sometimes over another temporal
+ * LTL pipeline to read: @p fm has a U, R, W, S or T, a path quantifier,
+ * or an always or sometimes over another temporal
  * operator while every stream is read at step t (no lookback, no fixed
  * step) and every time constraint sits in a top-level always or sometimes
  * statement that shares no stream, variable or uninterpreted constant,

@@ -4,6 +4,7 @@
 #include <memory>
 #include <vector>
 #include <ranges>
+#include <cctype>
 #include <limits.h>
 
 #include "global_limits.h"
@@ -1704,9 +1705,42 @@ void inference_error_message(
 				+ std::string(node::ba::types_joined())
 			: "Unable to parse " + element + " as a constant of type "
 				+ type_name;
+		// A semantic operator as the operand of a formula operator in a
+		// constant, as in `{ a && -(b) }`: the grammar takes `-`, `&&&`
+		// and `|||` only at the top of a specification, never inside a
+		// constant, and the parser gives up at it.
+		// Scanned by hand: a regex would recurse once per blank.
+		// (said once, at the tau constant: a set around it fails with it)
+		const auto holds_nested_semantic = [](const std::string& e) {
+			if (e.find("&&&") != std::string::npos
+				|| e.find("|||") != std::string::npos) return true;
+			auto blank = [](char c) {
+				return std::isspace(static_cast<unsigned char>(c)); };
+			for (size_t i = e.find('-'); i != std::string::npos;
+				i = e.find('-', i + 1))
+			{
+				size_t a = i;
+				while (a > 0 && blank(e[a - 1])) --a;
+				if (a < 2) continue;
+				const std::string before = e.substr(a - 2, 2);
+				if (before != "&&" && before != "||" && before != "^^"
+					&& before != "->" && before != "<-") continue;
+				size_t z = i + 1;
+				while (z < e.size() && blank(e[z])) ++z;
+				if (z < e.size() && !std::isdigit(
+					static_cast<unsigned char>(e[z]))) return true;
+			}
+			return false;
+		};
+		const bool nested_semantic = type_name == "tau"
+			&& holds_nested_semantic(element);
 		if (diagnostics) {
 			diagnostics->error(code::parse_error, msg);
 			if (parse_err.detail) diagnostics->append(*parse_err.detail);
+			if (nested_semantic) diagnostics->error(code::parse_error,
+				"the semantic operators -, &&& and ||| are allowed only "
+				"at the top level of a specification, not inside a "
+				"constant");
 		} else {
 			LOG_ERROR << msg << "\n";
 			if (parse_err.detail && parse_err.detail->has_error())

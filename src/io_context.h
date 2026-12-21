@@ -506,12 +506,22 @@ struct io_context {
 	subtree_htref_map<node, size_t> types;     ///< IO variable → BA type id.
 	subtree_htref_map<node, size_t> inputs;    ///< IO variable → input stream name id.
 	subtree_htref_map<node, size_t> outputs;   ///< IO variable → output stream name id.
-	/// The names of the streams a declaration the parser read gave
+	/// The names of the streams a declaration gave
 	/// (`i1 : sbf := in console`), not of those registered by their name
 	/// alone (update_types) or as a run reads them: the inputs every
 	/// program of a set reads (program_set_declared_inputs), so that an
-	/// earlier command that only names a stream does not change them.
+	/// earlier command that only names a stream does not change them. A
+	/// specification's declaration is declared as it is read; a REPL
+	/// line's, when its command runs (@ref declare), so a declaration later
+	/// on the line, after a `reset.` or refused, reaches no command before
+	/// it.
 	std::set<std::string> declared;
+	/**
+	 * @brief Record the stream @p var as declared (@ref declared).
+	 * @param var The io variable of the declaration.
+	 * @return Whether @p var was not declared before.
+	 */
+	bool declare(tref var);
 	/// Tuple-typed io stream layouts, keyed by the stream's root variable
 	/// name dict id (`adt_stream_layout::root_name_sid`). Populated by the
 	/// ADT flattener; the root's own entry in `inputs`/`outputs` is removed

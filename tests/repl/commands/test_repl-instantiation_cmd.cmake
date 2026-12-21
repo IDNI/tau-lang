@@ -65,7 +65,7 @@ add_repl_test(instantiation_cmd_groups_non_variable
 
 # a duplicate variable inside one group is an error
 add_repl_test(instantiation_cmd_multi_dup
-	"i x | y [x / 1, x / 0]" "[Dd]uplicate" NO_FAIL_REGEX)
+	"i x | y [x / 1, x / 0]" "instantiate gives a variable two values" NO_FAIL_REGEX)
 
 # A call stored in the history is an input of inst as it is of subst: it was
 # refused with `Argument has a wrong type` and `Invalid argument`.

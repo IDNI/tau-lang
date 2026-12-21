@@ -8897,7 +8897,7 @@ result<typename interpreter<node>::update_plan>
 template <NodeType node>
 result<tref> interpreter<node>::prepare_update_at_time_point(tref update) {
 	result<tref> r;
-	// an update that reduced to F, as -ψ does when ψ is realizable
+	// an update that reduced to F
 	if (tau::get(update).equals_F()) {
 		r.warning("the update reduces to F; no update was performed");
 		return r.with_value(nullptr);
@@ -9249,7 +9249,7 @@ private:
 			|| nt == tau::wff_until || nt == tau::wff_release
 			|| nt == tau::wff_weak_until || nt == tau::wff_since
 			|| nt == tau::wff_trigger || nt == tau::wff_A
-			|| nt == tau::wff_E || nt == tau::wff_semantic_neg
+			|| nt == tau::wff_E
 			|| nt == tau::wff_once || nt == tau::wff_historically;
 	}
 	static bool has_temporal(tref f) {
@@ -9346,8 +9346,8 @@ private:
 				kids[0], kids[1], j) : state_at(fm, j);
 			break;
 		default:
-			if (nt && is_temporal(nt)) fail("a path quantifier or a "
-				"semantic negation reads the steps before");
+			if (nt && is_temporal(nt)) fail("a path quantifier reads "
+				"the steps before");
 			else if (has_temporal(fm)) fail("an operator of an unknown "
 				"kind reads the steps before");
 			else v = state_at(fm, j);
@@ -9745,8 +9745,7 @@ void interpreter<node>::carry_past_operators(int_t step) {
 		case tau::wff_always: case tau::wff_sometimes:
 		case tau::wff_until: case tau::wff_release:
 		case tau::wff_weak_until: case tau::wff_A: case tau::wff_E:
-		case tau::wff_semantic_neg: case tau::wff_once:
-		case tau::wff_historically:
+		case tau::wff_once: case tau::wff_historically:
 			return true;
 		default: return false;
 		}

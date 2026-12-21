@@ -1090,8 +1090,7 @@ bool self_check_applies(tref fm) {
  * (ltl_self_check_finding).
  *
  * Every answer T to realizability passes here, whatever decided it:
- * `realizable` on each of its routes, `sat`, and the folding of a semantic
- * negation `-ψ`. So `sat` and `realizable` take the same check.
+ * `realizable` on each of its routes and `sat`. So `sat` and `realizable` take the same check.
  *
  * Not checked: F, an error, `ltl-self-check-steps 0`, finite semantics
  * (a run reads infinite traces), a formula that reads no stream, which

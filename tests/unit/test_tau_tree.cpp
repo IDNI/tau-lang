@@ -1478,11 +1478,12 @@ TEST_SUITE("tree::cold builders") {
 		CHECK(tau::get(f).equals_0());
 	}
 
-	TEST_CASE("semantic negation folds on constants, as the hooks define") {
-		// `- T` is `F` and `- F` is `T`; a non-constant operand is refused
-		// later by the LTL layer (the role swap is not implemented).
-		CHECK(tau::get(tau::build_wff_semantic_neg(tau::_T())).equals_F());
-		CHECK(tau::get(tau::build_wff_semantic_neg(tau::_F())).equals_T());
+	TEST_CASE("path quantifiers fold on constants, as the hooks define") {
+		// `A` and `E` keep `T` and `F`.
+		CHECK(tau::get(tau::build_wff_A(tau::_T())).equals_T());
+		CHECK(tau::get(tau::build_wff_A(tau::_F())).equals_F());
+		CHECK(tau::get(tau::build_wff_E(tau::_T())).equals_T());
+		CHECK(tau::get(tau::build_wff_E(tau::_F())).equals_F());
 	}
 }
 

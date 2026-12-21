@@ -730,7 +730,7 @@ TEST_SUITE("CTL* stress - 200 combined formulas") {
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
-// 9. SEMANTICS — sat / realizability verdicts, semantic negation
+// 9. SEMANTICS — sat / realizability verdicts
 // ═════════════════════════════════════════════════════════════════════════════
 //
 // `sat` of a CTL* formula is `sat` of its LTL reduction, so it follows the

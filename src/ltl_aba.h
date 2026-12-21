@@ -170,7 +170,7 @@ std::vector<std::pair<tref, std::string>> extract_data_atoms(tref fm);
  *
  * Non-atom Boolean subformulas are kept.
  *
- * A CTL* node (A / E / semantic negation) with no sound propositional
+ * A CTL* node (A or E) with no sound propositional
  * encoding reaching the skeleton walk is a `result<T>` error; the caller
  * must check has_value() before using the skeleton.
  * @tparam node Tree node type.
@@ -465,12 +465,9 @@ result<ctl_star_reduction<node>> reduce_ctl_star_deciding(tref fm,
 
 /**
  * @brief Check if a formula contains CTL* path quantifiers (A or E).
- *
- * Also true for a `wff_semantic_neg` node, which the reduction handles
- * alongside A/E.
  * @tparam node Tree node type.
  * @param fm Formula to inspect.
- * @return `true` iff a `wff_A`, `wff_E` or `wff_semantic_neg` node occurs.
+ * @return `true` iff a `wff_A` or `wff_E` node occurs.
  */
 template <NodeType node>
 bool has_ctl_star_operators(tref fm);
@@ -538,7 +535,7 @@ result<tref> ltl_data_game_constants_condition(tref fm);
 /**
  * @brief Decide realizability of a formula that may contain CTL* operators.
  *
- * Reduces A / E / `-` with reduce_ctl_star_to_ltl first when present, then
+ * Reduces A / E with reduce_ctl_star_to_ltl first when present, then
  * runs is_ltl_aba_realizable on the result.
  * @tparam node Tree node type.
  * @param fm Formula to decide.
@@ -549,33 +546,14 @@ result<tref> ltl_data_game_constants_condition(tref fm);
 template <NodeType node>
 result<bool> is_ctl_star_realizable(tref fm, int_t start_time, bool output);
 
-// ── Semantic negation ─────────────────────────────────────────────────────────
-//
-// Semantic negation -φ means "φ is unrealizable by the system": a closed
-// statement about φ's own game, decided by φ's realizability verdict
-// (determinacy) before the CTL* translation runs. Under a temporal operator
-// or a path quantifier it reads as "φ, started fresh here, is unrealizable".
-// A `-φ` over a variable a data quantifier binds holds at the values of it
-// φ is unrealizable for: decided per value over a type of finitely many
-// values, and refused over others unless φ wins for every value or none.
-
-/**
- * @brief True iff the formula contains a `wff_semantic_neg` node.
- * @tparam node Tree node type.
- * @param fm Formula to inspect.
- * @return `true` iff a `wff_semantic_neg` node occurs anywhere in @p fm.
- */
-template <NodeType node>
-bool has_semantic_negation(tref fm);
-
 // ── Explain pipeline ─────────────────────────────────────────────────────────
 
 /**
  * @brief Print a human-readable trace of the LTL(ABA) translation pipeline.
  *
  * The value is true if realizable, false if unrealizable; an error means
- * the verdict is undecided (backend failure, timeout, or a CTL* / semantic
- * negation placement with no sound reduction) -- the caller must check
+ * the verdict is undecided (backend failure, timeout, or a CTL* placement
+ * with no sound reduction) -- the caller must check
  * has_value() and must not read an error as a decided false. A synthesis
  * round that ends before a verdict (a backend failure, or a refusal of the
  * solving path) still prints the head of the trace that it built: the

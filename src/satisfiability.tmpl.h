@@ -1840,8 +1840,7 @@ continuation_schedule_plan<node> plan_continuation_schedule(tref fm,
 			size_t{ tau::wff_release }, size_t{ tau::wff_weak_until },
 			size_t{ tau::wff_since }, size_t{ tau::wff_trigger },
 			size_t{ tau::wff_once }, size_t{ tau::wff_historically },
-			size_t{ tau::wff_A }, size_t{ tau::wff_E },
-			size_t{ tau::wff_semantic_neg } })
+			size_t{ tau::wff_A }, size_t{ tau::wff_E } })
 			if (is_child<node>(n, nt)) return true;
 		return false;
 	})) return p;
@@ -5782,7 +5781,7 @@ result<tref> simp_tau_unsat_valid(tref fm, const int_t start_time,
 			// path of a formula kept as written that has a temporal
 			// operator below a negation: the unrolling refuses it, and
 			// is_tau_formula_sat normalizes it first. And so is a path
-			// with an E, an A or a semantic negation, which the unrolling
+			// with an E or an A, which the unrolling
 			// would read as the always and sometimes statements inside
 			// it: E (sometimes x) is not sometimes x.
 			if (sat_has_ltl_operators<node>(clause)

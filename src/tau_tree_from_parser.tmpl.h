@@ -25,7 +25,7 @@ bool open_time_fragment(tref fm) {
 		return is_temporal_quantifier<node>(n) || tau::get(n).is(tau::ba_constant);
 	})) return false;
 	return !tau::get(fm).find_top(tau_lang::is<node>({
-		tau::wff_A, tau::wff_E, tau::wff_semantic_neg }));
+		tau::wff_A, tau::wff_E }));
 }
 
 /// The parse-tree wrappers for a formula, including operands of a disjunction.
@@ -266,8 +266,14 @@ result<tref> expand_enclosing_definitions(tref root, io_context<node>* ctx) {
 // programs on braces (program_set_type.h): -S is { {S} }', S1 &&& S2 is
 // { {S1} } & { {S2} } and S1 ||| S2 is { {S1} } | { {S2} }. A leaf is
 // written back as the source text of its constant and read as such a
-// constant is read; a stream typed where it is written in one leaf is typed
-// so in every leaf, as a constant is typed by itself.
+// constant is read, typed by itself. So that a stream has one type in the
+// whole specification, each stream in a leaf is written with the type the
+// whole expression read as one formula gives it (the conjunction of its
+// leaves, typed with the session's declared streams and definitions, when
+// @p infer): inferred in any leaf, or declared in the session or the
+// specification; a stream typed where it is written is typed so in every
+// leaf. A leaf that calls a definition reads the definitions of its
+// specification as its own, as the constant { defs. leaf } does.
 template <NodeType node>
 bool is_semantic_operator(tref n) {
 	using tau = tree<node>;
@@ -286,12 +292,18 @@ inline const std::string& semantic_operator_nested_message() {
 }
 
 template <NodeType node>
-result<tref> desugar_semantic_operators(tref root) {
+result<tref> desugar_semantic_operators(tref root, bool infer = false,
+	const subtree_map<node, size_t>* global_scope = nullptr,
+	const std::vector<htref>* definition_heads = nullptr,
+	bool use_defaults = true)
+{
 	using tau = tree<node>;
 	result<tref> r;
 	if (!root || !tau::get(root).find_top(is_semantic_operator<node>))
 		return r.with_value(root);
 	if constexpr (!pack_has_tau_ba_v<node>) {
+		(void)infer, (void)global_scope, (void)definition_heads,
+			(void)use_defaults;
 		return r.with_error(code::invalid_argument, "the semantic "
 			"operators -, &&& and ||| need the tau algebra");
 	} else {
@@ -303,6 +315,9 @@ result<tref> desugar_semantic_operators(tref root) {
 		// semantic operator with only commands, specifications and
 		// other semantic operators above it; the first nested one.
 		trefs tops;
+		// the specification each top is the main of, if any
+		std::map<tref, tref> spec_of;
+		tref spec = nullptr;
 		tref nested = nullptr;
 		auto keeps_top = [](const tau& t) {
 			return t.is(tau::wff) || t.is(tau::spec) || t.is(tau::main)
@@ -328,16 +343,42 @@ result<tref> desugar_semantic_operators(tref root) {
 				&& is_semantic_operator<node>(t.first()))
 			{
 				tops.push_back(n);
+				spec_of[n] = spec;
 				walk(t.first(), true, true);
 				return;
 			}
 			const bool k = top && keeps_top(t);
+			const tref outer = spec;
+			if (t.is(tau::spec)) spec = n;
 			for (tref c : t.children()) walk(c, k, inside);
+			spec = outer;
 		};
 		walk(root, true, false);
-		if (nested) return r.with_error(code::invalid_argument,
-			semantic_operator_nested_message(),
-			{{label::value, truncate_for_message(TAU_TO_STR(nested))}});
+		if (nested) {
+			// The grammar gives an unparenthesized argument of solve
+			// priority over an option, so `solve --min x = y` reads as
+			// `- - (m & i & n & x = y)`; beside a binary operator the
+			// negations sit on its first operand. Name the form that
+			// passes the option.
+			const auto& t = tau::get(nested);
+			auto under_solve = [&] {
+				for (tref s : tau::get(root).select_all(
+					is<node, tau::solve_cmd>))
+					if (tau::get(s).find_top([&](tref x) {
+						return x == nested; })) return true;
+				return false;
+			};
+			if (t.is(tau::wff_semantic_neg) && t.has_child()
+				&& tau::get(t.first()).child_is(tau::wff_semantic_neg)
+				&& under_solve())
+					return r.with_error(code::invalid_argument,
+						"solve read `--` as two semantic negations of "
+						"its formula; put the formula in parentheses to "
+						"pass an option: solve --min (x = y)");
+			return r.with_error(code::invalid_argument,
+				semantic_operator_nested_message(),
+				{{label::value, truncate_for_message(TAU_TO_STR(nested))}});
+		}
 		auto is_stream = [](const tau& t) {
 			return t.is(tau::variable) && t.has_child()
 				&& t.child_is(tau::io_var);
@@ -347,7 +388,69 @@ result<tref> desugar_semantic_operators(tref root) {
 				if (tau::get(c).is(tau::typed)) return c;
 			return nullptr;
 		};
+		using tt = typename tau::traverser;
 		use_hooks_guard<node> hooks_off(false);
+		// the leaves of the semantic expression under the wff @p w
+		std::function<void(tref, trefs&)> leaves_of =
+			[&](tref w, trefs& out) {
+			while (tau::get(w).is(tau::wff)
+				&& tau::get(w).children_size() == 1
+				&& tau::get(w).child_is(tau::wff))
+				w = tau::get(w).first();
+			const auto& t = tau::get(w);
+			if (t.is(tau::wff) && t.has_child()
+				&& is_semantic_operator<node>(t.first()))
+			{
+				for (tref c : tau::get(t.first()).children())
+					leaves_of(c, out);
+				return;
+			}
+			out.push_back(w);
+		};
+		// The type of each stream in the whole input with each semantic
+		// expression read as the conjunction of its leaves: the type the
+		// one formula gives it, from any leaf, from a declaration of the
+		// session or of the specification, as a specification is typed. A
+		// conflict is the type error of that formula. A leaf is read as a
+		// constant typed by itself, so these types are written into it.
+		// The tau type is the default of a stream in a constant, and the
+		// type of the sets of programs has no name to write.
+		std::map<std::string, size_t> inferred;
+		if (infer) {
+			subtree_map<node, tref> conjunctions;
+			for (tref top : tops) {
+				trefs ls;
+				leaves_of(top, ls);
+				tref c = ls.front();
+				for (size_t i = 1; i < ls.size(); ++i)
+					c = tau::get(tau::wff,
+						tau::get(tau::wff_and, c, ls[i]));
+				conjunctions[top] = c;
+			}
+			report rep;
+			auto typed = infer_ba_types<node>(
+				rewriter::replace<node>(root, conjunctions),
+				global_scope, definition_heads,
+				{ .use_defaults = use_defaults, .diagnostics = &rep });
+			if (!typed.first && rep.has_error()) {
+				r.append(std::move(rep));
+				return r;
+			}
+			std::set<std::string> twice;
+			if (typed.first) for (tref v : tau::get(typed.first).select_all(
+				[&](tref x) { return is_stream(tau::get(x)); }))
+			{
+				const size_t ty = tau::get(v).get_ba_type();
+				if (!ty || is_untyped<node>(ty) || is_tau_type<node>(ty)
+					|| is_program_set_type<node>(ty)) continue;
+				auto [it, fresh] = inferred.emplace(
+					get_var_name<node>(v), ty);
+				if (!fresh && it->second != ty) twice.insert(it->first);
+			}
+			// a name typed twice (the commands of a line typed apart)
+			// keeps the types written for it
+			for (const auto& name : twice) inferred.erase(name);
+		}
 		subtree_map<node, tref> changes;
 		for (tref top : tops) {
 			// the types written for the streams of this expression
@@ -363,15 +466,34 @@ result<tref> desugar_semantic_operators(tref root) {
 				{
 					const auto& t = tau::get(v);
 					if (typed_child(t)) continue;
-					auto it = types.find(get_var_name<node>(v));
-					if (it == types.end()) continue;
+					const std::string name = get_var_name<node>(v);
+					tref ty = nullptr;
+					if (auto in = inferred.find(name);
+						in != inferred.end())
+						ty = get_ba_type_tree<node>(in->second);
+					if (!ty) if (auto it = types.find(name);
+						it != types.end()) ty = it->second;
+					if (!ty) continue;
 					trefs ch = t.get_children();
-					ch.push_back(it->second);
+					ch.push_back(ty);
 					add[v] = tau::get(t.value, ch);
 				}
 				return add.empty() ? leaf
 					: rewriter::replace<node>(leaf, add);
 			};
+			// the definitions of the specification, as source text
+			std::string defs_text;
+			if (tref sp = spec_of[top]) if (tref ds = tt(sp)
+				| tau::definitions | tt::ref)
+				for (tref d : tau::get(ds).children()) {
+					if (!tau::get(d).is(tau::rec_relation)) continue;
+					std::string def = TAU_TO_STR(typed_leaf(d));
+					while (!def.empty() && std::isspace(
+						static_cast<unsigned char>(def.back())))
+						def.pop_back();
+					if (!def.ends_with('.')) def += '.';
+					defs_text += def + " ";
+				}
 			std::function<tref(tref)> build = [&](tref w) -> tref {
 				while (tau::get(w).is(tau::wff)
 					&& tau::get(w).children_size() == 1
@@ -390,8 +512,11 @@ result<tref> desugar_semantic_operators(tref root) {
 						return tau::get(tau::bf, tau::get(tau::bf_or,
 							build(o.child(0)), build(o.child(1))));
 				}
-				const std::string src = "{" + TAU_TO_STR(typed_leaf(w))
-					+ "}";
+				// a leaf that calls a definition reads those of its
+				// specification as its own, before its formula
+				const std::string src = "{" + (tau::get(w).find_top(
+					is<node, tau::ref>) ? defs_text : std::string())
+					+ TAU_TO_STR(typed_leaf(w)) + "}";
 				return tau::get(tau::bf, tau::get(tau::ba_constant,
 					tau::get(tau::source, src)));
 			};
@@ -631,7 +756,7 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			(nt == input_def ? io_ctx.outputs : io_ctx.inputs).erase(key);
 			(nt == input_def ? io_ctx.inputs : io_ctx.outputs)[key]
 				= stream_id;
-			io_ctx.declared.insert(get_var_name<node>(io_var));
+			if (!options.defer_declarations) io_ctx.declare(io_var);
 		};
 
 		tref x = nullptr; // result of node transformation
@@ -919,7 +1044,9 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		// -, &&& and ||| over specifications, as the sets of programs
 		// on braces they stand for, before the types are inferred
 		TAU_TRY(transformed,
-			desugar_semantic_operators<node>(transformed));
+			desugar_semantic_operators<node>(transformed,
+				options.infer_ba_types, options.global_scope,
+				options.definition_heads, options.use_default_types));
 
 		if (options.infer_ba_types) {
 			auto inferred = infer_ba_types<node>(transformed,

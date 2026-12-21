@@ -3734,11 +3734,11 @@ result<bool> api<node>::decide_valid(tref fm) {
 		}
 		// Validity of a CTL* formula quantifies over every computation tree,
 		// which no procedure here decides; is_tau_impl would read the opaque
-		// A / E / - nodes as "not valid".
+		// A / E nodes as "not valid".
 		if (has_ctl_star_operators<node>(fm)) {
 			return r.with_error(code::solver_error,
 				"UNKNOWN: validity of a formula with CTL* operators "
-				"(A / E / semantic negation) cannot be decided");
+				"(A / E) cannot be decided");
 		}
 		// Deciding a counterexample can register the temporary outputs
 		// used for its inputs. A later command is free to declare those

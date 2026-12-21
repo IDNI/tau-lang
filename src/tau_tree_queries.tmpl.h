@@ -77,8 +77,7 @@ bool is_temporal_quantifier(tref n) {
 		|| tree<node>::get(n).is(node::type::wff_since)
 		|| tree<node>::get(n).is(node::type::wff_trigger)
 		|| tree<node>::get(n).is(node::type::wff_A)
-		|| tree<node>::get(n).is(node::type::wff_E)
-		|| tree<node>::get(n).is(node::type::wff_semantic_neg);
+		|| tree<node>::get(n).is(node::type::wff_E);
 }
 
 /** @internal @copydoc is_child_temporal_quantifier @endinternal */
@@ -230,25 +229,23 @@ bool moves_witness_out_of_context(tref var, tref term, tref scope) {
 	using tau = tree<node>;
 	// The operators by how far from the place of the quantifier they read
 	// their operand: 1 at other steps of the path (G, F, U, R, W, S, T),
-	// 2 on other paths (A, E), 3 in another game (the semantic negation).
+	// 2 on other paths (A, E).
 	// A predicate call counts as a temporal operator: its body is not in
 	// the scope (a known one is expanded before these passes), and a later
 	// definition may put var under one: with `k(y) := G(o1[t] = y)`,
 	// `k(x)` reads x at every step from the current one on. A function
 	// call does not: a function body is a term, read at the step of the
-	// call. (A later predicate body could also hold `A`, `E` or `-` of the
-	// CTL* fragment; that is not covered here.)
+	// call. (A later predicate body could also hold `A` or `E` of the CTL*
+	// fragment; that is not covered here.)
 	auto reads_at = [](tref n) {
 		const tau& t = tau::get(n);
-		if (t.is(tau::wff_semantic_neg)) return 3;
 		if (t.is(tau::wff_A) || t.is(tau::wff_E)) return 2;
 		if (t.is(tau::wff_ref)) return 1;
 		return is_temporal_quantifier<node>(n) ? 1 : 0;
 	};
 	// The first of these the term must stay out of, by what it holds: a
 	// read at a relative time or a reference 1, a read at a fixed step 2,
-	// and 3 otherwise,
-	// since no term goes under a semantic negation.
+	// and 3 otherwise: no operator.
 	int barrier = 3;
 	auto census = [&barrier](tref n) {
 		const tau& t = tau::get(n);

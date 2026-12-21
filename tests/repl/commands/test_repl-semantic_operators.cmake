@@ -134,6 +134,49 @@ add_repl_test(semantic_operators-de_morgan
 	"valid (-(G(o1[t]:sbf = i1[t]:sbf) &&& F(o1[t] = 1)) &&& (-(G(o1[t] = i1[t])) ||| -(F(o1[t] = 1)))) ||| (-(-(G(o1[t] = i1[t]) &&& F(o1[t] = 1))) &&& -(-(G(o1[t] = i1[t])) ||| -(F(o1[t] = 1))))"
 	": T" NO_TRACE REQUIRES ltlsynt sbf)
 
+# A stream has one type in the whole expression, the type it has when the
+# expression is read as one formula (the conjunction of its leaves): a type
+# inferred in one leaf, or declared in the session, types the stream in
+# every leaf, though each leaf is a constant typed by itself. o3 is bv[8]
+# in both leaves, so no program keeps it at 5 and at 0.
+add_repl_test(semantic_operators-inferred_type_in_every_leaf
+	"sat always o3[t] = {5}:bv[8] &&& always o3[t] = 0" ": F"
+	FAIL_REGEX ": T|Incompatible type information|Error" NO_TRACE
+	REQUIRES ltlsynt bv)
+add_repl_test(semantic_operators-inferred_type_in_every_leaf_realizable
+	"realizable always o3[t] = {5}:bv[8] &&& always o3[t] = 0" "%1: F\n"
+	FAIL_REGEX ": T|Incompatible type information|Error" NO_TRACE
+	REQUIRES ltlsynt bv)
+# and a run plays one stream o3, of that type
+add_repl_test(semantic_operators-inferred_type_runs_one_stream
+	"run 1 step always o3[t] = {5}:bv[8] &&& always o3[t] != 0"
+	"o3\\[0\\] := 5"
+	FAIL_REGEX "o3\\[0\\] := [^5]|o3\\[0\\] := 5.*o3\\[0\\] := |Incompatible type information|Error"
+	NO_TRACE REQUIRES ltlsynt bv)
+add_multiline_repl_test(semantic_operators-declared_type_in_every_leaf
+	"%[0-9]+: T"
+	"o2 : bv[8] := out console"
+	"realizable always o2[t] = {5}:bv[8] &&& always o2[t] != 0"
+	FAIL_REGEX ": F|Incompatible type information|Error" NO_TRACE
+	REQUIRES ltlsynt bv)
+# Two types for one stream are the type error of the one formula
+add_repl_test(semantic_operators-two_types_of_one_stream
+	"realizable always o3[t] = {5}:bv[8] &&& always o3[t] = {1}:sbf"
+	"Incompatible type information in o3"
+	FAIL_REGEX "%[0-9]+: [TF]" REQUIRES bv sbf)
+
+# A leaf calls the definitions of its specification, which it reads as its
+# own, and those of the session
+sem_verdict(leaf_calls_a_definition_of_its_specification
+	"f(x:sbf) := x = 1. always f(o1[t]:sbf) &&& always o1[t] = 0" F)
+sem_verdict(leaf_calls_a_definition_of_its_specification_nonempty
+	"f(x:sbf) := x = 1. always f(o1[t]:sbf) &&& -(always o1[t] = 0)" T)
+add_multiline_repl_test(semantic_operators-leaf_calls_a_session_definition
+	"%[0-9]+: F"
+	"g(x:sbf) := x = 1"
+	"realizable always g(o1[t]:sbf) &&& always o1[t] = 0"
+	FAIL_REGEX ": T|must be closed|Error" NO_TRACE REQUIRES ltlsynt sbf)
+
 # Nesting is refused: a semantic operator under a syntactic one
 sem_refused(under_and "realizable (-(G(o1[t]:sbf = i1[t]:sbf))) && G(o1[t] = 0)")
 sem_refused(under_or "realizable (-(G(o1[t]:sbf = 0))) || G(o1[t] = 1)")

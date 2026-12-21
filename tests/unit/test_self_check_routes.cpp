@@ -3,8 +3,8 @@
 // Every answer T to realizability is checked on a run of the program `run`
 // makes of the specification (--ltl-self-check-steps), whichever procedure
 // gave it. Before, only the LTL route of `realizable` ran the check: the
-// whole-query solver, the safety fixpoints, CTL*, `sat`, the folding of a
-// semantic negation and the sat fallback of an input-free formula answered
+// whole-query solver, the safety fixpoints, CTL*, `sat`, the answer to
+// a semantic negation and the sat fallback of an input-free formula answered
 // T with no run.
 
 #include "test_init.h"

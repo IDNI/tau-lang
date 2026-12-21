@@ -60,15 +60,13 @@ value_reach reach_of_value(tref fm,
 enum class reads_elsewhere {
 	nowhere, ///< not an operator that reads elsewhere
 	steps,   ///< at other steps of the path: G, F, U, R, W, S, T
-	paths,   ///< on other paths from the current state: A, E
-	games    ///< in another game: the semantic negation
+	paths    ///< on other paths from the current state: A, E
 };
 
 template <NodeType node>
 reads_elsewhere reads_elsewhere_of(tref n) {
 	using tau = tree<node>;
 	const tau& t = tau::get(n);
-	if (t.is(tau::wff_semantic_neg)) return reads_elsewhere::games;
 	if (t.is(tau::wff_A) || t.is(tau::wff_E)) return reads_elsewhere::paths;
 	return is_temporal_quantifier<node>(n) ? reads_elsewhere::steps
 		: reads_elsewhere::nowhere;
@@ -80,7 +78,7 @@ reads_elsewhere furthest_reader(tref fm) {
 	reads_elsewhere furthest = reads_elsewhere::nowhere;
 	auto scan = [&furthest](tref n) {
 		furthest = std::max(furthest, reads_elsewhere_of<node>(n));
-		return furthest != reads_elsewhere::games;
+		return furthest != reads_elsewhere::paths;
 	};
 	pre_order<node>(fm).search_unique(scan);
 	return furthest;
@@ -128,31 +126,25 @@ tref replace_at_current_step(tref fm, const subtree_map<node, tref>& changes) {
 	auto on_this_path = [](tref n) {
 		return impl::reads_elsewhere_of<node>(n) < reads_elsewhere::paths;
 	};
-	auto in_this_game = [](tref n) {
-		return impl::reads_elsewhere_of<node>(n) < reads_elsewhere::games;
-	};
 	// Every key outside the temporal operators. The wider passes below
 	// cover that part for the keys they take.
 	if (path_keys.size() + rigid_keys.size() != changes.size())
 		fm = rewriter::replace_if<node>(fm, changes, at_this_step);
 	if (furthest == reads_elsewhere::steps) {
-		// One path and one game: what holds at every step of the path
+		// One path: what holds at every step of the path
 		// holds below every operator.
 		path_keys.insert(rigid_keys.begin(), rigid_keys.end());
 		return path_keys.empty() ? fm
 			: rewriter::replace<node>(fm, path_keys);
 	}
 	// Below the temporal operators of this path, but not below a path
-	// quantifier, where another path has its own stream values, nor below
-	// a semantic negation.
+	// quantifier, where another path has its own stream values.
 	if (!path_keys.empty())
 		fm = rewriter::replace_if<node>(fm, path_keys, on_this_path);
 	// What reads no stream also below the path quantifiers: a variable and
-	// an uninterpreted constant have one value on every path. Not below a
-	// semantic negation: its operand is decided as its own game, which
-	// chooses them anew.
+	// an uninterpreted constant have one value on every path.
 	if (!rigid_keys.empty())
-		fm = rewriter::replace_if<node>(fm, rigid_keys, in_this_game);
+		fm = rewriter::replace<node>(fm, rigid_keys);
 	return fm;
 }
 
@@ -167,9 +159,6 @@ tref replace_at_current_step(tref fm, tref what, tref with) {
 	};
 	auto on_this_path = [](tref n) {
 		return impl::reads_elsewhere_of<node>(n) < reads_elsewhere::paths;
-	};
-	auto in_this_game = [](tref n) {
-		return impl::reads_elsewhere_of<node>(n) < reads_elsewhere::games;
 	};
 	// Whether fm holds an operator that reads further away than `within`
 	// allows.
@@ -187,8 +176,7 @@ tref replace_at_current_step(tref fm, tref what, tref with) {
 		if (!leaves(on_this_path)) break;
 		return rewriter::replace_if<node>(fm, what, with, on_this_path);
 	case value_reach::every_path:
-		if (!leaves(in_this_game)) break;
-		return rewriter::replace_if<node>(fm, what, with, in_this_game);
+		break;
 	}
 	return rewriter::replace<node>(fm, what, with);
 }

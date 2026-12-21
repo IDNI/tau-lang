@@ -630,6 +630,11 @@ result<void> io_context<node>::update_types(
 }
 
 template <NodeType node>
+bool io_context<node>::declare(tref var) {
+	return declared.insert(get_var_name<node>(var)).second;
+}
+
+template <NodeType node>
 tref io_context<node>::add_input_console(const std::string& name, size_t type_id) {
 	tref var = build_canonized_io_var<node>(name);
 	htref hvar = tree<node>::geth(var);

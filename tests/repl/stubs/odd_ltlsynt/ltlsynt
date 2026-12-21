@@ -19,6 +19,8 @@
 #   acd_fails  for `--print-game-hoa --algo=acd`, no game (exit 2, as when
 #              a construction needs too many acceptance sets)
 #   game_fails  the same for every `--print-game-hoa`
+#   strategy_fails  for a strategy (no `--print-game-hoa`, no `--aiger`),
+#              no answer (exit 2); a game is the real ltlsynt's
 #   buchi_strategy_default  for a strategy asked without `--algo=` over one
 #                       output, REALIZABLE with a machine that may keep the
 #                       output false for ever and whose acceptance condition
@@ -54,6 +56,10 @@ for a in "$@"; do
 	esac
 done
 if [ $game = no ] && [ $aiger = no ]; then
+	if [ "$TAU_STUB_LTLSYNT" = strategy_fails ]; then
+		echo "ltlsynt: std::bad_alloc" >&2
+		exit 2
+	fi
 	wrong=no
 	case "$TAU_STUB_LTLSYNT" in
 		wrong_strategy_default) [ $algo = no ] && wrong=yes ;;

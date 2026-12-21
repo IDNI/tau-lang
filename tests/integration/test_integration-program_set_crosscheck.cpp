@@ -311,6 +311,10 @@ struct type_game {
 			return "!(" + parts.at(0) + " <-> " + parts.at(1) + ")";
 		if (c.is(tau::wff_always)) return "G(" + parts.at(0) + ")";
 		if (c.is(tau::wff_sometimes)) return "F(" + parts.at(0) + ")";
+		// the always part of a complemented literal, kept as a clause of
+		// its own (program_set_detail::always_as_own_clause): `φ W F`
+		if (c.is(tau::wff_weak_until))
+			return "(" + parts.at(0) + " W " + parts.at(1) + ")";
 		if (c.is(tau::wff_t)) return "1";
 		if (c.is(tau::wff_f)) return "0";
 		if (c.is(tau::bf_eq) || c.is(tau::bf_neq))

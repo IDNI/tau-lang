@@ -21,12 +21,6 @@
  *   state. They share what the state has read, and differ in every stream
  *   value after it, one at a fixed step included: before step 1,
  *   `i1[1] = 0` on this path says nothing about `i1[1]` on another one.
- * - A semantic negation (`-`) reads it in its own game, started fresh:
- *   `- φ` says that φ is unrealizable, the same statement wherever it sits.
- *   No stream value of the formula around it is a value of that game, and
- *   neither is the value of a free variable or of an uninterpreted constant,
- *   which the game chooses anew: `x = 0 && -(x != 0)` is `F`, since
- *   `x != 0` is realizable.
  */
 
 #ifndef __IDNI__TAU__REPLACE_AT_CURRENT_STEP_H__
@@ -92,7 +86,6 @@ bool reads_current_step(tref fm);
  *   `T`): the keys that do not `reads_current_step`.
  * - Below a path quantifier (`A`, `E`): the keys that read no stream, since a
  *   variable and an uninterpreted constant have one value on every path.
- * - Below a semantic negation (`-`): no key.
  *
  * When @p fm holds none of these operators this is `rewriter::replace`.
  * @tparam node Tree node type.

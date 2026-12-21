@@ -484,7 +484,7 @@ tref unnest_nested_always(tref fm);
 
 /**
  * @brief True when @p n is a temporal operator other than the past ones
- * (S, T): G, F, U, R, W, or a path quantifier / semantic negation.
+ * (S, T): G, F, U, R, W, or a path quantifier.
  */
 template <NodeType node>
 bool is_future_temporal_quantifier(tref n);
@@ -550,8 +550,8 @@ result<tref> shift_forward_references(tref fm);
  * takes: rewritten so that the start the engine gives each clause does not
  * matter, or an error when the rule is not decided for it. Run after
  * scope_bare_clauses and before any shift. A null value for a formula that
- * keeps the old start: one with A, E or a semantic negation `-`, also in
- * the body of a definition it calls. @p fm is returned as is when there is
+ * keeps the old start: one with A or E, also in the body of a definition
+ * it calls. @p fm is returned as is when there is
  * nothing to rewrite.
  */
 template <NodeType node>

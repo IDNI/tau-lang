@@ -111,13 +111,12 @@ add_repl_test(quantifier_under_temporal-control_fixed_step_witness
 	"%1: always always o2\\[t\\]:bv\\[8\\] = o1\\[0\\]:bv\\[8\\]" NO_TRACE)
 
 #
-# A path quantifier (`A`, `E`) and a semantic negation (`-`). A witness that
+# A path quantifier (`A`, `E`). A witness that
 # reads streams at fixed steps only (`i1[1]`) has one value at every step of
 # a path, so it goes under `G` and `F` (the control above). `A` and `E` read
 # their operand on the other paths from the current state, where the stream
-# has other values at every step the state has not reached, and the operand
-# of `-` is its own game. So a witness that reads any stream stays out of
-# `A` and `E`, and no witness goes under `-`. The cases enter the CTL*
+# has other values at every step the state has not reached. So a witness
+# that reads any stream stays out of `A` and `E`. The cases enter the CTL*
 # fragment first.
 #
 

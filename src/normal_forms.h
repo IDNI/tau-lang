@@ -94,7 +94,7 @@ auto lex_var_comp = [](tref x, tref y) {
  * comparisons `bf_lt` and `bf_lteq`, `wff_ref`, `wff_ex`, `wff_all`,
  * `constraint`, or one of the temporal and CTL* scopes (`wff_sometimes`,
  * `wff_always`, `wff_until`, `wff_release`, `wff_weak_until`, `wff_since`,
- * `wff_trigger`, `wff_A`, `wff_E`, `wff_semantic_neg`).
+ * `wff_trigger`, `wff_A`, `wff_E`).
  *
  * The classification has to cover *every* atom kind that can reach `reduce`,
  * not just the ones it can reason about. An atom missing from this set matches
@@ -140,8 +140,7 @@ inline auto is_wff_bdd_var = [](tref n) {
 		|| t.child_is(tau::wff_since)
 		|| t.child_is(tau::wff_trigger)
 		|| t.child_is(tau::wff_A)
-		|| t.child_is(tau::wff_E)
-		|| t.child_is(tau::wff_semantic_neg);
+		|| t.child_is(tau::wff_E);
 };
 
 /**

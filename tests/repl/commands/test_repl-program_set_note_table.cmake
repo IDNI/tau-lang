@@ -116,3 +116,60 @@ add_multiline_repl_test(program_set_note-P1_run_plays_six_steps
 	"o1\\[0\\] := .*o1\\[1\\] := .*o1\\[2\\] := .*o1\\[3\\] := .*o1\\[4\\] := .*o1\\[5\\] := "
 	STDIN "run 6 steps { { G F(o1[t]:sbf = 1) }:tau }.\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|unrealizable|not executable|o1\\[6\\]" REQUIRES ltlsynt sbf)
+
+# The table again in the semantic operators, the note's own spelling: -S is
+# the complement of S, S1 &&& S2 the intersection, S1 ||| S2 the union
+# (README "Program-level combination of specifications"). Each row has the
+# verdict of its brace spelling above; G1 and P1 hold no operator.
+set(_reads_i1_sem "(always (i1[t]:sbf = 0 -> o2[t]:sbf = 0))")
+
+# sem_verdict(<name> <expression> <T|F>)
+function(sem_verdict name expr verdict)
+	add_repl_test(program_set_note-${name} "realizable ${expr}"
+		"%1: ${verdict}\n" NO_TRACE REQUIRES ltlsynt sbf)
+endfunction()
+
+sem_verdict(T1_complement_of_copier_semantic
+	"-(G(${_y} = ${_x}))" T)
+sem_verdict(T2_set_and_its_complement_semantic
+	"(G(${_y} = ${_x})) &&& -(G(${_y} = ${_x}))" F)
+sem_verdict(T3_copier_outside_eventually_one_semantic
+	"(G(${_y} = ${_x})) &&& -(F(${_y} = 1))" T)
+sem_verdict(T4_copier_entails_the_implication_semantic
+	"(G(${_y} = ${_x})) &&& -(G(${_x} = 1 -> ${_y} = 1))" F)
+sem_verdict(T5_union_cannot_fit_both_inputs_semantic
+	"((${_y0} = 1) ||| (${_y0} = 0)) &&& (${_x0} = 1 <-> ${_y0} = 1)" F)
+sem_verdict(T6_complement_of_an_input_test_semantic
+	"-(${_x0} = 1)" T)
+sem_verdict(T7_complement_of_a_tautology_semantic
+	"-(${_y0} = ${_y0})" F)
+sem_verdict(T7_complement_of_a_tautology_reading_i1_semantic
+	"-(${_y0} = ${_y0}) &&& ${_reads_i1_sem}" F)
+sem_verdict(T8_distinct_values_of_one_type_semantic
+	"-((${_x0} != 0 && ${_x0} != 1) -> ${_y0} != ${_x0}) &&& -((${_x0} != 0 && ${_x0} != 1) -> ${_y0} != ${_x0}')" T)
+sem_verdict(T9_first_output_varies_with_first_input_reading_i1_semantic
+	"-(${_y0} = 1) &&& -(${_y0} != 1) &&& ${_reads_i1_sem}" T)
+sem_verdict(T10_zero_input_cannot_have_two_outputs_semantic
+	"-((G(${_x} = 0)) -> (always ${_y0} != 1)) &&& -((G(${_x} = 0)) -> (always ${_y0} = 1))" F)
+sem_verdict(T10_first_failure_alone_semantic
+	"-((G(${_x} = 0)) -> (always ${_y0} != 1))" T)
+sem_verdict(T10_second_failure_alone_semantic
+	"-((G(${_x} = 0)) -> (always ${_y0} = 1))" T)
+sem_verdict(T11_eventually_but_not_recurring_semantic
+	"(F(${_y} = 1)) &&& -(G F(${_y} = 1))" T)
+sem_verdict(T12_respond_to_nonzero_inputs_semantic
+	"(G(${_x} != 0 -> F(${_y} = 1))) &&& -(F(${_y} = 1))" T)
+sem_verdict(T13_recurring_entails_eventually_semantic
+	"(G F(${_y} = 1)) &&& -(F(${_y} = 1))" F)
+sem_verdict(T15_complement_of_everything_semantic
+	"-((${_y0} = 1) ||| -(${_y0} = 1))" F)
+sem_verdict(T15_complement_of_everything_reading_i1_semantic
+	"-((${_y0} = 1) ||| -(${_y0} = 1)) &&& ${_reads_i1_sem}" F)
+sem_verdict(T16_constant_one_is_no_copier_semantic
+	"(G(${_x} = 1 -> ${_y} = 1)) &&& -(G(${_y} = ${_x}))" T)
+sem_verdict(T17_first_input_need_not_be_one_semantic
+	"(${_x0} = 1 <-> ${_y0} = 1) &&& -(${_y0} = 1)" T)
+sem_verdict(H1_union_with_unselected_empty_set_semantic
+	"(${_y0} = 1) ||| -(${_y0} = ${_y0})" T)
+sem_verdict(H1_union_with_unselected_empty_set_reading_i1_semantic
+	"((${_y0} = 1) ||| -(${_y0} = ${_y0})) &&& ${_reads_i1_sem}" T)

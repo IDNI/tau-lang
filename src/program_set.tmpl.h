@@ -524,20 +524,36 @@ result<tref> prepare_literal(tref spec) {
 }
 
 // The input streams of @p fm, name and type id, appended to @p inputs in
-// the order they are first met.
+// the order they are first met. A stream has one type in a specification:
+// an input met again with another type is a type error, not a second
+// stream of the same name nor the first type kept for both.
 template <NodeType node>
-void collect_inputs(tref fm,
+result<void> collect_inputs(tref fm,
 	std::vector<std::pair<std::string, size_t>>& inputs)
 {
 	using tau = tree<node>;
+	result<void> r;
 	for (tref v : tau::get(fm).select_all(is_child<node, tau::io_var>)) {
 		tref iov = tau::trim(v);
 		if (io_var_direction<node>(iov) != 1) continue;
 		std::string name = get_var_name<node>(iov);
-		if (std::ranges::none_of(inputs, [&](const auto& p) {
-			return p.first == name; }))
-			inputs.emplace_back(name, tau::get(v).get_ba_type());
+		const size_t type = tau::get(v).get_ba_type();
+		auto met = std::ranges::find_if(inputs, [&](const auto& p) {
+			return p.first == name; });
+		if (met == inputs.end()) {
+			inputs.emplace_back(name, type);
+			continue;
+		}
+		if (!type || !met->second || type == met->second) continue;
+		auto type_name = [](size_t t) {
+			auto n = get_ba_type_name<node>(t);
+			return n.has_value() ? n.value() : std::string("?");
+		};
+		return r.with_error(code::type_error, "Incompatible type "
+			"information in " + name + ", expected "
+			+ type_name(met->second) + ", found " + type_name(type));
 	}
+	return r;
 }
 
 // Whether @p n is an uninterpreted constant as a literal holds it: a `bf`
@@ -612,15 +628,13 @@ tref always_part_body(tref clause) {
 
 // Whether the body @p body of an `always` can be read at the previous steps
 // (delay_part): a time translation moves every operator in a body alike,
-// where a path quantifier or a semantic negation is read on the paths of
-// its own step, so a body with one is left as written.
+// where a path quantifier is read on the paths of its own step, so a body with one is left as written.
 template <NodeType node>
 bool is_delayable_temporal_body(tref body) {
 	using tau = tree<node>;
 	return !tau::get(body).find_top([](tref n) {
 		const auto& t = tau::get(n);
-		return t.is(tau::wff_A) || t.is(tau::wff_E)
-			|| t.is(tau::wff_semantic_neg); });
+		return t.is(tau::wff_A) || t.is(tau::wff_E); });
 }
 
 // Whether @p clause is an `always` (a parenthesis around it read through),
@@ -1313,12 +1327,17 @@ result<void> refuse_complemented_ctl_star(const program_set_expr<node>& e) {
 // Appends to @p inputs the input streams the literals of @p e read, each
 // once, in the order they are first met.
 template <NodeType node>
-void collect_literal_inputs(const program_set_expr<node>& e,
+result<void> collect_literal_inputs(const program_set_expr<node>& e,
 	std::vector<std::pair<std::string, size_t>>& inputs)
 {
-	if (e.op == program_set_expr<node>::kind::literal)
-		collect_inputs<node>(e.spec, inputs);
-	for (const auto& a : e.args) collect_literal_inputs<node>(a, inputs);
+	result<void> r;
+	if (e.op == program_set_expr<node>::kind::literal) {
+		TAU_TRY_VOID(collect_inputs<node>(e.spec, inputs));
+	}
+	for (const auto& a : e.args) {
+		TAU_TRY_VOID(collect_literal_inputs<node>(a, inputs));
+	}
+	return r;
 }
 
 // The deepest start of an always part among the positive literals of the
@@ -1452,7 +1471,8 @@ result<program_set_compiled<node>> compile_program_set(
 	collect(collect, prepared);
 	bool_carrier_scope<node> carrier(literal_specs);
 	program_set_compiled<node> out;
-	program_set_detail::collect_literal_inputs<node>(prepared, out.inputs);
+	TAU_TRY_VOID(program_set_detail::collect_literal_inputs<node>(
+		prepared, out.inputs));
 	for (const auto& x : inputs)
 		if (std::ranges::none_of(out.inputs, [&](const auto& p) {
 			return p.first == x.first; }))

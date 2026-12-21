@@ -206,8 +206,8 @@ bool realizability_has_game_operators(tref fm) {
 // Under `ltl-propositions atoms` a proposition of the skeleton stands for one
 // comparison over a stream. Under `subformulas` it stands for a data
 // subformula: a largest subformula that reads a stream and holds no node the
-// skeleton keeps (a temporal operator, a path quantifier, a semantic
-// negation, a time constraint). The Boolean structure inside it is decided
+// skeleton keeps (a temporal operator, a path quantifier, a time
+// constraint). The Boolean structure inside it is decided
 // on the data, never by ltlsynt. Inside a temporal operator, the data
 // operands of a conjunction or a disjunction join one subformula; outside
 // every temporal operator they stay apart, because each top-level clause
@@ -309,7 +309,6 @@ static bool is_closed_quantified_proposition(tref n) {
 	if (t.find_top([](tref m) {
 		const auto& x = tau::get(m);
 		return is_skeleton_operator<node>(m) || x.child_is(tau::wff_ref)
-			|| x.child_is(tau::wff_semantic_neg)
 			|| x.child_is(tau::wff_A) || x.child_is(tau::wff_E);
 	})) return false;
 	std::optional<size_t> tid, algebra;
@@ -1915,11 +1914,10 @@ static result<std::string> skeleton_wff_with_testers(
 		return r.with_value(time_constraint_skeleton<node>(t.first(), nullptr));
 	case tau::wff_A:
 	case tau::wff_E:
-	case tau::wff_semantic_neg:
-		// A, E or - that survived the CTL* reduction has no propositional
+		// A or E that survived the CTL* reduction has no propositional
 		// encoding; refuse instead of reading it as the constant "1".
 		return r.with_error(code::solver_error,
-		    "CTL* node (A / E / semantic negation) survived the CTL* "
+		    "CTL* node (A / E) survived the CTL* "
 		    "reduction and reached the propositional skeleton; it has no "
 		    "sound propositional encoding");
 	default: {

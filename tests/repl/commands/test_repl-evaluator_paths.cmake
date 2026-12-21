@@ -429,11 +429,14 @@ add_raw_repl_test(evaluator_paths-gen_charvar_false
 	"d=$(mktemp -d) && printf 'always (ex abc (abc = i1[t]:sbf && o1[t]:sbf = abc)).\\n' > \"$d/s.tau\" && ${TAU_RUN} --charvar false gen \"$d/s.tau\"; echo exit=$?; rm -rf \"$d\""
 	"exit=0" REQUIRES hostfs subprocess)
 # The generated program replays what it was generated under, and only that.
+# An option the environment sets is one it was generated under: the suite
+# sets TAU_LTL_SELF_CHECK_STEPS for every test, so the case without options
+# runs without it.
 add_raw_repl_test(evaluator_paths-gen_replays_options
 	"d=$(mktemp -d) && printf 'G(o1[t]:bv[8] = i1[t]:bv[8]).\\n' > \"$d/s.tau\" && ${TAU_RUN} --bv-widening true --charvar false gen \"$d/s.tau\" -o \"$d/out\" > /dev/null && grep -E 'set_text|set_charvar' \"$d/out/main.cpp\"; rm -rf \"$d\""
 	"set_text\\(\"bv-widening\", \"true\"\\).*set_charvar\\(false\\)" NO_FAIL_REGEX REQUIRES hostfs bv subprocess)
 add_raw_repl_test(evaluator_paths-gen_replays_no_default_option
-	"d=$(mktemp -d) && printf 'G(o1[t]:bv[8] = i1[t]:bv[8]).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/out\" > /dev/null; grep -c -E 'set_text|set_charvar' \"$d/out/main.cpp\"; rm -rf \"$d\"; echo end"
+	"d=$(mktemp -d) && printf 'G(o1[t]:bv[8] = i1[t]:bv[8]).\\n' > \"$d/s.tau\" && env -u TAU_LTL_SELF_CHECK_STEPS ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/out\" > /dev/null; grep -c -E 'set_text|set_charvar' \"$d/out/main.cpp\"; rm -rf \"$d\"; echo end"
 	"^0\nend" NO_FAIL_REGEX REQUIRES hostfs bv subprocess)
 
 # --json is gone with print_json

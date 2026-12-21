@@ -242,15 +242,6 @@ tref build_wff_E(tref l) {
 	return tau::get(tau::wff, tau::get(tau::wff_E, l));
 }
 
-// semantic negation: strategy-level negation (no winning strategy for phi)
-template <NodeType node>
-tref build_wff_semantic_neg(tref l) {
-	DBG(assert(l != nullptr);)
-	using tau = tree<node>;
-	DBG(assert(tau::get(l).is(tau::wff));)
-	return tau::get(tau::wff, tau::get(tau::wff_semantic_neg, l));
-}
-
 // LTL(ABA) operators: U (until), R (release), W (weak until), S, T
 // (F/finally is wff_sometimes -- build_wff_sometimes above.)
 template <NodeType node>
@@ -1304,11 +1295,6 @@ tref tree<node>::build_wff_A(tref l) {
 template <NodeType node>
 tref tree<node>::build_wff_E(tref l) {
 	return tau_lang::build_wff_E<node>(l);
-}
-
-template <NodeType node>
-tref tree<node>::build_wff_semantic_neg(tref l) {
-	return tau_lang::build_wff_semantic_neg<node>(l);
 }
 
 template <NodeType node>

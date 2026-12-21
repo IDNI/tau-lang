@@ -676,9 +676,8 @@ bool temporal_layer_left_as_written(tref fm) {
 	// Full LTL / CTL* operators manage their own temporal scope; do not
 	// wrap them in wff_always — pass through unchanged. wff_sometimes is
 	// NOT here: like wff_always, it is decided by the safety pipeline and
-	// goes through the always/sometimes machinery. A/E and
-	// wff_semantic_neg belong here too (kept in sync with
-	// is_temporal_quantifier) — without them a formula whose only
+	// goes through the always/sometimes machinery. A/E belong here too
+	// (kept in sync with is_temporal_quantifier) — without them a formula whose only
 	// branching-time ops are A/E would fall into the always/sometimes
 	// machinery, where those atoms are not BDD vars and get dropped.
 	auto is_ltl_op_node = [](tref n) {
@@ -688,8 +687,7 @@ bool temporal_layer_left_as_written(tref fm) {
 		return nt == tau::wff_until
 		    || nt == tau::wff_release || nt == tau::wff_weak_until
 		    || nt == tau::wff_since || nt == tau::wff_trigger
-		    || nt == tau::wff_A || nt == tau::wff_E
-		    || nt == tau::wff_semantic_neg;
+		    || nt == tau::wff_A || nt == tau::wff_E;
 	};
 	if (tau::get(fm).find_top(is_ltl_op_node)) return true;
 	// An always or sometimes with a temporal operator in its body is full

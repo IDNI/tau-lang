@@ -450,30 +450,52 @@ struct ltl_abstraction {
 	ltl_aba_solution<node> built;
 	// the verdict of that call, once made: the strategy, or nullopt
 	std::optional<std::optional<ltl_aba_solution<node>>> solved;
+	// the report of a call made at once for an output asked of it
+	// (ltlsynt_outputs_asked) that gave no verdict: the error of the
+	// verdict where a caller needs it (synthesize_abstraction), so the data
+	// game, which decides without it, is still played, and the call is not
+	// made again
+	std::optional<report> failed;
 	// what the data game and abstraction_is_exact read
 	const ltl_aba_solution<node>& shape() const {
 		return solved && *solved ? **solved : built;
 	}
 };
 
-// The abstraction of @p fm, its ltlsynt call made only when an output of
-// that call is asked for (ltlsynt_outputs_asked).
+template <NodeType node>
+static result<void> synthesize_abstraction(ltl_abstraction<node>& a);
+
+// The abstraction of @p fm, its ltlsynt call made at once only when an
+// output of that call is asked for (ltlsynt_outputs_asked). A call made
+// at once that gives no verdict fails the callers that need its verdict
+// (ltl_abstraction::failed), not this one: the data game still decides.
 template <NodeType node>
 static result<ltl_abstraction<node>> abstract_ltl_aba(tref fm) {
 	result<ltl_abstraction<node>> r;
 	ltl_abstraction<node> a;
 	bool deferred = false;
-	TAU_TRY(auto solved, solve_ltl_aba<node>(fm, &a.built,
-		ltlsynt_outputs_asked() ? nullptr : &deferred));
+	TAU_TRY(auto solved, solve_ltl_aba<node>(fm, &a.built, &deferred));
 	if (!deferred) a.solved = std::move(solved);
+	else if (ltlsynt_outputs_asked()) {
+		auto made = synthesize_abstraction<node>(a);
+		// the notes of a call that gave a verdict (a strategy kept above
+		// ltl-strategy-max-states) are the decision's
+		if (made.has_value()) (void) r.merge_ok(std::move(made));
+		else a.failed = std::move(made).report();
+	}
 	return r.with_value(std::move(a));
 }
 
-// Makes the ltlsynt call of @p a, when it is not made yet.
+// Makes the ltlsynt call of @p a, when it is not made yet; the error of a
+// call made at once that failed (ltl_abstraction::failed) once more.
 template <NodeType node>
 static result<void> synthesize_abstraction(ltl_abstraction<node>& a) {
 	result<void> r;
 	if (a.solved) return r.with_value();
+	if (a.failed) {
+		r.append(report(*a.failed));
+		return r;
+	}
 	TAU_TRY(auto solved, synthesize_ltl_aba<node>(a.built, &a.built));
 	a.solved = std::move(solved);
 	return r.with_value();
@@ -965,7 +987,7 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		return pass_on_no_verdict(r);
 	};
 
-	// Backstop: a `wff_semantic_neg`, `A` or `E` that reaches
+	// Backstop: an `A` or `E` that reaches
 	// here was not handled by reduce_ctl_star_to_ltl (direct callers such
 	// as preferences.h skip the reduction entirely). None has a
 	// propositional encoding -- the skeleton would flatten it to "1" --
@@ -973,7 +995,7 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	// CTL* branch forever. Refuse rather than answer wrongly.
 	if (has_ctl_star_operators<node>(fm)) {
 		return r.with_error(code::solver_error,
-		    "CTL* operators (A / E / semantic negation) reached the LTL "
+		    "CTL* operators (A / E) reached the LTL "
 		    "realizability check without a CTL* reduction; route the "
 		    "formula through is_tau_formula_sat");
 	}
@@ -2789,6 +2811,11 @@ ltl_strategy_as_safety_formula(tref fm,
 			if (game_plays || data_unrealizable) {
 				report tried = std::move(synthesized).report();
 				hide_superseded_unknowns(tried);
+				// a refusal for want of a strategy that passes
+				// ltl-verify-strategy is no refusal of the formula once
+				// the data game plays it; the warning that names the
+				// rejected constructions stays
+				ltlsynt_strategy_refusals_hidden(tried);
 				rejected("ltlsynt gave no strategy to play over the "
 					"exact abstraction", std::move(tried));
 				return nothing();
@@ -2989,7 +3016,7 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 		return r.with_error(code::invalid_argument, "Invalid formula");
 	}
 
-	// A/E/- have no skeleton of their own (the tester variant would flatten
+	// A/E have no skeleton of their own (the tester variant would flatten
 	// them to "1"): reduce like is_tau_formula_sat does (or refuse, via a
 	// result<T> error, where no sound encoding exists) before explaining
 	// anything.
@@ -3270,8 +3297,7 @@ bool has_ctl_star_operators(tref fm) {
 		const auto& t = tree<node>::get(n);
 		if (!t.has_child()) return false;
 		auto nt = t[0].value.nt;
-		return nt == tau::wff_A || nt == tau::wff_E
-		    || nt == tau::wff_semantic_neg;
+		return nt == tau::wff_A || nt == tau::wff_E;
 	});
 }
 
@@ -3304,12 +3330,11 @@ bool has_ctl_star_operators(tref fm) {
 //      path from an inner node is a suffix of a root path.
 //   4. Everything else -- A or E in negative polarity (under ¬, on the left
 //      of →, either side of ↔/⊕, in a conditional's guard), A under an
-//      existential/eventual context (∨, F, sometimes, U, ...), and a `-φ`
-//      under a data quantifier -- has no sound encoding here and is
-//      REFUSED with a result<T> error. The caller (reduce_ctl_star_to_ltl)
-//      first folds every other `-φ` to a constant and, on a refusal,
-//      retries on the NNF form, where ¬A χ = E ¬χ and ¬E χ = A ¬χ turn
-//      negative quantifiers positive. `A χ` is not rewritten as `¬E¬χ`:
+//      existential/eventual context (∨, F, sometimes, U, ...) -- has no
+//      sound encoding here and is REFUSED with a result<T> error. The
+//      caller (reduce_ctl_star_to_ltl), on a refusal, retries on the NNF
+//      form, where ¬A χ = E ¬χ and ¬E χ = A ¬χ turn negative quantifiers
+//      positive. `A χ` is not rewritten as `¬E¬χ`:
 //      that gives `¬w ∧ G(w → ¬χ)`, which every strategy satisfies by
 //      holding w false.
 //   5. The final LTL formula is: translated_root ∧ ⋀_i G(w_i → χ_i')
@@ -3881,15 +3906,6 @@ static result<tref> translate_ctl_star(tref fm,
 			recurring);
 	}
 
-	// A `-φ` still here sits under a data quantifier, which
-	// resolve_semantic_negations does not fold through: the quantified
-	// variable is free in φ.
-	if (nt == tau::wff_semantic_neg) {
-		return r.with_error(code::solver_error,
-		    "semantic negation (-) under a data quantifier is not "
-		    "implemented");
-	}
-
 	// For all other nodes, recursively translate children
 	// Reconstruct the node with translated children
 	auto& op = t[0];
@@ -3992,7 +4008,7 @@ static result<tref> translate_ctl_star(tref fm,
 		return r.with_value(tau::build_wff_conditional(
 			new_children[0], new_children[1], new_children[2]));
 	}
-	// A silent identity here would leave embedded A/E/- untranslated in
+	// A silent identity here would leave embedded A/E untranslated in
 	// any connective missing from the switches above; the survivor would
 	// reach the skeleton (constant "1") or bounce between
 	// is_tau_formula_sat and is_ltl_aba_realizable. Refuse instead.
@@ -4002,293 +4018,12 @@ static result<tref> translate_ctl_star(tref fm,
 		{{label::name, node::name(nt)}});
 }
 
-/** @internal @copydoc has_semantic_negation @endinternal */
-// True iff the formula contains a `wff_semantic_neg` node.
-template <NodeType node>
-bool has_semantic_negation(tref fm) {
-	using tau = tree<node>;
-	return tau::get(fm).find_top([](tref n) {
-		const auto& t = tree<node>::get(n);
-		if (!t.has_child()) return false;
-		return t[0].value.nt == tau::wff_semantic_neg;
-	}) != nullptr;
-}
-
 // The check of a realizable verdict on the program `run` makes
 // (ltl_self_check.h).
 template <NodeType node>
 result<bool> checked_realizable_verdict(tref program, tref fm,
 	result<bool>&& verdict,
 	const std::function<result<bool>()>& by_satisfiability = {});
-
-// The most combinations of values of the variables a `-` over bound
-// variables is decided for one by one (resolve_bound_semantic_negation):
-// each is a game of its own.
-inline constexpr size_t bound_semantic_negation_max_values = 256;
-
-// The formula `-ψ` folds to when ψ reads `vars`, variables that data
-// quantifiers around the `-` bind, and no other variable or constant. ψ's
-// verdict may then depend on their values. A data quantifier reads as if it
-// were eliminated, and over a type of finitely many values its expansion is
-// the reference: each value is a parameter of ψ's game, and `-ψ` holds
-// exactly at the values ψ is unrealizable for. So `-ψ` is T when ψ is
-// realizable for no value and F when it is for every value, whatever the
-// type; otherwise, when every variable has a type of finitely many values,
-// it is the formula over the variables that names the values ψ loses for:
-// the negation of the exact set of values the data game of ψ is won for
-// (ltl_data_game_constants_condition), else the values ψ is decided
-// unrealizable for one by one. Over a type of infinitely many values no
-// expansion is the reference, and the mixed case is an error, as it is
-// past bound_semantic_negation_max_values combinations. Each variable is an
-// uninterpreted constant in ψ for the first questions: realizable asks
-// whether some value wins, and ltl_constants_condition gives values that
-// win (all of them when it gives every value). nullptr when ψ holds a node
-// this fold leaves in place.
-template <NodeType node>
-static result<tref> resolve_bound_semantic_negation(tref psi,
-	const trefs& vars)
-{
-	using tau = tree<node>;
-	result<tref> r;
-	auto binds_one = [&](tref n) {
-		const auto& x = tau::get(n);
-		if (!x.child_is(tau::wff_ex) && !x.child_is(tau::wff_all))
-			return false;
-		return std::ranges::any_of(vars, [&](tref v) {
-			return tau::subtree_equals(x[0].first(), v); });
-	};
-	if (has_ctl_star_operators<node>(psi)
-		|| tau::get(psi).find_top(is_uconst<node>)
-		|| tau::get(psi).find_top(binds_one))
-		return r.with_value(nullptr);
-	subtree_map<node, tref> to_constants, to_vars;
-	// the constant of each variable, as a term
-	trefs constants;
-	for (size_t i = 0; i < vars.size(); ++i) {
-		constants.push_back(tau::build_bf_uconst("",
-			"_sn" + std::to_string(i), find_ba_type<node>(vars[i])));
-		to_constants.emplace(vars[i], tau::get(constants.back()).first());
-		to_vars.emplace(tau::get(constants.back()).first(), vars[i]);
-	}
-	tref game = rewriter::replace<node>(psi, to_constants);
-	LOG_DEBUG << "Semantic negation over bound variables, its operand "
-		"with a constant per variable: " << LOG_FM(game);
-	// A realizable verdict is checked on a run of the operand's program,
-	// as for a `-` over a closed operand.
-	{
-		std::optional<data_game_reuse_scope<node>> reuse;
-		if (ltl_self_check_steps() && !ltl_finite_semantics())
-			reuse.emplace();
-		TAU_TRY(bool some, checked_realizable_verdict<node>(game, game,
-			is_ctl_star_realizable<node>(game, 0, false)));
-		if (!some) {
-			LOG_DEBUG << "The operand is realizable for no value: T";
-			return r.with_value(tau::_T());
-		}
-	}
-	auto cond = ltl_constants_condition<node>(game);
-	tref won = cond.has_value() ? cond.value() : nullptr;
-	report why = std::move(cond).report();
-	std::optional<bool> every;
-	if (won && tau::get(won).equals_T()) every = true;
-	else if (won && !tau::get(won).equals_F()) {
-		report closed;
-		every = decide_closed_formula<node>(
-			close_over_constants<node>(won, false), closed);
-		if (closed.has_error()) every.reset();
-		why.append(std::move(closed));
-	}
-	LOG_DEBUG << "Values the operand is realizable for: " << LOG_FM(won)
-		<< ", every value: " << LOG_VAL(every);
-	r.append(std::move(why));
-	if (every && *every) return r.with_value(tau::_F());
-	// ψ wins for some values. Where every variable has finitely many
-	// values (is_finite_quantifier_over_time), `-ψ` is the set of values ψ
-	// loses for, over the variables.
-	const bool finite = std::ranges::all_of(vars, [](tref v) {
-		const size_t type = find_ba_type<node>(v);
-		return type && pack_first_value<node>(type) != nullptr; });
-	// The set over the constants, read back over the variables; nullptr
-	// when a constant is left in it.
-	auto over_vars = [&](tref lost) -> tref {
-		tref out = rewriter::replace<node>(lost, to_vars);
-		return tau::get(out).find_top(is_uconst<node>) ? nullptr : out;
-	};
-	if (finite) {
-		// The data game gives the exact set of values it is won for, a
-		// formula over the constants, when it decides them at once.
-		auto exact = ltl_data_game_constants_condition<node>(game);
-		if (exact.has_value() && exact.value()
-			&& !tau::get(exact.value()).find_top(is_quantifier<node>))
-		{
-			tref w = exact.value();
-			tref lost = over_vars(tau::get(w).equals_T() ? tau::_F()
-				: tau::get(w).equals_F() ? tau::_T()
-				: tau::build_wff_neg(w));
-			if (lost) {
-				r.append(std::move(exact).report());
-				LOG_DEBUG << "The values the operand is unrealizable "
-					"for: " << LOG_FM(lost);
-				return r.with_value(lost);
-			}
-		}
-		append_rejected_candidate(r, "the data game gives no exact "
-			"condition on the values", TAU_TO_STR(game),
-			std::move(exact).report());
-	}
-	// The values of each variable, listed while their combinations are
-	// at most bound_semantic_negation_max_values; empty past that.
-	std::vector<trefs> values;
-	size_t combinations = 1;
-	for (size_t i = 0; finite && i < vars.size(); ++i) {
-		const size_t type = find_ba_type<node>(vars[i]);
-		trefs vs;
-		for (tref c = pack_first_value<node>(type); c; ) {
-			if (combinations * (vs.size() + 1)
-				> bound_semantic_negation_max_values)
-			{
-				vs.clear();
-				break;
-			}
-			vs.push_back(c);
-			auto next = pack_next_value<node>(type, c);
-			if (!next) { vs.clear(); break; }
-			c = *next;
-		}
-		if (vs.empty()) { values.clear(); break; }
-		combinations *= vs.size();
-		values.push_back(std::move(vs));
-	}
-	if (finite && values.size() == vars.size()) {
-		// One game per combination of values, the expansion itself: the
-		// values ψ is unrealizable for, each as equalities of the
-		// constants, which over_vars reads over the variables.
-		trefs lost;
-		std::vector<size_t> at(vars.size(), 0);
-		for (size_t n = 0; n < combinations; ++n) {
-			subtree_map<node, tref> to_values;
-			trefs eqs;
-			for (size_t i = 0; i < vars.size(); ++i) {
-				tref c = values[i][at[i]];
-				// the constant takes the place of the variable inside
-				// the bf around it
-				to_values.emplace(vars[i], tau::trim(c));
-				eqs.push_back(tau::build_bf_eq(constants[i], c));
-			}
-			tref instance = rewriter::replace<node>(psi, to_values);
-			std::optional<data_game_reuse_scope<node>> reuse;
-			if (ltl_self_check_steps() && !ltl_finite_semantics())
-				reuse.emplace();
-			TAU_TRY(bool real, checked_realizable_verdict<node>(instance,
-				instance, is_ctl_star_realizable<node>(instance, 0,
-					false)));
-			if (!real) lost.push_back(tau::build_wff_and(eqs));
-			for (size_t i = vars.size(); i-- > 0; ) {
-				if (++at[i] < values[i].size()) break;
-				at[i] = 0;
-			}
-		}
-		if (tref out = over_vars(build_balanced<node>(lost, false))) {
-			LOG_DEBUG << "The values the operand is unrealizable for, "
-				"one by one: " << LOG_FM(out);
-			return r.with_value(out);
-		}
-	}
-	if (finite) return r.with_error(code::solver_error, "UNKNOWN: the "
-		"operand of a semantic negation `-` reads variables that data "
-		"quantifiers around it bind, and is realizable for some of their "
-		"values; the data game gives no exact set of those values, and "
-		"they are not decided one by one within " + std::to_string(
-			bound_semantic_negation_max_values) + " combinations",
-		{ { label::value, truncate_for_message(TAU_TO_STR(psi)) } });
-	return r.with_error(code::solver_error, "UNKNOWN: the operand of a "
-		"semantic negation `-` reads a variable that a data quantifier "
-		"around it binds, and is realizable for some value of it but not "
-		"shown realizable for every value; over a type of infinitely many "
-		"values `-` is decided over such a variable only when its operand "
-		"is realizable for every value or for none", { { label::value,
-		truncate_for_message(TAU_TO_STR(psi)) } });
-}
-
-// Folds every `-ψ` to a constant, or, over variables that data quantifiers
-// around it bind, to a formula over them. `-ψ` is a closed statement about ψ's own
-// game ("ψ has no winning system strategy"), decided by determinacy from ψ's
-// realizability verdict. Under a temporal operator or a path quantifier it
-// reads as "ψ, started fresh here, is unrealizable" -- the same game at every
-// point, as a specification that starts later (a revision) reads its own
-// lookback: what precedes its start is warm-up. `bound` holds the variables
-// that data quantifiers around `fm` bind: a `-ψ` that reads some of them is
-// folded by resolve_bound_semantic_negation. A `-` whose operand reads them
-// and another free variable, one that fold leaves, and one under a node with
-// a non-wff child are left in place; an error deciding some ψ is returned.
-template <NodeType node>
-static result<tref> resolve_semantic_negations(tref fm,
-	const trefs& bound = {})
-{
-	using tau = tree<node>;
-	result<tref> r;
-	if (!has_semantic_negation<node>(fm)) return r.with_value(fm);
-	const auto& t = tau::get(fm);
-	if (!t.has_child()) return r.with_value(fm);
-	const auto& op = t[0];
-	auto nt = op.value.nt;
-	if (nt == tau::wff_semantic_neg) {
-		trefs reads;
-		bool other = false;
-		for (tref v : tau::get(op.child(0)).get_free_vars()) {
-			if (tau::get(v).child_is(tau::io_var)) continue;
-			auto b = std::ranges::find_if(bound, [&](tref x) {
-				return tau::subtree_equals(x, v); });
-			if (b == bound.end()) other = true;
-			else if (std::ranges::none_of(reads, [&](tref x) {
-				return tau::subtree_equals(x, *b); }))
-				reads.push_back(*b);
-		}
-		if (!reads.empty()) {
-			if (other) return r.with_value(fm);
-			TAU_TRY(tref psi, resolve_semantic_negations<node>(
-				op.child(0), bound));
-			TAU_TRY(tref folded,
-				resolve_bound_semantic_negation<node>(psi, reads));
-			return r.with_value(folded ? folded : fm);
-		}
-		// A realizable ψ makes `-ψ` false: that T is checked as
-		// `realizable` checks its own, on a run of ψ's program, which
-		// plays the strategy of the verdict's data game.
-		std::optional<data_game_reuse_scope<node>> reuse;
-		if (ltl_self_check_steps() && !ltl_finite_semantics())
-			reuse.emplace();
-		TAU_TRY(bool real, checked_realizable_verdict<node>(op.child(0),
-			op.child(0), is_ctl_star_realizable<node>(
-				op.child(0), 0, false)));
-		return r.with_value(real ? tau::_F() : tau::_T());
-	}
-	if (nt == tau::wff_ex || nt == tau::wff_all) {
-		trefs inner = bound;
-		inner.push_back(op.first());
-		TAU_TRY(tref body, resolve_semantic_negations<node>(op.second(),
-			inner));
-		if (body == op.second()) return r.with_value(fm);
-		// a body the fold left without the variable needs no quantifier
-		if (tau::get(op.first()).is(tau::variable)
-			&& std::ranges::none_of(tau::get(body).get_free_vars(),
-			[&](tref v) { return tau::subtree_equals(v, op.first()); }))
-			return r.with_value(body);
-		return r.with_value(tau::get(t.value,
-			tau::get(op.value, op.first(), body)));
-	}
-	trefs ch;
-	bool changed = false;
-	for (size_t i = 0; i < op.children_size(); ++i) {
-		tref c = op.child(i);
-		if (!tau::get(c).is(tau::wff)) return r.with_value(fm);
-		TAU_TRY(tref f, resolve_semantic_negations<node>(c, bound));
-		changed |= f != c;
-		ch.push_back(f);
-	}
-	if (!changed) return r.with_value(fm);
-	return r.with_value(tau::get(t.value, tau::get(op.value, ch)));
-}
 
 /** @internal @copydoc reduce_ctl_star_deciding @endinternal */
 template <NodeType node>
@@ -4373,12 +4108,8 @@ result<ctl_star_reduction<node>> reduce_ctl_star_to_ltl(tref fm,
 	LOG_TRACE << "reduce_ctl_star_to_ltl/fm: " << LOG_FM(fm);
 	if (ltl_finite_routing())
 		return r.with_error(code::invalid_argument, "ltl-semantics finite "
-			"reads LTLf, which has no path quantifiers A and E and no "
-			"semantic negation -");
+			"reads LTLf, which has no path quantifiers A and E");
 
-	// Resolved before the counter reset: deciding a `-ψ` runs a reduction
-	// of its own.
-	TAU_TRY(fm, resolve_semantic_negations<node>(fm));
 	ctl_star_detail::reset_witness_counter(first_witness);
 
 	// One direction output per input stream is what pins an E witness to

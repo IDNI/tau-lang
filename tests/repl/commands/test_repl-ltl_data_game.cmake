@@ -350,6 +350,19 @@ if(NOT WIN32)
 		"TAU_STUB_LTLSYNT=acd_fails TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"realizable G(F(o1[t]:bv[2] > i1[t]:bv[2]))\""
 		"UNREALIZABLE \\(data game\\)\n.*gave up on this formula with the construction --algo=acd [^\n]*so the game is that of --algo=ps.*: F"
 		FAIL_REGEX "UNKNOWN|Error|Aborted|core dumped" REQUIRES ltlsynt)
+	# A strategy call of ltlsynt that gives no verdict leaves the decision
+	# to the data game, also where an output of that call is asked
+	# (ltl-witness: the environment's counter-strategy), which makes the
+	# call before the game is played: it failed the command.
+	set(_no_strategy "TAU_STUB_LTLSYNT=strategy_fails TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e")
+	add_raw_repl_test(ltl_data_game-failed_strategy_call_leaves_the_data_game
+		"${_no_strategy} \"realizable (G(i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && F(o2[t]:bv[1] = 1)\""
+		"REALIZABLE \\(data game\\)\n.*%1: T"
+		FAIL_REGEX "internal error|UNKNOWN|Error|Aborted|core dumped" REQUIRES ltlsynt)
+	add_raw_repl_test(ltl_data_game-failed_strategy_call_asked_for_a_witness_leaves_the_data_game
+		"${_no_strategy} \"set ltl-witness on. realizable (G(i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && F(o2[t]:bv[1] = 1)\""
+		"REALIZABLE \\(data game\\)\n.*%1: T"
+		FAIL_REGEX "internal error|UNKNOWN|Error|Aborted|core dumped" REQUIRES ltlsynt)
 	# When no construction gives a game, the error of each is told.
 	add_raw_repl_test(ltl_data_game-every_failed_construction_is_told
 		"TAU_STUB_LTLSYNT=game_fails TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"realizable (G(i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && F(o2[t]:bv[1] = 1)\""

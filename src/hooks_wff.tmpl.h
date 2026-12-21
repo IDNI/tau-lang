@@ -140,8 +140,7 @@ tref get_hook<node>::wff(const node& v, const tref* ch, size_t len, tref r) {
 	case tau::wff_since:
 	case tau::wff_trigger:      return wff_binary_temporal(v, ch, len, r);
 	case tau::wff_A:
-	case tau::wff_E:
-	case tau::wff_semantic_neg: return wff_unary_cte(v, ch, len, r);
+	case tau::wff_E:            return wff_unary_cte(v, ch, len, r);
 	case tau::wff_conditional:  return wff_conditional(v, ch, len, r);
 	case tau::wff_imply:        return wff_imply(v, ch, len, r);
 	case tau::wff_rimply:       return wff_rimply(v, ch, len, r);
