@@ -8,7 +8,7 @@
 # and the verdicts as before (test_repl-refuses_like_run.cmake).
 # The streams that values Tau prints name, the split streams `o__split<n>`
 # of a value of type tau and the self-check's `o__chk<n>`, are ordinary
-# output streams (one namespace of streams, 21 Dec 2026): a user may
+# output streams (one namespace of streams): a user may
 # declare and read them anywhere, and a printed value typed back names the
 # same stream.
 #

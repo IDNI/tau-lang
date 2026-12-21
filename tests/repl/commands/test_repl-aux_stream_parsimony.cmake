@@ -1,6 +1,5 @@
-# Parsimony with auxiliary streams (21 Dec 2026: "we must be
-# parsimonious with them. if we can make a splitter using existing stream
-# without a new stream, we should do that").
+# Parsimony with auxiliary streams: a split uses a stream the value
+# already has when one serves, and a new stream only when none does.
 #
 # The split of a nonzero value E of type tau (tau_ba.tmpl.h splitter())
 # first tests the output streams E already reads: in the order of (name,
@@ -14,8 +13,7 @@
 # it), so the printed x shows which stream the split tests.
 #
 # The hidden streams of the compile of a union or a complement (w_ps...)
-# only decide realizability (21 Dec 2026: "the aux streams are only
-# used when deciding realizability, not during ba normalization"): no
+# only decide realizability, never Boolean normalization: no
 # value, normalized, printed, solved or run, names one.
 #
 # Written 21 Dec 2026, expectations derived by hand; NOT RUN (no build).

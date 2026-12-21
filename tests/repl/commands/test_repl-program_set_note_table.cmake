@@ -68,7 +68,7 @@ note_verdict(T9_first_output_varies_with_first_input_reading_i1
 # The universe of programs is fixed: with or without i1 declared, T9 as
 # written is T, as in the note. FLIPPED from F with no input declared (that
 # answer gave each program that reads no declared input one trace). The
-# same with the semantic operators (the coordinator's example).
+# same with the semantic operators.
 add_repl_test(program_set_note-T9_with_i1_declared
 	"i1 : sbf := in console. realizable { ${_y0} = 1 }:tau' & { ${_y0} != 1 }:tau'"
 	"%[0-9]+: T\n" NO_TRACE REQUIRES ltlsynt sbf)

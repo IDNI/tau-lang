@@ -68,6 +68,11 @@ struct program_set_negative {
 	/// The prediction stream of each input, in the order of
 	/// program_set_compiled::inputs.
 	std::vector<std::string> predictions;
+	/// The guard `always (x[t] = z[t-1] && … && x[t-l] = z[t-l-1])` of
+	/// its clause, as the compiled formula holds it: a compilation for
+	/// an update replaces it with one read on the update's clock
+	/// (interpreter::update_specification).
+	tref guard = nullptr;
 };
 
 /**

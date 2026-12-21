@@ -1461,6 +1461,66 @@ static bool reads_hidden_stream(tref fm, const std::string& prefix = {}) {
 	}) != nullptr;
 }
 
+// The written term whose hidden name @p name is: `w_psup<n>_` for the
+// streams of an update's compilation and its hidden constants
+// (`<:_w_psup<n>_...>`), `w_ps` for those of the run's own term.
+inline std::string hidden_prefix_of(std::string name) {
+	if (name.starts_with(":")) name.erase(0, 1);
+	if (name.starts_with("_")) name.erase(0, 1);
+	if (!name.starts_with("w_psup")) return "w_ps";
+	const size_t end = name.find('_', 6);
+	return end == std::string::npos ? name + "_" : name.substr(0, end + 1);
+}
+
+// The written terms whose hidden streams (is_program_set_stream) or first
+// predicted values (is_hidden_prediction_constant_name) @p fm reads.
+template <NodeType node>
+static std::set<std::string> hidden_prefixes(tref fm) {
+	using tau = tree<node>;
+	std::set<std::string> out;
+	if (!fm) return out;
+	for (tref n : tau::get(fm).select_all([](tref n) {
+		const auto& t = tau::get(n);
+		return (t.is(tau::variable) && t.child_is(tau::io_var))
+			|| is_uconst<node>(n); }))
+	{
+		if (is_uconst<node>(n)) {
+			const std::string& name = tau::get(n).get_string();
+			if (is_hidden_prediction_constant_name(name))
+				out.insert(hidden_prefix_of(name));
+			continue;
+		}
+		const std::string& name = get_var_name<node>(n);
+		if (is_program_set_stream(name)) out.insert(hidden_prefix_of(name));
+	}
+	return out;
+}
+
+// The clauses of @p fm that read something hidden (hidden_prefixes), cut
+// as this_as_written cuts them: a top-level conjunct, or `always b` for a
+// conjunct b of the body of an always conjunct.
+template <NodeType node>
+static std::set<tref> hidden_cut_clauses(tref fm) {
+	using tau = tree<node>;
+	std::set<tref> out;
+	if (!fm) return out;
+	trefs cs;
+	::idni::tau_lang::gather_top_conjuncts<node>(fm, cs);
+	for (tref c : cs) {
+		if (hidden_prefixes<node>(c).empty()) continue;
+		if (!tau::get(c).child_is(tau::wff_always)) {
+			out.insert(c);
+			continue;
+		}
+		trefs body;
+		::idni::tau_lang::gather_top_conjuncts<node>(tau::trim2(c), body);
+		for (tref b : body)
+			if (!hidden_prefixes<node>(b).empty())
+				out.insert(tau::build_wff_always(b));
+	}
+	return out;
+}
+
 // The specification a data-game provider plays (defined with
 // current_spec_fm).
 template <NodeType node>
@@ -4844,7 +4904,7 @@ bool interpreter<node>::plays_data_game() const {
 // `o__split<n>` streams a split value tests included.
 //
 // A value of type tau is the set of programs that realize it, and it is
-// committed as written (21 Dec 2026: values are kept as written):
+// committed as written:
 // never T, F, the term `1` or `0`, or another value in its place because
 // a test said they are equal. A literal is committed as its normalization,
 // which rewrites its own formula into an equivalent one over traces
@@ -5205,9 +5265,14 @@ interpreter<node>::step_attempt_(const assignment<node>& values,
 			// that is a union or a complement) is fed back as written:
 			// its hidden streams only decide realizability and enter no
 			// value (this_as_written).
-			tref packed = this_as_written(unsqueeze_always(
-				with_played_values(r.merge_take(executed_spec_fm(true,
-					&fed_back_picks)).value_or(nullptr))));
+			// The hidden choices of the last revision are read back as
+			// constants first (with_choices_written): the value is the
+			// union over them. A specification with no exact written
+			// form stops the step with the reason.
+			tref executed = r.merge_take(executed_spec_fm(true,
+				&fed_back_picks)).value_or(nullptr);
+			TAU_TRY(tref packed, this_as_written(unsqueeze_always(
+				with_played_values(with_choices_written(executed)))));
 			if (!packed)
 				return r.with_error(code::internal_error,
 					"could not pack the executed spec for `this`");
@@ -11090,6 +11155,10 @@ result<typename interpreter<node>::update_plan>
 			}
 		}
 		tref alt = given;
+		// alt with the values of the constants it brings put in, those of
+		// the hidden choices (is_hidden_choice_constant_name) left as
+		// constants: set when it brings one (this_as_written)
+		tref alt_written = nullptr;
 		// These alternatives have a fixed preference order. A later
 		// occurrence of the update alone can be removed by deduplication,
 		// so checking the last-resort marker alone is insufficient.
@@ -11244,10 +11313,20 @@ result<typename interpreter<node>::update_plan>
 			}
 			brought = values_r.value();
 			r.append(std::move(values_r).report());
-			subtree_map<node, tref> values;
-			for (const auto& [c, v] : brought)
+			subtree_map<node, tref> values, visible_values;
+			for (const auto& [c, v] : brought) {
 				values.emplace(c->get(), v->get());
+				tref u = tau::get(c->get()).find_top(is_uconst<node>);
+				if (!u || !is_hidden_choice_constant_name(
+					tau::get(u).get_string()))
+						visible_values.emplace(c->get(), v->get());
+			}
 			rebased = rewriter::replace<node>(rebased, values);
+			// the hidden choices are the program's, not the
+			// specification's: `this` reads them as constants again
+			if (visible_values.size() != values.size())
+				alt_written = rewriter::replace<node>(alt,
+					visible_values);
 			alt = rewriter::replace<node>(alt, values);
 			if (!constants_of<node>(rebased).empty())
 				return r.with_assert_check_error(code::internal_error,
@@ -11313,6 +11392,13 @@ result<typename interpreter<node>::update_plan>
 				if (unopened) return refuse_unopened(std::move(*unopened));
 				if (plan) {
 					if (!brought.empty()) plan->constants = run_constants();
+					if (alt_written) {
+						plan->played_choices = tree<node>::geth(alt);
+						plan->written_choices =
+							tree<node>::geth(alt_written);
+					}
+					plan->prepared_update =
+						tree<node>::geth(shifted_update);
 					LOG_DEBUG << "The data game does not decide the "
 						"candidate, it runs as the safety formula "
 						<< LOG_FM(safety_fm);
@@ -11545,6 +11631,11 @@ result<typename interpreter<node>::update_plan>
 			TAU_TO_STR(whole(given)));
 		plan.witnesses = std::move(candidate_witnesses);
 		if (!brought.empty()) plan.constants = run_constants();
+		if (alt_written) {
+			plan.played_choices = tree<node>::geth(alt);
+			plan.written_choices = tree<node>::geth(alt_written);
+		}
+		plan.prepared_update = tree<node>::geth(shifted_update);
 		if (comp) {
 			auto parts = kept_parts;
 			parts.push_back(std::move(provider));
@@ -11601,20 +11692,89 @@ result<bool> interpreter<node>::update(tref update) {
 	// (this_as_written): its term stands for the clauses that read its
 	// hidden streams, which only decide realizability and are never shown.
 	const bool term_added = compiled_update && pending_term_;
-	if (term_added)
+	// its literals' fixed steps and time constraints count from the step
+	// it takes effect at (a prefix is never reused: a stale entry of an
+	// update not committed is harmless)
+	if (term_added) {
 		written_terms_.emplace_back(pending_prefix_, pending_term_);
+		written_term_steps_[pending_prefix_] = (int_t)time_point;
+	}
+	tref planned = plan->spec.empty()
+		? provider_spec_fm<node>(plan->provider)
+		: spec_partition_fm(plan->spec);
+	// The planned specification with the hidden choices of this revision
+	// as constants again (update_plan::written_choices), as `this` reads
+	// it (this_as_written).
+	tref written = planned;
+	std::string choices_unreadable;
+	if (planned && plan->played_choices && plan->written_choices) {
+		subtree_map<node, tref> back;
+		back.emplace(plan->played_choices->get(),
+			plan->written_choices->get());
+		written = rewriter::replace<node>(planned, back);
+		if (written == planned) choices_unreadable = "the hidden choice "
+			"the revision made is not found in the specification it "
+			"plays, so the union over its values cannot be written";
+	}
+	// Whether each term of written_terms_ still stands for the clauses
+	// that read its hidden streams (this_as_written): every such clause
+	// of the planned specification must be one of the running
+	// specification (as written, or with the values it played) or one of
+	// the update as the revision read it, so kept whole by the revision.
+	// One that is a running clause only with the first value of the path a
+	// complement predicts put in is bound: the value of those clauses is
+	// then that of the complement of `(x[0] = v) -> A`, not the term. Any
+	// other combined a term's clauses with other clauses inside one
+	// statement (the revision operator, an alignment of lookbacks), whose
+	// programs, the hidden outputs projected away, no written term gives.
+	std::map<std::string, std::string> unwritable;
+	if (planned) {
+		std::set<tref> whole, bound;
+		auto add = [&](std::set<tref>& to, tref fm) {
+			if (!fm) return;
+			auto h = hidden_cut_clauses<node>(fm);
+			to.insert(h.begin(), h.end());
+			h = hidden_cut_clauses<node>(with_played_values(fm));
+			to.insert(h.begin(), h.end());
+		};
+		const tref old_raw = current_spec_fm();
+		add(whole, with_choices_written(old_raw));
+		if (plan->prepared_update) add(whole, plan->prepared_update->get());
+		add(bound, old_raw);
+		for (tref h : hidden_cut_clauses<node>(written)) {
+			if (whole.contains(h)) continue;
+			const std::string why = bound.contains(h)
+				? std::string("a revision after the update fixed the "
+					"first value of the input path its complement "
+					"predicts, as the run chose it")
+				: "a revision combined the clauses that read its hidden "
+					"streams with other clauses inside one statement: "
+					+ truncate_for_message(TAU_TO_STR(h));
+			for (const auto& prefix : hidden_prefixes<node>(h))
+				unwritable.emplace(prefix, why);
+		}
+	}
 	std::string shown = plan->spec_str;
 	{
-		tref planned = plan->spec.empty()
-			? provider_spec_fm<node>(plan->provider)
-			: spec_partition_fm(plan->spec);
 		// a data-game plan names the candidate as given, before the
 		// values of the constants it brought were put in: the hidden
 		// choice of a union shows as its value, as the run plays it
 		if (planned && shown.find(":_w_psup") != std::string::npos)
 			shown = TAU_TO_STR(planned);
-		if (reads_hidden_stream<node>(planned))
-			if (tref w = this_as_written(planned)) shown = TAU_TO_STR(w);
+		if (!hidden_prefixes<node>(planned).empty()) {
+			// never a hidden stream: the written form, or why there is
+			// none (applied to this_as_written's state at the commit)
+			std::string why = choices_unreadable;
+			for (const auto& prefix : hidden_prefixes<node>(planned))
+				if (why.empty() && unwritable.contains(prefix))
+					why = unwritable.at(prefix);
+			if (!why.empty())
+				shown = "(no exact written form: " + why + ")";
+			else if (auto w = this_as_written(written);
+				w.has_value() && w.value())
+					shown = TAU_TO_STR(w.value());
+			else shown = "(no exact written form)";
+		}
 	}
 	// Growth telemetry: a growing revision otherwise shows only as a
 	// slower interpreter.
@@ -11642,6 +11802,16 @@ result<bool> interpreter<node>::update(tref update) {
 	if (plan->ctx) ctx = std::move(*plan->ctx);
 	// the hidden streams of a compiled update stay registered
 	pending.committed = true;
+	// what `this` reads (this_as_written): the terms that no longer
+	// stand for their clauses, the hidden
+	// choices of this revision (those of an earlier one are bound now)
+	for (auto& [prefix, why] : unwritable)
+		written_term_unwritable_.emplace(prefix, std::move(why));
+	choices_written_.clear();
+	if (plan->played_choices && plan->written_choices)
+		choices_written_.emplace_back(plan->played_choices,
+			plan->written_choices);
+	choices_unwritable_ = std::move(choices_unreadable);
 	pending_hidden_.clear();
 	pending_update_.reset();
 	pending_term_.reset();
@@ -12567,10 +12737,15 @@ std::string interpreter<node>::current_spec() const {
 			const tref played = with_played_values(fm);
 			print_read_back_types_scope read_back;
 			// a compiled value of type tau shows as written, never its
-			// hidden streams (this_as_written)
-			if (reads_hidden_stream<node>(played))
-				if (tref w = this_as_written(played))
-					return TAU_TO_STR(w);
+			// hidden streams (this_as_written), or why it has no exact
+			// written form
+			if (!hidden_prefixes<node>(played).empty()) {
+				auto w = this_as_written(with_played_values(
+					with_choices_written(fm)));
+				if (w.has_value() && w.value())
+					return TAU_TO_STR(w.value());
+				return "(no exact written form)";
+			}
 			return TAU_TO_STR(played);
 		}
 		return "T.";
@@ -12579,8 +12754,11 @@ std::string interpreter<node>::current_spec() const {
 	// alternative, so once a step has chosen, report the chosen ones.
 	tref combined = unsqueeze_always(with_played_values(chosen_spec_fm()));
 	print_read_back_types_scope read_back;
-	if (reads_hidden_stream<node>(combined))
-		if (tref w = this_as_written(combined)) return TAU_TO_STR(w);
+	if (!hidden_prefixes<node>(combined).empty()) {
+		auto w = this_as_written(combined);
+		if (w.has_value() && w.value()) return TAU_TO_STR(w.value());
+		return "(no exact written form)";
+	}
 	return TAU_TO_STR(combined);
 }
 
@@ -13848,6 +14026,38 @@ bool is_update_value_zero(tref value) {
 	}
 }
 
+// The term @p term of type tau with the fixed steps and time constraints of
+// each of its literals moved @p by steps later, as an update that takes
+// effect at step @p by moves its own (prepare_update_at_time_point).
+// nullptr when a literal cannot be packed again.
+template <NodeType node>
+static tref shift_written_term(tref term, int_t by) {
+	using tau = tree<node>;
+	if (!by || !term) return term;
+	if constexpr (!pack_has_tau_ba_v<node>) return nullptr;
+	else {
+		const size_t tau_id = get_ba_type_id<node>(tau_type<node>());
+		subtree_map<node, tref> moved;
+		for (tref b : tau::get(term).select_top([&](tref n) {
+			const auto& t = tau::get(n);
+			return t.is(tau::bf) && t.get_ba_type() == tau_id
+				&& tau::get(tau::trim(n)).is_ba_constant(); }))
+		{
+			tref spec = unpack_tau_constant<node>(b);
+			if (!spec) continue;
+			trefs io_vars = tau::get(spec).select_top(
+				is_child<node, tau::io_var>);
+			tref shifted = shift_time_constraints<node>(
+				shift_const_io_vars_in_fm<node>(spec, io_vars, by), by);
+			auto packed = node::ba::pack_tau_ba(shifted);
+			if (!packed) return nullptr;
+			moved.emplace(b, build_bf_ba_constant<node>(*packed, tau_id));
+		}
+		use_hooks_guard<node> hooks_off(false);
+		return rewriter::replace<node>(term, moved);
+	}
+}
+
 /** @internal @copydoc interpreter::update_specification @endinternal */
 template <NodeType node>
 result<tref> interpreter<node>::update_specification(tref value) {
@@ -13965,6 +14175,74 @@ result<tref> interpreter<node>::update_specification(tref value) {
 			return std::ranges::find(choices, h.first)
 				!= choices.end(); });
 	}
+	// The guard of a complemented literal `{A}:tau'`, read on the
+	// update's clock. The compilation asks `x[t-j] = z[t-j-1]` for j up to
+	// the literal's warm-up l, the first input predicted by z[-1], a value
+	// chosen before step 0 (program_set.h). As an update its step 0 is
+	// time_point, and z[-1] would be z at time_point - 1, a step before
+	// the update where the stream has no value: the data game reads 0
+	// there (prior_values_of), so the breaking input path had to start at
+	// 0, a subset of A'; and a conjunct with j > 0 read a played input
+	// against such a value, which could make the guard false at the first
+	// step and the clause empty. So, on the update's clock (its time
+	// constraints count from the step it takes effect at,
+	// prepare_update_at_time_point), the read of step s = t - j is
+	//   [t = j] -> x[t-j] = <:f_x>     (s = 0: the first prediction)
+	//   [t > j] -> x[t-j] = z[t-j-1]   (s > 0: the prediction of step s-1)
+	// and nothing for s < 0, a played input, which is no part of the path
+	// the program breaks A on. <:f_x> is a hidden choice constant
+	// (is_hidden_choice_constant_name), chosen once by the revision, from
+	// the run's past only, as the selector of a union is (above): the
+	// first value of the path is the program's own choice and depends on
+	// no input of the update. Every step from the first is read, whether
+	// the game asks the clause from the first step (the values played) or
+	// from step l (the warm-up of its lookbacks): at step l the reads
+	// j = l..0 cover the steps 0..l. So the programs of the compiled
+	// update are exactly those that break A on some input path from the
+	// update's first step on: A'.
+	if (!compiled.negatives.empty()) {
+		subtree_map<node, tref> on_update_clock;
+		tref tvar = tau::get(tau::ctnvar, "t");
+		auto conj = [](tref acc, tref x) {
+			return acc ? tau::build_wff_and(acc, x) : x; };
+		for (const auto& neg : compiled.negatives) {
+			if (!neg.guard || !tau::get(fm).find_top([&](tref n) {
+				return n == neg.guard; }))
+				return r.with_error(code::internal_error,
+					"the guard of a complemented literal of the update "
+					"is not in its compiled specification",
+					{{label::value, truncate_for_message(
+						TAU_TO_STR(neg.spec))}});
+			tref body = nullptr;
+			for (size_t k = 0; k < neg.predictions.size()
+				&& k < compiled.inputs.size(); ++k)
+			{
+				const auto& [x, type] = compiled.inputs[k];
+				const std::string& z = neg.predictions[k];
+				tref first = tau::build_bf_uconst("",
+					"_" + own + "_" + z.substr(4), type);
+				tref xname = tau::build_var_name(x);
+				for (int_t j = 0; j <= neg.lookback; ++j) {
+					tref xr = j == 0
+						? build_in_var_at_t<node>(xname, type)
+						: build_in_var_at_t_minus<node>(xname,
+							(size_t)j, type);
+					tref num = tau::get_num(static_cast<uint64_t>(j));
+					body = conj(body, tau::build_wff_imply(
+						tau::build_wff_ctn_eq(tvar, num),
+						tau::build_bf_eq(xr, first)));
+					body = conj(body, tau::build_wff_imply(
+						tau::build_wff_ctn_gt(tvar, num),
+						tau::build_bf_eq(xr,
+							build_out_var_at_t_minus<node>(z,
+								(size_t)j + 1, type))));
+				}
+			}
+			if (body) on_update_clock.emplace(neg.guard,
+				tau::build_wff_always(body));
+		}
+		fm = rewriter::replace<node>(fm, on_update_clock);
+	}
 	std::map<std::string, std::string> renamed;
 	auto fresh = [&](std::string& name) {
 		if (!is_program_set_stream(name)) return;
@@ -14017,44 +14295,124 @@ void interpreter<node>::drop_pending_hidden_streams() {
 	pending_hidden_.clear();
 }
 
+/** @internal @copydoc interpreter::with_choices_written @endinternal */
+template <NodeType node>
+tref interpreter<node>::with_choices_written(tref fm) const {
+	if (!fm || choices_written_.empty()) return fm;
+	subtree_map<node, tref> back;
+	for (const auto& [played, written] : choices_written_)
+		back.emplace(played->get(), written->get());
+	return rewriter::replace<node>(fm, back);
+}
+
 /** @internal @copydoc interpreter::this_as_written @endinternal */
 template <NodeType node>
-tref interpreter<node>::this_as_written(tref fm) const {
-	if constexpr (!pack_has_tau_ba_v<node>) return nullptr;
+result<tref> interpreter<node>::this_as_written(tref fm) const {
+	result<tref> r;
+	if constexpr (!pack_has_tau_ba_v<node>) return r.with_value(nullptr);
 	else {
+		if (!fm) return r.with_value(nullptr);
 		const size_t tau_id = get_ba_type_id<node>(tau_type<node>());
 		auto pack = [&](tref f) -> tref {
 			auto packed = node::ba::pack_tau_ba(f);
 			if (!packed) return nullptr;
 			return build_bf_ba_constant<node>(*packed, tau_id);
 		};
-		if (!reads_hidden_stream<node>(fm)) return pack(fm);
-		// the clauses that read no hidden stream; an always clause that
-		// reads one is cut into the conjuncts of its body
+		auto none = [&](const std::string& why) -> result<tref> {
+			return r.with_error(code::unsupported_operation,
+				"the specification the run plays, read as `this`, has no "
+				"exact written form: " + why);
+		};
+		if (!choices_unwritable_.empty()) return none(choices_unwritable_);
+		// A hidden choice bit, the selector of a union or the membership
+		// of a literal of a symmetric difference, is the program's choice:
+		// the value is the union over its values of the specification
+		// with the value put in. Its clauses read it as `= 0` or `!= 0`
+		// (a membership is also asked to be 0 or 1), so 0 and 1 give
+		// every set.
+		for (tref c : constants_of<node>(fm)) {
+			tref u = tau::get(c).find_top(is_uconst<node>);
+			if (!u) continue;
+			const std::string& name = tau::get(u).get_string();
+			if (!is_hidden_choice_constant_name(name)
+				|| is_hidden_prediction_constant_name(name)) continue;
+			const size_t type = tau::get(c).get_ba_type();
+			tref value = nullptr;
+			for (tref v : { build_bf_f_type<node>(type),
+				build_bf_t_type<node>(type) })
+			{
+				subtree_map<node, tref> at;
+				at.emplace(c, v);
+				TAU_TRY(tref part, this_as_written(
+					rewriter::replace<node>(fm, at)));
+				if (!part) return r.with_value(nullptr);
+				use_hooks_guard<node> hooks_off(false);
+				value = value ? tau::build_bf_or(value, part) : part;
+			}
+			return r.with_value(value);
+		}
+		if (hidden_prefixes<node>(fm).empty())
+			return r.with_value(pack(fm));
+		// the clauses that read nothing hidden; an always clause that
+		// reads something hidden is cut into the conjuncts of its body.
+		// The clauses that read the hidden streams (or the first
+		// predicted values) of a written term are its compiled clauses
+		// (update() checked it), and they stand for it.
 		trefs visible, cs;
+		std::set<std::string> read;
+		auto classify = [&](tref c, tref as_visible) -> bool {
+			const auto prefixes = hidden_prefixes<node>(c);
+			if (prefixes.empty()) {
+				visible.push_back(as_visible);
+				return true;
+			}
+			if (prefixes.size() > 1) return false;
+			read.insert(*prefixes.begin());
+			return true;
+		};
+		auto two = [&](tref c) -> result<tref> {
+			return none("a clause reads the hidden streams of two "
+				"compiled values: " + truncate_for_message(
+					TAU_TO_STR(c)));
+		};
 		::idni::tau_lang::gather_top_conjuncts<node>(fm, cs);
 		for (tref c : cs) {
-			if (!reads_hidden_stream<node>(c)) {
-				visible.push_back(c);
+			if (hidden_prefixes<node>(c).empty()
+				|| !tau::get(c).child_is(tau::wff_always))
+			{
+				if (!classify(c, c)) return two(c);
 				continue;
 			}
-			if (!tau::get(c).child_is(tau::wff_always)) continue;
 			trefs body;
 			::idni::tau_lang::gather_top_conjuncts<node>(
 				tau::trim2(c), body);
 			for (tref b : body)
-				if (!reads_hidden_stream<node>(b))
-					visible.push_back(tau::build_wff_always(b));
+				if (!classify(b, tau::build_wff_always(b)))
+					return two(b);
+		}
+		trefs terms;
+		for (const std::string& prefix : read) {
+			auto it = std::ranges::find_if(written_terms_,
+				[&](const auto& w) { return w.first == prefix; });
+			if (it == written_terms_.end())
+				return none("it reads hidden streams `" + prefix
+					+ "...` of no value the run holds as written");
+			if (auto u = written_term_unwritable_.find(prefix);
+				u != written_term_unwritable_.end())
+					return none(u->second);
+			auto at = written_term_steps_.find(prefix);
+			tref term = shift_written_term<node>(it->second->get(),
+				at == written_term_steps_.end() ? 0 : at->second);
+			if (!term) return none("a literal of the value as written "
+				"cannot be moved to the step the update took effect at");
+			terms.push_back(term);
 		}
 		tref value = pack(visible.empty() ? tau::_T()
 			: build_wff_and<node>(visible));
-		if (!value) return nullptr;
-		// each term whose hidden streams fm still reads, as written
+		if (!value) return r.with_value(nullptr);
 		use_hooks_guard<node> hooks_off(false);
-		for (const auto& [prefix, term] : written_terms_)
-			if (reads_hidden_stream<node>(fm, prefix))
-				value = tau::build_bf_and(value, term->get());
-		return value;
+		for (tref term : terms) value = tau::build_bf_and(value, term);
+		return r.with_value(value);
 	}
 }
 

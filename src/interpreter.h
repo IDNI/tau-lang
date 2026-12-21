@@ -119,6 +119,18 @@ inline bool is_hidden_choice_constant_name(const std::string& name) {
 	return name.starts_with(":_w_psup") || name.starts_with("_w_psup");
 }
 
+/**
+ * @brief True for a hidden choice constant (is_hidden_choice_constant_name)
+ * that is the first value of the input path a complemented literal of an
+ * update predicts (`<:_w_psup<n>_<k>_d_<x>>`, interpreter::
+ * update_specification); the others (a union's selector `_b`, a
+ * membership bit `_m`) are bits.
+ */
+inline bool is_hidden_prediction_constant_name(const std::string& name) {
+	return is_hidden_choice_constant_name(name)
+		&& name.find("_d_") != std::string::npos;
+}
+
 /** @brief Map from variables to their assigned tree values (solution map). */
 template <NodeType node>
 using assignment = subtree_map<node, tref>;
@@ -740,7 +752,14 @@ struct interpreter : live_registry<interpreter<node>> {
 	 * (the one keeping the running specification first), before any input
 	 * of the update's first step: a program of the union is in one
 	 * operand whatever its inputs. A complement keeps the hidden
-	 * predictions of the input path that breaks the literal. The hidden
+	 * predictions of the input path that breaks the literal; its guard
+	 * reads the steps of the update's clock only (`[t = j]`, `[t > j]`),
+	 * and the first value of the path, which the compilation reads from
+	 * the prediction before step 0, where an update's stream has no value,
+	 * is a hidden choice constant `<:_w_psup<n>_<k>_d_<x>>` chosen as the
+	 * selector is (is_hidden_prediction_constant_name): the programs of the
+	 * update are exactly those that break the literal on some input path
+	 * from the update's first step on. The hidden
 	 * streams get names no other compilation of the run has (a number per
 	 * call, update_compiles_); they are registered in the run's context
 	 * and the global one, never printed (is_excluded_output), the universe
@@ -1237,21 +1256,55 @@ private:
 	/// specification take such a term in place of the clauses that read
 	/// its hidden streams (this_as_written).
 	std::vector<std::pair<std::string, htref>> written_terms_;
+	/// The step each term of written_terms_ took effect at, by prefix (the
+	/// run's own: 0): its literals' fixed steps and time constraints are
+	/// read from there, as those of a literal update are.
+	std::map<std::string, int_t> written_term_steps_;
+	/// By prefix, why a term of written_terms_ no longer stands for the
+	/// clauses that read its hidden streams: a revision combined them
+	/// with other clauses inside one statement, or fixed the first value
+	/// of the path a complement predicts (update()).
+	std::map<std::string, std::string> written_term_unwritable_;
+	/// The candidates the run plays with the values of the hidden choices
+	/// of the last revision put in, each with its written form
+	/// (update_plan::played_choices); with_choices_written reads them back.
+	/// A later revision reads those values as every constant the run
+	/// chose, so its candidates hold them: they are then bound.
+	std::vector<std::pair<htref, htref>> choices_written_;
+	/// Why the hidden choices of the last revision cannot be read back as
+	/// written in the specification the run plays (empty when they can).
+	std::string choices_unwritable_;
 	/// Takes the hidden streams of an update that was compiled and not
 	/// committed out of ctx and the global context again.
 	void drop_pending_hidden_streams();
+	/// @p fm with each candidate of choices_written_ in it as written:
+	/// the hidden choices of the last revision as constants again.
+	tref with_choices_written(tref fm) const;
 public:
-	/// @p fm, a specification the run plays, as a value of type tau that
-	/// names no hidden stream: @p fm itself (packed as a constant) when it
-	/// names none; otherwise the intersection of `{ V }:tau`, V the clauses
-	/// of @p fm that name no hidden stream, with each term of
-	/// written_terms_ whose hidden streams @p fm still reads, as written.
-	/// Exact when the clauses that read a term's hidden streams are that
-	/// term's compiled clauses (a revision that kept the update whole);
-	/// after a revision that mixed them with the running specification it
-	/// is a superset of the programs (V loses those clauses). nullptr when
+	/// @p fm, a specification the run plays (with_choices_written applied
+	/// first), as a value of type tau that names nothing hidden: the set
+	/// of programs it admits, its hidden streams projected away.
+	/// - A hidden choice bit (a union's selector, a membership) is a choice
+	///   of the program, not of the specification: the value is the union
+	///   over its values 0 and 1 (the only ones its clauses tell apart) of
+	///   @p fm with the value put in.
+	/// - With none and no hidden stream: @p fm packed as a constant.
+	/// - Otherwise `{ V }:tau & T1 & ...`: V the clauses (top-level
+	///   conjuncts, and the conjuncts of an always body) that read no
+	///   hidden stream and no hidden prediction constant, each Tk a term of
+	///   written_terms_ whose hidden streams @p fm reads, as written, its
+	///   fixed steps and time constraints moved to the step it took effect
+	///   at. The clauses that read Tk's hidden streams are its compiled
+	///   clauses (update() checks that every revision kept them), whose
+	///   programs, the hidden outputs projected away, are Tk's: so the
+	///   value is exact.
+	/// An error, naming the reason, when no exact written form is known:
+	/// a revision combined a term's clauses with others inside one
+	/// statement, or fixed the first value of the path a complement
+	/// predicts (written_term_unwritable_, choices_unwritable_), or a clause
+	/// reads hidden streams of no written term or of two. nullptr when
 	/// @p fm cannot be packed.
-	tref this_as_written(tref fm) const;
+	result<tref> this_as_written(tref fm) const;
 private:
 
 	/// Per io var, the file stream id its current stream object was opened
@@ -1468,6 +1521,13 @@ private:
 		/// The CTL* witness outputs (name, type id) the candidate adds;
 		/// update() registers them in the session's io context.
 		std::vector<std::pair<std::string, size_t>> witnesses;
+		/// A candidate that brought hidden choice constants
+		/// (is_hidden_choice_constant_name): as played, their values put
+		/// in, and as written, them left as constants (this_as_written).
+		htref played_choices, written_choices;
+		/// The update as the data game's revision read it (prepared at
+		/// the step it takes effect at), before any value was put in.
+		htref prepared_update;
 		/// The step a Mealy machine with state, which a revision
 		/// started as a safety formula, starts at in its initial state
 		/// (0 for any other plan); update() keeps it in strategy_start_.

@@ -7,9 +7,9 @@
  *
  * Streams form one namespace: a stream named in a specification, in the
  * body of a constant of type tau or in a value Tau prints is one stream
- * (21 Dec 2026: "the streams must clash, otherwise update is
- * meaningless and ba ops are also meaningless"). Tau adds streams of its
- * own of two kinds.
+ * (they must be: an update and the Boolean operations relate streams by
+ * name, so a value must mean the same streams wherever it goes). Tau adds
+ * streams of its own of two kinds.
  *
  * Streams that appear in a value Tau prints, which are ordinary output
  * streams that a user may name anywhere (a printed value typed back names

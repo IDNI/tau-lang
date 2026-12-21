@@ -1,5 +1,5 @@
 #
-# One Boolean algebra for type tau (21 Dec 2026). This file tested
+# One Boolean algebra for type tau. This file tested
 # the split into two types, formulas of type tau and sets of programs
 # (`progs`, made by braces around a closed term of type tau). There is one
 # type now: a value `{ S }:tau` IS the set of programs that realize S, over

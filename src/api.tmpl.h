@@ -3381,8 +3381,8 @@ result<bool> api<node>::decide_sat(tref fm, free_variable_reading& read,
 	auto final_verdict = with_budget<node>([&] {
 		result<bool> r;
 		// A term of type tau is a set of programs, and sat of it asks
-		// whether the set is nonempty (sat means realizable: 21 Dec
-		// 2026), decided as its compiled expression, as realizable
+		// whether the set is nonempty (sat means realizable), decided as its
+		// compiled expression, as realizable
 		// decides it.
 		if (tref set = tau_term_of<node>(fm)) {
 			auto v = r.merge_take(program_set_realizable(set));
@@ -3804,7 +3804,7 @@ result<bool> api<node>::decide_valid(tref fm) {
 	return with_budget<node>([&] {
 		result<bool> r;
 		// A term of type tau is a set of programs: it is valid when every
-		// program is in it (21 Dec 2026: "valid = every program"),
+		// program is in it,
 		// that is when its complement, the semantic one, is empty.
 		if (tref set = tau_term_of<node>(fm)) {
 			TAU_TRY(auto expr, program_set_of_term<node>(set));

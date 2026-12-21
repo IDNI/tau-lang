@@ -1,5 +1,4 @@
-# Type tau is ONE Boolean algebra, under the semantic operations (21 Dec
-# 2026). A value `{ S }:tau` is the set of programs that realize S,
+# Type tau is ONE Boolean algebra, under the semantic operations. A value `{ S }:tau` is the set of programs that realize S,
 # over a fixed universe of all input and output streams (infinitely many of
 # each). Its zero is "unrealizable", and between tau values `|` is the union
 # (`|||`), `&` the intersection (`&&&`) and `'` the complement (`-`, NOT

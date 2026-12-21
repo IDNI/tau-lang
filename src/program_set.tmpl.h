@@ -1072,9 +1072,10 @@ struct compiler {
 					: build_in_var_at_t_minus<node>(xname, (size_t)j, type),
 					build_out_var_at_t_minus<node>(z, (size_t)j + 1, type)));
 		}
+		neg.guard = tau::build_wff_always(follow);
+		tref guard = neg.guard;
 		out.negatives.push_back(std::move(neg));
-		return tau::build_wff_imply(tau::build_wff_always(follow),
-			complemented(spec));
+		return tau::build_wff_imply(guard, complemented(spec));
 	}
 
 	// The constancy of the hidden stream @p b of type @p type: a statement

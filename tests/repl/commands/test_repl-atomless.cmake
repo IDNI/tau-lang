@@ -8,8 +8,7 @@
 # finite algebra. (nlang is atomless too, but its answers come from an
 # external oracle; it is left out.)
 #
-# tau is ONE Boolean algebra, under its semantic operations (21 Dec
-# 2026): a value `{ S }:tau` is the set of programs realizing S, its zero
+# tau is ONE Boolean algebra, under its semantic operations: a value `{ S }:tau` is the set of programs realizing S, its zero
 # is unrealizability, and between tau values `&` is the intersection
 # (`&&&`), `|` the union (`|||`) and `'` the complement (`-`). With the
 # formula operations (&&, ||, !) and that zero it would be none:

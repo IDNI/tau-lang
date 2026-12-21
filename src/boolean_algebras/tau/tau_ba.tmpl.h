@@ -3110,9 +3110,9 @@ static std::optional<tau_ba<BAs...>> split_over_read_streams(
 /**
  * @internal
  * The splitter of the tau algebra: of a value E, a proper nonzero part.
- * Streams are few on purpose (21 Dec 2026: "we must be parsimonious
- * with them. if we can make a splitter using existing stream without a new
- * stream, we should do that"): the stream a split tests becomes part of
+ * Streams are few on purpose (a split uses a stream the value already has
+ * when one serves, and a new one only when none does): the stream a split
+ * tests becomes part of
  * the value, prints with it and is read wherever the value goes.
  *
  * 1. Over the streams E reads (split_over_read_streams): the first
