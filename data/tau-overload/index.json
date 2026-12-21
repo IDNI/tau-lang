@@ -2,6 +2,63 @@
  "series": "tau-overload",
  "records": [
   {
+   "file": "2026-12-21T1814Z-22d22a6f.json",
+   "date": "2026-12-21T20:22:11Z",
+   "commit_date": "2026-12-21T18:14:28Z",
+   "sha": "22d22a6f15ed0e6534de0ebf883a840c887ef196",
+   "branch": "devel",
+   "run_id": "50868573340",
+   "run_url": "https://github.com/IDNI/tau-lang/actions/runs/50868573340",
+   "level": "warn",
+   "cpu_factor": 1.076,
+   "totals": {
+    "tests": 76,
+    "failed": 0,
+    "capped": 3,
+    "overload_s": 1241.233,
+    "run_wall_s": 1253.32,
+    "run_cpu_s": 1202.28,
+    "run_rss_max_kb": 3950256,
+    "status": 0
+   },
+   "groups": {
+    "dispatch-blowup": {
+     "tests": 8,
+     "failed": 0,
+     "capped": 0,
+     "wall_s": 4.309,
+     "rss_max_kb": 125132
+    },
+    "clause-compile": {
+     "tests": 32,
+     "failed": 0,
+     "capped": 0,
+     "wall_s": 21.91,
+     "rss_max_kb": 350822
+    },
+    "load-test-bv": {
+     "tests": 11,
+     "failed": 0,
+     "capped": 0,
+     "wall_s": 41.574,
+     "rss_max_kb": 3950256
+    },
+    "account-rules-repro": {
+     "tests": 25,
+     "failed": 0,
+     "capped": 3,
+     "wall_s": 1173.44,
+     "rss_max_kb": 3220240
+    }
+   },
+   "host": {
+    "os": "Ubuntu 24.04.5 LTS",
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "cpus": 4,
+    "jobs": 1
+   }
+  },
+  {
    "file": "2026-12-21T0825Z-365bd349.json",
    "date": "2026-12-21T08:42:22Z",
    "commit_date": "2026-12-21T08:25:54Z",
@@ -3363,64 +3420,7 @@
     "cpus": 4,
     "jobs": 1
    }
-  },
-  {
-   "file": "2026-11-13T0403Z-254996f6.json",
-   "date": "2026-11-13T06:54:33Z",
-   "commit_date": "2026-11-13T04:03:41Z",
-   "sha": "254996f6e714268230c0e93faa283dd100114513",
-   "branch": "devel",
-   "run_id": "43370595364",
-   "run_url": "https://github.com/IDNI/tau-lang/actions/runs/43370595364",
-   "level": "fail",
-   "cpu_factor": 0.9856,
-   "totals": {
-    "tests": 75,
-    "failed": 0,
-    "capped": 2,
-    "overload_s": 763.691,
-    "run_wall_s": 918.13,
-    "run_cpu_s": 855.13,
-    "run_rss_max_kb": 6260156,
-    "status": 0
-   },
-   "groups": {
-    "dispatch-blowup": {
-     "tests": 8,
-     "failed": 0,
-     "capped": 0,
-     "wall_s": 4.2,
-     "rss_max_kb": 121344
-    },
-    "clause-compile": {
-     "tests": 32,
-     "failed": 0,
-     "capped": 0,
-     "wall_s": 15.28,
-     "rss_max_kb": 215040
-    },
-    "load-test-bv": {
-     "tests": 11,
-     "failed": 0,
-     "capped": 0,
-     "wall_s": 60.088,
-     "rss_max_kb": 454340
-    },
-    "account-rules-repro": {
-     "tests": 24,
-     "failed": 0,
-     "capped": 2,
-     "wall_s": 684.123,
-     "rss_max_kb": 5519908
-    }
-   },
-   "host": {
-    "os": "Ubuntu 24.04.5 LTS",
-    "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
-    "cpus": 4,
-    "jobs": 1
-   }
   }
  ],
- "updated": "2026-12-21T08:59:35Z"
+ "updated": "2026-12-21T21:55:10Z"
 }
