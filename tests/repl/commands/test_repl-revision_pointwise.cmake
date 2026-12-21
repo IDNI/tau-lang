@@ -19,11 +19,15 @@ include(add_repl_test)
 # (psi2 lost where it still held) and i3 was no longer read. At step 2 the
 # step offers every value of {1,2,3} (21 Dec 2026): the alternative "psi2
 # where chi1 solves" was also played only with values of the alternative
-# o1 = 2 after it, {2}. A run shows one value, so the regex takes any.
+# o1 = 2 after it, {2}. UNVERIFIED (not run; 21 Dec 2026): the run prefers
+# o1 = 1 (output-prefer), which only
+# the whole of chi2 offers at step 2: o1[2] = 1, where the code before
+# played 2; chi3 = {1,3} plays the preferred 1 at step 3.
 add_multiline_repl_test(revision_pointwise-updates_in_a_row
-	"o1\\[1\\] *:= (\\{ )?0( \\})?\n.*o1\\[2\\] *:= (\\{ )?[123]( \\})?\n.*o1\\[3\\] *:= (\\{ )?[13]( \\})?\n.*o1\\[4\\] *:= (\\{ )?1( \\})?\n.*o1\\[5\\] *:= (\\{ )?1( \\})?\n"
+	"o1\\[1\\] *:= (\\{ )?0( \\})?\n.*o1\\[2\\] *:= (\\{ )?1( \\})?\n.*o1\\[3\\] *:= (\\{ )?1( \\})?\n.*o1\\[4\\] *:= (\\{ )?1( \\})?\n.*o1\\[5\\] *:= (\\{ )?1( \\})?\n"
 	STDIN "run 6 steps G(u[t] = i1[t]) && G(o1[t]:bv[2] = i3[t]:bv[2])\\nalways (o1[t]:bv[2] = 0 || o1[t]:bv[2] = { 2 }:bv[2])\\n0\\nalways o1[t]:bv[2] != 0\\n0\\nalways o1[t]:bv[2] != { 2 }:bv[2]\\n0\\nalways o1[t]:bv[2] != { 3 }:bv[2]\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\nq\\n"
-	FAIL_REGEX "o1\\[[45]\\] *:= (\\{ )?[023]|no solvable alternative|Error|Assertion|Aborted"
+	ENV "TAU_OUTPUT_PREFER=o1=1"
+	FAIL_REGEX "o1\\[2\\] *:= (\\{ )?2|o1\\[[45]\\] *:= (\\{ )?[023]|no solvable alternative|Error|Assertion|Aborted"
 	REQUIRES bv)
 
 # r9: the same operator on a run of the data game. The first update reads a
@@ -76,6 +80,25 @@ add_multiline_repl_test(revision_pointwise-kept_clause_holds_at_every_step
 	"Execution step: 3\n.*o1\\[3\\] *:= (\\{ )?1( \\})?\n.*o4\\[3\\] *:= (\\{ )?1( \\})?\n.*Execution step: 4\n.*o1\\[4\\] *:= (\\{ )?0( \\})?\n"
 	STDIN "run 5 steps always ([t > 0] -> (u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1]))\\nF\\nalways o4[t]:bv[1] = 1\\nF\\nF\\nq\\nq\\nq\\n"
 	FAIL_REGEX "o1\\[3\\] *:= (\\{ )?0|Error|Assertion|Aborted"
+	REQUIRES bv)
+
+# UNVERIFIED (hand derivation, not run; 21 Dec 2026). A part an earlier
+# revision rebuilt, kept by a later one, holds a clause that reads a step
+# before the part started only from the end of its own warm-up. The run
+# prefers o1 = 1 (output-prefer).
+#   phi = o1 != 2 (bv[2]): o1[0] = o1[1] = 1. Step 1: psi1 = o1[t] !=
+#   o1[t-2], in effect from step 2: the part plays o1 != 2 && o1 !=
+#   o1[t-2], o1 != 2 from step 2 and the clause that looks back two steps
+#   from step 4 (its warm-up): o1[2] = 1. Step 2: always o4 = 1, in effect
+#   from step 3, shares no output with the part, which is kept. At step 3
+#   o1[3] != o1[1] reads step 1, before the part started, and waits:
+#   o1[3] = 1. At step 4, o1[4] != o1[2] holds: o1[4] in {0,3}.
+# Before, the kept part asked o1[3] != o1[1] at step 3: o1[3] in {0,3}.
+add_multiline_repl_test(revision_pointwise-kept_part_reads_no_step_before_its_start
+	"o1\\[3\\] *:= (\\{ )?1( \\})?\n.*o1\\[4\\] *:= (\\{ )?[03]( \\})?\n"
+	STDIN "run 5 steps G(u[t] = i1[t]) && G(o1[t]:bv[2] != { 2 }:bv[2])\\nF\\nalways o1[t]:bv[2] != o1[t-2]:bv[2]\\nalways o4[t]:bv[1] = 1\\nF\\nF\\nq\\nq\\nq\\n"
+	ENV "TAU_OUTPUT_PREFER=o1=1"
+	FAIL_REGEX "o1\\[3\\] *:= (\\{ )?[023]|Error|Assertion|Aborted"
 	REQUIRES bv)
 
 # UNVERIFIED (hand derivation, not run; 21 Dec 2026). An update holds from
