@@ -1762,8 +1762,11 @@ private:
 	/// procedure, a call that none of them applies to is refused
 	/// (refuse_unresolved_calls) before anything is normalized;
 	/// normalize_formula() keeps it, since a definition given later may
-	/// apply to it.
-	static result<tref> formula_normal_form(tref fm, bool refuse_unresolved);
+	/// apply to it. With @p normalized false (and @p refuse_unresolved)
+	/// the formula the definitions give is returned unnormalized, for a
+	/// caller that normalizes it itself.
+	static result<tref> formula_normal_form(tref fm, bool refuse_unresolved,
+		bool normalized = true);
 	/// sat() of @p fm without its check of the user's input: for a
 	/// formula Tau built, such as the negation valid decides or a subset
 	/// of conjuncts unsat_core tries (see decide_realizable). A T is
