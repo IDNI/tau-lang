@@ -57,7 +57,7 @@ struct severity_codec {
 /// The options of the tau executable that no library field holds. The first
 /// seven are the options of a compiled artifact. Only `color`, `cxx` and
 /// `sdk-dir` read the environment, and the command line wins over it. The REPL
-/// evaluator binds ten of them, and `debug` in a DEBUG build, to its own
+/// evaluator binds eleven of them, and `debug` in a DEBUG build, to its own
 /// fields.
 inline const option_set tau_cli_option_set{
 	{
@@ -74,6 +74,8 @@ inline const option_set tau_cli_option_set{
 		{ "charvar", "run", true, "charvar (enabled by default)", {},
 			false },
 		{ "indenting", "ui", false, "indenting of formulas", {}, false },
+		{ "print-types", "ui", false, "print the type of every variable "
+			"and constant that is not tau", {}, false },
 		{ "highlighting", "ui", false, "syntax highlighting", {}, false },
 		// raw: a REPL command keeps its quotes and its spaces
 		{ "evaluate", "cli", std::string(), "REPL command to evaluate",
@@ -144,7 +146,7 @@ inline const std::vector<std::pair<std::string, option_surface>> tau_surfaces{
 	{ "highlighting", { "", 'H' } }, { "evaluate", { "", 'e' } },
 	{ "legacy-repl", { "", 'X' } }, { "status", { "", 's' } },
 	{ "color", { "", 'c' } }, { "debug", { "", 'd' } },
-	{ "error-quits", { "" } },
+	{ "error-quits", { "" } }, { "print-types", { "" } },
 	{ "experimental", { "", 'x' } },
 	{ "output-dir", { "gen", 'o' } }, { "output-dir", { "codegen", 'o' } },
 	{ "aiger", { "gen" } }, { "aiger", { "codegen" } },

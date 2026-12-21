@@ -45,6 +45,7 @@ include(test_repl-interpreter_paths.cmake)
 include(test_repl-pwr_operator_matrix.cmake)
 include(test_repl-evaluator_paths.cmake)
 include(test_repl-ba_paths.cmake)
+include(test_repl-print_constant_types.cmake)
 include(test_repl-tlsf_import.cmake)
 include(test_repl-misc_cmd.cmake)
 include(test_repl-error_quits.cmake)
@@ -55,6 +56,7 @@ endif()
 # after codegen_cli: its undecided cases reuse the slow_game stub built there
 include(test_repl-ltl_command_matrix.cmake)
 include(test_repl-ba_constants_cmd.cmake)
+include(test_repl-print_cast_complement.cmake)
 # enable_disable_cmd.cmake supersedes main's separate enable_cmd/disable_cmd
 # files: it covers every option they did (and more) under the same test names,
 # so including all three would collide on duplicate ctest names.
@@ -67,10 +69,12 @@ include(test_repl-overflow_warnings.cmake)
 
 include(test_repl-valid_cmd.cmake)
 include(test_repl-sat_cmd.cmake)
+include(test_repl-print_operator_letters.cmake)
 include(test_repl-always_split_pairs.cmake)
 include(test_repl-temporal_word_synonyms.cmake)
 include(test_repl-temporal_operators.cmake)
 include(test_repl-unsat_cmd.cmake)
+include(test_repl-print_binder_names.cmake)
 include(test_repl-realizable_cmd.cmake)
 include(test_repl-unrealizable_cmd.cmake)
 # AP-35: solver_cmd.cmake (not solve_cmd.cmake -- no such file ever existed,
@@ -92,8 +96,10 @@ include(test_repl-normalize_cmd.cmake)
 include(test_repl-qelim_cmd.cmake)
 # subformula selection commands
 include(test_repl-subformulas_cmd.cmake)
+include(test_repl-print_cast_operand.cmake)
 include(test_repl-select_cmd.cmake)
 include(test_repl-functional_quantifiers.cmake)
+include(test_repl-print_binder_types.cmake)
 include(test_repl-run_cmd.cmake)
 include(test_repl-run_cmd-crash_regression.cmake)
 include(test_repl-load_growth.cmake)
@@ -105,10 +111,15 @@ include(test_repl-substitution_cmd.cmake)
 
 # normal form commands
 include(test_repl-cnf_cmd.cmake)
+include(test_repl-print_products.cmake)
 include(test_repl-dnf_cmd.cmake)
 include(test_repl-nnf_cmd.cmake)
+include(test_repl-print_grouping.cmake)
 include(test_repl-mnf_cmd.cmake)
 include(test_repl-onf_cmd-crash_regression.cmake)
+
+# what the commands print reads back as what they printed
+include(test_repl-print_roundtrip.cmake)
 
 # history and definitions commands
 include(test_repl-history_cmd.cmake)
@@ -122,6 +133,7 @@ include(test_repl-adt.cmake)
 # session management and type inspection
 include(test_repl-reset_cmd.cmake)
 include(test_repl-whatis_cmd.cmake)
+include(test_repl-print_fallback.cmake)
 
 # blasting on/off equivalence
 include(test_repl-blasting_equiv.cmake)
