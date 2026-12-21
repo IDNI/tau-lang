@@ -89,6 +89,23 @@ add_multiline_repl_test(revision_pointwise-update_holds_in_the_warm_up_of_a_rebu
 	FAIL_REGEX "o1\\[[234]\\] *:= (\\{ )?[03]|Error|Assertion|Aborted"
 	REQUIRES bv)
 
+# UNVERIFIED (hand derivation, not run; 21 Dec 2026). An update with a goal
+# keeps the running specification where the two hold together.
+#   phi = o1 = i3 (bv[2]); at step 1 psi = always o1 != 3 && sometimes
+#   o1 != 0, in effect from step 2. Where i3 != 3, ex o. phi && psi holds,
+#   so chi = phi && psi: o1 = i3. The revision lists phi && psi, which holds
+#   only for the inputs i3 != 3, then psi alone. i3 = 1, 2, 1 at steps 2 to
+#   4: o1[2] = 1 (the goal is met), o1[3] = 2, o1[4] = 1.
+# Before, an alternative that holds for some inputs only was kept only when
+# it had no sometimes statement: phi && psi was dropped, and psi alone,
+# which does not read i3, played every step; with the goal met at step 3
+# and step 4 alike, it played one value at both.
+add_multiline_repl_test(revision_pointwise-update_with_a_goal_keeps_phi_where_compatible
+	"o1\\[2\\] *:= (\\{ )?1( \\})?\n.*o1\\[3\\] *:= (\\{ )?2( \\})?\n.*o1\\[4\\] *:= (\\{ )?1( \\})?\n"
+	STDIN "run 5 steps G(u[t] = i1[t]) && G(o1[t]:bv[2] = i3[t]:bv[2])\\nF\\n0\\n(always o1[t]:bv[2] != { 3 }:bv[2]) && (sometimes o1[t]:bv[2] != 0)\\n0\\nF\\n1\\nF\\n2\\nF\\n1\\nq\\nq\\nq\\n"
+	FAIL_REGEX "no solvable alternative|Error|Assertion|Aborted"
+	REQUIRES bv)
+
 # A union-valued update: psi = {G o2 = 0} | {G o3 = 0}, the programs that
 # realize one of them (a hidden selector chooses one, never printed).
 # The running part of o1 shares no output with psi, so the operator keeps

@@ -5416,7 +5416,12 @@ The clauses of `update` are tried in order, and the first one that yields a revi
      alternative. When it and the executable alternatives after it read their own step only, a
      step leaves nothing the next one reads: it is played with every solution it has at the step,
      not only those an alternative after it allows (with the updates `o1 = 0 || o1 = 2` and
-     `o1 != 0` of the example below, the second leaves `{1,2,3}`, not `{2}`). A middle
+     `o1 != 0` of the example below, the second leaves `{1,2,3}`, not `{2}`). Such an
+     alternative with `F` statements (the `F` parts of `update` that each alternative and each
+     guard below carries) is played the same way, by its `G` body, when every executable
+     alternative after it has each of its `F` statements, which they pursue; otherwise it is
+     dropped. With `o1[t]:bv[2] = i3[t]:bv[2]` running, the update `(always o1 != 3) &&
+     (sometimes o1 != 0)` plays `o1 = i3` wherever `i3 != 3`. A middle
      alternative (neither the first nor the last) made only of `always`
      statements is played the same way, by its body, when its executable form would add flag
      streams for its time constraints, which the other alternatives of the part could read under

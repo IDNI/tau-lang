@@ -7494,6 +7494,10 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 		tref ctn;
 		bool guarded;
 		std::optional<report> undecided;
+		// the sometimes statements of a refuted alternative played by
+		// its always body (goal_playable), with its check's report
+		trefs goals = {};
+		std::optional<report> refuted = std::nullopt;
 	};
 	std::vector<kept_alt> entries;
 	// The always statement of an alternative that may be played by its
@@ -7507,6 +7511,62 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 			&& !c.find_top(is_uconst<node>)
 			&& !has_negative_position(alt)) return aw;
 		return nullptr;
+	};
+	// The sometimes statements conjoined at the top of @p alt.
+	auto goals_of = [](tref alt) {
+		trefs found;
+		std::function<void(tref)> collect = [&](tref n) {
+			const auto& t = tau::get(n);
+			if (t.child_is(tau::wff_and)) {
+				collect(t[0].first());
+				collect(t[0].second());
+			} else if (t.child_is(tau::wff_sometimes)) found.push_back(n);
+		};
+		collect(alt);
+		return found;
+	};
+	// The step formula of a refuted alternative with sometimes
+	// statements, played by its always body like a pure always one where
+	// the alternatives after it pursue its goals (below): the alternative
+	// without its sometimes statements, its always statement replaced by
+	// its body. Only when its always statement and its sometimes
+	// statements are conjoined at its top, no body nests a temporal
+	// operator, and it has no other temporal statement, no uninterpreted
+	// constant and no position below 0; else nullptr.
+	// The revision conjoins the update's goals with each alternative and
+	// with each guard "the update where an alternative solves"
+	// (pointwise_revision), so dropping such an alternative where it
+	// holds for some inputs only played the next alternative with the
+	// update there, not the revision of this one.
+	auto goal_playable = [&](tref alt) -> tref {
+		const tau& c = tau::get(alt);
+		if (c.find_top(is_uconst<node>) || has_negative_position(alt))
+			return nullptr;
+		auto nests = [](tref body) {
+			return tau::get(body).find_top(
+				is_child_temporal_quantifier<node>) != nullptr;
+		};
+		tref aw = nullptr;
+		bool goals = false, only = true;
+		trefs step;
+		std::function<void(tref)> walk = [&](tref n) {
+			const auto& t = tau::get(n);
+			if (t.child_is(tau::wff_and)) {
+				walk(t[0].first());
+				walk(t[0].second());
+			} else if (t.child_is(tau::wff_always)) {
+				if (aw || nests(t[0].first())) only = false;
+				aw = n;
+				step.push_back(t[0].first());
+			} else if (t.child_is(tau::wff_sometimes)) {
+				if (nests(t[0].first())) only = false;
+				goals = true;
+			} else if (nests(n)) only = false;
+			else step.push_back(n);
+		};
+		walk(alt);
+		if (!only || !aw || !goals) return nullptr;
+		return build_wff_and<node>(step);
 	};
 	// Whether @p f reads a flag stream the transform adds (`_f0`, `_e0`,
 	// ...: the streams whose name starts with `_`).
@@ -7589,6 +7649,17 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 					std::move(ctn_r).report());
 				continue;
 			}
+			// Its goals are pursued by the continuations after it, which
+			// its always body is conjoined with (below); kept only when
+			// each of them carries every goal it has, else dropped there.
+			if (tref step = goal_playable(alt->get()); step) {
+				LOG_DEBUG << "Alternative with goals kept as a "
+					"preference, its always body is its step formula: "
+					<< LOG_FM(alt->get());
+				entries.push_back({ alt, step, true, {},
+					goals_of(alt->get()), std::move(ctn_r).report() });
+				continue;
+			}
 			// A dead alternative can never fire in step(); keep
 			// the part running on the others.
 			LOG_DEBUG << "Non-executable alternative dropped: "
@@ -7647,17 +7718,50 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 	// played where the running alternative solves but not with the update,
 	// took only the values of a weaker alternative with the update, less
 	// than the revision operator gives at that step.
+	// An alternative with goals (goal_playable) is conjoined with the
+	// continuations after it, whatever they read, and kept only when each
+	// of them has every goal it has: a step it plays is then a step of a
+	// continuation that pursues them. Else it is dropped, as such an
+	// alternative was before: its step formula stays nullptr.
 	std::vector<tref> step_fms(entries.size(), nullptr);
 	{
 		tref later = nullptr;
 		bool later_step_only = true;
+		// the goals every continuation after the entry has
+		trefs later_goals;
 		for (size_t k = entries.size(); k-- > 0;) {
 			kept_alt& e = entries[k];
 			if (!e.guarded) {
 				step_fms[k] = e.ctn;
+				trefs goals = goals_of(e.alt->get());
+				if (later) std::erase_if(later_goals, [&](tref g) {
+					return std::ranges::none_of(goals, [&](tref h) {
+						return tau::subtree_equals(g, h); });
+				});
+				else later_goals = std::move(goals);
 				later = later ? tau::build_wff_or(e.ctn, later) : e.ctn;
 				later_step_only = later_step_only
 					&& pwr_reads_its_step_only<node>(e.ctn);
+				continue;
+			}
+			if (!e.goals.empty()) {
+				const bool pursued = later && std::ranges::all_of(
+					e.goals, [&](tref g) {
+						return std::ranges::any_of(later_goals,
+							[&](tref h) {
+								return tau::subtree_equals(g, h);
+							});
+					});
+				if (!pursued) {
+					LOG_DEBUG << "Alternative with goals the "
+						"alternatives after it do not all pursue "
+						"dropped: " << LOG_FM(e.alt->get());
+					continue;
+				}
+				step_fms[k] = tau::build_wff_and(e.ctn, later);
+				LOG_DEBUG << "Step formula of the alternative with goals "
+					"played by its always body: "
+					<< LOG_FM(step_fms[k]);
 				continue;
 			}
 			if (!later && e.undecided) {
@@ -7683,11 +7787,26 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 	htrefs kept;
 	ctns.clear();
 	for (size_t k = 0; k < entries.size(); ++k) {
+		if (entries[k].refuted) {
+			(step_fms[k] ? conditional : dropped).emplace_back(
+				entries[k].alt->get(), std::move(*entries[k].refuted));
+			if (!step_fms[k]) continue;
+		}
 		kept.push_back(entries[k].alt);
 		ctns.push_back(tree<node>::geth(step_fms[k]));
 		if (entries[k].undecided)
 			dropped.emplace_back(entries[k].alt->get(),
 				std::move(*entries[k].undecided));
+	}
+	if (kept.empty()) {
+		for (auto& [candidate, rep] : dropped) {
+			append_rejected_candidate(r, "the alternative has no "
+				"executable continuation", TAU_TO_STR(candidate),
+				std::move(rep), false);
+		}
+		return r.with_assert_check_error(code::unsat,
+			"no alternative of the specification part has an "
+			"executable continuation");
 	}
 	for (auto& [candidate, rep] : dropped) {
 		append_rejected_candidate(r, "the alternative has no executable "
