@@ -16,6 +16,9 @@
 
 namespace idni::tau_lang {
 
+struct rule_inspection;
+rule_inspection describe(const std::string& source);
+
 /**
  * @brief Incremental parser for a Tau specification.
  *
@@ -99,6 +102,47 @@ private:
 	/// @brief Record @p error_msg as the pending end-of-input message and
 	/// return `true` when it reports an unexpected end of file.
 	bool eof_check(const std::string& error_msg);
+	friend rule_inspection describe(const std::string& source);
+	/// Internal prepare/observe seam for the initial, single source line.
+	/// The observer uses the fresh name context to parse that line and may
+	/// supply its already-checked shaped tree. No other parse-session state
+	/// may exist; a declined observation leaves no part to build.
+	template <class Observer>
+	auto observe_initial_line(const std::string& source, Observer observe) {
+		DBG(assert(parts_.empty() && parsed_.empty()
+			&& !source.empty() && source.find('\n') == source.npos);)
+		tref shared = nullptr;
+		auto observation = observe(shared, names_);
+		if (shared) {
+			parts_.push_back(source);
+			parsed_.push_back(shared);
+		}
+		return observation;
+	}
+	// A newline may end a complete part or start a continuation. Keep
+	// every prefix decision, including its errors. Only the last parse
+	// can be replaced, and only for the identical input and empty scope.
+	void finish_observed_rule(const std::string& source, tref shaped,
+		tau_dynamic_context&& names)
+	{
+		const auto split = source.rfind('\n');
+		if (!shaped || split == source.npos || split + 1 == source.size()) {
+			parse(source);
+			return;
+		}
+		if (!parse(source.substr(0, split + 1))) return;
+		if (!eof_msg_ || !names_.values.empty()
+			|| current_part_ != std::string_view(source).substr(0, split)) {
+			parse(source.substr(split + 1));
+			return;
+		}
+		parts_.push_back(source.substr(split + 1));
+		parsed_.push_back(shaped);
+		names_ = std::move(names);
+		prev_part_ = source;
+		current_part_.clear();
+		eof_msg_.reset();
+	}
 	/// @brief Parse @p input into `parsed_[part]`; returns whether it parsed
 	/// and, when not, the parser's error message.
 	std::pair<bool, std::string> parse_(
