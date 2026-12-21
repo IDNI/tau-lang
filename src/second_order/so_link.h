@@ -1,0 +1,95 @@
+// To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
+
+/**
+ * @file so_link.h
+ * @brief How a Tau tree holds Boolean functions: variables of type bf or
+ * sbf[n], and their application to arguments.
+ *
+ * AN APPLICATION f(x, y) of a function variable f is the call
+ * `apply(f, x, y)` of a reserved name the grammar cannot spell. Its first
+ * argument is the variable f itself, so free variables, the renaming of
+ * bound variables, substitution and type inference treat f as they treat
+ * any variable, and no pass needs to know about applications. Two names
+ * tell the two kinds of functions apart: `@bf`, whose minterm coefficients
+ * range over the base algebra, and `@sbf`, whose coefficients are 0 or 1.
+ *
+ * THE TYPE of f in the tree is its base algebra B, which is also the type of
+ * the arguments and of the value, so inference finds it like the type of
+ * any other variable of the atom. The arity is that of the application.
+ *
+ * link_functions brings a parsed formula into this form before its types are
+ * inferred:
+ *
+ *   ex f, all f       f is a function when it is annotated `bf`, `bf[n]`,
+ *                     `bf<B>`, `bf[n]<B>` or `sbf[n]`, when it is applied
+ *                     in the scope of the quantifier, or when an atom
+ *                     compares it with a function. The arity is read from
+ *                     the applications when it is not written.
+ *   f = g, f <= g     an atom between functions becomes the atom between
+ *                     their values at a fresh tuple z: `all z f(z) = g(z)`;
+ *                     `f != g` becomes `ex z f(z) != g(z)`. A constant of
+ *                     the base algebra is a constant function; in a constant
+ *                     of type sbf the letters x1, x2, ... are the arguments.
+ *   bf[k]<bf[m]<B>>   a function whose arguments and values are functions
+ *                     of m arguments is one of k + m arguments over B:
+ *                     F(g)(z) = F(g(z), z).
+ *
+ * In `solve ex f phi` the functions bound at the front are what is asked for:
+ * they stay free, and solve prints one value for each.
+ *
+ * A quantifier over functions around a temporal operator, function streams
+ * and functions passed to definitions are refused.
+ */
+
+#ifndef __IDNI__TAU__SECOND_ORDER__SO_LINK_H__
+#define __IDNI__TAU__SECOND_ORDER__SO_LINK_H__
+
+#include <map>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "../tau_tree.h"
+
+namespace idni::tau_lang::second_order {
+
+/// The reserved names an application is kept under.
+inline constexpr const char* apply_bf = "@bf";
+inline constexpr const char* apply_sbf = "@sbf";
+
+inline bool is_application_name(const std::string& s) {
+	return s == apply_bf || s == apply_sbf;
+}
+
+/// Is @p n a `ref` that stands for the application of a function?
+template <NodeType node>
+bool is_application(tref n);
+
+/// The arguments of the `ref` @p n, each a `bf`; for an application the first
+/// is the function.
+template <NodeType node>
+trefs call_arguments(tref n);
+
+/// The variable an application @p n applies, or nullptr when it applies a
+/// constant.
+template <NodeType node>
+tref applied_variable(tref n);
+
+/// Does @p n hold an application?
+template <NodeType node>
+bool has_application(tref n);
+
+/// The term `name(args)`, a `bf` of type @p type.
+template <NodeType node>
+tref build_application(const std::string& name, const trefs& args, size_t type);
+
+/// The pass described above; @p n comes back as it is when it uses no
+/// function. An error names the function and what is wrong with its use.
+template <NodeType node>
+result<tref> link_functions(tref n);
+
+} // namespace idni::tau_lang::second_order
+
+#include "so_link.tmpl.h"
+
+#endif // __IDNI__TAU__SECOND_ORDER__SO_LINK_H__

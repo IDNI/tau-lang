@@ -4020,6 +4020,12 @@ result<subtree_map<node, tref>> api<node>::solve(
 		// whether the formula as written has a quantifier (below)
 		const bool quantified = tree<node>::get(a).find_top(
 			is_logical_or_functional_quant<node>) != nullptr;
+		// The functions asked for are solved for as their coefficients.
+		TAU_TRY(auto asked, second_order::open_functions<node>(a));
+		if (!asked.functions.empty() && mode != solver_mode::general)
+			return r.with_error(code::unsupported_operation, "solve takes "
+				"--min and --max only without functions");
+		a = asked.formula;
 		// A capture is one existential witness shared by its occurrences.
 		TAU_TRY(a, bind_solve_captures<node>(a));
 		// setting solver options
@@ -4071,6 +4077,11 @@ result<subtree_map<node, tref>> api<node>::solve(
 				|| !tree<node>::get(held.value()).equals_T())
 				return out.with_error(code::internal_error,
 					messages::solution_failed_its_check);
+		}
+		if (r.has_value() && !asked.functions.empty()) {
+			auto values = r.value();
+			second_order::close_functions<node>(asked, values);
+			return r.with_value(std::move(values));
 		}
 		return r;
 	});

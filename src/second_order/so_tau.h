@@ -1,0 +1,67 @@
+// To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
+
+/**
+ * @file so_tau.h
+ * @brief Elimination of the quantifiers over Boolean functions of a Tau
+ * formula: the translation between Tau trees and the representation of
+ * so_ir.h, and the pass anti-prenexing runs.
+ *
+ * eliminate_functions takes every outermost subformula that binds a function
+ * (so_link.h), translates it, eliminates its functions innermost first
+ * (so_eliminate.h) and translates the first-order result back. It runs
+ * inside anti-prenexing after the operators are normalized and before any
+ * first-order quantifier is pushed: a function block is a type of its own in
+ * the elimination, one whose method reads the whole matrix with its inner
+ * quantifiers, and pushing first would multiply the applications.
+ *
+ * One translation reads one base algebra. A subterm it does not read
+ * (arithmetic, a cast, a call) is an opaque leaf, an atom it does not read
+ * an opaque atom. Where a function sits inside one, the function is written
+ * over its 2^k minterm coefficients in the tree itself, which is exact in
+ * any context: f(t) = U_a c_a t^a.
+ *
+ * The bound variables of the translated part get names that occur nowhere
+ * else, so nothing is captured on the way back; anti-prenexing numbers all
+ * binders again afterwards.
+ */
+
+#ifndef __IDNI__TAU__SECOND_ORDER__SO_TAU_H__
+#define __IDNI__TAU__SECOND_ORDER__SO_TAU_H__
+
+#include "so_eliminate.h"
+#include "so_link.h"
+
+namespace idni::tau_lang::second_order {
+
+/// @p phi without its quantifiers over functions; @p phi itself when it has
+/// none. An error when a function ranges over a type that is no Boolean
+/// algebra, or has more arguments than its coefficients can be written for.
+template <NodeType node>
+result<tref> eliminate_functions(tref phi);
+
+/// The free functions of a formula to solve, written over their minterm
+/// coefficients: `formula` has the coefficients as free variables.
+template <NodeType node>
+struct asked_functions {
+	struct one { tref f; bool bits; trefs coefficients; };
+	tref formula;
+	std::vector<one> functions;
+};
+
+/// Takes the free functions out of @p phi. An error when one has too many
+/// arguments for its coefficients to be written.
+template <NodeType node>
+result<asked_functions<node>> open_functions(tref phi);
+
+/// Puts into @p solution, for each function of @p asked, its value in
+/// minterm normal form over x1, x2, ..., in place of its coefficients. A
+/// coefficient the solution leaves out may have any value and is 0.
+template <NodeType node>
+void close_functions(const asked_functions<node>& asked,
+	subtree_map<node, tref>& solution);
+
+} // namespace idni::tau_lang::second_order
+
+#include "so_tau.tmpl.h"
+
+#endif // __IDNI__TAU__SECOND_ORDER__SO_TAU_H__

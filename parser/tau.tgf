@@ -412,7 +412,12 @@ type                   => type_name [ _ '[' _ num:subtype _ ']' ].
 # open counterpart of type: annotation positions (typed, type_parents,
 # type_body) must accept a name before its type_def is parsed, unlike
 # the cast in bf, which needs type closed to stay unambiguous with '(' bf ')'.
-type_ref               => chars:type_ref_name [ _ '[' _ num:subtype _ ']' ].
+type_ref               => chars:type_ref_name [ _ '[' _ num:subtype _ ']' ] | fn_type.
+# the Boolean functions over a named base algebra, `bf<sbf>`, `bf[2]<bv[8]>`,
+# `bf[1]<bf[1]<sbf>>`. Without the base, `bf` and `bf[2]` are type_refs like
+# any other; with it, `bf` alone may stand before the `<`, so that `x:sbf < y`
+# stays a comparison.
+fn_type                => "bf" [ _ '[' _ num:subtype _ ']' ] '<' _ type_ref _ '>'.
 
 # whitespace and comments
 # A comment takes any text to the end of its line: every byte but a control

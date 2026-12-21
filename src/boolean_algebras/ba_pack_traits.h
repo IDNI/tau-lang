@@ -1056,6 +1056,24 @@ tref pack_modular_constant(size_t ba_type, std::string_view bits) {
 }
 
 /**
+ * @brief The constant @p c of @p ba_type, read as a Boolean function of its
+ * letters x1, x2, ..., with x1 .. xk replaced by the k values @p bits;
+ * nullptr when the values of the type have no letters.
+ */
+template <typename Node>
+tref pack_constant_at_letters(size_t ba_type, tref c,
+	const std::vector<bool>& bits)
+{
+	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<tref> {
+			if constexpr (requires {
+				ba_descriptor<BA, Node>::constant_at_letters(c, bits); })
+				return ba_descriptor<BA, Node>::constant_at_letters(c, bits);
+			return std::nullopt;
+		}).value_or(nullptr);
+}
+
+/**
  * @brief `true` when the values of @p ba_type form a dense linear order
  * without endpoints, read by = and the order comparisons.
  */

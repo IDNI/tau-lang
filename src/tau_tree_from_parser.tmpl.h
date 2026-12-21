@@ -8,6 +8,7 @@
 #include "tau_tree.h"
 #include "ltl_aba_limits.h" // defer_past_forward_shift_scope
 #include "engine_streams.h"
+#include "second_order/so_link.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "from_parser"
@@ -760,7 +761,25 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 					history_position_out_of_range()));
 				break;
 
+			// bf[n]<B>: the type bf with its arity and its base
+			case tau_parser::fn_type: {
+				trefs ch;
+				for (tref c : ptr.children())
+					if (m_ref(c)) ch.push_back(m_ref(c));
+				x = get(node(tau_parser::type, dict("bf"), is_term,
+					ba_type), ch);
+				break;
+			}
 			case tau_parser::type: {
+				// a type_ref that is a fn_type is converted already
+				if (tref only = ptr.first(); ptr.children_size() == 1
+					&& parse_tree::get(only).is_nt()
+					&& parse_tree::get(only).get_nt()
+						== tau_parser::fn_type)
+				{
+					x = m_ref(only);
+					break;
+				}
 				// type_name/type_ref_name (a string leaf) converts
 				// first; reuse its interned data and keep subtype as
 				// a child, rather than interning the whole span as
@@ -974,6 +993,12 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				 {label::value, truncate_for_message(TAU_TO_STR(arg))}});
 			return r;
 		}
+
+		// ex f, all f over Boolean functions, and what is applied to
+		// arguments in their scope: before the types are read, since a
+		// function is no element of an algebra of the pack
+		TAU_TRY(transformed,
+			second_order::link_functions<node>(transformed));
 
 		if (options.flatten_adts) {
 			TAU_TRY(transformed, adt_flatten<node>(transformed, options.context,
