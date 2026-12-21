@@ -44,6 +44,7 @@ set(TAU_CORE_HEADERS
 	solver.h
 	ba_types_inference.h
 	base_ba_dispatcher.h
+	prepared_step.h
 	interpreter.h
 	pointwise_revision.h
 	tau_diagnostics.h  # idni::tau_lang aliases for the parser library's diagnostics types
