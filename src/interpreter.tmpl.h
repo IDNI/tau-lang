@@ -10944,17 +10944,16 @@ result<typename interpreter<node>::update_plan>
 			LOG_DEBUG << "The revision as one formula: " << LOG_FM(c.fm);
 		list.insert(at, chis.begin(), chis.end());
 	};
+	// An operator that cannot be built is no candidate, as for a later
+	// clause (revise_next): its report joins the rejected candidates, and
+	// the other candidates are still decided.
 	if (revised && !nothing_to_revise && revised_clause) {
-		auto chis = r.merge_take(operator_candidates(revised_clause));
-		if (!chis) {
-			fold_failures();
-			demote_errors_with_code(r.report(), code::unsat);
-			if (r.has_error()) return r;
-			return r.with_error(code::internal_error, "the revision of "
-				"the running specification by the update failed without "
-				"a reason");
-		}
-		insert_operator(candidates, revised_clause, *chis);
+		auto chis = operator_candidates(revised_clause);
+		if (chis.has_value()) {
+			insert_operator(candidates, revised_clause, chis.value());
+			r.append(std::move(chis).report());
+		} else failures.emplace_back(revised_clause,
+			std::move(chis).report());
 	}
 	// The update clauses after the one the revision conjoined, in the
 	// order pointwise_revision reads them (the paths of the normalized
