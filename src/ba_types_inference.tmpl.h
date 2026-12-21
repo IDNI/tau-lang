@@ -2642,11 +2642,15 @@ bool holds_unread_tau_constant(tref n) {
 // constants of type tau in @p n and in them, at any depth, each parsed as a
 // specification of its own and not typed: the semantic operators at its
 // top level read as the constants of their leaves, which count as nested
-// constants, and the definitions it gives renamed apart, since they are its
-// own. A constant of no type yet counts when its body names a stream; a
-// body that does not parse is left out: its reading says why.
+// constants. A constant of no type yet counts when its body names a stream
+// or holds a constant, at any depth. A definition a body gives is its
+// own: one whose name @p n, another body or the session (@p
+// definition_heads) defines too is renamed apart. A body that does not
+// parse is left out: its reading says why.
 template <NodeType node>
-trefs tau_constant_bodies(tref n, std::vector<std::string> sources) {
+trefs tau_constant_bodies(tref n, std::vector<std::string> sources,
+	const std::vector<htref>* definition_heads)
+{
 	using tau = tree<node>;
 	// whether a source is of type tau, or else of no type yet
 	std::vector<bool> tau_typed(sources.size(), true);
@@ -2658,11 +2662,16 @@ trefs tau_constant_bodies(tref n, std::vector<std::string> sources) {
 			tau_typed.push_back(ty && is_tau_type<node>(ty));
 		}
 	};
-	auto names_a_stream = [](tref t) {
+	// (a body that names a stream, or holds a constant of type tau or of
+	// no type yet, at any depth: the body of `{ -(always o2[t] = 1) }`
+	// holds the constant of its leaf, which is collected and kept or left
+	// out in its turn)
+	auto counts = [](tref t) {
 		return tau::get(t).find_top([](tref x) {
 			const auto& v = tau::get(x);
-			return v.is(tau::variable) && v.has_child()
-				&& v.child_is(tau::io_var); });
+			return (v.is(tau::variable) && v.has_child()
+				&& v.child_is(tau::io_var))
+				|| is_unread_tau_constant<node>(x); });
 	};
 	if (n) collect(n);
 	use_hooks_guard<node> hooks_off(false);
@@ -2683,25 +2692,45 @@ trefs tau_constant_bodies(tref n, std::vector<std::string> sources) {
 		auto parsed = tau::get(sources[i], opts);
 		if (!parsed.has_value() || !parsed.value()) continue;
 		tref body = parsed.value();
-		if (!tau_typed[i] && !names_a_stream(body)) continue;
+		if (!tau_typed[i] && !counts(body)) continue;
 		seen.insert(sources[i]);
-		std::map<size_t, tref> own;
-		for (tref rr : tau::get(body).select_all(is<node, tau::rec_relation>))
-			if (tref h = unwrap_to_ref<node>(tau::get(rr).first()); h) {
-				const size_t sid = tau::get(h)[0].get_string_id();
-				if (!own.contains(sid)) own.emplace(sid, build_sym<node>(
-					"#" + std::to_string(bodies.size()) + "#"
-						+ std::string(dict(sid))));
-			}
-		if (!own.empty()) {
-			subtree_map<node, tref> renamed;
-			for (tref s : tau::get(body).select_all(is<node, tau::sym>))
-				if (auto it = own.find(tau::get(s).get_string_id());
-					it != own.end()) renamed.emplace(s, it->second);
-			body = rewriter::replace<node>(body, renamed);
-		}
 		collect(body);
 		bodies.push_back(body);
+	}
+	// The definitions of each name in the bodies and in @p n, and the
+	// names the session defines: a body's definition is renamed apart
+	// when its name has another definition (the leaves of a semantic
+	// expression repeat the definitions of their specification, which
+	// stay as they are).
+	auto defined = [](tref t, auto&& f) {
+		for (tref rr : tau::get(t).select_all(is<node, tau::rec_relation>))
+			if (tref h = unwrap_to_ref<node>(tau::get(rr).first()); h)
+				f(tau::get(h)[0].get_string_id(), rr);
+	};
+	std::map<size_t, std::set<tref>> definitions_of;
+	for (tref b : bodies) defined(b, [&](size_t sid, tref rr) {
+		definitions_of[sid].insert(rr); });
+	if (n) defined(n, [&](size_t sid, tref rr) {
+		definitions_of[sid].insert(rr); });
+	std::set<size_t> in_session;
+	if (definition_heads) for (const htref& h : *definition_heads)
+		if (tref r = unwrap_to_ref<node>(h->get()); r)
+			in_session.insert(tau::get(r)[0].get_string_id());
+	for (size_t k = 0; k < bodies.size(); ++k) {
+		std::map<size_t, tref> apart;
+		defined(bodies[k], [&](size_t sid, tref) {
+			if ((definitions_of[sid].size() > 1
+					|| in_session.contains(sid))
+				&& !apart.contains(sid))
+					apart.emplace(sid, build_sym<node>(std::string(
+						dict(sid)) + "#" + std::to_string(k + 1)));
+		});
+		if (apart.empty()) continue;
+		subtree_map<node, tref> renamed;
+		for (tref s : tau::get(bodies[k]).select_all(is<node, tau::sym>))
+			if (auto it = apart.find(tau::get(s).get_string_id());
+				it != apart.end()) renamed.emplace(s, it->second);
+		bodies[k] = rewriter::replace<node>(bodies[k], renamed);
 	}
 	return bodies;
 }
@@ -2710,20 +2739,23 @@ trefs tau_constant_bodies(tref n, std::vector<std::string> sources) {
 // (tau_stream_typing), before any of its constants is read: the formula
 // @p n of the command (none for a constant read on its own) and the bodies
 // @p bodies of its constants, at any depth (tau_constant_bodies), typed
-// together, the streams of one name being one stream. What the text gives a stream wins: the annotations of the formula
-// and of every body, a declaration of the session, and what inference
-// derives from them. A stream the text leaves untyped takes its type in
-// @p base, the session as the commands before this one left it, when it
-// has one, and else the default type, tau. Two types from the text, or
-// from the session through the text, are the type error, reported in
-// @p options. Gives the scope to type the command in, @p base with the
+// together, the streams of one name being one stream, in @p base, the
+// session as the commands before this one left it. A type the session
+// gives a stream binds, as in any command: the text types only the streams
+// the session leaves untyped, and a stream nothing types has the default
+// type, tau. Two types for a stream, from the text or from the session and
+// the text, are the type error, reported in @p options. A value read on
+// its own (@p text_first: a stream value, a constant of an API call) keeps
+// the types its text gives, the declared streams of the session but those
+// binding, for the run's own check of the value to report a type other
+// than the run's. Gives the scope to type the command in, @p base with the
 // types found, and every type by name; nullopt on an error.
 template <NodeType node>
 std::optional<std::pair<subtree_map<node, size_t>, std::map<std::string,
 	size_t>>> command_stream_types(tref n, const trefs& bodies,
 		const subtree_map<node, size_t>* base,
 		const std::vector<htref>* definition_heads,
-		const type_inference_options& options)
+		const type_inference_options& options, bool text_first = false)
 {
 	using tau = tree<node>;
 	trefs parts;
@@ -2753,36 +2785,42 @@ std::optional<std::pair<subtree_map<node, size_t>, std::map<std::string,
 	};
 	subtree_map<node, size_t> scope;
 	if (base) scope = *base;
-	// what the text gives: typed without the session's types but those of
-	// its declared streams; a failure here leaves the session's types as
-	// they are, for the typing below to report
-	subtree_map<node, size_t> declared;
-	const auto& names
-		= definitions<node>::instance().get_io_context()->declared;
-	for (const auto& [k, ty] : scope)
-		if (is_io_var<node>(k) && names.contains(get_var_name<node>(k)))
-			declared.emplace(k, ty);
-	report scratch;
-	type_inference_options quiet = options;
-	quiet.use_defaults = false;
-	quiet.diagnostics = &scratch;
-	const auto text = infer_ba_types_pass<node>(joint, &declared,
-		definition_heads, quiet);
 	std::map<std::string, size_t> types;
-	if (text.first) types = types_of(text.first);
-	std::erase_if(scope, [&](const auto& kv) {
-		if (!is_io_var<node>(kv.first)) return false;
-		auto it = types.find(get_var_name<node>(kv.first));
-		return it != types.end() && it->second; });
-	for (const auto& [name, ty] : types) if (ty)
-		scope.emplace(build_canonized_io_var<node>(name), ty);
-	// with the session's types of the streams the text leaves untyped
-	std::set<std::string> in_session;
-	for (const auto& [k, ty] : scope) if (is_io_var<node>(k))
-		in_session.insert(get_var_name<node>(k));
-	bool again = !text.first;
-	for (const auto& [name, ty] : types)
-		if (!ty && in_session.contains(name)) again = true;
+	// a command: typed once, in the session
+	bool again = true;
+	if (text_first) {
+		// what the text gives: typed without the session's types but
+		// those of its declared streams; a failure here leaves the
+		// session's types as they are, for the typing below to report
+		subtree_map<node, size_t> declared;
+		const auto& names
+			= definitions<node>::instance().get_io_context()->declared;
+		for (const auto& [k, ty] : scope)
+			if (is_io_var<node>(k)
+				&& names.contains(get_var_name<node>(k)))
+					declared.emplace(k, ty);
+		report scratch;
+		type_inference_options quiet = options;
+		quiet.use_defaults = false;
+		quiet.diagnostics = &scratch;
+		const auto text = infer_ba_types_pass<node>(joint, &declared,
+			definition_heads, quiet);
+		if (text.first) types = types_of(text.first);
+		std::erase_if(scope, [&](const auto& kv) {
+			if (!is_io_var<node>(kv.first)) return false;
+			auto it = types.find(get_var_name<node>(kv.first));
+			return it != types.end() && it->second; });
+		for (const auto& [name, ty] : types) if (ty)
+			scope.emplace(build_canonized_io_var<node>(name), ty);
+		// with the session's types of the streams the text leaves
+		// untyped
+		std::set<std::string> in_session;
+		for (const auto& [k, ty] : scope) if (is_io_var<node>(k))
+			in_session.insert(get_var_name<node>(k));
+		again = !text.first;
+		for (const auto& [name, ty] : types)
+			if (!ty && in_session.contains(name)) again = true;
+	}
 	if (again) {
 		auto typed = infer_ba_types_pass<node>(joint, &scope,
 			definition_heads, options);
@@ -2888,24 +2926,30 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	// The streams of a formula that holds a constant of type tau are typed
 	// once with the bodies of its constants, before any of them is read
 	// (command_stream_types): the formula is typed in the scope that gives,
-	// and its constants are read with those types (tau_stream_typing). Not
-	// again for a formula read while such a typing is in force, a body.
+	// and its constants are read with those types (tau_stream_typing), and
+	// record nothing in the session themselves: the command records its
+	// types once its line is typed. So also when no body is typed (no
+	// constant names a stream): no constant of a command is read on its
+	// own. Not again for a formula read while such a typing is in force, a
+	// body.
 	std::optional<tau_stream_typing> streams;
 	std::optional<tau_stream_typing_scope> streams_in_force;
 	subtree_map<node, size_t> command_scope;
 	const subtree_map<node, size_t>* scope = global_scope;
-	trefs bodies;
 	if (outermost && !tau_stream_typing_in_force
 		&& holds_unread_tau_constant<node>(n))
-			bodies = tau_constant_bodies<node>(n, {});
-	if (!bodies.empty()) {
-		auto typed = command_stream_types<node>(n, bodies, global_scope,
-			definition_heads, options);
-		if (!typed) return failed;
-		command_scope = std::move(typed->first);
-		scope = &command_scope;
+	{
 		streams.emplace();
-		streams->types = std::move(typed->second);
+		const trefs bodies = tau_constant_bodies<node>(n, {},
+			definition_heads);
+		if (!bodies.empty()) {
+			auto typed = command_stream_types<node>(n, bodies,
+				global_scope, definition_heads, options);
+			if (!typed) return failed;
+			command_scope = std::move(typed->first);
+			scope = &command_scope;
+			streams->types = std::move(typed->second);
+		}
 		streams_in_force.emplace(&*streams);
 	}
 
@@ -2928,8 +2972,10 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			<< LOG_FM(n);
 		std::erase_if(uc.types, [](const auto& kv) {
 			return kv.second.weak; });
-		// (the constants are read again, with the firm types)
-		if (streams) streams->read.clear();
+		// (the constants are read again, with the firm types, also those
+		// of a constant read on its own)
+		if (tau_stream_typing_in_force)
+			tau_stream_typing_in_force->read.clear();
 	}
 }
 

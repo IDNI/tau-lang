@@ -5352,25 +5352,25 @@ performed; the run goes on under its specification. Write `always o1[t] = 1` ins
 The streams of a constant of type tau are the same streams too, at any depth of nested constants and
 in the leaves of `-`, `&&&` and `|||`. Before any of its constants is read, a command or a specification
 is typed once together with the bodies of all its constants, so that a stream has one type in all of
-them. The type its own text gives a stream (an annotation in the formula or in any constant, a
-declaration, or what inference derives from them) wins over the session's; a stream the text leaves
-untyped takes the session's type, and one that nothing types is of type `tau`. Each constant is then
-read once, with those types. Each command of an input line is typed so against the session as the
-commands before it left it, as if they stood on lines of their own, and the session keeps a line's types
-only once the whole line is typed: a refused line changes no type. In
+them. A type the session gives a stream binds, as in any command, also a declaration earlier on the same
+line: the text of the command (its formula or any constant, at any depth) types only the streams the
+session leaves untyped, and a stream nothing types is of type `tau`. Each constant is then read once,
+with those types. Each command of an input line is typed so against the session as the commands before
+it left it, as if they stood on lines of their own, and the session keeps a line's types only once the
+whole line is typed: a refused line changes no type. In
 `run always (o1[t]:sbf = 0 && u[t] = { always o1[t] = 1 }:tau)`, also in a fresh session, after
 `o1 : sbf := out console`, or once a run of `o1[t]:sbf` is going, the `o1` of `{ always o1[t] = 1 }:tau`
 is that `sbf` stream, and the update it carries is applied; in
 `always (o1[t] = 0 && u[t] = { always o1[t]:sbf = 1 }:tau)` the formula's `o1` is that `sbf` stream too;
-`{ always o1[t] = 0 }:tau = { always o1[t]:bv[1] = 0 }:tau` is `T`; after `sat always o3[t]:sbf = 0`,
-`o1` and `o3` are `bv[1]` streams in `sat always (o1[t] = o3[t] && u[t] = { always o3[t]:bv[1] = 0 }:tau)`.
-A stream the text gives two types, as in `always (o1[t]:sbf = 0 && u[t] = { always o1[t]:tau = 1 }:tau)`,
-is a type error, and so are two session types that the text makes one: after `o1[t]:bv[1]` and
+`{ always o1[t] = 0 }:tau = { always o1[t]:bv[1] = 0 }:tau` is `T`. A stream given two types is a type
+error: by the text, as in `always (o1[t]:sbf = 0 && u[t] = { always o1[t]:tau = 1 }:tau)`, or by the
+session and the text, as `sat always (o1[t] = o3[t] && u[t] = { always o3[t]:bv[1] = 0 }:tau)` after
+`sat always o3[t]:sbf = 0`, exactly as `sat always o3[t]:bv[1] = 0` is there; and after `o1[t]:bv[1]` and
 `o2[t]:sbf`, the value `{ always o1[t] = o2[t] }:tau` is refused, and as an input it is refused and asked
-for again. A command without a constant of type tau is typed against the session's types as they are.
-A value read on its own, as an input, is typed as a command against the run's types; one that annotates
-a stream of the run with another type is refused with `o1:tau in the input, o1:sbf in the run`. A stream
-reached only through a call of a definition, not written in the constant, is not seen by this typing.
+for again. A value read on its own, as an input, keeps the types its text gives the run's streams, and
+one that annotates a stream of the run with another type is refused by the run with
+`o1:tau in the input, o1:sbf in the run`. A stream reached only through a call of a definition, not
+written in the constant, is not seen by this typing.
 
 ### The *this* input stream
 
