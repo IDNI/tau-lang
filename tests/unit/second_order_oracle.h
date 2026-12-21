@@ -16,9 +16,9 @@
 
 #include "second_order/so_ir.h"
 
-namespace second_order_test {
-
-using namespace idni::tau_lang::second_order;
+// Inside the namespace under test: every name is then found here or there
+// before one of the many that the test headers bring into the global scope.
+namespace idni::tau_lang::second_order::test {
 
 /// B = 2^W; a constant is its bitmask. With `coy` set, a constant that is
 /// neither 0 nor 1 is never judged, as a backend may answer.
@@ -270,6 +270,6 @@ struct generator {
 	}
 };
 
-} // namespace second_order_test
+} // namespace idni::tau_lang::second_order::test
 
 #endif // __IDNI__TAU__TESTS__SECOND_ORDER_ORACLE_H__

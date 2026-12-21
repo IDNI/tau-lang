@@ -22,7 +22,7 @@
 #include "second_order/so_letters.h"
 #include "second_order_oracle.h"
 
-using namespace second_order_test;
+namespace idni::tau_lang::second_order::test {
 
 namespace {
 
@@ -763,3 +763,5 @@ TEST_SUITE("second order") {
 		CHECK(e.st.failed == 1);
 	}
 }
+
+} // namespace idni::tau_lang::second_order::test
