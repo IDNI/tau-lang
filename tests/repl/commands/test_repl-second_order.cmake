@@ -96,6 +96,14 @@ add_repl_test(second_order-interval_of_functions
 	"sat ex f:bf[2]<sbf> all a, b, r, p ((a & r & p & f(r,p)') = 0 && (b & r' & f(r,p)) = 0)"
 	": T" NO_TRACE)
 
+# f(1,0) is asked to be 0 and to be 1, through two orders of the arguments
+add_repl_test(second_order-two_orders_of_arguments
+	"sat ex f:bf[2]<sbf> all v, a ((v' & a & f(a,v)) | (v & a' & f(v,a)')) = 0"
+	": F" NO_TRACE)
+add_repl_test(second_order-two_orders_of_arguments_agree
+	"sat ex f:bf[2]<sbf> all v, a ((v' & a & f(a,v)) | (v & a' & f(v,a))) = 0"
+	": T" NO_TRACE)
+
 # the coefficients of an sbf[n] are 0 or 1, those of a bf<sbf> any sbf
 add_repl_test(second_order-sbf_coefficients
 	"sat ex f:sbf[1] (f(0) != 0 && f(0) != 1)" ": F" NO_TRACE)

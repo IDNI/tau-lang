@@ -93,6 +93,8 @@ struct elimination_options {
 	size_t opens_before_decide = 2;///< openings before `decide` is asked
 	size_t max_coefficients = 4096;///< fresh variables of the expansion
 	size_t colour_steps = 1000000; ///< search steps of the colouring rule
+	/// for the tests: any plan of openings inside a prefix, by this number
+	std::optional<uint32_t> any_plan{};
 	size_t settle_size = 200;      ///< nodes of an atom whose variables leave
 	size_t max_rounds = 1000;
 	/// Decides the closed sentence `ex F phi`, or gives up.
@@ -428,7 +430,7 @@ private:
 				if (auto r = inequations(F, phi, opens)) return narrowed(*r);
 			if (o.prefix)
 				if (auto r = name_in_prefix(g, op, F, phi, o.max_named,
-					st.opened)) { ++st.prefix; return *r; }
+					st.opened, o.any_plan)) { ++st.prefix; return *r; }
 			if (auto r = flatten(F, phi)) { phi = *r; continue; }
 			if (o.fold)
 				if (auto r = fold(F, phi)) { phi = *r; continue; }

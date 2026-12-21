@@ -29,7 +29,7 @@ enum class verdict { same, differs, skipped, kept };
 
 /// Is phi without its function quantifiers equivalent to phi?
 verdict check(ir& g, unsigned w, fid phi, const elimination_options& o, elimination_stats& total,
-	std::string* why = nullptr)
+	std::string* why = nullptr, size_t* truths = nullptr)
 {
 	eliminator e(g, o);
 	const fid r = e.eliminate_all(phi);
@@ -63,6 +63,7 @@ verdict check(ir& g, unsigned w, fid phi, const elimination_options& o, eliminat
 		if (i == free.size()) {
 			b.env = a.env;
 			const bool x = a.eval(phi), y = b.eval(r);
+			if (truths && x && !a.gave_up) ++*truths;
 			if (!a.gave_up && !b.gave_up && x != y) {
 				differs = true;
 				if (why) *why = g.str(phi) + " is " + (x ? "T" : "F")
@@ -79,6 +80,7 @@ verdict check(ir& g, unsigned w, fid phi, const elimination_options& o, eliminat
 
 struct tally {
 	size_t same = 0, skipped = 0, kept = 0;
+	size_t truths = 0; // values of the free variables that make a case true
 	elimination_stats st;
 };
 
@@ -92,17 +94,20 @@ size_t rounds() {
 
 /// n formulas made by @p make, each in a store of its own.
 template <typename Make>
-tally run(size_t n, uint32_t seed, const elimination_options& o, Make&& make, bool coy = false) {
+tally run(size_t n, uint32_t seed, elimination_options o, Make&& make,
+	bool coy = false, unsigned width = 0)
+{
 	tally t;
 	n *= rounds();
 	for (size_t i = 0; i < n; ++i) {
-		const unsigned w = i % 3 == 0 ? 2 : 1;
+		const unsigned w = width ? width : i % 3 == 0 ? 2 : 1;
 		mask_constants c(w, coy);
 		ir g(c);
 		generator r(g, c.full, seed + static_cast<uint32_t>(i) * 7919u);
+		if (o.any_plan) o.any_plan = seed + static_cast<uint32_t>(i);
 		const fid phi = make(g, r, w);
 		std::string why;
-		const verdict v = check(g, w, phi, o, t.st, &why);
+		const verdict v = check(g, w, phi, o, t.st, &why, &t.truths);
 		if (v == verdict::differs) {
 			INFO("case ", i, " W=", w, ": ", why);
 			CHECK(v != verdict::differs);
@@ -115,7 +120,7 @@ tally run(size_t n, uint32_t seed, const elimination_options& o, Make&& make, bo
 
 void print_tally(const char* name, const tally& t) {
 	std::cout << name << ": same " << t.same << ", skipped " << t.skipped
-		<< ", kept " << t.kept << " | constant " << t.st.constant
+		<< ", kept " << t.kept << ", true " << t.truths << " | constant " << t.st.constant
 		<< " colouring " << t.st.colouring << " naming " << t.st.naming
 		<< " tuple " << t.st.tuple << " pairs " << t.st.pairs
 		<< " pinned " << t.st.pinned << " inequations " << t.st.inequations
@@ -212,6 +217,37 @@ fid one_atom(ir& g, generator& r, unsigned w) {
 		parts.push_back(f);
 	}
 	return g.ex(fs, eq ? g.conj(parts) : g.disj(parts));
+}
+
+/// One atom whose matrix is a random truth table over up to four bound
+/// variables and up to three applications to bound variables, 0 and 1. Over
+/// one atom of the algebra this is every such block.
+fid table_atom(ir& g, generator& r, unsigned) {
+	const unsigned k = r.chance(75) ? 2 : 1;
+	std::vector<vid> fs{ r.function(k) };
+	if (r.chance(35)) fs.push_back(r.function(static_cast<unsigned>(r.roll(1, 2))));
+	const int m = r.roll(2, 4);
+	std::vector<vid> xs;
+	for (int i = 0; i < m; ++i) xs.push_back(r.element());
+	std::vector<tid> points;
+	for (vid x : xs) points.push_back(g.var(x));
+	for (int i = r.roll(1, m == 4 ? 2 : 3); i > 0; --i) {
+		const vid f = r.pick(fs);
+		std::vector<tid> args;
+		for (unsigned j = 0; j < g.vars[f].arity; ++j)
+			args.push_back(r.chance(78) ? g.var(r.pick(xs))
+				: r.chance(50) ? g.one() : g.zero());
+		points.push_back(g.app(f, args));
+	}
+	const bool eq = r.chance(70);
+	const int ones = r.roll(8, 40);
+	tid t = g.zero();
+	for (uint64_t a = 0; a < (uint64_t(1) << points.size()); ++a)
+		if (r.chance(ones)) t = g.disj(t, g.minterm(points, a));
+	fid f = eq ? g.eq0(t) : g.ne0(t);
+	for (size_t i = xs.size(); i-- > 0; )
+		f = r.chance(eq ? 70 : 45) ? g.all({ xs[i] }, f) : g.ex({ xs[i] }, f);
+	return g.ex(fs, f);
 }
 
 /// Equations at the bound tuple and @p n inequations at bound tuples of their
@@ -324,6 +360,55 @@ TEST_SUITE("second order") {
 		print_tally("prefix", t);
 		CHECK(t.st.prefix > 500);
 		CHECK(t.st.opened > 50);
+	}
+	TEST_CASE("one atom under a prefix, any plan of openings") {
+		elimination_options o = only(false, false, false, false, false, false);
+		o.prefix = true;
+		o.any_plan = 0;
+		const tally t = run(1000, 17, o, one_atom);
+		print_tally("any plan", t);
+		CHECK(t.st.prefix > 500);
+		CHECK(t.st.opened > 50);
+	}
+	TEST_CASE("random tables under a prefix, any plan of openings") {
+		for (bool any : { false, true }) {
+			elimination_options o = only(false, false, false, false, false, false);
+			o.prefix = true;
+			if (any) o.any_plan = 0;
+			const tally t = run(1500, 18, o, table_atom, false, 1);
+			print_tally("tables", t);
+			CHECK(t.st.prefix > 1000);
+			CHECK(t.st.opened > 500);
+			// neither answer is rare
+			CHECK(t.truths * 10 > t.same);
+			CHECK(t.truths * 10 < t.same * 9);
+		}
+	}
+	TEST_CASE("values are named after all openings") {
+		// ex f all v all a. v' a f(a,v) | v a' f(v,a)' = 0 asks f(1,0) to be 0
+		// and to be 1. A plan can keep f(v,a) and open f(a,v); naming f(v,a)
+		// before that loses that its value at v = 1, a = 0 is f(1,0).
+		for (unsigned w : { 1u, 2u }) for (uint32_t plan = 0; plan < 64; ++plan) {
+			mask_constants c(w);
+			ir g(c);
+			const vid f = g.new_fn("f", 2);
+			const vid v = g.new_var("v"), a = g.new_var("a");
+			const tid tv = g.var(v), ta = g.var(a);
+			const fid phi = g.ex({ f }, g.all({ v }, g.all({ a }, g.eq0(g.disj(
+				g.conj(g.conj(g.neg(tv), ta), g.app(f, { ta, tv })),
+				g.conj(g.conj(tv, g.neg(ta)), g.neg(g.app(f, { tv, ta }))))))));
+			elimination_options o = only(false, false, false, false, false, false);
+			o.prefix = true;
+			if (plan) o.any_plan = plan;
+			eliminator e(g, o);
+			const fid r = e.eliminate_all(phi);
+			CHECK(e.st.prefix == 1);
+			CHECK(e.st.opened > 0);
+			oracle x(g, w);
+			x.env.resize(g.vars.size());
+			CHECK_FALSE(x.eval(phi));
+			CHECK_FALSE(x.eval(r));
+		}
 	}
 	TEST_CASE("a pinned function is written out") {
 		elimination_options o = only(false, false, false, false, false, false);

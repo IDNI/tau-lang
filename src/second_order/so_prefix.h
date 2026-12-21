@@ -24,7 +24,10 @@
  * OPENING. Where (1) or (2) fails, one application is opened on one variable,
  * f(t(v)) = v f(t(1)) | v' f(t(0)), which leaves the other applications of v
  * as they are. The plan of openings is made on the argument tuples alone,
- * before any term is touched, so its size is known in advance.
+ * before any term is touched, so its size is known in advance. All of it is
+ * carried out before the first value is named: the equations between values
+ * are those between the applications left at the end, and a value named while
+ * others are still to be opened would miss some.
  */
 
 #ifndef __IDNI__TAU__SECOND_ORDER__SO_PREFIX_H__
@@ -196,10 +199,14 @@ struct prefix_planner {
 	const std::vector<prefix_block>& blocks;
 	std::map<vid, size_t> block_of;
 	size_t max_apps = 256;
+	/// For the tests: take openings by this number, not the cheapest plan.
+	/// Every plan that ends without a conflict is right.
+	std::optional<uint32_t> any{};
 
 	/// The cheapest plan of those tried, or nullopt when every one leaves
 	/// more applications than allowed.
 	std::optional<plan> best(const state& s) {
+		if (any) return run(s, 3);
 		std::optional<plan> b;
 		for (int policy = 0; policy < 3; ++policy) {
 			auto p = run(s, policy);
@@ -327,6 +334,14 @@ private:
 				p.moves.push_back(m);
 				continue;
 			}
+			if (policy == 3) {
+				*any = *any * 1103515245u + 12345u;
+				const move m = *std::next(ms.begin(), static_cast<
+					std::ptrdiff_t>((*any >> 16) % ms.size()));
+				p.created += open(s, m);
+				p.moves.push_back(m);
+				continue;
+			}
 			vid v = ms.begin()->v;
 			for (const move& m : ms) {
 				const auto a = std::pair(block_of[m.v], m.v), b = std::pair(block_of[v], v);
@@ -349,7 +364,8 @@ private:
  * counts the openings made.
  */
 inline std::optional<fid> name_in_prefix(ir& g, ops& op, const std::set<vid>& F,
-	fid phi, size_t max_apps, size_t& opened)
+	fid phi, size_t max_apps, size_t& opened,
+	std::optional<uint32_t> any_plan = {})
 {
 	auto p = prefix_reader(g, op, F).read(phi);
 	if (!p) return std::nullopt;
@@ -390,6 +406,7 @@ inline std::optional<fid> name_in_prefix(ir& g, ops& op, const std::set<vid>& F,
 	}
 	prefix_planner pl(g, p->blocks);
 	pl.max_apps = max_apps;
+	pl.any = any_plan;
 	const auto as = apps();
 	auto plan = pl.best({ as.begin(), as.end() });
 	if (!plan) return std::nullopt;
