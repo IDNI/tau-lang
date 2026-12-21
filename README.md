@@ -5565,7 +5565,10 @@ asks each conjunct of that body that reads only steps before its own at the last
 every step: `o1[t-2] = i3[t-2]` is asked as `o1[t] = i3[t]`, where the step chooses `o1`, as the
 executable form of an alternative asks it; asked two steps later, it would only check values
 already played, and never tie `o1` to `i3`. Such an alternative is decided at each warm-up step on
-the inputs read up to that step: its conjuncts are asked at the step by the rules above, and at the
+the inputs read up to that step: its conjuncts are asked at the step by the rules above, one that
+looks back `k` steps from `k` steps after the revision (beside a running
+`o1[t]:bv[2] != o1[t-1]:bv[2]` and an update that looks back two steps, `o1[s+2] != o1[s+1]` is
+asked at step `s+2`), and at the
 end of the lookback only those that read no input after the step (the outputs after it stay free),
 with the alternatives after it, which answer every input. Asked there whole, it would read the
 inputs of the steps after the current one, which hold for every value: with

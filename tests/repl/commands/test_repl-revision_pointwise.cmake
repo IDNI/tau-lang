@@ -147,6 +147,27 @@ add_multiline_repl_test(revision_pointwise-conditional_own_step_alternative_play
 	FAIL_REGEX "o1\\[2\\] *:= (\\{ )?[013]|Error|Assertion|Aborted"
 	REQUIRES bv)
 
+# UNVERIFIED (hand derivation, not run; 21 Dec 2026). In the warm-up of a
+# revision, a clause that looks back k steps of an alternative a step plays
+# by its body holds from k steps after the revision, as in any alternative.
+# The run prefers o1 = 1 (output-prefer).
+#   phi = o1 != o1[t-1] && o1 != i3 (bv[2]), i3 = 2 at every step. Step 1:
+#   psi = o1 != o1[t-2] && o1 != 0, in effect from step 2; the revision
+#   aligns phi to psi's lookback, and phi && psi has no solution for some
+#   inputs (o1[t-1], o1[t-2] and i3 the three values other than 0), so a
+#   step plays it by its body, each clause read at its own step, where it
+#   has a solution, else psi. Warm-up steps 2 and 3 (lookback 2): at step
+#   2 o1 != i3 and o1 != 0 hold: o1[2] = 1; at step 3 phi's o1[3] !=
+#   o1[2] holds as well: o1[3] = 3. At step 4 phi && psi has no solution
+#   (o1[4] != 3, 2, 1, 0) and psi plays: o1[4] in {2, 3}.
+# Before, nothing asked o1[3] != o1[2] at step 3: o1[3] = 1.
+add_multiline_repl_test(revision_pointwise-lookback_clause_holds_in_the_warm_up_of_a_conditional_alternative
+	"o1\\[2\\] *:= (\\{ )?1( \\})?\n.*o1\\[3\\] *:= (\\{ )?3( \\})?\n.*o1\\[4\\] *:= (\\{ )?[23]( \\})?\n"
+	STDIN "run 5 steps G(u[t] = i1[t]) && G(o1[t]:bv[2] != o1[t-1]:bv[2] && o1[t]:bv[2] != i3[t]:bv[2])\\nF\\n2\\nalways (o1[t]:bv[2] != o1[t-2]:bv[2] && o1[t]:bv[2] != 0)\\n2\\nF\\n2\\nF\\n2\\nF\\n2\\nq\\nq\\nq\\n"
+	ENV "TAU_OUTPUT_PREFER=o1=1"
+	FAIL_REGEX "o1\\[3\\] *:= (\\{ )?[012]|Error|Assertion|Aborted"
+	REQUIRES bv)
+
 # UNVERIFIED (hand derivation, not run; 21 Dec 2026). An update holds from
 # the step it takes effect at, also in the warm-up of a part it rebuilds.
 #   phi = [t > 0] -> o1[t] != o1[t-1] (bv[2]); at step 1 the update

@@ -6466,6 +6466,16 @@ static tref read_later(tref f, int_t k) {
 // step after it depends on it; played by its body, which has no such form,
 // it would ask it only two steps after the values it reads were played,
 // and never tie o1 to i3. Kept as it is when no conjunct changes.
+// Only the conjuncts at the top are read later: a disjunction is one
+// conjunct, as its disjuncts may read different steps of one clause
+// (`o1[t-1] = 0 || o1[t-2] = 0`, aligned from `o1[t] = 0 || o1[t-1] = 0`,
+// is read as `o1[t] = 0 || o1[t-1] = 0`, not `o1[t] = 0`). So a clause
+// the normal form joins with one that reads a later step (equations
+// that share a stream position, squeeze_absorb), or that sits in a
+// disjunct of a body the normal form spreads into a disjunction reading
+// the current step (a disjunctive running clause beside the update),
+// keeps its aligned position: the step only checks it on the values
+// played, as before.
 template <NodeType node>
 static tref at_last_steps_read(tref body) {
 	using tau = tree<node>;
@@ -6477,6 +6487,32 @@ static tref at_last_steps_read(tref body) {
 		return tau::build_wff_and(a, b);
 	}
 	return read_later<node>(body, past_lookback<node>(body, true));
+}
+
+// The conjuncts conjoined at the top of @p f, a grounded formula, that read
+// a stream and read every stream at a step from @p from to @p to.
+template <NodeType node>
+static trefs conjuncts_reading_within(tref f, int_t from, int_t to) {
+	using tau = tree<node>;
+	auto within = [&](tref c) {
+		const trefs vs = tau::get(c).select_top(
+			is_child<node, tau::io_var>);
+		return !vs.empty() && std::ranges::all_of(vs, [&](tref v) {
+			if (!is_io_initial<node>(v)) return false;
+			const int_t p = get_io_time_point<node>(v);
+			return p >= from && p <= to;
+		});
+	};
+	trefs kept;
+	std::function<void(tref)> walk = [&](tref n) {
+		const auto& x = tau::get(n);
+		if (x.child_is(tau::wff_and)) {
+			walk(x[0].first());
+			walk(x[0].second());
+		} else if (within(n)) kept.push_back(n);
+	};
+	walk(f);
+	return kept;
 }
 
 // The conjuncts conjoined at the top of @p f, a grounded formula, that
@@ -6630,13 +6666,18 @@ result<trefs> interpreter<node>::part_at_(size_t part_idx, int_t t,
 		// step t from which the body has no solution at ut whatever the
 		// inputs is not played), with the continuations after it, which
 		// answer every input; the conjuncts that read its own step are
-		// asked at t, as below for any alternative.
+		// asked at t, as below for any alternative, and so are those
+		// that look back once every step they read is one of the
+		// revision (below).
+		// the body of such an alternative, else nullptr
+		tref played = nullptr;
 		if (revision_warm_up && !own_step && !far_of_(part))
 			if (auto bp = body_played_.find(basis);
 				bp != body_played_.end())
 			{
 				tref body = bp->second ? tau::get(basis)[0].first()
 					: basis;
+				played = body;
 				TAU_TRY(tref body_ut, update_to_time_point(body, ut));
 				tref asked = no_input_after<node>(body_ut, t);
 				if (bp->second) {
@@ -6749,6 +6790,22 @@ result<trefs> interpreter<node>::part_at_(size_t part_idx, int_t t,
 					TAU_TRY(tref at_t, tau_lang::update_to_time_point<
 						node>(c->get(), t));
 					add(at_t);
+				}
+				// An alternative played by its body reads each of its
+				// clauses at the last step the clause reads
+				// (at_last_steps_read), so asked at ut a clause that
+				// looks back reads only steps after t and constrains
+				// nothing at t. Its executable form would ask it from k
+				// steps after the revision, k its lookback: its form
+				// aligned to the deepest lookback, asked at ut, reads
+				// step t there. So each conjunct of the body is asked
+				// at t once every step it reads is one the revision
+				// played.
+				if (played) {
+					TAU_TRY(tref body_t, tau_lang::update_to_time_point<
+						node>(played, t));
+					for (tref c : conjuncts_reading_within<node>(body_t,
+						revision_start_, t)) add(c);
 				}
 				if (!own.empty()) {
 					tref clauses = own.size() == 1 ? own.front()
