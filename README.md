@@ -25,16 +25,17 @@
     3. [Program-level combination of specifications](#program-level-combination-of-specifications)
     4. [Satisfiability and execution](#satisfiability-and-execution)
     5. [Boolean functions](#boolean-functions)
-    6. [Bitvectors](#bitvectors)
-    7. [Functions and predicates](#functions-and-predicates)
-    8. [Constants](#constants)
-    9. [Streams](#streams)
-    10. [Variables and uninterpreted constants](#variables-and-uninterpreted-constants)
-    11. [Type system](#type-system)
-    12. [Abstract data types](#abstract-data-types)
-    13. [Constant time constraints](#constant-time-constraints)
-    14. [Pointwise revision](#pointwise-revision)
-    15. [Reserved symbols](#reserved-symbols)
+    6. [Functions as variables](#functions-as-variables)
+    7. [Bitvectors](#bitvectors)
+    8. [Functions and predicates](#functions-and-predicates)
+    9. [Constants](#constants)
+    10. [Streams](#streams)
+    11. [Variables and uninterpreted constants](#variables-and-uninterpreted-constants)
+    12. [Type system](#type-system)
+    13. [Abstract data types](#abstract-data-types)
+    14. [Constant time constraints](#constant-time-constraints)
+    15. [Pointwise revision](#pointwise-revision)
+    16. [Reserved symbols](#reserved-symbols)
 5. [Command line interface](#command-line-interface)
 	1. [`tau` — interpreter and REPL](#tau--interpreter-and-repl)
 	2. [`tau gen` (`tau codegen`) and `tau compile`](#tau-gen-tau-codegen-and-tau-compile--synthesis-to-executable-compiler)
@@ -2924,6 +2925,55 @@ For example, the following is a valid Boolean function of general type:
 ```
 
 where `x`, `y` and `z` are variables.
+
+## **Functions as variables**
+
+`ex` and `all` also range over Boolean functions. A variable is a function when
+it is applied to arguments:
+
+```
+valid all f ex x f(x):sbf >= f(0)
+sat   ex f all x f(x):sbf = x'
+```
+
+**What the functions are.** A Boolean function of k arguments over a Boolean
+algebra B is fixed by its 2^k values at the arguments 0 and 1:
+`f(x) = f(1) & x | f(0) & x'`. So `f(a) = 0 && f(1) = 1` has a solution f exactly
+when `a = 0`. It is not a table that gives each argument a value of its own.
+
+**Types.** The number of arguments and the algebra are read from the formula.
+Both can be written:
+
+| Type | Functions |
+|---|---|
+| `bf` | Boolean functions, arguments and algebra inferred |
+| `bf[2]` | of two arguments |
+| `bf<sbf>`, `bf[2]<bv[8]>` | over the algebra named |
+| `bf[1]<bf[1]<sbf>>` | whose arguments and values are functions themselves |
+| `sbf[2]` | whose values at 0 and 1 are 0 or 1 |
+
+**Functions compared with each other.** `f = g` and `f <= g` hold when they hold
+at all arguments. A constant of the algebra stands for a constant function. In a
+constant of type `sbf` the letters `x1`, `x2`, ... are the arguments:
+
+```
+valid all f:bf[2]<sbf> ex g f <= g
+valid all f:sbf[2] (f = {x1 x2'}:sbf -> (all x, y f(x,y) = x & y'))
+```
+
+**Values.** `solve` gives a value for each function that `ex` binds at the front
+of its argument, as a term in `x1`, `x2`, ...:
+
+```
+solve ex f:bf[1]<sbf> (f(0) = 1 && f(1) = 0)
+```
+
+prints `f := x1'`.
+
+**Over time.** A function can be chosen at each step, as in
+`always ex f:bf[1]<sbf> f(o1[t]) = 1`. One function for all steps
+(`ex f always ...`), streams of functions and functions passed to definitions are
+not supported yet and are refused with a message.
 
 ## **Bitvectors**
 
