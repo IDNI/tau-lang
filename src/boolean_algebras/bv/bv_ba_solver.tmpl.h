@@ -1527,8 +1527,8 @@ inline std::vector<cvc5::Term> bv_free_constants(const cvc5::Term& t) {
  * The work of a bounded child that looks for a model: the answer of a child
  * is one byte, so the model crosses to the parent in the file.
  * @param question The cvc5 term.
- * @param alternating Whether the solver also takes
- * `config_cvc5_solver_alternating_quantifiers`.
+ * @param alternating Whether the quantification alternates (the
+ * alternation gate of `config_cvc5_solver`).
  * @param vars The terms whose values are written.
  * @param path The UTF-8 path of the file the parent made for the values.
  * @return The verdict as a `bv_sat_status` byte; nullopt when the values
@@ -1539,8 +1539,7 @@ inline std::optional<uint8_t> bv_model_to_file(const cvc5::Term& question,
 	const std::string& path)
 {
 	cvc5_solver solver;
-	if (alternating) config_cvc5_solver_alternating_quantifiers(solver);
-	config_cvc5_solver(solver);
+	config_cvc5_solver(solver, false, alternating);
 	solver.assertFormula(question);
 	auto r = solver.checkSat();
 	if (!r.isSat()) return static_cast<uint8_t>(r.isUnknown()

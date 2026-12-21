@@ -109,6 +109,12 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 		return qlt_bind_options<node_t>(repo);
 	}
 
+	/// @brief `true` when @p x is one known set: not inexact, and its pieces
+	/// in a known order.
+	static bool exact_constant(const qlt& x) {
+		return !x.inexact && !qlt_pieces_unordered(x);
+	}
+
 	/// @brief `true` when @p x is held as the single piece covering Q; a
 	/// value covering Q in several pieces of unknown order is not recognised,
 	/// and an inexact `top` stands for an unknown set.
