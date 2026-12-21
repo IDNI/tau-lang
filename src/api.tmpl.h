@@ -2522,9 +2522,7 @@ result<tref> api<node>::normalize_formula(tref fm) {
 
 /** @internal @copydoc api::formula_normal_form @endinternal */
 template <NodeType node>
-result<tref> api<node>::formula_normal_form(tref fm, bool refuse_unresolved,
-	bool normalized)
-{
+result<tref> api<node>::formula_normal_form(tref fm, bool refuse_unresolved) {
 	result<tref> r;
 	if (!fm) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
@@ -2550,7 +2548,6 @@ result<tref> api<node>::formula_normal_form(tref fm, bool refuse_unresolved,
 		code::internal_error, "Failed to apply recurrence relations");
 	TAU_TRY(applied, refuse_unresolved_calls<node>(applied,
 		nso_rr.rec_relations));
-	if (!normalized) return r.with_assert_check_value(applied);
 	TAU_TRY_OR(r, normalizer<node>(applied),
 		code::internal_error, "Normalization failed");
 	DBG(assert(r.is_well_formed());)
@@ -3908,41 +3905,11 @@ result<bool> api<node>::decide_valid(tref fm) {
 		// be handed a null formula, so a normalization failure is an error
 		// without a verdict. A call that none of the definitions of a spec
 		// root applies to has none: it is refused before normalization.
-		TAU_TRY_OR(tref nfm, formula_normal_form(fm, true, false),
+		TAU_TRY_OR(tref nfm, formula_normal_form(fm, true),
 			code::internal_error,
-			"the definitions gave neither a formula nor an error, so "
+			"the normalizer gave neither a formula nor an error, so "
 			"the validity of the formula is not checked");
-		// is_tau_impl decides the negation of the formula it is given.
-		// The normal form of a temporal formula is a disjunction of
-		// clauses, and its negation a conjunction whose paths are every
-		// choice of one literal per clause: a chain of four <-> over
-		// always statements has a normal form of 16 clauses, whose
-		// negation has millions of paths. A formula that reads every
-		// stream at step t, with no time constraint, means the same in
-		// any shape, as no clause of it starts later than another: it
-		// is handed over as it stands, is_tau_impl normalizes it, and
-		// its negation has the paths of the formula negated (a few
-		// thousand for that chain). Any other formula is normalized
-		// first, its clauses read with the warm-ups of their lookbacks.
-		auto reads_step_t_only = [](tref f) {
-			const auto& t = tau::get(f);
-			if (!t.find_top(is_temporal_quantifier<node>)
-				|| t.find_top(is<node, tau::constraint>)
-				|| t.find_top(is<node, tau::fwd_shift>))
-					return false;
-			for (tref v : t.select_top(is_child<node, tau::io_var>))
-				if (is_io_initial<node>(v)
-					|| get_io_var_shift<node>(v) != 0)
-						return false;
-			return true;
-		};
-		if (!reads_step_t_only(nfm)) {
-			TAU_TRY_OR(nfm, normalizer<node>(nfm),
-				code::internal_error,
-				"the normalizer gave neither a formula nor an error, "
-				"so the validity of the formula is not checked");
-		}
-		// Valid iff T (tautology) implies the formula, i.e. iff
+		// Valid iff T (tautology) implies the normalized formula, i.e. iff
 		// no trace violates it. is_tau_impl checks unsat of the negation
 		// with the inputs quantified universally, which only says the
 		// system cannot force the negation; every input is read as an

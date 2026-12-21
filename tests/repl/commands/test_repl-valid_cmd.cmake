@@ -125,11 +125,11 @@ add_repl_test(valid_cmd-qlt_neq-closed_symbolic_interval "valid a:qlt < b:qlt ->
 add_repl_test(valid_cmd-iff_chain_of_always_statements_is_associative
 	"valid ((((G (o1[t]:bv[1] = {1}:bv[1])) <-> (G (o2[t]:bv[1] = {1}:bv[1]))) <-> (G (o3[t]:bv[1] = {1}:bv[1]))) <-> (G (o4[t]:bv[1] = {1}:bv[1]))) <-> (((G (o1[t]:bv[1] = {1}:bv[1])) <-> (G (o2[t]:bv[1] = {1}:bv[1]))) <-> ((G (o3[t]:bv[1] = {1}:bv[1])) <-> (G (o4[t]:bv[1] = {1}:bv[1]))))"
 	": T" TIMEOUT 60)
-# valid decides the negation of the formula it is given. Negating the
-# normal form of such a chain, a disjunction of clauses, gives a conjunction
-# whose paths are every choice of one literal per clause, millions for four
-# statements; a formula that reads every stream at step t is negated as
-# written instead. Associativity holds whatever the statements are.
+# valid decides the negation of the normal form. Unless the temporal layer
+# is put in reduced DNF, the 16 clauses of such a chain do not fold, and
+# their negation has a path for every choice of one literal per clause,
+# millions for four statements. Associativity holds whatever the
+# statements are.
 add_repl_test(valid_cmd-iff_chain_of_always_and_sometimes_is_associative
 	"valid ((((G (o1[t]:bv[1] = {1}:bv[1])) <-> (F (o2[t]:bv[1] = {1}:bv[1]))) <-> (G (o3[t]:bv[1] = {1}:bv[1]))) <-> (F (o4[t]:bv[1] = {1}:bv[1]))) <-> (((G (o1[t]:bv[1] = {1}:bv[1])) <-> (F (o2[t]:bv[1] = {1}:bv[1]))) <-> ((G (o3[t]:bv[1] = {1}:bv[1])) <-> (F (o4[t]:bv[1] = {1}:bv[1]))))"
 	": T" TIMEOUT 60)
