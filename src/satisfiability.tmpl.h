@@ -1496,6 +1496,123 @@ result<tref> always_to_unbounded_continuation(tref fm,
 	return r.with_value(result);
 }
 
+// The outputs transform_to_eventual_variables adds for the early instances
+// of the Nth sometimes body (early_instances_of_sometimes): `_eNw`, raised
+// at the last fixed step k the body reads when an early instance holds, and
+// `_eNm`, raised at a step t when the local part of the instance at t holds.
+inline std::string early_witness_name(size_t n) {
+	return "_e" + std::to_string(n) + "w";
+}
+inline std::string early_local_name(size_t n) {
+	return "_e" + std::to_string(n) + "m";
+}
+inline bool is_early_witness_name(const std::string& name) {
+	return name.size() > 3 && name.starts_with("_e") && name.ends_with("w");
+}
+
+/**
+ * @internal
+ * @brief The instances of a `sometimes` body asked before the last fixed
+ * step it reads, as one disjunction over fixed steps.
+ *
+ * `transform_to_eventual_variables` meets a sometimes by the drop of a
+ * flag, which implies the body at the step of the drop. A body that reads
+ * a stream at a fixed step k, such as `i1[5]` in
+ * `sometimes o1[t-2] = i1[5] && t < 4`, is known at a step t < k only once
+ * step k has come: a drop at t would have to predict i1[5], although a
+ * strategy can fill the instances before k (o1[0] = 0, o1[1] = 1) and know
+ * at step k that one of them holds. The disjunction returned here meets
+ * the sometimes at step k instead: it holds the instances at the steps
+ * from @p start_time + @p st_lookback up to k - 1, each with its time
+ * constraints evaluated at its step, so it implies the sometimes.
+ *
+ * The instances are kept off the inputs of their own steps, whose game
+ * the normalizer decides in time exponential in the number of instances
+ * (a minute for four, beyond two for six). The conjuncts of the body that
+ * read no fixed step and no time constraint, its local part, are asked at
+ * their own step instead: @p local receives their conjunction, which the
+ * caller requires at each step t where the output `_eNm[t]`
+ * (early_local_name) is raised, and the instance at t holds `_eNm[t] != 0`
+ * in their place. An input the rest of the body reads relative to t is
+ * quantified universally in its instance, which then implies the instance
+ * itself. Both keep the disjunction an implication of the sometimes. What
+ * the quantifier gives up: an early instance whose conjunct mixes a fixed
+ * step with an input of its own step that an output must answer, such as
+ * `o1[t] = i1[5] + i1[t]`, is not counted (the answer stays F there, as
+ * without the early instances).
+ * @tparam node Tree node type.
+ * @param smt A `sometimes` clause (the wff whose child is the
+ * `wff_sometimes`), before its time constraints become flag streams.
+ * @param st_lookback Lookback of @p smt.
+ * @param start_time Time step at which execution begins.
+ * @param n Number of the sometimes clause, naming `_eNm`.
+ * @param last_fixed [out] The last fixed step @p smt reads, -1 if none.
+ * @param local [out] The local part of the body when the disjunction uses
+ * `_eNm`, else nullptr.
+ * @return A result carrying the disjunction, or `F` when @p smt reads no
+ * fixed step after its first instance or no instance can hold; a failed
+ * result when an instance cannot be normalized.
+ * @endinternal
+ */
+template <NodeType node>
+result<tref> early_instances_of_sometimes(tref smt, const int_t st_lookback,
+	const int_t start_time, size_t n, int_t& last_fixed, tref& local)
+{
+	using tau = tree<node>;
+	result<tref> r;
+	local = nullptr;
+	tref body = tau::trim2(smt);
+	trefs io_vars = tau::get(body).select_top(is_child<node, tau::io_var>);
+	last_fixed = -1;
+	for (tref v : io_vars)
+		if (is_io_initial<node>(v))
+			last_fixed = std::max(last_fixed,
+				get_io_time_point<node>(v));
+	if (last_fixed <= start_time + st_lookback)
+		return r.with_value(tau::_F());
+	// Split off the local part
+	trefs local_part, rest;
+	for (tref c : get_cnf_wff_clauses<node>(body)) {
+		const trefs vs = tau::get(c).select_top(is_child<node, tau::io_var>);
+		bool is_local = !vs.empty()
+			&& !tau::get(c).find_top(is<node, tau::constraint>);
+		for (tref v : vs) if (is_io_initial<node>(v)) is_local = false;
+		(is_local ? local_part : rest).push_back(c);
+	}
+	if (!local_part.empty() && !rest.empty()) {
+		local = tau::build_wff_and(local_part);
+		body = tau::build_wff_and(rest);
+		io_vars = tau::get(body).select_top(is_child<node, tau::io_var>);
+	}
+	const size_t flag_type = get_ba_type_id<node>(bool_carrier_type<node>());
+	tref early = tau::_F();
+	for (int_t t = start_time + st_lookback; t < last_fixed; ++t) {
+		TAU_TRY(tref instance, fm_at_time_point<node>(body, io_vars, t));
+		subtree_map<node, tref> ctns;
+		for (tref c : tau::get(instance)
+				.select_top(is<node, tau::constraint>))
+			ctns.emplace(c, ctn_holds_at<node>(c, t)
+				? tau::_T_trimmed() : tau::_F_trimmed());
+		if (!ctns.empty())
+			instance = rewriter::replace<node>(instance, ctns);
+		subtree_set<node> relative_inputs;
+		for (tref v : io_vars) {
+			if (is_io_initial<node>(v)
+				|| !tau::get(v)[0].is_input_variable()) continue;
+			TAU_TRY(tref at, transform_io_var<node>(v, t));
+			if (relative_inputs.emplace(at).second)
+				instance = tau::build_wff_all(at, instance, false);
+		}
+		TAU_TRY(tref normed, normalize_non_temp<node>(instance));
+		if (tau::get(normed).equals_F()) continue;
+		if (local) normed = tau::build_wff_and(normed, tau::build_bf_neq_0(
+			build_out_var_at_n<node>(tau::build_var_name(
+				early_local_name(n)), t, flag_type)));
+		early = tau::build_wff_or(early, normed);
+	}
+	return r.with_value(early);
+}
+
 /**
  * @internal
  * @brief Replace every `sometimes` sub-formula in a single normalized Tau
@@ -1571,6 +1688,11 @@ result<std::pair<tref, int_t>> transform_to_eventual_variables(tref fm,
 		trefs st_io_vars = tau::get(smt_fms[n])
 				.select_top(is_child<node, tau::io_var>);
 		int_t st_lookback = get_max_shift<node>(st_io_vars);
+		int_t last_fixed = -1;
+		tref early_local = nullptr;
+		TAU_TRY(tref early, early_instances_of_sometimes<node>(
+			smt_fms[n], st_lookback, start_time, n, last_fixed,
+			early_local));
 
 		// Transform constant time constraints to io var in sometimes statement
 		tref ctn_initials = tau::_T(), ctn_assm = tau::_T();
@@ -1629,8 +1751,44 @@ result<std::pair<tref, int_t>> transform_to_eventual_variables(tref fm,
 			<< " replaced by flag " << ss.str()
 			<< ", accumulated flag assumptions: " << LOG_FM(ev_assm);
 
-		ev_collection = tau::build_bf_or(
-			ev_collection, eNt_without_lookback);
+		// An instance before the last fixed step k psi reads also meets
+		// the sometimes (early_instances_of_sometimes), without a drop of
+		// the flag: the output _eNw[k], chosen after every stream those
+		// instances read, may be raised only when one of them holds, and
+		// it stands for the flag in the final sometimes. The drop rule
+		// above and the steps of the always part stay as they are: the
+		// instances written into the drop rule were copied into every step,
+		// and the runs over those steps grew from a second to a minute when
+		// psi also reads an input at its own step.
+		tref flag_term = eNt_without_lookback;
+		if (!tau::get(early).equals_F()) {
+			tref early_w = build_out_var_at_n<node>(
+				tau::build_var_name(early_witness_name(n)),
+				last_fixed, flag_type);
+			ev_assm = tau::build_wff_and(ev_assm, tau::build_wff_imply(
+				tau::build_bf_neq_0(early_w), early));
+			flag_term = tau::build_bf_and(flag_term,
+				tau::build_bf_neg(early_w));
+			// _eNm[t] != 0 -> (local part of psi at t), at the step of
+			// psi in the drop rule above
+			if (early_local) {
+				const int_t sh = (max_st_lookback == 0
+					&& aw_lookback == 0) ? 1
+					: (max_st_lookback - st_lookback) + aw_lookback;
+				tref m = tau::build_var_name(early_local_name(n));
+				tref m_at = sh == 0
+					? build_out_var_at_t<node>(m, flag_type, "t")
+					: build_out_var_at_t_minus<node>(m,
+						static_cast<size_t>(sh), flag_type, "t");
+				ev_assm = tau::build_wff_and(ev_assm,
+					tau::build_wff_imply(tau::build_bf_neq_0(m_at),
+						shift_io_vars_in_fm<node>(early_local,
+							tau::get(early_local).select_top(
+								is_child<node, tau::io_var>),
+							sh)));
+			}
+		}
+		ev_collection = tau::build_bf_or(ev_collection, flag_term);
 	}
 	tref res = tau::_T();
 	// Check if always part is present
@@ -1798,6 +1956,36 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 	trefs io_vars = tau::get(aw).select_top(is_child<node, tau::io_var>);
 	trefs st_io_vars = tau::get(st_flags)
 				.select_top(is_child<node, tau::io_var>);
+	// The rules `_eNw[k] != 0 -> (instances of psi before step k)` of
+	// transform_to_eventual_variables read fixed steps only: they hold at
+	// every step once they hold at one. They are asked once, as a step of
+	// each run below, and left out of the steps of the always part and of
+	// chi_inf, which would otherwise carry every stream they read as a
+	// free variable through each of its steps (a fifth to a third of the
+	// time of the slower cases of test_repl-sat_fixed_future_input). The
+	// fixed steps they read stay in io_vars, so the runs still reach them.
+	tref aw_once = tau::_T();
+	{
+		trefs rest, once;
+		for (tref c : get_cnf_wff_clauses<node>(aw)) {
+			const trefs vs = tau::get(c)
+				.select_top(is_child<node, tau::io_var>);
+			bool fixed_only = !vs.empty(), early_rule = false;
+			for (tref v : vs) {
+				if (!is_io_initial<node>(v)) fixed_only = false;
+				else if (is_early_witness_name(
+						get_var_name<node>(v)))
+					early_rule = true;
+			}
+			(fixed_only && early_rule ? once : rest).push_back(c);
+		}
+		if (!once.empty()) {
+			aw_once = tau::build_wff_and(once);
+			aw = rest.empty() ? tau::_T() : tau::build_wff_and(rest);
+			LOG_DEBUG << "Early witness rules asked once: "
+				<< LOG_FM(aw_once);
+		}
+	}
 
 	// Note that time_point is also the lookback
 	const int_t time_point = get_max_shift<node>(io_vars);
@@ -1864,6 +2052,7 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 			fm_at_time_point<node>(st_flags, st_io_vars, i));
 		if (!st_step) return rr;
 		goal.push_back(*st_step);
+		goal.push_back(aw_once);
 		auto sat = rr.merge_take(
 			is_run_satisfiable_by_steps<node>(goal));
 		if (!sat) return rr;
@@ -1945,6 +2134,7 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 	trefs reach(run.begin(), run.begin() + std::clamp<int_t>(
 		anchor - s + 2, 1, (int_t)run.size()));
 	reach.push_back(chi_inf_anchored);
+	reach.push_back(aw_once);
 	LOG_DEBUG << "Fm to check sat (run up to the anchor and chi_inf): "
 		<< LOG_FM(tau::build_wff_and(reach));
 	auto run_sat = r.merge_take(is_run_satisfiable_by_steps<node>(reach));
