@@ -106,7 +106,7 @@ TEST_SUITE("a step that fails is not taken") {
 	TEST_CASE("a question about an update that is stopped") {
 		tau_api::reset_definitions();
 		const std::string update = "always o2[t]:bv[8] = i1[t]:bv[8]";
-		run_t i = built("always o1[t]:bv[8] = i1[t-1]:bv[8].");
+		run_t i = built("always ([t > 0] -> o1[t]:bv[8] = i1[t-1]:bv[8]).");
 		give(i, { { { "i1", "4" } }, "" });
 		const std::string before = shown(i);
 		CHECK(stopped_everywhere([&] {
@@ -120,7 +120,8 @@ TEST_SUITE("a step that fails is not taken") {
 	TEST_CASE("a refused input") {
 		tau_api::reset_definitions();
 		const std::string spec = "always (u[t] = i0[t] "
-			"&& o1[t]:bv[8] = i1[t]:bv[8] && o2[t]:bv[8] = i1[t-1]:bv[8]).";
+			"&& o1[t]:bv[8] = i1[t]:bv[8] "
+			"&& ([t > 0] -> o2[t]:bv[8] = i1[t-1]:bv[8])).";
 		run_t i = built(spec);
 		std::vector<event> given{ { { { "i0", "F" }, { "i1", "4" } }, "" } };
 		give(i, given[0]);
@@ -135,7 +136,7 @@ TEST_SUITE("a step that fails is not taken") {
 			CHECK(give(i, { refused, "" }).starts_with("error"));
 			CHECK(shown(i) == before);
 		}
-		for (const char* rule : { "F", "always o3[t]:bv[8] = 1.", "F" }) {
+		for (const char* rule : { "F", "always o3[t]:bv[8] = {9}:bv[8].", "F" }) {
 			given.push_back({ { { "i0", rule }, { "i1", "6" } }, "" });
 			CHECK(give(i, given.back()) == replayed(spec, given).first);
 		}
@@ -148,16 +149,16 @@ TEST_SUITE("a step that fails is not taken") {
 		options.output_remaps["o1"] = o1;
 		auto made = tau_api::get_interpreter(
 			"always (o1[t]:bv[8] = i1[t]:bv[8] "
-			"&& o2[t]:bv[8] = i1[t-1]:bv[8]).", options);
+			"&& ([t > 0] -> o2[t]:bv[8] = i1[t-1]:bv[8])).", options);
 		REQUIRE_MESSAGE(made.has_value(), text_of(made.report()));
 		run_t i = std::move(made.value());
-		CHECK(tau_api::take_step(i, { { "i1", "1" } }).has_value());
+		CHECK(tau_api::take_step(i, { { "i1", "4" } }).has_value());
 		CHECK(!tau_api::take_step(i, { { "i1", "2" } }).has_value());
 		CHECK(i.time_point == 1);
 		// the step is taken with another value, and reads the first one
 		CHECK(words(tau_api::take_step(i, { { "i1", "3" } }))
-			.starts_with("o1[1]:bv[8]=3 o2[1]:bv[8]=1"));
-		CHECK(o1->state->values == std::vector<std::string>{ "1", "3" });
+			.starts_with("o1[1]:bv[8]=3 o2[1]:bv[8]=4"));
+		CHECK(o1->state->values == std::vector<std::string>{ "4", "3" });
 	}
 
 	// The update of a step needs a file that cannot be opened: neither the
@@ -173,10 +174,10 @@ TEST_SUITE("a step that fails is not taken") {
 		std::vector<event> given{ { { { "i0", "F" }, { "i1", "4" } }, "" } };
 		give(i, given[0]);
 		const std::string before = shown(i);
-		CHECK(give(i, { { { "i0", "always o3[t]:bv[8] = 1." },
+		CHECK(give(i, { { { "i0", "always o3[t]:bv[8] = {9}:bv[8]." },
 			{ "i1", "5" } }, "" }).starts_with("error"));
 		CHECK(shown(i) == before);
-		given.push_back({ { { "i0", "always o2[t]:bv[8] = 1." },
+		given.push_back({ { { "i0", "always o2[t]:bv[8] = {9}:bv[8]." },
 			{ "i1", "6" } }, "" });
 		CHECK(give(i, given.back()) == replayed(spec, given).first);
 	}
@@ -189,7 +190,7 @@ TEST_SUITE("a step that fails is not taken") {
 		interpreter_options options;
 		options.output_remaps["o1"] = o1;
 		options.input_remaps["i1"] = std::make_shared<vector_input_stream>(
-			std::vector<std::string>{ "1", "2", "3", "4" });
+			std::vector<std::string>{ "5", "2", "3", "4" });
 		auto made = tau_api::get_interpreter(
 			"always o1[t]:bv[8] = i1[t]:bv[8].", options);
 		REQUIRE_MESSAGE(made.has_value(), text_of(made.report()));
@@ -201,7 +202,7 @@ TEST_SUITE("a step that fails is not taken") {
 		CHECK(four_steps());
 		CHECK(i.time_point == 4);
 		CHECK(o1->state->values
-			== std::vector<std::string>{ "1", "2", "3", "4" });
+			== std::vector<std::string>{ "5", "2", "3", "4" });
 	}
 
 	// A step that does not go on by itself is an error of the interactive

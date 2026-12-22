@@ -7,10 +7,10 @@ the interpreter where it was, and the same step can be taken after it.
 import tau_loader as tau
 
 SPEC = ("always (u[t] = i0[t] && o1[t]:bv[8] = i1[t]:bv[8]"
-	" && o2[t]:bv[8] = i1[t-1]:bv[8]).")
+	" && ([t > 0] -> o2[t]:bv[8] = i1[t-1]:bv[8])).")
 STEPS = [{"i0": "F.", "i1": 5},
 	{"i0": "always o3[t]:bv[8] = i1[t]:bv[8] + i1[t-1]:bv[8].", "i1": 6},
-	{"i0": "always o1[t]:bv[8] = 9.", "i1": 7}, {"i0": "F.", "i1": 8}]
+	{"i0": "always o1[t]:bv[8] = { 9 }:bv[8].", "i1": 7}, {"i0": "F.", "i1": 8}]
 
 
 def outputs(result):

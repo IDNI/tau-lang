@@ -128,7 +128,7 @@ TEST_SUITE("copies of a run") {
 	TEST_CASE("many checkpoints, dropped and gone back to in any order") {
 		tau_api::reset_definitions();
 		const std::string spec
-			= "always o1[t]:bv[8] = o1[t-1]:bv[8] + i1[t]:bv[8].";
+			= "always ([t > 0] -> o1[t]:bv[8] = o1[t-1]:bv[8] + i1[t]:bv[8]).";
 		run_t i = built(spec);
 		std::vector<checkpoint<node_t>> states;
 		std::vector<std::string> next;
@@ -156,7 +156,7 @@ TEST_SUITE("copies of a run") {
 		tau_api::reset_definitions();
 		run_t i = built("always o1[t]:bv[8] = i1[t]:bv[8].");
 		auto next = clone_of(i);
-		for (const char* u : { "always o2[t]:bv[8] = 1",
+		for (const char* u : { "always o2[t]:bv[8] = {1}:bv[8]",
 			"always o3[t]:bv[8] = i1[t]:bv[8]" })
 		{
 			auto done = tau_api::update(next, u);
@@ -190,7 +190,7 @@ TEST_SUITE("a query of a run") {
 	// the next.
 	TEST_CASE("a value asked for is not remembered") {
 		tau_api::reset_definitions();
-		run_t i = built("always o5[t]:bv[8] = i1[t-1]:bv[8].");
+		run_t i = built("always ([t > 0] -> o5[t]:bv[8] = i1[t-1]:bv[8]).");
 		give(i, { { { "i1", "5" } }, "" });
 		auto asked = tau_api::query(i, { { "i1", "255" } });
 		REQUIRE_MESSAGE(asked.has_value(), text_of(asked.report()));
@@ -249,7 +249,7 @@ TEST_SUITE("a query of a run") {
 		run_t i = built("always u[t] = i0[t].");
 		REQUIRE(tau_api::query(i, { { "i0", "always o9[t]:sbf = 1." } })
 			.has_value());
-		CHECK(tau_api::get_interpreter("always o9[t]:bv[8] = 1.")
+		CHECK(tau_api::get_interpreter("always o9[t]:bv[8] = {1}:bv[8].")
 			.has_value());
 	}
 }
@@ -265,18 +265,18 @@ TEST_SUITE("the streams of a clone") {
 			"always o1[t]:bv[8] = i1[t]:bv[8].", options);
 		REQUIRE_MESSAGE(made.has_value(), text_of(made.report()));
 		run_t i = std::move(made.value());
-		give(i, { { { "i1", "1" } }, "" });
+		give(i, { { { "i1", "4" } }, "" });
 		REQUIRE(o1->get_values().size() == 1);
 		run_t clone = clone_of(i);
 		CHECK(give(clone, { { { "i1", "2" } }, "" })
 			.starts_with("o1[1]:bv[8]=2"));
-		CHECK(give(clone, { {}, "always o2[t]:bv[8] = 1" })
+		CHECK(give(clone, { {}, "always o2[t]:bv[8] = {1}:bv[8]" })
 			.starts_with("yes"));
 		give(clone, { { { "i1", "3" } }, "" });
 		REQUIRE(tau_api::query(i, { { "i1", "4" } }).has_value());
 		CHECK(o1->get_values().size() == 1);
 		give(i, { { { "i1", "5" } }, "" });
-		CHECK(o1->get_values() == std::vector<std::string>{ "1", "5" });
+		CHECK(o1->get_values() == std::vector<std::string>{ "4", "5" });
 		// it has no input to read either: its input is at its end
 		auto unread = tau_api::step_noninteractive(clone);
 		CHECK(!unread.has_value());
@@ -308,7 +308,7 @@ TEST_SUITE("the streams of a clone") {
 				"o2 : bv[8] := out file(\"" + second + "\").\n"
 				"always o1[t] = i1[t]:bv[8].");
 			const event step{ { { "i1", "1" } }, "" };
-			const event second_output{ {}, "always o2[t]:bv[8] = 7" };
+			const event second_output{ {}, "always o2[t]:bv[8] = {7}:bv[8]" };
 			give(i, step);
 			run_t clone = clone_of(i);
 			give(clone, step);
@@ -336,7 +336,7 @@ TEST_SUITE("the streams of a clone") {
 		run_t i = built("always o1[t]:bv[8] = i1[t]:bv[8].");
 		run_t one = clone_of(i), two = clone_of(i);
 		CHECK(give(one, { {}, "always o9[t]:sbf = 1" }).starts_with("yes"));
-		CHECK(give(two, { {}, "always o9[t]:bv[8] = 4" })
+		CHECK(give(two, { {}, "always o9[t]:bv[8] = {4}:bv[8]" })
 			.starts_with("yes"));
 		const event step{ { { "i1", "1" } }, "" };
 		CHECK(give(one, step).find("o9[0]:sbf=1") != std::string::npos);

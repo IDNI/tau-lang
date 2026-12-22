@@ -9,7 +9,7 @@ import copy
 
 import tau_loader as tau
 
-SPEC = ("always (u[t] = i0[t] && o1[t]:bv[8] = i1[t-1]:bv[8]"
+SPEC = ("always (u[t] = i0[t] && ([t > 0] -> o1[t]:bv[8] = i1[t-1]:bv[8])"
 	" && o2[t]:bv[8] = i1[t]:bv[8]).")
 RULE = "always o3[t]:bv[8] = i1[t]:bv[8]."
 

@@ -134,16 +134,19 @@ inline std::vector<subject> subjects() {
 	add("always ((!(i0[t] = 0)) ? (u[t] = i0[t] && o0[t] = 0) : o0[t] = 1).",
 		rules, { "always o7[t]:sbf = 1" });
 	// an update that arrives one step late, and `this` in it
-	add("always (u[t] = i0[t-1] && o1[t]:sbf = i1[t]:sbf).",
+	add("(always ([t > 0] -> u[t] = i0[t-1])) && u[0] = 0 "
+		"&& (always o1[t]:sbf = i1[t]:sbf).",
 		{ { { { "i0", "F" }, { "i1", "0" } }, "" },
 		  { { { "i0", "always o2[t]:sbf = i1[t]:sbf." }, { "i1", "1" } }, "" },
 		  { { { "i0", "always o2[t]:sbf = 0." }, { "i1", "1" } }, "" } }, {});
 	// lookbacks, an output left open, a fixed step, a goal
-	add("always (o1[t]:bv[8] = i1[t-1]:bv[8] && o2[t]:bv[8] > i1[t]:bv[8]) "
-		"&& o3[4]:bv[8] = 7 && (sometimes o4[t]:bv[8] = 3).",
+	add("(always ([t > 0] -> o1[t]:bv[8] = i1[t-1]:bv[8])) "
+		"&& (always o2[t]:bv[8] > i1[t]:bv[8]) "
+		"&& o3[4]:bv[8] = {7}:bv[8] "
+		"&& (sometimes o4[t]:bv[8] = {3}:bv[8]).",
 		steps({ "i1" }, { "0", "5", "200" }),
-		{ "always o2[t]:bv[8] = 255", "always o5[t]:bv[8] = o1[t-2]:bv[8]",
-		  "always o1[t]:bv[8] = 1" });
+		{ "always o2[t]:bv[8] = {255}:bv[8]", "always o5[t]:bv[8] = o1[t-2]:bv[8]",
+		  "always o1[t]:bv[8] = {1}:bv[8]" });
 	// a past operator and an uninterpreted constant
 	add("always ((o1[t]:bv[1] = 1 <-> ((i1[t]:bv[1] = 1) since "
 		"(i2[t]:bv[1] = 1))) && o2[t]:bv[8] = <:c>:bv[8]).",
