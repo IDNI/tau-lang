@@ -49,6 +49,14 @@
  *                 whose z occur only as whole argument tuples or outside
  *                 arguments becomes one atom over the minterm coefficients.
  *
+ * First-order variables leave by the step of so_horn.h, exact in any algebra
+ * where at most one inequation meets them: those in no argument of F before
+ * the rules are tried, and all that is left at the end over a finite algebra
+ * (over an atomless one anti-prenexing takes them). Over a finite algebra a
+ * block with few minterm coefficients is also tried on them, and taken when
+ * every quantifier leaves: the sentence was then a Horn one, or one that only
+ * did not look it, and no solver is needed.
+ *
  * When none applies, one bound variable v is OPENED: f(t(v)) is
  * v f(t(1)) | v' f(t(0)) for every Boolean function f, so v leaves all
  * arguments. Finitely many variables are bound, and once none sits in an
@@ -74,6 +82,7 @@
 #include <array>
 #include <numeric>
 
+#include "so_horn.h"
 #include "so_prefix.h"
 
 namespace idni::tau_lang::second_order {
@@ -86,7 +95,7 @@ using vidset = std::set<vid>;
 struct elimination_options {
 	bool constant = true, dropped = true, colouring = true, naming = true, tuple = true,
 		pairs = true, pinned = true, inequations = true, prefix = true,
-		fold = true, open = true;
+		horn = true, fold = true, open = true;
 	/// up to how many points that can meet a value is U_j t_i^{t_j} y_j; past
 	/// it a value is y_i, beside the equation U t_i^{t_j} (y_i + y_j) = 0
 	size_t substitute_max = 3;
@@ -101,6 +110,7 @@ struct elimination_options {
 	/// for the tests: any plan of openings inside a prefix, by this number
 	std::optional<uint32_t> any_plan{};
 	size_t settle_size = 200;      ///< nodes of an atom whose variables leave
+	size_t horn_coefficients = 64; ///< coefficients the Horn step is tried on
 	size_t max_rounds = 1000;
 	/// Decides the closed sentence `ex F phi`, or gives up.
 	std::function<std::optional<bool>(ir&, const vids&, fid)> decide{};
@@ -109,7 +119,7 @@ struct elimination_options {
 /// How often each step was taken.
 struct elimination_stats {
 	size_t constant = 0, dropped = 0, colouring = 0, naming = 0, tuple = 0, pairs = 0,
-		pinned = 0, inequations = 0, prefix = 0, fold = 0, opened = 0, flattened = 0, coefficients = 0, decided = 0,
+		pinned = 0, inequations = 0, prefix = 0, horn = 0, fold = 0, opened = 0, flattened = 0, coefficients = 0, decided = 0,
 		failed = 0;
 };
 
@@ -134,7 +144,9 @@ struct eliminator {
 	/// cannot be eliminated stays (`elimination_stats::failed` counts them).
 	fid eliminate_all(fid phi) {
 		std::map<fid, fid> memo;
-		return all_rec(phi, memo);
+		fid r = all_rec(phi, memo);
+		if (o.horn && !g.C.atomless()) r = horn(r, {});
+		return r;
 	}
 	/// `f(t)` written over fresh coefficients for every f in F; the variables
 	/// are returned in @p coefficients, indexed by the bitstring of the point.
@@ -166,6 +178,33 @@ struct eliminator {
 	}
 
 private:
+	fid horn(fid phi, const vidset& keep) {
+		horn_eliminator h(g, op);
+		const fid r = h.run(phi, keep);
+		st.horn += h.eliminated;
+		return r;
+	}
+	/// phi over the coefficients of F, when they are few and every quantifier
+	/// leaves by the Horn step; for finite algebras.
+	std::optional<fid> horn_block(const vidset& F, fid phi) {
+		size_t n = 0;
+		for (vid f : F) {
+			if (g.vars[f].arity > 16) return std::nullopt;
+			n += size_t(1) << g.vars[f].arity;
+		}
+		if (n > o.horn_coefficients) return std::nullopt;
+		std::map<vid, vids> cs;
+		auto e = expand(F, phi, cs);
+		if (!e) return e;
+		vids all;
+		for (auto& [_, c] : cs) all.insert(all.end(), c.begin(), c.end());
+		horn_eliminator h(g, op);
+		const fid r = h.run(g.ex(std::move(all), *e));
+		if (!bound_in(r).empty()) return std::nullopt;
+		st.horn += h.eliminated;
+		return r;
+	}
+
 	// --- helpers ------------------------------------------------------------------
 
 	static bool meets(const varset& a, const vidset& b) {
@@ -376,6 +415,7 @@ private:
 	std::optional<fid> block(vidset F, fid phi, size_t opens) {
 		if (op.hidden_in_leaf(phi, F)) return std::nullopt;
 		for (size_t round = 0; round < o.max_rounds; ++round) {
+			if (o.horn) phi = horn(phi, argument_vars(phi, F));
 			phi = narrowed(settled(F, phi));
 			std::erase_if(F, [&](vid f) { return !g.mentions(phi, f); });
 			if (F.empty()) return phi;
@@ -445,12 +485,16 @@ private:
 					if (auto r = name_in_prefix(g, op, F, phi, most,
 						st.opened, o.any_plan)) { ++st.prefix; return *r; }
 					if (!closed || most == o.max_named) break;
+					if (o.horn && !g.C.atomless())
+						if (auto r = horn_block(F, phi)) return r;
 					if (auto d = decide(F, phi)) return *d ? g.T() : g.F();
 				}
 			}
 			if (auto r = flatten(F, phi)) { phi = *r; continue; }
 			if (o.fold)
 				if (auto r = fold(F, phi)) { phi = *r; continue; }
+			if (o.horn && !g.C.atomless())
+				if (auto r = horn_block(F, phi)) return r;
 			// the hard core: open one variable, or give the rest away
 			const auto v = o.open ? choose(F, phi) : std::nullopt;
 			std::optional<fid> next;

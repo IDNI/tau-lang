@@ -43,6 +43,7 @@ verdict check(ir& g, unsigned w, fid phi, const elimination_options& o, eliminat
 	total.pinned += e.st.pinned;
 	total.inequations += e.st.inequations;
 	total.prefix += e.st.prefix;
+	total.horn += e.st.horn;
 	total.fold += e.st.fold;
 	total.opened += e.st.opened;
 	total.flattened += e.st.flattened;
@@ -127,7 +128,7 @@ void print_tally(const char* name, const tally& t) {
 		<< " colouring " << t.st.colouring << " naming " << t.st.naming
 		<< " tuple " << t.st.tuple << " pairs " << t.st.pairs
 		<< " pinned " << t.st.pinned << " inequations " << t.st.inequations
-		<< " prefix " << t.st.prefix << " fold " << t.st.fold << " opened " << t.st.opened
+		<< " prefix " << t.st.prefix << " horn " << t.st.horn << " fold " << t.st.fold << " opened " << t.st.opened
 		<< " flattened " << t.st.flattened << " coefficients "
 		<< t.st.coefficients << "\n";
 }
@@ -139,7 +140,7 @@ elimination_options only(bool constant, bool naming, bool tuple, bool pairs, boo
 	o.naming = naming;
 	o.tuple = tuple;
 	o.pairs = pairs;
-	o.pinned = o.inequations = o.prefix = false;
+	o.pinned = o.inequations = o.prefix = o.horn = false;
 	o.fold = fold;
 	o.open = open;
 	return o;
@@ -303,8 +304,19 @@ TEST_SUITE("second order") {
 		CHECK(t.same > 600);
 		CHECK(t.kept == 0);
 	}
+	TEST_CASE("all rules but the Horn step, random formulas") {
+		// over one atom that step alone settles everything
+		elimination_options o;
+		o.horn = false;
+		const tally t = run(1200, 1, o, [](ir& g, generator& r, unsigned w) {
+			return any_formula(g, r, w); });
+		print_tally("without horn", t);
+		CHECK(t.same > 600);
+		CHECK(t.kept == 0);
+	}
 	TEST_CASE("naming with one equation instead of a substitution") {
 		elimination_options o;
+		o.horn = false;
 		o.substitute_max = 0;
 		const tally t = run(500, 2, o, [](ir& g, generator& r, unsigned w) {
 			return any_formula(g, r, w); });
@@ -642,7 +654,7 @@ TEST_SUITE("second order") {
 		auto join = [](std::vector<vid> a, const std::vector<vid>& b) {
 			a.insert(a.end(), b.begin(), b.end()); return a; };
 		// f(x.., y, z), f(x.., z, y), the block written in both orders
-		for (size_t k : { 5, 7 }) for (bool head : { true, false }) {
+		for (size_t k : { size_t(5), size_t(7) }) for (bool head : { true, false }) {
 			skeleton s;
 			const vid f = s.g.new_fn("f", static_cast<unsigned>(k));
 			std::vector<vid> x, t;
@@ -665,7 +677,7 @@ TEST_SUITE("second order") {
 			CHECK(s.cost() == best);
 		}
 		// h(u1, .., ur), e_i(u_i)
-		for (size_t r : { 4, 6, 8 }) {
+		for (size_t r : { size_t(4), size_t(6), size_t(8) }) {
 			skeleton s;
 			const auto u = s.vars(true, r);
 			s.apply(s.g.new_fn("h", static_cast<unsigned>(r)), u);
@@ -674,7 +686,7 @@ TEST_SUITE("second order") {
 			CHECK(s.cost() == size{ 2 * (r - 1), 2 * r });
 		}
 		// all x.. ex w all z: f(x..), h(x.., w), e(w, z)
-		for (size_t k : { 3, 6 }) {
+		for (size_t k : { size_t(3), size_t(6) }) {
 			skeleton s;
 			const auto x = s.vars(true, k), w = s.vars(false, 1), z = s.vars(true, 1);
 			s.apply(s.g.new_fn("f", static_cast<unsigned>(k)), x);
@@ -850,8 +862,9 @@ TEST_SUITE("second order") {
 	TEST_CASE("equations beside one inequation") {
 		elimination_options o = only(false, false, false, false, false, false);
 		o.inequations = true;
+		// over two atoms: over one an inequation is an equation
 		const tally t = run(1000, 15, o, [](ir& g, generator& r, unsigned w) {
-			return with_inequations(g, r, w, 1, false); });
+			return with_inequations(g, r, w, 1, false); }, false, 2);
 		print_tally("one inequation", t);
 		CHECK(t.st.inequations > 300);
 	}

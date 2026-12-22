@@ -569,7 +569,8 @@ result<tref> eliminate_in(tref n, size_t& names) {
 			<< e.st.dropped << ", naming "
 			<< e.st.naming << ", tuple " << e.st.tuple << ", pairs "
 			<< e.st.pairs << ", pinned " << e.st.pinned << ", inequations "
-			<< e.st.inequations << ", prefix " << e.st.prefix << ", fold " << e.st.fold << ", opened "
+			<< e.st.inequations << ", prefix " << e.st.prefix << ", horn " << e.st.horn
+			<< ", fold " << e.st.fold << ", opened "
 			<< e.st.opened << ", coefficients " << e.st.coefficients
 			<< ", decided " << e.st.decided << ", left " << e.st.failed;
 		n = tr.back(psi);

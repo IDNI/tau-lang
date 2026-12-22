@@ -64,10 +64,14 @@ struct prefixed {
  * applications of one function become the same application where they can.
  */
 struct prefix_reader {
-	prefix_reader(ir& g, ops& op, const std::set<vid>& F) : g(g), op(op), F(F) {}
+	/// Over one atom (one bit) every literal is an equation, and equations
+	/// join along disjunctions too: a = 0 || b = 0 is a & b = 0.
+	prefix_reader(ir& g, ops& op, const std::set<vid>& F) : g(g), op(op), F(F),
+		one_bit(g.C.bits() == 1) {}
 	ir& g;
 	ops& op;
 	const std::set<vid>& F;
+	const bool one_bit;
 
 	std::optional<prefixed> read(fid phi) {
 		for (bool eq : { true, false })
@@ -91,15 +95,17 @@ struct prefix_reader {
 private:
 	bool shape(fid phi, bool eq) {
 		const fnode& n = g.f(phi);
-		if (n.k == (eq ? fk::eq0 : fk::ne0)) return true;
-		if (n.k != (eq ? fk::conj : fk::disj) && n.k != fk::ex && n.k != fk::all)
-			return false;
+		if (n.k == (eq ? fk::eq0 : fk::ne0) || (one_bit && n.k == fk::ne0))
+			return true;
+		if (n.k != (eq ? fk::conj : fk::disj) && n.k != fk::ex && n.k != fk::all
+			&& !(one_bit && n.k == fk::disj)) return false;
 		for (vid v : n.vars) if (g.is_fn(v)) return false;
 		return std::ranges::all_of(n.ch, [&](fid c) { return shape(c, eq); });
 	}
 	std::optional<prefixed> rec(fid phi, bool eq) {
 		const fnode n = g.f(phi);
-		if (n.k == fk::eq0 || n.k == fk::ne0) return prefixed{ eq, {}, n.a };
+		if (n.k == fk::eq0 || n.k == fk::ne0) return prefixed{ eq, {},
+			eq && n.k == fk::ne0 ? g.neg(n.a) : n.a };
 		if (n.k == fk::ex || n.k == fk::all) {
 			auto p = rec(n.ch[0], eq);
 			if (!p) return p;
@@ -119,12 +125,14 @@ private:
 			return p;
 		}
 		// members one by one, every prefix starting with the shared kind
-		prefixed out{ eq, { { eq, {} } }, g.zero() };
+		const bool share = n.k == fk::conj; // all goes over &&, ex over ||
+		const bool meet = eq && n.k == fk::disj;
+		prefixed out{ eq, { { share, {} } }, meet ? g.one() : g.zero() };
 		for (fid c : n.ch) {
 			auto p = rec(c, eq);
 			if (!p) return p;
-			if (p->blocks.empty() || p->blocks[0].all != eq)
-				p->blocks.insert(p->blocks.begin(), prefix_block{ eq, {} });
+			if (p->blocks.empty() || p->blocks[0].all != share)
+				p->blocks.insert(p->blocks.begin(), prefix_block{ share, {} });
 			substitution s = align(out, *p);
 			for (vid& v : p->blocks[0].vars) {
 				auto it = s.vars.find(v);
@@ -140,7 +148,7 @@ private:
 						== out.blocks[i].vars.end())
 							out.blocks[i].vars.push_back(v);
 			}
-			out.term = g.disj(out.term, *t);
+			out.term = meet ? g.conj(out.term, *t) : g.disj(out.term, *t);
 		}
 		return out;
 	}
