@@ -175,6 +175,47 @@ synthesize_ltl_aba(ltl_aba_solution<node> sol,
 	return r.with_value(std::move(sol));
 }
 
+// @p fm with each negated comparison that can read outside a finite trace
+// written as the negation of the atomic one (`a != b` as `!(a = b)`), true
+// where the atomic one is false for a missing value: every comparison that can
+// read there is then atomic.
+template <NodeType node>
+static tref atomic_comparisons_outside_trace(tref fm) {
+	using tau = tree<node>;
+	use_hooks_guard<node> hooks_off(false);
+	subtree_map<node, tref> m;
+	for (tref c : tau::get(fm).select_all([](tref n) {
+		return is_negated_comparison<node>(n)
+			&& reads_outside_trace<node>(n); }))
+	{
+		const auto& op = tau::get(c)[0];
+		tref a = op.first(), b = op.second();
+		// on a total order `<` is the atomic relation, so `<=` and `>=` are
+		// negations of it (is_negated_comparison)
+		tref atomic = nullptr;
+		switch (op.value.nt) {
+		case tau::bf_neq:   atomic = tau::build_bf_eq(a, b); break;
+		case tau::bf_nlt:   atomic = tau::build_bf_lt(a, b); break;
+		case tau::bf_ngt:   atomic = tau::build_bf_lt(b, a); break;
+		case tau::bf_nlteq: atomic = tau::build_bf_lteq(a, b); break;
+		case tau::bf_ngteq: atomic = tau::build_bf_lteq(b, a); break;
+		case tau::bf_lteq:  atomic = tau::build_bf_lt(b, a); break;
+		case tau::bf_gteq:  atomic = tau::build_bf_lt(a, b); break;
+		case tau::bf_interval: {
+			// a <= b <= c is !(b < a) && !(c < b)
+			tref mid = op.second(), hi = op.third();
+			m[c] = tau::build_wff_and(
+				tau::build_wff_neg(tau::build_bf_lt(mid, a)),
+				tau::build_wff_neg(tau::build_bf_lt(hi, mid)));
+			continue;
+		}
+		default: continue;
+		}
+		m[c] = tau::build_wff_neg(atomic);
+	}
+	return m.empty() ? fm : rewriter::replace<node>(fm, m);
+}
+
 template <NodeType node>
 static result<std::optional<ltl_aba_solution<node>>>
 solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out, bool* deferred)
@@ -213,44 +254,9 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out, bool* deferred)
 				ltl_alive_stream), type),
 			build_bf_t_type<node>(type))));
 	}
-	// A negated comparison that can read outside the trace is the negation
-	// of the atomic one (`a != b` is `!(a = b)`), true where the atomic one
-	// is false for a missing value. Written so, every comparison the
-	// skeleton and the latches read is atomic, and they read it strongly.
-	if (ltl_finite_decision) {
-		use_hooks_guard<node> hooks_off(false);
-		subtree_map<node, tref> m;
-		for (tref c : tau::get(fm).select_all([](tref n) {
-			return is_negated_comparison<node>(n)
-				&& reads_outside_trace<node>(n); }))
-		{
-			const auto& op = tau::get(c)[0];
-			tref a = op.first(), b = op.second();
-			// on a total order `<` is the atomic relation, so `<=` and
-			// `>=` are negations of it (is_negated_comparison)
-			tref atomic = nullptr;
-			switch (op.value.nt) {
-			case tau::bf_neq:   atomic = tau::build_bf_eq(a, b); break;
-			case tau::bf_nlt:   atomic = tau::build_bf_lt(a, b); break;
-			case tau::bf_ngt:   atomic = tau::build_bf_lt(b, a); break;
-			case tau::bf_nlteq: atomic = tau::build_bf_lteq(a, b); break;
-			case tau::bf_ngteq: atomic = tau::build_bf_lteq(b, a); break;
-			case tau::bf_lteq:  atomic = tau::build_bf_lt(b, a); break;
-			case tau::bf_gteq:  atomic = tau::build_bf_lt(a, b); break;
-			case tau::bf_interval: {
-				// a <= b <= c is !(b < a) && !(c < b)
-				tref mid = op.second(), hi = op.third();
-				m[c] = tau::build_wff_and(
-					tau::build_wff_neg(tau::build_bf_lt(mid, a)),
-					tau::build_wff_neg(tau::build_bf_lt(hi, mid)));
-				continue;
-			}
-			default: continue;
-			}
-			m[c] = tau::build_wff_neg(atomic);
-		}
-		if (!m.empty()) fm = rewriter::replace<node>(fm, m);
-	}
+	// every comparison the skeleton and the latches read is atomic, and they
+	// read it strongly
+	if (ltl_finite_decision) fm = atomic_comparisons_outside_trace<node>(fm);
 	TAU_TRY(fm, hold_fixed_steps_beside_relative<node>(fm));
 	TAU_TRY(fm, merge_complementary_atoms<node>(fm));
 	sol.atoms = extract_data_atoms<node>(fm);

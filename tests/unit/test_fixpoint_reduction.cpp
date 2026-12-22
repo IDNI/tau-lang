@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "backends/bdds/data_bdd.h"
+#include "fixpoint_reading.h"
 #include "fixpoint_reduction.h"
 
 using namespace idni::tau_lang;
@@ -32,12 +33,14 @@ template <typename C>
 decltype(auto) nth(C& c, int i) { return c[static_cast<size_t>(i)]; }
 
 // A formula over the streams i, p and q. `p@1` is p one step back, `p[2]` p at
-// step 2, `t>1` a time constraint.
+// step 2, `t>1` a time constraint. On a finite trace `p+1` is p one step ahead,
+// and a star after a read makes it true past the end.
 struct fm {
 	std::string op;     // read fixed time T F ! & | -> G F U R W O H S T
 	int name = 0;       // of a read; the comparison of a time constraint
 	int num = 0;        // steps back, the fixed step or the numeral
 	std::vector<fm> of;
+	bool starred = false;
 };
 
 const std::string streams = "ipq";
@@ -69,9 +72,10 @@ fm parse(std::istringstream& in) {
 					return { "time", c, std::stoi(w.substr(n)), {} };
 		}
 		const int name = static_cast<int>(streams.find(w[0]));
-		return w.size() == 1 ? fm{ "read", name, 0, {} }
-			: fm{ w[1] == '@' ? "read" : "fixed", name,
-				std::stoi(w.substr(2)), {} };
+		if (w.size() == 1) return { "read", name, 0, {} };
+		const int n = std::stoi(w.substr(2));
+		return { w[1] == '[' ? "fixed" : "read", name, w[1] == '+' ? -n : n,
+			{}, w.back() == '*' };
 	}
 	in.get();
 	fm f;
@@ -86,10 +90,12 @@ fm parse(const std::string& s) {
 }
 
 std::string text(const fm& f) {
+	const std::string star = f.starred ? "*" : "";
 	if (f.op == "read") return std::string(1, nth(streams, f.name))
-		+ (f.num ? "@" + std::to_string(f.num) : "");
+		+ (f.num > 0 ? "@" + std::to_string(f.num)
+			: f.num < 0 ? "+" + std::to_string(-f.num) : "") + star;
 	if (f.op == "fixed") return std::string(1, nth(streams, f.name)) + "["
-		+ std::to_string(f.num) + "]";
+		+ std::to_string(f.num) + "]" + star;
 	if (f.op == "time") return "t" + nth(comparisons, f.name)
 		+ std::to_string(f.num);
 	if (f.of.empty()) return f.op;
@@ -109,7 +115,7 @@ bool is_temporal(const fm& f) {
 	});
 }
 int lookback(const fm& f) {
-	int k = f.op == "read" ? f.num : 0;
+	int k = f.op == "read" ? std::max(f.num, 0) : 0;
 	for (const fm& x : f.of) k = std::max(k, lookback(x));
 	return k;
 }
@@ -269,11 +275,101 @@ int lowered(reduction& r, letters& l, const fm& f) {
 	return f.op == "S" ? r.since(a, b) : r.trigger(a, b);
 }
 
+// The formulas as nodes of fixpoint_reading; q says that the trace goes on.
+class written {
+	std::vector<fm> fms_;
+	std::map<std::string, int> numbers_;
+	int make(const char* op, std::vector<int> of) {
+		fm f{ op, 0, 0, {} };
+		for (int x : of) f.of.push_back(formula(x));
+		return number(f);
+	}
+	static bool any_read(const fm& f, const char* op) {
+		return any_in(f, [&](const fm& x) { return x.op == op; });
+	}
+public:
+	static constexpr int alive_stream = 2;
+	using node = int;
+	const fm& formula(int n) const { return nth(fms_, n); }
+	int number(const fm& f) {
+		auto [it, fresh] = numbers_.try_emplace(text(f),
+			static_cast<int>(fms_.size()));
+		if (fresh) fms_.push_back(f);
+		return it->second;
+	}
+	reading_op op(int n) const {
+		static const std::map<std::string, reading_op> ops = {
+			{ "!", reading_op::neg }, { "&", reading_op::conj },
+			{ "|", reading_op::disj }, { "->", reading_op::imply },
+			{ "<->", reading_op::equiv }, { "?", reading_op::choice },
+			{ "G", reading_op::always }, { "F", reading_op::sometimes },
+			{ "U", reading_op::until }, { "W", reading_op::weak_until },
+			{ "R", reading_op::release }, { "S", reading_op::since },
+			{ "T", reading_op::trigger }, { "O", reading_op::since },
+			{ "H", reading_op::trigger } };
+		const auto it = ops.find(formula(n).op);
+		return it == ops.end() ? reading_op::literal : it->second;
+	}
+	int operand(int n, int i) {
+		// `once x` is `true since x`, `historically x` `false trigger x`
+		const fm f = formula(n);
+		return f.op == "O" || f.op == "H" ? i ? number(f.of[0])
+			: truth(f.op == "O") : number(nth(f.of, i));
+	}
+	int truth(bool b) { return number({ b ? "true" : "false", 0, 0, {} }); }
+	int neg(int x) { return make("!", { x }); }
+	int conj(int x, int y) { return make("&", { x, y }); }
+	int disj(int x, int y) { return make("|", { x, y }); }
+	int temporal(reading_op k, int x, int y) {
+		return k == reading_op::always ? make("G", { x })
+			: k == reading_op::sometimes ? make("F", { x })
+			: make(k == reading_op::until ? "U"
+				: k == reading_op::weak_until ? "W"
+				: k == reading_op::release ? "R"
+				: k == reading_op::since ? "S" : "T", { x, y });
+	}
+	int start(int n) const { return lookback(formula(n)); }
+	int back(int n) const {
+		return any_read(formula(n), "read") ? lookback(formula(n)) : -1;
+	}
+	int ahead(int n) const {
+		const reading_reach r = reach(n);
+		return std::max(r.ahead, r.ahead_starred);
+	}
+	reading_reach reach(int n) const {
+		const fm& f = formula(n);
+		reading_reach r;
+		if (f.op == "read") (f.starred ? r.ahead_starred : r.ahead)
+			= std::max(-f.num, 0);
+		if (f.op == "fixed") (f.starred ? r.fixed_starred : r.fixed) = f.num;
+		return r;
+	}
+	int later(int n, int d) {
+		fm f = formula(n);
+		if (f.op == "read" || f.op == "time") f.num += d;
+		f.starred = false;
+		return number(f);
+	}
+	bool constant(int n) const {
+		return !any_read(formula(n), "read") && !any_read(formula(n), "time");
+	}
+	int before(int k) { return number({ "time", 0, k, {} }); }
+	int at(int k) { return number({ "time", 4, k, {} }); }
+	int alive(int d) { return number({ "read", alive_stream, d, {} }); }
+	int alive_at(int k) { return number({ "fixed", alive_stream, k, {} }); }
+};
+
 // clauses joined by one connective, each asked at its own step
 struct spec {
 	bool all = true;
 	std::vector<std::pair<fm, int>> clauses;
 };
+spec conjuncts(const fm& f) {
+	if (f.op != "&") return { true, { { f, lookback(f) } } };
+	spec s = conjuncts(f.of[0]);
+	for (const auto& c : conjuncts(f.of[1]).clauses) s.clauses.push_back(c);
+	return s;
+}
 std::string text(const spec& s) {
 	std::string out = s.all ? "all" : "any";
 	for (const auto& [f, start] : s.clauses)
@@ -295,6 +391,25 @@ struct game {
 	// its deepest lookback
 	explicit game(const std::string& f, int longest = 64) : r(l, longest) {
 		solve(clauses(parse(f)));
+	}
+	// the clauses as fixpoint_reading writes them
+	game(const spec& s, bool finite) : r(l) {
+		written w;
+		fixpoint_reading<written> reading(w, finite);
+		auto asked = [&](const fixpoint_reading<written>::clause& c) {
+			return clause{ clause::kind::clause, r.clause(lowered(r, l,
+				w.formula(c.formula)), c.start), {} };
+		};
+		clause c{ s.all ? clause::kind::all : clause::kind::any, -1, {} };
+		for (const auto& [f, start] : s.clauses) {
+			clause of{ clause::kind::all, -1, {} };
+			for (const auto& x : reading.clauses(w.number(f), start))
+				of.of.push_back(asked(x));
+			c.of.push_back(std::move(of));
+		}
+		if (finite) c = { clause::kind::all, -1,
+			{ std::move(c), asked(reading.trace()) } };
+		solve(c);
 	}
 	// the vertex an environment vertex plays as at a step
 	size_t played(size_t at, int step) const {
@@ -402,6 +517,139 @@ bool meaning(const spec& s, const word& w) {
 	}
 	return out;
 }
+
+// ── clauses that see the steps before their start, and finite traces ─────
+
+// The values of a formula on a word that is a trace of `end` steps, 0 for one
+// without an end. A read before the first step is true where the literal is
+// asked for and false where it is a witness.
+struct trace {
+	const word& w;
+	size_t end;
+	struct place { bool positive = true, asked = true; };
+
+	size_t steps() const { return end ? end : w.steps.size(); }
+	static bool past(const fm& f) {
+		return any_in(f, [](const fm& x) {
+			return x.op == "O" || x.op == "H" || x.op == "S" || x.op == "T"; });
+	}
+	std::vector<bool> of(const fm& f, place at) const {
+		const size_t n = steps();
+		std::vector<bool> out(n);
+		auto each = [&](auto g) {
+			for (size_t t = 0; t < n; ++t) out[t] = g(t);
+			return out;
+		};
+		auto under = [&](const fm& x, bool every) {
+			return of(x, { at.positive, at.positive == every }); };
+		auto under_past = [&](const fm& x, bool every) {
+			auto v = under(x, every);
+			if (past(x)) for (size_t t = 0; t < n && (int) t < lookback(x); ++t)
+				v[t] = every;
+			return v;
+		};
+		auto later = [&](bool from, auto g) {
+			out.assign(n, from);
+			for (int pass = 0; pass < (end ? 1 : 2); ++pass)
+				for (size_t t = n; t-- > 0;) out[t] = g(t, !end
+					? out[w.next(t)] : t + 1 < n ? out[t + 1] : from);
+			return out;
+		};
+		auto earlier = [&](bool from, auto g) {
+			for (size_t t = 0; t < n; ++t)
+				out[t] = g(t, t ? bool{ out[t - 1] } : from);
+			return out;
+		};
+		if (f.op == "true" || f.op == "false")
+			return each([&](size_t) { return f.op == "true"; });
+		if (f.op == "time") return each([&](size_t t) {
+			return compares(f.name, (int) t, f.num); });
+		if (f.op == "read") return each([&](size_t t) {
+			const int at_step = (int) t - f.num;
+			return at_step < 0 ? at.positive == at.asked
+				: end && at_step >= (int) n ? f.starred
+				: nth(nth(w.steps, at_step), f.name); });
+		if (f.op == "fixed") return each([&](size_t) {
+			return end && f.num >= (int) n ? f.starred
+				: nth(nth(w.steps, f.num), f.name); });
+		const fm& x = f.of[0], & y = f.of.back();
+		const place no{ !at.positive, at.asked };
+		if (f.op == "!") {
+			const auto a = of(x, no);
+			return each([&](size_t t) { return !a[t]; });
+		}
+		if (f.op == "&" || f.op == "|" || f.op == "->") {
+			const auto a = of(x, f.op == "->" ? no : at), b = of(y, at);
+			return each([&](size_t t) { return f.op == "&" ? a[t] && b[t]
+				: f.op == "|" ? a[t] || b[t] : !a[t] || b[t]; });
+		}
+		if (f.op == "<->") return of({ "|", 0, 0, { { "&", 0, 0, { x, y } },
+			{ "&", 0, 0, { { "!", 0, 0, { x } }, { "!", 0, 0, { y } } } } } },
+			at);
+		if (f.op == "?") return of({ "|", 0, 0, { { "&", 0, 0, { x, f.of[1] } },
+			{ "&", 0, 0, { { "!", 0, 0, { x } }, y } } } }, at);
+		const bool every_left = f.op != "F" && f.op != "O" && f.op != "R"
+			&& f.op != "T", every_right = f.op == "R" || f.op == "T";
+		if (f.op == "O" || f.op == "H" || f.op == "S" || f.op == "T") {
+			const auto a = under_past(x, every_left),
+				b = under_past(y, every_right);
+			if (f.op == "O") return earlier(false, [&](size_t t, bool p) {
+				return a[t] || p; });
+			if (f.op == "H") return earlier(true, [&](size_t t, bool p) {
+				return a[t] && p; });
+			if (f.op == "S") return earlier(false, [&](size_t t, bool p) {
+				return b[t] || (a[t] && p); });
+			return earlier(true, [&](size_t t, bool p) {
+				return b[t] && (a[t] || p); });
+		}
+		const auto a = under(x, every_left), b = under(y, every_right);
+		if (f.op == "G") return later(true, [&](size_t t, bool p) {
+			return a[t] && p; });
+		if (f.op == "F") return later(false, [&](size_t t, bool p) {
+			return a[t] || p; });
+		if (f.op == "R") return later(true, [&](size_t t, bool p) {
+			return b[t] && (a[t] || p); });
+		return later(f.op == "W", [&](size_t t, bool p) {
+			return b[t] || (a[t] && p); });
+	}
+	// The value after the end, nullopt for a literal.
+	static std::optional<bool> after(const fm& f) {
+		if (f.op == "G" || f.op == "W" || f.op == "R") return true;
+		if (f.op == "F" || f.op == "U") return false;
+		if (f.op != "!" && f.op != "&" && f.op != "|" && f.op != "->"
+			&& f.op != "<->") return std::nullopt;
+		auto a = after(f.of[0]), b = f.op == "!" ? a : after(f.of[1]);
+		if (f.op == "<->") return a && b ? std::optional<bool>(*a == *b)
+			: std::nullopt;
+		if (a && (f.op == "!" || f.op == "->")) a = !*a;
+		if (f.op == "!") return a;
+		const bool wins = f.op != "&";
+		return a == wins || b == wins ? std::optional<bool>(wins)
+			: a && b ? std::optional<bool>(!wins) : std::nullopt;
+	}
+	static bool one_value(const fm& f) {
+		return !is_temporal(f) && !any_in(f, [](const fm& x) {
+			return x.op == "read" || x.op == "time"; });
+	}
+	bool clause(const fm& f, size_t start) const {
+		if (!end || start == 0 || f.op != "G")
+			return start < steps() ? of(f, {})[start]
+				: after(f).value_or(true);
+		// a conjunct with one value is asked on every trace
+		if (f.of[0].op == "&") return clause({ "G", 0, 0, { f.of[0].of[0] } },
+			start) && clause({ "G", 0, 0, { f.of[0].of[1] } }, start);
+		return one_value(f.of[0]) ? of(f.of[0], {})[0]
+			: start >= end || of(f, {})[start];
+	}
+	bool meaning(const spec& s) const {
+		bool out = s.all;
+		for (const auto& [f, start] : s.clauses) {
+			const bool x = clause(f, (size_t) start);
+			out = s.all ? out && x : out || x;
+		}
+		return out;
+	}
+};
 
 // whether the play of the word is won by the system; every step takes one edge
 bool accepts(const game& g, const word& w) {
@@ -680,6 +928,46 @@ size_t check_words(generator g, size_t specs, size_t words, int longest = 64) {
 	return reduced;
 }
 
+// every game of the clauses fixpoint_reading writes, on random words; over
+// finite traces, a word for each of their lengths
+size_t check_reading(generator g, size_t specs, size_t words, bool finite) {
+	size_t reduced = 0;
+	auto written_for = [&](auto& self, fm& f) -> void {
+		if (f.op == "read" || f.op == "fixed") {
+			f.name %= 2;
+			if (f.op == "read" && g.to(4) == 0) f.num = -1 - (int) g.to(2);
+			f.starred = (f.op == "fixed" || f.num < 0) && g.to(3) == 0;
+		}
+		if ((f.op == "&" || f.op == "|") && g.to(6) == 0) f.op = "<->";
+		for (fm& x : f.of) self(self, x);
+	};
+	while (specs--) {
+		spec s = g.specification();
+		for (auto& [f, start] : s.clauses) {
+			if (finite) written_for(written_for, f);
+			start = lookback(f);
+		}
+		const std::string shown = text(s);
+		CAPTURE(shown);
+		const game built(s, finite);
+		if (!built.arena) continue;
+		++reduced;
+		for (size_t n = 0; n < words; ++n) {
+			word w = random_word(g.rng, 8);
+			const size_t end = finite ? 1 + n % 6 : 0;
+			if (finite) for (size_t t = 0; t < w.steps.size(); ++t)
+				w.steps[t][written::alive_stream] = t < end;
+			const bool means = trace{ w, end }.meaning(s);
+			if (accepts(built, w) != means) {
+				CHECK_MESSAGE(false, "the game and the meaning differ on ",
+					end, " steps");
+				return reduced;
+			}
+		}
+	}
+	return reduced;
+}
+
 } // namespace
 
 TEST_SUITE("the game of a reduced formula follows its meaning") {
@@ -780,6 +1068,78 @@ TEST_SUITE("the winner of the game") {
 		CHECK(wins("(G (| (& p i[0]) (& (! p) (! i[0]))))"));
 		CHECK(!wins("(G (| (& p@1 i) (& (! p@1) (! i))))"));
 		CHECK(!wins("(& (G (| t>0 (! p))) (G p))"));
+	}
+}
+
+TEST_SUITE("a past operator sees the steps before its clause starts") {
+	TEST_CASE("on every word") {
+		generator g{ std::mt19937(41), 2, 0, 10 };
+		CHECK(check_reading(g, 400, 60, false) == 400);
+		g.past_over = 30;
+		CHECK(check_reading(g, 400, 60, false) == 400);
+	}
+	TEST_CASE("the winner") {
+		// the first input is seen, though the clause starts one step later
+		const spec s{ true, { { parse("(G (| (! p@1) (O i)))"), 1 },
+			{ parse("(G p)"), 0 } } };
+		CHECK(!realizable(game(s, false)));
+		const spec once{ true, { { parse("(G (-> p@1 (O (! (& i p)))))"), 1 },
+			{ parse("(F p)"), 0 } } };
+		CHECK(realizable(game(once, false)));
+	}
+}
+
+TEST_SUITE("finite traces") {
+	TEST_CASE("every temporal operator, on every length") {
+		CHECK(check_reading({ std::mt19937(51) }, 400, 60, true) == 400);
+	}
+	TEST_CASE("reads back and ahead, fixed steps, time constraints") {
+		CHECK(check_reading({ std::mt19937(52), 2, 15, 10 }, 600, 60, true)
+			== 600);
+	}
+	TEST_CASE("past operators over future ones") {
+		generator g{ std::mt19937(54), 1, 10, 10 };
+		g.past_over = 30;
+		CHECK(check_reading(g, 400, 60, true) == 400);
+	}
+	// i is the input and p the output; the system ends the trace
+	auto wins = [](const std::string& f) {
+		const game g(conjuncts(parse(f)), true);
+		REQUIRE_MESSAGE(g.arena, f);
+		return realizable(g);
+	};
+	TEST_CASE("the system ends the trace") {
+		// at the last step both would hold
+		CHECK(!wins("(& (G (F p)) (G (F (! p))))"));
+		CHECK(wins("(-> (G (F i)) (F (G i)))"));
+		CHECK(!wins("(G i)"));
+		CHECK(!wins("(F i)"));
+		CHECK(wins("(G p)"));
+		// p has to hold while i does not, and the trace may end at once
+		CHECK(wins("(G (-> i p))"));
+		CHECK(wins("(U p (| i p))"));
+	}
+	TEST_CASE("a read past the end") {
+		// at the last step the comparison is false, a starred one true
+		CHECK(!wins("(G p+1)"));
+		CHECK(wins("(G p+1*)"));
+		CHECK(!wins("(G (| p+1 i+1))"));
+		CHECK(wins("(G (<-> p i+1))"));
+		CHECK(wins("(G (| (& p i+1*) (& (! p) (! i+1))))"));
+		CHECK(wins("(F p+1)"));
+		CHECK(!wins("(F i+1)"));
+		CHECK(wins("(G (! p+1))"));
+		CHECK(wins("p[2]"));
+		CHECK(!wins("i[2]"));
+		CHECK(wins("i[2]*"));
+	}
+	TEST_CASE("a trace that ends before a clause starts") {
+		CHECK(wins("(G i@1)"));
+		CHECK(!wins("(F i@1)"));
+		CHECK(wins("(& (G p) (G (! p@1)))"));
+		CHECK(!wins("(& (& (G p) (G (! p@1))) (F t>0))"));
+		// one value on the whole trace is asked on the shortest one too
+		CHECK(!wins("(G (& p@1 i[0]))"));
 	}
 }
 

@@ -369,6 +369,137 @@ TEST_SUITE("fixpoint route: a later start") {
 	}
 }
 
+TEST_SUITE("fixpoint route: the steps before a clause starts") {
+
+	// The first clause starts at step 1. At step 1 it reads o2[0] = 1, so
+	// o1 = 1 has to hold at step 0 or 1.
+	TEST_CASE("a past operator sees them") {
+		auto wins_as_read = [](const char* spec) {
+			auto v = fixpoint_route_realizable<node_t>(spec_main(spec), 0);
+			REQUIRE(v.has_value());
+			CHECK(v.value() != fixpoint_verdict::not_taken);
+			return v.value() == fixpoint_verdict::realizable;
+		};
+		const std::string clause
+			= "(always (o2[t-1]:sbf = 0 || (once o1[t]:sbf = 1)))"
+				" && o2[0] = 1 && ";
+		CHECK(wins_as_read((clause + "o1[0] = 1 && o1[1] = 0.").c_str()));
+		CHECK(wins_as_read((clause + "o1[0] = 0 && o1[1] = 1.").c_str()));
+		CHECK(!wins_as_read((clause + "o1[0] = 0 && o1[1] = 0.").c_str()));
+	}
+}
+
+TEST_SUITE("fixpoint route: finite traces") {
+
+	struct finite_traces {
+		std::string outer = ltl_semantics_param;
+		finite_traces() { ltl_semantics_param = "finite"; }
+		~finite_traces() { ltl_semantics_param = outer; }
+	};
+
+	// The verdicts of @p spec over infinite traces and over finite ones,
+	// whose end the system chooses.
+	void check_both(const char* spec, bool infinite, bool finite) {
+		CAPTURE(spec);
+		CHECK(wins(spec) == infinite);
+		finite_traces scope;
+		CHECK(wins(spec) == finite);
+	}
+
+	TEST_CASE("what recurs holds at the last step") {
+		check_both("(always sometimes o1[t]:sbf = 0)"
+			" && (always sometimes o1[t] = 1).", true, false);
+		check_both("(always sometimes o1[t]:sbf = 0)"
+			" && (sometimes always o1[t] = 1).", false, false);
+		check_both("always (i1[t]:sbf = 1"
+			" -> (sometimes o1[t]:sbf = 1)).", true, true);
+	}
+
+	TEST_CASE("the inputs stay the environment's") {
+		check_both("always i1[t]:sbf = 0.", false, false);
+		check_both("(o1[t]:sbf = 1) until (i1[t]:sbf = 1).", false, false);
+		check_both("(i1[t]:sbf = 1) until (o1[t]:sbf = 1).", true, true);
+		check_both("(i1[t]:sbf = 1) release (o1[t]:sbf = 1).", true, true);
+		check_both("(o1[t]:sbf = 1) weak_until (i1[t]:sbf = 1).",
+			true, true);
+	}
+
+	TEST_CASE("past operators") {
+		check_both("always (o1[t]:sbf = 1 <-> (once i1[t]:sbf = 1)).",
+			true, true);
+		check_both("sometimes (historically i1[t]:sbf = 1).", false, false);
+		// the goal of the inner sometimes is a step of the trace
+		check_both("(sometimes (once (sometimes o2[t]:sbf = 1)))"
+			" && (always o2[t] = 0).", false, false);
+		check_both("(sometimes (once (sometimes o2[t]:sbf = 1)))"
+			" && (always (o2[t] = 0 || [t = 2])).", true, true);
+	}
+
+	// the comparison is false at the last step, a starred one true
+	TEST_CASE("a read past the end") {
+		check_both("always o1[t]:sbf = i1[t+1]:sbf.", false, false);
+		check_both("always o1[t]:sbf = i1[t+1*]:sbf.", false, true);
+		check_both("(always [t = 0]) && (always o1[t+1]:sbf != 0).",
+			false, true);
+		check_both("(always [t = 0]) && (always o1[t+1]:sbf = 0).",
+			false, false);
+		check_both("sometimes o1[t]:sbf = o1[t+1]:sbf.", true, true);
+		check_both("always i1[3]:sbf = 1.", false, false);
+		check_both("always i1[3*]:sbf = 1.", false, true);
+	}
+
+	TEST_CASE("the system ends the trace before the step that is lost") {
+		check_both("always ([t = 0] || i1[0]:sbf = 1).", false, true);
+		check_both("(always ([t = 0] || i1[0]:sbf = 1))"
+			" && (sometimes [t = 1]).", false, false);
+		// i1[1] is read at step 0 too, where it has to exist
+		check_both("always ([t > 1000000000] || i1[1]:sbf = 1).",
+			false, false);
+		check_both("(always ([t > 0] -> o1[t-1]:sbf = 1))"
+			" && (always o1[t] = 0).", false, true);
+		check_both("(always ([t > 0] -> o1[t-1]:sbf = 1))"
+			" && (always o1[t] = 0) && (sometimes [t = 2]).",
+			false, false);
+	}
+
+	TEST_CASE("a moving step beside a fixed one") {
+		check_both("(sometimes ([t = 1] && o1[t]:sbf = o2[1]:sbf))"
+			" && (always [t <= 1]).", false, true);
+		check_both("(sometimes ([t = 1] && o1[t]:sbf = i1[1]:sbf))"
+			" && (always [t <= 1]).", false, true);
+		// at step 0 the system does not know i1[1]
+		check_both("(sometimes ([t = 0] && o1[t]:sbf = i1[1]:sbf))"
+			" && (always [t <= 1]).", false, false);
+	}
+
+	TEST_CASE("the parts share the end of the trace") {
+		struct parts_scope {
+			bool outer = ltl_compositional_param;
+			parts_scope() { ltl_compositional_param = true; }
+			~parts_scope() { ltl_compositional_param = outer; }
+		} parts;
+		// each part alone is realizable, the first on a trace of one step
+		check_both("(always o1[t]:sbf = i1[t+1*]:sbf)"
+			" && o2[0]:sbf = 0 && (sometimes o2[t] = 1).", false, false);
+	}
+
+	// A set of programs over finite traces is no element of a game, which
+	// reads its constants over infinite ones.
+	TEST_CASE("a comparison of tau constants alone is left") {
+		finite_traces scope;
+		auto v = fixpoint_route_realizable<node_t>(spec_main(
+			"{ always i1[t]:sbf & <:d>:sbf = 0 }:tau != 0."), 0);
+		REQUIRE(v.has_value());
+		CHECK(v.value() == fixpoint_verdict::not_taken);
+	}
+
+	TEST_CASE("a run follows infinite traces") {
+		finite_traces scope;
+		CHECK(!fixpoint_route_plays<node_t>(
+			prepared("always sometimes o1[t]:sbf = 1.")));
+	}
+}
+
 TEST_SUITE("fixpoint route: left to the LTL pipeline") {
 
 	TEST_CASE("a free variable") {
