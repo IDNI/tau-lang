@@ -1100,6 +1100,11 @@ result<bool> interpreter<node>::build_outputs(
 						adt_shared_physical_output_stream>(
 							std::move(old_physical));
 				}
+				else if (layout.stream_id == 0
+					&& ctx.console_output_factory)
+					physical = std::make_unique<
+						adt_shared_physical_output_stream>(
+							ctx.console_output_factory(root_name));
 				else if (layout.stream_id == 0)
 					physical = std::make_unique<
 						console_prompt_output_stream>(root_name,
@@ -1183,8 +1188,10 @@ result<bool> interpreter<node>::build_outputs(
 			}
 		} else {
 			if (stream_id == 0) out_outputs.emplace(var,
-				std::make_shared<console_prompt_output_stream>(vn,
-					label_width));
+				ctx.console_output_factory
+					? ctx.console_output_factory(vn)
+					: std::make_shared<console_prompt_output_stream>(
+						vn, label_width));
 			else {
 				// Continuity across update rebuilds: keep the
 				// previous stream object when this variable already
@@ -15473,6 +15480,10 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 	// is done: kept in r, a run would hold one per step.
 	auto hand_over = [&](report&& done) {
 		if (step_report) step_report(std::move(done));
+		else if (logging::has_handler())
+			done.print_pending(idni::diagnostics::sinks{
+				.error = {}, .warning = [](std::string_view line) {
+					LOG_WARNING << line; }, .info = {} });
 		else done.print_pending(idni::diagnostics::sinks{
 			.error = {}, .warning = &std::cerr, .info = {} });
 	};
@@ -15542,7 +15553,7 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 			// forever; stop the same way repl_evaluator::run_cmd does.
 			if (std::cin.eof() || std::cin.fail()) { std::cin.clear(); break; }
 			if (line == "q" || line == "quit") break;
-		} else std::cout << "\n";
+		} else if (!ctx.console_output_factory) std::cout << "\n";
 
 		// Update interpreter in case the output stream u is present and unequal to 0
 		auto update_stream = build_out_var_at_n<node>(

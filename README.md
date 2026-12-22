@@ -1858,6 +1858,30 @@ TAU_TIME_LIMIT=60 tau spec.tau
 
 and in the REPL `set time-limit 60`, `set memory-limit 4096`.
 
+A program that uses tau as a library can give each call limits of its own, and
+can cancel a call from another thread. In C++, `with_limits(l, [&] { return
+api<node>::sat(spec); })` makes one call under the `call_limits` `l`: a time in
+milliseconds and a memory in MB, each in place of the option, 0 for none, and a
+`cancel_token`. In Python every call that works takes `limits=`:
+
+```python
+stop = tau.CancelToken()
+r = tau.realizable(spec, limits=tau.Limits(time=2.5, memory=512, cancel=stop))
+# meanwhile, on another thread:
+stop.cancel()
+```
+
+A cancelled call ends as one stopped by a limit does, with the error `the call was
+cancelled` and no value, and the next call works as before. The token is seen
+wherever a limit is checked, a wait for a Spot tool among them, usually within
+a tenth of a second. A question that the bitvector solver has worked on for a
+tenth of a second goes on in a child process, which the cancellation ends; one
+that solves for the values of a step is asked again in turns of doubling length,
+so there a cancellation can wait as long as the question has taken so far, and so
+it can on Windows, which has no such child. No answer depends on whether a call can
+be cancelled. A step that is cancelled or stopped by a limit midway ends its run, as
+above.
+
 `ltl-timeout` (and `-T`), `ltl-closed-regions-timeout`,
 `ltl-data-game-max-nodes`, `ltl-data-game-max-memo`,
 `ltl-data-game-max-combinations` and `ltl-qe-max-vars` are not options:
@@ -7355,7 +7379,26 @@ by name raise `RuntimeError`. `get_interpreter` and `step` return a
 `tau.result`: `unwrap()` gives its value or raises with its report. An
 interpreter also takes revisions (`update`, `can_extend`) and tells its
 state (`current_spec`, `spec_revision`, `time_point`,
-`admissible_outputs`). The decision procedures `sat`, `unsat`,
+`admissible_outputs`), and `last_update` tells what became of the last update.
+`interpreter.step(inputs)` takes one step with the inputs by stream name. Its
+value has the `outputs` by name, the inputs that are `missing`, when no step was
+taken, and the `update` of the step:
+
+```python
+i = tau.get_interpreter("always (u[t] = i0[t] && o1[t]:bv[8] = i1[t]:bv[8]).").unwrap()
+r = i.step({"i0": "always o2[t]:bv[8] = { 7 }:bv[8].", "i1": 1}).unwrap()
+int(r.outputs["o1"])        # 1
+str(r.outputs["o1"])        # '{ 1 }', which reads back as the same value
+r.outputs["o1"].type        # 'bv[8]'
+r.update.status             # 'applied'; 'none', 'unchanged' or 'refused' otherwise
+r.update.reason             # None; 'unsat', 'type', ... of a refused update
+r.update.revision           # (0, 1): the revision before and after
+i.step({"i0": "F."}).unwrap().missing   # ['i1']
+```
+
+An `int` given to a bitvector stream is the number it is, `1` among them. `True` and
+`False` are the top and the bottom of a type without numbers (and of `bv[1]`); a
+number given to such a type is a `TypeError`. The decision procedures `sat`, `unsat`,
 `valid`, `realizable` (alias `is_realizable`) and `unrealizable` take a full
 specification and return a `tau.result` whose value is the verdict, or `None`
 when the spec does not parse or gets no verdict. `unsat_core(spec,
@@ -7401,11 +7444,30 @@ option by name: `tau.option_names()` lists the names, and
 return a `tau.result` that carries the text the option reads.
 `tau.set_severity("error")`, `tau.set_charvar`, `tau.set_indenting`,
 `tau.set_highlighting`, `tau.set_print_types` and `tau.set_colors` are the
-output switches of the CLI; `set_severity` is how a host silences the lines the
-engine itself prints. Each switch, an engine switch such as
+output switches of the CLI. Each switch, an engine switch such as
 `tau.set_preprocessing` included, has a getter of the same name
 (`tau.get_charvar()`, `tau.get_preprocessing()`, `tau.get_severity()`, which
 gives the word).
+**The module writes nothing to the standard output and error of the process.**
+What the engine has to say is in the report of the call: `report.warnings`,
+and `report.infos` for the lines `tau` prints as it works, down to the level of
+`set_severity`. The outputs of a step are its result; an interpreter prints them
+only when it was built with the console on, or on a stream given for it in
+`output_remaps`. `tau.set_message_handler(f)` gives the messages to
+`f(severity, text)` in place of the reports, once the call that gave them has
+ended. An input stream with no value given and no stream in `input_remaps` is not
+asked for on the console: the step is not taken, and `report.awaiting_input` is
+`True`. `tau.set_console(True)` gives the console back to the engine: messages
+are printed, and so are the outputs of the interpreters built from then on. In C++
+the console is on from the start, as `tau` uses it, and `api<node>::set_console` and
+`set_message_handler` turn it off.
+
+A call releases Python's lock while the engine works, so the other threads of the
+program go on, and one of them can cancel the call (see
+[Time and memory limits](#time-and-memory-limits)). The engine works on one call at a
+time: calls of several threads take turns. Ctrl-C ends a call of the main thread
+with `KeyboardInterrupt`, except while the bitvector solver works on one question.
+
 The library prints plain text: `tau.set_highlighting(True)` adds ANSI colors
 only after `tau.set_colors(True)`, and only when that call comes before the
 first formula the process prints, which fixes the colors of highlighting.

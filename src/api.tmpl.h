@@ -716,6 +716,52 @@ void api<node>::set_colors(bool colors) {
 	idni::TC.set(colors);
 }
 
+namespace api_detail {
+
+/// Whether the engine may use the standard streams (api::set_console).
+inline bool& console_on() {
+	static bool on = true;
+	return on;
+}
+
+/// The handler of the messages while it may not.
+inline logging::message_handler& off_console_handler() {
+	static auto* handler = new logging::message_handler;
+	return *handler;
+}
+
+} // namespace api_detail
+
+template <NodeType node>
+void api<node>::set_console(bool on) {
+	auto& ctx = *definitions<node>::instance().get_io_context();
+	api_detail::console_on() = on;
+	if (on) {
+		ctx.console_input_factory = {};
+		ctx.console_output_factory = {};
+		logging::set_handler({});
+		return;
+	}
+	// a step that needs a value of such an input stops as one that awaits
+	// it, as in the REPL
+	ctx.console_input_factory = [](const std::string&) {
+		return std::make_shared<repl_pending_input_stream>(); };
+	ctx.console_output_factory = [](const std::string&) {
+		return std::make_shared<silent_output_stream>(); };
+	set_message_handler(api_detail::off_console_handler());
+}
+
+template <NodeType node>
+bool api<node>::get_console() { return api_detail::console_on(); }
+
+template <NodeType node>
+void api<node>::set_message_handler(logging::message_handler handler) {
+	api_detail::off_console_handler() = handler;
+	if (api_detail::console_on()) return;
+	if (handler) logging::set_handler(std::move(handler));
+	else logging::set_handler([](severity_level, const std::string&) {});
+}
+
 template <NodeType node>
 void api<node>::set_severity(boost::log::trivial::severity_level level) {
 	logging::set_filter(level);
@@ -1025,6 +1071,14 @@ result<tref> api<node>::get_spec_as_written(const std::string& src) {
 template <NodeType node>
 result<bool> check_spec_time(tref spec);
 
+// Adds what classify_parse_error can say of @p text, which did not parse, to
+// the errors of @p r: that a number in a formula is written in braces, say.
+template <NodeType node, typename T>
+void add_parse_hint(result<T>& r, const std::string& text) {
+	if (auto hint = classify_parse_error<node>(text); !hint.empty())
+		r.error(code::parse_error, "Hint: " + hint);
+}
+
 template <NodeType node>
 result<tref> api<node>::get_spec(const std::string& src, bool as_written,
 	bool check_time)
@@ -1081,14 +1135,6 @@ result<size_t> api<node>::add_definition(tref head, tref body) {
 		return r.with_assert_check_value(defs.add(
 			tau::geth(head), tau::geth(body)) + 1);
 	});
-}
-
-// Adds what classify_parse_error can say of @p text, which did not parse, to
-// the errors of @p r: that a number in a formula is written in braces, say.
-template <NodeType node, typename T>
-void add_parse_hint(result<T>& r, const std::string& text) {
-	if (auto hint = classify_parse_error<node>(text); !hint.empty())
-		r.error(code::parse_error, "Hint: " + hint);
 }
 
 template <NodeType node>

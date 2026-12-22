@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-The engine's lines reach stdout whole and in order with the host's own. A
-child builds interpreters, whose info lines the engine prints, then prints a
-line of its own and exits. The engine kept its lines in std::cout's buffer and
+With the console on (set_console), the engine's lines reach stdout whole and
+in order with the host's own. A child builds interpreters, whose info lines the
+engine prints, then prints a line of its own and exits. The engine kept its lines in std::cout's buffer and
 wrote them in pieces: the child's line landed inside one of them (at the 4096th
 byte), and the end of the engine's output was lost.
 """
@@ -16,6 +16,7 @@ import tau_loader as tau
 CHILD = """
 import sys
 import tau_loader as tau
+tau.set_console(True)
 tau.set_severity("info")
 for k in range(60):
 	assert tau.get_interpreter("G(o%d[t]:sbf = 0)." % (k + 1))

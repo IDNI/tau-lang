@@ -616,6 +616,21 @@ struct api {
 	/// Enable or disable ANSI colour in engine output, the same switch
 	/// the CLI exposes as --color. Off makes diagnostics plain text.
 	static void set_colors(bool state);
+	/// Whether the engine may use the standard streams of the process: its
+	/// messages are printed, an output stream without a remap prints its
+	/// values and an input stream without one asks for them on the console.
+	/// On from the start, as the `tau` program uses them. A host that owns
+	/// the streams turns it off: an interpreter built from then on returns
+	/// its outputs only, a step that needs an input nobody gave says so
+	/// (code::invalid_state), and each message goes to the handler of
+	/// set_message_handler(), or nowhere without one.
+	static void set_console(bool on);
+	/// The value set_console() set.
+	static bool get_console();
+	/// The function that takes the messages of the engine, by severity,
+	/// while the console is off (set_console). It runs inside the call that
+	/// gives the message, on its thread, and must not call the engine.
+	static void set_message_handler(logging::message_handler handler);
 	/// Set the Boost.Log severity threshold. Messages below this level
 	/// are suppressed.
 	static void set_severity(severity_level level);
@@ -1616,6 +1631,11 @@ struct api {
 		/// What became of the update the step carried.
 		update_result update;
 	};
+
+	/// The name of the type of each input stream of @p i, by the name of
+	/// the stream (`bv[24]`, `tau`).
+	static std::map<std::string, std::string> input_types(
+		const interpreter<node>& i);
 
 	/**
 	 * @brief Take one step with @p inputs, the value of each input stream by

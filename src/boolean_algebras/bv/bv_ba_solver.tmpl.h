@@ -10,7 +10,9 @@
 
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <limits>
+#include <memory>
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "bv_ba_solver"
@@ -928,6 +930,28 @@ inline bv_sat_status bv_bounded_verdict(bounded_outcome out, bool& ran_out,
 	return bv_sat_status::unknown;
 }
 
+/// How long a check works in the process before a command that can be
+/// cancelled asks it in a child (bv_check_sat).
+inline constexpr std::chrono::milliseconds bv_cancel_slice{ 100 };
+
+/// The verdict of the check @p r.
+inline bv_sat_status bv_status_of(const cvc5::Result& r) {
+	return r.isSat() ? bv_sat_status::sat
+		: r.isUnknown() ? bv_sat_status::unknown : bv_sat_status::unsat;
+}
+
+/// The verdict of @p solver's single checkSat; nullopt when it was cut off
+/// after @p slice.
+inline std::optional<bv_sat_status> bv_check_sat_slice(cvc5::Solver& solver,
+	std::chrono::milliseconds slice)
+{
+	solver.setOption("tlimit-per", std::to_string(slice.count()));
+	const auto r = solver.checkSat();
+	if (r.isUnknown() && r.getUnknownExplanation()
+		== cvc5::UnknownExplanation::TIMEOUT) return std::nullopt;
+	return bv_status_of(r);
+}
+
 /// The fixed part of the tolerance between the two clocks of a bounded check.
 inline constexpr std::chrono::milliseconds bv_clock_tolerance_floor{ 10 };
 /// The tolerance grows by the turn of the check divided by this.
@@ -972,20 +996,49 @@ inline bool bv_check_cut_off(std::chrono::nanoseconds steady,
  * @param ran_out Out: set to `true` when the budget ran out; never cleared.
  * @param own_bound Whether `bv_solve_timeout` gives @p deadline; the note of
  * a cut-off says so.
+ * @param again Makes a new solver that holds the same question. cvc5 has no
+ * interrupt, so in a command that can be cancelled (limits_cancellable) a
+ * check that is not decided within `bv_cancel_slice` is asked again in a
+ * child process, which the cancellation kills (run_bounded). Without it, or
+ * without child processes, the check ends as in any other command, and the
+ * cancellation is seen then.
  * @return The verdict; unknown when cvc5 gave up or the budget ran out.
  */
 inline bv_sat_status bv_check_sat(cvc5::Solver& solver,
 	std::chrono::steady_clock::time_point deadline, bool& ran_out,
-	bool own_bound = false)
+	bool own_bound = false,
+	const std::function<std::unique_ptr<cvc5_solver>()>& again = {})
 {
-	auto verdict = [](const cvc5::Result& r) {
-		return r.isSat() ? bv_sat_status::sat
-			: r.isUnknown() ? bv_sat_status::unknown
-			: bv_sat_status::unsat;
-	};
+	auto verdict = bv_status_of;
 	using namespace std::chrono;
 	const auto command = limits_deadline();
 	const auto at = command ? std::min(deadline, *command) : deadline;
+	if (again && limits_cancellable() && bounded_calls_available()
+		&& at - steady_clock::now() > bv_cancel_slice)
+	{
+		// one the solver decides at once pays no child
+		if (auto v = bv_check_sat_slice(solver, bv_cancel_slice))
+			return *v;
+		check_limits();
+		LOG_DEBUG << "Bitvector check not decided in its first slice: "
+			"asked in a child process";
+		const auto left = deadline == steady_clock::time_point::max()
+			? no_bound_ms : static_cast<uint64_t>(std::max<int64_t>(1,
+				ceil<milliseconds>(deadline - steady_clock::now())
+					.count()));
+		auto out = run_bounded([&]() -> uint8_t {
+			return static_cast<uint8_t>(
+				verdict(again()->checkSat()));
+		}, left);
+		if (out.status != bounded_outcome::failed) {
+			diag::report failure;
+			return bv_bounded_verdict(std::move(out), ran_out,
+				failure);
+		}
+		// no child could be made: asked here, as without a token
+		auto fresh = again();
+		return bv_check_sat(*fresh, deadline, ran_out, own_bound);
+	}
 	if (at == steady_clock::time_point::max())
 		return verdict(solver.checkSat());
 	const auto turn = duration_cast<milliseconds>(
@@ -1014,6 +1067,41 @@ inline bv_sat_status bv_check_sat(cvc5::Solver& solver,
 	ran_out = true;
 	note_time_budget_exhausted(bv_solve_timeout_message(), {}, own_bound);
 	return bv_sat_status::unknown;
+}
+
+/**
+ * @brief bv_check_sat for a check whose model is read from @p solver after it,
+ * which a child process could not give back.
+ *
+ * A command that can be cancelled (limits_cancellable) asks it in slices of
+ * doubling length, each on a new solver @p again makes, and looks at its token
+ * between two of them: a cancellation waits at most as long as the check has
+ * taken so far, and the slices cut off take together no longer than the last.
+ * The search does not depend on the slice, so the model is the one of an
+ * uncut check.
+ * @param solver The solver that holds the question; the one that decided it
+ * on return.
+ */
+inline bv_sat_status bv_check_sat_in_slices(
+	std::unique_ptr<cvc5_solver>& solver,
+	const std::function<std::unique_ptr<cvc5_solver>()>& again,
+	std::chrono::steady_clock::time_point deadline, bool& ran_out,
+	bool own_bound)
+{
+	using namespace std::chrono;
+	if (limits_cancellable()) {
+		const auto command = limits_deadline();
+		const auto at = command ? std::min(deadline, *command) : deadline;
+		// the last slice is the check with its deadline, below
+		for (milliseconds slice = bv_cancel_slice;
+			at - steady_clock::now() > slice; slice *= 2)
+		{
+			if (auto v = bv_check_sat_slice(*solver, slice)) return *v;
+			check_limits();
+			solver = again();
+		}
+	}
+	return bv_check_sat(*solver, deadline, ran_out, own_bound);
 }
 
 /**
@@ -1374,7 +1462,12 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 				qf_solver.assertFormula(qf_expr.value());
 				++bv_quantifier_free_decisions;
 				auto qf_result = bv_check_sat(qf_solver, deadline, ran_out,
-					own_bound);
+					own_bound, [&] {
+						auto s = std::make_unique<cvc5_solver>();
+						config_cvc5_solver_quantifier_free(*s);
+						s->assertFormula(qf_expr.value());
+						return s;
+					});
 				LOG_DEBUG << "Verdict of cvc5 on the quantifier-free matrix: "
 					<< (qf_result == bv_sat_status::sat ? "sat"
 						: qf_result == bv_sat_status::unsat ? "unsat"
@@ -1472,7 +1565,12 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 		}
 	}
 	solver.assertFormula(expr.value());
-	auto result = bv_check_sat(solver, deadline, ran_out, own_bound);
+	auto result = bv_check_sat(solver, deadline, ran_out, own_bound, [&] {
+		auto s = std::make_unique<cvc5_solver>();
+		config_cvc5_solver(*s, true, alternating, set);
+		s->assertFormula(expr.value());
+		return s;
+	});
 	LOG_DEBUG << "Verdict of cvc5: "
 		<< (result == bv_sat_status::sat ? "sat"
 			: result == bv_sat_status::unsat ? "unsat" : "unknown");
@@ -1708,12 +1806,18 @@ std::optional<subtree_map<node, bv>> bv_model(const bv& expr,
 			return std::nullopt;
 		}
 	}
-	cvc5_solver solver;
-	config_cvc5_solver(solver, false, alternating);
-	solver.assertFormula(expr);
+	auto holding_question = [&] {
+		auto s = std::make_unique<cvc5_solver>();
+		config_cvc5_solver(*s, false, alternating);
+		s->assertFormula(expr);
+		return s;
+	};
+	auto held = holding_question();
 	bool ran_out = false, own_bound = false;
 	const auto deadline = bv_question_deadline(&own_bound);
-	status = bv_check_sat(solver, deadline, ran_out, own_bound);
+	status = bv_check_sat_in_slices(held, holding_question, deadline, ran_out,
+		own_bound);
+	cvc5_solver& solver = *held;
 	if (status == bv_sat_status::sat) {
 		subtree_map<node, bv> model;
 		for (const auto& [tau_var, bv_var] : free_vars)

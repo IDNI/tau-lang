@@ -38,8 +38,14 @@
 #ifndef __IDNI__TAU__LOGGING_H__
 #define __IDNI__TAU__LOGGING_H__
 
+#include <atomic>
+#include <functional>
 #include <mutex>
+#include <ostream>
+#include <streambuf>
+#include <string>
 #include <unordered_map>
+#include <utility>
 
 #include <boost/log/core.hpp>
 #include <boost/log/trivial.hpp>
@@ -476,6 +482,70 @@ struct logging {
 		});
 	}
 
+	/// Takes the severity and the text of a message in place of the console.
+	using message_handler = std::function<void(
+		boost::log::trivial::severity_level, const std::string&)>;
+
+	/**
+	 * @brief Give every message that passes the filter to @p handler in
+	 * place of std::cout and std::cerr; an empty one gives the messages back
+	 * to the console, where they go from the start.
+	 *
+	 * For a host that uses Tau as a library and owns the standard streams of
+	 * the process. The text comes without the "(Warning)" and "(Error)"
+	 * prefixes of the console. The handler runs on the thread that logs, and
+	 * must not log itself. Set it while no other thread logs.
+	 */
+	inline static void set_handler(message_handler handler) {
+		using namespace boost::log;
+		// Leaked: a message can be logged while the process ends.
+		struct handler_buffer : std::streambuf {
+			message_handler handler;
+			trivial::severity_level level = trivial::info;
+			std::string text;
+			int_type overflow(int_type c) override {
+				if (!traits_type::eq_int_type(c, traits_type::eof()))
+					text.push_back(traits_type::to_char_type(c));
+				return traits_type::not_eof(c);
+			}
+			std::streamsize xsputn(const char* s,
+				std::streamsize n) override
+			{
+				text.append(s, static_cast<size_t>(n));
+				return n;
+			}
+			// the sink flushes once after each message
+			int sync() override {
+				if (text.ends_with('\n')) text.pop_back();
+				const std::string message = std::exchange(text, {});
+				if (handler) handler(level, message);
+				return 0;
+			}
+		};
+		static handler_buffer* const buffer = new handler_buffer;
+		static std::ostream* const stream = [] {
+			auto* s = new std::ostream(buffer);
+			add_console_log(*s, keywords::format = [](
+					const record_view& rec, formatting_ostream& os)
+				{
+					if (auto sev = rec[trivial::severity]; sev)
+						buffer->level = *sev;
+					os << rec[expressions::smessage];
+				},
+				keywords::filter = [](const attribute_value_set&) {
+					return handled.load(); },
+				keywords::auto_flush = true);
+			return s;
+		}();
+		(void)stream;
+		handled = false;
+		buffer->handler = std::move(handler);
+		handled = static_cast<bool>(buffer->handler);
+	}
+
+	/// @brief Whether the messages go to a handler (set_handler).
+	inline static bool has_handler() { return handled.load(); }
+
 	/// @brief true once the Boost.Log core has been configured.
 	inline static bool initialized = false;
 	/**
@@ -539,11 +609,19 @@ struct logging {
 		// a record left in std::cout's buffer was later written in pieces,
 		// with the host's own lines landing inside one, and its end lost
 		// when the process exited.
+		// A message a handler takes (set_handler) is none of the console's.
+		auto to_console = [](bool diagnostics) {
+			return [diagnostics](const attribute_value_set& rec) {
+				auto sev = rec[trivial::severity];
+				return !handled.load() && sev
+					&& (*sev >= trivial::warning) == diagnostics;
+			};
+		};
 		add_console_log(std::cout, keywords::format = formatter,
-			keywords::filter = severity < trivial::warning,
+			keywords::filter = to_console(false),
 			keywords::auto_flush = true);
 		add_console_log(std::cerr, keywords::format = formatter,
-			keywords::filter = severity >= trivial::warning,
+			keywords::filter = to_console(true),
 			keywords::auto_flush = true);
  	}
 
@@ -592,6 +670,8 @@ struct logging {
 
 private:
 	inline static boost::log::trivial::severity_level set_level;
+	/// Whether a handler takes the messages (set_handler).
+	inline static std::atomic<bool> handled{ false };
 };
 
 /// @brief Static instance whose construction configures the logging system.

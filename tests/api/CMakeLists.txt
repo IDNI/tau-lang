@@ -19,6 +19,7 @@ set(TESTS
 	program_set
 	registered_definitions
 	update_result
+	cancel
 	statements
 	input_literals
 )

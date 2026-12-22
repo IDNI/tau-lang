@@ -169,6 +169,19 @@ struct console_output_stream : public serialized_constant_output_stream {
 };
 
 /**
+ * @brief Output stream that keeps nothing: for an output of a run whose host
+ * takes the values from the result of each step (api::set_console).
+ */
+struct silent_output_stream : public serialized_constant_output_stream {
+	virtual ~silent_output_stream() = default;
+	/** @brief Rebuild by returning a new `silent_output_stream`. */
+	virtual std::shared_ptr<serialized_constant_output_stream> rebuild()
+		override { return std::make_shared<silent_output_stream>(); }
+	/** @brief Take the value, and nothing more. */
+	virtual bool put(const std::string&) override { return true; }
+};
+
+/**
  * @brief Input stream that prompts the user before reading from stdin.
  */
 struct console_prompt_input_stream : public console_input_stream {
@@ -546,6 +559,10 @@ struct io_context {
 	/// null keeps the blocking default. The REPL sets a non-blocking one.
 	std::function<std::shared_ptr<serialized_constant_input_stream>(
 		const std::string& name)> console_input_factory;
+	/// The same for a console output stream (stream id 0); null keeps the
+	/// one that prints on stdout. api::set_console sets a silent one.
+	std::function<std::shared_ptr<serialized_constant_output_stream>(
+		const std::string& name)> console_output_factory;
 
 	/**
 	 * @brief Return the BA type id of IO variable @p var.
@@ -583,7 +600,7 @@ struct io_context {
 	/** @brief Register @p name as a console output, remapped to @p stream in `output_remaps`. */
 	tref add_output(const std::string& name, size_t type_id, std::shared_ptr<serialized_constant_output_stream> stream);
 	/** @brief Remove all registered streams, types, remaps and tuple layouts
-	 *  (`console_input_factory` is kept). */
+	 *  (`console_input_factory` and `console_output_factory` are kept). */
 	void clear();
 };
 

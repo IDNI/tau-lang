@@ -1099,6 +1099,29 @@ result<std::map<stream_at, std::string>> api<node>::step_from_streams(
 	});
 }
 
+// The name of the type of each stream of @p streams, by its own name.
+template <NodeType node, typename streams_t>
+std::map<std::string, std::string> stream_types(const streams_t& streams,
+	const io_context<node>& ctx)
+{
+	std::map<std::string, std::string> types;
+	for (const auto& stream : streams) {
+		auto name = get_ba_type_name<node>(ctx.type_of(stream.first));
+		if (!name.has_value()) continue;
+		std::string type = std::move(name.value());
+		if (type.starts_with(':')) type.erase(0, 1);
+		types[get_var_name<node>(stream.first)] = std::move(type);
+	}
+	return types;
+}
+
+template <NodeType node>
+std::map<std::string, std::string> api<node>::input_types(
+	const interpreter<node>& i)
+{
+	return stream_types<node>(i.inputs, i.ctx);
+}
+
 template <NodeType node>
 result<typename api<node>::step_outcome> api<node>::take_step(
 	interpreter<node>& i, const std::map<std::string, std::string>& inputs)
@@ -1116,14 +1139,7 @@ result<typename api<node>::step_outcome> api<node>::take_step(
 		for (const auto& [name, value] : inputs)
 			at[{ name, static_cast<size_t>(i.time_point) }] = value;
 		// the types before the update of the step, which can end a stream
-		std::map<std::string, std::string> types;
-		for (const auto& stream : i.outputs) {
-			auto name = get_ba_type_name<node>(i.ctx.type_of(stream.first));
-			if (!name.has_value()) continue;
-			std::string type = std::move(name.value());
-			if (type.starts_with(':')) type.erase(0, 1);
-			types[get_var_name<node>(stream.first)] = std::move(type);
-		}
+		auto types = stream_types<node>(i.outputs, i.ctx);
 		TAU_TRY(auto outputs, step(i, std::move(at), false));
 		for (auto& [out, text] : outputs)
 			done.outputs[out] = { std::move(text), types[out.name] };

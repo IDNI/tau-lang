@@ -231,10 +231,10 @@ std::invoke_result_t<F> within_reading_deadline(
 }
 
 /// What a parse in a command asks at each character (limits_due) when a
-/// limit bounds the command; nothing otherwise, and the parser reads the
-/// text from its own characters.
+/// limit bounds the command or it can be cancelled; nothing otherwise, and
+/// the parser reads the text from its own characters.
 inline std::function<bool()> command_limits_due() {
-	if (!limits_bound()) return {};
+	if (!limits_watched()) return {};
 	return [] { return limits_due(); };
 }
 
