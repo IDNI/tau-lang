@@ -81,6 +81,9 @@ set(TAU_SOURCES
 	# (cmake/tau-pack-shards.cmake)
 	${TAU_PACK_INSTANTIATION_SOURCES}
 	"${CMAKE_CURRENT_BINARY_DIR}/version_license.cpp"
+	# plain functions and data, compiled once here instead of in every unit
+	# that includes their headers
+	backends/spot/spot.cpp
 )
 
 # The start-up check of the cvc5 library version (backends/cvc5/cvc5_version.h)

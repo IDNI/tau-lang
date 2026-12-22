@@ -1077,7 +1077,7 @@ else()
 endif()
 
 # The Spot tools of the store package, where tau finds them after
-# TAU_SPOT_BIN and before PATH (src/backends/spot/spot.tmpl.h). They link Spot statically. The
+# TAU_SPOT_BIN and before PATH (src/backends/spot/spot.cpp). They link Spot statically. The
 # Windows tools also need the MinGW runtime DLLs that the package puts beside them.
 if(TAU_BUILD_EXECUTABLE AND TAU_SPOT_PREFIX)
 	set(_tau_spot_exe "")

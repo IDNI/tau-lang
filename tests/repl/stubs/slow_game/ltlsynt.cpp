@@ -27,7 +27,7 @@ int main(int argc, char** argv) {
 		return 1;
 	}
 	// The probes tau makes before it trusts an ltlsynt (ltlsynt_probes in
-	// src/backends/spot/spot.tmpl.h; only they pass -f) get the answers of
+	// src/backends/spot/spot.cpp; only they pass -f) get the answers of
 	// a correct ltlsynt.
 	if (argc > 1 && std::strcmp(argv[1], "-f") == 0) {
 		bool moore = false, verify = false;
