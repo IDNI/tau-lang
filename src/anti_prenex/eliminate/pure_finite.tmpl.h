@@ -354,10 +354,14 @@ tref eliminate_pure_finite_clause(const trefs& conjuncts, const block& X,
 	// has one owner, `METHOD`'s finite row.
 	const std::optional<size_t> owner = pack_owner_index<node>(
 		tau::get(X.front()).get_ba_type());
-	const freeze_result<node> fr = freeze_opaque_components<node>(conjuncts,
+	auto method = [&c](const trefs& A, const block& Xp) {
+		return eliminate_pure_finite_clause<node>(A, Xp, c); };
+	const freeze_result<node> fr = freeze_opaque_components<node>(method,
+		conjuncts,
 		X, [&X, owner](tref m) {
 			return pure_finite_opaque<node>(m, X, owner); });
-	if (fr.X.empty()) return fr.frozen;
+	// Its visible part unsatisfiable, the clause is.
+	if (fr.X.empty() || tau::get(fr.frozen).equals_F()) return fr.frozen;
 	// 2. SQUEEZE, then SUBSUME modulo each type's `f`. The components
 	// stand: a variable the subsumption drops sat in no positive.
 	const squeeze_result<node> s = squeeze<node>(fr.conjuncts, fr.X, c);

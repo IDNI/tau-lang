@@ -18,6 +18,7 @@
 #include "test_init.h"
 #include "test_tau_helpers.h"
 #include "anti_prenex/eliminate/conditions.h"
+#include "anti_prenex/eliminate/eliminate_block.h"
 
 #include <algorithm>
 
@@ -247,6 +248,41 @@ TEST_CASE("F3: no opaque conjunct freezes nothing") {
 	REQUIRE(r.X.size() == 2);
 	CHECK(same(r.X[0], x));
 	CHECK(same(r.X[1], y));
+}
+
+TEST_CASE("F4: the visible variables of a frozen component leave first") {
+	tref x = vr("x"), y = vr("y");
+	// The unit hides `y`; `x` meets `y` in `x·y = 0` and is hidden nowhere.
+	const tref unit = ex("z", eq0(lor(bf("z"), bf("y"))));
+	prepared_clause k({ x, y }, conj(unit, conj(eq0(land(bf("x"), bf("y"))),
+		neg(eq0(land(bf("x"), bf("a")))))));
+	REQUIRE(k.conjuncts.size() == 3);
+	auto method = [&k](const trefs& A, const ap::block& Xp) {
+		return ap::eliminate_atomless_clause<node_t>(A, Xp, k.c); };
+	auto r = ap::freeze_opaque_components<node_t>(method, k.conjuncts, k.P,
+		opaque_test{ k.P });
+	CHECK(r.conjuncts.empty());
+	CHECK(r.X.empty());
+	// `∃y(unit ∧ y′·a ≠ 0)`: `x` is gone from the re-wrap.
+	REQUIRE(is_child<node_t>(r.frozen, tau::wff_ex));
+	CHECK(same(ap::binder_var<node_t>(r.frozen), y));
+	CHECK(!ap::fv_meets<node_t>(r.frozen, { x }));
+	const trefs body = ap::members<node_t>(
+		ap::binder_body<node_t>(r.frozen));
+	REQUIRE(body.size() == 2);
+	const tref c = body[ap::is_negated_equation<node_t>(body[0]) ? 0 : 1];
+	REQUIRE(ap::is_negated_equation<node_t>(c));
+	CHECK(same_function(ap::term_of<node_t>(c, ap::regime::backed),
+		land(lneg(bf("y")), bf("a"))));
+
+	// A binder the method hands back freezes the component whole.
+	auto open = [&k](const trefs& A, const ap::block& Xp) {
+		return ap::rewrap<node_t>(ap::simplified_and_join<node_t>(A),
+			Xp); };
+	auto whole = ap::freeze_opaque_components<node_t>(open, k.conjuncts, k.P,
+		opaque_test{ k.P });
+	CHECK(same(whole.frozen, ap::freeze_opaque_components<node_t>(
+		k.conjuncts, k.P, opaque_test{ k.P }).frozen));
 }
 
 // --- SQUEEZE ------------------------------------------------------------------------

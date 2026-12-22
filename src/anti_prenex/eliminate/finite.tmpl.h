@@ -70,9 +70,13 @@ tref eliminate_finite_clause(const trefs& conjuncts, const block& X,
 	// type of the block has one owner, `METHOD`'s finite row.
 	const std::optional<size_t> owner = pack_owner_index<node>(
 		tau::get(X.front()).get_ba_type());
-	const freeze_result<node> fr = freeze_opaque_components<node>(conjuncts,
+	auto method = [&c](const trefs& A, const block& Xp) {
+		return eliminate_finite_clause<node>(A, Xp, c); };
+	const freeze_result<node> fr = freeze_opaque_components<node>(method,
+		conjuncts,
 		X, [owner](tref m) { return finite_opaque<node>(m, owner); });
-	if (fr.X.empty()) return fr.frozen;
+	// Its visible part unsatisfiable, the clause is.
+	if (fr.X.empty() || tau::get(fr.frozen).equals_F()) return fr.frozen;
 	// The slide folds every closed piece of a chain (§1), so a chain left
 	// holds an impure leaf or sits in an impure conjunct or a unit: it froze
 	// above, and the solver side never meets one.

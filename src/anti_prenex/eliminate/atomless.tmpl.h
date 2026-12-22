@@ -75,8 +75,13 @@ tref eliminate_atomless_clause(const trefs& conjuncts, const block& X,
 	using tau = tree<node>;
 	// 1. FREEZE, by connected component: what is left is a clause this
 	// engine can read through its terms alone.
-	const freeze_result<node> fr = freeze_opaque_components<node>(conjuncts,
+	auto method = [&c](const trefs& A, const block& Xp) {
+		return eliminate_atomless_clause<node>(A, Xp, c); };
+	const freeze_result<node> fr = freeze_opaque_components<node>(method,
+		conjuncts,
 		X, [&X](tref n) { return atomless_opaque<node>(n, X); });
+	// Its visible part unsatisfiable, the clause is.
+	if (tau::get(fr.frozen).equals_F()) return _F<node>();
 	// Every conjunct mentions some `x ∈ X` (the method contract), so an
 	// empty block means every component was frozen and `frozen` is the
 	// whole clause, re-wrapped.

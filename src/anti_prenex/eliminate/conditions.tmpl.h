@@ -227,6 +227,46 @@ freeze_result<node> freeze_opaque_components(const trefs& conjuncts,
 		std::move(p.rest), std::move(p.rest_vars) };
 }
 
+template <NodeType node, typename Eliminate, typename Opaque>
+freeze_result<node> freeze_opaque_components(Eliminate&& eliminate,
+	const trefs& conjuncts, const block& X, Opaque&& opaque)
+{
+	parts_partition<node> p = partition_parts<node>(conjuncts, X, opaque);
+	freeze_result<node> r{ _T<node>(), std::move(p.rest),
+		std::move(p.rest_vars) };
+	if (p.hit.empty()) return r;
+	trefs body = p.hit;
+	block bound = p.hit_vars;
+	block seen = bound;
+	for (tref m : p.hit) if (opaque(m)) std::erase_if(seen, [m](tref x) {
+		return free_in<node>(m, x); });
+	if (!seen.empty()) {
+		trefs A, rest;
+		for (tref m : p.hit)
+			(fv_meets<node>(m, seen) ? A : rest).push_back(m);
+		const tref e = eliminate(A, seen);
+		// Nothing of `seen` free or bound: the visible part is gone.
+		bool gone = true;
+		auto binds = [&gone, &seen](tref m) {
+			if (is_child_quantifier<node>(m)
+				&& subtree_vec_contains<node>(seen,
+					binder_var<node>(m))) gone = false;
+			return gone;
+		};
+		auto up = [](tref) {};
+		pre_order<node>(e).search_unique(binds, while_is_formula<node>,
+			up);
+		if (gone) {
+			rest.push_back(e);
+			body = std::move(rest);
+			bound = without<node>(bound, seen);
+		}
+	}
+	const tref f = simplified_and_join<node>(body);
+	r.frozen = rewrap<node>(f, fv_intersect<node>(f, bound));
+	return r;
+}
+
 // --- the squeeze ------------------------------------------------------------------
 
 template <NodeType node>

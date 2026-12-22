@@ -3150,6 +3150,16 @@ FREEZE_OPAQUE_COMPONENTS(clause, X, opaque?) → (frozen, clause, X):
     O  ← ⋃ { p ∈ parts : some conjunct of p is opaque? }
     if O = ∅: return (T, clause, X)
     Xf ← X ∩ FV(⋀O), keeping X's order
+    // THE VISIBLE VARIABLES FIRST: ∃X_h ∃X_p(A ∧ B) = ∃X_h((∃X_p.A) ∧ B),
+    // X_p the variables of Xf no opaque conjunct holds, A the conjuncts
+    // holding some of them — transparent, X_h free in them for the method.
+    Xp ← Xf ∖ ⋃ { FV(m) : m ∈ O opaque? }
+    if Xp ≠ ∅:
+        A ← { m ∈ O : FV(m) ∩ Xp ≠ ∅ }
+        r ← the calling METHOD(⋀A, Xp, ctx)
+        if r binds no variable of Xp:             // a finite open query does
+            return (REWRAP(⋀(O ∖ A) ∧ r, Xf ∖ Xp),
+                    clause without O's conjuncts, X ∖ Xf)
     return (REWRAP(⋀O, Xf),                       // inv. 3
             clause without O's conjuncts, X ∖ Xf)
 ```
