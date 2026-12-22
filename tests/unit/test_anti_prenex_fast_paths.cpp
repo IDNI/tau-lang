@@ -334,18 +334,36 @@ TEST_CASE("A3: an inner positive refutes 2a") {
 }
 
 #ifdef TAU_PACK_HAS_BA_BV
-TEST_CASE("A4: 2a asks the type table, and a bitvector block refuses it") {
-	// `∃` does not distribute over negatives outside the atomless types
-	// (invariant 1), and the question is asked before anything is
-	// eliminated.
+TEST_CASE("A4: 2a asks the type table, and a bitvector block refuses two "
+	"negatives in one clause") {
+	// `∃` does not distribute over a conjunction of negatives outside the
+	// atomless types (invariant 1), and the question is asked before
+	// anything is eliminated.
 	fixture f = make("ex x (x:bv[8] & a:bv[8] != { 0 }:bv[8] "
-		"|| x:bv[8] & w:bv[8] != { 0 }:bv[8]).");
+		"&& x:bv[8]' & w:bv[8] != { 0 }:bv[8]).");
 	REQUIRE(!ap::ex_distributes_over_negatives<node_t>(
 		ap::types_of<node_t>(f.P)));
 	const ap::census k = ap::sign_census<node_t>(f.clause, f.P, 0);
 	REQUIRE(k.neg == 2);
 	REQUIRE(k.pos == 0);
 	CHECK(!ap::try_fast_paths<node_t>(f.clause, f.P, f.c).has_value());
+}
+
+TEST_CASE("A4b: 2a takes a bitvector block where each clause holds one "
+	"negative") {
+	// Four negatives, one per DNF clause beside the shared `x·c = 0`: there
+	// is no conjunction of negatives to distribute over.
+	fixture f = make("ex x (x:bv[8] & c:bv[8] = { 0 }:bv[8] "
+		"&& (x:bv[8] & a:bv[8] != { 0 }:bv[8] "
+		"|| x:bv[8]' & w:bv[8] != { 0 }:bv[8] "
+		"|| (d:bv[8] = { 0 }:bv[8] && (x:bv[8]' & u:bv[8] != { 0 }:bv[8] "
+		"|| x:bv[8] & v:bv[8] != { 0 }:bv[8])))).");
+	auto got = ap::try_fast_paths<node_t>(f.clause, f.P, f.c);
+	REQUIRE(got.has_value());
+	CHECK(bv_equivalent(*got, f.quantified));
+	CHECK(no_escape(finished(*got), f.quantified));
+	CHECK(invariant_4(*got));
+	check_resolved(*got, f);
 }
 
 TEST_CASE("A5: an equation not pure relative to the block counts as other") {

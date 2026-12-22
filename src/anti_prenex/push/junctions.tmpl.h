@@ -12,7 +12,8 @@
  * `eliminate_block` (eliminate/eliminate_block.h) for the sub-block and the
  * consistency question, `try_fast_paths` (push/fast_paths.h) for 2a and 2b,
  * `try_witness` and `try_case_witness` (witness/witness.h) for the two pin
- * matches, `subst_var` (foundations/subst.h) with `simplify`
+ * matches, `try_common_choice` (witness/common_choice.h) for the variable no
+ * two literals compete for, `subst_var` (foundations/subst.h) with `simplify`
  * (normalisers/simplify.h) for a branch's copy, `call_should_stop`
  * (foundations/ctx.h) per branch with `rewrap` (foundations/prims.h) for its
  * exit, `try_decompose` (push/decompose.h) for the licensed decomposition,
@@ -189,6 +190,19 @@ tref push_over_conjunction(tref psi, const block& X, ctx<node>& c) {
 			return push_block<node>(
 				decide_closed_units<node>(*r, psi, c),
 				without<node>(X, { x }), c);
+
+	// 4′. THE COMMON CHOICE: a variable no two conjoined literals compete
+	// for leaves by squeeze, absorb and distribute, no case built. Only a
+	// block of Boolean-algebra elements asks: a point type has no `f₁′`.
+	if (const method_kind k = method<node>(types_of<node>(X));
+		k == method_kind::finite || k == method_kind::atomless)
+		for (tref x : X)
+			if (const std::optional<tref> r =
+				try_common_choice<node>(x, psi, X,
+					k == method_kind::atomless, c))
+				return push_block<node>(simplify<node>(*r,
+						regime::backed, c.P),
+					without<node>(X, { x }), c);
 
 	// 5. THE CASE WITNESS, LAZY EMISSION: 2d's race over §3's rewrite
 	// `∃x.(D ∧ R) = ⋁ᵢ (dᵢ ∧ R)[x ← tᵢ]` without materialising the

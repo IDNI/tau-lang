@@ -104,6 +104,12 @@ tref eliminate_finite_clause(const trefs& conjuncts, const block& X,
 	const tref b = sp.rest.empty() ? _T<node>()
 		: eliminate_pure_finite_clause<node>(sp.rest, sp.rest_vars, c);
 	if (tau::get(b).equals_F()) return _F<node>();
+	// 4′. A variable of the solver's side that pure literals alone hold and
+	// do not compete for needs no solver (horn.h).
+	if (const std::optional<tref> h = eliminate_uncontested<node>(sp.hit,
+		sp.hit_vars, c))
+			return simplified_and_join<node>(trefs{ fr.frozen, indep,
+				b, *h });
 	// 5. §7 SOLVE_ARITHMETIC: `∃X_A.A` as one query, binder units entering
 	// it as written.
 	const tref a = sp.hit.empty() ? _T<node>()

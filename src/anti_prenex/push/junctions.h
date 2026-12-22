@@ -36,6 +36,7 @@
 #include "../normalisers/simplify.h"
 #include "../shared/parts.h"
 #include "../witness/witness.h"
+#include "../witness/common_choice.h"
 #include "../eliminate/eliminate_block.h"
 #include "fast_paths.h"
 #include "expand.h"
@@ -80,6 +81,9 @@ tref push_over_disjunction(tref phi, const block& X, ctx<node>& c);
  *    strongly.
  * 4. THE WITNESS STEP, one pin scan per block variable: a pin deletes its
  *    binder, and what is left is pushed on under the smaller block.
+ * 4′. THE COMMON CHOICE (`witness/common_choice.h`), one test per block
+ *    variable: a variable whose literals do not compete for its value takes
+ *    the atomless rule in any Boolean algebra and leaves without a case.
  * 5. THE CASE WITNESS, whose rewrite is emitted branch by branch, so that a
  *    branch deciding `T` leaves every later copy unbuilt. Each branch reads
  *    the clock first (§3 time limit); past the limit, or after a FAIL

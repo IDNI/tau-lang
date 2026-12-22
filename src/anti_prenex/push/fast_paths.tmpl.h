@@ -65,6 +65,29 @@ bool is_junction(tref n) {
 	return is_child<node>(n, tau::wff_and) || is_child<node>(n, tau::wff_or);
 }
 
+/// The most literals holding a variable of @p X that one DNF clause of
+/// @p n takes, counted to 2: the members of an ∧ add up, of an ∨ the
+/// largest counts. @p seen holds the junctions already counted.
+template <NodeType node>
+size_t clause_degree(tref n, const block& X,
+	subtree_unordered_map<node, size_t>& seen)
+{
+	using tau = tree<node>;
+	if (!fv_meets<node>(n, X)) return 0;
+	if (!is_junction<node>(n)) return 1;
+	if (const auto it = seen.find(n); it != seen.end()) return it->second;
+	const bool conj = is_child<node>(n, tau::wff_and);
+	size_t d = 0;
+	for (tref m : members<node>(n)) {
+		const size_t k = clause_degree<node>(m, X, seen);
+		d = conj ? d + k : std::max(d, k);
+		if (d >= 2) break;
+	}
+	d = std::min<size_t>(d, 2);
+	seen.emplace(n, d);
+	return d;
+}
+
 } // namespace fast_paths_detail
 
 // --- the census -------------------------------------------------------------------
@@ -123,10 +146,17 @@ std::optional<tref> try_fast_paths(tref phi, const block& X, ctx<node>& c) {
 	// every other clause implies it. This is why a top-level positive —
 	// what a decomposition's positive arm and an expansion's case leave
 	// behind — does not refute the path.
+	// Distributing over several negatives is atomlessness. A rest whose
+	// every DNF clause holds one at most has nothing to distribute over,
+	// whatever the algebra: the Horn case, read per clause and not on the
+	// whole formula.
 	if (k.pos == P.size() && k.neg > 0) {
-		if (!ex_distributes_over_negatives<node>(types_of<node>(X)))
-			return std::nullopt;
 		const tref rest = conj ? simplified_and_join<node>(others) : phi;
+		if (subtree_unordered_map<node, size_t> seen;
+			!ex_distributes_over_negatives<node>(types_of<node>(X))
+			&& fast_paths_detail::clause_degree<node>(
+				rest, X, seen) > 1)
+				return std::nullopt;
 		// The elimination narrows `X` to `⋀P` itself, so its key is the
 		// one the consistency check builds for the same positives (§6).
 		return simplified_and_join<node>({

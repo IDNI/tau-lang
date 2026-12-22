@@ -482,15 +482,15 @@ TEST_CASE("F5b: subsumption end to end") {
 		CHECK(binder_count(got) == 0);
 		CHECK(ap::is_negated_equation<node_t>(got));
 	}
-	SUBCASE("under the gate both stay: tier 2, open and undecided") {
-		// Not valid (`a = 1` forces `x = 0`), satisfiable (`a = 0`,
-		// `b = x = 1`): the query re-wraps.
+	SUBCASE("above the gate both stay, and both want x = 1") {
+		// Of two negatives one of which lies below the other neither
+		// wants 1 where the other wants 0: the common choice decides.
 		subsume_max_guard g(0);
 		fixture f = make(singles);
 		const tref got = ap::eliminate_pure_finite_clause<node_t>(
 			f.conjuncts, f.P, f.c);
 		check_against_source(got, f);
-		CHECK(binder_count(got) == 1);
+		CHECK(binder_count(got) == 0);
 	}
 }
 
@@ -535,12 +535,13 @@ TEST_CASE("F5c: subsumption relates negatives of one value type alone") {
 TEST_CASE("F6: the middle tier") {
 	SUBCASE("the root literal decided exactly, the rest one unit") {
 		// `pos = ∀_x x·d = 0` is `T`, the root literal's condition is
-		// `a·d′ ≠ 0`, and `∃x(x·d = 0 ∧ x·b ≠ 0 ∧ x·c ≠ 0)` is neither
-		// valid (`b = 0`) nor unsatisfiable (`d = 0`, `b = c = x = 1`).
+		// `a·d′ ≠ 0`, and `∃x(x·d = 0 ∧ x·b ≠ 0 ∧ x′·c ≠ 0)`, whose
+		// negatives compete for `x` on `b·c`, is neither valid (`b = 0`)
+		// nor unsatisfiable (`d = 0`, `b = x = 1`, `c = 2`).
 		fixture f = make("ex x (x:bv[2] & d:bv[2] = { 0 }:bv[2] "
 			"&& (!(x:bv[2] & a:bv[2] = { 0 }:bv[2]) "
 			"|| (!(x:bv[2] & b:bv[2] = { 0 }:bv[2]) "
-			"&& !(x:bv[2] & c:bv[2] = { 0 }:bv[2])))).");
+			"&& !(x:bv[2]' & c:bv[2] = { 0 }:bv[2])))).");
 		const tref got = ap::eliminate_pure_finite_clause<node_t>(
 			f.conjuncts, f.P, f.c);
 		check_against_source(got, f);
@@ -556,7 +557,7 @@ TEST_CASE("F6: the middle tier") {
 		fixture f = make("ex x (x:bv[2] & d:bv[2] = { 0 }:bv[2] "
 			"&& (!(x:bv[2]' = { 0 }:bv[2]) "
 			"|| (!(x:bv[2] & b:bv[2] = { 0 }:bv[2]) "
-			"&& !(x:bv[2] & c:bv[2] = { 0 }:bv[2])))).");
+			"&& !(x:bv[2]' & c:bv[2] = { 0 }:bv[2])))).");
 		const tref got = ap::eliminate_pure_finite_clause<node_t>(
 			f.conjuncts, f.P, f.c);
 		CHECK(tau::get(got).equals_T());
@@ -608,10 +609,22 @@ TEST_CASE("F8: tier 2, open queries closed both ways") {
 		CHECK(tau::get(got).equals_F());
 		check_against_source(got, f);
 	}
+	SUBCASE("unsatisfiable by count: F") {
+		// The four elements are `a ^ k`, and each is excluded.
+		fixture f = make("ex x (!(x:bv[2] ^ a:bv[2] = { 0 }:bv[2]) "
+			"&& !(x:bv[2] ^ a:bv[2] = { 1 }:bv[2]) "
+			"&& !(x:bv[2] ^ a:bv[2] = { 2 }:bv[2]) "
+			"&& !(x:bv[2] ^ a:bv[2] = { 3 }:bv[2])).");
+		const tref got = ap::eliminate_pure_finite_clause<node_t>(
+			f.conjuncts, f.P, f.c);
+		CHECK(tau::get(got).equals_F());
+		check_against_source(got, f);
+	}
 	SUBCASE("neither: the exact re-wrap of the prepared clause") {
-		// Not valid (`a = 0`), satisfiable (`a = b = x = 1`).
+		// The two compete for `x` on `a·b`. Not valid (`a = 0`),
+		// satisfiable (`a = x = 1`, `b = 2`).
 		fixture f = make("ex x (!(x:bv[2] & a:bv[2] = { 0 }:bv[2]) "
-			"&& !(x:bv[2] & b:bv[2] = { 0 }:bv[2])).");
+			"&& !(x:bv[2]' & b:bv[2] = { 0 }:bv[2])).");
 		const tref got = ap::eliminate_pure_finite_clause<node_t>(
 			f.conjuncts, f.P, f.c);
 		CHECK(same(got, ap::rewrap<node_t>(
@@ -624,26 +637,26 @@ TEST_CASE("F8: tier 2, open queries closed both ways") {
 
 TEST_CASE("F9: one query per part") {
 	SUBCASE("parts sharing no free variable stay two units") {
-		// Each part needs its free variable mixed, neither `0` nor `1`.
+		// Each part needs two atoms below its free variable.
 		fixture f = make("ex x ex y ("
 			"!(x:bv[2] & a:bv[2] = { 0 }:bv[2]) "
-			"&& !(x:bv[2] & a:bv[2]' = { 0 }:bv[2]) "
+			"&& !(x:bv[2]' & a:bv[2] = { 0 }:bv[2]) "
 			"&& !(y:bv[2] & b:bv[2] = { 0 }:bv[2]) "
-			"&& !(y:bv[2] & b:bv[2]' = { 0 }:bv[2])).");
+			"&& !(y:bv[2]' & b:bv[2] = { 0 }:bv[2])).");
 		const tref got = ap::eliminate_pure_finite_clause<node_t>(
 			f.conjuncts, f.P, f.c);
 		CHECK(binder_count(got) == 2);
 		check_against_source(got, f);
 	}
 	SUBCASE("a part of converted disequations leaves its pin to pos") {
-		// The `x` part needs `a` mixed. The `y` part's disequations join
+		// The `x` part needs `a = 0`. The `y` part's disequations join
 		// to the atoms `1` and `2`, so they become `y·1 = 1` and
 		// `y·2 = 2`: the part holds positives alone and `pos`, `a′ = 0`,
 		// stands for it. One part stays open, and the pin `a = 1` that
 		// makes the whole `F` is left to an enclosing SIMPLIFY.
 		const size_t before = ap::taint_count<node_t>();
-		fixture fx = make("ex x (!(x:bv[2] & a:bv[2] = { 0 }:bv[2]) "
-			"&& !(x:bv[2] & a:bv[2]' = { 0 }:bv[2])).");
+		fixture fx = make("ex x (!(x:bv[2] & a:bv[2]' = { 0 }:bv[2]) "
+			"&& !(x:bv[2]' & a:bv[2]' = { 0 }:bv[2])).");
 		CHECK(binder_count(ap::eliminate_pure_finite_clause<node_t>(
 			fx.conjuncts, fx.P, fx.c)) == 1);
 		fixture fy = make("ex y (y:bv[2] & a:bv[2]' = { 0 }:bv[2] "
@@ -652,8 +665,8 @@ TEST_CASE("F9: one query per part") {
 		check_against_source(ap::eliminate_pure_finite_clause<node_t>(
 			fy.conjuncts, fy.P, fy.c), fy);
 		fixture f = make("ex x ex y ("
-			"!(x:bv[2] & a:bv[2] = { 0 }:bv[2]) "
-			"&& !(x:bv[2] & a:bv[2]' = { 0 }:bv[2]) "
+			"!(x:bv[2] & a:bv[2]' = { 0 }:bv[2]) "
+			"&& !(x:bv[2]' & a:bv[2]' = { 0 }:bv[2]) "
 			"&& y:bv[2] & a:bv[2]' = { 0 }:bv[2] "
 			"&& !(y:bv[2] & { 1 }:bv[2] = { 0 }:bv[2]) "
 			"&& !(y:bv[2] & { 2 }:bv[2] = { 0 }:bv[2])).");
@@ -663,20 +676,17 @@ TEST_CASE("F9: one query per part") {
 	}
 	SUBCASE("parts sharing a free variable re-wrap, and the block closing "
 		"them decides F") {
-		// The `x` part needs `a·3 ≠ 3`; the `y` part, under `y ≤ 3`,
-		// needs both low bits of `y ≤ a`, so `a·3 = 3`. Its disequations
-		// join to two atoms each and stay, so both parts are open on
-		// their own and re-wrap. Together they are unsatisfiable: the
-		// enclosing block over `a` swallows both units into one closed
-		// query, which decides `F`.
+		// The `x` part needs two atoms below `a`, the `y` part two below
+		// `a′`, and bv[3] has three: both parts are open on their own and
+		// re-wrap, and together they are unsatisfiable. The enclosing
+		// block over `a` swallows both units into one closed query, which
+		// decides `F`.
 		const size_t before = ap::taint_count<node_t>();
 		fixture f = make("ex x ex y ("
-			"x:bv[4] & a:bv[4] = { 0 }:bv[4] "
-			"&& !(x:bv[4] & { 3 }:bv[4] = { 0 }:bv[4]) "
-			"&& y:bv[4] & a:bv[4]' = { 0 }:bv[4] "
-			"&& y:bv[4] & { 12 }:bv[4] = { 0 }:bv[4] "
-			"&& !(y:bv[4] & { 5 }:bv[4] = { 0 }:bv[4]) "
-			"&& !(y:bv[4] & { 10 }:bv[4] = { 0 }:bv[4])).");
+			"!(x:bv[3] & a:bv[3] = { 0 }:bv[3]) "
+			"&& !(x:bv[3]' & a:bv[3] = { 0 }:bv[3]) "
+			"&& !(y:bv[3] & a:bv[3]' = { 0 }:bv[3]) "
+			"&& !(y:bv[3]' & a:bv[3]' = { 0 }:bv[3])).");
 		const tref got = ap::eliminate_pure_finite_clause<node_t>(
 			f.conjuncts, f.P, f.c);
 		CHECK(!tau::get(got).equals_F());
@@ -689,6 +699,56 @@ TEST_CASE("F9: one query per part") {
 			ap::members<node_t>(got), A, c)).equals_F());
 		CHECK(ap::taint_count<node_t>() == before);
 	}
+}
+
+TEST_CASE("F9b: each part takes the cheapest tier that fits it") {
+	const size_t before = ap::taint_count<node_t>();
+	SUBCASE("one negative in each part: tier 1 twice") {
+		// Two negatives in the clause, one over each variable.
+		fixture f = make("ex x ex y ("
+			"x:bv[2] & c:bv[2] = { 0 }:bv[2] "
+			"&& !(x:bv[2] & a:bv[2] = { 0 }:bv[2]) "
+			"&& !(y:bv[2] ^ b:bv[2] = { 0 }:bv[2])).");
+		const tref got = ap::eliminate_pure_finite_clause<node_t>(
+			f.conjuncts, f.P, f.c);
+		CHECK(binder_count(got) == 0);
+		CHECK(bv_equivalent(got,
+			parse("!(a:bv[2] & c:bv[2]' = { 0 }:bv[2]).")));
+		check_against_source(got, f);
+	}
+	SUBCASE("tier 1 beside two negatives that want the same value") {
+		// The `x` part needs `a·3 ≠ 3`; the `y` part, under `y ≤ 3`,
+		// needs both low bits of `y ≤ a`, so `a·3 = 3`. No binder is
+		// left, and the block over `a` decides `F`.
+		fixture f = make("ex x ex y ("
+			"x:bv[4] & a:bv[4] = { 0 }:bv[4] "
+			"&& !(x:bv[4] & { 3 }:bv[4] = { 0 }:bv[4]) "
+			"&& y:bv[4] & a:bv[4]' = { 0 }:bv[4] "
+			"&& y:bv[4] & { 12 }:bv[4] = { 0 }:bv[4] "
+			"&& !(y:bv[4] & { 5 }:bv[4] = { 0 }:bv[4]) "
+			"&& !(y:bv[4] & { 10 }:bv[4] = { 0 }:bv[4])).");
+		const tref got = ap::eliminate_pure_finite_clause<node_t>(
+			f.conjuncts, f.P, f.c);
+		CHECK(binder_count(got) == 0);
+		check_against_source(got, f);
+		const ap::block A = get_free_vars<node_t>(got);
+		REQUIRE(A.size() == 1);
+		auto c = ap::ctx<node_t>::for_component(A, false);
+		CHECK(tau::get(ap::eliminate_pure_finite_clause<node_t>(
+			ap::members<node_t>(got), A, c)).equals_F());
+	}
+	SUBCASE("a query beside a part that needs none") {
+		fixture f = make("ex x ex y ("
+			"!(x:bv[2] & a:bv[2] = { 0 }:bv[2]) "
+			"&& !(x:bv[2]' & a:bv[2] = { 0 }:bv[2]) "
+			"&& !(y:bv[2] & b:bv[2] = { 0 }:bv[2]) "
+			"&& !(y:bv[2] & c:bv[2] = { 0 }:bv[2])).");
+		const tref got = ap::eliminate_pure_finite_clause<node_t>(
+			f.conjuncts, f.P, f.c);
+		CHECK(binder_count(got) == 1);
+		check_against_source(got, f);
+	}
+	CHECK(ap::taint_count<node_t>() == before);
 }
 
 TEST_CASE("F10: a swallowed unit enters the query whole") {
@@ -705,10 +765,11 @@ TEST_CASE("F10: a swallowed unit enters the query whole") {
 TEST_CASE("F12: a negative the squeeze frees of the block is a part of its own") {
 	// `x^b = x^c` squeezes to `b^c = 0`: a tier-2 part over no variable,
 	// its query the conjunct itself, open and undecided, so it stays. The
-	// `x` part needs `a` mixed and re-wraps; the two share no variable.
+	// `x` part needs two atoms below `a` and re-wraps; the two share no
+	// variable.
 	fixture f = make("ex x (!(x:bv[2] ^ b:bv[2] = x:bv[2] ^ c:bv[2]) "
 		"&& !(x:bv[2] & a:bv[2] = { 0 }:bv[2]) "
-		"&& !(x:bv[2] & a:bv[2]' = { 0 }:bv[2])).");
+		"&& !(x:bv[2]' & a:bv[2] = { 0 }:bv[2])).");
 	for (tref m : f.conjuncts) REQUIRE(ap::fv_meets<node_t>(m, f.P));
 	const tref got = ap::eliminate_pure_finite_clause<node_t>(f.conjuncts,
 		f.P, f.c);

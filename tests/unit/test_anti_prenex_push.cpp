@@ -505,40 +505,58 @@ TEST_CASE("P19: keep mode emits the chain, and a closed piece folds") {
 }
 
 #ifdef TAU_PACK_HAS_BA_BV
-TEST_CASE("P20: a negative tree of a bitvector block goes whole to the leaf") {
-	// The one route to the dispatcher's negative-tree arm: fast path 2a is
-	// refused for a type whose `∃` does not distribute over negatives, so
-	// the tree is handed whole to the leaf. The router gives the pure tree
-	// to the finite side, where a flat tree is tier 1 (§7): one condition
-	// per literal, `∃_x x·y ≠ 0` and `∃_x x·w ≠ 0`, joined by `∨`.
-	fixture f = make(
-		"ex x (x:bv[2] & y:bv[2] != { 0 }:bv[2] || x:bv[2] & w:bv[2] != { 0 }:bv[2]).");
-	REQUIRE(is_bv_type_family<node_t>(find_ba_type<node_t>(f.P[0])));
-	REQUIRE(ap::is_negative_tree<node_t>(f.clause));
-	REQUIRE(!ap::ex_distributes_over_negatives<node_t>(
-		ap::types_of<node_t>(f.P)));
-	CHECK(!ap::try_fast_paths<node_t>(f.clause, f.P, f.c).has_value());
-	const tref got = pushed(f);
-	CHECK(bv_equivalent(got, f.quantified));
-	check_against_source(got, f);
-	check_resolved(got, f);
-	CHECK(bv_equivalent(got, parse(
-		"!(y:bv[2] = { 0 }:bv[2]) || !(w:bv[2] = { 0 }:bv[2]).")));
+TEST_CASE("P20: a negative tree of a bitvector block") {
+	SUBCASE("one literal a clause: distributed, as over any algebra") {
+		// `∃` distributes over `∨`, and each disjunct is one negative.
+		fixture f = make("ex x (x:bv[2] & y:bv[2] != { 0 }:bv[2] "
+			"|| x:bv[2] & w:bv[2] != { 0 }:bv[2]).");
+		REQUIRE(ap::is_negative_tree<node_t>(f.clause));
+		CHECK(ap::try_fast_paths<node_t>(f.clause, f.P,
+			f.c).has_value());
+		const tref got = pushed(f);
+		CHECK(bv_equivalent(got, f.quantified));
+		check_against_source(got, f);
+		check_resolved(got, f);
+		CHECK(bv_equivalent(got, parse("!(y:bv[2] = { 0 }:bv[2]) "
+			"|| !(w:bv[2] = { 0 }:bv[2]).")));
+	}
+	SUBCASE("two literals in a clause: whole to the leaf") {
+		// The one route to the dispatcher's negative-tree arm: fast path
+		// 2a is refused for a type whose `∃` does not distribute over
+		// negatives. The router gives the pure tree to the finite side,
+		// whose middle tier (§7) decides the root literal exactly.
+		fixture f = make("ex x ((x:bv[2] & y:bv[2] != { 0 }:bv[2] "
+			"&& x:bv[2]' & y:bv[2] != { 0 }:bv[2]) "
+			"|| x:bv[2] & w:bv[2] != { 0 }:bv[2]).");
+		REQUIRE(is_bv_type_family<node_t>(find_ba_type<node_t>(f.P[0])));
+		REQUIRE(ap::is_negative_tree<node_t>(f.clause));
+		REQUIRE(!ap::ex_distributes_over_negatives<node_t>(
+			ap::types_of<node_t>(f.P)));
+		CHECK(!ap::try_fast_paths<node_t>(f.clause, f.P,
+			f.c).has_value());
+		const tref got = pushed(f);
+		CHECK(bv_equivalent(got, f.quantified));
+		check_against_source(got, f);
+		CHECK(bv_equivalent(got, parse("y:bv[2] = { 3 }:bv[2] "
+			"|| !(w:bv[2] = { 0 }:bv[2]).")));
+	}
 }
 
 TEST_CASE("P21: a mixed negative tree is pushed per disjunct") {
 	// A `tau` literal is of a type the bitvector sweep does not read, so
 	// the tree is MIXED (§1) and 2d pushes it per disjunct: the leaf meets
 	// `x` and constants alone, and each `tau` literal rides outside.
-	fixture f = make("ex x ((x:bv[8] != { 1 }:bv[8] && a:tau != 0) "
-		"|| (x:bv[8] != { 2 }:bv[8] && b:tau != 0)).");
+	fixture f = make("ex x ((x:bv[8] != { 1 }:bv[8] "
+		"&& x:bv[8] != { 3 }:bv[8] && a:tau != 0) "
+		"|| (x:bv[8] != { 2 }:bv[8] && x:bv[8] != { 4 }:bv[8] "
+		"&& b:tau != 0)).");
 	REQUIRE(ap::is_negative_tree<node_t>(f.clause));
 	REQUIRE(ap::is_mixed_tree<node_t>(f.clause, f.P));
 	REQUIRE(!ap::try_fast_paths<node_t>(f.clause, f.P, f.c).has_value());
 	const tref got = pushed(f);
 	check_against_source(got, f);
 	check_resolved(got, f);
-	// `x := 0` avoids 1 and 2, so each disjunct leaves its `tau` literal
+	// `x := 0` avoids 1 to 4, so each disjunct leaves its `tau` literal
 	CHECK(matches_wff_mod_and_or(finished(got), "!(a = 0) || !(b = 0)"));
 	// A whole member free of `x`, beside a nested one: some `x` avoids 1
 	// and 2, so the nested member's disjunct is `T`.
