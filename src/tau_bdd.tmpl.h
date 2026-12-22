@@ -291,9 +291,12 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::add(tref leaf) {
 	{
 		const auto k = ~c.get_ba_constant();
 		if (folds_exactly<node>(k)) {
-			const tref nc = tau::trim(
-				build_bf_ba_constant<node>(k, c.get_ba_type()));
-			if (tau::get(nc).is_ba_constant() && tau::subtree_less(nc, leaf))
+			// The pool may refuse the complement (an open interval of
+			// qlt): then there is no node to share, and the leaf stays.
+			const tref b = build_bf_ba_constant<node>(k, c.get_ba_type());
+			const tref nc = b ? tau::trim(b) : nullptr;
+			if (nc && tau::get(nc).is_ba_constant()
+				&& tau::subtree_less(nc, leaf))
 				leaf = nc, inv = !inv;
 		}
 	}
