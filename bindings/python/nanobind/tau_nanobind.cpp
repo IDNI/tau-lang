@@ -845,6 +845,8 @@ NB_MODULE(tau, m) {
 	auto decide = [](const std::string& spec_str, auto&& procedure) {
 		raise_if_init_failed();
 		idni::tau_lang::result<bool> r;
+		// the question types no stream for a later specification
+		idni::tau_lang::definitions_scope<node_t> session;
 		if (auto fm = r.merge_take(tau_api::get_spec_as_written(spec_str)))
 			if (auto v = r.merge_take(procedure(*fm))) r = *v;
 		return to_py_result(std::move(r));

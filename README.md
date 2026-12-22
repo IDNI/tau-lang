@@ -7222,9 +7222,13 @@ return a `result<T>` that carries the value or a report. `get_interpreter` appli
 a definition registered with `get_definition` to a call of it, as the REPL's
 `run` applies a session definition. An interpreter keeps the definitions
 registered when it was built: one registered later changes neither its steps
-nor a revision given to `update` or `can_extend`. `reset_definitions` drops
-the definitions, the stream declarations and the stream types, which a host
-calls between two specifications that type one stream differently.
+nor a revision given to `update` or `can_extend`. The types a built
+specification gives its streams hold for every later one: another type for the
+same stream is an error, until `reset_definitions` drops the definitions, the
+stream declarations and the stream types. A question on text (`sat`, `unsat`,
+`valid`, `realizable`, `unrealizable`, `unsat_core`, `solve`, `can_extend`) and
+a `get_interpreter` that fails leave no type behind, so nothing needs a reset
+after them.
 `unsat_core` returns a
 subset-minimal set of the parts the start at step 0 writes for a
 specification (its top-level conjuncts when it reads no step before 0) that is already
@@ -7290,7 +7294,9 @@ list of the parts the start at step 0 writes (the top-level conjuncts
 when nothing reads before step 0)
 (`always (A && B)` counts as `always A` and `always B`) that is already
 unrealizable, or unsatisfiable with `realizability=False`; the list is empty
-for a spec with no conflict. `reset_definitions()` drops the definitions,
+for a spec with no conflict. A decision, and a build that fails, leave the
+stream types of the process as they were; a spec that is built types its
+streams for the ones after it. `reset_definitions()` drops the definitions,
 the stream declarations and the stream types. `reset()` returns
 the engine to a fresh state, as the REPL `reset` command does. An interpreter
 built before the call is released: `interpreter.released` reads `True`, and a

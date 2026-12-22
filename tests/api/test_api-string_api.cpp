@@ -127,6 +127,84 @@ TEST_SUITE("Tau API - string") {
 		CHECK(r.value() == "oright[t] = 0");
 	}
 
+	// A decision on text answers its question and types no stream for the
+	// specifications after it, whatever its verdict is.
+	TEST_CASE("a decision leaves no stream type behind") {
+		tau_api::reset_definitions();
+		using text = const std::string&;
+		const std::vector<std::pair<std::string,
+			std::function<bool(text)>>> decisions = {
+			{ "sat", [](text s) {
+				return tau_api::sat(s).has_value(); } },
+			{ "unsat", [](text s) {
+				return tau_api::unsat(s).has_value(); } },
+			{ "valid", [](text s) {
+				return tau_api::valid(s).has_value(); } },
+			{ "valid_spec", [](text s) {
+				return tau_api::valid_spec(s).has_value(); } },
+			{ "realizable", [](text s) {
+				return tau_api::realizable(s).has_value(); } },
+			{ "unrealizable", [](text s) {
+				return tau_api::unrealizable(s).has_value(); } },
+			{ "unsat_core", [](text s) {
+				return tau_api::unsat_core(s).has_value(); } },
+			{ "unsat_core of satisfiability", [](text s) {
+				return tau_api::unsat_core(s, false).has_value(); } },
+		};
+		size_t n = 0;
+		for (const auto& [name, decide] : decisions)
+			for (const char* rest : { "",
+				// no program satisfies it
+				" && always @:sbf = 0 && always @:sbf = 1" })
+		{
+			CAPTURE(name);
+			CAPTURE(rest);
+			const std::string at = std::to_string(n++);
+			const std::string o = "okeep" + at + "[t]";
+			std::string more(rest);
+			for (size_t i; (i = more.find('@')) != std::string::npos;)
+				more.replace(i, 1, o);
+			CHECK(decide("always " + o + ":sbf = ikeep" + at
+				+ "[t]:sbf" + more + "."));
+			auto later = tau_api::get_interpreter(
+				"always " + o + ":tau = " + o + ":tau.");
+			std::ostringstream why;
+			why << later.report();
+			INFO(why.str());
+			CHECK(later.has_value());
+		}
+		tau_api::reset_definitions();
+	}
+
+	// Neither does a build that fails. One that succeeds types its streams
+	// for the later ones, until reset_definitions.
+	TEST_CASE("a failed build leaves no stream type behind") {
+		tau_api::reset_definitions();
+		CHECK(!tau_api::get_interpreter("always ofail[t]:sbf = 0 "
+			"&& always ofail[t]:sbf = 1.").has_value());
+		CHECK(!tau_api::get_interpreter(
+			"always ofail[t]:sbf = ifail[t+1]:sbf.").has_value());
+		CHECK(tau_api::get_interpreter(
+			"always ofail[t]:tau = ofail[t]:tau.").has_value());
+		CHECK(!tau_api::get_interpreter(
+			"always ofail[t]:sbf = 0.").has_value());
+		tau_api::reset_definitions();
+	}
+
+	// can_extend asks what update would answer and changes nothing.
+	TEST_CASE("can_extend leaves no stream type behind") {
+		tau_api::reset_definitions();
+		auto i = tau_api::get_interpreter("always oask[t]:sbf = 0.");
+		REQUIRE(i.has_value());
+		auto asked = tau_api::can_extend(i.value(),
+			"always oasked[t]:sbf = 0");
+		REQUIRE(asked.has_value());
+		CHECK(asked.value());
+		CHECK(tau_api::get_interpreter(
+			"always oasked[t]:tau = oasked[t]:tau.").has_value());
+		tau_api::reset_definitions();
+	}
+
 	TEST_CASE_FIXTURE(api_fixture, "the decision procedures read a spec with definitions") {
 		const char* unsat_spec = "fd(x) := x'. always od[t] = fd(od[t]).";
 		const char* sat_spec = "fd(x) := x'. always od[t] = fd(id[t]).";

@@ -416,9 +416,13 @@ result<tref> api<node>::parse_as_written(const std::string& expr, bool check_tim
 	return r.with_assert_check_value(parsed);
 }
 
+// Each decision on text below reads its input in a definitions_scope: the
+// question types no stream for the specifications given after it.
+
 template <NodeType node>
 result<bool> api<node>::realizable(const std::string& expr) {
 	return with_budget<node>([&] {
+		definitions_scope<node> session;
 		return parse_as_written(expr).and_then([](tref e) {
 			auto r = realizable(e);
 			add_overflow_warnings(e, r);
@@ -455,6 +459,7 @@ result<tref> api<node>::bit_spec(const std::string& expr) {
 template <NodeType node>
 result<std::string> api<node>::aiger(const std::string& expr) {
 	return with_budget<node>([&] {
+		definitions_scope<node> session;
 		result<std::string> r;
 		TAU_TRY(tref fm, bit_spec(expr));
 		// bit_spec warned about the spec as written
@@ -468,6 +473,7 @@ result<std::string> api<node>::aiger(const std::string& expr) {
 template <NodeType node>
 result<bool> api<node>::unrealizable(const std::string& expr) {
 	return with_budget<node>([&] {
+		definitions_scope<node> session;
 		return parse_as_written(expr).and_then([](tref e) {
 			auto r = realizable(e);
 			add_overflow_warnings(e, r);
@@ -480,6 +486,7 @@ result<bool> api<node>::unrealizable(const std::string& expr) {
 template <NodeType node>
 result<bool> api<node>::sat(const std::string& expr) {
 	return with_budget<node>([&] {
+		definitions_scope<node> session;
 		return parse_as_written(expr).and_then(
 			[](tref e) { return sat(e); });
 	});
@@ -488,6 +495,7 @@ result<bool> api<node>::sat(const std::string& expr) {
 template <NodeType node>
 result<bool> api<node>::unsat(const std::string& expr) {
 	return with_budget<node>([&] {
+		definitions_scope<node> session;
 		return parse_as_written(expr).and_then(
 			[](tref e) { return unsat(e); });
 	});
@@ -496,6 +504,7 @@ result<bool> api<node>::unsat(const std::string& expr) {
 template <NodeType node>
 result<bool> api<node>::valid(const std::string& expr) {
 	return with_budget<node>([&] {
+		definitions_scope<node> session;
 		return parse_as_written(expr).and_then(
 			[](tref e) { return valid(e); });
 	});
@@ -504,6 +513,7 @@ result<bool> api<node>::valid(const std::string& expr) {
 template <NodeType node>
 result<bool> api<node>::valid_spec(const std::string& expr) {
 	return with_budget<node>([&] {
+		definitions_scope<node> session;
 		return parse_as_written(expr).and_then(
 			[](tref e) { return valid_spec(e); });
 	});
@@ -515,6 +525,7 @@ result<std::vector<std::string>> api<node>::unsat_core(
 	const std::string& spec, bool realizability)
 {
 	return with_budget<node>([&] {
+		definitions_scope<node> session;
 		return get_spec_as_written(spec).and_then([&](tref e) {
 			return unsat_core(e, realizability);
 		}).transform([](const trefs& core) {
@@ -573,6 +584,7 @@ result<std::map<std::string, std::string>> api<node>::solve(
 	solver_mode mode)
 {
 	return with_budget<node>([&] {
+		definitions_scope<node> session;
 		result<std::map<std::string, std::string>> r;
 		TAU_TRY(tref fm, get_formula(formula));
 		tref written = fm;
@@ -592,6 +604,7 @@ result<std::map<std::string, std::string>> api<node>::lgrs(
 	const std::string& equation)
 {
 	return with_budget<node>([&] {
+		definitions_scope<node> session;
 		return get_formula(equation).and_then([](tref eq) {
 			return lgrs(eq).transform(
 				[eq](const subtree_map<node, tref>& sol) {
@@ -622,6 +635,8 @@ result<interpreter<node>> api<node>::get_interpreter(
 {
 	return with_budget<node>([&] {
 		result<interpreter<node>> r;
+		// a specification that is refused leaves nothing in the session
+		definitions_scope<node> session;
 		TAU_LOG_TRACE << "get_interpreter/specification: "
 			<< LOG_VAL(specification);
 		// Parse the specification string into a tau_spec, reporting any
@@ -639,6 +654,7 @@ result<interpreter<node>> api<node>::get_interpreter(
 		}
 		// the tau_spec overload adds the early-time warning
 		r = get_interpreter(spec, options);
+		if (r.has_value()) session.keep();
 		DBG(assert(r.is_well_formed());)
 		return r;
 	});
@@ -1015,6 +1031,7 @@ result<bool> api<node>::can_extend(interpreter<node>& i,
 {
 	return with_budget<node>([&] {
 		result<bool> r;
+		definitions_scope<node> session;
 		// a parse error first, as the contract says, or a time t outside
 		// every temporal operator, as update() refuses it; then the free
 		// variables of the revision as written. The revision is read as
