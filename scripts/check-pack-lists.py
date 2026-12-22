@@ -44,6 +44,12 @@ def strip_comments(s):
             while j < n and s[j] != '"':
                 j += 2 if s[j] == "\\" else 1
             out.append('""'); i = j + 1
+        elif c == "'" and not (out and out[-1][-1:].isalnum()):
+            # a character, such as '"'; after a digit it separates thousands
+            j = i + 1
+            while j < n and s[j] != "'":
+                j += 2 if s[j] == "\\" else 1
+            out.append("' '"); i = j + 1
         else:
             out.append(c); i += 1
     return "".join(out)
