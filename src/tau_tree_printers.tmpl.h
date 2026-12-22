@@ -612,7 +612,9 @@ struct print_read_back_types_scope {
 
 /** @internal @copydoc tree::print @endinternal */
 template <NodeType node>
-std::ostream& tree<node>::print(std::ostream& os) const {
+std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
+	if (!as_is && (pretty_printer_read_back_types || pretty_printer_all_types))
+		return get(pack_raise_readings<node>(this->get())).print(os, true);
 
 // TODO review indenting and syntax highlighting
 

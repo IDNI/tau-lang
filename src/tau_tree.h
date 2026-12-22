@@ -739,8 +739,12 @@ struct
 	// -----------------------------------------------------------------------
 	// Printing / debugging
 	// -----------------------------------------------------------------------
-	/** @brief Pretty-print this node to @p o. */
-	std::ostream& print(std::ostream& o) const;
+	/**
+	 * @brief Pretty-print this node to @p o. Text for the user shows the
+	 * operators pack_lower_readings rewrote as they are written
+	 * (pack_raise_readings), unless @p as_is.
+	 */
+	std::ostream& print(std::ostream& o, bool as_is = false) const;
 	/** @brief Print the subtree structure to @p o, indented by @p s. */
 	std::ostream& print_tree(std::ostream& o, size_t s = 0) const;
 	/** @brief Return a pretty-printed string for this node. */

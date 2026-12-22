@@ -4064,6 +4064,22 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 						size_t operand_type = find_effective_ba_type<node>(
 							tau::get(cast).first());
 						if (!operand_type) continue;
+						// `(int) x:bv[4]`: the width of an operand read
+						// otherwise, whose bits the cast keeps
+						if (pack_owner_index<node>(completed)
+								== pack_owner_index<node>(operand_type)
+							&& pack_ends_order<node>(completed)
+								!= pack_ends_order<node>(operand_type))
+						{
+							tref tt = ba_types<node>::type_tree_or_null(
+								operand_type);
+							const auto w = tt ? pack_type_width<node>(
+								operand_type, tt) : std::nullopt;
+							if (w) completed = pack_type_with_width<node>(
+								completed, *w).value_or(completed);
+							if (!type_needs_param<node>(completed)) break;
+							continue;
+						}
 						auto unified = unify<node>(completed, operand_type);
 						// a cast that does not unify is not the one; an
 						// invalid id's report waits for the next boundary

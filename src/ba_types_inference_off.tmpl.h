@@ -1905,10 +1905,26 @@ struct off_typer {
 		// such operands that of an unsigned result. A signed result says
 		// nothing of them: the sum of an unsigned and a signed value, and
 		// the difference of two unsigned ones, are signed.
+		// One that an operator computes takes its type from it, and the
+		// family goes to the operands below: `x:bv[3] - neg(y)` has an
+		// int there whatever x is.
 		auto push = [&](size_t from, size_t to) {
 			if (segs[to].type || !segs[from].type) return;
-			if (size_t fam = family_of(segs[from].type))
-				segs[to].type = fam, changed = true;
+			const size_t fam = family_of(segs[from].type);
+			if (!fam) return;
+			std::vector<size_t> todo{ to }, seen;
+			while (!todo.empty()) {
+				const size_t x = find(todo.back());
+				todo.pop_back();
+				if (segs[x].type || std::ranges::contains(seen, x)) continue;
+				seen.push_back(x);
+				bool computed = false;
+				for (const auto& below : cons)
+					if (find(below.r) == x && below.k != c_same_family)
+						computed = true, todo.push_back(below.a),
+							todo.push_back(below.b);
+				if (!computed) segs[x].type = fam, changed = true;
+			}
 		};
 		push(a, b), push(b, a);
 		if (c.k == c_same_family || c.k == c_shl || c.k == c_max

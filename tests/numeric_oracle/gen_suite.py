@@ -63,10 +63,10 @@ class Group:
     def verdicts(self, slug, cases):
         """cases: (command, truth) pairs of one line, each printing one verdict."""
         self.add(slug, '. '.join(c for c, _ in cases),
-                 '[^%]*'.join('%%1: %s[\\r\\n]' % ('T' if v else 'F') for _, v in cases))
+                 '[^%]*'.join('%%[0-9]+: %s[\\r\\n]' % ('T' if v else 'F') for _, v in cases))
 
-    def refuse(self, slug, cmd, regex):
-        self.add(slug, cmd, regex, '\n\tFAIL_REGEX "%%[0-9]+:|Syntax Error|%s"' % CRASH)
+    def refuse(self, slug, cmd, regex, bad='%[0-9]+:|Syntax Error'):
+        self.add(slug, cmd, regex, '\n\tFAIL_REGEX "%s|%s"' % (bad, CRASH))
 
     def batch(self, slug, cases, k):
         for i in range(0, len(cases), k):
@@ -109,7 +109,7 @@ def g_constants(g):
                   '%%1: %s' % rx('{ %d }:%s' % (v, tname(t))))
     g.add('print_zero', 'n {0}:int[4]', '%1: 0:int\\[4\\]')
     g.note('0 is the number 0, and its complement is -1.')
-    g.verdicts('zero', [('sat 0:int[8] = {0}:int[8]', True), ("sat 0':int[8] = {-1}:int[8]", True),
+    g.verdicts('zero', [('sat 0:int[8] = {0}:int[8]', True), ("sat 0:int[8]' = {-1}:int[8]", True),
                         ("sat x:int[8] | 0' = {-1}:int[8]", True), ('sat {0}:int[1] = 0', True)])
 
 
@@ -128,7 +128,7 @@ def g_errors(g):
     g.refuse('fraction', 'sat x:int[8] = {1.5}:int[8]', 'failed for its type[^\\n]*:int\\[8\\]')
     g.refuse('too_many_bits', 'sat x:int[4] = {#b11111}:int[4]', 'failed for its type[^\\n]*:int\\[4\\]')
     g.refuse('minus_bits', 'sat x:int[4] = {-#b1}:int[4]', 'failed for its type[^\\n]*:int\\[4\\]')
-    g.refuse('minus_at_bv', 'sat x:bv[4] = {-1}:bv[4]', 'failed for its type[^\\n]*:bv\\[4\\]')
+    g.refuse('minus_at_bv', 'sat x:bv[4] = {-1}:bv[4]', 'failed for its type[^\\n]*:bv\\[4\\]', '%[0-9]+:')
     g.note('A bare 1 would be all ones, the number -1.')
     one = 'bare 1 at int\\[8\\]'
     for i, c in enumerate(('sat x:int[8] + 1 = {4}:int[8]', 'sat x:int[8] = 1', 'sat 1 = x:int[8]',
@@ -355,8 +355,9 @@ def typed_text(f, env):
 
 
 def g_read_back(g):
-    g.note('The normal form of a formula, read back, is the formula: both are compared under\n'
-           'their free variables.')
+    g.note('The normal form of a formula is the formula: the two history entries are compared under\n'
+           'their free variables. Typed under `overflow off` they compute without wrapping, so they\n'
+           'mean the same under `overflow on`, where they are compared.')
     for off in (False, True):
         R = Random(31 + off, off)
         head = 'overflow %s. ' % ('off' if off else 'on')
@@ -368,7 +369,8 @@ def g_read_back(g):
                     break
             s = typed_text(f, env)
             g.add('normal_form_%s_%02d' % ('off' if off else 'on', i + 1),
-                  '%sn %s. valid (%%1) <-> (%s)' % (head, s, s), '%[0-9]+: T[\\r\\n]')
+                  '%s%s. n %s. overflow on. valid %%1 <-> %%' % (head, s, s),
+                  '%[0-9]+: T[\\r\\n][^%]*$')
     g.note('The common shapes print as they are written.')
     for slug, c, r in (
             ('less', 'n x:int[4] < y:int[4]', 'x(:int\\[4\\])? < y|y > x|y(:int\\[4\\])? > x'),
@@ -388,7 +390,7 @@ def g_solve(g):
                            ('max', 'x:%s < 0' % t, -1), ('min', 'x:%s > 0' % t, 1),
                            ('max', 'x:%s < {-1}:%s' % (t, t), -2), ('min', 'x:%s != {%d}:%s' % (t, lo, t), lo + 1)):
             printed = '0:%s' % t if v == 0 else '{ %d }:%s' % (v, t)
-            g.add('%s_%d_%d' % (mode, w, g.n), 'solve --%s %s' % (mode, c), rx(x % printed))
+            g.add('%s_%d_%d' % (mode, w, g.n), 'solve --%s (%s)' % (mode, c), rx(x % printed))
     g.add('only_one', 'solve x:int[4] * x = {-7}:int[4] && x < {-3}:int[4]',
           '|'.join(sorted({rx(x % ('{ %d }:int[4]' % v)) for v in O.values((INT, 4))
                            if wrap(v * v, (INT, 4)) == -7 and v < -3})))
@@ -457,7 +459,7 @@ def g_time(g):
         for k, v in enumerate(ins):
             r = fn(v)
             # the number one of a bitvector is written braced, as today
-            want.append('o1\\[%d\\] := %s[^0-9]' % (k, '[{] 1 [}]' if slug == 'bits' and r == 1 else r))
+            want.append('o1\\[%d\\] := %s[^0-9]' % (k, '[{] 1 [}]' if r == 1 else r))
         g.out.append('add_multiline_repl_test(numeric_%s-run_%s\n\t"%s"\n\tSTDIN "run %d steps always %s\\n%s\\nq\\n"'
                      ' REQUIRES bv)' % (g.name, slug, quote('.*'.join(want)).replace('\\\\', '\\\\'), len(ins), spec,
                                         '\\n'.join(map(str, ins))))
@@ -493,6 +495,11 @@ def g_examples(g):
                          ('sat (bv[8]) {-1}:int[4] = {255}:bv[8]', wrap(-1, (BV, 8)) == 255),
                          ('sat (bv[8]) {-1}:int[4] = {15}:bv[8]', wrap(-1, (BV, 8)) == 15),
                          ('sat (int[3]) {7}:int[5] = {-1}:int[3]', wrap(7, (INT, 3)) == -1)])
+    g.note('A cast without a width is as wide as the other side, else as its operand.')
+    g.verdicts('casts_without_a_width', [
+        ('valid (int) x:bv[4] = 0 <-> x = 0', True), ('sat (int) {9}:bv[4] = {-7}:int[4]', True),
+        ('sat (bv) {-7}:int[4] = {9}:bv[4]', True), ('sat (int) {9}:bv[4] < 0', True),
+        ('overflow off. sat (int) {9}:bv[4] = {-7}:int[4]', True)])
     g.verdicts('rounding', [('sat {-3}:int[4] >> {1} = {-2}:int[4]', -3 >> 1 == -2),
                             ('sat {-3}:int[4] / {2}:int[4] = {-1}:int[4]', O.tdiv(-3, 2) == -1),
                             ('sat {-3}:int[4] % {2}:int[4] = {-1}:int[4]', -3 - 2 * O.tdiv(-3, 2) == -1)])

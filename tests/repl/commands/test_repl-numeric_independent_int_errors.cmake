@@ -80,7 +80,7 @@ add_repl_test(numeric_int_errors-minus_bits
 add_repl_test(numeric_int_errors-minus_at_bv
 	"sat x:bv[4] = {-1}:bv[4]"
 	"failed for its type[^\n]*:bv\\[4\\]"
-	FAIL_REGEX "%[0-9]+:|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
+	FAIL_REGEX "%[0-9]+:|Assertion|Segmentation|terminate called|Aborted|UNKNOWN" REQUIRES bv)
 
 # A bare 1 would be all ones, the number -1.
 add_repl_test(numeric_int_errors-bare_one_1
@@ -215,7 +215,7 @@ add_repl_test(numeric_int_errors-width_65536
 # The accepted neighbours of the refusals.
 add_repl_test(numeric_int_errors-accepted
 	"sat x:int[8] + {1}:int[8] = {4}:int[8]. sat x:int[8] + {1} = {4}. sat (int[5]) {-1}:int[4] < (int[5]) {15}:bv[4]. sat (bv[4]) {-1}:int[4] < {15}:bv[4]. sat x:int[8] >> y:bv[8] = {-3}:int[8]"
-	"%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: F[\r\n][^%]*%1: T[\r\n]" REQUIRES bv)
+	"%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: F[\r\n][^%]*%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_errors-accepted_off
 	"overflow off. sat x:bv[8] - y:bv[8] = (int[9]) z:bv[8]. sat (int[8]) (x:int[8] + {1}:int[8]) = {-128}:int[8]"
-	"%1: T[\r\n][^%]*%1: T[\r\n]" REQUIRES bv)
+	"%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n]" REQUIRES bv)

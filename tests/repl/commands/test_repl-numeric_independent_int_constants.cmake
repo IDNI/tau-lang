@@ -12,48 +12,48 @@ include(add_repl_test)
 # two's complement, and a cast to bv of the same width keeps the bits.
 add_repl_test(numeric_int_constants-width_1_1
 	"sat {-1}:int[1] = {#b1}:int[1]. sat (bv[1]) {-1}:int[1] = {1}:bv[1]. sat {0}:int[1] = {#b0}:int[1]. sat (bv[1]) {0}:int[1] = {0}:bv[1]"
-	"%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n]" REQUIRES bv)
+	"%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_constants-width_2_1
 	"sat {-2}:int[2] = {#b10}:int[2]. sat (bv[2]) {-2}:int[2] = {2}:bv[2]. sat {-1}:int[2] = {#b11}:int[2]. sat (bv[2]) {-1}:int[2] = {3}:bv[2]. sat {0}:int[2] = {#b00}:int[2]. sat (bv[2]) {0}:int[2] = {0}:bv[2]. sat {1}:int[2] = {#b01}:int[2]. sat (bv[2]) {1}:int[2] = {1}:bv[2]"
-	"%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n]" REQUIRES bv)
+	"%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_constants-width_3_1
 	"sat {-4}:int[3] = {#b100}:int[3]. sat (bv[3]) {-4}:int[3] = {4}:bv[3]. sat {-3}:int[3] = {#b101}:int[3]. sat (bv[3]) {-3}:int[3] = {5}:bv[3]. sat {-2}:int[3] = {#b110}:int[3]. sat (bv[3]) {-2}:int[3] = {6}:bv[3]. sat {-1}:int[3] = {#b111}:int[3]. sat (bv[3]) {-1}:int[3] = {7}:bv[3]"
-	"%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n]" REQUIRES bv)
+	"%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_constants-width_3_2
 	"sat {0}:int[3] = {#b000}:int[3]. sat (bv[3]) {0}:int[3] = {0}:bv[3]. sat {1}:int[3] = {#b001}:int[3]. sat (bv[3]) {1}:int[3] = {1}:bv[3]. sat {2}:int[3] = {#b010}:int[3]. sat (bv[3]) {2}:int[3] = {2}:bv[3]. sat {3}:int[3] = {#b011}:int[3]. sat (bv[3]) {3}:int[3] = {3}:bv[3]"
-	"%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n]" REQUIRES bv)
+	"%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_constants-width_4_1
 	"sat {-8}:int[4] = {#b1000}:int[4]. sat (bv[4]) {-8}:int[4] = {8}:bv[4]. sat {-7}:int[4] = {#b1001}:int[4]. sat (bv[4]) {-7}:int[4] = {9}:bv[4]. sat {-6}:int[4] = {#b1010}:int[4]. sat (bv[4]) {-6}:int[4] = {10}:bv[4]. sat {-5}:int[4] = {#b1011}:int[4]. sat (bv[4]) {-5}:int[4] = {11}:bv[4]"
-	"%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n]" REQUIRES bv)
+	"%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_constants-width_4_2
 	"sat {-4}:int[4] = {#b1100}:int[4]. sat (bv[4]) {-4}:int[4] = {12}:bv[4]. sat {-3}:int[4] = {#b1101}:int[4]. sat (bv[4]) {-3}:int[4] = {13}:bv[4]. sat {-2}:int[4] = {#b1110}:int[4]. sat (bv[4]) {-2}:int[4] = {14}:bv[4]. sat {-1}:int[4] = {#b1111}:int[4]. sat (bv[4]) {-1}:int[4] = {15}:bv[4]"
-	"%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n]" REQUIRES bv)
+	"%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_constants-width_4_3
 	"sat {0}:int[4] = {#b0000}:int[4]. sat (bv[4]) {0}:int[4] = {0}:bv[4]. sat {1}:int[4] = {#b0001}:int[4]. sat (bv[4]) {1}:int[4] = {1}:bv[4]. sat {2}:int[4] = {#b0010}:int[4]. sat (bv[4]) {2}:int[4] = {2}:bv[4]. sat {3}:int[4] = {#b0011}:int[4]. sat (bv[4]) {3}:int[4] = {3}:bv[4]"
-	"%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n]" REQUIRES bv)
+	"%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_constants-width_4_4
 	"sat {4}:int[4] = {#b0100}:int[4]. sat (bv[4]) {4}:int[4] = {4}:bv[4]. sat {5}:int[4] = {#b0101}:int[4]. sat (bv[4]) {5}:int[4] = {5}:bv[4]. sat {6}:int[4] = {#b0110}:int[4]. sat (bv[4]) {6}:int[4] = {6}:bv[4]. sat {7}:int[4] = {#b0111}:int[4]. sat (bv[4]) {7}:int[4] = {7}:bv[4]"
-	"%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n]" REQUIRES bv)
+	"%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n]" REQUIRES bv)
 
 # The ends of wide types, in decimal and in hexadecimal.
 add_repl_test(numeric_int_constants-ends_8
 	"sat {-128}:int[8] = {#x80}:int[8]. sat {127}:int[8] = {#x7f}:int[8]. sat {-1}:int[8] = {#xff}:int[8]. sat {-128}:int[8] < {127}:int[8]"
-	"%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n]" REQUIRES bv)
+	"%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_constants-ends_16
 	"sat {-32768}:int[16] = {#x8000}:int[16]. sat {32767}:int[16] = {#x7fff}:int[16]. sat {-1}:int[16] = {#xffff}:int[16]. sat {-32768}:int[16] < {32767}:int[16]"
-	"%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n]" REQUIRES bv)
+	"%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_constants-ends_32
 	"sat {-2147483648}:int[32] = {#x80000000}:int[32]. sat {2147483647}:int[32] = {#x7fffffff}:int[32]. sat {-1}:int[32] = {#xffffffff}:int[32]. sat {-2147483648}:int[32] < {2147483647}:int[32]"
-	"%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n]" REQUIRES bv)
+	"%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_constants-ends_64
 	"sat {-9223372036854775808}:int[64] = {#x8000000000000000}:int[64]. sat {9223372036854775807}:int[64] = {#x7fffffffffffffff}:int[64]. sat {-1}:int[64] = {#xffffffffffffffff}:int[64]. sat {-9223372036854775808}:int[64] < {9223372036854775807}:int[64]"
-	"%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n]" REQUIRES bv)
+	"%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_constants-ends_128
 	"sat {-170141183460469231731687303715884105728}:int[128] = {#x80000000000000000000000000000000}:int[128]. sat {170141183460469231731687303715884105727}:int[128] = {#x7fffffffffffffffffffffffffffffff}:int[128]. sat {-1}:int[128] = {#xffffffffffffffffffffffffffffffff}:int[128]. sat {-170141183460469231731687303715884105728}:int[128] < {170141183460469231731687303715884105727}:int[128]"
-	"%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n]" REQUIRES bv)
+	"%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_constants-ends_1000
 	"sat {-5357543035931336604742125245300009052807024058527668037218751941851755255624680612465991894078479290637973364587765734125935726428461570217992288787349287401967283887412115492710537302531185570938977091076523237491790970633699383779582771973038531457285598238843271083830214915826312193418602834034688}:int[1000] = {#x8000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000}:int[1000]. sat {5357543035931336604742125245300009052807024058527668037218751941851755255624680612465991894078479290637973364587765734125935726428461570217992288787349287401967283887412115492710537302531185570938977091076523237491790970633699383779582771973038531457285598238843271083830214915826312193418602834034687}:int[1000] = {#x7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff}:int[1000]. sat {-1}:int[1000] = {#xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff}:int[1000]. sat {-5357543035931336604742125245300009052807024058527668037218751941851755255624680612465991894078479290637973364587765734125935726428461570217992288787349287401967283887412115492710537302531185570938977091076523237491790970633699383779582771973038531457285598238843271083830214915826312193418602834034688}:int[1000] < {5357543035931336604742125245300009052807024058527668037218751941851755255624680612465991894078479290637973364587765734125935726428461570217992288787349287401967283887412115492710537302531185570938977091076523237491790970633699383779582771973038531457285598238843271083830214915826312193418602834034687}:int[1000]"
-	"%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n]" REQUIRES bv)
+	"%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n]" REQUIRES bv)
 
 # A constant prints as the signed decimal; all ones is -1 and never a bare 1.
 add_repl_test(numeric_int_constants-print_1_m1
@@ -107,5 +107,5 @@ add_repl_test(numeric_int_constants-print_zero
 
 # 0 is the number 0, and its complement is -1.
 add_repl_test(numeric_int_constants-zero
-	"sat 0:int[8] = {0}:int[8]. sat 0':int[8] = {-1}:int[8]. sat x:int[8] | 0' = {-1}:int[8]. sat {0}:int[1] = 0"
-	"%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n][^%]*%1: T[\r\n]" REQUIRES bv)
+	"sat 0:int[8] = {0}:int[8]. sat 0:int[8]' = {-1}:int[8]. sat x:int[8] | 0' = {-1}:int[8]. sat {0}:int[1] = 0"
+	"%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n]" REQUIRES bv)

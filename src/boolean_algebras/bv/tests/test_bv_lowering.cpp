@@ -254,6 +254,10 @@ TEST_SUITE("lowering and its inverse") {
 			CHECK( raise_bv_readings<node_t>(tau_t::reget(shift)) == shift );
 			tref less = written_comparison(tau_t::bf_lt, x, y);
 			CHECK( raise_bv_readings<node_t>(tau_t::reget(less)) == less );
+			// an engine can give the arithmetic back without its marks
+			using raiser = bv_lowering_detail::raiser<node_t>;
+			CHECK( raise_bv_readings<node_t>(
+				raiser::plain(tau_t::reget(less))) == less );
 		}
 	}
 

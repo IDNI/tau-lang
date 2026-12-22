@@ -2215,6 +2215,16 @@ struct code_regions {
 		}
 		if (nt == tau::bf_parenthesis && op.children_size() == 1)
 			return blast(op.child(0), tid, n);
+		// A cast drops the high bits or adds zeros: one that copies the top
+		// bit of a signed value is written with others (bv_lowering.h).
+		if (nt == tau::bf_cast && op.children_size() == 1) {
+			const size_t from = tau::get(op.child(0)).get_ba_type();
+			const size_t m = from ? pack_modular_width<node>(from) : 0;
+			if (!m) return std::nullopt;
+			auto x = blast(op.child(0), from, m);
+			if (x) x->resize(n, data_bdd::F);
+			return x;
+		}
 		if (nt == tau::bf_neg && op.children_size() == 1) {
 			auto x = blast(op.child(0), tid, n);
 			if (!x) return std::nullopt;
@@ -2282,9 +2292,18 @@ struct code_regions {
 		if (vars.empty()) return std::nullopt;
 		const auto& s = w.streams[w.index.at(get_var_name<node>(vars[0]))];
 		const auto& op = t[0];
+		// The sides have a type of their own where a cast stands over the
+		// streams.
+		size_t tid = s.tid, n = s.modular;
+		for (tref side : op.children())
+			if (const size_t own = tau::get(side).get_ba_type(); own)
+				if (const size_t m = pack_modular_width<node>(own); m) {
+					tid = own, n = m;
+					break;
+				}
 		std::vector<bits> xs;
 		for (size_t i = 0; i < op.children_size(); ++i) {
-			auto x = blast(op.child(i), s.tid, s.modular);
+			auto x = blast(op.child(i), tid, n);
 			if (!x || bdd.full) return std::nullopt;
 			xs.push_back(std::move(*x));
 		}

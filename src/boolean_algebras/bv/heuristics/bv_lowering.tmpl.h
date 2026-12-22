@@ -569,6 +569,45 @@ struct raiser {
 		use_hooks_guard<node> hooks_off(false);
 		return ts::op(nt, ch, type, exact);
 	}
+	/// @p t with no node marked exact. An engine can give the arithmetic of
+	/// the lowering back without its marks, and it computes the same at its
+	/// own width: terms are compared without them.
+	static tref plain(tref t) {
+		auto it = plains.find(t);
+		if (it != plains.end()) return it->second;
+		auto f = [](tref x) {
+			const auto& n = tau::get(x);
+			trefs ch;
+			bool changed = n.value.ext != 0;
+			for (tref c : n.children()) {
+				auto c_it = plains.find(c);
+				ch.push_back(c_it == plains.end() ? c : c_it->second);
+				changed = changed || ch.back() != c;
+			}
+			const node v(n.value.nt, n.value.data, n.value.term,
+				n.value.ba_type, 0);
+			plains.insert_or_assign(x, changed
+				? tau::get_raw(v, ch.data(), ch.size()) : x);
+			return true;
+		};
+		post_order<node>(t).search(f);
+		return tau::trim_right_sibling(plains.at(t));
+	}
+	/// What plain gave, for one use of raise_bv_readings.
+	static inline subtree_map<node, tref> plains;
+
+	/// Whether the order code of the term @p a is @p u.
+	static bool codes(tref a, tref u) {
+		return plain(ts::order_code(a)) == plain(u); }
+
+	/// @p t + @p c, where a constant @p t already adds is taken in.
+	static tref plus(tref t, const bv& c) {
+		if (binary(t, tau::bf_add))
+			if (const auto k = ts::value(arg(t, 1)))
+				return ts::plus(arg(t, 0), ts::sum(*k, c));
+		return ts::plus(t, c);
+	}
+
 	/// The operand @p i of the operator of the term @p t.
 	static tref arg(tref t, size_t i) {
 		return tau::trim_right_sibling(ts::op_of(t).child(i));
@@ -588,7 +627,7 @@ struct raiser {
 			&& is_int_type_family<node>(ts::type_of(arg(u, 0)))
 			&& ts::width(ts::type_of(arg(u, 0))) == n)
 				return arg(u, 0);
-		return coded(ts::plus(u, ts::power(n, n - 1)), u);
+		return coded(plus(u, ts::power(n, n - 1)), u);
 	}
 
 	/// The term of type `int[n]` whose order_code is @p u; @p why the term
@@ -599,7 +638,7 @@ struct raiser {
 		const size_t t = int_type_id<node>(n);
 		const bv m = ts::power(n, n - 1);
 		auto taken = [&](tref lowered_from, tref a) {
-			return a && ts::order_code(lowered_from) == u ? a : nullptr;
+			return a && codes(lowered_from, u) ? a : nullptr;
 		};
 		if (const auto v = ts::value(u))
 			return ts::constant(ts::sum(*v, m), t);
@@ -614,7 +653,7 @@ struct raiser {
 			}
 		tref base = u;
 		std::optional<bv> k;
-		if (binary(u, tau::bf_add) && ts::op_of(u).value.ext) {
+		if (binary(u, tau::bf_add)) {
 			k = ts::value(arg(u, 1));
 			if (k) base = arg(u, 0);
 		}
@@ -640,7 +679,7 @@ struct raiser {
 		if (k)
 			if (tref a = signed_op(base, t, u)) return a;
 		if (base != u && base != why)
-			if (tref a = bits(base); a && ts::order_code(a) == u) return a;
+			if (tref a = bits(base); a && codes(a, u)) return a;
 		return nullptr;
 	}
 
@@ -672,8 +711,7 @@ struct raiser {
 		auto check = [&](tref a, tref b) -> tref {
 			if (!a || !b) return nullptr;
 			tref c = raw(nt, { a, b }, t, exact);
-			return ts::order_code(lower_int_symbol<node>(c)) == code
-				? c : nullptr;
+			return codes(lower_int_symbol<node>(c), code) ? c : nullptr;
 		};
 		if (nt == tau::bf_shr) {
 			if (!binary(arg(x, 0), tau::bf_xor)) return nullptr;
@@ -720,6 +758,7 @@ tref raise_bv_readings(tref fm) {
 	};
 	if (!fm || !tau::get(fm).find_top(is_reading_cast)) return fm;
 	use_hooks_guard<node> hooks_off(false);
+	raiser::plains.clear();
 	// From the root down: a shape is read whole, and the operands it gives
 	// are read in turn.
 	auto f = [&](tref x) -> tref {
@@ -771,7 +810,7 @@ tref raise_bv_readings(tref fm) {
 			return a ? a : x;
 		}
 		// a signed value extended to a wider unsigned type
-		if (o.is(tau::bf_add) && o.value.ext && ts::width(type)
+		if (o.is(tau::bf_add) && ts::width(type)
 			&& !is_int_type_family<node>(type))
 			if (tref a = raiser::bits(tau::trim_right_sibling(x));
 				a && ts::is_op(a, tau::bf_cast)) {
@@ -784,7 +823,9 @@ tref raise_bv_readings(tref fm) {
 			}
 		return x;
 	};
-	return pre_order<node>(fm).apply_unique(f);
+	tref raised = pre_order<node>(fm).apply_unique(f);
+	raiser::plains.clear();
+	return raised;
 }
 
 } // namespace idni::tau_lang
