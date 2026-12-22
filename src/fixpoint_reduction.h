@@ -150,6 +150,17 @@ public:
 		starts_.emplace_back(e, start);
 		return static_cast<int>(starts_.size()) - 1;
 	}
+	/// The same of a formula that asks nothing from some step on: once the
+	/// past formula @p over holds each until in @p x is false, and each weak
+	/// until true, at every step. A play where the past formula @p runs fails
+	/// up to then is lost.
+	int clause_until(int over, int runs, int x, int start) {
+		const int e = refused_ ? bottom_ : at_end(x, over, conj(runs,
+			neg(prev(since_(true_, disj(over, neg(runs)))))));
+		first_steps_ = std::max(first_steps_, start);
+		starts_.emplace_back(e, start);
+		return static_cast<int>(starts_.size()) - 1;
+	}
 	/// The game of a Boolean expression over clauses; nullopt when it is
 	/// refused.
 	struct clause_expr {
@@ -1099,6 +1110,52 @@ private:
 		follow(held, tried, neg(before), before, run);
 		return negated(past_literal(about::recurrence, neg(run)));
 	}
+	// The value of x is read at one step, the first with `over`, off the
+	// disjunctions still open there: one with a weak until holds. They are
+	// followed while `runs` holds, those of x or of its negation, whichever
+	// takes fewer flags.
+	std::map<std::array<int, 3>, int> at_ends_;
+	int at_end(int x, int over, int runs) {
+		if (is_past(x)) return past_literal(about::start, x);
+		const std::array<int, 3> key{ x, over, runs };
+		if (auto it = at_ends_.find(key); it != at_ends_.end())
+			return it->second;
+		return at_ends_[key] = at_end_new(x, over, runs);
+	}
+	int at_end_new(int x, int over, int runs) {
+		if (f_[x].k == op::conj || f_[x].k == op::disj) {
+			std::set<int> parts;
+			operands(f_[x].k, x, parts);
+			std::vector<int> es;
+			for (int y : parts) es.push_back(at_end(y, over, runs));
+			return f_[x].k == op::conj ? all(es) : any(es);
+		}
+		if (const int c = fixed_in(x); c >= 0) return by_fixed(x, c,
+			[&](int y) { return at_end(y, over, runs); });
+		auto within = [&](int y, size_t flags) -> std::optional<int> {
+			most_ = flags;
+			const auto asked = after_step(y);
+			const auto open = disjunctions(asked);
+			most_ = no_limit;
+			if (std::exchange(no_rule_, false)) return std::nullopt;
+			follow(open, asked, conj(runs, neg(prev(true_))), runs);
+			int broken = false_;
+			for (const auto& [d, flag] : open)
+				if (std::none_of(d.begin(), d.end(), [&](int z) {
+					return f_[z].k == op::weak; }))
+						broken = disj(broken, flag);
+			return past_literal(about::event, conj(conj(over, runs),
+				y == x ? neg(broken) : broken));
+		};
+		for (size_t most = 16;; most *= 2) {
+			const auto one = within(x, most);
+			const auto other = within(neg(x),
+				one ? std::min(most, flags_of(*one)) : most);
+			if (one && (!other || flags_of(*one) <= flags_of(*other)))
+				return *one;
+			if (other) return *other;
+		}
+	}
 	template <typename V>
 	int by_fixed(int x, int c, V value) {
 		const int v = past_literal(about::start, c);
@@ -1975,18 +2032,22 @@ private:
 				// the step before one of stretch `next`, where `when` holds
 				auto step = [&](int when, int next) {
 					const auto read = flags_read(row, next, no_flag);
-					// the flags of the next step, one by one
+					// the flags of the next step, those with one letter at once
+					std::map<int, std::vector<int>> flags_by;
+					for (int f : read) flags_by[next_flag(f, s)].push_back(f);
+					const std::vector<std::pair<int, std::vector<int>>> by(
+						flags_by.begin(), flags_by.end());
 					flags_t flags = no_flag;
 					auto with_flags = [&](auto&& self, int label, bool met,
 						size_t i) -> void
 					{
 						l_.tick();
 						if (label == 0) return;
-						if (i < read.size()) {
-							const int f = read[i], w = next_flag(f, s);
-							flags[f] = true;
+						if (i < by.size()) {
+							const auto& [w, fs] = by[i];
+							for (int f : fs) flags[f] = true;
 							self(self, l_.conj(label, w), met, i + 1);
-							flags[f] = false;
+							for (int f : fs) flags[f] = false;
 							return self(self, l_.conj(label, l_.neg(w)), met,
 								i + 1);
 						}

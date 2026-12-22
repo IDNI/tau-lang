@@ -397,8 +397,11 @@ struct game {
 		written w;
 		fixpoint_reading<written> reading(w, finite);
 		auto asked = [&](const fixpoint_reading<written>::clause& c) {
-			return clause{ clause::kind::clause, r.clause(lowered(r, l,
-				w.formula(c.formula)), c.start), {} };
+			const int x = lowered(r, l, w.formula(c.formula));
+			auto of = [&](int n) { return lowered(r, l, w.formula(n)); };
+			return clause{ clause::kind::clause, c.until
+				? r.clause_until(of(c.until->over), of(c.until->runs), x,
+					c.start) : r.clause(x, c.start), {} };
 		};
 		clause c{ s.all ? clause::kind::all : clause::kind::any, -1, {} };
 		for (const auto& [f, start] : s.clauses) {
@@ -1132,6 +1135,24 @@ TEST_SUITE("finite traces") {
 		CHECK(wins("p[2]"));
 		CHECK(!wins("i[2]"));
 		CHECK(wins("i[2]*"));
+	}
+	TEST_CASE("what is asked at the end is all of a formula") {
+		// read over infinite traces their goals recur in too many ways
+		CHECK(wins("(W (U (G (W p i+2)) (U (G i+2*) (G i+1))) (R (-> (F i+1*)"
+			" (G i)) (<-> (U i p) (U i+2* p))))"));
+		CHECK(!wins("(R (<-> (W (-> i+2 p+2) (G p)) (U (G i) (F i+1))) (<->"
+			" (& (-> p+2 i+2) (R p i)) (W (F i+2*) (G p+1))))"));
+		const game g(conjuncts(parse("(U (! (! (W i i+2))) (<-> (G (G p+1))"
+			" (-> (U i p) (! p+2))))")), true);
+		REQUIRE(g.arena);
+		CHECK(realizable(g));
+		CHECK(g.r.flags() < 40);
+		CHECK(g.arena->v.size() < 200);
+	}
+	TEST_CASE("a step far away") {
+		CHECK(!wins("(G (| t>1000000000 i[1]))"));
+		CHECK(wins("(& (G (| t>1000000000 p)) (F t>1000000000))"));
+		CHECK(!wins("(& (G (| t>1000000000 i)) (F t>1000000000))"));
 	}
 	TEST_CASE("a trace that ends before a clause starts") {
 		CHECK(wins("(G i@1)"));

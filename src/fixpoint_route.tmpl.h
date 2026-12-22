@@ -542,8 +542,10 @@ public:
 		const int x = (*this)(c.formula == written ? written
 			: tau::reget(c.formula));
 		if (x < 0) return std::nullopt;
-		return clause_expr{ clause_expr::kind::clause,
-			f_.clause(x, c.start) };
+		auto of = [&](tref n) { return (*this)(tau::reget(n)); };
+		return clause_expr{ clause_expr::kind::clause, c.until
+			? f_.clause_until(of(c.until->over), of(c.until->runs), x,
+				c.start) : f_.clause(x, c.start) };
 	}
 
 	// The clauses of @p n, each asked at its own start, as the LTL
