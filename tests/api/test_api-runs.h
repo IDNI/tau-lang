@@ -158,6 +158,27 @@ inline std::vector<subject> subjects() {
 	return all;
 }
 
+// A run at step 4 that an update has just revised. The update looks back three
+// steps, so its first steps read what the run played before it. revised_answer
+// is what step @p t, from 4 on, then gives for revised_input(t).
+inline run_t just_revised() {
+	run_t i = built("always o1[t]:bv[8] = i1[t]:bv[8].");
+	for (size_t t = 0; t < 4; ++t)
+		give(i, { { { "i1", std::to_string(t + 1) } }, "" });
+	const std::string done = give(i, { {},
+		"always o2[t]:bv[8] = o1[t-3]:bv[8] + o1[t-1]:bv[8]" });
+	CHECK_MESSAGE(done.starts_with("yes"), done);
+	return i;
+}
+inline event revised_input(size_t t) {
+	return { { { "i1", std::to_string(t + 1) } }, "" };
+}
+inline std::string revised_answer(size_t t) {
+	const std::string at = "[" + std::to_string(t) + "]:bv[8]=";
+	return "o1" + at + std::to_string(t + 1) + " o2" + at
+		+ std::to_string(t - 2 + t) + " ";
+}
+
 // The last answer and the state of a new run of @p spec that is given the
 // events @p given alone.
 inline std::pair<std::string, std::string> replayed(const std::string& spec,
