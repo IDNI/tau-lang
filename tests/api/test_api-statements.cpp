@@ -100,9 +100,9 @@ TEST_SUITE("several statements") {
 			CAPTURE(statements);
 			const std::string run = run_of(conjunction, inputs);
 			CHECK(run_of(statements, inputs) == run);
-			// both refused says nothing, but of a contradiction
-			CHECK((run == "refused")
-				== (verdict(tau_api::sat(conjunction)) == "no"));
+			// both refused says nothing, but of one no run can meet
+			CHECK((run != "refused") == (verdict(
+				tau_api::realizable(conjunction)) == "yes"));
 		}
 	}
 

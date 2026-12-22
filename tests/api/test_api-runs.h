@@ -141,7 +141,7 @@ inline std::vector<subject> subjects() {
 		  { { { "i0", "always o2[t]:sbf = 0." }, { "i1", "1" } }, "" } }, {});
 	// lookbacks, an output left open, a fixed step, a goal
 	add("(always ([t > 0] -> o1[t]:bv[8] = i1[t-1]:bv[8])) "
-		"&& (always o2[t]:bv[8] > i1[t]:bv[8]) "
+		"&& (always o2[t]:bv[8] >= i1[t]:bv[8]) "
 		"&& o3[4]:bv[8] = {7}:bv[8] "
 		"&& (sometimes o4[t]:bv[8] = {3}:bv[8]).",
 		steps({ "i1" }, { "0", "5", "200" }),
