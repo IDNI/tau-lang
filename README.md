@@ -3347,6 +3347,30 @@ act on the bits and are the same in all. The table gives the new operators for
 | `abs(x)`          | the magnitude of a signed value, of type `int[n]` only |
 | `(int[n])`        | cast of a term to a signed integer of width `n`        |
 
+### Quantifiers over bitvectors
+
+A quantified bitvector variable is eliminated symbolically, at any width,
+when the conditions on it do not compete for its bits. In
+
+```
+qelim ex x:bv[32] ((x & c) = 0 && (x & a) != 0 && (x & b) != 0).
+```
+
+both inequations are helped by a larger `x`, and the equation allows every
+`x` up to `c'`. That largest value serves them both, so the answer needs no
+quantifier: `a&c' != 0 && b&c' != 0`. The same holds for any number of
+inequations that want one value of each bit, for a single inequation beside
+any number of equations, and for inequations over different variables that no
+other condition links; for `all`, read equations for inequations and the other
+way round.
+
+In `ex x:bv[8] ((x & a) != 0 && (x' & b) != 0)` the two inequations do
+compete: `x` must hold a bit of `a` and leave out a bit of `b`. When `a` and
+`b` are the same single bit no `x` does both, so the answer is not just
+`a != 0 && b != 0`, as it would be over `sbf`, where every nonzero value can be
+split. Such a quantifier is decided when nothing else in it is left open, and
+may otherwise stay in the printed formula.
+
 ### `0` and `1` in bitvectors
 
 As in every Boolean algebra, `0` and `1` denote the bottom and the top

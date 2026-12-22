@@ -44,6 +44,7 @@
 #include "conditions.h"
 #include "atomless.h"
 #include "blast.h"
+#include "horn.h"
 
 namespace idni::tau_lang::anti_prenexing {
 

@@ -480,9 +480,10 @@ TEST_CASE("K1: a guarded assignment is witnessed branch by branch") {
 	// each copy is binder-free and the block is gone. The pin becomes its
 	// branch's residual, which is `T` for a strict one.
 	fixture f = make("ex x (((c = 0 && x = a) || (c' = 0 && x = b)) "
-		"&& x y = 0).");
+		"&& x y != 0).");
 	// The pins sit under the disjunction, where no step above the case
-	// witness sees them: `x·y = 0` pins nothing on its own.
+	// witness sees them: `x·y ≠ 0` pins nothing on its own, and it wants
+	// `x = 1` where a pin can want `0`, so there is no common choice.
 	REQUIRE(ap::incidence<node_t>(ap::members<node_t>(f.clause),
 		f.P).settled.empty());
 	REQUIRE(!ap::try_fast_paths<node_t>(f.clause, f.P, f.c).has_value());
@@ -494,14 +495,16 @@ TEST_CASE("K1: a guarded assignment is witnessed branch by branch") {
 	check_against_source(got, f);
 	check_resolved(got, f);
 	CHECK(matches_wff_mod_and_or(finished(got),
-		"(c = 0 && a y = 0) || (c' = 0 && b y = 0)"));
+		"(c = 0 && !(a y = 0)) || (c' = 0 && !(b y = 0))"));
 }
 
 TEST_CASE("K2: a branch that decides T leaves the later copies unbuilt") {
-	// `x = 0` is the smallest branch, and `(x = 0 ∧ x·y = 0)[x ← 0]` is
-	// `T`: the ∨-join is decided before the second branch is substituted
-	// at all. What that laziness saves is not observable; the result is.
-	fixture f = make("ex x ((x = 0 || (c' = 0 && x = b)) && x y = 0).");
+	// `x = 0` is the smallest branch, and the rest is `T` at `x = 0`: the
+	// ∨-join is decided before the second branch is substituted at all.
+	// What that laziness saves is not observable; the result is. The rest's
+	// `x′·w = 0` wants `x = 1` against the pin: no common choice.
+	fixture f = make("ex x ((x = 0 || (c' = 0 && x = b)) "
+		"&& (x y = 0 || x' w = 0)).");
 	REQUIRE(ap::try_case_witness<node_t>(f.P[0], f.clause,
 		f.c).has_value());
 	const tref got = pushed_and(f);
@@ -520,7 +523,7 @@ TEST_CASE("K3: `ctx.case_max` refuses a wider case pin, and the floor "
 	// so `x` settles and the leaf resolves it.
 	case_max_guard cap(1);
 	fixture f = make("ex x (((c = 0 && x = a) || (c' = 0 && x = b)) "
-		"&& x y = 0).");
+		"&& x y != 0).");
 	REQUIRE(f.c.case_max == 1);
 	CHECK(!ap::try_case_witness<node_t>(f.P[0], f.clause,
 		f.c).has_value());
@@ -529,7 +532,7 @@ TEST_CASE("K3: `ctx.case_max` refuses a wider case pin, and the floor "
 	check_resolved(got, f);
 	// K1's answer, each case witnessed by the leaf
 	CHECK(matches_wff_mod_and_or(finished(got),
-		"(c = 0 && a y = 0) || (c' = 0 && b y = 0)"));
+		"(c = 0 && !(a y = 0)) || (c' = 0 && !(b y = 0))"));
 }
 
 #ifdef TAU_PACK_HAS_BA_BV
@@ -561,7 +564,7 @@ TEST_CASE("K4: each case-witness branch reads the clock first") {
 	// takes it, and its first branch is past the limit (§3), so the input
 	// comes back re-wrapped and the call is marked expired.
 	fixture f = make("ex x (((c = 0 && x = a) || (c' = 0 && x = b)) "
-		"&& x y = 0).");
+		"&& x y != 0).");
 	const ap::call_scope limit(
 		std::chrono::steady_clock::duration::zero());
 	const size_t before = ap::taint_count<node_t>();
@@ -569,6 +572,51 @@ TEST_CASE("K4: each case-witness branch reads the clock first") {
 	CHECK(ap::time_limit_expired());
 	CHECK(ap::taint_count<node_t>() > before);
 }
+
+// --- the inward move ----------------------------------------------------------------
+
+TEST_CASE("M1: a variable in one disjunction of several leaves inside it") {
+	// `x` is in the first disjunction alone, where its two negatives
+	// compete for it, `y` in all three.
+	fixture f = make("ex x ex y (((x a != 0 && x' b != 0) || x y = 0) "
+		"&& (y c = 0 || y' d != 0) && (y e != 0 || y' g = 0)).");
+	REQUIRE(f.P.size() == 2);
+	const trefs cs = ap::members<node_t>(f.clause);
+	const auto r = ap::junctions_detail::narrow_to_one_disjunction<node_t>(
+		cs, f.P, f.c);
+	REQUIRE(r.has_value());
+	check_against_source(*r, f);
+	check_resolved(*r, f);
+}
+
+TEST_CASE("M2: nothing to narrow in one disjunction, or with x in two") {
+	fixture one = make("ex x ((x a = 0 || x' b != 0) && x c != 0).");
+	CHECK(!ap::junctions_detail::narrow_to_one_disjunction<node_t>(
+		ap::members<node_t>(one.clause), one.P, one.c).has_value());
+	fixture two = make("ex x ((x a = 0 || x' b != 0) "
+		"&& (x c != 0 || x' d = 0)).");
+	CHECK(!ap::junctions_detail::narrow_to_one_disjunction<node_t>(
+		ap::members<node_t>(two.clause), two.P, two.c).has_value());
+}
+
+#ifdef TAU_PACK_HAS_BA_BV
+TEST_CASE("M3: an open finite case comes back whole, and the move is not made") {
+	// `∃x(x·a ≠ 0 ∧ x′·a ≠ 0)` asks for two atoms below `a`: the binder
+	// stays, so `x` is left where it was.
+	fixture f = make("ex x ex y ((!(x:bv[2] & a:bv[2] = { 0 }:bv[2]) "
+		"&& !(x:bv[2]' & a:bv[2] = { 0 }:bv[2]) "
+		"|| x:bv[2] & y:bv[2] = { 0 }:bv[2] "
+		"&& !(x:bv[2] & d:bv[2] = { 0 }:bv[2])) "
+		"&& (y:bv[2] & b:bv[2] = { 0 }:bv[2] "
+		"|| !(y:bv[2]' & c:bv[2] = { 0 }:bv[2])) "
+		"&& (y:bv[2]' & d:bv[2] = { 0 }:bv[2] "
+		"|| !(y:bv[2] & b:bv[2] = { 0 }:bv[2]))).");
+	REQUIRE(f.P.size() == 2);
+	CHECK(!ap::junctions_detail::narrow_to_one_disjunction<node_t>(
+		ap::members<node_t>(f.clause), f.P, f.c).has_value());
+	CHECK(bv_equivalent(pushed_and(f), f.quantified));
+}
+#endif // TAU_PACK_HAS_BA_BV
 
 // --- the shared disjunct ----------------------------------------------------------
 

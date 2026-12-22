@@ -354,13 +354,17 @@ tref eliminate_pure_finite_clause(const trefs& conjuncts, const block& X,
 	// has one owner, `METHOD`'s finite row.
 	const std::optional<size_t> owner = pack_owner_index<node>(
 		tau::get(X.front()).get_ba_type());
-	const freeze_result<node> fr = freeze_opaque_components<node>(conjuncts,
+	auto method = [&c](const trefs& A, const block& Xp) {
+		return eliminate_pure_finite_clause<node>(A, Xp, c); };
+	const freeze_result<node> fr = freeze_opaque_components<node>(method,
+		conjuncts,
 		X, [&X, owner](tref m) {
 			return pure_finite_opaque<node>(m, X, owner); });
-	if (fr.X.empty()) return fr.frozen;
+	// Its visible part unsatisfiable, the clause is.
+	if (fr.X.empty() || tau::get(fr.frozen).equals_F()) return fr.frozen;
 	// 2. SQUEEZE, then SUBSUME modulo each type's `f`. The components
 	// stand: a variable the subsumption drops sat in no positive.
-	const squeeze_result<node> s = squeeze<node>(fr.conjuncts, fr.X);
+	const squeeze_result<node> s = squeeze<node>(fr.conjuncts, fr.X, c);
 	if (s.decided_false) return _F<node>();
 	const subsume_result<node> sb = subsume_negatives<node>(s.f,
 		s.conjuncts, fr.X, c);
@@ -370,6 +374,11 @@ tref eliminate_pure_finite_clause(const trefs& conjuncts, const block& X,
 	// 3. `pos`, implied by the clause: its `F` decides before any query.
 	const tref pos = positive_condition<node>(s.comps, c);
 	if (tau::get(pos).equals_F()) return _F<node>();
+	// 3′. The parts the atomless rule answers on a finite type too, and the
+	// tiers below on what is left (horn.h).
+	if (const std::optional<tref> h = horn_parts<node>(sb.conjuncts, sb.X,
+		s.comps, c))
+			return simplified_and_join<node>(trefs{ fr.frozen, pos, *h });
 	// 4. A unit or a LINEAR conjunct does not factor: tier 2 whatever
 	// else.
 	const bool swallowed = std::ranges::any_of(sb.conjuncts, [&sb](tref m) {

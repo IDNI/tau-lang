@@ -32,6 +32,7 @@ set(TESTS
 	anti_prenex_decompose
 	anti_prenex_layer6
 	anti_prenex_blast
+	anti_prenex_common_choice
 	anti_prenex_pure_finite
 	anti_prenex_finite
 	anti_prenex_layer7
