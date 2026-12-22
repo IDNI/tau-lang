@@ -225,7 +225,7 @@ add_repl_test(sat_cmd-warm_up_absorbed "sat (always o2[t] = 1) && (always (o2[t]
 add_repl_test(sat_cmd-warm_up_tautology_input "sat (always (o2[t] = 1 && i1[t-1] = i1[t-1])) && (sometimes o2[t] = 0)" "not supported|is a read before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault")
 add_repl_test(sat_cmd-warm_up_tautology_bv "sat (always (o2[t]:bv[1] = 1 && o1[t-2]:bv[1] = o1[t-2]:bv[1])) && (sometimes o2[t-1]:bv[1] = 0)" "o1\\[t-2\\][^ ]* at step 0.*reads? before step 0" FAIL_REGEX "${_sat_zero_verdict}")
 add_repl_test(sat_cmd-warm_up_tautology_realizable "realizable (always (o2[t] = 1 && o1[t-2] = o1[t-2])) && (sometimes o2[t-1] = 0)" "o1\\[t-2\\][^ ]* at step 0 is a read before step 0" FAIL_REGEX "${_sat_zero_verdict}" REQUIRES ltlsynt)
-add_repl_test(sat_cmd-warm_up_tautology_until "sat (G (o2[t] = 1 && o1[t-2] = o1[t-2])) && (T U (o2[t-1] = 0))" "not supported yet" FAIL_REGEX "${_sat_zero_verdict}" REQUIRES ltlsynt)
+add_repl_test(sat_cmd-warm_up_tautology_until "sat (G (o2[t] = 1 && o1[t-2] = o1[t-2])) && (T U (o2[t-1] = 0))" "reads? before step 0" FAIL_REGEX "${_sat_zero_verdict}" REQUIRES ltlsynt)
 # beside o2 = 1 at every step no value chosen for it changes the verdict F
 add_repl_test(sat_cmd-warm_up_tautology_sometimes "sat (always (o2[t] = 1 && o3[t-1] = 0)) && (sometimes (o2[t] = 0 && o1[t-1] = o1[t-1]))" ": F")
 # a sometimes part implied by another one is still asked from its own warm-up
@@ -453,7 +453,7 @@ add_repl_test(sat_cmd-warm_up_goal_qint_no_lookback "sat (always o1[t]:qint = {[
 # written, so the split spelling must answer as the joint one.
 set(_joint "(G(o1[t] = 0 && F(o2[t-1] = 1))) && (F(o1[t] != 0))")
 set(_split "(G(o1[t] = 0)) && (G(F(o2[t-1] = 1))) && (F(o1[t] != 0))")
-add_repl_test(sat_cmd-warm_up_split_always_temporal_body_joint "sat ${_joint}" "not supported|is a read before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault" REQUIRES ltlsynt)
+add_repl_test(sat_cmd-warm_up_split_always_temporal_body_joint "sat ${_joint}" "%1: F[\r\n]" FAIL_REGEX "before step 0|not supported|%1: T|Assertion|Segmentation fault" REQUIRES ltlsynt)
 add_repl_test(sat_cmd-warm_up_split_always_temporal_body "sat ${_split}" "%1: F[\r\n]" FAIL_REGEX "%1: T|not supported|Assertion|Segmentation fault" REQUIRES ltlsynt)
 add_repl_test(sat_cmd-warm_up_split_always_temporal_body_realizable "realizable ${_split}" "%1: F[\r\n]" FAIL_REGEX "%1: T|not supported|Assertion|Segmentation fault" REQUIRES ltlsynt)
 add_repl_test(sat_cmd-warm_up_split_always_temporal_body_normalize "normalize ${_split}" "F o1\\[t\\]:tau != 0")

@@ -18,8 +18,9 @@ include(tau_repl_pack)
 # former cap allowed, and the search gets there (the chi search past 500
 # steps is a unit case of test_integration-satisfiability6). Under a time
 # limit a search says that the limit was reached, and gives no verdict: a
-# search that needs one step for each of the 65536 values of a counter is
-# still running when a limit of a second is reached. (The lookback-501
+# search that needs one step for each of the 65536 values of a counter can
+# be still running when a limit of a second is reached, and else answers F:
+# the counter meets every value, 0 among them. (The lookback-501
 # query now ends in milliseconds, so it no longer shows the limit.)
 add_repl_test(limit_effect-fixpoint_search_past_500_steps
 	"sat always o1[t+501]:bv[1] = o1[t]:bv[1]"
@@ -28,7 +29,7 @@ add_repl_test(limit_effect-fixpoint_search_past_500_steps
 	TIMEOUT 300 REQUIRES bv)
 add_repl_test(limit_effect-fixpoint_search_stops_at_the_time_limit
 	"sat always (o1[t+1]:bv[16] = o1[t]:bv[16] + {1}:bv[16] && o1[t+1]:bv[16] != {0}:bv[16])"
-	"time limit reached" NO_TRACE FAIL_REGEX "%1: [TF]|exceeded"
+	"time limit reached|%1: F" NO_TRACE FAIL_REGEX "%1: T|exceeded"
 	FLAGS --time-limit 1 TIMEOUT 120 REQUIRES bv)
 
 # A time point is a 32-bit integer, and step k of the search stands at the

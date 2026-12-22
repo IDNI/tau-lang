@@ -96,7 +96,7 @@ add_repl_test(fixpoint_route-fixed_position_every_step_by_cases
 	"realizable always ((i1[0]:bv[1] = 0 && o1[t]:bv[1] = 0) || (i1[0] = 1 && o1[t] = 1))"
 	": T")
 add_repl_test(fixpoint_route-fixed_position_against_read_back
-	"realizable always (o1[t-1]:bv[1] = 0 && o1[0] = 1)" ": F")
+	"realizable always (([t > 0] -> o1[t-1]:bv[1] = 0) && o1[0] = 1)" ": F")
 # i1[3] is known from step 3 on
 add_repl_test(fixpoint_route-fixed_input_known
 	"sat always (o1[t]:bv[1] = i1[3]:bv[1] || [t < 3])"
@@ -185,7 +185,7 @@ add_repl_test(fixpoint_route-disjunction
 
 # a statement beside the implication, and two implications
 add_repl_test(fixpoint_route-statement_beside_implication
-	"realizable (always o2[t]:bv[1] = i1[t-1]:bv[1]) && ((always sometimes i1[t] = 1) -> (always sometimes o2[t] = 0))"
+	"realizable (always ([t > 0] -> o2[t]:bv[1] = i1[t-1]:bv[1])) && ((always sometimes i1[t] = 1) -> (always sometimes o2[t] = 0))"
 	": F")
 add_repl_test(fixpoint_route-two_implications
 	"realizable ((always sometimes i1[t]:bv[1] = 1) -> (always sometimes (o1[t]:bv[1] = 1 && i1[t] = 1))) && ((always sometimes i2[t]:bv[1] = 1) -> (always sometimes (o2[t]:bv[1] = 1 && i2[t] = 1)))"
