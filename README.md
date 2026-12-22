@@ -2928,53 +2928,193 @@ where `x`, `y` and `z` are variables.
 
 ## **Functions as variables**
 
-`ex` and `all` also range over Boolean functions. A variable is a function when
-it is applied to arguments:
+`ex` and `all` also range over Boolean functions. A variable stands for a
+function when it is applied to arguments:
 
 ```
-valid all f ex x f(x):sbf >= f(0)
-sat   ex f all x f(x):sbf = x'
+sat ex f all x f(x):sbf = x'
+valid all f ex g all x, y f(x,y):sbf <= g(x,y)
 ```
 
-**What the functions are.** A Boolean function of k arguments over a Boolean
-algebra B is fixed by its 2^k values at the arguments 0 and 1:
-`f(x) = f(1) & x | f(0) & x'`. So `f(a) = 0 && f(1) = 1` has a solution f exactly
-when `a = 0`. It is not a table that gives each argument a value of its own.
+Both answer `T`. The first asks for a function that gives the complement of its
+argument. The second says that above every function of two arguments there is
+one, equal to it or greater at all arguments.
 
-**Types.** The number of arguments and the algebra are read from the formula.
-Both can be written:
+### What the functions are
+
+A Boolean function of k arguments over a Boolean algebra B is built from its
+arguments, elements of B and the operations `&`, `|` and `'`. It is fixed by its
+2^k values at the arguments 0 and 1:
+
+```
+f(x) = f(1) & x | f(0) & x'
+```
+
+So it is not a table that gives every argument a value of its own. Over `bv[8]`,
+`f(0) = 0` leaves `f(x) = f(1) & x`, and the value at `{5}` has no bit that 5
+does not have:
+
+| Command | Answer |
+|---|---|
+| `sat ex f:bf[1]<bv[8]> (f(0) = 0 && f({5}:bv[8]) = {4}:bv[8])` | `T` |
+| `sat ex f:bf[1]<bv[8]> (f(0) = 0 && f({5}:bv[8]) = {7}:bv[8])` | `F` |
+
+### Types
+
+The number of arguments and the algebra are read from the formula: from the
+applications of the function and from what it is compared with. Both can be
+written:
 
 | Type | Functions |
 |---|---|
-| `bf` | Boolean functions, arguments and algebra inferred |
+| `bf` | Boolean functions, the number of arguments and the algebra read from the formula |
 | `bf[2]` | of two arguments |
-| `bf<sbf>`, `bf[2]<bv[8]>` | over the algebra named |
+| `bf<sbf>`, `bf[2]<bv[8]>` | with arguments and values in the algebra named |
 | `bf[1]<bf[1]<sbf>>` | whose arguments and values are functions themselves |
-| `sbf[2]` | whose values at 0 and 1 are 0 or 1 |
-| `sbf` | an sbf with any letters: applied to k arguments, `x1`, ..., `xk` are the arguments and other letters stay in the value |
+| `sbf[2]` | of two arguments in `sbf`, with the values 0 and 1 at the arguments 0 and 1 |
+| `sbf` | an element of `sbf` with any letters, see below |
 
-**Functions compared with each other.** `f = g` and `f <= g` hold when they hold
-at all arguments. A constant of the algebra stands for a constant function. In a
-constant of type `sbf` the letters `x1`, `x2`, ... are the arguments:
+`bf` and `sbf` differ in the values at 0 and 1: `f(0)` is any element for
+`f:bf[1]<sbf>`, and 0 or 1 for `f:sbf[1]`. When the number of arguments cannot be
+read from the formula it has to be written, as in `f:bf[2]`; otherwise the
+command is refused. So is a function that is applied to different numbers of
+arguments, or compared with an element.
+
+### Applying a function
+
+The arguments go by their place. An argument is any term of the algebra, also one
+with functions in it, as in `f(f(x))`. In a constant of type `sbf` the letters
+`x1`, `x2`, ... are the first, second, ... argument:
 
 ```
-valid all f:bf[2]<sbf> ex g f <= g
 valid all f:sbf[2] (f = {x1 x2'}:sbf -> (all x, y f(x,y) = x & y'))
 ```
 
-**Values.** `solve` gives a value for each function that `ex` binds at the front
-of its argument, as a term in `x1`, `x2`, ...:
+A variable of type `sbf` without a number can be applied as well. It is an element
+of `sbf`, which may have any letters. Applied to k arguments, its letters `x1`,
+..., `xk` are replaced by the arguments and the others stay in the value. So
+`f(0)` never has the letter `x1`:
+
+| Command | Answer |
+|---|---|
+| `sat ex f:sbf (f(0) \| f(1)) = {x2}:sbf` | `T` |
+| `sat ex f:sbf f(0) = {x1}:sbf` | `F` |
+| `sat ex f:bf[1]<sbf> f(0) = {x1}:sbf` | `T` |
+
+This needs a formula without free variables and streams. `ex f:sbf f(0) = a` says
+of `a` that it does not have the letter `x1`, and no formula without `f` says
+that, so Tau could not give the result. `sbf[n]` and `bf[n]<sbf>` have no such
+restriction.
+
+### `ex` and `all` beside `fex` and `fall`
+
+`ex f` and `all f` are quantifiers of formulas: they range over functions, and
+what they give is true or false. `fex x` and `fall x` are quantifiers of terms:
+they range over the elements `x` and give an element, the join or the meet of the
+values. They can be used together:
 
 ```
-solve ex f:bf[1]<sbf> (f(0) = 1 && f(1) = 0)
+valid all f:bf[1]<sbf> (f(0) & f(1) = fall x f(x))
+valid all f:bf[1]<sbf> ((all x f(x) = 0) <-> (fex x f(x)) = 0)
 ```
 
-prints `f := x1'`.
+### Comparing functions
 
-**Over time.** A function can be chosen at each step, as in
-`always ex f:bf[1]<sbf> f(o1[t]) = 1`. One function for all steps
-(`ex f always ...`), streams of functions and functions passed to definitions are
-not supported yet and are refused with a message.
+A comparison of functions holds when it holds at all arguments: `f <= g` is
+`all x f(x) <= g(x)`, and likewise `f = g` and `f < g`. So `f < g` says more than
+`f <= g && f != g`, which allows equal values at some arguments: for `f(x) = 0`
+and `g(x) = x`, `f <= g` holds and `f < g` does not, since `x` can be 0. A
+constant of the algebra stands for a constant function.
+
+The values are compared as elsewhere, so functions with bitvector values are
+compared as unsigned numbers at every argument. The order of the Boolean algebra
+is another one, written `f & g' = 0`. It is the stronger one: the number 1 is
+less than 2, but `{1}:bv[2] & {2}:bv[2]'` is not 0.
+
+| Command | Answer |
+|---|---|
+| `valid all f:bf[1]<bv[2]> all g:bf[1]<bv[2]> (f & g' = 0 -> f <= g)` | `T` |
+| `valid all f:bf[1]<bv[2]> all g:bf[1]<bv[2]> (f <= g -> f & g' = 0)` | `F` |
+
+### Examples
+
+| Command | Answer | Why |
+|---|---|---|
+| `valid all f:bf[2]<sbf> ex g f <= g` | `T` | `g = 1` is above every `f` |
+| `valid all f:bf[1]<sbf> ex g f < g` | `F` | nothing is above `f = 1` |
+| `sat ex f:bf[1]<sbf> all x f(x) != x` | `T` | `f(x) = x'` |
+| `valid all f:bf[1]<sbf> ex x f(x) = x` | `F` | the same function has no fixed point |
+| `sat ex f:bf[1]<sbf> (f(0) = f(1) && (all x, y (f(x) = f(y) -> x = y)))` | `F` | equal values at 0 and 1 make a constant |
+
+A formula with free variables gives the condition on them. `n` prints it without
+the function:
+
+| Command | Result |
+|---|---|
+| `n ex f:bf[1]<sbf> (f(a) = 0 && f(b) = 1)` | `a:sbf^b' = 0`, that is `b = a'` |
+| `n all f:bf[1]<sbf> (f(a) = 0 -> f(b) = 0)` | `a:sbf^b = 0`, that is `a = b` |
+
+### `solve`
+
+`solve` gives a value for each function that `ex` binds at the front of its
+argument. It is printed as a term in `x1`, `x2`, ..., the first, second, ...
+argument. For example, `solve ex f:bf[1]<sbf> (f(0) = 1 && f(1) = 0)` prints
+
+```
+solution: {
+	f := x1'
+}
+```
+
+| Command | Value |
+|---|---|
+| `solve ex f:bf[2]<sbf> all x, y f(x,y) = x & y'` | `f := x1 x2'` |
+| `solve ex f:bf[1]<bv[2]> f({1}:bv[2]) = {2}:bv[2]` | `f := { 2 }:bv[2] x1'` |
+| `solve ex f:bf[1]<sbf> (f(0) = 1 && (all x f(x) = 0))` | no solution |
+
+An argument that the function does not depend on is not printed. When the values
+of a function are functions, their arguments are numbered after its own. A
+constant in braces is an element of the algebra: `f := { x1' }:sbf` is the
+function whose value is that element everywhere, although `f = {x1'}:sbf` in a
+formula is `all x f(x) = x'`. Each value is put back into the formula and checked
+before it is printed.
+
+The options `--min` and `--max` are not available with functions, and neither is
+an applied variable of type `sbf` without a number.
+
+### What is not supported
+
+These are refused with a message:
+
+* one function for all steps, as in `ex f always ...`. A function can be chosen
+at each step, as in `always ex f:bf[1]<sbf> f(o1[t]) = 1`,
+* streams whose values are functions, and functions passed to definitions,
+* more than 16 arguments, those of the values included when these are functions: a
+function is given by its values at the 2^n tuples of 0 and 1,
+* functions over a type that is no Boolean algebra, such as `qlt`,
+* an applied variable of type `sbf` without a number in a formula with free
+variables or streams.
+
+What is refused depends on these features alone. When formulas are accepted, so
+are their negation, conjunction and disjunction. A hard formula is not refused,
+but it can take long.
+
+### How it is decided
+
+A quantifier over functions is always replaced by a condition on elements, so
+nothing is approximated. In the worst case the condition ranges over the 2^k
+values at 0 and 1. Tau first looks for shorter ways:
+
+* functions that occur in one equation or under one block of quantifiers are
+removed by naming their values, without writing out all 2^k of them,
+* variables that meet at most one inequation are removed by Boole's expansion,
+which is exact in every Boolean algebra in that case,
+* over finite algebras, a closed formula that is left is decided by a SAT solver,
+which tries functions and learns from each counterexample (in builds for Linux
+with bitvectors; other builds use the 2^k values).
+
+What takes time is mostly the number of arguments and the number of alternations
+between `ex` and `all`.
 
 ## **Bitvectors**
 
@@ -4394,6 +4534,10 @@ WebAssembly build has no `bv`, `hsb` or `nlang` (see [Constants](#constants)):
 5. `qint`: the Boolean algebra of left-closed, right-open rational intervals `[x, y)`; accepts both rational (`1/4`) and decimal (`0.25`) endpoint constants,
 6. `nlang`: the Natural Language Boolean Algebra (its oracle needs an API key: `nlang-api-key`, `TAU_NLANG_API_KEY`, or `OPENAI_API_KEY` / `ANTHROPIC_API_KEY`, see [nlang](#nlang--natural-language-boolean-algebra-experimental)), and
 7. `hsb`: the Boolean algebra of lex-half-open polyhedra in ℝ^d — generalizes `qint` from 1D to d dimensions using canonical halfspaces (see [hsb](#hsb--lex-half-open-polyhedra)).
+
+Variables bound by `ex` and `all` can also be Boolean functions over one of the
+Boolean algebras among these, with a type such as `bf[2]<bv[8]>` or `sbf[2]`; see
+section [Functions as variables](#functions-as-variables).
 
 In addition, user-defined type names — aliases of base types and tuple
 types — can be introduced with a `type` definition; see section

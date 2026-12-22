@@ -998,7 +998,8 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		// arguments in their scope: before the types are read, since a
 		// function is no element of an algebra of the pack
 		TAU_TRY(transformed,
-			second_order::link_functions<node>(transformed));
+			second_order::link_functions<node>(transformed,
+				options.asks_functions));
 
 		if (options.flatten_adts) {
 			TAU_TRY(transformed, adt_flatten<node>(transformed, options.context,

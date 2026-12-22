@@ -805,6 +805,126 @@ TEST_SUITE("second order") {
 		CHECK(s.run(g.ex({ h }, g.eq0(g.app(h, std::vector<tid>(6, g.zero()))))));
 		CHECK(s.split == 6);
 	}
+	TEST_CASE("one bit: `all` does not go over a disjunction") {
+		// (all x f(x) = x) || (all x f(x) = x') names two functions; with one x
+		// for both, all x (f(x) = x || f(x) = x') holds of every f
+		mask_constants c(1);
+		ir g(c);
+		const vid f = g.new_fn("f", 1), x = g.new_var("x"), y = g.new_var("y");
+		const fid either = g.disj(
+			g.all({ x }, g.eq(g.app(f, { g.var(x) }), g.var(x))),
+			g.all({ y }, g.eq(g.app(f, { g.var(y) }), g.neg(g.var(y)))));
+		const fid flat = g.eq(g.app(f, { g.zero() }), g.app(f, { g.one() }));
+		for (bool horn : { false, true }) for (bool prefix : { false, true }) {
+			elimination_options o;
+			o.horn = horn;
+			o.prefix = prefix;
+			// the answer can be a formula over the coefficients of f
+			auto holds = [&](fid phi) {
+				eliminator e(g, o);
+				const fid r = e.eliminate_all(phi);
+				CHECK(!e.st.failed);
+				oracle O(g, 1);
+				O.env.resize(g.vars.size());
+				return O.eval(r);
+			};
+			INFO("horn ", horn, " prefix ", prefix);
+			CHECK(!holds(g.ex({ f }, g.conj(either, flat))));
+			CHECK(holds(g.ex({ f }, either)));
+		}
+		elimination_options o = only(false, false, false, false, false, false);
+		o.prefix = true;
+		o.horn = false;
+		const tally t = run(1500, 24, o, [](ir& g, generator& r, unsigned) {
+			const vid f = r.function(static_cast<unsigned>(r.roll(1, 2)));
+			auto block = [&]() {
+				std::vector<vid> xs;
+				std::vector<tid> at;
+				for (unsigned i = 0; i < g.vars[f].arity; ++i) {
+					xs.push_back(r.element());
+					at.push_back(r.chance(80) ? g.var(xs.back()) : r.leaf(xs));
+				}
+				const tid t = r.chance(50) ? g.xr(g.app(f, at), r.leaf(xs))
+					: g.conj(g.app(f, at), r.leaf(xs));
+				const fid l = r.chance(70) ? g.eq0(t) : g.ne0(t);
+				return r.chance(70) ? g.all(xs, l) : g.ex(xs, l);
+			};
+			std::vector<fid> cls{ g.disj(block(), block()) };
+			for (int k = r.roll(1, 2); k > 0; --k)
+				cls.push_back(r.chance(50) ? block() : g.disj(block(), block()));
+			const fid phi = g.conj(cls);
+			return r.chance(70) ? g.ex({ f }, phi) : g.all({ f }, g.neg(phi));
+		}, false, 1);
+		print_tally("one bit", t);
+		CHECK(t.st.prefix > 500);
+		CHECK(t.truths * 10 > t.same);
+		CHECK(t.truths * 10 < t.same * 9);
+	}
+	TEST_CASE("the order of numbers, read bit by bit") {
+		for (unsigned w = 1; w <= 5; ++w) {
+			mask_constants c(w);
+			ir g(c);
+			ops op(g);
+			const vid x = g.new_var("x"), y = g.new_var("y");
+			const auto f = op.numeric_below(g.var(x), g.var(y));
+			REQUIRE(f);
+			oracle o(g, w);
+			o.env.resize(g.vars.size());
+			size_t wrong = 0, pairs = 0;
+			o.any_value(x, [&] { return o.any_value(y, [&] {
+				++pairs;
+				wrong += o.eval(*f) != (o.term(g.var(x)) <= o.term(g.var(y)));
+				return false; }); });
+			INFO("bits ", w);
+			CHECK(pairs == size_t(1) << (2 * w));
+			CHECK(wrong == 0);
+		}
+	}
+	TEST_CASE("functions compared as numbers") {
+		// f <= g at every argument, against tables counted here by hand
+		size_t below = 0, at_ends = 0, algebra = 0, n = 0;
+		mask_constants c(2);
+		ir g(c);
+		ops op(g);
+		const vid f = g.new_fn("f", 1), h = g.new_fn("h", 1), x = g.new_var("x");
+		const fid all = g.all({ x }, *op.numeric_below(
+			g.app(f, { g.var(x) }), g.app(h, { g.var(x) })));
+		std::vector<uint32_t> a(4);
+		for (a[0] = 0; a[0] < 4; ++a[0]) for (a[1] = 0; a[1] < 4; ++a[1])
+		for (a[2] = 0; a[2] < 4; ++a[2]) for (a[3] = 0; a[3] < 4; ++a[3]) {
+			auto at = [](uint32_t v0, uint32_t v1, uint32_t p) {
+				return (v0 & ~p & 3) | (v1 & p); };
+			bool num = true, ba = true;
+			for (uint32_t p = 0; p < 4; ++p) {
+				const uint32_t u = at(a[0], a[1], p), v = at(a[2], a[3], p);
+				num = num && u <= v;
+				ba = ba && !(u & ~v);
+			}
+			const bool ends = a[0] <= a[2] && a[1] <= a[3];
+			below += num; at_ends += ends; algebra += ba; ++n;
+			// the function that takes these values, by its two coefficients
+			const fid is = g.conj({
+				g.eq(g.app(f, { g.zero() }), g.cst(static_cast<cid>(a[0]))),
+				g.eq(g.app(f, { g.one() }), g.cst(static_cast<cid>(a[1]))),
+				g.eq(g.app(h, { g.zero() }), g.cst(static_cast<cid>(a[2]))),
+				g.eq(g.app(h, { g.one() }), g.cst(static_cast<cid>(a[3]))), all });
+			const fid phi = g.ex({ f, h }, is);
+			oracle o(g, 2);
+			o.env.resize(g.vars.size());
+			CHECK(o.eval(phi) == num);
+			eliminator e(g);
+			const fid r = e.eliminate_all(phi);
+			oracle q(g, 2);
+			q.env.resize(g.vars.size());
+			CHECK(q.eval(r) == num);
+		}
+		std::cout << "numbers: of " << n << " pairs of functions " << below
+			<< " are ordered, " << at_ends << " at 0 and 1, " << algebra
+			<< " in the algebra\n";
+		// three different relations
+		CHECK(algebra < below);
+		CHECK(below < at_ends);
+	}
 	TEST_CASE("the plan of openings: applications created and named") {
 		// the families of the design report, with the sizes its planner gets;
 		// opening whole variables takes up to 2^k or 2^r on them

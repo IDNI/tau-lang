@@ -712,19 +712,6 @@ private:
 
 	struct datum { vid f; std::vector<tid> at; tid value; };
 
-	bool holds_leaf(tid t) {
-		std::set<tid> seen;
-		std::vector<tid> todo{ t };
-		while (!todo.empty()) {
-			const tid x = todo.back();
-			todo.pop_back();
-			if (!seen.insert(x).second) continue;
-			const tnode& n = g.t(x);
-			if (n.k == tk::leaf) return true;
-			todo.insert(todo.end(), n.ch.begin(), n.ch.end());
-		}
-		return false;
-	}
 
 	/// Reads `f(a) = b` with closed a, b off an equation t = 0.
 	std::optional<datum> as_datum(fid atom, const vidset& F) {
@@ -734,7 +721,7 @@ private:
 		if (as.size() != 1) return std::nullopt;
 		// "not identically 0" is "not 0" for constants only: a leaf may be 0
 		// or not, whether or not it holds a variable
-		if (holds_leaf(n.a)) return std::nullopt;
+		if (op.holds_leaf(n.a)) return std::nullopt;
 		const tnode a = g.t(as[0]);
 		for (tid c : a.ch) if (!g.fv_t(c).empty()) return std::nullopt;
 		substitution s0, s1;

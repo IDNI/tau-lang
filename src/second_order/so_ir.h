@@ -91,7 +91,9 @@ struct constants {
 	virtual bool atomless() { return false; }
 	virtual unsigned bits() { return 0; }
 	virtual bool bit(cid, unsigned) { return false; }
-	virtual cid from_bits(const std::vector<bool>&) { return zero(); }
+	/// The constant with these digits, the lowest first, where bits() != 0.
+	virtual std::optional<cid> from_bits(const std::vector<bool>&) {
+		return std::nullopt; }
 	virtual std::string to_string(cid a) { return "c" + std::to_string(a); }
 };
 

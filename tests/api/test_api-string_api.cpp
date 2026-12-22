@@ -195,6 +195,22 @@ TEST_SUITE("Tau API - string") {
 	// (tau's is "F"/"T"). Pin the actual formatted text here so a
 	// regression to "0"/"1" fails loudly -- the malformed-input tests
 	// above never exercised this positive case.
+	// The functions `ex` binds at the front are asked for, as under the solve
+	// command, and their values are terms in x1, x2, ...
+	TEST_CASE_FIXTURE(api_fixture, "solve gives functions") {
+		using solution = std::map<std::string, std::string>;
+		auto f = tau_api::solve("ex f:bf[1]<sbf> (f(0) = 1 && f(1) = 0)");
+		REQUIRE(f.has_value());
+		CHECK(f.value() == solution{ { "f", "x1'" } });
+
+		auto h = tau_api::solve("ex h:bf[1]<bf[1]<sbf>> all g:bf[1]<sbf> "
+			"h(g) = g'");
+		REQUIRE(h.has_value());
+		CHECK(h.value() == solution{ { "h", "x1'" } });
+
+		CHECK(!tau_api::solve("ex f:bf[1]<sbf> (f(0) = 1 && (all x f(x) = 0))")
+			.has_value());
+	}
 	TEST_CASE_FIXTURE(api_fixture, "solve/lgrs render the declared type's own literal") {
 		auto zero = tau_api::solve("x = 0", solver_mode::general);
 		REQUIRE(zero.has_value());

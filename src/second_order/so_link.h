@@ -28,7 +28,8 @@
  *                     the applications when it is not written.
  *   f = g, f <= g     an atom between functions becomes the atom between
  *                     their values at a fresh tuple z: `all z f(z) = g(z)`;
- *                     `f != g` becomes `ex z f(z) != g(z)`. A constant of
+ *                     `f != g` becomes `ex z f(z) != g(z)`, and `f < g` is
+ *                     `all z f(z) < g(z)`, not `f <= g && f != g`. A constant of
  *                     the base algebra is a constant function; in a constant
  *                     of type sbf the letters x1, x2, ... are the arguments.
  *   bf[k]<bf[m]<B>>   a function whose arguments and values are functions
@@ -97,9 +98,10 @@ template <NodeType node>
 tref build_application(const std::string& name, const trefs& args, size_t type);
 
 /// The pass described above; @p n comes back as it is when it uses no
-/// function. An error names the function and what is wrong with its use.
+/// function. An error names the function and what is wrong with its use. With
+/// @p asked, @p n is an argument of solve.
 template <NodeType node>
-result<tref> link_functions(tref n);
+result<tref> link_functions(tref n, bool asked = false);
 
 } // namespace idni::tau_lang::second_order
 

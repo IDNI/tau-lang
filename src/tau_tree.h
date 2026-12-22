@@ -1024,6 +1024,9 @@ struct
 		// definition are left as written, for the command that takes the
 		// formula to shift (defer_past_forward_shift).
 		bool defer_past_forward_shift = false;
+		// The text is an argument of solve: the functions `ex` binds at its
+		// front are asked for and stay free, as under the solve command.
+		bool asks_functions = false;
 		const std::vector<htref>* definition_heads = nullptr; ///< Known definition heads.
 		subtree_map<node, size_t>* global_scope = nullptr;    ///< Pre-known global types.
 		io_context<node>* context = nullptr;        ///< I/O stream context.
