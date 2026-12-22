@@ -22,8 +22,12 @@ function(finite_guard_test name cmd verdict)
 	if(ARGN STREQUAL "infinite")
 		set(_env ENV TAU_LTL_SEMANTICS=infinite)
 	endif()
+	# by the direct fixpoint route and by the LTL pipeline
 	add_repl_test(ltl_finite_fixed_step_guard-${name} "${cmd}"
 		"%1: ${verdict}[\r\n]" NO_TRACE ${_env}
+		FAIL_REGEX "${_finite_guard_fail}" REQUIRES bv)
+	add_repl_test(ltl_finite_fixed_step_guard-${name}-ltlsynt "${cmd}"
+		"%1: ${verdict}[\r\n]" NO_TRACE ${_env} TAU_LTL_FIXPOINT_ROUTE=off
 		FAIL_REGEX "${_finite_guard_fail}" REQUIRES ltlsynt bv)
 endfunction()
 
@@ -96,13 +100,22 @@ foreach(_sem infinite finite)
 	add_repl_test(ltl_finite_fixed_step_guard-huge_numeral_stops_at_the_time_limit_${_sem}
 		"realizable G([t > 1000000000] || i1[1]:bv[1] = 1)"
 		"time limit reached" NO_TRACE ENV TAU_LTL_SEMANTICS=${_sem}
+			TAU_LTL_FIXPOINT_ROUTE=off
 		FLAGS --time-limit 1
 		FAIL_REGEX "%1: [TF]|ssertion|terminate called|Segmentation|Aborted|UNKNOWN"
 		TIMEOUT 60 REQUIRES ltlsynt bv)
+	# the direct fixpoint route builds no instance: a stretch of steps read
+	# alike is one step that repeats. The comparison is asked at step 0, and
+	# the environment sets i1[1] to 0
+	add_repl_test(ltl_finite_fixed_step_guard-huge_numeral_direct_${_sem}
+		"realizable G([t > 1000000000] || i1[1]:bv[1] = 1)"
+		"%1: F[\r\n]" NO_TRACE ENV TAU_LTL_SEMANTICS=${_sem}
+		FAIL_REGEX "${_finite_guard_fail}" TIMEOUT 60 REQUIRES bv)
 endforeach()
 add_repl_test(ltl_finite_fixed_step_guard-large_numeral_within_the_time_limit
 	"realizable G([t > 30] || i1[1]:bv[1] = 1)"
 	"%1: F[\r\n]" NO_TRACE ENV TAU_LTL_SEMANTICS=infinite
+		TAU_LTL_FIXPOINT_ROUTE=off
 	FLAGS --time-limit 60
 	FAIL_REGEX "time limit reached|${_finite_guard_fail}"
 	TIMEOUT 120 REQUIRES ltlsynt bv)
