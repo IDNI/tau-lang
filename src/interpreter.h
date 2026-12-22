@@ -1664,6 +1664,17 @@ public:
 	result<bool> check_input_stream_types(const std::string& line,
 		size_t type) const;
 
+	/// @brief Whether a read of an update whose step 0 is the step @p start
+	/// falls on a step that does not exist: one before step 0 of the run, or
+	/// one before @p start of a stream the run does not have.
+	step_missing missing_in_update_at(int_t start) const;
+
+	/// @brief missing_in_update_at(@p start) for @p text, a value of the
+	/// input @p var, when the stream u takes that value at the step it is
+	/// read at; empty for any other text, and for one without a `*`.
+	step_missing missing_in_update_from(tref var, const std::string& text,
+		int_t start) const;
+
 	/// @brief The tau-typed input @p c, read from the text @p line, with
 	/// the definitions the interpreter was built with
 	/// (registered_definitions) that it calls applied, typed with its
@@ -2235,11 +2246,9 @@ private:
 	/// @brief @p update, whose step 0 is time_point, with its reads of steps
 	/// that do not exist decided: a step before step 0 of the run, or one
 	/// before time_point of a stream the run does not have. A comparison
-	/// that reads one is false at that step, and true when each such read of
-	/// it is weak (`x[t-k*]`); a time constraint says so in the formula. A
-	/// weak mark says nothing more after that, and is dropped. When that
-	/// makes an always statement false at a step, no formula, and the
-	/// comparison (or the statement) to name.
+	/// that reads one is false at that step; a time constraint says so in the
+	/// formula. When that makes an always statement false at a step, no
+	/// formula, and the comparison to name.
 	std::pair<tref, tref> decide_missing_reads_(tref update) const;
 
 	/// @brief The values of the steps before time_point that the always

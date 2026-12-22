@@ -4673,18 +4673,33 @@ A `*` after a fixed position or a shifted index (`o1[3*]`, `o1[t+1*]`, not
 outside the trace, past the end of a finite trace (see
 [Finite traces (LTLf)](#finite-traces-ltlf)): there a plain read makes its
 comparison false, and a starred one, `o1[t+1*]` or `o1[3*]`, true. On
-infinite traces a starred read means the same as a plain one. A starred read
-before the current step (`o1[t-k*]`) makes its comparison true at a step
-`t < k`, but a clause starts at its deepest lookback, starred or not (see
-[Lookback initialization](#lookback-initialization)), so it is read only where
-its clause starts at step `k` or later all the same: where its comparison, or
-the body of the `always` statement that holds it (with no temporal operator in
-that body, and not inside `S`, `T`, `O`, `H` or a definition),
-reads `k` or more steps back with a plain read. There it never falls before
-step 0 and reads as `o1[t-k]`: `G(o2[t-1] = 1 && o1[t] = o1[t-1*])` is
-`G(o2[t-1] = 1 && o1[t] = o1[t-1])`. Any other starred lookback, such as
-`G(o1[t] = o1[t-1*])`, is refused, since the star would move the start of its
-clause; so is a starred negative position (`o1[-1*]`).
+infinite traces such a read means the same as a plain one.
+
+A starred read before the current step (`o1[t-k*]`) makes its comparison, as
+written, true at the steps `t < k`, where the step it reads does not exist:
+`G(o1[t] = o1[t-1*])` is `G([t < 1] || o1[t] = o1[t-1])`, so `o1[0]` is free
+and `o1` keeps its value from there on. With the plain read `o1[t-1]` the
+statement depends on a missing sample at step 0, and is refused (see
+[Lookback initialization](#lookback-initialization)). A plain read of a
+missing step decides the comparison whatever its starred reads give. The star
+belongs to the comparison as written: `o1[t] != o1[t-1*]` is true at step 0,
+and `!(o1[t] = o1[t-1*])` false. A formula that `sat`, `realizable`, `run` or
+another decision takes over infinite traces reads the star so, and so does an
+update of a run (see
+[Pointwise revision details](#pointwise-revision-details)), where a starred
+fixed step before the update (`o1[-3*]`) is read too.
+
+Elsewhere (a formula read over finite traces, a `{ }` constant, a
+specification with semantic operators, a definition, a formula stored in the
+history) a clause starts at its deepest lookback, starred or not, and the star
+is read only where its clause starts at step `k` or later all the same: where
+its comparison, or the body of the `always` statement that holds it (with no
+temporal operator in that body, and not inside `S`, `T`, `O`, `H` or a
+definition), reads `k` or more steps back with a plain read. There it reads as
+`o1[t-k]`: `G(o2[t-1] = 1 && o1[t] = o1[t-1*])` is
+`G(o2[t-1] = 1 && o1[t] = o1[t-1])`. Any other starred lookback is refused
+there, since the star would move the start of its clause; so is a starred
+negative position outside an update.
 
 Whether a stream is an input or an output is determined in one of two ways:
 
@@ -6239,8 +6254,12 @@ What a step before the update reads:
   is `always o1[t]:bv[1] = o2[t-2]:bv[1]` written at step 0, which asks for `o2[-1]` at step 1. A
   time constraint starts the clause where its reads exist:
   `always ([t > 0] -> o5[t]:bv[1] = i5[t-1]:bv[1])` leaves `o5[s+1]` free, and `o5[s+2]` is `i5[s+1]`.
-  The starred read `i5[t-1*]`, which would make the comparison true instead, is refused in an update
-  as it is in a specification;
+  The starred read makes the comparison true there instead:
+  `always o5[t]:bv[1] = i5[t-1*]:bv[1]` is that same update when `i5` is new, and reads `i5[s]` at step
+  `s+1` when the run has it. So does a starred fixed step, `o1[-3*]`. The value is read with the
+  steps the run has when it is read, so a starred lookback is refused in a value that `u` takes at a
+  later step (`u[t] = i1[t-1]`), and in a union, a complement or a symmetric difference of `{ }`
+  constants, as in every `{ }` constant;
 - an input at a step the run did not read it, and a step the run no longer keeps, have no value: the
   clause that reads one is not asked at that step.
 

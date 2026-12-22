@@ -258,7 +258,8 @@ step_set true_steps(tref w) { return truth_steps<node>(w).first; }
 template <NodeType node>
 step_set false_steps(tref w) { return truth_steps<node>(w).second; }
 
-// The lookback k of the read `x[t-k]`, 0 for any other offset. A lag on a
+// The lookback k of the read `x[t-k]`, 0 for any other offset, a starred
+// one among them: a read `x[t-k*]` makes no comparison false. A lag on a
 // program set's hidden stream (w_ps...) is 0: the system chose that value
 // before the step it is read at, so it starts no statement later (as in
 // body_max_lookback), and the user cannot write such a stream anyway.
@@ -269,7 +270,8 @@ size_t lookback_of(tref io_var) {
 	if (v.children_size() < 2) return 0;
 	if (is_program_set_stream(get_var_name<node>(io_var))) return 0;
 	const auto& off = v[1];
-	if (!off.has_child() || !off[0].is(tau::shift)) return 0;
+	if (!off.has_child() || !off[0].is(tau::shift)
+		|| off.children_size() > 1) return 0;
 	const auto& sh = off[0];
 	if (sh.children_size() < 2 || !sh[1].is(tau::num)) return 0;
 	return static_cast<size_t>(sh[1].get_num());

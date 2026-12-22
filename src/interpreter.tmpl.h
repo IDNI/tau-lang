@@ -285,6 +285,8 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 			return r;
 		}
 		std::string line = maybe_line.value();
+		missing_in_update_scope update_text(
+			missing_in_update_from(var, line, time_step + 1));
 
 		if (line.empty()) { // no more inputs
 			LOG_DEBUG << "Empty input line for " << LOG_FM(var)
@@ -511,6 +513,21 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 				{{label::value, TAU_TO_STR(through)},
 				 {label::name, get_var_name<node>(var)}});
 		}
+		// A value built from its text with the run's constants in it keeps
+		// a starred lookback as written.
+		if constexpr (pack_has_tau_ba_v<node>)
+			if (tref fm = is_tau_type<node>(type)
+					? unpack_tau_constant<node>(wrapped_const) : nullptr;
+				fm && tau::get(fm).find_top(is<node, tau::weak_mark>))
+			{
+				it->second->reject(stream_pos(time_step));
+				return r.with_error(code::unsupported_operation,
+					"a weak read before the current step (x[t-k*]) in an "
+					"input that reads an uninterpreted constant of the run "
+					"is not supported; the input is refused",
+					{{label::value, truncate_for_message(line)},
+					 {label::name, get_var_name<node>(var)}});
+			}
 		// the input's text as written, for the order of its values
 		if (tref text = as_written ? as_written : written) {
 			tref main = tau::get(text).find_top(is<node, tau::main>);
@@ -5357,6 +5374,35 @@ static std::set<std::string> update_carrying_streams(tref fm) {
 	return carriers;
 }
 
+// Whether the value of the tau stream @p name at a step reaches the update
+// stream `u` of @p fm at that step only: every tau stream it flows through
+// (update_carrying_streams) is read at the current step.
+template <NodeType node>
+static bool reaches_update_at_its_step(tref fm, const std::string& name) {
+	using tau = tree<node>;
+	const std::set<std::string> carriers = update_carrying_streams<node>(fm);
+	if (!fm || !carriers.contains(name)) return false;
+	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
+		if (carriers.contains(get_var_name<node>(v))
+			&& (is_io_initial<node>(v) || is_io_shift<node>(v)))
+				return false;
+	return true;
+}
+
+/** @internal @copydoc interpreter::missing_in_update_from @endinternal */
+template <NodeType node>
+step_missing interpreter<node>::missing_in_update_from(tref var,
+	const std::string& text, int_t start) const
+{
+	if constexpr (pack_has_tau_ba_v<node>)
+		if (text.find('*') != std::string::npos
+			&& is_tau_type<node>(ctx.type_of(canonize<node>(var)))
+			&& reaches_update_at_its_step<node>(current_spec_fm(),
+				get_var_name<node>(var)))
+			return missing_in_update_at(start);
+	return {};
+}
+
 /** @internal @copydoc interpreter::step(const assignment<node>&) @endinternal */
 template <NodeType node>
 result<typename interpreter<node>::step_result>
@@ -6623,22 +6669,17 @@ static result<tref> state_rules_at(tref f, const int_t t, const int_t start,
 
 // @p f asked at step @p u, before any grounding, with each comparison that
 // reads a step before step 0 there decided: it is false, as a read `x[t-k]`
-// asks that the step exist, and true when all its reads of such steps are weak
-// (`x[t-k*]`).
+// asks that the step exist.
 template <NodeType node>
 static tref decide_reads_before_zero(tref f, const int_t u) {
 	using tau = tree<node>;
 	subtree_map<node, tref> decided;
 	for (tref a : tau::get(f).select_top(is_atomic_fm<node>)) {
-		bool before = false, plain = false;
-		for (tref v : tau::get(a).select_top(is_child<node, tau::io_var>))
-			if (!is_io_initial<node>(v)
-				&& u - get_io_var_shift<node>(v) < 0)
-			{
-				before = true;
-				if (!is_weak_read<node>(v)) plain = true;
-			}
-		if (before) decided.emplace(a, plain ? tau::_F() : tau::_T());
+		if (std::ranges::any_of(
+			tau::get(a).select_top(is_child<node, tau::io_var>),
+			[&](tref v) { return !is_io_initial<node>(v)
+				&& u - get_io_var_shift<node>(v) < 0; }))
+					decided.emplace(a, tau::_F());
 	}
 	return decided.empty() ? f : rewriter::replace<node>(f, decided);
 }
@@ -6897,43 +6938,49 @@ std::set<std::string> interpreter<node>::stream_names_() const {
 	return names;
 }
 
+/** @internal @copydoc interpreter::missing_in_update_at @endinternal */
+template <NodeType node>
+step_missing interpreter<node>::missing_in_update_at(int_t start) const {
+	using tau = tree<node>;
+	return [this, start, had = stream_names_()](tref v, int_t j) {
+		const std::string& name = get_var_name<node>(v);
+		const int_t at = is_io_initial<node>(v)
+			? start + get_io_time_point<node>(v)
+			: start + j - get_io_var_shift<node>(v);
+		if (at >= start || is_reserved_stream_name(name)) return false;
+		if (at < 0) return true;
+		if (had.contains(name)) return false;
+		// a stream the run had before: a value it kept
+		size_t tid = tau::get(v).get_ba_type();
+		if (!tid) tid = ctx.type_of(v);
+		for (const bool input : { true, false })
+			if (memory.contains(input
+					? build_in_var_at_n<node>(name, at, tid)
+					: build_out_var_at_n<node>(name, at, tid))
+				|| history_.value(name, tid, input, at)) return false;
+		return true;
+	};
+}
+
 /** @internal @copydoc interpreter::decide_missing_reads_ @endinternal */
 template <NodeType node>
 std::pair<tref, tref> interpreter<node>::decide_missing_reads_(tref update)
 	const
 {
 	using tau = tree<node>;
-	const std::set<std::string> had = stream_names_();
-	// whether @p v, read at step j of the update, is a step that does not
-	// exist: one before step 0, or one of a stream the run did not have
-	auto missing = [&](tref v, const int_t j) {
-		if (is_io_initial<node>(v)) return false;
-		const std::string& name = get_var_name<node>(v);
-		const int_t at = time_point + j - get_io_var_shift<node>(v);
-		if (at >= time_point || is_reserved_stream_name(name)) return false;
-		if (at < 0) return true;
-		if (had.contains(name)) return false;
-		const size_t tid = tau::get(v).get_ba_type();
-		const bool input = tau::get(v).is_input_variable();
-		return !memory.contains(input ? build_in_var_at_n<node>(name, at, tid)
-				: build_out_var_at_n<node>(name, at, tid))
-			&& !history_.value(name, tid, input, at);
-	};
+	const step_missing missing = missing_in_update_at(time_point);
 	auto temporal = [](tref n) {
 		const auto& x = tau::get(n);
 		return is_child_temporal_quantifier<node>(n)
 			|| (x.has_child() && sat_needs_ltl_pipeline(x[0].value.nt));
 	};
-	// The value the comparison @p a has at step @p j of the update, when a
-	// read of a step that does not exist decides it.
-	auto value_at = [&](tref a, const int_t j) -> std::optional<bool> {
-		std::optional<bool> value;
-		for (tref v : tau::get(a).select_top(is_child<node, tau::io_var>))
-			if (missing(v, j)) {
-				if (!is_weak_read<node>(v)) return false;
-				value = true;
-			}
-		return value;
+	// whether the comparison @p a reads a step that does not exist at step
+	// @p j of the update, which makes it false
+	auto false_at = [&](tref a, const int_t j) {
+		return std::ranges::any_of(
+			tau::get(a).select_top(is_child<node, tau::io_var>),
+			[&](tref v) { return !is_io_initial<node>(v)
+				&& missing(v, j); });
 	};
 	auto lookback = [](tref a) {
 		int_t k = 0;
@@ -6960,34 +7007,22 @@ std::pair<tref, tref> interpreter<node>::decide_missing_reads_(tref update)
 		for (int_t j : steps) each.push_back(constraint(tau::ctn_neq, j));
 		return each.size() == 1 ? each.front() : tau::build_wff_and(each);
 	};
-	// The comparison @p a, false or true at the steps where value_at decides
-	// it. @p body is the statement body around it when it has no temporal
-	// operator, else null: a step its time constraints leave out needs none.
+	// The comparison @p a, false at the steps false_at gives. @p body is the
+	// statement body around it when it has no temporal operator, else null: a
+	// step its time constraints leave out needs none.
 	auto decided = [&](tref a, tref body) -> tref {
-		std::set<int_t> f, t, open;
+		std::set<int_t> f, open;
 		const bool constrained = body
 			&& tau::get(body).find_top(is<node, tau::constraint>);
 		for (int_t j = 0, k = lookback(a); j < k; ++j) {
-			const std::optional<bool> value = value_at(a, j);
-			if (!value) continue;
+			if (!false_at(a, j)) continue;
 			if (constrained && !tau::get(decide_time_constraints<node>(
 				body, j)).find_top([&](tref n) {
 					return tau::subtree_equals(n, a); })) open.insert(j);
-			else (*value ? t : f).insert(j);
+			else f.insert(j);
 		}
-		tref out = strip_weak_marks<node>(a);
-		const std::string var = relative_time_variable<node>(
-			body ? body : a);
-		if (!f.empty()) {
-			tref exists = outside(var, f, open);
-			open.insert(f.begin(), f.end());
-			if (!t.empty()) out = tau::build_wff_imply(
-				outside(var, t, open), out);
-			return tau::build_wff_and(exists, out);
-		}
-		if (!t.empty()) out = tau::build_wff_imply(outside(var, t, open),
-			out);
-		return out;
+		return f.empty() ? a : tau::build_wff_and(outside(
+			relative_time_variable<node>(body ? body : a), f, open), a);
 	};
 	auto without_missing = [&](tref fm, tref body) {
 		subtree_map<node, tref> m;
@@ -7005,19 +7040,13 @@ std::pair<tref, tref> interpreter<node>::decide_missing_reads_(tref update)
 		tref body = tau::get(st)[0].first();
 		if (tau::get(body).find_top(temporal)) continue;
 		std::map<int_t, subtree_map<node, tref>> at;
-		tref read = nullptr;
 		for (tref a : tau::get(body).select_top(is_atomic_fm<node>))
 			for (int_t j = 0, k = lookback(a); j < k; ++j)
-				if (const auto value = value_at(a, j)) at[j].emplace(a,
-					*value ? tau::_T() : tau::_F());
+				if (false_at(a, j)) at[j].emplace(a, tau::_F());
 		for (const auto& [j, m] : at)
 			if (tau::get(rewriter::replace<node>(
 				decide_time_constraints<node>(body, j), m)).equals_F())
-			{
-				for (const auto& [a, value] : m)
-					if (tau::get(value).equals_F()) { read = a; break; }
-				return { nullptr, read ? read : st };
-			}
+				return { nullptr, m.begin()->first };
 	}
 	subtree_map<node, tref> m;
 	for (tref st : tau::get(update).select_top([&](tref n) {

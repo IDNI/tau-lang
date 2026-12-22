@@ -146,6 +146,23 @@ TEST_SUITE("the result of an update") {
 		CHECK_UPDATE(run.give("always o5[t]:sbf = 0.").update, applied(1));
 	}
 
+	// i7 is new to the run, so i7[t-1] reads no step at the rule's first
+	// step: the comparison is false there, and true with the starred read.
+	TEST_CASE("a rule with a weak read of a new stream is applied") {
+		auto run = router::make();
+		CHECK_UPDATE(run.give("always o5[t]:sbf = i7[t-1]:sbf.").update,
+			refused(0, update_refusal::unrealizable));
+		CHECK_UPDATE(run.give("always o5[t]:sbf = i7[t-1*]:sbf.").update,
+			applied(0));
+		auto first = tau_api::take_step(run.i,
+			{ { "i0", "F." }, { "i7", "1" } });
+		REQUIRE_MESSAGE(first.has_value(), text_of(first.report()));
+		auto second = tau_api::take_step(run.i,
+			{ { "i0", "F." }, { "i7", "0" } });
+		REQUIRE_MESSAGE(second.has_value(), text_of(second.report()));
+		CHECK(run.output(second.value(), "o5") == "1");
+	}
+
 	// A step takes a rule that reads t outside every temporal operator to
 	// u, and the update is then refused.
 	TEST_CASE("a rule with a free time is refused as open") {

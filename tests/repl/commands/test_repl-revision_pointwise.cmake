@@ -573,6 +573,54 @@ add_multiline_repl_test(revision_pointwise-new_stream_under_a_time_constraint
 	STDIN "run 3 steps G(u[t] = i1[t] && o1[t]:bv[1] = 0)\\nalways ([t > 0] -> o5[t]:bv[1] = i5[t-1]:bv[1])\\nF\\n1\\nF\\n0\\nq\\nq\\nq\\n"
 	FAIL_REGEX "no update|Error|Assertion|Aborted"
 	REQUIRES bv)
+# The starred read makes the comparison true where the plain one makes it
+# false: the update is accepted, o5[1] is free, and i5[1] = 1 gives o5[2] = 1.
+# A clause beside it holds from the first step on.
+add_multiline_repl_test(revision_pointwise-weak_read_of_a_new_stream
+	"Updated specification.*o6\\[1\\] *:= (\\{ )?1( \\})?\n.*o5\\[2\\] *:= (\\{ )?1( \\})?\n"
+	STDIN "run 3 steps G(u[t] = i1[t] && o1[t]:bv[1] = 0)\\nalways (o6[t]:bv[1] = 1 && o5[t]:bv[1] = i5[t-1*]:bv[1])\\nF\\n1\\nF\\n0\\nq\\nq\\nq\\n"
+	FAIL_REGEX "no update|Error|Assertion|Aborted"
+	REQUIRES bv)
+# A stream the run has: the starred read is the plain one, o2[0] = 1 at the
+# update's first step.
+add_multiline_repl_test(revision_pointwise-weak_read_of_a_played_step
+	"Updated specification.*o1\\[1\\] *:= (\\{ )?1( \\})?\n"
+	STDIN "run 3 steps G(u[t] = i1[t] && o2[t]:bv[1] = 1)\\nalways o1[t]:bv[1] = o2[t-1*]:bv[1]\\nF\\nF\\nq\\nq\\nq\\n"
+	FAIL_REGEX "no update|Error|Assertion|Aborted"
+	REQUIRES bv)
+# Written at step 0, the read of o2[-1] at step 1 is no reason to refuse:
+# o1[2] = o2[0] = 1.
+add_multiline_repl_test(revision_pointwise-weak_read_before_step_0
+	"Updated specification.*o1\\[2\\] *:= (\\{ )?1( \\})?\n"
+	STDIN "run 4 steps G(u[t] = i1[t] && o2[t]:bv[1] = 1)\\nalways o1[t]:bv[1] = o2[t-2*]:bv[1]\\nF\\nF\\nF\\nq\\nq\\nq\\n"
+	FAIL_REGEX "no update|Error|Assertion|Aborted"
+	REQUIRES bv)
+# A fixed step before the update: o2[-1] is o2[0] = 1 at the first update, and
+# o2[-5] does not exist, which leaves o3 to the clause beside it.
+add_multiline_repl_test(revision_pointwise-weak_read_of_a_fixed_step
+	"Updated specification.*o1\\[1\\] *:= (\\{ )?1( \\})?\n"
+	STDIN "run 3 steps G(u[t] = i1[t] && o2[t]:bv[1] = 1)\\nalways o1[t]:bv[1] = o2[-1*]:bv[1]\\nF\\nF\\nq\\nq\\nq\\n"
+	FAIL_REGEX "no update|Error|Assertion|Aborted"
+	REQUIRES bv)
+add_multiline_repl_test(revision_pointwise-weak_read_of_a_missing_fixed_step
+	"Updated specification.*o3\\[1\\] *:= (\\{ )?1( \\})?\n"
+	STDIN "run 3 steps G(u[t] = i1[t] && o2[t]:bv[1] = 0)\\nalways (o3[t]:bv[1] = o2[-5*]:bv[1] && o3[t]:bv[1] = 1)\\nF\\nF\\nq\\nq\\nq\\n"
+	FAIL_REGEX "no update|Error|Assertion|Aborted"
+	REQUIRES bv)
+# A negated comparison is false where the starred one is true: G !(o5 = i5[t-1])
+# has no program at its first step.
+add_multiline_repl_test(revision_pointwise-weak_read_negated
+	"no update|[Uu]nrealizable|[Rr]efused|not performed"
+	STDIN "run 3 steps G(u[t] = i1[t] && o1[t]:bv[1] = 0)\\nalways !(o5[t]:bv[1] = i5[t-1*]:bv[1])\\nF\\nF\\nq\\nq\\nq\\n"
+	FAIL_REGEX "Updated specification|Assertion|Aborted"
+	REQUIRES bv)
+# u takes the value one step after it is read: which steps exist for the
+# update is not known when the value is read, so the starred read is refused.
+add_multiline_repl_test(revision_pointwise-weak_read_in_a_delayed_update
+	"weak read before the current step"
+	STDIN "run 3 steps G(([t > 0] -> u[t] = i1[t-1]) && ([t = 0] -> u[t] = 0))\\nalways o5[t]:bv[1] = i5[t-1*]:bv[1]\\nF\\nF\\nF\\nq\\nq\\nq\\n"
+	FAIL_REGEX "Updated specification|Assertion|Aborted"
+	REQUIRES bv)
 add_multiline_repl_test(revision_pointwise-new_stream_beside_an_alternative
 	"Updated specification.*o5\\[1\\] *:= (\\{ )?1( \\})?\n"
 	STDIN "run 3 steps G(u[t] = i1[t] && o1[t]:bv[1] = 0)\\nalways (o5[t]:bv[1] = 1 || o5[t-1]:bv[1] = 0)\\nF\\nF\\nq\\nq\\nq\\n"
