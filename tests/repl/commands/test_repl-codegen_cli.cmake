@@ -170,6 +170,17 @@ add_codegen_cli_test(test_codegen_cli-template_witness_atom_emitted
 	PROGRAM_STDIN "\\n\\n\\n"
 	TIMEOUT 900 COMPILES)
 
+# signed streams in a program that is built and run: it reads and prints signed
+# numbers, and takes the least one by the signed order. Read unsigned, -3 is
+# 253, and the program would print 5 at step 0.
+add_codegen_cli_test(test_codegen_cli-signed_streams
+	"always o1[t]:int[8] = min(i1[t]:int[8], {-3}:int[8])"
+	"test_codegen_cli-signed_streams.scratch"
+	"EXIT=0.*o1\\[0\\] := -3[^0-9].*o1\\[1\\] := -7[^0-9]"
+	FAIL_REGEX "UNKNOWN|UNREALIZABLE|EXIT=1"
+	PROGRAM_STDIN "5\\n-7\\n"
+	TIMEOUT 900 COMPILES)
+
 # How an ltlsynt fails, with the compiled stub of the cases above
 # (tests/repl/stubs/slow_game/ltlsynt.cpp, TAU_TEST_SPOT_OUTCOME), so the
 # cases run on every host, Windows included, where the shell stubs of the
