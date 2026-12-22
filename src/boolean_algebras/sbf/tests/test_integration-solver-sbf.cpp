@@ -6,6 +6,8 @@
 #	include "solver.h"
 #endif
 #include "test_integration-solver_helper.h"
+#define TAU_FIXTURE_TAU_BV_SBF
+#include "fixture_packs.h"
 
 tref splitter_one_bdd() {
 	using node = tau_lang::node<bv, sbf_ba>;
