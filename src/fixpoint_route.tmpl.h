@@ -763,6 +763,11 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 		&& last + body_max_lookback<node>(fm) + 1
 			> std::numeric_limits<int_t>::max())
 				return left("a step past the last one Tau represents");
+	// The values of a window as deep as the deepest lookback are all new
+	// after as many steps, and stand still at the earliest after as many more.
+	if (2 * int64_t{ body_max_lookback<node>(fm) } + 2
+		> std::numeric_limits<int_t>::max())
+			return left("a window past the last step Tau represents");
 	// The second round reads the fixed steps compared with a moving one
 	// through held copies.
 	for (bool held : { false, true }) {
