@@ -33,14 +33,17 @@ tref prepared(const char* spec) {
 		flatten_always_conjuncts<node_t>(fm));
 }
 
-fixpoint_verdict verdict(const char* spec) {
-	auto v = fixpoint_route_realizable<node_t>(prepared(spec), 0);
+fixpoint_verdict verdict(const char* spec, int_t start_time = 0,
+	int_t warm_up = 0)
+{
+	auto v = fixpoint_route_realizable<node_t>(prepared(spec), start_time,
+		warm_up);
 	REQUIRE(v.has_value());
 	return v.value();
 }
 
-bool wins(const char* spec) {
-	const fixpoint_verdict v = verdict(spec);
+bool wins(const char* spec, int_t start_time = 0, int_t warm_up = 0) {
+	const fixpoint_verdict v = verdict(spec, start_time, warm_up);
 	CHECK_MESSAGE(v != fixpoint_verdict::not_taken, spec);
 	return v == fixpoint_verdict::realizable;
 }
@@ -208,6 +211,116 @@ TEST_SUITE("fixpoint route: verdicts") {
 	}
 }
 
+// As the revision asks at the step of an update: the time constraints and the
+// fixed positions count from step 0.
+TEST_SUITE("fixpoint route: a later start") {
+
+	TEST_CASE("time constraints") {
+		const char* freed_until_4 = "(always ([t >= 4] -> o1[t]:sbf = 0))"
+			" && (sometimes o1[t] = 1).";
+		CHECK(wins(freed_until_4, 0));
+		CHECK(wins(freed_until_4, 3));
+		CHECK(!wins(freed_until_4, 4));
+		CHECK(!wins(freed_until_4, 9));
+	}
+
+	TEST_CASE("fixed positions") {
+		const char* at_6 = "(always ([t = 6] -> o1[t]:sbf = 0))"
+			" && (always sometimes o1[t] = 1) && o1[6] = 1.";
+		CHECK(!wins(at_6, 0));
+		CHECK(!wins(at_6, 5));
+		const char* at_7 = "(always ([t = 6] -> o1[t]:sbf = 0))"
+			" && (always sometimes o1[t] = 1) && o1[7] = 1.";
+		CHECK(wins(at_7, 0));
+		CHECK(wins(at_7, 5));
+		// i1[1] is known at every step but step 0
+		CHECK(!wins("always o1[t]:sbf = i1[1]:sbf.", 0));
+		CHECK(wins("always o1[t]:sbf = i1[1]:sbf.", 1));
+	}
+
+	TEST_CASE("a recurring comparison of a fixed step and step t") {
+		CHECK(wins("(always sometimes o1[t]:sbf = i1[4]:sbf)"
+			" && (always sometimes o1[t] = 1).", 3));
+		CHECK(!wins("(sometimes always o1[t]:sbf = i1[4]:sbf)"
+			" && (always sometimes o1[t] = 1).", 3));
+	}
+
+	// the statement starts at step 6, though no step from 4 on satisfies
+	// the constraint beside the lookback
+	TEST_CASE("a lookback beside a constraint that is over") {
+		const char* spec = "(always (([t < 3] && o2[t-2]:sbf = 1)"
+			" || o1[t]:sbf = 0)) && (sometimes o1[t] = 1).";
+		CHECK(wins(spec, 4));
+		CHECK(!wins("(always (([t < 3] && o2[t]:sbf = 1)"
+			" || o1[t]:sbf = 0)) && (sometimes o1[t] = 1).", 4));
+	}
+
+	TEST_CASE("past operators of a revision that folded the run") {
+		struct past_from_start_scope {
+			bool outer = ltl_past_from_start_time;
+			past_from_start_scope() { ltl_past_from_start_time = true; }
+			~past_from_start_scope() { ltl_past_from_start_time = outer; }
+		} past_from_start;
+		CHECK(wins("always (o1[t]:sbf = 1 <-> (once i1[t]:sbf = 1)).", 2));
+		CHECK(wins("(always (once o1[t]:sbf = 1)) && o1[3] = 0.", 2));
+		CHECK(!wins("(always (once o1[t]:sbf = 1)) && o1[3] = 0.", 3));
+	}
+
+	TEST_CASE("the always statements start at the warm-up") {
+		const char* fixed = "(always o1[t]:sbf = 0) && o1[3] = 1"
+			" && (always sometimes o2[t]:sbf = 1).";
+		CHECK(!wins(fixed, 3));
+		CHECK(wins(fixed, 3, 1));
+		CHECK(!wins(fixed, 2, 1));
+		// not the ones under a disjunction
+		CHECK(!wins("((always o1[t]:sbf = 0)"
+			" || (always o1[t] = i1[t]:sbf)) && o1[0] = 1.", 0, 1));
+		// a past operator sees the steps before the warm-up
+		const char* seen = "always ((once o1[t]:sbf = 1) && o1[t] = 0).";
+		CHECK(!wins(seen));
+		CHECK(wins(seen, 0, 1));
+		// a held copy reads its fixed step before the warm-up
+		const char* held = "(always sometimes o1[t]:sbf = i1[1]:sbf)"
+			" && (always sometimes o1[t] = 1).";
+		CHECK(wins(held, 0, 3));
+	}
+
+	// The Tau fixpoints decide the same formulas without the route.
+	TEST_CASE("the verdicts of the safety pipeline") {
+		struct route_scope {
+			bool outer = ltl_fixpoint_route_param;
+			~route_scope() { ltl_fixpoint_route_param = outer; }
+		} route;
+		for (const char* spec : {
+			"(always ([t >= 4] -> o1[t]:sbf = 0)) && (sometimes o1[t] = 1).",
+			"(always ([t = 6] -> o1[t]:sbf = 0)) && o1[6] = 1.",
+			"(always o1[t]:sbf = 0) && o1[6] = 1.",
+			"(always o1[t]:sbf = o1[t-1]) && o1[6] = 1 && o1[7] = 0.",
+			"(always ([t > 6] -> o1[t]:sbf = i1[t-1]:sbf))"
+				" && (sometimes ([t > 7] && o1[t] = 1)).",
+			"(always (([t < 3] && o2[t-2]:sbf = 1) || o1[t]:sbf = 0))"
+				" && (sometimes o1[t] = 1)." })
+		{
+			tref fm = prepared(spec);
+			for (int_t start : { 0, 3, 4, 5, 6 })
+				for (int_t warm_up : { 0, 1, 2 }) {
+					CAPTURE(spec);
+					CAPTURE(start);
+					CAPTURE(warm_up);
+					ltl_fixpoint_route_param = true;
+					auto direct = is_tau_formula_sat<node_t>(fm,
+						start, false, warm_up);
+					ltl_fixpoint_route_param = false;
+					auto fixpoints = is_tau_formula_sat<node_t>(fm,
+						start, false, warm_up);
+					REQUIRE(direct.has_value());
+					REQUIRE(fixpoints.has_value());
+					CHECK(direct.value() == fixpoints.value());
+				}
+		}
+	}
+}
+
 TEST_SUITE("fixpoint route: left to the LTL pipeline") {
 
 	TEST_CASE("a free variable") {
@@ -217,11 +330,11 @@ TEST_SUITE("fixpoint route: left to the LTL pipeline") {
 		CHECK(v.value() == fixpoint_verdict::not_taken);
 	}
 
-	TEST_CASE("a later start") {
-		auto v = fixpoint_route_realizable<node_t>(
-			prepared("always sometimes o1[t]:sbf = 1."), 1);
-		REQUIRE(v.has_value());
-		CHECK(v.value() == fixpoint_verdict::not_taken);
+	TEST_CASE("a step before the start") {
+		CHECK(verdict("(always sometimes o1[t]:sbf = 1) && o1[1] = 0.", 2)
+			== fixpoint_verdict::not_taken);
+		CHECK(verdict("always (o1[t]:sbf = 1 <-> (once i1[t]:sbf = 1)).",
+			2) == fixpoint_verdict::not_taken);
 	}
 
 	TEST_CASE("an until under an always under a sometimes") {
@@ -264,6 +377,64 @@ TEST_SUITE("fixpoint route: strategies") {
 			"(o1[t]:sbf = 0) until (o1[t] = 1).")));
 		CHECK(!fixpoint_route_plays<node_t>(prepared(
 			"sometimes always ((o1[t]:sbf = 0) until (o1[t] = 1)).")));
+	}
+}
+
+TEST_SUITE("fixpoint route: values of the constants") {
+
+	// The condition on the constants of @p spec that the route gives.
+	tref constants_of_spec(const char* spec, bool exact = false) {
+		auto v = fixpoint_route_constants<node_t>(prepared(spec), exact);
+		REQUIRE(v.has_value());
+		REQUIRE_MESSAGE(v.value().has_value(), spec);
+		return *v.value();
+	}
+
+	// Whether @p condition holds with the only constant it reads at @p value.
+	bool holds_at(tref condition, tref value) {
+		subtree_map<node_t, tref> values;
+		for (tref c : constants_of<node_t>(condition))
+			values.emplace(c, value);
+		REQUIRE(values.size() == 1);
+		auto n = normalize_non_temp<node_t>(
+			rewriter::replace<node_t>(condition, values));
+		REQUIRE(n.has_value());
+		const auto& t = tau::get(n.value());
+		REQUIRE((t.equals_T() || t.equals_F()));
+		return t.equals_T();
+	}
+
+	TEST_CASE("one value for the whole run") {
+		const size_t sbf = get_ba_type_id<node_t>(sbf_type<node_t>());
+		for (bool exact : { false, true }) {
+			tref c = constants_of_spec("(always o1[t]:sbf = <:c>)"
+				" && (always sometimes o1[t] = 1).", exact);
+			CHECK(holds_at(c, tau::_1(sbf)));
+			CHECK(!holds_at(c, tau::_0(sbf)));
+		}
+	}
+
+	TEST_CASE("no value wins") {
+		CHECK(tau::get(constants_of_spec("(always o1[t]:sbf = <:c>)"
+			" && (sometimes o1[t] = 0) && (sometimes o1[t] = 1)."))
+			.equals_F());
+	}
+
+	TEST_CASE("parts with a constant each") {
+		const bool saved = ltl_compositional_param;
+		ltl_compositional_param = true;
+		tref c = constants_of_spec("(always o1[t]:sbf = <:c>)"
+			" && (always sometimes o1[t] = 1) && (always o2[t]:sbf = <:d>)"
+			" && (sometimes o2[t] = 0).");
+		ltl_compositional_param = saved;
+		CHECK(constants_of<node_t>(c).size() == 2);
+	}
+
+	TEST_CASE("the pipeline answers what the route does not take") {
+		auto v = fixpoint_route_constants<node_t>(prepared("(sometimes"
+			" always ((o1[t]:sbf = 0) until (o1[t] = <:c>)))."), false);
+		REQUIRE(v.has_value());
+		CHECK(!v.value().has_value());
 	}
 }
 

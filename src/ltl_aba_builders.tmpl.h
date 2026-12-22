@@ -1717,6 +1717,13 @@ static result<tref> game_constants_condition(tref fm, bool exact,
 	bool_carrier_scope<node> carrier(fm);
 	if (ltl_past_over_future_rewrite)
 		fm = rewrite_past_over_future<node>(fm, true);
+	// The game of the verdict, where the direct fixpoint route decides it:
+	// exact, and read without ltlsynt.
+	{
+		TAU_TRY(auto direct, fixpoint_route_constants<node>(
+			flatten_always_conjuncts<node>(fm), exact));
+		if (direct) return r.with_value(*direct);
+	}
 	// A past tester over a future operand that reads an input, given to
 	// the system, must predict the inputs: its game is won only for some
 	// of the values the exact game is won for, and its loss proves
@@ -1923,21 +1930,7 @@ static result<tref> game_constants_condition(tref fm, bool exact,
 			"from its class codes or rigid regions: " << LOG_FM(cond);
 		return r.with_value(cond);
 	}
-	// won over BDD codes that read no constant: the game is won for every
-	// value of the constants
-	const auto* st = dynamic_cast<formula_strategy<node>*>(won.get());
-	if (!st) return r.with_value(exact ? nullptr : tau::_T());
-	// won on regions that keep their quantifiers and give moves, which
-	// they do only over atoms that read no constant: won for every value
-	if (dynamic_cast<const closed_formula_strategy<node>*>(st))
-		return r.with_value(tau::_T());
-	if (!st->won_init) return r.with_value(nullptr);
-	data_quantifier<node> dq;
-	tref q = dq.before_start(st->won_init->get());
-	tref condition = q ? dq.eliminate(q) : nullptr;
-	r.append(std::move(dq.rep));
-	if (condition) LOG_DEBUG << "The values of the constants the game is "
-		"won for: " << LOG_FM(condition);
+	TAU_TRY(tref condition, won_game_condition<node>(won.get(), exact));
 	return r.with_value(condition);
 }
 

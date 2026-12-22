@@ -5832,6 +5832,34 @@ static result<data_game_verdict> solve_data_game(const std::string& skeleton,
 	return verdict;
 }
 
+// The values of the uninterpreted constants a game with the strategy @p won
+// is won for, of a game solve_data_game_once gave no condition with. nullptr
+// when the strategy does not say; with @p exact, also where it says only that
+// every value wins the game it was read from.
+template <NodeType node>
+static result<tref> won_game_condition(data_game_strategy<node>* won,
+	bool exact)
+{
+	using tau = tree<node>;
+	result<tref> r;
+	// won over BDD codes that read no constant: the game is won for every
+	// value of the constants
+	const auto* st = dynamic_cast<formula_strategy<node>*>(won);
+	if (!st) return r.with_value(exact ? nullptr : tau::_T());
+	// won on regions that keep their quantifiers and give moves, which
+	// they do only over atoms that read no constant: won for every value
+	if (dynamic_cast<const closed_formula_strategy<node>*>(st))
+		return r.with_value(tau::_T());
+	if (!st->won_init) return r.with_value(nullptr);
+	data_quantifier<node> dq;
+	tref q = dq.before_start(st->won_init->get());
+	tref condition = q ? dq.eliminate(q) : nullptr;
+	r.append(std::move(dq.rep));
+	if (condition) LOG_DEBUG << "The values of the constants the game is "
+		"won for: " << LOG_FM(condition);
+	return r.with_value(condition);
+}
+
 } // namespace idni::tau_lang
 
 #endif // __IDNI__TAU__LTL_ABA_DATA_GAME_TMPL_H__
