@@ -89,6 +89,17 @@ trefs call_arguments(tref n);
 template <NodeType node>
 tref applied_variable(tref n);
 
+/// The variables applied as functions in @p n and not bound in it, one for
+/// each application. Bindings are read by name, types are not looked at, so
+/// this can be asked before the types are known.
+template <NodeType node>
+trefs free_functions(tref n);
+
+/// The error for a function @p v whose algebra neither the formula nor an
+/// annotation says.
+template <NodeType node>
+std::string unknown_algebra(tref v);
+
 /// Does @p n hold an application?
 template <NodeType node>
 bool has_application(tref n);

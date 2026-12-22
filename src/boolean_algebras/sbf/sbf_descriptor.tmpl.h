@@ -8,7 +8,10 @@
 #ifndef __IDNI__TAU__BOOLEAN_ALGEBRAS__SBF__SBF_DESCRIPTOR_TMPL_H__
 #define __IDNI__TAU__BOOLEAN_ALGEBRAS__SBF__SBF_DESCRIPTOR_TMPL_H__
 
+#include <map>
+#include <optional>
 #include <set>
+#include <string>
 
 #include "boolean_algebras/sbf/parser/sbf_parser.generated.h"
 #include "boolean_algebras/ba_descriptor_named.h"
@@ -104,19 +107,60 @@ struct ba_descriptor<sbf_ba, node<PackBAs...>>
 		return bf_constant(value ? sbf_one() : sbf_zero());
 	}
 
+	/// The value of the bf or ba_constant @p c; none when it is no sbf constant.
+	static std::optional<sbf_ba> value_of_constant(tref c) {
+		const auto& t = tau::get(c);
+		const auto& x = t.is(tau::bf) && t.has_child() ? t[0] : t;
+		if (!x.is_ba_constant()) return std::nullopt;
+		const auto v = x.get_ba_constant();
+		const sbf_ba* f = std::get_if<sbf_ba>(&v);
+		return f ? std::optional<sbf_ba>(*f) : std::nullopt;
+	}
+
+	/// The sbf that is the letter @p name.
+	static sbf_ba letter_value(const std::string& name) {
+		sbf_one(); // sets the engine up
+		return bdd_handle<Bool>::bit(true, lit_var(var_dict(name)));
+	}
+
 	/// The sbf constant @p c with its letters x1 .. xk replaced by 0 or 1 as
 	/// @p bits say: the value of the function `c` at a point of {0, 1}^k.
 	static tref constant_at_letters(tref c, const std::vector<bool>& bits) {
-		const auto& t = tau::get(c);
-		const auto& x = t.is(tau::bf) && t.has_child() ? t[0] : t;
-		if (!x.is_ba_constant()) return c;
-		const auto v = x.get_ba_constant();
-		const sbf_ba* f = std::get_if<sbf_ba>(&v);
+		const auto f = value_of_constant(c);
 		if (!f) return c;
 		std::map<int_t, sbf_ba> letters;
 		for (size_t i = 0; i < bits.size(); ++i)
 			letters.emplace(var_dict("x" + std::to_string(i + 1)),
 				bits[i] ? sbf_one() : sbf_zero());
+		return bf_constant((*f)->compose(letters));
+	}
+
+	/// The names of the letters the sbf constant @p c depends on.
+	static std::set<std::string> constant_letters(tref c) {
+		std::set<std::string> names;
+		const auto f = value_of_constant(c);
+		if (!f) return names;
+		for (int_t v : (*f)->get_vars()) {
+			if (auto n = var_dict(v); n.has_value()) names.insert(n.value());
+			else note_pending_failure(std::move(n));
+		}
+		return names;
+	}
+
+	/// The sbf constant that is the letter @p name.
+	static tref letter_constant(const std::string& name) {
+		return bf_constant(letter_value(name));
+	}
+
+	/// The sbf constant @p c with the letters renamed as @p to says.
+	static tref constant_with_letters(tref c,
+		const std::map<std::string, std::string>& to)
+	{
+		const auto f = value_of_constant(c);
+		if (!f) return c;
+		std::map<int_t, sbf_ba> letters;
+		for (const auto& [from, name] : to)
+			letters.emplace(var_dict(from), letter_value(name));
 		return bf_constant((*f)->compose(letters));
 	}
 

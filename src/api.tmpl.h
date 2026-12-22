@@ -4025,7 +4025,7 @@ result<subtree_map<node, tref>> api<node>::solve(
 			is_logical_or_functional_quant<node>) != nullptr;
 		// The functions asked for are solved for as their coefficients.
 		TAU_TRY(auto asked, second_order::open_functions<node>(a));
-		if (!asked.functions.empty() && mode != solver_mode::general)
+		if (!asked.empty() && mode != solver_mode::general)
 			return r.with_error(code::unsupported_operation, "solve takes "
 				"--min and --max only without functions");
 		a = asked.formula;
@@ -4081,7 +4081,7 @@ result<subtree_map<node, tref>> api<node>::solve(
 				return out.with_error(code::internal_error,
 					messages::solution_failed_its_check);
 		}
-		if (r.has_value() && !asked.functions.empty()) {
+		if (r.has_value() && !asked.empty()) {
 			auto values = r.value();
 			second_order::close_functions<node>(asked, values);
 			// The values of the functions are put together here and not by

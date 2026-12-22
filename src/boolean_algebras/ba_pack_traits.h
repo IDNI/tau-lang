@@ -1074,6 +1074,51 @@ tref pack_constant_at_letters(size_t ba_type, tref c,
 }
 
 /**
+ * @brief The names of the letters that the constant @p c of @p ba_type depends
+ * on, or no value when the values of the type have no letters.
+ */
+template <typename Node>
+std::optional<std::set<std::string>> pack_constant_letters(size_t ba_type,
+	tref c)
+{
+	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<std::set<std::string>> {
+			if constexpr (requires {
+				ba_descriptor<BA, Node>::constant_letters(c); })
+				return ba_descriptor<BA, Node>::constant_letters(c);
+			return std::nullopt;
+		});
+}
+
+/// The constant of @p ba_type that is the letter @p name; nullptr when the
+/// values of the type have no letters.
+template <typename Node>
+tref pack_letter_constant(size_t ba_type, const std::string& name) {
+	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<tref> {
+			if constexpr (requires {
+				ba_descriptor<BA, Node>::letter_constant(name); })
+				return ba_descriptor<BA, Node>::letter_constant(name);
+			return std::nullopt;
+		}).value_or(nullptr);
+}
+
+/// The constant @p c of @p ba_type with its letters renamed as @p to says;
+/// @p c itself when the values of the type have no letters.
+template <typename Node>
+tref pack_constant_with_letters(size_t ba_type, tref c,
+	const std::map<std::string, std::string>& to)
+{
+	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<tref> {
+			if constexpr (requires {
+				ba_descriptor<BA, Node>::constant_with_letters(c, to); })
+				return ba_descriptor<BA, Node>::constant_with_letters(c, to);
+			return std::nullopt;
+		}).value_or(c);
+}
+
+/**
  * @brief `true` when the values of @p ba_type form a dense linear order
  * without endpoints, read by = and the order comparisons.
  */

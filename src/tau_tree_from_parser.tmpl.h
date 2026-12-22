@@ -1042,6 +1042,18 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 					"type inference produced no tree");
 				return r;
 			}
+			// a function that solve is asked for is bound by nothing, so
+			// the inference has left its algebra open
+			if (tref call = tau::get(transformed).find_top([](tref n) {
+				if (!second_order::is_application<node>(n)) return false;
+				tref f = second_order::applied_variable<node>(n);
+				return f && tau::get(f).get_ba_type()
+					== untyped_type_id<node>(); }))
+			{
+				r.error(code::type_error, second_order::unknown_algebra<node>(
+					second_order::applied_variable<node>(call)));
+				return r;
+			}
 			if (options.context) {
 				TAU_TRY_VOID(
 					options.context->update_types(inferred.second));

@@ -9,6 +9,8 @@
 #define __IDNI__TAU__SECOND_ORDER__SO_TAU_TMPL_H__
 #include "so_tau.h"
 
+#include <bit>
+
 // The solver for closed sentences over a finite algebra calls CaDiCaL, which
 // is part of the cvc5 library: there where a pack links it, and where a
 // shared library shows its symbols without exporting them by name.
@@ -507,6 +509,144 @@ inline constexpr const char* letters_message = "a variable of type sbf is "
 	"arguments: f:sbf[n] for values 0 and 1 at the arguments 0 and 1, "
 	"f:bf[n]<sbf> for any values";
 
+/// @p n, a formula to solve, about the parts of its unknowns of type sbf, when
+/// an applied variable of that type is among them; the parts go to @p splits.
+template <NodeType node>
+result<tref> open_letters(tref n, size_t& names,
+	std::vector<typename asked_functions<node>::split>& splits)
+{
+	using tau = tree<node>;
+	result<tref> r;
+	const trefs fv = get_free_vars<node>(n);
+	tref call = tau::get(n).find_top([&fv](tref x) {
+		if (!is_application<node>(x)
+			|| tau::get(x)[0].get_string() != apply_letters) return false;
+		tref h = applied_variable<node>(x);
+		return h && std::ranges::any_of(fv, [h](tref v) {
+			return tau::subtree_equals(h, v); });
+	});
+	if (!call) return r.with_value(n);
+	const size_t type = tau::get(applied_variable<node>(call)).get_ba_type();
+	n = names_apart<node>(tau::trim_right_sibling(n), names);
+	translation<node> tr(type, names);
+	tr.read_heads(n);
+	const fid phi = tr.formula(n);
+	std::vector<vid> asked;
+	trefs vs;
+	for (tref v : fv) if (tau::get(v).is(tau::variable)
+		&& tau::get(v).get_ba_type() == type)
+	{
+		vs.push_back(tau::trim_right_sibling(v));
+		asked.push_back(tr.id_of(v));
+	}
+	letter_spread s(tr.g);
+	const auto parts = s.run(phi, asked);
+	if (!parts) {
+		r.error(code::unsupported_operation, letters_message);
+		return r;
+	}
+	for (size_t i = 0; i < vs.size(); ++i) {
+		const auto h = tr.heads.find(vs[i]);
+		const bool function = h != tr.heads.end();
+		const bool letters = function && h->second.apply == apply_letters;
+		const std::vector<vid> ps = s.parts_for(asked[i]);
+		if (!letters && ps.size() == 1) continue; // it is solved for as it is
+		trefs ts;
+		for (vid p : ps) ts.push_back(tr.variable(p));
+		splits.push_back({ vs[i], letters, function,
+			function ? h->second.arity : 0, std::move(ts) });
+	}
+	return r.with_value(tr.back(*parts));
+}
+
+/// Renames the letters x1, x2, ... in the constants of @p solution that the
+/// solver made, where they would read as the arguments of a function.
+template <NodeType node>
+void letters_apart(const asked_functions<node>& asked,
+	subtree_map<node, tref>& solution)
+{
+	using tau = tree<node>;
+	std::map<size_t, unsigned> reach; // by type, the most arguments
+	auto reaches = [&reach](tref f, unsigned k) {
+		auto& m = reach[tau::get(f).get_ba_type()];
+		m = std::max(m, k);
+	};
+	for (const auto& f : asked.functions) reaches(f.f,
+		static_cast<unsigned>(std::bit_width(f.coefficients.size()) - 1));
+	for (const auto& s : asked.splits) reaches(s.v, s.arity
+		+ static_cast<unsigned>(std::bit_width(s.parts.size()) - 1));
+	for (const auto& [type, k] : reach) {
+		if (!pack_constant_letters<node>(type, tau::_0(type))) continue;
+		auto letters_of = [type](tref n, std::set<std::string>& out) {
+			for (tref c : tau::get(n).select_all(is<node, tau::ba_constant>))
+				if (tau::get(c).get_ba_type() == type)
+					if (auto l = pack_constant_letters<node>(type, c); l)
+						out.insert(l->begin(), l->end());
+		};
+		std::set<std::string> named, all;
+		letters_of(asked.formula, named);
+		letters_of(asked.written, all);
+		for (const auto& [_, value] : solution) letters_of(value, all);
+		all.insert(named.begin(), named.end());
+		std::map<std::string, std::string> to;
+		size_t fresh = 0;
+		for (unsigned i = 1; i <= k; ++i) {
+			const std::string x = "x" + std::to_string(i);
+			if (!all.contains(x) || named.contains(x)) continue;
+			std::string y;
+			do y = "y" + std::to_string(++fresh); while (all.contains(y));
+			to.emplace(x, y);
+		}
+		if (to.empty()) continue;
+		for (auto& [_, value] : solution)
+			if (find_ba_type<node>(value) == type)
+				value = pack_constant_with_letters<node>(type, value, to);
+	}
+}
+
+/// U_a cs[a] X^a over the letters X = x1, x2, ..., bit i of a the (i+1)-th.
+template <NodeType node>
+tref join_by_letters(size_t type, const trefs& cs) {
+	tree_constants<node> C(type);
+	std::vector<cid> v;
+	for (tref c : cs) v.push_back(C.add(c));
+	for (size_t i = 1; v.size() > 1; ++i) {
+		const cid x = C.add(pack_letter_constant<node>(type,
+			"x" + std::to_string(i))), nx = C.complement(x);
+		std::vector<cid> w;
+		for (size_t a = 0; a < v.size(); a += 2) w.push_back(v[a] == v[a + 1]
+			? v[a] : C.join(C.meet(nx, v[a]), C.meet(x, v[a + 1])));
+		v = std::move(w);
+	}
+	return C.table[v[0]];
+}
+
+/// The function with the minterm coefficients @p cs as a term over those of
+/// x1, x2, ... that it depends on.
+template <NodeType node>
+tref function_value(size_t type, const trefs& cs) {
+	using tau = tree<node>;
+	size_t letters = 0;
+	for (size_t i = 0; (size_t(1) << i) < cs.size(); ++i)
+		for (size_t a = 0; a < cs.size(); ++a)
+			if (!tau::subtree_equals(cs[a], cs[a ^ (size_t(1) << i)]))
+				letters |= size_t(1) << i;
+	if (!letters) return cs[0];
+	tref value = tau::_0(type);
+	for (size_t a = 0; a < cs.size(); ++a) {
+		if (a & ~letters) continue;
+		tref c = cs[a];
+		for (size_t i = 0; (size_t(1) << i) < cs.size(); ++i) {
+			if (!((letters >> i) & 1)) continue;
+			tref x = tau::get(tau::bf, tau::build_variable(
+				"x" + std::to_string(i + 1), type));
+			c = tau::build_bf_and(c, (a >> i) & 1 ? x : tau::build_bf_neg(x));
+		}
+		value = tau::build_bf_or(value, c);
+	}
+	return value;
+}
+
 /// The work units one sentence may take (so_cegar.h).
 inline constexpr uint64_t decision_budget = 20000000;
 
@@ -666,16 +806,13 @@ result<asked_functions<node>> open_functions(tref phi) {
 	using tau = tree<node>;
 	result<asked_functions<node>> r;
 	if (has_application<node>(phi)) phi = detail::apply_constants<node>(phi);
-	asked_functions<node> out{ phi, phi, {} };
+	asked_functions<node> out{ phi, phi, {}, {} };
 	size_t names = detail::last_name<node>(phi);
-	for (tref v : trefs(get_free_vars<node>(phi))) {
+	TAU_TRY(out.formula, detail::open_letters<node>(phi, names, out.splits));
+	for (tref v : trefs(get_free_vars<node>(out.formula))) {
 		tref a = detail::application_of<node>(out.formula, v);
 		if (!a) continue;
 		const size_t k = call_arguments<node>(a).size() - 1;
-		if (tau::get(a)[0].get_string() == apply_letters) {
-			r.error(code::unsupported_operation, detail::letters_message);
-			return r;
-		}
 		typename asked_functions<node>::one f{ v,
 			tau::get(a)[0].get_string() == apply_sbf, {} };
 		for (size_t i = 0; i < (size_t(1) << k); ++i)
@@ -696,45 +833,53 @@ void close_functions(const asked_functions<node>& asked,
 	subtree_map<node, tref>& solution)
 {
 	using tau = tree<node>;
+	detail::letters_apart<node>(asked, solution);
 	// the solver gives its values to terms, and a term around a variable can
 	// be built in more than one way: compare the variables
-	auto key_of = [&solution](tref v) {
-		return std::ranges::find_if(solution, [v](const auto& kv) {
+	auto take = [&solution](tref v) -> tref {
+		auto it = std::ranges::find_if(solution, [v](const auto& kv) {
 			tref k = kv.first;
 			if (tau::get(k).is(tau::bf)) k = tau::trim(k);
 			return tau::subtree_equals(k, v); });
+		if (it == solution.end()) return tau::_0(tau::get(v).get_ba_type());
+		tref value = tau::trim_right_sibling(it->second);
+		solution.erase(it);
+		return value;
 	};
+	subtree_map<node, trefs> coefficients;
 	for (const auto& f : asked.functions) {
-		const size_t type = tau::get(f.f).get_ba_type();
 		trefs cs;
-		for (tref v : f.coefficients) {
-			cs.push_back(tau::_0(type));
-			if (auto it = key_of(v); it != solution.end()) {
-				cs.back() = tau::trim_right_sibling(it->second);
-				solution.erase(it);
-			}
-		}
-		// the arguments the value depends on; the others are not written
-		size_t letters = 0;
-		for (size_t i = 0; (size_t(1) << i) < cs.size(); ++i)
-			for (size_t a = 0; a < cs.size(); ++a)
-				if (!tau::subtree_equals(cs[a], cs[a ^ (size_t(1) << i)]))
-					letters |= size_t(1) << i;
-		tref value = letters ? tau::_0(type) : cs[0];
-		if (letters) for (size_t a = 0; a < cs.size(); ++a) {
-			if (a & ~letters) continue;
-			tref c = cs[a];
-			for (size_t i = 0; (size_t(1) << i) < cs.size(); ++i) {
-				if (!((letters >> i) & 1)) continue;
-				tref x = tau::get(tau::bf, tau::build_variable(
-					"x" + std::to_string(i + 1), type));
-				c = tau::build_bf_and(c,
-					(a >> i) & 1 ? x : tau::build_bf_neg(x));
-			}
-			value = tau::build_bf_or(value, c);
-		}
-		solution.insert_or_assign(tau::get(tau::bf, f.f), value);
+		for (tref c : f.coefficients) cs.push_back(take(c));
+		coefficients.emplace(f.f, std::move(cs));
 	}
+	auto give = [&solution](tref v, tref value) {
+		solution.insert_or_assign(tau::get(tau::bf, v), value); };
+	for (const auto& s : asked.splits) {
+		const size_t type = tau::get(s.v).get_ba_type();
+		std::vector<trefs> parts;
+		for (tref p : s.parts) {
+			if (!s.function) { parts.push_back({ take(p) }); continue; }
+			// a part that the formula does not apply may be any function
+			auto it = coefficients.find(p);
+			parts.push_back(it != coefficients.end() ? std::move(it->second)
+				: trefs(size_t(1) << s.arity, tau::_0(type)));
+			if (it != coefficients.end()) coefficients.erase(it);
+		}
+		trefs cs;
+		if (s.letters) {
+			for (const auto& p : parts) cs.insert(cs.end(), p.begin(), p.end());
+			give(s.v, detail::join_by_letters<node>(type, cs));
+			continue;
+		}
+		for (size_t b = 0; b < parts[0].size(); ++b) {
+			trefs at;
+			for (const auto& p : parts) at.push_back(p[b]);
+			cs.push_back(detail::join_by_letters<node>(type, at));
+		}
+		give(s.v, s.function ? detail::function_value<node>(type, cs) : cs[0]);
+	}
+	for (const auto& [f, cs] : coefficients)
+		give(f, detail::function_value<node>(tau::get(f).get_ba_type(), cs));
 }
 
 template <NodeType node>
@@ -744,18 +889,24 @@ tref put_functions(const asked_functions<node>& asked,
 	using tau = tree<node>;
 	size_t names = detail::last_name<node>(asked.written);
 	tref n = detail::names_apart<node>(asked.written, names);
-	for (const auto& f : asked.functions) {
-		auto it = solution.find(tau::get(tau::bf, f.f));
-		if (it == solution.end()) continue;
-		const size_t type = tau::get(f.f).get_ba_type();
+	for (tref f : trefs(get_free_vars<node>(asked.written))) {
+		tref a = detail::application_of<node>(asked.written, f);
+		auto it = solution.find(tau::get(tau::bf, f));
+		if (!a || it == solution.end()) continue;
+		const size_t type = tau::get(f).get_ba_type();
+		const bool letters = tau::get(a)[0].get_string() == apply_letters;
 		tref value = it->second;
 		auto write = [&](tref y) -> tref {
 			const auto& b = tau::get(y);
 			if (!b.is(tau::bf) || !b.child_is(tau::bf_ref)
 				|| !is_application<node>(b[0].first())) return y;
 			tref h = applied_variable<node>(b[0].first());
-			if (!h || !tau::subtree_equals(h, f.f)) return y;
-			const trefs args = call_arguments<node>(b[0].first());
+			if (!h || !tau::subtree_equals(h, f)) return y;
+			trefs args = call_arguments<node>(b[0].first());
+			if (letters) { // the constant in place of the variable
+				args[0] = value;
+				return build_application<node>(apply_letters, args, type);
+			}
 			subtree_map<node, tref> at;
 			for (size_t i = 1; i < args.size(); ++i)
 				at.emplace(tau::get(tau::bf, tau::build_variable(
@@ -765,7 +916,7 @@ tref put_functions(const asked_functions<node>& asked,
 		};
 		n = post_order<node>(n).apply_unique(write);
 	}
-	return n;
+	return detail::apply_constants<node>(n);
 }
 
 } // namespace idni::tau_lang::second_order

@@ -620,6 +620,90 @@ TEST_SUITE("second order") {
 		CHECK(split * 20 > 600 * rounds());
 		CHECK(truths * 10 > kept + split);
 	}
+	TEST_CASE("an sbf below an element to solve for keeps its letters") {
+		// all h h(0) != a with h of type sbf: h(0) never has the letter x1, so
+		// a = x1 is a solution, and there is none for an h with any values
+		for (bool may_keep : { false, true }) {
+			mask_constants c(2, false, true);
+			c.letters = 1;
+			ir g(c);
+			const vid h = g.new_fn("h", 1), a = g.new_var("a");
+			g.vars[h].letters = true;
+			const fid phi = g.all({ h },
+				g.ne0(g.xr(g.app(h, { g.zero() }), g.var(a))));
+			letter_spread s(g);
+			s.may_keep = may_keep;
+			const auto out = s.run(phi, { a });
+			REQUIRE(out);
+			CHECK(s.split == 1);
+			CHECK(s.parts_for(a).size() == 2);
+			oracle o(g, c.w >> s.split);
+			o.env.resize(g.vars.size());
+			CHECK(o.eval(g.ex(s.parts_for(a), *out)));
+		}
+	}
+	TEST_CASE("an sbf to solve for, split by its letters") {
+		// f of type sbf, an element and at times a second function are free:
+		// the formula has a solution exactly when the one about their parts
+		// has, in the subalgebra without the letters
+		size_t kept = 0, split = 0, truths = 0;
+		for (size_t i = 0; i < 600 * rounds(); ++i) {
+			mask_constants c(2, false, true);
+			c.letters = 1;
+			ir g(c);
+			generator r(g, 0, 77 + static_cast<uint32_t>(i) * 7919u);
+			const vid f = g.new_fn("f", 1), h = g.new_fn("h", 1);
+			g.vars[f].letters = true;
+			g.vars[h].letters = r.chance(30);
+			std::vector<vid> xs{ r.element(), r.element() };
+			std::vector<vid> asked{ f };
+			if (r.chance(50)) asked.push_back(xs[0]);
+			std::vector<vid> bound{ xs[1] };
+			if (asked.size() == 1) bound.push_back(xs[0]);
+			(r.chance(50) ? asked : bound).push_back(h);
+			std::vector<fid> atoms;
+			for (int k = r.roll(1, 2); k > 0; --k) {
+				const tid t = r.term(xs, { f, h }, 2);
+				atoms.push_back(r.chance(65) ? g.eq0(t) : g.ne0(t));
+			}
+			fid phi = r.chance(75) ? g.conj(atoms) : g.disj(atoms);
+			for (vid v : bound)
+				phi = r.chance(60) ? g.all({ v }, phi) : g.ex({ v }, phi);
+			const fid closed = g.ex(asked, phi);
+			oracle before(g, 2, 3000000);
+			before.with_letters = &c;
+			before.env.resize(g.vars.size());
+			const bool t0 = before.eval(closed);
+			letter_spread s(g);
+			s.may_keep = r.chance(50);
+			auto out = s.run(phi, asked);
+			REQUIRE(out);
+			std::vector<vid> parts;
+			for (vid v : asked) for (vid p : s.parts_for(v)) parts.push_back(p);
+			CHECK((s.split || parts == asked));
+			const fid about = g.ex(parts, *out);
+			// nothing but the parts is left free
+			CHECK(g.fv(about).empty());
+			const unsigned w = c.w >> s.split;
+			oracle after(g, w, 3000000);
+			after.env.resize(g.vars.size());
+			const bool t1 = after.eval(about);
+			if (before.gave_up || after.gave_up) continue;
+			// a kept formula is read in all of B, which only an atomless
+			// algebra allows for more than one atom
+			if (!s.split && atoms.size() > 1) continue;
+			INFO("case ", i, ", split by ", s.split, ": ", g.str(closed));
+			REQUIRE(t0 == t1);
+			++(s.split ? split : kept);
+			truths += t0;
+		}
+		std::cout << "letters to solve for: kept " << kept << ", split " << split
+			<< ", true " << truths << "\n";
+		CHECK(kept * 20 > 600 * rounds());
+		CHECK(split * 5 > 600 * rounds());
+		CHECK(truths * 10 > kept + split);
+		CHECK(truths * 10 < (kept + split) * 9);
+	}
 	TEST_CASE("closed terms that are not read may be 0 or not") {
 		// a leaf without variables is no constant: that it is not identically
 		// 0 does not say that it is not 0

@@ -42,12 +42,23 @@ result<tref> eliminate_functions(tref phi);
 
 /// The free functions of a formula to solve, written over their minterm
 /// coefficients: `formula` has the coefficients as free variables.
+///
+/// Where an applied variable of type sbf is among them, the unknowns of type
+/// sbf are split by the letters x1 .. xk first (so_letters.h), and `formula` is
+/// about their parts. An sbf with k arguments is a function of them whose
+/// coefficients have none of these letters.
 template <NodeType node>
 struct asked_functions {
 	struct one { tref f; bool bits; trefs coefficients; };
+	/// The unknown v is U_a parts[a] X^a over the letters X, by coefficients
+	/// for a function; with `letters`, v is a variable of type sbf that is
+	/// applied and its parts are functions of the first `arity` letters.
+	struct split { tref v; bool letters, function; unsigned arity; trefs parts; };
 	tref written; ///< the formula with its functions
 	tref formula;
 	std::vector<one> functions;
+	std::vector<split> splits;
+	bool empty() const { return functions.empty() && splits.empty(); }
 };
 
 /// Takes the free functions out of @p phi. An error when one has too many
@@ -57,8 +68,12 @@ result<asked_functions<node>> open_functions(tref phi);
 
 /// Puts into @p solution, for each function of @p asked, its value in place
 /// of its coefficients: in minterm normal form over those of x1, x2, ... that
-/// it depends on. A coefficient the solution leaves out may have any value and
-/// is 0.
+/// it depends on, or as the constant it is for a variable of type sbf. A
+/// coefficient the solution leaves out may have any value and is 0.
+///
+/// The solver names the letters it needs x1, x2, ... as well. A solution stays
+/// one when letters that the formula does not name are renamed everywhere, so
+/// those that would read as arguments get other names.
 template <NodeType node>
 void close_functions(const asked_functions<node>& asked,
 	subtree_map<node, tref>& solution);
