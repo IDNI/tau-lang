@@ -11,9 +11,9 @@
  *
  *   (1) every universal variable before that place is one of its arguments,
  *       for one order of the variables inside each block, and
- *   (2) two applications of one function that can meet (no position holds 0
- *       in one and 1 in the other) hold every universal variable they share
- *       at a common position.
+ *   (2) two applications of one function that can meet, for some values of
+ *       the bound variables of each, hold every universal variable they
+ *       share at a common position.
  *
  * With t^s (y_t + y_s) = 0 joined to the equation for two applications that
  * can meet, the result is equivalent to the block in every Boolean algebra.
@@ -23,7 +23,8 @@
  *
  * OPENING. Where (1) or (2) fails, one application is opened on one variable,
  * f(t(v)) = v f(t(1)) | v' f(t(0)), which leaves the other applications of v
- * as they are. The plan of openings is made on the argument tuples alone,
+ * as they are: h(u1, .., ur) beside e1(u1), .., er(ur) takes 2 (r - 1) new
+ * applications, while opening whole variables takes more than 2^r. The plan of openings is made on the argument tuples alone,
  * before any term is touched, so its size is known in advance. All of it is
  * carried out before the first value is named: the equations between values
  * are those between the applications left at the end, and a value named while
@@ -32,6 +33,9 @@
 
 #ifndef __IDNI__TAU__SECOND_ORDER__SO_PREFIX_H__
 #define __IDNI__TAU__SECOND_ORDER__SO_PREFIX_H__
+
+#include <functional>
+#include <tuple>
 
 #include "so_ops.h"
 
@@ -182,12 +186,26 @@ private:
 	}
 };
 
-/// The plan of openings for one block, on the argument tuples.
+/**
+ * @brief The plan of openings for one block, on the argument tuples alone.
+ *
+ * A state is the set of applications left (its leaves) and what was opened on
+ * which variable; an application met again is the one already opened. After
+ * every opening the FREE ones follow: a leaf both of whose halves exist gains
+ * nothing by staying. The cost of a plan is the number of applications it
+ * creates, then the number left to be named.
+ */
 struct prefix_planner {
-	using state = std::set<tid>;             // the applications present
+	struct state { std::set<tid> leaves; std::map<tid, vid> opened{}; };
 	struct move { tid x; vid v; bool operator<(const move& o) const {
 		return std::pair(x, v) < std::pair(o.x, o.v); } };
-	struct plan { std::vector<move> moves; state end; size_t created = 0; };
+	struct plan {
+		state end;
+		size_t created = 0;
+		std::pair<size_t, size_t> cost() const {
+			return { created, end.leaves.size() }; }
+	};
+	using conflict = std::set<move>; ///< the openings that act on it directly
 
 	prefix_planner(ir& g, const std::vector<prefix_block>& blocks) : g(g),
 		blocks(blocks)
@@ -198,20 +216,61 @@ struct prefix_planner {
 	ir& g;
 	const std::vector<prefix_block>& blocks;
 	std::map<vid, size_t> block_of;
-	size_t max_apps = 256;
+	size_t max_apps = 256;       ///< the most applications a plan may leave
+	/// States of each search for a better plan. On 250 random blocks 200 of
+	/// them created 1258 applications in all, a full search 1256, none 1259.
+	size_t search_budget = 200;
+	/// Pairs of applications compared, over all plans tried. When they are
+	/// spent the best plan so far stands; whole variables, tried first, do
+	/// not count, so there always is one unless it is too large.
+	size_t work = 200000;
 	/// For the tests: take openings by this number, not the cheapest plan.
 	/// Every plan that ends without a conflict is right.
 	std::optional<uint32_t> any{};
 
-	/// The cheapest plan of those tried, or nullopt when every one leaves
-	/// more applications than allowed.
-	std::optional<plan> best(const state& s) {
-		if (any) return run(s, 3);
+	/// The cheapest plan found, or nullopt when every one leaves more
+	/// applications than allowed. Simple policies first, then a search that
+	/// starts from the best of them: on the variables a conflict names, which
+	/// is quick, and then on all variables, which is exact when it ends
+	/// within its budget.
+	std::optional<plan> best(const std::set<tid>& apps) {
+		state s0{ apps };
+		plan p0{ s0 };
+		free_moves(p0.end);
+		if (any) return finish(p0, [&](const plan&, const std::vector<option>& os) {
+			*any = *any * 1103515245u + 12345u;
+			return static_cast<size_t>((*any >> 16) % os.size()); });
 		std::optional<plan> b;
-		for (int policy = 0; policy < 3; ++policy) {
-			auto p = run(s, policy);
-			if (p && (!b || std::pair(p->created, p->end.size())
-				< std::pair(b->created, b->end.size()))) b = std::move(p);
+		auto offer = [&](std::optional<plan> p) {
+			if (p && (!b || p->cost() < b->cost())) b = std::move(p); };
+		auto first = [](const plan&, const std::vector<option>&) { return size_t(0); };
+		if (conflicts(p0.end.leaves).empty()) return p0;
+		for (int order : { 0, 1, 2 }) offer(whole_variables(p0, order));
+		offer(finish(p0, first));
+		offer(finish(p0, [&](const plan& p, const std::vector<option>& os) {
+			// lookahead: finish the most promising openings, keep the cheapest
+			size_t at = 0;
+			std::optional<std::pair<size_t, size_t>> c;
+			for (size_t i = 0; i < os.size() && i < 4; ++i) {
+				auto e = finish(plan{ os[i].after, p.created + os[i].made }, first);
+				if (e && (!c || e->cost() < *c)) c = e->cost(), at = i;
+			}
+			return at;
+		}));
+		std::set<vid> in;
+		for (tid x : apps) for (vid v : held(x)) in.insert(v);
+		if (in.size() <= 6) for (size_t m = 0; work
+			&& m < (size_t(1) << in.size()); ++m)
+		{
+			plan p = p0;
+			size_t i = 0;
+			for (vid v : in) if ((m >> i++) & 1) open_whole(p, v);
+			if (p.end.leaves.size() <= max_apps && spend(p.end.leaves)
+				&& conflicts(p.end.leaves).empty()) offer(std::move(p));
+		}
+		for (bool all : { false, true }) {
+			size_t left = search_budget;
+			search(p0, {}, all, b, left);
 		}
 		return b;
 	}
@@ -224,67 +283,43 @@ struct prefix_planner {
 		return { g.app(n.a, std::move(c0)), g.app(n.a, std::move(c1)) };
 	}
 	/// The bound variables among the arguments of x.
-	std::set<vid> held(tid x) {
-		std::set<vid> d;
-		for (tid c : g.t(x).ch)
+	const std::set<vid>& held(tid x) {
+		auto [it, fresh] = held_memo.try_emplace(x);
+		if (fresh) for (tid c : g.t(x).ch)
 			if (const tnode& n = g.t(c); n.k == tk::var && block_of.contains(n.a))
-				d.insert(n.a);
-		return d;
+				it->second.insert(n.a);
+		return it->second;
 	}
-	/// Can the two applications of one function never be the same point?
+	/**
+	 * @brief Can the two applications of one function never be the same point,
+	 * whatever values the bound variables of each take? Then the tuples do not
+	 * unify when the bound variables of one are renamed apart: 0 and 1 fall
+	 * together, as in f(v, v) against f(0, 1), or a term and its complement.
+	 */
 	bool clash(tid x, tid y) {
-		const tnode &a = g.t(x), &b = g.t(y);
-		for (size_t i = 0; i < a.ch.size(); ++i)
-			if ((a.ch[i] == g.zero() && b.ch[i] == g.one())
-				|| (a.ch[i] == g.one() && b.ch[i] == g.zero())) return true;
-		return false;
+		auto [it, fresh] = clash_memo.try_emplace(std::minmax(x, y), false);
+		if (fresh) it->second = no_unifier(x, y);
+		return it->second;
 	}
-	/// The first `all` block x does not hold entirely, or blocks.size().
-	size_t incomplete(const std::set<vid>& d) {
-		for (size_t i = 0; i < blocks.size(); ++i)
-			if (blocks[i].all && !std::ranges::all_of(blocks[i].vars,
-				[&](vid v) { return d.contains(v); })) return i;
-		return blocks.size();
-	}
-	/// The openings that can remove what stands against naming s; `in` are the
-	/// applications concerned.
-	std::set<move> conflicts(const state& s, std::set<tid>& in) {
-		std::set<move> out;
-		const std::vector<tid> xs(s.begin(), s.end());
-		std::vector<std::set<vid>> d;
-		std::vector<size_t> inc;
-		for (tid x : xs) { d.push_back(held(x)); inc.push_back(incomplete(d.back())); }
-		auto against = [&](size_t i, vid v) { out.insert({ xs[i], v }); in.insert(xs[i]); };
-		for (size_t i = 0; i < xs.size(); ++i) {
-			for (vid v : d[i]) if (block_of[v] > inc[i]) against(i, v);
-			for (size_t j = 0; j < i; ++j) {
-				if (inc[i] == inc[j] && inc[i] < blocks.size()) {
-					std::vector<vid> a, b;
-					for (vid v : blocks[inc[i]].vars) {
-						if (d[i].contains(v) && !d[j].contains(v)) a.push_back(v);
-						if (d[j].contains(v) && !d[i].contains(v)) b.push_back(v);
-					}
-					if (!a.empty() && !b.empty()) {
-						for (vid v : a) against(i, v);
-						for (vid v : b) against(j, v);
-					}
-				}
-				if (g.t(xs[i]).a != g.t(xs[j]).a || clash(xs[i], xs[j])) continue;
-				for (vid v : d[i]) {
-					if (!d[j].contains(v) || !blocks[block_of[v]].all) continue;
-					const auto &p = g.t(xs[i]).ch, &q = g.t(xs[j]).ch;
-					bool common = false;
-					for (size_t k = 0; k < p.size(); ++k)
-						if (p[k] == q[k] && p[k] == g.var(v)) common = true;
-					if (!common) against(i, v), against(j, v);
-				}
+	/// What stands against naming the leaves @p s.
+	std::vector<conflict> conflicts(const std::set<tid>& s) {
+		std::vector<conflict> out;
+		for (auto i = s.begin(); i != s.end(); ++i) {
+			const std::set<vid>& d = held(*i);
+			const size_t inc = incomplete(*i);
+			conflict late;
+			for (vid v : d) if (block_of[v] > inc) late.insert({ *i, v });
+			if (!late.empty()) out.push_back(std::move(late));
+			for (auto j = s.begin(); j != i; ++j) {
+				const auto& c = between(*i, *j);
+				out.insert(out.end(), c.begin(), c.end());
 			}
 		}
 		return out;
 	}
 	/// The variables in one order that keeps the blocks, those of an `all`
 	/// block most held first.
-	std::vector<std::pair<vid, bool>> order(const state& s) {
+	std::vector<std::pair<vid, bool>> order(const std::set<tid>& s) {
 		std::map<vid, size_t> uses;
 		for (tid x : s) for (vid v : held(x)) ++uses[v];
 		std::vector<std::pair<vid, bool>> out;
@@ -298,63 +333,212 @@ struct prefix_planner {
 	}
 
 private:
-	size_t open(state& s, const move& m) {
-		auto [a, b] = halves(m.x, m.v);
-		const size_t made = size_t(!s.contains(a)) + size_t(!s.contains(b));
-		s.erase(m.x);
-		s.insert(a);
-		s.insert(b);
-		return made;
+	bool spend(const std::set<tid>& s) {
+		const size_t n = s.size() * (s.size() + 1) / 2;
+		if (work < n) { work = 0; return false; }
+		work -= n;
+		return true;
 	}
-	/// 0: one application at a time, the opening after which the applications
-	/// in conflict can still make the fewest coefficients. 1, 2: whole
-	/// variables, the innermost or the outermost first.
-	std::optional<plan> run(state s, int policy) {
-		plan p;
-		while (true) {
-			std::set<tid> in;
-			const std::set<move> ms = conflicts(s, in);
-			if (ms.empty()) break;
-			if (s.size() > max_apps) return std::nullopt;
-			if (policy == 0) {
-				std::optional<std::tuple<double, size_t, size_t, move>> b;
-				for (const move& m : ms) {
-					state t = s;
-					const size_t made = open(t, m);
-					std::set<tid> left;
-					conflicts(t, left);
-					double grow = 0;
-					for (tid x : left) grow += static_cast<double>(
-						uint64_t(1) << std::min<size_t>(held(x).size(), 40));
-					auto c = std::tuple(grow, made, blocks.size() - block_of[m.v], m);
-					if (!b || c < *b) b = c;
-				}
-				const move m = std::get<3>(*b);
-				p.created += open(s, m);
-				p.moves.push_back(m);
-				continue;
+	struct option { move m; state after; size_t made; };
+	std::map<tid, std::set<vid>> held_memo;
+	std::map<std::pair<tid, tid>, bool> clash_memo;
+	std::map<std::pair<tid, tid>, std::vector<conflict>> pair_memo;
+
+	/// The first `all` block x does not hold entirely, or blocks.size().
+	size_t incomplete(tid x) {
+		const std::set<vid>& d = held(x);
+		for (size_t i = 0; i < blocks.size(); ++i)
+			if (blocks[i].all && !std::ranges::all_of(blocks[i].vars,
+				[&](vid v) { return d.contains(v); })) return i;
+		return blocks.size();
+	}
+	bool no_unifier(tid x, tid y) {
+		// nodes: a bound variable of x, one of y, a term both share
+		using key = std::pair<int, uint32_t>;
+		std::map<key, key> up;
+		std::function<key(key)> find = [&](key k) {
+			auto it = up.try_emplace(k, k).first;
+			return it->second == k ? k : it->second = find(it->second); };
+		auto name = [&](tid c, int side) {
+			const tnode& n = g.t(c);
+			return n.k == tk::var && block_of.contains(n.a) ? key{ side, n.a }
+				: key{ 0, c };
+		};
+		const std::vector<tid> a = g.t(x).ch, b = g.t(y).ch;
+		for (size_t i = 0; i < a.size(); ++i) {
+			const key p = find(name(a[i], 1)), q = find(name(b[i], 2));
+			if (p != q) up[p] = q;
+		}
+		if (find({ 0, g.zero() }) == find({ 0, g.one() })) return true;
+		for (const auto& cs : { a, b }) for (tid c : cs) {
+			if (name(c, 1).first) continue;
+			const tid n = g.neg(c);
+			if (up.contains({ 0, n }) && find({ 0, c }) == find({ 0, n })) return true;
+		}
+		return false;
+	}
+	/// The conflicts of two leaves with each other.
+	const std::vector<conflict>& between(tid x, tid y) {
+		auto [it, fresh] = pair_memo.try_emplace({ x, y });
+		if (!fresh) return it->second;
+		std::vector<conflict> out;
+		const std::set<vid> dx = held(x), dy = held(y);
+		if (g.t(x).a == g.t(y).a && !clash(x, y)) {
+			conflict c;
+			const std::vector<tid> p = g.t(x).ch, q = g.t(y).ch;
+			for (vid v : dx) {
+				if (!dy.contains(v) || !blocks[block_of[v]].all) continue;
+				bool common = false;
+				for (size_t k = 0; k < p.size(); ++k)
+					common = common || (p[k] == q[k] && p[k] == g.var(v));
+				if (!common) c.insert({ x, v }), c.insert({ y, v });
 			}
-			if (policy == 3) {
-				*any = *any * 1103515245u + 12345u;
-				const move m = *std::next(ms.begin(), static_cast<
-					std::ptrdiff_t>((*any >> 16) % ms.size()));
-				p.created += open(s, m);
-				p.moves.push_back(m);
-				continue;
+			if (!c.empty()) out.push_back(std::move(c));
+		}
+		if (const size_t b = incomplete(x); b < blocks.size() && b == incomplete(y)) {
+			conflict cx, cy;
+			for (vid v : blocks[b].vars) {
+				if (dx.contains(v) && !dy.contains(v)) cx.insert({ x, v });
+				if (dy.contains(v) && !dx.contains(v)) cy.insert({ y, v });
 			}
-			vid v = ms.begin()->v;
-			for (const move& m : ms) {
-				const auto a = std::pair(block_of[m.v], m.v), b = std::pair(block_of[v], v);
-				if (policy == 1 ? a > b : a < b) v = m.v;
-			}
-			for (tid x : state(s)) if (held(x).contains(v)) {
-				p.created += open(s, { x, v });
-				p.moves.push_back({ x, v });
+			if (!cx.empty() && !cy.empty()) {
+				cx.insert(cy.begin(), cy.end());
+				out.push_back(std::move(cx));
 			}
 		}
-		if (s.size() > max_apps) return std::nullopt;
-		p.end = std::move(s);
-		return p;
+		return pair_memo[{ x, y }] = std::move(out);
+	}
+
+	/// Opens x on v and takes the free openings; the applications created.
+	size_t open(state& s, tid x, vid v) {
+		size_t made = 0;
+		s.leaves.erase(x);
+		s.opened[x] = v;
+		const auto [a, b] = halves(x, v);
+		for (tid h : { a, b })
+			if (!s.opened.contains(h) && s.leaves.insert(h).second) ++made;
+		free_moves(s);
+		return made;
+	}
+	void free_moves(state& s) {
+		for (bool again = true; again; ) {
+			again = false;
+			for (tid x : s.leaves) {
+				for (vid v : held(x)) {
+					const auto [a, b] = halves(x, v);
+					auto there = [&](tid h) {
+						return s.leaves.contains(h) || s.opened.contains(h); };
+					if (!there(a) || !there(b)) continue;
+					s.opened[x] = v;
+					again = true;
+					break;
+				}
+				if (again) { s.leaves.erase(x); break; }
+			}
+		}
+	}
+	void open_whole(plan& p, vid v) {
+		for (bool again = true; again; ) {
+			again = false;
+			for (tid x : p.end.leaves) if (held(x).contains(v)) {
+				p.created += open(p.end, x, v);
+				again = true;
+				break;
+			}
+		}
+	}
+	/// The openings on @p moves, the most promising first: least growth the
+	/// leaves in conflict can still cause, then fewest applications created,
+	/// then the innermost variable.
+	std::vector<option> options_of(const state& s, const std::set<move>& moves) {
+		std::vector<std::tuple<double, size_t, size_t, move, option>> os;
+		for (const move& m : moves) {
+			option o{ m, s, 0 };
+			o.made = open(o.after, m.x, m.v);
+			std::set<tid> in;
+			if (spend(o.after.leaves)) for (const conflict& c : conflicts(o.after.leaves))
+				for (const move& n : c) in.insert(n.x);
+			double grow = 0;
+			for (tid x : in) grow += static_cast<double>(
+				uint64_t(1) << std::min<size_t>(held(x).size(), 40));
+			os.emplace_back(grow, o.made, blocks.size() - block_of[m.v], m,
+				std::move(o));
+		}
+		std::ranges::sort(os, [](const auto& a, const auto& b) {
+			return std::tie(std::get<0>(a), std::get<1>(a), std::get<2>(a), std::get<3>(a))
+				< std::tie(std::get<0>(b), std::get<1>(b), std::get<2>(b), std::get<3>(b)); });
+		std::vector<option> out;
+		for (auto& o : os) out.push_back(std::move(std::get<4>(o)));
+		return out;
+	}
+	static std::set<move> named_by(const std::vector<conflict>& cs) {
+		std::set<move> ms;
+		for (const conflict& c : cs) ms.insert(c.begin(), c.end());
+		return ms;
+	}
+	template <typename Pick>
+	std::optional<plan> finish(plan p, Pick&& pick) {
+		while (true) {
+			if (p.end.leaves.size() > max_apps
+				|| (!any && !spend(p.end.leaves))) return std::nullopt;
+			const auto cs = conflicts(p.end.leaves);
+			if (cs.empty()) return p;
+			auto os = options_of(p.end, named_by(cs));
+			const size_t i = pick(p, os);
+			p.created += os[i].made;
+			p.end = std::move(os[i].after);
+		}
+	}
+	/// Whole variables, outermost (0), innermost (1), or the one in the fewest
+	/// leaves (2) first.
+	std::optional<plan> whole_variables(plan p, int how) {
+		while (true) {
+			if (p.end.leaves.size() > max_apps) return std::nullopt;
+			if (conflicts(p.end.leaves).empty()) return p;
+			std::map<vid, size_t> uses;
+			for (tid x : p.end.leaves) for (vid v : held(x)) ++uses[v];
+			std::optional<std::tuple<size_t, size_t, vid>> b;
+			for (auto [v, n] : uses) {
+				const size_t at = block_of[v];
+				const auto c = std::tuple(how == 2 ? n : 0,
+					how == 1 ? blocks.size() - at : at, how == 1 ? ~v : v);
+				if (!b || c < *b) b = c;
+			}
+			open_whole(p, how == 1 ? ~std::get<2>(*b) : std::get<2>(*b));
+		}
+	}
+	/// Branch and bound: a leaf in conflict is opened on one of its variables
+	/// or kept for good, and then every conflict it is in is the other side's.
+	void search(const plan& p, std::set<tid> kept, bool all,
+		std::optional<plan>& b, size_t& left)
+	{
+		if (!left || !spend(p.end.leaves)) return;
+		--left;
+		if (p.end.leaves.size() > max_apps || (b && p.created > b->created)) return;
+		const auto cs = conflicts(p.end.leaves);
+		if (cs.empty()) {
+			if (!b || p.cost() < b->cost()) b = p;
+			return;
+		}
+		std::set<move> ms;
+		for (const conflict& c : cs) {
+			bool open_side = false;
+			for (const move& m : c) if (!kept.contains(m.x)) {
+				open_side = true;
+				ms.insert(m);
+			}
+			if (!open_side) return;
+		}
+		const auto os = options_of(p.end, ms);
+		const tid x = os[0].m.x;
+		std::set<move> mine;
+		for (const move& m : ms) if (m.x == x) mine.insert(m);
+		if (all) for (vid v : held(x)) mine.insert({ x, v });
+		for (auto& o : options_of(p.end, mine))
+			if (!b || p.created + o.made <= b->created)
+				search({ std::move(o.after), p.created + o.made }, kept, all, b, left);
+		kept.insert(x);
+		search(p, std::move(kept), all, b, left);
 	}
 };
 
@@ -408,18 +592,25 @@ inline std::optional<fid> name_in_prefix(ir& g, ops& op, const std::set<vid>& F,
 	pl.max_apps = max_apps;
 	pl.any = any_plan;
 	const auto as = apps();
-	auto plan = pl.best({ as.begin(), as.end() });
+	const auto plan = pl.best({ as.begin(), as.end() });
 	if (!plan) return std::nullopt;
-	for (const auto& m : plan->moves) {
-		auto [x0, x1] = pl.halves(m.x, m.v);
-		substitution s;
-		s.apps[m.x] = g.disj(g.conj(g.var(m.v), x1), g.conj(g.neg(g.var(m.v)), x0));
-		p->term = *op.subst(p->term, s);
-	}
-	opened += plan->moves.size();
+	std::map<tid, tid> written;
+	std::function<tid(tid)> write = [&](tid x) -> tid {
+		const auto it = plan->end.opened.find(x);
+		if (it == plan->end.opened.end()) return x;
+		if (auto w = written.find(x); w != written.end()) return w->second;
+		const tid v = g.var(it->second);
+		const auto [x0, x1] = pl.halves(x, it->second);
+		const tid w0 = write(x0), w1 = write(x1);
+		return written[x] = g.disj(g.conj(v, w1), g.conj(g.neg(v), w0));
+	};
+	substitution all;
+	for (tid x : as) if (plan->end.opened.contains(x)) all.apps[x] = write(x);
+	p->term = *op.subst(p->term, all);
+	opened += plan->end.opened.size();
 	// the named form
 	const auto left = apps();
-	const auto order = pl.order({ left.begin(), left.end() });
+	const auto order = pl.order(plan->end.leaves);
 	std::vector<std::vector<vid>> after(order.size() + 1);
 	substitution s;
 	for (tid x : left) {

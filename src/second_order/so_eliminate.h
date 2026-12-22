@@ -93,6 +93,8 @@ struct elimination_options {
 	unsigned fold_max = 8;         ///< at most 2^fold_max cofactors at once
 	size_t max_apps = 256;         ///< applications of F an opening may leave
 	size_t max_named = 64;         ///< values named inside a prefix
+	/// values named inside a prefix before `decide` is asked; not measured
+	size_t named_before_decide = 16;
 	size_t opens_before_decide = 2;///< openings before `decide` is asked
 	size_t max_coefficients = 4096;///< fresh variables of the expansion
 	size_t colour_steps = 1000000; ///< search steps of the colouring rule
@@ -433,9 +435,19 @@ private:
 			if (auto r = by_values(F, phi)) return narrowed(*r);
 			if (o.inequations)
 				if (auto r = inequations(F, phi, opens)) return narrowed(*r);
-			if (o.prefix)
-				if (auto r = name_in_prefix(g, op, F, phi, o.max_named,
-					st.opened, o.any_plan)) { ++st.prefix; return *r; }
+			if (o.prefix) {
+				// the plan's size is known before a term is rewritten: a
+				// closed sentence with a large one goes to the solver first
+				const bool closed = decidable(F, phi);
+				for (size_t most : { closed ? o.named_before_decide : o.max_named,
+					o.max_named })
+				{
+					if (auto r = name_in_prefix(g, op, F, phi, most,
+						st.opened, o.any_plan)) { ++st.prefix; return *r; }
+					if (!closed || most == o.max_named) break;
+					if (auto d = decide(F, phi)) return *d ? g.T() : g.F();
+				}
+			}
 			if (auto r = flatten(F, phi)) { phi = *r; continue; }
 			if (o.fold)
 				if (auto r = fold(F, phi)) { phi = *r; continue; }
@@ -514,10 +526,14 @@ private:
 		return out;
 	}
 
+	/// Is ex F phi a closed sentence, and is there a solver to ask?
+	bool decidable(const vidset& F, fid phi) {
+		return o.decide
+			&& std::ranges::all_of(g.fv(phi), [&](vid v) { return F.contains(v); })
+			&& std::ranges::none_of(bound_in(phi), [&](vid v) { return g.is_fn(v); });
+	}
 	std::optional<bool> decide(const vidset& F, fid phi) {
-		if (!o.decide) return std::nullopt;
-		for (vid v : g.fv(phi)) if (!F.contains(v)) return std::nullopt;
-		for (vid v : bound_in(phi)) if (g.is_fn(v)) return std::nullopt;
+		if (!decidable(F, phi)) return std::nullopt;
 		auto r = o.decide(g, vids(F.begin(), F.end()), phi);
 		if (r) ++st.decided;
 		return r;

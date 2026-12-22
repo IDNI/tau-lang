@@ -608,6 +608,196 @@ TEST_SUITE("second order") {
 		CHECK(split * 20 > 600 * rounds());
 		CHECK(truths * 10 > kept + split);
 	}
+	TEST_CASE("the plan of openings: applications created and named") {
+		// the families of the design report, with the sizes its planner gets;
+		// opening whole variables takes up to 2^k or 2^r on them
+		struct skeleton {
+			mask_constants c{ 1 };
+			ir g{ c };
+			std::vector<prefix_block> blocks;
+			std::set<tid> apps;
+			std::vector<vid> vars(bool all, size_t n) {
+				std::vector<vid> v;
+				for (size_t i = 0; i < n; ++i)
+					v.push_back(g.new_var("v" + std::to_string(g.vars.size())));
+				if (!blocks.empty() && blocks.back().all == all)
+					blocks.back().vars.insert(blocks.back().vars.end(), v.begin(), v.end());
+				else blocks.push_back({ all, v });
+				return v;
+			}
+			void apply(vid f, const std::vector<vid>& xs) {
+				std::vector<tid> as;
+				for (vid x : xs) as.push_back(g.var(x));
+				apps.insert(g.app(f, as));
+			}
+			std::pair<size_t, size_t> cost() {
+				prefix_planner p(g, blocks);
+				const auto b = p.best(apps);
+				REQUIRE(b);
+				CHECK(p.conflicts(b->end.leaves).empty());
+				return b->cost();
+			}
+		};
+		using size = std::pair<size_t, size_t>;
+		auto join = [](std::vector<vid> a, const std::vector<vid>& b) {
+			a.insert(a.end(), b.begin(), b.end()); return a; };
+		// f(x.., y, z), f(x.., z, y), the block written in both orders
+		for (size_t k : { 5, 7 }) for (bool head : { true, false }) {
+			skeleton s;
+			const vid f = s.g.new_fn("f", static_cast<unsigned>(k));
+			std::vector<vid> x, t;
+			if (head) x = s.vars(true, k - 2);
+			t = s.vars(true, 2);
+			if (!head) x = s.vars(true, k - 2);
+			s.apply(f, join(x, t));
+			s.apply(f, join(x, { t[1], t[0] }));
+			INFO("swapped tail, k = ", k);
+			CHECK(s.cost() == size{ 6, 5 });
+		}
+		// f(x..), h(z..): neither holds the variables of the other
+		for (auto [a, b, best] : { std::tuple(1u, 5u, size{ 2, 3 }),
+			std::tuple(2u, 7u, size{ 6, 5 }) }) {
+			skeleton s;
+			const vid f = s.g.new_fn("f", a), h = s.g.new_fn("h", b);
+			const auto z = s.vars(true, b), x = s.vars(true, a);
+			s.apply(f, x);
+			s.apply(h, z);
+			CHECK(s.cost() == best);
+		}
+		// h(u1, .., ur), e_i(u_i)
+		for (size_t r : { 4, 6, 8 }) {
+			skeleton s;
+			const auto u = s.vars(true, r);
+			s.apply(s.g.new_fn("h", static_cast<unsigned>(r)), u);
+			for (vid v : u) s.apply(s.g.new_fn("e", 1), { v });
+			INFO("star, r = ", r);
+			CHECK(s.cost() == size{ 2 * (r - 1), 2 * r });
+		}
+		// all x.. ex w all z: f(x..), h(x.., w), e(w, z)
+		for (size_t k : { 3, 6 }) {
+			skeleton s;
+			const auto x = s.vars(true, k), w = s.vars(false, 1), z = s.vars(true, 1);
+			s.apply(s.g.new_fn("f", static_cast<unsigned>(k)), x);
+			s.apply(s.g.new_fn("h", static_cast<unsigned>(k + 1)), join(x, w));
+			s.apply(s.g.new_fn("e", 2), join(w, z));
+			CHECK(s.cost() == size{ 6, 6 });
+		}
+		// all v0 v1 ex v2 all v3: f(v3,v1), f(v3,v2). Only opening a variable
+		// that no conflict names gives 6; the others end at 8
+		{
+			skeleton s;
+			const vid f = s.g.new_fn("f", 2);
+			const auto v01 = s.vars(true, 2), v2 = s.vars(false, 1), v3 = s.vars(true, 1);
+			s.apply(f, { v3[0], v01[1] });
+			s.apply(f, { v3[0], v2[0] });
+			CHECK(s.cost().first == 6);
+		}
+	}
+	TEST_CASE("a closed sentence with a large plan is decided, not written out") {
+		// all x_1 .. x_6 f(x_1, .., x_6) = f(x_6, .., x_1) needs many values;
+		// the solver is asked before any application is opened, and only for
+		// a closed sentence
+		for (bool closed : { true, false }) {
+			mask_constants c(1);
+			ir g(c);
+			const vid f = g.new_fn("f", 6), y = g.new_var("y");
+			std::vector<vid> xs;
+			std::vector<tid> at, back;
+			for (int i = 0; i < 6; ++i) {
+				xs.push_back(g.new_var("x" + std::to_string(i)));
+				at.push_back(g.var(xs.back()));
+			}
+			back.assign(at.rbegin(), at.rend());
+			const tid a = g.app(f, at), b = g.app(f, back);
+			const tid t = g.disj(g.xr(a, b), closed ? g.zero()
+				: g.conj(g.var(y), g.neg(a)));
+			elimination_options o = only(false, false, false, false, false, false);
+			o.prefix = true;
+			size_t asked = 0;
+			o.decide = [&](ir&, const vids&, fid) -> std::optional<bool> {
+				++asked;
+				return true;
+			};
+			o.named_before_decide = 4;
+			eliminator e(g, o);
+			const fid r = e.eliminate_all(g.ex({ f }, g.all(xs, g.eq0(t))));
+			CHECK(asked == (closed ? 1 : 0));
+			CHECK((e.st.opened == 0) == closed);
+			if (closed) CHECK(r == g.T());
+			else CHECK(e.st.prefix == 1);
+		}
+	}
+	TEST_CASE("the planner stops: many arguments in two orders") {
+		// f(x1, .., xk) beside f(xk, .., x1): every plan is large, and trying
+		// them must not take longer for that
+		for (unsigned k : { 6u, 8u, 10u }) {
+			mask_constants c(1);
+			ir g(c);
+			const vid f = g.new_fn("f", k);
+			std::vector<vid> xs;
+			std::vector<tid> at;
+			for (unsigned i = 0; i < k; ++i) {
+				xs.push_back(g.new_var("x" + std::to_string(i)));
+				at.push_back(g.var(xs.back()));
+			}
+			const std::vector<prefix_block> blocks{ { true, xs } };
+			prefix_planner p(g, blocks);
+			const auto b = p.best({ g.app(f, at),
+				g.app(f, std::vector<tid>(at.rbegin(), at.rend())) });
+			std::cout << "reversed " << k << ": " << (b ? std::to_string(b->created)
+				+ " created, " + std::to_string(b->end.leaves.size()) + " named"
+				: std::string("too large")) << "\n";
+			if (b) CHECK(p.conflicts(b->end.leaves).empty());
+			if (k == 6) CHECK(b);
+		}
+	}
+	TEST_CASE("applications that can never meet") {
+		mask_constants c(1);
+		ir g(c);
+		const vid v = g.new_var("v"), w = g.new_var("w"), p = g.new_var("p");
+		const std::vector<prefix_block> blocks{ { true, { v, w } } };
+		prefix_planner pl(g, blocks);
+		const vid f = g.new_fn("f", 2);
+		const tid tv = g.var(v), tw = g.var(w), tp = g.var(p);
+		auto a = [&](tid x, tid y) { return g.app(f, { x, y }); };
+		CHECK(pl.clash(a(g.zero(), tv), a(g.one(), tv)));
+		CHECK(pl.clash(a(tv, tv), a(g.zero(), g.one())));
+		CHECK(pl.clash(a(tv, tv), a(tp, g.neg(tp))));      // p is free
+		CHECK_FALSE(pl.clash(a(tv, tv), a(tw, g.one())));
+		CHECK_FALSE(pl.clash(a(tv, g.one()), a(g.zero(), tv))); // v twice, apart
+		CHECK_FALSE(pl.clash(a(tv, tv), a(tp, g.one())));
+	}
+	TEST_CASE("equations with variables of their own share one application") {
+		// && all x_r E_r(x_r, f(x_r)) = 0 opens nothing and names one value
+		for (int r = 2; r <= 4; ++r) for (unsigned k : { 2u, 3u }) {
+			mask_constants c(1);
+			ir g(c);
+			ops op(g);
+			const vid f = g.new_fn("f", k);
+			const std::set<vid> F{ f };
+			std::vector<fid> m;
+			for (int i = 0; i < r; ++i) {
+				std::vector<vid> xs;
+				std::vector<tid> at;
+				for (unsigned j = 0; j < k; ++j) {
+					xs.push_back(g.new_var("x" + std::to_string(i) + std::to_string(j)));
+					at.push_back(g.var(xs.back()));
+				}
+				m.push_back(g.all(xs, g.eq0(g.conj(g.app(f, at),
+					i % 2 ? at[0] : g.neg(at[k - 1])))));
+			}
+			const fid phi = g.conj(m);
+			const auto p = prefix_reader(g, op, F).read(phi);
+			REQUIRE(p);
+			std::vector<tid> as;
+			std::set<tid> seen;
+			op.apps_t(p->term, as, seen);
+			CHECK(as.size() == 1);
+			size_t opened = 0;
+			CHECK(name_in_prefix(g, op, F, phi, 64, opened));
+			CHECK(opened == 0);
+		}
+	}
 	TEST_CASE("values are named after all openings") {
 		// ex f all v all a. v' a f(a,v) | v a' f(v,a)' = 0 asks f(1,0) to be 0
 		// and to be 1. A plan can keep f(v,a) and open f(a,v); naming f(v,a)
