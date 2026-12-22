@@ -161,16 +161,23 @@ struct fresh_element_ledger {
 
 	/// How much the ledger holds; what was recorded after it can be taken
 	/// back (forget_since), as a step that fails does.
-	struct extent { size_t generators = 0, pins = 0; };
-	extent reach() const { return { generators.size(), pins.size() }; }
-	/// Takes back what was recorded since the ledger reached @p e.
-	void forget_since(const extent& e) {
+	struct extent {
+		size_t generators = 0, pins = 0;
+		std::map<size_t, htref> regions = {}; // fresh_regions
+	};
+	extent reach() const {
+		return { generators.size(), pins.size(), fresh_regions };
+	}
+	/// Takes back what was recorded since the ledger reached @p e. It
+	/// allocates nothing: a step that a failed allocation ended needs it.
+	void forget_since(extent&& e) {
 		std::erase_if(committed_index, [&e](const auto& kv) {
 			return kv.second >= e.generators; });
 		if (generators.size() > e.generators) generators.erase(
 			generators.begin() + (std::ptrdiff_t)e.generators,
 			generators.end());
 		if (pins.size() > e.pins) pins.resize(e.pins);
+		fresh_regions.swap(e.regions);
 	}
 
 	// Values actually committed as a step's output (ledger_commit_witness),

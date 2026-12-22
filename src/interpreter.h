@@ -283,6 +283,20 @@ struct run_history {
 			else ++it;
 		}
 	}
+	/// Drops the values of @p step and of every step after it.
+	void forget_from(int_t step) {
+		for (auto it = columns.begin(); it != columns.end();) {
+			auto& c = it->second;
+			while (!c.at.empty()
+				&& c.first + (int_t)c.at.size() > step)
+			{
+				if (c.at.back()) release(c.at.back());
+				c.at.pop_back();
+			}
+			if (c.at.empty()) it = columns.erase(it);
+			else ++it;
+		}
+	}
 	/// The oldest step the run may still keep: every step before it was
 	/// dropped (forget_before).
 	int_t kept_from() const { return kept_from_; }
@@ -613,7 +627,7 @@ struct run_fixed {
 	static inline size_t resets = 0;
 	size_t resets_at_build = resets;
 	/// The same for a run and all its copies: only a state of the same run
-	/// can be put back (restore).
+	/// can be put back (back_at).
 	std::shared_ptr<const char> origin_ = std::make_shared<const char>('\0');
 	/// Whether a step without outputs says so on the console; a run that
 	/// only checks a verdict keeps it off.
@@ -958,10 +972,9 @@ struct run_computed {
 /// two calls it holds nothing a later one reads.
 template <NodeType node>
 struct run_call {
-	/// Set when a step, a write or an update stopped midway, at a limit of
-	/// its command (global_limits.h) or a failed allocation: the state is
-	/// then that of unfinished work, and the interpreter refuses to go on.
-	bool stopped_midway = false;
+	/// Whether work on the run is under way that is taken back unless it is
+	/// done whole (interpreter::whole_or_nothing).
+	bool unfinished_ = false;
 	/// The inputs of the current step whose value was built from their text
 	/// (input_definitions_at_the_values), each with its main as written.
 	std::vector<std::pair<htref, htref>> inputs_from_text_;
@@ -989,7 +1002,7 @@ struct run_call {
 	report far_only_notes_;
 	/// Set by the attempt under way (far_attempt_) when it fails before it
 	/// reads any registered part, so its error is the one the step-by-step
-	/// executables give (a step after a stop midway, an input whose
+	/// executables give (a step past the last time point, an input whose
 	/// constants cannot be read): the attempt is kept, not redone.
 	bool far_head_error_ = false;
 	/// Whether an attempt (far_attempt_) is under way.
@@ -1060,7 +1073,6 @@ struct interpreter : live_registry<interpreter<node>>, private run_fixed<node>,
 	using run_step<node>::history_;
 	using run_step<node>::past_carry_;
 	using run_step<node>::time_point;
-	using run_call<node>::stopped_midway;
 	using run_call<node>::inputs_from_text_;
 	using run_call<node>::inputs_texts_;
 	using run_call<node>::inputs_as_written_;
@@ -1110,6 +1122,7 @@ private:
 	using run_computed<node>::m_at_last_gc;
 	using run_computed<node>::tp_rewrite_memo_;
 	using run_computed<node>::tp_rewrite_memo_t_;
+	using run_call<node>::unfinished_;
 	using run_call<node>::pending_hidden_;
 	using run_call<node>::pending_update_;
 	using run_call<node>::pending_term_;
@@ -1196,18 +1209,46 @@ public:
 	/// (see gc_min_size).
 	static inline double gc_growth_factor = 1.5;
 
-	/// The refusal of an interpreter that stopped midway.
-	static constexpr std::string_view messages_stopped_midway =
-		"the run stopped midway through a step at a limit and cannot go "
-		"on; start it again";
-	/// Marks the interpreter stopped midway when the work it guards ends
-	/// by an exception.
-	struct midway_guard {
-		bool& stopped;
-		int unwinding = std::uncaught_exceptions();
-		~midway_guard() {
-			if (std::uncaught_exceptions() > unwinding) stopped = true;
+	/**
+	 * @brief Work on a run that is done whole or not at all.
+	 *
+	 * Opened before the first change. When it ends without keep(), by an
+	 * error or by an exception such as a limit or a cancellation, the run is
+	 * put back: its state, its strategy's place, and which streams it has.
+	 * What the streams took in or gave out stays, and a stream gives a step
+	 * that is taken again the value it gave it before.
+	 *
+	 * What failed work says of itself stays as well: the refusal of its
+	 * update (last_update), the input it stopped at (input_ended,
+	 * failed_read_stream), the step it announced, and the failure of a build
+	 * that would fail again (demote_failure_).
+	 *
+	 * One opened while another is open does nothing: the outer one decides
+	 * for all of the work.
+	 */
+	struct whole_or_nothing {
+		explicit whole_or_nothing(interpreter& run);
+		whole_or_nothing(const whole_or_nothing&) = delete;
+		whole_or_nothing& operator=(const whole_or_nothing&) = delete;
+		~whole_or_nothing();
+		/// The work is done, and what comes after it takes nothing back.
+		void keep() { kept = true; }
+		/// @p r, whose work is kept when it has a value.
+		template <typename R> R keep_with(R&& r) {
+			if (r.has_value()) keep();
+			return std::move(r);
 		}
+	private:
+		interpreter& run;
+		bool kept = false;
+		/// The state to put back; none inside another one.
+		std::optional<interpreter> before{};
+		std::shared_ptr<step_provider<node>> provider{};
+		std::function<void()> put_strategy_back{};
+		// What grows with the length of a run is not copied: what the work
+		// adds to it is dropped again.
+		fresh_element_ledger::extent ledger_reach{};
+		bool keeps_every_step = false;
 	};
 
 	/**
@@ -1246,17 +1287,17 @@ public:
 		const output_streams_remap& output_remaps = {}) const;
 
 	/**
-	 * @brief Go on from @p state, a copy of this run or of one of its
-	 * copies.
+	 * @brief This run at the step of @p state, a copy of it or of one of its
+	 * copies, to assign to it.
 	 *
-	 * Everything but the streams is replaced. A stream of @p state that this
-	 * run has stays the object it is; one it no longer has is taken from
+	 * Everything but the streams is that of @p state. A stream that this run
+	 * has stays the object it is; one it no longer has is taken from
 	 * @p state, unless that is detached, and is opened anew otherwise, as an
 	 * update opens it. What was written stays written.
-	 * @return An error, and nothing changed, when @p state is of another run
-	 * or a stream cannot be opened.
+	 * @return The run, or an error when @p state is of another run or a
+	 * stream cannot be opened.
 	 */
-	result<void> restore(const interpreter& state);
+	result<interpreter> back_at(const interpreter& state) const;
 
 	/**
 	 * @brief Build an interpreter from a Tau specification.
@@ -1825,6 +1866,10 @@ public:
 	/// constant. nullptr when @p fm cannot be packed.
 	result<tref> this_as_written(tref fm) const;
 private:
+	/// The copy of @p run that whole_or_nothing puts back: its state without
+	/// what the run was built with and without its provider.
+	struct for_putting_back {};
+	interpreter(const interpreter& run, for_putting_back);
 
 	/// Solution source step() consults; set by make_interpreter/make_table_interpreter.
 	/// The one data member outside the groups: a copy of the run has a clone

@@ -532,9 +532,6 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 template <NodeType node>
 result<bool> interpreter<node>::write(const assignment<node>& output_values) {
 	result<bool> r;
-	if (stopped_midway) return r.with_error(code::runtime_error,
-		messages_stopped_midway);
-	midway_guard midway{ stopped_midway };
 	LOG_TRACE << "write/output_values: " << LOG_VAL(output_values);
 	// outputs computed on a full bdd node table are unknown: none is written
 	if (bdd_node_table_exhausted)
@@ -1276,6 +1273,80 @@ interpreter<node>::interpreter(const interpreter& other)
 	run_streams<node>(other),
 	provider_(other.provider_ ? other.provider_->clone() : nullptr) {}
 
+/** @internal @copydoc interpreter::for_putting_back @endinternal */
+template <NodeType node>
+interpreter<node>::interpreter(const interpreter& run, for_putting_back)
+	: run_revision<node>(run), run_step<node>(run), run_computed<node>(run),
+	run_call<node>(run), run_streams<node>(run) {}
+
+/** @internal @copydoc interpreter::whole_or_nothing @endinternal */
+template <NodeType node>
+interpreter<node>::whole_or_nothing::whole_or_nothing(interpreter& run)
+	: run(run)
+{
+	if (run.unfinished_) return;
+	keeps_every_step = !revision_history_steps;
+	ledger_reach = run.ledger_.reach();
+	provider = run.provider_;
+	if (provider) put_strategy_back = provider->place();
+	{
+		// taken out while the rest is copied
+		struct aside_t {
+			interpreter& run;
+			const bool history_too;
+			fresh_element_ledger ledger = std::move(run.ledger_);
+			std::unordered_map<tref, tref> memo
+				= std::move(run.tp_rewrite_memo_);
+			run_history<node> history = history_too
+				? std::move(run.history_) : run_history<node>{};
+			void swap() {
+				std::swap(ledger, run.ledger_);
+				std::swap(memo, run.tp_rewrite_memo_);
+				if (history_too) std::swap(history, run.history_);
+			}
+			~aside_t() { swap(); }
+		} aside{ run, keeps_every_step };
+		run.ledger_ = {};
+		run.tp_rewrite_memo_.clear();
+		if (keeps_every_step) run.history_.clear();
+		before.emplace(interpreter(run, for_putting_back{}));
+	}
+	run.unfinished_ = true;
+}
+
+template <NodeType node>
+interpreter<node>::whole_or_nothing::~whole_or_nothing() {
+	if (!before) return;
+	if (kept) { run.unfinished_ = false; return; }
+	// Everything is moved from here on: this also runs after a failed
+	// allocation, where another one would end the process.
+	// what the failed work says of itself
+	before->input_ended = run.input_ended;
+	before->failed_read_stream = std::move(run.failed_read_stream);
+	before->announced_step_ = run.announced_step_;
+	before->last_update = run.last_update.status == update_status::refused
+		? run.last_update : update_result::nothing(before->spec_revision_);
+	if (run.demote_failure_ && !run.far_timed_out_)
+		before->demote_failure_ = std::move(run.demote_failure_);
+	// what was not copied
+	before->ledger_ = std::move(run.ledger_);
+	before->ledger_.forget_since(std::move(ledger_reach));
+	before->tp_rewrite_memo_ = std::move(run.tp_rewrite_memo_);
+	before->tp_rewrite_memo_t_ = run.tp_rewrite_memo_t_;
+	before->m_at_last_gc = run.m_at_last_gc;
+	if (keeps_every_step) {
+		before->history_ = std::move(run.history_);
+		before->history_.forget_from(before->time_point);
+	}
+	static_cast<run_revision<node>&>(run) = std::move(*before);
+	static_cast<run_step<node>&>(run) = std::move(*before);
+	static_cast<run_computed<node>&>(run) = std::move(*before);
+	static_cast<run_call<node>&>(run) = std::move(*before);
+	static_cast<run_streams<node>&>(run) = std::move(*before);
+	run.provider_ = std::move(provider);
+	if (put_strategy_back) put_strategy_back();
+}
+
 // The streams @p given by name, with the hidden ones of @p run, which a value
 // of type tau is compiled with (register_compiled_streams) and nobody names.
 template <typename remap_t>
@@ -1313,10 +1384,12 @@ result<interpreter<node>> interpreter<node>::detached(
 	return r.with_value(std::move(copy));
 }
 
-/** @internal @copydoc interpreter::restore @endinternal */
+/** @internal @copydoc interpreter::back_at @endinternal */
 template <NodeType node>
-result<void> interpreter<node>::restore(const interpreter& state) {
-	result<void> r;
+result<interpreter<node>> interpreter<node>::back_at(const interpreter& state)
+	const
+{
+	result<interpreter> r;
 	if (state.origin_ != origin_) return r.with_error(code::invalid_argument,
 		"the state is of another run: a run goes back only to a state of "
 		"its own or of its clones");
@@ -1354,8 +1427,7 @@ result<void> interpreter<node>::restore(const interpreter& state) {
 	TAU_TRY([[maybe_unused]] bool written, next.rebuild_outputs(outs));
 	TAU_TRY([[maybe_unused]] bool opened,
 		next.open_deferred_outputs(next.outputs));
-	*this = std::move(next);
-	return r.with_value();
+	return r.with_value(std::move(next));
 }
 
 // Whether `rep`, the report of a failed check, refutes what was checked: it
@@ -4957,7 +5029,7 @@ struct data_game_step_provider : step_provider<node> {
 			reach = ledger.reach()]() mutable {
 				at = std::move(was);
 				found = std::move(kept);
-				ledger.forget_since(reach);
+				ledger.forget_since(std::move(reach));
 			};
 	}
 	int_t lookback() const override { return (int_t)strategy->depth; }
@@ -5311,7 +5383,10 @@ interpreter<node>::step(const assignment<node>& values)
 		inputs_as_written_, inputs_from_text_, inputs_texts_,
 		chosen_alt_ };
 	bool again = false;
-	return far_attempt_<result<step_result>>([&](bool* demote) {
+	whole_or_nothing taken(*this);
+	return taken.keep_with(far_attempt_<result<step_result>>(
+		[&](bool* demote)
+	{
 		if (again && before) {
 			dropped_preferences_ = before->dropped_preferences;
 			inputs_as_written_ = before->as_written;
@@ -5321,7 +5396,7 @@ interpreter<node>::step(const assignment<node>& values)
 		}
 		again = true;
 		return step_attempt_(values, demote);
-	});
+	}));
 }
 
 template <NodeType node>
@@ -5345,10 +5420,6 @@ interpreter<node>::step_attempt_(const assignment<node>& values,
 	// an input's constants, read no part: they are the step-by-step
 	// executables' errors as well, and an attempt keeps them
 	// (far_head_error_).
-	if (stopped_midway) {
-		far_head_error_ = true;
-		return r.with_error(code::runtime_error, messages_stopped_midway);
-	}
 	// The step after the last time point Tau represents, or a step the
 	// specification would be decided at past it (run_reach), is refused
 	// before the step counter or the steps the specification reads would
@@ -5364,7 +5435,6 @@ interpreter<node>::step_attempt_(const assignment<node>& values,
 			+ std::to_string(time_point) + " with a lookback of "
 			+ std::to_string(lookback));
 	}
-	midway_guard midway{ stopped_midway };
 	LOG_TRACE << "step/values: " << LOG_VAL(values);
 	// One report per rejected step-completion probe (fast-path decode,
 	// zero-default check), kept with the candidate it was tried on.
@@ -5381,8 +5451,8 @@ interpreter<node>::step_attempt_(const assignment<node>& values,
 	// cannot see through collect_live_refs, so it is pinned explicitly.
 	maybe_gc(&values);
 
-	// A step that fails commits nothing: its writes to memory are undone,
-	// so a step at the same time point again does not read them.
+	// An attempt that fails commits nothing: its writes to memory are undone,
+	// so the attempt after it (far_attempt_) does not read them.
 	struct memory_undo {
 		assignment<node>& memory;
 		std::vector<std::pair<tref, tref>> undo{}; // key, previous or null
@@ -5408,11 +5478,11 @@ interpreter<node>::step_attempt_(const assignment<node>& values,
 		std::function<void()> put_back;
 		fresh_element_ledger& ledger;
 		const bool& committed;
-		const fresh_element_ledger::extent reach = ledger.reach();
+		fresh_element_ledger::extent reach = ledger.reach();
 		~strategy_undo() {
 			if (committed) return;
 			if (put_back) put_back();
-			ledger.forget_since(reach);
+			ledger.forget_since(std::move(reach));
 		}
 	} strategy{ provider_ ? provider_->place() : std::function<void()>{},
 		ledger_, mem.committed };
@@ -6156,13 +6226,13 @@ interpreter<node>::step()
 	bool_carrier_scope<node> carrier(bool_carrier_);
 	hidden_streams_scope<node> hidden_streams(ctx);
 	result<step_result> r;
-	if (stopped_midway) return r.with_error(code::runtime_error,
-		messages_stopped_midway);
-	midway_guard midway{ stopped_midway };
 	// its failure keeps its own code: a give-up is not a broken invariant
 	TAU_TRY(const bool initial_ok, calculate_initial_spec());
 	if (!initial_ok) return r.with_assert_check_error(code::internal_error,
 		"Failed to calculate initial spec");
+	// after what the step starts from, which a step that waits for an input
+	// would compute again each time it is entered
+	whole_or_nothing taken(*this);
 	if (announced_step_ != time_point) { // announce only once
 		LOG_INFO << "Execution step: " << time_point << "\n";
 		announced_step_ = time_point;
@@ -6215,6 +6285,7 @@ interpreter<node>::step()
 	TAU_TRY_OR(r, step(values.value()), code::internal_error,
 		"Step did not produce a result");
 	DBG(assert(r.is_well_formed());)
+	taken.keep();
 	return r;
 }
 
@@ -7424,8 +7495,10 @@ result<bool> interpreter<node>::calculate_initial_spec() {
 	run_values_scope run_values;
 	run_update_scope run_update_reading;
 	hidden_streams_scope<node> hidden_streams(ctx);
-	return far_attempt_<result<bool>>([this](bool* demote) {
-		return calculate_initial_spec_attempt_(demote); });
+	whole_or_nothing computed(*this);
+	return computed.keep_with(far_attempt_<result<bool>>(
+		[this](bool* demote) {
+			return calculate_initial_spec_attempt_(demote); }));
 }
 
 template <NodeType node>
@@ -12412,6 +12485,7 @@ result<bool> interpreter<node>::update(tref update) {
 	run_update_scope run_update_reading;
 	LOG_TRACE << "update/update: " << LOG_FM(update);
 	result<bool> r;
+	whole_or_nothing applied(*this);
 	last_update = update_result::refused(spec_revision_);
 	// The hidden streams of the value of u compiled for this update
 	// (update_specification) stay only if it is committed; those of a
@@ -12427,9 +12501,6 @@ result<bool> interpreter<node>::update(tref update) {
 		}
 	} pending{ *this };
 	hidden_streams_scope<node> hidden_streams(ctx);
-	if (stopped_midway) return r.with_error(code::runtime_error,
-		messages_stopped_midway);
-	midway_guard midway{ stopped_midway };
 	auto plan = r.merge_take(plan_update(update));
 	if (!plan) {
 		// plan_update's report already carries the reason: an error (a
@@ -12437,7 +12508,10 @@ result<bool> interpreter<node>::update(tref update) {
 		// valueless; an ordinary rejection (warnings only) reports the
 		// verdict false.
 		note_refusal(r.report());
-		if (!r.report().has_error()) r = false;
+		if (!r.report().has_error()) {
+			r = false;
+			applied.keep();
+		}
 		return r;
 	}
 	// A compiled update shows, and is fed back as `this`, as written
@@ -12575,14 +12649,10 @@ result<bool> interpreter<node>::update(tref update) {
 	}
 	// What `this` reads (this_as_written) from the next step on, set now
 	// so that the "Updated specification" line below is the
-	// specification as `this` will show it (spec_as_shown), and put back
-	// if the plan is dropped: the terms that no longer stand for their
-	// clauses, the clauses of the new term, the hidden choices of this
-	// revision (those of an earlier one are bound now).
-	auto saved_unwritable = written_term_unwritable_;
-	auto saved_clauses = written_term_clauses_;
-	auto saved_choices = choices_written_;
-	auto saved_choices_unwritable = choices_unwritable_;
+	// specification as `this` will show it (spec_as_shown): the terms that
+	// no longer stand for their clauses, the clauses of the new term, the
+	// hidden choices of this revision (those of an earlier one are bound
+	// now).
 	for (auto& [prefix, why] : unwritable)
 		written_term_unwritable_.emplace(prefix, std::move(why));
 	if (term_added)
@@ -12619,11 +12689,6 @@ result<bool> interpreter<node>::update(tref update) {
 	if (auto opened = open_deferred_outputs(plan->outputs);
 		!opened.has_value())
 	{
-		if (term_added) written_terms_.pop_back();
-		written_term_unwritable_ = std::move(saved_unwritable);
-		written_term_clauses_ = std::move(saved_clauses);
-		choices_written_ = std::move(saved_choices);
-		choices_unwritable_ = std::move(saved_choices_unwritable);
 		r.merge(std::move(opened));
 		return r;
 	}
@@ -12751,6 +12816,7 @@ result<bool> interpreter<node>::update(tref update) {
 		revision_step_clauses_.clear();
 		compute_lookback_and_initial();
 		sync_goal_records();
+		applied.keep();
 		return r.with_assert_check_value(true);
 	}
 	// The revised specification starts at this step: an alternative that
@@ -12772,6 +12838,7 @@ result<bool> interpreter<node>::update(tref update) {
 	// before this revision; keep it for reset()'s re-seeding, but mark
 	// it stale for the introspection API.
 	if (cached_solution) cached_solution_stale_ = true;
+	applied.keep();
 	return r.with_assert_check_value(true);
 }
 
@@ -12786,13 +12853,15 @@ result<bool> interpreter<node>::can_extend(tref psi) {
 	result<bool> r;
 	last_update = update_result::nothing(spec_revision_);
 	if (psi == nullptr) return r.with_assert_check_value(true);
+	whole_or_nothing asked(*this);
 	last_update = update_result::refused(spec_revision_);
 	auto plan = r.merge_take(plan_update(psi));
 	if (!plan) {
 		note_refusal(r.report());
 		if (!r.report().has_error()) r = false;
-		return r;
+		return asked.keep_with(std::move(r));
 	}
+	asked.keep();
 	last_update = update_result::accepted(spec_revision_,
 		plan_changes_run(*plan));
 	return r.with_assert_check_value(true);
@@ -15702,6 +15771,9 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 	// command under the limits (global_limits.h), the wait for input
 	// excepted.
 	while (true) {
+		// taken back as a whole when a part of it fails, so that the run
+		// is left at a step it can take again
+		whole_or_nothing taken(*this);
 		auto step_r = limited_step<node>([&] { return intrprtr.step(); });
 		if (!step_r.has_value()) {
 			// End of input is the normal exit. Every other failure
@@ -15741,7 +15813,7 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 		// If there is no input, ask the user if execution should continue
 		if (!auto_continue && steps == 0) {
 			// -q: stop instead of prompting once the loop goes idle.
-			if (quit_on_idle) break;
+			if (quit_on_idle) { taken.keep(); break; }
 			LOG_INFO << "No input provided."
 				<< " q or quit to terminate."
 				<< " Press ENTER to continue.";
@@ -15755,8 +15827,12 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 			// On closed/exhausted stdin, getline never sets line to "q"/
 			// "quit" and keeps returning immediately, spinning this loop
 			// forever; stop the same way repl_evaluator::run_cmd does.
-			if (std::cin.eof() || std::cin.fail()) { std::cin.clear(); break; }
-			if (line == "q" || line == "quit") break;
+			const bool closed = std::cin.eof() || std::cin.fail();
+			if (closed) std::cin.clear();
+			if (closed || line == "q" || line == "quit") {
+				taken.keep();
+				break;
+			}
 		} else if (!ctx.console_output_factory) std::cout << "\n";
 
 		// Update interpreter in case the output stream u is present and unequal to 0
@@ -15834,6 +15910,7 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 			}
 		}
 		warn_if_update_dropped(intrprtr, output.value());
+		taken.keep();
 		if (steps != 0 && std::cmp_equal(intrprtr.time_point, steps)) break;
 	}
 	return r.with_assert_check_value(true);

@@ -1177,7 +1177,8 @@ NB_MODULE(tau, m) {
 			"(1 is the number one), or True and False. Returns a result "
 			"whose value has the outputs by name, the inputs that are "
 			"missing (then no step was taken), and the result of the "
-			"update the step carried.")
+			"update the step carried. After an error, a limit or a "
+			"cancellation the interpreter is as it was before the call.")
 		.def("query",
 			[](py_interpreter& self, nb::dict inputs, const py_limits* limits)
 			{

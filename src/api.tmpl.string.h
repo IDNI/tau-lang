@@ -837,7 +837,7 @@ result<tref> read_revision(interpreter<node>& i, const std::string& psi) {
 template <NodeType node>
 result<std::map<stream_at, std::string>> api<node>::finish_step(
 	interpreter<node>& i, result<std::map<stream_at, std::string>>&& r,
-	result<typename interpreter<node>::step_result>&& stepped, bool pause)
+	result<typename interpreter<node>::step_result>&& stepped, bool& goes_on)
 {
 	i.last_update = update_result::nothing(i.spec_revision());
 	auto step_v = r.take_or_error(std::move(stepped), code::invalid_state,
@@ -849,6 +849,7 @@ result<std::map<stream_at, std::string>> api<node>::finish_step(
 		return r;
 	}
 	auto& [output, auto_continue] = *step_v;
+	goes_on = auto_continue;
 
 	// Write output values so they are recorded for subsequent steps
 	if (!r.merge_take(i.write(output.value())))
@@ -923,13 +924,25 @@ result<std::map<stream_at, std::string>> api<node>::finish_step(
 		warn_if_update_dropped<node>(i, output.value());
 	}
 
-	if (pause && !auto_continue) {
-		TAU_LOG_DEBUG << "Execution pauses: auto continue is off";
-		return r.with_assert_check_error(code::invalid_state,
-			messages::auto_continue_is_false);
-	}
-
 	return r.with_assert_check_value(std::move(outputs));
+}
+
+/** @internal @copydoc api::whole_step @endinternal */
+template <NodeType node>
+template <typename F>
+result<std::map<stream_at, std::string>> api<node>::whole_step(
+	interpreter<node>& i, bool pause, F&& step)
+{
+	bool goes_on = true;
+	// around the limits: a step they stop, at whatever point, is not taken
+	typename interpreter<node>::whole_or_nothing taken(i);
+	auto r = taken.keep_with(with_budget<node>([&] { return step(goes_on); }));
+	if (!r.has_value() || !pause || goes_on) return r;
+	TAU_LOG_DEBUG << "Execution pauses: auto continue is off";
+	result<std::map<stream_at, std::string>> paused;
+	paused.append(std::move(r).report());
+	return paused.with_assert_check_error(code::invalid_state,
+		messages::auto_continue_is_false);
 }
 
 template <NodeType node>
@@ -937,7 +950,7 @@ result<std::map<stream_at, std::string>> api<node>::step(
 	interpreter<node>& i, std::map<stream_at, std::string> inputs,
 	bool interactive)
 {
-	return with_budget<node>([&] {
+	return whole_step(i, interactive, [&](bool& goes_on) {
 		result<std::map<stream_at, std::string>> r;
 		auto& ctx = i.ctx;
 		i.last_update = update_result::nothing(i.spec_revision());
@@ -1061,11 +1074,7 @@ result<std::map<stream_at, std::string>> api<node>::step(
 		TAU_LOG_DEBUG << "Input values of the step at time point "
 			<< i.time_point << ": " << LOG_VAL(values);
 
-		// a limit between the step, its write and its update leaves the
-		// interpreter refusing to go on, as one inside them does; one
-		// before the step, reading the inputs, leaves it as it was
-		typename interpreter<node>::midway_guard midway{ i.stopped_midway };
-		return finish_step(i, std::move(r), i.step(values), interactive);
+		return finish_step(i, std::move(r), i.step(values), goes_on);
 	});
 }
 
@@ -1087,15 +1096,12 @@ template <NodeType node>
 result<std::map<stream_at, std::string>> api<node>::step_from_streams(
 	interpreter<node>& i, bool pause)
 {
-	return with_budget<node>([&] {
+	return whole_step(i, pause, [&](bool& goes_on) {
 		result<std::map<stream_at, std::string>> r;
 		if (!r.merge_take(i.calculate_initial_spec()).value_or(false)) {
 			return r.with_assert_check_error(code::internal_error, messages::failed_to_calculate_initial_spec);
 		}
-		// a limit between the step, its write and its update leaves the
-		// interpreter refusing to go on, as one inside them does
-		typename interpreter<node>::midway_guard midway{ i.stopped_midway };
-		return finish_step(i, std::move(r), i.step(), pause);
+		return finish_step(i, std::move(r), i.step(), goes_on);
 	});
 }
 
@@ -1126,7 +1132,8 @@ template <NodeType node>
 result<typename api<node>::step_outcome> api<node>::take_step(
 	interpreter<node>& i, const std::map<std::string, std::string>& inputs)
 {
-	return with_budget<node>([&] {
+	typename interpreter<node>::whole_or_nothing taken(i);
+	return taken.keep_with(with_budget<node>([&] {
 		result<step_outcome> r;
 		step_outcome done;
 		done.update = update_result::nothing(i.spec_revision());
@@ -1145,7 +1152,7 @@ result<typename api<node>::step_outcome> api<node>::take_step(
 			done.outputs[out] = { std::move(text), types[out.name] };
 		done.update = i.last_update;
 		return r.with_assert_check_value(std::move(done));
-	});
+	}));
 }
 
 template <NodeType node>
@@ -1185,7 +1192,11 @@ template <NodeType node>
 result<void> api<node>::restore(interpreter<node>& i,
 	const checkpoint<node>& at)
 {
-	return with_budget<node>([&] { return i.restore(at.state()); });
+	result<void> r;
+	TAU_TRY(auto there, with_budget<node>([&] {
+		return i.back_at(at.state()); }));
+	i = std::move(there);
+	return r.with_value();
 }
 
 template <NodeType node>
@@ -1282,7 +1293,8 @@ result<bool> api<node>::can_extend(interpreter<node>& i,
 
 template <NodeType node>
 result<bool> api<node>::update(interpreter<node>& i, const std::string& given) {
-	return with_budget<node>([&] {
+	typename interpreter<node>::whole_or_nothing applied(i);
+	return applied.keep_with(with_budget<node>([&] {
 		result<bool> r;
 		const std::string psi = without_end(given);
 		// a revision that is refused leaves nothing in the session
@@ -1304,10 +1316,10 @@ result<bool> api<node>::update(interpreter<node>& i, const std::string& given) {
 		TAU_TRY(formula, revision_with_definitions<node>(i, formula));
 		auto verdict = r.merge_take(i.update(formula));
 		if (!verdict) return r;
-		if (*verdict) session.keep();
 		complete_refusal<node>(i, formula);
+		if (*verdict) session.keep();
 		return r.with_assert_check_value(*verdict);
-	});
+	}));
 }
 
 template <NodeType node>

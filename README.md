@@ -1778,9 +1778,9 @@ A command is:
   and `history` (with their forms that print one entry) are not bounded;
 - a step of `run`, the writing of its outputs, an update of the
   specification it makes, and the setup before its first step. The time a
-  step waits for input does not count. A run whose step a limit stopped
-  midway does not go on: its state is that of the unfinished step, and the
-  API answers each later step of it with an error;
+  step waits for input does not count. A step that a limit stops is not
+  taken, and an update that a limit stops is not applied: the run is where it
+  was, and through the API it can go on, as told below;
 - a call of the C++ API or of the bindings;
 - `tau gen` or `tau compile` of one spec.
 
@@ -1879,8 +1879,16 @@ tenth of a second goes on in a child process, which the cancellation ends; one
 that solves for the values of a step is asked again in turns of doubling length,
 so there a cancellation can wait as long as the question has taken so far, and so
 it can on Windows, which has no such child. No answer depends on whether a call can
-be cancelled. A step that is cancelled or stopped by a limit midway ends its run, as
-above.
+be cancelled.
+
+A step of a run is taken whole or not at all. When it ends with an error, be it a
+limit, a cancellation, an input it refuses, an output that cannot be written or an
+update whose file cannot be opened, the run is as it was before the step: its time,
+its specification with the revisions, and every value it remembers. It can be given
+the same step again, for instance with a longer time, or another one. The same holds
+for `update`. What the step wrote to a file or a stream before it failed stays
+written, and is written again when the step is taken again; an input stream gives the
+step the value it gave it before. `tau` itself ends a run at a step that fails.
 
 `ltl-timeout` (and `-T`), `ltl-closed-regions-timeout`,
 `ltl-data-game-max-nodes`, `ltl-data-game-max-memo`,
@@ -5433,6 +5441,8 @@ Furthermore, Tau specifications are always displayed normalized during execution
 The REPL informs the user whenever an update was done successfully by printing the new, updated specification.
 If Tau finds a way to perform the update but cannot open an input or output file it needs,
 the run stops and reports the file error. It does not continue under the old specification.
+For a program that uses Tau as a library, the step that carried the update is then not taken, and
+the run can go on with another one.
 
 What became of an update has four answers. A program that uses Tau as a library reads them from
 `last_update` after a step, `update` or `can_extend` (see

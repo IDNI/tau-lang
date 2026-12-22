@@ -422,7 +422,7 @@ std::function<void()> table_step_provider<node>::place() {
 		before_ = std::move(before);
 		before_ready_ = ready;
 		found_ = std::move(found);
-		ledger_.forget_since(reach);
+		ledger_.forget_since(std::move(reach));
 	};
 }
 

@@ -24,6 +24,7 @@ set(TESTS
 	input_literals
 	hidden_names
 	clone
+	failed_step
 )
 
 foreach(TEST IN LISTS TESTS)

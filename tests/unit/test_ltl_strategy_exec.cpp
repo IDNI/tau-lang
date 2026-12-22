@@ -1194,7 +1194,6 @@ TEST_SUITE("Strategy execution: a step taken back") {
 				++failures;
 				// the step is not taken, and can be taken again
 				CHECK(i.value().time_point == at);
-				CHECK(!i.value().stopped_midway);
 			}
 			CHECK(failures == (fail_at < 6 ? 1u : 0u));
 			return o1->get_values();
