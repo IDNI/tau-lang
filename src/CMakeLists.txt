@@ -84,6 +84,10 @@ set(TAU_SOURCES
 	# plain functions and data, compiled once here instead of in every unit
 	# that includes their headers
 	backends/spot/spot.cpp
+	hoa_label.cpp
+	hoa_scan.cpp
+	ltl_strategy_minimize.cpp
+	ltl_synth_game.cpp
 )
 
 # The start-up check of the cvc5 library version (backends/cvc5/cvc5_version.h)
