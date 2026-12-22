@@ -434,6 +434,8 @@ inline std::vector<budget_carry> plan_budget_carry(
 
 template <NodeType node>
 struct api;
+template <NodeType node>
+struct checkpoint;
 
 /**
  * @brief Pluggable source of the solution `interpreter::step` commits each step.
@@ -610,6 +612,9 @@ struct run_fixed {
 	/// behind it holds raw trefs the last sweep freed.
 	static inline size_t resets = 0;
 	size_t resets_at_build = resets;
+	/// The same for a run and all its copies: only a state of the same run
+	/// can be put back (restore).
+	std::shared_ptr<const char> origin_ = std::make_shared<const char>('\0');
 	/// Whether a step without outputs says so on the console; a run that
 	/// only checks a verdict keeps it off.
 	bool announce_no_output = true;
@@ -1026,6 +1031,7 @@ struct interpreter : live_registry<interpreter<node>>, private run_fixed<node>,
 	using tau = tree<node>;
 	using tt = tau::traverser;
 	friend struct api<node>;
+	friend struct checkpoint<node>;
 
 	// The data is in the groups above. A template does not look into a base
 	// that depends on its parameter, so each member is named here.
@@ -1035,6 +1041,7 @@ struct interpreter : live_registry<interpreter<node>>, private run_fixed<node>,
 	using run_fixed<node>::sweeps_near_memory_limit;
 	using run_fixed<node>::live_probe_atoms;
 	using run_fixed<node>::registered_definitions;
+	using run_fixed<node>::origin_;
 	using run_fixed<node>::since_aux_anchor_;
 	using run_revision<node>::committed_approval_hash;
 	using run_revision<node>::ubt_ctn;
@@ -1216,6 +1223,40 @@ public:
 	interpreter(std::vector<htrefs>& ubt_ctn, auto& original_spec,
 		auto& output_partition,
 		assignment<node>& memory, const io_context<node>& ctx);
+
+	/// @brief A copy of the run at the step it is at, with a provider of its
+	/// own (step_provider::clone). The two share their stream objects:
+	/// detached() gives a copy that has none of them.
+	interpreter(const interpreter& other);
+	interpreter(interpreter&&) = default;
+	interpreter& operator=(interpreter&&) = default;
+
+	/**
+	 * @brief A copy of the run that touches nothing outside the process.
+	 *
+	 * It opens no file and no console, now or when an update gives it a new
+	 * stream: such an input has no values and such an output keeps nothing,
+	 * so its inputs come from the values given to a step and its outputs are
+	 * read from what the step returns. A stream named in @p input_remaps or
+	 * @p output_remaps is that stream instead.
+	 * @return The copy, or an error when a stream given for it cannot be
+	 * opened.
+	 */
+	result<interpreter> detached(const input_streams_remap& input_remaps = {},
+		const output_streams_remap& output_remaps = {}) const;
+
+	/**
+	 * @brief Go on from @p state, a copy of this run or of one of its
+	 * copies.
+	 *
+	 * Everything but the streams is replaced. A stream of @p state that this
+	 * run has stays the object it is; one it no longer has is taken from
+	 * @p state, unless that is detached, and is opened anew otherwise, as an
+	 * update opens it. What was written stays written.
+	 * @return An error, and nothing changed, when @p state is of another run
+	 * or a stream cannot be opened.
+	 */
+	result<void> restore(const interpreter& state);
 
 	/**
 	 * @brief Build an interpreter from a Tau specification.
@@ -1786,8 +1827,8 @@ public:
 private:
 
 	/// Solution source step() consults; set by make_interpreter/make_table_interpreter.
-	/// The one data member outside the groups: a copy of it plays the same
-	/// strategy object.
+	/// The one data member outside the groups: a copy of the run has a clone
+	/// of it.
 	std::shared_ptr<step_provider<node>> provider_;
 	/// @brief The step the goals of part @p i of original_spec count
 	/// from (part_goal_start_, 0 when missing).
@@ -2388,6 +2429,22 @@ struct interpreter_layout : live_registry<interpreter<node>>, run_fixed<node>,
 	run_streams<node>
 {
 	std::shared_ptr<step_provider<node>> provider_;
+};
+
+/// @brief The state of a run at one step, kept for going back to it
+/// (api::restore). It is not changed by what the run does afterwards, and a
+/// run can go back to it any number of times.
+template <NodeType node>
+struct checkpoint {
+	explicit checkpoint(const interpreter<node>& run) : state_(run) {}
+	/// @brief The step the run was about to take.
+	int_t time_point() const { return state_.time_point; }
+	/// @brief The revision of its specification (interpreter::spec_revision).
+	size_t spec_revision() const { return state_.spec_revision(); }
+	/// @brief The state itself: a run that takes no step.
+	const interpreter<node>& state() const { return state_; }
+private:
+	interpreter<node> state_;
 };
 
 /**

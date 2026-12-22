@@ -39,6 +39,7 @@ using namespace nb::literals;
 using node_t = idni::tau_lang::tau_pack::node_t;
 
 using interpreter_t = idni::tau_lang::interpreter<node_t>;
+using checkpoint_t = idni::tau_lang::checkpoint<node_t>;
 using cancel_token = idni::tau_lang::cancel_token;
 using call_limits = idni::tau_lang::call_limits;
 using update_result = idni::tau_lang::update_result;
@@ -152,16 +153,17 @@ static std::vector<std::pair<severity_t, std::string>>& call_messages() {
 // Whether this thread is in an engine call.
 static thread_local bool in_engine = false;
 
-// An interpreter as Python holds it. Python drops one on any thread, also
-// while a call runs on another: it then waits for the next call to destroy
-// it, since the engine shares its store of trees with that call.
-struct py_interpreter {
-	std::unique_ptr<interpreter_t> engine;
-	explicit py_interpreter(interpreter_t&& made)
-		: engine(std::make_unique<interpreter_t>(std::move(made))) {}
-	py_interpreter(py_interpreter&&) = default;
-	py_interpreter& operator=(py_interpreter&&) = delete;
-	~py_interpreter() {
+// An object of the engine as Python holds it. Python drops one on any thread,
+// also while a call runs on another: it then waits for the next call to
+// destroy it, since the engine shares its store of trees with that call.
+template <typename T>
+struct py_held {
+	std::unique_ptr<T> engine;
+	explicit py_held(T&& made)
+		: engine(std::make_unique<T>(std::move(made))) {}
+	py_held(py_held&&) = default;
+	py_held& operator=(py_held&&) = delete;
+	~py_held() {
 		if (!engine) return;
 		if (!in_engine) {
 			std::unique_lock<std::mutex> free(options_lock::mutex(),
@@ -171,9 +173,9 @@ struct py_interpreter {
 		std::lock_guard<std::mutex> lock(waiting_mutex());
 		waiting().push_back(std::move(engine));
 	}
-	// Destroys the interpreters that waited; in an engine call.
+	// Destroys the objects that waited; in an engine call.
 	static void destroy_waiting() {
-		std::vector<std::unique_ptr<interpreter_t>> dropped;
+		std::vector<std::unique_ptr<T>> dropped;
 		{
 			std::lock_guard<std::mutex> lock(waiting_mutex());
 			dropped.swap(waiting());
@@ -185,12 +187,13 @@ private:
 		return mtx;
 	}
 	// leaked: what waits when the process ends is not destroyed then
-	static std::vector<std::unique_ptr<interpreter_t>>& waiting() {
-		static auto* list
-			= new std::vector<std::unique_ptr<interpreter_t>>;
+	static std::vector<std::unique_ptr<T>>& waiting() {
+		static auto* list = new std::vector<std::unique_ptr<T>>;
 		return *list;
 	}
 };
+using py_interpreter = py_held<interpreter_t>;
+using py_checkpoint = py_held<checkpoint_t>;
 
 // Runs @p f, which touches no Python object, in the engine: Python's other
 // threads go on meanwhile, one of them can cancel the call, and calls of
@@ -204,6 +207,7 @@ static auto engine_section(F&& f) {
 		~inside() { in_engine = false; }
 	} here;
 	py_interpreter::destroy_waiting();
+	py_checkpoint::destroy_waiting();
 	return f();
 }
 
@@ -335,6 +339,12 @@ static idni::tau_lang::result<std::string> set_severity_text(
 	return r.with_value(word);
 }
 
+// The value of @p r, or RuntimeError with its report.
+static nb::object unwrapped(py_result&& r) {
+	if (!r.has_value) throw std::runtime_error(r.report.text);
+	return std::move(r.value);
+}
+
 static constexpr const char* released_message =
 	"this interpreter was built before the last reset() and cannot be used";
 
@@ -406,6 +416,15 @@ struct py_step {
 	std::vector<std::string> missing;
 	py_update update;
 };
+
+// What step() gives Python for the outcome @p done.
+static py_step step_for_python(tau_api::step_outcome&& done) {
+	py_step out{ {}, {}, py_update(done.update) };
+	for (auto& [at, v] : done.outputs) out.outputs.insert_or_assign(at.name,
+		py_value{ std::move(v.text), std::move(v.type) });
+	for (auto& at : done.missing) out.missing.push_back(at.name);
+	return out;
+}
 
 // The text an input stream @p name of type @p type reads for @p value: text
 // as it is, a number as the number it is, True and False as the top and the
@@ -1092,6 +1111,27 @@ NB_MODULE(tau, m) {
 		return out;
 	};
 
+	nb::class_<py_checkpoint>(m, "checkpoint",
+		"The state of an interpreter at one step, from "
+		"interpreter.checkpoint().")
+		.def_prop_ro("time_point", [](const py_checkpoint& self) {
+			return self.engine->time_point();
+		}, "The step the interpreter was about to take.")
+		.def_prop_ro("spec_revision", [](const py_checkpoint& self) {
+			return self.engine->spec_revision();
+		}, "The revision of its specification.");
+
+	// The clone of an interpreter, with the streams of @p options.
+	auto clone_of = [](py_interpreter& self,
+		const interpreter_options* options, const py_limits* limits)
+	{
+		return interpreter_call(self, limits, [&](interpreter_t& i) {
+			return tau_api::clone(i, options ? *options
+				: interpreter_options{}).transform([](interpreter_t&& c) {
+					return py_interpreter(std::move(c)); });
+		});
+	};
+
 	// Interpreter bindings.
 	// No constructor: an interpreter comes from get_interpreter. One bound
 	// from another interpreter would move it out and leave that one empty.
@@ -1129,17 +1169,7 @@ NB_MODULE(tau, m) {
 				return interpreter_call(self, limits,
 					[&](interpreter_t& i) {
 						return tau_api::take_step(i, texts).transform(
-							[](tau_api::step_outcome&& done) {
-								py_step out{ {}, {},
-									py_update(done.update) };
-								for (auto& [at, v] : done.outputs)
-									out.outputs.insert_or_assign(at.name,
-										py_value{ std::move(v.text),
-											std::move(v.type) });
-								for (auto& at : done.missing)
-									out.missing.push_back(at.name);
-								return out;
-							});
+							step_for_python);
 					});
 			}, "inputs"_a = nb::dict(), nb::kw_only(), "limits"_a.none() = nb::none(),
 			"Take one step. inputs maps the name of an input stream to its "
@@ -1148,6 +1178,65 @@ NB_MODULE(tau, m) {
 			"whose value has the outputs by name, the inputs that are "
 			"missing (then no step was taken), and the result of the "
 			"update the step carried.")
+		.def("query",
+			[](py_interpreter& self, nb::dict inputs, const py_limits* limits)
+			{
+				if (tau_api::released(*self.engine)) return error_result(
+					code_t::invalid_argument, released_message);
+				const auto texts = input_texts<std::string>(self, inputs);
+				return interpreter_call(self, limits,
+					[&](interpreter_t& i) {
+						return tau_api::query(i, texts).transform(
+							step_for_python);
+					});
+			}, "inputs"_a = nb::dict(), nb::kw_only(), "limits"_a.none() = nb::none(),
+			"What step() would do with these inputs, without taking the "
+			"step: the interpreter stays as it is. Returns what step() "
+			"returns.")
+
+		// ── Copies ──────────────────────────────────────────────────
+		.def("clone",
+			[clone_of](py_interpreter& self, const interpreter_options* options,
+				const py_limits* limits)
+			{
+				return unwrapped(clone_of(self, options, limits));
+			}, "options"_a.none() = nb::none(), nb::kw_only(),
+			"limits"_a.none() = nb::none(),
+			"A second interpreter that goes on from the same step. Nothing "
+			"done to one changes the other. It has no streams but those of "
+			"options: its inputs are given to step(), which returns its "
+			"outputs. Returns the interpreter, or raises RuntimeError with "
+			"the report. copy.copy() and copy.deepcopy() give the same.")
+		.def("__copy__", [clone_of](py_interpreter& self) {
+				return unwrapped(clone_of(self, nullptr, nullptr));
+			})
+		.def("__deepcopy__", [clone_of](py_interpreter& self, nb::handle) {
+				return unwrapped(clone_of(self, nullptr, nullptr));
+			}, "memo"_a)
+		.def("checkpoint",
+			[](py_interpreter& self, const py_limits* limits) {
+				return unwrapped(interpreter_call(self, limits,
+					[](interpreter_t& i) {
+						return tau_api::checkpoint_of(i).transform(
+							[](checkpoint_t&& at) {
+								return py_checkpoint(std::move(at)); });
+					}));
+			}, nb::kw_only(), "limits"_a.none() = nb::none(),
+			"The state the interpreter is in, for restore(); it does not "
+			"change when the interpreter goes on. Raises RuntimeError with "
+			"the report when it cannot be taken.")
+		.def("restore",
+			[](py_interpreter& self, const py_checkpoint& at,
+				const py_limits* limits)
+			{
+				return interpreter_call(self, limits,
+					[&](interpreter_t& i) {
+						return tau_api::restore(i, *at.engine); });
+			}, "checkpoint"_a, nb::kw_only(), "limits"_a.none() = nb::none(),
+			"Go back to a checkpoint of this interpreter or of a clone of "
+			"it, any number of times. The streams stay: what was written "
+			"stays written. Returns a result; on an error the interpreter "
+			"is as it was.")
 
 		// ── Inspection ──────────────────────────────────────────────
 		.def("reset",

@@ -563,6 +563,10 @@ struct io_context {
 	/// one that prints on stdout. api::set_console sets a silent one.
 	std::function<std::shared_ptr<serialized_constant_output_stream>(
 		const std::string& name)> console_output_factory;
+	/// Whether the run touches nothing outside the process
+	/// (interpreter::detached): in place of the file a stream names it gets
+	/// an input without values or an output that keeps nothing.
+	bool detached = false;
 
 	/**
 	 * @brief Return the BA type id of IO variable @p var.

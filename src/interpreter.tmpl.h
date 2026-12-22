@@ -632,6 +632,32 @@ static result<bool> rebuild_streams(streams_t& streams, sources_t& sources,
 	return r.with_value(true);
 }
 
+// The reader of the file @p id: in a detached run (io_context::detached) one
+// that has no values, and no file is opened.
+template <NodeType node>
+static result<std::shared_ptr<serialized_constant_input_stream>>
+	open_input_file(const io_context<node>& ctx, size_t id)
+{
+	result<std::shared_ptr<serialized_constant_input_stream>> r;
+	if (ctx.detached) return r.with_value(
+		std::make_shared<vector_input_stream>(std::vector<std::string>{}));
+	TAU_TRY(auto file, file_input_stream::make(dict(id)));
+	return r.with_value(std::move(file));
+}
+
+// The writer of the file @p id, which open_deferred_outputs() opens; in a
+// detached run one that keeps nothing.
+template <NodeType node>
+static result<std::shared_ptr<serialized_constant_output_stream>>
+	open_output_file(const io_context<node>& ctx, size_t id)
+{
+	result<std::shared_ptr<serialized_constant_output_stream>> r;
+	if (ctx.detached)
+		return r.with_value(std::make_shared<silent_output_stream>());
+	TAU_TRY(auto file, file_output_stream::make(dict(id), true));
+	return r.with_value(std::move(file));
+}
+
 /** @internal @copydoc interpreter::rebuild_inputs @endinternal */
 template<NodeType node>
 result<bool> interpreter<node>::rebuild_inputs(
@@ -772,8 +798,8 @@ result<bool> interpreter<node>::build_inputs(
 							std::move(old_physical));
 					else {
 						auto f = r.merge_take(
-							file_input_stream::make(
-								dict(layout.stream_id)));
+							open_input_file(ctx,
+								layout.stream_id));
 						if (!f) return r;
 						physical = std::make_unique<
 							adt_shared_physical_input_stream>(
@@ -844,8 +870,7 @@ result<bool> interpreter<node>::build_inputs(
 					out_inputs.emplace(var, pv->second);
 				else {
 					auto f = r.merge_take(
-						file_input_stream::make(
-							dict(stream_id)));
+						open_input_file(ctx, stream_id));
 					if (!f) return r;
 					out_inputs.emplace(var, std::move(*f));
 				}
@@ -1142,8 +1167,8 @@ result<bool> interpreter<node>::build_outputs(
 								messages::input_and_output_on_one_file,
 								{{label::name, dict(layout.stream_id)}});
 						auto f = r.merge_take(
-							file_output_stream::make(
-								dict(layout.stream_id), true));
+							open_output_file(ctx,
+								layout.stream_id));
 						if (!f) return r;
 						physical = std::make_unique<
 							adt_shared_physical_output_stream>(
@@ -1209,8 +1234,7 @@ result<bool> interpreter<node>::build_outputs(
 							messages::input_and_output_on_one_file,
 							{{label::name, dict(stream_id)}});
 					auto f = r.merge_take(
-						file_output_stream::make(
-							dict(stream_id), true));
+						open_output_file(ctx, stream_id));
 					if (!f) return r;
 					out_outputs.emplace(var, std::move(*f));
 				}
@@ -1241,6 +1265,97 @@ interpreter<node>::interpreter(
 	this->ctx = ctx;
 	this->output_partition = std::move(output_partition);
 	compute_lookback_and_initial();
+}
+
+/** @internal @copydoc interpreter::interpreter(const interpreter&) @endinternal */
+template <NodeType node>
+interpreter<node>::interpreter(const interpreter& other)
+	: live_registry<interpreter>(other), run_fixed<node>(other),
+	run_revision<node>(other), run_step<node>(other),
+	run_computed<node>(other), run_call<node>(other),
+	run_streams<node>(other),
+	provider_(other.provider_ ? other.provider_->clone() : nullptr) {}
+
+// The streams @p given by name, with the hidden ones of @p run, which a value
+// of type tau is compiled with (register_compiled_streams) and nobody names.
+template <typename remap_t>
+static remap_t with_hidden_streams(remap_t given, const remap_t& run) {
+	for (const auto& [name, stream] : run)
+		if (is_program_set_stream(name)) given.emplace(name, stream);
+	return given;
+}
+
+/** @internal @copydoc interpreter::detached @endinternal */
+template <NodeType node>
+result<interpreter<node>> interpreter<node>::detached(
+	const input_streams_remap& input_remaps,
+	const output_streams_remap& output_remaps) const
+{
+	result<interpreter> r;
+	interpreter copy(*this);
+	copy.ctx.detached = true;
+	copy.ctx.input_remaps = with_hidden_streams(input_remaps,
+		ctx.input_remaps);
+	copy.ctx.output_remaps = with_hidden_streams(output_remaps,
+		ctx.output_remaps);
+	copy.ctx.console_input_factory = [](const std::string&) {
+		return std::make_shared<vector_input_stream>(
+			std::vector<std::string>{}); };
+	copy.ctx.console_output_factory = [](const std::string&) {
+		return std::make_shared<silent_output_stream>(); };
+	subtree_map<node, size_t> outs, ins;
+	keep_run_streams(outs, ins);
+	static_cast<run_streams<node>&>(copy) = {};
+	TAU_TRY([[maybe_unused]] bool read, copy.rebuild_inputs(ins));
+	TAU_TRY([[maybe_unused]] bool written, copy.rebuild_outputs(outs));
+	TAU_TRY([[maybe_unused]] bool opened,
+		copy.open_deferred_outputs(copy.outputs));
+	return r.with_value(std::move(copy));
+}
+
+/** @internal @copydoc interpreter::restore @endinternal */
+template <NodeType node>
+result<void> interpreter<node>::restore(const interpreter& state) {
+	result<void> r;
+	if (state.origin_ != origin_) return r.with_error(code::invalid_argument,
+		"the state is of another run: a run goes back only to a state of "
+		"its own or of its clones");
+	interpreter next(state);
+	// where this run reads and writes, and what its host set, stays
+	next.ctx.detached = ctx.detached;
+	next.ctx.input_remaps = with_hidden_streams(ctx.input_remaps,
+		state.ctx.input_remaps);
+	next.ctx.output_remaps = with_hidden_streams(ctx.output_remaps,
+		state.ctx.output_remaps);
+	next.ctx.console_input_factory = ctx.console_input_factory;
+	next.ctx.console_output_factory = ctx.console_output_factory;
+	next.announce_no_output = announce_no_output;
+	next.sweeps_near_memory_limit = sweeps_near_memory_limit;
+	next.m_at_last_gc = m_at_last_gc;
+	subtree_map<node, size_t> outs, ins;
+	state.keep_run_streams(outs, ins);
+	// the streams that stay: those of this run, then those of the state
+	run_streams<node>& kept = next;
+	kept = *this;
+	if (!state.ctx.detached) {
+		auto add = [](auto& to, const auto& from) {
+			to.insert(from.begin(), from.end()); };
+		// a stream goes with the file it was opened from
+		for (const auto& [v, id] : state.input_stream_sources)
+			if (!kept.inputs.contains(v))
+				kept.input_stream_sources.emplace(v, id);
+		for (const auto& [v, id] : state.output_stream_sources)
+			if (!kept.outputs.contains(v))
+				kept.output_stream_sources.emplace(v, id);
+		add(kept.inputs, state.inputs);
+		add(kept.outputs, state.outputs);
+	}
+	TAU_TRY([[maybe_unused]] bool read, next.rebuild_inputs(ins));
+	TAU_TRY([[maybe_unused]] bool written, next.rebuild_outputs(outs));
+	TAU_TRY([[maybe_unused]] bool opened,
+		next.open_deferred_outputs(next.outputs));
+	*this = std::move(next);
+	return r.with_value();
 }
 
 // Whether `rep`, the report of a failed check, refutes what was checked: it

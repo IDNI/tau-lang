@@ -1149,6 +1149,46 @@ result<typename api<node>::step_outcome> api<node>::take_step(
 }
 
 template <NodeType node>
+result<typename api<node>::step_outcome> api<node>::query(
+	interpreter<node>& i, const std::map<std::string, std::string>& inputs)
+{
+	return with_budget<node>([&] {
+		result<step_outcome> r;
+		definitions_scope<node> session;
+		// before the copy, so that the queries of one step share it
+		if (!r.merge_take(i.calculate_initial_spec()).value_or(false))
+			return r.with_assert_check_error(code::internal_error,
+				messages::failed_to_calculate_initial_spec);
+		TAU_TRY(auto asked, i.detached());
+		TAU_TRY(auto done, take_step(asked, inputs));
+		return r.with_assert_check_value(std::move(done));
+	});
+}
+
+template <NodeType node>
+result<interpreter<node>> api<node>::clone(const interpreter<node>& i,
+	const interpreter_options& options)
+{
+	return with_budget<node>([&] {
+		return i.detached(options.input_remaps, options.output_remaps); });
+}
+
+template <NodeType node>
+result<checkpoint<node>> api<node>::checkpoint_of(const interpreter<node>& i) {
+	return with_budget<node>([&] {
+		result<checkpoint<node>> r;
+		return r.with_value(checkpoint<node>(i));
+	});
+}
+
+template <NodeType node>
+result<void> api<node>::restore(interpreter<node>& i,
+	const checkpoint<node>& at)
+{
+	return with_budget<node>([&] { return i.restore(at.state()); });
+}
+
+template <NodeType node>
 result<bool> api<node>::run(interpreter<node>& i, bool quit_on_idle,
 	const std::function<void(report&&)>& step_report)
 {

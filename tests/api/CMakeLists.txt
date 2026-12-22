@@ -23,6 +23,7 @@ set(TESTS
 	statements
 	input_literals
 	hidden_names
+	clone
 )
 
 foreach(TEST IN LISTS TESTS)

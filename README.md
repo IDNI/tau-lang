@@ -7323,6 +7323,18 @@ text with or without the `.` that ends a specification. `take_step` is `step`
 with the inputs by stream name: it returns the outputs, each with the name of its
 type, and the result of the update, or the inputs the step still needs, and then
 no step was taken.
+`query` gives the same answer as `take_step` without taking the step: the run stays
+as it was, whatever was asked. `clone` gives a second run that goes on from the
+step the first is at; nothing done to one changes the other. It has none of the
+streams of the first, so it reads no input but the values given to its steps and
+writes no file or console; `interpreter_options` gives it streams of its own.
+`checkpoint_of` keeps the state a run is in, and `restore` puts the run back into it,
+any number of times: the step, the specification with its revisions, and the values
+it remembers. The streams of the run are not put back: what was written stays
+written, and an input file goes on from the row it is at. A run takes a checkpoint
+of itself or of a clone of itself. To apply several updates together or not at all,
+apply them to a clone, and `restore` the run from a checkpoint of the clone when each
+was accepted.
 `unsat_core` returns a
 subset-minimal set of the parts the start at step 0 writes for a
 specification (its top-level conjuncts when it reads no step before 0) that is already
@@ -7395,6 +7407,22 @@ r.update.reason             # None; 'unsat', 'type', ... of a refused update
 r.update.revision           # (0, 1): the revision before and after
 i.step({"i0": "F."}).unwrap().missing   # ['i1']
 ```
+
+`interpreter.query(inputs)` returns what `step` would, without taking the step. A
+clone goes on by itself, and a checkpoint is a state to go back to:
+
+```python
+q = i.query({"i0": "F.", "i1": 200}).unwrap()   # i is as it was
+j = i.clone()                                   # also copy.copy(i), copy.deepcopy(i)
+cp = i.checkpoint()                             # cp.time_point, cp.spec_revision
+i.step({"i0": "F.", "i1": 3})
+i.restore(cp)                                   # before that step again
+i.restore(j.checkpoint())                       # i goes on from where j is
+```
+
+`clone` and `checkpoint` return the object itself, or raise `RuntimeError` with the
+report. A clone has no streams, unless `clone(options)` gives it some: its inputs are
+given to `step`, which returns its outputs.
 
 An `int` given to a bitvector stream is the number it is, `1` among them. `True` and
 `False` are the top and the bottom of a type without numbers (and of `bv[1]`); a
