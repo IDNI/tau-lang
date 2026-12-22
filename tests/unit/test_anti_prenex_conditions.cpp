@@ -341,6 +341,77 @@ TEST_CASE("S3: the components are the parts of the POSITIVES alone") {
 	CHECK(ap::is_negated_equation<node_t>(r.negatives[0]));
 }
 
+TEST_CASE("S3b: a variable the positives alone hold leaves before the union") {
+	// Steps `o_{t-1}·i_t ≤ o_t ≤ i_t ∪ o_{t-1}` between free `i_t`, from
+	// `o_0 = 0` to `o_n = 1`: solvable iff some `i_t` meets every element,
+	// `⋂ i_t′ = 0`. The union of all steps has 5·2^(n+4) nodes or so.
+	auto name = [](const char* v, size_t t) { return v + std::to_string(t); };
+	auto chain = [&](size_t n, bool negative, ap::block& P) {
+		tref body = conj(eq0(bf("o0")),
+			eq0(lneg(bf(name("o", n).c_str()))));
+		for (size_t t = 1; t <= n; ++t) {
+			const tref o = bf(name("o", t).c_str()),
+				p = bf(name("o", t - 1).c_str()),
+				i = bf(name("i", t).c_str());
+			body = conj(body, eq0(lor(
+				land(o, land(lneg(i), lneg(p))),
+				land(p, land(i, lneg(o))))));
+		}
+		if (negative) body = conj(body, neg(eq0(land(bf("o2"),
+			bf("a")))));
+		P.clear();
+		for (size_t t = 0; t <= n; ++t)
+			P.push_back(vr(name("o", t).c_str()));
+		return body;
+	};
+	ap::block P;
+	{
+		prepared_clause k(P, chain(14, false, P));
+		auto c = ap::ctx<node_t>::for_component(P, false);
+		const auto r = ap::squeeze<node_t>(k.conjuncts, P, c);
+		REQUIRE(r.comps.size() == 1);
+		CHECK(r.comps[0].vars.empty());
+		tref none = lneg(bf("i1"));
+		for (size_t t = 2; t <= 14; ++t)
+			none = land(none, lneg(bf(name("i", t).c_str())));
+		CHECK(same_function(r.comps[0].F, none));
+		CHECK(r.conjuncts.size() == k.conjuncts.size());
+	}
+	{
+		// `o_2`, which the negative holds, stays, and the conditions
+		// are those of the whole union.
+		prepared_clause k(P, chain(6, true, P));
+		auto c = ap::ctx<node_t>::for_component(P, false);
+		const auto r = ap::squeeze<node_t>(k.conjuncts, P, c);
+		const auto whole = ap::squeeze<node_t>(k.conjuncts, P);
+		REQUIRE(r.comps.size() == 1);
+		REQUIRE(r.comps[0].vars.size() == 1);
+		CHECK(same(r.comps[0].vars[0], vr("o2")));
+		REQUIRE(whole.comps[0].vars.size() == 7);
+		CHECK(same(ap::positive_condition<node_t>(r.comps, c),
+			ap::positive_condition<node_t>(whole.comps, c)));
+		REQUIRE(r.negatives.size() == 1);
+		const tref g = ap::term_of<node_t>(r.negatives[0],
+			ap::regime::backed);
+		CHECK(same(ap::negative_condition<node_t>(g, r.comps, P, c),
+			ap::negative_condition<node_t>(g, whole.comps, P, c)));
+	}
+	{
+		// A kept chain needs its body whole.
+		prepared_clause k(P, chain(6, false, P));
+		auto c = ap::ctx<node_t>::for_component(P, true);
+		CHECK(ap::squeeze<node_t>(k.conjuncts, P, c).comps[0].vars.size()
+			== 7);
+	}
+	{
+		// Seven terms, one below the bound: united whole.
+		prepared_clause k(P, chain(5, false, P));
+		auto c = ap::ctx<node_t>::for_component(P, false);
+		CHECK(ap::squeeze<node_t>(k.conjuncts, P, c).comps[0].vars.size()
+			== 6);
+	}
+}
+
 TEST_CASE("S4: a negative tree is rewritten at its literals, and kept") {
 	tref x = vr("x");
 	prepared_clause k({ x }, conj(eq0(lor(bf("x"), bf("a"))),

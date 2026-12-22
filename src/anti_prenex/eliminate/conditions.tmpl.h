@@ -67,6 +67,144 @@ tref zero_form(tref c) {
 	return rewriter::replace<node>(c, zero);
 }
 
+/// `squeeze`'s early quantification (conditions.h): the terms of one component,
+/// `terms`, lose every variable of `vars` that is not in `shared`, each by `∀_x`
+/// of the union of the terms holding it. The variables left are returned.
+template <NodeType node>
+block retire_variables(trefs& terms, const block& vars, const block& shared,
+	ctx<node>& c)
+{
+	using tbdd = tau_term_bdd<node>;
+	using thandle = term_handle<node>;
+	// A union of few terms is small and cheaper built whole: one variable at a
+	// time costs a union and a cofactor pair each.
+	constexpr size_t few_terms = 8;
+	if (terms.size() < few_terms) return vars;
+	block left = vars, todo = without<node>(vars, shared);
+	while (!todo.empty() && terms.size() > 1) {
+		// The variable in the fewest terms, the innermost of those.
+		size_t best = 0, fewest = terms.size() + 1;
+		for (size_t i = 0; i < todo.size(); ++i) {
+			const size_t n = std::ranges::count_if(terms,
+				[x = todo[i]](tref t) {
+					return free_in<node>(t, x); });
+			if (n <= fewest) best = i, fewest = n;
+		}
+		const tref x = todo[best];
+		todo.erase(todo.begin() + static_cast<std::ptrdiff_t>(best));
+		trefs rest;
+		typename tbdd::refs with_x;
+		for (tref t : terms) {
+			if (free_in<node>(t, x))
+				with_x.push_back(tbdd::build_bdd(t));
+			else rest.push_back(t);
+		}
+		tref u = thandle::convert_to_tau_node_or_term(
+			thandle(tbdd::bdd_or_many(std::move(with_x))),
+			find_ba_type<node>(terms.front()));
+		if (const cof_entry e = cof<node>(u, x); e.usable) {
+			u = e.p;
+			std::erase_if(left, [x](tref v) {
+				return tree<node>::subtree_equals(v, x); });
+		}
+		rest.push_back(u);
+		terms = std::move(rest);
+	}
+	// A union can lose a variable no one retired.
+	std::erase_if(left, [&terms](tref x) {
+		return std::ranges::none_of(terms, [x](tref t) {
+			return free_in<node>(t, x); }); });
+	return left;
+}
+
+template <NodeType node>
+squeeze_result<node> squeeze_with(const trefs& conjuncts, const block& X,
+	ctx<node>* c)
+{
+	using tau = tree<node>;
+	using tbdd = tau_term_bdd<node>;
+	using thandle = term_handle<node>;
+	squeeze_result<node> r;
+	// STEP 1 — the zero form, conjunct by conjunct, the positives and the
+	// negatives read off in the clause's order. An atom that folds to `T`
+	// says nothing and is dropped; one that folds to `F` decides the
+	// clause, and nothing after it is computed. A tree whose literal folds
+	// can collapse to a conjunction: its members are conjuncts of their
+	// own, or step 2 would read none of them.
+	r.conjuncts.reserve(conjuncts.size());
+	trefs positives;
+	for (tref m : conjuncts) {
+		// No BA polynomial in X: neither a positive nor a negative.
+		if (is_accepted_linear<node>(m, X)) {
+			r.conjuncts.push_back(m);
+			continue;
+		}
+		for (tref n : get_cnf_wff_clauses<node>(zero_form<node>(m)))
+		{
+			if (tau::get(n).equals_T()) continue;
+			if (tau::get(n).equals_F()) {
+				squeeze_result<node> decided;
+				decided.decided_false = true;
+				return decided;
+			}
+			DBG(assert(!is_negative_tree<node>(m)
+				|| is_negated_equation<node>(n)
+				|| is_negative_tree<node>(n));)
+			r.conjuncts.push_back(n);
+			if (is_child<node>(n, tau::bf_eq))
+				positives.push_back(n);
+			else if (is_negated_equation<node>(n)
+				|| is_negative_tree<node>(n))
+				r.negatives.push_back(n);
+		}
+	}
+	// STEP 2 — the positives squeezed per component.
+	// A union takes its terms' type id, so a one-term union is that term's
+	// own node.
+	std::vector<part<node>> ps = parts<node>(positives, X);
+	// The block variables a conjunct that is no positive holds.
+	block shared;
+	if (c && !c->keep_functional) for (tref m : r.conjuncts)
+		if (!is_child<node>(m, tau::bf_eq)
+			|| is_linear_arithmetic<node>(m))
+				for (tref x : fv_intersect<node>(m, X))
+					if (!subtree_vec_contains<node>(shared, x))
+						shared.push_back(x);
+	// Per value type, its components' unions: `f`'s operands.
+	std::vector<std::pair<ba_type_id, typename tbdd::refs>> fs;
+	r.comps.reserve(ps.size());
+	for (part<node>& p : ps) {
+		trefs terms;
+		terms.reserve(p.conjuncts.size());
+		for (tref a : p.conjuncts)
+			terms.push_back(term_of<node>(a, regime::backed));
+		const ba_type_id type = find_ba_type<node>(terms.front());
+		if (c && !c->keep_functional)
+			p.vars = retire_variables<node>(terms, p.vars, shared, *c);
+		typename tbdd::refs part_terms;
+		part_terms.reserve(terms.size());
+		for (tref t : terms) {
+			DBG(assert(type == find_ba_type<node>(t));)
+			part_terms.push_back(tbdd::build_bdd(t));
+		}
+		const auto F = tbdd::bdd_or_many(std::move(part_terms));
+		auto it = std::ranges::find(fs, type,
+			&std::pair<ba_type_id, typename tbdd::refs>::first);
+		if (it == fs.end())
+			it = fs.emplace(fs.end(), type, typename tbdd::refs{});
+		it->second.push_back(F);
+		r.comps.push_back(component<node>{
+			thandle::convert_to_tau_node_or_term(thandle(F), type),
+			std::move(p.vars) });
+	}
+	// Per type, `f = ⋃_k F_k` over pairwise disjoint `X_k`.
+	r.f.reserve(fs.size());
+	for (auto& [type, Fs] : fs)
+		r.f.push_back(thandle::convert_to_tau_node_or_term(
+			thandle(tbdd::bdd_or_many(std::move(Fs))), type));
+	return r;
+}
+
 } // namespace conditions_detail
 
 // --- the freeze -------------------------------------------------------------------
@@ -93,78 +231,14 @@ freeze_result<node> freeze_opaque_components(const trefs& conjuncts,
 
 template <NodeType node>
 squeeze_result<node> squeeze(const trefs& conjuncts, const block& X) {
-	using tau = tree<node>;
-	using tbdd = tau_term_bdd<node>;
-	using thandle = term_handle<node>;
-	using namespace conditions_detail;
-	squeeze_result<node> r;
-	// STEP 1 — the zero form, conjunct by conjunct, the positives and the
-	// negatives read off in the clause's order. An atom that folds to `T`
-	// says nothing and is dropped; one that folds to `F` decides the
-	// clause, and nothing after it is computed. A tree whose literal folds
-	// can collapse to a conjunction: its members are conjuncts of their
-	// own, or step 2 would read none of them.
-	r.conjuncts.reserve(conjuncts.size());
-	trefs positives;
-	for (tref c : conjuncts) {
-		// No BA polynomial in X: neither a positive nor a negative.
-		if (is_accepted_linear<node>(c, X)) {
-			r.conjuncts.push_back(c);
-			continue;
-		}
-		for (tref n : get_cnf_wff_clauses<node>(zero_form<node>(c)))
-		{
-			if (tau::get(n).equals_T()) continue;
-			if (tau::get(n).equals_F()) {
-				squeeze_result<node> decided;
-				decided.decided_false = true;
-				return decided;
-			}
-			DBG(assert(!is_negative_tree<node>(c)
-				|| is_negated_equation<node>(n)
-				|| is_negative_tree<node>(n));)
-			r.conjuncts.push_back(n);
-			if (is_child<node>(n, tau::bf_eq))
-				positives.push_back(n);
-			else if (is_negated_equation<node>(n)
-				|| is_negative_tree<node>(n))
-				r.negatives.push_back(n);
-		}
-	}
-	// STEP 2 — the positives squeezed per component.
-	// A union takes its terms' type id, so a one-term union is that term's
-	// own node.
-	std::vector<part<node>> ps = parts<node>(positives, X);
-	// Per value type, its components' unions: `f`'s operands.
-	std::vector<std::pair<ba_type_id, typename tbdd::refs>> fs;
-	r.comps.reserve(ps.size());
-	for (part<node>& p : ps) {
-		ba_type_id type = 0;
-		typename tbdd::refs part_terms;
-		part_terms.reserve(p.conjuncts.size());
-		for (tref a : p.conjuncts) {
-			const tref t = term_of<node>(a, regime::backed);
-			const ba_type_id t_type = find_ba_type<node>(t);
-			DBG(assert(type == 0 || type == t_type);)
-			type = t_type;
-			part_terms.push_back(tbdd::build_bdd(t));
-		}
-		const auto F = tbdd::bdd_or_many(std::move(part_terms));
-		auto it = std::ranges::find(fs, type,
-			&std::pair<ba_type_id, typename tbdd::refs>::first);
-		if (it == fs.end())
-			it = fs.emplace(fs.end(), type, typename tbdd::refs{});
-		it->second.push_back(F);
-		r.comps.push_back(component<node>{
-			thandle::convert_to_tau_node_or_term(thandle(F), type),
-			std::move(p.vars) });
-	}
-	// Per type, `f = ⋃_k F_k` over pairwise disjoint `X_k`.
-	r.f.reserve(fs.size());
-	for (auto& [type, Fs] : fs)
-		r.f.push_back(thandle::convert_to_tau_node_or_term(
-			thandle(tbdd::bdd_or_many(std::move(Fs))), type));
-	return r;
+	return conditions_detail::squeeze_with<node>(conjuncts, X, nullptr);
+}
+
+template <NodeType node>
+squeeze_result<node> squeeze(const trefs& conjuncts, const block& X,
+	ctx<node>& c)
+{
+	return conditions_detail::squeeze_with<node>(conjuncts, X, &c);
 }
 
 // --- the three conditions ---------------------------------------------------------

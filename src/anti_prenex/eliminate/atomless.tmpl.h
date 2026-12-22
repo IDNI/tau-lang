@@ -84,7 +84,7 @@ tref eliminate_atomless_clause(const trefs& conjuncts, const block& X,
 	// 2. SQUEEZE, then the conditions. `O1` and `O2` inside
 	// `NEGATIVE_CONDITION` reason under `pos` as a sibling assumption, so
 	// `pos` is computed first and its `F` ends the clause.
-	const squeeze_result<node> s = squeeze<node>(fr.conjuncts, fr.X);
+	const squeeze_result<node> s = squeeze<node>(fr.conjuncts, fr.X, c);
 	if (s.decided_false) return _F<node>();
 	const tref pos = positive_condition<node>(s.comps, c);
 	if (tau::get(pos).equals_F()) return _F<node>();

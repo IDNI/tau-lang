@@ -3169,7 +3169,7 @@ a tree's own ∧/∨ structure; conjoining one per negative conjunct is the
 atomless method's licence alone (inv. 1).
 
 ```
-SQUEEZE(clause, X) → (f, comps, negatives, clause):
+SQUEEZE(clause, X, ctx) → (f, comps, negatives, clause):
  1. clause ← NORM_EQUATION applied to every (¬)equation outside a LINEAR
     conjunct, the literals of a negative tree included, each result
     through SIMPLIFY_ATOM (inv. 6), the clause re-read into conjuncts
@@ -3198,6 +3198,17 @@ SQUEEZE(clause, X) → (f, comps, negatives, clause):
             (x + b = x + c gives b + c = 0) is a part of its own over NO
             variable: PARTS tolerates it, and
             DISCHARGE over the empty block emits the atom as it is
+    unless ctx.keep_functional, in a part of eight terms or more:
+        for x ∈ X_k in no conjunct but part k's positives, fewest terms first:
+            replace the terms holding x by ∀ₓ of their union     // COF's p
+            X_k ← X_k ∖ {x}
+    //   EARLY QUANTIFICATION, exact in any BA: ∃x(t ∪ s = 0 ∧ ψ) is
+    //   ∀ₓt ∪ s = 0 ∧ ψ for x ∉ FV(s), FV(ψ). The union of a whole part can
+    //   be exponential in its length — steps o_{t−1}·i_t ≤ o_t ≤ i_t ∪ o_{t−1}
+    //   between outer variables i — where one variable at a time stays
+    //   constant. f and F_k are then over the variables left, the
+    //   conditions below the same functions, SUBSUME's test the same too
+    //   (gᵢgⱼ′ holds no such x), and clause stays as it was.
     //   The push's own incidence pass counts negatives as connections, so a
     //   clause whose positives are linked only through negative material
     //   — the shape a negative tree (§1) brings to the leaf whole — arrives
@@ -3330,7 +3341,7 @@ ELIMINATE_ATOMLESS_CLAUSE(clause, X, ctx):
     // hazard), so DISCHARGE would emit that x free.
     frozen, clause, X ← FREEZE_OPAQUE_COMPONENTS(clause, X, opaque?)
     if X = ∅: return frozen
- 2. f, comps, negatives, clause ← SQUEEZE(clause, X)
+ 2. f, comps, negatives, clause ← SQUEEZE(clause, X, ctx)
     // O1 and O2 reason under pos as a sibling assumption.
     pos ← POSITIVE_CONDITION(comps, ctx)               // ⇒ ⋀_k ∀_{X_k} F_k = 0
     if pos = F: return F        // some component has no common zero: ∃X.clause is F
@@ -3836,7 +3847,7 @@ ELIMINATE_PURE_FINITE_CLAUSE(clause, X, ctx):
     // when called from the router, whose split already guarantees it.
     frozen, clause, X ← FREEZE_OPAQUE_COMPONENTS(clause, X, opaque?)
     if X = ∅: return frozen
- 2. f, comps, negatives, clause ← SQUEEZE(clause, X)
+ 2. f, comps, negatives, clause ← SQUEEZE(clause, X, ctx)
     negatives, clause, X ← SUBSUME_NEGATIVES(f, clause, X, ctx)
     //   modulo the whole f: the strongest test; a variable subsumption drops
     //   from X sat in no positive, so comps stand

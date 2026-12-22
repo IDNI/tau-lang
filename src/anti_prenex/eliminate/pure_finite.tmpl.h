@@ -360,7 +360,7 @@ tref eliminate_pure_finite_clause(const trefs& conjuncts, const block& X,
 	if (fr.X.empty()) return fr.frozen;
 	// 2. SQUEEZE, then SUBSUME modulo each type's `f`. The components
 	// stand: a variable the subsumption drops sat in no positive.
-	const squeeze_result<node> s = squeeze<node>(fr.conjuncts, fr.X);
+	const squeeze_result<node> s = squeeze<node>(fr.conjuncts, fr.X, c);
 	if (s.decided_false) return _F<node>();
 	const subsume_result<node> sb = subsume_negatives<node>(s.f,
 		s.conjuncts, fr.X, c);
