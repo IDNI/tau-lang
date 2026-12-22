@@ -138,6 +138,9 @@ TEST_SUITE("Tau API - LTL execution through get_interpreter") {
 	// stream. write() leaves both unwritten; the step outputs leave them out.
 	TEST_CASE("step outputs are the outputs write() writes") {
 		struct fixed_provider : step_provider<node_t> {
+			std::shared_ptr<step_provider<node_t>> clone() const override {
+				return std::make_shared<fixed_provider>();
+			}
 			result<std::optional<solution<node_t>>> produce(
 				const trefs&, const assignment<node_t>&,
 				int_t time_point, int_t) override

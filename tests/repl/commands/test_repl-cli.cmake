@@ -97,6 +97,18 @@ add_multiline_repl_test(cli-spec_statement_without_its_dot
 	"Multiple main formulas.*ends with a '\\.'"
 	NO_FAIL_REGEX STDIN "always o1[t] = 1\\nalways o2[t] = 0.\\n"
 	NO_X FLAGS "-" "-q" TIMEOUT 120)
+# One overflow mode for all statements: a directive between two of them that
+# changes the mode is refused and nothing runs; one that repeats it is not.
+add_multiline_repl_test(cli-spec_statements_under_two_overflow_modes
+	"read under one overflow mode"
+	FAIL_REGEX "Execution step|o1\\[0\\]"
+	STDIN "overflow on.\\nalways o1[t]:bv[8] = {5}:bv[8].\\noverflow off.\\nalways o2[t]:bv[8] = {2}:bv[8].\\n"
+	NO_X FLAGS "-" "-q" TIMEOUT 120 REQUIRES bv)
+add_multiline_repl_test(cli-spec_statements_overflow_mode_repeated
+	"o1\\[0\\] *:= 5[\r\n].*o2\\[0\\] *:= 2[\r\n]"
+	FAIL_REGEX "Error|one overflow mode"
+	STDIN "overflow off.\\nalways o1[t]:bv[8] = {5}:bv[8].\\noverflow off.\\nalways o2[t]:bv[8] = {2}:bv[8].\\n"
+	NO_X FLAGS "-" "-q" TIMEOUT 120 REQUIRES bv)
 
 # An empty specification on stdin returns success early (main.cpp:94) without
 # constructing an interpreter at all.

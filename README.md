@@ -1878,9 +1878,9 @@ A command is:
   and `history` (with their forms that print one entry) are not bounded;
 - a step of `run`, the writing of its outputs, an update of the
   specification it makes, and the setup before its first step. The time a
-  step waits for input does not count. A run whose step a limit stopped
-  midway does not go on: its state is that of the unfinished step, and the
-  API answers each later step of it with an error;
+  step waits for input does not count. A step that a limit stops is not
+  taken, and an update that a limit stops is not applied: the run is where it
+  was, and through the API it can go on, as told below;
 - a call of the C++ API or of the bindings;
 - `tau gen` or `tau compile` of one spec.
 
@@ -1979,8 +1979,16 @@ tenth of a second goes on in a child process, which the cancellation ends; one
 that solves for the values of a step is asked again in turns of doubling length,
 so there a cancellation can wait as long as the question has taken so far, and so
 it can on Windows, which has no such child. No answer depends on whether a call can
-be cancelled. A step that is cancelled or stopped by a limit midway ends its run, as
-above.
+be cancelled.
+
+A step of a run is taken whole or not at all. When it ends with an error, be it a
+limit, a cancellation, an input it refuses, an output that cannot be written or an
+update whose file cannot be opened, the run is as it was before the step: its time,
+its specification with the revisions, and every value it remembers. It can be given
+the same step again, for instance with a longer time, or another one. The same holds
+for `update`. What the step wrote to a file or a stream before it failed stays
+written, and is written again when the step is taken again; an input stream gives the
+step the value it gave it before. `tau` itself ends a run at a step that fails.
 
 `ltl-timeout` (and `-T`), `ltl-closed-regions-timeout`,
 `ltl-data-game-max-nodes`, `ltl-data-game-max-memo`,
@@ -5954,6 +5962,8 @@ Furthermore, Tau specifications are always displayed normalized during execution
 The REPL informs the user whenever an update was done successfully by printing the new, updated specification.
 If Tau finds a way to perform the update but cannot open an input or output file it needs,
 the run stops and reports the file error. It does not continue under the old specification.
+For a program that uses Tau as a library, the step that carried the update is then not taken, and
+the run can go on with another one.
 
 What became of an update has four answers. A program that uses Tau as a library reads them from
 `last_update` after a step, `update` or `can_extend` (see
@@ -7849,6 +7859,18 @@ text with or without the `.` that ends a specification. `take_step` is `step`
 with the inputs by stream name: it returns the outputs, each with the name of its
 type, and the result of the update, or the inputs the step still needs, and then
 no step was taken.
+`query` gives the same answer as `take_step` without taking the step: the run stays
+as it was, whatever was asked. `clone` gives a second run that goes on from the
+step the first is at; nothing done to one changes the other. It has none of the
+streams of the first, so it reads no input but the values given to its steps and
+writes no file or console; `interpreter_options` gives it streams of its own.
+`checkpoint_of` keeps the state a run is in, and `restore` puts the run back into it,
+any number of times: the step, the specification with its revisions, and the values
+it remembers. The streams of the run are not put back: what was written stays
+written, and an input file goes on from the row it is at. A run takes a checkpoint
+of itself or of a clone of itself. To apply several updates together or not at all,
+apply them to a clone, and `restore` the run from a checkpoint of the clone when each
+was accepted.
 `unsat_core` returns a
 subset-minimal set of the parts the start at step 0 writes for a
 specification (its top-level conjuncts when it reads no step before 0) that is already
@@ -7921,6 +7943,22 @@ r.update.reason             # None; 'unsat', 'type', ... of a refused update
 r.update.revision           # (0, 1): the revision before and after
 i.step({"i0": "F."}).unwrap().missing   # ['i1']
 ```
+
+`interpreter.query(inputs)` returns what `step` would, without taking the step. A
+clone goes on by itself, and a checkpoint is a state to go back to:
+
+```python
+q = i.query({"i0": "F.", "i1": 200}).unwrap()   # i is as it was
+j = i.clone()                                   # also copy.copy(i), copy.deepcopy(i)
+cp = i.checkpoint()                             # cp.time_point, cp.spec_revision
+i.step({"i0": "F.", "i1": 3})
+i.restore(cp)                                   # before that step again
+i.restore(j.checkpoint())                       # i goes on from where j is
+```
+
+`clone` and `checkpoint` return the object itself, or raise `RuntimeError` with the
+report. A clone has no streams, unless `clone(options)` gives it some: its inputs are
+given to `step`, which returns its outputs.
 
 An `int` given to a bitvector stream is the number it is, `1` among them. `True` and
 `False` are the top and the bottom of a type without numbers (and of `bv[1]`); a

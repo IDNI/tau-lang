@@ -359,8 +359,9 @@ TEST_SUITE("data game: closed regions") {
 		auto solve = [&](tref fm, int_t) {
 			return pack_solve<node_t, subtree_map<node_t, tref>>(bv2, fm);
 		};
+		auto at = strategy->opening();
 		for (int_t t = 0; t < 6; ++t) {
-			auto out = strategy->step(get, t, solve);
+			auto out = strategy->step(at, get, t, solve);
 			REQUIRE(out.has_value());
 			tref o[2] = { nullptr, nullptr };
 			for (const char* name : { "o2", "o3" }) {

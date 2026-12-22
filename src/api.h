@@ -1564,7 +1564,9 @@ struct api {
 	///   to pause and prompt).  When false, outputs are always returned.
 	/// @return A map from (stream_name, time_point) to output value
 	///         strings, or a structured error (code::invalid_state when
-	///         awaiting input or an interactive pause) on failure.
+	///         awaiting input or an interactive pause) on failure. After an
+	///         error @p i is as it was, except for the interactive pause,
+	///         which follows a step that was taken.
 	static result<std::map<stream_at, std::string>> step(
 		interpreter<node>& i,
 		std::map<stream_at, std::string> inputs,
@@ -1647,10 +1649,57 @@ struct api {
 	 * An input the step reads that is not given is named in
 	 * `step_outcome::missing`, never filled in, and then nothing changes.
 	 * An input the step does not read is taken as step() takes it.
-	 * @return What the step did, or the error of step().
+	 * @return What the step did, or the error of step(), and then @p i is as
+	 * it was: a step is taken with its outputs written and its update
+	 * decided, or not at all, also when a limit stops it.
 	 */
 	static result<step_outcome> take_step(interpreter<node>& i,
 		const std::map<std::string, std::string>& inputs);
+
+	/**
+	 * @brief What take_step() of @p i with @p inputs would do, without doing
+	 * it: the outputs, the inputs that are missing and what would become of
+	 * the update the step carries.
+	 *
+	 * The step is taken on a clone (clone()), which is then dropped. @p i
+	 * and the types of the session stay as they were, also when a limit
+	 * stops the query, and no stream is read or written.
+	 */
+	static result<step_outcome> query(interpreter<node>& i,
+		const std::map<std::string, std::string>& inputs);
+
+	/**
+	 * @brief A second run that goes on from the step @p i is at.
+	 *
+	 * Given the same values, the two answer alike from there on, and nothing
+	 * done to one changes the other. What never changes, such as a solved
+	 * game, is shared, so a clone costs little.
+	 *
+	 * The clone has none of the streams of @p i. Its inputs come from the
+	 * values given to step() or take_step() and its outputs are what those
+	 * return; it opens no file, also not one that a later update names.
+	 * @p options gives it streams of its own, by name.
+	 * @return The clone, or an error when a stream of @p options cannot be
+	 * opened.
+	 */
+	static result<interpreter<node>> clone(const interpreter<node>& i,
+		const interpreter_options& options = {});
+
+	/// The state @p i is in, to go back to with restore().
+	static result<checkpoint<node>> checkpoint_of(const interpreter<node>& i);
+
+	/**
+	 * @brief Put @p i back into the state @p at, taken of @p i or of a clone
+	 * of it: the step, the specification with its revisions, and the values
+	 * the run remembers.
+	 *
+	 * The streams of @p i stay as they are: what was written stays written,
+	 * and the steps after @p at are written again when they are taken again.
+	 * @return An error, with @p i as it was, when @p at is of another run or
+	 * a stream it names cannot be opened.
+	 */
+	static result<void> restore(interpreter<node>& i,
+		const checkpoint<node>& at);
 
 	/// Drive the interpreter through its full step loop (see
 	/// interpreter::run_loop): steps until the spec is exhausted, input
@@ -1790,16 +1839,23 @@ private:
 	/// wff/bf nodes (via resolve_io_vars).
 	static result<rr<node>> get_nso_rr(tref expr);
 	/// The tail of both step() overloads: writes the outputs of
-	/// @p stepped, returns the ones write() writes, runs the update the
-	/// step carries and, with @p pause, refuses a step that does not
-	/// continue on its own. @p r holds the report of the step so far.
+	/// @p stepped, returns the ones write() writes and runs the update the
+	/// step carries. @p goes_on tells whether the run continues on its own.
+	/// @p r holds the report of the step so far.
 	static result<std::map<stream_at, std::string>> finish_step(
 		interpreter<node>& i,
 		result<std::map<stream_at, std::string>>&& r,
 		result<typename interpreter<node>::step_result>&& stepped,
-		bool pause);
+		bool& goes_on);
+	/// A step of @p i as one command: @p step takes it and sets its
+	/// argument to whether the run continues on its own. A step that fails
+	/// is not taken (interpreter::whole_or_nothing). With @p pause, one that
+	/// was taken and does not continue on its own is an error as well.
+	template <typename F>
+	static result<std::map<stream_at, std::string>> whole_step(
+		interpreter<node>& i, bool pause, F&& step);
 	/// The body of step(i) and step_noninteractive(i): a step whose
-	/// inputs come from the remapped streams; @p pause as finish_step's.
+	/// inputs come from the remapped streams; @p pause as whole_step's.
 	static result<std::map<stream_at, std::string>> step_from_streams(
 		interpreter<node>& i, bool pause);
 	/// get_spec(), with @p as_written choosing get_spec_as_written().

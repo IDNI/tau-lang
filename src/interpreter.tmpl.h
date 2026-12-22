@@ -532,9 +532,6 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 template <NodeType node>
 result<bool> interpreter<node>::write(const assignment<node>& output_values) {
 	result<bool> r;
-	if (stopped_midway) return r.with_error(code::runtime_error,
-		messages_stopped_midway);
-	midway_guard midway{ stopped_midway };
 	LOG_TRACE << "write/output_values: " << LOG_VAL(output_values);
 	// outputs computed on a full bdd node table are unknown: none is written
 	if (bdd_node_table_exhausted)
@@ -630,6 +627,32 @@ static result<bool> rebuild_streams(streams_t& streams, sources_t& sources,
 	streams = std::move(new_streams);
 	sources = std::move(new_sources);
 	return r.with_value(true);
+}
+
+// The reader of the file @p id: in a detached run (io_context::detached) one
+// that has no values, and no file is opened.
+template <NodeType node>
+static result<std::shared_ptr<serialized_constant_input_stream>>
+	open_input_file(const io_context<node>& ctx, size_t id)
+{
+	result<std::shared_ptr<serialized_constant_input_stream>> r;
+	if (ctx.detached) return r.with_value(
+		std::make_shared<vector_input_stream>(std::vector<std::string>{}));
+	TAU_TRY(auto file, file_input_stream::make(dict(id)));
+	return r.with_value(std::move(file));
+}
+
+// The writer of the file @p id, which open_deferred_outputs() opens; in a
+// detached run one that keeps nothing.
+template <NodeType node>
+static result<std::shared_ptr<serialized_constant_output_stream>>
+	open_output_file(const io_context<node>& ctx, size_t id)
+{
+	result<std::shared_ptr<serialized_constant_output_stream>> r;
+	if (ctx.detached)
+		return r.with_value(std::make_shared<silent_output_stream>());
+	TAU_TRY(auto file, file_output_stream::make(dict(id), true));
+	return r.with_value(std::move(file));
 }
 
 /** @internal @copydoc interpreter::rebuild_inputs @endinternal */
@@ -772,8 +795,8 @@ result<bool> interpreter<node>::build_inputs(
 							std::move(old_physical));
 					else {
 						auto f = r.merge_take(
-							file_input_stream::make(
-								dict(layout.stream_id)));
+							open_input_file(ctx,
+								layout.stream_id));
 						if (!f) return r;
 						physical = std::make_unique<
 							adt_shared_physical_input_stream>(
@@ -844,8 +867,7 @@ result<bool> interpreter<node>::build_inputs(
 					out_inputs.emplace(var, pv->second);
 				else {
 					auto f = r.merge_take(
-						file_input_stream::make(
-							dict(stream_id)));
+						open_input_file(ctx, stream_id));
 					if (!f) return r;
 					out_inputs.emplace(var, std::move(*f));
 				}
@@ -1142,8 +1164,8 @@ result<bool> interpreter<node>::build_outputs(
 								messages::input_and_output_on_one_file,
 								{{label::name, dict(layout.stream_id)}});
 						auto f = r.merge_take(
-							file_output_stream::make(
-								dict(layout.stream_id), true));
+							open_output_file(ctx,
+								layout.stream_id));
 						if (!f) return r;
 						physical = std::make_unique<
 							adt_shared_physical_output_stream>(
@@ -1209,8 +1231,7 @@ result<bool> interpreter<node>::build_outputs(
 							messages::input_and_output_on_one_file,
 							{{label::name, dict(stream_id)}});
 					auto f = r.merge_take(
-						file_output_stream::make(
-							dict(stream_id), true));
+						open_output_file(ctx, stream_id));
 					if (!f) return r;
 					out_outputs.emplace(var, std::move(*f));
 				}
@@ -1231,11 +1252,182 @@ interpreter<node>::interpreter(
 	std::vector<htrefs>& ubt_ctn, auto& original_spec, auto& output_partition,
 	assignment<node>& memory,
 	const io_context<node>& ctx)
-	: ubt_ctn(std::move(ubt_ctn)), original_spec(std::move(original_spec)),
-		memory(std::move(memory)), ctx(ctx),
-		output_partition(std::move(output_partition))
 {
+	static_assert(sizeof(interpreter) == sizeof(interpreter_layout<node>),
+		"a data member of the interpreter belongs in one of its groups "
+		"(run_fixed ... run_streams), so that a copy of a run has it");
+	this->ubt_ctn = std::move(ubt_ctn);
+	this->original_spec = std::move(original_spec);
+	this->memory = std::move(memory);
+	this->ctx = ctx;
+	this->output_partition = std::move(output_partition);
 	compute_lookback_and_initial();
+}
+
+/** @internal @copydoc interpreter::interpreter(const interpreter&) @endinternal */
+template <NodeType node>
+interpreter<node>::interpreter(const interpreter& other)
+	: live_registry<interpreter>(other), run_fixed<node>(other),
+	run_revision<node>(other), run_step<node>(other),
+	run_computed<node>(other), run_call<node>(other),
+	run_streams<node>(other),
+	provider_(other.provider_ ? other.provider_->clone() : nullptr) {}
+
+/** @internal @copydoc interpreter::for_putting_back @endinternal */
+template <NodeType node>
+interpreter<node>::interpreter(const interpreter& run, for_putting_back)
+	: run_revision<node>(run), run_step<node>(run), run_computed<node>(run),
+	run_call<node>(run), run_streams<node>(run) {}
+
+/** @internal @copydoc interpreter::whole_or_nothing @endinternal */
+template <NodeType node>
+interpreter<node>::whole_or_nothing::whole_or_nothing(interpreter& run)
+	: run(run)
+{
+	if (run.unfinished_) return;
+	keeps_every_step = !revision_history_steps;
+	ledger_reach = run.ledger_.reach();
+	provider = run.provider_;
+	if (provider) put_strategy_back = provider->place();
+	{
+		// taken out while the rest is copied
+		struct aside_t {
+			interpreter& run;
+			const bool history_too;
+			fresh_element_ledger ledger = std::move(run.ledger_);
+			std::unordered_map<tref, tref> memo
+				= std::move(run.tp_rewrite_memo_);
+			run_history<node> history = history_too
+				? std::move(run.history_) : run_history<node>{};
+			void swap() {
+				std::swap(ledger, run.ledger_);
+				std::swap(memo, run.tp_rewrite_memo_);
+				if (history_too) std::swap(history, run.history_);
+			}
+			~aside_t() { swap(); }
+		} aside{ run, keeps_every_step };
+		run.ledger_ = {};
+		run.tp_rewrite_memo_.clear();
+		if (keeps_every_step) run.history_.clear();
+		before.emplace(interpreter(run, for_putting_back{}));
+	}
+	run.unfinished_ = true;
+}
+
+template <NodeType node>
+interpreter<node>::whole_or_nothing::~whole_or_nothing() {
+	if (!before) return;
+	if (kept) { run.unfinished_ = false; return; }
+	// Everything is moved from here on: this also runs after a failed
+	// allocation, where another one would end the process.
+	// what the failed work says of itself
+	before->input_ended = run.input_ended;
+	before->failed_read_stream = std::move(run.failed_read_stream);
+	before->announced_step_ = run.announced_step_;
+	before->last_update = run.last_update.status == update_status::refused
+		? run.last_update : update_result::nothing(before->spec_revision_);
+	if (run.demote_failure_ && !run.far_timed_out_)
+		before->demote_failure_ = std::move(run.demote_failure_);
+	// what was not copied
+	before->ledger_ = std::move(run.ledger_);
+	before->ledger_.forget_since(std::move(ledger_reach));
+	before->tp_rewrite_memo_ = std::move(run.tp_rewrite_memo_);
+	before->tp_rewrite_memo_t_ = run.tp_rewrite_memo_t_;
+	before->m_at_last_gc = run.m_at_last_gc;
+	if (keeps_every_step) {
+		before->history_ = std::move(run.history_);
+		before->history_.forget_from(before->time_point);
+	}
+	static_cast<run_revision<node>&>(run) = std::move(*before);
+	static_cast<run_step<node>&>(run) = std::move(*before);
+	static_cast<run_computed<node>&>(run) = std::move(*before);
+	static_cast<run_call<node>&>(run) = std::move(*before);
+	static_cast<run_streams<node>&>(run) = std::move(*before);
+	run.provider_ = std::move(provider);
+	if (put_strategy_back) put_strategy_back();
+}
+
+// The streams @p given by name, with the hidden ones of @p run, which a value
+// of type tau is compiled with (register_compiled_streams) and nobody names.
+template <typename remap_t>
+static remap_t with_hidden_streams(remap_t given, const remap_t& run) {
+	for (const auto& [name, stream] : run)
+		if (is_program_set_stream(name)) given.emplace(name, stream);
+	return given;
+}
+
+/** @internal @copydoc interpreter::detached @endinternal */
+template <NodeType node>
+result<interpreter<node>> interpreter<node>::detached(
+	const input_streams_remap& input_remaps,
+	const output_streams_remap& output_remaps) const
+{
+	result<interpreter> r;
+	interpreter copy(*this);
+	copy.ctx.detached = true;
+	copy.ctx.input_remaps = with_hidden_streams(input_remaps,
+		ctx.input_remaps);
+	copy.ctx.output_remaps = with_hidden_streams(output_remaps,
+		ctx.output_remaps);
+	copy.ctx.console_input_factory = [](const std::string&) {
+		return std::make_shared<vector_input_stream>(
+			std::vector<std::string>{}); };
+	copy.ctx.console_output_factory = [](const std::string&) {
+		return std::make_shared<silent_output_stream>(); };
+	subtree_map<node, size_t> outs, ins;
+	keep_run_streams(outs, ins);
+	static_cast<run_streams<node>&>(copy) = {};
+	TAU_TRY([[maybe_unused]] bool read, copy.rebuild_inputs(ins));
+	TAU_TRY([[maybe_unused]] bool written, copy.rebuild_outputs(outs));
+	TAU_TRY([[maybe_unused]] bool opened,
+		copy.open_deferred_outputs(copy.outputs));
+	return r.with_value(std::move(copy));
+}
+
+/** @internal @copydoc interpreter::back_at @endinternal */
+template <NodeType node>
+result<interpreter<node>> interpreter<node>::back_at(const interpreter& state)
+	const
+{
+	result<interpreter> r;
+	if (state.origin_ != origin_) return r.with_error(code::invalid_argument,
+		"the state is of another run: a run goes back only to a state of "
+		"its own or of its clones");
+	interpreter next(state);
+	// where this run reads and writes, and what its host set, stays
+	next.ctx.detached = ctx.detached;
+	next.ctx.input_remaps = with_hidden_streams(ctx.input_remaps,
+		state.ctx.input_remaps);
+	next.ctx.output_remaps = with_hidden_streams(ctx.output_remaps,
+		state.ctx.output_remaps);
+	next.ctx.console_input_factory = ctx.console_input_factory;
+	next.ctx.console_output_factory = ctx.console_output_factory;
+	next.announce_no_output = announce_no_output;
+	next.sweeps_near_memory_limit = sweeps_near_memory_limit;
+	next.m_at_last_gc = m_at_last_gc;
+	subtree_map<node, size_t> outs, ins;
+	state.keep_run_streams(outs, ins);
+	// the streams that stay: those of this run, then those of the state
+	run_streams<node>& kept = next;
+	kept = *this;
+	if (!state.ctx.detached) {
+		auto add = [](auto& to, const auto& from) {
+			to.insert(from.begin(), from.end()); };
+		// a stream goes with the file it was opened from
+		for (const auto& [v, id] : state.input_stream_sources)
+			if (!kept.inputs.contains(v))
+				kept.input_stream_sources.emplace(v, id);
+		for (const auto& [v, id] : state.output_stream_sources)
+			if (!kept.outputs.contains(v))
+				kept.output_stream_sources.emplace(v, id);
+		add(kept.inputs, state.inputs);
+		add(kept.outputs, state.outputs);
+	}
+	TAU_TRY([[maybe_unused]] bool read, next.rebuild_inputs(ins));
+	TAU_TRY([[maybe_unused]] bool written, next.rebuild_outputs(outs));
+	TAU_TRY([[maybe_unused]] bool opened,
+		next.open_deferred_outputs(next.outputs));
+	return r.with_value(std::move(next));
 }
 
 // Whether `rep`, the report of a failed check, refutes what was checked: it
@@ -1610,6 +1802,65 @@ static void unregister_named_streams(io_context<node>& ctx,
 		ctx.output_remaps.erase(n);
 	}
 }
+
+// Gives the session the hidden streams of a run while a call of the run works,
+// and takes them out again: the predictions, selectors and universe inputs of
+// the values of type tau it plays as compiled specifications
+// (is_program_set_stream). A revision and a reset solve the game of the run
+// again, which reads its streams by name against the session. They are the
+// run's own: left in the session, they gave the streams of a later run of the
+// process their types, and an update there other names than in a process that
+// had not done this run's work (update_specification). @p run is the context
+// of the run, which keeps them. Nothing happens for a run without hidden
+// streams, nor inside another call of the same run.
+template <NodeType node>
+class hidden_streams_scope {
+public:
+	explicit hidden_streams_scope(const io_context<node>& run) {
+		std::vector<std::string> names;
+		for (const auto& [n, _] : run.input_remaps)
+			if (is_program_set_stream(n)) names.push_back(n);
+		for (const auto& [n, _] : run.output_remaps)
+			if (is_program_set_stream(n)) names.push_back(n);
+		if (names.empty()) return;
+		auto named = [&names](const auto& kv) {
+			tref v;
+			if constexpr (std::is_same_v<std::decay_t<
+				decltype(kv.first)>, tref>) v = kv.first;
+			else v = kv.first->get();
+			return std::ranges::find(names, get_var_name<node>(v))
+				!= names.end();
+		};
+		auto& defs = definitions<node>::instance();
+		io_context<node>& session = *defs.get_io_context();
+		// inside another call of this run they are there already
+		if (std::ranges::all_of(run.types, [&](const auto& kv) {
+			if (!named(kv)) return true;
+			auto it = session.types.find(kv.first);
+			return it != session.types.end() && it->second == kv.second
+				&& session.inputs.contains(kv.first)
+					== run.inputs.contains(kv.first);
+		})) return;
+		put_back.emplace();
+		unregister_named_streams<node>(session, names);
+		std::erase_if(*defs.get_global_scope(), named);
+		auto take = [&named](auto& to, const auto& from) {
+			for (const auto& kv : from) if (named(kv)) to.insert(kv); };
+		take(session.types, run.types);
+		take(session.inputs, run.inputs);
+		take(session.outputs, run.outputs);
+		for (const auto& kv : run.input_remaps)
+			if (is_program_set_stream(kv.first))
+				session.input_remaps.insert(kv);
+		for (const auto& kv : run.output_remaps)
+			if (is_program_set_stream(kv.first))
+				session.output_remaps.insert(kv);
+	}
+	hidden_streams_scope(const hidden_streams_scope&) = delete;
+	hidden_streams_scope& operator=(const hidden_streams_scope&) = delete;
+private:
+	std::optional<definitions_scope<node>> put_back;
+};
 
 // @p fm with each constant of @p chosen at its value; @p read gets the
 // constants @p fm held.
@@ -2960,6 +3211,8 @@ result<interpreter<node>>
 	// (witness_ltl_route), as the decision of its realizability is.
 	bool witness_ltl_route = false;
 	io_context<node> ctx_with_witnesses;
+	// in the session until the run is built
+	std::optional<hidden_streams_scope<node>> hidden_streams;
 	// the run's term as written, which `this` and a printed specification
 	// show in place of its compiled clauses (this_as_written)
 	std::vector<std::pair<std::string, htref>> written_terms;
@@ -2984,9 +3237,7 @@ result<interpreter<node>>
 			witness_ltl_route = true;
 			ctx_with_witnesses = ctx;
 			register_compiled_streams<node>(ctx_with_witnesses, compiled);
-			register_compiled_streams<node>(
-				*definitions<node>::instance().get_io_context(),
-				compiled);
+			hidden_streams.emplace(ctx_with_witnesses);
 		}
 		spec = resolve_io_vars<node>(
 			witness_ltl_route ? ctx_with_witnesses : ctx,
@@ -4109,6 +4360,11 @@ struct solve_step_provider : step_provider<node> {
 	const std::vector<bool>* far_parts = nullptr;
 	report* far_notes = nullptr;
 
+	// it keeps nothing from step to step
+	std::shared_ptr<step_provider<node>> clone() const override {
+		return std::make_shared<solve_step_provider>();
+	}
+
 	result<std::optional<solution<node>>> produce(
 		const trefs& step_spec, const assignment<node>& memory,
 		int_t time_point, int_t formula_time_point) override
@@ -4615,8 +4871,10 @@ result<std::optional<solution<node>>> solve_step_outputs(tref fm, int_t t,
  */
 template <NodeType node>
 struct data_game_step_provider : step_provider<node> {
-	// The strategy played.
+	// The strategy played: the solved game, which clones share.
 	std::shared_ptr<data_game_strategy<node>> strategy;
+	// Where this player is in it.
+	typename data_game_strategy<node>::place at;
 	// The spec the strategy was solved for, its fixed steps and its time
 	// constraints absolute (the game read both from `offset`); a revision
 	// revises it.
@@ -4629,8 +4887,12 @@ struct data_game_step_provider : step_provider<node> {
 	explicit data_game_step_provider(
 		std::shared_ptr<data_game_strategy<node>> s, tref fm = nullptr,
 		int_t start = 0)
-		: strategy(std::move(s)),
+		: strategy(std::move(s)), at(strategy->opening()),
 		  spec(fm ? tree<node>::geth(fm) : nullptr), offset(start) {}
+
+	std::shared_ptr<step_provider<node>> clone() const override {
+		return std::make_shared<data_game_step_provider>(*this);
+	}
 
 	result<std::optional<solution<node>>> produce(const trefs&,
 		const assignment<node>& memory, int_t time_point, int_t) override
@@ -4672,7 +4934,7 @@ struct data_game_step_provider : step_provider<node> {
 				memory, offset);
 		};
 		const int_t t = (int_t)time_point - offset;
-		TAU_TRY(auto out, strategy->step(get, t, solve));
+		TAU_TRY(auto out, strategy->step(at, get, t, solve));
 		if (!offset) return r.with_value(
 			std::optional<solution<node>>(std::move(out)));
 		// the strategy keys the outputs by its own steps
@@ -4700,26 +4962,26 @@ struct data_game_step_provider : step_provider<node> {
 		std::vector<std::vector<tref>> prior(next.streams.size());
 		for (size_t s = 0; s < next.streams.size(); ++s) {
 			const auto& x = next.streams[s];
-			const data_game_step_provider* owner = nullptr;
-			size_t owner_index = 0;
+			const data_game_step_provider* player = nullptr;
+			size_t player_index = 0;
 			bool known = false;
 			for (const auto* part : parts) {
 				auto i = part->strategy->index.find(x.name);
 				if (i == part->strategy->index.end()) continue;
 				known = true;
-				if (!owner && part->strategy->streams[i->second].tid
-					== x.tid) { owner = part; owner_index = i->second; }
+				if (!player && part->strategy->streams[i->second].tid
+					== x.tid) { player = part; player_index = i->second; }
 			}
 			for (size_t k = 1; k <= next.depth; ++k) {
 				const int_t at = time_point - (int_t)k;
 				tref v = nullptr;
-				if (!owner || at >= owner->offset) {
+				if (!player || at >= player->offset) {
 					auto it = memory.find(x.input
 						? build_in_var_at_n<node>(x.name, at, x.tid)
 						: build_out_var_at_n<node>(x.name, at, x.tid));
 					if (it != memory.end()) v = it->second;
-				} else v = owner->strategy->value_before(owner_index,
-					(size_t)(owner->offset - at));
+				} else v = player->strategy->value_before(player->at,
+					player_index, (size_t)(player->offset - at));
 				// a stream the run never had has no value before the
 				// revision; it takes 0 there, as value_of gives an
 				// output no solution names
@@ -4743,7 +5005,7 @@ struct data_game_step_provider : step_provider<node> {
 	fresh_element_ledger ledger;
 
 	std::optional<trefs> read_set(const trefs& vars) const override {
-		auto names = strategy->reads();
+		auto names = strategy->reads(at);
 		if (!names) return vars;
 		trefs read;
 		for (tref v : vars)
@@ -4751,14 +5013,14 @@ struct data_game_step_provider : step_provider<node> {
 		return read;
 	}
 	std::optional<size_t> strategy_state() const override {
-		return strategy->state();
+		return strategy->state(at);
 	}
 	std::function<void()> place() override {
-		return [this, at = strategy->where(), kept = found,
+		return [this, was = at, kept = found,
 			reach = ledger.reach()]() mutable {
-				strategy->go_to(std::move(at));
+				at = std::move(was);
 				found = std::move(kept);
-				ledger.forget_since(reach);
+				ledger.forget_since(std::move(reach));
 			};
 	}
 	int_t lookback() const override { return (int_t)strategy->depth; }
@@ -4827,7 +5089,7 @@ struct data_game_step_provider : step_provider<node> {
 		offset = 0;
 		found.clear();
 		ledger = fresh_element_ledger{};
-		if (!unsolved_after_reset) strategy->reset();
+		if (!unsolved_after_reset) at = strategy->opening();
 		return encoding;
 	}
 };
@@ -4842,6 +5104,14 @@ struct composite_step_provider : step_provider<node> {
 	explicit composite_step_provider(
 		std::vector<std::shared_ptr<data_game_step_provider<node>>> ps)
 		: parts(std::move(ps)) {}
+
+	std::shared_ptr<step_provider<node>> clone() const override {
+		std::vector<std::shared_ptr<data_game_step_provider<node>>> ps;
+		ps.reserve(parts.size());
+		for (const auto& part : parts) ps.push_back(
+			std::make_shared<data_game_step_provider<node>>(*part));
+		return std::make_shared<composite_step_provider>(std::move(ps));
+	}
 
 	result<std::optional<solution<node>>> produce(const trefs& step_spec,
 		const assignment<node>& memory, int_t time_point,
@@ -5104,7 +5374,10 @@ interpreter<node>::step(const assignment<node>& values)
 		inputs_as_written_, inputs_from_text_, inputs_texts_,
 		chosen_alt_ };
 	bool again = false;
-	return far_attempt_<result<step_result>>([&](bool* demote) {
+	whole_or_nothing taken(*this);
+	return taken.keep_with(far_attempt_<result<step_result>>(
+		[&](bool* demote)
+	{
 		if (again && before) {
 			dropped_preferences_ = before->dropped_preferences;
 			inputs_as_written_ = before->as_written;
@@ -5114,7 +5387,7 @@ interpreter<node>::step(const assignment<node>& values)
 		}
 		again = true;
 		return step_attempt_(values, demote);
-	});
+	}));
 }
 
 template <NodeType node>
@@ -5132,15 +5405,12 @@ interpreter<node>::step_attempt_(const assignment<node>& values,
 	// an update the run carries, as in make_interpreter
 	run_update_scope run_update_reading;
 	bool_carrier_scope<node> carrier(bool_carrier_);
+	hidden_streams_scope<node> hidden_streams(ctx);
 	result<step_result> r;
 	// The errors below up to calculate_initial_spec, and those of reading
 	// an input's constants, read no part: they are the step-by-step
 	// executables' errors as well, and an attempt keeps them
 	// (far_head_error_).
-	if (stopped_midway) {
-		far_head_error_ = true;
-		return r.with_error(code::runtime_error, messages_stopped_midway);
-	}
 	// The step after the last time point Tau represents, or a step the
 	// specification would be decided at past it (run_reach), is refused
 	// before the step counter or the steps the specification reads would
@@ -5156,7 +5426,6 @@ interpreter<node>::step_attempt_(const assignment<node>& values,
 			+ std::to_string(time_point) + " with a lookback of "
 			+ std::to_string(lookback));
 	}
-	midway_guard midway{ stopped_midway };
 	LOG_TRACE << "step/values: " << LOG_VAL(values);
 	// One report per rejected step-completion probe (fast-path decode,
 	// zero-default check), kept with the candidate it was tried on.
@@ -5173,8 +5442,8 @@ interpreter<node>::step_attempt_(const assignment<node>& values,
 	// cannot see through collect_live_refs, so it is pinned explicitly.
 	maybe_gc(&values);
 
-	// A step that fails commits nothing: its writes to memory are undone,
-	// so a step at the same time point again does not read them.
+	// An attempt that fails commits nothing: its writes to memory are undone,
+	// so the attempt after it (far_attempt_) does not read them.
 	struct memory_undo {
 		assignment<node>& memory;
 		std::vector<std::pair<tref, tref>> undo{}; // key, previous or null
@@ -5200,11 +5469,11 @@ interpreter<node>::step_attempt_(const assignment<node>& values,
 		std::function<void()> put_back;
 		fresh_element_ledger& ledger;
 		const bool& committed;
-		const fresh_element_ledger::extent reach = ledger.reach();
+		fresh_element_ledger::extent reach = ledger.reach();
 		~strategy_undo() {
 			if (committed) return;
 			if (put_back) put_back();
-			ledger.forget_since(reach);
+			ledger.forget_since(std::move(reach));
 		}
 	} strategy{ provider_ ? provider_->place() : std::function<void()>{},
 		ledger_, mem.committed };
@@ -5946,14 +6215,15 @@ result<typename interpreter<node>::step_result>
 interpreter<node>::step()
 {
 	bool_carrier_scope<node> carrier(bool_carrier_);
+	hidden_streams_scope<node> hidden_streams(ctx);
 	result<step_result> r;
-	if (stopped_midway) return r.with_error(code::runtime_error,
-		messages_stopped_midway);
-	midway_guard midway{ stopped_midway };
 	// its failure keeps its own code: a give-up is not a broken invariant
 	TAU_TRY(const bool initial_ok, calculate_initial_spec());
 	if (!initial_ok) return r.with_assert_check_error(code::internal_error,
 		"Failed to calculate initial spec");
+	// after what the step starts from, which a step that waits for an input
+	// would compute again each time it is entered
+	whole_or_nothing taken(*this);
 	if (announced_step_ != time_point) { // announce only once
 		LOG_INFO << "Execution step: " << time_point << "\n";
 		announced_step_ = time_point;
@@ -6006,6 +6276,7 @@ interpreter<node>::step()
 	TAU_TRY_OR(r, step(values.value()), code::internal_error,
 		"Step did not produce a result");
 	DBG(assert(r.is_well_formed());)
+	taken.keep();
 	return r;
 }
 
@@ -7214,8 +7485,11 @@ result<bool> interpreter<node>::calculate_initial_spec() {
 	// reach this before any scope is open.
 	run_values_scope run_values;
 	run_update_scope run_update_reading;
-	return far_attempt_<result<bool>>([this](bool* demote) {
-		return calculate_initial_spec_attempt_(demote); });
+	hidden_streams_scope<node> hidden_streams(ctx);
+	whole_or_nothing computed(*this);
+	return computed.keep_with(far_attempt_<result<bool>>(
+		[this](bool* demote) {
+			return calculate_initial_spec_attempt_(demote); }));
 }
 
 template <NodeType node>
@@ -12202,6 +12476,7 @@ result<bool> interpreter<node>::update(tref update) {
 	run_update_scope run_update_reading;
 	LOG_TRACE << "update/update: " << LOG_FM(update);
 	result<bool> r;
+	whole_or_nothing applied(*this);
 	last_update = update_result::refused(spec_revision_);
 	// The hidden streams of the value of u compiled for this update
 	// (update_specification) stay only if it is committed; those of a
@@ -12216,9 +12491,7 @@ result<bool> interpreter<node>::update(tref update) {
 			if (!committed) i.drop_pending_hidden_streams();
 		}
 	} pending{ *this };
-	if (stopped_midway) return r.with_error(code::runtime_error,
-		messages_stopped_midway);
-	midway_guard midway{ stopped_midway };
+	hidden_streams_scope<node> hidden_streams(ctx);
 	auto plan = r.merge_take(plan_update(update));
 	if (!plan) {
 		// plan_update's report already carries the reason: an error (a
@@ -12226,7 +12499,10 @@ result<bool> interpreter<node>::update(tref update) {
 		// valueless; an ordinary rejection (warnings only) reports the
 		// verdict false.
 		note_refusal(r.report());
-		if (!r.report().has_error()) r = false;
+		if (!r.report().has_error()) {
+			r = false;
+			applied.keep();
+		}
 		return r;
 	}
 	// A compiled update shows, and is fed back as `this`, as written
@@ -12364,14 +12640,10 @@ result<bool> interpreter<node>::update(tref update) {
 	}
 	// What `this` reads (this_as_written) from the next step on, set now
 	// so that the "Updated specification" line below is the
-	// specification as `this` will show it (spec_as_shown), and put back
-	// if the plan is dropped: the terms that no longer stand for their
-	// clauses, the clauses of the new term, the hidden choices of this
-	// revision (those of an earlier one are bound now).
-	auto saved_unwritable = written_term_unwritable_;
-	auto saved_clauses = written_term_clauses_;
-	auto saved_choices = choices_written_;
-	auto saved_choices_unwritable = choices_unwritable_;
+	// specification as `this` will show it (spec_as_shown): the terms that
+	// no longer stand for their clauses, the clauses of the new term, the
+	// hidden choices of this revision (those of an earlier one are bound
+	// now).
 	for (auto& [prefix, why] : unwritable)
 		written_term_unwritable_.emplace(prefix, std::move(why));
 	if (term_added)
@@ -12408,11 +12680,6 @@ result<bool> interpreter<node>::update(tref update) {
 	if (auto opened = open_deferred_outputs(plan->outputs);
 		!opened.has_value())
 	{
-		if (term_added) written_terms_.pop_back();
-		written_term_unwritable_ = std::move(saved_unwritable);
-		written_term_clauses_ = std::move(saved_clauses);
-		choices_written_ = std::move(saved_choices);
-		choices_unwritable_ = std::move(saved_choices_unwritable);
 		r.merge(std::move(opened));
 		return r;
 	}
@@ -12540,6 +12807,7 @@ result<bool> interpreter<node>::update(tref update) {
 		revision_step_clauses_.clear();
 		compute_lookback_and_initial();
 		sync_goal_records();
+		applied.keep();
 		return r.with_assert_check_value(true);
 	}
 	// The revised specification starts at this step: an alternative that
@@ -12561,6 +12829,7 @@ result<bool> interpreter<node>::update(tref update) {
 	// before this revision; keep it for reset()'s re-seeding, but mark
 	// it stale for the introspection API.
 	if (cached_solution) cached_solution_stale_ = true;
+	applied.keep();
 	return r.with_assert_check_value(true);
 }
 
@@ -12568,19 +12837,22 @@ result<bool> interpreter<node>::update(tref update) {
 template <NodeType node>
 result<bool> interpreter<node>::can_extend(tref psi) {
 	bool_carrier_scope<node> carrier(bool_carrier_);
+	hidden_streams_scope<node> hidden_streams(ctx);
 	// Dry-run update(): plan_update leaves the interpreter, its io context
 	// included, unchanged (open_candidate_streams writes only into the
 	// returned plan), so the two agree without a separate guard here.
 	result<bool> r;
 	last_update = update_result::nothing(spec_revision_);
 	if (psi == nullptr) return r.with_assert_check_value(true);
+	whole_or_nothing asked(*this);
 	last_update = update_result::refused(spec_revision_);
 	auto plan = r.merge_take(plan_update(psi));
 	if (!plan) {
 		note_refusal(r.report());
 		if (!r.report().has_error()) r = false;
-		return r;
+		return asked.keep_with(std::move(r));
 	}
+	asked.keep();
 	last_update = update_result::accepted(spec_revision_,
 		plan_changes_run(*plan));
 	return r.with_assert_check_value(true);
@@ -13629,6 +13901,7 @@ tref interpreter<node>::with_played_values(tref fm) const {
 template <NodeType node>
 result<void> interpreter<node>::reset() {
 	bool_carrier_scope<node> carrier(bool_carrier_);
+	hidden_streams_scope<node> hidden_streams(ctx);
 	// The warm-up of a strategy with state that a revision started is
 	// fixed at the revision step (plan_data_game_update): from step 0 the
 	// G body would read a state the machine never took. Nothing changes.
@@ -13793,7 +14066,8 @@ result<void> interpreter<node>::reset() {
 		if (!restart->unsolved_after_reset) {
 			cached_solution.reset();
 			if (restart->strategy->view)
-				cached_solution = *restart->strategy->view;
+				cached_solution = shared_optional<
+					ltl_aba_solution<node>>(restart->strategy->view);
 		}
 		provider_ = std::move(restart);
 	}
@@ -13995,6 +14269,7 @@ interpreter<node>::admissible_outputs_attempt_(size_t max_results,
 	bool* demote)
 {
 	bool_carrier_scope<node> carrier(bool_carrier_);
+	hidden_streams_scope<node> hidden_streams(ctx);
 	result<std::vector<assignment<node>>> r;
 	std::vector<assignment<node>> results;
 	// A per-part normalization is a best-effort simplification only (the
@@ -14785,8 +15060,10 @@ result<tref> interpreter<node>::update_specification(tref value) {
 	// name would make two selectors one stream. The number counts every
 	// compilation, accepted or not (update_compiles_), so a rejected
 	// update leaves no name that the next one could take with another
-	// type; one a context or the running specification has is skipped.
-	auto& gctx = *definitions<node>::instance().get_io_context();
+	// type; one the run has is skipped. The run alone decides it, never the
+	// session: the names enter the hashes of the trees, and with them the
+	// order the alternatives are tried in, so two processes that play the
+	// same run must give the same names, whatever else each has done.
 	tref running_fm = current_spec_fm();
 	auto taken = [&](const std::string& prefix) {
 		auto in = [&](const io_context<node>& c) {
@@ -14796,8 +15073,7 @@ result<tref> interpreter<node>::update_specification(tref value) {
 				if (n.starts_with(prefix)) return true;
 			return false;
 		};
-		return in(ctx) || in(gctx)
-			|| reads_hidden_stream<node>(running_fm, prefix);
+		return in(ctx) || reads_hidden_stream<node>(running_fm, prefix);
 	};
 	std::string own;
 	do own = "w_psup" + std::to_string(++update_compiles_);
@@ -14955,7 +15231,6 @@ result<tref> interpreter<node>::update_specification(tref value) {
 	// (make_interpreter): solved, never printed; the universe inputs fed
 	// by the run. They stay only if update() commits this update.
 	register_compiled_streams<node>(ctx, compiled);
-	register_compiled_streams<node>(gctx, compiled);
 	for (const auto& [name, type] : compiled.hidden)
 		pending_hidden_.push_back(name);
 	for (const auto& name : compiled.universe_inputs)
@@ -14977,8 +15252,6 @@ void interpreter<node>::drop_pending_hidden_streams() {
 	pending_prefix_.clear();
 	if (pending_hidden_.empty()) return;
 	unregister_named_streams<node>(ctx, pending_hidden_);
-	unregister_named_streams<node>(
-		*definitions<node>::instance().get_io_context(), pending_hidden_);
 	pending_hidden_.clear();
 }
 
@@ -15489,6 +15762,9 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 	// command under the limits (global_limits.h), the wait for input
 	// excepted.
 	while (true) {
+		// taken back as a whole when a part of it fails, so that the run
+		// is left at a step it can take again
+		whole_or_nothing taken(*this);
 		auto step_r = limited_step<node>([&] { return intrprtr.step(); });
 		if (!step_r.has_value()) {
 			// End of input is the normal exit. Every other failure
@@ -15528,7 +15804,7 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 		// If there is no input, ask the user if execution should continue
 		if (!auto_continue && steps == 0) {
 			// -q: stop instead of prompting once the loop goes idle.
-			if (quit_on_idle) break;
+			if (quit_on_idle) { taken.keep(); break; }
 			LOG_INFO << "No input provided."
 				<< " q or quit to terminate."
 				<< " Press ENTER to continue.";
@@ -15542,8 +15818,12 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 			// On closed/exhausted stdin, getline never sets line to "q"/
 			// "quit" and keeps returning immediately, spinning this loop
 			// forever; stop the same way repl_evaluator::run_cmd does.
-			if (std::cin.eof() || std::cin.fail()) { std::cin.clear(); break; }
-			if (line == "q" || line == "quit") break;
+			const bool closed = std::cin.eof() || std::cin.fail();
+			if (closed) std::cin.clear();
+			if (closed || line == "q" || line == "quit") {
+				taken.keep();
+				break;
+			}
 		} else if (!ctx.console_output_factory) std::cout << "\n";
 
 		// Update interpreter in case the output stream u is present and unequal to 0
@@ -15621,6 +15901,7 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 			}
 		}
 		warn_if_update_dropped(intrprtr, output.value());
+		taken.keep();
 		if (steps != 0 && std::cmp_equal(intrprtr.time_point, steps)) break;
 	}
 	return r.with_assert_check_value(true);

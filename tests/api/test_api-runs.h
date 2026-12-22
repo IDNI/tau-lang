@@ -1,0 +1,174 @@
+// To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
+
+// Runs that are given steps and updates, and what they show: for the tests that
+// compare a run with a new one that was given the same alone.
+
+#ifndef __IDNI__TAU__TESTS__TEST_API_RUNS_H__
+#define __IDNI__TAU__TESTS__TEST_API_RUNS_H__
+
+#include "test_init.h"
+#include "test_tau_helpers.h"
+
+#include <set>
+#include <sstream>
+
+using tau_api = api<node_t>;
+
+namespace {
+
+using run_t = interpreter<node_t>;
+using inputs_t = std::map<std::string, std::string>;
+
+inline std::string text_of(const report& rep) {
+	std::ostringstream os;
+	os << rep;
+	return os.str();
+}
+
+inline run_t built(const std::string& spec) {
+	auto made = tau_api::get_interpreter(spec);
+	REQUIRE_MESSAGE(made.has_value(), text_of(made.report()));
+	return std::move(made.value());
+}
+
+inline run_t clone_of(const run_t& i, const interpreter_options& options = {}) {
+	auto made = tau_api::clone(i, options);
+	REQUIRE_MESSAGE(made.has_value(), text_of(made.report()));
+	return std::move(made.value());
+}
+
+inline checkpoint<node_t> checkpoint_of(const run_t& i) {
+	auto made = tau_api::checkpoint_of(i);
+	REQUIRE_MESSAGE(made.has_value(), text_of(made.report()));
+	return std::move(made.value());
+}
+
+inline void restore(run_t& i, const checkpoint<node_t>& at) {
+	auto done = tau_api::restore(i, at);
+	REQUIRE_MESSAGE(done.has_value(), text_of(done.report()));
+}
+
+// Something a run is given: the inputs of a step, or an update.
+struct event {
+	inputs_t inputs;
+	std::string update;
+	bool is_step() const { return update.empty(); }
+};
+
+inline std::string words(const update_result& u) {
+	return std::string(update_status_name(u.status)) + "/"
+		+ (u.reason ? std::string(update_refusal_name(*u.reason)) : "") + "/"
+		+ std::to_string(u.revision_before) + "/"
+		+ std::to_string(u.revision_after);
+}
+
+// All that the outcome of a step says, in one line.
+inline std::string words(const result<tau_api::step_outcome>& r) {
+	if (!r.has_value()) return "error";
+	std::string out;
+	for (const auto& [at, v] : r.value().outputs) out += at.name + "["
+		+ std::to_string(at.time_point) + "]:" + v.type + "=" + v.text + " ";
+	for (const auto& at : r.value().missing) out += "missing " + at.name + " ";
+	return out + words(r.value().update);
+}
+
+inline std::string give(run_t& i, const event& e) {
+	if (e.is_step()) return words(tau_api::take_step(i, e.inputs));
+	auto r = tau_api::update(i, e.update);
+	return (r.has_value() ? r.value() ? "yes " : "no " : "error ")
+		+ words(tau_api::last_update(i));
+}
+
+// All that a run shows of its state.
+inline std::string shown(run_t& i) {
+	std::string out = std::to_string(i.time_point) + " "
+		+ std::to_string(tau_api::spec_revision(i)) + " "
+		+ tau_api::current_spec(i) + " asks for";
+	auto asked = tau_api::get_inputs_for_step(i);
+	REQUIRE_MESSAGE(asked.has_value(), text_of(asked.report()));
+	std::set<std::string> names;
+	for (const auto& at : asked.value()) names.insert(at.name);
+	for (const auto& name : names) out += " " + name;
+	return out;
+}
+
+// A specification, and the events the tests give its runs.
+struct subject {
+	std::string spec;
+	std::vector<event> events;
+	bool plays_a_game = false;
+};
+
+// The inputs of a step: each of @p names with one of @p values.
+inline std::vector<event> steps(const std::vector<std::string>& names,
+	const std::vector<std::string>& values)
+{
+	std::vector<event> all{ {} };
+	for (const auto& name : names) {
+		std::vector<event> more;
+		for (const auto& e : all) for (const auto& v : values) {
+			more.push_back(e);
+			more.back().inputs[name] = v;
+		}
+		all = std::move(more);
+	}
+	return all;
+}
+
+inline std::vector<subject> subjects() {
+	std::vector<subject> all;
+	auto add = [&](std::string spec, std::vector<event> events,
+		std::vector<std::string> updates, bool game = false)
+	{
+		for (auto& u : updates) events.push_back({ {}, std::move(u) });
+		all.push_back({ std::move(spec), std::move(events), game });
+	};
+	// a router: rules arrive on an input
+	auto rules = steps({ "i0", "i7" }, { "F" });
+	for (const char* rule : { "always o5[t]:sbf = i7[t]:sbf.",
+		"always o6[t]:sbf = i7[t-1]:sbf.",
+		"always (o5[t]:sbf = 0 && o5[t]:sbf = 1).",
+		"always o5[t]:sbf = 0." })
+		for (const char* i7 : { "0", "1" })
+			rules.push_back({ { { "i0", rule }, { "i7", i7 } }, "" });
+	add("always ((!(i0[t] = 0)) ? (u[t] = i0[t] && o0[t] = 0) : o0[t] = 1).",
+		rules, { "always o7[t]:sbf = 1" });
+	// an update that arrives one step late, and `this` in it
+	add("(always ([t > 0] -> u[t] = i0[t-1])) && u[0] = 0 "
+		"&& (always o1[t]:sbf = i1[t]:sbf).",
+		{ { { { "i0", "F" }, { "i1", "0" } }, "" },
+		  { { { "i0", "always o2[t]:sbf = i1[t]:sbf." }, { "i1", "1" } }, "" },
+		  { { { "i0", "always o2[t]:sbf = 0." }, { "i1", "1" } }, "" } }, {});
+	// lookbacks, an output left open, a fixed step, a goal
+	add("(always ([t > 0] -> o1[t]:bv[8] = i1[t-1]:bv[8])) "
+		"&& (always o2[t]:bv[8] >= i1[t]:bv[8]) "
+		"&& o3[4]:bv[8] = {7}:bv[8] "
+		"&& (sometimes o4[t]:bv[8] = {3}:bv[8]).",
+		steps({ "i1" }, { "0", "5", "200" }),
+		{ "always o2[t]:bv[8] = {255}:bv[8]", "always o5[t]:bv[8] = o1[t-2]:bv[8]",
+		  "always o1[t]:bv[8] = {1}:bv[8]" });
+	// a past operator and an uninterpreted constant
+	add("always ((o1[t]:bv[1] = 1 <-> ((i1[t]:bv[1] = 1) since "
+		"(i2[t]:bv[1] = 1))) && o2[t]:bv[8] = <:c>:bv[8]).",
+		steps({ "i1", "i2" }, { "0", "1" }),
+		{ "always o3[t]:bv[8] = <:c>:bv[8]" });
+	// a strategy with a state
+	add("G((i1[t]:bv[1] = 1 -> F(o1[t]:bv[1] = 1)) && F(o1[t]:bv[1] = 0)).",
+		steps({ "i1" }, { "0", "1" }), { "always o2[t]:bv[1] = 1" }, true);
+	return all;
+}
+
+// The last answer and the state of a new run of @p spec that is given the
+// events @p given alone.
+inline std::pair<std::string, std::string> replayed(const std::string& spec,
+	const std::vector<event>& given)
+{
+	run_t i = built(spec);
+	std::string last;
+	for (const event& e : given) last = give(i, e);
+	return { last, shown(i) };
+}
+
+} // namespace
+
+#endif // __IDNI__TAU__TESTS__TEST_API_RUNS_H__

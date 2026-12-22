@@ -319,7 +319,7 @@ TEST_SUITE("Strategy execution: G lookback") {
 		auto won = strategy.start_from({ { one } });
 		REQUIRE(won.has_value());
 		CHECK(won.value());
-		CHECK(strategy.value_before(0, 1) == one);
+		CHECK(strategy.value_before(strategy.opening(), 0, 1) == one);
 	}
 
 } // TEST_SUITE "Strategy execution: G lookback"
@@ -1119,6 +1119,11 @@ struct failing_provider : step_provider<node_t> {
 		result<std::optional<solution<node_t>>> failed;
 		return failed.with_error(code::solver_error, "this step fails");
 	}
+	std::shared_ptr<step_provider<node_t>> clone() const override {
+		auto copy = std::make_shared<failing_provider>(*this);
+		copy->inner = inner->clone();
+		return copy;
+	}
 	std::optional<trefs> read_set(const trefs& vars) const override {
 		return inner->read_set(vars);
 	}
@@ -1189,7 +1194,6 @@ TEST_SUITE("Strategy execution: a step taken back") {
 				++failures;
 				// the step is not taken, and can be taken again
 				CHECK(i.value().time_point == at);
-				CHECK(!i.value().stopped_midway);
 			}
 			CHECK(failures == (fail_at < 6 ? 1u : 0u));
 			return o1->get_values();
@@ -1200,6 +1204,156 @@ TEST_SUITE("Strategy execution: a step taken back") {
 			CAPTURE(n);
 			CHECK(run_failing_at(n) == plain);
 		}
+	}
+}
+
+// ── EXEC-CLN: a clone of a provider goes on by itself ──────────────────────
+
+namespace {
+
+// A run of @p provider kept step by step: the values of i1 it is given, and
+// those of the outputs @p names it answers with.
+struct played_run {
+	std::shared_ptr<step_provider<node_t>> provider;
+	std::vector<std::string> names;
+	assignment<node_t> memory = {};
+	int_t t = 0;
+	strings out = {};
+
+	void step(int i1) {
+		using tau = tree<node_t>;
+		const size_t tid = get_ba_type_id<node_t>(bv_type<node_t>(1));
+		memory[build_in_var_at_n<node_t>("i1", t, tid)]
+			= i1 ? tau::_1(tid) : tau::_0(tid);
+		auto r = provider->produce({}, memory, t, t);
+		REQUIRE(r.has_value());
+		REQUIRE(r.value().has_value());
+		for (const auto& name : names) {
+			tref o = build_out_var_at_n<node_t>(name, t, tid);
+			auto it = r.value()->find(o);
+			if (it == r.value()->end()) { out.push_back("free"); continue; }
+			memory[o] = it->second;
+			out.push_back(tau::get(it->second).to_str());
+		}
+		++t;
+	}
+	void steps(const std::vector<int>& inputs) {
+		for (int i1 : inputs) step(i1);
+	}
+	// The same run played on by a clone of the provider.
+	played_run clone() const {
+		played_run other = *this;
+		other.provider = provider->clone();
+		return other;
+	}
+};
+
+// Clones the provider @p make gives after every number of steps up to three
+// and plays both on with inputs of their own, in turns. Each has to answer as
+// a provider that played its inputs alone, from the start.
+void check_clones(const std::function<std::shared_ptr<step_provider<node_t>>()>&
+	make, const std::vector<std::string>& names)
+{
+	const std::vector<int> before = { 1, 0, 1 }, one = { 0, 0, 1, 1, 0 },
+		other = { 1, 1, 0, 0, 1 };
+	auto alone = [&](size_t k, const std::vector<int>& after) {
+		played_run run{ make(), names };
+		run.steps({ before.begin(), before.begin() + (std::ptrdiff_t)k });
+		run.steps(after);
+		return run.out;
+	};
+	for (size_t k = 0; k <= before.size(); ++k) {
+		CAPTURE(k);
+		played_run run{ make(), names };
+		run.steps({ before.begin(), before.begin() + (std::ptrdiff_t)k });
+		played_run clone = run.clone(), kept = run.clone();
+		for (size_t n = 0; n < one.size(); ++n) {
+			run.step(one[n]);
+			clone.step(other[n]);
+		}
+		CHECK(run.out == alone(k, one));
+		CHECK(clone.out == alone(k, other));
+		// one made before those steps and played after them
+		kept.steps(one);
+		CHECK(kept.out == run.out);
+		// one that is reset, as its original goes on
+		if (k == 0) continue;
+		played_run again = kept.clone();
+		again.provider->reset();
+		again.memory.clear();
+		again.t = 0;
+		again.out.clear();
+		again.steps(one);
+		kept.steps(other);
+		run.steps(other);
+		CHECK(again.out == alone(0, one));
+		CHECK(kept.out == run.out);
+	}
+}
+
+} // namespace
+
+TEST_SUITE("Strategy execution: a clone of a provider") {
+
+	const char* alternating = "G(F([t > 0] && o1[t]:bv[1] = 1 "
+		"&& o1[t-1]:bv[1] = 0)).";
+	const char* alternating_2 = "G(F([t > 0] && o2[t]:bv[1] = 1 "
+		"&& o2[t-1]:bv[1] = 0)).";
+	const char* answering = "G((i1[t]:bv[1] = 1 -> F(o1[t]:bv[1] = 1)) "
+		"&& F(o1[t]:bv[1] = 0)).";
+
+	TEST_CASE("[EXEC-CLN-01] a strategy and its clone play from the same "
+		"place, each by itself" * doctest::skip(!ltlsynt_available()))
+	{
+		for (const char* text : { alternating, answering }) {
+			CAPTURE(text);
+			check_clones([&] { return game_provider(text); }, { "o1" });
+		}
+	}
+
+	// A node table of one node leaves the codes no strategy, so the one on
+	// formulas is played.
+	TEST_CASE("[EXEC-CLN-02] the same for a strategy on formulas"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		struct restore_t {
+			size_t nodes = data_game_test_max_nodes;
+			~restore_t() { data_game_test_max_nodes = nodes; }
+		} restore;
+		data_game_test_max_nodes = 1;
+		for (const char* text : { alternating, answering }) {
+			CAPTURE(text);
+			REQUIRE(std::dynamic_pointer_cast<formula_strategy<node_t>>(
+				game_provider(text)->strategy) != nullptr);
+			check_clones([&] { return game_provider(text); }, { "o1" });
+		}
+	}
+
+	TEST_CASE("[EXEC-CLN-03] the same for a run of two parts"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		check_clones([&] {
+			return std::make_shared<composite_step_provider<node_t>>(
+				std::vector<std::shared_ptr<
+					data_game_step_provider<node_t>>>{
+					game_provider(answering),
+					game_provider(alternating_2) });
+		}, { "o1", "o2" });
+	}
+
+	TEST_CASE("[EXEC-CLN-04] clones share the solved game and not their "
+		"place in it" * doctest::skip(!ltlsynt_available()))
+	{
+		auto game = game_provider(answering);
+		auto clone = std::dynamic_pointer_cast<
+			data_game_step_provider<node_t>>(game->clone());
+		REQUIRE(clone != nullptr);
+		CHECK(clone->strategy == game->strategy);
+		CHECK_FALSE(clone->at.ready);
+		played_run run{ game, { "o1" } };
+		run.steps({ 1, 0 });
+		CHECK(game->at.ready);
+		CHECK_FALSE(clone->at.ready);
 	}
 }
 
