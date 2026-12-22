@@ -151,6 +151,9 @@ add_compile_run_test(compile_verb-solves_as_run_from_start 6
 # or was refused, its bitvector output given no witness.
 add_compile_run_test(compile_verb-solves_as_run_witness 6
 	"always ([t > 0] -> o1[t-1]:bv[1] = 1)")
+# A signed stream: -100, 50, -25, 12, each quotient rounded toward zero.
+add_compile_run_test(compile_verb-signed_quotients 4
+	"(o1[0]:int[8] = {-100}:int[8]) && (always ([t > 0] -> o1[t]:int[8] = o1[t-1]:int[8] / {-2}:int[8]))")
 
 # --preset, -D and the platform SDK: the artifact configure is driven by the
 # artifact's own CMakePresets.json, so these cases need an SDK to be present.
