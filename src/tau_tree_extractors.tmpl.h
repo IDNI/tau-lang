@@ -3701,6 +3701,17 @@ static tref strip_fixed_weak_marks(tref n) {
 	return m.empty() ? n : rewriter::replace<node>(n, m);
 }
 
+// The first since or trigger in @p fm with a read of a later step `x[t+k]`
+// inside, nullptr when there is none.
+template <NodeType node>
+static tref past_reads_ahead(tref fm) {
+	using tau = tree<node>;
+	return tau::get(fm).find_top([](tref n) {
+		const auto& t = tau::get(n);
+		return (t.child_is(tau::wff_since) || t.child_is(tau::wff_trigger))
+			&& t.find_top(is<node, tau::fwd_shift>); });
+}
+
 // @p fm over finite traces, where an atomic comparison (`=`, `<`, `<=`,
 // `>`, `>=`) is false where it reads outside the trace, a starred read
 // makes it true there, and a negated one (`!=`, `!<`, ...) is its
@@ -3713,7 +3724,8 @@ static tref strip_fixed_weak_marks(tref n) {
 // chooses the end as it plays, and quicker to decide beside a since than
 // the fixed read of the hidden stream), elsewhere by `o__ltl_alive[k] = 1`
 // (a formula under no temporal operator takes no time constraint, and the
-// engine reads no future operator inside a past one).
+// engine reads no future operator inside a past one). A forward read has its
+// guard inside a past operator too.
 // An atomic comparison A becomes `E && (W -> A')`, a negated one
 // `!E || (W && A')`, E the plain reads' guard, W the starred reads', A'
 // the comparison (as the hooks fold it, where they keep its operator and
@@ -3876,7 +3888,7 @@ static tref guard_reads_past_end(tref fm) {
 			&& outside_reads(folded)
 				== outside_reads(strip_weak_marks<node>(c));
 		tref res;
-		if (past && kept && kw <= ks && !shares(c)
+		if (past && kept && ds == 0 && dw == 0 && kw <= ks && !shares(c)
 			&& !quantified.contains(c))
 		{
 			res = kw > 0 ? strip_fixed_weak_marks<node>(c) : c;
@@ -5497,11 +5509,10 @@ result<tref> shift_forward_references(tref fm) {
 	// the LTLf skeleton reads its comparison with a next operator, strong
 	// for a plain read and weak for a starred one, so that a plain read
 	// past the end of the trace is false. Delaying the clause instead
-	// would drop the steps that read past the end. A past tester reads
-	// its operands at the current step, so a forward read inside since or
-	// trigger is refused, where infinite traces delay its clause. A command
-	// line leaves such a formula as written: its command reads it under the
-	// trace semantics in force when it runs (defer_past_forward_shift).
+	// would drop the steps that read past the end. A command line leaves
+	// as written a formula with a forward read inside since or trigger: its
+	// command reads it under the trace semantics in force when it runs
+	// (defer_past_forward_shift).
 	// The definitions fm states, as heads and bodies, and the formulas a
 	// decision or a run takes: every top-level formula of fm that is
 	// neither the head nor the body of a definition.
@@ -5630,18 +5641,8 @@ result<tref> shift_forward_references(tref fm) {
 			}
 			if (!m.empty()) fm = rewriter::replace<node>(fm, m);
 		}
-		for (tref p : tau::get(fm).select_all([](tref n) {
-			const auto& t = tau::get(n);
-			return t.child_is(tau::wff_since)
-				|| t.child_is(tau::wff_trigger); }))
-			if (tau::get(p).find_top(is<node, tau::fwd_shift>)) {
-				if (defer_past_forward_shift) return r.with_value(fm);
-				return r.with_error(code::unsupported_operation,
-					"a forward reference [t+k] in a clause with "
-					"since or trigger is not supported over finite "
-					"traces", {{label::value, truncate_for_message(
-						TAU_TO_STR(p))}});
-			}
+		if (defer_past_forward_shift && past_reads_ahead<node>(fm))
+			return r.with_value(fm);
 		warn_reads_outside_trace<node>(fm, r, true, false);
 		return r.with_value(guard_reads_past_end<node>(fm));
 	}

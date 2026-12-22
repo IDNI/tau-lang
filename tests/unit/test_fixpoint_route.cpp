@@ -448,6 +448,20 @@ TEST_SUITE("fixpoint route: finite traces") {
 		check_both("always i1[3*]:sbf = 1.", false, true);
 	}
 
+	TEST_CASE("a read past the end inside a past operator") {
+		finite_traces scope;
+		CHECK(wins("always ((o1[t+1]:sbf = 1) S (o2[t]:sbf = 1))."));
+		CHECK(!wins("(always ((o1[t+1]:sbf = 1) S (o2[t]:sbf = 1)))"
+			" && o2[0] = 0."));
+		// at the last step the witness is that step
+		CHECK(!wins("(always ((o1[t+1]:sbf = 1) S (o2[t]:sbf = 1)))"
+			" && (always (o2[t] = 0 || [t = 0])) && (sometimes [t = 1])."));
+		CHECK(wins("(always ((o1[t+1*]:sbf = 1) S (o2[t]:sbf = 1)))"
+			" && (always (o2[t] = 0 || [t = 0])) && (sometimes [t = 1])."));
+		CHECK(!wins("always ((o2[t]:sbf = 1) T (o1[t+1]:sbf = 1))."));
+		CHECK(wins("always ((o2[t]:sbf = 1) T (o1[t+1*]:sbf = 1))."));
+	}
+
 	TEST_CASE("the system ends the trace before the step that is lost") {
 		check_both("always ([t = 0] || i1[0]:sbf = 1).", false, true);
 		check_both("(always ([t = 0] || i1[0]:sbf = 1))"
