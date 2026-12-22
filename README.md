@@ -1381,9 +1381,6 @@ every other Boolean combination. The rest of this section is for the formulas
 the route leaves:
 - a past operator over a future one that no rewriting takes apart, and the few
   nestings of `until` that no flag follows;
-- a formula whose fixpoint form needs more than two events per temporal
-  operator, or more past flags than it has temporal operators, where the
-  automata of `ltlsynt` can be much smaller;
 - a formula with a program-set stream or a free variable, one over
   [finite traces](#finite-traces-ltlf), and a command that asks for an output
   of `ltlsynt` (`ltl-export-strategy`, `ltl-export-strategy-file`,

@@ -96,28 +96,22 @@ public:
 		if (is_past(x)) return make({ op::neg, x, -1 });
 		if (f.k == op::conj) return disj(neg(f.a), neg(f.b));
 		if (f.k == op::disj) return conj(neg(f.a), neg(f.b));
-		if (f.k == op::always) return until_(true_, neg(f.a));
-		const int p = neg(f.a), q = neg(f.b);
-		return f.a == true_ ? always_(q)
-			: disj(until_(q, conj(p, q)), always_(q));
+		if (auto it = neg_.find(x); it != neg_.end()) return it->second;
+		const int p = neg(f.a), q = neg(f.b), both = conj(p, q);
+		const int n = f.k == op::until ? weak_(q, both) : until_(q, both);
+		return neg_.emplace(n, x), neg_[x] = n;
 	}
 	int conj(int x, int y) { return join(op::conj, x, y); }
 	int disj(int x, int y) { return join(op::disj, x, y); }
-	int always(int x) { return ++operators_, always_(x); }
-	int sometimes(int x) { return ++operators_, until_(true_, x); }
-	int until(int x, int y) { return ++operators_, until_(x, y); }
-	int weak_until(int x, int y) {
-		return ++operators_, disj(until_(x, y), always_(x));
-	}
-	int release(int x, int y) {
-		return ++operators_, disj(until_(y, conj(x, y)), always_(y));
-	}
+	int always(int x) { return always_(x); }
+	int sometimes(int x) { return until_(true_, x); }
+	int until(int x, int y) { return until_(x, y); }
+	int weak_until(int x, int y) { return weak_(x, y); }
+	int release(int x, int y) { return weak_(y, conj(x, y)); }
 	int since(int x, int y) {
-		++operators_;
 		return past_operands(x, y) ? since_(x, y) : false_;
 	}
 	int trigger(int x, int y) {
-		++operators_;
 		return past_operands(x, y) ? neg(since_(neg(x), neg(y))) : false_;
 	}
 
@@ -138,14 +132,11 @@ public:
 		std::vector<clause_expr> of = {};
 	};
 	std::optional<reduced_arena> game(const clause_expr& c) {
-		if (!refused_ && !direct())
-			refused_ = "the reduction needs more events and flags than its "
-				"temporal operators ask for";
 		if (refused_) return std::nullopt;
 		count_first_steps();
 		const int e = merged(placed(c));
 		if (refused_) return std::nullopt;
-		return build(e);
+		return quotient(build(e));
 	}
 	size_t steps() const { return static_cast<size_t>(first_steps_); }
 	size_t flags() const { return flags_.size(); }
@@ -154,7 +145,6 @@ private:
 	L& l_;
 	const char* refused_ = nullptr;
 	bool mixed_ = false;
-	size_t operators_ = 0;
 
 	int refuse(const char* why, int value) {
 		if (!refused_) refused_ = why;
@@ -166,7 +156,7 @@ private:
 	// now and before are a since of a clause and its value one step back,
 	// by the number of its flag
 	enum class op { letter, fixed, neg, conj, disj, since, prev, now, before,
-		until, always };
+		until, weak };
 	struct formula {
 		op k;
 		int a, b;
@@ -176,43 +166,79 @@ private:
 	int_vector<formula> f_;
 	int_vector<bool> past_;
 	std::map<formula, int> formula_ids_;
+	std::map<int, int> neg_; // of the untils
 	int false_ = 0, true_ = 0;
 
 	bool is_past(int x) const { return past_[x]; }
 	int make(const formula& f) {
 		auto [it, fresh] = formula_ids_.try_emplace(f, (int) f_.size());
 		if (!fresh) return it->second;
-		bool past = f.k != op::until && f.k != op::always;
+		bool past = f.k != op::until && f.k != op::weak;
 		if (f.k == op::neg || f.k == op::conj || f.k == op::disj)
 			past = past_[f.a] && (f.b < 0 || past_[f.b]);
 		f_.push_back(f), past_.push_back(past);
 		return it->second;
 	}
+	void operands(op k, int x, std::set<int>& out) const {
+		if (f_[x].k == k) operands(k, f_[x].a, out), operands(k, f_[x].b, out);
+		else out.insert(x);
+	}
+	// flat and sorted, its letters one, no operand another one implies
 	int join(op k, int x, int y) {
 		const int unit = k == op::conj ? true_ : false_;
 		const int zero = k == op::conj ? false_ : true_;
+		const op other = k == op::conj ? op::disj : op::conj;
 		if (x == zero || y == zero) return zero;
 		if (x == unit || x == y) return y;
 		if (y == unit) return x;
-		const formula f = f_[x], g = f_[y];
-		if (f.k == op::letter && g.k == op::letter)
-			return letter(k == op::conj ? l_.conj(f.a, g.a)
-				: l_.disj(f.a, g.a));
-		if ((f.k == op::neg && f.a == y) || (g.k == op::neg && g.a == x))
-			return zero;
-		return make({ k, x, y });
+		std::set<int> all, xs;
+		operands(k, x, all), operands(k, y, all);
+		int value = k == op::conj ? 1 : 0;
+		for (int o : all) {
+			if (f_[o].k != op::letter) xs.insert(o);
+			else value = k == op::conj ? l_.conj(value, f_[o].a)
+				: l_.disj(value, f_[o].a);
+		}
+		const int l = letter(value);
+		if (l == zero) return zero;
+		if (l != unit) xs.insert(l);
+		for (int o : xs)
+			if (f_[o].k == op::neg && xs.contains(f_[o].a)) return zero;
+		int out = unit;
+		for (int o : xs) {
+			std::set<int> parts;
+			if (f_[o].k == other) operands(other, o, parts);
+			if (std::any_of(parts.begin(), parts.end(),
+				[&](int p) { return xs.contains(p); })) continue;
+			out = out == unit ? o : make({ k, out, o });
+		}
+		return out;
 	}
 	int until_(int p, int q) {
-		return q == true_ || q == false_ || p == false_ ? q
-			: make({ op::until, p, q });
+		if (q == true_ || q == false_ || p == false_ || p == q) return q;
+		// p until (p until q), sometimes (p until q)
+		if (f_[q].k == op::until && (f_[q].a == p || p == true_))
+			return until_(p, f_[q].b);
+		return make({ op::until, p, q });
 	}
-	int always_(int x) {
-		return x == true_ || x == false_ || f_[x].k == op::always ? x
-			: make({ op::always, x, -1 });
+	// p until q, or p at every step
+	int weak_(int p, int q) {
+		if (p == true_ || q == true_) return true_;
+		if (p == false_ || p == q) return q;
+		// p at every step: `r weak q` says `r || q` there
+		if (q == false_ && f_[p].k == op::weak)
+			return f_[p].b == false_ ? p
+				: weak_(disj(f_[p].a, f_[p].b), false_);
+		return make({ op::weak, p, q });
+	}
+	int always_(int x) { return weak_(x, false_); }
+	bool is_always(int x) const {
+		return f_[x].k == op::weak && f_[x].b == false_;
 	}
 	int since_(int p, int q) {
-		return q == true_ || q == false_ || p == false_ || p == q ? q
-			: make({ op::since, p, q });
+		if (q == true_ || q == false_ || p == false_ || p == q) return q;
+		p = disj(p, q);
+		return make({ op::since, p, q });
 	}
 	// the value of the past formula x one step back, false at the first one
 	int prev(int x) {
@@ -301,8 +327,8 @@ private:
 	// `always sometimes x` and `sometimes always x` have one value for the
 	// whole trace, wherever they stand
 	bool is_constant(int x) const {
-		return (f_[x].k == op::always && is_sometimes(f_[x].a))
-			|| (is_sometimes(x) && f_[f_[x].b].k == op::always);
+		return (is_always(x) && is_sometimes(f_[x].a))
+			|| (is_sometimes(x) && is_always(f_[x].b));
 	}
 	int constant_in(int x) const {
 		if (is_past(x)) return -1;
@@ -311,7 +337,7 @@ private:
 		return c >= 0 || f_[x].b < 0 ? c : constant_in(f_[x].b);
 	}
 	int constant_value(int x) {
-		return f_[x].k == op::always ? recurrence_of(f_[f_[x].a].b)
+		return is_always(x) ? recurrence_of(f_[f_[x].a].b)
 			: negated(recurrence_of(neg(f_[f_[x].b].a)));
 	}
 	int replaced(int x, int c, int value) {
@@ -319,9 +345,9 @@ private:
 		const formula f = f_[x];
 		if (is_past(x)) return x;
 		const int a = replaced(f.a, c, value);
-		if (f.k == op::always) return always_(a);
 		const int b = replaced(f.b, c, value);
-		return f.k == op::until ? until_(a, b) : join(f.k, a, b);
+		return f.k == op::until ? until_(a, b) : f.k == op::weak ? weak_(a, b)
+			: join(f.k, a, b);
 	}
 	// value(x) by the two values of a constant in it
 	template <typename V>
@@ -351,8 +377,10 @@ private:
 		const formula f = f_[x];
 		if (is_past(x)) return x == false_ ? std::vector<cube>{}
 			: std::vector<cube>{ { x, {}, {} } };
-		if (f.k == op::always) return { { true_, { f.a }, {} } };
+		if (is_always(x)) return { { true_, { f.a }, {} } };
 		if (f.k == op::until) return { { true_, {}, { { f.a, f.b } } } };
+		if (f.k == op::weak) return { { true_, {}, { { f.a, f.b } } },
+			{ true_, { f.a }, {} } };
 		auto as = cubes(f.a), bs = cubes(f.b);
 		std::vector<cube> out;
 		if (f.k == op::disj) {
@@ -366,14 +394,41 @@ private:
 			for (const auto& c : as)
 				if (!c.always.empty() || !c.until.empty())
 					out.push_back(c);
-			return out;
+			return absorbed(out);
 		}
 		for (const auto& a : as) for (const auto& b : bs) {
 			cube c = a;
 			if ((c.past = conj(a.past, b.past)) == false_) continue;
 			add_new(c.always, b.always);
 			add_new(c.until, b.until);
-			out.push_back(std::move(c));
+			if (possible(c)) out.push_back(std::move(c));
+		}
+		return absorbed(out);
+	}
+	// whether the past formulas a cube asks at its step agree
+	bool possible(const cube& c) {
+		int now = c.past;
+		for (int b : c.always) if (is_past(b)) now = conj(now, b);
+		return now != false_;
+	}
+	// the cubes that no other one implies
+	std::vector<cube> absorbed(const std::vector<cube>& cs) {
+		auto within = [](const auto& a, const auto& b) {
+			return std::all_of(a.begin(), a.end(), [&](const auto& x) {
+				return std::find(b.begin(), b.end(), x) != b.end(); });
+		};
+		auto implies = [&](const cube& a, const cube& b) {
+			return within(b.always, a.always) && within(b.until, a.until)
+				&& conj(a.past, b.past) == a.past;
+		};
+		std::vector<cube> out;
+		for (size_t i = 0; i < cs.size(); ++i) {
+			l_.tick();
+			bool kept = true;
+			for (size_t j = 0; kept && j < cs.size(); ++j)
+				kept = i == j || !implies(cs[i], cs[j])
+					|| (i < j && implies(cs[j], cs[i]));
+			if (kept) out.push_back(cs[i]);
 		}
 		return out;
 	}
@@ -401,12 +456,15 @@ private:
 		}
 		return { x };
 	}
-	void disjuncts(int x, std::vector<int>& out) const {
-		if (f_[x].k == op::disj && !is_past(x))
-			disjuncts(f_[x].a, out), disjuncts(f_[x].b, out);
+	void disjuncts(int x, std::vector<int>& out) {
+		const formula f = f_[x];
+		if (f.k == op::disj && !is_past(x))
+			disjuncts(f.a, out), disjuncts(f.b, out);
+		else if (f.k == op::weak && !is_always(x))
+			out.push_back(until_(f.a, f.b)), out.push_back(always_(f.a));
 		else out.push_back(x);
 	}
-	std::vector<int> disjuncts(int x) const {
+	std::vector<int> disjuncts(int x) {
 		std::vector<int> out;
 		return disjuncts(x, out), out;
 	}
@@ -450,7 +508,7 @@ private:
 				}
 				others = disj(others, d);
 				if (is_past(d)) past = disj(past, d);
-				else if (f_[d].k == op::always) always = disj(always, d);
+				else if (is_always(d)) always = disj(always, d);
 				else if (is_sometimes(d)) goal = disj(goal, f_[d].b);
 				else waits = true;
 			}
@@ -461,7 +519,7 @@ private:
 				es.push_back(with(always_(others)));
 				return any(es);
 			}
-			if (ds.size() == 1 && f_[x].k == op::always) {
+			if (ds.size() == 1 && is_always(x)) {
 				for (int y : clauses_of(f_[x].a)) todo.push_back(y);
 				continue;
 			}
@@ -536,7 +594,7 @@ private:
 		for (size_t i = 0; i < cs.size(); ++i) {
 			const auto ds = disjuncts(cs[i]);
 			for (int g : ds) {
-				if (f_[g].k != op::always || constant_in(g) >= 0) continue;
+				if (!is_always(g) || constant_in(g) >= 0) continue;
 				int rest = true_, others = false_;
 				for (size_t j = 0; j < cs.size(); ++j)
 					if (j != i) rest = conj(rest, cs[j]);
@@ -651,10 +709,19 @@ private:
 			return all({ at_start(f.a), at_start(f.b) });
 		if (f.k == op::disj)
 			return any({ at_start(f.a), at_start(f.b) });
-		if (f.k == op::always) return negated(event_of(neg(f.a)));
+		if (is_always(x)) return negated(event_of(neg(f.a)));
+		if (f.k == op::weak) return is_past(f.b)
+			? negated(at_start(neg(x)))
+			: any({ at_start(until_(f.a, f.b)), at_start(always_(f.a)) });
 		if (f.a == true_) return event_of(f.b);
 		if (is_past(f.a)) return event_of(conj(f.b,
 			neg(prev(since_(true_, neg(f.a))))));
+		if (is_past(f.b)) {
+			// an end, and none of `!q until (!p && !q)`
+			const formula g = f_[neg(x)];
+			if (g.k == op::weak) return all({ event_of(f.b),
+				negated(at_start(until_(g.a, g.b))) });
+		}
 		if (constant_in(f.a) >= 0)
 			return by_constant(x, [&](int y) { return at_start(y); });
 		if (auto s = split_left(f.a, f.b))
@@ -677,25 +744,6 @@ private:
 		if (n.k == op::letter || n.k == op::fixed) return;
 		each_node(n.a, seen, f);
 		if (n.b >= 0) each_node(n.b, seen, f);
-	}
-	// At most two events or recurrences and one flag for each temporal
-	// operator of the formula: beyond that the game grows faster than the
-	// formula, and a synthesis tool decides it whole.
-	bool direct() const {
-		std::set<int> literals_seen, nodes;
-		size_t since = 0;
-		std::set<std::pair<about, int>> kinds;
-		for (const auto& [e, _] : starts_) {
-			std::vector<int> ls;
-			literals(e, ls);
-			for (int l : ls) {
-				if (e_[l].k == about::start) continue;
-				kinds.emplace(e_[l].k, e_[l].of);
-				each_node(e_[l].of, nodes, [&](int x) {
-					if (f_[x].k == op::since) ++since; });
-			}
-		}
-		return kinds.size() <= 2 * operators_ && since <= operators_;
 	}
 	void count_first_steps() {
 		std::set<int> nodes;
@@ -1235,6 +1283,100 @@ private:
 			a.v[id].edges = std::move(edges);
 		}
 		return a;
+	}
+
+	// The components of the arena in the order a search closes them; `cyclic`
+	// where a play can stay.
+	struct components {
+		std::vector<size_t> of;
+		std::vector<bool> cyclic;
+	};
+	static components components_of(const reduced_arena& a) {
+		const size_t n = a.v.size(), none = n;
+		components c{ std::vector<size_t>(n, none), {} };
+		std::vector<size_t> index(n, none), low(n), open;
+		std::vector<std::pair<size_t, size_t>> path; // vertex, next edge
+		size_t seen = 0;
+		for (size_t root = 0; root < n; ++root) {
+			if (index[root] != none) continue;
+			path.emplace_back(root, 0);
+			while (!path.empty()) {
+				const size_t x = path.back().first;
+				if (path.back().second == 0 && index[x] == none)
+					index[x] = low[x] = seen++, open.push_back(x);
+				if (path.back().second < a.v[x].edges.size()) {
+					const size_t y = a.v[x].edges[path.back().second++].dst;
+					if (index[y] == none) path.emplace_back(y, 0);
+					else if (c.of[y] == none)
+						low[x] = std::min(low[x], index[y]);
+					continue;
+				}
+				path.pop_back();
+				if (!path.empty()) low[path.back().first] = std::min(
+					low[path.back().first], low[x]);
+				if (low[x] != index[x]) continue;
+				bool cycle = open.back() != x;
+				for (const auto& e : a.v[x].edges) cycle = cycle || e.dst == x;
+				size_t y;
+				do y = open.back(), open.pop_back(),
+					c.of[y] = c.cyclic.size();
+				while (y != x);
+				c.cyclic.push_back(cycle);
+			}
+		}
+		return c;
+	}
+
+	// The game with one vertex for all that play alike: the same player and
+	// priority, and the same labels to vertices that play alike. A priority
+	// met once at most by a play counts for nothing and is 0.
+	reduced_arena quotient(reduced_arena a) {
+		const auto c = components_of(a);
+		for (size_t x = 2; x < a.v.size(); ++x)
+			if (!c.cyclic[c.of[x]]) a.v[x].priority = 0;
+		using signature = std::tuple<size_t, std::vector<std::pair<size_t, int>>>;
+		std::vector<size_t> group(a.v.size());
+		size_t groups = 0;
+		auto split = [&](auto signature_of) {
+			std::map<decltype(signature_of(size_t{})), size_t> ids;
+			std::vector<size_t> next(a.v.size());
+			for (size_t x = 0; x < a.v.size(); ++x)
+				next[x] = ids.try_emplace(signature_of(x), ids.size())
+					.first->second;
+			const bool finer = ids.size() > groups;
+			groups = ids.size(), group = std::move(next);
+			return finer;
+		};
+		auto moves = [&](size_t x) {
+			std::map<size_t, std::vector<int>> to;
+			for (const auto& e : a.v[x].edges)
+				to[group[e.dst]].push_back(e.label);
+			std::vector<std::pair<size_t, int>> out;
+			for (auto& [g, labels] : to) {
+				std::sort(labels.begin(), labels.end());
+				int label = 0;
+				for (int l : labels) label = l_.disj(label, l);
+				out.emplace_back(g, label);
+			}
+			return out;
+		};
+		split([&](size_t x) { return std::tuple(std::min<size_t>(x, 2),
+			a.v[x].system, a.v[x].priority); });
+		while (split([&](size_t x) { l_.tick();
+			return signature{ group[x], moves(x) }; }));
+		reduced_arena q;
+		q.v.resize(groups);
+		std::vector<bool> made(groups, false);
+		for (size_t x = 0; x < a.v.size(); ++x) {
+			if (made[group[x]]) continue;
+			made[group[x]] = true;
+			auto& v = q.v[group[x]];
+			v.system = a.v[x].system, v.priority = a.v[x].priority;
+			for (const auto& [g, label] : moves(x))
+				v.edges.push_back({ label, g });
+		}
+		q.init = group[a.init];
+		return q;
 	}
 };
 
