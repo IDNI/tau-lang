@@ -1,33 +1,41 @@
 #!/usr/bin/env python3
 """
-Test script checking that reset_definitions() lets one process compile two
-specs that type the same stream differently. Stream types are process-global,
-so without the reset the second spec is rejected.
+The streams of an interpreter and their types are its own: one process holds
+interpreters that type the same stream differently, with no reset between them,
+and uses them in turn. reset_definitions() leaves them as they are.
 """
 
 import tau_loader as tau
 
+
+def only_output(i, given):
+	outputs = i.step(given).unwrap().outputs
+	assert len(outputs) == 1, outputs
+	(value,) = outputs.values()
+	return value.type, value.text
+
+
 def main():
-	r = tau.get_interpreter("G(o7[t]:sbf = i7[t]:sbf).")
-	assert r, f"Failed to create the first interpreter: {r.report.errors}"
-	first = r.value
+	bits = tau.get_interpreter("always o7[t]:sbf = i7[t]:sbf.").unwrap()
+	programs = tau.get_interpreter("always o7[t]:tau = i7[t]:tau.").unwrap()
+	for _ in range(2):
+		assert only_output(bits, {"i7": "1"}) == ("sbf", "1")
+		assert only_output(programs, {"i7": "T."}) == ("tau", "T")
 
-	clash = tau.get_interpreter("G(o7[t]:tau = o7[t]:tau).")
-	assert not clash and clash.value is None, "o7 retyped without a reset"
-
+	# an accepted update types a stream for its own interpreter alone
+	assert bits.update("always o8[t]:sbf = 1").value is True
+	assert programs.update("always o8[t]:tau = 0").value is True
 	tau.reset_definitions()
-	retyped = tau.get_interpreter("G(o7[t]:tau = o7[t]:tau).")
-	assert retyped, f"Failed to retype o7 after the reset: {retyped.report.errors}"
+	out = bits.step({"i7": "0"}).unwrap().outputs
+	assert (out["o8"].type, out["o8"].text) == ("sbf", "1"), out
+	out = programs.step({"i7": "F."}).unwrap().outputs
+	assert (out["o8"].type, out["o8"].text) == ("tau", "F"), out
 
-	# The interpreter built before the reset keeps its own streams.
-	r = tau.get_inputs_for_step(first)
-	assert r, f"Failed to get inputs for step: {r.report.errors}"
-	inputs = {at: "1" for at in r.value}
-	assert len(inputs) == 1, "Expected the one input stream i7"
-	stepped = tau.step(first, inputs)
-	assert stepped, f"The first interpreter no longer steps: {stepped.report.errors}"
-
+	# within one interpreter a stream has one type
+	clash = bits.update("always o7[t]:tau = 1")
+	assert not clash.value and "o7" in clash.report.text, clash.report.text
 	print("Test passed!")
+
 
 if __name__ == "__main__":
 	main()
