@@ -12,7 +12,9 @@
 #ifndef DEFINITIONS_H
 #define DEFINITIONS_H
 
+#include <optional>
 #include <unordered_map>
+#include <vector>
 
 #include "io_context.h"
 

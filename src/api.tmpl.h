@@ -9,6 +9,7 @@
 #include <limits>
 
 #include "api.h"
+#include "parse_error_hint.h"
 #include "backends/bdds/bdd_handle.h"
 #include "engine_streams.h"
 #include "ltl_self_check.h"
@@ -906,19 +907,33 @@ result<tref> api<node>::get_term(const std::string& input, bool simplified) {
 // formula is written, before the parse writes `always` around a bare
 // conjunct beside a future temporal operator. Without @p start_at_zero, as
 // for a revision an update applies, the checked formula does not start
-// every statement at step 0 (get_options::start_at_zero).
+// every statement at step 0 (get_options::start_at_zero). With
+// @p as_specification the text may have several statements, read as their
+// conjunction, and definitions of its own.
 template <NodeType node>
 result<tref> read_formula_input(const std::string& input, bool simplified,
-	bool keep_free_time, bool check_time = false, bool start_at_zero = true)
+	bool keep_free_time, bool check_time = false, bool start_at_zero = true,
+	bool as_specification = false)
 {
 	using tau = tree<node>;
 	return with_budget<node>([&] {
 		result<tref> r;
-		auto opts = get_options<node>(tau::wff, simplified);
+		auto opts = get_options<node>(as_specification
+			? tau::spec : tau::wff, simplified);
 		opts.keep_free_time = keep_free_time;
 		if (check_time) opts.check_spec_time = check_spec_time<node>;
 		opts.start_at_zero = start_at_zero;
 		TAU_TRY(tref fm, tau::get(input, opts));
+		// the main formula, with the definitions of the text applied
+		if (as_specification && fm) {
+			TAU_TRY(auto read, tau_lang::get_nso_rr<node>(
+				*definitions<node>::instance().get_io_context(), fm));
+			TAU_TRY(fm, nso_rr_apply<node>(read));
+			if (fm && !tau::get(fm).is(tau::wff))
+				return r.with_assert_check_error(code::parse_error,
+					"the text is a term, not a formula",
+					{{label::value, truncate_for_message(input)}});
+		}
 		if (!fm) {
 			return r.with_assert_check_error(code::parse_error, "Failed to parse formula");
 		}
@@ -1023,6 +1038,7 @@ result<tref> api<node>::get_spec(const std::string& src, bool as_written,
 			for (const auto& error : spec.errors())
 				r.error(code::parse_error, error);
 			if (!r.has_error()) r.error(code::parse_error, messages::failed_to_parse_spec);
+			add_parse_hint<node>(r, src);
 			DBG(assert(r.is_well_formed());)
 			return r;
 		}
@@ -1065,6 +1081,14 @@ result<size_t> api<node>::add_definition(tref head, tref body) {
 		return r.with_assert_check_value(defs.add(
 			tau::geth(head), tau::geth(body)) + 1);
 	});
+}
+
+// Adds what classify_parse_error can say of @p text, which did not parse, to
+// the errors of @p r: that a number in a formula is written in braces, say.
+template <NodeType node, typename T>
+void add_parse_hint(result<T>& r, const std::string& text) {
+	if (auto hint = classify_parse_error<node>(text); !hint.empty())
+		r.error(code::parse_error, "Hint: " + hint);
 }
 
 template <NodeType node>

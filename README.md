@@ -416,6 +416,29 @@ Full [command-line reference](#command-line-interface).  The interpreter is
 the right choice when you want to iterate on a spec, inspect intermediate
 results, or run short jobs from the shell.
 
+A spec file may hold several statements, each ended by a `.`:
+
+```
+# spec.tau
+flip(x) := x'.
+always o1[t]:sbf = flip(i1[t]).
+always (i2[t]:bv[8] > { 100 }:bv[8] ? o2[t]:sbf = 1 : o2[t]:sbf = 0).
+```
+
+They are read as one specification, their conjunction: `A. B.` is `A && B`, with
+the same verdicts and the same runs. Definitions and stream declarations may stand
+before, between and after them. Each statement says for itself when it holds: no
+`always` is added, and one that reads a time `t` outside every temporal operator
+is refused and named, whatever the others say. A term beside a formula is an
+error, and all statements are read under one [overflow mode](#typed-widths-overflow-off),
+so an `overflow` directive stands before the first of them. The same holds for
+a specification given to the API, for an update, for a rule on an input stream
+(`i0[0] : tau := always o5[t] = 1. always o6[t] = 0.`) and inside a constant,
+`{ always o1[t] = 0. always o2[t] = 1. }:tau`; there a `.` between two statements
+is followed by a space or a new line. **On a line of the REPL a `.` ends the
+command**, so there `run A. B.` runs `A`, and then reads `B` as a command of its
+own: write `run A && B`.
+
 ## Generate and compile a spec (`tau gen`, `tau codegen`, `tau compile`)
 
 A spec becomes a standalone program in two steps. `tau gen` (also spelled `tau
@@ -3020,6 +3043,12 @@ i1[2] : bv[8] := 255
 o1[2] := 255
 ```
 
+An input takes every form a formula takes, `{ 300 }`, `{ #x12c }`, each with
+or without its type, `{ 300 }:bv[24]`, and the bare `300`, `#x12c` and `#b101`
+besides. A formula takes a number in braces only: a bare `300` there is a syntax
+error that names the braced form. A type needs the braces in both, so
+`300:bv[24]` is refused. A value too wide for its stream is refused, never cut.
+
 A bare `1` in the formula is still all ones: `G((i1[t]:bv[8] = 1) ?
 (o1[t]:bv[8] = {1}:bv[8]) : (o1[t]:bv[8] = {0}:bv[8]))` writes `{ 1 }` for the
 input `255` and `0` for the input `1`.
@@ -5406,7 +5435,7 @@ one that adds nothing can still be `applied`. The reasons of a refusal are:
 | `free-variable` | has a free variable | `always o1[t] = x` |
 | `history` | reads a step the run does not have | `o1[-9] = 1` at step 3 |
 | `constant` | has a `{ }` block that reads a constant the update itself brings | |
-| `not-taken` | could be kept, but the specification gave `u` the value 0 | `always u[t] = 0` with a rule on an input |
+| `not-taken` | could be kept, but the specification gave `u` the value 0 | a rule on `i0` at a step with `i1[t] = 0`, in a run of `always (i1[t]:sbf = 0 ? u[t] = 0 : u[t] = i0[t])` |
 | `parse` | is no formula | `always o1[t] = (` |
 | `failed` | was not decided; the report has the error | |
 

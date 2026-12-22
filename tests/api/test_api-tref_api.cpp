@@ -1769,14 +1769,33 @@ TEST_SUITE("tau_spec - added and parsed parts") {
 		return false;
 	}
 
-	TEST_CASE_FIXTURE(api_fixture, "a second added main is refused") {
+	// Two main formulas are two statements of one specification, their
+	// conjunction, as `x = 0. y = 0.` is.
+	TEST_CASE_FIXTURE(api_fixture, "a second added main is a statement") {
 		tref w1 = tau_api::get_formula("x = 0").value_or(nullptr);
 		tref w2 = tau_api::get_formula("y = 0").value_or(nullptr);
 		REQUIRE(w1 != nullptr);
 		REQUIRE(w2 != nullptr);
 		tau_spec<node_t> spec;
 		CHECK(spec.add(w1));
-		CHECK(!spec.add(w2));
+		CHECK(spec.add(w2));
+		CHECK(spec.errors().empty());
+		tau_spec<node_t> whole;
+		CHECK(whole.parse("x = 0 && y = 0."));
+		auto got = spec.get(), expected = whole.get();
+		REQUIRE(got.has_value());
+		REQUIRE(expected.has_value());
+		CHECK(got.value() == expected.value());
+	}
+
+	TEST_CASE_FIXTURE(api_fixture, "an added term is no statement") {
+		tref w = tau_api::get_formula("x = 0").value_or(nullptr);
+		tref t = tau_api::get_term("y").value_or(nullptr);
+		REQUIRE(w != nullptr);
+		REQUIRE(t != nullptr);
+		tau_spec<node_t> spec;
+		CHECK(spec.add(w));
+		CHECK(!spec.add(t));
 		CHECK(has_error_with(spec, "Multiple main formulas"));
 		CHECK(!spec.get().has_value());
 	}

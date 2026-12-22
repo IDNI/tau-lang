@@ -432,8 +432,15 @@ bool tau_spec<node>::add(tref expr) {
 		defs_.push_back(def);
 		TAU_LOG_DEBUG << "Definition added: " << LOG_FM(def);
 	};
+	// Several main formulas are the statements of one specification: their
+	// conjunction, as in a text (join_statements). A term is no statement.
 	auto set_main = [this](tref main) {
-		if (main_) return false;
+		if (main_) {
+			if (!tau::get(main_).is(tau::wff) || !tau::get(main).is(tau::wff)
+				|| main_at_ != parts_.size()) return false;
+			use_hooks_guard<node> hooks_off(false);
+			main = tau::build_wff_and(main_, main);
+		}
 		main_ = main;
 		main_at_ = parts_.size();
 		TAU_LOG_DEBUG << "Main formula set: " << LOG_FM(main_);
@@ -465,8 +472,9 @@ bool tau_spec<node>::add(tref expr) {
 	};
 	switch (nt) {
 	case tau::spec:
-		// GR-R3: a second main is refused loudly, as parse() does,
-		// instead of vanishing behind a `true`.
+		// GR-R3: a second main that cannot be a statement beside the
+		// first is refused loudly, as parse() does, instead of
+		// vanishing behind a `true`.
 		if (tref wff = t | tau::main | tt::first | tt::ref; wff)
 			if (!set_main(wff)) {
 				errors_.push_back("Multiple main formulas: \""
@@ -707,7 +715,32 @@ result<tref> tau_spec<node>::build_parse_tree() {
 	tref added_main_directive = nullptr;
 	bool directive_after_added_main = false;
 	added_main_mode_restated_ = false;
-	// find main formula in parsed parts. error when multiple mains.
+	// Find the main formula in the parsed parts. Each further one is a
+	// statement of the same specification, which is their conjunction
+	// (join_statements); beside a main given by add(), after one with
+	// no '.' at its end, or read under another overflow mode than the
+	// first, it is an error.
+	trefs more;
+	size_t last_main_part = 0;
+	// Whether the text of part @p i ends with a '.', a comment after it
+	// left out. Two statements of one part have it between them by the
+	// grammar; a part that ends without one leaves its statement open.
+	auto part_is_ended = [this](size_t i) {
+		auto ends = [](std::string_view line) {
+			const size_t last = line.find_last_not_of(" \t\r\n\v\f");
+			return last != std::string_view::npos && line[last] == '.';
+		};
+		const std::string_view line = parts_[i];
+		if (ends(line)) return true;
+		for (size_t c = line.find('#'); c != std::string_view::npos;
+			c = line.find('#', c + 1))
+				if (ends(line.substr(0, c))) return true;
+		return false;
+	};
+	auto overflow_is_off = [](tref directive) {
+		return directive ? ptree::get(directive).get_terminals()
+			.find("off") != std::string::npos : arith_overflow_off;
+	};
 	for (size_t i = 0; i < parts_.size(); ++i) if (parsed_[i]) {
 		for (tref c : ptree::get(parsed_[i]).children()) {
 			if (tau::get(c).is(tau::overflow_directive)) {
@@ -719,9 +752,29 @@ result<tref> tau_spec<node>::build_parse_tree() {
 				}
 			}
 			if (tau::get(c).is(tau::main)) {
+				// a statement after the ones found so far
+				const bool further = !main_ && main
+					&& (i == last_main_part
+						|| part_is_ended(last_main_part));
 				if (!main_ && !main) { // first main found
 					main = c;
 					main_directive = last_directive;
+					last_main_part = i;
+				} else if (further && overflow_is_off(last_directive)
+					!= overflow_is_off(main_directive))
+				{
+					// the assembled specification has one main
+					// formula, read under one mode
+					const std::string message = "The statements of a "
+						"specification are read under one overflow "
+						"mode; put the overflow directive before the "
+						"first of them";
+					errors_.push_back(message);
+					r.error(code::parse_error, message);
+					return r;
+				} else if (further) {
+					more.push_back(c);
+					last_main_part = i;
 				} else {
 					// When the first main came from add(),
 					// local `main` is null here -- print main_
@@ -732,6 +785,8 @@ result<tref> tau_spec<node>::build_parse_tree() {
 							: TAU_TO_STR(main_))
 						<< "\" and \""
 						<<ptree_to_str(c) << "\"";
+					if (!main_) ss << "; a statement ends with a "
+						"'.' before the next one";
 					errors_.push_back(ss.str());
 					r.error(code::parse_error, ss.str());
 					return r;
@@ -778,15 +833,13 @@ result<tref> tau_spec<node>::build_parse_tree() {
 		return { tau_parser::instance().literal(literal), { 0, 0 } };
 	};
 	auto spec = pnode(tau::spec);
-	if (defs.empty()) {
-		if (!main) return r.with_value(ptree::get(spec)); // nothing
-		else return r.with_value(ptree::get(spec, main)); // only main formula
-	}
-	if (!main) return r.with_value(ptree::get(spec, // with definitions
-		ptree::get(pnode(tau::definitions), defs)));
-	else return r.with_value(ptree::get(spec, // with definitions
-		ptree::get(pnode(tau::definitions), defs),
-		main));
+	trefs children;
+	if (!defs.empty())
+		children.push_back(ptree::get(pnode(tau::definitions), defs));
+	if (main) children.push_back(main);
+	children.insert(children.end(), more.begin(), more.end());
+	return r.with_value(children.empty() ? ptree::get(spec) // nothing
+		: ptree::get(spec, children));
 }
 
 } // namespace idni::tau_lang

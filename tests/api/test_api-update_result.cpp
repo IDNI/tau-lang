@@ -111,6 +111,24 @@ TEST_SUITE("the result of an update") {
 		CHECK(tau_api::spec_revision(run.i) == 2);
 	}
 
+	// A rule that asks something only of some inputs can be kept by every
+	// program, though no program can force its negation: it is applied, as
+	// the same rule written with ?: is.
+	TEST_CASE("a guarded rule on an input is applied") {
+		for (const char* rule : {
+			"always (i7[t]:sbf = 1 -> o5[t]:sbf = 1).",
+			"always (i7[t]:sbf = 1 ? o5[t]:sbf = 1 : o5[t]:sbf = 0)." })
+		{
+			CAPTURE(rule);
+			auto run = router::make();
+			CHECK_UPDATE(run.give(rule).update, applied(0));
+			auto done = tau_api::take_step(run.i,
+				{ { "i0", "F." }, { "i7", "1" } });
+			REQUIRE_MESSAGE(done.has_value(), text_of(done.report()));
+			CHECK(run.output(done.value(), "o5") == "1");
+		}
+	}
+
 	TEST_CASE("a refused rule on an input names its reason") {
 		auto run = router::make();
 		CHECK_UPDATE(run.give("always o5[t]:sbf = 1.").update, applied(0));

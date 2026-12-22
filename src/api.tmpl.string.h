@@ -647,6 +647,7 @@ result<interpreter<node>> api<node>::get_interpreter(
 				r.error(code::parse_error, error);
 			}
 			if (!r.has_error()) r.error(code::parse_error, messages::failed_to_parse_spec);
+			add_parse_hint<node>(r, specification);
 			TAU_LOG_DEBUG << "Specification failed to parse: "
 				<< LOG_VAL(spec.errors());
 			DBG(assert(r.is_well_formed());)
@@ -811,13 +812,24 @@ result<tref> read_revision(interpreter<node>& i, const std::string& psi) {
 	i.last_update = update_result::nothing(i.spec_revision());
 	auto read = read_formula_input<node>(psi, true, false, true, false);
 	if (read.has_value()) return read;
+	// no formula: several statements, or definitions before one
+	const bool statements = report_has_code(read.report(),
+		code::parse_error) && read_formula_input<node>(psi, true, false,
+			false, false, true).has_value();
+	if (statements) {
+		read = read_formula_input<node>(psi, true, false, true, false,
+			true);
+		if (read.has_value()) return read;
+	}
 	i.last_update = update_result::refused(i.spec_revision(),
 		report_has_code(read.report(), code::type_error)
 			? update_refusal::type
 		// it reads without the check of its time
-		: read_formula_input<node>(psi, true, false, false, false)
-			.has_value() ? update_refusal::open_time
+		: statements || read_formula_input<node>(psi, true, false, false,
+			false).has_value() ? update_refusal::open_time
 		: update_refusal::parse);
+	if (i.last_update.reason == update_refusal::parse)
+		add_parse_hint<node>(read, psi);
 	return read;
 }
 

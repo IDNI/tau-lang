@@ -19,6 +19,8 @@ set(TESTS
 	program_set
 	registered_definitions
 	update_result
+	statements
+	input_literals
 )
 
 foreach(TEST IN LISTS TESTS)
