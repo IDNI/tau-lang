@@ -1,0 +1,197 @@
+// To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
+
+// The direct fixpoint route (src/fixpoint_route.h) under the commands of the
+// API. Every expected answer is worked out by hand from the meaning of the
+// formula, over infinite and over finite traces, and each is asked with the
+// route and, where ltlsynt runs, of the LTL pipeline. The runs are checked
+// step by step against what the specification says of their streams.
+
+#include "test_init.h"
+#include "test_tau_helpers.h"
+#include "api.h"
+
+#include <memory>
+#include <string>
+
+using namespace idni::tau_lang;
+
+namespace {
+
+struct route_scope {
+	bool outer = ltl_fixpoint_route_param;
+	explicit route_scope(bool on) { ltl_fixpoint_route_param = on; }
+	~route_scope() { ltl_fixpoint_route_param = outer; }
+};
+
+struct semantics_scope {
+	std::string outer = ltl_semantics_param;
+	explicit semantics_scope(const char* s) { ltl_semantics_param = s; }
+	~semantics_scope() { ltl_semantics_param = outer; }
+};
+
+bool answer(result<bool> r) {
+	REQUIRE(r.has_value());
+	return r.value();
+}
+
+size_t routed() {
+	auto it = ltl_route_tally.find("direct fixpoints");
+	return it == ltl_route_tally.end() ? 0 : it->second;
+}
+
+// The four commands on @p formula. A specification is satisfiable when some
+// program meets it on every input.
+void check_commands(const std::string& formula, bool realizable) {
+	using api = api<node_t>;
+	CHECK(answer(api::realizable(formula)) == realizable);
+	CHECK(answer(api::unrealizable(formula)) == !realizable);
+	CHECK(answer(api::sat(formula)) == realizable);
+	CHECK(answer(api::unsat(formula)) == !realizable);
+}
+
+// @p steps_far: the formula names steps the pipeline counts one by one.
+void check(const char* formula, bool infinite, bool finite,
+	bool steps_far = false)
+{
+	CAPTURE(formula);
+	for (bool over_finite : { false, true }) {
+		CAPTURE(over_finite);
+		semantics_scope semantics(over_finite ? "finite" : "infinite");
+		const bool expected = over_finite ? finite : infinite;
+		{
+			route_scope route(true);
+			const size_t before = routed();
+			check_commands(formula, expected);
+			CHECK(routed() > before);
+		}
+		if (steps_far || !ltlsynt_available()) continue;
+		route_scope pipeline(false);
+		CHECK(answer(api<node_t>::realizable(formula)) == expected);
+	}
+}
+
+// The values of o1 and o2 in @p steps steps of @p spec, i1 reading @p inputs.
+struct played { strings i1, o1, o2; };
+played run(const char* spec, const strings& inputs, size_t steps) {
+	interpreter_options options;
+	options.input_remaps["i1"]
+		= std::make_shared<vector_input_stream>(inputs);
+	auto o1 = std::make_shared<vector_output_stream>();
+	auto o2 = std::make_shared<vector_output_stream>();
+	options.output_remaps["o1"] = o1;
+	options.output_remaps["o2"] = o2;
+	auto i = api<node_t>::get_interpreter(spec, options);
+	REQUIRE(i.has_value());
+	auto ran = i.value().run_loop(steps);
+	REQUIRE(ran.has_value());
+	CHECK(ran.value());
+	played p{ inputs, o1->get_values(), o2->get_values() };
+	REQUIRE(p.o1.size() >= steps);
+	REQUIRE(p.o2.size() >= steps);
+	return p;
+}
+
+const strings some_inputs{ "0", "1", "1", "0", "0", "0", "1", "0", "0", "1",
+	"0", "0" };
+
+} // namespace
+
+TEST_SUITE("fixpoint route: the commands") {
+
+	TEST_CASE("goals that recur") {
+		check("(G F (o1[t]:sbf = 0)) && (G F (o1[t]:sbf = 1))",
+			true, false);
+		check("(G F (i1[t]:sbf = 1)) -> (G F (o1[t]:sbf = 1"
+			" && i1[t]:sbf = 1))", true, true);
+		check("G F (o1[t]:sbf = 1 && i1[t]:sbf = 1)", false, false);
+		check("G (i1[t]:sbf = 1 -> F (o1[t]:sbf = 1))", true, true);
+	}
+
+	TEST_CASE("nested untils") {
+		check("((o1[t]:sbf = 1) U (o2[t]:sbf = 1)) U (o3[t]:sbf = 1)",
+			true, true);
+		check("((o1[t]:sbf = 1) U (o2[t]:sbf = 1)) U (i1[t]:sbf = 1)",
+			false, false);
+		// the environment may never set i1, and then o1 holds forever
+		check("G ((o1[t]:sbf = 1) W (i1[t]:sbf = 1))", true, true);
+		check("(G ((o1[t]:sbf = 1) W (i1[t]:sbf = 1)))"
+			" && (F (o1[t]:sbf = 0))", false, false);
+	}
+
+	TEST_CASE("past operators") {
+		check("G (o1[t]:sbf = 1 <-> (O (i1[t]:sbf = 1)))", true, true);
+		check("G ((o1[t]:sbf = 1) S (i1[t]:sbf = 1))", false, false);
+		check("(F (O (F (o1[t]:sbf = 1)))) && (G (o1[t]:sbf = 0))",
+			false, false);
+	}
+
+	TEST_CASE("what a finite trace leaves out") {
+		check("G (o1[t]:sbf = i1[t+1]:sbf)", false, false);
+		check("G (o1[t]:sbf = i1[t+1*]:sbf)", false, true);
+		check("G ([t = 0] || i1[0]:sbf = 1)", false, true);
+		check("(G ([t = 0] || i1[0]:sbf = 1)) && (F [t = 1])",
+			false, false);
+	}
+
+	TEST_CASE("steps far away") {
+		check("(G ([t = 1000000] <-> o1[t]:sbf = 1))"
+			" && (F (o1[t]:sbf = 1))", true, true, true);
+		check("(G ([t >= 1000000] || o1[t]:sbf = 0))"
+			" && (F (o1[t]:sbf = 1)) && (G [t < 1000000])",
+			false, false, true);
+	}
+}
+
+TEST_SUITE("fixpoint route: runs that keep the specification") {
+
+	TEST_CASE("an output that remembers an input") {
+		const auto p = run("always (o1[t]:bv[1] = 1 <->"
+			" (once i1[t]:bv[1] = 1)) && (always o2[t]:bv[1] = 0).",
+			some_inputs, 10);
+		bool seen = false;
+		for (size_t t = 0; t < 10; ++t) {
+			seen = seen || p.i1[t] == "1";
+			CAPTURE(t);
+			CHECK(p.o1[t] == (seen ? "1" : "0"));
+			CHECK(p.o2[t] == "0");
+		}
+	}
+
+	TEST_CASE("a request is answered, never without one") {
+		// o1 answers a request of i1 that is still open, and o2 says one is
+		const auto p = run("(always (i1[t]:bv[1] = 1"
+			" -> (sometimes o1[t]:bv[1] = 1)))"
+			" && (always (o1[t] = 1 -> i1[t] = 1 || ([t > 0]"
+			" && o2[t-1]:bv[1] = 1)))"
+			" && (always (o2[t] = 1 <-> (o1[t] = 0"
+			" && (i1[t] = 1 || ([t > 0] && o2[t-1] = 1))))).",
+			some_inputs, 12);
+		bool open = false;
+		size_t answers = 0;
+		for (size_t t = 0; t < 12; ++t) {
+			open = open || p.i1[t] == "1";
+			CAPTURE(t);
+			if (p.o1[t] == "1") {
+				CHECK(open);
+				open = false;
+				++answers;
+			}
+			CHECK(p.o2[t] == (open ? "1" : "0"));
+		}
+		CHECK(answers > 0);
+	}
+
+	TEST_CASE("an until in an until") {
+		// ((o1 = 1) U (o2 = 1)) U (o1 = 0 && o2 = 0): the goal comes, and
+		// every step before it lies on a stretch of o1 = 1 up to an o2 = 1
+		const auto p = run("((o1[t]:bv[1] = 1) until (o2[t]:bv[1] = 1))"
+			" until (o1[t] = 0 && o2[t] = 0).", some_inputs, 12);
+		size_t goal = 0;
+		while (goal < 12 && (p.o1[goal] != "0" || p.o2[goal] != "0"))
+			++goal;
+		REQUIRE(goal < 12);
+		if (goal > 0) CHECK(p.o2[goal - 1] == "1");
+		for (size_t t = 0; t < goal; ++t)
+			CHECK((p.o1[t] == "1" || p.o2[t] == "1"));
+	}
+}

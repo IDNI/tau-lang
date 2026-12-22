@@ -26,8 +26,12 @@ function(strong_read_test name cmd verdict)
 	if(ARGN STREQUAL "infinite")
 		set(_env ENV TAU_LTL_SEMANTICS=infinite)
 	endif()
+	# by the direct fixpoint route and by the LTL pipeline
 	add_repl_test(ltl_finite_strong_reads-${name} "${cmd}"
 		"%1: ${verdict}[\r\n]" NO_TRACE ${_env}
+		FAIL_REGEX "${_strong_fail}" REQUIRES bv)
+	add_repl_test(ltl_finite_strong_reads-${name}-ltlsynt "${cmd}"
+		"%1: ${verdict}[\r\n]" NO_TRACE ${_env} TAU_LTL_FIXPOINT_ROUTE=off
 		FAIL_REGEX "${_strong_fail}" REQUIRES ltlsynt bv)
 endfunction()
 

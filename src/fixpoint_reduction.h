@@ -430,7 +430,28 @@ private:
 	// event_of(x) is `sometimes x`, recurrence_of(x) `always sometimes x`,
 	// at_start(x) x itself, each asked at the first step.
 
-	std::map<int, int> events_, recurrences_;
+	// The descriptions found, and where there is none: by the rules alone, or
+	// with so many flags at most.
+	struct found {
+		std::map<int, int> known;
+		std::set<int> no_rule;
+		std::map<int, size_t> too_long;
+	};
+	template <typename F>
+	int once(found& of, int x, F describe) {
+		if (no_rule_) return bottom_;
+		if (auto it = of.known.find(x); it != of.known.end())
+			return it->second;
+		if (depth_ > 0 ? of.no_rule.contains(x)
+			: of.too_long.contains(x) && of.too_long.at(x) >= most_)
+				return no_rule(bottom_);
+		const int e = describe();
+		if (!no_rule_) return of.known[x] = e;
+		if (depth_ > 0) of.no_rule.insert(x);
+		else of.too_long[x] = most_;
+		return bottom_;
+	}
+	found events_, recurrences_, at_starts_;
 
 	// `always sometimes x` and `sometimes always x` have one value for the
 	// whole trace, wherever they stand
@@ -615,13 +636,11 @@ private:
 	}
 
 	int event_of(int x) {
-		if (no_rule_) return bottom_;
-		if (auto it = events_.find(x); it != events_.end())
-			return it->second;
-		std::vector<int> es;
-		for (const cube& c : cubes(x)) es.push_back(event_of(c));
-		const int e = any(es);
-		return no_rule_ ? bottom_ : events_[x] = e;
+		return once(events_, x, [&] {
+			std::vector<int> es;
+			for (const cube& c : cubes(x)) es.push_back(event_of(c));
+			return any(es);
+		});
 	}
 	int event_of(const cube& c) {
 		return or_tracked([&] { return event_by_rule(c); }, [&] {
@@ -790,13 +809,11 @@ private:
 		return disj(from, out);
 	}
 	int recurrence_of(int x) {
-		if (no_rule_) return bottom_;
-		if (auto it = recurrences_.find(x); it != recurrences_.end())
-			return it->second;
-		std::vector<int> es;
-		for (const cube& c : cubes(x)) es.push_back(recurrence_of(c));
-		const int e = any(es);
-		return no_rule_ ? bottom_ : recurrences_[x] = e;
+		return once(recurrences_, x, [&] {
+			std::vector<int> es;
+			for (const cube& c : cubes(x)) es.push_back(recurrence_of(c));
+			return any(es);
+		});
 	}
 	int recurrence_of(const cube& c) {
 		return or_tracked([&] { return recurrence_by_rule(c); }, [&] {
@@ -856,7 +873,9 @@ private:
 		return all(out);
 	}
 	int at_start(int x) {
-		if (no_rule_) return bottom_;
+		return once(at_starts_, x, [&] { return at_start_new(x); });
+	}
+	int at_start_new(int x) {
 		const op k = f_[x].k;
 		// the operands of these are asked each on its own
 		if (is_past(x) || is_always(x) || k == op::conj || k == op::disj)
@@ -909,19 +928,44 @@ private:
 
 	// What the rules make of a formula. Where none applies to a part of it,
 	// it is followed as a whole or that part is, whichever reads fewer flags.
+	// One of the two can be far larger than the other: both are made with few
+	// flags at first, then with twice as many, until there is one.
 	template <typename R, typename F>
 	int or_tracked(R by_rule, F tracked) {
+		if (no_rule_) return bottom_;
 		++depth_;
-		const int e = by_rule();
+		int e = by_rule();
 		--depth_;
-		if (!no_rule_) return e;
-		if (depth_ > 0) return bottom_;
+		if (!no_rule_ || depth_ > 0) return no_rule_ ? bottom_ : e;
 		no_rule_ = false;
-		const int whole = tracked(), parts = by_rule();
-		if (std::exchange(no_rule_, false)) return whole;
-		return flags_of(parts) < flags_of(whole) ? parts : whole;
+		if (most_ != no_limit) return shorter(by_rule, tracked, most_);
+		for (size_t most = 16;; most *= 2) {
+			e = shorter(by_rule, tracked, most);
+			if (!std::exchange(no_rule_, false)) return e;
+		}
 	}
-	int depth_ = 0; // how many of these are under way
+	template <typename R, typename F>
+	int shorter(R by_rule, F tracked, size_t most) {
+		auto within = [&](auto make, size_t flags) -> std::optional<int> {
+			const size_t outer = std::exchange(most_, flags);
+			const int e = make();
+			most_ = outer;
+			if (std::exchange(no_rule_, false)) return std::nullopt;
+			return e;
+		};
+		auto whole = within(tracked, most);
+		const auto parts = within(by_rule, whole
+			? std::min(most, flags_of(*whole)) : most);
+		if (!parts) return whole ? *whole : no_rule(bottom_);
+		const size_t flags = flags_of(*parts);
+		if (!whole) whole = within(tracked, flags);
+		return whole && flags_of(*whole) <= flags ? *whole : *parts;
+	}
+	int depth_ = 0; // how many of these try the rules
+	static constexpr size_t no_limit = static_cast<size_t>(-1);
+	// More flags than this for one formula, and what follows it counts as a
+	// rule that does not apply.
+	size_t most_ = no_limit;
 	size_t flags_of(int e) const {
 		std::vector<int> todo;
 		literals(e, todo);
@@ -948,14 +992,14 @@ private:
 	int recurrence_tracked(int x) {
 		if (auto it = recurrences_tracked_.find(x);
 			it != recurrences_tracked_.end()) return it->second;
-		const int e = recurrence_by_cases(x);
-		return recurrences_tracked_[x] = e;
+		const int e = no_rule_ ? bottom_ : recurrence_by_cases(x);
+		return no_rule_ ? bottom_ : recurrences_tracked_[x] = e;
 	}
 	int at_start_tracked(int x) {
 		if (auto it = starts_tracked_.find(x); it != starts_tracked_.end())
 			return it->second;
-		const int e = at_start_by_cases(x);
-		return starts_tracked_[x] = e;
+		const int e = no_rule_ ? bottom_ : at_start_by_cases(x);
+		return no_rule_ ? bottom_ : starts_tracked_[x] = e;
 	}
 	int recurrence_by_cases(int x) {
 		auto recurs = [&](int y) { return recurrence_tracked(y); };
@@ -978,6 +1022,7 @@ private:
 		// one x after another, each from the step after the last was met
 		const auto asked = after_step(until_(true_, x));
 		const auto open = disjunctions(asked);
+		if (no_rule_) return bottom_;
 		int waits = false_;
 		for (const auto& [d, flag] : open) waits = disj(waits, prev(flag));
 		follow(open, asked, neg(waits), true_);
@@ -1021,6 +1066,7 @@ private:
 		}
 		const auto asked = after_step(x);
 		const auto open = disjunctions(asked);
+		if (no_rule_) return bottom_;
 		follow(open, asked, neg(prev(true_)), true_);
 		if (find(x, op::weak) < 0) {
 			int met = true_;
@@ -1036,6 +1082,7 @@ private:
 			add(tried, weak, flag);
 		}
 		auto held = disjunctions(tried);
+		if (no_rule_) return bottom_;
 		const std::set<int> nothing;
 		const int run = held.contains(nothing) ? held.at(nothing)
 			: make_flag();
@@ -1311,6 +1358,7 @@ private:
 		};
 		meet(asked);
 		while (!todo.empty()) {
+			if (out.size() > most_) return no_rule_ = true, out;
 			const auto d = todo.back();
 			todo.pop_back(), meet(after_step(d));
 		}

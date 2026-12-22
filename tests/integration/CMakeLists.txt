@@ -20,6 +20,7 @@ set(TESTS
 	satisfiability6
 	far_fixed_steps
 	far_run
+	fixpoint_route
 	normalizer_helpers
 	splitter
 	splitter2

@@ -252,6 +252,49 @@ if(NOT CMAKE_CROSSCOMPILING_EMULATOR)
 		"configuration error: (ltlsynt is neither in spot-bin|this build of tau \\(WebAssembly\\) cannot start other programs)"
 		FAIL_REGEX "%[0-9]+: [TF]")
 endif()
+# the steps between the named ones are read alike: one step that repeats
+add_repl_test(fixpoint_route-far_step
+	"realizable (G ([t = 1000000] <-> o1[t]:bv[1] = 1)) && (F (o1[t]:bv[1] = 1))"
+	": T" TIMEOUT 60)
+add_repl_test(fixpoint_route-far_step_blocked
+	"realizable (G ([t < 1000000] -> o1[t]:bv[1] = 0)) && (F ([t <= 999999] && o1[t]:bv[1] = 1))"
+	": F" TIMEOUT 60)
+
+# Over finite traces, whose end the system chooses. The verdicts by meaning
+# are in the ltl_finite suites, which decide each case with the route and
+# without it; here no ltlsynt is found.
+if(NOT CMAKE_CROSSCOMPILING_EMULATOR)
+	function(finite_without_ltlsynt name formula verdict)
+		add_raw_repl_test(fixpoint_route-finite_${name}_without_ltlsynt
+			"${_no_spot} ${TAU_RUN} --ltl-semantics finite -e \"realizable ${formula}\""
+			": ${verdict}" FAIL_REGEX "rror|UNKNOWN" REQUIRES bv)
+	endfunction()
+	# both values would recur up to the last step
+	finite_without_ltlsynt(recurrence
+		"(G F (o1[t]:bv[1] = 0)) && (G F (o1[t]:bv[1] = 1))" F)
+	# the trace ends before an input has to be predicted
+	finite_without_ltlsynt(weak_prediction
+		"G (o1[t]:bv[1] = i1[t+1*]:bv[1])" T)
+	finite_without_ltlsynt(response
+		"G (i1[t]:bv[1] = 1 -> F (o1[t]:bv[1] = 1))" T)
+	finite_without_ltlsynt(past_over_future
+		"(F (O (F (o2[t]:bv[1] = 1)))) && (G (o2[t]:bv[1] = 0))" F)
+	# with the time constraint the second goal has a step after the first
+	finite_without_ltlsynt(two_goals_in_order
+		"(F ([t = 1] && o1[t]:bv[1] = 0)) && (F ([t = 2] && o1[t]:bv[1] = 1)) && (G [t <= 2])" T)
+endif()
+
+# A clause starts at its deepest lookback, and a past operator in it sees the
+# steps before: at step 1 the first clause reads o2[0] = 1, and o1 = 1 has to
+# hold at step 0 or 1.
+set(_seen_before "(always (o2[t-1]:bv[1] = 0 || (once o1[t]:bv[1] = 1))) && o2[0]:bv[1] = 1")
+add_repl_test(fixpoint_route-past_before_the_start
+	"realizable {${_seen_before} && o1[0]:bv[1] = 1 && o1[1]:bv[1] = 0}:tau != 0"
+	": T" REQUIRES tau bv)
+add_repl_test(fixpoint_route-past_before_the_start_never
+	"realizable {${_seen_before} && o1[0]:bv[1] = 0 && o1[1]:bv[1] = 0}:tau != 0"
+	": F" REQUIRES tau bv)
+
 add_repl_test(fixpoint_route-option
 	"set ltl-fixpoint-route off. get ltl-fixpoint-route. set ltl-fixpoint-route on. get ltl-fixpoint-route"
 	"ltl-fixpoint-route: *(off|false).*ltl-fixpoint-route: *(on|true)")
