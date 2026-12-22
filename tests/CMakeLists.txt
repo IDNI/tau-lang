@@ -458,6 +458,19 @@ if(NOT TAU_PACK_LAYERED)
 	tau_heavy_pool(TAU_test_pack)
 endif()
 
+# main() of every suite, doctest's implementation half and the benchmark
+# listener (tests/test_main.cpp), compiled once. A static library, so a suite
+# that defines its own main() links none of it.
+add_library(TAU_test_main STATIC test_main.cpp)
+target_setup(TAU_test_main)
+target_include_directories(TAU_test_main PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(TAU_test_main PUBLIC ${TAU_STATIC_LIB_NAME} doctest ${TAU_BA_LINK_LIBS})
+target_compile_definitions_if(TAU_test_main PRIVATE TAU_LOG_TRACE_TESTS)
+if(TAU_IS_GNU_OR_CLANG)
+	target_compile_options(TAU_test_main PRIVATE -fno-lto)
+endif()
+add_dependencies(TAU_test_main tau_header)
+
 # Build and register one test target from an explicit source path, so a suite
 # can live outside the directory that adds it -- a BA's own tests do.
 function(_tau_add_test_target N src work_dir)
@@ -477,7 +490,7 @@ function(_tau_add_test_target N src work_dir)
 				-include ${PROJECT_SOURCE_DIR}/src/extern_template_test_pack.h)
 		endif()
 	endif()
-	target_link_libraries(${N} TAU_test_pack ${TAU_STATIC_LIB_NAME} doctest ${TAU_BA_LINK_LIBS})
+	target_link_libraries(${N} TAU_test_main TAU_test_pack ${TAU_STATIC_LIB_NAME} doctest ${TAU_BA_LINK_LIBS})
 	if("${N}" IN_LIST TAU_HEAVY_TESTS)
 		tau_heavy_pool(${N})
 	endif()

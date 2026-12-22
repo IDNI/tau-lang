@@ -7,8 +7,8 @@
  * policy (solver strategy and placement belong in a runtime parameter, never
  * in a header constant). Like `heuristics/preprocess_placement.h`, this
  * header is deliberately dependency-free -- no cvc5, no tau tree -- so that
- * `tests/test_init.h` (which defines every test binary's `main()` and is
- * included before any tau header) can read and write them and apply the
+ * `tests/test_main.cpp` (every test binary's `main()`, which includes no
+ * engine header) can read and write them and apply the
  * `TAU_CVC5_OPTIONS` / `TAU_SOLVER_PLACEMENT` environment overrides before
  * the first test runs. The option strings themselves are applied by
  * `config_cvc5_solver` (boolean_algebras/bv/bv_ba.h), the single place every

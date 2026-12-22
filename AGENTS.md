@@ -298,7 +298,7 @@ print. A debug or trace message needs two gates open at the same time:
   usually after the includes. Most channels in that list stay commented out.
 
 A test binary needs a third option, `-DTAU_LOG_TRACE_TESTS=ON`. It makes the
-test main lower the severity to trace (`tests/test_init.h`). Without it the
+test main lower the severity to trace (`tests/test_main.cpp`). Without it the
 severity stays at info, and no trace line prints even with the channel on.
 
 Each level has one job:
