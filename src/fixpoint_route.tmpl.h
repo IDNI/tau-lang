@@ -712,12 +712,9 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 	const infinite_traces_scope infinite;
 	const bool_carrier_scope<node> carrier(fm);
 	TAU_TRY(fm, eliminate_quantifiers_over_time<node>(fm));
-	// read as ltl_decided_formula reads it
-	const bool future = tau::get(fm)
-		.find_top(is_future_temporal_quantifier<node>) != nullptr;
-	if (!future && has_past_operators<node>(fm)
-		&& !ltl_compositional_part) fm = always_of_bare_conjuncts<node>(fm);
-	else if (!has_temporal_operator<node>(fm)) {
+	// There is no implicit always: a formula whose only temporal operators
+	// are past ones is played as written, and holds at its start.
+	if (!has_temporal_operator<node>(fm)) {
 		// such a constant is a set of programs over finite traces here,
 		// and over infinite ones in a game
 		if (finite && tau::get(fm).find_top([](tref n) {

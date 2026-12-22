@@ -218,6 +218,19 @@ TEST_SUITE("fixpoint route: verdicts") {
 			" && (always sometimes o1[t] = 1))."));
 	}
 
+	// such a formula speaks of step 0 only, as every one without an operator
+	// that reads the steps ahead: it gets no always
+	TEST_CASE("past operators alone") {
+		CHECK(wins("(historically o1[t]:sbf = 1) && o1[1]:sbf = 0."));
+		CHECK(!wins("(always (historically o1[t]:sbf = 1))"
+			" && o1[1]:sbf = 0."));
+		CHECK(wins("(historically (i1[t]:sbf = 1 || o1[t]:sbf = 1))"
+			" && o1[1]:sbf = 0."));
+		CHECK(!wins("(always (historically (i1[t]:sbf = 1"
+			" || o1[t]:sbf = 1))) && o1[1]:sbf = 0."));
+		CHECK(!wins("(historically o1[t]:sbf = 1) && o1[0]:sbf = 0."));
+	}
+
 	// i1[0] is the same input at every step
 	TEST_CASE("a fixed position read at every step") {
 		CHECK(wins("always o1[t]:sbf = i1[0]:sbf."));
