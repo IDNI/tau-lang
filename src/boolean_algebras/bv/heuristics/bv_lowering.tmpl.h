@@ -232,8 +232,23 @@ tref lower_int_comparison(size_t nt, tref l, tref r) {
 	using tau = tree<node>;
 	using ts = bv_lowering_detail::terms<node>;
 	use_hooks_guard<node> hooks_on(true);
+	tref a = ts::order_code(l), b = ts::order_code(r);
+	// two numbers: their codes, of one width, compare as their digits do
+	if (const auto x = ts::value(a), y = ts::value(b); x && y) {
+		const std::string s = x->getBitVectorValue(2),
+			t = y->getBitVectorValue(2);
+		bool holds = false;
+		switch (nt) {
+		case tau::bf_lt: case tau::bf_ngteq: holds = s < t; break;
+		case tau::bf_nlt: case tau::bf_gteq: holds = s >= t; break;
+		case tau::bf_gt: case tau::bf_nlteq: holds = s > t; break;
+		default: DBG(assert(nt == tau::bf_lteq || nt == tau::bf_ngt);)
+			holds = s <= t;
+		}
+		if (s.size() == t.size()) return holds ? tau::_T() : tau::_F();
+	}
 	return tau::get(tau::wff, tau::get(static_cast<typename node::type>(nt),
-		ts::order_code(l), ts::order_code(r)));
+		a, b));
 }
 
 /** @internal @copydoc lower_int_extension @endinternal */
