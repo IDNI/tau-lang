@@ -2443,6 +2443,7 @@ private:
 	/// `update()` merges in, this is the merged result.
 	tref current_spec_fm() const;
 
+public:
 	/// @brief Number of updates this interpreter has applied.
 	///
 	/// Maintained by `update()`: bumped once per applied update, never on
@@ -2450,7 +2451,6 @@ private:
 	/// changed without diffing it.
 	size_t spec_revision() const { return spec_revision_; }
 
-public:
 	/// @brief Number of distinct input texts the run keeps for the order
 	/// of the values of its updates (run_input_texts_).
 	size_t run_input_texts_size() const { return run_input_texts_.size(); }
