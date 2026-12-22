@@ -241,36 +241,6 @@ struct output_prefer_constants_scope {
 	}
 };
 
-// While alive, the session gives the streams of a run the types the run
-// gives them. A stream that a value of type tau names without a type is the
-// run's stream of that name, and the session of the REPL keeps the types a
-// line inferred only until the line ends, which is before the first input is
-// typed. The other types a reading records in the session stay.
-template <NodeType node>
-struct run_stream_types_scope {
-	std::vector<std::pair<tref, std::optional<size_t>>> before;
-	explicit run_stream_types_scope(const io_context<node>& run) {
-		auto& scope = *definitions<node>::instance().get_global_scope();
-		for (const auto& [var, type] : run.types) {
-			tref v = var->get();
-			if (!type || !is_io_var<node>(v)) continue;
-			auto it = scope.find(v);
-			if (it != scope.end() && it->second == type) continue;
-			before.emplace_back(v, it == scope.end() ? std::nullopt
-				: std::optional<size_t>(it->second));
-			scope.insert_or_assign(v, type);
-		}
-	}
-	~run_stream_types_scope() {
-		auto& scope = *definitions<node>::instance().get_global_scope();
-		for (const auto& [v, type] : before)
-			if (type) scope.insert_or_assign(v, *type);
-			else scope.erase(v);
-	}
-	run_stream_types_scope(const run_stream_types_scope&) = delete;
-	run_stream_types_scope& operator=(const run_stream_types_scope&) = delete;
-};
-
 /** @internal @copydoc interpreter::read @endinternal */
 template <NodeType node>
 result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read(
@@ -408,8 +378,6 @@ result<std::pair<std::optional<assignment<node>>, bool>>
 				"failed to find the type for the stream",
 				{{label::name, get_var_name<node>(var)}});
 		}
-		std::optional<run_stream_types_scope<node>> run_types;
-		if (is_tau_type<node>(type)) run_types.emplace(ctx);
 		// A `{ }` block inside a tau-typed input that reads a constant of
 		// the run is read at the value the run chose: the input is built
 		// from its text with the values in it (below,
@@ -1940,61 +1908,36 @@ static void unregister_named_streams(io_context<node>& ctx,
 	}
 }
 
-// Gives the session the hidden streams of a run while a call of the run works,
-// and takes them out again: the predictions, selectors and universe inputs of
-// the values of type tau it plays as compiled specifications
-// (is_program_set_stream). A revision and a reset solve the game of the run
-// again, which reads its streams by name against the session. They are the
-// run's own: left in the session, they gave the streams of a later run of the
-// process their types, and an update there other names than in a process that
-// had not done this run's work (update_specification). @p run is the context
-// of the run, which keeps them. Nothing happens for a run without hidden
-// streams, nor inside another call of the same run.
+// Makes the context of a run the session's while a call of the run works, and
+// puts the session back after it. A call reads streams by name against the
+// session: an update, a rule given to an input, the game solved again after a
+// revision or a reset. They are the streams of the run, with its types, among
+// them the hidden ones of the values of type tau it plays as compiled
+// specifications (is_program_set_stream). So what a run does depends on
+// nothing another run or question of the process did, and two runs can give one
+// stream two types. Nothing happens inside another call of the same run, nor
+// when the session has the streams of the run already.
 template <NodeType node>
-class hidden_streams_scope {
+class run_session_scope {
 public:
-	explicit hidden_streams_scope(const io_context<node>& run) {
-		std::vector<std::string> names;
-		for (const auto& [n, _] : run.input_remaps)
-			if (is_program_set_stream(n)) names.push_back(n);
-		for (const auto& [n, _] : run.output_remaps)
-			if (is_program_set_stream(n)) names.push_back(n);
-		if (names.empty()) return;
-		auto named = [&names](const auto& kv) {
-			tref v;
-			if constexpr (std::is_same_v<std::decay_t<
-				decltype(kv.first)>, tref>) v = kv.first;
-			else v = kv.first->get();
-			return std::ranges::find(names, get_var_name<node>(v))
-				!= names.end();
-		};
+	explicit run_session_scope(const io_context<node>& run) {
 		auto& defs = definitions<node>::instance();
 		io_context<node>& session = *defs.get_io_context();
-		// inside another call of this run they are there already
-		if (std::ranges::all_of(run.types, [&](const auto& kv) {
-			if (!named(kv)) return true;
-			auto it = session.types.find(kv.first);
-			return it != session.types.end() && it->second == kv.second
-				&& session.inputs.contains(kv.first)
-					== run.inputs.contains(kv.first);
-		})) return;
+		auto same = [](const auto& a, const auto& b) {
+			return a.size() == b.size() && std::equal(a.begin(), a.end(),
+				b.begin(), [](const auto& x, const auto& y) {
+					return x.first->get() == y.first->get()
+						&& x.second == y.second; });
+		};
+		if (same(session.types, run.types)
+			&& same(session.inputs, run.inputs)
+			&& same(session.outputs, run.outputs)) return;
 		put_back.emplace();
-		unregister_named_streams<node>(session, names);
-		std::erase_if(*defs.get_global_scope(), named);
-		auto take = [&named](auto& to, const auto& from) {
-			for (const auto& kv : from) if (named(kv)) to.insert(kv); };
-		take(session.types, run.types);
-		take(session.inputs, run.inputs);
-		take(session.outputs, run.outputs);
-		for (const auto& kv : run.input_remaps)
-			if (is_program_set_stream(kv.first))
-				session.input_remaps.insert(kv);
-		for (const auto& kv : run.output_remaps)
-			if (is_program_set_stream(kv.first))
-				session.output_remaps.insert(kv);
+		session = run;
+		defs.set_global_scope({});
 	}
-	hidden_streams_scope(const hidden_streams_scope&) = delete;
-	hidden_streams_scope& operator=(const hidden_streams_scope&) = delete;
+	run_session_scope(const run_session_scope&) = delete;
+	run_session_scope& operator=(const run_session_scope&) = delete;
 private:
 	std::optional<definitions_scope<node>> put_back;
 };
@@ -3520,7 +3463,7 @@ result<interpreter<node>>
 	bool witness_ltl_route = false;
 	io_context<node> ctx_with_witnesses;
 	// in the session until the run is built
-	std::optional<hidden_streams_scope<node>> hidden_streams;
+	std::optional<run_session_scope<node>> session;
 	// the run's term as written, which `this` and a printed specification
 	// show in place of its compiled clauses (this_as_written)
 	std::vector<std::pair<std::string, htref>> written_terms;
@@ -3545,7 +3488,7 @@ result<interpreter<node>>
 			witness_ltl_route = true;
 			ctx_with_witnesses = ctx;
 			register_compiled_streams<node>(ctx_with_witnesses, compiled);
-			hidden_streams.emplace(ctx_with_witnesses);
+			session.emplace(ctx_with_witnesses);
 		}
 		spec = resolve_io_vars<node>(
 			witness_ltl_route ? ctx_with_witnesses : ctx,
@@ -5801,7 +5744,7 @@ interpreter<node>::step_attempt_(const assignment<node>& values,
 	// an update the run carries, as in make_interpreter
 	run_update_scope run_update_reading;
 	bool_carrier_scope<node> carrier(bool_carrier_);
-	hidden_streams_scope<node> hidden_streams(ctx);
+	run_session_scope<node> session(ctx);
 	result<step_result> r;
 	// The errors below up to calculate_initial_spec, and those of reading
 	// an input's constants, read no part: they are the step-by-step
@@ -6615,7 +6558,7 @@ result<typename interpreter<node>::step_result>
 interpreter<node>::step()
 {
 	bool_carrier_scope<node> carrier(bool_carrier_);
-	hidden_streams_scope<node> hidden_streams(ctx);
+	run_session_scope<node> session(ctx);
 	result<step_result> r;
 	// its failure keeps its own code: a give-up is not a broken invariant
 	TAU_TRY(const bool initial_ok, calculate_initial_spec());
@@ -8454,7 +8397,7 @@ result<bool> interpreter<node>::calculate_initial_spec() {
 	// reach this before any scope is open.
 	run_values_scope run_values;
 	run_update_scope run_update_reading;
-	hidden_streams_scope<node> hidden_streams(ctx);
+	run_session_scope<node> session(ctx);
 	whole_or_nothing computed(*this);
 	return computed.keep_with(far_attempt_<result<bool>>(
 		[this](bool* demote) {
@@ -14305,7 +14248,7 @@ result<bool> interpreter<node>::update(tref update) {
 			if (!committed) i.drop_pending_hidden_streams();
 		}
 	} pending{ *this };
-	hidden_streams_scope<node> hidden_streams(ctx);
+	run_session_scope<node> session(ctx);
 	// read before the plan changes the specification the update came from
 	trefs update_texts = input_texts_of(update);
 	auto plan = r.merge_take(plan_update(update));
@@ -14667,7 +14610,7 @@ result<bool> interpreter<node>::update(tref update) {
 template <NodeType node>
 result<bool> interpreter<node>::can_extend(tref psi) {
 	bool_carrier_scope<node> carrier(bool_carrier_);
-	hidden_streams_scope<node> hidden_streams(ctx);
+	run_session_scope<node> session(ctx);
 	// Dry-run update(): plan_update leaves the interpreter, its io context
 	// included, unchanged (open_candidate_streams writes only into the
 	// returned plan), so the two agree without a separate guard here.
@@ -15778,7 +15721,7 @@ tref interpreter<node>::with_played_values(tref fm) const {
 template <NodeType node>
 result<void> interpreter<node>::reset() {
 	bool_carrier_scope<node> carrier(bool_carrier_);
-	hidden_streams_scope<node> hidden_streams(ctx);
+	run_session_scope<node> session(ctx);
 	// The warm-up of a strategy with state that a revision started is
 	// fixed at the revision step (plan_data_game_update): from step 0 the
 	// G body would read a state the machine never took. Nothing changes.
@@ -16146,7 +16089,7 @@ interpreter<node>::admissible_outputs_attempt_(size_t max_results,
 	bool* demote)
 {
 	bool_carrier_scope<node> carrier(bool_carrier_);
-	hidden_streams_scope<node> hidden_streams(ctx);
+	run_session_scope<node> session(ctx);
 	result<std::vector<assignment<node>>> r;
 	std::vector<assignment<node>> results;
 	// A per-part normalization is a best-effort simplification only (the
@@ -17866,6 +17809,8 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 		// taken back as a whole when a part of it fails, so that the run
 		// is left at a step it can take again
 		whole_or_nothing taken(*this);
+		// the update of the step is read with the types of the run as well
+		run_session_scope<node> session(ctx);
 		auto step_r = limited_step<node>([&] { return intrprtr.step(); });
 		if (!step_r.has_value()) {
 			// End of input is the normal exit. Every other failure

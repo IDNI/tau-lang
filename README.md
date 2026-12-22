@@ -8061,13 +8061,17 @@ return a `result<T>` that carries the value or a report. `get_interpreter` appli
 a definition registered with `get_definition` to a call of it, as the REPL's
 `run` applies a session definition. An interpreter keeps the definitions
 registered when it was built: one registered later changes neither its steps
-nor a revision given to `update` or `can_extend`. The types a built
-specification gives its streams hold for every later one: another type for the
-same stream is an error, until `reset_definitions` drops the definitions, the
-stream declarations and the stream types. A question on text (`sat`, `unsat`,
-`valid`, `realizable`, `unrealizable`, `unsat_core`, `solve`, `can_extend`) and
-a `get_interpreter` that fails leave no type behind, so nothing needs a reset
-after them.
+nor a revision given to `update` or `can_extend`. The streams of an interpreter
+and their types are its own. A program can hold many interpreters and use them in
+any order, and two of them can give one stream different types. What an interpreter
+does depends on its specification and on what it was given, not on what else the
+program did: a rule that names a stream without a type takes the type its own
+interpreter gives the stream, or `tau`. Building an interpreter from text, updating
+it and a question on text (`sat`, `unsat`, `valid`, `realizable`, `unrealizable`,
+`unsat_core`, `solve`, `can_extend`) leave no type behind, so nothing needs a reset
+between them. What does stay is what is registered on purpose, the definitions and
+stream declarations of `get_definition`, and the types that reading a formula on its
+own (`get_formula`, `infer`, ...) gives its streams; `reset_definitions` drops them.
 `last_update` tells what became of the update the last `step`, `update` or
 `can_extend` was given: `none`, `applied`, `unchanged` or `refused`, the reason
 of a refusal, and the revision before and after it (the tables are in

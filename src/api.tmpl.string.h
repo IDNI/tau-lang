@@ -647,7 +647,8 @@ result<interpreter<node>> api<node>::get_interpreter(
 {
 	return with_budget<node>([&] {
 		result<interpreter<node>> r;
-		// a specification that is refused leaves nothing in the session
+		// the streams of a specification and their types are those of the
+		// interpreter, which keeps them: the session is left as it was
 		definitions_scope<node> session;
 		TAU_LOG_TRACE << "get_interpreter/specification: "
 			<< LOG_VAL(specification);
@@ -667,7 +668,6 @@ result<interpreter<node>> api<node>::get_interpreter(
 		}
 		// the tau_spec overload adds the early-time warning
 		r = get_interpreter(spec, options);
-		if (r.has_value()) session.keep();
 		DBG(assert(r.is_well_formed());)
 		return r;
 	});
@@ -970,7 +970,12 @@ result<std::map<stream_at, std::string>> api<node>::whole_step(
 	bool goes_on = true;
 	// around the limits: a step they stop, at whatever point, is not taken
 	typename interpreter<node>::whole_or_nothing taken(i);
-	auto r = taken.keep_with(with_budget<node>([&] { return step(goes_on); }));
+	auto r = taken.keep_with(with_budget<node>([&] {
+		// a rule on an input, and the update of the step, are read with the
+		// types of the run
+		run_session_scope<node> of_run(i.ctx);
+		return step(goes_on);
+	}));
 	if (!r.has_value() || !pause || goes_on) return r;
 	TAU_LOG_DEBUG << "Execution pauses: auto continue is off";
 	result<std::map<stream_at, std::string>> paused;
@@ -1307,6 +1312,7 @@ result<bool> api<node>::can_extend(interpreter<node>& i,
 		result<bool> r;
 		const std::string psi = without_end(given);
 		definitions_scope<node> session;
+		run_session_scope<node> of_run(i.ctx);
 		missing_in_update_scope update_text(
 			i.missing_in_update_at(i.time_point));
 		// a parse error first, as the contract says, or a time t outside
@@ -1335,8 +1341,10 @@ result<bool> api<node>::update(interpreter<node>& i, const std::string& given) {
 	return applied.keep_with(with_budget<node>([&] {
 		result<bool> r;
 		const std::string psi = without_end(given);
-		// a revision that is refused leaves nothing in the session
+		// read with the types of the run, which keeps those it brings: the
+		// session is left as it was
 		definitions_scope<node> session;
+		run_session_scope<node> of_run(i.ctx);
 		missing_in_update_scope update_text(
 			i.missing_in_update_at(i.time_point));
 		// a parse error first, as the contract says, or a time t outside
@@ -1357,7 +1365,6 @@ result<bool> api<node>::update(interpreter<node>& i, const std::string& given) {
 		auto verdict = r.merge_take(i.update(formula));
 		if (!verdict) return r;
 		complete_refusal<node>(i, formula);
-		if (*verdict) session.keep();
 		return r.with_assert_check_value(*verdict);
 	}));
 }
