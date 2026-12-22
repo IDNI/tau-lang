@@ -604,6 +604,32 @@ struct defer_past_forward_shift_scope {
 		const defer_past_forward_shift_scope&) = delete;
 };
 
+/// True while the formula of a constant of type tau is parsed (parse_tau,
+/// not a stream value). shift_forward_references then keeps the start of a
+/// delayed statement with a time constraint, `always ([t < k] || ...)` or
+/// `sometimes ([t >= k] && ...)`, in place of the written literal
+/// `x[t-k] = x[t-k]`: the constant keeps its main as the construction
+/// hooks fold it, and they fold that literal away, so the statement would
+/// start k steps early (`{o2[0] = 0 && always o2[t+1] = 1}` would read
+/// o2[0] = 1). A start the constraints cannot keep (a delayed until,
+/// release or weak until, a delayed disjunct beside a statement, a call,
+/// A, E or `-`) is refused.
+inline thread_local bool tau_constant_shift = false;
+
+/// The extent of a parse that sets tau_constant_shift: on for a constant,
+/// off for a stream value, which is decided from step 0 as it is even when
+/// it is parsed inside a constant's parse.
+struct tau_constant_shift_scope {
+	bool saved = tau_constant_shift;
+	explicit tau_constant_shift_scope(bool on) {
+		tau_constant_shift = on;
+	}
+	~tau_constant_shift_scope() { tau_constant_shift = saved; }
+	tau_constant_shift_scope(const tau_constant_shift_scope&) = delete;
+	tau_constant_shift_scope& operator=(
+		const tau_constant_shift_scope&) = delete;
+};
+
 /// True while the parser shifts the forward references of a formula that a
 /// decision or a run takes (get_options::check_spec_time, unless
 /// get_options::start_at_zero is cleared, as for a revision an update

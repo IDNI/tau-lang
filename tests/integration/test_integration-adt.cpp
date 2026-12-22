@@ -432,7 +432,7 @@ TEST_SUITE("adt integration") {
 			"i:Point := in file(\"" + i_p.string() + "\"). "
 			"j:Point := in file(\"" + j_p.string() + "\"). "
 			"o:Point := out file(\"" + o_p.string() + "\").\n"
-			"o[t].a = i[t].a && o[t].b = j[t].b.";
+			"always (o[t].a = i[t].a && o[t].b = j[t].b).";
 		tref parsed = tau::get(spec_src, { .context = &ctx }).value_or(nullptr);
 		REQUIRE( parsed != nullptr );
 		tref spec = get_nso_rr<node_t>(ctx, parsed).value().main->get();
