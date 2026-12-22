@@ -103,21 +103,19 @@ public:
 	}
 	int conj(int x, int y) { return join(op::conj, x, y); }
 	int disj(int x, int y) { return join(op::disj, x, y); }
-	int always(int x) { return ++operators_, always_(x); }
-	int sometimes(int x) { return ++operators_, until_(true_, x); }
-	int until(int x, int y) { return ++operators_, until_(x, y); }
+	int always(int x) { return always_(x); }
+	int sometimes(int x) { return until_(true_, x); }
+	int until(int x, int y) { return until_(x, y); }
 	int weak_until(int x, int y) {
-		return ++operators_, disj(until_(x, y), always_(x));
+		return disj(until_(x, y), always_(x));
 	}
 	int release(int x, int y) {
-		return ++operators_, disj(until_(y, conj(x, y)), always_(y));
+		return disj(until_(y, conj(x, y)), always_(y));
 	}
 	int since(int x, int y) {
-		++operators_;
 		return past_operands(x, y) ? since_(x, y) : false_;
 	}
 	int trigger(int x, int y) {
-		++operators_;
 		return past_operands(x, y) ? neg(since_(neg(x), neg(y))) : false_;
 	}
 
@@ -138,9 +136,6 @@ public:
 		std::vector<clause_expr> of = {};
 	};
 	std::optional<reduced_arena> game(const clause_expr& c) {
-		if (!refused_ && !direct())
-			refused_ = "the reduction needs more events and flags than its "
-				"temporal operators ask for";
 		if (refused_) return std::nullopt;
 		count_first_steps();
 		const int e = merged(placed(c));
@@ -154,7 +149,6 @@ private:
 	L& l_;
 	const char* refused_ = nullptr;
 	bool mixed_ = false;
-	size_t operators_ = 0;
 
 	int refuse(const char* why, int value) {
 		if (!refused_) refused_ = why;
@@ -677,25 +671,6 @@ private:
 		if (n.k == op::letter || n.k == op::fixed) return;
 		each_node(n.a, seen, f);
 		if (n.b >= 0) each_node(n.b, seen, f);
-	}
-	// At most two events or recurrences and one flag for each temporal
-	// operator of the formula: beyond that the game grows faster than the
-	// formula, and a synthesis tool decides it whole.
-	bool direct() const {
-		std::set<int> literals_seen, nodes;
-		size_t since = 0;
-		std::set<std::pair<about, int>> kinds;
-		for (const auto& [e, _] : starts_) {
-			std::vector<int> ls;
-			literals(e, ls);
-			for (int l : ls) {
-				if (e_[l].k == about::start) continue;
-				kinds.emplace(e_[l].k, e_[l].of);
-				each_node(e_[l].of, nodes, [&](int x) {
-					if (f_[x].k == op::since) ++since; });
-			}
-		}
-		return kinds.size() <= 2 * operators_ && since <= operators_;
 	}
 	void count_first_steps() {
 		std::set<int> nodes;
