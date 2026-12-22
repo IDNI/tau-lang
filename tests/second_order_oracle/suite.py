@@ -51,7 +51,7 @@ class Registry:
         return case
 
     def verdict(self, group, slug, text, comment, doc=None, verb='sat',
-                timeout=60, how=None, expect=None, annotate=True):
+                timeout=60, how=None, expect=None, annotate=True, literal_order=False):
         """A closed sentence; the oracle decides it unless `expect` is given
         together with `how` (an answer by proof, for sizes the oracle cannot
         enumerate).  `doc`, when given, is the answer a source states: the
@@ -59,10 +59,19 @@ class Registry:
         if expect is None:
             if annotate:
                 text = P.annotate(text)
-            text = P.rewrite_orders(text)
-        s = P.parse(text, check_order=expect is None)
-        if s.free:
-            raise ValueError('%s: free variables %s' % (slug, s.free))
+            if not literal_order:
+                # <= and < on bv[m] are unsigned comparisons in Tau; a case
+                # that means the Boolean order gets it written out
+                text = P.rewrite_orders(text)
+        try:
+            s = P.parse(text, check_order=expect is None)
+            if s.free:
+                raise ValueError('%s: free variables %s' % (slug, s.free))
+        except P.ParseError:
+            # a case answered by proof may use syntax the oracle does not read
+            # (temporal operators, streams)
+            if expect is None:
+                raise
         if expect is None:
             k = O.cost(s.tree)
             if k > COST_LIMIT:
@@ -80,7 +89,7 @@ class Registry:
         return self._add(Case(group, slug, 'verdict', '%s %s' % (verb, text),
                               comment, expect=expect, how=how, timeout=timeout))
 
-    def refuse(self, group, slug, cmd, comment, why, check=None, timeout=60):
+    def refuse(self, group, slug, cmd, comment, why, check=None, timeout=60, regex='Error'):
         """`check` is the sentence the oracle side must also reject (as
         ill-typed or open), so the case is not refused by mistake."""
         if check is not None:
@@ -91,7 +100,7 @@ class Registry:
             except P.TypeError_:
                 pass
         return self._add(Case(group, slug, 'refuse', cmd, comment, how=why,
-                              timeout=timeout))
+                              timeout=timeout, extra={'regex': regex}))
 
     def witness(self, group, slug, text, comment, timeout=60):
         """`solve` of `ex f.. phi`: the front block binds functions only."""
@@ -203,7 +212,7 @@ def emit_case(c):
     elif c.kind == 'refuse':
         lines.append('add_repl_test(%s' % c.name)
         lines.append('\t"%s"' % cmake_quote(c.cmd))
-        lines.append('\t"Error" NO_TRACE TIMEOUT %d' % c.timeout)
+        lines.append('\t"%s" NO_TRACE TIMEOUT %d' % (c.extra.get('regex', 'Error'), c.timeout))
         lines.append('\tFAIL_REGEX "%%[0-9]+: [TF]|: [TF][\\r\\n]|Syntax Error|%s")' % CRASH)
     elif c.kind == 'witness':
         for part in (c.cmd, c.extra['body'], c.extra['spec']):

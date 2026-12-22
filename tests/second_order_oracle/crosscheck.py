@@ -148,6 +148,8 @@ class TableEval:
             C = carrier(A, self.limit)
             a = self.term(p[2], A, env, tenv)
             b = self.term(p[3], A, env, tenv)
+            if tag in O.ORDER and O.bv_bottom(A):
+                return self.numeric(tag, A, a, b)
             le = C.meet(a, C.comp(b)) == C.zero
             ge = C.meet(b, C.comp(a)) == C.zero
             return {'=': a == b, '!=': a != b, '<=': le, '<': le and a != b,
@@ -169,6 +171,16 @@ class TableEval:
         if tag in ('ex', 'all'):
             return self.quant(tag, list(p[1]), p[2], env, tenv)
         raise ValueError(p)
+
+    def numeric(self, op, A, a, b):
+        """Unsigned comparison of bitvectors; between functions at every
+        entry of their tables (every argument tuple)."""
+        if op in ('>=', '>'):
+            op = {'>=': '<=', '>': '<'}[op]
+            a, b = b, a
+        if isinstance(A, O.BV):
+            return a <= b if op == '<=' else a < b
+        return all(self.numeric(op, A.base, x, y) for x, y in zip(a, b))
 
     def quant(self, tag, binders, body, env, tenv):
         if not binders:

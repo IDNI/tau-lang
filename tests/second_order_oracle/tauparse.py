@@ -449,6 +449,10 @@ class Inference:
                     if w[1] != k:
                         raise TypeError_('%s:sbf[%d] applied to %d arguments' % (b.name, w[1], k))
                     b.fk = k
+                elif w[0] == 'sbf':
+                    # sbf of any number of letters, applied: x1..xk by index
+                    b.fk = k
+                    b.base = O.SBF()
                 else:
                     raise TypeError_('%s of type %s is applied' % (b.name, w[0]))
             else:
@@ -482,7 +486,7 @@ class Inference:
             if rec['alg'] is None:
                 raise TypeError_('an atom has no type')
             bot = bottom_of(rec['alg'])
-            if self.check_order and rec['op'] in ('<', '<=', '>', '>=') \
+            if False and self.check_order and rec['op'] in ('<', '<=', '>', '>=') \
                     and isinstance(bot, O.BV) and bot.m >= 2:
                 # Tau compares bitvectors as unsigned numbers; the suite
                 # writes the Boolean order of bv[m] as a & b' = 0 instead
@@ -495,6 +499,11 @@ class Inference:
                 if b.base is None:
                     raise TypeError_('the base of %s is not known' % b.name)
                 simple = b.wtype is not None and b.wtype[0] == 'sbfn'
+                if b.wtype == ('sbf',):
+                    if b.base != O.SBF():
+                        raise TypeError_('%s:sbf applied in %s' % (b.name, b.base.render()))
+                    b.ftype = O.FunT(b.fk, b.base, hint='full', free_sbf=True)
+                    continue
                 hint = 'none'
                 if b.wtype is not None and b.wtype[0] == 'bf':
                     hint = {(True, True): 'full', (False, True): 'base',
@@ -544,6 +553,8 @@ class Inference:
             pass
 
     def fun_alg(self, b):
+        if b.wtype == ('sbf',):
+            return O.SBF()
         if b.wtype is not None and b.wtype[0] == 'sbfn':
             if b.base.atomless:
                 return O.PowA(b.fk, b.base)
