@@ -1582,12 +1582,52 @@ struct api {
 	/**
 	 * @brief Return @p i's spec revision counter.
 	 *
-	 * Bumped once per applied update, never on a rejected one, so a caller
+	 * Bumped once per applied update, never on a rejected one nor on one the
+	 * running specification already implies (last_update()), so a caller
 	 * can tell that the merged specification changed without diffing it.
 	 * `current_spec` also changes at an ordinary step, when the run plays a
 	 * fixed step the specification names.
 	 */
 	static size_t spec_revision(const interpreter<node>& i);
+
+	/**
+	 * @brief What became of the update the last step(), update() or
+	 * can_extend() of @p i was given: none, applied, unchanged or refused,
+	 * with the reason of a refusal and the revision before and after it.
+	 *
+	 * After can_extend() it is what update() would answer. An update is
+	 * `unchanged` only when the running specification was proved to imply
+	 * it; with bitvector arithmetic the two are compared as written, so an
+	 * update that adds nothing can then read `applied`. A step whose
+	 * update stream u is 0 although a rule was given on an input u reads
+	 * is `refused`. The report of the call keeps the sentences.
+	 */
+	static const update_result& last_update(const interpreter<node>& i);
+
+	/// What take_step() did.
+	struct step_outcome {
+		/// An output as written, with the name of its type (`bv[8]`).
+		struct value { std::string text, type; };
+		/// The outputs of the step.
+		std::map<stream_at, value> outputs;
+		/// The inputs the step reads that were not given. When there are
+		/// any, no step was taken and the interpreter is as it was.
+		std::vector<stream_at> missing;
+		/// What became of the update the step carried.
+		update_result update;
+	};
+
+	/**
+	 * @brief Take one step with @p inputs, the value of each input stream by
+	 * its name.
+	 *
+	 * An input the step reads that is not given is named in
+	 * `step_outcome::missing`, never filled in, and then nothing changes.
+	 * An input the step does not read is taken as step() takes it.
+	 * @return What the step did, or the error of step().
+	 */
+	static result<step_outcome> take_step(interpreter<node>& i,
+		const std::map<std::string, std::string>& inputs);
 
 	/// Drive the interpreter through its full step loop (see
 	/// interpreter::run_loop): steps until the spec is exhausted, input

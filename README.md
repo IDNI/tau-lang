@@ -5381,6 +5381,39 @@ The REPL informs the user whenever an update was done successfully by printing t
 If Tau finds a way to perform the update but cannot open an input or output file it needs,
 the run stops and reports the file error. It does not continue under the old specification.
 
+What became of an update has four answers. A program that uses Tau as a library reads them from
+`last_update` after a step, `update` or `can_extend` (see
+[The C++ API and language bindings](#the-c-api-and-language-bindings)):
+
+| answer | meaning |
+|---|---|
+| `none` | no update was given |
+| `applied` | the running specification changed; its revision number is one higher |
+| `unchanged` | the running specification already implied the update; the revision number stays |
+| `refused` | the update is not in force, and nothing changed; the reason says why |
+
+An update given twice is `applied` the first time and `unchanged` the second. `unchanged` is
+answered only where it was proved: updates with bitvector arithmetic are compared as they are written, so
+one that adds nothing can still be `applied`. The reasons of a refusal are:
+
+| reason | the update | example |
+|---|---|---|
+| `unsat` | holds in no trace | `always (o2[t] = 0 && o2[t] = 1)` |
+| `restricts-inputs` | has a statement about inputs alone, which no program chooses | `always i7[t]:sbf = 0` |
+| `unrealizable` | holds in some trace, but no choice of the outputs keeps it for every input | `always o5[t-1]:sbf = i7[t]:sbf` |
+| `type` | gives a stream or a constant of the run another type | `always o1[t]:sbf = 1`, where `o1` is of type `tau` |
+| `open-time` | reads a time `t` outside every temporal operator | `o1[t] = 1` |
+| `free-variable` | has a free variable | `always o1[t] = x` |
+| `history` | reads a step the run does not have | `o1[-9] = 1` at step 3 |
+| `constant` | has a `{ }` block that reads a constant the update itself brings | |
+| `not-taken` | could be kept, but the specification gave `u` the value 0 | `always u[t] = 0` with a rule on an input |
+| `parse` | is no formula | `always o1[t] = (` |
+| `failed` | was not decided; the report has the error | |
+
+A rule on an input stream that `u` reads is an update given at that step, also when `u` is then 0. The
+type of a rule on an input is checked when the step reads it: a conflict is an error of that step, which is
+not taken, and the run goes on with the next value.
+
 The streams of an update are the streams of the run: one namespace, one type per stream. A stream an
 update names without a type takes the type the session gives it (the run's type), and one the session
 has no type for is of type `tau`. A stream of the running specification keeps its type, so an update that
@@ -7229,6 +7262,14 @@ stream declarations and the stream types. A question on text (`sat`, `unsat`,
 `valid`, `realizable`, `unrealizable`, `unsat_core`, `solve`, `can_extend`) and
 a `get_interpreter` that fails leave no type behind, so nothing needs a reset
 after them.
+`last_update` tells what became of the update the last `step`, `update` or
+`can_extend` was given: `none`, `applied`, `unchanged` or `refused`, the reason
+of a refusal, and the revision before and after it (the tables are in
+[Pointwise revision](#pointwise-revision)). `update` and `can_extend` take their
+text with or without the `.` that ends a specification. `take_step` is `step`
+with the inputs by stream name: it returns the outputs, each with the name of its
+type, and the result of the update, or the inputs the step still needs, and then
+no step was taken.
 `unsat_core` returns a
 subset-minimal set of the parts the start at step 0 writes for a
 specification (its top-level conjuncts when it reads no step before 0) that is already

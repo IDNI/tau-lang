@@ -131,6 +131,92 @@ inline bool is_hidden_prediction_constant_name(const std::string& name) {
 		&& name.find("_d_") != std::string::npos;
 }
 
+/// What became of an update given to a run (update_result).
+enum class update_status : uint8_t {
+	none,      ///< no update was given
+	applied,   ///< the running specification changed
+	unchanged, ///< the running specification already implied the update
+	refused    ///< the update is not in force; update_result::reason says why
+};
+
+/// Why an update is refused (update_result::reason).
+enum class update_refusal : uint8_t {
+	parse,            ///< its text is no formula
+	type,             ///< it gives a stream or a constant of the run another type
+	open_time,        ///< it reads a time t outside every temporal operator
+	free_variable,    ///< it has a free variable
+	constant,         ///< a `{ }` block of it reads a constant it brings
+	history,          ///< it reads a step the run does not have
+	unsat,            ///< no trace satisfies it
+	restricts_inputs, ///< a statement of it constrains input streams alone
+	unrealizable,     ///< no choice of the outputs keeps it for every input
+	not_taken,        ///< the specification gave the update stream u another value
+	failed            ///< it was not decided; the report has the error
+};
+
+/// The word of @p s, as the bindings give it.
+inline std::string_view update_status_name(update_status s) {
+	switch (s) {
+	case update_status::none:      return "none";
+	case update_status::applied:   return "applied";
+	case update_status::unchanged: return "unchanged";
+	case update_status::refused:   return "refused";
+	}
+	return "";
+}
+
+/// The word of @p why, as the bindings give it.
+inline std::string_view update_refusal_name(update_refusal why) {
+	switch (why) {
+	case update_refusal::parse:            return "parse";
+	case update_refusal::type:             return "type";
+	case update_refusal::open_time:        return "open-time";
+	case update_refusal::free_variable:    return "free-variable";
+	case update_refusal::constant:         return "constant";
+	case update_refusal::history:          return "history";
+	case update_refusal::unsat:            return "unsat";
+	case update_refusal::restricts_inputs: return "restricts-inputs";
+	case update_refusal::unrealizable:     return "unrealizable";
+	case update_refusal::not_taken:        return "not-taken";
+	case update_refusal::failed:           return "failed";
+	}
+	return "";
+}
+
+/**
+ * @brief What became of the update a step, `update` or `can_extend` was
+ * given (interpreter::last_update, api::last_update).
+ *
+ * After `can_extend` it is what `update` would do, and the running
+ * specification is as it was.
+ */
+struct update_result {
+	update_status status = update_status::none;
+	/// Set exactly when the update is refused.
+	std::optional<update_refusal> reason;
+	/// The revision (spec_revision) before the update, and after it: one
+	/// more when it is applied, else the same.
+	size_t revision_before = 0, revision_after = 0;
+
+	/// No update at revision @p at.
+	static update_result nothing(size_t at) {
+		return { update_status::none, std::nullopt, at, at };
+	}
+	/// An update refused at revision @p at.
+	static update_result refused(size_t at,
+		std::optional<update_refusal> why = std::nullopt)
+	{
+		return { update_status::refused, why, at, at };
+	}
+	/// An update accepted at revision @p at, which it changes or not.
+	static update_result accepted(size_t at, bool changes) {
+		return { changes ? update_status::applied
+			: update_status::unchanged, std::nullopt, at,
+			at + (changes ? 1 : 0) };
+	}
+	bool operator==(const update_result&) const = default;
+};
+
 /** @brief Map from variables to their assigned tree values (solution map). */
 template <NodeType node>
 using assignment = subtree_map<node, tref>;
@@ -719,6 +805,31 @@ struct interpreter : live_registry<interpreter<node>> {
 	 */
 	result<step_result> step(const assignment<node>& values);
 
+	/// What became of the update the last step, update() or can_extend() was
+	/// given. update() and can_extend() leave `reason` unset for an update
+	/// no candidate plays; the api, which can decide why, sets it.
+	update_result last_update;
+
+	/// A value of type tau a step read on an input stream whose text names
+	/// a stream: an update rule, also when its value is 0.
+	struct offered_rule {
+		std::string stream;
+		int_t step;
+		htref value;
+	};
+	/// The rules offered at the steps the specification still reads.
+	std::vector<offered_rule> offered_rules;
+
+	/// @brief Keep @p value, read on the input @p stream at step @p step
+	/// from the text @p line, as an offered rule when it is one.
+	void record_offered_rule(const std::string& stream, int_t step,
+		const std::string& line, tref value);
+
+	/// @brief The value of a rule that was offered and that the update
+	/// stream u could have carried at the step just taken; nullptr when
+	/// there is none. Read when u is 0 there.
+	tref rule_not_carried() const;
+
 	/**
 	 * @brief Apply a pointwise revision to the running specification.
 	 *
@@ -1233,8 +1344,13 @@ private:
 		const std::optional<ltl_aba_solution<node>>& solution,
 		const std::vector<std::string>& anchors, bool& rejected);
 
-	/// Counts applied updates; see spec_revision().
+	/// Counts applied updates; see spec_revision(). An update the running
+	/// specification already implies is none.
 	size_t spec_revision_ = 0;
+
+	/// @brief Give the refusal of an update plan_update turned down its
+	/// reason, where its @p rep tells it.
+	void note_refusal(const report& rep);
 
 	/// Counts the compilations of update_specification, accepted or not:
 	/// each names its hidden streams and constants `w_psup<n>_...` with
@@ -1638,6 +1754,11 @@ private:
 	/// @return The plan, or a structured error/warning report when no
 	///         clause does.
 	result<update_plan> plan_update(tref update);
+
+	/// @brief Whether the accepted @p plan changes the run: false only for
+	/// an update the running specification was found to imply, which brings
+	/// no stream and no constant either.
+	bool plan_changes_run(const update_plan& plan) const;
 
 	/// @brief plan_update for a run of the data game's strategy, and for a
 	/// safety run whose update no clause plays: the running spec (the spec

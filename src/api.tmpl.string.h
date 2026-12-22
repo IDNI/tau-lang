@@ -712,12 +712,122 @@ result<std::vector<stream_at>> api<node>::get_inputs_for_step(
 	});
 }
 
+template <NodeType node>
+const update_result& api<node>::last_update(const interpreter<node>& i) {
+	return i.last_update;
+}
+
+// Whether a statement of @p rule constrains input streams alone: no program
+// chooses them, so none keeps the rule.
+template <NodeType node>
+bool constrains_inputs_alone(tref rule) {
+	using tau = tree<node>;
+	trefs statements;
+	gather_top_conjuncts<node>(rule, statements);
+	auto inputs_alone = [](tref c) {
+		return !tau::get(c).equals_T()
+			&& tau::get(c).find_top(is_child<node, tau::io_var>)
+			&& !tau::get(c).find_top(is_uconst<node>)
+			&& select_output_vars<node>(c).empty();
+	};
+	for (tref s : statements) {
+		trefs parts;
+		if (tau::get(s).child_is(tau::wff_always))
+			gather_top_conjuncts<node>(tau::trim2(s), parts);
+		else parts.push_back(s);
+		if (std::ranges::any_of(parts, inputs_alone)) return true;
+	}
+	return false;
+}
+
+// Why no program keeps @p rule, an update the run refused with no reason of
+// its own; or, for @p value, a value of type tau whose rule the update stream
+// did not carry, why it did not. The answer takes a share of the limits of
+// the command, so that naming a refusal never stops a step that was taken: a
+// question that outgrows its share leaves the general reason.
+template <NodeType node>
+update_refusal refusal_of(tref rule, tref value = nullptr) {
+	using tau = tree<node>;
+	update_refusal why = update_refusal::unrealizable;
+	limits_share share(10);
+	// a question that runs out of its budget is undecided here, no error
+	time_budget_handled budgets;
+	try {
+		if (value) {
+			if (!is_update_value_zero<node>(value))
+				return update_refusal::not_taken;
+			rule = unpack_tau_constant<node>(value);
+		}
+		if (!rule || tau::get(rule).equals_F())
+			return update_refusal::unsat;
+		if (constrains_inputs_alone<node>(rule))
+			why = update_refusal::restricts_inputs;
+		// no trace at all: with every input read as an output, no
+		// choice of them satisfies it. Its streams are registered for
+		// the question only.
+		definitions_scope<node> session;
+		tref traces;
+		{
+			use_hooks_guard<node> hooks_off(false);
+			traces = inputs_as_outputs<node>(rule,
+				definitions<node>::instance().get_io_context());
+		}
+		auto some = api<node>::sat(traces);
+		if (some.has_value() && !some.value())
+			why = update_refusal::unsat;
+	} catch (const limit_reached&) {}
+	// what a stopped question computed may sit in any cache
+	if (share.end()) tau::clear_caches();
+	return why;
+}
+
+// Gives the update @p rule that @p i refused its reason, where the run gave
+// none.
+template <NodeType node>
+void complete_refusal(interpreter<node>& i, tref rule) {
+	if (i.last_update.status == update_status::refused
+		&& !i.last_update.reason)
+			i.last_update.reason = refusal_of<node>(rule);
+}
+
+// @p text without the '.' that may end a specification, and the space after
+// it: a revision is read with it or without, as a rule given to a stream is.
+inline std::string without_end(std::string text) {
+	auto trim = [&text] {
+		while (!text.empty() && std::isspace(
+			static_cast<unsigned char>(text.back()))) text.pop_back();
+	};
+	trim();
+	if (text.ends_with('.')) text.pop_back();
+	return text;
+}
+
+// The update @p psi of @p i as update() and can_extend() read it: a parse
+// error first, as their contract says, or the refusal of a time t outside
+// every temporal operator, with the reason in api::last_update.
+// @p psi has no '.' at its end here (without_end).
+template <NodeType node>
+result<tref> read_revision(interpreter<node>& i, const std::string& psi) {
+	i.last_update = update_result::nothing(i.spec_revision());
+	auto read = read_formula_input<node>(psi, true, false, true, false);
+	if (read.has_value()) return read;
+	i.last_update = update_result::refused(i.spec_revision(),
+		report_has_code(read.report(), code::type_error)
+			? update_refusal::type
+		// it reads without the check of its time
+		: read_formula_input<node>(psi, true, false, false, false)
+			.has_value() ? update_refusal::open_time
+		: update_refusal::parse);
+	return read;
+}
+
 /** @internal @copydoc api::finish_step @endinternal */
 template <NodeType node>
 result<std::map<stream_at, std::string>> api<node>::finish_step(
 	interpreter<node>& i, result<std::map<stream_at, std::string>>&& r,
 	result<typename interpreter<node>::step_result>&& stepped, bool pause)
 {
+	i.last_update = update_result::nothing(i.spec_revision());
 	auto step_v = r.take_or_error(std::move(stepped), code::invalid_state,
 		messages::no_input_provided);
 	if (!step_v) {
@@ -753,9 +863,9 @@ result<std::map<stream_at, std::string>> api<node>::finish_step(
 		outputs[{ get_var_name<node>(out), (size_t)out_t }] = ss.str();
 	}
 
-	// Run update if update stream is present and unequal to 0. Only the
-	// report is wanted here -- step()'s own value is the outputs map, not
-	// the embedded revision's verdict -- so merge it in and drop the value.
+	// Run update if update stream is present and unequal to 0. step()'s own
+	// value is the outputs map: the verdict of the update is in
+	// api::last_update, and its report is merged in here.
 	auto update_r = get_update<node>(i, output.value());
 	// a value of u that does not compile into one specification stops
 	// the run with its error, as the interpreter's own loop does
@@ -772,6 +882,8 @@ result<std::map<stream_at, std::string>> api<node>::finish_step(
 		? update_time_refusal<node>(i, i.current_spec_fm())
 		: result<bool>{};
 	if (update && refused.has_error()) {
+		i.last_update = update_result::refused(i.spec_revision(),
+			update_refusal::open_time);
 		demote_errors_with_code(refused.report(), code::invalid_argument);
 		r.merge(std::move(refused));
 		if (r.has_error()) return r;
@@ -790,8 +902,14 @@ result<std::map<stream_at, std::string>> api<node>::finish_step(
 		// say) stops the run with its error, as the interpreter's own
 		// loop does: the run does not go on under the old specification.
 		if (r.has_error()) return r;
+		complete_refusal<node>(i, update);
 	}
-	else warn_if_update_dropped<node>(i, output.value());
+	else {
+		if (tref rule = i.rule_not_carried())
+			i.last_update = update_result::refused(i.spec_revision(),
+				refusal_of<node>(nullptr, rule));
+		warn_if_update_dropped<node>(i, output.value());
+	}
 
 	if (pause && !auto_continue) {
 		TAU_LOG_DEBUG << "Execution pauses: auto continue is off";
@@ -810,6 +928,7 @@ result<std::map<stream_at, std::string>> api<node>::step(
 	return with_budget<node>([&] {
 		result<std::map<stream_at, std::string>> r;
 		auto& ctx = i.ctx;
+		i.last_update = update_result::nothing(i.spec_revision());
 
 		if (!r.merge_take(i.calculate_initial_spec()).value_or(false)) {
 			return r.with_assert_check_error(code::internal_error, messages::failed_to_calculate_initial_spec);
@@ -899,7 +1018,12 @@ result<std::map<stream_at, std::string>> api<node>::step(
 					 {label::time_point, sa.time_point}});
 			}
 			if (!r.merge_take(i.check_input_stream_types(input_value,
-				type_id))) return r;
+				type_id))) {
+				// a rule that types a stream of the run otherwise
+				i.last_update = update_result::refused(
+					i.spec_revision(), update_refusal::type);
+				return r;
+			}
 			// the definitions the interpreter was built with, as a
 			// revision reads them (interpreter::input_with_definitions)
 			auto applied = r.merge_take(i.input_with_definitions(
@@ -918,6 +1042,8 @@ result<std::map<stream_at, std::string>> api<node>::step(
 					 {label::value, truncate_for_message(input_value)},
 					 {label::time_point, sa.time_point}});
 			}
+			i.record_offered_rule(get_var_name<node>(step_input),
+				i.time_point, input_value, c);
 			values[step_input] = c;
 		}
 		TAU_LOG_DEBUG << "Input values of the step at time point "
@@ -958,6 +1084,39 @@ result<std::map<stream_at, std::string>> api<node>::step_from_streams(
 		// interpreter refusing to go on, as one inside them does
 		typename interpreter<node>::midway_guard midway{ i.stopped_midway };
 		return finish_step(i, std::move(r), i.step(), pause);
+	});
+}
+
+template <NodeType node>
+result<typename api<node>::step_outcome> api<node>::take_step(
+	interpreter<node>& i, const std::map<std::string, std::string>& inputs)
+{
+	return with_budget<node>([&] {
+		result<step_outcome> r;
+		step_outcome done;
+		done.update = update_result::nothing(i.spec_revision());
+		TAU_TRY(auto needed, get_inputs_for_step(i));
+		for (const stream_at& need : needed)
+			if (!inputs.contains(need.name)) done.missing.push_back(need);
+		if (!done.missing.empty())
+			return r.with_assert_check_value(std::move(done));
+		std::map<stream_at, std::string> at;
+		for (const auto& [name, value] : inputs)
+			at[{ name, static_cast<size_t>(i.time_point) }] = value;
+		// the types before the update of the step, which can end a stream
+		std::map<std::string, std::string> types;
+		for (const auto& stream : i.outputs) {
+			auto name = get_ba_type_name<node>(i.ctx.type_of(stream.first));
+			if (!name.has_value()) continue;
+			std::string type = std::move(name.value());
+			if (type.starts_with(':')) type.erase(0, 1);
+			types[get_var_name<node>(stream.first)] = std::move(type);
+		}
+		TAU_TRY(auto outputs, step(i, std::move(at), false));
+		for (auto& [out, text] : outputs)
+			done.outputs[out] = { std::move(text), types[out.name] };
+		done.update = i.last_update;
+		return r.with_assert_check_value(std::move(done));
 	});
 }
 
@@ -1027,41 +1186,58 @@ result<tref> revision_with_definitions(const interpreter<node>& i,
 
 template <NodeType node>
 result<bool> api<node>::can_extend(interpreter<node>& i,
-	const std::string& psi)
+	const std::string& given)
 {
 	return with_budget<node>([&] {
 		result<bool> r;
+		const std::string psi = without_end(given);
 		definitions_scope<node> session;
 		// a parse error first, as the contract says, or a time t outside
 		// every temporal operator, as update() refuses it; then the free
 		// variables of the revision as written. The revision is read as
 		// update() reads it: not from step 0.
-		TAU_TRY(tref formula, read_formula_input<node>(psi, true, false,
-			true, false));
-		if (has_free_revision(i, psi, r)) return r.with_assert_check_value(false);
+		TAU_TRY(tref formula, read_revision<node>(i, psi));
+		if (has_free_revision(i, psi, r)) {
+			i.last_update = update_result::refused(i.spec_revision(),
+				update_refusal::free_variable);
+			return r.with_assert_check_value(false);
+		}
+		i.last_update = update_result::refused(i.spec_revision(),
+			update_refusal::failed);
 		TAU_TRY(formula, revision_with_definitions<node>(i, formula));
 		auto verdict = r.merge_take(i.can_extend(formula));
 		if (!verdict) return r;
+		complete_refusal<node>(i, formula);
 		return r.with_assert_check_value(*verdict);
 	});
 }
 
 template <NodeType node>
-result<bool> api<node>::update(interpreter<node>& i, const std::string& psi) {
+result<bool> api<node>::update(interpreter<node>& i, const std::string& given) {
 	return with_budget<node>([&] {
 		result<bool> r;
+		const std::string psi = without_end(given);
+		// a revision that is refused leaves nothing in the session
+		definitions_scope<node> session;
 		// a parse error first, as the contract says, or a time t outside
 		// every temporal operator: a revision is a specification, and no
 		// implicit always is read into one; then the free variables of
 		// the revision as written. An update continues a run, so the
 		// revision does not start at step 0: one that reads back, as
 		// o1[t] = i1[t-1], keeps the start the engine gives it.
-		TAU_TRY(tref formula, read_formula_input<node>(psi, true, false,
-			true, false));
-		if (has_free_revision(i, psi, r)) return r.with_assert_check_value(false);
+		TAU_TRY(tref formula, read_revision<node>(i, psi));
+		if (has_free_revision(i, psi, r)) {
+			i.last_update = update_result::refused(i.spec_revision(),
+				update_refusal::free_variable);
+			return r.with_assert_check_value(false);
+		}
+		i.last_update = update_result::refused(i.spec_revision(),
+			update_refusal::failed);
 		TAU_TRY(formula, revision_with_definitions<node>(i, formula));
 		auto verdict = r.merge_take(i.update(formula));
 		if (!verdict) return r;
+		if (*verdict) session.keep();
+		complete_refusal<node>(i, formula);
 		return r.with_assert_check_value(*verdict);
 	});
 }

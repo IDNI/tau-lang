@@ -18,6 +18,7 @@ set(TESTS
 	overflow_warnings
 	program_set
 	registered_definitions
+	update_result
 )
 
 foreach(TEST IN LISTS TESTS)
