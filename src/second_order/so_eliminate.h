@@ -49,6 +49,14 @@
  *                 whose z occur only as whole argument tuples or outside
  *                 arguments becomes one atom over the minterm coefficients.
  *
+ * First-order variables leave by the step of so_horn.h, exact in any algebra
+ * where at most one inequation meets them: those in no argument of F before
+ * the rules are tried, and all that is left at the end over a finite algebra
+ * (over an atomless one anti-prenexing takes them). Over a finite algebra a
+ * block with few minterm coefficients is also tried on them, and taken when
+ * every quantifier leaves: the sentence was then a Horn one, or one that only
+ * did not look it, and no solver is needed.
+ *
  * When none applies, one bound variable v is OPENED: f(t(v)) is
  * v f(t(1)) | v' f(t(0)) for every Boolean function f, so v leaves all
  * arguments. Finitely many variables are bound, and once none sits in an
@@ -74,6 +82,7 @@
 #include <array>
 #include <numeric>
 
+#include "so_horn.h"
 #include "so_prefix.h"
 
 namespace idni::tau_lang::second_order {
@@ -86,19 +95,21 @@ using vidset = std::set<vid>;
 struct elimination_options {
 	bool constant = true, dropped = true, colouring = true, naming = true, tuple = true,
 		pairs = true, pinned = true, inequations = true, prefix = true,
-		fold = true, open = true;
+		horn = true, fold = true, open = true;
 	/// up to how many points that can meet a value is U_j t_i^{t_j} y_j; past
 	/// it a value is y_i, beside the equation U t_i^{t_j} (y_i + y_j) = 0
 	size_t substitute_max = 3;
 	unsigned fold_max = 8;         ///< at most 2^fold_max cofactors at once
 	size_t max_apps = 256;         ///< applications of F an opening may leave
 	size_t max_named = 64;         ///< values named inside a prefix
+	/// values named inside a prefix before `decide` is asked; not measured
+	size_t named_before_decide = 16;
 	size_t opens_before_decide = 2;///< openings before `decide` is asked
-	size_t max_coefficients = 4096;///< fresh variables of the expansion
 	size_t colour_steps = 1000000; ///< search steps of the colouring rule
 	/// for the tests: any plan of openings inside a prefix, by this number
 	std::optional<uint32_t> any_plan{};
 	size_t settle_size = 200;      ///< nodes of an atom whose variables leave
+	size_t horn_coefficients = 64; ///< coefficients the Horn step is tried on
 	size_t max_rounds = 1000;
 	/// Decides the closed sentence `ex F phi`, or gives up.
 	std::function<std::optional<bool>(ir&, const vids&, fid)> decide{};
@@ -107,9 +118,13 @@ struct elimination_options {
 /// How often each step was taken.
 struct elimination_stats {
 	size_t constant = 0, dropped = 0, colouring = 0, naming = 0, tuple = 0, pairs = 0,
-		pinned = 0, inequations = 0, prefix = 0, fold = 0, opened = 0, flattened = 0, coefficients = 0, decided = 0,
+		pinned = 0, inequations = 0, prefix = 0, horn = 0, fold = 0, opened = 0, flattened = 0, coefficients = 0, decided = 0,
 		failed = 0;
 };
+
+/// The most arguments a function may have. Whether a formula is accepted
+/// depends on this and never on how hard it is.
+inline constexpr unsigned max_arity = 16;
 
 struct eliminator {
 	eliminator(ir& g, elimination_options o = {}) : g(g), op(g), o(std::move(o)) {}
@@ -126,25 +141,26 @@ struct eliminator {
 	std::optional<fid> all_block(const vids& F, fid phi) {
 		auto r = ex_block(F, g.neg(phi));
 		if (!r) return r;
-		return g.neg(*r);
+		const fid out = g.neg(*r);
+		for (vid f : F) if (g.mentions(out, f)) return std::nullopt;
+		return out;
 	}
 	/// Eliminates every function quantifier of phi, innermost first. One that
 	/// cannot be eliminated stays (`elimination_stats::failed` counts them).
 	fid eliminate_all(fid phi) {
 		std::map<fid, fid> memo;
-		return all_rec(phi, memo);
+		fid r = all_rec(phi, memo);
+		if (o.horn && !g.C.atomless()) r = horn(r, {});
+		return r;
 	}
 	/// `f(t)` written over fresh coefficients for every f in F; the variables
 	/// are returned in @p coefficients, indexed by the bitstring of the point.
+	/// It has no limit of its own: a formula is not refused for its size, and
+	/// max_arity bounds the coefficients of one function where it is written.
 	std::optional<fid> expand(const vidset& F, fid phi,
 		std::map<vid, vids>& coefficients)
 	{
-		size_t total = 0;
-		for (vid f : F) {
-			if (g.vars[f].arity >= 24) return std::nullopt;
-			total += size_t(1) << g.vars[f].arity;
-		}
-		if (total > o.max_coefficients) return std::nullopt;
+		for (vid f : F) if (g.vars[f].arity > max_arity) return std::nullopt;
 		std::vector<fid> parts;
 		for (vid f : F) {
 			vids cs;
@@ -164,6 +180,33 @@ struct eliminator {
 	}
 
 private:
+	fid horn(fid phi, const vidset& keep) {
+		horn_eliminator h(g, op);
+		const fid r = h.run(phi, keep);
+		st.horn += h.eliminated;
+		return r;
+	}
+	/// phi over the coefficients of F, when they are few and every quantifier
+	/// leaves by the Horn step; for finite algebras.
+	std::optional<fid> horn_block(const vidset& F, fid phi) {
+		size_t n = 0;
+		for (vid f : F) {
+			if (g.vars[f].arity > 16) return std::nullopt;
+			n += size_t(1) << g.vars[f].arity;
+		}
+		if (n > o.horn_coefficients) return std::nullopt;
+		std::map<vid, vids> cs;
+		auto e = expand(F, phi, cs);
+		if (!e) return e;
+		vids all;
+		for (auto& [_, c] : cs) all.insert(all.end(), c.begin(), c.end());
+		horn_eliminator h(g, op);
+		const fid r = h.run(g.ex(std::move(all), *e));
+		if (!bound_in(r).empty()) return std::nullopt;
+		st.horn += h.eliminated;
+		return r;
+	}
+
 	// --- helpers ------------------------------------------------------------------
 
 	static bool meets(const varset& a, const vidset& b) {
@@ -214,7 +257,8 @@ private:
 		if (auto it = memo.find(t); it != memo.end()) return it->second;
 		const tnode n = g.t(t);
 		tid r = t;
-		if (!n.ch.empty()) {
+		// a function without arguments is an application as well
+		if (!n.ch.empty() || n.k == tk::app) {
 			std::vector<tid> ch;
 			for (tid c : n.ch) ch.push_back(expand_t(c, cs, memo));
 			auto it = n.k == tk::app ? cs.find(n.a) : cs.end();
@@ -374,6 +418,7 @@ private:
 	std::optional<fid> block(vidset F, fid phi, size_t opens) {
 		if (op.hidden_in_leaf(phi, F)) return std::nullopt;
 		for (size_t round = 0; round < o.max_rounds; ++round) {
+			if (o.horn) phi = horn(phi, argument_vars(phi, F));
 			phi = narrowed(settled(F, phi));
 			std::erase_if(F, [&](vid f) { return !g.mentions(phi, f); });
 			if (F.empty()) return phi;
@@ -433,12 +478,26 @@ private:
 			if (auto r = by_values(F, phi)) return narrowed(*r);
 			if (o.inequations)
 				if (auto r = inequations(F, phi, opens)) return narrowed(*r);
-			if (o.prefix)
-				if (auto r = name_in_prefix(g, op, F, phi, o.max_named,
-					st.opened, o.any_plan)) { ++st.prefix; return *r; }
+			if (o.prefix) {
+				// the plan's size is known before a term is rewritten: a
+				// closed sentence with a large one goes to the solver first
+				const bool closed = decidable(F, phi);
+				for (size_t most : { closed ? o.named_before_decide : o.max_named,
+					o.max_named })
+				{
+					if (auto r = name_in_prefix(g, op, F, phi, most,
+						st.opened, o.any_plan)) { ++st.prefix; return *r; }
+					if (!closed || most == o.max_named) break;
+					if (o.horn && !g.C.atomless())
+						if (auto r = horn_block(F, phi)) return r;
+					if (auto d = decide(F, phi)) return *d ? g.T() : g.F();
+				}
+			}
 			if (auto r = flatten(F, phi)) { phi = *r; continue; }
 			if (o.fold)
 				if (auto r = fold(F, phi)) { phi = *r; continue; }
+			if (o.horn && !g.C.atomless())
+				if (auto r = horn_block(F, phi)) return r;
 			// the hard core: open one variable, or give the rest away
 			const auto v = o.open ? choose(F, phi) : std::nullopt;
 			std::optional<fid> next;
@@ -514,10 +573,14 @@ private:
 		return out;
 	}
 
+	/// Is ex F phi a closed sentence, and is there a solver to ask?
+	bool decidable(const vidset& F, fid phi) {
+		return o.decide
+			&& std::ranges::all_of(g.fv(phi), [&](vid v) { return F.contains(v); })
+			&& std::ranges::none_of(bound_in(phi), [&](vid v) { return g.is_fn(v); });
+	}
 	std::optional<bool> decide(const vidset& F, fid phi) {
-		if (!o.decide) return std::nullopt;
-		for (vid v : g.fv(phi)) if (!F.contains(v)) return std::nullopt;
-		for (vid v : bound_in(phi)) if (g.is_fn(v)) return std::nullopt;
+		if (!decidable(F, phi)) return std::nullopt;
 		auto r = o.decide(g, vids(F.begin(), F.end()), phi);
 		if (r) ++st.decided;
 		return r;
@@ -649,12 +712,29 @@ private:
 
 	struct datum { vid f; std::vector<tid> at; tid value; };
 
+	bool holds_leaf(tid t) {
+		std::set<tid> seen;
+		std::vector<tid> todo{ t };
+		while (!todo.empty()) {
+			const tid x = todo.back();
+			todo.pop_back();
+			if (!seen.insert(x).second) continue;
+			const tnode& n = g.t(x);
+			if (n.k == tk::leaf) return true;
+			todo.insert(todo.end(), n.ch.begin(), n.ch.end());
+		}
+		return false;
+	}
+
 	/// Reads `f(a) = b` with closed a, b off an equation t = 0.
 	std::optional<datum> as_datum(fid atom, const vidset& F) {
 		const fnode n = g.f(atom);
 		if (n.k != fk::eq0) return std::nullopt;
 		const auto as = apps_in(n.a, F);
 		if (as.size() != 1) return std::nullopt;
+		// "not identically 0" is "not 0" for constants only: a leaf may be 0
+		// or not, whether or not it holds a variable
+		if (holds_leaf(n.a)) return std::nullopt;
 		const tnode a = g.t(as[0]);
 		for (tid c : a.ch) if (!g.fv_t(c).empty()) return std::nullopt;
 		substitution s0, s1;
@@ -724,6 +804,8 @@ private:
 		if (n.k == fk::all) { u.V = n.vars; b = n.ch[0]; }
 		const fnode e = g.f(b);
 		if (e.k != fk::eq0) return std::nullopt;
+		// a function that is still quantified in phi is no element of B
+		for (vid v : u.V) if (g.is_fn(v)) return std::nullopt;
 		u.E = e.a;
 		u.apps = apps_in(u.E, F);
 		return u;
@@ -966,6 +1048,7 @@ private:
 		size_t n = 0;
 		for (vid v : V) {
 			if (keep.contains(v) || !g.mentions_t(E, v)) continue;
+			if (g.is_fn(v)) return std::nullopt;
 			if (++n > o.fold_max || op.hidden_in_leaf_t(E, { v })) return std::nullopt;
 			E = g.disj(op.subst_var(E, v, g.zero()), op.subst_var(E, v, g.one()));
 		}
@@ -1080,7 +1163,7 @@ private:
 		if (auto it = memo.find(t); it != memo.end()) return it->second;
 		const tnode n = g.t(t);
 		tid r = t;
-		if (!n.ch.empty() && g.mentions_t(t, f)) {
+		if (g.mentions_t(t, f)) {
 			std::vector<tid> ch;
 			for (tid c : n.ch) ch.push_back(define_t(c, f, at, value, memo));
 			if (n.k == tk::app && n.a == f) {

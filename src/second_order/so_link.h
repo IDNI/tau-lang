@@ -60,6 +60,11 @@
 
 namespace idni::tau_lang::second_order {
 
+/// The most arguments a function may have, those of its values included when
+/// they are functions. It is checked where the function is bound, so that
+/// whether a formula is accepted never depends on how hard it is.
+inline constexpr size_t max_arguments = 16;
+
 /// The reserved names an application is kept under.
 inline constexpr const char* apply_bf = "@bf";
 inline constexpr const char* apply_sbf = "@sbf";

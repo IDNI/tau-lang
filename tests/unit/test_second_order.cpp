@@ -43,6 +43,7 @@ verdict check(ir& g, unsigned w, fid phi, const elimination_options& o, eliminat
 	total.pinned += e.st.pinned;
 	total.inequations += e.st.inequations;
 	total.prefix += e.st.prefix;
+	total.horn += e.st.horn;
 	total.fold += e.st.fold;
 	total.opened += e.st.opened;
 	total.flattened += e.st.flattened;
@@ -127,7 +128,7 @@ void print_tally(const char* name, const tally& t) {
 		<< " colouring " << t.st.colouring << " naming " << t.st.naming
 		<< " tuple " << t.st.tuple << " pairs " << t.st.pairs
 		<< " pinned " << t.st.pinned << " inequations " << t.st.inequations
-		<< " prefix " << t.st.prefix << " fold " << t.st.fold << " opened " << t.st.opened
+		<< " prefix " << t.st.prefix << " horn " << t.st.horn << " fold " << t.st.fold << " opened " << t.st.opened
 		<< " flattened " << t.st.flattened << " coefficients "
 		<< t.st.coefficients << "\n";
 }
@@ -139,7 +140,7 @@ elimination_options only(bool constant, bool naming, bool tuple, bool pairs, boo
 	o.naming = naming;
 	o.tuple = tuple;
 	o.pairs = pairs;
-	o.pinned = o.inequations = o.prefix = false;
+	o.pinned = o.inequations = o.prefix = o.horn = false;
 	o.fold = fold;
 	o.open = open;
 	return o;
@@ -303,8 +304,19 @@ TEST_SUITE("second order") {
 		CHECK(t.same > 600);
 		CHECK(t.kept == 0);
 	}
+	TEST_CASE("all rules but the Horn step, random formulas") {
+		// over one atom that step alone settles everything
+		elimination_options o;
+		o.horn = false;
+		const tally t = run(1200, 1, o, [](ir& g, generator& r, unsigned w) {
+			return any_formula(g, r, w); });
+		print_tally("without horn", t);
+		CHECK(t.same > 600);
+		CHECK(t.kept == 0);
+	}
 	TEST_CASE("naming with one equation instead of a substitution") {
 		elimination_options o;
+		o.horn = false;
 		o.substitute_max = 0;
 		const tally t = run(500, 2, o, [](ir& g, generator& r, unsigned w) {
 			return any_formula(g, r, w); });
@@ -608,6 +620,381 @@ TEST_SUITE("second order") {
 		CHECK(split * 20 > 600 * rounds());
 		CHECK(truths * 10 > kept + split);
 	}
+	TEST_CASE("closed terms that are not read may be 0 or not") {
+		// a leaf without variables is no constant: that it is not identically
+		// 0 does not say that it is not 0
+		size_t same = 0, truths = 0, coloured = 0;
+		auto compare = [&](ir& g, unsigned w, fid phi, fid r) {
+			const std::vector<vid> free(g.fv(phi).begin(), g.fv(phi).end());
+			const size_t n = g.leaf_fv.size();
+			const uint32_t full = (1u << w) - 1;
+			for (uint32_t v = 0; v < (1u << (w * n)); ++v) {
+				oracle a(g, w, 1000000), b(g, w, 1000000);
+				for (size_t l = 0; l < n; ++l) {
+					a.leaf_values.push_back((v >> (l * w)) & full);
+					b.leaf_values.push_back((v >> (l * w)) & full);
+				}
+				a.env.resize(g.vars.size());
+				std::function<bool(size_t)> walk = [&](size_t i) {
+					if (i < free.size()) {
+						bool ok = true;
+						a.any_value(free[i], [&] { ok = walk(i + 1); return !ok; });
+						return ok;
+					}
+					b.env = a.env;
+					const bool x = a.eval(phi), y = b.eval(r);
+					truths += x;
+					same += !a.gave_up && !b.gave_up;
+					return a.gave_up || b.gave_up || x == y;
+				};
+				if (!walk(0)) return false;
+			}
+			return true;
+		};
+		{
+			// (f(c) = 0 || h(c) = 0) && f(0) = 1 && h(0) = 1 needs c = 1
+			mask_constants c(1);
+			ir g(c);
+			const vid f = g.new_fn("f", 1), h = g.new_fn("h", 1);
+			const tid l = g.leaf(g.new_leaf({}));
+			const fid phi = g.ex({ f, h }, g.conj({
+				g.disj(g.eq0(g.app(f, { l })), g.eq0(g.app(h, { l }))),
+				g.eq0(g.neg(g.app(f, { g.zero() }))),
+				g.eq0(g.neg(g.app(h, { g.zero() }))) }));
+			elimination_options o;
+			o.horn = o.prefix = o.constant = false;
+			eliminator e(g, o);
+			const fid r = e.eliminate_all(phi);
+			CHECK(compare(g, 1, phi, r));
+			CHECK(truths == 1);
+		}
+		for (size_t i = 0; i < 900 * rounds(); ++i) {
+			const unsigned w = i % 4 == 0 ? 2 : 1;
+			mask_constants c(w);
+			ir g(c);
+			generator r(g, c.full, 22 + static_cast<uint32_t>(i) * 7919u);
+			for (int l = r.roll(1, w == 1 ? 2 : 1); l > 0; --l)
+				r.unread.push_back(g.leaf(g.new_leaf({})));
+			fid phi;
+			if (i % 3) phi = any_formula(g, r, w);
+			else {
+				std::vector<vid> fs{ r.function(1), r.function(1) };
+				std::vector<fid> cls;
+				for (int k = r.roll(2, 5); k > 0; --k) {
+					std::vector<fid> ds;
+					for (vid f : fs) if (r.chance(85)) ds.push_back(g.eq0(g.xr(
+						g.app(f, { r.leaf({}) }), r.leaf({}))));
+					if (!ds.empty()) cls.push_back(g.disj(ds));
+				}
+				phi = g.ex(fs, g.conj(cls));
+			}
+			elimination_options o;
+			o.horn = r.chance(50);
+			// the data go to the rule that chooses among them, not to others
+			if (i % 3 == 0) o.horn = o.constant = o.prefix = false;
+			eliminator e(g, o);
+			const fid out = e.eliminate_all(phi);
+			coloured += e.st.colouring;
+			INFO("case ", i, " W=", w, ": ", g.str(phi), " into ", g.str(out));
+			REQUIRE(compare(g, w, phi, out));
+		}
+		std::cout << "unread: same " << same << ", true " << truths
+			<< ", coloured " << coloured << "\n";
+		CHECK(same > 1500 * rounds());
+		CHECK(coloured > 20 * rounds());
+	}
+	TEST_CASE("the answer never holds the function that was eliminated") {
+		// all f ex h (f(0) = 0 || f(0) & h(1)' != 0): !(f(0) = 0 || f(0) != 0)
+		// folds to F, and !F is T, not the formula it came from
+		for (unsigned w : { 1u, 2u }) for (bool horn : { false, true }) {
+			mask_constants c(w);
+			ir g(c);
+			const vid f = g.new_fn("f", 1), h = g.new_fn("h", 1);
+			const tid f0 = g.app(f, { g.zero() });
+			const fid phi = g.all({ f }, g.ex({ h }, g.disj(g.eq0(f0),
+				g.ne0(g.conj(f0, g.neg(g.app(h, { g.one() })))))));
+			elimination_options o;
+			o.horn = horn;
+			eliminator e(g, o);
+			CHECK(e.eliminate_all(phi) == g.T());
+		}
+	}
+	TEST_CASE("a function still quantified in the matrix is no element") {
+		// what is left when an inner block could not be eliminated
+		struct known { const char* what; bool truth; std::function<fid(ir&, vid, vid)> make; };
+		const std::vector<known> all{
+		{ "ex f all h f(h(0)) = h(1)", false, [](ir& g, vid f, vid h) {
+			return g.all({ h }, g.eq(g.app(f, { g.app(h, { g.zero() }) }),
+				g.app(h, { g.one() }))); } },
+		{ "ex f all h, x f(x) = h(x)", false, [](ir& g, vid f, vid h) {
+			const vid x = g.new_var("x");
+			return g.all({ h, x }, g.eq(g.app(f, { g.var(x) }),
+				g.app(h, { g.var(x) }))); } },
+		{ "ex f all h, x f(x) <= h(x) | h(x)'", true, [](ir& g, vid f, vid h) {
+			const vid x = g.new_var("x");
+			const tid hx = g.app(h, { g.var(x) });
+			return g.all({ h, x }, g.eq0(g.conj(g.app(f, { g.var(x) }),
+				g.neg(g.disj(hx, g.neg(hx)))))); } },
+		{ "ex f all h, x f(x) = x && h(x) <= f(x)", false, [](ir& g, vid f, vid h) {
+			const vid x = g.new_var("x");
+			const tid hx = g.app(h, { g.var(x) }), fx = g.app(f, { g.var(x) });
+			return g.all({ h, x }, g.eq0(g.disj(g.xr(fx, g.var(x)),
+				g.conj(hx, g.neg(fx))))); } } };
+		for (const known& k : all) for (unsigned w : { 1u, 2u }) for (bool horn : { false, true }) {
+			INFO(k.what, ", W=", w);
+			mask_constants c(w);
+			ir g(c);
+			const vid f = g.new_fn("f", 1), h = g.new_fn("h", 1);
+			const fid body = k.make(g, f, h);
+			elimination_options o;
+			o.horn = horn;
+			eliminator e(g, o);
+			const auto r = e.ex_block({ f }, body);
+			oracle x(g, w);
+			x.env.resize(g.vars.size());
+			const bool t = x.eval(g.ex({ f }, body));
+			CHECK(t == k.truth);
+			if (r) CHECK(x.eval(*r) == t);
+		}
+	}
+	TEST_CASE("functions without arguments") {
+		size_t same = 0, truths = 0;
+		for (size_t i = 0; i < 600 * rounds(); ++i) {
+			const unsigned w = i % 2 ? 2 : 1;
+			mask_constants c(w);
+			ir g(c);
+			generator r(g, c.full, 23 + static_cast<uint32_t>(i) * 7919u);
+			std::vector<vid> fs{ r.function(0, r.chance(50)), r.function(1) };
+			const vid x = r.element();
+			fid phi = r.formula({ x }, fs, 2, 1);
+			phi = r.chance(50) ? g.ex(fs, phi) : g.all({ fs[1] }, g.ex({ fs[0] }, phi));
+			elimination_options o;
+			o.horn = r.chance(50);
+			eliminator e(g, o);
+			const fid out = e.eliminate_all(phi);
+			INFO("case ", i, " W=", w, ": ", g.str(phi), " into ", g.str(out));
+			for (vid v : g.fv(out)) REQUIRE(g.fv(phi).contains(v));
+			oracle a(g, w, 1000000), b(g, w, 1000000);
+			a.env.resize(g.vars.size());
+			a.any_value(x, [&] {
+				b.env = a.env;
+				const bool s = a.eval(phi), t = b.eval(out);
+				if (!a.gave_up && !b.gave_up) { REQUIRE(s == t); ++same; truths += s; }
+				return false;
+			});
+		}
+		std::cout << "no arguments: same " << same << ", true " << truths << "\n";
+		CHECK(same > 1000 * rounds());
+	}
+	TEST_CASE("no formula is refused for its size") {
+		// f(x1, .., x12) beside f(x12, .., x1), and a function of the letters
+		// x1 .. x6: large, but accepted like the small ones
+		mask_constants c(1);
+		c.letters = 0;
+		ir g(c);
+		const vid f = g.new_fn("f", 12), y = g.new_var("y");
+		std::map<vid, vids> cs;
+		eliminator e(g);
+		std::vector<tid> at(12, g.var(y));
+		CHECK(e.expand({ f }, g.eq0(g.app(f, at)), cs));
+		CHECK(cs[f].size() == 4096);
+		const vid h = g.new_fn("h", 6);
+		g.vars[h].letters = true;
+		letter_spread s(g);
+		s.may_keep = false;
+		CHECK(s.run(g.ex({ h }, g.eq0(g.app(h, std::vector<tid>(6, g.zero()))))));
+		CHECK(s.split == 6);
+	}
+	TEST_CASE("the plan of openings: applications created and named") {
+		// the families of the design report, with the sizes its planner gets;
+		// opening whole variables takes up to 2^k or 2^r on them
+		struct skeleton {
+			mask_constants c{ 1 };
+			ir g{ c };
+			std::vector<prefix_block> blocks;
+			std::set<tid> apps;
+			std::vector<vid> vars(bool all, size_t n) {
+				std::vector<vid> v;
+				for (size_t i = 0; i < n; ++i)
+					v.push_back(g.new_var("v" + std::to_string(g.vars.size())));
+				if (!blocks.empty() && blocks.back().all == all)
+					blocks.back().vars.insert(blocks.back().vars.end(), v.begin(), v.end());
+				else blocks.push_back({ all, v });
+				return v;
+			}
+			void apply(vid f, const std::vector<vid>& xs) {
+				std::vector<tid> as;
+				for (vid x : xs) as.push_back(g.var(x));
+				apps.insert(g.app(f, as));
+			}
+			std::pair<size_t, size_t> cost() {
+				prefix_planner p(g, blocks);
+				const auto b = p.best(apps);
+				REQUIRE(b);
+				CHECK(p.conflicts(b->end.leaves).empty());
+				return b->cost();
+			}
+		};
+		using size = std::pair<size_t, size_t>;
+		auto join = [](std::vector<vid> a, const std::vector<vid>& b) {
+			a.insert(a.end(), b.begin(), b.end()); return a; };
+		// f(x.., y, z), f(x.., z, y), the block written in both orders
+		for (size_t k : { size_t(5), size_t(7) }) for (bool head : { true, false }) {
+			skeleton s;
+			const vid f = s.g.new_fn("f", static_cast<unsigned>(k));
+			std::vector<vid> x, t;
+			if (head) x = s.vars(true, k - 2);
+			t = s.vars(true, 2);
+			if (!head) x = s.vars(true, k - 2);
+			s.apply(f, join(x, t));
+			s.apply(f, join(x, { t[1], t[0] }));
+			INFO("swapped tail, k = ", k);
+			CHECK(s.cost() == size{ 6, 5 });
+		}
+		// f(x..), h(z..): neither holds the variables of the other
+		for (auto [a, b, best] : { std::tuple(1u, 5u, size{ 2, 3 }),
+			std::tuple(2u, 7u, size{ 6, 5 }) }) {
+			skeleton s;
+			const vid f = s.g.new_fn("f", a), h = s.g.new_fn("h", b);
+			const auto z = s.vars(true, b), x = s.vars(true, a);
+			s.apply(f, x);
+			s.apply(h, z);
+			CHECK(s.cost() == best);
+		}
+		// h(u1, .., ur), e_i(u_i)
+		for (size_t r : { size_t(4), size_t(6), size_t(8) }) {
+			skeleton s;
+			const auto u = s.vars(true, r);
+			s.apply(s.g.new_fn("h", static_cast<unsigned>(r)), u);
+			for (vid v : u) s.apply(s.g.new_fn("e", 1), { v });
+			INFO("star, r = ", r);
+			CHECK(s.cost() == size{ 2 * (r - 1), 2 * r });
+		}
+		// all x.. ex w all z: f(x..), h(x.., w), e(w, z)
+		for (size_t k : { size_t(3), size_t(6) }) {
+			skeleton s;
+			const auto x = s.vars(true, k), w = s.vars(false, 1), z = s.vars(true, 1);
+			s.apply(s.g.new_fn("f", static_cast<unsigned>(k)), x);
+			s.apply(s.g.new_fn("h", static_cast<unsigned>(k + 1)), join(x, w));
+			s.apply(s.g.new_fn("e", 2), join(w, z));
+			CHECK(s.cost() == size{ 6, 6 });
+		}
+		// all v0 v1 ex v2 all v3: f(v3,v1), f(v3,v2). Only opening a variable
+		// that no conflict names gives 6; the others end at 8
+		{
+			skeleton s;
+			const vid f = s.g.new_fn("f", 2);
+			const auto v01 = s.vars(true, 2), v2 = s.vars(false, 1), v3 = s.vars(true, 1);
+			s.apply(f, { v3[0], v01[1] });
+			s.apply(f, { v3[0], v2[0] });
+			CHECK(s.cost().first == 6);
+		}
+	}
+	TEST_CASE("a closed sentence with a large plan is decided, not written out") {
+		// all x_1 .. x_6 f(x_1, .., x_6) = f(x_6, .., x_1) needs many values;
+		// the solver is asked before any application is opened, and only for
+		// a closed sentence
+		for (bool closed : { true, false }) {
+			mask_constants c(1);
+			ir g(c);
+			const vid f = g.new_fn("f", 6), y = g.new_var("y");
+			std::vector<vid> xs;
+			std::vector<tid> at, back;
+			for (int i = 0; i < 6; ++i) {
+				xs.push_back(g.new_var("x" + std::to_string(i)));
+				at.push_back(g.var(xs.back()));
+			}
+			back.assign(at.rbegin(), at.rend());
+			const tid a = g.app(f, at), b = g.app(f, back);
+			const tid t = g.disj(g.xr(a, b), closed ? g.zero()
+				: g.conj(g.var(y), g.neg(a)));
+			elimination_options o = only(false, false, false, false, false, false);
+			o.prefix = true;
+			size_t asked = 0;
+			o.decide = [&](ir&, const vids&, fid) -> std::optional<bool> {
+				++asked;
+				return true;
+			};
+			o.named_before_decide = 4;
+			eliminator e(g, o);
+			const fid r = e.eliminate_all(g.ex({ f }, g.all(xs, g.eq0(t))));
+			CHECK(asked == (closed ? 1 : 0));
+			CHECK((e.st.opened == 0) == closed);
+			if (closed) CHECK(r == g.T());
+			else CHECK(e.st.prefix == 1);
+		}
+	}
+	TEST_CASE("the planner stops: many arguments in two orders") {
+		// f(x1, .., xk) beside f(xk, .., x1): every plan is large, and trying
+		// them must not take longer for that
+		for (unsigned k : { 6u, 8u, 10u }) {
+			mask_constants c(1);
+			ir g(c);
+			const vid f = g.new_fn("f", k);
+			std::vector<vid> xs;
+			std::vector<tid> at;
+			for (unsigned i = 0; i < k; ++i) {
+				xs.push_back(g.new_var("x" + std::to_string(i)));
+				at.push_back(g.var(xs.back()));
+			}
+			const std::vector<prefix_block> blocks{ { true, xs } };
+			prefix_planner p(g, blocks);
+			const auto b = p.best({ g.app(f, at),
+				g.app(f, std::vector<tid>(at.rbegin(), at.rend())) });
+			std::cout << "reversed " << k << ": " << (b ? std::to_string(b->created)
+				+ " created, " + std::to_string(b->end.leaves.size()) + " named"
+				: std::string("too large")) << "\n";
+			if (b) CHECK(p.conflicts(b->end.leaves).empty());
+			if (k == 6) CHECK(b);
+		}
+	}
+	TEST_CASE("applications that can never meet") {
+		mask_constants c(1);
+		ir g(c);
+		const vid v = g.new_var("v"), w = g.new_var("w"), p = g.new_var("p");
+		const std::vector<prefix_block> blocks{ { true, { v, w } } };
+		prefix_planner pl(g, blocks);
+		const vid f = g.new_fn("f", 2);
+		const tid tv = g.var(v), tw = g.var(w), tp = g.var(p);
+		auto a = [&](tid x, tid y) { return g.app(f, { x, y }); };
+		CHECK(pl.clash(a(g.zero(), tv), a(g.one(), tv)));
+		CHECK(pl.clash(a(tv, tv), a(g.zero(), g.one())));
+		CHECK(pl.clash(a(tv, tv), a(tp, g.neg(tp))));      // p is free
+		CHECK_FALSE(pl.clash(a(tv, tv), a(tw, g.one())));
+		CHECK_FALSE(pl.clash(a(tv, g.one()), a(g.zero(), tv))); // v twice, apart
+		CHECK_FALSE(pl.clash(a(tv, tv), a(tp, g.one())));
+	}
+	TEST_CASE("equations with variables of their own share one application") {
+		// && all x_r E_r(x_r, f(x_r)) = 0 opens nothing and names one value
+		for (int r = 2; r <= 4; ++r) for (unsigned k : { 2u, 3u }) {
+			mask_constants c(1);
+			ir g(c);
+			ops op(g);
+			const vid f = g.new_fn("f", k);
+			const std::set<vid> F{ f };
+			std::vector<fid> m;
+			for (int i = 0; i < r; ++i) {
+				std::vector<vid> xs;
+				std::vector<tid> at;
+				for (unsigned j = 0; j < k; ++j) {
+					xs.push_back(g.new_var("x" + std::to_string(i) + std::to_string(j)));
+					at.push_back(g.var(xs.back()));
+				}
+				m.push_back(g.all(xs, g.eq0(g.conj(g.app(f, at),
+					i % 2 ? at[0] : g.neg(at[k - 1])))));
+			}
+			const fid phi = g.conj(m);
+			const auto p = prefix_reader(g, op, F).read(phi);
+			REQUIRE(p);
+			std::vector<tid> as;
+			std::set<tid> seen;
+			op.apps_t(p->term, as, seen);
+			CHECK(as.size() == 1);
+			size_t opened = 0;
+			CHECK(name_in_prefix(g, op, F, phi, 64, opened));
+			CHECK(opened == 0);
+		}
+	}
 	TEST_CASE("values are named after all openings") {
 		// ex f all v all a. v' a f(a,v) | v a' f(v,a)' = 0 asks f(1,0) to be 0
 		// and to be 1. A plan can keep f(v,a) and open f(a,v); naming f(v,a)
@@ -660,8 +1047,9 @@ TEST_SUITE("second order") {
 	TEST_CASE("equations beside one inequation") {
 		elimination_options o = only(false, false, false, false, false, false);
 		o.inequations = true;
+		// over two atoms: over one an inequation is an equation
 		const tally t = run(1000, 15, o, [](ir& g, generator& r, unsigned w) {
-			return with_inequations(g, r, w, 1, false); });
+			return with_inequations(g, r, w, 1, false); }, false, 2);
 		print_tally("one inequation", t);
 		CHECK(t.st.inequations > 300);
 	}
