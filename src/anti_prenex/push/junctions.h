@@ -84,6 +84,12 @@ tref push_over_disjunction(tref phi, const block& X, ctx<node>& c);
  * 4′. THE COMMON CHOICE (`witness/common_choice.h`), one test per block
  *    variable: a variable whose literals do not compete for its value takes
  *    the atomless rule in any Boolean algebra and leaves without a case.
+ * 4″. THE INWARD MOVE: a variable held by one ∨-conjunct `D` of several, and
+ *    by the plain conjuncts `A` or not, is eliminated from `A ∧ D` alone:
+ *    `∃X(A ∧ D ∧ B) = ∃(X∖x)(∃x(A ∧ D) ∧ B)`, `x ∉ FV(B)`. Its cases are
+ *    built once and joined before they meet `B`, and `∃x(A ∧ D)` has no
+ *    more members than `D`, so nothing multiplies. Where the binder comes
+ *    back (a finite type's open case) the move is not made.
  * 5. THE CASE WITNESS, whose rewrite is emitted branch by branch, so that a
  *    branch deciding `T` leaves every later copy unbuilt. Each branch reads
  *    the clock first (§3 time limit); past the limit, or after a FAIL

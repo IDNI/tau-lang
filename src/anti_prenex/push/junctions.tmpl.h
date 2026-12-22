@@ -87,6 +87,42 @@ std::optional<tref> factor_shared_disjunct(const trefs& cs, const block& X) {
 	return simplified_and_join<node>(kept);
 }
 
+/// The inward move (junctions.h, step 4″): the block with one variable
+/// eliminated inside the only ∨-conjunct that holds it, or `nullopt`.
+template <NodeType node>
+std::optional<tref> narrow_to_one_disjunction(const trefs& cs, const block& X,
+	ctx<node>& c)
+{
+	const size_t disjunctions = std::ranges::count_if(cs, [](tref m) {
+		return is_child<node>(m, tree<node>::wff_or); });
+	// A lone ∨-conjunct has no other to be multiplied with.
+	if (disjunctions < 2) return std::nullopt;
+	// Innermost first, the order the leaves retire variables in.
+	for (size_t i = X.size(); i-- > 0; ) {
+		const block x{ X[i] };
+		trefs in, out;
+		size_t holding = 0;
+		for (tref m : cs) {
+			if (!fv_meets<node>(m, x)) { out.push_back(m); continue; }
+			in.push_back(m);
+			if (is_child<node>(m, tree<node>::wff_or)) ++holding;
+		}
+		// None holding it, the settle move had it.
+		if (holding != 1) continue;
+		const tref r = push_block<node>(simplified_and_join<node>(in),
+			x, c);
+		// A binder that comes back resolves nothing, and its body would
+		// be opaque to the steps below.
+		if (holds_surviving_binder<node>(r, x)) continue;
+		if (tree<node>::get(r).equals_F()) return r;
+		out.push_back(r);
+		const tref rest = simplified_and_join<node>(out);
+		const block left = without<node>(X, x);
+		return left.empty() ? rest : push_block<node>(rest, left, c);
+	}
+	return std::nullopt;
+}
+
 } // namespace junctions_detail
 
 // --- 2d ---------------------------------------------------------------------------
@@ -203,6 +239,11 @@ tref push_over_conjunction(tref psi, const block& X, ctx<node>& c) {
 				return push_block<node>(simplify<node>(*r,
 						regime::backed, c.P),
 					without<node>(X, { x }), c);
+
+	// 4″. THE INWARD MOVE, before anything multiplies.
+	if (const std::optional<tref> r =
+		junctions_detail::narrow_to_one_disjunction<node>(cs, X, c))
+			return *r;
 
 	// 5. THE CASE WITNESS, LAZY EMISSION: 2d's race over §3's rewrite
 	// `∃x.(D ∧ R) = ⋁ᵢ (dᵢ ∧ R)[x ← tᵢ]` without materialising the

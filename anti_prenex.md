@@ -2601,6 +2601,17 @@ PUSH_OVER_CONJUNCTION(ψ = ⋀cᵢ, X, ctx):
             r ← TRY_COMMON_CHOICE(x, ψ, X, ctx)    //   competes for: no case
             if r ≠ ⊥:
                 return PUSH_BLOCK(SIMPLIFY(r), X ∖ {x}, ctx)
+    // INWARD: x in ONE ∨-conjunct D of several: ∃x goes to the conjuncts
+    // holding it, ∃X(Aₓ ∧ B) = ∃(X∖x)(∃x.Aₓ ∧ B), x ∉ FV(B). D's cases are
+    // built once and joined, at most as many as before, and only then meet
+    // B's; EXPAND and the case witness would push each of them with a copy
+    // of B. The other half of SETTLE, whose x is in no disjunctive conjunct.
+    if ψ has two disjunctive conjuncts or more:
+        for x in X, innermost first, held by exactly one of them:
+            r ← PUSH_BLOCK(⋀ { c ∈ conjuncts of ψ : x ∈ FV(c) }, {x}, ctx)
+            if a binder of x came back in r: continue      // open, finite type
+            return PUSH_BLOCK(SIMPLIFIED_AND_JOIN(r, the other conjuncts),
+                              X ∖ {x}, ctx)
     for x in X:                                    // a case witness beats the
         (branches, R) ← TRY_CASE_WITNESS(x, ψ, ctx)   // decomposition (inv. 8):
         if ⊥: continue                                //   every branch deletes
@@ -4248,6 +4259,7 @@ inside it.
 | `PUSH_OVER_DISJUNCTION`, `PUSH_OVER_CONJUNCTION` scope narrowing | a disjunct lowers the sum — its own disjunctive conjuncts lie inside it, below the disjunction's count; one part of the split is a proper sub-conjunction at no higher sum; the settle move strictly shrinks `X`; its replacement may hold one positive per component and a negative tree over the remaining variables (§7), conjuncts like any other to the smaller block |
 | the common choice (§6) | `X` strictly shrinks: the result holds no `x`; the images are literals in the literals' places, so no count grows |
 | `TRY_FAST_PATHS` (2a, 2b) | leaves: both go straight to `ELIMINATE_BLOCK` — 2a's as one clause `⋀P ∧ l` per negative leaf plus the one clause `⋀P` — never back into `PUSH_BLOCK` |
+| the inward move (§6) | twice `X` strictly shrinks: `{x}` against a larger `X` — another ∨-conjunct meets it, and holds no `x` — and then `X ∖ {x}` |
 | the witness and case-witness steps (§6) | `X` strictly shrinks — the pin or case pin deletes its binder before re-entry; the residual it leaves is free of that binder |
 | the shared-disjunct step (§6) | the sum, at unchanged `|X|`: the `k ≥ 2` disjunctive conjuncts holding `d` become ONE, `d ∨ (r₁ ∧ … ∧ rₖ)`, which lowers the sum by `(k−1)·|d|₈` at least; the joins only fold, and the factoring-edge `SIMPLIFY` grows nothing (the measure, above) |
 | `TRY_DECOMPOSE`, binary arms (§6) | the sum, at unchanged `|X|` — `|X|` strictly smaller in a pin atom's T-arm, whose binder is substituted away: both arms lose every occurrence of every spelling of the atom's key (§1), so each disjunctive conjunct carrying one strictly shrinks as the constant folds away, the others are untouched, and the guard is a literal, adding nothing to the sum — one-signed, invisible to the both-signs census; the arm-edge `SIMPLIFY` grows nothing (the measure, above) |

@@ -573,6 +573,51 @@ TEST_CASE("K4: each case-witness branch reads the clock first") {
 	CHECK(ap::taint_count<node_t>() > before);
 }
 
+// --- the inward move ----------------------------------------------------------------
+
+TEST_CASE("M1: a variable in one disjunction of several leaves inside it") {
+	// `x` is in the first disjunction alone, where its two negatives
+	// compete for it, `y` in all three.
+	fixture f = make("ex x ex y (((x a != 0 && x' b != 0) || x y = 0) "
+		"&& (y c = 0 || y' d != 0) && (y e != 0 || y' g = 0)).");
+	REQUIRE(f.P.size() == 2);
+	const trefs cs = ap::members<node_t>(f.clause);
+	const auto r = ap::junctions_detail::narrow_to_one_disjunction<node_t>(
+		cs, f.P, f.c);
+	REQUIRE(r.has_value());
+	check_against_source(*r, f);
+	check_resolved(*r, f);
+}
+
+TEST_CASE("M2: nothing to narrow in one disjunction, or with x in two") {
+	fixture one = make("ex x ((x a = 0 || x' b != 0) && x c != 0).");
+	CHECK(!ap::junctions_detail::narrow_to_one_disjunction<node_t>(
+		ap::members<node_t>(one.clause), one.P, one.c).has_value());
+	fixture two = make("ex x ((x a = 0 || x' b != 0) "
+		"&& (x c != 0 || x' d = 0)).");
+	CHECK(!ap::junctions_detail::narrow_to_one_disjunction<node_t>(
+		ap::members<node_t>(two.clause), two.P, two.c).has_value());
+}
+
+#ifdef TAU_PACK_HAS_BA_BV
+TEST_CASE("M3: an open finite case comes back whole, and the move is not made") {
+	// `∃x(x·a ≠ 0 ∧ x′·a ≠ 0)` asks for two atoms below `a`: the binder
+	// stays, so `x` is left where it was.
+	fixture f = make("ex x ex y ((!(x:bv[2] & a:bv[2] = { 0 }:bv[2]) "
+		"&& !(x:bv[2]' & a:bv[2] = { 0 }:bv[2]) "
+		"|| x:bv[2] & y:bv[2] = { 0 }:bv[2] "
+		"&& !(x:bv[2] & d:bv[2] = { 0 }:bv[2])) "
+		"&& (y:bv[2] & b:bv[2] = { 0 }:bv[2] "
+		"|| !(y:bv[2]' & c:bv[2] = { 0 }:bv[2])) "
+		"&& (y:bv[2]' & d:bv[2] = { 0 }:bv[2] "
+		"|| !(y:bv[2] & b:bv[2] = { 0 }:bv[2]))).");
+	REQUIRE(f.P.size() == 2);
+	CHECK(!ap::junctions_detail::narrow_to_one_disjunction<node_t>(
+		ap::members<node_t>(f.clause), f.P, f.c).has_value());
+	CHECK(bv_equivalent(pushed_and(f), f.quantified));
+}
+#endif // TAU_PACK_HAS_BA_BV
+
 // --- the shared disjunct ----------------------------------------------------------
 
 TEST_CASE("S1: a disjunct meeting the block that two ∨-conjuncts share is "
