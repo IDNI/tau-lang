@@ -1611,6 +1611,65 @@ static void unregister_named_streams(io_context<node>& ctx,
 	}
 }
 
+// Gives the session the hidden streams of a run while a call of the run works,
+// and takes them out again: the predictions, selectors and universe inputs of
+// the values of type tau it plays as compiled specifications
+// (is_program_set_stream). A revision and a reset solve the game of the run
+// again, which reads its streams by name against the session. They are the
+// run's own: left in the session, they gave the streams of a later run of the
+// process their types, and an update there other names than in a process that
+// had not done this run's work (update_specification). @p run is the context
+// of the run, which keeps them. Nothing happens for a run without hidden
+// streams, nor inside another call of the same run.
+template <NodeType node>
+class hidden_streams_scope {
+public:
+	explicit hidden_streams_scope(const io_context<node>& run) {
+		std::vector<std::string> names;
+		for (const auto& [n, _] : run.input_remaps)
+			if (is_program_set_stream(n)) names.push_back(n);
+		for (const auto& [n, _] : run.output_remaps)
+			if (is_program_set_stream(n)) names.push_back(n);
+		if (names.empty()) return;
+		auto named = [&names](const auto& kv) {
+			tref v;
+			if constexpr (std::is_same_v<std::decay_t<
+				decltype(kv.first)>, tref>) v = kv.first;
+			else v = kv.first->get();
+			return std::ranges::find(names, get_var_name<node>(v))
+				!= names.end();
+		};
+		auto& defs = definitions<node>::instance();
+		io_context<node>& session = *defs.get_io_context();
+		// inside another call of this run they are there already
+		if (std::ranges::all_of(run.types, [&](const auto& kv) {
+			if (!named(kv)) return true;
+			auto it = session.types.find(kv.first);
+			return it != session.types.end() && it->second == kv.second
+				&& session.inputs.contains(kv.first)
+					== run.inputs.contains(kv.first);
+		})) return;
+		put_back.emplace();
+		unregister_named_streams<node>(session, names);
+		std::erase_if(*defs.get_global_scope(), named);
+		auto take = [&named](auto& to, const auto& from) {
+			for (const auto& kv : from) if (named(kv)) to.insert(kv); };
+		take(session.types, run.types);
+		take(session.inputs, run.inputs);
+		take(session.outputs, run.outputs);
+		for (const auto& kv : run.input_remaps)
+			if (is_program_set_stream(kv.first))
+				session.input_remaps.insert(kv);
+		for (const auto& kv : run.output_remaps)
+			if (is_program_set_stream(kv.first))
+				session.output_remaps.insert(kv);
+	}
+	hidden_streams_scope(const hidden_streams_scope&) = delete;
+	hidden_streams_scope& operator=(const hidden_streams_scope&) = delete;
+private:
+	std::optional<definitions_scope<node>> put_back;
+};
+
 // @p fm with each constant of @p chosen at its value; @p read gets the
 // constants @p fm held.
 template <NodeType node>
@@ -2950,6 +3009,8 @@ result<interpreter<node>>
 	// (witness_ltl_route), as the decision of its realizability is.
 	bool witness_ltl_route = false;
 	io_context<node> ctx_with_witnesses;
+	// in the session until the run is built
+	std::optional<hidden_streams_scope<node>> hidden_streams;
 	// the run's term as written, which `this` and a printed specification
 	// show in place of its compiled clauses (this_as_written)
 	std::vector<std::pair<std::string, htref>> written_terms;
@@ -2974,9 +3035,7 @@ result<interpreter<node>>
 			witness_ltl_route = true;
 			ctx_with_witnesses = ctx;
 			register_compiled_streams<node>(ctx_with_witnesses, compiled);
-			register_compiled_streams<node>(
-				*definitions<node>::instance().get_io_context(),
-				compiled);
+			hidden_streams.emplace(ctx_with_witnesses);
 		}
 		spec = resolve_io_vars<node>(
 			witness_ltl_route ? ctx_with_witnesses : ctx,
@@ -5141,6 +5200,7 @@ interpreter<node>::step_attempt_(const assignment<node>& values,
 	// an update the run carries, as in make_interpreter
 	run_update_scope run_update_reading;
 	bool_carrier_scope<node> carrier(bool_carrier_);
+	hidden_streams_scope<node> hidden_streams(ctx);
 	result<step_result> r;
 	// The errors below up to calculate_initial_spec, and those of reading
 	// an input's constants, read no part: they are the step-by-step
@@ -5955,6 +6015,7 @@ result<typename interpreter<node>::step_result>
 interpreter<node>::step()
 {
 	bool_carrier_scope<node> carrier(bool_carrier_);
+	hidden_streams_scope<node> hidden_streams(ctx);
 	result<step_result> r;
 	if (stopped_midway) return r.with_error(code::runtime_error,
 		messages_stopped_midway);
@@ -7223,6 +7284,7 @@ result<bool> interpreter<node>::calculate_initial_spec() {
 	// reach this before any scope is open.
 	run_values_scope run_values;
 	run_update_scope run_update_reading;
+	hidden_streams_scope<node> hidden_streams(ctx);
 	return far_attempt_<result<bool>>([this](bool* demote) {
 		return calculate_initial_spec_attempt_(demote); });
 }
@@ -12225,6 +12287,7 @@ result<bool> interpreter<node>::update(tref update) {
 			if (!committed) i.drop_pending_hidden_streams();
 		}
 	} pending{ *this };
+	hidden_streams_scope<node> hidden_streams(ctx);
 	if (stopped_midway) return r.with_error(code::runtime_error,
 		messages_stopped_midway);
 	midway_guard midway{ stopped_midway };
@@ -12577,6 +12640,7 @@ result<bool> interpreter<node>::update(tref update) {
 template <NodeType node>
 result<bool> interpreter<node>::can_extend(tref psi) {
 	bool_carrier_scope<node> carrier(bool_carrier_);
+	hidden_streams_scope<node> hidden_streams(ctx);
 	// Dry-run update(): plan_update leaves the interpreter, its io context
 	// included, unchanged (open_candidate_streams writes only into the
 	// returned plan), so the two agree without a separate guard here.
@@ -13638,6 +13702,7 @@ tref interpreter<node>::with_played_values(tref fm) const {
 template <NodeType node>
 result<void> interpreter<node>::reset() {
 	bool_carrier_scope<node> carrier(bool_carrier_);
+	hidden_streams_scope<node> hidden_streams(ctx);
 	// The warm-up of a strategy with state that a revision started is
 	// fixed at the revision step (plan_data_game_update): from step 0 the
 	// G body would read a state the machine never took. Nothing changes.
@@ -14004,6 +14069,7 @@ interpreter<node>::admissible_outputs_attempt_(size_t max_results,
 	bool* demote)
 {
 	bool_carrier_scope<node> carrier(bool_carrier_);
+	hidden_streams_scope<node> hidden_streams(ctx);
 	result<std::vector<assignment<node>>> r;
 	std::vector<assignment<node>> results;
 	// A per-part normalization is a best-effort simplification only (the
@@ -14794,8 +14860,10 @@ result<tref> interpreter<node>::update_specification(tref value) {
 	// name would make two selectors one stream. The number counts every
 	// compilation, accepted or not (update_compiles_), so a rejected
 	// update leaves no name that the next one could take with another
-	// type; one a context or the running specification has is skipped.
-	auto& gctx = *definitions<node>::instance().get_io_context();
+	// type; one the run has is skipped. The run alone decides it, never the
+	// session: the names enter the hashes of the trees, and with them the
+	// order the alternatives are tried in, so two processes that play the
+	// same run must give the same names, whatever else each has done.
 	tref running_fm = current_spec_fm();
 	auto taken = [&](const std::string& prefix) {
 		auto in = [&](const io_context<node>& c) {
@@ -14805,8 +14873,7 @@ result<tref> interpreter<node>::update_specification(tref value) {
 				if (n.starts_with(prefix)) return true;
 			return false;
 		};
-		return in(ctx) || in(gctx)
-			|| reads_hidden_stream<node>(running_fm, prefix);
+		return in(ctx) || reads_hidden_stream<node>(running_fm, prefix);
 	};
 	std::string own;
 	do own = "w_psup" + std::to_string(++update_compiles_);
@@ -14964,7 +15031,6 @@ result<tref> interpreter<node>::update_specification(tref value) {
 	// (make_interpreter): solved, never printed; the universe inputs fed
 	// by the run. They stay only if update() commits this update.
 	register_compiled_streams<node>(ctx, compiled);
-	register_compiled_streams<node>(gctx, compiled);
 	for (const auto& [name, type] : compiled.hidden)
 		pending_hidden_.push_back(name);
 	for (const auto& name : compiled.universe_inputs)
@@ -14986,8 +15052,6 @@ void interpreter<node>::drop_pending_hidden_streams() {
 	pending_prefix_.clear();
 	if (pending_hidden_.empty()) return;
 	unregister_named_streams<node>(ctx, pending_hidden_);
-	unregister_named_streams<node>(
-		*definitions<node>::instance().get_io_context(), pending_hidden_);
 	pending_hidden_.clear();
 }
 

@@ -1370,9 +1370,9 @@ private:
 	/// its own number, so that no two compilations (a rejected update and
 	/// the next one among them) share a name.
 	size_t update_compiles_ = 0;
-	/// The hidden streams update_specification registered (in ctx and the
-	/// global context) for the update it returned last, pending_update_,
-	/// until update() commits that update; dropped otherwise
+	/// The hidden streams update_specification registered in ctx for the
+	/// update it returned last, pending_update_, until update() commits
+	/// that update; dropped otherwise
 	/// (drop_pending_hidden_streams).
 	std::vector<std::string> pending_hidden_;
 	htref pending_update_;
@@ -1415,7 +1415,7 @@ private:
 	/// written in the specification the run plays (empty when they can).
 	std::string choices_unwritable_;
 	/// Takes the hidden streams of an update that was compiled and not
-	/// committed out of ctx and the global context again.
+	/// committed out of ctx again.
 	void drop_pending_hidden_streams();
 	/// @p fm with each candidate of choices_written_ in it as written:
 	/// the hidden choices of the last revision as constants again.

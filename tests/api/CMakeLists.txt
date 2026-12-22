@@ -22,6 +22,7 @@ set(TESTS
 	cancel
 	statements
 	input_literals
+	hidden_names
 )
 
 foreach(TEST IN LISTS TESTS)
