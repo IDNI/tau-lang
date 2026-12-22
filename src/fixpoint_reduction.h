@@ -1311,8 +1311,18 @@ private:
 	struct numbering {
 		std::vector<int> each; // sorted
 		explicit numbering(std::initializer_list<const guarded*> xs) {
-			for (const guarded* x : xs) for (const auto& [d, g] : *x)
+			for (const guarded* x : xs) add(*x);
+			sort();
+		}
+		// of the disjunctions that are the keys of x
+		template <typename M>
+		explicit numbering(const M& x) { add(x), sort(); }
+		template <typename M>
+		void add(const M& x) {
+			for (const auto& [d, of_d] : x)
 				each.insert(each.end(), d.begin(), d.end());
+		}
+		void sort() {
 			std::sort(each.begin(), each.end());
 			each.erase(std::unique(each.begin(), each.end()), each.end());
 		}
@@ -1329,6 +1339,28 @@ private:
 	};
 	static uint64_t bit(size_t i) { return uint64_t{1} << i % 64; }
 	static void set(bits& b, size_t i) { b[i / 64] |= bit(i); }
+	static bool has(const bits& b, size_t i) { return b[i / 64] & bit(i); }
+	static bool within(const bits& a, const bits& b) {
+		for (size_t w = 0; w < a.size(); ++w) if (a[w] & ~b[w]) return false;
+		return true;
+	}
+	// for each disjunct, those that imply it
+	std::vector<bits> implying(const numbering& n) {
+		std::vector<bits> below(n.each.size(), n.none());
+		for (size_t i = 0; i < n.each.size(); ++i)
+			for (size_t k = 0; k < n.each.size(); ++k)
+				if (implies(n.each[k], n.each[i])) set(below[i], k);
+		return below;
+	}
+	// the disjuncts that imply one of d
+	static bits implying(const std::set<int>& d, const numbering& n,
+		const std::vector<bits>& below)
+	{
+		bits all = n.none();
+		for (int y : d) for (size_t w = 0; w < all.size(); ++w)
+			all[w] |= below[n.at(y)][w];
+		return all;
+	}
 	guarded either(const guarded& a, const guarded& b) {
 		const numbering n{ &a, &b };
 		// a disjunct that implies another one goes; a weak until stays beside
@@ -1372,38 +1404,24 @@ private:
 		}
 		return absorbed(out);
 	}
-	bool implies(const std::set<int>& d, const std::set<int>& e) {
-		return std::all_of(d.begin(), d.end(), [&](int x) {
-			return std::any_of(e.begin(), e.end(), [&](int y) {
-				return implies(x, y); }); });
-	}
 	// without the disjunctions another one implies where they are asked
 	guarded absorbed(const guarded& x) {
 		const numbering n{ &x };
-		std::vector<bits> below(n.each.size(), n.none());
-		for (size_t i = 0; i < n.each.size(); ++i)
-			for (size_t k = 0; k < n.each.size(); ++k)
-				if (implies(n.each[k], n.each[i])) set(below[i], k);
+		const std::vector<bits> below = implying(n);
 		struct entry {
 			const std::set<int>* d;
 			data_bdd::id guard;
 			bits in, below; // its disjuncts, and what implies one of them
 		};
 		std::vector<entry> kept;
-		for (const auto& [d, g] : x) {
-			entry& e = kept.emplace_back(entry{ &d, diagram(g),
-				n.of(d), n.none() });
-			for (int y : d) for (size_t w = 0; w < e.below.size(); ++w)
-				e.below[w] |= below[n.at(y)][w];
-		}
+		for (const auto& [d, g] : x) kept.push_back({ &d, diagram(g),
+			n.of(d), implying(d, n, below) });
 		for (size_t i = kept.size(); i-- > 0;) {
 			tick();
 			const entry& e = kept[i];
 			auto spares = [&](const entry& o) {
-				if (&o == &e) return false;
-				for (size_t w = 0; w < o.in.size(); ++w)
-					if (o.in[w] & ~e.below[w]) return false;
-				return guards_.conj(e.guard, o.guard) == e.guard;
+				return &o != &e && within(o.in, e.below)
+					&& guards_.conj(e.guard, o.guard) == e.guard;
 			};
 			if (std::any_of(kept.begin(), kept.end(), spares))
 				kept.erase(kept.begin() + (std::ptrdiff_t) i);
@@ -1565,18 +1583,32 @@ private:
 				else comes[n] = disj(comes[n],
 					conj(conj(keep, prev(x)), g));
 			}
-		std::map<std::set<int>, std::set<std::set<int>>> by;
-		for (const auto& [d, x] : flags) for (const auto& [e, y] : flags)
-			if (e != d && implies(e, d)) by[d].insert(e);
+		const numbering n(flags);
+		const std::vector<bits> below = implying(n);
+		std::vector<bits> in, by; // the disjuncts of each, and what implies it
+		std::vector<int> number;  // the flag of each
+		for (const auto& [d, x] : flags)
+			in.push_back(n.of(d)), number.push_back(x);
+		for (const auto& [d, x] : flags) {
+			tick();
+			const bits all = implying(d, n, below);
+			bits& es = by.emplace_back((flags.size() + 63) / 64, 0);
+			for (size_t e = 0; e < in.size(); ++e)
+				if (e + 1 != by.size() && within(in[e], all)) set(es, e);
+		}
 		// closed under implication, so that of the disjunctions that imply
 		// each other the first one stays, and no flag waits for itself
-		for (const auto& [m, z] : flags) for (auto& [d, es] : by)
-			if (es.contains(m)) es.insert(by[m].begin(), by[m].end());
+		for (size_t m = 0; m < by.size(); ++m) for (bits& es : by)
+			if (has(es, m)) for (size_t w = 0; w < es.size(); ++w)
+				es[w] |= by[m][w];
+		size_t i = 0;
 		for (const auto& [d, x] : flags) {
 			std::set<int> others;
 			if (run >= 0) others.insert(run);
-			for (const auto& e : by[d]) if (e != d && !(e > d
-				&& by[e].contains(d))) others.insert(neg(flags.at(e)));
+			for (size_t e = 0; e < by.size(); ++e)
+				if (e != i && has(by[i], e) && !(e > i && has(by[e], i)))
+					others.insert(neg(number[e]));
+			++i;
 			const int alone = join(op::conj, others);
 			set_flag(x, conj(alone, stays[d]), conj(alone, comes[d]));
 		}

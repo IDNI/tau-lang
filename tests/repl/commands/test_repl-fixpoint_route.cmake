@@ -331,3 +331,21 @@ add_raw_repl_test(fixpoint_route-same_program_each_time
 add_raw_repl_test(fixpoint_route-same_artifact_each_time
 	"d=$(mktemp -d) && mkdir \"$d/a\" \"$d/b\" && for k in a b; do cd \"$d/$k\" && printf '${_deep}.\\n' > s.tau && ${TAU_RUN} gen s.tau -o g; done; cd \"$d\" && ls a/g && diff -r a b && echo same; cd / && rm -rf \"$d\""
 	"main.cpp.*same" REQUIRES hostfs bv)
+
+# A revision asks its formulas at the step of the update, step 1 here, and the
+# time constraints and the fixed steps of the run stay where they are: a step
+# already played is no step where a goal can still be met.
+# From step 1 on o1 is 0, so the clause that says so gives way to the update.
+# The other one admits the update, o2 being 1 while o1 is, and stays.
+add_multiline_repl_test(fixpoint_route-update_after_a_time_constraint
+	"Updated specification[^\n]*o2\\[t\\]"
+	STDIN "run 4 steps (always u[t] = i1[t]) && (always ([t >= 1] -> o1[t]:bv[1] = 0)) && (always (o1[t]:bv[1] = 1 -> ((o2[t]:bv[1] = 1) U (o1[t]:bv[1] = 0)))).\\nsometimes o1[t]:bv[1] = 1.\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "o1\\[1\\] := 1[\r\n]+o2\\[1\\] := 0|o1\\[2\\] := 1[\r\n]+o2\\[2\\] := 0|o1\\[3\\] := 1[\r\n]+o2\\[3\\] := 0"
+	REQUIRES tau bv)
+# The update asks o1 = 1 or o2 = 1 at step 1, where the run has both at 0: one
+# of the two gives way, and the clause of o3 stays.
+add_multiline_repl_test(fixpoint_route-update_at_a_fixed_step
+	"Updated specification[^\n]*o3\\[t\\]"
+	STDIN "run 4 steps (always u[t] = i1[t]) && o1[1]:bv[1] = 0 && o2[1]:bv[1] = 0 && (always (o1[t]:bv[1] = 1 -> ((o3[t]:bv[1] = 1) U (o1[t]:bv[1] = 0)))).\\n(o1[t]:bv[1] = 1) U (o2[t]:bv[1] = 1).\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "o1\\[1\\] := 0[\r\n]+o2\\[1\\] := 0"
+	REQUIRES tau bv)
