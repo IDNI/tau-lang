@@ -968,11 +968,14 @@ some step up to now) and `H φ` (historically: φ held at every step up to now)
 are the past duals of `F` and `G`, read as `true S φ` and `!(true S !φ)`; for
 example `G(o1[t] = 1 -> once i1[t] = 1)` says that every grant `o1` follows a
 request `i1`.
-A formula with past operators is decided through temporal testers (the ppLTLTT encoding)
-that carry each `S` and `T` to the synthesis engine as a state proposition.
+The direct fixpoint route (see [Realizability algorithm](#realizability-algorithm))
+keeps a flag for each `S` and `T`. A formula it leaves is decided through
+temporal testers (the ppLTLTT encoding) that carry each `S` and `T` to the
+synthesis engine as a state proposition.
 An operand of `S` or `T` may read the future, as in `O (F (i1[t] = 1))`; in a
 formula that reads an input, the operator's value at a step then depends on
-inputs not given yet. Its tester is then an input the program does not see,
+inputs not given yet. The flags of the route then say what the operator still
+asks of the steps ahead, and a tester is an input the program does not see,
 fixed by the tester's definition, so the verdict is exact:
 `(o1[t] = 1) W (O (F (i1[t] = 1)))` is realizable (o1 = 1 forever meets it),
 while `G([t > 0] -> ((o1[t] = 1) <-> O (F (i1[t] = 1))))` is not, since at
@@ -1371,16 +1374,15 @@ The verdict never depends on the bound.
 
 A temporal formula first takes the **direct fixpoint route**. Its outermost
 combination of `always`, `sometimes`, `always sometimes`, `sometimes always`,
-`until`, `release` and `weak_until` statements, over bodies with past
-operators, is a fixpoint formula over the current step and a few flags: what a
-past operator remembers, a goal already met, the recurring goal served next.
+`until`, `release`, `weak_until` and past operators, nested in any way, is a
+fixpoint formula over the current step and a few flags: what a past operator
+remembers, a goal already met, an `until` still open, the recurring goal served
+next.
 That gives a parity game, which the data game of step 6 plays on the streams,
 so neither the verdict nor the strategy of `run` needs `ltlsynt`. This covers
 the conjunctions of such statements, the implications between them (GR(1)) and
 every other Boolean combination. The rest of this section is for the formulas
 the route leaves:
-- a past operator over a future one that no rewriting takes apart, and the few
-  nestings of `until` that no flag follows;
 - a formula asked at the step of an update that reads an earlier step, by a
   fixed position or a past operator, whose value the run no longer gives;
 - a formula with a program-set stream or a free variable, one over
@@ -2227,7 +2229,9 @@ specifications](#program-level-combination-of-specifications)).
   after step 0 gets only the identities that hold at every step, as its
   decision does. For a past operator over a future operand that remains,
   `run` plays the game `realizable` decides with (see
-  [Full LTL operators](#full-ltl-operators)). It first plays the tester as
+  [Full LTL operators](#full-ltl-operators)). On the direct fixpoint route
+  its flags remember what the past operator still asks, and nothing has to be
+  predicted. Where the route leaves the formula, `run` first plays the tester as
   an output, which has to predict the inputs. Where the formula reads the
   operator in one polarity only, the output need only lie on one side of the
   operator's value: at or below it where the formula reads it as it is, at

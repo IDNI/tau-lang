@@ -11,8 +11,8 @@
 // games ltlsynt gives. The parts of a conjunction that share no output are games
 // of their own where the pipeline decides them first (ltl_parts_first).
 //
-// What the reduction refuses goes whole to the LTL(ABA) pipeline: the few
-// nestings of `until` and past operators that no flag follows. So do
+// Every formula of these operators has such a game, a past operator over a
+// future one included. What goes whole to the LTL(ABA) pipeline are
 // program-set streams, calls, free variables, finite traces and the outputs
 // only ltlsynt gives.
 
