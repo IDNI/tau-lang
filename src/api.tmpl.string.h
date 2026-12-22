@@ -548,7 +548,9 @@ std::map<std::string, std::string> serialize_solution(
 	using tt = typename tau::traverser;
 	std::map<std::string, std::string> s;
 	for (auto& [var, val] : sol) {
-		if (tt(val) | tau::ba_constant) {
+		// the value of a function is a term in x1, x2, ...
+		if ((tt(val) | tau::ba_constant)
+			|| tau::get(val).find_top(is<node, tau::variable>)) {
 			s.emplace(tau::get(var).to_str(), tau::get(val).to_str());
 			continue;
 		}
@@ -574,11 +576,13 @@ result<std::map<std::string, std::string>> api<node>::solve(
 {
 	return with_budget<node>([&] {
 		result<std::map<std::string, std::string>> r;
-		TAU_TRY(tref fm, get_formula(formula));
+		TAU_TRY(tref fm, read_formula_input<node>(formula, true, true, false,
+			true, true));
 		tref written = fm;
 		if (mode != solver_mode::general
 			|| tau::get(fm).find_top(is<node, tau::capture>)) {
 			auto raw = get_options<node>(tau::wff, false);
+			raw.asks_functions = true;
 			TAU_TRY(written, tau::get(formula, raw));
 		}
 		TAU_TRY(auto sol, solve_as_written<node>(fm, mode, written));

@@ -906,10 +906,12 @@ result<tref> api<node>::get_term(const std::string& input, bool simplified) {
 // formula is written, before the parse writes `always` around a bare
 // conjunct beside a future temporal operator. Without @p start_at_zero, as
 // for a revision an update applies, the checked formula does not start
-// every statement at step 0 (get_options::start_at_zero).
+// every statement at step 0 (get_options::start_at_zero). With
+// @p asks_functions, @p input is an argument of solve.
 template <NodeType node>
 result<tref> read_formula_input(const std::string& input, bool simplified,
-	bool keep_free_time, bool check_time = false, bool start_at_zero = true)
+	bool keep_free_time, bool check_time = false, bool start_at_zero = true,
+	bool asks_functions = false)
 {
 	using tau = tree<node>;
 	return with_budget<node>([&] {
@@ -918,6 +920,7 @@ result<tref> read_formula_input(const std::string& input, bool simplified,
 		opts.keep_free_time = keep_free_time;
 		if (check_time) opts.check_spec_time = check_spec_time<node>;
 		opts.start_at_zero = start_at_zero;
+		opts.asks_functions = asks_functions;
 		TAU_TRY(tref fm, tau::get(input, opts));
 		if (!fm) {
 			return r.with_assert_check_error(code::parse_error, "Failed to parse formula");
@@ -4447,6 +4450,30 @@ result<subtree_map<node, tref>> api<node>::solve(
 		if (r.has_value() && !asked.functions.empty()) {
 			auto values = r.value();
 			second_order::close_functions<node>(asked, values);
+			// The values of the functions are put together here and not by
+			// the solver, so they are checked as they are given: at their
+			// arguments in the formula as written. A variable that the
+			// solver left without a value may have any.
+			tref put = second_order::put_functions<node>(asked, values);
+			TAU_TRY(put, bind_solve_captures<node>(put));
+			put = bind_solve_parameters<node>(
+				close_free_captures<node>(put), values);
+			put = rewriter::replace<node>(put, values);
+			for (tref v : trefs(get_free_vars<node>(put)))
+				if (tree<node>::get(v).is(tree<node>::variable))
+					put = tree<node>::build_wff_ex(v, put);
+			auto held = normalize_non_temp<node>(put);
+			result<subtree_map<node, tref>> out;
+			if (!held.has_value()) {
+				out.merge(std::move(held));
+				if (out.has_error()) return out;
+			}
+			else if (tree<node>::get(held.value()).equals_F())
+				return out.with_error(code::internal_error,
+					messages::solution_failed_its_check);
+			else if (!tree<node>::get(held.value()).equals_T())
+				LOG_WARNING << "The values of the functions could not "
+					"be checked against the formula";
 			return r.with_value(std::move(values));
 		}
 		return r;

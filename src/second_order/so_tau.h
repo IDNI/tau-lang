@@ -45,6 +45,7 @@ result<tref> eliminate_functions(tref phi);
 template <NodeType node>
 struct asked_functions {
 	struct one { tref f; bool bits; trefs coefficients; };
+	tref written; ///< the formula with its functions
 	tref formula;
 	std::vector<one> functions;
 };
@@ -54,12 +55,21 @@ struct asked_functions {
 template <NodeType node>
 result<asked_functions<node>> open_functions(tref phi);
 
-/// Puts into @p solution, for each function of @p asked, its value in
-/// minterm normal form over x1, x2, ..., in place of its coefficients. A
-/// coefficient the solution leaves out may have any value and is 0.
+/// Puts into @p solution, for each function of @p asked, its value in place
+/// of its coefficients: in minterm normal form over those of x1, x2, ... that
+/// it depends on. A coefficient the solution leaves out may have any value and
+/// is 0.
 template <NodeType node>
 void close_functions(const asked_functions<node>& asked,
 	subtree_map<node, tref>& solution);
+
+/// The formula of @p asked with the values that @p solution gives its
+/// functions written at their arguments, to check the solution as it is
+/// printed. Its bound variables get names of their own, so that the values of
+/// other variables can be put in as well.
+template <NodeType node>
+tref put_functions(const asked_functions<node>& asked,
+	const subtree_map<node, tref>& solution);
 
 } // namespace idni::tau_lang::second_order
 

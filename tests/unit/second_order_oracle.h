@@ -41,7 +41,7 @@ struct mask_constants : constants {
 	bool atomless() override { return no_atoms; }
 	unsigned bits() override { return w; }
 	bool bit(cid a, unsigned j) override { return (a >> j) & 1; }
-	cid from_bits(const std::vector<bool>& b) override {
+	std::optional<cid> from_bits(const std::vector<bool>& b) override {
 		cid r = 0;
 		for (size_t j = 0; j < b.size(); ++j) if (b[j]) r |= 1u << j;
 		return r;

@@ -408,21 +408,14 @@ struct linker {
 					all ? tau::wff_all : tau::wff_ex, zv[i], r));
 			return r;
 		};
-		auto both = [&](size_t nt, tref l, tref r) {
-			return tau::get(tau::wff, tau::get(node(nt), trefs{ l, r })); };
-		// one value below the other everywhere, and somewhere different
+		// a comparison holds of functions when it holds at every argument, and
+		// its negation when it fails at one
 		switch (t.get_type()) {
 		case tau::bf_neq: return make(tau::bf_neq, false);
 		case tau::bf_nlteq: return make(tau::bf_nlteq, false);
 		case tau::bf_ngteq: return make(tau::bf_ngteq, false);
-		case tau::bf_lt: return both(tau::wff_and,
-			make(tau::bf_lteq, true), make(tau::bf_neq, false));
-		case tau::bf_gt: return both(tau::wff_and,
-			make(tau::bf_gteq, true), make(tau::bf_neq, false));
-		case tau::bf_nlt: return both(tau::wff_or,
-			make(tau::bf_nlteq, false), make(tau::bf_eq, true));
-		case tau::bf_ngt: return both(tau::wff_or,
-			make(tau::bf_ngteq, false), make(tau::bf_eq, true));
+		case tau::bf_nlt: return make(tau::bf_nlt, false);
+		case tau::bf_ngt: return make(tau::bf_ngt, false);
 		default: return make(t.get_type(), true);
 		}
 	}
@@ -491,7 +484,7 @@ struct linker {
 } // namespace detail
 
 template <NodeType node>
-result<tref> link_functions(tref n) {
+result<tref> link_functions(tref n, bool asked) {
 	using linker = detail::linker<node>;
 	result<tref> r;
 	if (!n || !linker::concerns(n)) return r.with_value(n);
@@ -504,7 +497,7 @@ result<tref> link_functions(tref n) {
 		l.error.reset();
 		l.scope.clear();
 		l.binders = l.tuples = 0;
-		out = l.rec(n);
+		out = asked ? l.asked(n) : l.rec(n);
 	} while (l.changed);
 	if (l.error) {
 		r.error(code::type_error, *l.error);

@@ -258,6 +258,43 @@ struct ops {
 
 	// --- the zero test -----------------------------------------------------------
 
+	/// Does @p t hold a term that is not read?
+	bool holds_leaf(tid t) {
+		std::set<tid> seen;
+		std::vector<tid> todo{ t };
+		while (!todo.empty()) {
+			const tid x = todo.back();
+			todo.pop_back();
+			if (!seen.insert(x).second) continue;
+			const tnode& n = g.t(x);
+			if (n.k == tk::leaf) return true;
+			todo.insert(todo.end(), n.ch.begin(), n.ch.end());
+		}
+		return false;
+	}
+
+	/// x <= y as unsigned numbers, over B = 2^m whose constants are read bit by
+	/// bit: wherever x has a 1 and y a 0, y has a 1 and x a 0 at a higher bit.
+	/// The bits are taken out by constants, so this is a condition like any
+	/// other, exact for every x and y. The order of the algebra, x & y' = 0, is
+	/// a different one for m > 1.
+	std::optional<fid> numeric_below(tid x, tid y) {
+		const unsigned m = g.C.bits();
+		if (!m) return std::nullopt;
+		const tid more = g.conj(x, g.neg(y)), less = g.conj(y, g.neg(x));
+		std::vector<fid> all;
+		for (unsigned j = 0; j < m; ++j) {
+			std::vector<bool> here(m), above(m);
+			here[j] = true;
+			for (unsigned i = j + 1; i < m; ++i) above[i] = true;
+			const auto h = g.C.from_bits(here), a = g.C.from_bits(above);
+			if (!h || !a) return std::nullopt;
+			all.push_back(g.disj(g.eq0(g.conj(more, g.cst(*h))),
+				g.ne0(g.conj(less, g.cst(*a)))));
+		}
+		return g.conj(all);
+	}
+
 	/// Is t identically 0, for every value of its variables, applications
 	/// and leaves? `nullopt`: undecided (a constant the backend cannot judge,
 	/// or past the size cap).

@@ -28,6 +28,64 @@ add_repl_test(second_order-above
 add_repl_test(second_order-strictly_above
 	"valid all f:bf[1]<sbf> ex g f < g" ": F" NO_TRACE)
 
+# over bitvectors `<=` compares numbers, at every argument: 1 <= 2, although
+# 1 & 2' is not 0; the order of the algebra is written f & g' = 0
+add_repl_test(second_order-numbers_ordered
+	"sat ex f:bf[1]<bv[2]> ex g:bf[1]<bv[2]> (f = {1}:bv[2] && g = {2}:bv[2] && f <= g)"
+	": T" NO_TRACE)
+add_repl_test(second_order-numbers_not_in_the_algebra
+	"sat ex f:bf[1]<bv[2]> ex g:bf[1]<bv[2]> (f = {1}:bv[2] && g = {2}:bv[2] && f & g' = 0)"
+	": F" NO_TRACE)
+add_repl_test(second_order-numbers_strictly
+	"sat ex f:bf[1]<bv[2]> ex g:bf[1]<bv[2]> (f = {1}:bv[2] && g = {2}:bv[2] && f < g && !(g <= f))"
+	": T" NO_TRACE)
+add_repl_test(second_order-numbers_at_every_argument
+	"valid all f:bf[1]<bv[2]> all g:bf[1]<bv[2]> (f <= g <-> (all x f(x) <= g(x)))"
+	": T" NO_TRACE)
+# the arguments 0 and 1 are not enough: with f(0) = g(0) = 0 and the values 1
+# and 2 at the argument 1 = 11, f is 1 and g is 0 at the argument 01. In the
+# algebra they are enough
+add_repl_test(second_order-numbers_at_0_and_1
+	"valid all f:bf[1]<bv[2]> all g:bf[1]<bv[2]> ((f(0) <= g(0) && f(1) <= g(1)) -> f <= g)"
+	": F" NO_TRACE)
+add_repl_test(second_order-algebra_at_0_and_1
+	"valid all f:bf[1]<sbf> all g:bf[1]<sbf> ((f(0) <= g(0) && f(1) <= g(1)) -> f <= g)"
+	": T" NO_TRACE)
+# numbers are ordered totally, functions of them are not
+add_repl_test(second_order-numbers_not_total
+	"valid all f:bf[1]<bv[2]> all g:bf[1]<bv[2]> (f <= g || g <= f)"
+	": F" NO_TRACE)
+# `<` is meant at every argument as well: for f(x) = 0 and g(x) = x, f <= g holds
+# and f < g fails at x = 0. Above, 1 < 2 holds in the other reading too
+add_repl_test(second_order-numbers_below_somewhere_equal
+	"sat ex f:bf[1]<bv[2]> ex g:bf[1]<bv[2]> (f = 0 && g(0) = 0 && g(1) = 1 && f <= g)"
+	": T" NO_TRACE)
+add_repl_test(second_order-numbers_not_less_somewhere_equal
+	"sat ex f:bf[1]<bv[2]> ex g:bf[1]<bv[2]> (f = 0 && g(0) = 0 && g(1) = 1 && f < g)"
+	": F" NO_TRACE)
+add_repl_test(second_order-numbers_strict_everywhere
+	"sat ex f:bf[1]<bv[2]> ex g:bf[1]<bv[2]> ((all x (f(x) = 0 && g(x) = x)) && f < g)"
+	": F" NO_TRACE)
+add_repl_test(second_order-less_is_not_below_and_different
+	"valid all f:bf[1]<bv[2]> all g:bf[1]<bv[2]> (f <= g && f != g -> f < g)"
+	": F" NO_TRACE)
+add_repl_test(second_order-less_at_every_argument
+	"valid all f:bf[1]<sbf> all g:bf[1]<sbf> (f < g <-> (all x f(x) < g(x)))"
+	": T" NO_TRACE)
+add_repl_test(second_order-not_less_at_one_argument
+	"valid all f:bf[1]<bv[2]> all g:bf[1]<bv[2]> (!(f < g) <-> (ex x f(x) >= g(x)))"
+	": T" NO_TRACE)
+# a comparison that holds no function, beside one that does
+add_repl_test(second_order-numbers_monotone
+	"sat ex f:bf[1]<bv[2]> ((all x, y (x <= y -> f(x) <= f(y))) && f(0) = 0 && f(1) = 1)"
+	": T" NO_TRACE)
+add_repl_test(second_order-numbers_antitone
+	"sat ex f:bf[1]<bv[2]> ((all x, y (x <= y -> f(y) <= f(x))) && f(0) = 0 && f(1) = 1)"
+	": F" NO_TRACE)
+# arithmetic in the comparison: read by its coefficients
+add_repl_test(second_order-numbers_arithmetic
+	"sat ex f:bf[1]<bv[2]> (f(0) + {1}:bv[2] <= f(0))" ": T" NO_TRACE)
+
 # one function under a universal quantifier
 add_repl_test(second_order-complement
 	"sat ex f all x f(x):sbf = x'" ": T" NO_TRACE)
@@ -156,6 +214,18 @@ add_repl_test(second_order-solve_everywhere
 	"f := (x1[ &]*x2'|x2'[ &]*x1)" NO_TRACE)
 add_repl_test(second_order-solve_written_value
 	"solve ex f:bf[1]<sbf> f = {x1'}:sbf" "f := x1'" NO_TRACE)
+# the coefficients are put together into the function and not printed
+add_repl_test(second_order-solve_no_coefficients
+	"solve ex f:bf[1]<sbf> (f(0) = 1 && f(1) = 0)" "solution" FAIL_REGEX
+	"Error|y@" NO_TRACE)
+# a function under `all` beside the one asked for: the names made for the one
+# must not be those of the coefficients of the other
+add_repl_test(second_order-solve_function_of_functions
+	"solve ex f:bf[1]<bf[1]<sbf>> all g:bf[1]<sbf> f(g) = g'" "f := x1'"
+	NO_TRACE)
+add_repl_test(second_order-solve_beside_all_functions
+	"solve ex f:bf[1]<sbf> all g:bf[1]<sbf> ex x, y (g(x) = g(0) && f(y) = y' && f(0) = 1)"
+	"f := " NO_TRACE)
 add_repl_test(second_order-solve_none
 	"solve ex f:bf[1]<sbf> (f(0) = 1 && (all x f(x) = 0))" "no solution" NO_TRACE)
 
