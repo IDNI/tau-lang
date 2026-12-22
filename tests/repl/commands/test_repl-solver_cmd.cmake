@@ -1089,6 +1089,14 @@ add_repl_test(solver_cmd-defined_symbol-bv
 	"f(y) := y + {1}:bv[8]. solve x:bv[8] = f(y:bv[8]) && y = {3}:bv[8]."
 	"x := \\{ 4 \\}:bv\\[8\\]")
 
+# The sbf part of a maximum over sbf and qlt only gave up looking for its
+# greatest solution, as it does alone: no proof that there is none, so the
+# answer says that none was found, not that there is none.
+add_repl_test(solver_cmd-mixed_extreme_keeps_a_give_up
+	"solve --max (x:sbf < y:sbf && y < {a}:sbf && z:qlt = {0}:qlt)"
+	"no maximum solution was found" FLAGS --benchmarks=false NO_TRACE
+	FAIL_REGEX "there is no greatest" REQUIRES sbf qlt)
+
 # An equation in x and y without a zero (the product {a}{b}{c}{d} of its
 # coefficients is not 0): eliminating x leaves an equation in y without a
 # zero. Beside a disequality the system goes on to the LGRS of the
