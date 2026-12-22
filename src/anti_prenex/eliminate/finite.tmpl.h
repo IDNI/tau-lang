@@ -70,9 +70,13 @@ tref eliminate_finite_clause(const trefs& conjuncts, const block& X,
 	// type of the block has one owner, `METHOD`'s finite row.
 	const std::optional<size_t> owner = pack_owner_index<node>(
 		tau::get(X.front()).get_ba_type());
-	const freeze_result<node> fr = freeze_opaque_components<node>(conjuncts,
+	auto method = [&c](const trefs& A, const block& Xp) {
+		return eliminate_finite_clause<node>(A, Xp, c); };
+	const freeze_result<node> fr = freeze_opaque_components<node>(method,
+		conjuncts,
 		X, [owner](tref m) { return finite_opaque<node>(m, owner); });
-	if (fr.X.empty()) return fr.frozen;
+	// Its visible part unsatisfiable, the clause is.
+	if (fr.X.empty() || tau::get(fr.frozen).equals_F()) return fr.frozen;
 	// The slide folds every closed piece of a chain (§1), so a chain left
 	// holds an impure leaf or sits in an impure conjunct or a unit: it froze
 	// above, and the solver side never meets one.
@@ -104,6 +108,12 @@ tref eliminate_finite_clause(const trefs& conjuncts, const block& X,
 	const tref b = sp.rest.empty() ? _T<node>()
 		: eliminate_pure_finite_clause<node>(sp.rest, sp.rest_vars, c);
 	if (tau::get(b).equals_F()) return _F<node>();
+	// 4′. A variable of the solver's side that pure literals alone hold and
+	// do not compete for needs no solver (horn.h).
+	if (const std::optional<tref> h = eliminate_uncontested<node>(sp.hit,
+		sp.hit_vars, c))
+			return simplified_and_join<node>(trefs{ fr.frozen, indep,
+				b, *h });
 	// 5. §7 SOLVE_ARITHMETIC: `∃X_A.A` as one query, binder units entering
 	// it as written.
 	const tref a = sp.hit.empty() ? _T<node>()

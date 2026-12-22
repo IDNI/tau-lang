@@ -603,7 +603,7 @@ TEST_SUITE("rewrite_explicit_time") {
 	// it is no call. It was read as a formula of tau, and `h(0)` refused
 	// the rewrite as a definition call.
 	TEST_CASE("call-like text in a constant of another algebra is no call") {
-		for (const char* src : { "G o2[t] = { h(0) }:sbf && o3[t-1] = 0",
+		for (const char* src : { "G (o2[t] = { h(0) }:sbf && o3[t-1] = 0)",
 			"(G o3[t-1] = 0) && (G o2[t] = { h(0) }:sbf)" })
 		{
 			CAPTURE(src);

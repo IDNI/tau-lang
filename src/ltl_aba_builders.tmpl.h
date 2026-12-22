@@ -175,6 +175,47 @@ synthesize_ltl_aba(ltl_aba_solution<node> sol,
 	return r.with_value(std::move(sol));
 }
 
+// @p fm with each negated comparison that can read outside a finite trace
+// written as the negation of the atomic one (`a != b` as `!(a = b)`), true
+// where the atomic one is false for a missing value: every comparison that can
+// read there is then atomic.
+template <NodeType node>
+static tref atomic_comparisons_outside_trace(tref fm) {
+	using tau = tree<node>;
+	use_hooks_guard<node> hooks_off(false);
+	subtree_map<node, tref> m;
+	for (tref c : tau::get(fm).select_all([](tref n) {
+		return is_negated_comparison<node>(n)
+			&& reads_outside_trace<node>(n); }))
+	{
+		const auto& op = tau::get(c)[0];
+		tref a = op.first(), b = op.second();
+		// on a total order `<` is the atomic relation, so `<=` and `>=` are
+		// negations of it (is_negated_comparison)
+		tref atomic = nullptr;
+		switch (op.value.nt) {
+		case tau::bf_neq:   atomic = tau::build_bf_eq(a, b); break;
+		case tau::bf_nlt:   atomic = tau::build_bf_lt(a, b); break;
+		case tau::bf_ngt:   atomic = tau::build_bf_lt(b, a); break;
+		case tau::bf_nlteq: atomic = tau::build_bf_lteq(a, b); break;
+		case tau::bf_ngteq: atomic = tau::build_bf_lteq(b, a); break;
+		case tau::bf_lteq:  atomic = tau::build_bf_lt(b, a); break;
+		case tau::bf_gteq:  atomic = tau::build_bf_lt(a, b); break;
+		case tau::bf_interval: {
+			// a <= b <= c is !(b < a) && !(c < b)
+			tref mid = op.second(), hi = op.third();
+			m[c] = tau::build_wff_and(
+				tau::build_wff_neg(tau::build_bf_lt(mid, a)),
+				tau::build_wff_neg(tau::build_bf_lt(hi, mid)));
+			continue;
+		}
+		default: continue;
+		}
+		m[c] = tau::build_wff_neg(atomic);
+	}
+	return m.empty() ? fm : rewriter::replace<node>(fm, m);
+}
+
 template <NodeType node>
 static result<std::optional<ltl_aba_solution<node>>>
 solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out, bool* deferred)
@@ -186,6 +227,20 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out, bool* deferred)
 	// many values: such a quantifier is its expansion
 	// (eliminate_quantifiers_over_time), whoever calls.
 	TAU_TRY(fm, eliminate_quantifiers_over_time<node>(fm));
+
+	// A past tester reads its operands at the current step. Over infinite
+	// traces the clause is delayed (shift_forward_references); the direct
+	// fixpoint route decides it over finite ones.
+	if (ltl_finite_decision)
+		if (tref p = past_reads_ahead<node>(fm)) {
+			p = without_ltl_guards_for_message<node>(p);
+			use_hooks_guard<node> hooks_on(true);
+			return r.with_error(code::unsupported_operation,
+				"a forward reference [t+k] in a clause with since or "
+				"trigger is not supported over finite traces by the LTL "
+				"pipeline", {{label::value, truncate_for_message(
+					TAU_TO_STR(tau::reget(p)))}});
+		}
 
 	// Past operators (S, T) are handled at skeleton level via DFA temporal
 	// testers (ppLTLTT approach), not by AST-level compile-away.  The
@@ -213,44 +268,9 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out, bool* deferred)
 				ltl_alive_stream), type),
 			build_bf_t_type<node>(type))));
 	}
-	// A negated comparison that can read outside the trace is the negation
-	// of the atomic one (`a != b` is `!(a = b)`), true where the atomic one
-	// is false for a missing value. Written so, every comparison the
-	// skeleton and the latches read is atomic, and they read it strongly.
-	if (ltl_finite_decision) {
-		use_hooks_guard<node> hooks_off(false);
-		subtree_map<node, tref> m;
-		for (tref c : tau::get(fm).select_all([](tref n) {
-			return is_negated_comparison<node>(n)
-				&& reads_outside_trace<node>(n); }))
-		{
-			const auto& op = tau::get(c)[0];
-			tref a = op.first(), b = op.second();
-			// on a total order `<` is the atomic relation, so `<=` and
-			// `>=` are negations of it (is_negated_comparison)
-			tref atomic = nullptr;
-			switch (op.value.nt) {
-			case tau::bf_neq:   atomic = tau::build_bf_eq(a, b); break;
-			case tau::bf_nlt:   atomic = tau::build_bf_lt(a, b); break;
-			case tau::bf_ngt:   atomic = tau::build_bf_lt(b, a); break;
-			case tau::bf_nlteq: atomic = tau::build_bf_lteq(a, b); break;
-			case tau::bf_ngteq: atomic = tau::build_bf_lteq(b, a); break;
-			case tau::bf_lteq:  atomic = tau::build_bf_lt(b, a); break;
-			case tau::bf_gteq:  atomic = tau::build_bf_lt(a, b); break;
-			case tau::bf_interval: {
-				// a <= b <= c is !(b < a) && !(c < b)
-				tref mid = op.second(), hi = op.third();
-				m[c] = tau::build_wff_and(
-					tau::build_wff_neg(tau::build_bf_lt(mid, a)),
-					tau::build_wff_neg(tau::build_bf_lt(hi, mid)));
-				continue;
-			}
-			default: continue;
-			}
-			m[c] = tau::build_wff_neg(atomic);
-		}
-		if (!m.empty()) fm = rewriter::replace<node>(fm, m);
-	}
+	// every comparison the skeleton and the latches read is atomic, and they
+	// read it strongly
+	if (ltl_finite_decision) fm = atomic_comparisons_outside_trace<node>(fm);
 	TAU_TRY(fm, hold_fixed_steps_beside_relative<node>(fm));
 	TAU_TRY(fm, merge_complementary_atoms<node>(fm));
 	sol.atoms = extract_data_atoms<node>(fm);
@@ -868,11 +888,12 @@ static bool abstraction_is_exact(const ltl_aba_solution<node>& s, R& r) {
 // ── is_ltl_aba_realizable ─────────────────────────────────────────────────────
 
 // The formula is_ltl_aba_realizable decides in place of a formula, and the
-// carrier of the hidden 0/1 streams of that decision while this lives: a
-// formula whose only temporal operators are past ones held at every step,
-// then the past operators over future operands that an identity removes
-// rewritten away. Its uninterpreted constants stay in it, free symbols.
-// ltl_explain solves the same formula for its trace.
+// carrier of the hidden 0/1 streams of that decision while this lives: the
+// formula as written, read at step 0 (no implicit always: a formula whose
+// only temporal operators are past ones holds at its start, not at every
+// step), with the past operators over future operands that an identity
+// removes rewritten away. Its uninterpreted constants stay in it, free
+// symbols. ltl_explain solves the same formula for its trace.
 template <NodeType node>
 struct ltl_decided_formula {
 	tref fm;
@@ -880,20 +901,6 @@ struct ltl_decided_formula {
 	ltl_decided_formula(tref formula, int_t start_time)
 		: fm(formula), carrier(fm)
 	{
-		// The scope of a past-only formula is decided on the formula as
-		// written (ltl_to_safety_formula_full): a formula with a future
-		// operator holds at step 0, also when the rewrite below removes
-		// that operator and leaves a past-only remainder. A part of a split
-		// conjunction keeps the scope of the whole, which was decided
-		// before the split.
-		if (!ltl_compositional_part && has_past_operators<node>(fm)
-			&& !tree<node>::get(fm)
-				.find_top(is_future_temporal_quantifier<node>))
-		{
-			fm = always_of_bare_conjuncts<node>(fm);
-			LOG_DEBUG << "Past-only formula held at every step: "
-				<< LOG_FM(fm);
-		}
 		if (ltl_past_over_future_rewrite) {
 			tref exact = rewrite_past_over_future<node>(fm,
 				start_time == 0 || ltl_past_from_start_time);
@@ -906,16 +913,6 @@ struct ltl_decided_formula {
 	}
 };
 
-// How many stream positions @p fm reads: streams at steps.
-template <NodeType node>
-static size_t stream_positions(tref fm) {
-	using tau = tree<node>;
-	std::set<std::string> seen;
-	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
-		seen.insert(tau::get(v).to_str());
-	return seen.size();
-}
-
 // The conjunction of @p parts, which share no output, decided part by part:
 // each strategy reads the same inputs and writes its own outputs, so the
 // conjunction is realizable exactly when every part is. Undecided when a part
@@ -925,10 +922,7 @@ static result<bool> decide_ltl_aba_parts(const trefs& parts,
 	int_t start_time, bool output)
 {
 	result<bool> r;
-	struct part_scope {
-		~part_scope() { ltl_compositional_part = false; }
-	} restore;
-	ltl_compositional_part = true;
+	const ltl_part_scope part_scope;
 	LOG_DEBUG << "Conjunction split into " << parts.size()
 		<< " parts sharing no output, decided one by one: "
 		<< LOG_VAL(parts);
@@ -937,6 +931,14 @@ static result<bool> decide_ltl_aba_parts(const trefs& parts,
 	std::vector<report> undecided;
 	bool unrealizable = false;
 	for (tref part : parts) {
+		// a part may have a direct fixpoint reduction where the whole has none
+		TAU_TRY(const fixpoint_verdict fv,
+			fixpoint_route_realizable<node>(part, start_time));
+		if (fv != fixpoint_verdict::not_taken) {
+			unrealizable = fv == fixpoint_verdict::unrealizable;
+			if (unrealizable) break;
+			continue;
+		}
 		auto v = is_ltl_aba_realizable<node>(part, start_time, output);
 		if (!v.has_value()) {
 			undecided.push_back(std::move(v).report());
@@ -1008,8 +1010,7 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		&& realizability_has_game_operators<node>(fm))
 		if (trefs parts = ltl_output_groups<node>(fm); !parts.empty())
 	{
-		const bool parts_first = ltl_compositional_param
-			|| stream_positions<node>(fm) > ltl_split_verdict_above;
+		const bool parts_first = ltl_parts_first<node>(fm);
 		auto decide = [&](bool by_parts) -> result<bool> {
 			if (!by_parts)
 				return decide_ltl_aba_realizable<node>(fm, start_time,
@@ -1731,15 +1732,18 @@ static result<tref> game_constants_condition(tref fm, bool exact,
 			return r.with_value(condition);
 		}
 	}
-	// as is_ltl_aba_realizable reads it (ltl_decided_formula): a formula
-	// of past operators only holds at every step
-	if (has_past_operators<node>(fm)
-		&& !tau::get(fm).find_top(is_future_temporal_quantifier<node>))
-		fm = always_of_bare_conjuncts<node>(fm);
-	// the identities is_ltl_aba_realizable applies first
+	// the identities is_ltl_aba_realizable applies first (as it reads the
+	// formula, ltl_decided_formula: at step 0, no implicit always)
 	bool_carrier_scope<node> carrier(fm);
 	if (ltl_past_over_future_rewrite)
 		fm = rewrite_past_over_future<node>(fm, true);
+	// The game of the verdict, where the direct fixpoint route decides it:
+	// exact, and read without ltlsynt.
+	{
+		TAU_TRY(auto direct, fixpoint_route_constants<node>(
+			flatten_always_conjuncts<node>(fm), exact));
+		if (direct) return r.with_value(*direct);
+	}
 	// A past tester over a future operand that reads an input, given to
 	// the system, must predict the inputs: its game is won only for some
 	// of the values the exact game is won for, and its loss proves
@@ -1946,21 +1950,7 @@ static result<tref> game_constants_condition(tref fm, bool exact,
 			"from its class codes or rigid regions: " << LOG_FM(cond);
 		return r.with_value(cond);
 	}
-	// won over BDD codes that read no constant: the game is won for every
-	// value of the constants
-	const auto* st = dynamic_cast<formula_strategy<node>*>(won.get());
-	if (!st) return r.with_value(exact ? nullptr : tau::_T());
-	// won on regions that keep their quantifiers and give moves, which
-	// they do only over atoms that read no constant: won for every value
-	if (dynamic_cast<const closed_formula_strategy<node>*>(st))
-		return r.with_value(tau::_T());
-	if (!st->won_init) return r.with_value(nullptr);
-	data_quantifier<node> dq;
-	tref q = dq.before_start(st->won_init->get());
-	tref condition = q ? dq.eliminate(q) : nullptr;
-	r.append(std::move(dq.rep));
-	if (condition) LOG_DEBUG << "The values of the constants the game is "
-		"won for: " << LOG_FM(condition);
+	TAU_TRY(tref condition, won_game_condition<node>(won.get(), exact));
 	return r.with_value(condition);
 }
 
@@ -2573,15 +2563,14 @@ static result<tref> mealy_as_safety_formula(
 // past testers over future operands are the system's (@p predicts: they
 // read an input, so they must predict it, and a loss proves nothing: it
 // neither sets @p unrealizable nor shows a counter-strategy) or, under
-// ltl_past_testers_by_environment, hidden from it. @p future_as_written
-// tells whether the formula as given, before those identities, had a future
-// operator: its scope is decided on it (ltl_decided_formula).
+// ltl_past_testers_by_environment, hidden from it. The formula is played
+// from its start, as the decision reads it (ltl_decided_formula).
 template <NodeType node>
 static result<std::tuple<tref, std::optional<ltl_aba_solution<node>>,
                   std::vector<std::string>>>
 ltl_strategy_as_safety_formula(tref fm,
 	std::shared_ptr<data_game_strategy<node>>* data_strategy, bool synthesize,
-	bool* unrealizable, bool predicts, bool future_as_written)
+	bool* unrealizable, bool predicts)
 {
 	using tau = tree<node>;
 	using full_t = std::tuple<tref, std::optional<ltl_aba_solution<node>>,
@@ -2649,9 +2638,11 @@ ltl_strategy_as_safety_formula(tref fm,
 		{
 			LOG_DEBUG << "Pure past LTL: S/T compiled away into a "
 				"safety formula, no synthesis needed";
-			// The compiled formula carries the Boolean structure around
-			// each S. A tau spec must hold at every step, so the obligation
-			// is G(compiled).
+			// The compiled formula has no past operator and no game
+			// operator: a conjunct of it that is no always statement reads
+			// streams at fixed steps only (a time t outside every temporal
+			// operator is refused before), and says the same at every step,
+			// so the obligation is G(compiled).
 			//
 			// The wrap is distributed over top-level conjuncts and skips a
 			// conjunct that is already an `always`, so `(φ S ψ) && G(χ)` gives
@@ -2667,21 +2658,8 @@ ltl_strategy_as_safety_formula(tref fm,
 		}
 	}
 
-	// A pure-past spec rerouted here (no lookback of its own) is an
-	// invariant, as on the fast path: every step, not only step 0. A past
-	// operator over a future one, as in `H (F a)`, compiles to a tree
-	// without game operators but is not pure past: it is asked at its
-	// start, as the decision reads it (decide_ltl_aba_realizable). The
-	// scope is that of the formula as written, as in the decision
-	// (ltl_decided_formula): an identity that removes the only future
-	// operator, as `O (G χ)` = `G χ` does in `H ([t = 0] && (O (G χ) <->
-	// G χ))`, leaves a remainder that still holds at step 0 alone, and
-	// held at every step it would be unrealizable where the decision
-	// found it realizable.
-	if (!future_as_written
-		&& !realizability_has_game_operators<node>(std::get<0>(since_trigger))
-		&& !tau::get(fm).find_top(is_future_temporal_quantifier<node>))
-		fm = wrap_always(fm);
+	// A pure-past spec rerouted here is asked at its start, as the
+	// decision reads it (ltl_decided_formula): no implicit always.
 	// Without `data_strategy` no data game is played, and the abstraction
 	// makes its ltlsynt call at once.
 	ltl_abstraction<node> abstraction;
@@ -2922,7 +2900,7 @@ result<std::tuple<tref, std::optional<ltl_aba_solution<node>>,
                   std::vector<std::string>>>
 ltl_to_safety_formula_full(tref fm,
 	std::shared_ptr<data_game_strategy<node>>* data_strategy, bool synthesize,
-	bool* unrealizable)
+	bool* unrealizable, bool needs_machine)
 {
 	using tau = tree<node>;
 	using full_t = std::tuple<tref, std::optional<ltl_aba_solution<node>>,
@@ -2934,6 +2912,26 @@ ltl_to_safety_formula_full(tref fm,
 			"decides a specification over finite traces only; a run or "
 			"a program follows it over infinite traces, so it needs "
 			"ltl-semantics infinite");
+	// The direct fixpoint route reads the formula as its verdict does
+	// (decide_realizable), before anything below changes its shape. An
+	// invariant that needs no synthesis runs as its own safety formula.
+	if (data_strategy
+		&& (synthesize || realizability_has_game_operators<node>(fm)))
+	{
+		TAU_TRY(const fixpoint_verdict fv, fixpoint_route_strategy<node>(
+			inputs_before_start_as_outputs<node>(
+				flatten_always_conjuncts<node>(fm)),
+			*data_strategy, needs_machine));
+		if (unrealizable && fv == fixpoint_verdict::unrealizable)
+			*unrealizable = true;
+		if (fv != fixpoint_verdict::not_taken) {
+			LOG_DEBUG << "The direct fixpoint route "
+				<< (fv == fixpoint_verdict::realizable
+					? "gives the strategy to execute"
+					: "shows no strategy exists");
+			return r.with_value(full_t{});
+		}
+	}
 	// The run plays the formula the decision decides: a data quantifier
 	// over time of finitely many values is its expansion there too
 	// (is_ltl_aba_realizable).
@@ -2953,10 +2951,7 @@ ltl_to_safety_formula_full(tref fm,
 	// steps before, and a top-level one is asked where it starts
 	// (rewrite_past_over_future). A revision made later
 	// (ltl_played_from_later_step) gets only the every-step ones, as its
-	// decision does. Whether the formula holds at every step is read
-	// before them, on the formula as written (ltl_decided_formula).
-	const bool future_as_written = tau::get(fm).find_top(
-		is_future_temporal_quantifier<node>) != nullptr;
+	// decision does.
 	if (ltl_past_over_future_rewrite && tau::get(fm).find_top([](tref n) {
 		const auto& t = tau::get(n);
 		return (t.child_is(tau::wff_since) || t.child_is(tau::wff_trigger))
@@ -2973,9 +2968,9 @@ ltl_to_safety_formula_full(tref fm,
 	const bool predicts = !ltl_past_testers_by_environment
 		&& past_testers_predict_inputs<node>(fm);
 	if (!predicts) return ltl_strategy_as_safety_formula<node>(fm,
-		data_strategy, synthesize, unrealizable, false, future_as_written);
+		data_strategy, synthesize, unrealizable, false);
 	auto owned = ltl_strategy_as_safety_formula<node>(fm, data_strategy,
-		synthesize, unrealizable, true, future_as_written);
+		synthesize, unrealizable, true);
 	if (owned.has_value() && (std::get<0>(owned.value())
 		|| (data_strategy && *data_strategy))) return owned;
 	if (data_strategy) *data_strategy = nullptr;
@@ -2990,7 +2985,7 @@ ltl_to_safety_formula_full(tref fm,
 		~environment_scope() { ltl_past_testers_by_environment = false; }
 	} scope;
 	auto exact = r.merge_take(ltl_strategy_as_safety_formula<node>(fm,
-		data_strategy, synthesize, unrealizable, false, future_as_written));
+		data_strategy, synthesize, unrealizable, false));
 	// a loss or a failure of the system's testers proves nothing; after
 	// the exact game, which decides
 	append_rejected_candidate(r, "the testers as the system's, which must "

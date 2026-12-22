@@ -111,6 +111,13 @@ struct table_step_provider : step_provider<node> {
 	std::optional<size_t> strategy_state() const override;
 	/// @brief The from_start lookback, 0 otherwise.
 	int_t lookback() const override;
+	/// @brief A player of the same tables, at the same state.
+	std::shared_ptr<step_provider<node>> clone() const override {
+		return std::make_shared<table_step_provider>(*this);
+	}
+	/// @brief The function that puts the strategy back to the state it is
+	/// in, with the values before step 0 and those chosen so far.
+	std::function<void()> place() override;
 	/// @brief Return to the initial state and drop the values before step
 	/// 0, the values found so far and the fresh-element ledger.
 	void reset() override;
@@ -136,38 +143,42 @@ struct table_step_provider : step_provider<node> {
 	trefs live_probe_atoms() const;
 
 private:
-	// Held as htref, not tref: a provider can sit idle before its
-	// interpreter exists, and bintree<node>::gc() sweeps the whole shared
-	// tree store, so these must stay GC-rooted independently (tree<node>::geth).
-	codegen::strategy strat_;
-	std::vector<std::pair<std::string, htref>> input_atoms_;
-	std::vector<std::string> flag_outputs_;
-	// The type id of the flag outputs' carrier (bool_carrier_type when built).
-	size_t carrier_tid_ = 0;
-	std::vector<std::vector<std::vector<std::pair<std::string, htref>>>> edge_witnesses_;
-	std::vector<std::vector<std::vector<htref>>> edge_witness_templates_;
-	// Per (state, edge, template index): true when that template atom is a
-	// hoisted positional atom's step-counter relativization (see the
-	// constructor's doc comment).
-	std::vector<std::vector<std::vector<bool>>> edge_witness_template_is_counter_;
-	// Per (state, edge): true when every template atom is a bf_neq
-	// disequality over an atomless-typed BA -- eligible for the direct
-	// atomless decode instead of a full solve. Structural, so computed
-	// once at construction and reused every step.
-	std::vector<std::vector<bool>> edge_direct_decode_eligible_;
-	// Parallel to the guard's step-guard slots (see the constructor's doc
-	// comment): step_guard_ks_[j] is the k that slot's live truth value
-	// (time_point >= k) is computed against, every produce() call.
-	std::vector<int_t> step_guard_ks_;
+	// What is baked: the same for every step, so clones share it.
+	struct baked {
+		// Held as htref, not tref: a provider can sit idle before its
+		// interpreter exists, and bintree<node>::gc() sweeps the whole shared
+		// tree store, so these must stay GC-rooted independently (tree<node>::geth).
+		codegen::strategy strat_;
+		std::vector<std::pair<std::string, htref>> input_atoms_;
+		std::vector<std::string> flag_outputs_;
+		// The type id of the flag outputs' carrier (bool_carrier_type when built).
+		size_t carrier_tid_ = 0;
+		std::vector<std::vector<std::vector<std::pair<std::string, htref>>>> edge_witnesses_;
+		std::vector<std::vector<std::vector<htref>>> edge_witness_templates_;
+		// Per (state, edge, template index): true when that template atom is a
+		// hoisted positional atom's step-counter relativization (see the
+		// constructor's doc comment).
+		std::vector<std::vector<std::vector<bool>>> edge_witness_template_is_counter_;
+		// Per (state, edge): true when every template atom is a bf_neq
+		// disequality over an atomless-typed BA -- eligible for the direct
+		// atomless decode instead of a full solve. Structural, so computed
+		// once at construction and reused every step.
+		std::vector<std::vector<bool>> edge_direct_decode_eligible_;
+		// Parallel to the guard's step-guard slots (see the constructor's doc
+		// comment): step_guard_ks_[j] is the k that slot's live truth value
+		// (time_point >= k) is computed against, every produce() call.
+		std::vector<int_t> step_guard_ks_;
+		// Set in the from_start mode.
+		bool from_start_ = false;
+		std::vector<htref> history_;
+		int_t lookback_ = 0;
+	};
+	std::shared_ptr<const baked> baked_;
 	// Fresh-element ledger for this run, scoped to one table_step_provider
 	// execution -- not reset between produce() calls, so a committed
 	// witness from an earlier step keeps its ledger identity later.
 	fresh_element_ledger ledger_;
 	size_t state_;
-	// Set in the from_start mode.
-	bool from_start_ = false;
-	std::vector<htref> history_;
-	int_t lookback_ = 0;
 	// The values before step 0, solved from history_ at the first step,
 	// held as htrefs for the reason above.
 	std::vector<std::pair<htref, htref>> before_;

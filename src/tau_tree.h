@@ -50,6 +50,17 @@
 
 namespace idni::tau_lang {
 
+/// The data of a `bf_cast` node: what the cast does between a
+/// floating-point type and another type.
+enum cast_mark : size_t {
+	/// Keeps the bits: the cast of a lowered tree.
+	cast_lowered = 0,
+	/// Converts the number: a cast as it is written, `(T) x`.
+	cast_written = 1,
+	/// Keeps the bits: `bits(x)` and `frombits(b)`, as they are written.
+	cast_bits = 2
+};
+
 // -----------------------------------------------------------------------------
 // concepts
 
@@ -739,8 +750,12 @@ struct
 	// -----------------------------------------------------------------------
 	// Printing / debugging
 	// -----------------------------------------------------------------------
-	/** @brief Pretty-print this node to @p o. */
-	std::ostream& print(std::ostream& o) const;
+	/**
+	 * @brief Pretty-print this node to @p o. Text for the user shows the
+	 * operators pack_lower_readings rewrote as they are written
+	 * (pack_raise_readings), unless @p as_is.
+	 */
+	std::ostream& print(std::ostream& o, bool as_is = false) const;
 	/** @brief Print the subtree structure to @p o, indented by @p s. */
 	std::ostream& print_tree(std::ostream& o, size_t s = 0) const;
 	/** @brief Return a pretty-printed string for this node. */
@@ -1046,8 +1061,8 @@ struct
 		// references shifted into lookbacks). Read by the early-time
 		// analysis (early_time.h).
 		tref* as_written = nullptr;
-		// Warn about the bare conjuncts that scope_bare_clauses scopes in
-		// a specification the input states (warn_implicit_always_of_input).
+		// Warn about the bare conjuncts, read at step 0 only, of a
+		// specification the input states (warn_implicit_always_of_input).
 		bool warn_implicit_always = false;
 		// A decision or run checks the written input before any time shifts.
 		result<bool> (*check_spec_time)(tref) = nullptr;

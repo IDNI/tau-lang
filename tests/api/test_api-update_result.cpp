@@ -1,0 +1,277 @@
+// To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
+
+// What the api says became of an update (api::last_update): whether it was
+// applied, was implied already or was refused, and why; the same for a rule
+// on an input, for update() and for can_extend().
+
+#include "test_init.h"
+#include "test_tau_helpers.h"
+
+using tau_api = api<node_t>;
+
+#undef LOG_CHANNEL_NAME
+#define LOG_CHANNEL_NAME "testing"
+
+namespace {
+
+std::string text_of(const report& rep) {
+	std::ostringstream os;
+	os << rep;
+	return os.str();
+}
+
+// A run of a specification that takes a rule on i0 when the rule is not 0
+// and says so on o0, as a host that is governed by rules writes it.
+struct router {
+	interpreter<node_t> i;
+
+	static router make() {
+		tau_api::reset_definitions();
+		auto built = tau_api::get_interpreter("always ((!(i0[t] = 0)) "
+			"? (u[t] = i0[t] && o0[t] = 0) : o0[t] = 1).");
+		REQUIRE_MESSAGE(built.has_value(), text_of(built.report()));
+		return { std::move(built.value()) };
+	}
+	// The outcome of a step that reads @p rule on i0.
+	tau_api::step_outcome give(const std::string& rule) {
+		std::map<std::string, std::string> inputs{ { "i0", rule } };
+		// a rule in force can read streams of its own
+		for (const auto& stream : i.inputs)
+			inputs.emplace(get_var_name<node_t>(stream.first), "0");
+		auto r = tau_api::take_step(i, inputs);
+		REQUIRE_MESSAGE(r.has_value(), text_of(r.report()));
+		REQUIRE(r.value().missing.empty());
+		return r.value();
+	}
+	std::string output(const tau_api::step_outcome& done,
+		const std::string& name)
+	{
+		for (const auto& [at, value] : done.outputs)
+			if (at.name == name) return value.text;
+		return "no output";
+	}
+};
+
+update_result applied(size_t at) { return update_result::accepted(at, true); }
+update_result unchanged(size_t at) {
+	return update_result::accepted(at, false);
+}
+update_result refused(size_t at, update_refusal why) {
+	return update_result::refused(at, why);
+}
+
+std::string words(const update_result& u) {
+	return std::string(update_status_name(u.status)) + " "
+		+ (u.reason ? std::string(update_refusal_name(*u.reason)) : "-")
+		+ " " + std::to_string(u.revision_before)
+		+ " " + std::to_string(u.revision_after);
+}
+
+#define CHECK_UPDATE(got, expected) CHECK(words(got) == words(expected))
+
+} // namespace
+
+TEST_SUITE("the result of an update") {
+
+	TEST_CASE("a step that carries no rule") {
+		auto run = router::make();
+		auto done = run.give("F.");
+		CHECK_UPDATE(done.update, update_result::nothing(0));
+		CHECK(run.output(done, "o0") == "T");
+	}
+
+#ifdef TAU_PACK_HAS_BA_SBF
+	// The refused rules, each with the reason, and what they have in common:
+	// nothing changes, and the specification goes on as if none were given.
+	const std::vector<std::pair<std::string, update_refusal>> refusals = {
+		{ "always (o5[t]:sbf = 0 && o5[t]:sbf = 1)",
+			update_refusal::unsat },
+		{ "always (o5[t]:sbf = i7[t]:sbf && o5[t]:sbf != i7[t]:sbf)",
+			update_refusal::unsat },
+		{ "always i7[t]:sbf = 0", update_refusal::restricts_inputs },
+		{ "always (i7[t]:sbf = 0 && o5[t]:sbf = 1)",
+			update_refusal::restricts_inputs },
+		{ "always o5[t]:sbf = i7[t+1]:sbf",
+			update_refusal::unrealizable },
+	};
+
+	TEST_CASE("a rule is applied once, then it is implied") {
+		auto run = router::make();
+		const std::string rule = "always o5[t]:sbf = 1";
+		CHECK_UPDATE(run.give(rule + ".").update, applied(0));
+		CHECK(tau_api::spec_revision(run.i) == 1);
+		const std::string spec = tau_api::current_spec(run.i);
+		CHECK_UPDATE(run.give(rule + ".").update, unchanged(1));
+		CHECK(tau_api::spec_revision(run.i) == 1);
+		CHECK(tau_api::current_spec(run.i) == spec);
+		auto after = run.give("F.");
+		CHECK_UPDATE(after.update, update_result::nothing(1));
+		CHECK(run.output(after, "o5") == "1");
+		CHECK_UPDATE(run.give("always o5[t]:sbf = 0.").update, applied(1));
+		CHECK(tau_api::spec_revision(run.i) == 2);
+	}
+
+	// A rule that asks something only of some inputs can be kept by every
+	// program, though no program can force its negation: it is applied, as
+	// the same rule written with ?: is.
+	TEST_CASE("a guarded rule on an input is applied") {
+		for (const char* rule : {
+			"always (i7[t]:sbf = 1 -> o5[t]:sbf = 1).",
+			"always (i7[t]:sbf = 1 ? o5[t]:sbf = 1 : o5[t]:sbf = 0)." })
+		{
+			CAPTURE(rule);
+			auto run = router::make();
+			CHECK_UPDATE(run.give(rule).update, applied(0));
+			auto done = tau_api::take_step(run.i,
+				{ { "i0", "F." }, { "i7", "1" } });
+			REQUIRE_MESSAGE(done.has_value(), text_of(done.report()));
+			CHECK(run.output(done.value(), "o5") == "1");
+		}
+	}
+
+	TEST_CASE("a refused rule on an input names its reason") {
+		auto run = router::make();
+		CHECK_UPDATE(run.give("always o5[t]:sbf = 1.").update, applied(0));
+		const std::string spec = tau_api::current_spec(run.i);
+		for (const auto& [rule, why] : refusals) {
+			CAPTURE(rule);
+			auto done = run.give(rule + ".");
+			CHECK_UPDATE(done.update, refused(1, why));
+			CHECK(run.output(done, "o0") == "T");
+			CHECK(run.output(done, "o5") == "1");
+			CHECK(tau_api::spec_revision(run.i) == 1);
+			CHECK(tau_api::current_spec(run.i) == spec);
+		}
+		// the run goes on, and takes the next rule
+		CHECK_UPDATE(run.give("always o5[t]:sbf = 0.").update, applied(1));
+	}
+
+	// i7 is new to the run, so i7[t-1] reads no step at the rule's first
+	// step: the rule depends on it there and is refused, and the starred
+	// read makes the comparison true.
+	TEST_CASE("a rule with a weak read of a new stream is applied") {
+		auto run = router::make();
+		CHECK_UPDATE(run.give("always o5[t]:sbf = i7[t-1]:sbf.").update,
+			refused(0, update_refusal::history));
+		CHECK_UPDATE(run.give("always o5[t]:sbf = i7[t-1*]:sbf.").update,
+			applied(0));
+		auto first = tau_api::take_step(run.i,
+			{ { "i0", "F." }, { "i7", "1" } });
+		REQUIRE_MESSAGE(first.has_value(), text_of(first.report()));
+		auto second = tau_api::take_step(run.i,
+			{ { "i0", "F." }, { "i7", "0" } });
+		REQUIRE_MESSAGE(second.has_value(), text_of(second.report()));
+		CHECK(run.output(second.value(), "o5") == "1");
+	}
+
+	// A step takes a rule that reads t outside every temporal operator to
+	// u, and the update is then refused.
+	TEST_CASE("a rule with a free time is refused as open") {
+		auto run = router::make();
+		CHECK_UPDATE(run.give("o5[t]:sbf = 1.").update,
+			refused(0, update_refusal::open_time));
+		CHECK(tau_api::spec_revision(run.i) == 0);
+	}
+
+	TEST_CASE("update and can_extend give the same result as a step") {
+		auto run = router::make();
+		run.give("F.");
+		auto both = [&](const std::string& rule,
+			const update_result& expected)
+		{
+			CAPTURE(rule);
+			const size_t revision = tau_api::spec_revision(run.i);
+			auto asked = tau_api::can_extend(run.i, rule);
+			CHECK_UPDATE(tau_api::last_update(run.i), expected);
+			CHECK(tau_api::spec_revision(run.i) == revision);
+			auto done = tau_api::update(run.i, rule);
+			CHECK_UPDATE(tau_api::last_update(run.i), expected);
+			CHECK(tau_api::spec_revision(run.i)
+				== expected.revision_after);
+			CHECK(asked.has_value() == done.has_value());
+			if (asked.has_value() && done.has_value())
+				CHECK(asked.value() == done.value());
+		};
+		both("always o5[t]:sbf = 1", applied(0));
+		// with the '.' of a specification, as a stream takes it
+		both("always o5[t]:sbf = 1.", unchanged(1));
+		for (const auto& [rule, why] : refusals)
+			both(rule, refused(1, why));
+		both("o5[t]:sbf = 1", refused(1, update_refusal::open_time));
+		both("always o5[t]:sbf = x",
+			refused(1, update_refusal::free_variable));
+		both("always o5[t]:tau = 1", refused(1, update_refusal::type));
+		both("this is no formula ((", refused(1, update_refusal::parse));
+		both("always o5[t]:sbf = 0", applied(1));
+	}
+
+	// The type error is the step's own: the step is not taken.
+	TEST_CASE("a rule that types a stream of the run otherwise fails its "
+		"step")
+	{
+		auto run = router::make();
+		CHECK_UPDATE(run.give("always o5[t]:sbf = 1.").update, applied(0));
+		const auto at = run.i.time_point;
+		auto r = tau_api::take_step(run.i,
+			{ { "i0", "always o5[t]:tau = 1." } });
+		CHECK(!r.has_value());
+		CHECK(report_has_code(r.report(), code::type_error));
+		CHECK_UPDATE(tau_api::last_update(run.i),
+			refused(1, update_refusal::type));
+		CHECK(run.i.time_point == at);
+		CHECK_UPDATE(run.give("F.").update, update_result::nothing(1));
+	}
+
+	// The specification itself can turn down a rule that could be kept.
+	TEST_CASE("a rule the specification does not take") {
+		tau_api::reset_definitions();
+		auto i = tau_api::get_interpreter("always (i1[t]:sbf = 0 "
+			"? u[t] = 0 : u[t] = i0[t]).");
+		REQUIRE_MESSAGE(i.has_value(), text_of(i.report()));
+		const std::string rule = "always o5[t]:sbf = 1.";
+		auto shut = tau_api::take_step(i.value(),
+			{ { "i0", rule }, { "i1", "0" } });
+		REQUIRE_MESSAGE(shut.has_value(), text_of(shut.report()));
+		CHECK_UPDATE(shut.value().update,
+			refused(0, update_refusal::not_taken));
+		auto open = tau_api::take_step(i.value(),
+			{ { "i0", rule }, { "i1", "1" } });
+		REQUIRE_MESSAGE(open.has_value(), text_of(open.report()));
+		CHECK_UPDATE(open.value().update, applied(0));
+	}
+
+	TEST_CASE("take_step names the inputs that were not given and changes "
+		"nothing")
+	{
+		tau_api::reset_definitions();
+		auto i = tau_api::get_interpreter(
+			"always o1[t]:sbf = i1[t]:sbf & i2[t]:sbf.");
+		REQUIRE_MESSAGE(i.has_value(), text_of(i.report()));
+		auto r = tau_api::take_step(i.value(), { { "i1", "1" } });
+		REQUIRE_MESSAGE(r.has_value(), text_of(r.report()));
+		CHECK(r.value().missing
+			== std::vector<stream_at>{ { "i2", 0 } });
+		CHECK(r.value().outputs.empty());
+		CHECK(i.value().time_point == 0);
+		r = tau_api::take_step(i.value(),
+			{ { "i1", "1" }, { "i2", "1" } });
+		REQUIRE_MESSAGE(r.has_value(), text_of(r.report()));
+		CHECK(r.value().missing.empty());
+		REQUIRE(r.value().outputs.contains({ "o1", 0 }));
+		CHECK(r.value().outputs[{ "o1", 0 }].text == "1");
+		CHECK(r.value().outputs[{ "o1", 0 }].type == "sbf");
+		CHECK(i.value().time_point == 1);
+	}
+
+	TEST_CASE("a refused update leaves no stream type behind") {
+		auto run = router::make();
+		auto r = tau_api::update(run.i,
+			"always (o6[t]:sbf = 0 && o6[t]:sbf = 1)");
+		REQUIRE(r.has_value());
+		CHECK(!r.value());
+		auto later = tau_api::get_interpreter(
+			"always o6[t]:tau = o6[t]:tau.");
+		CHECK_MESSAGE(later.has_value(), text_of(later.report()));
+	}
+#endif // TAU_PACK_HAS_BA_SBF
+}

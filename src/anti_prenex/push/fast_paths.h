@@ -30,6 +30,7 @@
 #include "../foundations/dag.h"
 #include "../foundations/terms.h"
 #include "../normalisers/joins.h"
+#include "../shared/cofactors.h"
 #include "../eliminate/eliminate_block.h"
 
 namespace idni::tau_lang::anti_prenexing {
@@ -120,6 +121,25 @@ tref distribute_to_atoms(tref phi, const block& X, ctx<node>& c,
  */
 template <NodeType node>
 std::vector<trefs> squeeze_positives(tref phi);
+
+/**
+ * @brief §6 `PROJECT_POSITIVES(φ, X, ctx)`: 2b's disjuncts, `E₁ … E_k` with
+ * `∃X.φ ≡ ∃X.E₁ ∨ … ∨ ∃X.E_k`, without the cross product of φ's conjuncts.
+ *
+ * The conjuncts are squeezed one after another, in EXPAND's order, into a
+ * LIVE SET of partial unions. A block variable that no conjunct to come
+ * holds is quantified at once, `∀_x (h ∪ g) = ∀_x h ∪ g`; then partial unions
+ * that became equal are one, one with no zero is dropped, and one that
+ * another lies below is dropped, since `h ≤ g` makes `g = 0` imply `h = 0`
+ * through every later union and quantification. On a chain of conjuncts the
+ * set stays as small as the choices its open variables tell apart, where the
+ * product multiplies all of them.
+ *
+ * In keep mode, and over a type that is no Boolean algebra, no variable is
+ * quantified here: the disjuncts are `SQUEEZE_POSITIVES(φ)`'s, deduplicated.
+ */
+template <NodeType node>
+std::vector<trefs> project_positives(tref phi, const block& X, ctx<node>& c);
 
 } // namespace idni::tau_lang::anti_prenexing
 

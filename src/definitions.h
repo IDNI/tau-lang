@@ -12,7 +12,9 @@
 #ifndef DEFINITIONS_H
 #define DEFINITIONS_H
 
+#include <optional>
 #include <unordered_map>
+#include <vector>
 
 #include "io_context.h"
 
@@ -398,6 +400,44 @@ private:
 
 	io_context<node> ctx; // input and output definitions
 	subtree_map<node, size_t> global_scope;
+};
+
+/**
+ * @brief Leaves the session as it was: the definitions, the stream
+ * declarations and the stream types that exist when the scope starts are the
+ * ones that exist when it ends, also on unwinding.
+ *
+ * Reading a specification records its streams and their types in the
+ * session, where they type every later one. A call that only answers a
+ * question (sat, realizable, unsat_core) must not leave them there, and
+ * neither must a build that fails: a later specification is free to use the
+ * same names with other types. A build that succeeds calls keep().
+ *
+ * The type scope of the saved state is keyed by raw trefs, which a sweep of
+ * the tree store during the call cannot see (definitions::collect_live_refs
+ * walks the current one only), so this scope pins them.
+ */
+template <NodeType node>
+class definitions_scope {
+public:
+	definitions_scope()
+		: defs(definitions<node>::instance()), saved(defs.save())
+	{
+		pinned.reserve(saved->global_scope.size());
+		for (const auto& [v, _] : saved->global_scope)
+			pinned.push_back(tree<node>::geth(v));
+	}
+	~definitions_scope() { if (saved) defs.restore(std::move(*saved)); }
+	definitions_scope(const definitions_scope&) = delete;
+	definitions_scope& operator=(const definitions_scope&) = delete;
+
+	/// What the call recorded stays in the session.
+	void keep() { saved.reset(); }
+
+private:
+	definitions<node>& defs;
+	std::optional<typename definitions<node>::snapshot> saved;
+	std::vector<htref> pinned;
 };
 
 }

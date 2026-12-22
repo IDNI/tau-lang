@@ -94,6 +94,7 @@ inline uint64_t ltl_verdict_budget_fingerprint(uint64_t seed = 0) {
 	mix(std::hash<std::string>{}(ltl_simplification_param));
 	mix(std::hash<std::string>{}(ltl_propositions_param));
 	mix(std::hash<std::string>{}(ltl_safety_route_param));
+	mix(ltl_fixpoint_route_param ? 1 : 0);
 	mix(ltl_minimize_strategy_param ? 1 : 0);
 	mix(ltl_verify_strategy_param ? 1 : 0);
 	mix(ltl_strategy_max_states());
@@ -387,6 +388,81 @@ bool atom_has_any_input(tref atom);
 template <NodeType node>
 bool has_program_set_stream(tref fm);
 
+/// The answer of the direct fixpoint route (fixpoint_route.h): not taken,
+/// or the verdict.
+enum class fixpoint_verdict { not_taken, realizable, unrealizable };
+
+// A strategy of the data game (ltl_aba_data_game.tmpl.h).
+template <NodeType node>
+struct data_game_strategy;
+
+/**
+ * @brief Whether a run or a program of @p fm plays the game of the direct
+ * fixpoint route (fixpoint_route.h), and so takes @p fm as written, before
+ * normalization changes its shape: the route has a game for @p fm, and an
+ * operator of @p fm needs one (realizability_has_game_operators; an
+ * invariant runs on the safety pipeline). Parts that a run plays each for
+ * itself (ltl_parts_first) need a game each.
+ * @tparam node Tree node type.
+ * @param fm The formula, its definitions applied.
+ * @return `true` iff the game of the route plays @p fm.
+ */
+template <NodeType node>
+bool fixpoint_route_plays(tref fm);
+
+/**
+ * @brief The realizability of @p fm by the direct fixpoint route
+ * (fixpoint_route.h), or `not_taken` when the route does not answer: the
+ * reduction refuses @p fm, @p fm asked from a later step than 0 reads a step
+ * before that one, one of its streams is neither an input nor an output, the
+ * data game fails or leaves the game undecided, or an output of ltlsynt is
+ * asked for (ltlsynt_outputs_asked). The LTL(ABA) pipeline then decides; the
+ * report of a game that failed is kept as a rejected candidate. Where the pipeline
+ * decides the parts of @p fm first (ltl_parts_first), each part has a game of
+ * its own, and the route answers only when it has one for every part.
+ * @tparam node Tree node type.
+ * @param fm The formula, as written.
+ * @param start_time The step the formula is asked from. Its time constraints
+ * and fixed steps count from step 0 all the same.
+ * @param warm_up Steps after @p start_time from which the always statements
+ * among the top-level conjuncts are asked, when they read less far back.
+ * @return The verdict, or `not_taken`.
+ */
+template <NodeType node>
+result<fixpoint_verdict> fixpoint_route_realizable(tref fm,
+	int_t start_time, int_t warm_up = 0);
+
+/**
+ * @brief The strategy of the game of the direct fixpoint route for @p fm
+ * asked from step 0, for a run or a program. A game won with no strategy to
+ * play is `not_taken`, as one the route does not decide is.
+ * @tparam node Tree node type.
+ * @param fm The formula, as written.
+ * @param strategy Receives the strategy exactly when the verdict is
+ * `realizable`, and nullptr otherwise.
+ * @param needs_machine Take only a strategy with a machine
+ * (data_game_strategy::view), as the table of a program does.
+ * @return The verdict, or `not_taken`.
+ */
+template <NodeType node>
+result<fixpoint_verdict> fixpoint_route_strategy(tref fm,
+	std::shared_ptr<data_game_strategy<node>>& strategy,
+	bool needs_machine = false);
+
+/**
+ * @brief The values of the uninterpreted constants of @p fm for which the
+ * system wins the game of the direct fixpoint route for @p fm asked from
+ * step 0, `F` when it wins for none.
+ * @tparam node Tree node type.
+ * @param fm The formula, as written.
+ * @param exact Give only a condition that is exactly that set of values;
+ * otherwise a condition that keeps a quantifier is left to the LTL(ABA)
+ * pipeline.
+ * @return The condition, or nullopt when the route does not give one.
+ */
+template <NodeType node>
+result<std::optional<tref>> fixpoint_route_constants(tref fm, bool exact);
+
 /**
  * @brief The values of the uninterpreted constants of @p fm for which the
  * system wins the game of @p fm: a formula over the constants alone.
@@ -540,6 +616,25 @@ tref root_past_over_future_at_always_start(tref fm);
 template <NodeType node>
 trefs ltl_output_groups(tref fm);
 
+/**
+ * @brief The parts of ltl_output_groups as a run plays them, each by a
+ * strategy of its own: a part without a game operator or without an output
+ * joins the first of the others.
+ * @tparam node Tree node type.
+ * @param fm Formula to split.
+ * @return The parts, or none when fewer than two are played.
+ */
+template <NodeType node>
+trefs ltl_played_parts(tref fm);
+
+/**
+ * @brief Whether the parts of @p fm that share no output go before the whole
+ * formula: with ltl-compositional, or when it reads more than
+ * ltl_split_verdict_above stream positions (streams at steps).
+ */
+template <NodeType node>
+bool ltl_parts_first(tref fm);
+
 // Strategy-automaton solution returned by `solve_ltl_aba` and (via
 // `ltl_to_safety_formula_full`) cached on the interpreter for runtime
 // introspection of the Mealy strategy.
@@ -549,10 +644,6 @@ trefs ltl_output_groups(tref fm);
 // `std::optional<ltl_aba_solution<node>>` in the signatures below — the type
 // only needs to be complete at instantiation sites (interpreter.tmpl.h,
 // cpp_codegen.tmpl.h), which include the tmpl chain that defines it.
-
-// A strategy of the data game (ltl_aba_data_game.tmpl.h).
-template <NodeType node>
-struct data_game_strategy;
 
 // Defined in satisfiability.tmpl.h, which includes this header before it.
 template <NodeType node>
@@ -695,7 +786,9 @@ static result<tref> encode_mealy_warmup(const ltl_aba_solution<node>& sol,
  * S(-1) = false inside the skeleton instead.
  * @tparam node Tree node type.
  * With @p data_strategy, a formula the data game decides gets that game's
- * strategy there instead, and the first element is nullptr.
+ * strategy there instead, and the first element is nullptr. The game is the
+ * one built from the formula where the direct fixpoint route has one
+ * (fixpoint_route_strategy), which needs no ltlsynt.
  * @param fm Normalised LTL formula.
  * @param data_strategy Optional sink for the strategy of the data game.
  * @param synthesize Synthesize a strategy also for a formula without future
@@ -706,6 +799,8 @@ static result<tref> encode_mealy_warmup(const ltl_aba_solution<node>& sol,
  * reads an input, only the game with the testers hidden from the system
  * sets it: the system's own testers must predict the input, so their loss
  * proves nothing (is_ltl_aba_realizable decides the same way).
+ * @param needs_machine The caller plays a machine only: a strategy of the
+ * direct fixpoint route without one is not taken.
  * @return {safety formula or nullptr, optional solution, unanchored
  * auxiliary output names}; an error when the strategy cannot be
  * synthesised or encoded as a safety formula and the data game gives none.
@@ -715,7 +810,8 @@ result<std::tuple<tref, std::optional<ltl_aba_solution<node>>,
                   std::vector<std::string>>>
 ltl_to_safety_formula_full(tref fm,
 	std::shared_ptr<data_game_strategy<node>>* data_strategy = nullptr,
-	bool synthesize = false, bool* unrealizable = nullptr);
+	bool synthesize = false, bool* unrealizable = nullptr,
+	bool needs_machine = false);
 
 } // namespace idni::tau_lang
 

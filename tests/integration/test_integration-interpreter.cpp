@@ -335,17 +335,21 @@ TEST_SUITE("Execution") {
 		CHECK( maybe_i.value().run_input_texts_size() == 3 );
 	}
 
+	// The update holds from step 2, its step 0, where o1[0] = 1 starts the
+	// sequence; [t > 0] keeps the recurrence from reading the step before.
 	TEST_CASE("u[t] = i1[t]: dec_seq") {
 		auto spec = spec_or_fail("always (u[t] = i1[t]).");
 		strings i1_values = {
-			"F", "always (o1[t] = o1[t-1]&i2[t] && o1[0] = 1)", "F", "F", "F", "F"
+			"F", "always (([t > 0] -> o1[t] = o1[t-1]&i2[t]) && o1[0] = 1)",
+			"F", "F", "F", "F"
 		};
 		strings i2_values = {
 			"<:x> = 0", "<:y> = 0", "<:z> = 0"
 		};
 		strings u_expected = {
 			"F",
-			"always (o1[t]:tau = o1[t-1]:tau i2[t]:tau && o1[0]:tau = 1)",
+			"always (([t > 0] -> o1[t]:tau = o1[t-1]:tau i2[t]:tau) "
+			"&& o1[0]:tau = 1)",
 			"F", "F", "F", "F"
 		};
 		std::vector<strings> o1_expected = {
@@ -677,10 +681,9 @@ TEST_SUITE("Execution") {
 		strings i1_values = {
 			"F", "always o1[t] = 1", "F", "F"
 		};
-		// The lookback delays outputs by one step, so the update fed
-		// at step 2 lands at print index 2 and o1 flips one step
-		// later; after the flip the surviving S-disjunct
-		// (o1[t] = o1[t-1]) holds it at T.
+		// The spec starts at its lookback and reads i1 from step 1 on,
+		// so the update is written at step 2 and holds from step 3, where
+		// the running o1[t] = o1[t-1] gives way: o1[2] is F.
 		strings u_expected = {
 			"F", "F", "always o1[t]:tau = 1", "F"
 		};

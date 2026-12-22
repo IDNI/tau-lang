@@ -79,13 +79,13 @@ TEST_SUITE("adt grammar") {
 		io_context<node_t> ctx;
 		CHECK(tau::get(std::string(
 			"i1:bool := in file(\"a.in\"). i2:bool := in file(\"b.in\"). "
-			"always o1[t] = i1[t] && o2[t] = i2[t]."),
+			"always (o1[t] = i1[t] && o2[t] = i2[t])."),
 			{ .context = &ctx }).value_or(nullptr) != nullptr);
 		CHECK(ctx.inputs.size() == 2);
 	}
 	TEST_CASE("two file streams on separate lines parse fine") {
 		CHECK(tau::get(std::string(
 			"i1:bool := in file(\"a.in\").\ni2:bool := in file(\"b.in\").\n"
-			"always o1[t] = i1[t] && o2[t] = i2[t].")).value_or(nullptr) != nullptr);
+			"always (o1[t] = i1[t] && o2[t] = i2[t]).")).value_or(nullptr) != nullptr);
 	}
 }

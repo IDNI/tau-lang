@@ -169,6 +169,40 @@ revision_reads_history(once_reads_fixed_step_left_memory
 	"Updated specification[^\n]*\n.*o2\\[4\\] := 1[\r\n]"
 	"no update was performed|UNKNOWN|o2\\[[0-3]\\] :=")
 
+# The same operators in an update that reads ahead, written at step 1 and holding
+# from step 2: `o2[t+1] = 1` exactly when i2 was 1 at a step up to t. i2[0] = 1,
+# so o2 is 1 at steps 3 and 4.
+revision_reads_history(read_ahead_once_reads_step_before
+	"${_u} && ${_o1}" 5
+	"F.\\n1\\nG((o2[t+1]:bv[1] = 1) <-> O(i2[t]:bv[1] = 1)).\\n0\\nF.\\n0\\nF.\\n0\\nF.\\n0\\n"
+	"o2\\[3\\] := 1\n.*o2\\[4\\] := 1"
+	"o2\\[[34]\\] := 0|no update was performed")
+# i2[0] = 0, so i2 was not 1 at every step.
+revision_reads_history(read_ahead_historically_reads_step_before
+	"${_u} && ${_o1}" 5
+	"F.\\n0\\nG((o2[t+1]:bv[1] = 1) <-> H(i2[t]:bv[1] = 1)).\\n1\\nF.\\n1\\nF.\\n1\\nF.\\n1\\n"
+	"o2\\[3\\] := 0\n.*o2\\[4\\] := 0"
+	"o2\\[[34]\\] := 1|no update was performed")
+# i2 is 1 at every step. Written at step 0 and at step 2, the update reads no
+# step before 0: the shifted `i2[t-1] != 1` is true at step 0, and is no witness.
+revision_reads_history(read_ahead_once_reads_no_step_before_0
+	"${_u} && ${_o1}" 4
+	"G((o2[t+1]:bv[1] = 1) <-> O(i2[t]:bv[1] != 1)).\\n1\\nF.\\n1\\nF.\\n1\\nF.\\n1\\n"
+	"o2\\[2\\] := 0\n.*o2\\[3\\] := 0"
+	"o2\\[[23]\\] := 1|no update was performed")
+revision_reads_history(read_ahead_once_reads_no_step_before_0_later
+	"${_u} && ${_o1}" 6
+	"F.\\n1\\nF.\\n1\\nG((o2[t+1]:bv[1] = 1) <-> O(i2[t]:bv[1] != 1)).\\n1\\nF.\\n1\\nF.\\n1\\nF.\\n1\\n"
+	"o2\\[4\\] := 0\n.*o2\\[5\\] := 0"
+	"o2\\[[45]\\] := 1|no update was performed")
+# The left side of a since: i3 is 0 at step 1, after the i2[0] = 1, so only the
+# i2[2] = 1 counts, for t = 2, and i3[3] = 0 ends it.
+revision_reads_history(read_ahead_since_reads_steps_before
+	"${_u} && ${_o1} && ${_o4}" 5
+	"F.\\n1\\n1\\nG((o2[t+1]:bv[1] = 1) <-> ((i3[t]:bv[1] = 1) S (i2[t]:bv[1] = 1))).\\n0\\n0\\nF.\\n1\\n0\\nF.\\n0\\n0\\nF.\\n0\\n0\\n"
+	"o2\\[3\\] := 1\n.*o2\\[4\\] := 0"
+	"no update was performed")
+
 # Control: a specification run from step 0 reads no step before it.
 add_multiline_repl_test(revision_reads_history-anchored_run_unchanged
 	"o2\\[0\\] := 0\n.*o2\\[1\\] := 1\n.*o2\\[2\\] := 1"

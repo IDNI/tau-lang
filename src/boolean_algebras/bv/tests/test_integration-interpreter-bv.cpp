@@ -38,7 +38,7 @@ strings run_forking_spec(bool on) {
 		" && ((o1[t]:bv[8] + { 2 }:bv[8] > { 4 }:bv[8])"
 		"   ? (o3[t]:bv[8] = { 1 }:bv[8]) : (o3[t]:bv[8] = { 0 }:bv[8]))).");
 	io_context<node_t> ctx;
-	// a bare 1 in an input is all ones; the number one is braced
+	// the number one, braced (a bare 1 in an input is the number one too)
 	strings i1_values = { "{1}", "5", "2", "7" };
 	ctx.add_input("i1", bv_type_id<node_t>(8),
 		std::make_shared<vector_input_stream>(i1_values));
@@ -63,7 +63,7 @@ TEST_SUITE("step definitional propagation (bv)") {
 		auto on = run_forking_spec(true);
 		CHECK(off == on);
 		// o2, then o3; the number one of bv[8] prints braced, as a bare 1
-		// is all ones
+		// in a formula is all ones
 		CHECK(on == strings{ "42", "42", "42", "42",
 			"0", "{ 1 }", "{ 1 }", "0" });
 	}
@@ -166,8 +166,6 @@ TEST_SUITE("with inputs and outputs (bv)") {
 		strings i1_values = {
 			"F", "always (o7[t]:bv[8] = i9[t]:bv[8] * i9[t]:bv[8])", "F"
 		};
-		// a bare 1 given to a bv[8] input is all ones (255), so the values
-		// start at 5
 		strings i2_values = { "5", "6", "7" };
 		io_context<node_t> ctx;
 		ctx.add_input("i8", tau_type_id<node_t>(),
@@ -324,9 +322,7 @@ TEST_SUITE("with inputs and outputs (bv)") {
 	// rebuilt each remapped stream through rebuild(), and a file stream's
 	// rebuild() opens its file again: the input from its first row, the
 	// output emptied. After the update at step 1 the run read rows 2 and
-	// 3 again, and the output file held 2, 3 instead of 2, 3, 4, 5. A bare
-	// 1 in a row of a bv[8] input is all ones (255), so the rows start at
-	// 2.
+	// 3 again, and the output file held 2, 3 instead of 2, 3, 4, 5.
 	TEST_CASE("pwr: an update keeps the position of remapped file streams") {
 		definitions<node_t>::instance().clear();
 		namespace fs = std::filesystem;

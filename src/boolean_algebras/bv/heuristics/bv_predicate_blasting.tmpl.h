@@ -970,6 +970,11 @@ static result<std::pair<tref /* predicate */, tref /* transformed */>> atomic_bl
 		return r.with_value(ret_t{ nullptr, nullptr });
 	}
 
+	// A floating-point operation has no predicate over masks here: the bits
+	// and the solver read its circuit (floating_point/float_core.h).
+	if (tau::get(term).find_top(is<node, tau::bf_float_op>))
+		return r.with_value(ret_t{ nullptr, nullptr });
+
 	auto type_id = tau::get(term).get_ba_type();
 
 	// Traversal control only, set directly from each step's own outcome

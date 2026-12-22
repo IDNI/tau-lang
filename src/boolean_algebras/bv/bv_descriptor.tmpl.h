@@ -6,7 +6,11 @@
  *
  * bv is the only parameterized BA: `bv[8]` and `bv[16]` are distinct types of
  * one family, so the type-system members carry a bitwidth instead of being the
- * stubs every other descriptor uses.
+ * stubs every other descriptor uses. It answers to two families over the same
+ * bits: `bv[n]`, read as unsigned numbers, and `int[n]`, read in two's
+ * complement. The engines read `bv[n]` alone: the operators of `int[n]` whose
+ * meaning depends on the sign are built with those of `bv[n]`
+ * (heuristics/bv_lowering.h).
  */
 
 #ifndef __IDNI__TAU__BOOLEAN_ALGEBRAS__BV__BV_DESCRIPTOR_TMPL_H__
@@ -45,6 +49,40 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 
 	/// The family name of the type, matched by `bv` and every `bv[n]`.
 	static constexpr const char* type_name = "bv";
+	/// The other families over the same bits: `int[n]`, two's complement,
+	/// and `float[e,p]`, IEEE 754, with the short names of its formats.
+	static constexpr std::array<std::string_view, 6> other_type_names{
+		"int", "float", "f16", "f32", "f64", "f128" };
+	/// The family name @p type_tree is written with: `bv`, `int`, or for a
+	/// floating-point type its whole name, since its width does not give
+	/// its format.
+	static std::string family_name(tref type_tree) {
+		if (const auto f = float_format<node_t>(type_tree))
+			return float_core::type_name(*f);
+		return is_int_type_family<node_t>(type_tree) ? "int" : "bv";
+	}
+	/// The type tree of `family[bitwidth]`, @p family a name of
+	/// family_name.
+	static tref family_type_tree(const std::string& family,
+		unsigned short bitwidth)
+	{
+		if (const auto f = float_core::read_type_name(family))
+			return float_type<node_t>(*f);
+		return family == "int" ? int_type<node_t>(bitwidth)
+			: bv_type<node_t>(bitwidth);
+	}
+	/// The type of width @p bitwidth in the family of @p ba_type.
+	static size_t type_id_like(size_t ba_type, unsigned short bitwidth) {
+		return bv_type_id_like<node_t>(ba_type, bitwidth);
+	}
+	/// The type id of `int[bitwidth]`.
+	static size_t signed_type_id(unsigned short bitwidth) {
+		return int_type_id<node_t>(bitwidth);
+	}
+	/// The type id of `bv[bitwidth]`.
+	static size_t unsigned_type_id(unsigned short bitwidth) {
+		return bv_type_id<node_t>(bitwidth);
+	}
 	/// Priority for the pack's default type (lower wins).
 	static constexpr int default_type_priority = 50;
 
@@ -68,15 +106,87 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	}
 
 	/**
-	 * @brief Write a value of a stream so that an input reads it back: in
-	 * decimal, but the number one of a width above 1 braced, `{ 1 }`, since
-	 * a bare `1` reads as all ones (parse_value).
+	 * @brief Write a value of a stream so that an input reads it back as
+	 * itself: in decimal, but the number one of a width above 1 braced,
+	 * `{ 1 }`, which is the number one in a formula too, where a bare `1`
+	 * is all ones. An input reads a bare `1` as the number one as well.
 	 */
 	static std::ostream& print_value(std::ostream& os, const bv& x) {
 		if (x.isBitVectorValue() && x.getSort().getBitVectorSize() > 1
 			&& x.getBitVectorValue(10) == "1")
 				return os << "{ 1 }";
 		return print_constant(os, x);
+	}
+
+	/// Render @p x as a number of the type @p ba_type: a signed decimal at
+	/// `int[n]`, the shortest decimal of its value at `float[e,p]`, unsigned
+	/// at `bv[n]`.
+	static std::ostream& print_typed_constant(std::ostream& os, const bv& x,
+		size_t ba_type)
+	{
+		const auto f = float_format<node_t>(ba_type);
+		if (!f && !is_int_type_family<node_t>(ba_type))
+			return print_constant(os, x);
+		const bv v = x.isBitVectorValue() ? x : normalize_bv(x);
+		if (f) return v.isBitVectorValue() ? os << float_text(v, *f)
+			: print_constant(os, x);
+		return v.isBitVectorValue() ? os << signed_decimal(v)
+			: print_constant(os, x);
+	}
+
+	/// The message that refuses a bare `1` at `int[n]`, where all ones is
+	/// the number -1, and at `float[e,p]`, where it is a NaN; empty at
+	/// `bv[n]`.
+	static std::string bare_one_refusal(size_t ba_type) {
+		const bool is_float = is_float_type_family<node_t>(ba_type);
+		if (!is_float && !is_int_type_family<node_t>(ba_type)) return {};
+		std::string name = ba_types<node_t>::name_or_invalid(ba_type);
+		if (!name.empty() && name.front() == ':') name.erase(0, 1);
+		if (is_float) return "a bare 1 at " + name + " would be all ones, "
+			"which is no number (NaN): write {1.0} for the number one, 0' "
+			"for all ones";
+		return "a bare 1 at " + name + " would be all ones, the number -1: "
+			"write {1} for the number one, {-1} or 0' for all ones";
+	}
+
+	/// The bottom and the top of `bv[n]` are the least and the greatest
+	/// value; those of `int[n]` are 0 and -1, those of `float[e,p]` +0 and
+	/// a NaN.
+	static bool ends_order(size_t ba_type) {
+		return !is_int_type_family<node_t>(ba_type)
+			&& !is_float_type_family<node_t>(ba_type);
+	}
+	/// Whether arithmetic over @p ba_type gives a value of @p ba_type under
+	/// `overflow off` too: a floating-point result is rounded to its type.
+	static bool keeps_type(size_t ba_type) {
+		return is_float_type_family<node_t>(ba_type);
+	}
+
+	/// Whether the number of @p t, of a type `float[e,p]`, has a value in the
+	/// integer type @p target: it is finite and, without its fraction, in the
+	/// range. nullptr for any other cast.
+	static tref cast_guard(tref t, size_t target) {
+		return float_cast_guard<node_t>(t, target);
+	}
+
+	/// The operators of `int[n]` and `float[e,p]` in @p fm written with those
+	/// of `bv[n]`.
+	static result<tref> lower_readings(tref fm) {
+		return lower_bv_readings<node_t>(fm);
+	}
+	/// @p fm over `bv[n]` alone, for an engine (bv_carrier_view).
+	static tref carrier_view(tref fm, subtree_map<node_t, tref>& written) {
+		return bv_carrier_view<node_t>(fm, written);
+	}
+	/// The answer @p fm of the engine in the variables asked about.
+	static tref written_view(tref fm,
+		const subtree_map<node_t, tref>& written)
+	{
+		return bv_written_view<node_t>(fm, written);
+	}
+	/// @p fm as it is written: the inverse of lower_readings, for printing.
+	static tref raise_readings(tref fm) {
+		return raise_bv_readings<node_t>(fm);
 	}
 
 	/**
@@ -107,6 +217,8 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	 */
 	static std::optional<unsigned short> type_param(tref type_tree) {
 		if (!matches_type(type_tree)) return std::nullopt;
+		if (const auto f = float_format<node_t>(type_tree))
+			return static_cast<unsigned short>(f->width());
 		using tt = tau::traverser;
 		auto subtype = tt(type_tree) | tau::type | tau::subtype | tt::ref;
 		if (!subtype) return std::nullopt;
@@ -170,6 +282,9 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 		// and a width past the maximum before any capability sees the type.
 		DBG(assert(width.has_value());)
 		if (!width.has_value()) return {};
+		if (is_int_type_family<node_t>(type_tree)) return "-1";
+		if (is_float_type_family<node_t>(type_tree))
+			return "#b" + std::string(width.value(), '1');
 		return make_bitvector_top_elem(width.value()).getBitVectorValue(10);
 	}
 
@@ -203,13 +318,6 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	parse(const std::string& src, tref type_tree)
 	{
 		return parse_bv<PackBAs...>(src, type_tree);
-	}
-
-	/// A bare stream value: a bare `1` is all ones, as in a formula.
-	static result<typename node_t::constant_with_type>
-	parse_value(const std::string& src, tref type_tree)
-	{
-		return parse_bv_value<PackBAs...>(src, type_tree);
 	}
 
 	// Optional capabilities: bv brings its own decision procedure, so generic
@@ -350,8 +458,13 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	 * bare null tree.
 	 */
 	static result<tref> preprocess(tref n) {
-		return preprocessing && bv_blasting
-			? bv_predicate_blasting<node_t>(n) : result<tref>{n};
+		if (!preprocessing || !bv_blasting) return result<tref>{n};
+		// its predicates are over bv[n]
+		result<tref> r;
+		subtree_map<node_t, tref> written;
+		TAU_TRY(tref blasted, bv_predicate_blasting<node_t>(
+			bv_carrier_view<node_t>(n, written)));
+		return r.with_value(bv_written_view<node_t>(blasted, written));
 	}
 
 	/**
@@ -486,6 +599,14 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	 */
 	static bool literal_incomplete(const std::string& src) {
 		if (split_bv_literal(src)) return false;
+		// a signed decimal of int[n], or its sign alone
+		if (const auto at = src.find_first_not_of(bv_literal_space);
+			at != std::string::npos && src[at] == '-')
+		{
+			const std::string rest = src.substr(at + 1);
+			return rest.find_first_not_of(bv_literal_space)
+				== std::string::npos;
+		}
 		auto result = bitvector_parser::instance()
 			.parse(src.c_str(), src.size());
 		return !result.found && result.parse_error.at_eof();

@@ -770,6 +770,24 @@ TEST_SUITE("shift_forward_references") {
 		CHECK( lookback(fm, "o2") == 1 );
 		CHECK( lookback(fm, "o3") == 0 );
 	}
+
+	TEST_CASE("shift_forward_references: a since that reads only ahead leaves no time outside it") {
+		// it starts one step later, and what tells so is inside it
+		for (const char* text : { "O (o1[t+1] = 1).",
+			"H (o1[t+1] = 1).", "!(O (o1[t+1] = 1)).",
+			"(o2[t+1] = 1) S (o1[t+1] = 1).",
+			"(O (o1[t+1] = 1)) && (G (o2[t] = 1)).",
+			"(O (o1[t+1] = 1)) || (G (o2[t] = 1))." })
+		{
+			CAPTURE( text );
+			tref fm = shifted(text);
+			CHECK( terms_typed(fm) );
+			CHECK( lookback(fm, "o1") == 1 );
+			CHECK( !tau::get(fm).find_top_until(
+				is_child<node_t, tau::io_var>,
+				is_temporal_quantifier<node_t>) );
+		}
+	}
 }
 
 TEST_SUITE("semantic-error predicates") {

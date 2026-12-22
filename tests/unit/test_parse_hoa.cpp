@@ -26,6 +26,11 @@
 
 using namespace idni::tau_lang;
 
+// These cases are about the LTL pipeline. The environment can run them on the
+// direct fixpoint route instead.
+[[maybe_unused]] static const int pipeline_by_default =
+	setenv("TAU_LTL_FIXPOINT_ROUTE", "off", 0);
+
 static const char* good_hoa =
 	"HOA: v1\n"
 	"States: 2\n"

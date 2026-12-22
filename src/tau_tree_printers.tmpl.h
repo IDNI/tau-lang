@@ -6,6 +6,7 @@
 #include "tau_tree.h"
 #include "utils.h"
 #include "natural_bits.h"
+#include "floating_point/float_calls.h" // the formats and the operations
 #include "second_order/so_link.h"
 #include "ltl_aba_limits.h" // tau_body_definition_names
 
@@ -34,6 +35,21 @@ std::ostream& operator<<(std::ostream& os, const std::variant<BAs...>& v) {
 			ba_descriptor<BA, node<BAs...>>::print_constant(os, a);
 		else os << a;
 	}, v);
+	return os;
+}
+
+/**
+ * @internal
+ * Prints the constant @p v of the type @p ba_type: as a number of that type
+ * when its owner tells its types apart (ba_has_print_typed_constant).
+ * @endinternal
+ */
+template <typename... BAs>
+requires BAsPack<BAs...>
+std::ostream& print_typed_constant(std::ostream& os,
+	const std::variant<BAs...>& v, size_t ba_type)
+{
+	if (!pack_print_typed_constant<node<BAs...>>(os, v, ba_type)) os << v;
 	return os;
 }
 
@@ -79,6 +95,8 @@ std::ostream& operator<<(std::ostream& os, const node<BAs...>& n) {
 			|| nt == tau::bf_shl
 			|| nt == tau::bf_min
 			|| nt == tau::bf_max
+			|| nt == tau::bf_float_op
+			|| nt == tau::bf_float_test
 			|| nt == tau::bf_f
 			|| nt == tau::bf_t
 			// added for debugging purposes in overloading
@@ -239,7 +257,13 @@ result<bool> serialize_constant(std::stringstream& ss, tref constant,
 		// written so that an input reads it back as the same value: a BA
 		// whose bare literals mean something else (bv's `1`) says how
 		const auto c = value | tt::ba_constant;
-		std::visit([&ss, &c](const auto& a) {
+		// (a number of a type read otherwise than its BA's first type, as
+		// int[n], is written as one: a bare `1` is the number one there)
+		std::ostringstream typed, plain;
+		plain << c;
+		if (pack_print_typed_constant<node>(typed, c, type)
+			&& typed.str() != plain.str()) ss << typed.str();
+		else std::visit([&ss, &c](const auto& a) {
 			using BA = std::decay_t<decltype(a)>;
 			if constexpr (ba_has_print_value<node, BA>)
 				ba_descriptor<BA, node>::print_value(ss, a);
@@ -592,7 +616,9 @@ struct print_read_back_types_scope {
 
 /** @internal @copydoc tree::print @endinternal */
 template <NodeType node>
-std::ostream& tree<node>::print(std::ostream& os) const {
+std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
+	if (!as_is && (pretty_printer_read_back_types || pretty_printer_all_types))
+		return get(pack_raise_readings<node>(this->get())).print(os, true);
 
 // TODO review indenting and syntax highlighting
 
@@ -700,14 +726,57 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			ty = n.first_tree().get_ba_type();
 		return ty;
 	};
+	// How a cast from or to a floating-point type is written. In a typed tree
+	// it keeps the bits, and `(T) x` would read back as the conversion of the
+	// number, so it is written with bits(x) and frombits(b); over the call of
+	// an operation of its own type it is not written at all.
+	enum class float_cast { no, hidden, bits, frombits, rebits };
+	auto float_cast_of = [&bf_type](const tau& c) {
+		if (!c.is(bf_cast) || c.value.data == cast_written
+			|| !c.has_child())
+			return float_cast::no;
+		// the family and, of `float[e,p]`, the format
+		using reading = std::pair<std::string, float_core::format>;
+		auto read = [](size_t type) -> reading {
+			tref tree_of = type ? ba_types<node>::type_tree_or_null(type)
+				: nullptr;
+			if (!tree_of) return { {}, { 0, 0 } };
+			const auto& ty = get(tree_of)[0];
+			reading of{ ty.get_string(), { 0, 0 } };
+			if (of.first == "float" && ty.children_size() == 2)
+				of.second = { static_cast<size_t>(ty[0][0].get_num()),
+					static_cast<size_t>(ty[1][0].get_num()) };
+			return of;
+		};
+		const reading to = read(c.get_ba_type());
+		const bool to_float = to.first == "float";
+		if (c.value.data == cast_bits)
+			return to_float ? float_cast::frombits : float_cast::bits;
+		reading from;
+		const auto& operand = c.first_tree();
+		if (operand.has_child() && operand[0].is(bf_float_op)) {
+			const auto k = float_core::call::unpack(operand[0].value.data);
+			using float_core::operation;
+			from = k.op == operation::to_unsigned
+				? reading{ "bv", { 0, 0 } } : k.op == operation::to_signed
+				? reading{ "int", { 0, 0 } } : reading{ "float",
+					k.op == operation::convert ? k.to : k.of };
+			if (from == to) return float_cast::hidden;
+		} else from = read(bf_type(c.first()));
+		const bool from_float = from.first == "float";
+		return from_float && to_float ? float_cast::rebits
+			: from_float ? float_cast::bits
+			: to_float ? float_cast::frombits : float_cast::no;
+	};
 	auto is_exact_cast = [](const tau& c) {
 		return c.is(bf_cast) && c.value.ext != 0;
 	};
 	auto is_exact_op = [](const tau& c) {
 		if (c.value.ext == 0) return false;
 		switch (c.get_type()) {
-			case bf_add: case bf_mul: case bf_min: case bf_max:
-			case bf_shl: case bf_shr: case bf_div: case bf_mod:
+			case bf_add: case bf_sub: case bf_mul: case bf_min:
+			case bf_max: case bf_shl: case bf_shr: case bf_div:
+			case bf_mod:
 				return true;
 			default: return false;
 		}
@@ -726,21 +795,44 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		return ch;
 	};
 	// the decimal digits of the constant @p c as it prints (its source or
-	// its value), empty when it is written otherwise (`#b...`): a width
-	// is only given to a number written in decimal
+	// its value), with the sign of a negative one, empty when it is written
+	// otherwise (`#b...`): a width is only given to a number written in
+	// decimal
 	auto decimal_text = [](const tau& c) -> std::string {
 		std::string s;
 		if (tref src = tt(c.get()) | source | tt::ref; src)
 			s = get(src).get_string();
 		else if (c.data() != 0) {
 			std::stringstream ss;
-			ss << c.get_ba_constant();
+			print_typed_constant(ss, c.get_ba_constant(),
+				c.get_ba_type());
 			s = ss.str();
 		}
 		while (!s.empty() && s.front() == ' ') s.erase(0, 1);
 		while (!s.empty() && s.back() == ' ') s.pop_back();
-		for (char ch : s) if (ch < '0' || ch > '9') return {};
-		return s;
+		for (size_t i = s.starts_with("-") ? 1 : 0; i < s.size(); ++i)
+			if (s[i] < '0' || s[i] > '9') return {};
+		return s == "-" ? std::string() : s;
+	};
+	// whether the values of the type @p ty are read as signed numbers (a
+	// type whose bottom and top are not the ends of its order)
+	auto is_signed = [](size_t ty) {
+		return ty && !is_untyped<node>(ty) && !pack_ends_order<node>(ty);
+	};
+	// The least width a type like @p ty needs to hold the number written
+	// @p s: a signed type takes one bit for the sign, but for -2^k, whose
+	// magnitude alone has k + 1 bits.
+	auto width_needed = [&](const std::string& s, size_t ty)
+		-> std::optional<size_t>
+	{
+		const bool negative = s.starts_with("-");
+		const auto bits = natural_bits::of_numeral(
+			negative ? s.substr(1) : s);
+		if (!bits) return std::nullopt;
+		if (!is_signed(ty)) return negative ? std::nullopt
+			: std::optional<size_t>(bits->size());
+		return bits->size() + (negative
+			&& std::count(bits->begin(), bits->end(), '1') == 1 ? 0 : 1);
 	};
 	// The constant held by the term @p b printed at the width @p target,
 	// narrower than its type, when its value fits: that type. A constant
@@ -757,8 +849,8 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		const auto w = type_width(ty);
 		const std::string s = decimal_text(c);
 		if (!w || target >= *w || s.empty()) return 0;
-		const auto bits = natural_bits::of_numeral(s);
-		if (!bits || bits->size() > target) return 0;
+		const auto needed = width_needed(s, ty);
+		if (!needed || *needed > target) return 0;
 		const auto id = pack_type_with_width<node>(ty,
 			static_cast<unsigned short>(target));
 		return id ? *id : 0;
@@ -778,42 +870,72 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		if (!k || *k > 0xffff) return std::nullopt;
 		return k;
 	};
-	// The width of the text of the term @p b printed where any width will
-	// do (an operand of an operator of the rule, the operand of a cast), as
-	// the rule of `overflow off` reads it; nullopt when not known (a 0 or 1
-	// prints its type or not by its place). Computed by free_width below.
-	std::unordered_map<tref, std::optional<size_t>> free_widths;
-	auto known_free_width = [&](tref b) -> std::optional<size_t> {
-		auto it = free_widths.find(b);
-		return it == free_widths.end() ? std::nullopt : it->second;
+	// The type of the text of the term @p b printed where any type that
+	// holds its value will do (an operand of an operator of the rule, the
+	// operand of a cast), as the rule of `overflow off` reads it; nullopt
+	// when not known (a 0 or 1 prints its type or not by its place).
+	// Computed by free_type below.
+	std::unordered_map<tref, std::optional<size_t>> free_types;
+	auto known_free_type = [&](tref b) -> std::optional<size_t> {
+		auto it = free_types.find(b);
+		return it == free_types.end() ? std::nullopt : it->second;
 	};
-	// How the exact operator @p c of width @p w prints its operands: the
-	// width the rule gives it from them (nullopt: not known), and the type
-	// each constant operand prints at (0: its own). A constant operand
-	// prints at the width that gives the operator its own width when its
-	// value fits there: `{ 200 }:bv[8]+y:bv[8]`, `x:bv[4]*{ 3 }:bv[4]`.
+	// whether every number of the type @p from is one of the type @p to
+	auto holds_all = [&](size_t from, size_t to) {
+		const auto f = type_width(from), t = type_width(to);
+		if (from == to) return true;
+		if (!f || !t) return false;
+		if (is_signed(from) == is_signed(to)) return *f <= *t;
+		return is_signed(to) && *f < *t;
+	};
+	// How the exact operator @p c of type @p ty prints its operands: whether
+	// their types are known, the type the rule gives it from them (0: none
+	// that @p ty is like), and the type each constant operand prints at (0:
+	// its own). A constant operand prints at the width that gives the
+	// operator its own width when its value fits there:
+	// `{ 200 }:bv[8]+y:bv[8]`, `x:bv[4]*{ 3 }:bv[4]`.
 	struct op_plan {
-		std::optional<size_t> width;
+		bool known = false;
+		size_t type = 0;
 		size_t narrowed[2] = { 0, 0 };
 	};
-	auto plan_op = [&](const tau& c, size_t w) {
+	auto plan_op = [&](const tau& c, size_t ty) {
 		op_plan pl;
 		const trefs ch = c.get_children();
-		if (ch.size() != 2) return pl;
-		const auto a = known_free_width(ch[0]);
-		std::optional<size_t> wa = a;
+		const auto own = type_width(ty);
+		if (ch.size() != 2 || !own) return pl;
+		const size_t w = *own;
+		// the type of width n of the family of ty, when signed is its
+		// reading
+		auto like = [&](size_t n, bool sgn) -> size_t {
+			if (sgn != is_signed(ty) || n > 0xffff) return 0;
+			return pack_type_with_width<node>(ty,
+				static_cast<unsigned short>(n)).value_or(0);
+		};
+		std::optional<size_t> ta = known_free_type(ch[0]);
 		if (c.is(bf_shl) || c.is(bf_shr)) {
 			const auto k = amount_of(ch[1]);
 			if (!k) return pl;
 			if (c.is(bf_shl) && w > *k) {
 				pl.narrowed[0] = narrowed_const(ch[0], w - *k);
-				if (pl.narrowed[0]) wa = w - *k;
+				if (pl.narrowed[0]) ta = pl.narrowed[0];
 			}
-			if (wa) pl.width = c.is(bf_shl) ? *wa + *k : *wa;
+			const auto wa = ta ? type_width(*ta) : std::nullopt;
+			if (wa) pl.known = true, pl.type = like(
+				c.is(bf_shl) ? *wa + *k : *wa, is_signed(*ta));
 			return pl;
 		}
-		std::optional<size_t> wb = known_free_width(ch[1]);
-		if (c.is(bf_add) && w > 1) {
+		std::optional<size_t> tb = known_free_type(ch[1]);
+		// the width the operand of type @p t is computed at in this
+		// operator: one bit more for an unsigned one in a signed operator
+		auto width_in = [&](const std::optional<size_t>& t)
+			-> std::optional<size_t>
+		{
+			const auto n = t ? type_width(*t) : std::nullopt;
+			if (!n) return std::nullopt;
+			return *n + (is_signed(ty) && !is_signed(*t) ? 1 : 0);
+		};
+		if ((c.is(bf_add) || c.is(bf_sub)) && w > 1) {
 			pl.narrowed[0] = narrowed_const(ch[0], w - 1);
 			pl.narrowed[1] = narrowed_const(ch[1], w - 1);
 		} else if (c.is(bf_mul)) {
@@ -821,53 +943,68 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			auto is_const = [](tref x) {
 				return get(x).child_is(ba_constant);
 			};
+			const auto wa = width_in(ta), wb = width_in(tb);
 			if (is_const(ch[0]) && !is_const(ch[1]) && wb && w > *wb)
 				pl.narrowed[0] = narrowed_const(ch[0], w - *wb);
 			if (is_const(ch[1]) && !is_const(ch[0]) && wa && w > *wa)
 				pl.narrowed[1] = narrowed_const(ch[1], w - *wa);
 		}
-		if (pl.narrowed[0]) wa = type_width(pl.narrowed[0]);
-		if (pl.narrowed[1]) wb = type_width(pl.narrowed[1]);
-		if (!wa || !wb) return pl;
+		if (pl.narrowed[0]) ta = pl.narrowed[0];
+		if (pl.narrowed[1]) tb = pl.narrowed[1];
+		const auto na = ta ? type_width(*ta) : std::nullopt;
+		const auto nb = tb ? type_width(*tb) : std::nullopt;
+		if (!na || !nb) return pl;
+		pl.known = true;
+		const bool sa = is_signed(*ta), sb = is_signed(*tb);
+		// an order needs both sides of one family
+		if ((c.is(bf_min) || c.is(bf_max)) && sa != sb) return pl;
+		const bool sgn = sa || sb || c.is(bf_sub);
+		const size_t wa = *na + (sa != sb && !sa ? 1 : 0);
+		const size_t wb = *nb + (sa != sb && !sb ? 1 : 0);
 		switch (c.get_type()) {
-			case bf_add: pl.width = std::max(*wa, *wb) + 1; break;
-			case bf_mul: pl.width = *wa + *wb; break;
-			case bf_div: pl.width = *wa; break;
-			case bf_mod: pl.width = *wb; break;
-			default:     pl.width = std::max(*wa, *wb); // min, max
+			case bf_add: case bf_sub:
+				pl.type = like(std::max(wa, wb) + 1, sgn); break;
+			case bf_mul: pl.type = like(wa + wb, sgn); break;
+			// the least number divided by -1 takes one bit more
+			case bf_div: pl.type = like(wa + (sgn ? 1 : 0), sgn); break;
+			case bf_mod: pl.type = like(wb, sgn); break;
+			default:     pl.type = like(std::max(wa, wb), sgn); // min, max
 		}
 		return pl;
 	};
-	// the free width of @p b, its operands' computed already
-	auto free_width_of = [&](tref b) -> std::optional<size_t> {
+	// the free type of @p b, its operands' computed already
+	auto free_type_of = [&](tref b) -> std::optional<size_t> {
 		const auto& n = get(b);
-		const auto w = type_width(bf_type(b));
-		if (!n.has_child()) return w;
+		const size_t ty = bf_type(b);
+		if (!type_width(ty)) return std::nullopt;
+		if (!n.has_child()) return ty;
 		const auto& c = n.first_tree();
-		if (c.is(bf_f) || c.is(bf_t)) return std::nullopt;
+		// all ones of a signed type prints as the number -1 of its type
+		if (c.is(bf_f) || (c.is(bf_t) && !is_signed(ty)))
+			return std::nullopt;
 		if (is_exact_cast(c)) {
 			// left out when its operand fits
 			const tref o = cast_operand(c);
-			const auto sw = o ? known_free_width(o) : std::nullopt;
-			return sw && w && *sw <= *w ? sw : w;
+			const auto st = o ? known_free_type(o) : std::nullopt;
+			return st && holds_all(*st, ty) ? *st : ty;
 		}
-		if (is_exact_op(c) && w) {
+		if (is_exact_op(c)) {
 			// as written when that does not wrap, else under a cast
-			const auto r = plan_op(c, *w).width;
-			return r && *r <= *w ? r : w;
+			const size_t r = plan_op(c, ty).type;
+			return r && holds_all(r, ty) ? r : ty;
 		}
-		return w;
+		return ty;
 	};
 	// Computed with a stack of its own: a term is as deep as the input
 	// writes it.
-	auto free_width = [&](tref root) -> std::optional<size_t> {
+	auto free_type = [&](tref root) -> std::optional<size_t> {
 		std::vector<std::pair<tref, bool>> st{ { root, false } };
 		while (!st.empty()) {
 			const auto [b, ready] = st.back();
-			if (free_widths.contains(b)) { st.pop_back(); continue; }
+			if (free_types.contains(b)) { st.pop_back(); continue; }
 			if (ready) {
 				st.pop_back();
-				free_widths.emplace(b, free_width_of(b));
+				free_types.emplace(b, free_type_of(b));
 				continue;
 			}
 			st.back().second = true;
@@ -879,9 +1016,9 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				if (tref o = cast_operand(c)) deps.push_back(o);
 			} else if (is_exact_op(c)) deps = op_operands(c);
 			for (tref d : deps)
-				if (!free_widths.contains(d)) st.push_back({ d, false });
+				if (!free_types.contains(d)) st.push_back({ d, false });
 		}
-		return known_free_width(root);
+		return known_free_type(root);
 	};
 	// How each term being printed is printed (off_text): its cast left
 	// out or printed, its operator as written, under a cast to its width
@@ -930,7 +1067,10 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		arith_frame f{ ref };
 		const auto& t = get(ref);
 		if (!t.has_child()) return f;
-		const auto w = type_width(bf_type(ref));
+		const size_t ty = bf_type(ref);
+		// where any type that holds the value will do, else its own
+		auto prints = [&](size_t as) {
+			return as && (free_place ? holds_all(as, ty) : as == ty); };
 		const auto& c = t.first_tree();
 		if (narrowed) {
 			f.how = arith_print::const_narrow, f.type = narrowed;
@@ -938,21 +1078,17 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			f.how = arith_print::cast_kept;
 			if (!is_exact_cast(c)) return f;
 			const tref o = cast_operand(c);
-			const auto sw = o ? free_width(o) : std::nullopt;
-			if (sw && w && (free_place ? *sw <= *w : *sw == *w))
-				f.how = arith_print::cast_out;
+			const auto st = o ? free_type(o) : std::nullopt;
+			if (st && prints(*st)) f.how = arith_print::cast_out;
 		} else if (is_exact_op(c)) {
-			for (tref o : op_operands(c)) free_width(o);
-			const op_plan pl = w ? plan_op(c, *w) : op_plan{};
-			const auto& r = pl.width;
-			if (!r) f.how = arith_print::op_as_is;
+			for (tref o : op_operands(c)) free_type(o);
+			const op_plan pl = type_width(ty) ? plan_op(c, ty) : op_plan{};
+			if (!pl.known) f.how = arith_print::op_as_is;
 			else {
 				f.narrowed[0] = pl.narrowed[0];
 				f.narrowed[1] = pl.narrowed[1];
-				if (free_place ? *r <= *w : *r == *w)
-					f.how = arith_print::op_written;
-				else f.how = arith_print::op_cast,
-					f.type = bf_type(ref);
+				if (prints(pl.type)) f.how = arith_print::op_written;
+				else f.how = arith_print::op_cast, f.type = ty;
 			}
 		}
 		return f;
@@ -968,7 +1104,8 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		switch (nt) {
 			case bf_interval: case bf_eq: case bf_neq: case bf_lt:
 			case bf_nlt: case bf_lteq: case bf_nlteq: case bf_gt:
-			case bf_ngt: case bf_gteq: case bf_ngteq: return true;
+			case bf_ngt: case bf_gteq: case bf_ngteq:
+			case bf_float_test: return true;
 			default: return false;
 		}
 	};
@@ -1162,7 +1299,8 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		static const std::set<size_t> no_wrap_for = {
 			bf_ref, bf_neg, ba_constant, bf_t,
 			bf_f, wff_ref, wff_neg, wff_t, wff_f, constraint, capture,
-			variable, ref_args, start, bf_min, bf_max
+			variable, ref_args, start, bf_min, bf_max, bf_float_op,
+			bf_float_test
 		};
 		// priority map (lower number = higher priority)
 		static const std::map<size_t, size_t> prio = {
@@ -1253,6 +1391,8 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			// call-style, self-delimiting like ref_args
 			{ bf_min,             900 },
 			{ bf_max,             900 },
+			{ bf_float_op,        900 },
+			{ bf_float_test,      900 },
 		};
 
 		// their relative binding and associativity are not worth relying
@@ -1419,7 +1559,8 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		if (!parent) { tail[n] = true; return; }
 		const auto& par = get(parent);
 		static const std::set<size_t> suffixed = { bf_neg, ref_args,
-			ref_arg, bf_min, bf_max, offsets, constraint };
+			ref_arg, bf_min, bf_max, bf_float_op, bf_float_test, offsets,
+			constraint };
 		const trefs ch = par.get_children();
 		const bool last = !ch.empty() && ch.back() == n;
 		tail[n] = last && !suffixed.contains(par.get_type())
@@ -1498,7 +1639,22 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 
 		switch (nt) {
 			case bf_f:              out('0'); break;
-			case bf_t:              out('1'); break;
+			case bf_t:
+				// all ones of a type that reads it as a number (-1 in
+				// int[n]) prints as that number, never as a bare 1
+				if (const size_t ty = t.get_ba_type(); is_signed(ty)) {
+					tref type_tree = ba_types<node>::type_tree_or_null(ty);
+					const auto top = type_tree
+						? node::ba::one(type_tree) : result<std::string>{};
+					if (top.has_value()) {
+						out("{ "), out(top.value()), out(" }");
+						out(tau::get(type_tree));
+						type_printed = true;
+						type_end = written;
+						break;
+					}
+				}
+				out('1'); break;
 			case BDD_ID:            out(t.data()); break;
 			case wff_f:             out('F'); break;
 			case wff_t:             out('T'); break;
@@ -1553,7 +1709,12 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				}
 				out("{ ");
 				if (src) out(tau::get(src).get_string());
-				else out(*tau::get(ref).get_ba_constant_shared());
+				else {
+					std::ostringstream value;
+					print_typed_constant(value, *tau::get(ref)
+						.get_ba_constant_shared(), t.get_ba_type());
+					out(value.str());
+				}
 				out(" }");
 				// A constant inference has not typed yet (the body of a
 				// stored definition) prints as written: `:untyped` does
@@ -1660,7 +1821,13 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				// nothing, but its operand still prints its types
 				// (off_text)
 				const arith_frame* f = arith_frame_at(ref);
-				if (!f || f->how != arith_print::cast_out) {
+				if (const auto how = float_cast_of(t); how != float_cast::no)
+				{
+					if (how == float_cast::frombits
+						|| how == float_cast::rebits) out("frombits(");
+					if (how == float_cast::bits
+						|| how == float_cast::rebits) out("bits(");
+				} else if (!f || f->how != arith_print::cast_out) {
 					out("(");
 					if (tref ba_type_tree = ba_types<node>::
 						type_tree_or_null(t.get_ba_type());
@@ -1675,6 +1842,33 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 
 			case bf_min:            out("min("); break;
 			case bf_max:            out("max("); break;
+			case bf_float_op:
+			case bf_float_test: {
+				// as it is read back: an operator in parentheses, a
+				// conversion as a cast, whose operand is a typing scope of
+				// its own, or a call
+				using float_core::operation;
+				const auto k = float_core::call::unpack(t.value.data);
+				switch (k.op) {
+				case operation::add: case operation::sub:
+				case operation::mul: case operation::div:
+					out("("); break;
+				case operation::from_unsigned: case operation::from_signed:
+					out("((" + float_core::type_name(k.of) + ") ("), ++in_cast;
+					break;
+				case operation::convert:
+					out("((" + float_core::type_name(k.to) + ") ("), ++in_cast;
+					break;
+				case operation::to_unsigned: case operation::to_signed:
+					out(std::string(k.op == operation::to_signed ? "((int["
+						: "((bv[") + std::to_string(k.width) + "]) (");
+					++in_cast;
+					break;
+				default:
+					out(std::string(float_core::operation_name(k.op)) + "(");
+				}
+				break;
+			}
 
 			case wff_sometimes:     out("F "); break;
 			case wff_always:        out("always "); break;
@@ -1749,6 +1943,22 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 					const std::string& s = t.get_string();
 					out(s.substr(0, s.find('.')));
 				} else out(t.get_string());
+				break;
+			case tau_parser::type:
+				// a type of two numbers prints whole, by its short name
+				// when it has one: `f32`, `float[4,4]`
+				if (t.children_size() == 2) {
+					const uint64_t e = t[0][0].get_num(),
+						p = t[1][0].get_num();
+					out(t.get_string() == "float"
+						&& float_core::is_format(e, p)
+						? float_core::type_name({ static_cast<size_t>(e),
+							static_cast<size_t>(p) })
+						: t.get_string() + "[" + std::to_string(e) + ","
+							+ std::to_string(p) + "]");
+					return false;
+				}
+				out(t.get_string());
 				break;
 			default:
 				if (is_string_nt(nt)) {
@@ -1929,6 +2139,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 					|| t.child_is(tau::ba_constant)
 					|| bit_alone || (after_name && (stream || bit
 						|| r.child_is(bf_min) || r.child_is(bf_max)
+						|| r.child_is(bf_float_op)
 						|| r.child_is(bf_ref)))) {
 					// a space after letters ending in `ex` or `all`
 					// (`e x`, `f e x`, `a l l`) reads as a quantifier
@@ -2019,6 +2230,14 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 
 			case bf_interval:       out(" <= "); last_quant_nt = nul; break;
 
+			case bf_float_op: {
+				using float_core::operation;
+				const auto op = float_core::call::unpack(p.value.data).op;
+				out(op == operation::add ? "+" : op == operation::sub ? "-"
+					: op == operation::mul ? "*" : op == operation::div
+					? "/" : ", ");
+				break;
+			}
 			case rec_relation:
 				// the return type of a function
 				if (tref ty = printed_head_type<node>(left, p[1].get()))
@@ -2030,6 +2249,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				[[fallthrough]];
 			case bf_min:
 			case bf_max:
+			case bf_float_test:
 			case offsets:
 			case type_parents:      // ", "-separated type_name list
 			case tuple:             out(", "); // ", "-separated member list
@@ -2138,7 +2358,21 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			arith_frames.pop_back();
 		}
 		switch (nt) {
-			case bf_cast:           --in_cast; break;
+			case bf_cast: {
+				--in_cast;
+				const auto how = float_cast_of(t);
+				if (how == float_cast::no || how == float_cast::hidden)
+					break;
+				out(how == float_cast::rebits ? "))" : ")");
+				// a bare `float` is no type to write: its format is given
+				// by the position
+				if (how != float_cast::bits)
+					if (tref type_tree = ba_types<node>::type_tree_or_null(
+						t.get_ba_type()); type_tree
+						&& get(type_tree)[0].children_size() == 2)
+							out(get(type_tree));
+				break;
+			}
 			case bf_neg:            out("'");
 						last_quant_nt = nul; break;
 			case main:
@@ -2171,9 +2405,24 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 						else --in_call;
 						break;
 			case bf_min:
+			case bf_float_op: {
+				using float_core::operation;
+				const auto op = float_core::call::unpack(t.value.data).op;
+				const bool cast = op == operation::from_unsigned
+					|| op == operation::from_signed
+					|| op == operation::convert
+					|| op == operation::to_unsigned
+					|| op == operation::to_signed;
+				if (cast) --in_cast;
+				out(cast ? "))" : ")");
+				break;
+			}
+			case bf_float_test:
 			case bf_max:            out(")"); break;
 			case bf_f:
 			case bf_t: {
+				// (printed with its type already)
+				if (t.is(bf_t) && is_signed(t.get_ba_type())) break;
 				// pretty_printer_all_types: the type of a typed 0 or 1
 				// (`1:bv[2]`), which inference keeps in the node as it does
 				// for a variable. Printed without it, a core of constants

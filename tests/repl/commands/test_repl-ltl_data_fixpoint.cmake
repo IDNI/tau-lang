@@ -9,6 +9,9 @@
 
 include(add_repl_test)
 
+# These cases are about the LTL pipeline.
+tau_repl_file_env(TAU_LTL_FIXPOINT_ROUTE=off)
+
 # The REPL knows no such option.
 add_repl_test(ltl_data_fixpoint-set_is_unknown
 	"set ltl-data-fixpoint-rounds 1"

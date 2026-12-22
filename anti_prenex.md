@@ -2184,6 +2184,9 @@ PUSH_EX_BLOCK(body, X, kf):
                                                   //   component is set up for it
     for P in CONNECTED_COMPONENTS(X, body):       // each keeps X's order;
                                                   //   0-based: P[0] outermost
+        P ← EXPANSION_ORDER(P, body)              // any order is exact (§1);
+                                                  //   this one keeps few
+                                                  //   variables open at once
         ctx.order ← the global order              // PHASE state (§1): one
                                                   //   order for every component
         ctx.prio  ← ranks 1..|P|, inner → HIGHER: first P's non-
@@ -2237,6 +2240,32 @@ level by `DECIDE_LEFTOVERS` (§3). Not a taint
 event (§1, cache scope): the verdict is a pure function of the completed
 pair, and the entries the discarded push wrote remain correct answers to
 their own keys.
+
+```
+EXPANSION_ORDER(P, body) → P reordered:
+    // EXPAND (§6) splits on the disjunctive conjunct whose innermost variable
+    // is outermost, so the prio order is the order variables RETIRE in: x
+    // settles once every disjunctive conjunct holding it is expanded. The
+    // cases multiply by what is touched and not yet settled — the vertex
+    // separation of the order in the graph that links two variables of one
+    // disjunctive conjunct — as a BDD's width does by its variable order.
+    // The declaration order may be arbitrarily bad: a chain of m conjuncts
+    // keeps ONE variable open along itself, up to m/2 at random.
+    scopes ← { FV(D) ∩ P : D a disjunctive conjunct of body, or of a disjunct
+               of body where body is a disjunction }
+    if |P| < 3 or fewer than two scopes are non-empty: return P    // no choice
+    repeat |P| times, retiring the variable that is least in
+        ( arithmetic last,
+          the number of retired variables, itself included, still linked to
+              one that is not,
+          not linked to a retired one last,
+          its links to variables that are not retired,
+          P's own order )
+```
+
+The greedy reads cached free-variable sets once and costs at most `|P|³` flag
+tests. The order goes into `P` itself, so a wrap node and every memo key carry
+it as they carried the declaration's (§1: the ordered `X` fixes the prios).
 
 ```
 DELETE_UNATE_BINDERS(body, X):
@@ -2415,7 +2444,14 @@ TRY_FAST_PATHS(φ, X, ctx) → formula | ⊥:
         // EXPAND's cases leave exactly such a top-level literal,
         // which would otherwise refute 2a and force an expansion. The push
         // routes; §7 reasons (inv. 1).
-        if not EX_DISTRIBUTES_OVER_NEGATIVES(types(X)): return ⊥
+        // THE HORN CASE, any type: when every DNF clause of φ minus P holds
+        // at most ONE X-touching literal — CLAUSE_DEGREE, summed over ∧ and
+        // maximised over ∨ — there is no conjunction of negatives to
+        // distribute over, and the rewrite is ∃ over ∨ alone, atomless or
+        // not. Read per clause, so a formula that is Horn in no syntactic
+        // sense qualifies when its clauses are.
+        if not EX_DISTRIBUTES_OVER_NEGATIVES(types(X)) and
+           CLAUSE_DEGREE(φ minus P, X) > 1: return ⊥
         return SIMPLIFIED_AND_JOIN(ELIMINATE_BLOCK(⋀P, X, ctx),
                                    DISTRIBUTE_TO_ATOMS(φ minus P, X, ctx, P))
                               // the wrapper narrows X to the clause (§7), so
@@ -2427,10 +2463,33 @@ TRY_FAST_PATHS(φ, X, ctx) → formula | ⊥:
         // TERMS of one value type, any BA. c.free = 0 is required: the
         // term-level squeeze cannot carry a formula-level X-free part
         // through the cross product.
-        S ← SQUEEZE_POSITIVES(φ)          // [E₁..E_k] ≜ E₁ ∨ … ∨ E_k, each Eⱼ
-                                          //   one t = 0 per value type
+        S ← PROJECT_POSITIVES(φ, X, ctx)  // [E₁..E_k] with ∃X.φ ≡ ⋁ ∃X.Eⱼ,
+                                          //   each Eⱼ one t = 0 per value type
         return SIMPLIFIED_OR_JOIN(ELIMINATE_BLOCK(E, X, ctx) : E ∈ S)
     return ⊥
+
+PROJECT_POSITIVES(φ, X, ctx) → [E₁..E_k]:
+    // SQUEEZE_POSITIVES without the cross product: the conjuncts one after
+    // another, in EXPAND's order, into a LIVE SET of partial unions. Over a
+    // Boolean algebra
+    //     ∀ₓ(h ∪ g) = ∀ₓh ∪ g                    for x ∉ FV(g)
+    // so a variable is quantified as soon as no conjunct to come holds it,
+    // and what is left tells fewer choices apart. h ≤ g makes g = 0 imply
+    // h = 0, through every later union and ∀ₓ, both monotone: g's disjunct
+    // is implied and goes. A chain of m conjuncts of k disjuncts keeps the
+    // few choices its one open variable tells apart, not kᵐ.
+    if φ is no conjunction: return SQUEEZE_POSITIVES(φ)
+    L ← { 0 }                                            // one union per type
+    for C in the conjuncts of φ, by the prio of the innermost variable:
+        L ← { h ∪ E : h ∈ L, E ∈ SQUEEZE_POSITIVES(C) }, equal ones once
+        if types(X) is a Boolean algebra's and not ctx.keep_functional:
+            for x ∈ X held by C and by no later conjunct:
+                h ← ∀ₓh for h ∈ L                        // COF's p; an unusable
+                                                         //   record leaves x
+        drop h when its node test says nonzero           // h = 0 is F
+        if types(X) is a Boolean algebra's and |L| ≤ ctx.subsume_max:
+            drop g when some other h ∈ L has h ≤ g
+    return L
 
 DISTRIBUTE_TO_ATOMS(φ, X, ctx, P):
     // Rebuild φ's ∧/∨ skeleton, replacing each X-touching LITERAL l — atom plus
@@ -2537,6 +2596,22 @@ PUSH_OVER_CONJUNCTION(ψ = ⋀cᵢ, X, ctx):
                                                   //   iff usable ∧ f₀ ∪ f₁ = 1,
                                                   //   witness f₁′, residual
                                                   //   p = 0 (§1, cof_memo)
+    if METHOD(types(X)) is the atomless or the finite row:
+        for x in X:                                // a variable nothing
+            r ← TRY_COMMON_CHOICE(x, ψ, X, ctx)    //   competes for: no case
+            if r ≠ ⊥:
+                return PUSH_BLOCK(SIMPLIFY(r), X ∖ {x}, ctx)
+    // INWARD: x in ONE ∨-conjunct D of several: ∃x goes to the conjuncts
+    // holding it, ∃X(Aₓ ∧ B) = ∃(X∖x)(∃x.Aₓ ∧ B), x ∉ FV(B). D's cases are
+    // built once and joined, at most as many as before, and only then meet
+    // B's; EXPAND and the case witness would push each of them with a copy
+    // of B. The other half of SETTLE, whose x is in no disjunctive conjunct.
+    if ψ has two disjunctive conjuncts or more:
+        for x in X, innermost first, held by exactly one of them:
+            r ← PUSH_BLOCK(⋀ { c ∈ conjuncts of ψ : x ∈ FV(c) }, {x}, ctx)
+            if a binder of x came back in r: continue      // open, finite type
+            return PUSH_BLOCK(SIMPLIFIED_AND_JOIN(r, the other conjuncts),
+                              X ∖ {x}, ctx)
     for x in X:                                    // a case witness beats the
         (branches, R) ← TRY_CASE_WITNESS(x, ψ, ctx)   // decomposition (inv. 8):
         if ⊥: continue                                //   every branch deletes
@@ -2562,6 +2637,36 @@ PUSH_OVER_CONJUNCTION(ψ = ⋀cᵢ, X, ctx):
     if r ≠ ⊥: return r                 //   a census atom (§6): separates the
                                        //   worlds EXPAND would multiply
     return EXPAND(ψ, X, ctx)
+
+TRY_COMMON_CHOICE(x, ψ, X, ctx) → formula | ⊥:
+    // THE ATOMLESS RULE — squeeze, absorb, distribute — FOR ONE VARIABLE, IN
+    // ANY BA, wherever it is exact. f: the union of the top-level equations
+    // of ψ holding x; φ: ψ's other conjuncts, an ∧/∨ tree. Under f = 0 the
+    // variable ranges over f₀ ≤ x ≤ f₁′ and is free on r = f₀′f₁′, and there
+    // a literal WANTS a value of x:
+    //     ¬(h = 0)  wants 1 on r·h₁·h₀′ and 0 on r·h₀·h₁′ ;  h = 0 the mirror
+    // COMPETITION: at some ∧-node of φ (its top included) one member's
+    //   literals want 1 where another member's want 0. On a type where ∃
+    //   distributes over negatives (§7) two negatives do not compete.
+    // Without competition:
+    //     ∃x.(f = 0 ∧ φ)  ≡  ∀ₓf = 0 ∧ φ[¬(h = 0) ↦ ¬(∃ₓ(f′h) = 0),
+    //                                     h = 0 ↦ ∀ₓ(f ∪ h) = 0]
+    // Exact in any Boolean algebra where no two literals of φ compete; two
+    //   negatives may, over an atomless type.
+    // THE HORN CLAUSE is the special case of one literal in φ (tier 1, §7);
+    //   a UNATE variable, and an interval whose every literal grows with x,
+    //   the case where nothing wants 0; a PIN, r = 0.
+    // ONE walk of φ, the wants unioned bottom-up, each junction read once;
+    //   the tests are node tests on derived products. ⊥ when a literal
+    //   holding x is not a (¬)equation PURE RELATIVE TO X with a usable
+    //   record (COF), or anything else holds x — a unit, a reference, an
+    //   order atom. The images are DISCHARGE's (§7).
+    if some conjunct holding x is no equation and no ∧/∨ tree of (¬)equations
+            PURE RELATIVE TO X, or some COF at x is unusable: return ⊥
+    r ← (f₀ ∪ f₁)′
+    if WANTS(φ) meets a competition: return ⊥
+    return SIMPLIFIED_AND_JOIN(the conjuncts free of x, DISCHARGE(∃x. f = 0),
+                               φ with every literal holding x by its image)
 
 PARTS(conjuncts, X) → parts:
     // ONE pass over cached FV sets — an intersection per conjunct, no
@@ -3045,6 +3150,16 @@ FREEZE_OPAQUE_COMPONENTS(clause, X, opaque?) → (frozen, clause, X):
     O  ← ⋃ { p ∈ parts : some conjunct of p is opaque? }
     if O = ∅: return (T, clause, X)
     Xf ← X ∩ FV(⋀O), keeping X's order
+    // THE VISIBLE VARIABLES FIRST: ∃X_h ∃X_p(A ∧ B) = ∃X_h((∃X_p.A) ∧ B),
+    // X_p the variables of Xf no opaque conjunct holds, A the conjuncts
+    // holding some of them — transparent, X_h free in them for the method.
+    Xp ← Xf ∖ ⋃ { FV(m) : m ∈ O opaque? }
+    if Xp ≠ ∅:
+        A ← { m ∈ O : FV(m) ∩ Xp ≠ ∅ }
+        r ← the calling METHOD(⋀A, Xp, ctx)
+        if r binds no variable of Xp:             // a finite open query does
+            return (REWRAP(⋀(O ∖ A) ∧ r, Xf ∖ Xp),
+                    clause without O's conjuncts, X ∖ Xf)
     return (REWRAP(⋀O, Xf),                       // inv. 3
             clause without O's conjuncts, X ∖ Xf)
 ```
@@ -3064,7 +3179,7 @@ a tree's own ∧/∨ structure; conjoining one per negative conjunct is the
 atomless method's licence alone (inv. 1).
 
 ```
-SQUEEZE(clause, X) → (f, comps, negatives, clause):
+SQUEEZE(clause, X, ctx) → (f, comps, negatives, clause):
  1. clause ← NORM_EQUATION applied to every (¬)equation outside a LINEAR
     conjunct, the literals of a negative tree included, each result
     through SIMPLIFY_ATOM (inv. 6), the clause re-read into conjuncts
@@ -3093,6 +3208,17 @@ SQUEEZE(clause, X) → (f, comps, negatives, clause):
             (x + b = x + c gives b + c = 0) is a part of its own over NO
             variable: PARTS tolerates it, and
             DISCHARGE over the empty block emits the atom as it is
+    unless ctx.keep_functional, in a part of eight terms or more:
+        for x ∈ X_k in no conjunct but part k's positives, fewest terms first:
+            replace the terms holding x by ∀ₓ of their union     // COF's p
+            X_k ← X_k ∖ {x}
+    //   EARLY QUANTIFICATION, exact in any BA: ∃x(t ∪ s = 0 ∧ ψ) is
+    //   ∀ₓt ∪ s = 0 ∧ ψ for x ∉ FV(s), FV(ψ). The union of a whole part can
+    //   be exponential in its length — steps o_{t−1}·i_t ≤ o_t ≤ i_t ∪ o_{t−1}
+    //   between outer variables i — where one variable at a time stays
+    //   constant. f and F_k are then over the variables left, the
+    //   conditions below the same functions, SUBSUME's test the same too
+    //   (gᵢgⱼ′ holds no such x), and clause stays as it was.
     //   The push's own incidence pass counts negatives as connections, so a
     //   clause whose positives are linked only through negative material
     //   — the shape a negative tree (§1) brings to the leaf whole — arrives
@@ -3225,7 +3351,7 @@ ELIMINATE_ATOMLESS_CLAUSE(clause, X, ctx):
     // hazard), so DISCHARGE would emit that x free.
     frozen, clause, X ← FREEZE_OPAQUE_COMPONENTS(clause, X, opaque?)
     if X = ∅: return frozen
- 2. f, comps, negatives, clause ← SQUEEZE(clause, X)
+ 2. f, comps, negatives, clause ← SQUEEZE(clause, X, ctx)
     // O1 and O2 reason under pos as a sibling assumption.
     pos ← POSITIVE_CONDITION(comps, ctx)               // ⇒ ⋀_k ∀_{X_k} F_k = 0
     if pos = F: return F        // some component has no common zero: ∃X.clause is F
@@ -3364,6 +3490,8 @@ ELIMINATE_FINITE_CLAUSE(clause, X, ctx):
     (A, X_A), (B, X_B) ← SPLIT_ARITHMETIC(clause, L, X)
  4. b ← T if B = ∅ else ELIMINATE_PURE_FINITE_CLAUSE(B, X_B, ctx)
     if b = F: return F                                // one side false decides
+ 4′. r ← ELIMINATE_UNCONTESTED(A, X_A, ctx)     // a variable that pure literals
+    if r ≠ ⊥: return SIMPLIFIED_AND_JOIN(frozen, indep, b, r)  // alone hold
  5. a ← T if A = ∅ else SOLVE_ARITHMETIC(A, X_A, ctx)
  6. // ∀Z distributes over ∧, so the per-side closings lose no VALIDITY;
     // UNSATISFIABILITY does not distribute — two open sides may share free
@@ -3716,7 +3844,9 @@ exactly its root's literal members: a DNF clause picks one member at every
 member at the root. Every other DNF clause holds two or more negatives, and
 so does every DNF clause of two or more negative conjuncts — flattening
 could never turn tier-2 material into tier-1 material, which is why a tree
-is never flattened.
+is never flattened. What does turn it is a variable for which the negatives do
+not compete (`TRY_COMMON_CHOICE`, §6): it leaves by the same mathematics
+however many negatives hold it.
 
 ```
 ELIMINATE_PURE_FINITE_CLAUSE(clause, X, ctx):
@@ -3727,7 +3857,7 @@ ELIMINATE_PURE_FINITE_CLAUSE(clause, X, ctx):
     // when called from the router, whose split already guarantees it.
     frozen, clause, X ← FREEZE_OPAQUE_COMPONENTS(clause, X, opaque?)
     if X = ∅: return frozen
- 2. f, comps, negatives, clause ← SQUEEZE(clause, X)
+ 2. f, comps, negatives, clause ← SQUEEZE(clause, X, ctx)
     negatives, clause, X ← SUBSUME_NEGATIVES(f, clause, X, ctx)
     //   modulo the whole f: the strongest test; a variable subsumption drops
     //   from X sat in no positive, so comps stand
@@ -3736,6 +3866,8 @@ ELIMINATE_PURE_FINITE_CLAUSE(clause, X, ctx):
     if pos = F: return F                  //   per component); implied by the
                                           //   clause, so F here decides even
                                           //   before tier 2
+ 3′. r ← HORN_PARTS(clause, X, comps, ctx)            // the parts the atomless
+    if r ≠ ⊥: return SIMPLIFIED_AND_JOIN(frozen, pos, r)   //   rule answers
  4. if clause holds no binder unit, no LINEAR conjunct, and at most one
         negative conjunct, that one a literal or a FLAT tree:
         // Tiers 0–1 — the shared pos/neg emission, exact here by the tier-1
@@ -3763,6 +3895,40 @@ ELIMINATE_PURE_FINITE_CLAUSE(clause, X, ctx):
  5. return SIMPLIFIED_AND_JOIN(frozen, pos, FINITE_TIER2(clause, X, ctx))
                                           // pos: the queries below drop the
                                           //   parts it already decides
+
+HORN_PARTS(clause, X, comps, ctx) → formula | ⊥:              // modulo pos
+    // ∃X distributes over the PARTS (§6) of the clause, so each part takes the
+    // tier-1 lemma (intro above) on its own: several negatives that share no
+    // variable — the settle move's sub-blocks (§6), linked through outer
+    // variables alone — are each a one-negative clause. What no part answers
+    // goes back to the tiers 4–5, which then see it alone.
+    acc ← an empty SIMPLIFIED_AND_JOIN ; rest ← ∅
+    for part in PARTS(the conjuncts of clause, X) holding a
+            non-positive conjunct:
+        r ← HORN_PART(part, comps, ctx)
+        if r = ⊥: rest ← rest ∪ part
+        else:     insert r into acc ; if acc decided F: return F
+    if rest is every such part: return ⊥
+    insert ELIMINATE_PURE_FINITE_CLAUSE(rest, X ∩ FV(rest), ctx) into acc
+    return acc's result
+
+HORN_PART(part, comps, ctx) → formula | ⊥:
+ 1. if part's only non-positive conjunct is ONE negative, a literal or a FLAT
+        tree:                                    // tier 1, the part's own
+        return SIMPLIFIED_OR_JOIN(NEGATIVE_CONDITION(g, comps, X_part, ctx)
+                                  : ¬(g = 0) a literal of the one negative)
+ 2. return ELIMINATE_UNCONTESTED(part, X_part, ctx)
+
+ELIMINATE_UNCONTESTED(clause, X, ctx) → formula | ⊥:
+    // The common choice (§6): several negatives, or a unit, a LINEAR or an
+    // arithmetic conjunct beside them, but no competition for x and x in none
+    // of the last three. The rest starts afresh, so a clause can reach tier 1
+    // on the way, and a query is asked with fewer variables.
+    φ ← ⋀clause ; X′ ← X
+    for x in X:                       // one pass, each on what the last left
+        r ← TRY_COMMON_CHOICE(x, φ, X′, ctx)
+        if r ≠ ⊥: φ ← r ; X′ ← X′ ∖ {x}
+    return ⊥ if X′ = X else ELIMINATE_BLOCK(φ, X′, ctx)
 
 FINITE_TIER2(clause, X, ctx) → formula:
     // Tier 2 — two or more negatives in every DNF clause (several negative
@@ -4112,7 +4278,9 @@ inside it.
 |---|---|
 | `PUSH_BLOCK` key canonicalisation | the stripped remainder is a proper sub-conjunction at no higher sum, and the strip fires at most once per chain — the remainder holds no X-free conjunct |
 | `PUSH_OVER_DISJUNCTION`, `PUSH_OVER_CONJUNCTION` scope narrowing | a disjunct lowers the sum — its own disjunctive conjuncts lie inside it, below the disjunction's count; one part of the split is a proper sub-conjunction at no higher sum; the settle move strictly shrinks `X`; its replacement may hold one positive per component and a negative tree over the remaining variables (§7), conjuncts like any other to the smaller block |
+| the common choice (§6) | `X` strictly shrinks: the result holds no `x`; the images are literals in the literals' places, so no count grows |
 | `TRY_FAST_PATHS` (2a, 2b) | leaves: both go straight to `ELIMINATE_BLOCK` — 2a's as one clause `⋀P ∧ l` per negative leaf plus the one clause `⋀P` — never back into `PUSH_BLOCK` |
+| the inward move (§6) | twice `X` strictly shrinks: `{x}` against a larger `X` — another ∨-conjunct meets it, and holds no `x` — and then `X ∖ {x}` |
 | the witness and case-witness steps (§6) | `X` strictly shrinks — the pin or case pin deletes its binder before re-entry; the residual it leaves is free of that binder |
 | the shared-disjunct step (§6) | the sum, at unchanged `|X|`: the `k ≥ 2` disjunctive conjuncts holding `d` become ONE, `d ∨ (r₁ ∧ … ∧ rₖ)`, which lowers the sum by `(k−1)·|d|₈` at least; the joins only fold, and the factoring-edge `SIMPLIFY` grows nothing (the measure, above) |
 | `TRY_DECOMPOSE`, binary arms (§6) | the sum, at unchanged `|X|` — `|X|` strictly smaller in a pin atom's T-arm, whose binder is substituted away: both arms lose every occurrence of every spelling of the atom's key (§1), so each disjunctive conjunct carrying one strictly shrinks as the constant folds away, the others are untouched, and the guard is a literal, adding nothing to the sum — one-signed, invisible to the both-signs census; the arm-edge `SIMPLIFY` grows nothing (the measure, above) |
@@ -4126,6 +4294,7 @@ inside it.
 | swallowed binder units (`ELIMINATE_PURE_FINITE_CLAUSE`, `SOLVE_ARITHMETIC`) | a unit is decided wholesale or re-wrapped, never opened; each enclosing block makes exactly one attempt on it (one post-order pass, §4) — no fixpoint across blocks |
 | `DECIDE_LEFTOVERS` (§3) | no recursion edge: one walk of the result's formula level, then one closed decision per closed unit, one `DECIDE_FINITE` or `DECIDE_FINITE_OPEN` per group of units and one ground decision per piece; it never re-enters the push |
 | `FUSE_CONSTANTS` (§3) | no recursion edge: one walk over the plain terms it is handed, each node once; an atom it rebuilds passes the construction hooks, and it never re-enters the push |
+| `HORN_PARTS`, `ELIMINATE_UNCONTESTED` | a part answered by tier 1 is a leaf; the common choice re-enters `ELIMINATE_BLOCK` over a strictly smaller block; what is left re-enters the pure finite method with a part less |
 | `FINITE_TIER2` | one query per variable-disjoint part of the clause — rewrites, no recursion; each part decided or re-wrapped exactly once |
 | `DECIDE_FINITE` | one syntactic `BIT_BLAST` pass and one BDD sweep over a finite bit set, budgeted by `ctx.qbf_node_max`; the solver's turns in between are each one bounded `ASK`, and at the algebra's own bound they end |
 | `DECIDE_FINITE_OPEN` | one syntactic `BIT_BLAST` pass, then one BDD sweep over a finite bit set, budgeted by `ctx.qbf_open_node_max`; no `ASK` |

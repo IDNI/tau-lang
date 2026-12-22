@@ -1456,6 +1456,8 @@ void repl_evaluator<BAs...>::reset_cmd() {
 	names = {};
 	opt.overflow_off = !overflow_on_by_default;
 	arith_overflow_off = opt.overflow_off;
+	opt.rounding = float_core::rounding::even;
+	rounding_mode = opt.rounding;
 	const size_t freed = api<node>::reset();
 	out << "Session reset: " << (was_running ? "run stopped, " : "")
 		<< "history, definitions, IO streams and caches cleared, "
@@ -3305,34 +3307,39 @@ bool repl_evaluator<BAs...>::history_arg_unscoped(tref cmd) const {
 			continue;
 		}
 		calls = true;
-		// The command runs the entry as stored: its bare conjuncts
-		// beside a future operator were scoped by the definitions in
-		// force when it was stored, a call whose body then had a
-		// future operator left bare. The check writes out the calls
-		// by the definitions in force now, as the parse now reads a
-		// formula: an entry the parse would now scope otherwise would
-		// be read by the check as it does not run, and is refused.
-		const tref u = unnest_nested_always<node>(e);
-		if (scope_bare_clauses<node>(u) != u) {
-			report rep;
-			rep.warning("the formula must be scoped by a temporal "
-				"quantifier: the history entry "
-				+ tau::get(h).to_str() + " runs as the definitions "
-				"in force when it was stored scoped it, and those in "
-				"force now scope it otherwise: write the formula "
-				"again",
-				{{label::value, truncate_for_message(
-					tau::get(e).to_str())}});
-			rep.error(code::type_error,
-				"the formula has a semantic error");
-			fail(rep);
-			return true;
-		}
-		entries.emplace(h, u);
+		// The command runs the entry as stored, its bare conjuncts as
+		// written (no implicit always is read into a formula), and the
+		// check writes out its calls by the definitions in force now.
+		entries.emplace(h, unnest_nested_always<node>(e));
 	}
-	if (!calls) return false;
-	// the entries as they run (unnesting keeps the meaning), each scoped
-	// as the parse scopes it now: the check scopes nothing more
+	// the warning about a part read at step 0 only, as the parse gives it
+	// for a formula with a future operator typed in place of the entry (a
+	// decision warns about one without)
+	auto warn = [this](tref line) {
+		report rep;
+		warn_implicit_always_of_input<node>(line, rep);
+		print_warnings(rep);
+	};
+	if (!calls) {
+		if (entries.empty()) return false;
+		// An entry is stored as written, with its time open
+		// (stored_fragments_under_always): a command that decides or
+		// runs it refuses a time t outside every temporal operator, as
+		// for the formula typed in its place.
+		const tref line = tau::get(tau::cli, trefs{
+			rewriter::replace<node>(cmd, entries) });
+		for (tref spec : input_specifications<node>(line))
+			if (auto bound = check_spec_time<node>(spec);
+				!bound.has_value())
+			{
+				fail(bound);
+				return true;
+			}
+		warn(line);
+		return false;
+	}
+	// the entries as they run (unnesting keeps the meaning), as written:
+	// the check scopes nothing more
 	tref fm = tau::get(tau::cli, trefs{ rewriter::replace<node>(cmd,
 		entries) });
 	// first the time check of the command, its calls written out, as the
@@ -3345,7 +3352,10 @@ bool repl_evaluator<BAs...>::history_arg_unscoped(tref cmd) const {
 	}
 	fm = unnest_nested_always<node>(fm);
 	auto missing = missing_temp_quants<node>(fm);
-	if (missing.has_value() && !missing.value()) return false;
+	if (missing.has_value() && !missing.value()) {
+		warn(fm);
+		return false;
+	}
 	report rep;
 	rep.append(std::move(missing).report());
 	rep.error(code::type_error, "the formula has a semantic error");
@@ -3405,6 +3415,7 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 	// eval planned, under the run's mode (which a `reset` at its start may
 	// have changed), as a whole.
 	arith_overflow_off = run_mode_ ? *run_mode_ : opt.overflow_off;
+	rounding_mode = opt.rounding;
 	struct planned_scope {
 		bool saved = arith_planned_run;
 		explicit planned_scope(bool on) { arith_planned_run = on; }
@@ -3777,6 +3788,15 @@ void repl_evaluator<BAs...>::overflow_cmd(const tt& n) {
 	out << "overflow: " << (off ? "off" : "on") << "\n";
 }
 
+/** @internal @copydoc repl_evaluator::rounding_cmd @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+void repl_evaluator<BAs...>::rounding_cmd(const tt& n) {
+	opt.rounding = rounding_directive_mode<node>(n.value());
+	rounding_mode = opt.rounding;
+	out << "rounding: " << rounding_mode_name(opt.rounding) << "\n";
+}
+
 /** @internal @copydoc repl_evaluator::overflow_widening_guard @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
@@ -4005,6 +4025,7 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 					[](bool& b){ return b = !b; });
 					overflow_widening_guard(); break;
 	case tau::overflow_cmd:       overflow_cmd(command); break;
+	case tau::rounding_cmd:       rounding_cmd(command); break;
 	case tau::history_list_cmd:   history_list_cmd(); break;
 	case tau::history_print_cmd:  history_print_cmd(command); break;
 	case tau::history_store_cmd:  history_store_cmd(command); break;
@@ -4176,6 +4197,7 @@ repl_evaluator<BAs...>::~repl_evaluator() {
 	// the mode is the process's: a later parse outside this session reads
 	// with the default
 	arith_overflow_off = !overflow_on_by_default;
+	rounding_mode = float_core::rounding::even;
 	auto& repo = idni::options();
 	// the unbind leaves the last field value, which the reset clears, so a
 	// later evaluator starts from its own options
@@ -4285,6 +4307,7 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 	// in the same process (the API) does not inherit the session's
 	// `overflow off`.
 	overflow_mode_scope session_mode(opt.overflow_off);
+	rounding_mode_scope session_rounding(opt.rounding);
 	// the caches a command a limit stopped left are emptied before the
 	// line is read; a command that still finds them full is refused
 	clear_left_after_limit<node>();
@@ -5090,6 +5113,19 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "usage:\n"
 		<< "  stop                    discard the stored run session\n";
 		break;
+	case tau::rounding_sym: out
+		<< "the rounding directive selects how the floating-point operations that follow it\n"
+		<< "round a result their type does not hold\n\n"
+		<< "usage:\n"
+		<< "  rounding even           to nearest, ties to the even last digit (default)\n"
+		<< "  rounding away           to nearest, ties away from zero\n"
+		<< "  rounding up             toward plus infinity\n"
+		<< "  rounding down           toward minus infinity\n"
+		<< "  rounding zero           toward zero\n\n"
+		<< "it holds from where it stands until the next rounding directive, on a line,\n"
+		<< "in a specification and in a constant; reset restores the default. An\n"
+		<< "operation keeps the mode it was written under\n";
+		break;
 	case tau::overflow_sym: out
 		<< "the overflow directive selects the bitvector arithmetic of what follows it\n\n"
 		<< "usage:\n"
@@ -5186,6 +5222,8 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "a free variable is refused: quantify it (ex x ...) or write <:x>\n"
 		<< "inputs under sometimes are read the same way (sat sometimes i1[t] = 1 is F)\n"
 		<< "a formula that reads t outside every temporal operator is refused as too open; write G (...) around it\n"
+		<< "a formula specifies from step 0: a conjunct with no future temporal operator, such as (a S b),\n"
+		<< "is read at step 0 only, with a warning; write G (...) around it to state it at every step\n"
 		<< "a formula gets T or F, or an error that names why it gets none: a refusal, the\n"
 		<< "user's error, an internal or configuration error, or a limit set for the command; an error that says it could not be\n"
 		<< "decided remains only for the cases the README names\n"

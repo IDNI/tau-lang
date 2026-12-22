@@ -178,8 +178,8 @@ struct undecided_zero {
 	time_budget_handled scope;
 	undecided_zero() { note_time_budget_exhausted("test budget"); }
 	test_ba element() const {
-		return from_spec("always o1[t]:sbf = o1[t-1]:sbf'"
-			" && o2[t]:sbf = o1[t-2]:sbf.");
+		return from_spec("always (o1[t]:sbf = o1[t-1]:sbf'"
+			" && o2[t]:sbf = o1[t-2]:sbf).");
 	}
 };
 

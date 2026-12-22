@@ -1,0 +1,244 @@
+"""The case registry of the independent second-order suite and its writer.
+
+A case is a Tau command with the expected outcome:
+  verdict  `sat`/`valid` of a closed sentence; the expected T/F is computed by
+           the oracle from the very text Tau receives (tauparse + oracle);
+  refuse   a command Tau must refuse with an error and no verdict;
+  witness  `solve ex f ...`: the printed functions are substituted back by
+           check_witness.sh, which asks Tau whether the formula then holds;
+  none     `solve` of a sentence with no solution.
+Every case carries a one-line comment: what it checks, and how the expected
+answer was obtained.
+"""
+
+import time
+
+import oracle as O
+import tauparse as P
+
+COST_LIMIT = 4000000
+
+CRASH = 'Assertion|Segmentation|terminate called|Aborted|UNKNOWN'
+
+
+class Case:
+    def __init__(self, group, slug, kind, cmd, comment, expect=None, how=None,
+                 timeout=60, extra=None):
+        self.group = group
+        self.slug = slug
+        self.kind = kind
+        self.cmd = cmd
+        self.comment = comment
+        self.expect = expect
+        self.how = how
+        self.timeout = timeout
+        self.extra = extra or {}
+
+
+class Registry:
+    def __init__(self):
+        self.cases = []
+        self.names = set()
+        self.stats = {}
+
+    def _add(self, case):
+        name = 'so_indep_%s-%s' % (case.group, case.slug)
+        if name in self.names:
+            raise ValueError('duplicate case name %s' % name)
+        self.names.add(name)
+        case.name = name
+        self.cases.append(case)
+        return case
+
+    def verdict(self, group, slug, text, comment, doc=None, verb='sat',
+                timeout=60, how=None, expect=None, annotate=True, literal_order=False):
+        """A closed sentence; the oracle decides it unless `expect` is given
+        together with `how` (an answer by proof, for sizes the oracle cannot
+        enumerate).  `doc`, when given, is the answer a source states: the
+        oracle must agree with it."""
+        if expect is None:
+            if annotate:
+                text = P.annotate(text)
+            if not literal_order:
+                # <= and < on bv[m] are unsigned comparisons in Tau; a case
+                # that means the Boolean order gets it written out
+                text = P.rewrite_orders(text)
+        try:
+            s = P.parse(text, check_order=expect is None)
+            if s.free:
+                raise ValueError('%s: free variables %s' % (slug, s.free))
+        except P.ParseError:
+            # a case answered by proof may use syntax the oracle does not read
+            # (temporal operators, streams)
+            if expect is None:
+                raise
+        if expect is None:
+            k = O.cost(s.tree)
+            if k > COST_LIMIT:
+                raise ValueError('%s: enumeration too large (%d atoms)' % (slug, k))
+            t0 = time.time()
+            expect = s.decide()
+            dt = time.time() - t0
+            how = how or describe(s)
+            self.stats[slug] = dt
+        else:
+            assert how, 'an answer by proof needs its proof'
+        if doc is not None and doc != expect:
+            raise AssertionError('%s: oracle says %s, the source says %s: %s'
+                                 % (slug, expect, doc, text))
+        return self._add(Case(group, slug, 'verdict', '%s %s' % (verb, text),
+                              comment, expect=expect, how=how, timeout=timeout))
+
+    def refuse(self, group, slug, cmd, comment, why, check=None, timeout=60, regex='Error'):
+        """`check` is the sentence the oracle side must also reject (as
+        ill-typed or open), so the case is not refused by mistake."""
+        if check is not None:
+            try:
+                s = P.parse(check)
+                if not s.free:
+                    raise AssertionError('%s: the oracle accepts %r' % (slug, check))
+            except P.TypeError_:
+                pass
+        return self._add(Case(group, slug, 'refuse', cmd, comment, how=why,
+                              timeout=timeout, extra={'regex': regex}))
+
+    def witness(self, group, slug, text, comment, timeout=60):
+        """`solve` of `ex f.. phi`: the front block binds functions only."""
+        text = P.rewrite_orders(P.annotate(text))
+        s = P.parse(text)
+        expect = s.decide()
+        funs, rest = s.front_functions()
+        assert funs, slug
+        how = describe(s)
+        if not expect:
+            return self._add(Case(group, slug, 'none', 'solve ' + text, comment,
+                                  expect=False, how=how, timeout=timeout))
+        # the formula after the front block, as text
+        spec = []
+        for b in funs:
+            ft = b.ftype
+            spec.append('%s:%d:%s' % (b.name, ft.k, ft.base.render()))
+        body = matrix_text(text, len(funs))
+        # the body with the functions free must parse and hold for SOME f
+        return self._add(Case(group, slug, 'witness', 'solve ' + text, comment,
+                              expect=True, how=how, timeout=timeout,
+                              extra={'spec': ' '.join(spec), 'body': body}))
+
+
+def matrix_text(text, nfun):
+    """Strip the leading `ex f:T` binders (one function each) from text."""
+    toks = text.strip()
+    for _ in range(nfun):
+        assert toks.startswith('ex '), toks
+        toks = toks[3:].lstrip()
+        # name
+        i = 0
+        while toks[i].isalnum():
+            i += 1
+        toks = toks[i:]
+        if toks.startswith(':'):
+            # skip the type: balanced < > and [ ]
+            j = 1
+            depth = 0
+            while j < len(toks):
+                c = toks[j]
+                if c in '<[':
+                    depth += 1
+                elif c in '>]':
+                    depth -= 1
+                elif c == ' ' and depth == 0:
+                    break
+                j += 1
+            toks = toks[j:]
+        toks = toks.lstrip()
+    return toks
+
+
+def describe(s):
+    tree = s.tree
+    if O.is_atomless(tree):
+        return 'quantifier elimination over the atomless sbf (oracle.AtomlessEval)'
+    algs = []
+    for a in O.algebras_of(tree):
+        r = a.render()
+        if r not in algs:
+            algs.append(r)
+    return 'enumeration of every element and function over %s' % ', '.join(algs)
+
+
+# --------------------------------------------------------------------------
+# writing the cmake files
+# --------------------------------------------------------------------------
+
+HEADER = """#
+# {title}
+#
+# Generated by tests/second_order_oracle/gen_suite.py; do not edit by hand.
+# Each expected answer comes from tests/second_order_oracle/oracle.py (an
+# enumeration of every element and every Boolean function over small finite
+# algebras, or quantifier elimination over the atomless sbf), or from the
+# proof named in the comment; never from Tau. The comment above each case
+# says what it checks and how its answer was obtained.
+#
+
+include(add_repl_test)
+"""
+
+WITNESS_PREAMBLE = """
+set(_so_indep_witness "${CMAKE_SOURCE_DIR}/tests/second_order_oracle/check_witness.sh")
+"""
+
+
+def cmake_quote(s):
+    return s.replace('\\', '\\\\').replace('"', '\\"').replace('$', '\\$')
+
+
+def emit_case(c):
+    lines = []
+    comment = c.comment.rstrip('.')
+    if c.how:
+        comment += '; answer by ' + c.how if c.kind in ('verdict', 'none', 'witness') \
+            else '; ' + c.how
+    lines.append('# ' + comment)
+    short = c.name[len('so_indep_'):]
+    if c.kind == 'verdict':
+        lines.append('add_repl_test(%s' % c.name)
+        lines.append('\t"%s"' % cmake_quote(c.cmd))
+        lines.append('\t": %s" NO_TRACE TIMEOUT %d)' % ('T' if c.expect else 'F', c.timeout))
+    elif c.kind == 'none':
+        lines.append('add_repl_test(%s' % c.name)
+        lines.append('\t"%s"' % cmake_quote(c.cmd))
+        lines.append('\t"no solution" NO_TRACE TIMEOUT %d)' % c.timeout)
+    elif c.kind == 'refuse':
+        lines.append('add_repl_test(%s' % c.name)
+        lines.append('\t"%s"' % cmake_quote(c.cmd))
+        lines.append('\t"%s" NO_TRACE TIMEOUT %d' % (c.extra.get('regex', 'Error'), c.timeout))
+        lines.append('\tFAIL_REGEX "%%[0-9]+: [TF]|: [TF][\\r\\n]|Syntax Error|%s")' % CRASH)
+    elif c.kind == 'witness':
+        for part in (c.cmd, c.extra['body'], c.extra['spec']):
+            assert not any(ch in part for ch in '"$\\`'), part
+        lines.append('if(NOT CMAKE_HOST_WIN32)')
+        lines.append('\tadd_raw_repl_test(%s' % c.name)
+        lines.append('\t\t"bash ${_so_indep_witness} \\"${TAU_RUN}\\" \\"%s\\" \\"%s\\" \\"%s\\""'
+                     % (c.cmd[len('solve '):], c.extra['body'], c.extra['spec']))
+        lines.append('\t\t"witness checked" FAIL_REGEX "WITNESS CHECK FAILED|%s" TIMEOUT %d)'
+                     % (CRASH, c.timeout))
+        lines.append('endif()')
+    else:
+        raise ValueError(c.kind)
+    return '\n'.join(lines)
+
+
+def write_group(path, title, cases):
+    out = [HEADER.format(title=title)]
+    if any(c.kind == 'witness' for c in cases):
+        out.append(WITNESS_PREAMBLE)
+    section = None
+    for c in cases:
+        if c.extra.get('section') and c.extra['section'] != section:
+            section = c.extra['section']
+            out.append('\n# --- %s\n' % section)
+        out.append('')
+        out.append(emit_case(c))
+    with open(path, 'w') as fh:
+        fh.write('\n'.join(out).rstrip() + '\n')

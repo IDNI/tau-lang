@@ -59,16 +59,16 @@ add_repl_test(output_prefer-complement_value_then_comma
 	"get output-prefer"
 	"output-prefer: *o1=x',o2=prev" NO_FAIL_REGEX NO_TRACE
 	ENV "TAU_OUTPUT_PREFER=o1=x',o2=prev")
-# A value is read as in an input file. A bare `1` on a bv stream is all
-# ones, as the same text is as an input (the number one is `{1}`), and a
+# A value is read as in an input file. A bare `1` on a bv stream is the
+# number one, as the same text is as an input (all ones is `255`), and a
 # value written with the type suffix of an input, `{3}:bv[8]`, is the
 # number 3 and not a parse error of the step. The spec keeps o1 in the
 # formula and allows every value but 7, so the step keeps the preference.
-add_repl_test(output_prefer-bare_one_is_all_ones
+add_repl_test(output_prefer-bare_one_is_the_number_one
 	"o1:bv[8] := out console. run 2 steps G (o1[t] != {7}:bv[8])."
-	"o1\\[0\\] := 255[^0-9].*o1\\[1\\] := 255[^0-9]"
+	"o1\\[0\\] := \\{ 1 \\}[^0-9].*o1\\[1\\] := \\{ 1 \\}[^0-9]"
 	NO_TRACE ENV TAU_OUTPUT_PREFER=o1=1
-	FAIL_REGEX "o1\\[[01]\\] := 1[^0-9]|failed to parse the output-prefer value")
+	FAIL_REGEX "o1\\[[01]\\] := 255|failed to parse the output-prefer value")
 add_repl_test(output_prefer-braced_value_with_type
 	"o1:bv[8] := out console. run 2 steps G (o1[t] != {7}:bv[8])."
 	"o1\\[0\\] := 3[^0-9].*o1\\[1\\] := 3[^0-9]"

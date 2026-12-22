@@ -464,9 +464,10 @@ TEST_SUITE("NormalizeTemporalQuantifiers") {
 	}
 }
 
-// The front end refuses the shapes below written directly, so they reach
-// normalize through the specification's own definitions.
-TEST_SUITE("Normalizer implicit always") {
+// No implicit always: a part without a future operator is read at step 0
+// and stays as written. The parts reach normalize through the
+// specification's own definitions, as a call brings them.
+TEST_SUITE("Normalizer reads no implicit always") {
 	tref applied(const char* sample) {
 		auto nso = get_nso_rr(sample);
 		REQUIRE( nso.has_value() );
@@ -475,20 +476,20 @@ TEST_SUITE("Normalizer implicit always") {
 		return fm.value();
 	}
 
-	TEST_CASE("the members of a chain beside a future one share one always") {
+	TEST_CASE("a past member beside a future one gets no always") {
 		auto r = normalize<node_t>(applied(
-			"p() := o2[t] = 0 || o3[t] = 0. "
+			"p() := (o2[t] = 0) S (o3[t] = 0). "
 			"q() := sometimes o1[t] = 0. p() || q()."));
 		REQUIRE( r.has_value() );
 		CHECK( matches_wff_mod_and_or(r.value(),
-			"(always (o2[t] = 0 || o3[t] = 0)) || (sometimes o1[t] = 0)") );
+			"((o2[t] = 0) S (o3[t] = 0)) || (sometimes o1[t] = 0)") );
 	}
 
-	TEST_CASE("a formula with only past operators is under one always") {
+	TEST_CASE("a formula with only past operators stays as written") {
 		auto r = normalize<node_t>(applied("(o1[t] = 0) S (o2[t] = 0)."));
 		REQUIRE( r.has_value() );
 		CHECK( matches_wff_mod_and_or(r.value(),
-			"always ((o1[t] = 0) S (o2[t] = 0))") );
+			"(o1[t] = 0) S (o2[t] = 0)") );
 	}
 
 	TEST_CASE("the always members beside an LTL operator are merged") {

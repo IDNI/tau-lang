@@ -567,6 +567,101 @@ TEST_SUITE("program_set parameters") {
 	}
 }
 
+// An intersection whose always statements read every stream at step t and
+// write disjoint groups of output streams is decided group by group
+// (api::program_set_realizable): X & Y' is nonempty exactly when on one
+// group the statements of X have a program outside those of Y, and on
+// every other group those of X have a program. An input joins no group.
+TEST_SUITE("program_set output groups") {
+
+	// The number of output groups api::program_set_realizable decides the
+	// intersection @p term spells by; nullopt when it decides it whole.
+	std::optional<size_t> groups_of(const char* term) {
+		auto e = program_set_of_term<node_t>(term_of(term));
+		REQUIRE( e.has_value() );
+		auto g = api_detail::program_set_output_groups<node_t>(e.value());
+		if (!g) return std::nullopt;
+		return g->size();
+	}
+
+	// two values that differ on the group of o2 only, and a third
+	// spelling of the first
+	constexpr const char* differs_a = "{ always (o1[t]:sbf = i1[t]:sbf"
+		" && o2[t]:sbf = 0) }:tau";
+	constexpr const char* differs_b = "{ always o1[t]:sbf = i1[t]:sbf"
+		" && always o2[t]:sbf = 1 }:tau";
+	constexpr const char* same_a = "{ always o2[t]:sbf = 0"
+		" && always o1[t]:sbf = i1[t]:sbf }:tau";
+
+	std::string op(const char* a, const char* o, const char* b) {
+		return std::string(a) + o + b;
+	}
+
+	TEST_CASE("the statements fall into one group per output stream") {
+		CHECK( groups_of(op(differs_a, " & ", differs_b).append("'")
+			.c_str()) == size_t(2) );
+		CHECK( groups_of("{ always (o1[t]:sbf = i1[t]:sbf"
+			" && o2[t]:sbf = i1[t]:sbf) }:tau") == size_t(2) );
+		CHECK( groups_of("{ always (o1[t]:sbf = i1[t]:sbf"
+			" && o2[t]:sbf = o1[t]:sbf) }:tau") == std::nullopt );
+		// the statements that write no output make one group
+		CHECK( groups_of("{ always (o1[t]:sbf = 0 && o2[t]:sbf = 0"
+			" && i2[t]:sbf = 0 && i3[t]:sbf = 0) }:tau") == size_t(3) );
+	}
+	TEST_CASE("what the groups would not decide exactly is kept whole") {
+		// a lookback, a fixed step, a time constraint: the statements
+		// would not all start at step 0
+		CHECK( groups_of("{ always (o1[t]:sbf = o1[t-1]:sbf"
+			" && o2[t]:sbf = 0) }:tau") == std::nullopt );
+		CHECK( groups_of("{ always o1[t]:sbf = 0 && o2[0]:sbf = 1 }:tau")
+			== std::nullopt );
+		CHECK( groups_of("{ always (o1[t]:sbf = 0"
+			" && (o2[t]:sbf = 1 || [t > 0])) }:tau") == std::nullopt );
+		// a statement that is no always statement
+		CHECK( groups_of("{ always o1[t]:sbf = 0"
+			" && sometimes o2[t]:sbf = 1 }:tau") == std::nullopt );
+		// two complements in one intersection
+		CHECK( groups_of("{ always o1[t]:sbf = 0 }:tau'"
+			" & { always o2[t]:sbf = 0 }:tau'") == std::nullopt );
+	}
+	// The constant is one value for both outputs: the groups of o1 and o2
+	// would read it apart.
+	TEST_CASE("an uninterpreted constant met in two groups keeps them whole") {
+		CHECK( groups_of("{ always (o1[t]:sbf = 0 && o2[t]:sbf = 1) }:tau"
+			" & { always (o1[t]:sbf = <:c>:sbf"
+			" && o2[t]:sbf = <:c>:sbf) }:tau'") == std::nullopt );
+	}
+	// The program that writes 0 to o1 and 1 to o2 is outside the second
+	// value whatever c is. The answer of the whole specification, as
+	// before the groups.
+	PS_CASE("an uninterpreted constant shared by two groups is decided whole") {
+		CHECK( nonempty("{ always (o1[t]:sbf = 0 && o2[t]:sbf = 1) }:tau"
+			" & { always (o1[t]:sbf = <:c>:sbf"
+			" && o2[t]:sbf = <:c>:sbf) }:tau'") == T );
+	}
+	PS_CASE("two values that differ on one output group are not equal") {
+		CHECK( nonempty(op(differs_a, " ^ ", differs_b).c_str()) == T );
+		CHECK( nonempty(op(differs_a, " & ", differs_b).append("'")
+			.c_str()) == T );
+		CHECK( nonempty(op(differs_b, " & ", differs_a).append("'")
+			.c_str()) == T );
+	}
+	PS_CASE("two spellings of one value are equal") {
+		CHECK( nonempty(op(differs_a, " ^ ", same_a).c_str()) == F );
+		CHECK( nonempty(op(same_a, " & ", differs_a).append("'")
+			.c_str()) == F );
+	}
+	// On the group of o1 the program is outside the complemented value,
+	// but no program keeps the input i2 at 0: the intersection is empty.
+	PS_CASE("a group with no program empties the intersection") {
+		CHECK( nonempty("{ always (o1[t]:sbf = 0 && o2[t]:sbf = 0"
+			" && i2[t]:sbf = 0) }:tau & { always o1[t]:sbf = 1 }:tau'")
+			== F );
+		CHECK( nonempty("{ always (o1[t]:sbf = 0 && o2[t]:sbf = 0)"
+			" }:tau & { always o1[t]:sbf = 1 }:tau'") == T );
+	}
+}
+
 // The compiled specification of an expression with parameters.
 TEST_SUITE("program_set parameter compilation") {
 

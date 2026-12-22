@@ -163,10 +163,11 @@ TEST_SUITE("program_set compile") {
 		CHECK( c.hidden.empty() );
 	}
 
-	TEST_CASE("a bare conjunct beside a future operator is scoped by always") {
-		auto c = compiled_or_fail(expr::complement(
-			set_of("o1[t]:sbf = i1[t]:sbf && sometimes o1[t]:sbf = 1.")));
-		CHECK( contains(text(c.formula), "always") );
+	// No implicit always: a bare conjunct that reads t beside a future
+	// operator is refused, not scoped by always.
+	TEST_CASE("a bare conjunct beside a future operator is refused") {
+		CHECK( tau::get(std::string("o1[t]:sbf = i1[t]:sbf && "
+			"sometimes o1[t]:sbf = 1.")).value_or(nullptr) == nullptr );
 	}
 }
 

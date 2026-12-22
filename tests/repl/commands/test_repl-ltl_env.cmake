@@ -13,6 +13,9 @@
 include(add_repl_test)
 include(tau_repl_pack)
 
+# These cases are about the LTL pipeline.
+tau_repl_file_env(TAU_LTL_FIXPOINT_ROUTE=off)
+
 # TAU_LTL_EXPORT_STRATEGY=hoa prints the strategy to stderr.
 add_repl_test(ltl_env-export_hoa
 	"ltl F (o1[t] = 1)"

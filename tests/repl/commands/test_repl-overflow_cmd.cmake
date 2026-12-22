@@ -87,10 +87,10 @@ add_repl_test(overflow_cmd-width_past_the_old_cap_accepted
 add_repl_test(overflow_cmd-width_cap_refused
 	"overflow off. n x:bv[65535] << {1}"
 	"over the widest bitvector type \\(width 65535\\)" ${_err} REQUIRES bv)
-add_repl_test(overflow_cmd-subtraction_refused
+# a difference can be negative: it is signed, and no bv
+add_repl_test(overflow_cmd-difference_is_signed
 	"overflow off. n x:bv[8] - y:bv[8] = z:bv[9]"
-	"can be negative.*signed integer types are not available yet" ${_err}
-	REQUIRES bv)
+	"have types int\\[9\\] and bv\\[9\\]" ${_err} REQUIRES bv)
 # every operand of an arithmetic operator is a bitvector, also when the
 # result's type comes from another member of the atom
 add_repl_test(overflow_cmd-sbf_factor_refused
@@ -426,7 +426,7 @@ add_repl_test(overflow_cmd-review1_zero_operands
 add_repl_test(overflow_cmd-review1_zero_shift_has_no_type
 	"overflow off. n 0 << {3}" "is not determined" ${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-review1_zero_minus_zero
-	"overflow off. n 0 - 0 = x:bv[8]" "difference of unsigned" ${_err}
+	"overflow off. valid 0 - 0 = x:bv[8] <-> x = 0" "%1: T[\r\n]"
 	REQUIRES bv)
 add_repl_test(overflow_cmd-review1_remainder_by_zero_alone
 	"overflow off. n {5}:bv[8] % 0" "divides by 0, so it has no value"

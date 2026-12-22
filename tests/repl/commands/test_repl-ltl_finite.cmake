@@ -7,13 +7,22 @@
 include(add_repl_test)
 include(tau_repl_pack)
 
-# ltl_semantics_pair(<name> <cmd> <infinite> <finite>): the verdict of cmd
-# under each semantics.
-function(ltl_semantics_pair name cmd infinite finite)
-	add_repl_test(ltl_finite-${name}-infinite "${cmd}" ": ${infinite}"
+# finite_verdict(<name> <cmd> <regex>): the verdict over finite traces, by the
+# direct fixpoint route and by the LTL pipeline.
+function(finite_verdict name cmd regex)
+	add_repl_test(ltl_finite-${name}-finite "${cmd}" "${regex}"
+		ENV TAU_LTL_SEMANTICS=finite REQUIRES bv)
+	add_repl_test(ltl_finite-${name}-finite-ltlsynt "${cmd}" "${regex}"
+		ENV TAU_LTL_SEMANTICS=finite TAU_LTL_FIXPOINT_ROUTE=off
 		REQUIRES ltlsynt bv)
-	add_repl_test(ltl_finite-${name}-finite "${cmd}" ": ${finite}"
-		ENV TAU_LTL_SEMANTICS=finite REQUIRES ltlsynt bv)
+endfunction()
+
+# ltl_semantics_pair(<name> <cmd> <infinite> <finite>): the verdict of cmd
+# under each semantics, with its line end, since a warning may say `: Tau`.
+function(ltl_semantics_pair name cmd infinite finite)
+	add_repl_test(ltl_finite-${name}-infinite "${cmd}"
+		": ${infinite}(\r|\n|$)" REQUIRES ltlsynt bv)
+	finite_verdict(${name} "${cmd}" ": ${finite}(\r|\n|$)")
 endfunction()
 
 set(_o "o1[t]:bv[1]")
@@ -78,6 +87,12 @@ ltl_semantics_pair(realizable_once_of_input
 	"realizable G(${_o} = 1 <-> once ${_i} = 1)" T T)
 ltl_semantics_pair(realizable_historically_of_input
 	"realizable F(historically ${_i} = 1)" F F)
+# without an operator that reads the steps ahead it speaks of step 0 only: o1 is
+# 1 and then 0, in a trace of two steps or more
+ltl_semantics_pair(sat_historically_alone_beside_fixed_step
+	"sat (historically ${_o} = 1) && o1[1]:bv[1] = 0" T T)
+ltl_semantics_pair(sat_always_historically_beside_fixed_step
+	"sat G(historically ${_o} = 1) && o1[1]:bv[1] = 0" F F)
 ltl_semantics_pair(sat_once_stays
 	"sat (F(G(${_o} = 1))) && (G(F(once ${_o} = 0)))" T T)
 
@@ -130,8 +145,7 @@ function(ltl_semantics_refused_pair name cmd refusal finite)
 			FAIL_REGEX "%[0-9]+: (T|F)|Assertion|Segmentation fault"
 			REQUIRES ltlsynt bv)
 	endif()
-	add_repl_test(ltl_finite-${name}-finite "${cmd}" ": ${finite}"
-		ENV TAU_LTL_SEMANTICS=finite REQUIRES ltlsynt bv)
+	finite_verdict(${name} "${cmd}" ": ${finite}")
 endfunction()
 set(_before_0 "[^\n]* at step 0 is a read before step 0")
 ltl_semantics_refused_pair(lookback_eventuality_needs_witness
@@ -170,9 +184,8 @@ set(_negated_contradiction "sat !(G(o1[t-1]:bv[1] != o1[t-1]:bv[1]))")
 add_repl_test(ltl_finite-sat_negated_contradiction_after_warm_up-infinite
 	"${_negated_contradiction}" "is a read before step 0|: T(\r|\n|$)"
 	FAIL_REGEX ": F(\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt bv)
-add_repl_test(ltl_finite-sat_negated_contradiction_after_warm_up-finite
-	"${_negated_contradiction}" ": T"
-	ENV TAU_LTL_SEMANTICS=finite REQUIRES ltlsynt bv)
+finite_verdict(sat_negated_contradiction_after_warm_up
+	"${_negated_contradiction}" ": T")
 # without a lookback the clause starts at step 0, which every trace has
 ltl_semantics_pair(sat_contradiction_from_start
 	"sat G(o1[t]:bv[1] != o1[t]:bv[1])" F F)

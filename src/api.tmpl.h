@@ -9,7 +9,9 @@
 #include <limits>
 
 #include "api.h"
+#include "parse_error_hint.h"
 #include "backends/bdds/bdd_handle.h"
+#include "engine_streams.h"
 #include "ltl_self_check.h"
 #include "aiger_export.h"
 
@@ -714,6 +716,52 @@ void api<node>::set_colors(bool colors) {
 	idni::TC.set(colors);
 }
 
+namespace api_detail {
+
+/// Whether the engine may use the standard streams (api::set_console).
+inline bool& console_on() {
+	static bool on = true;
+	return on;
+}
+
+/// The handler of the messages while it may not.
+inline logging::message_handler& off_console_handler() {
+	static auto* handler = new logging::message_handler;
+	return *handler;
+}
+
+} // namespace api_detail
+
+template <NodeType node>
+void api<node>::set_console(bool on) {
+	auto& ctx = *definitions<node>::instance().get_io_context();
+	api_detail::console_on() = on;
+	if (on) {
+		ctx.console_input_factory = {};
+		ctx.console_output_factory = {};
+		logging::set_handler({});
+		return;
+	}
+	// a step that needs a value of such an input stops as one that awaits
+	// it, as in the REPL
+	ctx.console_input_factory = [](const std::string&) {
+		return std::make_shared<repl_pending_input_stream>(); };
+	ctx.console_output_factory = [](const std::string&) {
+		return std::make_shared<silent_output_stream>(); };
+	set_message_handler(api_detail::off_console_handler());
+}
+
+template <NodeType node>
+bool api<node>::get_console() { return api_detail::console_on(); }
+
+template <NodeType node>
+void api<node>::set_message_handler(logging::message_handler handler) {
+	api_detail::off_console_handler() = handler;
+	if (api_detail::console_on()) return;
+	if (handler) logging::set_handler(std::move(handler));
+	else logging::set_handler([](severity_level, const std::string&) {});
+}
+
 template <NodeType node>
 void api<node>::set_severity(boost::log::trivial::severity_level level) {
 	logging::set_filter(level);
@@ -906,21 +954,34 @@ result<tref> api<node>::get_term(const std::string& input, bool simplified) {
 // conjunct beside a future temporal operator. Without @p start_at_zero, as
 // for a revision an update applies, the checked formula does not start
 // every statement at step 0 (get_options::start_at_zero). With
-// @p asks_functions, @p input is an argument of solve.
+// @p asks_functions, @p input is an argument of solve. With
+// @p as_specification the text may have several statements, read as their
+// conjunction, and definitions of its own.
 template <NodeType node>
 result<tref> read_formula_input(const std::string& input, bool simplified,
 	bool keep_free_time, bool check_time = false, bool start_at_zero = true,
-	bool asks_functions = false)
+	bool asks_functions = false, bool as_specification = false)
 {
 	using tau = tree<node>;
 	return with_budget<node>([&] {
 		result<tref> r;
-		auto opts = get_options<node>(tau::wff, simplified);
+		auto opts = get_options<node>(as_specification
+			? tau::spec : tau::wff, simplified);
 		opts.keep_free_time = keep_free_time;
 		if (check_time) opts.check_spec_time = check_spec_time<node>;
 		opts.start_at_zero = start_at_zero;
 		opts.asks_functions = asks_functions;
 		TAU_TRY(tref fm, tau::get(input, opts));
+		// the main formula, with the definitions of the text applied
+		if (as_specification && fm) {
+			TAU_TRY(auto read, tau_lang::get_nso_rr<node>(
+				*definitions<node>::instance().get_io_context(), fm));
+			TAU_TRY(fm, nso_rr_apply<node>(read));
+			if (fm && !tau::get(fm).is(tau::wff))
+				return r.with_assert_check_error(code::parse_error,
+					"the text is a term, not a formula",
+					{{label::value, truncate_for_message(input)}});
+		}
 		if (!fm) {
 			return r.with_assert_check_error(code::parse_error, "Failed to parse formula");
 		}
@@ -1012,6 +1073,14 @@ result<tref> api<node>::get_spec_as_written(const std::string& src) {
 template <NodeType node>
 result<bool> check_spec_time(tref spec);
 
+// Adds what classify_parse_error can say of @p text, which did not parse, to
+// the errors of @p r: that a number in a formula is written in braces, say.
+template <NodeType node, typename T>
+void add_parse_hint(result<T>& r, const std::string& text) {
+	if (auto hint = classify_parse_error<node>(text); !hint.empty())
+		r.error(code::parse_error, "Hint: " + hint);
+}
+
 template <NodeType node>
 result<tref> api<node>::get_spec(const std::string& src, bool as_written,
 	bool check_time)
@@ -1025,6 +1094,7 @@ result<tref> api<node>::get_spec(const std::string& src, bool as_written,
 			for (const auto& error : spec.errors())
 				r.error(code::parse_error, error);
 			if (!r.has_error()) r.error(code::parse_error, messages::failed_to_parse_spec);
+			add_parse_hint<node>(r, src);
 			DBG(assert(r.is_well_formed());)
 			return r;
 		}
@@ -2332,13 +2402,6 @@ result<tref> normal_form(tref expr, W&& on_wff, B&& on_bf,
 	TAU_TRY(tref simplified, api<node>::simplify(
 		join_registered_definitions<node>(expr)));
 	TAU_TRY(tref a, api<node>::apply_all_defs(simplified));
-	// A form that pushes a negation into an antecedent, or into an operand
-	// of `<->` or `^^`, without a future operator beside one with it would
-	// move that part's implicit `always` below the negation: it is made
-	// explicit first.
-	if (tau::get(a).is(tau::wff)) {
-		TAU_TRY(a, (place_implicit_always<node, true>(a)));
-	}
 	tref n = nullptr;
 	switch (tau::get(a).get_type()) {
 	case tau::wff: { TAU_TRY(n, on_wff(a)); break; }
@@ -2597,7 +2660,9 @@ result<tref> api<node>::anti_prenex(tref fm) {
 		TAU_TRY(auto widened, pack_widen_arithmetic<node>(
 			fuse_constants<node>(fm)));
 		TAU_TRY(auto simplified, simplify(widened));
-		TAU_TRY(auto a, anti_prenexing::anti_prenex<node>(simplified));
+		TAU_TRY(auto a, pack_ask_over_carriers<node>(simplified,
+			[](tref asked) {
+				return anti_prenexing::anti_prenex<node>(asked); }));
 		r = a;
 		DBG(assert(r.is_well_formed());)
 		return r;
@@ -2624,7 +2689,9 @@ result<tref> api<node>::eliminate_quantifiers(tref fm) {
 		TAU_TRY(expanded, pack_widen_arithmetic<node>(
 			fuse_constants<node>(expanded)));
 		TAU_TRY(auto applied, simplify(expanded));
-		TAU_TRY(auto e, anti_prenexing::anti_prenex<node>(applied));
+		TAU_TRY(auto e, pack_ask_over_carriers<node>(applied,
+			[](tref asked) {
+				return anti_prenexing::anti_prenex<node>(asked); }));
 		// The substitutions of the elimination build atoms whose folds
 		// wait for the widening pass; the pass gives them their folds.
 		TAU_TRY(e, pack_widen_arithmetic<node>(e));
@@ -2932,15 +2999,31 @@ result<bool> api<node>::decide_realizable(tref fm) {
 			if (auto fast = ba_fast_path_sat<node>(fm); fast.has_value()) {
 				return checked(by_satisfiability(fast.value()));
 			}
-		// LT-7: the synthesis backend reports "no verdict" as a result<T>
-		// error, not an UNREALIZABLE answer; is_ltl_aba_realizable propagates
-		// it through r below, same as any other error.
-		TAU_TRY(tref target, realizability_target_of(fm));
 		// the self-check plays the strategy of the verdict's data game,
 		// which that game builds after its verdict
 		std::optional<data_game_reuse_scope<node>> reuse;
 		if (ltl_self_check_steps() && !ltl_finite_semantics())
 			reuse.emplace();
+		// The direct fixpoint route reads the formula as written, before
+		// normalization changes its shape: the main formula of a spec
+		// root, its definitions applied.
+		{
+			tref main = fm;
+			if (tau::get(fm).is(tau::spec)) {
+				TAU_TRY(main, apply_all_defs(fm));
+			}
+			auto fv = r.merge_take(fixpoint_route_realizable<node>(
+				inputs_before_start_as_outputs<node>(
+					flatten_always_conjuncts<node>(main)), 0));
+			if (!fv) return r;
+			if (*fv != fixpoint_verdict::not_taken)
+				return checked(result<bool>(
+					*fv == fixpoint_verdict::realizable));
+		}
+		// LT-7: the synthesis backend reports "no verdict" as a result<T>
+		// error, not an UNREALIZABLE answer; is_ltl_aba_realizable propagates
+		// it through r below, same as any other error.
+		TAU_TRY(tref target, realizability_target_of(fm));
 		// With no input stream the system chooses the whole trace, so a
 		// formula is realizable exactly when it is satisfiable. A verdict
 		// the LTL(ABA) pipeline does not give, as for a fixed step under
@@ -3044,6 +3127,204 @@ result<bool> api<node>::decide_realizable(tref fm) {
 	return final_verdict;
 }
 
+namespace api_detail {
+
+// The statements of one group of output streams of an intersection
+// (program_set_output_groups): the conjuncts of the always statements of
+// its positive literals, and of its complemented literal, that write the
+// outputs of the group, or, in the one group of no output, that write none.
+// Each list holds a conjunct once, in the order first met.
+template <NodeType node>
+struct program_set_output_group {
+	trefs positive;
+	trefs negative;
+};
+
+// Appends the conjuncts of @p fm to @p out, read through parentheses and
+// nested `&&`.
+template <NodeType node>
+void program_set_conjuncts(tref fm, trefs& out) {
+	using tau = tree<node>;
+	const auto& t = tau::get(fm);
+	if (t.child_is(tau::wff_parenthesis)) {
+		program_set_conjuncts<node>(t[0].first(), out);
+		return;
+	}
+	if (t.child_is(tau::wff_and)) {
+		for (tref c : t[0].get_children())
+			program_set_conjuncts<node>(c, out);
+		return;
+	}
+	out.push_back(fm);
+}
+
+// The groups of output streams of the intersection @p e, when it has two
+// or more; nullopt otherwise, and the intersection is decided whole.
+//
+// @p e, in negation normal form, is an intersection of literals, at most
+// one of them complemented, and each literal, prepared as the compilation
+// prepares it (prepare_literal), is a conjunction of always statements
+// with no temporal operator in their bodies, every stream of which is read
+// at step t: no lookback, no fixed step, no forward reference, no time
+// constraint. Every statement then starts at step 0, `always (A && B)` is
+// `always A && always B`, and a part with no future operator, which a
+// specification reads at step 0 only, is not there to split. The conjuncts
+// of the bodies are grouped by the output streams they share (union-find):
+// an input joins no group, and the conjuncts that write no output make one
+// group. The programs of a literal are the product of those of its groups.
+//
+// Kept whole: an expression over finite traces, whose end the system
+// chooses once for all the groups; a literal that reads a hidden stream of
+// Tau's own or `this`, a stream of no known direction, or holds a value of
+// type tau (whose streams no walk below sees), a call or a capture; and a
+// variable or an uninterpreted constant met in two groups, whose one value
+// would couple them.
+template <NodeType node>
+std::optional<std::vector<program_set_output_group<node>>>
+	program_set_output_groups(const program_set_expr<node>& e)
+{
+	using tau = tree<node>;
+	using expr = program_set_expr<node>;
+	using kind = typename expr::kind;
+	if (ltl_finite_routing()) return std::nullopt;
+	// the literals, each with its polarity: true when positive
+	std::vector<std::pair<tref, bool>> literals;
+	size_t complemented = 0;
+	bool flat = true;
+	std::function<void(const expr&)> walk = [&](const expr& x) {
+		if (!flat) return;
+		if (x.op == kind::literal) literals.emplace_back(x.spec, true);
+		else if (x.op == kind::complement
+			&& x.args[0].op == kind::literal)
+		{
+			literals.emplace_back(x.args[0].spec, false);
+			++complemented;
+		} else if (x.op == kind::intersection)
+			for (const auto& a : x.args) walk(a);
+		else flat = false;
+	};
+	walk(nnf_program_set<node>(e));
+	if (!flat || complemented > 1) return std::nullopt;
+	struct conjunct {
+		tref fm = nullptr;
+		bool positive = true;
+		std::vector<std::string> outputs;
+		std::vector<std::string> symbols;
+	};
+	std::vector<conjunct> cs;
+	// a temporal operator in a body (always_part_body lets `once` and
+	// `historically` through) reads other steps than t
+	auto kept_whole = [](tref n) {
+		const auto& x = tau::get(n);
+		return x.is(tau::constraint) || x.is(tau::ref)
+			|| x.is(tau::capture) || is_temporal_quantifier<node>(n)
+			|| x.is(tau::wff_once) || x.is(tau::wff_historically)
+			|| (x.is_ba_constant()
+				&& is_spec_type<node>(x.get_ba_type()));
+	};
+	// the output streams and the symbols of @p c; false when one of its
+	// reads keeps the intersection whole
+	auto read = [&](conjunct& c) {
+		const auto& t = tau::get(c.fm);
+		if (t.find_top(kept_whole)) return false;
+		for (tref v : t.select_top(is<node, tau::variable>)) {
+			const auto& var = tau::get(v);
+			if (!var.child_is(tau::io_var)) {
+				const std::string& name = get_var_name<node>(v);
+				if (name.empty()) return false;
+				c.symbols.push_back(std::string(
+					var.child_is(tau::uconst_name) ? "<>" : "")
+					+ name);
+				continue;
+			}
+			tref iov = tau::trim(v);
+			const auto& io = tau::get(iov);
+			if (io.children_size() < 2) return false;
+			const auto& off = tau::get(io.child(1));
+			// the offset is the time variable itself
+			if (!off.has_child() || !off[0].is(tau::variable))
+				return false;
+			const std::string& name = get_var_name<node>(iov);
+			if (name.empty() || name == "this"
+				|| is_engine_stream_name(name)
+				|| is_reserved_stream_name(name)) return false;
+			const size_t dir = io_var_direction<node>(iov);
+			if (dir == 2) c.outputs.push_back(name);
+			else if (dir != 1) return false;
+		}
+		return true;
+	};
+	for (const auto& [spec, positive] : literals) {
+		auto prepared = program_set_detail::prepare_literal<node>(spec);
+		if (!prepared.has_value()) return std::nullopt;
+		trefs clauses;
+		program_set_conjuncts<node>(prepared.value(), clauses);
+		for (tref clause : clauses) {
+			tref body = program_set_detail::always_part_body<node>(
+				clause);
+			if (!body) return std::nullopt;
+			trefs parts;
+			program_set_conjuncts<node>(body, parts);
+			for (tref p : parts) {
+				conjunct c;
+				c.fm = p;
+				c.positive = positive;
+				if (!read(c)) return std::nullopt;
+				cs.push_back(std::move(c));
+			}
+		}
+	}
+	// union-find over the conjuncts, by the outputs they write
+	std::vector<size_t> up(cs.size());
+	for (size_t i = 0; i < up.size(); ++i) up[i] = i;
+	auto root = [&up](size_t i) {
+		while (up[i] != i) i = up[i] = up[up[i]];
+		return i;
+	};
+	std::unordered_map<std::string, size_t> writer;
+	for (size_t i = 0; i < cs.size(); ++i)
+		for (const auto& o : cs[i].outputs) {
+			auto [it, fresh] = writer.emplace(o, i);
+			if (fresh) continue;
+			const size_t a = root(i), b = root(it->second);
+			if (a != b) up[std::max(a, b)] = std::min(a, b);
+		}
+	// the groups, in the order first met
+	std::vector<program_set_output_group<node>> groups;
+	std::unordered_map<size_t, size_t> group_of_root;
+	std::optional<size_t> no_output;
+	std::unordered_map<std::string, size_t> group_of_symbol;
+	auto add = [](trefs& list, tref fm) {
+		if (std::ranges::find(list, fm) == list.end())
+			list.push_back(fm);
+	};
+	for (size_t i = 0; i < cs.size(); ++i) {
+		size_t g;
+		if (cs[i].outputs.empty()) {
+			if (!no_output) {
+				no_output = groups.size();
+				groups.emplace_back();
+			}
+			g = *no_output;
+		} else {
+			auto [it, fresh] = group_of_root.emplace(root(i),
+				groups.size());
+			if (fresh) groups.emplace_back();
+			g = it->second;
+		}
+		for (const auto& s : cs[i].symbols) {
+			auto [it, fresh] = group_of_symbol.emplace(s, g);
+			if (!fresh && it->second != g) return std::nullopt;
+		}
+		add(cs[i].positive ? groups[g].positive : groups[g].negative,
+			cs[i].fm);
+	}
+	if (groups.size() < 2) return std::nullopt;
+	return groups;
+}
+
+} // namespace api_detail
+
 template <NodeType node>
 result<program_set_compiled<node>> api<node>::program_set_compile(tref term) {
 	return with_budget<node>([&] {
@@ -3098,7 +3379,7 @@ result<bool> api<node>::program_set_realizable(
 		// are few (program-set-max-disjuncts). A parameter keeps the
 		// expression whole: the set is nonempty under every value of it
 		// only as a whole, not one intersection for all values.
-		auto decide_part = [&](const program_set_expr<node>& part)
+		auto decide_compiled = [&](const program_set_expr<node>& part)
 			-> result<bool>
 		{
 			result<bool> pr;
@@ -3106,6 +3387,142 @@ result<bool> api<node>::program_set_realizable(
 				compiled.inputs));
 			if (!c) return pr;
 			auto v = pr.merge_take(decide_realizable(c->formula));
+			if (!v) return pr;
+			return pr.with_assert_check_value(*v);
+		};
+		// An intersection whose statements fall into two or more groups
+		// of output streams (program_set_output_groups) is the product of
+		// its groups: X & Y' is nonempty exactly when on one group K the
+		// statements of X have a program outside those of Y, and on every
+		// other group J those of X have a program. Each is decided alone,
+		// over the inputs of the whole expression: about two decisions
+		// per group, with no joint elimination over the outputs of all
+		// of them, and none on a group where the statements of Y are
+		// among those of X (two spellings of one value). nullopt when
+		// the intersection does not split; a result with no value when
+		// a group gave none, and the intersection is then decided whole.
+		auto by_output_groups = [&](const program_set_expr<node>& part)
+			-> std::optional<result<bool>>
+		{
+			using expr_t = program_set_expr<node>;
+			auto groups = api_detail::program_set_output_groups<node>(
+				part);
+			if (!groups) return std::nullopt;
+			const size_t n = groups->size();
+			LOG_DEBUG << "Program-set intersection split into output "
+				"groups: " << n;
+			auto name = [n](size_t i) {
+				return "output group " + std::to_string(i + 1)
+					+ " of " + std::to_string(n);
+			};
+			// the statements of a group, as one literal: each is read
+			// at step t, so one always holds them all
+			auto literal = [](const trefs& statements) {
+				use_hooks_guard<node> hooks_off(false);
+				return expr_t::literal(tau::build_wff_always(
+					tau::build_wff_and(statements)));
+			};
+			// The strategies of the group decisions are those of the
+			// verdict when it is T: the program of the intersection is
+			// their product.
+			strategy_export_scope exports;
+			result<bool> gr;
+			// the decided groups: empty or nonempty
+			std::vector<std::pair<size_t, result<bool>>> empty, nonempty;
+			std::optional<size_t> broken;
+			if (std::ranges::any_of(*groups, [](const auto& g) {
+				return !g.negative.empty(); }))
+			{
+				for (size_t i = 0; i < n && !broken; ++i) {
+					const auto& g = (*groups)[i];
+					// X_K inside Y_K: no program of X_K is outside
+					// it, nor any at all where Y has no statement
+					if (std::ranges::all_of(g.negative, [&](tref c) {
+						return std::ranges::find(g.positive, c)
+							!= g.positive.end(); })) continue;
+					expr_t x = expr_t::complement(literal(g.negative));
+					if (!g.positive.empty())
+						x = expr_t::intersection(literal(g.positive),
+							std::move(x));
+					auto v = decide_compiled(x);
+					if (!v.has_value()) return std::move(v);
+					if (v.value()) {
+						broken = i;
+						nonempty.emplace_back(i, std::move(v));
+					} else empty.emplace_back(i, std::move(v));
+				}
+				if (!broken) {
+					// On no group is a program outside the
+					// complemented value: the reports are the
+					// verdict's, and no one strategy of the
+					// environment beats every group.
+					for (auto& e : empty)
+						gr.append(std::move(e.second).report());
+					report_env_counter_strategy(gr.report(), false,
+						"the intersection was decided on each group "
+						"of its output streams alone, and on none is "
+						"a program outside the complemented value");
+					return gr.with_assert_check_value(false);
+				}
+			}
+			// The decisions that did not give the verdict: candidates,
+			// kept out of every print (hide).
+			auto losers = [&]() {
+				report others;
+				for (auto& e : empty) append_rejected_candidate(
+					others, "on this output group no program is "
+					"outside the complemented value", name(e.first),
+					std::move(e.second).report());
+				return others;
+			};
+			auto hide = [](report& others) {
+				hide_rejected_candidates(others,
+					[](const std::string& m) {
+						LOG_DEBUG << "Output group that did not "
+							"give the verdict: " << m;
+					});
+			};
+			for (size_t i = 0; i < n; ++i) {
+				if (broken && i == *broken) continue;
+				const auto& g = (*groups)[i];
+				if (g.positive.empty()) continue;
+				auto v = decide_compiled(literal(g.positive));
+				if (!v.has_value()) return std::move(v);
+				if (v.value()) {
+					nonempty.emplace_back(i, std::move(v));
+					continue;
+				}
+				// No program writes the outputs of this group as X
+				// asks, so none is in the intersection: its report,
+				// last, is the verdict's.
+				report others = losers();
+				for (auto& e : nonempty) append_rejected_candidate(
+					others, "this output group has a program",
+					name(e.first), std::move(e.second).report());
+				hide(others);
+				gr.append(std::move(others));
+				gr.append(std::move(v).report());
+				return gr.with_assert_check_value(false);
+			}
+			report others = losers();
+			hide(others);
+			gr.append(std::move(others));
+			for (auto& e : nonempty)
+				gr.append(std::move(e.second).report());
+			exports.commit(gr.report());
+			return gr.with_assert_check_value(true);
+		};
+		auto decide_part = [&](const program_set_expr<node>& part)
+			-> result<bool>
+		{
+			result<bool> pr;
+			if (auto g = by_output_groups(part)) {
+				if (g->has_value()) return std::move(*g);
+				append_rejected_candidate(pr, "an output group of this "
+					"intersection was not decided", "",
+					std::move(*g).report());
+			}
+			auto v = pr.merge_take(decide_compiled(part));
 			if (!v) return pr;
 			return pr.with_assert_check_value(*v);
 		};
@@ -3184,6 +3601,21 @@ result<bool> api<node>::program_set_realizable(
 					r.append(std::move(decided.back()).report());
 					return r.with_assert_check_value(true);
 				}
+			}
+		}
+		// An expression that is one intersection is decided over its
+		// output groups as a part of a union is; a parameter keeps it
+		// whole, as it keeps a union whole.
+		if (program_set_parameters<node>(expr).empty()) {
+			if (auto g = by_output_groups(expr)) {
+				if (g->has_value()) {
+					auto v = r.merge_take(std::move(*g));
+					if (!v) return r;
+					return r.with_assert_check_value(*v);
+				}
+				append_rejected_candidate(r, "an output group of this "
+					"intersection was not decided", "",
+					std::move(*g).report());
 			}
 		}
 		// The compiled specification is a formula over the visible and
@@ -3363,6 +3795,17 @@ result<bool> api<node>::sat_prepared(tref fm) {
 		// whole-query BA fast path; falls through when undecided.
 		if (auto fast = ba_fast_path_sat<node>(fm); fast.has_value()) {
 			return r.with_assert_check_value(fast.value());
+		}
+		// The direct fixpoint route reads the formula as written, before
+		// normalization changes its shape (as is_tau_formula_sat reads it).
+		{
+			auto fv = r.merge_take(fixpoint_route_realizable<node>(
+				inputs_before_start_as_outputs<node>(
+					flatten_always_conjuncts<node>(fm)), 0));
+			if (!fv) return r;
+			if (*fv != fixpoint_verdict::not_taken)
+				return r.with_assert_check_value(
+					*fv == fixpoint_verdict::realizable);
 		}
 		// A normalization failure is an error without a verdict, as in
 		// realizability_target_of().
@@ -3701,9 +4144,9 @@ result<bool> api<node>::decide_valid(tref fm) {
 			// The formula sat decides of f: a spec root is unwrapped, with
 			// its definitions applied, before it is negated (sat takes a
 			// formula, and negating the spec node itself wraps it instead
-			// of its main formula); the invariant reading of a past formula
-			// is the `always` of its conjuncts, which has to sit under the
-			// negation; every input is read as an output.
+			// of its main formula); a past formula is read at step 0, as
+			// written (no implicit always); every input is read as an
+			// output.
 			auto negation_of = [](tref f) -> result<tref> {
 				result<tref> r;
 				tref main = f;
@@ -3713,10 +4156,6 @@ result<bool> api<node>::decide_valid(tref fm) {
 						return r.with_assert_check_error(
 							code::invalid_argument, "Invalid formula");
 				}
-				if (has_past_operators<node>(main)
-					&& !tau::get(main).find_top(
-						is_future_temporal_quantifier<node>))
-						main = always_of_bare_conjuncts<node>(main);
 				return r.with_assert_check_value(inputs_as_outputs<node>(
 					tau::build_wff_neg(main),
 					definitions<node>::instance().get_io_context()));
@@ -4081,11 +4520,14 @@ result<bool> free_variable_refusal(tref normalized) {
 	return r.with_value(true);
 }
 
-// The normal form `run` builds its program from: the definitions and main
-// formula @p nso_rr applied, normalized; a failure is the error `run` gives.
-// With @p every_definition, @p nso_rr holds every definition its main
-// formula may call, the registered ones too, so a call that none of them
-// applies to has none, and `run` refuses it (refuse_unresolved_calls).
+// The form `run` builds its program from: the definitions and main formula
+// @p nso_rr applied, normalized; a failure is the error `run` gives. A
+// formula the direct fixpoint route plays (fixpoint_route_plays) stays as
+// written: the normal form of `(always a) -> (always b)` can need more events
+// than the formula itself, which the route refuses. With @p every_definition,
+// @p nso_rr holds every definition its main formula may call, the registered
+// ones too, so a call that none of them applies to has none, and `run`
+// refuses it (refuse_unresolved_calls).
 template <NodeType node>
 result<tref> run_normal_form(const rr<node>& nso_rr,
 	bool every_definition = false)
@@ -4102,6 +4544,7 @@ result<tref> run_normal_form(const rr<node>& nso_rr,
 		TAU_TRY(applied, refuse_unresolved_calls<node>(applied,
 			nso_rr.rec_relations));
 	}
+	if (fixpoint_route_plays<node>(applied)) return r.with_value(applied);
 	TAU_TRY_OR(tref normalized, normalizer<node>(applied),
 		code::internal_error, "Normalization failed");
 	return r.with_value(normalized);
@@ -4284,7 +4727,10 @@ result<interpreter<node>> api<node>::get_interpreter(tref spec,
 		warn_dead_time_constraints<node>(spec, r);
 		warn_next_operator_names<node>(spec, r);
 		TAU_TRY([[maybe_unused]] bool bound, check_spec_time<node>(spec));
-		warn_implicit_always<node>(spec, r);
+		// the parse warned about a formula with a future operator
+		// (warn_implicit_always_of_input)
+		if (!tau::get(spec).find_top(is_future_temporal_quantifier<node>))
+			warn_implicit_always<node>(spec, r);
 		if (auto names = spec_free_variables<node>(spec); !names.empty())
 			return r.with_error(code::invalid_argument,
 				spec_free_variables_message(names));
@@ -4524,7 +4970,9 @@ result<tref> api<node>::infer(tref expr, bool use_defaults,
 		const tref fragment = tau::get(inferred).is(tau::wff)
 			&& open_time_fragment<node>(inferred) ? inferred : nullptr;
 		inferred = unnest_nested_always<node>(inferred);
-		inferred = scope_bare_clauses<node>(inferred);
+		// no implicit always; a fragment is checked as the parse checks
+		// it, and given back as written (below)
+		if (fragment) inferred = scope_bare_clauses<node>(inferred);
 		TAU_TRY(inferred, shift_forward_references<node>(inferred));
 
 		if constexpr (pack_has_tau_ba_v<node>) {
@@ -4798,7 +5246,10 @@ result<tref> api<node>::simplify_keeping_warm_ups(tref expr, bool negate) {
 		TAU_TRY(tref inferred, simplify_as_written(joined));
 		warn_dead_time_constraints<node>(inferred, r);
 		warn_next_operator_names<node>(inferred, r);
-		warn_implicit_always<node>(inferred, r);
+		// the parse warned about a formula with a future operator
+		// (warn_implicit_always_of_input)
+		if (!tau::get(inferred).find_top(is_future_temporal_quantifier<node>))
+			warn_implicit_always<node>(inferred, r);
 		TAU_TRY(tref pinned, pin_main(inferred, negate));
 		tref e = canonize_quantifier_ids<node>(tau::reget(pinned));
 		if (!e) r.error(code::internal_error, "Simplification failed");

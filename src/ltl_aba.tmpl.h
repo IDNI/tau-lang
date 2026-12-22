@@ -16,6 +16,7 @@
 #include "ltl_synth_game.h"
 #include "satisfiability.h"
 #include "backends/bdds/data_bdd.h"
+#include "floating_point/float_circuits.h"
 #include "reset_hooks.h"
 
 #undef LOG_CHANNEL_NAME
@@ -50,5 +51,7 @@
 #include "ltl_aba_data_game.tmpl.h"
 #include "ltl_aba_builders.tmpl.h"
 #include "ltl_aba_compositional.tmpl.h"
+// The direct fixpoint route builds its games for the data game above.
+#include "fixpoint_route.h"
 
 #endif // __IDNI__TAU__LTL_ABA_TMPL_H__

@@ -26,6 +26,7 @@
 
 #include "boolean_algebras/ba_pack_traits.h"
 #include "overflow_mode.h"
+#include "rounding_mode.h"
 #include "boolean_algebras/tau/tau_ba.h"
 #include "api.h"
 #include "io_context.h"
@@ -97,6 +98,9 @@ struct repl_evaluator {
 		/// The session's arithmetic: true after `overflow off` (typed
 		/// widths, no wrap), false after `overflow on` (overflow_mode.h).
 		bool overflow_off = !overflow_on_by_default;
+		/// The session's rounding of floating-point results
+		/// (rounding_mode.h).
+		float_core::rounding rounding = float_core::rounding::even;
 	};
 
 	/**
@@ -522,9 +526,12 @@ private:
 	/// (check_spec_time_written_out) or the scoping check
 	/// (missing_temp_quants) as that command typed now would be: its calls
 	/// written out by the definitions in force now, not by those in force
-	/// when the entry was stored. Prints the refusal. Only an entry with a
-	/// call is read again: one without reads as it did when it was stored.
-	/// The command runs an entry as stored, scoped by the definitions in
+	/// when the entry was stored. Prints the refusal. An entry is stored
+	/// as written, its time open (stored_fragments_under_always): a command
+	/// that decides or runs an entry without a call refuses a time t
+	/// outside every temporal operator of it (check_spec_time), and warns
+	/// about a part of it read at step 0 only, as for the formula typed in
+	/// its place. The command runs an entry as stored, scoped by the definitions in
 	/// force then: an entry with a call that those in force now would
 	/// scope otherwise is refused, so the check reads the entries as they
 	/// run.
@@ -563,6 +570,9 @@ private:
 	/// @brief Execute `overflow on|off` from @p n: the arithmetic of what
 	/// the session reads next (overflow_mode.h).
 	void overflow_cmd(const tt& n);
+	/// `rounding even|away|up|down|zero`: the mode of the floating-point
+	/// operations the session reads next (rounding_mode.h).
+	void rounding_cmd(const tt& n);
 
 	/// @brief Turn bv-widening off again, with an error, when an option
 	/// command turned it on under `overflow off`: the two exclude each

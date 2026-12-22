@@ -20,12 +20,14 @@ add_repl_test(realizable_cmd-independent_props-eight_responses_sat
 	"sat ((((((((G ((o1[t]:bv[1] = {1}:bv[1]) -> (F (o2[t]:bv[1] = {1}:bv[1])))) && (G ((o3[t]:bv[1] = {1}:bv[1]) -> (F (o4[t]:bv[1] = {1}:bv[1]))))) && (G ((o5[t]:bv[1] = {1}:bv[1]) -> (F (o6[t]:bv[1] = {1}:bv[1]))))) && (G ((o7[t]:bv[1] = {1}:bv[1]) -> (F (o8[t]:bv[1] = {1}:bv[1]))))) && (G ((o9[t]:bv[1] = {1}:bv[1]) -> (F (o10[t]:bv[1] = {1}:bv[1]))))) && (G ((o11[t]:bv[1] = {1}:bv[1]) -> (F (o12[t]:bv[1] = {1}:bv[1]))))) && (G ((o13[t]:bv[1] = {1}:bv[1]) -> (F (o14[t]:bv[1] = {1}:bv[1]))))) && (G ((o15[t]:bv[1] = {1}:bv[1]) -> (F (o16[t]:bv[1] = {1}:bv[1])))))"
 	"\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*%1: T[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|REALIZABLE \\([^i]|%1: T[\r\n].*%[0-9]+: "
-	TIMEOUT 60 REQUIRES ltlsynt)
+	TIMEOUT 60 REQUIRES ltlsynt
+	ENV TAU_LTL_FIXPOINT_ROUTE=off)
 add_repl_test(realizable_cmd-independent_props-seven_requests
 	"realizable (((((((G ((i1[t]:bv[1] = {1}:bv[1]) -> (F (o1[t]:bv[1] = {1}:bv[1])))) && (G ((i2[t]:bv[1] = {1}:bv[1]) -> (F (o2[t]:bv[1] = {1}:bv[1]))))) && (G ((i3[t]:bv[1] = {1}:bv[1]) -> (F (o3[t]:bv[1] = {1}:bv[1]))))) && (G ((i4[t]:bv[1] = {1}:bv[1]) -> (F (o4[t]:bv[1] = {1}:bv[1]))))) && (G ((i5[t]:bv[1] = {1}:bv[1]) -> (F (o5[t]:bv[1] = {1}:bv[1]))))) && (G ((i6[t]:bv[1] = {1}:bv[1]) -> (F (o6[t]:bv[1] = {1}:bv[1]))))) && (G ((i7[t]:bv[1] = {1}:bv[1]) -> (F (o7[t]:bv[1] = {1}:bv[1])))))"
 	"\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*%1: T[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|REALIZABLE \\([^i]|%1: T[\r\n].*%[0-9]+: "
-	TIMEOUT 60 REQUIRES ltlsynt)
+	TIMEOUT 60 REQUIRES ltlsynt
+	ENV TAU_LTL_FIXPOINT_ROUTE=off)
 add_repl_test(realizable_cmd-independent_props-unrealizable
 	"realizable (G (o1[t]:bv[1] = {1}:bv[1])) && (F (!(o1[t]:bv[1] = {1}:bv[1])))"
 	": F" REQUIRES ltlsynt)
@@ -34,13 +36,15 @@ add_repl_test(realizable_cmd-independent_props-unrealizable
 add_repl_test(realizable_cmd-independent_props-unrealizable_by_abstraction
 	"realizable G ((i1[t]:bv[8] = {3}:bv[8]) -> F (o1[t]:bv[8] = {5}:bv[8])) && F (G (o1[t]:bv[8] != {5}:bv[8]))"
 	"UNREALIZABLE \\(independent propositions\\).*: F[\r\n]"
-	REQUIRES ltlsynt)
+	REQUIRES ltlsynt
+	ENV TAU_LTL_FIXPOINT_ROUTE=off)
 # two streams in one atom: the data game still decides
 add_repl_test(realizable_cmd-independent_props-related_streams_unchanged
 	"realizable (G (o1[t]:bv[2] = i1[t]:bv[2])) && (G (F (o1[t]:bv[2] != {0}:bv[2])))"
 	"UNREALIZABLE \\(data game\\).*: F[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|independent propositions"
-	REQUIRES ltlsynt)
+	REQUIRES ltlsynt
+	ENV TAU_LTL_FIXPOINT_ROUTE=off)
 
 # An atom is an independent proposition only if its stream can make it true
 # and can make it false. These cases took qlt atoms that hold for every point
@@ -96,7 +100,8 @@ add_repl_test(realizable_cmd-independent_props-qlt_named_interval_undecided
 add_repl_test(realizable_cmd-independent_props-qlt_point_takes_both_values
 	"sat !(T S (o1[t]:qlt != {1}:qlt))"
 	"\\] REALIZABLE \\(independent propositions\\).*: T[\r\n]"
-	REQUIRES ltlsynt)
+	REQUIRES ltlsynt
+	ENV TAU_LTL_FIXPOINT_ROUTE=off)
 add_repl_test(realizable_cmd-independent_props-qlt_complement_takes_both_values
 	"realizable !(T S (o1[t]:qlt' != {(-inf,1) | (1,+inf)}:qlt))"
 	"A qlt constant holds one rational, and an infinity is none" NO_TRACE
@@ -107,7 +112,7 @@ add_repl_test(realizable_cmd-independent_props-qlt_complement_takes_both_values
 add_repl_test(realizable_cmd-independent_props-nlang_assumed_not_proven
 	"sat !(T S (o1[t]:nlang != {it rains}:nlang))"
 	"\\] REALIZABLE \\(data game\\).*: T[\r\n]" NO_TRACE
-	ENV TAU_NLANG_PROVIDER= TAU_NLANG_ENDPOINT= TAU_NLANG_MODEL=
+	ENV TAU_LTL_FIXPOINT_ROUTE=off TAU_NLANG_PROVIDER= TAU_NLANG_ENDPOINT= TAU_NLANG_MODEL=
 		TAU_NLANG_API_KEY= OPENAI_API_KEY= ANTHROPIC_API_KEY= TAU_NLANG_EFFORT=
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|independent propositions"
 	REQUIRES ltlsynt)
@@ -1058,7 +1063,7 @@ add_repl_test(realizable_cmd-data_check_observed_until_past_input
 add_repl_test(realizable_cmd-observed_pass_decides_until_past_input
 	"realizable (o1[t+1]:sbf = i1[t]:sbf) until (o1[t+1]:sbf = {X&Y}:sbf)" ": T"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|data game"
-	REQUIRES ltlsynt ENV TAU_TEST_DATA_GAME_NO_FORMULAS=1)
+	REQUIRES ltlsynt ENV TAU_LTL_FIXPOINT_ROUTE=off TAU_TEST_DATA_GAME_NO_FORMULAS=1)
 
 # The synthesis game played on the data decides what the abstraction over
 # the atoms leaves open or rejects: inputs are picked by the environment at
@@ -1193,14 +1198,16 @@ add_repl_test(realizable_cmd-data_game_order_types_outputs_climb
 add_repl_test(realizable_cmd-data_game_small_type_equalities
 	"realizable (G(F(o1[t]:bv[2] = i1[t-1]:bv[2]))) && (G(F(o2[t]:bv[2] = i1[t-2]:bv[2]))) && (F(G(o2[t]:bv[2] != o1[t-1]:bv[2])))"
 	"REALIZABLE \\(data game\\)"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNREALIZABLE|UNKNOWN" REQUIRES ltlsynt)
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNREALIZABLE|UNKNOWN" REQUIRES ltlsynt
+	ENV TAU_LTL_FIXPOINT_ROUTE=off)
 
 # The data game reads a skeleton of more than 30 propositions (33 here):
 # nothing caps the propositions of a game.
 # An unoptimized build needs minutes for this game.
 add_repl_test(realizable_cmd-data_game_many_props
 	"realizable G(F(o1[t]:bv[8] = i1[t]:bv[8])) && G(i1[t]:bv[8] = {1}:bv[8] -> o1[t]:bv[8] != {1}:bv[8]) && G(i1[t]:bv[8] = {2}:bv[8] -> o1[t]:bv[8] != {2}:bv[8]) && G(i1[t]:bv[8] = {3}:bv[8] -> o1[t]:bv[8] != {3}:bv[8]) && G(i1[t]:bv[8] = {4}:bv[8] -> o1[t]:bv[8] != {4}:bv[8]) && G(i1[t]:bv[8] = {5}:bv[8] -> o1[t]:bv[8] != {5}:bv[8]) && G(i1[t]:bv[8] = {6}:bv[8] -> o1[t]:bv[8] != {6}:bv[8]) && G(i1[t]:bv[8] = {7}:bv[8] -> o1[t]:bv[8] != {7}:bv[8]) && G(i1[t]:bv[8] = {8}:bv[8] -> o1[t]:bv[8] != {8}:bv[8]) && G(i1[t]:bv[8] = {9}:bv[8] -> o1[t]:bv[8] != {9}:bv[8]) && G(i1[t]:bv[8] = {10}:bv[8] -> o1[t]:bv[8] != {10}:bv[8]) && G(i1[t]:bv[8] = {11}:bv[8] -> o1[t]:bv[8] != {11}:bv[8]) && G(i1[t]:bv[8] = {12}:bv[8] -> o1[t]:bv[8] != {12}:bv[8]) && G(i1[t]:bv[8] = {13}:bv[8] -> o1[t]:bv[8] != {13}:bv[8]) && G(i1[t]:bv[8] = {14}:bv[8] -> o1[t]:bv[8] != {14}:bv[8]) && G(i1[t]:bv[8] = {15}:bv[8] -> o1[t]:bv[8] != {15}:bv[8]) && G(i1[t]:bv[8] = {16}:bv[8] -> o1[t]:bv[8] != {16}:bv[8])"
-	"UNREALIZABLE \\(data game\\)" REQUIRES ltlsynt)
+	"UNREALIZABLE \\(data game\\)" REQUIRES ltlsynt
+	ENV TAU_LTL_FIXPOINT_ROUTE=off)
 
 # The self-check of a realizable sbf verdict plays the data game's strategy,
 # and decoding a step's values substitutes the values decided so far into
@@ -1317,22 +1324,36 @@ add_multiline_repl_test(realizable_cmd-revision_with_a_constant_no_value_wins
 # the game is won for. It was held in a hidden output `always w[t] = w[t-1]`,
 # which every reader of the formula took for a stream of the user's.
 
-# A formula of past operators only is an invariant. The hidden output's
-# `always` hid that, and the formula was read at step 0 only: these were T.
-add_repl_test(realizable_cmd-constant_keeps_a_past_formula_an_invariant
+# No implicit always: a formula of past operators only, and a since beside
+# an always, speak of step 0, where [t = 0] holds, with a constant as
+# without one. Under always the first fails at step 1, and the since asks
+# o1 = 1 from step 1 on, which G o1 = 0 breaks.
+add_repl_test(realizable_cmd-constant_keeps_a_past_formula_at_step_0
 	"sat H ([t = 0] && <:c>:sbf = 0)"
-	": F" FAIL_REGEX ": T|UNKNOWN" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-constant_keeps_a_since_formula_an_invariant
+	": T" FAIL_REGEX ": F|UNKNOWN" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-constant_keeps_a_since_formula_at_step_0
 	"sat (o1[t]:sbf = 1 S [t = 0]) && G (o1[t]:sbf = 0) && <:c>:sbf = 0"
+	"%[0-9]+: T" FAIL_REGEX "%[0-9]+: F|UNKNOWN" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-constant_keeps_an_always_past_formula_an_invariant
+	"sat G (H ([t = 0] && <:c>:sbf = 0))"
+	": F" FAIL_REGEX ": T|UNKNOWN" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-constant_keeps_an_always_since_formula_an_invariant
+	"sat (G (o1[t]:sbf = 1 S [t = 0])) && G (o1[t]:sbf = 0) && <:c>:sbf = 0"
 	"%[0-9]+: F" FAIL_REGEX "%[0-9]+: T|UNKNOWN" REQUIRES ltlsynt)
-# with c = 1 and o1 = 1 at every step; the self-check of the strategy said
-# it was violated, and the run wrote o1 = 0 at every step
+# with c = 1 and o1 = 1 at every step under always; the self-check of the
+# strategy said it was violated, and the run wrote o1 = 0 at every step. The
+# since read at step 0 (no implicit always) holds there whatever o1 is, so
+# the run holds o1 at the value of c, either one.
 add_repl_test(realizable_cmd-constant_beside_since_is_realizable
 	"realizable (o1[t]:sbf = 1 S [t = 0]) && G (<:c>:sbf = o1[t]:sbf)"
 	": T" FAIL_REGEX "UNKNOWN|: F" REQUIRES ltlsynt)
 add_multiline_repl_test(realizable_cmd-run_of_a_constant_beside_since
-	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 1.*o1\\[0\\] := 1.*o1\\[1\\] := 1.*o1\\[2\\] := 1.*o1\\[3\\] := 1"
+	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 1.*o1\\[0\\] := 1.*o1\\[1\\] := 1.*o1\\[2\\] := 1.*o1\\[3\\] := 1|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 0.*o1\\[0\\] := 0.*o1\\[1\\] := 0.*o1\\[2\\] := 0.*o1\\[3\\] := 0"
 	STDIN "o1:sbf := out console. run 4 steps (o1[t]:sbf = 1 S [t = 0]) && G (<:c>:sbf = o1[t]:sbf).\\nq\\nq\\n"
+	FAIL_REGEX "rror" REQUIRES ltlsynt)
+add_multiline_repl_test(realizable_cmd-run_of_a_constant_beside_always_since
+	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 1.*o1\\[0\\] := 1.*o1\\[1\\] := 1.*o1\\[2\\] := 1.*o1\\[3\\] := 1"
+	STDIN "o1:sbf := out console. run 4 steps (G (o1[t]:sbf = 1 S [t = 0])) && G (<:c>:sbf = o1[t]:sbf).\\nq\\nq\\n"
 	FAIL_REGEX ":= 0|rror" REQUIRES ltlsynt)
 # The run counted the lag of the hidden output as a lookback: step 0 became
 # a warm-up step, and o1[0] := 0 broke G o1[t] = <:c> beside o1[1] := a.
@@ -1624,7 +1645,7 @@ add_multiline_repl_test(realizable_cmd-patch_false_at_the_chosen_constant_is_dec
 add_repl_test(realizable_cmd-control_formula_game_with_a_constant_is_realizable
 	"set ltl-self-check-steps 0. realizable G F(i1[t]:bv[1] <:c>:bv[1] = 0)"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|${TAU_REPL_DEFAULT_FAIL_REGEX}"
-	ENV TAU_TEST_DATA_GAME_MAX_NODES=1 REQUIRES ltlsynt)
+	ENV TAU_LTL_FIXPOINT_ROUTE=off TAU_TEST_DATA_GAME_MAX_NODES=1 REQUIRES ltlsynt)
 # CONTROL: the development branch gives this answer too (the first branch
 # of this stack, 9a51bc784, did not).
 add_repl_test(realizable_cmd-control_input_and_constant_comparison_is_realizable

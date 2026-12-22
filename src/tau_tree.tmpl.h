@@ -571,18 +571,21 @@ bool is_future_temporal_quantifier(tref n);
 /**
  * @brief Wrap in `always` every top-level conjunct of the wff @p fm that
  * has no future temporal operator (a bare formula, or one whose only
- * temporal operators are S/T): the invariant such a conjunct states.
- * Returns @p fm unchanged when there is nothing to wrap.
+ * temporal operators are S/T). Returns @p fm unchanged when there is nothing
+ * to wrap. No command reads a formula through it (no implicit always: such
+ * a conjunct is read at step 0); the scoping check of a definition body,
+ * which gets its scope at each call, uses it.
  */
 template <NodeType node>
 tref always_of_bare_conjuncts(tref fm);
 
 /**
  * @brief always_of_bare_conjuncts on each outermost formula of @p fm that
- * has a future temporal operator, so a bare conjunct beside a temporal one
- * passes the scoping check with the meaning it has alone. Returns @p fm
- * unchanged when there is nothing to rewrite; a null @p fm is returned as
- * is.
+ * has a future temporal operator. Returns @p fm unchanged when there is
+ * nothing to rewrite; a null @p fm is returned as is. No implicit always is
+ * read into a formula, and a bare conjunct is read at step 0: the parse
+ * applies it only to check a fragment, a formula given back as written that
+ * gets its time scope where it is used.
  */
 template <NodeType node>
 tref scope_bare_clauses(tref fm);
@@ -601,13 +604,12 @@ tref scope_bare_clauses(tref fm);
  * before them stand for steps before step 0, where a since finds no witness
  * and a trigger asks nothing. Run after scope_bare_clauses. An error for a
  * forward reference in the offsets of a reference, for one in a clause with
- * E over inputs, and for one in a clause with since or trigger over finite
- * traces (ltl_finite_reading) or under E or A. A specification that states
- * definitions keeps them, and the formulas that call one, as written:
- * nso_rr_apply delays the formula once its calls are expanded, as the same
- * formula written in place (a formula without a call whose future operator
- * a call brought in gets the bare conjuncts beside it scoped as `always`
- * first, as scope_bare_clauses does at parse). An error for a formula with
+ * E over inputs, and for one in a clause with since or trigger under E or A.
+ * A specification that states definitions keeps them, and the formulas that
+ * call one, as written: nso_rr_apply delays the formula once its calls are
+ * expanded, as the same formula written in place (a formula without a call
+ * whose future operator a call brought in gets the bare conjuncts beside it
+ * scoped as `always` first, as scope_bare_clauses does at parse). An error for a formula with
  * since or trigger and no future operator of its own that calls a
  * registered definition with one. For a command line
  * (defer_past_forward_shift) a formula with a clause with since or trigger
@@ -1248,6 +1250,7 @@ bool tree<node>::is_term_nt(size_t nt) {
 		case bf_nand:
 		case bf_neg:
 		case bf_cast:
+		case bf_float_op:
 		case bf_t:
 		case bf_f:
 		case variable:

@@ -845,6 +845,14 @@ tref build_bf_cast(tref operand, size_t target_type_id) {
 	return tau::get(tau::bf, tau::get_typed(tau::bf_cast, operand, target_type_id));
 }
 
+/** @internal @copydoc build_bf_float_op @endinternal */
+template <NodeType node>
+tref build_bf_float_op(uint64_t data, const trefs& operands, size_t type_id) {
+	using tau = tree<node>;
+	return tau::get_typed(tau::bf, tau::get(node(tau::bf_float_op, data, 1,
+		type_id), operands), type_id);
+}
+
 // -----------------------------------------------------------------------------
 // terminals, variables and constants
 

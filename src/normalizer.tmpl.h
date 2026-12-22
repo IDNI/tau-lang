@@ -260,12 +260,12 @@ result<tref> normalize_parts(tref fm, part_fn_t&& part) {
 	return r.with_value(res);
 }
 
-/** @internal @copydoc place_implicit_always @endinternal */
-template <NodeType node, bool negated_parts_only>
-result<tref> place_implicit_always(tref fm) {
+/** @internal @copydoc scope_temporal_layer @endinternal */
+template <NodeType node>
+result<tref> scope_temporal_layer(tref fm) {
 	using tau = tree<node>;
 	result<tref> r;
-	LOG_TRACE << "place_implicit_always/fm: " << LOG_FM(fm);
+	LOG_TRACE << "scope_temporal_layer/fm: " << LOG_FM(fm);
 	tref res = fm;
 	// An LTL operator keeps its own temporal scope.
 	if (!has_temp_var<node>(fm) && !tau::get(fm).find_top([](tref n) {
@@ -273,58 +273,24 @@ result<tref> place_implicit_always(tref fm) {
 			&& !tau::get(n).is(tau::wff_always)
 			&& !tau::get(n).is(tau::wff_sometimes); }))
 	{
-		if constexpr (!negated_parts_only) {
-			LOG_DEBUG << "No temporal variable: temporal quantifiers"
-				" dropped";
-			res = drop_temporal_wrappers<node>(fm);
-		}
-	} else if (!tau::get(fm).find_top(is_future_temporal_quantifier<node>)) {
-		if constexpr (!negated_parts_only) {
-			LOG_DEBUG << "No future operator: the formula holds at"
-				" every step";
-			res = tau::build_wff_always(fm);
-		}
-	} else {
-		auto has_future = [](tref x) {
-			return cached_find_top<node>(x, [](tref y) {
-				return is_future_temporal_quantifier<node>(y);
-			});
-		};
-		// An always below a negation changes the meaning of a part only
-		// when the part depends on the step; one that reads streams at
-		// fixed steps only (`o1[0]`) is placed as a member.
-		auto placed_negated = [](tref p) {
-			return reads_stream_at_relative_time<node>(p)
-				|| tau::get(p).find_top(is<node, tau::constraint>)
-					!= nullptr;
-		};
-		// `u <-> v` and `u ^^ v` are read on their operands, before the
-		// front end's expansion, `(!u || v) && (!v || u)` and
-		// `(!u && v) || (!v && u)`, negates them: an operand without a
-		// future operator beside one with it is `always` as an operand,
-		// so `P <-> always Q` is `(always P) <-> always Q`, also when P is
-		// itself a negation.
-		auto operands_under_always = [&](tref n) {
-			for (bool equiv : { true, false }) {
-				auto uv = hooks_detail::parity_operands<node>(n, equiv);
-				if (!uv) continue;
-				tref u = uv->first, v = uv->second;
-				const bool fu = has_future(u), fv = has_future(v);
-				if (fu == fv || !placed_negated(fu ? v : u)) return n;
-				if (fu) v = tau::build_wff_always(v);
-				else u = tau::build_wff_always(u);
-				return equiv ? tau::build_wff_equiv(u, v)
-					: tau::build_wff_xor(u, v);
-			}
-			return n;
-		};
-		// The temporal operators above the visited node.
+		LOG_DEBUG << "No temporal variable: temporal quantifiers dropped";
+		res = drop_temporal_wrappers<node>(fm);
+	} else if (!tau::get(fm).find_top(is_temporal_quantifier<node>)) {
+		// No temporal operator at all: a formula that reads streams at
+		// fixed steps only says the same at every step. One that reads
+		// the step outside every temporal operator is refused from the
+		// user by every command (check_spec_time); Tau builds such a
+		// formula only as the body of a clause, which holds at every step
+		// its clause asks.
+		LOG_DEBUG << "No temporal operator: one clause body";
+		res = tau::build_wff_always(fm);
+	} else if (tau::get(fm).find_top(is_future_temporal_quantifier<node>)) {
+		// A part without a future operator stays as written: a
+		// specification starts at step 0, and such a part is read there,
+		// not at every step (warn_implicit_always tells the user).
 		size_t depth = 0;
 		auto f = [&](tref n) {
-			if constexpr (!negated_parts_only)
-				n = scope_onto_temporal_free_members<node>(r, n);
-			if (!depth && !r.has_error() && tau::get(n).is(tau::wff))
-				n = operands_under_always(n);
+			n = scope_onto_temporal_free_members<node>(r, n);
 			if (is_temporal_quantifier<node>(n)) ++depth;
 			return n;
 		};
@@ -341,55 +307,21 @@ result<tref> place_implicit_always(tref fm) {
 				--depth;
 				return n;
 			}
-			if (depth || !tau::get(n).is(tau::wff)) return n;
-			const bool is_and = is_child<node>(n, tau::wff_and);
-			if ((!is_and && !is_child<node>(n, tau::wff_or))
+			if (depth || !is_child<node>(n, tau::wff_and)
 				|| is_spine<node>(n, parent)) return n;
-			const typename node::type nt =
-				is_and ? tau::wff_and : tau::wff_or;
-			// In a disjunction a negated member is the antecedent of
-			// `->` (`P -> always Q` is `!P || always Q`): its always
-			// goes below the negation, `(always P) -> always Q`.
-			trefs ms, antecedents, temps;
-			bool future = false;
-			for (tref m : get_leaves<node>(n, nt)) {
-				if (has_future(m)) {
-					future = true;
-					temps.push_back(m);
-				} else if (!is_and && is_child<node>(m, tau::wff_neg)
-					&& placed_negated(m))
-						antecedents.push_back(tau::trim2(m));
-				// with negated_parts_only a member stays as written
-				else if (negated_parts_only) temps.push_back(m);
-				else ms.push_back(m);
-			}
-			// A chain without a future member is in the part of its
-			// parent.
-			if (!future) return n;
-			tref placed = n;
-			if (!ms.empty() || !antecedents.empty()) {
-				trefs out;
-				if (!antecedents.empty())
-					out.push_back(tau::build_wff_neg(
-						tau::build_wff_always(
-							tau::build_wff_and(antecedents))));
-				if (!ms.empty()) out.push_back(tau::build_wff_always(
-					is_and ? tau::build_wff_and(ms)
-						: tau::build_wff_or(ms)));
-				out.insert(out.end(), temps.begin(), temps.end());
-				placed = is_and ? tau::build_wff_and(out)
-					: tau::build_wff_or(out);
-			}
-			if constexpr (negated_parts_only) return placed;
-			return is_and ? flatten_always_conjuncts<node>(placed)
-				: placed;
+			for (tref m : get_leaves<node>(n, tau::wff_and))
+				if (cached_find_top<node>(m, [](tref x) {
+					return is_future_temporal_quantifier<node>(x);
+				})) return flatten_always_conjuncts<node>(n);
+			return n;
 		};
 		res = pre_order<node>(fm).apply(f, enter, up);
 		if (r.has_error()) return r;
-		LOG_DEBUG << "Each part beside a future operator under always: "
-			<< LOG_FM(res);
+		LOG_DEBUG << "Temporal layer scoped: " << LOG_FM(res);
 	}
-	LOG_TRACE << "place_implicit_always/res: " << LOG_FM(res);
+	// Otherwise only past operators: the formula is read at step 0, as
+	// written.
+	LOG_TRACE << "scope_temporal_layer/res: " << LOG_FM(res);
 	return r.with_value(res);
 }
 
@@ -784,12 +716,10 @@ result<tref> normalize_temporal_quantifiers(tref fm) {
 		return r.merge_take(normalize_parts<node>(arg,
 			normalize_non_temp<node>)).value_or(arg);
 	};
-	// A part beside a future operator holds at every step, as the front
-	// end reads it; a definition expanded since can bring that operator.
-	// A caller that negates the formula first (valid) leaves the placement
-	// unchanged: it reads a negation over a chain as written.
-	TAU_TRY(fm, place_implicit_always<node>(fm));
-	LOG_DEBUG << "Implicit always made explicit: " << LOG_FM(fm);
+	// A part without a future operator is read at step 0, as written; a
+	// formula with no temporal operator is one clause body.
+	TAU_TRY(fm, scope_temporal_layer<node>(fm));
+	LOG_DEBUG << "Temporal layer scoped: " << LOG_FM(fm);
 	// Full LTL operators manage their own temporal scope (kept in sync
 	// with is_temporal_quantifier).
 	auto is_ltl_op_node = [](tref n) {
@@ -1039,7 +969,8 @@ result<tref> normalize_non_temp(tref fm) {
 	std::string cut_off;
 	{
 		auto sg = r.open("anti_prenex");
-		auto pushed = anti_prenexing::anti_prenex<node>(fm);
+		auto pushed = pack_ask_over_carriers<node>(fm, [](tref asked) {
+			return anti_prenexing::anti_prenex<node>(asked); });
 		for (const auto& n : pushed.report().nodes()) {
 			if (n.tag != code::warning) continue;
 			if (node_attr_value(pushed.report(), n, label::limit)) {
@@ -2940,10 +2871,10 @@ result<tref> normalize_with_temp_simp(tref fm) {
 	// of a clause kept apart when every statement starts at the same
 	// step (always_statements_start_together), merged otherwise, as a
 	// clause's always part starts at its deepest lookback; the clauses
-	// are then merged and reduced as a whole. The implicit always is
-	// explicit here already (normalize_temporal_quantifiers places it
-	// before it pushes the negations), so the negations this pushes
-	// meet temporal statements only.
+	// are then merged and reduced as a whole. A part without a future
+	// operator is read at step 0 (normalize_temporal_quantifiers leaves
+	// it as written), so a negation this pushes into it keeps its
+	// meaning.
 	{
 		auto sg = r.open("temporal_layer_to_dnf");
 		TAU_TRY(tref dnf, temporal_layer_to_dnf<node>(fm));
@@ -3712,7 +3643,7 @@ rr<node> rules_reached_by_call(const rr<node>& defs, const rr_sig& call_sig) {
  *
  *  A step is normalized as a formula, or reduced as a term, before it is
  *  compared. A formula step that reads a stream outside every temporal
- *  operator is normalized without the implicit always of a specification
+ *  operator is normalized without the always of a clause body
  *  (normalize_non_temp): the value stands in the caller's formula and reads
  *  the stream at the caller's step. A term step that holds a fixed point
  *  call of a function (an offset-free call of an indexed relation, whose
@@ -4105,8 +4036,8 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	};
 	// A step that reads a stream outside every temporal operator reads it
 	// at the step of the formula the call is in (`sometimes p(o1[t])`):
-	// normalize would quantify it by an implicit always, which put the
-	// value under an always of its own inside the caller's temporal
+	// normalize would read it as a clause body under an always, which put
+	// the value under an always of its own inside the caller's temporal
 	// operator. Such a step is normalized as the non-temporal formula it
 	// is, and keeps the caller's scope.
 	auto in_caller_scope = [](tref fm) {

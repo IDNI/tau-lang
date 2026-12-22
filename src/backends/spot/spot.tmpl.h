@@ -1087,11 +1087,14 @@ inline result<synthesis_verdict> synthesize_once(const std::string& path,
 	if (opts.moore) argv.push_back("--semantics=Moore");
 	if (opts.aiger) argv.push_back("--aiger");
 	if (opts.aiger || opts.verify) argv.push_back("--verify");
-	// Spot 2.16's global equivalence replaces an output equivalent to an
-	// input without reading --unobservable-ins, so G(o0 <-> h) comes out
-	// REALIZABLE with h hidden; the game of synthesize_game turns it off too.
-	if (!opts.unobservable_ins.empty())
-		argv.push_back("--global-equivalence=no");
+	// Spot 2.16's global equivalence is off in every call: it replaces an
+	// output equivalent to an input without reading --unobservable-ins, so
+	// G(o0 <-> h) comes out REALIZABLE with h hidden; and up to 2.16.3 it
+	// reads a disjunction at the first step as one at every step, so
+	// Fp & (i | p) & (!i | !p) comes out UNREALIZABLE, which the patch 0005
+	// of scripts/dep/common/spot/patches fixes. The game of
+	// synthesize_game turns it off too.
+	argv.push_back("--global-equivalence=no");
 
 	// Under a SAT level of --simplify, Spot 2.16 prints the verdict, warns
 	// that two internal options were not used and exits 2; the verdict line
@@ -1211,9 +1214,30 @@ inline result<synthesis_verdict> synthesize(const std::string& formula,
 		names.formula + "\n"));
 
 	bool exited = false;
+	// One ltlsynt call with @p o under the watchdog @p watchdog. Spot
+	// 2.16.3 decomposes some formulas, such as G(i & q) -> (Gq & Gi), into
+	// a part it simplifies to true, and then exits with "access to
+	// non-existing child" (the patch 0006 of scripts/dep/common/spot/patches
+	// fixes it): a call that exited with no verdict, not a construction
+	// that gave up, is asked once more with the decomposition off. The
+	// formula is realizable exactly when every part is, so only how the
+	// verdict is found changes.
+	auto once = [&](const synthesis_options& o,
+		std::optional<int> watchdog) -> result<synthesis_verdict>
+	{
+		auto got = synthesize_once(tmp.path(), names.ins, names.outs,
+			watchdog, timeout_sec, o, exited, names.original);
+		if (got.has_value() || !exited || o.decompose == "no"
+			|| ltlsynt_give_up(got.report()))
+			return got;
+		synthesis_options undecomposed = o;
+		undecomposed.decompose = "no";
+		return synthesize_once(tmp.path(), names.ins, names.outs,
+			budget.left(), timeout_sec, undecomposed, exited,
+			names.original);
+	};
 	synthesis_options used = sent;
-	auto first = synthesize_once(tmp.path(), names.ins, names.outs,
-		budget.left(), timeout_sec, sent, exited, names.original);
+	auto first = once(sent, budget.left());
 	// A construction that gave up on the formula for want of acceptance
 	// sets (ltlsynt_give_up_line) leaves the verdict to the next one
 	// (attempts_after_give_up). One asked for (ltl-synth-algo) chooses
@@ -1236,9 +1260,7 @@ inline result<synthesis_verdict> synthesize(const std::string& formula,
 				std::move(first).report());
 			bool decided = false;
 			for (const auto& again : attempts_after_give_up(sent)) {
-				auto next = synthesize_once(tmp.path(), names.ins,
-					names.outs, budget.left(), timeout_sec, again, exited,
-					names.original);
+				auto next = once(again, budget.left());
 				asked.push_back(construction_name(again));
 				if (!next.has_value() && ltlsynt_give_up(next.report())) {
 					append_rejected_candidate(r, gave_up, asked.back(),
@@ -1310,9 +1332,7 @@ inline result<synthesis_verdict> synthesize(const std::string& formula,
 			if (!left) return out_of_time();
 			r.report().count("ltlsynt_relaunches", (size_t) 1);
 		}
-		auto got = k == 0 ? std::move(first) : synthesize_once(tmp.path(),
-			names.ins, names.outs, left, timeout_sec, now, exited,
-			names.original);
+		auto got = k == 0 ? std::move(first) : once(now, left);
 		if (!got.has_value() || !got.value().realizable) {
 			const bool answered = got.has_value();
 			// a construction the time ran out on leaves none to the next

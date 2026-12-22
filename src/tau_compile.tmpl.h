@@ -922,7 +922,7 @@ result<ltl_aba_solution<Node>> verdict_machine(tref fm,
 	} restore{ ltl_propositional_synthesis };
 	if (hidden_streams) ltl_propositional_synthesis = false;
 	auto full = r.merge_take(ltl_to_safety_formula_full<Node>(fm, &strategy,
-		true, &unrealizable));
+		true, &unrealizable, true));
 	if (!full) return r;
 	if (strategy && strategy->view)
 		return r.with_value(*strategy->view);
@@ -1227,7 +1227,11 @@ result<codegen_result> gen_spec(
 	// of them applies to has none, and is refused as `run` refuses it.
 	TAU_TRY(applied, refuse_unresolved_calls<Node>(applied,
 		nso_rr.rec_relations));
-	TAU_TRY(tref fm, normalizer<Node>(applied));
+	// the form `run` builds its program from (run_normal_form)
+	tref fm = applied;
+	if (!fixpoint_route_plays<Node>(applied)) {
+		TAU_TRY(fm, normalizer<Node>(applied));
+	}
 	// fm is checked before make_interpreter runs, so it is never a bare-reparsed atom.
 	TAU_TRY(bool has_free, has_free_vars<Node>(fm));
 	if (has_free) return r.with_error(code::invalid_argument,
@@ -1285,7 +1289,7 @@ result<codegen_result> gen_spec(
 			const size_t max_edges = compile_max_table_edges;
 			if (run.plays_data_game() && run.cached_solution && !revises
 				&& max_edges > 0 && edges <= max_edges)
-					sol = run.cached_solution;
+					sol = *run.cached_solution;
 			else {
 				solves_each_step = true;
 				// `run` plays a machine the program does not carry: the

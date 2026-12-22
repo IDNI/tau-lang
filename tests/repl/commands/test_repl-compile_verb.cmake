@@ -151,6 +151,15 @@ add_compile_run_test(compile_verb-solves_as_run_from_start 6
 # or was refused, its bitvector output given no witness.
 add_compile_run_test(compile_verb-solves_as_run_witness 6
 	"always ([t > 0] -> o1[t-1]:bv[1] = 1)")
+# A signed stream: -100, 50, -25, 12, each quotient rounded toward zero.
+add_compile_run_test(compile_verb-signed_quotients 4
+	"(o1[0]:int[8] = {-100}:int[8]) && (always ([t > 0] -> o1[t]:int[8] = o1[t-1]:int[8] / {-2}:int[8]))")
+# A floating-point stream: each third of 1.0 rounded once.
+add_compile_run_test(compile_verb-float_quotients 4
+	"(o1[0]:f16 = {1.0}:f16) && (always ([t > 0] -> o1[t]:f16 = o1[t-1]:f16 / {3.0}:f16))")
+# One that must take a value at some step, so that a strategy is played.
+add_compile_run_test(compile_verb-float_eventually 4
+	"(o1[0]:float[3,3] = {0.5}:float[3,3]) && (G (o1[t+1]:float[3,3] = o1[t]:float[3,3] + {0.5}:float[3,3])) && (F (o1[t]:float[3,3] = {1.5}:float[3,3]))")
 
 # --preset, -D and the platform SDK: the artifact configure is driven by the
 # artifact's own CMakePresets.json, so these cases need an SDK to be present.

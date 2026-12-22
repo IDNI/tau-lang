@@ -388,6 +388,65 @@ TEST_CASE("C13: the variables no arithmetic atom mentions rank outermost") {
 
 // --- §5 PUSH_EX_BLOCK -----------------------------------------------------------------
 
+// --- §5 EXPANSION_ORDER ---------------------------------------------------------------
+
+/// The most variables an order leaves open at once: retired, and linked to one
+/// that is not by a disjunction of @p body.
+size_t most_open(const ap::block& order, tref body) {
+	size_t most = 0;
+	for (size_t k = 1; k <= order.size(); ++k) {
+		ap::block open;
+		for (tref m : ap::members<node_t>(body)) {
+			const ap::block early(order.begin(),
+				order.begin() + static_cast<std::ptrdiff_t>(k));
+			const ap::block late(order.begin()
+				+ static_cast<std::ptrdiff_t>(k), order.end());
+			if (!ap::fv_meets<node_t>(m, late)) continue;
+			for (tref v : early) if (ap::fv_meets<node_t>(m, ap::block{ v })
+				&& std::ranges::none_of(open, [v](tref o) {
+					return tau::subtree_equals(o, v); }))
+						open.push_back(v);
+		}
+		most = std::max(most, open.size());
+	}
+	return most;
+}
+
+TEST_CASE("E1: a chain declared out of order retires along the chain") {
+	// `a – b – c – d – e – g`, declared so that the first three variables
+	// are pairwise unlinked: that order opens three at once, the chain one.
+	fixture f = split("ex a ex c ex e ex b ex d ex g ("
+		"(a b = 0 || a' b' = 0) && (b c = 0 || b' c' = 0) "
+		"&& (c d = 0 || c' d' = 0) && (d e = 0 || d' e' = 0) "
+		"&& (e g = 0 || e' g' = 0)).");
+	REQUIRE(f.blk.vars.size() == 6);
+	CHECK(most_open(f.blk.vars, f.blk.matrix) == 3);
+	const ap::block got = ap::expansion_order<node_t>(f.blk.vars,
+		f.blk.matrix, {});
+	REQUIRE(got.size() == 6);
+	CHECK(most_open(got, f.blk.matrix) == 1);
+	// The same variables, each once.
+	for (tref v : f.blk.vars) CHECK(std::ranges::count_if(got, [v](tref o) {
+		return tau::subtree_equals(o, v); }) == 1);
+}
+
+TEST_CASE("E2: where no two disjunctions compete the order is the block's") {
+	fixture f = split("ex a ex b ex c ((a b = 0 || c = 0) && a c = 0).");
+	CHECK(same_block(ap::expansion_order<node_t>(f.blk.vars, f.blk.matrix,
+		{}), f.blk.vars));
+}
+
+TEST_CASE("E3: arithmetic variables stay behind the others") {
+	fixture f = split("ex a ex b ex c ((a b = 0 || a' b' = 0) "
+		"&& (b c = 0 || b' c' = 0)).");
+	subtree_unordered_set<node_t> arithmetic;
+	arithmetic.insert(f.blk.vars[0]);
+	const ap::block got = ap::expansion_order<node_t>(f.blk.vars,
+		f.blk.matrix, arithmetic);
+	REQUIRE(got.size() == 3);
+	CHECK(tau::subtree_equals(got[2], f.blk.vars[0]));
+}
+
 TEST_CASE("B1: a variable the body does not mention leaves at entry") {
 	// `X ← X ∩ FV(body)`: `z` binds nothing, so no component is set up for
 	// it — the callback is asked once — and no binder for it can come

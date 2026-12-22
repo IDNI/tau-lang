@@ -50,15 +50,38 @@ add_raw_repl_test(free_time-bound_at_call_site
 	"o1\\[0\\] := 0" FAIL_REGEX "too open|Error" REQUIRES hostfs)
 
 set(_iaw_g "G [(][.][.][.][)]")
-set(_iaw_one "a conjunct with no future temporal operator: Tau reads it as ${_iaw_g} today; a coming change will read it at step 0 only, as TLSF and LTL do; write ${_iaw_g} around it to keep this meaning")
+set(_iaw_one "a part with no future temporal operator: Tau reads it at step 0 only, as TLSF and LTL do, not at every step; write ${_iaw_g} around it to state it at every step")
 set(_iaw_once "no future temporal operator.*no future temporal operator|Error")
 set(_iaw_none "no future temporal operator|Error")
 
-# a past operator only
+# No implicit always: a specification starts at step 0, and a part without a
+# future operator speaks of step 0 only, with a warning that suggests always.
+# A past operator only: H(o1[t] = 0) at step 0 asks o1[0] = 0.
 add_repl_test(implicit_always_warning-realizable_past_only
 	"realizable H(o1[t]:sbf = 0)"
 	"${_iaw_one} [(]value=[^\n]*o1\\[t\\]:sbf = 0[^\n]*[)]\n.*%1: T[\r\n]"
 	FAIL_REGEX "${_iaw_once}" NO_TRACE REQUIRES ltlsynt)
+# The left side of the equivalence is read at step 0 only, the right side at
+# every step: a trace where (a S b) holds at step 0 and fails later refutes
+# it. With always written on both sides it holds, with no warning.
+set(_iaw_s "(o1[t]:bv[1] = 1) S (o2[t]:bv[1] = 1)")
+add_repl_test(implicit_always_warning-valid_since_iff_always_since_is_F
+	"valid (${_iaw_s}) <-> always (${_iaw_s})"
+	"no future temporal operator: Tau reads (it|each) at step 0 only[^\n]*\n.*%1: F[\r\n]"
+	FAIL_REGEX "%1: T|UNKNOWN|Error" NO_TRACE REQUIRES ltlsynt bv)
+add_repl_test(implicit_always_warning-valid_always_since_on_both_sides_is_T
+	"valid (always (${_iaw_s})) <-> always (${_iaw_s})"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${_iaw_none}|%1: F|UNKNOWN" NO_TRACE REQUIRES ltlsynt bv)
+add_repl_test(implicit_always_warning-sat_since_holds_at_step_0_only
+	"sat (${_iaw_s}) && G ([t > 0] -> o2[t]:bv[1] = 0) && G ([t > 0] -> o1[t]:bv[1] = 0)"
+	"no future temporal operator[^\n]*\n.*%1: T[\r\n]"
+	FAIL_REGEX "%1: F|UNKNOWN|Error" NO_TRACE REQUIRES ltlsynt bv)
+# a free t outside every temporal operator is refused, not read as always
+add_repl_test(implicit_always_warning-bare_free_t_spec_is_refused
+	"run 2 steps o1[t]:sbf = 0"
+	"${_open}" FAIL_REGEX "${_answer}" NO_TRACE)
+unset(_iaw_s)
 
 # An update is a specification: the update o2[t] = 1 the run reads from u is
 # too open, as api::update finds it. It is not performed, and the run goes on
@@ -309,13 +332,13 @@ add_multiline_repl_test(implicit_always_warning-repl_history_entry_read_with_sco
 	"p() := F (o2[t]:sbf = 1)"
 	"sat %1"
 	FAIL_REGEX "must be scoped|semantic error")
-# A call beside sometimes whose body has a future operator is stored bare,
-# not under always. With p stated again without one, the parse would now
-# scope the call as always, but the entry runs as stored, p read at step 0
-# only: sat %1 is refused, not answered as the formula stored reads it.
-# With p stated again under sometimes the entry is scoped as it runs.
+# A call beside sometimes whose body has a future operator is stored bare.
+# With p stated again without one, the entry written out reads t outside
+# every temporal operator: sat %1 is refused as too open (no implicit always
+# is read into it). With p stated again under sometimes the entry is scoped
+# as it runs.
 add_multiline_repl_test(implicit_always_warning-repl_history_entry_with_bare_call_scoped_otherwise_now
-	"must be scoped by a temporal quantifier"
+	"${_open}"
 	"p() := F (o1[t]:sbf = 1)"
 	"p() && F (o1[t]:sbf = 0)"
 	"p() := o1[t]:sbf = 1"
@@ -328,6 +351,33 @@ add_multiline_repl_test(implicit_always_warning-repl_history_entry_with_bare_cal
 	"p() := F (o2[t]:sbf = 1)"
 	"sat %1"
 	FAIL_REGEX "must be scoped|semantic error")
+# A formula stored in the history is a term, not a specification: it is
+# stored as written, with a time t outside every temporal operator, also
+# beside a past operator and no future one. It gets its time scope where a
+# command uses it: under always it is decided; decided bare, alone or inside
+# a formula, it is refused as too open, as the formula typed in its place is.
+set(_iaw_frag "((o1[t]:sbf = 1) S (o2[t]:sbf = 1)) && o3[t]:sbf = 0")
+add_repl_test(implicit_always_warning-repl_history_stores_past_fragment_with_free_t
+	"${_iaw_frag}"
+	"%1: [^\n]*o3\\[t\\]"
+	FAIL_REGEX "too open|must be scoped|semantic error|Error" NO_TRACE)
+add_multiline_repl_test(implicit_always_warning-repl_history_past_fragment_under_always_is_decided
+	"%2: T[\r\n]"
+	"${_iaw_frag}"
+	"sat always %1"
+	FAIL_REGEX "too open|must be scoped|semantic error|%2: F|Error"
+	REQUIRES ltlsynt)
+add_multiline_repl_test(implicit_always_warning-repl_history_past_fragment_decided_bare_is_refused
+	"${_open}"
+	"${_iaw_frag}"
+	"sat %1"
+	FAIL_REGEX "%[0-9]+: [TF][\r\n]")
+add_multiline_repl_test(implicit_always_warning-repl_history_past_fragment_in_formula_decided_bare_is_refused
+	"${_open}"
+	"${_iaw_frag}"
+	"sat %1 && G (o4[t]:sbf = 0)"
+	FAIL_REGEX "%[0-9]+: [TF][\r\n]")
+unset(_iaw_frag)
 # A call that is a conjunct of the formula brings the bare conjuncts of its
 # body among the conjuncts of the formula. A bare conjunct that reads t is
 # refused there as too open, as the formula written out is

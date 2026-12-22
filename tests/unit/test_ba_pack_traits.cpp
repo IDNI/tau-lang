@@ -710,6 +710,25 @@ TEST_SUITE("owner-gated folds answer for the owner and empty otherwise") {
 		REQUIRE(fp.has_value());
 		CHECK(fp->first == "bv");
 		CHECK(fp->second == std::optional<unsigned short>(8));
+		// int[n]: another family of the same algebra
+		tref i8 = pack_type_tree<node_t>("int", 8);
+		REQUIRE(i8 != nullptr);
+		CHECK(i8 != b8);
+		auto ip = pack_type_family_param<node_t>(i8);
+		REQUIRE(ip.has_value());
+		CHECK(ip->first == "int");
+		CHECK(ip->second == std::optional<unsigned short>(8));
+		const size_t bid = ba_types<node_t>::id(b8);
+		const size_t iid = ba_types<node_t>::id(i8);
+		CHECK(pack_owner_index<node_t>(iid) == pack_owner_index<node_t>(bid));
+		CHECK(pack_ends_order<node_t>(bid));
+		CHECK_FALSE(pack_ends_order<node_t>(iid));
+		CHECK(pack_bare_one_refusal<node_t>(bid).empty());
+		CHECK_FALSE(pack_bare_one_refusal<node_t>(iid).empty());
+		CHECK(pack_type_with_width<node_t>(iid, 9)
+			== ba_types<node_t>::id(pack_type_tree<node_t>("int", 9)));
+		CHECK(pack_type_of_reading<node_t>(iid, false, 8) == bid);
+		CHECK(pack_type_of_reading<node_t>(bid, true, 8) == iid);
 #endif
 	}
 	TEST_CASE("pack_type_tree refuses a parameter for an unparameterised family") {
@@ -755,9 +774,9 @@ TEST_SUITE("accumulating folds") {
 	TEST_CASE("pack_preprocess stops the chain and keeps the failing report") {
 		tref fm = parse_wff_or_fail("x = 0");
 		REQUIRE(fm != nullptr);
-		ba_descriptor<ext_ba, node_t>::fail_preprocess_ = true;
+		ext_ba::fail_preprocess_ = true;
 		auto pre = pack_preprocess<node_t>(fm);
-		ba_descriptor<ext_ba, node_t>::fail_preprocess_ = false;
+		ext_ba::fail_preprocess_ = false;
 		CHECK_FALSE(pre.has_value());
 		CHECK(pre.has_error());
 	}

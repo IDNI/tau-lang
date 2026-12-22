@@ -498,7 +498,7 @@ result<tref> prepare_literal(tref spec) {
 				"run plays", {{label::value, truncate_for_message(
 					tau::get(spec).to_str())}});
 	tref prepared = unnest_nested_always<node>(spec);
-	TAU_TRY(prepared, place_implicit_always<node>(prepared));
+	TAU_TRY(prepared, scope_temporal_layer<node>(prepared));
 	TAU_TRY(prepared, shift_forward_references<node>(prepared));
 	return r.with_value(prepared);
 }

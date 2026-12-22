@@ -17,6 +17,15 @@ sat (always o2[t] = 1) && (sometimes o3[t] = 1)
 
 sat o4[0] = 1 && (sometimes o3[t] = 1)
 
+# No always is read into a specification: it starts at step 0, and a
+# formula or a conjunct whose only temporal operators are past ones, such as
+# (a S b), speaks of step 0 only, as in TLSF and LTL. The command warns and
+# suggests always. So the first equivalence is F, and with always written on
+# both sides it is T:
+
+valid ((o20[t]:bv[1] = 1) S (o21[t]:bv[1] = 1)) <-> always ((o20[t]:bv[1] = 1) S (o21[t]:bv[1] = 1))
+valid (always ((o20[t]:bv[1] = 1) S (o21[t]:bv[1] = 1))) <-> always ((o20[t]:bv[1] = 1) S (o21[t]:bv[1] = 1))
+
 # Every statement starts at step 0. A read o5[t-1] at step 0 asks for a
 # value before step 0, which does not exist. Each comparison gets one truth
 # value of its own at such a step, and a specification is accepted only

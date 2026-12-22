@@ -100,7 +100,7 @@ add_codegen_cli_test(test_codegen_cli-time_limit_is_not_unrealizable
 	"test_codegen_cli-time_limit_is_not_unrealizable.scratch"
 	"time limit reached.*EXIT=1"
 	FAIL_REGEX "UNREALIZABLE|UNKNOWN"
-	ENV "TAU_TIME_LIMIT=1"
+	ENV TAU_LTL_FIXPOINT_ROUTE=off "TAU_TIME_LIMIT=1"
 	STUB_PATH "${TAU_SLOW_GAME_STUB_DIR}")
 
 # The same limit given as the option: the verb reads the global options
@@ -112,7 +112,8 @@ add_codegen_cli_test(test_codegen_cli-compile_reads_the_time_limit_option
 	FAIL_REGEX "UNKNOWN"
 	TAU_FLAGS "--time-limit 1"
 	STUB_PATH "${TAU_SLOW_GAME_STUB_DIR}"
-	TIMEOUT 30)
+	TIMEOUT 30
+	ENV TAU_LTL_FIXPOINT_ROUTE=off)
 
 # With no synthesis backend the verb must fail. It must not claim
 # UNREALIZABLE, which the solver returns only for a decided spec. An empty
@@ -121,7 +122,8 @@ add_codegen_cli_test(test_codegen_cli-backend_failure_exits_1 "F (o1[t] = 1)"
 	"test_codegen_cli-backend_failure.scratch"
 	"configuration error: ltlsynt is neither in spot-bin.*EXIT=1"
 	FAIL_REGEX "UNREALIZABLE|UNKNOWN|terminate called"
-	NO_LTLSYNT "${CMAKE_BINARY_DIR}/test_codegen_cli-backend_failure.no-ltlsynt")
+	NO_LTLSYNT "${CMAKE_BINARY_DIR}/test_codegen_cli-backend_failure.no-ltlsynt"
+	ENV TAU_LTL_FIXPOINT_ROUTE=off)
 
 # only the data game decides this spec: the program plays the Mealy view of
 # that game's strategy, as `run` does
@@ -168,6 +170,27 @@ add_codegen_cli_test(test_codegen_cli-template_witness_atom_emitted
 	PROGRAM_STDIN "\\n\\n\\n"
 	TIMEOUT 900 COMPILES)
 
+# signed streams in a program that is built and run: it reads and prints signed
+# numbers, and takes the least one by the signed order. Read unsigned, -3 is
+# 253, and the program would print 5 at step 0.
+add_codegen_cli_test(test_codegen_cli-signed_streams
+	"always o1[t]:int[8] = min(i1[t]:int[8], {-3}:int[8])"
+	"test_codegen_cli-signed_streams.scratch"
+	"EXIT=0.*o1\\[0\\] := -3[^0-9].*o1\\[1\\] := -7[^0-9]"
+	FAIL_REGEX "UNKNOWN|UNREALIZABLE|EXIT=1"
+	PROGRAM_STDIN "5\\n-7\\n"
+	TIMEOUT 900 COMPILES)
+
+# floating-point streams, rounded as the directive of the specification says:
+# to nearest, the second quotient would print -0.33333334.
+add_codegen_cli_test(test_codegen_cli-float_streams
+	"rounding up. always o1[t]:f32 = i1[t]:f32 / {3.0}:f32"
+	"test_codegen_cli-float_streams.scratch"
+	"EXIT=0.*o1\\[0\\] := 0[.]33333334[^0-9].*o1\\[1\\] := -0[.]3333333[^0-9]"
+	FAIL_REGEX "UNKNOWN|UNREALIZABLE|EXIT=1"
+	PROGRAM_STDIN "1\\n-1\\n"
+	TIMEOUT 900 COMPILES)
+
 # How an ltlsynt fails, with the compiled stub of the cases above
 # (tests/repl/stubs/slow_game/ltlsynt.cpp, TAU_TEST_SPOT_OUTCOME), so the
 # cases run on every host, Windows included, where the shell stubs of the
@@ -180,21 +203,21 @@ if(TARGET tau_stub_slow_game_ltlsynt)
 	add_repl_test(spot_outcome-wrong_probe "${_spot_outcome_cmd}"
 		"configuration error: tau does not run the ltlsynt at .*answers UNREALIZABLE for .*patch 0001"
 		FAIL_REGEX "${_spot_outcome_fail}"
-		ENV "TAU_TEST_SPOT_OUTCOME=wrong_probe" "TAU_SPOT_BIN=${TAU_SLOW_GAME_STUB_DIR}"
+		ENV TAU_LTL_FIXPOINT_ROUTE=off "TAU_TEST_SPOT_OUTCOME=wrong_probe" "TAU_SPOT_BIN=${TAU_SLOW_GAME_STUB_DIR}"
 		REQUIRES subprocess bv)
 	add_repl_test(spot_outcome-quiet_exit "${_spot_outcome_cmd}"
 		"internal error: ltlsynt exited without a verdict"
 		FAIL_REGEX "${_spot_outcome_fail}|configuration error"
-		ENV "TAU_TEST_SPOT_OUTCOME=quiet_exit" "TAU_SPOT_BIN=${TAU_SLOW_GAME_STUB_DIR}"
+		ENV TAU_LTL_FIXPOINT_ROUTE=off "TAU_TEST_SPOT_OUTCOME=quiet_exit" "TAU_SPOT_BIN=${TAU_SLOW_GAME_STUB_DIR}"
 		REQUIRES subprocess bv)
 	add_repl_test(spot_outcome-garbled "${_spot_outcome_cmd}"
 		"internal error: the strategy ltlsynt printed is not one tau reads"
 		FAIL_REGEX "${_spot_outcome_fail}|configuration error"
-		ENV "TAU_TEST_SPOT_OUTCOME=garbled" "TAU_SPOT_BIN=${TAU_SLOW_GAME_STUB_DIR}"
+		ENV TAU_LTL_FIXPOINT_ROUTE=off "TAU_TEST_SPOT_OUTCOME=garbled" "TAU_SPOT_BIN=${TAU_SLOW_GAME_STUB_DIR}"
 		REQUIRES subprocess bv)
 	add_repl_test(spot_outcome-all_give_up "${_spot_outcome_cmd}"
 		"ltlsynt cannot decide this formula: every construction asked \\(lar, its default; --algo=acd; --algo=ps; --algo=ds\\) needs more acceptance sets than its Spot allows .*--enable-max-accsets=128"
 		FAIL_REGEX "${_spot_outcome_fail}|configuration error|internal error"
-		ENV "TAU_TEST_SPOT_OUTCOME=all_give_up" "TAU_SPOT_BIN=${TAU_SLOW_GAME_STUB_DIR}"
+		ENV TAU_LTL_FIXPOINT_ROUTE=off "TAU_TEST_SPOT_OUTCOME=all_give_up" "TAU_SPOT_BIN=${TAU_SLOW_GAME_STUB_DIR}"
 		REQUIRES subprocess bv)
 endif()

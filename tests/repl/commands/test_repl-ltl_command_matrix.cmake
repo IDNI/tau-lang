@@ -83,7 +83,7 @@ add_ltl_matrix_run_test(run_response_follows_input
 # Every statement starts at step 0, so the formula is written in its forward
 # form, read from step 1 as the read back i1[t-1] was before.
 if(TARGET tau_stub_slow_game_ltlsynt)
-	set(_slow "TAU_TIME_LIMIT=1 TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=\"${TAU_SLOW_GAME_STUB_DIR}\":$PATH")
+	set(_slow "TAU_LTL_FIXPOINT_ROUTE=off TAU_TIME_LIMIT=1 TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=\"${TAU_SLOW_GAME_STUB_DIR}\":$PATH")
 	foreach(cmd realizable unrealizable)
 		add_raw_repl_test(ltl_matrix-${cmd}_past_the_time_limit
 			"${_slow} ${TAU_RUN} -e \"${cmd} F (o1[t+1] = 1 && F (i1[t+1] != i1[t]))\""

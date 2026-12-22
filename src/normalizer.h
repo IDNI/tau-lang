@@ -42,8 +42,9 @@ inline bool lean_decide_crosscheck_param = false;
  * functional ones included, with `anti_prenexing::anti_prenex`
  * (anti_prenex/anti_prenex.h).
  *
- * In a formula with temporal operators the implicit `always` is made
- * explicit first; then each temporal-free part goes once to
+ * In a formula with temporal operators the temporal layer is scoped first
+ * (`scope_temporal_layer`; no implicit `always`: a part without a future
+ * operator is read at step 0); then each temporal-free part goes once to
  * `normalize_non_temp` (`normalize_parts`) and the temporal layer is
  * normalized. Cached per input under `TAU_CACHE`.
  *
@@ -117,42 +118,34 @@ template <NodeType node, typename part_fn_t>
 result<tref> normalize_parts(tref fm, part_fn_t&& part);
 
 /**
- * @brief Make the implicit `always` of @p fm explicit.
+ * @brief Scope the temporal layer of @p fm, with no implicit `always`.
  *
- * A formula without a temporal variable and without an LTL
- * operator loses its `always`/`sometimes` wrappers. Otherwise one without a
- * future operator, plain or holding only `S`/`T`, goes under one `always` as
- * a whole. In one with a future operator, data quantifiers are scoped first
- * as `normalize_parts` scopes them; then, in each `&&`/`||` chain with a
- * future member (`is_future_temporal_quantifier`) and no temporal operator
- * above it, the members without a future operator go together under one
- * `always`, so a member holding only `S`/`T` joins them, and the `always`
- * members of each such `&&` chain are merged as `flatten_always_conjuncts`
- * merges them.
+ * A specification starts at step 0, and a formula, or a part of one, with no
+ * temporal operator around it is a statement about step 0 only: no `always`
+ * is written around it (the commands warn about such a part,
+ * warn_implicit_always, and suggest `always`). So `(a S b) <-> always (a S
+ * b)` reads its left side at step 0 only.
  *
- * The `always` goes on what is written, before the front end's expansion of
- * `->`, `<->` and `^^` negates it: in a `||` chain the negated members
- * `!P1`, ..., `!Pn` (the antecedents of `->`) are one `!always (P1 && ...
- * && Pn)`, so `P -> always Q` is `(always P) -> always Q`; and of an
- * expansion of `u <-> v` or `u ^^ v` (`hooks_detail::parity_operands`) with
- * a future operator in one operand only, the other operand is `always` as
- * an operand, so `P <-> always Q` is `(always P) <-> always Q`. Both only
- * for a part that depends on the step (a stream read at a relative step, a
- * time constraint): below or above the negation, the `always` of one that
- * reads streams at fixed steps only means the same.
+ * A formula without a temporal variable and without an LTL operator loses
+ * its `always`/`sometimes` wrappers, which change nothing there. A formula
+ * without any temporal operator that reads the step is the body of a clause
+ * (every command refuses such a formula from the user, check_spec_time) and
+ * goes under one `always`. A formula whose only temporal operators are past
+ * ones (`S`, `T`) is returned as written. In one with a future operator,
+ * data quantifiers are scoped first as `normalize_parts` scopes them; then
+ * the `always` members of each `&&` chain with a future member
+ * (`is_future_temporal_quantifier`) and no temporal operator above it are
+ * merged as `flatten_always_conjuncts` merges them, and every other member
+ * stays as written.
  *
  * @tparam node Tree node type.
- * @tparam negated_parts_only When `true`, only these negated parts get
- * their `always`, and the rest of @p fm stays as written. The negation
- * normal forms take this first, so that pushing a negation into such a part
- * keeps its meaning.
  * @param fm The formula; must not be null.
- * @return @p fm with its implicit `always` explicit, @p fm itself when there
- * is nothing to place or merge. A data quantifier whose variable is free in
- * a temporal member of its scope keeps its prefix as written.
+ * @return @p fm scoped, @p fm itself when there is nothing to scope or
+ * merge. A data quantifier whose variable is free in a temporal member of
+ * its scope keeps its prefix as written.
  */
-template <NodeType node, bool negated_parts_only = false>
-result<tref> place_implicit_always(tref fm);
+template <NodeType node>
+result<tref> scope_temporal_layer(tref fm);
 
 /**
  * @brief Normalizes @p fm for a decision procedure that goes on with @p fm
@@ -663,7 +656,7 @@ result<tref> normalizer(tref fm);
 /**
  * @brief Normalize temporal quantifiers (`always`/`sometimes`) in a formula.
  *
- * The implicit `always` is made explicit first (`place_implicit_always`). A
+ * The temporal layer is scoped first (`scope_temporal_layer`). A
  * formula holding a full-LTL operator then has its temporal-free
  * parts normalized and is returned with its temporal layer as it is, unless
  * that removed its last such operator. A formula without temporal variables

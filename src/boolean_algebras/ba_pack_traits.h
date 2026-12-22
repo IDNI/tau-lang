@@ -118,7 +118,7 @@ auto pack_first_owner(Probe&& probe) {
  * next (as @ref pack_preprocess does) sees each step's result in turn.
  */
 template <typename Node, typename Visit>
-void pack_visit_all(Visit&& visit) {
+constexpr void pack_visit_all(Visit&& visit) {
 	using pack = typename Node::bas_tuple;
 	[&]<std::size_t... Is>(std::index_sequence<Is...>) {
 		(visit.template operator()<std::tuple_element_t<Is, pack>>(), ...);
@@ -1358,6 +1358,136 @@ tref pack_bare_end_point(size_t ba_type, bool one) {
 }
 
 /**
+ * @brief Prints the constant @p x of the type @p ba_type, with the owner's
+ * `print_typed_constant` when it has one; false when it has none, and
+ * nothing is printed.
+ */
+template <typename Node, typename Constant>
+bool pack_print_typed_constant(std::ostream& os, const Constant& x,
+	size_t ba_type)
+{
+	return std::visit([&](const auto& a) {
+		using BA = std::decay_t<decltype(a)>;
+		if constexpr (ba_has_print_typed_constant<Node, BA>) {
+			ba_descriptor<BA, Node>::print_typed_constant(os, a, ba_type);
+			return true;
+		} else return false;
+	}, x);
+}
+
+/**
+ * @brief The message that refuses a bare `1` written at the type @p ba_type
+ * (ba_has_bare_one_refusal), empty where a bare `1` is the top.
+ */
+template <typename Node>
+std::string pack_bare_one_refusal(size_t ba_type) {
+	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<std::string> {
+			if constexpr (ba_has_bare_one_refusal<Node, BA>)
+				return ba_descriptor<BA, Node>::bare_one_refusal(
+					ba_type);
+			else return std::nullopt;
+		}).value_or(std::string());
+}
+
+/**
+ * @brief Whether the bottom and the top of the type @p ba_type are the ends
+ * of its order `<` (ba_has_ends_order), as they are unless its owner says
+ * otherwise.
+ */
+template <typename Node>
+bool pack_ends_order(size_t ba_type) {
+	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<bool> {
+			if constexpr (ba_has_ends_order<Node, BA>)
+				return ba_descriptor<BA, Node>::ends_order(ba_type);
+			else return std::nullopt;
+		}).value_or(true);
+}
+
+/**
+ * @brief Whether arithmetic over the type @p ba_type gives a value of that
+ * type in both modes of `overflow` (ba_has_keeps_type).
+ */
+template <typename Node>
+bool pack_keeps_type(size_t ba_type) {
+	return ba_type && pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<bool> {
+			if constexpr (ba_has_keeps_type<Node, BA>)
+				return ba_descriptor<BA, Node>::keeps_type(ba_type);
+			else return std::nullopt;
+		}).value_or(false);
+}
+
+/**
+ * @brief The formula that the typed term @p t has a value of the type
+ * @p target when it is cast to it under `overflow off`; nullptr when it
+ * always has.
+ */
+template <typename Node>
+tref pack_cast_guard(tref t, size_t target) {
+	return pack_owner_apply<Node>(target, [&]<typename BA>()
+		-> std::optional<tref> {
+			if constexpr (ba_has_keeps_type<Node, BA>)
+				return ba_descriptor<BA, Node>::cast_guard(t, target);
+			else return std::nullopt;
+		}).value_or(nullptr);
+}
+
+/**
+ * @brief The typed tree @p fm with the operators whose meaning depends on how
+ * a type reads its bits written over the types the engines know
+ * (ba_has_lower_readings), by each BA of the pack that has any.
+ */
+template <typename Node>
+result<tref> pack_lower_readings(tref fm) {
+	result<tref> r{ fm };
+	pack_visit_all<Node>([&]<typename BA>() {
+		if constexpr (ba_has_lower_readings<Node, BA>)
+			if (r.has_value())
+				r = ba_descriptor<BA, Node>::lower_readings(r.value());
+	});
+	return r;
+}
+
+/**
+ * @brief The answer of the engine @p ask, a function from a formula to a
+ * `result<tref>`, about the formula @p fm: asked over the types the engines
+ * know, and given in the variables of @p fm (ba_has_lower_readings).
+ */
+template <typename Node, typename Ask>
+result<tref> pack_ask_over_carriers(tref fm, Ask&& ask) {
+	subtree_map<Node, tref> written;
+	pack_visit_all<Node>([&]<typename BA>() {
+		if constexpr (ba_has_lower_readings<Node, BA>)
+			fm = ba_descriptor<BA, Node>::carrier_view(fm, written);
+	});
+	result<tref> r = ask(fm);
+	if (written.empty() || !r.has_value() || !r.value()) return r;
+	tref answer = r.value();
+	pack_visit_all<Node>([&]<typename BA>() {
+		if constexpr (ba_has_lower_readings<Node, BA>)
+			answer = ba_descriptor<BA, Node>::written_view(answer,
+				written);
+	});
+	return r.with_value(answer);
+}
+
+/**
+ * @brief The tree to print for the typed tree @p fm: the operators
+ * pack_lower_readings writes over other types, as the user writes them. Its
+ * text reads back to @p fm.
+ */
+template <typename Node>
+tref pack_raise_readings(tref fm) {
+	pack_visit_all<Node>([&]<typename BA>() {
+		if constexpr (ba_has_lower_readings<Node, BA>)
+			fm = ba_descriptor<BA, Node>::raise_readings(fm);
+	});
+	return fm;
+}
+
+/**
  * @brief Defines `pack_ba_type_has_<mem>_hook<Node>(ba_type)` for one operator.
  *
  * Answers "does the BA owning this type define this comparison at all", which
@@ -1602,8 +1732,17 @@ tref pack_type_tree(const std::string& family,
 	tref out = nullptr;
 	pack_visit_all<Node>([&]<typename BA>() {
 		if constexpr (ba_has_descriptor_v<Node, BA>) {
-			if (out || family != ba_descriptor<BA, Node>::type_name)
-				return;
+			if (out) return;
+			if constexpr (ba_has_other_families<Node, BA>)
+				for (std::string_view name
+					: ba_descriptor<BA, Node>::other_type_names)
+						if (family == name && param)
+				{
+					out = ba_descriptor<BA, Node>
+						::family_type_tree(family, *param);
+					return;
+				}
+			if (family != ba_descriptor<BA, Node>::type_name) return;
 			if constexpr (ba_has_type_tree_for<Node, BA>)
 				out = param
 					? ba_descriptor<BA, Node>::type_tree_for(*param)
@@ -1658,7 +1797,31 @@ template <typename Node>
 std::optional<size_t> pack_type_with_width(size_t ba_type, unsigned short width) {
 	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
 		-> std::optional<size_t> {
-			if constexpr (ba_has_type_tree_for<Node, BA>)
+			if constexpr (ba_has_other_families<Node, BA>)
+				return ba_descriptor<BA, Node>::type_id_like(
+					ba_type, width);
+			else if constexpr (ba_has_type_tree_for<Node, BA>)
+				return ba_descriptor<BA, Node>::type_id_for(width);
+			return std::nullopt;
+		});
+}
+
+/**
+ * @brief The type of width @p width of the algebra of @p ba_type that reads
+ * its bits as signed numbers, or as unsigned ones when not @p is_signed; the
+ * width of the family of @p ba_type when its owner has only that one.
+ */
+template <typename Node>
+std::optional<size_t> pack_type_of_reading(size_t ba_type, bool is_signed,
+	unsigned short width)
+{
+	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<size_t> {
+			if constexpr (ba_has_other_families<Node, BA>)
+				return is_signed
+					? ba_descriptor<BA, Node>::signed_type_id(width)
+					: ba_descriptor<BA, Node>::unsigned_type_id(width);
+			else if constexpr (ba_has_type_tree_for<Node, BA>)
 				return ba_descriptor<BA, Node>::type_id_for(width);
 			return std::nullopt;
 		});
@@ -1696,7 +1859,10 @@ pack_type_family_param(tref type_tree) {
 			std::optional<unsigned short> param;
 			if constexpr (ba_has_type_tree_for<Node, BA>)
 				param = ba_descriptor<BA, Node>::type_param(type_tree);
-			out = {{ba_descriptor<BA, Node>::type_name, param}};
+			if constexpr (ba_has_other_families<Node, BA>)
+				out = {{ba_descriptor<BA, Node>::family_name(type_tree),
+					param}};
+			else out = {{ba_descriptor<BA, Node>::type_name, param}};
 		}
 	});
 	return out;

@@ -298,6 +298,23 @@ TEST_SUITE("cvc5_bitblast_sat") {
 		}
 	}
 
+	TEST_CASE("a concatenation has the bits of its first operand on top") {
+		auto& tm = cvc5_term_manager;
+		const cvc5::Term x = tm.mkConst(bv_sort(3), "x");
+		const cvc5::Term y = tm.mkConst(bv_sort(2), "y");
+		const cvc5::Term xy = tm.mkTerm(cvc5::Kind::BITVECTOR_CONCAT,
+			{ x, y });
+		// xy is 4 x + y, computed at 5 bits
+		const cvc5::Term sum = make_bitvector_add(
+			make_bitvector_shl(make_bitvector_zero_extend(x, 2),
+				make_bitvector_value(5, uint64_t{ 2 })),
+			make_bitvector_zero_extend(y, 3));
+		CHECK( cvc5_bitblast_sat(make_term_distinct(xy, sum), 16, 1024)
+			== std::optional<bool>(false) );
+		CHECK( cvc5_bitblast_sat(make_term_equal(xy, sum), 16, 1024)
+			== std::optional<bool>(true) );
+	}
+
 	TEST_CASE("a quotient past 10 bits declines unless its divisor is a constant") {
 		cvc5::Term a = cvc5_term_manager.mkConst(bv_sort(16), "qa");
 		cvc5::Term b = cvc5_term_manager.mkConst(bv_sort(16), "qb");

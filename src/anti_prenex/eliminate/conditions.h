@@ -82,6 +82,24 @@ template <NodeType node, typename Opaque>
 freeze_result<node> freeze_opaque_components(const trefs& conjuncts,
 	const block& X, Opaque&& opaque);
 
+/**
+ * @brief The same with the VISIBLE variables of the frozen components taken out
+ * first. With `X_h` the block variables an opaque conjunct holds and `X_p` the
+ * other ones of its component,
+ *
+ *     ∃X_h ∃X_p (A ∧ B)  ≡  ∃X_h ((∃X_p A) ∧ B),     X_p ∩ FV(B) = ∅,
+ *
+ * `A` the conjuncts holding some of `X_p`, all of them transparent: the method
+ * reads `X_h` as free there. What is re-wrapped binds `X_h` alone.
+ *
+ * @param eliminate the METHOD itself, `tref(const trefs& A, const block& X_p)`.
+ *        Where it hands back a binder over `X_p` — a finite type's open query
+ *        — the component is frozen whole, as above.
+ */
+template <NodeType node, typename Eliminate, typename Opaque>
+freeze_result<node> freeze_opaque_components(Eliminate&& eliminate,
+	const trefs& conjuncts, const block& X, Opaque&& opaque);
+
 // --- the squeeze ------------------------------------------------------------------
 
 /// §7 `SQUEEZE`'s COMPONENT `(F_k, X_k)`: the union `F` of one part's positive
@@ -142,6 +160,24 @@ struct squeeze_result {
  */
 template <NodeType node>
 squeeze_result<node> squeeze(const trefs& conjuncts, const block& X);
+
+/**
+ * @brief The squeeze the two Boolean-algebra methods run: as above, and a
+ * variable no other conjunct holds leaves its component on the way,
+ *
+ *     ∃x(⋃ⱼ tⱼ = 0 ∧ ψ)  ≡  ∀_x(⋃{ tⱼ : x ∈ FV(tⱼ) }) ∪ ⋃{ the rest } = 0 ∧ ψ
+ *
+ * for `x ∉ FV(ψ)`, exact in every Boolean algebra. The union of a whole
+ * component, a chain of steps between outer variables say, can take a BDD
+ * exponential in its length where the variables one at a time take one of
+ * constant size. `f` and `comps` are over the variables that are left; the
+ * conditions built from them are the same functions, and `conjuncts` keeps
+ * the clause as it was. Not in keep mode, where a kept chain needs its body
+ * whole, and not under eight terms.
+ */
+template <NodeType node>
+squeeze_result<node> squeeze(const trefs& conjuncts, const block& X,
+	ctx<node>& c);
 
 // --- the three conditions ---------------------------------------------------------
 

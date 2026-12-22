@@ -35,6 +35,11 @@ using namespace idni::tau_lang;
 #include <sys/stat.h>
 #include <unistd.h>
 
+// These cases are about the LTL pipeline. The environment can run them on the
+// direct fixpoint route instead.
+[[maybe_unused]] static const int pipeline_by_default =
+	setenv("TAU_LTL_FIXPOINT_ROUTE", "off", 0);
+
 namespace {
 
 // The memos of the satisfiability checks exist only with TAU_CACHE, which
@@ -1238,8 +1243,8 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 	TEST_CASE("the counter route reports an undecided spec as unknown") {
 		path_stubs stubs({{"ltlsynt", mute_ltlsynt}});
 		io_context<node_t> ctx;
-		auto nso = get_nso_rr<node_t>(ctx, tau::get("always o32[1] = 1 && "
-			"o32[0] = 0 && o32[t] = o31[t-1] && o31[t-1] = 0.")
+		auto nso = get_nso_rr<node_t>(ctx, tau::get("always (o32[1] = 1 && "
+			"o32[0] = 0 && o32[t] = o31[t-1] && o31[t-1] = 0).")
 			.value_or(nullptr));
 		REQUIRE(nso.has_value());
 		auto i = interpreter<node_t>::make_interpreter(
@@ -1255,8 +1260,8 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 	TEST_CASE("the counter route reports an undecided refutation as unknown") {
 		path_stubs stubs({{"ltlsynt", refuting_ltlsynt}});
 		io_context<node_t> ctx;
-		auto nso = get_nso_rr<node_t>(ctx, tau::get("always o32[1] = 1 && "
-			"o32[0] = 0 && o32[t] = o31[t-1] && o31[t-1] = 0.")
+		auto nso = get_nso_rr<node_t>(ctx, tau::get("always (o32[1] = 1 && "
+			"o32[0] = 0 && o32[t] = o31[t-1] && o31[t-1] = 0).")
 			.value_or(nullptr));
 		REQUIRE(nso.has_value());
 		auto i = interpreter<node_t>::make_interpreter(

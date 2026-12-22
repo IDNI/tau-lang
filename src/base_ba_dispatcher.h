@@ -93,10 +93,16 @@ struct base_ba_dispatcher {
 
 	/**
 	 * @brief Returns the supported Boolean algebra type names as compile-time
-	 * string views, in pack order.
-	 * @return One descriptor `type_name` per BA of the pack.
+	 * string views, in pack order: the `type_name` of each BA, followed by
+	 * the other names it answers to (ba_has_other_families).
+	 * @return The names; type_name_count() of them.
 	 */
-	static constexpr std::array<std::string_view, sizeof...(BAs)> type_names();
+	static constexpr auto type_names();
+
+	/**
+	 * @brief The number of names type_names() gives.
+	 */
+	static consteval std::size_t type_name_count();
 
 	/**
 	 * @brief Total length of the comma-joined type name list (no separator
@@ -107,7 +113,7 @@ struct base_ba_dispatcher {
 
 	/**
 	 * @brief Returns the supported Boolean algebra type names as one
-	 * comma-joined string, e.g. "tau, qint, qlt, nlang, bv, sbf, hsb".
+	 * comma-joined string, e.g. "tau, qint, qlt, nlang, bv, int, sbf, hsb".
 	 * @return A view over a static constexpr character array.
 	 */
 	static constexpr std::string_view types_joined();

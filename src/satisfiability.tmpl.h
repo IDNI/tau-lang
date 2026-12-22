@@ -4392,7 +4392,9 @@ result<tref> pin_written_warm_ups(tref fm) {
 	// construction hooks fold a marker beside a constant, so such a
 	// clause is written with the time constraint of its start instead:
 	// `always [t < k]` and `sometimes [t >= k]`. A formula without
-	// temporal operator (read as its implicit always) is left as before.
+	// temporal operator (one clause body, read at every step; it reads
+	// fixed steps only when it comes from the user, check_spec_time) is
+	// left as before.
 	const bool finite = ltl_finite_routing();
 	bool implicit_always = false;
 	auto normalizes_to = [&](tref n, bool value) -> bool {
@@ -4702,8 +4704,10 @@ result<tref> pin_written_warm_ups(tref fm) {
 		default: return n;
 		}
 	};
-	// A formula without temporal operator is one clause, read as its
-	// implicit always.
+	// A formula without temporal operator is one clause body, read at
+	// every step: from the user it reads streams at fixed steps only (a
+	// time t outside every temporal operator is refused, check_spec_time),
+	// which says the same at every step.
 	implicit_always = !is_temporal(fm);
 	tref pfm = pin_past(fm, true);
 	if (failed) return r;
@@ -5296,6 +5300,20 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 	// An input read before step 0 is the text of a Tau constant, whose
 	// past the system chooses, on every route below.
 	fm = inputs_before_start_as_outputs<node>(fm);
+	// As written: the direct fixpoint route builds the game from the
+	// formula, and the data game plays it, without ltlsynt
+	// (fixpoint_route.h).
+	TAU_TRY(const fixpoint_verdict fv, fixpoint_route_realizable<node>(fm,
+		start_time, clause_aw_warm_up));
+	if (fv != fixpoint_verdict::not_taken) {
+		const bool value = fv == fixpoint_verdict::realizable;
+		LOG_DEBUG << "Decided by the direct fixpoint route: "
+			<< LOG_VAL(value);
+		LOG_TRACE << "is_tau_formula_sat/result: " << LOG_VAL(value);
+		memoize(value);
+		DBG(assert(r.is_well_formed());)
+		return r;
+	}
 	// A specification is satisfiable when it can be executed indefinitely
 	// whatever the inputs (README "Satisfiability"): for full LTL that is
 	// realizability, decided by the game.

@@ -86,6 +86,30 @@ add_multiline_repl_test(cli-spec_continuation_after_blank_line
 	STDIN "always o1[t] = i[t]\\n\\n# gap\\n&& always o2[t] = i[t].\\n"
 	NO_X FLAGS "-" "-q" TIMEOUT 120)
 
+# Two statements, each with its '.', are one specification: both hold at every
+# step. With no '.' after the first there is none.
+add_multiline_repl_test(cli-spec_of_two_statements
+	"o1\\[0\\] *:= T[\r\n].*o2\\[0\\] *:= F[\r\n]"
+	FAIL_REGEX "Error|Unexpected|Multiple main"
+	STDIN "always o1[t] = 1.\\nalways o2[t] = 0.\\n"
+	NO_X FLAGS "-" "-q" TIMEOUT 120)
+add_multiline_repl_test(cli-spec_statement_without_its_dot
+	"Multiple main formulas.*ends with a '\\.'"
+	NO_FAIL_REGEX STDIN "always o1[t] = 1\\nalways o2[t] = 0.\\n"
+	NO_X FLAGS "-" "-q" TIMEOUT 120)
+# One overflow mode for all statements: a directive between two of them that
+# changes the mode is refused and nothing runs; one that repeats it is not.
+add_multiline_repl_test(cli-spec_statements_under_two_overflow_modes
+	"read under one overflow mode"
+	FAIL_REGEX "Execution step|o1\\[0\\]"
+	STDIN "overflow on.\\nalways o1[t]:bv[8] = {5}:bv[8].\\noverflow off.\\nalways o2[t]:bv[8] = {2}:bv[8].\\n"
+	NO_X FLAGS "-" "-q" TIMEOUT 120 REQUIRES bv)
+add_multiline_repl_test(cli-spec_statements_overflow_mode_repeated
+	"o1\\[0\\] *:= 5[\r\n].*o2\\[0\\] *:= 2[\r\n]"
+	FAIL_REGEX "Error|one overflow mode"
+	STDIN "overflow off.\\nalways o1[t]:bv[8] = {5}:bv[8].\\noverflow off.\\nalways o2[t]:bv[8] = {2}:bv[8].\\n"
+	NO_X FLAGS "-" "-q" TIMEOUT 120 REQUIRES bv)
+
 # An empty specification on stdin returns success early (main.cpp:94) without
 # constructing an interpreter at all.
 add_raw_repl_test(cli-empty_spec_from_stdin
@@ -244,7 +268,7 @@ add_raw_repl_test(cli-update_by_data_game_input_and_output_on_one_file_refused
 # A refused redeclaration of a stream changes nothing: the file input stays.
 add_raw_repl_test(cli-refused_stream_redeclaration_keeps_the_stream
 	"printf '1\\n' > cli_redecl.txt && printf 'i2 : bv[8] := in file(\"cli_redecl.txt\").\\ni2 : sbf := in console.\\nrun 1 steps always o2[t]:bv[8] = i2[t]:bv[8]\\nq\\n' | ${TAU_RUN} -X; rm -f cli_redecl.txt"
-	"Incompatible type information[^~]*o2\\[0\\] := 255" FAIL_REGEX "i2\\[0\\] : " REQUIRES hostfs bv)
+	"Incompatible type information[^~]*o2\\[0\\] := \\{ 1 \\}" FAIL_REGEX "i2\\[0\\] : " REQUIRES hostfs bv)
 
 # A blank row is the end of an input file only when no value follows it; a
 # CRLF file's rows end in "\r" on every platform.
@@ -303,22 +327,22 @@ endforeach()
 # has a row of its own: step 1 ignores i1, so row 1 is skipped with it.
 add_raw_repl_test(cli-file_row_skipped_with_the_step_that_ignores_it
 	"printf '1\\n2\\n3\\n4\\n5\\n' > cli_row.txt; printf 'i1:bv[8] := in file(\"cli_row.txt\").\\no1:bv[8] := out console.\\nrun 4 steps G (([t != 1] -> o1[t]:bv[8] = i1[t]:bv[8]) && ([t = 1] -> o1[t]:bv[8] = 0))\\nquit\\n' | ${TAU_RUN}; rm -f cli_row.txt"
-	"o1\\[0\\] := 255[^~]*o1\\[1\\] := 0[^~]*o1\\[2\\] := 3[^~]*o1\\[3\\] := 4" NO_FAIL_REGEX REQUIRES hostfs)
+	"o1\\[0\\] := \\{ 1 \\}[^~]*o1\\[1\\] := 0[^~]*o1\\[2\\] := 3[^~]*o1\\[3\\] := 4" NO_FAIL_REGEX REQUIRES hostfs)
 
 # A stream read for its first steps only is not read after them, so a file
 # with a row for each of those steps does not end the run.
 add_raw_repl_test(cli-short_file_read_for_the_first_steps_only
 	"printf '1\\n2\\n3\\n' > cli_short.txt; printf 'i1:bv[8] := in file(\"cli_short.txt\").\\no1:bv[8] := out console.\\nrun 8 steps G (([t < 3] -> o1[t]:bv[8] = i1[t]:bv[8]) && ([t >= 3] -> o1[t]:bv[8] = { 7 }:bv[8]))\\nquit\\n' | ${TAU_RUN}; rm -f cli_short.txt"
-	"o1\\[0\\] := 255[^~]*o1\\[1\\] := 2[^~]*o1\\[2\\] := 3[^~]*o1\\[3\\] := 7[^~]*o1\\[7\\] := 7" NO_FAIL_REGEX REQUIRES hostfs)
+	"o1\\[0\\] := \\{ 1 \\}[^~]*o1\\[1\\] := 2[^~]*o1\\[2\\] := 3[^~]*o1\\[3\\] := 7[^~]*o1\\[7\\] := 7" NO_FAIL_REGEX REQUIRES hostfs)
 # Reading stops and starts again: the rows stay aligned with the steps, so the
 # steps that read again take their own rows.
 add_raw_repl_test(cli-file_read_stops_and_starts_again
 	"printf '1\\n2\\n3\\n4\\n5\\n6\\n' > cli_resume.txt; printf 'i1:bv[8] := in file(\"cli_resume.txt\").\\no1:bv[8] := out console.\\nrun 6 steps G (([t < 2] -> o1[t]:bv[8] = i1[t]:bv[8]) && ([t >= 2] && [t < 4] -> o1[t]:bv[8] = { 7 }:bv[8]) && ([t >= 4] -> o1[t]:bv[8] = i1[t]:bv[8]))\\nquit\\n' | ${TAU_RUN}; rm -f cli_resume.txt"
-	"o1\\[0\\] := 255[^~]*o1\\[1\\] := 2[^~]*o1\\[2\\] := 7[^~]*o1\\[3\\] := 7[^~]*o1\\[4\\] := 5[^~]*o1\\[5\\] := 6" NO_FAIL_REGEX REQUIRES hostfs)
+	"o1\\[0\\] := \\{ 1 \\}[^~]*o1\\[1\\] := 2[^~]*o1\\[2\\] := 7[^~]*o1\\[3\\] := 7[^~]*o1\\[4\\] := 5[^~]*o1\\[5\\] := 6" NO_FAIL_REGEX REQUIRES hostfs)
 # A file that ends while its stream is still read ends the run there.
 add_raw_repl_test(cli-short_file_still_read_ends_the_run
 	"printf '1\\n2\\n' > cli_end.txt; printf 'i1:bv[8] := in file(\"cli_end.txt\").\\no1:bv[8] := out console.\\nrun 5 steps G (o1[t]:bv[8] = i1[t]:bv[8])\\nquit\\n' | ${TAU_RUN}; rm -f cli_end.txt; echo end"
-	"o1\\[0\\] := 255[^~]*o1\\[1\\] := 2[^~]*end" FAIL_REGEX "o1\\[2\\] :=" REQUIRES hostfs)
+	"o1\\[0\\] := \\{ 1 \\}[^~]*o1\\[1\\] := 2[^~]*end" FAIL_REGEX "o1\\[2\\] :=" REQUIRES hostfs)
 
 # --- limit options (2026-08-17 unified limit options) ------------------------
 # One end-to-end round trip per wiring style: the CLI flag must land in the

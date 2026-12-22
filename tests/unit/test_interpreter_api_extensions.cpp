@@ -378,6 +378,14 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 		for (const auto& [u, v] : edges) aut.edges[u].push_back({ "t", v });
 		return aut;
 	}
+	// The solution whose strategy is that machine.
+	ltl_aba_solution<node_t> played(size_t states,
+		const std::vector<std::pair<size_t, size_t>>& edges)
+	{
+		ltl_aba_solution<node_t> sol;
+		sol.aut = machine(states, edges);
+		return sol;
+	}
 
 	// In a complete machine of 12 states every state reaches every other,
 	// so there are about e * 11! simple paths from state 0. The three
@@ -391,8 +399,7 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 		for (size_t u = 0; u < 12; ++u)
 			for (size_t v = 0; v < 12; ++v)
 				if (u != v) edges.emplace_back(u, v);
-		i->cached_solution.emplace();
-		i->cached_solution->aut = machine(12, edges);
+		i->cached_solution.emplace(played(12, edges));
 		CHECK(i->boundary_traces(3) == std::vector<std::vector<size_t>>{
 			{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 },
 			{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 10 },
@@ -404,13 +411,12 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 	{
 		auto i = make("o1[t] = 1.");
 		REQUIRE(i.has_value());
-		i->cached_solution.emplace();
-		i->cached_solution->aut = machine(3,
-			{ { 0, 1 }, { 0, 1 }, { 1, 2 }, { 1, 2 } });
+		i->cached_solution.emplace(played(3,
+			{ { 0, 1 }, { 0, 1 }, { 1, 2 }, { 1, 2 } }));
 		CHECK(i->boundary_traces(10) == std::vector<std::vector<size_t>>{
 			{ 0, 1, 2 }, { 0, 1 }, { 0 } });
-		i->cached_solution->aut = machine(4,
-			{ { 0, 3 }, { 0, 1 }, { 0, 2 } });
+		i->cached_solution.emplace(played(4,
+			{ { 0, 3 }, { 0, 1 }, { 0, 2 } }));
 		CHECK(i->boundary_traces(2) == std::vector<std::vector<size_t>>{
 			{ 0, 1 }, { 0, 2 } });
 	}
@@ -432,8 +438,7 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 			for (size_t u = base; u < base + 11; ++u)
 				for (size_t v = base; v < base + 11; ++v)
 					if (u != v) edges.emplace_back(u, v);
-		i->cached_solution.emplace();
-		i->cached_solution->aut = machine(23, edges);
+		i->cached_solution.emplace(played(23, edges));
 		CHECK(i->boundary_traces(3) == std::vector<std::vector<size_t>>{
 			{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 },
 			{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 10 },
@@ -451,15 +456,18 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 		struct cap_guard {
 			size_t saved = data_game_test_max_nodes;
 			bool saved_codes_only = data_game_test_no_formulas;
+			bool saved_direct = ltl_fixpoint_route_param;
 			cap_guard() {
 				option_change_guard<node_t> g;
 				data_game_test_max_nodes = 16;
 				data_game_test_no_formulas = true;
+				ltl_fixpoint_route_param = false;
 			}
 			~cap_guard() {
 				option_change_guard<node_t> g;
 				data_game_test_max_nodes = saved;
 				data_game_test_no_formulas = saved_codes_only;
+				ltl_fixpoint_route_param = saved_direct;
 			}
 		} guard;
 		auto i = make("(always o1[t]:bv[1] != o1[t-1]:bv[1]) "
@@ -855,7 +863,7 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 				nso_rr.value().main->get(), ctx);
 			REQUIRE(i.has_value());
 			tref psi = parse_formula(
-				"always o2[t]:tau = 1 && o3[t]:tau = 1");
+				"always (o2[t]:tau = 1 && o3[t]:tau = 1)");
 			REQUIRE(psi != nullptr);
 			// Fill every free descriptor number up to the highest open
 			// one, so that the next one is above them all, then allow

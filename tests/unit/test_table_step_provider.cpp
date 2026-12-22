@@ -18,6 +18,11 @@
 
 using namespace idni::tau_lang;
 
+// These cases are about the LTL pipeline. The environment can run them on the
+// direct fixpoint route instead.
+[[maybe_unused]] static const int pipeline_by_default =
+	setenv("TAU_LTL_FIXPOINT_ROUTE", "off", 0);
+
 namespace {
 
 std::string carrier_type_str() {
@@ -550,10 +555,71 @@ TEST_SUITE("table_step_provider") {
 		// o2 follows i1 one step late once the strategy reads it.
 		for (size_t k = 2; k < 4; ++k) CHECK(v[k] == i1_vals[k - 1].substr(0, 1));
 		CHECK(provider->strategy_state() != std::optional<size_t>(initial));
+		// a clone is where its original is, and stays there when the
+		// original goes back
+		auto clone = provider->clone();
+		const auto moved = provider->strategy_state();
+		CHECK(clone->strategy_state() == moved);
+		CHECK(clone->lookback() == provider->lookback());
 		REQUIRE(interp.value().reset().has_value());
 		CHECK(provider->strategy_state() == std::optional<size_t>(initial));
+		CHECK(clone->strategy_state() == moved);
 		CHECK(interp.value().time_point == 0);
 		CHECK(api<node_t>::step(*interp).has_value());
+	}
+
+	// Two tables that play on from the same step, one the clone of the
+	// other, answer with the same values, whichever steps first.
+	TEST_CASE("a table and its clone play on alike"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		const char* spec =
+			"(always o2[t] = i1[t-1]) && (sometimes o2[t-2] = 1).";
+		const strings i1_vals = { "T.", "F.", "T.", "T.", "F.", "T.", "F." };
+		io_context<node_t> parse_ctx;
+		parse_ctx.add_output("o2", tau_type_id<node_t>(),
+			std::make_shared<vector_output_stream>());
+		parse_ctx.add_input("i1", tau_type_id<node_t>(),
+			std::make_shared<vector_input_stream>(i1_vals));
+		tref fm = parse_against(parse_ctx, spec);
+		REQUIRE(fm != nullptr);
+		auto nfm = normalizer<node_t>(fm);
+		REQUIRE(nfm.has_value());
+		auto r = solve_ltl_aba<node_t>(nfm.value());
+		REQUIRE(r.has_value());
+		REQUIRE(r.value());
+		auto table = make_table_provider<node_t>(*r.value());
+		REQUIRE(table.has_value());
+		auto first = table.value().first;
+		REQUIRE(first != nullptr);
+
+		assignment<node_t> memory;
+		const size_t tid = tau_type_id<node_t>();
+		// the value of o2 at step t, put into the memory with that of i1
+		auto step = [&](step_provider<node_t>& p, assignment<node_t>& m,
+			int_t t) -> std::string
+		{
+			m[build_in_var_at_n<node_t>("i1", t, tid)]
+				= i1_vals[(size_t)t] == "T." ? tau::_1(tid) : tau::_0(tid);
+			auto got = p.produce({}, m, t, t);
+			REQUIRE(got.has_value());
+			REQUIRE(got.value().has_value());
+			tref o2 = build_out_var_at_n<node_t>("o2", t, tid);
+			auto it = got.value()->find(o2);
+			if (it == got.value()->end()) return "free";
+			m[o2] = it->second;
+			return tau::get(it->second).to_str();
+		};
+		for (int_t t = 0; t < 3; ++t) step(*first, memory, t);
+		auto second = first->clone();
+		auto memory_2 = memory;
+		strings out, out_2;
+		for (int_t t = 3; t < 7; ++t) {
+			out.push_back(step(*first, memory, t));
+			out_2.push_back(step(*second, memory_2, t));
+		}
+		CHECK(out == out_2);
+		CHECK(first->strategy_state() == second->strategy_state());
 	}
 
 	// A table that does not play the data game has no state, lookback or

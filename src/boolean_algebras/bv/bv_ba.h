@@ -44,6 +44,7 @@
 #include "backends/cvc5/cvc5_bitblast.h"
 #include "bounded_call.h"
 #include "boolean_algebras/ba_pack_traits.h"
+#include "floating_point/float_core.h"
 #include "tau_tree.h"
 #include "tau_diagnostics.h"
 #include "splitter_types.h"
@@ -520,19 +521,6 @@ requires BAsPack<BAs...>
 result<typename node<BAs...>::constant_with_type> parse_bv(const std::string& src,
 	tref type_tree);
 
-/**
- * @brief Parses the value of a bitvector stream as an input gives it, bare.
- *
- * A bare `1` (in decimal, with or without leading zeros and white space) is
- * the top, all ones, as wherever a bare `1` stands in a formula; any other
- * literal is read by parse_bv. A braced input (`{1}`) is the constant
- * parse_bv reads, the number one.
- */
-template<typename...BAs>
-requires BAsPack<BAs...>
-result<typename node<BAs...>::constant_with_type> parse_bv_value(
-	const std::string& src, tref type_tree);
-
 /// parse_bv of @p normalized, a spelling of @p src with the #b/#x prefixes;
 /// @p src names the literal in a report.
 template<typename...BAs>
@@ -636,10 +624,48 @@ namespace idni::tau_lang {
 template <NodeType node> tref bv_type(size_t bitwidth);
 /** @brief Return the type id for a bitvector of @p bitwidth bits. */
 template <NodeType node> size_t bv_type_id(size_t bitwidth);
-/** @brief Return `true` if type tree @p t is a bitvector type. */
+/** @brief Create the type tree `int[bitwidth]`: the same bits as
+ *  `bv[bitwidth]`, read in two's complement. */
+template <NodeType node> tref int_type(size_t bitwidth);
+/** @brief Return the type id of `int[bitwidth]`. */
+template <NodeType node> size_t int_type_id(size_t bitwidth);
+/**
+ * @brief Return `true` if the values of the type tree @p t are bit vectors:
+ * `bv[n]` or `int[n]`. How a type reads its bits as a number is asked with
+ * is_int_type_family.
+ */
 template <NodeType node> bool is_bv_type_family(tref t);
-/** @brief Return `true` if type id @p ba_type_id is a bitvector type; `false` for an invalid id. */
+/** @brief As is_bv_type_family(tref), of a type id; `false` for an invalid id. */
 template <NodeType node> bool is_bv_type_family(size_t ba_type_id);
+/**
+ * @brief Return `true` if the type tree @p t is `int` or `int[n]`, whose bits
+ * are read in two's complement. The operators whose meaning depends on the
+ * reading (the order, min, max, `/`, `%`, `>>`, a cast to a wider type) are
+ * signed over it, until lower_bv_readings writes them over `bv[n]`.
+ */
+template <NodeType node> bool is_int_type_family(tref t);
+/** @brief As is_int_type_family(tref), of a type id; `false` for an invalid id. */
+template <NodeType node> bool is_int_type_family(size_t ba_type_id);
+/** @brief Create the type tree `float[e,p]` of the format @p f. */
+template <NodeType node> tref float_type(const float_core::format& f);
+/** @brief Return the type id of `float[e,p]` of the format @p f. */
+template <NodeType node> size_t float_type_id(const float_core::format& f);
+/**
+ * @brief Return `true` if the type tree @p t is `float` or `float[e,p]`: e + p
+ * bits read as an IEEE 754 floating-point datum.
+ */
+template <NodeType node> bool is_float_type_family(tref t);
+/** @brief As is_float_type_family(tref), of a type id; `false` for an invalid id. */
+template <NodeType node> bool is_float_type_family(size_t ba_type_id);
+/** @brief The format of the type tree `float[e,p]`; nullopt for another type. */
+template <NodeType node> std::optional<float_core::format> float_format(tref t);
+/** @brief As float_format(tref), of a type id. */
+template <NodeType node> std::optional<float_core::format> float_format(
+	size_t ba_type_id);
+/** @brief The type id of width @p bitwidth in the family (`bv` or `int`) of
+ *  the type @p ba_type_id. */
+template <NodeType node> size_t bv_type_id_like(size_t ba_type_id,
+	size_t bitwidth);
 /** @brief Return `true` if node @p t carries a bitvector type. */
 template <NodeType node> bool is_tref_bv_type_family(tref t);
 /** @brief Checked bitwidth lookup: a type without an explicit bitwidth, or
@@ -727,6 +753,7 @@ template<NodeType node> result<tref> simplify_bv_term(tref term);
 #include "boolean_algebras/bv/heuristics/bv_case_split.h"
 #include "boolean_algebras/bv/heuristics/bv_definitional_elimination.h"
 #include "boolean_algebras/bv/heuristics/bv_widening.h"
+#include "boolean_algebras/bv/heuristics/bv_lowering.h"
 #include "boolean_algebras/bv/bv_descriptor.tmpl.h"
 
 #endif // __IDNI__TAU__BOOLEAN_ALGEBRAS__BV__BV_BA_H__

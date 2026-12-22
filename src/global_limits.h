@@ -6,6 +6,10 @@
  * stop a decision: `time-limit` (seconds) and `memory-limit` (MB). Neither
  * has a default.
  *
+ * A caller can give one call limits of its own, and a token that cancels it
+ * from another thread (@ref call_limits, @ref with_limits). A cancelled call
+ * ends where a limit would end it, and says that it was cancelled.
+ *
  * A command is the unit of work: a REPL command, an api call made outside
  * any other (`with_budget`), the setup of a run or one of its steps. Its
  * @ref limits_scope opens the deadline and the memory budget, and the api
@@ -53,6 +57,7 @@
 #include <cstdint>
 #include <exception>
 #include <limits>
+#include <memory>
 #include <mutex>
 #include <new>
 #include <optional>
@@ -124,15 +129,103 @@ inline constexpr size_t time_limit_max = size_t{366} * 86400;
 /// Largest memory limit: 2^30 MB (an exabyte); a larger value is clamped.
 inline constexpr size_t memory_limit_max = size_t{1} << 30;
 
-/// Which limit stopped a command.
-enum class limit_kind : uint8_t { none, time, memory };
+/// Which limit stopped a command, or that its caller cancelled it.
+enum class limit_kind : uint8_t { none, time, memory, cancelled };
+
+/**
+ * @brief What a caller cancels a call with: cancel() may run on any thread
+ * while the call works, and before it. One token can serve several calls, and
+ * each of them ends; a cancelled token stays cancelled.
+ */
+struct cancel_token {
+	/// Asks the calls that hold this token to end.
+	void cancel() noexcept { asked.store(true, std::memory_order_relaxed); }
+	/// Whether cancel() was called.
+	bool is_cancelled() const noexcept {
+		return asked.load(std::memory_order_relaxed);
+	}
+private:
+	std::atomic<bool> asked{ false };
+};
+
+/// The limits of one call (@ref with_limits).
+struct call_limits {
+	/// The time the call may take, 0 for no limit; unset, the time-limit
+	/// option.
+	std::optional<std::chrono::milliseconds> time = std::nullopt;
+	/// The MB the call may add, 0 for no limit; unset, the memory-limit
+	/// option.
+	std::optional<size_t> memory_mb = std::nullopt;
+	/// What cancels the call; null when nothing does.
+	std::shared_ptr<const cancel_token> cancel = nullptr;
+	/// Asked on the thread of the call whenever the call checks its limits;
+	/// true ends it as cancel does. For a host that must look for a signal
+	/// itself: no question is moved to a child process for it, so one a
+	/// solver works on ends first. Null when there is none.
+	bool (*interrupted)() = nullptr;
+};
+
+/// The limits the calls of this thread are made with; null for the options.
+inline const call_limits*& limits_of_call() {
+	static thread_local const call_limits* given = nullptr;
+	return given;
+}
+
+/// Makes the calls of this thread with @p given while it lives. A command
+/// that is open already keeps its own limits.
+struct call_limits_scope {
+	explicit call_limits_scope(const call_limits& given)
+		: outer(std::exchange(limits_of_call(), &given)) {}
+	~call_limits_scope() { limits_of_call() = outer; }
+	call_limits_scope(const call_limits_scope&) = delete;
+	call_limits_scope& operator=(const call_limits_scope&) = delete;
+private:
+	const call_limits* outer;
+};
+
+/**
+ * @brief Makes one api call, @p f, under the limits @p given in place of the
+ * time-limit and memory-limit options.
+ *
+ * `with_limits(l, [&] { return api<node>::sat(spec); })`. A call that a
+ * limit or its token stops gives an error and no value, as under the
+ * options. Of a run made in one call (api::run) the limits hold for each
+ * step.
+ */
+template <typename F>
+std::invoke_result_t<F> with_limits(const call_limits& given, F&& f) {
+	call_limits_scope scope(given);
+	return f();
+}
+
+/// The time limit a command that starts now has; zero for none.
+inline std::chrono::milliseconds command_time_limit() {
+	const auto most = std::chrono::milliseconds(std::chrono::seconds(
+		static_cast<std::chrono::seconds::rep>(time_limit_max)));
+	if (const auto* given = limits_of_call(); given && given->time)
+		return std::clamp(*given->time, std::chrono::milliseconds(0), most);
+	return std::chrono::milliseconds(std::chrono::seconds(
+		static_cast<std::chrono::seconds::rep>(
+			std::min(time_limit_param, time_limit_max))));
+}
+
+/// The memory limit in MB a command that starts now has; 0 for none.
+inline size_t command_memory_limit() {
+	const auto* given = limits_of_call();
+	return std::min(given && given->memory_mb ? *given->memory_mb
+		: memory_limit_param, memory_limit_max);
+}
+
+/// The answer of a cancelled command.
+inline constexpr std::string_view cancelled_message = "the call was cancelled";
 
 /// The answer of a command a limit stopped. A failed allocation stops a
 /// command as its memory limit does, also with no limit set: then no limit
 /// was reached, and the answer says that the machine ran out of memory.
 inline std::string_view limit_message(limit_kind k) {
+	if (k == limit_kind::cancelled) return cancelled_message;
 	if (k != limit_kind::memory) return "time limit reached";
-	return memory_limit_param ? "memory limit reached"
+	return command_memory_limit() ? "memory limit reached"
 		: "the machine ran out of memory";
 }
 
@@ -150,6 +243,11 @@ struct limits_state {
 	clock::time_point deadline = clock::time_point::max();
 	/// The bytes the command may add; 0 without a memory limit.
 	uint64_t memory = 0;
+	/// What cancels the command; null when nothing does. The caller of the
+	/// command holds the token while it runs (call_limits).
+	const cancel_token* cancel = nullptr;
+	/// call_limits::interrupted; null when there is none.
+	bool (*interrupted)() = nullptr;
 	/// What the process held, by its platform's measure, and what its
 	/// tables accounted for when the command started.
 	uint64_t process_start = 0, accounted_start = 0;
@@ -494,6 +592,9 @@ inline void check_limits() {
 	auto& s = limits();
 	if (!s.depth || std::uncaught_exceptions()) return;
 	if (s.reached != limit_kind::none) throw limit_reached{ s.reached };
+	if ((s.cancel && s.cancel->is_cancelled())
+		|| (s.interrupted && s.interrupted()))
+			reach_limit(limit_kind::cancelled);
 	if (s.deadline == limits_state::clock::time_point::max() && !s.memory)
 		return;
 	const auto now = limits_state::clock::now();
@@ -591,6 +692,18 @@ inline bool limits_bound() {
 	return limits_deadline().has_value() || limits_memory() != 0;
 }
 
+/// Whether the command can be cancelled.
+inline bool limits_cancellable() {
+	const auto& s = limits();
+	return s.depth && s.cancel;
+}
+
+/// Whether anything can stop the command, so that work which does not poll
+/// by itself must look: a limit, or its token. How the command decides
+/// depends on its limits alone (@ref limits_bound), never on whether it can
+/// be cancelled.
+inline bool limits_watched() { return limits_bound() || limits_cancellable(); }
+
 /**
  * @brief Stops the clock of the command while it waits for its user: the
  * time between its opening and its closing does not count in the time
@@ -622,16 +735,25 @@ struct limits_pause {
 struct child_limits {
 	std::optional<limits_state::clock::time_point> deadline;
 	uint64_t memory = 0, process_start = 0, accounted_start = 0;
+	const cancel_token* cancel = nullptr;
+	bool (*interrupted)() = nullptr;
 	/// The limits of the command running on this thread.
 	static child_limits of_command() {
 		const auto& s = limits();
 		return { limits_deadline(), limits_memory(), s.process_start,
-			s.accounted_start };
+			s.accounted_start, s.depth ? s.cancel : nullptr,
+			s.depth ? s.interrupted : nullptr };
 	}
-	bool bound() const { return deadline.has_value() || memory != 0; }
+	/// Whether the watchdog has something to look at.
+	bool bound() const {
+		return deadline.has_value() || memory != 0 || cancel;
+	}
+	/// Whether the command was cancelled.
+	bool cancelled() const { return cancel && cancel->is_cancelled(); }
 	/// The limit reached while the child holds @p child_bytes; none while
 	/// within both.
 	limit_kind check(uint64_t child_bytes) const {
+		if (cancelled()) return limit_kind::cancelled;
 		if (deadline && limits_state::clock::now() >= *deadline)
 			return limit_kind::time;
 		if (memory && memory_added(process_start, accounted_start)
@@ -643,8 +765,8 @@ struct child_limits {
 
 /**
  * @brief The command: the outermost scope opens the deadline and the
- * memory budget from the two options, and closing it ends them. Inner
- * scopes share them.
+ * memory budget from the limits of the call (@ref call_limits), else from the
+ * two options, and closing it ends them. Inner scopes share them.
  *
  * The time counts from when the command started to be read: the outermost
  * scope takes the reading charged to it (@ref limits_spent_reading). A
@@ -661,14 +783,17 @@ struct limits_scope {
 		const auto read = std::max(clock::duration::zero(),
 			std::exchange(limits_spent_reading(), clock::duration{}));
 		limits_state opened;
-		opened.deadline = time_limit_param
-			? (now - read) + std::chrono::seconds(static_cast<
-				std::chrono::seconds::rep>(
-					std::min(time_limit_param, time_limit_max)))
+		const auto time = command_time_limit();
+		opened.deadline = time.count() ? (now - read) + time
 			: clock::time_point::max();
+		if (const auto* given = limits_of_call()) {
+			opened.cancel = given->cancel.get();
+			opened.interrupted = given->interrupted;
+		}
+		if (opened.cancel && opened.cancel->is_cancelled())
+			note_limit(opened, limit_kind::cancelled);
 		if (opened.deadline <= now) note_limit(opened, limit_kind::time);
-		opened.memory = memory_limit_param ? uint64_t{ std::min(
-			memory_limit_param, memory_limit_max) } << 20 : 0;
+		opened.memory = uint64_t{ command_memory_limit() } << 20;
 		opened.next_measure = now + std::chrono::milliseconds(20);
 		if (opened.memory && opened.reached == limit_kind::none) try {
 			opened.process_start = process_memory_bytes();
@@ -755,7 +880,9 @@ struct limits_share {
 		s.deadline = deadline, s.memory = memory;
 		if (s.reached == limit_kind::none) return false;
 		s.reached = limit_kind::none;
-		if (limits_state::clock::now() >= s.deadline)
+		if (s.cancel && s.cancel->is_cancelled())
+			s.reached = limit_kind::cancelled;
+		else if (limits_state::clock::now() >= s.deadline)
 			s.reached = limit_kind::time;
 		else if (s.memory) try {
 			if (memory_added(s.process_start, s.accounted_start)

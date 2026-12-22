@@ -542,17 +542,20 @@ inline bool decided_by_parts(const report& rep) {
 // those the decision asks: @p spec split at the top-level conjunctions,
 // disjunctions and parentheses as its skeleton splits them
 // (ltl_skeleton_with_testers), each read from the step the decision starts
-// it (skeleton_clause_start). Without a future operator @p spec is one
-// invariant, and a bare top-level conjunct beside one is an `always`. The
-// trace of a run (ltl_self_check_finding) and that of an exported circuit
-// (aiger_of) are read so.
+// it (skeleton_clause_start). No implicit always is read into @p spec: a
+// bare top-level conjunct, and a formula whose only temporal operators are
+// past ones, are read at their start. A formula without any temporal
+// operator reads streams at fixed steps only (a time t outside every
+// temporal operator is refused before) and is read at every step, which
+// says the same. The trace of a run (ltl_self_check_finding) and that of an
+// exported circuit (aiger_of) are read so.
 template <NodeType node>
 tref first_violated_clause(tref spec, const trace<node>& tr,
 	eval_memo& memo)
 {
 	using tau = tree<node>;
-	spec = tau::get(spec).find_top(is_future_temporal_quantifier<node>)
-		? always_of_bare_conjuncts<node>(spec) : tau::build_wff_always(spec);
+	if (!tau::get(spec).find_top(is_temporal_quantifier<node>))
+		spec = tau::build_wff_always(spec);
 	// a top-level past operator over a future operand is asked where the
 	// always part starts, as the decision asks it
 	spec = root_past_over_future_at_always_start<node>(spec);

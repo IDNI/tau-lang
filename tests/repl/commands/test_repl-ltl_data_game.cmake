@@ -12,6 +12,9 @@
 include(add_repl_test)
 include(tau_repl_pack)
 
+# These cases are about the LTL pipeline.
+tau_repl_file_env(TAU_LTL_FIXPOINT_ROUTE=off)
+
 function(add_data_game_run_test name input pass fail)
 	# The input carries printf escapes, so the helper pipes the exact bytes.
 	add_multiline_repl_test(ltl_data_game-${name} "${pass}"

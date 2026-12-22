@@ -444,6 +444,12 @@ inline std::string ltl_propositions_param = "hybrid";
 /// and a formula without streams. Read through @ref ltl_safety_by_game.
 inline std::string ltl_safety_route_param = "fixpoints";
 
+/// `ltl-fixpoint-route`: play the game that the direct fixpoint reduction
+/// gives for a temporal formula (fixpoint_route.h) before ltlsynt is asked
+/// for one. Off, every formula goes through the LTL pipeline, so the two can
+/// be compared; both decide realizability.
+inline bool ltl_fixpoint_route_param = true;
+
 /// `phi-delta-crosscheck`: no effect. The closed form of Φ_Δ it compared
 /// against the solver is gone (the solver always decided); the option stays
 /// settable so that a script naming it still parses.
@@ -613,10 +619,15 @@ struct defer_past_forward_shift_scope {
 /// `x[t-k] = x[t-k]`: the constant keeps its main as the construction
 /// hooks fold it, and they fold that literal away, so the statement would
 /// start k steps early (`{o2[0] = 0 && always o2[t+1] = 1}` would read
-/// o2[0] = 1). A start the constraints cannot keep (a delayed until,
-/// release or weak until, a delayed disjunct beside a statement, a call,
-/// A, E or `-`) is refused.
+/// o2[0] = 1). A start the constraints cannot keep (a delayed disjunct beside
+/// a statement, a call, A, E or `-`) is refused.
 inline thread_local bool tau_constant_shift = false;
+
+/// True while a stream value of type tau is parsed (parse_tau). Its delayed
+/// statements keep their start as those of a constant do: an update on `u` holds from its first step, so its `o1[t+1] = i1[t]`,
+/// delayed to `o1[t] = i1[t-1]`, would read the step before the update. A
+/// start the constraints cannot keep is not refused.
+inline thread_local bool tau_value_shift = false;
 
 /// False while a constant of type tau or a stream value is parsed: the
 /// semantic operators -, &&& and ||| combine whole specifications at the
@@ -682,11 +693,15 @@ struct semantic_operators_refused_scope {
 /// off for a stream value, which is decided from step 0 as it is even when
 /// it is parsed inside a constant's parse.
 struct tau_constant_shift_scope {
-	bool saved = tau_constant_shift;
+	bool saved = tau_constant_shift, saved_value = tau_value_shift;
 	explicit tau_constant_shift_scope(bool on) {
 		tau_constant_shift = on;
+		tau_value_shift = !on;
 	}
-	~tau_constant_shift_scope() { tau_constant_shift = saved; }
+	~tau_constant_shift_scope() {
+		tau_constant_shift = saved;
+		tau_value_shift = saved_value;
+	}
 	tau_constant_shift_scope(const tau_constant_shift_scope&) = delete;
 	tau_constant_shift_scope& operator=(
 		const tau_constant_shift_scope&) = delete;
@@ -893,7 +908,8 @@ inline thread_local bool ltl_propositional_synthesis = true;
  * game is undecided or has no arena, the abstraction and its refinement
  * ("abstraction"). A run counts the strategy of the abstraction it plays,
  * or takes the values of its constants from, there ("abstraction
- * strategy").
+ * strategy"). A verdict of the direct fixpoint route, and a strategy a run
+ * plays from it, count as "direct fixpoints" (fixpoint_route.h).
  * Only counted, never read by a decision: the differential test of
  * `ltl-alg A`, `B` and `D` against the default routing
  * (test_qlt_route_differential) reports from it which route decided each
@@ -933,10 +949,22 @@ inline thread_local bool ltl_played_from_later_step = false;
 inline thread_local bool ltl_revision_planned = false;
 
 /**
- * @brief Set while one part of a compositional decision is decided, so the
- * part is not split again.
+ * @brief Set while one part of a compositional decision is decided or
+ * played, so the part is not split again and its clauses keep the scope they
+ * have in the whole formula.
  */
 inline thread_local bool ltl_compositional_part = false;
+
+/// Sets ltl_compositional_part while it lives, when @p part holds.
+struct ltl_part_scope {
+	const bool saved = ltl_compositional_part;
+	explicit ltl_part_scope(bool part = true) {
+		if (part) ltl_compositional_part = true;
+	}
+	~ltl_part_scope() { ltl_compositional_part = saved; }
+	ltl_part_scope(const ltl_part_scope&) = delete;
+	ltl_part_scope& operator=(const ltl_part_scope&) = delete;
+};
 
 /// A formula reading more than this many stream positions has its verdict
 /// decided part by part first where it splits, also without

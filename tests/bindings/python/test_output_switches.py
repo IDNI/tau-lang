@@ -14,6 +14,7 @@ import tau_loader as tau
 
 CHILD = """
 import tau_loader as tau
+tau.set_console(True)
 tau.set_severity(%r)
 assert tau.get_interpreter("G(o1[t]:sbf = 0).")
 """

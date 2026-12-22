@@ -17,6 +17,7 @@
 #include "type_scoped_resolver.h"
 #include "ltl_aba_limits.h"
 #include "second_order/so_link.h"
+#include "natural_bits.h"
 #include <set>
 
 #undef LOG_CHANNEL_NAME
@@ -227,13 +228,14 @@ bool is_top_level_bf(tref parent) {
 		case tau::bf_add: case tau::bf_sub: case tau::bf_mul:
 		case tau::bf_div: case tau::bf_mod: case tau::bf_shr:
 		case tau::bf_shl: case tau::bf_min: case tau::bf_max:
+		case tau::bf_float_op:
 		// bf quantifiers
 		case tau::bf_fall: case tau::bf_fex:
 		// bf atomic formulas
 		case tau::bf_eq: case tau::bf_neq: case tau::bf_lteq:
 		case tau::bf_nlteq: case tau::bf_gt: case tau::bf_ngt:
 		case tau::bf_gteq: case tau::bf_ngteq: case tau::bf_lt:
-		case tau::bf_nlt: case tau::bf_interval:
+		case tau::bf_nlt: case tau::bf_interval: case tau::bf_float_test:
 			return false;
 		default:
 			return true;
@@ -476,7 +478,9 @@ std::optional<inference_error> type_free_cast_operand_vars(tref& fm,
 				env.emplace_back(k, ++scopes), ++pushed;
 			}
 		}
-		if (!annotating && !under_cast && is_atomic_fm<node>(n)) {
+		if (!annotating && !under_cast && (is_atomic_fm<node>(n)
+			|| (t.is(tau::wff) && t.child_is(tau::bf_float_test))))
+		{
 			trefs vars;
 			std::set<size_t> tys;
 			atom_leaves(n, vars, tys);
@@ -714,6 +718,70 @@ std::optional<std::pair<tref, bool>> point_type_misuse(tref& n) {
 	pre_order<node>(n).visit(visit);
 	if (!bad && !points.empty()) n = rewriter::replace<node>(n, points);
 	return bad;
+}
+
+// What to write where a signed and an unsigned type of one algebra meet
+// (`x:int[4] < y:bv[4]`): the cast that says which number is meant. Empty for
+// any other two types.
+template <NodeType node>
+std::string mixed_readings_hint(size_t a, size_t b) {
+	const auto algebra = pack_owner_index<node>(a);
+	if (!algebra || algebra != pack_owner_index<node>(b)
+		|| pack_ends_order<node>(a) == pack_ends_order<node>(b)) return {};
+	const size_t s = pack_ends_order<node>(a) ? b : a, u = s == a ? b : a;
+	auto width = [](size_t t) -> size_t {
+		tref tt = ba_types<node>::type_tree_or_null(t);
+		return tt ? pack_type_width<node>(t, tt).value_or(0) : 0;
+	};
+	const size_t ws = width(s), wu = width(u);
+	if (!ws || !wu) return {};
+	const auto both = pack_type_with_width<node>(s, static_cast<unsigned
+		short>(std::min<size_t>(std::max(ws, wu + 1), 0xffff)));
+	if (!both) return {};
+	std::string name = ba_types<node>::name_or_invalid(*both);
+	if (!name.empty() && name.front() == ':') name.erase(0, 1);
+	return ". A signed and an unsigned value meet through a cast: `(" + name
+		+ ")` on both keeps the numbers";
+}
+
+// The bare `1`s of a tree typed before, at a type that refuses a bare `1`
+// (all ones of int[n]), as the constants they stand for: every `1` of such a
+// type that the inference of @p n then leaves is one the text writes.
+template <NodeType node>
+tref typed_tops_as_constants(tref n) {
+	using tau = tree<node>;
+	auto is_top = [](tref x) {
+		const auto& t = tau::get(x);
+		return t.is(tau::bf_t) && t.get_ba_type() != 0
+			&& !pack_bare_one_refusal<node>(t.get_ba_type()).empty();
+	};
+	if (!n || !tau::get(n).find_top(is_top)) return n;
+	subtree_map<node, tref> changes;
+	use_hooks_guard<node> hooks_off(false);
+	for (tref x : tau::get(n).select_all(is_top)) {
+		const size_t type = tau::get(x).get_ba_type();
+		auto text = node::ba::one(get_ba_type_tree<node>(type));
+		if (!text.has_value()) continue;
+		auto c = tau::get_ba_constant_from_source(dict(text.value()), type);
+		if (c.has_value() && c.value()) changes.emplace(x, c.value());
+	}
+	return changes.empty() ? n : rewriter::replace<node>(n, changes);
+}
+
+// The refusal of a bare `1` written at a type where it would not be the
+// number one nor the greatest value (int[n]: all ones is -1), with the `1`;
+// nullopt when @p n has none.
+template <NodeType node>
+std::optional<std::pair<tref, std::string>> bare_one_refused(tref n) {
+	using tau = tree<node>;
+	tref bad = tau::get(n).find_top([](tref x) {
+		const auto& t = tau::get(x);
+		return t.is(tau::bf_t) && t.get_ba_type() != 0
+			&& !pack_bare_one_refusal<node>(t.get_ba_type()).empty();
+	});
+	if (!bad) return std::nullopt;
+	return std::pair{ bad, pack_bare_one_refusal<node>(
+		tau::get(bad).get_ba_type()) };
 }
 
 // @p n with each constant that its type reads as a constant symbol, not a
@@ -1461,7 +1529,8 @@ std::variant<tref, inference_error, parse_error> update(
 			case tau::bf_interval: case tau::bf_eq: case tau::bf_neq:
 			case tau::bf_lteq: case tau::bf_nlteq: case tau::bf_gt:
 			case tau::bf_ngt: case tau::bf_gteq: case tau::bf_ngteq:
-			case tau::bf_lt: case tau::bf_nlt: case tau::bf_or:
+			case tau::bf_lt: case tau::bf_nlt: case tau::bf_float_test:
+			case tau::bf_or:
 			case tau::bf_xor: case tau::bf_and: case tau::bf_neg: {
 				// all types allowed; no is_processed check — always propagate child changes
 				auto nn = update_default<node>(n, changes);
@@ -1474,14 +1543,25 @@ std::variant<tref, inference_error, parse_error> update(
 			case tau::bf_add: case tau::bf_sub: case tau::bf_mul:
 			case tau::bf_div: case tau::bf_mod: case tau::bf_shr:
 			case tau::bf_shl: case tau::bf_xnor: case tau::bf_nand:
-			case tau::bf_nor: case tau::bf_min: case tau::bf_max: {
-				// requires a type that declares arith_ops
+			case tau::bf_nor: case tau::bf_min: case tau::bf_max:
+			case tau::bf_float_op: {
 				auto nn = update_default<node>(n, changes);
+				// A floating-point operation of a tree typed before has its
+				// type, the bits of its value: a conversion's is not that
+				// of its operand.
+				if (nt == tau::bf_float_op && float_core::call::unpack(
+					tau::get(n).value.data).is_typed())
+				{
+					if (nn != n) changes.insert_or_assign(n, nn);
+					break;
+				}
+				// requires a type that declares arith_ops
 				if(!to_be_updated.contains(nt) && !to_be_updated.contains(tau::typeable_symbol)) {
 					if (nn != n) changes.insert_or_assign(n, nn);
 				} else if (options.off_state && nt != tau::bf_nand
 					&& nt != tau::bf_nor && nt != tau::bf_xnor
-					&& nt != tau::bf_min && nt != tau::bf_max)
+					&& nt != tau::bf_min && nt != tau::bf_max
+					&& nt != tau::bf_float_op)
 				{
 					// Under `overflow off` only the width rule types an
 					// arithmetic operator (off_typer): a typed one keeps
@@ -1785,7 +1865,9 @@ void inference_error_message(
 			: std::string();
 		emit(code::type_error, "Incompatible type information in "
 			+ element_of(inference_err.element)
-			+ ", expected " + expected + ", found " + found + source);
+			+ ", expected " + expected + ", found " + found + source
+			+ mixed_readings_hint<node>(inference_err.expected,
+				inference_err.found));
 		if (diagnostics) diagnostics->append(std::move(inference_err.detail));
 		else if (inference_err.detail.has_error())
 			LOG_ERROR << inference_err.detail;
@@ -1922,8 +2004,30 @@ std::vector<size_t> off_head_params(tref head) {
 	return ps;
 }
 
+// The rounding mode the directive `rounding ...` under @p n names.
+template <NodeType node>
+float_core::rounding rounding_directive_mode(tref n) {
+	using tau = tree<node>;
+	const auto& t = tau::get(n);
+	auto says = [&](size_t nt) {
+		return t.find_top([nt](tref x) {
+			return tau::get(x).value.nt == nt; }) != nullptr; };
+	return says(tau::rounding_away) ? float_core::rounding::away
+		: says(tau::rounding_up) ? float_core::rounding::up
+		: says(tau::rounding_down) ? float_core::rounding::down
+		: says(tau::rounding_zero) ? float_core::rounding::zero
+		: float_core::rounding::even;
+}
+
+// Whether @p n holds a `rounding` directive.
+template <NodeType node>
+bool holds_rounding_directive(tref n) {
+	return tree<node>::get(n).find_top(
+		is<node, tree<node>::rounding_directive>) != nullptr;
+}
+
 // Whether @p n is a REPL line or a specification with an `overflow on|off`
-// directive among its commands or parts.
+// or a `rounding` directive among its commands or parts.
 template <NodeType node>
 bool off_has_directive_parts(tref n) {
 	using tau = tree<node>;
@@ -1933,10 +2037,13 @@ bool off_has_directive_parts(tref n) {
 	// `overflow off`, or, while the mode is `off`, any directive or a
 	// `reset`. Under `overflow on` a line or specification without one is
 	// typed as a whole, as on devel, whatever `overflow on` or `reset` it
-	// holds.
+	// holds. A `rounding` directive always splits.
 	if (t.is(tau::cli)) {
 		for (tref c : t.children())
-			if (tau::get(c).find_top(is<node, tau::overflow_off>)
+			if (holds_rounding_directive<node>(c)
+				|| (rounding_mode != float_core::rounding::even
+					&& tau::get(c).find_top(is<node, tau::reset_cmd>))
+				|| tau::get(c).find_top(is<node, tau::overflow_off>)
 				|| (arith_overflow_off
 					&& (tau::get(c).find_top(is<node,
 							tau::overflow_directive>)
@@ -1947,9 +2054,10 @@ bool off_has_directive_parts(tref n) {
 	if (t.is(tau::spec))
 		if (tref ds = tt(n) | tau::definitions | tt::ref; ds)
 			for (tref d : tau::get(ds).children())
-				if (tau::get(d).is(tau::overflow_directive)
+				if (tau::get(d).is(tau::rounding_directive)
+					|| (tau::get(d).is(tau::overflow_directive)
 					&& (arith_overflow_off
-						|| tau::get(d).find_top(is<node, tau::overflow_off>)))
+						|| tau::get(d).find_top(is<node, tau::overflow_off>))))
 					return true;
 	return false;
 }
@@ -2431,6 +2539,23 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 	return r;
 }
 
+// The typed tree of the inference @p r with the operators whose meaning
+// depends on how a type reads its bits written over the types the engines
+// read. The typing runs with the hooks off, which build them so. A tree
+// lowered already is left as it is.
+template <NodeType node>
+std::pair<tref, subtree_map<node, size_t>> lower_inferred(
+		std::pair<tref, subtree_map<node, size_t>> r,
+		const type_inference_options& options) {
+	if (!r.first) return r;
+	auto lowered = pack_lower_readings<node>(r.first);
+	if (lowered.has_value()) return r.first = lowered.value(), r;
+	if (options.diagnostics)
+		options.diagnostics->append(std::move(lowered).report());
+	else LOG_ERROR << std::move(lowered).report();
+	return { nullptr, {} };
+}
+
 // One pass of infer_ba_types, with the constant types known so far.
 template <NodeType node>
 std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
@@ -2444,6 +2569,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 	// for the rest of @p n only (a REPL session runs its directive
 	// commands itself).
 	overflow_mode_scope keep_mode(arith_overflow_off);
+	rounding_mode_scope keep_rounding(rounding_mode);
 
 	// In order to infer types of function symbols depending on predefined
 	// definitions, we keep a map of those present symbol definitions
@@ -2482,6 +2608,10 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 		auto r = infer_ba_types_region<node>(c, global,
 			available_function_symbols, params, options);
 		if (!r.first) return nullptr;
+		// the operators that read the rounding mode, in the mode in force
+		// for this part
+		r = lower_inferred<node>(std::move(r), options);
+		if (!r.first) return nullptr;
 		for (auto& [k, v] : r.second) global.insert_or_assign(k, v);
 		return r.first;
 	};
@@ -2502,6 +2632,12 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 			return true;
 		};
 		for (tref c : t.children()) {
+			if (holds_rounding_directive<node>(c)) {
+				if (!flush()) return failed;
+				rounding_mode = rounding_directive_mode<node>(c);
+				out.push_back(c);
+				continue;
+			}
 			if (tau::get(c).find_top(is<node, tau::overflow_directive>)) {
 				const bool to = off_directive_is_off<node>(c)
 					? (pack_widening_active<node>() ? arith_overflow_off
@@ -2513,12 +2649,14 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 				out.push_back(c);
 				continue;
 			}
-			// `reset` restores the default mode for what follows it
+			// `reset` restores the default modes for what follows it
 			if (tau::get(c).find_top(is<node, tau::reset_cmd>)
-				&& arith_overflow_off != !overflow_on_by_default)
+				&& (arith_overflow_off != !overflow_on_by_default
+					|| rounding_mode != float_core::rounding::even))
 			{
 				if (!flush()) return failed;
 				arith_overflow_off = !overflow_on_by_default;
+				rounding_mode = float_core::rounding::even;
 			}
 			run.push_back(c);
 		}
@@ -2530,6 +2668,11 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 		if (tau::get(c).is(tau::definitions)) {
 			trefs ds;
 			for (tref d : tau::get(c).children()) {
+				if (tau::get(d).is(tau::rounding_directive)) {
+					rounding_mode = rounding_directive_mode<node>(d);
+					ds.push_back(d);
+					continue;
+				}
 				if (tau::get(d).is(tau::overflow_directive)) {
 					arith_overflow_off = off_directive_is_off<node>(d);
 					ds.push_back(d);
@@ -2584,6 +2727,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_by_command(tref n,
 		~line_guard() { uc.line_rules.clear(); }
 	} guard{ uc };
 	overflow_mode_scope keep_mode(arith_overflow_off);
+	rounding_mode_scope keep_rounding(rounding_mode);
 	const bool modes = !arith_planned_run && off_has_directive_parts<node>(n);
 	subtree_map<node, size_t> scope;
 	if (global_scope) scope = *global_scope;
@@ -2591,6 +2735,11 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_by_command(tref n,
 	if (definition_heads) heads = *definition_heads;
 	trefs out;
 	for (tref c : tau::get(n).children()) {
+		if (modes && holds_rounding_directive<node>(c)) {
+			rounding_mode = rounding_directive_mode<node>(c);
+			out.push_back(c);
+			continue;
+		}
 		if (modes && tau::get(c).find_top(is<node, tau::overflow_directive>)) {
 			const bool to = off_directive_is_off<node>(c)
 				? (pack_widening_active<node>() ? arith_overflow_off : true)
@@ -2600,8 +2749,10 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_by_command(tref n,
 				out.push_back(c);
 				continue;
 			}
-		} else if (modes && tau::get(c).find_top(is<node, tau::reset_cmd>))
+		} else if (modes && tau::get(c).find_top(is<node, tau::reset_cmd>)) {
 			arith_overflow_off = !overflow_on_by_default;
+			rounding_mode = float_core::rounding::even;
+		}
 		// a line of this one command, as infer_ba_types_pass types a run
 		auto [line, types] = infer_ba_types<node>(
 			tau::get(tau::get(n).value, trefs{ c }), &scope, &heads,
@@ -2849,9 +3000,9 @@ std::optional<std::pair<subtree_map<node, size_t>, std::map<std::string,
 	return std::make_pair(std::move(scope), std::move(types));
 }
 
-/** @internal @copydoc infer_ba_types @endinternal */
+// infer_ba_types, before the operators that read a sign are lowered.
 template <NodeType node>
-std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
+std::pair<tref, subtree_map<node, size_t>> infer_ba_types_unlowered(tref n,
 		const subtree_map<node, size_t>* global_scope,
 		const std::vector<htref>* definition_heads,
 		const type_inference_options& options) {
@@ -2987,6 +3138,17 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		if (tau_stream_typing_in_force)
 			tau_stream_typing_in_force->read.clear();
 	}
+}
+
+/** @internal @copydoc infer_ba_types @endinternal */
+template <NodeType node>
+std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
+		const subtree_map<node, size_t>* global_scope,
+		const std::vector<htref>* definition_heads,
+		const type_inference_options& options) {
+	auto r = infer_ba_types_unlowered<node>(n, global_scope,
+		definition_heads, options);
+	return lower_inferred<node>(std::move(r), options);
 }
 
 // fall and fex bind a variable inside a term. Type inference opens a scope
@@ -3152,6 +3314,107 @@ tref written_names_restored(tref n, const std::map<size_t, size_t>& written) {
 	return back.empty() ? n : rewriter::replace<node>(n, back);
 }
 
+// The amount of a shift is a number of its own: a written one, or a value
+// that is not signed. Under `overflow on` an atom is one type scope, and
+// beside a value whose type is signed (int[n]) the amount would have to be
+// signed too. So there an amount of an unsigned type is put under a cast to
+// the type of the value shifted, which keeps its bits, and the bits are what a
+// shift reads; and a written amount that this type does not hold as a number
+// (`x:int[3] >> {4}`) is spelled by its bits. A signed amount is left as it
+// is, for lower_readings to refuse. @p n is changed in shifts of signed
+// values only.
+template <NodeType node>
+tref shift_counts_apart(tref n, type_scoped_resolver<node>& resolver) {
+	using tau = tree<node>;
+	auto usable = [](size_t ty) {
+		return ty && !is_untyped<node>(ty) && !type_needs_param<node>(ty); };
+	auto is_signed = [](size_t ty) { return !pack_ends_order<node>(ty); };
+	auto is_shift = [](tref x) {
+		const auto& t = tau::get(x);
+		return (t.is(tau::bf_shl) || t.is(tau::bf_shr))
+			&& t.children_size() == 2 && t.get_ba_type() == 0; };
+	if (!n || !tau::get(n).find_top(is_shift)) return n;
+	// the types the text gives the variables, by their inference key
+	subtree_map<node, size_t> known;
+	for (tref v : tau::get(n).select_all(is<node, tau::variable>))
+		if (const size_t ty = get_effective_ba_type<node>(v); usable(ty))
+			known.emplace(canonize<node>(v), ty);
+	// the type of a term as its first typed leaf gives it, 0 for none: a cast
+	// gives its own, a call and the amount of a shift none
+	auto leaf_type = [&](tref term) -> size_t {
+		std::vector<tref> todo{ term };
+		while (!todo.empty()) {
+			const auto& t = tau::get(todo.back());
+			todo.pop_back();
+			if (t.is(tau::offset) || t.is(tau::bf_ref)) continue;
+			if (t.is(tau::bf_cast) || t.is(tau::variable)
+				|| t.is(tau::ba_constant) || t.is(tau::bf_t)
+				|| t.is(tau::bf_f))
+			{
+				size_t ty = get_effective_ba_type<node>(t.get());
+				if (!usable(ty) && t.is(tau::variable)) {
+					tref key = canonize<node>(t.get());
+					if (auto it = known.find(key); it != known.end())
+						ty = it->second;
+					else ty = resolver.type_id_of(key);
+				}
+				if (usable(ty)) return ty;
+				continue;
+			}
+			const size_t k = is_shift(t.get()) ? 1 : t.children_size();
+			for (size_t i = k; i-- > 0; ) todo.push_back(t.child(i));
+		}
+		return 0;
+	};
+	// the amount @p k beside a value of the signed type @p ty
+	auto apart = [&](tref k, size_t ty) -> tref {
+		const auto& b = tau::get(k);
+		if (!b.is(tau::bf) || b.children_size() != 1) return k;
+		const auto& c = b.first_tree();
+		if (const size_t own = leaf_type(k); own) {
+			if (is_signed(own)
+				|| pack_owner_index<node>(own) != pack_owner_index<node>(ty))
+					return k;
+			return tau::get(tau::bf, tau::get_typed(tau::bf_cast,
+				tau::trim_right_sibling(k), ty));
+		}
+		if (!c.is(tau::ba_constant) || c.data() != 0 || !c.has_child())
+			return k;
+		const auto bits = natural_bits::of_numeral(
+			c.first_tree().get_string());
+		tref tt = ba_types<node>::type_tree_or_null(ty);
+		const size_t w = tt ? pack_type_width<node>(ty, tt).value_or(0) : 0;
+		if (!bits || bits->size() < w) return k;
+		std::string padded((4 - bits->size() % 4) % 4, '0'), hex = "#x";
+		padded += *bits;
+		for (size_t i = 0; i < padded.size(); i += 4) {
+			size_t d = 0;
+			for (size_t j = 0; j < 4; ++j) d = 2 * d + (padded[i + j] == '1');
+			hex += "0123456789abcdef"[d];
+		}
+		tref spelled = tau::get(c.value, trefs{ tau::get(tau::source, hex) });
+		return tau::get(tau::bf, spelled);
+	};
+	subtree_map<node, tref> changes;
+	auto f = [&](tref x) {
+		trefs ch = tau::get(x).get_children();
+		bool changed = false;
+		for (tref& c : ch) if (auto it = changes.find(c);
+			it != changes.end()) c = it->second, changed = true;
+		if (is_shift(x))
+			if (const size_t ty = leaf_type(tau::get(x).first());
+				ty && is_signed(ty))
+				if (tref k = apart(ch[1], ty); k != ch[1])
+					ch[1] = k, changed = true;
+		if (changed) changes.insert_or_assign(x, tau::get_raw(
+			tau::get(x).value, ch.data(), ch.size()));
+		return true;
+	};
+	post_order<node>(n).search(f);
+	auto it = changes.find(n);
+	return it == changes.end() ? n : it->second;
+}
+
 // Worker of infer_ba_types over a caller-owned @p resolver, so the resolver
 // state can be inspected after the inference. @p available_function_symbols
 // maps <symbol id, offset arity, argument arity> to the type of a known
@@ -3180,6 +3443,9 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	// name of its own; the result and the messages carry the written names.
 	std::map<size_t, size_t> written;
 	n = functional_binders_apart<node>(n, written);
+	n = typed_tops_as_constants<node>(n);
+	// (under `overflow off` an amount is a written number, read as one)
+	if (!options.off_state) n = shift_counts_apart<node>(n, resolver);
 	auto restored = [&written](tref r) {
 		return written_names_restored<node>(r, written);
 	};
@@ -3821,7 +4087,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				// a formula.
 			case tau::bf_eq: case tau::bf_neq: case tau::bf_lteq: case tau::bf_nlteq:
 			case tau::bf_gt: case tau::bf_ngt: case tau::bf_gteq: case tau::bf_ngteq:
-			case tau::bf_lt: case tau::bf_nlt:
+			case tau::bf_lt: case tau::bf_nlt: case tau::bf_float_test:
 			case tau::bf_interval: {
 				// Under `overflow off` an argument, and an atom with
 				// arithmetic, a call or a cast, is typed by the width rule when
@@ -3876,6 +4142,22 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 						size_t operand_type = find_effective_ba_type<node>(
 							tau::get(cast).first());
 						if (!operand_type) continue;
+						// `(int) x:bv[4]`: the width of an operand read
+						// otherwise, whose bits the cast keeps
+						if (pack_owner_index<node>(completed)
+								== pack_owner_index<node>(operand_type)
+							&& pack_ends_order<node>(completed)
+								!= pack_ends_order<node>(operand_type))
+						{
+							tref tt = ba_types<node>::type_tree_or_null(
+								operand_type);
+							const auto w = tt ? pack_type_width<node>(
+								operand_type, tt) : std::nullopt;
+							if (w) completed = pack_type_with_width<node>(
+								completed, *w).value_or(completed);
+							if (!type_needs_param<node>(completed)) break;
+							continue;
+						}
 						auto unified = unify<node>(completed, operand_type);
 						// a cast that does not unify is not the one; an
 						// invalid id's report waits for the next boundary
@@ -4129,7 +4411,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				// a formula.
 			case tau::bf_eq: case tau::bf_neq: case tau::bf_lteq: case tau::bf_nlteq:
 			case tau::bf_gt: case tau::bf_ngt: case tau::bf_gteq: case tau::bf_ngteq:
-			case tau::bf_lt: case tau::bf_nlt:
+			case tau::bf_lt: case tau::bf_nlt: case tau::bf_float_test:
 			case tau::bf_interval: {
 				// For children whose subtree contains a bf_cast, pick up
 				// the pre-typed version from transformed (produced by
@@ -4228,26 +4510,13 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 							operand_type = ty;
 						}
 						if (!operand_types_agree) operand_type = 0;
-						// Whether a type is of the family of the cast's own
-						// type (bv for `(bv[8])`).
+						// Whether a type is of the algebra of the cast's own
+						// type (bv[n] and int[n] for `(bv[8])`).
 						auto same_family_as_cast = [&](size_t ty) {
-							auto family_of = [&](size_t t)
-								-> std::optional<std::string>
-							{
-								auto tree = ba_types<node>::type_tree(t);
-								if (!tree.has_value()) {
-									note_pending_failure(std::move(tree));
-									return std::nullopt;
-								}
-								auto f = pack_type_family_param<node>(
-									tree.value());
-								if (!f) return std::nullopt;
-								return f->first;
-							};
 							const size_t target = tau::get(parent).get_ba_type();
 							if (!target || is_untyped<node>(target)) return false;
-							auto a = family_of(ty), b = family_of(target);
-							return a && b && *a == *b;
+							const auto a = pack_owner_index<node>(ty);
+							return a && a == pack_owner_index<node>(target);
 						};
 						// Two leaves of two types are a type error, as
 						// outside a cast. A call's arguments have types of
@@ -4392,22 +4661,18 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 							}
 							updated = std::get<tref>(reannotated);
 						}
-						// A cast's operand must belong to the same pack
-						// family as the cast's own type (e.g. `(bv[8])
-						// x:sbf`, `:tau`, or an uninterpreted constant is a
-						// type error HERE, not a solver-side abort).
+						// A cast's operand must belong to the same algebra
+						// as the cast's own type (e.g. `(bv[8]) x:sbf`,
+						// `:tau`, or an uninterpreted constant is a type
+						// error HERE, not a solver-side abort); bv[n] and
+						// int[n] are one algebra.
 						// Leaves under a nested cast belong to that cast's
 						// own operand and were checked when its bf was
 						// left; a still-untyped ref is left to the
 						// definition machinery.
 						const size_t target_type = tau::get(parent).get_ba_type();
-						auto target_type_tree = ba_types<node>::type_tree(target_type);
-						// an invalid id names no family; its report waits
-						// for the next boundary
-						const auto target_family = target_type_tree.has_value()
-							? pack_type_family_param<node>(target_type_tree.value())
-							: (note_pending_failure(std::move(target_type_tree)),
-								std::nullopt);
+						const auto target_algebra
+							= pack_owner_index<node>(target_type);
 						tref foreign = nullptr;
 						size_t foreign_type = 0;
 						for (tref x : tau::get(updated).select_all_until(
@@ -4416,15 +4681,9 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 								is<node>({tau::offset, tau::bf_cast}))) {
 							const size_t t = get_effective_ba_type<node>(x);
 							if (t == 0) continue;
-							if (target_family) {
-								auto t_type_tree = ba_types<node>::type_tree(t);
-								auto tf = t_type_tree.has_value()
-									? pack_type_family_param<node>(t_type_tree.value())
-									: (note_pending_failure(std::move(t_type_tree)),
-										std::nullopt);
-								if (tf && tf->first == target_family->first)
+							if (target_algebra
+								&& pack_owner_index<node>(t) == target_algebra)
 									continue;
-							}
 							foreign = x, foreign_type = t;
 							break;
 						}
@@ -4464,8 +4723,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				size_t resolved = resolver.type_id_of(canonize<node>(n));
 				if (resolved && !is_untyped<node>(resolved)
 						&& resolved != tau::get(n).get_ba_type())
-					new_n = tau::get_typed(tau::bf_cast,
-						tau::get(new_n).first(), resolved);
+					new_n = tau::get(tau::get(new_n).value.ba_retype(resolved),
+						tau::get(new_n).first());
 				if (new_n != n) transformed.insert_or_assign(n, new_n);
 				break;
 			}
@@ -4551,7 +4810,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			case tau::bf_eq: case tau::bf_neq: case tau::bf_lteq:
 			case tau::bf_nlteq: case tau::bf_gt: case tau::bf_ngt:
 			case tau::bf_gteq: case tau::bf_ngteq: case tau::bf_lt:
-			case tau::bf_nlt: case tau::bf_interval:
+			case tau::bf_nlt: case tau::bf_interval: case tau::bf_float_test:
 				if (off_needs_typing<node>(x) && !off_has_capture<node>(x))
 					atoms.push_back(x);
 				continue;
@@ -4673,6 +4932,13 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				{{label::value, truncate_for_message(
 					TAU_TO_STR(bad->first))}});
 		else LOG_ERROR << msg << ", in " << tau::get(bad->first) << ".\n";
+		return
+			std::pair<tref, subtree_map<node, size_t>>{ nullptr, subtree_map<node, size_t>{} };
+	}
+	if (auto bad = bare_one_refused<node>(new_n)) {
+		if (options.diagnostics)
+			options.diagnostics->error(code::type_error, bad->second);
+		else LOG_ERROR << bad->second << "\n";
 		return
 			std::pair<tref, subtree_map<node, size_t>>{ nullptr, subtree_map<node, size_t>{} };
 	}

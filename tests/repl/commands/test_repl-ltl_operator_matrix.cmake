@@ -118,7 +118,7 @@ foreach(_level no bisim bwoa sat bisim-sat bwoa-sat)
 		"o1\\[0\\] := ([01]).*o1\\[1\\] := ([01]).*o1\\[2\\] := ([01]).*o1\\[3\\] := ([01])"
 		FAIL_REGEX "UNKNOWN|Error|o1\\[0\\] := 0.*o1\\[1\\] := 0.*o1\\[2\\] := 0.*o1\\[3\\] := 0|o1\\[0\\] := 1.*o1\\[1\\] := 1.*o1\\[2\\] := 1.*o1\\[3\\] := 1"
 		REQUIRES ltlsynt
-		ENV TAU_TEST_DATA_GAME_NO_FORMULAS=1)
+		ENV TAU_LTL_FIXPOINT_ROUTE=off TAU_TEST_DATA_GAME_NO_FORMULAS=1)
 endforeach()
 
 # The witness of `G(o1 -> !i1) && F(o1)`: the environment keeps i1 at 1,
@@ -143,17 +143,17 @@ if(NOT CMAKE_HOST_WIN32 AND TAU_REPL_LTLSYNT_USABLE)
 	# which needs no ltlsynt
 	foreach(_cmd realizable unrealizable)
 		add_raw_repl_test(ltl_operators-time_limit_${_cmd}
-			"TAU_SPOT_BIN=\"${_slow}\" PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"set time-limit 1. ${_cmd} F(o1[t]:bv[1] = i1[t]:bv[1])\""
+			"TAU_LTL_FIXPOINT_ROUTE=off TAU_SPOT_BIN=\"${_slow}\" PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"set time-limit 1. ${_cmd} F(o1[t]:bv[1] = i1[t]:bv[1])\""
 			"${_limit}"
 			FAIL_REGEX ": [TF]\n|UNKNOWN" REQUIRES ltlsynt)
 	endforeach()
 	add_raw_repl_test(ltl_operators-time_limit_run
-		"TAU_SPOT_BIN=\"${_slow}\" PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"set time-limit 1. run 2 steps F(${_o}).\""
+		"TAU_LTL_FIXPOINT_ROUTE=off TAU_SPOT_BIN=\"${_slow}\" PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"set time-limit 1. run 2 steps F(${_o}).\""
 		"${_limit}"
 		FAIL_REGEX "is unrealizable|o1\\[0\\] :=|UNKNOWN" REQUIRES ltlsynt)
 	foreach(_verb gen compile)
 		add_raw_repl_test(ltl_operators-time_limit_${_verb}
-			"d=$(mktemp -d) && printf 'G(F(${_o}))\\n' > \"$d/s.tau\" && cd \"$d\" && TAU_SPOT_BIN=\"${_slow}\" PATH=${TAU_STORE_SPOT_PATH}$PATH TAU_TIME_LIMIT=1 ${TAU_RUN} ${_verb} s.tau; r=$?; rm -rf \"$d\"; exit $r"
+			"d=$(mktemp -d) && printf 'G(F(${_o}))\\n' > \"$d/s.tau\" && cd \"$d\" && TAU_LTL_FIXPOINT_ROUTE=off TAU_SPOT_BIN=\"${_slow}\" PATH=${TAU_STORE_SPOT_PATH}$PATH TAU_TIME_LIMIT=1 ${TAU_RUN} ${_verb} s.tau; r=$?; rm -rf \"$d\"; exit $r"
 			"${_limit}"
 			FAIL_REGEX "is unrealizable|UNKNOWN" REQUIRES ltlsynt hostfs)
 	endforeach()

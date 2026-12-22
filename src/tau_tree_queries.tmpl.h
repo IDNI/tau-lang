@@ -429,7 +429,7 @@ bool is_non_boolean_term(tref n) {
 			|| t.is(tau::bf_shl) || t.is(tau::bf_nand)
 			|| t.is(tau::bf_nor) || t.is(tau::bf_xnor)
 			|| t.is(tau::bf_min) || t.is(tau::bf_max)
-			|| t.is(tau::bf_cast))
+			|| t.is(tau::bf_cast) || t.is(tau::bf_float_op))
 		return true;
 	return false;
 }

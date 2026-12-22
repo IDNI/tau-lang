@@ -156,6 +156,84 @@ TEST_SUITE("Tau API - string") {
 		CHECK(r.value() == "oright[t] = 0");
 	}
 
+	// A decision on text answers its question and types no stream for the
+	// specifications after it, whatever its verdict is.
+	TEST_CASE("a decision leaves no stream type behind") {
+		tau_api::reset_definitions();
+		using text = const std::string&;
+		const std::vector<std::pair<std::string,
+			std::function<bool(text)>>> decisions = {
+			{ "sat", [](text s) {
+				return tau_api::sat(s).has_value(); } },
+			{ "unsat", [](text s) {
+				return tau_api::unsat(s).has_value(); } },
+			{ "valid", [](text s) {
+				return tau_api::valid(s).has_value(); } },
+			{ "valid_spec", [](text s) {
+				return tau_api::valid_spec(s).has_value(); } },
+			{ "realizable", [](text s) {
+				return tau_api::realizable(s).has_value(); } },
+			{ "unrealizable", [](text s) {
+				return tau_api::unrealizable(s).has_value(); } },
+			{ "unsat_core", [](text s) {
+				return tau_api::unsat_core(s).has_value(); } },
+			{ "unsat_core of satisfiability", [](text s) {
+				return tau_api::unsat_core(s, false).has_value(); } },
+		};
+		size_t n = 0;
+		for (const auto& [name, decide] : decisions)
+			for (const char* rest : { "",
+				// no program satisfies it
+				" && always @:sbf = 0 && always @:sbf = 1" })
+		{
+			CAPTURE(name);
+			CAPTURE(rest);
+			const std::string at = std::to_string(n++);
+			const std::string o = "okeep" + at + "[t]";
+			std::string more(rest);
+			for (size_t i; (i = more.find('@')) != std::string::npos;)
+				more.replace(i, 1, o);
+			CHECK(decide("always " + o + ":sbf = ikeep" + at
+				+ "[t]:sbf" + more + "."));
+			auto later = tau_api::get_interpreter(
+				"always " + o + ":tau = " + o + ":tau.");
+			std::ostringstream why;
+			why << later.report();
+			INFO(why.str());
+			CHECK(later.has_value());
+		}
+		tau_api::reset_definitions();
+	}
+
+	// Neither does a build that fails. One that succeeds types its streams
+	// for the later ones, until reset_definitions.
+	TEST_CASE("a failed build leaves no stream type behind") {
+		tau_api::reset_definitions();
+		CHECK(!tau_api::get_interpreter("always ofail[t]:sbf = 0 "
+			"&& always ofail[t]:sbf = 1.").has_value());
+		CHECK(!tau_api::get_interpreter(
+			"always ofail[t]:sbf = ifail[t+1]:sbf.").has_value());
+		CHECK(tau_api::get_interpreter(
+			"always ofail[t]:tau = ofail[t]:tau.").has_value());
+		CHECK(!tau_api::get_interpreter(
+			"always ofail[t]:sbf = 0.").has_value());
+		tau_api::reset_definitions();
+	}
+
+	// can_extend asks what update would answer and changes nothing.
+	TEST_CASE("can_extend leaves no stream type behind") {
+		tau_api::reset_definitions();
+		auto i = tau_api::get_interpreter("always oask[t]:sbf = 0.");
+		REQUIRE(i.has_value());
+		auto asked = tau_api::can_extend(i.value(),
+			"always oasked[t]:sbf = 0");
+		REQUIRE(asked.has_value());
+		CHECK(asked.value());
+		CHECK(tau_api::get_interpreter(
+			"always oasked[t]:tau = oasked[t]:tau.").has_value());
+		tau_api::reset_definitions();
+	}
+
 	TEST_CASE_FIXTURE(api_fixture, "the decision procedures read a spec with definitions") {
 		const char* unsat_spec = "fd(x) := x'. always od[t] = fd(od[t]).";
 		const char* sat_spec = "fd(x) := x'. always od[t] = fd(id[t]).";
@@ -1754,10 +1832,11 @@ TEST_SUITE("Tau API - string - step error paths") {
 		}
 	}
 
-	// A bare 1 is all ones, as in a formula, and a step writes each value
-	// so that an input reads it back as the same value.
-	TEST_CASE("step reads a bare bv 1 as all ones and writes values that "
-		"read back")
+	// A bare decimal given to an input is the number: a bare 1 is the
+	// number one (in a formula a bare 1 is all ones). A step writes each
+	// value so that it reads back as itself: the number one as `{ 1 }`.
+	TEST_CASE("step reads a bare bv 1 as the number one and writes values "
+		"that read back")
 	{
 		auto echo = [](const std::string& spec, const std::string& v) {
 			auto maybe_i = tau_api::get_interpreter(spec);
@@ -1769,14 +1848,44 @@ TEST_SUITE("Tau API - string - step error paths") {
 			return r.value()[stream_at{ "obv_echo", 0 }];
 		};
 		const std::string bv4 = "G(obv_echo[t]:bv[4] = ibv_echo[t]:bv[4]).";
-		CHECK( echo(bv4, "1") == "15" );
-		CHECK( echo(bv4, echo(bv4, "1")) == "15" );
+		CHECK( echo(bv4, "1") == "{ 1 }" );
+		CHECK( echo(bv4, echo(bv4, "1")) == "{ 1 }" );
 		CHECK( echo(bv4, "{1}") == "{ 1 }" );
 		CHECK( echo(bv4, echo(bv4, "{1}")) == "{ 1 }" );
 		CHECK( echo(bv4, "#x1") == "{ 1 }" );
-		// any other number keeps its reading
+		CHECK( echo(bv4, "15") == "15" );
+		CHECK( echo(bv4, echo(bv4, "15")) == "15" );
 		CHECK( echo(bv4, "5") == "5" );
 		CHECK( echo(bv4, "0") == "0" );
+		// a wide stream: a bare 1 is one, all ones is its number
+		const std::string bv24 =
+			"G(obv_echo[t]:bv[24] = ibv_echo[t]:bv[24]).";
+		CHECK( echo(bv24, "1") == "{ 1 }" );
+		CHECK( echo(bv24, echo(bv24, "1")) == "{ 1 }" );
+		CHECK( echo(bv24, "16777215") == "16777215" );
+		CHECK( echo(bv24, echo(bv24, "16777215")) == "16777215" );
+	}
+
+	// A bare 1 in a formula is still all ones: `x = 1` holds at 255, not
+	// at the number one a bare input 1 gives.
+	TEST_CASE("a bare bv 1 in a formula is all ones, in an input one") {
+		auto run = [](const std::string& v) {
+			auto maybe_i = tau_api::get_interpreter(
+				"G((ibv_top[t]:bv[8] = 1)"
+				" ? (obv_top[t]:bv[8] = {1}:bv[8])"
+				" : (obv_top[t]:bv[8] = {0}:bv[8])).");
+			REQUIRE( maybe_i.has_value() );
+			std::map<stream_at, std::string> inputs;
+			inputs[stream_at{ "ibv_top", 0 }] = v;
+			auto r = tau_api::step(maybe_i.value(), inputs);
+			REQUIRE( r.has_value() );
+			return r.value()[stream_at{ "obv_top", 0 }];
+		};
+		CHECK( run("255") == "{ 1 }" );
+		CHECK( run("1") == "0" );
+		CHECK( run("{1}") == "0" );
+		// the output `{ 1 }` fed back is the number one, not all ones
+		CHECK( run(run("255")) == "0" );
 	}
 
 	TEST_CASE("step reads and writes the bv[1] value 1 bare") {

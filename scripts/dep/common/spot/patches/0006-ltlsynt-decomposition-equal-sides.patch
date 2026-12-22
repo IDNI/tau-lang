@@ -1,0 +1,31 @@
+extract_and: an implication between equal sides is no implication to split
+
+With the default decomposition, ltlsynt fails with "access to non-existing
+child" and gives no verdict, e.g.
+
+    ltlsynt --ins=i --outs=q --realizability -f 'G(i & q) -> (Gq & Gi)'
+
+extract_and() (spot/twaalgos/synthesis.cc) distributes G over the
+conjunction on the left and finds the same conjunction on both sides.
+formula::Implies() simplifies it to 1, and split_implication() then reads
+the operands of a constant.
+
+The fix: a formula that is no longer an implication is returned as it is.
+
+Applies to the 2.16.3 release tarball with "patch -p1".
+
+This patch changes Spot 2.16.3 and is not part of that release. It was
+written on 2026-12-21 for the Tau project and is distributed under the
+license of Spot, the GNU General Public License version 3 or later.
+
+--- a/spot/twaalgos/synthesis.cc
++++ b/spot/twaalgos/synthesis.cc
+@@ -2973,6 +2973,8 @@
+         else if (right_extr.is(op::And) && can_extract_impl)
+           {
+             formula extr_f = formula::Implies(left_extr, right_extr);
++            if (!extr_f.is(op::Implies)) // equal sides simplify to 1
++              return extr_f;
+             return split_implication(extr_f, outs, form2props);
+           }
+       }

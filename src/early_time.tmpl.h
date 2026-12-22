@@ -36,6 +36,11 @@ inline step_set normalized(std::vector<std::pair<size_t, size_t>> v) {
 	return r;
 }
 
+inline bool has_step(const step_set& x, size_t j) {
+	return std::ranges::any_of(x.iv, [j](const auto& i) {
+		return i.first <= j && j <= i.second; });
+}
+
 inline step_set unite(const step_set& x, const step_set& y) {
 	auto v = x.iv;
 	v.insert(v.end(), y.iv.begin(), y.iv.end());
@@ -258,7 +263,8 @@ step_set true_steps(tref w) { return truth_steps<node>(w).first; }
 template <NodeType node>
 step_set false_steps(tref w) { return truth_steps<node>(w).second; }
 
-// The lookback k of the read `x[t-k]`, 0 for any other offset. A lag on a
+// The lookback k of the read `x[t-k]`, 0 for any other offset, a starred
+// one among them: a read `x[t-k*]` makes no comparison false. A lag on a
 // program set's hidden stream (w_ps...) is 0: the system chose that value
 // before the step it is read at, so it starts no statement later (as in
 // body_max_lookback), and the user cannot write such a stream anyway.
@@ -269,19 +275,26 @@ size_t lookback_of(tref io_var) {
 	if (v.children_size() < 2) return 0;
 	if (is_program_set_stream(get_var_name<node>(io_var))) return 0;
 	const auto& off = v[1];
-	if (!off.has_child() || !off[0].is(tau::shift)) return 0;
+	if (!off.has_child() || !off[0].is(tau::shift)
+		|| off.children_size() > 1) return 0;
 	const auto& sh = off[0];
 	if (sh.children_size() < 2 || !sh[1].is(tau::num)) return 0;
 	return static_cast<size_t>(sh[1].get_num());
 }
 
 // Calls f(io_var, first step) on each read under n, n asked at the steps C.
-// With stop_at_past, the operands of past operators are not entered.
-template <NodeType node, typename F>
-void walk(tref n, const step_set& C, bool stop_at_past, F& f) {
+// With stop_at_past, the operands of past operators are not entered. enter(w,
+// C) says for each wff w, asked at the steps C, whether to go on below it. With
+// @p played, steps before step 0 were played, and the left operand of a since
+// or a trigger is asked at step 0 too.
+template <NodeType node, typename F, typename E>
+void walk(tref n, const step_set& C, bool stop_at_past, F& f, E& enter,
+	bool played)
+{
 	using tau = tree<node>;
 	const auto& t = tau::get(n);
 	if (t.is(tau::io_var)) { f(n, C.min()); return; }
+	if (t.is(tau::wff) && !enter(n, C)) return;
 	if (t.is(tau::ba_constant) || t.is(tau::history)
 		|| t.is(tau::constraint)) return;
 	if (t.is(tau::wff)) {
@@ -290,7 +303,7 @@ void walk(tref n, const step_set& C, bool stop_at_past, F& f) {
 		const auto& ot = tau::get(o);
 		auto go = [&](size_t i, const step_set& s) {
 			if (i < ot.children_size())
-				walk<node>(ot.child(i), s, stop_at_past, f);
+				walk<node>(ot.child(i), s, stop_at_past, f, enter, played);
 		};
 		auto T = [&](size_t i) {
 			return i < ot.children_size() ? true_steps<node>(ot.child(i))
@@ -314,8 +327,8 @@ void walk(tref n, const step_set& C, bool stop_at_past, F& f) {
 			// the left of `a T b`, which is `!(!a S !b)`
 			// An operand is asked at the steps up to the latest the
 			// operator is asked at: `[t = 0] -> (a S b)` asks only b, at 0.
-			const bool left_from_1 = ot.is(tau::wff_since)
-				|| ot.is(tau::wff_trigger);
+			const bool left_from_1 = !played && (ot.is(tau::wff_since)
+				|| ot.is(tau::wff_trigger));
 			const size_t last = C.iv.empty() ? 0 : C.iv.back().second;
 			for (size_t i = 0; i < ot.children_size(); ++i) {
 				const size_t first = left_from_1 && i == 0 ? 1 : 0;
@@ -345,7 +358,14 @@ void walk(tref n, const step_set& C, bool stop_at_past, F& f) {
 		} else for (size_t i = 0; i < ot.children_size(); ++i) go(i, C);
 		return;
 	}
-	for (tref c : t.get_children()) walk<node>(c, C, stop_at_past, f);
+	for (tref c : t.get_children())
+		walk<node>(c, C, stop_at_past, f, enter, played);
+}
+
+template <NodeType node, typename F>
+void walk(tref n, const step_set& C, bool stop_at_past, F& f) {
+	auto enter = [](tref, const step_set&) { return true; };
+	walk<node>(n, C, stop_at_past, f, enter, false);
 }
 
 // The conjuncts of w, through `&&` and parentheses.
@@ -537,7 +557,7 @@ tref guard_past(tref w) {
 	return changed ? wff_of<node>(ot.get_type(), ch) : w;
 }
 
-// The body a statement asks at each step: B of `G B`, the bare conjunct.
+// The body a statement asks at each step: B of `G B`, else the statement.
 template <NodeType node>
 tref always_body(tref s) {
 	using tau = tree<node>;
@@ -679,7 +699,9 @@ tref start_as_today(tref s, start_kind kind, bool top, bool pos,
 	plan<node>& p)
 {
 	using tau = tree<node>;
-	const bool is_g = op_is<node>(s, tau::wff_always) || !has_future_op<node>(s);
+	// no implicit always: a statement without a future operator is asked
+	// at its start, as an until is
+	const bool is_g = op_is<node>(s, tau::wff_always);
 	const bool is_f = op_is<node>(s, tau::wff_sometimes);
 	if (kind == start_kind::always) {
 		if (p.K == 0) return s;
@@ -731,8 +753,8 @@ tref start(tref s, start_kind kind, bool top, bool pos, plan<node>& p) {
 // is a disjunction; top: w is reached from the root through `&&` only.
 // clause: w is a conjunct of the clause valid reads, the negation of the
 // root, so every operator above w is a conjunction once negations are
-// pushed inward (a bare read back there is a top-level always statement,
-// as in a sat formula); only seeded for valid.
+// pushed inward (a bare read back there is a statement of its own, as a
+// bare top-level conjunct is in a sat formula); only seeded for valid.
 // The first pass (p.rebuild false) collects the always part, the second
 // builds the result by position: one subtree may stand at two places (hash
 // consing makes them one tref), so statements are not replaced by value.
@@ -745,13 +767,11 @@ tref visit(tref w, bool pos, bool disj, bool top, bool clause, plan<node>& p,
 	if (!o) return w;
 	const auto& ot = tau::get(o);
 	if (!has_future_op<node>(w)) {
-		// a bare top-level conjunct is an always statement
+		// a bare top-level conjunct is a statement of its own, read at
+		// its start (step 0, or its deepest lookback), not at every step
 		if (top || (clause && deepest_lookback<node>(w) > 0)) {
-			if (!p.rebuild) {
-				always_members.push_back({ w, true });
-				return w;
-			}
-			return start<node>(w, start_kind::always, true, pos, p);
+			if (!p.rebuild) return w;
+			return start<node>(w, start_kind::own, top, pos, p);
 		}
 		if (deepest_lookback<node>(w) > 0)
 			p.refuse("a read back beside a statement, outside it");
@@ -1447,13 +1467,13 @@ std::string early_time_warning(tref spec) {
 	const auto& rd = reads.front();
 	use_hooks_guard<node> hooks_off(false);
 	// The statement alone, started at its own deepest lookback k: an
-	// always statement (bare, or `G B`) guarded inside, `F B` as
-	// `F ([t > k-1] && B)`, any other asked at step k.
+	// always statement `G B` guarded inside, `F B` as
+	// `F ([t > k-1] && B)`, any other (a bare one too) asked at step k.
 	tref st = rd.statement;
 	const size_t k = deepest_lookback<node>(st);
 	const std::string v = time_var<node>(st);
 	tref guarded;
-	if (!has_future_op<node>(st) || op_is<node>(st, tau::wff_always))
+	if (op_is<node>(st, tau::wff_always))
 		guarded = always_from<node>(st, k);
 	else if (op_is<node>(st, tau::wff_sometimes))
 		guarded = sometimes_from<node>(st, k);

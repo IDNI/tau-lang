@@ -24,7 +24,7 @@ const TauSyntax = {
     'defs', 'definitions', 'hist', 'history',
   ],
   constants: ['T', 'F'],
-  types: ['bv', 'sbf', 'qlt', 'qint', 'nlang', 'tau'],
+  types: ['bv', 'int', 'float', 'f16', 'f32', 'f64', 'f128', 'sbf', 'qlt', 'qint', 'nlang', 'tau'],
 
   /* Full grammar reference (fetched) */
   grammarData: null,

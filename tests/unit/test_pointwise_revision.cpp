@@ -983,6 +983,12 @@ TEST_SUITE("[PWR-R6: satisfiability memoisation]") {
 		// o1=0 vs o1=1 conflict, commitments force o1 both ways), so
 		// the revision runs the full recursion instead of returning
 		// at the Step 1 vacuity check.
+		// The direct fixpoint route would ask no ltlsynt.
+		struct pipeline_scope {
+			bool saved = ltl_fixpoint_route_param;
+			pipeline_scope() { ltl_fixpoint_route_param = false; }
+			~pipeline_scope() { ltl_fixpoint_route_param = saved; }
+		} pipeline;
 		tref s = spec_main("(o1[t] = 0) until ((o1[t] = 0) && (o2[t] = 1)).");
 		tref u = spec_main("(o1[t] = 1) until ((o1[t] = 1) && (o2[t] = 0)).");
 		REQUIRE(s != nullptr);

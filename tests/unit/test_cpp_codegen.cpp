@@ -407,6 +407,42 @@ TEST_SUITE("cpp_codegen atom ground expressions") {
 		}
 	}
 
+	TEST_CASE("a signed operand is rebuilt with its casts") {
+		for (const char* src : { "o1[t]:int[8] > i1[t]:int[8]",
+			"o1[t]:int[8] = min(i1[t]:int[8], i2[t]:int[8])",
+			"o1[t]:int[8] = i1[t]:int[8] / {-2}:int[8]",
+			"o1[t]:int[8] = i1[t]:int[8] >> {2}",
+			"o1[t]:int[8] = (int[8]) i1[t]:int[4]" })
+		{
+			INFO(std::string(src));
+			tref atom = parse_wff_or_fail(src);
+			REQUIRE(atom != nullptr);
+			auto e = codegen_detail::build_atom_ground_expr<node_t>(atom);
+			REQUIRE(e.has_value());
+			INFO(e.value());
+			CHECK(has(e.value(), "build_bf_cast<"));
+			CHECK(has(e.value(), "\"o1\""));
+			CHECK(has(e.value(), "\"i1\""));
+		}
+	}
+
+	TEST_CASE("a floating-point operation is rebuilt with its data") {
+		for (const char* src : { "o1[t]:f32 = i1[t]:f32 + i2[t]:f32",
+			"o1[t]:f32 = fma(i1[t]:f32, i2[t]:f32, i1[t]:f32)",
+			"o1[t]:f32 = (f32) i1[t]:int[8]", "o1[t]:int[8] = (int[8]) i1[t]:f32" })
+		{
+			INFO(std::string(src));
+			tref atom = parse_wff_or_fail(src);
+			REQUIRE(atom != nullptr);
+			auto e = codegen_detail::build_atom_ground_expr<node_t>(atom);
+			REQUIRE(e.has_value());
+			INFO(e.value());
+			CHECK(has(e.value(), "build_bf_float_op<"));
+			CHECK(has(e.value(), "\"o1\""));
+			CHECK(has(e.value(), "\"i1\""));
+		}
+	}
+
 	TEST_CASE("each binary operator of an operand is rebuilt with its own builder") {
 		for (auto [src, fn] : std::initializer_list<
 			std::pair<const char*, const char*>>{
@@ -416,7 +452,9 @@ TEST_SUITE("cpp_codegen atom ground expressions") {
 			{ "o1[t]:bv[8] - i1[t]:bv[8] = o2[t]:bv[8]",  "build_bf_sub<" },
 			{ "o1[t]:bv[8] * i1[t]:bv[8] = o2[t]:bv[8]",  "build_bf_mul<" },
 			{ "o1[t]:bv[8] / i1[t]:bv[8] = o2[t]:bv[8]",  "build_bf_div<" },
-			{ "o1[t]:bv[8] % i1[t]:bv[8] = o2[t]:bv[8]",  "build_bf_mod<" } })
+			{ "o1[t]:bv[8] % i1[t]:bv[8] = o2[t]:bv[8]",  "build_bf_mod<" },
+			{ "min(o1[t]:bv[8], i1[t]:bv[8]) = o2[t]:bv[8]", "build_bf_min<" },
+			{ "max(o1[t]:bv[8], i1[t]:bv[8]) = o2[t]:bv[8]", "build_bf_max<" } })
 		{
 			INFO(std::string(src));
 			tref atom = parse_wff_or_fail(src);

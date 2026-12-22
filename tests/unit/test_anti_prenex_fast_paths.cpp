@@ -334,18 +334,36 @@ TEST_CASE("A3: an inner positive refutes 2a") {
 }
 
 #ifdef TAU_PACK_HAS_BA_BV
-TEST_CASE("A4: 2a asks the type table, and a bitvector block refuses it") {
-	// `∃` does not distribute over negatives outside the atomless types
-	// (invariant 1), and the question is asked before anything is
-	// eliminated.
+TEST_CASE("A4: 2a asks the type table, and a bitvector block refuses two "
+	"negatives in one clause") {
+	// `∃` does not distribute over a conjunction of negatives outside the
+	// atomless types (invariant 1), and the question is asked before
+	// anything is eliminated.
 	fixture f = make("ex x (x:bv[8] & a:bv[8] != { 0 }:bv[8] "
-		"|| x:bv[8] & w:bv[8] != { 0 }:bv[8]).");
+		"&& x:bv[8]' & w:bv[8] != { 0 }:bv[8]).");
 	REQUIRE(!ap::ex_distributes_over_negatives<node_t>(
 		ap::types_of<node_t>(f.P)));
 	const ap::census k = ap::sign_census<node_t>(f.clause, f.P, 0);
 	REQUIRE(k.neg == 2);
 	REQUIRE(k.pos == 0);
 	CHECK(!ap::try_fast_paths<node_t>(f.clause, f.P, f.c).has_value());
+}
+
+TEST_CASE("A4b: 2a takes a bitvector block where each clause holds one "
+	"negative") {
+	// Four negatives, one per DNF clause beside the shared `x·c = 0`: there
+	// is no conjunction of negatives to distribute over.
+	fixture f = make("ex x (x:bv[8] & c:bv[8] = { 0 }:bv[8] "
+		"&& (x:bv[8] & a:bv[8] != { 0 }:bv[8] "
+		"|| x:bv[8]' & w:bv[8] != { 0 }:bv[8] "
+		"|| (d:bv[8] = { 0 }:bv[8] && (x:bv[8]' & u:bv[8] != { 0 }:bv[8] "
+		"|| x:bv[8] & v:bv[8] != { 0 }:bv[8])))).");
+	auto got = ap::try_fast_paths<node_t>(f.clause, f.P, f.c);
+	REQUIRE(got.has_value());
+	CHECK(bv_equivalent(*got, f.quantified));
+	CHECK(no_escape(finished(*got), f.quantified));
+	CHECK(invariant_4(*got));
+	check_resolved(*got, f);
 }
 
 TEST_CASE("A5: an equation not pure relative to the block counts as other") {
@@ -469,6 +487,55 @@ TEST_CASE("Q3: the list is as long as the skeleton has DNF clauses") {
 		"((a = 0 || b = 0) && (c = 0 || d = 0) && (e = 0 || g = 0)).");
 	CHECK(ap::squeeze_positives<node_t>(f.clause).size() == 8);
 }
+
+// --- PROJECT_POSITIVES --------------------------------------------------------------
+
+TEST_CASE("P1: a chain keeps the choices of its open variable alone") {
+	// Five conjuncts of two disjuncts: 2⁵ products. Every variable but the
+	// free `z` leaves with the last conjunct holding it.
+	fixture f = make("ex a ex b ex c ex d ex e ("
+		"(a z = 0 || a' = 0) && (a b = 0 || a' b' = 0) "
+		"&& (b c = 0 || b' c' = 0) && (c d = 0 || c' d' = 0) "
+		"&& (d e = 0 || d' e' z = 0)).");
+	REQUIRE(f.P.size() == 5);
+	CHECK(ap::squeeze_positives<node_t>(f.clause).size() == 32);
+	const std::vector<trefs> es =
+		ap::project_positives<node_t>(f.clause, f.P, f.c);
+	CHECK(es.size() <= 2);
+	for (const trefs& E : es) for (tref t : E)
+		CHECK(!ap::fv_meets<node_t>(t, f.P));
+}
+
+TEST_CASE("P2: a disjunct another one lies below is implied and goes") {
+	// `a = 0` holds wherever `a ∪ b = 0` does; over the pairs it leaves
+	// `a ∪ c` alone.
+	fixture f = make("ex a ex b ex c "
+		"((a = 0 || (a | b) = 0) && (c | (a b)) = 0).");
+	CHECK(ap::squeeze_positives<node_t>(f.clause).size() == 2);
+	CHECK(ap::project_positives<node_t>(f.clause, f.P, f.c).size() == 1);
+}
+
+TEST_CASE("P3: a union with no zero is dropped, and none left is F") {
+	// `a = 0 ∧ a = 1` in every pair.
+	fixture f = make("ex a ex b ((a = 0 || (a | b) = 0) "
+		"&& (a' = 0 || (a' | b) = 0)).");
+	CHECK(ap::project_positives<node_t>(f.clause, f.P, f.c).empty());
+}
+
+#ifdef TAU_PACK_HAS_BA_BV
+TEST_CASE("P4: the projected disjuncts are the block") {
+	fixture f = make("ex x ex y ex w ("
+		"(x:bv[2] & a:bv[2] = { 0 }:bv[2] || x:bv[2]' & y:bv[2] = { 0 }:bv[2]) "
+		"&& (y:bv[2] ^ b:bv[2] = { 0 }:bv[2] "
+			"|| y:bv[2] | w:bv[2] = { 3 }:bv[2]) "
+		"&& (w:bv[2] & a:bv[2] = { 0 }:bv[2] "
+			"|| w:bv[2]' | x:bv[2] = { 3 }:bv[2])).");
+	auto got = ap::try_fast_paths<node_t>(f.clause, f.P, f.c);
+	REQUIRE(got.has_value());
+	CHECK(bv_equivalent(*got, f.quantified));
+	check_resolved(*got, f);
+}
+#endif // TAU_PACK_HAS_BA_BV
 
 #ifdef TAU_PACK_HAS_BA_BV
 /// `(x ∪ a = 0 ∨ x ∪ b = 0) ∧ y ∪ c = 0`, `x` over bv[2] and `y` over

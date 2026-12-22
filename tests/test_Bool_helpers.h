@@ -99,7 +99,10 @@ struct base_ba_dispatcher<bv, sbf_ba, Bool> {
 
 	static tref default_type() { return bool_type(); }
 
-	static std::string one(const tref) { return "1"; }
+	static result<std::string> one(const tref) {
+		result<std::string> r;
+		return r.with_value(std::string("1"));
+	}
 
 	static std::string zero(const tref) { return "0"; }
 

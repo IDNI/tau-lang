@@ -1,0 +1,351 @@
+#
+# Verdicts and runs of the direct fixpoint route (src/fixpoint_route.h), which
+# decides them without ltlsynt. Over bv[1] each verdict has one right answer,
+# the same as ltlsynt's on the propositional formula (noted beside each case).
+#
+
+# the arbiter of the README: the assumption makes it realizable
+add_repl_test(fixpoint_route-arbiter
+	"realizable (((G !(i1[t]:bv[1] = 1 && i2[t]:bv[1] = 1))) -> ((G (i1[t] = 1 -> o1[t]:bv[1] = 1)) && (G (i2[t] = 1 -> o1[t] = 0))))"
+	": T")
+
+# (GF i1) -> GF(o1 & i1): realizable; GF(o1 & i1) alone is not
+add_repl_test(fixpoint_route-gf_assumption
+	"realizable (always sometimes i1[t]:bv[1] = 1) -> (always sometimes (o1[t]:bv[1] = 1 && i1[t] = 1))"
+	": T")
+add_repl_test(fixpoint_route-gf_without_assumption
+	"realizable always sometimes (o1[t]:bv[1] = 1 && i1[t]:bv[1] = 1)"
+	": F")
+
+# GF !o1 & GF o1: two goals that no single step meets together
+add_repl_test(fixpoint_route-two_recurring_goals
+	"realizable (always sometimes o1[t]:bv[1] = 0) && (always sometimes o1[t] = 1)"
+	": T")
+
+# G(o1 <-> X o1) & GF o1, and the same with !o1 at the start
+add_repl_test(fixpoint_route-recurring_goal_kept_by_safety
+	"realizable (always ([t > 0] -> o1[t]:bv[1] = o1[t-1])) && (always sometimes o1[t] = 1)"
+	": T")
+add_repl_test(fixpoint_route-recurring_goal_blocked_at_start
+	"realizable (always ([t > 0] -> o1[t]:bv[1] = o1[t-1])) && (always sometimes o1[t] = 1) && o1[0] = 0"
+	": F")
+
+# (G !o1) -> (G o2 & !o2): the system breaks the assumption at step 0, and
+# the implication holds on every trace where it does, whichever side broke
+# first
+add_repl_test(fixpoint_route-implication_not_strict
+	"realizable (always ([t > 0] -> o1[t-1]:bv[1] = 0)) -> ((always o2[t]:bv[1] = 1) && o2[0] = 0)"
+	": T")
+
+# (F i1) -> F(o1 & i1)
+add_repl_test(fixpoint_route-sometimes_assumption
+	"realizable (sometimes i1[t]:bv[1] = 1) -> (sometimes (o1[t]:bv[1] = 1 && i1[t] = 1))"
+	": T")
+
+# (GF i1) -> GF(i1 & X o1): a goal that reads one step back
+add_repl_test(fixpoint_route-recurring_goal_reads_back
+	"realizable (always sometimes i1[t]:bv[1] = 1) -> (always sometimes (i1[t-1] = 1 && o1[t]:bv[1] = 1))"
+	": T")
+
+# G(o1 -> i1) & F o1 is unrealizable; with the assumption GF i1 the system
+# waits for the input
+add_repl_test(fixpoint_route-waits_for_assumption
+	"realizable (always sometimes i1[t]:bv[1] = 1) -> ((always (o1[t]:bv[1] = 1 -> i1[t] = 1)) && (always sometimes o1[t] = 1))"
+	": T")
+add_repl_test(fixpoint_route-cannot_wait_without_assumption
+	"realizable (always (o1[t]:bv[1] = 1 -> i1[t]:bv[1] = 1)) && (sometimes o1[t] = 1)"
+	": F")
+
+# G(X o1 <-> o1) & F(o1 <-> i1) & F(o1 <-> !i1): each goal alone is realizable
+add_repl_test(fixpoint_route-sometimes_goals_jointly_unreachable
+	"sat (always o1[t]:bv[1] = o1[t-1]) && (sometimes o1[t] = i1[t]:bv[1]) && (sometimes o1[t] != i1[t])"
+	": F")
+add_repl_test(fixpoint_route-sometimes_goals_jointly_unreachable_atomless
+	"sat (always o1[t]:sbf = o1[t-1]) && (sometimes o1[t] = i1[t]:sbf) && (sometimes o1[t] != i1[t])"
+	": F")
+# one goal of two blocked, and a goal that the time meets by itself
+add_repl_test(fixpoint_route-sometimes_goal_blocked_beside_another
+	"sat (always (o1[t]:bv[1] = 1 -> i1[t]:bv[1] = 1)) && (sometimes o1[t] = 1) && (sometimes o2[t]:bv[1] = 1)"
+	": F")
+add_repl_test(fixpoint_route-sometimes_goal_met_by_time
+	"sat (always (o1[t]:bv[1] = 1 -> i1[t]:bv[1] = 1)) && (sometimes (o1[t] = 1 || [t > 3]))"
+	": T")
+
+# an early instance: o1[0] = 0, o1[1] = 1, and at step 2 one of them equals i1[2]
+add_repl_test(fixpoint_route-sometimes_reads_later_fixed_step
+	"sat sometimes (o1[t]:bv[1] = i1[2]:bv[1] && [t < 2])" ": T")
+# over more than two values two steps do not cover every input
+add_repl_test(fixpoint_route-sometimes_reads_later_fixed_step_wide
+	"sat sometimes (o1[t]:bv[2] = i1[2]:bv[2] && [t < 2])"
+	": F")
+add_repl_test(fixpoint_route-sometimes_goals_read_later_fixed_step
+	"sat (sometimes (o1[t]:bv[1] = i1[2]:bv[1] && [t < 2])) && (sometimes (o1[t] != i1[2] && [t < 2]))"
+	": T")
+add_repl_test(fixpoint_route-sometimes_goals_read_later_fixed_step_held
+	"sat (sometimes (o1[t]:bv[1] = i1[2]:bv[1] && [t < 2])) && (sometimes (o1[t] != i1[2] && [t < 2])) && (always o1[t] = o1[t-1])"
+	": F")
+
+# a fixed position read at every step: i1[0] is the same input at each of
+# them, so an output equal to it is constant
+add_repl_test(fixpoint_route-fixed_position_every_step
+	"realizable always o1[t]:bv[1] = i1[0]:bv[1]" ": T")
+add_repl_test(fixpoint_route-fixed_position_every_step_constant
+	"realizable (always o1[t]:bv[1] = i1[0]:bv[1]) && (always ([t > 0] -> o1[t] = o1[t-1]))"
+	": T")
+add_repl_test(fixpoint_route-fixed_position_every_step_by_cases
+	"realizable always ((i1[0]:bv[1] = 0 && o1[t]:bv[1] = 0) || (i1[0] = 1 && o1[t] = 1))"
+	": T")
+add_repl_test(fixpoint_route-fixed_position_against_read_back
+	"realizable always (o1[t-1]:bv[1] = 0 && o1[0] = 1)" ": F")
+# i1[3] is known from step 3 on
+add_repl_test(fixpoint_route-fixed_input_known
+	"sat always (o1[t]:bv[1] = i1[3]:bv[1] || [t < 3])"
+	": T")
+add_repl_test(fixpoint_route-fixed_input_not_known_yet
+	"sat always (o1[t]:bv[1] = i1[3]:bv[1] || [t < 2])"
+	": F")
+add_repl_test(fixpoint_route-fixed_input_known_read_back
+	"sat always (o1[t-1]:bv[1] = i1[3]:bv[1] || [t < 4])"
+	": T")
+add_repl_test(fixpoint_route-fixed_input_not_known_yet_read_back
+	"sat always (o1[t-1]:bv[1] = i1[3]:bv[1] || [t < 3])"
+	": F")
+
+# fixed positions alone
+add_repl_test(fixpoint_route-fixed_output_follows_input
+	"realizable (i1[0]:bv[1] = 0 && o1[0]:bv[1] = 0) || (i1[0] = 1 && o1[0] = 1)"
+	": T")
+add_repl_test(fixpoint_route-fixed_input "realizable i1[0]:bv[1] = 0" ": F")
+
+# the merge of the always statements holds the recurring goals too
+add_repl_test(fixpoint_route-always_beside_recurring_goals
+	"realizable (always o1[t]:bv[1] = i1[t]:bv[1]) && (always sometimes o2[t]:bv[1] = 0) && (always sometimes o2[t] = 1)"
+	": T")
+
+# an assumption at a fixed position, spelled with !=
+add_repl_test(fixpoint_route-fixed_assumption
+	"realizable i1[0]:bv[1] != 0 -> (i1[0] = 1 && (always sometimes o1[t]:bv[1] = 1))"
+	": T")
+
+# FG(o1 <-> i1), FG i1, and (FG i1) -> FG(o1 & i1)
+add_repl_test(fixpoint_route-sometimes_always
+	"realizable sometimes always o1[t]:bv[1] = i1[t]:bv[1]" ": T")
+add_repl_test(fixpoint_route-sometimes_always_input
+	"realizable sometimes always i1[t]:bv[1] = 1" ": F")
+add_repl_test(fixpoint_route-sometimes_always_assumption
+	"realizable (sometimes always i1[t]:bv[1] = 1) -> (sometimes always (o1[t]:bv[1] = 1 && i1[t] = 1))"
+	": T")
+
+# (GF i1) -> FG i1: the input alternates
+add_repl_test(fixpoint_route-recurring_is_not_persistent
+	"realizable (always sometimes i1[t]:bv[1] = 1) -> (sometimes always i1[t] = 1)"
+	": F")
+
+# G(i1 -> F o1), and G(i1 -> F(o1 & i2)) without and with GF i2
+add_repl_test(fixpoint_route-response
+	"realizable always (i1[t]:bv[1] = 1 -> (sometimes o1[t]:bv[1] = 1))" ": T")
+add_repl_test(fixpoint_route-response_without_assumption
+	"realizable always (i1[t]:bv[1] = 1 -> (sometimes (o1[t]:bv[1] = 1 && i2[t]:bv[1] = 1)))"
+	": F")
+add_repl_test(fixpoint_route-response_with_assumption
+	"realizable (always sometimes i2[t]:bv[1] = 1) -> (always (i1[t]:bv[1] = 1 -> (sometimes (o1[t]:bv[1] = 1 && i2[t] = 1))))"
+	": T")
+
+# !o1 U o1, !o1 U i1, !o1 W i1, o1 R i1
+add_repl_test(fixpoint_route-until
+	"realizable (o1[t]:bv[1] = 0) until (o1[t] = 1)" ": T")
+add_repl_test(fixpoint_route-until_input
+	"realizable (o1[t]:bv[1] = 0) until (i1[t]:bv[1] = 1)" ": F")
+add_repl_test(fixpoint_route-weak_until
+	"realizable (o1[t]:bv[1] = 0) weak_until (i1[t]:bv[1] = 1)" ": T")
+add_repl_test(fixpoint_route-release
+	"realizable (o1[t]:bv[1] = 1) release (i1[t]:bv[1] = 1)" ": F")
+# F G(!o1 U i1), without and with G F i1
+add_repl_test(fixpoint_route-until_from_some_step
+	"realizable sometimes always ((o1[t]:bv[1] = 0) until (i1[t]:bv[1] = 1))"
+	": F")
+add_repl_test(fixpoint_route-until_from_some_step_with_assumption
+	"realizable (always sometimes i1[t]:bv[1] = 1) -> (sometimes always ((o1[t]:bv[1] = 0) until (i1[t] = 1 && o1[t] = 1)))"
+	": T")
+
+# G(o1 <-> O i1), and G(o1 -> O i1) & F o1 without and with F i1
+add_repl_test(fixpoint_route-once
+	"realizable always (o1[t]:bv[1] = 1 <-> (once i1[t]:bv[1] = 1))" ": T")
+add_repl_test(fixpoint_route-once_blocks_goal
+	"realizable (always (o1[t]:bv[1] = 1 -> (once i1[t]:bv[1] = 1))) && (sometimes o1[t] = 1)"
+	": F")
+add_repl_test(fixpoint_route-once_with_assumption
+	"realizable (sometimes i1[t]:bv[1] = 1) -> ((always (o1[t]:bv[1] = 1 -> (once i1[t] = 1))) && (sometimes o1[t] = 1))"
+	": T")
+
+# (G(!i1 & !o1)) | F(i1 & o1): neither side is realizable alone
+add_repl_test(fixpoint_route-disjunction
+	"realizable (always (i1[t]:bv[1] = 0 && o1[t]:bv[1] = 0)) || (sometimes (i1[t] = 1 && o1[t] = 1))"
+	": T")
+
+# a statement beside the implication, and two implications
+add_repl_test(fixpoint_route-statement_beside_implication
+	"realizable (always o2[t]:bv[1] = i1[t-1]:bv[1]) && ((always sometimes i1[t] = 1) -> (always sometimes o2[t] = 0))"
+	": F")
+add_repl_test(fixpoint_route-two_implications
+	"realizable ((always sometimes i1[t]:bv[1] = 1) -> (always sometimes (o1[t]:bv[1] = 1 && i1[t] = 1))) && ((always sometimes i2[t]:bv[1] = 1) -> (always sometimes (o2[t]:bv[1] = 1 && i2[t] = 1)))"
+	": T")
+
+# a run plays the strategy of the route: each recurring goal in turn
+add_repl_test(fixpoint_route-run_two_recurring_goals
+	"run 6 steps (always sometimes o1[t]:bv[1] = 0) && (always sometimes o1[t] = 1)."
+	"o1\\[[0-5]\\] := 0.*o1\\[[0-5]\\] := 1.*o1\\[[0-5]\\] := 0"
+	FAIL_REGEX "unsat|Error")
+add_repl_test(fixpoint_route-run_two_sometimes_goals
+	"run 6 steps (sometimes o1[t]:bv[1] = 0) && (sometimes o1[t] = 1)."
+	"o1\\[[0-5]\\] := (0.*o1\\[[0-5]\\] := 1|1.*o1\\[[0-5]\\] := 0)"
+	FAIL_REGEX "unsat|Error")
+add_repl_test(fixpoint_route-run_goal_not_put_off
+	"run 6 steps sometimes o1[t]:bv[1] = 1." "o1\\[[0-5]\\] := 1"
+	FAIL_REGEX "unsat|Error")
+add_repl_test(fixpoint_route-run_alternation
+	"run 4 steps (always ([t > 0] -> o1[t]:bv[1] != o1[t-1])) && (always sometimes o1[t] = 1)."
+	"o1\\[0\\] := (0.*:= 1.*:= 0.*:= 1|1.*:= 0.*:= 1.*:= 0)"
+	FAIL_REGEX "unsat|Error")
+add_repl_test(fixpoint_route-run_until
+	"run 6 steps (o1[t]:bv[1] = 0) until (o1[t] = 1)."
+	"o1\\[[0-5]\\] := 1" FAIL_REGEX "unsat|Error")
+add_repl_test(fixpoint_route-run_sometimes_always
+	"run 8 steps (sometimes always o1[t]:bv[1] = 1) && o1[0] = 0."
+	"o1\\[0\\] := 0.*o1\\[6\\] := 1.*o1\\[7\\] := 1"
+	FAIL_REGEX "unsat|Error")
+# the guarantees hold while the inputs keep the assumption
+add_multiline_repl_test(fixpoint_route-run_arbiter
+	"o1\\[0\\] := 1.*o1\\[1\\] := 0"
+	STDIN "run ((G !(i1[t]:bv[1] = 1 && i2[t]:bv[1] = 1))) -> ((G (i1[t] = 1 -> o1[t]:bv[1] = 1)) && (G (i2[t] = 1 -> o1[t] = 0))).\\n1\\n0\\n0\\n1\\nq\\nq\\n"
+	FAIL_REGEX "unsat|Error")
+
+# no ltlsynt to find: the verdict and the run come from the route alone, and
+# with the route off the same formula ends in the error of the pipeline
+set(_no_spot "TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=/nonexistent-dir-without-spot")
+if(NOT CMAKE_CROSSCOMPILING_EMULATOR)
+	add_raw_repl_test(fixpoint_route-realizable_without_ltlsynt
+		"${_no_spot} ${TAU_RUN} -e \"realizable F (o1[t]:bv[1] = i1[t]:bv[1])\""
+		": T")
+	add_raw_repl_test(fixpoint_route-unrealizable_without_ltlsynt
+		"${_no_spot} ${TAU_RUN} -e \"realizable (o1[t]:bv[1] = 0) U (i1[t]:bv[1] = 1)\""
+		": F")
+	add_raw_repl_test(fixpoint_route-run_without_ltlsynt
+		"${_no_spot} ${TAU_RUN} -e \"run 6 steps (o1[t]:bv[1] = 0) until (o1[t] = 1).\""
+		"o1\\[[0-5]\\] := 1" FAIL_REGEX "unsat|Error")
+	add_raw_repl_test(fixpoint_route-nested_untils_without_ltlsynt
+		"${_no_spot} ${TAU_RUN} -e \"realizable G F G ((o1[t]:bv[1] = 0) U (i1[t]:bv[1] = 1))\""
+		": F")
+	add_raw_repl_test(fixpoint_route-past_over_future_without_ltlsynt
+		"${_no_spot} ${TAU_RUN} -e \"realizable G (o1[t]:bv[1] = 1 <-> O (i1[t]:bv[1] = 1 && F (i2[t]:bv[1] = 1)))\""
+		": F")
+	add_raw_repl_test(fixpoint_route-run_past_over_future_without_ltlsynt
+		"${_no_spot} ${TAU_RUN} -e \"run 6 steps G ((o2[t]:bv[1] = 1) S (F (o1[t]:bv[1] = 1))).\""
+		"o1\\[5\\] := " FAIL_REGEX "unsat|rror")
+	# the values of the constant that win the game are read off it too
+	add_raw_repl_test(fixpoint_route-run_constant_without_ltlsynt
+		"${_no_spot} ${TAU_RUN} -e \"run 3 steps (always o1[t]:bv[1] = <:c>:bv[1]) && (sometimes o1[t] = 1).\""
+		"o1\\[0\\] := 1.*o1\\[1\\] := 1.*o1\\[2\\] := 1"
+		FAIL_REGEX "unsat|rror")
+	add_raw_repl_test(fixpoint_route-option_off_asks_ltlsynt
+		"${_no_spot} ${TAU_RUN} --ltl-fixpoint-route off -e \"realizable F (o1[t]:bv[1] = i1[t]:bv[1])\""
+		"configuration error: (ltlsynt is neither in spot-bin|this build of tau \\(WebAssembly\\) cannot start other programs)"
+		FAIL_REGEX "%[0-9]+: [TF]")
+endif()
+# the steps between the named ones are read alike: one step that repeats
+add_repl_test(fixpoint_route-far_step
+	"realizable (G ([t = 1000000] <-> o1[t]:bv[1] = 1)) && (F (o1[t]:bv[1] = 1))"
+	": T" TIMEOUT 60)
+add_repl_test(fixpoint_route-far_step_blocked
+	"realizable (G ([t < 1000000] -> o1[t]:bv[1] = 0)) && (F ([t <= 999999] && o1[t]:bv[1] = 1))"
+	": F" TIMEOUT 60)
+
+# Over finite traces, whose end the system chooses. The verdicts by meaning
+# are in the ltl_finite suites, which decide each case with the route and
+# without it; here no ltlsynt is found.
+if(NOT CMAKE_CROSSCOMPILING_EMULATOR)
+	function(finite_without_ltlsynt name formula verdict)
+		add_raw_repl_test(fixpoint_route-finite_${name}_without_ltlsynt
+			"${_no_spot} ${TAU_RUN} --ltl-semantics finite -e \"realizable ${formula}\""
+			": ${verdict}" FAIL_REGEX "rror|UNKNOWN" REQUIRES bv)
+	endfunction()
+	# both values would recur up to the last step
+	finite_without_ltlsynt(recurrence
+		"(G F (o1[t]:bv[1] = 0)) && (G F (o1[t]:bv[1] = 1))" F)
+	# the trace ends before an input has to be predicted
+	finite_without_ltlsynt(weak_prediction
+		"G (o1[t]:bv[1] = i1[t+1*]:bv[1])" T)
+	finite_without_ltlsynt(response
+		"G (i1[t]:bv[1] = 1 -> F (o1[t]:bv[1] = 1))" T)
+	finite_without_ltlsynt(past_over_future
+		"(F (O (F (o2[t]:bv[1] = 1)))) && (G (o2[t]:bv[1] = 0))" F)
+	# with the time constraint the second goal has a step after the first
+	finite_without_ltlsynt(two_goals_in_order
+		"(F ([t = 1] && o1[t]:bv[1] = 0)) && (F ([t = 2] && o1[t]:bv[1] = 1)) && (G [t <= 2])" T)
+endif()
+
+# A clause starts at its deepest lookback, and a past operator in it sees the
+# steps before: at step 1 the first clause reads o2[0] = 1, and o1 = 1 has to
+# hold at step 0 or 1.
+set(_seen_before "(always (o2[t-1]:bv[1] = 0 || (once o1[t]:bv[1] = 1))) && o2[0]:bv[1] = 1")
+add_repl_test(fixpoint_route-past_before_the_start
+	"realizable {${_seen_before} && o1[0]:bv[1] = 1 && o1[1]:bv[1] = 0}:tau != 0"
+	": T" REQUIRES tau bv)
+add_repl_test(fixpoint_route-past_before_the_start_never
+	"realizable {${_seen_before} && o1[0]:bv[1] = 0 && o1[1]:bv[1] = 0}:tau != 0"
+	": F" REQUIRES tau bv)
+
+add_repl_test(fixpoint_route-option
+	"set ltl-fixpoint-route off. get ltl-fixpoint-route. set ltl-fixpoint-route on. get ltl-fixpoint-route"
+	"ltl-fixpoint-route: *(off|false).*ltl-fixpoint-route: *(on|true)")
+
+# the parts that share no output are games of their own: with
+# ltl-compositional, and above 8 stream positions without it
+add_repl_test(fixpoint_route-parts_with_setting
+	"realizable (always sometimes o1[t]:bv[1] = i1[t]:bv[1]) && (always (i2[t]:bv[1] = 1 -> (sometimes o2[t]:bv[1] = 1)))"
+	"ltl_compositional_parts:[^\n]*[^0-9]2[^0-9].*: T"
+	ENV TAU_LTL_COMPOSITIONAL=on)
+add_repl_test(fixpoint_route-unrealizable_part
+	"realizable (always sometimes o1[t]:bv[1] = 1) && ((o2[t]:bv[1] = 0) until (i1[t]:bv[1] = 1))"
+	"ltl_compositional_parts:[^\n]*[^0-9]2[^0-9].*: F"
+	ENV TAU_LTL_COMPOSITIONAL=on)
+set(_ten_responses "(always (i1[t]:bv[1] = 1 -> (sometimes o1[t]:bv[1] = 1)))")
+foreach(_k RANGE 2 10)
+	string(APPEND _ten_responses
+		" && (always (i${_k}[t]:bv[1] = 1 -> (sometimes o${_k}[t]:bv[1] = 1)))")
+endforeach()
+add_repl_test(fixpoint_route-ten_responses
+	"realizable ${_ten_responses}"
+	"ltl_compositional_parts:[^\n]*10.*: T" TIMEOUT 60)
+
+# The program of a formula nested deep meets a stronger formula. It is the same
+# one twice in a session, with other work between, and in another process.
+set(_deep "((i1[t]:bv[1] = 1) S ((((o2[t]:bv[1] = 1 && o1[t]:bv[1] = 1) R (historically o2[t]:bv[1] = 1)) S ((i1[t]:bv[1] = 1) W (historically o2[t]:bv[1] = 1))) S (((o2[t]:bv[1] = 1 -> i1[t]:bv[1] = 1) R ((i1[t]:bv[1] = 1) W (o2[t]:bv[1] = 1))) U (historically ((o2[t]:bv[1] = 1) W (o1[t]:bv[1] = 1)))))) W (historically ((!(sometimes (!(i1[t]:bv[1] = 1)))) W (sometimes (historically o2[t]:bv[1] = 1))))")
+set(_deep_streams "i1 : bv[1] := in file(\\\"in\\\").\\n")
+foreach(_run 1 2 3)
+	set(_deep_run_${_run} "${_deep_streams}o1 : bv[1] := out file(\\\"a${_run}\\\").\\no2 : bv[1] := out file(\\\"b${_run}\\\").\\nrun 12 steps ${_deep}\\n")
+endforeach()
+add_raw_repl_test(fixpoint_route-same_program_each_time
+	"d=$(mktemp -d) && cd \"$d\" && printf '0\\n1\\n1\\n0\\n0\\n0\\n1\\n0\\n0\\n1\\n0\\n0\\n' > in && printf '${_deep_run_1}realizable (always o3[t]:bv[8] = i3[t]:bv[8]) && (always sometimes o4[t]:sbf = i4[t]:sbf)\\n${_deep_run_2}q\\n' | ${TAU_RUN} -X && printf '${_deep_run_3}q\\n' | ${TAU_RUN} -X; echo steps=$(cat a1 b1 | wc -l); cmp a1 a2 && cmp b1 b2 && cmp a1 a3 && cmp b1 b3 && echo same; cd / && rm -rf \"$d\""
+	"steps=24[\r\n]+same" REQUIRES hostfs bv sbf)
+add_raw_repl_test(fixpoint_route-same_artifact_each_time
+	"d=$(mktemp -d) && mkdir \"$d/a\" \"$d/b\" && for k in a b; do cd \"$d/$k\" && printf '${_deep}.\\n' > s.tau && ${TAU_RUN} gen s.tau -o g; done; cd \"$d\" && ls a/g && diff -r a b && echo same; cd / && rm -rf \"$d\""
+	"main.cpp.*same" REQUIRES hostfs bv)
+
+# A revision asks its formulas at the step of the update, step 1 here, and the
+# time constraints and the fixed steps of the run stay where they are: a step
+# already played is no step where a goal can still be met.
+# From step 1 on o1 is 0, so the clause that says so gives way to the update.
+# The other one admits the update, o2 being 1 while o1 is, and stays.
+add_multiline_repl_test(fixpoint_route-update_after_a_time_constraint
+	"Updated specification[^\n]*o2\\[t\\]"
+	STDIN "run 4 steps (always u[t] = i1[t]) && (always ([t >= 1] -> o1[t]:bv[1] = 0)) && (always (o1[t]:bv[1] = 1 -> ((o2[t]:bv[1] = 1) U (o1[t]:bv[1] = 0)))).\\nsometimes o1[t]:bv[1] = 1.\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "o1\\[1\\] := 1[\r\n]+o2\\[1\\] := 0|o1\\[2\\] := 1[\r\n]+o2\\[2\\] := 0|o1\\[3\\] := 1[\r\n]+o2\\[3\\] := 0"
+	REQUIRES tau bv)
+# The update asks o1 = 1 or o2 = 1 at step 1, where the run has both at 0: one
+# of the two gives way, and the clause of o3 stays.
+add_multiline_repl_test(fixpoint_route-update_at_a_fixed_step
+	"Updated specification[^\n]*o3\\[t\\]"
+	STDIN "run 4 steps (always u[t] = i1[t]) && o1[1]:bv[1] = 0 && o2[1]:bv[1] = 0 && (always (o1[t]:bv[1] = 1 -> ((o3[t]:bv[1] = 1) U (o1[t]:bv[1] = 0)))).\\n(o1[t]:bv[1] = 1) U (o2[t]:bv[1] = 1).\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "o1\\[1\\] := 0[\r\n]+o2\\[1\\] := 0"
+	REQUIRES tau bv)

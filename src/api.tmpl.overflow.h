@@ -115,7 +115,10 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 				wide = widened.value();
 			checked.append(std::move(widened).report());
 		}
-		const auto written_ops = tau::get(atom).select_all(is_case_op);
+		// the operations as they are written: a signed one is computed with
+		// unsigned operators, which are none of its cases
+		tref written = pack_raise_readings<node>(atom);
+		const auto written_ops = tau::get(written).select_all(is_case_op);
 		const auto wide_ops = tau::get(wide).select_all(is_case_op);
 		bool paired = written_ops.size() == wide_ops.size();
 		for (size_t i = 0; paired && i < written_ops.size(); ++i)
@@ -129,6 +132,16 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 			tref a = o.child(0), b = o.child(1);
 			tref wa = paired ? tau::get(wide_ops[i]).child(0) : a;
 			tref wb = paired ? tau::get(wide_ops[i]).child(1) : b;
+			const size_t type = tau::get(b).get_ba_type();
+			const bool is_signed = type && !pack_ends_order<node>(type);
+			if (is_signed) {
+				// its operands, as the engines read them
+				auto la = pack_lower_readings<node>(
+					tau::trim_right_sibling(a));
+				auto lb = pack_lower_readings<node>(b);
+				if (!la.has_value() || !lb.has_value()) continue;
+				wa = la.value(), wb = lb.value();
+			}
 			tref cond = nullptr;
 			std::string sym, what;
 			switch (o.get_type()) {
@@ -150,7 +163,10 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 				}
 				sym = o.get_type() == tau::bf_div ? " / " : " % ";
 				what = o.get_type() == tau::bf_div
-					? "the divisor is 0, where the quotient is the "
+					? is_signed ? "the divisor is 0, where the quotient "
+						"is 1 for a negative dividend and -1 for any "
+						"other"
+					: "the divisor is 0, where the quotient is the "
 						"maximum of its type"
 					: "the divisor is 0, where the remainder is the "
 						"dividend";
@@ -165,15 +181,37 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 				break;
 			default: break;
 			}
-			if (!cond) continue;
-			std::string text = TAU_TO_STR(a) + sym + TAU_TO_STR(b);
-			if (!seen.emplace(text, TAU_TO_STR(atom)).second) continue;
-			if (checks.size() >= overflow_warnings_max) {
-				++unchecked;
+			auto add_check = [&](tref when, const std::string& says) {
+				const std::string text = TAU_TO_STR(a) + sym
+					+ TAU_TO_STR(b);
+				if (!seen.emplace(text + ": " + says,
+					TAU_TO_STR(atom)).second) return;
+				if (checks.size() >= overflow_warnings_max) {
+					++unchecked;
+					return;
+				}
+				checks.push_back({ tau::build_wff_and(when, atom), text,
+					says });
+			};
+			if (cond) add_check(cond, what);
+			// The least number of a signed type has no opposite in it, so
+			// its quotient by -1 wraps, unless it is computed a bit wider
+			// (the exact mark, `overflow off`).
+			if (!is_signed || o.value.ext || o.get_type() != tau::bf_div)
 				continue;
-			}
-			checks.push_back({ tau::build_wff_and(cond, atom),
-				std::move(text), std::move(what) });
+			const size_t n = pack_modular_width<node>(type);
+			if (!n) continue;
+			tref least = pack_modular_constant<node>(type,
+				"1" + std::string(n - 1, '0'));
+			tref minus_one = pack_modular_constant<node>(type,
+				std::string(n, '1'));
+			if (!least || !minus_one) continue;
+			tref wraps = tau::build_wff_and(tau::build_bf_eq(wa, least),
+				tau::build_bf_eq(wb, minus_one));
+			if (tau::get(wraps).equals_F()) continue;
+			sym = " / ";
+			add_check(wraps, "the least number of its type is divided by "
+				"-1, where the quotient wraps to the least number");
 		}
 	}
 	// One step of the specification: the bodies of its always conjuncts,
