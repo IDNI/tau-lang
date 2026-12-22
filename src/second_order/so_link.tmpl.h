@@ -10,6 +10,7 @@
 #include "so_link.h"
 
 #include <algorithm>
+#include <functional>
 
 namespace idni::tau_lang::second_order {
 
@@ -44,6 +45,44 @@ tref applied_variable(tref n) {
 template <NodeType node>
 bool has_application(tref n) {
 	return n && tree<node>::get(n).find_top(is_application<node>) != nullptr;
+}
+
+template <NodeType node>
+trefs free_functions(tref n) {
+	using tau = tree<node>;
+	auto name = [](tref x) -> std::string {
+		const auto& t = tau::get(x);
+		return t.is(tau::variable) && t.has_child() && t[0].is(tau::var_name)
+			? t[0].get_string() : std::string();
+	};
+	trefs out;
+	std::vector<std::string> bound;
+	std::function<void(tref)> read = [&](tref x) {
+		const auto& t = tau::get(x);
+		if (is_application<node>(x)) {
+			tref f = applied_variable<node>(x);
+			if (f && !name(f).empty()
+				&& std::ranges::find(bound, name(f)) == bound.end())
+					out.push_back(f);
+		}
+		const bool binds = t.is(tau::wff_ex) || t.is(tau::wff_all)
+			|| t.is(tau::bf_fex) || t.is(tau::bf_fall);
+		if (binds) bound.push_back(name(t.first()));
+		for (tref c : t.children()) read(c);
+		if (binds) bound.pop_back();
+	};
+	read(n);
+	return out;
+}
+
+template <NodeType node>
+std::string unknown_algebra(tref v) {
+	using tau = tree<node>;
+	const auto& t = tau::get(v);
+	const std::string f = t.has_child() && t[0].is(tau::var_name)
+		? t[0].get_string() : t.to_str();
+	return "the algebra of the function " + f + " is not known: write it, as in "
+		+ f + ":bf[1]<sbf>";
 }
 
 template <NodeType node>
@@ -129,6 +168,17 @@ struct linker {
 		dims.push_back(n);
 		if (inner && tau::get(inner).get_string() == "bf") read_bf(inner, dims, base);
 		else base = inner;
+	}
+	/// A type as it is written, `bf[2]<bv[2]>`.
+	static std::string type_text(tref type) {
+		std::string s = tau::get(type).get_string();
+		for (tref c : tau::get(type).children()) {
+			const auto& t = tau::get(c);
+			if (t.is(tau::subtype) && t.has_child())
+				s += "[" + std::to_string(t[0].get_num()) + "]";
+			else if (t.is(tau::type)) s += "<" + type_text(c) + ">";
+		}
+		return s;
 	}
 	static bool has_parameter(tref type) {
 		for (tref c : tau::get(type).children())
@@ -359,7 +409,10 @@ struct linker {
 		}
 		if (e && e->fn && !e->letters) {
 			if (e->dims != d) {
-				fail(d.empty() ? "the function " + name + " stands for an element"
+				fail(d.empty() ? "the function " + name + " stands where an "
+						"element does. A function is applied, as in " + name
+						+ "(0), or compared with a function; it cannot be "
+						"passed to a definition yet"
 					: name + " is of type " + shape(e->dims) + ", not " + shape(d));
 				return t;
 			}
@@ -442,7 +495,7 @@ struct linker {
 			return rebuilt(n, ch);
 		}
 		if (t.is(tau::type) && t.get_string() == "bf") fail("the type "
-			+ text(n) + " is for the functions of ex and all: a stream, a "
+			+ type_text(n) + " is for the functions of ex and all: a stream, a "
 			"definition or a declared type over functions is not supported yet");
 		if (!t.has_child()) return n;
 		trefs ch;

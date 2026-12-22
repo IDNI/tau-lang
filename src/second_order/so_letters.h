@@ -45,12 +45,22 @@ struct letter_spread {
 	/// The closed sentence @p phi without functions whose coefficients leave
 	/// letters out, or nullopt when it holds what cannot be split into parts:
 	/// a leaf or an atom that is not read and speaks of what is split.
-	std::optional<fid> run(fid phi) {
+	///
+	/// With @p asked, phi is a formula whose free variables of this algebra are
+	/// these, and it is read below `ex asked`. What comes back is satisfied by
+	/// the parts (see `parts_for`) of exactly the values that satisfy phi.
+	std::optional<fid> run(fid phi, const std::vector<vid>& asked = {}) {
 		std::set<fid> seen;
 		collect(phi, seen);
+		for (vid v : asked) if (g.vars[v].letters) own.insert(v);
 		if (own.empty()) return phi;
 		for (vid f : own) K = std::max(K, g.vars[f].arity);
-		if (may_keep && g.C.atomless() && keeps(phi, false)) {
+		// one block binds what is asked for: those of type sbf come first
+		const bool below = std::ranges::any_of(asked, [&](vid v) {
+			return !g.vars[v].letters && !g.vars[v].bool_coeffs; });
+		const bool same = std::ranges::all_of(asked, [&](vid v) {
+			return !g.vars[v].letters || g.vars[v].arity == K; });
+		if (may_keep && same && g.C.atomless() && keeps(phi, below)) {
 			for (vid f : own) g.vars[f].letters = false;
 			return phi;
 		}
@@ -59,6 +69,18 @@ struct letter_spread {
 		split = K;
 		return r;
 	}
+
+	/// What stands for @p v after `run`: itself, one for each bitstring of the
+	/// letters x1 .. xK, or for an f:sbf with k arguments one function for each
+	/// bitstring of the letters past x1 .. xk.
+	std::vector<vid> parts_for(vid v) {
+		if (!split) return { v };
+		if (own.contains(v)) return own_parts_of(v);
+		const var_info& i = g.vars[v];
+		if (i.bool_coeffs || (!i.fn && !in_terms.contains(v))) return { v };
+		return parts_of(v);
+	}
+	unsigned letters() const { return K; }
 
 private:
 	std::set<vid> own;            // the functions of type sbf

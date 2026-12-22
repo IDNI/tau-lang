@@ -226,6 +226,42 @@ add_repl_test(second_order-solve_function_of_functions
 add_repl_test(second_order-solve_beside_all_functions
 	"solve ex f:bf[1]<sbf> all g:bf[1]<sbf> ex x, y (g(x) = g(0) && f(y) = y' && f(0) = 1)"
 	"f := " NO_TRACE)
+# the letter that the solver makes is no argument: typed back, the value is the
+# same constant function
+add_repl_test(second_order-solve_constant_function
+	"solve ex f:bf[1]<sbf> all x (f(x) != 0 && f(x) != 1)" "f := { y1'? }"
+	NO_TRACE)
+add_repl_test(second_order-solve_constant_function_back
+	"valid all f:bf[1]<sbf> (f = {y1'}:sbf -> (all x (f(x) != 0 && f(x) != 1)))"
+	": T" NO_TRACE)
+# a letter that the formula names stays
+add_repl_test(second_order-solve_named_letter
+	"solve ex f:bf[1]<sbf> all x f(x) = {p}:sbf" "f := { p }" NO_TRACE)
+# an applied variable of type sbf is solved for as the element it is
+add_repl_test(second_order-solve_sbf
+	"solve ex f:sbf (f(0) = 1 && f(1) = 0)" "f := { x1' }" NO_TRACE)
+add_repl_test(second_order-solve_sbf_two_arguments
+	"solve ex f:sbf all x, y f(x,y) = x & y'" "f := { x1 x2' }" NO_TRACE)
+add_repl_test(second_order-solve_sbf_named_letter
+	"solve ex f:sbf (f(0) = {p}:sbf && f(1) = 0)" "f := { (p x1'|x1' p) }" NO_TRACE)
+# as an element f has the letter x1 here, as a function it is x1 & p
+add_repl_test(second_order-solve_sbf_as_element
+	"solve ex f:sbf (f = {x1 & p}:sbf && f(1) = {p}:sbf)" "f := { (p x1|x1 p) }"
+	NO_TRACE)
+# f(0) has no letter x1, whatever f is
+add_repl_test(second_order-solve_sbf_none
+	"solve ex f:sbf f(0) = {x1}:sbf" "no solution" NO_TRACE)
+# h(0) never has the letter x1, so an a that has it is a solution
+add_repl_test(second_order-solve_sbf_below_an_element
+	"solve ex f:sbf (f(0) = 0 && f(1) = 1 && (all h:sbf h(0) != a))"
+	"a := { x1'? }" NO_TRACE)
+# f(1) has none either: this a cannot be f(1)
+add_repl_test(second_order-solve_sbf_below_an_element_none
+	"solve ex f:sbf (f(0) = 0 && f(1) = a && (all h:sbf h(0) != a))"
+	"no solution" NO_TRACE)
+add_repl_test(second_order-solve_sbf_no_parts
+	"solve ex f:sbf (f(0) = a && a != 0 && a != 1)" "a := " FAIL_REGEX
+	"Error|y@" NO_TRACE)
 add_repl_test(second_order-solve_none
 	"solve ex f:bf[1]<sbf> (f(0) = 1 && (all x f(x) = 0))" "no solution" NO_TRACE)
 
@@ -236,13 +272,37 @@ add_repl_test(second_order-two_arities
 add_repl_test(second_order-arity_unknown
 	"sat ex f:bf f = 0" "the number of arguments of f is not known"
 	NO_FAIL_REGEX NO_TRACE)
+# a function has no default algebra
+add_repl_test(second_order-algebra_unknown
+	"sat ex f:bf[1] f(0) = 1" "the algebra of the function f is not known"
+	NO_FAIL_REGEX NO_TRACE)
+add_repl_test(second_order-algebra_unknown_all
+	"valid all f f(0) & f(1) <= f(1)" "the algebra of the function f is not known"
+	NO_FAIL_REGEX NO_TRACE)
+# nor does it get the one that a bound element gets when nothing types it
+add_repl_test(second_order-algebra_unknown_below
+	"sat ex f all x f(x) = x'" "the algebra of the function f is not known"
+	NO_FAIL_REGEX NO_TRACE)
+add_repl_test(second_order-algebra_known_first
+	"sat ex f (f({p}:sbf) = 1 && (all x f(x) != x))" ": T" NO_TRACE)
+add_repl_test(second_order-algebra_unknown_solve
+	"solve ex f f(0) = 1" "the algebra of the function f is not known"
+	NO_FAIL_REGEX NO_TRACE)
+# the outer f is an element, of type tau when nothing types it
+add_repl_test(second_order-algebra_unknown_shadowed
+	"sat ex f (f = 0 && (ex f:bf[1]<sbf> f(0) = 1))" ": T" NO_TRACE)
+add_repl_test(second_order-algebra_from_an_argument
+	"sat ex f f({p}:sbf) = 1" ": T" NO_TRACE)
 add_repl_test(second_order-over_time
 	"sat ex f:bf[1]<sbf> always f(o1[t]) = 0"
 	"one function for all time steps is not supported yet"
 	NO_FAIL_REGEX NO_TRACE)
 add_repl_test(second_order-stream
 	"o1:bf<sbf> := out console. sat T"
-	"is for the functions of ex and all" NO_FAIL_REGEX NO_TRACE)
+	"the type bf<sbf> is for the functions of ex and all" NO_FAIL_REGEX NO_TRACE)
+add_repl_test(second_order-passed_to_a_definition
+	"p(g) := g(0) = 1. sat ex f:bf[1]<sbf> p(f)"
+	"the function f stands where an element does" NO_FAIL_REGEX NO_TRACE)
 add_repl_test(second_order-element_and_function
 	"sat ex f:bf[1]<sbf> ex x:sbf f = x" "x.* is an element, compared with a function"
 	NO_FAIL_REGEX NO_TRACE)

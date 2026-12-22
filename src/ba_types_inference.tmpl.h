@@ -16,6 +16,7 @@
 #include "ba_types.h"
 #include "type_scoped_resolver.h"
 #include "ltl_aba_limits.h"
+#include "second_order/so_link.h"
 #include <set>
 
 #undef LOG_CHANNEL_NAME
@@ -3260,6 +3261,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	subtree_map<node, tref> transformed;
 	std::optional<std::variant<inference_error, parse_error,
 		incomplete_type_error, scope_error, width_error>> error = std::nullopt;
+	// most formulas have no function to look for where a scope closes
+	const bool has_functions = second_order::has_application<node>(n);
 	// Under `overflow off` its width rule types the operand of a cast
 	// (ba_types_inference_off.tmpl.h), and the operand keeps its own width.
 	if (!options.off_state)
@@ -4022,6 +4025,23 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				tref new_n = update_default<node>(n, transformed);
 				auto updated = update<node>(resolver, new_n, { tau::variable}, options);
 				if (!take_update(n, updated)) break;
+				// A function has no default algebra: which functions there
+				// are, and so the answer, depends on it.
+				trefs open;
+				if (has_functions) for (tref f : second_order::free_functions<node>(
+						tau::get(new_n).child(1)))
+					if (resolver.type_id_of(canonize<node>(f))
+						== untyped_type_id<node>()) open.push_back(f);
+				auto unknown = [](tref f) { return parse_error{ .element = f,
+					.type_id = 0,
+					.message = second_order::unknown_algebra<node>(f) }; };
+				if (const tref v = canonize<node>(tau::get(new_n).child(0));
+					std::ranges::any_of(open, [v](tref f) {
+						return tau::subtree_equals(canonize<node>(f), v); }))
+				{
+					error = unknown(v);
+					break;
+				}
 				// Nothing outside its scope can type a bound variable, so
 				// one still untyped when the scope closes gets the pack's
 				// default type even with defaults off, and so does every free
@@ -4041,6 +4061,11 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 							if (std::holds_alternative<inference_error>(a))
 								error = std::get<inference_error>(a);
 						}
+					// nor does a function get the default of an element
+					for (tref f : open)
+						if (!error.has_value() && resolver.type_id_of(
+							canonize<node>(f)) != untyped_type_id<node>())
+								error = unknown(f);
 					if (error.has_value()) break;
 				}
 				if(resolver.close()) {

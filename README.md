@@ -3077,10 +3077,12 @@ written:
 | `sbf` | an element of `sbf` with any letters, see below |
 
 `bf` and `sbf` differ in the values at 0 and 1: `f(0)` is any element for
-`f:bf[1]<sbf>`, and 0 or 1 for `f:sbf[1]`. When the number of arguments cannot be
-read from the formula it has to be written, as in `f:bf[2]`; otherwise the
-command is refused. So is a function that is applied to different numbers of
-arguments, or compared with an element.
+`f:bf[1]<sbf>`, and 0 or 1 for `f:sbf[1]`. What cannot be read from the formula has
+to be written, as in `f:bf[2]<sbf>`: a command is refused when nothing gives the
+number of arguments of a function or its algebra. A function has no default
+algebra, unlike an element, which is of type `tau` when nothing types it. Refused
+as well is a function that is applied to different numbers of arguments, or
+compared with an element.
 
 ### Applying a function
 
@@ -3105,7 +3107,8 @@ of `sbf`, which may have any letters. Applied to k arguments, its letters `x1`,
 
 This needs a formula without free variables and streams. `ex f:sbf f(0) = a` says
 of `a` that it does not have the letter `x1`, and no formula without `f` says
-that, so Tau could not give the result. `sbf[n]` and `bf[n]<sbf>` have no such
+that, so Tau could not give the result. `solve` gives values and no formula, so
+there free variables are allowed. `sbf[n]` and `bf[n]<sbf>` have no such
 restriction.
 
 ### `ex` and `all` beside `fex` and `fall`
@@ -3173,16 +3176,20 @@ solution: {
 | `solve ex f:bf[2]<sbf> all x, y f(x,y) = x & y'` | `f := x1 x2'` |
 | `solve ex f:bf[1]<bv[2]> f({1}:bv[2]) = {2}:bv[2]` | `f := { 2 }:bv[2] x1'` |
 | `solve ex f:bf[1]<sbf> (f(0) = 1 && (all x f(x) = 0))` | no solution |
+| `solve ex f:sbf (f(0) = {p}:sbf && f(1) = 0)` | `f := { p x1' }:sbf` |
 
 An argument that the function does not depend on is not printed. When the values
-of a function are functions, their arguments are numbered after its own. A
-constant in braces is an element of the algebra: `f := { x1' }:sbf` is the
-function whose value is that element everywhere, although `f = {x1'}:sbf` in a
-formula is `all x f(x) = x'`. Each value is put back into the formula and checked
-before it is printed.
+of a function are functions, their arguments are numbered after its own. Each
+value is put back into the formula and checked before it is printed.
 
-The options `--min` and `--max` are not available with functions, and neither is
-an applied variable of type `sbf` without a number.
+In the value of a function, what stands in braces is an element of the algebra. An
+applied variable of type `sbf` without a number is an element itself, so its value
+is one constant, in which `x1`, `x2`, ... are the arguments. Letters that `solve`
+makes up are named `y1`, `y2`, ..., so `f := { y1 }:sbf` is the function whose value
+is that element everywhere. A letter `x1` stands in the braces of a function's
+value only when a constant of the formula has it.
+
+The options `--min` and `--max` are not available with functions.
 
 ### What is not supported
 
@@ -3194,8 +3201,8 @@ at each step, as in `always ex f:bf[1]<sbf> f(o1[t]) = 1`,
 * more than 16 arguments, those of the values included when these are functions: a
 function is given by its values at the 2^n tuples of 0 and 1,
 * functions over a type that is no Boolean algebra, such as `qlt`,
-* an applied variable of type `sbf` without a number in a formula with free
-variables or streams.
+* an applied variable of type `sbf` without a number in a formula with streams, or
+with free variables outside of `solve`.
 
 What is refused depends on these features alone. When formulas are accepted, so
 are their negation, conjunction and disjunction. A hard formula is not refused,
