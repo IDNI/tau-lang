@@ -711,6 +711,11 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 		return left("a finite trace asked from a later step");
 	const infinite_traces_scope infinite;
 	const bool_carrier_scope<node> carrier(fm);
+	// The atoms are widened while the streams stand in them, as the
+	// normalizer widens them for the pipeline: an equation with one bare
+	// stream side stores its other side cut to the width of the stream, and
+	// the game puts values in the place of the streams.
+	TAU_TRY(fm, pack_widen_arithmetic<node>(fuse_constants<node>(fm)));
 	TAU_TRY(fm, eliminate_quantifiers_over_time<node>(fm));
 	// There is no implicit always: a formula whose only temporal operators
 	// are past ones is played as written, and holds at its start.
