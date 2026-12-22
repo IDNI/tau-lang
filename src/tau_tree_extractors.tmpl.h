@@ -1023,6 +1023,23 @@ static tref io_var_node(tref v) {
 	return tau::get(v).is(tau::io_var) ? v : tau::get(v).child(0);
 }
 
+// The io variable `v` with `at` as the child of its offset. It keeps its
+// direction, resolved or not: a spec is shifted while it is parsed, before
+// resolve_io_vars stamps directions, and built as an output there, a delayed
+// input was an output of the spec as written, to which `run` gave a stream of
+// its own and a value at every step (interpreter::keep_written_outputs). It
+// keeps the type written on it too, a child of its own until the types are
+// inferred: the body of a constant is shifted before that.
+template <NodeType node>
+static tref io_var_read_at(tref v, tref at) {
+	using tau = tree<node>;
+	const auto& io = tau::get(io_var_node<node>(v));
+	trefs ch = tau::get(v).get_children();
+	ch[0] = tau::get(io.value, get_var_name_node<node>(v),
+		tau::get(tau::offset, at));
+	return tau::get(tau::get(v).value, ch);
+}
+
 /** @internal @copydoc is_io_initial @endinternal */
 template <NodeType node>
 bool is_io_initial(tref io_var) {
@@ -4131,16 +4148,8 @@ static tref delay_part(tref part, int_t delta) {
 			: -forward_offset<node>(v);
 		tref tv = shifted ? off.first() : off.get();
 		const size_t sh = static_cast<size_t>(back + delta);
-		const size_t type = tau::get(v).get_ba_type();
-		tref name = get_var_name_node<node>(v);
-		// The read keeps its direction as it has it. A spec is shifted
-		// while it is parsed, before resolve_io_vars stamps directions:
-		// built as an output there, a delayed input was an output of the
-		// spec as written, to which `run` gave a stream of its own and a
-		// value at every step (interpreter::keep_written_outputs).
-		const node io = tau::get(io_var_node<node>(v)).value;
-		m[v] = tau::trim(build_io_var_at<node>(io, name, sh == 0 ? tv
-				: tau::get(tau::shift, tv, tau::get_num(sh)), type));
+		m[v] = io_var_read_at<node>(v, sh == 0 ? tv
+			: tau::get(tau::shift, tv, tau::get_num(sh)));
 	}
 	for (tref c : tau::get(part).select_top(is<node, tau::constraint>)) {
 		const auto& op = tau::get(c)[0];
@@ -4256,6 +4265,15 @@ static bool reads_now_or_before(tref part) {
 	return false;
 }
 
+// The first io variable of `n` read at a relative step, null when none is.
+template <NodeType node>
+static tref first_relative_read(tref n) {
+	using tau = tree<node>;
+	for (tref x : tau::get(n).select_top(is_child<node, tau::io_var>))
+		if (!is_io_initial<node>(x)) return x;
+	return nullptr;
+}
+
 // `part` with the written literal `v[t] = v[t]` on its first relative io
 // variable `v`, or on the first one of `clause` when `part` reads none,
 // conjoined at the body of child `i` when `part` is a statement, a since or a
@@ -4269,13 +4287,8 @@ static tref anchor_at_now(tref part, size_t i, bool statement,
 	tref clause = nullptr)
 {
 	using tau = tree<node>;
-	auto first_relative = [](tref n) -> tref {
-		for (tref x : tau::get(n).select_top(is_child<node, tau::io_var>))
-			if (!is_io_initial<node>(x)) return x;
-		return nullptr;
-	};
-	tref v = first_relative(part);
-	if (!v && clause) v = first_relative(clause);
+	tref v = first_relative_read<node>(part);
+	if (!v && clause) v = first_relative_read<node>(clause);
 	if (!v) return part;
 	// v at `t`: `x[t+k]` delayed by k, `x[t-k]` by -k
 	const auto& off = tau::get(io_var_node<node>(v))[1][0];
@@ -4290,6 +4303,40 @@ static tref anchor_at_now(tref part, size_t i, bool statement,
 	trefs ch = tau::get(part)[0].get_children();
 	ch[i] = tau::build_wff_and(ch[i], lit);
 	return tau::get(tau::wff, tau::get(tau::get(part)[0].value, ch));
+}
+
+// `past`, a since or a trigger of a constant of type tau, outside every
+// statement of the delayed clause `clause`. A constant asks it from its
+// deepest lookback, which the delay moves only by a read at `t` or before, and
+// such a read may simplify away. As an `always` statement it would start with
+// the others of the constant, at the deepest lookback of them all. So it gets
+// a read at `t` that says nothing and that the construction hooks do not fold:
+// `[t < 0] && v[t] = v[t+1]`, or-ed to the right operand of a since and to the
+// left one of a trigger. Delayed by k, it holds at steps before k only, where
+// keep_past_ranges lets a since take no witness and a trigger ask nothing.
+template <NodeType node>
+static tref past_of_constant(tref past, tref clause) {
+	using tau = tree<node>;
+	tref v = first_relative_read<node>(past);
+	if (!v) v = first_relative_read<node>(clause);
+	if (!v) return past;
+	const auto& off = tau::get(io_var_node<node>(v))[1][0];
+	const bool shifted = off.is(tau::shift) || off.is(tau::fwd_shift);
+	tref tv = shifted ? off.first() : off.get();
+	auto read = [&](tref at) {
+		tref x = io_var_read_at<node>(v, at);
+		return tau::get_typed(tau::bf, x, tau::get(x).get_ba_type());
+	};
+	tref says_nothing = tau::build_wff_and(
+		tau::build_wff_ctn_lt(tau::get(tau::ctnvar,
+			relative_time_variable<node>(clause)), tau::get_num(size_t{0})),
+		tau::build_bf_eq(read(tv),
+			read(tau::get(tau::fwd_shift, tv, tau::get_num(size_t{1})))));
+	const auto& op = tau::get(past)[0];
+	trefs ch = op.get_children();
+	tref& side = ch[tau::get(past).child_is(tau::wff_since) ? 1 : 0];
+	side = tau::build_wff_or(side, says_nothing);
+	return tau::get(tau::wff, tau::get(op.value, ch));
 }
 
 // shift_forward_references on one outermost formula. In a formula with a
@@ -4458,6 +4505,26 @@ static result<tref> shift_forward_references_of_wff(tref fm,
 			if (!is_io_initial<node>(v)) return true;
 		return false;
 	};
+	auto is_past = [](tref n) {
+		const auto& t = tau::get(n);
+		return t.child_is(tau::wff_since) || t.child_is(tau::wff_trigger);
+	};
+	// The since or trigger `st`, outside every statement, asked at step 0.
+	// It starts at its own lookback, which the delay moves only by a read at
+	// `t` or before, and such a read may simplify away later; the bound moves
+	// with the clause (delay_part).
+	auto past_at_start = [](tref st, const std::string& tvar) -> tref {
+		return tau::build_wff_always(tau::build_wff_or(
+			tau::build_wff_ctn_neq(tau::get(tau::ctnvar, tvar),
+				tau::get_num(size_t{0})), st));
+	};
+	// Whether a conjunct of `d` without a temporal operator reads a relative
+	// stream.
+	auto bare_reads = [&](tref d) {
+		for (tref e : get_cnf_wff_clauses<node>(d))
+			if (!is_temporal(e) && reads_relative_stream(e)) return true;
+		return false;
+	};
 	int_t always_ahead = 0;
 	// An always member that reads a relative stream: its read carries the
 	// anchor of a member that reads none (anchor_at_now puts its literal
@@ -4516,7 +4583,8 @@ static result<tref> shift_forward_references_of_wff(tref fm,
 	// `a U b` becomes `([t < k] || a') U ([t >= k] && b')`, `a W b` the same,
 	// and `a R b` `([t >= k] && a') R ([t < k] || b')`: true where the
 	// statement is at step k. A since or a trigger outside every statement
-	// becomes `always ([t != k] || a')` in an update.
+	// becomes `always ([t != k] || a')` (past_at_start), in a constant it
+	// keeps its start by a read (past_of_constant).
 	// One that reads at `t` or before gets it too: in a constant it would
 	// start there by its own lookback once delayed, but an update asks its
 	// statements from its first step on. One that reads no relative stream
@@ -4550,11 +4618,6 @@ static result<tref> shift_forward_references_of_wff(tref fm,
 			}
 			return tau::get(tau::wff, tau::get(t[0].value, ch));
 		};
-		auto is_past = [](tref n) {
-			const auto& t = tau::get(n);
-			return t.child_is(tau::wff_since)
-				|| t.child_is(tau::wff_trigger);
-		};
 		if (tau::get(c).find_top(is<node, tau::ref>)) {
 			refused = "a forward reference [t+k] in a constant of type "
 				"tau is not supported in a clause that calls a "
@@ -4567,7 +4630,7 @@ static result<tref> shift_forward_references_of_wff(tref fm,
 		for (tref d : get_dnf_wff_clauses<node>(c))
 			if (!tau::get(d).find_top(is_future_temporal_quantifier<node>)
 				&& !reads_now_or_before<node>(d)
-				&& reads_relative_stream(d)
+				&& bare_reads(d)
 				&& (tau_constant_shift || !has_past(d)))
 			{
 				refused = "a forward reference [t+k] in a constant of "
@@ -4579,12 +4642,12 @@ static result<tref> shift_forward_references_of_wff(tref fm,
 		for (tref st : tau::get(c).select_top([&](tref n) {
 			return is_statement(n) || is_past(n); }))
 		{
-			if (!needs(st)) continue;
-			if (is_statement(st)) starts[st] = guarded(st);
-			// a constant asks such a clause from its deepest lookback
-			else if (!tau_constant_shift)
-				starts[st] = tau::build_wff_always(tau::build_wff_or(
-					tau::build_wff_ctn_neq(v, zero), st));
+			if (is_statement(st)) {
+				if (needs(st)) starts[st] = guarded(st);
+			} else if (!tau_constant_shift)
+				starts[st] = past_at_start(st,
+					relative_time_variable<node>(c));
+			else starts[st] = past_of_constant<node>(st, c);
 		}
 		if (auto whole = starts.find(c); whole != starts.end())
 			return whole->second;
@@ -4635,29 +4698,28 @@ static result<tref> shift_forward_references_of_wff(tref fm,
 				c = anchor_at_now<node>(c, 0, false);
 		} else {
 			subtree_map<node, tref> anchored;
-			for (tref st : tau::get(c).select_top(is_statement))
-				if (!reads_now_or_before<node>(st))
+			for (tref st : tau::get(c).select_top([&](tref n) {
+				return is_statement(n) || is_past(n); }))
+			{
+				if (is_past(st)) anchored[st] = past_at_start(st,
+					relative_time_variable<node>(c));
+				else if (!reads_now_or_before<node>(st))
 					anchored[st] = anchor_at_now<node>(st,
 						body_of(st), true, c);
-			// so does a disjunct outside every statement, such as a
-			// since or a trigger beside one: it starts at its own
-			// lookback, which the delay must move with it. One under E
-			// or A is read on the path the quantifier picks, and an
-			// anchor outside the quantifier would leave its scope. The
-			// anchor of a since or a trigger is in its right operand:
-			// beside it, it would read t outside every temporal operator.
+			}
+			// so does what a disjunct reads outside every temporal
+			// operator: it starts at its own lookback, which the delay
+			// must move with it
 			for (tref d : get_dnf_wff_clauses<node>(c)) {
 				if (tau::get(d).find_top(
 						is_future_temporal_quantifier<node>)
 					|| reads_now_or_before<node>(d)) continue;
-				tref past = tau::get(d).find_top([](tref n) {
-					const auto& t = tau::get(n);
-					return t.child_is(tau::wff_since)
-						|| t.child_is(tau::wff_trigger);
-				});
-				anchored[d] = past ? rewriter::replace<node>(d, past,
-						anchor_at_now<node>(past, 1, true, d))
-					: anchor_at_now<node>(d, 0, false);
+				if (!has_past(d))
+					anchored[d] = anchor_at_now<node>(d, 0, false);
+				else for (tref e : get_cnf_wff_clauses<node>(d))
+					if (!is_temporal(e) && reads_relative_stream(e))
+						anchored[e] = anchor_at_now<node>(e, 0,
+							false);
 			}
 			if (auto whole = anchored.find(c); whole != anchored.end())
 				c = whole->second;
@@ -4994,12 +5056,7 @@ static zero_value zero_atom(tref w, int_t u, bool mark, bool positive,
 				tau::get(tau::bf_eq, b, tau::_1(type))), nullptr };
 		}
 		if (u + j < 0) return { zero_value::open_v, nullptr, v };
-		const size_t type = tau::get(v).get_ba_type();
-		tref name = get_var_name_node<node>(v);
-		// the read keeps its direction, resolved or not (delay_part)
-		m[v] = tau::trim(build_io_var_at<node>(
-			tau::get(io_var_node<node>(v)).value, name,
-			tau::get_integer(u + j), type));
+		m[v] = io_var_read_at<node>(v, tau::get_integer(u + j));
 	}
 	return { zero_value::formula_v,
 		m.empty() ? w : rewriter::replace<node>(w, m), nullptr };
