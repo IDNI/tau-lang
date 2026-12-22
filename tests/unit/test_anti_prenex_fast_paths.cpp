@@ -488,6 +488,55 @@ TEST_CASE("Q3: the list is as long as the skeleton has DNF clauses") {
 	CHECK(ap::squeeze_positives<node_t>(f.clause).size() == 8);
 }
 
+// --- PROJECT_POSITIVES --------------------------------------------------------------
+
+TEST_CASE("P1: a chain keeps the choices of its open variable alone") {
+	// Five conjuncts of two disjuncts: 2⁵ products. Every variable but the
+	// free `z` leaves with the last conjunct holding it.
+	fixture f = make("ex a ex b ex c ex d ex e ("
+		"(a z = 0 || a' = 0) && (a b = 0 || a' b' = 0) "
+		"&& (b c = 0 || b' c' = 0) && (c d = 0 || c' d' = 0) "
+		"&& (d e = 0 || d' e' z = 0)).");
+	REQUIRE(f.P.size() == 5);
+	CHECK(ap::squeeze_positives<node_t>(f.clause).size() == 32);
+	const std::vector<trefs> es =
+		ap::project_positives<node_t>(f.clause, f.P, f.c);
+	CHECK(es.size() <= 2);
+	for (const trefs& E : es) for (tref t : E)
+		CHECK(!ap::fv_meets<node_t>(t, f.P));
+}
+
+TEST_CASE("P2: a disjunct another one lies below is implied and goes") {
+	// `a = 0` holds wherever `a ∪ b = 0` does; over the pairs it leaves
+	// `a ∪ c` alone.
+	fixture f = make("ex a ex b ex c "
+		"((a = 0 || (a | b) = 0) && (c | (a b)) = 0).");
+	CHECK(ap::squeeze_positives<node_t>(f.clause).size() == 2);
+	CHECK(ap::project_positives<node_t>(f.clause, f.P, f.c).size() == 1);
+}
+
+TEST_CASE("P3: a union with no zero is dropped, and none left is F") {
+	// `a = 0 ∧ a = 1` in every pair.
+	fixture f = make("ex a ex b ((a = 0 || (a | b) = 0) "
+		"&& (a' = 0 || (a' | b) = 0)).");
+	CHECK(ap::project_positives<node_t>(f.clause, f.P, f.c).empty());
+}
+
+#ifdef TAU_PACK_HAS_BA_BV
+TEST_CASE("P4: the projected disjuncts are the block") {
+	fixture f = make("ex x ex y ex w ("
+		"(x:bv[2] & a:bv[2] = { 0 }:bv[2] || x:bv[2]' & y:bv[2] = { 0 }:bv[2]) "
+		"&& (y:bv[2] ^ b:bv[2] = { 0 }:bv[2] "
+			"|| y:bv[2] | w:bv[2] = { 3 }:bv[2]) "
+		"&& (w:bv[2] & a:bv[2] = { 0 }:bv[2] "
+			"|| w:bv[2]' | x:bv[2] = { 3 }:bv[2])).");
+	auto got = ap::try_fast_paths<node_t>(f.clause, f.P, f.c);
+	REQUIRE(got.has_value());
+	CHECK(bv_equivalent(*got, f.quantified));
+	check_resolved(*got, f);
+}
+#endif // TAU_PACK_HAS_BA_BV
+
 #ifdef TAU_PACK_HAS_BA_BV
 /// `(x ∪ a = 0 ∨ x ∪ b = 0) ∧ y ∪ c = 0`, `x` over bv[2] and `y` over
 /// bv[4]: `∃x∃y` of it is `(a = 0 ∨ b = 0) ∧ c = 0`.

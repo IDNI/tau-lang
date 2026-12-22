@@ -2463,10 +2463,33 @@ TRY_FAST_PATHS(φ, X, ctx) → formula | ⊥:
         // TERMS of one value type, any BA. c.free = 0 is required: the
         // term-level squeeze cannot carry a formula-level X-free part
         // through the cross product.
-        S ← SQUEEZE_POSITIVES(φ)          // [E₁..E_k] ≜ E₁ ∨ … ∨ E_k, each Eⱼ
-                                          //   one t = 0 per value type
+        S ← PROJECT_POSITIVES(φ, X, ctx)  // [E₁..E_k] with ∃X.φ ≡ ⋁ ∃X.Eⱼ,
+                                          //   each Eⱼ one t = 0 per value type
         return SIMPLIFIED_OR_JOIN(ELIMINATE_BLOCK(E, X, ctx) : E ∈ S)
     return ⊥
+
+PROJECT_POSITIVES(φ, X, ctx) → [E₁..E_k]:
+    // SQUEEZE_POSITIVES without the cross product: the conjuncts one after
+    // another, in EXPAND's order, into a LIVE SET of partial unions. Over a
+    // Boolean algebra
+    //     ∀ₓ(h ∪ g) = ∀ₓh ∪ g                    for x ∉ FV(g)
+    // so a variable is quantified as soon as no conjunct to come holds it,
+    // and what is left tells fewer choices apart. h ≤ g makes g = 0 imply
+    // h = 0, through every later union and ∀ₓ, both monotone: g's disjunct
+    // is implied and goes. A chain of m conjuncts of k disjuncts keeps the
+    // few choices its one open variable tells apart, not kᵐ.
+    if φ is no conjunction: return SQUEEZE_POSITIVES(φ)
+    L ← { 0 }                                            // one union per type
+    for C in the conjuncts of φ, by the prio of the innermost variable:
+        L ← { h ∪ E : h ∈ L, E ∈ SQUEEZE_POSITIVES(C) }, equal ones once
+        if types(X) is a Boolean algebra's and not ctx.keep_functional:
+            for x ∈ X held by C and by no later conjunct:
+                h ← ∀ₓh for h ∈ L                        // COF's p; an unusable
+                                                         //   record leaves x
+        drop h when its node test says nonzero           // h = 0 is F
+        if types(X) is a Boolean algebra's and |L| ≤ ctx.subsume_max:
+            drop g when some other h ∈ L has h ≤ g
+    return L
 
 DISTRIBUTE_TO_ATOMS(φ, X, ctx, P):
     // Rebuild φ's ∧/∨ skeleton, replacing each X-touching LITERAL l — atom plus
