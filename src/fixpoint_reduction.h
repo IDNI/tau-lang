@@ -43,6 +43,8 @@
 #include <utility>
 #include <vector>
 
+#include "backends/bdds/data_bdd.h"
+
 namespace idni::tau_lang {
 
 /// The parity game of a reduced formula: max parity, odd for the system.
@@ -114,7 +116,8 @@ public:
 	int weak_until(int x, int y) { return weak_(x, y); }
 	int release(int x, int y) { return weak_(y, conj(x, y)); }
 	int since(int x, int y) {
-		return is_past(x) && is_past(y) ? since_(x, y) : since_ahead(x, y);
+		return is_past(x) && is_past(y) ? since_(x, y)
+			: stays(y) ? y : since_ahead(x, y);
 	}
 	int trigger(int x, int y) { return neg(since(neg(x), neg(y))); }
 
@@ -1000,14 +1003,54 @@ private:
 			all({ negated(v), value(with_fixed(x, c, false_)) }) });
 	}
 
+	// Guards are past formulas that grow as products of sums. Each is read
+	// off its decision diagram over the letters and flags in it, so that equal
+	// ones are one formula and one test tells whether a guard implies another.
+	data_bdd guards_{ data_bdd::max_ids };
+	std::vector<int> guard_atoms_; // of the variables
+	std::map<int, data_bdd::id> diagrams_;
+	std::map<data_bdd::id, int> guard_of_;
+	data_bdd::id diagram(int x) {
+		if (x == true_ || x == false_)
+			return x == true_ ? data_bdd::T : data_bdd::F;
+		if (auto it = diagrams_.find(x); it != diagrams_.end())
+			return it->second;
+		l_.tick();
+		const formula f = f_[x];
+		data_bdd::id d;
+		if (f.k == op::neg) d = guards_.neg(diagram(f.a));
+		else if (f.k == op::conj || f.k == op::disj) {
+			const auto a = diagram(f.a), b = diagram(f.b);
+			d = f.k == op::conj ? guards_.conj(a, b) : guards_.disj(a, b);
+		} else {
+			d = guards_.var(static_cast<uint32_t>(guard_atoms_.size()));
+			guard_atoms_.push_back(x);
+		}
+		return diagrams_[x] = d;
+	}
+	int guard(data_bdd::id d) {
+		if (d <= data_bdd::T) return d == data_bdd::T ? true_ : false_;
+		if (auto it = guard_of_.find(d); it != guard_of_.end())
+			return it->second;
+		l_.tick();
+		const data_bdd::nd n = guards_.nodes[d];
+		const int x = guard_atoms_[n.var], hi = guard(n.hi), lo = guard(n.lo);
+		const int g = guards_.conj(n.lo, n.hi) == n.lo
+			? disj(lo, conj(x, hi)) : guards_.conj(n.lo, n.hi) == n.hi
+			? disj(hi, conj(neg(x), lo))
+			: disj(conj(x, hi), conj(neg(x), lo));
+		return diagrams_.emplace(g, d), guard_of_[d] = g;
+	}
+
 	// a conjunction of disjunctions asked from the next step on, each where
 	// a past formula holds at this one
 	using guarded = std::map<std::set<int>, int>;
 	std::map<int, guarded> after_step_;
-	void add(guarded& to, const std::set<int>& d, int guard) {
-		if (guard == false_) return;
-		auto [it, fresh] = to.try_emplace(d, guard);
-		if (!fresh) it->second = disj(it->second, guard);
+	void add(guarded& to, const std::set<int>& d, int where) {
+		if (where == false_) return;
+		auto [it, fresh] = to.try_emplace(d, where);
+		if (!fresh) it->second = guard(guards_.disj(diagram(it->second),
+			diagram(where)));
 	}
 	// disjunctions as sets of bits, one for each disjunct in them
 	using bits = std::vector<uint64_t>;
@@ -1043,13 +1086,16 @@ private:
 				if (i != k && (f_[x].k == op::until || f_[z].k == op::weak)
 					&& implies(x, z)) set(spares[i], k);
 			}
-		std::vector<std::pair<bits, int>> bs;
-		for (const auto& [e, h] : b) bs.emplace_back(n.of(e), h);
-		std::map<bits, std::set<int>> guards; // joined once below
+		std::vector<std::pair<bits, data_bdd::id>> bs;
+		for (const auto& [e, h] : b) bs.emplace_back(n.of(e), diagram(h));
+		std::map<bits, data_bdd::id> guards;
 		for (const auto& [d, g] : a) {
 			const bits in = n.of(d);
+			const data_bdd::id at = diagram(g);
 			for (const auto& [e, h] : bs) {
 				l_.tick();
+				const data_bdd::id where = guards_.conj(at, h);
+				if (where == data_bdd::F) continue;
 				bits both = in;
 				for (size_t w = 0; w < both.size(); ++w) both[w] |= e[w];
 				for (size_t i = n.each.size(); i-- > 0;)
@@ -1059,15 +1105,16 @@ private:
 								both[i / 64] &= ~bit(i);
 								break;
 							}
-				operands(op::disj, conj(g, h), guards[both]);
+				data_bdd::id& all = guards[both];
+				all = guards_.disj(all, where);
 			}
 		}
 		guarded out;
-		for (const auto& [both, gs] : guards) {
+		for (const auto& [both, g] : guards) {
 			std::set<int> d;
 			for (size_t i = 0; i < n.each.size(); ++i)
 				if (both[i / 64] & bit(i)) d.insert(n.each[i]);
-			add(out, d, join(op::disj, gs));
+			add(out, d, guard(g));
 		}
 		return absorbed(out);
 	}
@@ -1085,12 +1132,13 @@ private:
 				if (implies(n.each[k], n.each[i])) set(below[i], k);
 		struct entry {
 			const std::set<int>* d;
-			int guard;
+			data_bdd::id guard;
 			bits in, below; // its disjuncts, and what implies one of them
 		};
 		std::vector<entry> kept;
 		for (const auto& [d, g] : x) {
-			entry& e = kept.emplace_back(entry{ &d, g, n.of(d), n.none() });
+			entry& e = kept.emplace_back(entry{ &d, diagram(g),
+				n.of(d), n.none() });
 			for (int y : d) for (size_t w = 0; w < e.below.size(); ++w)
 				e.below[w] |= below[n.at(y)][w];
 		}
@@ -1101,13 +1149,14 @@ private:
 				if (&o == &e) return false;
 				for (size_t w = 0; w < o.in.size(); ++w)
 					if (o.in[w] & ~e.below[w]) return false;
-				return implies(e.guard, o.guard);
+				return guards_.conj(e.guard, o.guard) == e.guard;
 			};
 			if (std::any_of(kept.begin(), kept.end(), spares))
 				kept.erase(kept.begin() + (std::ptrdiff_t) i);
 		}
 		guarded out;
-		for (const entry& e : kept) out.emplace_hint(out.end(), *e.d, e.guard);
+		for (const entry& e : kept)
+			out.emplace_hint(out.end(), *e.d, guard(e.guard));
 		return out;
 	}
 	// what x asked at this step asks from the next one on
@@ -1147,6 +1196,20 @@ private:
 		for (const auto& [d, g] : b) add(a, d, g);
 		return absorbed(a);
 	}
+	// whether x holds at every later step once it holds
+	bool stays(int x) const {
+		const formula f = f_[x];
+		switch (f.k) {
+		case op::letter: return x == true_ || x == false_;
+		case op::fixed: return true;
+		case op::neg: return f_[f.a].k == op::fixed;
+		case op::conj:
+		case op::disj: return stays(f.a) && stays(f.b);
+		case op::until: return f.a == true_ && stays(f.b);
+		case op::weak: return f.b == false_ || (stays(f.a) && stays(f.b));
+		default: return false;
+		}
+	}
 	// `p since q` where these read the future: q, or p and the same one step
 	// before. What that step asked is a conjunction of disjunctions from
 	// this one on, each asked where its flag says so.
@@ -1168,7 +1231,7 @@ private:
 			// nothing holds before the first step
 			guarded before{ { {}, neg(prev(true_)) } };
 			for (const auto& [n, gs] : guards)
-				add(before, n, prev(any_of_all(gs)));
+				add(before, n, prev(guard(diagram(any_of_all(gs)))));
 			asked = either(at_step(q), both(at_step(p), before));
 			for (const auto& [d, g] : asked)
 				if (!flags.contains(d)) flags[d] = make_flag();

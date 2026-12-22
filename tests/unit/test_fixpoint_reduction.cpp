@@ -676,6 +676,12 @@ TEST_SUITE("the winner of the game") {
 		CHECK(wins("(-> (G (F i)) (F (G (U (! p) (& i p)))))"));
 		CHECK(!wins("(F (G (& (| (! i) (F (& i p))) (| (! p) (F (! i))))))"));
 	}
+	TEST_CASE("past operators over future ones that ask much of them") {
+		CHECK(wins("(W (H (S (R i (! q)) (G p)))"
+			" (R (R (G (! q)) (O (! q))) (H (F (! p)))))"));
+		CHECK(wins("(R (S i (F q)) (-> (F p) (H (W q (G i)))))"));
+		CHECK(!wins("(U (T (W q i) (! (T (F p) p))) (R i (! i)))"));
+	}
 	TEST_CASE("reads of other steps") {
 		CHECK(wins("(G (| (& p i@1) (& (! p) (! i@1))))"));
 		CHECK(wins("(G (| (& p i[0]) (& (! p) (! i[0]))))"));
@@ -697,6 +703,11 @@ TEST_SUITE("the size of the game") {
 		CHECK(vertices("(& (G (| p q)) (G (| (O i) (H (! i)))))") == 4);
 	}
 	// each literal is a game of its own before they are played together
+	TEST_CASE("a since over what stays true needs no flag") {
+		CHECK(game("(G (S i (G p)))").r.flags() == 0);
+		CHECK(game("(G (S i (F (G p))))").r.flags()
+			== game("(F (G p))").r.flags());
+	}
 	TEST_CASE("many literals with their own flags") {
 		CHECK(vertices("(U (W (& (U (& i q) (| i (! q))) (G (| (! i) p)))"
 			" (R (| q (| p (! q))) (R (! i) (| i (! p)))))"
