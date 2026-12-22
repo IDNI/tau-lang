@@ -417,6 +417,29 @@ Full [command-line reference](#command-line-interface).  The interpreter is
 the right choice when you want to iterate on a spec, inspect intermediate
 results, or run short jobs from the shell.
 
+A spec file may hold several statements, each ended by a `.`:
+
+```
+# spec.tau
+flip(x) := x'.
+always o1[t]:sbf = flip(i1[t]).
+always (i2[t]:bv[8] > { 100 }:bv[8] ? o2[t]:sbf = 1 : o2[t]:sbf = 0).
+```
+
+They are read as one specification, their conjunction: `A. B.` is `A && B`, with
+the same verdicts and the same runs. Definitions and stream declarations may stand
+before, between and after them. Each statement says for itself when it holds: no
+`always` is added, and one that reads a time `t` outside every temporal operator
+is refused and named, whatever the others say. A term beside a formula is an
+error, and all statements are read under one [overflow mode](#typed-widths-overflow-off),
+so an `overflow` directive stands before the first of them. The same holds for
+a specification given to the API, for an update, for a rule on an input stream
+(`i0[0] : tau := always o5[t] = 1. always o6[t] = 0.`) and inside a constant,
+`{ always o1[t] = 0. always o2[t] = 1. }:tau`; there a `.` between two statements
+is followed by a space or a new line. **On a line of the REPL a `.` ends the
+command**, so there `run A. B.` runs `A`, and then reads `B` as a command of its
+own: write `run A && B`.
+
 ## Generate and compile a spec (`tau gen`, `tau codegen`, `tau compile`)
 
 A spec becomes a standalone program in two steps. `tau gen` (also spelled `tau
@@ -1867,6 +1890,30 @@ TAU_TIME_LIMIT=60 tau spec.tau
 
 and in the REPL `set time-limit 60`, `set memory-limit 4096`.
 
+A program that uses tau as a library can give each call limits of its own, and
+can cancel a call from another thread. In C++, `with_limits(l, [&] { return
+api<node>::sat(spec); })` makes one call under the `call_limits` `l`: a time in
+milliseconds and a memory in MB, each in place of the option, 0 for none, and a
+`cancel_token`. In Python every call that works takes `limits=`:
+
+```python
+stop = tau.CancelToken()
+r = tau.realizable(spec, limits=tau.Limits(time=2.5, memory=512, cancel=stop))
+# meanwhile, on another thread:
+stop.cancel()
+```
+
+A cancelled call ends as one stopped by a limit does, with the error `the call was
+cancelled` and no value, and the next call works as before. The token is seen
+wherever a limit is checked, a wait for a Spot tool among them, usually within
+a tenth of a second. A question that the bitvector solver has worked on for a
+tenth of a second goes on in a child process, which the cancellation ends; one
+that solves for the values of a step is asked again in turns of doubling length,
+so there a cancellation can wait as long as the question has taken so far, and so
+it can on Windows, which has no such child. No answer depends on whether a call can
+be cancelled. A step that is cancelled or stopped by a limit midway ends its run, as
+above.
+
 `ltl-timeout` (and `-T`), `ltl-closed-regions-timeout`,
 `ltl-data-game-max-nodes`, `ltl-data-game-max-memo`,
 `ltl-data-game-max-combinations` and `ltl-qe-max-vars` are not options:
@@ -3243,6 +3290,12 @@ o1[1] := { 1 }
 i1[2] : bv[8] := 255
 o1[2] := 255
 ```
+
+An input takes every form a formula takes, `{ 300 }`, `{ #x12c }`, each with
+or without its type, `{ 300 }:bv[24]`, and the bare `300`, `#x12c` and `#b101`
+besides. A formula takes a number in braces only: a bare `300` there is a syntax
+error that names the braced form. A type needs the braces in both, so
+`300:bv[24]` is refused. A value too wide for its stream is refused, never cut.
 
 A bare `1` in the formula is still all ones: `G((i1[t]:bv[8] = 1) ?
 (o1[t]:bv[8] = {1}:bv[8]) : (o1[t]:bv[8] = {0}:bv[8]))` writes `{ 1 }` for the
@@ -5609,6 +5662,39 @@ The REPL informs the user whenever an update was done successfully by printing t
 If Tau finds a way to perform the update but cannot open an input or output file it needs,
 the run stops and reports the file error. It does not continue under the old specification.
 
+What became of an update has four answers. A program that uses Tau as a library reads them from
+`last_update` after a step, `update` or `can_extend` (see
+[The C++ API and language bindings](#the-c-api-and-language-bindings)):
+
+| answer | meaning |
+|---|---|
+| `none` | no update was given |
+| `applied` | the running specification changed; its revision number is one higher |
+| `unchanged` | the running specification already implied the update; the revision number stays |
+| `refused` | the update is not in force, and nothing changed; the reason says why |
+
+An update given twice is `applied` the first time and `unchanged` the second. `unchanged` is
+answered only where it was proved: updates with bitvector arithmetic are compared as they are written, so
+one that adds nothing can still be `applied`. The reasons of a refusal are:
+
+| reason | the update | example |
+|---|---|---|
+| `unsat` | holds in no trace | `always (o2[t] = 0 && o2[t] = 1)` |
+| `restricts-inputs` | has a statement about inputs alone, which no program chooses | `always i7[t]:sbf = 0` |
+| `unrealizable` | holds in some trace, but no choice of the outputs keeps it for every input | `always o5[t-1]:sbf = i7[t]:sbf` |
+| `type` | gives a stream or a constant of the run another type | `always o1[t]:sbf = 1`, where `o1` is of type `tau` |
+| `open-time` | reads a time `t` outside every temporal operator | `o1[t] = 1` |
+| `free-variable` | has a free variable | `always o1[t] = x` |
+| `history` | reads a step the run does not have | `o1[-9] = 1` at step 3 |
+| `constant` | has a `{ }` block that reads a constant the update itself brings | |
+| `not-taken` | could be kept, but the specification gave `u` the value 0 | a rule on `i0` at a step with `i1[t] = 0`, in a run of `always (i1[t]:sbf = 0 ? u[t] = 0 : u[t] = i0[t])` |
+| `parse` | is no formula | `always o1[t] = (` |
+| `failed` | was not decided; the report has the error | |
+
+A rule on an input stream that `u` reads is an update given at that step, also when `u` is then 0. The
+type of a rule on an input is checked when the step reads it: a conflict is an error of that step, which is
+not taken, and the run goes on with the next value.
+
 The streams of an update are the streams of the run: one namespace, one type per stream. A stream an
 update names without a type takes the type the session gives it (the run's type), and one the session
 has no type for is of type `tau`. A stream of the running specification keeps its type, so an update that
@@ -7455,9 +7541,21 @@ return a `result<T>` that carries the value or a report. `get_interpreter` appli
 a definition registered with `get_definition` to a call of it, as the REPL's
 `run` applies a session definition. An interpreter keeps the definitions
 registered when it was built: one registered later changes neither its steps
-nor a revision given to `update` or `can_extend`. `reset_definitions` drops
-the definitions, the stream declarations and the stream types, which a host
-calls between two specifications that type one stream differently.
+nor a revision given to `update` or `can_extend`. The types a built
+specification gives its streams hold for every later one: another type for the
+same stream is an error, until `reset_definitions` drops the definitions, the
+stream declarations and the stream types. A question on text (`sat`, `unsat`,
+`valid`, `realizable`, `unrealizable`, `unsat_core`, `solve`, `can_extend`) and
+a `get_interpreter` that fails leave no type behind, so nothing needs a reset
+after them.
+`last_update` tells what became of the update the last `step`, `update` or
+`can_extend` was given: `none`, `applied`, `unchanged` or `refused`, the reason
+of a refusal, and the revision before and after it (the tables are in
+[Pointwise revision](#pointwise-revision)). `update` and `can_extend` take their
+text with or without the `.` that ends a specification. `take_step` is `step`
+with the inputs by stream name: it returns the outputs, each with the name of its
+type, and the result of the update, or the inputs the step still needs, and then
+no step was taken.
 `unsat_core` returns a
 subset-minimal set of the parts the start at step 0 writes for a
 specification (its top-level conjuncts when it reads no step before 0) that is already
@@ -7514,7 +7612,26 @@ by name raise `RuntimeError`. `get_interpreter` and `step` return a
 `tau.result`: `unwrap()` gives its value or raises with its report. An
 interpreter also takes revisions (`update`, `can_extend`) and tells its
 state (`current_spec`, `spec_revision`, `time_point`,
-`admissible_outputs`). The decision procedures `sat`, `unsat`,
+`admissible_outputs`), and `last_update` tells what became of the last update.
+`interpreter.step(inputs)` takes one step with the inputs by stream name. Its
+value has the `outputs` by name, the inputs that are `missing`, when no step was
+taken, and the `update` of the step:
+
+```python
+i = tau.get_interpreter("always (u[t] = i0[t] && o1[t]:bv[8] = i1[t]:bv[8]).").unwrap()
+r = i.step({"i0": "always o2[t]:bv[8] = { 7 }:bv[8].", "i1": 1}).unwrap()
+int(r.outputs["o1"])        # 1
+str(r.outputs["o1"])        # '{ 1 }', which reads back as the same value
+r.outputs["o1"].type        # 'bv[8]'
+r.update.status             # 'applied'; 'none', 'unchanged' or 'refused' otherwise
+r.update.reason             # None; 'unsat', 'type', ... of a refused update
+r.update.revision           # (0, 1): the revision before and after
+i.step({"i0": "F."}).unwrap().missing   # ['i1']
+```
+
+An `int` given to a bitvector stream is the number it is, `1` among them. `True` and
+`False` are the top and the bottom of a type without numbers (and of `bv[1]`); a
+number given to such a type is a `TypeError`. The decision procedures `sat`, `unsat`,
 `valid`, `realizable` (alias `is_realizable`) and `unrealizable` take a full
 specification and return a `tau.result` whose value is the verdict, or `None`
 when the spec does not parse or gets no verdict. `unsat_core(spec,
@@ -7523,7 +7640,9 @@ list of the parts the start at step 0 writes (the top-level conjuncts
 when nothing reads before step 0)
 (`always (A && B)` counts as `always A` and `always B`) that is already
 unrealizable, or unsatisfiable with `realizability=False`; the list is empty
-for a spec with no conflict. `reset_definitions()` drops the definitions,
+for a spec with no conflict. A decision, and a build that fails, leave the
+stream types of the process as they were; a spec that is built types its
+streams for the ones after it. `reset_definitions()` drops the definitions,
 the stream declarations and the stream types. `reset()` returns
 the engine to a fresh state, as the REPL `reset` command does. An interpreter
 built before the call is released: `interpreter.released` reads `True`, and a
@@ -7558,11 +7677,30 @@ option by name: `tau.option_names()` lists the names, and
 return a `tau.result` that carries the text the option reads.
 `tau.set_severity("error")`, `tau.set_charvar`, `tau.set_indenting`,
 `tau.set_highlighting`, `tau.set_print_types` and `tau.set_colors` are the
-output switches of the CLI; `set_severity` is how a host silences the lines the
-engine itself prints. Each switch, an engine switch such as
+output switches of the CLI. Each switch, an engine switch such as
 `tau.set_preprocessing` included, has a getter of the same name
 (`tau.get_charvar()`, `tau.get_preprocessing()`, `tau.get_severity()`, which
 gives the word).
+**The module writes nothing to the standard output and error of the process.**
+What the engine has to say is in the report of the call: `report.warnings`,
+and `report.infos` for the lines `tau` prints as it works, down to the level of
+`set_severity`. The outputs of a step are its result; an interpreter prints them
+only when it was built with the console on, or on a stream given for it in
+`output_remaps`. `tau.set_message_handler(f)` gives the messages to
+`f(severity, text)` in place of the reports, once the call that gave them has
+ended. An input stream with no value given and no stream in `input_remaps` is not
+asked for on the console: the step is not taken, and `report.awaiting_input` is
+`True`. `tau.set_console(True)` gives the console back to the engine: messages
+are printed, and so are the outputs of the interpreters built from then on. In C++
+the console is on from the start, as `tau` uses it, and `api<node>::set_console` and
+`set_message_handler` turn it off.
+
+A call releases Python's lock while the engine works, so the other threads of the
+program go on, and one of them can cancel the call (see
+[Time and memory limits](#time-and-memory-limits)). The engine works on one call at a
+time: calls of several threads take turns. Ctrl-C ends a call of the main thread
+with `KeyboardInterrupt`, except while the bitvector solver works on one question.
+
 The library prints plain text: `tau.set_highlighting(True)` adds ANSI colors
 only after `tau.set_colors(True)`, and only when that call comes before the
 first formula the process prints, which fixes the colors of highlighting.

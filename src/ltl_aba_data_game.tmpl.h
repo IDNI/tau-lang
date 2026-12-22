@@ -3061,6 +3061,22 @@ struct data_game_strategy {
 		return before[s][k - 1]->get();
 	}
 
+	// Where the play is: all that a step changes. The rest of a strategy is
+	// the solved game, which stays as it is.
+	struct place {
+		size_t at = 0;
+		bool ready = false;
+		size_t state = 0;
+		std::vector<std::vector<htref>> before;
+	};
+	place where() const { return { at, ready, state_, before }; }
+	void go_to(place p) {
+		at = p.at;
+		ready = p.ready;
+		state_ = p.state;
+		before = std::move(p.before);
+	}
+
 	// The state of the Mealy view, when the strategy plays one.
 	std::optional<size_t> state() const {
 		if (!view) return std::nullopt;

@@ -27,8 +27,9 @@
  *
  * Within a command the child also gets what is left of the command's time
  * limit, and the pages it does not share with tau count in the command's
- * memory limit (global_limits.h): when the command reaches either, the
- * child is killed and reaped, and the call throws `limit_reached`.
+ * memory limit (global_limits.h): when the command reaches either, or its
+ * caller cancels it, the child is killed and reaped, and the call throws
+ * `limit_reached`.
  */
 
 #ifndef __IDNI__TAU__BOUNDED_CALL_H__
@@ -198,15 +199,22 @@ inline bounded_outcome run_bounded(const std::function<uint8_t()>& work,
 			if (deadline < own) stopped = limit_kind::time;
 			break;
 		}
-		// under a memory limit the child is measured every 50 ms
-		const auto wait = command.memory ? std::min<decltype(left)>(left, 50)
-			: left;
+		// under a memory limit the child is measured every 50 ms, and a
+		// call that can be cancelled looks at its token as often
+		const auto wait = command.memory || command.cancel
+			|| command.interrupted
+				? std::min<decltype(left)>(left, 50) : left;
 		pollfd p{ fd[0], POLLIN, 0 };
 		const int n = ::poll(&p, 1, wait > INT32_MAX ? INT32_MAX : (int)wait);
 		if (n < 0 && errno == EINTR) continue;
 		// no answer yet: the head of the loop tells whose deadline passed,
 		// the call's or the command's
 		if (n == 0) {
+			if (command.cancelled()
+				|| (command.interrupted && command.interrupted())) {
+				stopped = limit_kind::cancelled;
+				break;
+			}
 			// a measure that fails for want of memory reaches the memory
 			// limit; nothing may leave the loop with the child running
 			if (command.memory) {

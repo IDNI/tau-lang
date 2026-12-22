@@ -9,6 +9,7 @@
 #include <limits>
 
 #include "api.h"
+#include "parse_error_hint.h"
 #include "backends/bdds/bdd_handle.h"
 #include "engine_streams.h"
 #include "ltl_self_check.h"
@@ -715,6 +716,52 @@ void api<node>::set_colors(bool colors) {
 	idni::TC.set(colors);
 }
 
+namespace api_detail {
+
+/// Whether the engine may use the standard streams (api::set_console).
+inline bool& console_on() {
+	static bool on = true;
+	return on;
+}
+
+/// The handler of the messages while it may not.
+inline logging::message_handler& off_console_handler() {
+	static auto* handler = new logging::message_handler;
+	return *handler;
+}
+
+} // namespace api_detail
+
+template <NodeType node>
+void api<node>::set_console(bool on) {
+	auto& ctx = *definitions<node>::instance().get_io_context();
+	api_detail::console_on() = on;
+	if (on) {
+		ctx.console_input_factory = {};
+		ctx.console_output_factory = {};
+		logging::set_handler({});
+		return;
+	}
+	// a step that needs a value of such an input stops as one that awaits
+	// it, as in the REPL
+	ctx.console_input_factory = [](const std::string&) {
+		return std::make_shared<repl_pending_input_stream>(); };
+	ctx.console_output_factory = [](const std::string&) {
+		return std::make_shared<silent_output_stream>(); };
+	set_message_handler(api_detail::off_console_handler());
+}
+
+template <NodeType node>
+bool api<node>::get_console() { return api_detail::console_on(); }
+
+template <NodeType node>
+void api<node>::set_message_handler(logging::message_handler handler) {
+	api_detail::off_console_handler() = handler;
+	if (api_detail::console_on()) return;
+	if (handler) logging::set_handler(std::move(handler));
+	else logging::set_handler([](severity_level, const std::string&) {});
+}
+
 template <NodeType node>
 void api<node>::set_severity(boost::log::trivial::severity_level level) {
 	logging::set_filter(level);
@@ -907,21 +954,34 @@ result<tref> api<node>::get_term(const std::string& input, bool simplified) {
 // conjunct beside a future temporal operator. Without @p start_at_zero, as
 // for a revision an update applies, the checked formula does not start
 // every statement at step 0 (get_options::start_at_zero). With
-// @p asks_functions, @p input is an argument of solve.
+// @p asks_functions, @p input is an argument of solve. With
+// @p as_specification the text may have several statements, read as their
+// conjunction, and definitions of its own.
 template <NodeType node>
 result<tref> read_formula_input(const std::string& input, bool simplified,
 	bool keep_free_time, bool check_time = false, bool start_at_zero = true,
-	bool asks_functions = false)
+	bool asks_functions = false, bool as_specification = false)
 {
 	using tau = tree<node>;
 	return with_budget<node>([&] {
 		result<tref> r;
-		auto opts = get_options<node>(tau::wff, simplified);
+		auto opts = get_options<node>(as_specification
+			? tau::spec : tau::wff, simplified);
 		opts.keep_free_time = keep_free_time;
 		if (check_time) opts.check_spec_time = check_spec_time<node>;
 		opts.start_at_zero = start_at_zero;
 		opts.asks_functions = asks_functions;
 		TAU_TRY(tref fm, tau::get(input, opts));
+		// the main formula, with the definitions of the text applied
+		if (as_specification && fm) {
+			TAU_TRY(auto read, tau_lang::get_nso_rr<node>(
+				*definitions<node>::instance().get_io_context(), fm));
+			TAU_TRY(fm, nso_rr_apply<node>(read));
+			if (fm && !tau::get(fm).is(tau::wff))
+				return r.with_assert_check_error(code::parse_error,
+					"the text is a term, not a formula",
+					{{label::value, truncate_for_message(input)}});
+		}
 		if (!fm) {
 			return r.with_assert_check_error(code::parse_error, "Failed to parse formula");
 		}
@@ -1013,6 +1073,14 @@ result<tref> api<node>::get_spec_as_written(const std::string& src) {
 template <NodeType node>
 result<bool> check_spec_time(tref spec);
 
+// Adds what classify_parse_error can say of @p text, which did not parse, to
+// the errors of @p r: that a number in a formula is written in braces, say.
+template <NodeType node, typename T>
+void add_parse_hint(result<T>& r, const std::string& text) {
+	if (auto hint = classify_parse_error<node>(text); !hint.empty())
+		r.error(code::parse_error, "Hint: " + hint);
+}
+
 template <NodeType node>
 result<tref> api<node>::get_spec(const std::string& src, bool as_written,
 	bool check_time)
@@ -1026,6 +1094,7 @@ result<tref> api<node>::get_spec(const std::string& src, bool as_written,
 			for (const auto& error : spec.errors())
 				r.error(code::parse_error, error);
 			if (!r.has_error()) r.error(code::parse_error, messages::failed_to_parse_spec);
+			add_parse_hint<node>(r, src);
 			DBG(assert(r.is_well_formed());)
 			return r;
 		}

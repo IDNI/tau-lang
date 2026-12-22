@@ -175,12 +175,24 @@ TEST_SUITE("specification multiline parsing") {
 		CHECK( fm == nullptr );
 	}
 
-	TEST_CASE("simple case: multiple mains") {
+	// The statements of a specification are read as their conjunction.
+	TEST_CASE("several statements") {
 		tref fm = get_spec_multiline<node_t>({
 			"o1[t] = i1[t].",
 			"o2[t] = i2[t]."
 		});
-		CHECK( fm == nullptr );
+		tref whole = get_spec_multiline<node_t>({
+			"o1[t] = i1[t] && o2[t] = i2[t]."
+		});
+		REQUIRE( fm != nullptr );
+		REQUIRE( whole != nullptr );
+		CHECK( tau::get(fm) == tau::get(whole) );
+	}
+
+	TEST_CASE("several statements: a term is none") {
+		CHECK( get_spec_multiline<node_t>({ "o1[t] = 0.", "x." })
+			== nullptr );
+		CHECK( get_spec_multiline<node_t>({ "x.", "y." }) == nullptr );
 	}
 
 	TEST_CASE("simple case: o[t]\\n=\\ni[t].") {
@@ -318,7 +330,7 @@ TEST_SUITE("TauSpecAdd") {
 
 TEST_SUITE("TauSpecAddAndEof") {
 	// GR-R3: add() used to swallow a second main and still return true.
-	TEST_CASE("[GR-R3] add() refuses a second main loudly") {
+	TEST_CASE("[GR-R3] add() keeps a second main") {
 		tau_spec<node_t> helper1, helper2;
 		helper1.parse("xy = 0.");
 		helper2.parse("xy = 1.");
@@ -331,9 +343,12 @@ TEST_SUITE("TauSpecAddAndEof") {
 		tau_spec<node_t> spec;
 		CHECK( spec.add(m1) );
 		CHECK( spec.errors().empty() );
-		CHECK( !spec.add(m2) );
-		REQUIRE( !spec.errors().empty() );
-		CHECK( spec.errors().back().find("Multiple main") != std::string::npos );
+		CHECK( spec.add(m2) );
+		CHECK( spec.errors().empty() );
+		// both are there, as one conjunction
+		tref main = spec.main();
+		REQUIRE( main != nullptr );
+		CHECK( tau::get(main).child_is(tau::wff_and) );
 	}
 
 	// GR-R4: a premature get() while a continuation is pending used to

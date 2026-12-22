@@ -11,11 +11,16 @@
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/pair.h>
 #include <nanobind/stl/shared_ptr.h>
+#include <nanobind/stl/tuple.h>
 
 #include <nanobind/stl/bind_vector.h>
 #include <nanobind/stl/bind_map.h>
 
+#include <chrono>
+#include <cmath>
 #include <deque>
+#include <functional>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <sstream>
@@ -34,6 +39,9 @@ using namespace nb::literals;
 using node_t = idni::tau_lang::tau_pack::node_t;
 
 using interpreter_t = idni::tau_lang::interpreter<node_t>;
+using cancel_token = idni::tau_lang::cancel_token;
+using call_limits = idni::tau_lang::call_limits;
+using update_result = idni::tau_lang::update_result;
 using tau_api = idni::tau_lang::api<node_t>;
 
 using stream_at = idni::tau_lang::stream_at;
@@ -110,19 +118,6 @@ struct py_result {
 	bool has_value = false;
 };
 
-// Converts eagerly, so the value owns its data and outlives this result.
-template <typename T>
-static py_result to_py_result(idni::tau_lang::result<T>&& r) {
-	py_result out;
-	out.report = make_py_report(r.report());
-	out.has_value = r.has_value();
-	if constexpr (std::is_void_v<T>) out.value = nb::none();
-	else out.value = out.has_value
-		? nb::cast(std::move(r).value(), nb::rv_policy::move)
-		: nb::none();
-	return out;
-}
-
 // The engine's options, one repository for every thread: idni::options() is
 // the calling thread's own, and tau_init declares the options into the one
 // current on its thread, so a call from another thread would meet an empty
@@ -132,8 +127,11 @@ static idni::options_repository& engine_options() {
 	return repo;
 }
 
-// Holds the engine's options current on the calling thread, one thread at a
-// time (a repository is not safe to share).
+// The engine for one call: its options current on the calling thread, one
+// thread at a time (neither the engine nor a repository is safe to share).
+// Taken with Python's lock released, always in that order (engine_section):
+// a thread that waited here with Python's lock held would stop the call it
+// waits for whenever that needs Python (a stream object it drops).
 struct options_lock {
 	static std::mutex& mutex() {
 		static std::mutex mtx;
@@ -143,12 +141,175 @@ struct options_lock {
 	idni::options_scope scope{ engine_options() };
 };
 
+// The messages of the engine during the call of this thread: severity and
+// text (api::set_message_handler).
+using severity_t = tau_api::severity_level;
+static std::vector<std::pair<severity_t, std::string>>& call_messages() {
+	static thread_local std::vector<std::pair<severity_t, std::string>> m;
+	return m;
+}
+
+// Whether this thread is in an engine call.
+static thread_local bool in_engine = false;
+
+// An interpreter as Python holds it. Python drops one on any thread, also
+// while a call runs on another: it then waits for the next call to destroy
+// it, since the engine shares its store of trees with that call.
+struct py_interpreter {
+	std::unique_ptr<interpreter_t> engine;
+	explicit py_interpreter(interpreter_t&& made)
+		: engine(std::make_unique<interpreter_t>(std::move(made))) {}
+	py_interpreter(py_interpreter&&) = default;
+	py_interpreter& operator=(py_interpreter&&) = delete;
+	~py_interpreter() {
+		if (!engine) return;
+		if (!in_engine) {
+			std::unique_lock<std::mutex> free(options_lock::mutex(),
+				std::try_to_lock);
+			if (free.owns_lock()) { engine.reset(); return; }
+		}
+		std::lock_guard<std::mutex> lock(waiting_mutex());
+		waiting().push_back(std::move(engine));
+	}
+	// Destroys the interpreters that waited; in an engine call.
+	static void destroy_waiting() {
+		std::vector<std::unique_ptr<interpreter_t>> dropped;
+		{
+			std::lock_guard<std::mutex> lock(waiting_mutex());
+			dropped.swap(waiting());
+		}
+	}
+private:
+	static std::mutex& waiting_mutex() {
+		static std::mutex mtx;
+		return mtx;
+	}
+	// leaked: what waits when the process ends is not destroyed then
+	static std::vector<std::unique_ptr<interpreter_t>>& waiting() {
+		static auto* list
+			= new std::vector<std::unique_ptr<interpreter_t>>;
+		return *list;
+	}
+};
+
+// Runs @p f, which touches no Python object, in the engine: Python's other
+// threads go on meanwhile, one of them can cancel the call, and calls of
+// several threads take turns.
+template <typename F>
+static auto engine_section(F&& f) {
+	nb::gil_scoped_release released;
+	options_lock lock;
+	struct inside {
+		inside() { in_engine = true; }
+		~inside() { in_engine = false; }
+	} here;
+	py_interpreter::destroy_waiting();
+	return f();
+}
+
+// Whether a signal that raises in Python (Ctrl-C) arrived. Python runs its
+// signal handlers on its main thread, which is in the engine: looked at 20
+// times a second. The exception stays set for the end of the call.
+static bool python_interrupted() {
+	using clock = std::chrono::steady_clock;
+	static thread_local clock::time_point next{};
+	const auto now = clock::now();
+	if (now < next) return false;
+	next = now + std::chrono::milliseconds(50);
+	nb::gil_scoped_acquire python;
+	return PyErr_Occurred() || PyErr_CheckSignals() != 0;
+}
+
+// The limits of one call, as Python gives them.
+struct py_limits {
+	std::optional<double> time;     // seconds
+	std::optional<size_t> memory;   // MB
+	std::shared_ptr<cancel_token> cancel;
+};
+
+static call_limits limits_from(const py_limits* given) {
+	call_limits l;
+	l.interrupted = &python_interrupted;
+	if (!given) return l;
+	if (given->time) {
+		if (!(*given->time >= 0))
+			throw nb::value_error("the time of Limits is negative");
+		// a limit below a millisecond is one, 0 is none
+		const double ms = std::min(std::ceil(*given->time * 1000), 1e15);
+		l.time = std::chrono::milliseconds(static_cast<int64_t>(ms));
+	}
+	l.memory_mb = given->memory;
+	l.cancel = given->cancel;
+	return l;
+}
+
+// The function set_message_handler() was given; None without one.
+static nb::object& python_message_handler() {
+	static auto* handler = new nb::object(nb::none());
+	return *handler;
+}
+
+// The word of a severity, as set_severity takes it.
+static std::string severity_word(severity_t level) {
+	return std::get<std::string>(
+		idni::tau_lang::severity_codec{}.to_value(level));
+}
+
+// One engine call: @p f gives a result<T> under the limits @p given, or the
+// limits set for every call. The messages of the engine go into the report of
+// the call, or to the handler of set_message_handler(). The value is converted
+// eagerly, so it owns its data and outlives this result.
+template <typename F>
+static py_result engine_call(const py_limits* given, F&& f) {
+	using R = std::invoke_result_t<F>;
+	const call_limits limits = limits_from(given);
+	std::optional<R> r;
+	std::vector<std::pair<severity_t, std::string>> messages;
+	py_result out;
+	engine_section([&] {
+		call_messages().clear();
+		r.emplace(idni::tau_lang::with_limits(limits, f));
+		out.report = make_py_report(r->report());
+		messages.swap(call_messages());
+	});
+	// Ctrl-C ended it
+	if (PyErr_Occurred()) throw nb::python_error();
+	if (const nb::object handler = python_message_handler();
+		!handler.is_none())
+	{
+		for (const auto& [level, text] : messages)
+			try { handler(severity_word(level), text); }
+			catch (nb::python_error& e) {
+				e.discard_as_unraisable("tau message handler");
+			}
+	} else for (auto& [level, text] : messages)
+		(level >= severity_t::error ? out.report.errors
+			: level == severity_t::warning ? out.report.warnings
+			: out.report.infos).push_back(std::move(text));
+	out.has_value = r->has_value();
+	if constexpr (std::is_void_v<typename R::value_type>)
+		out.value = nb::none();
+	else out.value = out.has_value
+		? nb::cast(std::move(*r).value(), nb::rv_policy::move)
+		: nb::none();
+	return out;
+}
+
+// A result that needs no engine.
+static py_result error_result(code_t c, std::string_view message) {
+	idni::tau_lang::result<bool> r;
+	r.error(c, message);
+	py_result out;
+	out.report = make_py_report(r.report());
+	out.value = nb::none();
+	return out;
+}
+
 // Writes option @p name from @p text and reads its text back.
 static idni::tau_lang::result<std::string> set_option_text(
 	const std::string& name, const std::string& text)
 {
 	idni::tau_lang::result<std::string> r;
-	options_lock lock;
 	TAU_TRY_VOID(idni::options().set_text(name, text));
 	TAU_TRY(std::string read, idni::options().get_text(name));
 	return r.with_value(std::move(read));
@@ -177,16 +338,124 @@ static idni::tau_lang::result<std::string> set_severity_text(
 static constexpr const char* released_message =
 	"this interpreter was built before the last reset() and cannot be used";
 
-// What a call on a released interpreter answers when it returns a result.
-static py_result released_result() {
-	idni::tau_lang::result<bool> r;
-	return to_py_result(r.with_error(code_t::invalid_argument,
-		released_message));
+// A call @p f on the interpreter of @p self, which gives a result<T>: an
+// error for an interpreter that a reset() released.
+template <typename F>
+static py_result interpreter_call(py_interpreter& self,
+	const py_limits* limits, F&& f)
+{
+	raise_if_init_failed();
+	if (tau_api::released(*self.engine))
+		return error_result(code_t::invalid_argument, released_message);
+	return engine_call(limits, [&] { return f(*self.engine); });
 }
 
-// The same, for a call that has no result to carry the report.
-static void raise_if_released(const interpreter_t& i) {
-	if (tau_api::released(i)) throw std::runtime_error(released_message);
+// The same for a call that has no result to carry the report.
+template <typename F>
+static auto interpreter_value(const py_interpreter& self, F&& f) {
+	if (tau_api::released(*self.engine))
+		throw std::runtime_error(released_message);
+	return engine_section([&] { return f(*self.engine); });
+}
+
+// What became of an update, in words.
+struct py_update {
+	std::string status;
+	std::optional<std::string> reason;
+	std::tuple<size_t, size_t> revision;
+	explicit py_update(const update_result& u)
+		: status(idni::tau_lang::update_status_name(u.status)),
+		revision(u.revision_before, u.revision_after)
+	{
+		if (u.reason) reason = std::string(
+			idni::tau_lang::update_refusal_name(*u.reason));
+	}
+};
+
+// An output: its text as written, which reads back as the same value, and the
+// name of its type.
+struct py_value {
+	std::string text, type;
+	// The family of the type: `bv` of `bv[24]`.
+	static std::string family(const std::string& type) {
+		return type.substr(0, type.find('['));
+	}
+	// Whether the values of the family @p f are numbers.
+	static bool is_number(const std::string& f) {
+		return f == "bv" || f == "int" || f == "float" || f == "qlt";
+	}
+	// The number a value of a number type is.
+	nb::object number() const {
+		std::string digits = text;
+		if (digits.starts_with('{'))
+			digits = digits.substr(1, digits.find('}') - 1);
+		std::erase(digits, ' ');
+		const bool negative = digits.starts_with('-');
+		if (!is_number(family(type)) || digits.size() == negative
+			|| digits.find_first_not_of("0123456789", negative)
+				!= std::string::npos)
+			throw nb::type_error(("a value " + text + " of type " + type
+				+ " is no whole number").c_str());
+		return nb::steal(PyLong_FromString(digits.c_str(), nullptr, 10));
+	}
+};
+
+// What interpreter.step() did.
+struct py_step {
+	std::map<std::string, py_value> outputs;
+	std::vector<std::string> missing;
+	py_update update;
+};
+
+// The text an input stream @p name of type @p type reads for @p value: text
+// as it is, a number as the number it is, True and False as the top and the
+// bottom of the type.
+static std::string input_text(const std::string& name,
+	const std::string& type, nb::handle value)
+{
+	if (nb::isinstance<nb::str>(value)) return nb::cast<std::string>(value);
+	if (nb::isinstance<py_value>(value))
+		return nb::cast<const py_value&>(value).text;
+	const std::string family = py_value::family(type);
+	if (nb::isinstance<nb::bool_>(value)) {
+		const bool top = nb::cast<bool>(value);
+		if (py_value::is_number(family) && type != "bv[1]")
+			throw nb::type_error(("the input stream " + name + " is of "
+				"type " + type + ", which has no value for True or "
+				"False; give a number").c_str());
+		if (family == "tau") return top ? "T" : "F";
+		return top ? "1" : "0";
+	}
+	if (nb::isinstance<nb::int_>(value)) {
+		if (!type.empty() && !py_value::is_number(family))
+			throw nb::type_error(("the input stream " + name + " is of "
+				"type " + type + ", which has no numbers; give the "
+				"text of a value, True or False").c_str());
+		return nb::cast<std::string>(nb::str(value));
+	}
+	throw nb::type_error(("the value of the input stream " + name
+		+ " is neither text nor a number").c_str());
+}
+
+// The inputs of a step as text: @p given maps a stream, by its name or as a
+// stream_at, to its value.
+template <typename Key>
+static std::map<Key, std::string> input_texts(const py_interpreter& self,
+	nb::dict given)
+{
+	const auto types = interpreter_value(self, [](const interpreter_t& i) {
+		return tau_api::input_types(i); });
+	std::map<Key, std::string> texts;
+	for (auto [key, value] : given) {
+		std::string name;
+		if constexpr (std::is_same_v<Key, stream_at>)
+			name = nb::cast<stream_at>(key).name;
+		else name = nb::cast<std::string>(key);
+		auto type = types.find(name);
+		texts[nb::cast<Key>(key)] = input_text(name,
+			type == types.end() ? std::string{} : type->second, value);
+	}
+	return texts;
 }
 
 NB_MAKE_OPAQUE(input_streams_remap);
@@ -211,6 +480,11 @@ NB_MODULE(tau, m) {
 			misspelled_option_variables(idni::options(), "TAU_"));
 		init_report = make_py_report(init.report());
 		init_failed = !init.has_value();
+		// the process and its standard streams are the host's
+		tau_api::set_message_handler([](severity_t level,
+			const std::string& text) {
+				call_messages().emplace_back(level, text); });
+		tau_api::set_console(false);
 	}
 
 	m.doc() = "Python bindings for the Tau public api (src/api.h). "
@@ -224,10 +498,35 @@ NB_MODULE(tau, m) {
 
 	// The CLI's --color, for embedders. report fields are always plain
 	// (see make_py_report); this governs what the engine writes to stdout.
-	m.def("set_colors", [](bool state) { tau_api::set_colors(state); },
+	m.def("set_colors", [](bool state) {
+			engine_section([state] { tau_api::set_colors(state); }); },
 		"state"_a, "Enable or disable ANSI colour in engine output.");
 
-	m.def("reset_definitions", []() { tau_api::reset_definitions(); },
+	m.def("set_console", [](bool on) {
+			engine_section([on] { tau_api::set_console(on); });
+		}, "on"_a,
+		"Whether the engine may use the standard streams of the process. "
+		"Off at import: its messages go into the report of each call "
+		"(or to the handler of set_message_handler), an interpreter returns "
+		"its outputs only, and a step that needs an input nobody gave says "
+		"so. On, messages and the outputs of the interpreters built from "
+		"then on are printed, and an input without a stream is asked for "
+		"on the console.");
+	m.def("get_console", &tau_api::get_console,
+		"Whether the engine may use the standard streams (set_console).");
+	m.def("set_message_handler", [](nb::object handler) {
+			python_message_handler() = std::move(handler);
+		}, "handler"_a.none(),
+		"Give the messages of the engine to handler(severity, text) in "
+		"place of the report of the call that gave them. It is called when "
+		"that call has ended, in the order of the messages. None takes it "
+		"away again.");
+	// it would keep the module alive
+	nb::module_::import_("atexit").attr("register")(
+		m.attr("set_message_handler"), nb::none());
+
+	m.def("reset_definitions", []() {
+			engine_section([] { tau_api::reset_definitions(); }); },
 		"Drop all registered definitions, stream declarations and stream "
 		"types, so the next spec may type a stream differently. "
 		"Interpreters already built keep their own streams.");
@@ -236,7 +535,8 @@ NB_MODULE(tau, m) {
 	// Release their Python references while the interpreter is still live.
 	nb::module_::import_("atexit").attr("register")(m.attr("reset_definitions"));
 
-	m.def("reset", []() { return tau_api::reset(); },
+	m.def("reset", []() {
+			return engine_section([] { return tau_api::reset(); }); },
 		"Return the engine to a fresh state: drop the definitions, empty "
 		"the caches and free every tree node nothing holds. Options keep "
 		"their values. An interpreter built before the call is released: "
@@ -244,14 +544,22 @@ NB_MODULE(tau, m) {
 		"Returns the number of tree nodes freed.");
 
 	// The output switches of the CLI, for embedders.
-	m.def("set_charvar", &tau_api::set_charvar, "state"_a,
+	m.def("set_charvar", [](bool state) {
+			engine_section([state] { tau_api::set_charvar(state); });
+		}, "state"_a,
 		"Single-character variable names, the CLI's --charvar.");
-	m.def("set_indenting", &tau_api::set_indenting, "state"_a,
+	m.def("set_indenting", [](bool state) {
+			engine_section([state] { tau_api::set_indenting(state); });
+		}, "state"_a,
 		"Indent pretty-printed output, the CLI's --indenting.");
-	m.def("set_highlighting", &tau_api::set_highlighting, "state"_a,
+	m.def("set_highlighting", [](bool state) {
+			engine_section([state] { tau_api::set_highlighting(state); });
+		}, "state"_a,
 		"ANSI highlighting of pretty-printed output, the CLI's "
 		"--highlighting.");
-	m.def("set_print_types", &tau_api::set_print_types, "state"_a,
+	m.def("set_print_types", [](bool state) {
+			engine_section([state] { tau_api::set_print_types(state); });
+		}, "state"_a,
 		"Print the type of every variable and constant in pretty-printed "
 		"output, the CLI's --print-types.");
 	m.def("get_charvar", &tau_api::get_charvar,
@@ -266,16 +574,14 @@ NB_MODULE(tau, m) {
 	m.def("get_colors", &tau_api::get_colors,
 		"Whether engine output uses ANSI colour (set_colors).");
 	m.def("get_severity",
-		[]() {
-			return std::get<std::string>(idni::tau_lang::severity_codec{}
-				.to_value(tau_api::get_severity()));
-		},
+		[]() { return severity_word(tau_api::get_severity()); },
 		"The lowest level of the engine's own output, as the word "
 		"set_severity takes.");
 	m.def("set_severity",
 		[](const std::string& level) {
 			raise_if_init_failed();
-			return to_py_result(set_severity_text(level));
+			return engine_call(nullptr,
+				[&] { return set_severity_text(level); });
 		}, "level"_a,
 		"The lowest level of the engine's own output: trace, debug, info, "
 		"warning or error, the CLI's --severity. error silences the info lines "
@@ -447,7 +753,8 @@ NB_MODULE(tau, m) {
 			"4096, 0 = none." },
 	};
 	for (const count_setter& s : count_setters)
-		m.def(s.name, s.set, "n"_a, s.doc);
+		m.def(s.name, [set = s.set](size_t n) {
+			engine_section([&] { set(n); }); }, "n"_a, s.doc);
 	// One getter per count setter, reading back the value in force: the
 	// one set, else the TAU_* environment fallback, else the default.
 	static std::deque<std::string> getter_names;
@@ -520,23 +827,27 @@ NB_MODULE(tau, m) {
 			"(--step-definitional-propagation); on by default." },
 	};
 	for (const flag_setter& s : flag_setters) {
-		m.def(s.name, s.set, "state"_a, s.doc);
+		m.def(s.name, [set = s.set](bool state) {
+			engine_section([&] { set(state); }); }, "state"_a, s.doc);
 		m.def(s.get_name, s.get, s.doc);
 	}
 
-	m.def("set_gc_growth_factor", &tau_api::set_gc_growth_factor,
+	m.def("set_gc_growth_factor", [](double f) {
+			engine_section([f] { tau_api::set_gc_growth_factor(f); }); },
 		"factor"_a, "Growth factor of the interpreter's gc trigger "
 		"(--gc-growth-factor); default 1.5, <= 0 turns off the "
 		"growth-triggered sweeps (a store near the memory limit still "
 		"sweeps).");
-	m.def("set_ltl_algorithm", &tau_api::set_ltl_algorithm,
+	m.def("set_ltl_algorithm", [](const std::string& name) {
+			engine_section([&] { tau_api::set_ltl_algorithm(name); }); },
 		"algorithm"_a, "Deprecated synthesis algorithm choice: A, B, D or "
 		"auto (--ltl-alg); the empty string reads as auto. A, B and D "
 		"warn once and have no effect.");
 	m.def("set_ltl_propositions",
 		[](const std::string& mode) {
 			raise_if_init_failed();
-			return to_py_result(tau_api::set_ltl_propositions(mode));
+			return engine_call(nullptr, [&] {
+				return tau_api::set_ltl_propositions(mode); });
 		}, "mode"_a,
 		"What one proposition of an LTL skeleton stands for "
 		"(--ltl-propositions): atoms, one comparison over a stream; "
@@ -551,14 +862,15 @@ NB_MODULE(tau, m) {
 	// Every option of the options repository, core and BA, by the name
 	// it has on the command line (time-limit, bv-widening).
 	m.def("option_names", []() {
-			options_lock lock;
-			return idni::options().names();
+			return engine_section([] {
+				return idni::options().names(); });
 		},
 		"Names of every option this build declares.");
 	m.def("set_option",
 		[](const std::string& name, const std::string& text) {
 			raise_if_init_failed();
-			return to_py_result(set_option_text(name, text));
+			return engine_call(nullptr,
+				[&] { return set_option_text(name, text); });
 		}, "name"_a, "text"_a,
 		"Set an option from its text, as on the command line. Returns "
 		"a result carrying the text the option reads afterwards "
@@ -567,8 +879,8 @@ NB_MODULE(tau, m) {
 	m.def("get_option",
 		[](const std::string& name) {
 			raise_if_init_failed();
-			options_lock lock;
-			return to_py_result(idni::options().get_text(name));
+			return engine_call(nullptr,
+				[&] { return idni::options().get_text(name); });
 		}, "name"_a,
 		"The text an option reads, or no value for an unknown name.");
 
@@ -637,21 +949,84 @@ NB_MODULE(tau, m) {
 		serialized_constant_input_stream>(m, "vector_input_stream")
 		.def(nb::init<>())
 		.def(nb::init<const std::vector<std::string>&>())
-		.def("put", &vector_input_stream::put);
+		.def("put", [](vector_input_stream& i, const std::string& value) {
+			return engine_section([&] { return i.put(value); });
+		});
 
 	// Vector output stream
 	nb::class_<vector_output_stream,
 		serialized_constant_output_stream>(m, "vector_output_stream")
 		.def(nb::init<>())
-		.def("get_values", &vector_output_stream::get_values)
-		.def("get", &vector_output_stream::get)
-		.def("clear", &vector_output_stream::clear);
+		.def("get_values", [](vector_output_stream& o) {
+			return engine_section([&] { return o.get_values(); }); })
+		.def("get", [](vector_output_stream& o) {
+			return engine_section([&] { return o.get(); }); })
+		.def("clear", [](vector_output_stream& o) {
+			engine_section([&] { o.clear(); }); });
 
 	// Input streams remap
 	nb::bind_map<input_streams_remap>(m, "input_streams_remap");
 
 	// Output streams remap
 	nb::bind_map<output_streams_remap>(m, "output_streams_remap");
+
+	nb::class_<cancel_token>(m, "CancelToken",
+		"Ends the calls it is given to (Limits), from any thread. One token "
+		"can serve several calls, and a cancelled one stays cancelled.")
+		.def(nb::init<>())
+		.def("cancel", &cancel_token::cancel,
+			"Ask the calls that hold this token to end. Each ends with "
+			"an error, 'the call was cancelled', and no value.")
+		.def_prop_ro("cancelled", &cancel_token::is_cancelled,
+			"Whether cancel() was called.");
+	nb::class_<py_limits>(m, "Limits",
+		"The limits of one call, given as its limits argument: time in "
+		"seconds, memory in MB, 0 for none, and a CancelToken. A limit left "
+		"out is the one set_time_limit or set_memory_limit set.")
+		.def("__init__", [](py_limits* l, std::optional<double> time,
+			std::optional<size_t> memory,
+			std::shared_ptr<cancel_token> cancel) {
+				new (l) py_limits{ time, memory, std::move(cancel) };
+			}, "time"_a.none() = nb::none(),
+			"memory"_a.none() = nb::none(),
+			"cancel"_a.none() = nb::none())
+		.def_ro("time", &py_limits::time)
+		.def_ro("memory", &py_limits::memory);
+
+	nb::class_<py_update>(m, "update_result",
+		"What became of the update a step, update() or can_extend() was "
+		"given.")
+		.def_ro("status", &py_update::status,
+			"'none', 'applied', 'unchanged' (the running specification "
+			"already implied it) or 'refused'.")
+		.def_ro("reason", &py_update::reason,
+			"Why the update is refused: 'unsat', 'restricts-inputs', "
+			"'unrealizable', 'type', 'open-time', 'free-variable', "
+			"'history', 'constant', 'not-taken', 'parse' or 'failed'; "
+			"None for any other status.")
+		.def_ro("revision", &py_update::revision,
+			"The revision (spec_revision) before the update and after it.")
+		.def("__repr__", [](const py_update& u) {
+			return "<tau.update_result " + u.status + (u.reason
+				? " " + *u.reason : "") + ">";
+		});
+	nb::class_<py_value>(m, "value",
+		"An output of a step: str() gives its text, which reads back as "
+		"the same value, and int() the number of a bitvector.")
+		.def_ro("text", &py_value::text)
+		.def_ro("type", &py_value::type, "The name of its type: 'bv[24]'.")
+		.def("__str__", [](const py_value& v) { return v.text; })
+		.def("__int__", &py_value::number)
+		.def("__repr__", [](const py_value& v) {
+			return "<tau.value " + v.text + ":" + v.type + ">"; });
+	nb::class_<py_step>(m, "step_outcome", "What interpreter.step() did.")
+		.def_ro("outputs", &py_step::outputs,
+			"The value of each output, by the name of its stream.")
+		.def_ro("missing", &py_step::missing,
+			"The inputs the step reads that were not given. When there "
+			"are any, no step was taken and nothing changed.")
+		.def_ro("update", &py_step::update,
+			"What became of the update the step carried.");
 
 	// Interpreter options
 	auto opts_class = nb::class_<interpreter_options>(
@@ -720,121 +1095,181 @@ NB_MODULE(tau, m) {
 	// Interpreter bindings.
 	// No constructor: an interpreter comes from get_interpreter. One bound
 	// from another interpreter would move it out and leave that one empty.
-	nb::class_<interpreter_t>(m, "interpreter")
-		.def_ro("time_point", &interpreter_t::time_point)
-		.def_prop_ro("released", [](const interpreter_t& self) {
-			return tau_api::released(self);
+	nb::class_<py_interpreter>(m, "interpreter")
+		.def_prop_ro("time_point", [](const py_interpreter& self) {
+			return self.engine->time_point; })
+		.def_prop_ro("released", [](const py_interpreter& self) {
+			return tau_api::released(*self.engine);
 		}, "True when reset() ran after this interpreter was built.")
-		.def_prop_ro("spec_revision", [](const interpreter_t& self) {
-			raise_if_released(self);
-			return tau_api::spec_revision(self);
-		})
-		.def("current_spec", [](const interpreter_t& self) {
-			raise_if_released(self);
-			return tau_api::current_spec(self);
+		.def_prop_ro("spec_revision", [](const py_interpreter& self) {
+			return interpreter_value(self, [](const interpreter_t& i) {
+				return tau_api::spec_revision(i); });
+		}, "Counts the updates that changed the running specification.")
+		.def("current_spec", [](const py_interpreter& self) {
+			return interpreter_value(self, [](const interpreter_t& i) {
+				return tau_api::current_spec(i); });
 		}, "The interpreter's current specification as a string. "
 		"Follows every applied update; not the `u` stream, which "
 		"carries the incoming revision rather than the merged result.")
+		.def_prop_ro("last_update", [](const py_interpreter& self) {
+			return py_update(interpreter_value(self,
+				[](const interpreter_t& i) {
+					return tau_api::last_update(i); }));
+		}, "What became of the update the last step, update() or "
+		"can_extend() was given: its status, the reason of a refusal and "
+		"the revision before and after it.")
+
+		// ── Execution ───────────────────────────────────────────────
+		.def("step",
+			[](py_interpreter& self, nb::dict inputs, const py_limits* limits)
+			{
+				if (tau_api::released(*self.engine)) return error_result(
+					code_t::invalid_argument, released_message);
+				const auto texts = input_texts<std::string>(self, inputs);
+				return interpreter_call(self, limits,
+					[&](interpreter_t& i) {
+						return tau_api::take_step(i, texts).transform(
+							[](tau_api::step_outcome&& done) {
+								py_step out{ {}, {},
+									py_update(done.update) };
+								for (auto& [at, v] : done.outputs)
+									out.outputs.insert_or_assign(at.name,
+										py_value{ std::move(v.text),
+											std::move(v.type) });
+								for (auto& at : done.missing)
+									out.missing.push_back(at.name);
+								return out;
+							});
+					});
+			}, "inputs"_a = nb::dict(), nb::kw_only(), "limits"_a.none() = nb::none(),
+			"Take one step. inputs maps the name of an input stream to its "
+			"value: the text of a value, a number for a bitvector stream "
+			"(1 is the number one), or True and False. Returns a result "
+			"whose value has the outputs by name, the inputs that are "
+			"missing (then no step was taken), and the result of the "
+			"update the step carried.")
 
 		// ── Inspection ──────────────────────────────────────────────
 		.def("reset",
-			[](interpreter_t& i) {
-				if (tau_api::released(i)) return released_result();
-				return to_py_result(tau_api::reset_interpreter(i));
-			},
+			[](py_interpreter& self, const py_limits* limits) {
+				return interpreter_call(self, limits,
+					[](interpreter_t& i) {
+						return tau_api::reset_interpreter(i); });
+			}, nb::kw_only(), "limits"_a.none() = nb::none(),
 			"Reset the interpreter to time t=0 (preserving spec / streams / cached_solution).")
 		.def("current_state",
-			[](const interpreter_t& i) {
-				if (tau_api::released(i)) return released_result();
-				return to_py_result(tau_api::current_state(i));
-			},
+			[](py_interpreter& self, const py_limits* limits) {
+				return interpreter_call(self, limits,
+					[](interpreter_t& i) {
+						return tau_api::current_state(i); });
+			}, nb::kw_only(), "limits"_a.none() = nb::none(),
 			"Opaque Mealy-state index (0 if no Mealy strategy). "
 			"Returns a result carrying the value and the report.")
 		.def("accumulator_state",
-			[](const interpreter_t& i, const std::string& name) {
-				if (tau_api::released(i)) return released_result();
-				return to_py_result(tau_api::accumulator_state(i, name));
+			[](py_interpreter& self, const std::string& name,
+				const py_limits* limits)
+			{
+				return interpreter_call(self, limits,
+					[&](interpreter_t& i) {
+						return tau_api::accumulator_state(i, name); });
 			},
-			"name"_a,
+			"name"_a, nb::kw_only(), "limits"_a.none() = nb::none(),
 			"Read-only observability of a Def 5.7 accumulator by name.")
 		.def("committed_approval_hash",
-			[](const interpreter_t& i) {
-				raise_if_released(i);
-				return tau_api::approval_hash(i);
+			[](const py_interpreter& self) {
+				return interpreter_value(self, [](const interpreter_t& i) {
+					return tau_api::approval_hash(i); });
 			},
 			"Operator-approval hash recorded by commit_realiser (empty if no commit).")
 
 		// ── Mealy-strategy introspection ─────────────────────────────
 		.def("visualise_mealy_dot",
-			[](const interpreter_t& i) {
-				raise_if_released(i);
-				return i.visualise_mealy_dot();
+			[](const py_interpreter& self) {
+				return interpreter_value(self, [](const interpreter_t& i) {
+					return i.visualise_mealy_dot(); });
 			},
 			"Emit the cached Mealy strategy as a Graphviz DOT graph.")
 		.def("determinise",
-			[](const interpreter_t& i) {
-				raise_if_released(i);
-				return i.determinise();
+			[](const py_interpreter& self) {
+				return interpreter_value(self, [](const interpreter_t& i) {
+					return i.determinise(); });
 			},
 			"Return the cached deterministic Mealy strategy automaton.")
 		.def("boundary_traces",
-			[](const interpreter_t& i, int n, int max_length) {
-				if (tau_api::released(i)) return released_result();
-				return to_py_result(
-					tau_api::boundary_traces(i, n, max_length));
+			[](py_interpreter& self, int n, int max_length,
+				const py_limits* limits)
+			{
+				return interpreter_call(self, limits,
+					[&](interpreter_t& i) {
+						return tau_api::boundary_traces(i, n, max_length);
+					});
 			},
-			"n"_a, "max_length"_a = 100,
+			"n"_a, "max_length"_a = 100, nb::kw_only(), "limits"_a.none() = nb::none(),
 			"Extract up to n simple paths from the initial Mealy state, longest first. "
 			"Returns a result carrying the paths and the report; a time or memory "
 			"limit stops the search with an error and no value.")
 		.def("commit_realiser",
-			[](interpreter_t& i, const std::string& approval_hash) {
-				raise_if_released(i);
-				return i.commit_realiser(approval_hash);
+			[](py_interpreter& self, const std::string& approval_hash) {
+				interpreter_t& i = *self.engine;
+				return interpreter_value(self, [&](const interpreter_t&) {
+					return i.commit_realiser(approval_hash); });
 			},
 			"approval_hash"_a,
 			"Record an operator-approval hash on the interpreter (Approach A3).")
 
 		// ── PWR / runtime methods ────────────────────────────────────
 		.def("can_extend",
-			[](interpreter_t& i, const std::string& psi_str) {
-				if (tau_api::released(i)) return released_result();
-				return to_py_result(tau_api::can_extend(i, psi_str));
-			}, "psi"_a,
-			"Per-revision realisability pre-check via syntactic PWR. "
-			"Returns a result carrying the verdict and the report.")
-		.def("admissible_outputs",
-			[assignment_to_dict](interpreter_t& i,
-			                     size_t max_results)
+			[](py_interpreter& self, const std::string& psi_str,
+				const py_limits* limits)
 			{
-				if (tau_api::released(i)) return released_result();
-				auto r = tau_api::admissible_outputs(i, max_results)
-					.transform([&assignment_to_dict, &i](
-						std::vector<idni::tau_lang::assignment<node_t>>&& outputs)
-					{
-						std::vector<std::map<std::string, std::string>> out;
-						out.reserve(outputs.size());
-						for (const auto& asgn : outputs)
-							out.push_back(assignment_to_dict(i, asgn));
-						return out;
+				return interpreter_call(self, limits,
+					[&](interpreter_t& i) {
+						return tau_api::can_extend(i, psi_str); });
+			}, "psi"_a, nb::kw_only(), "limits"_a.none() = nb::none(),
+			"Per-revision realisability pre-check via syntactic PWR. "
+			"Returns a result carrying the verdict and the report; "
+			"last_update says what update() would do, and why it would "
+			"refuse.")
+		.def("admissible_outputs",
+			[assignment_to_dict](py_interpreter& self, size_t max_results,
+				const py_limits* limits)
+			{
+				return interpreter_call(self, limits,
+					[&](interpreter_t& i) {
+						return tau_api::admissible_outputs(i, max_results)
+							.transform([&assignment_to_dict, &i](
+								std::vector<idni::tau_lang::assignment<
+									node_t>>&& outputs)
+							{
+								std::vector<std::map<std::string,
+									std::string>> out;
+								out.reserve(outputs.size());
+								for (const auto& asgn : outputs)
+									out.push_back(
+										assignment_to_dict(i, asgn));
+								return out;
+							});
 					});
-				return to_py_result(std::move(r));
-			}, "max_results"_a = 1024,
+			}, "max_results"_a = 1024, nb::kw_only(), "limits"_a.none() = nb::none(),
 			"Enumerate output assignments admissible at the current step (non-advancing).")
 
 		// PWR update: pass the running-spec revision formula `psi`. F6:
 		// fires between turns (via the user's call cadence), never mid-token.
 		.def("update",
-			[](interpreter_t& i, const std::string& psi_str) {
+			[](py_interpreter& self, const std::string& psi_str,
+				const py_limits* limits)
+			{
 				// The interpreter's own verdict travels through: a
 				// rejected (unsat or ill-typed) revision reads False.
-				if (tau_api::released(i)) return released_result();
-				return to_py_result(tau_api::update(i, psi_str));
-			}, "psi"_a,
+				return interpreter_call(self, limits,
+					[&](interpreter_t& i) {
+						return tau_api::update(i, psi_str); });
+			}, "psi"_a, nb::kw_only(), "limits"_a.none() = nb::none(),
 			"Apply pointwise revision: merge the running spec with `psi`. "
 			"Returns a result carrying the interpreter's verdict and "
 			"the report; the value is False when the revision was "
-			"rejected and the running spec is left unchanged.");
+			"rejected and the running spec is left unchanged. "
+			"last_update has the reason.");
 
 	// Decision procedures over a full spec, parsed as get_interpreter
 	// parses it. A backend failure (ltlsynt missing or timed out, a
@@ -842,57 +1277,70 @@ NB_MODULE(tau, m) {
 	// valueless instead of degrading to False, and its report says why
 	// (code_names: parse_error / invalid_argument for bad input,
 	// solver_error for UNKNOWN).
-	auto decide = [](const std::string& spec_str, auto&& procedure) {
+	auto decide = [](const std::string& spec_str, const py_limits* limits,
+		auto&& procedure)
+	{
 		raise_if_init_failed();
-		idni::tau_lang::result<bool> r;
-		if (auto fm = r.merge_take(tau_api::get_spec_as_written(spec_str)))
-			if (auto v = r.merge_take(procedure(*fm))) r = *v;
-		return to_py_result(std::move(r));
+		return engine_call(limits, [&] {
+			idni::tau_lang::result<bool> r;
+			// the question types no stream for a later specification
+			idni::tau_lang::definitions_scope<node_t> session;
+			if (auto fm = r.merge_take(
+				tau_api::get_spec_as_written(spec_str)))
+					if (auto v = r.merge_take(procedure(*fm))) r = *v;
+			return r;
+		});
 	};
 #define TAU_VERDICT_DOC " Returns a result whose value is the verdict, " \
 	"or None (with the reason in the report) when the spec does not " \
 	"parse or gets no verdict."
 
-	m.def("sat", [decide](const std::string& spec) {
-			return decide(spec, [](idni::tref fm) {
+	m.def("sat", [decide](const std::string& spec, const py_limits* limits) {
+			return decide(spec, limits, [](idni::tref fm) {
 				return tau_api::sat(fm); });
-		}, "spec"_a, "Tau satisfiability: for every input sequence "
+		}, "spec"_a, nb::kw_only(), "limits"_a.none() = nb::none(), "Tau satisfiability: for every input sequence "
 		"there are outputs, step by step and not depending on future "
 		"inputs, that satisfy the spec. A spec that some input makes "
 		"contradictory is unsat. unsat implies unrealizable; realizable "
 		"also decides the full-LTL operators as a game." TAU_VERDICT_DOC);
-	m.def("unsat", [decide](const std::string& spec) {
-			return decide(spec, [](idni::tref fm) {
+	m.def("unsat", [decide](const std::string& spec, const py_limits* limits) {
+			return decide(spec, limits, [](idni::tref fm) {
 				return tau_api::unsat(fm); });
-		}, "spec"_a, "Negation of sat." TAU_VERDICT_DOC);
-	m.def("valid", [decide](const std::string& spec) {
-			return decide(spec, [](idni::tref fm) {
+		}, "spec"_a, nb::kw_only(), "limits"_a.none() = nb::none(), "Negation of sat." TAU_VERDICT_DOC);
+	m.def("valid", [decide](const std::string& spec, const py_limits* limits) {
+			return decide(spec, limits, [](idni::tref fm) {
 				return tau_api::valid(fm); });
-		}, "spec"_a, "Does every trace satisfy the spec?" TAU_VERDICT_DOC);
+		}, "spec"_a, nb::kw_only(), "limits"_a.none() = nb::none(), "Does every trace satisfy the spec?" TAU_VERDICT_DOC);
 	// realizable and unrealizable take the string API's own entry, which
 	// adds the overflow warnings of the operations a run reaches (README,
 	// "Overflow warnings"), as the REPL does; the tree entry has none.
-	m.def("realizable", [](const std::string& spec) {
+	m.def("realizable", [](const std::string& spec, const py_limits* limits) {
 			raise_if_init_failed();
-			return to_py_result(tau_api::realizable(spec));
-		}, "spec"_a, "Can the outputs be chosen, step by "
+			return engine_call(limits,
+				[&] { return tau_api::realizable(spec); });
+		}, "spec"_a, nb::kw_only(), "limits"_a.none() = nb::none(), "Can the outputs be chosen, step by "
 		"step, so that the spec holds for every input sequence? "
 		"get_interpreter rejects an unrealizable spec." TAU_VERDICT_DOC);
-	m.def("unrealizable", [](const std::string& spec) {
+	m.def("unrealizable", [](const std::string& spec, const py_limits* limits) {
 			raise_if_init_failed();
-			return to_py_result(tau_api::unrealizable(spec));
-		}, "spec"_a, "Negation of realizable." TAU_VERDICT_DOC);
+			return engine_call(limits,
+				[&] { return tau_api::unrealizable(spec); });
+		}, "spec"_a, nb::kw_only(), "limits"_a.none() = nb::none(), "Negation of realizable." TAU_VERDICT_DOC);
 	// The historical name of realizable.
-	m.def("is_realizable", [](const std::string& spec) {
+	m.def("is_realizable", [](const std::string& spec, const py_limits* limits) {
 			raise_if_init_failed();
-			return to_py_result(tau_api::realizable(spec));
-		}, "spec"_a, "Alias of realizable." TAU_VERDICT_DOC);
+			return engine_call(limits,
+				[&] { return tau_api::realizable(spec); });
+		}, "spec"_a, nb::kw_only(), "limits"_a.none() = nb::none(), "Alias of realizable." TAU_VERDICT_DOC);
 
 	m.def("unsat_core",
-		[](const std::string& spec, bool realizability) {
+		[](const std::string& spec, bool realizability,
+			const py_limits* limits)
+		{
 			raise_if_init_failed();
-			return to_py_result(tau_api::unsat_core(spec, realizability));
-		}, "spec"_a, "realizability"_a = true,
+			return engine_call(limits, [&] {
+				return tau_api::unsat_core(spec, realizability); });
+		}, "spec"_a, "realizability"_a = true, nb::kw_only(), "limits"_a.none() = nb::none(),
 		"A subset-minimal list of the spec's top-level conjuncts "
 		"(always (A && B) split into always A, always B) that is "
 		"already unrealizable (realizability=True) or unsatisfiable "
@@ -903,10 +1351,13 @@ NB_MODULE(tau, m) {
 
 	// Free function: apply_preferences.
 	m.def("apply_preferences",
-		[](const std::string& spec_str, const PreferenceOrder& po) {
+		[](const std::string& spec_str, const PreferenceOrder& po,
+			const py_limits* limits)
+		{
 			raise_if_init_failed();
-			return to_py_result(tau_api::apply_preferences(spec_str, po));
-		}, "spec"_a, "po"_a,
+			return engine_call(limits, [&] {
+				return tau_api::apply_preferences(spec_str, po); });
+		}, "spec"_a, "po"_a, nb::kw_only(), "limits"_a.none() = nb::none(),
 		"Strengthen a spec with operator preferences (lex-priority). "
 		"Returns a result carrying the strengthened spec and the report.");
 
@@ -948,56 +1399,64 @@ NB_MODULE(tau, m) {
 		});
 
 	// API functions
+	auto interpreter_from = [](idni::tau_lang::result<interpreter_t>&& r) {
+		return std::move(r).transform([](interpreter_t&& i) {
+			return py_interpreter(std::move(i)); });
+	};
 	m.def("get_interpreter",
-		[](const std::string& spec) {
+		[interpreter_from](const std::string& spec, const py_limits* limits) {
 			raise_if_init_failed();
-			return to_py_result(tau_api::get_interpreter(spec));
-		}, "specification"_a,
+			return engine_call(limits, [&] {
+				return interpreter_from(tau_api::get_interpreter(spec)); });
+		}, "specification"_a, nb::kw_only(), "limits"_a.none() = nb::none(),
 		"Create an interpreter from a specification string. "
 		"Returns a result carrying the value and report.");
 
 	m.def("get_interpreter",
-		[](const std::string& spec, interpreter_options& opts) {
+		[interpreter_from](const std::string& spec, interpreter_options& opts,
+			const py_limits* limits)
+		{
 			raise_if_init_failed();
-			return to_py_result(tau_api::get_interpreter(spec, opts));
-		}, "specification"_a, "options"_a,
+			return engine_call(limits, [&] {
+				return interpreter_from(
+					tau_api::get_interpreter(spec, opts)); });
+		}, "specification"_a, "options"_a, nb::kw_only(), "limits"_a.none() = nb::none(),
 		"Create an interpreter from a specification string with "
 		"options. Returns a result carrying the value and report.");
 
 	m.def("get_inputs_for_step",
-		[](interpreter_t& i) {
-			raise_if_init_failed();
-			if (tau_api::released(i)) return released_result();
-			return to_py_result(tau_api::get_inputs_for_step(i));
-		}, "interpreter"_a,
+		[](py_interpreter& i, const py_limits* limits) {
+			return interpreter_call(i, limits, [](interpreter_t& e) {
+				return tau_api::get_inputs_for_step(e); });
+		}, "interpreter"_a, nb::kw_only(), "limits"_a.none() = nb::none(),
 		"Get the inputs needed for the next step. "
 		"Returns a result carrying the value and report.");
 
 	m.def("step",
-		[](interpreter_t& i,
-			const std::map<stream_at, std::string>& inputs)
-		{
+		[](py_interpreter& i, nb::dict inputs, const py_limits* limits) {
 			raise_if_init_failed();
-			if (tau_api::released(i)) return released_result();
+			if (tau_api::released(*i.engine)) return error_result(
+				code_t::invalid_argument, released_message);
+			const auto texts = input_texts<stream_at>(i, inputs);
 			// interactive=false, as the ctypes and JS bindings pass: the
 			// pause when auto_continue is off is for the CLI's prompt. A
 			// caller of this binding runs its own loop, and the paused
 			// step had advanced time and dropped its outputs.
-			return to_py_result(tau_api::step(i, inputs,
-				/*interactive=*/false));
-		}, "interpreter"_a, "inputs"_a,
-		"Step the interpreter with given inputs. "
+			return interpreter_call(i, limits, [&](interpreter_t& e) {
+				return tau_api::step(e, texts, /*interactive=*/false); });
+		}, "interpreter"_a, "inputs"_a, nb::kw_only(), "limits"_a.none() = nb::none(),
+		"Step the interpreter with given inputs, a map of stream_at to a "
+		"value: text, a number for a bitvector stream, True or False. "
 		"Returns a result carrying the value and report.");
 
 	m.def("step",
-		[](interpreter_t& i) {
-			raise_if_init_failed();
-			if (tau_api::released(i)) return released_result();
+		[](py_interpreter& i, const py_limits* limits) {
 			// noninteractive, as the overload with inputs: it reads the
 			// inputs from the remapped streams, and a pause would drop
 			// the outputs of a step that had advanced time
-			return to_py_result(tau_api::step_noninteractive(i));
-		}, "interpreter"_a,
+			return interpreter_call(i, limits, [](interpreter_t& e) {
+				return tau_api::step_noninteractive(e); });
+		}, "interpreter"_a, nb::kw_only(), "limits"_a.none() = nb::none(),
 		"Step the interpreter without inputs (uses remapped streams). "
 		"Returns a result carrying the value and report.");
 

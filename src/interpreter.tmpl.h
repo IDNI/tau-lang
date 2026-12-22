@@ -517,6 +517,9 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 			inputs_texts_.emplace_back(tau::geth(wrapped_const),
 				tau::geth(main ? tau::trim(main) : text));
 		}
+		record_offered_rule(get_var_name<node>(var),
+			get_io_time_point<node>(tau::trim(var)), line,
+			wrapped_const);
 		value[var] = wrapped_const;
 	}
 
@@ -1097,6 +1100,11 @@ result<bool> interpreter<node>::build_outputs(
 						adt_shared_physical_output_stream>(
 							std::move(old_physical));
 				}
+				else if (layout.stream_id == 0
+					&& ctx.console_output_factory)
+					physical = std::make_unique<
+						adt_shared_physical_output_stream>(
+							ctx.console_output_factory(root_name));
 				else if (layout.stream_id == 0)
 					physical = std::make_unique<
 						console_prompt_output_stream>(root_name,
@@ -1180,8 +1188,10 @@ result<bool> interpreter<node>::build_outputs(
 			}
 		} else {
 			if (stream_id == 0) out_outputs.emplace(var,
-				std::make_shared<console_prompt_output_stream>(vn,
-					label_width));
+				ctx.console_output_factory
+					? ctx.console_output_factory(vn)
+					: std::make_shared<console_prompt_output_stream>(
+						vn, label_width));
 			else {
 				// Continuity across update rebuilds: keep the
 				// previous stream object when this variable already
@@ -4733,6 +4743,14 @@ struct data_game_step_provider : step_provider<node> {
 	std::optional<size_t> strategy_state() const override {
 		return strategy->state();
 	}
+	std::function<void()> place() override {
+		return [this, at = strategy->where(), kept = found,
+			reach = ledger.reach()]() mutable {
+				strategy->go_to(std::move(at));
+				found = std::move(kept);
+				ledger.forget_since(reach);
+			};
+	}
 	int_t lookback() const override { return (int_t)strategy->depth; }
 	// the raw atom trefs of the strategy's Mealy view, which nothing else
 	// anchors
@@ -4866,6 +4884,12 @@ struct composite_step_provider : step_provider<node> {
 		return h;
 	}
 	void reset() override { for (auto& part : parts) part->reset(); }
+	std::function<void()> place() override {
+		std::vector<std::function<void()>> back;
+		for (auto& part : parts) back.push_back(part->place());
+		return [back = std::move(back)] {
+			for (const auto& put_back : back) put_back(); };
+	}
 	void collect_live_refs(std::unordered_set<tref>& keep) const override {
 		for (const auto& part : parts) part->collect_live_refs(keep);
 	}
@@ -5018,6 +5042,12 @@ static result<std::optional<solution<node>>> ocltl_direct_decode_missing(
 	return atomless_decode_coordinates<node>(atoms, coords, ledger);
 }
 
+// The reads the value of u can come from (defined below, beside the other
+// helpers of the update stream).
+template <NodeType node>
+static std::set<std::pair<std::string, int_t>> update_carrying_reads(
+	tref fm, int_t at);
+
 // The tau streams of @p fm whose values flow into the update stream `u`:
 // those sharing an atomic formula with `u`, and then with one of them, and
 // so on. The streams named, `u` among them.
@@ -5154,6 +5184,20 @@ interpreter<node>::step_attempt_(const assignment<node>& values,
 				else memory.erase(it->first);
 		}
 	} mem{ memory };
+	// So is the move of its strategy (step_provider::place), and what the
+	// step recorded of the fresh values it chose.
+	struct strategy_undo {
+		std::function<void()> put_back;
+		fresh_element_ledger& ledger;
+		const bool& committed;
+		const fresh_element_ledger::extent reach = ledger.reach();
+		~strategy_undo() {
+			if (committed) return;
+			if (put_back) put_back();
+			ledger.forget_since(reach);
+		}
+	} strategy{ provider_ ? provider_->place() : std::function<void()>{},
+		ledger_, mem.committed };
 	// The run's values of the points that `output-prefer` values name, for
 	// output_preference_atoms while the step is solved. A preference reads
 	// only a value the run has: one that names a point the run cannot read
@@ -8961,6 +9005,7 @@ result<typename interpreter<node>::update_plan>
 	if (auto names = spec_free_variables<node>(update); !names.empty()) {
 		r.warning(spec_free_variables_message(names)
 			+ " The update is not applied.");
+		last_update.reason = update_refusal::free_variable;
 		return r;
 	}
 	// One namespace of streams: a stream the update names without a type
@@ -9063,6 +9108,7 @@ result<typename interpreter<node>::update_plan>
 						"performed",
 						{{label::value,
 							truncate_for_message(TAU_TO_STR(block))}});
+					last_update.reason = update_refusal::constant;
 					return r;
 				}
 	}
@@ -9643,6 +9689,7 @@ result<tref> interpreter<node>::prepare_update_at_time_point(tref update) {
 		time_point);
 	if (tau::get(shifted).equals_F()) {
 		r.warning("the constant time position is below 0; no update was performed");
+		last_update.reason = update_refusal::history;
 		return r.with_value(nullptr);
 	}
 	io_vars = tau::get(shifted).select_top(is_child<node, tau::io_var>);
@@ -9664,6 +9711,7 @@ result<tref> interpreter<node>::prepare_update_at_time_point(tref update) {
 				+ std::to_string(revision_history_steps)
 				+ "); no update was performed",
 				{{label::value, TAU_TO_STR(v)}});
+			last_update.reason = update_refusal::history;
 			return r.with_value(nullptr);
 		}
 	}
@@ -9687,6 +9735,7 @@ result<tref> interpreter<node>::prepare_update_at_time_point(tref update) {
 			is_child<node, tau::io_var>);
 	}
 	if (!is_memory_access_valid(io_vars)) {
+		last_update.reason = update_refusal::history;
 		// Name the first value the run lacks, as the checks above name the
 		// step they refuse: neither the history nor memory holds it (a
 		// stream the run never had, or a step it did not record).
@@ -12143,6 +12192,7 @@ result<bool> interpreter<node>::update(tref update) {
 	run_update_scope run_update_reading;
 	LOG_TRACE << "update/update: " << LOG_FM(update);
 	result<bool> r;
+	last_update = update_result::refused(spec_revision_);
 	// The hidden streams of the value of u compiled for this update
 	// (update_specification) stay only if it is committed; those of a
 	// compilation of another value are dropped now.
@@ -12165,6 +12215,7 @@ result<bool> interpreter<node>::update(tref update) {
 		// broken invariant, a stream the run types otherwise) leaves r
 		// valueless; an ordinary rejection (warnings only) reports the
 		// verdict false.
+		note_refusal(r.report());
 		if (!r.report().has_error()) r = false;
 		return r;
 	}
@@ -12357,6 +12408,7 @@ result<bool> interpreter<node>::update(tref update) {
 	}
 	// Commit: every component was validated by plan_update, so nothing
 	// below can fail and leave the interpreter half-updated.
+	const bool changes = term_added || plan_changes_run(*plan);
 	if (plan->ctx) ctx = std::move(*plan->ctx);
 	// the hidden streams of a compiled update stay registered
 	pending.committed = true;
@@ -12430,7 +12482,8 @@ result<bool> interpreter<node>::update(tref update) {
 		print_chosen_constants<node>(brought, constant_order_);
 		constants_ = std::move(plan->constants);
 	}
-	++spec_revision_;
+	last_update = update_result::accepted(spec_revision_, changes);
+	spec_revision_ = last_update.revision_after;
 	// the streams of the run before this revision
 	std::set<std::string> had;
 	for (const auto& [v, _] : inputs) had.insert(get_var_name<node>(v));
@@ -12509,13 +12562,65 @@ result<bool> interpreter<node>::can_extend(tref psi) {
 	// included, unchanged (open_candidate_streams writes only into the
 	// returned plan), so the two agree without a separate guard here.
 	result<bool> r;
+	last_update = update_result::nothing(spec_revision_);
 	if (psi == nullptr) return r.with_assert_check_value(true);
+	last_update = update_result::refused(spec_revision_);
 	auto plan = r.merge_take(plan_update(psi));
 	if (!plan) {
+		note_refusal(r.report());
 		if (!r.report().has_error()) r = false;
 		return r;
 	}
+	last_update = update_result::accepted(spec_revision_,
+		plan_changes_run(*plan));
 	return r.with_assert_check_value(true);
+}
+
+/** @internal @copydoc interpreter::plan_changes_run @endinternal */
+template <NodeType node>
+bool interpreter<node>::plan_changes_run(const update_plan& plan) const {
+	return !plan.keeps_run || plan.inputs.size() != inputs.size()
+		|| plan.outputs.size() != outputs.size()
+		|| plan.constants.size() != constants_.size();
+}
+
+/** @internal @copydoc interpreter::note_refusal @endinternal */
+template <NodeType node>
+void interpreter<node>::note_refusal(const report& rep) {
+	if (last_update.reason || !rep.has_error()) return;
+	last_update.reason = report_has_code(rep, code::type_error)
+		? update_refusal::type : update_refusal::failed;
+}
+
+/** @internal @copydoc interpreter::record_offered_rule @endinternal */
+template <NodeType node>
+void interpreter<node>::record_offered_rule(const std::string& stream,
+	int_t step, const std::string& line, tref value)
+{
+	using tau = tree<node>;
+	// a later step reads no step older than these
+	std::erase_if(offered_rules, [&](const offered_rule& o) {
+		return o.step < time_point - lookback - 1
+			|| (o.stream == stream && o.step == step); });
+	if (!value || stream == "this" || tau::get(value).get_ba_type()
+		!= get_ba_type_id<node>(tau_type<node>())) return;
+	// A rule constrains streams; a plain value does not. The value of a
+	// contradictory rule is 0, which names none: its text still does.
+	const tref main = unpack_tau_constant<node>(value);
+	if (line.find('[') == std::string::npos && !(main
+		&& tau::get(main).find_top(is_child<node, tau::io_var>))) return;
+	offered_rules.push_back({ stream, step, tau::geth(value) });
+}
+
+/** @internal @copydoc interpreter::rule_not_carried @endinternal */
+template <NodeType node>
+tref interpreter<node>::rule_not_carried() const {
+	if (offered_rules.empty()) return nullptr;
+	const auto reads = update_carrying_reads<node>(current_spec_fm(),
+		time_point - 1);
+	for (const offered_rule& o : offered_rules)
+		if (reads.contains({ o.stream, o.step })) return o.value->get();
+	return nullptr;
 }
 
 // The statements of a clause of the pointwise revision whose operator is
@@ -15356,6 +15461,10 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 	// is done: kept in r, a run would hold one per step.
 	auto hand_over = [&](report&& done) {
 		if (step_report) step_report(std::move(done));
+		else if (logging::has_handler())
+			done.print_pending(idni::diagnostics::sinks{
+				.error = {}, .warning = [](std::string_view line) {
+					LOG_WARNING << line; }, .info = {} });
 		else done.print_pending(idni::diagnostics::sinks{
 			.error = {}, .warning = &std::cerr, .info = {} });
 	};
@@ -15425,7 +15534,7 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 			// forever; stop the same way repl_evaluator::run_cmd does.
 			if (std::cin.eof() || std::cin.fail()) { std::cin.clear(); break; }
 			if (line == "q" || line == "quit") break;
-		} else std::cout << "\n";
+		} else if (!ctx.console_output_factory) std::cout << "\n";
 
 		// Update interpreter in case the output stream u is present and unequal to 0
 		auto update_stream = build_out_var_at_n<node>(

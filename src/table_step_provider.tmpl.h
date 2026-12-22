@@ -406,6 +406,20 @@ int_t table_step_provider<node>::lookback() const {
 	return from_start_ ? lookback_ : 0;
 }
 
+/** @internal @copydoc table_step_provider::place @endinternal */
+template <NodeType node>
+std::function<void()> table_step_provider<node>::place() {
+	return [this, state = state_, before = before_, ready = before_ready_,
+		found = found_, reach = ledger_.reach()]() mutable
+	{
+		state_ = state;
+		before_ = std::move(before);
+		before_ready_ = ready;
+		found_ = std::move(found);
+		ledger_.forget_since(reach);
+	};
+}
+
 /** @internal @copydoc table_step_provider::reset @endinternal */
 template <NodeType node>
 void table_step_provider<node>::reset() {

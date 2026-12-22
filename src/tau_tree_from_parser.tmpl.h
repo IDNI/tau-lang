@@ -211,6 +211,45 @@ std::string bound_uconst_message(tref c, const char* where) {
 template <NodeType node>
 result<tref> nso_rr_apply(const rr<node>&);
 
+/// What a specification of several statements says when one of them is a term.
+inline constexpr std::string_view several_statements_with_a_term =
+	"Multiple main formulas: a specification of several statements is the "
+	"conjunction of formulas, and a term is none";
+
+// The children @p ch of a specification as those of one with a single main
+// formula: of `A. B.` the conjunction of its statements, as written, each
+// definition that stands between them with the definitions before them.
+template <NodeType node>
+result<trefs> join_statements(const trefs& ch) {
+	using tau = tree<node>;
+	result<trefs> r;
+	trefs mains, defs, rest;
+	bool apart = false;
+	for (tref c : ch) {
+		const auto& t = tau::get(c);
+		if (t.is(tau::main)) mains.push_back(c);
+		else if (t.is(tau::definitions))
+			for (tref d : t.get_children()) defs.push_back(d);
+		else if (t.is(tau::rec_relation)) defs.push_back(c), apart = true;
+		else rest.push_back(c);
+	}
+	if (mains.size() < 2 && !apart) return r.with_value(ch);
+	tref whole = nullptr;
+	for (tref m : mains) {
+		tref statement = tau::get(m).first();
+		if (mains.size() > 1 && !tau::get(statement).is(tau::wff))
+			return r.with_error(code::parse_error,
+				several_statements_with_a_term, {{label::value,
+					truncate_for_message(TAU_TO_STR(statement))}});
+		whole = whole ? tau::build_wff_and(whole, statement) : statement;
+	}
+	trefs joined;
+	if (!defs.empty()) joined.push_back(tau::get(tau::definitions, defs));
+	if (whole) joined.push_back(tau::get(tau::main, whole));
+	joined.insert(joined.end(), rest.begin(), rest.end());
+	return r.with_value(std::move(joined));
+}
+
 // @p root with every constant of type tau of each specification in it that
 // calls a definition of that specification replaced by the constant of
 // its formula with the calls expanded: the constant's own definitions
@@ -929,6 +968,12 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				for (tref c : ptr.children()) {
 					DBG(assert(c != nullptr && m_ex(c));)
 					if (m_ref(c)) ch.push_back(m_ref(c));
+				}
+				if (nt == spec) {
+					auto joined = r.merge_take(
+						join_statements<node>(ch));
+					if (!joined) break;
+					ch = std::move(*joined);
 				}
 				x = getx(ch);
 				// a history reference standing as a formula: the stored

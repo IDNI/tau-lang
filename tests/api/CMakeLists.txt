@@ -18,6 +18,10 @@ set(TESTS
 	overflow_warnings
 	program_set
 	registered_definitions
+	update_result
+	cancel
+	statements
+	input_literals
 )
 
 foreach(TEST IN LISTS TESTS)

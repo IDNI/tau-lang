@@ -690,3 +690,12 @@ wff_nsem               => wff & ~wff_sem_or & ~wff_sem_and & ~wff_semantic_neg.
 wff_sem_or             => (wff & ~wff_sem_or) _ "|||" _ wff.
 wff_sem_and            => (wff & ~wff_sem_or & ~wff_sem_and) _ "&&&" _ (wff & ~wff_sem_or).
 wff_semantic_neg       => '-' _ (wff & ~wff_sem_or & ~wff_sem_and).
+
+# A specification of several statements, `A. B.`: the conjunction of the
+# statements. The white space after the '.' tells it from a member path (x.a).
+# A definition may stand between two statements or after them. A REPL line
+# (strictdot) has none: there a '.' ends the command. The rule stands last, so
+# that the nonterminals of the rules above keep their numbers, which the hashes
+# of the trees and so the printed orders follow.
+spec[loosedot]         => [ definitions ] _ main (_ '.' __ (main | rec_relation))+
+                          _ ['.' _].
