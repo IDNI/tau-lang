@@ -1213,7 +1213,7 @@ private:
 				const auto kept = flags_read(now, next, flags);
 				for (size_t i = 0; i < flags.size(); ++i)
 					if (!kept.contains((int) i)) flags[i] = false;
-				if (s.step < first_steps_ || now != s.residual)
+				if ((s.step) < first_steps_ || now != s.residual)
 					return edge(label, { next, now, flags, 0 }, 0);
 				const zielonka& z = tree_of(now);
 				std::vector<int> met;
