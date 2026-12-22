@@ -4156,22 +4156,34 @@ static tref delay_part(tref part, int_t delta) {
 	return m.empty() ? part : rewriter::replace<node>(part, m);
 }
 
+// The time variable of a constraint that counts from step 0 of the run, where
+// the others of an update count from the step it takes effect at. In a formula
+// decided or run from step 0 it says the same as they do.
+inline constexpr std::string_view run_time_variable = "t__run";
+
 // `part`, read `delta` steps later by delay_part, with each since and
 // trigger kept to the steps it ranged over before the delay. A past
 // operator reads every step from step 0 on, and the first `delta` steps of
 // the delayed part stand for steps before step 0, which it never read: a
 // since takes no witness there (its right operand gets `[tvar >= delta]`)
 // and a trigger asks nothing there (its right operand gets `[tvar <
-// delta]`). Every later step reads what the step `delta` earlier read.
+// delta]`). Every later step reads what the step `delta` earlier read. With
+// @p of_run the part can be an update, whose past operators read the steps of
+// the run before it too: the bounds count from step 0 of the run
+// (run_time_variable), and the left operands get them as well, since the
+// reads there of the steps left out need not exist.
 template <NodeType node>
-static tref keep_past_ranges(tref part, int_t delta, const std::string& tvar) {
+static tref keep_past_ranges(tref part, int_t delta, const std::string& tvar,
+	bool of_run = false)
+{
 	using tau = tree<node>;
 	auto is_past = [](tref n) {
 		const auto& t = tau::get(n);
 		return t.child_is(tau::wff_since) || t.child_is(tau::wff_trigger);
 	};
 	if (delta <= 0 || !tau::get(part).find_top(is_past)) return part;
-	tref ctn = tau::get(tau::ctnvar, tvar);
+	tref ctn = tau::get(tau::ctnvar,
+		of_run ? std::string(run_time_variable) : tvar);
 	tref num = tau::get_num(static_cast<uint64_t>(delta));
 	tref from = tau::build_wff_ctn_gteq(ctn, num);
 	tref before = tau::build_wff_ctn_lt(ctn, num);
@@ -4189,9 +4201,11 @@ static tref keep_past_ranges(tref part, int_t delta, const std::string& tvar) {
 		if (!is_past(m)) return m;
 		const auto& op = tau::get(m)[0];
 		return tau::get(m).child_is(tau::wff_since)
-			? tau::build_wff_since(op.first(),
+			? tau::build_wff_since(of_run
+				? tau::build_wff_or(op.first(), before) : op.first(),
 				tau::build_wff_and(op.second(), from))
-			: tau::build_wff_trigger(op.first(),
+			: tau::build_wff_trigger(of_run
+				? tau::build_wff_and(op.first(), from) : op.first(),
 				tau::build_wff_or(op.second(), before));
 	};
 	return keep(part);
@@ -4499,6 +4513,10 @@ static result<tref> shift_forward_references_of_wff(tref fm,
 	// is written at 0 and delay_part moves it to the delay: `always ([t <
 	// 0] || b)` becomes `always ([t < k] || b')`, which asks nothing before
 	// step k, and `sometimes ([t >= 0] && b)` takes no witness before it.
+	// `a U b` becomes `([t < k] || a') U ([t >= k] && b')`, `a W b` the same,
+	// and `a R b` `([t >= k] && a') R ([t < k] || b')`: true where the
+	// statement is at step k. A since or a trigger outside every statement
+	// becomes `always ([t != k] || a')` in an update.
 	// One that reads at `t` or before gets it too: in a constant it would
 	// start there by its own lookback once delayed, but an update asks its
 	// statements from its first step on. One that reads no relative stream
@@ -4507,35 +4525,35 @@ static result<tref> shift_forward_references_of_wff(tref fm,
 	auto constant_start = [&](tref c, bool aw, const char*& refused)
 		-> tref
 	{
-		const std::string tv = relative_time_variable<node>(c);
-		auto bound = [&](bool always, tref body) -> tref {
-			tref v = tau::get(tau::ctnvar, tv);
-			tref zero = tau::get_num(size_t{0});
-			return always
+		tref v = tau::get(tau::ctnvar, relative_time_variable<node>(c));
+		tref zero = tau::get_num(size_t{0});
+		// @p body, true (@p holds) or false before the start
+		auto bound = [&](bool holds, tref body) -> tref {
+			return holds
 				? tau::build_wff_or(tau::build_wff_ctn_lt(v, zero), body)
 				: tau::build_wff_and(tau::build_wff_ctn_gteq(v, zero),
 					body);
 		};
 		auto needs = [&](tref n) {
-			const auto& t = tau::get(n);
-			return (t.child_is(tau::wff_always)
-					|| t.child_is(tau::wff_sometimes) || !is_temporal(n)
-					|| !reads_now_or_before<node>(n))
-				&& (reads_relative_stream(n) || tau::get(n).find_top(
-					is<node, tau::constraint>));
+			return reads_relative_stream(n) || tau::get(n).find_top(
+				is<node, tau::constraint>);
 		};
 		auto guarded = [&](tref st) -> tref {
 			const auto& t = tau::get(st);
-			const bool always = t.child_is(tau::wff_always);
-			if (!always && !t.child_is(tau::wff_sometimes)) {
-				refused = "a forward reference [t+k] in a constant of "
-					"type tau is not supported in a clause whose "
-					"until, release or weak until it delays";
-				return st;
-			}
 			trefs ch = t[0].get_children();
-			ch[0] = bound(always, ch[0]);
+			if (ch.size() == 1)
+				ch[0] = bound(t.child_is(tau::wff_always), ch[0]);
+			else {
+				const bool release = t.child_is(tau::wff_release);
+				ch[0] = bound(!release, ch[0]);
+				ch[1] = bound(release, ch[1]);
+			}
 			return tau::get(tau::wff, tau::get(t[0].value, ch));
+		};
+		auto is_past = [](tref n) {
+			const auto& t = tau::get(n);
+			return t.child_is(tau::wff_since)
+				|| t.child_is(tau::wff_trigger);
 		};
 		if (tau::get(c).find_top(is<node, tau::ref>)) {
 			refused = "a forward reference [t+k] in a constant of type "
@@ -4549,7 +4567,8 @@ static result<tref> shift_forward_references_of_wff(tref fm,
 		for (tref d : get_dnf_wff_clauses<node>(c))
 			if (!tau::get(d).find_top(is_future_temporal_quantifier<node>)
 				&& !reads_now_or_before<node>(d)
-				&& reads_relative_stream(d))
+				&& reads_relative_stream(d)
+				&& (tau_constant_shift || !has_past(d)))
 			{
 				refused = "a forward reference [t+k] in a constant of "
 					"type tau is not supported in a disjunct beside "
@@ -4557,8 +4576,16 @@ static result<tref> shift_forward_references_of_wff(tref fm,
 				return c;
 			}
 		subtree_map<node, tref> starts;
-		for (tref st : tau::get(c).select_top(is_statement))
-			if (needs(st)) starts[st] = guarded(st);
+		for (tref st : tau::get(c).select_top([&](tref n) {
+			return is_statement(n) || is_past(n); }))
+		{
+			if (!needs(st)) continue;
+			if (is_statement(st)) starts[st] = guarded(st);
+			// a constant asks such a clause from its deepest lookback
+			else if (!tau_constant_shift)
+				starts[st] = tau::build_wff_always(tau::build_wff_or(
+					tau::build_wff_ctn_neq(v, zero), st));
+		}
 		if (auto whole = starts.find(c); whole != starts.end())
 			return whole->second;
 		return starts.empty() ? c : rewriter::replace<node>(c, starts);
@@ -4629,7 +4656,7 @@ static result<tref> shift_forward_references_of_wff(tref fm,
 		}
 		// a since or a trigger keeps to the steps it read before
 		c = keep_past_ranges<node>(delay_part<node>(c, delta), delta,
-			relative_time_variable<node>(c));
+			relative_time_variable<node>(c), constrained);
 	}
 	tref out = conjuncts[0];
 	for (size_t i = 1; i < conjuncts.size(); ++i)

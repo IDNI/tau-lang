@@ -36,6 +36,11 @@ inline step_set normalized(std::vector<std::pair<size_t, size_t>> v) {
 	return r;
 }
 
+inline bool has_step(const step_set& x, size_t j) {
+	return std::ranges::any_of(x.iv, [j](const auto& i) {
+		return i.first <= j && j <= i.second; });
+}
+
 inline step_set unite(const step_set& x, const step_set& y) {
 	auto v = x.iv;
 	v.insert(v.end(), y.iv.begin(), y.iv.end());
@@ -278,12 +283,18 @@ size_t lookback_of(tref io_var) {
 }
 
 // Calls f(io_var, first step) on each read under n, n asked at the steps C.
-// With stop_at_past, the operands of past operators are not entered.
-template <NodeType node, typename F>
-void walk(tref n, const step_set& C, bool stop_at_past, F& f) {
+// With stop_at_past, the operands of past operators are not entered. enter(w,
+// C) says for each wff w, asked at the steps C, whether to go on below it. With
+// @p played, steps before step 0 were played, and the left operand of a since
+// or a trigger is asked at step 0 too.
+template <NodeType node, typename F, typename E>
+void walk(tref n, const step_set& C, bool stop_at_past, F& f, E& enter,
+	bool played)
+{
 	using tau = tree<node>;
 	const auto& t = tau::get(n);
 	if (t.is(tau::io_var)) { f(n, C.min()); return; }
+	if (t.is(tau::wff) && !enter(n, C)) return;
 	if (t.is(tau::ba_constant) || t.is(tau::history)
 		|| t.is(tau::constraint)) return;
 	if (t.is(tau::wff)) {
@@ -292,7 +303,7 @@ void walk(tref n, const step_set& C, bool stop_at_past, F& f) {
 		const auto& ot = tau::get(o);
 		auto go = [&](size_t i, const step_set& s) {
 			if (i < ot.children_size())
-				walk<node>(ot.child(i), s, stop_at_past, f);
+				walk<node>(ot.child(i), s, stop_at_past, f, enter, played);
 		};
 		auto T = [&](size_t i) {
 			return i < ot.children_size() ? true_steps<node>(ot.child(i))
@@ -316,8 +327,8 @@ void walk(tref n, const step_set& C, bool stop_at_past, F& f) {
 			// the left of `a T b`, which is `!(!a S !b)`
 			// An operand is asked at the steps up to the latest the
 			// operator is asked at: `[t = 0] -> (a S b)` asks only b, at 0.
-			const bool left_from_1 = ot.is(tau::wff_since)
-				|| ot.is(tau::wff_trigger);
+			const bool left_from_1 = !played && (ot.is(tau::wff_since)
+				|| ot.is(tau::wff_trigger));
 			const size_t last = C.iv.empty() ? 0 : C.iv.back().second;
 			for (size_t i = 0; i < ot.children_size(); ++i) {
 				const size_t first = left_from_1 && i == 0 ? 1 : 0;
@@ -347,7 +358,14 @@ void walk(tref n, const step_set& C, bool stop_at_past, F& f) {
 		} else for (size_t i = 0; i < ot.children_size(); ++i) go(i, C);
 		return;
 	}
-	for (tref c : t.get_children()) walk<node>(c, C, stop_at_past, f);
+	for (tref c : t.get_children())
+		walk<node>(c, C, stop_at_past, f, enter, played);
+}
+
+template <NodeType node, typename F>
+void walk(tref n, const step_set& C, bool stop_at_past, F& f) {
+	auto enter = [](tref, const step_set&) { return true; };
+	walk<node>(n, C, stop_at_past, f, enter, false);
 }
 
 // The conjuncts of w, through `&&` and parentheses.

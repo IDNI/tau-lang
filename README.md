@@ -6264,7 +6264,9 @@ What a step before the update reads:
   later step (`u[t] = i1[t-1]`), and in a union, a complement or a symmetric difference of `{ }`
   constants, as in every `{ }` constant;
 - a read ahead relates steps of the update alone: `always o5[t+1]:bv[1] = i5[t]:bv[1]` leaves `o5[s+1]`
-  free, whether the run has `i5` or not;
+  free, whether the run has `i5` or not, and `(o1[t+1]:bv[1] = 1) U (o2[t]:bv[1] = 1)` takes no `o2 = 1`
+  played before the update as its witness. A past operator reads the steps the run played, also beside
+  a read ahead: `G((o2[t+1]:bv[1] = 1) <-> O(i2[t]:bv[1] = 1))` counts an `i2 = 1` before the update;
 - an input at a step the run did not read it, and a step the run no longer keeps, have no value: the
   clause that reads one is not asked at that step.
 

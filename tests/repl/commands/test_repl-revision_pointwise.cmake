@@ -669,6 +669,72 @@ add_multiline_repl_test(revision_pointwise-read_ahead_in_a_constant_starts_with_
 	FAIL_REGEX "no update|Error|Assertion|Aborted"
 	REQUIRES bv)
 
+# The same for an until, a weak until, a release and a past operator that read
+# ahead. The run plays o2[0] = 1, the update is written at step 0 and holds from
+# step 1, with o2 = 0 at the steps its always statement names: the o2[0] = 1
+# before the update ends nothing, so o1[t+1] = 1 is asked from step 1 on, and
+# o1[2] and o1[3] are 1 although 0 is preferred.
+set(_read_ahead_run "G(u[t] = i1[t]) && (o2[0]:bv[1] = 1)")
+foreach(_case
+	"until|((o1[t+1]:bv[1] = 1) U (o2[t]:bv[1] = 1)) && (always ([t < 2] -> o2[t]:bv[1] = 0))"
+	"weak_until|((o1[t+1]:bv[1] = 1) W (o2[t]:bv[1] = 1)) && (always o2[t]:bv[1] = 0)"
+	"release|((o2[t]:bv[1] = 1) R (o1[t+1]:bv[1] = 1)) && (always o2[t]:bv[1] = 0)")
+	string(FIND "${_case}" "|" _bar)
+	string(SUBSTRING "${_case}" 0 ${_bar} _name)
+	math(EXPR _bar "${_bar} + 1")
+	string(SUBSTRING "${_case}" ${_bar} -1 _update)
+	add_multiline_repl_test(revision_pointwise-read_ahead_${_name}
+		"Updated specification.*o1\\[2\\] *:= (\\{ )?1( \\})?\n.*o1\\[3\\] *:= (\\{ )?1( \\})?\n"
+		STDIN "run 4 steps ${_read_ahead_run}\\n${_update}\\nF\\nF\\nF\\nq\\nq\\nq\\n"
+		ENV "TAU_OUTPUT_PREFER=o1=0"
+		FAIL_REGEX "no update|Error|Assertion|Aborted"
+		REQUIRES ltlsynt bv)
+endforeach()
+# No step from 1 on has o2 = 1, so the until has no witness.
+add_multiline_repl_test(revision_pointwise-read_ahead_until_takes_no_witness_before_the_update
+	"no update was performed"
+	STDIN "run 3 steps ${_read_ahead_run}\\n((o1[t+1]:bv[1] = 1) U (o2[t]:bv[1] = 1)) && (always o2[t]:bv[1] = 0)\\nF\\nF\\nq\\nq\\nq\\n"
+	FAIL_REGEX "Updated specification|Assertion|Aborted"
+	REQUIRES ltlsynt bv)
+# !(T U o2 = 1) is o2 = 0 from step 1 on, and does not ask o2[0] = 0.
+add_multiline_repl_test(revision_pointwise-read_ahead_until_refuted
+	"Updated specification.*o2\\[1\\] *:= (\\{ )?0( \\})?\n.*o2\\[2\\] *:= (\\{ )?0( \\})?\n"
+	STDIN "run 3 steps ${_read_ahead_run}\\n!((o1[t+1]:bv[1] = 1) U (o2[t]:bv[1] = 1)) && (always o1[t]:bv[1] = 1)\\nF\\nF\\nq\\nq\\nq\\n"
+	ENV "TAU_OUTPUT_PREFER=o2=1"
+	FAIL_REGEX "no update|Error|Assertion|Aborted"
+	REQUIRES ltlsynt bv)
+# A since is asked at the first step, 1. With o1 = 0 from there on its witness
+# is step 1 itself: o2[2] = 1.
+add_multiline_repl_test(revision_pointwise-read_ahead_since
+	"Updated specification.*o2\\[2\\] *:= (\\{ )?1( \\})?\n"
+	STDIN "run 4 steps ${_read_ahead_run}\\n((o1[t]:bv[1] = 1) S (o2[t+1]:bv[1] = 1)) && (always o1[t]:bv[1] = 0)\\nF\\nF\\nF\\nq\\nq\\nq\\n"
+	ENV "TAU_OUTPUT_PREFER=o2=0"
+	FAIL_REGEX "no update|Error|Assertion|Aborted"
+	REQUIRES ltlsynt bv)
+
+# A read of a missing step under a time constraint does not matter, also when a
+# temporal operator stands between the two, as the shift of o6[t+1] writes it.
+# Without the constraint the update depends on o5[0], which does not exist.
+foreach(_case
+	"read_ahead|always ((o5[t]:bv[1] = 1) -> (sometimes o6[t+1]:bv[1] = 1))"
+	"guarded|always ([t > 0] -> ((o5[t-1]:bv[1] = 1) -> (sometimes o6[t]:bv[1] = 1)))"
+	"guarded_under_until|always ([t < 1] || ((o5[t-1]:bv[1] = 1) U (o6[t]:bv[1] = 1)))")
+	string(FIND "${_case}" "|" _bar)
+	string(SUBSTRING "${_case}" 0 ${_bar} _name)
+	math(EXPR _bar "${_bar} + 1")
+	string(SUBSTRING "${_case}" ${_bar} -1 _update)
+	add_multiline_repl_test(revision_pointwise-new_stream_beside_a_goal_${_name}
+		"Updated specification.*Execution step: 2"
+		STDIN "run 3 steps G(u[t] = i1[t] && o1[t]:bv[1] = 0)\\n${_update}\\nF\\nF\\nq\\nq\\nq\\n"
+		FAIL_REGEX "no update|Error|Assertion|Aborted"
+		REQUIRES ltlsynt bv)
+endforeach()
+add_multiline_repl_test(revision_pointwise-new_stream_beside_a_goal_unguarded
+	"reads a step that does not exist.*no update was performed.*Execution step: 2"
+	STDIN "run 3 steps G(u[t] = i1[t] && o1[t]:bv[1] = 0)\\nalways ((o5[t-1]:bv[1] = 1) -> (sometimes o6[t]:bv[1] = 1))\\nF\\nF\\nq\\nq\\nq\\n"
+	FAIL_REGEX "Updated specification|Assertion|Aborted"
+	REQUIRES ltlsynt bv)
+
 # Whether x[t-k] in an update reads the steps the run played before it
 # (interpreter::update_lookback_reads_run), written at step 0 of a run with
 # o2 = 1. ON: at step 1 it reads o2[0]. OFF: it reads no step before the

@@ -7051,14 +7051,31 @@ std::pair<tref, tref> interpreter<node>::decide_missing_reads_(tref update)
 		}
 		return false;
 	};
-	for (tref part : tau::get(update).select_top([&](tref n) {
-		return tau::get(n).is(tau::wff)
-			&& (!zero_has_temporal<node>(n) || tail_only(n)); }))
+	// Each part counts at the steps the update can ask it at: a time
+	// constraint around a temporal operator leaves steps out for the parts
+	// below it too (early_time_detail::walk).
 	{
-		if (zero_has_temporal<node>(part)) continue;
-		for (int_t j = 0, k = zero_lookback<node>(part); j < k; ++j)
-			if (const auto x = zero_at<node>(part, j, false, true, &missing);
-				x.kind == zero_value::open_v) return { nullptr, x.read };
+		using early_time_detail::step_set;
+		tref open = nullptr;
+		auto part = [&](tref n, const step_set& asked) {
+			if (open || tail_only(n)) return false;
+			if (zero_has_temporal<node>(n)) return true;
+			for (int_t j = 0, k = zero_lookback<node>(n); j < k; ++j) {
+				if (!early_time_detail::has_step(asked,
+					static_cast<size_t>(j))) continue;
+				if (const auto x = zero_at<node>(n, j, false, true,
+					&missing); x.kind == zero_value::open_v)
+				{
+					open = x.read;
+					break;
+				}
+			}
+			return false;
+		};
+		auto read = [](tref, size_t) {};
+		early_time_detail::walk<node>(update, step_set::all(), false, read,
+			part, true);
+		if (open) return { nullptr, open };
 	}
 	subtree_map<node, tref> m;
 	for (tref st : tau::get(update).select_top([&](tref n) {
@@ -7688,15 +7705,28 @@ std::pair<trefs, bool> interpreter<node>::build_inputs_for_step(
 // moves onto the run's clock (by the step it takes effect at), and a revision
 // onto its game's (by minus that step). A constraint whose numeral the move
 // takes below 0 reads only steps past its numeral from step 0 on, where every
-// kind of constraint is constant: it is that constant, T or F.
+// kind of constraint is constant: it is that constant, T or F. With @p
+// update, @p f is an update moved onto the run's clock: its constraints on
+// run_time_variable are there already, and become constraints on `t`.
 template <NodeType node>
-static tref shift_time_constraints(tref f, const int_t by) {
+static tref shift_time_constraints(tref f, const int_t by,
+	const bool update = false)
+{
 	using tau = tree<node>;
-	if (!by) return f;
+	if (!by && !update) return f;
 	subtree_map<node, tref> moved;
 	for (tref c : tau::get(f).select_top(is<node, tau::constraint>)) {
 		const auto& rel = tau::get(c)[0];
 		const bool num_left = rel[0].is(tau::num);
+		if (update && rel[num_left ? 1 : 0].get_string()
+			== run_time_variable)
+		{
+			tref t = tau::get(tau::ctnvar, "t");
+			moved.emplace(c, tau::get(tau::constraint, tau::get(
+				rel.get_type(), num_left ? trefs{ rel.first(), t }
+					: trefs{ t, rel.second() })));
+			continue;
+		}
 		const int_t k = get_payload_int<node>(num_left ? rel[0] : rel[1]);
 		if (k + by < 0) {
 			moved.emplace(c, tau::trim(ctn_holds_at<node>(c, k + 1)
@@ -10152,7 +10182,7 @@ result<tref> interpreter<node>::prepare_update_at_time_point(tref update) {
 	// is refused, where it would wrap around to a negative time point.
 	if (auto past = moved_past_last_time_point<node>(update, time_point))
 		return r.with_error(code::unsupported_operation, *past);
-	update = shift_time_constraints<node>(update, time_point);
+	update = shift_time_constraints<node>(update, time_point, true);
 	trefs io_vars = tau::get(update).select_top(is_child<node, tau::io_var>);
 	tref shifted = shift_const_io_vars_in_fm<node>(update, io_vars,
 		time_point);
@@ -15204,7 +15234,8 @@ static tref shift_written_term(tref term, int_t by) {
 			trefs io_vars = tau::get(spec).select_top(
 				is_child<node, tau::io_var>);
 			tref shifted = shift_time_constraints<node>(
-				shift_const_io_vars_in_fm<node>(spec, io_vars, by), by);
+				shift_const_io_vars_in_fm<node>(spec, io_vars, by), by,
+				true);
 			auto packed = node::ba::pack_tau_ba(shifted);
 			if (!packed) return nullptr;
 			moved.emplace(b, build_bf_ba_constant<node>(*packed, tau_id));
