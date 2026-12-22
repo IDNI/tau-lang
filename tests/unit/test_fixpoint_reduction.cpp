@@ -700,6 +700,13 @@ TEST_SUITE("the game of a reduced formula follows its meaning") {
 		g.past_over = 30;
 		CHECK(check_words(g, 400, 60) == 400);
 	}
+	TEST_CASE("a part followed as a whole beside one the rules follow") {
+		const char* f = "(U p (W (| (R p@2 q) (U p i)) (-> (F p) (G i@1))))";
+		const game g(f);
+		REQUIRE(g.arena);
+		std::mt19937 rng(8);
+		CHECK(agrees(g, { true, { { parse(f), 2 } } }, rng, 1000));
+	}
 	TEST_CASE("untils under other operators, in any nesting") {
 		std::mt19937 rng(5);
 		for (const char* f : { "(F (G (U p q)))", "(G (F (G (U p q))))",
@@ -849,16 +856,21 @@ TEST_SUITE("the size of the game") {
 		CHECK(game("(G (S i (F (G p))))").r.flags()
 			== game("(F (G p))").r.flags());
 	}
-	TEST_CASE("many literals with their own flags") {
-		CHECK(vertices("(U (W (& (U (& i q) (| i (! q))) (G (| (! i) p)))"
-			" (R (| q (| p (! q))) (R (! i) (| i (! p)))))"
-			" (R (R (& (| p i) (! i)) (& q (! p)))"
-			" (W (R p (! i)) (G (| p i)))))") < 4000);
-	}
 	TEST_CASE("an until over weak untils is followed as a whole") {
 		CHECK(vertices("(U (& (W q@1 i) (W i p)) (G q))") < 60);
 		CHECK(vertices("(U (& (W i@2 i) (W q (& i@1 p[1]))) (G (! q)))")
 			< 200);
+	}
+	// one way to follow each of these has few flags, the other hundreds
+	TEST_CASE("the longer of two descriptions is not finished") {
+		CHECK(vertices("(U (W (& (U (& i q) (| i (! q))) (G (| (! i) p)))"
+			" (R (| q (| p (! q))) (R (! i) (| i (! p)))))"
+			" (R (R (& (| p i) (! i)) (& q (! p)))"
+			" (W (R p (! i)) (G (| p i)))))") < 80);
+		CHECK(vertices("(U (T (& (S (G q) (W q i)) (S (| q p) (F p)))"
+			" (! (T (F p) (R (! p) (! p))))) (S (-> (G (O p))"
+			" (T (O (! p)) (F i))) (S (R (O i) (H (! i)))"
+			" (F (S q (! i))))))") < 10);
 	}
 	TEST_CASE("weak untils and their negations do not multiply") {
 		CHECK(vertices("(F (! (| (| (U (| p (! p)) i) (W (! p) (! p)))"
