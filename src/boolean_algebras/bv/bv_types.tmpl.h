@@ -5,8 +5,10 @@
 
 namespace idni::tau_lang {
 
-/** @brief Memo tag of is_bv_type_family. */
+/** @brief Memo tag of is_bv_type_family, for the unsigned types `bv[n]`. */
 struct bv_family_name;
+/** @brief Memo tag of is_int_type_family. */
+struct int_family_name;
 
 /** @internal @copydoc bv_type @endinternal */
 template<NodeType node>
@@ -28,16 +30,56 @@ size_t bv_type_id(size_t bitwidth) {
 	return ba_types<node>::id(bv_type<node>(bitwidth));
 }
 
+/** @internal @copydoc int_type @endinternal */
+template<NodeType node>
+tref int_type(size_t bitwidth) {
+	using tau = tree<node>;
+
+	DBG(assert(bitwidth >= 1 && bitwidth <= 0xffff);)
+	tref subtype = tau::get(tau::subtype, tau::get_num(bitwidth));
+	tref type = tau::get(node(tau::type, dict("int")), subtype);
+	return tau::get(tau::typed, type);
+}
+
+/** @internal @copydoc int_type_id @endinternal */
+template<NodeType node>
+size_t int_type_id(size_t bitwidth) {
+	return ba_types<node>::id(int_type<node>(bitwidth));
+}
+
+/** @internal @copydoc is_int_type_family(tref) @endinternal */
+template<NodeType node>
+bool is_int_type_family(tref t) {
+	return ba_types_detail::type_tree_name_is<int_family_name, node>(t, "int");
+}
+
+/** @internal @copydoc is_int_type_family(size_t) @endinternal */
+template<NodeType node>
+bool is_int_type_family(size_t ba_type_id) {
+	return ba_types_detail::type_tree_name_is<int_family_name, node>(
+		ba_type_id, "int");
+}
+
 /** @internal @copydoc is_bv_type_family(tref) @endinternal */
 template<NodeType node>
 bool is_bv_type_family(tref t) {
-	return ba_types_detail::type_tree_name_is<bv_family_name, node>(t, "bv");
+	return ba_types_detail::type_tree_name_is<bv_family_name, node>(t, "bv")
+		|| is_int_type_family<node>(t);
 }
 
 /** @internal @copydoc is_bv_type_family(size_t) @endinternal */
 template<NodeType node>
 bool is_bv_type_family(size_t ba_type_id) {
-	return ba_types_detail::type_tree_name_is<bv_family_name, node>(ba_type_id, "bv");
+	return ba_types_detail::type_tree_name_is<bv_family_name, node>(
+			ba_type_id, "bv")
+		|| is_int_type_family<node>(ba_type_id);
+}
+
+/** @internal @copydoc bv_type_id_like @endinternal */
+template<NodeType node>
+size_t bv_type_id_like(size_t ba_type_id, size_t bitwidth) {
+	return is_int_type_family<node>(ba_type_id)
+		? int_type_id<node>(bitwidth) : bv_type_id<node>(bitwidth);
 }
 
 /** @internal @copydoc is_tref_bv_type_family @endinternal */

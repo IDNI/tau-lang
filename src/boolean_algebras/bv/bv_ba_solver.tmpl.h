@@ -1847,7 +1847,14 @@ static bool bv_tighten_model_in_order(bv expr,
 		return i < bits.size() && bits[bits.size() - 1 - i] == '1';
 	};
 	auto tighten_variable = [&](tref var, const bv& bv_var) {
-		for (uint32_t i = bv_var.getSort().getBitVectorSize(); i-- > 0;) {
+		const uint32_t n = bv_var.getSort().getBitVectorSize();
+		const bool is_signed = is_int_type_family<node>(
+			tree<node>::get(var).get_ba_type());
+		for (uint32_t i = n; i-- > 0;) {
+			// the top bit of an int[n] is its sign: the greatest value
+			// has it clear
+			const bool wanted_bit = maximum
+				!= (is_signed && i + 1 == n);
 			bv bit = tm.mkTerm(tm.mkOp(cvc5::Kind::BITVECTOR_EXTRACT,
 				{ i, i }), { bv_var });
 			auto pinned = [&](bool value) {
@@ -1855,8 +1862,8 @@ static bool bv_tighten_model_in_order(bv expr,
 					tm.mkTerm(cvc5::Kind::EQUAL,
 						{ bit, tm.mkBitVector(1, value ? 1 : 0) }) });
 			};
-			bv wanted = pinned(maximum);
-			if (bit_of(model.find(var)->second, i) == maximum) {
+			bv wanted = pinned(wanted_bit);
+			if (bit_of(model.find(var)->second, i) == wanted_bit) {
 				expr = wanted;
 				continue;
 			}
@@ -1867,7 +1874,7 @@ static bool bv_tighten_model_in_order(bv expr,
 				model = std::move(*better);
 				expr = wanted;
 			} else if (status == bv_sat_status::unsat)
-				expr = pinned(!maximum);
+				expr = pinned(!wanted_bit);
 			else return false;
 		}
 		return true;
@@ -1975,7 +1982,9 @@ static result<std::optional<solution<node>>> solve_bv_model(const tref form,
 	for (const auto& [tau_var, cte] : *model)
 		s.emplace(tau::get(tau::bf, tau_var),
 			tau::get(tau::bf, tau::get_ba_constant(cte,
-				bv_type<node>(cte.getSort().getBitVectorSize()))));
+				get_ba_type_tree<node>(bv_type_id_like<node>(
+					tau::get(tau_var).get_ba_type(),
+					cte.getSort().getBitVectorSize())))));
 	LOG_DEBUG << "Bitvector system is sat, model read from cvc5: " << LOG_VAL(s);
 	LOG_TRACE << "solve_bv/s: " << LOG_VAL(s);
 	return r.with_value(std::move(s));

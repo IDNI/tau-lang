@@ -490,6 +490,14 @@ result<std::string> build_atom_term_expr(tref term, size_t sibling_type = 0) {
 		return r.with_value("::idni::tau_lang::build_bf_neg<::idni::tau_lang::tau_pack::"
 			"node_t>(" + inner_expr + ")");
 	}
+	// A cast is rebuilt at its type; its operand has a type of its own.
+	if (tau::get(trimmed).is(tau::bf_cast)) {
+		TAU_TRY(auto operand_expr, build_atom_term_expr<node>(
+			tau::get(trimmed).first(), 0));
+		return r.with_value("::idni::tau_lang::build_bf_cast<"
+			"::idni::tau_lang::tau_pack::node_t>(" + operand_expr + ", "
+			+ std::to_string(tau::get(trimmed).get_ba_type()) + ")");
+	}
 	// A binary bf operator (e.g. `x & y`) is likewise rebuilt with its own
 	// build_bf_* runtime builder, recursing into both operands.
 	{
@@ -507,6 +515,8 @@ result<std::string> build_atom_term_expr(tref term, size_t sibling_type = 0) {
 		else if (tau::get(trimmed).is(tau::bf_mul)) fn = "build_bf_mul";
 		else if (tau::get(trimmed).is(tau::bf_div)) fn = "build_bf_div";
 		else if (tau::get(trimmed).is(tau::bf_mod)) fn = "build_bf_mod";
+		else if (tau::get(trimmed).is(tau::bf_min)) fn = "build_bf_min";
+		else if (tau::get(trimmed).is(tau::bf_max)) fn = "build_bf_max";
 		if (fn) {
 			tref lhs = tau::get(trimmed).first();
 			tref rhs = tau::get(trimmed).second();

@@ -2660,7 +2660,9 @@ result<tref> api<node>::anti_prenex(tref fm) {
 		TAU_TRY(auto widened, pack_widen_arithmetic<node>(
 			fuse_constants<node>(fm)));
 		TAU_TRY(auto simplified, simplify(widened));
-		TAU_TRY(auto a, anti_prenexing::anti_prenex<node>(simplified));
+		TAU_TRY(auto a, pack_ask_over_carriers<node>(simplified,
+			[](tref asked) {
+				return anti_prenexing::anti_prenex<node>(asked); }));
 		r = a;
 		DBG(assert(r.is_well_formed());)
 		return r;
@@ -2687,7 +2689,9 @@ result<tref> api<node>::eliminate_quantifiers(tref fm) {
 		TAU_TRY(expanded, pack_widen_arithmetic<node>(
 			fuse_constants<node>(expanded)));
 		TAU_TRY(auto applied, simplify(expanded));
-		TAU_TRY(auto e, anti_prenexing::anti_prenex<node>(applied));
+		TAU_TRY(auto e, pack_ask_over_carriers<node>(applied,
+			[](tref asked) {
+				return anti_prenexing::anti_prenex<node>(asked); }));
 		// The substitutions of the elimination build atoms whose folds
 		// wait for the widening pass; the pass gives them their folds.
 		TAU_TRY(e, pack_widen_arithmetic<node>(e));

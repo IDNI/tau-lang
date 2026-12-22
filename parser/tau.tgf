@@ -67,13 +67,14 @@ fp_fallback            => "first":first_sym | "last":last_sym
                         | capture | expr_ref | wff | bf.
 ref_args               => '(' [ (_ bf:ref_arg) (_ ',' _ ref_arg)* ] _ ')'.
 # A reference standing as an expression. A 2-argument min/max call is the
-# builtin bitvector term (bf_min/bf_max), and a call named exactly by a prefix
+# builtin bitvector term (bf_min/bf_max), a 1-argument neg/abs call the builtin
+# bf_opposite/bf_abs, and a call named exactly by a prefix
 # temporal operator word whose argument is also a formula, `G(p(x))`, is that
 # operator over the parenthesized formula, as `G (p(x))` is: both kinds of
 # names are reserved, and no definition takes a temporal operator word as its
 # name. A name that only starts with such a word (`Ok`, `Above`, `alwaysOn`)
 # is an ordinary name: its call is never read as the operator over the rest.
-expr_ref               => ref & ~bf_min & ~bf_max & ~temporal_call.
+expr_ref               => ref & ~bf_min & ~bf_max & ~bf_opposite & ~bf_abs & ~temporal_call.
 temporal_call          => temporal_word_ref & temporal_prefix.
 temporal_word_ref      => temporal_word [offsets] ref_args [typed]
                           [_ "fallback" __ fp_fallback].
@@ -94,7 +95,7 @@ wff[general]           => ('(' _ wff _ ')')                  :wff_parenthesis
                         | (wff_nsem _ '?' _ wff_nsem _ ':' _ wff_nsem) :wff_conditional
                         | ("all"     __ q_vars  __ wff_nsem) :wff_all
                         | ("ex"      __ q_vars  __ wff_nsem) :wff_ex
-                          # neither a 2-argument min/max call nor a prefix
+                          # neither a builtin call (min, max, neg, abs) nor a prefix
                           # temporal operator over a parenthesized formula
                           # (see expr_ref)
                         |  expr_ref                          :wff_ref
@@ -136,7 +137,7 @@ wff_scoped_or          => ((wff_or_operand _ "||") & ~(or_closed_syntax _ "||"))
 # outside the subset uses the binary rule. In particular a name followed by
 # whitespace in an implicit product can also end in a scope keyword (Gex).
 or_closed_syntax       => wff_parenthesis | constraint | history | capture | wff_t | wff_f
-                        | (or_closed_call & ~bf_min & ~bf_max)
+                        | (or_closed_call & ~bf_min & ~bf_max & ~bf_opposite & ~bf_abs)
                         | or_closed_term _ ("<=" | "=" | "!=" | "<" | "!<" | "!<="
                             | ">" | "!>" | ">=" | "!>=") _ or_closed_term
                         | or_closed_term _ "<=" _ or_closed_term _ "<=" _ or_closed_term
@@ -152,7 +153,7 @@ or_closed_factor       => (or_product_name __)* (or_closed_names | or_closed_una
 or_closed_unary        => ('(' _ type _ ')' _)* or_closed_atom (_ "'")*.
 or_product_name        => or_closed_names & ~([chars] ("all" | "ex" | "fallback")).
 or_closed_names        => bf & chars.
-or_closed_atom         => bf_parenthesis | ba_constant | variable | bf_min | bf_max
+or_closed_atom         => bf_parenthesis | ba_constant | variable | bf_min | bf_max | bf_opposite | bf_abs
                         | bf_t | bf_f | capture | or_closed_call.
 
 # the left operand of ^^ and && is not a chain of the same connective: a
@@ -239,7 +240,7 @@ bf[general]            => ('(' _ (bf & ~type) _ ')')          :bf_parenthesis
                         | bf_nor | bf_xnor | bf_nand | bf_or | bf_xor | bf_and
                           # bf_neg_oprnd can contain only unary operations
                         | ((bf_parenthesis | ba_constant
-                          | variable | bf_min | bf_max | bf_ref
+                          | variable | bf_min | bf_max | bf_opposite | bf_abs | bf_ref
                           | bf_t | bf_f | bf_neg | capture)
                                 :bf_neg_oprnd _ "'")         :bf_neg
                         | bf_nosep_or_capture.
@@ -300,9 +301,13 @@ bf_primary             => ba_constant | variable
                           # with a 2-argument function call named min/max
                         | ("min" _ '(' _ bf _ ',' _ bf _ ')') :bf_min
                         | ("max" _ '(' _ bf _ ',' _ bf _ ')') :bf_max
+                          # the opposite and the magnitude of a number, which
+                          # the tree holds as 0 - x and max(x, 0 - x)
+                        | ("neg" _ '(' _ bf _ ')')            :bf_opposite
+                        | ("abs" _ '(' _ bf _ ')')            :bf_abs
                         | ('(' _ type _ ')' _
                            (bf_parenthesis | ba_constant | variable
-                           | bf_min | bf_max | bf_ref
+                           | bf_min | bf_max | bf_opposite | bf_abs | bf_ref
                            | bf_t | bf_f | bf_neg | bf_cast | capture
                            | bf_fall | bf_fex)
                                 :bf_cast_oprnd)              :bf_cast
@@ -310,11 +315,11 @@ bf_primary             => ba_constant | variable
                         | ('0' [ typed ])                    :bf_f.
                           # bf_and alternation without a separator between operands
 bf_nosep_or_capture[nosep] => ((bf_parenthesis | variable
-                           | bf_min | bf_max | bf_ref | bf_neg
+                           | bf_min | bf_max | bf_opposite | bf_abs | bf_ref | bf_neg
                            | bf_and_nosep | capture)
                                 :bf_and_nosep_1st_oprnd
                            (bf_parenthesis | ba_constant
-                           | variable | bf_min | bf_max | bf_ref
+                           | variable | bf_min | bf_max | bf_opposite | bf_abs | bf_ref
                            | bf_neg | capture)
                                 :bf_and_nosep_2nd_oprnd)     :bf_and_nosep.
 bf_nosep_or_capture    =>                                     capture.

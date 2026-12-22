@@ -3631,7 +3631,8 @@ static bool comparison_is_totally_ordered(tref n) {
 		if (!nm.has_value()) continue;
 		std::string s = nm.value();
 		if (!s.empty() && s[0] == ':') s.erase(0, 1);
-		if (s.starts_with("bv")) return true;
+		if (s.starts_with("bv") || s == "int" || s.starts_with("int["))
+			return true;
 	}
 	return false;
 }

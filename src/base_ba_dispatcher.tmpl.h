@@ -141,12 +141,33 @@ std::vector<std::string> base_ba_dispatcher<BAs...>::types() {
 	return { ba_descriptor<BAs, node_t>::type_name... };
 }
 
+/** @internal @copydoc base_ba_dispatcher::type_name_count @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+consteval std::size_t base_ba_dispatcher<BAs...>::type_name_count() {
+	std::size_t n = 0;
+	pack_visit_all<node_t>([&]<typename BA>() {
+		++n;
+		if constexpr (ba_has_other_families<node_t, BA>)
+			n += ba_descriptor<BA, node_t>::other_type_names.size();
+	});
+	return n;
+}
+
 /** @internal @copydoc base_ba_dispatcher::type_names @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-constexpr std::array<std::string_view, sizeof...(BAs)>
-base_ba_dispatcher<BAs...>::type_names() {
-	return { std::string_view(ba_descriptor<BAs, node_t>::type_name)... };
+constexpr auto base_ba_dispatcher<BAs...>::type_names() {
+	std::array<std::string_view, type_name_count()> names{};
+	std::size_t i = 0;
+	pack_visit_all<node_t>([&]<typename BA>() {
+		names[i++] = ba_descriptor<BA, node_t>::type_name;
+		if constexpr (ba_has_other_families<node_t, BA>)
+			for (std::string_view name
+				: ba_descriptor<BA, node_t>::other_type_names)
+				names[i++] = name;
+	});
+	return names;
 }
 
 /** @internal @copydoc base_ba_dispatcher::types_joined_length @endinternal */

@@ -871,16 +871,18 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				// with no bits is stored or a later path names an
 				// internal check: the error discards the whole tree, as
 				// for a numeral out of range.
-				if (ch.size() == 2 && pack_owns_ba_type_name<node>("bv")
-					&& m_get(ch[0]).get_string() == "bv")
+				if (const std::string family = m_get(ch[0]).get_string();
+					ch.size() == 2 && (family == "bv" || family == "int")
+					&& pack_owns_ba_type_name<node>(family))
 				{
 					const std::string w = parse_tree::get(ch[1])
 						.get_terminals();
 					auto v = parse_whole_integer<uint64_t>(w);
 					if (!v || *v < 1 || *v > 0xffff)
-						r.error(code::invalid_argument, "a bitvector "
-							"width is a number from 1 to 65535",
-							{{label::value, "bv[" + w + "]"}});
+						r.error(code::invalid_argument, family == "bv"
+							? "a bitvector width is a number from 1 to 65535"
+							: "an integer width is a number from 1 to 65535",
+							{{label::value, family + "[" + w + "]"}});
 				}
 				x = ch.size() == 2
 					? get(node(nt, name_data, is_term, ba_type),
@@ -933,6 +935,21 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				for (tref c : ptr.children())
 					if (m_ref(c)) ch.push_back(m_ref(c));
 				x = ch.empty() ? getx_data(0) : getx(ch);
+				break;
+			}
+
+			// neg(a) is 0 - a and abs(a) is max(a, 0 - a). The data of the
+			// operator marks it as such a call until the tree is typed:
+			// abs of an unsigned value is refused then.
+			case tau_parser::bf_opposite:
+			case tau_parser::bf_abs: {
+				tref a = m_ref(ptr.only_child());
+				tref zero = get(bf, get(node(bf_f, 0, is_term, ba_type)));
+				tref opposite = get(node(bf_sub, 1, is_term, ba_type),
+					trefs{ zero, a });
+				x = nt == tau_parser::bf_opposite ? opposite
+					: get(node(bf_max, 1, is_term, ba_type),
+						trefs{ a, get(bf, opposite) });
 				break;
 			}
 

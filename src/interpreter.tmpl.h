@@ -2068,13 +2068,14 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 		return refused(c, "whether a value of an uninterpreted constant "
 			"meets the condition it is chosen from could not be decided");
 	};
-	// a bitvector type, by its name (`:bv[n]`, the colon is optional)
+	// a bitvector type, by its name (`:bv[n]`, the colon is optional), or
+	// one that reads its bits as signed numbers (`:int[n]`)
 	auto is_bitvector = [](size_t tid) {
 		auto n = get_ba_type_name<node>(tid);
 		if (!n.has_value()) return false;
 		std::string_view v = n.value();
 		if (v.starts_with(":")) v.remove_prefix(1);
-		return v.starts_with("bv");
+		return v.starts_with("bv") || v.starts_with("int[");
 	};
 	// the value of @p c in a model of @p fm that the solver gives;
 	// nullptr, with the solver's report in @p why, when it gives none
@@ -2310,11 +2311,20 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 		if (!zero_meets) return undecided(c);
 		if (!present(cur, c)) value = zero;
 		else if (is_bitvector(tid)) {
-			// the least number: c <= lo is unsatisfiable, c <= hi is not
+			// The least number: c <= lo is unsatisfiable, c <= hi is not.
+			// The numbers are those of the bits read unsigned, in every
+			// type over them: in int[n] the numbers from 0 up come first,
+			// then the negative ones from the least.
+			const auto unsigned_type = pack_type_of_reading<node>(tid, false,
+				static_cast<unsigned short>(pack_modular_width<node>(tid)));
+			auto as_bits = [&](tref x) {
+				return unsigned_type && *unsigned_type != tid
+					? build_bf_cast<node>(x, *unsigned_type) : x;
+			};
 			auto at_most_bound = [&](tref kv) -> std::optional<bool> {
 				if (!kv) return std::nullopt;
 				return sat(tau::build_wff_and(cur,
-					tau::build_bf_lteq(c, kv)));
+					tau::build_bf_lteq(as_bits(c), as_bits(kv))));
 			};
 			auto at_most = [&](size_t k) {
 				return at_most_bound(pack_value_constant<node>(tid, k));

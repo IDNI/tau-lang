@@ -969,7 +969,8 @@ result<tref> normalize_non_temp(tref fm) {
 	std::string cut_off;
 	{
 		auto sg = r.open("anti_prenex");
-		auto pushed = anti_prenexing::anti_prenex<node>(fm);
+		auto pushed = pack_ask_over_carriers<node>(fm, [](tref asked) {
+			return anti_prenexing::anti_prenex<node>(asked); });
 		for (const auto& n : pushed.report().nodes()) {
 			if (n.tag != code::warning) continue;
 			if (node_attr_value(pushed.report(), n, label::limit)) {

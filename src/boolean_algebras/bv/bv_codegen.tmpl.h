@@ -21,9 +21,11 @@ namespace idni::tau_lang {
 
 // A self-contained C++ expression of type tref: an IIFE that builds the exact
 // bitvector value as a real bv constant via the BA's own constant pool, so
-// the generated program never re-derives the value from anything else.
+// the generated program never re-derives the value from anything else. The
+// value is spelled by its bits and typed as @p type, `bv[n]` or `int[n]`.
 template <NodeType node>
-inline std::string bv_witness_expr(const bv& value, size_t width) {
+inline std::string bv_witness_expr(const bv& value, size_t width, size_t type) {
+	const std::string family = is_int_type_family<node>(type) ? "int" : "bv";
 	std::ostringstream ss;
 	ss << "[]() -> ::idni::tref {\n"
 	   << "\t\t\t\tusing node_t = ::idni::tau_lang::tau_pack::node_t;\n"
@@ -34,7 +36,7 @@ inline std::string bv_witness_expr(const bv& value, size_t width) {
 	   << "\t\t\t\t::idni::tref witness_raw = "
 	   << "::idni::tau_lang::ba_constants<node_t>::get(c, "
 	   << "::idni::tau_lang::ba_descriptor<::idni::tau_lang::bv, node_t>"
-	   << "::type_tree_for(" << width << "));\n"
+	   << "::family_type_tree(\"" << family << "\", " << width << "));\n"
 	   << "\t\t\t\treturn ::idni::tau_lang::tree<node_t>::get("
 	   << "::idni::tau_lang::tree<node_t>::bf, witness_raw);\n"
 	   << "\t\t\t}()";
@@ -91,7 +93,8 @@ static std::optional<std::string> bv_codegen_witness(tref var, tref conj) {
 	size_t width = width_r.value();
 	if (auto value = bv_single_equality_constant<node>(var, conj,
 		width); value)
-		return bv_witness_expr<node>(*value, width);
+		return bv_witness_expr<node>(*value, width,
+			tau::get(var).get_ba_type());
 	// The descriptor's solve widens the atoms first when bv-widening is
 	// on, as the oracle that proved the edge feasible did. It fails only
 	// on a widening cap or an internal inconsistency of its translation;
@@ -103,7 +106,8 @@ static std::optional<std::string> bv_codegen_witness(tref var, tref conj) {
 	if (it == sol->end()) return std::nullopt;
 	tref cst = tau::trim(it->second);
 	if (!tau::get(cst).is_ba_constant()) return std::nullopt;
-	return bv_witness_expr<node>(std::get<bv>(tau::get(cst).get_ba_constant()), width);
+	return bv_witness_expr<node>(std::get<bv>(tau::get(cst).get_ba_constant()),
+		width, tau::get(var).get_ba_type());
 }
 
 // The codegen_constant_expr capability: spells the trimmed bitvector constant
@@ -117,7 +121,8 @@ static result<std::optional<std::string>> bv_codegen_constant_expr(tref cst) {
 	TAU_TRY(tref type_tree, tau::get(cst).get_ba_type_tree());
 	TAU_TRY(size_t width, get_bv_size<node>(type_tree));
 	return r.with_value(bv_witness_expr<node>(
-		std::get<bv>(tau::get(cst).get_ba_constant()), width));
+		std::get<bv>(tau::get(cst).get_ba_constant()), width,
+		tau::get(cst).get_ba_type()));
 }
 
 } // namespace idni::tau_lang

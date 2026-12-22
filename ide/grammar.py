@@ -127,14 +127,19 @@ def grammar_commands(raw: str) -> list[tuple[list[str], str]]:
 
 def algebra_type_names(algebras: Path) -> list[str]:
     """The type names the descriptors of the algebras under @p algebras
-    declare (`type_name = "..."`), sorted; the template's excluded."""
+    declare (`type_name = "..."` and the names in `other_type_names{ ... }`),
+    sorted; the template's excluded."""
     names = set()
     for descriptor in algebras.glob("*/*_descriptor.tmpl.h"):
         if descriptor.parent.name.startswith("_"):
             continue
-        m = re.search(r'\btype_name\s*=\s*"([^"]+)"', descriptor.read_text())
+        text = descriptor.read_text()
+        m = re.search(r'\btype_name\s*=\s*"([^"]+)"', text)
         if m:
             names.add(m.group(1))
+        m = re.search(r'\bother_type_names\s*\{([^}]*)\}', text)
+        if m:
+            names.update(re.findall(r'"([^"]+)"', m.group(1)))
     return sorted(names)
 
 

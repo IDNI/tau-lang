@@ -137,6 +137,59 @@ result<bv> bv_constant_from_literal(const bv_literal_parts& lit, tref type_tree)
 	return bv_constant_from_digits(bv_size, lit.digits, lit.base);
 }
 
+/// The value @p v, read in two's complement, in decimal.
+inline std::string signed_decimal(const bv& v) {
+	const std::string bits = v.getBitVectorValue(2);
+	const size_t n = v.getSort().getBitVectorSize();
+	if (bits.size() < n || bits.front() != '1') return v.getBitVectorValue(10);
+	// the magnitude of the least value is its own negative modulo 2^n, read
+	// unsigned
+	return "-" + normalize_bv(make_bitvector_sub(
+		make_bitvector_bottom_elem(n), v)).getBitVectorValue(10);
+}
+
+/**
+ * @internal
+ * @brief The constant of `int[n]` spelled @p src: a decimal, with a sign
+ * before it when negative, is the number and must be from -2^(n - 1) to
+ * 2^(n - 1) - 1; `#b` and `#x` (or `0b`, `0x`) digits are the n bits.
+ * @endinternal
+ */
+template<typename...BAs>
+requires BAsPack<BAs...>
+result<typename node<BAs...>::constant_with_type> parse_int(
+		const std::string& src, const std::string& normalized,
+		tref type_tree) {
+	using constant_t = typename node<BAs...>::constant_with_type;
+	result<constant_t> r;
+	TAU_TRY(const size_t n, get_bv_size<node<BAs...>>(type_tree));
+	std::string text = normalized;
+	const auto at = text.find_first_not_of(bv_literal_space);
+	const bool negative = at != std::string::npos && text[at] == '-';
+	if (negative) text = text.substr(at + 1);
+	const auto lit = split_bv_literal(canonical_bv_literal(text));
+	if (!lit || (negative && (lit->base != 10
+		|| text.find_first_of(bv_literal_space) == 0)))
+		return r.with_error(code::parse_error,
+			"not a number an integer type can hold: a decimal, with a "
+			"minus sign when negative, or the bits, #b... or #x...",
+			{{label::value, src}});
+	TAU_TRY(bv v, bv_constant_from_digits(n, lit->digits, lit->base));
+	if (lit->base == 10) {
+		// the magnitude m fits n bits: with a sign, m may be up to
+		// 2^(n - 1), where only the least value has the top bit set
+		const std::string bits = v.getBitVectorValue(2);
+		const bool top = bits.size() == n && bits.front() == '1';
+		if (top && (!negative || bits.find('1', 1) != std::string::npos))
+			return r.with_error(code::parse_error,
+				"the number is out of the range of the integer type",
+				{{label::value, src}, {label::width, n}});
+		if (negative) v = normalize_bv(make_bitvector_sub(
+			make_bitvector_bottom_elem(n), v));
+	}
+	return r.with_value(constant_t{ v, type_tree });
+}
+
 template<typename...BAs>
 requires BAsPack<BAs...>
 result<typename node<BAs...>::constant_with_type> parse_bv(const std::string& src,
@@ -152,6 +205,9 @@ result<typename node<BAs...>::constant_with_type> parse_bv(const std::string& sr
 			normalized[at + 1] = base == 'b' || base == 'B' ? 'b' : 'x';
 		}
 	}
+
+	if (is_int_type_family<node<BAs...>>(type_tree))
+		return parse_int<BAs...>(src, normalized, type_tree);
 
 	// The canonical spelling first; a literal it does not give a constant
 	// for is read as written, so that its report names it as written.
