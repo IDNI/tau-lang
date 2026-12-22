@@ -8,8 +8,9 @@
 //   start p       p holds at the first step.
 // `always p` is `!event(!p)`, `always sometimes p` is `recurrence p`, and a
 // goal that waits, as `p until q`, is an event whose past formula remembers
-// the wait: `q && !(before (once !p))`. A past formula reads the letters of
-// its step and one flag for each `since` in it.
+// the wait: `q && !(before (once !p))`. Where no such rule applies, the flags
+// follow what the formula still asks of the steps ahead. A past formula reads
+// the letters of its step and one flag for each `since` in it.
 // The game of the expression walks its residual: an event met, or whose last
 // instance has passed, is replaced by its value. The recurrences left in a
 // residual are played on the leaves of the Zielonka tree of the residual.
@@ -29,10 +30,14 @@
 #define __IDNI__TAU__FIXPOINT_REDUCTION_H__
 
 #include <algorithm>
+#include <array>
+#include <cstdint>
+#include <initializer_list>
 #include <map>
 #include <optional>
 #include <set>
 #include <tuple>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -119,7 +124,7 @@ public:
 
 	/// The formula @p x asked at step @p start, reading nothing before it.
 	int clause(int x, int start) {
-		const int e = at_start(x);
+		const int e = refused_ ? bottom_ : at_start(x);
 		first_steps_ = std::max(first_steps_, start);
 		starts_.emplace_back(e, start);
 		return static_cast<int>(starts_.size()) - 1;
@@ -160,12 +165,19 @@ private:
 	struct formula {
 		op k;
 		int a, b;
-		auto key() const { return std::tie(k, a, b); }
-		bool operator<(const formula& o) const { return key() < o.key(); }
+		bool operator==(const formula&) const = default;
+	};
+	struct formula_hash {
+		size_t operator()(const formula& f) const {
+			uint64_t h = static_cast<uint64_t>(f.k);
+			for (int x : { f.a, f.b }) h = (h ^ static_cast<uint32_t>(x))
+				* 0x9e3779b97f4a7c15u, h ^= h >> 32;
+			return static_cast<size_t>(h);
+		}
 	};
 	int_vector<formula> f_;
 	int_vector<bool> past_;
-	std::map<formula, int> formula_ids_;
+	std::unordered_map<formula, int, formula_hash> formula_ids_;
 	std::map<int, int> neg_; // of the untils
 	int false_ = 0, true_ = 0;
 
@@ -187,12 +199,18 @@ private:
 	int join(op k, int x, int y) {
 		const int unit = k == op::conj ? true_ : false_;
 		const int zero = k == op::conj ? false_ : true_;
-		const op other = k == op::conj ? op::disj : op::conj;
 		if (x == zero || y == zero) return zero;
 		if (x == unit || x == y) return y;
 		if (y == unit) return x;
-		std::set<int> all, xs;
+		std::set<int> all;
 		operands(k, x, all), operands(k, y, all);
+		return join(k, all);
+	}
+	int join(op k, const std::set<int>& all) {
+		const int unit = k == op::conj ? true_ : false_;
+		const int zero = k == op::conj ? false_ : true_;
+		const op other = k == op::conj ? op::disj : op::conj;
+		std::set<int> xs;
 		int value = k == op::conj ? 1 : 0;
 		for (int o : all) {
 			if (f_[o].k != op::letter) xs.insert(o);
@@ -205,31 +223,91 @@ private:
 		for (int o : xs)
 			if (f_[o].k == op::neg && xs.contains(f_[o].a)) return zero;
 		int out = unit;
-		for (int o : xs) {
+		const std::vector<int> each(xs.rbegin(), xs.rend());
+		for (int o : each) {
 			std::set<int> parts;
 			if (f_[o].k == other) operands(other, o, parts);
 			if (std::any_of(parts.begin(), parts.end(),
-				[&](int p) { return xs.contains(p); })) continue;
-			out = out == unit ? o : make({ k, out, o });
+				[&](int p) { return xs.contains(p); })
+				|| (!is_past(o) && std::any_of(xs.begin(), xs.end(),
+					[&](int p) { return p != o && !is_past(p)
+						&& (k == op::conj ? implies(p, o)
+							: implies(o, p)); }))) xs.erase(o);
 		}
+		for (int o : xs) out = out == unit ? o : make({ k, out, o });
 		return out;
 	}
+	// whether the shapes of two formulas show that x implies y
+	std::unordered_map<uint64_t, bool> implies_; // by both numbers
+	bool implies(int x, int y) {
+		if (x == y || x == false_ || y == true_) return true;
+		if (x == true_ || y == false_) return false;
+		const uint64_t both = static_cast<uint64_t>(x) << 32
+			| static_cast<uint64_t>(y);
+		if (auto it = implies_.find(both); it != implies_.end())
+			return it->second;
+		const bool known = implies(x, f_[x], y, f_[y]);
+		return implies_[both] = known;
+	}
+	bool implies(int x, const formula f, int y, const formula g) {
+		l_.tick();
+		if (f.k == op::letter && g.k == op::letter)
+			return l_.conj(f.a, g.a) == f.a;
+		if (f.k == op::disj) return implies(f.a, y) && implies(f.b, y);
+		if (g.k == op::conj) return implies(x, g.a) && implies(x, g.b);
+		if (f.k == op::conj && (implies(f.a, y) || implies(f.b, y)))
+			return true;
+		if (g.k == op::disj && (implies(x, g.a) || implies(x, g.b)))
+			return true;
+		const bool waits = f.k == op::until || f.k == op::weak;
+		if (waits && implies(f.a, y) && implies(f.b, y)) return true;
+		if (g.k != op::until && g.k != op::weak) return false;
+		if (implies(x, g.b)) return true;
+		return waits && (f.k == op::until || g.k == op::weak)
+			&& implies(f.b, y) && (implies(f.a, g.a) || implies(f.a, g.b));
+	}
+	// p without the disjuncts that imply q: (a || q) until q is a until q
+	int without(int p, int q) {
+		std::set<int> ps, out;
+		operands(op::disj, p, ps);
+		for (int x : ps) if (!implies(x, q)) out.insert(x);
+		return out.size() == ps.size() ? p : join(op::disj, out);
+	}
 	int until_(int p, int q) {
-		if (q == true_ || q == false_ || p == false_ || p == q) return q;
-		// p until (p until q), sometimes (p until q)
-		if (f_[q].k == op::until && (f_[q].a == p || p == true_))
-			return until_(p, f_[q].b);
-		return make({ op::until, p, q });
+		return wait(op::until, p, q);
 	}
 	// p until q, or p at every step
 	int weak_(int p, int q) {
-		if (p == true_ || q == true_) return true_;
-		if (p == false_ || p == q) return q;
+		return wait(op::weak, p, q);
+	}
+	int wait(op k, int p, int q) {
+		p = without(p, q);
+		if (q == true_ || p == false_ || p == q) return q;
+		if (k == op::until && q == false_) return q;
+		if (k == op::weak && p == true_) return p;
+		// each step waits or ends
+		if (disj(p, q) == true_ && p != true_)
+			return k == op::weak ? true_ : until_(true_, q);
+		// a goal `sometimes r` and an `always r` waited with stand outside
+		std::set<int> goals, holds;
+		operands(op::disj, q, goals), operands(op::conj, p, holds);
+		int goal = false_, once = false_, hold = true_, ever = true_;
+		for (int g : goals) (is_sometimes(g) ? once : goal)
+			= disj(is_sometimes(g) ? once : goal, g);
+		for (int h : holds) (is_always(h) ? ever : hold)
+			= conj(is_always(h) ? ever : hold, h);
+		if (once != false_ && !(k == op::until && p == true_))
+			return disj(once, wait(k, p, goal));
+		if (ever != true_ && !(k == op::weak && q == false_))
+			return disj(q, conj(ever, wait(k, hold, q)));
+		// p until (p until q), sometimes (p until q)
+		if (k == op::until && f_[q].k == k && (f_[q].a == p || p == true_))
+			return wait(k, p, f_[q].b);
 		// p at every step: `r weak q` says `r || q` there
-		if (q == false_ && f_[p].k == op::weak)
+		if (k == op::weak && q == false_ && f_[p].k == k)
 			return f_[p].b == false_ ? p
-				: weak_(disj(f_[p].a, f_[p].b), false_);
-		return make({ op::weak, p, q });
+				: wait(k, disj(f_[p].a, f_[p].b), false_);
+		return make({ k, p, q });
 	}
 	int always_(int x) { return weak_(x, false_); }
 	bool is_always(int x) const {
@@ -319,6 +397,12 @@ private:
 	}
 
 	// ── the reduction ────────────────────────────────────────────────────
+
+	// set where no rule below follows the untils of a formula; what the
+	// rules return from there on is not used
+	bool no_rule_ = false;
+	int no_rule(int value) { return no_rule_ = true, value; }
+
 	// event_of(x) is `sometimes x`, recurrence_of(x) `always sometimes x`,
 	// at_start(x) x itself, each asked at the first step.
 
@@ -331,29 +415,61 @@ private:
 			|| (is_sometimes(x) && is_always(f_[x].b));
 	}
 	int constant_in(int x) const {
-		if (is_past(x)) return -1;
-		if (is_constant(x)) return x;
-		const int c = constant_in(f_[x].a);
-		return c >= 0 || f_[x].b < 0 ? c : constant_in(f_[x].b);
+		return find(x, [&](int y) { return is_constant(y); });
+	}
+	// each subformula of x that reads the future, once
+	void each_of(int x, auto visit) const {
+		find(x, [&](int y) { return visit(y), false; });
+	}
+	// a subformula of x that reads the future and that `is` picks
+	int find(int x, auto is) const {
+		std::set<int> seen;
+		auto in = [&](auto&& self, int y) -> int {
+			if (is_past(y) || !seen.insert(y).second) return -1;
+			if (is(y)) return y;
+			const int a = self(self, f_[y].a);
+			return a >= 0 || f_[y].b < 0 ? a : self(self, f_[y].b);
+		};
+		return in(in, x);
 	}
 	int constant_value(int x) {
 		return is_always(x) ? recurrence_of(f_[f_[x].a].b)
 			: negated(recurrence_of(neg(f_[f_[x].b].a)));
 	}
 	int replaced(int x, int c, int value) {
-		if (x == c) return value;
-		const formula f = f_[x];
-		if (is_past(x)) return x;
-		const int a = replaced(f.a, c, value);
-		const int b = replaced(f.b, c, value);
-		return f.k == op::until ? until_(a, b) : f.k == op::weak ? weak_(a, b)
-			: join(f.k, a, b);
+		return rebuilt(x, [&](int y) {
+			return y == c ? value : is_past(y) ? y : -1; });
+	}
+	// each operand of x changed, joined once
+	int join_each(op k, int x, auto change) {
+		std::set<int> before, after;
+		operands(k, x, before);
+		for (int o : before) operands(k, change(o), after);
+		return join(k, after);
+	}
+	// x with `by` of the subformulas for which it is not negative
+	int rebuilt(int x, auto by) {
+		std::map<int, int> done;
+		auto in = [&](auto&& self, int y) -> int {
+			if (const int v = by(y); v >= 0) return v;
+			if (auto it = done.find(y); it != done.end()) return it->second;
+			const formula f = f_[y];
+			if (f.k == op::conj || f.k == op::disj)
+				return done[y] = join_each(f.k, y,
+					[&](int o) { return self(self, o); });
+			const int a = self(self, f.a);
+			const int b = f.b < 0 ? -1 : self(self, f.b);
+			return done[y] = f.k == op::neg ? neg(a)
+				: f.k == op::prev ? prev(a) : f.k == op::since ? since_(a, b)
+				: f.k == op::until ? until_(a, b) : weak_(a, b);
+		};
+		return in(in, x);
 	}
 	// value(x) by the two values of a constant in it
 	template <typename V>
 	int by_constant(int x, V value) {
 		const int c = constant_in(x);
-		if (c < 0) return refuse("two untils on the left of an until", bottom_);
+		if (c < 0) return no_rule(bottom_);
 		const int v = constant_value(c);
 		return any({ all({ v, value(replaced(x, c, true_)) }),
 			all({ negated(v), value(replaced(x, c, false_)) }) });
@@ -421,14 +537,14 @@ private:
 			return within(b.always, a.always) && within(b.until, a.until)
 				&& conj(a.past, b.past) == a.past;
 		};
-		std::vector<cube> out;
-		for (size_t i = 0; i < cs.size(); ++i) {
+		std::vector<cube> out = cs;
+		for (size_t i = out.size(); i-- > 0;) {
 			l_.tick();
-			bool kept = true;
-			for (size_t j = 0; kept && j < cs.size(); ++j)
-				kept = i == j || !implies(cs[i], cs[j])
-					|| (i < j && implies(cs[j], cs[i]));
-			if (kept) out.push_back(cs[i]);
+			for (size_t j = 0; j < out.size(); ++j)
+				if (j != i && implies(out[i], out[j])) {
+					out.erase(out.begin() + (std::ptrdiff_t) i);
+					break;
+				}
 		}
 		return out;
 	}
@@ -470,7 +586,7 @@ private:
 	}
 
 	int event_of(int x) {
-		if (refused_) return bottom_;
+		if (no_rule_) return bottom_;
 		if (auto it = events_.find(x); it != events_.end())
 			return it->second;
 		std::vector<int> es;
@@ -478,8 +594,13 @@ private:
 		return events_[x] = any(es);
 	}
 	int event_of(const cube& c) {
+		return or_tracked(event_by_rule(c), [&] {
+			return at_start_tracked(until_(true_,
+				formula_of(c.past, c.always, c.until))); });
+	}
+	int event_by_rule(const cube& c) {
 		l_.tick();
-		if (refused_ || c.past == false_) return bottom_;
+		if (c.past == false_) return bottom_;
 		// invariant: the past formula held from the event on; todo: the
 		// clauses held from there on that are not read yet
 		int invariant = true_;
@@ -533,8 +654,7 @@ private:
 				return any({ all({ recurs, with(true_) }),
 					with(disj(held, until_(true_, conj(goal, held)))) });
 			}
-			if (waits) return refuse("an until under an always under a "
-				"sometimes", bottom_);
+			if (waits) return no_rule(bottom_);
 			return with(disj(always_(past), until_(past, always)));
 		}
 		if (invariant == false_) return bottom_;
@@ -551,7 +671,7 @@ private:
 			c.until.end(), [&](const auto& u) { return u.first != true_; }))
 		{
 			auto one = first_two_untils(c.until);
-			if (refused_) return bottom_;
+			if (no_rule_) return bottom_;
 			std::vector<until_t> rest(c.until.begin() + 2, c.until.end());
 			return event_of(conj(formula_of(c.past, {}, rest),
 				conj(held, until_(one.first, one.second))));
@@ -580,8 +700,7 @@ private:
 	// `(p1 until q1) && (p2 until q2)` as one until
 	until_t first_two_untils(const std::vector<until_t>& us) {
 		for (const auto& u : us) if (!is_past(u.first))
-			return refuse("an until on the left of an until beside another",
-				0), until_t{ true_, true_ };
+			return no_rule(0), until_t{ true_, true_ };
 		const auto [p1, q1] = us[0];
 		const auto [p2, q2] = us[1];
 		return { conj(p1, p2), disj(conj(q1, until_(p2, q2)),
@@ -619,8 +738,7 @@ private:
 				if (is_past(d)) { a = disj(a, d); continue; }
 				if (u >= 0 || f_[d].k != op::until || !is_past(f_[d].a)
 					|| !is_past(f_[d].b))
-					return refuse("two untils on the left of an until",
-						false_);
+					return no_rule(false_);
 				u = d;
 			}
 			if (u < 0) {
@@ -642,7 +760,7 @@ private:
 		return disj(from, out);
 	}
 	int recurrence_of(int x) {
-		if (refused_) return bottom_;
+		if (no_rule_) return bottom_;
 		if (auto it = recurrences_.find(x); it != recurrences_.end())
 			return it->second;
 		std::vector<int> es;
@@ -650,8 +768,13 @@ private:
 		return recurrences_[x] = any(es);
 	}
 	int recurrence_of(const cube& c) {
+		return or_tracked(recurrence_by_rule(c), [&] {
+			return recurrence_tracked(
+				formula_of(c.past, c.always, c.until)); });
+	}
+	int recurrence_by_rule(const cube& c) {
 		l_.tick();
-		if (refused_ || c.past == false_) return bottom_;
+		if (c.past == false_) return bottom_;
 		std::vector<int> out;
 		for (int b : c.always)
 			out.push_back(negated(recurrence_of(neg(b))));
@@ -665,7 +788,7 @@ private:
 		}
 		if (us.size() > 1) {
 			const auto one = first_two_untils(us);
-			if (refused_) return bottom_;
+			if (no_rule_) return bottom_;
 			us.erase(us.begin(), us.begin() + 2);
 			us.push_back(one);
 			out.push_back(recurrence_of(formula_of(c.past, {}, us)));
@@ -702,7 +825,17 @@ private:
 		return all(out);
 	}
 	int at_start(int x) {
-		if (refused_) return bottom_;
+		if (no_rule_) return bottom_;
+		const size_t before = tracked_;
+		const int e = or_tracked(at_start_by_rule(x),
+			[&] { return at_start_tracked(x); });
+		// the flags of a formula without the fixed step are fewer than
+		// those that follow both of its values
+		const int c = tracked_ == before || is_past(x) ? -1 : fixed_in(x);
+		return c < 0 ? e : by_fixed(x, c,
+			[&](int y) { return at_start(y); });
+	}
+	int at_start_by_rule(int x) {
 		const formula f = f_[x];
 		if (is_past(x)) return past_literal(about::start, x);
 		if (f.k == op::conj)
@@ -710,16 +843,16 @@ private:
 		if (f.k == op::disj)
 			return any({ at_start(f.a), at_start(f.b) });
 		if (is_always(x)) return negated(event_of(neg(f.a)));
-		if (f.k == op::weak) return is_past(f.b)
+		if (f.k == op::weak) return is_past(f.b) || is_past(f_[neg(x)].a)
 			? negated(at_start(neg(x)))
 			: any({ at_start(until_(f.a, f.b)), at_start(always_(f.a)) });
 		if (f.a == true_) return event_of(f.b);
 		if (is_past(f.a)) return event_of(conj(f.b,
 			neg(prev(since_(true_, neg(f.a))))));
 		if (is_past(f.b)) {
-			// an end, and none of `!q until (!p && !q)`
+			// the negation is `a weak b`: some `!a`, and no `a until b`
 			const formula g = f_[neg(x)];
-			if (g.k == op::weak) return all({ event_of(f.b),
+			if (g.k == op::weak) return all({ event_of(neg(g.a)),
 				negated(at_start(until_(g.a, g.b))) });
 		}
 		if (constant_in(f.a) >= 0)
@@ -729,6 +862,330 @@ private:
 		const int first = neg(prev(true_));
 		return any({ at_start(f.b), event_of(conj(f.b,
 			served(first, f.a, false_))) });
+	}
+
+	// ── the waits no rule above follows ──────────────────────────────────
+	// The formula is followed step by step: what it still asks after a step
+	// is a conjunction of disjunctions of its untils, one flag for each
+	// disjunction. Cases of what recurs first bring the formula to a shape
+	// where these flags decide it (Sickert and Esparza, An Efficient
+	// Normalisation Procedure for Linear Temporal Logic, 2020). The cases do
+	// not go back to the rules above, which could undo them: each has fewer
+	// temporal subformulas, or fewer or smaller weak untils over an until.
+
+	template <typename F>
+	int or_tracked(int by_rule, F tracked) {
+		if (!std::exchange(no_rule_, false)) return by_rule;
+		++tracked_;
+		return tracked();
+	}
+	size_t tracked_ = 0; // how often no rule applied
+	int find(int x, op k) const {
+		return find(x, [&](int y) { return f_[y].k == k; });
+	}
+	std::map<int, int> recurrences_tracked_, starts_tracked_;
+	int recurrence_tracked(int x) {
+		if (auto it = recurrences_tracked_.find(x);
+			it != recurrences_tracked_.end()) return it->second;
+		const int e = recurrence_by_cases(x);
+		return recurrences_tracked_[x] = e;
+	}
+	int at_start_tracked(int x) {
+		if (auto it = starts_tracked_.find(x); it != starts_tracked_.end())
+			return it->second;
+		const int e = at_start_by_cases(x);
+		return starts_tracked_[x] = e;
+	}
+	int recurrence_by_cases(int x) {
+		auto recurs = [&](int y) { return recurrence_tracked(y); };
+		if (is_past(x)) return past_literal(about::recurrence, x);
+		if (f_[x].k == op::disj) {
+			std::set<int> parts;
+			operands(op::disj, x, parts);
+			std::vector<int> es;
+			for (int y : parts) es.push_back(recurs(y));
+			return any(es);
+		}
+		if (constant_in(x) >= 0) return by_constant(x, recurs);
+		if (const int c = fixed_in(x); c >= 0) return by_fixed(x, c, recurs);
+		if (const int w = find(x, op::weak); w >= 0) {
+			const formula f = f_[w];
+			return any({ recurs(replaced(x, w, until_(f.a, f.b))),
+				all({ negated(recurs(neg(f.a))),
+					recurs(replaced(x, w, true_)) }) });
+		}
+		// one x after another, each from the step after the last was met
+		const auto asked = after_step(until_(true_, x));
+		const auto open = disjunctions(asked);
+		int waits = false_;
+		for (const auto& [d, flag] : open) waits = disj(waits, prev(flag));
+		follow(open, asked, neg(waits), true_);
+		int met = true_;
+		for (const auto& [d, flag] : open) met = conj(met, neg(flag));
+		return past_literal(about::recurrence, met);
+	}
+	int at_start_by_cases(int x) {
+		auto start = [&](int y) { return at_start_tracked(y); };
+		if (is_past(x)) return past_literal(about::start, x);
+		if (f_[x].k == op::conj || f_[x].k == op::disj) {
+			std::set<int> parts;
+			operands(f_[x].k, x, parts);
+			std::vector<int> es;
+			for (int y : parts) es.push_back(start(y));
+			return f_[x].k == op::conj ? all(es) : any(es);
+		}
+		if (constant_in(x) >= 0) return by_constant(x, start);
+		if (const int c = fixed_in(x); c >= 0) return by_fixed(x, c, start);
+		if (find(x, op::until) < 0) return negated(at_start_tracked(neg(x)));
+		// an outermost weak until over an until, and an innermost until of its
+		// left side, by their numbers: a formula has a larger one than its
+		// operands. Another choice may bring back a case it came from.
+		std::vector<int> over;
+		each_of(x, [&](int y) { if (f_[y].k == op::weak
+			&& find(y, op::until) >= 0) over.push_back(y); });
+		if (!over.empty()) {
+			const int w = *std::max_element(over.begin(), over.end());
+			const formula f = f_[w];
+			std::vector<int> untils;
+			each_of(f.a, [&](int y) {
+				if (f_[y].k == op::until) untils.push_back(y); });
+			if (untils.empty()) return start(replaced(x, w,
+				disj(until_(f.a, f.b), always_(f.a))));
+			const int u = *std::min_element(untils.begin(), untils.end());
+			// the goal of u recurs, or u is false from some step on
+			return any({ all({ recurrence_of(f_[u].b), start(replaced(x, u,
+					weak_(f_[u].a, f_[u].b))) }),
+				start(replaced(x, w, until_(f.a, disj(f.b,
+					always_(replaced(f.a, u, false_)))))) });
+		}
+		const auto asked = after_step(x);
+		const auto open = disjunctions(asked);
+		follow(open, asked, neg(prev(true_)), true_);
+		if (find(x, op::weak) < 0) {
+			int met = true_;
+			for (const auto& [d, flag] : open) met = conj(met, neg(flag));
+			return past_literal(about::event, met);
+		}
+		// from some step on the weak untils alone hold: `run` while those
+		// asked at one step do, else those of the next step are tried
+		guarded tried;
+		for (const auto& [d, flag] : open) {
+			std::set<int> weak;
+			for (int y : d) if (f_[y].k == op::weak) weak.insert(y);
+			add(tried, weak, flag);
+		}
+		auto held = disjunctions(tried);
+		const std::set<int> nothing;
+		const int run = held.contains(nothing) ? held.at(nothing)
+			: make_flag();
+		held.erase(nothing);
+		const int before = prev(run);
+		int broken = false_;
+		for (const auto& [d, flag] : held) for (const auto& [n, g]
+			: after_step(d)) if (n.empty())
+				broken = disj(broken, conj(prev(flag), g));
+		const auto none = tried.find(nothing);
+		set_flag(run, neg(broken), conj(neg(before),
+			none == tried.end() ? true_ : neg(none->second)));
+		tried.erase(nothing);
+		follow(held, tried, neg(before), before, run);
+		return negated(past_literal(about::recurrence, neg(run)));
+	}
+	template <typename V>
+	int by_fixed(int x, int c, V value) {
+		const int v = past_literal(about::start, c);
+		return any({ all({ v, value(with_fixed(x, c, true_)) }),
+			all({ negated(v), value(with_fixed(x, c, false_)) }) });
+	}
+
+	// a conjunction of disjunctions asked from the next step on, each where
+	// a past formula holds at this one
+	using guarded = std::map<std::set<int>, int>;
+	std::map<int, guarded> after_step_;
+	void add(guarded& to, const std::set<int>& d, int guard) {
+		if (guard == false_) return;
+		auto [it, fresh] = to.try_emplace(d, guard);
+		if (!fresh) it->second = disj(it->second, guard);
+	}
+	// disjunctions as sets of bits, one for each disjunct in them
+	using bits = std::vector<uint64_t>;
+	struct numbering {
+		std::vector<int> each; // sorted
+		explicit numbering(std::initializer_list<const guarded*> xs) {
+			for (const guarded* x : xs) for (const auto& [d, g] : *x)
+				each.insert(each.end(), d.begin(), d.end());
+			std::sort(each.begin(), each.end());
+			each.erase(std::unique(each.begin(), each.end()), each.end());
+		}
+		bits none() const { return bits((each.size() + 63) / 64, 0); }
+		size_t at(int y) const {
+			return static_cast<size_t>(std::lower_bound(each.begin(),
+				each.end(), y) - each.begin());
+		}
+		bits of(const std::set<int>& d) const {
+			bits b = none();
+			for (int y : d) set(b, at(y));
+			return b;
+		}
+	};
+	static uint64_t bit(size_t i) { return uint64_t{1} << i % 64; }
+	static void set(bits& b, size_t i) { b[i / 64] |= bit(i); }
+	guarded either(const guarded& a, const guarded& b) {
+		const numbering n{ &a, &b };
+		// a disjunct that implies another one goes; a weak until stays beside
+		// an until, for the steps after the last until
+		std::vector<bits> spares(n.each.size(), n.none());
+		for (size_t i = 0; i < n.each.size(); ++i)
+			for (size_t k = 0; k < n.each.size(); ++k) {
+				const int x = n.each[i], z = n.each[k];
+				if (i != k && (f_[x].k == op::until || f_[z].k == op::weak)
+					&& implies(x, z)) set(spares[i], k);
+			}
+		std::vector<std::pair<bits, int>> bs;
+		for (const auto& [e, h] : b) bs.emplace_back(n.of(e), h);
+		std::map<bits, std::set<int>> guards; // joined once below
+		for (const auto& [d, g] : a) {
+			const bits in = n.of(d);
+			for (const auto& [e, h] : bs) {
+				l_.tick();
+				bits both = in;
+				for (size_t w = 0; w < both.size(); ++w) both[w] |= e[w];
+				for (size_t i = n.each.size(); i-- > 0;)
+					if (both[i / 64] & bit(i))
+						for (size_t w = 0; w < both.size(); ++w)
+							if (both[w] & spares[i][w]) {
+								both[i / 64] &= ~bit(i);
+								break;
+							}
+				operands(op::disj, conj(g, h), guards[both]);
+			}
+		}
+		guarded out;
+		for (const auto& [both, gs] : guards) {
+			std::set<int> d;
+			for (size_t i = 0; i < n.each.size(); ++i)
+				if (both[i / 64] & bit(i)) d.insert(n.each[i]);
+			add(out, d, join(op::disj, gs));
+		}
+		return absorbed(out);
+	}
+	bool implies(const std::set<int>& d, const std::set<int>& e) {
+		return std::all_of(d.begin(), d.end(), [&](int x) {
+			return std::any_of(e.begin(), e.end(), [&](int y) {
+				return implies(x, y); }); });
+	}
+	// without the disjunctions another one implies where they are asked
+	guarded absorbed(const guarded& x) {
+		const numbering n{ &x };
+		std::vector<bits> below(n.each.size(), n.none());
+		for (size_t i = 0; i < n.each.size(); ++i)
+			for (size_t k = 0; k < n.each.size(); ++k)
+				if (implies(n.each[k], n.each[i])) set(below[i], k);
+		struct entry {
+			const std::set<int>* d;
+			int guard;
+			bits in, below; // its disjuncts, and what implies one of them
+		};
+		std::vector<entry> kept;
+		for (const auto& [d, g] : x) {
+			entry& e = kept.emplace_back(entry{ &d, g, n.of(d), n.none() });
+			for (int y : d) for (size_t w = 0; w < e.below.size(); ++w)
+				e.below[w] |= below[n.at(y)][w];
+		}
+		for (size_t i = kept.size(); i-- > 0;) {
+			l_.tick();
+			const entry& e = kept[i];
+			auto spares = [&](const entry& o) {
+				if (&o == &e) return false;
+				for (size_t w = 0; w < o.in.size(); ++w)
+					if (o.in[w] & ~e.below[w]) return false;
+				return implies(e.guard, o.guard);
+			};
+			if (std::any_of(kept.begin(), kept.end(), spares))
+				kept.erase(kept.begin() + (std::ptrdiff_t) i);
+		}
+		guarded out;
+		for (const entry& e : kept) out.emplace_hint(out.end(), *e.d, e.guard);
+		return out;
+	}
+	// what x asked at this step asks from the next one on
+	guarded after_step(int x) {
+		if (is_past(x)) return x == true_ ? guarded{}
+			: guarded{ { {}, neg(x) } };
+		if (auto it = after_step_.find(x); it != after_step_.end())
+			return it->second;
+		const formula f = f_[x];
+		guarded a = after_step(f.a), b = after_step(f.b);
+		if (f.k == op::conj) {
+			for (const auto& [d, g] : b) add(a, d, g);
+			a = absorbed(a);
+		} else {
+			if (f.k != op::disj) add(a, { x }, true_);
+			a = either(a, b);
+		}
+		return after_step_[x] = a;
+	}
+	std::map<std::set<int>, guarded> after_steps_;
+	const guarded& after_step(const std::set<int>& d) {
+		if (auto it = after_steps_.find(d); it != after_steps_.end())
+			return it->second;
+		if (d.empty()) return after_steps_[d] = { { {}, true_ } };
+		std::set<int> rest = d;
+		rest.erase(std::prev(rest.end()));
+		return after_steps_[d] = either(after_step(rest),
+			after_step(*d.rbegin()));
+	}
+	// a flag for each disjunction that can come up
+	std::map<std::set<int>, int> disjunctions(const guarded& asked) {
+		std::map<std::set<int>, int> out;
+		std::vector<std::set<int>> todo;
+		auto meet = [&](const guarded& x) {
+			for (const auto& [d, g] : x) if (!out.contains(d))
+				out[d] = make_flag(), todo.push_back(d);
+		};
+		meet(asked);
+		while (!todo.empty()) {
+			const auto d = todo.back();
+			todo.pop_back(), meet(after_step(d));
+		}
+		return out;
+	}
+	// a flag f = b || (a && f one step before), its operands set later
+	int make_flag() {
+		return make({ op::since, -1 - static_cast<int>(f_.size()), -1 });
+	}
+	void set_flag(int x, int a, int b) { f_[x].a = a, f_[x].b = b; }
+	// The flags: `asked` where `from` holds, and what the open ones ask where
+	// `keep` holds; none where another one implies it or `run` fails.
+	void follow(const std::map<std::set<int>, int>& flags,
+		const guarded& asked, int from, int keep, int run = -1)
+	{
+		std::map<std::set<int>, int> stays, comes;
+		for (const auto& [d, x] : flags) stays[d] = comes[d] = false_;
+		for (const auto& [d, g] : asked) if (flags.contains(d))
+			comes[d] = conj(from, g);
+		for (const auto& [d, x] : flags)
+			for (const auto& [n, g] : after_step(d)) {
+				if (!flags.contains(n)) continue;
+				if (n == d) stays[n] = conj(keep, g);
+				else comes[n] = disj(comes[n],
+					conj(conj(keep, prev(x)), g));
+			}
+		std::map<std::set<int>, std::set<std::set<int>>> by;
+		for (const auto& [d, x] : flags) for (const auto& [e, y] : flags)
+			if (e != d && implies(e, d)) by[d].insert(e);
+		// closed under implication, so that of the disjunctions that imply
+		// each other the first one stays, and no flag waits for itself
+		for (const auto& [m, z] : flags) for (auto& [d, es] : by)
+			if (es.contains(m)) es.insert(by[m].begin(), by[m].end());
+		for (const auto& [d, x] : flags) {
+			std::set<int> others;
+			if (run >= 0) others.insert(run);
+			for (const auto& e : by[d]) if (e != d && !(e > d
+				&& by[e].contains(d))) others.insert(neg(flags.at(e)));
+			const int alone = join(op::conj, others);
+			set_flag(x, conj(alone, stays[d]), conj(alone, comes[d]));
+		}
 	}
 
 	// ── the clauses at their steps ───────────────────────────────────────
@@ -741,7 +1198,8 @@ private:
 		if (!seen.insert(x).second) return;
 		f(x);
 		const formula n = f_[x];
-		if (n.k == op::letter || n.k == op::fixed) return;
+		if (n.k == op::letter || n.k == op::fixed || n.k == op::now
+			|| n.k == op::before) return;
 		each_node(n.a, seen, f);
 		if (n.b >= 0) each_node(n.b, seen, f);
 	}
@@ -793,14 +1251,8 @@ private:
 		return found;
 	}
 	int with_fixed(int x, int c, int value) {
-		if (x == c) return value;
-		const formula f = f_[x];
-		if (f.k == op::letter || f.k == op::fixed) return x;
-		const int a = with_fixed(f.a, c, value);
-		if (f.k == op::neg) return neg(a);
-		if (f.k == op::prev) return prev(a);
-		const int b = with_fixed(f.b, c, value);
-		return f.k == op::since ? since_(a, b) : join(f.k, a, b);
+		return rebuilt(x, [&](int y) { return y == c ? value
+			: f_[y].k == op::letter || f_[y].k == op::fixed ? y : -1; });
 	}
 	bool has_flag(int x) const {
 		bool found = false;
@@ -810,22 +1262,32 @@ private:
 		return found;
 	}
 	// the last fixed step x reads at step t, outside its flags
+	std::map<std::pair<int, int>, int> last_fixed_;
 	int last_fixed(int x, int t) {
 		const formula f = f_[x];
 		if (f.k == op::letter) return l_.last_fixed(f.a, t);
 		if (f.k == op::since || f.k == op::prev) return -1;
-		const int a = last_fixed(f.a, t);
-		return f.b < 0 ? a : std::max(a, last_fixed(f.b, t));
+		if (auto it = last_fixed_.find({ x, t }); it != last_fixed_.end())
+			return it->second;
+		int last = last_fixed(f.a, t);
+		if (f.b >= 0) last = std::max(last, last_fixed(f.b, t));
+		return last_fixed_[{ x, t }] = last;
 	}
+	std::map<std::array<int, 4>, int> instances_;
 	int instance(int x, int t, int at, int start) {
-		const formula f = f_[x];
+		const std::array<int, 4> key{ x, t, at, start };
+		if (auto it = instances_.find(key); it != instances_.end())
+			return it->second;
+		return instances_[key] = instance_of(f_[x], x, t, at, start);
+	}
+	int instance_of(const formula f, int x, int t, int at, int start) {
 		switch (f.k) {
 		case op::letter: return letter(l_.instance(f.a, t, at));
 		case op::since: return make({ op::now, flag_of(x, start), -1 });
 		case op::prev: return make({ op::before, flag_of(f.a, start), -1 });
 		case op::neg: return neg(instance(f.a, t, at, start));
-		default: return join(f.k, instance(f.a, t, at, start),
-				instance(f.b, t, at, start));
+		default: return join_each(f.k, x,
+				[&](int o) { return instance(o, t, at, start); });
 		}
 	}
 	// the instance of x at step t and the step that reads it
@@ -950,53 +1412,78 @@ private:
 		bool operator<(const state& o) const { return key() < o.key(); }
 	};
 
-	// the letter x says at step t, the flags given
-	int value_at(int x, int t, const flags_t& flags) {
+	// the letters the formulas say at the step of a state, 0 for those not
+	// read yet, else the letter plus one
+	std::vector<int> said_;
+	int value_at(int x, const state& s) {
+		if (int v = said_[static_cast<size_t>(x)]) return v - 1;
 		const formula f = f_[x];
+		int v = 0;
 		switch (f.k) {
-		case op::letter: return f.a;
-		case op::before: return flags[f.a] ? 1 : 0;
-		case op::now: {
-			const int b = value_at(flags_[f.a].b[t], t, flags);
-			return !flags[f.a] ? b
-				: l_.disj(b, value_at(flags_[f.a].a[t], t, flags));
+		case op::letter: v = f.a; break;
+		case op::before: v = s.flags[f.a] ? 1 : 0; break;
+		case op::now: v = next_flag(f.a, s); break;
+		case op::neg: v = l_.neg(value_at(f.a, s)); break;
+		case op::conj: v = l_.conj(value_at(f.a, s), value_at(f.b, s)); break;
+		default: v = l_.disj(value_at(f.a, s), value_at(f.b, s));
 		}
-		case op::neg: return l_.neg(value_at(f.a, t, flags));
-		case op::conj: return l_.conj(value_at(f.a, t, flags),
-				value_at(f.b, t, flags));
-		default: return l_.disj(value_at(f.a, t, flags),
-				value_at(f.b, t, flags));
-		}
+		said_[static_cast<size_t>(x)] = v + 1;
+		return v;
 	}
-	void flags_in(int x, std::vector<int>& out) const {
-		const formula f = f_[x];
-		if (f.k == op::now || f.k == op::before) out.push_back(f.a);
-		else if (f.k != op::letter) {
-			flags_in(f.a, out);
-			if (f.b >= 0) flags_in(f.b, out);
+	int next_flag(int i, const state& s) {
+		const int b = value_at(flags_[i].b[s.step], s);
+		return !s.flags[i] ? b
+			: l_.disj(b, value_at(flags_[i].a[s.step], s));
+	}
+	// the flags that instances read from step t on
+	int_vector<int> flags_in(const int_vector<int>& row, int t) const {
+		std::set<int> seen, out;
+		for (size_t u = static_cast<size_t>(t); u < row.size(); ++u)
+			each_node(row[u], seen, [&](int y) {
+				if (f_[y].k == op::now || f_[y].k == op::before)
+					out.insert(f_[y].a);
+			});
+		return { out.begin(), out.end() };
+	}
+	// the same by a row and by a flag's operands, with its number and step
+	std::map<std::pair<int, int>, int_vector<int>> row_reads_, flag_reads_;
+	const int_vector<int>& row_reads(int row, int t) {
+		auto [it, fresh] = row_reads_.try_emplace({ row, t });
+		if (fresh) it->second = flags_in(rows_[row], t);
+		return it->second;
+	}
+	const int_vector<int>& flag_reads(int i, int t) {
+		auto [it, fresh] = flag_reads_.try_emplace({ i, t });
+		if (fresh) {
+			int_vector<int> both = flags_[i].a;
+			both.insert(both.end(), flags_[i].b.begin() + t,
+				flags_[i].b.end());
+			it->second = flags_in(both, t);
 		}
+		return it->second;
 	}
 	// the flags residual e can read from step t on
-	std::set<int> flags_read(int e, int t, const flags_t& flags) const {
-		std::vector<int> todo, ls;
+	std::vector<int> flags_read(int e, int t, const flags_t& flags) {
+		std::vector<int> todo, ls, out;
 		literals(e, ls);
-		for (int l : ls) {
-			const auto& row = rows_[e_[l].of];
-			for (size_t u = size_t(t); u < row.size(); ++u) flags_in(row[u], todo);
-		}
-		std::set<int> out;
+		for (int l : ls) add_all(todo, row_reads(e_[l].of, t));
+		std::vector<bool> seen(flags_.size(), false);
 		while (!todo.empty()) {
-			const int i = todo.back();
+			const auto i = static_cast<size_t>(todo.back());
 			todo.pop_back();
-			if (!out.insert(i).second) continue;
-			const flag& s = flags_[i];
+			if (seen[i]) continue;
+			seen[i] = true, out.push_back(static_cast<int>(i));
+			const flag& s = flags_[static_cast<int>(i)];
 			// a flag that stays reads nothing more
-			if (flags[i] && std::all_of(s.a.begin() + t, s.a.end(),
-				[&](int x) { return x == true_; })) continue;
-			for (size_t u = size_t(t); u < s.a.size(); ++u)
-				flags_in(s.a[u], todo), flags_in(s.b[u], todo);
+			if (!flags[i] || !std::all_of(s.a.begin() + t, s.a.end(),
+				[&](int x) { return x == true_; }))
+					add_all(todo, flag_reads(static_cast<int>(i), t));
 		}
+		std::sort(out.begin(), out.end());
 		return out;
+	}
+	static void add_all(std::vector<int>& to, const int_vector<int>& from) {
+		to.insert(to.end(), from.begin(), from.end());
 	}
 	int decided(int e, about k, int row, bool value) {
 		const expr x = e_[e];
@@ -1195,6 +1682,7 @@ private:
 			const state s = todo.back();
 			todo.pop_back();
 			const size_t id = system_of.at(s);
+			said_.assign(f_.size(), 0);
 			const int next = std::min(s.step + 1, first_steps_);
 			std::vector<reduced_arena::edge> edges;
 			int lost = 0; // the letters that end the play for the system
@@ -1210,15 +1698,16 @@ private:
 			// the leaf moves only where nothing else of the state can
 			// change again
 			auto moved = [&](int label, int now, flags_t flags) {
-				const auto kept = flags_read(now, next, flags);
-				for (size_t i = 0; i < flags.size(); ++i)
-					if (!kept.contains((int) i)) flags[i] = false;
+				flags_t kept = no_flag;
+				for (int i : flags_read(now, next, flags))
+					kept[i] = flags[i];
+				flags = std::move(kept);
 				if ((s.step) < first_steps_ || now != s.residual)
 					return edge(label, { next, now, flags, 0 }, 0);
 				const zielonka& z = tree_of(now);
 				std::vector<int> met;
 				for (int row : z.rows) met.push_back(value_at(
-					rows_[row].back(), s.step, s.flags));
+					rows_[row].back(), s));
 				for (const auto& m : z.moves[s.leaf]) {
 					int l = label;
 					for (size_t c : m.none) l = l_.conj(l, l_.neg(met[c]));
@@ -1239,9 +1728,7 @@ private:
 				if (label == 0) return;
 				if (i == read.size()) return moved(label, now, flags);
 				const int f = read[i];
-				int v = value_at(flags_[f].b[s.step], s.step, s.flags);
-				if (s.flags[f]) v = l_.disj(v, value_at(
-					flags_[f].a[s.step], s.step, s.flags));
+				const int v = next_flag(f, s);
 				flags[f] = true;
 				self(self, l_.conj(label, v), now, read, i + 1, flags);
 				flags[f] = false;
@@ -1259,8 +1746,7 @@ private:
 				}
 				for (int row : rows_of(now, about::event)) {
 					if (!asked.insert(row).second) continue;
-					const int x = value_at(rows_[row][s.step], s.step,
-						s.flags);
+					const int x = value_at(rows_[row][s.step], s);
 					self(self, l_.conj(label, x), decided(now,
 						about::event, row, true), asked);
 					return self(self, l_.conj(label, l_.neg(x)), now, asked);
@@ -1273,9 +1759,8 @@ private:
 				flags_t flags = no_flag;
 				if (now == top_)
 					return edge(label, { next, now, flags, 0 }, 1);
-				const auto read = flags_read(now, next, no_flag);
 				with_flags(with_flags, label, now,
-					{ read.begin(), read.end() }, 0, flags);
+					flags_read(now, next, no_flag), 0, flags);
 			};
 			with_events(with_events, 1, s.residual, {});
 			if (lost != 0)
@@ -1285,20 +1770,22 @@ private:
 		return a;
 	}
 
-	// The components of the arena in the order a search closes them; `cyclic`
-	// where a play can stay.
+	// The components of the vertices `in` in the order a search closes them,
+	// so after those they lead to; `cyclic` where a play can stay.
 	struct components {
 		std::vector<size_t> of;
 		std::vector<bool> cyclic;
 	};
-	static components components_of(const reduced_arena& a) {
+	static components components_of(const reduced_arena& a,
+		const std::vector<bool>& in)
+	{
 		const size_t n = a.v.size(), none = n;
 		components c{ std::vector<size_t>(n, none), {} };
 		std::vector<size_t> index(n, none), low(n), open;
 		std::vector<std::pair<size_t, size_t>> path; // vertex, next edge
 		size_t seen = 0;
 		for (size_t root = 0; root < n; ++root) {
-			if (index[root] != none) continue;
+			if (!in[root] || index[root] != none) continue;
 			path.emplace_back(root, 0);
 			while (!path.empty()) {
 				const size_t x = path.back().first;
@@ -1306,6 +1793,7 @@ private:
 					index[x] = low[x] = seen++, open.push_back(x);
 				if (path.back().second < a.v[x].edges.size()) {
 					const size_t y = a.v[x].edges[path.back().second++].dst;
+					if (!in[y]) continue;
 					if (index[y] == none) path.emplace_back(y, 0);
 					else if (c.of[y] == none)
 						low[x] = std::min(low[x], index[y]);
@@ -1327,56 +1815,198 @@ private:
 		return c;
 	}
 
-	// The game with one vertex for all that play alike: the same player and
-	// priority, and the same labels to vertices that play alike. A priority
-	// met once at most by a play counts for nothing and is 0.
-	reduced_arena quotient(reduced_arena a) {
-		const auto c = components_of(a);
-		for (size_t x = 2; x < a.v.size(); ++x)
-			if (!c.cyclic[c.of[x]]) a.v[x].priority = 0;
-		using signature = std::tuple<size_t, std::vector<std::pair<size_t, int>>>;
-		std::vector<size_t> group(a.v.size());
-		size_t groups = 0;
-		auto split = [&](auto signature_of) {
-			std::map<decltype(signature_of(size_t{})), size_t> ids;
-			std::vector<size_t> next(a.v.size());
-			for (size_t x = 0; x < a.v.size(); ++x)
-				next[x] = ids.try_emplace(signature_of(x), ids.size())
-					.first->second;
-			const bool finer = ids.size() > groups;
-			groups = ids.size(), group = std::move(next);
-			return finer;
-		};
-		auto moves = [&](size_t x) {
-			std::map<size_t, std::vector<int>> to;
-			for (const auto& e : a.v[x].edges)
-				to[group[e.dst]].push_back(e.label);
-			std::vector<std::pair<size_t, int>> out;
-			for (auto& [g, labels] : to) {
-				std::sort(labels.begin(), labels.end());
-				int label = 0;
-				for (int l : labels) label = l_.disj(label, l);
-				out.emplace_back(g, label);
+	// The least priorities that give every play its winner, over the vertices
+	// `in` alone; -1 where no play passes twice (Carton and Maceiras,
+	// Computing the Rabin index of a parity automaton, 1999).
+	static std::vector<int> least_priorities(const reduced_arena& a,
+		const std::vector<bool>& in)
+	{
+		const size_t n = a.v.size();
+		const auto c = components_of(a, in);
+		std::vector<int> least(n, -1), top(c.cyclic.size(), -1), below = top;
+		std::vector<bool> rest(n, false);
+		bool more = false;
+		for (size_t x = 0; x < n; ++x) if (in[x] && c.cyclic[c.of[x]])
+			top[c.of[x]] = std::max(top[c.of[x]], a.v[x].priority);
+		for (size_t x = 0; x < n; ++x) if (in[x] && c.cyclic[c.of[x]]
+			&& a.v[x].priority < top[c.of[x]]) rest[x] = more = true;
+		if (more) least = least_priorities(a, rest);
+		for (size_t x = 0; x < n; ++x) if (least[x] >= 0)
+			below[c.of[x]] = std::max(below[c.of[x]], least[x]);
+		for (size_t x = 0; x < n; ++x)
+			if (in[x] && c.cyclic[c.of[x]] && least[x] < 0) {
+				const int b = below[c.of[x]], p = top[c.of[x]] % 2;
+				least[x] = b < 0 ? p : b + (b % 2 != p);
 			}
-			return out;
-		};
-		split([&](size_t x) { return std::tuple(std::min<size_t>(x, 2),
-			a.v[x].system, a.v[x].priority); });
-		while (split([&](size_t x) { l_.tick();
-			return signature{ group[x], moves(x) }; }));
-		reduced_arena q;
-		q.v.resize(groups);
-		std::vector<bool> made(groups, false);
-		for (size_t x = 0; x < a.v.size(); ++x) {
-			if (made[group[x]]) continue;
-			made[group[x]] = true;
-			auto& v = q.v[group[x]];
-			v.system = a.v[x].system, v.priority = a.v[x].priority;
-			for (const auto& [g, label] : moves(x))
-				v.edges.push_back({ label, g });
+		return least;
+	}
+	static std::vector<int> least_priorities(const reduced_arena& a) {
+		return least_priorities(a, std::vector<bool>(a.v.size(), true));
+	}
+
+	// The vertices that are still reached, in their order, and the sinks.
+	static void only_reached(reduced_arena& a) {
+		std::vector<bool> reached(a.v.size(), false);
+		std::vector<size_t> todo{ 0, 1, a.init }, id(a.v.size());
+		for (size_t x : todo) reached[x] = true;
+		while (!todo.empty()) {
+			const size_t x = todo.back();
+			todo.pop_back();
+			for (const auto& e : a.v[x].edges) if (!reached[e.dst])
+				reached[e.dst] = true, todo.push_back(e.dst);
 		}
-		q.init = group[a.init];
-		return q;
+		size_t n = 0;
+		for (size_t x = 0; x < a.v.size(); ++x) if (reached[x])
+			id[x] = n, std::swap(a.v[n++], a.v[x]);
+		a.v.resize(n), a.init = id[a.init];
+		for (auto& v : a.v) for (auto& e : v.edges) e.dst = id[e.dst];
+	}
+
+	// A vertex whose plays all have one winner is the sink of that player.
+	static void settle(reduced_arena& a) {
+		const size_t n = a.v.size();
+		const auto least = least_priorities(a);
+		std::vector<std::vector<size_t>> from(n);
+		for (size_t x = 0; x < n; ++x) for (const auto& e : a.v[x].edges)
+			from[e.dst].push_back(x);
+		auto some_play = [&](int parity) {
+			std::vector<bool> some(n, false);
+			std::vector<size_t> todo;
+			auto meet = [&](size_t x) {
+				if (!some[x]) some[x] = true, todo.push_back(x);
+			};
+			for (size_t x = 0; x < n; ++x)
+				if (least[x] >= 0 && least[x] % 2 == parity) meet(x);
+			while (!todo.empty()) {
+				const size_t x = todo.back();
+				todo.pop_back();
+				for (size_t y : from[x]) meet(y);
+			}
+			return some;
+		};
+		const auto won = some_play(1), lost = some_play(0);
+		auto settled = [&](size_t x) {
+			return !won[x] ? reduced_arena::environment_wins
+				: !lost[x] ? reduced_arena::system_wins : x;
+		};
+		for (auto& v : a.v) for (auto& e : v.edges) e.dst = settled(e.dst);
+		a.init = settled(a.init);
+		only_reached(a);
+	}
+
+	// one label to each target, by the numbers `of` the targets
+	std::vector<std::pair<size_t, int>> moves(const reduced_arena& a, size_t x,
+		const std::vector<size_t>& of)
+	{
+		std::map<size_t, std::vector<int>> to;
+		for (const auto& e : a.v[x].edges) to[of[e.dst]].push_back(e.label);
+		std::vector<std::pair<size_t, int>> out;
+		for (auto& [y, labels] : to) {
+			std::sort(labels.begin(), labels.end());
+			int label = 0;
+			for (int l : labels) label = l_.disj(label, l);
+			out.emplace_back(y, label);
+		}
+		return out;
+	}
+
+	// The priorities shifted, so that those of a component are the largest
+	// up to those it leads to: what plays alike then has the same (Loeding,
+	// Efficient minimization of deterministic weak omega-automata, 2001).
+	static std::vector<int> levels(const reduced_arena& a, const components& c,
+		const std::vector<int>& least)
+	{
+		std::vector<std::vector<size_t>> members(c.cyclic.size());
+		for (size_t x = 0; x < a.v.size(); ++x) members[c.of[x]].push_back(x);
+		std::vector<int> level(a.v.size(), 0);
+		for (size_t k = 0; k < members.size(); ++k) {
+			int next = 1, top = 0;
+			for (size_t x : members[k]) {
+				top = std::max(top, least[x]);
+				for (const auto& e : a.v[x].edges) if (c.of[e.dst] != k)
+					next = std::min(next, level[e.dst]);
+			}
+			const int room = next - top, shift = room - (room & 1);
+			for (size_t x : members[k])
+				level[x] = c.cyclic[k] ? least[x] + shift : next;
+		}
+		const int lowest = *std::min_element(level.begin(), level.end());
+		for (int& p : level) p += -lowest + (lowest & 1);
+		return level;
+	}
+
+	// The game with one vertex for all that play alike: the same player and
+	// priority, and the same labels to vertices that play alike.
+	reduced_arena quotient(reduced_arena a) {
+		using signature = std::pair<size_t,
+			std::vector<std::pair<size_t, int>>>;
+		settle(a);
+		while (true) {
+			const size_t n = a.v.size();
+			const auto least = least_priorities(a);
+			const auto level = levels(a, components_of(a,
+				std::vector<bool>(n, true)), least);
+			std::vector<size_t> group(n);
+			size_t groups = 0;
+			auto split = [&](auto signature_of) {
+				std::map<decltype(signature_of(size_t{})), size_t> ids;
+				std::vector<size_t> next(n);
+				for (size_t x = 0; x < n; ++x)
+					next[x] = ids.try_emplace(signature_of(x), ids.size())
+						.first->second;
+				const bool finer = ids.size() > groups;
+				groups = ids.size(), group = std::move(next);
+				return finer;
+			};
+			split([&](size_t x) { return std::tuple(std::min<size_t>(x, 2),
+				a.v[x].system, level[x]); });
+			while (split([&](size_t x) { l_.tick();
+				return signature{ group[x], moves(a, x, group) }; }));
+			reduced_arena q;
+			q.v.resize(groups);
+			std::vector<bool> made(groups, false);
+			for (size_t x = 0; x < n; ++x) {
+				if (made[group[x]]) continue;
+				made[group[x]] = true;
+				auto& v = q.v[group[x]];
+				v.system = a.v[x].system;
+				v.priority = v.system ? 0 : level[x];
+				for (const auto& [y, label] : moves(a, x, group))
+					v.edges.push_back({ label, y });
+			}
+			q.init = group[a.init];
+			if (!joined_to_components(q)) {
+				const auto last = least_priorities(q);
+				for (size_t x = 0; x < q.v.size(); ++x)
+					q.v[x].priority = q.v[x].system ? 0
+						: std::max(last[x], 0);
+				return q;
+			}
+			a = std::move(q);
+		}
+	}
+	// The priority of a vertex that a play passes once counts for nothing: it
+	// joins one with the same moves.
+	bool joined_to_components(reduced_arena& a) {
+		const size_t n = a.v.size();
+		const auto c = components_of(a, std::vector<bool>(n, true));
+		std::vector<std::vector<size_t>> members(c.cyclic.size());
+		for (size_t x = 0; x < n; ++x) members[c.of[x]].push_back(x);
+		std::vector<size_t> as(n);
+		for (size_t x = 0; x < n; ++x) as[x] = x;
+		std::map<std::pair<bool, std::vector<std::pair<size_t, int>>>, size_t>
+			ids;
+		bool joined = false;
+		for (size_t k = 0; k < members.size(); ++k) for (size_t x : members[k])
+		{
+			const auto [it, fresh] = ids.try_emplace({ a.v[x].system,
+				moves(a, x, as) }, x);
+			if (!fresh && !c.cyclic[k]) as[x] = it->second, joined = true;
+		}
+		if (!joined) return false;
+		for (auto& v : a.v) for (auto& e : v.edges) e.dst = as[e.dst];
+		a.init = as[a.init];
+		return only_reached(a), true;
 	}
 };
 

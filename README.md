@@ -1367,16 +1367,16 @@ The verdict never depends on the bound.
 
 A temporal formula first takes the **direct fixpoint route**. Its outermost
 combination of `always`, `sometimes`, `always sometimes`, `sometimes always`,
-`until`, `release` and `weak_until` statements, over bodies with past
-operators, is a fixpoint formula over the current step and a few flags: what a
-past operator remembers, a goal already met, the recurring goal served next.
+`until`, `release` and `weak_until` statements, nested in any way and over
+bodies with past operators, is a fixpoint formula over the current step and a
+few flags: what a past operator remembers, a goal already met, an `until` still
+open, the recurring goal served next.
 That gives a parity game, which the data game of step 6 plays on the streams,
 so neither the verdict nor the strategy of `run` needs `ltlsynt`. This covers
 the conjunctions of such statements, the implications between them (GR(1)) and
 every other Boolean combination. The rest of this section is for the formulas
 the route leaves:
-- a past operator over a future one that no rewriting takes apart, and the few
-  nestings of `until` that no flag follows;
+- a past operator over a future one that no rewriting takes apart;
 - a formula asked at the step of an update that reads an earlier step, by a
   fixed position or a past operator, whose value the run no longer gives;
 - a formula with a program-set stream or a free variable, one over

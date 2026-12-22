@@ -11,10 +11,9 @@
 // games ltlsynt gives. The parts of a conjunction that share no output are games
 // of their own where the pipeline decides them first (ltl_parts_first).
 //
-// What the reduction refuses goes whole to the LTL(ABA) pipeline: the few
-// nestings of `until` and past operators that no flag follows. So do
-// program-set streams, calls, free variables, finite traces and the outputs
-// only ltlsynt gives.
+// What the reduction refuses goes whole to the LTL(ABA) pipeline: a past
+// operator over a future one. So do program-set streams, calls, free
+// variables, finite traces and the outputs only ltlsynt gives.
 
 #ifndef __IDNI__TAU__FIXPOINT_ROUTE_H__
 #define __IDNI__TAU__FIXPOINT_ROUTE_H__

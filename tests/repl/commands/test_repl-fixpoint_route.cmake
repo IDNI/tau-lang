@@ -160,6 +160,13 @@ add_repl_test(fixpoint_route-weak_until
 	"realizable (o1[t]:bv[1] = 0) weak_until (i1[t]:bv[1] = 1)" ": T")
 add_repl_test(fixpoint_route-release
 	"realizable (o1[t]:bv[1] = 1) release (i1[t]:bv[1] = 1)" ": F")
+# F G(!o1 U i1), without and with G F i1
+add_repl_test(fixpoint_route-until_from_some_step
+	"realizable sometimes always ((o1[t]:bv[1] = 0) until (i1[t]:bv[1] = 1))"
+	": F")
+add_repl_test(fixpoint_route-until_from_some_step_with_assumption
+	"realizable (always sometimes i1[t]:bv[1] = 1) -> (sometimes always ((o1[t]:bv[1] = 0) until (i1[t] = 1 && o1[t] = 1)))"
+	": T")
 
 # G(o1 <-> O i1), and G(o1 -> O i1) & F o1 without and with F i1
 add_repl_test(fixpoint_route-once
@@ -226,6 +233,9 @@ if(NOT CMAKE_CROSSCOMPILING_EMULATOR)
 	add_raw_repl_test(fixpoint_route-run_without_ltlsynt
 		"${_no_spot} ${TAU_RUN} -e \"run 6 steps (o1[t]:bv[1] = 0) until (o1[t] = 1).\""
 		"o1\\[[0-5]\\] := 1" FAIL_REGEX "unsat|Error")
+	add_raw_repl_test(fixpoint_route-nested_untils_without_ltlsynt
+		"${_no_spot} ${TAU_RUN} -e \"realizable G F G ((o1[t]:bv[1] = 0) U (i1[t]:bv[1] = 1))\""
+		": F")
 	# the values of the constant that win the game are read off it too
 	add_raw_repl_test(fixpoint_route-run_constant_without_ltlsynt
 		"${_no_spot} ${TAU_RUN} -e \"run 3 steps (always o1[t]:bv[1] = <:c>:bv[1]) && (sometimes o1[t] = 1).\""

@@ -560,6 +560,15 @@ struct generator {
 	}
 };
 
+// whether the game accepts the random words that the formula holds on
+bool agrees(const game& g, const spec& s, std::mt19937& rng, size_t words) {
+	while (words--) {
+		const word w = random_word(rng, 8);
+		if (accepts(g, w) != meaning(s, w)) return false;
+	}
+	return true;
+}
+
 // every game on `words` random words; the specifications that were reduced
 size_t check_words(generator g, size_t specs, size_t words) {
 	size_t reduced = 0;
@@ -570,12 +579,9 @@ size_t check_words(generator g, size_t specs, size_t words) {
 		const game built(s);
 		if (!built.arena) continue;
 		++reduced;
-		for (size_t i = 0; i < words; ++i) {
-			const word w = random_word(g.rng, 8);
-			if (accepts(built, w) != meaning(s, w)) {
-				CHECK_MESSAGE(false, "the game and the meaning differ");
-				return reduced;
-			}
+		if (!agrees(built, s, g.rng, words)) {
+			CHECK_MESSAGE(false, "the game and the meaning differ");
+			return reduced;
 		}
 	}
 	return reduced;
@@ -600,6 +606,26 @@ TEST_SUITE("the game of a reduced formula follows its meaning") {
 	}
 	TEST_CASE("fixed steps") {
 		CHECK(check_words({ std::mt19937(4), 1, 25, 10 }, 400, 60) > 200);
+	}
+	TEST_CASE("untils under other operators, in any nesting") {
+		std::mt19937 rng(5);
+		for (const char* f : { "(F (G (U p q)))", "(G (F (G (U p q))))",
+			"(F (G (| (U p q) (U q (! p)))))", "(U (U i p) q)",
+			"(U (F (R i p)) (G i))", "(W (U (F i) p) (G (! p)))",
+			"(U (& (U i p) (U (! i) q)) (G p))", "(R (U p i) (F q))",
+			"(U (& (F i) (F (! p))) (& q (G p)))",
+			"(U (W (U i p) q) (& i p))",
+			"(-> (F (G (U i q))) (F (G (U p (& i q)))))",
+			"(F (G (& (| (! i) (F p)) (| (! p) (F (! p))))))",
+			// the goal of an until is an until under a weak one, twice
+			"(R (G q) (W (U (U p q) (! q)) i))",
+			"(U (W (W (U p q) i) q) (W (U p q) i))" })
+		{
+			const game g(f);
+			REQUIRE_MESSAGE(g.arena, f);
+			CHECK_MESSAGE(agrees(g, { true, { { parse(f), 0 } } }, rng, 400),
+				f);
+		}
 	}
 }
 
@@ -637,6 +663,12 @@ TEST_SUITE("the winner of the game") {
 		CHECK(!wins("(& (G (-> p (O i))) (F p))"));
 		CHECK(wins("(G (F (| (S p i) (H (! i)))))"));
 	}
+	TEST_CASE("an until that holds from some step on") {
+		CHECK(wins("(F (G (U (! p) p)))"));
+		CHECK(!wins("(F (G (U (! p) i)))"));
+		CHECK(wins("(-> (G (F i)) (F (G (U (! p) (& i p)))))"));
+		CHECK(!wins("(F (G (& (| (! i) (F (& i p))) (| (! p) (F (! i))))))"));
+	}
 	TEST_CASE("reads of other steps") {
 		CHECK(wins("(G (| (& p i@1) (& (! p) (! i@1))))"));
 		CHECK(wins("(G (| (& p i[0]) (& (! p) (! i[0]))))"));
@@ -648,7 +680,7 @@ TEST_SUITE("the winner of the game") {
 TEST_SUITE("what is refused") {
 	TEST_CASE("no reduction") {
 		CHECK(refusal("(G (O (F p)))") != nullptr);
-		CHECK(refusal("(F (G (U p q)))") != nullptr);
+		CHECK(refusal("(F (G (U p q)))") == nullptr);
 		CHECK(refusal("(G (-> i (F p)))") == nullptr);
 	}
 }
@@ -660,10 +692,10 @@ TEST_SUITE("the size of the game") {
 		return g.arena->v.size();
 	};
 	TEST_CASE("what plays alike is one vertex") {
-		// the start, then one vertex of each player, and the two sinks
-		CHECK(vertices("(G p)") == 5);
-		CHECK(vertices("(G (& (W p q) (| p q)))") == 5);
-		CHECK(vertices("(& (G (| p q)) (G (| (O i) (H (! i)))))") == 5);
+		// one vertex of each player, and the two sinks
+		CHECK(vertices("(G p)") == 4);
+		CHECK(vertices("(G (& (W p q) (| p q)))") == 4);
+		CHECK(vertices("(& (G (| p q)) (G (| (O i) (H (! i)))))") == 4);
 	}
 	TEST_CASE("weak untils and their negations do not multiply") {
 		CHECK(vertices("(F (! (| (| (U (| p (! p)) i) (W (! p) (! p)))"
