@@ -28,6 +28,7 @@
 #include "splitter_types.h"
 #include "tau_diagnostics.h"
 #include "utility/options.h"
+#include "utility/tree.h"
 #include "utility/tree_types.h"
 
 namespace idni::tau_lang {
