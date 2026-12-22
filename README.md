@@ -2272,17 +2272,23 @@ this section).
    o1[t-1] = 0) -> o2[0] = 1` is refused too. The other commands, and a
    formula taken through a history reference, refuse such a read as 2
    says.
-8. **Any other statement beside a read back** (an `until`, `release`,
-   `weak_until`, `since` or `trigger`, also under a negation, or another
-   nesting of temporal operators) is refused as not supported yet. So is a call of a
-   definition whose body reads back, or whose body reads a stream at a
-   relative step or holds a time constraint in a formula that reads back:
-   write the calls out. The rule
-   accepts some of these. In
-   `(always ((o1[t] = 1) since (o2[t-1] = 1))) && (always o3[t] = 0) && o3[0] = 1 && (always sometimes o4[t] = 1)`
-   every choice gives `F`, since `always o3[t] = 0` asks `o3[0] = 0`, so
-   the rule accepts it with the verdict `F`; the interpreter refuses it
-   for now.
+8. **Any other temporal statement beside a read back**: an `until`,
+   `release` or `weak_until`, a past operator, and temporal operators over
+   each other, also under a negation. The steps before the deepest lookback
+   of the formula are written out as in 2, and each operator goes on from
+   there. So a request that is answered at some later step may stand beside
+   a stream that remembers the step before: `realizable (always (i1[t] = 1
+   -> (sometimes o1[t] = 1))) && (always ([t > 0] -> o2[t] = o1[t-1]))` is
+   `T`. A comparison that reads before step 0 must drop out as in 2, and is
+   read as in 7 by `sat`, `unsat` and `valid`: `realizable
+   (o1[t-1] = 1) until (o2[t] = 1)` is refused, since at step 0 it depends
+   on the value chosen for `o1[t-1]`, and `realizable ([t > 0] && o1[t-1] =
+   1) until (o2[t] = 1)` is `T`. Over `always sometimes` and `sometimes
+   always` with any formula in them, 3 applies.
+9. **Refused as not supported yet** beside a read back: a quantifier with a
+   temporal operator in its scope, and a call of a definition whose body
+   reads back, or whose body reads a stream at a relative step or holds a
+   time constraint in a formula that reads back. Write such calls out.
 
 A forward read does not change the start. The `always` statements of a
 formula are read later together, by the furthest forward read among them,
@@ -2344,11 +2350,10 @@ specifications](#program-level-combination-of-specifications)).
   alone, at the root and under a root `always`, apply only when the always
   part starts at step 0. Every statement of a formula played from step 0
   starts at step 0 (see
-  [Lookback initialization](#lookback-initialization)): a lookback beside a
-  past operator over a future operand is refused there as not supported
-  yet, so the always part of such a formula starts at step 0 and these
-  identities apply. Where the older start stays (an update of a run, a
-  `{ }` constant; `run` refuses a
+  [Lookback initialization](#lookback-initialization)). With a lookback in
+  the formula the steps before it are written out and the rest is read from
+  the lookback on, where these identities do not apply. Where the older
+  start stays (an update of a run, a `{ }` constant; `run` refuses a
   specification under `ltl-semantics finite`), a lookback in the always
   part, such as `i2[t-1]` in an always statement, starts it later, so the
   formula keeps those operators, and a lookback in a top-level sometimes,

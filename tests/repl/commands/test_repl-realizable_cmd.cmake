@@ -842,17 +842,17 @@ add_repl_test(realizable_cmd-by_grammar-shape_m_17_nlang_g_f_o1_the_sun_is_shini
 add_repl_test(realizable_cmd-by_grammar-shape_m_18_nlang_o1_it_is_raining_u_g_f_o2_the_sun_is_shining "realizable (o1[t]:nlang = {it is raining}:nlang) until (G (F (o2[t]:nlang = {the sun is shining}:nlang)))." ": T" REQUIRES ltlsynt)
 # Every statement starts at step 0. In the nested F, U and S shapes below
 # the system meets the goal at a step past the read back, so no value of a
-# read before step 0 changes the verdict: T, as before. Beside a read back
-# these statements are refused for now (not supported yet), never F.
-add_repl_test(realizable_cmd-by_grammar-shape_n_01_f_f_f_o1_t_1_0_qlt "realizable F (F (F (o1[t-1]:qlt > {0}:qlt)))." "this statement beside a read before the current step is not supported yet|: T(\r|\n|$)" FAIL_REGEX ": F(\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-by_grammar-shape_n_02_f_f_f_o1_t_2_0_qlt "realizable F (F (F (o1[t-2]:qlt > {0}:qlt)))." "this statement beside a read before the current step is not supported yet|: T(\r|\n|$)" FAIL_REGEX ": F(\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-by_grammar-shape_n_03_f_f_f_o1_t_3_0_qlt "realizable F (F (F (o1[t-3]:qlt > {0}:qlt)))." "this statement beside a read before the current step is not supported yet|: T(\r|\n|$)" FAIL_REGEX ": F(\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
+# read before step 0 changes the verdict: T, as before. No constraint covers
+# that read, so they may be refused, never F.
+add_repl_test(realizable_cmd-by_grammar-shape_n_01_f_f_f_o1_t_1_0_qlt "realizable F (F (F (o1[t-1]:qlt > {0}:qlt)))." "reads? before step 0|: T(\r|\n|$)" FAIL_REGEX ": F(\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-by_grammar-shape_n_02_f_f_f_o1_t_2_0_qlt "realizable F (F (F (o1[t-2]:qlt > {0}:qlt)))." "reads? before step 0|: T(\r|\n|$)" FAIL_REGEX ": F(\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-by_grammar-shape_n_03_f_f_f_o1_t_3_0_qlt "realizable F (F (F (o1[t-3]:qlt > {0}:qlt)))." "reads? before step 0|: T(\r|\n|$)" FAIL_REGEX ": F(\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_n_04_g_f_o1_t_1_0_qlt "realizable G (F (o1[t-1]:qlt > {0}:qlt))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_n_05_g_f_o1_t_2_0_qlt "realizable G (F (o1[t-2]:qlt > {0}:qlt))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_n_06_g_f_o1_t_3_0_qlt "realizable G (F (o1[t-3]:qlt > {0}:qlt))." ": T" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-by_grammar-shape_n_07_o1_t_1_0_u_f_o1_t_2_0 "realizable (o1[t-1]:qlt > {0}:qlt) until (F (o1[t-2]:qlt > {0}:qlt))." "this statement beside a read before the current step is not supported yet|: T(\r|\n|$)" FAIL_REGEX ": F(\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-by_grammar-shape_n_08_f_f_o1_t_1_0_s_o1_t_2_0_s_with_lookback "realizable F (F ((o1[t-1]:qlt > {0}:qlt) since (o1[t-2]:qlt > {0}:qlt)))." "this statement beside a read before the current step is not supported yet|: T(\r|\n|$)" FAIL_REGEX ": F(\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-by_grammar-shape_n_09_f_f_f_o1_t_1_x_y_sbf_sbf_lookback "realizable F (F (F (o1[t-1]:sbf = {X & Y}:sbf)))." "this statement beside a read before the current step is not supported yet|: T(\r|\n|$)" FAIL_REGEX ": F(\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-by_grammar-shape_n_07_o1_t_1_0_u_f_o1_t_2_0 "realizable (o1[t-1]:qlt > {0}:qlt) until (F (o1[t-2]:qlt > {0}:qlt))." "reads? before step 0|: T(\r|\n|$)" FAIL_REGEX ": F(\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-by_grammar-shape_n_08_f_f_o1_t_1_0_s_o1_t_2_0_s_with_lookback "realizable F (F ((o1[t-1]:qlt > {0}:qlt) since (o1[t-2]:qlt > {0}:qlt)))." "reads? before step 0|: T(\r|\n|$)" FAIL_REGEX ": F(\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-by_grammar-shape_n_09_f_f_f_o1_t_1_x_y_sbf_sbf_lookback "realizable F (F (F (o1[t-1]:sbf = {X & Y}:sbf)))." "reads? before step 0|: T(\r|\n|$)" FAIL_REGEX ": F(\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_n_10_g_f_o1_t_1_b10110101_bv_8_bv_lookback "realizable G (F (o1[t-1]:bv[8] = {181}:bv[8]))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_o_01_f_f_f_i1_0_qlt_unrealizable "realizable F (F (F (i1[t]:qlt > {0}:qlt)))." ": F" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_o_02_g_f_f_i1_0_qlt_unrealizable "realizable G (F (F (i1[t]:qlt > {0}:qlt)))." ": F" REQUIRES ltlsynt)
@@ -869,9 +869,8 @@ add_repl_test(realizable_cmd-by_grammar-shape_p_06_g_a1_w_a2_f_a3_a1 "realizable
 add_repl_test(realizable_cmd-by_grammar-shape_p_07_f_f_a1_f_a2_f_a3_f_a1 "realizable F (((F (o1[t]:qlt > {0}:qlt)) -> (F (o2[t]:qlt > {0}:qlt))) && ((F (o3[t]:qlt > {0}:qlt)) -> (F (o1[t]:qlt > {0}:qlt))))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_p_08_f_f_a1_g_f_a2_a3 "realizable F ((F (o1[t]:qlt > {0}:qlt)) <-> (G (F ((o2[t]:qlt > {0}:qlt) && (o3[t]:qlt > {0}:qlt)))))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_p_09_g_f_b1_sbf_f_g_f_o2_bv_8 "realizable (G (F (o1[t]:sbf = {X | (Y & Z)}:sbf))) && (F (G (F (o2[t]:bv[8] = {181}:bv[8]))))." ": T" REQUIRES ltlsynt)
-# G F meets the goal past the reads back: T, or refused for now (see
-# shape_n above)
-add_repl_test(realizable_cmd-by_grammar-shape_p_10_a1_t_1_s_a2_t_2_u_g_f_a3_t_3 "realizable ((o1[t-1]:qlt > {0}:qlt) since (o2[t-2]:qlt > {0}:qlt)) until (G (F (o3[t-3]:qlt > {0}:qlt)))." "this statement beside a read before the current step is not supported yet|: T(\r|\n|$)" FAIL_REGEX ": F(\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
+# G F meets the goal past the reads back: T, or refused (see shape_n above)
+add_repl_test(realizable_cmd-by_grammar-shape_p_10_a1_t_1_s_a2_t_2_u_g_f_a3_t_3 "realizable ((o1[t-1]:qlt > {0}:qlt) since (o2[t-2]:qlt > {0}:qlt)) until (G (F (o3[t-3]:qlt > {0}:qlt)))." "reads? before step 0|: T(\r|\n|$)" FAIL_REGEX ": F(\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_p_11_f_a1_f_a2_u_a3_g_a3_w_a2 "realizable F ((o1[t]:qlt > {0}:qlt) ? (F ((o2[t]:qlt > {0}:qlt) until (o3[t]:qlt > {0}:qlt))) : (G ((o3[t]:qlt > {0}:qlt) weak_until (o2[t]:qlt > {0}:qlt))))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_p_12_f_f_f_a1_g_g_g_a2_f_g_f_a3 "realizable (F (F (F (o1[t]:qlt > {0}:qlt)))) && (G (G (G (o2[t]:qlt > {0}:qlt)))) && (F (G (F (o3[t]:qlt > {0}:qlt))))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_q_01_f_a1_a1_u_a2_u_a2_s_a3_of_unary_u_as_u_left "realizable ((F (o1[t]:qlt > {0}:qlt)) || ((o1[t]:qlt > {0}:qlt) until (o2[t]:qlt > {0}:qlt))) until ((o2[t]:qlt > {0}:qlt) since (o3[t]:qlt > {0}:qlt))." ": T" REQUIRES ltlsynt)

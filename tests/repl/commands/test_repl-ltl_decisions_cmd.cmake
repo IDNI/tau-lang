@@ -198,14 +198,13 @@ add_repl_test(ltl_decisions-ltl_past_over_future_rewritten
 	FAIL_REGEX "__past|Error|UNREALIZABLE" REQUIRES ltlsynt bv)
 # `φ S ψ ≡ ψ` for a persistent ψ drops φ: when φ reads further back than ψ,
 # it keeps the operator. Every statement starts at step 0, where G([t > 0])
-# fails, so the rule gives F; a since beside a read back is refused for now,
-# never T (it started at step 1 before, T)
+# fails, F (it started at step 1 before, T)
 add_repl_test(ltl_decisions-since_identity_keeps_the_start
-	"realizable (o2[t-1]:bv[1] = 1) S (G([t > 0]))" "not supported|%1: F[\r\n]"
-	FAIL_REGEX "%1: T|Assertion|Segmentation fault" REQUIRES ltlsynt bv)
+	"realizable (o2[t-1]:bv[1] = 1) S (G([t > 0]))" "%1: F[\r\n]"
+	FAIL_REGEX "before step 0|not supported|%1: T|Assertion|Segmentation fault" REQUIRES ltlsynt bv)
 add_repl_test(ltl_decisions-since_identity_keeps_the_start_sat
-	"sat (o2[t-1]:bv[1] = 1) S (G([t > 0]))" "not supported|%1: F[\r\n]"
-	FAIL_REGEX "%1: T|Assertion|Segmentation fault" REQUIRES ltlsynt bv)
+	"sat (o2[t-1]:bv[1] = 1) S (G([t > 0]))" "%1: F[\r\n]"
+	FAIL_REGEX "before step 0|not supported|%1: T|Assertion|Segmentation fault" REQUIRES ltlsynt bv)
 # over finite traces the trace reads the skeleton as the decision does, up
 # to the end of the trace the system chooses (__alive)
 add_repl_test(ltl_decisions-ltl_past_over_future_rewritten_finite
