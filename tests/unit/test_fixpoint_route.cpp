@@ -267,6 +267,64 @@ TEST_SUITE("fixpoint route: strategies") {
 	}
 }
 
+TEST_SUITE("fixpoint route: values of the constants") {
+
+	// The condition on the constants of @p spec that the route gives.
+	tref constants_of_spec(const char* spec, bool exact = false) {
+		auto v = fixpoint_route_constants<node_t>(prepared(spec), exact);
+		REQUIRE(v.has_value());
+		REQUIRE_MESSAGE(v.value().has_value(), spec);
+		return *v.value();
+	}
+
+	// Whether @p condition holds with the only constant it reads at @p value.
+	bool holds_at(tref condition, tref value) {
+		subtree_map<node_t, tref> values;
+		for (tref c : constants_of<node_t>(condition))
+			values.emplace(c, value);
+		REQUIRE(values.size() == 1);
+		auto n = normalize_non_temp<node_t>(
+			rewriter::replace<node_t>(condition, values));
+		REQUIRE(n.has_value());
+		const auto& t = tau::get(n.value());
+		REQUIRE((t.equals_T() || t.equals_F()));
+		return t.equals_T();
+	}
+
+	TEST_CASE("one value for the whole run") {
+		const size_t sbf = get_ba_type_id<node_t>(sbf_type<node_t>());
+		for (bool exact : { false, true }) {
+			tref c = constants_of_spec("(always o1[t]:sbf = <:c>)"
+				" && (always sometimes o1[t] = 1).", exact);
+			CHECK(holds_at(c, tau::_1(sbf)));
+			CHECK(!holds_at(c, tau::_0(sbf)));
+		}
+	}
+
+	TEST_CASE("no value wins") {
+		CHECK(tau::get(constants_of_spec("(always o1[t]:sbf = <:c>)"
+			" && (sometimes o1[t] = 0) && (sometimes o1[t] = 1)."))
+			.equals_F());
+	}
+
+	TEST_CASE("parts with a constant each") {
+		const bool saved = ltl_compositional_param;
+		ltl_compositional_param = true;
+		tref c = constants_of_spec("(always o1[t]:sbf = <:c>)"
+			" && (always sometimes o1[t] = 1) && (always o2[t]:sbf = <:d>)"
+			" && (sometimes o2[t] = 0).");
+		ltl_compositional_param = saved;
+		CHECK(constants_of<node_t>(c).size() == 2);
+	}
+
+	TEST_CASE("the pipeline answers what the route does not take") {
+		auto v = fixpoint_route_constants<node_t>(prepared("(sometimes"
+			" always ((o1[t]:sbf = 0) until (o1[t] = <:c>)))."), false);
+		REQUIRE(v.has_value());
+		CHECK(!v.value().has_value());
+	}
+}
+
 TEST_SUITE("fixpoint route: runs") {
 
 	// no single step meets both goals, and each recurs

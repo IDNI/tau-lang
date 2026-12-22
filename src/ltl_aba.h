@@ -448,6 +448,20 @@ result<fixpoint_verdict> fixpoint_route_strategy(tref fm,
 
 /**
  * @brief The values of the uninterpreted constants of @p fm for which the
+ * system wins the game of the direct fixpoint route for @p fm asked from
+ * step 0, `F` when it wins for none.
+ * @tparam node Tree node type.
+ * @param fm The formula, as written.
+ * @param exact Give only a condition that is exactly that set of values;
+ * otherwise a condition that keeps a quantifier is left to the LTL(ABA)
+ * pipeline.
+ * @return The condition, or nullopt when the route does not give one.
+ */
+template <NodeType node>
+result<std::optional<tref>> fixpoint_route_constants(tref fm, bool exact);
+
+/**
+ * @brief The values of the uninterpreted constants of @p fm for which the
  * system wins the game of @p fm: a formula over the constants alone.
  *
  * A constant is a symbol of the signature, one value for the whole run,

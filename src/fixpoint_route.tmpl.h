@@ -386,6 +386,16 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time) {
 	return r.with_value(std::nullopt);
 }
 
+// The report of a game of @p fm that failed, as a rejected candidate: the
+// pipeline answers, and says itself what it finds missing.
+template <NodeType node, typename T>
+void reject_game(result<T>& r, const char* why, tref fm, report&& tried) {
+	hide_superseded_unknowns(tried);
+	hide_replaced_route_configuration(tried);
+	append_rejected_candidate(r, why, tree<node>::get(fm).to_str(),
+		std::move(tried));
+}
+
 // Plays the game of @p fm. With @p strategy, a verdict of realizable comes
 // with the strategy there; with @p needs_machine too, with one that has a
 // machine.
@@ -396,9 +406,8 @@ result<fixpoint_verdict> play(tref fm, int_t start_time,
 	result<fixpoint_verdict> r;
 	auto made = game_of<node>(fm, start_time);
 	if (!made.has_value()) {
-		append_rejected_candidate(r, "the game of the direct fixpoint "
-			"route could not be built", tree<node>::get(fm).to_str(),
-			std::move(made).report());
+		reject_game<node>(r, "the game of the direct fixpoint route could "
+			"not be built", fm, std::move(made).report());
 		return r.with_value(fixpoint_verdict::not_taken);
 	}
 	const auto g = r.merge_take(std::move(made)).value();
@@ -414,13 +423,8 @@ result<fixpoint_verdict> play(tref fm, int_t start_time,
 		&g->arena);
 	if (!game.has_value()) {
 		if (strategy) *strategy = nullptr;
-		// the pipeline answers, and says itself what it finds missing
-		report tried = std::move(game).report();
-		hide_superseded_unknowns(tried);
-		hide_replaced_route_configuration(tried);
-		append_rejected_candidate(r, "the game of the direct fixpoint "
-			"route could not be decided", tree<node>::get(fm).to_str(),
-			std::move(tried));
+		reject_game<node>(r, "the game of the direct fixpoint route could "
+			"not be decided", fm, std::move(game).report());
 		return r.with_value(fixpoint_verdict::not_taken);
 	}
 	const data_game_verdict v = game.value();
@@ -439,6 +443,44 @@ result<fixpoint_verdict> play(tref fm, int_t start_time,
 	LOG_DEBUG << "Fixpoint route: the data game leaves the game undecided "
 		"or gives no strategy to play; the LTL pipeline decides";
 	return r.with_value(fixpoint_verdict::not_taken);
+}
+
+// The values of the constants the game of @p fm is won for, and nullopt when
+// it does not give them.
+template <NodeType node>
+result<std::optional<tref>> won_for(tref fm, bool exact) {
+	using tau = tree<node>;
+	result<std::optional<tref>> r;
+	auto made = game_of<node>(fm, 0);
+	if (!made.has_value()) {
+		reject_game<node>(r, "the game of the direct fixpoint route could "
+			"not be built", fm, std::move(made).report());
+		return r.with_value(std::nullopt);
+	}
+	const auto g = r.merge_take(std::move(made)).value();
+	if (!g) return r.with_value(std::nullopt);
+	auto _s = r.open("fixpoint_route");
+	std::shared_ptr<data_game_strategy<node>> won;
+	htref condition;
+	auto game = solve_data_game_once<node>(std::string{}, g->atoms, {}, {},
+		true, &won, &condition, nullptr, false, true, false, &g->arena);
+	if (!game.has_value()) {
+		reject_game<node>(r, "the game of the direct fixpoint route could "
+			"not be decided", fm, std::move(game).report());
+		return r.with_value(std::nullopt);
+	}
+	const data_game_verdict v = game.value();
+	r.merge(std::move(game));
+	if (v == data_game_verdict::undecided) return r.with_value(std::nullopt);
+	if (v == data_game_verdict::unrealizable) return r.with_value(tau::_F());
+	tref values = nullptr;
+	if (condition) values = condition->get();
+	else { TAU_TRY(values, won_game_condition<node>(won.get(), exact)); }
+	if (!values || (!exact && tau::get(values).find_top([](tref n) {
+		const auto& t = tau::get(n);
+		return t.child_is(tau::wff_ex) || t.child_is(tau::wff_all); })))
+			return r.with_value(std::nullopt);
+	return r.with_value(values);
 }
 
 // The parts of @p fm that play a game each, one after the other, where the
@@ -523,6 +565,31 @@ result<fixpoint_verdict> fixpoint_route_strategy(tref fm,
 	LOG_TRACE << "fixpoint_route_strategy/result: "
 		<< fixpoint_route_detail::verdict_text(v);
 	return r.with_value(v);
+}
+
+/** @internal @copydoc fixpoint_route_constants @endinternal */
+template <NodeType node>
+result<std::optional<tref>> fixpoint_route_constants(tref fm, bool exact) {
+	using tau = tree<node>;
+	result<std::optional<tref>> r;
+	LOG_TRACE << "fixpoint_route_constants/fm: " << LOG_FM(fm);
+	namespace fr = fixpoint_route_detail;
+	const trefs games = fr::games_of<node>(fm);
+	const ltl_part_scope parts(games.size() > 1);
+	std::optional<tref> values;
+	// a value wins the conjunction exactly when it wins every part
+	if (games.size() == 1 || fr::every_game_made<node>(games, 0)) {
+		values = tau::_T();
+		for (tref part : games) {
+			TAU_TRY(const auto won, fr::won_for<node>(part, exact));
+			if (!won) { values = std::nullopt; break; }
+			values = tau::build_wff_and(*values, *won);
+			if (tau::get(*values).equals_F()) break;
+		}
+	}
+	LOG_TRACE << "fixpoint_route_constants/result: "
+		<< LOG_FM(values.value_or(nullptr));
+	return r.with_value(values);
 }
 
 } // namespace idni::tau_lang

@@ -226,6 +226,11 @@ if(NOT CMAKE_CROSSCOMPILING_EMULATOR)
 	add_raw_repl_test(fixpoint_route-run_without_ltlsynt
 		"${_no_spot} ${TAU_RUN} -e \"run 6 steps (o1[t]:bv[1] = 0) until (o1[t] = 1).\""
 		"o1\\[[0-5]\\] := 1" FAIL_REGEX "unsat|Error")
+	# the values of the constant that win the game are read off it too
+	add_raw_repl_test(fixpoint_route-run_constant_without_ltlsynt
+		"${_no_spot} ${TAU_RUN} -e \"run 3 steps (always o1[t]:bv[1] = <:c>:bv[1]) && (sometimes o1[t] = 1).\""
+		"o1\\[0\\] := 1.*o1\\[1\\] := 1.*o1\\[2\\] := 1"
+		FAIL_REGEX "unsat|rror")
 	add_raw_repl_test(fixpoint_route-option_off_asks_ltlsynt
 		"${_no_spot} ${TAU_RUN} --ltl-fixpoint-route off -e \"realizable F (o1[t]:bv[1] = i1[t]:bv[1])\""
 		"configuration error: (ltlsynt is neither in spot-bin|this build of tau \\(WebAssembly\\) cannot start other programs)"
