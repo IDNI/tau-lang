@@ -1,6 +1,7 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
 #include <map>
+#include <set>
 #include <utility>
 
 #include "backends/bdds/data_bdd.h"
@@ -35,17 +36,22 @@ int_t last_fixed_step(tref f) {
 	return last;
 }
 
+// The numeral of the time constraint @p c.
+template <NodeType node>
+int_t constraint_numeral(tref c) {
+	using tau = tree<node>;
+	const auto& t = tau::get(c);
+	return (int_t) get_payload_int<node>(
+		t[0][0].is(tau::num) ? t[0][0] : t[0][1]);
+}
+
 // The largest numeral of a time constraint of @p f, -1 when it has none.
 template <NodeType node>
 int_t last_constraint_numeral(tref f) {
 	using tau = tree<node>;
 	int_t last = -1;
-	for (tref ctn : tau::get(f).select_all(is<node, tau::constraint>)) {
-		const auto& c = tau::get(ctn);
-		const bool num_left = c[0][0].is(tau::num);
-		last = std::max(last, (int_t) get_payload_int<node>(
-			num_left ? c[0][0] : c[0][1]));
-	}
+	for (tref c : tau::get(f).select_all(is<node, tau::constraint>))
+		last = std::max(last, constraint_numeral<node>(c));
 	return last;
 }
 
@@ -102,28 +108,36 @@ class letters {
 	uint32_t atoms_ = 0;
 	enum class connective { none, neg, conj, disj, equiv };
 	// a letter as a connective of letters written smaller, or as `f`; `f`
-	// is built when it is asked for
+	// is built when it is asked for. One with the clock has no formula, and
+	// is written with it only while no other spelling is known.
 	struct spelling {
 		connective k = connective::none;
 		int a = 0, b = 0;
 		size_t size = SIZE_MAX;
 		tref f = nullptr;
+		bool clock = true;
 	};
-	int_vector<spelling> spelled_{ { .size = 0, .f = tau::_F() },
-		{ .size = 0, .f = tau::_T() } };
+	int_vector<spelling> spelled_{
+		{ .size = 0, .f = tau::_F(), .clock = false },
+		{ .size = 0, .f = tau::_T(), .clock = false } };
+	int clock_ = -1;
+	std::map<std::pair<int, bool>, int> clocked_;
 	subtree_map<node, int> ids_;
 
 	static data_bdd::id id(int l) { return static_cast<data_bdd::id>(l); }
 	int spell(data_bdd::id n, const spelling& s) {
 		const int l = static_cast<int>(n);
 		if (n >= spelled_.size()) spelled_.resize(size_t{ n } + 1);
-		if (s.size < spelled_[l].size) spelled_[l] = s;
+		if (std::pair(s.clock, s.size)
+			< std::pair(spelled_[l].clock, spelled_[l].size))
+				spelled_[l] = s;
 		return l;
 	}
 	int spell(data_bdd::id n, connective k, int a, int b = 0) {
 		constexpr size_t most = SIZE_MAX / 4;
 		return spell(n, { k, a, b, std::min(most, spelled_[a].size
-			+ (k == connective::neg ? 0 : spelled_[b].size) + 1) });
+			+ (k == connective::neg ? 0 : spelled_[b].size) + 1),
+			nullptr, spelled_[a].clock || spelled_[b].clock });
 	}
 	// a predicate, or the negation of one met before
 	int atom(tref f) {
@@ -131,8 +145,10 @@ class letters {
 		if (auto it = ids_.find(no); it != ids_.end())
 			return neg(it->second);
 		const uint32_t v = atoms_++;
-		const int l = spell(functions_.var(v), { .size = 1, .f = f });
-		spell(functions_.var(v, false), { .size = 1, .f = no });
+		const int l = spell(functions_.var(v),
+			{ .size = 1, .f = f, .clock = false });
+		spell(functions_.var(v, false),
+			{ .size = 1, .f = no, .clock = false });
 		return l;
 	}
 	int number_new(tref f) {
@@ -205,6 +221,35 @@ public:
 		return static_cast<int>(std::max({
 			last_constraint_numeral<node>(f) + 1 - from_,
 			int_t{ last_fixed_in(f) } + 1, body_max_lookback<node>(f) }));
+	}
+	void changes(int l, std::set<int>& at) {
+		tref f = formula(l);
+		auto named = [&](int_t step) {
+			at.insert(static_cast<int>(step - from_));
+			at.insert(static_cast<int>(step - from_ + 1));
+		};
+		for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>))
+			if (is_io_initial<node>(v)) named(get_io_time_point<node>(v));
+		for (tref c : tau::get(f).select_all(is<node, tau::constraint>))
+			named(constraint_numeral<node>(c));
+	}
+	int clock() {
+		if (clock_ < 0) clock_ = spell(functions_.var(atoms_++),
+			{ .size = 1, .clock = true });
+		return clock_;
+	}
+	int clocked(int l, bool last) {
+		if (l == clock_) return last;
+		if (!spelled_[l].clock) return l;
+		if (auto it = clocked_.find({ l, last }); it != clocked_.end())
+			return it->second;
+		const spelling s = spelled_[l];
+		const int a = clocked(s.a, last);
+		const int x = s.k == connective::neg ? neg(a)
+			: s.k == connective::conj ? conj(a, clocked(s.b, last))
+			: s.k == connective::disj ? disj(a, clocked(s.b, last))
+			: equiv(a, clocked(s.b, last));
+		return clocked_[{ l, last }] = x;
 	}
 	int last_fixed(int l, int t) {
 		return last_fixed_in(constraints_at<node>(formula(l), from_ + t));
@@ -384,6 +429,9 @@ game<node> game_on_formulas(const reduced_arena& a, letters<node>& l) {
 		}
 	}
 	out.arena.init = a.init;
+	for (const auto& [steps, plays] : a.layers)
+		out.arena.layers.push_back({ steps, plays });
+	out.arena.steady = a.steady;
 	return out;
 }
 
