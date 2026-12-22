@@ -19,6 +19,10 @@
 
 namespace idni::tau_lang {
 
+// Declared here as well: this header is read ahead of the normal-form
+// headers that define it.
+template <NodeType node> tref fuse_constants(tref fm);
+
 template <NodeType node>
 result<std::optional<size_t>> bv_exact_value_bound(tref bf_node, size_t W);
 
@@ -647,7 +651,8 @@ result<bool> is_side_saturated_at(tref side, size_t W, bool& saw_widening_cast) 
  * width); an operand of unknown width (a tree never run through type
  * inference) counts at the cast's width. A constant counts the bits of
  * its value, a bare variable `W`. Above them, `bf_add`, `bf_mul` and a
- * shift by a literal amount grow as in needed_width, and `bf_shr`,
+ * shift by a literal amount grow as in needed_width (a product with a power
+ * of two as the shift it stands for), and `bf_shr`,
  * `bf_mod`, `bf_min`, `bf_max`, `bf_and`, `bf_or` and `bf_xor` never
  * exceed their widest operand. The operations whose value depends on the
  * width they run at (`bv_width_dependence`: a shift by a variable amount,
@@ -718,8 +723,19 @@ result<std::optional<size_t>> bv_exact_value_bound(tref bf_node, size_t W) {
 		switch (op.value.nt) {
 		case tau::bf_add:
 			return r.with_value(add(std::max(*l, *rhs), 1));
-		case tau::bf_mul:
-			return r.with_value(add(*l, *rhs));
+		case tau::bf_mul: {
+			// 2^k times a value of b bits has b + k bits
+			auto power = [](const tau& t) {
+				if (!t.is(tau::ba_constant)) return false;
+				const auto c = t.get_ba_constant();
+				const bv* v = std::get_if<bv>(&c);
+				return v && v->isBitVectorValue()
+					&& std::ranges::count(v->getBitVectorValue(2),
+						'1') == 1;
+			};
+			return r.with_value(add(*l, *rhs)
+				- (power(op[0][0]) || power(op[1][0]) ? 1 : 0));
+		}
 		case tau::bf_shl: {
 			// a variable amount: the shift runs at the width it is given
 			TAU_TRY(bool known, bf_shl_amount_is_literal<node>(op));
@@ -738,6 +754,54 @@ result<std::optional<size_t>> bv_exact_value_bound(tref bf_node, size_t W) {
 		// bf_sub, bf_div, a complement, or an opaque subterm
 		return r.with_value(std::nullopt);
 	}
+}
+
+/**
+ * @internal
+ * @brief Whether the equation @p l = @p rhs, computed at the width @p W, is
+ * the one of the numbers.
+ *
+ * A normal form moves summands to the other side: `x + y = z + 255` becomes
+ * `z = x + y - 255`, whose right side has no bound of its own
+ * (bv_exact_value_bound), as it can go below 0. With the subtracted
+ * summands of each side counted on the other, both sides are sums; where each
+ * is below 2^W, the two are equal modulo 2^W, and modulo any greater power,
+ * exactly when they are equal.
+ *
+ * @tparam node Tree node type.
+ * @param l One side of a `bf_eq` or `bf_neq` atom.
+ * @param rhs The other side.
+ * @param W The atom's width.
+ * @return `true` when both sums have a bound no larger than @p W. Returns no
+ * value when a width cannot be looked up.
+ * @endinternal
+ */
+template <NodeType node>
+result<bool> bv_equation_is_exact(tref l, tref rhs, size_t W) {
+	using tau = tree<node>;
+	result<bool> r;
+	std::optional<size_t> total[2];
+	std::vector<std::pair<tref, bool>> todo{ { l, true }, { rhs, false } };
+	while (!todo.empty()) {
+		const auto [t, left] = todo.back();
+		todo.pop_back();
+		const tau& op = tau::get(t)[0];
+		if (op.is(tau::bf_parenthesis) || op.is(tau::bf_add)
+			|| op.is(tau::bf_sub))
+		{
+			for (size_t i = 0; i < op.children_size(); ++i)
+				todo.push_back({ op.child(i),
+					i && op.is(tau::bf_sub) ? !left : left });
+			continue;
+		}
+		TAU_TRY(std::optional<size_t> bound,
+			bv_exact_value_bound<node>(t, W));
+		if (!bound || *bound > W) return r.with_value(false);
+		auto& sum = total[left];
+		sum = sum ? std::max(*sum, *bound) + 1 : *bound;
+		if (*sum > W) return r.with_value(false);
+	}
+	return r.with_value(true);
 }
 
 /**
@@ -963,9 +1027,11 @@ result<tref> widen_atom(tref atom) {
 	// fire when it is built again at the width it keeps or the pass gives
 	// it, and inside its casts and opaque subterms, which compute as in the
 	// default mode: every node is computed at its own width there, so the
-	// folds are exact. The result is a fixed point of the pass.
+	// folds are exact, a complement of a constant among them. The result is
+	// a fixed point of the pass.
 	bv_widening_pass_scope pass;
-	auto settled = [](tref a) { return tau::reget(a); };
+	auto settled = [](tref a) {
+		return fuse_constants<node>(tau::reget(a)); };
 
 	// Step 1: idempotency guard (see is_side_saturated_at's doc comment): if every
 	// side is ALREADY uniformly expressed at the atom's own current width
@@ -977,7 +1043,8 @@ result<tref> widen_atom(tref atom) {
 	// it unchanged rather than letting needed_width recompute (and inflate)
 	// it below. A user can write that shape too, so the atom is taken as
 	// widened only when its width also holds every value of its sides
-	// exactly (bv_exact_value_bound), as the pass's own output always does;
+	// exactly (bv_exact_value_bound), as the pass's own output always does,
+	// or is an equation whose summands so fit (bv_equation_is_exact);
 	// otherwise the user's casts are not a width the pass chose, and the
 	// atom is widened as written.
 	{
@@ -992,6 +1059,11 @@ result<tref> widen_atom(tref atom) {
 			TAU_TRY(std::optional<size_t> bound,
 				bv_exact_value_bound<node>(n.child(i), base_w));
 			exact = bound.has_value() && *bound <= base_w;
+		}
+		if (!exact && all_saturated && saw_widening_cast
+			&& (n.is(tau::bf_eq) || n.is(tau::bf_neq))) {
+			TAU_TRY(exact, bv_equation_is_exact<node>(n.child(0),
+				n.child(1), base_w));
 		}
 		if (exact) return r.with_value(settled(atom));
 	}
