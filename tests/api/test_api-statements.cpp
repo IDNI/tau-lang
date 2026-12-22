@@ -62,10 +62,11 @@ TEST_SUITE("several statements") {
 		// without the last '.', and with comments between
 		{ "always o1[t] = 0. # one\n# two\nalways o2[t] = 1",
 			"always o1[t] = 0 && always o2[t] = 1" },
-		// a statement that reads back starts both, as in the conjunction
-		{ "o1[0] = 0. always o1[t] = o1[t-1]'. always o2[t] = i1[t].",
-			"o1[0] = 0 && always o1[t] = o1[t-1]' && always o2[t] = i1[t]."
-		},
+		// a statement that reads back, from the step after the first
+		{ "o1[0] = 0. always ([t > 0] -> o1[t] = o1[t-1]'). "
+				"always o2[t] = i1[t].",
+			"o1[0] = 0 && always ([t > 0] -> o1[t] = o1[t-1]') "
+				"&& always o2[t] = i1[t]." },
 		// contradictory statements
 		{ "always o1[t] = 0. always o1[t] = 1.",
 			"always o1[t] = 0 && always o1[t] = 1." },
@@ -97,8 +98,11 @@ TEST_SUITE("several statements") {
 		const std::vector<std::string> inputs{ "T", "F", "F", "T" };
 		for (const auto& [statements, conjunction] : texts) {
 			CAPTURE(statements);
-			CHECK(run_of(statements, inputs)
-				== run_of(conjunction, inputs));
+			const std::string run = run_of(conjunction, inputs);
+			CHECK(run_of(statements, inputs) == run);
+			// both refused says nothing, but of a contradiction
+			CHECK((run == "refused")
+				== (verdict(tau_api::sat(conjunction)) == "no"));
 		}
 	}
 
@@ -198,19 +202,34 @@ TEST_SUITE("several statements") {
 	}
 
 #ifdef TAU_PACK_HAS_BA_BV
-	// One mode for the whole specification: it has one main formula.
+	// One mode for the whole specification: it has one main formula. A
+	// directive that changes the mode between two statements is refused,
+	// whichever way it changes it, also from the mode in force before the
+	// text; one that repeats the mode changes nothing.
 	TEST_CASE("an overflow directive between two statements is refused") {
-		// (the cases before it give o1 another type)
-		tau_api::reset_definitions();
-		CHECK(tau_api::get_interpreter("overflow off. "
-			"always o1[t]:bv[8] = i1[t]:bv[8]. always o2[t]:bv[8] = o1[t].")
-				.has_value());
-		auto r = tau_api::get_interpreter("overflow on. "
-			"always o1[t]:bv[8] = i1[t]:bv[8]. overflow off. "
-			"always o2[t]:bv[8] = o1[t].");
-		CHECK(!r.has_value());
-		CHECK(text_of(r.report()).find("one overflow mode")
-			!= std::string::npos);
+		auto off = [](std::string_view directive, bool if_none) {
+			return directive.empty() ? if_none
+				: directive.find("off") != directive.npos; };
+		for (const char* before : { "", "overflow on. ", "overflow off. " })
+			for (const char* between : { "", "overflow on. ",
+				"overflow off. " })
+			{
+				CAPTURE(before);
+				CAPTURE(between);
+				// (the cases before it give o1 another type)
+				tau_api::reset_definitions();
+				const bool first_off = off(before, !overflow_on_by_default);
+				const std::string text = before
+					+ std::string("always o1[t]:bv[8] = i1[t]:bv[8]. ")
+					+ between + "always o2[t]:bv[8] = o1[t].";
+				auto r = tau_api::get_interpreter(text);
+				INFO(text_of(r.report()));
+				CHECK(r.has_value()
+					== (off(between, first_off) == first_off));
+				if (!r.has_value()) CHECK(text_of(r.report())
+					.find("one overflow mode") != std::string::npos);
+				CHECK(tau_api::sat(text).has_value() == r.has_value());
+			}
 	}
 
 	TEST_CASE("so is a rounding directive") {
