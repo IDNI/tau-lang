@@ -312,7 +312,7 @@ def reset() -> int:
 #
 # Every numeric limit of the C++ api is reachable by name, and as
 # set_<name>(n) / get_<name>() like the nanobind module: set_time_limit,
-# get_ltl_hoa_max_states, ... A limit reads back the value in force: the one
+# get_ltl_self_check_steps, ... A limit reads back the value in force: the one
 # set, else the TAU_* environment variable of the option it sets
 # (TAU_LTL_REFINEMENT_ROUNDS for ltl_max_refinement_rounds), else its default.
 
@@ -326,8 +326,10 @@ def limit_names() -> list:
 
 def set_limit(name: str, value: int) -> None:
     """Set the numeric runtime limit ``name``; 0 = unlimited for a cap."""
-    if value < 0:
-        raise ValueError(f"{name}: a limit is a non-negative number")
+    if value < 0 or value >= 1 << 64:
+        # ctypes would wrap a larger value modulo 2**64 (0 is "unlimited")
+        raise ValueError(
+            f"{name}: a limit is a number from 0 to {(1 << 64) - 1}")
     if _load().tau_lang_set_limit(name.encode("utf-8"), value) != 0:
         raise KeyError(last_error())
 
@@ -342,7 +344,7 @@ def get_limit(name: str) -> int:
 
 def set_gc_growth_factor(factor: float) -> None:
     """Growth factor of the gc trigger; <= 0 turns off the growth-triggered
-    sweeps (a store near its tref budget still sweeps)."""
+    sweeps (a store near the memory limit still sweeps)."""
     _load().tau_lang_set_gc_growth_factor(factor)
     _raise_if_failed()
 
@@ -354,7 +356,8 @@ def get_gc_growth_factor() -> float:
 
 
 def set_ltl_algorithm(algorithm: str) -> None:
-    """A, B, D or auto, in any case; "" and any other word read as auto."""
+    """Deprecated: A, B, D or auto, in any case; "" and any other word read
+    as auto. A, B and D warn once and have no effect."""
     _load().tau_lang_set_ltl_algorithm(algorithm.encode("utf-8"))
     _raise_if_failed()
 
@@ -370,7 +373,7 @@ def get_ltl_algorithm() -> str:
 # ---------------------------------------------------------------------------
 #
 # Every option of the engine, core and of the algebras, by its command-line
-# name (time-limit, bv-bitblast-qf-max-nodes, ba-complement), set and
+# name (time-limit, bv-bitblast-qf-max-nodes, ba-decision-pins), set and
 # read as the text the command line takes. The limits above are the numeric
 # options of the C++ api under their api names.
 

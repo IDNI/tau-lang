@@ -1036,11 +1036,12 @@ TEST_SUITE("LTL Execution (bv): G input mirroring and LTL operators") {
 
 namespace {
 
-// Sets the Mealy view bound of the data game strategies for one scope.
+// Sets the Mealy view bound of the data game strategies a run plays for one
+// scope (the options of that name are retired and have no effect).
 struct no_mealy_view {
-	size_t saved = data_game_mealy_max_states;
-	no_mealy_view() { data_game_mealy_max_states = 0; }
-	~no_mealy_view() { data_game_mealy_max_states = saved; }
+	size_t saved = data_game_mealy_states;
+	no_mealy_view() { data_game_mealy_states = 0; }
+	~no_mealy_view() { data_game_mealy_states = saved; }
 };
 
 } // namespace

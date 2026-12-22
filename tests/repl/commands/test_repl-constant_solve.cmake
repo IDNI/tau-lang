@@ -33,18 +33,21 @@ add_repl_test(constant_solve-control_input_repeats_the_value
 	"%1: F\n" NO_TRACE REQUIRES ltlsynt)
 
 # Two ways to meet the condition that read no value written in the text
-# (a|b and a|c are computed from {a}, {b} and {c}) and give different
-# values: the text does not fix the value, and the run is refused (the
-# first build chose by the printed form, a|b fresh and a|c after {c}:sbf.).
+# (a|b and a|c are computed from {a}, {b} and {c}): the least in the
+# canonical order of sbf values (atoms a, b, c by name, a row of the truth
+# table left out before it is taken in) is a|c, which leaves out a' b c'
+# where a|b takes it in, in every session (the first build chose by the
+# printed form, a|b fresh and a|c after {c}:sbf., and a later one refused
+# the run).
 foreach(_tag fresh c)
 	set(_primer "")
 	if(NOT _tag STREQUAL "fresh")
 		set(_primer "{${_tag}}:sbf.\\n")
 	endif()
-	add_multiline_repl_test(constant_solve-values_the_text_does_not_fix_are_refused_${_tag}
-		"values have no order to choose the least of the others by"
+	add_multiline_repl_test(constant_solve-values_the_text_does_not_fix_take_the_least_${_tag}
+		"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ a \\| c \\}:sbf[\r\n].*o\\[0\\] *:= a \\| c[\r\n]"
 		STDIN "${_primer}run 1 steps G(o[t]:sbf = <:c>:sbf && (<:c> = {a}:sbf | {b}:sbf || <:c> = {a}:sbf | {c}:sbf)).\\nq\\n"
-		FAIL_REGEX "<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |o\\[0\\] *:= |is unsat|Assertion|Segmentation fault|terminate called")
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |UNKNOWN|is unsat|Assertion|Segmentation fault|terminate called")
 endforeach()
 # A history entry keeps the texts of the command that stored it: a later
 # command that prints the same entry, with its constants written the other
@@ -55,26 +58,27 @@ add_multiline_repl_test(constant_solve-history_entry_keeps_its_first_text
 	STDIN "n G(o1[t]:bv[2] = <:a>:bv[2] && o2[t]:bv[2] = <:b>:bv[2] && <:a> != <:b>).\\nn G(o2[t]:bv[2] = <:b>:bv[2] && o1[t]:bv[2] = <:a>:bv[2] && <:a> != <:b>).\\nrun 1 steps \\0451.\\nq\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:b>(:[a-z]+(\\[[0-9]+\\])?)? := 0|<:a>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:a>(:[a-z]+(\\[[0-9]+\\])?)? := |UNKNOWN|Assertion|Segmentation fault|terminate called")
 # Two ways of meeting the condition that read the same written values,
-# each tying c and d to them the other way round: the key of a path does
-# not tell them apart, so both are solved, and their different values
-# refuse the run in every session (the second build of the solved values
-# gave c = a', d = b' in a fresh session and c = b', d = a' after {b}:sbf.).
+# each tying c and d to them the other way round: c, written first, takes
+# the least value some d allows, a' b', and d then the least value left,
+# a' b' too, in every session (the second build of the solved values gave
+# c = a', d = b' in a fresh session and c = b', d = a' after {b}:sbf., and
+# a later one refused the run).
 set(_w2 "G(o1[t]:sbf = <:c>:sbf && o2[t]:sbf = <:d>:sbf && o3[t]:sbf = {a|b}:sbf && <:c> != 0 && <:d> != 0 && (<:c> & {a}:sbf | <:d> & {b}:sbf = 0 || <:c> & {b}:sbf | <:d> & {a}:sbf = 0))")
 foreach(_tag fresh b)
 	set(_primer "")
 	if(NOT _tag STREQUAL "fresh")
 		set(_primer "{${_tag}}:sbf.\\n")
 	endif()
-	add_multiline_repl_test(constant_solve-crossed_values_are_refused_${_tag}
-		"values have no order to choose the least of the others by"
+	add_multiline_repl_test(constant_solve-crossed_values_take_the_least_${_tag}
+		"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ a' b' \\}:sbf[\r\n].*<:d>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ a' b' \\}:sbf[\r\n]"
 		STDIN "${_primer}run 1 steps ${_w2}.\\nq\\n"
-		FAIL_REGEX "<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |<:d>(:[a-z]+(\\[[0-9]+\\])?)? := |o[123]\\[0\\] *:= |is unsat|Assertion|Segmentation fault|terminate called")
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |UNKNOWN|is unsat|Assertion|Segmentation fault|terminate called")
 endforeach()
 
 # The least model: each constant in
 # the order it first appears in the text takes the least value of its type
 # that keeps the condition satisfiable; sbf and tau take their zero, else
-# the one value left, else the run is refused.
+# the least value in the canonical order of their values (below).
 set(_least_fail "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|Assertion|Segmentation fault|terminate called")
 # 0 or 1 over sbf: 0 (the third review found this refused)
 add_multiline_repl_test(constant_solve-least_sbf_zero_or_one
@@ -85,7 +89,7 @@ add_multiline_repl_test(constant_solve-least_sbf_zero_or_one
 add_multiline_repl_test(constant_solve-least_bv_below_or_above
 	"<:x>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n].*o\\[0\\] *:= 0[\r\n]"
 	STDIN "run 1 steps G(o[t]:bv[8] = <:x>:bv[8] && (<:x> < {3}:bv[8] || <:x> > {3}:bv[8])).\\nq\\n"
-	FAIL_REGEX "${_least_fail}|<:x>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:x>(:[a-z]+(\\[[0-9]+\\])?)? := |o\\[0\\] *:= [1-9]")
+	FAIL_REGEX "${_least_fail}|<:x>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:x>(:[a-z]+(\\[[0-9]+\\])?)? := |o\\[0\\] *:= [1-9{]")
 # above 3 over bv[8]: the least number, 4 (CONTROL: devel gives 4 too)
 add_multiline_repl_test(constant_solve-control_least_bv_above
 	"<:x>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 4 \\}:bv\\[8\\][\r\n].*o\\[0\\] *:= 4[\r\n]"
@@ -104,6 +108,16 @@ add_multiline_repl_test(constant_solve-least_qlt_simplest_of_an_interval
 	"<:x>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 2/5 \\}:qlt[\r\n].*o\\[0\\] *:= 2/5[\r\n]"
 	STDIN "run 1 steps G(o[t]:qlt = <:x>:qlt && <:x> > {1/3}:qlt && <:x> < {1/2}:qlt).\\nq\\n"
 	FAIL_REGEX "${_least_fail}|<:x>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:x>(:[a-z]+(\\[[0-9]+\\])?)? := ")
+# The simplest rational of an interval whose ends share some 400 partial
+# quotients of their continued fractions (neighbouring Fibonacci ratios): the
+# next Fibonacci ratio. The descent that finds it had a depth cap of 256
+# rounds, and an interval it did not reach was refused with "could not be
+# listed", though the constant has a value there. CONTROL: the interval above
+# stays as it is.
+add_multiline_repl_test(constant_solve-least_qlt_simplest_of_a_deep_interval
+	"<:x>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 460835978753503578226215883073872246385764472086797082873203188542544616448248343576/745648276861993189984204820755333242001144560869101973859680384188513887852280667477 \\}:qlt[\r\n].*o\\[0\\] *:= 460835978753503578226215883073872246385764472086797082873203188542544616448248343576/745648276861993189984204820755333242001144560869101973859680384188513887852280667477[\r\n]"
+	STDIN "run 1 steps G(o[t]:qlt = <:x>:qlt && <:x> > {176023680645013966468226945392411250770384383304492191886725992896575345044216019675/284812298108489611757988937681460995615380088782304890986477195645969271404032323901}:qlt && <:x> < {284812298108489611757988937681460995615380088782304890986477195645969271404032323901/460835978753503578226215883073872246385764472086797082873203188542544616448248343576}:qlt).\\nq\\n"
+	FAIL_REGEX "${_least_fail}|could not be listed|<:x>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:x>(:[a-z]+(\\[[0-9]+\\])?)? := ")
 # Lexicographic over qlt: c is written first and takes the simplest value
 # some d allows, 6; d then takes the simplest value between 5 and 6, 11/2
 # (devel and the first round: c = 7, d = 6).
@@ -151,17 +165,46 @@ add_multiline_repl_test(constant_solve-least_in_the_order_of_the_text_swapped
 	"<:a>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n]+<:z>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 1 \\}:bv\\[2\\][\r\n]"
 	STDIN "run 1 steps G(o2[t]:bv[2] = <:a>:bv[2] && o1[t]:bv[2] = <:z>:bv[2] && <:z> != <:a>).\\nq\\n"
 	FAIL_REGEX "${_least_fail}|<:z>(:[a-z]+(\\[[0-9]+\\])?)? := 0|<:a>(:[a-z]+(\\[[0-9]+\\])?)? := \\{")
-# sbf values have no order: a value other than 0 that the condition does
-# not force is refused (strictly between 0 and 1; one of two values)
-set(_unordered "values have no order to choose the least of the others by")
-add_multiline_repl_test(constant_solve-least_sbf_unordered_is_refused
-	"${_unordered}"
+# sbf values have no order of their own: a value other than 0 that the
+# condition does not force is the least in the canonical order of sbf
+# values over the atoms of the condition (the first atom by name most
+# significant, a row of the truth table left out before it is taken in),
+# else over those atoms and one more, x1, the splitter of each row. These
+# were refused (UNKNOWN), against the rule that a supported request gets a
+# verdict. Strictly between 0 and 1, no atom is written: x1'.
+add_multiline_repl_test(constant_solve-least_sbf_strictly_inside
+	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ x1' \\}:sbf[\r\n].*o\\[0\\] *:= x1'[\r\n]"
 	STDIN "run 1 steps G(o[t]:sbf = <:c>:sbf && <:c> != 0 && <:c> != 1).\\nq\\n"
-	FAIL_REGEX "<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |o\\[0\\] *:= |Assertion|Segmentation fault|terminate called")
-add_multiline_repl_test(constant_solve-least_sbf_one_of_two_is_refused
-	"${_unordered}"
+	FAIL_REGEX "${_least_fail}|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := ")
+# a or b: b, which leaves out the row a b' that a takes in
+add_multiline_repl_test(constant_solve-least_sbf_one_of_two
+	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ b \\}:sbf[\r\n].*o\\[0\\] *:= b[\r\n]"
 	STDIN "run 1 steps G(o[t]:sbf = <:c>:sbf && (<:c> = {a}:sbf || <:c> = {b}:sbf)).\\nq\\n"
-	FAIL_REGEX "<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |o\\[0\\] *:= |Assertion|Segmentation fault|terminate called")
+	FAIL_REGEX "${_least_fail}|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := ")
+# Neither 0 nor a: a', the same in a fresh session and after the session
+# met other names first (the order in which a session meets names is no
+# order of the values).
+foreach(_tag fresh met_names)
+	set(_primer "")
+	if(NOT _tag STREQUAL "fresh")
+		set(_primer "{z}:sbf.\\n{b}:sbf.\\n{a}:sbf.\\n")
+	endif()
+	add_multiline_repl_test(constant_solve-least_sbf_other_than_0_and_a_${_tag}
+		"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ a' \\}:sbf[\r\n].*o\\[0\\] *:= a'[\r\n]"
+		STDIN "${_primer}run 1 steps G(o[t]:sbf = <:c>:sbf && <:c> != 0 && <:c> != {a}:sbf).\\nq\\n"
+		FAIL_REGEX "${_least_fail}|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := ")
+endforeach()
+# CONTROL: where the condition lets the constant be 0, it is 0.
+add_multiline_repl_test(constant_solve-control_least_sbf_zero_when_allowed
+	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n].*o\\[0\\] *:= 0[\r\n]"
+	STDIN "run 1 steps G(o[t]:sbf = <:c>:sbf && <:c> != {a}:sbf).\\nq\\n"
+	FAIL_REGEX "${_least_fail}|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |o\\[0\\] *:= [^0]")
+# A tau constant other than 0 is not refused either: its least value over
+# no written tau constant is 1.
+add_multiline_repl_test(constant_solve-least_tau_other_than_0
+	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := [^\r\n]+[\r\n].*o\\[0\\] *:= [^\r\n]+[\r\n]"
+	STDIN "run 1 steps G(o[t]:tau = <:c>:tau && <:c> != 0).\\nq\\n"
+	FAIL_REGEX "${_least_fail}|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := (0|F)[\r\n]|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := ")
 # a value the condition forces is taken, though not 0 (CONTROL: devel takes
 # it too)
 add_multiline_repl_test(constant_solve-control_least_sbf_forced_value
@@ -169,11 +212,20 @@ add_multiline_repl_test(constant_solve-control_least_sbf_forced_value
 	STDIN "run 1 steps G(o[t]:sbf = <:c>:sbf && <:c> = {a}:sbf).\\nq\\n"
 	FAIL_REGEX "${_least_fail}|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := ")
 # Lexicographic: a takes 0 first, and b is then left values strictly
-# between 0 and 1, which have no order; refused although a = 1, b = 0 runs.
+# between 0 and 1, the least of which is x1' (a = 1, b = 0 would run too).
 add_multiline_repl_test(constant_solve-least_is_lexicographic
-	"${_unordered}"
+	"<:a>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n]+<:b>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ x1' \\}:sbf[\r\n]"
 	STDIN "run 1 steps G(o1[t]:sbf = <:a>:sbf && o2[t]:sbf = <:b>:sbf && (<:a> != 0 || (<:b> != 0 && <:b> != 1))).\\nq\\n"
-	FAIL_REGEX "<:a>(:[a-z]+(\\[[0-9]+\\])?)? := |o1\\[0\\] *:= |Assertion|Segmentation fault|terminate called")
+	FAIL_REGEX "${_least_fail}|<:a>(:[a-z]+(\\[[0-9]+\\])?)? := [^0]")
+
+# The update's constant is excluded from 0 and from seven atoms: it takes
+# its least value over a .. g, the last row of their truth table alone,
+# a' b' c' d' e' f' g' (it was refused, UNKNOWN, and the update stopped),
+# and the update is made. There is no cap on the atoms.
+add_multiline_repl_test(constant_solve-many_atoms_update_is_made
+	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ a' b' c' d' e' f' g' \\}:sbf[\r\n].*o2\\[[0-9]\\] := a' b' c' d' e' f' g'[\r\n]"
+	STDIN "run 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 0)\\nG(o2[t]:sbf = <:c>:sbf && <:c>:sbf != 0 && <:c> != {a}:sbf && <:c> != {b}:sbf && <:c> != {c}:sbf && <:c> != {d}:sbf && <:c> != {e}:sbf && <:c> != {f}:sbf && <:c> != {g}:sbf).\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "${_least_fail}|no update was performed|updated specification is unsat|could not be decided")
 
 # A constant an update brings takes its value from the update's own text as
 # written: e is written first, so e takes 0 and d 1 (by name, or from the
@@ -183,13 +235,15 @@ set(_upd "G(o2[t]:bv[2] = <:e>:bv[2] && o3[t]:bv[2] = <:d>:bv[2] && <:e> != <:d>
 set(_upd_vals "<:e>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n]+<:d>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 1 \\}:bv\\[2\\][\r\n]")
 add_multiline_repl_test(constant_solve-update_constant_from_its_text
 	"${_upd_vals}"
-	STDIN "run 2 steps u[t] = i1[t] && G(o1[t]:sbf = 0)\\n${_upd}.\\nF.\\nq\\n"
+	STDIN "run 2 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 0)\\n${_upd}.\\nF.\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:d>(:[a-z]+(\\[[0-9]+\\])?)? := 0|<:e>(:[a-z]+(\\[[0-9]+\\])?)? := \\{|<:d>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:d>(:[a-z]+(\\[[0-9]+\\])?)? := |UNKNOWN|Assertion|Segmentation fault|terminate called")
 # The same for an update that takes effect a step after its input came:
-# its text is kept for the run, not only for the step it was read at.
+# its text is kept for the run, not only for the step it was read at. Every
+# statement starts at step 0: the time constraint covers the read of i1, and
+# the always binds t, as in the cases above.
 add_multiline_repl_test(constant_solve-later_update_constant_from_its_text
 	"${_upd_vals}"
-	STDIN "run 4 steps u[t] = i1[t-1] && G(o1[t]:sbf = 0)\\n${_upd}.\\nF.\\nF.\\nF.\\nq\\n"
+	STDIN "run 4 steps G([t > 0] -> u[t] = i1[t-1]) && G(o1[t]:sbf = 0)\\n${_upd}.\\nF.\\nF.\\nF.\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:d>(:[a-z]+(\\[[0-9]+\\])?)? := 0|<:e>(:[a-z]+(\\[[0-9]+\\])?)? := \\{|<:d>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:d>(:[a-z]+(\\[[0-9]+\\])?)? := |UNKNOWN|Assertion|Segmentation fault|terminate called")
 # An update takes the streams of its own text, not those of another input
 # of its step that names a constant: o9, which only i2's value names, is
@@ -197,7 +251,7 @@ add_multiline_repl_test(constant_solve-later_update_constant_from_its_text
 # emptied a file it was declared to).
 add_multiline_repl_test(constant_solve-update_takes_no_stream_of_another_input
 	"Execution step: 2[\r\n].*o1\\[2\\] *:= 0[\r\n]"
-	STDIN "run 3 steps u[t] = i1[t] && o5[t]:tau = i2[t]:tau && G(o1[t]:sbf = 0)\\nG(o2[t]:sbf = {a}:sbf).\\nG(o9[t]:sbf = <:x>:sbf).\\nF.\\nF.\\nF.\\nF.\\nq\\n"
+	STDIN "run 3 steps G(u[t] = i1[t] && o5[t]:tau = i2[t]:tau) && G(o1[t]:sbf = 0)\\nG(o2[t]:sbf = {a}:sbf).\\nG(o9[t]:sbf = <:x>:sbf).\\nF.\\nF.\\nF.\\nF.\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o9\\[[0-9]+\\] *:=|UNKNOWN|Assertion|Segmentation fault|terminate called")
 
 # The block-condition branch on named values: a `{ }` block that reads a
@@ -213,17 +267,18 @@ add_repl_test(constant_solve-block_condition_meets_the_constant
 # bitvector, 1, and writes it at every step (the named values alone refused
 # the run at setup).
 add_multiline_repl_test(constant_solve-run_takes_the_value_a_block_requires
-	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 1 \\}:bv\\[8\\][\r\n].*o\\[0\\] *:= 1[\r\n].*o\\[1\\] *:= 1[\r\n].*o\\[2\\] *:= 1[\r\n]"
+	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 1 \\}:bv\\[8\\][\r\n].*o\\[0\\] *:= \\{ 1 \\}[\r\n].*o\\[1\\] *:= \\{ 1 \\}[\r\n].*o\\[2\\] *:= \\{ 1 \\}[\r\n]"
 	STDIN "run 3 steps G(o[t]:bv[8] = <:c>:bv[8] && { <:c>:bv[8] != {0}:bv[8] }:tau != 0).\\nq\\nq\\n"
 	FAIL_REGEX "block of the specification|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |o\\[[3-9]\\] *:=|rror|UNKNOWN|unsat|Assertion|Segmentation fault|terminate called"
 	REQUIRES bv)
-# The same block over sbf: c != 0 leaves no least value, since sbf values
-# have no order, so the least-model rule refuses the run; the block itself
-# is read (the named values alone refused the run for the block).
-add_multiline_repl_test(constant_solve-run_with_a_block_requiring_a_nonzero_sbf_value_is_refused
-	"values have no order to choose the least of the others by"
+# The same block over sbf: c != 0, and the least such sbf value over no
+# written atom is 1, which the run writes at every step (the least-model
+# rule refused the run, and the named values alone refused it for the
+# block).
+add_multiline_repl_test(constant_solve-run_with_a_block_requiring_a_nonzero_sbf_value
+	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := (1|\\{ 1 \\}:sbf)[\r\n].*o\\[0\\] *:= 1[\r\n].*o\\[1\\] *:= 1[\r\n].*o\\[2\\] *:= 1[\r\n]"
 	STDIN "run 3 steps G(o[t]:sbf = <:c>:sbf && { <:c>:sbf != 0 }:tau != 0).\\nq\\nq\\n"
-	FAIL_REGEX "block of the specification|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |o\\[[0-9]\\] *:= |Assertion|Segmentation fault|terminate called"
+	FAIL_REGEX "block of the specification|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |o\\[[3-9]\\] *:=|rror|UNKNOWN|unsat|Assertion|Segmentation fault|terminate called"
 	REQUIRES sbf)
 # A block with streams that is nonempty for every value of c places no
 # condition on c: it is gone from the specification, and the run goes on
@@ -233,14 +288,46 @@ add_multiline_repl_test(constant_solve-run_with_a_block_nonempty_for_every_value
 	STDIN "run 2 steps G(o[t]:sbf = <:c>:sbf && { always (o2[t]:sbf = <:c>:sbf) }:tau != 0).\\nq\\nq\\n"
 	FAIL_REGEX "block of the specification|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |o\\[[0-9]\\] *:= [^0]|o\\[[2-9]\\] *:=|rror|UNKNOWN|unsat|Assertion|Segmentation fault|terminate called"
 	REQUIRES ltlsynt sbf)
-# CONTROL (the named values alone refuse it too): a block with streams that
-# is nonempty for some values of c only (here c = 0) has no condition yet;
-# it is left in the specification, and a run would choose c without it, so
-# the run is refused (or the decision is UNKNOWN), never run with a value.
-add_multiline_repl_test(constant_solve-control_run_refuses_a_block_whose_condition_is_not_given
-	"block of the specification reads an uninterpreted constant|UNKNOWN"
-	STDIN "run 2 steps G(o[t]:sbf = <:c>:sbf && { always (i1[t]:sbf & <:c>:sbf = 0) }:tau != 0).\\n0\\n0\\nq\\nq\\n"
-	FAIL_REGEX "<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |o\\[[0-9]\\] *:= |Assertion|Segmentation fault|terminate called"
+# A block with streams that is nonempty for some values of c only (here
+# c = 0, over sbf, which has infinitely many values) places the condition
+# the data game of the block gives, c = 0: the run takes that value and
+# writes it at every step (the block was left, and the run refused).
+add_multiline_repl_test(constant_solve-run_with_a_block_whose_condition_the_data_game_gives
+	"o\\[0\\] *:= 0[\r\n].*o\\[1\\] *:= 0[\r\n]"
+	STDIN "run 2 steps G(o[t]:sbf = <:c>:sbf && { always (i1[t]:sbf & <:c>:sbf = 0) }:tau != 0).\\nq\\nq\\n"
+	FAIL_REGEX "block of the specification|o\\[[0-9]\\] *:= [^0]|o\\[[2-9]\\] *:=|rror|UNKNOWN|unsat|Assertion|Segmentation fault|terminate called"
+	REQUIRES ltlsynt sbf)
+# The same block beside an output, `o1 & {...} != 0`, is left in the
+# specification: no condition of the block alone is given. The run plays the
+# game, as `realizable` decides it: the game reads the condition the block
+# places on c, c = 0, as the condition of the classes of o1, the run takes
+# c := 0, puts it into the block and plays (the run was refused while
+# `realizable` answered T). Under `always`, o1 is never 0 (F).
+set(_block_beside_output "o1[t]:tau & { always (i1[t]:sbf & <:c>:sbf = 0) }:tau != 0")
+set(_block_beside_output_fail "block of the specification|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |o1\\[[2-9]\\] *:=|rror|UNKNOWN|unsat|Assertion|Segmentation fault|terminate called")
+add_multiline_repl_test(constant_solve-run_with_a_block_beside_an_output_eventually
+	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n].*o1\\[0\\] *:= [^\r\n]+[\r\n].*o1\\[1\\] *:= "
+	STDIN "run 2 steps F(${_block_beside_output}).\\nq\\nq\\n"
+	FAIL_REGEX "${_block_beside_output_fail}"
+	REQUIRES ltlsynt sbf)
+# Only c = 1 keeps the block nonempty (i1 & c' = 0 for every i1 asks
+# c' = 0), so the value comes from the condition, not from a default.
+add_multiline_repl_test(constant_solve-run_with_a_block_beside_an_output_takes_one
+	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := (\\{ )?1( \\})?[\r\n].*o1\\[0\\] *:= [^\r\n]+[\r\n].*o1\\[1\\] *:= "
+	STDIN "run 2 steps F(o1[t]:tau & { always (i1[t]:sbf & <:c>:sbf' = 0) }:tau != 0).\\nq\\nq\\n"
+	FAIL_REGEX "${_block_beside_output_fail}|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := (\\{ )?0"
+	REQUIRES ltlsynt sbf)
+add_multiline_repl_test(constant_solve-run_with_a_block_beside_an_output_always
+	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n].*o1\\[0\\] *:= [^\r\n]+[\r\n].*o1\\[1\\] *:= "
+	STDIN "run 2 steps G(${_block_beside_output}).\\nq\\nq\\n"
+	FAIL_REGEX "o1\\[[0-9]\\] *:= F[\r\n]|${_block_beside_output_fail}"
+	REQUIRES ltlsynt sbf)
+# Control: beside <:c> != 0 no value of c keeps the block nonempty, and the
+# run answers that the specification is unrealizable, with no step.
+add_multiline_repl_test(constant_solve-run_with_a_block_beside_an_output_no_value_works
+	"unrealizable"
+	STDIN "run 2 steps G(${_block_beside_output} && <:c>:sbf != 0).\\nq\\nq\\n"
+	FAIL_REGEX "block of the specification|o1\\[[0-9]\\] *:=|UNKNOWN|Assertion|Segmentation fault|terminate called"
 	REQUIRES ltlsynt sbf)
 # An update takes the order of its values from its own input, not from
 # another input of its step that names the same constants in the other
@@ -253,7 +340,7 @@ foreach(_case "both@G(o9[t]:bv[2] = <:d>:bv[2] && o8[t]:bv[2] = <:e>:bv[2] && <:
 	list(GET _parts 1 _other)
 	add_multiline_repl_test(constant_solve-update_takes_its_order_from_its_own_input_${_name}
 		"<:e>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n]+<:d>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 1 \\}:bv\\[2\\][\r\n]"
-		STDIN "run 3 steps u[t] = i1[t] && o5[t]:tau = i2[t]:tau && G(o1[t]:sbf = 0)\\n${_upd}.\\n${_other}.\\nF.\\nF.\\nF.\\nF.\\nq\\n"
+		STDIN "run 3 steps G(u[t] = i1[t] && o5[t]:tau = i2[t]:tau) && G(o1[t]:sbf = 0)\\n${_upd}.\\n${_other}.\\nF.\\nF.\\nF.\\nF.\\nq\\n"
 		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:d>(:[a-z]+(\\[[0-9]+\\])?)? := 0|<:e>(:[a-z]+(\\[[0-9]+\\])?)? := \\{|UNKNOWN|Assertion|Segmentation fault|terminate called")
 endforeach()
 # A run's input with a local definition called with the run's constant is
@@ -279,6 +366,15 @@ add_multiline_repl_test(constant_solve-run_takes_the_one_winning_value
 	"<:x>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 3 \\}:bv\\[32\\][\r\n]"
 	STDIN "run 2 steps ${_only3}.\\n0\\n0\\nq\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:x>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:x>(:[a-z]+(\\[[0-9]+\\])?)? := |UNKNOWN|not executable|Assertion|Segmentation fault|terminate called"
+	REQUIRES ltlsynt bv)
+# The data game gives the condition x = 3. The strategy of the abstraction,
+# tried for a condition too, could not be checked against the data: that
+# check is no message beside the game's answer, neither the UNKNOWN of the
+# refinement nor the refusal that names the strategy.
+add_multiline_repl_test(constant_solve-run_keeps_the_abstraction_check_out_of_the_game_answer
+	"<:x>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 3 \\}:bv\\[32\\][\r\n].*o1\\[0\\] := 3[\r\n]"
+	STDIN "run 2 steps ${_only3}.\\n0\\n0\\nq\\nq\\n"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|could not be checked against the data|UNKNOWN|not executable|Assertion|Segmentation fault|terminate called"
 	REQUIRES ltlsynt bv)
 # 5. A constant beside data atoms of four other outputs, after the session
 #    met the sbf names in two orders and with propositions read as atoms:
@@ -313,7 +409,7 @@ foreach(_w 2 8)
 		set(_goal "{5}:bv[8]")
 	endif()
 	add_multiline_repl_test(constant_solve-run_takes_the_modular_value_bv${_w}
-		"<:x>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n].*o1\\[0\\] := [1-9][0-9]*[\r\n].*o1\\[1\\] := [1-9][0-9]*[\r\n]"
+		"<:x>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n].*o1\\[0\\] := ([1-9][0-9]*|\\{ 1 \\})[\r\n].*o1\\[1\\] := ([1-9][0-9]*|\\{ 1 \\})[\r\n]"
 		STDIN "run 2 steps G(o1[t]:bv[${_w}] > <:x>:bv[${_w}]) && F(o1[t]:bv[${_w}] = ${_goal}).\\nq\\nq\\n"
 		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:x>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:x>(:[a-z]+(\\[[0-9]+\\])?)? := |o1\\[[01]\\] := 0[\r\n]|UNKNOWN|not executable|Assertion|Segmentation fault|terminate called"
 		REQUIRES ltlsynt bv)
@@ -373,7 +469,7 @@ add_multiline_repl_test(constant_solve-run_two_byte_constants
 	STDIN "run 2 steps G(o1[t]:bv[8] = <:x>:bv[8]) && G(o2[t]:bv[8] = <:y>:bv[8]) && F(o1[t]:bv[8] = o2[t]:bv[8] + {1}:bv[8]).\\nq\\nq\\n"
 	FAIL_REGEX "${_cs_fail}" REQUIRES ltlsynt bv)
 add_multiline_repl_test(constant_solve-run_wide_modular_constants
-	"<:x>:bv\\[16\\] := 0[\r\n]+<:y>:bv\\[16\\] := \\{ 301 \\}:bv\\[16\\][\r\n].*o1\\[0\\] := 5[\r\n]+o2\\[0\\] := 300[\r\n].*o1\\[1\\] := [1-9][0-9]*[\r\n]+o2\\[1\\] := (300|[12]?[0-9]?[0-9])[\r\n]"
+	"<:x>:bv\\[16\\] := 0[\r\n]+<:y>:bv\\[16\\] := \\{ 301 \\}:bv\\[16\\][\r\n].*o1\\[0\\] := 5[\r\n]+o2\\[0\\] := 300[\r\n].*o1\\[1\\] := ([1-9][0-9]*|\\{ 1 \\})[\r\n]+o2\\[1\\] := (300|[12]?[0-9]?[0-9]|\\{ 1 \\})[\r\n]"
 	STDIN "run 2 steps G(o1[t]:bv[16] > <:x>:bv[16]) && G(o2[t]:bv[16] < <:y>:bv[16]) && F(o1[t]:bv[16] = {5}:bv[16]) && F(o2[t]:bv[16] = {300}:bv[16]).\\nq\\nq\\n"
 	FAIL_REGEX "${_cs_fail}" REQUIRES ltlsynt bv)
 set(_cs_input "G(o1[t]:bv[8] = <:x>:bv[8] && o2[t]:bv[8] = i1[t]:bv[8]) && F(o1[t]:bv[8] = <:y>:bv[8] + {1}:bv[8]) && G(<:y>:bv[8] > {3}:bv[8])")
@@ -384,21 +480,49 @@ add_multiline_repl_test(constant_solve-run_constants_beside_an_input
 	STDIN "run 2 steps ${_cs_input}.\\n{5}:bv[8]\\n{6}:bv[8]\\nq\\nq\\n"
 	FAIL_REGEX "${_cs_fail}" REQUIRES ltlsynt bv)
 # An input that reaches a constant of the run only through a definition of
-# the session is refused and asked for again (block review, 6 December). The
-# run read its values into the input as written, and p(1) became `1 = c`
-# only after that: with c free it was read as T and wrote o1[0] := 0, where
-# at c = 0 it is F and gives 1. The next input F gives 1.
-add_multiline_repl_test(constant_solve-run_input_reaching_the_constant_through_a_session_definition_is_refused
-	"through a definition of the session.*o1\\[0\\] *:= 1[\r\n].*o1\\[1\\] *:= 0[\r\n]"
-	STDIN "p(x:sbf) := x = <:c>:sbf.\\nrun 2 steps G(o2[t]:sbf = <:c>:sbf && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\np(1:sbf).\\nF.\\nT.\\nq\\nq\\n"
-	FAIL_REGEX "o1\\[0\\] *:= 0|Assertion|Segmentation fault|terminate called")
+# the session is read with the definition's body at the run's value. Read
+# free, p(1) became `1 = c` only after the run's values were put in the
+# input, and was read as T (o1[0] := 0); later it was refused. At c = 0,
+# p(1) is F and gives 1, and p(0) is T and gives 0.
+add_multiline_repl_test(constant_solve-run_input_reaching_the_constant_through_a_session_definition
+	"o1\\[0\\] *:= 1[\r\n].*o1\\[1\\] *:= 0[\r\n]"
+	STDIN "p(x:sbf) := x = <:c>:sbf.\\nrun 2 steps G(o2[t]:sbf = <:c>:sbf && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\np(1:sbf).\\np(0:sbf).\\nq\\nq\\n"
+	FAIL_REGEX "refused|o1\\[0\\] *:= 0|Assertion|Segmentation fault|terminate called")
 
 # The same for an input that names the constant too: p(1) && c = c is F at
-# c = 0, and it was read as T (o1[0] := 0 on 80333cd41).
-add_multiline_repl_test(constant_solve-run_input_naming_the_constant_and_reaching_it_through_a_session_definition_is_refused
-	"through a definition of the session.*o1\\[0\\] *:= 1[\r\n]"
-	STDIN "p(x:sbf) := x = <:c>:sbf.\\nrun 1 steps G(o2[t]:sbf = <:c>:sbf && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\np(1:sbf) && <:c>:sbf = <:c>:sbf.\\nF.\\nq\\nq\\n"
-	FAIL_REGEX "o1\\[0\\] *:= 0|Assertion|Segmentation fault|terminate called")
+# c = 0, and it was read as T (o1[0] := 0 on 80333cd41), later refused.
+add_multiline_repl_test(constant_solve-run_input_naming_the_constant_and_reaching_it_through_a_session_definition
+	"o1\\[0\\] *:= 1[\r\n]"
+	STDIN "p(x:sbf) := x = <:c>:sbf.\\nrun 1 steps G(o2[t]:sbf = <:c>:sbf && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\np(1:sbf) && <:c>:sbf = <:c>:sbf.\\nq\\nq\\n"
+	FAIL_REGEX "refused|o1\\[0\\] *:= 0|Assertion|Segmentation fault|terminate called")
+
+# A `{ }` block inside an input that reads a constant of the run is decided
+# at the run's value, also below a stream of the input (it was refused): the
+# input reads as if the value were written in place. At c = {a} the block
+# keeps its formula with {a} in it; at c = 0 it is 1.
+set(_block_input "always (o7[t]:tau = { always (o9[t]:sbf & <:c>:sbf = 0) }:tau)")
+set(_block_a "always o7\\[t\\]:tau = \\{ always \\{ a \\}:sbf o9\\[t\\]:sbf = 0 \\}:tau")
+set(_block_one "always o7\\[t\\]:tau' = 0")
+add_multiline_repl_test(constant_solve-run_input_block_below_a_stream_reads_the_value_a
+	"o2\\[0\\] *:= ${_block_a}[\r\n]"
+	STDIN "run 1 steps always (o1[t]:sbf = <:c>:sbf && <:c>:sbf = {a}:sbf && o2[t]:tau = i1[t]:tau).\\n${_block_input}.\\nq\\nq\\n"
+	FAIL_REGEX "refused|rror|Assertion|Segmentation fault|terminate called"
+	REQUIRES sbf)
+add_multiline_repl_test(constant_solve-run_input_block_below_a_stream_reads_the_value_zero
+	"o2\\[0\\] *:= ${_block_one}[\r\n]"
+	STDIN "run 1 steps always (o1[t]:sbf = <:c>:sbf && <:c>:sbf = 0:sbf && o2[t]:tau = i1[t]:tau).\\n${_block_input}.\\nq\\nq\\n"
+	FAIL_REGEX "refused|rror|Assertion|Segmentation fault|terminate called"
+	REQUIRES sbf)
+
+# A constant that no part of the specification reads any more (its only
+# mention folds away) still has its value, its type's default, and an input
+# that names it reads it there: `<:c> = 0` is T and gives o2 = T. The input
+# was refused, since the run chose no value for it.
+add_multiline_repl_test(constant_solve-run_constant_folded_away_has_its_default
+	"<:c>(:sbf)? := 0[\r\n].*o2\\[0\\] *:= T[\r\n]"
+	STDIN "run 1 steps always (o2[t]:tau = i1[t]:tau && (o1[t]:sbf = <:c>:sbf || o1[t]:sbf != <:c>:sbf)).\\n<:c>:sbf = 0.\\nq\\nq\\n"
+	FAIL_REGEX "refused|rror|Assertion|Segmentation fault|terminate called"
+	REQUIRES sbf)
 
 # Control: an input that calls a definition of the session reading no
 # constant of the run is read as before: p(1) is F and gives 1, p(0) is T
@@ -407,3 +531,28 @@ add_multiline_repl_test(constant_solve-control_run_input_calling_a_session_defin
 	"o1\\[0\\] *:= 1[\r\n].*o1\\[1\\] *:= 0[\r\n]"
 	STDIN "p(x:sbf) := x = 0.\\nrun 2 steps G(o2[t]:sbf = <:c>:sbf && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\np(1:sbf).\\np(0:sbf).\\nq\\nq\\n"
 	FAIL_REGEX "refused|Assertion|Segmentation fault|terminate called")
+
+# A part of a full-LTL specification that reads a constant and no stream,
+# and that the normalizer leaves as a quantifier over it, has one value for
+# the whole play, as a comparison of constants has: the skeleton holds it
+# as a rigid proposition. The skeleton refused it ("normalizes to neither T
+# nor F"). Here the system chooses a square for c (0 is one), so T.
+add_repl_test(constant_solve-quantifier_over_a_constant_is_a_rigid_proposition
+	"realizable G F(o1[t]:bv[8] = 0) && (ex x:bv[8] (x * x = <:c>:bv[8]))"
+	"%1: T\n"
+	FAIL_REGEX "%1: F|rror|neither T nor F|could not be decided|UNKNOWN|Assertion|Segmentation fault|terminate called"
+	NO_TRACE REQUIRES ltlsynt bv)
+# The same part without the constant is closed: the decision of its type
+# answers where the normalizer leaves it. No square is 2 modulo 256, so F.
+add_repl_test(constant_solve-closed_quantifier_beside_a_temporal_part_is_decided
+	"realizable G F(o1[t]:bv[8] = 0) && (ex x:bv[8] (x * x = {2}:bv[8]))"
+	"%1: F\n"
+	FAIL_REGEX "%1: T|rror|neither T nor F|could not be decided|UNKNOWN|Assertion|Segmentation fault|terminate called"
+	NO_TRACE REQUIRES ltlsynt bv)
+# CONTROL: a comparison of the constant alone was a rigid proposition
+# before and keeps its answer.
+add_repl_test(constant_solve-control_comparison_of_a_constant_beside_a_temporal_part
+	"realizable G F(o1[t]:bv[8] = 0) && <:c>:bv[8] = {3}:bv[8]"
+	"%1: T\n"
+	FAIL_REGEX "%1: F|rror|could not be decided|UNKNOWN|Assertion|Segmentation fault|terminate called"
+	NO_TRACE REQUIRES ltlsynt bv)

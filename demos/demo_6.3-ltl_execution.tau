@@ -38,10 +38,11 @@ stop
 
 # A file stream is read once and never rewound, so reading the same file
 # again needs a fresh stream. This one is consumed with a delay of one
-# step, so step 0 is a warm-up in which only the input moves:
+# step: every statement starts at step 0, and the time constraint leaves
+# step 0 to the input alone:
 
 i2:tau := in file("../tests/integration/test_files/tau-alternating_zeros_and_ones-length_10.in").
-run 7 steps G (o1[t]:tau = i2[t-1]:tau)
+run 7 steps G ([t > 0] -> o1[t]:tau = i2[t-1]:tau)
 stop
 
 # Output can go to a file as well. Check the result afterwards with
@@ -69,12 +70,12 @@ run o1[0] = i4[0]
 T
 q
 
-# A lookback reads steps that do not exist yet at the start. A clause is
-# enforced from its deepest lookback, so the output below is free at steps 0
-# and 1 and copies the input from step 2 on:
+# A lookback reads steps that do not exist yet at the start. Every statement
+# starts at step 0, so a time constraint covers the read: the output below is
+# free at steps 0 and 1 and copies the input from step 2 on:
 
 i8:bv[1] := in file("fixture/lookback-bv1.in").
-run 4 steps G (o8[t]:bv[1] = i8[t-2]:bv[1])
+run 4 steps G ([t > 1] -> o8[t]:bv[1] = i8[t-2]:bv[1])
 stop
 
 quit

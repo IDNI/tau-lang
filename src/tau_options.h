@@ -62,8 +62,8 @@ struct real_codec {
 };
 
 /// The algorithm word of `ltl-alg`, checked against the words
-/// @ref ltl_algorithm_name accepts. A, B and D are stored in upper case,
-/// so `get` shows the word the router reads.
+/// @ref ltl_algorithm_name accepts. A, B and D, which are deprecated and
+/// have no effect, are stored in upper case.
 struct ltl_algorithm_codec {
 	option_value to_value(const std::string& alg) const { return alg; }
 	result<std::string> from_value(const option_value& v) const {
@@ -72,7 +72,11 @@ struct ltl_algorithm_codec {
 			idni::detail::option_text_of(v, r.report());
 		if (!text) return r;
 		auto alg = ltl_algorithm_name(*text);
-		if (!alg) return option_bad_value(r, "ltl-alg", *text);
+		// the refusal names the words the option takes
+		if (!alg) return r.with_error(code::invalid_argument,
+			parser_strings::messages::option_bad_value,
+			{ { label::name, "ltl-alg" }, { label::value, *text },
+				{ label::expected, "A|B|D|auto" } });
 		return r.with_value(alg->empty() ? std::string("auto") : *alg);
 	}
 };
@@ -132,51 +136,44 @@ inline const option_set tau_core_option_set{ {
 	{ "max-simplify-rounds", "solver", std::size_t{ max_simplify_rounds },
 		"cap bitvector simplification rewrite rounds (0 = unlimited)" },
 	{ "max-def-passes", "solver", std::size_t{ max_def_passes },
-		"cap definition-expansion passes (0 = unlimited)" },
+		"no effect (time-limit and memory-limit bound the work)" },
 	{ "max-probe-steps", "solver", std::size_t{ max_probe_steps },
-		"cap the untyped saturation probe over a residual recurrence "
-		"reference (0 = unlimited)" },
+		"no effect (time-limit and memory-limit bound the work)" },
 	{ "max-enum-steps", "solver", std::size_t{ max_enum_steps },
-		"cap recurrence-relation enumeration steps (0 = unlimited)" },
+		"no effect (time-limit and memory-limit bound the work)" },
 	{ "max-rewrite-rounds", "solver", std::size_t{ max_rewrite_rounds },
-		"cap rewrite-to-fixpoint rounds (0 = unlimited)" },
-	{ "max-constant-size", "solver", std::size_t{ max_constant_size },
-		"largest region of fresh values, in tree nodes, a run keeps "
-		"across steps (0 = unlimited)" },
+		"no effect (time-limit and memory-limit bound the work)" },
 	{ "lean-decide-crosscheck", "solver", false,
 		"re-decide the lean constant tests through the full "
 		"normalization and report a disagreement" },
 	// ltl
 	{ "max-consistency-subsets", "ltl",
 		std::size_t{ max_consistency_subsets_param },
-		"cap k-ary consistency subset checks per atom group "
-		"(0 = unlimited)" },
+		"no effect: the k-ary consistency subset checks per atom group "
+		"are not capped; only the time or memory limit stops them" },
 	{ "max-cover-products", "ltl", std::size_t{ max_cover_products_param },
-		"cap the ABA oracle's mixed-type coverage expansion "
-		"(0 = unlimited)" },
+		"no effect: the ABA oracle's mixed-type coverage expansion is "
+		"not capped; only the time or memory limit stops it" },
 	{ "ltl-alg", "ltl", std::string("auto"),
-		"omcat synthesis algorithm: A, B, D or auto" },
-	{ "ltl-hoa-max-states", "ltl", std::size_t{ ltl_hoa_max_states_param },
-		"no effect: a garbled state count of an ltlsynt HOA is one above "
-		"the length of its text" },
+		"DEPRECATED, to be removed: auto is the default routing; A, B "
+		"and D have no effect" },
 	{ "ltl-ctl-star-tableau-max-states", "ltl",
 		std::size_t{ ltl_ctl_star_tableau_max_states_param },
 		"cap the states of the tableau that decides a CTL* E asked at "
 		"several steps; past it an unrealizable answer is unknown "
 		"(0 = unlimited)" },
-	{ "ltl-guard-max-cubes", "ltl",
-		std::size_t{ ltl_guard_max_cubes_param },
-		"cap the DNF cubes a HOA guard may expand into in the "
-		"Algorithm D game (0 = unlimited)" },
 	{ "ltl-refinement-rounds", "ltl",
 		std::size_t{ ltl_max_refinement_rounds_param },
-		"cap the ABA-oracle refinement rounds of a realizability check; "
-		"the cap answers UNKNOWN (0 = unlimited)" },
+		"no effect: the ABA-oracle refinement of a realizability check "
+		"is not capped; only the time or memory limit stops it" },
 	{ "ltl-self-check-steps", "ltl",
 		std::size_t{ ltl_self_check_steps_param },
 		"steps of the run of the program that checks a realizable or "
 		"satisfiable verdict; a violated clause, a run that stops before "
-		"them, or a program that cannot be built is an internal error; "
+		"them, or a program that cannot be built is an internal error, "
+		"but for a verdict decided on the parts that share no output, "
+		"whose whole program run refuses: then the program of "
+		"each part is run, and the verdict stands with a warning; "
 		"a formula that looks back as many steps or more is not checked, "
 		"with a warning (0 = no check)" },
 	{ "ltl-compositional", "ltl", bool{ ltl_compositional_param },
@@ -187,15 +184,10 @@ inline const option_set tau_core_option_set{ {
 		"operation without an exact value: a division by 0, and with "
 		"bv-widening a subtraction below 0 or a shift that loses bits "
 		"(on by default)" },
-	{ "ltl-data-fixpoint-rounds", "ltl",
-		std::size_t{ ltl_data_fixpoint_rounds_param },
-		"cap the rounds of one data fixpoint (a strategy checked "
-		"against the data, a data game over formulas); the cap answers "
-		"UNKNOWN (at most 4096, 0 = 4096)" },
 	{ "ltl-window-max-paths", "ltl",
 		std::size_t{ ltl_window_max_paths_param },
-		"cap the strategy paths the multi-step window oracle examines "
-		"per check (0 = unlimited)" },
+		"no effect: the strategy paths the multi-step window oracle "
+		"examines per check are not capped" },
 	{ "program-set-max-disjuncts", "ltl",
 		std::size_t{ program_set_max_disjuncts_param },
 		"most intersections a program-set expression with a union is "
@@ -203,15 +195,16 @@ inline const option_set tau_core_option_set{ {
 		"specification (0 = never split)" },
 	{ "ltl-max-observations", "ltl",
 		std::size_t{ ltl_max_observations_param },
-		"cap the observation props whose impossible joint values the "
-		"synthesis skeleton assumes away (at most 30, 0 = 30)" },
+		"no effect: the observation props whose impossible joint values "
+		"the synthesis skeleton assumes away are not capped; only the "
+		"time or memory limit stops it" },
 	{ "ltl-mealy-max-states", "ltl",
 		std::size_t{ data_game_mealy_max_states },
-		"most states of the Mealy view a data-game strategy is played "
-		"through (0 = no view)" },
+		"no effect: the Mealy view of a program's strategy is not "
+		"bounded; only the memory or time limit stops it" },
 	{ "ltl-mealy-max-edges", "ltl", std::size_t{ data_game_mealy_max_edges },
-		"most edges of the Mealy view a data-game strategy is played "
-		"through (0 = no view)" },
+		"no effect: the Mealy view of a program's strategy is not "
+		"bounded; only the memory or time limit stops it" },
 	{ "ltl-witness", "ltl", false,
 		"on UNREALIZABLE, print the environment's winning strategy "
 		"(HOA) to stderr" },
@@ -222,8 +215,8 @@ inline const option_set tau_core_option_set{ {
 		"also write the winning strategy (HOA) to this file "
 		"(empty = off)" },
 	{ "phi-delta-crosscheck", "ltl", false,
-		"compare the closed form of Phi_Delta against the solver on "
-		"matching shapes and log a disagreement" },
+		"no effect: the closed form of Phi_Delta it compared against the "
+		"solver is removed" },
 	{ "spot-bin", "ltl", std::string(),
 		"directory searched for ltlsynt, autfilt, ltlfilt and ltl2tgba before "
 		"PATH (empty = off)" },
@@ -249,16 +242,16 @@ inline const option_set tau_core_option_set{ {
 		"a warning (0 = no bound)" },
 	{ "ltl-fixed-step-split-max-bits", "ltl",
 		std::size_t{ ltl_fixed_step_split_max_bits_param },
-		"widest bitvector whose later fixed step, compared with step t "
-		"under since or trigger, is split into its values; a wider one "
-		"reads a held copy over infinite traces, with the same verdict, "
-		"and is refused over finite traces when its clause has since or "
-		"trigger (0 = never split, at most 16)" },
+		"over finite traces only: widest bitvector whose later fixed "
+		"step, compared with step t inside since or trigger, is split "
+		"into its values; a wider one, and any other type, reads a held "
+		"copy there, as every fixed step does over infinite traces (0 = "
+		"never split, at most "
+		+ std::to_string(ltl_fixed_step_split_bits_cap) + ")" },
 	{ "ltl-max-game-aps", "ltl",
 		std::size_t{ ltl_max_game_aps_param },
-		"most atomic propositions of the product game of Algorithm D "
-		"(ltl-alg D and the qlt semantic revision); a larger game answers "
-		"UNKNOWN (at most 30, 0 = 30)" },
+		"no effect: the product game it capped is gone (at most 30, "
+		"0 = 30)" },
 	{ "ltl-semantics", "ltl", std::string("infinite"),
 		"read a temporal formula over infinite traces or over the "
 		"finite traces of LTLf, whose end the system chooses: "
@@ -278,8 +271,8 @@ inline const option_set tau_core_option_set{ {
 	{ "preprocessing", "run", bool{ preprocessing },
 		"BA preprocessing, e.g. bv predicate blasting" },
 	{ "pwr-semantic", "run", bool{ pwr_semantic_fallback },
-		"enable the semantic (winning-region) fallback of the temporal "
-		"pointwise revision" },
+		"DEPRECATED, no effect: the default fast-mode pointwise "
+		"revision revises" },
 	{ "step-definitional-propagation", "run", true,
 		"propagate the constants a step formula determines before its "
 		"paths are enumerated" },
@@ -289,30 +282,19 @@ inline const option_set tau_core_option_set{ {
 	{ "output-prefer", "run", std::string(),
 		"soft output preferences of each step, stream=value or "
 		"stream=prev, comma separated, first strongest (empty = none)" },
-	{ "max-revision-alts", "run", std::size_t{ 0 },
-		"cap the revision alternatives kept per specification part, "
-		"dropping middle preference tiers (0 = unlimited)" },
 	{ "revision-history-steps", "run", std::size_t{ 32 },
 		"played steps a run keeps for its revisions; an update that "
 		"reads an older step performs no update (0 = every step)" },
 	{ "cache-bound", "run", std::size_t{ cache_bound },
 		"bound the synthesis caches and the verdict memos keyed on a "
 		"start time, FIFO eviction (0 = unbounded)" },
-	{ "tref-budget", "run", std::size_t{ tref_budget_param },
-		"cap the live interned tree nodes; an api call that starts "
-		"with the store at or above the cap fails instead of running "
-		"(0 = unlimited)" },
-	{ "tref-budget-soft", "run",
-		std::size_t{ tref_budget_soft_param },
-		"percentage of --tref-budget at which a sweep is forced "
-		"regardless of the gc growth trigger (1 to 100)" },
 	{ "compile-max-table-edges", "run",
 		std::size_t{ compile_max_table_edges },
 		"most edges of a Mealy view gen/compile carries as a table "
 		"instead of solving as the program runs (0 = none)" },
 	{ "compile-build-timeout", "run", std::size_t{ compile_build_timeout },
-		"seconds the cmake build of compile may take before it is "
-		"stopped (0 = no timeout)" },
+		"no effect: the cmake build of compile is not bounded by a "
+		"timeout of its own; only the time or memory limit stops it" },
 	{ "bf-dependence-max-nodes", "run",
 		std::size_t{ bf_dependence_max_nodes },
 		"cap the BDD nodes built to tell whether a Boolean function "
@@ -367,21 +349,22 @@ result<void> bind_core_options(options_repository& repo) {
 	TAU_TRY_VOID(repo.bind("max-probe-steps", max_probe_steps, hook));
 	TAU_TRY_VOID(repo.bind("max-enum-steps", max_enum_steps, hook));
 	TAU_TRY_VOID(repo.bind("max-rewrite-rounds", max_rewrite_rounds, hook));
-	TAU_TRY_VOID(repo.bind("max-constant-size", max_constant_size, hook));
 	TAU_TRY_VOID(repo.bind("lean-decide-crosscheck",
 		lean_decide_crosscheck_param, hook));
 	TAU_TRY_VOID(repo.bind("max-consistency-subsets",
 		max_consistency_subsets_param, hook));
 	TAU_TRY_VOID(repo.bind("max-cover-products", max_cover_products_param,
 		hook));
+	// ltl-alg A, B and D are deprecated and have no effect: the same cache
+	// hook, plus the one-time warning when the write named one of them.
+	const option_hook ltl_alg_hook = [] {
+		clear_caches_on_semantic_change<node>();
+		warn_ltl_alg_retired();
+	};
 	TAU_TRY_VOID(repo.bind("ltl-alg", ltl_algorithm_param,
-		ltl_algorithm_codec{}, hook));
-	TAU_TRY_VOID(repo.bind("ltl-hoa-max-states", ltl_hoa_max_states_param,
-		hook));
+		ltl_algorithm_codec{}, ltl_alg_hook));
 	TAU_TRY_VOID(repo.bind("ltl-ctl-star-tableau-max-states",
 		ltl_ctl_star_tableau_max_states_param, hook));
-	TAU_TRY_VOID(repo.bind("ltl-guard-max-cubes", ltl_guard_max_cubes_param,
-		hook));
 	TAU_TRY_VOID(repo.bind("ltl-refinement-rounds",
 		ltl_max_refinement_rounds_param, hook));
 	TAU_TRY_VOID(repo.bind("ltl-self-check-steps",
@@ -390,17 +373,12 @@ result<void> bind_core_options(options_repository& repo) {
 		hook));
 	TAU_TRY_VOID(repo.bind("overflow-warnings", overflow_warnings_param,
 		hook));
-	TAU_TRY_VOID(repo.bind("ltl-data-fixpoint-rounds",
-		ltl_data_fixpoint_rounds_param,
-		capped_count_codec{ ltl_data_fixpoint_rounds_hard, true },
-		hook));
 	TAU_TRY_VOID(repo.bind("ltl-window-max-paths",
 		ltl_window_max_paths_param, hook));
 	TAU_TRY_VOID(repo.bind("program-set-max-disjuncts",
 		program_set_max_disjuncts_param, hook));
 	TAU_TRY_VOID(repo.bind("ltl-max-observations",
-		ltl_max_observations_param,
-		capped_count_codec{ ltl_max_observations_hard, true }, hook));
+		ltl_max_observations_param, hook));
 	TAU_TRY_VOID(repo.bind("ltl-mealy-max-states",
 		data_game_mealy_max_states, hook));
 	TAU_TRY_VOID(repo.bind("ltl-mealy-max-edges", data_game_mealy_max_edges,
@@ -429,9 +407,11 @@ result<void> bind_core_options(options_repository& repo) {
 		ltl_strategy_max_states_param, hook));
 	TAU_TRY_VOID(repo.bind("ltl-fixed-step-split-max-bits",
 		ltl_fixed_step_split_max_bits_param,
-		ranged_count_codec{ 0, 16 }, hook));
+		ranged_count_codec{ 0, ltl_fixed_step_split_bits_cap }, hook));
+	// No effect; 0 reads 30 (ltl_max_game_aps), and a value above 30 is
+	// still refused, as before.
 	TAU_TRY_VOID(repo.bind("ltl-max-game-aps", ltl_max_game_aps_param,
-		hook));
+		ranged_count_codec{ 0, 30 }, hook));
 	TAU_TRY_VOID(repo.bind("ltl-semantics", ltl_semantics_param,
 		word_set_codec{ "ltl-semantics", { "infinite", "finite" },
 			"infinite" },
@@ -444,21 +424,23 @@ result<void> bind_core_options(options_repository& repo) {
 	TAU_TRY_VOID(repo.bind("gc-growth-factor", interp::gc_growth_factor,
 		real_codec{ "gc-growth-factor" }, hook));
 	TAU_TRY_VOID(repo.bind("preprocessing", preprocessing, hook));
-	TAU_TRY_VOID(repo.bind("pwr-semantic", pwr_semantic_fallback, hook));
+	// pwr-semantic is deprecated and has no effect: the same cache hook,
+	// plus the one-time warning when the write turned it on.
+	const option_hook pwr_semantic_hook = [] {
+		clear_caches_on_semantic_change<node>();
+		if (pwr_semantic_fallback) warn_pwr_semantic_deprecated();
+	};
+	TAU_TRY_VOID(repo.bind("pwr-semantic", pwr_semantic_fallback,
+		pwr_semantic_hook));
 	TAU_TRY_VOID(repo.bind("step-definitional-propagation",
 		interp::definitional_propagation, hook));
 	TAU_TRY_VOID(repo.bind("spec-size-warn", interp::spec_size_warn_threshold,
 		hook));
 	TAU_TRY_VOID(repo.bind("output-prefer", output_prefer_param,
 		output_prefer_codec{}, hook));
-	TAU_TRY_VOID(repo.bind("max-revision-alts", interp::max_revision_alts,
-		hook));
 	TAU_TRY_VOID(repo.bind("revision-history-steps",
 		interp::revision_history_steps, hook));
 	TAU_TRY_VOID(repo.bind("cache-bound", cache_bound, hook));
-	TAU_TRY_VOID(repo.bind("tref-budget", tref_budget_param, hook));
-	TAU_TRY_VOID(repo.bind("tref-budget-soft", tref_budget_soft_param,
-		ranged_count_codec{ 1, 100 }, hook));
 	TAU_TRY_VOID(repo.bind("compile-max-table-edges", compile_max_table_edges,
 		hook));
 	TAU_TRY_VOID(repo.bind("compile-build-timeout", compile_build_timeout,

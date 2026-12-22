@@ -459,9 +459,11 @@ typename scoped_verdict_resolver<node>::element
 scoped_verdict_resolver<node>::assign(tref n, elim_verdict k) {
 	auto e = scoped.insert(n);
 	auto root = scoped.root(e);
-	if (auto it = kinds.find(root); it != kinds.end())
-		kinds.insert_or_assign(root, join(it->second, k));
-	else kinds.insert_or_assign(root, k);
+	if (auto it = kinds.find(root); it != kinds.end()) {
+		const elim_verdict joined = join(it->second, k);
+		if (joined != it->second) ++changes;
+		it->second = joined;
+	} else kinds.emplace(root, k);
 	return root;
 }
 
@@ -471,9 +473,28 @@ typename scoped_verdict_resolver<node>::element
 scoped_verdict_resolver<node>::merge(tref a, tref b) {
 	auto ka = kind_of(a);
 	auto kb = kind_of(b);
+	if (!merges_unnoticed(a, b)) ++changes;
+	const bool joins = scoped.root(scoped.insert(a))
+		!= scoped.root(scoped.insert(b));
 	auto new_root = scoped.merge(a, b);
 	kinds.insert_or_assign(new_root, join(ka, kb));
+	if (joins) shared.insert(new_root);
 	return new_root;
+}
+
+template<NodeType node>
+bool scoped_verdict_resolver<node>::alone(const element& root) {
+	if (shared.contains(root)) return false;
+	auto it = kinds.find(root);
+	return it == kinds.end() || it->second == elim_verdict::eliminable;
+}
+
+/** @internal @copydoc scoped_verdict_resolver::merges_unnoticed @endinternal */
+template<NodeType node>
+bool scoped_verdict_resolver<node>::merges_unnoticed(tref a, tref b) {
+	auto root_a = scoped.root(scoped.insert(a));
+	auto root_b = scoped.root(scoped.insert(b));
+	return root_a == root_b || alone(root_a) || alone(root_b);
 }
 
 /** @internal @copydoc analyse_formula @endinternal */
@@ -495,20 +516,19 @@ eliminability<node> analyse_formula(tref form, const analysis_context<node>& ctx
 		return t.is(tau::wff) && t.child_is(tau::wff_ref);
 	};
 
-	// Read every node registered in scope s (in EITHER resolver -- the ref
-	// resolver's scopes are a superset of the arith resolver's, since it alone
-	// registers wff_ref nodes) into the result maps. Two passes: the first
-	// only reads scoped_union_find's raw storage (never mutates it); the
-	// second calls kind_of, which -- for a node one resolver never saw --
-	// inserts a default `eliminable` entry as a side effect. Splitting the
-	// passes keeps that mutation from invalidating the iteration it would
-	// otherwise share.
-	auto snapshot_scope = [&](typename scoped_verdict_resolver<node>::scope s) {
+	// Read every node registered in the innermost scope (in EITHER resolver --
+	// the ref resolver's scopes are a superset of the arith resolver's, since
+	// it alone registers wff_ref nodes) into the result maps. The scope's own
+	// list, not the whole union-find: that one keeps the elements of every
+	// scope opened so far, and a scope closes at each quantifier. Two passes:
+	// the first only reads the lists; the second calls kind_of, which -- for a
+	// node one resolver never saw -- inserts a default `eliminable` entry as a
+	// side effect. Splitting the passes keeps that mutation from invalidating
+	// the iteration it would otherwise share.
+	auto snapshot_scope = [&]() {
 		subtree_unordered_set<node> seen;
-		for (auto [elem, _] : ref_res.scoped.uf)
-			if (elem.first == s) seen.insert(elem.second);
-		for (auto [elem, _] : arith_res.scoped.uf)
-			if (elem.first == s) seen.insert(elem.second);
+		for (tref n : ref_res.scoped.innermost_members()) seen.insert(n);
+		for (tref n : arith_res.scoped.innermost_members()) seen.insert(n);
 		for (tref n : seen) {
 			elim_verdict v = join(ref_res.kind_of(n), arith_res.kind_of(n));
 			// A tref that is the SAME node under two unrelated binders
@@ -534,17 +554,65 @@ eliminability<node> analyse_formula(tref form, const analysis_context<node>& ctx
 		}
 	};
 
+	// A walk over a subformula leaves merged sets and recorded verdicts. One
+	// that joins no two sets and raises no kind would, done again with the
+	// sets unchanged, record the same, so it is left out. Around another
+	// occurrence the variables free in the subformula may be bound elsewhere:
+	// each is still merged, with an atom or reference it occurs in.
+	struct links {
+		/// Merged variable -> an atom or reference it was merged with.
+		subtree_map<node, tref> ref, arith;
+		void add(const links& l) {
+			ref.insert(l.ref.begin(), l.ref.end());
+			arith.insert(l.arith.begin(), l.arith.end());
+		}
+	};
+	struct walk {
+		/// What the subformula stood in when it was first walked. One that
+		/// stands nowhere else is walked again with that only, and left
+		/// out with it: no links are kept for it.
+		tref parent;
+		bool elsewhere = false;
+		/// The variables free in it, and changes() around its last walk
+		/// when that changed nothing.
+		links free{};
+		std::optional<size_t> settled{};
+	};
+	subtree_unordered_map<node, walk> walks;
+	/// The subformulas and quantifiers being walked whose links are kept.
+	struct frame { tref n; size_t start; links found{}; };
+	std::vector<frame> frames;
+	auto changes = [&] { return ref_res.changes + arith_res.changes; };
+	auto leave_out = [&](const walk& w) {
+		if (w.settled != changes()) return false;
+		for (const auto& [v, m] : w.free.ref)
+			if (!ref_res.merges_unnoticed(m, v)) return false;
+		for (const auto& [v, m] : w.free.arith)
+			if (!arith_res.merges_unnoticed(m, v)) return false;
+		for (const auto& [v, m] : w.free.ref) ref_res.merge(m, v);
+		for (const auto& [v, m] : w.free.arith) arith_res.merge(m, v);
+		if (!frames.empty()) frames.back().found.add(w.free);
+		return true;
+	};
+
 	auto visit_subtree = [](tref) -> bool { return true; };
 
-	auto visit = [&](tref m) -> bool {
+	auto bound_variable = [](tref quantifier) {
+		return tau::get(quantifier).find_top(
+			(bool(*)(tref)) is_var_or_capture<node>);
+	};
+
+	auto visit = [&](tref m, tref parent) -> bool {
+		// The walk builds no node, which would poll the limits for it.
+		poll_limits();
 		if (is_quantifier<node>(m)) {
 			ref_res.open();
 			arith_res.open();
-			if (tref v = tau::get(m).find_top(
-				(bool(*)(tref)) is_var_or_capture<node>); v) {
+			if (tref v = bound_variable(m); v) {
 				ref_res.insert(v, elim_verdict::eliminable);
 				arith_res.insert(v, elim_verdict::eliminable);
 			}
+			if (!frames.empty()) frames.push_back({ m, changes() });
 			return true;
 		}
 		if (is_ref_fm(m)) {
@@ -555,41 +623,75 @@ eliminability<node> analyse_formula(tref form, const analysis_context<node>& ctx
 			// deleted taint collector (which had no branch for it
 			// either).
 			ref_res.assign(m, elim_verdict::frozen);
-			for (tref v : get_free_vars<node>(m)) ref_res.merge(m, v);
+			for (tref v : get_free_vars<node>(m)) {
+				ref_res.merge(m, v);
+				if (!frames.empty())
+					frames.back().found.ref.emplace(v, m);
+			}
 			return false;
 		}
 		if (is_atomic_fm<node>(m)) {
 			// ref resolver: neutral seed, propagate through ALL free
 			// variables -- mirrors the deleted reference-usage
 			// collector exactly.
+			const trefs& fvs = get_free_vars<node>(m);
 			ref_res.assign(m, elim_verdict::eliminable);
-			for (tref v : get_free_vars<node>(m)) ref_res.merge(m, v);
+			for (tref v : fvs) {
+				ref_res.merge(m, v);
+				if (!frames.empty())
+					frames.back().found.ref.emplace(v, m);
+			}
 
 			// arith resolver: seed per the arithmetic/blasting table
 			// (detail::atom_arith_verdict, shared with
 			// `analyse_block`), propagate only through free variables
 			// whose type's owning BA declares `arith_ops`.
-			const trefs& fvs = get_free_vars<node>(m);
 			arith_res.assign(m, detail::atom_arith_verdict<node>(m,
 				ctx.arith_is_solver_owned));
 			for (tref fv : fvs)
-				if (pack_type_has_arith_ops<node>(tau::get(fv).get_ba_type()))
+				if (pack_type_has_arith_ops<node>(tau::get(fv).get_ba_type())) {
 					arith_res.merge(m, fv);
+					if (!frames.empty())
+						frames.back().found.arith.emplace(fv, m);
+				}
 			return false;
 		}
+		if (!tau::get(m).is(tau::wff)) return true;
+		auto [it, first] = walks.try_emplace(m, walk{ parent });
+		walk& w = it->second;
+		if (first) return true;
+		w.elsewhere = w.elsewhere
+			|| !subtree_equality<node>{}(w.parent, parent);
+		if (!w.elsewhere) return true;
+		if (leave_out(w)) return false;
+		frames.push_back({ m, changes() });
 		return true;
 	};
 
 	auto up = [&](tref m) {
-		if (!is_quantifier<node>(m)) return;
-		auto s = ref_res.scoped.scopes.back();
-		snapshot_scope(s);
-		ref_res.close();
-		arith_res.close();
+		const bool quantifier = is_quantifier<node>(m);
+		if (quantifier) {
+			snapshot_scope();
+			ref_res.close();
+			arith_res.close();
+		}
+		if (frames.empty() || frames.back().n != m) return;
+		frame f = std::move(frames.back());
+		frames.pop_back();
+		if (quantifier) {
+			if (tref v = bound_variable(m); v)
+				f.found.ref.erase(v), f.found.arith.erase(v);
+		} else {
+			walk& w = walks.at(m);
+			w.free = f.found;
+			w.settled.reset();
+			if (f.start == changes()) w.settled = f.start;
+		}
+		if (!frames.empty()) frames.back().found.add(f.found);
 	};
 
 	idni::pre_order<node>(form).visit(visit, visit_subtree, up);
-	snapshot_scope(ref_res.scoped.global);
+	snapshot_scope(); // the global scope: every other one is closed
 
 	res.arith_floor = ctx.arith_is_solver_owned;
 	return res;

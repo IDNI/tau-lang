@@ -24,6 +24,23 @@ bool warns(const report& rep) {
 	return false;
 }
 
+bool says_undecided(const report& rep) {
+	for (const auto& n : rep.nodes())
+		if (rep.str(n.key).find("could not be decided")
+			!= std::string::npos) return true;
+	return false;
+}
+
+// The warning of a question that passed bv-solve-timeout names the limit,
+// as the error of a command that passes it does.
+bool names_the_limit(const report& rep) {
+	const std::string named = "could not be decided: "
+		"bitvector time limit reached (bv-solve-timeout, 1 s)";
+	for (const auto& n : rep.nodes())
+		if (rep.str(n.key).find(named) != std::string::npos) return true;
+	return false;
+}
+
 } // namespace
 
 TEST_SUITE("Tau API - overflow warnings") {
@@ -103,6 +120,42 @@ TEST_SUITE("Tau API - overflow warnings") {
 			"always o1[t]:bv[8] = i1[t]:bv[8] / i2[t]:bv[8]");
 		REQUIRE( r.has_value() );
 		CHECK_FALSE( warns(r.report()) );
+	}
+
+	// The warnings are optional: a question of theirs that passes
+	// bv-solve-timeout drops its own warning and keeps the verdict, which
+	// was decided before they were asked. Here the verdict is that of a
+	// tautology; the question whether (o2 * o2) ^ 123456789 is 0 over bv[96]
+	// asks for a square root of 123456789 modulo 2^96, which has none and
+	// which the solver does not find out in a second. Stream types last for
+	// the process and o1 is a bv[8] of the cases above, so the streams are
+	// its own.
+	TEST_CASE("a warning question that passes bv-solve-timeout keeps the verdict") {
+		const std::string spec = "G (T || (o96a[t]:bv[96] = o96b[t]:bv[96] / "
+			"((o96b[t]:bv[96] * o96b[t]:bv[96]) ^ {123456789}:bv[96])))";
+		option_text_guard timeout("bv-solve-timeout", "1");
+		auto r = tau_api::realizable(spec);
+		REQUIRE( r.has_value() );
+		CHECK( r.value() );
+		CHECK( says_undecided(r.report()) );
+		CHECK( names_the_limit(r.report()) );
+		auto u = tau_api::unrealizable(spec);
+		REQUIRE( u.has_value() );
+		CHECK_FALSE( u.value() );
+		CHECK( says_undecided(u.report()) );
+		CHECK( names_the_limit(u.report()) );
+	}
+
+	// Control: with the same bound, a question that is decided in time
+	// still gives its warning.
+	TEST_CASE("a warning question decided within bv-solve-timeout still warns") {
+		option_text_guard timeout("bv-solve-timeout", "1");
+		auto r = tau_api::realizable(
+			"always o1[t]:bv[8] = i1[t]:bv[8] / i2[t]:bv[8]");
+		REQUIRE( r.has_value() );
+		CHECK( r.value() );
+		CHECK( warns(r.report()) );
+		CHECK_FALSE( says_undecided(r.report()) );
 	}
 }
 #endif // TAU_PACK_HAS_BA_BV

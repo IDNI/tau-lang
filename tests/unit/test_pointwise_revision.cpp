@@ -17,6 +17,10 @@
 //   PWR-E-*   Edge cases
 //   PWR-P-*   AGM properties
 //   PWR-D-*   DeepSeek nontrivial
+//   PWR-AD-*  and_distribute below conjunction roots
+
+#include <algorithm>
+#include <vector>
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
@@ -728,6 +732,39 @@ TEST_SUITE("[PWR-D: DeepSeek nontrivial]") {
 		CHECK(is_realizable(result));
 	}
 
+	// An update that pins one fixed step frees the invariant at that step
+	// alone: o1 stays 1 from step 1 on.
+	TEST_CASE("[PWR-D-15b] G clause kept away from the step a literal pins"
+		* doctest::skip(!ltlsynt_available())) {
+		tref s = spec_main("G (o1[t] = 1) && G (o2[t] = 0).");
+		tref u = spec_main("o1[0] = 0.");
+		REQUIRE(s != nullptr);
+		REQUIRE(u != nullptr);
+		tref result = revision_value(s, u);
+		REQUIRE(result != nullptr);
+		CHECK(is_realizable(result));
+		CHECK(entails(result, u));
+		tref later = spec_main("G ([t = 1] -> o1[t] = 1).");
+		REQUIRE(later != nullptr);
+		CHECK(entails(result, later));
+		tref other = spec_main("G (o2[t] = 0).");
+		REQUIRE(other != nullptr);
+		CHECK(entails(result, other));
+	}
+
+	// Control: a compatible literal leaves the spec as it is.
+	TEST_CASE("[PWR-D-15c] G clause kept whole beside a compatible literal"
+		* doctest::skip(!ltlsynt_available())) {
+		tref s = spec_main("G (o1[t] = 1) && G (o2[t] = 0).");
+		tref u = spec_main("o1[0] = 1.");
+		REQUIRE(s != nullptr);
+		REQUIRE(u != nullptr);
+		tref result = revision_value(s, u);
+		REQUIRE(result != nullptr);
+		CHECK(entails(result, spec_main("G (o1[t] = 1).")));
+		CHECK(entails(result, spec_main("G (o2[t] = 0).")));
+	}
+
 	TEST_CASE("[PWR-D-16] U then F interleaving" * doctest::skip(!ltlsynt_available())) {
 		tref s = spec_main("(o1[t] = 0) until (o1[t] = 1).");
 		tref u = spec_main("F (o1[t] = 0).");
@@ -985,6 +1022,113 @@ TEST_SUITE("[PWR-R6: satisfiability memoisation]") {
 	}
 }
 
+// The always part of the update clause the revision is for starts at the
+// clause's deepest lookback, and a revision that holds a nested temporal
+// operator asks its checks from there, as the factored path does: on the
+// safety route (an always clause with the update, no until in it) and in the
+// game alike. The spec and the update below read no lookback themselves, so
+// only the warm-up the revision is given moves the start of the always
+// clause; an update that reads back starts it later without any warm-up.
+TEST_SUITE("[PWR-W: always warm-up of the update clause]") {
+
+	static tref warm_revision(tref s, tref u, const int_t warm_up) {
+		auto rr = pointwise_revision_temporal<node_t>(s, u, 0, warm_up);
+		REQUIRE(rr.has_value());
+		REQUIRE(rr.value() != nullptr);
+		return rr.value();
+	}
+
+	// Whether @p clause is one of the top-level conjuncts of @p fm. A
+	// conjunct with a right sibling in @p fm is another node than the clause
+	// built alone, so the conjuncts are compared as subtrees.
+	static bool has_top_conjunct(tref fm, tref clause) {
+		std::vector<tref> conjs;
+		gather_top_conjuncts<node_t>(fm, conjs);
+		return std::ranges::any_of(conjs, [clause](tref c) {
+			return tau::subtree_equals(c, clause); });
+	}
+
+	// The update's fixed read o1[0] lies before the step the always part
+	// is played from, so the always clause does not conflict with it and
+	// the whole spec is kept. The checks that hold the until clause go to
+	// the game: one that started the always clause at step 0 there would
+	// refute every conjunction of both clauses with the update, and the
+	// fallback would drop the until.
+	TEST_CASE("[PWR-W-01] a fixed read below the warm-up keeps the whole "
+			"spec" * doctest::skip(!ltlsynt_available())) {
+		tref s = spec_main("(always o1[t] = 1) "
+			"&& ((o2[t] = 0) until (o2[t] = 1)).");
+		tref u = spec_main("o1[0] = 0.");
+		tref a = spec_main("always o1[t] = 1.");
+		tref c = spec_main("(o2[t] = 0) until (o2[t] = 1).");
+		REQUIRE(s != nullptr);
+		REQUIRE(u != nullptr);
+		REQUIRE(a != nullptr);
+		REQUIRE(c != nullptr);
+		tref res = warm_revision(s, u, 2);
+		CHECK(has_top_conjunct(res, a));
+		CHECK(has_top_conjunct(res, c));
+	}
+
+	// Control: without a warm-up the same read at step 0 conflicts with
+	// the always clause, so no result holds it next to the update.
+	TEST_CASE("[PWR-W-02] without a warm-up the same read conflicts and "
+			"is revised" * doctest::skip(!ltlsynt_available())) {
+		tref s = spec_main("(always o1[t] = 1) "
+			"&& ((o2[t] = 0) until (o2[t] = 1)).");
+		tref u = spec_main("o1[0] = 0.");
+		tref a = spec_main("always o1[t] = 1.");
+		REQUIRE(s != nullptr);
+		REQUIRE(u != nullptr);
+		REQUIRE(a != nullptr);
+		tref res = warm_revision(s, u, 0);
+		CHECK(res != build_wff_and<node_t>(s, u));
+		CHECK_FALSE(has_top_conjunct(res, a));
+		CHECK(is_realizable(res));
+	}
+
+	// The game route of is_tau_formula_sat asks the always statements from
+	// the warm-up, as the safety route does; without one the fixed read
+	// conflicts at step 0.
+	TEST_CASE("[PWR-W-03] the game asks the always clause from the warm-up"
+			* doctest::skip(!ltlsynt_available())) {
+		tref fm = spec_main("(always o1[t] = 1) && o1[0] = 0 "
+			"&& ((o2[t] = 0) until (o2[t] = 1)).");
+		REQUIRE(fm != nullptr);
+		auto warm = is_tau_formula_sat<node_t>(fm, 0, false, 2);
+		REQUIRE(warm.has_value());
+		CHECK(warm.value());
+		auto cold = is_tau_formula_sat<node_t>(fm, 0, false, 0);
+		REQUIRE(cold.has_value());
+		CHECK_FALSE(cold.value());
+	}
+}
+
+// Builds the atoms `x0 = 0`, ..., `x<n-1> = 0` and their conjunction nested
+// to the left (`left_deep`: `((a && b) && c)`)
+// or to the right.  Every conjunct adds one wff_and level.
+static tref conjunction_of_atoms(size_t n, bool left_deep, std::vector<tref>& atoms) {
+	for (size_t i = 0; i < n; ++i)
+		atoms.push_back(tau::build_bf_eq_0(build_bf_variable<node_t>(
+			("x" + std::to_string(i)).c_str(), tau_type_id<node_t>())));
+	tref fm = left_deep ? atoms.front() : atoms.back();
+	for (size_t i = 1; i < n; ++i)
+		fm = left_deep ? tau::build_wff_and(fm, atoms[i])
+			: tau::build_wff_and(atoms[n - 1 - i], fm);
+	return fm;
+}
+
+// Whether @p conjs are the trees of @p atoms, one by one in order. A
+// conjunct that has a right sibling inside the conjunction is another node
+// than the atom built alone (the sibling is part of a node), so each pair is
+// compared as a subtree and not as a tref.
+static bool same_conjuncts(const std::vector<tref>& conjs,
+	const std::vector<tref>& atoms)
+{
+	return std::ranges::equal(conjs, atoms, [](tref a, tref b) {
+		return tau::subtree_equals(a, b); });
+}
+
 // revise() and its role helpers called directly: through
 // pointwise_revision_temporal a recursion step is reached only when every
 // check above it fails, so the cases below pin each step on its own.
@@ -1049,6 +1193,34 @@ TEST_SUITE("[PWR-RC: revise cases and role helpers]") {
 					tau::get(fm)[0].first()));
 			}
 		}
+	}
+
+	TEST_CASE("[PWR-RC-03b] a very long conjunction is flattened without recursion") {
+		// 200000 nested wff_and nodes overflow the call stack of a
+		// recursive collector.
+		constexpr size_t n = 200000;
+		for (bool left_deep : { true, false }) {
+			CAPTURE(left_deep);
+			std::vector<tref> atoms;
+			tref fm = conjunction_of_atoms(n, left_deep, atoms);
+			std::vector<tref> conjs;
+			gather_top_conjuncts<node_t>(fm, conjs);
+			// All conjuncts, in left-to-right order.
+			REQUIRE(conjs.size() == n);
+			CHECK(same_conjuncts(conjs, atoms));
+		}
+	}
+
+	TEST_CASE("[PWR-RC-03c] a short conjunction keeps its conjuncts in order") {
+		std::vector<tref> atoms;
+		std::vector<tref> conjs;
+		tref fm = conjunction_of_atoms(3, true, atoms);
+		gather_top_conjuncts<node_t>(fm, conjs);
+		CHECK(same_conjuncts(conjs, atoms));
+		// A non-conjunction is its own single conjunct.
+		conjs.clear();
+		gather_top_conjuncts<node_t>(atoms[0], conjs);
+		CHECK(conjs == std::vector<tref>{ atoms[0] });
 	}
 
 	TEST_CASE("[PWR-RC-04] G vs G revises under the operator") {
@@ -1129,18 +1301,22 @@ TEST_SUITE("[PWR-RC: revise cases and role helpers]") {
 		}
 	}
 
-	TEST_CASE("[PWR-RC-10] the semantic fallback leaves a sound revision"
+	TEST_CASE("[PWR-RC-10] pwr-semantic has no effect"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		struct fallback_guard {
 			bool saved = pwr_semantic_fallback;
 			~fallback_guard() { pwr_semantic_fallback = saved; }
 		} guard;
-		pwr_semantic_fallback = true;
 		tref s = spec_main("(o1[t] = 0) until (o2[t] = 0).");
 		tref u = spec_main("(o1[t] = 1) release (o2[t] = 1).");
+		pwr_semantic_fallback = false;
+		tref off = revision_value(s, u);
+		pwr_semantic_fallback = true;
 		tref res = revision_value(s, u);
+		REQUIRE(off != nullptr);
 		REQUIRE(res != nullptr);
+		CHECK(tau::subtree_equals(res, off));
 		CHECK(is_realizable(res));
 		CHECK(entails(res, u));
 	}
@@ -1225,4 +1401,63 @@ TEST_SUITE("[PWR-RC: revise cases and role helpers]") {
 		tref res = revise_value(phi, psi, psi_f);
 		CHECK(get_temporal_op<node_t>(res) == temporal_op::SOMETIMES);
 	}
+}
+
+// ============================================================================
+// LS-1 — and_distribute must recurse below a conjunction root
+// ============================================================================
+//
+// `and_distribute` inspects only the ROOT operator, so a top-level `wff_and`
+// makes `get_temporal_op` return NONE and the whole formula comes back
+// unchanged.  `pointwise_revision_temporal` calls it once on the entire spec
+// BEFORE `gather_top_conjuncts`, and the interpreter feeds it exactly the
+// shape `G(∧ inners) ∧ (∧ rest)` produced by `unsqueeze_always` whenever any
+// non-always clause exists.  Result: whole G-blocks get revised or dropped
+// wholesale instead of per conjunct.
+
+TEST_SUITE("[LS-1: and_distribute below conjunction roots]") {
+
+	static size_t clause_count(tref fm) {
+		std::vector<tref> conjs;
+		gather_top_conjuncts<node_t>(fm, conjs);
+		return conjs.size();
+	}
+
+	// NOTE on the parentheses: `G X && Y` parses as `G (X && Y)` — the
+	// temporal quantifier scopes over the rest of the conjunction.  Without
+	// the explicit parens around each clause the root is an `always`, which
+	// and_distribute already handles, and the case tests nothing.
+	TEST_CASE("[PWR-AD-01] (G(a && b)) && (F c) splits the G block") {
+		tref fm = spec_main("(G (o1[t] = 0 && o2[t] = 0)) && (F (o3[t] = 1)).");
+		REQUIRE(fm != nullptr);
+		REQUIRE(clause_count(fm) == 2);       // G-block + F, undistributed
+		tref d = and_distribute<node_t>(fm);
+		REQUIRE(d != nullptr);
+		CHECK(clause_count(d) == 3);          // G(a), G(b), F(c)
+	}
+
+	TEST_CASE("[PWR-AD-02] a pure G root still distributes (regression)") {
+		tref fm = spec_main("G (o1[t] = 0 && o2[t] = 0).");
+		REQUIRE(fm != nullptr);
+		tref d = and_distribute<node_t>(fm);
+		REQUIRE(d != nullptr);
+		CHECK(clause_count(d) == 2);
+	}
+
+	TEST_CASE("[PWR-AD-03] nested conjunction roots distribute too") {
+		tref fm = spec_main("((G (o1[t] = 0 && o2[t] = 0)) && (G (o3[t] = 0))) "
+		               "&& (F (o4[t] = 1)).");
+		REQUIRE(fm != nullptr);
+		REQUIRE(clause_count(fm) == 3);
+		tref d = and_distribute<node_t>(fm);
+		REQUIRE(d != nullptr);
+		CHECK(clause_count(d) == 4);
+	}
+
+	TEST_CASE("[PWR-AD-04] a formula with nothing to distribute is unchanged") {
+		tref fm = spec_main("(G (o1[t] = 0)) && (F (o2[t] = 1)).");
+		REQUIRE(fm != nullptr);
+		CHECK(and_distribute<node_t>(fm) == fm);
+	}
+
 }

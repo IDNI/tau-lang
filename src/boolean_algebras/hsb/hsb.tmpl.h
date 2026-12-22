@@ -4,6 +4,7 @@
 #define __IDNI__TAU__BOOLEAN_ALGEBRAS__HSB__HSB_TMPL_H__
 
 #include "boolean_algebras/hsb/hsb.h"
+#include "global_limits.h"
 #include "tau_diagnostics.h"
 #include "boolean_algebras/ba_literal_parse.h"
 
@@ -437,11 +438,10 @@ namespace hsb_grammar_detail {
 using tt   = hsb_parser::tree::traverser;
 using type = hsb_parser::nonterminal;
 
-// Why a part of a linear expression did not read: the message, the text that
-// did not read and, for a variable past hsb-max-dimension, the cap.
+// Why a part of a linear expression did not read: the message and the text
+// that did not read.
 struct linexpr_refusal {
 	std::string why, text;
-	size_t limit = 0;
 };
 
 // A linear expression: coefficient per variable index, plus a constant.
@@ -451,8 +451,8 @@ struct linexpr_result {
 	hsb_rational bias;
 	std::optional<linexpr_refusal> refused;
 
-	void refuse(std::string why, std::string text, size_t limit = 0) {
-		if (!refused) refused = { std::move(why), std::move(text), limit };
+	void refuse(std::string why, std::string text) {
+		if (!refused) refused = { std::move(why), std::move(text) };
 	}
 	void refuse(const linexpr_result& part) {
 		if (!refused) refused = part.refused;
@@ -466,7 +466,15 @@ inline std::optional<hsb_rational> parse_unum(const std::string& s) {
 }
 
 // The index n of a variable node `x[n]`; nullopt, with the refusal in r, when
-// it does not fit or lies past hsb-max-dimension.
+// it does not fit in 64 bits. A halfspace is a dense vector of n + 1
+// rationals, so an index whose vector cannot be allocated is refused before
+// the vector is: with "memory limit reached" when it is more than the memory
+// limit leaves (the command's, or the whole allowance of the option while the
+// line is still being read, which has no budget of its own yet; inside a
+// command it ends the command with that limit), and with "too large to
+// allocate" when it is more than a vector can hold or than the machine has.
+// The check does not depend on a limit being open: a REPL line without any
+// is typed with none.
 inline std::optional<size_t> eval_var(const tt& v, linexpr_result& r) {
 	const std::string digits = (v | tt::only_child) | tt::terminals;
 	size_t i = 0;
@@ -476,9 +484,44 @@ inline std::optional<size_t> eval_var(const tt& v, linexpr_result& r) {
 		r.refuse("the index of an hsb variable does not fit", digits);
 		return std::nullopt;
 	}
-	if (hsb_max_dimension && i >= hsb_max_dimension) {
-		r.refuse("the hsb variable is past hsb-max-dimension", digits,
-			hsb_max_dimension);
+	if (i == std::numeric_limits<size_t>::max()) {
+		r.refuse("the index of an hsb variable does not fit", digits);
+		return std::nullopt;
+	}
+	// The vector of i + 1 rationals: its size is checked without the
+	// multiplication overflowing.
+	constexpr uint64_t elem = sizeof(hsb_rational);
+	const uint64_t count = uint64_t{ i } + 1;
+	if (count > std::vector<hsb_rational>().max_size()
+		|| count > std::numeric_limits<uint64_t>::max() / elem)
+	{
+		r.refuse("the index of an hsb variable is too large to allocate",
+			digits);
+		return std::nullopt;
+	}
+	const uint64_t bytes = count * elem;
+	uint64_t left = 0;
+	bool bound = true;
+	if (limits_memory()) left = limits_memory_left();
+	else if (memory_limit_param) left = uint64_t{ std::min(
+		memory_limit_param, memory_limit_max) } << 20;
+	else bound = false;
+	if (bound && bytes > left) {
+		if (limits().depth) reach_limit(limit_kind::memory);
+		r.refuse(std::string(limit_message(limit_kind::memory)), digits);
+		return std::nullopt;
+	}
+	if (const uint64_t ram = physical_memory_bytes(); ram && bytes > ram) {
+		r.refuse("the index of an hsb variable is too large to allocate",
+			digits);
+		return std::nullopt;
+	}
+	// A halfspace keeps a coefficient for every index up to its highest
+	// one, so even with no cap (hsb-max-dimension 0) an index that no
+	// coefficient vector can hold is refused; i + 1 would also wrap.
+	if (i >= std::vector<hsb_rational>{}.max_size()) {
+		r.refuse("the hsb variable is past the largest possible dimension",
+			digits);
 		return std::nullopt;
 	}
 	return i;
@@ -607,10 +650,7 @@ inline result<tref> eval_parse_tree(const tt& t) {
 		lhs.bias -= rhs.bias;
 		lhs.refuse(rhs);
 		if (const auto& no = lhs.refused) {
-			if (no->limit) r.error(code::parse_error, no->why,
-				{{label::value, no->text}, {label::limit, no->limit}});
-			else r.error(code::parse_error, no->why,
-				{{label::value, no->text}});
+			r.error(code::parse_error, no->why, {{label::value, no->text}});
 			return r;
 		}
 		// A coefficient that cancelled leaves no dimension behind.

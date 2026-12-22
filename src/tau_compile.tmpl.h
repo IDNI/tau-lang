@@ -4,6 +4,8 @@
 #define __IDNI__TAU__TAU_COMPILE_TMPL_H__
 
 #include <algorithm>
+#include <cerrno>
+#include <cstdio>
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
@@ -141,6 +143,30 @@ inline result<bool> write_artifact_presets(const std::string& out_dir,
 	return r.with_assert_check_value(true);
 }
 
+// The Emscripten loader asks for the module it was linked with, by name:
+// the artifact target is always `program`, so it names `program.wasm`.
+// Installing the pair under another name must name the module there as well,
+// or the loader looks for a file that is not beside it. Returns `loader` with
+// every `program.wasm` replaced by `<name>.wasm`; `name` is written as the
+// inside of a JavaScript string, whichever quote the loader uses.
+inline std::string retarget_wasm_loader(std::string loader,
+	const std::string& name)
+{
+	if (name == "program") return loader;
+	std::string escaped;
+	for (char c : name) {
+		if (c == '\\' || c == '\'' || c == '"') escaped.push_back('\\');
+		if (c == '\n') escaped += "\\n";
+		else if (c == '\r') escaped += "\\r";
+		else escaped.push_back(c);
+	}
+	const std::string from = "program.wasm", to = escaped + ".wasm";
+	for (size_t at = 0; (at = loader.find(from, at)) != std::string::npos;
+		at += to.size())
+		loader.replace(at, from.size(), to);
+	return loader;
+}
+
 // Runs the SDK's build script through the portable process helper. The script
 // writes configure.log and build.log into the artifact directory and prints
 // the failing stage; its exit code is the verdict. The check that out_exe
@@ -148,7 +174,8 @@ inline result<bool> write_artifact_presets(const std::string& out_dir,
 // script output goes to compile.log there, and a failure reports its end.
 // `native` selects the running tau's own build over a platform preset;
 // `target_sdk`, when not empty, is the SDK the configure resolves from.
-// The script is stopped after compile_build_timeout seconds (0 = never).
+// The build has no limit of its own: spawn_capture ends the script, and
+// throws limit_reached, when the command reaches its time or memory limit.
 // Returns the program path: out_exe, or out_exe.js for a wasm build.
 inline result<std::string> run_compile_script(const std::string& sdk_dir,
 	const std::string& artifact_dir, const std::string& out_exe,
@@ -176,16 +203,44 @@ inline result<std::string> run_compile_script(const std::string& sdk_dir,
 		}
 	}
 
-	// Build beside the destination and move it into place only after a zero
-	// exit, so a failed build never removes an output that already exists.
-	// The script writes a native program to TAU_OUTPUT and a wasm one to
-	// TAU_OUTPUT.js plus TAU_OUTPUT.wasm, so the temporaries add the
-	// suffix after ".tau-build".
-	const std::string temp_base = out_exe + ".tau-build";
-	std::vector<std::string> outputs = { out_exe, out_exe + ".js",
-		out_exe + ".wasm" };
-	std::vector<std::string> temps = { temp_base, temp_base + ".js",
-		temp_base + ".wasm" };
+	// Keep the program beside the destination: the SDK also copies the
+	// Windows runtime DLLs to this directory. Reserve all three names
+	// exclusively since a preset can produce either a program or a pair.
+	// Only remove files this invocation created.
+	const auto parent = fs::path(out_exe).parent_path();
+	if (!parent.empty()) fs::create_directories(parent, ec);
+	if (ec) return r.with_error(code::io_error,
+		"compile: cannot create the output directory",
+		{{label::path, parent.string()}});
+	struct temporary_files {
+		std::vector<std::string> owned;
+		void clear() {
+			std::error_code ignored;
+			for (const auto& p : owned)
+				if (!p.empty()) fs::remove(p, ignored);
+			owned.clear();
+		}
+		~temporary_files() { clear(); }
+	} stage;
+	auto& temps = stage.owned;
+	for (size_t i = 0; ; ++i) {
+		const auto base = out_exe + ".tau-build." + std::to_string(i);
+		for (const auto* suffix : { "", ".js", ".wasm" }) {
+			const auto name = base + suffix;
+			auto* file = std::fopen(name.c_str(), "wbx");
+			if (!file) {
+				if (errno == EEXIST) break;
+				return r.with_error(code::io_error,
+					"compile: cannot reserve a build output",
+					{{label::path, name}});
+			}
+			std::fclose(file);
+			temps.push_back(name);
+		}
+		if (temps.size() == 3) break;
+		stage.clear();
+	}
+	const std::string temp_base = temps.front();
 
 	std::vector<std::string> argv = { "cmake" };
 	argv.push_back("-DTAU_ARTIFACT_DIR=" + artifact_dir);
@@ -206,71 +261,167 @@ inline result<std::string> run_compile_script(const std::string& sdk_dir,
 	argv.push_back("-P");
 	argv.push_back(script.string());
 
-	// A stale temporary from an earlier run must not read as this run's
-	// success; the script copies only after a clean build.
-	for (const auto& t : temps) fs::remove(t, ec);
 	// cmake -P prints every message on stderr. A report keeps only the
 	// start of an output, and the cause of a failure is at its end.
 	const std::string script_log = (fs::path(artifact_dir) / "compile.log")
 		.string();
 	spawn_options opts;
 	opts.stderr_path = script_log;
-	const size_t timeout = std::min<size_t>(compile_build_timeout,
-		(size_t) std::numeric_limits<int>::max());
-	auto spawned = spawn_capture(argv, (int) timeout,
+	// No watchdog of its own (timeout 0): a build ends by itself or at the
+	// limits of the command, never at a count of seconds the user did not set.
+	auto spawned = spawn_capture(argv, 0,
 		[](int c) { return c == 0; }, opts);
 	if (!spawned.has_value()) {
-		const bool timed_out = report_has_attr(spawned.report(),
-			label::timeout);
 		r.merge(std::move(spawned));
-		std::ifstream log_in(script_log, std::ios::binary);
-		std::ostringstream log_text;
-		log_text << log_in.rdbuf();
-		std::string_view tail = log_text.view();
-		while (!tail.empty() && (tail.back() == '\n' || tail.back() == '\r'))
-			tail.remove_suffix(1);
 		// Long enough to hold the cmake error above the call stack of tau_exit.
 		const size_t tail_len = 400;
+		// The log of a long build is large: read the end of it, not all of
+		// it. The window is wider than the tail, for the line ends that are
+		// cut off the tail first.
+		const std::streamoff window = 4096;
+		std::ifstream log_in(script_log, std::ios::binary);
+		log_in.seekg(0, std::ios::end);
+		const std::streamoff size = std::max<std::streamoff>(0, log_in.tellg());
+		auto load = [&](std::streamoff from) {
+			std::string text(static_cast<size_t>(size - from), '\0');
+			log_in.clear();
+			log_in.seekg(from);
+			log_in.read(text.data(), static_cast<std::streamsize>(text.size()));
+			text.resize(static_cast<size_t>(std::max<std::streamsize>(0,
+				log_in.gcount())));
+			return text;
+		};
+		auto trimmed = [](const std::string& text) {
+			std::string_view t = text;
+			while (!t.empty() && (t.back() == '\n' || t.back() == '\r'))
+				t.remove_suffix(1);
+			return t;
+		};
+		std::string log_text = load(std::max<std::streamoff>(0, size - window));
+		std::string_view tail = trimmed(log_text);
+		// a window that holds less than a tail (mostly line ends) of a larger
+		// log: read the whole log, as the tail then reaches before the window
+		if (tail.size() < tail_len && size > window) {
+			log_text = load(0);
+			tail = trimmed(log_text);
+		}
 		if (tail.size() > tail_len) tail.remove_prefix(tail.size() - tail_len);
-		return r.with_error(code::runtime_error, timed_out
-			? "compile: the cmake build was stopped by the build timeout "
-				"(--compile-build-timeout / `set compile-build-timeout` / "
-				"TAU_COMPILE_BUILD_TIMEOUT)"
-			: "compile: the cmake build failed",
+		return r.with_error(code::runtime_error,
+			"compile: the cmake build failed",
 			{{label::path, script_log},
 			 {label::value, tail.empty() ? std::string("(no output)")
 				: truncate_for_message(tail, tail_len)}});
 	}
-	// false when the build left nothing at `from`; a program it left that
-	// cannot be moved is an error of its own
-	std::optional<std::string> stuck;
-	auto move_into_place = [&](const std::string& from, const std::string& to) {
-		if (!fs::exists(from, ec) || ec) return false;
-		fs::remove(to, ec);
-		fs::rename(from, to, ec);
-		if (ec) stuck = "compile: cannot move " + from + " to " + to
-			+ " (" + ec.message() + "); the program is left there";
-		return !ec;
+	// An untouched reservation is empty. Check both halves of a wasm
+	// program before publishing either one. Never unlink a destination
+	// before rename: a directory or a failed move must leave it intact.
+	auto built = [&](const std::string& path) {
+		return fs::is_regular_file(path, ec) && fs::file_size(path, ec) > 0
+			&& !ec;
 	};
-	if (move_into_place(temps[0], outputs[0]))
-		return r.with_value(out_exe);
-	if (stuck) return r.with_error(code::io_error, *stuck);
-	// A wasm program is its js loader, which loads the .wasm beside it.
-	if (!move_into_place(temps[1], outputs[1]))
-		return r.with_error(stuck ? code::io_error : code::not_found,
-			stuck ? *stuck
-				: "compile: the cmake build produced no " + out_exe);
-	if (!move_into_place(temps[2], outputs[2]))
-		return r.with_error(stuck ? code::io_error : code::not_found,
-			stuck ? *stuck
-				: "compile: the cmake build produced no " + outputs[2]);
-	return r.with_value(outputs[1]);
+	// Moves `from` to `to`; on failure `why` says why and nothing moved.
+	std::string why;
+	auto install = [&](const std::string& from, const std::string& to) {
+		const auto dest = fs::symlink_status(to, ec);
+		if (fs::exists(dest) && !fs::is_regular_file(dest)
+			&& !fs::is_symlink(dest)) {
+			why = "the destination is not a file";
+			return false;
+		}
+		fs::rename(from, to, ec);
+		if (!ec) return true;
+		why = ec.message();
+		return false;
+	};
+	auto install_error = [&](const std::string& to) {
+		r.error(code::io_error, "compile: cannot install the program",
+			{{label::path, to}, {label::value, why}});
+	};
+	if (built(temps[0])) {
+		if (install(temps[0], out_exe)) {
+			temps[0].clear();
+			return r.with_value(out_exe);
+		}
+		// Keep the program that was built: only the install failed.
+		const std::string kept = temps[0];
+		temps[0].clear();
+		return r.with_error(code::io_error, "compile: cannot move " + kept
+			+ " to " + out_exe + " (" + why + "); the program is left there");
+	}
+	const auto js = out_exe + ".js", wasm = out_exe + ".wasm";
+	if (!built(temps[1]) || !built(temps[2]))
+		return r.with_error(code::not_found,
+			"compile: the cmake build produced no "
+				+ (built(temps[1]) ? wasm : out_exe));
+
+	// The loader names its module as built; make it name the installed one.
+	{
+		std::ifstream in(temps[1], std::ios::binary);
+		std::ostringstream text;
+		text << in.rdbuf();
+		const auto base = fs::path(out_exe).filename().string();
+		const auto loader = retarget_wasm_loader(text.str(), base);
+		in.close();
+		if (loader != text.str()) {
+			std::ofstream out(temps[1], std::ios::binary | std::ios::trunc);
+			out << loader;
+			out.close();
+			if (!out) return r.with_error(code::io_error,
+				"compile: cannot point the loader at its module",
+				{{label::path, temps[1]}});
+		}
+	}
+
+	// Two publishers must not interleave their renames. Claim this
+	// directory only for installation and leave an existing one alone.
+	const auto installing = out_exe + ".tau-install";
+	if (!fs::create_directory(installing, ec))
+		return r.with_error(code::io_error,
+			"compile: cannot reserve the WebAssembly output pair; if no "
+			"other compile to this output is running, remove the reservation",
+			{{label::path, installing}});
+	temps.push_back(installing);
+
+	// Refuse a destination that is no file before moving anything.
+	for (const auto& to : { js, wasm }) {
+		const auto st = fs::symlink_status(to, ec);
+		if (fs::exists(st) && !fs::is_regular_file(st) && !fs::is_symlink(st))
+			return r.with_error(code::io_error,
+				"compile: the output is not a file", {{label::path, to}});
+	}
+	// The native slot is unused. Save an existing loader there until
+	// the second rename succeeds, so a failed move restores the pair.
+	const auto previous = fs::symlink_status(js, ec);
+	const bool saved = fs::exists(previous);
+	if (saved && !install(js, temps[0])) { install_error(js); return r; }
+	const bool installed = install(temps[1], js);
+	if (installed) temps[1].clear();
+	if (!installed || !install(temps[2], wasm)) {
+		install_error(installed ? wasm : js);
+		if (saved) {
+			if (!install(temps[0], js))
+				r.error(code::io_error, "compile: previous loader kept here",
+					{{label::path, temps[0]}});
+			temps[0].clear();
+		} else if (installed) {
+			std::error_code rm_ec;
+			fs::remove(js, rm_ec);
+			if (rm_ec) r.error(code::io_error,
+				"compile: the new loader is left without its module",
+				{{label::path, js}, {label::value, rm_ec.message()}});
+		}
+		return r;
+	}
+	temps[2].clear();
+	return r.with_value(js);
 }
 
 // The options set away from their defaults that decide what a program does:
 // all but those of the tau executable itself. A credential never goes into
 // generated source, and a tool path belongs to this machine: the program reads
-// both from its own environment.
+// both from its own environment. The budgets bound the compile command, and
+// the strategy export names a file the compile writes: neither is a property
+// of the program.
 inline std::vector<std::pair<std::string, std::string>>
 	generated_under_options()
 {
@@ -280,6 +431,9 @@ inline std::vector<std::pair<std::string, std::string>>
 		if (std::ranges::any_of(tau_cli_option_set.options,
 			[&](const auto& o) { return o.name == name; })) continue;
 		if (name.ends_with("-api-key") || name == "spot-bin") continue;
+		if (name == "time-limit" || name == "memory-limit"
+			|| name == "ltl-export-strategy"
+			|| name == "ltl-export-strategy-file") continue;
 		if (repo.value(name) == repo.find(name)->fallback) continue;
 		auto text = repo.get_text(name);
 		if (text.has_value()) options.emplace_back(name, text.value());
@@ -628,8 +782,7 @@ result<ltl_aba_solution<Node>> bit_machine(const std::string& spec_src) {
 					"a table writes its bits in the pack's bit type, "
 					"which is not bv[1]",
 					{{label::name, get_var_name<Node>(v)}});
-		size_t edges = 0;
-		for (const auto& es : sol.aut.edges) edges += es.size();
+		const size_t edges = codegen_detail::table_edge_count(sol.aut);
 		if (compile_max_table_edges == 0 || edges > compile_max_table_edges)
 			return r.with_error(code::unsupported_operation,
 				"the machine has more edges than compile-max-table-edges",
@@ -649,6 +802,190 @@ io_context<Node> without_files(const io_context<Node>& ctx) {
 	c.input_remaps.clear();
 	c.output_remaps.clear();
 	return c;
+}
+
+// The machine of the strategy of the game that decides fm, for the program
+// of a spec `run` builds none for: the Mealy view of the data game's
+// strategy, else the machine of the abstraction's strategy, which
+// build_program_desc plays only where it can (playable_table_solution: it
+// refines a machine whose claims a step cannot always meet by the data
+// game's codes, whose view a program takes unbounded). The game is that of
+// the spec `run` plays: a program-set expression is compiled first, as
+// make_interpreter compiles it, and the uninterpreted constants take the
+// values `run` chooses before its first step (choose_constant_values), so
+// the table plays the spec with them in it. @p streams, when given, gets
+// the spec the game decides before the values are put in, whose output
+// streams the program prints: a value can drop a stream from it. An error
+// says why there is no machine: a game that gives no strategy or no values
+// of the constants, a strategy with no machine, or a spec a table cannot
+// follow.
+template <NodeType Node>
+result<ltl_aba_solution<Node>> verdict_machine(tref fm,
+	tref* streams = nullptr)
+{
+	using tau = tree<Node>;
+	result<ltl_aba_solution<Node>> r;
+	// A term of type tau is no specification to play. A set of programs
+	// is played as its compiled specification, whose hidden prediction and
+	// selector streams are registered as `run` registers them: outputs a
+	// program never prints (is_excluded_output).
+	bool hidden_streams = false;
+	TAU_TRY_VOID(tau_term_as_specification<Node>(fm));
+	// the values of the constants are chosen from the text `run` chooses
+	// them from (make_interpreter)
+	constant_choice_text_scope<Node> choice_text(fm);
+	if (tau::get(fm).is(tau::bf)) {
+		TAU_TRY_VOID(program_set_as_specification<Node>(fm));
+		TAU_TRY(auto expr, program_set_of_term<Node>(fm));
+		TAU_TRY(auto compiled, compile_program_set<Node>(expr));
+		auto& gctx = *definitions<Node>::instance().get_io_context();
+		for (const auto& [name, type] : compiled.hidden)
+			gctx.add_output(name, type,
+				std::make_shared<vector_output_stream>());
+		hidden_streams = !compiled.hidden.empty();
+		fm = resolve_io_vars<Node>(gctx, compiled.formula);
+	}
+	if (has_ctl_star_operators<Node>(fm))
+		return r.with_error(code::unsupported_operation, "a table follows "
+			"the strategy of an LTL specification only, not of a CTL* "
+			"one");
+	// the update stream u of a revising spec, which a table does not read
+	const size_t tau_id = get_ba_type_id<Node>(tau_type<Node>());
+	for (tref v : tau::get(fm).select_top(is_child<Node, tau::io_var>))
+		if (!tau::get(v).is_input_variable()
+			&& get_var_name<Node>(v) == "u"
+			&& find_ba_type<Node>(v) == tau_id)
+				return r.with_error(code::unsupported_operation, "the spec "
+					"revises itself through its update stream u, which a "
+					"table does not follow");
+	if (streams) *streams = fm;
+	// the hidden 0/1 streams in the carrier the spec's types name, as in
+	// the run (make_interpreter)
+	bool_carrier_scope<Node> carrier(fm);
+	// A `{ }` block left reading a constant (block_left_reading_constant)
+	// takes the value of the constant as `run` gives it: the game reads the
+	// condition the block places on the constant, and the value is put
+	// into the block too (make_interpreter).
+	const bool in_block = block_left_reading_constant<Node>(fm) != nullptr;
+	auto reads_constants = [&](tref f) {
+		return tau::get(f).find_top(is_uconst<Node>)
+			|| (in_block && block_reading_constant<Node>(f));
+	};
+	if (reads_constants(fm)) {
+		// The values `run` plays the spec with: chosen once, before the
+		// first step, from those the game is won for.
+		auto cond_r = ltl_constants_condition<Node>(fm);
+		tref cond = cond_r.has_value() ? cond_r.value() : nullptr;
+		if (!cond || tau::get(cond).equals_F()) {
+			r.merge(std::move(cond_r));
+			return r.with_error(code::unsupported_operation, cond
+				? "the game that decides the spec is lost for every value "
+					"of its uninterpreted constants"
+				: "the game that decides the spec gives no values of its "
+					"uninterpreted constants to play with");
+		}
+		{
+			report rep = std::move(cond_r).report();
+			rep.demote_errors_to_warnings();
+			r.append(std::move(rep));
+		}
+		auto values = r.merge_take(choose_constant_values<Node>(cond,
+			in_block ? constants_deep<Node>(fm) : constants_of<Node>(fm)));
+		if (!values) return r;
+		subtree_map<Node, tref> put;
+		std::string chosen;
+		for (const auto& [c, v] : *values) {
+			put.emplace(c->get(), v->get());
+			chosen += (chosen.empty() ? "" : ", ")
+				+ tau::get(c->get()).to_str() + " := "
+				+ tau::get(v->get()).to_str();
+		}
+		fm = in_block ? read_chosen_constants_deep<Node>(fm, put)
+			: rewriter::replace<Node>(fm, put);
+		// choose_constant_values gives every constant a value
+		if (reads_constants(fm))
+			return r.with_error(code::internal_error, "an uninterpreted "
+				"constant of the spec got no value before the first step");
+		r.warning("the table plays the spec with the values chosen for "
+			"its uninterpreted constants before the first step",
+			{{label::value, chosen}});
+	}
+	std::shared_ptr<data_game_strategy<Node>> strategy;
+	bool unrealizable = false;
+	// A compiled program set with hidden streams is played as `run` plays
+	// it: on the game skeleton of the default path, since the
+	// propositional shortcut gives no machine.
+	struct restore_synthesis {
+		bool outer;
+		~restore_synthesis() { ltl_propositional_synthesis = outer; }
+	} restore{ ltl_propositional_synthesis };
+	if (hidden_streams) ltl_propositional_synthesis = false;
+	auto full = r.merge_take(ltl_to_safety_formula_full<Node>(fm, &strategy,
+		true, &unrealizable));
+	if (!full) return r;
+	if (strategy && strategy->view)
+		return r.with_value(*strategy->view);
+	if (auto& sol = std::get<1>(*full); sol)
+		return r.with_value(std::move(*sol));
+	return r.with_error(code::unsupported_operation, unrealizable
+		? "the game that decides the spec shows it unrealizable"
+		: "the strategy of the game that decides the spec has no machine "
+			"a table can carry");
+}
+
+// The output streams of fm `run` prints, with their types, in the order fm
+// names them: those of a program whose run was not built.
+template <NodeType Node>
+std::vector<std::pair<std::string, size_t>> spec_outputs(tref fm) {
+	using tau = tree<Node>;
+	std::vector<std::pair<std::string, size_t>> outs;
+	for (tref v : tau::get(fm).select_top(is_child<Node, tau::io_var>)) {
+		if (tau::get(v).is_input_variable()
+			|| interpreter<Node>::is_excluded_output(v)) continue;
+		std::string name = get_var_name<Node>(v);
+		if (std::ranges::any_of(outs,
+			[&](const auto& o) { return o.first == name; })) continue;
+		outs.emplace_back(std::move(name), find_ba_type<Node>(v));
+	}
+	return outs;
+}
+
+// Adds to @p outs the output streams the main formula of the spec @p written
+// names, as written, that it lacks: the normalization folds a constraint true
+// for every value, and its stream with it, which `run` still prints
+// (interpreter::keep_written_outputs). A stream inside a constant (`{ ... }`)
+// is no stream of the run.
+template <NodeType Node>
+void add_written_outputs(std::vector<std::pair<std::string, size_t>>& outs,
+	tref written)
+{
+	using tau = tree<Node>;
+	using tt = typename tau::traverser;
+	if (written && tau::get(written).is(tau::spec))
+		written = tt(written) | tau::main | tt::ref;
+	if (!written) return;
+	auto is_out_var = [](tref n) {
+		const auto& tn = tau::get(n);
+		return tn.is(tau::variable) && tn.child_is(tau::io_var)
+			&& !tn.is_input_variable()
+			&& !interpreter<Node>::is_excluded_output(n);
+	};
+	auto& ctx = *definitions<Node>::instance().get_io_context();
+	// a stream is an output by its declaration, by its name only without
+	// one: `o5 := in console` is an input, as `run` reads it
+	written = resolve_io_vars<Node>(ctx, written);
+	for (tref v : tau::get(written).select_all_until(is_out_var,
+		is<Node, tau::ba_constant>))
+	{
+		std::string name = get_var_name<Node>(v);
+		if (std::ranges::any_of(outs,
+			[&](const auto& o) { return o.first == name; })) continue;
+		size_t type = find_ba_type<Node>(v);
+		if (type == 0) type = ctx.type_of(v);
+		// no type, its own or a declared one: no stream the run writes
+		if (type == 0) continue;
+		outs.emplace_back(std::move(name), type);
+	}
 }
 
 // The platform a box serves, read from its layout: <base>/<platform>/sdk in a
@@ -727,6 +1064,43 @@ inline std::string platform_sdk_dir(const std::string& platform) {
 #endif
 }
 
+// A native compile takes the SDK of the platform that built this tau.
+// A multiarch prefix can hold several copies. Prefer lib, then lib64,
+// then multiarch names in lexical order, independently of directory order.
+inline std::string find_sdk_box(const std::filesystem::path& exe_dir,
+	const std::string& platform)
+{
+	namespace fs = std::filesystem;
+	const std::string want = platform.empty()
+		? std::string(tau_build_platform) : platform;
+	// A binary in a build tree builds for this machine with the SDK of its
+	// own build folder, whatever that folder is called now.
+	if (platform.empty() && has_sdk_config(exe_dir / "sdk"))
+		return (exe_dir / "sdk").lexically_normal().string();
+	std::vector<fs::path> candidates;
+	const auto box = fs::path("tau") / "sdk" / want / "lib" / "cmake" / "Tau";
+	const auto lib = exe_dir / ".." / "lib";
+	candidates.push_back(lib / box);
+	candidates.push_back(exe_dir / ".." / "lib64" / box);
+	std::vector<fs::path> multi;
+	std::error_code ec;
+	for (fs::directory_iterator it(lib, ec), end; !ec && it != end;
+		it.increment(ec)) {
+		std::error_code dir_ec;
+		if (it->is_directory(dir_ec) && !dir_ec)
+			multi.push_back(it->path() / box);
+	}
+	std::ranges::sort(multi);
+	candidates.insert(candidates.end(), multi.begin(), multi.end());
+	if (!platform.empty()) candidates.push_back(exe_dir / "sdk");
+	candidates.push_back(exe_dir / "cmake" / "Tau");
+	for (const auto& candidate : candidates) {
+		if (has_sdk_config(candidate) && box_platform(candidate) == want)
+			return candidate.lexically_normal().string();
+	}
+	return {};
+}
+
 } // namespace compile_detail
 
 /** @internal @copydoc resolve_sdk_dir @endinternal */
@@ -760,71 +1134,8 @@ inline result<std::string> resolve_sdk_dir(const std::string& platform,
 			"set --sdk-dir or TAU_SDK_DIR");
 	fs::path exe_dir = fs::path(self).parent_path();
 
-	// One box per platform under the lib dir of the install prefix, so a box
-	// for another platform is simply not this platform's box. With no platform
-	// named, every box beside this binary is a candidate and the first wins.
-	std::vector<fs::path> candidates;
-	// A binary found by its own path builds for this machine with its build
-	// folder's SDK, before any installed box.
-	if (platform.empty()) candidates.push_back(exe_dir / "sdk");
-	auto add_boxes = [&candidates](const fs::path& base,
-		const std::string& want)
-	{
-		if (!want.empty()) {
-			candidates.push_back(base / want / "lib" / "cmake" / "Tau");
-			return;
-		}
-		std::error_code ec;
-		for (fs::directory_iterator it(base, ec), end; !ec && it != end;
-			it.increment(ec))
-		{
-			std::error_code dir_ec;
-			if (!it->is_directory(dir_ec) || dir_ec) continue;
-			candidates.push_back(it->path() / "lib" / "cmake" / "Tau");
-		}
-	};
-	add_boxes(exe_dir / ".." / "lib" / "tau" / "sdk", platform);
-	add_boxes(exe_dir / ".." / "lib64" / "tau" / "sdk", platform);
-	// The multiarch lib dir carries a name this code cannot spell, so scan
-	// <exe_dir>/../lib/*/tau/sdk for the box or for the platform's box.
-	{
-		std::error_code ec;
-		fs::path lib_dir = exe_dir / ".." / "lib";
-		for (fs::directory_iterator it(lib_dir, ec), end; !ec && it != end;
-			it.increment(ec))
-		{
-			std::error_code dir_ec;
-			if (!it->is_directory(dir_ec) || dir_ec) continue;
-			fs::path sdk_base = it->path() / "tau" / "sdk";
-			if (!platform.empty()) {
-				candidates.push_back(sdk_base / platform / "lib"
-					/ "cmake" / "Tau");
-				continue;
-			}
-			std::error_code sdk_ec;
-			for (fs::directory_iterator pit(sdk_base, sdk_ec), pend;
-				!sdk_ec && pit != pend; pit.increment(sdk_ec))
-			{
-				std::error_code box_ec;
-				if (!pit->is_directory(box_ec) || box_ec) continue;
-				candidates.push_back(pit->path() / "lib" / "cmake"
-					/ "Tau");
-			}
-		}
-	}
-	// A build tree's own SDK, and the flat Windows zip's cmake dir.
-	candidates.push_back(exe_dir / "sdk");
-	candidates.push_back(exe_dir / "cmake" / "Tau");
-	for (const auto& candidate : candidates) {
-		if (!compile_detail::has_sdk_config(candidate)) continue;
-		// A fallback box (a build tree's own SDK, a flat zip's cmake dir) is
-		// this platform's box only when its own marker agrees; a box for
-		// another platform must not satisfy the request.
-		if (!platform.empty()
-			&& compile_detail::box_platform(candidate) != platform)
-			continue;
-		return r.with_value(candidate.lexically_normal().string());
-	}
+	auto found = compile_detail::find_sdk_box(exe_dir, platform);
+	if (!found.empty()) return r.with_value(std::move(found));
 	return r.with_error(code::not_found,
 		"no SDK for " + (platform.empty() ? std::string("this platform")
 			: platform) + "; install tau-sdk"
@@ -889,6 +1200,8 @@ result<codegen_result> gen_spec(
 	TAU_TRY(tref spec_tree, tau_api::get_spec_as_written(spec_src));
 	if (!spec_tree) return r.with_error(code::parse_error,
 		verb + ": failed to parse spec");
+	// a main part of type tau is a formula, no specification to compile
+	TAU_TRY_VOID(tau_term_as_specification<Node>(spec_tree));
 	// the warnings `run` gives about the spec as written (get_interpreter)
 	warn_dead_time_constraints<Node>(spec_tree, r);
 	warn_next_operator_names<Node>(spec_tree, r);
@@ -900,11 +1213,17 @@ result<codegen_result> gen_spec(
 			spec_free_variables_message(names));
 	TAU_TRY([[maybe_unused]] bool accepted,
 		tau_api::run_accepts(spec_tree, false));
+	// as written, for the outputs `run` prints
+	const tref written = spec_tree;
 	// Each clause keeps the warm-up it is written with.
 	TAU_TRY(spec_tree, tau_api::pin_main(spec_tree));
 	spec_tree = tree<Node>::reget(spec_tree);
 	TAU_TRY(auto nso_rr, get_nso_rr<Node>(spec_tree));
 	TAU_TRY(tref applied, nso_rr_apply<Node>(nso_rr));
+	// The program has the definitions of the spec only: a call that none
+	// of them applies to has none, and is refused as `run` refuses it.
+	TAU_TRY(applied, refuse_unresolved_calls<Node>(applied,
+		nso_rr.rec_relations));
 	TAU_TRY(tref fm, normalizer<Node>(applied));
 	// fm is checked before make_interpreter runs, so it is never a bare-reparsed atom.
 	TAU_TRY(bool has_free, has_free_vars<Node>(fm));
@@ -919,9 +1238,13 @@ result<codegen_result> gen_spec(
 	// the abstraction when it starts, and a revision when the update
 	// stream asks for one), and the program executes the embedded spec the
 	// same way. With machine, a spec that has a bit machine plays it
-	// instead.
+	// instead. When `run` builds no program, the program plays the machine
+	// of the strategy of the game that decides the spec (verdict_machine).
 	std::optional<ltl_aba_solution<Node>> sol;
 	bool solves_each_step = false;
+	// `run` builds no program, and sol is the machine of the strategy of
+	// the game that decides the spec (verdict_machine)
+	bool run_builds_none = false;
 	// the output streams `run` prints, with their types
 	std::vector<std::pair<std::string, size_t>> run_outputs;
 	if (machine) {
@@ -952,35 +1275,95 @@ result<codegen_result> gen_spec(
 			const bool revises = std::ranges::any_of(run_outputs,
 				[](const auto& o) { return o.first == "u"
 					&& o.second == get_ba_type_id<Node>(tau_type<Node>()); });
-			size_t edges = 0;
-			if (run.cached_solution)
-				for (const auto& es : run.cached_solution->aut.edges)
-					edges += es.size();
+			// the edges of the table, one per cube of a guard
+			const size_t edges = run.cached_solution
+				? codegen_detail::table_edge_count(
+					run.cached_solution->aut) : 0;
 			const size_t max_edges = compile_max_table_edges;
 			if (run.plays_data_game() && run.cached_solution && !revises
 				&& max_edges > 0 && edges <= max_edges)
 					sol = run.cached_solution;
-			else solves_each_step = true;
-		}
-		r.merge(std::move(run_r));
-		if (!sol && !solves_each_step) {
-			// `run` executes nothing, which is not a verdict: the spec may be
-			// realizable or undecided. The message follows what `realizable`
-			// decides, and an undecided check's report names its budget or
-			// reason.
-			auto real = is_ctl_star_realizable<Node>(fm, 0, false);
-			if (!real.has_value()) {
-				r.merge(std::move(real));
-				return close_without_verdict(r,
-					verb + ": the realizability of the spec is "
-					"UNKNOWN, so no program was built", verb + ": ");
+			else {
+				solves_each_step = true;
+				// `run` plays a machine the program does not carry: the
+				// program solves as `run` does, and the user is told why.
+				if (run.plays_data_game() && run.cached_solution) {
+					const char* why = revises
+						? "the spec revises itself through `u`"
+						: max_edges == 0
+						? "compile-max-table-edges is 0"
+						: "the machine has more edges than "
+							"compile-max-table-edges";
+					r.warning(verb + ": " + why + ", so the program "
+						"follows `run`",
+						{{label::value, std::to_string(edges)}});
+				}
 			}
-			if (!real.value()) return r.with_error(code::unsat,
-				verb + ": spec is UNREALIZABLE");
-			r.merge(std::move(real));
-			return r.with_error(code::unsupported_operation,
-				verb + ": the spec is realizable, but `run` executes no "
-				"strategy for it, so no program was built");
+			r.merge(std::move(run_r));
+		} else {
+			// `run` builds no program for the spec. The program then plays
+			// the machine of the strategy of the game that decides it, and
+			// `run`'s refusal is a losing candidate. With no such machine
+			// the answer follows what `realizable` decides.
+			report run_failed = std::move(run_r).report();
+			// the spec the game decides, whose outputs the program prints
+			tref played_spec = fm;
+			auto played = compile_detail::verdict_machine<Node>(fm,
+				&played_spec);
+			if (played.has_value()) {
+				append_rejected_candidate(r, "`run` builds no program for "
+					"the spec", tree<Node>::get(fm).to_str(),
+					std::move(run_failed));
+				sol = std::move(*r.merge_take(std::move(played)));
+				run_builds_none = true;
+				run_outputs = compile_detail::spec_outputs<Node>(
+					played_spec);
+				// No program solves each step here, so the table is the
+				// program at any size; 0 is the user's choice of none.
+				if (compile_max_table_edges == 0)
+					return r.with_error(code::unsupported_operation, verb
+						+ ": `run` builds no program for the spec, and "
+						"compile-max-table-edges 0 allows no table of the "
+						"strategy of the game that decides it, so no "
+						"program was built");
+				// the edges of the table, one per cube of a guard
+				const size_t edges =
+					codegen_detail::table_edge_count(sol->aut);
+				r.warning(verb + ": `run` builds no program for the spec, "
+					"so the program plays the machine of the strategy of "
+					"the game that decides it",
+					{{label::value, std::to_string(edges) + " edges"}});
+			} else {
+				r.append(std::move(run_failed));
+				append_rejected_candidate(r, "the game that decides the "
+					"spec gives no machine for a program to play",
+					tree<Node>::get(fm).to_str(),
+					std::move(played).report());
+				// the verdict `realizable` gives, without its decision
+				// output
+				auto real = [&] {
+					struct quiet_decision {
+						bool saved = std::exchange(
+							ltl_decision_output_on, false);
+						~quiet_decision() {
+							ltl_decision_output_on = saved;
+						}
+					} quiet;
+					return api<Node>::decide_realizable(fm);
+				}();
+				if (!real.has_value()) {
+					r.merge(std::move(real));
+					return close_without_verdict(r, verb + ": ");
+				}
+				const bool realizable = real.value();
+				r.merge(std::move(real));
+				if (!realizable) return r.with_error(code::unsat,
+					verb + ": spec is UNREALIZABLE");
+				return r.with_error(code::unsupported_operation,
+					verb + ": the spec is realizable, but neither `run` nor "
+					"the game that decides it gives a strategy a program "
+					"can play (see above), so no program was built");
+			}
 		}
 	}
 
@@ -996,7 +1379,13 @@ result<codegen_result> gen_spec(
 			/*revisable=*/false,
 			definitions<Node>::instance().get_io_context());
 		if (table.has_value()) d = r.merge_take(std::move(table)).value();
-		else if (report_has_code(table.report(),
+		else if (run_builds_none) {
+			r.merge(std::move(table));
+			return r.with_error(code::unsupported_operation, verb + ": "
+				"`run` builds no program for the spec, and the machine of "
+				"the strategy of the game that decides it has no table a "
+				"program can carry (see above), so no program was built");
+		} else if (report_has_code(table.report(),
 			code::unsupported_operation))
 		{
 			// The table cannot be written (an atom holds a constant its
@@ -1019,7 +1408,9 @@ result<codegen_result> gen_spec(
 	d.spec_src = spec_src;
 	d.options = compile_detail::generated_under_options();
 	d.charvar = pretty_printer_charvar;
-	// A stream the strategy reads no atom of still prints, as in `run`.
+	// A stream the strategy reads no atom of still prints, as in `run`, and
+	// so does one the spec names that its normalization dropped.
+	if (sol) compile_detail::add_written_outputs<Node>(run_outputs, written);
 	if (sol) for (const auto& [name, type] : run_outputs) {
 		if (std::ranges::any_of(d.output_streams,
 			[&](const auto& s) { return s.name == name; })) continue;
@@ -1051,6 +1442,12 @@ result<codegen_result> gen_spec(
 		verb + ": cannot create output dir " + bdir.string()
 		+ ": " + ec.message());
 
+	// The marker first: a write that fails below leaves a directory `tau gen`
+	// made, and the marker lets a later `tau gen -o` into it.
+	TAU_TRY(bool marker_written, compile_detail::write_artifact_text(
+		bdir / compile_detail::artifact_marker_file, "tau artifact\n", verb));
+	(void)marker_written;
+
 	// 4. Emit the artifact's main.cpp: the table main playing the
 	// strategy, or the solving main.
 	{
@@ -1075,11 +1472,6 @@ result<codegen_result> gen_spec(
 	TAU_TRY(bool presets_written, compile_detail::write_artifact_presets(
 		bdir.string(), verb));
 	(void)presets_written;
-
-	// Last, the marker that lets a later `tau gen -o` into this directory.
-	TAU_TRY(bool marker_written, compile_detail::write_artifact_text(
-		bdir / compile_detail::artifact_marker_file, "tau artifact\n", verb));
-	(void)marker_written;
 
 	codegen_result res;
 	res.exe_path = bdir.string();

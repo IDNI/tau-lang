@@ -54,11 +54,41 @@ add_raw_repl_test(tlsf_import-signal_name_read_whole
 	"d=$(mktemp -d) && printf 'INFO { SEMANTICS: Mealy TARGET: Mealy }\\nMAIN { INPUTS { reqWrite; } OUTPUTS { grantRead; } GUARANTEE { G (reqWrite -> grantRead); } }\\n' > \"$d/s.tlsf\" && ${TAU_RUN} import-tlsf \"$d/s.tlsf\"; r=$?; rm -rf \"$d\"; exit $r"
 	"\\(always \\(\\(reqWrite\\[t\\]:bv\\[1\\] = 1\\) -> \\(grantRead\\[t\\]:bv\\[1\\] = 1\\)\\)\\)"
 	REQUIRES hostfs)
+# An operator letter that touches a name on one side is refused with its
+# line and column: TLSF reads letters and digits side by side as one name,
+# so `aU b` and `a Ub` are no until of a and b. No file is written
+function(add_tlsf_glued_test name fixture message)
+	add_raw_repl_test(tlsf_import-${name}
+		"d=$(mktemp -d) && ${TAU_RUN} import-tlsf \"${CMAKE_SOURCE_DIR}/tests/syntcomp/${fixture}\" -o \"$d/s.tau\" 2>&1; r=$?; if [ -e \"$d/s.tau\" ]; then echo written; fi; rm -rf \"$d\"; echo exit=$r"
+		"${message}[^\n]*\nexit=1\n$"
+		FAIL_REGEX "written|bv\\[1\\]|terminate called|Assertion|Aborted|Segmentation fault"
+		REQUIRES hostfs)
+endfunction()
+add_tlsf_glued_test(operator_touches_name_left names_glued_left.tlsf
+	"line 12, column 19: the operator U touches a name, and TLSF reads letters and digits side by side as one name")
+add_tlsf_glued_test(operator_touches_name_right names_glued_right.tlsf
+	"line 12, column 20: the operator U touches a name, and TLSF reads letters and digits side by side as one name")
+# Directly in a block, `aU b;` and `a Ub;` also read as two formulas without
+# their ';': the glued operator is still the error named.
+add_tlsf_glued_test(operator_touches_name_in_block_left names_glued_block_left.tlsf
+	"line 12, column 16: the operator U touches a name, and TLSF reads letters and digits side by side as one name")
+add_tlsf_glued_test(operator_touches_name_in_block_right names_glued_block_right.tlsf
+	"line 12, column 17: the operator U touches a name, and TLSF reads letters and digits side by side as one name")
+# A parenthesis or a comment beside the letter keeps the operator
+add_raw_repl_test(tlsf_import-operator_beside_parenthesis_or_comment
+	"d=$(mktemp -d) && printf 'INFO { SEMANTICS: Mealy TARGET: Mealy }\\nMAIN { INPUTS { r; } OUTPUTS { g; } GUARANTEE { G ((r)U(g)); r U/* c */g; } }\\n' > \"$d/s.tlsf\" && ${TAU_RUN} import-tlsf \"$d/s.tlsf\"; r=$?; rm -rf \"$d\"; exit $r"
+	"\\(always \\(\\(r\\[t\\]:bv\\[1\\] = 1\\) U \\(g\\[t\\]:bv\\[1\\] = 1\\)\\)\\) && \\(\\(r\\[t\\]:bv\\[1\\] = 1\\) U \\(g\\[t\\]:bv\\[1\\] = 1\\)\\)"
+	FAIL_REGEX "touches a name" REQUIRES hostfs)
 # Tau reads `Go[t]` as `G o[t]`: a signal named so is refused, naming it,
 # though a signal o is declared too
 add_raw_repl_test(tlsf_import-signal_read_as_operator_refused
 	"d=$(mktemp -d) && printf 'INFO { SEMANTICS: Mealy TARGET: Mealy }\\nMAIN { INPUTS { o; Go; } OUTPUTS { g; } GUARANTEE { G (Go -> g); } }\\n' > \"$d/s.tlsf\" && ${TAU_RUN} import-tlsf \"$d/s.tlsf\"; r=$?; rm -rf \"$d\"; exit $r"
 	"a TLSF signal starts with a letter that Tau reads as an operator[^\n]*\\(name=Go\\)" NO_FAIL_REGEX REQUIRES hostfs)
+# Tau reads `oncereq[t]` as `once req[t]`: a signal starting with the word
+# always, sometimes, once or historically is refused, naming it
+add_raw_repl_test(tlsf_import-signal_word_prefix_refused
+	"d=$(mktemp -d) && printf 'INFO { SEMANTICS: Mealy TARGET: Mealy }\\nMAIN { INPUTS { oncereq; } OUTPUTS { g; } GUARANTEE { G (oncereq -> g); } }\\n' > \"$d/s.tlsf\" && ${TAU_RUN} import-tlsf \"$d/s.tlsf\"; r=$?; rm -rf \"$d\"; exit $r"
+	"a TLSF signal starts with a word that Tau reads as an operator[^\n]*\\(name=oncereq\\)" NO_FAIL_REGEX REQUIRES hostfs)
 # A signal named like a stream Tau keeps for its own (w_<n>, the CTL*
 # witnesses, here) is refused, naming it, as a stream definition of the
 # REPL refuses it
@@ -66,6 +96,15 @@ add_raw_repl_test(tlsf_import-reserved_stream_name_refused
 	"d=$(mktemp -d) && printf 'INFO { SEMANTICS: Mealy TARGET: Mealy }\\nMAIN { INPUTS { r; } OUTPUTS { w_a; } GUARANTEE { G (r -> w_a); } }\\n' > \"$d/s.tlsf\" && ${TAU_RUN} import-tlsf \"$d/s.tlsf\"; r=$?; rm -rf \"$d\"; exit $r"
 	"a TLSF signal bears a name Tau keeps for its own streams[^\n]*\\(name=w_a\\)"
 	FAIL_REGEX "w_a : bv" REQUIRES hostfs)
+add_raw_repl_test(tlsf_import-output_is_input_refused
+	"d=$(mktemp -d) && cp \"${CMAKE_SOURCE_DIR}/tests/syntcomp/delay.tlsf\" \"$d/s.tlsf\" && ${TAU_RUN} import-tlsf \"$d/s.tlsf\" -o \"$d/./s.tlsf\" 2>&1; echo \"exit=$?\"; cmp \"$d/s.tlsf\" \"${CMAKE_SOURCE_DIR}/tests/syntcomp/delay.tlsf\" && echo unchanged; rm -rf \"$d\""
+	"the output path is the input path.*exit=1\nunchanged" NO_FAIL_REGEX REQUIRES hostfs)
+if(NOT EMSCRIPTEN AND NOT WIN32)
+	add_raw_repl_test(tlsf_import-stdin_is_output_refused
+		"d=$(mktemp -d) && cp \"${CMAKE_SOURCE_DIR}/tests/syntcomp/delay.tlsf\" \"$d/s.tlsf\" && ${TAU_RUN} import-tlsf - -o \"$d/s.tlsf\" < \"$d/s.tlsf\" 2>&1; echo \"exit=$?\"; cmp \"$d/s.tlsf\" \"${CMAKE_SOURCE_DIR}/tests/syntcomp/delay.tlsf\" && echo unchanged; rm -rf \"$d\""
+		"the output path is the input path.*exit=1\nunchanged" NO_FAIL_REGEX REQUIRES hostfs)
+endif()
+
 # TLSF declares disjoint inputs and outputs: a signal in both is refused,
 # naming it
 add_raw_repl_test(tlsf_import-input_and_output_refused
@@ -86,9 +125,26 @@ add_raw_repl_test(tlsf_import-unwritable_output
 	"${TAU_RUN} import-tlsf ${CMAKE_SOURCE_DIR}/tests/syntcomp/delay.tlsf -o /nonexistent-tau-dir/s.tau"
 	"Cannot write file: [^\n]*/nonexistent-tau-dir/s.tau" NO_FAIL_REGEX REQUIRES hostfs)
 
+# The converted spec goes to standard output: a refused write (a full disk
+# here) is reported and ends the run with status 1, not 0
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND NOT EMSCRIPTEN)
+	add_raw_repl_test(tlsf_import-stdout_write_failure
+		"[ -w /dev/full ] || exit 77; ${TAU_RUN} import-tlsf ${CMAKE_SOURCE_DIR}/tests/syntcomp/delay.tlsf > /dev/full 2>/dev/null; echo exit=$?; ${TAU_RUN} import-tlsf ${CMAKE_SOURCE_DIR}/tests/syntcomp/delay.tlsf 2>&1 > /dev/full | grep -c 'Cannot write to standard output'"
+		"exit=1\n1" NO_FAIL_REGEX REQUIRES hostfs)
+	if(TEST test_repl-tlsf_import-stdout_write_failure)
+		set_tests_properties(test_repl-tlsf_import-stdout_write_failure PROPERTIES SKIP_RETURN_CODE 77)
+	endif()
+endif()
+
 # `||`, `true` and `false` become Tau's ||, T and F; g = 1 meets the
 # guarantee whatever r is
 add_raw_repl_test(tlsf_import-or_true_false
 	"d=$(mktemp -d) && printf 'INFO { SEMANTICS: Mealy TARGET: Mealy }\\nMAIN { INPUTS { r; } OUTPUTS { g; } GUARANTEE { G (r || g); true; !false; } }\\n' > \"$d/s.tlsf\" && ${TAU_RUN} import-tlsf \"$d/s.tlsf\" -o \"$d/s.tau\" && cat \"$d/s.tau\" && ${TAU_RUN} gen --aiger \"$d/s.tau\" && cat \"$d/s.aag\"; r=$?; rm -rf \"$d\"; exit $r"
 	"\\(always \\(\\(r\\[t\\]:bv\\[1\\] = 1\\) \\|\\| \\(g\\[t\\]:bv\\[1\\] = 1\\)\\)\\) && T && \\(! F\\)\n.*\naag 1 1 0 1 0\n2\n1\n"
 	REQUIRES hostfs bv ltlsynt)
+
+# an output path that is empty is refused: nothing goes to the default
+# destination under the name of a path the caller meant to give
+add_raw_repl_test(tlsf_import-empty_output_path_refused
+	"${TAU_RUN} import-tlsf ${CMAKE_SOURCE_DIR}/tests/syntcomp/delay.tlsf --output= 2>&1; echo \"exit=$?\""
+	"exit=1" FAIL_REGEX ":= (in|out) console" REQUIRES hostfs)

@@ -6,6 +6,7 @@
 #	include "solver.h"
 #endif
 #include "test_integration-solver_helper.h"
+#include "atomless_decode.h"
 #include "boolean_algebras/ba_descriptor_named.h"
 #include "boolean_algebras/ba_literal_parse.h"
 
@@ -402,7 +403,10 @@ TEST_SUITE("solve_minterm_system over sbf") {
 		CHECK( solves({ "{a}:sbf x != 0.", "{a}:sbf' x' != 0." }) );
 	}
 
-	TEST_CASE("equal coefficients 1 without a splitter of one give no solution") {
+	// x = {a} solves the system, so the search that cannot split 1 says
+	// so instead of answering that there is no solution.
+	TEST_CASE("equal coefficients 1 without a splitter of one are undecided, "
+		"never no solution") {
 		auto system = minterms_of({ "x : sbf != 0.", "(x : sbf)' != 0." });
 		solver_options options = {
 			.splitter_one = nullptr,
@@ -410,8 +414,9 @@ TEST_SUITE("solve_minterm_system over sbf") {
 			.type_id = sbf_type_id<node_t>()
 		};
 		auto solution_r = solve_minterm_system<node_t>(system, options);
-		REQUIRE( solution_r.has_value() );
-		CHECK( !solution_r.value().has_value() );
+		CHECK_FALSE( solution_r.has_value() );
+		CHECK( report_has_code(solution_r.report(),
+			code::unsupported_operation) );
 	}
 
 	// Without a splitter of 1, as over a two-element algebra: minterms
@@ -464,6 +469,93 @@ TEST_SUITE("solve_inequality_system over a two-element algebra") {
 		CHECK( !test_solve_inequality_system({
 			"x : bv[1] & (y : bv[1])' != 0.",
 			"y : bv[1] & (x : bv[1])' != 0." }, nullptr) );
+	}
+}
+
+// Exercise the Boolean minterm solver directly. The ordinary bit-vector
+// solver has a different entry point. Here the three bits stand for atoms.
+TEST_CASE("three conflicting rows can use the parts named by other rows") {
+	// x = 5, y = 1, z = 1, w = 2. A single cut of one cannot witness
+	// x y, x' and x y' on different bits. The last two rows name two
+	// atoms, and the complement of their union is the third.
+	auto rows = build_inequality_system({
+		"x:bv[3] & y:bv[3] != 0.", "(x:bv[3])' != 0.",
+		"x:bv[3] & (y:bv[3])' != 0.", "{1}:bv[3] & z:bv[3] != 0.",
+		"{2}:bv[3] & w:bv[3] != 0." });
+	REQUIRE(rows.has_value());
+	REQUIRE(rows->size() == 5);
+	solver_options options{ .type_id = bv_type_id<node_t>(3) };
+	auto s = solve_inequality_system<node_t>(*rows, options);
+	REQUIRE(s.has_value());
+	REQUIRE(s.value().has_value());
+	tref all = tau::build_wff_and(trefs(rows->begin(), rows->end()));
+	REQUIRE(get_free_vars<node_t>(rewriter::replace<node_t>(all, *s.value())).empty());
+	CHECK(check_solution<node_t>(all, *s.value()));
+}
+
+// The three parts are the atoms of bv[3], but bv declares no splitter (its
+// own solver decides its systems), so the search cannot know it: the failed
+// search is no proof, and it says so instead of answering "no solution".
+TEST_CASE("four incompatible rows on parts not known to be atoms are undecided") {
+	auto rows = build_inequality_system({
+		"x:bv[3] & y:bv[3] != 0.", "(x:bv[3])' & y:bv[3] != 0.",
+		"x:bv[3] & (y:bv[3])' != 0.", "(x:bv[3])' & (y:bv[3])' != 0.",
+		"{1}:bv[3] & z:bv[3] != 0.", "{2}:bv[3] & w:bv[3] != 0." });
+	REQUIRE(rows.has_value());
+	REQUIRE(rows->size() == 6);
+	solver_options options{ .type_id = bv_type_id<node_t>(3) };
+	auto s = solve_minterms_on_parts<node_t>(*rows, options);
+	CHECK_FALSE(s.has_value());
+	CHECK(report_has_code(s.report(), code::unsupported_operation));
+}
+
+TEST_CASE("a proper splitter can refine a coefficient into three witnesses") {
+	auto rows = build_inequality_system({
+		"{a}:sbf & x & y != 0.", "{a}:sbf & x' != 0.", "{a}:sbf & x & y' != 0." });
+	REQUIRE(rows.has_value());
+	REQUIRE(rows->size() == 3);
+	solver_options options{ .type_id = sbf_type_id<node_t>() };
+	auto s = solve_minterms_on_parts<node_t>(*rows, options);
+	REQUIRE(s.has_value());
+	REQUIRE(s.value().has_value());
+	tref all = tau::build_wff_and(trefs(rows->begin(), rows->end()));
+	REQUIRE(get_free_vars<node_t>(rewriter::replace<node_t>(all, *s.value())).empty());
+	CHECK(check_solution<node_t>(all, *s.value()));
+}
+
+TEST_CASE("independent coefficients need only quadratically many parts") {
+	// All 256 membership patterns exist. Every coefficient must meet
+	// at least eight parts, but we need not construct every pattern.
+	auto rows = build_inequality_system({
+		"{a}:sbf x != 0.", "{b}:sbf x != 0.", "{c}:sbf x != 0.", "{d}:sbf x != 0.",
+		"{e}:sbf x != 0.", "{f}:sbf x != 0.", "{g}:sbf x != 0.", "{h}:sbf x != 0." });
+	REQUIRE(rows.has_value());
+	REQUIRE(rows->size() == 8);
+	solver_options options{ .type_id = sbf_type_id<node_t>() };
+	trefs constants;
+	for (tref m : *rows) constants.push_back(get_constant<node_t>(m, options.type_id));
+	auto result = minterm_parts<node_t>(constants, options);
+	REQUIRE(result.has_value());
+	const auto& parts = result.value();
+	CHECK(parts.size() <= 1 + constants.size() * constants.size());
+	tref covered = tau::_0(options.type_id);
+	for (tref p : parts) {
+		auto overlap = minterm_is_zero<node_t>(tau::get(p) & tau::get(covered));
+		REQUIRE(overlap.has_value());
+		CHECK(overlap.value());
+		covered = (tau::get(covered) | tau::get(p)).get();
+	}
+	auto missing = minterm_is_zero<node_t>(~tau::get(covered));
+	REQUIRE(missing.has_value());
+	CHECK(missing.value());
+	for (tref c : constants) {
+		size_t hits = 0;
+		for (tref p : parts) {
+			auto empty = minterm_is_zero<node_t>(tau::get(p) & tau::get(c));
+			REQUIRE(empty.has_value());
+			if (!empty.value()) ++hits;
+		}
+		CHECK(hits >= constants.size());
 	}
 }
 
@@ -550,6 +642,14 @@ TEST_SUITE("find_solution and solve_system edges") {
 	}
 }
 
+TEST_CASE("a minterm split without a constant reports an undecided coefficient") {
+	const auto ty = sbf_type_id<node_t>();
+	tref term = tau::build_bf_variable("x", ty);
+	auto s = minterm_coefficient_value<node_t>(term);
+	CHECK(s.has_error());
+	CHECK_FALSE(s.has_value());
+}
+
 TEST_CASE("the atomless splitter ladder declines a nonconstant coefficient") {
 	const auto ty = sbf_type_id<node_t>();
 	tref term = tau::build_bf_variable("x", ty);
@@ -603,25 +703,9 @@ TEST_SUITE("atomless_choose_value_ledger declines") {
 		CHECK( !x.value().has_value() );
 	}
 
-	TEST_CASE("a region past the constant size budget") {
-		fresh_element_ledger ledger;
-		const size_t sbf = sbf_type_id<node_t>();
-		tref a = constant_a();
-		tref na = reduced((~tau::get(a)).get());
-		std::vector<std::pair<tref, tref>> cofactors{ { a, na } };
-		const size_t saved = max_constant_size;
-		max_constant_size = 1;
-		auto x = atomless_choose_value_ledger<node_t>(cofactors, sbf,
-			ledger_options(ledger));
-		max_constant_size = saved;
-		REQUIRE( x.has_value() );
-		CHECK( !x.value().has_value() );
-	}
-
-	// Not a decline: max_constant_size is 0 by default, which bounds
-	// nothing, so the same region gives a value, and the value is not {a}.
-	TEST_CASE("at the default max_constant_size the region gives a value") {
-		REQUIRE( max_constant_size == 0 );
+	// Not a decline: no size bounds the region, so it gives a value, and
+	// the value is not {a}.
+	TEST_CASE("the region gives a value") {
 		fresh_element_ledger ledger;
 		const size_t sbf = sbf_type_id<node_t>();
 		tref a = constant_a();
@@ -661,16 +745,25 @@ namespace idni::tau_lang {
 struct quad {
 	static constexpr const char* names[] = { "0", "a", "b", "1" };
 	unsigned v = 0;
+	// Copies made of a quad, so that a test can tell whether the constant
+	// pool copies the values it holds; moves are not counted.
+	static inline size_t copies = 0;
+	quad() = default;
+	explicit quad(unsigned value) : v(value) {}
+	quad(const quad& other) : v(other.v) { ++copies; }
+	quad(quad&&) = default;
+	quad& operator=(const quad&) = default;
+	quad& operator=(quad&&) = default;
 
 	auto operator<=>(const quad&) const = default;
 	// declaring operator==(bool) below would otherwise suppress this
 	bool operator==(const quad&) const = default;
 	bool operator==(bool b) const { return v == (b ? 3u : 0u); }
 
-	quad operator~() const { return { ~v & 3u }; }
-	quad operator&(const quad& o) const { return { v & o.v }; }
-	quad operator|(const quad& o) const { return { v | o.v }; }
-	quad operator^(const quad& o) const { return { v ^ o.v }; }
+	quad operator~() const { return quad{ ~v & 3u }; }
+	quad operator&(const quad& o) const { return quad{ v & o.v }; }
+	quad operator|(const quad& o) const { return quad{ v | o.v }; }
+	quad operator^(const quad& o) const { return quad{ v ^ o.v }; }
 	quad operator+(const quad& o) const { return *this ^ o; }
 };
 
@@ -695,6 +788,8 @@ struct ba_descriptor<quad, node<PackBAs...>>
 		quad, node<PackBAs...>>
 {
 	using node_t = node<PackBAs...>;
+	using named = ba_descriptor_named<ba_descriptor, quad, node_t>;
+	using named::bf_constant;
 
 	static constexpr const char* type_name = "quad";
 	static constexpr int default_type_priority = 50;
@@ -712,6 +807,12 @@ struct ba_descriptor<quad, node<PackBAs...>>
 	static std::string literal_one(tref) { return "1"; }
 	static std::string literal_zero(tref) { return "0"; }
 	static result<quad> normalize(const quad& x) { return result<quad>{ x }; }
+	// Neither atomless nor two-element, so it must split: 1 into a and b,
+	// and every atom (or 0) into itself.
+	static result<quad> splitter(const quad& x, splitter_type) {
+		return result<quad>{ x.v == 3u ? quad{ 1 } : x };
+	}
+	static tref splitter_one(tref) { return bf_constant(quad{ 1 }); }
 	static tref simplify_symbol(tref sym) { return sym; }
 	static result<tref> simplify_term(tref term) {
 		return result<tref>{ term };
@@ -754,6 +855,21 @@ struct ba_wff_hooks<quad, node<PackBAs...>> {
 		return tau::get(lt ? tau::_T() : tau::_F(), r);
 	}
 };
+
+// The union-find type simplify_using_equality once kept a stack of, over
+// this pack. The pack lives in this suite alone, so its copy constructor can
+// be specialised here to count the terms each copy carries; no other suite
+// sees the counter.
+static size_t copied_equality_terms = 0;
+using quad_equality_sets =
+	union_find_with_sets<bool(tref, tref), node<quad, sbf_ba>>;
+template <>
+inline quad_equality_sets::union_find_with_sets(
+	const quad_equality_sets& other)
+	: parent(other.parent), next(other.next), _comp(other._comp)
+{
+	copied_equality_terms += parent.size();
+}
 
 static_assert(assert_pack_descriptors_complete<node<quad, sbf_ba>>(),
 	"the descriptor of the test algebra quad is incomplete");
@@ -812,15 +928,178 @@ bool quad_holds(tref atom, const solution<qnode>& s) {
 
 } // namespace
 
+TEST_SUITE("simplify_using_equality over a finite algebra") {
+
+	// Each disjunct sees the equalities of its enclosing conjunction and
+	// adds its own. Opening a disjunct once copied the whole union-find,
+	// so a formula with k disjuncts under u known terms cost k * u; a
+	// disjunct now costs only what it adds, and nothing is copied.
+	TEST_CASE("disjuncts inherit equality classes without copying them") {
+		const size_t type = quad_type_id();
+		const tref x = qtau::build_bf_variable("x", type);
+		const tref y = qtau::build_bf_variable("y", type);
+		const tref z = qtau::build_bf_variable("z", type);
+		// x = 0 && (y = 0 && (z = y || z = 0) || y != 0 && z != 0)
+		const tref f = qtau::build_wff_and(qtau::build_bf_eq_0(x),
+			qtau::build_wff_or(
+				qtau::build_wff_and(qtau::build_bf_eq_0(y),
+					qtau::build_wff_or(qtau::build_bf_eq(z, y),
+						qtau::build_bf_eq_0(z))),
+				qtau::build_wff_and(qtau::build_bf_neq_0(y),
+					qtau::build_bf_neq_0(z))));
+		copied_equality_terms = 0;
+		auto r = simplify_using_equality<qnode>(f);
+		REQUIRE(r.has_value());
+		CHECK(copied_equality_terms == 0);
+	}
+}
+
 TEST_SUITE("the minterm loop over a finite algebra") {
+
+	TEST_CASE("a minterm keeps a ground complement and drops only its literals") {
+		tref neg, term, row;
+		const size_t type = quad_type_id();
+		const tref x = qtau::build_bf_variable("x", type);
+		const tref y = qtau::build_bf_variable("y", type);
+		const tref a = quad_bf(1);
+		{
+			// Preserve the syntax of a complement as a Tau constant does.
+			use_hooks_guard<qnode> off(false);
+			neg = qtau::build_bf_neg(a);
+			term = qtau::build_bf_and(neg,
+				qtau::build_bf_and(x, qtau::build_bf_neg(y)));
+			row = qtau::build_bf_neq_0(term);
+		}
+		REQUIRE(qtau::get(neg).child_is(qtau::bf_neg));
+		for (tref m : { term, row }) {
+			const tref c = get_constant<qnode>(m, type);
+			// The complement of {a} is {b}, whether folded or not.
+			CHECK((qtau::subtree_equals(c, neg)
+				|| qtau::subtree_equals(c, quad_bf(2))));
+			CHECK_EQ(get_exponent<qnode>(m).size(), 2u);
+		}
+	}
+
+	TEST_CASE("a retained complement and its folded value denote the same atom") {
+		const auto type = quad_type_id();
+		const tref x = qtau::build_bf_variable("x", type);
+		const tref a = quad_bf(1);
+		tref old_row;
+		{
+			use_hooks_guard<qnode> off(false);
+			old_row = qtau::build_bf_neq_0(qtau::build_bf_and(
+				qtau::build_bf_neg(a), x));
+		}
+		// Both coefficients are b. Its only point cannot witness x
+		// and its complement together, regardless of the spelling of b.
+		const auto next = quad_atom("{b}:quad (x:quad)' != 0.");
+		minterm_system<qnode> old;
+		old.insert(old_row);
+		auto answer = add_minterm_to_disjoint<qnode>(old, next, quad_options(a));
+		REQUIRE(answer.has_value());
+		CHECK_FALSE(answer.value().has_value());
+	}
+
+	// With either splitter of one the chosen atom itself is a witness.
+	// Vary the name to exercise orders of the same three requirements.
+	TEST_CASE("the first split must leave a witness for a later row") {
+		for (std::string name : { "x", "y", "z", "v1" }) {
+			const std::string x = name + ":quad";
+			tref pos = quad_atom((x + " != 0.").c_str());
+			tref neg = quad_atom(("(" + x + ")' != 0.").c_str());
+			for (std::string atom : { "a", "b" }) {
+				const auto row = "{" + atom + "}:quad " + x + " != 0.";
+				tref forced = quad_atom(row.c_str());
+				auto sys = quad_system({ pos, neg, forced });
+				for (unsigned splitter : { 1u, 2u }) {
+					CAPTURE(name);
+					CAPTURE(atom);
+					CAPTURE(splitter);
+					auto s = solve_inequality_system<qnode>(
+						sys, quad_options(quad_bf(splitter)));
+					REQUIRE(s.has_value());
+					CHECK(s.value().has_value());
+					if (s.value())
+						for (tref f : sys) CHECK(quad_holds(f, *s.value()));
+				}
+			}
+		}
+	}
+
+	TEST_CASE("two independent components may need opposite orientations") {
+		auto rows = quad_system({ quad_atom("{a}:quad x:quad != 0."),
+			quad_atom("(x:quad)' != 0."), quad_atom("{b}:quad y:quad != 0."),
+			quad_atom("(y:quad)' != 0.") });
+		auto s = solve_minterms_on_two_parts<qnode>(rows, quad_options(quad_bf(1)));
+		REQUIRE(s.has_value());
+		REQUIRE(s.value().has_value());
+		for (tref f : rows) CHECK(quad_holds(f, *s.value()));
+	}
+
+	TEST_CASE("three pairwise incompatible rows cannot use just two parts") {
+		auto rows = quad_system({ quad_atom("x:quad y:quad != 0."),
+			quad_atom("(x:quad)' != 0."), quad_atom("x:quad (y:quad)' != 0.") });
+		auto s = solve_minterms_on_two_parts<qnode>(rows, quad_options(quad_bf(1)));
+		REQUIRE(s.has_value());
+		CHECK_FALSE(s.value().has_value());
+	}
 
 	TEST_CASE("quad is not atomless") {
 		CHECK_FALSE( pack_type_is_atomless<qnode>(quad_type_id()) );
 	}
 
+	// The pool hands out the values it holds by reference: interning a
+	// value it has and hashing a node that names one copy no value.
+	TEST_CASE("a pool hit and a node hash read the constant without copying it") {
+		const qnode::constant value{ quad{ 1 } };
+		const size_t type = quad_type_id();
+		const tref pooled = ba_constants<qnode>::get(value, type);
+		REQUIRE( pooled != nullptr );
+		const auto& v = qtau::get(pooled).value;
+		quad::copies = 0;
+		CHECK( ba_constants<qnode>::get(value, type) == pooled );
+		CHECK( quad::copies == 0 );
+		quad::copies = 0;
+		CHECK( v.hashit() == v.hash );
+		CHECK( quad::copies == 0 );
+		quad::copies = 0;
+		const auto shared = qtau::get(pooled).get_ba_constant_shared();
+		// compared before CHECK, which might copy what it prints
+		const bool read_back = std::get<quad>(*shared) == quad{ 1 };
+		CHECK( quad::copies == 0 );
+		CHECK( read_back );
+	}
+
+	// Control: the answers of the pool stay as they were. Another value
+	// gets another node, a hit the same one, and both read back as
+	// interned, by copy as well as shared.
+	TEST_CASE("the pool keeps one node per value and reads each back") {
+		const size_t type = quad_type_id();
+		const tref a = ba_constants<qnode>::get(qnode::constant{ quad{ 1 } },
+			type);
+		const tref b = ba_constants<qnode>::get(qnode::constant{ quad{ 2 } },
+			type);
+		REQUIRE( a != nullptr );
+		REQUIRE( b != nullptr );
+		CHECK( a != b );
+		CHECK( ba_constants<qnode>::get(qnode::constant{ quad{ 2 } }, type)
+			== b );
+		const size_t id = qtau::get(b).get_ba_constant_id();
+		auto copy = ba_constants<qnode>::get(id);
+		REQUIRE( copy.has_value() );
+		CHECK( std::get<quad>(copy.value()) == quad{ 2 } );
+		auto shared = ba_constants<qnode>::get_shared(id);
+		REQUIRE( shared.has_value() );
+		CHECK( std::get<quad>(*shared.value()) == quad{ 2 } );
+		CHECK( std::get<quad>(qtau::get(a).get_ba_constant()) == quad{ 1 } );
+		CHECK_FALSE( ba_constants<qnode>::get_shared(0).has_value() );
+	}
+
 	// x != 0 and x' != 0 ask for a value strictly inside 1: the minterms x
 	// and x' both have the coefficient 1, which only the splitter of one
-	// parts.
+	// parts. Without it the search cannot tell that 1 is no atom, so it
+	// answers an error naming the unsplit element, never "no solution":
+	// x = a is one.
 	TEST_CASE("a value strictly inside 1 needs the splitter of one") {
 		auto sys = quad_system({ quad_atom("x:quad != 0."),
 			quad_atom("(x:quad)' != 0.") });
@@ -831,8 +1110,9 @@ TEST_SUITE("the minterm loop over a finite algebra") {
 		for (tref atom : sys) CHECK( quad_holds(atom, with.value().value()) );
 		auto without = solve_inequality_system<qnode>(sys,
 			quad_options(nullptr));
-		REQUIRE( without.has_value() );
-		CHECK_FALSE( without.value().has_value() );
+		CHECK_FALSE( without.has_value() );
+		CHECK( report_has_code(without.report(),
+			code::unsupported_operation) );
 	}
 
 	// x | y != 0 and x y != 0: each choice of a minterm of x | y other than
@@ -848,7 +1128,8 @@ TEST_SUITE("the minterm loop over a finite algebra") {
 	}
 
 	// {a} x != 0 and {a} x' != 0: x would hold the atom a and lack it. The
-	// coefficients are both a, which no splitter parts.
+	// coefficients are both a, which the declared splitter gives back as an
+	// atom, so the failed search refutes the system.
 	TEST_CASE("an atom asked of x and of x' has no solution") {
 		auto sys = quad_system({ quad_atom("{a}:quad x:quad != 0."),
 			quad_atom("{a}:quad (x:quad)' != 0.") });
@@ -859,6 +1140,20 @@ TEST_SUITE("the minterm loop over a finite algebra") {
 			REQUIRE( s.has_value() );
 			CHECK_FALSE( s.value().has_value() );
 		}
+	}
+
+	TEST_CASE("a ground disjunction is evaluated before the coefficient zero test") {
+		const tref a = quad_bf(1), b = quad_bf(2);
+		tref product;
+		{
+			use_hooks_guard<qnode> off(false);
+			const tref c = qtau::build_bf_or(a, qtau::build_bf_neg(b));
+			product = qtau::build_bf_and(c, b);
+		}
+		// (a | b') b = a b = 0 in the four-element algebra.
+		auto zero = minterm_is_zero<qnode>(qtau::get(product));
+		REQUIRE(zero.has_value());
+		CHECK(zero.value());
 	}
 
 	// x & {a} != {a} says that x lacks a. Read by its left side alone, as
@@ -914,9 +1209,9 @@ TEST_CASE("atomless ordering distinguishes types hidden in the ordinary spelling
 TEST_SUITE("the ordering branch over a finite algebra") {
 
 	// The rest, x != 0, x' != 0 and y' = 0, holds for y = 1 and x = a or
-	// x = b, which the minterm loop finds with the splitter of one only;
-	// both lie below y. (x < 1 itself is built as x' != 0, no ordering
-	// atom.)
+	// x = b, which the minterm loop finds with the splitter of one only
+	// (without it, the rest is undecided, never refuted); both lie below
+	// y. (x < 1 itself is built as x' != 0, no ordering atom.)
 	TEST_CASE("an ordering atom the solution of the rest meets") {
 		tref lt = quad_atom("x:quad < y:quad.");
 		REQUIRE( is_ordering_atom<qnode>(lt) );
@@ -929,13 +1224,14 @@ TEST_SUITE("the ordering branch over a finite algebra") {
 		REQUIRE( with.value().has_value() );
 		for (tref atom : eqs) CHECK( quad_holds(atom, with.value().value()) );
 		auto without = solve<qnode>(eqs, quad_options(nullptr));
-		REQUIRE( without.has_value() );
-		CHECK_FALSE( without.value().has_value() );
+		CHECK_FALSE( without.has_value() );
+		CHECK( report_has_code(without.report(),
+			code::unsupported_operation) );
 	}
 
 	// The rest, x != 0 and y' = 0, is solved first by x = y = 1, which fails
 	// x < y. Kept off 1, x takes a or b, with the splitter of one only, and
-	// both lie below y = 1.
+	// both lie below y = 1. Without it, x kept off 1 is undecided.
 	TEST_CASE("an ordering atom another solution of the rest meets") {
 		tref lt = quad_atom("x:quad < y:quad.");
 		REQUIRE( is_ordering_atom<qnode>(lt) );
@@ -947,22 +1243,128 @@ TEST_SUITE("the ordering branch over a finite algebra") {
 		REQUIRE( with.value().has_value() );
 		for (tref atom : eqs) CHECK( quad_holds(atom, with.value().value()) );
 		auto without = solve<qnode>(eqs, quad_options(nullptr));
-		REQUIRE( without.has_value() );
-		CHECK_FALSE( without.value().has_value() );
+		CHECK_FALSE( without.has_value() );
+		CHECK( report_has_code(without.report(),
+			code::unsupported_operation) );
 	}
 
 	// x != 0 and x < {a}: only 0 lies below the atom a, which x != 0
-	// excludes, so no solution of the rest meets the ordering atom and the
-	// branch declines.
-	TEST_CASE("an ordering atom no solution of the rest meets declines") {
+	// excludes. The solver does not know the order quad defines, so the
+	// solutions of the rest it tries prove nothing: the system is
+	// undecided, an error, and not "no solution".
+	TEST_CASE("an ordering atom no solution tried meets is undecided") {
 		tref lt = quad_atom("x:quad < {a}:quad.");
 		REQUIRE( is_ordering_atom<qnode>(lt) );
 		equations<qnode> eqs;
 		eqs.insert(quad_atom("x:quad != 0."));
 		eqs.insert(lt);
 		auto s = solve<qnode>(eqs, quad_options(quad_bf(1)));
+		CHECK_FALSE( s.has_value() );
+		CHECK( report_has_code(s.report(), code::solver_error) );
+		CHECK_FALSE( report_has_code(s.report(), code::unsat) );
+	}
+
+	// x != 0 and x < y: x = a and y = 1 solve it, but the rest, x != 0,
+	// leaves y free, so no solution of the rest is checked against x < y
+	// with a value of y. Answering no solution was wrong; the system is
+	// undecided.
+	TEST_CASE("an ordering atom over a variable the rest leaves free is "
+		"not refuted")
+	{
+		tref lt = quad_atom("x:quad < y:quad.");
+		REQUIRE( is_ordering_atom<qnode>(lt) );
+		equations<qnode> eqs;
+		eqs.insert(quad_atom("x:quad != 0."));
+		eqs.insert(lt);
+		auto s = solve<qnode>(eqs, quad_options(quad_bf(1)));
+		if (s.has_value()) {
+			REQUIRE( s.value().has_value() );
+			for (tref atom : eqs)
+				CHECK( quad_holds(atom, s.value().value()) );
+		} else CHECK( report_has_code(s.report(), code::solver_error) );
+	}
+
+	// Two paths: x != 0 && x < {a}, which solve over its atoms leaves
+	// undecided (above), and y != 0, which has a solution: the other path
+	// answers. A path solve leaves undecided is passed over, as one the
+	// point solver cannot decide; its error stopped the whole answer. Over
+	// quad the formula's own normalization already refutes that path, so
+	// this case guards the answer of the two paths in every order rather
+	// than reaching the undecided path.
+	TEST_CASE("a path whose ordering atoms are undecided gives way to "
+		"another path")
+	{
+		// alone, the path has no solution (only 0 lies below {a})
+		tref alone = quad_atom("x:quad != 0 && x:quad < {a}:quad.");
+		auto u = solve<qnode>(alone, quad_options(quad_bf(1)));
+		CHECK_FALSE( u.has_value() );
+		// the paths are taken in an order of their own: each name and
+		// each order of the two paths
+		for (const char* src : {
+			"(x:quad != 0 && x:quad < {a}:quad) || y:quad != 0.",
+			"y:quad != 0 || (x:quad != 0 && x:quad < {a}:quad).",
+			"(y:quad != 0 && y:quad < {a}:quad) || x:quad != 0.",
+			"x:quad != 0 || (y:quad != 0 && y:quad < {a}:quad).",
+			"(z:quad != 0 && z:quad < {a}:quad) || b:quad != 0.",
+			"(b:quad != 0 && b:quad < {a}:quad) || z:quad != 0." })
+		{
+			CAPTURE(src);
+			tref fm = quad_atom(src);
+			auto s = solve<qnode>(fm, quad_options(quad_bf(1)));
+			REQUIRE( s.has_value() );
+			CHECK( quad_holds(fm, s.value()) );
+		}
+	}
+
+	// The rest has no solution: x != 0 and x = 0. Every solution of the
+	// system solves the rest, so this is a proof of no solution.
+	TEST_CASE("an ordering atom beside a rest without solutions has none") {
+		tref lt = quad_atom("x:quad < y:quad.");
+		REQUIRE( is_ordering_atom<qnode>(lt) );
+		equations<qnode> eqs;
+		eqs.insert(quad_atom("x:quad != 0."));
+		eqs.insert(quad_atom("x:quad = 0."));
+		eqs.insert(lt);
+		auto s = solve<qnode>(eqs, quad_options(quad_bf(1)));
 		REQUIRE( s.has_value() );
 		CHECK_FALSE( s.value().has_value() );
+	}
+}
+
+// The per-coordinate atomless decode takes the zero of a coordinate no atom
+// names alone. For `o1 & o2 != 0` that zero makes the atom false, although
+// o1 = o2 = 1 satisfies it, so the decode has to find values anyway.
+TEST_SUITE("atomless_decode_coordinates") {
+	static result<std::optional<solution<node_t>>> decode_atom(
+		const char* src)
+	{
+		tref atom = get_nso_rr<node_t>(tau::get(src).value_or(nullptr))
+			.value().main->get();
+		trefs coords;
+		for (tref v : get_free_vars<node_t>(atom)) coords.push_back(v);
+		fresh_element_ledger ledger;
+		return atomless_decode_coordinates<node_t>({ atom }, coords,
+			ledger);
+	}
+
+	TEST_CASE("a conjunction needing a nonzero first coordinate") {
+		auto r = decode_atom("o1[0]:tau & o2[0]:tau != 0.");
+		REQUIRE( r.has_value() );
+		REQUIRE( r.value().has_value() );
+		CHECK( r.value()->size() == 2 );
+	}
+
+	TEST_CASE("control: a plain disequality of two coordinates") {
+		auto r = decode_atom("o1[0]:tau != o2[0]:tau.");
+		REQUIRE( r.has_value() );
+		REQUIRE( r.value().has_value() );
+		CHECK( r.value()->size() == 2 );
+	}
+
+	TEST_CASE("control: an unsatisfiable atom still gives no values") {
+		auto r = decode_atom("o1[0]:tau & o1[0]:tau' != 0.");
+		REQUIRE( r.has_value() );
+		CHECK_FALSE( r.value().has_value() );
 	}
 }
 

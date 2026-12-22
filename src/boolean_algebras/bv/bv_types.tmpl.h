@@ -65,7 +65,7 @@ result<size_t> get_bv_width(tref t) {
 	if (width < 1 || width > 0xffff) {
 		result<size_t> r;
 		return r.with_error(code::invalid_argument,
-			"get_bv_width: bitvector width is out of range",
+			"a bitvector width is a number from 1 to 65535",
 			{{label::size, static_cast<int_t>(width)}});
 	}
 	return result<size_t>{static_cast<size_t>(width)};

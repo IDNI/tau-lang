@@ -5,6 +5,7 @@
 #include "normal_forms.h"
 #include "normalizer.h"
 
+#include <bit>
 #include <random>
 
 #undef LOG_CHANNEL_NAME
@@ -330,10 +331,45 @@ TEST_SUITE("normal forms: onf") {
 		CHECK( tau::get(result).find_top(is<node_t, tau::wff_ex>) != nullptr );
 	}
 
+	// onf_subformula used to rewrite only the first equation found in a
+	// clause, and nothing at all when that equation did not mention the
+	// variable.  Every equation mentioning the variable must be rewritten.
+	TEST_CASE("equation without the variable does not block a later equation") {
+		tref x = build_variable<node_t>("x", tau_type_id<node_t>());
+		tref fm = get_nso_rr("y = 0 && x | z = 0.").value().main->get();
+		auto result_r = onf<node_t>(fm, x);
+		REQUIRE(result_r.has_value());
+		CHECK(tau::get(result_r.value()).to_str()
+			!= tau::get(fm).to_str());
+	}
+
+	// Control: the equation mentioning the variable comes first, which was
+	// already handled before.
+	TEST_CASE("equation with the variable first is rewritten") {
+		tref x = build_variable<node_t>("x", tau_type_id<node_t>());
+		tref fm = get_nso_rr("x | z = 0 && y = 0.").value().main->get();
+		auto result_r = onf<node_t>(fm, x);
+		REQUIRE(result_r.has_value());
+		CHECK(tau::get(result_r.value()).to_str()
+			!= tau::get(fm).to_str());
+	}
+
+	TEST_CASE("all equations mentioning the variable are rewritten") {
+		tref x = build_variable<node_t>("x", tau_type_id<node_t>());
+		tref fm = get_nso_rr("x | y = 0 && x | z = 0.").value().main->get();
+		auto result_r = onf<node_t>(fm, x);
+		REQUIRE(result_r.has_value());
+		std::string s = tau::get(result_r.value()).to_str();
+		for (const char* eq : { "x | y = 0.", "x | z = 0." }) {
+			std::string e = tau::get(
+				get_nso_rr(eq).value().main->get()).to_str();
+			CHECK(s.find(e) == std::string::npos);
+		}
+	}
+
 	// The bf_neq loop of onf_subformula: a `!=` atom mentioning the onf
-	// variable is rebuilt as the order-constraint pair
-	// bf_nlteq(f_0, x) || bf_nlteq(x, f_1), which the downstream
-	// normalization inside onf then reduces to the cofactor clauses
+	// variable is rebuilt as the two negated inclusions
+	// f_0 & x' != 0 || x & f_1' != 0, here the cofactor clauses
 	// xy' != 0 || x'y != 0 (conjunct order is interning-order dependent,
 	// so both orders are accepted).
 	TEST_CASE("bf_neq atoms mentioning the variable are order-normalized") {
@@ -345,6 +381,34 @@ TEST_SUITE("normal forms: onf") {
 		std::string s = tau::get(result).to_str();
 		CHECK(( s == "yx' != 0 || xy' != 0"
 			|| s == "xy' != 0 || yx' != 0" ));
+	}
+
+	// The bounds are inclusions of the Boolean algebra. bv compares
+	// numbers with `<=`, so the inclusion is written out: `x <= { 2 }`
+	// would hold for x = 1 too, which `x & { 1 } = 0` excludes.
+	TEST_CASE("an algebra with its own order gets the inclusion written out") {
+		for (const char* sample : { "x:bv[2] & {1}:bv[2] = 0.",
+			"x:bv[2] & {1}:bv[2] != 0.",
+			"x:bv[2]' & {1}:bv[2] = 0.",
+			"x:bv[2] & y = 0." })
+		{
+			tref fm = get_nso_rr(sample).value().main->get();
+			tref x = tau::get(fm).find_top([](tref n) {
+				return tau::get(n).is(tau::bf)
+					&& tau::get(n).child_is(tau::variable)
+					&& get_var_name<node_t>(tau::get(n).first()) == "x";
+			});
+			REQUIRE(x);
+			auto result_r = onf<node_t>(fm, x);
+			REQUIRE(result_r.has_value());
+			const std::string s = tau::get(result_r.value()).to_str();
+			CAPTURE(sample);
+			CAPTURE(s);
+			CHECK( s.find("<=") == std::string::npos );
+			CHECK( !tau::get(result_r.value()).find_top([](tref n) {
+				return tau::get(n).is(tau::bf_lteq)
+					|| tau::get(n).is(tau::bf_nlteq); }) );
+		}
 	}
 
 	// A bf_neq NOT mentioning the variable is skipped (the `continue`
@@ -569,13 +633,13 @@ TEST_SUITE("AreNsoEquivalentAndIsNsoImpl") {
 		// rather than the structural/ref fast paths.
 		tref n1 = get_nso_rr("x = 0.").value().main->get();
 		tref n2 = get_nso_rr("!(x != 0).").value().main->get();
-		CHECK( are_nso_equivalent<node_t>(n1, n2) );
+		CHECK( are_nso_equivalent<node_t>(n1, n2).value() );
 	}
 
 	TEST_CASE("are_nso_equivalent: false for non-equivalent formulas") {
 		tref n1 = get_nso_rr("x = 0.").value().main->get();
 		tref n2 = get_nso_rr("y = 0.").value().main->get();
-		CHECK( !are_nso_equivalent<node_t>(n1, n2) );
+		CHECK( !are_nso_equivalent<node_t>(n1, n2).value() );
 	}
 
 	TEST_CASE("is_nso_impl: true when the antecedent is stronger") {
@@ -730,6 +794,87 @@ TEST_SUITE("ReducePathsAndJoinPaths") {
 		std::vector<std::vector<int_t>> paths{ {0, 0}, {1, 1} };
 		join_paths(paths);
 		CHECK( paths.size() == 2 );
+	}
+}
+
+// The loops over path vectors build no tree nodes, so the polls of the tree
+// store never reach them: reduce_paths and join_paths must poll the limits of
+// the command themselves.
+TEST_SUITE("PathReductionsPollTheLimits") {
+	using paths_t = std::vector<std::vector<int_t>>;
+
+	// The limit @p f reached, run as a command whose time limit passed
+	// before it started, with a whole poll period before the next check;
+	// none when @p f returned.
+	template <typename F>
+	static limit_kind past_the_time_limit(F&& f) {
+		const size_t saved = time_limit_param;
+		time_limit_param = 1;
+		limit_kind reached = limit_kind::none;
+		{
+			limits_scope command;
+			limits().deadline = limits_state::clock::now();
+			limits_countdown = limits_poll_period;
+			try { f(); }
+			catch (const limit_reached& e) { reached = e.kind; }
+		}
+		time_limit_param = saved;
+		return reached;
+	}
+
+	// The 2^(len-1) paths of the parity function: every two differ in at
+	// least two positions, so no path resolves or subsumes another.
+	static paths_t parity_paths(size_t len) {
+		paths_t paths;
+		for (size_t m = 0; m < (size_t{1} << len); ++m) {
+			if (std::popcount(m) % 2) continue;
+			std::vector<int_t> path(len);
+			for (size_t k = 0; k < len; ++k)
+				path[k] = (m >> k) & 1 ? 1 : -1;
+			paths.push_back(std::move(path));
+		}
+		return paths;
+	}
+
+	TEST_CASE("join_paths of many unrelated paths ends at the time limit") {
+		// 2048 paths of 12 positions: too many index lookups for the
+		// walk over acting pairs, so the quadratic scan runs
+		paths_t paths = parity_paths(12);
+		CHECK( !acting_pairs_paths::applies(paths) );
+		CHECK( past_the_time_limit([&] { join_paths(paths); })
+			== limit_kind::time );
+	}
+
+	TEST_CASE("join_paths of many unrelated paths outside a command "
+		"leaves them (control)")
+	{
+		paths_t paths = parity_paths(12);
+		join_paths(paths);
+		CHECK( paths == parity_paths(12) );
+	}
+
+	TEST_CASE("reduce_paths over many paths ends at the time limit") {
+		paths_t paths = parity_paths(14);
+		std::vector<int_t> i = paths.back();
+		CHECK( past_the_time_limit([&] { reduce_paths(i, paths, 14); })
+			== limit_kind::time );
+	}
+
+	TEST_CASE("reduce_paths over many paths outside a command finds "
+		"no merge (control)")
+	{
+		paths_t paths = parity_paths(14);
+		std::vector<int_t> i = paths.back();
+		CHECK( !reduce_paths(i, paths, 14) );
+	}
+
+	TEST_CASE("a few paths pass a passed time limit before the next "
+		"check (control)")
+	{
+		paths_t paths{ {0, 0}, {1, 0} };
+		CHECK( past_the_time_limit([&] { join_paths(paths); })
+			== limit_kind::none );
+		CHECK( paths.size() == 1 );
 	}
 }
 
@@ -1270,6 +1415,46 @@ TEST_SUITE("BfReducedDNF") {
 		// The disjoint version retains a bf_or (both paths kept)
 		CHECK( tau::get(res_disjoint).find_top(is<node_t, tau::bf_or>) );
 	}
+
+	// The odd-parity function of n variables, as its 2^(n-1) minterms.
+	// No two minterms differ in one literal and none subsumes another, so
+	// the reduction keeps every path: the paths of the coefficient 1 are
+	// merged one by one at the 2^n leaves of assign_and_reduce, and the
+	// result has exactly 2^(n-1) terms.
+	static std::string odd_parity_minterms(size_t n) {
+		std::string s;
+		for (size_t m = 0; m < (size_t{1} << n); ++m) {
+			if (std::popcount(m) % 2 == 0) continue;
+			if (!s.empty()) s += '|';
+			for (size_t k = 0; k < n; ++k) {
+				s += static_cast<char>('a' + k);
+				if (!(m >> k & 1)) s += '\'';
+			}
+		}
+		return s + " = 0.";
+	}
+	static size_t reduced_terms(const std::string& sample) {
+		tref fm = get_nso_rr(sample.c_str()).value().main->get();
+		tref bf = tau::get(fm)[0].first();
+		auto res_r = bf_reduced_dnf<node_t>(bf);
+		REQUIRE(res_r.has_value());
+		// the terms of an OR chain are one more than its ORs
+		return tau::get(res_r.value()).select_all(
+			is<node_t, tau::bf_or>).size() + 1;
+	}
+
+	// The cost is dominated by the work at each leaf (normalize_ba, to_dnf
+	// and reduce), not by merging the paths, so no timing tells the hashed
+	// merge from the scan at this size; the timeout only bounds the whole
+	// enumeration generously, and the term counts pin the result.
+	TEST_CASE("many paths of one coefficient are all kept"
+		* doctest::timeout(120))
+	{
+		CHECK( reduced_terms(odd_parity_minterms(8)) == 128 );
+	}
+	TEST_CASE("few paths of one coefficient are all kept") {
+		CHECK( reduced_terms(odd_parity_minterms(3)) == 4 );
+	}
 }
 
 TEST_SUITE("SyntacticFormulaSimplification") {
@@ -1369,6 +1554,36 @@ TEST_SUITE("SimplifyTemporalClauseUnsat") {
 		CHECK( !tau::get(*res).find_top(is<node_t, tau::wff_sometimes>) );
 	}
 
+	// The lookback of each part is computed once per part and kept across
+	// the pair loop of eliminate_implied, including for a part replaced by
+	// T mid-loop; the surviving parts must be the ones a recomputation
+	// per pair keeps. Parts 2 and 4 are implied by part 1 and go; the part
+	// reading one step back is not implied by it and stays.
+	TEST_CASE("several implied sometimes parts: the survivors are unchanged") {
+		tref clause = get_nso_rr("(sometimes (o2[t] = 0 && o3[t] = 0)) && "
+			"(sometimes o2[t] = 0) && "
+			"(sometimes (o2[t] = 0 || o1[t-1] = 1)) && "
+			"(sometimes o3[t] = 0).").value().main->get();
+		REQUIRE( clause != nullptr );
+		auto res = simplify_temporal_clause<node_t>(clause);
+		REQUIRE( res.has_value() );
+		CHECK( tau::get(*res).select_top(
+			is_child<node_t, tau::wff_sometimes>).size() == 2 );
+	}
+
+	// Control: the same shape over always parts. The first part implies the
+	// other three, which all read no further back, so one part is left.
+	TEST_CASE("several implied always parts leave the strongest one") {
+		tref clause = get_nso_rr("(always (o2[t] = 0 && o3[t] = 0)) && "
+			"(always o2[t] = 0) && (always o3[t] = 0) && "
+			"(always (o2[t] = 0 || o3[t] = 0)).").value().main->get();
+		REQUIRE( clause != nullptr );
+		auto res = simplify_temporal_clause<node_t>(clause);
+		REQUIRE( res.has_value() );
+		CHECK( tau::get(*res).select_top(
+			is_child<node_t, tau::wff_always>).size() == 1 );
+	}
+
 	// The single-part short-circuit at normalizer.tmpl.h:747-749.
 	TEST_CASE("a clause with a single temporal part is returned as is") {
 		tref p = get_nso_rr("x = 0.").value().main->get();
@@ -1385,17 +1600,29 @@ TEST_SUITE("SimplifyTemporalClauseUnsat") {
 
 // Regression: normalize_non_temp can legitimately return a formula that is
 // neither T nor F: a closed bv scope the solver cannot settle (here bv
-// arithmetic plus an unresolved wff_ref, which is_bv_solvable_formula accepts
-// because it inspects only variable nodes, and which cvc5 then fails to
-// translate) comes back with its quantifier intact. All three predicates below
-// asserted that could not happen, so each aborted a Debug build on this input.
-// are_nso_equivalent (bool) falls back to its negative answer and logs it; the
-// result-returning predicates report UNKNOWN.
+// arithmetic plus a call of q, which no definition applies to and which the
+// solver cannot translate) comes back with its quantifier intact. All three
+// predicates below asserted that could not happen, so each aborted a Debug
+// build on this input. They then reported it as UNKNOWN; they now give the
+// user's error that sat gives for the call (refuse_unresolved_calls): q has
+// no meaning, so neither a verdict nor an UNKNOWN is the answer.
 TEST_SUITE("UndecidableNormalizationFallback") {
 
 	static tref undecidable() {
 		return get_nso_rr("ex x (x:bv[8] * y:bv[8] = { 1 }:bv[8]"
 			" && q(x)).").value().main->get();
+	}
+
+	// the error of sat for the call, and no UNKNOWN beside it
+	static void check_unresolved_call(result<bool> res) {
+		CHECK( !res.has_value() );
+		CHECK( report_fails_only_with(res.report(), code::not_found) );
+		std::ostringstream os;
+		res.report().print(os);
+		CHECK( os.str().find("unresolved function or predicate symbol: "
+			"no definition applies to it") != std::string::npos );
+		CHECK( os.str().find("q(") != std::string::npos );
+		CHECK( os.str().find("UNKNOWN") == std::string::npos );
 	}
 
 	TEST_CASE("normalize_non_temp leaves it quantified") {
@@ -1410,26 +1637,30 @@ TEST_SUITE("UndecidableNormalizationFallback") {
 
 	// An error with no value: a negative answer would read as a definite
 	// F for sat and as T for valid of the negation.
-	TEST_CASE("is_nso_impl reports UNKNOWN instead of aborting") {
-		auto res = is_nso_impl<node_t>(tau::_T(), undecidable());
-		CHECK( !res.has_value() );
-		CHECK( res.has_error() );
+	TEST_CASE("is_nso_impl refuses the call no definition applies to") {
+		check_unresolved_call(is_nso_impl<node_t>(tau::_T(), undecidable()));
 	}
 
-	TEST_CASE("is_non_temp_nso_unsat reports UNKNOWN instead of aborting") {
-		auto res = is_non_temp_nso_unsat<node_t>(undecidable());
-		CHECK( !res.has_value() );
-		CHECK( res.has_error() );
+	TEST_CASE("is_non_temp_nso_unsat refuses the call no definition applies to") {
+		check_unresolved_call(is_non_temp_nso_unsat<node_t>(undecidable()));
 	}
 
-	TEST_CASE("is_non_temp_nso_satisfiable reports UNKNOWN instead of aborting") {
-		auto res = is_non_temp_nso_satisfiable<node_t>(undecidable());
-		CHECK( !res.has_value() );
-		CHECK( res.has_error() );
+	TEST_CASE("is_non_temp_nso_satisfiable refuses the call no definition "
+		"applies to")
+	{
+		check_unresolved_call(
+			is_non_temp_nso_satisfiable<node_t>(undecidable()));
 	}
 
-	TEST_CASE("are_nso_equivalent answers false instead of aborting") {
-		CHECK( !are_nso_equivalent<node_t>(tau::_T(), undecidable()) );
+	// The formula reads q, a predicate no rule defines, so its equivalence
+	// with T is decided over the meanings of q: where q is false the formula
+	// is F, so the two are not equivalent. Compared as it stands, the
+	// equivalence was left undecided (the cap cases of test_bv_widening
+	// keep an equivalence that is undecided and has no call).
+	TEST_CASE("are_nso_equivalent decides the equivalence over the meanings of a call") {
+		auto res = are_nso_equivalent<node_t>(tau::_T(), undecidable());
+		REQUIRE( res.has_value() );
+		CHECK( !res.value() );
 	}
 
 	// Control: a decidable formula still gets a real answer.
@@ -1441,16 +1672,15 @@ TEST_SUITE("UndecidableNormalizationFallback") {
 	}
 }
 
-// check_decided's temporal-under-quantifier arm: a temporal
-// operator directly inside a quantifier scope is undecidable by any
-// case-split on the bound variable alone, so complete_quantifier_elimination
-// leaves it quantified and check_decided reports it at WARNING (message
-// names the quantifier scope) instead of ERROR. Every other undecided shape
-// must keep the ERROR path so a genuine regression still trips loudly.
+// A temporal operator directly inside a quantifier scope is undecidable by
+// any case-split on the bound variable alone, so
+// complete_quantifier_elimination leaves it quantified (normalize eliminates
+// it, see QuantifiersOverTime), and check_decided reads it as undecided, as
+// every other undecided shape: the predicates that call it give the error in
+// their result, with no negative answer to log.
 TEST_SUITE("TemporalUnderQuantifier") {
 
-	// The grammar has no quantifier-over-always position; build the shape
-	// the way the pipeline meets it, internally.
+	// Build the shape directly, as the pipeline meets it.
 	static tref temporal_under_quantifier() {
 		tref spec = get_nso_rr("always o1[t]b != 0.").value().main->get();
 		return tau::build_wff_all_many(get_free_vars<node_t>(spec), spec);
@@ -1459,15 +1689,6 @@ TEST_SUITE("TemporalUnderQuantifier") {
 	static tref bv_undecided() {
 		return get_nso_rr("ex x (x:bv[8] * y:bv[8] = { 1 }:bv[8]"
 			" && q(x)).").value().main->get();
-	}
-
-	// Capture everything the logging core emits during f().
-	static std::string log_of(const std::function<void()>& f) {
-		auto ss = boost::make_shared<std::stringstream>();
-		auto sink = boost::log::add_console_log(*ss);
-		f();
-		boost::log::core::get()->remove_sink(sink);
-		return ss->str();
 	}
 
 	TEST_CASE("normalization keeps a temporal operator under a quantifier") {
@@ -1480,27 +1701,22 @@ TEST_SUITE("TemporalUnderQuantifier") {
 			is_child<node_t, tau::wff_always>) != nullptr );
 	}
 
-	TEST_CASE("check_decided answers false naming the quantifier scope") {
+	TEST_CASE("check_decided reads a temporal operator under a quantifier as undecided") {
 		auto res_r = normalize_non_temp<node_t>(temporal_under_quantifier());
 		REQUIRE( res_r.has_value() );
 		tref res = res_r.value();
-		bool decided = true;
-		std::string log = log_of([&]() {
-			decided = check_decided<node_t>("temporal-test", res); });
-		CHECK( !decided );
-		CHECK( log.find("inside a quantifier scope") != std::string::npos );
+		CHECK( !check_decided<node_t>("temporal-test", res) );
 	}
 
-	TEST_CASE("non-temporal undecided keeps the error path") {
+	TEST_CASE("check_decided reads a non-temporal undecided formula as undecided") {
 		auto res_r = normalize_non_temp<node_t>(bv_undecided());
 		REQUIRE( res_r.has_value() );
 		tref res = res_r.value();
-		bool decided = true;
-		std::string log = log_of([&]() {
-			decided = check_decided<node_t>("bv-test", res); });
-		CHECK( !decided );
-		CHECK( log.find("could not decide") != std::string::npos );
-		CHECK( log.find("inside a quantifier scope") == std::string::npos );
+		CHECK( !check_decided<node_t>("bv-test", res) );
+		// decided over the meanings of q, which no rule defines
+		auto eq = are_nso_equivalent<node_t>(tau::_T(), bv_undecided());
+		REQUIRE( eq.has_value() );
+		CHECK( !eq.value() );
 	}
 
 	TEST_CASE("decided formulas stay decided") {
@@ -1513,6 +1729,92 @@ TEST_SUITE("TemporalUnderQuantifier") {
 	// a quantified temporal formula handed in directly. The pipeline
 	// reaches check_decided's temporal-under-quantifier arm with formulas
 	// it built itself; the direct check_decided cases above pin both arms.
+}
+
+// A data quantifier binds one value for its whole scope. normalize moves one
+// whose scope holds a temporal operator under `always` (`all`) or
+// `sometimes` (`ex`), and replaces one over a type of finitely many values
+// (bool, bv) by the conjunction or disjunction of its instances, so no
+// quantifier is left for the temporal layer.
+TEST_SUITE("QuantifiersOverTime") {
+
+	static tref normalized(const char* src) {
+		auto nso = get_nso_rr(src);
+		REQUIRE( nso.has_value() );
+		auto res = normalize<node_t>(nso.value().main->get());
+		REQUIRE( res.has_value() );
+		REQUIRE( res.value() != nullptr );
+		return res.value();
+	}
+
+	TEST_CASE("an existential beside a read it is compared with later is expanded") {
+		tref res = normalized("always (ex x:bv[2] (o1[t]:bv[2] = x"
+			" && sometimes o2[t]:bv[2] = x)).");
+		CHECK( tau::get(res).find_top(is_quantifier<node_t>) == nullptr );
+		CHECK( tau::get(res).find_top(
+			is_child<node_t, tau::wff_sometimes>) != nullptr );
+	}
+
+	TEST_CASE("a universal over bool under sometimes is expanded") {
+		tref res = normalized("always (all x:bool (sometimes o1[t]:bool = x)).");
+		CHECK( tau::get(res).find_top(is_quantifier<node_t>) == nullptr );
+	}
+
+	// one output equal to every value at every step
+	TEST_CASE("a universal over always moves under it") {
+		CHECK( tau::get(normalized(
+			"all x:bv[2] (always o1[t]:bv[2] = x).")).equals_F() );
+	}
+
+	TEST_CASE("an existential over sometimes moves under it") {
+		CHECK( tau::get(normalized(
+			"ex x:bv[2] (sometimes o1[t]:bv[2] = x).")).equals_T() );
+	}
+}
+
+// A time constraint (`[t > 3]`) is resolved before a non-temporal question
+// is asked: evaluated at a step, or turned into a flag stream. One that
+// survives normalization decides nothing: read as T or F, satisfiability
+// would say F and unsatisfiability "not F" for the same formula. It is a
+// broken contract, an internal error with no verdict.
+TEST_SUITE("UnresolvedTimeConstraint") {
+
+	// The constraint the pipeline resolves before it gets here, built
+	// directly: no command hands one to these predicates.
+	static tref time_constraint() {
+		return tau::build_wff_ctn_gt(tau::get(tau::ctnvar, "t"),
+			tau::get_num(uint64_t{3}));
+	}
+
+	TEST_CASE("check_decided reads a residual time constraint as undecided") {
+		auto res_r = normalize_non_temp<node_t>(time_constraint());
+		REQUIRE( res_r.has_value() );
+		tref res = res_r.value();
+		REQUIRE( res != nullptr );
+		REQUIRE( tau::get(res).find_top(is<node_t, tau::constraint>)
+			!= nullptr );
+		CHECK( !check_decided<node_t>("ctn-test", res) );
+	}
+
+	TEST_CASE("the predicates give an internal error, not a verdict") {
+		auto sat = is_non_temp_nso_satisfiable<node_t>(time_constraint());
+		CHECK( !sat.has_value() );
+		CHECK( report_has_code(sat.report(), code::internal_error) );
+		auto unsat = is_non_temp_nso_unsat<node_t>(time_constraint());
+		CHECK( !unsat.has_value() );
+		CHECK( report_has_code(unsat.report(), code::internal_error) );
+	}
+
+	// Control: a formula normalization decides keeps its answer.
+	TEST_CASE("a decided formula keeps its verdict") {
+		tref fm = get_nso_rr("x = 0.").value().main->get();
+		auto sat = is_non_temp_nso_satisfiable<node_t>(fm);
+		REQUIRE( sat.has_value() );
+		CHECK( sat.value() );
+		auto unsat = is_non_temp_nso_unsat<node_t>(fm);
+		REQUIRE( unsat.has_value() );
+		CHECK( !unsat.value() );
+	}
 }
 
 // NF-6 / AP-16. squeeze_absorb turns the process-global tree<node>::use_hooks
@@ -1621,9 +1923,9 @@ TEST_SUITE("normalizer helpers") {
 		tref b = tau::get("y = 0 && x = 0", wff_opts()).value_or(nullptr);
 		tref c = tau::get("x = 0 || y = 0", wff_opts()).value_or(nullptr);
 		trefs previous{ c };
-		CHECK_FALSE( is_nso_equivalent_to_any_of<node>(a, previous) );
+		CHECK_FALSE( is_nso_equivalent_to_any_of<node>(a, previous).value() );
 		previous.push_back(b);
-		CHECK( is_nso_equivalent_to_any_of<node>(a, previous) );
+		CHECK( is_nso_equivalent_to_any_of<node>(a, previous).value() );
 	}
 
 	TEST_CASE("is_bf_same_to_any_of compares Boolean functions, not trees") {
@@ -1632,9 +1934,9 @@ TEST_SUITE("normalizer helpers") {
 		tref b = tau::get("y & x", bf_opts()).value_or(nullptr);
 		tref c = tau::get("x | y", bf_opts()).value_or(nullptr);
 		trefs previous{ c };
-		CHECK_FALSE( is_bf_same_to_any_of<node>(a, previous) );
+		CHECK_FALSE( is_bf_same_to_any_of<node>(a, previous).value() );
 		previous.push_back(b);
-		CHECK( is_bf_same_to_any_of<node>(a, previous) );
+		CHECK( is_bf_same_to_any_of<node>(a, previous).value() );
 	}
 
 	TEST_CASE("build_shift_from_shift rewrites the offset of a shift node") {
@@ -1660,6 +1962,19 @@ TEST_SUITE("normal form passes over hook-free trees") {
 		CHECK( str(to_nnf<node_t>(parse_wff_or_fail("!!(x = 0)", false))) == "x = 0" );
 	}
 
+	TEST_CASE("to_nnf dualises what a removed double negation leaves") {
+		// control: a single negation of a conjunction
+		CHECK( str(to_nnf<node_t>(parse_wff_or_fail("!(x = 0 && y = 0)", false)))
+			== "x != 0 || y != 0" );
+		// !!!B is !B, which must itself be pushed in
+		CHECK( str(to_nnf<node_t>(parse_wff_or_fail("!!!(x = 0)", false))) == "x != 0" );
+		CHECK( str(to_nnf<node_t>(parse_wff_or_fail("!!!(x = 0 && y = 0)", false)))
+			== "x != 0 || y != 0" );
+		CHECK( str(to_nnf<node_t>(parse_wff_or_fail("!!!!(x = 0)", false))) == "x = 0" );
+		CHECK( str(to_nnf<node_t>(parse_wff_or_fail("!!!(x = 0 <- y = 0)", false)))
+			== "y = 0 && x != 0" );
+	}
+
 	TEST_CASE("to_nnf dualises the past operators") {
 		CHECK( str(to_nnf<node_t>(parse_wff_or_fail("!(x = 0 S y = 0)", false))) == "x != 0 T y != 0" );
 		CHECK( str(to_nnf<node_t>(parse_wff_or_fail("!(x = 0 T y = 0)", false))) == "x != 0 S y != 0" );
@@ -1677,6 +1992,11 @@ TEST_SUITE("normal form passes over hook-free trees") {
 
 	TEST_CASE("push_negation_in removes a double complement of a term") {
 		CHECK( str(push_negation_in<node_t, false>(parse_bf_or_fail("x''", false))) == "x" );
+	}
+
+	TEST_CASE("push_negation_in dualises what a removed triple complement leaves") {
+		CHECK( str(push_negation_in<node_t, false>(parse_bf_or_fail("x'''", false))) == "x'" );
+		CHECK( str(push_negation_in<node_t, false>(parse_bf_or_fail("(a&b)'''", false))) == "a'|b'" );
 	}
 
 	TEST_CASE("to_dnf distributes a product of sums of a term") {
@@ -1777,12 +2097,58 @@ TEST_SUITE("squeeze_absorb") {
 			return tau::get(n).is(nt); }).size();
 	}
 
+	// The root of a conjunction (or disjunction) chain squeezes all its
+	// clauses; the inner joins of the rebuilt chain must not squeeze their
+	// part of them again. Counts the clause sets squeezed: one for the
+	// chain of x and the k operands, and one for each operand's own chain.
+	TEST_CASE("each conjunction or disjunction chain is squeezed once") {
+		struct counting_policy : squeeze_detail::over_all_vars<node_t> {
+			size_t clause_sets = 0;
+			void begin() {
+				++clause_sets;
+				squeeze_detail::over_all_vars<node_t>::begin();
+			}
+		};
+		for (bool dual : { false, true }) {
+			const std::string eq = dual ? " != 0" : " = 0";
+			const std::string outer = dual ? " || " : " && ";
+			const std::string inner = dual ? " && " : " || ";
+			for (size_t k : { 2u, 4u, 8u }) {
+				std::string src = "x" + eq;
+				for (size_t i = 1; i <= k; ++i) {
+					const std::string idx = std::to_string(i);
+					src += outer + "(b" + idx + eq + inner
+						+ "c" + idx + eq + ")";
+				}
+				src += '.';
+				CAPTURE(src);
+				tref fm = main_of(src.c_str());
+				counting_policy policy;
+				tref res = squeeze_detail::squeeze_absorb_impl<node_t>(
+					fm, policy);
+				REQUIRE( res != nullptr );
+				CHECK( policy.clause_sets == k + 1 );
+			}
+		}
+	}
+
+	// Control: equations of a chain separated by other clauses are still
+	// squeezed together, and the operands keep their own equations.
+	TEST_CASE("equations of a chain split by other clauses are squeezed") {
+		tref fm = main_of(
+			"xy = 0 && (a = 0 || b = 0) && xz = 0 && (c = 0 || d = 0).");
+		tref res = squeeze_absorb<node_t>(fm);
+		REQUIRE( res != nullptr );
+		CHECK( count(res, tau::bf_eq) == 5 );
+		CHECK( are_nso_equivalent<node_t>(fm, res).value() );
+	}
+
 	TEST_CASE("disjoined inequalities sharing a variable are squeezed") {
 		tref fm = main_of("xy != 0 || xz != 0.");
 		tref res = squeeze_absorb<node_t>(fm);
 		CHECK( tau::get(res).to_str() == "xy|xz != 0" );
 		CHECK( count(res, tau::bf_neq) == 1 );
-		CHECK( are_nso_equivalent<node_t>(fm, res) );
+		CHECK( are_nso_equivalent<node_t>(fm, res).value() );
 	}
 
 	TEST_CASE("conjunctions inside a disjunction use the dual assumptions") {
@@ -1796,7 +2162,7 @@ TEST_SUITE("squeeze_absorb") {
 			CAPTURE(input);
 			tref fm = main_of(src);
 			tref res = squeeze_absorb<node_t>(fm);
-			CHECK( are_nso_equivalent<node_t>(fm, res) );
+			CHECK( are_nso_equivalent<node_t>(fm, res).value() );
 		}
 	}
 }
@@ -1805,6 +2171,14 @@ TEST_SUITE("squeeze_absorb assumption scopes") {
 	static tref sa_main(const char* src) {
 		return get_nso_rr(src).value().main->get();
 	}
+	// The body of a main written under always: the main keeps the always
+	// the specification is written under, and squeeze_absorb does not go
+	// below a temporal quantifier, so the cases squeeze the body.
+	static tref sa_body(const char* src) {
+		tref fm = sa_main(src);
+		return tau::get(fm).child_is(tau::wff_always)
+			? tau::get(fm)[0].first() : fm;
+	}
 
 	// A != 0 disjunct of a disjunction under a conjunction takes the != 0
 	// assumption of the enclosing disjunction.
@@ -1812,7 +2186,38 @@ TEST_SUITE("squeeze_absorb assumption scopes") {
 		tref fm = sa_main("x != 0 || (w = 0 && (x != 0 || v = 0)).");
 		tref res = squeeze_absorb<node_t>(fm);
 		REQUIRE( res != nullptr );
-		CHECK( are_nso_equivalent<node_t>(fm, res) );
+		CHECK( are_nso_equivalent<node_t>(fm, res).value() );
+	}
+
+	// The equations are related by the variables they had before an
+	// assumption added its own, whichever way the variables sort. The
+	// formulas are bare: squeeze_absorb does not enter a temporal
+	// quantifier, so below `always` nothing would be squeezed; sa_body
+	// takes the body of an `always` the main may still be written under.
+	TEST_CASE("absorbed equations are squeezed whatever the assumption's variable sorts as") {
+		for (const char* src : {
+			"axy != 0 || (xy = 0 && yz = 0).",
+			"zxy != 0 || (xy = 0 && yw = 0)." })
+		{
+			const std::string input = src;
+			CAPTURE(input);
+			tref fm = sa_body(src);
+			tref res = squeeze_absorb<node_t>(fm);
+			REQUIRE( res != nullptr );
+			CHECK( tau::get(res).select_all([](tref n) {
+				return tau::get(n).is(tau::bf_eq); }).size() == 1 );
+			CHECK( are_nso_equivalent<node_t>(fm, res).value() );
+		}
+	}
+
+	// Control: equations sharing no variable stay apart.
+	TEST_CASE("absorbed equations with no common variable stay apart") {
+		tref fm = sa_body("axy != 0 || (xy = 0 && zw = 0).");
+		tref res = squeeze_absorb<node_t>(fm);
+		REQUIRE( res != nullptr );
+		CHECK( tau::get(res).select_all([](tref n) {
+			return tau::get(n).is(tau::bf_eq); }).size() == 2 );
+		CHECK( are_nso_equivalent<node_t>(fm, res).value() );
 	}
 
 	// An equation with no free variable is keyed by its function calls.

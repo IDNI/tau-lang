@@ -293,15 +293,30 @@ concept ba_has_modular_bits = ba_has_descriptor_v<Node, BA>
 		{ ba_descriptor<BA, Node>::modular_value(t, c) }
 			-> std::convertible_to<std::optional<uint64_t>>; };
 
+/// The type @p t has finitely many values, which @p BA lists in a fixed
+/// order: `first_value(t)` is the first, as a bf constant, and
+/// `next_value(t, c)` the one after the value @p c it listed, nullptr after
+/// the last; nullopt when @p c is no value it lists. A type whose algebra
+/// lacks the capability, or for which first_value is nullptr, is not listed.
+template <typename Node, typename BA>
+concept ba_has_value_enumeration = ba_has_descriptor_v<Node, BA>
+	&& requires(size_t t, tref c) {
+		{ ba_descriptor<BA, Node>::first_value(t) }
+			-> std::convertible_to<tref>;
+		{ ba_descriptor<BA, Node>::next_value(t, c) }
+			-> std::convertible_to<std::optional<tref>>; };
+
 /// decide_closed decides a closed formula over the type whatever its
 /// quantifier prefix, with no quantifier eliminated first: true when it
-/// holds, false when not, nullopt when undecided (the formula untranslatable,
-/// the decision out of budget).
+/// holds, false when not, nullopt when undecided (the formula not the
+/// owner's, the decision out of budget). A failure that has a cause (a
+/// refusal, a translation error) is the result's error, so the caller can
+/// report it rather than an undecided answer.
 template <typename Node, typename BA>
 concept ba_has_closed_decision = ba_has_descriptor_v<Node, BA>
 	&& requires(tref f) {
 		{ ba_descriptor<BA, Node>::decide_closed(f) }
-			-> std::convertible_to<std::optional<bool>>; };
+			-> std::same_as<result<std::optional<bool>>>; };
 
 /// decides_closed_across_types (a static constexpr bool, true): decide_closed
 /// also decides a closed formula whose variables and streams are of several
@@ -342,6 +357,18 @@ concept ba_has_constant_names = ba_has_descriptor_v<Node, BA>
 	&& requires(tref c) {
 		{ ba_descriptor<BA, Node>::constant_names(c) }
 			-> std::convertible_to<std::optional<std::vector<std::string>>>; };
+
+/// The type's constants are Boolean functions of named atoms, as sbf's of
+/// its variables: constant_atoms gives the atoms of a constant, each as a
+/// constant of the type, in the type's canonical order of atoms; nullopt
+/// for a node that is no constant of the type. The least value of an
+/// uninterpreted constant of such a type is read over these atoms
+/// (choose_constant_values).
+template <typename Node, typename BA>
+concept ba_has_constant_atoms = ba_has_descriptor_v<Node, BA>
+	&& requires(tref c) {
+		{ ba_descriptor<BA, Node>::constant_atoms(c) }
+			-> std::convertible_to<std::optional<std::vector<tref>>>; };
 
 /// A constant of the type can be a constant symbol rather than a value, as
 /// a qlt named point `{c}`: constant_symbol gives the name of the
@@ -389,14 +416,6 @@ concept ba_has_omcat_qe_residual = ba_has_descriptor_v<Node, BA>
 	&& requires(tref v, tref b) {
 		{ ba_descriptor<BA, Node>::omcat_qe_residual(v, b) }
 			-> std::convertible_to<tref>; };
-
-/// @brief @p BA revises a clause through its winning region:
-/// `semantic_pwr_optimal(clause, update)`.
-template <typename Node, typename BA>
-concept ba_has_semantic_pwr = ba_has_descriptor_v<Node, BA>
-	&& requires(tref c, tref u) {
-		{ ba_descriptor<BA, Node>::semantic_pwr_optimal(c, u) }
-			-> std::same_as<result<tref>>; };
 
 /// @brief @p BA spells a witness of a variable in generated C++, nullopt when
 /// it cannot: `codegen_witness(var, conj)`.
@@ -475,21 +494,38 @@ concept ba_has_print_constant = ba_has_descriptor_v<Node, BA>
 			-> std::same_as<std::ostream&>; };
 
 /**
- * @brief `true` when @p BA's constants carry a tree that grows with the
- * operations applied to them, and the descriptor measures it.
+ * @brief @p BA reads a bare stream value (an input written without braces)
+ * otherwise than the inside of a braced constant: `parse_value(src, t)`.
  *
- * Optional capability: the wrapper's constant embeds a whole spec, and each
- * Boolean operation on two constants builds a larger one, so a leaf of one
- * node can hold an arbitrarily large formula. `generated_constant_size`
- * (solver.tmpl.h) adds `constant_size` to a tree's own node count, which is
- * what `max_constant_size` bounds. Probed at the point of use, like
- * `print_constant`; absent means a constant counts as its leaf alone.
+ * Optional capability, probed at the point of use: absent means a bare
+ * value is read with `parse`. bv declares it, since a bare `1` is the top
+ * (all ones), as in a formula, while `{1}` is the number one.
  */
 template <typename Node, typename BA>
-concept ba_has_constant_size = ba_has_descriptor_v<Node, BA>
-	&& requires(const BA& x) {
-		{ ba_descriptor<BA, Node>::constant_size(x) }
-			-> std::convertible_to<size_t>; };
+concept ba_has_parse_value = ba_has_descriptor_v<Node, BA>
+	&& requires(const std::string& src, tref t) {
+		{ ba_descriptor<BA, Node>::parse_value(src, t) }
+			-> std::same_as<result<typename Node::constant_with_type>>; };
+
+/**
+ * @brief @p BA writes a stream value (an output of a run) otherwise than
+ * `print_constant`: `print_value(os, x)`, so that the text reads back
+ * through `parse_value` as @p x. Optional, probed at the point of use.
+ */
+template <typename Node, typename BA>
+concept ba_has_print_value = ba_has_descriptor_v<Node, BA>
+	&& requires(std::ostream& os, const BA& x) {
+		{ ba_descriptor<BA, Node>::print_value(os, x) }
+			-> std::same_as<std::ostream&>; };
+
+/// @brief @p BA splits its own constants: `splitter(x, kind)`. A BA that is
+/// not atomless declares it only when it gives a proper part of every
+/// element that is not an atom (and the element itself for an atom): the
+/// minterm solver refutes a system by that promise.
+template <typename Node, typename BA>
+concept ba_has_splitter = ba_has_descriptor_v<Node, BA>
+	&& requires(const BA& x, splitter_type st) {
+		ba_descriptor<BA, Node>::splitter(x, st); };
 
 /// @brief @p BA's family is parameterised (`bv[8]`): `type_param(t)`,
 /// `type_id_for(p)` and `type_tree_for(p)`, all three or none.
@@ -549,6 +585,17 @@ constexpr bool ba_output_always_satisfiable_v = [] {
 			-> std::convertible_to<bool>; })
 		return static_cast<bool>(
 			ba_descriptor<BA, Node>::output_always_satisfiable_by_system);
+	else return false;
+}();
+
+/// @brief Every type of @p BA is the two-element algebra, so 1 is its one
+/// atom and needs no splitter.
+template <typename Node, typename BA>
+constexpr bool ba_two_element_v = [] {
+	if constexpr (ba_has_descriptor_v<Node, BA> && requires {
+		{ ba_descriptor<BA, Node>::two_element }
+			-> std::convertible_to<bool>; })
+		return static_cast<bool>(ba_descriptor<BA, Node>::two_element);
 	else return false;
 }();
 
@@ -634,10 +681,19 @@ concept ba_descriptor_complete =
  && requires(const BA& x) {
         { ba_descriptor<BA, Node>::normalize(x) }
             -> std::same_as<result<BA>>;                             }
- && (!ba_descriptor<BA, Node>::atomless || requires(const BA& x, splitter_type st) {
+	// the minterm solver refutes a system only by splitting coefficients
+	// down to atoms, so every BA splits, unless it is two-element (1 is
+	// its one atom) or not atomless with a solve of its own (bv), which
+	// the solver asks instead
+ && !(ba_descriptor<BA, Node>::atomless && ba_two_element_v<Node, BA>)
+ && ((!ba_descriptor<BA, Node>::atomless
+		&& (ba_two_element_v<Node, BA> || ba_has_solve<Node, BA>))
+	|| requires(const BA& x, splitter_type st) {
         { ba_descriptor<BA, Node>::splitter(x, st) }
             -> std::same_as<result<BA>>;                             })
- && (!ba_descriptor<BA, Node>::atomless || requires(tref t) {
+ && ((!ba_descriptor<BA, Node>::atomless
+		&& (ba_two_element_v<Node, BA> || ba_has_solve<Node, BA>))
+	|| requires(tref t) {
         ba_descriptor<BA, Node>::splitter_one(t);                    })
 	// symbol and term simplification -- simplify_term can run a bounded
 	// rewrite loop that gives up, so its result carries why

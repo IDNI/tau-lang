@@ -33,7 +33,7 @@ add_repl_test(ba_options-decision_pins_trailing_text "set ba-decision-pins 7x"
 # between two queries of the same spec must drop it: the second `sat` is
 # decided again (its temporal normalization reports its fixpoint again)
 # instead of being answered from the first.
-set(_defelim_spec "always (!(((o2[t-1]:bv[2] = o2[t]) -> (o2[t-2] = o1[t-2]:bv[2]))) && ((o1[t] = o2[t-2]) <-> (o1[t-2] != o2[t])))")
+set(_defelim_spec "always (!(((o2[t+1]:bv[2] = o2[t+2]) -> (o2[t] = o1[t]:bv[2]))) && ((o1[t+2] = o2[t]) <-> (o1[t] != o2[t+2])))")
 add_repl_test(ba_options-change_drops_verdict_memo
 	"sat ${_defelim_spec}. set bv-definitional-elimination off. sat ${_defelim_spec}"
 	"reached fixpoint.*: F.*reached fixpoint.*: F")
@@ -130,7 +130,11 @@ add_repl_test(ba_options-nlang_fallback_on_for_a_named_model
 add_env_error_test(ba_options-nlang_provider_env_bad_word
 	TAU_NLANG_PROVIDER=nobody REQUIRES nlang)
 add_repl_test(ba_options-nlang_help_lists_the_text_options "help set"
-	"nlang-provider +LLM oracle API" NO_FAIL_REGEX NO_TRACE REQUIRES nlang)
+	"nlang-provider +defunct: LLM oracle API" NO_FAIL_REGEX NO_TRACE REQUIRES nlang)
+# nlang is defunct: the help text of every option of it says so
+add_repl_test(ba_options-nlang_help_says_defunct "help set"
+	"nlang-api-key +defunct: LLM oracle API key" NO_FAIL_REGEX NO_TRACE
+	REQUIRES nlang)
 # A flag given on the command line is written even when it repeats the value
 # in force before the options that follow it apply.
 add_repl_test(ba_options-nlang_fallback_flag_given_off "get nlang-fallback"
@@ -155,3 +159,10 @@ add_repl_test(ba_options-nlang_model_cleared_by_empty_quotes
 	NO_TRACE ENV ${_llm_env} TAU_NLANG_MODEL=env-model)
 add_repl_test(ba_options-quoted_value_of_a_core_option
 	"set severity \\\"info\\\"" "severity: *info" NO_TRACE)
+# A build with assertions prints the tree of each command: the value of a
+# `set` is left out of it, so the key shows in no build (a release build
+# prints no tree).
+add_repl_test(ba_options-nlang_api_key_not_in_the_debug_tree
+	"set nlang-api-key sk-secret_4"
+	"nlang-api-key: set" NO_TRACE FAIL_REGEX "sk-secret_4"
+	ENV ${_llm_env})

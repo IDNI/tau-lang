@@ -53,7 +53,8 @@ function(add_codegen_cli_test test_name spec_text scratch_stem pass_regex)
 	endif()
 	list(APPEND _args "-DTMP=${CMAKE_BINARY_DIR}/${scratch_stem}")
 	add_test(NAME "${test_name}"
-		COMMAND ${CMAKE_COMMAND} ${_args} -P "${TAU_CODEGEN_CLI_CHECKER}")
+		COMMAND ${TAU_REPL_EXEC} ${CMAKE_COMMAND} ${_args}
+			-P "${TAU_CODEGEN_CLI_CHECKER}")
 	tau_repl_check_case("${test_name}" "${pass_regex}")
 	if(_tau_COMPILES)
 		tau_test_mark_compile("${test_name}")
@@ -95,7 +96,7 @@ if(NOT EMSCRIPTEN)
 	endif()
 endif()
 add_codegen_cli_test(test_codegen_cli-time_limit_is_not_unrealizable
-	"F (o1[t] = 1 && F (i1[t] != i1[t-1]))"
+	"F (o1[t] = 1 && F (i1[t+1] != i1[t]))"
 	"test_codegen_cli-time_limit_is_not_unrealizable.scratch"
 	"time limit reached.*EXIT=1"
 	FAIL_REGEX "UNREALIZABLE|UNKNOWN"
@@ -105,7 +106,7 @@ add_codegen_cli_test(test_codegen_cli-time_limit_is_not_unrealizable
 # The same limit given as the option: the verb reads the global options
 # (without them the stubbed game call waits out its 60 s).
 add_codegen_cli_test(test_codegen_cli-compile_reads_the_time_limit_option
-	"F (o1[t] = 1 && F (i1[t] != i1[t-1]))"
+	"F (o1[t] = 1 && F (i1[t+1] != i1[t]))"
 	"test_codegen_cli-compile_reads_the_time_limit_option.scratch"
 	"time limit reached.*EXIT=1"
 	FAIL_REGEX "UNKNOWN"
@@ -125,7 +126,7 @@ add_codegen_cli_test(test_codegen_cli-backend_failure_exits_1 "F (o1[t] = 1)"
 # only the data game decides this spec: the program plays the Mealy view of
 # that game's strategy, as `run` does
 add_codegen_cli_test(test_codegen_cli-data_game_only_emits
-	"(sometimes (o2[t]:bv[1] = i2[t-1]:bv[1])) && (sometimes ((i1[t-1]:bv[1] = i1[t]:bv[1] || i1[t-1]:bv[1] = 1)))"
+	"(sometimes (o2[t+1]:bv[1] = i2[t]:bv[1])) && (sometimes ((i1[t]:bv[1] = i1[t+1]:bv[1] || i1[t]:bv[1] = 1)))"
 	"test_codegen_cli-data_game_only_emits.scratch"
 	"EXIT=0.*o2\\[1\\] := 0"
 	FAIL_REGEX "only through|UNREALIZABLE|EXIT=1"
@@ -137,7 +138,7 @@ add_codegen_cli_test(test_codegen_cli-data_game_only_emits
 add_codegen_cli_test(test_codegen_cli-positional_atom_latched
 	"G([t >= 3] -> (o3[t]:bv[2] = {1} <-> i1[3]:bv[2] = {2})) && F(o2[t]:bv[2] = {2})"
 	"test_codegen_cli-positional_atom_latched.scratch"
-	"EXIT=0.*o3\\[3\\] := 1.*o3\\[4\\] := 1"
+	"EXIT=0.*o3\\[3\\] := \\{ 1 \\}.*o3\\[4\\] := \\{ 1 \\}"
 	FAIL_REGEX "UNKNOWN|UNREALIZABLE|EXIT=1"
 	PROGRAM_STDIN "\\n\\n\\n2\\n\\n\\n"
 	REQUIRES ltlsynt TIMEOUT 900 COMPILES)
@@ -145,10 +146,13 @@ add_codegen_cli_test(test_codegen_cli-positional_atom_latched
 # a comparison of a fixed step with step t reads a hidden held copy: the
 # program repeats i1[1] and keeps the copy to itself. The copy is read a
 # step back, so the program asks for i1[1] right after step 0, as `run` does.
+# G F leaves the program free to choose the steps it meets i1[1] at: it
+# plays 3 at some step from 2 on (steps 2 and 4 now), not at a fixed one,
+# as ltl_decisions-fixed_and_relative_comparison_run reads `run`.
 add_codegen_cli_test(test_codegen_cli-fixed_and_relative_comparison_held
 	"G(F(o3[t]:bv[2] = i1[1]:bv[2])) && G(o2[t]:bv[2] = o3[t]:bv[2])"
 	"test_codegen_cli-fixed_and_relative_comparison_held.scratch"
-	"EXIT=0.*o3\\[3\\] := 3"
+	"EXIT=0.*o3\\[[2-4]\\] := 3"
 	FAIL_REGEX "o__ltl|UNKNOWN|UNREALIZABLE|EXIT=1"
 	PROGRAM_STDIN "3\\n\\n\\n\\n"
 	REQUIRES ltlsynt TIMEOUT 900 COMPILES)
@@ -157,7 +161,7 @@ add_codegen_cli_test(test_codegen_cli-fixed_and_relative_comparison_held
 # variable: the program needs that atom too, and used to stop at start
 # (map::at)
 add_codegen_cli_test(test_codegen_cli-template_witness_atom_emitted
-	"(always o2[0]:bv[1] = 0 && o2[t]:bv[1] = o1[t-1]:bv[1]) && (sometimes !(!(o1[t]:bv[1] = 1)))"
+	"(always (o2[0]:bv[1] = 0 && ([t > 0] -> o2[t]:bv[1] = o1[t-1]:bv[1]))) && (sometimes !(!(o1[t]:bv[1] = 1)))"
 	"test_codegen_cli-template_witness_atom_emitted.scratch"
 	"EXIT=0.*o2\\[0\\] := 0"
 	FAIL_REGEX "map::at|terminate called|EXIT=1"
@@ -189,8 +193,8 @@ if(TARGET tau_stub_slow_game_ltlsynt)
 		ENV "TAU_TEST_SPOT_OUTCOME=garbled" "TAU_SPOT_BIN=${TAU_SLOW_GAME_STUB_DIR}"
 		REQUIRES subprocess bv)
 	add_repl_test(spot_outcome-all_give_up "${_spot_outcome_cmd}"
-		"internal error: ltlsynt gave up on this formula with every construction asked \\(lar, its default, --algo=acd, --algo=ps, --algo=ds\\)"
-		FAIL_REGEX "${_spot_outcome_fail}|configuration error"
+		"ltlsynt cannot decide this formula: every construction asked \\(lar, its default; --algo=acd; --algo=ps; --algo=ds\\) needs more acceptance sets than its Spot allows .*--enable-max-accsets=128"
+		FAIL_REGEX "${_spot_outcome_fail}|configuration error|internal error"
 		ENV "TAU_TEST_SPOT_OUTCOME=all_give_up" "TAU_SPOT_BIN=${TAU_SLOW_GAME_STUB_DIR}"
 		REQUIRES subprocess bv)
 endif()

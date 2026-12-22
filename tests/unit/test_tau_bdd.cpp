@@ -8,6 +8,7 @@
 // order that follows the ba_type pool indices (D8)
 #include "test_Bool_helpers.h"
 #include "tau_bdd.h"
+#include "global_limits.h"
 
 using namespace idni::tau_lang;
 
@@ -742,6 +743,48 @@ TEST_SUITE("BDD term_handle substitute") {
 		tref result_term = hbdd::U.find(result_node)->second.to_tau_term(1);
 		CHECK(tau::get(result_term).to_str() == "yz");
 	}
+
+	// U's keys are standalone nodes, but a BDD node inside a tree carries
+	// its right sibling unless it is the last child. substitute and
+	// convert_to_handle must still find it, wherever the node sits.
+	TEST_CASE("substitute and convert_to_handle find a non-last BDD child") {
+		using bdd = tau_term_bdd<node_t>;
+		using hbdd = term_handle<node_t>;
+		tau::get_options opts = { .parse = { .start = tau::bf } };
+#ifdef TAU_CACHE
+		bdd::clear_caches();
+#endif
+		tref tx = tau::trim(tau::get("x", opts).value_or(nullptr));
+		tref ty = tau::trim(tau::get("y", opts).value_or(nullptr));
+		tref tz = tau::trim(tau::get("z", opts).value_or(nullptr));
+		bdd::order o = {{tx, 0}, {ty, 1}, {tz, 2}};
+		tref w = tau::get("w", opts).value_or(nullptr);
+		hbdd with_z = hbdd::build(tau::get("z", opts).value_or(nullptr), o);
+		// The BDD term of the (single) BDD child of the term f, or ""
+		// if f has none. Hooks may reorder the operands, so look at
+		// both children instead of at a fixed position.
+		auto bdd_child = [&](tref f) -> std::string {
+			std::string str;
+			for (tref c : tau::get(tau::get(f).first()).get_children()) {
+				if (tau::get(tau::get(c).first()).is(tau::BDD_ID)) {
+					auto h = hbdd::convert_to_handle(c);
+					REQUIRE(h.has_value());
+					str += tau::get(h->to_tau_term(1)).to_str();
+				}
+			}
+			return str;
+		};
+		// Control: the BDD node as the last child (w & n).
+		tref n1 = hbdd::convert_to_tau_node(tau::get("xy", opts).value_or(nullptr), o);
+		tref last = tau::build_bf_and(w, n1);
+		REQUIRE(bdd_child(last) == "xy");
+		CHECK(bdd_child(hbdd::substitute(last, tx, with_z, o)) == "yz");
+		// The BDD node as the first child (n & w) carries its right sibling.
+		tref n2 = hbdd::convert_to_tau_node(tau::get("xy", opts).value_or(nullptr), o);
+		tref first = tau::build_bf_and(n2, w);
+		REQUIRE(bdd_child(first) == "xy");
+		CHECK(bdd_child(hbdd::substitute(first, tx, with_z, o)) == "yz");
+	}
 }
 
 // build_bdd over a DAG-shaped term (the output of a Boole
@@ -924,6 +967,41 @@ TEST_SUITE("BDD ex/all quantification") {
 		trefs v {tx};
 		// all x (x & y) == 0
 		CHECK((bdd::bdd_all(xy, v, o) == bdd::F));
+	}
+
+	// The quantified variable's node is reached from several parents (the
+	// node of z is shared by both b nodes). Eliminating it is memoized now;
+	// the answer must be the same as for a tree without sharing, also when
+	// the persistent memo is asked a second time.
+	TEST_CASE("bdd_all/bdd_ex over a variable node shared by several parents") {
+		using bdd = tau_term_bdd<node_t>;
+		tau::get_options opts = {
+			.parse = { .start = tau::bf },
+		};
+#ifdef TAU_CACHE
+		bdd::clear_caches();
+#endif
+		tref ta = tau::trim(tau::get("a", opts).value_or(nullptr));
+		tref tb = tau::trim(tau::get("b", opts).value_or(nullptr));
+		tref tz = tau::trim(tau::get("z", opts).value_or(nullptr));
+		bdd::order o {{ta, 0}, {tb, 1}, {tz, 2}};
+		bdd::ref f = bdd::build_bdd(tau::get(
+			"a&(b|z)|a'&(b'|z')", opts).value_or(nullptr), o);
+		trefs v {tz};
+		// all z f == ab | a'b'  and  ex z f == 1
+		bdd::ref xnor = bdd::build_bdd(tau::get(
+			"a&b|a'&b'", opts).value_or(nullptr), o);
+		for (int i = 0; i < 2; ++i) {
+			CHECK((bdd::bdd_all(f, v, o) == xnor));
+			CHECK((bdd::bdd_ex(f, v, o) == bdd::T));
+		}
+		// control: a quantifier above the shared node
+		trefs w {tb};
+		bdd::ref az = bdd::build_bdd(tau::get(
+			"a&z|a'&z'", opts).value_or(nullptr), o);
+		// ex b f == a(1)|a'(1) == 1; all b f == az | a'z'
+		CHECK((bdd::bdd_ex(f, w, o) == bdd::T));
+		CHECK((bdd::bdd_all(f, w, o) == az));
 	}
 
 	// TT1-24: the handle wrappers below had zero coverage (which is how
@@ -1216,7 +1294,7 @@ TEST_SUITE("BDD prune_caches via a real gc sweep") {
 		// any earlier sample is just as committed as a standalone one).
 		// So the tref this produces cannot already be a decision
 		// variable of any BDD built earlier in this process: the BDD
-		// store, unlike the Tau tree, is never swept, so any such
+		// store, unlike the Tau tree, is swept only by a reset, so any such
 		// history would pin it forever via collect_live_refs' walk of
 		// decision variables (and via add()'s protect_bdd_atom).
 		tref tunplug = tau::trim(tau::get("unplug", opts).value_or(nullptr));
@@ -1318,5 +1396,94 @@ TEST_SUITE("BDD and_many over shared conjuncts") {
 			}
 			CHECK(bdd::bdd_and_many(v, o) == fold);
 		}
+	}
+}
+
+// The decision nodes of the term BDD live in a store of their own
+// (bintree<tau_bdd_node>), which does not poll the limits; the tree store of
+// Tau, whose nodes do, is not touched by a computation over decision
+// variables alone. So every decision node asked for must poll: a command
+// whose time limit has passed, with the next check of the limits due at the
+// first poll, must be stopped by the call that asks for a node. Every tree
+// the calls take is built, and every atom anchored, before the command
+// opens, so no poll of the tree store can stop them: only the BDD's own.
+namespace {
+// The limit @p f reached, run as a command whose time limit has passed
+// with the next check due at the first poll; none when @p f returned.
+template <typename F>
+limit_kind past_the_time_limit(F&& f) {
+	const size_t saved = time_limit_param;
+	time_limit_param = 1;
+	limit_kind reached = limit_kind::none;
+	{
+		limits_scope command;
+		limits().deadline = limits_state::clock::now();
+		limits_countdown = 1;
+		try { f(); }
+		catch (const limit_reached& e) { reached = e.kind; }
+	}
+	time_limit_param = saved;
+	return reached;
+}
+} // namespace
+
+TEST_SUITE("BDD decision nodes poll the limits") {
+
+	TEST_CASE("outside a command the nodes are built") {
+		using bdd = tau_term_bdd<node_t>;
+		tau::get_options opts = {
+			.parse = { .start = tau::bf },
+		};
+		tref tp = tau::trim(tau::get("lmtp", opts).value_or(nullptr));
+		limits_countdown = 1;
+		const bdd::ref x = bdd::add(tp, bdd::T, bdd::F);
+		CHECK((x != bdd::T));
+		CHECK((x != bdd::F));
+	}
+
+	TEST_CASE("a decision node over a variable ends at the time limit") {
+		using bdd = tau_term_bdd<node_t>;
+		tau::get_options opts = {
+			.parse = { .start = tau::bf },
+		};
+		tref tq = tau::trim(tau::get("lmtq", opts).value_or(nullptr));
+		// anchors tq and builds the node; the call in the command asks
+		// for the same node again, which changes no table
+		const bdd::ref before = bdd::add(tq, bdd::T, bdd::F);
+		CHECK( past_the_time_limit([&] {
+			(void) bdd::add(tq, bdd::T, bdd::F);
+		}) == limit_kind::time );
+		// the limit left the store as it was
+		CHECK((bdd::add(tq, bdd::T, bdd::F) == before));
+	}
+
+	TEST_CASE("a leaf ends at the time limit") {
+		using bdd = tau_term_bdd<node_t>;
+		tau::get_options opts = {
+			.parse = { .start = tau::bf },
+		};
+		tref tr = tau::trim(tau::get("lmtr", opts).value_or(nullptr));
+		const bdd::ref before = bdd::add(tr);
+		CHECK( past_the_time_limit([&] {
+			(void) bdd::add(tr);
+		}) == limit_kind::time );
+		CHECK((bdd::add(tr) == before));
+	}
+
+	TEST_CASE("a conjunction of two BDDs ends at the time limit") {
+		using bdd = tau_term_bdd<node_t>;
+		tau::get_options opts = {
+			.parse = { .start = tau::bf },
+		};
+		tref ta = tau::trim(tau::get("lmta", opts).value_or(nullptr));
+		tref tb = tau::trim(tau::get("lmtb", opts).value_or(nullptr));
+		bdd::order o {{ta, 0}, {tb, 1}};
+		const bdd::ref a = bdd::from_bit(ta), b = bdd::from_bit(tb);
+		// a & b has the node (a ? b : 0), which no call has asked for yet
+		CHECK( past_the_time_limit([&] {
+			(void) bdd::bdd_and(a, b, o);
+		}) == limit_kind::time );
+		// the same conjunction, asked again, is answered
+		CHECK((bdd::bdd_and(a, b, o) != bdd::F));
 	}
 }

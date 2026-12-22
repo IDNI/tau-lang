@@ -4,6 +4,8 @@
 #include "utility/term.h"
 #include "adt_parser.generated.h"
 
+#include <algorithm>
+#include <cstdio>
 #include <filesystem>
 
 #undef LOG_CHANNEL_NAME
@@ -32,9 +34,27 @@ inline std::optional<std::string> console_input_stream::get() {
 		std::getline(std::cin, line);
 	}
 	term::disable_getline_mode();
+	// Only normal end of input is "". A failed read (stdin is a directory,
+	// an I/O error) must not look like it: with cin synced to stdio the
+	// error shows on the C stream, not as badbit.
+	if (!std::cin && (std::cin.bad() || std::ferror(stdin))) {
+		report rep;
+		rep.error(code::io_error, "failed to read from the standard input");
+		note_pending_report(std::move(rep));
+		return std::nullopt;
+	}
 	// only the first line read from stdin can start the input
 	static bool first_line = true;
 	if (first_line) first_line = false, term::drop_utf8_bom(line);
+	// Read as file_input_stream does, so equal bytes give equal results from
+	// both: a CRLF text leaves the "\r" where the line end is "\n", and a
+	// row of blanks only is the end of the input, as the empty line is
+	// (interpreter::read ends the input only on ""). Unlike a file, stdin
+	// cannot be looked ahead without blocking on the user, so a blank row
+	// ends the input here at once.
+	if (!line.empty() && line.back() == '\r') line.pop_back();
+	if (line.find_first_not_of(" \t\r\v\f") == std::string::npos)
+		line.clear();
 	return line;
 }
 
@@ -48,7 +68,8 @@ inline std::shared_ptr<serialized_constant_output_stream>
 
 inline bool console_output_stream::put(const std::string& value) {
 	std::cout << value << std::endl;
-	return true;
+	// a closed pipe or a full disk sets the state: report it as file streams do
+	return std::cout.good();
 }
 
 // Blanks that pad @p name to @p max_length (none when it is already as long).
@@ -61,22 +82,21 @@ inline std::string spacing(const std::string& name, size_t max_length) {
 // -- console_prompt_input_stream --
 
 inline console_prompt_input_stream::console_prompt_input_stream(
-	const std::string& name) : name(name)
-{
-	max_length = std::max(max_length, name.length());
-}
+	const std::string& name, size_t label_width)
+	: name(name), label_width(label_width) {}
 
 inline std::shared_ptr<serialized_constant_input_stream>
 	console_prompt_input_stream::rebuild()
 {
-	return std::make_shared<console_prompt_input_stream>(name);
+	return std::make_shared<console_prompt_input_stream>(name,
+		label_width);
 }
 
 inline std::optional<std::string> console_prompt_input_stream::get(size_t time_point) {
 	LOG_TRACE << "get/time_point: " << time_point;
 
 	std::cout << name << "[" << time_point << "]"
-		<< spacing(name, max_length) << " := ";
+		<< spacing(name, label_width) << " := ";
 
 	std::optional<std::string> result = this->get();
 	// Empty/failed read means read() will treat this as end-of-input: close
@@ -137,15 +157,14 @@ inline std::optional<std::string> repl_pending_input_stream::get(
 // -- console_prompt_output_stream --
 
 inline console_prompt_output_stream::console_prompt_output_stream(
-	const std::string& name) : name(name)
-{
-	max_length = std::max(max_length, name.length());
-}
+	const std::string& name, size_t label_width)
+	: name(name), label_width(label_width) {}
 
 inline std::shared_ptr<serialized_constant_output_stream>
 	console_prompt_output_stream::rebuild()
 {
-	return std::make_shared<console_prompt_output_stream>(name);
+	return std::make_shared<console_prompt_output_stream>(name,
+		label_width);
 }
 
 inline bool console_prompt_output_stream::put(const std::string& value,
@@ -154,7 +173,7 @@ inline bool console_prompt_output_stream::put(const std::string& value,
 	LOG_TRACE << "put/value: " << value;
 	LOG_TRACE << "put/time_point: " << time_point;
 	std::cout << name << "[" << time_point << "]"
-		<< spacing(name, max_length) << " := ";
+		<< spacing(name, label_width) << " := ";
 	bool result = this->put(value);
 	return result;
 }
@@ -194,17 +213,9 @@ inline std::shared_ptr<serialized_constant_input_stream>
 }
 
 inline std::optional<std::string> file_input_stream::get() {
-	std::string line;
-	if (!std::getline(file, line)) {
-		// A file that never opened also reads as end of file to getline;
-		// the cause waits for the reader, which drains the pending report.
-		if (!file.is_open()) {
-			report rep;
-			rep.error(code::io_error, "failed to open file",
-				{{label::name, filename}});
-			note_pending_report(std::move(rep));
-			return std::nullopt;
-		}
+	// Both the first read and the scan past blank rows can stop
+	// because of a read error. Only normal EOF ends the run quietly.
+	auto end_of_input = [&]() -> std::optional<std::string> {
 		// a read that failed (reading a directory on Linux sets badbit)
 		if (file.bad()) {
 			report rep;
@@ -215,9 +226,30 @@ inline std::optional<std::string> file_input_stream::get() {
 		}
 		LOG_DEBUG << "End of the input file " << filename;
 		return std::string{};
+	};
+	std::string line;
+	if (held_row) {
+		// the value row a blank-row error looked ahead to: it is the next
+		// row, so a reader that goes on after the error reads it
+		line = std::move(*held_row);
+		held_row.reset();
+	} else if (!std::getline(file, line)) {
+		// A file that never opened also reads as end of file to getline;
+		// the cause waits for the reader, which drains the pending report.
+		if (!file.is_open()) {
+			report rep;
+			rep.error(code::io_error, "failed to open file",
+				{{label::name, filename}});
+			note_pending_report(std::move(rep));
+			return std::nullopt;
+		}
+		return end_of_input();
 	}
 	// A CRLF file read where the line end is "\n" leaves the "\r".
 	if (!line.empty() && line.back() == '\r') line.pop_back();
+	// only the first row read from the file can start with a byte order
+	// mark, as only the first line of stdin does
+	if (first_row) first_row = false, term::drop_utf8_bom(line);
 	auto blank = [](const std::string& s) {
 		return s.find_first_not_of(" \t\r\v\f") == std::string::npos;
 	};
@@ -227,14 +259,16 @@ inline std::optional<std::string> file_input_stream::get() {
 		std::string rest;
 		while (std::getline(file, rest))
 			if (!blank(rest)) {
+				// keep the row for the next get(): dropping it would lose
+				// the value and shift every later row by one
+				held_row = std::move(rest);
 				report rep;
 				rep.error(code::io_error, "the input file has a blank row "
 					"before a value", {{label::name, filename}});
 				note_pending_report(std::move(rep));
 				return std::nullopt;
 			}
-		LOG_DEBUG << "End of the input file " << filename;
-		return std::string{};
+		return end_of_input();
 	}
 	LOG_TRACE << "get/line: " << line;
 	if (next_row) ++*next_row;
@@ -392,14 +426,16 @@ inline bool file_output_stream::prepare_deferred() {
 	return true;
 }
 
-inline void file_output_stream::commit_deferred() {
-	if (!deferred || !prepared) return;
+inline bool file_output_stream::commit_deferred() {
+	if (!deferred || !prepared) return true;
 	std::error_code ec;
 	std::filesystem::resize_file(filename, 0, ec);
 	// not resizable (it is held, so it exists): reopen, which empties it
 	if (ec) { file.close(); file.clear(); file.open(filename); }
 	deferred = prepared = false;
 	created_path.clear();
+	// a failed reopen stays on the stream: put() reports it too
+	return file.is_open();
 }
 
 inline void file_output_stream::abandon_deferred() {
@@ -439,9 +475,11 @@ inline vector_input_stream::vector_input_stream(
 inline std::shared_ptr<serialized_constant_input_stream>
 	vector_input_stream::rebuild()
 {
-	auto copy = std::make_shared<vector_input_stream>(values, current);
-	copy->delivered = delivered;
-	return copy;
+	// The copy keeps its own re-delivery cache: it serves a step entered
+	// again within one run, and a new run (an interpreter built from the
+	// same context) must not replay what the earlier run last took, only
+	// continue at the shared cursor.
+	return std::make_shared<vector_input_stream>(values, current);
 }
 
 inline std::optional<std::string> vector_input_stream::get() {
@@ -550,10 +588,12 @@ result<void> io_context<node>::update_types(
 		if (adt_streams.contains(dict(name))
 			|| inputs.contains(var) || outputs.contains(var)
 			|| by_name(name)) continue;
+		// What is missing is a direction, and any name takes one once it
+		// is declared: name both declarations that give it.
 		return r.with_error(code::invalid_input_stream,
-			"undefined I/O stream; a stream name must be \"this\","
-			" \"u\", or start with 'i' or 'o'",
-			{{label::name, name}});
+			"undefined I/O stream " + name + ": declare its direction "
+			"first (" + name + " := in console or " + name
+			+ " := out console), or use a name starting with 'i' or 'o'");
 	}
 	// update types of inputs and outputs
 	// and create a default console stream if not defined
@@ -668,6 +708,8 @@ inline adt_shape_node adt_build_shape(
 	for (const auto& path : paths) {
 		adt_shape_node* cur = &root;
 		for (size_t i = 0; i < path.size(); ++i) {
+			if (!cur->children.contains(path[i]))
+				cur->order.push_back(path[i]);
 			auto& child = cur->children[path[i]];
 			if (i + 1 == path.size()) child.is_leaf = true;
 			cur = &child;
@@ -698,6 +740,8 @@ struct adt_wire_value {
 	std::string leaf;
 	/// Members, when not is_leaf.
 	std::map<size_t, adt_wire_value> object;
+	/// The member keys in written order.
+	std::vector<size_t> order;
 };
 
 // First descendant of @p nt reached by a plain pre-order walk from @p n
@@ -799,7 +843,14 @@ inline result<adt_wire_value> adt_parse_wire_tuple(tref tuple_value_node) {
 		if (leaf_node) {
 			tref vc = adt_wire_find(leaf_node, adt_parser::value_chars);
 			v.is_leaf = true;
-			v.leaf = vc ? adt_parser::tree::get(vc).get_terminals() : std::string{};
+			// The grammar admits quotes inside a leaf only in pairs.
+			if (vc) {
+				const auto text = adt_parser::tree::get(vc).get_terminals();
+				for (size_t i = 0; i < text.size(); ++i) {
+					v.leaf += text[i];
+					if (text[i] == '"') ++i;
+				}
+			}
 		} else {
 			if (!nested_node)
 				return r.with_error(code::parse_error,
@@ -808,14 +859,38 @@ inline result<adt_wire_value> adt_parse_wire_tuple(tref tuple_value_node) {
 			TAU_TRY(v, adt_parse_wire_tuple(nested_node));
 		}
 		parsed.object.emplace(key_sid, std::move(v));
+		parsed.order.push_back(key_sid);
 	}
 	return r.with_value(std::move(parsed));
 }
 
+/** @brief Nesting depth of @p shape: the length of its longest member path. */
+inline size_t adt_shape_depth(const adt_shape_node& shape) {
+	size_t d = 0;
+	for (const auto& [name, child] : shape.children)
+		d = std::max(d, 1 + adt_shape_depth(child));
+	return d;
+}
+
 /** @brief Parse @p src (one wire literal line) into an `adt_wire_value`;
- *  an error, with the wire parser's message, when it does not parse. */
-inline result<adt_wire_value> adt_parse_wire(const std::string& src) {
+ *  an error, with the wire parser's message, when it does not parse or when
+ *  its braces nest deeper than @p max_depth (the type's own nesting depth, so
+ *  a literal that cannot match is refused before the recursive parse). */
+inline result<adt_wire_value> adt_parse_wire(const std::string& src,
+	size_t max_depth)
+{
 	result<adt_wire_value> r;
+	// Braces inside a quoted text do not nest (a doubled quote toggles twice).
+	size_t depth = 0;
+	bool quoted = false;
+	for (char c : src) {
+		if (c == '"') quoted = !quoted;
+		else if (!quoted && c == '{' && ++depth > max_depth)
+			return r.with_error(code::parse_error, "ADT wire: nested "
+				"deeper than the type allows",
+				{{label::value, truncate_for_message(src)}});
+		else if (!quoted && c == '}' && depth) --depth;
+	}
 	auto parsed = adt_parser::instance().parse(src.c_str(), src.size());
 	if (!parsed.found)
 		return r.with_error(code::parse_error, "ADT wire: "
@@ -843,6 +918,12 @@ inline result<void> adt_validate_collect(const adt_shape_node& shape,
 			return r.with_error(code::parse_error, "ADT wire: expected a "
 				"leaf value, got a nested object",
 				{{label::path, adt_path_str(path)}});
+		// An empty value is no value: interpreter::read() takes an empty
+		// leaf for the end of the input, as a plain stream's empty value
+		// is refused with a parse error.
+		if (wv.leaf.empty())
+			return r.with_error(code::parse_error, "ADT wire: empty "
+				"leaf value", {{label::path, adt_path_str(path)}});
 		out[path] = wv.leaf;
 		return r.with_value();
 	}
@@ -850,7 +931,12 @@ inline result<void> adt_validate_collect(const adt_shape_node& shape,
 		return r.with_error(code::parse_error, "ADT wire: expected a "
 			"nested object, got a leaf value",
 			{{label::path, adt_path_str(path)}});
-	for (const auto& [key_sid, child_val] : wv.object) {
+	// Keys are checked in written order and missing ones in declared
+	// order, so a diagnostic names the same key in every session: the
+	// maps are ordered by string ids, which follow the names a session
+	// interned first.
+	for (size_t key_sid : wv.order) {
+		const adt_wire_value& child_val = wv.object.at(key_sid);
 		auto it = shape.children.find(key_sid);
 		if (it == shape.children.end())
 			return r.with_error(code::parse_error, "ADT wire: unknown key",
@@ -862,8 +948,7 @@ inline result<void> adt_validate_collect(const adt_shape_node& shape,
 		TAU_TRY_VOID(std::move(ok));
 	}
 	if (wv.object.size() != shape.children.size())
-		for (const auto& [key_sid, child_shape] : shape.children) {
-			(void)child_shape;
+		for (size_t key_sid : shape.order) {
 			if (!wv.object.contains(key_sid))
 				return r.with_error(code::parse_error,
 					"ADT wire: missing key",
@@ -909,7 +994,15 @@ inline void adt_fmt_insert(adt_fmt_node& node, const std::vector<size_t>& path,
 // value, an interior node as `{ key: ..., ... }` in stored (declaration)
 // member order.
 inline std::string adt_fmt_print(const adt_fmt_node& node) {
-	if (node.is_leaf) return "\"" + node.leaf + "\"";
+	if (node.is_leaf) {
+		std::string s(1, '"');
+		for (char c : node.leaf) {
+			if (c == '"') s += '"';
+			s += c;
+		}
+		s += '"';
+		return s;
+	}
 	std::string s = "{ ";
 	bool first = true;
 	for (const auto& child : node.children) {
@@ -1007,22 +1100,27 @@ typename adt_tuple_reader<node>::read_status
 	memo_leaves.clear();
 	memo_ok = false;
 	memo_report = report{};
-	auto wv = adt_parse_wire(*line);
 	// A line that fails is refused, so that a physical stream keeping a
 	// step's value for the step entered again (vector_input_stream) hands
-	// out the next line, a correction, instead.
-	if (!wv.has_value()) {
-		memo_report = std::move(wv).report();
+	// out the next line, a correction, instead. The error names what is
+	// wrong (a duplicate, unknown or missing key, a malformed value); a
+	// second one names the row and its time point, for a row that does not
+	// parse as for one that does not fit the type.
+	auto refuse_row = [&](report&& why) {
+		result<void> rr;
+		rr.append(std::move(why));
+		rr.error(code::parse_error, "ADT wire: the row is refused",
+			{{label::value, truncate_for_message(*line)},
+			 {label::time_point, time_point}});
+		memo_report = std::move(rr).report();
 		physical->reject(time_point);
 		return read_status::failed;
-	}
+	};
+	auto wv = adt_parse_wire(*line, adt_shape_depth(shape));
+	if (!wv.has_value()) return refuse_row(std::move(wv).report());
 	std::vector<size_t> path;
 	auto valid = adt_validate_collect(shape, wv.value(), path, memo_leaves);
-	if (!valid.has_value()) {
-		memo_report = std::move(valid).report();
-		physical->reject(time_point);
-		return read_status::failed;
-	}
+	if (!valid.has_value()) return refuse_row(std::move(valid).report());
 	memo_ok = true;
 	return read_status::ok;
 }
@@ -1106,8 +1204,25 @@ void adt_member_input_stream<node>::reject(size_t time_point) {
 template <NodeType node>
 adt_tuple_writer<node>::adt_tuple_writer(
 	std::unique_ptr<serialized_constant_output_stream> physical,
+	const adt_stream_layout<node>& layout,
+	const subtree_map<node, size_t>& outputs)
+	: adt_tuple_writer(std::move(physical), layout)
+{
+	// Each plan builds new adapters. A missing member cannot arrive
+	// later on this writer, even if a revision connects that member.
+	connected = std::ranges::all_of(layout.components, [&](const auto& c) {
+		return c.io_var && outputs.contains(c.io_var->get());
+	});
+}
+
+template <NodeType node>
+adt_tuple_writer<node>::adt_tuple_writer(
+	std::unique_ptr<serialized_constant_output_stream> physical,
 	const adt_stream_layout<node>& layout)
-	: physical(std::move(physical)), layout(layout) {}
+	: physical(std::move(physical)), layout(layout)
+{
+	for (const auto& c : layout.components) paths.insert(c.path);
+}
 
 template <NodeType node>
 std::string adt_tuple_writer<node>::format(
@@ -1148,6 +1263,15 @@ result<void> adt_tuple_writer<node>::collect(size_t time_point,
 	// exactly once per time point) that means the record for this time
 	// point is never emitted, which is the intended fail-safe: better a
 	// dropped step (reported) than a step written from stale data.
+	// A foreign key must never count towards a complete record.
+	if (!paths.contains(path)) {
+		pending.erase(time_point);
+		return r.with_error(code::invalid_argument,
+			"unknown member of the tuple output stream",
+			{{label::name, dict(layout.root_name_sid)},
+			 {label::path, adt_path_str(path)},
+			 {label::time_point, time_point}});
+	}
 	auto pit = pending.find(time_point);
 	if (pit != pending.end() && pit->second.contains(path)) {
 		pending.erase(pit);
@@ -1157,6 +1281,7 @@ result<void> adt_tuple_writer<node>::collect(size_t time_point,
 					+ adt_path_str(path)},
 			 {label::time_point, time_point}});
 	}
+	if (!connected) return r.with_value();
 	auto& rec = pending[time_point];
 	rec[path] = leaf;
 	if (rec.size() < layout.components.size())

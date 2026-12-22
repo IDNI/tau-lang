@@ -5,6 +5,8 @@
 #include "backends/cvc5/cvc5_term_text.h"
 #include "bounded_child.h"
 
+#include <filesystem>
+#include <fstream>
 #include <limits>
 
 #undef LOG_CHANNEL_NAME
@@ -14,6 +16,117 @@ namespace idni::tau_lang {
 
 using namespace cvc5;
 using namespace idni;
+
+namespace bv_zero_extension_detail {
+
+// A term and the width of the narrower value it is the zero-extension of.
+struct narrowed { Term term; size_t width; };
+
+// The binary digits of the bitvector constant @p t without leading zeros
+// (empty for 0), so what is left is the number of bits the value needs.
+inline std::string significant_bits(const Term& t) {
+	const std::string digits = t.getBitVectorValue(2);
+	const size_t first = digits.find('1');
+	return first == std::string::npos ? std::string() : digits.substr(first);
+}
+
+// The constant with the significant digits @p sig at width @p width (which
+// they must fit).
+inline Term constant_of_width(const std::string& sig, size_t width) {
+	return make_bitvector_value(width,
+		std::string(width - sig.size(), '0') + sig, 2);
+}
+
+// The term of width w whose zero-extension to the width of @p t is @p t,
+// built from the operators that commute with a zero-extension: ^, & and |
+// (the zero high bits of every operand give a zero high bit), a logical
+// right shift by a constant (it moves only zeros into the high bits), the
+// zero-extension itself and a constant that fits w bits. The complement is
+// not one of them (it sets the high bits), nor are the shift left, the sum
+// and the product (they carry into the high bits). @p hint is the width the
+// caller already knows (0 if none), which is what a constant is read at; a
+// term of another width than the hint does not narrow. @p budget bounds the
+// nodes looked at, so a large term only costs this bounded walk.
+inline std::optional<narrowed> narrow_zero_extension(const Term& t,
+	size_t hint, size_t& budget)
+{
+	if (budget == 0) return std::nullopt;
+	--budget;
+	switch (t.getKind()) {
+	case Kind::BITVECTOR_ZERO_EXTEND: {
+		const Term inner = t[0];
+		const size_t width = inner.getSort().getBitVectorSize();
+		if (hint != 0 && hint != width) return std::nullopt;
+		return narrowed{ inner, width };
+	}
+	case Kind::CONST_BITVECTOR: {
+		if (hint == 0) return std::nullopt;
+		const std::string sig = significant_bits(t);
+		if (sig.size() > hint) return std::nullopt;
+		return narrowed{ constant_of_width(sig, hint), hint };
+	}
+	case Kind::BITVECTOR_XOR: case Kind::BITVECTOR_AND:
+	case Kind::BITVECTOR_OR: {
+		std::vector<std::optional<narrowed>> parts;
+		size_t width = hint;
+		for (size_t i = 0; i < t.getNumChildren(); ++i) {
+			parts.push_back(narrow_zero_extension(t[i], hint, budget));
+			if (width == 0 && parts.back()) width = parts.back()->width;
+		}
+		if (width == 0) return std::nullopt;
+		// a constant operand waits for the width of its siblings
+		std::vector<Term> operands;
+		for (size_t i = 0; i < parts.size(); ++i) {
+			if (!parts[i])
+				parts[i] = narrow_zero_extension(t[i], width, budget);
+			if (!parts[i] || parts[i]->width != width)
+				return std::nullopt;
+			operands.push_back(parts[i]->term);
+		}
+		return narrowed{ cvc5_term_manager.mkTerm(t.getKind(), operands),
+			width };
+	}
+	case Kind::BITVECTOR_LSHR: {
+		if (t[1].getKind() != Kind::CONST_BITVECTOR) return std::nullopt;
+		auto value = narrow_zero_extension(t[0], hint, budget);
+		if (!value) return std::nullopt;
+		const size_t width = value->width;
+		// An amount of width bits or more leaves 0 at either width. One
+		// that does not fit width bits is therefore taken as width itself
+		// (which fits, as width < 2^width).
+		const std::string sig = significant_bits(t[1]);
+		const Term amount = sig.size() > width
+			? make_bitvector_value(width, static_cast<uint64_t>(width))
+			: constant_of_width(sig, width);
+		return narrowed{ make_bitvector_shr(value->term, amount), width };
+	}
+	default: return std::nullopt;
+	}
+}
+
+// The two sides of an equation, narrowed to the one width they are both the
+// zero-extension from, or nullopt when they are not (or already that
+// width). Zero-extension is injective, so the sides are equal exactly when
+// the narrowed sides are, and the comparison is decided at the narrow
+// width: the cost of a quantified question grows steeply with the width.
+inline std::optional<std::pair<Term, Term>> narrow_equation_sides(
+	const Term& lhs, const Term& rhs)
+{
+	if (!lhs.getSort().isBitVector() || !rhs.getSort().isBitVector())
+		return std::nullopt;
+	const size_t full = lhs.getSort().getBitVectorSize();
+	size_t budget = 64;
+	auto a = narrow_zero_extension(lhs, 0, budget);
+	auto b = narrow_zero_extension(rhs, 0, budget);
+	// a side that is only a constant takes the width of the other
+	if (a && !b) b = narrow_zero_extension(rhs, a->width, budget);
+	else if (!a && b) a = narrow_zero_extension(lhs, b->width, budget);
+	if (!a || !b || a->width != b->width || a->width >= full)
+		return std::nullopt;
+	return std::pair<Term, Term>{ a->term, b->term };
+}
+
+} // namespace bv_zero_extension_detail
 
 // Forward declaration: the 3-arg convenience overload below calls this
 // (textually later in the file) with an explicit template argument, which
@@ -242,8 +355,17 @@ result<bv> bv_eval_node(const typename tree<node>::traverser& form, subtree_map<
 		switch (nt) {
 		case tau::wff_and: return make_term_and(lhs, rhs);
 		case tau::wff_or: return make_term_or(lhs, rhs);
-		case tau::bf_eq: return make_term_equal(lhs, rhs);
-		case tau::bf_neq: return make_term_distinct(lhs, rhs);
+		case tau::bf_eq: case tau::bf_neq: {
+			// Sides that are zero-extensions of one narrower width are
+			// compared at that width: the answer is the same, and cvc5 and
+			// the bits work at the narrow width.
+			const auto narrow = bv_zero_extension_detail
+				::narrow_equation_sides(lhs, rhs);
+			const bv& l = narrow ? narrow->first : lhs;
+			const bv& rr = narrow ? narrow->second : rhs;
+			return nt == tau::bf_eq ? make_term_equal(l, rr)
+				: make_term_distinct(l, rr);
+		}
 		case tau::bf_lteq: return make_term_less_equal(lhs, rhs);
 		case tau::bf_nlteq: return make_term_not(make_term_less_equal(lhs, rhs));
 		case tau::bf_gt: return make_term_greater(lhs, rhs);
@@ -751,15 +873,67 @@ inline bool bv_limited_by_command() {
 }
 
 /**
+ * @brief The verdict of a bitvector question from @p out, what the bounded
+ * child asking it gave (run_bounded, run_bounded_child).
+ *
+ * A child killed at its bound passed the time the user gave the question
+ * (`bv_solve_timeout`, or the deadline a scope shares): that is unknown,
+ * sets @p ran_out and notes the budget, with the child's error, for the
+ * boundary of the unit of work (`note_time_budget_exhausted`), which turns
+ * the missing answer into the error that names the limit.
+ * A child that could not be started or ended without a valid answer (a
+ * pipe or fork that failed, a cvc5 exception, a signal, a byte that is no
+ * verdict) met no limit of the user's: noting it as a budget made the
+ * command answer a time limit nobody set, and the self-check take it for
+ * one. It is no verdict either, and the question is not asked again in the
+ * process: it is only reached under a limit of the command (a user time
+ * limit, a memory limit or bv-solve-timeout), which cvc5 in the process
+ * would not honour, and a crash of cvc5 would end the whole process.
+ * @p failure gets an `internal_error` carrying the child's error, no
+ * budget is noted and the verdict is unknown.
+ * @param out The outcome of the child.
+ * @param ran_out Out: set to `true` when the budget ran out; never cleared.
+ * @param failure Out: gets the `internal_error` of a child that gave no
+ * verdict, with the child's error.
+ * @return The verdict; unknown when cvc5 gave up, the budget ran out or the
+ * child gave no verdict.
+ */
+inline bv_sat_status bv_bounded_verdict(bounded_outcome out, bool& ran_out,
+	diag::report& failure)
+{
+	if (out.status == bounded_outcome::done
+		&& out.value <= (uint8_t)bv_sat_status::unknown)
+			return (bv_sat_status)out.value;
+	if (out.status != bounded_outcome::timed_out) {
+		failure.append(std::move(out.rep));
+		if (out.status == bounded_outcome::done)
+			failure.error(code::internal_error, "the bounded child "
+				"gave no verdict of a bitvector question",
+				{{ label::value, std::to_string(out.value) }});
+		else failure.error(code::internal_error, "the process deciding "
+			"a bitvector question ended without an answer");
+		return bv_sat_status::unknown;
+	}
+	ran_out = true;
+	// the child's error travels with the note to the boundary of the unit
+	// of work, which turns the missing answer into an error
+	note_time_budget_exhausted(bv_solve_timeout_message(),
+		std::move(out.rep));
+	return bv_sat_status::unknown;
+}
+
+/**
  * @brief The verdict of @p solver's single checkSat; with @p bounded, run in
  * a child process killed at @p deadline.
  *
  * Without fork the child is a new process of this program, which gets
  * @p question as text (bv_check_sat_request); a question with no text is
  * checked in the process, as without a bound.
- * A child that passes the deadline, or ends without answering, gives
- * unknown, sets @p ran_out and notes the budget, with the child's error,
- * for the boundary of the unit of work (`note_time_budget_exhausted`).
+ * A child that passes the deadline gives unknown, sets @p ran_out and notes
+ * the budget, with the child's error, for the boundary of the unit of work
+ * (`note_time_budget_exhausted`); a child that ends without answering is
+ * no limit: it gives unknown and an `internal_error` in @p failure, and the
+ * question is not asked again in the process (bv_bounded_verdict).
  * @param solver Solver holding the asserted question.
  * @param question The term asserted in @p solver.
  * @param alternating Whether @p solver took
@@ -774,6 +948,8 @@ inline bool bv_limited_by_command() {
  * as any (seventeen values of four bits that must all differ). The child
  * ends at the limit (run_bounded, spawn_capture), and the check with it.
  * @param ran_out Out: set to `true` when the budget ran out; never cleared.
+ * @param failure Out: gets the `internal_error` of a child that ended
+ * without an answer.
  * @param quantifier_free Whether @p solver took
  * `config_cvc5_solver_quantifier_free` instead.
  * @return The verdict; unknown when cvc5 gave up or the budget ran out.
@@ -781,7 +957,7 @@ inline bool bv_limited_by_command() {
 inline bv_sat_status bv_check_sat(cvc5::Solver& solver,
 	const cvc5::Term& question, bool alternating, bool bounded,
 	std::chrono::steady_clock::time_point deadline, bool& ran_out,
-	bool quantifier_free = false)
+	diag::report& failure, bool quantifier_free = false)
 {
 	auto verdict = [&solver] {
 		auto r = solver.checkSat();
@@ -808,23 +984,196 @@ inline bv_sat_status bv_check_sat(cvc5::Solver& solver,
 		if (!request) return verdict();
 		out = run_bounded_child("bv-check-sat", *request, bound);
 	}
-	if (out.status == bounded_outcome::done) {
-		if (out.value <= (uint8_t)bv_sat_status::unknown)
-			return (bv_sat_status)out.value;
-		out.status = bounded_outcome::failed;
-		out.rep.error(code::runtime_error, "the bounded child gave no "
-			"verdict of a bitvector question", {{ label::value,
-			std::to_string(out.value) }});
+	return bv_bounded_verdict(std::move(out), ran_out, failure);
+}
+
+/**
+ * @brief The widest product of two values a table of @p nodes can hold, by
+ * the measured size of its BDD: about 85 thousand nodes at 10 bits and
+ * seven times more every two bits, in the quarter of the table a product
+ * gets (cvc5_bitblast_sat). A wider one would fill the table on a product
+ * that cannot fit, so the attempt declines it at once instead.
+ * @param nodes The node budget of the table.
+ * @return At least cvc5_bitblast_product_width.
+ */
+inline size_t bv_product_width_within(size_t nodes) {
+	size_t width = cvc5_bitblast_product_width;
+	for (size_t size = 85000; size / 3 * 8 <= nodes / 4; size = size / 3 * 8)
+		++width;
+	return width;
+}
+
+/**
+ * @brief Bytes a node of cvc5_bitblast_sat's table costs at most once its
+ * tables settle: the node, its slots of the unique table and its four memo
+ * entries with their slots (data_bdd). Growing and collecting copy these
+ * for a moment, at most twice over. Measured, a table of 2^20 nodes adds
+ * about a hundred megabytes.
+ */
+inline constexpr size_t bv_bitblast_bytes_per_node = 256;
+
+/**
+ * @brief The largest table bv_decide_on_growing_bits may take now: under a
+ * memory limit of the command (global_limits.h), the nodes whose bytes
+ * (bv_bitblast_bytes_per_node) are at most half of what the command may
+ * still add, so that the table stops on its own size before the limit, its
+ * copies included; never more than `bv_bitblast_retry_max_nodes`, with a
+ * memory limit or without one. Never more than cvc5_bitblast_sat can count
+ * four times over.
+ * @return The nodes; 0 when no memory is left.
+ */
+inline size_t bv_growing_bits_cap() {
+	const size_t most = std::min<size_t>(data_bdd::max_ids - 1,
+		SIZE_MAX / 8);
+	if (!limits_memory())
+		return std::min(bv_bitblast_retry_max_nodes, most);
+	// a memory limit only lowers the cap: a large one must not let the
+	// retry build more than it does without a limit
+	const uint64_t share = limits_memory_left() / 2
+		/ bv_bitblast_bytes_per_node;
+	return (size_t)std::min<uint64_t>(share,
+		std::min(bv_bitblast_retry_max_nodes, most));
+}
+
+/**
+ * @brief The verdict of @p question on its bits, on tables that double from
+ * twice `bv_bitblast_max_nodes` and with products as wide as each table can
+ * hold (bv_product_width_within), for a question the first attempt on the
+ * bits declined for want of room.
+ *
+ * The BDD of the bits decides a question exactly under any quantifier
+ * alternation (cvc5_bitblast_sat); only its size bounds it. The retry keeps
+ * within a budget of its own, so that it never takes from the question an
+ * answer cvc5 would give within the limits of the command: its tables grow
+ * at most to bv_growing_bits_cap, read again before each, and it stops at
+ * half the time the question and the command have left. One
+ * that outgrows that budget leaves the question to cvc5, as without the
+ * retry. All the tables before the last cost as much as the last one at
+ * most, and a product too wide for a table is declined before any of its
+ * work.
+ * @param question A translated, Boolean cvc5 term.
+ * @param max_width Widest bit-vector sort taken.
+ * @param deadline When the question's own time is up.
+ * @param late Out: set to `true` exactly when the bits stopped at
+ * @p deadline.
+ * @return The verdict; nullopt when it stopped at @p deadline, when the
+ * largest table of its budget could not hold the bits, when it spent its
+ * share of the command's time, or when the bits decline the question for
+ * another reason than room.
+ */
+inline std::optional<bool> bv_decide_on_growing_bits(
+	const cvc5::Term& question, size_t max_width,
+	std::chrono::steady_clock::time_point deadline, bool& late)
+{
+	using clock = std::chrono::steady_clock;
+	late = false;
+	if (!bv_bitblast_retry_max_nodes) return std::nullopt;
+	// half the time the question and the command have left, the rest
+	// for cvc5
+	clock::time_point stop = deadline;
+	if (deadline != clock::time_point::max()) {
+		const auto now = clock::now();
+		if (deadline <= now) { late = true; return std::nullopt; }
+		stop = now + (deadline - now) / 2;
 	}
-	ran_out = true;
-	// the child's error travels with the note to the boundary of the unit
-	// of work, which turns the missing answer into an error
-	note_time_budget_exhausted(out.status == bounded_outcome::timed_out
-		? bv_solve_timeout_message()
-		: "the process deciding a bitvector question ended without an "
-			"answer",
-		std::move(out.rep));
-	return bv_sat_status::unknown;
+	if (const auto command = limits_deadline()) {
+		const auto now = clock::now();
+		if (*command <= now) return std::nullopt;
+		stop = std::min(stop, now + (*command - now) / 2);
+	}
+	const size_t first = std::max(bv_bitblast_max_nodes, size_t{ 1 });
+	size_t cap = bv_growing_bits_cap();
+	if (cap < first) {
+		LOG_DEBUG << "No room for the bits past a table of " << cap
+			<< " nodes";
+		return std::nullopt;
+	}
+	// past half the cap, one more attempt, with the wider products it holds
+	size_t nodes = first > cap / 2 ? cap : 2 * first;
+	for (;;) {
+		bool outgrown = false;
+		auto verdict = cvc5_bitblast_sat(question, max_width, nodes,
+			stop, &late, bv_product_width_within(nodes), &outgrown);
+		if (verdict) {
+			LOG_DEBUG << "Decided on the bits (BDD, " << nodes
+				<< " nodes): " << (*verdict ? "sat" : "unsat");
+			return verdict;
+		}
+		// only the question's own deadline answers unknown: the share
+		// of the command's time leaves the question to cvc5
+		if (late) {
+			late = clock::now() >= deadline;
+			return std::nullopt;
+		}
+		if (!outgrown) return std::nullopt;
+		// what the command may still add bounds the next table too
+		cap = std::min(cap, bv_growing_bits_cap());
+		if (nodes >= cap) {
+			LOG_DEBUG << "The bits outgrew a table of " << nodes
+				<< " nodes";
+			return std::nullopt;
+		}
+		nodes = nodes > cap / 2 ? cap : 2 * nodes;
+	}
+}
+
+/**
+ * @brief The verdict of @p question on its bits, for a question cvc5 left
+ * unknown with no budget spent.
+ *
+ * A bitvector question has an answer, and its bits give it
+ * (cvc5_bitblast_sat); cvc5's quantifier instantiation is incomplete, and
+ * its unknown says nothing about the question. This is the last procedure
+ * the question gets, so no budget of tau's own ends it: the bits take it at
+ * any width, on tables that double from twice `bv_bitblast_max_nodes` up to
+ * as many nodes as a table can name, and only the limits the user set stop
+ * them. A limit of the command reached while they work (the BDD checks
+ * them as it grows) ends the command with that limit, as everywhere else
+ * (global_limits.h); the question's own time (`bv-solve-timeout`) passing
+ * sets @p late. A product too wide for a table (bv_product_width_within)
+ * is declined at once there, and the largest table takes a product of any
+ * width, so a product of two 32-bit values runs until it is decided or a
+ * limit stops it, never ending undecided on a bound of its own.
+ * @param question A translated, Boolean cvc5 term.
+ * @param deadline When the question's own time is up.
+ * @param late Out: set when the bits stopped at @p deadline.
+ * @return The verdict; nullopt when the bits stopped at @p deadline, when
+ * they decline the question for another reason than room (an operator
+ * without a circuit), or when even a table of data_bdd::max_ids nodes
+ * could not hold them.
+ */
+inline std::optional<bool> bv_decide_what_cvc5_left(
+	const cvc5::Term& question,
+	std::chrono::steady_clock::time_point deadline, bool& late)
+{
+	const size_t most = std::min<size_t>(data_bdd::max_ids - 1,
+		SIZE_MAX / 8);
+	const size_t first = std::max(bv_bitblast_max_nodes, size_t{ 1 });
+	size_t nodes = first > most / 2 ? most : 2 * first;
+	late = false;
+	for (;;) {
+		bool outgrown = false;
+		// the largest table declines no product before trying it
+		const size_t product_width = nodes >= most
+			? std::numeric_limits<size_t>::max()
+			: bv_product_width_within(nodes);
+		const auto v = cvc5_bitblast_sat(question,
+			std::numeric_limits<size_t>::max(), nodes, deadline, &late,
+			product_width, &outgrown);
+		if (v) {
+			LOG_DEBUG << "cvc5 left it unknown, decided on the bits "
+				"(BDD, " << nodes << " nodes): "
+				<< (*v ? "sat" : "unsat");
+			return v;
+		}
+		if (late || !outgrown) return std::nullopt;
+		if (nodes >= most) {
+			LOG_DEBUG << "The bits outgrew a table of " << nodes
+				<< " nodes";
+			return std::nullopt;
+		}
+		nodes = nodes > most / 2 ? most : 2 * nodes;
+	}
 }
 
 /** @internal @copydoc bv_formula_sat_status @endinternal */
@@ -976,11 +1325,18 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form) {
 				++bv_quantifier_free_decisions;
 				// the questions of a scope sharing one budget all count
 				// against it, as on the quantified path below
+				diag::report qf_failure;
 				auto qf_result = bv_check_sat(qf_solver,
 					qf_expr.value(), false,
 					shared_deadline().has_value()
 						|| bv_needs_bound(qf_expr.value()),
-					qf_deadline, ran_out, true);
+					qf_deadline, ran_out, qf_failure, true);
+				// a child that ended without an answer is an error,
+				// never a verdict and never a cached one
+				if (qf_failure.has_error()) {
+					rep.append(std::move(qf_failure));
+					return rep;
+				}
 				LOG_DEBUG << "Verdict of cvc5 on the quantifier-free matrix: "
 					<< (qf_result == bv_sat_status::sat ? "sat"
 						: qf_result == bv_sat_status::unsat ? "unsat"
@@ -1040,14 +1396,30 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form) {
 	// On the bits each is one quantification of a circuit, so a question
 	// that holds one is tried there at any width; the node budget and the
 	// time budget still bound it.
-	const size_t bits_width = bv_bitblast_max_width
-		&& tau::get(form).find_top(is_functional_quantifier<node>)
+	const bool functional =
+		tau::get(form).find_top(is_functional_quantifier<node>) != nullptr;
+	const size_t bits_width = bv_bitblast_max_width && functional
 		? std::numeric_limits<size_t>::max() : bv_bitblast_max_width;
 	if (bv_bitblast_max_nodes) {
-		bool late = false;
-		if (auto v = cvc5_bitblast_sat(expr.value(), bits_width,
-			bv_bitblast_max_nodes, deadline, &late))
-		{
+		bool late = false, outgrown = false;
+		auto v = cvc5_bitblast_sat(expr.value(), bits_width,
+			bv_bitblast_max_nodes, deadline, &late,
+			cvc5_bitblast_product_width, &outgrown);
+		// Under quantifier alternation or a functional quantifier cvc5's
+		// instantiation does not finish past a few bits on what the bits
+		// declined for want of room (`all x ex y (y * y = x * x)` at 16
+		// bits, a fex of a product of two values): the bits try again on
+		// larger tables first, within a budget of their own under the
+		// limits of the command (bv_decide_on_growing_bits). They decide
+		// exactly, so the verdict is the question's; past the budget the
+		// question goes to cvc5 as before.
+		// Only up to bv_bitblast_max_width, also with a fex or fall: the
+		// bits of wider values that outgrew the first table hardly fit in
+		// any.
+		if (!v && !late && outgrown && (alternating || functional))
+			v = bv_decide_on_growing_bits(expr.value(),
+				bv_bitblast_max_width, deadline, late);
+		if (v) {
 			LOG_DEBUG << "Decided on the bits (BDD): "
 				<< (*v ? "sat" : "unsat");
 			return memo(*v ? bv_sat_status::sat
@@ -1062,39 +1434,141 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form) {
 	}
 	solver.assertFormula(expr.value());
 	// the questions of a scope sharing one budget all count against it
+	diag::report failure;
 	auto result = bv_check_sat(solver, expr.value(), alternating,
 		shared_deadline().has_value() || bv_needs_bound(expr.value()),
-		deadline, ran_out);
+		deadline, ran_out, failure);
+	if (failure.has_error()) {
+		rep.append(std::move(failure));
+		return rep;
+	}
 	LOG_DEBUG << "Verdict of cvc5: "
 		<< (result == bv_sat_status::sat ? "sat"
 			: result == bv_sat_status::unsat ? "unsat" : "unknown");
+	// cvc5's own unknown, with no budget spent, is no answer of the
+	// question: its bits decide it, at any width and on tables bounded only
+	// by the limits the user set, which end the command when reached. Only
+	// the question's own time passing there is a budget spent, as above.
+	if (result == bv_sat_status::unknown && !ran_out) {
+		bool late = false;
+		if (auto v = bv_decide_what_cvc5_left(expr.value(), deadline, late))
+			return memo(*v ? bv_sat_status::sat : bv_sat_status::unsat);
+		if (late) {
+			ran_out = true;
+			note_time_budget_exhausted(bv_solve_timeout_message());
+		}
+	}
 	return memo(result);
 }
 
-/** @internal @copydoc is_bv_formula_sat @endinternal */
-template <NodeType node>
-bool is_bv_formula_sat(tref form) {
-	// Collapses unknown and translation failure into false, same as unsat.
-	// Callers that would otherwise assert the formula is definitely false
-	// on a false return here must use bv_formula_sat_status instead and
-	// treat unknown/nullopt as "cannot decide".
-	return bv_formula_sat_status<node>(form).value_or(std::nullopt)
-		== bv_sat_status::sat;
+/**
+ * @brief The free constants of @p t, each once, in the order a depth-first
+ * walk from the left first meets them.
+ *
+ * The walk reads only the structure of @p t, which cvc5_term_to_text keeps,
+ * so a position here names the same constant in a process that built @p t
+ * again from its text: that is how a bounded child tells which value is
+ * whose (bv_model_child).
+ * @param t The term.
+ * @return The constants.
+ */
+inline std::vector<cvc5::Term> bv_free_constants(const cvc5::Term& t) {
+	std::unordered_set<uint64_t> seen;
+	std::vector<cvc5::Term> found, stack{ t };
+	while (!stack.empty()) {
+		cvc5::Term x = stack.back(); stack.pop_back();
+		if (!seen.insert(x.getId()).second) continue;
+		if (x.getKind() == cvc5::Kind::CONSTANT) found.push_back(x);
+		for (size_t i = x.getNumChildren(); i-- > 0;)
+			stack.push_back(x[i]);
+	}
+	return found;
 }
 
-/** @internal @copydoc is_bv_formula_unsat @endinternal */
-template <NodeType node>
-bool is_bv_formula_unsat(tref form) {
-	return bv_formula_sat_status<node>(form).value_or(std::nullopt)
-		== bv_sat_status::unsat;
+/**
+ * @brief Solves @p question on a fresh solver set up for models and, when
+ * it is sat, writes the value of each of @p vars to the file at @p path, in
+ * binary, one per line.
+ *
+ * The work of a bounded child that looks for a model: the answer of a child
+ * is one byte, so the model crosses to the parent in the file.
+ * @param question The cvc5 term.
+ * @param alternating Whether the solver also takes
+ * `config_cvc5_solver_alternating_quantifiers`.
+ * @param vars The terms whose values are written.
+ * @param path The UTF-8 path of the file the parent made for the values.
+ * @return The verdict as a `bv_sat_status` byte; nullopt when the values
+ * could not be written.
+ */
+inline std::optional<uint8_t> bv_model_to_file(const cvc5::Term& question,
+	bool alternating, const std::vector<cvc5::Term>& vars,
+	const std::string& path)
+{
+	cvc5_solver solver;
+	if (alternating) config_cvc5_solver_alternating_quantifiers(solver);
+	config_cvc5_solver(solver);
+	solver.assertFormula(question);
+	auto r = solver.checkSat();
+	if (!r.isSat()) return static_cast<uint8_t>(r.isUnknown()
+		? bv_sat_status::unknown : bv_sat_status::unsat);
+	std::string text;
+	for (const auto& v : vars)
+		text += solver.getValue(v).getBitVectorValue(2) + '\n';
+	if (!fs::write(fs::to_path(path), text).has_value())
+		return std::nullopt;
+	return static_cast<uint8_t>(bv_sat_status::sat);
 }
 
-/** @internal @copydoc is_bv_formula_valid @endinternal */
-template <NodeType node>
-bool is_bv_formula_valid(tref form) {
-	using tau = tree<node>;
-	return is_bv_formula_unsat<node>(tau::build_wff_neg(form));
+/**
+ * @brief The request of a bounded child that solves @p question for the
+ * values of its free constants (bv_free_constants), as bv_model_to_file
+ * does.
+ * @param question The cvc5 term.
+ * @param alternating As for bv_model_to_file.
+ * @param path The file the child writes the values to.
+ * @return The request, or nullopt when @p question has no text.
+ */
+inline std::optional<std::string> bv_model_request(const cvc5::Term& question,
+	bool alternating, const std::string& path)
+{
+	auto text = cvc5_term_to_text(question);
+	if (!text) return std::nullopt;
+	// the length goes first, so the path may hold any byte
+	return std::to_string(static_cast<int>(cvc5_options))
+		+ (alternating ? " 1 " : " 0 ") + std::to_string(path.size())
+		+ '\n' + path + '\n' + *text;
 }
+
+/**
+ * @brief The job of a bounded child: solves the question of a
+ * bv_model_request for its model.
+ * @param request The request.
+ * @return As bv_model_to_file, or nullopt when @p request is not a valid
+ * request.
+ */
+inline std::optional<uint8_t> bv_model_child(const std::string& request) {
+	std::istringstream in(request);
+	int options = -1, alternating = -1;
+	size_t length = 0;
+	if (!(in >> options >> alternating >> length) || options < 0
+		|| options > static_cast<int>(cvc5_option_set::combined_best)
+		|| (alternating != 0 && alternating != 1)
+		|| length == 0 || length > request.size())
+		return std::nullopt;
+	in.get();
+	std::string path(length, '\0');
+	if (!in.read(path.data(), static_cast<std::streamsize>(length)))
+		return std::nullopt;
+	auto question = cvc5_term_from_text(std::string(
+		std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()));
+	if (!question) return std::nullopt;
+	cvc5_options = static_cast<cvc5_option_set>(options);
+	return bv_model_to_file(*question, alternating == 1,
+		bv_free_constants(*question), path);
+}
+
+inline const bool bv_model_child_registered =
+	(register_bounded_child("bv-model", &bv_model_child), true);
 
 /**
  * @internal
@@ -1115,49 +1589,139 @@ std::optional<subtree_map<node, bv>> bv_model(const bv& expr,
 	bv_sat_status& status)
 {
 	// A question bv_formula_sat_status would bound, and under a limit of
-	// the command every question, is first decided in a child process,
-	// since a model cannot cross the process boundary; only a satisfiable
-	// one is then solved here for its model.
+	// the command every question, is solved for its model in a child
+	// process, under the same bound: cvc5 in this process stops at no
+	// limit, so a model searched here after the child decided would run
+	// past the bound and the limits of the command, and could even come
+	// back unknown for a question proven sat. The child hands the model
+	// back in a file (bv_model_to_file).
 	const auto deadline = bv_question_deadline();
 	const bool timed = deadline != std::chrono::steady_clock::time_point::max()
 		&& (shared_deadline().has_value() || bv_needs_bound(expr));
-	if (timed || bv_limited_by_command()) {
-		cvc5_solver decider;
+	auto in_process = [&]() -> std::optional<subtree_map<node, bv>> {
+		cvc5_solver solver;
 		if (alternating)
-			config_cvc5_solver_alternating_quantifiers(decider);
-		config_cvc5_solver(decider, true);
-		decider.assertFormula(expr);
-		bool ran_out = false;
-		status = bv_check_sat(decider, expr, alternating, timed, deadline,
-			ran_out);
-		if (status != bv_sat_status::sat) {
-			LOG_DEBUG << "Bitvector system not decided sat within its "
-				"budget: no model is searched";
+			config_cvc5_solver_alternating_quantifiers(solver);
+		config_cvc5_solver(solver);
+		solver.assertFormula(expr);
+		auto result = solver.checkSat();
+		if (result.isSat()) {
+			status = bv_sat_status::sat;
+			subtree_map<node, bv> model;
+			for (const auto& [tau_var, bv_var] : free_vars)
+				model.emplace(tau_var, solver.getValue(bv_var));
+			return model;
+		}
+		if (result.isUnknown()) {
+			status = bv_sat_status::unknown;
+			LOG_DEBUG << "Bitvector system undecided by cvc5 (unknown): no model";
+		} else {
+			status = bv_sat_status::unsat;
+			LOG_DEBUG << "Bitvector system is unsat: no model";
+		}
+		return std::nullopt;
+	};
+	if (!timed && !bv_limited_by_command()) return in_process();
+
+	using namespace std::chrono;
+	status = bv_sat_status::unknown;
+	// A child that passes its bound leaves the question without an answer;
+	// as in bv_check_sat that is noted, with the child's error, for the
+	// boundary of the unit of work, which turns the missing answer into
+	// an error. A child that could not be started or ended without a model
+	// met no limit of the user's (bv_bounded_verdict): it is an
+	// internal_error carrying the child's error, which waits for the next
+	// operation boundary (note_pending_report); no budget is noted, and the
+	// question is not asked again in the process. A model the child proved
+	// but did not hand back is no "no model" and no "undecided" either.
+	auto no_answer = [](bounded_outcome::kind k, diag::report rep) {
+		if (k == bounded_outcome::timed_out) {
+			note_time_budget_exhausted(bv_solve_timeout_message(),
+				std::move(rep));
+			LOG_DEBUG << "Bitvector system not solved within its "
+				"budget: no model";
 			return std::nullopt;
 		}
+		diag::report failure;
+		failure.append(std::move(rep));
+		failure.error(code::internal_error, "the process solving a "
+			"bitvector question for its model ended without an answer");
+		note_pending_report(std::move(failure));
+		LOG_DEBUG << "Bitvector system not solved: the child gave no model";
+		return std::nullopt;
+	};
+	auto file = fs::temp_file::create("tau_bv_model", "");
+	if (!file.has_value())
+		return no_answer(bounded_outcome::failed,
+			std::move(file).report());
+	const std::string& path = file.value().path();
+	const auto constants = bv_free_constants(expr);
+	const auto left = timed ? duration_cast<milliseconds>(
+		deadline - steady_clock::now()).count() : INT64_MAX;
+	const uint64_t bound = timed ? (uint64_t)left : no_bound_ms;
+	bounded_outcome out;
+	out.status = bounded_outcome::timed_out;
+	if (left > 0 && bounded_calls_available())
+		out = run_bounded([&] {
+			return bv_model_to_file(expr, alternating, constants, path)
+				.value_or(UINT8_MAX);
+		}, bound);
+	else if (left > 0) {
+		// a question with no text is solved in the process, as
+		// bv_check_sat decides it
+		auto request = bv_model_request(expr, alternating, path);
+		if (!request) return in_process();
+		out = run_bounded_child("bv-model", *request, bound);
 	}
-	// The same quantifier strategy as the decision above, so a question
-	// decided there within its budget is solved here in about that time.
-	cvc5_solver solver;
-	if (alternating) config_cvc5_solver_alternating_quantifiers(solver);
-	config_cvc5_solver(solver);
-	solver.assertFormula(expr);
-	auto result = solver.checkSat();
-	if (result.isSat()) {
-		status = bv_sat_status::sat;
-		subtree_map<node, bv> model;
-		for (const auto& [tau_var, bv_var] : free_vars)
-			model.emplace(tau_var, solver.getValue(bv_var));
-		return model;
+	if (out.status == bounded_outcome::done
+		&& out.value > (uint8_t)bv_sat_status::unknown)
+	{
+		out.status = bounded_outcome::failed;
+		out.rep.error(code::internal_error, "the bounded child gave no "
+			"verdict of a bitvector question", {{ label::value,
+			std::to_string(out.value) }});
 	}
-	if (result.isUnknown()) {
-		status = bv_sat_status::unknown;
-		LOG_DEBUG << "Bitvector system undecided by cvc5 (unknown): no model";
-	} else {
-		status = bv_sat_status::unsat;
-		LOG_DEBUG << "Bitvector system is unsat: no model";
+	if (out.status != bounded_outcome::done)
+		return no_answer(out.status, std::move(out.rep));
+	status = (bv_sat_status)out.value;
+	if (status != bv_sat_status::sat) {
+		LOG_DEBUG << "Bitvector system is "
+			<< (status == bv_sat_status::unsat ? "unsat"
+				: "undecided by cvc5 (unknown)") << ": no model";
+		return std::nullopt;
 	}
-	return std::nullopt;
+	std::ifstream in(std::filesystem::path(fs::to_path(path)),
+		std::ios::binary);
+	std::vector<std::string> values;
+	for (std::string line; values.size() < constants.size()
+		&& std::getline(in, line);) values.push_back(std::move(line));
+	auto& tm = cvc5_term_manager;
+	subtree_map<node, bv> model;
+	for (const auto& [tau_var, bv_var] : free_vars) {
+		const uint32_t width = bv_var.getSort().getBitVectorSize();
+		const auto at = std::find(constants.begin(), constants.end(),
+			bv_var);
+		// a variable the translated question does not hold has no
+		// bearing on it: any value is one of its model
+		if (at == constants.end()) {
+			model.emplace(tau_var, tm.mkBitVector(width, uint64_t{ 0 }));
+			continue;
+		}
+		const size_t i = static_cast<size_t>(at - constants.begin());
+		const std::string bits = i < values.size() ? values[i] : "";
+		if (bits.size() != width
+			|| bits.find_first_not_of("01") != std::string::npos)
+		{
+			status = bv_sat_status::unknown;
+			diag::report rep;
+			rep.error(code::internal_error, "the bounded child gave no "
+				"value of a bitvector variable", {{ label::value,
+				truncate_for_message(bits) }});
+			return no_answer(bounded_outcome::failed, std::move(rep));
+		}
+		model.emplace(tau_var, tm.mkBitVector(width, bits, 2));
+	}
+	return model;
 }
 
 /**
@@ -1167,17 +1731,17 @@ std::optional<subtree_map<node, bv>> bv_model(const bv& expr,
  * @endinternal
  */
 template <NodeType node>
-bool bv_tighten_model(bv expr, const subtree_map<node, bv>& free_vars,
-	bool alternating, bool maximum, subtree_map<node, bv>& model)
+static bool bv_tighten_model_in_order(bv expr,
+	const subtree_map<node, bv>& free_vars, bool alternating, bool maximum,
+	subtree_map<node, bv>& model, const trefs& order)
 {
 	auto& tm = cvc5_term_manager;
 	auto bit_of = [](const bv& value, uint32_t i) {
 		const std::string bits = value.getBitVectorValue(2);
 		return i < bits.size() && bits[bits.size() - 1 - i] == '1';
 	};
-	for (const auto& [tau_var, bv_var] : free_vars) {
+	auto tighten_variable = [&](tref var, const bv& bv_var) {
 		for (uint32_t i = bv_var.getSort().getBitVectorSize(); i-- > 0;) {
-			tref var = tau_var;
 			bv bit = tm.mkTerm(tm.mkOp(cvc5::Kind::BITVECTOR_EXTRACT,
 				{ i, i }), { bv_var });
 			auto pinned = [&](bool value) {
@@ -1200,8 +1764,38 @@ bool bv_tighten_model(bv expr, const subtree_map<node, bv>& free_vars,
 				expr = pinned(!maximum);
 			else return false;
 		}
+		return true;
+	};
+	if (order.empty()) {
+		for (const auto& [var, term] : free_vars)
+			if (!tighten_variable(var, term)) return false;
+		return true;
 	}
+	subtree_map<node, size_t> priority;
+	for (size_t i = 0; i < order.size(); ++i)
+		priority.try_emplace(untype<node>(order[i]), i);
+	using ranked_variable = std::pair<size_t,
+		typename subtree_map<node, bv>::const_iterator>;
+	std::vector<ranked_variable> vars;
+	vars.reserve(free_vars.size());
+	for (auto it = free_vars.begin(); it != free_vars.end(); ++it) {
+		auto rank = priority.find(untype<node>(it->first));
+		vars.emplace_back(rank == priority.end() ? order.size() : rank->second,
+			it);
+	}
+	// Unlisted variables keep their relative order in free_vars.
+	std::ranges::stable_sort(vars, {}, &ranked_variable::first);
+	for (const auto& [_, it] : vars)
+		if (!tighten_variable(it->first, it->second)) return false;
 	return true;
+}
+
+template <NodeType node>
+bool bv_tighten_model(bv expr, const subtree_map<node, bv>& free_vars,
+	bool alternating, bool maximum, subtree_map<node, bv>& model)
+{
+	return bv_tighten_model_in_order<node>(std::move(expr), free_vars,
+		alternating, maximum, model, {});
 }
 
 /**
@@ -1211,7 +1805,7 @@ bool bv_tighten_model(bv expr, const subtree_map<node, bv>& free_vars,
  */
 template <NodeType node>
 static result<std::optional<solution<node>>> solve_bv_model(const tref form,
-	std::optional<bool> maximum)
+	std::optional<bool> maximum, const trefs& order = {})
 {
 	using tau = tree<node>;
 	using tt = tau::traverser;
@@ -1257,11 +1851,19 @@ static result<std::optional<solution<node>>> solve_bv_model(const tref form,
 			"known whether it has a solution",
 			{{label::value, truncate_for_message(TAU_TO_STR(form))}});
 	}
-	if (maximum && !bv_tighten_model<node>(expr.value(), free_vars,
-		alternating, *maximum, *model))
-	{
-		return r.with_error(code::solver_error,
-			messages::bv_extreme_undecided);
+	if (maximum) {
+		const bool tightened = order.empty()
+			? bv_tighten_model<node>(expr.value(), free_vars,
+				alternating, *maximum, *model)
+			: bv_tighten_model_in_order<node>(expr.value(), free_vars,
+				alternating, *maximum, *model, order);
+		// As for the model above: a step stopped by a time limit has
+		// recorded that limit, which the unit of work answers with, and
+		// is no undecided search.
+		if (!tightened && !time_budget_exhausted().empty())
+			return r.with_value(std::nullopt);
+		if (!tightened)
+			return r.with_error(code::solver_error, messages::bv_extreme_undecided);
 	}
 	solution<node> s;
 	for (const auto& [tau_var, cte] : *model)

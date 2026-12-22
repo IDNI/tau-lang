@@ -78,6 +78,28 @@ TEST_SUITE("[IAX-INSP: Inspection]") {
 		REQUIRE(s.find("o1") != std::string::npos);
 	}
 
+	TEST_CASE("the API returns the formula a data game plays"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		auto i = make("G(F(o71[t]:sbf = 1)).");
+		REQUIRE(i.has_value());
+		REQUIRE(i->plays_data_game());
+		const auto before = api<node_t>::current_spec(*i);
+		CHECK(before == i->current_spec());
+		CHECK(before.find("o71") != std::string::npos);
+
+		auto update = parse_formula("G(o72[t]:sbf = 0)");
+		REQUIRE(update != nullptr);
+		auto applied = i->update(update);
+		REQUIRE(applied.has_value());
+		REQUIRE(applied.value());
+		REQUIRE(i->plays_data_game());
+		const auto after = api<node_t>::current_spec(*i);
+		CHECK(after == i->current_spec());
+		CHECK(after.find("o71") != std::string::npos);
+		CHECK(after.find("o72") != std::string::npos);
+	}
+
 	TEST_CASE("[IAX-INSP-02] reset returns time_point to 0") {
 		auto i = make("o1[t] = 1.");
 		REQUIRE(i.has_value());
@@ -419,22 +441,25 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 	}
 
 #ifdef TAU_PACK_HAS_BA_BV
-	// Under a data-game node cap of 16 the strategy runs as a two-state
-	// Mealy encoding, whose state current_state reads off the state bits
-	// of the last step.
+	// Under a data-game node cap of 16, on codes alone, the strategy runs
+	// as a two-state Mealy encoding, whose state current_state reads off
+	// the state bits of the last step.
 	TEST_CASE("[IAX-MEALY-10] current_state reads the state bits of an "
 		"encoded two-state strategy"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		struct cap_guard {
 			size_t saved = data_game_test_max_nodes;
+			bool saved_codes_only = data_game_test_no_formulas;
 			cap_guard() {
 				option_change_guard<node_t> g;
 				data_game_test_max_nodes = 16;
+				data_game_test_no_formulas = true;
 			}
 			~cap_guard() {
 				option_change_guard<node_t> g;
 				data_game_test_max_nodes = saved;
+				data_game_test_no_formulas = saved_codes_only;
 			}
 		} guard;
 		auto i = make("(always o1[t]:bv[1] != o1[t-1]:bv[1]) "
@@ -454,6 +479,114 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 			CHECK(s.value() < k);
 		}
 	}
+
+	TEST_CASE("reset plays a safety encoding of the revised data game"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		struct node_cap {
+			size_t saved = data_game_test_max_nodes;
+			bool saved_codes_only = data_game_test_no_formulas;
+			void set(size_t limit, bool codes_only = false) {
+				option_change_guard<node_t> guard;
+				data_game_test_max_nodes = limit;
+				data_game_test_no_formulas = codes_only;
+			}
+			~node_cap() { set(saved, saved_codes_only); }
+		} cap;
+		cap.set(0);
+		using runtime = api<node_t>;
+		struct restore_composition {
+			bool saved = runtime::get_ltl_compositional();
+			~restore_composition() { runtime::set_ltl_compositional(saved); }
+		} composition;
+		bool split = false;
+		SUBCASE("one game") {}
+		SUBCASE("a revision of one of two output groups") { split = true; }
+		runtime::set_ltl_compositional(split);
+		interpreter_options options;
+		options.input_remaps["i119"] = std::make_shared<vector_input_stream>(
+			strings(10, "1"));
+		auto echo = std::make_shared<vector_output_stream>();
+		options.output_remaps["o119"] = echo;
+		// The string entry starts every statement at step 0, so each read
+		// back is covered by [t > 0]: the spec means what it meant when the
+		// clause started at its lookback.
+		std::string spec =
+			"(always ([t > 0] -> o1[t]:bv[1] != o1[t-1]:bv[1])) "
+			"&& (sometimes o2[t]:bv[1] = 1) "
+			"&& (always o119[t]:bv[1] = i119[t]:bv[1])";
+		if (split)
+			spec += " && (G(F(o121[t]:bv[1] = 1))) "
+				"&& (G([t > 0] -> o121[t]:bv[1] != o121[t-1]:bv[1]))";
+		auto i = runtime::get_interpreter(spec + ".", options);
+		REQUIRE_MESSAGE(i.has_value(), report_text(i));
+		REQUIRE(i->plays_data_game());
+		auto step = [&]() {
+			auto out = runtime::step_noninteractive(*i);
+			REQUIRE_MESSAGE(out.has_value(), report_text(out));
+			return std::move(out.value());
+		};
+		for (size_t t = 0; t < 2; ++t)
+			REQUIRE(step().contains({ "o1", t }));
+		// Touch the group of o2, leaving the group of o121 alone.
+		tref update = parse_formula(split
+			? "(G(o120[t]:bv[1] = 1)) && F(o2[t]:bv[1] = 1)"
+			: "always o120[t]:bv[1] = 1");
+		REQUIRE(update != nullptr);
+		auto accepted = i->update(update);
+		REQUIRE_MESSAGE(accepted.has_value(), report_text(accepted));
+		REQUIRE(accepted.value());
+		REQUIRE(runtime::spec_revision(*i) == 1);
+		REQUIRE(i->plays_data_game());
+
+		// The revised formula still has a Mealy encoding at this cap, on
+		// codes alone.
+		cap.set(1, true);
+		const std::string revised_spec = i->current_spec();
+		tref revised = parse_formula(revised_spec.c_str());
+		REQUIRE(revised != nullptr);
+		std::shared_ptr<data_game_strategy<node_t>> strategy;
+		bool unrealizable = false;
+		auto full = ltl_to_safety_formula_full<node_t>(revised,
+			&strategy, true, &unrealizable);
+		REQUIRE_MESSAGE(full.has_value(), report_text(full));
+		REQUIRE_FALSE(unrealizable);
+		REQUIRE_FALSE(strategy);
+		REQUIRE(std::get<0>(full.value()) != nullptr);
+		REQUIRE(std::get<1>(full.value()).has_value());
+		CHECK(std::get<1>(full.value())->aut.num_states > 1);
+
+		for (int restart = 1; restart <= 2; ++restart) {
+			CAPTURE(restart);
+			const size_t before = echo->get_values().size();
+			auto reset = i->reset();
+			REQUIRE_MESSAGE(reset.has_value(), report_text(reset));
+			std::string previous, other;
+			for (size_t t = 0; t < 4; ++t) {
+				auto out = step();
+				auto phase = out.find({ "o1", t });
+				REQUIRE(phase != out.end());
+				CHECK(out.contains({ "o2", t }));
+				if (split) {
+					auto untouched = out.find({ "o121", t });
+					REQUIRE(untouched != out.end());
+					if (t > 0) CHECK(untouched->second != other);
+					other = untouched->second;
+				}
+				if (t > 0) {
+					CHECK(phase->second != previous);
+					REQUIRE(out.contains({ "o119", t }));
+					CHECK(out.at({ "o119", t }) == "1");
+					REQUIRE(out.contains({ "o120", t }));
+					CHECK(out.at({ "o120", t }) == "1");
+				}
+				previous = phase->second;
+			}
+			const auto values = echo->get_values();
+			REQUIRE(values.size() == before + 4);
+			CHECK(values.back() == "1");
+		}
+	}
 #endif
 
 }
@@ -467,18 +600,31 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 	TEST_CASE("[IAX-PWR-01] can_extend returns true for compatible psi") {
 		auto i = make("o1[t] = 1.");
 		REQUIRE(i.has_value());
-		// A weakening update — adding an unrelated constraint should
-		// keep the spec realisable.
-		tref psi = parse_formula("o2[t] = 1");
+		// The formula entry leaves an undeclared output untyped. A
+		// revision is typed by itself, as a specification is: the stream
+		// is tau, the default type, and the revision is compatible.
+		tref untyped = parse_formula("o2[t] = 1");
+		REQUIRE(untyped != nullptr);
+		auto untyped_r = i->can_extend(untyped);
+		REQUIRE_MESSAGE(untyped_r.has_value(), report_text(untyped_r));
+		CHECK(untyped_r.value());
+
+		// A stream the run types otherwise is a type error naming the
+		// stream and both types, even on a dry run.
+		tref other = parse_formula("o1[t]:sbf = 1");
+		REQUIRE(other != nullptr);
+		auto refused = i->can_extend(other);
+		REQUIRE_FALSE(refused.has_value());
+		CHECK(report_has_code(refused.report(), code::type_error));
+		CHECK(report_text(refused).find("o1:sbf in the update, o1:tau in "
+			"the run") != std::string::npos);
+
+		// The same constraint with its stream type is compatible.
+		tref psi = parse_formula("o2[t]:sbf = 1");
 		REQUIRE(psi != nullptr);
-		// can_extend dry-runs the merge; the safety-spec o1=1 with
-		// added o2=1 stays realisable.
 		auto ok_r = i->can_extend(psi);
-		REQUIRE(ok_r.has_value());
-		// We don't strictly REQUIRE(ok_r.value()) because the partition /
-		// clause matching logic may decline non-overlapping updates; the
-		// important behaviour is that the call resolves without an error.
-		(void)ok_r.value();
+		REQUIRE_MESSAGE(ok_r.has_value(), report_text(ok_r));
+		CHECK(ok_r.value());
 	}
 
 	TEST_CASE("[IAX-PWR-02] admissible_outputs returns at least one solution") {
@@ -847,6 +993,35 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 		CHECK(after.size() < before.size());
 	}
 
+#ifdef TAU_PACK_HAS_BA_BV
+	// A run the data game plays keeps its constraints in the strategy, so
+	// the interpreter has no step spec of its own. Listing no admissible
+	// output for it said that the run has none, while the strategy
+	// answers at every step.
+	TEST_CASE("[IAX-PWR-18] admissible_outputs of a data game run is refused, "
+		"not empty" * doctest::skip(!ltlsynt_available()))
+	{
+		auto i = make("(sometimes o1[t]:bv[1] = 0) && "
+			"(sometimes o1[t]:bv[1] = 1).");
+		REQUIRE(i.has_value());
+		REQUIRE(i->plays_data_game());
+		auto admissible = i->admissible_outputs(10);
+		CHECK_FALSE(admissible.has_value());
+		CHECK(report_text(admissible).find("strategy's choice")
+			!= std::string::npos);
+		// the run itself still answers
+		CHECK(i->step().has_value());
+
+		// a run the solver plays keeps its admissible outputs
+		auto solved = make("(always o2[t]:bv[1] = 1).");
+		REQUIRE(solved.has_value());
+		REQUIRE_FALSE(solved->plays_data_game());
+		auto kept = solved->admissible_outputs(10);
+		REQUIRE_MESSAGE(kept.has_value(), report_text(kept));
+		CHECK_FALSE(kept.value().empty());
+	}
+#endif
+
 	// IN-M1: the map returned by step N stays readable while the host
 	// feeds step N+1 (the sweep at the start of N+1 pins it), with the gc
 	// knobs forced to sweep on every step.
@@ -964,10 +1139,11 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 
 		tref retype = parse_formula("always o1[t]:sbf = {a}:sbf");
 		REQUIRE(retype != nullptr);
+		// a type error naming the stream and both types
 		auto r1 = i->update(retype);
-		REQUIRE(r1.has_value());
-		CHECK_FALSE(r1.value());
-		CHECK(report_text(r1).find("a type other than the running one")
+		CHECK_FALSE(r1.has_value());
+		CHECK(report_has_code(r1.report(), code::type_error));
+		CHECK(report_text(r1).find("o1:sbf in the update, o1:tau in the run")
 			!= std::string::npos);
 
 		tref early = parse_formula("o1[-3] = 1");
@@ -983,8 +1159,9 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 		auto r3 = i->update(unknown);
 		REQUIRE(r3.has_value());
 		CHECK_FALSE(r3.value());
-		CHECK(report_text(r3).find("invalid memory access")
-			!= std::string::npos);
+		// the refusal names the stream and the step it cannot read
+		CHECK(report_text(r3).find("the update reads o5 at step 1, "
+			"a value the run does not have") != std::string::npos);
 		CHECK(i->current_spec() == before);
 	}
 
@@ -1221,6 +1398,51 @@ TEST_SUITE("[IAX-PREF: apply_preferences]") {
 		CHECK(reports_dropped(result.report(), "o1 = 0) || (T"));
 	}
 
+	// Whether @p rep keeps the preference named @p named as dropped for the
+	// reason that contains @p why.
+	bool reports_dropped_because(const report& rep, const std::string& named,
+		const std::string& why)
+	{
+		return std::ranges::any_of(rep.nodes(), [&](const auto& n) {
+			return rep.str(n.key).starts_with("the preference is dropped")
+				&& rep.str(n.key).find(why) != std::string::npos
+				&& node_attr_text(rep, n, tau_lang::label::value) == named;
+		});
+	}
+
+	// An unrealizable spec makes every candidate unrealizable, so no
+	// preference is to blame: the report must not say that the preference
+	// makes the spec unrealizable, even for a stream the spec never uses.
+	TEST_CASE("[IAX-PREF-08] an unrealizable spec is not blamed on a "
+		"preference")
+	{
+		preference_order po;
+		po.entries.push_back({"o2", "0"});
+		// the contradiction under always: a clause beside it would read
+		// t outside every temporal operator, which is refused
+		auto r = api<node_t>::apply_preferences(
+			"always (o1[t] = 1 && o1[t] = 0).", po);
+		REQUIRE(r.has_value());
+		CHECK(reports_dropped(r.report(), "o2 = 0"));
+		CHECK_FALSE(reports_dropped_because(r.report(), "o2 = 0",
+			"it makes the spec unrealizable"));
+		CHECK(reports_dropped_because(r.report(), "o2 = 0",
+			"the spec is unrealizable without it"));
+	}
+
+	// Control: a preference that conflicts with a realizable spec is still
+	// blamed.
+	TEST_CASE("[IAX-PREF-09] a preference that makes a realizable spec "
+		"unrealizable is still blamed")
+	{
+		preference_order po;
+		po.entries.push_back({"o1", "0"});
+		auto r = api<node_t>::apply_preferences("always o1[t] = 1.", po);
+		REQUIRE(r.has_value());
+		CHECK(reports_dropped_because(r.report(), "o1 = 0",
+			"it makes the spec unrealizable"));
+	}
+
 	// The string entry parses a specification, whose root is no formula to
 	// conjoin a preference with: it strengthens the main formula, its
 	// definitions applied, and the text it returns reads back.
@@ -1236,6 +1458,47 @@ TEST_SUITE("[IAX-PREF: apply_preferences]") {
 		CHECK(r.value().find("always o7[t]:tau = 0") != std::string::npos);
 		CHECK(r.value().find("lt(") == std::string::npos);
 		CHECK(api<node_t>::get_spec(r.value()).has_value());
+	}
+
+	// The gate decides a candidate as `realizable` decides it, so it gets
+	// the user's errors `realizable` gives: a spec with a free variable is
+	// no realizable spec, and no preference is kept for it. The bare
+	// pipeline on the normal form read the variable as a value the system
+	// chooses, and kept the preference.
+	TEST_CASE("[IAX-PREF-08] a spec that realizable refuses keeps no "
+		"preference")
+	{
+		const std::string open = "always o1[t] = x.";
+		auto refused = api<node_t>::realizable(open);
+		REQUIRE_FALSE(refused.has_value());
+
+		preference_order po;
+		po.entries.push_back({"o2", "0"});
+		auto r = api<node_t>::apply_preferences(open, po);
+		REQUIRE(r.has_value());
+		INFO("strengthened: " << r.value());
+		CHECK(r.value().find("o2[t]") == std::string::npos);
+	}
+
+	// control: a realizable spec keeps a preference that holds with it,
+	// and drops one that contradicts it
+	// The streams are named apart from those of the cases above, which
+	// leave o1 and o2 typed (bv[1], sbf, tau) in the process-wide stream
+	// type registry: the spec's o1 read back as o1[t]:bv[1] here.
+	TEST_CASE("[IAX-PREF-09] a realizable spec keeps a consistent preference "
+		"and drops a contradicting one")
+	{
+		const std::string spec = "always o73[t] = 1.";
+		preference_order po;
+		po.entries.push_back({"o74", "0"});
+		po.entries.push_back({"o73", "0"});
+		auto r = api<node_t>::apply_preferences(spec, po);
+		REQUIRE(r.has_value());
+		INFO("strengthened: " << r.value());
+		CHECK(r.value().find("o74[t]") != std::string::npos);
+		CHECK(r.value().find("o73[t]:tau = 0") == std::string::npos);
+		CHECK(reports_dropped_because(r.report(), "o73 = 0",
+			"it makes the spec unrealizable"));
 	}
 }
 
@@ -1368,22 +1631,25 @@ TEST_SUITE("[IAX-CONST: uninterpreted constants]") {
 	// the constant free, the block was gone and the run chose <:c> := 0
 	// against it; the named values alone refused the run. Its stream is a
 	// bitvector and its run is synthesized, so a pack without bv or a build
-	// without ltlsynt (wasm) leaves it out.
+	// without ltlsynt (wasm) leaves it out. Its stream is named apart from
+	// the o1 of the cases above, which stays typed bv[1], sbf or tau in the
+	// process-wide stream type registry: a bv[8] o1 was refused there,
+	// while the same text runs as a spec file (<:c> := 1).
 	TEST_CASE("[IAX-CONST-04] the string entry reads a block that reads "
 		"a constant as its condition"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		auto i = api<node_t>::get_interpreter(std::string(
-			"always (o1[t]:bv[8] = <:c> "
+			"always (o75[t]:bv[8] = <:c> "
 			"&& ([t = 1] -> { <:c>:bv[8] != {0}:bv[8] }:tau != 0))."));
 		REQUIRE(i.has_value());
 		auto& run = i.value();
 		REQUIRE(run.step().has_value());
-		auto first = run.accumulator_state("o1");
+		auto first = run.accumulator_state("o75");
 		REQUIRE(first.has_value());
 		CHECK(first.value() != "0");
 		REQUIRE(run.step().has_value());
-		auto second = run.accumulator_state("o1");
+		auto second = run.accumulator_state("o75");
 		REQUIRE(second.has_value());
 		CHECK(second.value() == first.value());
 	}
@@ -1464,4 +1730,220 @@ TEST_SUITE("[IAX-HIST: played steps kept]") {
 		CHECK(every->history_.kept_values() >= 9);
 	}
 #endif // TAU_PACK_HAS_BA_BV
+
+	// A revision reads each fixed step the running specification reads at
+	// the value the run played there. Memory keeps only the steps the
+	// compiled specification reads (prune_memory); the run's history
+	// keeps the steps played. A fixed step memory no longer holds is read
+	// from the history, at the value played, and the revision is the one
+	// made while memory holds it. A step neither holds is never given a
+	// value: the revision names the step the run dropped, and no update
+	// is made.
+	TEST_CASE("[IAX-HIST-03] a revision reads a played fixed step from the "
+		"history when memory no longer holds it"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		// o1 is 1 at step 0, a fixed step the running spec reads
+		const char* spec = "(always o2[t] = 1) && o1[0] = 1.";
+		// played by the data game of the revised spec (IAX-PWR-12)
+		const char* nested = "sometimes (always o3[t]:tau = 1)";
+		const size_t tid = get_ba_type_id<node_t>(tau_type<node_t>());
+		enum class drop { none, memory, memory_and_history };
+		struct outcome { bool accepted = false; std::string spec, report; };
+		auto revise = [&](drop d) {
+			outcome o;
+			auto i = make(spec);
+			REQUIRE(i.has_value());
+			REQUIRE_FALSE(i->plays_data_game());
+			for (int k = 0; k < 2; ++k) REQUIRE(i->step().has_value());
+			REQUIRE(i->time_point == 2);
+			tref played = i->history_.value("o1", tid, false, 0);
+			REQUIRE(played != nullptr);
+			if (d != drop::none) {
+				// as prune_memory drops a step the compiled spec does
+				// not read
+				auto is_o1_0 = [](const auto& kv) {
+					tref v = tau::trim(kv.first);
+					return is_io_var<node_t>(v) && is_io_initial<node_t>(v)
+						&& get_io_time_point<node_t>(v) == 0
+						&& get_var_name<node_t>(v) == "o1";
+				};
+				std::erase_if(i->memory, is_o1_0);
+				REQUIRE(std::ranges::none_of(i->memory, is_o1_0));
+				REQUIRE(i->history_.value("o1", tid, false, 0) == played);
+			}
+			if (d == drop::memory_and_history) {
+				i->history_.forget_before(2);
+				REQUIRE(i->history_.value("o1", tid, false, 0) == nullptr);
+			}
+			tref psi = parse_formula(nested);
+			REQUIRE(psi != nullptr);
+			auto ur = i->update(psi);
+			o.accepted = ur.has_value() && ur.value();
+			o.spec = i->current_spec();
+			o.report = report_text(ur);
+			return o;
+		};
+		const outcome kept = revise(drop::none);
+		REQUIRE_MESSAGE(kept.accepted, kept.report);
+		const outcome pruned = revise(drop::memory);
+		CHECK_MESSAGE(pruned.accepted, pruned.report);
+		CHECK(pruned.spec == kept.spec);
+		const outcome dropped = revise(drop::memory_and_history);
+		CHECK_FALSE(dropped.accepted);
+		CHECK_MESSAGE(dropped.report.find("the revision reads step 0, "
+			"before step 2, the oldest the run keeps (stream o1")
+			!= std::string::npos, dropped.report);
+	}
+}
+
+// ============================================================================
+// IAX-ZERO: the zero a step gives an output no provider set
+// ============================================================================
+
+// The bf key of the stream `name` read in `fm`, as the step keys memory.
+static tref stream_key(tref fm, const std::string& name) {
+	for (tref v : tau::get(fm).select_top(is_child<node_t, tau::io_var>))
+		if (get_var_name<node_t>(v) == name) return tau::get(tau::bf, v);
+	return nullptr;
+}
+
+// A ground formula, typed, not normalized.
+static tref ground_formula(const char* s) {
+	auto nso_rr = get_nso_rr<node_t>(tau::get(s).value_or(nullptr));
+	return nso_rr.has_value() ? nso_rr.value().main->get() : nullptr;
+}
+
+TEST_SUITE("[IAX-ZERO: zero defaults]") {
+
+	// The check the step makes before it commits the zero of an unset
+	// output: no specification found so far makes a step refuse that zero
+	// (the provider solves every part it is given, and leaves out only
+	// an output its solution does not constrain), so the check is tested
+	// on constraints the step would refuse.
+	TEST_CASE("[IAX-ZERO-01] a zero the constraint refuses is refused") {
+		tref fm = ground_formula("o1[0]:sbf != 0.");
+		REQUIRE(fm != nullptr);
+		tref o1 = stream_key(fm, "o1");
+		REQUIRE(o1 != nullptr);
+		const size_t tid = get_ba_type_id<node_t>(sbf_type<node_t>());
+		assignment<node_t> zero, one;
+		zero[o1] = tau::_0(tid);
+		one[o1] = tau::_1(tid);
+		auto refused = probe_keeps_step_constraint<node_t>(fm, zero);
+		REQUIRE(refused.has_value());
+		CHECK_FALSE(refused.value());
+		auto kept = probe_keeps_step_constraint<node_t>(fm, one);
+		REQUIRE(kept.has_value());
+		CHECK(kept.value());
+		// nothing substituted: the constraint has a solution
+		auto open = probe_keeps_step_constraint<node_t>(fm, {});
+		REQUIRE(open.has_value());
+		CHECK(open.value());
+	}
+
+	// Satisfiability, not validity: a zero that leaves the constraint a
+	// solution over another unset output is kept, and refused once that
+	// output is zero too, as the step probes each output with the zeros
+	// it already committed.
+	TEST_CASE("[IAX-ZERO-02] a zero is checked with the zeros committed "
+		"before it")
+	{
+		tref fm = ground_formula("(o1[0]:sbf | o2[0]:sbf) != 0.");
+		REQUIRE(fm != nullptr);
+		tref o1 = stream_key(fm, "o1");
+		tref o2 = stream_key(fm, "o2");
+		REQUIRE(o1 != nullptr);
+		REQUIRE(o2 != nullptr);
+		const size_t tid = get_ba_type_id<node_t>(sbf_type<node_t>());
+		assignment<node_t> probe;
+		probe[o1] = tau::_0(tid);
+		auto first = probe_keeps_step_constraint<node_t>(fm, probe);
+		REQUIRE(first.has_value());
+		CHECK(first.value());
+		probe[o2] = tau::_0(tid);
+		auto second = probe_keeps_step_constraint<node_t>(fm, probe);
+		REQUIRE(second.has_value());
+		CHECK_FALSE(second.value());
+	}
+
+	// A control with no probe: a revision with two alternatives is
+	// outside the direct decode, but o3 is read only one step later, so
+	// after the warm-up the grounded step spec of step t does not read
+	// o3[t], and its zero is committed with no solver check, as before
+	// the check existed. The steps complete with o3 at zero; the test
+	// passes without the check too, and guards that the check leaves
+	// this shape alone.
+	TEST_CASE("[IAX-ZERO-03] a revision's step commits the zero of an "
+		"output its constraint does not read, unprobed")
+	{
+		auto i = make("o1[t] = i1[t] && o4[t] = o3[t-1].");
+		REQUIRE(i.has_value());
+		tref conditional = parse_formula(
+			"always (o1[t]:tau = i1[t]:tau' || o1[t]:tau = 0)");
+		REQUIRE(conditional != nullptr);
+		auto update_r = i->update(conditional);
+		REQUIRE(update_r.has_value());
+		REQUIRE(update_r.value());
+		const size_t tid = get_ba_type_id<node_t>(tau_type<node_t>());
+		for (int_t t = 0; t < 3; ++t) {
+			assignment<node_t> in;
+			in[build_in_var_at_n<node_t>("i1", t, tid)] = tau::_0(tid);
+			auto sr = i->step(in);
+			REQUIRE(sr.has_value());
+			auto [out, _] = sr.value();
+			REQUIRE(out.has_value());
+			tref o3 = build_out_var_at_n<node_t>("o3", t, tid);
+			REQUIRE(out->contains(o3));
+			CHECK(tau::get(out->at(o3)).equals_0());
+		}
+	}
+
+	// An output whose zero the step did not commit, and which the
+	// fallback solve left without a value. A zero check that gave up is
+	// never turned into a committed zero: the step fails with the
+	// check's code, also when a zero committed with no check (a state
+	// output's) took part, where a refused zero is committed with a
+	// warning instead.
+	TEST_CASE("[IAX-ZERO-04] a zero check that gave up fails the step "
+		"with its code")
+	{
+		using v = missing_witness_verdict;
+		const std::optional<code> none;
+		// the zero check gave up, the fallback solve found nothing
+		// either way: undecided, with the check's code
+		auto a = decide_missing_witness(code::solver_error, none,
+			false, false, false);
+		CHECK(a.kind == v::undecided);
+		CHECK(a.failure == code::solver_error);
+		// with an unchecked zero in memory: still undecided, never a
+		// committed zero, even if the fallback refuted the constraint
+		auto b = decide_missing_witness(code::solver_error, none,
+			false, false, true);
+		CHECK(b.kind == v::undecided);
+		CHECK(b.failure == code::solver_error);
+		auto c = decide_missing_witness(code::solver_error, none,
+			true, false, true);
+		CHECK(c.kind == v::undecided);
+		CHECK(c.failure == code::solver_error);
+		// the fallback that gave up keeps its own code
+		auto d = decide_missing_witness(code::solver_error,
+			code::internal_error, false, false, false);
+		CHECK(d.kind == v::undecided);
+		CHECK(d.failure == code::internal_error);
+		// a refuted constraint no unchecked zero took part in: unsat
+		auto e = decide_missing_witness(code::solver_error, none,
+			true, false, false);
+		CHECK(e.kind == v::unsat);
+		CHECK(e.failure == code::unsat);
+		// a refused zero (its check decided)
+		auto f = decide_missing_witness(none, none, true, false, false);
+		CHECK(f.kind == v::unsat);
+		CHECK(f.failure == code::unsat);
+		auto g = decide_missing_witness(none, none, false, true, false);
+		CHECK(g.kind == v::no_value);
+		CHECK(g.failure == code::internal_error);
+		auto h = decide_missing_witness(none, none, true, false, true);
+		CHECK(h.kind == v::commit_refused_zero);
+	}
 }

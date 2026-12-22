@@ -63,6 +63,7 @@
 #include <vector>
 
 #include "tau_tree.h"
+#include "io_context.h"
 #include "ltl_aba_limits.h"
 
 namespace idni::tau_lang {
@@ -179,12 +180,15 @@ std::string early_time_warning(tref spec);
  *   end before its guard opens, and the guard would drop the initializer.
  *
  * A formula that calls a definition (one of @p spec or one stored apart,
- * a recurrence included) is refused, naming the first call: neither
- * reading a call through its definitions nor expanding it kept the
- * verdicts in every case.
+ * a recurrence included) is refused, naming the first call, and so is a
+ * call in a `{ }` constant of tau, written or held as a value (a history
+ * entry): neither reading a call through its definitions nor expanding it
+ * kept the verdicts in every case. A definition that no call reaches reads
+ * nothing and changes no verdict: it is kept as written, whatever it reads
+ * or holds.
  *
- * Refused besides: a definition that reads back or holds a past operator,
- * a `{ }` constant that reads back (the specification it holds reads a
+ * Refused besides: a definition that a call reaches and that reads back or
+ * holds a past operator, a `{ }` constant that reads back (the specification it holds reads a
  * stream before the current step, `x[t-k]` with k > 0, in its main formula,
  * in a definition that formula calls or in a constant inside them; today
  * such a specification starts at its deepest read, and a covered read
@@ -211,10 +215,18 @@ std::string early_time_warning(tref spec);
  * negation, so every polarity above is swapped. `sat`, `unsat`,
  * `realizable`, `unrealizable` and `run` read it as it stands.
  *
+ * @p inferred is the same formula after type inference, when @p spec is
+ * the formula as written: a `{ }` constant written without a type takes the
+ * type inference gives it, and one of an algebra other than tau holds no
+ * specification (`{ h(0) }` beside an nlang stream), as when it is written
+ * with that type. Without it every constant written without a type is read
+ * as tau.
+ *
  * The rewrite of a formula that needs none is the formula itself.
  */
 template <NodeType node>
-result<tref> rewrite_explicit_time(tref spec, bool as_valid = false);
+result<tref> rewrite_explicit_time(tref spec, bool as_valid = false,
+	tref inferred = nullptr);
 
 /// early_time_warning when the warnings are on (early_time_warnings_on),
 /// "" otherwise.

@@ -72,6 +72,8 @@ execute_process(COMMAND "${TAU}" -X INPUT_FILE "${TMP}/run_in"
 tau_step_outputs("${_rout}${_rerr}" _run)
 
 if(_program STREQUAL "")
+	# what the program printed instead, and how it ended
+	message("program exited ${_prc}\nstdout:\n${_pout}\nstderr:\n${_perr}")
 	message(FATAL_ERROR "FAIL: the program printed no output")
 endif()
 if(NOT _program STREQUAL _run)

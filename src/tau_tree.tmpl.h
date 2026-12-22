@@ -19,7 +19,8 @@ template <NodeType node> struct get_hook;
 /**
  * @brief Extract the signature of the recurrence-relation reference @p n:
  * its name interned via `rr_dict`, offset arity and argument arity.
- * @param n A `ref` node or a `bf_ref`/`wff_ref` wrapping one.
+ * @param n A `ref` node, a `bf_ref`/`wff_ref` wrapping one, or a `bf`/`wff`
+ * wrapping one of those, as a definition head is.
  */
 template <NodeType node>
 rr_sig get_rr_sig(tref n);
@@ -97,6 +98,18 @@ trefs get_dnf_bf_clauses(tref n);
  */
 template <NodeType node>
 trefs get_cnf_bf_clauses(tref n);
+/**
+ * @brief Formula @p fm without the conjuncts that repeat an earlier one
+ * (structural equality, the first kept, the order kept): a top conjunct
+ * equal to an earlier one, a conjunct of an `always` body repeated in that
+ * body, and a conjunct of an `always` body that an earlier `always` body
+ * holds when both bodies read the same steps relative to t (same lookback
+ * and lookahead, so the same start and end) and the body keeps them
+ * without it. An `always` left with no conjunct is dropped. The formula is
+ * equivalent (A && A = A); @p fm itself is returned when nothing repeats.
+ */
+template <NodeType node>
+tref drop_repeated_conjuncts(tref fm);
 
 /**
  * @brief Provides a range over the paths of a term or formula. If the formula has
@@ -307,6 +320,23 @@ std::vector<std::string> spec_free_variable_names(tref spec,
 	const std::vector<std::pair<tref, tref>>& defs = {});
 
 /**
+ * @brief The heads of the definitions of @p fm, a spec root; none for
+ * anything else.
+ */
+template <NodeType node>
+std::vector<rr_sig> own_definition_heads(tref fm);
+
+/**
+ * @brief The definitions of @p registered that @p fm, a formula, a term or
+ * a spec root whose main is a formula, calls, and those their bodies call;
+ * none for a head the spec defines itself, or when @p fm is a spec root
+ * whose main is a term.
+ */
+template <NodeType node>
+rewriter::rules registered_definitions_called(tref fm,
+	const rewriter::rules& registered);
+
+/**
  * @brief The names of the uninterpreted constants that `sat`, `unsat` and
  * `valid` read the free variables @p names in place of, in the order of
  * @p names: `:x` for x (written `<:x>`), or `:x_1`, `:x_2`, ... when the
@@ -373,9 +403,45 @@ template <NodeType node>
 bool invalid_nesting_of_temp_quants(tref fm);
 
 /**
+ * @brief True when @p n is a data quantifier over time: `all` or `ex` (the
+ * wff around it) binding a variable, whose scope holds a temporal operator
+ * of LTL (G, F, U, R, W, S, T) and no path quantifier (A, E) or semantic
+ * negation (-). Its variable has one value in the whole scope, at every
+ * step the operators there read.
+ */
+template <NodeType node>
+bool is_quantifier_over_time(tref n);
+
+/**
+ * @brief True when @p n is a data quantifier over time
+ * (is_quantifier_over_time) whose variable's type has finitely many values
+ * that its algebra lists (pack_first_value): bool and bv[n]. The
+ * conjunction (`all`) or disjunction (`ex`) of its scope over those values
+ * is the quantifier itself.
+ */
+template <NodeType node>
+bool is_finite_quantifier_over_time(tref n);
+
+/**
+ * @brief @p fm with each data quantifier over time (is_quantifier_over_time)
+ * moved inward by the exchanges that hold on every trace, whatever the type:
+ * `all x G φ` is `G all x φ` and `ex x F φ` is `F ex x φ`; `all` distributes
+ * over `&&` and `ex` over `||`; an operand of `&&` or `||` without x leaves
+ * the scope; a quantifier whose variable does not occur in its scope is
+ * dropped. `all x F φ` and `ex x G φ` are not exchanges: they stay. A
+ * quantifier whose scope has no temporal operator left is left to
+ * quantifier elimination. @p fm itself when nothing moves.
+ */
+template <NodeType node>
+tref commute_quantifiers_over_time(tref fm);
+
+/**
  * @brief True when @p fm has a temporal quantifier and some part of it,
  * past the Boolean connectives, is not in the scope of one; the report
- * (info) names that part.
+ * (info) names that part. The check reads @p fm after
+ * commute_quantifiers_over_time, and a data quantifier over time of
+ * finitely many values (is_finite_quantifier_over_time) counts as a
+ * connective: it is the conjunction or disjunction of its instances.
  */
 template <NodeType node>
 result<bool> missing_temp_quants(tref fm);
@@ -402,9 +468,8 @@ result<bool> has_negative_offset(tref fm);
  * invalid_nesting_of_quants, has_open_tau_fm_in_constant,
  * invalid_nesting_of_temp_quants, missing_temp_quants,
  * has_negative_offset or has_missplaced_fallback rejects @p fm.
- * invalid_nesting_of_quants and missing_temp_quants name the offending
- * part; every other check carries its own error message. Fails when
- * has_open_tau_fm_in_constant or has_negative_offset fails.
+ * Each check that rejects records a warning naming the offending part.
+ * Fails when a check that can fail does.
  */
 template <NodeType node>
 result<bool> has_semantic_error(tref fm);
@@ -449,21 +514,48 @@ tref scope_bare_clauses(tref fm);
  * Each top-level clause is read k steps later, its streams k steps further
  * back and its time constraints k steps later, where k is its furthest
  * forward reference; the `always` clauses, which share one start, move
- * together. A clause starts at its deepest lookback, so it keeps its
- * meaning. A since or trigger in a delayed clause keeps to the steps it read
- * before: the steps the delay adds before them stand for steps before step
- * 0, where a since finds no witness and a trigger asks nothing. Run after
- * scope_bare_clauses. An error for a forward reference in the offsets of a
- * reference, for one in a clause with E over inputs, and for one in a clause
- * with since or trigger over finite traces (ltl_finite_reading), under E or
- * A, or in the body of a definition. For a command line
- * (defer_past_forward_shift) a formula with such a clause, a formula that
- * calls a definition, and the body of a definition are returned as written,
- * for the command that takes the formula to shift once its calls are
- * expanded.
+ * together, also one with a temporal operator in its body when the formula
+ * has a future operator (without one, a conjunct with since or trigger is a
+ * clause of its own, read from its own lookback). A clause starts
+ * at its deepest lookback, so it keeps its meaning. A since or trigger in a
+ * delayed clause keeps to the steps it read before: the steps the delay adds
+ * before them stand for steps before step 0, where a since finds no witness
+ * and a trigger asks nothing. Run after scope_bare_clauses. An error for a
+ * forward reference in the offsets of a reference, for one in a clause with
+ * E over inputs, and for one in a clause with since or trigger over finite
+ * traces (ltl_finite_reading) or under E or A. A specification that states
+ * definitions keeps them, and the formulas that call one, as written:
+ * nso_rr_apply delays the formula once its calls are expanded, as the same
+ * formula written in place (a formula without a call whose future operator
+ * a call brought in gets the bare conjuncts beside it scoped as `always`
+ * first, as scope_bare_clauses does at parse). An error for a formula with
+ * since or trigger and no future operator of its own that calls a
+ * registered definition with one. For a command line
+ * (defer_past_forward_shift) a formula with a clause with since or trigger
+ * that reads ahead, a formula that calls a definition, and the body of a
+ * definition are returned as written, for the command that takes the formula
+ * to shift once its calls are expanded. A starred lookback `x[t-k*]` becomes
+ * the plain `x[t-k]` where its comparison, or the body of the always
+ * statement that holds it, reads k or more steps back with a plain read, so
+ * that its clause starts at step k or later all the same; an error for any
+ * other starred lookback, and for a starred negative position `x[-k*]`.
  */
 template <NodeType node>
 result<tref> shift_forward_references(tref fm);
+
+/**
+ * @brief The formula @p fm, which a decision or a run takes over infinite
+ * traces, with every statement started at step 0, as
+ * shift_forward_references starts a formula a command written on its line
+ * takes: rewritten so that the start the engine gives each clause does not
+ * matter, or an error when the rule is not decided for it. Run after
+ * scope_bare_clauses and before any shift. A null value for a formula that
+ * keeps the old start: one with A, E or a semantic negation `-`, also in
+ * the body of a definition it calls. @p fm is returned as is when there is
+ * nothing to rewrite.
+ */
+template <NodeType node>
+result<tref> start_at_step_zero(tref fm);
 
 } // namespace idni::tau_lang
 
@@ -554,6 +646,23 @@ size_t tree<node>::m_size() {
 }
 
 template <NodeType node>
+trefs tree<node>::select_top(const auto& query) const {
+	trefs selected;
+	size_t visited = 0;
+	// visit_unique passes no node equal (lcrs_tree::subtree_equals) to one
+	// it passed before, which is the equality the library's select_top
+	// searches the selected nodes by: no search is needed
+	auto select = [&query, &selected, &visited](tref n) {
+		if (++visited % size_t{ limits_poll_period } == 0) check_limits();
+		if (!query(n)) return true;
+		selected.push_back(n);
+		return false;
+	};
+	pre_order<node>(get()).visit_unique(select);
+	return selected;
+}
+
+template <NodeType node>
 void tree<node>::clear_caches() {
 	std::unique_lock lock(bintree<node>::mutex());
 	std::unordered_set<tref> interned;
@@ -617,7 +726,12 @@ tref tree<node>::get(const node& v, const tref* ch, size_t len, tref r) {
 		return n.ba_type;
 	};
 	poll_limits();
-	if (!base_t::use_hooks) return get_raw(v, ch, len, r);
+	// With the hooks off a numeric shift `n - k` is still folded: it is the
+	// index the substitution of n names, not a simplification, and an
+	// expansion that only stacks shifts (p[2-1-1-...] from p[n] := p[n-1])
+	// never reaches its base rule.
+	if (!base_t::use_hooks) return v.nt == tau::shift && len == 2
+		? get_hook<node>::shift(v, ch, len, r) : get_raw(v, ch, len, r);
 	// get with hooks: set hook first if not hooked. Construct the
 	// (stateless) get_hook inside the lambda -- the stored std::function
 	// outlives this call, so capturing a local by reference would dangle.
@@ -636,14 +750,19 @@ tref tree<node>::get(const node& v, const tref* ch, size_t len, tref r) {
 	return base_t::get(v, ch, len, r);
 }
 
+// A new right sibling or a new value builds a node in the base store
+// (bintree<T>::get), which never comes back through get above: each
+// polls here, or a rewrite made of these alone would never stop at a limit.
 template <NodeType node>
 tref tree<node>::get(tref n, tref r) {
+	poll_limits();
 	return base_t::get(n, r);
 }
 
 template <NodeType node>
 tref tree<node>::replace_value(const node& v) const {
 	if (!constant_node_fits<node>(v)) return nullptr;
+	poll_limits();
 	return base_t::replace_value(v);
 }
 
@@ -786,9 +905,10 @@ tref tree<node>::get_integer(int_t n) {
 // constants
 
 // The error of a constant the pool refused for the type @p ba_type_id
-// (ba_constant_fits_type), in @p r.
-template <NodeType node>
-result<tref> not_a_value_of_type(result<tref>& r, size_t ba_type_id) {
+// (ba_constant_fits_type), in @p r. Any result type: the callers that wrap
+// a constant with build_bf_ba_constant return their own.
+template <NodeType node, typename T>
+result<T> not_a_value_of_type(result<T>& r, size_t ba_type_id) {
 	auto nm = r.merge_take(ba_types<node>::name(ba_type_id));
 	return r.with_error(code::type_error,
 		"the constant is not a value of its type",
@@ -853,10 +973,10 @@ result<tref> tree<node>::get_ba_constant_from_source(
 template <NodeType node>
 result<tref> tree<node>::get_ba_constant(size_t constant_id, size_t ba_type_id) {
 	result<tref> r;
-	TAU_TRY(constant c, ba_constants<node>::get(constant_id));
+	TAU_TRY(auto c, ba_constants<node>::get_shared(constant_id));
 	// the pool refuses a constant its type does not hold: a qint
 	// interval's id given the type qlt is no qlt value
-	tref value = get_ba_constant(c, ba_type_id);
+	tref value = get_ba_constant(*c, ba_type_id);
 	if (!value) return not_a_value_of_type<node>(r, ba_type_id);
 	return r.with_value(value);
 }
@@ -1184,14 +1304,21 @@ size_t tree<node>::get_ba_constant_id() const {
 
 template <NodeType node>
 tree<node>::constant tree<node>::get_ba_constant() const {
+	return *get_ba_constant_shared();
+}
+
+template <NodeType node>
+std::shared_ptr<const typename tree<node>::constant>
+	tree<node>::get_ba_constant_shared() const
+{
 	DBG(assert(is_ba_constant());)
 	// ba_constants indexes its pool with size_t.
 	const size_t id = static_cast<size_t>(this->data());
-	auto c = ba_constants<node>::get(id);
+	auto c = ba_constants<node>::get_shared(id);
 	if (c.has_value()) return std::move(c.value());
 	// the report of the invalid id waits for the next boundary
 	note_pending_failure(std::move(c));
-	return constant{};
+	return std::make_shared<const constant>();
 }
 
 template <NodeType node>

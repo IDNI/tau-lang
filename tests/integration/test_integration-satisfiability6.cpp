@@ -415,6 +415,17 @@ TEST_SUITE("satisfiability public API") {
 		CHECK( tau::get(res).equals_F() );
 	}
 
+	// A lone clause over an input that no program meets is kept: as a
+	// constant of type tau it may be joined to another such clause, and
+	// the two join to one (`always i1[t] = 0` and `sometimes i1[t] != 0`).
+	TEST_CASE("simp_tau_unsat_valid: keeps a lone unrealizable clause over an input") {
+		tref fm = spec_or_fail("always i1[t] = 0.");
+		auto res = simp_tau_unsat_valid<node_t>(fm);
+		REQUIRE( res.has_value() );
+		REQUIRE( res.value() != nullptr );
+		CHECK( !tau::get(res.value()).equals_F() );
+	}
+
 	// Valid from step 0, whose witness is step 0, and unsatisfiable from 1.
 	TEST_CASE("simp_tau_unsat_valid: validity holds from the start time") {
 		tref fm = spec_or_fail("sometimes [t = 0].");
@@ -837,6 +848,36 @@ TEST_SUITE("satisfiability helpers") {
 		for (tref v : rvs) CHECK( is_io_initial<node_t>(v) );
 	}
 
+	// The initial segment of the always part lies right before the run, in
+	// absolute time: at start_time 3 it is asked at steps 3.., not 0...
+	TEST_CASE("make_initial_run: the segment starts at start_time") {
+		tref aw = spec_always_body("always o1[t] = 0.");
+		REQUIRE( aw != nullptr );
+		auto run_res = make_initial_run<node_t>(aw, 1, 0, 3);
+		REQUIRE( run_res.has_value() );
+		trefs rvs = io_vars_of(run_res.value());
+		REQUIRE( !rvs.empty() );
+		for (tref v : rvs) {
+			CHECK( is_io_initial<node_t>(v) );
+			CHECK( get_io_time_point<node_t>(v) == 3 );
+		}
+	}
+
+	// The always part forces o1[3] = 0, and the sometimes can only read
+	// o1[3] and later steps, so it cannot hold at start_time 3.
+	TEST_CASE("is_tau_formula_sat: a sometimes after a start_time reads the always part there") {
+		auto sat = [](const char* spec, int_t start_time) {
+			auto r = is_tau_formula_sat<node_t>(spec_or_fail(spec),
+								start_time);
+			REQUIRE( r.has_value() );
+			return r.value();
+		};
+		CHECK( !sat("(always o1[t] = 0) && (sometimes o1[t-1] = 1).", 0) );
+		CHECK( !sat("(always o1[t] = 0) && (sometimes o1[t-1] = 1).", 3) );
+		// control: the sometimes reads another stream, which is free
+		CHECK( sat("(always o1[t] = 0) && (sometimes o2[t-1] = 1).", 3) );
+	}
+
 	// Closes: `transform_to_eventual_variables`
 	// (src/satisfiability.tmpl.h:1056) had no test. The no-`sometimes`
 	// early return at line 1062 is the identity, which
@@ -902,6 +943,37 @@ TEST_SUITE("satisfiability helpers") {
 		REQUIRE( res.has_value() );
 		REQUIRE( res.value() != nullptr );
 		CHECK( !tau::get(res.value()).equals_F() );
+	}
+
+	// Asked from step 2147483647, the run of the always part asks step
+	// 2147483648, which Tau does not represent. The spec is refused with
+	// that time point, and the decision passes the refusal on as it is:
+	// it used to add that the temporal normalization stopped and the
+	// specification could not be decided, as if a search had no result.
+	TEST_CASE("always_to_unbounded_continuation: a time point past the last is refused") {
+		tref spec = spec_or_fail("always o1[t] = o1[t-1]'.");
+		tref aw = tau::get(spec).find_top(is_child<node_t, tau::wff_always>);
+		REQUIRE( aw != nullptr );
+		auto res = always_to_unbounded_continuation<node_t>(aw,
+			2147483647, false);
+		REQUIRE( !res.has_value() );
+		CHECK( refused_time_point(res.report()) );
+		CHECK( !refused_time_point(always_to_unbounded_continuation<node_t>(
+			aw, 0, false).report()) );
+	}
+
+	TEST_CASE("is_tau_formula_sat: a time point past the last is a refusal") {
+		auto res = is_tau_formula_sat<node_t>(
+			spec_or_fail("always o1[t] = o1[t-1]'."), 2147483647);
+		REQUIRE( !res.has_value() );
+		CHECK( refused_time_point(res.report()) );
+		CHECK( report_has_code(res.report(), code::unsupported_operation) );
+		CHECK( !report_has_code(res.report(), code::solver_error) );
+		// the same spec from step 0 is decided
+		auto from_0 = is_tau_formula_sat<node_t>(
+			spec_or_fail("always o1[t] = o1[t-1]'."));
+		REQUIRE( from_0.has_value() );
+		CHECK( from_0.value() );
 	}
 
 	// find_fixpoint_chi on a three-stage delay chain with the target
@@ -1334,6 +1406,86 @@ TEST_SUITE("satisfiability argument guards and limits") {
 		CHECK(tau::get(res.value().first).equals_T());
 	}
 
+#if defined(TAU_PACK_HAS_BA_QLT) && defined(TAU_PACK_HAS_BA_SBF)
+	// The chi iterates of o1[t] <= B toward o1[t] != 0, for a tau block B
+	// that reads a qlt constant and an sbf constant at every step under a
+	// path quantifier: the step from the first iterate asks whether B != 0,
+	// which no decision computes (the path E picks is not held to one value
+	// of the sbf constant), so
+	// the implication between the first two iterates is undecided. The
+	// iterates are monotone: the search takes another step instead of
+	// stopping, and the next iterate repeats the one before it, which
+	// confirms the fixpoint.
+	TEST_CASE("the chi search steps past an undecided implication") {
+		tref chi_base = spec_always_body("always (o1[t]:tau <= "
+			"{ E(G(i1[t]:qlt > <:c>:qlt"
+			" && i3[t]:sbf & <:d>:sbf = 0)) }:tau).");
+		tref st = spec_always_body("always (o1[t]:tau != 0).");
+		trefs io_vars = io_vars_of(tau::build_wff_and(chi_base, st));
+		std::set<std::pair<std::string, int_t>> initials;
+		auto res = find_fixpoint_chi<node_t>(chi_base, st, io_vars,
+			initials, 1);
+		REQUIRE(res.has_value());
+		CHECK(res.value().second <= 3);
+	}
+
+	// The same block one delay away from the flag: o2[t] = o1[t-1], and
+	// the flag asks o2[t] != 0. chi_1 adds the states with o1[1] != 0, and
+	// chi_2 the states where B != 0 alone lets the flag down, so both the
+	// implication of chi_1 by chi_2 and the one before it ask whether
+	// B != 0, and chi_2 is a new tree; the next step repeats chi_2. Two
+	// undecided steps in a row do not end the search: it takes the third
+	// step and keeps its fixpoint.
+	TEST_CASE("the chi search steps past undecided implications in a row") {
+		tref chi_base = spec_always_body("always (o2[t]:tau = "
+			"o1[t-1]:tau && o1[t]:tau <= "
+			"{ E(G(i1[t]:qlt > <:c>:qlt"
+			" && i3[t]:sbf & <:d>:sbf = 0)) }:tau).");
+		tref st = spec_always_body("always (o2[t]:tau != 0).");
+		REQUIRE(chi_base != nullptr);
+		REQUIRE(st != nullptr);
+		trefs io_vars = io_vars_of(tau::build_wff_and(chi_base, st));
+		std::set<std::pair<std::string, int_t>> initials;
+		auto res = find_fixpoint_chi<node_t>(chi_base, st, io_vars,
+			initials, 1);
+		REQUIRE(res.has_value());
+		CHECK(res.value().second <= 4);
+	}
+#endif // TAU_PACK_HAS_BA_QLT && TAU_PACK_HAS_BA_SBF
+
+	// The chi search sets itself no bound: only the user's limits end a
+	// chain that has not reached its fixpoint. No chain that never converges
+	// can be written here (the note at the top of satisfiability.tmpl.h
+	// argues the chains of the decided algebras become constant), so the
+	// case takes a chain whose first fixpoint test comes after a million
+	// steps, the identity of the case past step 500 with a lookback of a
+	// million, and a command whose time limit has passed: the search polls
+	// the limits at every step and ends with the time limit.
+	TEST_CASE("the chi search ends at the time limit") {
+		trefs io = spec_io_vars("always o1[t-1000000] = 0.");
+		REQUIRE(io.size() == 1);
+		tref term = tau::get(tau::bf, io.front());
+		tref identity;
+		{
+			use_hooks_guard<node_t> keep_identity(false);
+			identity = tau::build_bf_eq(term, term);
+		}
+		std::set<std::pair<std::string, int_t>> initials;
+		const size_t saved = time_limit_param;
+		time_limit_param = 1;
+		limit_kind reached = limit_kind::none;
+		{
+			limits_scope command;
+			limits().deadline = limits_state::clock::now();
+			try {
+				(void) find_fixpoint_chi<node_t>(identity,
+					tau::_T(), io, initials, 1000000);
+			} catch (const limit_reached& e) { reached = e.kind; }
+		}
+		time_limit_param = saved;
+		CHECK( reached == limit_kind::time );
+	}
+
 	// The delay chain needs more than two unrolling steps (see
 	// find_fixpoint_chi above); the search has no step cap and reaches
 	// the fixpoint.
@@ -1369,6 +1521,91 @@ TEST_SUITE("satisfiability argument guards and limits") {
 		auto res = find_fixpoint_phi<node_t>(fm, tau::_T(), io_vars,
 			initials, 2);
 		CHECK( rejected_with(res, code::solver_error) );
+	}
+
+	// The run decided one time point at a time walks every time point from
+	// the latest step down to the earliest, and with steps at 0 and
+	// 2147483647 that is 2^31 iterations, nearly all of them over a formula
+	// that no step touches. The walk polls the limits of the command, so a
+	// command whose time limit has passed ends with that limit instead of
+	// running on for minutes. (Before, this case did not return.)
+	TEST_CASE("the run decided by steps ends at the time limit") {
+		const tref at_first = tau::build_bf_eq_0(
+			build_out_var_at_n<node_t>("o1", 0, tau_type_id<node_t>()));
+		const tref at_last = tau::build_bf_eq_0(build_out_var_at_n<node_t>(
+			"o1", 2147483647, tau_type_id<node_t>()));
+		const trefs steps{ at_first, at_last };
+		const size_t saved = time_limit_param;
+		time_limit_param = 1;
+		limit_kind reached = limit_kind::none;
+		{
+			limits_scope command;
+			limits().deadline = limits_state::clock::now();
+			try { (void) is_run_satisfiable_by_steps<node_t>(steps); }
+			catch (const limit_reached& e) { reached = e.kind; }
+		}
+		time_limit_param = saved;
+		CHECK( reached == limit_kind::time );
+	}
+
+	// The control: outside a command nothing is polled, and steps that lie
+	// close together keep their verdicts.
+	TEST_CASE("the run decided by steps keeps its verdict") {
+		const trefs sat{ parse_wff_or_fail("o1[0] = 0"),
+			parse_wff_or_fail("o1[3] = o1[0]") };
+		REQUIRE( sat[0] != nullptr );
+		REQUIRE( sat[1] != nullptr );
+		auto yes = is_run_satisfiable_by_steps<node_t>(sat);
+		REQUIRE( yes.has_value() );
+		CHECK( yes.value() );
+		const trefs unsat{ parse_wff_or_fail("o1[0] = 0"),
+			parse_wff_or_fail("o1[3] = o1[0]"),
+			parse_wff_or_fail("o1[3] != 0") };
+		REQUIRE( unsat[2] != nullptr );
+		auto no = is_run_satisfiable_by_steps<node_t>(unsat);
+		REQUIRE( no.has_value() );
+		CHECK( !no.value() );
+	}
+
+	// The initial run of a sometimes clause that looks 2147483647 steps
+	// back instantiates the always part at as many time points; an always
+	// part without streams (T) builds no node there. The loop polls the
+	// limits of the command, so a command whose time limit has passed ends
+	// with that limit. (Before, this case did not return.)
+	TEST_CASE("the initial run ends at the time limit") {
+		const size_t saved = time_limit_param;
+		time_limit_param = 1;
+		limit_kind reached = limit_kind::none;
+		{
+			limits_scope command;
+			limits().deadline = limits_state::clock::now();
+			try {
+				(void) make_initial_run<node_t>(tau::_T(),
+					2147483647);
+			} catch (const limit_reached& e) { reached = e.kind; }
+		}
+		time_limit_param = saved;
+		CHECK( reached == limit_kind::time );
+	}
+
+	// The control: in a command whose limit is not reached, a short
+	// initial run of an always part without streams is still T.
+	TEST_CASE("the initial run keeps its value within the time limit") {
+		const size_t saved = time_limit_param;
+		time_limit_param = 60;
+		limit_kind reached = limit_kind::none;
+		tref run = nullptr;
+		{
+			limits_scope command;
+			try {
+				auto res = make_initial_run<node_t>(tau::_T(), 3);
+				if (res.has_value()) run = res.value();
+			} catch (const limit_reached& e) { reached = e.kind; }
+		}
+		time_limit_param = saved;
+		CHECK( reached == limit_kind::none );
+		REQUIRE( run != nullptr );
+		CHECK( tau::get(run).equals_T() );
 	}
 
 	// Every phi iterate of an always part that reads 501 steps back is the
@@ -1421,6 +1658,28 @@ TEST_SUITE("satisfiability argument guards and limits") {
 		use_debug_output_in_sat = saved;
 		std::cerr.rdbuf(old);
 		CHECK( captured.str() == "fixpoint message\nfixpoint result\n" );
+	}
+
+	TEST_CASE("fixpoint_trace_hold prints its lines with the flag renames") {
+		std::stringstream captured;
+		auto* old = std::cerr.rdbuf(captured.rdbuf());
+		const bool saved = use_debug_output_in_sat;
+		use_debug_output_in_sat = true;
+		{
+			fixpoint_trace_hold held;
+			print_fixpoint_info("m", "_f0[t] = 0 && _f10[t] = o1[t]",
+				true);
+			// nothing prints before the release
+			CHECK( captured.str().empty() );
+			held.release({ { "_f0", "_f1" } });
+			print_fixpoint_info("n", "_f0[t] = 0", true);
+		}
+		use_debug_output_in_sat = saved;
+		std::cerr.rdbuf(old);
+		// a whole name is renamed (_f10 stays); a line still held when
+		// the hold ends prints as built
+		CHECK( captured.str() == "m\n_f1[t] = 0 && _f10[t] = o1[t]\n"
+			"n\n_f0[t] = 0\n" );
 	}
 }
 
@@ -1582,14 +1841,61 @@ TEST_SUITE("solve over a set of atoms") {
 #endif // TAU_PACK_HAS_BA_QLT
 
 #ifdef TAU_PACK_HAS_BA_BV
-	// An ordering atom is checked against the solution of the other atoms;
-	// with nothing else to solve it is not satisfied, so no solution.
-	TEST_CASE("an ordering atom the solution of the rest leaves open declines") {
+	// A bitvector comparison is the order of the numbers, which the theory
+	// solver of the type decides: x < 3 has the solutions 0, 1 and 2. It
+	// was answered with no solution, checked against the empty solution
+	// of the other atoms.
+	TEST_CASE("an ordering atom of a type with arithmetic is solved by its theory") {
 		tref lt = spec_or_fail("x:bv[4] < {3}:bv[4].");
 		REQUIRE( lt != nullptr );
 		REQUIRE( tau::get(lt).child_is(tau::bf_lt) );
 		equations<node_t> eqs;
 		eqs.insert(lt);
+		solver_options options{ .mode = solver_mode::general,
+			.type_id = find_ba_type<node_t>(lt) };
+		auto s = solve<node_t>(eqs, options);
+		REQUIRE( s.has_value() );
+		REQUIRE( s.value().has_value() );
+		auto holds = bf_reduce_canonical<node_t>()(
+			rewriter::replace<node_t>(lt, s.value().value()));
+		REQUIRE( holds.has_value() );
+		CHECK( tau::get(holds.value()).equals_T() );
+	}
+
+	// The least x with 3 < x < 9 and x != 4 is 5: the extreme solver of
+	// the type answers the whole system. Solved without the order
+	// comparisons, the rest gave 0 and one try more, which missed them.
+	TEST_CASE("ordering atoms of a type with arithmetic in minimum mode") {
+		tref gt = spec_or_fail("x:bv[4] > {3}:bv[4].");
+		tref lt = spec_or_fail("x:bv[4] < {9}:bv[4].");
+		tref ne = spec_or_fail("x:bv[4] != {4}:bv[4].");
+		REQUIRE( gt != nullptr );
+		REQUIRE( lt != nullptr );
+		REQUIRE( ne != nullptr );
+		equations<node_t> eqs;
+		for (tref atom : { gt, lt, ne }) eqs.insert(atom);
+		solver_options options{ .mode = solver_mode::minimum,
+			.type_id = find_ba_type<node_t>(lt) };
+		auto s = solve<node_t>(eqs, options);
+		REQUIRE( s.has_value() );
+		REQUIRE( s.value().has_value() );
+		tref is5 = spec_or_fail("x:bv[4] = {5}:bv[4].");
+		REQUIRE( is5 != nullptr );
+		auto holds = bf_reduce_canonical<node_t>()(
+			rewriter::replace<node_t>(is5, s.value().value()));
+		REQUIRE( holds.has_value() );
+		CHECK( tau::get(holds.value()).equals_T() );
+	}
+
+	// x < 3 and 5 < x: no number lies between, a decided no solution.
+	TEST_CASE("ordering atoms of a type with arithmetic without a solution") {
+		tref lt = spec_or_fail("x:bv[4] < {3}:bv[4].");
+		tref gt = spec_or_fail("x:bv[4] > {5}:bv[4].");
+		REQUIRE( lt != nullptr );
+		REQUIRE( gt != nullptr );
+		equations<node_t> eqs;
+		eqs.insert(lt);
+		eqs.insert(gt);
 		solver_options options{ .mode = solver_mode::general,
 			.type_id = find_ba_type<node_t>(lt) };
 		auto s = solve<node_t>(eqs, options);

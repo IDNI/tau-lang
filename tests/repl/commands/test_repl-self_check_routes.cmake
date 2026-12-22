@@ -64,25 +64,44 @@ add_repl_test(self_check_routes-semantic_negation
 	FAIL_REGEX "%1: F\n.*found no solution|could not run step [0-9]+: .*o1\\[5\\] := |%1: T|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt)
 
-# An input-free specification the LTL pipeline gives no verdict for is
-# decided by its satisfiability, and that T is checked too: `run` has no
-# strategy for it (a data quantifier under F), so the program cannot be
-# built. Before: %1: T, then the run is refused.
+# An input-free specification: its T is checked on the program `run` makes,
+# and the pair is consistent. The bitvector quantifier under F is one
+# proposition of the skeleton, so the LTL pipeline decides it (o1 = 0
+# meets it); before it had none, satisfiability gave T, and the run was
+# refused.
 add_repl_test(self_check_routes-sat_fallback
 	"realizable F(all x:bv[8] (o1[t]:bv[8] * x = {0}:bv[8])). run 3 steps F(all x:bv[8] (o1[t]:bv[8] * x = {0}:bv[8]))."
 	"Tau contradicts itself: [^\n]*could not be built: [^\n]+\n.*Tau specification is not executable|%1: T\n.*o1\\[2\\] := "
 	FAIL_REGEX "%1: T\n.*not executable|could not be built: .*o1\\[2\\] := |%1: F|ssert|Segmentation|Aborted"
 	REQUIRES bv)
 
-# The same for a quantifier over a constant under F: no proposition of the
-# skeleton stands for it, and it normalizes to neither T nor F (it is
-# `<:c> = 0`), so the LTL pipeline gives no verdict and satisfiability gives
-# T. `run` cannot choose the constant before the first step.
-add_repl_test(self_check_routes-sat_fallback_over_a_constant
-	"realizable F(o1[t]:bv[1] = 1 && all x:bv[8] (x * <:c>:bv[8] = {0}:bv[8])). run 3 steps F(o1[t]:bv[1] = 1 && all x:bv[8] (x * <:c>:bv[8] = {0}:bv[8]))."
-	"normalizes to neither T nor F [^\n]*; realizability could not be decided\n.*Tau contradicts itself: [^\n]*could not be built: [^\n]+\n.*cannot be executed|%1: T\n.*o1\\[2\\] := "
-	FAIL_REGEX "%1: T\n.*cannot be executed|could not be built: .*o1\\[2\\] := |%1: F|ssert|Segmentation|Aborted"
-	REQUIRES bv)
+# An input-free specification the LTL pipeline gives no verdict for: a
+# quantifier over a constant under F has no proposition of the skeleton (it
+# reads an uninterpreted constant) and normalizes to neither T nor F (it is
+# `<:c> = 0`). It went to satisfiability, whose T rests on no strategy, and
+# `run` had no program for it, so the T stood with a warning that the
+# self-check did not run (ebf48f83b). The data game, which decides first,
+# now decides it: it chooses the constant (<:c> = 0) and builds its own
+# strategy, the self-check runs on that program, and the T is checked, with
+# no warning and no contradiction. The warning of a T that rests on no
+# strategy is tested where ltlsynt gives no game (ltl_routing-qlt_* and
+# realizable-data_game_no_game_stays_in_the_report, on stubs).
+set(_self_check_routes_not_run "the self-check did not run")
+add_repl_test(self_check_routes-over_a_constant_data_game_decides
+	"realizable F(o1[t]:bv[1] = 1 && all x:bv[8] (x * <:c>:bv[8] = {0}:bv[8]))"
+	"\\[ltl_aba\\] REALIZABLE \\(data game\\)\n.*%1: T\n"
+	NO_TRACE
+	FAIL_REGEX "${_self_check_routes_not_run}|contradicts itself|%1: F|ssert|Segmentation|Aborted"
+	REQUIRES ltlsynt bv)
+
+# `sat` of the same specification gives the same T, and its self-check
+# runs as well.
+add_repl_test(self_check_routes-over_a_constant_data_game_decides_sat
+	"sat F(o1[t]:bv[1] = 1 && all x:bv[8] (x * <:c>:bv[8] = {0}:bv[8]))"
+	"%1: T\n"
+	NO_TRACE
+	FAIL_REGEX "${_self_check_routes_not_run}|contradicts itself|%1: F|ssert|Segmentation|Aborted"
+	REQUIRES ltlsynt bv)
 
 # A verdict decided part by part (more than 8 stream positions) is checked on
 # the program `run` executes. Five parts, each with the goals above: under a
@@ -125,11 +144,3 @@ add_repl_test(self_check_routes-split_verdict_runs_the_parts
 # file with the cause and what fixes it: two sat_cmd cases, a program_set
 # case, a valid of a past formula (ltl_temporal_semantics), and three cases of
 # the program-set integration suites.
-#
-# One test reads its verdict with the check off, because the check itself is
-# at fault there: with bv-widening, the decision and the run read a shift
-# that pushes bits out as its fallback value, while the check's evaluator of
-# the clause does not, and finds the clause broken. The verdict and the run
-# agree; the check's evaluator is the open bug.
-self_check_stop_check_steps(
-	test_repl-overflow_warnings-variable_shift_widened 0)

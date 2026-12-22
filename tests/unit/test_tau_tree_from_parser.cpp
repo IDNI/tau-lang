@@ -3,6 +3,14 @@
 #include "test_init.h"
 #include "test_bool_only_helpers.h"
 
+#include <algorithm>
+#include <functional>
+// threads with a stack of a chosen size, for the depth limit that follows it
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+#include <pthread.h>
+#define TAU_TEST_STACK_OF_THREAD
+#endif
+
 // The following test suites represent correct sentences of a tau nso_rr or
 // library and as such must be parsed correctly and satisfy the structural checks
 // we perform on the parsed nso_rr (as the rest of the code assumes such structure).
@@ -563,3 +571,265 @@ TEST_SUITE("tree::get from a stream, a file and a parse result") {
 		CHECK( has_main(r2.value()) );
 	}
 }
+
+// A term reads as the precedence of its operators groups it (README,
+// "Precedence of term operations"), whatever operators stand beside them.
+TEST_SUITE("parsing chains of term operators") {
+
+	// The levels from the loosest to the tightest. Up to !& an operator
+	// groups to the left, from | on to the right. A space is a conjunction.
+	static const std::vector<std::vector<std::string>> levels{
+		{ ">>", "<<" }, { "+", "-" }, { "%", "*", "/" }, { "!|" },
+		{ "!^" }, { "!&" }, { "|" }, { "^" }, { "&", " " } };
+	static constexpr size_t left_levels = 6;
+
+	static size_t level_of(const std::string& op) {
+		size_t l = 0;
+		while (std::ranges::find(levels[l], op) == levels[l].end()) ++l;
+		return l;
+	}
+
+	static std::string operand(size_t i) {
+		return std::string(1, static_cast<char>('a' + i));
+	}
+
+	static std::string chain(const std::vector<std::string>& ops) {
+		std::string s = operand(0);
+		for (size_t i = 0; i < ops.size(); ++i)
+			s += (ops[i] == " " ? " " : " " + ops[i] + " ") + operand(i + 1);
+		return s;
+	}
+
+	// The operands from @p b to @p e, each operator in its parentheses.
+	static std::string grouped(const std::vector<std::string>& ops,
+		size_t b, size_t e)
+	{
+		if (b == e) return operand(b);
+		size_t at = b;
+		for (size_t i = b + 1; i < e; ++i) {
+			const size_t l = level_of(ops[i]), m = level_of(ops[at]);
+			if (l < m || (l == m && l < left_levels)) at = i;
+		}
+		return "(" + grouped(ops, b, at) + (ops[at] == " " ? " "
+			: " " + ops[at] + " ") + grouped(ops, at + 1, e) + ")";
+	}
+
+	static tref read(const std::string& src, size_t start) {
+		return tau::get(src, tau::get_options{
+			.parse = { .start = start },
+			.infer_ba_types = false,
+			.reget_with_hooks = false }).value_or(nullptr);
+	}
+
+	static bool same(const std::string& a, const std::string& b,
+		size_t start = tau::bf)
+	{
+		tref l = read(a, start), r = read(b, start);
+		INFO(a << "  as  " << b);
+		REQUIRE( l != nullptr );
+		REQUIRE( r != nullptr );
+		return tau::get(l) == tau::get(r);
+	}
+
+	static void check_chain(const std::vector<std::string>& ops) {
+		const std::string written = chain(ops),
+			as = grouped(ops, 0, ops.size());
+		INFO(written);
+		CHECK( same(written, as) );
+		CHECK( same(written + " = 0.", as + " = 0.", tau::spec) );
+	}
+
+	TEST_CASE("three operators of any levels") {
+		const std::vector<std::string> ops{ ">>", "+", "*", "!|", "!^",
+			"!&", "|", "^", "&", " " };
+		for (const auto& a : ops) for (const auto& b : ops)
+			for (const auto& c : ops) check_chain({ a, b, c });
+	}
+
+	// a + b + c * d * e is (a + b) + ((c * d) * e): a chain of one level goes
+	// on after two operators of a looser one.
+	TEST_CASE("two operators of a level before two of a tighter one") {
+		for (size_t l = 0; l < left_levels; ++l)
+			for (size_t m = l + 1; m < levels.size(); ++m)
+				for (const auto& a : levels[l])
+					for (const auto& b : levels[l])
+						for (const auto& c : levels[m])
+							for (const auto& d : levels[m])
+								check_chain({ a, b, c, d });
+	}
+
+	TEST_CASE("two operators of a level before two of any tighter ones") {
+		for (size_t l = 0; l < left_levels; ++l)
+			for (size_t m = l + 1; m < levels.size(); ++m)
+				for (size_t n = l + 1; n < levels.size(); ++n)
+					check_chain({ levels[l].front(), levels[l].back(),
+						levels[m].back(), levels[n].front() });
+	}
+
+	// the body of a quantified term goes on as far as it can: up to an
+	// operator looser than the one before the term, or to one of the same
+	// level where operators group to the left
+	TEST_CASE("a quantified term in a chain") {
+		CHECK( same("a | fex x b | c", "a | (fex x (b | c))") );
+		CHECK( same("a + fex x b | c", "a + (fex x (b | c))") );
+		CHECK( same("a + fex x b + c", "(a + (fex x b)) + c") );
+		CHECK( same("a & fex x b | c", "(a & (fex x b)) | c") );
+		CHECK( same("fex x a + b | c", "fex x (a + (b | c))") );
+		CHECK( same("a + fex x b + c & d & e",
+			"(a + (fex x b)) + (c & (d & e))") );
+		CHECK( same("a - fall x b - c ^ d & e",
+			"(a - (fall x b)) - (c ^ (d & e))") );
+	}
+
+	// a quantified term, a call with a fallback and a cast of one take all
+	// that follows, up to the next operator of their level, and so does what
+	// ends with one
+	TEST_CASE("an open term before two tighter operators") {
+		const auto with = [](std::string s, const std::string& b) {
+			return s.replace(s.find('b'), 1, b);
+		};
+		for (const std::string open : { "fex x b", "f(x) fallback b",
+			"(tau) fex x b", "c'f(x) fallback b", "d | fex x b" })
+		for (size_t l = 0; l < left_levels; ++l)
+			for (size_t m = l + 1; m < levels.size(); ++m)
+				for (size_t n = l + 1; n < levels.size(); ++n)
+		{
+			const std::vector<std::string> ops{ levels[l].front(),
+				levels[l].back(), levels[m].back(), levels[n].front() };
+			const std::string written = with(chain(ops), open);
+			INFO(written);
+			CHECK( same(written, with(grouped(ops, 0, ops.size()),
+				"(" + open + ")")) );
+		}
+	}
+
+	TEST_CASE("an open term ends at an operator of a looser level too") {
+		CHECK( same("a * fex x b - c", "(a * (fex x b)) - c") );
+		CHECK( same("a - b * f(x) fallback c - d",
+			"(a - (b * (f(x) fallback c))) - d") );
+		CHECK( same("a - b | fex x c - d e | f",
+			"(a - (b | (fex x c))) - ((d e) | f)") );
+	}
+
+	// "end of file" instead would make the REPL wait for the rest of a line
+	// that nothing can complete
+	TEST_CASE("a syntax error after an operator is reported in its place") {
+		auto r = tau::get("a - (tau) xy:tau", tau::get_options{
+			.parse = { .start = tau::bf } });
+		REQUIRE( !r.has_value() );
+		std::ostringstream message;
+		r.print(message);
+		INFO(message.str());
+		CHECK( message.str().find("Unexpected ':' at 1:13")
+			!= std::string::npos );
+	}
+
+	TEST_CASE("what a juxtaposition, a complement and a cast bind") {
+		CHECK( same("a b' | c d", "(a (b')) | (c d)") );
+		CHECK( same("ab | c", "(a b) | c") );
+		CHECK( same("f(a) b + c", "((f(a)) b) + c") );
+		CHECK( same("a + b + (tau) c d e", "(a + b) + (((tau) c) (d e))") );
+		CHECK( same("a + min(b, c | d) * e", "a + ((min(b, (c | d))) * e)") );
+	}
+}
+
+#ifdef TAU_TEST_STACK_OF_THREAD
+// Runs f on a thread whose stack has `bytes` and waits for it; false when the
+// thread could not be made.
+static bool run_on_stack_of(size_t bytes, std::function<void()> f) {
+	pthread_attr_t attr;
+	if (pthread_attr_init(&attr) != 0) return false;
+	pthread_t t{};
+	const bool started = pthread_attr_setstacksize(&attr, bytes) == 0
+		&& pthread_create(&t, &attr, [](void* p) -> void* {
+			(*static_cast<std::function<void()>*>(p))();
+			return nullptr;
+		}, &f) == 0;
+	pthread_attr_destroy(&attr);
+	if (started) pthread_join(t, nullptr);
+	return started;
+}
+
+// The text of the errors of r, one per line.
+static std::string error_text(const idni::tau_lang::result<tref>& r) {
+	std::string out;
+	const auto& rep = r.report();
+	for (size_t k = 0; k < rep.nodes().size(); ++k)
+		if (is_error(rep.nodes()[k].tag))
+			out += rep.format_message(k) + "\n";
+	return out;
+}
+
+// The parser shapes a parse tree with a stack frame per level, so a tree
+// deeper than the stack of the reading thread holds is refused before it is
+// shaped. The limit was a fixed 10000 levels, sized for a stack of 8 MiB,
+// which refused input that the CLI's stack of 1 GiB reads. It now follows
+// the stack the reading thread has left, and never falls below 10000.
+TEST_SUITE("the depth limit of a parse tree follows the stack") {
+
+	// 3000 nested negations: a tree of more than 12000 levels, which a
+	// stack of 8 MiB still parses before the check (the extraction of the
+	// tree from the forest recurses too)
+	static std::string nested_negations(size_t n) {
+		std::string s;
+		for (size_t i = 0; i < n; ++i) s += "!(";
+		s += "x = 0";
+		s += std::string(n, ')');
+		return s + ".";
+	}
+
+	TEST_CASE("a small stack keeps the limit of 10000 levels") {
+		size_t limit = 0;
+		REQUIRE( run_on_stack_of(size_t{ 1 } << 20,
+			[&] { limit = parse_tree_max_depth(); }) );
+		CHECK( limit == parse_tree_min_max_depth );
+	}
+
+	TEST_CASE("a large stack raises the limit") {
+		size_t limit = 0;
+		REQUIRE( run_on_stack_of(size_t{ 256 } << 20,
+			[&] { limit = parse_tree_max_depth(); }) );
+		// half of 256 MiB at 400 bytes a level is 335544 levels
+		CHECK( limit > 300000 );
+		CHECK( limit <= parse_tree_max_depth_cap );
+	}
+
+	TEST_CASE("a tree deeper than a stack of 8 MiB holds is refused with "
+		"the limit of that thread")
+	{
+		const std::string src = nested_negations(3000);
+		bool read = true;
+		std::string errors;
+		REQUIRE( run_on_stack_of(size_t{ 8 } << 20, [&] {
+			auto r = tau::get(src, tau::get_options{});
+			read = r.has_value();
+			errors = error_text(r);
+		}) );
+		CHECK( !read );
+		CHECK( errors.find("too deep to be read") != std::string::npos );
+		// the message names the limit the thread had: at least 10000,
+		// and below the depth of the tree
+		const std::string lead = "has more than ";
+		const size_t at = errors.find(lead);
+		REQUIRE( at != std::string::npos );
+		const size_t named = std::stoul(errors.substr(at + lead.size()));
+		CHECK( named >= parse_tree_min_max_depth );
+		CHECK( named < 12000 );
+	}
+
+	// control: on a stack of 256 MiB the same tree is read, where the fixed
+	// limit refused it
+	TEST_CASE("the same tree is read on a stack of 256 MiB") {
+		const std::string src = nested_negations(3000);
+		bool read = false;
+		std::string errors;
+		REQUIRE( run_on_stack_of(size_t{ 256 } << 20, [&] {
+			auto r = tau::get(src, tau::get_options{});
+			read = r.has_value();
+			errors = error_text(r);
+		}) );
+		CHECK( read );
+		CHECK( errors.find("too deep to be read") == std::string::npos );
+	}
+}
+#endif

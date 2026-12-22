@@ -316,7 +316,7 @@ result<tref> normalize_ba(tref fm) {
 		if (t.is(tau::bf_neg) && t[0].child_is(tau::ba_constant)
 			&& !pack_type_is_non_aba_omcat<node>(t[0][0].get_ba_type()))
 		{
-			const auto c = ~t[0][0].get_ba_constant();
+			const auto c = ~*t[0][0].get_ba_constant_shared();
 			return tau::get_ba_constant(c, t.get_ba_type());
 		}
 		// Push negations in
@@ -330,13 +330,13 @@ result<tref> normalize_ba(tref fm) {
 		// Check if node is a constant
 		if (!t.is(tau::ba_constant)) return n;
 		// Node has a Boolean algebra element
-		auto c = t.get_ba_constant();
-		auto nc = node::ba::normalize(c);
+		auto c = t.get_ba_constant_shared();
+		auto nc = node::ba::normalize(*c);
 		if (!nc.has_value()) {
 			r.merge(std::move(nc));
 			return n;
 		}
-		if (c == nc.value()) return n;
+		if (*c == nc.value()) return n;
 		return tau::get_ba_constant(nc.value(), t.get_ba_type());
 	};
 	fm = pre_order<node>(fm).apply_unique(push_negation);
@@ -422,8 +422,8 @@ result<tref> onf_wff<node>::operator()(tref n) const {
  * @internal
  * @copydoc onf_wff::onf_subformula
  *
- * Only the bottom-most `bf_eq` is rewritten, and only if it mentions `var`,
- * while every `bf_neq` mentioning `var` is; `norm_trimmed_equation` first
+ * Every `bf_eq` and every `bf_neq` mentioning `var` is rewritten, while
+ * those not mentioning it are left unchanged; `norm_trimmed_equation` first
  * puts each (in)equality into `g = 0` / `g != 0` form, and both interval
  * bounds are canonically reduced after substituting for `var`.
  * @endinternal
@@ -441,8 +441,20 @@ result<tref> onf_wff<node>::onf_subformula(tref n) const {
 	auto has_var = [&](const auto& el) {
 		return tau::get(el) == tau::get(var);
 	};
+	// The bounds are inclusions of the Boolean algebra, `a & b' = 0`. They
+	// are built in that form and not as `a <= b`: a type with an order of
+	// its own (bv: unsigned numbers) reads `<=` as that order, under which
+	// `f[var:=0] <= var` is another statement. Where `<=` is inclusion its
+	// hook writes this same equation.
+	auto included = [](tref a, tref b) {
+		return tau::build_bf_eq_0(
+			tau::build_bf_and(a, tau::build_bf_neg(b)));
+	};
+	auto not_included = [](tref a, tref b) {
+		return tau::build_bf_neq_0(
+			tau::build_bf_and(a, tau::build_bf_neg(b)));
+	};
 	const auto& t = tau::get(n);
-	tref eq = t.find_bottom(is<node, tau::bf_eq>);
 	subtree_map<node, tref> changes;
 	// Search both operands (not just the LHS) for the target variable, so
 	// "y = x" (variable on the RHS) is transformed the same way as "x = y".
@@ -456,7 +468,9 @@ result<tref> onf_wff<node>::onf_subformula(tref n) const {
 			? std::pair{ b, a } : std::pair{ a, b };
 	};
 	if (points) {
-		if (eq && tau::get(eq).find_top(has_var)) {
+		for (tref eq : t.select_all(is<node, tau::bf_eq>)) {
+			poll_limits();
+			if (!tau::get(eq).find_top(has_var)) continue;
 			auto [k, x] = var_last(tau::get(eq).first(),
 				tau::get(eq).second());
 			changes[eq] = tau::trim(tau::build_bf_interval(k, x, k));
@@ -470,7 +484,9 @@ result<tref> onf_wff<node>::onf_subformula(tref n) const {
 		}
 		return r.with_value(rewriter::replace<node>(n, changes));
 	}
-	if (eq && tau::get(eq).find_top(has_var)) {
+	for (tref eq : t.select_all(is<node, tau::bf_eq>)) {
+		poll_limits();
+		if (!tau::get(eq).find_top(has_var)) continue;
 		// Key the replacement by the ORIGINAL (pre-normalization) equation
 		// node, since that is the node that actually occurs as a subtree of
 		// `n`. Keying by the re-normalized node instead is a no-op unless
@@ -486,8 +502,8 @@ result<tref> onf_wff<node>::onf_subformula(tref n) const {
 			rewriter::replace<node>(tau::build_bf_neg(eq_v.first()),
 				var, tau::_1(find_ba_type<node>(var)))));
 
-		changes[eq] = tau::trim(tau::build_bf_interval(
-							f_0, var, f_1));
+		changes[eq] = tau::trim(tau::build_wff_and(
+			included(f_0, var), included(var, f_1)));
 		LOG_DEBUG << "Equation over " << LOG_FM(var)
 			<< " rewritten to its order normal form: "
 			<< LOG_FM(changes.at(eq));
@@ -505,8 +521,7 @@ result<tref> onf_wff<node>::onf_subformula(tref n) const {
 			rewriter::replace<node>(tau::build_bf_neg(neq.first()),
 				var, tau::_1(find_ba_type<node>(var)))));
 		changes[neq_ref] = tau::trim(tau::build_wff_or(
-			tau::build_bf_nlteq(f_0, var),
-			tau::build_bf_nlteq(var, f_1)));
+			not_included(f_0, var), not_included(var, f_1)));
 		LOG_DEBUG << "Disequation over " << LOG_FM(var)
 			<< " rewritten to its order normal form: "
 			<< LOG_FM(changes.at(neq_ref));

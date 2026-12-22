@@ -150,8 +150,8 @@ struct qint {
 	/// @brief "bot", "top", or the intervals as `[lo, hi)` joined by " | ".
 	std::string to_string() const;
 
-private:
-	// Merge overlapping/adjacent intervals in a map sorted by lo
+	/// @brief Merge overlapping and adjacent intervals of a map sorted by
+	/// lo (key = lo, value = hi) into a qint.
 	static qint normalize_map(std::map<qint_rational, qint_rational> m);
 };
 

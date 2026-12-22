@@ -33,8 +33,7 @@
 //   27. Adversarial: negation and NNF — duality laws, double negation, contradiction.
 //   28. Adversarial: SBF type — unsatisfiable/tautology constants, complex expressions,
 //       safety/liveness/until/release, past lookback, conflicting constraints, echo.
-//   29. Algorithm A (binary T_3 encoding) end-to-end: TAU_LTL_ALG=A gate.
-//   30. Algorithm B (polarity-complete pairwise constraints) end-to-end: TAU_LTL_ALG=B gate.
+//   29. qlt over order types: verdicts of the default path.
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
@@ -126,6 +125,40 @@ TEST_SUITE("compositional output groups") {
 			"(G (o2[t]:qlt < {a}:qlt))") == 0);
 		CHECK(groups("(G (o1[t]:qlt = {a}:qlt)) && "
 			"(G (o2[t]:qlt < {b}:qlt))") == 2);
+	}
+}
+
+TEST_SUITE("step counter sizing") {
+
+	// The counter counts 0..clamp, clamp = last position + 1. With the
+	// 32-bit `1 << w` the loop was undefined from a clamp of 2^30 on and
+	// did not end; with a clamp of 2^31 - 1 the minterm shifted past 31.
+	TEST_CASE("width and minterm at a clamp of 2^30 and 2^31 - 1") {
+		CHECK(step_counter_width(3) == 2);
+		CHECK(step_counter_width((int64_t(1) << 30) - 1) == 30);
+		CHECK(step_counter_width(int64_t(1) << 30) == 31);
+		CHECK(step_counter_width((int64_t(1) << 31) - 1) == 31);
+		CHECK(step_counter_width(int64_t(1) << 31) == 32);
+
+		auto bits_of = [](size_t w) {
+			std::vector<std::string> bits(w);
+			for (size_t b = 0; b < w; ++b) bits[b] = "c" + std::to_string(b);
+			return bits;
+		};
+		// 2^30: only bit 30 is set, of 31 bits
+		auto m30 = step_counter_minterm(bits_of(31), int64_t(1) << 30);
+		CHECK(m30.find("& c30") == m30.size() - 5);
+		CHECK(m30.find("!c30") == std::string::npos);
+		CHECK(m30.rfind("!c") == m30.find("!c29"));
+		// 2^31 - 1: every one of the 31 bits is set
+		auto mtop = step_counter_minterm(bits_of(31), (int64_t(1) << 31) - 1);
+		CHECK(mtop.find('!') == std::string::npos);
+		CHECK(mtop.find("c30") != std::string::npos);
+		// 2^31: 32 bits, only the top one set
+		auto m31 = step_counter_minterm(bits_of(32), int64_t(1) << 31);
+		CHECK(m31.find("!c31") == std::string::npos);
+		CHECK(m31.find("!c30") != std::string::npos);
+		CHECK(m31.size() > 0);
 	}
 }
 
@@ -431,89 +464,6 @@ TEST_SUITE("ABA oracle correctness") {
 		tref fm = spec_main("G (F (o1[t] = i1[t])).");
 		REQUIRE(fm != nullptr);
 		CHECK(sat(fm));
-	}
-}
-
-// ── ocLTL runtime-alignment design, Mechanism 1(a): shadow shape match ──────
-//
-// match_ocltl_swap_shape/ocltl_phi_delta_direct are wired behind
-// aba_existential_feasible in SHADOW mode only. These tests pin the shape
-// matcher's recognition of the structured atoms real callers build, and
-// confirm the closed form's sigma=rho=all-false instantiation is unsound
-// against the solver on the simplest possible case a consistency-pruning
-// caller would actually pass.
-// The match of @p fm; deciding it must not fail.
-static std::optional<ocltl_swap_match> swap_match(tref fm) {
-	auto matched = match_ocltl_swap_shape<node_t>(fm);
-	REQUIRE(matched.has_value());
-	return matched.value();
-}
-
-TEST_SUITE("ocltl phi_delta synthesis-time shape match (shadow, Mechanism 1(a))") {
-
-	TEST_CASE("match_ocltl_swap_shape recognizes a same-side coordinate equality") {
-		tref atom = parse_wff_or_fail("o1[t]:tau = o1[t-1]:tau");
-		REQUIRE(atom != nullptr);
-		auto match = swap_match(atom);
-		REQUIRE(match.has_value());
-		CHECK(match->atoms.size() == 1);
-		CHECK(match->D == 1); // the atom is asserted (not negated)
-	}
-
-	TEST_CASE("match_ocltl_swap_shape refuses a non-atomless (bv) atom") {
-		tref atom = parse_wff_or_fail("o1[t]:bv[8] = i1[t]:bv[8]");
-		REQUIRE(atom != nullptr);
-		CHECK_FALSE(swap_match(atom).has_value());
-	}
-
-	TEST_CASE("match_ocltl_swap_shape refuses a disjunction") {
-		tref fm = parse_wff_or_fail("(o1[t]:tau = o1[t-1]:tau) || (o1[t]:tau = {T.}:tau)");
-		REQUIRE(fm != nullptr);
-		CHECK_FALSE(swap_match(fm).has_value());
-	}
-
-	TEST_CASE("match_ocltl_swap_shape drops a coordinate equal to itself") {
-		tref fm = parse_wff_or_fail("(o1[t]:tau = o1[t]:tau) && (o1[t]:tau = o1[t-1]:tau)");
-		REQUIRE(fm != nullptr);
-		auto match = swap_match(fm);
-		REQUIRE(match.has_value());
-		CHECK(match->atoms.size() == 1);
-		CHECK(match->D == 1);
-	}
-
-	TEST_CASE("match_ocltl_swap_shape refuses a coordinate unequal to itself") {
-		tref fm = parse_wff_or_fail("(o1[t]:tau != o1[t]:tau) && (o1[t]:tau = o1[t-1]:tau)");
-		REQUIRE(fm != nullptr);
-		CHECK_FALSE(swap_match(fm).has_value());
-	}
-
-	TEST_CASE("known disagreement: phi_delta(sigma=rho=all-false) vs the "
-	          "solver on a trivially-satisfiable single-coordinate constant")
-	{
-		// o1[t] = {T.}, required to hold: trivially satisfiable (set
-		// o1[t] := the algebra's own unit) -- the solver must say so.
-		// atomless2.tau's own atoms include exactly this shape 4 times
-		// (o1[t]/o2[t] each compared to {T.} and {F.}).
-		tref atom = parse_wff_or_fail("o1[t]:tau = {T.}:tau");
-		REQUIRE(atom != nullptr);
-		bool solver_answer = aba_feasible(atom);
-		CHECK(solver_answer == true);
-
-		auto match = swap_match(atom);
-		REQUIRE(match.has_value());
-		size_t k_sigma = match->dims.d_m + match->dims.d_x;
-		std::vector<bool> sigma(size_t{1} << k_sigma, false);
-		std::vector<bool> rho(size_t{1} << match->dims.d_y, false);
-		bool closed_form = ocltl_phi_delta_direct(
-			match->dims, match->atoms, sigma, rho, match->D);
-
-		// Pinned as a regression: phi_delta(all-false,all-false,D) asks
-		// whether tau's OWN restriction to sigma/rho EXACTLY equals the
-		// totally-generic, no-coincidence type -- any atom that is a real
-		// constraint contradicts that by construction, so the closed form
-		// wrongly says infeasible here.
-		CHECK(closed_form == false);
-		CHECK(closed_form != solver_answer);
 	}
 }
 
@@ -1045,8 +995,8 @@ TEST_SUITE("LTL skeleton builder") {
 // ── 15. Multi-state Mealy strategy encoding ───────────────────────────────────
 //
 // Formulas that require multi-state strategies from ltlsynt are encoded using
-// one-hot auxiliary state outputs of the Boolean carrier type (o__ltl_ms0__,
-// ...) so the interpreter pipeline can execute them.
+// auxiliary state outputs of the Boolean carrier type (o__ltl_ms0__, ...) that
+// hold the state in binary, so the interpreter pipeline can execute them.
 
 TEST_SUITE("Multi-state Mealy strategy") {
 
@@ -1356,9 +1306,11 @@ TEST_SUITE("LTL interpreted tau constants") {
 
 // ── 19. Execution with input streams — complement strategy ───────────────────
 //
-// For the formula (((o1|i1=1) U (o1&i1=0)) U (o1=i1')),
-// the synthesised strategy is always o1 = i1' (complement of i1).
+// For the formula always (((o1|i1=1) U (o1&i1=0)) U (o1=i1')),
+// the synthesised strategy is o1 = i1' (complement of i1) at every step.
 // We feed a known input sequence and verify the output is its pointwise complement.
+// Without the always, the formula holds from step 0 alone: o1[0] = i1[0]'
+// meets it, and the later outputs are free (the run gives them 0).
 
 #ifdef DEBUG
 
@@ -1393,7 +1345,7 @@ TEST_SUITE("LTL execution with input streams") {
 	TEST_CASE("complement strategy: alternating T/F inputs") {
 
 		const char* formula =
-			"(((o1[t] | i1[t]) = 1) until ((o1[t] & i1[t]) = 0)) until (o1[t] = i1[t]').";
+			"always ((((o1[t] | i1[t]) = 1) until ((o1[t] & i1[t]) = 0)) until (o1[t] = i1[t]')).";
 
 		// Input: T F T F T  → Expected output: F T F T F
 		strings i1_vals = { "T.", "F.", "T.", "F.", "T." };
@@ -1410,7 +1362,7 @@ TEST_SUITE("LTL execution with input streams") {
 	TEST_CASE("complement strategy: all-T inputs yield all-F outputs") {
 
 		const char* formula =
-			"(((o1[t] | i1[t]) = 1) until ((o1[t] & i1[t]) = 0)) until (o1[t] = i1[t]').";
+			"always ((((o1[t] | i1[t]) = 1) until ((o1[t] & i1[t]) = 0)) until (o1[t] = i1[t]')).";
 
 		auto o1 = run_steps(formula, { "T.", "T.", "T." }, 3);
 		auto vals = o1->get_values();
@@ -2248,6 +2200,29 @@ static std::pair<std::optional<bool>, std::optional<bool>> whole_and_split(
 	};
 	const auto whole = verdict(false);
 	return { whole, verdict(true) };
+}
+
+TEST_SUITE("compositional output groups of a long always body") {
+
+	// `always o1 = 1 && always o2 = 1 && ...` is merged into one always
+	// whose body nests one conjunction per rule. The walk over it keeps no
+	// frame per link: 200000 rules overflow the stack of a recursive one.
+	TEST_CASE("a long always body splits into its two groups") {
+		tref a = parse_wff_or_fail("o1[t] = 1");
+		tref b = parse_wff_or_fail("o2[t] = 1");
+		REQUIRE(a != nullptr);
+		REQUIRE(b != nullptr);
+		auto groups = [&](size_t rules) {
+			tref body = a;
+			for (size_t i = 0; i < rules; ++i)
+				body = tau::build_wff_and(body, i % 2 ? a : b);
+			return ltl_output_groups<node_t>(
+				build_wff_always<node_t>(body)).size();
+		};
+		// control: a short body splits the same way
+		CHECK(groups(4) == 2);
+		CHECK(groups(200000) == 2);
+	}
 }
 
 TEST_SUITE("Compositional parts keep the start of their clause") {
@@ -4108,26 +4083,15 @@ TEST_SUITE("[Adversarial: SBF type]") {
 
 } // TEST_SUITE("[Adversarial: SBF type]")
 
-// ── Algorithm A: binary T_3 encoding end-to-end ──────────────────────────────
+// ── qlt over order types: decided by the default path ───────────────────────
 //
-// Forces algorithm A for each test via RAII guard; auto is restored after.
-// Algorithm A is applicable iff all atoms are qlt-typed with lookback ≤ 1,
-// single-io_var comparison sides, one output variable, and every atom
-// classifiable in some T_3 type (algorithm_a_skeleton.h: the D_i + R_ρ
-// encoding, ⌈log₂|T_1|⌉ R-bits for the memory type plus one D-bit per atom;
-// it replaced the older binary T_3 "Q-bit" encoding).
-//
-// 0-constant formulas → 13 T_3 types, |T_1| = 1; 1-constant → |T_1| = 3.
-TEST_SUITE("[Algorithm A: D_i + R_rho encoding]") {
-
-    struct alg_a_guard {
-        alg_a_guard()  { ltl_algorithm_param = "A"; }
-        ~alg_a_guard() { ltl_algorithm_param = "auto"; }
-    };
+// Verdicts of qlt formulas over the order types, the same under ltl-alg A,
+// B, D and auto: the default path decides them.
+// 0 constants: 13 T_3 types; 1 constant: |T_1| = 3.
+TEST_SUITE("[qlt order types: default path verdicts]") {
 
     // 0-constant: atom y = m (output equals previous output) — 3 of 13 types satisfy.
     TEST_CASE("[ALG-A-01] G(o1[t] = o1[t-1]) is REALIZABLE (0 constants, 13 types)") {
-        alg_a_guard guard;
         tref fm = spec_main("G (o1[t]:qlt = o1[t-1]:qlt).");
         REQUIRE(fm != nullptr);
         CHECK(sat(fm));
@@ -4135,7 +4099,6 @@ TEST_SUITE("[Algorithm A: D_i + R_rho encoding]") {
 
     // 0-constant: atom y > m — strictly increasing output (Q has no max, so realizable).
     TEST_CASE("[ALG-A-02] G(o1[t] > o1[t-1]) is REALIZABLE (0 constants, strictly increasing)") {
-        alg_a_guard guard;
         tref fm = spec_main("G (o1[t]:qlt > o1[t-1]:qlt).");
         REQUIRE(fm != nullptr);
         CHECK(sat(fm));
@@ -4143,7 +4106,6 @@ TEST_SUITE("[Algorithm A: D_i + R_rho encoding]") {
 
     // 0-constant contradiction: y>m AND y<m simultaneously → no satisfying type.
     TEST_CASE("[ALG-A-03] G(o1[t] > o1[t-1]) && G(o1[t] < o1[t-1]) is UNREALIZABLE (0 constants)") {
-        alg_a_guard guard;
         tref fm = spec_main("G (o1[t]:qlt > o1[t-1]:qlt) && G (o1[t]:qlt < o1[t-1]:qlt).");
         REQUIRE(fm != nullptr);
         CHECK_FALSE(realizable(fm));
@@ -4151,7 +4113,6 @@ TEST_SUITE("[Algorithm A: D_i + R_rho encoding]") {
 
     // 1-constant (0): output always strictly above 0.
     TEST_CASE("[ALG-A-04] G(o1[t] > {0}:qlt) is REALIZABLE (1 constant)") {
-        alg_a_guard guard;
         tref fm = spec_main("G (o1[t]:qlt > {0}:qlt).");
         REQUIRE(fm != nullptr);
         CHECK(sat(fm));
@@ -4159,7 +4120,6 @@ TEST_SUITE("[Algorithm A: D_i + R_rho encoding]") {
 
     // 1-constant (1/2): eventually output > 1/2 (liveness).
     TEST_CASE("[ALG-A-05] F(o1[t] > {1/2}:qlt) is REALIZABLE (1 constant, liveness)") {
-        alg_a_guard guard;
         tref fm = spec_main("F (o1[t]:qlt > {1/2}:qlt).");
         REQUIRE(fm != nullptr);
         CHECK(sat(fm));
@@ -4167,80 +4127,86 @@ TEST_SUITE("[Algorithm A: D_i + R_rho encoding]") {
 
     // 1-constant (0) contradiction: y>0 AND y<0 simultaneously → UNREALIZABLE.
     TEST_CASE("[ALG-A-06] G(o1[t] > {0}:qlt) && G(o1[t] < {0}:qlt) is UNREALIZABLE (1 constant)") {
-        alg_a_guard guard;
         tref fm = spec_main("G (o1[t]:qlt > {0}:qlt) && G (o1[t]:qlt < {0}:qlt).");
         REQUIRE(fm != nullptr);
         CHECK_FALSE(realizable(fm));
     }
 
-} // TEST_SUITE("[Algorithm A: binary T3 encoding]")
-
-// ── Algorithm B: polarity-complete pairwise constraints end-to-end ──────────
-//
-// Forces algorithm B via RAII guard. Algorithm B adds mixed-polarity
-// pairwise constraints (¬δ_i∧δ_j, δ_i∧¬δ_j, ¬δ_i∧¬δ_j) for all non-lookback
-// non-input atom pairs, using existential feasibility checks.
-//
-// Tests mirror ALG-A-01..06 so the two algorithms agree on all these cases.
-TEST_SUITE("[Algorithm B: polarity-complete pairwise constraints]") {
-
-    struct alg_b_guard {
-        alg_b_guard()  { ltl_algorithm_param = "B"; }
-        ~alg_b_guard() { ltl_algorithm_param = "auto"; }
-    };
-
-    TEST_CASE("[ALG-B-01] G(o1[t] = o1[t-1]) is REALIZABLE (0 constants)") {
-        alg_b_guard guard;
-        tref fm = spec_main("G (o1[t]:qlt = o1[t-1]:qlt).");
-        REQUIRE(fm != nullptr);
-        CHECK(sat(fm));
-    }
-
-    TEST_CASE("[ALG-B-02] G(o1[t] > o1[t-1]) is REALIZABLE (0 constants, strictly increasing)") {
-        alg_b_guard guard;
-        tref fm = spec_main("G (o1[t]:qlt > o1[t-1]:qlt).");
-        REQUIRE(fm != nullptr);
-        CHECK(sat(fm));
-    }
-
-    TEST_CASE("[ALG-B-03] G(o1[t] > o1[t-1]) && G(o1[t] < o1[t-1]) is UNREALIZABLE (0 constants)") {
-        alg_b_guard guard;
-        tref fm = spec_main("G (o1[t]:qlt > o1[t-1]:qlt) && G (o1[t]:qlt < o1[t-1]:qlt).");
-        REQUIRE(fm != nullptr);
-        CHECK_FALSE(realizable(fm));
-    }
-
-    TEST_CASE("[ALG-B-04] G(o1[t] > {0}:qlt) is REALIZABLE (1 constant)") {
-        alg_b_guard guard;
-        tref fm = spec_main("G (o1[t]:qlt > {0}:qlt).");
-        REQUIRE(fm != nullptr);
-        CHECK(sat(fm));
-    }
-
-    TEST_CASE("[ALG-B-05] F(o1[t] > {1/2}:qlt) is REALIZABLE (1 constant, liveness)") {
-        alg_b_guard guard;
-        tref fm = spec_main("F (o1[t]:qlt > {1/2}:qlt).");
-        REQUIRE(fm != nullptr);
-        CHECK(sat(fm));
-    }
-
-    TEST_CASE("[ALG-B-06] G(o1[t] > {0}:qlt) && G(o1[t] < {0}:qlt) is UNREALIZABLE (1 constant)") {
-        alg_b_guard guard;
-        tref fm = spec_main("G (o1[t]:qlt > {0}:qlt) && G (o1[t]:qlt < {0}:qlt).");
-        REQUIRE(fm != nullptr);
-        CHECK_FALSE(realizable(fm));
-    }
-
-    // The polarity-complete pass alone makes this negated-U shape realizable
-    // for ltlsynt's first strategy, without an oracle refinement round.
     TEST_CASE("[ALG-B-07] !(o1[t]=0 until o1[t]!=0) is REALIZABLE (p0=T,p1=F always)") {
-        alg_b_guard guard;
         tref fm = spec_main("!(o1[t] = 0 until o1[t] != 0).");
         REQUIRE(fm != nullptr);
         CHECK(realizable(fm));
     }
 
-} // TEST_SUITE("[Algorithm B: polarity-complete pairwise constraints]")
+    // More qlt verdicts of the default path, over constants, inputs and
+    // lookbacks; the always conjuncts are flattened, as a spec's are.
+    static bool realizable_spec(const char* src) {
+        tref fm = spec_main(src);
+        REQUIRE(fm != nullptr);
+        return realizable(flatten_always_conjuncts<node_t>(fm));
+    }
+
+    TEST_CASE("[ALG-D-22] G(o1[t] > {0}:qlt) is REALIZABLE") {
+        CHECK(realizable_spec("G (o1[t]:qlt > {0}:qlt)."));
+    }
+
+    TEST_CASE("[ALG-D-23] F(o1[t] > {0}:qlt) is REALIZABLE"
+        * doctest::skip(!ltlsynt_available())) {
+        CHECK(realizable_spec("F (o1[t]:qlt > {0}:qlt)."));
+    }
+
+    TEST_CASE("[ALG-D-24] G(o1[t] < {0}:qlt) is REALIZABLE") {
+        CHECK(realizable_spec("G (o1[t]:qlt < {0}:qlt)."));
+    }
+
+    TEST_CASE("[ALG-D-25] GF(o1[t] > {0}:qlt) is REALIZABLE"
+        * doctest::skip(!ltlsynt_available())) {
+        CHECK(realizable_spec("G F (o1[t]:qlt > {0}:qlt)."));
+    }
+
+    TEST_CASE("[ALG-D-26] G(o1[t] > {1/2}:qlt) && G(o1[t] < {0}:qlt) is UNREALIZABLE") {
+        CHECK_FALSE(realizable_spec(
+            "G (o1[t]:qlt > {1/2}:qlt) && G (o1[t]:qlt < {0}:qlt)."));
+    }
+
+    TEST_CASE("[ALG-D-28] (o1[t] > {0}:qlt) until (o1[t] < {0}:qlt) is REALIZABLE"
+        * doctest::skip(!ltlsynt_available())) {
+        CHECK(realizable_spec(
+            "(o1[t]:qlt > {0}:qlt) until (o1[t]:qlt < {0}:qlt)."));
+    }
+
+    // Not qlt: the same routing decides it.
+    TEST_CASE("[ALG-D-29] G(o1[t]:sbf = 0) is satisfiable") {
+        tref fm = spec_main("G (o1[t]:sbf = 0).");
+        REQUIRE(fm != nullptr);
+        CHECK(sat(fm));
+    }
+
+    TEST_CASE("[ALG-D-30] G(o1[t] > i1[t]) over qlt is REALIZABLE") {
+        CHECK(realizable_spec("G (o1[t]:qlt > i1[t]:qlt)."));
+    }
+
+    TEST_CASE("[ALG-D-31] G(o1[t] > i1[t-1]) over qlt is REALIZABLE") {
+        CHECK(realizable_spec("G (o1[t]:qlt > i1[t-1]:qlt)."));
+    }
+
+    // A rule reading the past binds only once that past exists: G(o1[t-1]>0)
+    // is vacuous at t = 0 and enforced from t = 1 on, so the spec is
+    // realizable (output 2 forever).
+    TEST_CASE("[ALG-D-71] G(o1[t-1] > {0}:qlt) && F(o1[t] > {1}:qlt) is REALIZABLE"
+        * doctest::skip(!ltlsynt_available())) {
+        CHECK(realizable_spec(
+            "(G (o1[t-1]:qlt > {0}:qlt)) && (F (o1[t]:qlt > {1}:qlt))."));
+    }
+
+    // The other direction: >= admits the lookback value 0 at t = 0.
+    TEST_CASE("[ALG-D-72] G(o1[t-1] >= {0}:qlt) && F(o1[t] > {1}:qlt) is REALIZABLE"
+        * doctest::skip(!ltlsynt_available())) {
+        CHECK(realizable_spec(
+            "(G (o1[t-1]:qlt >= {0}:qlt)) && (F (o1[t]:qlt > {1}:qlt))."));
+    }
+
+} // TEST_SUITE("[qlt order types: default path verdicts]")
 
 // ── Positional atoms: X-encoding in the LTL(ABA) skeleton ───────────────────
 //
@@ -4339,11 +4305,45 @@ TEST_SUITE("Positional atoms: X-encoding") {
 		CHECK(held);
 	}
 
+	// The split of a fixed step into its values is read over finite traces
+	// only: the test reads its formula as one decision over them.
+	struct finite_reading {
+		bool saved = ltl_finite_decision;
+		finite_reading() { ltl_finite_decision = true; }
+		~finite_reading() { ltl_finite_decision = saved; }
+	};
+
+	// Over infinite traces a comparison of a later fixed step with step t
+	// under since or trigger is not split into the values of the fixed
+	// step, however few its bits: it reads its held copy, which decides
+	// alike, where the split repeated the latches and the past testers for
+	// each value, a game ltlsynt did not finish for 2 bits under trigger.
+	TEST_CASE("over infinite traces a fixed step under since or trigger "
+		"reads its held copy")
+	{
+		REQUIRE(!ltl_finite_decision);
+		for (const char* src : {
+			"G((o1[t]:bv[1] = i1[1]:bv[1]) S (o2[t]:bv[1] = 1))",
+			"G((o2[t]:bv[2] = {1}:bv[2]) T (o1[t]:bv[2] != i1[2]:bv[2]))" })
+		{
+			CAPTURE(src);
+			tref fm = parse_wff_or_fail(src);
+			REQUIRE(fm != nullptr);
+			auto held = hold_fixed_steps_beside_relative<node_t>(fm);
+			REQUIRE(held.has_value());
+			// a split comparison gets no held copy
+			CHECK(tau::get(held.value()).to_str().find("o__ltl_ctr_hold0__")
+				!= std::string::npos);
+		}
+	}
+
 	// Under since, a comparison of a later fixed step with step t is split
-	// into the values of the fixed step. Each value takes the place of the
-	// variable under its bf: a whole bf put there made bf(bf(..)), which no
-	// hook folds, and the data game was left an atom it could not decide.
+	// into the values of the fixed step over finite traces. Each value
+	// takes the place of the variable under its bf: a whole bf put there
+	// made bf(bf(..)), which no hook folds, and the data game was left an
+	// atom it could not decide.
 	TEST_CASE("a fixed step split into its values nests no bf in a bf") {
+		finite_reading finite;
 		auto nested_bf = [](tref n) {
 			return tau::get(n).is(tau::bf) && tau::get(n).child_is(tau::bf);
 		};
@@ -4361,13 +4361,76 @@ TEST_SUITE("Positional atoms: X-encoding") {
 		}
 	}
 
+	// Over finite traces a comparison of a later fixed step with step t, of
+	// a type that is not split into its values, reads its held copy under
+	// since or trigger too, where it was refused, and before the fixed step
+	// the value ahead: the operator's tester reads the future, before the
+	// rewrite and after it. A bitvector of a few bits is split, and its
+	// tester reads no future.
+	TEST_CASE("over finite traces a wide fixed step under since or trigger "
+		"reads its held copy")
+	{
+		finite_reading finite;
+		auto is_past = [](tref n) {
+			const auto& t = tau::get(n);
+			return t.child_is(tau::wff_since) || t.child_is(tau::wff_trigger);
+		};
+		for (const char* src : {
+			"G((o1[t]:sbf = i1[1]:sbf) S (o2[t]:sbf = 1))",
+			"G((o2[t]:bv[1] = 1) T (o1[t]:bv[3] != i1[2]:bv[3]))" })
+		{
+			CAPTURE(src);
+			tref fm = parse_wff_or_fail(src);
+			REQUIRE(fm != nullptr);
+			tref past = tau::get(fm).find_top(is_past);
+			REQUIRE(past != nullptr);
+			CHECK(past_operands_read_ahead<node_t>(tau::get(past)[0]));
+			auto held = hold_fixed_steps_beside_relative<node_t>(fm);
+			REQUIRE(held.has_value());
+			CHECK(tau::get(held.value()).to_str().find("o__ltl_ctr_hold0__")
+				!= std::string::npos);
+			tref after = tau::get(held.value()).find_top(is_past);
+			REQUIRE(after != nullptr);
+			CHECK(past_operands_read_ahead<node_t>(tau::get(after)[0]));
+		}
+		tref split = parse_wff_or_fail(
+			"G((o1[t]:bv[1] = i1[1]:bv[1]) S (o2[t]:bv[1] = 1))");
+		REQUIRE(split != nullptr);
+		tref past = tau::get(split).find_top(is_past);
+		REQUIRE(past != nullptr);
+		CHECK(!past_operands_read_ahead<node_t>(tau::get(past)[0]));
+	}
+
+	// The held copies and the auxiliaries of since and trigger are texts
+	// the decision builds, each stream in them annotated, and they are read
+	// without the default type: a stream such a text leaves untyped is an
+	// internal error, where the default read it as tau.
+	TEST_CASE("a built text with an untyped stream is an internal error") {
+		auto untyped = get_built_text<node_t>("G(o1[t] = 0)", tau::wff);
+		CHECK(!untyped.has_value());
+		CHECK(report_has_code(untyped.report(), code::internal_error));
+		// control: an annotated stream keeps its type
+		auto typed = get_built_text<node_t>("G(o1[t]:sbf = 0)", tau::wff);
+		REQUIRE(typed.has_value());
+		tref v = tau::get(typed.value()).find_top(
+			is_child<node_t, tau::io_var>);
+		REQUIRE(v != nullptr);
+		const size_t type = tau::get(v).get_ba_type();
+		CHECK(!is_untyped<node_t>(type));
+		CHECK(!is_tau_type<node_t>(type));
+		CHECK(tau::get(typed.value()).to_str().find(":sbf")
+			!= std::string::npos);
+	}
+
 	// Under since, a comparison of a later fixed step of a few bits with
-	// step t is split into the values of the fixed step. Each value stands
+	// step t is split into the values of the fixed step over finite
+	// traces. Each value stands
 	// where the fixed step was read, inside the term that read it, so no
 	// term holds another term directly. A term inside a term hid the values
 	// from the atom classes, whose solver call then met 1 = 0 with both
 	// sides such a term, and the bv-widening pass crashed walking into it.
 	TEST_CASE("a fixed step split under since puts each value inside its term") {
+		finite_reading finite;
 		tref fm = parse_wff_or_fail(
 			"G((o1[t]:bv[1] = i1[1]:bv[1]) S (o2[t]:bv[1] = 1))");
 		REQUIRE(fm != nullptr);
@@ -4881,6 +4944,65 @@ TEST_SUITE("Data game strategy") {
 		}
 	}
 
+	// A strategy of two states, each with the same two guards over the atoms
+	// of `fm`, as the window oracle reads one.
+	static ltl_aba_solution<node_t> two_label_strategy(tref fm) {
+		ltl_aba_solution<node_t> sol;
+		sol.atoms = extract_data_atoms<node_t>(fm);
+		for (auto& [_, name] : sol.atoms) sol.aut.aps.push_back(name);
+		sol.aut.num_states = 2;
+		sol.aut.edges.resize(2);
+		for (size_t s = 0; s < 2; ++s) {
+			hoa_edge same, other;
+			same.guard_label = "0", same.dst = s;
+			other.guard_label = "!0", other.dst = 1 - s;
+			sol.aut.edges[s] = { same, other };
+		}
+		return sol;
+	}
+
+	// The window oracle checks every strategy path of W edges; a path
+	// shares its guards with many others, and each guard label is
+	// prepared once. The strategy is given here: realizable decides an sbf
+	// spec of these atoms by the data game, before the abstraction, so no
+	// strategy of the abstraction reaches the oracle there.
+	TEST_CASE("the window oracle prepares each guard label once") {
+		tref fm = parse_wff_or_fail("G(o1[t]:sbf = i2[t-1]:sbf) "
+			"&& F(o2[t]:sbf = {X | (Y & Z)}:sbf) "
+			"&& G(i1[t-2]:sbf = {Z}:sbf)");
+		REQUIRE(fm != nullptr);
+		const htref keep_fm = tau::geth(fm);
+		auto sol = two_label_strategy(fm);
+		REQUIRE(sol.atoms.size() >= 2);
+		const int_t W = 1 + max_atom_lookback<node_t>(sol.atoms);
+		REQUIRE(W == 3);
+		window_oracle_paths_checked = window_oracle_guards_prepared = 0;
+		auto checked = window_infeasible_paths<node_t>(sol, W);
+		REQUIRE(checked.has_value());
+		// 2 states * 2^3 paths of three edges
+		CHECK(window_oracle_paths_checked == 16);
+		// once per label, not once per edge of a path (48)
+		CHECK(window_oracle_guards_prepared == 2);
+	}
+
+	// Control: a shorter window over the same strategy checks fewer paths
+	// and still prepares the same two labels.
+	TEST_CASE("a window of two edges prepares the same two labels") {
+		tref fm = parse_wff_or_fail("G(o1[t]:sbf = i2[t-1]:sbf) "
+			"&& F(o2[t]:sbf = {X | (Y & Z)}:sbf)");
+		REQUIRE(fm != nullptr);
+		const htref keep_fm = tau::geth(fm);
+		auto sol = two_label_strategy(fm);
+		REQUIRE(sol.atoms.size() >= 2);
+		const int_t W = 1 + max_atom_lookback<node_t>(sol.atoms);
+		REQUIRE(W == 2);
+		window_oracle_paths_checked = window_oracle_guards_prepared = 0;
+		auto checked = window_infeasible_paths<node_t>(sol, W);
+		REQUIRE(checked.has_value());
+		CHECK(window_oracle_paths_checked == 8);
+		CHECK(window_oracle_guards_prepared == 2);
+	}
+
 	// Over the default type the goal asks for a value other than 0, 1 and
 	// the input: the strategy's code of it is a value none of the window
 	// holds.
@@ -4989,6 +5111,30 @@ TEST_SUITE("Data game strategy") {
 		auto first = data->reads();
 		REQUIRE(first.has_value());
 		CHECK(*first == std::set<std::string>{ "i1", "i2", "i3" });
+	}
+
+	// The attractor shifts and quantifies regions that share most of their
+	// nodes with those of the round before; the results of the nodes walked
+	// stay in the memo of the game, so a node is walked again only after
+	// a collection freed it. Two streams of the same game, so that the
+	// second decision does not reuse the first one's game.
+	TEST_CASE("the shifts and quantifications of a data game walk a node once") {
+		auto walks = [](const char* spec, bool keep) {
+			tref fm = spec_main(spec);
+			REQUIRE(fm != nullptr);
+			data_bdd::keep_walks = keep;
+			data_bdd::walks = 0;
+			const bool won = realizable(fm);
+			data_bdd::keep_walks = true;
+			CHECK(won);
+			return data_bdd::walks;
+		};
+		const size_t plain = walks("G F (o1[t-48]:bv[1] = 1).", false);
+		const size_t kept = walks("G F (o2[t-48]:bv[1] = 1).", true);
+		MESSAGE("walks without the memo " << plain << ", with it " << kept);
+		CHECK( kept > 0 );
+		CHECK( kept * 4 < plain );
+		CHECK( kept <= size_t{100000000} );
 	}
 
 	// A strategy on the bits of a bitvector wider than 4 bits is a Mealy
@@ -5105,14 +5251,19 @@ TEST_SUITE("Data game strategy") {
 
 	// Refining the abstraction's strategy for this spec, which the data
 	// game shows unrealizable, did not finish. The library keeps the types
-	// of the streams it has seen, so the names are this test's own.
+	// of the streams it has seen, so the names are this test's own. Every
+	// statement starts at step 0: the guards [t > 1] and [t > 0] keep each
+	// read back from reading before step 0, and the always asks
+	// o73[t]' = 0 at steps 0 and 1 too, which the start of the always part
+	// at its lookback of 2 left free. That only constrains an output
+	// further, so the spec stays unrealizable.
 	TEST_CASE("a run the data game proves unrealizable is refused at once") {
 		auto t0 = std::chrono::steady_clock::now();
 		auto ir = api<node_t>::get_interpreter(std::string(
-			"(always o73[t]:bv[1]' = 0 && o71[t-2]:bv[1] = 0 "
+			"(always (o73[t]:bv[1]' = 0 && ([t > 1] -> o71[t-2]:bv[1] = 0 "
 			"&& (o73[t-2]:bv[1] = o71[t]:bv[1] || i71[t-2]:bv[1] != 0 "
-			"|| i71[t]:bv[1]' != 0 && o71[t-2]:bv[1] = i71[t-2]:bv[1])) "
-			"&& (sometimes o72[t-1]:bv[1] = 0)."));
+			"|| i71[t]:bv[1]' != 0 && o71[t-2]:bv[1] = i71[t-2]:bv[1])))) "
+			"&& (sometimes ([t > 0] && o72[t-1]:bv[1] = 0))."));
 		const double seconds = std::chrono::duration<double>(
 			std::chrono::steady_clock::now() - t0).count();
 		CHECK_FALSE(ir.has_value());
@@ -5152,13 +5303,25 @@ TEST_SUITE("Data game node collection") {
 		}
 	};
 
+	// The cases read a game a question left undecided as no verdict. The
+	// call is no unit of work, so nothing takes what a question past its
+	// bound leaves (time_budget_exhausted, and its reports): it is dropped
+	// here. Left behind, it reached a later case of the suite as that
+	// case's own, and the run of "composed positional+temporal tree"
+	// stopped at once with "bitvector time limit reached (bv-solve-timeout,
+	// 60 s)", the bound set below, where no bound is set.
 	static std::optional<bool> realizable_in(size_t nodes, const char* s) {
 		tref fm = spec_main(s);
 		REQUIRE(fm != nullptr);
 		node_table table(nodes);
-		auto r = is_ltl_aba_realizable<node_t>(fm, 0, false);
-		if (!r.has_value()) return std::nullopt;
-		return r.value();
+		std::optional<bool> verdict;
+		{
+			time_budget_handled budget;
+			auto r = is_ltl_aba_realizable<node_t>(fm, 0, false);
+			if (r.has_value()) verdict = r.value();
+		}
+		(void) take_pending_report();
+		return verdict;
 	}
 
 	TEST_CASE("an unrealizable game over 5-bit values in 2^14 nodes") {
@@ -5291,6 +5454,14 @@ TEST_SUITE("ltl_explain diagnostics") {
 		CHECK_FALSE(ok_r.has_value());
 		CHECK(out.find("REFUSED:") != std::string::npos);
 		CHECK(out.find("REALIZABLE") == std::string::npos);
+		// what the round built before the refusal comes before it; the
+		// skeleton and its lists were not built, so they are not shown as
+		// empty
+		const auto head = out.find("\nData ");
+		CHECK((head == std::string::npos
+			|| head < out.find("REFUSED:")));
+		CHECK(out.find("LTL skeleton:") == std::string::npos);
+		CHECK(out.find("(none)") == std::string::npos);
 		MESSAGE(out);
 	}
 
@@ -5389,8 +5560,8 @@ TEST_SUITE("Positional atoms: executed safety path") {
 		return nso.value().main->get();
 	}
 
-	// The bare-reparsed positional atom (apply_step_counter_encoding's
-	// relativized "o[t]") now registers as a real output stream, so a full
+	// The positional atom apply_step_counter_encoding relativizes
+	// to "o[t]" now registers as a real output stream, so a full
 	// stepped run succeeds, not just interpreter construction.
 	TEST_CASE("composed positional+temporal tree: safety formula, interpreter "
 	          "construction and a real stepped run all succeed") {
@@ -5421,6 +5592,10 @@ TEST_SUITE("Positional atoms: executed safety path") {
 		CHECK(sol->aut.num_states > 0);
 
 		auto ran = run<node_t>(fm, ctx, 3);
+		// why a run stops is in its report
+		std::ostringstream why;
+		ran.report().print(why);
+		INFO(why.str());
 		REQUIRE(ran.has_value());
 		auto vals = o->get_values();
 		REQUIRE(!vals.empty());
@@ -5455,7 +5630,7 @@ TEST_SUITE("Positional atoms: executed safety path") {
 		REQUIRE(ran.has_value());
 		auto vals = o1->get_values();
 		REQUIRE(!vals.empty());
-		CHECK(matches_to_any_of(vals[0], strings{"1"}));
+		CHECK(matches_to_any_of(vals[0], strings{"{ 1 }"}));
 	}
 
 } // TEST_SUITE("Positional atoms: executed safety path")
@@ -5621,25 +5796,6 @@ TEST_SUITE("Cross-step window oracle") {
 }
 
 
-// Opt-in (phi-delta-crosscheck, TAU_PHI_DELTA_CROSSCHECK=1): reports the Mechanism 1(a) shadow
-// crosscheck's aggregate counters (ocltl_swap_stats()) accumulated over
-// every aba_existential_feasible call this test binary made. Placed last
-// (source order) so it reads totals after every other test case has run.
-TEST_SUITE("ocltl phi_delta swap: aggregate crosscheck report (opt-in)") {
-	TEST_CASE("report ocltl_swap_stats() accumulated over this binary's run") {
-		if (!phi_delta_crosscheck_param) {
-			MESSAGE("phi-delta-crosscheck is off; skipping");
-			return;
-		}
-		auto& s = ocltl_swap_stats();
-		MESSAGE("aba_existential_feasible calls=", s.total_calls.load(),
-			" phi_delta-eligible=", s.eligible.load(),
-			" ineligible=", s.ineligible.load(),
-			" agree=", s.agree.load(), " disagree=", s.disagree.load());
-		CHECK(s.disagree.load() == 0);
-	}
-}
-
 // ── LT-3 / LT-4: the ABA oracle's guard feasibility check ────────────────────
 //
 // `guard_is_aba_feasible` is the oracle that decides whether a strategy edge
@@ -5720,9 +5876,9 @@ TEST_SUITE("[LT-3] ABA oracle guard parsing") {
 		CHECK(guard_feasible("", aps, atoms));
 	}
 
-	// APs that are not user atoms (Algorithm A's R-bits, Algorithm B's
-	// P-bits, the ppLTLTT tester state vars) carry no data meaning and must
-	// keep dropping out — regression guard for QE-03/QE-09/QE-15.
+	// APs that are not user atoms (the ppLTLTT tester state vars, the step
+	// counter bits) carry no data meaning and must keep dropping out —
+	// regression guard for QE-03/QE-09/QE-15.
 	TEST_CASE("[GF-05] bookkeeping APs still drop out") {
 		auto [atoms, aps] = two_exclusive_qlt_atoms();
 		aps.push_back("r_0");   // index 2: no matching atom
@@ -5828,8 +5984,8 @@ TEST_SUITE("[LT-3] ABA oracle guard parsing") {
 	// The single-type semantic COVER check cannot span independent BA
 	// types, and the syntactic subset test misses feasible input classes
 	// that only JOINTLY cover an infeasible product's class.  The exact check
-	// expands I_k ∧ ⋀_j ¬I_j into literal products (capped by the runtime
-	// parameter max_cover_products_param) and calls I_k covered iff every
+	// expands I_k ∧ ⋀_j ¬I_j into literal products (no cap: the limits of
+	// the command bound it) and calls I_k covered iff every
 	// product has some BA type's sub-conjunction infeasible.
 	// Fixture: p0 = (i1:qlt = 1/4), p1 = (i2:sbf = X) — inputs of two
 	// different types — and the jointly-infeasible qlt output pair
@@ -5890,18 +6046,17 @@ TEST_SUITE("[LT-3] ABA oracle guard parsing") {
 			"0&2&3 | 0&1&!2 | 0&!1&!2", aps, atoms));
 	}
 
-	// The expansion cap: negating GF-33's two-literal class {p0, p1}
-	// doubles the product count, so a cap of 1 is exceeded
-	// and the syntactic verdict stands (refused, logged; an UNREALIZABLE
-	// verdict is then undecided).  Restoring the default restores the
-	// exact answer.  (GF-31's single-literal classes never grow the expansion
-	// past one product, so that guard stays exact under any cap ≥ 1.)
-	TEST_CASE("[GF-34] the max_cover_products cap degrades to the syntactic verdict") {
+	// The expansion has no cap: negating GF-33's two-literal class {p0, p1}
+	// doubles the product count, which the retired max_cover_products used
+	// to refuse beyond 1 (the syntactic verdict then stood, and an
+	// UNREALIZABLE verdict was undecided).  The exact answer is given
+	// whatever the option holds.
+	TEST_CASE("[GF-34] the retired max_cover_products has no effect on the exact verdict") {
 		auto [atoms, aps] = mixed_two_type_fixture();
 		REQUIRE(atoms.size() == 4);
 		const size_t saved = max_cover_products_param;
 		max_cover_products_param = 1;
-		CHECK_FALSE(guard_feasible(
+		CHECK(guard_feasible(
 			"0&2&3 | 0&1&!2 | 0&!1&!2", aps, atoms));
 		max_cover_products_param = saved;
 		CHECK(guard_feasible(
@@ -5981,11 +6136,24 @@ TEST_SUITE("[LT-3] ABA oracle guard parsing") {
 			CHECK(p[0].size() == 2);
 		}
 		CHECK(products("!(0|1)").empty());
-		const size_t saved = ltl_guard_max_cubes_param;
-		ltl_guard_max_cubes_param = 1;
-		auto capped = guard_infeasible_products<node_t>("0|1", aps, atoms);
-		ltl_guard_max_cubes_param = saved;
-		CHECK_FALSE(capped.has_value());
+		// Every cube is a product, however many there are: beside p0 ∧ p1,
+		// the odd parity of the bookkeeping propositions 2 to 12 is a sum
+		// of 1024 products, each feasible, and p0 ∧ p1 is still found.
+		std::string wide = "0&1";
+		for (size_t bits = 0; bits < (size_t{ 1 } << 11); ++bits) {
+			std::string cube;
+			bool odd = false;
+			for (size_t ap = 0; ap < 11; ++ap) {
+				const bool on = (bits >> ap) & 1;
+				odd = odd != on;
+				cube += (ap ? "&" : "") + std::string(on ? "" : "!")
+					+ std::to_string(ap + 2);
+			}
+			if (odd) wide += " | " + cube;
+		}
+		auto p = products(wide.c_str());
+		REQUIRE(p.size() == 1);
+		CHECK(p[0].size() == 2);
 	}
 
 	TEST_CASE("[GF-23] a label that does not read is a parse error") {
@@ -6396,24 +6564,352 @@ TEST_SUITE("safety encoding of a Mealy strategy") {
 		REQUIRE(tau::get(encoded.value())[0].is(tau::wff_always));
 		// the machine cannot leave state 1, so it can never be there
 		tref body = tau::get(encoded.value())[0].first();
+		// two states: one bit, which is 1 in state 1
 		tref in_1 = tau::build_wff_and(body,
-			build_state_bit_eq<node_t>("o__ltl_ms1__", -1, true));
+			mealy_state_is<node_t>(mealy_state_bits(2), 1, -1));
 		INFO(tau::get(body).to_str());
 		CHECK_FALSE(sat(tau::build_wff_always(in_1)));
 	}
 
 	TEST_CASE("the warm-up takes one transition per step before the G body") {
-		const std::vector<std::string> sv = { "o__ltl_ms0__", "o__ltl_ms1__" };
+		// two states: one state bit, 1 in state 1
+		const std::vector<std::string> sv = mealy_state_bits(2);
+		REQUIRE(sv == std::vector<std::string>{ "o__ltl_ms0__" });
 		auto warm = encode_mealy_warmup<node_t>(two_states(0), sv, 3);
 		REQUIRE(warm.has_value());
 		REQUIRE(warm.value() != nullptr);
 		const std::string s = tau::get(warm.value()).to_str();
 		INFO(s);
-		// 0 -> 1 -> 0 -> 1: state 1 after steps 0 and 2, state 0 after step 1
-		for (const char* bit : { "o__ltl_ms1__[0]", "o__ltl_ms0__[1]",
-			"o__ltl_ms1__[2]" })
+		// 0 -> 1 -> 0 -> 1: the bit at steps 0, 1 and 2
+		for (const char* bit : { "o__ltl_ms0__[0]", "o__ltl_ms0__[1]",
+			"o__ltl_ms0__[2]" })
 			CHECK(s.find(bit) != std::string::npos);
 		CHECK(sat(warm.value()));
+		// the bits of another number of states are refused
+		auto wrong = encode_mealy_warmup<node_t>(two_states(0),
+			{ "o__ltl_ms0__", "o__ltl_ms1__" }, 3);
+		CHECK_FALSE(wrong.has_value());
+		CHECK(report_has_code(wrong.report(), code::invalid_argument));
+	}
+
+	// The binary code of the states: ceil(log2 k) bits, each state one code,
+	// two states never at once, and no step at a code of no state.
+	TEST_CASE("the binary state code names exactly one state at a step") {
+		CHECK(mealy_state_bit_count(2) == 1);
+		CHECK(mealy_state_bit_count(3) == 2);
+		CHECK(mealy_state_bit_count(4) == 2);
+		CHECK(mealy_state_bit_count(5) == 3);
+		CHECK(mealy_state_bit_count(145) == 8);
+		CHECK(mealy_state_bit_count(256) == 8);
+		CHECK(mealy_state_bit_count(257) == 9);
+		for (size_t k : { size_t{2}, size_t{3}, size_t{4}, size_t{5},
+			size_t{6} })
+		{
+			INFO("states " << k);
+			const auto sv = mealy_state_bits(k);
+			const size_t codes = size_t{1} << sv.size();
+			tref valid = mealy_valid_state<node_t>(sv, k);
+			auto holds = [&](tref fm) {
+				return sat(tau::build_wff_always(fm));
+			};
+			for (size_t a = 0; a < codes; ++a) {
+				tref is_a = mealy_state_is<node_t>(sv, a, 0);
+				// a code is valid exactly when it names a state
+				CHECK(holds(tau::build_wff_and(valid, is_a)) == (a < k));
+				// distinct codes exclude each other
+				for (size_t b = a + 1; b < codes; ++b)
+					CHECK_FALSE(holds(tau::build_wff_and(is_a,
+						mealy_state_is<node_t>(sv, b, 0))));
+			}
+		}
+	}
+
+	// A ring of k states, each edge taken unconditionally.
+	ltl_aba_solution<node_t> ring(size_t k) {
+		ltl_aba_solution<node_t> sol;
+		sol.aut.num_states = k;
+		sol.aut.initial_state = 0;
+		for (size_t s = 0; s < k; ++s)
+			sol.aut.edges.push_back({ hoa_edge{ "t", (s + 1) % k,
+				false } });
+		sol.aut.state_accepting.assign(k, false);
+		return sol;
+	}
+
+	// k states, each with an edge for every value of two propositions, to
+	// states spread over the machine: the shape of a synthesized arbiter.
+	ltl_aba_solution<node_t> branching(size_t k) {
+		ltl_aba_solution<node_t> sol;
+		sol.aut.num_states = k;
+		sol.aut.initial_state = 0;
+		sol.aut.aps = { "p0", "p1" };
+		tref x0 = parse_wff_or_fail("x0 = 0");
+		tref x1 = parse_wff_or_fail("x1 = 0");
+		REQUIRE(x0 != nullptr);
+		REQUIRE(x1 != nullptr);
+		sol.atoms = { { x0, "p0" }, { x1, "p1" } };
+		const char* labels[] = { "!0 & !1", "0 & !1", "!0 & 1", "0 & 1" };
+		for (size_t s = 0; s < k; ++s) {
+			std::vector<hoa_edge> edges;
+			for (size_t j = 0; j < 4; ++j)
+				edges.push_back(hoa_edge{ labels[j],
+					(s * 7 + j * 31 + 1) % k, false });
+			sol.aut.edges.push_back(std::move(edges));
+		}
+		sol.aut.state_accepting.assign(k, false);
+		return sol;
+	}
+
+	size_t ceil_log2(size_t n) {
+		size_t l = 0;
+		while ((size_t{1} << l) < n) ++l;
+		return l;
+	}
+
+	TEST_CASE("a balanced fold is logarithmically deep and as wide as its "
+		"operands")
+	{
+		std::vector<tref> atoms;
+		for (size_t i = 0; i < 1000; ++i) {
+			tref a = parse_wff_or_fail("x" + std::to_string(i) + " = 0");
+			REQUIRE(a != nullptr);
+			atoms.push_back(a);
+		}
+		const size_t d0 = formula_depth_upto<node_t>(atoms[0], 1000);
+		tref balanced = build_balanced<node_t>(atoms, true);
+		// two levels of the tree per conjunction: the wff and its wff_and
+		CHECK(formula_depth_upto<node_t>(balanced, 100000)
+			<= d0 + 2 * ceil_log2(atoms.size()) + 2);
+		CHECK(widest_junction_upto<node_t>(balanced, 100000) == 1000);
+		CHECK(widest_junction_upto<node_t>(balanced, 64) == 65);
+		// the left fold of the same operands is as deep as they are many
+		tref fold = atoms[0];
+		for (size_t i = 1; i < atoms.size(); ++i)
+			fold = tau::build_wff_and(fold, atoms[i]);
+		CHECK(formula_depth_upto<node_t>(fold, 100000) > 1000);
+		CHECK(formula_depth_upto<node_t>(fold, 64) == 65);
+		// a disjunction under a conjunction is counted on its own
+		tref mixed = tau::build_wff_and(
+			tau::build_wff_or(atoms[0], atoms[1]),
+			tau::build_wff_or(atoms[2],
+				tau::build_wff_or(atoms[3], atoms[4])));
+		CHECK(widest_junction_upto<node_t>(mixed, 1000) == 3);
+		// none: T or F
+		CHECK(tau::get(build_balanced<node_t>({}, true)).equals_T());
+		CHECK(tau::get(build_balanced<node_t>({}, false)).equals_F());
+	}
+
+	// The 145 states of the strategy of the arbiter of five clients: their
+	// one-hot constraint had 10,440 exclusions in one conjunction, more
+	// than any bound that guards the stack. In binary they take 8 bits and
+	// no exclusion, and the encoding fits both bounds, before and after
+	// its normalization.
+	TEST_CASE("the encoding of a 145-state strategy fits the bounds") {
+		for (const auto& sol : { ring(145), branching(145) }) {
+			ltl_strategy_not_executable.clear();
+			auto encoded = encode_mealy_as_safety<node_t>(sol);
+			INFO(ltl_strategy_not_executable);
+			REQUIRE(encoded.has_value());
+			REQUIRE(encoded.value() != nullptr);
+			CHECK(tau::get(encoded.value())[0].is(tau::wff_always));
+			CHECK(ltl_strategy_not_executable.empty());
+			// as measured by the encoder: within both bounds
+			CHECK(formula_depth_upto<node_t>(encoded.value(),
+				ltl_executable_max_depth) <= ltl_executable_max_depth);
+			CHECK(widest_junction_upto<node_t>(encoded.value(),
+				ltl_executable_max_width) <= ltl_executable_max_width);
+		}
+		// the warm-up of the same strategy fits as well
+		ltl_strategy_not_executable.clear();
+		auto warm = encode_mealy_warmup<node_t>(branching(145),
+			mealy_state_bits(145), 2);
+		REQUIRE(warm.has_value());
+		CHECK(warm.value() != nullptr);
+		CHECK(ltl_strategy_not_executable.empty());
+	}
+
+	TEST_CASE("an encoding too wide to execute is refused with its size, "
+		"before it is normalized")
+	{
+		// a ring of 150 states has a conjunction of its 150 transition
+		// rules: under a width bound of 64 it is refused
+		ltl_strategy_not_executable.clear();
+		auto wide = encode_mealy_as_safety<node_t>(ring(150),
+			ltl_executable_max_depth, 64);
+		CHECK_FALSE(wide.has_value());
+		CHECK(report_has_code(wide.report(), code::out_of_range));
+		CHECK(ltl_strategy_not_executable == "the strategy of 150 states "
+			"encodes into a formula with a conjunction or disjunction of "
+			"more than 64 operands before its normalization");
+		// the refusal is read from the report, as the self-check reads it
+		CHECK(strategy_refusal_in(wide.report())
+			== ltl_strategy_not_executable);
+		CHECK(self_check_detail::build_too_large(wide.report())
+			== ltl_strategy_not_executable);
+		ltl_strategy_not_executable.clear();
+	}
+
+	// The interpreter normalizes the encoding it runs and measures it
+	// before and after (encoding_too_large): a ring of 12 states fits the
+	// bounds as built and in its normal form.
+	TEST_CASE("an encoding within the bound runs, one deeper is refused") {
+		ltl_strategy_not_executable.clear();
+		auto fits = encode_mealy_as_safety<node_t>(ring(12));
+		REQUIRE(fits.has_value());
+		REQUIRE(fits.value() != nullptr);
+		CHECK(tau::get(fits.value())[0].is(tau::wff_always));
+		CHECK(ltl_strategy_not_executable.empty());
+		CHECK_FALSE(encoding_too_large<node_t>(fits.value(), 12,
+			"before the normalization the interpreter makes of it"));
+		auto normal = normalizer<node_t>(fits.value());
+		REQUIRE(normal.has_value());
+		REQUIRE(normal.value() != nullptr);
+		CHECK_FALSE(encoding_too_large<node_t>(normal.value(), 12,
+			"in the normal form the interpreter runs"));
+		CHECK(ltl_strategy_not_executable.empty());
+		// with a bound of 8 nodes it is refused for its depth
+		auto deep = encode_mealy_as_safety<node_t>(ring(12), 8);
+		CHECK_FALSE(deep.has_value());
+		CHECK(report_has_code(deep.report(), code::out_of_range));
+		CHECK(ltl_strategy_not_executable == "the strategy of 12 states "
+			"encodes into a formula more than 8 nodes deep before its "
+			"normalization");
+		ltl_strategy_not_executable.clear();
+	}
+
+	// The interpreter's own refusal of a normal form too large to execute
+	// (encoding_too_large, before the walks of make_interpreter, of a reset
+	// and of a revision): one conjunction of more operands than
+	// ltl_executable_max_width is refused, with its reason, and one within
+	// the bound is not.
+	TEST_CASE("the interpreter refuses a normal form too large to execute") {
+		std::vector<tref> atoms;
+		for (size_t i = 0; i <= ltl_executable_max_width; ++i) {
+			tref a = parse_wff_or_fail("x" + std::to_string(i) + " = 0");
+			REQUIRE(a != nullptr);
+			atoms.push_back(a);
+		}
+		tref wide = build_balanced<node_t>(atoms, true);
+		ltl_strategy_not_executable.clear();
+		CHECK(encoding_too_large<node_t>(wide, 7,
+			"in the normal form the interpreter runs"));
+		CHECK(ltl_strategy_not_executable == "the strategy of 7 states "
+			"encodes into a formula with a conjunction or disjunction of "
+			"more than " + std::to_string(ltl_executable_max_width)
+			+ " operands in the normal form the interpreter runs");
+		CHECK(strategy_too_large_message() == ltl_strategy_not_executable
+			+ "; it is too large to execute");
+		atoms.pop_back();
+		ltl_strategy_not_executable.clear();
+		CHECK_FALSE(encoding_too_large<node_t>(
+			build_balanced<node_t>(atoms, true), 7,
+			"in the normal form the interpreter runs"));
+		CHECK(ltl_strategy_not_executable.empty());
+	}
+
+	// The self-check reads a refusal for size from the report of the build
+	// or of the step: the latest error has code out_of_range and the
+	// refusal is in the report. Another error, or a refusal followed by an
+	// error of another code, is not one.
+	TEST_CASE("build_too_large tells a refusal for size from other errors") {
+		namespace sc = self_check_detail;
+		const std::string why = "the strategy of 9 states encodes into a "
+			"formula more than 2048 nodes deep in a warm-up step";
+		report refused;
+		refused.error(code::out_of_range, why + "; it is too large to "
+			"execute");
+		CHECK(sc::build_too_large(refused) == why);
+		// as `run` wraps it: a later error of the same code
+		report wrapped;
+		wrapped.error(code::out_of_range, "Tau specification is not "
+			"executable: " + why + "; it is too large to execute");
+		CHECK(sc::build_too_large(wrapped) == why);
+		// an out_of_range error that is no refusal for size
+		report other;
+		other.error(code::out_of_range, "an edge goes to state 5 of 2");
+		CHECK(sc::build_too_large(other).empty());
+		// a refusal the build went past, failing for another reason
+		report past;
+		past.error(code::out_of_range, why + "; it is too large to "
+			"execute");
+		past.error(code::internal_error, "something else failed");
+		CHECK(sc::build_too_large(past).empty());
+		// the reason a thread-local holds does not count, only the report
+		ltl_strategy_not_executable = why;
+		CHECK(sc::build_too_large(other).empty());
+		ltl_strategy_not_executable.clear();
+		CHECK(sc::unchecked_for_size(0, why) == "the self-check did not "
+			"run, so the verdict is not checked: " + why);
+		CHECK(sc::unchecked_for_size(3, why) == "the self-check stopped at "
+			"step 3, so the verdict is checked on the steps before it "
+			"only: " + why);
+	}
+
+	TEST_CASE("a formula of an encoding is refused for its depth or for the "
+		"operands of one conjunction, each with its reason")
+	{
+		std::vector<tref> atoms;
+		for (size_t i = 0; i < 100; ++i) {
+			tref a = parse_wff_or_fail("x" + std::to_string(i) + " = 0");
+			REQUIRE(a != nullptr);
+			atoms.push_back(a);
+		}
+		tref fold = atoms[0];
+		for (size_t i = 1; i < atoms.size(); ++i)
+			fold = tau::build_wff_and(fold, atoms[i]);
+		ltl_strategy_not_executable.clear();
+		CHECK(strategy_formula_refused<node_t>(fold, 3, 64, 1000, "here"));
+		CHECK(ltl_strategy_not_executable == "the strategy of 3 states "
+			"encodes into a formula more than 64 nodes deep here");
+		tref balanced = build_balanced<node_t>(atoms, true);
+		ltl_strategy_not_executable.clear();
+		CHECK(strategy_formula_refused<node_t>(balanced, 1, 64, 64,
+			"here"));
+		CHECK(ltl_strategy_not_executable == "the strategy of 1 state "
+			"encodes into a formula with a conjunction or disjunction of "
+			"more than 64 operands here");
+		// the two bounds are separate: deep enough, too wide
+		ltl_strategy_not_executable.clear();
+		CHECK(strategy_formula_refused<node_t>(balanced, 1, 1000, 64,
+			"here"));
+		CHECK_FALSE(ltl_strategy_not_executable.empty());
+		// within both bounds nothing is refused and no reason is left
+		ltl_strategy_not_executable.clear();
+		CHECK_FALSE(strategy_formula_refused<node_t>(balanced, 3, 128, 128,
+			"here"));
+		CHECK(ltl_strategy_not_executable.empty());
+	}
+
+	TEST_CASE("a guard too deep is refused in the warm-up steps") {
+		// each edge guarded by an atom that is a left fold of 1100
+		// disjuncts: deeper than ltl_executable_max_depth nodes
+		tref deep = parse_wff_or_fail("x0 = 0");
+		REQUIRE(deep != nullptr);
+		for (size_t i = 1; i < 1100; ++i) {
+			tref a = parse_wff_or_fail("x" + std::to_string(i) + " = 0");
+			REQUIRE(a != nullptr);
+			deep = tau::build_wff_or(deep, a);
+		}
+		REQUIRE(formula_depth_upto<node_t>(deep, ltl_executable_max_depth)
+			> ltl_executable_max_depth);
+		ltl_aba_solution<node_t> sol;
+		sol.aut.num_states = 2;
+		sol.aut.initial_state = 0;
+		sol.aut.aps = { "p0" };
+		sol.aut.edges = { { hoa_edge{ "0", 1, false } },
+			{ hoa_edge{ "0", 0, false } } };
+		sol.aut.state_accepting = { false, false };
+		sol.atoms = { { deep, "p0" } };
+		ltl_strategy_not_executable.clear();
+		auto warmup = encode_mealy_warmup<node_t>(sol, mealy_state_bits(2),
+			1);
+		CHECK_FALSE(warmup.has_value());
+		CHECK(report_has_code(warmup.report(), code::out_of_range));
+		CHECK(ltl_strategy_not_executable == "the strategy of 2 states "
+			"encodes into a formula more than "
+			+ std::to_string(ltl_executable_max_depth) + " nodes deep in "
+			"the guard of an edge of a warm-up step");
+		ltl_strategy_not_executable.clear();
 	}
 }
 
@@ -6492,6 +6988,34 @@ TEST_SUITE("LTL(ABA) hoisting of positional conjuncts") {
 		CHECK(latched.empty());
 	}
 
+	// The guard of a hoisted conjunct has no text for a quantifier, so a
+	// conjunct whose positional comparisons read its bound variable latches
+	// them, and the skeleton walk meets the quantifier as it meets one
+	// anywhere else. Hoisted, the step-counter encoding refused it.
+	TEST_CASE("a positional conjunct holding a data quantifier latches") {
+		tref fm = parse_wff_or_fail(
+			"(ex x (o1[0] = x && x != 0)) && G(o2[t] = 0)");
+		REQUIRE(fm != nullptr);
+		trefs latched;
+		auto hoist = collect_hoist_conjuncts<node_t>(fm,
+			extract_data_atoms<node_t>(fm), latched);
+		CHECK(hoist.empty());
+		CHECK(latched.size() == 1);
+	}
+
+	// Control: Boolean connectives over positional atoms have guard text,
+	// so such a conjunct still hoists.
+	TEST_CASE("a positional conjunct of Boolean connectives hoists") {
+		tref fm = parse_wff_or_fail(
+			"((o1[0] = 0) -> (o2[1] = 0)) && G(o3[t] = 0)");
+		REQUIRE(fm != nullptr);
+		trefs latched;
+		auto hoist = collect_hoist_conjuncts<node_t>(fm,
+			extract_data_atoms<node_t>(fm), latched);
+		CHECK(hoist.size() == 1);
+		CHECK(latched.empty());
+	}
+
 	// only the atoms of a conjunct that cannot be hoisted are latched, and
 	// a hoistable conjunct sharing one of them is latched with it
 	TEST_CASE("the hoistable conjuncts beside a latched one stay hoisted") {
@@ -6508,16 +7032,9 @@ TEST_SUITE("LTL(ABA) hoisting of positional conjuncts") {
 
 TEST_SUITE("LTL(ABA) synthesis without data atoms") {
 
-	struct no_propositional_synthesis {
-		bool saved = ltl_propositional_synthesis;
-		no_propositional_synthesis() { ltl_propositional_synthesis = false; }
-		~no_propositional_synthesis() { ltl_propositional_synthesis = saved; }
-	};
-
 	TEST_CASE("an atom-free formula goes to ltlsynt as it is"
 		* doctest::skip(!ltlsynt_available()))
 	{
-		no_propositional_synthesis guard;
 		tref yes = parse_wff_or_fail("G(F(T))");
 		REQUIRE(yes != nullptr);
 		auto s1 = solve_ltl(yes);
@@ -6572,7 +7089,7 @@ TEST_SUITE("LTL(ABA) strategy against the data: undecided inputs") {
 	{
 		size_t rounds = 0;
 		ltl_aba_solution<node_t> empty;
-		auto r0 = strategy_wins_on_data<node_t>(empty, 4, rounds);
+		auto r0 = strategy_wins_on_data<node_t>(empty, rounds);
 		REQUIRE(r0.has_value());
 		CHECK(r0.value() == strategy_data_verdict::undecided);
 
@@ -6583,7 +7100,7 @@ TEST_SUITE("LTL(ABA) strategy against the data: undecided inputs") {
 		tref a = parse_wff_or_fail("o1[0] = 0");
 		REQUIRE(a != nullptr);
 		pos.atoms = { { a, "p0" } };
-		auto r1 = strategy_wins_on_data<node_t>(pos, 4, rounds);
+		auto r1 = strategy_wins_on_data<node_t>(pos, rounds);
 		REQUIRE(r1.has_value());
 		CHECK(r1.value() == strategy_data_verdict::undecided);
 
@@ -6591,40 +7108,9 @@ TEST_SUITE("LTL(ABA) strategy against the data: undecided inputs") {
 		dangling.aut.num_states = 1;
 		dangling.aut.edges = { { hoa_edge{ "t", 3, false } } };
 		dangling.aut.state_accepting = { false };
-		auto r2 = strategy_wins_on_data<node_t>(dangling, 4, rounds);
+		auto r2 = strategy_wins_on_data<node_t>(dangling, rounds);
 		REQUIRE(r2.has_value());
 		CHECK(r2.value() == strategy_data_verdict::undecided);
-	}
-}
-
-TEST_SUITE("ocltl phi_delta shape match: more shapes") {
-
-	TEST_CASE("a conjunction of two literals gives two asserted atoms") {
-		tref fm = parse_wff_or_fail("(o1[t]:tau = o1[t-1]:tau) && (o2[t]:tau = {F.}:tau)");
-		REQUIRE(fm != nullptr);
-		auto m = swap_match(fm);
-		REQUIRE(m.has_value());
-		CHECK(m->atoms.size() == 2);
-		CHECK(m->D == 3);
-	}
-
-	TEST_CASE("a literal that folds to true adds no atom, one that folds to "
-		"false is not this shape")
-	{
-		tref taut = parse_wff_or_fail("(o1[t]:tau = o1[t]:tau) && (o2[t]:tau = {T.}:tau)");
-		REQUIRE(taut != nullptr);
-		auto m = swap_match(taut);
-		REQUIRE(m.has_value());
-		CHECK(m->atoms.size() == 1);
-		tref contra = parse_wff_or_fail("o1[t]:tau != o1[t]:tau");
-		REQUIRE(contra != nullptr);
-		CHECK_FALSE(swap_match(contra).has_value());
-	}
-
-	TEST_CASE("a constant that is neither zero nor one is not this shape") {
-		tref fm = parse_wff_or_fail("o1[t]:tau = {o5[t] = 0.}:tau");
-		REQUIRE(fm != nullptr);
-		CHECK_FALSE(swap_match(fm).has_value());
 	}
 }
 
@@ -6722,6 +7208,25 @@ TEST_SUITE("LTL(ABA) data subformula propositions") {
 		CHECK_FALSE(realizable(fm));
 	}
 
+	TEST_CASE("the step guard of a lookback is driven by one nesting, "
+		"linear in the lookback"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		tref fm = parse_wff_or_fail("F(G(o1[t]:bv[2] = 1 && "
+			"o1[t-3]:bv[2] = 1)) && G(F(o1[t]:bv[2] = 0))");
+		REQUIRE(fm != nullptr);
+		ltl_aba_solution<node_t> partial;
+		auto r = solve_ltl_aba<node_t>(fm, &partial);
+		REQUIRE(r.has_value());
+		INFO(partial.skeleton);
+		const std::string g = "__step_ge3";
+		const std::string driver = "(!" + g + " & X(!" + g + " & X(!" + g
+			+ " & X(G(" + g + ")))))";
+		CHECK(partial.skeleton.find(driver) != std::string::npos);
+		// the old driver: a separate X^i(!g) chain for each i < 3
+		CHECK(partial.skeleton.find("X(X(!" + g + ")") == std::string::npos);
+	}
+
 	TEST_CASE("both modes give the same verdict"
 		* doctest::skip(!ltlsynt_available()))
 	{
@@ -6806,6 +7311,42 @@ TEST_SUITE("LTL(ABA) data subformula propositions") {
 		CHECK(extract_data_atoms<node_t>(fm).size() == 3);
 	}
 
+	// One comparison of a subformula is the negation of a goal: it alone
+	// leaves the subformula, and the comparisons next to it, which no other
+	// proposition holds, stay one proposition. The whole exclusion was
+	// split, comparison by comparison: 52 propositions for 100 streams.
+	TEST_CASE("hybrid takes only the shared comparison out of a subformula") {
+		propositions_scope mode("hybrid");
+		std::string exclusion;
+		for (int i = 1; i <= 100; ++i)
+			exclusion += std::string(i > 1 ? " || " : "") + "o"
+				+ std::to_string(i) + "[t]:bv[1] = 0";
+		const std::string spec = "G(" + exclusion
+			+ ") && G(F(o1[t]:bv[1] = 1))";
+		tref fm = parse_wff_or_fail(spec.c_str());
+		REQUIRE(fm != nullptr);
+		// o1 = 0, the other 99 comparisons, and the goal o1 = 1
+		const auto atoms = extract_data_atoms<node_t>(fm);
+		CHECK(atoms.size() == 3);
+		size_t whole = 0;
+		for (const auto& [a, _] : atoms)
+			if (tau::get(a).select_all(is_child<node_t, tau::io_var>)
+				.size() == 99) ++whole;
+		CHECK(whole == 1);
+	}
+
+	// A shared comparison in the middle of a conjunction: its neighbours on
+	// both sides stay together.
+	TEST_CASE("hybrid keeps the operands around a shared comparison grouped") {
+		propositions_scope mode("hybrid");
+		tref fm = parse_wff_or_fail("G(F(o2[t]:bv[8] = {1}:bv[8] && "
+			"o1[t]:bv[1] = 0 && o3[t]:bv[8] = {2}:bv[8])) && "
+			"G(F(o1[t]:bv[1] = 1))");
+		REQUIRE(fm != nullptr);
+		// o2 = 1 && o3 = 2, o1 = 0, and the goal o1 = 1
+		CHECK(extract_data_atoms<node_t>(fm).size() == 3);
+	}
+
 	TEST_CASE("hybrid keeps a subformula that only shares streams") {
 		propositions_scope mode("hybrid");
 		tref fm = parse_wff_or_fail("G(F(o1[t]:bv[8] = i1[t]:bv[8])) && "
@@ -6815,8 +7356,8 @@ TEST_SUITE("LTL(ABA) data subformula propositions") {
 		CHECK(extract_data_atoms<node_t>(fm).size() == 2);
 	}
 
-	TEST_CASE("Algorithm A takes one d_i per data subformula"
-		* doctest::skip(!ltlsynt_available()))
+	TEST_CASE("the default path takes one proposition per qlt data "
+		"subformula" * doctest::skip(!ltlsynt_available()))
 	{
 		propositions_scope mode("subformulas");
 		tref fm = parse_wff_or_fail(
@@ -6824,8 +7365,7 @@ TEST_SUITE("LTL(ABA) data subformula propositions") {
 		REQUIRE(fm != nullptr);
 		auto s = solve_ltl(fm);
 		REQUIRE(s.has_value());
-		REQUIRE(s->atoms.size() == 1);
-		CHECK(s->atoms[0].second == "d_0");
+		CHECK(s->atoms.size() == 1);
 	}
 }
 
@@ -6863,5 +7403,73 @@ TEST_SUITE("LTL(ABA) uninterpreted constants in the game") {
 			"|| G(i1[0]:sbf != 0 && o2[0]:sbf != 0)).");
 		REQUIRE(fm != nullptr);
 		CHECK(realizable(fm));
+	}
+}
+
+TEST_SUITE("LTL(ABA) observation consistency has no count cap") {
+
+	// Three observation props: p0 and p1 are two comparisons of one qlt
+	// output that cannot both hold, p2 reads another stream. The skeleton
+	// then assumes the joint value of p0 and p1 away, and nothing else.
+	static ltl_aba_solution<node_t> observed_solution() {
+		ltl_aba_solution<node_t> sol;
+		const char* texts[] = { "o1[t]:qlt < {0}:qlt",
+			"o1[t]:qlt > {1}:qlt", "o2[t]:sbf = {X}:sbf" };
+		for (size_t i = 0; i < 3; ++i) {
+			tref a = parse_wff_or_fail(texts[i]);
+			REQUIRE(a != nullptr);
+			const std::string name = "p" + std::to_string(i);
+			sol.atoms.emplace_back(a, name);
+			sol.input_props.push_back(name);
+			sol.observation_props.push_back(name);
+		}
+		sol.skeleton = "G(p2)";
+		return sol;
+	}
+
+	// The retired ltl-max-observations used to stop the assumptions when the
+	// props outnumbered it (1 here), leaving the environment a move no data
+	// produces; the assumption is made whatever the option holds.
+	TEST_CASE("the retired ltl_max_observations has no effect on the "
+		"assumed combinations")
+	{
+		const size_t saved = ltl_max_observations_param;
+		std::string first;
+		for (size_t cap : { size_t{ 1 }, size_t{ 0 }, size_t{ 8 } }) {
+			CAPTURE(cap);
+			ltl_max_observations_param = cap;
+			auto sol = observed_solution();
+			auto r = assume_observation_consistency<node_t>(sol);
+			REQUIRE(r.has_value());
+			CHECK(sol.skeleton.find("G(!((p0 && p1)))")
+				!= std::string::npos);
+			// only the infeasible pair is assumed away
+			CHECK(sol.skeleton.find("p2 &&") == std::string::npos);
+			CHECK(sol.skeleton.find("G(!((") == sol.skeleton.rfind("G(!(("));
+			if (first.empty()) first = sol.skeleton;
+			CHECK(sol.skeleton == first);
+		}
+		ltl_max_observations_param = saved;
+	}
+
+	// A single observation, whatever its value, is a move the data allows:
+	// nothing is assumed and the skeleton is left as it is.
+	TEST_CASE("an observation that the data can take either way assumes "
+		"nothing")
+	{
+		const size_t saved = ltl_max_observations_param;
+		for (size_t cap : { size_t{ 1 }, size_t{ 0 } }) {
+			ltl_max_observations_param = cap;
+			ltl_aba_solution<node_t> sol;
+			tref a = parse_wff_or_fail("o2[t]:sbf = {X}:sbf");
+			REQUIRE(a != nullptr);
+			sol.atoms.emplace_back(a, "p0");
+			sol.observation_props.push_back("p0");
+			sol.skeleton = "G(p0)";
+			auto r = assume_observation_consistency<node_t>(sol);
+			REQUIRE(r.has_value());
+			CHECK(sol.skeleton == "G(p0)");
+		}
+		ltl_max_observations_param = saved;
 	}
 }

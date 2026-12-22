@@ -67,10 +67,12 @@ add_repl_test(self_check_stop-unrealizable_cmd
 	FAIL_REGEX "%1: F\n.*found no solution|could not run step [0-9]+: .*o1\\[5\\] := |%1: T|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt)
 
-# A program-set term is decided by `realizable` of its compiled formula, so
-# it takes the same check. Before: %1: T, then the run stops at step 1.
+# A set of programs is decided by `realizable` of its compiled formula, so it
+# takes the same check. Before: %1: T, then the run stops at step 1. (A term
+# of type tau whose formula reads back is refused over infinite traces, where
+# every statement starts at step 0: its constant keeps the formula as read.)
 add_repl_test(self_check_stop-program_set
-	"realizable { G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-2]:sbf = {b}:sbf) }:tau. run 6 steps { G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-2]:sbf = {b}:sbf) }:tau."
+	"realizable { { G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-2]:sbf = {b}:sbf) }:tau }. run 6 steps { { G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-2]:sbf = {b}:sbf) }:tau }."
 	"Tau contradicts itself: [^\n]*could not run step 1: [^\n]+\n.*found no solution|%1: T\n.*o1\\[5\\] := "
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=16
 	FAIL_REGEX "${_self_check_stop_fail}"
@@ -149,18 +151,22 @@ add_repl_test(self_check_stop-program_not_made
 
 # A win of the hidden testers (README "Past over future in `run`"): the
 # decision hides the tester of `O psi` from the system, and the formula holds
-# on every run, so T is right. `run` plays the tester as a system output,
-# which may stay at or above `O psi`, read negated here, but has to predict
-# i3 at either value, and finds no strategy, so the program of the verdict
-# cannot be built: with the default check, the answer is the internal error.
-# The fix makes `run` play the hidden-tester strategy, and the answer is T
-# again. (`(o1 = 1) W (O (F (i1 = 1)))`, which reads its operator as it is,
-# is won by the system's tester, which may stay at or below it, and `run`
-# plays it.)
+# on every run, so T is right. The system's own tester, which may stay at or
+# above `O psi`, read negated here, has to predict i3 at either value and
+# loses; `run` then plays the game of the verdict, with the tester hidden
+# from the system, so the program of the verdict is built and takes every
+# step of the check. Before: the internal error, "could not be built: Tau
+# specification is not executable: no strategy was synthesised".
+# (`(o1 = 1) W (O (F (i1 = 1)))`, which reads its operator as it is, is won
+# by the system's tester, which may stay at or below it, and `run` plays it.)
+# Every statement starts at step 0, where i2[t-1] reads a missing sample
+# under O: the rule gives T, as the formula holds on every run, but a past
+# operator over a future operand beside a read back is refused for now
+# (README, Known LTL limitations). The refusal or T, never F.
 add_repl_test(self_check_stop-hidden_tester_win
 	"realizable G(!O((i2[t-1]:bv[1] = 1) && G(i3[t]:bv[1] = 0)) || G(i3[t]:bv[1] = 0))"
-	"Tau contradicts itself: [^\n]*could not be built: Tau specification is not executable: no strategy was synthesised"
-	NO_TRACE FAIL_REGEX "%1: [TF]|ssert|Segmentation|Aborted"
+	"not supported|%1: T(\r|\n|$)"
+	NO_TRACE FAIL_REGEX "contradicts itself|%1: F|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt bv)
 
 # A program that needs what the user has not set up proves nothing against
@@ -171,7 +177,7 @@ add_repl_test(self_check_stop-hidden_tester_win
 set(_self_check_no_nlang_key TAU_NLANG_PROVIDER= TAU_NLANG_ENDPOINT=
 	TAU_NLANG_MODEL= TAU_NLANG_API_KEY= OPENAI_API_KEY= ANTHROPIC_API_KEY=
 	TAU_NLANG_EFFORT=)
-set(_self_check_unchecked_nlang "the self-check did not run, so the verdict is not checked: the program of this verdict needs nlang-api-key, which is missing or not set up here\n")
+set(_self_check_unchecked_nlang "the self-check did not run, so the verdict is not checked: the program of this verdict needs nlang-api-key, which is missing or not set up here; nlang is defunct: do not rely on it, its answers come from an LLM oracle and are not reproducible\n")
 add_repl_test(self_check_stop-nlang_without_a_key_sat_stands
 	"sat !(T S (o1[t]:nlang != {it rains}:nlang))"
 	"${_self_check_unchecked_nlang}.*%1: T\n" NO_TRACE
@@ -185,19 +191,22 @@ add_repl_test(self_check_stop-nlang_without_a_key_realizable_stands
 	FAIL_REGEX "contradicts itself|%1: F|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt)
 
-# A data game won only on the regions that keep their quantifiers has no
-# strategy: such a region gives no moves to play. In a table of 2^11 nodes
-# the codes of the products game of ltl_refinement run out, the normalized
-# regions leave the game open, and the regions that keep their quantifiers
-# decide it. `run` cannot play that verdict, so the check does not run: the
-# verdict stands, and the warning says what stopped the strategy. Without
-# the cap the game has a strategy, and the check plays it.
-set(_self_check_products "realizable (G (({1}:bv[8] <= (o86[t-2]:bv[8] * o86[t-1]:bv[8])) && (({3}:bv[8] + o87[t-1]:bv[8]) != ({0}:bv[8] * i86[t-2]:bv[8])))) && (F (((o86[t-2]:bv[8] - i86[t-2]:bv[8]) = i86[t]:bv[8]) || ((o87[t-1]:bv[8] - o87[t]:bv[8]) <= i86[t]:bv[8])))")
-add_repl_test(self_check_stop-won_on_closed_regions_is_not_checked
+# A data game won only on the regions that keep their quantifiers is played
+# online over bv: each move a model of the closed question of the region,
+# checked against it. In a table of 2^11 nodes the codes of the products
+# game of ltl_refinement run out, the normalized regions leave the game
+# open, and the regions that keep their quantifiers decide it. The check
+# takes the strategy of that verdict and plays it, as it does the strategy
+# of the codes without the cap. Every statement starts at step 0: the time
+# constraints cover the reads back, from the step each clause started at
+# before.
+set(_self_check_products "realizable (G ([t > 1] -> (({1}:bv[8] <= (o86[t-2]:bv[8] * o86[t-1]:bv[8])) && (({3}:bv[8] + o87[t-1]:bv[8]) != ({0}:bv[8] * i86[t-2]:bv[8]))))) && (F ([t > 1] && (((o86[t-2]:bv[8] - i86[t-2]:bv[8]) = i86[t]:bv[8]) || ((o87[t-1]:bv[8] - o87[t]:bv[8]) <= i86[t]:bv[8]))))")
+add_repl_test(self_check_stop-won_on_closed_regions_is_checked
 	"${_self_check_products}"
-	"the self-check did not run: the strategy of the data game that decided the verdict could not be built \\(the node table of the codes is full; the game was won on regions that keep their quantifiers, which give no moves to play\\)\n.*%1: T\n"
+	"data_games_reused: +1\n.*%1: T\n"
 	NO_TRACE ENV TAU_TEST_DATA_GAME_MAX_NODES=2048
-	FAIL_REGEX "contradicts itself|UNKNOWN:|%1: F|ssert|Segmentation|Aborted"
+	FLAGS --ltl-self-check-steps 4
+	FAIL_REGEX "self-check did not run|give no moves|contradicts itself|nternal error|UNKNOWN:|%1: F|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt bv)
 add_repl_test(self_check_stop-won_on_codes_is_checked
 	"${_self_check_products}"
@@ -210,19 +219,20 @@ add_repl_test(self_check_stop-won_on_codes_is_checked
 # check. The program is not built either. The verdict stands, and a warning
 # names the lookback, the steps of the check and the option. With steps past
 # the lookback the check runs and reads the clause: the count of its reads
-# shows it.
+# shows it. Every statement starts at step 0: a time constraint covers the
+# read, and the clause still starts at step 70.
 set(_self_check_lookback_70 "the self-check did not run, so the verdict is not checked: the formula looks 70 steps back, and the check runs 70 steps; set ltl-self-check-steps above 70 to check it\n")
 add_repl_test(self_check_stop-lookback_at_the_steps_is_not_checked
-	"sat F(o1[t-70]:bv[1] = 1)"
+	"sat F([t > 69] && o1[t-70]:bv[1] = 1)"
 	"${_self_check_lookback_70}.*%1: T\n" NO_TRACE
 	FLAGS --ltl-self-check-steps 70
 	FAIL_REGEX "self_check_reads|contradicts itself|%1: F|ssert|Segmentation|Aborted")
 add_repl_test(self_check_stop-lookback_at_the_steps_set_is_not_checked
-	"set ltl-self-check-steps 70. sat F(o1[t-70]:bv[1] = 1)"
+	"set ltl-self-check-steps 70. sat F([t > 69] && o1[t-70]:bv[1] = 1)"
 	"${_self_check_lookback_70}.*%1: T\n" NO_TRACE
 	FAIL_REGEX "self_check_reads|contradicts itself|%1: F|ssert|Segmentation|Aborted")
 add_repl_test(self_check_stop-lookback_below_the_steps_is_checked
-	"sat F(o1[t-70]:bv[1] = 1)"
+	"sat F([t > 69] && o1[t-70]:bv[1] = 1)"
 	"self_check_reads: +[1-9].*%1: T\n" NO_TRACE
 	FLAGS --ltl-self-check-steps 80
 	FAIL_REGEX "self-check did not run|contradicts itself|%1: F|ssert|Segmentation|Aborted")
@@ -282,22 +292,9 @@ self_check_stop_check_steps(
 	test_repl-ltl_decisions-ltl_past_over_future_rewritten 0)
 self_check_stop_check_steps(
 	test_repl-ltl_once_rewrite_clause_start-lookback_only_in_sometimes 0)
-# - A past operator over a future operand that no identity covers, won by
-#   the hidden testers: `run` plays each tester as a system output, which
-#   has to predict the inputs, and finds no strategy, so the program cannot
-#   be made (the case hidden_tester_win above). The fix makes `run` play the
-#   hidden-tester strategy.
-foreach(_case uncovered_weak_until uncovered_since
-	uncovered_definition_decides since_implies_output since_or_output
-	trigger_implies_output input_since_implies_copy witness_of_a_win
-	strategy_of_a_hidden_win)
-	self_check_stop_check_steps(
-		test_repl-ltl_temporal-past_over_future_${_case} 0)
-endforeach()
 # - Two constants that may differ: `run` chooses the values of the constants
-#   again, from the condition of the game, and refuses to choose sbf
-#   constants that must differ, whose values have no order to choose the
-#   least by, so the program cannot be made. The fix checks the program
-#   with the constant values the verdict chose (the follow-up of the T of
-#   `sat` over a free variable, which stands unchecked).
+#   again, from the condition of the game, which the check does not read.
+#   The fix checks the program with the constant values the verdict chose
+#   (the follow-up of the T of `sat` over a free variable, which stands
+#   unchecked).
 self_check_stop_check_steps(test_repl-realizable_cmd-two_constants_may_differ 0)

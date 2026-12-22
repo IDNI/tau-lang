@@ -8,11 +8,10 @@ include(add_repl_test)
 add_repl_test(solver_cvc5_cmd "solve x : bv[16] % { 2 } = { 1 }"
 	"x := \\{ 1 \\}:bv\\[16\\]")
 
-# max-constant-size is 0 by default, which bounds nothing: set to 1, it made
-# the solver give up on the value it built and answer "no solution".
-add_repl_test(solver_cmd-max_constant_size_keeps_the_solution
+# No size of the value the solver builds makes it give up on it.
+add_repl_test(solver_cmd-built_value_keeps_the_solution
 	"solve x:sbf != 0 && x:sbf != 1 && x != {a}:sbf"
-	"solution: \\{[^}]*x := " FAIL_REGEX "no solution|constant size budget|rror")
+	"solution: \\{[^}]*x := " FAIL_REGEX "no solution|rror")
 
 # ---------------------------------------------------------------------------
 
@@ -108,6 +107,47 @@ add_repl_test(solver_cmd-parameter_in_a_block_written_first
 	"x := \\{ 1 \\}:qlt" FLAGS --benchmarks=false NO_TRACE
 	FAIL_REGEX "x := \\{ 5 \\}|<:c>(:qlt)? := \\{ 1 \\}|UNKNOWN|no solution|rror"
 	REQUIRES sbf qlt ltlsynt)
+# Here the block reads c beside a stream, with no rigid guard on c, and
+# admits the constant stream c for every c, so (5, 1) and (1, 5) are both
+# solutions. Each path fixes c, which the blocks of that path then read.
+# The greatest is (5, 1) with x written first and c = 5, x = 1 with c
+# written first, for qlt and for bitvectors alike.
+add_repl_test(solver_cmd-unguarded_parameter_qlt_x_first
+	"solve --max (((x:qlt = {5}:qlt && <:c>:qlt = {1}:qlt) || (x = {1}:qlt && <:c> = {5}:qlt)) && {always (o1[t]:qlt = <:c>:qlt)}:tau != 0)"
+	"x := \\{ 5 \\}:qlt" FLAGS --benchmarks=false NO_TRACE
+	FAIL_REGEX "x := \\{ 1 \\}|<:c>(:qlt)? := \\{ 5 \\}|UNKNOWN|no solution|no maximum|rror"
+	REQUIRES qlt ltlsynt)
+add_repl_test(solver_cmd-unguarded_parameter_qlt_c_first
+	"solve --max (((<:c>:qlt = {5}:qlt && x:qlt = {1}:qlt) || (<:c> = {1}:qlt && x = {5}:qlt)) && {always (o1[t]:qlt = <:c>:qlt)}:tau != 0)"
+	"x := \\{ 1 \\}:qlt" FLAGS --benchmarks=false NO_TRACE
+	FAIL_REGEX "x := \\{ 5 \\}|<:c>(:qlt)? := \\{ 1 \\}|UNKNOWN|no solution|no maximum|rror"
+	REQUIRES qlt ltlsynt)
+add_repl_test(solver_cmd-unguarded_parameter_bv_x_first
+	"solve --max (((x:bv[3] = {5}:bv[3] && <:c>:bv[3] = {1}:bv[3]) || (x = {1}:bv[3] && <:c> = {5}:bv[3])) && {always (o1[t]:bv[3] = <:c>:bv[3])}:tau != 0)"
+	"x := \\{ 5 \\}:bv\\[3\\]" FLAGS --benchmarks=false NO_TRACE
+	FAIL_REGEX "x := \\{ 1 \\}|<:c>(:bv\\[3\\])? := \\{ 5 \\}|UNKNOWN|no solution|no maximum|rror"
+	REQUIRES bv ltlsynt)
+add_repl_test(solver_cmd-unguarded_parameter_bv_c_first
+	"solve --max (((<:c>:bv[3] = {5}:bv[3] && x:bv[3] = {1}:bv[3]) || (<:c> = {1}:bv[3] && x = {5}:bv[3])) && {always (o1[t]:bv[3] = <:c>:bv[3])}:tau != 0)"
+	"x := \\{ 1 \\}:bv\\[3\\]" FLAGS --benchmarks=false NO_TRACE
+	FAIL_REGEX "x := \\{ 5 \\}|<:c>(:bv\\[3\\])? := \\{ 1 \\}|UNKNOWN|no solution|no maximum|rror"
+	REQUIRES bv ltlsynt)
+# The block of a path still reads its own value of c: at c = 1 it asks for
+# o1 = 1 and o1 >= 3 at once and is empty, so (5, 1) is no solution and
+# (1, 5) is the only one.
+add_repl_test(solver_cmd-unguarded_parameter_block_still_constrains
+	"solve --max (((x:qlt = {5}:qlt && <:c>:qlt = {1}:qlt) || (x = {1}:qlt && <:c> = {5}:qlt)) && {always (o1[t]:qlt = <:c>:qlt && o1[t]:qlt >= {3}:qlt)}:tau != 0)"
+	"x := \\{ 1 \\}:qlt" FLAGS --benchmarks=false NO_TRACE
+	FAIL_REGEX "x := \\{ 5 \\}|<:c>(:qlt)? := \\{ 1 \\}|UNKNOWN|no solution|no maximum|rror"
+	REQUIRES qlt ltlsynt)
+# Control: the second path bounds c without fixing it, so no path is
+# specialized. The greatest is (5, 1); the solver may still give no
+# answer here, but never the smaller (1, 5).
+add_repl_test(solver_cmd-unguarded_parameter_not_fixed_on_a_path
+	"solve --max (((x:qlt = {5}:qlt && <:c>:qlt = {1}:qlt) || (x = {1}:qlt && <:c> <= {5}:qlt)) && {always (o1[t]:qlt = <:c>:qlt)}:tau != 0)"
+	"x := \\{ 5 \\}:qlt|UNKNOWN|no maximum solution was found" FLAGS --benchmarks=false NO_TRACE
+	FAIL_REGEX "x := \\{ 1 \\}|<:c>(:qlt)? := \\{ 5 \\}|no solution|Assertion|Segmentation"
+	REQUIRES qlt ltlsynt)
 # No greatest solution over several types is said in the words of any other
 # such answer: (x = G, c = 0) and (x = 0, c = 1) are incomparable.
 add_repl_test(solver_cmd-parameter_in_a_block_no_greatest_wording
@@ -290,10 +330,10 @@ add_repl_test(solver_cmd-qlt-solve-neq0
 	"solve x : qlt != {0}:qlt." "x := \\{ 1 \\}:qlt[\r\n]")
 # Q has no least or greatest point: no extreme, though solutions exist.
 add_repl_test(solver_cmd-qlt-solve-neq0-min
-	"solve --min (x : qlt != {0}:qlt)." "Solutions exist, but no minimum solution was found"
+	"solve --min (x : qlt != {0}:qlt)." "Solutions exist, but there is no least solution"
 	FAIL_REGEX "x :=|Assertion")
 add_repl_test(solver_cmd-qlt-solve-neq0-max
-	"solve --max (x : qlt != {0}:qlt)." "Solutions exist, but no maximum solution was found"
+	"solve --max (x : qlt != {0}:qlt)." "Solutions exist, but there is no greatest solution"
 	FAIL_REGEX "x :=|Assertion")
 add_repl_test(solver_cmd-qlt-solve-neq0_neq1
 	"solve x : qlt != {0}:qlt && x : qlt != {1}:qlt." "x := \\{ 2 \\}:qlt[\r\n]")
@@ -514,10 +554,20 @@ add_repl_test(solver_cmd-fex_over_arithmetic
 	FAIL_REGEX "no solution|UNKNOWN|Error" REQUIRES bv)
 
 # solve takes a formula: a term argument is rejected instead of the whole line
-# being stored as a term (`solve x` used to print `%1: solvex`)
-add_repl_test(solver_cmd-term_rejected "solve x" "Invalid formula" NO_FAIL_REGEX)
-add_repl_test(solver_cmd-bv_term_rejected "solve x:bv[1]" "Invalid formula" NO_FAIL_REGEX)
-add_repl_test(solver_cmd-term_with_option_rejected "solve --min x" "Invalid formula" NO_FAIL_REGEX)
+# being stored as a term (`solve x` used to print `%1: solvex`), and the
+# error names the term and says a formula is needed
+add_repl_test(solver_cmd-term_rejected "solve x"
+	"solve needs a formula, such as an equation, and `x` is a term; for example: solve x = 0"
+	NO_FAIL_REGEX)
+add_repl_test(solver_cmd-bv_term_rejected "solve x:bv[1]"
+	"solve needs a formula, such as an equation, and `x[^`]*` is a term"
+	NO_FAIL_REGEX REQUIRES bv)
+add_repl_test(solver_cmd-term_with_option_rejected "solve --min x"
+	"solve needs a formula, such as an equation, and `x` is a term"
+	NO_FAIL_REGEX)
+add_repl_test(solver_cmd-history_term_rejected "x & y. solve %1"
+	"solve needs a formula, such as an equation, and `%1` is a term"
+	NO_FAIL_REGEX)
 
 # GitHub #181: --min/--max compare the solutions of every alternative, not
 # only the first alternative that has one
@@ -556,8 +606,47 @@ add_repl_test(solver_cmd-type_option-with_mode "solve --min --sbf (x != 1)" ":sb
 add_repl_test(solver_cmd-type_option-tau "solve --tau (x != 0)" ":tau" NO_TRACE)
 add_repl_test(solver_cmd-type_option-agrees "solve --sbf (x:sbf != 0)" ":sbf"
 	NO_TRACE)
+# A type the option contradicts is named as written, with its place; a bound
+# variable by the user's name, not the one it is renamed to (b1). The fail
+# patterns read the message only: the browser REPL page opens with a banner
+# that holds the commit, whose hash may hold b1.
 add_repl_test(solver_cmd-type_option-conflict "solve --sbf (x:bv[8] != 0)"
-	"solve names a type the formula contradicts" NO_FAIL_REGEX NO_TRACE REQUIRES bv)
+	"solve --sbf contradicts x:bv\\[8\\] at 1:14; remove the option to keep the written type, or write x:sbf"
+	NO_FAIL_REGEX NO_TRACE REQUIRES bv)
+add_repl_test(solver_cmd-type_option-conflict_bound "solve --sbf (all x:tau x=0)"
+	"solve --sbf contradicts x:tau at 1:18; remove the option to keep the written type, or write x:sbf"
+	FAIL_REGEX "contradicts b1" NO_TRACE)
+add_repl_test(solver_cmd-type_option-conflict_first_written
+	"solve --sbf (all x:tau x=0) && y:tau = 0"
+	"solve --sbf contradicts x:tau at 1:18" FAIL_REGEX "contradicts b1" NO_TRACE)
+# the same text after unrelated commands, among them one with a bound
+# variable of the same name, and in a later command of the line
+add_multiline_repl_test(solver_cmd-type_option-conflict_after_other_commands
+	"solve --sbf contradicts x:tau at 1:18; remove the option"
+	"get charvar" "sat T" "all x:tau x=0" "solve --sbf (all x:tau x=0)"
+	NO_FAIL_REGEX)
+add_repl_test(solver_cmd-type_option-conflict_later_command
+	"sat T. solve --sbf (all x:tau x=0)"
+	"solve --sbf contradicts x:tau at 1:25" NO_FAIL_REGEX NO_TRACE)
+# from a history entry the text has no annotation to name: the type is named
+add_repl_test(solver_cmd-type_option-conflict_history
+	"all x:tau x=0. solve --sbf %1"
+	"solve --sbf contradicts the type tau the formula has" NO_FAIL_REGEX NO_TRACE)
+add_raw_repl_test(solver_cmd-type_option-conflict_exit_status
+	"out=$(${TAU_RUN} -b false --error-quits -e \"solve --sbf (all x:tau x=0)\" 2>&1); echo \"exit=$? $out\""
+	"^exit=1 .*solve --sbf contradicts x:tau at 1:18" NO_FAIL_REGEX)
+
+# Options that contradict each other are refused, not resolved by taking the
+# first; repeating one option is harmless.
+add_repl_test(solver_cmd-options-min_and_max "solve --min --max (x:sbf != 0)"
+	"solve got contradictory options" NO_FAIL_REGEX NO_TRACE)
+add_repl_test(solver_cmd-options-max_and_min "solve --max --min (x:sbf != 0)"
+	"solve got contradictory options" NO_FAIL_REGEX NO_TRACE)
+add_repl_test(solver_cmd-options-two_types "solve --sbf --tau (x = y)"
+	"solve got contradictory options" NO_FAIL_REGEX NO_TRACE)
+# a formula with a minimum (x != 0 over sbf has none)
+add_repl_test(solver_cmd-options-repeated "solve --min --minimum (x:sbf | {a}:sbf = 1)"
+	"x := " FAIL_REGEX "contradictory|no minimum" NO_TRACE)
 
 # --min and --max answer an extreme of the whole formula: a path whose
 # solutions have no extreme, or another extreme of a path, is not lost.
@@ -569,48 +658,24 @@ add_repl_test(solver_cmd-min_of_a_union_without_minimum
 	NO_FAIL_REGEX)
 
 # Below { a b } the first clause has solutions ({ a b c }, and so on down), so
-# there is no minimum; above { a b' } there is no maximum. Past the option
-# `max-constant-size` the solver gives up on a value, so whether a solution
-# lies beyond the candidate is not decided: the answer is the budget message,
-# never the candidate as the extreme, and never "no solution".
-add_repl_test(solver_cmd-min_past_constant_size_budget_1
-	"set max-constant-size 1. solve --min (x:sbf != 0 && x != {a}:sbf || x:sbf = {a b}:sbf)"
-	"passed the constant size budget"
-	FAIL_REGEX "solution: \\{|[\r\n]no solution[\r\n]")
-add_repl_test(solver_cmd-min_past_constant_size_budget_3
-	"set max-constant-size 3. solve --min (x:sbf != 0 && x != {a}:sbf || x:sbf = {a b}:sbf)"
-	"passed the constant size budget"
-	FAIL_REGEX "solution: \\{|[\r\n]no solution[\r\n]")
-add_repl_test(solver_cmd-max_past_constant_size_budget_1
-	"set max-constant-size 1. solve --max (x:sbf != 1 && x != {a}:sbf || x = {a b'}:sbf)"
-	"passed the constant size budget"
-	FAIL_REGEX "solution: \\{|[\r\n]no solution[\r\n]")
-add_repl_test(solver_cmd-max_past_constant_size_budget_3
-	"set max-constant-size 3. solve --max (x:sbf != 1 && x != {a}:sbf || x = {a b'}:sbf)"
-	"passed the constant size budget"
-	FAIL_REGEX "solution: \\{|[\r\n]no solution[\r\n]")
-add_repl_test(solver_cmd-min_without_constant_size_budget
-	"set max-constant-size 0. solve --min (x:sbf != 0 && x != {a}:sbf || x:sbf = {a b}:sbf)"
+# there is no minimum; above { a b' } there is no maximum. No size of the
+# values the solver builds leaves that undecided.
+add_repl_test(solver_cmd-min_of_a_descending_chain
+	"solve --min (x:sbf != 0 && x != {a}:sbf || x:sbf = {a b}:sbf)"
 	"no minimum solution was found"
-	FAIL_REGEX "solution: \\{|constant size budget")
-add_repl_test(solver_cmd-max_without_constant_size_budget
-	"set max-constant-size 0. solve --max (x:sbf != 1 && x != {a}:sbf || x = {a b'}:sbf)"
+	FAIL_REGEX "solution: \\{")
+add_repl_test(solver_cmd-max_of_an_ascending_chain
+	"solve --max (x:sbf != 1 && x != {a}:sbf || x = {a b'}:sbf)"
 	"no maximum solution was found"
-	FAIL_REGEX "solution: \\{|constant size budget")
-# The same in general mode: the system has solutions, so past the budget the
-# answer is the message and not "no solution", also with the benchmarks off,
-# which print the report only on an error.
-add_repl_test(solver_cmd-general_past_constant_size_budget
-	"set max-constant-size 1. solve x:sbf != 0 && x:sbf != 1 && x != {a}:sbf"
-	"passed the constant size budget"
-	FAIL_REGEX "solution: \\{|[\r\n]no solution[\r\n]")
-add_repl_test(solver_cmd-general_past_constant_size_budget_benchmarks_off
-	"set benchmarks off. set max-constant-size 1. solve x:sbf != 0 && x:sbf != 1 && x != {a}:sbf"
-	"passed the constant size budget"
-	FAIL_REGEX "solution: \\{|[\r\n]no solution[\r\n]")
-add_repl_test(solver_cmd-general_without_constant_size_budget
-	"set max-constant-size 0. solve x:sbf != 0 && x:sbf != 1 && x != {a}:sbf"
-	"solution: \\{" FAIL_REGEX "constant size budget|Error")
+	FAIL_REGEX "solution: \\{")
+# The same in general mode: the system has solutions, also with the
+# benchmarks off, which print the report only on an error.
+add_repl_test(solver_cmd-general_value_built
+	"solve x:sbf != 0 && x:sbf != 1 && x != {a}:sbf"
+	"solution: \\{" FAIL_REGEX "Error")
+add_repl_test(solver_cmd-general_value_built_benchmarks_off
+	"set benchmarks off. solve x:sbf != 0 && x:sbf != 1 && x != {a}:sbf"
+	"solution: \\{" FAIL_REGEX "Error")
 add_repl_test(solver_cmd-max_moves_past_a_path_extreme
 	"solve --max ((x:sbf = 0 && y:sbf = {a}:sbf) || (x & y = 0 && x | y = 1))"
 	"solution: \\{" FAIL_REGEX "x := \\{ 0 \\}:sbf[^\r\n]*y := \\{ a \\}|y := \\{ a \\}:sbf[^\r\n]*x := \\{ 0 \\}|Error")
@@ -707,50 +772,55 @@ add_repl_test(solver_cmd-tau_value_between_0_and_1_captures_no_name
 # complement of that split. These cases change when the splitter's
 # construction or that naming rule changes, not otherwise.
 #
+# The complement of the split prints as the formula `F o__split1[t]:tau !=
+# 0`, or as a term over the split, `{ always o__split1[t]:tau = 0 }:tau'`.
+# Either names the one stream.
+set(_split_witness "(F o__split1\\[t\\]:tau != 0|\\{ [^\n]*o__split1\\[t\\]:tau = 0 \\}:tau'[^\n]*)")
+#
 # The stream the value tests is of the engine's o__split family, whatever the
 # session declared: after `o1:sbf := out console.` the value tests o__split1,
 # not the declared o1 read as a tau stream (as e5315aa5a printed).
 add_multiline_repl_test(solver_cmd-tau_value_between_0_and_1_after_a_declared_stream
-	"x := \\{ F o__split1\\[t\\]:tau != 0 \\}:tau"
+	"x := \\{ ${_split_witness} \\}:tau"
 	STDIN "o1:sbf := out console.\\nsolve x:tau != 0 && x != 1\\nq\\n"
 	FAIL_REGEX "o1\\[t\\]:tau|<:split|rror")
 # Determinism: the witness is a function of the formula and the declared
 # streams, the same in a fresh session and after other lines.
 add_repl_test(solver_cmd-tau_value_between_0_and_1_fresh_session
-	"solve x:tau != 0 && x != 1" "x := \\{ F o__split1\\[t\\]:tau != 0 \\}:tau")
+	"solve x:tau != 0 && x != 1" "x := \\{ ${_split_witness} \\}:tau")
 # The same solve twice in one session gives the same witness: a split was
 # a fresh constant from a process-wide counter (<:split2>, then <:split4>).
 add_multiline_repl_test(solver_cmd-tau_value_between_0_and_1_same_twice
-	"x := \\{ F o__split1\\[t\\]:tau != 0 \\}:tau[^~]*x := \\{ F o__split1\\[t\\]:tau != 0 \\}:tau"
+	"x := \\{ ${_split_witness} \\}:tau[^~]*x := \\{ ${_split_witness} \\}:tau"
 	STDIN "solve x != 0 && x != 1\\nsolve x != 0 && x != 1\\nq\\n"
 	FAIL_REGEX "<:split|rror|Assert|Abort")
 add_multiline_repl_test(solver_cmd-tau_value_between_0_and_1_after_other_lines
-	"x := \\{ F o__split1\\[t\\]:tau != 0 \\}:tau"
+	"x := \\{ ${_split_witness} \\}:tau"
 	STDIN "sat x = 0\\nsolve <:c>:tau != 0 && <:c> != 1\\nsat {G o3[t]:tau = 0}:tau != 0\\nsolve x:tau != 0 && x != 1\\nq\\n"
 	FAIL_REGEX "<:split|rror")
 # Determinism (audit rank 10): the values a run builds between 0 and 1 are
 # the same after zero, one and twenty earlier commands, at all five steps.
 add_multiline_repl_test(run_cmd-tau_values_between_0_and_1_no_primer
-	"o1\\[0\\] := F o__split1\\[t\\]:tau != 0[\r\n]+.*o1\\[1\\] := F o__split1\\[t\\]:tau != 0[\r\n]+.*o1\\[2\\] := F o__split1\\[t\\]:tau != 0[\r\n]+.*o1\\[3\\] := F o__split1\\[t\\]:tau != 0[\r\n]+.*o1\\[4\\] := F o__split1\\[t\\]:tau != 0[\r\n]"
+	"o1\\[0\\] := ${_split_witness}[\r\n]+.*o1\\[1\\] := ${_split_witness}[\r\n]+.*o1\\[2\\] := ${_split_witness}[\r\n]+.*o1\\[3\\] := ${_split_witness}[\r\n]+.*o1\\[4\\] := ${_split_witness}[\r\n]"
 	STDIN "run 5 steps G (o1[t]:tau != 0 && o1[t]:tau != 1)\\nq\\n" FAIL_REGEX "<:split|rror")
 add_multiline_repl_test(run_cmd-tau_values_between_0_and_1_one_primer
-	"o1\\[0\\] := F o__split1\\[t\\]:tau != 0[\r\n]+.*o1\\[1\\] := F o__split1\\[t\\]:tau != 0[\r\n]+.*o1\\[2\\] := F o__split1\\[t\\]:tau != 0[\r\n]+.*o1\\[3\\] := F o__split1\\[t\\]:tau != 0[\r\n]+.*o1\\[4\\] := F o__split1\\[t\\]:tau != 0[\r\n]"
+	"o1\\[0\\] := ${_split_witness}[\r\n]+.*o1\\[1\\] := ${_split_witness}[\r\n]+.*o1\\[2\\] := ${_split_witness}[\r\n]+.*o1\\[3\\] := ${_split_witness}[\r\n]+.*o1\\[4\\] := ${_split_witness}[\r\n]"
 	STDIN "solve T.\\nrun 5 steps G (o1[t]:tau != 0 && o1[t]:tau != 1)\\nq\\n" FAIL_REGEX "<:split|rror")
 add_multiline_repl_test(run_cmd-tau_values_between_0_and_1_twenty_primers
-	"o1\\[0\\] := F o__split1\\[t\\]:tau != 0[\r\n]+.*o1\\[1\\] := F o__split1\\[t\\]:tau != 0[\r\n]+.*o1\\[2\\] := F o__split1\\[t\\]:tau != 0[\r\n]+.*o1\\[3\\] := F o__split1\\[t\\]:tau != 0[\r\n]+.*o1\\[4\\] := F o__split1\\[t\\]:tau != 0[\r\n]"
+	"o1\\[0\\] := ${_split_witness}[\r\n]+.*o1\\[1\\] := ${_split_witness}[\r\n]+.*o1\\[2\\] := ${_split_witness}[\r\n]+.*o1\\[3\\] := ${_split_witness}[\r\n]+.*o1\\[4\\] := ${_split_witness}[\r\n]"
 	STDIN "solve T.\\nsolve x:tau != 0 && x != 1.\\nsolve T.\\nsolve x:tau != 0 && x != 1.\\nsolve T.\\nsolve x:tau != 0 && x != 1.\\nsolve T.\\nsolve x:tau != 0 && x != 1.\\nsolve T.\\nsolve x:tau != 0 && x != 1.\\nsolve T.\\nsolve x:tau != 0 && x != 1.\\nsolve T.\\nsolve x:tau != 0 && x != 1.\\nsolve T.\\nsolve x:tau != 0 && x != 1.\\nsolve T.\\nsolve x:tau != 0 && x != 1.\\nsolve T.\\nsolve x:tau != 0 && x != 1.\\nrun 5 steps G (o1[t]:tau != 0 && o1[t]:tau != 1)\\nq\\n" FAIL_REGEX "<:split|rror")
 
 
 # Determinism: a stream the session registered implicitly (`sat G o1[t]...`)
 # does not change the name either.
 add_multiline_repl_test(solver_cmd-tau_value_between_0_and_1_after_an_implicit_stream
-	"x := \\{ F o__split1\\[t\\]:tau != 0 \\}:tau"
+	"x := \\{ ${_split_witness} \\}:tau"
 	STDIN "sat G o1[t]:sbf = 0\\nsolve x:tau != 0 && x != 1\\nq\\n"
 	FAIL_REGEX "<:split|rror|Assert|Abort")
 # Round trip: the printed witness, entered again, is a tau value strictly
 # between 0 and 1 in the same session.
 add_multiline_repl_test(solver_cmd-tau_value_between_0_and_1_round_trip
-	"x := \\{ F o__split1\\[t\\]:tau != 0 \\}:tau.*%[0-9]+: T[\r\n]"
+	"x := \\{ ${_split_witness} \\}:tau.*%[0-9]+: T[\r\n]"
 	STDIN "o1:sbf := out console.\\nsolve x:tau != 0 && x != 1\\nsat {F o__split1[t]:tau != 0}:tau != 0 && {F o__split1[t]:tau != 0}:tau != 1\\nq\\n"
 	FAIL_REGEX "%[0-9]+: F|rror|Assert|Abort|Incompatible")
 
@@ -758,37 +828,47 @@ add_multiline_repl_test(solver_cmd-tau_value_between_0_and_1_round_trip
 # ends at step 0, before its always part starts at step 1. Its bad split
 # S = F(o__split1[t]:tau = 0 && [t = 0]) && C is a solution of both commands
 # below (the control after them checks S with the stream renamed). The solver
-# builds the rest of C as the conjunction C & ~S, whose always parts share the
+# builds the rest of C as the conjunction C & ~S. Its always parts shared the
 # start of the always part of C (step 1, implicit clause starts), so that
-# conjunction is C again and the value fails its own check. A solution exists,
-# so the answer is an internal error, a defect of the solver, never no
-# solution and never UNKNOWN: 0fc5ba3f2 printed no solution.
-# Once clause starts are no longer implicit, C & ~S keeps its meaning, and
-# these cases should then expect a solution.
+# conjunction was C again and the value failed its own check. Since an
+# input-free intersection keeps the start of each operand (ae3fe5170), the
+# value passes its own check, and the solution as a whole fails the check
+# against the formula instead. A solution exists, so the answer is an
+# internal error, a defect of the solver, never no solution and never
+# UNKNOWN: 0fc5ba3f2 printed no solution. (Finite traces keep the old
+# start: the start of every statement at step 0 does not reach these.)
+# Once the solution passes the check, these cases should expect a solution.
+# The conjunction C & ~S keeps the start of the always statement of ~S
+# (meet_own_starts, over finite and infinite traces; these tests run finite),
+# so they accept the solution as well: one the solver prints has passed its
+# check.
 # The expected answer is an error report, which prints red, so the fail
 # pattern replaces the default one.
 # Each of these decides a tau value over finite traces through the synthesis
 # backend, so a build without ltlsynt (wasm) skips them.
 add_repl_test(solver_cmd-tau_value_below_a_clause_ending_at_step_0_is_not_unsat
 	"set ltl-semantics finite. solve x:tau != 0 && x < {G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau"
-	"The value the solver built for a variable failed its own check"
+	"(The solution the solver built does not satisfy the formula when checked|x := )"
 	FAIL_REGEX "UNKNOWN|no solution[\r\n]|Assert|Abort|Segmentation" REQUIRES ltlsynt)
 add_repl_test(solver_cmd-tau_value_inside_a_clause_ending_at_step_0_is_not_unsat
 	"set ltl-semantics finite. solve x:tau != 0 && x & {G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau' = 0 && x != {G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau"
-	"The value the solver built for a variable failed its own check"
+	"(The solution the solver built does not satisfy the formula when checked|x := )"
 	FAIL_REGEX "UNKNOWN|no solution[\r\n]|Assert|Abort|Segmentation" REQUIRES ltlsynt)
 # solve --min and --max check a candidate by solving the formula narrowed to
-# the solutions beyond it. Below, that check is the first system above, whose
-# value fails its own check, so it proves nothing: C is no minimum and 0 no
-# maximum, since S lies between them. The answer is the internal error of
-# that value. Before, --min gave C and --max gave 0 as the extreme.
+# the solutions beyond it. Below, that check is the first system above: C is
+# no minimum and 0 no maximum, since S lies between them. While the value of
+# that system failed its own check, the answer was its internal error; now
+# that it passes (ae3fe5170), the answer is that solutions exist and no
+# extreme was found, which is right: C and 0 are solutions, and the nonzero
+# values below C have no least and no greatest one. Before that, --min
+# gave C and --max gave 0 as the extreme.
 add_repl_test(solver_cmd-tau_min_check_beyond_with_a_failed_value_claims_no_extreme
 	"set ltl-semantics finite. solve --min (x:tau = {G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau || (x != 0 && x < {G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau))"
-	"The value the solver built for a variable failed its own check"
+	"Solutions exist, but no minimum solution was found"
 	FAIL_REGEX "UNKNOWN|x := |no solution[\r\n]|Assert|Abort|Segmentation" REQUIRES ltlsynt)
 add_repl_test(solver_cmd-tau_max_check_beyond_with_a_failed_value_claims_no_extreme
 	"set ltl-semantics finite. solve --max (x:tau = 0 || (x != 0 && x < {G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau))"
-	"The value the solver built for a variable failed its own check"
+	"Solutions exist, but no maximum solution was found"
 	FAIL_REGEX "UNKNOWN|x := |no solution[\r\n]|Assert|Abort|Segmentation" REQUIRES ltlsynt)
 # Control (passes before and after the fix): S, its stream renamed os1, is
 # nonzero, below C and not C, so both commands above have a solution.
@@ -804,26 +884,156 @@ add_repl_test(solver_cmd-tau_value_split_of_a_clause_ending_at_step_0_control
 # UNKNOWN for the second). The solution is checked against the formula
 # before it is given, so the answer is an internal error, a defect of the
 # solver, and not UNKNOWN; so is a value below another below such a clause.
-set(_sp_fail "UNKNOWN|x := |y := |no solution[\r\n]|Assert|Abort|Segmentation")
+# The conjunctions of the split keep the starts of their always parts
+# (meet_own_starts, over finite and infinite traces; these tests run finite),
+# so the solution, checked, is accepted as well.
+set(_sp_fail "UNKNOWN|no solution[\r\n]|Assert|Abort|Segmentation")
 foreach(_case "lookback@{G o1[t-1]:sbf = 1}:tau" "ending_at_step_0@{G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau")
 	string(REPLACE "@" ";" _parts "${_case}")
 	list(GET _parts 0 _name)
 	list(GET _parts 1 _clause)
 	add_repl_test(solver_cmd-tau_values_split_inside_a_clause_${_name}_are_checked
 		"set ltl-semantics finite. solve x:tau != 0 && y:tau != 0 && x & y = 0 && x | y = ${_clause}"
-		"The solution the solver built does not satisfy the formula"
+		"(The solution the solver built does not satisfy the formula|x := [^\r\n]+[\r\n]+[^\r\n]*y := |y := [^\r\n]+[\r\n]+[^\r\n]*x := )"
 		FAIL_REGEX "${_sp_fail}" REQUIRES ltlsynt)
 endforeach()
+# A solution exists: the tau algebra is atomless, so below the nonzero
+# C = {G o1[t-1]:sbf = 1}:tau there is a nonzero x, and below x a nonzero y.
+# The solver splits C into x and x into y with the guard
+# F(o__split<n>[t]:tau = 0 && [t = 0]). The complement of x holds the always
+# statement G(o__split1[t]:tau != 0 || [t != 0]), and the conjunction y & x'
+# started it with the always part of y, at step 1, so that y was not below
+# x: the Devel binary of top17f answered no solution, a wrong answer. Over
+# finite traces each operand of a conjunction keeps the starts of its always
+# parts (meet_own_starts, which now applies over infinite traces too), and
+# the solution is found.
+# Top17i still answered no solution: an empty meet of values derived from
+# C kept the mark of C's read at t-1 (tau_ba::written_relative), which keeps
+# its main F from folding into 0, and the solver, which tests its values for
+# 0 by their form, took it for a nonzero value. It now reads such a value as
+# the 0 it is (solver_reduce).
 add_repl_test(solver_cmd-tau_value_below_a_value_below_a_lookback_clause_is_checked
-	"set ltl-semantics finite. solve x:tau != 0 && y:tau != 0 && x < {G o1[t-1]:sbf = 1}:tau && y < x"
-	"The solution the solver built does not satisfy the formula"
-	FAIL_REGEX "${_sp_fail}" REQUIRES ltlsynt)
+	"set ltl-semantics finite . solve x:tau != 0 && y:tau != 0 && x < {G o1[t-1]:sbf = 1}:tau && y < x"
+	"(x := [^\r\n]+[\r\n]+[^\r\n]*y := |y := [^\r\n]+[\r\n]+[^\r\n]*x := )"
+	FAIL_REGEX "UNKNOWN|no solution|does not satisfy|failed its own check|rror|Assert|Abort|Segmentation"
+	REQUIRES ltlsynt)
+# The same over the values of a split written out, with the guard on os1
+# and os2: S2 = S1 && F(os2[t]:tau = 0 && [t = 0]) is below S1, so
+# S2 & S1' = 0. The always statement of the complement of S1 started at
+# step 1 with that of S2, and left os1[0] free: the answer was F.
+set(_s1 "{F(os1[t]:tau = 0 && [t = 0]) && G o1[t-1]:sbf = 1}:tau")
+set(_s2 "{F(os1[t]:tau = 0 && [t = 0]) && F(os2[t]:tau = 0 && [t = 0]) && G o1[t-1]:sbf = 1}:tau")
+add_repl_test(solver_cmd-tau_split_of_a_split_is_below_it_finite
+	"set ltl-semantics finite . sat ${_s2} & ${_s1}' = 0"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|UNKNOWN|rror|Assert|Abort"
+	REQUIRES ltlsynt)
+# A law of the meet over finite traces: (A & B) & A' = 0, with B reading
+# back. The always statement of A started with that of B at step 1, and a
+# trace that ends at step 0 left A unasked: the answer was F.
+add_repl_test(solver_cmd-tau_meet_below_its_operand_with_lookback_finite
+	"set ltl-semantics finite . sat ({G o1[t]:sbf = 0}:tau & {G o2[t-1]:sbf = 0}:tau) & {G o1[t]:sbf = 0}:tau' = 0"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|UNKNOWN|rror|Assert|Abort"
+	REQUIRES ltlsynt)
+# Controls: each operand keeps its own start, so the deeper one leaves
+# o2[0] free, and the meet is not empty.
+add_repl_test(solver_cmd-tau_meet_keeps_deeper_start_finite
+	"set ltl-semantics finite . sat ({G o1[t]:sbf = 0}:tau & {G o2[t-1]:sbf = 0}:tau & {G o2[0]:sbf = 1}:tau) != 0"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|UNKNOWN|rror|Assert|Abort"
+	REQUIRES ltlsynt)
+add_repl_test(solver_cmd-tau_split_of_a_split_is_not_its_split_finite
+	"set ltl-semantics finite . sat ${_s2} != ${_s1} && ${_s2} != 0"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|UNKNOWN|rror|Assert|Abort"
+	REQUIRES ltlsynt)
+# Laws of the complement over finite traces, with x = {F o1[t] = 0},
+# y = {F o2[t-1] = 0} and z = x | y. The complement of z holds the always
+# statements G o1[t] != 0 and G o2[t-1] != 0, which started together at
+# step 1 and left o1[0] free on a trace of one step: x | z = z gave T while
+# x & z' = 0 gave F, and so did x & (x | y)' = 0. Each is now a clause of
+# its own (complement_own_starts), and x ^ y is (x & y') | (x' & y).
+set(_fx "{F o1[t]:sbf = 0}:tau")
+set(_fy "{F o2[t-1]:sbf = 0}:tau")
+set(_fz "{F o1[t]:sbf = 0 || F o2[t-1]:sbf = 0}:tau")
+add_repl_test(solver_cmd-tau_join_below_its_operand_with_lookback_finite
+	"set ltl-semantics finite . sat ${_fx} | ${_fz} = ${_fz}"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|UNKNOWN|rror|Assert|Abort"
+	REQUIRES ltlsynt)
+add_repl_test(solver_cmd-tau_complement_keeps_its_starts_finite
+	"set ltl-semantics finite . sat ${_fx} & ${_fz}' = 0"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|UNKNOWN|rror|Assert|Abort"
+	REQUIRES ltlsynt)
+add_repl_test(solver_cmd-tau_complement_of_a_join_keeps_its_starts_finite
+	"set ltl-semantics finite . sat ${_fx} & (${_fx} | ${_fy})' = 0"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|UNKNOWN|rror|Assert|Abort"
+	REQUIRES ltlsynt)
+add_repl_test(solver_cmd-tau_symmetric_difference_keeps_its_starts_finite
+	"set ltl-semantics finite . sat (${_fx} | ${_fz}) ^ ${_fz} = 0"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|UNKNOWN|rror|Assert|Abort"
+	REQUIRES ltlsynt)
+# The unit test reads the complement too: M below is every trace, since
+# its last alternative, two clauses of their own, is the complement of the
+# first two. Its validity read the negation with G o1[t] != 0 and
+# G o2[t-1] != 0 in one always part, from step 1: M = 1 gave F.
+set(_fm "{F o1[t]:sbf = 0 || F o2[t-1]:sbf = 0 || ((o1[t]:sbf != 0) W F && (o2[t-1]:sbf != 0) W F)}:tau")
+add_repl_test(solver_cmd-tau_one_reads_the_complement_finite
+	"set ltl-semantics finite . sat ${_fm} = 1 && ${_fm}' = 0"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|UNKNOWN|rror|Assert|Abort"
+	REQUIRES ltlsynt)
+# Controls: the complement of z is not empty (o1 is never 0 on a trace
+# where o2 is never 0 before its last step), and it is disjoint from x.
+add_repl_test(solver_cmd-tau_complement_keeps_its_starts_control_finite
+	"set ltl-semantics finite . sat ${_fz}' != 0 && ${_fx} & ${_fz}' != 0"
+	"%[0-9]+: F[\r\n]" FAIL_REGEX "%[0-9]+: T|UNKNOWN|rror|Assert|Abort"
+	REQUIRES ltlsynt)
+add_repl_test(solver_cmd-tau_complement_is_not_empty_finite
+	"set ltl-semantics finite . sat ${_fz}' != 0"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|UNKNOWN|rror|Assert|Abort"
+	REQUIRES ltlsynt)
+# The same laws over infinite traces. The meet of {G o1[t] = 0} and
+# {G o2[t-1] = 0} started both always statements at step 1 and left o1[0]
+# free, so it was not below its first operand, and the complement of z
+# left o1[0] free beside the always statement of o2, so it was not
+# disjoint from x: both gave F. Each always statement keeps its start
+# there too (meet_own_starts, complement_own_starts).
+add_repl_test(solver_cmd-tau_meet_below_its_operand_with_lookback_infinite
+	"sat ({G o1[t]:sbf = 0}:tau & {G o2[t-1]:sbf = 0}:tau) & {G o1[t]:sbf = 0}:tau' = 0"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|UNKNOWN|rror|Assert|Abort"
+	REQUIRES ltlsynt)
+add_repl_test(solver_cmd-tau_complement_keeps_its_starts_infinite
+	"sat ${_fx} & ${_fz}' = 0"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|UNKNOWN|rror|Assert|Abort"
+	REQUIRES ltlsynt)
+# Controls: the meet and the complement of z are not empty.
+add_repl_test(solver_cmd-tau_meet_and_complement_not_empty_control_infinite
+	"sat {G o1[t]:sbf = 0}:tau & {G o2[t-1]:sbf = 0}:tau != 0 && ${_fz}' != 0"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|UNKNOWN|rror|Assert|Abort"
+	REQUIRES ltlsynt)
 # CONTROL: over infinite traces the split keeps its meaning (an always
 # guard), and the same command has a solution, which passes the check.
 add_repl_test(solver_cmd-control_tau_values_split_inside_a_lookback_clause_infinite
 	"solve x:tau != 0 && y:tau != 0 && x & y = 0 && x | y = {G o1[t-1]:sbf = 1}:tau"
 	"(x := [^\r\n]+[\r\n]+[^\r\n]*y := |y := [^\r\n]+[\r\n]+[^\r\n]*x := )"
-	FAIL_REGEX "UNKNOWN|no solution|rror|Assert|Abort")
+	FAIL_REGEX "UNKNOWN|no solution|rror|Assert|Abort" REQUIRES ltlsynt)
+# A value derived from a constant typed with a read at t-1 keeps the mark
+# tau_ba::written_relative, which keeps a main F from folding into 0. The
+# solver tests its values for 0 by their form, so the empty meet C & C' was
+# a nonzero value to it: below C it built C itself (the solution failed
+# the check), beside the split of C it built y = { F }:tau, and for x below
+# both C and C' it built a solution where there is none (solver_reduce now
+# reads such a value as the 0 or 1 it is). Over finite traces as well.
+add_repl_test(solver_cmd-tau_value_below_a_lookback_clause_infinite
+	"solve x:tau != 0 && x < {G o1[t-1]:sbf = 1}:tau"
+	"x := \\{"
+	FAIL_REGEX "UNKNOWN|no solution|does not satisfy|failed its own check|rror|Assert|Abort"
+	REQUIRES ltlsynt)
+add_repl_test(solver_cmd-tau_value_below_a_lookback_clause_finite
+	"set ltl-semantics finite . solve x:tau != 0 && x < {G o1[t-1]:sbf = 1}:tau"
+	"x := \\{"
+	FAIL_REGEX "UNKNOWN|no solution|does not satisfy|failed its own check|rror|Assert|Abort"
+	REQUIRES ltlsynt)
+add_repl_test(solver_cmd-tau_value_below_a_lookback_clause_and_its_complement
+	"solve x:tau != 0 && x <= {G o1[t-1]:sbf = 1}:tau && x <= {G o1[t-1]:sbf = 1}:tau'"
+	"no solution"
+	FAIL_REGEX "x := |UNKNOWN|does not satisfy|failed its own check|rror|Assert|Abort")
 
 # The split stream is the least o__split<n> the formula does not read: a value
 # below a constant that reads o__split1 (of type sbf) tests o__split2. Devel
@@ -967,14 +1177,18 @@ add_repl_test(solver_cmd-product_asked_point_off_a_path
 
 # Each step excludes the value of the step before and its complement, so no
 # value tried first fits from step 1 on and the fresh-value ledger is asked.
-# Past max-constant-size the ledger is spent after step 0, and the step
-# gives up on its value for its size.
-set(_fresh "G (o1[t]:sbf != 0 && o1[t]:sbf != 1 && o1[t] != o1[t-1] && o1[t] != o1[t-1]')")
+# The statement starts at step 0, where the guard leaves o1[0] free: any
+# value is right there. Each step after it takes a fresh value of the ledger
+# (o1[0] := 0, o1[1] := x1', o1[2] := x1' | x2 today).
+set(_fresh "G ([t > 0] -> (o1[t]:sbf != 0 && o1[t]:sbf != 1 && o1[t] != o1[t-1] && o1[t] != o1[t-1]'))")
 add_repl_test(run_cmd-fresh_value_excluding_the_last_and_its_complement
 	"run 3 steps ${_fresh}"
-	"o1\\[0\\] := x1[\r\n].*o1\\[1\\] := x1' \\| x2[\r\n].*o1\\[2\\] := x1' \\| x2'[\r\n]"
+	"o1\\[0\\] := [^\r\n]+[\r\n].*o1\\[1\\] := [^\r\n]*x1[^\r\n]*[\r\n].*o1\\[2\\] := [^\r\n]*x2[^\r\n]*[\r\n]"
 	FLAGS --benchmarks=false NO_TRACE)
-add_repl_test(run_cmd-fresh_value_past_the_constant_size_budget
-	"set max-constant-size 1. run 3 steps ${_fresh}"
-	"passed the constant size budget" FLAGS --benchmarks=false NO_TRACE
-	FAIL_REGEX "o1\\[1\\] :=|UNKNOWN|Assert")
+# The sbf part of a maximum over sbf and qlt only gave up looking for its
+# greatest solution, as it does alone: no proof that there is none, so the
+# answer says that none was found, not that there is none.
+add_repl_test(solver_cmd-mixed_extreme_keeps_a_give_up
+	"solve --max (x:sbf < y:sbf && y < {a}:sbf && z:qlt = {0}:qlt)"
+	"no maximum solution was found" FLAGS --benchmarks=false NO_TRACE
+	FAIL_REGEX "there is no greatest" REQUIRES sbf qlt)

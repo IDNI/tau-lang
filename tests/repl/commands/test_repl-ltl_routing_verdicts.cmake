@@ -90,6 +90,21 @@ add_repl_test(ltl_routing-witness_atoms_as_written
 	"set ltl-witness on. realizable (G (o1[t]:bv[1] = 1 -> i1[t]:bv[1] = 0)) && (F (o1[t]:bv[1] = 1))"
 	"p[0-9] := o1\\[t\\]:bv\\[1\\] = 1\n"
 	FAIL_REGEX "Error|p[0-9] := [^\n]*'" NO_TRACE REQUIRES ltlsynt)
+# The counter-strategy shows only with an UNREALIZABLE verdict: ltlsynt
+# finds one on the abstraction of F i[t+1] <= i[t] (the byte rising for
+# ever, which no byte can do), and the data game answers T. Every statement
+# starts at step 0, so the read is written forward.
+add_repl_test(ltl_routing-witness_none_for_a_realizable_verdict
+	"set ltl-witness on. realizable F i[t+1]:bv[8] <= i[t]"
+	"(^|\n)%1: T(\r?\n|$)"
+	FAIL_REGEX "Error|UNKNOWN|ENV COUNTER-STRATEGY|HOA: v1|Segmentation|core dumped|Assertion"
+	NO_TRACE REQUIRES ltlsynt bv)
+# CONTROL: an unrealizable formula still prints its counter-strategy.
+add_repl_test(ltl_routing-witness_printed_for_an_unrealizable_verdict
+	"set ltl-witness on. realizable F(i1[t]:bv[1] = 0 && o1[t]:bv[1] = 1)"
+	"ENV COUNTER-STRATEGY \\(UNREAL witness\\) ===\n.*%1: F|%1: F.*ENV COUNTER-STRATEGY \\(UNREAL witness\\) ===\n"
+	FAIL_REGEX "Error|UNKNOWN|%1: T|Segmentation|core dumped|Assertion"
+	NO_TRACE REQUIRES ltlsynt bv)
 
 # Over finite traces a negated conjunction of temporal clauses stays whole,
 # and its value past the end of the trace is read through the conjunction.
@@ -99,12 +114,12 @@ add_repl_test(ltl_routing-finite_negated_conjunction_realizable
 	": T" ENV TAU_LTL_SEMANTICS=finite REQUIRES ltlsynt)
 
 #
-# qlt: the procedures of the dense order, Algorithms A, B and D over its
-# order types, the constant-output check and the semantic revision.
+# qlt: the procedures of the dense order, the data game over its order
+# types and the revision with the retired pwr-semantic on.
 #
 
-# Ten output propositions and one over the input: constant outputs decide
-# it, o1 kept above 10, the strategy `run` executes.
+# Ten output propositions and one over the input: a constant output above 10
+# wins, and the default path, whose data game decides qlt, finds a strategy.
 set(_qlt_constant_output "")
 foreach(_k RANGE 1 9)
 	string(APPEND _qlt_constant_output "(F(o1[t]:qlt != {${_k}}:qlt)) && ")
@@ -113,47 +128,54 @@ string(APPEND _qlt_constant_output
 	"((G(o1[t]:qlt > {10}:qlt)) || (F(o1[t]:qlt > i1[t]:qlt)))")
 add_repl_test(ltl_routing-qlt_constant_output_beside_ten_propositions
 	"ltl ${_qlt_constant_output}"
-	"p10  :=  i1\\[t\\]:qlt < o1\\[t\\]:qlt\n.*Safety formula: always o1\\[t\\]:qlt = \\{ 11 \\}:qlt[\r\n]+REALIZABLE"
-	NO_TRACE REQUIRES ltlsynt qlt)
+	"p10  :=  i1\\[t\\]:qlt < o1\\[t\\]:qlt\n.*[\r\n]REALIZABLE"
+	FAIL_REGEX "UNREALIZABLE|Error" NO_TRACE REQUIRES ltlsynt qlt)
 
-# With the semantic fallback of pointwise revision on, a clause the update
-# contradicts goes to the winning region over the order types, whose memory
-# slot reads the previous output. No region keeps such a clause beside the
-# update, so the update replaces it, as the syntactic revision does: a clause
-# over the previous output,
+# pwr-semantic is deprecated and has no effect: with it on, a clause the
+# update contradicts is revised by the default fast-mode revision, and the
+# update replaces it: a clause over the previous output, covered by a time
+# constraint as every statement starts at step 0 (the inputs are read from
+# step 0, so the update arrives there and the kept u = i1 may print guarded),
 add_multiline_repl_test(ltl_routing-qlt_semantic_revision_over_the_previous_output
-	"o1\\[1\\] := -1\n.*Updated specification \\([0-9]+ chars\\): always \\(u\\[t\\]:tau = i1\\[t\\]:tau && o1\\[t-1\\]:qlt < o1\\[t\\]:qlt\\)\n.*Execution step: 2\n"
-	STDIN "disable benchmarks\\nset pwr-semantic on\\nrun 3 steps (always u[t] = i1[t]) && (G (o1[t]:qlt < o1[t-1]:qlt)).\\nG (o1[t]:qlt > o1[t-1]:qlt).\\nF.\\nq\\nq\\n"
+	"Updated specification \\([0-9]+ chars\\): always \\((u\\[t\\]:tau = i1\\[t\\]:tau|\\(u\\[t\\]:tau = i1\\[t\\]:tau \\|\\| \\[t <= 0\\]\\)) && o1\\[t-1\\]:qlt < o1\\[t\\]:qlt\\)\n.*Execution step: 2\n"
+	STDIN "disable benchmarks\\nset pwr-semantic on\\nrun 3 steps (always u[t] = i1[t]) && (G ([t > 0] -> o1[t]:qlt < o1[t-1]:qlt)).\\nG (o1[t]:qlt > o1[t-1]:qlt).\\nF.\\nF.\\nq\\nq\\n"
 	REQUIRES ltlsynt qlt)
 # one over the output two steps back, which no slot holds,
 add_multiline_repl_test(ltl_routing-qlt_semantic_revision_two_steps_back
-	"Updated specification \\([0-9]+ chars\\): always \\(u\\[t\\]:tau = i1\\[t\\]:tau && o1\\[t-2\\]:qlt < o1\\[t\\]:qlt\\)\n.*Execution step: 3\n"
-	STDIN "disable benchmarks\\nset pwr-semantic on\\nrun 4 steps (always u[t] = i1[t]) && (G (o1[t]:qlt < o1[t-2]:qlt)).\\nG (o1[t]:qlt > o1[t-2]:qlt).\\nF.\\nq\\nq\\n"
+	"Updated specification \\([0-9]+ chars\\): always \\([^\n]*o1\\[t-2\\]:qlt < o1\\[t\\]:qlt\\)\n.*Execution step: 3\n"
+	STDIN "disable benchmarks\\nset pwr-semantic on\\nrun 4 steps (always u[t] = i1[t]) && (G ([t > 1] -> o1[t]:qlt < o1[t-2]:qlt)).\\nG (o1[t]:qlt > o1[t-2]:qlt).\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	REQUIRES ltlsynt qlt)
 # and a data subformula whose comparisons read the current and the previous
 # output, so that it holds a warm-up of its own. After the update o1 stays
-# above 6.
+# above 6, from step 1, the step the update takes effect at: the update reads
+# no step before its own (README, pointwise revision details). The kept
+# u = i1 is covered by a time constraint, as every statement starts at step
+# 0.
 add_multiline_repl_test(ltl_routing-qlt_semantic_revision_of_mixed_lookbacks
-	"Updated specification \\([0-9]+ chars\\): always \\(u\\[t\\]:tau = i1\\[t\\]:tau && \\{ 6 \\}:qlt < o1\\[t\\]:qlt\\)\n.*o1\\[2\\] := 7\n"
-	STDIN "disable benchmarks\\nset pwr-semantic on\\nrun 3 steps (always u[t] = i1[t]) && (G ((o1[t]:qlt > {5}:qlt && o1[t-1]:qlt < {0}:qlt) || (o1[t]:qlt < {0}:qlt && o1[t-1]:qlt > {5}:qlt))).\\nG (o1[t]:qlt > {6}:qlt).\\nF.\\nq\\nq\\n"
+	"Updated specification \\([0-9]+ chars\\): always \\((u\\[t\\]:tau = i1\\[t\\]:tau|\\(u\\[t\\]:tau = i1\\[t\\]:tau \\|\\| \\[t <= 0\\]\\)) && \\{ 6 \\}:qlt < o1\\[t\\]:qlt\\)\n.*o1\\[1\\] := 7\n.*o1\\[2\\] := 7\n"
+	STDIN "disable benchmarks\\nset pwr-semantic on\\nrun 3 steps (always u[t] = i1[t]) && (G ([t > 0] -> ((o1[t]:qlt > {5}:qlt && o1[t-1]:qlt < {0}:qlt) || (o1[t]:qlt < {0}:qlt && o1[t-1]:qlt > {5}:qlt)))).\\nG (o1[t]:qlt > {6}:qlt).\\nF.\\nF.\\nq\\nq\\n"
 	REQUIRES ltlsynt qlt)
 
 # An ltlsynt that fails, or prints a strategy that is no HOA automaton
-# (tests/repl/stubs), gives Algorithms A and B no verdict. A formula that
-# reads no input is then decided by its satisfiability, whose program the
-# self-check cannot build with no strategy: the internal error. One that
-# reads an input gets, after Algorithm B, the error of the default path.
+# (tests/repl/stubs), gives the default path no verdict, and the data game
+# no game; each error stays in the report. A formula that reads no input is
+# then decided by its satisfiability (T), whose program `run` cannot build
+# with no strategy: the self-check does not run, and the verdict stands with
+# a warning that says so, not as Tau contradicting itself (ebf48f83b). One
+# that reads an input gets the error of the default path.
 set(_qlt_stub_env "TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home")
 set(_qlt_stub_fail "%[0-9]+: [TF]|UNKNOWN|synthesis backend failed|Aborted|core dumped")
-add_raw_repl_test(ltl_routing-qlt_algorithm_a_failing_ltlsynt
+set(_qlt_stub_sat_fail "%[0-9]+: F|contradicts itself|UNKNOWN|synthesis backend failed|Aborted|core dumped")
+set(_qlt_stub_sat_unchecked "the self-check did not run, so the verdict is not checked: [^\n]*reads no input[^\n]*\n.*%1: T")
+add_raw_repl_test(ltl_routing-qlt_failing_ltlsynt
 	"${_qlt_stub_env} PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs:$PATH ${TAU_RUN} -e \"realizable F(o1[t]:qlt > {0}:qlt)\""
-	"internal error: ltlsynt exited without a verdict\n.*Tau contradicts itself: [^\n]*could not be built"
-	FAIL_REGEX "${_qlt_stub_fail}" REQUIRES qlt shstub)
-add_raw_repl_test(ltl_routing-qlt_algorithm_a_garbled_strategy
+	"internal error: ltlsynt exited without a verdict\n.*${_qlt_stub_sat_unchecked}"
+	FAIL_REGEX "${_qlt_stub_sat_fail}" REQUIRES qlt shstub)
+add_raw_repl_test(ltl_routing-qlt_garbled_strategy
 	"${_qlt_stub_env} PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/garbled:$PATH ${TAU_RUN} -e \"realizable F(o1[t]:qlt > {0}:qlt)\""
-	"the HOA strategy is not a HOA automaton[^\n]*\ninternal error: the strategy ltlsynt printed is not one tau reads\n.*Tau contradicts itself: [^\n]*could not be built"
-	FAIL_REGEX "${_qlt_stub_fail}" REQUIRES qlt shstub)
-add_raw_repl_test(ltl_routing-qlt_algorithm_b_garbled_strategy
+	"the HOA strategy is not a HOA automaton[^\n]*\ninternal error: the strategy ltlsynt printed is not one tau reads\n.*${_qlt_stub_sat_unchecked}"
+	FAIL_REGEX "${_qlt_stub_sat_fail}" REQUIRES qlt shstub)
+add_raw_repl_test(ltl_routing-qlt_input_garbled_strategy
 	"${_qlt_stub_env} PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/garbled:$PATH ${TAU_RUN} -e \"realizable G(F(o1[t]:qlt > i1[t]:qlt))\""
-	"Algorithm B gave no verdict; the default path decides[^\n]*\n.*internal error: the strategy ltlsynt printed is not one tau reads"
+	"internal error: the strategy ltlsynt printed is not one tau reads"
 	FAIL_REGEX "${_qlt_stub_fail}" REQUIRES qlt shstub)

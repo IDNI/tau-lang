@@ -55,8 +55,9 @@ void ba_constants<node>::forget_built_nodes() {
 
 template <NodeType node>
 void ba_constants<node>::collect(const std::unordered_set<tref>& survivors) {
-	// destroyed after the lock is released: declared before it
-	std::vector<constant> dead;
+	// destroyed after the lock is released: declared before it (a reader
+	// that still holds a value keeps it alive, see get_shared())
+	std::vector<std::shared_ptr<const constant>> dead;
 	std::lock_guard lock(mutex());
 	++collects;
 	auto& pool = C();
@@ -69,23 +70,21 @@ void ba_constants<node>::collect(const std::unordered_set<tref>& survivors) {
 	}
 	bool any = false;
 	for (size_t i = 0; i < pool.size(); ++i) {
-		slot& s = pool[i];
+		const slot& s = pool[i];
 		if (!s.value) continue;
 		if (named[i] || s.used_at + 1 >= collects) continue;
-		dead.push_back(std::move(s.value->first));
-		s.value.reset();
-		free_ids().push_back(i);
 		freed[i] = any = true;
 	}
 	if (!any) return;
-	// extract, not erase: the key holds a copy of the constant, destroyed
-	// with the others after the lock is released
+	// The index keys refer to the values: erased before the values go.
 	for (auto it = index_().begin(); it != index_().end(); )
-		if (freed[it->second]) {
-			auto next = std::next(it);
-			dead.push_back(std::move(index_().extract(it).key().first));
-			it = next;
-		} else ++it;
+		if (freed[it->second]) it = index_().erase(it);
+		else ++it;
+	for (size_t i = 0; i < pool.size(); ++i) {
+		if (!freed[i]) continue;
+		dead.push_back(std::move(pool[i].value));
+		free_ids().push_back(i);
+	}
 }
 
 template <NodeType node>
@@ -152,22 +151,31 @@ tref ba_constants<node>::get(const constant& constant, size_t type_id) {
 	size_t constant_id;
 	{
 		std::lock_guard lock(mutex());
-		auto p = std::make_pair(constant, type_id);
-		if (auto it = index_().find(p); it != index_().end()) {
+		// The key refers to the caller's constant: a hit copies nothing.
+		if (auto it = index_().find(key_view{ constant, type_id });
+			it != index_().end())
+		{
 			slot& s = C()[it->second];
 			s.used_at = collects;
 			if (s.built) return s.built;
 			constant_id = it->second + 1;
 		} else {
+			// The one copy of a new constant, which its index key
+			// refers to. Hashing it for the index below fills, under
+			// the lock, the hash cache a value may keep (hsb), before
+			// get_shared() lets a reader share it.
+			auto value = std::make_shared<const typename
+				node::constant>(constant);
 			size_t pos = C().size();
 			if (!free_ids().empty())
 				pos = free_ids().back(), free_ids().pop_back();
 			else C().emplace_back();
 			slot& s = C()[pos];
-			s.value.emplace(p);
+			s.value = std::move(value);
+			s.type_id = type_id;
 			s.built = nullptr;
 			s.used_at = collects;
-			index_().emplace(std::move(p), pos);
+			index_().emplace(key_view{ *s.value, type_id }, pos);
 			constant_id = pos + 1;
 		}
 	}
@@ -184,9 +192,9 @@ bool ba_constants<node>::fits(size_t constant_id, size_t type_id) {
 	std::lock_guard lock(mutex());
 	if (constant_id == 0 || constant_id > C().size()
 		|| !C()[constant_id - 1].value) return true;
-	const auto& [value, own_type] = *C()[constant_id - 1].value;
-	return own_type == type_id
-		|| ba_constant_fits_type<node>(value, type_id);
+	const slot& s = C()[constant_id - 1];
+	return s.type_id == type_id
+		|| ba_constant_fits_type<node>(*s.value, type_id);
 }
 
 template <NodeType node>
@@ -198,17 +206,27 @@ template <NodeType node>
 result<typename ba_constants<node>::constant> ba_constants<node>::get(
 	size_t constant_id)
 {
+	result<constant> r;
+	TAU_TRY(auto value, get_shared(constant_id));
+	return r.with_value(*value);
+}
+
+template <NodeType node>
+result<std::shared_ptr<const typename ba_constants<node>::constant>>
+	ba_constants<node>::get_shared(size_t constant_id)
+{
+	using shared = std::shared_ptr<const constant>;
 	// constant_id == 0 underflows to SIZE_MAX below, so validate it here.
 	std::lock_guard lock(mutex());
 	if (constant_id == 0 || constant_id > C().size()
 		|| !C()[constant_id - 1].value)
 	{
-		result<constant> r;
+		result<shared> r;
 		return r.with_assert_check_error(code::out_of_range,
 			"the Boolean-algebra constant id is invalid",
 			{{label::actual, constant_id}, {label::limit, C().size()}});
 	}
-	return result<constant>{C()[constant_id - 1].value->first};
+	return result<shared>{C()[constant_id - 1].value};
 }
 
 /**
@@ -216,7 +234,7 @@ result<typename ba_constants<node>::constant> ba_constants<node>::get(
  * @brief Split @p value written as `{ v }` or `{ v }:T`, optionally ended by
  * the REPL's `.`, into `v` and `T` without spaces (`T` empty when absent).
  * @return nullopt when @p value is not exactly one braced constant, as in
- * `{ a } & { b }`.
+ * `{ a } & { b }` or `{ a }:tau | { b }:tau'`.
  * @endinternal
  */
 inline std::optional<std::pair<std::string, std::string>>
@@ -242,7 +260,16 @@ inline std::optional<std::pair<std::string, std::string>>
 	std::string type;
 	if (!rest.empty()) {
 		if (rest.front() != ':') return std::nullopt;
-		for (char c : rest.substr(1)) if (!is_space(c)) type += c;
+		// a type name, `bv[8]` say; anything else after it, as in
+		// `{ a }:tau | { b }:tau'`, makes the value a term of several
+		// constants, not one braced constant
+		for (char c : rest.substr(1)) {
+			if (is_space(c)) continue;
+			if (!std::isalnum(static_cast<unsigned char>(c))
+				&& c != '_' && c != '[' && c != ']')
+					return std::nullopt;
+			type += c;
+		}
 		if (type.empty()) return std::nullopt;
 	}
 	return std::make_pair(std::string(trim(value.substr(1, close - 1))),
@@ -255,8 +282,19 @@ result<typename node::constant_with_type> ba_constants<node>::get_input(
 {
 	result<typename node::constant_with_type> r;
 	auto braced = split_braced_constant(value);
-	if (!braced) return get(value, type_tree);
+	// bare, a value is read as a formula reads it (bv: `1` is all ones);
+	// braced, as the inside of a constant (`{1}` is the number one)
+	if (!braced) return get_value(value, type_tree);
 	auto& [source, type] = *braced;
+	// Untyped braces around a closed term of type tau make a set of
+	// programs (program_set_type.h), which no stream holds.
+	if (type.empty() && type_tree && is_tau_type<node>(type_tree)
+		&& classify_brace_body(source) == brace_body_kind::lift)
+		return r.with_assert_check_error(code::type_error,
+			std::string(messages::no_variable_holds_a_program_set)
+			+ ": the value of a stream of type tau is a formula, and "
+			"braces around a closed term of type tau make a set of "
+			"programs", {{label::value, truncate_for_message(value)}});
 	if (!type.empty()) {
 		TAU_TRY(std::string stream_type,
 			get_ba_type_name<node>(get_ba_type_id<node>(type_tree)));
@@ -277,16 +315,16 @@ result<typename node::constant_with_type> ba_constants<node>::get_input(
 
 template <NodeType node>
 std::ostream& ba_constants<node>::dump(std::ostream& os) {
-	// copied first: printing a constant may read the pool again
-	std::vector<std::pair<size_t, constant>> live;
+	// taken first: printing a constant may read the pool again
+	std::vector<std::pair<size_t, std::shared_ptr<const constant>>> live;
 	{
 		std::lock_guard lock(mutex());
 		for (size_t i = 0; i < C().size(); ++i)
-			if (C()[i].value) live.emplace_back(i + 1, C()[i].value->first);
+			if (C()[i].value) live.emplace_back(i + 1, C()[i].value);
 	}
 	os << "BA constants pool(" << live.size() << "):\n";
 	for (const auto& [id, c] : live)
-		os << LOG_INDENT << "constant: " << id << " " << LOG_BA(c) << "\n";
+		os << LOG_INDENT << "constant: " << id << " " << LOG_BA(*c) << "\n";
 	return os;
 }
 
@@ -301,10 +339,13 @@ void ba_constants<node>::cleanup() {
 	// The pools live behind leaked function-local statics (see C() and
 	// index_() above), so none runs a static destructor at exit; they are
 	// cleared together here to keep their indices aligned.
+	// The values are destroyed after the lock is released, as collect()
+	// does; the index, whose keys refer to them, is cleared first.
+	constant_pool dead;
 	std::lock_guard lock(mutex());
-	C().clear();
-	free_ids().clear();
 	index_().clear();
+	C().swap(dead);
+	free_ids().clear();
 	poisoned = true; // any later get() must fail loudly, see header
 }
 

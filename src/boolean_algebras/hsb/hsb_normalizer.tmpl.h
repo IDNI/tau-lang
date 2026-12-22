@@ -5,8 +5,12 @@
 
 #include "boolean_algebras/hsb/hsb.h"
 
+#include <algorithm>
 #include <functional>
 #include <map>
+#include <numeric>
+#include <set>
+#include <tuple>
 #include <unordered_set>
 
 namespace idni::tau_lang {
@@ -196,38 +200,38 @@ inline std::optional<boundary> least_boundary(tref n, size_t i) {
 /// adds no constraint.
 struct cell_decomposition {
 	size_t dim;
-	/// The most cells kept (0 = unlimited); past it @ref over is set.
-	size_t cap;
 	/// The interval constraints chosen so far, LRA-feasible.
 	std::vector<linear_constraint> path;
 	/// Holds the constraints of @ref path.
 	lra_session lra;
 	/// One clause per cell of the formula.
 	std::vector<std::vector<linear_constraint>> cells;
-	bool over = false;
 
-	cell_decomposition(size_t dim_, size_t cap_)
-		: dim(dim_), cap(cap_), lra(dim_) {}
+	explicit cell_decomposition(size_t dim_) : dim(dim_), lra(dim_) {}
 
 	/// Adds the cells of @p f within the path.
 	/// @pre @p f is an and/or tree over leaves that mention no variable
 	/// above x[@p i], and the path is LRA-feasible
-	void run(tref f, int i) {
-		if (over) return;
+	void run(tref f, std::ptrdiff_t i) {
 		poll_limits();
 		switch (kind_of(f)) {
 		case hsb::kind::bot: return;
 		case hsb::kind::top:
-			if (cap && cells.size() >= cap) { over = true; return; }
 			cells.push_back(path);
 			return;
 		default: break;
 		}
 		DBG(assert(i >= 0);)
 		if (i < 0) return;
+		// Skip the indices f does not mention in a loop: one recursion per
+		// index overflowed the stack for a high index with no cap.
+		std::optional<boundary> bd = least_boundary(f, static_cast<size_t>(i));
+		while (!bd) {
+			if (--i < 0) return;
+			poll_limits();
+			bd = least_boundary(f, static_cast<size_t>(i));
+		}
 		const size_t v = static_cast<size_t>(i);
-		auto bd = least_boundary(f, v);
-		if (!bd) { run(f, i - 1); return; }
 		const auto le = make_interval_constraint(*bd, v, dim, true);
 		const auto gt = make_interval_constraint(*bd, v, dim, false);
 		auto feasible = [this](const linear_constraint& c) {
@@ -282,31 +286,48 @@ inline hsb_cell to_cell(const std::vector<linear_constraint>& clause,
 	return c;
 }
 
-/// Whether the halfspaces of @p c, all but the one at @p skip, and @p extra
-/// have a common point.
-inline bool cell_feasible(const hsb_cell& c, size_t skip,
-	const hsb_halfspace& extra, size_t dim)
-{
-	lra_session lra(dim);
-	for (size_t k = 0; k < c.size(); ++k)
-		if (k != skip) lra.push(constraint_of(c[k]));
-	lra.push(constraint_of(extra));
-	return lra.feasible();
-}
-
-/// Drops from @p c every halfspace the others imply.
+/// Drops from @p c every halfspace the others imply. One solver serves the
+/// whole pass: the halfspaces kept so far stay asserted, and only those after
+/// the one tried (and its complement) are pushed and popped for each try.
+/// What is asked at each step is what asking afresh would ask, about the
+/// halfspaces left at that step.
 inline void drop_redundant(hsb_cell& c, size_t dim) {
-	for (size_t k = 0; k < c.size(); )
-		if (!cell_feasible(c, k, c[k].negate(), dim))
-			c.erase(c.begin() + static_cast<std::ptrdiff_t>(k));
-		else ++k;
+	lra_session lra(dim);
+	for (size_t k = 0; k < c.size(); ) {
+		for (size_t j = k + 1; j < c.size(); ++j)
+			lra.push(constraint_of(c[j]));
+		lra.push(constraint_of(c[k].negate()));
+		const bool redundant = !lra.feasible();
+		for (size_t j = k + 1; j < c.size(); ++j) lra.pop();
+		lra.pop();
+		if (redundant) c.erase(c.begin() + static_cast<std::ptrdiff_t>(k));
+		else lra.push(constraint_of(c[k++]));
+	}
 }
 
-/// Whether every point of cell @p c lies in @p h.
-inline bool implies(const hsb_cell& c, const hsb_halfspace& h, size_t dim) {
-	if (std::binary_search(c.begin(), c.end(), h)) return true;
-	return !cell_feasible(c, c.size(), h.negate(), dim);
-}
+/// Whether every point of one cell lies in a halfspace, asked of many
+/// halfspaces: the solver holds the cell once, and each question pushes and
+/// pops only the complement of its halfspace.
+class cell_implier {
+public:
+	cell_implier(const hsb_cell& c, size_t dim) : cell(c), dim(dim) {}
+	/// Whether every point of the cell lies in @p h.
+	bool implies(const hsb_halfspace& h) {
+		if (std::binary_search(cell.begin(), cell.end(), h)) return true;
+		if (!lra) {
+			lra.emplace(dim);
+			for (const auto& g : cell) lra->push(constraint_of(g));
+		}
+		lra->push(constraint_of(h.negate()));
+		const bool r = !lra->feasible();
+		lra->pop();
+		return r;
+	}
+private:
+	const hsb_cell& cell;
+	size_t dim;
+	std::optional<lra_session> lra;
+};
 
 /// The convex union of @p p, which holds @p h, and @p q, which holds its
 /// complement @p nh, when there is one. The union of two cells split by h is
@@ -316,10 +337,11 @@ inline std::optional<hsb_cell> convex_union(const hsb_cell& p,
 	const hsb_cell& q, const hsb_halfspace& h, const hsb_halfspace& nh,
 	size_t dim)
 {
+	cell_implier in_q(q, dim), in_p(p, dim);
 	for (const auto& g : p)
-		if (g != h && !implies(q, g, dim)) return std::nullopt;
+		if (g != h && !in_q.implies(g)) return std::nullopt;
 	for (const auto& g : q)
-		if (g != nh && !implies(p, g, dim)) return std::nullopt;
+		if (g != nh && !in_p.implies(g)) return std::nullopt;
 	hsb_cell u;
 	for (const auto& g : p) if (g != h) u.push_back(g);
 	for (const auto& g : q) if (g != nh) u.push_back(g);
@@ -330,12 +352,25 @@ inline std::optional<hsb_cell> convex_union(const hsb_cell& p,
 }
 
 /// Merges two cells of @p cells while their union is convex.
+///
+/// The scan restarts after each merge, as the merge order fixes the cells that
+/// result. What a restart does not repeat is the work: `holders` is updated for
+/// the one merge instead of rebuilt, and a pair of unchanged cells that has no
+/// convex union (the answer depends on the two cells and the splitting
+/// halfspace alone) is not asked about again.
 inline void merge_cells(std::vector<hsb_cell>& cells, size_t dim) {
+	// holders[h]: the indices, ascending, of the cells that hold h
+	std::map<hsb_halfspace, std::vector<size_t>> holders;
+	for (size_t c = 0; c < cells.size(); ++c)
+		for (const auto& h : cells[c]) holders[h].push_back(c);
+	// a cell is named by an id that a merge replaces, so a pair of ids names
+	// a pair of cell contents
+	std::vector<size_t> ids(cells.size());
+	std::iota(ids.begin(), ids.end(), size_t{0});
+	size_t next_id = cells.size();
+	std::set<std::tuple<size_t, size_t, hsb_halfspace>> none;
 	for (bool merged = true; merged; ) {
 		merged = false;
-		std::map<hsb_halfspace, std::vector<size_t>> holders;
-		for (size_t c = 0; c < cells.size(); ++c)
-			for (const auto& h : cells[c]) holders[h].push_back(c);
 		for (size_t p = 0; p < cells.size() && !merged; ++p)
 			for (const auto& h : cells[p]) {
 				auto it = holders.find(h.negate().normalize());
@@ -343,11 +378,30 @@ inline void merge_cells(std::vector<hsb_cell>& cells, size_t dim) {
 				const auto nh = it->first;
 				for (size_t q : it->second) {
 					if (q == p) continue;
+					const auto key = std::make_tuple(ids[p], ids[q], h);
+					if (none.count(key)) continue;
 					auto u = convex_union(cells[p], cells[q], h, nh, dim);
-					if (!u) continue;
+					if (!u) { none.insert(key); continue; }
 					cells[p] = std::move(*u);
 					cells.erase(cells.begin()
 						+ static_cast<std::ptrdiff_t>(q));
+					ids[p] = next_id++;
+					ids.erase(ids.begin() + static_cast<std::ptrdiff_t>(q));
+					// the merge removed cell q and changed cell p
+					const size_t np = p > q ? p - 1 : p;
+					for (auto hi = holders.begin(); hi != holders.end(); ) {
+						auto& v = hi->second;
+						v.erase(std::remove_if(v.begin(), v.end(),
+							[&](size_t i) { return i == p || i == q; }),
+							v.end());
+						for (auto& i : v) if (i > q) --i;
+						if (v.empty()) hi = holders.erase(hi);
+						else ++hi;
+					}
+					for (const auto& g : cells[np]) {
+						auto& v = holders[g];
+						v.insert(std::lower_bound(v.begin(), v.end(), np), np);
+					}
 					merged = true;
 					break;
 				}
@@ -373,7 +427,7 @@ inline hsb reconstruct_hsb(std::vector<hsb_cell> cells) {
 } // namespace detail
 
 // =============================================================================
-// Public API — try_normalize_hsb
+// Public API — normalize_hsb
 // =============================================================================
 
 /**
@@ -386,10 +440,11 @@ inline hsb reconstruct_hsb(std::vector<hsb_cell> cells) {
  * one variable get the same tree.
  * @param x the value to normalize
  * @return bottom or top when @p x is empty or full, @p x itself when it
- * mentions no variable, else the cells; nullopt past `hsb-max-dnf-clauses`
- * cells.
+ * mentions no variable, else the cells. The splitting ends by itself, on
+ * the finitely many boundaries @p x reads, and polls the limits of the
+ * command as it goes: no count of cells ends it.
  */
-inline std::optional<hsb> try_normalize_hsb(const hsb& x) {
+inline hsb normalize_hsb(const hsb& x) {
 	auto k = x.root_kind();
 	if (k == hsb::kind::bot || k == hsb::kind::top) return x;
 	if (is_hsb_zero(x)) return hsb::bottom();
@@ -410,9 +465,8 @@ inline std::optional<hsb> try_normalize_hsb(const hsb& x) {
 		return h.contains({});
 	});
 
-	detail::cell_decomposition dec(dim, hsb_max_dnf_clauses);
-	dec.run(norm_root, static_cast<int>(dim) - 1);
-	if (dec.over) return std::nullopt;
+	detail::cell_decomposition dec(dim);
+	dec.run(norm_root, static_cast<std::ptrdiff_t>(dim) - 1);
 	if (dec.cells.empty()) return hsb::bottom();
 
 	std::vector<detail::hsb_cell> cells;

@@ -221,11 +221,15 @@ TEST_SUITE("Tau API - LTL execution through get_interpreter") {
 				data_game_test_max_nodes = saved;
 			}
 		} table;
+		// Written in the forward form: every statement starts at step 0,
+		// so a read i8[t-1] or i7[t-1] at step 0 would be refused; the
+		// forward form is read back as the statement delayed one step,
+		// which starts at step 1 as it did before.
 		auto maybe_i = tau_api::get_interpreter(
 			"(sometimes o7[t]:bv[1] = i9[t]:bv[1]) "
-			"&& (sometimes (o8[t]:bv[1] = i8[t-1]:bv[1])) "
-			"&& (sometimes ((i7[t-1]:bv[1] = i7[t]:bv[1] "
-			"|| i7[t-1]:bv[1] = 1))).");
+			"&& (sometimes (o8[t+1]:bv[1] = i8[t]:bv[1])) "
+			"&& (sometimes ((i7[t]:bv[1] = i7[t+1]:bv[1] "
+			"|| i7[t]:bv[1] = 1))).");
 		REQUIRE(maybe_i.has_value());
 		auto& i = maybe_i.value();
 		bool asked_i9 = false, dropped_i9 = false;
@@ -310,7 +314,7 @@ TEST_SUITE("Tau API - interpreter calls") {
 			std::vector<std::string>{ "1", "0" });
 		auto o61 = std::make_shared<vector_output_stream>();
 		opts.output_remaps["o61"] = o61;
-		auto i = tau_api::get_interpreter("o61[t]:sbf = i61[t]:sbf.", opts);
+		auto i = tau_api::get_interpreter("G(o61[t]:sbf = i61[t]:sbf).", opts);
 		REQUIRE(i.has_value());
 		auto r = tau_api::run(i.value(), /*quit_on_idle=*/true);
 		REQUIRE_MESSAGE(r.has_value(), r.report());
@@ -330,7 +334,7 @@ TEST_SUITE("Tau API - interpreter calls") {
 				std::vector<std::string>(n, "1"));
 			opts.output_remaps[out] = std::make_shared<vector_output_stream>();
 			auto i = tau_api::get_interpreter(
-				out + "[t]:sbf = " + in + "[t]:sbf.", opts);
+				"always (" + out + "[t]:sbf = " + in + "[t]:sbf).", opts);
 			REQUIRE(i.has_value());
 			auto bare = tau_api::run(i.value(), /*quit_on_idle=*/true);
 			REQUIRE_MESSAGE(bare.has_value(), bare.report());
@@ -344,7 +348,7 @@ TEST_SUITE("Tau API - interpreter calls") {
 		opts.input_remaps["i93"] = std::make_shared<vector_input_stream>(
 			std::vector<std::string>{ "1", "0", "1" });
 		opts.output_remaps["o93"] = std::make_shared<vector_output_stream>();
-		auto i = tau_api::get_interpreter("o93[t]:sbf = i93[t]:sbf.", opts);
+		auto i = tau_api::get_interpreter("G(o93[t]:sbf = i93[t]:sbf).", opts);
 		REQUIRE(i.has_value());
 		size_t handed = 0;
 		auto r = tau_api::run(i.value(), /*quit_on_idle=*/true,
@@ -357,7 +361,7 @@ TEST_SUITE("Tau API - interpreter calls") {
 		interpreter_options opts;
 		opts.input_remaps["i62"] = std::make_shared<failing_input_stream>();
 		opts.output_remaps["o62"] = std::make_shared<vector_output_stream>();
-		auto i = tau_api::get_interpreter("o62[t]:sbf = i62[t]:sbf.", opts);
+		auto i = tau_api::get_interpreter("G(o62[t]:sbf = i62[t]:sbf).", opts);
 		REQUIRE(i.has_value());
 		auto r = tau_api::run(i.value(), /*quit_on_idle=*/true);
 		CHECK_FALSE(r.has_value());
@@ -367,12 +371,12 @@ TEST_SUITE("Tau API - interpreter calls") {
 	// A step that reads no input does not go on by itself: step() stops
 	// there with an error, and step_noninteractive() hands its outputs back.
 	TEST_CASE("step_noninteractive returns what a step that pauses wrote") {
-		auto paused = tau_api::get_interpreter("o63[t]:sbf = 1.");
+		auto paused = tau_api::get_interpreter("G(o63[t]:sbf = 1).");
 		REQUIRE(paused.has_value());
 		auto stepped = tau_api::step(paused.value());
 		CHECK_FALSE(stepped.has_value());
 		CHECK(report_has_code(stepped.report(), code::invalid_state));
-		auto running = tau_api::get_interpreter("o63[t]:sbf = 1.");
+		auto running = tau_api::get_interpreter("G(o63[t]:sbf = 1).");
 		REQUIRE(running.has_value());
 		auto outputs = tau_api::step_noninteractive(running.value());
 		REQUIRE_MESSAGE(outputs.has_value(), outputs.report());
@@ -385,7 +389,7 @@ TEST_SUITE("Tau API - interpreter calls") {
 		interpreter_options opts;
 		opts.input_remaps["i64"] = std::make_shared<failing_input_stream>();
 		opts.output_remaps["o64"] = std::make_shared<vector_output_stream>();
-		auto i = tau_api::get_interpreter("o64[t]:sbf = i64[t]:sbf.", opts);
+		auto i = tau_api::get_interpreter("G(o64[t]:sbf = i64[t]:sbf).", opts);
 		REQUIRE(i.has_value());
 		auto r = tau_api::step_noninteractive(i.value());
 		CHECK_FALSE(r.has_value());
@@ -399,21 +403,21 @@ TEST_SUITE("Tau API - interpreter calls") {
 		interpreter_options opts;
 		opts.output_remaps["o73"] = std::make_shared<vector_output_stream>();
 		auto unsat = tau_api::get_interpreter(
-			"o73[t]:sbf = 0 && o73[t]:sbf = 1.", opts);
+			"always (o73[t]:sbf = 0 && o73[t]:sbf = 1).", opts);
 		REQUIRE_FALSE(unsat.has_value());
 		CHECK_FALSE(ctx.output_remaps.contains("o73"));
-		auto sat = tau_api::get_interpreter("o73[t]:sbf = 1.", opts);
+		auto sat = tau_api::get_interpreter("G(o73[t]:sbf = 1).", opts);
 		REQUIRE_MESSAGE(sat.has_value(), sat.report());
 		CHECK(ctx.output_remaps.contains("o73"));
 	}
 
 	TEST_CASE("can_extend answers without changing the interpreter") {
-		auto i = tau_api::get_interpreter("o65[t]:sbf = i65[t]:sbf.");
+		auto i = tau_api::get_interpreter("G(o65[t]:sbf = i65[t]:sbf).");
 		REQUIRE(i.has_value());
 		const std::string spec = tau_api::current_spec(i.value());
 		const size_t revision = tau_api::spec_revision(i.value());
 		auto r = tau_api::can_extend(i.value(),
-			"o65[t]:sbf = i65[t]:sbf | i65[t-1]:sbf");
+			"always (o65[t]:sbf = i65[t]:sbf | i65[t-1]:sbf)");
 		REQUIRE_MESSAGE(r.has_value(), r.report());
 		CHECK(tau_api::current_spec(i.value()) == spec);
 		CHECK(tau_api::spec_revision(i.value()) == revision);
@@ -446,12 +450,12 @@ TEST_SUITE("Tau API - interpreter calls") {
 	}
 
 	TEST_CASE("update commits the revision it accepts, and only that") {
-		auto i = tau_api::get_interpreter("o66[t]:sbf = i66[t]:sbf.");
+		auto i = tau_api::get_interpreter("G(o66[t]:sbf = i66[t]:sbf).");
 		REQUIRE(i.has_value());
 		const size_t revision = tau_api::spec_revision(i.value());
 		const std::string before = tau_api::current_spec(i.value());
 		auto accepted = tau_api::update(i.value(),
-			"o66[t]:sbf = i66[t]:sbf | i66[t-1]:sbf");
+			"always (o66[t]:sbf = i66[t]:sbf | i66[t-1]:sbf)");
 		REQUIRE_MESSAGE(accepted.has_value(), accepted.report());
 		CHECK(accepted.value());
 		CHECK(tau_api::spec_revision(i.value()) == revision + 1);
@@ -460,7 +464,8 @@ TEST_SUITE("Tau API - interpreter calls") {
 		// an unsatisfiable revision is refused with its reason, and the
 		// spec stays as it was
 		auto refused = tau_api::update(i.value(),
-			"o66[t]:sbf = i66[t]:sbf && o66[t]:sbf != i66[t]:sbf");
+			"always (o66[t]:sbf = i66[t]:sbf "
+			"&& o66[t]:sbf != i66[t]:sbf)");
 		REQUIRE_MESSAGE(refused.has_value(), refused.report());
 		CHECK_FALSE(refused.value());
 		CHECK(has_warning(refused.report()));
@@ -472,7 +477,7 @@ TEST_SUITE("Tau API - interpreter calls") {
 	}
 
 	TEST_CASE("admissible_outputs holds at most as many outputs as asked") {
-		auto i = tau_api::get_interpreter("o67[t]:sbf = i67[t]:sbf.");
+		auto i = tau_api::get_interpreter("G(o67[t]:sbf = i67[t]:sbf).");
 		REQUIRE(i.has_value());
 		auto four = tau_api::admissible_outputs(i.value(), 4);
 		REQUIRE_MESSAGE(four.has_value(), four.report());
@@ -484,7 +489,7 @@ TEST_SUITE("Tau API - interpreter calls") {
 	}
 
 	TEST_CASE("approval_hash is the hash last committed, empty before") {
-		auto i = tau_api::get_interpreter("o68[t]:sbf = i68[t]:sbf.");
+		auto i = tau_api::get_interpreter("G(o68[t]:sbf = i68[t]:sbf).");
 		REQUIRE(i.has_value());
 		CHECK(tau_api::approval_hash(i.value()).empty());
 		i.value().commit_realiser("approved");
@@ -494,7 +499,7 @@ TEST_SUITE("Tau API - interpreter calls") {
 	TEST_CASE("set_colors colors the highlighted text of the engine") {
 		colors_guard restore;
 		auto i = tau_api::get_interpreter(
-			"o69[t]:sbf = 0 && o70[t]:sbf = 1.");
+			"always (o69[t]:sbf = 0 && o70[t]:sbf = 1).");
 		REQUIRE(i.has_value());
 		tau_api::set_highlighting(true);
 		tau_api::set_colors(true);
@@ -521,26 +526,14 @@ TEST_SUITE("Tau API - interpreter calls") {
 		CHECK_FALSE(tau_api::realizability_target(nullptr).has_value());
 	}
 
-	// Past max-constant-size the solver gives up on a value, so the
-	// enumeration is not exhausted: the answer is the budget message, not a
-	// list that reads as complete.
-	TEST_CASE("admissible_outputs past max-constant-size is the budget error") {
+	// No size of the values the solver builds stops the enumeration.
+	TEST_CASE("admissible_outputs lists as many as asked") {
 		auto i = tau_api::get_interpreter(
-			"o84[t]:sbf != 0 && o84[t]:sbf != 1.");
+			"always (o84[t]:sbf != 0 && o84[t]:sbf != 1).");
 		REQUIRE(i.has_value());
-		const size_t saved = tau_api::get_max_constant_size();
-		tau_api::set_max_constant_size(0);
-		auto unbounded = tau_api::admissible_outputs(i.value(), 4);
-		tau_api::set_max_constant_size(1);
-		auto past = tau_api::admissible_outputs(i.value(), 4);
-		tau_api::set_max_constant_size(saved);
-		REQUIRE_MESSAGE(unbounded.has_value(), unbounded.report());
-		CHECK(unbounded->size() == 4);
-		const std::string text = report_text_of(past);
-		INFO(text);
-		CHECK_FALSE(past.has_value());
-		CHECK(text.find("passed the constant size budget")
-			!= std::string::npos);
+		auto listed = tau_api::admissible_outputs(i.value(), 4);
+		REQUIRE_MESSAGE(listed.has_value(), listed.report());
+		CHECK(listed->size() == 4);
 	}
 }
 #endif // TAU_PACK_HAS_BA_SBF
@@ -551,7 +544,9 @@ TEST_SUITE("Tau API - aiger") {
 	TEST_CASE("aiger gives the circuit of a bv[1] spec"
 		* doctest::skip(!ltlsynt_available()))
 	{
-		auto circuit = tau_api::aiger("G(o81[t]:bv[1] = i81[t-1]:bv[1]).");
+		// forward form: G(o81[t] = i81[t-1]) reads i81 before step 0 and
+		// is refused, as every statement starts at step 0
+		auto circuit = tau_api::aiger("G(o81[t+1]:bv[1] = i81[t]:bv[1]).");
 		REQUIRE_MESSAGE(circuit.has_value(), circuit.report());
 		CHECK(circuit.value().starts_with("aag "));
 	}

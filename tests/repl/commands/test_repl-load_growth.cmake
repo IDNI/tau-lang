@@ -66,7 +66,7 @@ function(issue206_terms out checks k)
 	set(${out} "((i12[t]:bv[8] = { 1 }:bv[8]) ? ${_clause} : (o5[t]:bv[24] = { 1 }:bv[24]))" PARENT_SCOPE)
 	math(EXPR _amount "1000 * ${k} + 1")
 	# i1, i12, i18, ..., i(17+k)
-	set(${checks} "${_amount}\\n1${_none}" "${_amount}\\n1${_all}" PARENT_SCOPE)
+	set(${checks} "${_amount}\\n{1}${_none}" "${_amount}\\n{1}${_all}" PARENT_SCOPE)
 endfunction()
 
 # The rule <rule> loaded as a spec and run for the two input sets of <checks>.
@@ -74,7 +74,7 @@ function(issue206_spec_test name rule checks)
 	list(GET checks 0 _none)
 	list(GET checks 1 _key)
 	add_multiline_repl_test(load_growth-${name}_spec
-		"o5\\[0\\] := 0.*o5\\[1\\] := 1"
+		"o5\\[0\\] := 0.*o5\\[1\\] := \\{ 1 \\}"
 		STDIN "run 2 steps always ((o1[t]:bv[24] = i1[t]:bv[24]) && ${rule})\\n${_none}\\n${_key}\\nq\\n"
 		REQUIRES bv TIMEOUT 120)
 endfunction()
@@ -85,8 +85,8 @@ function(issue206_revision_test name rule checks)
 	list(GET checks 0 _none)
 	list(GET checks 1 _key)
 	add_multiline_repl_test(load_growth-${name}_revision
-		"o5\\[2\\] := 0.*o5\\[3\\] := 1"
-		STDIN "run ((!(i0[t] = 0)) ? (u[t] = i0[t] && o0[t] = 0) : o0[t] = 1)\\nalways (o1[t]:bv[24] = i1[t]:bv[24])\\nalways ${rule}\\n0\\nF\\n${_none}\\nF\\n${_key}\\n"
+		"o5\\[2\\] := 0.*o5\\[3\\] := \\{ 1 \\}"
+		STDIN "run always ((!(i0[t] = 0)) ? (u[t] = i0[t] && o0[t] = 0) : o0[t] = 1)\\nalways (o1[t]:bv[24] = i1[t]:bv[24])\\nalways ${rule}\\n0\\nF\\n${_none}\\nF\\n${_key}\\n"
 		REQUIRES bv TIMEOUT 120)
 endfunction()
 

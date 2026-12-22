@@ -8,14 +8,18 @@
 #ifndef __IDNI__TAU__BOOLEAN_ALGEBRAS__QLT__QLT_DESCRIPTOR_TMPL_H__
 #define __IDNI__TAU__BOOLEAN_ALGEBRAS__QLT__QLT_DESCRIPTOR_TMPL_H__
 
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
 #include "boolean_algebras/qlt/parser/qlt_parser.generated.h"
 #include "boolean_algebras/ba_descriptor_named.h"
 #include "boolean_algebras/ba_literal_parse.h"
 #include "ba_types.h"
 // Reaches nothing beyond the standard library itself, unlike normalizer.h,
-// so it is safe here; needed for `result<...>` before ltl_aba_result.h.
+// so it is safe here; needed for `result<...>`.
 #include "tau_diagnostics.h"
-#include "ltl_aba_result.h"
 #include "solver_types.h"
 #include "boolean_algebras/qlt/qlt_options.h"
 
@@ -31,6 +35,9 @@ static tref qlt_dlo_fm_residual(tref var, tref body);
 
 template <NodeType node>
 static tref qlt_cells_residual(tref var, tref body);
+
+template <NodeType node>
+static tref qlt_test_point_residual(tref var, tref body);
 
 template <NodeType node>
 static tref qlt_point_meets(tref body);
@@ -58,13 +65,6 @@ template <NodeType node>
 static result<std::optional<std::string>> qlt_codegen_constant_expr(tref cst);
 
 template <NodeType node>
-static result<propositional_synthesis<node>> qlt_try_propositional_synthesis(
-	tref fm, const std::vector<std::pair<tref, std::string>>& atoms);
-
-template <NodeType node>
-result<tref> qlt_semantic_pwr_optimal(tref clause, tref update);
-
-template <NodeType node>
 static std::optional<int> qlt_singleton_cmp(
 	const tree<node>& c1, const tree<node>& c2);
 
@@ -72,9 +72,8 @@ static std::optional<int> qlt_singleton_cmp(
  * @brief The qlt descriptor: the dense linear order of the rationals, whose
  * constants are finite unions of intervals and whose variables denote points.
  *
- * Core reaches its quantifier elimination, ground decision, inequality solver,
- * propositional LTL synthesis and semantic revision through the optional
- * members below.
+ * Core reaches its quantifier elimination, ground decision and inequality
+ * solver through the optional members below.
  * @tparam PackBAs The BAs of the configured pack.
  */
 template <typename... PackBAs>
@@ -335,7 +334,7 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 	 * @brief The points that stand for every point of Q in @p fm, simplest
 	 * first (qlt_dense_order_candidates).
 	 * @return nullopt when a constant of @p fm has a named or inexact
-	 * endpoint, or a point does not fit the representation.
+	 * endpoint.
 	 */
 	static std::optional<std::vector<tref>> dense_order_candidates(
 		size_t ba_type, tref fm)
@@ -369,13 +368,17 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 	 * @brief Eliminate an existential qlt variable bounded on both sides
 	 * by other terms (Fourier-Motzkin for a dense order), or whose body has
 	 * one other free variable y, as the set of points y may take
-	 * (qlt_cells_residual). A meet of two variables compared with 0 is
-	 * read as the (dis)equality of the points first (qlt_point_meets).
+	 * (qlt_cells_residual); any other Boolean combination of comparisons
+	 * of the variable with points by test points (qlt_test_point_residual),
+	 * so that no such binder is left standing. A meet of two variables
+	 * compared with 0 is read as the (dis)equality of the points first
+	 * (qlt_point_meets).
 	 */
 	static tref omcat_qe_residual(tref var, tref body) {
 		body = qlt_point_meets<node_t>(body);
 		if (tref r = qlt_dlo_fm_residual<node_t>(var, body)) return r;
-		return qlt_cells_residual<node_t>(var, body);
+		if (tref r = qlt_cells_residual<node_t>(var, body)) return r;
+		return qlt_test_point_residual<node_t>(var, body);
 	}
 
 	/** @brief A rational witness for @p var satisfying @p conj, spelled for
@@ -389,23 +392,6 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 	 * @p cst is not a finite point. */
 	static result<std::optional<std::string>> codegen_constant_expr(tref cst) {
 		return qlt_codegen_constant_expr<node_t>(cst);
-	}
-
-	/**
-	 * @brief Synthesise an LTL formula over qlt atoms propositionally.
-	 *
-	 * Algorithms A, B and D encode the (Q,<) order types exactly, so no ABA
-	 * oracle is needed when they apply. Declining and proving unrealizable
-	 * are separate answers -- see @ref propositional_synthesis.
-	 */
-	static result<propositional_synthesis<node_t>> try_propositional_synthesis(
-		tref fm, const std::vector<std::pair<tref, std::string>>& atoms)
-	{ return qlt_try_propositional_synthesis<node_t>(fm, atoms); }
-
-	/** @brief Revise @p clause by @p update through the winning region of
-	 * their product game. */
-	static result<tref> semantic_pwr_optimal(tref clause, tref update) {
-		return qlt_semantic_pwr_optimal<node_t>(clause, update);
 	}
 
 	/**
@@ -439,7 +425,5 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 #include "boolean_algebras/qlt/qlt_qe.tmpl.h"
 #include "boolean_algebras/qlt/qlt_solver.tmpl.h"
 #include "boolean_algebras/qlt/qlt_codegen.tmpl.h"
-#include "boolean_algebras/qlt/qlt_ltl_synthesis.tmpl.h"
-#include "boolean_algebras/qlt/qlt_semantic_pwr.tmpl.h"
 
 #endif // __IDNI__TAU__BOOLEAN_ALGEBRAS__QLT__QLT_DESCRIPTOR_TMPL_H__

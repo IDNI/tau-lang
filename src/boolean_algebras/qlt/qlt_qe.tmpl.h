@@ -16,6 +16,7 @@
 
 #include "boolean_algebras/exact_rational.h"
 #include "boolean_algebras/qlt/qlt.h"
+#include "global_limits.h"
 #include "tau_tree.h"
 
 namespace idni::tau_lang {
@@ -332,22 +333,6 @@ static std::optional<qlt> qlt_dlo_qe_interval(tref var, tref body,
 // quantifier exactly: `ex` is the disjunction over the cells, `all` the
 // conjunction.
 
-// True when n parameters exceed the qlt-cells-max-params option.
-inline bool qlt_cells_too_many(size_t n) {
-	const size_t cap = qlt_cells_max_params;
-	return cap && n > cap;
-}
-
-// Why a decision over @p n parameters (@p what: "named points", "free
-// variables") was left open, with the option and the value to try.
-inline std::string qlt_cells_cap_message(size_t n, const char* what) {
-	return "a qlt decision ranges over at most "
-		+ std::to_string(qlt_cells_max_params) + " " + what
-		+ " (qlt-cells-max-params) and this one has "
-		+ std::to_string(n) + "; try --qlt-cells-max-params "
-		+ std::to_string(n);
-}
-
 namespace qlt_cells_detail {
 
 // The greatest integer not above the finite rational r.
@@ -361,9 +346,11 @@ inline qlt_rational ceil_of(const qlt_rational& r) {
 	return f == r ? f : qlt_rational(f.p + 1, 1);
 }
 
-// A point strictly between lo and hi (lo < hi), either of which may be
-// missing: 0 when it lies there, else the integer nearest to 0, else the
-// midpoint.
+// The simplest point strictly between lo and hi (lo < hi), either of which
+// may be missing, in the order of `simpler`: 0 when it lies there, else the
+// integer nearest to 0 when one lies there, else the point of least
+// denominator (qlt_rational::simplest_between, a loop over the terms of a
+// continued fraction in exact integers, with no bound on their number).
 inline qlt_rational between(const std::optional<qlt_rational>& lo,
 	const std::optional<qlt_rational>& hi)
 {
@@ -379,73 +366,6 @@ inline qlt_rational between(const std::optional<qlt_rational>& lo,
 	if (inside(c)) return c;
 	// c is outside only when the other side is given too
 	return *lo->simplest_between(*hi);
-}
-
-// The simplest rational strictly between lo and hi, either of which may be
-// missing, in the order of `simpler` (the least denominator, then the least
-// magnitude): 0 when it lies there; else, on the positive side, the least
-// integer above lo when it lies below hi, else n + 1/y for n = floor(lo)
-// and y the simplest rational between 1/(hi - n) and 1/(lo - n) (the
-// Stern-Brocot descent); the negative side is the mirror. Over a
-// representation of 64-bit numerators and denominators the descent computes
-// in exact_rational::int128 (the 128-bit type that gcc's -Wpedantic and
-// clang-cl accept), and nullopt is the result that does not fit one; over a
-// representation of exact integers (big_int) it computes in those. A
-// template, so that only the branch of the representation at hand is
-// compiled.
-template <typename rep = decltype(qlt_rational::p)>
-inline std::optional<qlt_rational> simplest_between(
-	const std::optional<qlt_rational>& lo,
-	const std::optional<qlt_rational>& hi)
-{
-	using num = std::conditional_t<std::is_integral_v<rep>,
-		exact_rational::int128, rep>;
-	struct frac { num p, q; }; // q > 0
-	// the simplest rational of (lo, hi) for 0 <= lo < hi, hi missing for
-	// +inf
-	std::function<std::optional<frac>(frac, std::optional<frac>, int)>
-		positive = [&](frac l, std::optional<frac> h, int depth)
-			-> std::optional<frac>
-	{
-		if (depth > 256) return std::nullopt;
-		const num n = l.p / l.q; // floor, l >= 0
-		if (!h || (n + 1) * h->q < h->p) return frac{ n + 1, num(1) };
-		// l and h lie in [n, n + 1]: the answer is n + 1/y
-		const frac h_n{ h->p - n * h->q, h->q }; // h - n, in (0, 1]
-		const frac l_n{ l.p - n * l.q, l.q };    // l - n, in [0, 1)
-		std::optional<frac> y_hi;
-		if (l_n.p != num(0)) y_hi = frac{ l_n.q, l_n.p };
-		auto y = positive(frac{ h_n.q, h_n.p }, y_hi, depth + 1);
-		if (!y) return std::nullopt;
-		return frac{ n * y->p + y->q, y->p };
-	};
-	auto as_frac = [](const qlt_rational& r) {
-		return frac{ num(r.p), num(r.q) };
-	};
-	const qlt_rational zero(0, 1);
-	if ((!lo || *lo < zero) && (!hi || zero < *hi)) return zero;
-	std::optional<frac> s;
-	bool negative = false;
-	if (lo && !(*lo < zero)) {
-		s = positive(as_frac(*lo), hi ? std::optional<frac>(as_frac(*hi))
-			: std::nullopt, 0);
-	} else {
-		// hi <= 0: the mirror of (-hi, -lo)
-		negative = true;
-		const frac mh{ -num(hi->p), num(hi->q) };
-		s = positive(mh, lo ? std::optional<frac>(frac{
-			-num(lo->p), num(lo->q) }) : std::nullopt, 0);
-	}
-	if (!s) return std::nullopt;
-	const num p = negative ? -s->p : s->p;
-	if constexpr (std::is_integral_v<rep>) {
-		auto fits = [](num v) {
-			return v >= std::numeric_limits<rep>::min()
-				&& v <= std::numeric_limits<rep>::max();
-		};
-		if (!fits(p) || !fits(s->q)) return std::nullopt;
-		return qlt_rational((rep) p, (rep) s->q);
-	} else return qlt_rational(p, s->q);
 }
 
 // One cell: an endpoint, an open gap or a ray, with a representative point.
@@ -500,7 +420,7 @@ inline qlt point_set(const qlt_rational& v) {
  * constants and the typed 0 and 1 (every point of one side below every point
  * of the other, see qlt_order_holds). A named endpoint is read
  * through its value in @ref named. Anything else, a variable or a name
- * without a value, or a spent budget is nullopt.
+ * without a value is nullopt.
  */
 template<NodeType node>
 class qlt_point_eval {
@@ -563,20 +483,14 @@ public:
 	}
 
 	/// @brief Evaluate over the finite endpoints @p ends (sorted, without
-	/// repeats), with a budget of `qlt_cells_budget` cell visits (0 =
-	/// unbounded).
+	/// repeats). The cells are finite, so a walk ends by itself; the
+	/// limits of the command stop it earlier (see @ref spend).
 	explicit qlt_point_eval(std::vector<qlt_rational> ends)
 		: ends(std::move(ends)) {}
 
-	/// False once exhausted, which makes every answer nullopt; otherwise
-	/// spends one unit.
-	bool spend() {
-		if (exhausted()) return false;
-		--budget;
-		return true;
-	}
-	/// True once the budget is spent: a verdict reached since is not one.
-	bool exhausted() const { return !budget; }
+	/// Accounts for one cell visit: the only bound on the walk is the
+	/// time or memory limit of the command, which this polls.
+	void spend() { poll_limits(); }
 
 	/// The cells cut by the endpoints and by the values in @ref env.
 	std::vector<qlt_cells_detail::cell> cells() {
@@ -589,8 +503,7 @@ public:
 	}
 
 	/// The truth of @p fm under @ref env and @ref named; nullopt when a
-	/// part of it is not read (see the class comment) or the evaluator is
-	/// exhausted.
+	/// part of it is not read (see the class comment).
 	std::optional<bool> holds(tref fm) {
 		const auto& t = tau::get(fm);
 		if (t.equals_T()) return true;
@@ -662,9 +575,8 @@ public:
 		if (!is_point_var(var)) return std::nullopt;
 		bool unknown = false;
 		const auto cs = cells();
-		if (exhausted()) return std::nullopt;
 		for (const auto& c : cs) {
-			if (!spend()) return std::nullopt;
+			spend();
 			env.emplace_back(var, c.point);
 			auto v = holds(body);
 			env.pop_back();
@@ -682,8 +594,7 @@ public:
 	 * @param names The names to place.
 	 * @param i Index of the first name not yet placed (0 from a caller).
 	 * @param f Callback returning whether to continue.
-	 * @return False when @p f stopped the walk or the evaluator is
-	 * exhausted.
+	 * @return False when @p f stopped the walk.
 	 */
 	template <typename F>
 	bool each_naming(const std::vector<std::string>& names, size_t i,
@@ -699,8 +610,7 @@ public:
 	 * @param vars The qlt variables to place.
 	 * @param i Index of the first variable not yet placed (0 from a caller).
 	 * @param f Callback returning whether to continue.
-	 * @return False when @p f stopped the walk or the evaluator is
-	 * exhausted.
+	 * @return False when @p f stopped the walk.
 	 */
 	template <typename F>
 	bool each_position(const trefs& vars, size_t i, F&& f) {
@@ -716,9 +626,8 @@ private:
 	{
 		if (i == keys.size()) return f();
 		const auto cs = cells();
-		if (exhausted()) return false;
 		for (const auto& c : cs) {
-			if (!spend()) return false;
+			spend();
 			into.emplace_back(keys[i], c.point);
 			const bool go = each_cell(keys, i + 1, into, f);
 			into.pop_back();
@@ -748,8 +657,6 @@ private:
 	}
 
 	std::vector<qlt_rational> ends;
-	size_t budget = qlt_cells_budget ? qlt_cells_budget
-		: std::numeric_limits<size_t>::max();
 
 	// The innermost value bound to var in env, nullopt when unbound.
 	std::optional<qlt_rational> value_of(tref var) const {
@@ -849,17 +756,6 @@ private:
 	}
 };
 
-// The hint of qlt for a formula a decision left open (pack_undecided_hint
-// finds it by argument-dependent lookup): more named points than a decision
-// by cells ranges over, with the option and the value to try; empty
-// otherwise.
-template <NodeType node>
-std::string tau_undecided_hint(const qlt*, const node*, tref fm) {
-	const size_t names = qlt_point_eval<node>::names_of(fm).size();
-	return qlt_cells_too_many(names)
-		? qlt_cells_cap_message(names, "named points") : std::string();
-}
-
 // The free variables of body other than var, nullopt when one is not a qlt
 // variable.
 template<NodeType node>
@@ -923,16 +819,14 @@ static tref qlt_point_meets(tref body) {
 
 // `ex var body` (`all var body` when universal) decided by cells, when it has
 // the same truth for every value of the other free variables of body and for
-// every position of its named endpoints, at most qlt-cells-max-params of each;
-// nullopt otherwise.
+// every position of its named endpoints; nullopt otherwise.
 template<NodeType node>
 static std::optional<bool> qlt_cells_qe(tref var, tref body, bool universal) {
 	auto ends = qlt_point_eval<node>::ends_of(body, true);
 	if (!ends) return std::nullopt;
 	auto params = qlt_point_params<node>(var, body);
 	const auto names = qlt_point_eval<node>::names_of(body);
-	if (!params || qlt_cells_too_many(params->size())
-		|| qlt_cells_too_many(names.size())) return std::nullopt;
+	if (!params) return std::nullopt;
 	qlt_point_eval<node> ev(std::move(*ends));
 	std::optional<bool> verdict;
 	bool decided = true;
@@ -945,7 +839,7 @@ static std::optional<bool> qlt_cells_qe(tref var, tref body, bool universal) {
 			return true;
 		});
 	});
-	if (!decided || ev.exhausted()) return std::nullopt;
+	if (!decided) return std::nullopt;
 	return verdict;
 }
 
@@ -982,7 +876,6 @@ static tref qlt_cells_residual(tref var, tref body) {
 	auto ends = qlt_point_eval<node>::ends_of(body, true);
 	if (!ends) return nullptr;
 	const auto names = qlt_point_eval<node>::names_of(body);
-	if (qlt_cells_too_many(names.size())) return nullptr;
 	auto params = qlt_point_params<node>(var, body);
 	if (!params || params->size() != 1) return nullptr;
 	const tref y = params->front();
@@ -1017,7 +910,7 @@ static tref qlt_cells_residual(tref var, tref body) {
 		sat = std::move(pieces);
 		return true;
 	});
-	if (!decided || ev.exhausted() || !sat) return nullptr;
+	if (!decided || !sat) return nullptr;
 	const size_t type = tau::get(y).get_ba_type();
 	auto point = [&](const qlt_rational& v) {
 		return tau::get(tau::bf, { tau::get_ba_constant(
@@ -1063,8 +956,7 @@ static std::optional<bool> qlt_named_ground_truth(size_t op, tref lhs,
 	for (auto& n : eval::names_of(rhs)) names.push_back(std::move(n));
 	std::sort(names.begin(), names.end());
 	names.erase(std::unique(names.begin(), names.end()), names.end());
-	if (names.empty() || qlt_cells_too_many(names.size()))
-		return std::nullopt;
+	if (names.empty()) return std::nullopt;
 	auto l = eval::ends_of(lhs, true), r = eval::ends_of(rhs, true);
 	if (!l || !r) return std::nullopt;
 	l->insert(l->end(), r->begin(), r->end());
@@ -1079,18 +971,17 @@ static std::optional<bool> qlt_named_ground_truth(size_t op, tref lhs,
 		verdict = v;
 		return true;
 	});
-	if (!decided || ev.exhausted()) return std::nullopt;
+	if (!decided) return std::nullopt;
 	return verdict;
 }
 
 // The truth of a formula without variables, when it is the same for every
 // position of its named endpoints among the finite endpoints; nullopt
-// otherwise, or past the cell bounds.
+// otherwise.
 template<NodeType node>
 static std::optional<bool> qlt_ground_truth(tref fm) {
 	using eval = qlt_point_eval<node>;
 	const auto names = eval::names_of(fm);
-	if (qlt_cells_too_many(names.size())) return std::nullopt;
 	auto ends = eval::ends_of(fm, true);
 	if (!ends) return std::nullopt;
 	eval ev(std::move(*ends));
@@ -1102,7 +993,7 @@ static std::optional<bool> qlt_ground_truth(tref fm) {
 		verdict = v;
 		return true;
 	});
-	if (!decided || ev.exhausted()) return std::nullopt;
+	if (!decided) return std::nullopt;
 	return verdict;
 }
 
@@ -1171,6 +1062,24 @@ static std::optional<bool> qlt_omcat_qe(tref var, tref body) {
 	return std::nullopt;
 }
 
+// True when term denotes a point: a variable, a constant (a rational or a
+// named point), or the typed 0 or 1 (the rationals 0 and 1).
+template<NodeType node>
+static bool qlt_is_point_term(tref term) {
+	using tau = tree<node>;
+	const auto& t = tau::get(term);
+	if (!t.is(tau::bf) || !t.has_child()) return false;
+	if (t[0].is(tau::variable)) return true;
+	if (qlt_rational_of<node>(t[0]).has_value()) return true;
+	if (!t[0].is_ba_constant()) return false;
+	auto v = t[0].get_ba_constant();
+	if (!std::holds_alternative<qlt>(v)) return false;
+	const auto& ps = std::get<qlt>(v).pieces;
+	return ps.size() == 1 && ps[0].lo == ps[0].hi
+		&& ps[0].lo.bound == qlt_bound::CLOSED
+		&& ps[0].lo.val.is_sym();
+}
+
 // Fourier-Motzkin elimination for the dense order without
 // endpoints that qlt_dlo_qe_interval reasons in. For body a conjunction of
 // atoms `L op var` / `var op U` (op among <, <=, >, >= and their negations)
@@ -1189,7 +1098,7 @@ static std::optional<bool> qlt_omcat_qe(tref var, tref body) {
 //       ==  L < U || (L = U && /\ L != c_k)
 // (L a variable or a constant; the typed 0 and 1 are the rationals 0 and 1).
 // Anything else -- a disequality beside several bounds, a compound term --
-// returns nullptr and leaves the binder in place.
+// returns nullptr, and qlt_test_point_residual eliminates what is left.
 template<NodeType node>
 static tref qlt_dlo_fm_residual(tref var, tref body) {
 	using tau = tree<node>;
@@ -1200,21 +1109,7 @@ static tref qlt_dlo_fm_residual(tref var, tref body) {
 		return st.is(tau::bf) && st.has_child()
 			&& tau::get(st.first()) == tau::get(var);
 	};
-	// A term denoting a point: a variable, a constant (a rational or a
-	// named point), or the typed 0 or 1 (the rationals 0 and 1).
-	auto is_point = [](tref term) {
-		const auto& t = tau::get(term);
-		if (!t.is(tau::bf) || !t.has_child()) return false;
-		if (t[0].is(tau::variable)) return true;
-		if (qlt_rational_of<node>(t[0]).has_value()) return true;
-		if (!t[0].is_ba_constant()) return false;
-		auto v = t[0].get_ba_constant();
-		if (!std::holds_alternative<qlt>(v)) return false;
-		const auto& ps = std::get<qlt>(v).pieces;
-		return ps.size() == 1 && ps[0].lo == ps[0].hi
-			&& ps[0].lo.bound == qlt_bound::CLOSED
-			&& ps[0].lo.val.is_sym();
-	};
+	auto is_point = [](tref term) { return qlt_is_point_term<node>(term); };
 	// A bound on var read off one atom, normalised to `var op other` with
 	// op among <, <=, >, >= and =; nullopt for any other atom. A
 	// bound must be a point: against a constant holding several points the
@@ -1393,6 +1288,156 @@ static tref qlt_dlo_fm_residual(tref var, tref body) {
 			out.push_back(ls || us ? tau::build_bf_lt(l, u)
 				: tau::build_bf_lteq(l, u));
 	return tau::build_wff_and(out);
+}
+
+// Test-point (Ferrante-Rackoff) elimination for the dense order without
+// endpoints: the complete procedure behind the fast paths above, so that an
+// existential over points never stays standing for want of a rule. For body
+// a Boolean combination of formulas without var and of atoms `var op r`
+// (op among <, <=, >, >=, =, != and their negations, r a point other than
+// var, see qlt_is_point_term), with T the set of those r,
+//   ex var phi  ==  phi[-inf]  \/  \/_{t in T} (phi[t] \/ phi[t+])
+// A witness lies below every term, at a term t, or in the open gap just
+// above some term t and below the next one; every atom has one truth on
+// each of these, and density with the absence of endpoints makes each
+// non-empty. At -inf `var < r` holds and `var > r` and `var = r` do not;
+// at t+ `var < r` reads `t < r`, `var > r` reads `r <= t` and `var = r` is
+// F; at t an atom reads `t op r`. Conjuncts without var are kept once
+// outside the disjunction. nullptr when var occurs anywhere else: under a
+// binder or a temporal operator (whose terms read other scopes or steps), in
+// a compound term, or beside a term that is no point (against a set the
+// order reads every one of its points, so its truth changes at two ends).
+template<NodeType node>
+static tref qlt_test_point_residual(tref var, tref body) {
+	using tau = tree<node>;
+	tref inner = qlt_binder_body<node>(var, body);
+	auto is_bare_var = [&](tref side) {
+		const auto& st = tau::get(side);
+		return st.is(tau::bf) && st.has_child()
+			&& tau::get(st.first()) == tau::get(var);
+	};
+	auto same = [](tref a, tref b) { return tau::get(a) == tau::get(b); };
+	// The atom n as (op, r) for `var op r`, op positive; nullopt when n is
+	// no comparison or var is not one bare side of it.
+	auto read_atom = [&](tref n) -> std::optional<std::pair<size_t, tref>> {
+		const auto& t = tau::get(n);
+		if (!t.is(tau::wff) || !t.has_child()) return std::nullopt;
+		size_t op = qlt_positive_op<node>(t[0].value.get_nt());
+		if (!qlt_is_comparison_op<node>(op)) return std::nullopt;
+		tref lhs = t[0].first(), rhs = t[0].second();
+		const bool in_l = contains<node>(lhs, var);
+		const bool in_r = contains<node>(rhs, var);
+		if (in_l == in_r || !is_bare_var(in_l ? lhs : rhs))
+			return std::nullopt;
+		tref other = in_l ? rhs : lhs;
+		if (!qlt_is_point_term<node>(other)) return std::nullopt;
+		if (in_r) op = qlt_swapped_op<node>(op);
+		return std::pair{ op, other };
+	};
+	auto is_connective = [](size_t op) {
+		return op == tau::wff_and || op == tau::wff_or
+			|| op == tau::wff_neg || op == tau::wff_imply
+			|| op == tau::wff_rimply || op == tau::wff_equiv
+			|| op == tau::wff_xor || op == tau::wff_conditional;
+	};
+	trefs terms;
+	std::function<bool(tref)> scan = [&](tref n) {
+		if (!contains<node>(n, var)) return true;
+		const auto& t = tau::get(n);
+		if (!t.is(tau::wff) || !t.has_child()) return false;
+		if (is_connective(t[0].value.get_nt())) {
+			for (tref c : t[0].get_children())
+				if (!scan(c)) return false;
+			return true;
+		}
+		auto a = read_atom(n);
+		if (!a) return false;
+		if (std::ranges::none_of(terms,
+			[&](tref u) { return same(u, a->second); }))
+			terms.push_back(a->second);
+		return true;
+	};
+	trefs conjs, keep, mine;
+	std::function<void(tref)> flatten = [&](tref n) {
+		const auto& t = tau::get(n);
+		if (t.is(tau::wff) && t.has_child()
+			&& t[0].value.nt == tau::wff_and)
+			flatten(t[0].first()), flatten(t[0].second());
+		else conjs.push_back(n);
+	};
+	flatten(inner);
+	for (tref c : conjs)
+		(contains<node>(c, var) ? mine : keep).push_back(c);
+	for (tref c : mine) if (!scan(c)) return nullptr;
+	// The test point: -inf, a term t, or t+ just above it.
+	enum class at { minus_inf, term, above };
+	auto neg = [](tref a) {
+		if (a == tau::_T()) return tau::_F();
+		if (a == tau::_F()) return tau::_T();
+		return tau::build_wff_neg(a);
+	};
+	auto atom_at = [&](size_t op, tref r, at where, tref t) -> tref {
+		const bool below = op == tau::bf_lt || op == tau::bf_lteq;
+		if (where == at::minus_inf) {
+			if (below || op == tau::bf_neq) return tau::_T();
+			return tau::_F();
+		}
+		if (where == at::above) {
+			if (op == tau::bf_eq) return tau::_F();
+			if (op == tau::bf_neq) return tau::_T();
+			if (below) return same(t, r) ? tau::_F()
+				: tau::build_bf_lt(t, r);
+			return same(t, r) ? tau::_T() : tau::build_bf_lteq(r, t);
+		}
+		if (same(t, r)) return (op == tau::bf_lteq || op == tau::bf_gteq
+			|| op == tau::bf_eq) ? tau::_T() : tau::_F();
+		if (op == tau::bf_lt) return tau::build_bf_lt(t, r);
+		if (op == tau::bf_lteq) return tau::build_bf_lteq(t, r);
+		if (op == tau::bf_gt) return tau::build_bf_lt(r, t);
+		if (op == tau::bf_gteq) return tau::build_bf_lteq(r, t);
+		if (op == tau::bf_eq) return tau::build_bf_eq(t, r);
+		return tau::build_bf_neq(t, r);
+	};
+	// n with var at the test point, read through the connectives scan
+	// accepted.
+	std::function<tref(tref, at, tref)> subst = [&](tref n, at where,
+		tref t) -> tref
+	{
+		if (!contains<node>(n, var)) return n;
+		const auto& c = tau::get(n)[0];
+		const auto op = c.value.get_nt();
+		if (!is_connective(op)) {
+			auto a = read_atom(n);
+			return atom_at(a->first, a->second, where, t);
+		}
+		if (op == tau::wff_neg) return neg(subst(c.first(), where, t));
+		tref a = subst(c.first(), where, t);
+		tref b = subst(c.second(), where, t);
+		if (op == tau::wff_and) return tau::build_wff_and(a, b);
+		if (op == tau::wff_or) return tau::build_wff_or(a, b);
+		if (op == tau::wff_imply) return tau::build_wff_or(neg(a), b);
+		if (op == tau::wff_rimply) return tau::build_wff_or(a, neg(b));
+		if (op == tau::wff_conditional) {
+			tref e = subst(c.third(), where, t);
+			return tau::build_wff_or(tau::build_wff_and(a, b),
+				tau::build_wff_and(neg(a), e));
+		}
+		tref same_truth = tau::build_wff_or(tau::build_wff_and(a, b),
+			tau::build_wff_and(neg(a), neg(b)));
+		return op == tau::wff_equiv ? same_truth : neg(same_truth);
+	};
+	auto phi_at = [&](at where, tref t) {
+		trefs out;
+		for (tref c : mine) out.push_back(subst(c, where, t));
+		return tau::build_wff_and(out);
+	};
+	trefs cases{ phi_at(at::minus_inf, nullptr) };
+	for (tref t : terms) {
+		cases.push_back(phi_at(at::term, t));
+		cases.push_back(phi_at(at::above, t));
+	}
+	keep.push_back(tau::build_wff_or(cases));
+	return tau::build_wff_and(keep);
 }
 
 } // namespace idni::tau_lang

@@ -52,6 +52,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <limits>
 #include <mutex>
 #include <new>
 #include <optional>
@@ -85,6 +86,7 @@
 #include <mach/mach.h>
 #include <sys/resource.h>
 #include <sys/types.h>
+#include <sys/sysctl.h>
 #elif defined(__linux__)
 #include <cerrno>
 #include <cstdio>
@@ -125,10 +127,13 @@ inline constexpr size_t memory_limit_max = size_t{1} << 30;
 /// Which limit stopped a command.
 enum class limit_kind : uint8_t { none, time, memory };
 
-/// The answer of a command a limit stopped.
+/// The answer of a command a limit stopped. A failed allocation stops a
+/// command as its memory limit does, also with no limit set: then no limit
+/// was reached, and the answer says that the machine ran out of memory.
 inline std::string_view limit_message(limit_kind k) {
-	return k == limit_kind::memory ? "memory limit reached"
-		: "time limit reached";
+	if (k != limit_kind::memory) return "time limit reached";
+	return memory_limit_param ? "memory limit reached"
+		: "the machine ran out of memory";
 }
 
 /// Thrown where the work finds a limit reached; the boundary of the
@@ -192,6 +197,20 @@ struct limits_reading {
 };
 
 /**
+ * @brief The sum of @p lengths, the denominator of reading_share (0 when
+ * @p lengths tells none: a count other than @p count). A line of many
+ * commands computes it once, not once per command.
+ */
+inline long double reading_total(const std::vector<size_t>& lengths,
+	size_t count)
+{
+	long double total = 0;
+	if (lengths.size() == count)
+		for (size_t n : lengths) total += static_cast<long double>(n);
+	return total;
+}
+
+/**
  * @brief The share of @p read, the time the parser took to read a line of
  * @p count commands whose texts are @p lengths characters long, that
  * counts in the time of command @p i of the line (0 for the first).
@@ -204,18 +223,25 @@ struct limits_reading {
  */
 inline limits_state::clock::duration reading_share(
 	limits_state::clock::duration read,
-	const std::vector<size_t>& lengths, size_t i, size_t count)
+	const std::vector<size_t>& lengths, size_t i, size_t count,
+	const long double total)
 {
 	using duration = limits_state::clock::duration;
 	if (read <= duration::zero() || i >= count) return duration::zero();
-	long double total = 0;
-	if (lengths.size() == count)
-		for (size_t n : lengths) total += static_cast<long double>(n);
 	const long double part = total > 0
 		? static_cast<long double>(lengths[i]) / total
 		: 1.0L / static_cast<long double>(count);
 	return duration(static_cast<duration::rep>(std::llround(
 		static_cast<long double>(read.count()) * part)));
+}
+
+/// The share of command @p i when the total is not at hand (once per line).
+inline limits_state::clock::duration reading_share(
+	limits_state::clock::duration read,
+	const std::vector<size_t>& lengths, size_t i, size_t count)
+{
+	return reading_share(read, lengths, i, count,
+		reading_total(lengths, count));
 }
 
 // ── measuring memory ────────────────────────────────────────────────────
@@ -251,6 +277,23 @@ inline uint64_t accounted_memory_bytes() {
 	std::lock_guard lock(memory_accountants_mutex());
 	for (auto f : memory_accountants()) n += f();
 	return n;
+}
+
+/// Counts the bytes @p f tells in the accounted memory, as
+/// @ref add_memory_accountant does, where a command may be running already.
+/// The bytes @p f tells on its first registration were held before the
+/// command could add them: they go to the baseline of the command, so the
+/// command's limit is the same whether or not it was the first to register
+/// @p f.
+inline void add_memory_accountant_in_command(uint64_t (*f)()) {
+	{
+		std::lock_guard lock(memory_accountants_mutex());
+		auto& fs = memory_accountants();
+		if (std::find(fs.begin(), fs.end(), f) != fs.end()) return;
+		fs.push_back(f);
+	}
+	auto& s = limits();
+	if (s.depth && s.memory) s.accounted_start += f();
 }
 
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
@@ -503,6 +546,42 @@ inline uint64_t limits_memory_left() {
 	return added < s.memory ? s.memory - added : 0;
 }
 
+/// The bytes of physical memory of the machine; 0 when it cannot be told.
+inline uint64_t physical_memory_bytes() {
+#if defined(_WIN32) && !defined(__CYGWIN__)
+	MEMORYSTATUSEX status;
+	status.dwLength = sizeof(status);
+	if (GlobalMemoryStatusEx(&status)) return status.ullTotalPhys;
+#elif defined(__APPLE__)
+	uint64_t bytes = 0;
+	size_t size = sizeof(bytes);
+	if (sysctlbyname("hw.memsize", &bytes, &size, nullptr, 0) == 0)
+		return bytes;
+#elif defined(__unix__) && !defined(__EMSCRIPTEN__) && defined(_SC_PHYS_PAGES)
+	const long pages = ::sysconf(_SC_PHYS_PAGES);
+	const long page  = ::sysconf(_SC_PAGESIZE);
+	if (pages > 0 && page > 0) return (uint64_t)pages * (uint64_t)page;
+#endif
+	return 0;
+}
+
+/// Ends the command with its memory limit (@ref reach_limit) when it cannot
+/// hold @p bytes more: the limit leaves less, or neither the address space
+/// of the process nor the machine's memory can hold them. For work whose
+/// size is known before it starts, which would otherwise fill the memory
+/// before a limit or a failed allocation ended it. It throws outside a
+/// command too, as the failed allocation would: the reading of a line
+/// catches both (within_reading_deadline).
+inline void require_memory(uint64_t bytes) {
+	const auto& s = limits();
+	if (std::uncaught_exceptions()) return;
+	if ((s.memory && bytes > limits_memory_left())
+		|| bytes > std::numeric_limits<size_t>::max())
+		reach_limit(limit_kind::memory);
+	if (const uint64_t ram = physical_memory_bytes(); ram && bytes > ram)
+		reach_limit(limit_kind::memory);
+}
+
 /// Whether a limit bounds the command.
 inline bool limits_bound() {
 	return limits_deadline().has_value() || limits_memory() != 0;
@@ -597,6 +676,22 @@ struct limits_scope {
 		s = opened;
 		limits_countdown = limits_poll_period;
 	}
+	/// While a REPL line is being typed, its reading deadline continues
+	/// to run. No command has started yet, so leave the memory budget
+	/// and the share of reading time for the command itself.
+	explicit limits_scope(limits_state::clock::time_point deadline) {
+		auto& s = limits();
+		if (s.depth) {
+			++s.depth;
+			saved_deadline = s.deadline;
+			s.deadline = std::min(s.deadline, deadline);
+			return;
+		}
+		s = limits_state{};
+		s.depth = 1;
+		s.deadline = deadline;
+		limits_countdown = limits_poll_period;
+	}
 	~limits_scope() { close(); }
 	/// Ends the scope before its destructor: a boundary that answered the
 	/// limit its command reached closes it, so that what it does next
@@ -605,6 +700,7 @@ struct limits_scope {
 		if (closed) return;
 		closed = true;
 		auto& s = limits();
+		if (saved_deadline) s.deadline = *saved_deadline;
 		if (--s.depth == 0) s = limits_state{};
 	}
 	limits_scope(const limits_scope&) = delete;
@@ -613,6 +709,65 @@ struct limits_scope {
 	static limit_kind reached() { return limits().reached; }
 private:
 	bool closed = false;
+	std::optional<limits_state::clock::time_point> saved_deadline;
+};
+
+/**
+ * @brief Narrows the limits of the command, while it is open, to
+ * @p percent of what is left of each limit set, for work that another
+ * route can stand in for: the work stops at its share as at a limit
+ * (@ref limit_reached), and the other route has the rest.
+ *
+ * @ref end gives the command its own limits back. A stop at the share
+ * alone is then no limit reached, and the command goes on; a limit of the
+ * command itself, reached too, stays reached. Outside a command, or once a
+ * limit is reached, the share narrows nothing.
+ */
+struct limits_share {
+	explicit limits_share(unsigned percent) {
+		auto& s = limits();
+		if (!s.depth || s.reached != limit_kind::none) return;
+		using clock = limits_state::clock;
+		open = true;
+		deadline = s.deadline, memory = s.memory;
+		in_process = limit_reached_in_process().load();
+		const auto now = clock::now();
+		if (s.deadline != clock::time_point::max() && s.deadline > now)
+			s.deadline = now + (s.deadline - now) * percent / 100;
+		if (s.memory) try {
+			const uint64_t added = memory_added(s.process_start,
+				s.accounted_start);
+			if (added < s.memory) s.memory = added + std::max<uint64_t>(
+				1, (s.memory - added) / 100 * percent);
+		} catch (const std::bad_alloc&) { s.memory = memory; }
+	}
+	/// Ends the share: the command has its own limits again. Returns
+	/// whether the work stopped, at its share or at a limit of the
+	/// command; only the latter stays reached.
+	bool end() noexcept {
+		if (!open) return false;
+		open = false;
+		auto& s = limits();
+		s.deadline = deadline, s.memory = memory;
+		if (s.reached == limit_kind::none) return false;
+		s.reached = limit_kind::none;
+		if (limits_state::clock::now() >= s.deadline)
+			s.reached = limit_kind::time;
+		else if (s.memory) try {
+			if (memory_added(s.process_start, s.accounted_start)
+				> s.memory) s.reached = limit_kind::memory;
+		} catch (const std::bad_alloc&) { s.reached = limit_kind::memory; }
+		if (s.reached == limit_kind::none)
+			limit_reached_in_process() = in_process;
+		return true;
+	}
+	~limits_share() { end(); }
+	limits_share(const limits_share&) = delete;
+	limits_share& operator=(const limits_share&) = delete;
+private:
+	bool open = false, in_process = false;
+	limits_state::clock::time_point deadline{};
+	uint64_t memory = 0;
 };
 
 /// The result of a command that limit @p k stopped: the error that names
@@ -638,7 +793,14 @@ std::invoke_result_t<F> within_limits(F&& f) {
 	if (const auto k = limits_scope::reached(); k != limit_kind::none)
 		return limit_result<R>(k);
 	R r = [&]() -> R {
-		try { return f(); }
+		try {
+			R v = f();
+			// Work that returned between two polls (a solver running in
+			// this process does not poll) is checked here: an answer that
+			// came after a limit is no answer.
+			check_limits();
+			return v;
+		}
 		catch (const limit_reached& e) { return limit_result<R>(e.kind); }
 		catch (const std::bad_alloc&) {
 			note_memory_exhausted();

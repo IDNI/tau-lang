@@ -15,6 +15,7 @@
 
 #include <cctype>
 #include <functional>
+#include <set>
 
 #include "tau_tree.h"
 
@@ -26,7 +27,8 @@ namespace idni::tau_lang {
 /**
  * @brief True for a hidden stream of a program-set expression: the
  * prediction outputs `w_ps<n>_d_<input>` and the selector outputs
- * `w_ps<n>_b` that compile_program_set adds (program_set.h). They are
+ * `w_ps<n>_b` and the membership outputs `w_ps<n>_m` that
+ * compile_program_set adds (program_set.h). They are
  * solved by the system and never written. A lag on such a stream gives no
  * clause a warm-up (see body_max_lookback): an output was chosen before
  * the step it is read at.
@@ -114,8 +116,10 @@ struct serialized_constant_output_stream {
 	 */
 	virtual bool prepare_deferred() { return true; }
 	/** @brief Empty a file held by prepare_deferred(); the stream is then
-	 *  open as usual. */
-	virtual void commit_deferred() {}
+	 *  open as usual.
+	 *  @return false when the file could not be emptied and stays
+	 *  closed; true for every other stream. */
+	virtual bool commit_deferred() { return true; }
 	/** @brief Release a file held by prepare_deferred(), removing it if
 	 *  holding it created it; the stream stays deferred. */
 	virtual void abandon_deferred() {}
@@ -143,7 +147,8 @@ struct console_input_stream : public serialized_constant_input_stream {
 	virtual ~console_input_stream() = default;
 	/** @brief Rebuild by returning a new `console_input_stream`. */
 	virtual std::shared_ptr<serialized_constant_input_stream> rebuild() override;
-	/** @brief Read one line from stdin; "" at end of input, never nullopt. */
+	/** @brief Read one line from stdin; "" at end of input, nullopt (with a
+	 *  pending report) when the read itself failed. */
 	virtual std::optional<std::string> get() override;
 };
 
@@ -154,7 +159,7 @@ struct console_output_stream : public serialized_constant_output_stream {
 	virtual ~console_output_stream() = default;
 	/** @brief Rebuild by returning a new `console_output_stream`. */
 	virtual std::shared_ptr<serialized_constant_output_stream> rebuild() override;
-	/** @brief Write @p value and a newline to stdout; always true. */
+	/** @brief Write @p value and a newline to stdout; false when stdout failed. */
 	virtual bool put(const std::string& value) override;
 	virtual bool shows_highlighting() const override { return true; }
 };
@@ -163,9 +168,11 @@ struct console_output_stream : public serialized_constant_output_stream {
  * @brief Input stream that prompts the user before reading from stdin.
  */
 struct console_prompt_input_stream : public console_input_stream {
-	/** @brief Construct with variable @p name used as the prompt label;
-	 *  widens the label column shared by every prompt stream. */
-	console_prompt_input_stream(const std::string& name);
+	/** @brief Construct with variable @p name used as the prompt label,
+	 *  padded to @p label_width (the label column the streams built
+	 *  together share; 0 for no padding). */
+	console_prompt_input_stream(const std::string& name,
+		size_t label_width = 0);
 	virtual ~console_prompt_input_stream() = default;
 	/** @brief Rebuild by returning a new `console_prompt_input_stream`. */
 	virtual std::shared_ptr<serialized_constant_input_stream> rebuild() override;
@@ -175,7 +182,7 @@ struct console_prompt_input_stream : public console_input_stream {
 	virtual std::optional<std::string> get(size_t time_point) override;
 private:
 	std::string name;
-	inline static size_t max_length = 0;
+	size_t label_width;
 };
 
 /** @brief Non-blocking input stream for the REPL's interactive `run`: holds
@@ -214,9 +221,11 @@ private:
  * @brief Output stream that labels each write with the variable name.
  */
 struct console_prompt_output_stream : public console_output_stream {
-	/** @brief Construct with variable @p name used as the output label;
-	 *  widens the label column shared by every prompt stream. */
-	console_prompt_output_stream(const std::string& name);
+	/** @brief Construct with variable @p name used as the output label,
+	 *  padded to @p label_width (the label column the streams built
+	 *  together share; 0 for no padding). */
+	console_prompt_output_stream(const std::string& name,
+		size_t label_width = 0);
 	virtual ~console_prompt_output_stream() = default;
 	/** @brief Rebuild by returning a new `console_prompt_output_stream`. */
 	virtual std::shared_ptr<serialized_constant_output_stream> rebuild() override;
@@ -225,7 +234,7 @@ struct console_prompt_output_stream : public console_output_stream {
 	virtual bool put(const std::string& value, size_t time_point) override;
 private:
 	std::string name;
-	inline static size_t max_length = 0;
+	size_t label_width;
 };
 
 /**
@@ -246,7 +255,8 @@ struct file_input_stream : public serialized_constant_input_stream {
 	/** @brief Rebuild by reopening the file from the beginning; a failed
 	 *  reopen is not reported. */
 	virtual std::shared_ptr<serialized_constant_input_stream> rebuild() override;
-	/** @brief Read the next line from the file, without a trailing "\r";
+	/** @brief Read the next line from the file, without a trailing "\r" and,
+	 *  on the first row, without a leading UTF-8 byte order mark;
 	 *  "" at end of file or at a blank row that only blank rows follow, the
 	 *  quiet end of the run; `std::nullopt`, with a pending report, when the
 	 *  file never opened, a read fails or a blank row comes before a value. */
@@ -257,9 +267,17 @@ struct file_input_stream : public serialized_constant_input_stream {
 	 *  @p time_point, as the REPL does after prompting for a console value,
 	 *  reads the row it already read. */
 	virtual std::optional<std::string> get(size_t time_point) override;
+	/** @brief The path of the file this stream reads. */
+	const std::string& path() const { return filename; }
 protected:
 	const std::string filename;
 	std::ifstream file;
+	/// Whether the next row is the first one of the file, which can start
+	/// with a UTF-8 byte order mark.
+	bool first_row = true;
+	/// The value row found after a blank row, which `get()` reported as an
+	/// error: it is the next row to read, not lost.
+	std::optional<std::string> held_row;
 	/// The step the next row belongs to, once a read has set it.
 	std::optional<size_t> next_row;
 	/// The row last read by `get(time_point)`, and its step.
@@ -323,9 +341,11 @@ struct file_output_stream : public serialized_constant_output_stream {
 	virtual bool prepare_deferred() override;
 	/** @brief Empty the held file of a deferred stream through its path;
 	 *  the held handle appends, so it then writes from the start. */
-	virtual void commit_deferred() override;
+	virtual bool commit_deferred() override;
 	/** @brief Close the held file, removing the file holding it created. */
 	virtual void abandon_deferred() override;
+	/** @brief The path of the file this stream writes. */
+	const std::string& path() const { return filename; }
 protected:
 	/** @brief Hold and empty a deferred file at once (a first put() of a
 	 *  stream no update held); a failed open stays on the stream, as in
@@ -381,8 +401,9 @@ struct vector_input_stream : public serialized_constant_input_stream {
 protected:
 	std::shared_ptr<std::vector<std::string>> values;
 	std::shared_ptr<size_t> current;
-	/// The value last taken by `get(time_point)`, and its step; shared
-	/// with every rebuilt copy, as the cursor is.
+	/// The value last taken by `get(time_point)`, and its step; kept per
+	/// stream, so a rebuilt copy (a new run) does not replay it, though it
+	/// shares the cursor.
 	std::shared_ptr<std::optional<std::pair<size_t, std::string>>> delivered
 		= std::make_shared<std::optional<std::pair<size_t, std::string>>>();
 };
@@ -583,6 +604,8 @@ struct adt_shape_node {
 	/// A member's own position (no nested members).
 	bool is_leaf = false;
 	std::map<size_t, adt_shape_node> children; ///< Keyed by member name dict id.
+	/// The member name ids in declaration order.
+	std::vector<size_t> order;
 };
 
 /**
@@ -721,14 +744,22 @@ struct adt_tuple_writer {
 	adt_tuple_writer(std::unique_ptr<serialized_constant_output_stream> physical,
 		const adt_stream_layout<node>& layout);
 	/**
+	 * @brief Build a writer for one interpreter plan.
+	 * If a component has no stream in @p outputs, no row can complete.
+	 * Keep the physical stream for later plans and discard member values.
+	 */
+	adt_tuple_writer(std::unique_ptr<serialized_constant_output_stream> physical,
+		const adt_stream_layout<node>& layout,
+		const subtree_map<node, size_t>& outputs);
+	/**
 	 * @brief Buffer @p leaf at @p path for @p time_point.
 	 *
 	 * Once every layout component for @p time_point has been collected,
 	 * formats the nested tuple literal (members in layout order, nesting
 	 * rebuilt from their paths) and `put()`s it to the physical stream.
-	 * A second write to the same @p path for @p time_point drops the whole
-	 * pending record of that time point.
-	 * @return The report of a duplicate write or a failed physical `put()`,
+	 * A path outside the layout or a second write to the same @p path
+	 * drops the pending record of that time point.
+	 * @return The report of a foreign path, duplicate write or failed physical `put()`,
 	 * or nothing on success.
 	 */
 	result<void> collect(size_t time_point, const std::vector<size_t>& path,
@@ -746,12 +777,15 @@ struct adt_tuple_writer {
 		return physical;
 	}
 private:
+	bool connected = true;
+
 	/// @brief Format @p leaves as one nested tuple literal, members in
 	/// layout order, nesting rebuilt from their paths (wire format).
 	std::string format(const std::map<std::vector<size_t>, std::string>& leaves) const;
 
 	std::shared_ptr<serialized_constant_output_stream> physical;
 	adt_stream_layout<node> layout;
+	std::set<std::vector<size_t>> paths;
 	std::map<size_t, std::map<std::vector<size_t>, std::string>> pending; ///< time_point -> path -> leaf.
 };
 
@@ -781,9 +815,10 @@ struct adt_member_output_stream : public serialized_constant_output_stream {
 			return p->prepare_deferred();
 		return true;
 	}
-	virtual void commit_deferred() override {
+	virtual bool commit_deferred() override {
 		if (writer) if (auto p = writer->physical_stream())
-			p->commit_deferred();
+			return p->commit_deferred();
+		return true;
 	}
 	virtual void abandon_deferred() override {
 		if (writer) if (auto p = writer->physical_stream())

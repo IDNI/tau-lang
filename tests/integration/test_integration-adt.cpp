@@ -183,14 +183,14 @@ TEST_SUITE("adt integration") {
 		// stand-in for the demo's Segment (bv[8] tag + sbf member): two
 		// DIFFERENT algebras riding one physical stream, distributed to
 		// differently-typed member vars and collected back. Note the
-		// emitted bv leaves use bv's canonical DECIMAL print ("1", "254"),
-		// not the input's #b spelling (verified live against
-		// ./build-Debug/tau -X before pinning).
+		// emitted bv leaves use bv's DECIMAL print ("254"), not the input's
+		// #b spelling, and write the number one braced ("{ 1 }"), as a bare
+		// 1 reads back as all ones.
 		io_context<node_t> ctx;
 		tref parsed = tau::get(
 			"type Rec = {tag: bv[8], a: sbf}. "
 			"i:Rec := in console. o:Rec := out console. "
-			"o[t] = i[t].",
+			"always o[t] = i[t].",
 			{ .context = &ctx }).value_or(nullptr);
 		REQUIRE( parsed != nullptr );
 		tref spec = get_nso_rr<node_t>(ctx, parsed).value().main->get();
@@ -206,7 +206,7 @@ TEST_SUITE("adt integration") {
 		CHECK( maybe_i.has_value() );
 		auto o_values = o->get_values();
 		REQUIRE( o_values.size() == 2 );
-		CHECK( o_values[0] == "{ tag: \"1\", a: \"1\" }" );
+		CHECK( o_values[0] == "{ tag: \"{ 1 }\", a: \"1\" }" );
 		CHECK( o_values[1] == "{ tag: \"254\", a: \"0\" }" );
 	}
 
@@ -232,7 +232,7 @@ TEST_SUITE("adt integration") {
 		tref parsed = tau::get(
 			"type Point = {a: sbf, b: sbf}. "
 			"i:Point := in console. o:Point := out console. "
-			"o[t] = i[t].",
+			"always o[t] = i[t].",
 			{ .context = &ctx }).value_or(nullptr);
 		REQUIRE( parsed != nullptr );
 		tref spec = get_nso_rr<node_t>(ctx, parsed).value().main->get();
@@ -267,7 +267,7 @@ TEST_SUITE("adt integration") {
 		tref parsed = tau::get(
 			"type Point = {a: sbf, b: sbf}. "
 			"i:Point := in console. o:Point := out console. "
-			"o[t] = i[t].",
+			"always o[t] = i[t].",
 			{ .context = &ctx }).value_or(nullptr);
 		REQUIRE( parsed != nullptr );
 		tref spec = get_nso_rr<node_t>(ctx, parsed).value().main->get();
@@ -291,6 +291,29 @@ TEST_SUITE("adt integration") {
 		CHECK( names_wire_error );
 		CHECK( names_read_failure );
 		CHECK( take_pending_report().nodes().empty() );
+	}
+
+	TEST_CASE("interpreter: an empty member value is an error, not the end "
+		"of the input")
+	{
+		io_context<node_t> ctx;
+		tref parsed = tau::get(
+			"type Point = {a: sbf, b: sbf}. "
+			"i:Point := in console. o:Point := out console. "
+			"always o[t] = i[t].",
+			{ .context = &ctx }).value_or(nullptr);
+		REQUIRE( parsed != nullptr );
+		tref spec = get_nso_rr<node_t>(ctx, parsed).value().main->get();
+		strings i_values = { "{ a: \"\", b: \"1\" }" };
+		ctx.add_input("i", tau_type_id<node_t>(),
+			std::make_shared<vector_input_stream>(i_values));
+		auto o = std::make_shared<vector_output_stream>();
+		ctx.add_output("o", tau_type_id<node_t>(), o);
+		auto maybe_i = run<node_t>(spec, ctx, 1);
+		CHECK( !maybe_i.has_value() );
+		CHECK( report_has_code(maybe_i.report(), code::parse_error) );
+		CHECK( o->get_values().empty() );
+		take_pending_report();
 	}
 
 	TEST_CASE("interpreter: partial member copy defaults the others to 0") {
@@ -370,7 +393,7 @@ TEST_SUITE("adt integration") {
 			"type Point = {a: sbf, b: sbf}.\n"
 			"i:Point := in file(\"" + in_p.string() + "\").\n"
 			"o:Point := out file(\"" + out_p.string() + "\").\n"
-			"o[t] = i[t].";
+			"always o[t] = i[t].";
 		tref parsed = tau::get(spec_src, { .context = &ctx }).value_or(nullptr);
 		REQUIRE( parsed != nullptr );
 		tref spec = get_nso_rr<node_t>(ctx, parsed).value().main->get();
@@ -458,7 +481,7 @@ TEST_SUITE("adt integration") {
 		// is what tells the two sides apart, so a copy survives unflattened
 		// where this does not.
 		auto lines = run_point_spec("memberop", "",
-			"(o[t].a = i[t].a') && (o[t].b = i[t].b).");
+			"always ((o[t].a = i[t].a') && (o[t].b = i[t].b)).");
 		REQUIRE( lines.size() == 2 );
 		CHECK( lines[0] == "{ a: \"0\", b: \"0\" }" );
 		CHECK( lines[1] == "{ a: \"1\", b: \"1\" }" );
@@ -472,7 +495,7 @@ TEST_SUITE("adt integration") {
 		// ("Unexpected end of file"), because the tuple never got taken
 		// apart into per-member streams.
 		auto lines = run_point_spec("crossed", "",
-			"(o[t].a = i[t].b) && (o[t].b = i[t].a).");
+			"always ((o[t].a = i[t].b) && (o[t].b = i[t].a)).");
 		REQUIRE( lines.size() == 2 );
 		CHECK( lines[0] == "{ a: \"0\", b: \"1\" }" );
 		CHECK( lines[1] == "{ a: \"1\", b: \"0\" }" );
@@ -489,7 +512,7 @@ TEST_SUITE("adt integration") {
 		// the ref argument -- the reported symptom was inference failing on
 		// an unflattened `f(i[t]:Point.a)`.
 		auto lines = run_point_spec("memberdef", "f(x):sbf := x'.\n",
-			"(o[t].a = f(i[t].a)) && (o[t].b = i[t].b).");
+			"always ((o[t].a = f(i[t].a)) && (o[t].b = i[t].b)).");
 		REQUIRE( lines.size() == 2 );
 		CHECK( lines[0] == "{ a: \"0\", b: \"0\" }" );
 		CHECK( lines[1] == "{ a: \"1\", b: \"1\" }" );

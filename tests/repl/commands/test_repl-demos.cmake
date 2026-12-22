@@ -4,16 +4,15 @@ include(add_repl_test)
 # Every demo runs to its end with no report it does not ask for.
 #
 
-# 7.4 runs without an LLM key, so UNKNOWN is part of its output.
-set(TAU_DEMOS_SHOWING_UNKNOWN demo_7.4-nlang)
-
 # A demo stops at its first error (--error-quits), except one that shows an
 # error on purpose: a refusal it explains (a relative offset no head binds,
 # lgrs of arithmetic, min of sbf, a bv width past its cap, a definition typed
 # unlike the member it reads, A and E outside the ctl_star fragment, a run of an
-# empty program set), a min or max that does not exist, a cap reached
-# (max-enum-steps, max-def-passes, a time limit, a memory limit,
-# hsb-max-dimension), or an nlang question without a key.
+# empty program set, a formula and a set of programs in one term, a read
+# before step 0 that a statement can depend on), a min or max that does not
+# exist, a limit reached
+# (a time limit, a memory limit), or an nlang
+# question without a key.
 set(TAU_DEMOS_SHOWING_ERRORS
 	demo_1.3-recurrence_relations
 	demo_2.1-solver
@@ -27,8 +26,8 @@ set(TAU_DEMOS_SHOWING_ERRORS
 	demo_6.2-ltl_satisfiability_and_realizability
 	demo_6.5-ctl_star
 	demo_6.7-program_sets
+	demo_6.8-reading_steps
 	demo_7.1-qint
-	demo_7.3-hsb
 	demo_7.4-nlang)
 
 file(GLOB _demos "${CMAKE_SOURCE_DIR}/demos/*.tau")
@@ -41,10 +40,9 @@ foreach(_demo ${_demos})
 			list(APPEND _requires ${_ba})
 		endif()
 	endforeach()
-	set(_fail "Unknown option|Syntax Error|Found temporal quantifier")
-	if(NOT _name IN_LIST TAU_DEMOS_SHOWING_UNKNOWN)
-		string(APPEND _fail "|UNKNOWN")
-	endif()
+	# no demo answers UNKNOWN: 7.4, run without an LLM key, says that the
+	# key is missing
+	set(_fail "Unknown option|Syntax Error|Found temporal quantifier|UNKNOWN")
 	set(_options "")
 	if(NOT _name IN_LIST TAU_DEMOS_SHOWING_ERRORS)
 		set(_options " --error-quits")

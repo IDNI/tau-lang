@@ -108,7 +108,7 @@ TEST_SUITE("placement matrix") {
 				tref r = norm_under(s, sp, preprocess_site::per_leaf,
 					preprocess_mode::anti_prenex_result, false);
 				REQUIRE( r != nullptr );
-				CHECK( are_nso_equivalent<node_t>(r, base) );
+				CHECK( are_nso_equivalent<node_t>(r, base).value() );
 			}
 		}
 	}
@@ -126,13 +126,13 @@ TEST_SUITE("placement matrix") {
 				tref r = norm_under(s, solver_site::eager,
 					bp, bm, true);
 				REQUIRE( r != nullptr );
-				CHECK( are_nso_equivalent<node_t>(r, base) );
+				CHECK( are_nso_equivalent<node_t>(r, base).value() );
 			}
 			// defer at the default site too (per_leaf x defer).
 			tref r = norm_under(s, solver_site::eager,
 				preprocess_site::per_leaf, preprocess_mode::defer, true);
 			REQUIRE( r != nullptr );
-			CHECK( are_nso_equivalent<node_t>(r, base) );
+			CHECK( are_nso_equivalent<node_t>(r, base).value() );
 		}
 	}
 
@@ -158,14 +158,14 @@ TEST_SUITE("placement matrix") {
 				tref r = norm_under(s, sp, preprocess_site::per_leaf,
 					preprocess_mode::anti_prenex_result, false);
 				REQUIRE( r != nullptr );
-				CHECK( are_nso_equivalent<node_t>(r, base) );
+				CHECK( are_nso_equivalent<node_t>(r, base).value() );
 			}
 			// per_closed_block with blasting on per_block
 			tref r = norm_under(s, solver_site::per_closed_block,
 				preprocess_site::per_block,
 				preprocess_mode::anti_prenex_result, true);
 			REQUIRE( r != nullptr );
-			CHECK( are_nso_equivalent<node_t>(r, base) );
+			CHECK( are_nso_equivalent<node_t>(r, base).value() );
 		}
 	}
 
@@ -181,6 +181,6 @@ TEST_SUITE("placement matrix") {
 		tref capped = capped_r.value();
 		tref uncapped = uncapped_r.value();
 		REQUIRE( capped != nullptr );
-		CHECK( are_nso_equivalent<node_t>(capped, uncapped) );
+		CHECK( are_nso_equivalent<node_t>(capped, uncapped).value() );
 	}
 }

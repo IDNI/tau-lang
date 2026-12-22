@@ -6,6 +6,7 @@
 #include "utility/diagnostics.h"
 #include "parser_strings.h"
 #include <algorithm>
+#include <limits>
 #include <optional>
 #include <set>
 #include <string>
@@ -51,14 +52,36 @@ struct messages {
 	static constexpr sv input_and_output_on_one_file
 		= "an input and an output stream name the same file";
 	static constexpr sv auto_continue_is_false = "Auto continue is false";
+	static constexpr sv tau_meet_own_starts_refused
+		= "an intersection of tau constants whose specifications start at "
+		  "different steps is decided with the start of each kept, and "
+		  "its program-set expression is refused";
+	static constexpr sv program_set_literal_before_start_refused
+		= "program-set literal is a specification its programs play "
+		  "from step 0";
+	static constexpr sv tau_constant_condition_refused
+		= "depends on the value of an uninterpreted constant it reads "
+		  "together with streams; this condition on the constant is not "
+		  "supported yet";
+	static constexpr sv formula_and_program_set_do_not_combine
+		= "A formula of type tau and a set of programs do not combine: "
+		  "put braces around the formula, as in {{A}}, to make it a set "
+		  "of programs";
+	static constexpr sv no_variable_holds_a_program_set
+		= "No variable or stream holds a set of programs";
+	static constexpr sv program_set_is_no_specification
+		= "A set of programs is no specification to decide or run; ask "
+		  "whether it is empty with sat E != 0";
+	static constexpr sv tau_term_is_no_specification
+		= "A term of type tau is a formula of the tau algebra, no "
+		  "specification to decide or run: ask whether it is realizable "
+		  "with sat E != 0, or unrealizable with sat E = 0; to ask "
+		  "about the programs of each formula A, write it as the set "
+		  "{{A}}, as in realizable ({{A}} | {{B}}) & {{C}}";
 	static constexpr sv no_solution_found = "No solution found";
 	static constexpr sv rejected_candidate = "rejected candidate";
 	static constexpr sv kept_conditional_alternative
 		= "kept conditional alternative";
-	static constexpr sv generated_constant_too_large = "A value the "
-		"solver built passed the constant size budget (option "
-		"max-constant-size, 0 = unlimited), so no solution was found "
-		"within it";
 	static constexpr sv built_value_failed_its_check = "The value the "
 		"solver built for a variable failed its own check against the "
 		"inequalities";
@@ -66,6 +89,9 @@ struct messages {
 		"solver built does not satisfy the formula when checked; it is "
 		"not given";
 	static constexpr sv invalid_arguments = "Invalid argument(s)";
+	static constexpr sv far_run_rebuild_failed = "the run stops: a "
+		"specification part that ran without unrolling its far steps "
+		"gave up at this step, and the part could not be built in full";
 	static constexpr sv normalization_failed = "Normalization failed";
 	static constexpr sv failed_to_apply_definitions
 		= "Failed to apply definitions";
@@ -75,17 +101,11 @@ struct messages {
 	static constexpr sv substitution_failed = "Substitution failed";
 	static constexpr sv spec_contains_free_variables
 		= "Spec contains free variables";
-	static constexpr sv could_not_normalize_for_satisfiability
-		= "Could not normalize the formula; its satisfiability "
-		  "cannot be decided";
-	static constexpr sv is_tau_impl_no_verdict_validity
-		= "is_tau_impl returned neither a value nor an error while "
-		  "checking validity";
 	static constexpr sv specification_could_not_be_compiled
 		= "the specification could not be compiled";
 	static constexpr sv failed_to_write_outputs = "Failed to write outputs";
 	static constexpr sv bv_extreme_undecided
-		= "a step of the search for an extreme bitvector solution stayed "
+		= "a step of the search for an extreme solution stayed "
 		  "undecided, so no answer is given";
 	static constexpr sv no_minimum_found
 		= "Solutions exist, but no minimum solution was found";
@@ -93,26 +113,33 @@ struct messages {
 		= "Solutions exist, but no maximum solution was found";
 	static constexpr sv no_least_solution = "Solutions exist, but there is no least solution";
 	static constexpr sv no_greatest_solution = "Solutions exist, but there is no greatest solution";
+	// A resource limit, as a memory limit is: the table grows to the 32-bit
+	// node ids (bdd_options::create), so it fills only past 2^32 nodes. What
+	// the call computed after that is no answer, and none is given.
 	static constexpr sv bdd_node_table_exhausted
-		= "bdd node table exhausted: a node or variable did not fit, so the result "
-		  "is unknown and no answer is given";
+		= "bdd node table exhausted: a node or variable did not fit in the "
+		  "32-bit node ids, a resource limit, so no answer is given";
 	static constexpr sv no_ba_element_assigned_to_output
 		= "No Boolean algebra element assigned to output";
 	static constexpr sv execution_stopped_on_failed_step
 		= "Execution stopped on a failed step";
 	static constexpr sv failed_to_read_step_input
 		= "Failed to read step input";
-	static constexpr sv algorithm_d_no_verdict
-		= "Algorithm D: the product game could not be built; no verdict";
 	static constexpr sv decision_without_verdict_or_error
 		= "internal error: a decision returned neither a verdict nor "
 		  "an error";
 	static constexpr sv no_verdict_configuration
 		= "configuration error: a tool or a setting the decision needs "
 		  "is missing or not trusted (see above), so no verdict is given";
+	static constexpr sv nlang_defunct
+		= "nlang is defunct: do not rely on it, its answers come from an "
+		  "LLM oracle and are not reproducible";
 	static constexpr sv no_verdict_internal
 		= "internal error: a step of the decision failed (see above), so "
 		  "no verdict is given";
+	static constexpr sv no_verdict_refused
+		= "the decision refused the specification (see above), so no "
+		  "verdict is given";
 	static constexpr sv unknown_ctl_star_e_witness
 		= "UNKNOWN: the CTL* reduction is unrealizable, but an E "
 		  "witness is encoded more strictly than E (over a past "
@@ -170,6 +197,48 @@ void note_pending_failure(result<T>&& r) {
 	if (r.has_error()) note_pending_report(std::move(r).report());
 }
 
+/// @brief Whether @p msg refuses a tau constant: an intersection whose
+/// operands start at different steps and whose program-set expression is
+/// refused (messages::tau_meet_own_starts_refused), or a set of programs
+/// whose literal reads a stream before step 0
+/// (messages::program_set_literal_before_start_refused).
+inline bool names_tau_constant_refusal(std::string_view msg) {
+	return msg.find(messages::tau_meet_own_starts_refused)
+			!= std::string::npos
+		|| msg.find(messages::program_set_literal_before_start_refused)
+			!= std::string::npos;
+}
+
+/// @brief Whether @p rep holds the error of a refused tau constant
+/// (names_tau_constant_refusal).
+inline bool has_nested_tau_refusal(const report& rep) {
+	for (const auto& n : rep.nodes())
+		if (diag::is_error(n.tag)
+			&& names_tau_constant_refusal(rep.str(n.key))) return true;
+	return false;
+}
+
+/// @brief The message of the tau constant refusal waiting in
+/// @ref pending_report, if one does (names_tau_constant_refusal), or of the
+/// refusal of a condition on an uninterpreted constant that a tau constant
+/// reads (messages::tau_constant_condition_refused), which the comparison
+/// hooks leave there when they keep the atom; its lines are then marked
+/// printed, as the caller's own error carries the message in their place.
+inline std::optional<std::string> take_nested_tau_refusal_message() {
+	std::optional<std::string> msg;
+	for (auto& n : pending_report().nodes())
+		if (diag::is_error(n.tag)
+			&& (names_tau_constant_refusal(pending_report().str(n.key))
+				|| pending_report().str(n.key).find(
+					messages::tau_constant_condition_refused)
+						!= std::string::npos))
+		{
+			if (!msg) msg = std::string(pending_report().str(n.key));
+			n.printed = true;
+		}
+	return msg;
+}
+
 /// @brief Returns and clears @ref pending_report.
 inline report take_pending_report() {
 	report r = std::move(pending_report());
@@ -210,6 +279,32 @@ result<T> pass_on_no_verdict(result<T>& r) {
 inline bool report_has_code(const report& rep, code c) {
 	for (const auto& n : rep.nodes()) if (n.tag == c) return true;
 	return false;
+}
+
+/// @brief Whether @p rep holds an error or a warning, the messages a user
+/// reads. Scopes, timings and counters are none.
+/// @param rep The report to search.
+inline bool report_tells_message(const report& rep) {
+	return std::ranges::any_of(rep.nodes(), [](const auto& n) {
+		return diag::is_error(n.tag) || diag::is_warning(n.tag);
+	});
+}
+
+/// @brief Keeps @p rep in @p reports under @p key, for a hit of the cache
+/// beside it to append, when it holds a message (report_tells_message).
+/// A report of timings and counters alone is not kept: a hit does none of
+/// that work again, and a caller that asks the same question many times, as
+/// the data game does for each value of a comparison, would hold a copy of
+/// it for every hit.
+/// @tparam Reports A map from the keys of the cache to reports.
+/// @param reports The reports kept beside the cache.
+/// @param key The key of the cached value.
+/// @param rep The report of its computation.
+template <typename Reports, typename Key>
+void keep_messages_for_hits(Reports& reports, const Key& key,
+	const report& rep)
+{
+	if (report_tells_message(rep)) reports.emplace(key, rep);
 }
 
 /// @brief Whether @p rep carries an error tagged @p c and no error of any
@@ -308,15 +403,18 @@ inline std::optional<std::string> missing_configuration(const report& rep) {
 /// @brief Closes a decision that got no verdict with the error that names
 /// its cause in the report of @p r: a configuration error when something
 /// the decision needs is missing or not trusted (missing_configuration),
-/// an internal error when a step failed (`code::internal_error`), and
-/// @p undecided for any other cause. The first two are never UNKNOWN.
-/// @param r The result of the decision, which holds the cause.
-/// @param undecided The message of a decision left undecided.
-/// @param prefix Put before the message of the first two.
+/// an internal error when a step failed (`code::internal_error`), a
+/// refusal when the decision refused the specification (its own error,
+/// the last of the report, is `code::unsupported_operation`, as when
+/// ltl-verify-strategy rejects every strategy of ltlsynt), and otherwise
+/// the decision's own error, passed on alone, as pass_on_no_verdict does.
+/// None of them is an UNKNOWN of the caller's.
+/// @param r The result of the decision, which holds the cause; the report
+///        of the decision is the last merged into it.
+/// @param prefix Put before the message of the first three.
 /// @return @p r with the closing error.
 template <typename T>
-result<T>&& close_without_verdict(result<T>& r, std::string_view undecided,
-	const std::string& prefix = {})
+result<T>&& close_without_verdict(result<T>& r, const std::string& prefix = {})
 {
 	const report& rep = r.report();
 	if (missing_configuration(rep))
@@ -325,7 +423,17 @@ result<T>&& close_without_verdict(result<T>& r, std::string_view undecided,
 	if (report_has_code(rep, code::internal_error))
 		return r.with_error(code::internal_error, prefix
 			+ std::string(messages::no_verdict_internal));
-	return r.with_error(code::solver_error, undecided);
+	// the error of the decision itself, the last (the errors of its
+	// steps come before it)
+	std::optional<code> last;
+	for (const auto& n : rep.nodes())
+		if (diag::is_error(n.tag)) last = n.tag;
+	if (last == code::unsupported_operation)
+		return r.with_error(code::unsupported_operation, prefix
+			+ std::string(messages::no_verdict_refused));
+	if (r.has_error()) return std::move(r);
+	return r.with_error(code::internal_error,
+		messages::decision_without_verdict_or_error);
 }
 
 /// @brief Keeps out of the print of a route that another route replaced
@@ -389,9 +497,16 @@ inline void hide_step_pause(const report& rep) {
 /// undecided would print an UNKNOWN line before it. The line stays in the
 /// report, where a reprint shows it; the attempt's other lines still print.
 /// @param rep The report of the attempt.
-inline void hide_superseded_unknowns(const report& rep) {
+/// @param from The first node of @p rep the attempt holds.
+/// @param to The node past its last: an attempt already appended to the
+///        report of the search (append_rejected_candidate) is the range of
+///        nodes the append added, and the nodes around it are left as they
+///        are.
+inline void hide_superseded_unknowns(const report& rep, size_t from = 0,
+	size_t to = std::numeric_limits<size_t>::max())
+{
 	const auto& nodes = rep.nodes();
-	for (size_t i = 0; i < nodes.size(); ++i)
+	for (size_t i = from; i < std::min(to, nodes.size()); ++i)
 		if ((diag::is_error(nodes[i].tag) || diag::is_warning(nodes[i].tag))
 			&& rep.str(nodes[i].key).starts_with("UNKNOWN"))
 				nodes[i].printed = true;
@@ -463,6 +578,62 @@ inline void demote_errors_with_code(report& rep, code c) {
 	rep = std::move(out);
 }
 
+/// @brief Appends node @p i of @p rep to @p out at the top level, with its
+/// tag, message, value, attrs and printed mark, and none of its children.
+/// An error or warning prints flat either way, so the line it prints is
+/// the one it printed in @p rep.
+/// @param out The report that takes the node; it has no open scope.
+/// @param rep The report holding the node.
+/// @param i The index of the node in @p rep.
+inline void append_node_alone(report& out, const report& rep, size_t i) {
+	const auto& n = rep.nodes()[i];
+	auto key_of = [&](idni::int_t k) {
+		return k < 0 ? out.intern_dynamic(rep.str(k)) : k;
+	};
+	const auto& attrs = rep.attrs();
+	std::vector<diag::attr_in> extra;
+	for (size_t a = n.attr_off; a < n.attr_off + n.attr_cnt; ++a) {
+		const attr& at = attrs[a];
+		if (idni::parser_strings::is_text_label(at.key))
+			extra.emplace_back(at.key, rep.str(
+				static_cast<idni::int_t>(at.value)));
+		else {
+			diag::attr_in in(at);
+			in.key = key_of(at.key);
+			extra.push_back(in);
+		}
+	}
+	out.push_node(n.tag, key_of(n.key), n.value, extra);
+	out.nodes().back().printed = n.printed;
+	out.pop_node();
+}
+
+/// @brief Notes in @ref pending_report why @p r leaves the atom of its
+/// caller undecided, when the answer must give the reason: the refusal of a
+/// tau constant (has_nested_tau_refusal), so that the undecided answer says
+/// it (nested_tau_refusal_message) and not UNKNOWN, or a tool or a setting
+/// the user has not set up (missing_configuration), without which the atom
+/// stays undecided whoever asks about it next. Another failure is not noted:
+/// the decision that reaches the atom meets it again and reports it. Only
+/// the errors are noted, each once while it waits: a rewriter asks about the
+/// same atom at every place it occurs.
+template <typename T>
+void note_pending_undecided_reason(result<T>&& r) {
+	if (!r.has_error()) return;
+	const report rep = std::move(r).report();
+	if (!has_nested_tau_refusal(rep) && !missing_configuration(rep)) return;
+	std::set<std::string> told;
+	const auto& waiting = pending_report();
+	for (size_t i = 0; i < waiting.nodes().size(); ++i)
+		told.insert(waiting.format_message(i));
+	report reason;
+	for (size_t i = 0; i < rep.nodes().size(); ++i)
+		if (diag::is_error(rep.nodes()[i].tag)
+			&& told.insert(rep.format_message(i)).second)
+				append_node_alone(reason, rep, i);
+	if (!reason.nodes().empty()) note_pending_report(std::move(reason));
+}
+
 /// @brief Keeps the errors and warnings of @p rep under every scope named
 /// @p scope out of every later print of it, and of a report it is appended
 /// to; with an empty @p scope, every error and warning of @p rep.
@@ -508,6 +679,28 @@ void append_rejected_candidate(R& r, std::string_view why,
 	r.info(why, {{label::value, truncate_for_message(candidate)}});
 	if (demote) cand.demote_errors_to_warnings();
 	r.append(std::move(cand));
+}
+
+/// @brief Appends the report of a candidate that gave up to @p r as a
+/// rejected candidate: its refutations (code::unsat) become warnings, as a
+/// give-up that holds one is no refutation, and its other errors stay.
+///
+/// The refutations are demoted in the candidate before it joins @p r:
+/// demote_errors_with_code rebuilds the report and drops its open scopes,
+/// and @p r may be inside one, which the errors added to it afterwards
+/// would then leave.
+/// @tparam R A report, or a result whose report takes the candidate.
+/// @param r The report of the search.
+/// @param why Why the candidate gave up.
+/// @param candidate The rendered candidate; it goes through
+///        truncate_for_message.
+/// @param cand The report of the candidate.
+template <typename R>
+void append_gave_up_candidate(R& r, std::string_view why,
+	std::string_view candidate, report&& cand)
+{
+	demote_errors_with_code(cand, code::unsat);
+	append_rejected_candidate(r, why, candidate, std::move(cand), false);
 }
 
 /// @brief Keeps the messages of the rejected candidates in @p rep out of
@@ -561,16 +754,21 @@ void append_kept_conditional_alternative(R& r, std::string_view alternative,
 ///
 /// A decision that asks the same question several times (a constant
 /// normalized at each occurrence, a step tried again) adds the same message
-/// each time; the user reads it once.
+/// each time; the user reads it once. An error and a warning with the same
+/// text are not repeats of each other: a demoted rejected candidate
+/// (append_rejected_candidate) comes before the error of the failure it
+/// belongs to, and hiding that error would leave the failure shown as a
+/// warning only.
 /// @param rep The report about to be printed.
 inline void hide_repeated_messages(const report& rep) {
-	std::set<std::string> seen;
+	std::set<std::pair<bool, std::string>> seen;
 	const auto& nodes = rep.nodes();
 	for (size_t i = 0; i < nodes.size(); ++i) {
 		const auto& n = nodes[i];
 		if (n.printed || !(diag::is_error(n.tag) || diag::is_warning(n.tag)))
 			continue;
-		if (!seen.insert(rep.format_message(i)).second) n.printed = true;
+		if (!seen.insert({ diag::is_error(n.tag), rep.format_message(i) })
+			.second) n.printed = true;
 	}
 }
 

@@ -42,13 +42,15 @@ foreach(_chain
 		"solution: \\{[\r\n]+[ \t]*x := \\{ 1 \\}:qlt[\r\n]+[ \t]*z := \\{ 1 \\}:qlt[\r\n]+[ \t]*y := \\{ 1 \\}:qlt[\r\n]+\\}"
 		NO_TRACE FAIL_REGEX "Error|no solution")
 endforeach()
-# Elimination leaves the binder of a disequality beside several bounds on
-# both sides in place, and solve reads no quantifier of a type without
-# arithmetic: it says so, and gives neither a solution nor no solution.
-add_repl_test(solver_paths-quantifier_left_by_elimination_is_refused
+# Elimination removes the binder of a disequality beside several bounds on
+# both sides (every existential over points is eliminated by test points):
+# y lies above a and e, below b and f, and differs from c, which values of
+# the free variables allow, so solve gives a solution, with no value for the
+# bound y and no refusal of a clause it cannot read.
+add_repl_test(solver_paths-binder_between_bounds_is_eliminated
 	"solve ex y:qlt (a:qlt <= y && e:qlt <= y && y <= b:qlt && y <= f:qlt && y != c:qlt)"
-	"found a clause containing a non-equation term the solver cannot handle"
-	NO_TRACE FAIL_REGEX ":= |no solution")
+	"solution: \\{"
+	NO_TRACE FAIL_REGEX "non-equation term|no solution|Error|y := " REQUIRES qlt)
 
 # x = 3 is read off first; y + 3 = 5 goes to the theory solver, which keeps
 # the read-off value beside its own. 2y = 1 has no solution modulo 16.
@@ -76,12 +78,11 @@ add_repl_test(solver_paths-independent_ranges_beside_no_solution
 add_repl_test(solver_paths-independent_ranges_beside_a_solution
 	"solve z:bv[8] + z = {2}:bv[8]${_ranges}" "z := \\{ (1|129) \\}:bv\\[8\\]"
 	NO_TRACE FAIL_REGEX "no solution|Error|UNKNOWN" TIMEOUT 60 REQUIRES bv)
-# A group with no solution answers for the whole formula, also when another
-# group gave up on a value for its size (x needs a value past the budget of
-# 1, and y has no value at all).
-add_repl_test(solver_paths-independent_group_with_no_solution_beside_a_budget
-	"set max-constant-size 1. solve x:sbf != 0 && x != 1 && x != {a}:sbf && y:sbf = {a}:sbf && y = {b}:sbf"
-	"[Nn]o solution" NO_TRACE FAIL_REGEX ":= |constant size budget|rror|UNKNOWN")
+# A group with no solution answers for the whole formula (x has values, and
+# y has no value at all).
+add_repl_test(solver_paths-independent_group_with_no_solution
+	"solve x:sbf != 0 && x != 1 && x != {a}:sbf && y:sbf = {a}:sbf && y = {b}:sbf"
+	"[Nn]o solution" NO_TRACE FAIL_REGEX ":= |rror|UNKNOWN")
 
 # A formula the bitvector solver cannot read (here a free capture, which
 # type inference leaves untyped, compared with values of two widths) says
@@ -111,6 +112,45 @@ add_repl_test(solver_paths-bv_untranslated_path_below_the_maximum
 add_repl_test(solver_paths-bv_untranslated_path_may_hold_the_minimum
 	"solve --min ((x:bv[4] > {10}:bv[4] && x < \\$a && \\$a != {0}:bv[8]) || x:bv[4] = {12}:bv[4])"
 	"the bitvector solver cannot read this formula" NO_TRACE FAIL_REGEX ":= " REQUIRES bv)
+# A free capture has one value throughout the formula. Only x and y
+# belong to the answer. With y = 1 the shared value cannot be 1.
+add_repl_test(solver_paths-capture_excludes_value
+	"solve x:sbf = \\$a && y:sbf != \\$a && y = 1"
+	"y := \\{ 1 \\}:sbf"
+	NO_TRACE FAIL_REGEX "\\$a := |x := \\{ 1 \\}|no solution|rror|UNKNOWN" REQUIRES sbf)
+add_repl_test(solver_paths-capture_shared_constant
+	"solve x:sbf = \\$a && \\$a = {a}:sbf"
+	"x := \\{ a \\}:sbf" NO_TRACE FAIL_REGEX "\\$a := |no solution|rror|UNKNOWN" REQUIRES sbf)
+add_repl_test(solver_paths-capture_untyped_zero
+	"solve x:sbf = \\$a && \\$a = 0"
+	"x := \\{ 0 \\}:sbf" NO_TRACE FAIL_REGEX "\\$a := |no solution|rror|UNKNOWN" REQUIRES sbf)
+# The first equality gets its type from the last one, through $b.
+add_repl_test(solver_paths-capture_zero_through_chain
+	"solve --min (\\$a = 0 && \\$a = \\$b && x:sbf = \\$b)"
+	"x := \\{ 0 \\}:sbf" NO_TRACE FAIL_REGEX "\\$[ab] := |no solution|rror|UNKNOWN" REQUIRES sbf)
+add_repl_test(solver_paths-capture_explicit_zero_type
+	"solve x:sbf = \\$a && \\$a = 0:tau"
+	"free capture is compared with values of two types" NO_TRACE
+	FAIL_REGEX ":= |no solution" REQUIRES sbf)
+# The occurrence bound by ex may choose zero independently of the
+# capture outside its scope.
+add_repl_test(solver_paths-capture_shadowed_by_quantifier
+	"solve (ex \\$a (\\$a = 0:sbf)) && x:sbf = \\$a && \\$a = {a}:sbf"
+	"x := \\{ a \\}:sbf" NO_TRACE FAIL_REGEX "\\$a := |no solution|rror|UNKNOWN" REQUIRES sbf)
+add_repl_test(solver_paths-capture_linked_by_equality
+	"solve --max (x:sbf = \\$a && \\$a = \\$b && \\$b = {a}:sbf)"
+	"x := \\{ a \\}:sbf" NO_TRACE FAIL_REGEX "\\$[ab] := |no solution|rror|UNKNOWN" REQUIRES sbf)
+add_repl_test(solver_paths-capture_under_complement
+	"solve x:sbf = \\$a' && \\$a = {a}:sbf"
+	"x := \\{ a' \\}:sbf" NO_TRACE FAIL_REGEX "\\$a := |no solution|rror|UNKNOWN" REQUIRES sbf)
+add_repl_test(solver_paths-capture_impossible
+	"solve x:sbf = \\$a && \\$a = {a}:sbf && x != {a}:sbf"
+	"no solution" NO_TRACE FAIL_REGEX ":= |rror|UNKNOWN" REQUIRES sbf)
+add_repl_test(solver_paths-capture_inconsistent_types
+	"solve x:sbf = \\$a && \\$a = {2}:bv[4]"
+	"free capture is compared with values of two types" NO_TRACE
+	FAIL_REGEX ":= |no solution" REQUIRES sbf bv)
+
 # A free capture that bitvector comparisons read as a side is a value of
 # their type that a solution may choose, and the answer does not give it.
 add_repl_test(solver_paths-bv_capture_is_a_value_of_its_comparison
@@ -126,6 +166,29 @@ add_repl_test(solver_paths-bv_capture_leaves_no_solution
 add_repl_test(solver_paths-bv_capture_below_the_minimum_candidate
 	"solve --min ((x:bv[4] > {10}:bv[4] && x < \\$a) || x:bv[4] = {12}:bv[4])"
 	"x := \\{ 11 \\}:bv\\[4\\]" NO_TRACE FAIL_REGEX "rror|no solution|no minimum|x := \\{ 12 \\}" REQUIRES bv)
+# 8 is greater than 7 as an unsigned value. In the subset order on
+# bits the two values are incomparable. A capture on the left must
+# use the same order as a capture on the right.
+add_repl_test(solver_paths-bv_order_capture_greater
+	"solve (x:bv[4] = {8}:bv[4] && x = \\$a && \\$a > {7}:bv[4])"
+	"x := \\{ 8 \\}:bv\\[4\\]" NO_TRACE FAIL_REGEX "no solution|rror|UNKNOWN" REQUIRES bv)
+add_repl_test(solver_paths-bv_order_capture_less
+	"solve (x:bv[4] = {6}:bv[4] && x < \\$a && \\$a < {8}:bv[4])"
+	"x := \\{ 6 \\}:bv\\[4\\]" NO_TRACE FAIL_REGEX "no solution|rror|UNKNOWN" REQUIRES bv)
+add_repl_test(solver_paths-bv_order_capture_reversed
+	"solve (x:bv[4] = {6}:bv[4] && x < \\$a && {8}:bv[4] > \\$a)"
+	"x := \\{ 6 \\}:bv\\[4\\]" NO_TRACE FAIL_REGEX "no solution|rror|UNKNOWN" REQUIRES bv)
+add_repl_test(solver_paths-bv_order_capture_no_intermediate_value
+	"solve (x:bv[4] = {6}:bv[4] && x < \\$a && \\$a < {7}:bv[4])"
+	"no solution" NO_TRACE FAIL_REGEX ":= |rror|UNKNOWN|cannot read" REQUIRES bv)
+# 1 < 2, so its negation must fail even though bit 0 is not set in 2.
+add_repl_test(solver_paths-bv_order_capture_negated
+	"solve (x:bv[3] = {1}:bv[3] && x = \\$a && \\$a !< {2}:bv[3])"
+	"no solution" NO_TRACE FAIL_REGEX ":= |rror|UNKNOWN|cannot read" REQUIRES bv)
+add_repl_test(solver_paths-bv_order_capture_maximum
+	"solve --max (x:bv[4] < \\$a && \\$a <= {8}:bv[4])"
+	"x := \\{ 7 \\}:bv\\[4\\]" NO_TRACE FAIL_REGEX "no solution|rror|UNKNOWN" REQUIRES bv)
+
 # A free capture read inside a term (here an operand of an addition) is no
 # side of a comparison: it stays a capture, which the bitvector solver does
 # not read, and the answer says so rather than no solution.
@@ -135,12 +198,16 @@ add_repl_test(solver_paths-bv_capture_inside_a_term_stays_a_capture
 	NO_TRACE FAIL_REGEX "no solution[\r\n]|:= " REQUIRES bv)
 # A solution with a value of type tau is checked against the formula before
 # it is given, also when a bound capture puts a quantifier in the formula.
-# Over finite traces the values split inside a clause with a lookback fail
-# that check (as without the capture); over infinite traces they pass it.
+# Over finite traces the values split inside a clause with a lookback
+# failed that check (as without the capture); over infinite traces they
+# pass it. Over finite traces the complements and meets of constants now
+# keep the start of each always statement (complement_own_starts,
+# meet_own_starts), so a solution, which has passed the check, is
+# accepted as well.
 add_repl_test(solver_paths-bv_capture_beside_tau_values_is_checked
 	"set ltl-semantics finite. solve x:tau != 0 && y:tau != 0 && x & y = 0 && x | y = {G o1[t-1]:sbf = 1}:tau && z:bv[4] < \\$a"
-	"The solution the solver built does not satisfy the formula"
-	NO_TRACE FAIL_REGEX "UNKNOWN|x := |y := |z := |no solution[\r\n]|Assert|Abort|Segmentation"
+	"(The solution the solver built does not satisfy the formula|z := \\{ [0-9]+ \\}:bv\\[4\\])"
+	NO_TRACE FAIL_REGEX "UNKNOWN|no solution[\r\n]|Assert|Abort|Segmentation"
 	REQUIRES bv ltlsynt)
 add_repl_test(solver_paths-bv_capture_beside_tau_values_control
 	"solve x:tau != 0 && y:tau != 0 && x & y = 0 && x | y = {G o1[t-1]:sbf = 1}:tau && z:bv[4] < \\$a"
@@ -149,13 +216,13 @@ add_repl_test(solver_paths-bv_capture_beside_tau_values_control
 	REQUIRES bv ltlsynt)
 # `A <- B` reads A positively and B negatively, as `B -> A` does.
 add_repl_test(solver_paths-sat_reverse_implication
-	"sat (always o1[t] = o1[t-1]) <- (always o1[t] = 0)" ": T" NO_TRACE)
+	"sat (always o1[t+1] = o1[t]) <- (always o1[t] = 0)" ": T" NO_TRACE)
 add_repl_test(solver_paths-valid_reverse_implication
-	"valid (always o1[t] = 0) <- (always (o1[t] = 0 && o1[t-1] = 0))" ": T" NO_TRACE)
+	"valid (always o1[t] = 0) <- (always (o1[t+1] = 0 && o1[t] = 0))" ": T" NO_TRACE)
 add_repl_test(solver_paths-valid_reverse_implication_fails
 	"valid (always o1[t] = 1) <- (always o1[t] = 0)" ": F" NO_TRACE)
 add_repl_test(solver_paths-sat_negated_reverse_implication
-	"sat !((always o1[t] = 0) <- (always o1[t-1] = 1))" ": T" NO_TRACE)
+	"sat !((always o1[t] = 0) <- (always o1[t+1] = 1))" ": T" NO_TRACE)
 
 # Past the tableau cap the E witnesses of `sat` share one set of directions;
 # the reduction that loses then leaves satisfiability unknown, no verdict.
@@ -192,7 +259,7 @@ add_repl_test(solver_paths-cast_constant_parse_error_names_the_type
 # The flag search takes the steps it needs: the counter reaches 10 at step
 # 10, for a spec and for a temporal Tau constant.
 add_repl_test(solver_paths-flag_search_takes_the_steps_it_needs
-	"sat (always o1[t]:bv[4] = o1[t-1]:bv[4] + {1}:bv[4]) && o1[0]:bv[4] = {0}:bv[4] && (sometimes o1[t]:bv[4] = {10}:bv[4])"
+	"sat (always ([t > 0] -> o1[t]:bv[4] = o1[t-1]:bv[4] + {1}:bv[4])) && o1[0]:bv[4] = {0}:bv[4] && (sometimes o1[t]:bv[4] = {10}:bv[4])"
 	"%1: T" NO_TRACE FAIL_REGEX "Error|gave up|%[0-9]+: F" REQUIRES bv)
 add_repl_test(solver_paths-tau_constant_flag_search_takes_the_steps_it_needs
 	"n {(always o1[t]:bv[4] = o1[t-1]:bv[4] + {1}:bv[4]) && o1[0]:bv[4] = {0}:bv[4] && (sometimes o1[t]:bv[4] = {10}:bv[4])}:tau = 0"
@@ -271,11 +338,67 @@ add_repl_test(solver_paths-trailing_operator_hint
 	"sat o1[t]:bv[1] = 1 &&"
 	"hint: the input ends with '&&', which needs an operand after it"
 	FAIL_REGEX "spec terminator" NO_TRACE)
+# The '>' that closes an uninterpreted constant is not a dangling operator,
+# and the ':' inside one is not a type annotation: the error is the second
+# '=', and the hint must not name another cause.
+add_repl_test(solver_paths-uconst_end_is_no_trailing_operator
+	"sat G o1[t] = = <:c>"
+	"Syntax Error: Unexpected '='"
+	FAIL_REGEX "needs an operand|unknown type annotation" NO_TRACE)
+add_repl_test(solver_paths-uconst_colon_is_no_type_annotation
+	"sat G o1[t] = = <a:b> && T"
+	"Syntax Error: Unexpected '='"
+	FAIL_REGEX "needs an operand|unknown type annotation" NO_TRACE)
+# A type the session or the line itself declares is a valid annotation; one
+# nobody declared keeps its hint.
+add_repl_test(solver_paths-declared_type_is_no_unknown_annotation
+	"type Byte = bv[8]. sat G o1[t]:Byte = = 1"
+	"Syntax Error: Unexpected '='"
+	FAIL_REGEX "unknown type annotation" NO_TRACE)
+add_repl_test(solver_paths-undeclared_type_annotation_hint
+	"sat G o1[t]:Byte = = 1"
+	"hint: unknown type annotation ':Byte'"
+	NO_TRACE NO_FAIL_REGEX)
 # The '.' is optional, so a parse error elsewhere gets no hint that it is
 # missing.
 add_repl_test(solver_paths-no_terminator_hint
 	"sat o1[t] = = 0" "Syntax Error: Unexpected '='"
 	FAIL_REGEX "spec terminator" NO_TRACE)
+# The hint reads the input as the grammar does: the `#` inside a constant is
+# its text, not a comment, so the brace is closed and the missing operand of
+# && is the cause.
+add_repl_test(solver_paths-hint_hash_in_a_constant_is_text
+	"sat o1[t]:bv[4] = {#x1}:bv[4] &&"
+	"hint: the input ends with '&&', which needs an operand after it"
+	FAIL_REGEX "is not closed|closes no" NO_TRACE REQUIRES bv)
+# The whole operator is named.
+add_repl_test(solver_paths-hint_names_the_whole_operator
+	"sat o1[t]:bv[1] = 0 <-"
+	"hint: the input ends with '<-'"
+	FAIL_REGEX "ends with '-'" NO_TRACE)
+# The parser stopped at the second `=`: the hint is about that place, not
+# about the operator in the comment at the end of the line.
+add_repl_test(solver_paths-hint_where_the_parser_stopped
+	"sat o1[t]:bv[1] == 0 # &&"
+	"Unexpected '=' at 1:18[^\n]*[\r\n]+hint: a term is expected after '=' at 1:18"
+	FAIL_REGEX "hint: [^\n]*'&&'" NO_TRACE)
+# An operand missing inside the line: the hint names what is expected and
+# where.
+add_repl_test(solver_paths-hint_term_expected_inside
+	"(x=)"
+	"hint: a term is expected after '=' at 1:4"
+	FAIL_REGEX "terminator|ends with" NO_TRACE)
+add_repl_test(solver_paths-hint_formula_expected_inside
+	"sat (o1[t] = 0 && )"
+	"hint: a formula is expected after '&&' at 1:19"
+	FAIL_REGEX "terminator|closes no" NO_TRACE)
+# A bracket opened before the place where the parser stopped is not named
+# as unclosed: the parser did not stop for it.
+add_repl_test(solver_paths-hint_no_unclosed_bracket_away_from_the_end
+	"sat (o1[t] = = 0"
+	"hint: a term is expected after '=' at 1:14"
+	FAIL_REGEX "is not closed" NO_TRACE)
+
 # A call at a negative index of a recurrence relation is refused, in the main
 # formula as in a definition's head: unfolding it would never end.
 add_repl_test(solver_paths-negative_recurrence_index_in_a_call
@@ -285,6 +408,19 @@ add_repl_test(solver_paths-negative_recurrence_index_in_a_call
 add_repl_test(solver_paths-negative_recurrence_index_in_a_predicate_call
 	"p[0](x) := x = 0. p[n](x) := p[n-1](x'). normalize p[-1](y)"
 	"Index in recurrence relation is negative \\(value=p\\[-1\\]\\(y\\)\\)"
+	NO_TRACE NO_FAIL_REGEX TIMEOUT 120)
+# The rule p[n] matches the call at n = -1 and its body p[n-1] would read
+# p[-2]: the shift below index zero is no match at that call, as 0 - 1
+# is, and the call is left for the semantic check. The Devel
+# build asserted in the shift hook on the negative integer and aborted,
+# under sat as under normalize, for a function as for a predicate.
+add_repl_test(solver_paths-negative_recurrence_index_in_a_predicate_call_sat
+	"p[0](x) := x = 0. p[n](x) := p[n-1](x'). sat p[-1](y)"
+	"Index in recurrence relation is negative \\(value=p\\[-1\\]\\(y\\)\\)"
+	NO_TRACE NO_FAIL_REGEX TIMEOUT 120)
+add_repl_test(solver_paths-negative_recurrence_index_in_a_call_sat
+	"f[0](x) := x. f[n](x) := f[n-1](x)'. sat f[-1](y) = 0"
+	"Index in recurrence relation is negative \\(value=f\\[-1\\]\\(y\\)\\)"
 	NO_TRACE NO_FAIL_REGEX TIMEOUT 120)
 
 # A free variable in a cast operand is one element with its occurrences
@@ -418,3 +554,18 @@ add_repl_test(cast_operand_shares_scope-nested_cast_constant
 	"valid (bv[4])(((bv[2])x:bv[1])*0)=0"
 	"%1: T[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+
+# An equation inside the scope of a quantifier holds only for the values of
+# its bound variable. z * z = 4 has four roots in bv[4], so no x equals all
+# of them and nothing solves the formula; reading `x = z` off as the
+# assignment x := z captured z and answered x := 15.
+add_repl_test(solver_paths-bound_variable_not_read_as_assignment
+	"solve all z:bv[4] (x:bv[4] = z || z * z != {4}:bv[4])"
+	"no solution"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|:=" NO_TRACE REQUIRES bv)
+# control: with x fixed outside the scope the assignment is still read off,
+# and the universal holds for every z.
+add_repl_test(solver_paths-bound_variable_not_read_as_assignment-control
+	"solve x:bv[4] = {2}:bv[4] && all z:bv[4] (z * z != {4}:bv[4] || x * x = z * z)"
+	"x := \\{ 2 \\}:bv\\[4\\]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no solution" NO_TRACE REQUIRES bv)

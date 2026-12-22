@@ -22,7 +22,7 @@ TEST_SUITE("Execution: revision stream continuity") {
 		std::string in_file = random_file(".in");
 		{
 			std::ofstream f(in_file);
-			f << "o1[t] = 1.\n" << "o2[t] = 1.\n" << "o3[t] = 1.\n";
+			f << "always o1[t] = 1.\n" << "always o2[t] = 1.\n" << "always o3[t] = 1.\n";
 		}
 		// The parse must see the ctx for the spec's file() definition to
 		// register its stream (see the ADT file-stream test).
@@ -30,7 +30,7 @@ TEST_SUITE("Execution: revision stream continuity") {
 		auto u_out = std::make_shared<vector_output_stream>();
 		ctx.add_output("u", tau_type_id<node_t>(), u_out);
 		std::string sample = "i1 : tau := in file(\"" + in_file + "\").\n"
-			"u[t] = i1[t].";
+			"always u[t] = i1[t].";
 		tref parsed = tau::get(sample, { .context = &ctx }).value_or(nullptr);
 		REQUIRE( parsed != nullptr );
 		tref spec = get_nso_rr<node_t>(ctx, parsed).value().main->get();
@@ -59,12 +59,12 @@ TEST_SUITE("Execution: revision stream continuity") {
 			std::ofstream f(in_file);
 			// Only the middle step performs a (spec-changing) update;
 			// a T proposal changes nothing and skips the rebuild.
-			f << "T.\n" << "o2[t] = 1.\n" << "T.\n";
+			f << "T.\n" << "always o2[t] = 1.\n" << "T.\n";
 		}
 		io_context<node_t> ctx;
 		std::string sample = "i1 : tau := in file(\"" + in_file + "\").\n"
 			"o1 : tau := out file(\"" + out_file + "\").\n"
-			"o1[t] = i1[t] && u[t] = i1[t].";
+			"always (o1[t] = i1[t] && u[t] = i1[t]).";
 		tref parsed = tau::get(sample, { .context = &ctx }).value_or(nullptr);
 		REQUIRE( parsed != nullptr );
 		tref spec = get_nso_rr<node_t>(ctx, parsed).value().main->get();
@@ -206,14 +206,14 @@ TEST_SUITE("Execution: revision stream continuity") {
 		}
 		{
 			std::ofstream f(upd_in);
-			f << "T.\n" << "o2[t] = 1.\n" << "T.\n";
+			f << "T.\n" << "always o2[t] = 1.\n" << "T.\n";
 		}
 		io_context<node_t> ctx;
 		std::string sample = "type Point = {a: sbf, b: sbf}.\n"
 			"p:Point := in file(\"" + pt_in + "\").\n"
 			"q:Point := out file(\"" + pt_out + "\").\n"
 			"i1 : tau := in file(\"" + upd_in + "\").\n"
-			"q[t] = p[t] && u[t] = i1[t].";
+			"always (q[t] = p[t] && u[t] = i1[t]).";
 		tref parsed = tau::get(sample, { .context = &ctx }).value_or(nullptr);
 		REQUIRE( parsed != nullptr );
 		tref spec = get_nso_rr<node_t>(ctx, parsed).value().main->get();
@@ -241,7 +241,7 @@ TEST_SUITE("Execution: revision stream continuity") {
 		tref parsed = tau::get(
 			"type Point = {a: sbf, b: sbf}. "
 			"p:Point := in console. q:Point := out console. "
-			"q[t] = p[t] && u[t] = i1[t].",
+			"always (q[t] = p[t] && u[t] = i1[t]).",
 			{ .context = &ctx }).value_or(nullptr);
 		REQUIRE( parsed != nullptr );
 		strings p_values = {
@@ -255,7 +255,7 @@ TEST_SUITE("Execution: revision stream continuity") {
 		ctx.add_output("q", tau_type_id<node_t>(), q);
 		ctx.add_input("i1", tau_type_id<node_t>(),
 			std::make_shared<vector_input_stream>(
-				strings{ "T.", "o2[t] = 1.", "T." }));
+				strings{ "T.", "always o2[t] = 1.", "T." }));
 		ctx.add_output("u", tau_type_id<node_t>(),
 			std::make_shared<vector_output_stream>());
 		tref spec = get_nso_rr<node_t>(ctx, parsed).value().main->get();
@@ -294,7 +294,7 @@ TEST_SUITE("Execution") {
 	}
 
 	TEST_CASE("o1[t] = i1[t]") {
-		auto spec = spec_or_fail("o1[t] = i1[t].");
+		auto spec = spec_or_fail("always (o1[t] = i1[t]).");
 		io_context<node_t> ctx;
 		strings i1_values = {"<:x> = 0", "<:y> = 0", "<:z> = 0"};
 		ctx.add_input( "i1", tau_type_id<node_t>(), std::make_shared<vector_input_stream>(i1_values));
@@ -306,10 +306,39 @@ TEST_SUITE("Execution") {
 		CHECK( o1_values == i1_values );
 	}
 
+	// The run keeps the text of each input that names a constant, for the
+	// order of the values of its updates. An input read again at every
+	// step used to add one entry per step, so the list (and the scan of
+	// every update over it) grew with the length of the run.
+	TEST_CASE("an input read again at every step is kept once") {
+		auto spec = spec_or_fail("always o1[t] = i1[t].");
+		io_context<node_t> ctx;
+		strings i1_values(6, "<:x> = 0");
+		ctx.add_input( "i1", tau_type_id<node_t>(), std::make_shared<vector_input_stream>(i1_values));
+		auto o1 = std::make_shared<vector_output_stream>();
+		ctx.add_output("o1", tau_type_id<node_t>(), o1);
+		auto maybe_i = run<node_t>(spec, ctx, 6);
+		REQUIRE( maybe_i.has_value() );
+		CHECK( maybe_i.value().run_input_texts_size() == 1 );
+	}
+
+	// control: inputs that differ are all kept, in the order they came
+	TEST_CASE("different inputs are each kept") {
+		auto spec = spec_or_fail("always o1[t] = i1[t].");
+		io_context<node_t> ctx;
+		strings i1_values = {"<:x> = 0", "<:y> = 0", "<:z> = 0"};
+		ctx.add_input( "i1", tau_type_id<node_t>(), std::make_shared<vector_input_stream>(i1_values));
+		auto o1 = std::make_shared<vector_output_stream>();
+		ctx.add_output("o1", tau_type_id<node_t>(), o1);
+		auto maybe_i = run<node_t>(spec, ctx, 3);
+		REQUIRE( maybe_i.has_value() );
+		CHECK( maybe_i.value().run_input_texts_size() == 3 );
+	}
+
 	TEST_CASE("u[t] = i1[t]: dec_seq") {
-		auto spec = spec_or_fail("u[t] = i1[t].");
+		auto spec = spec_or_fail("always (u[t] = i1[t]).");
 		strings i1_values = {
-			"F", "o1[t] = o1[t-1]&i2[t] && o1[0] = 1", "F", "F", "F", "F"
+			"F", "always (o1[t] = o1[t-1]&i2[t] && o1[0] = 1)", "F", "F", "F", "F"
 		};
 		strings i2_values = {
 			"<:x> = 0", "<:y> = 0", "<:z> = 0"
@@ -352,9 +381,9 @@ TEST_SUITE("Execution") {
 
 	TEST_CASE("u[t] = i1[t]: negative_rel_pos") {
 		auto spec = spec_or_fail(
-			"u[t] = i1[t] && o1[2] = { <:x> = 0 } && o2[1] = { <:y> = 0 }.");
+			"always (u[t] = i1[t] && o1[2] = { <:x> = 0 } && o2[1] = { <:y> = 0 }).");
 		strings i1_values = {
-			"F", "F", "o3[t] = o1[-1] & o2[-2]", "F", "F"
+			"F", "F", "always o3[t] = o1[-1] & o2[-2]", "F", "F"
 		};
 		std::vector<strings> u_expected = {
 			{ "F" }, { "F" }, {
@@ -387,7 +416,7 @@ TEST_SUITE("Execution") {
 	}
 
 	TEST_CASE("u[t] = i1[t]: 2_clauses") {
-		auto spec = spec_or_fail("u[t] = i1[t] && o2[t] = 0.");
+		auto spec = spec_or_fail("always (u[t] = i1[t] && o2[t] = 0).");
 		strings i1_values = {
 			"(G o2[-1] = 1) || (G o3[t] = 1)", "F", "F", "F"
 		};
@@ -420,7 +449,7 @@ TEST_SUITE("Execution") {
 	}
 
 	TEST_CASE("u[t] = i1[t]: history_unsat") {
-		auto spec = spec_or_fail("u[t] = i1[t] && o1[t] = 0.");
+		auto spec = spec_or_fail("always (u[t] = i1[t] && o1[t] = 0).");
 		strings i1_values = {
 			"F", "o1[-1] = 1", "F", "F"
 		};
@@ -446,9 +475,9 @@ TEST_SUITE("Execution") {
 	}
 
 	TEST_CASE("u[t] = i1[t]: spec_replace") {
-		auto spec = spec_or_fail("u[t] = i1[t] && o1[t] = 0.");
+		auto spec = spec_or_fail("always (u[t] = i1[t] && o1[t] = 0).");
 		strings i1_values = {
-			"F", "o1[t] = 1", "F", "F"
+			"F", "always o1[t] = 1", "F", "F"
 		};
 		strings u_expected = {
 			"F", "always o1[t]:tau' = 0", "F", "F"
@@ -482,9 +511,9 @@ TEST_SUITE("Execution") {
 	// absorbed by values_match_mod_and_or instead of pinned.
 	TEST_CASE("u[t] = i1[t]: merge_parts") {
 		auto spec = spec_or_fail(
-			"u[t] = i1[t] && o2[t] = 0 && o3[t] = 0.");
+			"always (u[t] = i1[t] && o2[t] = 0 && o3[t] = 0).");
 		strings i1_values = {
-			"F", "o2[t] = 0 && o3[t] = 0", "F", "F"
+			"F", "always (o2[t] = 0 && o3[t] = 0)", "F", "F"
 		};
 		std::vector<strings> u_expected = {
 			{ "F" }, {
@@ -514,9 +543,9 @@ TEST_SUITE("Execution") {
 	// An update already implied by the running spec must leave the spec
 	// unchanged (review I3/B10) and keep behaving identically afterwards.
 	TEST_CASE("u[t] = i1[t]: implied_update") {
-		auto spec = spec_or_fail("u[t] = i1[t] && o1[t] = 0.");
+		auto spec = spec_or_fail("always (u[t] = i1[t] && o1[t] = 0).");
 		strings i1_values = {
-			"F", "o1[t] = 0", "F", "F"
+			"F", "always o1[t] = 0", "F", "F"
 		};
 		strings u_expected = {
 			"F", "always o1[t]:tau = 0", "F", "F"
@@ -552,8 +581,8 @@ TEST_SUITE("Execution") {
 	static sbf_update_run run_sbf_update(const std::string& update,
 		const std::string& i0, const std::string& i1)
 	{
-		auto spec = spec_or_fail("u[t]:tau = i2[t]:tau "
-			"&& o0[t]:sbf = (i0[t]:sbf' & i1[t]:sbf').");
+		auto spec = spec_or_fail("always (u[t]:tau = i2[t]:tau "
+			"&& o0[t]:sbf = (i0[t]:sbf' & i1[t]:sbf')).");
 		io_context<node_t> ctx;
 		ctx.add_input("i0", sbf_type_id<node_t>(),
 			std::make_shared<vector_input_stream>(strings{ i0, i0, i0 }));
@@ -577,7 +606,7 @@ TEST_SUITE("Execution") {
 		maybe_i.report().print(idni::diagnostics::sinks{
 			.error = {}, .warning = &warnings, .info = {} },
 			term::colors(false));
-		// The spec has no future operator, which the run warns about
+		// An update with no future operator is warned about
 		// (warn_implicit_always); the cases compare the other warnings.
 		std::istringstream lines(warnings.str());
 		for (std::string line; std::getline(lines, line); )
@@ -646,9 +675,9 @@ TEST_SUITE("Execution") {
 	// stream itself (review B2a/B2b/I2).
 	TEST_CASE("u[t] = i1[t]: lookback_fallback") {
 		auto spec = spec_or_fail(
-			"u[t] = i1[t] && o1[t] = o1[t-1] && o1[0] = 0.");
+			"always (u[t] = i1[t] && o1[t] = o1[t-1] && o1[0] = 0).");
 		strings i1_values = {
-			"F", "o1[t] = 1", "F", "F"
+			"F", "always o1[t] = 1", "F", "F"
 		};
 		// The lookback delays outputs by one step, so the update fed
 		// at step 2 lands at print index 2 and o1 flips one step
@@ -679,7 +708,7 @@ TEST_SUITE("Execution") {
 	// sometimes clause, so revision discards the spec and keeps the clause
 	// (pointwise_revision's upd_always == nullptr arm, review B8).
 	TEST_CASE("u[t] = i1[t]: sometimes_update") {
-		auto spec = spec_or_fail("u[t] = i1[t] && o1[t] = 0.");
+		auto spec = spec_or_fail("always (u[t] = i1[t] && o1[t] = 0).");
 		strings i1_values = {
 			"F", "F o1[t] = 1", "F", "F"
 		};
@@ -707,9 +736,9 @@ TEST_SUITE("Execution") {
 	}
 
 	TEST_CASE("this_stream") {
-		auto spec = spec_or_fail("u[t] = i1[t] && this[t] = o1[t].");
+		auto spec = spec_or_fail("always (u[t] = i1[t] && this[t] = o1[t]).");
 		strings i1_values = {
-			"o2[t] = 0", "F", "o3[t] = 0", "F"
+			"always o2[t] = 0", "F", "always o3[t] = 0", "F"
 		};
 		strings u_expected = {
 			"always o2[t]:tau = 0", "F", "always o3[t]:tau = 0", "F"
@@ -742,10 +771,10 @@ TEST_SUITE("Execution") {
 	// the cross product of their alternative lists, deduplicated -- the
 	// `merged`/`seen` block of interpreter::update.
 	TEST_CASE("u[t] = i1[t]: merge_parts_with_alternatives") {
-		auto spec = spec_or_fail("u[t] = i1[t]"
-			" && i2[t] & o2[t]' = 0 && i3[t] & o3[t]' = 0.");
-		strings i1_values = { "F", "o2[t] = 0", "o3[t] = 0",
-			"o2[t] = o3[t]", "F" };
+		auto spec = spec_or_fail("always (u[t] = i1[t]"
+			" && i2[t] & o2[t]' = 0 && i3[t] & o3[t]' = 0).");
+		strings i1_values = { "F", "always o2[t] = 0", "always o3[t] = 0",
+			"always o2[t] = o3[t]", "F" };
 		strings i2_values = { "F", "F", "F", "F", "F" };
 		strings i3_values = { "F", "F", "F", "F", "F" };
 		io_context<node_t> ctx;
@@ -792,8 +821,8 @@ TEST_SUITE("Execution") {
 	// fire when the inputs allow it and the update-only alternative when
 	// they do not.
 	TEST_CASE("u[t] = i1[t]: factored_fallback_storage") {
-		auto spec = spec_or_fail("u[t] = i1[t] && i2[t] & o1[t]' = 0.");
-		strings i1_values = { "F", "o1[t] = 0", "F", "F" };
+		auto spec = spec_or_fail("always (u[t] = i1[t] && i2[t] & o1[t]' = 0).");
+		strings i1_values = { "F", "always o1[t] = 0", "F", "F" };
 		strings i2_values = { "F", "F", "T", "F" };
 		// Pre-update o1 covers i2; post-update the S∧U alternative
 		// (i2 <= o1 && o1 = 0, i.e. o1 = 0 && i2 = 0) fires at step 3
@@ -833,9 +862,9 @@ TEST_SUITE("Execution") {
 	// guarded-disjunction embedding doubled the stored formula on every
 	// conflicting update.
 	TEST_CASE("u[t] = i1[t]: additive_revision_growth") {
-		auto spec = spec_or_fail("u[t] = i1[t] && o1[t] = i2[t].");
-		strings i1_values = { "F", "o1[t] = 1", "F", "o1[t] = i2[t]'",
-			"F", "o1[t] = 1", "F", "F" };
+		auto spec = spec_or_fail("always (u[t] = i1[t] && o1[t] = i2[t]).");
+		strings i1_values = { "F", "always o1[t] = 1", "F", "always o1[t] = i2[t]'",
+			"F", "always o1[t] = 1", "F", "F" };
 		strings i2_values = { "F", "F", "T", "F", "F", "T", "F", "F" };
 		io_context<node_t> ctx;
 		auto i1 = std::make_shared<vector_input_stream>(i1_values);
@@ -858,19 +887,15 @@ TEST_SUITE("Execution") {
 		CHECK( spec_size < 1000 );
 	}
 
-	// --max-revision-alts: the runtime cap keeps the strongest prefix and
-	// the newest last-resort clause of a revised part and the run still
-	// completes on the same conflicting-update workload.
-	TEST_CASE("u[t] = i1[t]: max_revision_alts cap") {
-		struct cap_guard {
-			~cap_guard() {
-				interpreter<node_t>::max_revision_alts = 0;
-			}
-		} guard;
-		interpreter<node_t>::max_revision_alts = 2;
-		auto spec = spec_or_fail("u[t] = i1[t] && i2[t] & o1[t]' = 0.");
-		strings i1_values = { "F", "o1[t] = 0", "F", "o1[t] = i2[t]'",
-			"F", "o1[t] = 0", "F", "F" };
+	// Every preference tier of a revised part is kept: no option drops
+	// one, since a dropped tier makes the run play another program. On
+	// this conflicting-update workload one update clause appends a
+	// last-resort alternative (1 -> 2), and the run keeps both through
+	// its eight steps.
+	TEST_CASE("u[t] = i1[t]: every revision alternative is kept") {
+		auto spec = spec_or_fail("always (u[t] = i1[t] && i2[t] & o1[t]' = 0).");
+		strings i1_values = { "F", "always o1[t] = 0", "F", "always o1[t] = i2[t]'",
+			"F", "always o1[t] = 0", "F", "F" };
 		strings i2_values = { "F", "F", "T", "F", "F", "T", "F", "F" };
 		io_context<node_t> ctx;
 		auto i1 = std::make_shared<vector_input_stream>(i1_values);
@@ -882,77 +907,12 @@ TEST_SUITE("Execution") {
 		ctx.add_output("o1", tau_type_id<node_t>(), o1);
 		ctx.add_output("u",  tau_type_id<node_t>(), u);
 		auto maybe_i = run<node_t>(spec, ctx, 8);
-		CHECK( maybe_i.has_value() );
+		REQUIRE( maybe_i.has_value() );
 		CHECK( o1->get_values().size() == 8 );
+		size_t max_alts = 0;
 		for (const auto& [alts, _] : maybe_i.value().original_spec)
-			CHECK( alts.size() <= 2 );
-	}
-
-	// interpreter.tmpl.h:1470-1492 -- the dedup + max_revision_alts
-	// trim WARNING body. Runs the IDENTICAL spec and i1/i2 sequence as
-	// the pinned "max_revision_alts cap" case below (copied verbatim,
-	// including the i2[t] gate that keeps o1[t] free wherever i2
-	// disagrees) TWICE: once with the cap disabled (0 == unlimited) as
-	// a growth guard, and once with a cap tight enough to be exceeded
-	// by that growth. Measured (not merely predicted): on this concrete
-	// stream history only ONE of the update clauses actually appends a
-	// last-resort alternative in-process (1 -> 2); the later, distinct
-	// "o1[t] = i2[t]'" and repeated "o1[t] = 0" updates do not add a
-	// third (they either get absorbed as already-implied for the live
-	// alternative set at that point, or dedup against it) -- so the
-	// uncapped pass lands on max_alts == 2, not 3. Growing to 3 would
-	// need a further update that conflicts with BOTH the running
-	// always-alternative AND the already-appended last-resort clause
-	// under this exact history, which this sequence does not produce.
-	// A cap of 2 is therefore never exceeded by any single revision
-	// call and the trim body never runs; cap == 1 IS exceeded by the
-	// one revision call that grows 1 -> 2 (2 > 1), so that pass
-	// exercises the trim, keeping the first max_revision_alts - 1 = 0
-	// alternatives plus the newest clause, landing on exactly 1.
-	TEST_CASE("u[t] = i1[t]: max_revision_alts cap trim") {
-		// RAII restore: run_with_cap's REQUIRE can throw past a
-		// trailing plain-assignment restore, leaking the cap into
-		// every later case -- restore unconditionally in ~dtor
-		// instead, matching the cap_guard pattern above.
-		struct cap_guard {
-			size_t saved = interpreter<node_t>::max_revision_alts;
-			~cap_guard() {
-				interpreter<node_t>::max_revision_alts = saved;
-			}
-		} guard;
-		auto run_with_cap = [&](size_t cap) {
-			interpreter<node_t>::max_revision_alts = cap;
-			auto spec = spec_or_fail(
-				"u[t] = i1[t] && i2[t] & o1[t]' = 0.");
-			strings i1_values = { "F", "o1[t] = 0", "F",
-				"o1[t] = i2[t]'", "F", "o1[t] = 0", "F", "F" };
-			strings i2_values = {
-				"F", "F", "T", "F", "F", "T", "F", "F"
-			};
-			io_context<node_t> ctx;
-			auto i1 = std::make_shared<vector_input_stream>(
-				i1_values);
-			auto i2 = std::make_shared<vector_input_stream>(
-				i2_values);
-			auto o1 = std::make_shared<vector_output_stream>();
-			auto u  = std::make_shared<vector_output_stream>();
-			ctx.add_input( "i1", tau_type_id<node_t>(), i1);
-			ctx.add_input( "i2", tau_type_id<node_t>(), i2);
-			ctx.add_output("o1", tau_type_id<node_t>(), o1);
-			ctx.add_output("u",  tau_type_id<node_t>(), u);
-			auto maybe_i = run<node_t>(spec, ctx, 8);
-			REQUIRE( maybe_i.has_value() );
-			size_t max_alts = 0;
-			for (const auto& [alts, _]
-					: maybe_i.value().original_spec)
-				max_alts = std::max(max_alts, alts.size());
-			return max_alts;
-		};
-		size_t uncapped_max_alts = run_with_cap(0); // growth guard
-		size_t capped_max_alts   = run_with_cap(1); // trim proof
-		CHECK( uncapped_max_alts == 2 );
-		CHECK( capped_max_alts == 1 );
-		CHECK( capped_max_alts < uncapped_max_alts );
+			max_alts = std::max(max_alts, alts.size());
+		CHECK( max_alts == 2 );
 	}
 
 	// The gc knobs must never change observable behavior: an
@@ -962,8 +922,7 @@ TEST_SUITE("Execution") {
 	TEST_CASE("gc knobs preserve semantics") {
 		// RAII restore: run_with's REQUIRE can throw past a trailing
 		// plain-assignment restore, leaking both knobs into every
-		// later case -- restore unconditionally in ~dtor instead,
-		// matching the cap_guard pattern above.
+		// later case -- restore unconditionally in ~dtor instead.
 		struct gc_guard {
 			size_t saved_min = interpreter<node_t>::gc_min_size;
 			double saved_gf = interpreter<node_t>::gc_growth_factor;
@@ -976,8 +935,8 @@ TEST_SUITE("Execution") {
 			interpreter<node_t>::gc_min_size = min_sz;
 			interpreter<node_t>::gc_growth_factor = growth;
 			auto spec = spec_or_fail(
-				"u[t] = i1[t] && o1[t] = 0.");
-			strings i1_values = { "F", "o1[t] = 0", "F", "F" };
+				"always (u[t] = i1[t] && o1[t] = 0).");
+			strings i1_values = { "F", "always o1[t] = 0", "F", "F" };
 			io_context<node_t> ctx;
 			auto i1 = std::make_shared<vector_input_stream>(
 				i1_values);
@@ -1016,7 +975,7 @@ TEST_SUITE("Execution") {
 	// exactly the single alternative it was constructed with, and o1
 	// keeps solving to its original forced value throughout.
 	TEST_CASE("u[t] = i1[t]: stream_collection_rejection") {
-		auto spec = spec_or_fail("u[t] = i1[t] && o1[t] = 0.");
+		auto spec = spec_or_fail("always (u[t] = i1[t] && o1[t] = 0).");
 		strings i1_values = { "F", "always o9[t] = 0", "F", "F" };
 		strings o1_expected = { "F", "F", "F", "F" };
 		io_context<node_t> ctx;
@@ -1049,9 +1008,9 @@ TEST_SUITE("Execution") {
 	// o1[t] = 1" clause, so the part ends up with exactly one
 	// alternative -- a clean replacement, not accumulation.
 	TEST_CASE("u[t] = i1[t]: not_any_always_replacement") {
-		auto spec = spec_or_fail("u[t] = i1[t] && o1[t] = 0.");
+		auto spec = spec_or_fail("always (u[t] = i1[t] && o1[t] = 0).");
 		strings i1_values = {
-			"F", "F o1[t] = 1", "F", "o1[t] = 1", "F"
+			"F", "F o1[t] = 1", "F", "always o1[t] = 1", "F"
 		};
 		strings u_expected = {
 			"F", "F o1[t]:tau' = 0", "F",
@@ -1103,7 +1062,7 @@ TEST_SUITE("Execution") {
 	// (values_match_normalized); "F" and "<:x> = 0" come back as they
 	// were given.
 	TEST_CASE("u[t] = 0: rule_dropped_while_u_is_zero") {
-		auto spec = spec_or_fail("u[t] = 0 && o1[t] = i1[t].");
+		auto spec = spec_or_fail("always (u[t] = 0 && o1[t] = i1[t]).");
 		strings i1_values = { "o1[t] = 1", "F", "<:x> = 0" };
 		strings o1_expected = {
 			"always o1[t]:tau' = 0", "F", "<:x> = 0"
@@ -1436,8 +1395,8 @@ TEST_SUITE("with inputs and outputs") {
 	// over-correcting. Each case checks the exact output sequence, so a
 	// spurious verdict at any step is caught, not only the initial unsat.
 	TEST_CASE("guarded latch with init 0 is satisfiable (#100)") {
-		auto o1 = run_latch("(o1[0]:sbf = 0) && ((i1[t]:sbf = 1)"
-			" ? (o1[t]:sbf = o1[t-1]:sbf | 1) : (o1[t]:sbf = o1[t-1]:sbf)).",
+		auto o1 = run_latch("always ((o1[0]:sbf = 0) && ((i1[t]:sbf = 1)"
+			" ? (o1[t]:sbf = o1[t-1]:sbf | 1) : (o1[t]:sbf = o1[t-1]:sbf))).",
 			{ "0", "1", "0" }, sbf_type_id<node_t>(), 4);
 		REQUIRE ( o1.has_value() );
 		CHECK ( o1.value() == strings{ "0", "0", "1", "1" } );
@@ -1446,8 +1405,8 @@ TEST_SUITE("with inputs and outputs") {
 	// With init 1 the same spec used to pass the fixpoint but fail at step 1
 	// with "Failed to find output stream for stream 'i1'".
 	TEST_CASE("guarded latch with init 1 is satisfiable (#100)") {
-		auto o1 = run_latch("(o1[0]:sbf = 1) && ((i1[t]:sbf = 1)"
-			" ? (o1[t]:sbf = o1[t-1]:sbf | 1) : (o1[t]:sbf = o1[t-1]:sbf)).",
+		auto o1 = run_latch("always ((o1[0]:sbf = 1) && ((i1[t]:sbf = 1)"
+			" ? (o1[t]:sbf = o1[t-1]:sbf | 1) : (o1[t]:sbf = o1[t-1]:sbf))).",
 			{ "0", "1", "0" }, sbf_type_id<node_t>(), 4);
 		REQUIRE ( o1.has_value() );
 		CHECK ( o1.value() == strings{ "1", "1", "1", "1" } );
@@ -1456,8 +1415,8 @@ TEST_SUITE("with inputs and outputs") {
 	// The equation form of the same latch never had the problem (a single
 	// clause has nothing to re-align); it is the control for the two above.
 	TEST_CASE("equation form of the guarded latch runs (#100 control)") {
-		auto o1 = run_latch("(o1[0]:sbf = 0)"
-			" && (o1[t]:sbf = o1[t-1]:sbf | i1[t]:sbf).",
+		auto o1 = run_latch("always ((o1[0]:sbf = 0)"
+			" && (o1[t]:sbf = o1[t-1]:sbf | i1[t]:sbf)).",
 			{ "0", "1", "0" }, sbf_type_id<node_t>(), 4);
 		REQUIRE ( o1.has_value() );
 		CHECK ( o1.value() == strings{ "0", "0", "1", "1" } );
@@ -1465,9 +1424,9 @@ TEST_SUITE("with inputs and outputs") {
 
 	// Nested conditionals: a set/hold/clear update selected by the input.
 	TEST_CASE("three-way guarded update with init is satisfiable (#100)") {
-		auto o1 = run_latch("(o1[0]:sbf = 0) && ((i1[t]:sbf = 1)"
+		auto o1 = run_latch("always ((o1[0]:sbf = 0) && ((i1[t]:sbf = 1)"
 			" ? (o1[t]:sbf = 1) : ((i1[t]:sbf = 0)"
-			" ? (o1[t]:sbf = o1[t-1]:sbf) : (o1[t]:sbf = 0))).",
+			" ? (o1[t]:sbf = o1[t-1]:sbf) : (o1[t]:sbf = 0)))).",
 			{ "0", "1", "0" }, sbf_type_id<node_t>(), 4);
 		REQUIRE ( o1.has_value() );
 		CHECK ( o1.value() == strings{ "0", "0", "1", "1" } );
@@ -1475,10 +1434,10 @@ TEST_SUITE("with inputs and outputs") {
 
 	// Three levels of nesting, the innermost guard on the previous state.
 	TEST_CASE("three-level guarded update with init is satisfiable (#100)") {
-		auto o1 = run_latch("(o1[0]:sbf = 0) && ((i1[t]:sbf = 1)"
+		auto o1 = run_latch("always ((o1[0]:sbf = 0) && ((i1[t]:sbf = 1)"
 			" ? (o1[t]:sbf = 1) : ((i1[t]:sbf = 0)"
 			" ? ((o1[t-1]:sbf = 1) ? (o1[t]:sbf = 0)"
-			" : (o1[t]:sbf = o1[t-1]:sbf)) : (o1[t]:sbf = 0))).",
+			" : (o1[t]:sbf = o1[t-1]:sbf)) : (o1[t]:sbf = 0)))).",
 			{ "0", "1", "0", "1" }, sbf_type_id<node_t>(), 5);
 		REQUIRE ( o1.has_value() );
 		CHECK ( o1.value() == strings{ "0", "0", "1", "0", "1" } );
@@ -1489,10 +1448,10 @@ TEST_SUITE("with inputs and outputs") {
 	// did not cover this shape; the verbatim fold does.
 	TEST_CASE("guarded update coupled with a previous-state register (#100)") {
 		auto o2 = std::make_shared<vector_output_stream>();
-		auto o1 = run_latch("(o1[0]:sbf = 0) && (o2[0]:sbf = 1)"
+		auto o1 = run_latch("always ((o1[0]:sbf = 0) && (o2[0]:sbf = 1)"
 			" && ((i1[t]:sbf = 1) ? (o1[t]:sbf = o1[t-1]:sbf | 1)"
 			" : ((i1[t]:sbf = 0) ? (o1[t]:sbf = o1[t-1]:sbf)"
-			" : (o1[t]:sbf = o2[t-1]:sbf))) && (o2[t]:sbf = o1[t-1]:sbf).",
+			" : (o1[t]:sbf = o2[t-1]:sbf))) && (o2[t]:sbf = o1[t-1]:sbf)).",
 			{ "0", "1", "0", "1" }, sbf_type_id<node_t>(), 5, o2);
 		REQUIRE ( o1.has_value() );
 		CHECK ( o1.value() == strings{ "0", "0", "1", "1", "1" } );
@@ -1503,15 +1462,15 @@ TEST_SUITE("with inputs and outputs") {
 	// input has a run (o1 is 1 at all times); with init 0 an input of 1 at
 	// t = 1 demands o1[0] = 1, so the spec is genuinely unsat.
 	TEST_CASE("set branch asserting the previous state, init 1 runs (#100)") {
-		auto o1 = run_latch("(o1[0]:sbf = 1) && ((i1[t]:sbf = 1)"
-			" ? (o1[t-1]:sbf = 1 && o1[t]:sbf = 1) : (o1[t]:sbf = 1)).",
+		auto o1 = run_latch("always ((o1[0]:sbf = 1) && ((i1[t]:sbf = 1)"
+			" ? (o1[t-1]:sbf = 1 && o1[t]:sbf = 1) : (o1[t]:sbf = 1))).",
 			{ "0", "1", "0", "1" }, sbf_type_id<node_t>(), 5);
 		REQUIRE ( o1.has_value() );
 		CHECK ( o1.value() == strings{ "1", "1", "1", "1", "1" } );
 	}
 	TEST_CASE("set branch asserting the previous state, init 0 stays unsat") {
-		auto o1 = run_latch("(o1[0]:sbf = 0) && ((i1[t]:sbf = 1)"
-			" ? (o1[t-1]:sbf = 1 && o1[t]:sbf = 1) : (o1[t]:sbf = 1)).",
+		auto o1 = run_latch("always ((o1[0]:sbf = 0) && ((i1[t]:sbf = 1)"
+			" ? (o1[t-1]:sbf = 1 && o1[t]:sbf = 1) : (o1[t]:sbf = 1))).",
 			{ "0", "1", "0", "1" }, sbf_type_id<node_t>(), 5);
 		CHECK ( !o1.has_value() );
 	}
@@ -1519,9 +1478,9 @@ TEST_SUITE("with inputs and outputs") {
 	// Lookback 2 with two initial conditions: the guarded update reads two
 	// steps back, so the fixpoint still takes a step after the fix.
 	TEST_CASE("guarded latch with lookback 2 and two inits (#100)") {
-		auto o1 = run_latch("(o1[0]:sbf = 0) && (o1[1]:sbf = 1)"
+		auto o1 = run_latch("always ((o1[0]:sbf = 0) && (o1[1]:sbf = 1)"
 			" && ((i1[t]:sbf = 1) ? (o1[t]:sbf = o1[t-2]:sbf | 1)"
-			" : (o1[t]:sbf = o1[t-2]:sbf)).",
+			" : (o1[t]:sbf = o1[t-2]:sbf))).",
 			{ "0", "1", "0" }, sbf_type_id<node_t>(), 5);
 		REQUIRE ( o1.has_value() );
 		CHECK ( o1.value() == strings{ "0", "1", "0", "1", "0" } );
@@ -1529,8 +1488,8 @@ TEST_SUITE("with inputs and outputs") {
 
 	// A toggle in the else branch.
 	TEST_CASE("guarded set with toggle-else and init is satisfiable (#100)") {
-		auto o1 = run_latch("(o1[0]:sbf = 0) && ((i1[t]:sbf = 1)"
-			" ? (o1[t]:sbf = 1) : (o1[t]:sbf = o1[t-1]:sbf')).",
+		auto o1 = run_latch("always ((o1[0]:sbf = 0) && ((i1[t]:sbf = 1)"
+			" ? (o1[t]:sbf = 1) : (o1[t]:sbf = o1[t-1]:sbf'))).",
 			{ "0", "1", "0", "1" }, sbf_type_id<node_t>(), 5);
 		REQUIRE ( o1.has_value() );
 		CHECK ( o1.value() == strings{ "0", "1", "1", "0", "1" } );
@@ -1539,10 +1498,10 @@ TEST_SUITE("with inputs and outputs") {
 	// A bitvector command selecting the update of an sbf-typed state.
 #ifdef TAU_PACK_HAS_BA_BV
 	TEST_CASE("bitvector command three-way update with init (#100)") {
-		auto o1 = run_latch("(o1[0]:sbf = 0) && ((i1[t]:bv[2] = { 1 }:bv[2])"
+		auto o1 = run_latch("always ((o1[0]:sbf = 0) && ((i1[t]:bv[2] = { 1 }:bv[2])"
 			" ? (o1[t]:sbf = 1) : ((i1[t]:bv[2] = { 2 }:bv[2])"
-			" ? (o1[t]:sbf = o1[t-1]:sbf) : (o1[t]:sbf = 0))).",
-			{ "0", "1", "2", "3" }, bv_type_id<node_t>(2), 5);
+			" ? (o1[t]:sbf = o1[t-1]:sbf) : (o1[t]:sbf = 0)))).",
+			{ "0", "{ 1 }", "2", "3" }, bv_type_id<node_t>(2), 5);
 		REQUIRE ( o1.has_value() );
 		CHECK ( o1.value() == strings{ "0", "0", "1", "1", "0" } );
 	}
@@ -1553,8 +1512,8 @@ TEST_SUITE("with inputs and outputs") {
 	// with the init contradicting it at time 0 the spec is unsat and must
 	// stay so (only the interpreter's own re-alignment was wrong).
 	TEST_CASE("deliberate shifted twin with init stays unsat") {
-		auto o1 = run_latch("(o1[0]:sbf = 0) && (o1[t]:sbf = i1[t]:sbf)"
-			" && (o1[t-1]:sbf = i1[t-1]:sbf).",
+		auto o1 = run_latch("always ((o1[0]:sbf = 0) && (o1[t]:sbf = i1[t]:sbf)"
+			" && (o1[t-1]:sbf = i1[t-1]:sbf)).",
 			{ "1", "0" }, sbf_type_id<node_t>(), 3);
 		CHECK ( !o1.has_value() );
 	}
@@ -1562,17 +1521,17 @@ TEST_SUITE("with inputs and outputs") {
 	// An init at time 1 on the guarded latch: an input of 1 at t = 1 forces
 	// o1[1] = 1, contradicting the init, so for-all-inputs is unsat.
 	TEST_CASE("guarded latch with init at time 1 stays unsat") {
-		auto o1 = run_latch("(o1[1]:sbf = 0) && ((i1[t]:sbf = 1)"
-			" ? (o1[t]:sbf = o1[t-1]:sbf | 1) : (o1[t]:sbf = o1[t-1]:sbf)).",
+		auto o1 = run_latch("always ((o1[1]:sbf = 0) && ((i1[t]:sbf = 1)"
+			" ? (o1[t]:sbf = o1[t-1]:sbf | 1) : (o1[t]:sbf = o1[t-1]:sbf))).",
 			{ "0", "1", "0" }, sbf_type_id<node_t>(), 4);
 		CHECK ( !o1.has_value() );
 	}
 
 	// Two inits that contradict a pure hold stay unsat.
 	TEST_CASE("inits contradicting a guarded hold stay unsat") {
-		auto o1 = run_latch("(o1[0]:sbf = 0) && (o1[1]:sbf = 1)"
+		auto o1 = run_latch("always ((o1[0]:sbf = 0) && (o1[1]:sbf = 1)"
 			" && ((i1[t]:sbf = 1) ? (o1[t]:sbf = o1[t-1]:sbf)"
-			" : (o1[t]:sbf = o1[t-1]:sbf)).",
+			" : (o1[t]:sbf = o1[t-1]:sbf))).",
 			{ "0", "1", "0" }, sbf_type_id<node_t>(), 4);
 		CHECK ( !o1.has_value() );
 	}
@@ -1585,10 +1544,10 @@ TEST_SUITE("with inputs and outputs") {
 	// Depth 3 on two inputs.
 	TEST_CASE("depth-3 conditional on two inputs with init") {
 		strings i2_values = { "1", "1", "0", "0" };
-		auto o1 = run_latch("(o1[0]:sbf = 0) && ((i1[t]:sbf = 1)"
+		auto o1 = run_latch("always ((o1[0]:sbf = 0) && ((i1[t]:sbf = 1)"
 			" ? ((i2[t]:sbf = 1) ? (o1[t]:sbf = 1) : (o1[t]:sbf = o1[t-1]:sbf))"
 			" : ((i2[t]:sbf = 1) ? ((o1[t-1]:sbf = 1) ? (o1[t]:sbf = 0)"
-			" : (o1[t]:sbf = 1)) : (o1[t]:sbf = o1[t-1]:sbf))).",
+			" : (o1[t]:sbf = 1)) : (o1[t]:sbf = o1[t-1]:sbf)))).",
 			{ "0", "1", "1", "0" }, sbf_type_id<node_t>(), 5, nullptr, &i2_values);
 		REQUIRE ( o1.has_value() );
 		CHECK ( o1.value() == strings{ "0", "1", "1", "1", "1" } );
@@ -1598,12 +1557,12 @@ TEST_SUITE("with inputs and outputs") {
 	// toggle, otherwise hold).
 #ifdef TAU_PACK_HAS_BA_BV
 	TEST_CASE("depth-5 command chain with init (#100)") {
-		auto o1 = run_latch("(o1[0]:sbf = 0) && ((i1[t]:bv[3] = { 0 }:bv[3])"
+		auto o1 = run_latch("always ((o1[0]:sbf = 0) && ((i1[t]:bv[3] = { 0 }:bv[3])"
 			" ? (o1[t]:sbf = 1) : ((i1[t]:bv[3] = { 1 }:bv[3])"
 			" ? (o1[t]:sbf = o1[t-1]:sbf) : ((i1[t]:bv[3] = { 2 }:bv[3])"
 			" ? (o1[t]:sbf = 0) : ((i1[t]:bv[3] = { 3 }:bv[3])"
-			" ? (o1[t]:sbf = o1[t-1]:sbf') : (o1[t]:sbf = o1[t-1]:sbf))))).",
-			{ "1", "0", "3", "2", "4", "3" }, bv_type_id<node_t>(3), 7);
+			" ? (o1[t]:sbf = o1[t-1]:sbf') : (o1[t]:sbf = o1[t-1]:sbf)))))).",
+			{ "{ 1 }", "0", "3", "2", "4", "3" }, bv_type_id<node_t>(3), 7);
 		REQUIRE ( o1.has_value() );
 		CHECK ( o1.value() == strings{ "0", "0", "1", "0", "0", "0", "1" } );
 	}
@@ -1620,10 +1579,10 @@ TEST_SUITE("with inputs and outputs") {
 	// 3: hold 1; 4: 1,1 -> 0; 5: hold 0; 6: prev 0 -> o1[3] = 1; 7: hold 1;
 	// 8: 1,1 -> 0; 9: hold 0; 10: prev 0 -> o1[7] = 1; 11: hold 1.
 	TEST_CASE("depth-3 guard on the history, lookback 3, three inits (#100, #115)") {
-		auto o1 = run_latch("(o1[0]:sbf = 0) && (o1[1]:sbf = 0) && (o1[2]:sbf = 1)"
+		auto o1 = run_latch("always ((o1[0]:sbf = 0) && (o1[1]:sbf = 0) && (o1[2]:sbf = 1)"
 			" && ((i1[t]:sbf = 1) ? ((o1[t-1]:sbf = 1) ? ((o1[t-2]:sbf = 1)"
 			" ? (o1[t]:sbf = 0) : (o1[t]:sbf = 1)) : (o1[t]:sbf = o1[t-3]:sbf))"
-			" : (o1[t]:sbf = o1[t-1]:sbf)).",
+			" : (o1[t]:sbf = o1[t-1]:sbf))).",
 			{ "0", "1", "0", "1", "0", "1", "0", "1", "0", "1", "0", "1" },
 			sbf_type_id<node_t>(), 12);
 		REQUIRE ( o1.has_value() );
@@ -1635,8 +1594,8 @@ TEST_SUITE("with inputs and outputs") {
 	// whatever o1[0] is, and t >= 2 follows from it, so 1..4 are forced.
 	// o1[0] is free: i1[0] = 0 takes the else branch, leaving it o1[-1].
 	TEST_CASE("guarded latch with an init at position 2 only (#100)") {
-		auto o1 = run_latch("(o1[2]:sbf = 1) && ((i1[t]:sbf = 1)"
-			" ? (o1[t]:sbf = o1[t-1]:sbf | 1) : (o1[t]:sbf = o1[t-1]:sbf)).",
+		auto o1 = run_latch("always ((o1[2]:sbf = 1) && ((i1[t]:sbf = 1)"
+			" ? (o1[t]:sbf = o1[t-1]:sbf | 1) : (o1[t]:sbf = o1[t-1]:sbf))).",
 			{ "0", "1", "0", "1" }, sbf_type_id<node_t>(), 5);
 		REQUIRE ( o1.has_value() );
 		REQUIRE ( o1.value().size() == 5 );
@@ -1647,8 +1606,8 @@ TEST_SUITE("with inputs and outputs") {
 	// Inits at 0 and 2 with a gap: inputs (0, 0) at t = 1, 2 would force
 	// o1[2] = o1[0] = 0 against the init, so for-all-inputs is unsat.
 	TEST_CASE("guarded latch with inits at 0 and 2 stays unsat") {
-		auto o1 = run_latch("(o1[0]:sbf = 0) && (o1[2]:sbf = 1) && ((i1[t]:sbf = 1)"
-			" ? (o1[t]:sbf = o1[t-1]:sbf | 1) : (o1[t]:sbf = o1[t-1]:sbf)).",
+		auto o1 = run_latch("always ((o1[0]:sbf = 0) && (o1[2]:sbf = 1) && ((i1[t]:sbf = 1)"
+			" ? (o1[t]:sbf = o1[t-1]:sbf | 1) : (o1[t]:sbf = o1[t-1]:sbf))).",
 			{ "0", "1", "0", "1" }, sbf_type_id<node_t>(), 5);
 		CHECK ( !o1.has_value() );
 	}
@@ -1657,8 +1616,8 @@ TEST_SUITE("with inputs and outputs") {
 	// input and stays unsat (same convention as "i1[t] = o1[t] && o1[0] = 0"
 	// above).
 	TEST_CASE("guarded latch with a constant on the input stays unsat") {
-		auto o1 = run_latch("(o1[0]:sbf = 0) && (i1[1]:sbf = 1) && ((i1[t]:sbf = 1)"
-			" ? (o1[t]:sbf = o1[t-1]:sbf | 1) : (o1[t]:sbf = o1[t-1]:sbf)).",
+		auto o1 = run_latch("always ((o1[0]:sbf = 0) && (i1[1]:sbf = 1) && ((i1[t]:sbf = 1)"
+			" ? (o1[t]:sbf = o1[t-1]:sbf | 1) : (o1[t]:sbf = o1[t-1]:sbf))).",
 			{ "0", "1", "0", "1" }, sbf_type_id<node_t>(), 5);
 		CHECK ( !o1.has_value() );
 	}
@@ -1668,17 +1627,17 @@ TEST_SUITE("with inputs and outputs") {
 	// and o2[1] = 0 agrees with it.
 	TEST_CASE("register init at position 1 contradicting o1[0] stays unsat") {
 		auto o2 = std::make_shared<vector_output_stream>();
-		auto o1 = run_latch("(o1[0]:sbf = 0) && (o2[1]:sbf = 1) && ((i1[t]:sbf = 1)"
+		auto o1 = run_latch("always ((o1[0]:sbf = 0) && (o2[1]:sbf = 1) && ((i1[t]:sbf = 1)"
 			" ? (o1[t]:sbf = o1[t-1]:sbf | 1) : (o1[t]:sbf = o1[t-1]:sbf))"
-			" && (o2[t]:sbf = o1[t-1]:sbf).",
+			" && (o2[t]:sbf = o1[t-1]:sbf)).",
 			{ "0", "1", "0", "1" }, sbf_type_id<node_t>(), 5, o2);
 		CHECK ( !o1.has_value() );
 	}
 	TEST_CASE("register init at position 1 agreeing with o1[0] runs (#100)") {
 		auto o2 = std::make_shared<vector_output_stream>();
-		auto o1 = run_latch("(o1[0]:sbf = 0) && (o2[1]:sbf = 0) && ((i1[t]:sbf = 1)"
+		auto o1 = run_latch("always ((o1[0]:sbf = 0) && (o2[1]:sbf = 0) && ((i1[t]:sbf = 1)"
 			" ? (o1[t]:sbf = o1[t-1]:sbf | 1) : (o1[t]:sbf = o1[t-1]:sbf))"
-			" && (o2[t]:sbf = o1[t-1]:sbf).",
+			" && (o2[t]:sbf = o1[t-1]:sbf)).",
 			{ "0", "1", "0", "1" }, sbf_type_id<node_t>(), 5, o2);
 		REQUIRE ( o1.has_value() );
 		CHECK ( o1.value() == strings{ "0", "0", "1", "1", "1" } );
@@ -1695,12 +1654,12 @@ TEST_SUITE("with inputs and outputs") {
 #ifdef TAU_PACK_HAS_BA_BV
 	TEST_CASE("depth-4 command with a lookback-2 register and four inits (#100)") {
 		auto o2 = std::make_shared<vector_output_stream>();
-		auto o1 = run_latch("(o1[0]:sbf = 0) && (o1[1]:sbf = 1) && (o2[0]:sbf = 0)"
+		auto o1 = run_latch("always ((o1[0]:sbf = 0) && (o1[1]:sbf = 1) && (o2[0]:sbf = 0)"
 			" && (o2[1]:sbf = 0) && ((i1[t]:bv[2] = { 1 }:bv[2]) ? (o1[t]:sbf = 1)"
 			" : ((i1[t]:bv[2] = { 0 }:bv[2]) ? (o1[t]:sbf = o1[t-1]:sbf)"
 			" : ((i1[t]:bv[2] = { 2 }:bv[2]) ? (o1[t]:sbf = o1[t-2]:sbf)"
-			" : (o1[t]:sbf = 0)))) && (o2[t]:sbf = o1[t-2]:sbf).",
-			{ "2", "1", "0", "3" }, bv_type_id<node_t>(2), 6, o2);
+			" : (o1[t]:sbf = 0)))) && (o2[t]:sbf = o1[t-2]:sbf)).",
+			{ "2", "{ 1 }", "0", "3" }, bv_type_id<node_t>(2), 6, o2);
 		REQUIRE ( o1.has_value() );
 		CHECK ( o1.value() == strings{ "0", "1", "0", "1", "1", "0" } );
 		CHECK ( o2->get_values() == strings{ "0", "0", "0", "1", "0", "1" } );
@@ -1711,10 +1670,10 @@ TEST_SUITE("with inputs and outputs") {
 	// two steps back; the third branch is reached by a non-constant sbf
 	// input.
 	TEST_CASE("nested else branch with a lookback-2 guard, two inits (#100)") {
-		auto o1 = run_latch("(o1[0]:sbf = 0) && (o1[1]:sbf = 0) && ((i1[t]:sbf = 1)"
+		auto o1 = run_latch("always ((o1[0]:sbf = 0) && (o1[1]:sbf = 0) && ((i1[t]:sbf = 1)"
 			" ? (o1[t]:sbf = 1) : ((i1[t]:sbf = 0) ? ((o1[t-2]:sbf = 1)"
 			" ? (o1[t]:sbf = 0) : (o1[t]:sbf = o1[t-1]:sbf))"
-			" : (o1[t]:sbf = o1[t-2]:sbf))).",
+			" : (o1[t]:sbf = o1[t-2]:sbf)))).",
 			{ "0", "1", "x", "1", "0" }, sbf_type_id<node_t>(), 7);
 		REQUIRE ( o1.has_value() );
 		CHECK ( o1.value() == strings{ "0", "0", "0", "1", "0", "1", "1" } );
@@ -1724,12 +1683,12 @@ TEST_SUITE("with inputs and outputs") {
 	// both bits initialised.
 	TEST_CASE("two-bit state machine with depth-4 transitions") {
 		auto o2 = std::make_shared<vector_output_stream>();
-		auto o1 = run_latch("(o1[0]:sbf = 0) && (o2[0]:sbf = 0) && ((i1[t]:sbf = 1)"
+		auto o1 = run_latch("always ((o1[0]:sbf = 0) && (o2[0]:sbf = 0) && ((i1[t]:sbf = 1)"
 			" ? ((o1[t-1]:sbf = 0) ? ((o2[t-1]:sbf = 0)"
 			" ? ((o1[t]:sbf = 0) && (o2[t]:sbf = 1))"
 			" : ((o1[t]:sbf = 1) && (o2[t]:sbf = 0)))"
 			" : ((o1[t]:sbf = 1) && (o2[t]:sbf = 1)))"
-			" : ((o1[t]:sbf = o1[t-1]:sbf) && (o2[t]:sbf = o2[t-1]:sbf))).",
+			" : ((o1[t]:sbf = o1[t-1]:sbf) && (o2[t]:sbf = o2[t-1]:sbf)))).",
 			{ "1", "1", "0", "1" }, sbf_type_id<node_t>(), 5, o2);
 		REQUIRE ( o1.has_value() );
 		CHECK ( o1.value() == strings{ "0", "0", "1", "1", "1" } );
@@ -1778,4 +1737,57 @@ TEST_SUITE("with inputs and outputs") {
 	}
 #endif // TAU_PACK_HAS_BA_BV
 
+}
+
+// A step over tau values chooses an output by testing which of its
+// candidate parts overlap. The values are formulas over parameters, and
+// these tests are decided on their atoms, with no intersection built.
+TEST_SUITE("overlap tests of tau values") {
+
+	struct run_result {
+		strings out;
+		size_t built, decided, disagreements;
+	};
+
+	static run_result run_steps(const strings& inputs, bool check) {
+		auto spec = spec_or_fail("always (o1[t] != o1[t-1] && o1[t] != 0 "
+			"&& o1[t] != 1 && o1[t] != i1[t]).");
+		io_context<node_t> ctx;
+		ctx.add_input("i1", tau_type_id<node_t>(),
+			std::make_shared<vector_input_stream>(inputs));
+		auto o1 = std::make_shared<vector_output_stream>();
+		ctx.add_output("o1", tau_type_id<node_t>(), o1);
+		check_overlap_bdd = check;
+		overlap_intersections_built = overlap_bdd_decisions
+			= overlap_bdd_disagreements = 0;
+		auto maybe_i = run<node_t>(spec, ctx, inputs.size() + 1);
+		check_overlap_bdd = false;
+		CHECK( maybe_i.has_value() );
+		return { o1->get_values(), overlap_intersections_built,
+			overlap_bdd_decisions, overlap_bdd_disagreements };
+	}
+
+	TEST_CASE("the overlap tests of a run build no intersection") {
+		const strings in{ "<:a1> != 0", "<:a2> != 0", "<:a3> != 0" };
+		auto r = run_steps(in, false);
+		CHECK( r.out.size() == 4 );
+		CHECK( r.decided > 0 );
+		CHECK( r.built == 0 );
+	}
+
+	// Decided both ways, the answers agree; built every time, as before,
+	// the run makes as many intersections as it has tests.
+	TEST_CASE("the atoms decide as the built intersections do") {
+		for (const strings& in : { strings{ "<:a1> != 0", "<:a2> != 0",
+				"<:a3> != 0" },
+			strings{ "<:a1> != 0", "<:a1> != 0", "<:a1> != 0" },
+			strings{ "<:a1> = 0", "<:a2> != 0 && <:a1> = 0",
+				"<:a2> = 0 || <:a3> != 0" } })
+		{
+			auto r = run_steps(in, true);
+			CHECK( r.disagreements == 0 );
+			CHECK( r.built >= r.decided );
+			CHECK( r.decided > 0 );
+		}
+	}
 }

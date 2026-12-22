@@ -7,8 +7,8 @@ starts must keep the nodes the other holds.
 
 import tau_loader as tau
 
-SPEC = ("((!(i0[t] = 0)) ? ( u[t] = i0[t] && o0[t] = 0 ) : o0[t] = 1)"
-	" && (o5[t]:bv[24] = o5[t]:bv[24]).")
+SPEC = ("always (((!(i0[t] = 0)) ? ( u[t] = i0[t] && o0[t] = 0 ) : o0[t] = 1)"
+	" && (o5[t]:bv[24] = o5[t]:bv[24])).")
 RULE = ("always ( ((i1[t]:bv[24] >  i2[t]:bv[24]) && o2[t] = { #x000001 }:bv[24])"
 	" || ((i1[t]:bv[24] <= i2[t]:bv[24]) && o2[t] = { #x000000 }:bv[24]) ).")
 
@@ -36,7 +36,7 @@ def main():
 		step(i, {"i0": RULE, "i1": "100", "i2": "50"})
 	for i in interpreters:
 		outputs = step(i, {"i0": "F", "i1": "100", "i2": "50"})
-		assert outputs.get("o2") == "1", outputs
+		assert outputs.get("o2") == "{ 1 }", outputs
 	print("two interpreters: ok")
 
 

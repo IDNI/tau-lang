@@ -6,9 +6,21 @@
 # printed texts read back, and cases of the printer reviews.
 # known stream-session: the check runs unrelated commands before the
 # formula, on its line; one of them, `G (o3[t] = 1)`, gives the stream o3
-# the type tau, which the session keeps for a later command (one input is
-# the same as separate lines, #373), so the formula's o3 prints with :tau or
-# is refused. The same holds with those commands on a line of their own.
+# the type tau, which lasts for the later commands of that line (a type
+# that inference finds lasts for the commands of its line), so the
+# formula's o3 prints with :tau or is refused. The line forgets it at its
+# end.
+# known start-at-zero: every statement of a formula sat or valid decides
+# starts at step 0, and a comparison that reads before step 0 there gets a
+# value of its own. Where that value can change the verdict, the formula
+# is refused rather than decided: under <-> always (equiv), and for sat
+# where the verdict could depend on the missing sample (sat).
+# known start-at-zero-gap: the formula is a tautology or a contradiction,
+# so no value of a read before step 0 can change its verdict, and the rule
+# gives the old one; the pass still refuses the read (beside U, in F of a
+# formula with a temporal operator, or sat of a tautology, which the bound
+# of sat does not decide). The texts echo prints for a forward read hold
+# the anchor x[t-1] = x[t-1], such a read.
 ok	w		a & 0 = 0
 ok	b		i & o1[0]:tau
 ok	b		x & 1
@@ -25,7 +37,7 @@ ok	b		((bv[4]) i[0]:bv[2])'
 ok	w		G (((bv[8]) o1[t]:bv[4])' = { 3 }:bv[8])
 # a binder printed without its type quantifies over tau
 ok	w		all x:bv[1] (x = 0 || x = 1)
-ok	b		{ { all x:bv[1] (x = 0 || x = 1) }:tau' }:tau
+ok	b		{ { all x:bv[1] (x = 0 || x = 1) }:tau' }
 ok	w		ex x:bv[1] (x != 0 && x != 1)
 # a printed binder name that captures a free variable or another binder
 ok	w		ex x x != b2147483647
@@ -50,24 +62,32 @@ ok	b		i1[0]:bv[2] !& (i2[0]:bv[2] !& i3[0]:bv[2])
 ok	b		i1[0]:bv[2] !| (i2[0]:bv[2] !| i3[0]:bv[2])
 ok	w		(x = 0 ? T : F) ? F : T
 ok	w		(a = 0 ? b = 0 : c = 0) ? d = 0 : e = 0
-# left open: the type of a free variable or of a cast operand is not printed
-known types echo:tree echo:sat n:tree n:sat dnf:tree dnf:sat	w		x:bv[1] != y:bv[1] && x:bv[1] != z:bv[1] && y:bv[1] != z:bv[1]
-known types echo:tree echo:sat dnf:tree dnf:sat	w		x:bv[1] != 1 && x:bv[1] != 0
+# a then-branch that ends in a type annotation: the separator `:` after it
+# reads as part of the annotation (`{ a }:sbf : y = 0` as the variable sbf of
+# the type y), so the branch is parenthesised. The input is written with the
+# parentheses too: without them it reads that other way, which is refused
+# (the type y is not a type).
+ok	w		z = 0 ? (x = { a }:sbf) : y = 0
+ok	w		z = 0 ? (0 = x:sbf) : y = 0
+ok	w		z = 0 ? (x = { 1 }:bv[8]) : y = 0
+# an atom of free variables printed without a type (now the atom prints it)
+ok	w		x:bv[1] != y:bv[1] && x:bv[1] != z:bv[1] && y:bv[1] != z:bv[1]
+ok	w		x:bv[1] != 1 && x:bv[1] != 0
 ok	b		(bv[16]) x:bv[8]
 ok	w		((bv[8]) y:bv[4]) x = 0
 # left open: a binder that normalization names fq1 reads back as f and q1
 ok	w		(fall y:bv[2] (y+{1}:bv[2])) = y:bv[2]
 # commands of the REPL tests
-ok	w		(G((o2[t-2] != 1) && (o2[t] = 0))) -> (G(o2[t] = 0))
+known start-at-zero-gap echo:equiv n:equiv dnf:equiv	w		(G((o2[t-2] != 1) && (o2[t] = 0))) -> (G(o2[t] = 0))
 ok	w		(G((o2[t-1] != 0) && (o1[t] != 0))) -> (G(o1[t] != 0))
-known stream-session echo:session	w		((G(F(o1[t] = 1))) && (G(o3[t-2] != 0))) -> (G(F(o1[t] = 1)))
+known stream-session start-at-zero-gap echo:session n:equiv dnf:sat	w		((G(F(o1[t] = 1))) && (G(o3[t-2] != 0))) -> (G(F(o1[t] = 1)))
 known stream-session echo:session	w		(G((o1[t] != 1) && (o3[t-1] != 1))) -> (G(o1[t] != 1))
 ok	w		x:bv[8] = {0x1F}:bv[8]
 ok	w		ex y:bv[8] (x:bv[8] << y) = { 4 }:bv[8]
 ok	w		ex y:bv[8] (x:bv[8] / y) = { 4 }:bv[8]
 ok	w		y:bv[8] = {0b101}:bv[8]
 ok	w		{16}:bv[8] * {16}:bv[8] = {0}:bv[8]
-known types echo:tree echo:sat n:tree n:sat dnf:tree dnf:sat	w		o:bv[8] = x * y
+ok	w		o:bv[8] = x * y
 ok	w		G(o1[t]:bv[1] = oi1[t-1]:bv[1]) && oi1[0]:bv[1] = 1 && o1[1]:bv[1] = 0
 ok	w		(o1[t] = 1) until (o1[t] = 0)
 ok	w		(o1[t] = 1) until (o1[t] = 0 && o1[t] = 1)
@@ -77,8 +97,8 @@ ok	w	f(x) := x = 0. f(y) := y = 1.	f(1)
 ok	w	g(x:sbf) := x:sbf.	g({a}:sbf) = {a}:sbf
 ok	w	t(a) := (ex c (a = c)).	all x (t(x))
 ok	w		always (always o1[t] = 0 && always o2[t] = 0)
-ok	w		(G(o1[t+1]:bv[1] = 1)) && ((o2[t+1]:bv[1] = 0) U (o1[t+1]:bv[1] = 0))
-ok	w		(G(o1[t+1]:bv[1] = 1)) && (F(o1[t+1]:bv[1] = 0))
+known start-at-zero-gap echo:equiv echo:sat	w		(G(o1[t+1]:bv[1] = 1)) && ((o2[t+1]:bv[1] = 0) U (o1[t+1]:bv[1] = 0))
+known start-at-zero-gap echo:equiv	w		(G(o1[t+1]:bv[1] = 1)) && (F(o1[t+1]:bv[1] = 0))
 ok	w		always (always o1[t] = 0 && always o1[t] != 0)
 ok	w		((fall y (x | y)) & y) = x & y
 ok	w		(fex x (fall x (x | y))) = y
@@ -94,13 +114,14 @@ ok	w		ex x x=0 && y=0
 ok	b		y&z
 ok	b		ax ^ bx'
 ok	w	g[n](x) := g[n-1](x) || x = 0. g[0](x) := F.	g(y)
-ok	w		always o1[t] = o1[t-2]
+known start-at-zero echo:equiv n:equiv dnf:equiv	w		always o1[t] = o1[t-2]
 ok	w		((o1[t] = 1) until (o2[t] = 1)) -> (F (o2[t] = 1))
 ok	w		G(o1[t] = 0 U o2[t] = 1)
 ok	w		(F U (o1[t]:bv[1] = 0)) -> (G (o1[t]:bv[1] = 0))
 ok	w		(o1[t] = 1) until (i1[t] = 1)
 ok	w		((X=0 && Y=0) || Z=0)
-known types echo:tree n:tree dnf:tree	b		(x:bv[8] ^ y:bv[8])
+# a term printed whole types its first free variable
+ok	b		(x:bv[8] ^ y:bv[8])
 ok	w		(X=0 && (Y=0 || Z=0))
 ok	b		((X | Y) & Z)
 ok	w		x:bv[2] min(x:bv[2], {2}:bv[2]) = {2}:bv[2]
@@ -108,15 +129,15 @@ ok	w	g[n](y) := g[n-1](y)'.	g[0](1)
 ok	w		x < x
 ok	b	g[0](x) := 0. g[n](x) := g[n-1](x)'.	g(y) fallback last
 ok	w		x:sbf > (x' & {a}:sbf)
-ok	w		{ always i1[t]:sbf = 0 }:tau' = 1
-ok	w		{ o1[t]:sbf = 1 }:tau' = { sometimes o1[t]:sbf != 1 }:tau
+ok	w		{ { always i1[t]:sbf = 0 }:tau }' = 1
+ok	w		{ { o1[t]:sbf = 1 }:tau }' = { { sometimes o1[t]:sbf != 1 }:tau }
 ok	w		{ F. }:tau' = 0
 ok	w		{ always (sometimes i1[t]:sbf = 1) }:tau = 0
-ok	w		(G (o2[t-1]:bv[1] = 1)) && (T U (i2[t]:bv[1] = o2[t]:bv[1]))
+known start-at-zero echo:equiv n:equiv dnf:equiv	w		(G (o2[t-1]:bv[1] = 1)) && (T U (i2[t]:bv[1] = o2[t]:bv[1]))
 ok	w		x = 0 && y = 0
 ok	w		x = 0 && x != 0
-known normalization n:sat dnf:sat	w		!(sometimes (o2[t] = 0 && o1[t-1] = o1[t-1])) && (sometimes o2[t] = 0)
-ok	w		!((always o2[t] = 1) && (always (o2[t] = 1 || o1[t-2] = 0)) && (sometimes o2[t-1] = 0))
+known normalization start-at-zero n:sat dnf:sat echo:equiv n:equiv dnf:equiv	w		!(sometimes (o2[t] = 0 && o1[t-1] = o1[t-1])) && (sometimes o2[t] = 0)
+known start-at-zero echo:equiv n:equiv dnf:equiv	w		!((always o2[t] = 1) && (always (o2[t] = 1 || o1[t-2] = 0)) && (sometimes o2[t-1] = 0))
 ok	w		!(sometimes o1[t] = 1)
 ok	w		(sometimes [t > 2]) && (sometimes ([t = 1] && o1[t]:bv[1] = 0))
 ok	w		x = 0 && ex y (y = 0 && x = 1)
@@ -138,7 +159,13 @@ ok	w		(o1[t] = 1) weak_until (o1[t] = 0)
 ok	w		(always o1[t] = 1) && T
 ok	b		(x & y) | z
 ok	w		(G (o1[t] = 0)) && (G (o2[t] = 1)) && (G (o1[t] = 1))
-ok	w		(G (o1[t] = 0)) && (o1[t] = 1)
+# a conjunct at a fixed step beside always, which is decided (a bare o1[t]
+# is refused as too open, below)
+ok	w		(G (o1[t] = 0)) && (o1[0] = 1)
+# known bare-atom: o1[t] under no temporal operator, which sat refuses as
+# too open; n and dnf still write the bare conjunct as always, so the texts
+# they print are decided
+known bare-atom n:sat dnf:sat	w		(G (o1[t] = 0)) && (o1[t] = 1)
 ok	w	p(X) := X = 0 && X != 0.	p(t)
 ok	w		x=0 && !x=0
 ok	w		! (all x x + { 1 } = { 1 }:bv[4])
@@ -153,15 +180,22 @@ ok	w		(X = 0) R (Y = 0)
 # {[top,top]}:qlt (known qlt: its echo was an equivalent text) is gone: a
 # qlt value is one rational, and a set constant under :qlt is refused.
 known types n:tree dnf:tree	b		{7}:bv[3]	n
-known tuple echo:unread n:unread dnf:unread	w	type P={a:sbf,b:bv[3]}.	x:P=y:P
-# a member of a tuple prints its type, read alone x.a would be tau; the
-# text still reads back in parentheses only, since a dot ends a command
-known tuple n:unread dnf:unread	w	type K={a:bv[1]}.	x:K != 0	n dnf
-known quantifier-list echo:unread	b	f(a,b):=ab.	f(fex x x,fex y y)	echo
+ok	w	type P={a:sbf,b:bv[3]}.	x:P=y:P
+# a member of a tuple prints its type, read alone x.a would be tau; read
+# alone, the printed text reads back as itself
+ok	w	type K={a:bv[1]}.	x:K != 0	n dnf
+ok	b	f(a,b):=ab.	f(fex x x,fex y y)	echo
 known command-name echo:unread	b		d & e & f & s	echo
 ok	w		ex x:bv[1] x<b2147483647	qelim
 ok	w		ex z (z=x:bv[1]&&((bv[2])z)'=0)	qelim
 ok	w		(T?T:F)?F:T	explain
 ok	w		(bv[2])1:bv[1]!={1}	core
-known history-types display:differs	w		x=0. sat !%	display
+ok	w		x=0. sat !%	display
 ok	b		{<:c>:sbf = 0}:tau	echo
+# an atom of free variables printed without their type reads back over tau
+ok	w		x:bv[17] != y:bv[17] && x !< y && y !< x
+ok	w		x:sbf & y = 0 && x != 0
+# controls: a bound variable, or a constant in another atom, types the
+# variable; these read back without the annotation too
+ok	w		(ex z:bv[17] (z != x && z !< x)) && x != y
+ok	w		x:bv[8] = { 1 }:bv[8] && x != y

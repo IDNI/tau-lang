@@ -389,13 +389,23 @@ TEST_SUITE("Tau API - every entry answers a limit") {
 				tau_api::spec_revision(i)),
 			TAU_INTERPRETER_ENTRY("run", tau_api::run(i, true)),
 			TAU_INTERPRETER_ENTRY("can_extend",
-				tau_api::can_extend(i, "o2[t] = 0")),
+				tau_api::can_extend(i, "always o2[t] = 0")),
 			TAU_INTERPRETER_ENTRY("update",
 				tau_api::update(i, "always o2[t] = 0")),
 			TAU_INTERPRETER_ENTRY("admissible_outputs",
 				tau_api::admissible_outputs(i, 4)),
 			TAU_INTERPRETER_ENTRY("approval_hash",
 				tau_api::approval_hash(i)),
+			// the inspection of an interpreter is a command too: a reset
+			// may solve again, and a path search is exponential
+			TAU_INTERPRETER_ENTRY("reset_interpreter",
+				tau_api::reset_interpreter(i)),
+			TAU_INTERPRETER_ENTRY("current_state",
+				tau_api::current_state(i)),
+			TAU_INTERPRETER_ENTRY("accumulator_state",
+				tau_api::accumulator_state(i, "a")),
+			TAU_INTERPRETER_ENTRY("boundary_traces",
+				tau_api::boundary_traces(i, 4)),
 			TAU_ENTRY("apply_preferences", tau_api::apply_preferences(
 				s_spec, preference_order{})),
 			// inference and simplification

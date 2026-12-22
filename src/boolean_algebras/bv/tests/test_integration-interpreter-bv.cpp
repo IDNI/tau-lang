@@ -32,13 +32,14 @@ strings run_forking_spec(bool on) {
 	const bool prev = interpreter<node_t>::definitional_propagation;
 	interpreter<node_t>::definitional_propagation = on;
 	auto spec = spec_or_fail(
-		"(o1[t]:bv[8] = (i1[t]:bv[8] % { 6 }:bv[8]) + { 1 }:bv[8])"
+		"always ((o1[t]:bv[8] = (i1[t]:bv[8] % { 6 }:bv[8]) + { 1 }:bv[8])"
 		" && ((o1[t]:bv[8] + { 40 }:bv[8] > { 42 }:bv[8])"
 		"   ? (o2[t]:bv[8] = { 42 }:bv[8]) : (o2[t]:bv[8] = o1[t]:bv[8] + { 40 }:bv[8]))"
 		" && ((o1[t]:bv[8] + { 2 }:bv[8] > { 4 }:bv[8])"
-		"   ? (o3[t]:bv[8] = { 1 }:bv[8]) : (o3[t]:bv[8] = { 0 }:bv[8])).");
+		"   ? (o3[t]:bv[8] = { 1 }:bv[8]) : (o3[t]:bv[8] = { 0 }:bv[8]))).");
 	io_context<node_t> ctx;
-	strings i1_values = { "1", "5", "2", "7" };
+	// a bare 1 in an input is all ones; the number one is braced
+	strings i1_values = { "{1}", "5", "2", "7" };
 	ctx.add_input("i1", bv_type_id<node_t>(8),
 		std::make_shared<vector_input_stream>(i1_values));
 	auto o2 = std::make_shared<vector_output_stream>();
@@ -61,7 +62,10 @@ TEST_SUITE("step definitional propagation (bv)") {
 		auto off = run_forking_spec(false);
 		auto on = run_forking_spec(true);
 		CHECK(off == on);
-		CHECK(on == strings{ "42", "42", "42", "42", "0", "1", "1", "0" });
+		// o2, then o3; the number one of bv[8] prints braced, as a bare 1
+		// is all ones
+		CHECK(on == strings{ "42", "42", "42", "42",
+			"0", "{ 1 }", "{ 1 }", "0" });
 	}
 }
 
@@ -101,7 +105,7 @@ TEST_SUITE("with inputs and outputs (bv)") {
 	// runs; casting the operands up, dividing, and narrowing the
 	// quotient back down keeps the result exact.
 	TEST_CASE("widening a stream through a cast") {
-		auto spec = spec_or_fail("o1[t]:bv[16] = (bv[16]) i1[t]:bv[8].");
+		auto spec = spec_or_fail("always o1[t]:bv[16] = (bv[16]) i1[t]:bv[8].");
 		io_context<node_t> ctx;
 		strings i1_values = { "200", "7" };
 		ctx.add_input("i1", bv_type_id<node_t>(8),
@@ -116,8 +120,8 @@ TEST_SUITE("with inputs and outputs (bv)") {
 	TEST_CASE("percentage via widen-multiply-divide-narrow") {
 		// 200 * 5 = 1000 wraps to 232 at 8 bits (and 232/100 = 2); at 16
 		// bits the product is exact and 1000/100 = 10 fits back into 8 bits.
-		auto spec = spec_or_fail("o1[t]:bv[8] = (bv[8]) ( ((bv[16]) i1[t]:bv[8]"
-			" * { 5 }:bv[16]) / { 100 }:bv[16] ).");
+		auto spec = spec_or_fail("always (o1[t]:bv[8] = (bv[8]) ( ((bv[16]) i1[t]:bv[8]"
+			" * { 5 }:bv[16]) / { 100 }:bv[16] )).");
 		io_context<node_t> ctx;
 		strings i1_values = { "200", "40" };
 		ctx.add_input("i1", bv_type_id<node_t>(8),
@@ -136,7 +140,7 @@ TEST_SUITE("with inputs and outputs (bv)") {
 	TEST_CASE("spec exceeding the widening cap cannot be run") {
 		bv_widening_scope widen;
 		bv_max_width_scope cap(12);
-		auto spec = spec_or_fail("o1[t]:bv[8] = i1[t]:bv[8] * i1[t]:bv[8].");
+		auto spec = spec_or_fail("always o1[t]:bv[8] = i1[t]:bv[8] * i1[t]:bv[8].");
 		io_context<node_t> ctx;
 		strings i1_values = { "3", "4" };
 		ctx.add_input("i1", bv_type_id<node_t>(8),
@@ -158,11 +162,13 @@ TEST_SUITE("with inputs and outputs (bv)") {
 	TEST_CASE("update exceeding the widening cap stops the run with the cap error") {
 		bv_widening_scope widen;
 		bv_max_width_scope cap(12);
-		auto spec = spec_or_fail("u[t] = i8[t] && o7[t]:bv[8] = i9[t]:bv[8].");
+		auto spec = spec_or_fail("always (u[t] = i8[t] && o7[t]:bv[8] = i9[t]:bv[8]).");
 		strings i1_values = {
-			"F", "o7[t]:bv[8] = i9[t]:bv[8] * i9[t]:bv[8]", "F"
+			"F", "always (o7[t]:bv[8] = i9[t]:bv[8] * i9[t]:bv[8])", "F"
 		};
-		strings i2_values = { "1", "2", "3" };
+		// a bare 1 given to a bv[8] input is all ones (255), so the values
+		// start at 5
+		strings i2_values = { "5", "6", "7" };
 		io_context<node_t> ctx;
 		ctx.add_input("i8", tau_type_id<node_t>(),
 			std::make_shared<vector_input_stream>(i1_values));
@@ -176,8 +182,8 @@ TEST_SUITE("with inputs and outputs (bv)") {
 		REQUIRE( !maybe_i.has_value() );
 		std::stringstream ss;
 		ss << maybe_i.report();
-		CHECK( ss.str().find("exceeds bv-max-width") != std::string::npos );
-		CHECK( o1->get_values() == strings{ "1" } );
+		CHECK( ss.str().find("exceeds the widest bitvector type") != std::string::npos );
+		CHECK( o1->get_values() == strings{ "5" } );
 	}
 
 	// bv widening: prove the widened semantics through a live
@@ -284,7 +290,7 @@ TEST_SUITE("with inputs and outputs (bv)") {
 		// stream-value string).
 		definitions<node_t>::instance().clear();
 		bv_widening_scope widen;
-		auto spec = spec_or_fail("u[t] = i1[t].");
+		auto spec = spec_or_fail("always u[t] = i1[t].");
 		strings i1_values = {
 			"F",
 			"always o1[t]:bv[8] = min(i2[t]:bv[8] * { 3 }:bv[8], { 100 }:bv[8])",
@@ -317,8 +323,10 @@ TEST_SUITE("with inputs and outputs (bv)") {
 	// A remapped file keeps its position across an update. Every update
 	// rebuilt each remapped stream through rebuild(), and a file stream's
 	// rebuild() opens its file again: the input from its first row, the
-	// output emptied. After the update at step 1 the run read rows 1 and
-	// 2 again, and the output file held 1, 2 instead of 1, 2, 3, 4.
+	// output emptied. After the update at step 1 the run read rows 2 and
+	// 3 again, and the output file held 2, 3 instead of 2, 3, 4, 5. A bare
+	// 1 in a row of a bv[8] input is all ones (255), so the rows start at
+	// 2.
 	TEST_CASE("pwr: an update keeps the position of remapped file streams") {
 		definitions<node_t>::instance().clear();
 		namespace fs = std::filesystem;
@@ -326,12 +334,12 @@ TEST_SUITE("with inputs and outputs (bv)") {
 		REQUIRE( fs::is_directory(dir) );
 		const std::string in_path = (dir / "in.txt").string();
 		const std::string out_path = (dir / "out.txt").string();
-		{ std::ofstream f(in_path); f << "1\n2\n3\n4\n"; }
+		{ std::ofstream f(in_path); f << "2\n3\n4\n5\n"; }
 		// The run holds both files open until it goes out of scope, before the
 		// output is read and the files removed: Windows removes no open file.
 		{
 			auto spec = spec_or_fail(
-				"u[t] = i1[t] && o9[t]:bv[8] = i9[t]:bv[8].");
+				"always (u[t] = i1[t] && o9[t]:bv[8] = i9[t]:bv[8]).");
 			strings i1_values = {
 				"F", "always o9[t]:bv[8] = i9[t]:bv[8]", "F", "F"
 			};
@@ -354,7 +362,7 @@ TEST_SUITE("with inputs and outputs (bv)") {
 			std::ifstream f(out_path);
 			for (std::string l; std::getline(f, l); ) rows.push_back(l);
 		}
-		CHECK( rows == strings{ "1", "2", "3", "4" } );
+		CHECK( rows == strings{ "2", "3", "4", "5" } );
 		std::error_code ec;
 		fs::remove_all(dir, ec);
 		CHECK_MESSAGE( !ec, ec.message() );

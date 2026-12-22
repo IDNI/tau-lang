@@ -4,6 +4,9 @@
 Each formula over o1, o2 and i1 goes through realizable, sat, valid and the
 normal forms. ltlsynt decides the first two, ltlfilt the third and the
 equivalence of each printed normal form. Past operators reach Spot as testers.
+A formula that reads t outside every temporal operator is refused as too open
+(README "Tau specifications"): the G its bare conjuncts mean goes through them
+in its place, and a formula that no such G scopes is no specification.
 The modes n1p and n2p (the latter with a temporal operator) read the fixed
 steps o1[0] and i1[1] too, alone and in o1[t] = i1[1]: a fixed step is one
 value of the trace, so Spot reads each case of its value at the outermost
@@ -126,9 +129,10 @@ def conjuncts(f):
 
 
 def invariant_reading(f):
-    """f as tau reads it: without a future operator, or beside another
-    conjunct, a clause with no future operator is an `always` (README
-    "Lookback initialization")."""
+    """f with the G it means written out: without a future operator, or
+    beside another conjunct, a clause with no future operator is an
+    `always`. tau refuses f itself when such a clause reads t (README
+    "Tau specifications")."""
     cs = conjuncts(f)
     if not has(f, FUTURE) or len(cs) > 1:
         cs = [c if has(c, FUTURE) else ['G', c] for c in cs]
@@ -406,6 +410,9 @@ def verdict(s):
     return True if s == 'T' else False if s == 'F' else None
 
 
+# What tau answers a formula that reads t outside every temporal operator.
+TOO_OPEN = 'Time t occurs outside a temporal operator'
+
 # The share of the scoped formulas Spot was asked about that may go without
 # its answer, which leaves their realizable, sat and valid unchecked.
 SPOT_UNANSWERED_SHARE = 0.01
@@ -413,7 +420,7 @@ SPOT_UNANSWERED_SHARE = 0.01
 
 def spot_asked(rec):
     """Whether check asked Spot about a formula whose verdicts it compares."""
-    return rec.get('scoped') and 'spot_real' in rec
+    return (rec.get('scoped') or 'explicit' in rec) and 'spot_real' in rec
 
 
 def spot_unanswered(rec):
@@ -428,10 +435,20 @@ def check(f):
     if '_crash' in res:
         rec['bad'].append(['crash', res['_crash']])
         return rec
-    # README: a bare formula joined to a temporal one by more than && is refused
-    if not rec['scoped'] and all('scoped by a temporal quantifier' in res[c] for c in ('realizable', 'sat')):
-        return rec
     read = invariant_reading(f)
+    # README: a formula that reads t outside every temporal operator is
+    # refused as too open; the G it means is checked in its place, and a
+    # formula that no such G scopes is no specification
+    if not rec['scoped'] and all(TOO_OPEN in res[c] for c in ('realizable', 'sat', 'valid')):
+        if not scoped(read):
+            return rec
+        rec['explicit'] = tau_str(read)
+        res = run_tau(read)
+        rec['tau'] = res
+        if '_crash' in res:
+            rec['bad'].append(['crash', res['_crash']])
+            return rec
+    compared = rec['scoped'] or 'explicit' in rec
     lo, hi = spot_realizable(read)
     rec['spot_real'] = [lo, hi]
     rec['spot_valid'] = spot_valid(read)
@@ -441,12 +458,12 @@ def check(f):
             # the two bounds of a tester over a future operand differ
             if lo is hi or 'past over future' not in res[c]:
                 rec['bad'].append([c + '-noverdict', res[c]])
-        elif lo is not None and hi is not None and lo == hi and v != lo and rec['scoped']:
+        elif lo is not None and hi is not None and lo == hi and v != lo and compared:
             rec['bad'].append([c, v, lo])
     v = verdict(res['valid'])
     if v is None:
         rec['bad'].append(['valid-noverdict', res['valid']])
-    elif rec['spot_valid'] is not None and v != rec['spot_valid'] and rec['scoped']:
+    elif rec['spot_valid'] is not None and v != rec['spot_valid'] and compared:
         rec['bad'].append(['valid', v, rec['spot_valid']])
     # compared as verdicts: an answer with no verdict is recorded with its
     # own command line, so two undecided answers never read alike, and the
@@ -466,7 +483,7 @@ def check(f):
         except Exception as e:
             rec['bad'].append([c + '-unparsed', str(e), s])
             continue
-        if rec['scoped']:
+        if compared:
             eq = spot_equiv(read, invariant_reading(g))
             if eq is False:
                 rec['bad'].append([c + '-notequiv', s])

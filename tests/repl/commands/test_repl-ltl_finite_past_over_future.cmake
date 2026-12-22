@@ -54,8 +54,10 @@ past_over_future_test(once_over_negated_release
 	"sat F(O(!((${_o1} = 0) R (${_o2} = 0)))) && G(${_o2} = 0)" F)
 past_over_future_test(once_over_negated_weak_until
 	"sat F(O(!((${_o1} = 1) W (${_o2} = 1)))) && G(${_o1} = 1)" F)
+# an always statement written as one beside it (a bare conjunct with t is
+# refused as too open; always A && B is (always A) && B)
 past_over_future_test(bare_conjunct_beside
-	"sat (${_o2} = 1) && F(O(F(${_o2} = 0)))" F)
+	"sat always (${_o2} = 1) && F(O(F(${_o2} = 0)))" F)
 # the other commands of the decision
 past_over_future_test(valid_of_the_negation
 	"valid !(F(O(F(${_o2} = 1))) && G(${_o2} = 0))" T)

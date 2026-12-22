@@ -507,9 +507,11 @@ struct logging {
 			{
 			case trivial::fatal: break; // not used
 			case trivial::error:
+				std::cout.flush(); // stdout first, as the sinks are two
 				ss << "(" << LOG_ERROR_COLOR << "Error"
 					<< TC.CLEAR()<<") "; break;
 			case trivial::warning:
+				std::cout.flush(); // stdout first, as the sinks are two
 				ss << "(" << LOG_WARNING_COLOR << "Warning"
 					<< TC.CLEAR()<<") "; break;
 			case trivial::info: break; // no prefix

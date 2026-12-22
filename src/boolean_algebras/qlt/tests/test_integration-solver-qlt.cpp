@@ -260,12 +260,12 @@ TEST_SUITE("solve") {
 		const trefs xy = in_order({ "x", "y" });
 		CHECK( refused_with(answer("{0}:qlt < x:qlt && x <= {1}:qlt && "
 			"{0}:qlt <= y:qlt && y <= {1}:qlt.", solver_mode::minimum, xy),
-			std::string(idni::tau_lang::messages::no_minimum_found)
+			std::string(idni::tau_lang::messages::no_least_solution)
 			+ ": the solutions have no least point in the order x, y "
 			"(the order of first appearance): x has no least value") );
 		CHECK( refused_with(answer("x:qlt <= {1}:qlt && {0}:qlt <= y:qlt "
 			"&& y < x.", solver_mode::maximum, xy),
-			std::string(idni::tau_lang::messages::no_maximum_found)
+			std::string(idni::tau_lang::messages::no_greatest_solution)
 			+ ": the solutions have no greatest point in the order x, y "
 			"(the order of first appearance): y has no greatest value "
 			"once x is greatest") );
@@ -273,7 +273,7 @@ TEST_SUITE("solve") {
 		const trefs yx = in_order({ "y", "x" });
 		CHECK( refused_with(answer("x:qlt <= {1}:qlt && {0}:qlt <= y:qlt "
 			"&& y < x.", solver_mode::maximum, yx),
-			std::string(idni::tau_lang::messages::no_maximum_found)
+			std::string(idni::tau_lang::messages::no_greatest_solution)
 			+ ": the solutions have no greatest point in the order y, x "
 			"(the order of first appearance): y has no greatest value") );
 	}
@@ -305,7 +305,7 @@ TEST_SUITE("solve") {
 		// with no asked points the order is that of the form solve reads
 		const model m = answer(system, solver_mode::minimum);
 		CHECK( refused_with(m,
-			std::string(idni::tau_lang::messages::no_minimum_found)
+			std::string(idni::tau_lang::messages::no_least_solution)
 			+ ": the solutions have no least point in the order ") );
 		CHECK( (m.contains("error") && m.at("error").find(
 			"<:c> has no least value") != std::string::npos) );
@@ -344,11 +344,11 @@ TEST_SUITE("solve") {
 		const trefs asked{ x };
 		CHECK( refused_with(answer("y:qlt = {0}:qlt.",
 			solver_mode::minimum, asked), std::string(
-				idni::tau_lang::messages::no_minimum_found)
+				idni::tau_lang::messages::no_least_solution)
 			+ ": nothing bounds the variable") );
 		CHECK( refused_with(answer("y:qlt = {0}:qlt.",
 			solver_mode::maximum, asked), std::string(
-				idni::tau_lang::messages::no_maximum_found)
+				idni::tau_lang::messages::no_greatest_solution)
 			+ ": nothing bounds the variable") );
 		CHECK( answer("y:qlt = {0}:qlt.", solver_mode::general, asked)
 			== model{ { "y", "0" } } );
@@ -1084,5 +1084,26 @@ TEST_SUITE("pick witness") {
 		REQUIRE(w);
 		CHECK(inside(q, *w));
 		CHECK(*w == qlt_rational(1, 4000000008));
+	}
+}
+
+// A comparison of a named point with a number, both constants as a value
+// read for an input stream holds them, holds for some places of the name and
+// not for others: the hooks leave it standing. It is no verdict, and a
+// candidate solution resting on it was accepted as holding.
+TEST_SUITE("var_free_holds on a comparison the hooks leave") {
+	TEST_CASE("a comparison of a named point with a number is undecided") {
+		using desc = ba_descriptor<qlt, node_t>;
+		const size_t type = get_ba_type_id<node_t>(qlt_type<node_t>());
+		tref c = tau::get(tau::bf, desc::point_constant(type,
+			qlt_rational::make_sym("c")));
+		tref zero = tau::get(tau::bf, desc::point_constant(type,
+			qlt_rational(0, 1)));
+		tref eq = tau::build_bf_eq(c, zero);
+		REQUIRE( !tau::get(eq).equals_T() );
+		REQUIRE( !tau::get(eq).equals_F() );
+		auto h = var_free_holds<node_t>(eq);
+		CHECK( !h.has_value() );
+		CHECK( report_has_code(h.report(), code::solver_error) );
 	}
 }

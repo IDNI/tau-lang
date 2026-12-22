@@ -4,6 +4,8 @@
 #include "test_tau_helpers.h"
 #include "parser_helper.h"
 
+#include <chrono>
+
 #include "ba_types_inference.h"
 
 
@@ -382,4 +384,98 @@ TEST_SUITE("type_scoped_resolver conflicts and dump") {
 		CHECK(s.find(", type: ") != std::string::npos);
 	}
 #endif // DEBUG
+}
+
+// current_types reads the current scope's member list, not the whole
+// union-find, and all_types types each node once: the answers are those of
+// a walk over every scope, and the cost of current_types does not grow with
+// the scopes already closed.
+TEST_SUITE("type_scoped_resolver scope index") {
+
+	TEST_CASE("current_types lists the current scope only, all_types every node ever held") {
+		type_scoped_resolver<node_t> r;
+		tref a = tau::get("T", parse_opts_wff_no_infer).value_or(nullptr);
+		tref b = tau::get("F", parse_opts_wff_no_infer).value_or(nullptr);
+		tref c = tau::get("c = d", parse_opts_wff_no_infer).value_or(nullptr);
+		size_t bool_tid = get_ba_type_id<node_t>(bool_type<node_t>());
+		size_t sbf_tid = get_ba_type_id<node_t>(sbf_type<node_t>());
+		r.insert(a);
+		REQUIRE(!std::holds_alternative<inference_error>(r.assign(a, bool_tid)));
+		// control: the global scope sees its own node only
+		auto global = r.current_types();
+		CHECK(global.size() == 1);
+		CHECK(global.at(a) == bool_tid);
+		r.open({{ b, sbf_tid }});
+		auto inner = r.current_types();
+		REQUIRE(inner.size() == 1);
+		CHECK(inner.at(b) == sbf_tid);
+		CHECK(!inner.contains(a));
+		CHECK(!r.close().has_value());
+		// a node of a closed scope is no longer current, but all_types
+		// still lists it, typed as type_id_of types it: untyped, as the
+		// closed scope's entry is out of reach
+		r.open({{ c, sbf_tid }});
+		CHECK(!r.close().has_value());
+		auto after = r.current_types();
+		CHECK(after.size() == 1);
+		CHECK(after.at(a) == bool_tid);
+		auto all = r.all_types();
+		CHECK(all.size() == 3);
+		CHECK(all.at(a) == bool_tid);
+		CHECK(all.at(b) == untyped_type_id<node_t>());
+		CHECK(all.at(c) == untyped_type_id<node_t>());
+	}
+
+	TEST_CASE("a node held by an outer and an inner scope is typed by the inner one") {
+		type_scoped_resolver<node_t> r;
+		tref a = tau::get("T", parse_opts_wff_no_infer).value_or(nullptr);
+		size_t bool_tid = get_ba_type_id<node_t>(bool_type<node_t>());
+		size_t sbf_tid = get_ba_type_id<node_t>(sbf_type<node_t>());
+		r.open({{ a, bool_tid }});
+		r.open({{ a, sbf_tid }});
+		auto all = r.all_types();
+		REQUIRE(all.size() == 1);
+		CHECK(all.at(a) == sbf_tid);
+		CHECK(r.current_types().at(a) == sbf_tid);
+	}
+
+	TEST_CASE("current_types costs the size of the current scope, however many scopes closed before") {
+		type_scoped_resolver<node_t> r;
+		trefs nodes {
+			tau::get("T", parse_opts_wff_no_infer).value_or(nullptr),
+			tau::get("F", parse_opts_wff_no_infer).value_or(nullptr),
+			tau::get("c = d", parse_opts_wff_no_infer).value_or(nullptr),
+			tau::get("c != d", parse_opts_wff_no_infer).value_or(nullptr) };
+		size_t sbf_tid = get_ba_type_id<node_t>(sbf_type<node_t>());
+		const size_t calls = 1000;
+		auto time_calls = [&]() {
+			const auto start = std::chrono::steady_clock::now();
+			size_t seen = 0;
+			for (size_t i = 0; i < calls; ++i)
+				seen += r.current_types().size();
+			CHECK(seen == calls); // the one node of the current scope
+			return std::chrono::duration<double>(
+				std::chrono::steady_clock::now() - start).count();
+		};
+		// control: the same calls with no closed scope at all
+		r.open({{ nodes[0], sbf_tid }});
+		const double alone = time_calls();
+		CHECK(!r.close().has_value());
+		// 40000 closed scopes of 4 nodes: 160000 entries in the
+		// union-find. A call that walked it would visit all of them,
+		// 1000 calls some 160 million map steps (seconds); a call
+		// that reads the current scope's list visits one node, as in
+		// the control. The two timings are compared with each other,
+		// so a slow machine moves both; the margin only absorbs noise.
+		const size_t scopes = 40000;
+		for (size_t i = 0; i < scopes; ++i) {
+			subtree_map<node_t, size_t> elements;
+			for (tref n : nodes) elements.emplace(n, sbf_tid);
+			r.open(elements);
+			CHECK(!r.close().has_value());
+		}
+		r.open({{ nodes[0], sbf_tid }});
+		const double after = time_calls();
+		CHECK(after < alone * 10.0 + 0.2);
+	}
 }

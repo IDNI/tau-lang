@@ -83,3 +83,26 @@ finite_guard_test(input_infinite
 	"realizable G([t = 0] || i1[0]:bv[1] = 1)" F infinite)
 finite_guard_test(output_infinite
 	"sat G([t = 0] || o1[0]:bv[1] = 1) && G(o1[t]:bv[1] = 0)" F infinite)
+
+# The instances of a conjunct are built as text, one for each step up to its
+# largest numeral, and nothing of that work creates a tree node, so the
+# limits were never polled: a numeral of a billion ran until memory was
+# gone, whatever --time-limit said. It stops at the limit now, and gives no
+# verdict. The control, with a numeral the loop finishes, keeps its answer.
+# The fixed step is 1, not 0: every statement starts at step 0, where the
+# guard is false, so a read of i1[0] makes the formula F at step 0 before
+# any instance is built (infinite semantics), and the limit is never met.
+foreach(_sem infinite finite)
+	add_repl_test(ltl_finite_fixed_step_guard-huge_numeral_stops_at_the_time_limit_${_sem}
+		"realizable G([t > 1000000000] || i1[1]:bv[1] = 1)"
+		"time limit reached" NO_TRACE ENV TAU_LTL_SEMANTICS=${_sem}
+		FLAGS --time-limit 1
+		FAIL_REGEX "%1: [TF]|ssertion|terminate called|Segmentation|Aborted|UNKNOWN"
+		TIMEOUT 60 REQUIRES ltlsynt bv)
+endforeach()
+add_repl_test(ltl_finite_fixed_step_guard-large_numeral_within_the_time_limit
+	"realizable G([t > 30] || i1[1]:bv[1] = 1)"
+	"%1: F[\r\n]" NO_TRACE ENV TAU_LTL_SEMANTICS=infinite
+	FLAGS --time-limit 60
+	FAIL_REGEX "time limit reached|${_finite_guard_fail}"
+	TIMEOUT 120 REQUIRES ltlsynt bv)

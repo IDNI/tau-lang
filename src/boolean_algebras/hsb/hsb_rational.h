@@ -175,7 +175,7 @@ public:
 
 	/// @brief An approximation, for display and tests only.
 	explicit operator double() const {
-		return num_.to_double() / den_.to_double();
+		return approximate_ratio(num_, den_);
 	}
 
 	/// @brief Platform-independent content hash.

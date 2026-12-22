@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <map>
 #include <set>
 #include <unordered_map>
 #include <unordered_set>
@@ -96,6 +97,16 @@ struct data_bdd {
 	// How many collect() and clear_memo() calls ran.
 	size_t collections = 0;
 	size_t memo_clears = 0;
+	// The memo op codes of quantify_kept() per mask and quantifier, and of
+	// rename_kept() per renaming, from 4 on (0 to 3 are apply() and neg()).
+	std::map<std::pair<std::vector<bool>, bool>, uint32_t> quantify_ops;
+	std::map<std::vector<uint32_t>, uint32_t> rename_ops;
+	// For tests: the nodes quantify() and rename() and their kept variants
+	// walked without a remembered result, in every table; with
+	// `keep_walks` false the kept variants remember nothing, as the plain
+	// ones.
+	static inline size_t walks = 0;
+	static inline bool keep_walks = true;
 
 	// A table of at most `cap` live nodes and a memo of at most `memo_cap`
 	// entries (0 for no bound), handled by `on_memo_cap` once it is reached.
@@ -284,6 +295,7 @@ struct data_bdd {
 		std::function<id(id)> go = [&](id n) -> id {
 			if (n <= T || full) return n <= T ? n : F;
 			if (auto it = seen.find(n); it != seen.end()) return it->second;
+			++walks;
 			const nd x = nodes[n];
 			const id lo = go(x.lo), hi = go(x.hi);
 			const id r = x.var < qs.size() && qs[x.var]
@@ -300,6 +312,7 @@ struct data_bdd {
 		std::function<id(id)> go = [&](id n) -> id {
 			if (n <= T) return n;
 			if (auto it = seen.find(n); it != seen.end()) return it->second;
+			++walks;
 			const nd x = nodes[n];
 			if (x.var >= to.size() || to[x.var] == leaf) {
 				ok = false;
@@ -311,6 +324,77 @@ struct data_bdd {
 		};
 		return go(a);
 	}
+	// The memo op code of `key` in `ops`, a new one for a new key.
+	template <typename Key>
+	uint32_t op_of(std::map<Key, uint32_t>& ops, const Key& key) {
+		const uint32_t next = 4 + (uint32_t)(quantify_ops.size()
+			+ rename_ops.size());
+		return ops.try_emplace(key, next).first->second;
+	}
+	// The memo op code of quantify_kept() for mask `qs` and quantifier
+	// `exists`, and of rename_kept() for renaming `to`. The lookup reads the
+	// whole key: a caller that quantifies or renames by one key many times
+	// looks its code up once and passes it.
+	uint32_t quantify_op(const std::vector<bool>& qs, bool exists) {
+		return op_of(quantify_ops, std::pair{ qs, exists });
+	}
+	uint32_t rename_op(const std::vector<uint32_t>& to) {
+		return op_of(rename_ops, to);
+	}
+	// quantify(), remembering the result of each node it walks in the
+	// memo, under an op code of its own per mask and quantifier: a later
+	// quantification of a function sharing nodes with this one walks only
+	// the nodes not met before. The entries go as those of apply() do.
+	id quantify_kept(id a, const std::vector<bool>& qs, bool exists) {
+		if (!keep_walks) return quantify(a, qs, exists);
+		return quantify_kept(a, qs, exists, quantify_op(qs, exists));
+	}
+	// quantify_kept() under `op`, the code quantify_op(qs, exists) gave.
+	id quantify_kept(id a, const std::vector<bool>& qs, bool exists,
+		uint32_t op)
+	{
+		if (!keep_walks) return quantify(a, qs, exists);
+		std::function<id(id)> go = [&](id n) -> id {
+			if (n <= T || full) return n <= T ? n : F;
+			if (const id* r = recall(op, n, F)) return *r;
+			++walks;
+			const nd x = nodes[n];
+			const id lo = go(x.lo), hi = go(x.hi);
+			const id r = x.var < qs.size() && qs[x.var]
+				? apply(exists ? 1 : 0, lo, hi) : mk(x.var, lo, hi);
+			if (!full) remember(op, n, F, r);
+			return r;
+		};
+		return go(a);
+	}
+	// rename(), remembering results as quantify_kept() does; a node whose
+	// renaming fails is not remembered.
+	id rename_kept(id a, const std::vector<uint32_t>& to, bool& ok) {
+		if (!keep_walks) return rename(a, to, ok);
+		return rename_kept(a, to, ok, rename_op(to));
+	}
+	// rename_kept() under `op`, the code rename_op(to) gave.
+	id rename_kept(id a, const std::vector<uint32_t>& to, bool& ok,
+		uint32_t op)
+	{
+		if (!keep_walks) return rename(a, to, ok);
+		std::function<id(id)> go = [&](id n) -> id {
+			if (n <= T) return n;
+			if (const id* r = recall(op, n, F)) return *r;
+			++walks;
+			const nd x = nodes[n];
+			if (x.var >= to.size() || to[x.var] == leaf) {
+				ok = false;
+				return F;
+			}
+			const id lo = go(x.lo), hi = go(x.hi);
+			const id r = mk(to[x.var], lo, hi);
+			if (ok && !full) remember(op, n, F, r);
+			return r;
+		};
+		return go(a);
+	}
+
 	// The variables `a` reads.
 	std::set<uint32_t> support(id a) const {
 		std::set<uint32_t> vs;

@@ -5,10 +5,13 @@
 
 #include <chrono>
 #include <thread>
+#include <vector>
 
 #if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
 #include <signal.h>
+#include <spawn.h>
 #include <poll.h>
+#include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #endif
@@ -89,6 +92,29 @@ TEST_SUITE("spawn_capture child processes") {
 
 #if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
 TEST_SUITE("spawn_capture child processes") {
+
+	// A tool that recurses on a formula nested an `X` per step of a delay
+	// (spawn_options::deep_stack) gets the hard limit of the stack; any other
+	// child keeps the limit of this process, which does not change.
+	TEST_CASE("a child with a deep stack gets the hard limit of the stack") {
+		auto limit_in_child = [](const char* command, bool deep) {
+			spawn_options opts;
+			opts.deep_stack = deep;
+			auto out = spawn_capture({ "/bin/sh", "-c", command }, 10,
+				[](int c) { return c == 0; }, opts);
+			REQUIRE( out.has_value() );
+			return out.value();
+		};
+		rlimit before{}, after{};
+		REQUIRE( ::getrlimit(RLIMIT_STACK, &before) == 0 );
+		const std::string hard = limit_in_child("ulimit -H -s", false);
+		const std::string soft = limit_in_child("ulimit -S -s", false);
+		CHECK( limit_in_child("ulimit -S -s", true) == hard );
+		CHECK( limit_in_child("ulimit -S -s", false) == soft );
+		REQUIRE( ::getrlimit(RLIMIT_STACK, &after) == 0 );
+		CHECK( after.rlim_cur == before.rlim_cur );
+		CHECK( after.rlim_max == before.rlim_max );
+	}
 
 	// A child closing its stdout ends the read, not the bound.
 	TEST_CASE("a child that closes its stdout is still timed out") {
@@ -184,5 +210,74 @@ TEST_SUITE("spawn_capture child processes") {
 		::close(p[0]);
 	}
 #endif
+
+	// The fallback of the platforms without a parent-death signal, run
+	// here as well: a worker starts a sleeping command in its own group
+	// with a guard, and tells the id of the group. With @p release the
+	// worker ends the guard first, as spawn_capture does when the command
+	// has ended.
+	static pid_t guarded_worker(int out[2], int ready[2], bool release) {
+		const pid_t worker = ::fork();
+		if (worker != 0) return worker;
+		::close(out[0]); ::close(ready[0]);
+		posix_spawn_file_actions_t fa;
+		posix_spawn_file_actions_init(&fa);
+		posix_spawn_file_actions_adddup2(&fa, out[1], STDOUT_FILENO);
+		posix_spawnattr_t attr;
+		posix_spawnattr_init(&attr);
+		posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP);
+		posix_spawnattr_setpgroup(&attr, 0);
+		char* argv[] = { const_cast<char*>("sleep"),
+			const_cast<char*>("60"), nullptr };
+		pid_t child = 0;
+		if (posix_spawnp(&child, "sleep", &fa, &attr, argv, environ) != 0)
+			::_exit(1);
+		parent_death_guard guard(child, { out[0], out[1] });
+		if (release) guard.release();
+		(void)!::write(ready[1], &child, sizeof child);
+		::pause();
+		::_exit(0);
+	}
+
+	TEST_CASE("the guard ends the group of a parent killed by SIGKILL") {
+		int out[2], ready[2];
+		REQUIRE( ::pipe(out) == 0 );
+		REQUIRE( ::pipe(ready) == 0 );
+		const pid_t worker = guarded_worker(out, ready, false);
+		REQUIRE( worker > 0 );
+		::close(out[1]); ::close(ready[1]);
+		pid_t child = 0;
+		REQUIRE( ::read(ready[0], &child, sizeof child) == sizeof child );
+		::kill(worker, SIGKILL);
+		::waitpid(worker, nullptr, 0);
+		// the pipe closes once the command is gone
+		pollfd pf{ out[0], POLLIN, 0 };
+		const int n = ::poll(&pf, 1, 10'000);
+		CHECK( n == 1 );
+		char c = 0;
+		if (n == 1) CHECK( ::read(out[0], &c, 1) == 0 );
+		else ::kill(-child, SIGKILL);
+		::close(out[0]); ::close(ready[0]);
+	}
+
+	// The control: once the guard is released, the death of the parent
+	// leaves the group alone.
+	TEST_CASE("a released guard leaves the group alone") {
+		int out[2], ready[2];
+		REQUIRE( ::pipe(out) == 0 );
+		REQUIRE( ::pipe(ready) == 0 );
+		const pid_t worker = guarded_worker(out, ready, true);
+		REQUIRE( worker > 0 );
+		::close(out[1]); ::close(ready[1]);
+		pid_t child = 0;
+		REQUIRE( ::read(ready[0], &child, sizeof child) == sizeof child );
+		::kill(worker, SIGKILL);
+		::waitpid(worker, nullptr, 0);
+		pollfd pf{ out[0], POLLIN, 0 };
+		CHECK( ::poll(&pf, 1, 1'500) == 0 ); // still running
+		::kill(-child, SIGKILL);
+		CHECK( ::poll(&pf, 1, 10'000) == 1 );
+		::close(out[0]); ::close(ready[0]);
+	}
 }
 #endif

@@ -81,10 +81,11 @@ TEST_SUITE("self-check of every route") {
 		CHECK(self_checked(r.report()));
 	}
 
-	// An input-free formula the LTL pipeline gives no verdict for is decided
-	// by its satisfiability, and that T is checked on the program `run`
-	// makes. `run` has none for a data quantifier under F, so the answer is
-	// the internal error of the check, as `run` refuses it. Before: T.
+	// A T is checked on the program `run` makes, and the two agree: either
+	// both have an answer, or the check fails as `run` does. The bitvector
+	// quantifier under F is one proposition of the skeleton, so the LTL
+	// pipeline decides it; before it had none, satisfiability gave T, and
+	// `run` refused the formula.
 	TEST_CASE("the sat fallback agrees with run") {
 		const std::string text =
 			"F(all x:bv[8] (o147[t]:bv[8] * x = {0}:bv[8]))";
@@ -100,6 +101,99 @@ TEST_SUITE("self-check of every route") {
 			"realizable, but the program of that verdict could not be "
 			"built") != std::string::npos);
 		else CHECK(r.value());
+	}
+
+	// An input-free formula with a quantifier over an uninterpreted
+	// constant under F. The sat fallback decided it once, and `run` could
+	// not choose the constant before the first step, so its T stood with a
+	// warning that the self-check did not run. The data game decides it
+	// now: it chooses the constant (`<:c> = 0`) and its strategy is the
+	// program the self-check runs. The T stands, checked, and is never a
+	// contradiction; sat gives the same T. The data game takes its arena
+	// from ltlsynt: without it, the next case holds.
+	TEST_CASE("a quantifier over a constant under F is decided and checked"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		const std::string text = "F(o153[t]:bv[1] = 1 && "
+			"all x:bv[8] (x * <:c>:bv[8] = {0}:bv[8]))";
+		auto fm = api<node_t>::get_formula(text);
+		REQUIRE(fm.has_value());
+		const std::string unchecked = "the self-check did not run";
+		for (const bool realizable : { true, false }) {
+			CAPTURE(realizable);
+			auto r = realizable ? api<node_t>::realizable(fm.value())
+				: api<node_t>::sat(fm.value());
+			const std::string rep = report_of(r.report());
+			INFO(rep);
+			REQUIRE(r.has_value());
+			CHECK(r.value());
+			CHECK(rep.find("self_check_reads") != std::string::npos);
+			CHECK(rep.find(unchecked) == std::string::npos);
+			CHECK(rep.find("contradicts itself") == std::string::npos);
+		}
+	}
+
+	// Without ltlsynt the data game has no arena, and the formula above is
+	// decided by its satisfiability. `run` cannot choose the constant
+	// before the first step, so the check cannot build the program: that
+	// is no contradiction of a right T, which stands with a warning that
+	// the self-check did not run.
+	TEST_CASE("without ltlsynt the sat fallback keeps its T unchecked"
+		* doctest::skip(ltlsynt_available()))
+	{
+		const std::string text = "F(o154[t]:bv[1] = 1 && "
+			"all x:bv[8] (x * <:c>:bv[8] = {0}:bv[8]))";
+		auto fm = api<node_t>::get_formula(text);
+		REQUIRE(fm.has_value());
+		const std::string unchecked = "the self-check did not run, so the "
+			"verdict is not checked: the verdict is the satisfiability of "
+			"a specification that reads no input";
+		for (const bool realizable : { true, false }) {
+			CAPTURE(realizable);
+			auto r = realizable ? api<node_t>::realizable(fm.value())
+				: api<node_t>::sat(fm.value());
+			const std::string rep = report_of(r.report());
+			INFO(rep);
+			REQUIRE(r.has_value());
+			CHECK(r.value());
+			CHECK(rep.find(unchecked) != std::string::npos);
+			CHECK(rep.find("contradicts itself") == std::string::npos);
+		}
+	}
+
+	// A T that `run` refutes is contradicted, not merely unchecked, even
+	// when it is taken from the satisfiability of an input-free formula:
+	// the program is not built because the specification is unsat, and the
+	// answer is the internal error of the check. Whether the T is taken
+	// from sat is then not asked. The formula is unsat (o148 is 1 at every
+	// step from step 1 on and 0 at every step before one: written forward,
+	// as every statement starts at step 0), and the T is forged.
+	TEST_CASE("a T that run refutes stays an internal error") {
+		const std::string text =
+			"G(o148[t+1]:bv[1] = 1 && o148[t]:bv[1] = 0)";
+		auto fm = api<node_t>::get_formula(text);
+		REQUIRE(fm.has_value());
+		auto program = api<node_t>::get_interpreter(text + ".");
+		const std::string refusal = report_of(program.report());
+		INFO(refusal);
+		REQUIRE_FALSE(program.has_value());
+		REQUIRE(self_check_detail::refutes_specification(
+			program.report()));
+		bool asked = false;
+		auto r = checked_realizable_verdict<node_t>(nullptr, fm.value(),
+			result<bool>(true), [&asked] {
+				asked = true;
+				return result<bool>(true);
+			});
+		INFO(report_of(r.report()));
+		CHECK_FALSE(r.has_value());
+		CHECK(report_has_code(r.report(), code::internal_error));
+		CHECK(report_of(r.report()).find("Tau contradicts itself: it "
+			"found this specification realizable, but the program of "
+			"that verdict could not be built") != std::string::npos);
+		CHECK(report_of(r.report()).find("the self-check did not run")
+			== std::string::npos);
+		CHECK_FALSE(asked);
 	}
 
 	// Controls, the same before and after: an F runs no check, nor does a
@@ -132,12 +226,14 @@ TEST_SUITE("self-check of every route") {
 	}
 
 	// ltl_self_check gives a finding as one sentence. `run` builds no
-	// program for a data quantifier under F (above).
+	// program for a data quantifier over sbf, whose values are not listed,
+	// with a `sometimes` in its scope under G: no exchange moves it, and the
+	// skeleton has no proposition for it.
 	TEST_CASE("ltl_self_check names a program that cannot be built"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		auto fm = api<node_t>::get_formula(
-			"F(all x:bv[8] (o151[t]:bv[8] * x = {0}:bv[8]))");
+			"G(all x:sbf F(o151[t]:sbf = x))");
 		REQUIRE(fm.has_value());
 		auto found = ltl_self_check<node_t>(fm.value(), 4);
 		INFO(report_of(found.report()));

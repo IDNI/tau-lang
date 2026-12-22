@@ -161,6 +161,56 @@ TEST_SUITE("simplify_using_equality_sort_atms") {
 		CHECK(tau::get(conjs[1]) == tau::get(orig[1]));
 	}
 
+	// The dependency order was found by comparing every pair of assignments
+	// and scanning all of them for each pick, quadratic in their number. A
+	// chain of a few thousand took seconds; it has to stay far below the
+	// timeout.
+	TEST_CASE("a long chain is ordered by dependency in little time"
+		* doctest::timeout(120))
+	{
+		const size_t n = 6000;
+		const size_t type = tau_type_id<node_t>();
+		auto var = [&](size_t k) {
+			return tau::build_bf_variable("v" + std::to_string(k), type);
+		};
+		// v_k = v_{k+1}' reads what v_{k+1} defines, the last one is 0
+		auto link = [&](size_t k) {
+			return k + 1 == n
+				? tau::build_bf_eq(var(k), tau::_0(type))
+				: tau::build_bf_eq(var(k), tau::build_bf_neg(var(k + 1)));
+		};
+		trefs conjs, expected;
+		for (size_t k = 0; k < n; ++k) {
+			conjs.push_back(link(k));
+			expected.push_back(link(n - 1 - k));
+		}
+		simplify_using_equality_sort_atms<node_t>(conjs);
+		REQUIRE(conjs.size() == n);
+		// the definitions come first: v_{n-1} = 0, then v_{n-2}, ..., v_0
+		bool in_order = true;
+		for (size_t k = 0; k < n; ++k)
+			in_order = in_order && tau::get(conjs[k]) == tau::get(expected[k]);
+		CHECK(in_order);
+	}
+
+	TEST_CASE("a long chain already in dependency order is left alone") {
+		const size_t n = 200;
+		const size_t type = tau_type_id<node_t>();
+		auto var = [&](size_t k) {
+			return tau::build_bf_variable("v" + std::to_string(k), type);
+		};
+		trefs conjs;
+		conjs.push_back(tau::build_bf_eq(var(n - 1), tau::_0(type)));
+		for (size_t k = n - 1; k-- > 0;)
+			conjs.push_back(
+				tau::build_bf_eq(var(k), tau::build_bf_neg(var(k + 1))));
+		const trefs orig = conjs;
+		simplify_using_equality_sort_atms<node_t>(conjs);
+		REQUIRE(conjs.size() == n);
+		for (size_t k = 0; k < n; ++k)
+			CHECK(tau::get(conjs[k]) == tau::get(orig[k]));
+	}
+
 	TEST_CASE("a reader placed before its definition folds either way") {
 		// Both orders of the same chain give the same simplified formula.
 		tref a = get_nso_rr("z = 0 && y = z&w && x = y'.").value().main->get();
@@ -538,6 +588,21 @@ TEST_SUITE("simplify_using_equality") {
 			"x = 0 && y = 0 || x' = 0 && z = 1 || x = 0 && w = 0");
 	}
 
+	TEST_CASE("nested_or_scope_inherits_and_undoes") {
+		// The inner disjunct z = y sees y = 0 from its enclosing scope;
+		// its own z ~ 0 must be gone in the sibling w = z, and the
+		// first disjunct's y ~ 0 must be gone in the outer sibling w = y,
+		// while x = 0 reaches every disjunct.
+		const char* sample =
+			"x = 0 && (y = x && (z = y || w = z) || w = y).";
+		tref fm = get_nso_rr(sample).value().main->get();
+		auto res_r = simplify_using_equality<node_t>(fm);
+		REQUIRE(res_r.has_value());
+		tref res = res_r.value();
+		CHECK(matches_wff_mod_and_or(res,
+			"x = 0 && (y = 0 && (z = 0 || w = z) || w = y)"));
+	}
+
 	// ── IO variable all_inputs guard ─────────────────────────────────────────────
 
 	// ── IO variable all_inputs guard ─────────────────────────────────────────────
@@ -661,7 +726,7 @@ TEST_SUITE("simplify_using_equality: non-conjunctive sub-formulas") {
 		tref expected = tau::build_wff_and(
 			tau::build_wff_imply(x0, y0),
 			tau::build_wff_imply(y0, z0));
-		CHECK( are_nso_equivalent<node_t>(res, expected) );
+		CHECK( are_nso_equivalent<node_t>(res, expected).value() );
 	}
 
 	TEST_CASE("reverse implication chain keeps both links") {
@@ -677,7 +742,7 @@ TEST_SUITE("simplify_using_equality: non-conjunctive sub-formulas") {
 		tref expected = tau::build_wff_and(
 			tau::build_wff_rimply(y0, x0),
 			tau::build_wff_rimply(z0, y0));
-		CHECK( are_nso_equivalent<node_t>(res, expected) );
+		CHECK( are_nso_equivalent<node_t>(res, expected).value() );
 	}
 
 	TEST_CASE("equivalence chain keeps both links") {
@@ -693,7 +758,7 @@ TEST_SUITE("simplify_using_equality: non-conjunctive sub-formulas") {
 		tref expected = tau::build_wff_and(
 			tau::build_wff_equiv(x0, y0),
 			tau::build_wff_equiv(y0, z0));
-		CHECK( are_nso_equivalent<node_t>(res, expected) );
+		CHECK( are_nso_equivalent<node_t>(res, expected).value() );
 	}
 }
 
@@ -748,7 +813,7 @@ TEST_SUITE("simplify_using_equality: self-containing representatives") {
 			REQUIRE( res_r.has_value() );
 			tref res = res_r.value();
 			REQUIRE(res != nullptr);
-			CHECK( are_nso_equivalent<node_t>(res, fm) );
+			CHECK( are_nso_equivalent<node_t>(res, fm).value() );
 		}
 	}
 }

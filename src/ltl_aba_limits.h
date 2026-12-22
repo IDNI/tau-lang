@@ -3,7 +3,7 @@
 /**
  * @file ltl_aba_limits.h
  * @brief Runtime limits of the LTL(ABA) synthesis game machinery that the
- * game headers (algorithm_d_game.h) need before ltl_aba.h is complete.
+ * game header (ltl_synth_game.h) needs before ltl_aba.h is complete.
  *
  * Every limit here is a runtime parameter by policy (CLI flag, REPL `set`,
  * `api::set_*`), never a header constant; ltl_aba.h documents the surface.
@@ -16,25 +16,17 @@
 #include "logging.h"
 #include "read_env.h"
 #include <algorithm>
+#include <atomic>
 #include <cstdlib>
 #include <cctype>
 #include <cstddef>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
+#include <vector>
 
 namespace idni::tau_lang {
-
-/**
- * @brief No effect, kept so that a script that sets it still runs: a
- * garbled state count of an `ltlsynt` HOA is one above the length of its
- * text (hoa_scan::scan), and no number decides whether a HOA is read.
- *
- * Runtime parameter (`--ltl-hoa-max-states`, REPL
- * `set ltl-hoa-max-states`, `api::set_ltl_hoa_max_states`). Default 2^22.
- * Read through @ref ltl_hoa_max_states.
- */
-inline size_t ltl_hoa_max_states_param = size_t(1) << 22;
 
 /**
  * @brief Cap on the states, and on the covers of one state, of the tableau
@@ -49,41 +41,15 @@ inline size_t ltl_hoa_max_states_param = size_t(1) << 22;
 inline size_t ltl_ctl_star_tableau_max_states_param = 64;
 
 /**
- * @brief Cap on the DNF cubes a HOA guard label may expand into in the
- * Algorithm D product game; a guard beyond it is refused (no verdict).
- *
- * Runtime parameter by policy (`--ltl-guard-max-cubes`, REPL
- * `set ltl-guard-max-cubes`, `api::set_ltl_guard_max_cubes`); 0 = unlimited.
- * Default 512. Read through @ref ltl_guard_max_cubes.
+ * @brief Retired: the option `--ltl-refinement-rounds` (REPL
+ * `set ltl-refinement-rounds`, `api::set_ltl_max_refinement_rounds`) has no
+ * effect. The ABA-oracle refinement of `is_ltl_aba_realizable` blocks one
+ * infeasible strategy edge per round and re-runs `ltlsynt`, a child that
+ * stops at the limits of the command; the loop ends when a round adds no new
+ * blocking clause, or at the time or memory limit, never at a count. Default
+ * 0. Nothing reads it.
  */
-inline size_t ltl_guard_max_cubes_param = 512;
-
-/**
- * @brief Cap on the ABA-oracle refinement rounds of `is_ltl_aba_realizable`:
- * each round blocks one infeasible strategy edge and re-runs `ltlsynt`. On
- * the cap the verdict is UNKNOWN (an error), never a false answer.
- *
- * Runtime parameter by policy (`--ltl-refinement-rounds`, REPL
- * `set ltl-refinement-rounds`, `api::set_ltl_max_refinement_rounds`);
- * 0 = unlimited. Default 64. Read through @ref ltl_max_refinement_rounds.
- */
-inline size_t ltl_max_refinement_rounds_param = 64;
-
-/**
- * @brief Cap on the rounds of one data fixpoint: the check of a strategy
- * against the data (`strategy_wins_on_data`) and each fixpoint of a data
- * game over formulas. On the cap the verdict is UNKNOWN.
- *
- * Runtime parameter by policy (`--ltl-data-fixpoint-rounds`, REPL
- * `set ltl-data-fixpoint-rounds`, `api::set_ltl_data_fixpoint_rounds`). At
- * most @ref ltl_data_fixpoint_rounds_hard, and 0 means that bound: a fixpoint
- * over formulas need not converge. Default 64. Read through
- * @ref ltl_data_fixpoint_rounds.
- */
-inline size_t ltl_data_fixpoint_rounds_param = 64;
-
-/// Hard bound on @ref ltl_data_fixpoint_rounds_param.
-inline constexpr size_t ltl_data_fixpoint_rounds_hard = 4096;
+inline size_t ltl_max_refinement_rounds_param = 0;
 
 /**
  * @brief Steps of the run that checks a realizable verdict, whichever
@@ -91,15 +57,74 @@ inline constexpr size_t ltl_data_fixpoint_rounds_hard = 4096;
  * program `run` makes violates, a run that stops before its last step, or a
  * program that cannot be built turns the verdict into an internal error,
  * unless what stopped it is a program or setting that is missing
- * (missing_configuration): the verdict then stands, with a warning. A
- * formula that looks back as many steps or more is not checked, with a
- * warning.
+ * (missing_configuration) or a strategy whose encoding is too large to
+ * execute (ltl_executable_max_depth, ltl_executable_max_width): the verdict
+ * then stands, with a warning, before the run or at the step that met it.
+ * So it does when the parts that share no output decided the verdict and `run`
+ * refuses the program of the whole (unsupported_operation), while
+ * a run of the program of each part finds nothing. A formula that looks
+ * back as many steps or more is not checked, with a warning.
  *
  * Runtime parameter by policy (`--ltl-self-check-steps`, REPL
  * `set ltl-self-check-steps`, `api::set_ltl_self_check_steps`); 0 = no
  * check. Default 64. Read through @ref ltl_self_check_steps.
  */
 inline size_t ltl_self_check_steps_param = 64;
+
+/**
+ * @brief The deepest formula a strategy may encode into for execution, in
+ * nodes of its tree from the root to its deepest leaf
+ * (encode_mealy_as_safety, encode_mealy_warmup, the single-state route, and
+ * each normalization the interpreter makes of an encoding, measured before
+ * and after it).
+ *
+ * The normalizer and the interpreter walk a formula recursively, about one
+ * call frame per node of a path, and a binary connective is two nodes (the
+ * wff and its wff_and or wff_or). The self-check of a 145-state strategy,
+ * whose one-hot encoding joined 10,440 exclusions as a left fold, overflowed
+ * the default 8 MB stack at about 10,000 nested levels, each at least one
+ * node. 2048 nodes is at most a fifth of that, which leaves room for the larger frames of an unoptimized
+ * or sanitized build and for the walks that recurse twice per node. The
+ * encodings are balanced trees over a binary state code, so their depth is
+ * that of the deepest guard plus a term logarithmic in the states and in
+ * the edges of a state: a strategy is refused for its depth only for a
+ * guard nearly that deep.
+ *
+ * A deeper encoding is refused with its size (code::out_of_range): `run`
+ * then plays the strategy of the data game on formulas when that gives one,
+ * and otherwise says so in its error, and the self-check says that it did
+ * not run, so the verdict stands unchecked. Not an option: it guards the
+ * stack; the tests lower it.
+ */
+inline size_t ltl_executable_max_depth = 2048;
+
+/**
+ * @brief The most operands of one conjunction or disjunction of a formula a
+ * strategy may encode into for execution, counted through nested ones of
+ * its kind (`a && (b && c)` has three), where the same encodings are
+ * measured as for @ref ltl_executable_max_depth.
+ *
+ * Width is bounded on its own because the normalizer folds the operands of
+ * one conjunction or disjunction into a chain as deep as their number,
+ * whatever the depth of its input: 1024 operands give a chain of about 2048
+ * nodes, within @ref ltl_executable_max_depth, so the chain the normalizer
+ * makes of an input within both bounds stays near a fifth of the depth that
+ * crashed (its normal form is measured again before the interpreter walks
+ * it).
+ * The widest junction of the encoding of a k-state strategy is the
+ * conjunction of its k transition rules (and the few atoms every edge
+ * asserts), or the edges of its busiest state: a 145-state strategy fits.
+ *
+ * A wider encoding is refused as a deeper one is. Not an option; the tests
+ * lower it.
+ */
+inline size_t ltl_executable_max_width = 1024;
+
+/// Why the latest strategy encoding of this thread was refused for its size
+/// (empty when none was), for its messages. Whether a build or a step was
+/// refused so is read from its report (strategy_refusal_in), which does not
+/// depend on which encoding ran last.
+inline thread_local std::string ltl_strategy_not_executable;
 
 /**
  * @brief Decide a conjunction whose parts share no output part by part,
@@ -127,19 +152,19 @@ inline bool overflow_warnings_param = true;
 inline constexpr size_t overflow_warnings_max = 8;
 
 /**
- * @brief Cap on the strategy paths the window oracle examines per check
- * (`window_infeasible_paths`); a hit cap yields UNKNOWN, never a verdict.
- *
- * Runtime parameter by policy (`--ltl-window-max-paths`, REPL
- * `set ltl-window-max-paths`, `api::set_ltl_window_max_paths`); 0 = unlimited.
- * Default 4096. Read through @ref ltl_window_max_paths.
+ * @brief Retired: the option `--ltl-window-max-paths` (REPL
+ * `set ltl-window-max-paths`, `api::set_ltl_window_max_paths`) has no
+ * effect. The window oracle (`window_infeasible_paths`) walks every path of
+ * a fixed depth in a finite automaton and stops only at the time or memory
+ * limit of the command. Default 0. Nothing reads it.
  */
-inline size_t ltl_window_max_paths_param = 4096;
+inline size_t ltl_window_max_paths_param = 0;
 
 /**
  * @brief Most intersections a program-set expression with a union is
- * decided as, one by one (program_set_disjuncts); an expression with more,
- * or one with a parameter, is decided as one compiled specification.
+ * decided as, one by one (program_set_intersections); an expression with
+ * more, or one with a parameter, is decided as one compiled specification.
+ * A choice of method, not a limit: either way the verdict is the same.
  *
  * Runtime parameter by policy (`--program-set-max-disjuncts`, REPL
  * `set program-set-max-disjuncts`, `api::set_program_set_max_disjuncts`);
@@ -148,15 +173,17 @@ inline size_t ltl_window_max_paths_param = 4096;
 inline size_t program_set_max_disjuncts_param = 64;
 
 /**
- * @brief Most value combinations the data game tabulates for one comparison
- * its circuits do not encode (`tabulate`); past it the comparison has no
- * code, and the game takes formula regions for it.
+ * @brief Most value combinations the first codes of a data game tabulate
+ * for one comparison their circuits do not encode (`tabulate`); past it the
+ * comparison has no code there, and the game takes formula regions for it.
  *
  * A choice of method, not a limit: one normalization per combination is
  * cheaper than the formula regions only for few combinations: the 2^24 of
  * three 8-bit values would hold a command for hours, where the formula
- * regions ask one question for the comparison. The default of the removed
- * option `ltl-data-game-max-combinations`; no option sets it.
+ * regions ask one question for the comparison. When those leave the game
+ * open, the codes built again tabulate every combination, and only the
+ * limits of the command end them. The default of the removed option
+ * `ltl-data-game-max-combinations`; no option sets it.
  */
 inline constexpr size_t data_game_tabulate_max = 4096;
 
@@ -186,32 +213,58 @@ inline size_t data_game_test_max_nodes = [] {
 }();
 
 /**
- * @brief Most observation props whose impossible joint values the skeleton
- * assumes away (`assume_observation_consistency`, 3^n feasibility checks);
- * beyond it nothing is assumed, which leaves the environment moves no data
- * produces.
- *
- * Runtime parameter by policy (`--ltl-max-observations`, REPL
- * `set ltl-max-observations`, `api::set_ltl_max_observations`). At most
- * @ref ltl_max_observations_hard, and 0 means that bound. Default 8. Read
- * through @ref ltl_max_observations.
+ * @brief A hook of the tests: the data game is played on its codes alone,
+ * never on formula regions, so a game the codes leave undecided
+ * (data_game_test_max_nodes) is left to the abstraction, which the
+ * realizability check and `run` ask only then. No option sets it: a test
+ * sets it, or TAU_TEST_DATA_GAME_NO_FORMULAS=1 when tau starts. A value
+ * other than 0 or 1 leaves it off, and the executable refuses it
+ * (data_game_test_no_formulas_bad).
  */
-inline size_t ltl_max_observations_param = 8;
+/// The value of TAU_TEST_DATA_GAME_NO_FORMULAS when it is neither 0 nor 1,
+/// empty otherwise.
+inline std::string data_game_test_no_formulas_bad;
+inline bool data_game_test_no_formulas = [] {
+	auto v = read_env("TAU_TEST_DATA_GAME_NO_FORMULAS");
+	if (!v.has_value() || !v.value()) return false;
+	const std::string& text = *v.value();
+	if (text.empty() || text == "0") return false;
+	if (text != "1") data_game_test_no_formulas_bad = text;
+	return text == "1";
+}();
 
-/// Hard bound on @ref ltl_max_observations_param: the masks of the
-/// observations are `size_t` bit sets, and 3^30 checks is hopeless anyway.
-inline constexpr size_t ltl_max_observations_hard = 30;
+/**
+ * @brief Retired: the option `--ltl-max-observations` (REPL
+ * `set ltl-max-observations`, `api::set_ltl_max_observations`) has no effect.
+ * `assume_observation_consistency` assumes away the impossible joint values
+ * of every observation prop, however many there are: its walk over the
+ * partial valuations (3^n feasibility checks) polls the limits of the command
+ * and stops only at the time or memory limit. Default 0. Nothing reads it.
+ */
+inline size_t ltl_max_observations_param = 0;
 
-/// The bounds of the Mealy view a data-game strategy is played through
-/// (`code_strategy::build_mealy`); past either the moves are played directly,
-/// and 0 builds no view. Set via the options `ltl-mealy-max-states` and
-/// `ltl-mealy-max-edges` (`--ltl-mealy-max-states`, `set ltl-mealy-max-states`,
-/// `TAU_LTL_MEALY_MAX_STATES`, and the same for the edges) or
-/// `api::set_ltl_mealy_max_states` / `api::set_ltl_mealy_max_edges`
-/// (defaults 4096 and 65536).
-inline size_t data_game_mealy_max_states = 4096;
+/// The bounds of the Mealy view a data-game strategy is played through when
+/// a `run` plays it (`code_strategy::build_mealy`); past either the moves
+/// are played directly, which gives the same plays. A program's strategy
+/// (`tau gen` / `tau compile`) has no moves to fall back to and no such
+/// bound: its view ends only at the room of the node table and the limits of
+/// the command.
+/// Not an option; the tests lower it to play the moves directly.
+inline size_t data_game_mealy_states = 4096;
+/// @copydoc data_game_mealy_states
+inline size_t data_game_mealy_edges = size_t{1} << 16;
+
+/**
+ * @brief Retired: the options `--ltl-mealy-max-states` and
+ * `--ltl-mealy-max-edges` (REPL `set ltl-mealy-max-states`,
+ * `api::set_ltl_mealy_max_states`, and the same for the edges) have no
+ * effect. The view of a program's strategy is not bounded, and the view a
+ * run plays through keeps its internal bounds (@ref data_game_mealy_states,
+ * @ref data_game_mealy_edges). Default 0.
+ */
+inline size_t data_game_mealy_max_states = 0;
 /// @copydoc data_game_mealy_max_states
-inline size_t data_game_mealy_max_edges = size_t{1} << 16;
+inline size_t data_game_mealy_max_edges = 0;
 
 /// The most edges of a Mealy view `tau gen` / `tau compile` carries as a
 /// table: past a few hundred edges the C++ compiler takes longer over the
@@ -222,27 +275,29 @@ inline size_t data_game_mealy_max_edges = size_t{1} << 16;
 /// (default 400).
 inline size_t compile_max_table_edges = 400;
 
-/// Seconds the cmake build `tau compile` runs may take before it is stopped
-/// and the compile fails. 0 waits for it without bound. Set via
-/// `--compile-build-timeout`, REPL `compile-build-timeout` or
-/// `api::set_compile_build_timeout` (default 3600).
-inline size_t compile_build_timeout = 3600;
+/// Retired: the option `--compile-build-timeout` (REPL
+/// `set compile-build-timeout`, `TAU_COMPILE_BUILD_TIMEOUT`,
+/// `api::set_compile_build_timeout`) has no effect. The cmake build of
+/// `tau compile` ends by itself or at the `time-limit` or `memory-limit` of
+/// the command, which spawn_capture polls; no count of seconds of its own
+/// stops it. Default 0.
+inline size_t compile_build_timeout = 0;
 
 /**
- * @brief Most atomic propositions of the product game of Algorithm D
- * (`ltl-alg D` and the qlt semantic revision), whose assignments are
- * enumerated as `1 << n`; a larger game answers UNKNOWN.
+ * @brief Retired: bound to the option `ltl-max-game-aps`, which has no
+ * effect: the product game it capped is removed.
  *
- * Runtime parameter by policy (`--ltl-max-game-aps`, REPL
- * `set ltl-max-game-aps`, `api::set_ltl_max_game_aps`). Default 30, which
- * is also the most: a signed shift is undefined at 31, and 0 reads 30.
- * Read through @ref ltl_max_game_aps.
+ * Still settable (`--ltl-max-game-aps`, REPL `set ltl-max-game-aps`,
+ * `api::set_ltl_max_game_aps`) so scripts keep running. Default 30, which
+ * is also the most; 0 reads 30. Read through @ref ltl_max_game_aps.
  */
 inline size_t ltl_max_game_aps_param = 30;
 
 /**
- * @brief Synthesis algorithm override for the omcat (qlt) encodings:
- * `"A"`, `"B"` or `"D"`, or `"auto"` for the default routing.
+ * @brief Deprecated synthesis algorithm choice: `"auto"` for the default
+ * routing; `"A"`, `"B"` and `"D"` are deprecated, and setting one warns once
+ * (@ref warn_ltl_alg_retired). None has an effect: the default routing,
+ * whose data game decides first (decide_ltl_aba_realizable), decides.
  *
  * Runtime parameter by policy (`--ltl-alg`, REPL `set ltl-alg`,
  * `api::set_ltl_algorithm`). Default `auto`; the empty string reads as
@@ -255,7 +310,9 @@ inline std::string ltl_algorithm_param = "auto";
 inline bool ltl_witness_param = false;
 
 /// Set while `explain` asks for the environment counter-strategy: it is
-/// computed into the report as with ltl-witness, without the stderr copy.
+/// computed into the report as with ltl-witness, without the stderr copy,
+/// and a route other than ltlsynt reports its own counter-strategy, or why
+/// it has none (report_env_counter_strategy).
 inline thread_local bool ltl_witness_into_report = false;
 
 /// Set while a game whose loss decides nothing is played: the testers of a
@@ -292,6 +349,17 @@ inline std::string ltl_export_strategy_file_param;
 /// what prints is what the decision decided.
 inline thread_local bool ltl_decision_output_on = true;
 
+/// Whether an ltlsynt call of a decision has an output asked of it besides
+/// its verdict: the strategy export, or the environment's counter-strategy
+/// (`ltl-witness`, `explain`). The abstraction then makes its call before
+/// the data game, which decides without it.
+inline bool ltlsynt_outputs_asked() {
+	return (ltl_decision_output_on && (!ltl_export_strategy_param.empty()
+			|| !ltl_export_strategy_file_param.empty()))
+		|| (!ltl_witness_suppressed
+			&& (ltl_witness_param || ltl_witness_into_report));
+}
+
 /// `ltl-simplification`: the level of `ltlsynt --simplify=`. Empty keeps
 /// the default of ltlsynt.
 inline std::string ltl_simplification_param;
@@ -311,9 +379,12 @@ inline bool ltl_minimize_strategy_param = false;
 
 /// `ltl-verify-strategy`: check each strategy ltlsynt returns against the
 /// formula it was asked (strategy_satisfies). One that does not satisfy it
-/// is asked again with the other constructions of ltlsynt, and when none
-/// does the answer is UNKNOWN. OFF by default: the check starts three more
-/// tools per strategy. Turn it on where a wrong strategy is not acceptable:
+/// is asked again with the other constructions of ltlsynt. When none
+/// does, ltlsynt's verdict comes without a strategy, with a warning that
+/// names the constructions rejected, and a command that needs the strategy
+/// refuses the formula. OFF by default: the check starts
+/// three more tools per strategy. Turn it on where a wrong strategy is not
+/// acceptable:
 /// for some formulas Spot 2.16 answers REALIZABLE with a strategy of its
 /// default construction that does not satisfy the formula.
 inline bool ltl_verify_strategy_param = false;
@@ -332,16 +403,18 @@ inline bool ltl_verify_strategy_param = false;
 inline size_t ltl_strategy_max_states_param = 0;
 
 /**
- * @brief Widest bitvector whose later fixed step, compared with step t in a
- * formula with since or trigger, is split into its values.
+ * @brief Over finite traces only: widest bitvector whose later fixed step,
+ * compared with step t inside since or trigger, is split into its values.
  *
  * Such a comparison c(x[k]) becomes OR_v (x[k] = v && c(v)), one case per
- * value, so each bit doubles the cases. A wider one reads a held copy of
- * x[k] and, before step k, the value ahead, which delays its clause; over
- * infinite traces the verdict is the same either way, only the encoding
- * differs, and over finite traces a clause with since or trigger that reads
- * ahead is refused. Runtime
- * parameter by policy (`--ltl-fixed-step-split-max-bits`,
+ * value, so each bit doubles the cases. A wider one, and one of any other
+ * type, reads a held copy of x[k] and, before step k, the value ahead,
+ * which the tester of the since or trigger reads up to the end of the
+ * trace. Over infinite traces such a comparison always reads its held
+ * copy, and the value ahead delays its clause: that decides alike, and
+ * the split repeats its latches and the since or trigger testers for each
+ * value, a game ltlsynt can take minutes on for 2 bits. Runtime parameter
+ * by policy (`--ltl-fixed-step-split-max-bits`,
  * REPL `set ltl-fixed-step-split-max-bits`,
  * `api::set_ltl_fixed_step_split_max_bits`);
  * 0 = never split. Default 2: ltlsynt does not finish the game of a 3-bit
@@ -364,8 +437,9 @@ inline std::string ltl_semantics_param = "infinite";
 /// through @ref ltl_subformula_propositions and @ref ltl_hybrid_propositions.
 inline std::string ltl_propositions_param = "hybrid";
 
-/// `phi-delta-crosscheck`: compare the closed form of Φ_Δ against the
-/// solver on matching shapes. It changes logging only, never a verdict.
+/// `phi-delta-crosscheck`: no effect. The closed form of Φ_Δ it compared
+/// against the solver is gone (the solver always decided); the option stays
+/// settable so that a script naming it still parses.
 inline bool phi_delta_crosscheck_param = false;
 
 
@@ -386,7 +460,8 @@ inline std::optional<std::string> ltl_algorithm_name(std::string v) {
 
 /**
  * @brief Effective synthesis algorithm choice: `"A"`, `"B"`, `"D"` or `""`
- * for the default routing.
+ * for the default routing. None routes differently: every choice takes the
+ * default routing.
  *
  * Anything other than A, B, D or auto (case-insensitive) is reported once
  * per value and thread and read as the default: a typo must not silently
@@ -405,10 +480,21 @@ inline std::string ltl_algorithm_choice() {
 }
 
 /**
- * @brief Effective largest state count accepted from an `ltlsynt` HOA
- * strategy (0 = unlimited).
+ * @brief Tells once per process that `ltl-alg A`, `B` and `D` are
+ * deprecated, when @ref ltl_algorithm_param names one of them. Every way of
+ * setting the option (`set`, the command line, the environment,
+ * `api::set_ltl_algorithm`) calls this, so the first one warns and the
+ * others stay quiet.
  */
-inline size_t ltl_hoa_max_states() { return ltl_hoa_max_states_param; }
+inline void warn_ltl_alg_retired() {
+	const auto v = ltl_algorithm_name(ltl_algorithm_param);
+	if (!v || v->empty()) return;
+	static std::atomic<bool> warned{ false };
+	if (warned.exchange(true)) return;
+	TAU_LOG_WARNING << "ltl-alg " << *v << " is deprecated and has no "
+		"effect: the default routing, whose data game decides qlt, decides "
+		"the formula";
+}
 
 /**
  * @brief Effective cap on the tableau of a CTL* `E` asked at several steps
@@ -416,20 +502,6 @@ inline size_t ltl_hoa_max_states() { return ltl_hoa_max_states_param; }
  */
 inline size_t ltl_ctl_star_tableau_max_states() {
 	return ltl_ctl_star_tableau_max_states_param;
-}
-
-/**
- * @brief Effective cap on the DNF cubes a HOA guard may expand into
- * (0 = unlimited).
- */
-inline size_t ltl_guard_max_cubes() { return ltl_guard_max_cubes_param; }
-
-/**
- * @brief Effective cap on the ABA-oracle refinement rounds of one
- * realizability check (0 = unlimited).
- */
-inline size_t ltl_max_refinement_rounds() {
-	return ltl_max_refinement_rounds_param;
 }
 
 /// The steps of the self-check of a realizable verdict (0 = no check).
@@ -440,15 +512,21 @@ inline size_t ltl_strategy_max_states() {
 	return ltl_strategy_max_states_param;
 }
 
-/// The most atomic propositions of an Algorithm D product game, 1 to 30.
+/// The value of the retired `ltl-max-game-aps`, 1 to 30 (0 reads 30); it
+/// has no effect.
 inline int ltl_max_game_aps() {
 	const size_t n = ltl_max_game_aps_param;
 	return n == 0 || n > 30 ? 30 : (int) n;
 }
 
-/// The widest bitvector a fixed step is split for, at most 16 bits.
+/// The most `ltl-fixed-step-split-max-bits` may be set to.
+inline constexpr size_t ltl_fixed_step_split_bits_cap = 16;
+
+/// The widest bitvector a fixed step is split for, at most
+/// @ref ltl_fixed_step_split_bits_cap bits.
 inline size_t ltl_fixed_step_split_max_bits() {
-	return std::min<size_t>(ltl_fixed_step_split_max_bits_param, 16);
+	return std::min<size_t>(ltl_fixed_step_split_max_bits_param,
+		ltl_fixed_step_split_bits_cap);
 }
 
 /// True when `ltl-semantics` asks for the finite traces of LTLf.
@@ -526,6 +604,74 @@ struct defer_past_forward_shift_scope {
 		const defer_past_forward_shift_scope&) = delete;
 };
 
+/// True while the parser shifts the forward references of a formula that a
+/// decision or a run takes (get_options::check_spec_time, unless
+/// get_options::start_at_zero is cleared, as for a revision an update
+/// applies to a running interpreter). Every statement
+/// of such a formula starts at step 0: shift_forward_references first
+/// rewrites a formula that reads before the current step so that the start
+/// the engine gives each clause, its deepest lookback, does not matter, or
+/// refuses it (start_reads_at_zero). Only a formula its command reads over
+/// infinite traces is rewritten, by the trace semantics in force when the
+/// command runs (a `set ltl-semantics` before it on the same line counts):
+/// over finite traces, and with A, E or `-`, the old start stays. A definition
+/// is read where it is called, and a formula the engine builds is not
+/// rewritten. While it is set, the always statements of a formula that
+/// starts at step 0 are delayed as one group, and those of any other formula
+/// of the input keep the old grouping (one stored in the history, one a
+/// command takes over finite traces): a decision that reads the formula
+/// later over infinite traces shifts it again.
+inline thread_local bool start_reads_at_zero_on = false;
+
+/// The deepest lookback the start at step 0 (start_reads_at_zero) writes
+/// out: it writes each statement of a formula that reads k steps back out
+/// at the k fixed steps before its lookback, so a formula that reads
+/// further back is refused before any instance is written, as a time point
+/// past the last one Tau represents is refused (satisfiability's
+/// no_time_point). README "Lookback initialization".
+inline constexpr size_t zero_start_max_lookback = size_t{1} << 14;
+
+/// The extent of a shift that sets start_reads_at_zero_on.
+struct start_reads_at_zero_scope {
+	bool saved = start_reads_at_zero_on;
+	start_reads_at_zero_scope() { start_reads_at_zero_on = true; }
+	~start_reads_at_zero_scope() { start_reads_at_zero_on = saved; }
+	start_reads_at_zero_scope(const start_reads_at_zero_scope&) = delete;
+	start_reads_at_zero_scope& operator=(
+		const start_reads_at_zero_scope&) = delete;
+};
+
+/// A comparison that reads before step 0 at a fixed step where the start at
+/// step 0 (start_reads_at_zero) could not fold it away, in a formula that a
+/// sat, unsat or valid command takes. The comparison as written gets one
+/// truth value of its own there (README "Lookback initialization"). The
+/// pass writes it as `o__zero_<n>[0] = 1` on a fresh output, n its index in
+/// zero_open_marks, at a place of known polarity in a formula whose
+/// statements are in negation normal form. The command fixes each mark to
+/// the value that makes the formula strongest (valid) or weakest (sat,
+/// unsat) and accepts only the verdict that then holds for every choice:
+/// T for valid and unsat, F for sat. Any other verdict is refused, naming
+/// every read left open. The command knows a mark by the name of its
+/// stream (name), which the passes after this one keep, and not by the
+/// tree the pass built, which a later pass of the parse may rebuild. The
+/// name is reserved (is_reserved_stream_name): a stream the command names
+/// with it as written is refused before a mark could stand for it, as any
+/// other command refuses a formula that still holds a mark.
+struct zero_open_mark {
+	std::string read;      ///< the read before step 0, as written
+	long long step = 0;    ///< the step it is read at
+	bool positive = true;  ///< the comparison is read positively there
+	std::string name;      ///< the mark's stream, `o__zero_<n>`
+};
+
+/// The marks the parse of the current command line made, in the order the
+/// pass made them; emptied before each line is read and after its commands
+/// ran (repl_evaluator::run_commands).
+inline thread_local std::vector<zero_open_mark> zero_open_marks;
+
+/// The prefix of the name of a mark's stream.
+inline constexpr const char* zero_open_mark_prefix = "o__zero_";
+
 /// The proposition of an LTLf skeleton that holds on the finite trace.
 inline constexpr const char* ltl_alive_prop = "__alive";
 
@@ -542,53 +688,25 @@ inline bool is_ltl_guard_stream(const std::string& name) {
 }
 
 /**
- * @brief Effective cap on the rounds of one data fixpoint, within
- * [1, @ref ltl_data_fixpoint_rounds_hard].
- */
-inline size_t ltl_data_fixpoint_rounds() {
-	const size_t n = ltl_data_fixpoint_rounds_param;
-	return n == 0 || n > ltl_data_fixpoint_rounds_hard
-		? ltl_data_fixpoint_rounds_hard : n;
-}
-
-/**
- * @brief Effective cap on the strategy paths the window oracle examines per
- * check (0 = unlimited).
- */
-inline size_t ltl_window_max_paths() { return ltl_window_max_paths_param; }
-
-/**
- * @brief Effective cap on the observation props whose joint values are
- * assumed consistent, within [1, @ref ltl_max_observations_hard].
- *
- * 0 and values above the hard bound read as the hard bound.
- */
-inline size_t ltl_max_observations() {
-	const size_t n = ltl_max_observations_param;
-	return n == 0 || n > ltl_max_observations_hard
-		? ltl_max_observations_hard : n;
-}
-
-/**
- * @brief Set when a cap of the synthesis pipeline gave up on a check whose
- * skipped part could make an UNREALIZABLE verdict wrong.
- *
- * Per thread; each reader opens an ltl_verdict_scope first and reports an
- * UNREALIZABLE result as undecided when the flag is set.
- */
-inline thread_local bool ltl_verdict_incomplete = false;
-
-/**
  * @brief Set when a feasibility check of the synthesis pipeline gave no
  * answer, so an UNREALIZABLE verdict may rest on a guess.
  *
- * Read and scoped like ltl_verdict_incomplete; the two are apart only so
- * the UNKNOWN names its cause.
+ * Per thread; each reader opens an ltl_verdict_scope first and reports an
+ * UNREALIZABLE result as undecided when the flag is set.
  */
 inline thread_local bool ltl_verdict_undecided = false;
 
 /** @brief Number of ltl_verdict_scope objects alive on this thread. */
 inline thread_local size_t ltl_verdict_scope_depth = 0;
+
+/**
+ * @brief Whether the current decision has already warned that the literals
+ * of an always-satisfiable output algebra are assumed non-empty.
+ *
+ * Cleared when the outermost ltl_verdict_scope opens, so each query says it
+ * once, not once per process.
+ */
+inline thread_local bool ltl_assumption_said = false;
 
 /**
  * @brief The environment owns the past testers that read the future, under
@@ -615,24 +733,21 @@ inline thread_local bool ltl_past_over_future_rewrite = true;
 inline thread_local bool ltl_past_from_start_time = false;
 
 /**
- * @brief Clears ltl_verdict_incomplete and ltl_verdict_undecided for one
- * decision.
+ * @brief Clears ltl_verdict_undecided for one decision.
  *
- * On exit a nested scope passes its flags on to the enclosing one, and the
- * outermost scope clears them, so one query's cap never reaches the next.
+ * On exit a nested scope passes its flag on to the enclosing one, and the
+ * outermost scope clears it, so one query's undecided check never reaches
+ * the next.
  */
 struct ltl_verdict_scope {
-	bool outer = ltl_verdict_incomplete;
 	bool outer_undecided = ltl_verdict_undecided;
 	ltl_verdict_scope() {
+		if (!ltl_verdict_scope_depth) ltl_assumption_said = false;
 		++ltl_verdict_scope_depth;
-		ltl_verdict_incomplete = false;
 		ltl_verdict_undecided = false;
 	}
 	~ltl_verdict_scope() {
 		const bool nested = --ltl_verdict_scope_depth;
-		ltl_verdict_incomplete = nested
-			&& (outer || ltl_verdict_incomplete);
 		ltl_verdict_undecided = nested
 			&& (outer_undecided || ltl_verdict_undecided);
 	}
@@ -641,28 +756,22 @@ struct ltl_verdict_scope {
 };
 
 /**
- * @brief Why an UNREALIZABLE verdict is undecided, from the flags of the
- * current ltl_verdict_scope; nullopt when neither flag is set.
+ * @brief Why an UNREALIZABLE verdict is undecided, from the flag of the
+ * current ltl_verdict_scope; nullopt when it is not set.
  * @return The cause, worded for "unrealizable only because <cause>".
  */
 inline std::optional<std::string> ltl_verdict_unknown_cause() {
-	if (ltl_verdict_undecided && ltl_verdict_incomplete)
-		return "a feasibility check gave no answer and a consistency cap "
-			"skipped checks";
 	if (ltl_verdict_undecided) return "a feasibility check gave no answer";
-	if (ltl_verdict_incomplete) return "a consistency cap skipped checks";
 	return std::nullopt;
 }
 
 /**
  * @brief The UNKNOWN message of an UNREALIZABLE verdict that rests on
- * @p cause; a cap's cause names the options that raise it.
+ * @p cause.
  */
 inline std::string ltl_verdict_unknown_message(const std::string& cause) {
-	std::string msg = "UNKNOWN: unrealizable only because " + cause;
-	if (ltl_verdict_incomplete)
-		msg += " (--max-consistency-subsets / --max-cover-products)";
-	return msg + "; realizability could not be decided";
+	return "UNKNOWN: unrealizable only because " + cause
+		+ "; realizability could not be decided";
 }
 
 /**
@@ -681,12 +790,31 @@ inline thread_local bool ltl_observed_abstraction = false;
 inline thread_local bool ltl_input_twins = false;
 
 /**
- * @brief Cleared while execution solves again a formula whose algebra
- * synthesised it propositionally with a strategy that names no data (a
- * strategy over bookkeeping bits): the default path then builds the
- * abstraction and the data game, whose strategies can be played.
+ * @brief Read by no route: no algebra synthesises its formulas
+ * propositionally any more, so every formula gets the abstraction and the
+ * game skeleton of the data game. The execution of a CTL* witness reduction
+ * still clears it.
  */
 inline thread_local bool ltl_propositional_synthesis = true;
+
+/**
+ * @brief How many decisions each route of decide_ltl_aba_realizable ended
+ * on this thread, by name: the Tau fixpoints ("fixpoints"), the parts of a
+ * split ("parts"), the exact abstraction ("exact abstraction"), the data
+ * game ("data game on codes", "data game on formulas") and, where the data
+ * game is undecided or has no arena, the abstraction and its refinement
+ * ("abstraction"). A run counts the strategy of the abstraction it plays,
+ * or takes the values of its constants from, there ("abstraction
+ * strategy").
+ * Only counted, never read by a decision: the differential test of
+ * `ltl-alg A`, `B` and `D` against the default routing
+ * (test_qlt_route_differential) reports from it which route decided each
+ * formula.
+ */
+inline thread_local std::map<std::string, size_t> ltl_route_tally;
+
+/// Counts in ltl_route_tally one decision that @p route ended.
+inline void count_ltl_route(const char* route) { ++ltl_route_tally[route]; }
 
 /**
  * @brief Set while the game of a revision is built that starts from values

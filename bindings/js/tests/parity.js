@@ -271,6 +271,17 @@ function runMalformedCases(tau) {
 	check(tau.valid(badSyntax) === null, 'valid rejects bad syntax');
 	check(tau.solve(badSyntax, 'general') === null,
 		'solve rejects bad syntax');
+	// A mode word that is none of the three is refused, not read as general.
+	for (const word of ['maximun', 'max', '']) {
+		check(tau.solve('x != 0', word) === null
+			&& tau.get_last_error() !== '',
+			`solve rejects the mode word ${JSON.stringify(word)}`);
+	}
+	// Control: the three words keep their answers.
+	for (const word of ['general', 'maximum', 'minimum']) {
+		check(tau.solve('x = 0', word) !== null,
+			`solve still answers in mode ${word}`);
+	}
 	const nativeRejected = native.nativeBool('sat', badSyntax);
 	check(nativeRejected === null, 'native also rejects bad syntax '
 		+ `(sat returned ${JSON.stringify(nativeRejected)})`);
@@ -283,7 +294,7 @@ function runMalformedCases(tau) {
 // -- interpreter ------------------------------------------------------------
 
 function runInterpreterCases(tau) {
-	const spec = 'o[t] = i[t].';
+	const spec = 'always o[t] = i[t].';
 	const inputValues = ['F', 'T', 'F'];
 
 	const handle = tau.interpreter_create(spec);
@@ -309,7 +320,7 @@ function runInterpreterCases(tau) {
 
 	// A stream named state stays apart from the step count.
 	const named = tau.interpreter_create(
-		'state : tau := out console. state[t] = i[t].');
+		'state : tau := out console. always state[t] = i[t].');
 	check(named > 0, 'interpreter_create with an output named state');
 	const namedOut = tau.interpreter_step(named, { i: 'T.' });
 	check(namedOut !== null && namedOut.outputs.state === 'T'

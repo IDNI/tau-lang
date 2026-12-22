@@ -5,6 +5,11 @@
 // 200+ tests covering: construction, is_zero/is_one, BA operations,
 // algebraic laws, splitter, normalize_sbf, and parse_sbf.
 
+#include <algorithm>
+#include <sstream>
+#include <string>
+#include <vector>
+
 #include "test_init.h"
 #include "test_Bool_helpers.h"
 #include "boolean_algebras/sbf/sbf_ba.h"
@@ -890,3 +895,123 @@ TEST_CASE("parsed and constructed zero are equal") {
 }
 
 } // TEST_SUITE parse_sbf
+
+// A conjunction of n distinct variables is a bdd n levels deep, and its
+// conjunction with a later variable, its quantification and its DNF each walk
+// every level; none may take a stack frame per level.
+TEST_CASE("a conjunction of 200000 variables is walked without recursion") {
+	const int_t n = 200000;
+	// built from the last variable down, so each step adds one node on top
+	sbf_ba chain = sone();
+	for (int_t k = n; k >= 1; --k) chain = svar(k) & chain;
+	// the new variable comes after every variable of the chain
+	const sbf_ba longer = chain & svar(n + 1);
+	CHECK(!is_sbf_zero(longer));
+	CHECK(longer != chain);
+	CHECK(is_sbf_zero(longer & sneg(n + 1)));
+	CHECK(longer->ex(n + 1) == chain);
+	CHECK(is_sbf_zero(longer->all(n + 1)));
+	const auto clauses = longer->dnf();
+	REQUIRE(clauses.size() == 1);
+	CHECK(clauses.begin()->second.size() == static_cast<size_t>(n + 1));
+}
+
+// A conjunction of n distinct named variables, the earliest named first in the
+// order of the BDD.
+static sbf_ba snamed_chain(const std::string& prefix, int_t n) {
+	std::vector<sbf_ba> vars;
+	for (int_t k = 1; k <= n; ++k)
+		vars.push_back(snamed((prefix + std::to_string(k)).c_str()));
+	sbf_ba chain = sone();
+	for (int_t k = n; k >= 1; --k) chain = vars[static_cast<size_t>(k - 1)] & chain;
+	return chain;
+}
+
+// The constant a user reads and prints is a BDD as deep as it has variables:
+// printing it counts its clauses and, past bdd_print_dnf_clauses, writes it in
+// Shannon form, a parenthesis deeper per variable.
+TEST_CASE("a constant of 200000 variables prints without recursion") {
+	const int_t n = 200000;
+	const sbf_ba chain = snamed_chain("dp", n);
+	{
+		// one clause: the names of its variables, sorted, then a count
+		std::ostringstream os;
+		os << chain;
+		const std::string s = os.str();
+		CHECK(std::count(s.begin(), s.end(), ' ') == n - 1);
+		CHECK(s.find("dp1 ") == 0);
+	}
+	// below the chain, the parity of ten later variables, of 512 clauses
+	sbf_ba parity = szero();
+	for (int k = 0; k < 10; ++k)
+		parity = parity ^ snamed(("dq" + std::to_string(k)).c_str());
+	const sbf_ba f = chain & parity;
+	CHECK(f->dnf_clauses(bdd_print_dnf_clauses + 1) > bdd_print_dnf_clauses);
+	std::ostringstream os;
+	os << f;
+	const std::string s = os.str();
+	CHECK(s.find("dp1 (") == 0);
+	CHECK(s.find("...") == std::string::npos);
+	CHECK(std::count(s.begin(), s.end(), '(')
+		== std::count(s.begin(), s.end(), ')'));
+	CHECK(std::count(s.begin(), s.end(), '(') >= n);
+}
+
+// The walk of a parse tree of sbf: a source nests as deep as it is long, and
+// the walk of its tree must not take a stack frame per operand. The tree is
+// built by hand, as the parser's shaped tree has it (a wrapper `sbf` node over
+// the operator, whose operands are wrappers in turn).
+TEST_CASE("sbf_eval_node reads a parse tree nested 200000 deep") {
+	init_bdd();
+	using P = sbf_parser;
+	auto node = [](P::nonterminal nt, auto... children) {
+		return P::tree::get(
+			P::pnode(P::instance().literal(nt), { 0, 0 }),
+			children...);
+	};
+	auto wrap = [&](tref op) { return node(P::sbf, op); };
+	const size_t deep = 200000;
+	// the first of the cases: a negation, a conjunction with one on the
+	// right, a disjunction with zero on the left, an exclusive disjunction
+	// with one on the right; value is what the tree evaluates to
+	tref f = wrap(node(P::zero));
+	bool value = false;
+	for (size_t i = 0; i != deep; ++i) switch (i % 4) {
+		case 0:
+			f = wrap(node(P::negation, f));
+			value = !value;
+			break;
+		case 1:
+			f = wrap(node(P::conjunction, f, wrap(node(P::one))));
+			break;
+		case 2:
+			f = wrap(node(P::disjunction, wrap(node(P::zero)), f));
+			break;
+		default:
+			f = wrap(node(P::exclusive_disjunction, f,
+				wrap(node(P::one))));
+			value = !value;
+			break;
+	}
+	auto r = sbf_eval_node(P::tree::traverser(f));
+	REQUIRE(r.has_value());
+	CHECK(r.value() == (value ? sone() : szero()));
+	// the same operators over named variables, short enough to read: the
+	// walk visits the operands in the order of the text
+	CHECK(spar("(a & b | c') ^ d") == ((snamed("a") & snamed("b")
+		| ~snamed("c")) ^ snamed("d")));
+}
+
+// The control: the same walks over a short chain keep their answers.
+TEST_CASE("a conjunction of three variables keeps its quantifications") {
+	const sbf_ba chain = svar(1) & svar(2) & svar(3);
+	const sbf_ba longer = chain & svar(4);
+	CHECK(!is_sbf_zero(longer));
+	CHECK(is_sbf_zero(longer & sneg(4)));
+	CHECK(longer->ex(4) == chain);
+	CHECK(is_sbf_zero(longer->all(4)));
+	CHECK(longer->ex(2) == (svar(1) & svar(3) & svar(4)));
+	const auto clauses = longer->dnf();
+	REQUIRE(clauses.size() == 1);
+	CHECK(clauses.begin()->second.size() == 4);
+}

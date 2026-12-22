@@ -44,6 +44,27 @@ TEST_SUITE("nso_ba bf operators") {
 		CHECK( (~tau::get(one))  == tau::get(zero) );
 	}
 
+	TEST_CASE("trivial 0/1 folds keep the type whichever side is untyped") {
+		const size_t tid = get_ba_type_id<node_t>(
+			pack_bool_carrier_type<node_t>());
+		REQUIRE(tid != 0);
+		const tau& z0 = tau::get_0(0);
+		const tau& o0 = tau::get_1(0);
+		const tau& zt = tau::get_0(tid);
+		const tau& ot = tau::get_1(tid);
+
+		// untyped 0 / 1 against a typed operand: order must not matter
+		CHECK( (z0 & ot) == (ot & z0) );
+		CHECK( (z0 & ot) == zt );
+		CHECK( (o0 | zt) == (zt | o0) );
+		CHECK( (o0 | zt) == ot );
+		// control: both typed, both orders give the typed constant
+		CHECK( (zt & ot) == zt );
+		CHECK( (ot & zt) == zt );
+		CHECK( (ot | zt) == ot );
+		CHECK( (zt | ot) == ot );
+	}
+
 	TEST_CASE("is_zero/is_one predicates") {
 		auto pbf = parse_bf();
 		tref x    = tau::get("X", pbf).value_or(nullptr);
@@ -127,6 +148,67 @@ TEST_SUITE("nso_ba wff operators") {
 			== tau::get(tau::build_bf_neq_0(tau::build_bf_neg(y))) );
 	}
 
+	// The fold is commutative: an equation on the left meets a bf on the
+	// right exactly as the bf on the left meets the equation.
+	TEST_CASE("an equation and a bf operand fold in either order") {
+		auto pbf = parse_bf();
+		auto pwff = parse_wff();
+		tref x  = tau::get("X", pbf).value_or(nullptr);
+		tref eq = tau::get("Y = 0", pwff).value_or(nullptr);
+		tref ne = tau::get("Y != 0", pwff).value_or(nullptr);
+		REQUIRE(x != nullptr);
+		REQUIRE(eq != nullptr);
+		REQUIRE(ne != nullptr);
+		tref y = tau::get(norm_equation<node_t>(eq))[0][0].get();
+
+		CHECK( (tau::get(eq) & tau::get(x))
+			== tau::get(tau::build_bf_eq_0(tau::build_bf_and(x, y))) );
+		CHECK( (tau::get(ne) & tau::get(x))
+			== tau::get(tau::build_bf_neq_0(tau::build_bf_and(x, y))) );
+		CHECK( (tau::get(eq) | tau::get(x))
+			== tau::get(tau::build_bf_eq_0(tau::build_bf_or(x, y))) );
+		CHECK( (tau::get(ne) | tau::get(x))
+			== tau::get(tau::build_bf_neq_0(tau::build_bf_or(x, y))) );
+		CHECK( (tau::get(eq) ^ tau::get(x))
+			== tau::get(tau::build_bf_eq_0(tau::build_bf_xor(x, y))) );
+		CHECK( (tau::get(ne) ^ tau::get(x))
+			== tau::get(tau::build_bf_neq_0(tau::build_bf_xor(x, y))) );
+		// control: two wffs still combine as wffs
+		CHECK( (tau::get(eq) & tau::get(ne))
+			== tau::get(tau::build_wff_and(eq, ne)) );
+	}
+
+	// A bf against a wff that is no (in)equation has no fold. It used to
+	// return the left operand in a release build (the assert compiles
+	// out), silently dropping the other one; the operators have no error
+	// channel, so they now note a pending error and return the left operand.
+	TEST_CASE("a bf against a conjunction wff is reported, not dropped silently") {
+		auto pbf = parse_bf();
+		auto pwff = parse_wff();
+		tref x = tau::get("X", pbf).value_or(nullptr);
+		tref w = tau::get("Y = 0 && Z = 0", pwff).value_or(nullptr);
+		REQUIRE(x != nullptr);
+		REQUIRE(w != nullptr);
+		REQUIRE(tau::get(w)[0].is(tau::wff_and));
+
+		auto reported = [](auto&& op) {
+			(void) take_pending_report();
+			op();
+			const report rep = take_pending_report();
+			return !rep.nodes().empty();
+		};
+		CHECK( reported([&] { (void) (tau::get(x) & tau::get(w)); }) );
+		CHECK( reported([&] { (void) (tau::get(w) & tau::get(x)); }) );
+		CHECK( reported([&] { (void) (tau::get(x) | tau::get(w)); }) );
+		CHECK( reported([&] { (void) (tau::get(w) | tau::get(x)); }) );
+		CHECK( reported([&] { (void) (tau::get(x) ^ tau::get(w)); }) );
+		CHECK( reported([&] { (void) (tau::get(w) ^ tau::get(x)); }) );
+		// the left operand is returned, and a fold reports nothing
+		CHECK( (tau::get(x) & tau::get(w)) == tau::get(x) );
+		(void) take_pending_report();
+		CHECK( !reported([&] { (void) (tau::get(x) & tau::get(x)); }) );
+	}
+
 	TEST_CASE("and/or/xor/neg on wff T/F constants") {
 		tref t = tau::_T();
 		tref f = tau::_F();
@@ -144,41 +226,23 @@ TEST_SUITE("nso_ba wff operators") {
 		CHECK( tau::get(f) == false );
 	}
 
-	// Compiled only outside a debug build, where the assert is compiled
-	// out and the fallback return is the real, observable behavior.
-#ifndef DEBUG
+	// A bf against a wff T/F has no fold either: in every build the left
+	// operand is returned and an error is noted for the next boundary.
 	TEST_CASE("mixing bf and wff operands falls back to the left operand "
-	          "(nso_ba wrong types)") {
+	          "with a pending report (nso_ba wrong types)") {
 		auto pbf = parse_bf();
 		tref x = tau::get("X", pbf).value_or(nullptr);
+		REQUIRE(x != nullptr);
 		tref t = tau::_T();
 
-		CHECK( (tau::get(x) & tau::get(t)) == tau::get(x) );
-		CHECK( (tau::get(x) | tau::get(t)) == tau::get(x) );
-		CHECK( (tau::get(x) ^ tau::get(t)) == tau::get(x) );
+		auto left_and_reported = [&](auto&& op) {
+			(void) take_pending_report();
+			const bool left = op() == tau::get(x);
+			const report rep = take_pending_report();
+			return left && !rep.nodes().empty();
+		};
+		CHECK( left_and_reported([&]() -> const tau& { return tau::get(x) & tau::get(t); }) );
+		CHECK( left_and_reported([&]() -> const tau& { return tau::get(x) | tau::get(t); }) );
+		CHECK( left_and_reported([&]() -> const tau& { return tau::get(x) ^ tau::get(t); }) );
 	}
-#endif
-
-#ifdef DEBUG
-#if defined(_WIN32) || defined(__EMSCRIPTEN__)
-	constexpr bool has_fork_death_check = false;
-#else
-	constexpr bool has_fork_death_check = true;
-#endif
-
-	// A debug build's assert turns a mismatched call into a real abort;
-	// only a fork can observe that without killing the whole test process.
-	TEST_CASE("mixing bf and wff operands aborts (nso_ba wrong types)"
-	          * doctest::skip(!has_fork_death_check)) {
-#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
-		auto pbf = parse_bf();
-		tref x = tau::get("X", pbf).value_or(nullptr);
-		tref t = tau::_T();
-
-		CHECK( dies_by_sigabrt([&]{ tau::get(x) & tau::get(t); }) );
-		CHECK( dies_by_sigabrt([&]{ tau::get(x) | tau::get(t); }) );
-		CHECK( dies_by_sigabrt([&]{ tau::get(x) ^ tau::get(t); }) );
-#endif
-	}
-#endif
 }

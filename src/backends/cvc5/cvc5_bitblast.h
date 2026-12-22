@@ -6,6 +6,7 @@
 #define __IDNI__TAU__BACKENDS__CVC5_BITBLAST_H__
 
 #include <cvc5/cvc5.h>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -16,6 +17,10 @@
 #include "backends/bdds/data_bdd.h"
 
 namespace idni::tau_lang {
+
+/// Widest product of two values, neither constant nor the same, that
+/// cvc5_bitblast_sat takes by default.
+inline constexpr size_t cvc5_bitblast_product_width = 10;
 
 /**
  * @brief Decides the satisfiability of a cvc5 formula over narrow bit-vectors
@@ -43,25 +48,42 @@ namespace idni::tau_lang {
  * it had, when that more than doubled its room.
  * @return The verdict, or nullopt when a sort is wider than @p max_width,
  * two values that are neither constant nor the same are multiplied at more
- * than 10 bits, an operator has no circuit here (division, remainder, and
- * anything not built by the make_term_* / make_bitvector_* builders), or
- * the BDD outgrows @p max_nodes, or the time @p deadline passes, which
- * sets @p late. nullopt says nothing about the formula.
+ * than @p max_product_width bits, a value is divided by one that is not
+ * constant at more than @p max_product_width bits, an operator has no
+ * circuit here (signed division and remainder, and anything not built by the
+ * make_term_* / make_bitvector_* builders), or the BDD outgrows
+ * @p max_nodes, or the time @p deadline passes, which sets @p late. nullopt
+ * says nothing about the formula.
  * @param deadline Time after which the BDD stops and the call declines;
  * no limit by default.
  * @param late Optional out flag (may be null); on return it is true exactly
  * when the BDD stopped at @p deadline.
+ * @param max_product_width Widest product of two values taken: past about
+ * 10 bits its BDD grows about sevenfold every two bits, so an attempt on a
+ * budget declines it at once; SIZE_MAX for no bound but the others.
+ * @param outgrown Optional out flag (may be null); on return it is true
+ * exactly when the call declined for want of room: the BDD outgrew
+ * @p max_nodes, or a product was wider than @p max_product_width. A larger
+ * table and product width may then decide the formula; no other decline
+ * changes with them.
  */
 inline std::optional<bool> cvc5_bitblast_sat(const cvc5::Term& f,
 	size_t max_width, size_t max_nodes,
 	data_bdd::clock::time_point deadline = data_bdd::clock::time_point::max(),
-	bool* late = nullptr)
+	bool* late = nullptr,
+	size_t max_product_width = cvc5_bitblast_product_width,
+	bool* outgrown = nullptr)
 {
 	using cvc5::Kind;
 	using cvc5::Term;
 	using bits = bit_circuits::bits;
 	using id = data_bdd::id;
-	constexpr size_t max_product_width = 10;
+	if (outgrown) *outgrown = false;
+	// Declines for want of room, which a larger budget may lift.
+	auto decline_outgrown = [outgrown]() -> std::optional<bool> {
+		if (outgrown) *outgrown = true;
+		return std::nullopt;
+	};
 
 	// A binder's variable list has no value of its own.
 	auto first_operand = [](const Term& t) -> size_t {
@@ -103,9 +125,15 @@ inline std::optional<bool> cvc5_bitblast_sat(const cvc5::Term& f,
 				for (size_t i = 0; i < t.getNumChildren(); ++i) {
 					if (t[i].getKind() == Kind::CONST_BITVECTOR) continue;
 					if (!factor) factor = t[i];
-					else if (t[i] != *factor) return std::nullopt;
+					else if (t[i] != *factor) return decline_outgrown();
 				}
 			}
+			// So does a quotient or a remainder by a value; one by a
+			// constant stays small.
+			if ((k == Kind::BITVECTOR_UDIV || k == Kind::BITVECTOR_UREM)
+				&& t.getSort().getBitVectorSize() > max_product_width
+				&& t[1].getKind() != Kind::CONST_BITVECTOR)
+					return decline_outgrown();
 			for (size_t i = t.getNumChildren(); i-- > 0; )
 				todo.push_back(t[i]);
 		}
@@ -116,10 +144,15 @@ inline std::optional<bool> cvc5_bitblast_sat(const cvc5::Term& f,
 	};
 	size_t max_w = 1;
 	for (size_t w : widths) max_w = std::max(max_w, w);
+	// a BDD variable is a 32-bit number below the two the table reserves
+	if (nv > (data_bdd::freed - 1) / max_w) return std::nullopt;
 
+	// node ids are 32-bit: a larger limit could never be reached
+	max_nodes = std::min(max_nodes, data_bdd::max_ids - 1);
 	// the memo of the operations grows with them; past four entries a
-	// node the attempt costs more than it is worth
-	data_bdd bdd(max_nodes, 4 * max_nodes);
+	// node the attempt costs more than it is worth (no bound past what
+	// that can count)
+	data_bdd bdd(max_nodes, max_nodes > SIZE_MAX / 4 ? 0 : 4 * max_nodes);
 	bdd.stop_at(deadline);
 	struct tell_late {
 		const data_bdd& bdd; bool* late;
@@ -128,6 +161,13 @@ inline std::optional<bool> cvc5_bitblast_sat(const cvc5::Term& f,
 
 	// A Boolean term takes one entry, a bit-vector term one per bit.
 	std::unordered_map<Term, bits> val;
+	// The bits `val` holds, and the most it may hold before the values no
+	// later term reads are dropped, whatever the BDD holds: a very wide
+	// value costs as many ids as it has bits and no node, so a chain of
+	// them (a fex of a wide body is one term per bit of it, each as wide)
+	// would fill the memory with a BDD that stays tiny.
+	constexpr size_t value_bits_floor = size_t(1) << 24;
+	size_t value_bits = 0, value_bits_cap = value_bits_floor;
 	auto each_value = [&](auto&& mark) {
 		for (const auto& [_, x] : val)
 			for (id e : x) mark(e);
@@ -153,6 +193,16 @@ inline std::optional<bool> cvc5_bitblast_sat(const cvc5::Term& f,
 			return !read.contains(e.first);
 		});
 	};
+	// After the table ran out of nodes on work that began with `room` of
+	// them: frees what no later term reads and makes room for building the
+	// term again. False when that is not worth it, and the attempt declines.
+	auto make_room_to_redo = [&](size_t room) {
+		drop_values_read();
+		bdd.collect(each_value);
+		if (!bdd.worth_redoing(room)) return false;
+		bdd.grow_at_most(4 * room + max_nodes / 64);
+		return true;
+	};
 	std::vector<std::pair<Term, bool>> stack{ { f, false } };
 	while (!stack.empty()) {
 		auto [t, expanded] = stack.back();
@@ -162,9 +212,20 @@ inline std::optional<bool> cvc5_bitblast_sat(const cvc5::Term& f,
 		if (!expanded) {
 			if (k == Kind::VARIABLE || k == Kind::CONSTANT) {
 				const size_t v = index.at(t);
+				const size_t room = bdd.room();
 				bits out(widths[v]);
 				for (size_t b = 0; b < widths[v]; ++b)
 					out[b] = bdd.var(bdd_var(v, b));
+				// Past the node limit var() returns F for the bits it
+				// could not make, so these bits are not the variable's:
+				// they are built again like any other term that ran out.
+				if (bdd.full) {
+					if (!make_room_to_redo(room))
+						return bdd.late ? std::nullopt
+							: decline_outgrown();
+					stack.push_back({ t, false });
+					continue;
+				}
 				val.emplace(t, std::move(out));
 				continue;
 			}
@@ -180,6 +241,7 @@ inline std::optional<bool> cvc5_bitblast_sat(const cvc5::Term& f,
 				for (size_t b = 0; b < s.size() && b < out.size(); ++b)
 					if (s[s.size() - 1 - b] == '1')
 						out[b] = data_bdd::T;
+				value_bits += out.size();
 				val.emplace(t, std::move(out));
 				continue;
 			}
@@ -188,6 +250,9 @@ inline std::optional<bool> cvc5_bitblast_sat(const cvc5::Term& f,
 				if (!val.contains(t[i])) stack.push_back({ t[i], false });
 			continue;
 		}
+		// The BDD checks the limits of the command only when it makes a
+		// node, which a wide term of constants and selections never does.
+		check_limits();
 		const size_t room = bdd.room();
 		const size_t n = t.getNumChildren();
 		auto arg = [&](size_t i) -> const bits& { return val.at(t[i]); };
@@ -269,10 +334,21 @@ inline std::optional<bool> cvc5_bitblast_sat(const cvc5::Term& f,
 				bits p;
 				if (!bit_circuits::mul(bdd, out, arg(i),
 					bdd.size() + max_nodes / 4, p) && !bdd.full)
-						return std::nullopt;
+						return decline_outgrown();
 				out = std::move(p);
 			}
 			break;
+		case Kind::BITVECTOR_UDIV: case Kind::BITVECTOR_UREM: {
+			// unsigned, and by 0 as SMT-LIB, cvc5 and the bitvector
+			// algebra define it: x / 0 has every bit set, x % 0 is x.
+			// A quotient gets a quarter of the table, as a product does.
+			bits q, r;
+			if (!bit_circuits::divide(bdd, arg(0), arg(1),
+				bdd.size() + max_nodes / 4, q, r) && !bdd.full)
+					return decline_outgrown();
+			out = k == Kind::BITVECTOR_UDIV ? std::move(q) : std::move(r);
+			break;
+		}
 		case Kind::BITVECTOR_SHL: case Kind::BITVECTOR_LSHR:
 			out = bit_circuits::shifted(bdd, arg(0), arg(1),
 				k == Kind::BITVECTOR_SHL);
@@ -307,22 +383,28 @@ inline std::optional<bool> cvc5_bitblast_sat(const cvc5::Term& f,
 		// ran out of, and a little more: one that needs more is declined
 		// at the cost of a small part of the table instead of all of it.
 		if (bdd.full) {
-			drop_values_read();
-			bdd.collect(each_value);
-			if (!bdd.worth_redoing(room)) return std::nullopt;
-			bdd.grow_at_most(4 * room + max_nodes / 64);
+			if (!make_room_to_redo(room))
+				return bdd.late ? std::nullopt : decline_outgrown();
 			stack.push_back({ t, true });
 			continue;
 		}
 		bdd.grow_freely();
+		value_bits += out.size();
 		val.emplace(t, std::move(out));
-		if (bdd.wants_collect()) {
+		const bool wants_drop = value_bits > value_bits_cap;
+		if (wants_drop || bdd.wants_collect()) {
 			drop_values_read();
-			bdd.collect(each_value);
+			value_bits = 0;
+			for (const auto& e : val) value_bits += e.second.size();
+			// twice what stays, so that the walk of the terms still to
+			// come is paid once per as many bits as are then held
+			value_bits_cap = std::max(value_bits_floor, 2 * value_bits);
 		}
+		if (bdd.wants_collect()) bdd.collect(each_value);
 	}
 	const bits& r = val.at(f);
-	if (r.size() != 1 || bdd.full) return std::nullopt;
+	if (r.size() != 1) return std::nullopt;
+	if (bdd.full) return bdd.late ? std::nullopt : decline_outgrown();
 	return r[0] != data_bdd::F;
 }
 

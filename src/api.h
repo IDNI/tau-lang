@@ -239,28 +239,25 @@ struct api {
 	 */
 	static void set_block_squeeze_cap(size_t n);
 	/**
-	 * @brief Cap definition-expansion passes in
-	 * `expand_defs_until_settled`; 0 = unlimited (default). Reaching the
-	 * cap is an error.
+	 * @brief Retired: the option of the definition-expansion passes has
+	 * no effect; the expansion is not capped. Default 0.
 	 */
 	static void set_max_def_passes(size_t n);
 	/**
-	 * @brief Cap recurrence-relation enumeration steps in
-	 * `calculate_fixed_point`; 0 = unlimited (default). A bounded give-up
-	 * is a bound on the search, not a proof that no fixed point exists.
+	 * @brief Retired: the option of the recurrence-relation enumeration
+	 * steps has no effect; the enumeration is not capped. Default 0.
 	 */
 	static void set_max_enum_steps(size_t n);
 	/**
-	 * @brief Cap the untyped saturation probe `calculate_fixed_point` runs
-	 * over a residual recurrence reference; 0 = unlimited. Defaults to
-	 * 10000, since a diverging probe never stabilizes; a finite
-	 * `max_enum_steps` tightens it further.
+	 * @brief Retired: the option of the untyped saturation probe of a
+	 * residual recurrence reference has no effect; the check is a
+	 * one-step match that always ends. Default 0 (no effect).
 	 */
 	static void set_max_probe_steps(size_t n);
 	/**
-	 * @brief Cap the rewrite-to-fixpoint rounds of `repeat_all` and of
-	 * each step of `repeat_each`; 0 = unlimited (default). Oscillation is detected regardless; this bounds only
-	 * ever-growing rewrites.
+	 * @brief Retired: the option of the rewrite-to-fixpoint rounds of
+	 * `repeat_all` and `repeat_each` has no effect; the rewriting is not
+	 * capped. Default 0.
 	 */
 	static void set_max_rewrite_rounds(size_t n);
 	/**
@@ -278,20 +275,9 @@ struct api {
 	 * @brief Growth factor of the interpreter's adaptive gc trigger; a
 	 * sweep fires when the node count grew by this factor since the last
 	 * sweep. Default 1.5; <= 0 turns off the growth-triggered sweeps (a store
-	 * near its tref budget still sweeps).
+	 * near the memory limit still sweeps).
 	 */
 	static void set_gc_growth_factor(double f);
-	/**
-	 * @brief Cap on live interned tree nodes; 0 = unlimited (default).
-	 *
-	 * Checked on entry to every api call made outside any other: a call
-	 * that starts with the store already at or above the cap returns an
-	 * error without doing any work, while a call that was allowed to
-	 * start returns its value whatever it does to the store, the calls
-	 * it makes itself included. See `tau_memory_budget.h` for what this
-	 * does and does not bound.
-	 */
-	static void set_tref_budget(size_t n);
 	/**
 	 * @brief The time limit of a command, in seconds; 0 sets none, the
 	 * default (`time_limit_param`, global_limits.h). A command is an api
@@ -305,19 +291,13 @@ struct api {
 	/**
 	 * @brief The memory limit of a command, in MB; 0 sets none, the
 	 * default (`memory_limit_param`, global_limits.h). It bounds what
-	 * the command adds to the memory of the process, and all of the
-	 * processes it runs; a command that reaches it fails with the error
+	 * the command adds to the memory of the process, the interned tree
+	 * store included, and all of the processes it runs; a command that reaches it fails with the error
 	 * "memory limit reached" and gives no verdict, as does one where an
-	 * allocation fails.
+	 * allocation fails (with no limit set, "the machine ran out of
+	 * memory").
 	 */
 	static void set_memory_limit(size_t megabytes);
-	/**
-	 * @brief Percentage of the tref budget at which the store counts as
-	 * approaching its cap and the interpreter sweeps regardless of its
-	 * own growth trigger. Default 75; 0 or a value above 100 reads as 75,
-	 * with a warning.
-	 */
-	static void set_tref_budget_soft_percent(size_t pct);
 	/// Live interned tree node count.
 	static size_t tref_count();
 	/**
@@ -326,22 +306,15 @@ struct api {
 	 */
 	static void set_spec_size_warn(size_t n);
 	/**
-	 * @brief Cap the revision alternatives kept per specification part,
-	 * dropping middle preference tiers with a warning; 0 = unlimited
-	 * (default).
-	 */
-	static void set_max_revision_alts(size_t n);
-	/**
 	 * @brief The played steps a run keeps for its revisions: an update
 	 * that reads an older step performs no update; 0 = every step,
 	 * default 32.
 	 */
 	static void set_revision_history_steps(size_t n);
 	/**
-	 * @brief Cap the ∀∃-synthesis checks the k-ary consistency-subset
-	 * walk may spend per atom group (LT-17); on the cap the remaining
-	 * subsets are skipped with a warning (sound, at worst a false
-	 * UNREALIZABLE). Default 4096, 0 = unlimited.
+	 * @brief Retired: the option of the ∀∃-synthesis checks the k-ary
+	 * consistency-subset walk may spend per atom group (LT-17) has no
+	 * effect; the walk is not capped. Default 0.
 	 */
 	static void set_max_consistency_subsets(size_t n);
 	/**
@@ -351,19 +324,16 @@ struct api {
 	 */
 	static void set_cache_bound(size_t n);
 	/**
-	 * @brief Cap the ABA oracle's mixed-type coverage expansion;
-	 * beyond it the weaker syntactic verdict stands, logged.
-	 * Default 256, 0 = unlimited.
+	 * @brief Retired: the option of the ABA oracle's mixed-type coverage
+	 * expansion has no effect; the expansion is not capped. Default 0.
 	 */
 	static void set_max_cover_products(size_t n);
-	/** @brief Set the largest region of fresh values, in tree nodes, the
-	 * solver keeps across the steps of a run; past it values come from the
-	 * general solver. Default 0 = unlimited. */
-	static void set_max_constant_size(size_t n);
 	/**
-	 * @brief Choose the omcat synthesis algorithm: `"A"`, `"B"`, `"D"` or
-	 * `"auto"` (`ltl_algorithm_param`); default `"auto"`, and the empty string
-	 * reads as `auto` too. Case-insensitive; an unrecognised value is reported once and read
+	 * @brief Set the deprecated synthesis algorithm choice
+	 * (`ltl_algorithm_param`); default `"auto"`, and the empty string
+	 * reads as `auto` too. `"A"`, `"B"` and `"D"` print a one-time
+	 * warning and have no effect: the default routing decides.
+	 * Case-insensitive; an unrecognised value is reported once and read
 	 * as `auto`.
 	 */
 	static void set_ltl_algorithm(const std::string& alg);
@@ -379,35 +349,17 @@ struct api {
 	 */
 	static result<void> set_ltl_propositions(const std::string& mode);
 	/**
-	 * @brief No effect (`ltl_hoa_max_states_param`): a garbled state count
-	 * of an `ltlsynt` HOA is one above the length of its text.
-	 */
-	static void set_ltl_hoa_max_states(size_t n);
-	/**
 	 * @brief Cap on the states of the tableau that decides a CTL* `E`
 	 * asked at several steps (`ltl_ctl_star_tableau_max_states_param`);
 	 * Default 64, 0 = unlimited. Past it an unrealizable answer is unknown.
 	 */
 	static void set_ltl_ctl_star_tableau_max_states(size_t n);
 	/**
-	 * @brief Cap on the DNF cubes a HOA guard label may expand into in
-	 * the Algorithm D product game (`ltl_guard_max_cubes_param`);
-	 * Default 512, 0 = unlimited.
-	 */
-	static void set_ltl_guard_max_cubes(size_t n);
-	/**
-	 * @brief Cap on the ABA-oracle refinement rounds of a realizability
-	 * check (`ltl_max_refinement_rounds_param`); on the cap the verdict is
-	 * UNKNOWN. Default 64, 0 = unlimited.
+	 * @brief Retired: the option of the ABA-oracle refinement rounds of a
+	 * realizability check (`ltl_max_refinement_rounds_param`) has no effect;
+	 * the refinement is not capped. Default 0.
 	 */
 	static void set_ltl_max_refinement_rounds(size_t n);
-	/**
-	 * @brief Cap on the rounds of one data fixpoint: a strategy checked
-	 * against the data, a data game over formulas
-	 * (`ltl_data_fixpoint_rounds_param`); on the cap the verdict is
-	 * UNKNOWN. Default 64, at most 4096, and 0 means 4096.
-	 */
-	static void set_ltl_data_fixpoint_rounds(size_t n);
 	/**
 	 * @brief Steps of the run that checks a realizable or satisfiable
 	 * verdict (`ltl_self_check_steps_param`); a clause the run violates,
@@ -427,24 +379,23 @@ struct api {
 	 */
 	static void set_ltl_strategy_max_states(size_t n);
 	/**
-	 * @brief Widest bitvector whose later fixed step, compared with step t
-	 * in a formula with since or trigger, is split into its values
-	 * (`ltl_fixed_step_split_max_bits_param`); a wider one reads a held
-	 * copy over infinite traces, with the same verdict, and is refused over
-	 * finite traces when its clause has since or trigger. Default 2, 0 =
-	 * never split, read as at most 16.
+	 * @brief Over finite traces only: widest bitvector whose later fixed
+	 * step, compared with step t inside since or trigger, is split into its
+	 * values (`ltl_fixed_step_split_max_bits_param`); a wider one, and any
+	 * other type, reads a held copy there, as every such fixed step does
+	 * over infinite traces. Default 2, 0 = never split, read as at most 16.
 	 */
 	static void set_ltl_fixed_step_split_max_bits(size_t n);
 	/**
-	 * @brief Most atomic propositions of the product game of Algorithm D
-	 * (`ltl_max_game_aps_param`); a larger game answers UNKNOWN.
+	 * @brief Retired: `ltl-max-game-aps` (`ltl_max_game_aps_param`) has
+	 * no effect; the product game it capped is gone.
 	 * Default 30, which is also the most; 0 reads 30.
 	 */
 	static void set_ltl_max_game_aps(size_t n);
 	/**
-	 * @brief Cap on the strategy paths the multi-step window oracle
-	 * examines per check (`ltl_window_max_paths_param`); a hit cap yields
-	 * UNKNOWN. Default 4096, 0 = unlimited.
+	 * @brief Retired: the option of the strategy paths the multi-step window
+	 * oracle examines per check (`ltl_window_max_paths_param`) has no effect;
+	 * the walk is not capped. Default 0.
 	 */
 	static void set_ltl_window_max_paths(size_t n);
 	/**
@@ -455,16 +406,17 @@ struct api {
 	 */
 	static void set_program_set_max_disjuncts(size_t n);
 	/**
-	 * @brief Cap on the observation props whose impossible joint values the
-	 * synthesis skeleton assumes away (`ltl_max_observations_param`); at
-	 * most 30, and 0 means 30. Default 8.
+	 * @brief Retired: the option of the observation props whose impossible
+	 * joint values the synthesis skeleton assumes away
+	 * (`ltl_max_observations_param`) has no effect; they are not capped.
+	 * Default 0.
 	 */
 	static void set_ltl_max_observations(size_t n);
 	/**
-	 * @brief Bounds of the Mealy view a data-game strategy is played
-	 * through (`data_game_mealy_max_states` / `data_game_mealy_max_edges`);
-	 * past either the moves are played directly, and 0 builds no view.
-	 * Defaults 4096 states and 65536 edges.
+	 * @brief Retired: the options of the bounds of the Mealy view a
+	 * data-game strategy is played through (`data_game_mealy_max_states` /
+	 * `data_game_mealy_max_edges`) have no effect; the view of a program's
+	 * strategy is not bounded. Default 0.
 	 */
 	static void set_ltl_mealy_max_states(size_t n);
 	/// @copydoc set_ltl_mealy_max_states
@@ -476,9 +428,10 @@ struct api {
 	 */
 	static void set_compile_max_table_edges(size_t n);
 	/**
-	 * @brief Seconds the cmake build of `tau compile` may take
-	 * (`compile_build_timeout`); past it the build is stopped and the
-	 * compile fails. 0 waits without bound. Default 3600.
+	 * @brief Retired: the option of the seconds the cmake build of
+	 * `tau compile` may take (`compile_build_timeout`) has no effect; the
+	 * build ends by itself or at the time or memory limit of the command.
+	 * Default 0.
 	 */
 	static void set_compile_build_timeout(size_t seconds);
 	/**
@@ -495,8 +448,9 @@ struct api {
 	 */
 	static void set_log_max_nodes(size_t n);
 	/**
-	 * @brief Enable the semantic (winning-region) fallback of the temporal
-	 * pointwise revision; OFF by default (see `pwr_semantic_fallback`).
+	 * @brief Deprecated, no effect: set `pwr-semantic` (see
+	 * `pwr_semantic_fallback`); OFF by default. Turning it on prints a
+	 * one-time warning; the default fast-mode revision revises.
 	 */
 	static void set_pwr_semantic_fallback(bool on);
 	/**
@@ -559,17 +513,17 @@ struct api {
 	/// The effective operand-set size above which block squeezing declines
 	/// (default 64, 0 = unlimited).
 	static size_t get_block_squeeze_cap();
-	/// The effective definition-expansion pass cap
-	/// (default and 0 = unlimited).
+	/// The value set by `set_max_def_passes`, which has no effect
+	/// (default 0).
 	static size_t get_max_def_passes();
-	/// The effective recurrence enumeration step cap
-	/// (default and 0 = unlimited).
+	/// The value set by `set_max_enum_steps`, which has no effect
+	/// (default 0).
 	static size_t get_max_enum_steps();
-	/// The effective untyped saturation probe cap
-	/// (default 10000, 0 = unlimited).
+	/// The value set by `set_max_probe_steps`, which has no effect
+	/// (default 10000).
 	static size_t get_max_probe_steps();
-	/// The effective `repeat_all` / `repeat_each` round cap
-	/// (default and 0 = unlimited).
+	/// The value set by `set_max_rewrite_rounds`, which has no effect
+	/// (default 0).
 	static size_t get_max_rewrite_rounds();
 	/// The effective bv custom simplification round cap
 	/// (default and 0 = unlimited).
@@ -580,22 +534,13 @@ struct api {
 	/// The effective interpreter gc's growth factor
 	/// (default 1.5, <= 0 = no growth-triggered sweep).
 	static double get_gc_growth_factor();
-	/// The effective live tree-node cap (default and 0 =
-	/// unlimited).
-	static size_t get_tref_budget();
 	/// The time limit of a command in seconds (default 0 = none).
 	static size_t get_time_limit();
 	/// The memory limit of a command in MB (default 0 = none).
 	static size_t get_memory_limit();
-	/// The effective soft mark of the tref budget, in percent
-	/// (default 75, always in 1..100).
-	static size_t get_tref_budget_soft_percent();
 	/// The effective updated-spec size warning threshold
 	/// (default and 0 = off).
 	static size_t get_spec_size_warn();
-	/// The effective revision alternatives cap per spec part
-	/// (default and 0 = unlimited).
-	static size_t get_max_revision_alts();
 	/// The effective number of played steps a run keeps for its
 	/// revisions (default 32, 0 = every step).
 	static size_t get_revision_history_steps();
@@ -608,34 +553,24 @@ struct api {
 	/// The effective oracle's mixed-type coverage cap
 	/// (default 256, 0 = unlimited).
 	static size_t get_max_cover_products();
-	/// The effective fresh-value region cap, in tree nodes
-	/// (default 0 = unlimited).
-	static size_t get_max_constant_size();
-	/// The effective omcat synthesis algorithm (default and an
+	/// The effective deprecated synthesis algorithm choice (default and an
 	/// unrecognised value read `"auto"`): `"A"`, `"B"`, `"D"` or `"auto"`.
 	static std::string get_ltl_algorithm();
 	/// What one proposition of an LTL skeleton stands for: `"atoms"`,
 	/// `"subformulas"` or `"hybrid"` (default).
 	static std::string get_ltl_propositions();
-	/// The value `set_ltl_hoa_max_states` stores, which nothing reads.
-	static size_t get_ltl_hoa_max_states();
 	/// The effective CTL* E tableau state cap (default 64, 0 = unlimited).
 	static size_t get_ltl_ctl_star_tableau_max_states();
-	/// The effective DNF cube cap of a HOA guard
-	/// (default 512, 0 = unlimited).
-	static size_t get_ltl_guard_max_cubes();
 	/// The effective ABA-oracle refinement round cap
 	/// (default 64, 0 = unlimited).
 	static size_t get_ltl_max_refinement_rounds();
-	/// The effective data fixpoint round cap (default 64, at most 4096).
-	static size_t get_ltl_data_fixpoint_rounds();
 	/// The steps of the self-check of a realizable verdict (default 64).
 	static size_t get_ltl_self_check_steps();
 	/// The bound on the states of a strategy (default 0 = no bound).
 	static size_t get_ltl_strategy_max_states();
 	/// The widest bitvector a fixed step is split for (default 2).
 	static size_t get_ltl_fixed_step_split_max_bits();
-	/// The most atomic propositions of an Algorithm D game (default 30).
+	/// The value of the retired `ltl-max-game-aps` (default 30; no effect).
 	static size_t get_ltl_max_game_aps();
 	/// The effective window oracle's path cap
 	/// (default 4096, 0 = unlimited).
@@ -643,20 +578,17 @@ struct api {
 	/// The most intersections a program-set union is decided as
 	/// (default 64, 0 = never split).
 	static size_t get_program_set_max_disjuncts();
-	/// The effective observation prop cap (default 8,
-	/// always in 1..30: 0 reads as 30).
+	/// The value of the retired observation prop cap (default 0).
 	static size_t get_ltl_max_observations();
-	/// The effective Mealy view state bound
-	/// (default 4096, 0 = no view).
+	/// The value of the retired Mealy view state bound (default 0).
 	static size_t get_ltl_mealy_max_states();
-	/// The effective Mealy view edge bound (default 65536,
-	/// 0 = no view).
+	/// The value of the retired Mealy view edge bound (default 0).
 	static size_t get_ltl_mealy_max_edges();
 	/// The effective Mealy table edge bound of `tau gen` / `tau compile`
 	/// (default 400, 0 = no table).
 	static size_t get_compile_max_table_edges();
-	/// The effective build timeout of `tau compile` in seconds
-	/// (default 3600, 0 = no timeout).
+	/// The value of the retired build timeout option of `tau compile`; it
+	/// has no effect (default 0).
 	static size_t get_compile_build_timeout();
 	/// The effective BDD node cap of the variable-dependence test
 	/// (default 65536, 0 = unlimited).
@@ -712,7 +644,7 @@ struct api {
 	static int get_solver_placement();
 	/// The cvc5 option set, as `set_cvc5_options` takes it.
 	static int get_cvc5_options();
-	/// The semantic fallback of pointwise revision (`pwr-semantic`).
+	/// The value of the deprecated `pwr-semantic` (no effect).
 	static bool get_pwr_semantic_fallback();
 	/// Compositional LTL synthesis (`ltl-compositional`).
 	static bool get_ltl_compositional();
@@ -870,12 +802,15 @@ struct api {
 	 * tree node that no `htref` holds.
 	 *
 	 * Options and limits keep their values. The interning pools -- BA
-	 * types, BA constants and the BDD stores -- are kept, since the
-	 * values still held index into them.
+	 * types, BA constants and the BDD stores of the algebras -- are kept,
+	 * since the values still held index into them. The store of the Tau
+	 * term BDDs frees the diagrams no `term_handle` holds, and the atoms
+	 * only they named.
 	 *
 	 * Destroy every interpreter first: an interpreter holds raw trefs the
-	 * sweep cannot see. A value kept across the call must be an `htref`;
-	 * a raw `tref` into a freed node dangles.
+	 * sweep cannot see. A value kept across the call must be an `htref`
+	 * (a `term_handle` for a term BDD); a raw `tref` into a freed node
+	 * dangles.
 	 * @return The number of tree nodes freed.
 	 */
 	static size_t reset();
@@ -896,8 +831,8 @@ struct api {
 	static bool contains(htref expression, typename node::type nt);
 
 	/// Whether @p expression parses as a bf term: false when get_term()
-	/// does not parse it. A call refused (the tref budget, a full bdd node
-	/// table) is an error, not an answer.
+	/// does not parse it. A call refused or stopped (a full bdd node table,
+	/// a limit reached) is an error, not an answer.
 	static result<bool> is_term(const std::string& expression);
 	/// Return true if the root node of @p expression is flagged as a term;
 	/// false for a null expression.
@@ -943,9 +878,36 @@ struct api {
 	/// a spec. It reads the definitions without the heads of the
 	/// registered ones, and @p expression with the heads of the given
 	/// ones alone, so a registered definition of the same name does not
-	/// type them.
+	/// type them. A call is typed against the head of the definition it
+	/// calls, as @ref simplify types a call of a registered one, so a call
+	/// whose argument is typed (`f(z:sbf)`) matches an untyped head
+	/// (`f(x) := ...`); so is a call an expansion brings in (`c(x) :=
+	/// f(x)` called as `c(z:sbf)`, or each level of a recursion), and the
+	/// definitions are applied again to it while a call is retyped; an
+	/// expansion that keeps growing runs until a limit of the command is
+	/// reached, as the REPL's does. A parameter whose annotation a
+	/// definition read raw keeps as written (`f(x:sbf)`) is typed as
+	/// written. A definition whose parameter is left untyped is first
+	/// copied once for each combination of types the typed arguments of its
+	/// calls give it, the copy's body typed with them, so the calls its
+	/// expansion makes match it inside a fixed point calculation too
+	/// (`g(z:sbf)` with `g[0](x) := x = 0` and `g[n](x) := g[n-1](x)` is
+	/// `z = 0`, and `g(z:sbf) && g(w:tau)` is `z = 0 && w = 0`, as the REPL
+	/// gives them); a quantified variable of the name of a parameter keeps
+	/// its own type. A definition whose body has a free variable other
+	/// than its parameters (`f(x) := x = y`), or calls one that has, is not
+	/// copied, and applies as the definitions given. An error names a
+	/// copy as the definition it was copied from. A call
+	/// whose argument's type does not unify with a typed
+	/// parameter of its definition (a bare family `x:bv` takes a `bv[8]`
+	/// argument, and the expansion is typed `bv[8]`), and an expansion
+	/// that gives a parameter arguments of two types, are a type_error,
+	/// as the REPL refuses them.
 	/// @return The rewritten expression, or a structured error on failure
-	///         (invalid_argument for a null expression).
+	///         (invalid_argument for a null expression, type_error for a
+	///         call its definition's parameter types refuse,
+	///         solver_error when the expansion of the calls it brings in
+	///         comes back to an earlier formula).
 	static result<std::string> apply_defs(
 		const std::set<std::string>& defs,
 		const std::string& expression);
@@ -955,9 +917,13 @@ struct api {
 	static result<htref> apply_defs(const std::set<htref>& defs, htref expression);
 
 	/// Apply all globally registered definitions, together with the
-	/// expression's own (a spec's definitions), to an expression.
+	/// expression's own (a spec's definitions), to an expression. A call
+	/// of a registered definition is typed against its head, and refused,
+	/// as @ref apply_defs types and refuses a call of a definition given
+	/// to it.
 	/// @return The rewritten expression, or a structured error on failure
-	///         (invalid_argument for a null expression).
+	///         (invalid_argument for a null expression, type_error for a
+	///         call its definition's parameter types refuse).
 	static result<std::string> apply_all_defs(
 		const std::string& expression);
 	/// @copydoc apply_all_defs(const std::string&)
@@ -1068,12 +1034,14 @@ struct api {
 	/// @copydoc onf(const std::string&, const std::string&)
 	static result<htref> onf(htref formula, htref var);
 
-	/// Prenex normal form is not implemented: the tref and htref overloads
-	/// report `code::unsupported_operation` for any formula, without typing
-	/// it or applying its definitions, and `code::invalid_argument` for a
-	/// null one. The string overload reads its text first, so a text that
-	/// does not read reports why instead. `nnf` and `qelim` are the
-	/// alternatives.
+	/// Convert a formula to prenex normal form (PNF): its quantifiers
+	/// moved to its front, each with a name of its own, over a matrix
+	/// with no `all` or `ex`. Like `nnf` it simplifies the formula and
+	/// applies its definitions first. A quantifier cannot be moved over
+	/// or out of `always`, `sometimes` or another temporal operator
+	/// without changing how Tau reads the formula: a formula with both
+	/// reports `code::unsupported_operation`. A term, or a
+	/// null argument, reports `code::invalid_argument`.
 	static result<std::string> pnf(const std::string& formula);
 	/// @copydoc pnf(const std::string&)
 	static result<tref> pnf(tref formula);
@@ -1155,6 +1123,9 @@ struct api {
 	/// pipeline. A specification `run` refuses as the user's error, a
 	/// stream named with a reserved internal prefix or a free variable, is
 	/// refused first, with the error `run` gives (code::invalid_argument).
+	/// A term of type tau is a formula of the tau algebra and no
+	/// specification: it is refused (code::invalid_argument), and `E != 0`
+	/// asks its realizability. A set of programs is decided.
 	static result<bool> realizable(const std::string& spec);
 	/// @copydoc realizable(const std::string&)
 	static result<bool> realizable(tref spec);
@@ -1189,8 +1160,8 @@ struct api {
 	 * user's: what Tau builds of the input (a program set's compiled
 	 * specification, a prepared formula with the marker of a kept warm-up)
 	 * is decided by decide_realizable() and its kin, unchecked. A term of
-	 * type tau, which `run` compiles itself, is taken. The REPL's `ltl`
-	 * asks both before it explains a specification.
+	 * type tau or a set of programs, which `run` reads itself, is taken.
+	 * The REPL's `ltl` asks both before it explains a specification.
 	 * @return true; `run`'s error for a refused specification, and the
 	 * error `run` gives where it cannot build that normal form.
 	 */
@@ -1206,8 +1177,10 @@ struct api {
 	/**
 	 * @brief The formula of the spec file text @p spec that aiger and
 	 * `tau gen --machine` synthesize a controller of: the main formula with
-	 * its definitions applied, prepared as realizable prepares it. The
-	 * text is first checked as realizable checks it (run_accepts), as
+	 * its definitions applied, as realizable decides it
+	 * (realizability_target_of of the prepared formula). The bit game
+	 * holds a formula with past operators only at every step, as
+	 * realizable does. The text is first checked as realizable checks it (run_accepts), as
 	 * written: a refused name that simplification would fold away is
 	 * refused too.
 	 */
@@ -1222,13 +1195,15 @@ struct api {
 	static result<tref> realizability_target_of(tref prepared);
 
 	/**
-	 * @brief Compile a program-set expression (program_set.h): a term of
-	 * type tau whose constants are specifications, `'` the complement of
-	 * a set of programs, `&` the intersection, `|` the union, `^` the
-	 * symmetric difference. The term is read as written, so it has to be
-	 * built with the construction hooks off (use_hooks_guard), which
-	 * otherwise fold two tau constants into one.
-	 * @param term A `bf` of type tau.
+	 * @brief Compile a program-set expression (program_set.h): a term
+	 * whose constants are specifications, `'` the complement of a set of
+	 * programs, `&` the intersection, `|` the union, `^` the symmetric
+	 * difference. The term is a set of programs (`{ {A}:tau } & { {B}:tau
+	 * }'`) or a term over constants of type tau, each read as its set of
+	 * programs. The term is read as written, so it has to be built with
+	 * the construction hooks off (use_hooks_guard), which otherwise fold
+	 * two tau constants into one and read the operators of formulas.
+	 * @param term A `bf` of type tau or of the sets of programs.
 	 * @return The compiled specification with its hidden streams, or the
 	 * error of a term that is no such expression.
 	 */
@@ -1240,8 +1215,15 @@ struct api {
 	 * @brief Whether a program-set expression denotes a nonempty set: some
 	 * causal program is in it. Decided as the realizability of the
 	 * compiled specification (program_set_compile); realizable(tref) asks
-	 * this for a term of type tau.
-	 * @param term A `bf` of type tau, built with the hooks off.
+	 * this for a set of programs, and refuses a term of type tau, a
+	 * formula of the tau algebra (tau_term_as_specification). A union
+	 * or a symmetric difference over inputs is decided as its
+	 * intersections (program_set_intersections), each alone over the
+	 * inputs of the whole: T at the first nonempty one, F when each is
+	 * empty, and the whole compiled specification when one gives no
+	 * verdict and none is nonempty.
+	 * @param term A `bf` of type tau or of the sets of programs, built with
+	 * the hooks off.
 	 * @return `true` iff the set has a program, or an error when the
 	 * expression is refused or the verdict could not be obtained.
 	 */
@@ -1253,7 +1235,8 @@ struct api {
 	 * @brief program_set_realizable with the parameters in @p values
 	 * fixed to them (program_set_with_values). A parameter without a
 	 * value stays the uninterpreted constant it is.
-	 * @param term A `bf` of type tau, built with the hooks off.
+	 * @param term A `bf` of type tau or of the sets of programs, built with
+	 * the hooks off.
 	 * @param values The value of each fixed parameter, keyed by its
 	 * constant (program_set_parameter::constant, or the `bf` that
 	 * `build_bf_uconst` builds for the name and type).
@@ -1294,7 +1277,8 @@ struct api {
 	/// hint when the verdict is false and @p spec holds a `sometimes` or a
 	/// negated `always` whose body reads an input: either asks for every
 	/// input sequence, and the programs with some input sequence reaching
-	/// χ are the complement `{ always !χ }:tau'`. The REPL's `sat` calls it.
+	/// χ are the complement of a set, `{{ always !χ }}'`. The REPL's `sat`
+	/// calls it.
 	static void add_sometimes_input_hint(tref spec, result<bool>& r);
 	/// The free variables that `sat`, `unsat` and `valid` read as
 	/// uninterpreted constants, by name, each with the name of its
@@ -1322,17 +1306,28 @@ struct api {
 	/// is unwrapped to its main formula with its definitions applied. A
 	/// call of a registered definition (get_definition) is applied too, in
 	/// a formula as in a spec root, as unsat, valid and realizable do.
-	/// Merges top-level G-conjuncts before checking; a formula with a
-	/// stream variable and no temporal quantifier is read as its implicit
-	/// `always`, so a one-step solver answer only decides unsat. A closed
-	/// formula that normalization leaves undecided is an error whose
-	/// message starts with "UNKNOWN:" (`code::solver_error`, or the
-	/// configuration error `code::not_found` when the nlang oracle has no
-	/// key), never false.
+	/// Merges top-level G-conjuncts before checking. The string form
+	/// refuses a formula that reads `t` outside every temporal operator as
+	/// too open, as the REPL does; a tree passed here is not checked for
+	/// that, and a stream variable with no temporal quantifier in it is read
+	/// as its implicit `always`, so a one-step solver answer only decides
+	/// unsat. A formula
+	/// without a verdict is an error that names why, never false: a
+	/// refusal, the user's error, the time or memory limit of the command,
+	/// the configuration error `code::not_found` that names `nlang-api-key`
+	/// when the nlang oracle has no key, or the error of the oracle that
+	/// names why it did not answer. An error that says the formula could
+	/// not be decided (one whose message starts with "UNKNOWN:" is a
+	/// `code::solver_error`) remains only for the cases the README names
+	/// as not decided yet: CTL* operators, a data quantifier
+	/// under a temporal operator (Known LTL limitations) and a `{ }`
+	/// constant whose condition on an uninterpreted constant is not
+	/// computed (Uninterpreted constants).
 	/// A stream named with a reserved internal prefix is refused with the
 	/// error `run` gives. A free variable is decided; a T of a formula with
 	/// one cannot be self-checked, since `run` refuses it: where the check
 	/// applies (self_check_applies), the T carries a warning that says so.
+	/// A term of type tau is refused, as realizable() refuses it.
 	static result<bool> sat(const std::string& formula);
 	/// @copydoc sat(const std::string&)
 	static result<bool> sat(tref formula);
@@ -1357,7 +1352,11 @@ struct api {
 
 	/// Check validity: true iff no trace violates the formula (every
 	/// input stream read as an output). Merges top-level G-conjuncts, then
-	/// checks via valid_spec(). An undecided formula is an UNKNOWN error.
+	/// checks via valid_spec(). A formula with CTL* operators (A, E, -)
+	/// is an UNKNOWN error; the other cases the README names as not decided
+	/// yet give an error that says the formula could not be decided (see
+	/// sat()).
+	/// A term of type tau is refused, as realizable() refuses it.
 	static result<bool> valid(const std::string& formula);
 	/// @copydoc valid(const std::string&)
 	static result<bool> valid(tref formula);
@@ -1383,14 +1382,24 @@ struct api {
 	 * The conjuncts are the operands of the main formula's top-level `&&`,
 	 * with `always (A && B)` split into `always A` and `always B`
 	 * (G distributes over conjunction). Every checked subset keeps the
-	 * start of the always part: each of its conjuncts is checked from the
-	 * deepest lookback of the whole always part. Both properties are then
-	 * monotone in the conjunct set, so a deletion pass that drops a
+	 * one start of the always part: each of its conjuncts is checked from
+	 * the deepest lookback of the whole always part, so dropping a
+	 * conjunct does not start the others earlier. Both properties are
+	 * then monotone in the conjunct set, so a deletion pass that drops a
 	 * conjunct whenever the rest still conflicts ends on a subset-minimal
 	 * core: n + 1 decisions for n conjuncts.
 	 *
 	 * The string overload parses a full specification (definitions,
-	 * trailing '.'), as get_interpreter does.
+	 * trailing '.'), as get_interpreter does, and over infinite traces
+	 * starts every statement at step 0, as the specification sat and
+	 * realizable take (README "Lookback initialization"): `always o1[t] =
+	 * 1` meets `o1[0] = 0` at step 0. A specification whose read before
+	 * step 0 is not decided by that rule is refused, naming the read, and
+	 * gets no core. The conjuncts are those the start at step 0 writes:
+	 * `always B` over a lookback k counts as its instances at the steps
+	 * before k and `always ([t > k-1] -> B)`, each of which holds the same
+	 * from any start up to k. The tref overload decides @p spec as given,
+	 * as sat(tref) and realizable(tref) do.
 	 *
 	 * @return The core in source order; empty when @p spec is satisfiable
 	 *         (realizable). An error when the whole spec gets no verdict.
@@ -1416,9 +1425,8 @@ struct api {
 	/// @return A map from variable names (or trefs/htrefs) to their
 	///         solution values, ordered by name for strings and by
 	///         `subtree_less` on the trees for trefs and htrefs, or a
-	///         structured error (code::unsat alone when no solution exists;
-	///         code::solver_error beside it when a value passed
-	///         max-constant-size) on failure.
+	///         structured error (code::unsat alone when no solution exists)
+	///         on failure.
 	static result<std::map<std::string, std::string>> solve(
 		const std::string& formula,
 		solver_mode mode = solver_mode::general);
@@ -1519,6 +1527,15 @@ struct api {
 	/// input stream the context does not declare is a
 	/// code::invalid_input_stream error, and a value that does not parse
 	/// as its stream's type, or holds an open tau formula, is an error.
+	/// A value of a tau stream is typed by itself, as `update` types a
+	/// revision: one that names a stream or an uninterpreted constant of
+	/// @p i with another type is a code::type_error. An update that the
+	/// step's update stream carries and that gives a stream or an
+	/// uninterpreted constant of @p i another type is declined: the step
+	/// is taken, and its outputs are returned with the type error as a
+	/// warning. So is an update whose rule reads a time t outside every
+	/// temporal operator, with the code::invalid_argument refusal that
+	/// `update` gives such a revision.
 	/// @param interactive  When true (default), reports code::invalid_state
 	///   if the interpreter signals auto_continue=false (used by CLI tools
 	///   to pause and prompt).  When false, outputs are always returned.
@@ -1532,7 +1549,9 @@ struct api {
 
 	/// Advance the interpreter by one time step without explicit inputs.
 	/// Used when the specification has no input streams. Reports
-	/// code::invalid_state if auto_continue is false.
+	/// code::invalid_state if auto_continue is false. An update of the
+	/// update stream that gives a stream another type is declined with a
+	/// warning, as in step(i, inputs).
 	static result<std::map<stream_at, std::string>> step(
 		interpreter<node>& i);
 
@@ -1550,7 +1569,8 @@ struct api {
 	 * Follows every update the interpreter has applied, so a caller that
 	 * has to rebuild an interpreter can read this instead of scraping the
 	 * "Updated specification" log line. Not the `u` output stream, which
-	 * carries the incoming revision rather than the merged result.
+	 * carries the incoming revision rather than the merged result. A
+	 * fixed step the run has played carries the value played there.
 	 */
 	static std::string current_spec(const interpreter<node>& i);
 
@@ -1558,7 +1578,9 @@ struct api {
 	 * @brief Return @p i's spec revision counter.
 	 *
 	 * Bumped once per applied update, never on a rejected one, so a caller
-	 * can tell that `current_spec` changed without diffing the string.
+	 * can tell that the merged specification changed without diffing it.
+	 * `current_spec` also changes at an ordinary step, when the run plays a
+	 * fixed step the specification names.
 	 */
 	static size_t spec_revision(const interpreter<node>& i);
 
@@ -1578,18 +1600,35 @@ struct api {
 
 	/// Per-revision realisability pre-check: would merging `psi` with
 	/// @p i's running spec keep it realisable?  Dry-runs the same planner
-	/// `update` commits, without mutating @p i.
-	/// @return The verdict, or a structured error if `psi` fails to parse
-	///         or the check hits a broken invariant.
+	/// `update` commits, without mutating @p i, and types `psi` as
+	/// `update` does.
+	/// @return The verdict, or a structured error if `psi` fails to parse,
+	///         reads a time t outside every temporal operator (refused as
+	///         too open, as update() refuses it), gives a stream or an
+	///         uninterpreted constant another type than @p i does, or the
+	///         check hits a broken invariant.
 	static result<bool> can_extend(interpreter<node>& i,
 		const std::string& psi);
 
 	/// Apply a pointwise revision to @p i's running specification. A
 	/// registered definition `psi` calls is read as it was when @p i was
 	/// built (get_interpreter), here and in can_extend().
+	/// `psi` is typed by itself, as a specification is: a stream without a
+	/// type is `tau`, the default type. A stream that @p i runs with
+	/// another type is a code::type_error naming the stream and both
+	/// types, as `o1:tau in the update, o1:sbf in the run`. So is an
+	/// uninterpreted constant of @p i that `psi` names with another type:
+	/// `<:c>:tau in the update, <:c>:sbf in the run`.
+	/// A revision is a specification: a time t that `psi` reads outside
+	/// every temporal operator, as in `o2[t] = 1`, is too open, and is
+	/// refused (code::invalid_argument) as the run of such a specification
+	/// is; no implicit always is read into it. Write `always (...)` around
+	/// it or use an absolute step.
 	/// @return The verdict: true iff the revision was accepted and
 	///         committed; false leaves @p i exactly as it was. The report
-	///         carries the rejection reason, or a parse error for `psi`.
+	///         carries the rejection reason, or the error: a parse error
+	///         for `psi`, the refusal of a time t outside every temporal
+	///         operator, or the type error above.
 	static result<bool> update(interpreter<node>& i, const std::string& psi);
 
 	/// Enumerate output assignments admissible at @p i's current step
@@ -1603,6 +1642,28 @@ struct api {
 	/// `interpreter::commit_realiser` (empty if none was ever committed).
 	/// Cannot fail, so this returns the value plainly.
 	static std::string approval_hash(const interpreter<node>& i);
+
+	/// Reset @p i to time t=0 (interpreter::reset), as a command of its
+	/// own: the time and memory limits apply to it, which may solve a
+	/// restarted strategy again, and a failed allocation or a full bdd
+	/// node table is an error.
+	static result<void> reset_interpreter(interpreter<node>& i);
+
+	/// The Mealy state index of @p i (interpreter::current_state), as a
+	/// command of its own.
+	static result<size_t> current_state(const interpreter<node>& i);
+
+	/// The value of the accumulator @p name of @p i
+	/// (interpreter::accumulator_state), as a command of its own.
+	static result<std::string> accumulator_state(const interpreter<node>& i,
+		const std::string& name);
+
+	/// Up to @p n simple paths of @p i's strategy, longest first
+	/// (interpreter::boundary_traces), as a command of its own: its
+	/// search, exponential on some machines, ends at the time or memory
+	/// limit with an error and no value.
+	static result<std::vector<std::vector<size_t>>> boundary_traces(
+		const interpreter<node>& i, int n, int max_length = 100);
 
 	/// Strengthen a spec with operator preferences (lex-priority; see
 	/// preferences.h). Parses @p spec, then applies the ordered
@@ -1645,7 +1706,9 @@ struct api {
 	/// registered definitions (get_definition) that @p expr calls are typed
 	/// with it: a formula or a term comes back with them applied, a spec
 	/// root whose main is a formula with them among its own definitions,
-	/// which it keeps for a head it defines itself.
+	/// which it keeps for a head it defines itself. The prefix of the
+	/// decision procedures: a formula or a term with a call that no
+	/// definition applies to is refused (refuse_unresolved_calls).
 	static result<tref> simplify_keeping_warm_ups(tref expr,
 		bool negate = false);
 
@@ -1668,20 +1731,33 @@ private:
 	static result<std::map<stream_at, std::string>> step_from_streams(
 		interpreter<node>& i, bool pause);
 	/// get_spec(), with @p as_written choosing get_spec_as_written().
-	static result<tref> get_spec(const std::string& spec, bool as_written);
+	static result<tref> get_spec(const std::string& spec, bool as_written,
+		bool check_time = false);
 	/// get_formula_or_term() without the construction hooks, for the
 	/// decision procedures, which keep the warm-ups as written; an input
 	/// that is no formula or term, a spec with definitions, reads through
 	/// get_spec_as_written().
-	static result<tref> parse_as_written(const std::string& expr);
+	static result<tref> parse_as_written(const std::string& expr,
+		bool check_time = true);
 	/// True, with the reason in @p r, when the revision @p psi of
-	/// can_extend() or update() has a free variable as written
-	/// (spec_free_variables); such a revision is not applied.
-	static bool has_free_revision(const std::string& psi, result<bool>& r);
+	/// can_extend() or update() has a free variable as written, with the
+	/// registered definitions @p i was built with, which the revision is
+	/// applied with (spec_free_variable_names); such a revision is not
+	/// applied.
+	static bool has_free_revision(const interpreter<node>& i,
+		const std::string& psi, result<bool>& r);
 	/// realizable()'s prefix: simplify_keeping_warm_ups() and the merge
 	/// of the top-level always statements, checked to be a formula or a
 	/// spec root.
 	static result<tref> prepare_realizability(tref spec);
+	/// The body of normalize_formula(): the definitions of @p fm, its own
+	/// and the registered ones it calls, applied, then the formula they
+	/// give normalized. With @p refuse_unresolved, for a decision
+	/// procedure, a call that none of them applies to is refused
+	/// (refuse_unresolved_calls) before anything is normalized;
+	/// normalize_formula() keeps it, since a definition given later may
+	/// apply to it.
+	static result<tref> formula_normal_form(tref fm, bool refuse_unresolved);
 	/// sat() of @p fm without its check of the user's input: for a
 	/// formula Tau built, such as the negation valid decides or a subset
 	/// of conjuncts unsat_core tries (see decide_realizable). A T is

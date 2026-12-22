@@ -8,15 +8,15 @@ so without the reset the second spec is rejected.
 import tau_loader as tau
 
 def main():
-	r = tau.get_interpreter("o7[t]:sbf = i7[t]:sbf.")
+	r = tau.get_interpreter("G(o7[t]:sbf = i7[t]:sbf).")
 	assert r, f"Failed to create the first interpreter: {r.report.errors}"
 	first = r.value
 
-	clash = tau.get_interpreter("o7[t]:tau = o7[t]:tau.")
+	clash = tau.get_interpreter("G(o7[t]:tau = o7[t]:tau).")
 	assert not clash and clash.value is None, "o7 retyped without a reset"
 
 	tau.reset_definitions()
-	retyped = tau.get_interpreter("o7[t]:tau = o7[t]:tau.")
+	retyped = tau.get_interpreter("G(o7[t]:tau = o7[t]:tau).")
 	assert retyped, f"Failed to retype o7 after the reset: {retyped.report.errors}"
 
 	# The interpreter built before the reset keeps its own streams.

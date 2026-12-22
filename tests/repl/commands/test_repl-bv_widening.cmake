@@ -102,16 +102,41 @@ add_repl_test(bv_widening-shift_by_a_constant_sum
 add_repl_test(bv_widening-shift_by_a_constant_sum_is_exact
 	"sat ex x (x:bv[8] << ({ 1 }:bv[8] + { 2 }:bv[8]) = {0}:bv[8] && x != {0}:bv[8])"
 	": F" FLAGS --bv-widening REQUIRES bv)
-# An amount past 2^64 needs a width past every cap: an error, no verdict.
-add_repl_test(bv_widening-shift_amount_past_size_t_is_the_cap_error
+# An amount near 2^64 would need a width past every cap, but no side here
+# depends on the width it runs at: the amount moves down to the gap that
+# keeps the comparison (the digit argument), and x 2^k is 0 exactly when x
+# is.
+add_repl_test(bv_widening-shift_amount_past_size_t_is_decided
 	"sat x:bv[64] << {18446744073709551615}:bv[64] != 0"
-	"required width exceeds bv-max-width" FAIL_REGEX "%[0-9]+: [TF]"
+	": T" FAIL_REGEX ": F|required width exceeds"
 	FLAGS --bv-widening REQUIRES bv)
-add_repl_test(bv_widening-shift_amount_below_2_64_is_the_cap_error
-	"sat x:bv[64] << {18446744073709551614}:bv[64] != 0"
-	"required width exceeds bv-max-width" FAIL_REGEX "%[0-9]+: [TF]"
+add_repl_test(bv_widening-shift_amount_below_2_64_is_decided
+	"valid x:bv[64] << {18446744073709551614}:bv[64] = 0 <-> x = 0"
+	": T" FAIL_REGEX ": F|required width exceeds"
 	FLAGS --bv-widening REQUIRES bv)
-# The cap is never wider than the widest bitvector type.
+# Two amounts past size_t are compared as the numbers they are:
+# x 2^k = y 2^(k+1) says x = 2 y ...
+add_repl_test(bv_widening-shift_amounts_past_size_t_compared
+	"sat x:bv[65] << {18446744073709551616}:bv[65] = y:bv[65] << {18446744073709551617}:bv[65] && y = {1}:bv[65] && x = {2}:bv[65]"
+	": T" FAIL_REGEX ": F|required width exceeds"
+	FLAGS --bv-widening REQUIRES bv)
+# ... so x = y = 1 does not satisfy it
+add_repl_test(bv_widening-shift_amounts_past_size_t_differ
+	"sat x:bv[65] << {18446744073709551616}:bv[65] = y:bv[65] << {18446744073709551617}:bv[65] && y = {1}:bv[65] && x = {1}:bv[65]"
+	": F" FAIL_REGEX ": T|required width exceeds"
+	FLAGS --bv-widening REQUIRES bv)
+# A huge shift under a product: x 2^k y is 0 exactly when x or y is.
+add_repl_test(bv_widening-huge_shift_under_a_product
+	"sat (x:bv[64] << {18446744073709551615}:bv[64]) * y:bv[64] = 0 && x != 0 && y != 0"
+	": F" FAIL_REGEX ": T|required width exceeds"
+	FLAGS --bv-widening REQUIRES bv)
+# A difference wraps at the width it runs at, which the amount sets: the
+# amount does not move, and the width is past the cap.
+add_repl_test(bv_widening-huge_shift_beside_a_difference_is_the_cap_error
+	"sat (x:bv[64] << {18446744073709551615}:bv[64]) - y:bv[64] != 0"
+	"required width exceeds the widest bitvector type" FAIL_REGEX "%[0-9]+: [TF]"
+	FLAGS --bv-widening REQUIRES bv)
+# The cap is the widest bitvector type, whatever bv-max-width (retired) says.
 add_repl_test(bv_widening-cap_is_the_widest_type
 	"set bv-max-width 200000. sat x:bv[40000] * y:bv[40000] = {3}:bv[40000]"
 	"required width exceeds the widest bitvector type"
@@ -131,9 +156,18 @@ add_repl_test(bv_widening-qelim_successor_of_a_value_modular
 # 1..255, never the 9-bit complement of 1.
 add_repl_test(bv_widening-class_coded_output_keeps_to_its_type
 	"run 3 steps G F (o1[t]:bv[8] + {1}:bv[8] != {1}:bv[8])"
-	"o1\\[0\\] := (25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]?)\r?\n"
+	"o1\\[0\\] := (25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[2-9][0-9]?|1[0-9]|\\{ 1 \\})\r?\n"
 	FAIL_REGEX "Error|terminate|:= 0\r?\n|:= 25[6-9]|:= 2[6-9][0-9]|:= [3-9][0-9][0-9]"
 	FLAGS --bv-widening REQUIRES ltlsynt bv)
 add_repl_test(bv_widening-class_coded_strategy_checks_without_abort
 	"realizable G F (o1[t]:bv[8] + {1}:bv[8] != {1}:bv[8])" ": T"
 	FAIL_REGEX "Error|terminate|UNKNOWN" FLAGS --bv-widening REQUIRES ltlsynt bv)
+
+# The values of a recurrence compared for its fixed point need a width past
+# the cap (the widest bitvector type, 65535 bits), so their equality is
+# undecided: an error, not "a new value". Read as one, every value opened a
+# class and the search never ended.
+add_repl_test(bv_widening-recurrence_values_past_the_cap_are_an_error
+	"g[0](x:bv[40000],y:bv[40000]) := x * y. g[n](x:bv[40000],y:bv[40000]) := g[n-1](x, y) * {1}:bv[40000] + x * y + y * x. normalize g(a:bv[40000], b:bv[40000]) fallback {7}:bv[40000]"
+	"could not be normalized" FAIL_REGEX "%[0-9]+: " TIMEOUT 60
+	FLAGS --bv-widening true REQUIRES bv)

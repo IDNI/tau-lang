@@ -238,6 +238,10 @@ set(_sdk "${TAU_SDK_DIR}")
 if(NOT _sdk)
 	# The box this script lives in: its cmake/ sits beside TauConfig.cmake.
 	set(_sdk "${CMAKE_CURRENT_LIST_DIR}/..")
+else()
+	# The configure runs in the artifact directory, where a relative -DTau_DIR
+	# would resolve under the artifact instead of where the caller meant.
+	get_filename_component(_sdk "${_sdk}" ABSOLUTE)
 endif()
 if(NOT EXISTS "${_sdk}/TauConfig.cmake")
 	if(_native)
@@ -326,6 +330,12 @@ if(TAU_SDK_DEPS AND EXISTS "${TAU_SDK_DEPS}")
 	if(TAU_SDK_CONFIGURE_ARGS)
 		list(APPEND _extra_args_configure ${TAU_SDK_CONFIGURE_ARGS})
 	endif()
+endif()
+if(TAU_CXX AND EXISTS "${TAU_CXX}")
+	# A compiler given as a relative path is relative to the caller's
+	# directory; the configure runs in the artifact directory and would look
+	# for it there. A bare name that is no file is looked up on PATH instead.
+	get_filename_component(TAU_CXX "${TAU_CXX}" ABSOLUTE)
 endif()
 if(TAU_CXX AND NOT EXISTS "${TAU_CXX}")
 	# A Visual Studio generator ignores CMAKE_CXX_COMPILER and builds with

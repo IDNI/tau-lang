@@ -294,6 +294,39 @@ std::optional<std::variant<BAs...>> base_ba_dispatcher<BAs...>::pack_tau_ba(
 	return pack_tau_ba_one<node_t, BAs...>::template go<BAs...>(t);
 }
 
+/** @internal @copydoc base_ba_dispatcher::as_run_update @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+std::optional<std::variant<BAs...>> base_ba_dispatcher<BAs...>::as_run_update(
+	const std::variant<BAs...>& elem)
+{
+	return std::visit([](const auto& x)
+		-> std::optional<std::variant<BAs...>>
+	{
+		using BA = std::decay_t<decltype(x)>;
+		if constexpr (is_tau_ba_v<BA>) {
+			if (auto m = ba_descriptor<BA, node_t>::as_run_update(x))
+				return std::variant<BAs...>(std::in_place_type<BA>,
+					*m);
+		}
+		return std::nullopt;
+	}, elem);
+}
+
+/** @internal @copydoc base_ba_dispatcher::marked_syntactic_value @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+std::optional<bool> base_ba_dispatcher<BAs...>::marked_syntactic_value(
+	const std::variant<BAs...>& elem)
+{
+	return std::visit([](const auto& x) -> std::optional<bool> {
+		using BA = std::decay_t<decltype(x)>;
+		if constexpr (is_tau_ba_v<BA>)
+			return ba_descriptor<BA, node_t>::marked_syntactic_value(x);
+		else return std::nullopt;
+	}, elem);
+}
+
 /** @internal @copydoc base_ba_dispatcher::normalize @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
@@ -340,16 +373,22 @@ struct ba_constants_parse;
 
 // Walked recursively rather than folded: constant_with_type holds a variant
 // whose tau_ba alternative has a const member, so it is not assignable.
+// A bare stream value (@p value) goes to the owner's parse_value when it
+// declares one.
 template <typename node_t, typename First, typename... Rest>
 struct ba_constants_parse_one {
 	static result<typename node_t::constant_with_type> get(
-		const std::string& src, tref type_tree)
+		const std::string& src, tref type_tree, bool value)
 	{
-		if (ba_descriptor<First, node_t>::matches_type(type_tree))
+		if (ba_descriptor<First, node_t>::matches_type(type_tree)) {
+			if constexpr (ba_has_parse_value<node_t, First>)
+				if (value) return ba_descriptor<First, node_t>
+					::parse_value(src, type_tree);
 			return ba_descriptor<First, node_t>::parse(src, type_tree);
+		}
 		if constexpr (sizeof...(Rest) > 0)
 			return ba_constants_parse_one<node_t, Rest...>::get(
-				src, type_tree);
+				src, type_tree, value);
 		// No BA in the pack owns this type -- distinct from a parse
 		// failure: a malformed result (no value, no error), never an
 		// error node saying the input itself was bad.
@@ -362,9 +401,10 @@ struct ba_constants_parse<node<BAs...>> {
 	using node_t = node<BAs...>;
 
 	static result<typename node_t::constant_with_type> get(
-		const std::string& src, tref type_tree)
+		const std::string& src, tref type_tree, bool value = false)
 	{
-		return ba_constants_parse_one<node_t, BAs...>::get(src, type_tree);
+		return ba_constants_parse_one<node_t, BAs...>::get(src, type_tree,
+			value);
 	}
 };
 
@@ -375,6 +415,14 @@ result<typename node::constant_with_type> ba_constants<node>::get(
 	[[maybe_unused]] const std::string options)
 {
 	return ba_constants_parse<node>::get(constant_source, type_tree);
+}
+
+/** @internal @copydoc ba_constants::get_value @endinternal */
+template <NodeType node>
+result<typename node::constant_with_type> ba_constants<node>::get_value(
+	const std::string& value_source, tref type_tree)
+{
+	return ba_constants_parse<node>::get(value_source, type_tree, true);
 }
 
 } // namespace idni::tau_lang

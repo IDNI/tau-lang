@@ -45,6 +45,30 @@ inline std::string sanitize(const std::string& name) {
 	return r;
 }
 
+// Whether `name` cannot be a member name in the emitted C++: a keyword or an
+// alternative operator token (sanitize leaves these as they are).
+inline bool is_cpp_reserved_word(const std::string& name) {
+	static const std::set<std::string> words = {
+		"alignas", "alignof", "and", "and_eq", "asm", "atomic_cancel",
+		"atomic_commit", "atomic_noexcept", "auto", "bitand", "bitor",
+		"bool", "break", "case", "catch", "char", "char8_t", "char16_t",
+		"char32_t", "class", "co_await", "co_return", "co_yield", "compl",
+		"concept", "const", "const_cast", "consteval", "constexpr",
+		"constinit", "continue", "decltype", "default", "delete", "do",
+		"double", "dynamic_cast", "else", "enum", "explicit", "export",
+		"extern", "false", "float", "for", "friend", "goto", "if", "inline",
+		"int", "long", "mutable", "namespace", "new", "noexcept", "not",
+		"not_eq", "nullptr", "operator", "or", "or_eq", "private",
+		"protected", "public", "reflexpr", "register", "reinterpret_cast",
+		"requires", "return", "short", "signed", "sizeof", "static",
+		"static_assert", "static_cast", "struct", "switch", "synchronized",
+		"template", "this", "thread_local", "throw", "true", "try",
+		"typedef", "typeid", "typename", "union", "unsigned", "using",
+		"virtual", "void", "volatile", "wchar_t", "while", "xor", "xor_eq"
+	};
+	return words.contains(name);
+}
+
 // Parse an HOA edge guard label — a Boolean expression over AP indices —
 // into a C++ expression referring to the `ap[i]` evaluated-bool array.
 // Supported syntax (per Spot's output): `!`, `&`, `|`, `t`, `f`, parentheses,
@@ -112,18 +136,32 @@ inline size_t ap_index_of(const std::map<std::string, size_t>& prop_to_ap,
 //
 // LG-4: Spot prints strategy edge labels as sums of products, so a label
 // may carry '|' and parentheses; reading it conjunct by conjunct would pick
-// a wrong AP or widen the guard to `true`. A label past
-// `ltl_guard_max_cubes` is an error, never an omitted edge: a program or a
-// table that lacks a transition of the strategy does not play it.
+// a wrong AP or widen the guard to `true`. Every cube of the label is an
+// edge, whatever their number; a label that does not read is an error,
+// never an omitted edge: a program or a table that lacks a transition of
+// the strategy does not play it.
 inline result<hoa_label::dnf> edge_cubes(const std::string& text) {
 	result<hoa_label::dnf> r;
 	auto cubes = hoa_label::to_dnf(text);
 	if (!cubes) return r.with_error(code::parse_error,
-		"an edge label of the strategy does not expand within "
-		"ltl-guard-max-cubes cubes",
-		{{label::value, truncate_for_message(text)},
-		 {label::limit, ltl_guard_max_cubes()}});
+		"an edge label of the strategy is not a HOA label",
+		{{label::value, truncate_for_message(text)}});
 	return r.with_value(std::move(*cubes));
+}
+
+// The number of edges the table of @p aut has: one per cube of every edge
+// label, as for_each_edge_cube walks them. A label may print as a sum of
+// products, so this is not the number of HOA edges; a bound on the size of
+// a table counts what the table holds. A label that does not read counts as
+// one, and the build of the table reports it.
+inline size_t table_edge_count(const hoa_automaton& aut) {
+	size_t n = 0;
+	for (size_t s = 0; s < aut.num_states && s < aut.edges.size(); ++s)
+		for (const auto& e : aut.edges[s]) {
+			auto cubes = hoa_label::to_dnf(e.guard_label);
+			n += cubes ? cubes->size() : 1;
+		}
+	return n;
 }
 
 // Format a double as a C++ literal with full precision.
@@ -809,8 +847,8 @@ result<ltl_aba_solution<node>> playable_table_solution(
 			: !strategy && !unbuilt.empty()
 			? "the data game's strategy could not be built (" + unbuilt
 				+ ")"
-			: "the data game's strategy has no Mealy view within its "
-				"bounds";
+			: "the data game's strategy has no Mealy view: the node "
+				"table of its codes ran out";
 	}
 	if (staggered) return r.with_error(code::unsupported_operation,
 		"the parts of the spec start at different steps, which a table of "
@@ -972,8 +1010,11 @@ result<program_desc> build_program_desc(
 		d.history.push_back(std::move(ge));
 	}
 
+	// a past tester hidden from the system is no stream: the strategy does
+	// not read it (hidden_tester_props)
 	for (auto& p : sol.input_props)
-		d.inputs.push_back({p, sanitize(p), field_kind::flag});
+		if (!p.starts_with(hidden_tester_prefix))
+			d.inputs.push_back({p, sanitize(p), field_kind::flag});
 	// Flag fields first (their guard slot maps 1:1 to their AP), witness
 	// fields after (no guard slot -- see edge_desc's own doc comment).
 	// The step-counter's own bit props (see apply_step_counter_encoding) are
@@ -1171,6 +1212,30 @@ result<program_desc> build_program_desc(
 			ed.witness_ctors.emplace_back(var, *w);
 		}
 
+		// A Mealy label may leave an output's atom out of the cube (a
+		// don't care), so no literal above named that output. Its field
+		// would keep the nullptr it is initialised with, which is no value
+		// of any BA. Give it a satisfying value like every other edge: the
+		// type's zero, else any value (the empty conjunction).
+		for (const auto& var : witness_vars) {
+			if (var_atoms.count(var)) continue;
+			tref io_ref = var_io_ref.at(var);
+			size_t ba_type = tau::get(io_ref).get_ba_type();
+			tref zero_eq = tau::get(tau::wff, tau::get(tau::bf_eq,
+				tau::get(tau::bf, io_ref), tau::_0(ba_type)));
+			auto w = pack_codegen_witness<node>(ba_type, io_ref, zero_eq);
+			if (!w) w = pack_codegen_witness<node>(
+				ba_type, io_ref, tau::_T());
+			if (!w) {
+				return er.with_error(code::unsupported_operation,
+					"the output is owned by a data BA that declined to "
+					"supply a default codegen witness for an edge that "
+					"leaves it free",
+					{{label::name, var}});
+			}
+			ed.witness_ctors.emplace_back(var, *w);
+		}
+
 		d.edges[s].push_back(std::move(ed));
 		return er.with_value();
 	}));
@@ -1255,6 +1320,31 @@ inline result<bool> emit_program(const program_desc& d, std::ostream& out)
 						code::invalid_argument,
 						"an edge gives a witness to no witness output",
 						{{label::name, w.first}});
+
+	// The names become members of the emitted `inputs` and `outputs` structs
+	// as sanitize left them, so a keyword, a repeated name (two props that
+	// sanitize alike, e.g. a-b and a_b) or the `ok` member that `outputs`
+	// always ends with would give a header that does not compile, or merge
+	// two fields; refuse the program, naming the prop, instead.
+	auto check_member_names = [&](const std::vector<field_desc>& fields,
+	    bool is_output) -> std::optional<std::string> {
+		std::set<std::string> seen;
+		if (is_output) seen.insert("ok");
+		for (auto& f : fields) {
+			if (is_cpp_reserved_word(f.cpp_name)
+			    || (f.kind != field_kind::flag && f.cpp_name == "tref")
+			    || !seen.insert(f.cpp_name).second)
+				return f.prop;
+		}
+		return std::nullopt;
+	};
+	for (bool is_output : {false, true})
+		if (auto bad = check_member_names(
+		        is_output ? d.outputs : d.inputs, is_output))
+			return r.with_assert_check_error(code::invalid_argument,
+				"a field name is a C++ keyword or another field's "
+				"name, or is `ok`, which the outputs struct reserves",
+				{{label::name, *bad}});
 
 	out << "// Auto-generated by tau-lang's C++ program emitter.\n";
 	out << "// Do not edit by hand — regenerate from the source .tau spec.\n\n";

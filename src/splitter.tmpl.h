@@ -30,7 +30,8 @@ tref split_path(tref fm, bool check_temps, const auto& callback) {
 
 // Splits the BA constant held by t: delegates to the element's own BA
 // splitter and rewraps the result as a bf ba_constant tree of t's type.
-// t must be a ba_constant node; an error of the BA's splitter is returned.
+// t must be a ba_constant node; an error of the BA's splitter is returned,
+// and a type_error when the split is no value of t's type.
 template <typename... BAs>
 requires BAsPack<BAs...>
 result<tref> tau_splitter(const tree<node<BAs...>>& t,
@@ -40,8 +41,10 @@ result<tref> tau_splitter(const tree<node<BAs...>>& t,
 	result<tref> r;
 	DBG(assert(t.is_ba_constant());)
 	TAU_TRY(auto v, node::ba::splitter(t.get_ba_constant(), st));
-	return r.with_value(
-		tree<node>::build_bf_ba_constant(v, t.get_ba_type()));
+	// A split the type does not hold is refused, not wrapped as null.
+	tref split = tree<node>::build_bf_ba_constant(v, t.get_ba_type());
+	if (!split) return not_a_value_of_type<node>(r, t.get_ba_type());
+	return r.with_value(split);
 }
 
 // If checking a temporal Tau formula F, we split a single DNF clause.
@@ -51,42 +54,53 @@ result<tref> tau_splitter(const tree<node<BAs...>>& t,
 // If we check a non-temporal Tau formula, it suffices to place it in "fm" and
 // the proposed splitter in "splitter".
 // Returns true when the candidate is satisfiable and not equivalent to what
-// it replaces; false otherwise, also when the rewritten clause does not
-// normalize. A solver error travels in the report.
+// it replaces, both decided; false otherwise. A candidate whose question is
+// left undecided (the rewritten clause does not normalize, or its
+// satisfiability or the equivalence is not decided) is not taken either:
+// accepting it could give a formula equivalent to the one it splits, while
+// skipping it is safe, since every search ends with a candidate this
+// function accepted or with the bad splitter, a splitter by construction.
+// Its error joins the report as a rejected candidate. Once the time budget
+// ran out, the error is the answer, and the callers stop their search.
 template <typename... BAs>
 requires BAsPack<BAs...>
 result<bool> is_splitter(tref fm, tref splitter, tref spec_clause = nullptr) {
 	using node = tau_lang::node<BAs...>;
-	result<bool> r;
-	if (spec_clause) {
-		// We are dealing with a temporal formula
-		// NOTE: temporal upper splitters do not necessarily imply fm; the
-		// implication check below (sat + non-equivalence) is the correct gate.
-		auto new_spec_clause_r = normalize_with_temp_simp<node>(
-			rewriter::replace<node>(spec_clause, fm, splitter));
-		// No value when the definitions in the clause do not settle;
-		// no normalized clause means no splitter to report.
-		if (!new_spec_clause_r.has_value()) return r.with_value(false);
-		tref new_spec_clause = new_spec_clause_r.value();
-		auto sat = r.merge_take(is_tau_formula_sat<node>(new_spec_clause));
-		if (sat.has_value() && sat.value()) {
+	auto ask = [&]() -> result<bool> {
+		result<bool> r;
+		if (spec_clause) {
+			// We are dealing with a temporal formula
+			// NOTE: temporal upper splitters do not necessarily imply
+			// fm; the implication check below (sat +
+			// non-equivalence) is the correct gate.
+			// No value when the definitions in the clause do not
+			// settle.
+			TAU_TRY(tref new_spec_clause,
+				normalize_with_temp_simp<node>(rewriter::replace<node>(
+					spec_clause, fm, splitter)));
+			TAU_TRY(bool sat, is_tau_formula_sat<node>(new_spec_clause));
+			if (!sat) return r.with_value(false);
 			LOG_DEBUG << "Satisfiable candidate clause, compared with "
 				"the spec clause: " << LOG_FM(new_spec_clause);
-			auto eq = r.merge_take(
-				are_tau_equivalent<node>(new_spec_clause, spec_clause));
-			if (!(eq.has_value() && eq.value()))
-				return r.with_value(true);
+			TAU_TRY(bool eq, are_tau_equivalent<node>(
+				new_spec_clause, spec_clause));
+			return r.with_value(!eq);
 		}
-	} else {
 		// We are dealing with a non-temporal formula
-		auto sat = r.merge_take(is_non_temp_nso_satisfiable<node>(splitter));
-		if (sat.has_value() && sat.value()
-			&& !are_nso_equivalent<node>(splitter, fm)) {
-			DBG(auto impl = is_nso_impl<node>(splitter, fm);
-				assert(impl.has_value() && impl.value());)
-			return r.with_value(true);
-		}
-	}
+		TAU_TRY(bool sat, is_non_temp_nso_satisfiable<node>(splitter));
+		if (!sat) return r.with_value(false);
+		TAU_TRY(bool eq, are_nso_equivalent<node>(splitter, fm));
+		if (eq) return r.with_value(false);
+		DBG(auto impl = is_nso_impl<node>(splitter, fm);
+			assert(impl.has_value() && impl.value());)
+		return r.with_value(true);
+	};
+	auto q = ask();
+	if (q.has_value() || !time_budget_exhausted().empty()) return q;
+	result<bool> r;
+	append_rejected_candidate(r, "whether the candidate splits the formula "
+		"could not be decided, so it is not taken",
+		TAU_TO_STR(splitter), std::move(q).report());
 	return r.with_value(false);
 }
 
@@ -103,6 +117,12 @@ result<tref> good_splitter_using_function(tref f, tref clause,
 	using node = tau_lang::node<BAs...>;
 	using tau = tree<node>;
 	result<tref> r;
+	// The points of an order that is no Boolean algebra (qlt) have no xor:
+	// norm_equation leaves `x != y` as it is, so there is no `g != 0` to
+	// shrink, and rebuilding one from the left operand would change the
+	// literal. Such a literal has no splitter of this kind.
+	if (pack_type_is_non_aba_omcat<node>(find_ba_type<node>(f)))
+		return r.with_value(clause);
 	tref func = norm_equation<node>(f);
 	if (tau::get(func).equals_T() || tau::get(func).equals_F())
 		return r.with_value(clause);
@@ -196,7 +216,7 @@ result<tref> good_reverse_splitter_using_function(tref f, splitter_type st,
 		// can still complement the value. For a deferred-width or
 		// non-Boolean literal only a folded, typed complement is usable.
 		if (!type) return coeff;
-		tref neg = is_tau_type<node>(type)
+		tref neg = is_spec_type<node>(type)
 			? tau::get_ba_constant(~literal.get_ba_constant(), type)
 			: tau::trim(tau::build_bf_neg(coeff));
 		if (!neg || !tau::get(neg).is_ba_constant()) return coeff;
@@ -260,7 +280,7 @@ void stream_names_read(tref f, std::set<std::string>& names) {
 		return tau::get(n).is_ba_constant(); }))
 	{
 		const auto& tc = tau::get(c);
-		if (!is_tau_type<node>(tc.get_ba_type())) continue;
+		if (!is_spec_type<node>(tc.get_ba_type())) continue;
 		if (tref m = node::ba::unpack_tau_ba(tc.get_ba_constant()))
 			stream_names_read<node>(m, names);
 	}
@@ -428,8 +448,11 @@ result<std::pair<tref, splitter_type>> nso_tau_splitter(tref fm,
 			if (r.has_error()) return false;
 
 			size_t type_f = find_ba_type<node>(neq);
-			// Check that term is typed
-			if (type_f > 0) {
+			// Check that term is typed. The conversion needs the
+			// `g != 0` form of norm_equation, which a qlt literal
+			// (no xor) does not have: its trimmed left operand is
+			// not a difference, and `x >= c` would admit x = c.
+			if (type_f > 0 && !pack_type_is_non_aba_omcat<node>(type_f)) {
 				for (tref c : constants) {
 					// Try to convert f != 0 to f >= c
 					// First check that types match

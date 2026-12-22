@@ -9,10 +9,10 @@
  * Provides the `step`, `steps`, `repeat_each`, `repeat_all`, and `repeat_once`
  * functors for applying rewriting libraries to formulas, together with pipe
  * `operator|` overloads that integrate a library and `repeat_once` into the
- * `tree<node>::traverser` pipeline. `repeat_each` and `repeat_all` can fail
- * on the round cap, so they return a `result` and are called directly. Only
- * tests/unit/test_execution.cpp runs these functors; definitions expand
- * through `apply_rules_until_repeat` (nso_rr.tmpl.h), under the same caps.
+ * `tree<node>::traverser` pipeline. `repeat_each` and `repeat_all` run until
+ * a result repeats, which a rewrite that keeps growing never does: the time
+ * and memory limits of the command bound them (global_limits.h). They return a
+ * `result` and are called directly.
  */
 
 #ifndef __IDNI__TAU__EXECUTION_H__
@@ -71,7 +71,8 @@ struct steps {
  * @brief Apply each step of a sequence in turn, repeating that step until its
  *        result repeats an earlier one (a fixpoint or a cycle).
  *
- * Each step is bounded by `max_rewrite_rounds`, as `repeat_all` is.
+ * A step that keeps growing the formula runs until a limit of the command
+ * is reached, as in `repeat_all`.
  * @tparam node Tree node type.
  * @tparam step_t Individual step type.
  */
@@ -85,46 +86,30 @@ struct repeat_each {
 	/**
 	 * @brief Run each step to its fixpoint or cycle, in order.
 	 * @param n Formula to rewrite.
-	 * @return The formula after the last step settled, or a
-	 *         `code::runtime_error` if `max_rewrite_rounds` is set and a
-	 *         step's result did not repeat within that many rounds.
+	 * @return The formula after the last step settled.
+	 * @throws limit_reached when a limit of the command is reached first.
 	 */
 	result<tref> operator()(tref n) const;
 
 	steps<node, step_t> s; ///< Steps to repeat.
 };
 
-/// Round cap of a rewrite that neither settles nor cycles: of
-/// `apply_rules_until_repeat` (nso_rr.tmpl.h), the definition expansion that
-/// `nso_rr_apply` runs, and of `repeat_all` and each step of `repeat_each`;
-/// 0 = unlimited (the default). A rewriting system given by user definitions
-/// need not terminate, and a non-terminating one typically *grows* the
-/// formula rather than revisiting an earlier state, so the `visited` cycle
-/// check never fires on it — only a bound set here stops it.
-/// Legitimate definition expansion needs few rounds: a round rewrites every
-/// match at once and applies the whole rule set, so a call chain of depth k
-/// collapses in O(k) rounds at worst. A namespace-level global (not a
-/// `repeat_all` member) because `repeat_all` is templated on the step type —
-/// a member would be one knob per instantiation. Set via the option
+/// Formerly a cap on the rounds of `repeat_all` and `repeat_each`. Nothing
+/// reads it any more: a rewrite that neither settles nor cycles runs until a
+/// limit of the command (`time-limit`, `memory-limit`) is reached. The option
 /// `max-rewrite-rounds` (`--max-rewrite-rounds`, `set max-rewrite-rounds`,
-/// `TAU_MAX_REWRITE_ROUNDS`) or `api::set_max_rewrite_rounds`.
+/// `TAU_MAX_REWRITE_ROUNDS`, `api::set_max_rewrite_rounds`) is still accepted
+/// and has no effect.
 inline size_t max_rewrite_rounds = 0;
 
-/// Cap on definition expansion passes, both the rounds of
-/// `apply_rules_until_repeat` and the passes of `expand_defs_until_settled`;
-/// 0 = unlimited (the default).
-/// A real definition set settles in a handful of passes — each pass unfolds
-/// every applicable definition at every position at once — and oscillation is
-/// caught by a visited set regardless, so only an ever-growing expansion is
-/// unbounded when unlimited. Runtime parameter by policy: set via the option
-/// `max-def-passes` (`--max-def-passes`, `set max-def-passes`,
-/// `TAU_MAX_DEF_PASSES`) or `api::set_max_def_passes`.
+/// Formerly a cap on the passes of definition expansion (the rounds of
+/// `nso_rr_apply` and the passes of `expand_defs_until_settled`). Nothing
+/// reads it any more: an expansion that keeps growing runs until a limit of
+/// the command is reached, and one that comes back to an earlier form is an
+/// error that blames the definitions. The option `max-def-passes`
+/// (`--max-def-passes`, `set max-def-passes`, `TAU_MAX_DEF_PASSES`,
+/// `api::set_max_def_passes`) is still accepted and has no effect.
 inline size_t max_def_passes = 0;
-
-/// The error of a definition expansion that reaches `max_def_passes`.
-inline constexpr const char* def_passes_message =
-	"definition expansion did not settle within the pass cap; the "
-	"definitions in use are most likely non-terminating for this argument";
 
 /**
  * @brief Repeatedly apply the whole sequence of steps to a formula, one
@@ -144,8 +129,8 @@ struct repeat_all {
 	 * @brief Apply the sequence round by round until a result repeats.
 	 * @param n Formula to rewrite.
 	 * @return The first repeated formula (the fixpoint, or a member of the
-	 *         cycle), or a `code::runtime_error` if `max_rewrite_rounds` is
-	 *         set and no result repeated within that many rounds.
+	 *         cycle).
+	 * @throws limit_reached when a limit of the command is reached first.
 	 */
 	result<tref> operator()(tref n) const;
 

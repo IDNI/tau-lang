@@ -4,6 +4,7 @@
 #include "test_tau_helpers.h"
 
 #include "boolean_algebras/bv/bv_ba.h"
+#include "test_bv_sat_status.h"
 
 TEST_SUITE("bv cast - zero extension") {
 
@@ -20,21 +21,21 @@ TEST_SUITE("bv cast - zero extension") {
 	TEST_CASE("zero-extend unsat: ((bv[16]) X:bv[8]) = { 256 }:bv[16]") {
 		auto src = parse_wff_or_fail("((bv[16]) X:bv[8]) = { 256 }:bv[16]");
 		REQUIRE( src != nullptr );
-		CHECK( is_bv_formula_unsat<node_t>(src) );
+		CHECK( bv_unsat<node_t>(src) );
 	}
 
 	// valid: zero-extending anything keeps value in [0, 255]
 	TEST_CASE("zero-extend valid: ((bv[16]) X:bv[8]) <= { 255 }:bv[16]") {
 		auto src = parse_wff_or_fail("((bv[16]) X:bv[8]) <= { 255 }:bv[16]");
 		REQUIRE( src != nullptr );
-		CHECK( is_bv_formula_valid<node_t>(src) );
+		CHECK( bv_valid<node_t>(src) );
 	}
 
 	// cast of constant: ((bv[16]) {5}:bv[8]) = {5}:bv[16]
 	TEST_CASE("zero-extend constant: ((bv[16]) {5}:bv[8]) = { 5 }:bv[16]") {
 		auto src = parse_wff_or_fail("((bv[16]) { 5 }:bv[8]) = { 5 }:bv[16]");
 		REQUIRE( src != nullptr );
-		CHECK( is_bv_formula_valid<node_t>(src) );
+		CHECK( bv_valid<node_t>(src) );
 	}
 }
 
@@ -60,7 +61,7 @@ TEST_SUITE("bv cast - truncation") {
 	TEST_CASE("truncate constant: ((bv[8]) {255}:bv[16]) = { 255 }:bv[8]") {
 		auto src = parse_wff_or_fail("((bv[8]) { 255 }:bv[16]) = { 255 }:bv[8]");
 		REQUIRE( src != nullptr );
-		CHECK( is_bv_formula_valid<node_t>(src) );
+		CHECK( bv_valid<node_t>(src) );
 	}
 }
 
@@ -175,7 +176,7 @@ TEST_SUITE("bv cast - nested") {
 	TEST_CASE("nested widen unsat: ((bv[16]) ((bv[8]) X:bv[4])) = { 16 }:bv[16]") {
 		auto src = parse_wff_or_fail("((bv[16]) ((bv[8]) X:bv[4])) = { 16 }:bv[16]");
 		REQUIRE( src != nullptr );
-		CHECK( is_bv_formula_unsat<node_t>(src) );
+		CHECK( bv_unsat<node_t>(src) );
 	}
 
 	// widen then truncate: bv[8] -> bv[16] -> bv[4]
@@ -190,14 +191,14 @@ TEST_SUITE("bv cast - nested") {
 	TEST_CASE("nested trunc-widen unsat: ((bv[16]) ((bv[4]) X:bv[8])) = { 16 }:bv[16]") {
 		auto src = parse_wff_or_fail("((bv[16]) ((bv[4]) X:bv[8])) = { 16 }:bv[16]");
 		REQUIRE( src != nullptr );
-		CHECK( is_bv_formula_unsat<node_t>(src) );
+		CHECK( bv_unsat<node_t>(src) );
 	}
 
 	// nested cast of a constant should fold to a constant (hook path)
 	TEST_CASE("nested constant valid: ((bv[16]) ((bv[8]) { 5 }:bv[4])) = { 5 }:bv[16]") {
 		auto src = parse_wff_or_fail("((bv[16]) ((bv[8]) { 5 }:bv[4])) = { 5 }:bv[16]");
 		REQUIRE( src != nullptr );
-		CHECK( is_bv_formula_valid<node_t>(src) );
+		CHECK( bv_valid<node_t>(src) );
 	}
 
 	// nested cast without inner parentheses (grammar check)
@@ -249,7 +250,7 @@ TEST_SUITE("bv cast - negated constant") {
 		REQUIRE( src != nullptr );
 		// Hooks should have constant-folded the cast: no bf_cast should remain
 		CHECK( !has_cast(src) );
-		CHECK( is_bv_formula_valid<node_t>(src) );
+		CHECK( bv_valid<node_t>(src) );
 	}
 
 	// {0}:bv[4] complement = {15}:bv[4], zero-extended = {15}:bv[8]
@@ -257,7 +258,7 @@ TEST_SUITE("bv cast - negated constant") {
 		auto src = parse_wff_or_fail("((bv[8]) ({ 0 }:bv[4])') = { 15 }:bv[8]");
 		REQUIRE( src != nullptr );
 		CHECK( !has_cast(src) );
-		CHECK( is_bv_formula_valid<node_t>(src) );
+		CHECK( bv_valid<node_t>(src) );
 	}
 
 	// truncate of negated const: {245}:bv[8] = 11110101, complement = 00001010 = 10
@@ -266,7 +267,7 @@ TEST_SUITE("bv cast - negated constant") {
 		auto src = parse_wff_or_fail("((bv[4]) ({ 245 }:bv[8])') = { 10 }:bv[4]");
 		REQUIRE( src != nullptr );
 		CHECK( !has_cast(src) );
-		CHECK( is_bv_formula_valid<node_t>(src) );
+		CHECK( bv_valid<node_t>(src) );
 	}
 
 	// same-width negated constant: ((bv[8]) ({5}:bv[8])') = {250}:bv[8]
@@ -275,7 +276,7 @@ TEST_SUITE("bv cast - negated constant") {
 		auto src = parse_wff_or_fail("((bv[8]) ({ 5 }:bv[8])') = { 250 }:bv[8]");
 		REQUIRE( src != nullptr );
 		CHECK( !has_cast(src) );
-		CHECK( is_bv_formula_valid<node_t>(src) );
+		CHECK( bv_valid<node_t>(src) );
 	}
 }
 
@@ -306,25 +307,25 @@ TEST_SUITE("bv literal - hexadecimal form") {
 	TEST_CASE("hex literal: { #xF }:bv[8] equals decimal { 15 }:bv[8]") {
 		auto src = parse_wff_or_fail("{ #xF }:bv[8] = { 15 }:bv[8]");
 		REQUIRE( src != nullptr );
-		CHECK( is_bv_formula_valid<node_t>(src) );
+		CHECK( bv_valid<node_t>(src) );
 	}
 
 	TEST_CASE("hex literal: { #xFF }:bv[8] equals decimal { 255 }:bv[8]") {
 		auto src = parse_wff_or_fail("{ #xFF }:bv[8] = { 255 }:bv[8]");
 		REQUIRE( src != nullptr );
-		CHECK( is_bv_formula_valid<node_t>(src) );
+		CHECK( bv_valid<node_t>(src) );
 	}
 
 	TEST_CASE("hex literal: { #x0A }:bv[4] equals decimal { 10 }:bv[4]") {
 		auto src = parse_wff_or_fail("{ #x0A }:bv[4] = { 10 }:bv[4]");
 		REQUIRE( src != nullptr );
-		CHECK( is_bv_formula_valid<node_t>(src) );
+		CHECK( bv_valid<node_t>(src) );
 	}
 
 	// Lower-case hex digits must also be accepted (xdigit char class).
 	TEST_CASE("hex literal: { #xff }:bv[8] equals decimal { 255 }:bv[8]") {
 		auto src = parse_wff_or_fail("{ #xff }:bv[8] = { 255 }:bv[8]");
 		REQUIRE( src != nullptr );
-		CHECK( is_bv_formula_valid<node_t>(src) );
+		CHECK( bv_valid<node_t>(src) );
 	}
 }

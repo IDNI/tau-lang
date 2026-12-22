@@ -7,6 +7,8 @@
 #include "test_init.h"
 #include "test_tau_helpers.h"
 
+#include <array>
+
 namespace {
 
 // The tree of `src` as written: no type inference, no forward shift.
@@ -78,6 +80,55 @@ bool rewrite_round_trips(const std::string& src) {
 }
 
 constexpr size_t never = early_time_never;
+
+// The limit @p f reached, run as a command whose time limit passed before
+// it started, with a whole poll period of polls before the next check;
+// none when @p f returned.
+template <typename F>
+limit_kind past_the_time_limit(F&& f) {
+	const size_t saved = time_limit_param;
+	time_limit_param = 1;
+	limit_kind reached = limit_kind::none;
+	{
+		limits_scope command;
+		limits().deadline = limits_state::clock::now();
+		limits_countdown = limits_poll_period;
+		try { f(); }
+		catch (const limit_reached& e) { reached = e.kind; }
+	}
+	time_limit_param = saved;
+	return reached;
+}
+
+// `(always o1[t] = 0) && (always o2[t] = 0) && ...` with n conjuncts
+std::string many_conjuncts(size_t n) {
+	std::string s;
+	for (size_t i = 0; i < n; ++i)
+		s += std::string(i ? " && " : "") + "(always o"
+			+ std::to_string(i % 3 + 1) + "[t] = 0)";
+	return s;
+}
+
+// The tree of many_conjuncts(n) as written, built from its three
+// statements: the parser reads a long chain of conjunctions in more than
+// quadratic time (1000 conjuncts took 173 s in a Devel build, 5000 far past
+// the test timeout), and no limit of the walk bounds the parse. The hooks
+// are off, as they are for a tree read as written, so no conjunct is
+// folded into another.
+tref many_conjuncts_written(size_t n) {
+	std::array<tref, 3> statements{};
+	for (size_t k = 0; k < statements.size(); ++k) {
+		statements[k] = wff_of("always o" + std::to_string(k + 1)
+			+ "[t] = 0");
+		REQUIRE( statements[k] != nullptr );
+	}
+	use_hooks_guard<node_t> hooks_off(false);
+	tref fm = nullptr;
+	for (size_t i = 0; i < n; ++i)
+		fm = fm ? tau::build_wff_and(fm, statements[i % 3])
+			: statements[i % 3];
+	return fm;
+}
 
 } // namespace
 
@@ -306,6 +357,19 @@ TEST_SUITE("early_time_warning") {
 
 TEST_SUITE("rewrite_explicit_time") {
 
+	TEST_CASE("a lag on a program set's hidden stream starts nothing later") {
+		// the system chose w_ps0_d_i1 before the step it is read at, so
+		// the statement starts at step 0 (body_max_lookback) and is not
+		// shifted, nor reported as an early read
+		CHECK( uncovered("G o1[t] = w_ps0_d_i1[t-1]").empty() );
+		CHECK( rewritten("G o1[t] = w_ps0_d_i1[t-1]")
+			== "always o1[t] = w_ps0_d_i1[t-1]." );
+		// control: the same lag on a stream of the user starts at 1
+		CHECK( uncovered("G o1[t] = o2[t-1]").size() == 1 );
+		CHECK( rewritten("G o1[t] = o2[t-1]")
+			== "always o1[t+1] = o2[t]." );
+	}
+
 	TEST_CASE("a formula with no early read is kept") {
 		CHECK( rewritten("G o1[t] = 0") == "always o1[t] = 0." );
 		CHECK( rewritten("G ([t > 0] -> o1[t-1] = 0)")
@@ -325,6 +389,15 @@ TEST_SUITE("rewrite_explicit_time") {
 		CHECK( r.find("[t > 0]") != std::string::npos );
 		CHECK( rewrite_round_trips(
 			"(G ([t != 5] -> o1[t] = 1)) && (G o2[t] = o2[t-1])") );
+	}
+
+	// A future operator in the formula of `-φ` is no statement of the
+	// formula around it: a top-level `-φ` is a bare conjunct, not refused
+	TEST_CASE("a semantic negation of a statement is a bare conjunct") {
+		CHECK( refusal(written("(G o1[t-1] = 0) && -(G i1[t] = 0)"))
+			.empty() );
+		CHECK( refusal(written("(G o1[t-1] = 0) && -(F i1[t] = 0)"))
+			.empty() );
 	}
 
 	TEST_CASE("a sometimes statement starts at its own lookback") {
@@ -474,6 +547,26 @@ TEST_SUITE("rewrite_explicit_time") {
 			!= "ERROR" );
 	}
 
+	// The formula of a semantic negation is a specification of its own: a
+	// negated sometimes in it is not one beside the until around it, so the
+	// refusal does not name it. The same formula without the negation is
+	// refused.
+	TEST_CASE("a negated sometimes in a semantic negation is not refused "
+		"as one beside an until") {
+		auto text = [](const char* src) {
+			auto r = rewrite_explicit_time<node_t>(written(src));
+			if (r.has_value()) return std::string();
+			std::stringstream os;
+			r.report().print(os);
+			return os.str();
+		};
+		const std::string key = "a negated sometimes beside an until";
+		CHECK( text("(-(G !F (o1[t] = 0))) && (G o3[t-1] = 0) && "
+			"(o2[t] = 0 U o2[t] = 1)").find(key) == std::string::npos );
+		CHECK( text("(G !F (o1[t] = 0)) && (G o3[t-1] = 0) && "
+			"(o2[t] = 0 U o2[t] = 1)").find(key) != std::string::npos );
+	}
+
 	// Today one clause takes an alternative of each disjunction and the
 	// top-level statements, and its always statements start together. Each
 	// of these formulas is T today and F after a rewrite that starts an
@@ -533,6 +626,34 @@ TEST_SUITE("rewrite_explicit_time") {
 				"definition calls") != std::string::npos );
 		}
 		CHECK( rewritten("g(x, z) := x = z. T") == "g(x, z) := (x = z). T." );
+	}
+
+	// A definition that no call reaches reads nothing and changes no
+	// verdict: it is kept as written, whatever it reads or holds (it was
+	// refused as a definition that reads back or holds a past operator,
+	// and its reads were reported as uncovered)
+	TEST_CASE("a definition that no call reaches is kept as written") {
+		CHECK( rewritten("g(x) := o1[t-1] = x. G o2[t-1] = 0")
+			== "g(x) := (o1[t-1] = x). always o2[t] = 0." );
+		for (const char* src : {
+			"p(x) := (o1[t-1] = x && o1[t-1] != x). T",
+			"p(x) := O (o1[t] = x). T",
+			"p(x) := O (F o1[t] = x). T",
+			"p(x) := -(G o1[t-1] = x). G o2[t] = 0",
+			"p(x) := o1[t-1] = x. q(x) := p(x). G o2[t-1] = 0" })
+		{
+			CAPTURE(src);
+			std::string r = rewritten(src);
+			CHECK( r != "ERROR" );
+			// kept as written: its read is not moved
+			CHECK( r.find("o1[t") != std::string::npos );
+		}
+		// a call still refuses, however deep the read is
+		CHECK( rewritten("p(x) := o1[t-1] = x. q(x) := p(x). G q(0)")
+			== "ERROR" );
+		// the warning still reads the body: a definition may be called
+		// later
+		CHECK( uncovered("p(x) := o1[t-1] = x. T").size() == 1 );
 	}
 
 	// The text of a constant written with the type of another algebra is
@@ -619,8 +740,9 @@ TEST_SUITE("rewrite_explicit_time") {
 			!= nullptr );
 		CHECK( tau::get(unused).find_top(is<node_t, tau::ba_constant>)
 			!= nullptr );
-		CHECK( refusal(called).find("not rewritten: a { } constant that "
-			"reads back") != std::string::npos );
+		// its call is refused, as the call of the constant written is
+		CHECK( refusal(called).find("explicit does not rewrite a formula "
+			"with definition calls") != std::string::npos );
 		CHECK( refusal(recurrence) == "" );
 		CHECK( refusal(unused) == "" );
 	}
@@ -715,9 +837,11 @@ TEST_SUITE("rewrite_explicit_time") {
 		CHECK( os.str().find("in the formula of a semantic negation")
 			!= std::string::npos );
 		// a definition is not rewritten: a read back in the formula of a
-		// semantic negation in it refuses
+		// semantic negation in a definition that a call reaches refuses
+		// (the call refuses first); one that no call reaches is kept
+		CHECK( rewritten("p(x) := -(G o1[t-1] = x). G p(0)") == "ERROR" );
 		CHECK( rewritten("p(x) := -(G o1[t-1] = x). G o2[t] = 0")
-			== "ERROR" );
+			!= "ERROR" );
 		CHECK( rewritten("(G (o2[t] = 0 && -(G i1[t] = 0))) && "
 			"F ([t = 0] && o2[t] = 1)") == "always (o2[t] = 0 && "
 			"-(always i1[t] = 0)) && F ([t = 0] && o2[t] = 1)." );
@@ -849,6 +973,30 @@ TEST_SUITE("rewrite_explicit_time") {
 	}
 }
 
+// The analysis built no node, so no limit poll reached it: with thousands
+// of top-level conjuncts it ran past a time limit
+TEST_SUITE("early_time_uncovered_reads_limits") {
+	TEST_CASE("a time limit already passed stops the walk over many conjuncts") {
+		tref w = many_conjuncts_written(5000);
+		REQUIRE( w != nullptr );
+		CHECK( past_the_time_limit([&] {
+			early_time_uncovered_reads<node_t>(w); }) == limit_kind::time );
+	}
+	TEST_CASE("control: a few conjuncts poll too seldom to reach the limit") {
+		tref w = written(many_conjuncts(3));
+		REQUIRE( w != nullptr );
+		CHECK( past_the_time_limit([&] {
+			CHECK( early_time_uncovered_reads<node_t>(w).empty() ); })
+			== limit_kind::none );
+	}
+	TEST_CASE("control: the reads are the same with a guard among many") {
+		auto r = uncovered("always o1[t-1] = 0 && always o2[t] = 0 && "
+			"always o3[t] = 0");
+		REQUIRE( r.size() == 1 );
+		CHECK( r[0].lookback == 1 );
+	}
+}
+
 // review c15-api-20: the warning was added by the string overload of
 // get_interpreter only; a caller holding a tau_spec got none
 TEST_SUITE("early_time_api") {
@@ -860,8 +1008,12 @@ TEST_SUITE("early_time_api") {
 #endif
 		// read once: nothing in this suite asks it before
 		REQUIRE( early_time_warnings_on() );
+		// always sometimes: every statement starts at step 0, and
+		// `always o1[t-1]:sbf = 0` is refused there before any warning;
+		// always sometimes is accepted with any read in it, and still
+		// reads o1[t-1] at step 0
 		tau_spec<node_t> spec;
-		REQUIRE( spec.parse("always o1[t-1]:sbf = 0.") );
+		REQUIRE( spec.parse("always sometimes o1[t-1]:sbf = 0.") );
 		auto r = api<node_t>::get_interpreter(spec);
 		REQUIRE( r.has_value() );
 		std::stringstream os;

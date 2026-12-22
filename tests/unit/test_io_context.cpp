@@ -58,6 +58,20 @@ struct cout_capture {
 	std::string str() const { return oss.str(); }
 };
 
+// A stdout whose every write fails, like a closed pipe or a full disk.
+struct failing_cout {
+	struct failing_buf : std::streambuf {
+		int_type overflow(int_type) override { return traits_type::eof(); }
+		std::streamsize xsputn(const char*, std::streamsize) override {
+			return 0;
+		}
+	} buf;
+	std::streambuf* saved;
+	failing_cout() : saved(std::cout.rdbuf(&buf)) {}
+	// rdbuf() also clears the stream state the failure left behind
+	~failing_cout() { std::cout.rdbuf(saved); }
+};
+
 struct cerr_capture {
 	std::ostringstream oss;
 	std::streambuf* saved;
@@ -213,12 +227,27 @@ TEST_SUITE("vector_input_stream") {
 		CHECK(s.get(1) == std::optional<std::string>("0"));
 	}
 
-	TEST_CASE("a rebuilt copy reads the same time point's value again") {
-		vector_input_stream s(std::vector<std::string>{"a", "b"});
-		CHECK(s.get(3) == std::optional<std::string>("a"));
+	// The kept value serves a step entered again within one run. A copy
+	// rebuilt for a new run shares the cursor and continues at it: the step
+	// numbering restarts there, and the earlier run's last value must not
+	// come back for the step that happens to have the same number.
+	TEST_CASE("a rebuilt copy continues instead of replaying the last value") {
+		vector_input_stream s(std::vector<std::string>{"a", "b", "c"});
+		CHECK(s.get(0) == std::optional<std::string>("a"));
 		auto rebuilt = s.rebuild();
-		CHECK(rebuilt->get(3) == std::optional<std::string>("a"));
-		CHECK(rebuilt->get(4) == std::optional<std::string>("b"));
+		CHECK(rebuilt->get(0) == std::optional<std::string>("b"));
+		CHECK(rebuilt->get(1) == std::optional<std::string>("c"));
+	}
+
+	// Control: within the rebuilt copy a step entered again still reads
+	// its value again.
+	TEST_CASE("a rebuilt copy reads its own time point again") {
+		vector_input_stream s(std::vector<std::string>{"a", "b", "c"});
+		CHECK(s.get(0) == std::optional<std::string>("a"));
+		auto rebuilt = s.rebuild();
+		CHECK(rebuilt->get(0) == std::optional<std::string>("b"));
+		CHECK(rebuilt->get(0) == std::optional<std::string>("b"));
+		CHECK(rebuilt->get(1) == std::optional<std::string>("c"));
 	}
 }
 
@@ -352,6 +381,77 @@ TEST_SUITE("file streams") {
 		file_input_stream in(missing);
 		CHECK(!in.get().has_value());
 		CHECK(!in.get().has_value());
+	}
+
+	TEST_CASE("a failed read after blank rows leaves an I/O error") {
+		// Supply blank rows, then fail on the read that would normally
+		// establish EOF. The first getline must succeed.
+		struct failing_buffer : std::stringbuf {
+			std::istream& input;
+			explicit failing_buffer(std::istream& in)
+				: std::stringbuf(" \r\n\t\n", std::ios::in), input(in) {}
+			int_type underflow() override {
+				input.setstate(std::ios::badbit);
+				return traits_type::eof();
+			}
+		};
+		struct reader : file_input_stream {
+			using file_input_stream::file_input_stream;
+			std::istream& input() { return file; }
+		};
+		temp_path tf("failed_lookahead");
+		std::ofstream(tf.path).close();
+		reader in(tf.str());
+		REQUIRE(in.input().good());
+		failing_buffer buf(in.input());
+		auto* original = in.input().rdbuf(&buf);
+		(void)take_pending_report();
+		auto value = in.get();
+		in.input().rdbuf(original);
+		report rep = take_pending_report();
+		CHECK_FALSE(value.has_value());
+		CHECK(report_has_code(rep, code::io_error));
+		std::stringstream os;
+		rep.print(os);
+		CHECK(os.str().find("failed to read file") != std::string::npos);
+		CHECK(os.str().find("failed_lookahead") != std::string::npos);
+	}
+
+	TEST_CASE("only trailing blank rows end input quietly") {
+		temp_path tf("trailing_blanks");
+		std::ofstream(tf.path) << " \n\t\n";
+		file_input_stream in(tf.str());
+		(void)take_pending_report();
+		CHECK(in.get() == std::optional<std::string>(""));
+		CHECK(!report_has_code(take_pending_report(), code::io_error));
+	}
+
+	// The error for a blank row looks ahead to the value row after it. A
+	// caller that goes on after the error must read that row, not the one
+	// after it.
+	TEST_CASE("a blank row error keeps the value row after it") {
+		temp_path tf("blank_keeps_next");
+		std::ofstream(tf.path) << "1\n\n0\n1\n";
+		file_input_stream in(tf.str());
+		(void)take_pending_report();
+		CHECK(in.get(0) == std::optional<std::string>("1"));
+		CHECK(!in.get(1).has_value());
+		CHECK(report_has_code(take_pending_report(), code::io_error));
+		CHECK(in.get(1) == std::optional<std::string>("0"));
+		CHECK(in.get(2) == std::optional<std::string>("1"));
+		CHECK(in.get(3) == std::optional<std::string>(""));
+	}
+
+	// Control: without a blank row every row is read in order.
+	TEST_CASE("rows without a blank row are read in order") {
+		temp_path tf("no_blank_in_order");
+		std::ofstream(tf.path) << "1\n0\n1\n";
+		file_input_stream in(tf.str());
+		(void)take_pending_report();
+		CHECK(in.get(0) == std::optional<std::string>("1"));
+		CHECK(in.get(1) == std::optional<std::string>("0"));
+		CHECK(in.get(2) == std::optional<std::string>("1"));
+		CHECK(!report_has_code(take_pending_report(), code::io_error));
 	}
 
 #if defined(__linux__) && defined(__GLIBCXX__)
@@ -596,6 +696,30 @@ TEST_SUITE("console_input_stream") {
 		CHECK(s.get() == std::optional<std::string>(std::string{}));
 	}
 
+	// A read that fails is no end of input: get() answers nullopt with a
+	// pending report, so a run says why it stopped instead of ending quietly.
+	TEST_CASE("a failed read leaves a report") {
+		struct failing_buffer : std::streambuf {
+			int_type underflow() override {
+				throw std::ios_base::failure("read error");
+			}
+		};
+		failing_buffer buf;
+		auto* saved = std::cin.rdbuf(&buf);
+		(void)take_pending_report();
+		console_input_stream s;
+		auto value = s.get();
+		std::cin.clear();
+		std::cin.rdbuf(saved);
+		report rep = take_pending_report();
+		CHECK_FALSE(value.has_value());
+		CHECK(report_has_code(rep, code::io_error));
+		std::stringstream os;
+		rep.print(os);
+		CHECK(os.str().find("failed to read from the standard input")
+			!= std::string::npos);
+	}
+
 	TEST_CASE("rebuild yields a usable stream") {
 		console_input_stream s;
 		auto rebuilt = s.rebuild();
@@ -614,6 +738,12 @@ TEST_SUITE("console_output_stream") {
 		CHECK(out.str() == "printed\n");
 	}
 
+	TEST_CASE("put reports a failing stdout") {
+		failing_cout out;
+		console_output_stream s;
+		CHECK_FALSE(s.put("lost"));
+	}
+
 	TEST_CASE("rebuild yields a usable stream") {
 		console_output_stream s;
 		auto rebuilt = s.rebuild();
@@ -626,9 +756,8 @@ TEST_SUITE("console_output_stream") {
 
 TEST_SUITE("console_prompt_input_stream") {
 
-	// The prompt is "<name>[<time_point>]<spacing> := "; spacing depends on a
-	// class-static max_length shared across instances, so only the stable
-	// parts are asserted.
+	// The prompt is "<name>[<time_point>]<spacing> := "; the spacing pads
+	// the name to the width given at construction (none by default).
 	TEST_CASE("get prompts with name and time point, then reads") {
 		cin_redirect in("42\n");
 		cout_capture out;
@@ -637,6 +766,18 @@ TEST_SUITE("console_prompt_input_stream") {
 		const std::string prompt = out.str();
 		CHECK(prompt.find("myvar[7]") != std::string::npos);
 		CHECK(prompt.find(":=") != std::string::npos);
+	}
+
+	TEST_CASE("the prompt is padded to the given width, not to earlier streams") {
+		console_prompt_input_stream wide("a_very_long_prompt_name");
+		cin_redirect in("1\n2\n");
+		cout_capture out;
+		console_prompt_input_stream s("v");
+		CHECK(s.get(0) == std::optional<std::string>("1"));
+		CHECK(out.str() == "v[0] := ");
+		console_prompt_input_stream padded("v", 3);
+		CHECK(padded.get(1) == std::optional<std::string>("2"));
+		CHECK(out.str() == "v[0] := v[1]   := ");
 	}
 
 	TEST_CASE("the inherited no-prompt get does not print") {
@@ -806,6 +947,33 @@ TEST_SUITE("adt tuple streams") {
 		CHECK(leaf_of(reader, 0, { dict("a") }) == std::nullopt);
 	}
 
+	// A literal nested far deeper than the type is refused up front instead
+	// of being parsed recursively (which overflowed the native stack).
+	TEST_CASE("reader rejects a literal nested deeper than the type") {
+		auto layout = adt_test_layout();
+		std::string deep;
+		for (int i = 0; i < 100000; ++i) deep += "{ a: ";
+		deep += "\"1\"";
+		for (int i = 0; i < 100000; ++i) deep += " }";
+		adt_tuple_reader<node_t> reader(
+			std::make_unique<vector_input_stream>(
+				std::vector<std::string>{ deep }), layout);
+		auto leaf = reader.leaf(0, { dict("a") });
+		CHECK(!leaf.has_value());
+		CHECK(report_mentions(leaf.report(), "nested deeper"));
+	}
+
+	// Braces inside a quoted leaf are text, not nesting.
+	TEST_CASE("reader does not count braces inside a quoted leaf") {
+		auto layout = adt_test_layout();
+		adt_tuple_reader<node_t> reader(
+			std::make_unique<vector_input_stream>(std::vector<std::string>{
+				"{ a: \"{{{{{\", p: { x: \"0\" } }"
+			}), layout);
+		CHECK(leaf_of(reader, 0, { dict("a") })
+			== std::optional<std::string>("{{{{{"));
+	}
+
 	TEST_CASE("reader rejects malformed wire input") {
 		auto layout = adt_test_layout();
 		adt_tuple_reader<node_t> reader(
@@ -879,6 +1047,42 @@ TEST_SUITE("adt tuple streams") {
 		CHECK(values->at(0) == "{ a: \"0\", p: { x: \"1\" } }");
 	}
 
+	TEST_CASE("tuple leaves preserve quotes and literal backslashes") {
+		auto layout = adt_test_layout();
+		auto lines = std::make_shared<std::vector<std::string>>();
+		adt_tuple_writer<node_t> writer(
+			std::make_unique<vector_output_stream>(lines), layout);
+		// no empty leaf: the reader refuses one (below)
+		const std::vector<std::string> text{
+			R"(say "yes")", R"(\)", R"(\\)", R"(\n)", R"(")", R"("")",
+			R"(a\")", R"("}, b: ")", R"(no quotes)"
+		};
+		for (size_t i = 0; i < text.size(); ++i) {
+			REQUIRE(writer.collect(i, { dict("a") }, text[i]).has_value());
+			REQUIRE(writer.collect(i, { dict("p"), dict("x") }, text[i])
+				.has_value());
+		}
+		REQUIRE(lines->size() == text.size());
+		CHECK(lines->front() == R"({ a: "say ""yes""", p: { x: "say ""yes""" } })");
+		CHECK(lines->at(1) == R"({ a: "\", p: { x: "\" } })");
+		adt_tuple_reader<node_t> reader(
+			std::make_unique<vector_input_stream>(*lines), layout);
+		for (size_t i = 0; i < text.size(); ++i) {
+			CAPTURE(i);
+			CHECK(leaf_of(reader, i, { dict("a") }) == text[i]);
+			CHECK(leaf_of(reader, i, { dict("p"), dict("x") }) == text[i]);
+		}
+	}
+
+	TEST_CASE("a lone interior quote cannot end a tuple leaf early") {
+		auto layout = adt_test_layout();
+		adt_tuple_reader<node_t> reader(
+			std::make_unique<vector_input_stream>(std::vector<std::string>{
+				R"({ a: "bad"quote", p: { x: "tail" } })"
+			}), layout);
+		CHECK_FALSE(leaf_of(reader, 0, { dict("a") }).has_value());
+	}
+
 	TEST_CASE("writer keeps separate time points separate") {
 		auto layout = adt_test_layout();
 		auto values = std::make_shared<std::vector<std::string>>();
@@ -919,14 +1123,31 @@ TEST_SUITE("adt tuple streams") {
 		CHECK(values->empty());
 	}
 
-	TEST_CASE("reader routes an empty leaf value") {
+	// An empty quoted value must not reach interpreter::read() as a leaf: an
+	// empty leaf there means the end of the input. The refused row gives way
+	// to the next row, a correction, for every member: no member of the
+	// refused row is read.
+	TEST_CASE("reader rejects an empty leaf value") {
 		auto layout = adt_test_layout();
 		adt_tuple_reader<node_t> reader(
 			std::make_unique<vector_input_stream>(std::vector<std::string>{
-				"{ a: \"\", p: { x: \"1\" } }"
+				"{ a: \"\", p: { x: \"1\" } }",
+				"{ a: \"0\", p: { x: \"2\" } }"
 			}), layout);
-		CHECK(leaf_of(reader, 0, { dict("a") }) == std::optional<std::string>(""));
-		CHECK(leaf_of(reader, 0, { dict("p"), dict("x") }) == std::optional<std::string>("1"));
+		CHECK(leaf_of(reader, 0, { dict("a") }) == std::nullopt);
+		CHECK(leaf_of(reader, 0, { dict("p"), dict("x") })
+			== std::optional<std::string>("2"));
+		CHECK(leaf_of(reader, 0, { dict("a") })
+			== std::optional<std::string>("0"));
+	}
+
+	TEST_CASE("reader rejects an empty nested leaf value") {
+		auto layout = adt_test_layout();
+		adt_tuple_reader<node_t> reader(
+			std::make_unique<vector_input_stream>(std::vector<std::string>{
+				"{ a: \"0\", p: { x: \"\" } }"
+			}), layout);
+		CHECK(leaf_of(reader, 0, { dict("a") }) == std::nullopt);
 	}
 
 	TEST_CASE("reader rejects an unknown key at a nested level") {
@@ -977,6 +1198,30 @@ TEST_SUITE("adt tuple streams") {
 		CHECK(leaf_of(reader, 0, { dict("a") }) == std::nullopt);
 	}
 
+	TEST_CASE("a foreign path cannot stand in for a missing tuple member") {
+		auto layout = adt_test_layout();
+		auto lines = std::make_shared<std::vector<std::string>>();
+		adt_tuple_writer<node_t> writer(
+			std::make_unique<vector_output_stream>(lines), layout);
+		const std::vector<std::vector<size_t>> bad{
+			{}, { dict("other") }, { dict("p") },
+			{ dict("p"), dict("other") }, { dict("a"), dict("x") }
+		};
+		for (size_t i = 0; i < bad.size(); ++i) {
+			CAPTURE(i);
+			REQUIRE(writer.collect(i, { dict("a") }, "old").has_value());
+			auto rejected = writer.collect(i, bad[i], "unrelated");
+			CHECK(rejected.has_error());
+			CHECK(lines->size() == i);
+			REQUIRE(writer.collect(i, { dict("p"), dict("x") }, "1")
+				.has_value());
+			CHECK(lines->size() == i);
+			REQUIRE(writer.collect(i, { dict("a") }, "0").has_value());
+			REQUIRE(lines->size() == i + 1);
+			CHECK(lines->back() == R"({ a: "0", p: { x: "1" } })");
+		}
+	}
+
 	TEST_CASE("writer reports a failed physical write") {
 		const std::string bad =
 			(suite_scratch_dir() / "tau_test_io_context_adt_absent_dir"
@@ -1021,6 +1266,36 @@ TEST_SUITE("adt tuple streams") {
 		REQUIRE(rm != nullptr);
 		CHECK(rm->reader == reader);
 		CHECK(rm->path == x->path);
+	}
+
+	TEST_CASE("a tuple with an unconnected member retains no partial rows") {
+		auto layout = adt_test_layout();
+		layout.is_input = false;
+		tref a = build_canonized_io_var<node_t>("root.a");
+		tref x = build_canonized_io_var<node_t>("root.p.x");
+		layout.components[0].io_var = tau::geth(a);
+		layout.components[1].io_var = tau::geth(x);
+		subtree_map<node_t, size_t> connected;
+		connected[a] = 0;
+		auto lines = std::make_shared<std::vector<std::string>>();
+		adt_tuple_writer<node_t> partial(
+			std::make_unique<vector_output_stream>(lines), layout, connected);
+		for (size_t i = 0; i < 128; ++i)
+			REQUIRE(partial.collect(i, { dict("a") }, "0").has_value());
+		// A repeat would collide with any retained partial record.
+		for (size_t i = 0; i < 128; ++i)
+			REQUIRE(partial.collect(i, { dict("a") }, "1").has_value());
+		CHECK(lines->empty());
+
+		// A new plan wires both members and can write complete tuples.
+		connected[x] = 0;
+		adt_tuple_writer<node_t> full(
+			std::make_unique<vector_output_stream>(lines), layout, connected);
+		REQUIRE(full.collect(0, { dict("p"), dict("x") }, "1").has_value());
+		CHECK(lines->empty());
+		REQUIRE(full.collect(0, { dict("a") }, "0").has_value());
+		REQUIRE(lines->size() == 1);
+		CHECK(lines->front() == R"({ a: "0", p: { x: "1" } })");
 	}
 
 	TEST_CASE("member output adapters complete a record, sequentially and "
@@ -1117,6 +1392,25 @@ TEST_SUITE("console_prompt_output_stream") {
 		console_prompt_output_stream s("v");
 		CHECK(s.put("bare"));
 		CHECK(out.str() == "bare\n");
+	}
+
+	TEST_CASE("put reports a failing stdout") {
+		failing_cout out;
+		console_prompt_output_stream s("outvar");
+		CHECK_FALSE(s.put("lost", 3));
+	}
+
+	TEST_CASE("the label is padded to the given width, not to earlier streams") {
+		console_prompt_output_stream wide("a_very_long_label_name");
+		cout_capture out;
+		console_prompt_output_stream s("o1");
+		CHECK(s.put("v", 2));
+		CHECK(out.str() == "o1[2] := v\n");
+		console_prompt_output_stream padded("o1", 4);
+		CHECK(padded.put("v", 3));
+		CHECK(out.str() == "o1[2] := v\no1[3]   := v\n");
+		CHECK(padded.rebuild()->put("w", 4));
+		CHECK(out.str().ends_with("o1[4]   := w\n"));
 	}
 
 	TEST_CASE("rebuild preserves the label name") {

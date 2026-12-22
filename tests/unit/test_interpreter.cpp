@@ -15,6 +15,10 @@
 #include "repl_evaluator.h"
 
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <limits>
 #include <sstream>
 
 using tau_api = api<node_t>;
@@ -24,7 +28,7 @@ TEST_SUITE("interpreter") {
 	TEST_CASE("get_interpreter(tref) builds a working interpreter and "
 		  "time_point starts at 0")
 	{
-		auto fm_r = tau_api::get_formula("o[t]:tau = i[t]:tau");
+		auto fm_r = tau_api::get_formula("always (o[t]:tau = i[t]:tau)");
 		REQUIRE(fm_r.has_value());
 		tref fm = fm_r.value();
 		auto maybe_i = tau_api::get_interpreter(fm);
@@ -50,6 +54,23 @@ TEST_SUITE("interpreter") {
 		CHECK(i.time_point == 1);
 	}
 
+	// The step counter is an int_t. A step at the last time point Tau
+	// represents is refused with the limit, before the counter would wrap
+	// around to a negative time point and the run go on from there.
+	TEST_CASE("a step at the last time point is refused") {
+		auto fm_r = tau_api::get_formula("always (o[t]:tau = i[t]:tau)");
+		REQUIRE(fm_r.has_value());
+		auto maybe_i = tau_api::get_interpreter(fm_r.value());
+		REQUIRE(maybe_i.has_value());
+		auto& i = maybe_i.value();
+		i.time_point = std::numeric_limits<int_t>::max();
+		auto stepped = i.step(assignment<node_t>{});
+		REQUIRE(!stepped.has_value());
+		CHECK(report_has_code(stepped.report(),
+			code::unsupported_operation));
+		CHECK(i.time_point == std::numeric_limits<int_t>::max());
+	}
+
 	TEST_CASE("get_interpreter(tref) rejects a formula with a genuinely "
 		  "free variable")
 	{
@@ -57,7 +78,8 @@ TEST_SUITE("interpreter") {
 		// quantifier, so the resulting normalized formula still has a
 		// free variable and get_interpreter must refuse to build an
 		// interpreter for it.
-		auto fm_r = tau_api::get_formula("o[t]:tau = i[t]:tau && x = 0");
+		auto fm_r = tau_api::get_formula(
+			"always (o[t]:tau = i[t]:tau && x = 0)");
 		REQUIRE(fm_r.has_value());
 		tref fm = fm_r.value();
 		auto maybe_i = tau_api::get_interpreter(fm);
@@ -71,7 +93,7 @@ TEST_SUITE("interpreter") {
 		ctx.add_output("o1", tau_type_id<node_t>(),
 			std::make_shared<vector_output_stream>());
 		auto nso = get_nso_rr<node_t>(ctx,
-			tree<node_t>::get("o1[t] = x.").value_or(nullptr));
+			tree<node_t>::get("always o1[t] = x.").value_or(nullptr));
 		REQUIRE(nso.has_value());
 		tref fm = nso.value().main->get();
 		REQUIRE(fm != nullptr);
@@ -82,9 +104,49 @@ TEST_SUITE("interpreter") {
 		CHECK(os.str().find("x is a free variable") != std::string::npos);
 	}
 
+	// The REPL's run refuses a stream position before step 0 (an update
+	// reads o[-1] as the step before the revision, a specification has
+	// none); the public run() refuses it the same way instead of playing a
+	// constraint that holds of nothing.
+	TEST_CASE("run(tref) refuses a stream position before step 0") {
+		io_context<node_t> ctx;
+		auto o = std::make_shared<vector_output_stream>();
+		ctx.add_output("o1", tau_type_id<node_t>(), o);
+		tau::get_options opts;
+		opts.parse.start = tau::wff;
+		tref fm = tau::get("G(o1[t]:tau = {T.}:tau "
+			"&& o1[-1]:tau = {T.}:tau)", opts).value_or(nullptr);
+		REQUIRE(fm != nullptr);
+		auto ran = run<node_t>(fm, ctx, 2);
+		CHECK(!ran.has_value());
+		std::ostringstream os;
+		ran.print(os);
+		CHECK(os.str().find("is before step 0") != std::string::npos);
+		CHECK(o->get_values().empty());
+	}
+
+	// The control: the same specification without that position runs.
+	TEST_CASE("run(tref) still runs a specification with no position "
+		"before step 0")
+	{
+		io_context<node_t> ctx;
+		auto o = std::make_shared<vector_output_stream>();
+		ctx.add_output("o1", tau_type_id<node_t>(), o);
+		tau::get_options opts;
+		opts.parse.start = tau::wff;
+		tref fm = tau::get("G(o1[t]:tau = {T.}:tau)", opts)
+			.value_or(nullptr);
+		REQUIRE(fm != nullptr);
+		auto ran = run<node_t>(fm, ctx, 2);
+		REQUIRE(ran.has_value());
+		auto vals = o->get_values();
+		REQUIRE(vals.size() == 2);
+		for (auto& v : vals) CHECK(matches_to_any_of(v, strings{ "T" }));
+	}
+
 	TEST_CASE("get_interpreter(tref) rejects an unsatisfiable formula") {
 		auto fm_r = tau_api::get_formula(
-			"o[t]:tau = i[t]:tau && o[t]:tau != i[t]:tau");
+			"always (o[t]:tau = i[t]:tau && o[t]:tau != i[t]:tau)");
 		REQUIRE(fm_r.has_value());
 		tref fm = fm_r.value();
 		auto maybe_i = tau_api::get_interpreter(fm);
@@ -98,7 +160,7 @@ TEST_SUITE("interpreter") {
 		// input streams into a single bf value the equality can compare
 		// against.
 		auto fm_r = tau_api::get_formula(
-			"o[t]:tau = i1[t]:tau & i2[t]:tau");
+			"always (o[t]:tau = i1[t]:tau & i2[t]:tau)");
 		REQUIRE(fm_r.has_value());
 		tref fm = fm_r.value();
 		auto maybe_i = tau_api::get_interpreter(fm);
@@ -186,8 +248,8 @@ TEST_SUITE("interpreter") {
 		opts.parse.start = tau::wff;
 		auto at = [&](const std::string& t) { return "o[" + t + "]" + ct; };
 		tref fm = tau::get(at("0") + " = {1}" + ct + " && " + at("1")
-			+ " = {1}" + ct + " && " + at("t") + " = " + at("t-1")
-			+ " ^ " + at("t-2"), opts).value_or(nullptr);
+			+ " = {1}" + ct + " && always (" + at("t") + " = " + at("t-1")
+			+ " ^ " + at("t-2") + ")", opts).value_or(nullptr);
 		REQUIRE(fm != nullptr);
 
 		auto ran = run<node_t>(fm, ctx, 6);
@@ -273,7 +335,7 @@ TEST_SUITE("interpreter: misbehaving streams") {
 		interpreter_options opts;
 		opts.input_remaps["i"] = std::make_shared<failing_input_stream>();
 		opts.output_remaps["o"] = std::make_shared<vector_output_stream>();
-		auto maybe_i = tau_api::get_interpreter("o[t] = i[t].", opts);
+		auto maybe_i = tau_api::get_interpreter("G(o[t] = i[t]).", opts);
 		REQUIRE(maybe_i.has_value());
 		CHECK(!tau_api::step(maybe_i.value()).has_value());
 	}
@@ -282,7 +344,7 @@ TEST_SUITE("interpreter: misbehaving streams") {
 		interpreter_options opts;
 		opts.input_remaps["i"] = std::make_shared<garbage_input_stream>();
 		opts.output_remaps["o"] = std::make_shared<vector_output_stream>();
-		auto maybe_i = tau_api::get_interpreter("o[t] = i[t].", opts);
+		auto maybe_i = tau_api::get_interpreter("G(o[t] = i[t]).", opts);
 		REQUIRE(maybe_i.has_value());
 		CHECK(!tau_api::step(maybe_i.value()).has_value());
 	}
@@ -293,7 +355,7 @@ TEST_SUITE("interpreter: misbehaving streams") {
 		opts.input_remaps["i"] = std::make_shared<vector_input_stream>(
 			std::vector<std::string>{ "x = 0.", "T." });
 		opts.output_remaps["o"] = std::make_shared<vector_output_stream>();
-		auto maybe_i = tau_api::get_interpreter("o[t] = i[t].", opts);
+		auto maybe_i = tau_api::get_interpreter("G(o[t] = i[t]).", opts);
 		REQUIRE(maybe_i.has_value());
 		auto stepped = tau_api::step(maybe_i.value());
 		CHECK(!stepped.has_value());
@@ -317,7 +379,7 @@ TEST_SUITE("interpreter: misbehaving streams") {
 			opts.input_remaps["i2"] = i2;
 			opts.output_remaps["o1"] = o1;
 			auto maybe_i = tau_api::get_interpreter(
-				"o1[t] = i1[t] & i2[t].", opts);
+				"always (o1[t] = i1[t] & i2[t]).", opts);
 			REQUIRE(maybe_i.has_value());
 			if (i2_late) {
 				CHECK(!tau_api::step(maybe_i.value()).has_value());
@@ -343,7 +405,7 @@ TEST_SUITE("interpreter: misbehaving streams") {
 		opts.input_remaps["i1"] = std::make_shared<vector_input_stream>(
 			std::vector<std::string>{ "((", "T" });
 		opts.output_remaps["o1"] = o1;
-		auto maybe_i = tau_api::get_interpreter("o1[t] = i1[t].", opts);
+		auto maybe_i = tau_api::get_interpreter("G(o1[t] = i1[t]).", opts);
 		REQUIRE(maybe_i.has_value());
 		CHECK(!tau_api::step(maybe_i.value()).has_value());
 		CHECK(maybe_i.value().time_point == 0);
@@ -356,7 +418,7 @@ TEST_SUITE("interpreter: misbehaving streams") {
 		opts.input_remaps["i"] = std::make_shared<vector_input_stream>(
 			std::vector<std::string>{ "T", "F" });
 		opts.output_remaps["o"] = std::make_shared<failing_output_stream>();
-		auto maybe_i = tau_api::get_interpreter("o[t] = i[t].", opts);
+		auto maybe_i = tau_api::get_interpreter("G(o[t] = i[t]).", opts);
 		REQUIRE(maybe_i.has_value());
 		CHECK(!tau_api::step(maybe_i.value()).has_value());
 	}
@@ -371,7 +433,7 @@ TEST_SUITE("interpreter: misbehaving streams") {
 		opts.input_remaps["i"] = std::make_shared<vector_input_stream>(
 			std::vector<std::string>{ "T", "F" });
 		opts.output_remaps["o"] = std::make_shared<failing_output_stream>();
-		auto maybe_i = tau_api::get_interpreter("o[t] = i[t].", opts);
+		auto maybe_i = tau_api::get_interpreter("G(o[t] = i[t]).", opts);
 		REQUIRE(maybe_i.has_value());
 		// the same call repl_evaluator::continue_running makes
 		auto step_r = tau_api::step(maybe_i.value());
@@ -399,7 +461,7 @@ TEST_SUITE("interpreter: misbehaving streams") {
 		interpreter_options opts;
 		opts.input_remaps["i"] = in;
 		opts.output_remaps["o"] = out;
-		auto maybe_i = tau_api::get_interpreter("o[t] = i[t].", opts);
+		auto maybe_i = tau_api::get_interpreter("G(o[t] = i[t]).", opts);
 		REQUIRE(maybe_i.has_value());
 		auto& i = maybe_i.value();
 		// First step consumes the only value and produces an output.
@@ -434,7 +496,7 @@ TEST_SUITE("adt interpreter") {
 		auto maybe_i = tau_api::get_interpreter(
 			"type Point = {a: sbf, b: sbf}. "
 			"i:Point := in console. o:Point := out console. "
-			"o[t] = i[t].", opts);
+			"always (o[t] = i[t]).", opts);
 		REQUIRE(maybe_i.has_value());
 		auto& i = maybe_i.value();
 
@@ -469,7 +531,7 @@ TEST_SUITE("adt interpreter") {
 		auto maybe_i = tau_api::get_interpreter(
 			"type Point = {a: sbf, b: sbf}. "
 			"i:Point := in console. o:Point := out console. "
-			"o[t] = i[t].", opts);
+			"always (o[t] = i[t]).", opts);
 		REQUIRE(maybe_i.has_value());
 		auto& i = maybe_i.value();
 
@@ -518,7 +580,7 @@ TEST_SUITE("adt interpreter") {
 		auto maybe_i = tau_api::get_interpreter(
 			"type Point = {a: sbf, b: sbf}. "
 			"i:Point := in console. o:Point := out console. "
-			"o[t] = i[t].", opts);
+			"always (o[t] = i[t]).", opts);
 		REQUIRE(maybe_i.has_value());
 		auto& i = maybe_i.value();
 
@@ -645,27 +707,90 @@ TEST_SUITE("repl input") {
 		o.debug_repl = false;
 		o.severity = boost::log::trivial::error;
 		std::ostringstream out, err;
-		// `set tref-budget` sets the option of the core, which outlives
-		// the evaluator: the cases after this one get the budget back
-		struct budget_back {
-			size_t saved = tau_api::get_tref_budget();
-			~budget_back() { tau_api::set_tref_budget(saved); }
-		} restore;
 		{
 			repl_t re(o, out, err);
-			// over the budget a command that builds trees is refused, and
-			// defs, which builds nothing, still runs
+			// tref-budget is no option any more: its refusal is an
+			// error, and the commands after it still run
 			re.eval("set tref-budget 1. dnf (x & y) | z. defs.");
 			// the parser would read the byte as the end of the input
 			re.eval(std::string("n x = 0\0 && y = 0.", 18));
 		}
-		CHECK( err.str().find("memory budget exhausted")
-			!= std::string::npos );
-		CHECK( out.str().find("memory budget exhausted")
-			== std::string::npos );
+		CHECK( err.str().find("Unknown option") != std::string::npos );
+		CHECK( out.str().find("Unknown option") == std::string::npos );
+		CHECK( out.str().find("memory budget") == std::string::npos );
+		CHECK( err.str().find("memory budget") == std::string::npos );
 		CHECK( out.str().find("Definitions: empty") != std::string::npos );
 		CHECK( err.str().find("a command holds a NUL byte")
 			!= std::string::npos );
+	}
+
+	TEST_CASE("a parse error quotes a character outside ASCII whole") {
+		// the parser's report of `é` (C3 A9) quotes its first byte alone
+		// and ends the excerpt with it
+		const std::string msg =
+			"Syntax Error: Unexpected '\xC3' at 1:1 (1): \xC3";
+		CHECK( visible_utf8(parse_error_in_characters(msg, "\xC3\xA9",
+			1, 1, 0)) == "Syntax Error: Unexpected '\xC3\xA9' at 1:1 (1): "
+			"\xC3\xA9" );
+		// a byte that starts no character is written as \xNN
+		CHECK( visible_utf8(parse_error_in_characters(msg, "\xC3x",
+			1, 1, 0)) == "Syntax Error: Unexpected '\\xc3' at 1:1 (1): "
+			"\\xc3" );
+		// a surrogate, encoded, is no character either
+		CHECK( visible_utf8(parse_error_in_characters(
+			"Syntax Error: Unexpected '\xED' at 1:1 (1): \xED",
+			"\xED\xA0\x80", 1, 1, 0)) == "Syntax Error: Unexpected "
+			"'\\xed' at 1:1 (1): \\xed" );
+	}
+
+	TEST_CASE("a parse error counts its column and offset in characters") {
+		// the parser counts bytes: `@` after `é ` is at byte column 4
+		CHECK( parse_error_in_characters(
+			"Syntax Error: Unexpected '@' at 1:4 (4): \xC3\xA9 @",
+			"\xC3\xA9 @", 1, 4, 3)
+			== "Syntax Error: Unexpected '@' at 1:3 (3): \xC3\xA9 @" );
+		// on a later line the parser counts from the line feed before it
+		CHECK( parse_error_in_characters(
+			"Syntax Error: Unexpected '@' at 2:5 (6): \n\xC3\xA9 @",
+			"x\n\xC3\xA9 @", 2, 5, 5)
+			== "Syntax Error: Unexpected '@' at 2:4 (5): \n\xC3\xA9 @" );
+		// an ASCII line's report is the parser's, byte for byte
+		const std::string ascii =
+			"Syntax Error: Unexpected ';' at 1:6 (6): sat T;";
+		CHECK( parse_error_in_characters(ascii, "sat T;", 1, 6, 5)
+			== ascii );
+		// a report of another shape is left as it is
+		CHECK( parse_error_in_characters("other", "\xC3\xA9", 1, 1, 0)
+			== "other" );
+	}
+
+	TEST_CASE("visible_utf8 writes a control byte and a broken byte as \\xNN") {
+		CHECK( visible_utf8(std::string("a\x16") + "b\tc\n\r\x7F")
+			== "a\\x16b\tc\n\r\\x7f" );
+		CHECK( visible_utf8("\xF0\x9F\x98\x80 \xE2\x80\x94")
+			== "\xF0\x9F\x98\x80 \xE2\x80\x94" );
+		// an overlong form, a cut sequence, a lone continuation byte
+		CHECK( visible_utf8("\xC0\xAF \xE2\x80 \x80")
+			== "\\xc0\\xaf \\xe2\\x80 \\x80" );
+	}
+
+	TEST_CASE("a REPL line keeps a Ctrl-V byte and reports it") {
+		using repl_t = repl_evaluator<TAU_PACK_BASE_BAS>;
+		auto& defs = definitions<node_t>::instance();
+		defs.clear();
+		std::ostringstream out, err;
+		repl_t::options o;
+		o.status = o.colors = o.print_benchmarks = false;
+		o.debug_repl = false;
+		o.severity = boost::log::trivial::error;
+		{
+			repl_t re(o, out, err);
+			// it was dropped, and the line defined p
+			re.eval("p(X) := X\x16 = 0.");
+		}
+		CHECK( defs.get_sym_defs().size() == 0 );
+		CHECK( err.str().find("Unexpected '\\x16'") != std::string::npos );
+		defs.clear();
 	}
 }
 
@@ -719,5 +844,297 @@ TEST_SUITE("repl gc pinning") {
 		bintree<node_t>::gc(keep);
 		REQUIRE( tau::m_size() < m_before );
 		CHECK( keep.contains(rr) );
+	}
+}
+
+// An update must not open an output over the file one of its inputs reads,
+// and the file checked is the one the input actually reads: a remap
+// replaces the declared one. A remapped file writer is opened, and so
+// emptied, only when its plan commits.
+TEST_SUITE("interpreter: an update's output over its input file") {
+
+	// The rendered report of a call. Printed once per result: a print
+	// marks the warnings it wrote, and the next print leaves them out.
+	template <typename R>
+	static std::string alias_report_text(const R& res) {
+		std::ostringstream oss;
+		res.print(oss);
+		return oss.str();
+	}
+
+	// The file the same-file refusal of @p rep names, empty without one.
+	static std::string alias_refusal_names(const report& rep) {
+		for (const auto& nd : rep.nodes())
+			if (rep.str(nd.key)
+				== idni::tau_lang::messages::input_and_output_on_one_file)
+					return node_attr_text(rep, nd, label::name)
+						.value_or("");
+		return "";
+	}
+
+	static std::string file_contents(const std::string& path) {
+		std::ifstream f(path);
+		return std::string(std::istreambuf_iterator<char>(f),
+			std::istreambuf_iterator<char>());
+	}
+
+	// The global io context keeps the remaps of the last interpreter
+	// built, and with them a reader or writer of a file: on Windows an
+	// open file cannot be removed. They are released first, and the
+	// removal is checked, so that no later case reads a stale file.
+	static void release_and_remove(const std::filesystem::path& dir) {
+		auto& gctx = *definitions<node_t>::instance().get_io_context();
+		gctx.input_remaps.clear();
+		gctx.output_remaps.clear();
+		std::error_code ec;
+		std::filesystem::remove_all(dir, ec);
+		CHECK_MESSAGE(!ec, ec.message());
+		CHECK_FALSE(std::filesystem::exists(dir));
+	}
+
+	// i57 declared on the file but remapped to a vector: only the output
+	// uses the file, and the update is valid. It was refused.
+	TEST_CASE("an input remapped away from the file does not block it") {
+		const auto dir = tau_test_tmp("alias_away");
+		const std::string path = (dir / "alias.txt").string();
+		{ std::ofstream f(path); f << "seed\n"; }
+		{
+			interpreter_options opts;
+			opts.input_remaps["i57"] = std::make_shared<
+				vector_input_stream>(std::vector<std::string>{ "1" });
+			auto i = tau_api::get_interpreter(
+				"i57:sbf := in file(\"" + path + "\").\n"
+				"o57:sbf := out file(\"" + path + "\").\n"
+				"always o56[t]:sbf = 0.", opts);
+			REQUIRE(i.has_value());
+			auto psi = tau_api::get_formula(
+				"always o57[t]:sbf = i57[t]:sbf");
+			REQUIRE(psi.has_value());
+			auto up = i.value().update(psi.value());
+			const std::string text = alias_report_text(up);
+			CAPTURE(text);
+			CHECK((up.has_value() && up.value()));
+			// the remapped input feeds the step, and the output file
+			// gets its value
+			CHECK(tau_api::step(i.value()).has_value());
+		}
+		CHECK(file_contents(path) == "1\n");
+		release_and_remove(dir);
+	}
+
+	// i59 declared on the console but remapped to a reader of the file:
+	// the output would empty the file the input reads. It was accepted.
+	TEST_CASE("an input remapped to the file blocks it") {
+		const auto dir = tau_test_tmp("alias_to");
+		const std::string path = (dir / "alias.txt").string();
+		{ std::ofstream f(path); f << "keep me\n"; }
+		{
+			interpreter_options opts;
+			auto reader = file_input_stream::make(path);
+			REQUIRE(reader.has_value());
+			opts.input_remaps["i59"] = reader.value();
+			auto i = tau_api::get_interpreter(
+				"i59:sbf := in console.\n"
+				"o59:sbf := out file(\"" + path + "\").\n"
+				"always o58[t]:sbf = 0.", opts);
+			REQUIRE(i.has_value());
+			auto psi = tau_api::get_formula(
+				"always o59[t]:sbf = i59[t]:sbf");
+			REQUIRE(psi.has_value());
+			auto up = i.value().update(psi.value());
+			CHECK_FALSE((up.has_value() && up.value()));
+			CHECK(alias_refusal_names(up.report()) == path);
+			CHECK(file_contents(path) == "keep me\n");
+		}
+		release_and_remove(dir);
+	}
+
+	// A tuple input declared on the file and remapped to a reader of the
+	// same file: the remap must not hide the file from the check.
+	TEST_CASE("a tuple input remapped to a reader of its file blocks it") {
+		const auto dir = tau_test_tmp("alias_tuple");
+		const std::string path = (dir / "alias.txt").string();
+		{ std::ofstream f(path); f << "keep me\n"; }
+		{
+			interpreter_options opts;
+			auto reader = file_input_stream::make(path);
+			REQUIRE(reader.has_value());
+			opts.input_remaps["i61"] = reader.value();
+			auto i = tau_api::get_interpreter(
+				"type K61 = {a: sbf}.\n"
+				"i61:K61 := in file(\"" + path + "\").\n"
+				"o62:sbf := out file(\"" + path + "\").\n"
+				"always o63[t]:sbf = 0.", opts);
+			REQUIRE(i.has_value());
+			auto psi = tau_api::get_formula(
+				"always o62[t]:sbf = i61[t].a");
+			REQUIRE(psi.has_value());
+			auto up = i.value().update(psi.value());
+			CHECK_FALSE((up.has_value() && up.value()));
+			CHECK(alias_refusal_names(up.report()) == path);
+			CHECK(file_contents(path) == "keep me\n");
+		}
+		release_and_remove(dir);
+	}
+
+	// An output remapped to a writer of the file an input reads: building
+	// the writer would empty the file, so it is checked first.
+	TEST_CASE("an output remapped to a writer of an input's file blocks it")
+	{
+		const auto dir = tau_test_tmp("alias_out");
+		const std::string path = (dir / "alias.txt").string();
+		{ std::ofstream f(path); f << "keep me\n"; }
+		{
+			interpreter_options opts;
+			auto writer = file_output_stream::make(path, true);
+			REQUIRE(writer.has_value());
+			opts.output_remaps["o64"] = writer.value();
+			auto i = tau_api::get_interpreter(
+				"i65:sbf := in file(\"" + path + "\").\n"
+				"o64:sbf := out console.\n"
+				"always o66[t]:sbf = 0.", opts);
+			REQUIRE(i.has_value());
+			auto psi = tau_api::get_formula(
+				"always o64[t]:sbf = i65[t]:sbf");
+			REQUIRE(psi.has_value());
+			auto up = i.value().update(psi.value());
+			CHECK_FALSE((up.has_value() && up.value()));
+			CHECK(alias_refusal_names(up.report()) == path);
+			CHECK(file_contents(path) == "keep me\n");
+		}
+		release_and_remove(dir);
+	}
+
+	// A refused plan opens none of its files: a remapped writer of another
+	// file is not emptied, also by can_extend, whether it is built before
+	// or after the writer that is refused (the names set the order). It
+	// was rebuilt, which empties the file, at once.
+	static void refused_plan_leaves_other(const std::string& other_name,
+		const std::string& refused_name)
+	{
+		const auto dir = tau_test_tmp("alias_refused");
+		const std::string path = (dir / "alias.txt").string();
+		const std::string other = (dir / "other.txt").string();
+		{ std::ofstream f(path); f << "keep me\n"; }
+		{ std::ofstream f(other); f << "keep other\n"; }
+		{
+			interpreter_options opts;
+			auto w1 = file_output_stream::make(other, true);
+			auto w2 = file_output_stream::make(path, true);
+			REQUIRE(w1.has_value());
+			REQUIRE(w2.has_value());
+			opts.output_remaps[other_name] = w1.value();
+			opts.output_remaps[refused_name] = w2.value();
+			auto i = tau_api::get_interpreter(
+				"i72:sbf := in file(\"" + path + "\").\n"
+				+ other_name + ":sbf := out console.\n"
+				+ refused_name + ":sbf := out console.\n"
+				"always o73[t]:sbf = 0.", opts);
+			REQUIRE(i.has_value());
+			auto psi = tau_api::get_formula("always (" + other_name
+				+ "[t]:sbf = 0 && " + refused_name
+				+ "[t]:sbf = i72[t]:sbf)");
+			REQUIRE(psi.has_value());
+			auto ce = i.value().can_extend(psi.value());
+			CHECK_FALSE((ce.has_value() && ce.value()));
+			CHECK(file_contents(other) == "keep other\n");
+			auto up = i.value().update(psi.value());
+			CHECK_FALSE((up.has_value() && up.value()));
+			CHECK(alias_refusal_names(up.report()) == path);
+			CHECK(file_contents(other) == "keep other\n");
+			CHECK(file_contents(path) == "keep me\n");
+		}
+		release_and_remove(dir);
+	}
+	TEST_CASE("a refused plan leaves the file of another remapped writer") {
+		refused_plan_leaves_other("o70", "o71");
+		refused_plan_leaves_other("o75", "o74");
+	}
+
+	// A remapped writer of a file that cannot be opened (a directory)
+	// refuses the plan before any file is emptied: it was rebuilt as a
+	// writer that failed only at its first value, the update was accepted
+	// and the file of the other new output was emptied. Both orders.
+	static void unopenable_writer_refuses(const std::string& good_name,
+		const std::string& dir_name)
+	{
+		const auto dir = tau_test_tmp("alias_dir");
+		const std::string good = (dir / "good.txt").string();
+		const std::string sub = (dir / "sub").string();
+		std::error_code ec;
+		std::filesystem::create_directory(sub, ec);
+		REQUIRE(std::filesystem::is_directory(sub));
+		{ std::ofstream f(good); f << "keep good\n"; }
+		{
+			interpreter_options opts;
+			auto w = file_output_stream::make(good, true);
+			REQUIRE(w.has_value());
+			opts.output_remaps[good_name] = w.value();
+			// a stream that names the directory, as a caller may build
+			opts.output_remaps[dir_name] =
+				std::make_shared<file_output_stream>(sub, true);
+			auto i = tau_api::get_interpreter("always o78[t]:sbf = 0.\n"
+				+ good_name + ":sbf := out console.\n"
+				+ dir_name + ":sbf := out console.", opts);
+			REQUIRE(i.has_value());
+			auto psi = tau_api::get_formula("always (" + good_name
+				+ "[t]:sbf = 0 && " + dir_name + "[t]:sbf = 0)");
+			REQUIRE(psi.has_value());
+			auto up = i.value().update(psi.value());
+			CHECK_FALSE((up.has_value() && up.value()));
+			const std::string text = alias_report_text(up);
+			CAPTURE(text);
+			CHECK(text.find("failed to open file") != std::string::npos);
+			CHECK(text.find(sub) != std::string::npos);
+			CHECK(file_contents(good) == "keep good\n");
+		}
+		release_and_remove(dir);
+	}
+	TEST_CASE("a remapped writer of a directory refuses the plan") {
+		unopenable_writer_refuses("o76", "o77");
+		unopenable_writer_refuses("o80", "o79");
+	}
+
+	// A stream whose held file can be opened but not emptied, or not
+	// opened: the update is not performed and says why. A file that could
+	// not be emptied went unreported.
+	struct unemptiable_output : serialized_constant_output_stream {
+		bool prepare_ok, commit_ok;
+		unemptiable_output(bool p, bool c) : prepare_ok(p), commit_ok(c) {}
+		std::shared_ptr<serialized_constant_output_stream> rebuild()
+			override
+		{
+			return std::make_shared<unemptiable_output>(prepare_ok,
+				commit_ok);
+		}
+		bool put(const std::string&) override { return true; }
+		bool prepare_deferred() override { return prepare_ok; }
+		bool commit_deferred() override { return commit_ok; }
+	};
+	static void failed_commit_is_reported(bool prepare_ok, bool commit_ok,
+		const std::string& why)
+	{
+		interpreter_options opts;
+		opts.output_remaps["o81"] = std::make_shared<unemptiable_output>(
+			prepare_ok, commit_ok);
+		auto i = tau_api::get_interpreter(std::string(
+			"always o82[t]:sbf = 0.\no81:sbf := out console."), opts);
+		REQUIRE(i.has_value());
+		auto psi = tau_api::get_formula("always o81[t]:sbf = 0");
+		REQUIRE(psi.has_value());
+		auto up = i.value().update(psi.value());
+		CHECK_FALSE((up.has_value() && up.value()));
+		const std::string text = alias_report_text(up);
+		CAPTURE(text);
+		CHECK(text.find(why) != std::string::npos);
+		CHECK(i.value().current_spec().find("o81") == std::string::npos);
+		auto& gctx = *definitions<node_t>::instance().get_io_context();
+		gctx.output_remaps.clear();
+	}
+	TEST_CASE("an output file that cannot be emptied stops the update") {
+		failed_commit_is_reported(true, false,
+			"the file of an output stream could not be emptied");
+		failed_commit_is_reported(false, true,
+			"the file of an output stream could not be opened");
 	}
 }

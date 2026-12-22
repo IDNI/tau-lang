@@ -18,7 +18,7 @@ import sys
 import tau_loader as tau
 tau.set_severity("info")
 for k in range(60):
-	assert tau.get_interpreter("o%d[t]:sbf = 0." % (k + 1))
+	assert tau.get_interpreter("G(o%d[t]:sbf = 0)." % (k + 1))
 print("HOST LINE done")
 sys.stdout.flush()
 """
