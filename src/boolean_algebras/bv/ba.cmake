@@ -11,6 +11,7 @@ set(TAU_BA_TESTS
 	tests/test_bv_bounded_child.cpp
 	tests/test_bv_codegen.cpp
 	tests/test_bv_limit_polls.cpp
+	tests/test_bv_lowering.cpp
 	tests/test_bv_overflow_oracle.cpp
 	tests/test_bv_widening.cpp
 	tests/test_bv_widening_oracle.cpp

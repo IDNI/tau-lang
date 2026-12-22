@@ -601,6 +601,85 @@ concept ba_has_type_tree_for = ba_has_descriptor_v<Node, BA>
 		{ ba_descriptor<BA, Node>::type_param(t) }
 			-> std::convertible_to<std::optional<unsigned short>>; };
 
+/**
+ * @brief @p BA answers to more family names than `type_name`, its values
+ * read differently under each: `other_type_names`, an array of names,
+ * `family_name(t)`, the name the type tree @p t is written with,
+ * `family_type_tree(name, p)`, the type tree of a name and a parameter,
+ * `type_id_like(ba_type, p)`, the type of parameter @p p in the family of
+ * @p ba_type, and `signed_type_id(p)` and `unsigned_type_id(p)`, the types
+ * of parameter @p p that read their bits as signed and as unsigned numbers.
+ * Optional; all or none. bv declares it: `int[n]` is the n bits of `bv[n]`
+ * read in two's complement.
+ */
+template <typename Node, typename BA>
+concept ba_has_other_families = ba_has_type_tree_for<Node, BA>
+	&& requires(unsigned short p, tref t, size_t id, const std::string& s) {
+		ba_descriptor<BA, Node>::other_type_names.size();
+		{ ba_descriptor<BA, Node>::family_name(t) }
+			-> std::convertible_to<std::string>;
+		{ ba_descriptor<BA, Node>::family_type_tree(s, p) }
+			-> std::convertible_to<tref>;
+		{ ba_descriptor<BA, Node>::type_id_like(id, p) }
+			-> std::convertible_to<size_t>;
+		{ ba_descriptor<BA, Node>::signed_type_id(p) }
+			-> std::convertible_to<size_t>;
+		{ ba_descriptor<BA, Node>::unsigned_type_id(p) }
+			-> std::convertible_to<size_t>; };
+
+/// @brief How @p BA prints a constant when it depends on the type it has:
+/// `print_typed_constant(os, x, ba_type)`; probed at the point of use.
+template <typename Node, typename BA>
+concept ba_has_print_typed_constant = ba_has_descriptor_v<Node, BA>
+	&& requires(std::ostream& os, const BA& x, size_t t) {
+		{ ba_descriptor<BA, Node>::print_typed_constant(os, x, t) }
+			-> std::same_as<std::ostream&>; };
+
+/**
+ * @brief A type of @p BA in which the top element, all ones, is not to be
+ * written as a bare `1`: `bare_one_refusal(ba_type)` gives the message that
+ * refuses it, empty where a bare `1` is the top. Optional. In `int[n]` all
+ * ones is the number -1.
+ */
+template <typename Node, typename BA>
+concept ba_has_bare_one_refusal = ba_has_descriptor_v<Node, BA>
+	&& requires(size_t t) {
+		{ ba_descriptor<BA, Node>::bare_one_refusal(t) }
+			-> std::convertible_to<std::string>; };
+
+/**
+ * @brief Whether the bottom and the top of a type of @p BA are the ends of
+ * its order `<`: `ends_order(ba_type)`. Optional; absent means they are. In
+ * `int[n]` the bottom is 0 and the top is -1, and neither is an end.
+ */
+template <typename Node, typename BA>
+concept ba_has_ends_order = ba_has_descriptor_v<Node, BA>
+	&& requires(size_t t) {
+		{ ba_descriptor<BA, Node>::ends_order(t) }
+			-> std::convertible_to<bool>; };
+
+/**
+ * @brief @p BA writes the operators of a typed tree whose meaning depends on
+ * how a type reads its bits over the types its engines know:
+ * `lower_readings(fm)`. Optional. The result says the same as @p fm, and
+ * lowering it again changes nothing. `raise_readings(fm)` gives a tree to
+ * print for a lowered one, with the operators as they are written.
+ * `carrier_view(fm, m)` gives the formula an engine is asked in place of
+ * @p fm, over those types alone, with the variables it renames in @p m, and
+ * `written_view(fm, m)` the answer in the variables of @p fm.
+ */
+template <typename Node, typename BA>
+concept ba_has_lower_readings = ba_has_descriptor_v<Node, BA>
+	&& requires(tref t, subtree_map<Node, tref>& m) {
+		{ ba_descriptor<BA, Node>::carrier_view(t, m) }
+			-> std::convertible_to<tref>;
+		{ ba_descriptor<BA, Node>::written_view(t, m) }
+			-> std::convertible_to<tref>;
+		{ ba_descriptor<BA, Node>::lower_readings(t) }
+			-> std::same_as<result<tref>>;
+		{ ba_descriptor<BA, Node>::raise_readings(t) }
+			-> std::convertible_to<tref>; };
+
 /*
  * The flag capabilities, read as values: `false` when absent.
  *

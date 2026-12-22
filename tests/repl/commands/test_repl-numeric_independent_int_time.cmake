@@ -135,6 +135,9 @@ add_repl_test(numeric_int_time-recurrence_16
 
 # Values of signed streams are read and written as signed numbers; 1 is the number
 # one in both directions.
+add_multiline_repl_test(numeric_int_time-run_saturate
+	"o1\\[0\\] := 127[^0-9].*o1\\[1\\] := -128[^0-9].*o1\\[2\\] := -7[^0-9]"
+	STDIN "run 3 steps always o1[t]:int[8] = (int[8]) max(min((int[9]) i1[t]:int[8] + (int[9]) i2[t]:int[8], {127}:int[9]), {-128}:int[9])\n100\n100\n-100\n-100\n-9\n2\nq\n" REQUIRES bv)
 add_multiline_repl_test(numeric_int_time-run_neg
 	"o1\\[0\\] := 7[^0-9].*o1\\[1\\] := -1[^0-9].*o1\\[2\\] := -8[^0-9].*o1\\[3\\] := 0[^0-9].*o1\\[4\\] := -5[^0-9]"
 	STDIN "run 5 steps always o1[t]:int[4] = neg(i1[t]:int[4])\n-7\n1\n-8\n0\n5\nq\n" REQUIRES bv)

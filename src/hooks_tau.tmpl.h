@@ -413,8 +413,12 @@ tref get_hook<node>::wff_order(const node& v, const tref* ch, size_t len, tref r
 	}
 	const tau& a1 = arg1(ch);
 	const tau& a2 = arg2(ch);
-	int k1 = a1.is(tau::bf_f) ? 0 : a1.is(tau::bf_t) ? 1 : -1;
-	int k2 = a2.is(tau::bf_f) ? 0 : a2.is(tau::bf_t) ? 1 : -1;
+	// Of a type whose order reads its bits as signed numbers, neither the
+	// bottom nor the top is an end: the owner decides every comparison.
+	const bool ends = pack_ends_order<node>(arg1_fm(ch).get_ba_type())
+		&& pack_ends_order<node>(arg2_fm(ch).get_ba_type());
+	int k1 = !ends ? -1 : a1.is(tau::bf_f) ? 0 : a1.is(tau::bf_t) ? 1 : -1;
+	int k2 = !ends ? -1 : a2.is(tau::bf_f) ? 0 : a2.is(tau::bf_t) ? 1 : -1;
 	if (k1 >= 0 && k2 >= 0) {
 		HOOK_LOGGING(applied(order_rule_text(R, k1, k2, R.pair[k1][k2]));)
 		return R.pair[k1][k2] == order_fold::T ? tau::_T() : tau::_F();

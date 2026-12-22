@@ -441,6 +441,11 @@ def g_time(g):
     g.note('Values of signed streams are read and written as signed numbers; 1 is the number\n'
            'one in both directions.')
     ins = (-7, 1, -8, 0, 5)
+    g.out.append('add_multiline_repl_test(numeric_%s-run_saturate\n\t"o1\\\\[0\\\\] := 127[^0-9].*o1\\\\[1\\\\] := -128[^0-9]'
+                 '.*o1\\\\[2\\\\] := -7[^0-9]"\n\tSTDIN "run 3 steps always o1[t]:int[8] = (int[8]) max(min((int[9]) '
+                 'i1[t]:int[8] + (int[9]) i2[t]:int[8], {127}:int[9]), {-128}:int[9])\\n100\\n100\\n-100\\n-100\\n-9\\n2\\nq\\n"'
+                 ' REQUIRES bv)' % g.name)
+    g.n += 1
     for slug, spec, fn in (
             ('neg', 'o1[t]:int[4] = neg(i1[t]:int[4])', lambda v: wrap(-v, (INT, 4))),
             ('half', 'o1[t]:int[4] = i1[t]:int[4] / {2}', lambda v: O.tdiv(v, 2)),
@@ -457,6 +462,21 @@ def g_time(g):
                      ' REQUIRES bv)' % (g.name, slug, quote('.*'.join(want)).replace('\\\\', '\\\\'), len(ins), spec,
                                         '\\n'.join(map(str, ins))))
         g.n += 1
+
+
+def g_warnings(g):
+    g.note('After a realizability check, the signed operations without an exact value.')
+    div = 'realizable always o1[t]:int[8] = i1[t]:int[8] / i2[t]:int[8]'
+    g.add('zero_divisor', div, 'overflow: the divisor is 0, where the quotient is 1 for a negative dividend and '
+          '-1 for any other[^\\n]*the inputs can force it')
+    g.add('least_by_minus_one', div, 'overflow: the least number of its type is divided by -1, where the quotient '
+          'wraps to the least number[^\\n]*the inputs can force it')
+    g.add('remainder', 'realizable always o1[t]:int[8] = i1[t]:int[8] % i2[t]:int[8]',
+          'overflow: the divisor is 0, where the remainder is the dividend')
+    g.add('by_two_is_silent', 'realizable always o1[t]:int[8] = i1[t]:int[8] / {2}:int[8]', '%1: T[\\r\\n]',
+          '\n\tFAIL_REGEX "overflow:|Error"')
+    g.add('exact_is_silent', 'overflow off. realizable always o1[t]:int[9] = i1[t]:int[8] / {-1}:int[8]',
+          '%1: T[\\r\\n]', '\n\tFAIL_REGEX "overflow: the|Error"')
 
 
 # --------------------------------------------------------------------------
@@ -502,6 +522,7 @@ GROUPS = [
     ('int_read_back', g_read_back, 'Signed integers, independent suite: results read back as the formula they came from'),
     ('int_solve', g_solve, 'Signed integers, independent suite: solve and its extremes'),
     ('int_time', g_time, 'Signed integers, independent suite: realizability and runs'),
+    ('int_warnings', g_warnings, 'Signed integers, independent suite: the overflow warnings'),
     ('int_examples', g_examples, 'Signed integers, independent suite: the examples of the README'),
 ]
 

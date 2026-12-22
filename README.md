@@ -909,6 +909,9 @@ The symbols used have the following meaning, where a formula is a `local_spec`:
 | `!>=`               | standard not-greater-equal relation in BA or bitvectors |
 | `... <= ... <= ...` | interval: the middle term lies between the outer two    |
 
+On the numbers of a type the order is that of the type: unsigned on `bv[n]`,
+signed on `int[n]`, that of the rationals on `qlt`.
+
 A quantifier can bind several variables at once, so `all x, y, z ...` is
 shorthand for `all x all y all z ...`, and likewise for `ex`.
 
@@ -1234,7 +1237,7 @@ A comparison reads values of the trace. Where one of them lies past the end
 of the trace (`i1[t+1]` at the last step, `o2[1]` on a trace of one step), an
 atomic relation is false there, as with the strong next of LTL on finite
 traces, and a comparison that abbreviates the negation of one is true.
-`x != y` is `!(x = y)` in every type. On a total order (`bv`, `qlt`) the
+`x != y` is `!(x = y)` in every type. On a total order (`bv`, `int`, `qlt`) the
 atomic relations are `=` and `<`, and `x > y` is the
 converse `y < x`; `x >= y` is `!(x < y)` and `x <= y` is `!(y < x)`, so both
 are true where a value is missing, and `<` and `>=`, `>` and `<=`, `=` and
@@ -1459,7 +1462,7 @@ uninterpreted constants from that strategy, adds 1 to the count
    (`x = y'`, read on the pairs `{v, v'}` of a Boolean algebra), or has a
    type of at most 16 values (`bv[2]` .. `bv[4]`, read in any way, with
    arithmetic too), has a bitvector type of at most 16 bits (`bv[5]` ..
-   `bv[16]`, each value its bits, and the comparisons, bitwise operators,
+   `bv[16]`, and `int[n]` as `bv[n]`, each value its bits, and the comparisons, bitwise operators,
    `+`, `-`, shifts, `min`, `max` and, while they stay small, `*`, `/` and
    `%` circuits over them), or has a dense order (`qlt`) read through `=`, `!=`, `<`,
    `<=`, `>` and `>=` (each history then only matters up to its *order
@@ -2958,12 +2961,18 @@ term => (term _ '+' _ term) | (term _ '-' _ term) | (term _ '*' _ term)
       | (term _ '/' _ term) | (term _ '%' _ term) | (term _ "!&" _ term)
       | (term _ "!|" _ term) | (term _ "!^" _ term) | (term _ "<<" _ term)
       | (term _ ">>" _ term) | ("(" "bv" [ "[" bit_width "]" ] ")" _ term)
+      | ("(" "int" [ "[" bit_width "]" ] ")" _ term)
       | ("min" _ "(" _ term _ "," _ term _ ")")
       | ("max" _ "(" _ term _ "," _ term _ ")")
+      | ("neg" _ "(" _ term _ ")") | ("abs" _ "(" _ term _ ")")
 ```
 
-where `term` is as above and
-the new operators meaning is given in the following table:
+where `term` is as above. Two families of types have bit vectors as values:
+`bv[n]` reads its `n` bits as a number from 0 to `2^n - 1`, and `int[n]` reads
+the same bits in two's complement, as a number from `-2^(n-1)` to
+`2^(n-1) - 1` (see [Signed integers](#signed-integers)). The Boolean operators
+act on the bits and are the same in both. The table gives the new operators for
+`bv[n]`:
 
 | Symbol            | Meaning                                                |
 |-------------------|--------------------------------------------------------|
@@ -2981,6 +2990,9 @@ the new operators meaning is given in the following table:
 | `(bv)`            | cast of a term to the width its atom gives             |
 | `min(x, y)`       | unsigned minimum of two bitvectors                     |
 | `max(x, y)`       | unsigned maximum of two bitvectors                     |
+| `neg(x)`          | the opposite, `0 - x`                                  |
+| `abs(x)`          | the magnitude of a signed value, of type `int[n]` only |
+| `(int[n])`        | cast of a term to a signed integer of width `n`        |
 
 ### `0` and `1` in bitvectors
 
@@ -3060,12 +3072,82 @@ typed on its own: a bare `0` with nothing else to type it takes the width of
 the cast (`(bv[8]) 0` is `0:bv[8]`), while a bare `1`, the top of its width,
 must give one (`(bv[8]) 1:bv[4]` is `{ 15 }:bv[8]`).
 
-A cast converts between bitvector widths only. Its operand must itself be a
+A cast converts between bitvector widths, and between `bv` and `int`, only. Its
+operand must itself be a
 bitvector term, and its result is a bitvector of the target width that takes
 part in the surrounding formula like any other term: casting an `sbf` or
 `tau` term, or mixing a cast with a non-bitvector sibling as in
 `((bv[8]) x:bv[4]) & y:sbf = 0`, is a type error reported during type
 inference.
+
+### Signed integers
+
+`int[n]`, for `n` from 1 to 65535, is the type of signed integers of `n` bits
+in two's complement. Its values are the bit vectors of `bv[n]`, read otherwise:
+the bits `1001` are 9 in `bv[4]` and -7 in `int[4]`.
+
+**Constants.** A decimal is the number, with a minus sign when it is negative,
+and must be in the range of the type: `{-8}:int[4]` to `{7}:int[4]`. Binary
+and hexadecimal digits are the bits: `{#b1111}:int[4]` is -1. `0` is the
+number 0. A bare `1` would be the top of the algebra, all ones, which is the
+number -1 here, so it is refused: write `{1}` for the number one and `{-1}`,
+or `0'`, for all ones. A result prints all ones as `{ -1 }`. Streams of type
+`int[n]` read and write signed decimals, and there `1` is the number one.
+
+**What the sign changes.** `&`, `|`, `'`, `^`, `=`, `+`, `-`, `*` and `<<` give the same
+bits as in `bv[n]`. These differ:
+
+| operator                                | in `int[n]`                                                |
+|-----------------------------------------|------------------------------------------------------------|
+| `<`, `<=`, `>`, `>=`, intervals, `min`, `max` | the order of the signed numbers                      |
+| `/`, `%`                                | rounded toward zero; the remainder has the sign of the dividend |
+| `>>`                                    | copies the top bit in: `x >> k` is `x / 2^k` rounded down  |
+| a cast of an `int[m]` to a wider type   | copies the top bit into the new bits                       |
+| `neg(x)`, `abs(x)`                      | the opposite and the magnitude; `abs` is refused on `bv[n]` |
+
+```
+sat {-7}:int[4] < {3}:int[4]                             T
+sat {9}:bv[4] < {3}:bv[4]                                F    (the same bits, unsigned)
+sat min({-1}:int[8], {1}:int[8]) = {-1}:int[8]           T
+sat {-3}:int[4] / {2}:int[4] = {-1}:int[4]               T    (toward zero)
+sat {-3}:int[4] % {2}:int[4] = {-1}:int[4]               T
+sat {-3}:int[4] >> {1} = {-2}:int[4]                     T    (down)
+sat {127}:int[8] + {1}:int[8] = {-128}:int[8]            T    (wraps, under `overflow on`)
+sat {-128}:int[8] / {-1}:int[8] = {-128}:int[8]          T    (wraps as well)
+valid all x:int[8] ex y:int[8] (y > x)                   F    (x = 127)
+realizable always (o1[t]:int[8] > i1[t]:int[8])          F    (the input 127)
+realizable always (o1[t]:int[8] >= i1[t]:int[8])         T
+```
+
+In a complement and in the Boolean order the bits count, not the number: the
+bottom `0` and the top, all ones, are 0 and -1, neither the least nor the
+greatest number. `x & y' = 0` is the Boolean order of `int[n]`, `x <= y` the
+order of the numbers.
+
+**Casts.** A cast gives the value of the target congruent to the number modulo
+`2^d`, `d` the width of the target: bits are dropped, or the source is extended
+by its own type, a `bv` with zeros and an `int` with copies of its top bit.
+Between `bv[n]` and `int[n]` it keeps the bits.
+
+```
+sat (int[4]) {9}:bv[4] = {-7}:int[4]                     T
+sat (int[8]) {-7}:int[4] = {-7}:int[8]                   T
+sat (bv[8]) {-1}:int[4] = {255}:bv[8]                    T    (extended as a signed value)
+sat (int[3]) {7}:int[5] = {-1}:int[3]                    T    (three bits kept)
+```
+
+**Signed beside unsigned.** An `int` and a `bv` meet only through a cast, for
+they can be equal as bits and different as numbers: `{-1}:int[4] < {15}:bv[4]`
+is a type error, and `(int[5])` on both sides compares the numbers. Under
+`overflow off` arithmetic mixes them, see [below](#typed-widths-overflow-off).
+The amount of a shift is a written number or a `bv`, never an `int`:
+`x:int[8] >> y:bv[8]` is fine, `x:int[8] >> y:int[8]` is refused.
+
+`solve --min` and `solve --max` give the least and the greatest signed number.
+A specification over `int[n]` streams is decided and run as one over `bv[n]`
+streams of the same width. An uninterpreted constant `<:c>` of type `int[n]`
+that a run must choose takes the least number from 0 up that its condition
+allows, and only when there is none the least negative one.
 
 ### Division and remainder by zero
 
@@ -3079,7 +3161,10 @@ x / 0  =  2^w - 1     (all-ones, the maximum value of bv[w])
 x % 0  =  x
 ```
 
-In particular `x / 0` yields the *maximum* of the type — the least safe
+In `int[n]` they are the signed `bvsdiv` and `bvsrem`: `x / 0` is -1 for a
+dividend from 0 up and 1 for a negative one, and `x % 0` is `x`.
+
+In particular `x / 0` in `bv[w]` yields the *maximum* of the type — the least safe
 default for anything metering, pricing or otherwise accumulating — so never
 rely on it implicitly. The same rule reaches `x / x` and `0 / x`: both are
 `{1}` and `0` only for `x != 0`, and the maximum at `x = 0`, so the
@@ -3107,6 +3192,8 @@ Tau warns once per operation of the specification that a run reaches
 without an exact value (the Python bindings give no overflow warning):
 
 * a division or a remainder whose divisor is 0;
+* under `overflow on`, the least number of an `int[n]` divided by -1, whose
+  quotient `2^(n-1)` the type does not hold: it wraps to the least number;
 * with `bv-widening` on, a subtraction that goes below 0 and a shift by a
   variable amount that pushes bits out (see "Exact (widened) arithmetic
   mode" below).
@@ -3228,6 +3315,17 @@ wraps, so no post-hoc `min` can recover it. The
 [exact (widened) arithmetic mode](#exact-widened-arithmetic-mode) below lifts
 exactly this restriction, for callers willing to opt in.
 
+**Signed saturation.** The sum of two signed values can leave the range at
+both ends. In a type one bit wider it is exact, and `min` and `max` bring it
+back into the range before the cast:
+
+```
+always o1[t]:int[8] = (int[8]) max(min((int[9]) i1[t]:int[8] + (int[9]) i2[t]:int[8], {127}:int[9]), {-128}:int[9]).
+
+   100 +  100  ->   127
+  -100 + -100  ->  -128
+```
+
 ### Typed widths: `overflow off`
 
 The directive `overflow off` makes the width of a bitvector term part of
@@ -3257,7 +3355,7 @@ syntax:
 
 | Term                                    | Width                                                   |
 |-----------------------------------------|---------------------------------------------------------|
-| a variable, stream or constant of type `bv[n]` | `n`                                              |
+| a variable, stream or constant of type `bv[n]` or `int[n]` | `n`                                  |
 | an untyped constant                     | the width its position gives; an error when none does   |
 | the untyped literal `0` where nothing gives a width | 0: it is the zero of whatever it meets      |
 | `a + b`                                 | `max(W(a), W(b)) + 1`; `W(a)` when `W(b)` is 0 (`a + 0`) |
@@ -3274,9 +3372,35 @@ syntax:
 | a call `f(a1, ...)`                     | the type of `f`, which each argument must have          |
 
 Each operator is computed at a width at which it cannot wrap, its operands
-zero-extended: `x:bv[8] + y:bv[8]` is a `bv[9]`, and `{200}:bv[8] +
+extended: `x:bv[8] + y:bv[8]` is a `bv[9]`, and `{200}:bv[8] +
 {100}:bv[8]` is `{300}:bv[9]`. Bits are dropped only by a cast: a written
 narrowing.
+
+**Signed results.** A difference can be negative, so it is an `int` whatever
+its operands are. In an arithmetic operator (`+`, `-`, `*`, `/`, `%`) with an
+`int` operand the result is an `int`, and a `bv[m]` operand beside it counts as
+the `int[m+1]` that holds the same numbers:
+
+| Term                                    | Type                                                    |
+|-----------------------------------------|---------------------------------------------------------|
+| `a - b`, both `bv` or both `int`        | `int[max(W(a), W(b)) + 1]`                              |
+| `a + b`, `a * b`, both `int`            | an `int` of the width in the table above                |
+| `neg(a)`; `abs(a)`, `a` an `int`        | `int[W(a) + 1]`                                         |
+| `a / b`, both `int`                     | `int[W(a) + 1]`: the least number divided by -1 needs the bit |
+| `a % b`, both `int`                     | `int[W(b)]`                                             |
+| `a << k`, `a >> k`, `min(a, b)`, `max(a, b)`, `a` and `b` `int` | an `int` of the width in the table above |
+
+```
+overflow off. sat {5}:bv[8] - {7}:bv[8] = {-2}:int[9]            T
+overflow off. sat {127}:int[8] + {1}:int[8] = {128}:int[9]       T
+overflow off. sat {-128}:int[8] / {-1}:int[8] = {128}:int[9]     T
+overflow off. sat {-8}:int[4] * {-4}:int[3] = {32}:int[7]        T
+overflow off. sat {15}:bv[4] + {-1}:int[4] = {14}:int[6]         T
+overflow off. valid all x:int[8] (x + {1}:int[8] > (int[9]) x)   T
+```
+
+`min`, `max`, the Boolean operators and the sides of a comparison need operands
+of one family.
 
 A result (`n`, `qelim`, `dnf`, a history entry) prints so that it reads back
 under `overflow off` to the same widths: the casts the rule adds are left
@@ -3312,9 +3436,10 @@ These are type errors, each with what to write instead:
   not its parameter's;
 * a term whose width nothing determines: `x:bv[8] + {3}`, `0 + 0`,
   `(0 !& 0) * x` (a complement of `0` is all ones of a width nobody gave);
-* a subtraction: the difference of unsigned values can be negative, and
-  signed integer types do not exist yet. Write the sum instead, `x = y + d`
-  for `x - y = d`, with the widths made equal by casts;
+* a comparison of an `int` with a `bv`, as of a difference with an unsigned
+  value: `x:bv[8] - y:bv[8] = z:bv[8]` has the types `int[9]` and `bv[8]`;
+  write `(bv[8]) (x - y) = z` to compare modulo `2^8`, or `x - y = (int[9]) z` to
+  compare the numbers;
 * a shift, `<<` or `>>`, by anything but one written number: `x << {2}` is
   fine, `x << y`, `x << f(y)` and `x << ({1} + {1})` are refused, also
   under a cast. Under `overflow on` a shift by a variable stays as it was;
@@ -3360,6 +3485,9 @@ whatever width is needed to avoid any overflow, and truncates only once, at
 the point where a result is actually stored. Under this mode the
 checked-multiplication gap admitted just above disappears: `min(i1*i2, K)`
 becomes a correct, guard-free saturating multiplication.
+
+The mode is about `bv[n]`: the arithmetic of `int[n]` stays modular under it,
+and is exact under `overflow off`.
 
 The mode is off by default and changes nothing when disabled. Turn it on
 with:
@@ -5758,10 +5886,10 @@ Tau Language has a set of reserved symbols that cannot be used as identifiers.
 In particular, we require that `T` and `F` are reserved for truth values in Tau specifications
 (no variable name starts with one of them; a function or a predicate may be named `T`, and a type `T` or `F`)
 and `0` and `1` stand for the corresponding Boolean
-algebra elements. The names `min` and `max` are reserved for the builtin
-bitvector operations (see [Bitvectors](#bitvectors)): a two-argument call
-`min(x, y)` or `max(x, y)` always denotes the builtin, never a user-defined
-function of the same name.
+algebra elements. The names `min`, `max`, `neg` and `abs` are reserved for the
+builtin bitvector operations (see [Bitvectors](#bitvectors)): a two-argument
+call `min(x, y)` or `max(x, y)` and a one-argument call `neg(x)` or `abs(x)`
+always denote the builtin, never a user-defined function of the same name.
 The prefix temporal operator words `G`, `F`, `O`, `H`, `always`,
 `sometimes`, `once` and `historically` are reserved too: `G(p(x))` is the
 operator `G` over the formula `p(x)`, the same as `G (p(x))`, and a

@@ -24,6 +24,13 @@
 //   wider operand, `/` and `>>` the width of the left operand, `%` the
 //   width of the divisor. They are solved by propagation to a fixed point,
 //   with the resolver's knowledge of the variables;
+// - a term that holds a signed type (int[n]) or a difference, whose value can
+//   be negative, is SIGNED: its constraints compute the reading beside the
+//   width. A difference is signed, W(a-b) = max(W(a), W(b)) + 1; an unsigned
+//   operand beside a signed one counts as a signed one a bit wider, and the
+//   result is signed; the signed `a / b` takes W(a) + 1, for the least number
+//   divided by -1. The order operators min and max, like the comparisons,
+//   take operands of one reading;
 // - a segment of nothing but untyped `0` has width 0: it is the zero of
 //   whatever it meets;
 // - when every segment is typed, the term is rebuilt at those types and
@@ -348,7 +355,9 @@ struct off_typer {
 		return s;
 	}
 
-	enum ck { c_add, c_mul, c_max, c_shl, c_same_family };
+	enum ck { c_add, c_mul, c_max, c_shl, c_same_family,
+		// of a signed term only
+		c_sub, c_div, c_mod };
 	struct con { ck k; size_t r, a, b; size_t amount; int item; };
 	std::vector<con> cons;
 	/// Adds the constraint @p c, and marks the segment it computes.
@@ -431,6 +440,40 @@ struct off_typer {
 	/// The type given to a segment nothing types and no arithmetic
 	/// touches, in the last round with defaults on; 0 for none.
 	size_t default_type = 0;
+	/// The term is signed: a signed type or a difference is in it.
+	bool signed_term = false;
+
+	/// Whether the values of the type @p t (a full type or a family) are
+	/// read as signed numbers.
+	static bool reads_signed(size_t t) {
+		return t && !is_untyped<node>(t) && !pack_ends_order<node>(t);
+	}
+
+	/// Whether the term or atom @p a holds a signed type, by an annotation,
+	/// a cast, a function's result or what the resolver knows of a variable,
+	/// or a difference.
+	bool holds_signed(tref a) {
+		return tau::get(a).find_top([this](tref x) {
+			const auto& t = tau::get(x);
+			if (t.is(tau::bf_sub)) return true;
+			if (reads_signed(get_effective_ba_type<node>(x))) return true;
+			if (t.is(tau::variable) && t.has_child()) {
+				const size_t known = resolver.type_id_of(key_of(x));
+				if (reads_signed(known)) return true;
+				if (auto b = outer_bound_types.find(key_of(x));
+					b != outer_bound_types.end())
+						return reads_signed(b->second);
+			}
+			if (t.is(tau::bf_ref)) {
+				auto f = fsyms.find(get_function_signature<node>(t.first()));
+				return f != fsyms.end() && reads_signed(f->second);
+			}
+			return false;
+		}) != nullptr;
+	}
+
+	/// The type @p t without its colon, for a message.
+	static std::string named(size_t t) { return off_type_name<node>(t); }
 
 	std::optional<std::string> err;
 	void fail(const std::string& m) { if (!err) err = m; }
@@ -690,13 +733,20 @@ struct off_typer {
 				return std::pair{ in.child(f.next++), s };
 			return std::nullopt;
 		case tau::bf_add: case tau::bf_mul: case tau::bf_min:
-		case tau::bf_max:
+		case tau::bf_max: case tau::bf_sub:
 			if (f.next == 0) return ++f.next, std::pair{ in.child(0), f.a };
 			if (f.next == 1) return ++f.next, std::pair{ in.child(1), f.b };
 			return std::nullopt;
 		case tau::bf_div: case tau::bf_mod: {
 			// `/` has the width of the dividend, `%` of the divisor
 			const bool div = f.it.nt == tau::bf_div;
+			if (signed_term) { // each operand has a type of its own
+				if (f.next == 0)
+					return ++f.next, std::pair{ in.child(0), f.a };
+				if (f.next == 1)
+					return ++f.next, std::pair{ in.child(1), f.b };
+				return std::nullopt;
+			}
 			if (f.next == 0)
 				return ++f.next, std::pair{ in.child(0), div ? s : f.a };
 			if (f.next == 1)
@@ -772,9 +822,9 @@ struct off_typer {
 		const auto& in = tau::get(it.inner);
 		switch (nt) {
 		case tau::bf_add: case tau::bf_mul: case tau::bf_min:
-		case tau::bf_max: {
+		case tau::bf_max: case tau::bf_sub: {
 			int self = add_item(std::move(it));
-			add_con({ nt == tau::bf_add ? c_add
+			add_con({ nt == tau::bf_add ? c_add : nt == tau::bf_sub ? c_sub
 				: nt == tau::bf_mul ? c_mul : c_max,
 				s, f.a, f.b, 0, self });
 			return self;
@@ -783,7 +833,9 @@ struct off_typer {
 			it.divisor = 1;
 			check_bound_divisor(in.child(1), it.bf);
 			int self = add_item(std::move(it));
-			add_con({ c_same_family, s, f.a, f.a, 0, self });
+			if (signed_term) add_con({ nt == tau::bf_div ? c_div : c_mod,
+				s, f.a, f.b, 0, self });
+			else add_con({ c_same_family, s, f.a, f.a, 0, self });
 			return self;
 		}
 		case tau::bf_shr: case tau::bf_shl: {
@@ -943,23 +995,20 @@ struct off_typer {
 			return push_frame(std::move(it));
 		}
 		case tau::bf_add: case tau::bf_mul: case tau::bf_min:
-		case tau::bf_max: {
+		case tau::bf_max: case tau::bf_sub: {
 			it.kind = i_arith;
 			size_t a = new_seg(), bb = new_seg();
 			return push_frame(std::move(it), a, bb);
 		}
-		case tau::bf_sub: {
-			fail("`" + off_str<node>(bfn) + "` is a difference of "
-				"unsigned bitvectors, which can be negative: signed "
-				"integer types are not available yet, so `overflow off` "
-				"refuses `-`. Write the sum instead: `x = y + d` for "
-				"`x - y = d`, with the widths made equal by casts");
-			return -1;
-		}
 		case tau::bf_div: case tau::bf_mod: {
 			it.kind = i_arith;
-			// the segment of the operand that is not the result's
+			// the segment of the operand that is not the result's; in a
+			// signed term neither is
 			size_t other = new_seg();
+			if (signed_term) {
+				size_t second = new_seg();
+				return push_frame(std::move(it), other, second);
+			}
 			return push_frame(std::move(it), other);
 		}
 		case tau::bf_shr: case tau::bf_shl: {
@@ -984,7 +1033,7 @@ struct off_typer {
 			// zero of width 0 (`(bv[8]) 0` is 8 bits wide). The cast's
 			// width is not the operand's: `(bv[16]) x:bv[8]`.
 			auto [typed, ok] = sub.type_term(operand,
-				ct ? family_of(ct) : 0);
+				sub.operand_family(operand, ct));
 			if (sub.err) { fail(*sub.err); return -1; }
 			const bool bare = !ct || type_needs_param<node>(ct);
 			if (!ok) {
@@ -1023,23 +1072,11 @@ struct off_typer {
 				return add_item(std::move(it));
 			}
 			// a bare family cast takes the width of its operand
-			if (bare) {
-				if (ct && ot) {
-					auto u = unify<node>(ct, ot);
-					if (u.has_value()) ct = u.value();
-					else note_pending_failure(std::move(u));
-				} else ct = ot;
-			}
+			if (bare) ct = bare_cast_type(ct, ot);
 			if (ct && ot && !sub.operand_zero) {
-				auto ctt = ba_types<node>::type_tree(ct);
-				auto ott = ba_types<node>::type_tree(ot);
-				auto cf = ctt.has_value()
-					? pack_type_family_param<node>(ctt.value())
-					: std::nullopt;
-				auto of = ott.has_value()
-					? pack_type_family_param<node>(ott.value())
-					: std::nullopt;
-				if (!cf || !of || cf->first != of->first) {
+				// bv[n] and int[n] are types of one algebra
+				const auto cf = pack_owner_index<node>(ct);
+				if (!cf || cf != pack_owner_index<node>(ot)) {
 					fail("Incompatible type information in "
 						+ off_str<node>(operand) + ", expected "
 						+ ba_types<node>::name_or_invalid(ct)
@@ -1123,6 +1160,20 @@ struct off_typer {
 				"overflow off");
 			return -1;
 		}
+	}
+
+	/// The type of a cast to the bare family @p ct of an operand of type
+	/// @p ot: as wide as the operand, whose bits it keeps.
+	size_t bare_cast_type(size_t ct, size_t ot) {
+		if (!ct || !ot) return ot;
+		if (const auto w = off_width<node>(ot); w
+			&& pack_owner_index<node>(ct) == pack_owner_index<node>(ot))
+				return pack_type_with_width<node>(ct,
+					static_cast<unsigned short>(*w)).value_or(ct);
+		auto u = unify<node>(ct, ot);
+		if (u.has_value()) return u.value();
+		note_pending_failure(std::move(u));
+		return ct;
 	}
 
 	/// A divisor depending on a variable bound by a term quantifier: its
@@ -1218,7 +1269,7 @@ struct off_typer {
 			}
 			size_t ct = it.cast_type;
 			auto [typed, ok] = sub.type_term(operand,
-				ct ? family_of(ct) : 0);
+				sub.operand_family(operand, ct));
 			if (sub.err) { fail(*sub.err); return; }
 			if (!ok) { pending_cast = true; continue; }
 			take_bound_types(sub, it);
@@ -1236,11 +1287,7 @@ struct off_typer {
 					if (ct) set_type(it.seg, ct, it.bf);
 				} else {
 					segs[find(it.seg)].nonzero_leaf = true;
-					if (ct && ot) {
-						auto u = unify<node>(ct, ot);
-						if (u.has_value()) ct = u.value();
-						else note_pending_failure(std::move(u));
-					} else ct = ot;
+					ct = bare_cast_type(ct, ot);
 					set_type(it.seg, ct, it.bf);
 				}
 			}
@@ -1333,6 +1380,49 @@ struct off_typer {
 	/// The atom being typed, for the message of a width conflict.
 	tref atom = nullptr;
 
+	/// The term computing the segment @p s of the constraint @p c has the
+	/// type @p computed, and the segment the type @p have, one of them
+	/// signed: said with the casts that make the sides agree.
+	void type_conflict(size_t s, size_t computed, size_t have, const con& c) {
+		tref term = itm(c.item).bf;
+		const std::string t = off_str<node>(term);
+		const auto wc = off_width<node>(computed), wh = off_width<node>(have);
+		if (!atom || tau::get(atom).children_size() != 2 || !wc || !wh
+			|| find(s) != find(top_seg)
+			|| (tau::get(atom).child(0) != term
+				&& tau::get(atom).child(1) != term))
+		{
+			fail("`" + t + "` has type " + named(computed)
+				+ ", but its position needs type " + named(have)
+				+ ": a type changes only at a cast you write");
+			return;
+		}
+		const bool left = tau::get(atom).child(0) == term;
+		const size_t lt = left ? computed : have;
+		const size_t rt = left ? have : computed;
+		const std::string l = off_str<node>(tau::get(atom).child(0));
+		const std::string r = off_str<node>(tau::get(atom).child(1));
+		const std::string op = atom_op_str();
+		// the signed type that holds the numbers of both sides, and the
+		// narrower of the two types
+		auto as_signed = [&](size_t ty) {
+			return *off_width<node>(ty) + (reads_signed(ty) ? 0 : 1); };
+		const auto both = pack_type_of_reading<node>(computed, true,
+			static_cast<unsigned short>(std::min<size_t>(0xffff,
+				std::max(as_signed(lt), as_signed(rt)))));
+		const size_t low = *off_width<node>(lt) <= *off_width<node>(rt)
+			? lt : rt;
+		auto at = [&](const std::string& x, size_t ty, size_t to) {
+			return ty == to ? x : "(" + named(to) + ") (" + x + ")"; };
+		std::string msg = "the sides of `" + off_str<node>(atom)
+			+ "` have types " + named(lt) + " and " + named(rt) + ".\n  Write `"
+			+ at(l, lt, low) + " " + op + " " + at(r, rt, low)
+			+ "` to compare modulo 2^" + std::to_string(*off_width<node>(low));
+		if (both) msg += ", or `" + at(l, lt, *both) + " " + op + " "
+			+ at(r, rt, *both) + "` to compare exactly";
+		fail(msg + ".");
+	}
+
 	void width_conflict(size_t s, size_t computed, size_t have, const con& c) {
 		const std::string t = off_str<node>(itm(c.item).bf);
 		bool at_side = false;
@@ -1362,8 +1452,11 @@ struct off_typer {
 				const size_t lw = left ? computed : have;
 				const size_t rw = left ? have : computed;
 				const size_t lo = std::min(lw, rw), hi = std::max(lw, rw);
+				// the family of the sides, `bv` or `int`
+				std::string family = named(family_of(segs[find(s)].type));
+				if (family.empty()) family = "bv";
 				auto narrow = [&](const std::string& x, size_t w) {
-					return "(bv[" + std::to_string(lo) + "]) ("
+					return "(" + family + "[" + std::to_string(lo) + "]) ("
 						+ x + ")" + (w == lo ? "" : "");
 				};
 				// a cast binds tighter than any operator: a side that
@@ -1379,7 +1472,7 @@ struct off_typer {
 							|| sb.first_tree().is(tau::bf_f)
 							|| sb.first_tree().is(tau::bf_ref)
 							|| sb.first_tree().is(tau::bf_cast));
-					return "(bv[" + std::to_string(hi) + "]) "
+					return "(" + family + "[" + std::to_string(hi) + "]) "
 						+ (single ? x : "(" + x + ")");
 				};
 				const std::string mod = lw > rw
@@ -1480,6 +1573,9 @@ struct off_typer {
 		for (const auto& c : cons) {
 			if (c.k == c_shl) bound = off_detail::sat_add(bound, c.amount);
 			if (c.k == c_add) bound = off_detail::sat_add(bound, 1);
+			// the bits a signed operator adds, for the result and for an
+			// unsigned operand
+			if (signed_term) bound = off_detail::sat_add(bound, 3);
 			if (c.k == c_same_family) continue;
 			operand(c.a);
 			// a shift has one operand, written twice
@@ -1613,7 +1709,7 @@ struct off_typer {
 				lower(a, minus(lo[r], c.amount));
 				upper(a, minus(hi[r], c.amount));
 				break;
-			case c_same_family: break;
+			case c_same_family: case c_sub: case c_div: case c_mod: break;
 			}
 			for (size_t x : { r, a, b }) if (lo[x] > hi[x]) return false;
 		}
@@ -1631,7 +1727,8 @@ struct off_typer {
 	bool force_widths(const std::vector<size_t>& free,
 		std::vector<size_t>& lo, std::vector<size_t>& hi)
 	{
-		if (!width_bounds(lo, hi)) return false;
+		// the bounds are those of unsigned operators
+		if (signed_term || !width_bounds(lo, hi)) return false;
 		const auto saved_up = up;
 		const auto saved_segs = segs;
 		bool forced = false;
@@ -1658,6 +1755,10 @@ struct off_typer {
 			for (const auto& c : cons) {
 				poll_limits();
 				if (err) return;
+				if (signed_term) {
+					changed |= signed_step(c);
+					continue;
+				}
 				size_t r = find(c.r), a = find(c.a), b = find(c.b);
 				// one family with arithmetic for all three: every typed
 				// one is checked, not only the first (`x:sbf * {2}:bv[2]`
@@ -1725,7 +1826,8 @@ struct off_typer {
 						&& not_zero_only(a))
 						changed |= set_width(a, *wr - c.amount, fam, c);
 					break;
-				case c_same_family: break;
+				case c_same_family: case c_sub: case c_div:
+				case c_mod: break;
 				}
 			}
 			if (!changed && !err) {
@@ -1742,6 +1844,165 @@ struct off_typer {
 			}
 		}
 	}
+
+	/// Gives the result segment @p s of the constraint @p c the type of
+	/// width @p w and the reading @p sgn, of the algebra of @p like. A
+	/// segment of another type is the error of @p c. True when @p s learned
+	/// something.
+	bool set_result(size_t s, bool sgn, size_t w, size_t like, const con& c) {
+		s = find(s);
+		if (w == 0) return set_width(s, 0, like, c);
+		const size_t cap = pack_type_max_width<node>(like);
+		if (w > cap) {
+			fail("`" + off_str<node>(itm(c.item).bf) + "` needs width "
+				+ std::to_string(w) + ", over the widest bitvector type (width "
+				+ std::to_string(cap) + ")");
+			return false;
+		}
+		const auto t = pack_type_of_reading<node>(like, sgn,
+			static_cast<unsigned short>(w));
+		if (!t) return false;
+		const size_t have = segs[s].type;
+		if (have == *t) return false;
+		if (!have || (type_needs_param<node>(have)
+			&& reads_signed(have) == sgn))
+				return segs[s].type = *t, segs[s].zero = false, true;
+		if (reads_signed(have) == sgn)
+			width_conflict(s, w, off_width<node>(have).value_or(0), c);
+		else type_conflict(s, *t, have, c);
+		return false;
+	}
+
+	/// One step of propagate for the constraint @p c of a signed term:
+	/// the readings and the widths of its segments, forward from the
+	/// operands to the result, and back where all have one reading. True
+	/// when a segment learned something.
+	bool signed_step(const con& c) {
+		const size_t r = find(c.r), a = find(c.a), b = find(c.b);
+		size_t like = 0;
+		for (size_t x : { r, a, b }) {
+			const size_t t = segs[x].type;
+			if (!t) continue;
+			if (!off_arith_type<node>(t)) {
+				fail("The type " + ba_types<node>::name_or_invalid(t)
+					+ " has no arithmetic operations (value="
+					+ off_str<node>(itm(c.item).bf) + ")");
+				return false;
+			}
+			if (!like) like = t;
+			else if (pack_owner_index<node>(t)
+				!= pack_owner_index<node>(like)) {
+				fail("Incompatible type information in "
+					+ off_str<node>(itm(c.item).bf) + ", expected "
+					+ ba_types<node>::name_or_invalid(like) + ", found "
+					+ ba_types<node>::name_or_invalid(t));
+				return false;
+			}
+		}
+		if (!like) return false;
+		bool changed = false;
+		// An operand of no known family takes that of the other operand; two
+		// such operands that of an unsigned result. A signed result says
+		// nothing of them: the sum of an unsigned and a signed value, and
+		// the difference of two unsigned ones, are signed.
+		auto push = [&](size_t from, size_t to) {
+			if (segs[to].type || !segs[from].type) return;
+			if (size_t fam = family_of(segs[from].type))
+				segs[to].type = fam, changed = true;
+		};
+		push(a, b), push(b, a);
+		if (c.k == c_same_family || c.k == c_shl || c.k == c_max
+			|| (segs[r].type && !reads_signed(segs[r].type)))
+				push(r, a), push(r, b);
+		if (c.k == c_same_family) return changed;
+		const auto wa = width(a), wb = width(b), wr = width(r);
+		const bool sa = reads_signed(segs[a].type);
+		const bool sb = reads_signed(segs[b].type);
+		const auto& term = tau::get(itm(c.item).inner);
+		// an operand of width 0 is the number 0, of either reading
+		const bool za = wa && *wa == 0, zb = wb && *wb == 0;
+		if (c.k == c_max && segs[a].type && segs[b].type && sa != sb
+			&& !za && !zb)
+		{
+			fail(term.value.data ? "abs is the magnitude of a signed value, "
+					"and `" + off_str<node>(term.first()) + "` is unsigned"
+				: "Incompatible type information in "
+					+ off_str<node>(itm(c.item).bf) + ", expected "
+					+ ba_types<node>::name_or_invalid(segs[a].type)
+					+ ", found "
+					+ ba_types<node>::name_or_invalid(segs[b].type)
+					+ mixed_readings_hint<node>(segs[a].type,
+						segs[b].type));
+			return false;
+		}
+		if (wa && wb) {
+			// the reading of the operator, and the widths of its operands
+			// in it
+			const bool sgn = c.k == c_sub ? true
+				: (sa && !za) || (sb && !zb) || (za && zb && (sa || sb));
+			const size_t ea = *wa + (sgn && !sa && !za && c.k != c_sub
+				? 1 : 0);
+			const size_t eb = *wb + (sgn && !sb && !zb && c.k != c_sub
+				? 1 : 0);
+			size_t w = 0;
+			switch (c.k) {
+			case c_add:
+				w = std::max(ea, eb) + (!za && !zb ? 1 : 0);
+				break;
+			case c_sub: {
+				// the difference of two unsigned values and that of two
+				// signed ones take one bit more; of one of each, the
+				// unsigned one counts one bit wider first
+				const bool mixed = sa != sb && !za && !zb;
+				const size_t da = *wa + (mixed && !sa ? 1 : 0);
+				const size_t db = *wb + (mixed && !sb ? 1 : 0);
+				w = za && zb ? 0 : zb && sa ? da
+					: off_detail::sat_add(std::max(da, db), 1);
+				break;
+			}
+			case c_mul: w = off_detail::sat_add(ea, eb); break;
+			case c_max: w = std::max(ea, eb); break;
+			case c_shl: w = off_detail::sat_add(ea, za ? 0 : c.amount);
+				break;
+			// the least number divided by -1 takes one bit more
+			case c_div: w = za ? 0 : ea + (sgn ? 1 : 0); break;
+			case c_mod: w = eb; break;
+			case c_same_family: break;
+			}
+			return set_result(r, sgn, w, like, c) || changed;
+		}
+		// back from the result, where one reading is known for all
+		if (!wr || *wr == 0 || !segs[a].type || !segs[b].type
+			|| sa != sb || reads_signed(segs[r].type) != sa) return changed;
+		const size_t bit = sa ? 1 : 0; // of a signed quotient
+		switch (c.k) {
+		case c_mul:
+			if (a == b && !wa) {
+				if (*wr % 2 == 0 && not_zero_only(a))
+					changed |= set_width(a, *wr / 2, like_of(a), c);
+			} else if (wa && *wa <= *wr && not_zero_only(b))
+				changed |= set_width(b, *wr - *wa, like_of(b), c);
+			else if (wb && *wb <= *wr && not_zero_only(a))
+				changed |= set_width(a, *wr - *wb, like_of(a), c);
+			break;
+		case c_shl:
+			if (*wr >= c.amount && not_zero_only(a))
+				changed |= set_width(a, *wr - c.amount, like_of(a), c);
+			break;
+		case c_div:
+			if (!wa && *wr > bit && not_zero_only(a))
+				changed |= set_width(a, *wr - bit, like_of(a), c);
+			break;
+		case c_mod:
+			if (!wb && not_zero_only(b))
+				changed |= set_width(b, *wr, like_of(b), c);
+			break;
+		default: break;
+		}
+		return changed;
+	}
+	/// The type of segment @p s, whose family its widths are of.
+	size_t like_of(size_t s) { return segs[find(s)].type; }
 
 	/// Whether segment @p s is more than the literal 0: it has another
 	/// leaf, or an operator computes it. Backward inference gives a width
@@ -2003,9 +2264,13 @@ struct off_typer {
 	bool plan_arith(emit_frame& f, tref& e) {
 		item& it = itm(f.i);
 		const size_t t = type_of(f.i);
+		// the width of an operand in this operator: an unsigned one counts
+		// one bit more in a signed one
+		const bool sgn = reads_signed(t);
 		auto w_of = [&](int c) -> size_t {
 			if (zero_of(c)) return 0;
-			return width(itm(c).seg).value_or(0);
+			return width(itm(c).seg).value_or(0)
+				+ (sgn && !reads_signed(type_of(c)) ? 1 : 0);
 		};
 		const size_t rw = width(it.seg).value_or(0);
 		auto at = [&](size_t w) {
@@ -2014,7 +2279,7 @@ struct off_typer {
 		};
 		switch (it.nt) {
 		case tau::bf_add: case tau::bf_mul: case tau::bf_min:
-		case tau::bf_max:
+		case tau::bf_max: case tau::bf_sub:
 			f.reqs.push_back({ it.ch[0], true, t });
 			f.reqs.push_back({ it.ch[1], true, t });
 			return false;
@@ -2024,6 +2289,14 @@ struct off_typer {
 			return false;
 		case tau::bf_shr: {
 			f.stop = true;
+			// a signed value shifts its top bit in, so past its width less
+			// one the amount makes no difference
+			if (sgn && rw) {
+				it.amount = std::min(it.amount, rw - 1);
+				f.mt = t;
+				f.reqs.push_back({ it.ch[0], true, t });
+				return false;
+			}
 			// an amount at least the width shifts every bit out: the zero
 			// of the operand's width (the operand is still built, for the
 			// conditions of the divisions in it)
@@ -2065,7 +2338,7 @@ struct off_typer {
 		const auto ty = static_cast<typename node::type>(it.nt);
 		switch (it.nt) {
 		case tau::bf_add: case tau::bf_mul: case tau::bf_min:
-		case tau::bf_max: {
+		case tau::bf_max: case tau::bf_sub: {
 			tref a = f.got[0], b = f.got[1];
 			if (!a || !b) return nullptr;
 			return wrap(exact(ty, { a, b }, t), t);
@@ -2209,11 +2482,31 @@ struct off_typer {
 	/// Whether the last type_term saw a top of width 0.
 	bool operand_zero = false;
 
+	/// The family the operand @p bfn of a cast to @p ct is typed in: the
+	/// cast's, 0 for none. A cast can go from one reading of the bits to
+	/// the other, so where a signed type is met only an operand of written
+	/// `0`s, which has no type of its own, takes the cast's.
+	size_t operand_family(tref bfn, size_t ct) {
+		if (!ct) return 0;
+		const size_t fam = family_of(ct);
+		auto has_type = [](tref x) {
+			const auto& t = tau::get(x);
+			return t.is(tau::variable) || t.is(tau::ba_constant)
+				|| t.is(tau::bf_t) || t.is(tau::bf_ref)
+				|| t.is(tau::bf_cast)
+				|| (t.is(tau::bf_f) && get_effective_ba_type<node>(x));
+		};
+		if ((reads_signed(ct) || holds_signed(bfn))
+			&& tau::get(bfn).find_top(has_type)) return 0;
+		return fam;
+	}
+
 	/// Types the term @p bfn, whose type must be @p required when given.
 	/// Returns the typed term and true, or the term as it is and false
 	/// when a width is still unknown (err set on an error).
 	std::pair<tref, bool> type_term(tref bfn, size_t required) {
 		top_bf = bfn;
+		signed_term = reads_signed(required) || holds_signed(bfn);
 		top_seg = new_seg();
 		if (required) set_type(top_seg, required, bfn);
 		int top = read(bfn, top_seg);
@@ -2291,6 +2584,7 @@ struct off_typer {
 	/// type_atom, with the shift amounts as moved_amounts moves them.
 	std::pair<tref, bool> type_atom_once(tref a) {
 		atom = a;
+		signed_term = holds_signed(a);
 		top_seg = new_seg();
 		std::vector<int> sides;
 		for (tref side : tau::get(a).children()) {
@@ -2463,7 +2757,7 @@ struct off_typer {
 			// nothing but `0` the zero: such an operand types, and the
 			// term itself is named, as before
 			auto [typed, ok] = sub.type_term(operand,
-				it.cast_type ? family_of(it.cast_type) : 0);
+				sub.operand_family(operand, it.cast_type));
 			(void)typed;
 			if (!ok && !sub.err) return sub.undetermined_member(operand);
 		}
@@ -2562,6 +2856,7 @@ struct off_typer {
 	{
 		using natural = natural_bits::natural;
 		const std::map<natural, size_t, natural_bits::order> none;
+		if (signed_term) return none; // the argument is for unsigned sums
 		struct summand {
 			std::vector<tref> factors; // of the coefficient, or the summand
 			natural level;             // k, or 0

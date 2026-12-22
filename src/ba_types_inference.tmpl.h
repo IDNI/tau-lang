@@ -16,6 +16,7 @@
 #include "ba_types.h"
 #include "type_scoped_resolver.h"
 #include "ltl_aba_limits.h"
+#include "natural_bits.h"
 #include <set>
 
 #undef LOG_CHANNEL_NAME
@@ -713,6 +714,70 @@ std::optional<std::pair<tref, bool>> point_type_misuse(tref& n) {
 	pre_order<node>(n).visit(visit);
 	if (!bad && !points.empty()) n = rewriter::replace<node>(n, points);
 	return bad;
+}
+
+// What to write where a signed and an unsigned type of one algebra meet
+// (`x:int[4] < y:bv[4]`): the cast that says which number is meant. Empty for
+// any other two types.
+template <NodeType node>
+std::string mixed_readings_hint(size_t a, size_t b) {
+	const auto algebra = pack_owner_index<node>(a);
+	if (!algebra || algebra != pack_owner_index<node>(b)
+		|| pack_ends_order<node>(a) == pack_ends_order<node>(b)) return {};
+	const size_t s = pack_ends_order<node>(a) ? b : a, u = s == a ? b : a;
+	auto width = [](size_t t) -> size_t {
+		tref tt = ba_types<node>::type_tree_or_null(t);
+		return tt ? pack_type_width<node>(t, tt).value_or(0) : 0;
+	};
+	const size_t ws = width(s), wu = width(u);
+	if (!ws || !wu) return {};
+	const auto both = pack_type_with_width<node>(s, static_cast<unsigned
+		short>(std::min<size_t>(std::max(ws, wu + 1), 0xffff)));
+	if (!both) return {};
+	std::string name = ba_types<node>::name_or_invalid(*both);
+	if (!name.empty() && name.front() == ':') name.erase(0, 1);
+	return ". A signed and an unsigned value meet through a cast: `(" + name
+		+ ")` on both keeps the numbers";
+}
+
+// The bare `1`s of a tree typed before, at a type that refuses a bare `1`
+// (all ones of int[n]), as the constants they stand for: every `1` of such a
+// type that the inference of @p n then leaves is one the text writes.
+template <NodeType node>
+tref typed_tops_as_constants(tref n) {
+	using tau = tree<node>;
+	auto is_top = [](tref x) {
+		const auto& t = tau::get(x);
+		return t.is(tau::bf_t) && t.get_ba_type() != 0
+			&& !pack_bare_one_refusal<node>(t.get_ba_type()).empty();
+	};
+	if (!n || !tau::get(n).find_top(is_top)) return n;
+	subtree_map<node, tref> changes;
+	use_hooks_guard<node> hooks_off(false);
+	for (tref x : tau::get(n).select_all(is_top)) {
+		const size_t type = tau::get(x).get_ba_type();
+		auto text = node::ba::one(get_ba_type_tree<node>(type));
+		if (!text.has_value()) continue;
+		auto c = tau::get_ba_constant_from_source(dict(text.value()), type);
+		if (c.has_value() && c.value()) changes.emplace(x, c.value());
+	}
+	return changes.empty() ? n : rewriter::replace<node>(n, changes);
+}
+
+// The refusal of a bare `1` written at a type where it would not be the
+// number one nor the greatest value (int[n]: all ones is -1), with the `1`;
+// nullopt when @p n has none.
+template <NodeType node>
+std::optional<std::pair<tref, std::string>> bare_one_refused(tref n) {
+	using tau = tree<node>;
+	tref bad = tau::get(n).find_top([](tref x) {
+		const auto& t = tau::get(x);
+		return t.is(tau::bf_t) && t.get_ba_type() != 0
+			&& !pack_bare_one_refusal<node>(t.get_ba_type()).empty();
+	});
+	if (!bad) return std::nullopt;
+	return std::pair{ bad, pack_bare_one_refusal<node>(
+		tau::get(bad).get_ba_type()) };
 }
 
 // @p n with each constant that its type reads as a constant symbol, not a
@@ -1784,7 +1849,9 @@ void inference_error_message(
 			: std::string();
 		emit(code::type_error, "Incompatible type information in "
 			+ element_of(inference_err.element)
-			+ ", expected " + expected + ", found " + found + source);
+			+ ", expected " + expected + ", found " + found + source
+			+ mixed_readings_hint<node>(inference_err.expected,
+				inference_err.found));
 		if (diagnostics) diagnostics->append(std::move(inference_err.detail));
 		else if (inference_err.detail.has_error())
 			LOG_ERROR << inference_err.detail;
@@ -2848,9 +2915,9 @@ std::optional<std::pair<subtree_map<node, size_t>, std::map<std::string,
 	return std::make_pair(std::move(scope), std::move(types));
 }
 
-/** @internal @copydoc infer_ba_types @endinternal */
+// infer_ba_types, before the operators that read a sign are lowered.
 template <NodeType node>
-std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
+std::pair<tref, subtree_map<node, size_t>> infer_ba_types_unlowered(tref n,
 		const subtree_map<node, size_t>* global_scope,
 		const std::vector<htref>* definition_heads,
 		const type_inference_options& options) {
@@ -2986,6 +3053,26 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		if (tau_stream_typing_in_force)
 			tau_stream_typing_in_force->read.clear();
 	}
+}
+
+/** @internal @copydoc infer_ba_types @endinternal */
+template <NodeType node>
+std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
+		const subtree_map<node, size_t>* global_scope,
+		const std::vector<htref>* definition_heads,
+		const type_inference_options& options) {
+	auto r = infer_ba_types_unlowered<node>(n, global_scope,
+		definition_heads, options);
+	if (!r.first) return r;
+	// The typing ran with the hooks off, which build an operator over
+	// signed operands with those the engines read: it is done here. A tree
+	// lowered already is left as it is.
+	auto lowered = pack_lower_readings<node>(r.first);
+	if (lowered.has_value()) return r.first = lowered.value(), r;
+	if (options.diagnostics)
+		options.diagnostics->append(std::move(lowered).report());
+	else LOG_ERROR << std::move(lowered).report();
+	return { nullptr, {} };
 }
 
 // fall and fex bind a variable inside a term. Type inference opens a scope
@@ -3151,6 +3238,107 @@ tref written_names_restored(tref n, const std::map<size_t, size_t>& written) {
 	return back.empty() ? n : rewriter::replace<node>(n, back);
 }
 
+// The amount of a shift is a number of its own: a written one, or a value
+// that is not signed. Under `overflow on` an atom is one type scope, and
+// beside a value whose type is signed (int[n]) the amount would have to be
+// signed too. So there an amount of an unsigned type is put under a cast to
+// the type of the value shifted, which keeps its bits, and the bits are what a
+// shift reads; and a written amount that this type does not hold as a number
+// (`x:int[3] >> {4}`) is spelled by its bits. A signed amount is left as it
+// is, for lower_readings to refuse. @p n is changed in shifts of signed
+// values only.
+template <NodeType node>
+tref shift_counts_apart(tref n, type_scoped_resolver<node>& resolver) {
+	using tau = tree<node>;
+	auto usable = [](size_t ty) {
+		return ty && !is_untyped<node>(ty) && !type_needs_param<node>(ty); };
+	auto is_signed = [](size_t ty) { return !pack_ends_order<node>(ty); };
+	auto is_shift = [](tref x) {
+		const auto& t = tau::get(x);
+		return (t.is(tau::bf_shl) || t.is(tau::bf_shr))
+			&& t.children_size() == 2 && t.get_ba_type() == 0; };
+	if (!n || !tau::get(n).find_top(is_shift)) return n;
+	// the types the text gives the variables, by their inference key
+	subtree_map<node, size_t> known;
+	for (tref v : tau::get(n).select_all(is<node, tau::variable>))
+		if (const size_t ty = get_effective_ba_type<node>(v); usable(ty))
+			known.emplace(canonize<node>(v), ty);
+	// the type of a term as its first typed leaf gives it, 0 for none: a cast
+	// gives its own, a call and the amount of a shift none
+	auto leaf_type = [&](tref term) -> size_t {
+		std::vector<tref> todo{ term };
+		while (!todo.empty()) {
+			const auto& t = tau::get(todo.back());
+			todo.pop_back();
+			if (t.is(tau::offset) || t.is(tau::bf_ref)) continue;
+			if (t.is(tau::bf_cast) || t.is(tau::variable)
+				|| t.is(tau::ba_constant) || t.is(tau::bf_t)
+				|| t.is(tau::bf_f))
+			{
+				size_t ty = get_effective_ba_type<node>(t.get());
+				if (!usable(ty) && t.is(tau::variable)) {
+					tref key = canonize<node>(t.get());
+					if (auto it = known.find(key); it != known.end())
+						ty = it->second;
+					else ty = resolver.type_id_of(key);
+				}
+				if (usable(ty)) return ty;
+				continue;
+			}
+			const size_t k = is_shift(t.get()) ? 1 : t.children_size();
+			for (size_t i = k; i-- > 0; ) todo.push_back(t.child(i));
+		}
+		return 0;
+	};
+	// the amount @p k beside a value of the signed type @p ty
+	auto apart = [&](tref k, size_t ty) -> tref {
+		const auto& b = tau::get(k);
+		if (!b.is(tau::bf) || b.children_size() != 1) return k;
+		const auto& c = b.first_tree();
+		if (const size_t own = leaf_type(k); own) {
+			if (is_signed(own)
+				|| pack_owner_index<node>(own) != pack_owner_index<node>(ty))
+					return k;
+			return tau::get(tau::bf, tau::get_typed(tau::bf_cast,
+				tau::trim_right_sibling(k), ty));
+		}
+		if (!c.is(tau::ba_constant) || c.data() != 0 || !c.has_child())
+			return k;
+		const auto bits = natural_bits::of_numeral(
+			c.first_tree().get_string());
+		tref tt = ba_types<node>::type_tree_or_null(ty);
+		const size_t w = tt ? pack_type_width<node>(ty, tt).value_or(0) : 0;
+		if (!bits || bits->size() < w) return k;
+		std::string padded((4 - bits->size() % 4) % 4, '0'), hex = "#x";
+		padded += *bits;
+		for (size_t i = 0; i < padded.size(); i += 4) {
+			size_t d = 0;
+			for (size_t j = 0; j < 4; ++j) d = 2 * d + (padded[i + j] == '1');
+			hex += "0123456789abcdef"[d];
+		}
+		tref spelled = tau::get(c.value, trefs{ tau::get(tau::source, hex) });
+		return tau::get(tau::bf, spelled);
+	};
+	subtree_map<node, tref> changes;
+	auto f = [&](tref x) {
+		trefs ch = tau::get(x).get_children();
+		bool changed = false;
+		for (tref& c : ch) if (auto it = changes.find(c);
+			it != changes.end()) c = it->second, changed = true;
+		if (is_shift(x))
+			if (const size_t ty = leaf_type(tau::get(x).first());
+				ty && is_signed(ty))
+				if (tref k = apart(ch[1], ty); k != ch[1])
+					ch[1] = k, changed = true;
+		if (changed) changes.insert_or_assign(x, tau::get_raw(
+			tau::get(x).value, ch.data(), ch.size()));
+		return true;
+	};
+	post_order<node>(n).search(f);
+	auto it = changes.find(n);
+	return it == changes.end() ? n : it->second;
+}
+
 // Worker of infer_ba_types over a caller-owned @p resolver, so the resolver
 // state can be inspected after the inference. @p available_function_symbols
 // maps <symbol id, offset arity, argument arity> to the type of a known
@@ -3179,6 +3367,9 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	// name of its own; the result and the messages carry the written names.
 	std::map<size_t, size_t> written;
 	n = functional_binders_apart<node>(n, written);
+	n = typed_tops_as_constants<node>(n);
+	// (under `overflow off` an amount is a written number, read as one)
+	if (!options.off_state) n = shift_counts_apart<node>(n, resolver);
 	auto restored = [&written](tref r) {
 		return written_names_restored<node>(r, written);
 	};
@@ -4203,26 +4394,13 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 							operand_type = ty;
 						}
 						if (!operand_types_agree) operand_type = 0;
-						// Whether a type is of the family of the cast's own
-						// type (bv for `(bv[8])`).
+						// Whether a type is of the algebra of the cast's own
+						// type (bv[n] and int[n] for `(bv[8])`).
 						auto same_family_as_cast = [&](size_t ty) {
-							auto family_of = [&](size_t t)
-								-> std::optional<std::string>
-							{
-								auto tree = ba_types<node>::type_tree(t);
-								if (!tree.has_value()) {
-									note_pending_failure(std::move(tree));
-									return std::nullopt;
-								}
-								auto f = pack_type_family_param<node>(
-									tree.value());
-								if (!f) return std::nullopt;
-								return f->first;
-							};
 							const size_t target = tau::get(parent).get_ba_type();
 							if (!target || is_untyped<node>(target)) return false;
-							auto a = family_of(ty), b = family_of(target);
-							return a && b && *a == *b;
+							const auto a = pack_owner_index<node>(ty);
+							return a && a == pack_owner_index<node>(target);
 						};
 						// Two leaves of two types are a type error, as
 						// outside a cast. A call's arguments have types of
@@ -4367,22 +4545,18 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 							}
 							updated = std::get<tref>(reannotated);
 						}
-						// A cast's operand must belong to the same pack
-						// family as the cast's own type (e.g. `(bv[8])
-						// x:sbf`, `:tau`, or an uninterpreted constant is a
-						// type error HERE, not a solver-side abort).
+						// A cast's operand must belong to the same algebra
+						// as the cast's own type (e.g. `(bv[8]) x:sbf`,
+						// `:tau`, or an uninterpreted constant is a type
+						// error HERE, not a solver-side abort); bv[n] and
+						// int[n] are one algebra.
 						// Leaves under a nested cast belong to that cast's
 						// own operand and were checked when its bf was
 						// left; a still-untyped ref is left to the
 						// definition machinery.
 						const size_t target_type = tau::get(parent).get_ba_type();
-						auto target_type_tree = ba_types<node>::type_tree(target_type);
-						// an invalid id names no family; its report waits
-						// for the next boundary
-						const auto target_family = target_type_tree.has_value()
-							? pack_type_family_param<node>(target_type_tree.value())
-							: (note_pending_failure(std::move(target_type_tree)),
-								std::nullopt);
+						const auto target_algebra
+							= pack_owner_index<node>(target_type);
 						tref foreign = nullptr;
 						size_t foreign_type = 0;
 						for (tref x : tau::get(updated).select_all_until(
@@ -4391,15 +4565,9 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 								is<node>({tau::offset, tau::bf_cast}))) {
 							const size_t t = get_effective_ba_type<node>(x);
 							if (t == 0) continue;
-							if (target_family) {
-								auto t_type_tree = ba_types<node>::type_tree(t);
-								auto tf = t_type_tree.has_value()
-									? pack_type_family_param<node>(t_type_tree.value())
-									: (note_pending_failure(std::move(t_type_tree)),
-										std::nullopt);
-								if (tf && tf->first == target_family->first)
+							if (target_algebra
+								&& pack_owner_index<node>(t) == target_algebra)
 									continue;
-							}
 							foreign = x, foreign_type = t;
 							break;
 						}
@@ -4648,6 +4816,13 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				{{label::value, truncate_for_message(
 					TAU_TO_STR(bad->first))}});
 		else LOG_ERROR << msg << ", in " << tau::get(bad->first) << ".\n";
+		return
+			std::pair<tref, subtree_map<node, size_t>>{ nullptr, subtree_map<node, size_t>{} };
+	}
+	if (auto bad = bare_one_refused<node>(new_n)) {
+		if (options.diagnostics)
+			options.diagnostics->error(code::type_error, bad->second);
+		else LOG_ERROR << bad->second << "\n";
 		return
 			std::pair<tref, subtree_map<node, size_t>>{ nullptr, subtree_map<node, size_t>{} };
 	}

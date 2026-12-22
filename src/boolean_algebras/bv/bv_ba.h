@@ -623,10 +623,32 @@ namespace idni::tau_lang {
 template <NodeType node> tref bv_type(size_t bitwidth);
 /** @brief Return the type id for a bitvector of @p bitwidth bits. */
 template <NodeType node> size_t bv_type_id(size_t bitwidth);
-/** @brief Return `true` if type tree @p t is a bitvector type. */
+/** @brief Create the type tree `int[bitwidth]`: the same bits as
+ *  `bv[bitwidth]`, read in two's complement. */
+template <NodeType node> tref int_type(size_t bitwidth);
+/** @brief Return the type id of `int[bitwidth]`. */
+template <NodeType node> size_t int_type_id(size_t bitwidth);
+/**
+ * @brief Return `true` if the values of the type tree @p t are bit vectors:
+ * `bv[n]` or `int[n]`. How a type reads its bits as a number is asked with
+ * is_int_type_family.
+ */
 template <NodeType node> bool is_bv_type_family(tref t);
-/** @brief Return `true` if type id @p ba_type_id is a bitvector type; `false` for an invalid id. */
+/** @brief As is_bv_type_family(tref), of a type id; `false` for an invalid id. */
 template <NodeType node> bool is_bv_type_family(size_t ba_type_id);
+/**
+ * @brief Return `true` if the type tree @p t is `int` or `int[n]`, whose bits
+ * are read in two's complement. The operators whose meaning depends on the
+ * reading (the order, min, max, `/`, `%`, `>>`, a cast to a wider type) are
+ * signed over it, until lower_bv_readings writes them over `bv[n]`.
+ */
+template <NodeType node> bool is_int_type_family(tref t);
+/** @brief As is_int_type_family(tref), of a type id; `false` for an invalid id. */
+template <NodeType node> bool is_int_type_family(size_t ba_type_id);
+/** @brief The type id of width @p bitwidth in the family (`bv` or `int`) of
+ *  the type @p ba_type_id. */
+template <NodeType node> size_t bv_type_id_like(size_t ba_type_id,
+	size_t bitwidth);
 /** @brief Return `true` if node @p t carries a bitvector type. */
 template <NodeType node> bool is_tref_bv_type_family(tref t);
 /** @brief Checked bitwidth lookup: a type without an explicit bitwidth, or
@@ -714,6 +736,7 @@ template<NodeType node> result<tref> simplify_bv_term(tref term);
 #include "boolean_algebras/bv/heuristics/bv_case_split.h"
 #include "boolean_algebras/bv/heuristics/bv_definitional_elimination.h"
 #include "boolean_algebras/bv/heuristics/bv_widening.h"
+#include "boolean_algebras/bv/heuristics/bv_lowering.h"
 #include "boolean_algebras/bv/bv_descriptor.tmpl.h"
 
 #endif // __IDNI__TAU__BOOLEAN_ALGEBRAS__BV__BV_BA_H__

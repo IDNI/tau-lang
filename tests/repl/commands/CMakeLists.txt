@@ -295,6 +295,7 @@ include(test_repl-numeric_independent_int_off.cmake)
 include(test_repl-numeric_independent_int_read_back.cmake)
 include(test_repl-numeric_independent_int_solve.cmake)
 include(test_repl-numeric_independent_int_time.cmake)
+include(test_repl-numeric_independent_int_warnings.cmake)
 include(test_repl-numeric_independent_int_examples.cmake)
 
 include(tau-cross-test-environment)
