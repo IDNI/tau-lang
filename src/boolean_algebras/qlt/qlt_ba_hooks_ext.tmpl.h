@@ -25,7 +25,7 @@ namespace idni::tau_lang {
  * named point included.
  */
 template<NodeType node>
-static std::optional<qlt_rational> qlt_rational_of(const tree<node>& c) {
+std::optional<qlt_rational> qlt_rational_of(const tree<node>& c) {
 	using tau = tree<node>;
 	if (c.is(tau::bf_f)) return qlt_rational(0, 1);
 	if (c.is(tau::bf_t)) return qlt_rational(1, 1);
@@ -113,7 +113,7 @@ inline std::optional<bool> qlt_order_holds(const qlt_order_side& a,
  * gives a comparison; nullopt for anything else or an inexact constant.
  */
 template<NodeType node>
-static std::optional<qlt_order_side> qlt_constant_side(const tree<node>& c) {
+std::optional<qlt_order_side> qlt_constant_side(const tree<node>& c) {
 	using tau = tree<node>;
 	if (c.is(tau::bf_f) || c.is(tau::bf_t)) {
 		const qlt_rational v(c.is(tau::bf_t) ? 1 : 0, 1);

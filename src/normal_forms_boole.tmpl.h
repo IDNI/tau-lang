@@ -618,7 +618,7 @@ static tref absorb_temporal_layer(tref fm) {
 // group is read as it is beside a U. A time constraint anywhere else keeps
 // the formula on the DNF route.
 template <NodeType node>
-static bool time_constraints_stand_apart(tref fm) {
+bool time_constraints_stand_apart(tref fm) {
 	using tau = tree<node>;
 	auto has_constraint = [](tref f) {
 		return tau::get(f).find_top(is<node, tau::constraint>) != nullptr;

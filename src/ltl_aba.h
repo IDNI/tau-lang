@@ -214,7 +214,7 @@ struct past_temporal_tester {
 };
 
 template <NodeType node>
-static bool reads_no_stream_or_time(tref c);
+bool reads_no_stream_or_time(tref c);
 
 /**
  * @brief Build the propositional skeleton with past-operator temporal
@@ -688,7 +688,7 @@ bool ctn_holds_at(tref constraint, int_t time_point);
  * error when no verdict could be obtained.
  */
 template <NodeType node>
-static result<std::optional<ltl_aba_solution<node>>> solve_ltl_aba(tref fm,
+result<std::optional<ltl_aba_solution<node>>> solve_ltl_aba(tref fm,
 	ltl_aba_solution<node>* partial_out = nullptr, bool* deferred = nullptr);
 
 /**
@@ -748,7 +748,7 @@ static result<tref> encode_mealy_as_safety(const ltl_aba_solution<node>& sol,
  * than @ref ltl_executable_max_width.
  */
 template <NodeType node>
-static result<tref> encode_mealy_warmup(const ltl_aba_solution<node>& sol,
+result<tref> encode_mealy_warmup(const ltl_aba_solution<node>& sol,
                                 const std::vector<std::string>& sv,
                                 int_t warmup);
 

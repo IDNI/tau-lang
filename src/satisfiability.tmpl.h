@@ -3958,7 +3958,7 @@ static std::optional<bool> current_step_event(tref fm) {
 // A simultaneous choice of outputs witnesses the bodies. The
 // fixed-only case also works after an arbitrary warm-up.
 template <NodeType node>
-static bool output_witness(tref scope, const trefs& bodies, bool fixed_only) {
+bool output_witness(tref scope, const trefs& bodies, bool fixed_only) {
 	using tau = tree<node>;
 	const trefs vars = tau::get(scope).select_top(is_child<node, tau::io_var>);
 	bool fixed = false;
@@ -5138,7 +5138,7 @@ static tref always_statements_from_warm_up(tref fm, const int_t warm_up) {
 // At step zero no previous pair exists, so require every safety body
 // to hold and every goal to be false there, independently of the reads.
 template <NodeType node>
-static bool guarded_bit_game(tref fm) {
+bool guarded_bit_game(tref fm) {
 	using tau = tree<node>;
 	const auto& t = tau::get(fm);
 	if (!t.child_is(tau::wff_and)) return false;
