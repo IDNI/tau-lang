@@ -306,6 +306,46 @@ add_repl_test(ltl_temporal-past_only_ahead_under_or
 add_repl_test(ltl_temporal-past_only_ahead_run
 	"run 3 steps (O (o1[t+1]:bv[1] = 1)) && o1[0]:bv[1] = 0" "o1\\[0\\] := 0.*o1\\[1\\] := 1"
 	REQUIRES ltlsynt bv)
+# The same with a statement in its operand, or beside it under a connective.
+# `H (G (o1[t+1] = 1))` says that o1 is 1 from step 1 on.
+add_repl_test(ltl_temporal-past_only_ahead_historically_always
+	"sat (H (G (o1[t+1]:bv[1] = 1))) && o1[1]:bv[1] = 0" "%1: F[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_only_ahead_historically_always_later
+	"sat (H (G (o1[t+1]:bv[1] = 1))) && o1[2]:bv[1] = 0" "%1: F[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_only_ahead_historically_always_step_0
+	"sat (H (G (o1[t+1]:bv[1] = 1))) && o1[0]:bv[1] = 0" "%1: T[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_only_ahead_historically_always_valid
+	"valid (H (G (o1[t+1]:bv[1] = 1))) -> !(o1[1]:bv[1] = 0)" "%1: T[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_only_ahead_implied
+	"sat ((i1[1]:bv[1] = 1) || (G (o1[t]:bv[1] = 1))) -> (O (o1[t+1]:bv[1] = 1))" "%1: T[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_only_ahead_implied_by_always
+	"sat ((G (o2[t]:bv[1] = 1)) -> (O (o1[t+1]:bv[1] = 1))) && (G (o2[t]:bv[1] = 1)) && o1[1]:bv[1] = 0" "%1: F[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_only_ahead_historically_always_run
+	"run 3 steps H (G (o1[t+1]:bv[1] = 1))" "o1\\[1\\] := 1.*o1\\[2\\] := 1"
+	REQUIRES ltlsynt bv)
+# One that reads fixed steps or the clock only, beside a read ahead.
+add_repl_test(ltl_temporal-past_fixed_step_beside_read_ahead
+	"sat ((O (o1[0]:bv[1] = 1)) -> (G (o2[t+1]:bv[1] = 1))) && o1[0]:bv[1] = 1 && o2[1]:bv[1] = 0" "%1: F[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_fixed_step_negated_beside_read_ahead
+	"sat (!(O (o1[0]:bv[1] = 1)) -> (G (o2[t+1]:bv[1] = 1))) && o1[0]:bv[1] = 1 && o2[1]:bv[1] = 0" "%1: T[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_fixed_step_historically_beside_read_ahead
+	"sat ((H (o1[0]:bv[1] = 1)) || (G (o2[t+1]:bv[1] = 1))) && o1[0]:bv[1] = 0 && o2[1]:bv[1] = 0" "%1: F[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_clock_beside_read_ahead
+	"sat ((O [t = 0]) -> (G (o2[t+1]:bv[1] = 1))) && o2[1]:bv[1] = 0" "%1: F[\r\n]"
+	REQUIRES ltlsynt bv)
+# A read at t that simplifies away does not take the start with it.
+add_repl_test(ltl_temporal-past_read_now_simplifies_away
+	"sat (H ((o2[t]:bv[1] = 1 && !(o2[t]:bv[1] = 1)) || o1[t+1]:bv[1] = 1)) && o1[1]:bv[1] = 0" "%1: F[\r\n]"
+	REQUIRES ltlsynt bv)
 # A time beside it, under no temporal operator, is still refused.
 add_repl_test(ltl_temporal-past_only_ahead_beside_open_time
 	"sat (O (o1[t+1]:bv[1] = 1)) || o2[t+1]:bv[1] = 1" "Specification is too open"
