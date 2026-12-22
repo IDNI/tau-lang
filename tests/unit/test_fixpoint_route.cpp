@@ -250,6 +250,19 @@ TEST_SUITE("fixpoint route: verdicts") {
 // fixed positions count from step 0.
 TEST_SUITE("fixpoint route: a later start") {
 
+	TEST_CASE("steps far away") {
+		CHECK(wins("(always sometimes o1[t]:sbf = 1)"
+			" && o1[1073741823]:sbf = 0."));
+		CHECK(!wins("(always sometimes o1[t]:sbf = 1)"
+			" && i1[1073741823]:sbf = 0."));
+		CHECK(wins("(sometimes [t > 1000000])"
+			" && (always sometimes o1[t]:sbf = 1)."));
+		// o1 is 1 at the odd steps
+		const std::string turns = "o1[0]:bv[1] = 0 && (always ([t > 0]"
+			" -> o1[t]:bv[1] = o1[t-1]')) && (always sometimes o1[t] = 1)";
+		CHECK(wins((turns + " && o1[100001] = 1.").c_str()));
+		CHECK(!wins((turns + " && o1[100000] = 1.").c_str()));
+	}
 	TEST_CASE("time constraints") {
 		const char* freed_until_4 = "(always ([t >= 4] -> o1[t]:sbf = 0))"
 			" && (sometimes o1[t] = 1).";
@@ -387,6 +400,16 @@ TEST_SUITE("fixpoint route: strategies") {
 		CHECK(strategy == nullptr);
 	}
 
+	TEST_CASE("no machine over steps that repeat") {
+		std::shared_ptr<data_game_strategy<node_t>> strategy;
+		const char* spec = "(always sometimes o1[t]:sbf = 1)"
+			" && o1[100000]:sbf = 0.";
+		CHECK(strategy_of(spec, strategy) == fixpoint_verdict::realizable);
+		REQUIRE(strategy);
+		CHECK(!strategy->view);
+		CHECK(strategy_of(spec, strategy, true)
+			== fixpoint_verdict::not_taken);
+	}
 	TEST_CASE("a machine when one is needed") {
 		std::shared_ptr<data_game_strategy<node_t>> strategy;
 		CHECK(strategy_of("(always sometimes o1[t]:sbf = 0)"
@@ -509,6 +532,13 @@ TEST_SUITE("fixpoint route: runs") {
 		CHECK(o1[1] == "T");
 	}
 
+	TEST_CASE("a step past many that read alike") {
+		auto o1 = run_o1("o1[0]:bv[1] = 0 && (always ([t > 0]"
+			" -> o1[t]:bv[1] = o1[t-1]')) && (always sometimes"
+			" o1[t] = 1) && o1[91] = 1.", {}, 100);
+		for (size_t t = 0; t < 100; ++t)
+			CHECK(o1[t] == (t % 2 ? "1" : "0"));
+	}
 	TEST_CASE("sometimes always settles") {
 		auto o1 = run_o1("(sometimes always o1[t]:tau = 1)"
 			" && (sometimes o1[t] = 0).", {}, 8);

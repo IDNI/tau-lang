@@ -117,7 +117,7 @@ int lookback(const fm& f) {
 // The letters: Boolean functions of reads, fixed steps and time constraints.
 class letters {
 public:
-	static constexpr int back = 3;
+	static constexpr int back = 3; // the deepest lookback the solver plays
 	bool before_start = false;
 
 	int read(int name, int k) { return atom({ kind::read, name, k }); }
@@ -132,6 +132,15 @@ public:
 		for (const atom_t& a : atoms_in(x))
 			n = std::max(n, a.k == kind::read ? a.b : a.b + 1);
 		return n;
+	}
+	void changes(int x, std::set<int>& at) const {
+		for (const atom_t& a : atoms_in(x))
+			if (a.k != kind::read) at.insert({ a.b, a.b + 1 });
+	}
+	int clock() { return atom({ kind::clock, 0, 0 }); }
+	int clocked(int x, bool last) {
+		return replaced(x, [&](const atom_t& a) {
+			return a.k == kind::clock ? int{ last } : atom(a); });
 	}
 	int last_fixed(int x, int t) { return last(at_time(x, t)); }
 	int fixed_step(int x) const { return last(x); }
@@ -155,7 +164,7 @@ public:
 		while (n > data_bdd::T) {
 			const auto& d = f_.nodes[n];
 			const atom_t& a = atoms_[d.var];
-			REQUIRE_MESSAGE(a.k == kind::read, "a label reads no fixed step");
+			REQUIRE_MESSAGE(a.k == kind::read, "a label reads the step alone");
 			n = word(a.a, t - a.b) ? d.hi : d.lo;
 		}
 		return n == data_bdd::T;
@@ -163,7 +172,7 @@ public:
 
 private:
 	// `early` is a read of a step before the first
-	enum class kind { read, fixed, time, early };
+	enum class kind { read, fixed, time, early, clock };
 	struct atom_t {
 		kind k;
 		int a, b;
@@ -175,7 +184,6 @@ private:
 	static data_bdd::id id(int x) { return static_cast<data_bdd::id>(x); }
 	static int number(data_bdd::id n) { return static_cast<int>(n); }
 	int atom(const atom_t& a) {
-		REQUIRE((a.k != kind::read || a.b <= back));
 		const auto at = std::find(atoms_.begin(), atoms_.end(), a);
 		const auto v = static_cast<uint32_t>(at - atoms_.begin());
 		if (at == atoms_.end()) atoms_.push_back(a);
@@ -274,10 +282,10 @@ std::string text(const spec& s) {
 }
 struct game {
 	letters l;
-	reduction r{ l };
+	reduction r;
 	std::optional<reduced_arena> arena;
 	using clause = reduction::clause_expr;
-	explicit game(const spec& s) {
+	explicit game(const spec& s, int longest = 64) : r(l, longest) {
 		clause c{ s.all ? clause::kind::all : clause::kind::any, -1, {} };
 		for (const auto& [f, start] : s.clauses) c.of.push_back(
 			{ clause::kind::clause, r.clause(lowered(r, l, f), start), {} });
@@ -285,7 +293,20 @@ struct game {
 	}
 	// the operands of the conjunctions and disjunctions on top, each asked at
 	// its deepest lookback
-	explicit game(const std::string& f) { solve(clauses(parse(f))); }
+	explicit game(const std::string& f, int longest = 64) : r(l, longest) {
+		solve(clauses(parse(f)));
+	}
+	// the vertex an environment vertex plays as at a step
+	size_t played(size_t at, int step) const {
+		for (const auto& layer : arena->layers) {
+			if (step >= layer.steps) { step -= layer.steps; continue; }
+			const auto it = layer.plays.find(at);
+			REQUIRE((it != layer.plays.end() || arena->steady[at]));
+			return it == layer.plays.end() ? at : it->second;
+		}
+		REQUIRE((arena->layers.empty() || arena->steady[at]));
+		return at;
+	}
 
 private:
 	clause clauses(const fm& f) {
@@ -389,12 +410,16 @@ bool accepts(const game& g, const word& w) {
 	std::map<std::pair<size_t, size_t>, size_t> met;
 	std::vector<int> priorities;
 	size_t at = g.arena->init, t = 0;
-	while (true) {
+	int first = 0; // the steps in layers
+	for (const auto& layer : g.arena->layers) first += layer.steps;
+	for (int step = 0;; ++step) {
 		if (at <= reduced_arena::environment_wins)
 			return at == reduced_arena::system_wins;
 		if (auto [it, fresh] = met.try_emplace({ at, t }, priorities.size());
-			!fresh) return *std::max_element(priorities.begin()
+			!fresh && step < first) it->second = priorities.size();
+		else if (!fresh) return *std::max_element(priorities.begin()
 				+ (std::ptrdiff_t) it->second, priorities.end()) % 2;
+		at = g.played(at, step);
 		priorities.push_back(v[at].priority);
 		REQUIRE(!v[at].system);
 		REQUIRE(v[at].edges.size() == 1);
@@ -479,7 +504,21 @@ bool realizable(const game& g) {
 		}
 		return it->second;
 	};
-	id({ a.init, {}, -1 });
+	auto window_of = [](unsigned n) {
+		window w;
+		for (auto& l : w) for (bool& b : l) b = n & 1, n >>= 1;
+		return w;
+	};
+	auto number = [](const window& w) {
+		unsigned n = 0, bit = 1;
+		for (const auto& l : w) for (bool b : l) n |= b ? bit : 0, bit <<= 1;
+		return n;
+	};
+	constexpr unsigned windows = 1u << (3 * letters::back);
+	if (a.layers.empty()) id({ a.init, {}, -1 });
+	else for (size_t x = 2; x < a.v.size(); ++x)
+		if (a.steady[x] && !a.v[x].system)
+			for (unsigned n = 0; n < windows; ++n) id({ x, window_of(n), -1 });
 	while (!todo.empty()) {
 		const auto [at, w, input] = todo.back();
 		const size_t me = ids.at(todo.back());
@@ -491,6 +530,7 @@ bool realizable(const game& g) {
 		else for (int o = 0; o < 4; ++o) {
 			const letter now{ input == 1, (o & 1) != 0, (o & 2) != 0 };
 			auto read = [&](int name, int t) {
+				REQUIRE(-t <= letters::back);
 				return nth(t == 0 ? now : nth(w, -t - 1), name); };
 			for (const auto& e : a.v[at].edges)
 				if (g.l.holds(e.label, 0, read)) {
@@ -504,7 +544,47 @@ bool realizable(const game& g) {
 	s.from.resize(s.v.size());
 	for (size_t x = 0; x < s.v.size(); ++x)
 		for (size_t y : s.v[x].to) s.from[y].push_back(x);
-	return s.won(solver::region(s.v.size(), 1))[0];
+	const auto won = s.won(solver::region(s.v.size(), 1));
+	if (a.layers.empty()) return won[0];
+	// back over the layers, where equal regions come again from step to step
+	using regions = std::vector<std::vector<bool>>;
+	regions at_step(a.v.size(), std::vector<bool>(windows));
+	at_step[reduced_arena::system_wins].assign(windows, true);
+	for (const auto& [k, n] : ids) if (std::get<2>(k) < 0)
+		at_step[std::get<0>(k)][number(std::get<1>(k))] = won[n];
+	auto before = [&](const reduced_arena::layer& layer, const regions& x) {
+		regions out = x;
+		for (const auto& [v, plays] : layer.plays)
+			for (unsigned n = 0; n < windows; ++n) {
+				const window w = window_of(n);
+				bool all = true;
+				for (int i : { 0, 1 }) {
+					bool some = false;
+					for (int o = 0; o < 4; ++o) {
+						const letter now{ i == 1, (o & 1) != 0, (o & 2) != 0 };
+						auto read = [&](int name, int t) {
+							REQUIRE(-t <= letters::back);
+							return nth(t == 0 ? now : nth(w, -t - 1), name); };
+						const unsigned to = number({ now, w[0], w[1] });
+						for (const auto& e : a.v[a.v[plays].edges[0].dst].edges)
+							some = some || (g.l.holds(e.label, 0, read)
+								&& x[e.dst][to]);
+					}
+					all = all && some;
+				}
+				out[v][n] = all;
+			}
+		return out;
+	};
+	for (size_t i = a.layers.size(); i-- > 0;) {
+		std::map<regions, int> met;
+		for (int left = a.layers[i].steps; left > 0; --left) {
+			if (auto [it, fresh] = met.try_emplace(at_step, left); !fresh)
+				left = (left - 1) % (it->second - left) + 1, met.clear();
+			at_step = before(a.layers[i], at_step);
+		}
+	}
+	return at_step[a.init][0];
 }
 
 // ── random formulas ──────────────────────────────────────────────────────
@@ -515,14 +595,18 @@ struct generator {
 	int fixed = 0, times = 0; // per cent of the atoms
 	int past_depth = 0;
 	int past_over = 0;        // per cent of the operators: past over any other
+	size_t far = 0;           // half of the steps named are up to this later
 
 	size_t to(size_t n) { return rng() % n; }
 	template <size_t N>
 	std::string pick(const std::array<const char*, N>& xs) { return xs[to(N)]; }
+	int step() {
+		return static_cast<int>(far && to(2) ? 3 + to(far) : to(3));
+	}
 	fm atom() {
 		const int r = static_cast<int>(to(100)), name = static_cast<int>(to(3));
-		if (r < fixed) return { "fixed", name, (int) to(3), {} };
-		if (r < fixed + times) return { "time", (int) to(6), (int) to(3), {} };
+		if (r < fixed) return { "fixed", name, step(), {} };
+		if (r < fixed + times) return { "time", (int) to(6), step(), {} };
 		fm x{ "read", name, (int) to((size_t) back + 1), {} };
 		return to(5) < 2 ? fm{ "!", 0, 0, { x } } : x;
 	}
@@ -568,25 +652,27 @@ struct generator {
 };
 
 // whether the game accepts the random words that the formula holds on
-bool agrees(const game& g, const spec& s, std::mt19937& rng, size_t words) {
+bool agrees(const game& g, const spec& s, std::mt19937& rng, size_t words,
+	size_t far = 0)
+{
 	while (words--) {
-		const word w = random_word(rng, 8);
+		const word w = random_word(rng, 8 + far);
 		if (accepts(g, w) != meaning(s, w)) return false;
 	}
 	return true;
 }
 
 // every game on `words` random words; the specifications that were reduced
-size_t check_words(generator g, size_t specs, size_t words) {
+size_t check_words(generator g, size_t specs, size_t words, int longest = 64) {
 	size_t reduced = 0;
 	while (specs--) {
 		const spec s = g.specification();
 		const std::string shown = text(s);
 		CAPTURE(shown);
-		const game built(s);
+		const game built(s, longest);
 		if (!built.arena) continue;
 		++reduced;
-		if (!agrees(built, s, g.rng, words)) {
+		if (!agrees(built, s, g.rng, words, g.far)) {
 			CHECK_MESSAGE(false, "the game and the meaning differ");
 			return reduced;
 		}
@@ -687,6 +773,61 @@ TEST_SUITE("the winner of the game") {
 		CHECK(wins("(G (| (& p i[0]) (& (! p) (! i[0]))))"));
 		CHECK(!wins("(G (| (& p@1 i) (& (! p@1) (! i))))"));
 		CHECK(!wins("(& (G (| t>0 (! p))) (G p))"));
+	}
+}
+
+TEST_SUITE("steps far away") {
+	TEST_CASE("a stretch of steps that read alike is one that repeats") {
+		generator g{ std::mt19937(31), 1, 20, 20 };
+		g.far = 12;
+		CHECK(check_words(g, 400, 40, 1) == 400);
+		g.past_over = 25;
+		CHECK(check_words(g, 300, 40, 1) == 300);
+	}
+	TEST_CASE("the winner is that of the game step by step") {
+		// p goes round every step, every second one, or as the input does
+		size_t won = 0, lost = 0, repeats = 0;
+		for (const char* turn : { "(| (& p (! p@1)) (& (! p) p@1))",
+			"(| (& p (! p@2)) (& (! p) p@2))", "(-> p@1 p)",
+			"(| (& p i@1) (& (! p) (! i@1)))" })
+		for (int at = 3; at < 12; ++at)
+		for (const char* asked : { "p", "(! p)", "(& p q)" })
+		for (const char* start : { "p[2]", "(! p[2])", "(& p[2] (! p[1]))" }) {
+			const std::string n = std::to_string(at);
+			const std::string f = std::string("(& ") + start + " (& (G (-> t>2 "
+				+ turn + ")) (G (-> (& t>=" + n + " (! t>" + n + ")) "
+				+ asked + "))))";
+			const game jumps(f, 1), walks(f, 1000);
+			REQUIRE_MESSAGE((jumps.arena && walks.arena), f);
+			CHECK(walks.arena->layers.empty());
+			repeats += !jumps.arena->layers.empty();
+			const bool is = realizable(walks);
+			CHECK_MESSAGE(realizable(jumps) == is, f);
+			++(is ? won : lost);
+		}
+		CHECK(won > 50);
+		CHECK(lost > 50);
+		CHECK(repeats > 200);
+	}
+	TEST_CASE("the last step there is") {
+		auto wins = [](const std::string& f) {
+			const game g(f);
+			REQUIRE_MESSAGE(g.arena, f);
+			CHECK(g.arena->v.size() < 100);
+			return realizable(g);
+		};
+		const std::string turns = "(& (! p[0]) (G (-> t>0 "
+			"(| (& p (! p@1)) (& (! p) p@1)))))";
+		CHECK(wins("(& " + turns + " p[1073741823])"));
+		CHECK(!wins("(& " + turns + " p[1073741822])"));
+		CHECK(wins("(F t>1000000)"));
+		CHECK(!wins("(G t<1000000)"));
+		CHECK(wins("(& (G (F p)) p[1073741823])"));
+		CHECK(!wins("(& (G (F p)) i[1073741823])"));
+		CHECK(wins("(G (-> t>=1000000 (& p (! q))))"));
+	}
+	TEST_CASE("a deep lookback") {
+		CHECK(game("(G (| p@5000 q))").arena->v.size() < 20);
 	}
 }
 

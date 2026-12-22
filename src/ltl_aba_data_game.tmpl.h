@@ -77,6 +77,17 @@ struct data_arena {
 	};
 	std::vector<vertex> v;
 	size_t init = 0;
+	// Steps played in a row from the first one: a play that stands at an
+	// environment vertex of `plays` moves at each of them as the vertex it
+	// names, whose one edge leads to the system vertex after it. After the
+	// last layer, and elsewhere, a vertex plays itself.
+	struct layer {
+		int steps = 0;
+		std::map<size_t, size_t> plays;
+	};
+	std::vector<layer> layers;
+	// with layers: the vertices no layer matters to any more
+	std::vector<bool> steady;
 };
 
 // The start of the message of the internal error build_data_arena gives.
@@ -2573,6 +2584,8 @@ struct data_game_solver {
 	std::vector<std::vector<size_t>> preds;
 	std::vector<int> priority, owner;
 	std::vector<size_t> edges;
+	std::vector<typename R::arena::layer> layers;
+	std::vector<bool> steady;
 	// the deadline of the command: past it the command reaches its time
 	// limit
 	std::optional<std::chrono::steady_clock::time_point> deadline;
@@ -2582,7 +2595,7 @@ struct data_game_solver {
 		bool keep_strategy = false,
 		std::optional<std::chrono::steady_clock::time_point> until = {})
 		: r(regions), n(arena.v.size()), record(keep_strategy), preds(n),
-		deadline(until)
+		layers(arena.layers), steady(arena.steady), deadline(until)
 	{
 		for (size_t i = 0; i < n; ++i) {
 			priority.push_back(arena.v[i].priority);
@@ -2597,9 +2610,26 @@ struct data_game_solver {
 		}
 	}
 
+	// The moves of the steps of a layer: with `left` steps of it to come
+	// after a step, moves[at(left)] holds, for each vertex the layer plays
+	// and each edge of its system vertex, in this order, the positions that
+	// take the edge. From `from` on they come again every `period` steps,
+	// when it is not 0.
+	struct layer_moves {
+		std::vector<std::vector<region>> moves;
+		size_t from = 0, period = 0;
+		size_t at(size_t left) const {
+			return left < moves.size() ? left
+				: from + (left - from) % period;
+		}
+	};
+	// Without layers, `env` and `sys` are the regions of the vertices. With
+	// layers, `sys` holds those of the system at the first step, and `env`
+	// says nothing about a vertex that is not steady.
 	struct won {
 		std::vector<region> env, sys;
 		moves_t moves;   // of the system, over its region
+		std::vector<layer_moves> layers = {};
 	};
 
 	// Regions whose nodes can be freed: code_regions.
@@ -2785,10 +2815,95 @@ struct data_game_solver {
 
 	// The solution of the whole game; nullopt when undecided.
 	std::optional<won> solve_all() {
-		const std::vector<region> all(n, r.top());
+		std::vector<region> all(n, r.top());
+		for (size_t i = 0; i < steady.size(); ++i)
+			if (!steady[i]) all[i] = r.bottom();
 		auto w = solve(all);
+		if (!layers.empty() && !r.failed) play_layers(w);
 		if (r.failed) return std::nullopt;
 		return w;
+	}
+
+	// What `f` gives, asked again after the nodes nothing holds are freed
+	// when it ran out of them.
+	region roomy(auto&& f) {
+		if constexpr (!collects) return f();
+		else for (;;) {
+			if (r.wants_collect()) collect({}, {}, nullptr);
+			const size_t room = r.bdd.room();
+			const region x = f();
+			if (!r.out_of_nodes()) return x;
+			collect({}, {}, nullptr);
+			if (r.bdd.worth_redoing(room)) continue;
+			r.failed = true;
+			return r.bottom();
+		}
+	}
+	// Whether two lists of regions hold the same positions.
+	bool same(const std::vector<region>& X, const std::vector<region>& Y) {
+		for (size_t i = 0; i < X.size(); ++i) {
+			if (X[i] == Y[i]) continue;
+			// a region over codes has one name
+			if constexpr (collects) return false;
+			else if (!r.empty(r.minus(X[i], Y[i]))
+				|| !r.empty(r.minus(Y[i], X[i]))) return false;
+		}
+		return !r.failed;
+	}
+
+	// Takes `w` from the regions after the layers back to those of the first
+	// step. A step takes the regions after it to those before it, the same
+	// way at each step of a layer, so once the regions of a layer are those
+	// of an earlier step of it again, they go round, and the steps left are
+	// those past the last whole round. There are finitely many regions (see
+	// the top of this file), so that happens in a layer long enough.
+	void play_layers(won& w) {
+		auto held_here = enter();
+		const std::vector<region> all(n, r.top());
+		// the regions of the system before the step met last, of its system
+		// vertices, and before the step the later ones are compared with
+		std::vector<region> before = std::move(w.sys);
+		std::vector<region> chosen(n, r.bottom()), marked;
+		held.push_back(&before);
+		held.push_back(&chosen);
+		held.push_back(&marked);
+		held_moves.push_back(&w.moves);
+		w.layers.resize(layers.size());
+		for (auto& layer : w.layers) held_moves.push_back(&layer.moves);
+		for (size_t l = layers.size(); l-- > 0 && !r.failed; ) {
+			const auto& plays = layers[l].plays;
+			auto& kept = w.layers[l];
+			// `marked` is the list after `mark` steps, taken anew after
+			// 1, 3, 7, ... of them
+			size_t mark = 0, ahead = 1;
+			marked = before;
+			size_t left = static_cast<size_t>(layers[l].steps);
+			for (size_t done = 0; left > 0 && !r.failed; --left) {
+				if (deadline && std::chrono::steady_clock::now() >= *deadline)
+					reach_limit(limit_kind::time);
+				const bool recorded = record && !kept.period;
+				if (recorded) kept.moves.emplace_back();
+				for (const auto& [_, y] : plays) {
+					const size_t s = y + 1;
+					chosen[s] = roomy([&] {
+						return r.pre(1, s, before, all); });
+					if (recorded) for (size_t j = 0; j < edges[s]; ++j)
+						kept.moves.back().push_back(roomy([&] {
+							return r.move(s, j, before); }));
+				}
+				for (const auto& [_, y] : plays) chosen[y] = roomy([&] {
+					return r.pre(1, y, chosen, all); });
+				for (const auto& [x, y] : plays) before[x] = chosen[y];
+				if (kept.period || r.failed || left == 1) continue;
+				++done;
+				if (same(before, marked)) {
+					kept.from = mark, kept.period = done - mark;
+					left = (left - 1) % kept.period + 1;
+				} else if (done - mark == ahead)
+					marked = before, mark = done, ahead *= 2;
+			}
+		}
+		w.sys = std::move(before);
 	}
 };
 
@@ -2866,6 +2981,18 @@ struct data_game_strategy {
 	// outputs, -1: nobody (a coloured vertex or a sink)
 	std::vector<vertex> v;
 	size_t init = 0;
+	// The steps in layers from the first one played on (data_arena): with
+	// `left` steps of the layer to come after it, a step that starts at x
+	// is played from plays[at(left)] of x, a vertex of `v` of its own.
+	struct layer {
+		size_t steps = 0, from = 0, period = 0;
+		std::vector<std::map<size_t, size_t>> plays;
+		size_t at(size_t left) const {
+			return left < plays.size() ? left
+				: from + (left - from) % period;
+		}
+	};
+	std::vector<layer> layers;
 	// Reports of the checks that answer through a value; merged by the caller.
 	report rep;
 
@@ -2887,6 +3014,7 @@ struct data_game_strategy {
 	// are chosen again at the next step.
 	void reset() {
 		at = init;
+		played = 0;
 		ready = false;
 		state_ = view ? view->aut.initial_state : 0;
 	}
@@ -2919,6 +3047,7 @@ struct data_game_strategy {
 			for (size_t k = 1; k <= depth; ++k)
 				before[s].push_back(tau::geth(win[s][k]));
 		at = init;
+		played = 0;
 		ready = true;
 		state_ = view ? view->aut.initial_state : 0;
 		return r.with_value(true);
@@ -2979,6 +3108,7 @@ struct data_game_strategy {
 				"the data game strategy found no values before step 0");
 			ready = true;
 		}
+		at = now_at();
 		window w(streams.size(), std::vector<tref>(depth + 1, nullptr));
 		const auto d = direct_reads();
 		for (size_t s = 0; s < streams.size(); ++s)
@@ -3039,6 +3169,7 @@ struct data_game_strategy {
 				"the data game strategy cannot read a move");
 			if (*holds) {
 				at = follow(v[at].dst[j]);
+				++played;
 				return r.with_value(std::move(out));
 			}
 		}
@@ -3051,8 +3182,22 @@ protected:
 	// step t before it is chosen
 	using window = std::vector<std::vector<tref>>;
 	size_t at = 0;
+	size_t played = 0; // the steps played
 	bool ready = false;
 	size_t state_ = 0;
+
+	// The vertex the next step is played from: `at`, or the one its layer
+	// plays in its place.
+	size_t now_at() const {
+		size_t step = played;
+		for (const auto& l : layers) {
+			if (step >= l.steps) { step -= l.steps; continue; }
+			const auto& plays = l.plays[l.at(l.steps - 1 - step)];
+			const auto it = plays.find(at);
+			return it == plays.end() ? at : it->second;
+		}
+		return at;
+	}
 
 	// One step of the Mealy view: the values before step 0 solve the
 	// view's history, the first edge whose guard the inputs meet gives
@@ -4807,7 +4952,7 @@ protected:
 		};
 		for (const auto& fs : labels) for (const auto& f : fs) scan(f, false);
 		for (const auto& fs : moves) for (const auto& f : fs) scan(f, false);
-		const size_t at = this->at;
+		const size_t at = this->now_at();
 		if (this->v[at].picks == 0) {
 			for (const auto& f : labels[at]) scan(f, true);
 			for (size_t x : this->v[at].dst)
@@ -5139,6 +5284,7 @@ static void describe_strategy(data_game_strategy<node>& st,
 			add(ia->second, ib->second, kb - ka);
 			add(ib->second, ia->second, ka - kb);
 		}
+	st.layers.clear();
 	for (const auto& x : arena.v) {
 		typename data_game_strategy<node>::vertex y;
 		y.picks = x.picks == chooser::inputs ? 0
@@ -5148,6 +5294,37 @@ static void describe_strategy(data_game_strategy<node>& st,
 	}
 	st.init = arena.init;
 	st.reset();
+}
+
+// Gives the strategy `st` of `arena`, whose vertices, labels and moves are
+// those of the arena, the vertices of the steps in layers, with their moves
+// in `won` as `kept` keeps them.
+template <typename Strategy, typename Arena, typename Won, typename Keep>
+static void describe_layers(Strategy& st, const Arena& arena, const Won& won,
+	const Keep& kept)
+{
+	for (size_t l = 0; l < arena.layers.size(); ++l) {
+		const auto& played = won.layers[l];
+		auto& layer = st.layers.emplace_back();
+		layer.steps = static_cast<size_t>(arena.layers[l].steps);
+		layer.from = played.from, layer.period = played.period;
+		for (const auto& moves : played.moves) {
+			auto& plays = layer.plays.emplace_back();
+			size_t next = 0;
+			for (const auto& [x, y] : arena.layers[l].plays) {
+				const size_t id = st.v.size();
+				plays.emplace(x, id);
+				for (size_t of : { y, y + 1 }) {
+					st.v.push_back(st.v[of]);
+					st.labels.push_back(st.labels[of]);
+					st.moves.emplace_back();
+				}
+				st.v[id].dst = { id + 1 };
+				for (size_t j = 0; j < st.v[id + 1].dst.size(); ++j)
+					st.moves.back().push_back(kept(moves[next++]));
+			}
+		}
+	}
 }
 
 // The streams and uninterpreted constants `atoms` read.
@@ -5500,12 +5677,16 @@ static result<data_game_verdict> solve_data_game_once(
 								+ arena.v[i].edges.size()));
 					st->moves.push_back(b->moves[i]);
 				}
+				describe_layers(*st, arena, *b,
+					[](data_bdd::id m) { return m; });
 				st->won_init = b->sys[arena.init];
 				// without a Mealy view the moves are played directly; a
 				// program has no moves to play, so its view is not bounded
 				// but by the room of the table and the limits
 				st->unbounded_view = codes_only;
-				st->build_mealy(st->view_max_states(), st->view_max_edges());
+				// the view would hold every step of the layers
+				if (arena.layers.empty()) st->build_mealy(
+					st->view_max_states(), st->view_max_edges());
 				*strategy = st;
 				have_strategy = true;
 			}
@@ -5632,6 +5813,8 @@ static result<data_game_verdict> solve_data_game_once(
 				for (tref m : b->moves[i])
 					st->moves.back().push_back(tau::geth(m));
 			}
+			describe_layers(*st, arena, *b,
+				[](tref m) { return tau::geth(m); });
 			st->won_init = tau::geth(b->sys[arena.init]);
 			*strategy = st;
 			have_strategy = true;
@@ -5719,7 +5902,12 @@ template <NodeType node>
 static bool same_data_arena(const data_arena<node>& a,
 	const data_arena<node>& b)
 {
-	if (a.init != b.init || a.v.size() != b.v.size()) return false;
+	if (a.init != b.init || a.v.size() != b.v.size()
+		|| a.steady != b.steady
+		|| !std::ranges::equal(a.layers, b.layers,
+			[](const auto& x, const auto& y) {
+				return x.steps == y.steps && x.plays == y.plays; }))
+		return false;
 	for (size_t i = 0; i < a.v.size(); ++i) {
 		const auto& [xp, xprio, xpicks, xedges] = a.v[i];
 		const auto& [yp, yprio, ypicks, yedges] = b.v[i];

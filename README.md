@@ -1377,7 +1377,8 @@ combination of `always`, `sometimes`, `always sometimes`, `sometimes always`,
 `until`, `release`, `weak_until` and past operators, nested in any way, is a
 fixpoint formula over the current step and a few flags: what a past operator
 remembers, a goal already met, an `until` still open, the recurring goal served
-next.
+next. Steps between two that the formula names, all read alike, are one step that
+repeats, however many there are.
 That gives a parity game, which the data game of step 6 plays on the streams,
 so neither the verdict nor the strategy of `run` needs `ltlsynt`. This covers
 the conjunctions of such statements, the implications between them (GR(1)) and
@@ -1388,7 +1389,9 @@ the route leaves:
 - a formula with a program-set stream or a free variable, one over
   [finite traces](#finite-traces-ltlf), and a command that asks for an output
   of `ltlsynt` (`ltl-export-strategy`, `ltl-export-strategy-file`,
-  `ltl-witness`, `explain`).
+  `ltl-witness`, `explain`);
+- the program that `gen` writes for a formula with more than 64 such steps in a
+  row.
 
 The parts of a formula that share no output are played as games of their own
 when `ltl-compositional` is on, or when the formula reads more than 8 stream

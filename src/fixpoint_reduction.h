@@ -20,6 +20,11 @@
 // The letters are values of the caller, numbers its class L gives a meaning to:
 //   int  neg(int), conj(int, int), disj(int, int)   0 is false, 1 is true
 //   int  first_steps(int l)          the steps before l reads alike at each
+//   void changes(int l, std::set<int>& at)   adds the steps l reads otherwise
+//                                    at than one step before, those it reads
+//                                    a fixed step at, and the steps after
+//   int  clock()                     true at the last step of a stretch
+//   int  clocked(int l, bool last)   l where the clock says that
 //   int  last_fixed(int l, int t)    the last fixed step l reads at step t, -1
 //                                    for none
 //   int  instance(int l, int t, int at)   l of step t as step at >= t reads it
@@ -61,6 +66,16 @@ struct reduced_arena {
 	static constexpr size_t system_wins = 0, environment_wins = 1;
 	std::vector<vertex> v;
 	size_t init = 0;
+	/// Steps played in a row from the first one: a play that stands at an
+	/// environment vertex of `plays` moves at each of them as the vertex it
+	/// names. After the last layer, and elsewhere, a vertex plays itself.
+	struct layer {
+		int steps;
+		std::map<size_t, size_t> plays;
+	};
+	std::vector<layer> layers;
+	/// With layers: the vertices no layer matters to any more.
+	std::vector<bool> steady;
 };
 
 // A vector read by the numbers of the reduction, which are ints.
@@ -79,14 +94,19 @@ struct int_vector : std::vector<T> {
 template <typename L>
 class fixpoint_reduction {
 public:
-	explicit fixpoint_reduction(L& letters) : l_(letters) {
+	/// A stretch of more than @p longest steps that read alike is one step of
+	/// the game that repeats (reduced_arena::layers).
+	explicit fixpoint_reduction(L& letters, int longest = 64)
+		: l_(letters), longest_(longest)
+	{
 		false_ = letter(0), true_ = letter(1);
 		bottom_ = make_expr({ junction::none, false, about::event, 0, {} });
 		top_ = make_expr({ junction::none, true, about::event, 0, {} });
 	}
 
 	/// Why there is no game, nullptr when there is one: a letter that is read
-	/// at every step reads a fixed step beside its own.
+	/// at every step, or at each of a stretch, reads a fixed step beside its
+	/// own.
 	const char* refused() const { return refused_; }
 
 	// ── formulas, by number ──────────────────────────────────────────────
@@ -146,13 +166,17 @@ public:
 		std::vector<size_t> starts{ a.init };
 		a = quotient(std::move(a), starts);
 		a.init = starts[0];
+		a = in_layers(std::move(a));
+		if (refused_) return std::nullopt;
 		return a;
 	}
-	size_t steps() const { return static_cast<size_t>(first_steps_); }
+	/// The steps before every one reads alike.
+	int steps() const { return from_.back(); }
 	size_t flags() const { return flags_.size(); }
 
 private:
 	L& l_;
+	int longest_;
 	const char* refused_ = nullptr;
 
 	int refuse(const char* why, int value) {
@@ -1304,6 +1328,17 @@ private:
 
 	int_vector<std::pair<int, int>> starts_; // expression, first step
 	int first_steps_ = 0; // from this step on every step reads alike
+	// Up to there the steps are counted in stretches, one of a single step or
+	// of more than longest_ that read alike; the last one never ends.
+	int_vector<int> from_; // the first step of each
+	int last_ = 0; // the number of the last one
+	int number_of(int step) const {
+		return static_cast<int>(std::upper_bound(from_.begin(), from_.end(),
+			step) - from_.begin()) - 1;
+	}
+	bool repeats(int i) const {
+		return i < last_ && from_[i + 1] - from_[i] > 1;
+	}
 
 	template <typename F>
 	void each_node(int x, std::set<int>& seen, F f) const {
@@ -1316,27 +1351,38 @@ private:
 		if (n.b >= 0) each_node(n.b, seen, f);
 	}
 	void count_first_steps() {
-		std::set<int> nodes;
+		std::set<int> nodes, at;
 		for (const auto& [e, start] : starts_) {
 			std::vector<int> ls;
 			literals(e, ls);
+			at.insert({ start, start + 1 });
 			for (int l : ls) {
 				if (e_[l].k == about::start)
 					first_steps_ = std::max(first_steps_, start + 1);
 				each_node(e_[l].of, nodes, [&](int x) {
-					if (f_[x].k == op::letter) first_steps_ = std::max(
-						first_steps_, l_.first_steps(f_[x].a));
-					if (f_[x].k == op::fixed) first_steps_ = std::max(
-						first_steps_, l_.fixed_step(f_[x].a) + 1);
+					const formula f = f_[x];
+					if (f.k != op::letter && f.k != op::fixed) return;
+					l_.changes(f.a, at);
+					first_steps_ = std::max(first_steps_, f.k == op::letter
+						? l_.first_steps(f.a) : l_.fixed_step(f.a) + 1);
 				});
 			}
 		}
+		at.insert({ 0, first_steps_ });
+		for (auto it = at.lower_bound(0); *it < first_steps_; ++it) {
+			const int next = *std::next(it);
+			from_.push_back(*it);
+			if (next - *it <= longest_)
+				for (int t = *it + 1; t < next; ++t) from_.push_back(t);
+		}
+		last_ = static_cast<int>(from_.size());
+		from_.push_back(first_steps_);
 	}
 
-	// the instances of a literal at the steps 0 .. first_steps_
+	// the instances of a literal, one for each stretch
 	int_vector<int_vector<int>> rows_;
 	std::map<int_vector<int>, int> row_ids_;
-	// the operands of a since of a clause at those steps
+	// the operands of a since of a clause there
 	struct flag { int_vector<int> a, b; };
 	int_vector<flag> flags_;
 	std::map<std::pair<int, int>, int> flag_ids_; // since, first step
@@ -1403,15 +1449,16 @@ private:
 				[&](int o) { return instance(o, t, at, start); });
 		}
 	}
-	// the instance of x at step t and the step that reads it
-	std::pair<int, int> read_at(int x, int t, int start) {
-		const int last = last_fixed(x, t);
-		if (last >= 0 && (t >= first_steps_ || (last > t && has_flag(x)))) {
+	// the instance of x at the steps of stretch i, and the one that reads it
+	std::pair<int, int> read_at(int x, int i, int start) {
+		const int t = from_[i], last = last_fixed(x, t);
+		if (last >= 0 && (i == last_ || repeats(i)
+			|| (last > t && has_flag(x)))) {
 			return refuse("a statement read at every step compares a fixed "
-				"step with it", 0), std::make_pair(false_, t);
+				"step with it", 0), std::make_pair(false_, i);
 		}
-		const int at = std::max(t, last);
-		return { instance(x, t, at, start), at };
+		const int at = last > t ? number_of(last) : i;
+		return { instance(x, t, from_[at], start), at };
 	}
 	int flag_of(int x, int start) {
 		if (auto it = flag_ids_.find({ x, start }); it != flag_ids_.end())
@@ -1420,11 +1467,11 @@ private:
 		flag_ids_[{ x, start }] = id;
 		flags_.emplace_back();
 		flag s;
-		for (int t = 0; t <= first_steps_; ++t) {
+		for (int i = 0; i <= last_; ++i) {
 			auto operand = [&](int y) {
-				if (t < start) return false_;
-				const auto [v, at] = read_at(y, t, start);
-				if (at != t)
+				if (from_[i] < start) return false_;
+				const auto [v, at] = read_at(y, i, start);
+				if (at != i)
 					refuse("a past operator reads a later fixed step", 0);
 				return v;
 			};
@@ -1439,8 +1486,8 @@ private:
 		if (p == true_) return top_;
 		const formula f = f_[p];
 		if (f.k == op::fixed) {
-			int_vector<int> row(size_t(first_steps_) + 1, false_);
-			row[l_.fixed_step(f.a)] = letter(l_.fixed_instance(f.a));
+			int_vector<int> row(from_.size(), false_);
+			row[number_of(l_.fixed_step(f.a))] = letter(l_.fixed_instance(f.a));
 			return row_literal(about::event, row);
 		}
 		if (const int c = fixed_in(p); c >= 0) {
@@ -1453,12 +1500,13 @@ private:
 				all({ negated(v),
 					placed(k, with_fixed(p, c, false_), start) }) });
 		}
-		int_vector<int> row(size_t(first_steps_) + 1, false_);
-		const int from = k == about::recurrence ? first_steps_ : start;
-		const int to = k == about::start ? start : first_steps_;
-		for (int t = from; t <= to; ++t) {
+		int_vector<int> row(from_.size(), false_);
+		const int first = number_of(start);
+		const int from = k == about::recurrence ? last_ : first;
+		const int to = k == about::start ? first : last_;
+		for (int i = from; i <= to; ++i) {
 			l_.tick();
-			const auto [v, at] = read_at(p, t, start);
+			const auto [v, at] = read_at(p, i, start);
 			row[at] = disj(row[at], v);
 		}
 		return row_literal(k == about::recurrence ? k : about::event, row);
@@ -1514,7 +1562,7 @@ private:
 	// ── the game ─────────────────────────────────────────────────────────
 
 	using flags_t = int_vector<bool>;
-	// the step (first_steps_ for every later one) and the flags before it
+	// the stretch the step is in and the flags before it
 	struct state {
 		int step;
 		flags_t flags;
@@ -1549,7 +1597,7 @@ private:
 		return !s.flags[i] ? b
 			: l_.disj(b, value_at(flags_[i].a[s.step], s));
 	}
-	// the flags that instances read from step t on
+	// the flags that instances read from stretch t on
 	int_vector<int> flags_in(const int_vector<int>& row, int t) const {
 		std::set<int> seen, out;
 		for (size_t u = static_cast<size_t>(t); u < row.size(); ++u)
@@ -1842,45 +1890,122 @@ private:
 				s.step = at.first;
 				for (int i : at.second) s.flags[i] = true;
 				read_next_state();
-				const int next = std::min(s.step + 1, first_steps_);
-				const auto read = flags_read(row, next, no_flag);
 				edges_to edges;
-				// the flags of the next step, one by one
-				flags_t flags = no_flag;
-				auto with_flags = [&](auto&& self, int label, bool met,
-					size_t i) -> void
-				{
-					l_.tick();
-					if (label == 0) return;
-					if (i < read.size()) {
-						const int f = read[i], v = next_flag(f, s);
-						flags[f] = true;
-						self(self, l_.conj(label, v), met, i + 1);
-						flags[f] = false;
-						return self(self, l_.conj(label, l_.neg(v)), met,
-							i + 1);
-					}
-					std::vector<int> holds;
-					for (int f : flags_read(row, next, flags))
-						if (flags[f]) holds.push_back(f);
-					edges.add(l_, label, vertex({ next, holds }, met));
-				};
 				const int v = value_at(rows_[row][s.step], s);
-				if (k == about::recurrence) {
-					with_flags(with_flags, v, true, 0);
-					with_flags(with_flags, l_.neg(v), false, 0);
-				} else {
-					edges.add(l_, v, reduced_arena::system_wins);
+				// the step before one of stretch `next`, where `when` holds
+				auto step = [&](int when, int next) {
+					const auto read = flags_read(row, next, no_flag);
+					// the flags of the next step, one by one
+					flags_t flags = no_flag;
+					auto with_flags = [&](auto&& self, int label, bool met,
+						size_t i) -> void
+					{
+						l_.tick();
+						if (label == 0) return;
+						if (i < read.size()) {
+							const int f = read[i], w = next_flag(f, s);
+							flags[f] = true;
+							self(self, l_.conj(label, w), met, i + 1);
+							flags[f] = false;
+							return self(self, l_.conj(label, l_.neg(w)), met,
+								i + 1);
+						}
+						std::vector<int> holds;
+						for (int f : flags_read(row, next, flags))
+							if (flags[f]) holds.push_back(f);
+						edges.add(l_, label, vertex({ next, holds }, met));
+					};
+					const int yes = l_.conj(when, v);
+					const int no = l_.conj(when, l_.neg(v));
+					if (k == about::recurrence) {
+						with_flags(with_flags, yes, true, 0);
+						return with_flags(with_flags, no, false, 0);
+					}
+					edges.add(l_, yes, reduced_arena::system_wins);
 					if (std::all_of(rows_[row].begin() + next,
 						rows_[row].end(), [&](int x) { return x == false_; }))
-							edges.add(l_, l_.neg(v),
-								reduced_arena::environment_wins);
-					else with_flags(with_flags, l_.neg(v), false, 0);
-				}
+							edges.add(l_, no, reduced_arena::environment_wins);
+					else with_flags(with_flags, no, false, 0);
+				};
+				if (repeats(s.step)) {
+					step(l_.neg(l_.clock()), s.step);
+					step(l_.clock(), s.step + 1);
+				} else step(1, std::min(s.step + 1, last_));
 				for (int i : at.second) s.flags[i] = false;
 				a.v[system_of.at(at)].edges = edges.all();
 			}
 		}
+		return a;
+	}
+
+	// The arena with its clock read off: what a vertex plays while a stretch
+	// lasts and what it plays at the last step are vertices of their own.
+	reduced_arena in_layers(reduced_arena a) {
+		bool clocked = false;
+		for (int i = 0; i < last_; ++i) clocked = clocked || repeats(i);
+		if (!clocked) return a;
+		const size_t n = a.v.size();
+		auto reads_clock = [&](size_t x) {
+			return std::any_of(a.v[x].edges.begin(), a.v[x].edges.end(),
+				[&](const auto& e) { return l_.clocked(e.label, false)
+					!= l_.clocked(e.label, true); });
+		};
+		a.steady.assign(n, true);
+		for (size_t x = 0; x < n; ++x) if (reads_clock(x)) a.steady[x] = false;
+		for (bool changed = true; changed; ) {
+			changed = false;
+			for (size_t x = 0; x < n; ++x) if (a.steady[x]
+				&& std::any_of(a.v[x].edges.begin(), a.v[x].edges.end(),
+					[&](const auto& e) { return !a.steady[e.dst]; }))
+						a.steady[x] = false, changed = true;
+		}
+		// the environment vertex x with the edges after it at such a step
+		std::array<std::map<size_t, size_t>, 2> made;
+		auto played = [&](size_t x, bool last) {
+			auto [it, fresh] = made[last].try_emplace(x, 0);
+			if (!fresh) return it->second;
+			reduced_arena::vertex now = a.v[a.v[x].edges[0].dst];
+			std::erase_if(now.edges, [&](auto& e) {
+				return (e.label = l_.clocked(e.label, last)) == 0; });
+			const size_t id = a.v.size();
+			a.v.push_back({ false, a.v[x].priority, { { 1, id + 1 } } });
+			a.v.push_back(std::move(now));
+			return it->second = id;
+		};
+		std::set<size_t> at{ a.init };
+		// the layer of `steps` steps; `at` gets the vertices after it
+		auto add = [&](int steps, bool last) {
+			reduced_arena::layer now{ steps, {} };
+			std::set<size_t> next;
+			std::vector<size_t> todo(at.begin(), at.end());
+			while (!todo.empty()) {
+				const size_t x = todo.back();
+				todo.pop_back(), l_.tick();
+				if (a.steady[x]) { next.insert(x); continue; }
+				if (now.plays.contains(x)) continue;
+				const size_t y = now.plays[x] = played(x, last);
+				for (const auto& e : a.v[y + 1].edges) {
+					next.insert(e.dst);
+					if (!last) todo.push_back(e.dst);
+				}
+			}
+			if (!last) next.insert(at.begin(), at.end());
+			at = std::move(next), a.layers.push_back(std::move(now));
+		};
+		for (int i = 0; i < last_; ++i) {
+			if (repeats(i)) add(from_[i + 1] - from_[i] - 1, false);
+			add(1, true);
+		}
+		a.steady.resize(a.v.size(), false);
+		// the vertices that wait for the clock are played as others, and the
+		// rest do not read it
+		for (size_t x = 0; x < n; ++x) {
+			if (!a.steady[x]) a.v[x].edges.clear();
+			for (auto& e : a.v[x].edges) e.label = l_.clocked(e.label, true);
+		}
+		if (!std::all_of(at.begin(), at.end(),
+			[&](size_t x) { return a.steady[x]; }))
+				refuse("a stretch goes on after its last step", 0);
 		return a;
 	}
 
