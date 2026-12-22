@@ -1426,9 +1426,12 @@ when `ltl-compositional` is on, or when the formula reads more than 8 stream
 positions (over infinite traces).
 
 The size of the game follows the formula, and deciding a temporal formula is
-hard in the worst case: some formulas with dozens of temporal operators nested in one
-another take minutes, on this route and with `ltlsynt`. No size makes Tau give
-up. Only the `time-limit` and `memory-limit` you set stop a command.
+hard in the worst case. Where the game of a formula nested deep grows large,
+Tau also tries simpler formulas, over infinite traces: a stronger one, such as
+`G q` for `p R q`, that the system can win, or a weaker one, such as `F q` for
+`p U q`, that it cannot. Each settles the answer, and a program for the
+stronger one is a program for the formula. No size makes Tau give up. Only the
+`time-limit` and `memory-limit` you set stop a command.
 
 These go to the LTL pipeline of the next section, which runs `ltlsynt`:
 - a formula with a program-set stream or a free variable;

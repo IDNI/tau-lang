@@ -1,5 +1,6 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#include <functional>
 #include <map>
 #include <set>
 #include <utility>
@@ -685,10 +686,15 @@ tref always_statements_from(tref fm, int_t from) {
 // of ltlsynt asked for beside the verdict needs its call. Over finite traces
 // the game has the hidden stream that says where the trace ends. With
 // @p step_vertices each step of a stretch that reads alike is a vertex of its
-// own, as a machine needs it.
+// own, as a machine needs it. With @p won, which says who wins a game, a game
+// that takes long to make is left for one with the same winner, where every
+// winning strategy wins @p fm too. With @p asks_only the game is empty: there
+// is one.
 template <NodeType node>
 result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
-	int_t warm_up, bool step_vertices = false)
+	int_t warm_up, bool step_vertices = false,
+	const std::function<std::optional<bool>(const game<node>&)>& won = {},
+	bool asks_only = false)
 {
 	using tau = tree<node>;
 	result<std::optional<game<node>>> r;
@@ -770,7 +776,13 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 			}
 		}
 		if (!clauses) return left("a temporal operator under a quantifier");
-		if (auto a = f.game(*clauses)) {
+		if (asks_only && !finite && f.has_game(*clauses))
+			return r.with_value(game<node>{});
+		// the search reads infinite traces; finite ones have small games
+		auto a = !won || finite ? f.game(*clauses) : f.game(*clauses,
+			[&](const reduced_arena& x) {
+				return won(game_on_formulas<node>(x, l)); });
+		if (a) {
 			if (step_vertices)
 				a = step_by_step(*a, [] { check_limits(); });
 			auto g = game_on_formulas<node>(*a, l);
@@ -811,7 +823,31 @@ result<fixpoint_verdict> play(tref fm, int_t start_time, int_t warm_up,
 	std::shared_ptr<data_game_strategy<node>>* strategy, bool needs_machine)
 {
 	result<fixpoint_verdict> r;
-	auto made = game_of<node>(fm, start_time, warm_up, needs_machine);
+	std::optional<report> undecided;
+	// A machine is read off the first codes alone: the formula regions give
+	// none, and codes without bounds can take minutes where the strategy of
+	// the abstraction is a machine already.
+	auto made = game_of<node>(fm, start_time, warm_up, needs_machine,
+		[&](const game<node>& g) -> std::optional<bool> {
+			const infinite_traces_scope infinite;
+			ltl_verdict_scope verdict_scope;
+			ltl_undecided_checks_scope undecided_checks;
+			auto v = solve_data_game_once<node>(std::string{}, g.atoms, {},
+				{}, !needs_machine, nullptr, nullptr, nullptr, false, false,
+				!needs_machine, &g.arena);
+			if (!v.has_value()) {
+				if (!undecided) undecided.emplace();
+				undecided->append(std::move(v).report());
+				return std::nullopt;
+			}
+			return v.value() == data_game_verdict::realizable
+				? std::optional(true)
+				: v.value() == data_game_verdict::unrealizable
+				? std::optional(false) : std::nullopt;
+		});
+	if (undecided)
+		reject_game<node>(r, "a game near that of the direct fixpoint route "
+			"could not be decided", fm, std::move(*undecided));
 	if (!made.has_value()) {
 		reject_game<node>(r, "the game of the direct fixpoint route could "
 			"not be built", fm, std::move(made).report());
@@ -823,9 +859,6 @@ result<fixpoint_verdict> play(tref fm, int_t start_time, int_t warm_up,
 	auto _s = r.open("fixpoint_route");
 	ltl_verdict_scope verdict_scope;
 	ltl_undecided_checks_scope undecided_checks;
-	// A machine is read off the first codes alone: the formula regions give
-	// none, and codes without bounds can take minutes where the strategy of
-	// the abstraction is a machine already.
 	auto game = solve_data_game<node>(std::string{}, g->atoms, {}, {},
 		!needs_machine, strategy, nullptr, false, !needs_machine,
 		&g->arena);
@@ -911,7 +944,8 @@ bool every_game_made(const trefs& games, int_t start_time = 0,
 {
 	return std::ranges::all_of(games, [&](tref part) {
 		// a failure is reported by the decision, which asks again
-		const auto g = game_of<node>(part, start_time, warm_up);
+		const auto g = game_of<node>(part, start_time, warm_up, false, {},
+			true);
 		return g.has_value() && g.value().has_value();
 	});
 }

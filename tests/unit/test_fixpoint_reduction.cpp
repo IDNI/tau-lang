@@ -376,16 +376,23 @@ std::string text(const spec& s) {
 		out += "  " + std::to_string(start) + ": " + text(f);
 	return out;
 }
+struct game;
+bool realizable(const game&);
 struct game {
 	letters l;
 	reduction r;
 	std::optional<reduced_arena> arena;
 	using clause = reduction::clause_expr;
 	explicit game(const spec& s, int longest = 64) : r(l, longest) {
-		clause c{ s.all ? clause::kind::all : clause::kind::any, -1, {} };
-		for (const auto& [f, start] : s.clauses) c.of.push_back(
-			{ clause::kind::clause, r.clause(lowered(r, l, f), start), {} });
-		solve(c);
+		solve(clauses(s));
+	}
+	// where the game takes more than so much work, one with the same winner
+	game(const spec& s, int longest, size_t work) : r(l, longest, work) {
+		arena = r.game(clauses(s), [&](const reduced_arena& a) {
+			arena = a;
+			return std::optional<bool>(realizable(*this));
+		});
+		if (l.before_start) arena.reset();
 	}
 	// the operands of the conjunctions and disjunctions on top, each asked at
 	// its deepest lookback
@@ -427,6 +434,12 @@ struct game {
 	}
 
 private:
+	clause clauses(const spec& s) {
+		clause c{ s.all ? clause::kind::all : clause::kind::any, -1, {} };
+		for (const auto& [f, start] : s.clauses) c.of.push_back(
+			{ clause::kind::clause, r.clause(lowered(r, l, f), start), {} });
+		return c;
+	}
 	clause clauses(const fm& f) {
 		if (f.op != "&" && f.op != "|") return { clause::kind::clause,
 			r.clause(lowered(r, l, f), lookback(f)), {} };
@@ -977,6 +990,39 @@ size_t check_reading(generator g, size_t specs, size_t words, bool finite) {
 	return reduced;
 }
 
+// The game made with little work has the winner of the whole one, and what wins
+// it wins the formula, or what loses it loses the formula. The specifications
+// reduced and those with another game than their own.
+std::pair<size_t, size_t> check_nearby(generator g, size_t specs, size_t words,
+	size_t work)
+{
+	size_t reduced = 0, others = 0;
+	while (specs--) {
+		const spec s = g.specification();
+		const std::string shown = text(s);
+		CAPTURE(shown);
+		const game whole(s), built(s, 64, work);
+		REQUIRE(whole.arena.has_value() == built.arena.has_value());
+		if (!whole.arena) continue;
+		++reduced;
+		const bool won = realizable(whole);
+		CHECK(realizable(built) == won);
+		bool other = false;
+		for (size_t n = 0; n < words; ++n) {
+			const word w = random_word(g.rng, 8 + g.far);
+			const bool in = accepts(built, w), means = meaning(s, w);
+			other = other || in != means;
+			if (won ? in && !means : means && !in) {
+				CHECK_MESSAGE(false, "the other game is not ",
+					won ? "stronger" : "weaker");
+				return { reduced, others };
+			}
+		}
+		others += other;
+	}
+	return { reduced, others };
+}
+
 } // namespace
 
 TEST_SUITE("the game of a reduced formula follows its meaning") {
@@ -996,6 +1042,33 @@ TEST_SUITE("the game of a reduced formula follows its meaning") {
 		generator g{ std::mt19937(6), 1, 10, 10 };
 		g.past_over = 30;
 		CHECK(check_words(g, 400, 60) == 400);
+	}
+	TEST_CASE("a stronger or a weaker formula with the same winner") {
+		for (unsigned work : { 1u, 300u, 3000u }) {
+			CAPTURE(work);
+			generator g{ std::mt19937(16 + work), 1, 5, 10 };
+			g.past_over = 20;
+			const auto [reduced, others] = check_nearby(g, 400, 60, work);
+			CHECK(reduced == 400);
+			CHECK(others > 0);
+		}
+	}
+	TEST_CASE("a formula with a game too large to make") {
+		const char* f =
+			"(R (R (U (R (R (T (O (| q i)) (| i@2 i)) q@2) (| p (H (& p (! "
+			"p))))) (F (! (| i@2 (! p))))) (U (| (R (! p@1) i@2) (-> (| p@2 (| "
+			"i@1 q)) i@2)) (! i))) (R (W (U (F (| (! i@2) i@2)) (G (| (! q) (| "
+			"(& q@1 q@1) q@2)))) (W (T (T (! i) (| (! p@2) (! q@2))) (| i@1 i)) "
+			"(& (S (| p (! i)) (& p@2 (| (! i) (! q)))) (| i@1 (| (! p@1) "
+			"q))))) (W (U (U (T (& (| p (! i@2)) i@2) p@2) (T (T (! q) i) (! "
+			"q))) (& (H (H (| (! q@1) (! p)))) q)) (R (R (& i@1 q@2) (| (& q (! "
+			"p@2)) q@1)) (R (T (O i) (O (& (! p@1) i@1))) (& (! q@1) (! "
+			"p@2)))))))";
+		const spec s{ true, { { parse(f), 2 } } };
+		const game g(s, 64, size_t{1} << 16);
+		REQUIRE(g.arena);
+		CHECK(realizable(g));
+		CHECK(g.arena->v.size() < 1000);
 	}
 	TEST_CASE("a part followed as a whole beside one the rules follow") {
 		const char* f = "(U p (W (| (R p@2 q) (U p i)) (-> (F p) (G i@1))))";
