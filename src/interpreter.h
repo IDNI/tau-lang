@@ -814,22 +814,29 @@ struct run_revision {
 	assignment<node> far_fold_memory_;
 	/// The step the last safety revision took effect at (update), or -1
 	/// when the specification runs from step 0, after a reset, and when a
-	/// data game revised it. In the warm-up of the revision, an alternative
-	/// that reads no step before its own holds from this step on (part_at_,
-	/// README pointwise revision details).
+	/// data game revised it. The parts it built are asked from this step on
+	/// (part_at_, README pointwise revision details).
 	int_t revision_start_ = -1;
-	/// The conjuncts of the always statements of the update the last
-	/// safety revision took (update_plan::update_step_clauses), each reading
-	/// its own step only. In the warm-up of that revision a part it rebuilt
-	/// holds them from revision_start_ on, also in an alternative that reads
-	/// back (part_at_): the update holds from the step it takes effect at.
-	htrefs revision_step_clauses_;
+	/// The oldest step the first steps of the parts revisions built read:
+	/// memory keeps the steps from it on until formula_time_point.
+	int_t revision_reads_from_ = 0;
+	/// How a part is asked at its first steps.
+	struct part_steps {
+		/// the first step its continuations are asked at as they are
+		int_t whole_from = 0;
+		/// whether a safety revision built it: its first steps are asked
+		/// by revised_step_
+		bool revised = false;
+	};
+	/// Per part of ubt_ctn, set by update(); cleared by reset() and by a
+	/// revision the data game plays.
+	std::vector<part_steps> part_steps_;
 	/// The continuations of ubt_ctn that play an alternative the transform
 	/// refuted, one that holds for some inputs only, by its always body
 	/// (compute_part_continuations), each with the disjunction of the
 	/// continuations after it it is conjoined with (nullptr for none). The
-	/// warm-up of a revision asks such a body at the step it plays, not at
-	/// the end of the lookback, where the inputs are not read yet (part_at_).
+	/// first steps after a revision ask such a body at each step
+	/// (revised_step_).
 	/// It describes ubt_ctn and goes with it: update() sets both from the
 	/// plan, reset() keeps both, or builds the parts anew and clears it.
 	std::unordered_map<tref, tref> body_played_;
@@ -1098,7 +1105,9 @@ private:
 	using run_revision<node>::far_timed_out_;
 	using run_revision<node>::far_fold_memory_;
 	using run_revision<node>::revision_start_;
-	using run_revision<node>::revision_step_clauses_;
+	using run_revision<node>::revision_reads_from_;
+	using typename run_revision<node>::part_steps;
+	using run_revision<node>::part_steps_;
 	using run_revision<node>::body_played_;
 	using run_revision<node>::highest_initial_pos;
 	using run_revision<node>::lookback;
@@ -1883,6 +1892,15 @@ private:
 	/// continuations, which plays on; else time_point, the step a
 	/// rebuilt part starts at.
 	int_t part_goal_start_of(const htrefs& ctn) const;
+	/// @brief How part @p i is asked at its first steps: from
+	/// formula_time_point on, by no revision, when part_steps_ has none.
+	part_steps part_steps_of(size_t i) const;
+	/// @brief The running part with the continuations @p ctn, if any.
+	std::optional<size_t> running_part_of(const htrefs& ctn) const;
+	/// @brief The first step the continuations @p ctn, built from
+	/// time_point for an update that looks back @p warm_up steps, are asked
+	/// at: the end of the deepest lookback of both.
+	int_t whole_from_of(const htrefs& ctn, int_t warm_up) const;
 	/// @brief The top-level `sometimes` statements of the running spec,
 	/// each with the step it counts from: the data game's specs when the
 	/// run plays one, else the parts of original_spec.
@@ -1954,12 +1972,14 @@ private:
 		/// specification already implies. The run then goes on as it
 		/// did, with no restart of its lookback (update()).
 		bool keeps_run = false;
-		/// The conjuncts of the always statements of the update clause
-		/// the plan took that read their own step only: no lookback, no
-		/// fixed position, no time constraint, no constant to choose, and
-		/// an output of the step. update() keeps them for the warm-up of
-		/// the revision (revision_step_clauses_).
-		htrefs update_step_clauses;
+		/// The lookback of the always statements of the update clause the
+		/// plan took: the executable forms of the parts it built are asked
+		/// no earlier than that many steps after the revision.
+		int_t warm_up = 0;
+		/// The values of the steps before the revision that the first
+		/// steps of the parts the plan built read and memory does not
+		/// hold (values_before_). update() puts them in memory.
+		std::vector<std::pair<htref, htref>> values_before;
 		/// The continuations of ubt_ctn the plan built that play an
 		/// alternative by its always body, each with the continuations
 		/// after it it is conjoined with (body_played_).
@@ -2185,18 +2205,50 @@ private:
 	result<std::vector<trefs>> get_ubt_ctn_at(int_t t,
 		bool* demote = nullptr);
 
-	/// @brief The alternatives of part @p part_idx at warm-up step @p t,
-	/// read at @p ut (get_ubt_ctn_at); in the warm-up of a safety revision
-	/// (revision_start_), an alternative that reads no step before its own
-	/// and no fixed position at @p t is read at @p t as well
-	/// (reads_its_step_only); of one that reads back, the rules that carry
-	/// the flags of its executable form to @p t are (state_rules_at), so
-	/// the flag of a time constraint keeps its step there, a part the
-	/// revision keeps included. @p cut gets the report of an alternative cut
-	/// off. With @p demote, a registered part is asked on its window-sized
-	/// formula, and a give-up there sets *demote instead of an error.
+	/// @brief The alternatives of part @p part_idx at step @p t, read at
+	/// @p ut (get_ubt_ctn_at), or at the first step the part itself is asked
+	/// at when that is earlier (part_steps): a part a revision kept
+	/// plays on as without it. At the first steps of a part a revision
+	/// built, each alternative is asked by revised_step_. @p cut gets the
+	/// report of an alternative cut off. With @p demote, a registered part
+	/// is asked on its window-sized formula, and a give-up there sets
+	/// *demote instead of an error.
 	result<trefs> part_at_(size_t part_idx, int_t t, int_t ut,
 		std::optional<report>& cut, bool* demote);
+
+	/// @brief What alternative @p j of a part a revision built from step
+	/// @p start on asks at step @p t, before the first step @p ut its
+	/// continuations are asked at: the continuation at @p ut and each clause
+	/// of the alternative at the steps from @p t to @p ut - 1, the steps
+	/// before @p t read in @p values. @p alts are the alternatives of the
+	/// part, @p ctns their continuations, @p by_body those played by an
+	/// always body (body_played_): one of these is asked at step @p t
+	/// only. The steps after @p t are left free.
+	result<tref> revised_step_(const htrefs& alts, const htrefs& ctns,
+		const std::unordered_map<tref, tref>& by_body, size_t j, int_t t,
+		int_t ut, int_t start, const assignment<node>& values) const;
+
+	/// @brief The names of the streams of the run.
+	std::set<std::string> stream_names_() const;
+
+	/// @brief The values of the steps before time_point that the always
+	/// statements of @p alts read at the steps from time_point to @p ut - 1
+	/// and memory does not hold: the values the run played, from its
+	/// history, and 0 for a stream the run never had.
+	result<assignment<node>> values_before_(const htrefs& alts,
+		int_t ut) const;
+
+	/// @brief Whether the part with the alternatives @p alts and the
+	/// continuations @p ctns, which a revision builds from time_point on,
+	/// has a program from the values the run played (memory and @p values)
+	/// on which @p update, its part of the update, holds at every step from
+	/// time_point on: whether one of its alternatives that answer every
+	/// input does. True for a part with none (every one of them is in
+	/// @p by_body), whose alternatives hold for some inputs only. @p ut is
+	/// the first step the continuations are asked at.
+	result<bool> plays_from_here_(const htrefs& alts, const htrefs& ctns,
+		const std::unordered_map<tref, tref>& by_body, tref update,
+		int_t ut, const assignment<node>& values) const;
 
 	/// @brief The registered entry of @p part in @p reg, when it has one
 	/// alternative that is a key; nullptr otherwise.
