@@ -1436,9 +1436,7 @@ These go to the LTL pipeline of the next section, which runs `ltlsynt`:
 - over finite traces, a comparison of constants of type `tau` under no temporal
   operator: they are sets of programs over finite traces there;
 - a command that asks for an output of `ltlsynt`: `ltl-export-strategy`,
-  `ltl-export-strategy-file`, `ltl-witness` or `explain`;
-- the program that `gen` writes for a formula with more than 64 steps in a row
-  that read alike.
+  `ltl-export-strategy-file`, `ltl-witness` or `explain`.
 
 `set ltl-fixpoint-route off` (`--ltl-fixpoint-route off`,
 `TAU_LTL_FIXPOINT_ROUTE=off`) sends every formula there. The answers are the

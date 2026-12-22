@@ -531,15 +531,17 @@ TEST_SUITE("fixpoint route: strategies") {
 		CHECK(strategy == nullptr);
 	}
 
-	TEST_CASE("no machine over steps that repeat") {
+	TEST_CASE("a machine has each step of those that repeat") {
 		std::shared_ptr<data_game_strategy<node_t>> strategy;
 		const char* spec = "(always sometimes o1[t]:sbf = 1)"
-			" && o1[100000]:sbf = 0.";
+			" && o1[1000]:sbf = 0.";
 		CHECK(strategy_of(spec, strategy) == fixpoint_verdict::realizable);
 		REQUIRE(strategy);
 		CHECK(!strategy->view);
 		CHECK(strategy_of(spec, strategy, true)
-			== fixpoint_verdict::not_taken);
+			== fixpoint_verdict::realizable);
+		REQUIRE(strategy);
+		CHECK(strategy->view);
 	}
 	TEST_CASE("a machine when one is needed") {
 		std::shared_ptr<data_game_strategy<node_t>> strategy;

@@ -78,6 +78,46 @@ struct reduced_arena {
 	std::vector<bool> steady;
 };
 
+/// The same game without layers, a vertex for each of their steps. @p tick is
+/// called at each vertex.
+template <typename Tick>
+reduced_arena step_by_step(const reduced_arena& a, Tick tick) {
+	const size_t last = a.layers.size();
+	if (last == 0) return a;
+	// a vertex, the layer it is played in and the step there; one no layer
+	// matters to stands after them all
+	using place = std::tuple<size_t, size_t, int>;
+	reduced_arena out;
+	std::map<place, size_t> ids;
+	std::vector<place> todo;
+	auto at = [&](size_t x, size_t layer, int step) {
+		if (layer < last && step == a.layers[layer].steps) ++layer, step = 0;
+		if (layer == last || a.steady[x]) layer = last, step = 0;
+		const auto [it, fresh] = ids.try_emplace({ x, layer, step },
+			out.v.size());
+		if (fresh) out.v.push_back({ a.v[x].system, a.v[x].priority, {} }),
+			todo.emplace_back(x, layer, step);
+		return it->second;
+	};
+	at(reduced_arena::system_wins, last, 0);
+	at(reduced_arena::environment_wins, last, 0);
+	out.init = at(a.init, 0, 0);
+	while (!todo.empty()) {
+		const auto [x, layer, step] = todo.back();
+		todo.pop_back(), tick();
+		size_t plays = x;
+		if (layer < last && !a.v[x].system) {
+			const auto& in = a.layers[layer].plays;
+			if (const auto it = in.find(x); it != in.end()) plays = it->second;
+		}
+		std::vector<reduced_arena::edge> edges;
+		for (const auto& e : a.v[plays].edges) edges.push_back({ e.label,
+			at(e.dst, layer, a.v[x].system ? step + 1 : step) });
+		out.v[ids.at({ x, layer, step })].edges = std::move(edges);
+	}
+	return out;
+}
+
 // A vector read by the numbers of the reduction, which are ints.
 template <typename T>
 struct int_vector : std::vector<T> {

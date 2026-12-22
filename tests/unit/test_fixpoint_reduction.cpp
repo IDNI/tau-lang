@@ -920,11 +920,17 @@ size_t check_words(generator g, size_t specs, size_t words, int longest = 64) {
 		const spec s = g.specification();
 		const std::string shown = text(s);
 		CAPTURE(shown);
-		const game built(s, longest);
+		game built(s, longest);
 		if (!built.arena) continue;
 		++reduced;
 		if (!agrees(built, s, g.rng, words, g.far)) {
 			CHECK_MESSAGE(false, "the game and the meaning differ");
+			return reduced;
+		}
+		if (built.arena->layers.empty()) continue;
+		built.arena = step_by_step(*built.arena, [] {});
+		if (!agrees(built, s, g.rng, words, g.far)) {
+			CHECK_MESSAGE(false, "step by step the game differs");
 			return reduced;
 		}
 	}
@@ -1191,6 +1197,10 @@ TEST_SUITE("steps far away") {
 			repeats += !jumps.arena->layers.empty();
 			const bool is = realizable(walks);
 			CHECK_MESSAGE(realizable(jumps) == is, f);
+			game steps(f, 1);
+			steps.arena = step_by_step(*steps.arena, [] {});
+			CHECK(steps.arena->layers.empty());
+			CHECK_MESSAGE(realizable(steps) == is, f);
 			++(is ? won : lost);
 		}
 		CHECK(won > 50);
@@ -1213,6 +1223,13 @@ TEST_SUITE("steps far away") {
 		CHECK(wins("(& (G (F p)) p[1073741823])"));
 		CHECK(!wins("(& (G (F p)) i[1073741823])"));
 		CHECK(wins("(G (-> t>=1000000 (& p (! q))))"));
+	}
+	TEST_CASE("a vertex for each step") {
+		const auto a = step_by_step(*game("(& (G (-> t>0 (| (& p (! p@1))"
+			" (& (! p) p@1)))) (G (-> t>=100000 (F q))))").arena, [] {});
+		CHECK(a.layers.empty());
+		CHECK(a.v.size() > 200000);
+		CHECK(a.v.size() < 200100);
 	}
 	TEST_CASE("a deep lookback") {
 		CHECK(game("(G (| p@5000 q))").arena->v.size() < 20);
