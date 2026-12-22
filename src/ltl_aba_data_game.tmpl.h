@@ -4742,7 +4742,6 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 		}
 	this->view = std::move(view);
 	this->machine = std::move(machine);
-	this->reset();
 	return true;
 }
 
