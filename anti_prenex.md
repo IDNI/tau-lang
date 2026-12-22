@@ -2184,6 +2184,9 @@ PUSH_EX_BLOCK(body, X, kf):
                                                   //   component is set up for it
     for P in CONNECTED_COMPONENTS(X, body):       // each keeps X's order;
                                                   //   0-based: P[0] outermost
+        P ← EXPANSION_ORDER(P, body)              // any order is exact (§1);
+                                                  //   this one keeps few
+                                                  //   variables open at once
         ctx.order ← the global order              // PHASE state (§1): one
                                                   //   order for every component
         ctx.prio  ← ranks 1..|P|, inner → HIGHER: first P's non-
@@ -2237,6 +2240,32 @@ level by `DECIDE_LEFTOVERS` (§3). Not a taint
 event (§1, cache scope): the verdict is a pure function of the completed
 pair, and the entries the discarded push wrote remain correct answers to
 their own keys.
+
+```
+EXPANSION_ORDER(P, body) → P reordered:
+    // EXPAND (§6) splits on the disjunctive conjunct whose innermost variable
+    // is outermost, so the prio order is the order variables RETIRE in: x
+    // settles once every disjunctive conjunct holding it is expanded. The
+    // cases multiply by what is touched and not yet settled — the vertex
+    // separation of the order in the graph that links two variables of one
+    // disjunctive conjunct — as a BDD's width does by its variable order.
+    // The declaration order may be arbitrarily bad: a chain of m conjuncts
+    // keeps ONE variable open along itself, up to m/2 at random.
+    scopes ← { FV(D) ∩ P : D a disjunctive conjunct of body, or of a disjunct
+               of body where body is a disjunction }
+    if |P| < 3 or fewer than two scopes are non-empty: return P    // no choice
+    repeat |P| times, retiring the variable that is least in
+        ( arithmetic last,
+          the number of retired variables, itself included, still linked to
+              one that is not,
+          not linked to a retired one last,
+          its links to variables that are not retired,
+          P's own order )
+```
+
+The greedy reads cached free-variable sets once and costs at most `|P|³` flag
+tests. The order goes into `P` itself, so a wrap node and every memo key carry
+it as they carried the declaration's (§1: the ordered `X` fixes the prios).
 
 ```
 DELETE_UNATE_BINDERS(body, X):

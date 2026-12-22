@@ -28,7 +28,9 @@
 #include "block.h"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
+#include <optional>
 #include <utility>
 
 #include "../../union_find_with_sets.h"
@@ -114,6 +116,63 @@ std::vector<block> connected_components(const block& X, tref body,
 		ps[it->second].push_back(tau::trim_right_sibling(x));
 	}
 	return ps;
+}
+
+// --- the expansion order ----------------------------------------------------------
+
+template <NodeType node>
+block expansion_order(const block& P, tref body,
+	const subtree_unordered_set<node>& arithmetic)
+{
+	using tau = tree<node>;
+	const size_t n = P.size();
+	if (n < 3) return P;
+	// The scopes: the block variables of each disjunctive conjunct, of
+	// every disjunct where the body is a disjunction. A conjunct without
+	// one is a case of nothing, so it links no variables.
+	subtree_unordered_map<node, size_t> index;
+	for (size_t i = 0; i < n; ++i) index.emplace(P[i], i);
+	std::vector<std::vector<bool>> linked(n, std::vector<bool>(n));
+	size_t scopes = 0;
+	const trefs clauses = is_child<node>(body, tau::wff_or)
+		? members<node>(body) : trefs{ body };
+	for (tref k : clauses) for (tref m : is_child<node>(k, tau::wff_and)
+		? members<node>(k) : trefs{ k })
+	{
+		if (!is_child<node>(m, tau::wff_or)) continue;
+		const block vs = fv_intersect<node>(m, P);
+		if (vs.empty()) continue;
+		++scopes;
+		for (tref a : vs) for (tref b : vs) if (a != b)
+			linked[index.at(a)][index.at(b)] = true;
+	}
+	if (scopes < 2) return P;
+	// `open[i]`: the variables linked to `i` that have not retired.
+	std::vector<size_t> open(n);
+	for (size_t i = 0; i < n; ++i) open[i] = static_cast<size_t>(
+		std::ranges::count(linked[i], true));
+	std::vector<bool> retired(n);
+	block out;
+	for (size_t frontier = 0; out.size() < n; ) {
+		std::optional<std::array<size_t, 5>> best;
+		for (size_t i = 0; i < n; ++i) {
+			if (retired[i]) continue;
+			size_t left = frontier + (open[i] > 0), near = 0;
+			for (size_t j = 0; j < n; ++j)
+				if (retired[j] && linked[i][j])
+					near = 1, left -= open[j] == 1;
+			const std::array<size_t, 5> key{
+				arithmetic.contains(P[i]), left, 1 - near,
+				open[i], i };
+			if (!best || key < *best) best = key;
+		}
+		const size_t i = best->back();
+		frontier = (*best)[1];
+		retired[i] = true;
+		for (size_t j = 0; j < n; ++j) if (linked[i][j]) --open[j];
+		out.push_back(P[i]);
+	}
+	return out;
 }
 
 // --- unate binders ---------------------------------------------------------------
@@ -217,9 +276,10 @@ tref push_ex_block(tref body, const block& X,
 	const block Xc = fv_intersect<node>(body, X);
 	if (Xc.empty()) return body;
 	subtree_unordered_set<node> arithmetic;
-	for (const block& P :
+	for (const block& Q :
 		connected_components<node>(Xc, body, &arithmetic))
 	{
+		const block P = expansion_order<node>(Q, body, arithmetic);
 		// The callback, per component, on the ∃ wrap of the whole
 		// narrowed block over the body AS IT STANDS — a scratch
 		// node, never a memo key.

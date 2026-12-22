@@ -69,6 +69,27 @@ std::vector<block> connected_components(const block& X, tref body,
 	subtree_unordered_set<node>* arithmetic = nullptr);
 
 /**
+ * @brief §5 `EXPANSION_ORDER(P, body)`: the component @p P in the order its
+ * variables are to retire, which `for_component` turns into `prio`.
+ *
+ * `EXPAND` (§6) takes the disjunctive conjunct whose innermost variable is
+ * outermost, so a variable settles once every conjunct holding it and none
+ * but earlier variables is expanded. The cases then multiply by what is
+ * touched and not yet settled, as a BDD's width does by its variable order:
+ * the next variable here is the one that leaves the fewest such variables
+ * open, ties going to one that a retired variable is linked to, to the one
+ * with the fewest open links, then to @p P's own order. Two variables are
+ * linked when a conjunct holds both.
+ *
+ * Any order is exact (§1: the order inside one quantifier run is free). The
+ * variables @p arithmetic holds stay behind all others. @p P comes back as it
+ * is where no choice between two disjunctive conjuncts can arise.
+ */
+template <NodeType node>
+block expansion_order(const block& P, tref body,
+	const subtree_unordered_set<node>& arithmetic);
+
+/**
  * @brief §5 `DELETE_UNATE_BINDERS(body, X)`: every variable of `X` that moves
  * the truth of @p body one way only, substituted by the end of the order that
  * witnesses `∃x` — `0` when growing it can only make each literal mentioning
@@ -97,8 +118,9 @@ tref delete_unate_binders(tref body, const block& X);
  * `X ∩ FV(body)` — a variable the body does not mention binds nothing and
  * gets no component. Every component of what is left is then set up (ctx.h
  * `for_component`, its `prio` ranking the variables no arithmetic atom of
- * the partitioned body mentions outermost), pushed (§6) and size-checked,
- * and the next component starts from what the previous one left.
+ * the partitioned body mentions outermost, each group in the order
+ * `expansion_order` reads off the body), pushed (§6) and size-checked, and
+ * the next component starts from what the previous one left.
  *
  * THE CALLBACK is asked PER COMPONENT, on `REWRAP(body, X)`: the ∃ wrap of
  * the whole narrowed block over the body as that component's setup finds it —
