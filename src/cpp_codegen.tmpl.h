@@ -498,6 +498,20 @@ result<std::string> build_atom_term_expr(tref term, size_t sibling_type = 0) {
 			"::idni::tau_lang::tau_pack::node_t>(" + operand_expr + ", "
 			+ std::to_string(tau::get(trimmed).get_ba_type()) + ")");
 	}
+	// A floating-point operation is rebuilt with its data, which say all its
+	// value depends on: the program computes it as the engine does.
+	if (tau::get(trimmed).is(tau::bf_float_op)) {
+		std::string operands;
+		for (tref c : tau::get(trimmed).children()) {
+			TAU_TRY(auto operand_expr, build_atom_term_expr<node>(c, 0));
+			operands += (operands.empty() ? "" : ", ") + operand_expr;
+		}
+		return r.with_value("::idni::tau_lang::build_bf_float_op<"
+			"::idni::tau_lang::tau_pack::node_t>("
+			+ std::to_string(uint64_t{ tau::get(trimmed).value.data })
+			+ "ull, { " + operands + " }, "
+			+ std::to_string(tau::get(trimmed).get_ba_type()) + ")");
+	}
 	// A binary bf operator (e.g. `x & y`) is likewise rebuilt with its own
 	// build_bf_* runtime builder, recursing into both operands.
 	{

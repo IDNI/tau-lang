@@ -22,10 +22,11 @@ namespace idni::tau_lang {
 // A self-contained C++ expression of type tref: an IIFE that builds the exact
 // bitvector value as a real bv constant via the BA's own constant pool, so
 // the generated program never re-derives the value from anything else. The
-// value is spelled by its bits and typed as @p type, `bv[n]` or `int[n]`.
+// value is spelled by its bits and typed as @p type, of any family of bv.
 template <NodeType node>
 inline std::string bv_witness_expr(const bv& value, size_t width, size_t type) {
-	const std::string family = is_int_type_family<node>(type) ? "int" : "bv";
+	const std::string family = ba_descriptor<bv, node>::family_name(
+		get_ba_type_tree<node>(type));
 	std::ostringstream ss;
 	ss << "[]() -> ::idni::tref {\n"
 	   << "\t\t\t\tusing node_t = ::idni::tau_lang::tau_pack::node_t;\n"

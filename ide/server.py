@@ -1064,6 +1064,7 @@ Tau operates over several Boolean Algebra types:
 |------|-------------|
 | `bv[N]` | Bitvectors of N bits — finite Boolean algebra |
 | `int[N]` | The same N bits read as signed integers (two's complement) |
+| `float[E,P]`, `f16`, `f32`, `f64`, `f128` | IEEE 754 floating point, E exponent bits and precision P |
 | `sbf` | Symbolic Boolean Functions |
 | `qlt` | Dense linear orders over rationals (Q, <) |
 | `qint` | Rational intervals |

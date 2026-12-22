@@ -44,6 +44,7 @@
 #include "backends/cvc5/cvc5_bitblast.h"
 #include "bounded_call.h"
 #include "boolean_algebras/ba_pack_traits.h"
+#include "floating_point/float_core.h"
 #include "tau_tree.h"
 #include "tau_diagnostics.h"
 #include "splitter_types.h"
@@ -645,6 +646,22 @@ template <NodeType node> bool is_bv_type_family(size_t ba_type_id);
 template <NodeType node> bool is_int_type_family(tref t);
 /** @brief As is_int_type_family(tref), of a type id; `false` for an invalid id. */
 template <NodeType node> bool is_int_type_family(size_t ba_type_id);
+/** @brief Create the type tree `float[e,p]` of the format @p f. */
+template <NodeType node> tref float_type(const float_core::format& f);
+/** @brief Return the type id of `float[e,p]` of the format @p f. */
+template <NodeType node> size_t float_type_id(const float_core::format& f);
+/**
+ * @brief Return `true` if the type tree @p t is `float` or `float[e,p]`: e + p
+ * bits read as an IEEE 754 floating-point datum.
+ */
+template <NodeType node> bool is_float_type_family(tref t);
+/** @brief As is_float_type_family(tref), of a type id; `false` for an invalid id. */
+template <NodeType node> bool is_float_type_family(size_t ba_type_id);
+/** @brief The format of the type tree `float[e,p]`; nullopt for another type. */
+template <NodeType node> std::optional<float_core::format> float_format(tref t);
+/** @brief As float_format(tref), of a type id. */
+template <NodeType node> std::optional<float_core::format> float_format(
+	size_t ba_type_id);
 /** @brief The type id of width @p bitwidth in the family (`bv` or `int`) of
  *  the type @p ba_type_id. */
 template <NodeType node> size_t bv_type_id_like(size_t ba_type_id,

@@ -704,3 +704,36 @@ wff_semantic_neg       => '-' _ (wff & ~wff_sem_or & ~wff_sem_and).
 # of the trees and so the printed orders follow.
 spec[loosedot]         => [ definitions ] _ main (_ '.' __ (main | rec_relation))+
                           _ ['.' _].
+
+# Floating point. Its rules stand last, those that add to a rule above too, for
+# the same reason: no other nonterminal changes its number.
+
+# The operations written as calls. One that gives a term is never read as a
+# formula: temporal_call is what expr_ref leaves out. One that gives a truth
+# value is a call like any other here. The tree holds them as bf_float_op and
+# bf_float_test (tau_tree_from_parser), which no text spells.
+float_term_call        => float_term_name ref_args [typed].
+float_term_name        => "rem" | "fma" | "sqrt" | "rint" | "floor" | "ceil"
+                        | "trunc" | "round" | "copysign" | "bits" | "frombits".
+temporal_call          => float_term_call.
+unreachable            => bf_float_op | bf_float_test
+                        | rounding_directive | rounding_cmd.
+
+# `float[e,p]`, a type of two numbers
+type                   => type_name _ '[' _ num:subtype _ ',' _ num:subtype _ ']'.
+type_ref               => chars:type_ref_name _ '[' _ num:subtype
+                           _ ',' _ num:subtype _ ']'.
+
+# `rounding even|away|up|down|zero`: how a floating-point operation rounds a
+# result that is no value of its type: to nearest with ties to even (the
+# default), to nearest with ties away from zero, toward plus infinity, toward
+# minus infinity, toward zero. It holds as `overflow on|off` does, from where
+# it stands until the next such directive, and is read as another form of that
+# directive: where two rules fit, the parser takes the one that stands first, and
+# `rounding up` is a product too. The tree holds it as a rounding_directive, and
+# as a command as rounding_cmd (tau_tree_from_parser).
+overflow_directive     => "rounding":rounding_sym __ rounding_to.
+rounding_to            => "even":rounding_even | "away":rounding_away
+                        | "up":rounding_up | "down":rounding_down
+                        | "zero":rounding_zero.
+help_arg               => rounding_sym.

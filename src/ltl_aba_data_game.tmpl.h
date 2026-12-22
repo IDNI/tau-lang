@@ -808,6 +808,10 @@ struct code_window {
 	std::vector<stream> streams;
 	std::map<std::string, size_t> index;
 	size_t depth = 0, max_width = 0;
+	// Whether the bit layers go from the highest bit to the lowest: the sum
+	// of two floating-point values is small only when their exponents, the
+	// high bits, are known before the digits they line up.
+	bool highest_first = false;
 	std::vector<point> points;
 	// the first variable (lt) of the relation of an ordered pair of
 	// points; eq follows it
@@ -833,7 +837,8 @@ struct code_window {
 	}
 	// The variable of bit b of stream s at step t-k.
 	uint32_t var(size_t s, size_t k, size_t b) const {
-		return (uint32_t)(b * block() + k * streams.size() + s);
+		const size_t layer = highest_first ? max_width - 1 - b : b;
+		return (uint32_t)(layer * block() + k * streams.size() + s);
 	}
 	// The number of code bit variables; the relation variables follow.
 	uint32_t code_vars() const { return (uint32_t)(max_width * block()); }
@@ -1435,6 +1440,9 @@ static std::optional<code_window> make_code_window(
 		return std::nullopt;
 	};
 	code_window w;
+	for (auto& [atom, _] : atoms)
+		w.highest_first = w.highest_first
+			|| tau::get(atom).find_top(is<node, tau::bf_float_op>);
 	for (auto& [atom, _] : atoms)
 		for (tref v : tau::get(atom).select_top(is_child<node, tau::io_var>)) {
 			if (is_io_initial<node>(v)) return fail();
@@ -2235,6 +2243,21 @@ struct code_regions {
 			auto x = blast(op.child(0), from, m);
 			if (x) x->resize(n, data_bdd::F);
 			return x;
+		}
+		// A floating-point operation: its operands have types of their own.
+		if (nt == tau::bf_float_op) {
+			std::vector<bits> xs;
+			for (tref c : op.children()) {
+				const size_t own = tau::get(c).get_ba_type();
+				const size_t m = own ? pack_modular_width<node>(own) : 0;
+				auto x = m ? blast(c, own, m) : std::nullopt;
+				if (!x) return std::nullopt;
+				xs.push_back(std::move(*x));
+			}
+			auto out = float_core::circuit(bdd, float_core::call::unpack(
+				op.value.data), xs, product_cap());
+			if (!out && !bdd.full) bounded_out = true;
+			return out;
 		}
 		if (nt == tau::bf_neg && op.children_size() == 1) {
 			auto x = blast(op.child(0), tid, n);

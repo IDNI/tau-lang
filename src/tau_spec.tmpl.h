@@ -4,11 +4,22 @@
 #define __IDNI__TAU__TAU_SPEC_TMPL_H__
 
 #include "tau_spec.h"
+#include "overflow_mode.h"
+#include "rounding_mode.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "tau_spec"
 
 namespace idni::tau_lang {
+
+/// Whether @p n is a directive that says how what follows it is typed:
+/// `overflow on|off` or `rounding ...`.
+template <NodeType node>
+bool is_mode_directive(tref n) {
+	using tau = tree<node>;
+	return tau::get(n).is(tau::overflow_directive)
+		|| tau::get(n).is(tau::rounding_directive);
+}
 
 template <NodeType node>
 tau_spec<node>::tau_spec() = default;
@@ -154,11 +165,12 @@ result<tref> tau_spec<node>::build() {
 	// among the parsed definitions (build_parse_tree), goes right before
 	// that main, after the definitions given by add(), as a parsed main's
 	// does: a directive parsed after it does not type it.
-	tref added_main_mode = nullptr;
-	if (added_main_mode_restated_ && added_main && !spec_defs.empty()
-		&& tau::get(spec_defs.back()).is(tau::overflow_directive))
+	trefs added_main_modes;
+	for (size_t i = 0; i < added_main_modes_restated_ && added_main
+		&& !spec_defs.empty() && is_mode_directive<node>(spec_defs.back());
+		++i)
 	{
-		added_main_mode = spec_defs.back();
+		added_main_modes.push_back(spec_defs.back());
 		spec_defs.pop_back();
 	}
 	if (added_defs.size()) {
@@ -166,7 +178,7 @@ result<tref> tau_spec<node>::build() {
 			<< LOG_VAL(added_defs);
 		for (tref def : added_defs) spec_defs.push_back(def);
 	}
-	if (added_main_mode) spec_defs.push_back(added_main_mode);
+	for (tref mode : added_main_modes) spec_defs.push_back(mode);
 	// A later function or predicate definition of the same head, up to the
 	// names of its parameters, replaces the earlier one in place. The heads
 	// are found by their hash, so each is compared with the kept heads of
@@ -210,12 +222,13 @@ result<tref> tau_spec<node>::build() {
 		errors_.push_back("type inference failed");
 		return fail("type inference failed");
 	}
-	// The `overflow on|off` directives did their work when the parts were
-	// typed (infer_ba_types, overflow_mode.h); the typed parts carry no mode.
+	// The `overflow on|off` and `rounding` directives did their work when the
+	// parts were typed (infer_ba_types, overflow_mode.h, rounding_mode.h); the
+	// typed parts depend on no mode.
 	if (tref ds = tt(spec) | tau::definitions | tt::ref; ds) {
 		trefs kept;
 		for (tref d : tau::get(ds).get_children())
-			if (!tau::get(d).is(tau::overflow_directive)) kept.push_back(d);
+			if (!is_mode_directive<node>(d)) kept.push_back(d);
 		if (kept.size() != tau::get(ds).children_size()) {
 			trefs ch;
 			for (tref c : tau::get(spec).get_children())
@@ -706,20 +719,40 @@ result<tref> tau_spec<node>::build_parse_tree() {
 	};
 
 	// An `overflow on|off` directive holds from where it stands until the
-	// next one. The main formula goes last in the assembled spec, so when a
-	// directive follows it, the mode in force where it stands is restated
-	// right before it.
-	tref main_directive = nullptr, last_directive = nullptr;
-	bool directive_after_main = false;
-	// The same for a main given by add() after the first main_at_ parts.
-	tref added_main_directive = nullptr;
-	bool directive_after_added_main = false;
-	added_main_mode_restated_ = false;
+	// next one, and so does a `rounding` directive. The main formula goes
+	// last in the assembled spec, so when a directive follows it, the mode in
+	// force where it stands is restated right before it.
+	struct mode_track {
+		/// The nonterminal of the first word of the directive, which the
+		/// grammar reads as an overflow_directive in both cases.
+		size_t word;
+		/// The directive in the text of the mode in force where the text
+		/// starts.
+		std::string initial;
+		tref main_directive = nullptr, last = nullptr;
+		bool after_main = false;
+		// The same for a main given by add() after the first main_at_ parts.
+		tref added_main_directive = nullptr;
+		bool after_added_main = false;
+	};
+	mode_track tracks[] = {
+		{ tau::overflow_sym, std::string("overflow ")
+			+ (arith_overflow_off ? "off" : "on") },
+		{ tau::rounding_sym, std::string("rounding ")
+			+ rounding_mode_name(rounding_mode) } };
+	added_main_modes_restated_ = 0;
+	// Whether the parsed part @p n is a directive that sets the mode @p m.
+	// (The words themselves are trimmed from the parse tree.)
+	auto sets_mode = [](const mode_track& m, tref n) {
+		return tau::get(n).is(tau::overflow_directive)
+			&& ptree::get(ptree::get(n).first()).is_nt()
+			&& ptree::get(ptree::get(n).first()).get_nt() == m.word;
+	};
 	// Find the main formula in the parsed parts. Each further one is a
 	// statement of the same specification, which is their conjunction
 	// (join_statements); beside a main given by add(), after one with
-	// no '.' at its end, or read under another overflow mode than the
-	// first, it is an error.
+	// no '.' at its end, or read under another overflow or rounding mode
+	// than the first, it is an error.
 	trefs more;
 	size_t last_main_part = 0;
 	// Whether the text of part @p i ends with a '.', a comment after it
@@ -737,18 +770,39 @@ result<tref> tau_spec<node>::build_parse_tree() {
 				if (ends(line.substr(0, c))) return true;
 		return false;
 	};
-	auto overflow_is_off = [](tref directive) {
-		return directive ? ptree::get(directive).get_terminals()
-			.find("off") != std::string::npos : arith_overflow_off;
+	// The nonterminal of the mode a directive sets (overflow_off,
+	// rounding_up, ...): the last one it holds.
+	auto mode_set_by = [](tref directive) {
+		size_t mode = 0;
+		for (tref n = directive; n && ptree::get(n).is_nt(); ) {
+			mode = ptree::get(n).get_nt();
+			const trefs parts = ptree::get(n).get_children();
+			n = parts.empty() ? nullptr : parts.back();
+		}
+		return mode;
 	};
+	// The directive that sets the mode in force where the text starts.
+	auto mode_directive = [&](const mode_track& m) -> tref {
+		const std::string& src = m.initial;
+		auto parsed = tau_parser::instance().parse(src.c_str(),
+			src.size(), { .start = tau_parser::spec_multiline,
+				.dynamic_ctx = &names_ });
+		tref directive = nullptr;
+		if (parsed.found)
+			for (tref c : ptree::get(parsed.get_shaped_tree2()).children())
+				if (sets_mode(m, c)) directive = c;
+		return directive;
+	};
+	auto mode_in_force = [&](const mode_track& m, tref directive) {
+		return mode_set_by(directive ? directive : mode_directive(m)); };
 	for (size_t i = 0; i < parts_.size(); ++i) if (parsed_[i]) {
 		for (tref c : ptree::get(parsed_[i]).children()) {
-			if (tau::get(c).is(tau::overflow_directive)) {
-				last_directive = c;
-				if (main) directive_after_main = true;
+			for (auto& m : tracks) if (sets_mode(m, c)) {
+				m.last = c;
+				if (main) m.after_main = true;
 				if (main_) {
-					if (i < main_at_) added_main_directive = c;
-					else directive_after_added_main = true;
+					if (i < main_at_) m.added_main_directive = c;
+					else m.after_added_main = true;
 				}
 			}
 			if (tau::get(c).is(tau::main)) {
@@ -758,21 +812,26 @@ result<tref> tau_spec<node>::build_parse_tree() {
 						|| part_is_ended(last_main_part));
 				if (!main_ && !main) { // first main found
 					main = c;
-					main_directive = last_directive;
+					for (auto& m : tracks) m.main_directive = m.last;
 					last_main_part = i;
-				} else if (further && overflow_is_off(last_directive)
-					!= overflow_is_off(main_directive))
-				{
-					// the assembled specification has one main
-					// formula, read under one mode
-					const std::string message = "The statements of a "
-						"specification are read under one overflow "
-						"mode; put the overflow directive before the "
-						"first of them";
-					errors_.push_back(message);
-					r.error(code::parse_error, message);
-					return r;
 				} else if (further) {
+					// the assembled specification has one main
+					// formula, read under one mode of each kind
+					for (const auto& m : tracks)
+						if (m.last != m.main_directive
+							&& mode_in_force(m, m.last)
+								!= mode_in_force(m, m.main_directive))
+					{
+						const std::string kind = m.initial.substr(0,
+							m.initial.find(' '));
+						const std::string message = "The statements of "
+							"a specification are read under one " + kind
+							+ " mode; put the " + kind + " directive "
+							"before the first of them";
+						errors_.push_back(message);
+						r.error(code::parse_error, message);
+						return r;
+					}
 					more.push_back(c);
 					last_main_part = i;
 				} else {
@@ -801,31 +860,18 @@ result<tref> tau_spec<node>::build_parse_tree() {
 		r.error(code::parse_error, "No main formula");
 		return r;
 	}
-	// none before the main formula: the mode it was read in
-	auto mode_directive = [this]() -> tref {
-		const std::string src = arith_overflow_off
-			? "overflow off" : "overflow on";
-		auto parsed = tau_parser::instance().parse(src.c_str(),
-			src.size(), { .start = tau_parser::spec_multiline,
-				.dynamic_ctx = &names_ });
-		tref directive = nullptr;
-		if (parsed.found)
-			for (tref c : ptree::get(parsed.get_shaped_tree2()).children())
-				if (tau::get(c).is(tau::overflow_directive))
-					directive = c;
-		return directive;
-	};
-	if (main && directive_after_main) {
-		if (!main_directive) main_directive = mode_directive();
-		if (main_directive) defs.push_back(main_directive);
+	for (auto& m : tracks) if (main && m.after_main) {
+		if (!m.main_directive) m.main_directive = mode_directive(m);
+		if (m.main_directive) defs.push_back(m.main_directive);
 	}
 	// A main given by add() goes last too; build() moves this restated
 	// mode after the definitions given by add(), right before it.
-	if (main_ && directive_after_added_main) {
-		if (!added_main_directive) added_main_directive = mode_directive();
-		if (added_main_directive) {
-			defs.push_back(added_main_directive);
-			added_main_mode_restated_ = true;
+	for (auto& m : tracks) if (main_ && m.after_added_main) {
+		if (!m.added_main_directive)
+			m.added_main_directive = mode_directive(m);
+		if (m.added_main_directive) {
+			defs.push_back(m.added_main_directive);
+			++added_main_modes_restated_;
 		}
 	}
 	// build spec parse tree from parsed parts

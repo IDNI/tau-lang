@@ -1227,6 +1227,7 @@ bool tree<node>::is_term_nt(size_t nt) {
 		case bf_nand:
 		case bf_neg:
 		case bf_cast:
+		case bf_float_op:
 		case bf_t:
 		case bf_f:
 		case variable:

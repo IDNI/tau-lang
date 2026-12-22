@@ -6,6 +6,8 @@
 #include "boolean_algebras/bv/bv_ba.h" // Only for IDE resolution, not really needed.
 #include "boolean_algebras/bv/parser/bitvector_parser.generated.h"
 #include "backends/cvc5/cvc5_term_text.h"
+#include "floating_point/float_calls.h"
+#include "boolean_algebras/bv/float/float_terms.h"
 #include "bounded_child.h"
 
 #include <filesystem>
@@ -188,7 +190,7 @@ result<bv> bv_eval_node(const typename tree<node>::traverser& form, subtree_map<
 
 	// How a node consumes its children. Anything with no case below is a
 	// leaf and evaluates to nullopt.
-	enum kind { leaf, wrap, unary, binary, binder };
+	enum kind { leaf, wrap, unary, binary, binder, call };
 	auto kind_of = [](size_t nt) {
 		switch (nt) {
 		// wrappers: the value is the value of the single child.
@@ -220,6 +222,8 @@ result<bv> bv_eval_node(const typename tree<node>::traverser& form, subtree_map<
 		case tau::bf_xor: case tau::bf_xnor:
 		case tau::bf_shl: case tau::bf_shr:
 		case tau::bf_min: case tau::bf_max:	return binary;
+		// a floating-point operation, of one to three operands
+		case tau::bf_float_op:			return call;
 		default:				return leaf;
 		}
 	};
@@ -404,6 +408,22 @@ result<bv> bv_eval_node(const typename tree<node>::traverser& form, subtree_map<
 		}
 	};
 
+	// The circuit of the floating-point call @p n over its operands from
+	// @p base on: a bitvector term like any other (floating_point/float_core.h).
+	auto combine_call = [](tref n, const std::optional<bv>* base, size_t len)
+		-> std::optional<bv>
+	{
+		const auto c = float_core::call::unpack(tau::get(n).value.data);
+		std::vector<bv> x;
+		for (size_t i = 0; i < len; ++i) {
+			if (!base[i]) return std::nullopt;
+			x.push_back(*base[i]);
+		}
+		// one not typed is no call an engine is given
+		if (!c.is_typed() || x.empty()) return std::nullopt;
+		return float_core::evaluate<float_core::solver_terms>(c, x);
+	};
+
 	// One entry per binder currently open, innermost last.
 	struct binding {
 		tref var;
@@ -485,6 +505,7 @@ result<bv> bv_eval_node(const typename tree<node>::traverser& form, subtree_map<
 		case unary: res = combine1(n, nt, vals[base]); break;
 		case binary: res = combine2(nt, vals[base], vals[base + 1]);
 			break;
+		case call: res = combine_call(n, vals.data() + base, cs); break;
 		case binder: {
 			// the body is the second child; the first is the bound
 			// variable, which resolves through vars to its own term
@@ -1848,13 +1869,19 @@ static bool bv_tighten_model_in_order(bv expr,
 	};
 	auto tighten_variable = [&](tref var, const bv& bv_var) {
 		const uint32_t n = bv_var.getSort().getBitVectorSize();
-		const bool is_signed = is_int_type_family<node>(
-			tree<node>::get(var).get_ba_type());
+		const size_t type = tree<node>::get(var).get_ba_type();
+		const bool is_float = is_float_type_family<node>(type);
+		const bool is_signed = is_float || is_int_type_family<node>(type);
+		// the sign bit of a float[e,p] once it is found: of two negative
+		// values the one of the greater bits is the lesser
+		bool negative = false;
 		for (uint32_t i = n; i-- > 0;) {
-			// the top bit of an int[n] is its sign: the greatest value
-			// has it clear
+			if (is_float && i + 2 == n)
+				negative = bit_of(model.find(var)->second, n - 1);
+			// the top bit of an int[n] or a float[e,p] is its sign: the
+			// greatest value has it clear
 			const bool wanted_bit = maximum
-				!= (is_signed && i + 1 == n);
+				!= ((is_signed && i + 1 == n) || negative);
 			bv bit = tm.mkTerm(tm.mkOp(cvc5::Kind::BITVECTOR_EXTRACT,
 				{ i, i }), { bv_var });
 			auto pinned = [&](bool value) {

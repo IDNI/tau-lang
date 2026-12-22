@@ -28,7 +28,11 @@ inline constexpr size_t cvc5_bitblast_product_width = 10;
  *
  * Every bit of every variable is a BDD variable, the same bit of all
  * variables side by side, so a comparison of two values stays linear in
- * their width. Operators become circuits (bit_circuits) and a quantifier
+ * their width. The lowest bits come first; the highest do when a value is
+ * shifted by an amount computed from others, as floating-point operations
+ * line up their digits by the difference of two exponents, the high bits of
+ * the values: known first, each alignment is a sum linear in the width,
+ * and known last, all of them are held at once. Operators become circuits (bit_circuits) and a quantifier
  * quantifies the bits of its variables, so a formula of any quantifier
  * alternation is decided exactly: the BDD of a closed formula is true or
  * false, and a formula with free constants is satisfiable when its BDD is
@@ -102,6 +106,7 @@ inline std::optional<bool> cvc5_bitblast_sat(const cvc5::Term& f,
 	// Variables and free constants, outermost first, and their widths.
 	std::unordered_map<Term, size_t> index;
 	std::vector<size_t> widths;
+	bool highest_first = false;
 	{
 		std::unordered_set<Term> seen;
 		std::vector<Term> todo{ f };
@@ -143,16 +148,22 @@ inline std::optional<bool> cvc5_bitblast_sat(const cvc5::Term& f,
 				&& t.getSort().getBitVectorSize() > max_product_width
 				&& t[1].getKind() != Kind::CONST_BITVECTOR)
 					return decline_outgrown();
+			if (k == Kind::BITVECTOR_SHL || k == Kind::BITVECTOR_LSHR) {
+				const Kind by = t[1].getKind();
+				highest_first = highest_first
+					|| (by != Kind::CONST_BITVECTOR
+						&& by != Kind::VARIABLE && by != Kind::CONSTANT);
+			}
 			for (size_t i = t.getNumChildren(); i-- > 0; )
 				todo.push_back(t[i]);
 		}
 	}
 	const size_t nv = widths.size();
-	auto bdd_var = [nv](size_t v, size_t bit) {
-		return (uint32_t)(bit * nv + v);
-	};
 	size_t max_w = 1;
 	for (size_t w : widths) max_w = std::max(max_w, w);
+	auto bdd_var = [nv, max_w, highest_first](size_t v, size_t bit) {
+		return (uint32_t)((highest_first ? max_w - 1 - bit : bit) * nv + v);
+	};
 	// a BDD variable is a 32-bit number below the two the table reserves
 	if (nv > (data_bdd::freed - 1) / max_w) return std::nullopt;
 
@@ -365,6 +376,11 @@ inline std::optional<bool> cvc5_bitblast_sat(const cvc5::Term& f,
 		case Kind::BITVECTOR_ZERO_EXTEND:
 			out = arg(0);
 			out.resize(t.getSort().getBitVectorSize(), data_bdd::F);
+			break;
+		case Kind::BITVECTOR_CONCAT:
+			// the first operand gives the highest bits
+			for (size_t i = n; i-- > 0;)
+				out.insert(out.end(), arg(i).begin(), arg(i).end());
 			break;
 		case Kind::BITVECTOR_EXTRACT: {
 			cvc5::Op op = t.getOp();

@@ -30,12 +30,15 @@
  * two formats of a conversion need not be of one width.
  */
 
-#ifndef __IDNI__TAU__BOOLEAN_ALGEBRAS__BV__FLOAT__FLOAT_CORE_H__
-#define __IDNI__TAU__BOOLEAN_ALGEBRAS__BV__FLOAT__FLOAT_CORE_H__
+#ifndef __IDNI__TAU__FLOATING_POINT__FLOAT_CORE_H__
+#define __IDNI__TAU__FLOATING_POINT__FLOAT_CORE_H__
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
 #include <utility>
 
 namespace idni::tau_lang::float_core {
@@ -69,6 +72,41 @@ struct format {
 inline bool is_format(std::uint64_t e, std::uint64_t p) {
 	return e >= 3 && e <= 15 && p >= 2 && p <= 113
 		&& p <= (std::uint64_t{ 1 } << (e - 1)) - 1;
+}
+
+/// The format the short name @p name stands for: f16, f32, f64 or f128.
+inline std::optional<format> named_format(std::string_view name) {
+	if (name == "f16") return format{ 5, 11 };
+	if (name == "f32") return format{ 8, 24 };
+	if (name == "f64") return format{ 11, 53 };
+	if (name == "f128") return format{ 15, 113 };
+	return std::nullopt;
+}
+
+/// How the type of the format @p f is written: its short name when it has one.
+inline std::string type_name(const format& f) {
+	for (const char* name : { "f16", "f32", "f64", "f128" })
+		if (named_format(name) == f) return name;
+	return "float[" + std::to_string(f.e) + "," + std::to_string(f.p) + "]";
+}
+
+/// The format of a type written @p name, a short name or `float[e,p]`, as
+/// type_name writes it; nullopt for any other text.
+inline std::optional<format> read_type_name(std::string_view name) {
+	if (const auto f = named_format(name)) return f;
+	if (!name.starts_with("float[") || !name.ends_with("]"))
+		return std::nullopt;
+	name = name.substr(6, name.size() - 7);
+	std::uint64_t n[2] = { 0, 0 };
+	std::size_t i = 0, digits = 0;
+	for (char c : name) {
+		if (c == ',' && i == 0 && digits) { i = 1, digits = 0; continue; }
+		if (c < '0' || c > '9' || ++digits > 3) return std::nullopt;
+		n[i] = 10 * n[i] + static_cast<std::uint64_t>(c - '0');
+	}
+	if (i != 1 || !digits || !is_format(n[0], n[1])) return std::nullopt;
+	return format{ static_cast<std::size_t>(n[0]),
+		static_cast<std::size_t>(n[1]) };
 }
 
 /// The bits needed to count up to @p n.
@@ -619,4 +657,4 @@ private:
 
 } // namespace idni::tau_lang::float_core
 
-#endif // __IDNI__TAU__BOOLEAN_ALGEBRAS__BV__FLOAT__FLOAT_CORE_H__
+#endif // __IDNI__TAU__FLOATING_POINT__FLOAT_CORE_H__

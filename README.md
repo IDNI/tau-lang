@@ -431,8 +431,9 @@ the same verdicts and the same runs. Definitions and stream declarations may sta
 before, between and after them. Each statement says for itself when it holds: no
 `always` is added, and one that reads a time `t` outside every temporal operator
 is refused and named, whatever the others say. A term beside a formula is an
-error, and all statements are read under one [overflow mode](#typed-widths-overflow-off),
-so an `overflow` directive stands before the first of them. The same holds for
+error, and all statements are read under one [overflow mode](#typed-widths-overflow-off)
+and one [rounding mode](#floating-point), so an `overflow` or a `rounding`
+directive stands before the first of them. The same holds for
 a specification given to the API, for an update, for a rule on an input stream
 (`i0[0] : tau := always o5[t] = 1. always o6[t] = 0.`) and inside a constant,
 `{ always o1[t] = 0. always o2[t] = 1. }:tau`; there a `.` between two statements
@@ -1577,9 +1578,11 @@ uninterpreted constants from that strategy, adds 1 to the count
    (`x = y'`, read on the pairs `{v, v'}` of a Boolean algebra), or has a
    type of at most 16 values (`bv[2]` .. `bv[4]`, read in any way, with
    arithmetic too), has a bitvector type of at most 16 bits (`bv[5]` ..
-   `bv[16]`, and `int[n]` as `bv[n]`, each value its bits, and the comparisons, bitwise operators,
-   `+`, `-`, shifts, `min`, `max` and, while they stay small, `*`, `/` and
-   `%` circuits over them), or has a dense order (`qlt`) read through `=`, `!=`, `<`,
+   `bv[16]`, `int[n]` as `bv[n]` and a floating-point type of `n` bits as
+   well, each value its bits, and the comparisons, bitwise operators, `+`,
+   `-`, shifts, `min`, `max` and, while they stay small, `*`, `/`, `%` and
+   every floating-point operation circuits over them), or has a dense
+   order (`qlt`) read through `=`, `!=`, `<`,
    `<=`, `>` and `>=` (each history then only matters up to its *order
    type*, how its values and the constants of the formula compare, of
    which there are finitely many; a stream of a dense order takes these
@@ -3307,11 +3310,13 @@ term => (term _ '+' _ term) | (term _ '-' _ term) | (term _ '*' _ term)
       | ("neg" _ "(" _ term _ ")") | ("abs" _ "(" _ term _ ")")
 ```
 
-where `term` is as above. Two families of types have bit vectors as values:
-`bv[n]` reads its `n` bits as a number from 0 to `2^n - 1`, and `int[n]` reads
+where `term` is as above. Three families of types have bit vectors as values:
+`bv[n]` reads its `n` bits as a number from 0 to `2^n - 1`, `int[n]` reads
 the same bits in two's complement, as a number from `-2^(n-1)` to
-`2^(n-1) - 1` (see [Signed integers](#signed-integers)). The Boolean operators
-act on the bits and are the same in both. The table gives the new operators for
+`2^(n-1) - 1` (see [Signed integers](#signed-integers)), and `float[e,p]` reads
+`e + p` bits as a floating-point number (see
+[Floating point](#floating-point)). The Boolean operators
+act on the bits and are the same in all. The table gives the new operators for
 `bv[n]`:
 
 | Symbol            | Meaning                                                |
@@ -3494,6 +3499,97 @@ A specification over `int[n]` streams is decided and run as one over `bv[n]`
 streams of the same width. An uninterpreted constant `<:c>` of type `int[n]`
 that a run must choose takes the least number from 0 up that its condition
 allows, and only when there is none the least negative one.
+
+### Floating point
+
+`float[e,p]` is the type of the binary floating-point numbers of IEEE 754 with
+`e` exponent bits and a precision of `p` bits, the leading bit counted, so its
+values are the patterns of `e + p` bits. `e` is from 3 to 15 and `p` from 2 to
+113, at most `2^(e-1) - 1`; another format is refused where it is written. The
+usual formats have short names:
+
+| name   | type           | name   | type            |
+|--------|----------------|--------|-----------------|
+| `f16`  | `float[5,11]`  | `f64`  | `float[11,53]`  |
+| `f32`  | `float[8,24]`  | `f128` | `float[15,113]` |
+
+**Constants.** `{1.5}:f32`, `{-0.0}:f32`, `{1e-3}:f32` and `{3}:f32` are the
+values nearest to the number, ties to the even last digit, whatever the rounding
+in force (below). `{inf}`, `{-inf}` and `{nan}` are the infinities and the NaN
+("not a number") that the operations give. `{0x1.8p1}:f32` is a number in C's
+hexadecimal notation, here 3.0, and is refused when the type does not hold it
+exactly. `{#x3fc00000}:f32` gives the bits, here those of 1.5: every pattern can
+be written so. A decimal beyond the largest value is refused: write `{inf}`. `0`
+is `+0.0`. A bare `1` would be all ones, a NaN, and is refused: write `{1.0}`. A
+value prints as the shortest decimal that reads back as itself, and a NaN other
+than `{nan}` as its bits.
+
+**Equality is that of the bits**, as in every Boolean algebra: `{0.0} = {-0.0}`
+is false, and a NaN equals itself. The Boolean operators act on the bits.
+
+**The order** `<`, `<=`, `>`, `>=`, with `min`, `max` and intervals, is the
+total order of IEEE 754: the NaNs with the sign bit, `-inf`, the negative
+numbers, `-0.0`, `0.0`, the positive numbers, `inf`, the other NaNs. On numbers it
+is their order, and `x >= y` is `!(x < y)` for every two values. The comparisons
+of C, false when a side is a NaN and with the two zeros equal, have names of their
+own.
+
+| operation                                        | meaning                                            |
+|--------------------------------------------------|----------------------------------------------------|
+| `x + y`, `x - y`, `x * y`, `x / y`               | the exact result, rounded once                     |
+| `sqrt(x)`, `fma(x, y, z)`                        | the square root; `x * y + z` rounded once          |
+| `rem(x, y)`                                      | `x - y * n`, `n` the integer nearest to `x / y`; exact |
+| `rint(x)`                                        | the nearest integer, by the rounding in force      |
+| `floor(x)`, `ceil(x)`, `trunc(x)`, `round(x)`    | the integer below, above, toward zero, nearest with ties away from zero |
+| `neg(x)`, `abs(x)`, `copysign(x, y)`             | the sign bit flipped, cleared, taken from `y`      |
+| `feq(x, y)`, `flt`, `fle`, `fgt`, `fge`          | C's `==`, `<`, `<=`, `>`, `>=`: formulas           |
+| `isnan(x)`, `isinf`, `isfinite`, `iszero`, `isnormal`, `issubnormal`, `signbit` | the class of `x`: formulas |
+| `bits(x)`, `frombits(b)`, `frombits(b):f32`      | the bits of `x` as a `bv[e+p]`, and the value of given bits |
+
+The names are reserved with these numbers of operands. An operation whose result
+is no number gives the one NaN `{nan}`, on every machine; there are no flags and
+no traps. `x / 0` is an infinity or `{nan}`, never an error. There is no `%`
+(write `rem`) and no shift.
+
+**Rounding.** A result that the type does not hold is rounded. The directive
+`rounding even | away | up | down | zero` says how, for what follows it, as
+`overflow` does: to nearest with ties to the even last digit (the default), to
+nearest with ties away from zero, toward `+inf`, toward `-inf`, toward zero. It
+stands on a line, among the parts of a specification or first in the braces of a
+constant, and `reset` restores the default. An operation keeps the rounding it
+was written under, also in a definition used elsewhere.
+
+**Casts convert the number.** `(f32) x` is the number `x`, an integer or a value
+of another format, rounded in the mode in force; `(int[8]) x` and `(bv[8]) x` of
+a floating-point `x` drop its fraction. Where the type does not hold the number
+(a NaN, an infinity, 300 in an `int[8]`), the cast has no value under
+`overflow off` and the atom around it is false; under `overflow on` it is the
+nearest number of the type, and 0 for a NaN. `bits` and `frombits` keep the bits
+instead. A floating-point value meets an integer or another format only through a
+cast, and `overflow off` changes no type of floating-point arithmetic: `x + y`
+has the type of `x` and `y`.
+
+```
+sat {0.1}:f32 + {0.2} = {0.3}                                 T
+sat {0.1}:f64 + {0.2} = {0.3}                                 F
+sat {16777216.0}:f32 + {1.0} = {16777216.0}                   T    (2^24 + 1 has 25 bits)
+rounding up. sat {16777216.0}:f32 + {1.0} = {16777218.0}      T
+sat {1.0}:f32 / {0.0} = {inf}                                 T
+sat {0.0}:f32 / {0.0} = {nan}                                 T
+sat {-0.0}:f32 < {0.0}                                        T
+sat flt({-0.0}:f32, {0.0})                                    F
+sat feq({nan}:f32, {nan})                                     F
+sat bits({1.0}:f32) = {#x3f800000}:bv[32]                     T
+sat (f32) {16777217}:int[32] = {16777216.0}                   T
+sat (int[8]) {-2.7}:f32 = {-2}:int[8]                         T
+valid all x:float[4,4] all y:float[4,4] (x + y = y + x)       T
+valid all x:float[4,4] (x + {0.0} = x)                        F    (x = -0.0, or another NaN)
+valid all x:float[4,4] (isfinite(x) -> ex y fgt(y, x))        T
+```
+
+The operations are computed by one implementation, the same for constants, for a
+run and for the questions given to the solver, and never by the floating point of
+the machine.
 
 ### Division and remainder by zero
 

@@ -3,6 +3,7 @@
 #ifndef __IDNI__TAU__TAU_TREE_FROM_PARSER_TMPL_H__
 #define __IDNI__TAU__TAU_TREE_FROM_PARSER_TMPL_H__
 
+#include "floating_point/float_calls.h" // the formats and the operations
 #include <set>
 
 #include "tau_tree.h"
@@ -620,6 +621,51 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		return rewriter::replace_until<node>(n, change, in_entry);
 	};
 
+	// The call @p ref, standing as a term when @p as_term, of an operation
+	// on floating-point values: a node bf_float_op or bf_float_test, or a
+	// marked cast for bits(x) and frombits(b). nullptr when it is a call of
+	// another name.
+	auto float_call_of = [&r](tref ref, bool as_term) -> tref {
+		using tau = tree<node>;
+		if (!pack_owns_ba_type_name<node>("float")) return nullptr;
+		const auto& t = tau::get(ref);
+		if (!t.has_child() || !t.first_tree().is(tau::sym)) return nullptr;
+		const std::string name = t.first_tree().get_string();
+		trefs args;
+		tref typed = nullptr;
+		for (tref c : t.children()) {
+			const auto& ct = tau::get(c);
+			if (ct.is(tau::ref_args)) for (tref a : ct.children())
+				args.push_back(tau::trim_right_sibling(
+					tau::get(a).first()));
+			else if (ct.is(tau::typed)) typed = tau::trim_right_sibling(c);
+			else if (!ct.is(tau::sym)) return nullptr;
+		}
+		auto refuse = [&](const std::string& why) {
+			r.error(code::type_error, why, {{label::value,
+				truncate_for_message(TAU_TO_STR(ref))}});
+			return ref;
+		};
+		if (args.size() == 1 && (name == "bits" || name == "frombits")) {
+			// the type is that of the value, or taken from the position
+			tref type = typed ? typed : tau::get(tau::typed, tau::get(
+				node(tau::type, dict(name == "bits" ? "bv" : "float"))));
+			return tau::get(node(tau::bf_cast, cast_bits, 1,
+				get_ba_type_id<node>(type)), args[0]);
+		}
+		const auto* op = float_core::find_operation(name, args.size());
+		if (!op) return nullptr;
+		if (typed) return refuse("a call of " + name + " has the type of its "
+			"operands: write the type on one of them");
+		if (op->is_test == as_term) return refuse(op->is_test
+			? name + " is true or false: a formula, not a term"
+			: name + " gives a value: a term, not a formula");
+		float_core::call c;
+		c.op = op->op;
+		return tau::get(node(op->is_test ? tau::bf_float_test
+			: tau::bf_float_op, c.pack(), !op->is_test, 0), args);
+	};
+
 	auto transformer = [&](tref t, [[maybe_unused]] tref parent) {
 		if (m_ex(t)) return true; // already transformed
 		const auto& ptr = parse_tree::get(t); // get parse tree node
@@ -632,7 +678,7 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 
 		// simple renaming transformations
 		// TODO (LOW) this should be supported directly by the parser
-		auto retype_nonterminal = [&nt]() -> type {
+		auto retype_nonterminal = [&nt, &ptr, &m_get]() -> type {
 			if (is_parsed_wff(nt)) return wff;
 			if (is_parsed_bf(nt)) return bf;
 			switch (nt) { // of intermediate nodes
@@ -658,6 +704,17 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				// type_name, used for a parent in type_parents.
 				case type_ref_name:
 					nt = tau_parser::type_name; break;
+				// `rounding ...` is parsed as a form of the overflow
+				// directive, and so is the command it is.
+				case tau_parser::overflow_directive:
+					if (m_get(ptr.first()).is(tau_parser::rounding_sym))
+						nt = tau_parser::rounding_directive;
+					break;
+				case tau_parser::overflow_cmd:
+					if (m_get(ptr.first()).is(
+						tau_parser::rounding_directive))
+							nt = tau_parser::rounding_cmd;
+					break;
 				default: break;
 			}
 			return static_cast<type>(nt);
@@ -884,6 +941,45 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 							: "an integer width is a number from 1 to 65535",
 							{{label::value, family + "[" + w + "]"}});
 				}
+				// float[e,p], and the short names of the usual formats
+				const std::string name = m_get(ch[0]).get_string();
+				if (const auto f = float_core::named_format(name);
+					f && ch.size() == 1 && pack_owns_ba_type_name<node>(name))
+				{
+					x = tree<node>::get(node(nt, dict("float"), is_term,
+						ba_type), trefs{
+							get(node::type::subtype, tree<node>::get_num(f->e)),
+							get(node::type::subtype, tree<node>::get_num(f->p))
+						});
+					break;
+				}
+				if (name == "float" && pack_owns_ba_type_name<node>(name)) {
+					std::string written = "float";
+					std::vector<uint64_t> numbers;
+					for (size_t i = 1; i < ch.size(); ++i) {
+						const std::string s = parse_tree::get(ch[i])
+							.get_terminals();
+						written += (i == 1 ? "[" : ",") + s;
+						numbers.push_back(parse_whole_integer<uint64_t>(s)
+							.value_or(0));
+					}
+					if (ch.size() > 1) written += "]";
+					if (numbers.size() == 1 || (numbers.size() == 2
+						&& !float_core::is_format(numbers[0], numbers[1])))
+						r.error(code::invalid_argument, "a floating-point "
+							"type is float[e,p], e exponent bits from 3 to 15 "
+							"and a precision p from 2 to 113 that is at most "
+							"2^(e-1) - 1, as f16, f32, f64 and f128 are",
+							{{label::value, written}});
+				}
+				if (ch.size() == 3) {
+					if (name != "float") r.error(code::invalid_argument,
+						"only a floating-point type takes two numbers",
+						{{label::name, name}});
+					x = get(node(nt, name_data, is_term, ba_type),
+						trefs{ m_ref(ch[1]), m_ref(ch[2]) });
+					break;
+				}
 				x = ch.size() == 2
 					? get(node(nt, name_data, is_term, ba_type),
 						m_ref(ch[1]))
@@ -967,7 +1063,9 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				// and the name is checked again after flattening.
 				ba_type = get_ba_type_id<node>(
 					tree<node>::get(tree<node>::typed, ch[0]));
-				x = getx(trefs{ch.back()});
+				// marked as written: from and to a floating-point type
+				// it converts the number (cast_mark)
+				x = get(node(nt, cast_written, is_term, ba_type), ch.back());
 				break;
 			}
 
@@ -993,6 +1091,11 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 					ch = std::move(*joined);
 				}
 				x = getx(ch);
+				// a call of a floating-point operation
+				if ((nt == bf_ref || nt == wff_ref) && ch.size() == 1
+					&& tree<node>::get(ch[0]).is(tree<node>::ref))
+						if (tref c = float_call_of(ch[0], nt == bf_ref))
+							x = c;
 				// a history reference standing as a formula: the stored
 				// tree, as it is typed
 				if (nt == wff && options.history_lookup && ch.size() == 1

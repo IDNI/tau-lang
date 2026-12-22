@@ -426,6 +426,23 @@ TEST_SUITE("cpp_codegen atom ground expressions") {
 		}
 	}
 
+	TEST_CASE("a floating-point operation is rebuilt with its data") {
+		for (const char* src : { "o1[t]:f32 = i1[t]:f32 + i2[t]:f32",
+			"o1[t]:f32 = fma(i1[t]:f32, i2[t]:f32, i1[t]:f32)",
+			"o1[t]:f32 = (f32) i1[t]:int[8]", "o1[t]:int[8] = (int[8]) i1[t]:f32" })
+		{
+			INFO(std::string(src));
+			tref atom = parse_wff_or_fail(src);
+			REQUIRE(atom != nullptr);
+			auto e = codegen_detail::build_atom_ground_expr<node_t>(atom);
+			REQUIRE(e.has_value());
+			INFO(e.value());
+			CHECK(has(e.value(), "build_bf_float_op<"));
+			CHECK(has(e.value(), "\"o1\""));
+			CHECK(has(e.value(), "\"i1\""));
+		}
+	}
+
 	TEST_CASE("each binary operator of an operand is rebuilt with its own builder") {
 		for (auto [src, fn] : std::initializer_list<
 			std::pair<const char*, const char*>>{

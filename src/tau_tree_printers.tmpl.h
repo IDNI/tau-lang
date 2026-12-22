@@ -6,6 +6,7 @@
 #include "tau_tree.h"
 #include "utils.h"
 #include "natural_bits.h"
+#include "floating_point/float_calls.h" // the formats and the operations
 #include "second_order/so_link.h"
 #include "ltl_aba_limits.h" // tau_body_definition_names
 
@@ -94,6 +95,8 @@ std::ostream& operator<<(std::ostream& os, const node<BAs...>& n) {
 			|| nt == tau::bf_shl
 			|| nt == tau::bf_min
 			|| nt == tau::bf_max
+			|| nt == tau::bf_float_op
+			|| nt == tau::bf_float_test
 			|| nt == tau::bf_f
 			|| nt == tau::bf_t
 			// added for debugging purposes in overloading
@@ -723,6 +726,48 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 			ty = n.first_tree().get_ba_type();
 		return ty;
 	};
+	// How a cast from or to a floating-point type is written. In a typed tree
+	// it keeps the bits, and `(T) x` would read back as the conversion of the
+	// number, so it is written with bits(x) and frombits(b); over the call of
+	// an operation of its own type it is not written at all.
+	enum class float_cast { no, hidden, bits, frombits, rebits };
+	auto float_cast_of = [&bf_type](const tau& c) {
+		if (!c.is(bf_cast) || c.value.data == cast_written
+			|| !c.has_child())
+			return float_cast::no;
+		// the family and, of `float[e,p]`, the format
+		using reading = std::pair<std::string, float_core::format>;
+		auto read = [](size_t type) -> reading {
+			tref tree_of = type ? ba_types<node>::type_tree_or_null(type)
+				: nullptr;
+			if (!tree_of) return { {}, { 0, 0 } };
+			const auto& ty = get(tree_of)[0];
+			reading of{ ty.get_string(), { 0, 0 } };
+			if (of.first == "float" && ty.children_size() == 2)
+				of.second = { static_cast<size_t>(ty[0][0].get_num()),
+					static_cast<size_t>(ty[1][0].get_num()) };
+			return of;
+		};
+		const reading to = read(c.get_ba_type());
+		const bool to_float = to.first == "float";
+		if (c.value.data == cast_bits)
+			return to_float ? float_cast::frombits : float_cast::bits;
+		reading from;
+		const auto& operand = c.first_tree();
+		if (operand.has_child() && operand[0].is(bf_float_op)) {
+			const auto k = float_core::call::unpack(operand[0].value.data);
+			using float_core::operation;
+			from = k.op == operation::to_unsigned
+				? reading{ "bv", { 0, 0 } } : k.op == operation::to_signed
+				? reading{ "int", { 0, 0 } } : reading{ "float",
+					k.op == operation::convert ? k.to : k.of };
+			if (from == to) return float_cast::hidden;
+		} else from = read(bf_type(c.first()));
+		const bool from_float = from.first == "float";
+		return from_float && to_float ? float_cast::rebits
+			: from_float ? float_cast::bits
+			: to_float ? float_cast::frombits : float_cast::no;
+	};
 	auto is_exact_cast = [](const tau& c) {
 		return c.is(bf_cast) && c.value.ext != 0;
 	};
@@ -1059,7 +1104,8 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 		switch (nt) {
 			case bf_interval: case bf_eq: case bf_neq: case bf_lt:
 			case bf_nlt: case bf_lteq: case bf_nlteq: case bf_gt:
-			case bf_ngt: case bf_gteq: case bf_ngteq: return true;
+			case bf_ngt: case bf_gteq: case bf_ngteq:
+			case bf_float_test: return true;
 			default: return false;
 		}
 	};
@@ -1253,7 +1299,8 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 		static const std::set<size_t> no_wrap_for = {
 			bf_ref, bf_neg, ba_constant, bf_t,
 			bf_f, wff_ref, wff_neg, wff_t, wff_f, constraint, capture,
-			variable, ref_args, start, bf_min, bf_max
+			variable, ref_args, start, bf_min, bf_max, bf_float_op,
+			bf_float_test
 		};
 		// priority map (lower number = higher priority)
 		static const std::map<size_t, size_t> prio = {
@@ -1344,6 +1391,8 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 			// call-style, self-delimiting like ref_args
 			{ bf_min,             900 },
 			{ bf_max,             900 },
+			{ bf_float_op,        900 },
+			{ bf_float_test,      900 },
 		};
 
 		// their relative binding and associativity are not worth relying
@@ -1510,7 +1559,8 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 		if (!parent) { tail[n] = true; return; }
 		const auto& par = get(parent);
 		static const std::set<size_t> suffixed = { bf_neg, ref_args,
-			ref_arg, bf_min, bf_max, offsets, constraint };
+			ref_arg, bf_min, bf_max, bf_float_op, bf_float_test, offsets,
+			constraint };
 		const trefs ch = par.get_children();
 		const bool last = !ch.empty() && ch.back() == n;
 		tail[n] = last && !suffixed.contains(par.get_type())
@@ -1771,7 +1821,13 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 				// nothing, but its operand still prints its types
 				// (off_text)
 				const arith_frame* f = arith_frame_at(ref);
-				if (!f || f->how != arith_print::cast_out) {
+				if (const auto how = float_cast_of(t); how != float_cast::no)
+				{
+					if (how == float_cast::frombits
+						|| how == float_cast::rebits) out("frombits(");
+					if (how == float_cast::bits
+						|| how == float_cast::rebits) out("bits(");
+				} else if (!f || f->how != arith_print::cast_out) {
 					out("(");
 					if (tref ba_type_tree = ba_types<node>::
 						type_tree_or_null(t.get_ba_type());
@@ -1786,6 +1842,33 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 
 			case bf_min:            out("min("); break;
 			case bf_max:            out("max("); break;
+			case bf_float_op:
+			case bf_float_test: {
+				// as it is read back: an operator in parentheses, a
+				// conversion as a cast, whose operand is a typing scope of
+				// its own, or a call
+				using float_core::operation;
+				const auto k = float_core::call::unpack(t.value.data);
+				switch (k.op) {
+				case operation::add: case operation::sub:
+				case operation::mul: case operation::div:
+					out("("); break;
+				case operation::from_unsigned: case operation::from_signed:
+					out("((" + float_core::type_name(k.of) + ") ("), ++in_cast;
+					break;
+				case operation::convert:
+					out("((" + float_core::type_name(k.to) + ") ("), ++in_cast;
+					break;
+				case operation::to_unsigned: case operation::to_signed:
+					out(std::string(k.op == operation::to_signed ? "((int["
+						: "((bv[") + std::to_string(k.width) + "]) (");
+					++in_cast;
+					break;
+				default:
+					out(std::string(float_core::operation_name(k.op)) + "(");
+				}
+				break;
+			}
 
 			case wff_sometimes:     out("F "); break;
 			case wff_always:        out("always "); break;
@@ -1860,6 +1943,22 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 					const std::string& s = t.get_string();
 					out(s.substr(0, s.find('.')));
 				} else out(t.get_string());
+				break;
+			case tau_parser::type:
+				// a type of two numbers prints whole, by its short name
+				// when it has one: `f32`, `float[4,4]`
+				if (t.children_size() == 2) {
+					const uint64_t e = t[0][0].get_num(),
+						p = t[1][0].get_num();
+					out(t.get_string() == "float"
+						&& float_core::is_format(e, p)
+						? float_core::type_name({ static_cast<size_t>(e),
+							static_cast<size_t>(p) })
+						: t.get_string() + "[" + std::to_string(e) + ","
+							+ std::to_string(p) + "]");
+					return false;
+				}
+				out(t.get_string());
 				break;
 			default:
 				if (is_string_nt(nt)) {
@@ -2040,6 +2139,7 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 					|| t.child_is(tau::ba_constant)
 					|| bit_alone || (after_name && (stream || bit
 						|| r.child_is(bf_min) || r.child_is(bf_max)
+						|| r.child_is(bf_float_op)
 						|| r.child_is(bf_ref)))) {
 					// a space after letters ending in `ex` or `all`
 					// (`e x`, `f e x`, `a l l`) reads as a quantifier
@@ -2130,6 +2230,14 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 
 			case bf_interval:       out(" <= "); last_quant_nt = nul; break;
 
+			case bf_float_op: {
+				using float_core::operation;
+				const auto op = float_core::call::unpack(p.value.data).op;
+				out(op == operation::add ? "+" : op == operation::sub ? "-"
+					: op == operation::mul ? "*" : op == operation::div
+					? "/" : ", ");
+				break;
+			}
 			case rec_relation:
 				// the return type of a function
 				if (tref ty = printed_head_type<node>(left, p[1].get()))
@@ -2141,6 +2249,7 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 				[[fallthrough]];
 			case bf_min:
 			case bf_max:
+			case bf_float_test:
 			case offsets:
 			case type_parents:      // ", "-separated type_name list
 			case tuple:             out(", "); // ", "-separated member list
@@ -2249,7 +2358,21 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 			arith_frames.pop_back();
 		}
 		switch (nt) {
-			case bf_cast:           --in_cast; break;
+			case bf_cast: {
+				--in_cast;
+				const auto how = float_cast_of(t);
+				if (how == float_cast::no || how == float_cast::hidden)
+					break;
+				out(how == float_cast::rebits ? "))" : ")");
+				// a bare `float` is no type to write: its format is given
+				// by the position
+				if (how != float_cast::bits)
+					if (tref type_tree = ba_types<node>::type_tree_or_null(
+						t.get_ba_type()); type_tree
+						&& get(type_tree)[0].children_size() == 2)
+							out(get(type_tree));
+				break;
+			}
 			case bf_neg:            out("'");
 						last_quant_nt = nul; break;
 			case main:
@@ -2282,6 +2405,19 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 						else --in_call;
 						break;
 			case bf_min:
+			case bf_float_op: {
+				using float_core::operation;
+				const auto op = float_core::call::unpack(t.value.data).op;
+				const bool cast = op == operation::from_unsigned
+					|| op == operation::from_signed
+					|| op == operation::convert
+					|| op == operation::to_unsigned
+					|| op == operation::to_signed;
+				if (cast) --in_cast;
+				out(cast ? "))" : ")");
+				break;
+			}
+			case bf_float_test:
 			case bf_max:            out(")"); break;
 			case bf_f:
 			case bf_t: {

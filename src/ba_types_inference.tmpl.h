@@ -228,13 +228,14 @@ bool is_top_level_bf(tref parent) {
 		case tau::bf_add: case tau::bf_sub: case tau::bf_mul:
 		case tau::bf_div: case tau::bf_mod: case tau::bf_shr:
 		case tau::bf_shl: case tau::bf_min: case tau::bf_max:
+		case tau::bf_float_op:
 		// bf quantifiers
 		case tau::bf_fall: case tau::bf_fex:
 		// bf atomic formulas
 		case tau::bf_eq: case tau::bf_neq: case tau::bf_lteq:
 		case tau::bf_nlteq: case tau::bf_gt: case tau::bf_ngt:
 		case tau::bf_gteq: case tau::bf_ngteq: case tau::bf_lt:
-		case tau::bf_nlt: case tau::bf_interval:
+		case tau::bf_nlt: case tau::bf_interval: case tau::bf_float_test:
 			return false;
 		default:
 			return true;
@@ -477,7 +478,9 @@ std::optional<inference_error> type_free_cast_operand_vars(tref& fm,
 				env.emplace_back(k, ++scopes), ++pushed;
 			}
 		}
-		if (!annotating && !under_cast && is_atomic_fm<node>(n)) {
+		if (!annotating && !under_cast && (is_atomic_fm<node>(n)
+			|| (t.is(tau::wff) && t.child_is(tau::bf_float_test))))
+		{
 			trefs vars;
 			std::set<size_t> tys;
 			atom_leaves(n, vars, tys);
@@ -1526,7 +1529,8 @@ std::variant<tref, inference_error, parse_error> update(
 			case tau::bf_interval: case tau::bf_eq: case tau::bf_neq:
 			case tau::bf_lteq: case tau::bf_nlteq: case tau::bf_gt:
 			case tau::bf_ngt: case tau::bf_gteq: case tau::bf_ngteq:
-			case tau::bf_lt: case tau::bf_nlt: case tau::bf_or:
+			case tau::bf_lt: case tau::bf_nlt: case tau::bf_float_test:
+			case tau::bf_or:
 			case tau::bf_xor: case tau::bf_and: case tau::bf_neg: {
 				// all types allowed; no is_processed check — always propagate child changes
 				auto nn = update_default<node>(n, changes);
@@ -1539,14 +1543,25 @@ std::variant<tref, inference_error, parse_error> update(
 			case tau::bf_add: case tau::bf_sub: case tau::bf_mul:
 			case tau::bf_div: case tau::bf_mod: case tau::bf_shr:
 			case tau::bf_shl: case tau::bf_xnor: case tau::bf_nand:
-			case tau::bf_nor: case tau::bf_min: case tau::bf_max: {
-				// requires a type that declares arith_ops
+			case tau::bf_nor: case tau::bf_min: case tau::bf_max:
+			case tau::bf_float_op: {
 				auto nn = update_default<node>(n, changes);
+				// A floating-point operation of a tree typed before has its
+				// type, the bits of its value: a conversion's is not that
+				// of its operand.
+				if (nt == tau::bf_float_op && float_core::call::unpack(
+					tau::get(n).value.data).is_typed())
+				{
+					if (nn != n) changes.insert_or_assign(n, nn);
+					break;
+				}
+				// requires a type that declares arith_ops
 				if(!to_be_updated.contains(nt) && !to_be_updated.contains(tau::typeable_symbol)) {
 					if (nn != n) changes.insert_or_assign(n, nn);
 				} else if (options.off_state && nt != tau::bf_nand
 					&& nt != tau::bf_nor && nt != tau::bf_xnor
-					&& nt != tau::bf_min && nt != tau::bf_max)
+					&& nt != tau::bf_min && nt != tau::bf_max
+					&& nt != tau::bf_float_op)
 				{
 					// Under `overflow off` only the width rule types an
 					// arithmetic operator (off_typer): a typed one keeps
@@ -1989,8 +2004,30 @@ std::vector<size_t> off_head_params(tref head) {
 	return ps;
 }
 
+// The rounding mode the directive `rounding ...` under @p n names.
+template <NodeType node>
+float_core::rounding rounding_directive_mode(tref n) {
+	using tau = tree<node>;
+	const auto& t = tau::get(n);
+	auto says = [&](size_t nt) {
+		return t.find_top([nt](tref x) {
+			return tau::get(x).value.nt == nt; }) != nullptr; };
+	return says(tau::rounding_away) ? float_core::rounding::away
+		: says(tau::rounding_up) ? float_core::rounding::up
+		: says(tau::rounding_down) ? float_core::rounding::down
+		: says(tau::rounding_zero) ? float_core::rounding::zero
+		: float_core::rounding::even;
+}
+
+// Whether @p n holds a `rounding` directive.
+template <NodeType node>
+bool holds_rounding_directive(tref n) {
+	return tree<node>::get(n).find_top(
+		is<node, tree<node>::rounding_directive>) != nullptr;
+}
+
 // Whether @p n is a REPL line or a specification with an `overflow on|off`
-// directive among its commands or parts.
+// or a `rounding` directive among its commands or parts.
 template <NodeType node>
 bool off_has_directive_parts(tref n) {
 	using tau = tree<node>;
@@ -2000,10 +2037,13 @@ bool off_has_directive_parts(tref n) {
 	// `overflow off`, or, while the mode is `off`, any directive or a
 	// `reset`. Under `overflow on` a line or specification without one is
 	// typed as a whole, as on devel, whatever `overflow on` or `reset` it
-	// holds.
+	// holds. A `rounding` directive always splits.
 	if (t.is(tau::cli)) {
 		for (tref c : t.children())
-			if (tau::get(c).find_top(is<node, tau::overflow_off>)
+			if (holds_rounding_directive<node>(c)
+				|| (rounding_mode != float_core::rounding::even
+					&& tau::get(c).find_top(is<node, tau::reset_cmd>))
+				|| tau::get(c).find_top(is<node, tau::overflow_off>)
 				|| (arith_overflow_off
 					&& (tau::get(c).find_top(is<node,
 							tau::overflow_directive>)
@@ -2014,9 +2054,10 @@ bool off_has_directive_parts(tref n) {
 	if (t.is(tau::spec))
 		if (tref ds = tt(n) | tau::definitions | tt::ref; ds)
 			for (tref d : tau::get(ds).children())
-				if (tau::get(d).is(tau::overflow_directive)
+				if (tau::get(d).is(tau::rounding_directive)
+					|| (tau::get(d).is(tau::overflow_directive)
 					&& (arith_overflow_off
-						|| tau::get(d).find_top(is<node, tau::overflow_off>)))
+						|| tau::get(d).find_top(is<node, tau::overflow_off>))))
 					return true;
 	return false;
 }
@@ -2498,6 +2539,23 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 	return r;
 }
 
+// The typed tree of the inference @p r with the operators whose meaning
+// depends on how a type reads its bits written over the types the engines
+// read. The typing runs with the hooks off, which build them so. A tree
+// lowered already is left as it is.
+template <NodeType node>
+std::pair<tref, subtree_map<node, size_t>> lower_inferred(
+		std::pair<tref, subtree_map<node, size_t>> r,
+		const type_inference_options& options) {
+	if (!r.first) return r;
+	auto lowered = pack_lower_readings<node>(r.first);
+	if (lowered.has_value()) return r.first = lowered.value(), r;
+	if (options.diagnostics)
+		options.diagnostics->append(std::move(lowered).report());
+	else LOG_ERROR << std::move(lowered).report();
+	return { nullptr, {} };
+}
+
 // One pass of infer_ba_types, with the constant types known so far.
 template <NodeType node>
 std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
@@ -2511,6 +2569,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 	// for the rest of @p n only (a REPL session runs its directive
 	// commands itself).
 	overflow_mode_scope keep_mode(arith_overflow_off);
+	rounding_mode_scope keep_rounding(rounding_mode);
 
 	// In order to infer types of function symbols depending on predefined
 	// definitions, we keep a map of those present symbol definitions
@@ -2549,6 +2608,10 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 		auto r = infer_ba_types_region<node>(c, global,
 			available_function_symbols, params, options);
 		if (!r.first) return nullptr;
+		// the operators that read the rounding mode, in the mode in force
+		// for this part
+		r = lower_inferred<node>(std::move(r), options);
+		if (!r.first) return nullptr;
 		for (auto& [k, v] : r.second) global.insert_or_assign(k, v);
 		return r.first;
 	};
@@ -2569,6 +2632,12 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 			return true;
 		};
 		for (tref c : t.children()) {
+			if (holds_rounding_directive<node>(c)) {
+				if (!flush()) return failed;
+				rounding_mode = rounding_directive_mode<node>(c);
+				out.push_back(c);
+				continue;
+			}
 			if (tau::get(c).find_top(is<node, tau::overflow_directive>)) {
 				const bool to = off_directive_is_off<node>(c)
 					? (pack_widening_active<node>() ? arith_overflow_off
@@ -2580,12 +2649,14 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 				out.push_back(c);
 				continue;
 			}
-			// `reset` restores the default mode for what follows it
+			// `reset` restores the default modes for what follows it
 			if (tau::get(c).find_top(is<node, tau::reset_cmd>)
-				&& arith_overflow_off != !overflow_on_by_default)
+				&& (arith_overflow_off != !overflow_on_by_default
+					|| rounding_mode != float_core::rounding::even))
 			{
 				if (!flush()) return failed;
 				arith_overflow_off = !overflow_on_by_default;
+				rounding_mode = float_core::rounding::even;
 			}
 			run.push_back(c);
 		}
@@ -2597,6 +2668,11 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 		if (tau::get(c).is(tau::definitions)) {
 			trefs ds;
 			for (tref d : tau::get(c).children()) {
+				if (tau::get(d).is(tau::rounding_directive)) {
+					rounding_mode = rounding_directive_mode<node>(d);
+					ds.push_back(d);
+					continue;
+				}
 				if (tau::get(d).is(tau::overflow_directive)) {
 					arith_overflow_off = off_directive_is_off<node>(d);
 					ds.push_back(d);
@@ -2651,6 +2727,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_by_command(tref n,
 		~line_guard() { uc.line_rules.clear(); }
 	} guard{ uc };
 	overflow_mode_scope keep_mode(arith_overflow_off);
+	rounding_mode_scope keep_rounding(rounding_mode);
 	const bool modes = !arith_planned_run && off_has_directive_parts<node>(n);
 	subtree_map<node, size_t> scope;
 	if (global_scope) scope = *global_scope;
@@ -2658,6 +2735,11 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_by_command(tref n,
 	if (definition_heads) heads = *definition_heads;
 	trefs out;
 	for (tref c : tau::get(n).children()) {
+		if (modes && holds_rounding_directive<node>(c)) {
+			rounding_mode = rounding_directive_mode<node>(c);
+			out.push_back(c);
+			continue;
+		}
 		if (modes && tau::get(c).find_top(is<node, tau::overflow_directive>)) {
 			const bool to = off_directive_is_off<node>(c)
 				? (pack_widening_active<node>() ? arith_overflow_off : true)
@@ -2667,8 +2749,10 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_by_command(tref n,
 				out.push_back(c);
 				continue;
 			}
-		} else if (modes && tau::get(c).find_top(is<node, tau::reset_cmd>))
+		} else if (modes && tau::get(c).find_top(is<node, tau::reset_cmd>)) {
 			arith_overflow_off = !overflow_on_by_default;
+			rounding_mode = float_core::rounding::even;
+		}
 		// a line of this one command, as infer_ba_types_pass types a run
 		auto [line, types] = infer_ba_types<node>(
 			tau::get(tau::get(n).value, trefs{ c }), &scope, &heads,
@@ -3064,16 +3148,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		const type_inference_options& options) {
 	auto r = infer_ba_types_unlowered<node>(n, global_scope,
 		definition_heads, options);
-	if (!r.first) return r;
-	// The typing ran with the hooks off, which build an operator over
-	// signed operands with those the engines read: it is done here. A tree
-	// lowered already is left as it is.
-	auto lowered = pack_lower_readings<node>(r.first);
-	if (lowered.has_value()) return r.first = lowered.value(), r;
-	if (options.diagnostics)
-		options.diagnostics->append(std::move(lowered).report());
-	else LOG_ERROR << std::move(lowered).report();
-	return { nullptr, {} };
+	return lower_inferred<node>(std::move(r), options);
 }
 
 // fall and fex bind a variable inside a term. Type inference opens a scope
@@ -4012,7 +4087,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				// a formula.
 			case tau::bf_eq: case tau::bf_neq: case tau::bf_lteq: case tau::bf_nlteq:
 			case tau::bf_gt: case tau::bf_ngt: case tau::bf_gteq: case tau::bf_ngteq:
-			case tau::bf_lt: case tau::bf_nlt:
+			case tau::bf_lt: case tau::bf_nlt: case tau::bf_float_test:
 			case tau::bf_interval: {
 				// Under `overflow off` an argument, and an atom with
 				// arithmetic, a call or a cast, is typed by the width rule when
@@ -4336,7 +4411,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				// a formula.
 			case tau::bf_eq: case tau::bf_neq: case tau::bf_lteq: case tau::bf_nlteq:
 			case tau::bf_gt: case tau::bf_ngt: case tau::bf_gteq: case tau::bf_ngteq:
-			case tau::bf_lt: case tau::bf_nlt:
+			case tau::bf_lt: case tau::bf_nlt: case tau::bf_float_test:
 			case tau::bf_interval: {
 				// For children whose subtree contains a bf_cast, pick up
 				// the pre-typed version from transformed (produced by
@@ -4648,8 +4723,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				size_t resolved = resolver.type_id_of(canonize<node>(n));
 				if (resolved && !is_untyped<node>(resolved)
 						&& resolved != tau::get(n).get_ba_type())
-					new_n = tau::get_typed(tau::bf_cast,
-						tau::get(new_n).first(), resolved);
+					new_n = tau::get(tau::get(new_n).value.ba_retype(resolved),
+						tau::get(new_n).first());
 				if (new_n != n) transformed.insert_or_assign(n, new_n);
 				break;
 			}
@@ -4735,7 +4810,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			case tau::bf_eq: case tau::bf_neq: case tau::bf_lteq:
 			case tau::bf_nlteq: case tau::bf_gt: case tau::bf_ngt:
 			case tau::bf_gteq: case tau::bf_ngteq: case tau::bf_lt:
-			case tau::bf_nlt: case tau::bf_interval:
+			case tau::bf_nlt: case tau::bf_interval: case tau::bf_float_test:
 				if (off_needs_typing<node>(x) && !off_has_capture<node>(x))
 					atoms.push_back(x);
 				continue;

@@ -5,6 +5,7 @@
 
 #include "boolean_algebras/bv/bv_ba.h" // Only for IDE resolution, not really needed.
 #include "bv_lowering.h"               // Only for IDE resolution, not really needed.
+#include "float_lowering.h"
 
 #include <algorithm>
 #include <functional>
@@ -16,6 +17,13 @@
 namespace idni::tau_lang {
 
 namespace bv_lowering_detail {
+
+/// Whether the values of the type @p type, over n bits, are not read as the
+/// unsigned numbers of `bv[n]`.
+template <NodeType node>
+bool is_read_apart(size_t type) {
+	return is_int_type_family<node>(type) || is_float_type_family<node>(type);
+}
 
 /// The builders of the lowering and of its inverse, over terms (`bf` nodes).
 template <NodeType node>
@@ -219,7 +227,7 @@ template <NodeType node>
 tref bv_carrier_term(tref t) {
 	using ts = bv_lowering_detail::terms<node>;
 	const size_t type = ts::type_of(t), n = ts::width(type);
-	if (!n || !is_int_type_family<node>(type)) return t;
+	if (!n || !bv_lowering_detail::is_read_apart<node>(type)) return t;
 	const size_t target = bv_type_id<node>(n);
 	if (const auto v = ts::value(t)) return ts::constant(*v, target);
 	use_hooks_guard<node> hooks_on(true);
@@ -332,15 +340,21 @@ result<tref> lower_bv_readings(tref fm) {
 	result<tref> r;
 	auto is_shift = [](const tau& o) {
 		return o.is(tau::bf_shl) || o.is(tau::bf_shr); };
+	auto is_marked = [](const tau& o) {
+		return o.is(tau::bf_cast) && o.value.data != cast_lowered; };
 	auto concerns = [&](tref x) {
 		const auto& o = tau::get(x);
 		return is_written_call<node>(o) || reads_sign<node>(o)
+			|| is_marked(o) || reads_float<node>(o)
+			|| !float_refusal<node>(o).empty()
 			|| (is_shift(o) && o.children_size() == 2
 				&& is_int_type_family<node>(ts::type_of(o.second())));
 	};
 	if (!fm || !tau::get(fm).find_top(concerns)) return r.with_value(fm);
 	for (tref x : tau::get(fm).select_all(concerns)) {
 		const auto& o = tau::get(x);
+		if (std::string why = float_refusal<node>(o); !why.empty())
+			return r.with_error(code::type_error, why);
 		// A negative amount has no meaning, so an amount is a written
 		// number or an unsigned value; beside an `int[n]` it is cast to that
 		// type, which keeps its bits.
@@ -357,7 +371,7 @@ result<tref> lower_bv_readings(tref fm) {
 		if (o.is(tau::bf_max) && is_written_call<node>(o)) {
 			const size_t type = ts::type_of(o.first());
 			if (type && is_bv_type_family<node>(type)
-				&& !is_int_type_family<node>(type))
+				&& !is_read_apart<node>(type))
 				return r.with_error(code::type_error, "abs is the "
 					"magnitude of a signed value, and `"
 					+ truncate_for_message(TAU_TO_STR(o.first()))
@@ -381,14 +395,18 @@ result<tref> lower_bv_readings(tref fm) {
 		const auto& t = tau::get(n);
 		if (t.is(tau::bf) && t.children_size() == 1) {
 			const auto& o = t.first_tree();
-			if (reads_sign<node>(o)) n = lower_int_symbol<node>(n);
-			else if (is_written_call<node>(o)) {
+			if (reads_float<node>(o)) n = lower_float_symbol<node>(n);
+			else if (reads_sign<node>(o)) n = lower_int_symbol<node>(n);
+			else if (is_written_call<node>(o) || is_marked(o)) {
 				trefs ch = o.get_children();
 				tref plain = tau::get_raw(o.value.replace_data(0),
 					ch.data(), ch.size());
 				n = tau::get_raw(t.value, &plain, 1);
 			}
 		} else if (t.is(tau::wff) && t.children_size() == 1
+			&& reads_float<node>(t.first_tree()))
+				n = lower_float_atom<node>(t.first_tree());
+		else if (t.is(tau::wff) && t.children_size() == 1
 			&& reads_sign<node>(t.first_tree()))
 		{
 			const auto& o = t.first_tree();
@@ -419,7 +437,8 @@ tref bv_carrier_view(tref fm, subtree_map<node, tref>& written) {
 	using ts = bv_lowering_detail::terms<node>;
 	auto signed_node = [](tref x) {
 		const size_t type = tau::get(x).get_ba_type();
-		return type && is_int_type_family<node>(type) && ts::width(type); };
+		return type && bv_lowering_detail::is_read_apart<node>(type)
+			&& ts::width(type); };
 	if (!fm || !tau::get(fm).find_top(signed_node)) return fm;
 	// a term kept as a BDD is not walked here
 	if (tau::get(fm).find_top(is<node, tau::BDD_ID>)) return fm;
@@ -459,10 +478,11 @@ tref bv_carrier_view(tref fm, subtree_map<node, tref>& written) {
 		const auto value = signed_node(x) ? t.value.ba_retype(
 			unsigned_type(t.get_ba_type())) : t.value;
 		tref n = tau::get_raw(value, ch.data(), ch.size());
-		// a cast that kept the bits is one to the operand's own type now
+		// a cast that kept the bits is one to the operand's own type now;
+		// that over a call stays, as no engine reads the call
 		if (t.is(tau::bf) && ts::is_op(n, tau::bf_cast)) {
 			tref o = tau::trim_right_sibling(ts::op_of(n).first());
-			if (ts::type_of(o) == ts::type_of(n)
+			if (!is_float_call<node>(o) && ts::type_of(o) == ts::type_of(n)
 				&& (signed_node(x) || (t[0].has_child()
 					&& signed_node(t[0].first())))) n = o;
 		}
@@ -482,29 +502,49 @@ tref bv_written_view(tref fm, const subtree_map<node, tref>& written) {
 	if (!fm || written.empty()) return fm;
 	// the elimination answers with its terms as trees, no longer as BDDs
 	DBG(assert(!tau::get(fm).find_top(is<node, tau::BDD_ID>));)
-	// The term of int[n] with the bits of @p t: the Boolean and the ring
-	// operators give the same bits there, and any other term is one under a
-	// cast. nullptr when no variable of @p written is met on the way.
-	std::function<std::pair<tref, bool>(tref)> as_int = [&](tref t)
-		-> std::pair<tref, bool>
+	// The type of a variable of @p written in the term @p t outside its
+	// casts, 0 when there is none.
+	auto written_type = [&](tref t) -> size_t {
+		std::vector<tref> todo{ t };
+		while (!todo.empty()) {
+			const auto& x = tau::get(todo.back());
+			todo.pop_back();
+			if (x.is(tau::bf_cast)) continue;
+			if (x.is(tau::variable)) {
+				if (auto it = written.find(x.get()); it != written.end())
+					return tau::get(it->second).get_ba_type();
+				continue;
+			}
+			for (tref c : x.children()) todo.push_back(c);
+		}
+		return 0;
+	};
+	// The term of the type @p type, int[n] or float[e,p], with the bits of
+	// @p t: the Boolean operators give the same bits there, the ring operators
+	// those of int[n], and any other term is one under a cast. False when no
+	// variable of the type is met on the way.
+	std::function<std::pair<tref, bool>(tref, size_t)> as_read =
+		[&](tref t, size_t type) -> std::pair<tref, bool>
 	{
 		t = tau::trim_right_sibling(t);
-		const size_t type = int_type_id<node>(ts::width(ts::type_of(t)));
 		if (const auto v = ts::value(t))
 			return { ts::constant(*v, type), false };
 		const auto& o = ts::op_of(t);
 		if (o.is(tau::variable))
-			if (auto it = written.find(o.get()); it != written.end())
+			if (auto it = written.find(o.get()); it != written.end()
+				&& tau::get(it->second).get_ba_type() == type)
 				return { tau::get_typed(tau::bf, it->second, type), true };
 		switch (o.value.nt) {
 		case tau::bf_and: case tau::bf_or: case tau::bf_xor:
 		case tau::bf_neg: case tau::bf_add: case tau::bf_sub:
 		case tau::bf_mul: {
 			if (o.value.ext) break;
+			if (!is_int_type_family<node>(type) && (o.is(tau::bf_add)
+				|| o.is(tau::bf_sub) || o.is(tau::bf_mul))) break;
 			trefs ch;
 			bool met = false;
 			for (tref c : o.children()) {
-				auto [i, m] = as_int(c);
+				auto [i, m] = as_read(c, type);
 				ch.push_back(i), met = met || m;
 			}
 			if (met) return { tau::get_typed(tau::bf, tau::get(
@@ -537,8 +577,12 @@ tref bv_written_view(tref fm, const subtree_map<node, tref>& written) {
 			&& is_bv_type_family<node>(ts::type_of(t[0].first()))
 			&& ts::width(ts::type_of(t[0].first())))
 		{
-			auto [l, ml] = as_int(t[0].first());
-			auto [r, mr] = as_int(t[0].second());
+			size_t type = written_type(t[0].first());
+			if (!type) type = written_type(t[0].second());
+			auto [l, ml] = type ? as_read(t[0].first(), type)
+				: std::pair<tref, bool>{};
+			auto [r, mr] = type ? as_read(t[0].second(), type)
+				: std::pair<tref, bool>{};
 			// (the terms under a cast are rebuilt already)
 			if (ml || mr) {
 				auto inner = [&](tref s) {
@@ -556,8 +600,12 @@ tref bv_written_view(tref fm, const subtree_map<node, tref>& written) {
 			changed = changed || it != changes.end();
 			ch.push_back(it != changes.end() ? it->second : c);
 		}
-		if (changed) changes.insert_or_assign(x, tau::get_raw(t.value,
-			ch.data(), ch.size()));
+		if (changed) {
+			tref n = tau::get_raw(t.value, ch.data(), ch.size());
+			// the operands of a call are of the types it takes again
+			if (is_float_call<node>(n)) n = float_call_operands<node>(n);
+			changes.insert_or_assign(x, n);
+		}
 		return true;
 	};
 	post_order<node>(fm).search(f);
@@ -768,16 +816,25 @@ tref raise_bv_readings(tref fm) {
 		if (is_opposite(o)) return true;
 		if (!o.is(tau::bf_cast) || !o.has_child()) return false;
 		const size_t to = o.get_ba_type(), from = ts::type_of(o.first());
-		return is_int_type_family<node>(to) != is_int_type_family<node>(from)
-			&& ts::width(to) && ts::width(from);
+		return ts::width(to) && ts::width(from)
+			&& (is_int_type_family<node>(to) != is_int_type_family<node>(from)
+				|| is_float_type_family<node>(to)
+				|| is_float_type_family<node>(from));
 	};
-	if (!fm || !tau::get(fm).find_top(is_reading_cast)) return fm;
+	// the operators on the sign of a floating-point value have no cast
+	auto is_float = [](tref x) {
+		const size_t type = tau::get(x).get_ba_type();
+		return type && is_float_type_family<node>(type); };
+	const bool any_float = fm && tau::get(fm).find_top(is_float);
+	if (!fm || (!any_float && !tau::get(fm).find_top(is_reading_cast)))
+		return fm;
 	use_hooks_guard<node> hooks_off(false);
 	raiser::plains.clear();
 	// From the root down: a shape is read whole, and the operands it gives
 	// are read in turn.
 	auto f = [&](tref x) -> tref {
 		const auto& t = tau::get(x);
+		if (any_float) if (tref y = raise_float_reading<node>(x)) return y;
 		if (t.is(tau::wff) && t.children_size() == 1) {
 			const auto& o = t.first_tree();
 			switch (o.value.nt) {
@@ -844,5 +901,7 @@ tref raise_bv_readings(tref fm) {
 }
 
 } // namespace idni::tau_lang
+
+#include "boolean_algebras/bv/heuristics/float_lowering.tmpl.h"
 
 #endif // __IDNI__TAU__BOOLEAN_ALGEBRAS__BV__HEURISTICS__BV_LOWERING_TMPL_H__
