@@ -171,3 +171,44 @@ add_repl_test(bv_widening-recurrence_values_past_the_cap_are_an_error
 	"g[0](x:bv[40000],y:bv[40000]) := x * y. g[n](x:bv[40000],y:bv[40000]) := g[n-1](x, y) * {1}:bv[40000] + x * y + y * x. normalize g(a:bv[40000], b:bv[40000]) fallback {7}:bv[40000]"
 	"could not be normalized" FAIL_REGEX "%[0-9]+: " TIMEOUT 60
 	FLAGS --bv-widening true REQUIRES bv)
+
+# An equation with one bare stream side stores the exact sum cut to the width
+# of the stream: 7 + 2 is 9, and o1 takes 1. The game of the direct fixpoint
+# route put the values of o1 into the equation as written, which has no bare
+# side then, and compared them with 9: F.
+add_repl_test(bv_widening-stored_sum_sat
+	"sat o1[0]:bv[3] = {7}:bv[3] + {2}:bv[3]" "%1: T[\r\n]"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-stored_sum_at_every_step
+	"sat always (o1[t]:bv[3] = o2[t]:bv[3] + {2}:bv[3] && o2[t]:bv[3] = {7}:bv[3])"
+	"%1: T[\r\n]" FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-stored_sum_of_an_input
+	"realizable always o1[t]:bv[3] = i1[t]:bv[3] + {2}:bv[3]" "%1: T[\r\n]"
+	FLAGS --bv-widening REQUIRES bv)
+# control: a comparison is exact, and no value of 3 bits is above 9
+add_repl_test(bv_widening-compared_sum_is_exact
+	"sat always (o1[t]:bv[3] >= o2[t]:bv[3] + {2}:bv[3] && o2[t]:bv[3] = {7}:bv[3])"
+	"%1: F[\r\n]" FLAGS --bv-widening REQUIRES bv)
+
+# The complement of a constant is taken at the width of its atom, as that of a
+# variable fixed to it: 255 + 253 needs 9 bits, and the complement of 3 there
+# is 508. n took it at 8 bits, 252, and answered F where sat answered T.
+add_repl_test(bv_widening-complement_of_a_constant_normalized
+	"n {3}:bv[8]' = {255}:bv[8] + {253}:bv[8]" "%1: T[\r\n]"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-complement_of_a_fixed_variable_normalized
+	"n ex z:bv[8] (z = {3}:bv[8] && z' = {255}:bv[8] + {253}:bv[8])"
+	"%1: T[\r\n]" FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-complement_of_a_constant_modular
+	"n {3}:bv[8]' = {255}:bv[8] + {253}:bv[8]" "%1: T[\r\n]" REQUIRES bv)
+
+# n of its own result is that result, also where it moved a summand to the
+# other side or wrote a shift as a product: no width is added again.
+add_repl_test(bv_widening-moved_summand_keeps_its_width
+	"n x:bv[8] + y:bv[8] != z:bv[8] + {255}:bv[8]. n %1"
+	"%1: [^\r\n]*bv\\[9\\].*%1: [^\r\n]*bv\\[9\\]"
+	FAIL_REGEX "bv\\[10\\]|%2:|Error" FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-shift_as_a_product_keeps_its_width
+	"n (x:bv[8] << {2}:bv[8]) = y:bv[8] + z:bv[8]. n %1"
+	"%1: [^\r\n]*bv\\[10\\].*%1: [^\r\n]*bv\\[10\\]"
+	FAIL_REGEX "bv\\[(1[1-9]|2[0-9])\\]|%2:|Error" FLAGS --bv-widening REQUIRES bv)

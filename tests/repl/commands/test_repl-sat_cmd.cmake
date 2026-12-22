@@ -1249,9 +1249,15 @@ function(sat_cmd_meet_of_joins _out _joins _extra)
 	endforeach()
 	set(${_out} "sat G (((${_meet})${_extra}) = 1)" PARENT_SCOPE)
 endfunction()
+# Decided without the self-check: a step of the run solves the meet whole, in
+# time that doubles with each join. Six joins are decided with it.
 sat_cmd_meet_of_joins(_big_sat 18 "")
 add_repl_test(sat_cmd-meet_of_independent_joins_equals_1 "${_big_sat}"
-	"%1: T" FAIL_REGEX "%1: F|Error" NO_TRACE TIMEOUT 120)
+	"%1: T" FAIL_REGEX "%1: F|Error" NO_TRACE TIMEOUT 120
+	ENV TAU_LTL_SELF_CHECK_STEPS=0)
+sat_cmd_meet_of_joins(_six_sat 6 "")
+add_repl_test(sat_cmd-meet_of_six_independent_joins_equals_1 "${_six_sat}"
+	"%1: T" FAIL_REGEX "%1: F|Error" NO_TRACE)
 # One operand, over variables of its own, is contradictory: the split must not
 # lose it (the variables o41 and o42 appear last).
 sat_cmd_meet_of_joins(_big_unsat 18

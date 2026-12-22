@@ -30,3 +30,18 @@ add_repl_test(normal_forms-pnf_refuses_binder_over_until
 # A term has no binders to move.
 add_repl_test(normal_forms-pnf_refuses_term "pnf x'"
 	"formula, not for a term" NO_FAIL_REGEX TIMEOUT 60)
+
+# A part that reads no stream has one value at every step, so it needs no
+# temporal operator beside one, and the normal forms print it so. The parse
+# refused the text that n had printed.
+add_repl_test(normal_forms-time_free_part_beside_sometimes
+	"n x = 0 && F o1[t] = 0" "%1: x = 0 && F o1\\[t\\]:tau = 0[\r\n]")
+add_repl_test(normal_forms-time_free_part_under_an_implication
+	"n x = 0 -> G o1[t] = 0. n %1"
+	"%1: x != 0 [|][|] always o1\\[t\\]:tau = 0[\r\n].*%1: x != 0 [|][|] always")
+add_repl_test(normal_forms-bound_part_beside_always
+	"sat (all x (x = 0 || x != 0)) && G o1[t] = 0" "%1: T[\r\n]")
+# control: a part that reads step t is refused
+add_repl_test(normal_forms-relative_part_beside_sometimes_refused
+	"n o2[t] = 0 && F o1[t] = 0"
+	"must be scoped by a temporal quantifier" FAIL_REGEX "%[0-9]+: ")
