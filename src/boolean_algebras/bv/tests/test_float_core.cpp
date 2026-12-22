@@ -22,11 +22,16 @@
 
 namespace {
 
-using namespace idni::tau_lang::float_core;
-using core_t = core<numbers>;
-using word = numbers::word;
+// (the names format and numbers are also the standard library's, which a test
+// has in scope)
+namespace fc = idni::tau_lang::float_core;
+using fmt = fc::format;
+using nums = fc::numbers;
+using fc::rounding;
+using core_t = fc::core<nums>;
+using word = nums::word;
 
-constexpr format small[] = { { 3, 2 }, { 3, 3 }, { 4, 4 } };
+constexpr fmt small[] = { { 3, 2 }, { 3, 3 }, { 4, 4 } };
 /// The first operands of one row of a two-operand operation.
 constexpr unsigned block = 16;
 
@@ -50,7 +55,7 @@ word binary(const core_t& c, std::string_view op, rounding m, const word& x,
 	if (op == "rem") return c.rem(x, y);
 	REQUIRE( op == "classes" );
 	const bool bits[] = { c.less(x, y), c.less_equal(x, y), c.equal(x, y),
-		numbers::ult(c.order_code(x), c.order_code(y)), c.is_nan(x),
+		nums::ult(c.order_code(x), c.order_code(y)), c.is_nan(x),
 		c.is_infinite(x), c.is_zero(x), c.is_normal(x), c.is_subnormal(x),
 		c.is_finite(x) };
 	word r(10);
@@ -71,14 +76,14 @@ word of_hex(std::size_t n, std::string_view s) {
 }
 
 std::uint64_t hash_of(const float_core_tables::row& r) {
-	const format f{ static_cast<std::size_t>(r.e),
+	const fmt f{ static_cast<std::size_t>(r.e),
 		static_cast<std::size_t>(r.p) };
 	const core_t c(f);
 	const auto m = static_cast<rounding>(r.mode);
 	const std::size_t n = f.width();
 	const unsigned size = 1u << n;
 	const std::string_view op = r.op;
-	auto x_of = [n](unsigned x) { return numbers::number(n, x); };
+	auto x_of = [n](unsigned x) { return nums::number(n, x); };
 	hash h;
 	if (op == "fma") {
 		for (unsigned y = 0; y < size; ++y)
@@ -91,13 +96,13 @@ std::uint64_t hash_of(const float_core_tables::row& r) {
 				: c.convert(m, x_of(x), small[r.first]));
 	} else if (op.starts_with("from_")) {
 		for (unsigned i = 0; i < (1u << r.first); ++i)
-			h.add(c.from_integer(m, numbers::number(r.first, i),
+			h.add(c.from_integer(m, nums::number(r.first, i),
 				op == "from_signed"));
 	} else if (op.starts_with("to_")) {
 		for (unsigned x = 0; x < size; ++x) {
 			const auto i = c.to_integer(x_of(x), r.first,
 				op == "to_signed");
-			h.add(numbers::concat(numbers::number(1,
+			h.add(nums::concat(nums::number(1,
 				i.exact_range ? 0 : 1), i.value));
 		}
 	} else for (unsigned x = r.first; x < r.first + block; ++x)
@@ -128,9 +133,9 @@ TEST_SUITE("float core on numbers") {
 
 	TEST_CASE("single cases at 16, 32, 64 and 128 bits") {
 		for (const auto& t : float_core_tables::cases) {
-			const format f{ static_cast<std::size_t>(t.e),
+			const fmt f{ static_cast<std::size_t>(t.e),
 				static_cast<std::size_t>(t.p) };
-			const format to{ static_cast<std::size_t>(t.to_e),
+			const fmt to{ static_cast<std::size_t>(t.to_e),
 				static_cast<std::size_t>(t.to_p) };
 			const core_t c(f);
 			const auto m = static_cast<rounding>(t.mode);
@@ -147,24 +152,24 @@ TEST_SUITE("float core on numbers") {
 			CAPTURE(t.e);
 			CAPTURE(std::string(t.x));
 			CAPTURE(std::string(t.y));
-			CHECK( numbers::digits(got)
-				== numbers::digits(of_hex(to.width(), t.result)) );
+			CHECK( nums::digits(got)
+				== nums::digits(of_hex(to.width(), t.result)) );
 		}
 	}
 
 	TEST_CASE("the formats that are types") {
-		CHECK( is_format(3, 2) );
-		CHECK( is_format(3, 3) );
-		CHECK( is_format(5, 11) );
-		CHECK( is_format(8, 24) );
-		CHECK( is_format(11, 53) );
-		CHECK( is_format(15, 113) );
-		CHECK_FALSE( is_format(2, 2) );
-		CHECK_FALSE( is_format(2, 3) );
-		CHECK_FALSE( is_format(3, 4) );
-		CHECK_FALSE( is_format(3, 5) );
-		CHECK_FALSE( is_format(8, 1) );
-		CHECK_FALSE( is_format(16, 24) );
-		CHECK_FALSE( is_format(15, 114) );
+		CHECK( fc::is_format(3, 2) );
+		CHECK( fc::is_format(3, 3) );
+		CHECK( fc::is_format(5, 11) );
+		CHECK( fc::is_format(8, 24) );
+		CHECK( fc::is_format(11, 53) );
+		CHECK( fc::is_format(15, 113) );
+		CHECK_FALSE( fc::is_format(2, 2) );
+		CHECK_FALSE( fc::is_format(2, 3) );
+		CHECK_FALSE( fc::is_format(3, 4) );
+		CHECK_FALSE( fc::is_format(3, 5) );
+		CHECK_FALSE( fc::is_format(8, 1) );
+		CHECK_FALSE( fc::is_format(16, 24) );
+		CHECK_FALSE( fc::is_format(15, 114) );
 	}
 }
