@@ -963,7 +963,7 @@ some step up to now) and `H φ` (historically: φ held at every step up to now)
 are the past duals of `F` and `G`, read as `true S φ` and `!(true S !φ)`; for
 example `G(o1[t] = 1 -> once i1[t] = 1)` says that every grant `o1` follows a
 request `i1`.
-The direct fixpoint route (see [Realizability algorithm](#realizability-algorithm))
+The [direct fixpoint route](#direct-fixpoint-route)
 keeps a flag for each `S` and `T`. A formula it leaves is decided through
 temporal testers (the ppLTLTT encoding) that carry each `S` and `T` to the
 synthesis engine as a state proposition.
@@ -1224,9 +1224,11 @@ Naming convention: `oN` (N = 1, 2, …) are output stream names; `iN` are input 
 LTLf does, for `sat`, `unsat`, `valid`, `realizable` and `unrealizable`. The
 system chooses the step at which the trace ends, so a specification is
 realizable when the system can always reach a step where the trace read so
-far meets it. Spot's `ltlfilt --from-ltlf` gives the LTL formula ltlsynt
-decides: an output `__alive` holds up to the last step, and the temporal
-operators read only the steps where it holds. The constraints tau adds to the
+far meets it. The [direct fixpoint route](#direct-fixpoint-route) decides it
+without `ltlsynt`: a hidden output holds up to the last step, and the temporal
+operators read only the steps where it holds. For a formula the route leaves,
+Spot's `ltlfilt --from-ltlf` gives the LTL formula ltlsynt decides in the same
+way, with the output `__alive`; the constraints tau adds to the
 propositional skeleton (between atoms, between the steps of a stream, the
 testers of `S` and `T`) hold on every step.
 
@@ -1366,35 +1368,88 @@ unless `ltl-simplification` is already a SAT level, and the smaller is kept;
 one still above the bound is used, with a warning.
 The verdict never depends on the bound.
 
-### Realizability algorithm
+### Direct fixpoint route
 
-A temporal formula first takes the **direct fixpoint route**. Its outermost
-combination of `always`, `sometimes`, `always sometimes`, `sometimes always`,
-`until`, `release`, `weak_until` and past operators, nested in any way, is a
-fixpoint formula over the current step and a few flags: what a past operator
-remembers, a goal already met, an `until` still open, the recurring goal served
-next. Steps between two that the formula names, all read alike, are one step that
-repeats, however many there are.
-That gives a parity game, which the data game of step 6 plays on the streams,
-so neither the verdict nor the strategy of `run` needs `ltlsynt`. This covers
-the conjunctions of such statements, the implications between them (GR(1)) and
-every other Boolean combination. The rest of this section is for the formulas
-the route leaves:
-- a formula asked at the step of an update that reads an earlier step, by a
-  fixed position or a past operator, whose value the run no longer gives;
-- a formula with a program-set stream or a free variable, one over
-  [finite traces](#finite-traces-ltlf), and a command that asks for an output
-  of `ltlsynt` (`ltl-export-strategy`, `ltl-export-strategy-file`,
-  `ltl-witness`, `explain`);
-- the program that `gen` writes for a formula with more than 64 such steps in a
-  row.
+`sat`, `unsat`, `valid`, `realizable`, `unrealizable`, `run` and `tau gen` first
+take the **direct fixpoint route**: Tau builds the game between the system and its
+inputs from the formula itself and solves it on the data by fixpoints. No
+external program runs, so these commands need no `ltlsynt` for the formulas
+the route takes. It is on by default and needs no setting. A `run` of plain
+`always` statements has no goal to reach and is solved step by step, without a
+game.
+
+It takes every temporal operator, `always` (`G`), `sometimes` (`F`), `until`
+(`U`), `release` (`R`), `weak_until` (`W`), `since` (`S`), `trigger` (`T`),
+`once` (`O`) and `historically` (`H`), nested in any way and under any
+connective, over streams of every type:
+
+```
+# every request is answered: T
+realizable G (i1[t]:bv[1] = 1 -> F (o1[t]:bv[1] = 1))
+
+# an assumption on the inputs, and a goal under it (GR(1)): T
+realizable (G F (i1[t]:bv[1] = 1)) -> (G F (o1[t]:bv[1] = 1 && i1[t]:bv[1] = 1))
+
+# the goal without the assumption: F
+realizable G F (o1[t]:bv[1] = 1 && i1[t]:bv[1] = 1)
+
+# two goals that no single step meets, each again and again: T
+realizable (G F (o1[t]:sbf = 0)) && (G F (o1[t]:sbf = 1))
+
+# a past operator over a future one: F, o1 would have to know whether i2 is
+# still to come
+realizable G (o1[t]:bv[1] = 1 <-> O (i1[t]:bv[1] = 1 && F (i2[t]:bv[1] = 1)))
+
+# a step far away costs no more than a near one: T
+realizable (G ([t = 1000000] <-> o1[t]:bv[1] = 1)) && (F (o1[t]:bv[1] = 1))
+
+# a run plays the strategy of the same game
+run 6 steps (o1[t]:bv[1] = 0) until (o1[t] = 1).
+```
+
+The formula is a fixpoint formula over the current step and a few flags: what a
+past operator remembers, a goal already met, an `until` still open, the
+recurring goal served next. Steps between two that the formula names, all read
+alike, are one step that repeats, however many there are. That gives a parity
+game, which the data game of step 6 of the [Realizability
+algorithm](#realizability-algorithm) plays on the streams. A goal is met as soon
+as the game allows, not put off.
+
+Over [finite traces](#finite-traces-ltlf) the game has one more choice of the
+system, the step at which the trace ends.
 
 The parts of a formula that share no output are played as games of their own
 when `ltl-compositional` is on, or when the formula reads more than 8 stream
-positions. `set ltl-fixpoint-route off` sends every formula through the steps
-below.
+positions (over infinite traces).
 
-LTL(ABA) realizability otherwise uses an oracle-assisted synthesis algorithm. The steps
+The size of the game follows the formula, and deciding a temporal formula is
+hard in the worst case: some formulas with dozens of temporal operators nested in one
+another take minutes, on this route and with `ltlsynt`. No size makes Tau give
+up. Only the `time-limit` and `memory-limit` you set stop a command.
+
+These go to the LTL pipeline of the next section, which runs `ltlsynt`:
+- a formula with a program-set stream or a free variable;
+- a formula with a temporal operator under a quantifier over data that Tau does
+  not eliminate;
+- a formula asked at the step of an update that reads an earlier step, by a
+  fixed position or a past operator, whose value the run no longer gives;
+- over finite traces, a comparison of constants of type `tau` under no temporal
+  operator: they are sets of programs over finite traces there;
+- a command that asks for an output of `ltlsynt`: `ltl-export-strategy`,
+  `ltl-export-strategy-file`, `ltl-witness` or `explain`;
+- the program that `gen` writes for a formula with more than 64 steps in a row
+  that read alike.
+
+`set ltl-fixpoint-route off` (`--ltl-fixpoint-route off`,
+`TAU_LTL_FIXPOINT_ROUTE=off`) sends every formula there. The answers are the
+same; it serves to compare the two.
+
+### Realizability algorithm
+
+This section is for the formulas that the [direct fixpoint
+route](#direct-fixpoint-route) leaves.
+
+LTL(ABA) realizability uses an oracle-assisted synthesis algorithm. The steps
 are numbered by what each builds on, not by when it runs: the data game of
 step 6 runs before steps 4 and 5, which run only when it is undecided or has
 no arena. When each atom compares a stream of its own with a constant and
@@ -1657,7 +1712,7 @@ Otherwise, when the data game gives no strategy (on codes, then on formulas),
 `o2[0] = 0`, and which the step-by-step pipeline cannot execute, runs
 through that strategy as well: the step counter of the realizability check
 carries the fixed steps. The LTL formulas that the direct fixpoint route
-leaves (see [Realizability algorithm](#realizability-algorithm)) need the
+leaves (see [Direct fixpoint route](#direct-fixpoint-route)) need the
 external tool `ltlsynt` (part of Spot ≥ 2.16). Tau looks for it in the `spot-bin` directory, then in
 the Spot folder of an installed package, which ships its own copy, then on the
 `PATH`. The first one found is used, so the packaged `ltlsynt` is used even
@@ -1748,7 +1803,7 @@ tau --time-limit 120 -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-semantics` | `infinite` | `infinite` or `finite`: read a temporal specification over infinite traces, or over the finite traces of LTLf, whose end the system chooses (see [Finite traces (LTLf)](#finite-traces-ltlf)). Any other word is an error. |
 | `ltl-propositions` | `hybrid` | `atoms`, `subformulas` or `hybrid`: what one proposition of the LTL skeleton stands for, a comparison over a stream, a data subformula, or a data subformula split into its comparisons when one of them, or its negation, is a comparison of another proposition (see [Realizability algorithm](#realizability-algorithm)). Any other word is an error. |
 | `ltl-safety-route` | `fixpoints` | `fixpoints` or `game`: how `sat` decides a formula the safety pipeline can take (no temporal operator beyond un-nested `always` and `sometimes`), where `ltl-fixpoint-route` leaves it. `fixpoints`: by the Tau fixpoints, the game deciding only what they leave open; `game`: by the game, as every other temporal formula, the fixpoints deciding only what it leaves open and a formula without streams (needs ltlsynt; without it the fixpoints decide). Any other word is an error. |
-| `ltl-fixpoint-route` | true | Decide and run a temporal formula by the game of its direct fixpoint reduction where it has one, without `ltlsynt`. Off, every formula goes through the LTL pipeline (see [Realizability algorithm](#realizability-algorithm)). |
+| `ltl-fixpoint-route` | true | Decide and run a temporal formula by the game of its direct fixpoint reduction where it has one, without `ltlsynt`. Off, every formula goes through the LTL pipeline (see [Direct fixpoint route](#direct-fixpoint-route)). |
 | `compile-max-table-edges` | 400 | Edges of a Mealy view `tau gen` / `tau compile` carries as a table, and of a `--machine` table. A larger strategy is solved as the program runs (0 = never a table). |
 | `compile-build-timeout` | 0 | No effect: the cmake build of `tau compile` has no timeout of its own; only the `time-limit` or `memory-limit` of the command stops it. On Linux and macOS the whole build is stopped then. On Windows only the cmake process `tau compile` started is stopped, and the compilers it launched can run to their end. |
 
@@ -6491,8 +6546,8 @@ open and a formula without streams. `fixpoints` by default. The same option is
 `--ltl-safety-route` and `TAU_LTL_SAFETY_ROUTE`.
 * `ltl-fixpoint-route`: whether a temporal formula is decided and run by the
 game of its direct fixpoint reduction where it has one, without `ltlsynt`.
-On by default. The same option is `--ltl-fixpoint-route` and
-`TAU_LTL_FIXPOINT_ROUTE`.
+On by default (see [Direct fixpoint route](#direct-fixpoint-route)). The same
+option is `--ltl-fixpoint-route` and `TAU_LTL_FIXPOINT_ROUTE`.
 
 * `lean-decide-crosscheck`: the diagnostic flag of
 [Options and the environment](#options-and-the-environment). Off by
