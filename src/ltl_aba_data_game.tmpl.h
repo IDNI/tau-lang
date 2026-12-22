@@ -3029,19 +3029,32 @@ struct data_game_strategy {
 
 	virtual ~data_game_strategy() = default;
 
-	// Restarts the play at the initial vertex; the values before step 0
-	// are chosen again at the next step.
-	void reset() {
-		at = init;
-		played = 0;
-		ready = false;
-		state_ = view ? view->aut.initial_state : 0;
+	// Where a play of the game is: all that a step changes. A strategy is
+	// the solved game and stays as it is, so several runs can play one; each
+	// player keeps its own place (data_game_step_provider).
+	struct place {
+		size_t at = 0;
+		size_t played = 0; // the steps played
+		// whether the values before the first step are known
+		bool ready = false;
+		size_t state = 0; // of the Mealy view
+		// before[s][k-1]: the value of stream s at step -k
+		std::vector<std::vector<htref>> before;
+	};
+
+	// Where a play starts: at the initial vertex, from the values start_from
+	// was given, or, without them, from values the first step chooses.
+	place opening() const {
+		return { init, 0, before_given.has_value(),
+			view ? view->aut.initial_state : 0,
+			before_given.value_or(std::vector<std::vector<htref>>{}) };
 	}
 
-	// Starts the play from `prior` instead of values of its own:
+	// Starts every play from `prior` instead of values of its own:
 	// prior[s][k-1] is the value of stream s k steps before the first step
 	// played. False means the initial vertex is lost. Missing values and
-	// undecided positions are errors.
+	// undecided positions are errors. It changes the strategy (its view
+	// starts from the values), so it comes before anybody plays it.
 	result<bool> start_from(const std::vector<std::vector<tref>>& prior) {
 		result<bool> r;
 		window win(streams.size(), std::vector<tref>(depth + 1, nullptr));
@@ -3061,54 +3074,34 @@ struct data_game_strategy {
 		if (!*won) return r.with_value(false);
 		TAU_TRY(bool view_ok, restart_view(win));
 		(void)view_ok;
-		before.assign(streams.size(), {});
+		before_given.emplace(streams.size());
 		for (size_t s = 0; s < streams.size(); ++s)
 			for (size_t k = 1; k <= depth; ++k)
-				before[s].push_back(tau::geth(win[s][k]));
-		at = init;
-		played = 0;
-		ready = true;
-		state_ = view ? view->aut.initial_state : 0;
+				(*before_given)[s].push_back(tau::geth(win[s][k]));
 		return r.with_value(true);
 	}
 
 	// The value of stream `s` `k` steps before the first step played,
-	// nullptr before the play has started.
-	tref value_before(size_t s, size_t k) const {
-		if (!ready || s >= before.size() || k == 0
-			|| k > before[s].size()) return nullptr;
-		return before[s][k - 1]->get();
+	// nullptr before the play at `p` has started.
+	static tref value_before(const place& p, size_t s, size_t k) {
+		if (!p.ready || s >= p.before.size() || k == 0
+			|| k > p.before[s].size()) return nullptr;
+		return p.before[s][k - 1]->get();
 	}
 
-	// Where the play is: all that a step changes. The rest of a strategy is
-	// the solved game, which stays as it is.
-	struct place {
-		size_t at = 0;
-		bool ready = false;
-		size_t state = 0;
-		std::vector<std::vector<htref>> before;
-	};
-	place where() const { return { at, ready, state_, before }; }
-	void go_to(place p) {
-		at = p.at;
-		ready = p.ready;
-		state_ = p.state;
-		before = std::move(p.before);
-	}
-
-	// The state of the Mealy view, when the strategy plays one.
-	std::optional<size_t> state() const {
+	// The state of the Mealy view at `p`, when the strategy plays one.
+	std::optional<size_t> state(const place& p) const {
 		if (!view) return std::nullopt;
-		return state_;
+		return p.state;
 	}
 
-	// The names of the input streams the next step reads; nullopt when
-	// it reads all of them.
-	std::optional<std::set<std::string>> reads() const {
+	// The names of the input streams the step after `p` reads; nullopt
+	// when it reads all of them.
+	std::optional<std::set<std::string>> reads(const place& p) const {
 		using tau = tree<node>;
 		std::set<std::string> names;
 		if (!view) {
-			auto d = direct_reads();
+			auto d = direct_reads(p);
 			if (!d) return std::nullopt;
 			// a slot read later is read from memory, so its stream is
 			// read at every step
@@ -3126,26 +3119,32 @@ struct data_game_strategy {
 						names.insert(it->first);
 				}
 		};
-		for (const auto& e : machine[state_]) {
+		for (const auto& e : machine[p.state]) {
 			for (auto [a, _] : e.guard) add(a);
 			for (size_t a : e.out) add(a);
 		}
 		return names;
 	}
 
-	// The outputs of absolute step `t`, keyed like the solver keys them.
-	result<values> step(const value_fn& get, int_t t, const solver_fn& solve) {
-		if (view) return play(get, t, solve);
+	// The outputs of absolute step `t`, keyed like the solver keys them,
+	// played from `p`, which moves on. After an error `p` can be anywhere
+	// between: the player goes back to a copy.
+	result<values> step(place& p, const value_fn& get, int_t t,
+		const solver_fn& solve)
+	{
+		if (view) return play(p, get, t, solve);
 		result<values> r;
-		if (!ready) {
-			TAU_TRY(bool chosen, choose_before(solve));
+		size_t& at = p.at;
+		auto& before = p.before;
+		if (!p.ready) {
+			TAU_TRY(bool chosen, choose_before(p, solve));
 			if (!chosen) return r.with_error(code::internal_error,
 				"the data game strategy found no values before step 0");
-			ready = true;
+			p.ready = true;
 		}
-		at = now_at();
+		at = now_at(p);
 		window w(streams.size(), std::vector<tref>(depth + 1, nullptr));
-		const auto d = direct_reads();
+		const auto d = direct_reads(p);
 		for (size_t s = 0; s < streams.size(); ++s)
 			for (size_t k = 0; k <= depth; ++k) {
 				const int_t time = t - (int_t)k;
@@ -3204,7 +3203,7 @@ struct data_game_strategy {
 				"the data game strategy cannot read a move");
 			if (*holds) {
 				at = follow(v[at].dst[j]);
-				++played;
+				++p.played;
 				return r.with_value(std::move(out));
 			}
 		}
@@ -3216,33 +3215,33 @@ protected:
 	// w[s][k]: the value of stream s at step t-k, nullptr for an output of
 	// step t before it is chosen
 	using window = std::vector<std::vector<tref>>;
-	size_t at = 0;
-	size_t played = 0; // the steps played
-	bool ready = false;
-	size_t state_ = 0;
+	// the values before the first step start_from was given, as
+	// place::before
+	std::optional<std::vector<std::vector<htref>>> before_given;
 
-	// The vertex the next step is played from: `at`, or the one its layer
-	// plays in its place.
-	size_t now_at() const {
-		size_t step = played;
+	// The vertex the step after `p` is played from: `p.at`, or the one its
+	// layer plays in its place.
+	size_t now_at(const place& p) const {
+		size_t step = p.played;
 		for (const auto& l : layers) {
 			if (step >= l.steps) { step -= l.steps; continue; }
 			const auto& plays = l.plays[l.at(l.steps - 1 - step)];
-			const auto it = plays.find(at);
-			return it == plays.end() ? at : it->second;
+			const auto it = plays.find(p.at);
+			return it == plays.end() ? p.at : it->second;
 		}
-		return at;
+		return p.at;
 	}
 
 	// One step of the Mealy view: the values before step 0 solve the
 	// view's history, the first edge whose guard the inputs meet gives
 	// the atoms the outputs are solved for.
-	result<values> play(const value_fn& get, int_t t,
+	result<values> play(place& p, const value_fn& get, int_t t,
 		const solver_fn& solve)
 	{
 		using tau = tree<node>;
 		result<values> r;
-		if (!ready) {
+		auto& before = p.before;
+		if (!p.ready) {
 			before.assign(streams.size(), {});
 			for (size_t s = 0; s < streams.size(); ++s)
 				for (size_t k = 1; k <= depth; ++k)
@@ -3264,8 +3263,8 @@ protected:
 							before[s][k - 1] = tau::geth(it->second);
 					}
 			}
-			state_ = view->aut.initial_state;
-			ready = true;
+			p.state = view->aut.initial_state;
+			p.ready = true;
 		}
 		// an atom with every value of the window in place, the outputs of
 		// step t left as the variables of that step
@@ -3288,7 +3287,7 @@ protected:
 			return rewriter::replace<node>(f, m);
 		};
 		std::map<size_t, bool> truth;
-		for (const auto& e : machine[state_]) {
+		for (const auto& e : machine[p.state]) {
 			bool holds = true;
 			for (auto [a, sign] : e.guard) {
 				auto it = truth.find(a);
@@ -3355,15 +3354,12 @@ protected:
 				}
 				r.append(std::move(n).report());
 			}
-			state_ = e.dst;
+			p.state = e.dst;
 			return r.with_value(std::move(out));
 		}
 		return r.with_error(code::internal_error,
 			"the data game strategy has no edge for the inputs");
 	}
-	// before[s][k-1]: the value of stream s at step -k
-	std::vector<std::vector<htref>> before;
-
 	// whether the initial vertex is won from the values of `w` before the
 	// first step
 	virtual result<std::optional<bool>> won_from(const window& w) = 0;
@@ -3380,14 +3376,15 @@ protected:
 	// moves of system vertex `i`
 	virtual result<tref> constraint(size_t i, const window& w, int_t t) = 0;
 	// fills `before`
-	virtual result<bool> choose_before(const solver_fn& solve) = 0;
+	virtual result<bool> choose_before(place& p, const solver_fn& solve) = 0;
 
 	// The slots of the window `step` reads without a view: now[s], whether
 	// it reads stream s at the step played, back[s], the deepest step back
 	// it ever reads s at.
 	struct slot_reads { std::vector<bool> now; std::vector<size_t> back; };
 	// the slots the next step reads; nullopt when it reads all of them
-	virtual std::optional<slot_reads> direct_reads() const {
+	virtual std::optional<slot_reads> direct_reads(const place& p) const {
+		(void)p;
 		return std::nullopt;
 	}
 
@@ -3446,7 +3443,6 @@ struct code_strategy : data_game_strategy<node> {
 		const std::vector<int>* from = nullptr);
 
 protected:
-	using base::before;
 
 	result<std::optional<bool>> won_from(const window& win) override {
 		result<std::optional<bool>> r;
@@ -3905,8 +3901,11 @@ protected:
 		return r.with_value(d);
 	}
 
-	result<bool> choose_before(const solver_fn& solve) override {
+	result<bool> choose_before(typename base::place& p,
+		const solver_fn& solve) override
+	{
 		result<bool> r;
+		auto& before = p.before;
 		const size_t n = streams.size(), d = w.depth;
 		window win(n, std::vector<tref>(d + 1, nullptr));
 		for (size_t s = 0; s < n; ++s)
@@ -4905,7 +4904,6 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 		}
 	this->view = std::move(view);
 	this->machine = std::move(machine);
-	this->reset();
 	return true;
 }
 
@@ -4925,7 +4923,6 @@ struct formula_strategy : data_game_strategy<node> {
 	htref won_init;
 
 protected:
-	using base::before;
 
 	// `f` with each io_var replaced by its value in `win`; an output of
 	// step t with no value becomes the output variable of absolute step
@@ -4969,7 +4966,8 @@ protected:
 	// The free variables of the labels and moves: those of the vertex the
 	// next step starts at, and of the system vertices its edges lead to,
 	// at the step played; those of every vertex at the steps before.
-	std::optional<typename base::slot_reads> direct_reads() const override
+	std::optional<typename base::slot_reads> direct_reads(
+		const typename base::place& p) const override
 	{
 		typename base::slot_reads d{ std::vector<bool>(streams.size()),
 			std::vector<size_t>(streams.size(), 0) };
@@ -4987,7 +4985,7 @@ protected:
 		};
 		for (const auto& fs : labels) for (const auto& f : fs) scan(f, false);
 		for (const auto& fs : moves) for (const auto& f : fs) scan(f, false);
-		const size_t at = this->now_at();
+		const size_t at = this->now_at(p);
 		if (this->v[at].picks == 0) {
 			for (const auto& f : labels[at]) scan(f, true);
 			for (size_t x : this->v[at].dst)
@@ -5035,8 +5033,11 @@ protected:
 		return r.with_value(out);
 	}
 
-	result<bool> choose_before(const solver_fn& solve) override {
+	result<bool> choose_before(typename base::place& p,
+		const solver_fn& solve) override
+	{
 		result<bool> r;
+		auto& before = p.before;
 		const size_t n = streams.size();
 		subtree_map<node, tref> m;
 		for (tref x : tau::get(won_init->get()).select_top(
@@ -5108,7 +5109,6 @@ struct closed_formula_strategy : formula_strategy<node> {
 	explicit closed_formula_strategy(size_t tid) : closed_type(tid) {}
 
 protected:
-	using base::before;
 
 	// The truth of the closed formula `q`; nullopt when it is not closed (a
 	// value it reads is missing) or undecided. One without quantifiers the
@@ -5238,8 +5238,11 @@ protected:
 
 	// The values before step 0: the inputs 0, as for formula_strategy,
 	// and the outputs a model of the initial region with those inputs.
-	result<bool> choose_before(const solver_fn&) override {
+	result<bool> choose_before(typename base::place& p, const solver_fn&)
+		override
+	{
 		result<bool> r;
+		auto& before = p.before;
 		const size_t n = streams.size();
 		subtree_map<node, tref> m;
 		for (tref x : tau::get(won_init->get()).select_top(
@@ -5328,7 +5331,6 @@ static void describe_strategy(data_game_strategy<node>& st,
 		st.v.push_back(std::move(y));
 	}
 	st.init = arena.init;
-	st.reset();
 }
 
 // Gives the strategy `st` of `arena`, whose vertices, labels and moves are

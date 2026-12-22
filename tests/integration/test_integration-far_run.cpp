@@ -608,10 +608,9 @@ TEST_SUITE("far fixed steps: the run side") {
 		CHECK( force_notes == off_notes );
 	}
 
-	// An error raised before any registered part is read (a step after a
-	// stop midway, through the API's step(values), which step() checks
-	// first) is the step-by-step path's own: the attempt keeps it, and no
-	// part is built step by step for it.
+	// An error raised before any registered part is read (a step past the
+	// last time point) is the step-by-step path's own: the attempt keeps
+	// it, and no part is built step by step for it.
 	TEST_CASE("an error before any part is read takes nothing back") {
 		run_hooks h(continuation_schedule_setting::force);
 		io_context<node_t> ctx;
@@ -622,11 +621,11 @@ TEST_SUITE("far fixed steps: the run side") {
 		auto& i = maybe_i.value();
 		for (size_t k = 0; k < 2; ++k) REQUIRE( i.step().has_value() );
 		CHECK( continuation_run_engaged > 0 );
-		i.stopped_midway = true;
+		i.time_point = last_time_point;
 		auto s = i.step(assignment<node_t>{});
 		CHECK( !s.has_value() );
-		CHECK( count_of(messages_of(s.report()), std::string(
-			interpreter<node_t>::messages_stopped_midway)) >= 1 );
+		CHECK( count_of(messages_of(s.report()),
+			"the last one Tau represents") >= 1 );
 		CHECK( continuation_run_demoted == 0 );
 		CHECK( continuation_run_demote_failed == 0 );
 	}

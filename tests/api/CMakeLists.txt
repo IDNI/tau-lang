@@ -22,6 +22,9 @@ set(TESTS
 	cancel
 	statements
 	input_literals
+	hidden_names
+	clone
+	failed_step
 )
 
 foreach(TEST IN LISTS TESTS)
