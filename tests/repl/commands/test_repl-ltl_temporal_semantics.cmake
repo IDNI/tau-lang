@@ -218,20 +218,51 @@ add_multiline_repl_test(ltl_temporal-once_through_warm_up_step_runs
 # read step 0 alone, so the first, second and fourth are T. The third reads
 # o1[1] beside o1[0], which a trace can break. Under `always` the first is
 # F: a trace that breaks it at a later step refutes it.
+# (The warning about such a part has `: Tau reads it` in it: a T is matched
+# with its line end.)
 add_repl_test(ltl_temporal-valid_past_step_0_output
-	"valid (H(o1[t]:bv[1] = 0)) || (H(o1[t]:bv[1] = 1))" ": T"
+	"valid (H(o1[t]:bv[1] = 0)) || (H(o1[t]:bv[1] = 1))" "%1: T[\r\n]"
 	REQUIRES ltlsynt bv)
 add_repl_test(ltl_temporal-valid_past_step_0_input
-	"valid (H(i1[t]:bv[1] = 0)) || (H(i1[t]:bv[1] = 1))" ": T"
+	"valid (H(i1[t]:bv[1] = 0)) || (H(i1[t]:bv[1] = 1))" "%1: T[\r\n]"
 	REQUIRES ltlsynt bv)
 add_repl_test(ltl_temporal-valid_past_step_0_lookback
 	"valid (O(o1[t]:bv[1] = 0)) || (O(o1[t+1]:bv[1] = o1[t]:bv[1]))" ": F"
 	REQUIRES ltlsynt bv)
+# The same formula with one `once`, and its negation as `sat` reads it. The
+# last three hold at step 0 and break at step 1, so an `always` around a part
+# without a future operator would turn each of them into F: o1 = 1, 0; the
+# same beside a fixed step; and o2 = 1, 0 with o1[1] = 0.
+add_repl_test(ltl_temporal-valid_past_step_0_lookback_one_once
+	"valid O(o1[t]:bv[1] = 0 || o1[t+1]:bv[1] = o1[t]:bv[1])" ": F"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-sat_past_step_0_lookback
+	"sat (H(o1[t]:bv[1] = 1)) && (H(o1[t+1]:bv[1] != o1[t]:bv[1]))" "%1: T[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-sat_past_step_0_fixed_step
+	"sat (H(o1[t]:bv[1] = 1)) && o1[1]:bv[1] = 0" "%1: T[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-sat_past_step_0_since
+	"sat ((o1[t]:bv[1] = 1) S (o2[t]:bv[1] = 1)) && o1[1]:bv[1] = 0 && o2[1]:bv[1] = 0" "%1: T[\r\n]"
+	REQUIRES ltlsynt bv)
+# A part that shares no output with the others is decided on its own; the
+# answer is the same with one and without one.
+add_repl_test(ltl_temporal-sat_past_step_0_split_conjunction
+	"sat H(o1[t]:bv[1] = 1) && H(o2[t]:bv[1] = 1) && o1[1]:bv[1] = 0" "%1: T[\r\n]"
+	REQUIRES ltlsynt bv)
+# i1[0] is known when o1[0] is chosen, and o1[1] = 0 asks nothing of i1[1].
+# Under `always` the input i1[1] = 0 asks o1[1] = 1.
+add_repl_test(ltl_temporal-realizable_past_step_0_fixed_step
+	"realizable (H(i1[t]:bv[1] = 1 || o1[t]:bv[1] = 1)) && o1[1]:bv[1] = 0" "%1: T[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-sat_past_always_fixed_step
+	"sat (G H(o1[t]:bv[1] = 1)) && o1[1]:bv[1] = 0" ": F"
+	REQUIRES ltlsynt bv)
 add_repl_test(ltl_temporal-valid_past_step_0_implication
-	"valid (O(i1[t]:bv[1] = 1)) -> (H(i1[t]:bv[1] = 1))" ": T"
+	"valid (O(i1[t]:bv[1] = 1)) -> (H(i1[t]:bv[1] = 1))" "%1: T[\r\n]"
 	REQUIRES ltlsynt bv)
 add_repl_test(ltl_temporal-valid_past_step_0_holds
-	"valid H((o1[t]:bv[1] = 1) || (o1[t]:bv[1] = 0))" ": T"
+	"valid H((o1[t]:bv[1] = 1) || (o1[t]:bv[1] = 0))" "%1: T[\r\n]"
 	REQUIRES ltlsynt bv)
 add_repl_test(ltl_temporal-valid_past_invariant_output
 	"valid G((H(o1[t]:bv[1] = 0)) || (H(o1[t]:bv[1] = 1)))" ": F"

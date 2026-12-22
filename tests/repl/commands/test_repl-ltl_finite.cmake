@@ -18,11 +18,11 @@ function(finite_verdict name cmd regex)
 endfunction()
 
 # ltl_semantics_pair(<name> <cmd> <infinite> <finite>): the verdict of cmd
-# under each semantics.
+# under each semantics, with its line end, since a warning may say `: Tau`.
 function(ltl_semantics_pair name cmd infinite finite)
-	add_repl_test(ltl_finite-${name}-infinite "${cmd}" ": ${infinite}"
-		REQUIRES ltlsynt bv)
-	finite_verdict(${name} "${cmd}" ": ${finite}")
+	add_repl_test(ltl_finite-${name}-infinite "${cmd}"
+		": ${infinite}(\r|\n|$)" REQUIRES ltlsynt bv)
+	finite_verdict(${name} "${cmd}" ": ${finite}(\r|\n|$)")
 endfunction()
 
 set(_o "o1[t]:bv[1]")
@@ -87,6 +87,12 @@ ltl_semantics_pair(realizable_once_of_input
 	"realizable G(${_o} = 1 <-> once ${_i} = 1)" T T)
 ltl_semantics_pair(realizable_historically_of_input
 	"realizable F(historically ${_i} = 1)" F F)
+# without an operator that reads the steps ahead it speaks of step 0 only: o1 is
+# 1 and then 0, in a trace of two steps or more
+ltl_semantics_pair(sat_historically_alone_beside_fixed_step
+	"sat (historically ${_o} = 1) && o1[1]:bv[1] = 0" T T)
+ltl_semantics_pair(sat_always_historically_beside_fixed_step
+	"sat G(historically ${_o} = 1) && o1[1]:bv[1] = 0" F F)
 ltl_semantics_pair(sat_once_stays
 	"sat (F(G(${_o} = 1))) && (G(F(once ${_o} = 0)))" T T)
 
