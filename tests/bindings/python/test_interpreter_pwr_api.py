@@ -136,7 +136,8 @@ def test_inspection():
 
 def test_update_with_a_weak_read_before_step_0():
 	# no step was played: i2[t-1] at the update's first step is before step 0,
-	# where a plain read makes the comparison false and a starred one true
+	# where an update cannot depend on a plain read and a starred one makes the
+	# comparison true
 	i = make_typed()
 	assert i.update("always o2[t]:sbf = i2[t-1]:sbf").value is False
 	assert i.can_extend("always o2[t]:sbf = i2[t-1*]:sbf").value is True

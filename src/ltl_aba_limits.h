@@ -624,6 +624,13 @@ struct defer_past_forward_shift_scope {
 /// A, E or `-`) is refused.
 inline thread_local bool tau_constant_shift = false;
 
+/// True while a stream value of type tau is parsed (parse_tau). Its delayed
+/// always and sometimes statements keep their start as those of a constant
+/// do: an update on `u` holds from its first step, so its `o1[t+1] = i1[t]`,
+/// delayed to `o1[t] = i1[t-1]`, would read the step before the update. A
+/// start the constraints cannot keep is not refused.
+inline thread_local bool tau_value_shift = false;
+
 /// False while a constant of type tau or a stream value is parsed: the
 /// semantic operators -, &&& and ||| combine whole specifications at the
 /// top level of a command or a specification file, never inside a value.
@@ -688,11 +695,15 @@ struct semantic_operators_refused_scope {
 /// off for a stream value, which is decided from step 0 as it is even when
 /// it is parsed inside a constant's parse.
 struct tau_constant_shift_scope {
-	bool saved = tau_constant_shift;
+	bool saved = tau_constant_shift, saved_value = tau_value_shift;
 	explicit tau_constant_shift_scope(bool on) {
 		tau_constant_shift = on;
+		tau_value_shift = !on;
 	}
-	~tau_constant_shift_scope() { tau_constant_shift = saved; }
+	~tau_constant_shift_scope() {
+		tau_constant_shift = saved;
+		tau_value_shift = saved_value;
+	}
 	tau_constant_shift_scope(const tau_constant_shift_scope&) = delete;
 	tau_constant_shift_scope& operator=(
 		const tau_constant_shift_scope&) = delete;

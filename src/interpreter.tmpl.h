@@ -6668,8 +6668,9 @@ static result<tref> state_rules_at(tref f, const int_t t, const int_t start,
 }
 
 // @p f asked at step @p u, before any grounding, with each comparison that
-// reads a step before step 0 there decided: it is false, as a read `x[t-k]`
-// asks that the step exist.
+// reads a step before step 0 there written as false: neither an update
+// (decide_missing_reads_) nor a specification (start_reads_at_zero) depends on
+// one.
 template <NodeType node>
 static tref decide_reads_before_zero(tref f, const int_t u) {
 	using tau = tree<node>;
@@ -6949,6 +6950,8 @@ step_missing interpreter<node>::missing_in_update_at(int_t start) const {
 			: start + j - get_io_var_shift<node>(v);
 		if (at >= start || is_reserved_stream_name(name)) return false;
 		if (at < 0) return true;
+		if (!update_lookback_reads_run && !is_io_initial<node>(v))
+			return true;
 		if (had.contains(name)) return false;
 		// a stream the run had before: a value it kept
 		size_t tid = tau::get(v).get_ba_type();
@@ -6975,7 +6978,8 @@ std::pair<tref, tref> interpreter<node>::decide_missing_reads_(tref update)
 			|| (x.has_child() && sat_needs_ltl_pipeline(x[0].value.nt));
 	};
 	// whether the comparison @p a reads a step that does not exist at step
-	// @p j of the update, which makes it false
+	// @p j of the update; no part of the update depends on it there (below),
+	// and it is written as false
 	auto false_at = [&](tref a, const int_t j) {
 		return std::ranges::any_of(
 			tau::get(a).select_top(is_child<node, tau::io_var>),
@@ -7031,22 +7035,30 @@ std::pair<tref, tref> interpreter<node>::decide_missing_reads_(tref update)
 				if (tref d = decided(a, body); d != a) m.emplace(a, d);
 		return m.empty() ? fm : rewriter::replace<node>(fm, m);
 	};
-	// an always statement of the update that such a comparison makes false
-	// at a step
-	trefs statements;
-	::idni::tau_lang::gather_top_conjuncts<node>(update, statements);
-	for (tref st : statements) {
-		if (!is_child<node>(st, tau::wff_always)) continue;
-		tref body = tau::get(st)[0].first();
-		if (tau::get(body).find_top(temporal)) continue;
-		std::map<int_t, subtree_map<node, tref>> at;
-		for (tref a : tau::get(body).select_top(is_atomic_fm<node>))
-			for (int_t j = 0, k = lookback(a); j < k; ++j)
-				if (false_at(a, j)) at[j].emplace(a, tau::_F());
-		for (const auto& [j, m] : at)
-			if (tau::get(rewriter::replace<node>(
-				decide_time_constraints<node>(body, j), m)).equals_F())
-				return { nullptr, m.begin()->first };
+	// A part without temporal operators that such a comparison decides at a
+	// step leaves the update without a meaning there. `G F B` and `F G B` do
+	// not depend on B at finitely many steps.
+	auto tail_only = [](tref n) {
+		for (const auto [outer, inner] : {
+			std::pair{ tau::wff_always, tau::wff_sometimes },
+			std::pair{ tau::wff_sometimes, tau::wff_always } })
+		{
+			if (!is_child<node>(n, outer)) continue;
+			tref in = zero_op<node>(tau::get(n)[0].first());
+			if (in && tau::get(in).is(inner)
+				&& !zero_has_temporal<node>(tau::get(in).first()))
+					return true;
+		}
+		return false;
+	};
+	for (tref part : tau::get(update).select_top([&](tref n) {
+		return tau::get(n).is(tau::wff)
+			&& (!zero_has_temporal<node>(n) || tail_only(n)); }))
+	{
+		if (zero_has_temporal<node>(part)) continue;
+		for (int_t j = 0, k = zero_lookback<node>(part); j < k; ++j)
+			if (const auto x = zero_at<node>(part, j, false, true, &missing);
+				x.kind == zero_value::open_v) return { nullptr, x.read };
 	}
 	subtree_map<node, tref> m;
 	for (tref st : tau::get(update).select_top([&](tref n) {
@@ -9436,19 +9448,20 @@ result<typename interpreter<node>::update_plan>
 	// shifted into.
 	if (auto w = early_time_warning_if_on<node>(update); !w.empty())
 		r.warning("the update: " + w);
-	// a read of a step that does not exist decides its comparison, for each
-	// of the ways an update is played
+	// an update that depends on a step that does not exist is refused, for
+	// each of the ways an update is played
 	{
-		auto [read, refuted_by] = decide_missing_reads_(update);
-		if (refuted_by) {
+		auto [read, open] = decide_missing_reads_(update);
+		if (open) {
 			r.warning("the update reads a step that does not exist, one "
-				"before step 0 or one before the run had the stream; the "
-				"comparison is false there, and an always statement of the "
-				"update is false with it. Guard the statement, as in "
+				"before step 0 or one before the run had the stream, and "
+				"can depend on it there. Guard the read, as in "
 				"[t > 0] -> ..., where t = 0 is the first step of the "
-				"update; no update was performed", {{label::value,
-					truncate_for_message(TAU_TO_STR(refuted_by))}});
-			last_update.reason = update_refusal::unrealizable;
+				"update, or star it, as in x[t-1*], which makes its "
+				"comparison true there; no update was performed",
+				{{label::value,
+					truncate_for_message(TAU_TO_STR(open))}});
+			last_update.reason = update_refusal::history;
 			return r;
 		}
 		if (read != update) LOG_DEBUG << "Update with its reads of steps "

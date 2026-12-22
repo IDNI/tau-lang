@@ -1709,14 +1709,15 @@ parts (the definition of the update stream among them) are kept, and the data
 game is solved again for the revised specification. The game starts from the values already played when it is
 won from them, and its clauses then hold from the revision step on: a
 lookback reads those values, so no clause waits for a warm-up. This
-holds also when the game with the warm-up of its lookbacks is lost from the revision step: the warm-up asks no clause at a step whose
-lookback reaches before the revision, so a pending `sometimes` goal that
-reads a played step has no witness there, while the values already played
-can give it one. A comparison of the update that reads a step before step
-0, or a step before the revision of a stream the run did not have, is false
-there. This is not done when a goal could then read a step before
-its own start: a goal counts from the step it took effect at, so a witness
-of it reads no step before that one. The revision is then decided from the
+holds also when the game with the warm-up of its lookbacks is lost from
+the revision step: the warm-up asks no clause at a step whose lookback
+reaches before the revision, so a pending `sometimes` goal that reads a
+played step has no witness there, while the values already played can
+give it one. An update that can depend on a step before step 0, or on a
+step before the revision of a stream the run did not have, is refused.
+The game does not start from the played values when a goal could then
+read a step before its own start: a goal counts from the step it took
+effect at, so a witness of it reads no step before that one. The revision is then decided from the
 revision step, as is one whose update has goals or temporal operators of
 its own. A revision whose game is lost from the values already played is
 skipped, and the next candidate is tried. When that game does not decide
@@ -6023,11 +6024,11 @@ one that adds nothing can still be `applied`. The reasons of a refusal are:
 |---|---|---|
 | `unsat` | holds in no trace | `always (o2[t] = 0 && o2[t] = 1)` |
 | `restricts-inputs` | has a statement about inputs alone, which no program chooses | `always i7[t]:sbf = 0` |
-| `unrealizable` | holds in some trace, but no choice of the outputs keeps it for every input | `always o5[t-1]:sbf = i7[t]:sbf` |
+| `unrealizable` | holds in some trace, but no choice of the outputs keeps it for every input | `always o5[t]:sbf = i7[t+1]:sbf` |
 | `type` | gives a stream or a constant of the run another type | `always o1[t]:sbf = 1`, where `o1` is of type `tau` |
 | `open-time` | reads a time `t` outside every temporal operator | `o1[t] = 1` |
 | `free-variable` | has a free variable | `always o1[t] = x` |
-| `history` | reads a step the run does not have | `o1[-9] = 1` at step 3 |
+| `history` | reads a step the run does not have | `o1[-9] = 1` at step 3, or `always o5[t]:sbf = i7[t-1]:sbf` with a new `i7` |
 | `constant` | has a `{ }` block that reads a constant the update itself brings | |
 | `not-taken` | could be kept, but the specification gave `u` the value 0 | a rule on `i0` at a step with `i1[t] = 0`, in a run of `always (i1[t]:sbf = 0 ? u[t] = 0 : u[t] = i0[t])` |
 | `parse` | is no formula | `always o1[t] = (` |
@@ -6249,9 +6250,11 @@ the part and plays at the steps where none of them has a solution. With
 What a step before the update reads:
 - a value the run played, while the run still keeps the step (see `revision-history-steps`);
 - a step before step 0 does not exist, nor does a step before the update of a stream the run did not
-  have, input or output: a comparison that reads one is false. So the update
-  `always o5[t]:bv[1] = i5[t-1]:bv[1]` with a new `i5` is false at step `s+1` and is refused, and so
-  is `always o1[t]:bv[1] = o2[t-2]:bv[1]` written at step 0, which asks for `o2[-1]` at step 1. A
+  have, input or output. An update that can depend on a comparison that reads one is refused, as a
+  specification is (see [Lookback initialization](#lookback-initialization)). So the update
+  `always o5[t]:bv[1] = i5[t-1]:bv[1]` with a new `i5` is refused, also written with `!=` or beside
+  an alternative (`always (o5[t]:bv[1] = 1 || i5[t-1]:bv[1] = 0)`), and so is
+  `always o1[t]:bv[1] = o2[t-2]:bv[1]` written at step 0, which reads `o2[-1]` at step 1. A
   time constraint starts the clause where its reads exist:
   `always ([t > 0] -> o5[t]:bv[1] = i5[t-1]:bv[1])` leaves `o5[s+1]` free, and `o5[s+2]` is `i5[s+1]`.
   The starred read makes the comparison true there instead:
@@ -6260,6 +6263,8 @@ What a step before the update reads:
   steps the run has when it is read, so a starred lookback is refused in a value that `u` takes at a
   later step (`u[t] = i1[t-1]`), and in a union, a complement or a symmetric difference of `{ }`
   constants, as in every `{ }` constant;
+- a read ahead relates steps of the update alone: `always o5[t+1]:bv[1] = i5[t]:bv[1]` leaves `o5[s+1]`
+  free, whether the run has `i5` or not;
 - an input at a step the run did not read it, and a step the run no longer keeps, have no value: the
   clause that reads one is not asked at that step.
 

@@ -537,12 +537,13 @@ add_multiline_repl_test(revision_pointwise-update_refused_by_the_played_values_f
 	STDIN "run 3 steps G(u[t] = i1[t] && o1[t]:sbf = 0)\\nalways (i2[t]:sbf & o1[t-1]:sbf') = 0\\nF\\nF\\nq\\nq\\nq\\n"
 	FAIL_REGEX "Updated specification|Assertion|Aborted")
 
-# A comparison that reads a step before step 0 is false: written at step 0,
-# the update o1[t] = o2[t-2] reads o2[-1] at step 1 and is refused; under
+# An update that depends on a step before step 0 is refused, as a
+# specification is: written at step 0, o1[t] = o2[t-2] reads o2[-1] at step
+# 1; under
 # [t > 0], which is false at its first step, it is accepted, and o1[2] =
 # o2[0] = 1.
-add_multiline_repl_test(revision_pointwise-read_before_step_0_is_false
-	"no update was performed"
+add_multiline_repl_test(revision_pointwise-read_before_step_0_is_refused
+	"reads a step that does not exist.*no update was performed"
 	STDIN "run 3 steps G(u[t] = i1[t] && o2[t]:bv[1] = 1)\\nalways o1[t]:bv[1] = o2[t-2]:bv[1]\\nF\\nF\\nq\\nq\\nq\\n"
 	FAIL_REGEX "Updated specification|Assertion|Aborted"
 	REQUIRES bv)
@@ -554,10 +555,10 @@ add_multiline_repl_test(revision_pointwise-read_before_step_0_under_a_time_const
 
 # A stream the run did not have has no step before the update (README, "What
 # a step before the update reads"): written at step 0, o5[t] = i5[t-1] reads
-# i5[0] at step 1, is false there, and the update is refused, as is the same
-# read of a new output. Under a time constraint that leaves step 1 out it
-# holds from step 2 on: i5[1] = 1 gives o5[2] = 1. One such read of two, in a
-# disjunction, leaves the other to hold: o5[1] = 1.
+# i5[0] at step 1, depends on it, and the update is refused, as is the same
+# read of a new output, also as an equation, negated, in a disjunction or
+# under a goal. Under a time constraint that leaves step 1 out it holds from
+# step 2 on: i5[1] = 1 gives o5[2] = 1.
 add_multiline_repl_test(revision_pointwise-new_input_has_no_step_before_the_update
 	"reads a step that does not exist.*no update was performed.*Execution step: 2"
 	STDIN "run 3 steps G(u[t] = i1[t] && o1[t]:bv[1] = 0)\\nalways o5[t]:bv[1] = i5[t-1]:bv[1]\\nF\\nF\\nq\\nq\\nq\\n"
@@ -573,8 +574,7 @@ add_multiline_repl_test(revision_pointwise-new_stream_under_a_time_constraint
 	STDIN "run 3 steps G(u[t] = i1[t] && o1[t]:bv[1] = 0)\\nalways ([t > 0] -> o5[t]:bv[1] = i5[t-1]:bv[1])\\nF\\n1\\nF\\n0\\nq\\nq\\nq\\n"
 	FAIL_REGEX "no update|Error|Assertion|Aborted"
 	REQUIRES bv)
-# The starred read makes the comparison true where the plain one makes it
-# false: the update is accepted, o5[1] is free, and i5[1] = 1 gives o5[2] = 1.
+# The starred read makes the comparison true there: the update is accepted, o5[1] is free, and i5[1] = 1 gives o5[2] = 1.
 # A clause beside it holds from the first step on.
 add_multiline_repl_test(revision_pointwise-weak_read_of_a_new_stream
 	"Updated specification.*o6\\[1\\] *:= (\\{ )?1( \\})?\n.*o5\\[2\\] *:= (\\{ )?1( \\})?\n"
@@ -621,9 +621,85 @@ add_multiline_repl_test(revision_pointwise-weak_read_in_a_delayed_update
 	STDIN "run 3 steps G(([t > 0] -> u[t] = i1[t-1]) && ([t = 0] -> u[t] = 0))\\nalways o5[t]:bv[1] = i5[t-1*]:bv[1]\\nF\\nF\\nF\\nq\\nq\\nq\\n"
 	FAIL_REGEX "Updated specification|Assertion|Aborted"
 	REQUIRES bv)
-add_multiline_repl_test(revision_pointwise-new_stream_beside_an_alternative
-	"Updated specification.*o5\\[1\\] *:= (\\{ )?1( \\})?\n"
-	STDIN "run 3 steps G(u[t] = i1[t] && o1[t]:bv[1] = 0)\\nalways (o5[t]:bv[1] = 1 || o5[t-1]:bv[1] = 0)\\nF\\nF\\nq\\nq\\nq\\n"
-	ENV "TAU_OUTPUT_PREFER=o5=0"
+foreach(_case
+	"in_a_disjunction|always (o5[t]:bv[1] = 1 || o5[t-1]:bv[1] = 0)"
+	"negated|always (o6[t]:bv[1] = 1 && !(o5[t-1]:bv[1] = 0))"
+	"as_a_goal|sometimes (o5[t]:bv[1] = 1 && o5[t-1]:bv[1] = 0)")
+	string(FIND "${_case}" "|" _bar)
+	string(SUBSTRING "${_case}" 0 ${_bar} _name)
+	math(EXPR _bar "${_bar} + 1")
+	string(SUBSTRING "${_case}" ${_bar} -1 _update)
+	add_multiline_repl_test(revision_pointwise-new_stream_${_name}
+		"reads a step that does not exist.*no update was performed.*Execution step: 2"
+		STDIN "run 3 steps G(u[t] = i1[t] && o1[t]:bv[1] = 0)\\n${_update}\\nF\\nF\\nq\\nq\\nq\\n"
+		FAIL_REGEX "Updated specification|Assertion|Aborted"
+		REQUIRES bv)
+endforeach()
+# What does not depend on the missing step is accepted: at step 1 the
+# alternative [t = 0] holds whatever o5[t-1] is, and at step 2 o5[2] = 1 or
+# o5[1] = 0. A goal met again and again does not depend on its first step.
+add_multiline_repl_test(revision_pointwise-new_stream_beside_a_time_constraint
+	"Updated specification.*o6\\[1\\] *:= (\\{ )?1( \\})?\n"
+	STDIN "run 3 steps G(u[t] = i1[t] && o1[t]:bv[1] = 0)\\nalways (o6[t]:bv[1] = 1 && ([t = 0] || o5[t]:bv[1] = 1 || o5[t-1]:bv[1] = 0))\\nF\\nF\\nq\\nq\\nq\\n"
 	FAIL_REGEX "no update|Error|Assertion|Aborted"
 	REQUIRES bv)
+add_multiline_repl_test(revision_pointwise-new_stream_under_a_repeated_goal
+	"Updated specification.*Execution step: 2"
+	STDIN "run 3 steps G(u[t] = i1[t] && o1[t]:bv[1] = 0)\\nalways sometimes (o5[t]:bv[1] = 1 && o5[t-1]:bv[1] = 0)\\nF\\nF\\nq\\nq\\nq\\n"
+	FAIL_REGEX "no update|Error|Assertion|Aborted"
+	REQUIRES bv)
+
+# A read ahead relates two steps of the update, none before it: o5[t+1] =
+# i5[t], written at step 0, leaves o5[1] free, and i5[1] = 1 gives o5[2] = 1.
+# With o1[0] = 0 played, o1[t+1] = o1[t] from o1[1] = 1 keeps 1; so does the
+# same update as a constant of the running specification.
+add_multiline_repl_test(revision_pointwise-read_ahead_of_a_new_stream
+	"Updated specification.*o5\\[2\\] *:= (\\{ )?1( \\})?\n"
+	STDIN "run 3 steps G(u[t] = i1[t] && o1[t]:bv[1] = 0)\\nalways o5[t+1]:bv[1] = i5[t]:bv[1]\\nF\\n1\\nF\\n0\\nq\\nq\\nq\\n"
+	FAIL_REGEX "no update|Error|Assertion|Aborted"
+	REQUIRES bv)
+add_multiline_repl_test(revision_pointwise-read_ahead_starts_with_the_update
+	"o1\\[0\\] *:= (\\{ )?0( \\})?\n.*Updated specification.*o1\\[1\\] *:= (\\{ )?1( \\})?\n.*o1\\[2\\] *:= (\\{ )?1( \\})?\n"
+	STDIN "run 3 steps G(u[t] = i1[t]) && (o1[0]:bv[1] = 0)\\nalways (o1[t+1]:bv[1] = o1[t]:bv[1] && o1[0]:bv[1] = 1)\\nF\\nF\\nq\\nq\\nq\\n"
+	FAIL_REGEX "no update|Error|Assertion|Aborted"
+	REQUIRES bv)
+add_multiline_repl_test(revision_pointwise-read_ahead_in_a_constant_starts_with_the_update
+	"o1\\[0\\] *:= (\\{ )?0( \\})?\n.*o1\\[1\\] *:= (\\{ )?1( \\})?\n.*o1\\[2\\] *:= (\\{ )?1( \\})?\n"
+	STDIN "run 3 steps G(([t = 0] -> u[t] = { always (o1[t+1]:bv[1] = o1[t]:bv[1] && o1[0]:bv[1] = 1) }:tau) && ([t > 0] -> u[t] = 0)) && (o1[0]:bv[1] = 0)\\nq\\nq\\nq\\n"
+	FAIL_REGEX "no update|Error|Assertion|Aborted"
+	REQUIRES bv)
+
+# Whether x[t-k] in an update reads the steps the run played before it
+# (interpreter::update_lookback_reads_run), written at step 0 of a run with
+# o2 = 1. ON: at step 1 it reads o2[0]. OFF: it reads no step before the
+# update, as for a new stream, and only the fixed step o2[-1] does. The two
+# readings agree under a time constraint and on a fixed step.
+set(_update_lookback_reads_run ON)
+if(_update_lookback_reads_run)
+	set(_plain "Updated specification.*o1\\[1\\] *:= (\\{ )?1( \\})?\n")
+	set(_plain_fail "no update")
+	set(_star "Updated specification.*o1\\[1\\] *:= (\\{ )?1( \\})?\n")
+	set(_star_fail "o1\\[1\\] *:= (\\{ )?0")
+else()
+	set(_plain "reads a step that does not exist.*no update was performed")
+	set(_plain_fail "Updated specification")
+	set(_star "Updated specification.*o1\\[1\\] *:= (\\{ )?0( \\})?\n.*o1\\[2\\] *:= (\\{ )?1( \\})?\n")
+	set(_star_fail "o1\\[1\\] *:= (\\{ )?1")
+endif()
+function(update_lookback_test name update expected fail)
+	add_multiline_repl_test(revision_pointwise-update_lookback_${name}
+		"${expected}"
+		STDIN "run 3 steps G(u[t] = i1[t] && o2[t]:bv[1] = 1)\\n${update}\\nF\\nF\\nq\\nq\\nq\\n"
+		ENV "TAU_OUTPUT_PREFER=o1=0"
+		FAIL_REGEX "${fail}|Error|Assertion|Aborted"
+		REQUIRES bv)
+endfunction()
+update_lookback_test(plain "always o1[t]:bv[1] = o2[t-1]:bv[1]"
+	"${_plain}" "${_plain_fail}")
+update_lookback_test(starred "always o1[t]:bv[1] = o2[t-1*]:bv[1]"
+	"${_star}" "${_star_fail}")
+update_lookback_test(guarded
+	"always ([t > 0] -> o1[t]:bv[1] = o2[t-1]:bv[1])"
+	"Updated specification.*o1\\[2\\] *:= (\\{ )?1( \\})?\n" "no update")
+update_lookback_test(fixed_step "always ([t = 0] -> o1[t]:bv[1] = o2[-1]:bv[1])"
+	"Updated specification.*o1\\[1\\] *:= (\\{ )?1( \\})?\n" "no update")

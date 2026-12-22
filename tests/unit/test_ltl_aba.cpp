@@ -5198,8 +5198,8 @@ TEST_SUITE("Data game strategy") {
 		CHECK(holds_from(*run, "o1[t] = 0", 5, 10));
 	}
 
-	// The revision reads two steps back: at step 1 one before step 0, where
-	// its comparison is false, and at step 5 two alternating values, which
+	// The revision reads two steps back: at step 1 one before step 0, which
+	// it cannot depend on, and at step 5 two alternating values, which
 	// refute it. The run keeps alternating either way.
 	TEST_CASE("a revision the steps before it refute is refused") {
 		for (int_t at : { 1, 5 }) {

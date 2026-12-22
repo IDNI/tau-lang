@@ -4211,6 +4211,28 @@ static std::string relative_time_variable(tref part) {
 	return "t";
 }
 
+// Whether the read @p v (a variable), at step @p j of the formula it stands
+// in, reads a step that does not exist.
+using step_missing = std::function<bool(tref v, int_t j)>;
+
+// While the text of an update is read, which of its reads fall on a step
+// that does not exist: its step 0 is a step of the run. Null otherwise.
+inline thread_local const step_missing* missing_in_update = nullptr;
+
+// The extent of the reading of an update's text; an empty @p missing reads
+// it as any other text.
+struct missing_in_update_scope {
+	const step_missing missing;
+	const step_missing* const saved = missing_in_update;
+	explicit missing_in_update_scope(step_missing m) : missing(std::move(m)) {
+		missing_in_update = missing ? &missing : nullptr;
+	}
+	~missing_in_update_scope() { missing_in_update = saved; }
+	missing_in_update_scope(const missing_in_update_scope&) = delete;
+	missing_in_update_scope& operator=(const missing_in_update_scope&)
+		= delete;
+};
+
 // Whether `part` reads some relative io variable at `t` or before.
 template <NodeType node>
 static bool reads_now_or_before(tref part) {
@@ -4477,10 +4499,11 @@ static result<tref> shift_forward_references_of_wff(tref fm,
 	// is written at 0 and delay_part moves it to the delay: `always ([t <
 	// 0] || b)` becomes `always ([t < k] || b')`, which asks nothing before
 	// step k, and `sometimes ([t >= 0] && b)` takes no witness before it.
-	// A statement that reads at `t` or before starts there by its own
-	// lookback once delayed, and one that reads no relative stream and has
-	// no time constraint says the same at every step. Where no constraint
-	// keeps the start, `refused` names why and the clause is refused.
+	// One that reads at `t` or before gets it too: in a constant it would
+	// start there by its own lookback once delayed, but an update asks its
+	// statements from its first step on. One that reads no relative stream
+	// and has no time constraint says the same at every step. Where no
+	// constraint keeps the start, `refused` names why.
 	auto constant_start = [&](tref c, bool aw, const char*& refused)
 		-> tref
 	{
@@ -4494,7 +4517,10 @@ static result<tref> shift_forward_references_of_wff(tref fm,
 					body);
 		};
 		auto needs = [&](tref n) {
-			return !reads_now_or_before<node>(n)
+			const auto& t = tau::get(n);
+			return (t.child_is(tau::wff_always)
+					|| t.child_is(tau::wff_sometimes) || !is_temporal(n)
+					|| !reads_now_or_before<node>(n))
 				&& (reads_relative_stream(n) || tau::get(n).find_top(
 					is<node, tau::constraint>));
 		};
@@ -4561,13 +4587,15 @@ static result<tref> shift_forward_references_of_wff(tref fm,
 		// `G o2[t+1] = 1` is delayed to `[t < 1]`, which must not hold at
 		// step 0. With fixed steps only, it says the same at every step
 		// and needs none.
-		if (tau_constant_shift) {
-			const char* refused = nullptr;
-			tref started = constant_start(c, aw, refused);
-			if (refused) return r.with_error(code::unsupported_operation,
+		const bool constrained = tau_constant_shift || tau_value_shift
+			|| missing_in_update;
+		const char* refused = nullptr;
+		tref started = constrained ? constant_start(c, aw, refused) : c;
+		if (refused && tau_constant_shift)
+			return r.with_error(code::unsupported_operation,
 				refused, {{label::value, as_written(c)}});
-			c = started;
-		} else if (aw && one_anchor) {
+		if (constrained && !refused) c = started;
+		else if (aw && one_anchor) {
 			if (!always_now && c == always_reader)
 				c = anchor_at_now<node>(c, 0, true);
 		} else if (aw) {
@@ -4898,10 +4926,20 @@ static int_t zero_lookback(tref n) {
 // read at `u+j`, open when that step is before 0. With @p mark an open
 // comparison becomes a mark instead (zero_open_mark), read with the
 // polarity @p positive: `o__zero_<n>[0] = 1` on a fresh output of the type
-// of the read.
+// of the read. With @p missing, which says the steps that do not exist in
+// place of those before 0, it is open when it reads one, and else @p w as it
+// is.
 template <NodeType node>
-static zero_value zero_atom(tref w, int_t u, bool mark, bool positive) {
+static zero_value zero_atom(tref w, int_t u, bool mark, bool positive,
+	const step_missing* missing = nullptr)
+{
 	using tau = tree<node>;
+	if (missing) {
+		for (tref v : tau::get(w).select_top(is_child<node, tau::io_var>))
+			if (!is_io_initial<node>(v) && (*missing)(v, u))
+				return { zero_value::open_v, nullptr, v };
+		return { zero_value::formula_v, w, nullptr };
+	}
 	subtree_map<node, tref> m;
 	for (tref v : tau::get(w).select_top(is_child<node, tau::io_var>)) {
 		if (is_io_initial<node>(v)) continue;
@@ -4955,24 +4993,25 @@ static bool zero_constraint_holds(tref c, int_t u) {
 // comparison that stays open becomes a mark (zero_atom) where its polarity
 // is known, @p positive for @p w itself: through `!`, `&&`, `||`, `->`,
 // `<-`, the branches of `?:` and a quantifier. Under `<->`, `^` and the
-// condition of `?:` it stays open.
+// condition of `?:` it stays open. @p missing as in zero_atom.
 template <NodeType node>
 static zero_value zero_at(tref w, int_t u, bool mark = false,
-	bool positive = true)
+	bool positive = true, const step_missing* missing = nullptr)
 {
 	using tau = tree<node>;
 	using zv = zero_value;
 	const zv yes{ zv::t_v, nullptr, nullptr };
 	const zv no{ zv::f_v, nullptr, nullptr };
 	tref o = zero_op<node>(w);
-	if (!o) return zero_atom<node>(w, u, mark, positive);
+	if (!o) return zero_atom<node>(w, u, mark, positive, missing);
 	const auto& ot = tau::get(o);
 	// the operand i read with the polarity of w, negated with `flip`
 	auto at = [&](size_t i, bool flip = false) {
-		return zero_at<node>(ot.child(i), u, mark, positive != flip); };
+		return zero_at<node>(ot.child(i), u, mark, positive != flip,
+			missing); };
 	// an operand of no single polarity
 	auto at_open = [&](size_t i) {
-		return zero_at<node>(ot.child(i), u, false, true); };
+		return zero_at<node>(ot.child(i), u, false, true, missing); };
 	auto as_fm = [](const zv& x) {
 		return x.kind == zv::t_v ? tau::_T()
 			: x.kind == zv::f_v ? tau::_F() : x.fm;
@@ -5043,7 +5082,7 @@ static zero_value zero_at(tref w, int_t u, bool mark = false,
 		return { zv::formula_v,
 			tau::get(tau::wff, tau::get(ot.value, ch)), nullptr };
 	}
-	return zero_atom<node>(w, u, mark, positive);
+	return zero_atom<node>(w, u, mark, positive, missing);
 }
 
 // `[v > n]`.
@@ -5069,28 +5108,6 @@ static tref zero_balanced(const trefs& fs, size_t lo, size_t hi, bool any) {
 	tref b = zero_balanced<node>(fs, mid, hi, any);
 	return any ? tau::build_wff_or(a, b) : tau::build_wff_and(a, b);
 }
-
-// Whether the read @p v (a variable), at step @p j of the formula it stands
-// in, reads a step that does not exist.
-using step_missing = std::function<bool(tref v, int_t j)>;
-
-// While the text of an update is read, which of its reads fall on a step
-// that does not exist: its step 0 is a step of the run. Null otherwise.
-inline thread_local const step_missing* missing_in_update = nullptr;
-
-// The extent of the reading of an update's text; an empty @p missing reads
-// it as any other text.
-struct missing_in_update_scope {
-	const step_missing missing;
-	const step_missing* const saved = missing_in_update;
-	explicit missing_in_update_scope(step_missing m) : missing(std::move(m)) {
-		missing_in_update = missing ? &missing : nullptr;
-	}
-	~missing_in_update_scope() { missing_in_update = saved; }
-	missing_in_update_scope(const missing_in_update_scope&) = delete;
-	missing_in_update_scope& operator=(const missing_in_update_scope&)
-		= delete;
-};
 
 // @p fm with its starred lookbacks decided. A comparison as written with the
 // read `x[t-k*]` is true at each step where that read falls on a step that
