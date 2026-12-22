@@ -514,6 +514,7 @@ struct generator {
 	int back = 0;             // the deepest lookback
 	int fixed = 0, times = 0; // per cent of the atoms
 	int past_depth = 0;
+	int past_over = 0;        // per cent of the operators: past over any other
 
 	size_t to(size_t n) { return rng() % n; }
 	template <size_t N>
@@ -539,6 +540,12 @@ struct generator {
 	}
 	fm future(int depth) {
 		if (depth == 0 || to(7) == 0) return past(past_depth);
+		if (past_over && static_cast<int>(to(100)) < past_over) {
+			fm f{ pick<4>({ "O", "H", "S", "T" }), 0, 0, {} };
+			f.of.push_back(future(depth - 1));
+			if (f.op == "S" || f.op == "T") f.of.push_back(future(depth - 1));
+			return f;
+		}
 		fm f{ pick<11>({ "G", "F", "G", "F", "U", "W", "R", "&", "|", "->",
 			"!" }), 0, 0, {} };
 		f.of.push_back(future(depth - 1));
@@ -587,25 +594,25 @@ size_t check_words(generator g, size_t specs, size_t words) {
 	return reduced;
 }
 
-const char* refusal(const std::string& f) {
-	const game g(f);
-	return g.arena ? nullptr : g.r.refused();
-}
-
 } // namespace
 
 TEST_SUITE("the game of a reduced formula follows its meaning") {
 	TEST_CASE("every temporal operator") {
-		CHECK(check_words({ std::mt19937(1) }, 400, 60) > 250);
+		CHECK(check_words({ std::mt19937(1) }, 400, 60) == 400);
 	}
 	TEST_CASE("reads of earlier steps, clauses at their own starts") {
-		CHECK(check_words({ std::mt19937(2), 2 }, 400, 60) > 250);
+		CHECK(check_words({ std::mt19937(2), 2 }, 400, 60) == 400);
 	}
 	TEST_CASE("time constraints") {
-		CHECK(check_words({ std::mt19937(3), 1, 0, 25 }, 400, 60) > 250);
+		CHECK(check_words({ std::mt19937(3), 1, 0, 25 }, 400, 60) == 400);
 	}
 	TEST_CASE("fixed steps") {
-		CHECK(check_words({ std::mt19937(4), 1, 25, 10 }, 400, 60) > 200);
+		CHECK(check_words({ std::mt19937(4), 1, 25, 10 }, 400, 60) == 400);
+	}
+	TEST_CASE("past operators over future ones") {
+		generator g{ std::mt19937(6), 1, 10, 10 };
+		g.past_over = 30;
+		CHECK(check_words(g, 400, 60) == 400);
 	}
 	TEST_CASE("untils under other operators, in any nesting") {
 		std::mt19937 rng(5);
@@ -674,14 +681,6 @@ TEST_SUITE("the winner of the game") {
 		CHECK(wins("(G (| (& p i[0]) (& (! p) (! i[0]))))"));
 		CHECK(!wins("(G (| (& p@1 i) (& (! p@1) (! i))))"));
 		CHECK(!wins("(& (G (| t>0 (! p))) (G p))"));
-	}
-}
-
-TEST_SUITE("what is refused") {
-	TEST_CASE("no reduction") {
-		CHECK(refusal("(G (O (F p)))") != nullptr);
-		CHECK(refusal("(F (G (U p q)))") == nullptr);
-		CHECK(refusal("(G (-> i (F p)))") == nullptr);
 	}
 }
 

@@ -492,7 +492,7 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 				<< " atoms";
 			return r.with_value(std::move(g));
 		}
-		if (held || !f.refused_for_mixed_letter()) return left(f.refused());
+		if (held) return left(f.refused());
 		// a held copy reads its fixed step also before the warm-up
 		if (warm_up > 0) fm = always_statements_from<node>(fm,
 			start_time + std::exchange(warm_up, 0));

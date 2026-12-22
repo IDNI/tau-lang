@@ -236,6 +236,12 @@ if(NOT CMAKE_CROSSCOMPILING_EMULATOR)
 	add_raw_repl_test(fixpoint_route-nested_untils_without_ltlsynt
 		"${_no_spot} ${TAU_RUN} -e \"realizable G F G ((o1[t]:bv[1] = 0) U (i1[t]:bv[1] = 1))\""
 		": F")
+	add_raw_repl_test(fixpoint_route-past_over_future_without_ltlsynt
+		"${_no_spot} ${TAU_RUN} -e \"realizable G (o1[t]:bv[1] = 1 <-> O (i1[t]:bv[1] = 1 && F (i2[t]:bv[1] = 1)))\""
+		": F")
+	add_raw_repl_test(fixpoint_route-run_past_over_future_without_ltlsynt
+		"${_no_spot} ${TAU_RUN} -e \"run 6 steps G ((o2[t]:bv[1] = 1) S (F (o1[t]:bv[1] = 1))).\""
+		"o1\\[5\\] := " FAIL_REGEX "unsat|rror")
 	# the values of the constant that win the game are read off it too
 	add_raw_repl_test(fixpoint_route-run_constant_without_ltlsynt
 		"${_no_spot} ${TAU_RUN} -e \"run 3 steps (always o1[t]:bv[1] = <:c>:bv[1]) && (sometimes o1[t] = 1).\""

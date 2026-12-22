@@ -8,9 +8,10 @@
 //   start p       p holds at the first step.
 // `always p` is `!event(!p)`, `always sometimes p` is `recurrence p`, and a
 // goal that waits, as `p until q`, is an event whose past formula remembers
-// the wait: `q && !(before (once !p))`. Where no such rule applies, the flags
-// follow what the formula still asks of the steps ahead. A past formula reads
-// the letters of its step and one flag for each `since` in it.
+// the wait: `q && !(before (once !p))`. Where no such rule applies, and for a
+// past operator over a future one, flags follow what the formula still asks of
+// the steps ahead. A past formula reads the letters of its step and one flag
+// for each `since` in it.
 // The game of the expression walks its residual: an event met, or whose last
 // instance has passed, is replaced by its value. The recurrences left in a
 // residual are played on the leaves of the Zielonka tree of the residual.
@@ -81,11 +82,9 @@ public:
 		top_ = make_expr({ junction::none, true, about::event, 0, {} });
 	}
 
-	/// Why the formula was refused, nullptr when it was not.
+	/// Why there is no game, nullptr when there is one: a letter that is read
+	/// at every step reads a fixed step beside its own.
 	const char* refused() const { return refused_; }
-	/// Whether it was refused only for a letter that reads a fixed step
-	/// beside its own at every step.
-	bool refused_for_mixed_letter() const { return mixed_; }
 
 	// ── formulas, by number ──────────────────────────────────────────────
 
@@ -114,11 +113,9 @@ public:
 	int weak_until(int x, int y) { return weak_(x, y); }
 	int release(int x, int y) { return weak_(y, conj(x, y)); }
 	int since(int x, int y) {
-		return past_operands(x, y) ? since_(x, y) : false_;
+		return is_past(x) && is_past(y) ? since_(x, y) : since_ahead(x, y);
 	}
-	int trigger(int x, int y) {
-		return past_operands(x, y) ? neg(since_(neg(x), neg(y))) : false_;
-	}
+	int trigger(int x, int y) { return neg(since(neg(x), neg(y))); }
 
 	// ── clauses ──────────────────────────────────────────────────────────
 
@@ -149,7 +146,6 @@ public:
 private:
 	L& l_;
 	const char* refused_ = nullptr;
-	bool mixed_ = false;
 
 	int refuse(const char* why, int value) {
 		if (!refused_) refused_ = why;
@@ -324,10 +320,6 @@ private:
 		return make({ op::prev, f_[x].k == op::since ? x
 			: make({ op::since, false_, x }), -1 });
 	}
-	bool past_operands(int x, int y) {
-		if (is_past(x) && is_past(y)) return true;
-		return refuse("a past operator over a future one", false);
-	}
 	bool is_sometimes(int x) const {
 		return f_[x].k == op::until && f_[x].a == true_;
 	}
@@ -439,6 +431,11 @@ private:
 	int replaced(int x, int c, int value) {
 		return rebuilt(x, [&](int y) {
 			return y == c ? value : is_past(y) ? y : -1; });
+	}
+	int any_of_all(const std::set<int>& xs) {
+		std::set<int> parts;
+		for (int x : xs) operands(op::disj, x, parts);
+		return join(op::disj, parts);
 	}
 	// each operand of x changed, joined once
 	int join_each(op k, int x, auto change) {
@@ -1116,10 +1113,8 @@ private:
 			return it->second;
 		const formula f = f_[x];
 		guarded a = after_step(f.a), b = after_step(f.b);
-		if (f.k == op::conj) {
-			for (const auto& [d, g] : b) add(a, d, g);
-			a = absorbed(a);
-		} else {
+		if (f.k == op::conj) a = both(a, b);
+		else {
 			if (f.k != op::disj) add(a, { x }, true_);
 			a = either(a, b);
 		}
@@ -1134,6 +1129,53 @@ private:
 		rest.erase(std::prev(rest.end()));
 		return after_steps_[d] = either(after_step(rest),
 			after_step(*d.rbegin()));
+	}
+	// what x asks at this step, of this step on
+	guarded at_step(int x) {
+		if (is_past(x)) return after_step(x);
+		const formula f = f_[x];
+		if (f.k != op::conj && f.k != op::disj) return { { { x }, true_ } };
+		return f.k == op::conj ? both(at_step(f.a), at_step(f.b))
+			: either(at_step(f.a), at_step(f.b));
+	}
+	guarded both(guarded a, const guarded& b) {
+		for (const auto& [d, g] : b) add(a, d, g);
+		return absorbed(a);
+	}
+	// `p since q` where these read the future: q, or p and the same one step
+	// before. What that step asked is a conjunction of disjunctions from
+	// this one on, each asked where its flag says so.
+	int since_ahead(int p, int q) {
+		if (const int c = std::max(fixed_in(p), fixed_in(q)); c >= 0) {
+			auto with = [&](int value) { return since(with_fixed(p, c, value),
+				with_fixed(q, c, value)); };
+			return disj(conj(c, with(true_)), conj(neg(c), with(false_)));
+		}
+		std::map<std::set<int>, int> flags;
+		guarded asked;
+		size_t known;
+		do {
+			known = flags.size();
+			std::map<std::set<int>, std::set<int>> guards;
+			for (const auto& [d, flag] : flags)
+				for (const auto& [n, g] : after_step(d))
+					guards[n].insert(conj(flag, g));
+			// nothing holds before the first step
+			guarded before{ { {}, neg(prev(true_)) } };
+			for (const auto& [n, gs] : guards)
+				add(before, n, prev(any_of_all(gs)));
+			asked = either(at_step(q), both(at_step(p), before));
+			for (const auto& [d, g] : asked)
+				if (!flags.contains(d)) flags[d] = make_flag();
+		} while (flags.size() != known);
+		int out = true_;
+		for (const auto& [d, flag] : flags) {
+			const auto it = asked.find(d);
+			const int g = it == asked.end() ? false_ : it->second;
+			set_flag(flag, false_, g);
+			out = conj(out, disj(neg(g), join(op::disj, d)));
+		}
+		return out;
 	}
 	// a flag for each disjunction that can come up
 	std::map<std::set<int>, int> disjunctions(const guarded& asked) {
@@ -1152,8 +1194,10 @@ private:
 	}
 	// a flag f = b || (a && f one step before), its operands set later
 	int make_flag() {
-		return make({ op::since, -1 - static_cast<int>(f_.size()), -1 });
+		const int x = make({ op::since, -1 - static_cast<int>(f_.size()), -1 });
+		return own_flags_.insert(x), x;
 	}
+	std::set<int> own_flags_; // these may read each other, and no fixed step
 	void set_flag(int x, int a, int b) { f_[x].a = a, f_[x].b = b; }
 	// The flags: `asked` where `from` holds, and what the open ones ask where
 	// `keep` holds; none where another one implies it or `run` fails.
@@ -1252,7 +1296,8 @@ private:
 	}
 	int with_fixed(int x, int c, int value) {
 		return rebuilt(x, [&](int y) { return y == c ? value
-			: f_[y].k == op::letter || f_[y].k == op::fixed ? y : -1; });
+			: f_[y].k == op::letter || f_[y].k == op::fixed
+				|| own_flags_.contains(y) ? y : -1; });
 	}
 	bool has_flag(int x) const {
 		bool found = false;
@@ -1294,7 +1339,6 @@ private:
 	std::pair<int, int> read_at(int x, int t, int start) {
 		const int last = last_fixed(x, t);
 		if (last >= 0 && (t >= first_steps_ || (last > t && has_flag(x)))) {
-			mixed_ = !refused_ || mixed_;
 			return refuse("a statement read at every step compares a fixed "
 				"step with it", 0), std::make_pair(false_, t);
 		}
@@ -1312,7 +1356,7 @@ private:
 			auto operand = [&](int y) {
 				if (t < start) return false_;
 				const auto [v, at] = read_at(y, t, start);
-				if (at != t) mixed_ = !refused_ || mixed_,
+				if (at != t)
 					refuse("a past operator reads a later fixed step", 0);
 				return v;
 			};

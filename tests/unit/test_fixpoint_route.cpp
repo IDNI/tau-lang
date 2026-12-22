@@ -180,6 +180,19 @@ TEST_SUITE("fixpoint route: verdicts") {
 			" ((o1[t]:sbf = 0) until (i1[t] = 1 && o1[t] = 1)))."));
 	}
 
+	TEST_CASE("a past operator over a future one") {
+		CHECK(wins("always ((i1[t]:sbf = 1) since"
+			" (sometimes o1[t]:sbf = 1))."));
+		CHECK(!wins("always ((i1[t]:sbf = 1) since"
+			" (o1[t]:sbf = 1 && (always i2[t]:sbf = 1)))."));
+		CHECK(wins("always (o1[t]:sbf = 1 -> ((i1[t]:sbf = 1) since"
+			" ((o2[t]:sbf = 1) until (i2[t]:sbf = 1))))."));
+		CHECK(!wins("always (o1[t]:sbf = 1 <-> (once"
+			" (i1[t]:sbf = 1 && (sometimes i2[t]:sbf = 1))))."));
+		CHECK(wins("always ((once (i1[t]:sbf = 1 && (always i2[t]:sbf = 0)))"
+			" -> (always i2[t] = 0))."));
+	}
+
 	// what the play asks at each step is written in ever new ways that the
 	// connectives make equal
 	TEST_CASE("nested untils over the same reads") {
@@ -358,12 +371,6 @@ TEST_SUITE("fixpoint route: left to the LTL pipeline") {
 		CHECK(verdict("always (o1[t]:sbf = 1 <-> (once i1[t]:sbf = 1)).",
 			2) == fixpoint_verdict::not_taken);
 	}
-
-	TEST_CASE("a past operator over a future one") {
-		CHECK(verdict("always (o1[t]:sbf = 1 -> ((i1[t]:sbf = 1) since"
-			" ((o2[t]:sbf = 1) until (i2[t]:sbf = 1)))).")
-			== fixpoint_verdict::not_taken);
-	}
 }
 
 TEST_SUITE("fixpoint route: strategies") {
@@ -521,6 +528,12 @@ TEST_SUITE("fixpoint route: runs") {
 		auto o1 = run_o1("sometimes always ((o1[t]:tau = 0)"
 			" until (o1[t] = 1)).", {}, 8);
 		CHECK(holds_from(o1, 4, "T"));
+	}
+
+	TEST_CASE("a past operator over a future one") {
+		auto o1 = run_o1("always ((i1[t]:tau = 1) since"
+			" (sometimes o1[t]:tau = 1)).", strings(8, "F"), 8);
+		CHECK(std::find(o1.begin() + 4, o1.end(), "T") != o1.end());
 	}
 
 	// the flag of `once` remembers the input
