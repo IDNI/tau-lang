@@ -143,7 +143,7 @@ add_repl_test(overflow_cmd-shift_by_a_constant_sum_refused
 	"Write the amount as one number" ${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-shift_by_a_variable_under_on_unchanged
 	"n (bv[16]) (x:bv[8] << y:bv[8]) = z:bv[16]"
-	"%1: [(]bv\\[16\\][)] [(]x(:bv\\[8\\])?<<y(:bv\\[8\\])?[)] = z[\r\n]" REQUIRES bv)
+	"%1: z = [(]bv\\[16\\][)] [(]x(:bv\\[8\\])?<<y(:bv\\[8\\])?[)][\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-term_quantifier
 	"overflow off. normalize G ((fall x (o1[t]:bv[8] & x:bv[8])) = {0}:bv[8])."
 	"%1: T[\r\n]" REQUIRES bv)
@@ -159,7 +159,7 @@ add_repl_test(overflow_cmd-solve_exact_product
 # read back (printed, `(bv[9]) x+(bv[9]) y` would be a sum of 10 bits).
 add_repl_test(overflow_cmd-normalize_prints_what_reads_back
 	"overflow off. n x:bv[8] + y:bv[8] = (bv[9]) z:bv[8]"
-	"%1: x:bv\\[8\\]\\+y:bv\\[8\\] = \\(bv\\[9\\]\\) z:bv\\[8\\][\r\n]"
+	"%1: \\(bv\\[9\\]\\) z:bv\\[8\\] = x:bv\\[8\\]\\+y:bv\\[8\\][\r\n]"
 	FAIL_REGEX "\\(bv\\[9\\]\\) [xy]" REQUIRES bv)
 add_repl_test(overflow_cmd-normalize_folds_at_the_width
 	"overflow off. n {16}:bv[8] * {16}:bv[8] <= {200}:bv[16]" "%1: F[\r\n]"
@@ -177,16 +177,16 @@ add_repl_test(overflow_cmd-normalize_twice
 # own. The read-back is the same value as the first result, which the
 # history holds once: it prints as %1 again.
 add_repl_test(overflow_cmd-normalize_of_the_printed_result
-	"overflow off. n (bv[8]) (x:bv[8] + y:bv[8]) = z:bv[8]. n (bv[8]) (x:bv[8]+y:bv[8]) = z"
-	"%1: \\(bv\\[8\\]\\) \\(x:bv\\[8\\]\\+y:bv\\[8\\]\\) = z[\r\n].*%1: \\(bv\\[8\\]\\) \\(x:bv\\[8\\]\\+y:bv\\[8\\]\\) = z[\r\n]"
+	"overflow off. n (bv[8]) (x:bv[8] + y:bv[8]) = z:bv[8]. n z = (bv[8]) (x:bv[8]+y:bv[8])"
+	"%1: z = \\(bv\\[8\\]\\) \\(x:bv\\[8\\]\\+y:bv\\[8\\]\\)[\r\n].*%1: z = \\(bv\\[8\\]\\) \\(x:bv\\[8\\]\\+y:bv\\[8\\]\\)[\r\n]"
 	FAIL_REGEX "bv\\[10\\]|%2:" REQUIRES bv)
 add_repl_test(overflow_cmd-folded_constant_operand_reads_back
-	"overflow off. n x:bv[8] + y:bv[8] = (bv[9]) z:bv[8] && x = {200}:bv[8]. n x = {200}:bv[8] && {200}:bv[8]+y:bv[8] = (bv[9]) z:bv[8]"
-	"%1: [^\r\n]*[{] 200 [}]:bv\\[8\\]\\+y:bv\\[8\\] = \\(bv\\[9\\]\\) z:bv\\[8\\].*%1: [^\r\n]*[{] 200 [}]:bv\\[8\\]\\+y:bv\\[8\\] = \\(bv\\[9\\]\\) z:bv\\[8\\]"
+	"overflow off. n x:bv[8] + y:bv[8] = (bv[9]) z:bv[8] && x = {200}:bv[8]. n x = {200}:bv[8] && (bv[9]) z:bv[8] = y:bv[8]+{200}:bv[8]"
+	"%1: [^\r\n]*\\(bv\\[9\\]\\) z:bv\\[8\\] = y:bv\\[8\\]\\+[{] 200 [}]:bv\\[8\\].*%1: [^\r\n]*\\(bv\\[9\\]\\) z:bv\\[8\\] = y:bv\\[8\\]\\+[{] 200 [}]:bv\\[8\\]"
 	FAIL_REGEX "have widths|%2:" REQUIRES bv)
 add_repl_test(overflow_cmd-folded_constant_factor_reads_back
 	"overflow off. n x:bv[4] * y:bv[4] = (bv[8]) z:bv[4] && y = {3}:bv[4]"
-	"%1: [^\r\n]*x:bv\\[4\\]\\*[{] 3 [}]:bv\\[4\\] = \\(bv\\[8\\]\\) z:bv\\[4\\]"
+	"%1: [^\r\n]*[{] 3 [}]:bv\\[4\\]\\*x:bv\\[4\\] = \\(bv\\[8\\]\\) z:bv\\[4\\]"
 	FAIL_REGEX "[{] 3 [}]:bv\\[8\\]" REQUIRES bv)
 # control: under `overflow on` the casts written in the input are printed
 add_repl_test(overflow_cmd-written_casts_printed_under_on
@@ -355,7 +355,7 @@ add_repl_test(overflow_cmd-predicate_divisor_zero_from_off_used_on
 	"%1: F[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-function_width_from_a_call
 	"overflow off. f(a:bv[8]) := a. n f(x:bv[8]) + y:bv[8] = z:bv[9]"
-	"%1: x(:bv\\[8\\])?\\+y(:bv\\[8\\])? = z" REQUIRES bv)
+	"%1: z = x:bv\\[8\\]\\+y:bv\\[8\\][\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-argument_wider_than_parameter
 	"overflow off. f(a:bv[8]) := a. n f(x:bv[8] + y:bv[8]) = z:bv[8]"
 	"the argument `x:bv\\[8\\]\\+y:bv\\[8\\]` has width 9, but the parameter of f has width 8"
@@ -497,7 +497,7 @@ add_repl_test(overflow_cmd-review2_alternating_binders
 	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-review2_quantifier_body_cast_down
 	"overflow off. n fex x:bv[8] ((bv[8]) ((bv[16]) x:bv[8] * (bv[16]) y:bv[8]))"
-	"%1: fex x(:bv\\[8\\])? \\(bv\\[8\\]\\)" REQUIRES bv)
+	"%1: fex b1:bv\\[8\\] \\(bv\\[8\\]\\) \\(" REQUIRES bv)
 add_repl_test(overflow_cmd-review2_quantifier_body_wider_than_binder
 	"overflow off. n fex x:bv[16] ((bv[16]) ((bv[8]) x:bv[16]) * (bv[16]) y:bv[8])"
 	"has width 32, but its position needs width 16" ${_err} REQUIRES bv)
@@ -561,9 +561,12 @@ add_repl_test(overflow_cmd-c04_02_xor_with_complement_of_a_sum
 add_repl_test(overflow_cmd-c06_01_qelim_is_exact
 	"overflow off. qelim ex x:bv[8] (x + {1}:bv[8] = {0}:bv[9])" "%1: F[\r\n]"
 	REQUIRES bv)
+# A quantifier may stay (the sum has casts, which the elimination does not
+# put in the place of a variable of an order atom), but the sum has 9 bits.
 add_repl_test(overflow_cmd-c06_01_qelim_keeps_the_sum_exact
 	"overflow off. qelim ex x:bv[9] (x = y:bv[8] + z:bv[8] && x > {5}:bv[9])"
-	"%1: [{] 5 [}]:bv\\[9\\] < y(:bv\\[8\\])?\\+z(:bv\\[8\\])?" REQUIRES bv)
+	"%1: ex b1 b1 = z:bv\\[8\\]\\+y:bv\\[8\\] && b1 !< [{] 6 [}]:bv\\[9\\][\r\n]"
+	NO_FAIL_REGEX REQUIRES bv)
 add_repl_test(overflow_cmd-c21_01_guarded_quotient_valid
 	"overflow off. valid all x all y (y != {0}:bv[3] -> (x:bv[3] / y:bv[3]) + {1}:bv[3] >= {1}:bv[4])"
 	"%1: T[\r\n]" REQUIRES bv)
@@ -572,7 +575,7 @@ add_repl_test(overflow_cmd-c21_01_zero_divisor_constant_and_variable_agree
 	"%1: F.*%1: F" REQUIRES bv)
 add_repl_test(overflow_cmd-c22_01_and_over_a_sum_terminates
 	"overflow off. n (x:bv[8] + y:bv[8]) & { 15 }:bv[9] = z:bv[9]"
-	"%1: [{] 15 [}]:bv\\[9\\] \\(x(:bv\\[8\\])?\\+y(:bv\\[8\\])?\\) = z" REQUIRES bv)
+	"%1: z = [{] 15 [}]:bv\\[9\\] \\(x:bv\\[8\\]\\+y:bv\\[8\\]\\)[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-c22_02_cast_sum_with_a_constant
 	"overflow off. sat ex x:bv[8] ((bv[16]) x + { 65535 }:bv[16] < { 10 }:bv[17])"
 	"%1: F[\r\n]" REQUIRES bv)
@@ -1382,7 +1385,7 @@ add_repl_test(overflow_cmd-written_widths_out_of_range
 	${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-bare_family_variable_takes_its_position
 	"overflow off. n (x:bv & y:bv[8]) + {1}:bv[8] = z:bv[9]"
-	"%1: \\(x:bv\\[8\\] y:bv\\[8\\]\\)\\+[{] 1 [}]:bv\\[8\\] = z[\r\n]"
+	"%1: z = \\(y:bv\\[8\\] x:bv\\[8\\]\\)\\+[{] 1 [}]:bv\\[8\\][\r\n]"
 	REQUIRES bv)
 add_repl_test(overflow_cmd-first_conflict_of_a_variable_reported
 	"overflow off. n x:bv[8] + (y:bv[9] & x:bv[10])"
@@ -1474,7 +1477,7 @@ add_repl_test(overflow_cmd-fallback_in_a_sum
 	REQUIRES bv)
 add_repl_test(overflow_cmd-fallback_of_a_stored_call
 	"overflow off. ${_g_alternates}. g({1}:bv[2]) fallback {3}:bv[2]. g({1}:bv[2]) fallback ({2}:bv[2] & x). g({1}:bv[2]) fallback (fex x:bv[2] x). n g({1}:bv[2]) fallback {3}:bv[2]"
-	"%1: g\\([{] 1 [}]:bv\\[2\\]\\) fallback [{] 3 [}]:bv\\[2\\][\r\n].*%2: g\\([{] 1 [}]:bv\\[2\\]\\) fallback [{] 2 [}]:bv\\[2\\] x[\r\n].*%3: g\\([{] 1 [}]:bv\\[2\\]\\) fallback fex x:bv\\[2\\] x[\r\n].*%4: 1:bv\\[2\\][\r\n]"
+	"%1: g\\([{] 1 [}]:bv\\[2\\]\\) fallback [{] 3 [}]:bv\\[2\\][\r\n].*%2: g\\([{] 1 [}]:bv\\[2\\]\\) fallback [{] 2 [}]:bv\\[2\\] x[\r\n].*%3: g\\([{] 1 [}]:bv\\[2\\]\\) fallback fex b1:bv\\[2\\] b1[\r\n].*%4: 1:bv\\[2\\][\r\n]"
 	REQUIRES bv)
 add_repl_test(overflow_cmd-fallback_of_another_type_refused
 	"overflow off. h(x:bv[2]) := x'. h({1}:bv[2]) fallback {3}:bv[3]"
@@ -1578,4 +1581,4 @@ add_repl_test(overflow_cmd-readme_bare_cast_beside_other_width_refused
 	"Incompatible type information in x:bv\\[4\\]" NO_FAIL_REGEX REQUIRES bv)
 add_repl_test(overflow_cmd-readme_written_cast_takes_other_width
 	"overflow off. n (bv[4]) y:bv[8] = x:bv[4]"
-	"%1: \\(bv\\[4\\]\\) y:bv\\[8\\] = x" FAIL_REGEX "Incompatible|Error" REQUIRES bv)
+	"%1: x = \\(bv\\[4\\]\\) y:bv\\[8\\][\r\n]" FAIL_REGEX "Incompatible|Error" REQUIRES bv)

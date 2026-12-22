@@ -22,11 +22,11 @@ add_repl_test(api_path-sat_U_contradictory_target
 
 # F over an input is unrealizable: the environment can keep i1 at 0.
 add_repl_test(api_path-realizable_F_input_unrealizable "realizable F i1[t] = 1" ": F" REQUIRES ltlsynt)
-# The semantic operators combine whole specifications at the top level
-# only, never inside a constant (test_repl-semantic_operators.cmake)
-add_repl_test(api_path-tau_constant_of_a_semantic_complement_refused
+# The semantic operators combine whole specifications at the top level, and the
+# braces of a constant hold a whole specification: { -S }:tau is { S }:tau'
+add_repl_test(api_path-tau_constant_of_a_semantic_complement
 	"n { -(F (i1[t]:bv[1] = 1)) }:tau"
-	"allowed only at the top level of a specification" NO_FAIL_REGEX)
+	"%1: \\{ F i1\\[t\\]:bv\\[1\\]' = 0 \\}:tau'[\r\n]")
 add_repl_test(api_path-sat_F_output_realizable "sat F o1[t] = 1" ": T")
 
 # -S is the complement of the programs of S, in every fragment: no program

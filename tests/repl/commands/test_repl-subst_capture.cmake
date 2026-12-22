@@ -65,7 +65,7 @@ add_repl_test(subst_capture-selection_as_pattern
 # The put-backs (help select) bind the selection again.
 add_repl_test(subst_capture-put_back_after_qelim
 	"all x ex y (y = 0 && x = 1). select 2 %1. qelim %. s %1 [%2 / %]"
-	"%4: all b1 b1' = 0[\r\n]" NO_TRACE FLAGS -c false -B false)
+	"%4: all b1 b1 = 1[\r\n]" NO_TRACE FLAGS -c false -B false)
 add_repl_test(subst_capture-put_back_constant
 	"all x (x = 0 || x != 0). select 2 %1. s %1 [%2 / T]. valid %"
 	"%3: all b1 T[\r\n].*%4: T[\r\n]" NO_TRACE FLAGS -c false -B false)

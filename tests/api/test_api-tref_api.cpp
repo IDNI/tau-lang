@@ -1385,9 +1385,16 @@ TEST_SUITE("Tau API - tref - procedures") {
 	}
 	// issue #132: a term is not a formula. valid and valid_spec are both
 	// public and both reject it before any negation or backend call
-	// (a bv term used to abort the process on a cvc5 exception).
+	// (a bv term used to abort the process on a cvc5 exception). A closed
+	// term of type tau is a set of programs, which they decide: `0` holds
+	// none.
 	TEST_CASE_FIXTURE(api_fixture, "valid and valid_spec reject a term") {
-		for (const auto& t : { "x", "x & y'", "0" }) {
+		auto empty_r = tau_api::get_term("0");
+		REQUIRE(empty_r.has_value());
+		auto empty = tau_api::valid(empty_r.value());
+		REQUIRE(empty.has_value());
+		CHECK(!empty.value());
+		for (const auto& t : { "x", "x & y'", "0:sbf" }) {
 			CAPTURE(t);
 			auto term_r = tau_api::get_term(t);
 			REQUIRE(term_r.has_value());

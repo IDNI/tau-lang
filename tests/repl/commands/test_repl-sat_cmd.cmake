@@ -257,16 +257,24 @@ add_repl_test(sat_cmd-bv_falling_output "sat always ([t > 0] -> (o1[t]:bv[8] < o
 # A product under alternating quantifiers: whatever r is, s = -r leaves no u
 # with s - u < s + r = 0.
 add_repl_test(sat_cmd-bv_alternating_product "sat all p:bv[8] ex q:bv[8] ex r:bv[8] all s:bv[8] ex u:bv[8] (r * q != p && s - u < s + r)" ": F" TIMEOUT 120)
-# Products of two 16-bit values under an until: a question that stops on its
-# time budget, not hang.
+# The factors of the prime 2^127 - 1 below 2^64, asked for under an until: a
+# question no solver decides in a reasonable time, which stops on its time
+# budget, not hang.
+set(_factors "= {170141183460469231731687303715884105727}:bv[128]")
+set(_step_factors "o1[t]:bv[128] * o2[t]:bv[128] ${_factors} && o1[t]:bv[128] >> {64}:bv[128] = 0 && o2[t]:bv[128] >> {64}:bv[128] = 0")
 add_repl_budget_test(sat_cmd-bv_budget_wide_product
-	"sat (((i1[t+1]:bv[16] = (o2[t]:bv[16] + o1[t+1]:bv[16])) && (o2[t+1]:bv[16] != i1[t+1]:bv[16])) U ((i1[t+1]:bv[16] = o2[t]:bv[16]) || ((o2[t+1]:bv[16] * o1[t+1]:bv[16]) < (o1[t+1]:bv[16] + o1[t+1]:bv[16]))))")
+	"sat (i1[t+1]:bv[128] != o2[t]) U (${_step_factors})")
+# The products under an until that were such a question are decided: o1[1] = 1
+# and o2[1] = 0 meet the target at step 0.
+add_repl_test(sat_cmd-bv_wide_product_decided
+	"sat (((i1[t+1]:bv[16] = (o2[t]:bv[16] + o1[t+1]:bv[16])) && (o2[t+1]:bv[16] != i1[t+1]:bv[16])) U ((i1[t+1]:bv[16] = o2[t]:bv[16]) || ((o2[t+1]:bv[16] * o1[t+1]:bv[16]) < (o1[t+1]:bv[16] + o1[t+1]:bv[16]))))"
+	"%1: T" NO_TRACE FAIL_REGEX "%1: F|UNKNOWN|limit reached" REQUIRES bv)
 set(_bv_product_of_steps "sat (always ([t > 0] -> (((o1[t-1]:bv[8] - i1[t-1]:bv[8]) <= (o1[t]:bv[8] + i1[t-1]:bv[8])) || (i1[t-1]:bv[8] = o1[t]:bv[8])))) && (sometimes ([t > 0] && ((o1[t-1]:bv[8] - o1[t-1]:bv[8]) <= (o1[t-1]:bv[8] * {0}:bv[8])) && (o1[t-1]:bv[8] <= (i1[t]:bv[8] * i1[t-1]:bv[8])))) && (sometimes ([t > 0] && (i1[t-1]:bv[8] - i1[t-1]:bv[8]) < o1[t-1]:bv[8]))")
-# Products of two 8-bit values of different steps: the normalization that
-# eliminates their quantifiers stops on its time budget, not hang.
-add_repl_test(sat_cmd-bv_budget_product_of_steps "${_bv_product_of_steps}"
-	"UNKNOWN: a normalization passed its time budget [(]normalize-timeout, 3 s"
-	FLAGS --normalize-timeout 3 NO_TRACE
+# The normalization that eliminates the quantifiers over the factors stops on
+# its time budget, not hang.
+add_repl_test(sat_cmd-bv_budget_product_of_steps "sat F (${_step_factors})"
+	"UNKNOWN: a normalization passed its time budget [(]normalize-timeout, 1 s"
+	FLAGS --normalize-timeout 1 NO_TRACE
 	FAIL_REGEX "%[0-9]+: [TF]" TIMEOUT 120)
 # A sequence of short questions may outlive one solver budget. The
 # command deadline must still interrupt it, without a partial verdict.
@@ -318,7 +326,9 @@ add_repl_test(sat_cmd-bv_product_of_steps_time_limit
 # asked twice, the question stops on its budget twice: nothing the first
 # command computed from the missing answer serves the second
 add_repl_budget_test(sat_cmd-bv_budget_asked_twice
-	"sat (G ([t > 0] -> (o2[t]:bv[16] * o2[t]:bv[16]) <= i1[t-1]:bv[16])) && (F ([t > 0] && (i1[t]:bv[16] + o2[t]:bv[16]) < (i1[t-1]:bv[16] + o2[t-1]:bv[16]))). sat (G ([t > 0] -> (o2[t]:bv[16] * o2[t]:bv[16]) <= i1[t-1]:bv[16])) && (F ([t > 0] && (i1[t]:bv[16] + o2[t]:bv[16]) < (i1[t-1]:bv[16] + o2[t-1]:bv[16])))")
+	"sat F (${_step_factors}). sat F (${_step_factors})")
+unset(_factors)
+unset(_step_factors)
 if(TEST "test_repl-sat_cmd-bv_budget_asked_twice")
 	set_tests_properties("test_repl-sat_cmd-bv_budget_asked_twice" PROPERTIES
 		PASS_REGULAR_EXPRESSION "bitvector time limit reached.*bitvector time limit reached")

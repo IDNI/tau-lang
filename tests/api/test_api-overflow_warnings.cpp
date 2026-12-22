@@ -125,14 +125,15 @@ TEST_SUITE("Tau API - overflow warnings") {
 	// The warnings are optional: a question of theirs that passes
 	// bv-solve-timeout drops its own warning and keeps the verdict, which
 	// was decided before they were asked. Here the verdict is that of a
-	// tautology; the question whether (o2 * o2) ^ 123456789 is 0 over bv[96]
-	// asks for a square root of 123456789 modulo 2^96, which has none and
-	// which the solver does not find out in a second. Stream types last for
-	// the process and o1 is a bv[8] of the cases above, so the streams are
-	// its own.
+	// tautology; the question whether (o2^3 + 7 o3^3) ^ 4 is 0 over bv[64]
+	// asks for two cubes modulo 2^64 with 4 = x^3 + 7 y^3, which the solver
+	// does not find in a second. Stream types last for the process and o1 is
+	// a bv[8] of the cases above, so the streams are its own.
 	TEST_CASE("a warning question that passes bv-solve-timeout keeps the verdict") {
-		const std::string spec = "G (T || (o96a[t]:bv[96] = o96b[t]:bv[96] / "
-			"((o96b[t]:bv[96] * o96b[t]:bv[96]) ^ {123456789}:bv[96])))";
+		const std::string spec = "G (T || (o64a[t]:bv[64] = o64b[t]:bv[64] / "
+			"((o64b[t]:bv[64] * o64b[t]:bv[64] * o64b[t]:bv[64] + "
+			"o64c[t]:bv[64] * o64c[t]:bv[64] * o64c[t]:bv[64] * "
+			"{7}:bv[64]) ^ {4}:bv[64])))";
 		option_text_guard timeout("bv-solve-timeout", "1");
 		auto r = tau_api::realizable(spec);
 		REQUIRE( r.has_value() );
