@@ -434,30 +434,6 @@ function(add test_name)
 		"${CMAKE_CURRENT_SOURCE_DIR}/..")
 endfunction()
 
-# The function templates every test TU declares extern
-# (src/extern_template_test_pack.h), instantiated once here instead of in each
-# suite. Eight TUs, the shards of scripts/gen-test-pack-instances.py, so no one
-# compile carries the whole list.
-set(_test_pack_sources "")
-foreach(_shard RANGE 7)
-	list(APPEND _test_pack_sources
-		${PROJECT_SOURCE_DIR}/src/instantiate_test_pack_${_shard}.cpp)
-endforeach()
-add_library(TAU_test_pack STATIC ${_test_pack_sources})
-target_setup(TAU_test_pack)
-target_link_libraries(TAU_test_pack PUBLIC ${TAU_STATIC_LIB_NAME} ${TAU_BA_LINK_LIBS})
-add_dependencies(TAU_test_pack tau_header)
-if(TAU_IS_GNU_OR_CLANG)
-	# the tests link without LTO, so an LTO object here is only extra work
-	target_compile_options(TAU_test_pack PRIVATE -fno-lto)
-endif()
-# Each shard takes about 4 GB to compile and none waits on another, so Ninja
-# would otherwise start all eight at once. In a layered build
-# (cmake/tau-pack-shards.cmake) a shard compiles its own entries only.
-if(NOT TAU_PACK_LAYERED)
-	tau_heavy_pool(TAU_test_pack)
-endif()
-
 # main() of every suite, doctest's implementation half and the benchmark
 # listener (tests/test_main.cpp), compiled once. A static library, so a suite
 # that defines its own main() links none of it.
@@ -506,6 +482,37 @@ if(TAU_TEST_PCH)
 	tau_pch_cacheable(TAU_test_pch)
 	add_dependencies(TAU_test_pch tau_header)
 endif()
+
+# The function templates every test TU declares extern
+# (src/extern_template_test_pack.h), instantiated once here instead of in each
+# suite. Eight TUs, the shards of scripts/gen-test-pack-instances.py, so no one
+# compile carries the whole list.
+set(_test_pack_sources "")
+foreach(_shard RANGE 7)
+	list(APPEND _test_pack_sources
+		${PROJECT_SOURCE_DIR}/src/instantiate_test_pack_${_shard}.cpp)
+endforeach()
+add_library(TAU_test_pack STATIC ${_test_pack_sources})
+target_setup(TAU_test_pack)
+target_link_libraries(TAU_test_pack PUBLIC ${TAU_STATIC_LIB_NAME} ${TAU_BA_LINK_LIBS})
+add_dependencies(TAU_test_pack tau_header)
+if(TAU_IS_GNU_OR_CLANG)
+	# the tests link without LTO, so an LTO object here is only extra work
+	target_compile_options(TAU_test_pack PRIVATE -fno-lto)
+endif()
+# In a layered build it parses the suites' precompiled header instead of its
+# own headers: test_pch.h declares extern what a shard then instantiates.
+if(TARGET TAU_test_pch AND TAU_PACK_LAYERED)
+	_tau_test_compile_options(TAU_test_pack)
+	target_link_libraries(TAU_test_pack PRIVATE doctest)
+	target_precompile_headers(TAU_test_pack REUSE_FROM TAU_test_pch)
+	tau_pch_cacheable(TAU_test_pack)
+endif()
+# Each shard takes about 4 GB to compile and none waits on another, so Ninja
+# would otherwise start all eight at once. In a layered build
+# (cmake/tau-pack-shards.cmake) a shard compiles its own entries only and takes
+# 1 GB.
+tau_heavy_pool(TAU_test_pack)
 
 # Build and register one test target from an explicit source path, so a suite
 # can live outside the directory that adds it -- a BA's own tests do.

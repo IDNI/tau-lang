@@ -57,6 +57,7 @@ def strip_comments(s):
 def norm(sig):
     s = re.sub(r"\s+", " ", sig).strip()
     s = s.replace("test_node_t", "tau_pack::node_t")
+    s = s.replace("TAU_PACK_NODE", "idni::tau_lang::tau_pack::node_t")
     s = re.sub(r"\b(idni::)?tau_lang::", "", s)
     s = re.sub(r"\bidni::", "", s)
     s = re.sub(r"\bstruct ", "", s)
@@ -259,7 +260,7 @@ def check_lists(root):
               for m in [re.search(r"_(\d+)\.cpp$", f)] if m}
     libsig = {}
     if os.path.exists(lib):
-        rows = def_rows(lib, r"TAU_PACK_INST_CG|TAU_PACK_INST")
+        rows = def_rows(lib, r"TAU_PACK_INST_(?:HOT_ONE|HOT|CG|ONE|FULL)|TAU_PACK_INST")
         ids = []
         seen = {}
         for ln, mac, a in rows:
