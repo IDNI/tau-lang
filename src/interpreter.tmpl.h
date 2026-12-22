@@ -1231,10 +1231,15 @@ interpreter<node>::interpreter(
 	std::vector<htrefs>& ubt_ctn, auto& original_spec, auto& output_partition,
 	assignment<node>& memory,
 	const io_context<node>& ctx)
-	: ubt_ctn(std::move(ubt_ctn)), original_spec(std::move(original_spec)),
-		memory(std::move(memory)), ctx(ctx),
-		output_partition(std::move(output_partition))
 {
+	static_assert(sizeof(interpreter) == sizeof(interpreter_layout<node>),
+		"a data member of the interpreter belongs in one of its groups "
+		"(run_fixed ... run_streams), so that a copy of a run has it");
+	this->ubt_ctn = std::move(ubt_ctn);
+	this->original_spec = std::move(original_spec);
+	this->memory = std::move(memory);
+	this->ctx = ctx;
+	this->output_partition = std::move(output_partition);
 	compute_lookback_and_initial();
 }
 
