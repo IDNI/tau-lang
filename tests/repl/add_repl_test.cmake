@@ -1,4 +1,5 @@
 include(tau_repl_pack)
+include("${CMAKE_CURRENT_LIST_DIR}/tau_repl_verdict.cmake")
 
 # What fails a case by default: an error of the log, or a report, which prints
 # red and need not hold the word.
@@ -42,11 +43,7 @@ function(tau_repl_check_case test regex)
 	endif()
 	if(NOT "${regex}" STREQUAL "")
 		tau_repl_refuse_empty_branch("${test}" "${regex}")
-		# A bare verdict ends its line, or `: F` would pass on a normal form
-		# that starts with the operator F.
-		if("${regex}" MATCHES "^: [TF]$")
-			string(APPEND regex "[\r\n]")
-		endif()
+		tau_repl_whole_verdicts(regex "${regex}")
 		# ctest reads the property as a list and passes a case when any
 		# element matches, so a `;` of the message must not split it.
 		string(REPLACE ";" "\\;" regex "${regex}")
