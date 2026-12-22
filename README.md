@@ -7496,8 +7496,8 @@ A selection is an expression like any other, so every command works on it,
 and `substitute` puts a result back. With `x = 0 && ex y (y = 0 && x = 1)` at
 `%1` (printed with its bound variable named `b1`), `select 5 %1` stores the
 quantified part at `%2`, `qelim %` stores
-`x' = 0` at `%3`, and `s %1 [%2 / %]` replaces the quantified part of the
-original by it: `x = 0 && x' = 0`.
+`x = 1` at `%3`, and `s %1 [%2 / %]` replaces the quantified part of the
+original by it: `x = 0 && x = 1`.
 
 ## **Specification execution**
 

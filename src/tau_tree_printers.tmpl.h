@@ -1768,7 +1768,13 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 				break;
 			case wff:
 			case bf:
-				if (parent && (is_to_wrap(t.first_tree().get_type(),
+				// an operator of the width rule that prints under a
+				// cast to its own width stands there as that cast
+				if (parent && (is_to_wrap(off_text && nt == bf
+						&& arith_frames.back().how
+							== arith_print::op_cast
+						? size_t{ bf_cast }
+						: t.first_tree().get_type(),
 					pnt, get(parent).children_size() == 2
 						&& get(parent)[1].get() == ref)
 					|| reads_as_prefix(ref, nt)
