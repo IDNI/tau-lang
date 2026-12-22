@@ -844,6 +844,34 @@ DECIDE_LEFTOVERS(φ):                   // phase 5, and the phase 1 exit
     return φ                     // the construction hooks fold each T and F
 ```
 
+**Competing inequations, counted.** A binder over a bitvector type can be left
+for one reason alone: two inequations want different values of its variable, and
+whether one value serves both depends on how many elements there are.
+`COUNT_COMPETING` says that number in the answer. `ANTI_PRENEX` does not call it:
+the count is arithmetic, and where the result is quantified again (a fixpoint's
+next step, a game's next region) it would send that query from the sweep to the
+solver. A caller that hands the result to a user applies it last.
+
+```
+COUNT_COMPETING(φ):                    // φ in plain terms, simplified
+    for each outermost maximal run ∃X.ψ of φ (a run ∀X.ψ as ¬∃X.¬ψ):
+        keep it unless it is open, X is of one type with modular arithmetic of
+            width w, ψ holds no binder, and each clause K of DNF(ψ), at most
+            8 of them, is f = 0 ∧ ⋀ᵢ ¬(gᵢ = 0) ∧ (literals free of X) with
+            pure equations and at most 3 inequations holding X
+        replace ∃X.K by
+            ∀X f = 0 ∧ (literals free of X) ∧
+            ⋁ over the partitions P of the inequations:
+                ⋀ over ∅ ≠ J ⊆ P: |⋃_{S ∈ J} C_S| ≥ |J|
+        where C_S = ∃X (f′ · ∏_{i ∈ S} gᵢ), the atoms at which one value
+            serves every inequation of S
+    |u| ≥ 1 is u ≠ 0; |u| ≥ n+1 is |u & (u − 1)| ≥ n, the lowest bit dropped;
+    |u| ≥ n is F for n > w
+    // Exact where an atom of the algebra takes any value of X, whatever the
+    // other atoms take.
+    // Two inequations: C₁₂ ≠ 0, or C₁ ≠ 0 ∧ C₂ ≠ 0 ∧ |C₁ ∪ C₂| ≥ 2.
+```
+
 A group of several units is a question the push never asked: units sharing a
 free variable can be jointly unsatisfiable, each satisfiable alone (§7, step
 6 of the router, and `FINITE_TIER2`). Each replacement is an equivalence, so a

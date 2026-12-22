@@ -3475,11 +3475,12 @@ when the conditions on it do not compete for its bits. In
 
 ```
 qelim ex x:bv[32] ((x & c) = 0 && (x & a) != 0 && (x & b) != 0).
+%1: a:bv[32] c' != 0 && b:bv[32] c' != 0
 ```
 
 both inequations are helped by a larger `x`, and the equation allows every
 `x` up to `c'`. That largest value serves them both, so the answer needs no
-quantifier: `a&c' != 0 && b&c' != 0`. The same holds for any number of
+quantifier. The same holds for any number of
 inequations that want one value of each bit, for a single inequation beside
 any number of equations, and for inequations over different variables that no
 other condition links; for `all`, read equations for inequations and the other
@@ -3489,8 +3490,20 @@ In `ex x:bv[8] ((x & a) != 0 && (x' & b) != 0)` the two inequations do
 compete: `x` must hold a bit of `a` and leave out a bit of `b`. When `a` and
 `b` are the same single bit no `x` does both, so the answer is not just
 `a != 0 && b != 0`, as it would be over `sbf`, where every nonzero value can be
-split. Such a quantifier is decided when nothing else in it is left open, and
-may otherwise stay in the printed formula.
+split. The two also need two bits together, and `qelim` says so with a
+subtraction: `u & (u - {1}:bv[8])` is `u` without its lowest bit, so it is
+nonzero exactly when `u` has at least two bits.
+
+```
+qelim ex x:bv[8] ((x & a) != 0 && (x' & b) != 0).
+```
+
+gives a formula that says `a != 0`, `b != 0` and
+`(a|b) & ((a|b) - {1}:bv[8]) != 0`. This works for up to three inequations that
+compete for a variable. With more of them, or when the quantifier stands inside
+another one that stays, the quantifier may stay in the printed formula, and
+`qelim` then warns that it does. `n` and the commands that decide a formula do
+not write such subtractions.
 
 ### `0` and `1` in bitvectors
 
