@@ -92,6 +92,37 @@ tref build_application(const std::string& name, const trefs& args, size_t type) 
 		tau::build_ref(name, args), type), type);
 }
 
+template <NodeType node>
+tref plain_products(tref n) {
+	using tau = tree<node>;
+	auto plain = [](tref x) -> tref {
+		const auto& t = tau::get(x);
+		return t.is(tau::bf_and) && t.value.data
+			? tau::get_raw(t.value.replace_data(0), t.get_children().data(),
+				t.children_size())
+			: x;
+	};
+	return post_order<node>(n).apply_unique(plain);
+}
+
+template <NodeType node>
+std::string no_boolean_algebra(tref n) {
+	using tau = tree<node>;
+	std::string name;
+	tau::get(n).find_top([&name](tref x) {
+		if (!is_application<node>(x)) return false;
+		const trefs args = call_arguments<node>(x);
+		if (args.empty()) return false;
+		const size_t type = tau::get(args[0]).get_ba_type();
+		if (type == untyped_type_id<node>() || pack_type_is_atomless<node>(type)
+			|| pack_type_is_finite<node>(type)) return false;
+		name = ba_types<node>::name_or_invalid(type);
+		return true;
+	});
+	return name.empty() ? name : "ex and all over functions need a Boolean "
+		"algebra: " + name + " is none";
+}
+
 namespace detail {
 
 template <NodeType node>
@@ -105,14 +136,18 @@ struct linker {
 		bool fn = false;
 		std::string apply{};   // the reserved name of its applications
 		bool letters = false;  // an sbf, applied by its letters x1, x2, ...
+		bool open = false;     // a function whose dims nothing has said yet
 		dims_t dims{};
 		size_t binder = 0;     // the binder's number in the order of the walk
 		bool annotated = false;// an element with a type of its own
+		tref type = nullptr;   // the type written where it is bound
+		tref base = nullptr;   // of a function: its algebra, when written
 		tref typed = nullptr;  // the type of a function solve is asked for
 	};
 	std::vector<entry> scope;
 	// what the atoms say about names bound without a type: binder -> dims
 	std::map<size_t, dims_t> found;
+	std::map<size_t, tref> found_base; // and the algebra that a use writes
 	std::map<std::string, dims_t> found_free;
 	bool changed = false;
 	std::optional<std::string> error;
@@ -157,12 +192,16 @@ struct linker {
 	// --- types --------------------------------------------------------------------
 
 	/// `bf...` read into dims and base (nullptr when none is written).
-	static void read_bf(tref type, dims_t& dims, tref& base) {
+	void read_bf(tref type, dims_t& dims, tref& base) {
 		size_t n = 0;
 		tref inner = nullptr;
 		for (tref c : tau::get(type).children()) {
 			const auto& t = tau::get(c);
-			if (t.is(tau::subtype) && t.has_child()) n = t[0].get_num();
+			if (t.is(tau::subtype) && t.has_child()) {
+				n = t[0].get_num();
+				if (!n) fail("the type " + type_text(type) + " is a function "
+					"of no arguments: write the type of the element");
+			}
 			else if (t.is(tau::type)) inner = c;
 		}
 		dims.push_back(n);
@@ -184,6 +223,43 @@ struct linker {
 		for (tref c : tau::get(type).children())
 			if (tau::get(c).is(tau::subtype)) return true;
 		return false;
+	}
+
+	/// The type @p type is written on a use of @p e: an error when it is not
+	/// the one that e is bound with. It can say what the binder leaves out.
+	void check_use(const entry& e, tref type) {
+		const std::string t = tau::get(type).get_string();
+		const bool sbf = t == "sbf";
+		bool same = false;
+		if (t == "bf" || (sbf && has_parameter(type))) {
+			dims_t d;
+			tref base = nullptr;
+			read_bf(type, d, base);
+			auto says_algebra = [&] {
+				if (base && !e.base
+					&& found_base.try_emplace(e.binder, base).second)
+						changed = true;
+			};
+			if (!sbf && (e.open || (!e.fn && !e.type))
+				&& std::ranges::find(d, size_t(0)) == d.end())
+			{
+				if (found.try_emplace(e.binder, d).second) changed = true;
+				says_algebra();
+				return;
+			}
+			// a number left out is the one of the binder
+			same = e.fn && !e.letters && d.size() == e.dims.size()
+				&& sbf == (e.apply == apply_sbf)
+				&& (!base || !e.base || type_text(base) == type_text(e.base));
+			for (size_t i = 0; same && i < d.size(); ++i)
+				same = !d[i] || d[i] == e.dims[i];
+			if (same) says_algebra();
+		} else same = !e.fn || (e.letters && sbf);
+		if (!same) fail(e.name + " is bound " + (e.type ? "with the type "
+				+ type_text(e.type) : e.fn ? "as a function of type "
+				+ shape(e.dims) : "without a type")
+			+ ", but is written with the type " + type_text(type)
+			+ (e.type ? "" : ": write it where it is bound"));
 	}
 
 	/// How many arguments `name(...)` is called with where @p name is not
@@ -222,6 +298,7 @@ struct linker {
 	/// one, and returns it with the type of its base algebra.
 	tref enter(tref v, tref body, entry& e) {
 		tref type = annotation(v);
+		e.type = type;
 		const std::string tname = type ? tau::get(type).get_string() : "";
 		const bool sbf = tname == "sbf";
 		std::optional<size_t> k;
@@ -243,10 +320,12 @@ struct linker {
 		else if (k) dims = { *k };
 		else { e.annotated = type != nullptr; return v; }
 		if (dims[0] == 0 && k) dims[0] = *k;
-		if (dims[0] == 0)
-			if (auto it = found.find(e.binder); it != found.end()
-				&& it->second.size() == dims.size()) dims = it->second;
+		if (auto it = found.find(e.binder); it != found.end()
+			&& it->second.size() == dims.size())
+				for (size_t i = 0; i < dims.size(); ++i)
+					if (!dims[i]) dims[i] = it->second[i];
 		if (std::ranges::find(dims, size_t(0)) != dims.end()) {
+			e.open = true; // an atom can still say it: see variable_at
 			fail(k && *k == 0 ? e.name + "() has no arguments: write the element "
 				+ e.name
 				: "the number of arguments of " + e.name + " is not known: write "
@@ -273,6 +352,9 @@ struct linker {
 				"under the operator, as in always (ex " + e.name + " ...)");
 		// the variable keeps the type of its base algebra
 		if (sbf) base = tau::get(node(tau::type, dict("sbf")));
+		else if (auto it = found_base.find(e.binder);
+			!base && it != found_base.end()) base = it->second;
+		e.base = base;
 		trefs ch{ tau::get(v).first() };
 		if (base) ch.push_back(tau::get(tau::typed, base));
 		return tau::get_raw(tau::get(v).value, ch.data(), ch.size());
@@ -297,7 +379,7 @@ struct linker {
 		if (!ref_node.is(tau::bf_ref) || !is_plain_call(ref_node.first()))
 			return nullptr;
 		const entry* e = lookup(tau::get(ref_node.first())[0].get_string());
-		return e && e->fn ? e : nullptr;
+		return e && e->fn && !e->open ? e : nullptr;
 	}
 
 	/// The function type the term t has where a function stands in it outside
@@ -308,11 +390,16 @@ struct linker {
 		const auto& c = b[0];
 		if (c.is(tau::variable)) {
 			const entry* e = lookup(name_of(c.get()));
-			return e && e->fn && !e->letters ? e->dims : dims_t{};
+			return e && e->fn && !e->letters && !e->open ? e->dims : dims_t{};
 		}
 		if (c.is(tau::bf_ref)) {
 			const entry* e = applied(c);
 			return e ? dims_t(e->dims.begin() + 1, e->dims.end()) : dims_t{};
+		}
+		if (c.is(tau::bf_and) && c.value.data) {
+			const dims_t f = type_of(c.first()), s = type_of(c.second());
+			if (f.empty() || f == s) return s;
+			return dims_t(f.begin() + 1, f.end()); // see applied_term
 		}
 		dims_t out;
 		for (tref x : c.children()) {
@@ -323,6 +410,29 @@ struct linker {
 			out = std::move(d);
 		}
 		return out;
+	}
+
+	/// The type of the first factor of the product @p c where that is a function
+	/// and the second, in a parenthesis right after it, its argument: (f)(0),
+	/// (f | g)(0), f(0)(0). Empty for any other term.
+	dims_t applied_term(const tau& c) {
+		if (!c.is(tau::bf_and) || !c.value.data) return {};
+		const dims_t f = type_of(c.first());
+		// a product of functions of one type is none
+		return f.empty() || type_of(c.second()) == f ? dims_t{} : f;
+	}
+	/// An sbf that is applied elsewhere and stands in @p t outside arguments.
+	const entry* letters_in(tref t) {
+		const auto& b = tau::get(t);
+		if (!b.is(tau::bf) || !b.has_child() || b.child_is(tau::bf_ref))
+			return nullptr;
+		if (b.child_is(tau::variable)) {
+			const entry* e = lookup(name_of(b.first()));
+			return e && e->letters ? e : nullptr;
+		}
+		for (tref x : b[0].children())
+			if (const entry* e = letters_in(x)) return e;
+		return nullptr;
 	}
 
 	/// @p typed is the type written after the call, or nullptr.
@@ -386,6 +496,23 @@ struct linker {
 				if (tau::get(x).is(tau::typed)) typed = x;
 			return apply(f.apply, args, typed);
 		}
+		// a product written like an application of its first factor
+		if (c.is(tau::bf_and) && c.value.data) {
+			const dims_t f = applied_term(c);
+			if (const entry* e = letters_in(c.first())) {
+				fail(e->name + " is an element that is also applied, so a "
+					"parenthesis after it can hold its argument or a factor: "
+					"write " + e->name + "(0) to apply it, and & for a product");
+				return t;
+			}
+			if (!f.empty() && !(c.value.data & adjacent_product)) {
+				fail("a function is applied without a space before the "
+					"parenthesis, as in f(0): with the space it is a product, "
+					"which is written with & here");
+				return t;
+			}
+			if (!f.empty()) return applied_at(t, f, d, z);
+		}
 		const bool binds = c.is(tau::bf_fall) || c.is(tau::bf_fex);
 		if (binds) scope.push_back({ .name = name_of(c.first()),
 			.annotated = true });
@@ -395,9 +522,36 @@ struct linker {
 		if (binds) scope.pop_back();
 		return rebuilt(t, { rebuilt(c.get(), ch) });
 	}
+	/// The product @p t, whose first factor is a function of type @p f, as the
+	/// application that it is: the function at the second factor and at z.
+	tref applied_at(tref t, const dims_t& f, const dims_t& d, const trefs& z) {
+		const auto& c = tau::get(t)[0];
+		const size_t complements = c.value.data / outer_complement;
+		tref a = c.second();
+		for (size_t i = 0; i < complements; ++i) a = tau::get(a)[0].first();
+		const dims_t inner(f.begin() + 1, f.end()), got = type_of(a);
+		if (f[0] != 1) fail(text(c.first()) + " takes " + std::to_string(f[0])
+			+ " arguments, but is applied to 1");
+		else if (inner != d) fail(text(t) + (inner.empty() ? " is an element"
+			: " is a function of type " + shape(inner)) + ", not "
+			+ (d.empty() ? "an element" : "a function of type " + shape(d)));
+		else if (!got.empty() && got != inner) fail("the argument in " + text(t)
+			+ " is a function of type " + shape(got) + ", not "
+			+ (inner.empty() ? "an element" : shape(inner)));
+		else {
+			trefs args{ at(a, inner, z) };
+			args.insert(args.end(), z.begin(), z.end());
+			tref value = at(c.first(), f, args);
+			for (size_t i = 0; i < complements; ++i)
+				value = tau::get(tau::bf, tau::get(tau::bf_neg, value));
+			return value;
+		}
+		return t;
+	}
 	tref variable_at(tref t, tref v, const dims_t& d, const trefs& z) {
 		const std::string name = name_of(v);
 		const entry* e = name.empty() ? nullptr : lookup(name);
+		if (tref type = annotation(v); e && type) check_use(*e, type);
 		if (e && e->letters && d.empty()) {
 			// an element of sbf is its value at its own letters
 			trefs args{ function_term(*e) };
@@ -406,6 +560,11 @@ struct linker {
 					tau::get(tau::source, "x" + std::to_string(i)),
 					tau::get(tau::typed, tau::get(node(tau::type, dict("sbf")))))));
 			return apply(e->apply, args);
+		}
+		if (e && e->open) { // without a call; enter has the error
+			if (!d.empty() && found.try_emplace(e->binder, d).second)
+				changed = true;
+			return t;
 		}
 		if (e && e->fn && !e->letters) {
 			if (e->dims != d) {

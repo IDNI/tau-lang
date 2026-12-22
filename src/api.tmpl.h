@@ -3949,6 +3949,7 @@ result<subtree_map<node, tref>> api<node>::solve(
 			else if (!tree<node>::get(held.value()).equals_T())
 				LOG_WARNING << "The values of the functions could not "
 					"be checked against the formula";
+			second_order::name_arguments<node>(asked, values);
 			return r.with_value(std::move(values));
 		}
 		return r;

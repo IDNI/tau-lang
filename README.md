@@ -2979,8 +2979,8 @@ written:
 to be written, as in `f:bf[2]<sbf>`: a command is refused when nothing gives the
 number of arguments of a function or its algebra. A function has no default
 algebra, unlike an element, which is of type `tau` when nothing types it. Refused
-as well is a function that is applied to different numbers of arguments, or
-compared with an element.
+as well is a function that is applied to different numbers of arguments, compared
+with an element, or written with a type other than the one it is bound with.
 
 ### Applying a function
 
@@ -2991,6 +2991,12 @@ with functions in it, as in `f(f(x))`. In a constant of type `sbf` the letters
 ```
 valid all f:sbf[2] (f = {x1 x2'}:sbf -> (all x, y f(x,y) = x & y'))
 ```
+
+The parenthesis follows without a space. A term that is a function can be applied
+to one argument in the same way: `(f | g)(x)` is `f(x) | g(x)`, `f'(x)` and `(f)(x)'`
+are `(f(x))'`, and `f(g)(0)` is the value of the function `f(g)` at 0. For elements
+this is the product, as everywhere in Tau: `(x)(y)` is `x & y`. With a space, as in
+`f (0)`, a function in front is refused.
 
 A variable of type `sbf` without a number can be applied as well. It is an element
 of `sbf`, which may have any letters. Applied to k arguments, its letters `x1`,
@@ -3060,32 +3066,31 @@ the function:
 ### `solve`
 
 `solve` gives a value for each function that `ex` binds at the front of its
-argument. It is printed as a term in `x1`, `x2`, ..., the first, second, ...
-argument. For example, `solve ex f:bf[1]<sbf> (f(0) = 1 && f(1) = 0)` prints
+argument. It is printed like a definition, with the arguments `x1`, `x2`, .... For
+example, `solve ex f:bf[1]<sbf> (f(0) = 1 && f(1) = 0)` prints
 
 ```
 solution: {
-	f := x1'
+	f(x1) := x1'
 }
 ```
 
 | Command | Value |
 |---|---|
-| `solve ex f:bf[2]<sbf> all x, y f(x,y) = x & y'` | `f := x1 x2'` |
-| `solve ex f:bf[1]<bv[2]> f({1}:bv[2]) = {2}:bv[2]` | `f := { 2 }:bv[2] x1'` |
+| `solve ex f:bf[2]<sbf> all x, y f(x,y) = x & y'` | `f(x1, x2) := x1 x2'` |
+| `solve ex f:bf[1]<bv[2]> f({1}:bv[2]) = {2}:bv[2]` | `f(x1) := { 2 }:bv[2] x1'` |
 | `solve ex f:bf[1]<sbf> (f(0) = 1 && (all x f(x) = 0))` | no solution |
 | `solve ex f:sbf (f(0) = {p}:sbf && f(1) = 0)` | `f := { p x1' }:sbf` |
 
-An argument that the function does not depend on is not printed. When the values
-of a function are functions, their arguments are numbered after its own. Each
-value is put back into the formula and checked before it is printed.
+When the values of a function are functions, their arguments are numbered after its
+own. Each value is put back into the formula and checked before it is printed.
 
-In the value of a function, what stands in braces is an element of the algebra. An
-applied variable of type `sbf` without a number is an element itself, so its value
-is one constant, in which `x1`, `x2`, ... are the arguments. Letters that `solve`
-makes up are named `y1`, `y2`, ..., so `f := { y1 }:sbf` is the function whose value
-is that element everywhere. A letter `x1` stands in the braces of a function's
-value only when a constant of the formula has it.
+In the value of a function, what stands in braces is an element of the algebra:
+`f(x1) := { p }:sbf x1'` is the element `p` at 0. Letters that `solve` makes up are
+named `y1`, `y2`, ...; a letter `x1` stands in braces only when a constant of the
+formula has it, and it is that letter and not the argument. An applied variable of
+type `sbf` without a number is an element itself, so its value is one constant, in
+which `x1`, `x2`, ... are the arguments.
 
 The options `--min` and `--max` are not available with functions.
 

@@ -3,6 +3,7 @@
 #ifndef __IDNI__TAU__TAU_TREE_FROM_PARSER_TMPL_H__
 #define __IDNI__TAU__TAU_TREE_FROM_PARSER_TMPL_H__
 
+#include <cstring>
 #include <set>
 
 #include "tau_tree.h"
@@ -479,6 +480,47 @@ result<tref> desugar_semantic_operators(tref root) {
 	}
 }
 
+/// The products of the parse tree @p shaped of @p text that are written without
+/// `&` and with a parenthesis after the space, `f (0)`: they look like an
+/// application of the first factor. The tree has lost how they are written.
+inline std::unordered_set<tref> products_like_applications(tref shaped,
+	const std::string& text)
+{
+	using parse_tree = tau_parser::tree;
+	std::unordered_set<tref> out;
+	// most texts have no such place: after `(` and a space before it comes
+	// an operator. A comment can stand there as well
+	bool any = text.find('#') != text.npos;
+	for (size_t i = text.find('('); !any && i != text.npos;
+		i = text.find('(', i + 1))
+	{
+		const size_t p = i ? text.find_last_not_of(" \t\r\n\v\f", i - 1)
+			: text.npos;
+		any = p != text.npos && p + 1 != i
+			&& !std::strchr("&|=<>!^+-*/%,;:?(", text[p]);
+	}
+	if (!any) return out;
+	auto look = [&](tref t) {
+		const auto& p = parse_tree::get(t);
+		if (p.is_t() || p.get_nt() != tau_parser::bf_and
+			|| p.children_size() != 2) return true;
+		const size_t b = p.first_tree().get_location()[1];
+		const size_t e = p.second_tree().get_location()[0];
+		bool open = false, comment = false;
+		for (size_t i = b; i <= e && i < text.size(); ++i) {
+			const char c = text[i];
+			if (comment) comment = c != '\n';
+			else if (c == '#') comment = true;
+			else if (c == '&') return true;
+			else open = open || c == '(';
+		}
+		if (open) out.insert(t);
+		return true;
+	};
+	post_order<tau_parser::pnode>(shaped).search(look);
+	return out;
+}
+
 // Transformer from tau_parser::tree
 //
 // Converts parser tree nodes to tau tree nodes
@@ -548,6 +590,32 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		subtree_map<node, tref> change{ { from, to } };
 		auto in_entry = [&spliced](tref k) { return spliced.contains(k); };
 		return rewriter::replace_until<node>(n, change, in_entry);
+	};
+
+	// A product that is written like an application of its first factor:
+	// 0, or one of these. Its node keeps it as its data until functions are
+	// linked, which happens in this call.
+	bool written_like_applications = false;
+	auto like_application = [&options](tref t, const parse_tree& p) -> size_t {
+		if (p.is(tau_parser::bf_and)) return options.like_applications
+			&& options.like_applications->contains(t)
+				? second_order::spaced_product : 0;
+		if (!p.is(tau_parser::bf_and_nosep) || p.children_size() != 2) return 0;
+		// (f)(0): the parenthesis of the second factor ends the product
+		const parse_tree* s = &p.second_tree();
+		if (s->get_location()[1] < p.get_location()[1])
+			return second_order::adjacent_product;
+		// (f)(0)': it starts before what is complemented
+		for (size_t complements = 0; s->has_child() && !s->first_tree().is_t();
+			s = &s->first_tree())
+		{
+			if (s->is(tau_parser::bf_neg)) ++complements;
+			else if (s->children_size() != 1) break;
+			if (s->first_tree().get_location()[0] > s->get_location()[0])
+				return complements ? second_order::adjacent_product
+					+ complements * second_order::outer_complement : 0;
+		}
+		return 0;
 	};
 
 	auto transformer = [&](tref t, [[maybe_unused]] tref parent) {
@@ -900,6 +968,10 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 					if (m_ref(c)) ch.push_back(m_ref(c));
 				}
 				x = getx(ch);
+				if (const size_t how = like_application(t, ptr); how) {
+					x = get(node(nt, how, is_term, ba_type), ch);
+					written_like_applications = true;
+				}
 				// a history reference standing as a formula: the stored
 				// tree, as it is typed
 				if (nt == wff && options.history_lookup && ch.size() == 1
@@ -957,7 +1029,8 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		if (r.has_error()) return r;
 		if (m.find(ptr.get()) == m.end()) return r.with_value(nullptr);
 		transformed = m_ref(ptr.get());
-		if (options.as_written) *options.as_written = transformed;
+		if (options.as_written) *options.as_written = written_like_applications
+			? second_order::plain_products<node>(transformed) : transformed;
 		LOG_DEBUG << "Parse tree transformed into: " << LOG_VAL(transformed);
 
 		if (auto [c, where] = bound_uconst<node>(transformed); c) {
@@ -1000,6 +1073,8 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		TAU_TRY(transformed,
 			second_order::link_functions<node>(transformed,
 				options.asks_functions));
+		if (written_like_applications)
+			transformed = second_order::plain_products<node>(transformed);
 
 		if (options.flatten_adts) {
 			TAU_TRY(transformed, adt_flatten<node>(transformed, options.context,
@@ -1052,6 +1127,13 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			{
 				r.error(code::type_error, second_order::unknown_algebra<node>(
 					second_order::applied_variable<node>(call)));
+				return r;
+			}
+			if (const std::string none
+				= second_order::no_boolean_algebra<node>(transformed);
+				!none.empty())
+			{
+				r.error(code::type_error, none);
 				return r;
 			}
 			if (options.context) {
@@ -1239,7 +1321,11 @@ result<tref> tree<node>::get(tau_parser::result& presult, get_options& options) 
 		return r;
 	}
 	auto pt = parse_tree::get(*shaped);
-	return tree<node>::get(pt, options);
+	if (!options.source) return tree<node>::get(pt, options);
+	const auto like = products_like_applications(*shaped, *options.source);
+	auto with_like = options;
+	with_like.like_applications = &like;
+	return tree<node>::get(pt, with_like);
 }
 
 /** @internal @copydoc tree::get(tau_parser::result&, get_options&&) @endinternal */
@@ -1268,7 +1354,9 @@ result<tref> tree<node>::get(const std::string& source, get_options& options) {
 	limited_reading text(source, command_limits_due());
 	auto result = parse_tau_text(text, parse);
 	answer_stopped_reading(text);
-	return tree<node>::get(result, options);
+	auto with_source = options;
+	with_source.source = &source;
+	return tree<node>::get(result, with_source);
 }
 
 /** @internal @copydoc tree::get(const std::string&, get_options&&) @endinternal */

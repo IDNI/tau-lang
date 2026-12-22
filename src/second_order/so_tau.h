@@ -86,6 +86,14 @@ template <NodeType node>
 tref put_functions(const asked_functions<node>& asked,
 	const subtree_map<node, tref>& solution);
 
+/// Writes the functions of @p asked in @p solution with their arguments, as the
+/// head of a definition: `f(x1) := x1'`. The variables x1, x2, ... of a value
+/// are these; the letters x1, x2, ... in a constant of it are not. An applied
+/// variable of type sbf is an element: `f := { x1' }:sbf`.
+template <NodeType node>
+void name_arguments(const asked_functions<node>& asked,
+	subtree_map<node, tref>& solution);
+
 } // namespace idni::tau_lang::second_order
 
 #include "so_tau.tmpl.h"

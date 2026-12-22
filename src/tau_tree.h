@@ -1056,6 +1056,11 @@ struct
 		// so that it keeps the types it has; nullptr refuses the reference
 		// (the callee reports why). Null: such a reference stays as parsed.
 		const std::function<tref(tref)>* history_lookup = nullptr;
+		// The products of the parse tree that are written like applications
+		// (products_like_applications), for a caller that has the text.
+		const std::unordered_set<tref>* like_applications = nullptr;
+		/// The text of the parse, to find them in: set by get(text).
+		const std::string* source = nullptr;
 		// A parsed subformula can get its time binder from a later caller.
 		bool keep_free_time = false;
 		// Receives the typed tree with its bare clauses scoped, before its

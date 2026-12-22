@@ -36,6 +36,12 @@
  *                     of m arguments is one of k + m arguments over B:
  *                     F(g)(z) = F(g(z), z).
  *
+ *   (f)(0), (f | g)(0), f(0)(0)
+ *                     a term that is a function, applied to the parenthesis
+ *                     right after it. For elements this is the product, and so
+ *                     it is for functions of one type, (f)(g). With a space,
+ *                     `f (0)` is refused.
+ *
  * In `solve ex f phi` the functions bound at the front are what is asked for:
  * they stay free, and solve prints one value for each.
  *
@@ -100,6 +106,11 @@ trefs free_functions(tref n);
 template <NodeType node>
 std::string unknown_algebra(tref v);
 
+/// The error for an application in @p n of a function over a type that is no
+/// Boolean algebra, or "" when there is none.
+template <NodeType node>
+std::string no_boolean_algebra(tref n);
+
 /// Does @p n hold an application?
 template <NodeType node>
 bool has_application(tref n);
@@ -107,6 +118,18 @@ bool has_application(tref n);
 /// The term `name(args)`, a `bf` of type @p type.
 template <NodeType node>
 tref build_application(const std::string& name, const trefs& args, size_t type);
+
+/// The data of a product (bf_and) that is written without `&` before a
+/// parenthesis, until link_functions has read it: (f)(0), and `f (0)`.
+inline constexpr size_t adjacent_product = 1;
+inline constexpr size_t spaced_product = 2;
+/// Added for each complement after the parenthesis: (f)(0)' has its second
+/// factor 0' in the tree, and as an application it is the complement of (f)(0).
+inline constexpr size_t outer_complement = 4;
+
+/// @p n with every product as an ordinary one.
+template <NodeType node>
+tref plain_products(tref n);
 
 /// The pass described above; @p n comes back as it is when it uses no
 /// function. An error names the function and what is wrong with its use. With

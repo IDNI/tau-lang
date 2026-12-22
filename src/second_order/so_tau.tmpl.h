@@ -154,6 +154,14 @@ struct translation {
 		for (tref v : trefs(get_free_vars<node>(n))) out.insert(id_of(v));
 		return out;
 	}
+	/// Does the variable @p v stand anywhere in @p n, as a time too?
+	static bool occurs(tref v, tref n) {
+		const auto& x = tau::get(v);
+		return tau::get(n).find_top([&x](tref y) {
+			const auto& t = tau::get(y);
+			return t.is(tau::variable) && t.has_child() && x.has_child()
+				&& tau::subtree_equals(t.first(), x.first()); }) != nullptr;
+	}
 	tid leaf(tref t) {
 		const varset fv = free_of(t);
 		if (fv.empty() && !tau::get(t).find_top([](tref n) {
@@ -287,14 +295,15 @@ struct translation {
 		case tau::wff_xor: { const fid x = l(), y = r();
 			return g.conj(g.disj(x, y), g.disj(g.neg(x), g.neg(y))); }
 		case tau::wff_ex: case tau::wff_all: {
-			// a variable of time binds nothing free: such a block is not read
 			for (tref v : trefs(get_free_vars<node>(c.second())))
 				if (tau::subtree_equals(v, c.first())) {
 					const vid x = id_of(c.first());
 					const fid m = r();
 					return c.is(tau::wff_ex) ? g.ex({ x }, m) : g.all({ x }, m);
 				}
-			return opaque(w);
+			// a variable that does not occur binds nothing; one of time
+			// occurs, but not as a free variable: such a block is not read
+			return occurs(c.first(), c.second()) ? opaque(w) : r();
 		}
 		case tau::bf_eq:
 			return here() ? g.eq(term(c.first()), term(c.second())) : opaque(w);
@@ -665,6 +674,11 @@ result<tref> expand_functions(tref n, size_t& names) {
 		tref body = tau::trim_right_sibling(t[0].second());
 		tref a = application_of<node>(body, v);
 		if (!a) return x;
+		if (tau::get(a)[0].get_string() == apply_letters) {
+			// its coefficients have no letters: that is lost here
+			r.error(code::unsupported_operation, letters_message);
+			return x;
+		}
 		const size_t k = call_arguments<node>(a).size() - 1;
 		const bool bits = tau::get(a)[0].get_string() == apply_sbf;
 		const size_t type = tau::get(v).get_ba_type();
@@ -917,6 +931,33 @@ tref put_functions(const asked_functions<node>& asked,
 		n = post_order<node>(n).apply_unique(write);
 	}
 	return detail::apply_constants<node>(n);
+}
+
+template <NodeType node>
+void name_arguments(const asked_functions<node>& asked,
+	subtree_map<node, tref>& solution)
+{
+	using tau = tree<node>;
+	auto name = [&solution](tref f, size_t arguments) {
+		auto it = solution.find(tau::get(tau::bf, f));
+		if (it == solution.end()) return;
+		const size_t type = tau::get(f).get_ba_type();
+		trefs xs;
+		for (size_t i = 1; i <= arguments; ++i) xs.push_back(tau::get(tau::bf,
+			tau::build_variable("x" + std::to_string(i), type)));
+		tref value = it->second;
+		solution.erase(it);
+		solution.emplace(build_application<node>(
+			tau::get(f)[0].get_string(), xs, type), value);
+	};
+	for (const auto& s : asked.splits)
+		if (s.function && !s.letters) name(s.v, s.arity);
+	// one that was split is no function here, or has its name already
+	for (const auto& f : asked.functions)
+		if (std::ranges::none_of(asked.splits, [&f](const auto& s) {
+			return tau::subtree_equals(s.v, f.f); }))
+				name(f.f, static_cast<size_t>(
+					std::bit_width(f.coefficients.size()) - 1));
 }
 
 } // namespace idni::tau_lang::second_order

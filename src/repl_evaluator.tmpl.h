@@ -3496,6 +3496,7 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 	};
 	tref as_written = nullptr;
 	tref before_shift = nullptr;
+	const auto like_applications = products_like_applications(t, filt);
 	typename tau::get_options opts = {
 		.infer_ba_types = true,
 		.use_default_types = false,
@@ -3515,6 +3516,7 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 		.warn_implicit_always = true,
 		.check_spec_time = check_spec_time<node>,
 		.history_lookup = &history_lookup,
+		.like_applications = &like_applications,
 		.before_shift = &before_shift
 	};
 	// Type inference records the streams and types it reads in the

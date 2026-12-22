@@ -185,6 +185,8 @@ private:
 	std::string prev_part_{};
 	std::vector<std::string> parts_{}; // TODO remove this if found unnecessary
 	std::deque<tref> parsed_{};
+	// the products in parsed_ that are written like applications
+	std::unordered_set<tref> like_applications_{};
 	std::optional<std::string> eof_msg_{};
 	// GR-R4: set when get() recorded eof_msg_ in errors_; a later
 	// continuation parse() removes that entry again (non-sticky).
