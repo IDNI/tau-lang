@@ -1355,6 +1355,65 @@ TEST_SUITE("Strategy execution: a clone of a provider") {
 		CHECK(game->at.ready);
 		CHECK_FALSE(clone->at.ready);
 	}
+
+	// o2 is 1 at step 100, which needs o1 at step 99, and o1 is never 1 twice
+	// in a row. The steps before that read alike, so the strategy plays them
+	// as one step that repeats (a layer) and finds the move of each by how
+	// many were played. A play that counts a step twice, or not at all, does
+	// not have o1 where step 100 needs it.
+	const char* far_step = "(always ([t > 0] -> (o1[t]:bv[1] = 1 "
+		"-> o1[t-1]:bv[1] = 0))) && (always ([t > 0] -> (o2[t]:bv[1] = 1 "
+		"-> o1[t-1]:bv[1] = 1))) && (always sometimes o1[t]:bv[1] = 0) "
+		"&& o2[100]:bv[1] = 1.";
+	const std::vector<std::string> far_outputs = { "o1", "o2" };
+
+	TEST_CASE("[EXEC-CLN-05] a step taken back in a layer is not counted"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		auto game = game_provider(far_step);
+		REQUIRE(!game->strategy->layers.empty());
+		played_run plain{ game, far_outputs },
+			tried{ game_provider(far_step), far_outputs };
+		for (int t = 0; t < 104; ++t) {
+			CAPTURE(t);
+			// twice, as steps that fail after the strategy moved
+			for (int n = 0; n < 2; ++n) {
+				auto put_back = tried.provider->place();
+				played_run lost = tried;
+				lost.step(0);
+				put_back();
+			}
+			tried.step(0);
+			plain.step(0);
+			REQUIRE(tried.out == plain.out);
+		}
+		CHECK(plain.out[2 * 99] == "1");
+		CHECK(plain.out[2 * 100 + 1] == "1");
+	}
+
+	TEST_CASE("[EXEC-CLN-06] a clone in a layer keeps the count"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		const std::vector<int> all(104, 0);
+		played_run plain{ game_provider(far_step), far_outputs };
+		plain.steps(all);
+		REQUIRE(plain.out[2 * 100 + 1] == "1");
+		// in the layer, at its end, and past it
+		for (size_t k : { 1u, 40u, 97u, 99u, 100u, 101u }) {
+			CAPTURE(k);
+			played_run run{ game_provider(far_step), far_outputs };
+			run.steps({ all.begin(), all.begin() + (std::ptrdiff_t)k });
+			played_run clone = run.clone(), later = run.clone();
+			for (size_t t = k; t < all.size(); ++t) {
+				run.step(0);
+				clone.step(0);
+			}
+			later.steps({ all.begin() + (std::ptrdiff_t)k, all.end() });
+			CHECK(run.out == plain.out);
+			CHECK(clone.out == plain.out);
+			CHECK(later.out == plain.out);
+		}
+	}
 }
 
 // The strategy of the abstraction runs as a safety formula only within the
