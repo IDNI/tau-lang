@@ -86,6 +86,18 @@ add_multiline_repl_test(cli-spec_continuation_after_blank_line
 	STDIN "always o1[t] = i[t]\\n\\n# gap\\n&& always o2[t] = i[t].\\n"
 	NO_X FLAGS "-" "-q" TIMEOUT 120)
 
+# Two statements, each with its '.', are one specification: both hold at every
+# step. With no '.' after the first there is none.
+add_multiline_repl_test(cli-spec_of_two_statements
+	"o1\\[0\\] *:= T[\r\n].*o2\\[0\\] *:= F[\r\n]"
+	FAIL_REGEX "Error|Unexpected|Multiple main"
+	STDIN "always o1[t] = 1.\\nalways o2[t] = 0.\\n"
+	NO_X FLAGS "-" "-q" TIMEOUT 120)
+add_multiline_repl_test(cli-spec_statement_without_its_dot
+	"Multiple main formulas.*ends with a '\\.'"
+	NO_FAIL_REGEX STDIN "always o1[t] = 1\\nalways o2[t] = 0.\\n"
+	NO_X FLAGS "-" "-q" TIMEOUT 120)
+
 # An empty specification on stdin returns success early (main.cpp:94) without
 # constructing an interpreter at all.
 add_raw_repl_test(cli-empty_spec_from_stdin
