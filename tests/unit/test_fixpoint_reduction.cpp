@@ -9,19 +9,19 @@
 
 #include <algorithm>
 #include <array>
-#include <bitset>
 #include <cctype>
 #include <cstdint>
 #include <map>
-#include <memory>
 #include <optional>
 #include <random>
+#include <set>
 #include <sstream>
 #include <string>
 #include <tuple>
 #include <utility>
 #include <vector>
 
+#include "backends/bdds/data_bdd.h"
 #include "fixpoint_reduction.h"
 
 using namespace idni::tau_lang;
@@ -114,133 +114,112 @@ int lookback(const fm& f) {
 	return k;
 }
 
-// The letters: Boolean functions of reads up to three steps back, by their
-// table where they read nothing else.
+// The letters: Boolean functions of reads, fixed steps and time constraints.
 class letters {
 public:
 	static constexpr int back = 3;
-	using table = std::bitset<1 << 3 * (back + 1)>;
 	bool before_start = false;
 
-	letters() { add({ kind::constant, 0, 0 }), add({ kind::constant, 1, 0 }); }
-	int read(int name, int k) { return add({ kind::read, name, k }); }
-	int fixed(int name, int at) { return add({ kind::fixed, name, at }); }
-	int time(int c, int n) { return add({ kind::time, c, n }); }
+	int read(int name, int k) { return atom({ kind::read, name, k }); }
+	int fixed(int name, int at) { return atom({ kind::fixed, name, at }); }
+	int time(int c, int n) { return atom({ kind::time, c, n }); }
 
-	int neg(int x) {
-		return x <= 1 ? 1 - x : l_[x].k == kind::neg ? l_[x].a
-			: add({ kind::neg, x, 0 });
-	}
-	int conj(int x, int y) {
-		if (x == 0 || y == 0) return 0;
-		if (x == 1 || x == y) return y;
-		return y == 1 ? x : add({ kind::conj, x, y });
-	}
-	int disj(int x, int y) { return neg(conj(neg(x), neg(y))); }
+	int neg(int x) { return number(f_.neg(id(x))); }
+	int conj(int x, int y) { return number(f_.conj(id(x), id(y))); }
+	int disj(int x, int y) { return number(f_.disj(id(x), id(y))); }
 	int first_steps(int x) const {
-		const node& n = l_[x];
-		switch (n.k) {
-		case kind::constant: return 0;
-		case kind::read: return n.b;
-		case kind::fixed: case kind::time: return n.b + 1;
-		case kind::neg: return first_steps(n.a);
-		default: return std::max(first_steps(n.a), first_steps(n.b));
-		}
+		int n = 0;
+		for (const atom_t& a : atoms_in(x))
+			n = std::max(n, a.k == kind::read ? a.b : a.b + 1);
+		return n;
 	}
 	int last_fixed(int x, int t) { return last(at_time(x, t)); }
 	int fixed_step(int x) const { return last(x); }
 	int fixed_instance(int x) { return instance(x, last(x), last(x)); }
 	int instance(int x, int t, int at) {
-		const int y = placed(at_time(x, t), t, at);
-		if (y >= 0) return y;
-		before_start = true;
-		return 0;
+		const int y = replaced(at_time(x, t), [&](const atom_t& a) {
+			if (a.k == kind::fixed) return read(a.a, at - a.b);
+			return t < a.b ? atom({ kind::early, a.a, a.b - t })
+				: read(a.a, a.b + at - t);
+		});
+		for (const atom_t& a : atoms_in(y))
+			before_start |= a.k == kind::early;
+		return y;
 	}
 	void tick() {}
 
 	// word(name, step) is the value of a stream at a step
 	template <typename W>
 	bool holds(int x, int t, const W& word) const {
-		const node& n = l_[x];
-		switch (n.k) {
-		case kind::constant: return n.a;
-		case kind::read: return word(n.a, t - n.b);
-		case kind::neg: return !holds(n.a, t, word);
-		case kind::conj: return holds(n.a, t, word) && holds(n.b, t, word);
-		default: REQUIRE_MESSAGE(false, "a label reads a fixed step");
-			return false;
+		data_bdd::id n = id(x);
+		while (n > data_bdd::T) {
+			const auto& d = f_.nodes[n];
+			const atom_t& a = atoms_[d.var];
+			REQUIRE_MESSAGE(a.k == kind::read, "a label reads no fixed step");
+			n = word(a.a, t - a.b) ? d.hi : d.lo;
 		}
+		return n == data_bdd::T;
 	}
 
 private:
-	enum class kind { constant, read, fixed, time, neg, conj };
-	struct node {
+	// `early` is a read of a step before the first
+	enum class kind { read, fixed, time, early };
+	struct atom_t {
 		kind k;
 		int a, b;
-		bool operator<(const node& o) const {
-			return std::tie(k, a, b) < std::tie(o.k, o.a, o.b);
-		}
+		bool operator==(const atom_t&) const = default;
 	};
-	int_vector<node> l_;
-	int_vector<std::shared_ptr<table>> tables_;
-	std::map<node, int> ids_;
-	std::map<std::string, int> by_table_;
+	data_bdd f_{ data_bdd::max_ids };
+	std::vector<atom_t> atoms_;
 
-	int add(const node& n) {
-		if (auto it = ids_.find(n); it != ids_.end()) return it->second;
-		std::shared_ptr<table> t;
-		if (n.k == kind::constant) {
-			t = std::make_shared<table>();
-			if (n.a) t->set();
-		} else if (n.k == kind::read) {
-			REQUIRE(n.b <= back);
-			t = std::make_shared<table>();
-			for (size_t i = 0; i < t->size(); ++i)
-				(*t)[i] = i >> (3 * n.b + n.a) & 1;
-		} else if (n.k == kind::neg && tables_[n.a])
-			t = std::make_shared<table>(~*tables_[n.a]);
-		else if (n.k == kind::conj && tables_[n.a] && tables_[n.b])
-			t = std::make_shared<table>(*tables_[n.a] & *tables_[n.b]);
-		if (t) {
-			auto [it, fresh] = by_table_.try_emplace(t->to_string(),
-				(int) l_.size());
-			if (!fresh) return ids_[n] = it->second;
+	static data_bdd::id id(int x) { return static_cast<data_bdd::id>(x); }
+	static int number(data_bdd::id n) { return static_cast<int>(n); }
+	int atom(const atom_t& a) {
+		REQUIRE((a.k != kind::read || a.b <= back));
+		const auto at = std::find(atoms_.begin(), atoms_.end(), a);
+		const auto v = static_cast<uint32_t>(at - atoms_.begin());
+		if (at == atoms_.end()) atoms_.push_back(a);
+		return number(f_.var(v));
+	}
+	std::vector<atom_t> atoms_in(int x) const {
+		std::vector<data_bdd::id> todo{ id(x) };
+		std::set<data_bdd::id> met;
+		std::set<uint32_t> vars;
+		while (!todo.empty()) {
+			const data_bdd::id n = todo.back();
+			todo.pop_back();
+			if (n <= data_bdd::T || !met.insert(n).second) continue;
+			vars.insert(f_.nodes[n].var);
+			todo.push_back(f_.nodes[n].lo), todo.push_back(f_.nodes[n].hi);
 		}
-		l_.push_back(n), tables_.push_back(t);
-		return ids_[n] = (int) l_.size() - 1;
+		std::vector<atom_t> out;
+		for (uint32_t v : vars) out.push_back(atoms_[v]);
+		return out;
+	}
+	// x with by(a) for each atom a
+	template <typename By>
+	int replaced(int x, const By& by) {
+		std::map<data_bdd::id, data_bdd::id> done{ { data_bdd::F, data_bdd::F },
+			{ data_bdd::T, data_bdd::T } };
+		auto go = [&](auto& self, data_bdd::id n) -> data_bdd::id {
+			if (auto it = done.find(n); it != done.end()) return it->second;
+			const data_bdd::nd d = f_.nodes[n];
+			const atom_t a = atoms_[d.var];
+			const data_bdd::id lo = self(self, d.lo), hi = self(self, d.hi);
+			return done[n] = f_.ite(id(by(a)), hi, lo);
+		};
+		return number(go(go, id(x)));
 	}
 	int last(int x) const {
-		const node& n = l_[x];
-		switch (n.k) {
-		case kind::fixed: return n.b;
-		case kind::neg: return last(n.a);
-		case kind::conj: return std::max(last(n.a), last(n.b));
-		default: return -1;
-		}
+		int n = -1;
+		for (const atom_t& a : atoms_in(x))
+			if (a.k == kind::fixed) n = std::max(n, a.b);
+		return n;
 	}
 	int at_time(int x, int t) {
-		const node n = l_[x];
-		if (n.k == kind::time) return compares(n.a, t, n.b);
-		if (n.k == kind::neg) return neg(at_time(n.a, t));
-		if (n.k == kind::conj) return conj(at_time(n.a, t), at_time(n.b, t));
-		return x;
-	}
-	// -1 where the value needs a step before the first
-	int placed(int x, int t, int at) {
-		const node n = l_[x];
-		switch (n.k) {
-		case kind::read: return t < n.b ? -1 : read(n.a, n.b + at - t);
-		case kind::fixed: return read(n.a, at - n.b);
-		case kind::neg: {
-			const int a = placed(n.a, t, at);
-			return a < 0 ? a : neg(a);
-		}
-		case kind::conj: {
-			const int a = placed(n.a, t, at), b = placed(n.b, t, at);
-			return a == 0 || b == 0 ? 0 : a < 0 || b < 0 ? -1 : conj(a, b);
-		}
-		default: return x;
-		}
+		return replaced(x, [&](const atom_t& a) {
+			return a.k == kind::time ? int{ compares(a.a, t, a.b) } : atom(a);
+		});
 	}
 };
 
