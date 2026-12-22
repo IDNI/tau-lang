@@ -696,6 +696,13 @@ TEST_SUITE("the size of the game") {
 		CHECK(vertices("(G (& (W p q) (| p q)))") == 4);
 		CHECK(vertices("(& (G (| p q)) (G (| (O i) (H (! i)))))") == 4);
 	}
+	// each literal is a game of its own before they are played together
+	TEST_CASE("many literals with their own flags") {
+		CHECK(vertices("(U (W (& (U (& i q) (| i (! q))) (G (| (! i) p)))"
+			" (R (| q (| p (! q))) (R (! i) (| i (! p)))))"
+			" (R (R (& (| p i) (! i)) (& q (! p)))"
+			" (W (R p (! i)) (G (| p i)))))") < 4000);
+	}
 	TEST_CASE("weak untils and their negations do not multiply") {
 		CHECK(vertices("(F (! (| (| (U (| p (! p)) i) (W (! p) (! p)))"
 			" (-> (W (! q) (! q)) (G (| q i))))))") <= 12);

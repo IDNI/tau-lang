@@ -12,9 +12,10 @@
 // past operator over a future one, flags follow what the formula still asks of
 // the steps ahead. A past formula reads the letters of its step and one flag
 // for each `since` in it.
-// The game of the expression walks its residual: an event met, or whose last
-// instance has passed, is replaced by its value. The recurrences left in a
-// residual are played on the leaves of the Zielonka tree of the residual.
+// Each event and recurrence has a small game of its own: is it still to come,
+// is it met for ever. The game of the expression walks its residual beside
+// them: a literal that one side has won is replaced by its value. The
+// recurrences left in a residual are played on the leaves of its Zielonka tree.
 //
 // The letters are values of the caller, numbers its class L gives a meaning to:
 //   int  neg(int), conj(int, int), disj(int, int)   0 is false, 1 is true
@@ -138,7 +139,11 @@ public:
 		count_first_steps();
 		const int e = merged(placed(c));
 		if (refused_) return std::nullopt;
-		return quotient(build(e));
+		reduced_arena a = build(e);
+		std::vector<size_t> starts{ a.init };
+		a = quotient(std::move(a), starts);
+		a.init = starts[0];
+		return a;
 	}
 	size_t steps() const { return static_cast<size_t>(first_steps_); }
 	size_t flags() const { return flags_.size(); }
@@ -1446,21 +1451,23 @@ private:
 	// ── the game ─────────────────────────────────────────────────────────
 
 	using flags_t = int_vector<bool>;
-	// a system vertex: the step (first_steps_ for every later one), the
-	// residual, the flags it reads and the leaf of its Zielonka tree
+	// the step (first_steps_ for every later one) and the flags before it
 	struct state {
-		int step, residual;
+		int step;
 		flags_t flags;
-		size_t leaf;
-		auto key() const { return std::tie(step, residual, flags, leaf); }
-		bool operator<(const state& o) const { return key() < o.key(); }
 	};
 
-	// the letters the formulas say at the step of a state, 0 for those not
-	// read yet, else the letter plus one
-	std::vector<int> said_;
+	// the letters the formulas say at the state read last, each with the
+	// number of its reading
+	std::vector<std::pair<size_t, int>> said_;
+	size_t reading_ = 0;
+	void read_next_state() {
+		said_.resize(f_.size());
+		++reading_;
+	}
 	int value_at(int x, const state& s) {
-		if (int v = said_[static_cast<size_t>(x)]) return v - 1;
+		if (const auto& [at, v] = said_[static_cast<size_t>(x)];
+			at == reading_) return v;
 		const formula f = f_[x];
 		int v = 0;
 		switch (f.k) {
@@ -1471,7 +1478,7 @@ private:
 		case op::conj: v = l_.conj(value_at(f.a, s), value_at(f.b, s)); break;
 		default: v = l_.disj(value_at(f.a, s), value_at(f.b, s));
 		}
-		said_[static_cast<size_t>(x)] = v + 1;
+		said_[static_cast<size_t>(x)] = { reading_, v };
 		return v;
 	}
 	int next_flag(int i, const state& s) {
@@ -1506,11 +1513,10 @@ private:
 		}
 		return it->second;
 	}
-	// the flags residual e can read from step t on
-	std::vector<int> flags_read(int e, int t, const flags_t& flags) {
-		std::vector<int> todo, ls, out;
-		literals(e, ls);
-		for (int l : ls) add_all(todo, row_reads(e_[l].of, t));
+	// the flags a row can read from step t on
+	std::vector<int> flags_read(int row, int t, const flags_t& flags) {
+		std::vector<int> todo, out;
+		add_all(todo, row_reads(row, t));
 		std::vector<bool> seen(flags_.size(), false);
 		while (!todo.empty()) {
 			const auto i = static_cast<size_t>(todo.back());
@@ -1529,29 +1535,50 @@ private:
 	static void add_all(std::vector<int>& to, const int_vector<int>& from) {
 		to.insert(to.end(), from.begin(), from.end());
 	}
-	int decided(int e, about k, int row, bool value) {
+	// a literal of an expression, its value left out
+	using subject = std::pair<about, int>;
+	// e with a literal decided, or renamed to another row
+	std::map<std::tuple<int, subject, int>, int> decided_, renamed_;
+	int decided(int e, const subject& l, bool value) {
 		const expr x = e_[e];
 		if (x.j == junction::none) return e;
-		if (x.j == junction::literal) return x.k != k || x.of != row ? e
+		if (x.j == junction::literal) return subject{ x.k, x.of } != l ? e
 			: value == x.holds ? top_ : bottom_;
+		auto [it, fresh] = decided_.try_emplace({ e, l, value }, e);
+		if (!fresh) return it->second;
 		std::vector<int> parts;
-		for (int p : x.parts) parts.push_back(decided(p, k, row, value));
-		return joined(x.j, parts);
+		for (int p : x.parts) parts.push_back(decided(p, l, value));
+		return it->second = joined(x.j, parts);
 	}
-	// the literals of e of one kind, each row once, in the order they stand
+	int renamed(int e, const subject& l, int row) {
+		const expr x = e_[e];
+		if (x.j == junction::none) return e;
+		if (x.j == junction::literal) {
+			if (subject{ x.k, x.of } != l) return e;
+			const int y = literal(x.k, row);
+			return x.holds ? y : negated(y);
+		}
+		auto [it, fresh] = renamed_.try_emplace({ e, l, row }, e);
+		if (!fresh) return it->second;
+		std::vector<int> parts;
+		for (int p : x.parts) parts.push_back(renamed(p, l, row));
+		return it->second = joined(x.j, parts);
+	}
+	// the literals of e, each once, its events first
+	std::map<int, std::vector<subject>> subjects_;
+	const std::vector<subject>& subjects(int e) {
+		auto [it, fresh] = subjects_.try_emplace(e);
+		if (!fresh) return it->second;
+		for (about k : { about::event, about::recurrence })
+			for (int row : rows_of(e, k)) it->second.emplace_back(k, row);
+		return it->second;
+	}
+	// the rows of e of one kind, each once, in the order they stand
 	std::vector<int> rows_of(int e, about k) const {
 		std::vector<int> ls, out;
 		literals(e, ls);
 		for (int l : ls) if (e_[l].k == k) add_new(out, { e_[l].of });
 		return out;
-	}
-	// e where an event without an instance from step t on has not happened
-	int residual_from(int e, int t) {
-		for (int row : rows_of(e, about::event))
-			if (std::all_of(rows_[row].begin() + t, rows_[row].end(),
-				[&](int x) { return x == false_; }))
-				e = decided(e, about::event, row, false);
-		return e;
 	}
 
 	// The Zielonka tree of a residual whose events have not happened: a play
@@ -1632,7 +1659,7 @@ private:
 		zielonka z;
 		int e = residual;
 		for (int row : rows_of(e, about::event))
-			e = decided(e, about::event, row, false);
+			e = decided(e, { about::event, row }, false);
 		z.rows = rows_of(e, about::recurrence);
 		const auto holds = conditions(e, z.rows);
 		const auto fails = conditions(negated(e), z.rows);
@@ -1702,114 +1729,193 @@ private:
 		return trees_.emplace(residual, std::move(z)).first->second;
 	}
 
-	reduced_arena build(int e) {
+	static reduced_arena sinks() {
 		reduced_arena a;
 		a.v = { { false, 1, { { 1, reduced_arena::system_wins } } },
 			{ false, 0, { { 1, reduced_arena::environment_wins } } } };
-		std::map<state, size_t> system_of;
-		std::map<std::pair<state, int>, size_t> environment_of;
-		std::vector<state> todo;
-		auto vertex = [&](const state& s, int priority) {
-			auto [it, fresh] = environment_of.try_emplace({ s, priority },
-				a.v.size());
-			if (!fresh) return it->second;
-			const size_t id = it->second;
-			a.v.push_back({ false, priority, {} });
-			auto [to, unseen] = system_of.try_emplace(s, a.v.size());
-			if (unseen) a.v.push_back({ true, 0, {} }), todo.push_back(s);
-			a.v[id].edges.push_back({ 1, to->second });
-			return id;
-		};
+		return a;
+	}
+	// the edges of a vertex, one to each target
+	struct edges_to {
+		std::map<size_t, int> label;
+		void add(L& l, int by, size_t dst) {
+			if (by == 0) return;
+			int& all = label[dst];
+			all = l.disj(all, by);
+		}
+		std::vector<reduced_arena::edge> all() const {
+			std::vector<reduced_arena::edge> out;
+			for (const auto& [dst, by] : label) out.push_back({ by, dst });
+			return out;
+		}
+	};
+
+	// The game of each literal alone, all in one arena: an event is won when
+	// it happens, a recurrence when it is met for ever, which priority 1 says
+	// of the step before. `starts` gets the first vertex of each.
+	reduced_arena alone(const std::vector<subject>& ls,
+		std::vector<size_t>& starts)
+	{
+		reduced_arena a = sinks();
 		const flags_t no_flag(flags_.size(), false);
-		a.init = vertex({ 0, residual_from(e, 0), no_flag, 0 }, 0);
-		while (!todo.empty()) {
-			const state s = todo.back();
-			todo.pop_back();
-			const size_t id = system_of.at(s);
-			said_.assign(f_.size(), 0);
-			const int next = std::min(s.step + 1, first_steps_);
-			std::vector<reduced_arena::edge> edges;
-			int lost = 0; // the letters that end the play for the system
-			auto edge = [&](int label, const state& to, int priority) {
-				if (label == 0) return;
-				const size_t dst = vertex(to, priority);
-				for (auto& o : edges) if (o.dst == dst) {
-					o.label = l_.disj(o.label, label);
-					return;
-				}
-				edges.push_back({ label, dst });
+		for (const auto& [k, row] : ls) {
+			using key = std::pair<int, std::vector<int>>; // the flags that hold
+			std::map<key, size_t> system_of;
+			std::map<std::pair<size_t, bool>, size_t> environment_of;
+			std::vector<key> todo;
+			auto vertex = [&](const key& s, bool met) {
+				auto [to, unseen] = system_of.try_emplace(s, a.v.size());
+				if (unseen) a.v.push_back({ true, 0, {} }), todo.push_back(s);
+				auto [it, fresh] = environment_of.try_emplace({ to->second,
+					met }, a.v.size());
+				if (fresh) a.v.push_back({ false, met, { { 1, to->second } } });
+				return it->second;
 			};
-			// the leaf moves only where nothing else of the state can
-			// change again
-			auto moved = [&](int label, int now, flags_t flags) {
-				flags_t kept = no_flag;
-				for (int i : flags_read(now, next, flags))
-					kept[i] = flags[i];
-				flags = std::move(kept);
-				if ((s.step) < first_steps_ || now != s.residual)
-					return edge(label, { next, now, flags, 0 }, 0);
-				const zielonka& z = tree_of(now);
-				std::vector<int> met;
-				for (int row : z.rows) met.push_back(value_at(
-					rows_[row].back(), s));
-				for (const auto& m : z.moves[s.leaf]) {
-					int l = label;
-					for (size_t c : m.none) l = l_.conj(l, l_.neg(met[c]));
-					if (!m.lowest) {
-						int some = 0;
-						for (size_t c : m.some) some = l_.disj(some, met[c]);
-						l = l_.conj(l, some);
+			starts.push_back(vertex({ 0, {} }, false));
+			state s{ 0, no_flag };
+			while (!todo.empty()) {
+				const key at = todo.back();
+				todo.pop_back();
+				s.step = at.first;
+				for (int i : at.second) s.flags[i] = true;
+				read_next_state();
+				const int next = std::min(s.step + 1, first_steps_);
+				const auto read = flags_read(row, next, no_flag);
+				edges_to edges;
+				// the flags of the next step, one by one
+				flags_t flags = no_flag;
+				auto with_flags = [&](auto&& self, int label, bool met,
+					size_t i) -> void
+				{
+					l_.tick();
+					if (label == 0) return;
+					if (i < read.size()) {
+						const int f = read[i], v = next_flag(f, s);
+						flags[f] = true;
+						self(self, l_.conj(label, v), met, i + 1);
+						flags[f] = false;
+						return self(self, l_.conj(label, l_.neg(v)), met,
+							i + 1);
 					}
-					edge(l, { next, now, flags, m.leaf }, m.priority);
+					std::vector<int> holds;
+					for (int f : flags_read(row, next, flags))
+						if (flags[f]) holds.push_back(f);
+					edges.add(l_, label, vertex({ next, holds }, met));
+				};
+				const int v = value_at(rows_[row][s.step], s);
+				if (k == about::recurrence) {
+					with_flags(with_flags, v, true, 0);
+					with_flags(with_flags, l_.neg(v), false, 0);
+				} else {
+					edges.add(l_, v, reduced_arena::system_wins);
+					if (std::all_of(rows_[row].begin() + next,
+						rows_[row].end(), [&](int x) { return x == false_; }))
+							edges.add(l_, l_.neg(v),
+								reduced_arena::environment_wins);
+					else with_flags(with_flags, l_.neg(v), false, 0);
 				}
-			};
-			// the flags of the next step, one by one
-			auto with_flags = [&](auto&& self, int label, int now,
-				const std::vector<int>& read, size_t i, flags_t& flags)
-				-> void
-			{
+				for (int i : at.second) s.flags[i] = false;
+				a.v[system_of.at(at)].edges = edges.all();
+			}
+		}
+		return a;
+	}
+
+	// The game of e: its state is what is left of e, where each literal
+	// stands in its own game, and the leaf of the Zielonka tree. A literal
+	// that has one winner from there on is decided, and two of a kind at one
+	// vertex are one.
+	reduced_arena build(int e) {
+		const std::vector<subject> all = subjects(e);
+		std::vector<size_t> starts;
+		const reduced_arena one = quotient(alone(all, starts), starts);
+		struct place {
+			int left;
+			std::vector<size_t> at; // for each of its literals
+			size_t leaf;
+			auto key() const { return std::tie(left, at, leaf); }
+			bool operator<(const place& o) const { return key() < o.key(); }
+		};
+		reduced_arena a = sinks();
+		std::map<place, size_t> system_of;
+		std::map<std::pair<size_t, int>, size_t> environment_of;
+		std::vector<std::pair<place, size_t>> todo;
+		auto vertex = [&](const place& s, int priority) {
+			auto [to, unseen] = system_of.try_emplace(s, a.v.size());
+			if (unseen) a.v.push_back({ true, 0, {} }),
+				todo.emplace_back(s, to->second);
+			auto [it, fresh] = environment_of.try_emplace({ to->second,
+				priority }, a.v.size());
+			if (fresh) a.v.push_back({ false, priority,
+				{ { 1, to->second } } });
+			return it->second;
+		};
+		// the vertex after a step to the vertices `at` of the literals `of`
+		auto entered = [&](int left, const std::vector<subject>& of,
+			const std::vector<size_t>& at, const place* from) -> size_t
+		{
+			std::map<subject, size_t> stands;
+			std::map<std::pair<about, size_t>, int> first;
+			for (size_t i = 0; i < of.size(); ++i) {
+				if (at[i] <= reduced_arena::environment_wins) {
+					left = decided(left, of[i],
+						at[i] == reduced_arena::system_wins);
+					continue;
+				}
+				const size_t x = one.v[at[i]].edges[0].dst;
+				stands[of[i]] = x;
+				const auto [it, fresh] = first.try_emplace({ of[i].first, x },
+					of[i].second);
+				if (!fresh) left = renamed(left, of[i], it->second);
+			}
+			if (left == top_) return reduced_arena::system_wins;
+			if (left == bottom_) return reduced_arena::environment_wins;
+			place to{ left, {}, 0 };
+			for (const subject& l : subjects(left)) to.at.push_back(stands.at(l));
+			if (!from || left != from->left) return vertex(to, 0);
+			// the leaf moves only where nothing else can change again
+			const zielonka& z = tree_of(left);
+			std::vector<bool> met;
+			for (int row : z.rows) {
+				const auto i = std::find(of.begin(), of.end(),
+					subject{ about::recurrence, row }) - of.begin();
+				met.push_back(one.v[at[static_cast<size_t>(i)]].priority % 2);
+			}
+			auto any_met = [&](const colours& cs) { return std::any_of(
+				cs.begin(), cs.end(), [&](size_t c) { return met[c]; }); };
+			for (const auto& m : z.moves[from->leaf])
+				if (!any_met(m.none) && (m.lowest || any_met(m.some))) {
+					to.leaf = m.leaf;
+					return vertex(to, m.priority);
+				}
+			return reduced_arena::environment_wins; // the lowest one applies
+		};
+		a.init = entered(e, all, starts, nullptr);
+		while (!todo.empty()) {
+			const auto [s, id] = todo.back();
+			todo.pop_back();
+			const std::vector<subject> of = subjects(s.left);
+			std::vector<size_t> at(of.size());
+			edges_to edges;
+			auto with = [&](auto&& self, int label, int left, size_t i) -> void {
 				l_.tick();
 				if (label == 0) return;
-				if (i == read.size()) return moved(label, now, flags);
-				const int f = read[i];
-				const int v = next_flag(f, s);
-				flags[f] = true;
-				self(self, l_.conj(label, v), now, read, i + 1, flags);
-				flags[f] = false;
-				self(self, l_.conj(label, l_.neg(v)), now, read, i + 1,
-					flags);
+				if (left == top_) return edges.add(l_, label,
+					reduced_arena::system_wins);
+				if (left == bottom_) return edges.add(l_, label,
+					reduced_arena::environment_wins);
+				if (i == of.size()) return edges.add(l_, label,
+					entered(s.left, of, at, &s));
+				for (const auto& m : one.v[s.at[i]].edges) {
+					at[i] = m.dst;
+					self(self, l_.conj(label, m.label), m.dst
+						> reduced_arena::environment_wins ? left
+						: decided(left, of[i],
+							m.dst == reduced_arena::system_wins), i + 1);
+				}
 			};
-			// the events of the step, one by one
-			auto with_events = [&](auto&& self, int label, int now,
-				std::set<int> asked) -> void
-			{
-				if (label == 0) return;
-				if (now == bottom_) {
-					lost = l_.disj(lost, label);
-					return;
-				}
-				for (int row : rows_of(now, about::event)) {
-					if (!asked.insert(row).second) continue;
-					const int x = value_at(rows_[row][s.step], s);
-					self(self, l_.conj(label, x), decided(now,
-						about::event, row, true), asked);
-					return self(self, l_.conj(label, l_.neg(x)), now, asked);
-				}
-				now = residual_from(now, next);
-				if (now == bottom_) {
-					lost = l_.disj(lost, label);
-					return;
-				}
-				flags_t flags = no_flag;
-				if (now == top_)
-					return edge(label, { next, now, flags, 0 }, 1);
-				with_flags(with_flags, label, now,
-					flags_read(now, next, no_flag), 0, flags);
-			};
-			with_events(with_events, 1, s.residual, {});
-			if (lost != 0)
-				edges.push_back({ lost, reduced_arena::environment_wins });
-			a.v[id].edges = std::move(edges);
+			with(with, 1, s.left, 0);
+			a.v[id].edges = edges.all();
 		}
 		return a;
 	}
@@ -1889,9 +1995,10 @@ private:
 	}
 
 	// The vertices that are still reached, in their order, and the sinks.
-	static void only_reached(reduced_arena& a) {
+	static void only_reached(reduced_arena& a, std::vector<size_t>& starts) {
 		std::vector<bool> reached(a.v.size(), false);
-		std::vector<size_t> todo{ 0, 1, a.init }, id(a.v.size());
+		std::vector<size_t> todo{ 0, 1 }, id(a.v.size());
+		todo.insert(todo.end(), starts.begin(), starts.end());
 		for (size_t x : todo) reached[x] = true;
 		while (!todo.empty()) {
 			const size_t x = todo.back();
@@ -1902,12 +2009,13 @@ private:
 		size_t n = 0;
 		for (size_t x = 0; x < a.v.size(); ++x) if (reached[x])
 			id[x] = n, std::swap(a.v[n++], a.v[x]);
-		a.v.resize(n), a.init = id[a.init];
+		a.v.resize(n);
+		for (size_t& x : starts) x = id[x];
 		for (auto& v : a.v) for (auto& e : v.edges) e.dst = id[e.dst];
 	}
 
 	// A vertex whose plays all have one winner is the sink of that player.
-	static void settle(reduced_arena& a) {
+	static void settle(reduced_arena& a, std::vector<size_t>& starts) {
 		const size_t n = a.v.size();
 		const auto least = least_priorities(a);
 		std::vector<std::vector<size_t>> from(n);
@@ -1934,8 +2042,8 @@ private:
 				: !lost[x] ? reduced_arena::system_wins : x;
 		};
 		for (auto& v : a.v) for (auto& e : v.edges) e.dst = settled(e.dst);
-		a.init = settled(a.init);
-		only_reached(a);
+		for (size_t& x : starts) x = settled(x);
+		only_reached(a, starts);
 	}
 
 	// one label to each target, by the numbers `of` the targets
@@ -1981,10 +2089,10 @@ private:
 
 	// The game with one vertex for all that play alike: the same player and
 	// priority, and the same labels to vertices that play alike.
-	reduced_arena quotient(reduced_arena a) {
+	reduced_arena quotient(reduced_arena a, std::vector<size_t>& starts) {
 		using signature = std::pair<size_t,
 			std::vector<std::pair<size_t, int>>>;
-		settle(a);
+		settle(a, starts);
 		while (true) {
 			const size_t n = a.v.size();
 			const auto least = least_priorities(a);
@@ -2018,8 +2126,8 @@ private:
 				for (const auto& [y, label] : moves(a, x, group))
 					v.edges.push_back({ label, y });
 			}
-			q.init = group[a.init];
-			if (!joined_to_components(q)) {
+			for (size_t& x : starts) x = group[x];
+			if (!joined_to_components(q, starts)) {
 				const auto last = least_priorities(q);
 				for (size_t x = 0; x < q.v.size(); ++x)
 					q.v[x].priority = q.v[x].system ? 0
@@ -2031,7 +2139,7 @@ private:
 	}
 	// The priority of a vertex that a play passes once counts for nothing: it
 	// joins one with the same moves.
-	bool joined_to_components(reduced_arena& a) {
+	bool joined_to_components(reduced_arena& a, std::vector<size_t>& starts) {
 		const size_t n = a.v.size();
 		const auto c = components_of(a, std::vector<bool>(n, true));
 		std::vector<std::vector<size_t>> members(c.cyclic.size());
@@ -2049,8 +2157,8 @@ private:
 		}
 		if (!joined) return false;
 		for (auto& v : a.v) for (auto& e : v.edges) e.dst = as[e.dst];
-		a.init = as[a.init];
-		return only_reached(a), true;
+		for (size_t& x : starts) x = as[x];
+		return only_reached(a, starts), true;
 	}
 };
 
