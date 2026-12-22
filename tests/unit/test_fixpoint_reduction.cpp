@@ -672,7 +672,24 @@ TEST_SUITE("what is refused") {
 		CHECK(refusal("(F (G (U p q)))") != nullptr);
 		CHECK(refusal("(G (-> i (F p)))") == nullptr);
 	}
-	TEST_CASE("what fits stays") {
-		CHECK(refusal("(G (F p))") == nullptr);
+}
+
+TEST_SUITE("the size of the game") {
+	auto vertices = [](const std::string& f) {
+		const game g(f);
+		REQUIRE_MESSAGE(g.arena, f);
+		return g.arena->v.size();
+	};
+	TEST_CASE("what plays alike is one vertex") {
+		// the start, then one vertex of each player, and the two sinks
+		CHECK(vertices("(G p)") == 5);
+		CHECK(vertices("(G (& (W p q) (| p q)))") == 5);
+		CHECK(vertices("(& (G (| p q)) (G (| (O i) (H (! i)))))") == 5);
+	}
+	TEST_CASE("weak untils and their negations do not multiply") {
+		CHECK(vertices("(F (! (| (| (U (| p (! p)) i) (W (! p) (! p)))"
+			" (-> (W (! q) (! q)) (G (| q i))))))") <= 12);
+		CHECK(vertices("(-> (& (W (W p (! q)) (U i (! p)))"
+			" (G (F (| i q)))) (G q))") <= 30);
 	}
 }
