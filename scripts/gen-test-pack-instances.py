@@ -96,11 +96,8 @@ def top_split(s, sep):
 	out.append(cur)
 	return out
 
-def plugin_of(fn):
-	"""The algebra whose plugin alone declares fn, or None for core."""
-	# a namespace-scope declaration starts in column 0; a call is indented
-	hits = subprocess.run(["grep", "-rlE", rf"^[A-Za-z].*[ *&]{fn} *\(",
-		f"{root}/src", "--include=*.h"], capture_output=True, text=True).stdout.split()
+def algebra_of(hits):
+	"""The algebra whose plugin alone has the headers hits, or None."""
 	dirs = {re.sub(r".*/src/boolean_algebras/([^/]+)/.*", r"\1", h)
 		if "/boolean_algebras/" in h and "/_template/" not in h else "core"
 		for h in hits if not h.endswith(("/tau.h", "/undefs.h"))}
@@ -111,8 +108,31 @@ def plugin_of(fn):
 			"nlang": "NLANG", "hsb": "HSB"}.get(d)
 	return None
 
+def plugin_of(fn):
+	"""The algebra whose plugin alone declares fn, or None for core."""
+	# a namespace-scope declaration starts in column 0; a call is indented
+	hits = subprocess.run(["grep", "-rlE", rf"^[A-Za-z].*[ *&]{fn} *\(",
+		f"{root}/src", "--include=*.h"], capture_output=True, text=True).stdout.split()
+	return algebra_of(hits)
+
+def classes_of(qn):
+	"""The names of the classes the member qn is in, outermost first."""
+	plain, d = "", 0
+	for ch in qn:
+		if ch == "<": d += 1
+		if d == 0: plain += ch
+		if ch == ">": d -= 1
+	return plain.split("::")[:-1]
+
+def class_plugin_of(name):
+	"""The algebra whose plugin alone declares the class name, or None."""
+	hits = subprocess.run(["grep", "-rlE", rf"^(struct|class) {name}\b",
+		f"{root}/src", "--include=*.h"], capture_output=True, text=True).stdout.split()
+	return algebra_of(hits)
+
 rows = {}
 plugin = {}
+class_plugin = {}
 for n, d in zip(names, dem):
 	if "idni::tau_lang::node<" not in d or any(x in d for x in LOCAL): continue
 	s = d
@@ -144,6 +164,10 @@ for n, d in zip(names, dem):
 	if fn not in plugin: plugin[fn] = plugin_of(fn)
 	g = {GUARD[w] for w in re.findall(r"\b(sbf_ba|bv|qint|qlt|nlang_ba|hsb)\b", s)}
 	if plugin[fn]: g.add(plugin[fn])
+	# a member's own name says nothing: its class may be of one algebra
+	for c in classes_of(qn):
+		if c not in class_plugin: class_plugin[c] = class_plugin_of(c)
+		if class_plugin[c]: g.add(class_plugin[c])
 	k = (tuple(sorted(g)), s)
 	sz, t = rows.get(k, (0, 0))
 	rows[k] = (sz + size[n], max(t, tus[n]))

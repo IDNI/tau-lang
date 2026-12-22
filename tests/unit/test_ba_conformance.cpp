@@ -598,9 +598,9 @@ TEST_SUITE("a failed preprocess carries a report") {
 		tref fm = tau::get("x = 0", opts).value_or(nullptr);
 		REQUIRE(fm != nullptr);
 
-		desc::fail_preprocess_ = true;
+		ext_ba::fail_preprocess_ = true;
 		result<tref> pre = desc::preprocess(fm);
-		desc::fail_preprocess_ = false;
+		ext_ba::fail_preprocess_ = false;
 
 		CHECK_FALSE(pre.has_value());
 		CHECK(pre.has_error());
@@ -617,9 +617,9 @@ TEST_SUITE("a failed is_zero carries a report") {
 	TEST_CASE("not a bare false") {
 		using desc = ba_descriptor<ext_ba, node_t>;
 
-		desc::fail_is_zero_ = true;
+		ext_ba::fail_is_zero_ = true;
 		result<bool> iz = desc::is_zero(ext_ba{ false });
-		desc::fail_is_zero_ = false;
+		ext_ba::fail_is_zero_ = false;
 
 		CHECK_FALSE(iz.has_value());
 		CHECK(iz.has_error());
@@ -639,9 +639,9 @@ TEST_SUITE("a failed simplify_term carries a report") {
 		tref fm = tau::get("x = 0", opts).value_or(nullptr);
 		REQUIRE(fm != nullptr);
 
-		desc::fail_simplify_term_ = true;
+		ext_ba::fail_simplify_term_ = true;
 		result<tref> simp = desc::simplify_term(fm);
-		desc::fail_simplify_term_ = false;
+		ext_ba::fail_simplify_term_ = false;
 
 		CHECK_FALSE(simp.has_value());
 		CHECK(simp.has_error());
