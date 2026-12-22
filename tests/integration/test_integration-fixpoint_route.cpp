@@ -208,6 +208,19 @@ TEST_SUITE("fixpoint route: runs that keep the specification") {
 		for (size_t t = 0; t < 12; ++t) CHECK(p.o1[t] == p.i1[t]);
 	}
 
+	TEST_CASE("the same program each time") {
+		// the program meets a stronger formula; what ran before, over other
+		// types too, changes nothing in it
+		const auto once = run((deep + ".").c_str(), some_inputs, 12);
+		check_commands("(G (o3[t]:bv[8] = i3[t]:bv[8] + {1}:bv[8]))"
+			" && (G F (o4[t]:sbf = i4[t]:sbf))", true);
+		run("always o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[1] = i1[t]':bv[1].",
+			some_inputs, 3);
+		const auto again = run((deep + ".").c_str(), some_inputs, 12);
+		CHECK(once.o1 == again.o1);
+		CHECK(once.o2 == again.o2);
+	}
+
 	TEST_CASE("an until in an until") {
 		// ((o1 = 1) U (o2 = 1)) U (o1 = 0 && o2 = 0): the goal comes, and
 		// every step before it lies on a stretch of o1 = 1 up to an o2 = 1

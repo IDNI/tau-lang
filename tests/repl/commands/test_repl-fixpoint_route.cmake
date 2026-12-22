@@ -317,3 +317,17 @@ endforeach()
 add_repl_test(fixpoint_route-ten_responses
 	"realizable ${_ten_responses}"
 	"ltl_compositional_parts:[^\n]*10.*: T" TIMEOUT 60)
+
+# The program of a formula nested deep meets a stronger formula. It is the same
+# one twice in a session, with other work between, and in another process.
+set(_deep "((i1[t]:bv[1] = 1) S ((((o2[t]:bv[1] = 1 && o1[t]:bv[1] = 1) R (historically o2[t]:bv[1] = 1)) S ((i1[t]:bv[1] = 1) W (historically o2[t]:bv[1] = 1))) S (((o2[t]:bv[1] = 1 -> i1[t]:bv[1] = 1) R ((i1[t]:bv[1] = 1) W (o2[t]:bv[1] = 1))) U (historically ((o2[t]:bv[1] = 1) W (o1[t]:bv[1] = 1)))))) W (historically ((!(sometimes (!(i1[t]:bv[1] = 1)))) W (sometimes (historically o2[t]:bv[1] = 1))))")
+set(_deep_streams "i1 : bv[1] := in file(\\\"in\\\").\\n")
+foreach(_run 1 2 3)
+	set(_deep_run_${_run} "${_deep_streams}o1 : bv[1] := out file(\\\"a${_run}\\\").\\no2 : bv[1] := out file(\\\"b${_run}\\\").\\nrun 12 steps ${_deep}\\n")
+endforeach()
+add_raw_repl_test(fixpoint_route-same_program_each_time
+	"d=$(mktemp -d) && cd \"$d\" && printf '0\\n1\\n1\\n0\\n0\\n0\\n1\\n0\\n0\\n1\\n0\\n0\\n' > in && printf '${_deep_run_1}realizable (always o3[t]:bv[8] = i3[t]:bv[8]) && (always sometimes o4[t]:sbf = i4[t]:sbf)\\n${_deep_run_2}q\\n' | ${TAU_RUN} -X && printf '${_deep_run_3}q\\n' | ${TAU_RUN} -X; echo steps=$(cat a1 b1 | wc -l); cmp a1 a2 && cmp b1 b2 && cmp a1 a3 && cmp b1 b3 && echo same; cd / && rm -rf \"$d\""
+	"steps=24[\r\n]+same" REQUIRES hostfs bv sbf)
+add_raw_repl_test(fixpoint_route-same_artifact_each_time
+	"d=$(mktemp -d) && mkdir \"$d/a\" \"$d/b\" && for k in a b; do cd \"$d/$k\" && printf '${_deep}.\\n' > s.tau && ${TAU_RUN} gen s.tau -o g; done; cd \"$d\" && ls a/g && diff -r a b && echo same; cd / && rm -rf \"$d\""
+	"main.cpp.*same" REQUIRES hostfs bv)

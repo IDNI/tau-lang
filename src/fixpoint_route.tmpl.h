@@ -688,13 +688,14 @@ tref always_statements_from(tref fm, int_t from) {
 // @p step_vertices each step of a stretch that reads alike is a vertex of its
 // own, as a machine needs it. With @p won, which says who wins a game, a game
 // that takes long to make is left for one with the same winner, where every
-// winning strategy wins @p fm too. With @p asks_only the game is empty: there
-// is one.
+// winning strategy wins @p fm too; such a one is asked for sooner when no
+// @p program is to be read off. With @p asks_only the game is empty: there is
+// one.
 template <NodeType node>
 result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 	int_t warm_up, bool step_vertices = false,
 	const std::function<std::optional<bool>(const game<node>&)>& won = {},
-	bool asks_only = false)
+	bool asks_only = false, bool program = false)
 {
 	using tau = tree<node>;
 	result<std::optional<game<node>>> r;
@@ -761,7 +762,9 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 		if (const char* why = unplayable<node>(fm, start_time, finite))
 			return left(why);
 		letters<node> l(start_time);
-		fixpoint_reduction<letters<node>> f(l);
+		using reduction = fixpoint_reduction<letters<node>>;
+		reduction f(l, 64, program || asks_only ? reduction::program_work
+			: reduction::verdict_work);
 		lowering<node> lower(l, f);
 		std::optional<typename lowering<node>::clause_expr> clauses;
 		{
@@ -844,7 +847,7 @@ result<fixpoint_verdict> play(tref fm, int_t start_time, int_t warm_up,
 				? std::optional(true)
 				: v.value() == data_game_verdict::unrealizable
 				? std::optional(false) : std::nullopt;
-		});
+		}, false, strategy != nullptr);
 	if (undecided)
 		reject_game<node>(r, "a game near that of the direct fixpoint route "
 			"could not be decided", fm, std::move(*undecided));
