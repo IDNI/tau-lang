@@ -264,101 +264,101 @@ add_repl_test(so_indep_types-infer_valid_form_false
 # f is applied to one and to two arguments; the meaning is a type error (one type and one arity per function variable, no mixed types)
 add_repl_test(so_indep_types-error_two_arities
 	"sat ex f:bf<bv[2]> all x, y ((f(x) = 0) && (f(x,y) = 0))"
-	"Error" NO_TRACE TIMEOUT 60
+	"f is applied to 2 and to 1 arguments" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # no annotation: f is applied to one and to two arguments; the meaning is a type error (one type and one arity per function variable, no mixed types)
 add_repl_test(so_indep_types-error_two_arities_untyped
 	"sat ex f all x:bv[2], y:bv[2] ((f(x) = x) || (f(x,y) = y))"
-	"Error" NO_TRACE TIMEOUT 60
+	"f is applied to 2 and to 1 arguments" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # valid: f(x) and f(x,x); the meaning is a type error (one type and one arity per function variable, no mixed types)
 add_repl_test(so_indep_types-error_two_arities_valid
 	"valid all f:bf<sbf> all x ((f(x) <= f(x,x)))"
-	"Error" NO_TRACE TIMEOUT 60
+	"f is applied to 2 and to 1 arguments" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # f(f(x)) and f(x,x); the meaning is a type error (one type and one arity per function variable, no mixed types)
 add_repl_test(so_indep_types-error_two_arities_nested
 	"sat ex f:bf<bv[1]> all x ((f(f(x)) = x) && (f(x,x) = 0))"
-	"Error" NO_TRACE TIMEOUT 60
+	"f is applied to 2 and to 1 arguments" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # bf[2] applied to one argument; the meaning is a type error (one type and one arity per function variable, no mixed types)
 add_repl_test(so_indep_types-error_written_arity_contradicted
 	"sat ex f:bf[2]<bv[2]> all x (f(x) = x)"
-	"Error" NO_TRACE TIMEOUT 60
+	"f takes 2 argument.s., but is applied to 1" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # bf[1] applied to two arguments; the meaning is a type error (one type and one arity per function variable, no mixed types)
 add_repl_test(so_indep_types-error_written_arity_contradicted_more
 	"sat ex f:bf[1]<bv[2]> all x, y (f(x,y) = x)"
-	"Error" NO_TRACE TIMEOUT 60
+	"f takes 1 argument.s., but is applied to 2" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # sbf[2] applied to one argument; the meaning is a type error (one type and one arity per function variable, no mixed types)
 add_repl_test(so_indep_types-error_sbf_arity_contradicted
 	"sat ex f:sbf[2] all x:sbf (f(x) = x)"
-	"Error" NO_TRACE TIMEOUT 60
+	"f takes 2 argument.s., but is applied to 1" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # f is never applied and bf has no arity; the meaning is a type error (one type and one arity per function variable, no mixed types)
 add_repl_test(so_indep_types-error_arity_unknown
 	"sat ex f:bf<bv[2]> (f = 0)"
-	"Error" NO_TRACE TIMEOUT 60
+	"the number of arguments of f is not known" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # bf with no arity and no algebra, never applied; the meaning is a type error (one type and one arity per function variable, no mixed types)
 add_repl_test(so_indep_types-error_arity_unknown_bare
 	"sat ex f:bf ((f != 0) && (f' != 0))"
-	"Error" NO_TRACE TIMEOUT 60
+	"the number of arguments of f is not known" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # an element of bv[2] compared with a function; the meaning is a type error (one type and one arity per function variable, no mixed types)
 add_repl_test(so_indep_types-error_element_and_function
 	"sat ex f:bf[1]<bv[2]> ex x:bv[2] (f = x)"
-	"Error" NO_TRACE TIMEOUT 60
+	"x is an element, compared with a function" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # an element of bv[2] below a function; the meaning is a type error (one type and one arity per function variable, no mixed types)
 add_repl_test(so_indep_types-error_element_and_function_order
 	"sat ex f:bf[1]<bv[2]> ex x:bv[2] (x <= f)"
-	"Error" NO_TRACE TIMEOUT 60
+	"x is an element, compared with a function" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # one function applied in bv[2] and in bv[1]; the meaning is a type error (one type and one arity per function variable, no mixed types)
 add_repl_test(so_indep_types-error_function_in_two_algebras
 	"sat ex f all x:bv[2], y:bv[1] ((f(x) = x) && (f(y) = y))"
-	"Error" NO_TRACE TIMEOUT 60
+	"Incompatible type information in" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # one application with arguments of bv[2] and bv[1]; the meaning is a type error (one type and one arity per function variable, no mixed types)
 add_repl_test(so_indep_types-error_arguments_of_two_algebras
 	"sat ex f:bf[2]<bv[2]> all x:bv[2], y:bv[1] (f(x,y) = x)"
-	"Error" NO_TRACE TIMEOUT 60
+	"Incompatible type information in" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # f over bv[2] applied to an element of bv[1]; the meaning is a type error (one type and one arity per function variable, no mixed types)
 add_repl_test(so_indep_types-error_wrong_algebra
 	"sat ex f:bf[1]<bv[2]> all x:bv[1] (f(x) = x)"
-	"Error" NO_TRACE TIMEOUT 60
+	"Incompatible type information in" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # an element of bv[2] is no function; the meaning is a type error (one type and one arity per function variable, no mixed types)
 add_repl_test(so_indep_types-error_element_applied
 	"sat ex x:bv[2] (x(0) = 0)"
-	"Error" NO_TRACE TIMEOUT 60
+	"unresolved function or predicate symbol" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # h over bf[1]<bv[1]> applied to a function over bv[2]; the meaning is a type error (one type and one arity per function variable, no mixed types)
 add_repl_test(so_indep_types-error_nested_wrong_inner
 	"sat ex h:bf[1]<bf[1]<bv[1]>> all g:bf[1]<bv[2]> (h(g) = g)"
-	"Error" NO_TRACE TIMEOUT 60
+	"Incompatible type information in" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # functions of arities 1 and 2 compared; the meaning is a type error (one type and one arity per function variable, no mixed types)
 add_repl_test(so_indep_types-error_two_functions_compared_across
 	"sat ex f:bf[1]<bv[2]> ex g:bf[2]<bv[2]> (f = g)"
-	"Error" NO_TRACE TIMEOUT 60
+	"functions of different types, bf.1. and bf.2." NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")

@@ -48,31 +48,31 @@ add_repl_test(so_indep_refuse-free_in_fex
 # k free in an atom of functions; free variables are not allowed in sat/valid
 add_repl_test(so_indep_refuse-free_in_nested
 	"sat all g:bf[1]<bv[1]> ex h:bf[1]<bf[1]<bv[1]>> (h(g) = k)"
-	"Error" NO_TRACE TIMEOUT 60
+	"is compared with a function but is not bound by ex or all" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # f applied but bound nowhere; free variables are not allowed in sat/valid
 add_repl_test(so_indep_refuse-free_function_applied
 	"sat ex x:bv[2] (f(x) = x)"
-	"Error" NO_TRACE TIMEOUT 60
+	"unresolved function or predicate symbol" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # g applied but bound nowhere; free variables are not allowed in sat/valid
 add_repl_test(so_indep_refuse-free_function_valid
 	"valid all x:sbf (g(x) <= x')"
-	"Error" NO_TRACE TIMEOUT 60
+	"unresolved function or predicate symbol" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # f bound, g free; free variables are not allowed in sat/valid
 add_repl_test(so_indep_refuse-free_function_inside
 	"sat ex f:bf[1]<bv[2]> all x:bv[2] (f(x) = g(x))"
-	"Error" NO_TRACE TIMEOUT 60
+	"unresolved function or predicate symbol" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # h free, compared with a function; free variables are not allowed in sat/valid
 add_repl_test(so_indep_refuse-free_function_element
 	"sat ex f:bf[1]<bv[2]> ((f = h) && (f(0) = 1))"
-	"Error" NO_TRACE TIMEOUT 60
+	"is compared with a function but is not bound by ex or all" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # a and b free; free variables are not allowed in sat/valid
@@ -87,29 +87,29 @@ add_repl_test(so_indep_refuse-free_two
 # one function for all time steps: a function quantifier over a temporal operator; not supported in this version: refused with a message
 add_repl_test(so_indep_refuse-function_over_time
 	"sat ex f:bf[1]<sbf> always (f(o1[t]) = 0)"
-	"Error" NO_TRACE TIMEOUT 60
+	"one function for all time steps is not supported yet" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # one function for all time steps, under sometimes; not supported in this version: refused with a message
 add_repl_test(so_indep_refuse-function_over_time_sometimes
 	"sat ex f:bf[1]<bv[2]> sometimes (f(i1[t]) = i1[t])"
-	"Error" NO_TRACE TIMEOUT 60
+	"one function for all time steps is not supported yet" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # a function fixed before the run, chosen once: who chooses the table is not settled; not supported in this version: refused with a message
 add_repl_test(so_indep_refuse-function_over_time_realizable
 	"realizable ex f:bf[1]<bv[2]> always (o1[t] = f(i1[t]))"
-	"Error" NO_TRACE TIMEOUT 60
+	"one function for all time steps is not supported yet" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # a stream whose values are functions; not supported in this version: refused with a message
 add_repl_test(so_indep_refuse-stream_of_functions
-	"i1:bf[2]<bv[2]> := in console. sat ex x:bv[2] (x = 0)"
-	"Error" NO_TRACE TIMEOUT 60
+	"i1:bf[2]<bv[2]> := in console."
+	"the type bf.2.<bv.2.> is for the functions of ex and all" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # a function given to a definition; not supported in this version: refused with a message
 add_repl_test(so_indep_refuse-function_to_definition
 	"p(g) := g(0) = 1. sat ex f:bf[1]<bv[2]> p(f)"
-	"Error" NO_TRACE TIMEOUT 60
+	"the function f stands where an element does" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")

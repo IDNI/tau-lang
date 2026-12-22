@@ -138,13 +138,13 @@ add_repl_test(so_indep_rulings-sbf_applied_nested_letter
 # one sbf variable applied to one and to two arguments; the meaning is a type error (one arity per function variable)
 add_repl_test(so_indep_rulings-error_sbf_two_counts
 	"sat ex f:sbf all x:sbf ((f(x) = x) && (f(x, x) = x))"
-	"Error" NO_TRACE TIMEOUT 60
+	"f is applied to 2 and to 1 arguments" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # one sbf variable applied to one and to two arguments; the meaning is a type error (one arity per function variable)
 add_repl_test(so_indep_rulings-error_sbf_two_counts_valid
 	"valid all f:sbf (f(0) <= f(0, 1))"
-	"Error" NO_TRACE TIMEOUT 60
+	"f is applied to 2 and to 1 arguments" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # sbf applied with a stream in its scope; refused with a message that suggests sbf[n] or bf[n]<sbf>
@@ -213,37 +213,37 @@ add_repl_test(so_indep_rulings-letter_order_irrelevant
 # bf[1] applied only to 0 and compared with 1; an undeterminable type is a user error
 add_repl_test(so_indep_rulings-error_base_unknown_point
 	"sat ex f:bf[1] (f(0) = 1)"
-	"Error" NO_TRACE TIMEOUT 60
+	"the algebra of the function . is not known" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # no type anywhere; an undeterminable type is a user error
 add_repl_test(so_indep_rulings-error_base_unknown_untyped
 	"sat ex f (f(0) = f(1))"
-	"Error" NO_TRACE TIMEOUT 60
+	"the algebra of the function . is not known" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # bf[2] with untyped arguments; an undeterminable type is a user error
 add_repl_test(so_indep_rulings-error_base_unknown_universal
 	"sat ex f:bf[2] all x, y (f(x,y) = f(y,x))"
-	"Error" NO_TRACE TIMEOUT 60
+	"the algebra of the function . is not known" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # two functions, nothing typed; an undeterminable type is a user error
 add_repl_test(so_indep_rulings-error_base_unknown_two
 	"sat ex f:bf ex g:bf ((f(0) = g(1)) && (f(1) = g(0)))"
-	"Error" NO_TRACE TIMEOUT 60
+	"the algebra of the function . is not known" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # valid, nothing typed; an undeterminable type is a user error
 add_repl_test(so_indep_rulings-error_base_unknown_valid
 	"valid all f ((f(0) & f(1)) <= f(1))"
-	"Error" NO_TRACE TIMEOUT 60
+	"the algebra of the function . is not known" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # arguments untyped; an undeterminable type is a user error
 add_repl_test(so_indep_rulings-error_base_unknown_complement
 	"sat ex f all x (f(x) = x')"
-	"Error" NO_TRACE TIMEOUT 60
+	"the algebra of the function . is not known" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # --- <= and < on bv[m]: unsigned numbers, between functions at every argument
