@@ -1,0 +1,137 @@
+# Type `tau`: one Boolean algebra, of sets of programs
+
+Code: `src/boolean_algebras/tau/`, `src/program_set.*` (the compilation),
+`src/engine_streams.h` (names of hidden streams), `src/tau_brace_body.h`. The user's
+view is in the README, [Program-level combination of
+specifications](../../README.md#program-level-combination-of-specifications).
+
+## What it is
+
+A value `{ S }:tau` is the set of all programs that realize `S`. The operations are
+those of sets, written `|`, `&`, `'` between values and `|||`, `&&&`, `-` between
+specifications. Zero is the empty set: `S` is unrealizable. One is every program: `S`
+is valid. `x = y` when the same programs are in both.
+
+The operations of formulas, `||`, `&&`, `!`, belong inside the braces, and they are
+different ones. They act on one trace at a time:
+
+```
+A = { always i1[t]:bv[1] = 0 }:tau         no program can keep an input at 0:   A = 0
+B = { sometimes i1[t]:bv[1] != 0 }:tau     nor make it 1:                       B = 0
+
+(A | B) = 0                                                                    T
+{ (always i1[t]:bv[1] = 0) || (sometimes i1[t]:bv[1] != 0) }:tau = 1           T
+```
+
+## Why it is done this way
+
+**Only the operations on sets fit the zero.** The example decides it. In a Boolean
+algebra the join of two zeros is zero. With `||` as the join it would be 1. And `B`
+is `!A`, so with `!` as the complement both an element and its complement would be 0.
+A specification is asked "can a program meet this?", so 0 has to mean unrealizable,
+and then the operations have to be those on programs. Tau once treated `tau` as two
+algebras, formulas under `||` and program sets in double braces `{{ }}` under `|||`.
+There is one, and `{{ }}` is a syntax error.
+
+**So a law of Boolean algebra may be used on values only through `|`, `&`, `'`.**
+Every simplification, elimination and solver step for `tau` rests on this. It is the
+mistake to look for in a review: two values joined with the `||` of their formulas,
+`x = 1` decided by asking whether `!S` is unrealizable, or a value replaced by `T`
+because a test called it equal to 1.
+
+**A complement and a union are compiled, not rewritten.** There is no formula over
+the visible streams that says "this program breaks S on some input". Two additions
+are needed:
+
+- *A program outside S* breaks it on one sequence of inputs. The compiled
+  specification lets the program announce that sequence one step ahead in hidden
+  outputs, the first value before step 0, and says: when the inputs follow the
+  announcement, `S` fails.
+- *A program in S1 | S2* is in one of them for every input. A hidden bit, chosen before
+  step 0 and constant, names the side. `S1 || S2` would let the program choose after
+  seeing inputs, and that is a larger set.
+
+**A symmetric difference has a construction of its own.** `a ^ b` written with union
+and complement holds each side twice, and a chain of n doubles n times. Whether a
+program is in a set is one bit for the whole program, so each set gets one hidden bit
+and the expression is one constraint on the bits.
+
+**The hidden streams live only in the decision.** They never enter a value, are never
+printed, and a text that names one is refused. Two values are equal when the same
+programs are in both, whatever streams their compilations added.
+
+**The universe of programs is fixed.** Every program reads every input and writes
+every output, also those that no specification names. Otherwise the answer would
+depend on what happens to be declared: `-(o1[0] = 1) &&& -(o1[0] != 1)` asks for a
+program that starts with 1 on some input and with something else on another, which
+needs an input to tell them apart. When several complements meet, the compilation
+adds as many hidden inputs as it takes to give each its own sequence.
+
+**Streams are one namespace.** The `o1` in `{ always o1[t] = 0 }:tau` is the `o1` of the
+specification around it and of every other value. An update has to talk about the
+streams of the run it revises, and `A & B` has to mean programs that meet both. So
+the streams of a constant are never renamed or separated.
+
+**A new stream only where there is no other way.** `tau` has no smallest nonzero
+element: below every set of programs there is a smaller one. The splitter that finds
+it first tries the outputs the value already reads. Only when none serves it uses a
+fresh output `o__split<n>`, since a stream that `S` does not read is free in every
+program of `S`. Such a stream becomes part of the value, is printed and can be read
+back. `n` depends on the formulas alone, so a split is the same in every session.
+
+**A value is kept as written.** Even a value that is equal to 0 or 1 is printed and
+revised as its own text. `tau` has infinitely many elements, and an update "if the
+input does this, the output must do that" must not turn into `T` because some test
+called it true. "The same element" is decided by the two trees being one, not by a
+decision that they are equal.
+
+**Semantic operators only at the top.** `-S`, `&&&` and `|||` speak of programs, and a
+program has no value at a step. Under `always` or a quantifier the question "which
+program?" has no one answer, so it is refused with a message.
+
+**Features must be closed under the operations.** Whatever a specification may contain,
+its complement and its union with another one must be decidable too, or `tau` stops
+being an algebra. A fragment that is decidable alone but not when two are joined is
+therefore not supported, and what is refused never depends on a negation or on how
+often a feature occurs.
+
+## How a decision runs
+
+`tau_ba::is_zero` and `is_one` decide. A **literal**, one specification, is asked
+directly. An **expression** (`term` in `tau_ba`) is brought to complements at the
+literals (`nnf_program_set`), a union is tried part by part, an intersection group
+by group of outputs when the operands allow it, and `compile_program_set` gives the
+specification for the rest. An expression that reads no input is a plain combination
+of formulas.
+
+`main` beside an expression is only the Boolean combination of the formulas. It
+decides nothing except in that last case.
+
+## What must stay true
+
+- `is_tau_formula_sat` answers realizability, despite its name.
+- Hidden names (`w_ps...`, `o__code...`) are fresh against everything they meet, and
+  depend on the run alone: two nodes that take the same steps must name them alike,
+  since names enter hashes and hashes decide orders.
+- A specification is anchored at step 0; a value floats (see [time.md](time.md)). A read
+  at a fixed step before step 0 inside braces is a value the program chooses.
+- `tests/repl/commands/test_repl-atomless.cmake` guards that no `tau`, `sbf`, `qint`
+  or `hsb` value is reasoned about as 0 or 1.
+
+## What is missing
+
+- Every complement over inputs adds a prediction for each input, and every union a
+  bit, so the games grow. A union of eight complements takes more than a minute.
+- A compiled set goes to `ltlsynt` and not to the [direct route](fixpoint_route.md).
+  Comparing two values that read inputs therefore needs Spot.
+- Two values are first compared by traces, which is quick: when every trace of one
+  satisfies the other, the sets are included. The converse fails, so an update that
+  adds nothing for programs can still be applied as if it did.
+
+## Where it is checked
+
+`test_repl-program_set.cmake`, `test_repl-program_set_note_table.cmake` (the algebra's
+laws), `test_repl-atomless.cmake`, `tests/unit/test_program_set.cpp`,
+`tests/integration/test_integration-program_set*.cpp`; `..._crosscheck.cpp` decides the
+compiled specification a second time, over the possible patterns of nonzero parts of
+the streams instead of Tau's own letters.

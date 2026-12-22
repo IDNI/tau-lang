@@ -86,6 +86,8 @@ Individual test categories can be enabled separately via `TAU_BUILD_UNIT_TESTS`,
 
 See the "Architecture" section of [AGENTS.md](AGENTS.md) for the module map, and `docs/tau_tree.md` for the tree representation.
 
+[`docs/design/`](docs/design/README.md) says why the larger parts are built the way they are: what was considered and not taken, and what must stay true when they are changed.
+
 # Contributing
 
 See `docs/adding_base_bas.md` for how to add a new Boolean algebra, and the "Code Conventions" section of [AGENTS.md](AGENTS.md) for the annotations and file layout conventions.

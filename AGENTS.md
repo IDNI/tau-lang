@@ -81,8 +81,10 @@ package. A patch must not change `configure.ac` or a `Makefile.am`. Each patch
 fixes one defect of Spot 2.16.3 and says which in its header: `0001` the
 `to_parity()` of the default construction (a strategy that breaks its formula),
 `0002` the on-the-fly synthesis of obligations, `0003` the decomposition of
-`ltlsynt` (both a wrong `UNREALIZABLE`) and `0004` the direct strategy under
-Moore semantics (a wrong `REALIZABLE`).
+`ltlsynt` (both a wrong `UNREALIZABLE`), `0004` the direct strategy under
+Moore semantics (a wrong `REALIZABLE`), `0005` the global equivalence of
+literals (a wrong `UNREALIZABLE`) and `0006` a decomposition that ends without
+a verdict.
 Each store producer has one script per target, `scripts/dep/<target>/<dep>.sh`, and
 one shared recipe, `scripts/dep/common/<dep>.sh` (the parser has the same layout).
 The id records the hash of both files, so a change to a target script moves the id of
@@ -262,6 +264,12 @@ ctest --preset release-tests -R <pattern> --output-on-failure
 ./build/release/test_bool
 ./build/release/test_integration-interpreter
 ```
+
+Expected answers of a new feature come from an oracle that shares no code with
+it. Three exist: `tests/second_order_oracle/` (functions, by enumeration),
+`tests/temporal_oracle/` (an explicit game solver) and `tests/numeric_oracle/`
+(exact arithmetic). Each writes a family of `test_repl-*_independent_*.cmake`
+files; change the generator, not the files.
 
 Tests use the **doctest** framework (`src/doctest.h`). Test organization uses `TEST_SUITE` / `TEST_CASE` macros. Test helper headers live in `tests/` and its subfolders (e.g., `test_helpers.h`, `test_tau_helpers.h`, `integration/satisfiability/test_integration-satisfiability_helper.h`).
 
@@ -474,6 +482,25 @@ target also runs the `release-wasm-nothreads` suite unless the build argument
 
 ## Architecture
 
+### Where the reasons are
+
+[`docs/design/`](docs/design/README.md) has a page for each of the larger parts:
+what it does, how it is put together, what else was considered, what must stay
+true. **Read the page of a part before you change it, and update the page in the
+same commit.**
+
+| part | page | code |
+|---|---|---|
+| how `sat`, `realizable` and `run` decide | [`temporal_decisions.md`](docs/design/temporal_decisions.md) | `src/satisfiability.*`, `src/ltl_aba*`, `src/backends/spot` |
+| the direct fixpoint route | [`fixpoint_route.md`](docs/design/fixpoint_route.md) | `src/fixpoint_*` |
+| the start at step 0 | [`time.md`](docs/design/time.md) | `src/tau_tree_extractors.tmpl.h`, `src/early_time.*` |
+| type `tau`, sets of programs | [`tau_algebra.md`](docs/design/tau_algebra.md) | `src/boolean_algebras/tau`, `src/program_set.*` |
+| revision of a running specification | [`revision.md`](docs/design/revision.md) | `src/interpreter.*`, `src/pointwise_revision.h` |
+| quantifiers over Boolean functions | [`function_quantifiers.md`](docs/design/function_quantifiers.md) | `src/second_order` |
+| `int[n]`, `float[e,p]`, overflow | [`numbers.md`](docs/design/numbers.md) | `src/boolean_algebras/bv`, `src/floating_point` |
+| the engine inside another program | [`library.md`](docs/design/library.md) | `src/api.h`, `bindings/` |
+| quantifier elimination | [`anti_prenex.md`](anti_prenex.md) | `src/anti_prenex` |
+
 ### Boolean Algebras (`src/boolean_algebras/`)
 
 The core abstraction. Every BA is a plugin in its own directory:
@@ -481,12 +508,17 @@ The core abstraction. Every BA is a plugin in its own directory:
 - `tau/` — Tau BA (embedding Tau specs as a BA)
 - `qint/` — rational intervals · `qlt/` — dense linear order (non-aba omcat)
 - `hsb/` — half-open polyhedra in R^d · `nlang/` — natural-language BA
-- `bv/` — bitvectors (CVC5 and/or bitblasting); the only *parameterized* type
-  (`bv[8]` and `bv[16]` are distinct types of one family)
+- `bv/` — bitvectors (CVC5 and/or bitblasting); the only *parameterized* types
+  (`bv[8]` and `bv[16]` are distinct types of one family). It owns three
+  families over the same bits: `bv[n]` unsigned, `int[n]` signed and
+  `float[e,p]`, IEEE 754 (`src/floating_point/` has the operations). The
+  engines read `bv[n]` only: the operators of the other two are written over it
+  when a node is built (`bv/heuristics/bv_lowering.h`, `float_lowering.h`)
 - `bool_ba.h` + `bool_descriptor.tmpl.h` — classical Boolean algebra; described
   like the rest but not a `TAU_BAS` entry, since packs such as
   `node<bv, Bool>` still need it
-- `nso_ba.h` — non-deterministic string operations
+- `nso_ba.h` — the operators `&`, `|`, `~`, `^` and the zero tests on trees
+  (`tree<node<BAs...>>`), so that the solver can treat them as elements
 
 What remains flat in `src/boolean_algebras/` is not a BA plugin: the descriptor
 interface (`ba_descriptor.h`, `ba_pack_traits.h`), `bool_ba.h` and its
@@ -510,8 +542,7 @@ specification it revises, and two constants that name o1 speak of one o1.
 Never rename or separate a constant's streams; only the engine's own hidden
 streams must be fresh with respect to everything they are combined with.
 Program-set brackets `{{ ... }}` are not part of the language; they are a
-syntax error. (This is the design; the interpreter is being moved to it, and
-until that change lands some of these are still decided the old way.)
+syntax error.
 
 Tau values with the formula operations and the realizability zero do NOT form
 a Boolean algebra. `{always i1[t]:bv[1] = 0}` and `{sometimes i1[t]:bv[1] != 0}`
@@ -541,7 +572,8 @@ above.
 What algebras stand on, and no algebra itself — no manifest, no descriptor, no
 `TAU_BAS` id:
 - `bdds/` — the BDD library sbf is built on, plus `var_dict`, its variable
-  symbol table; core's `tau_bdd.h` uses it directly, so it is in `tau.h`
+  symbol table; core's `tau_bdd.h` uses it directly, so it is in `tau.h`.
+  `data_bdd.h` is the table of the data game and the direct fixpoint route
 - `cvc5/` — the CVC5 wrapper bv and hsb share; deliberately **out** of `tau.h`,
   so an out-of-tree BA needs no CVC5 headers to include it
 - `spot/` — the Spot wrapper for `ltlsynt`, `autfilt`, `ltlfilt` and `ltl2tgba`. LTL
@@ -550,8 +582,8 @@ What algebras stand on, and no algebra itself — no manifest, no descriptor, no
 A backend is compiled and linked only when a pack member asks for it, through
 that BA's `TAU_BA_REQUIRES_PACKAGES` / `TAU_BA_LINK_LIBS`.
 
-A backend serves an engine as well as an algebra. The Spot backend serves LTL
-synthesis, for core and for the qlt plugin, which runs its own synthesis.
+A backend serves an engine as well as an algebra: no algebra asks for the Spot
+backend, the LTL pipeline of core does.
 
 The BAs of a build are its **pack**, chosen at configure time with
 `-DTAU_BAS=` (default: every in-tree BA, `sbf,tau,qint,qlt,nlang,bv,hsb`
@@ -656,18 +688,53 @@ for iterating.
 - `tau_tree_printers.tmpl.h` — pretty-printing
 - `tau_tree_from_parser.tmpl.h` — parsing → tree conversion
 
-### Satisfiability & Solving (`src/satisfiability.h`, `src/solver.h`)
+### Satisfiability and solving
 
-Checks whether a Tau specification is satisfiable. `solver.h` handles the underlying decision procedures. `normal_forms.h` / `normalizer.h` transform specs into normal forms required by the solver.
+`src/satisfiability.h`: `is_tau_formula_sat` answers whether a specification is
+**realizable** (some program meets it whatever the inputs do); the name is older
+than the meaning. It asks the direct fixpoint route first, then the Tau fixpoints
+of this file for `always` and `sometimes` that are not nested, then the LTL
+pipeline. `src/solver.h` finds values that satisfy a formula without time.
+`src/normalizer.h` and `src/normal_forms.h` bring formulas to normal form and
+eliminate quantifiers through `src/anti_prenex/` (`anti_prenexing::anti_prenex`).
+`src/antiprenexing/` is the elimination it replaced: predicate blasting of
+bitvectors still uses it (`resolve_quantifiers2`), core does not.
 
-### LTL(ABA) realizability and synthesis (`src/ltl_aba*.h`)
+### Quantifiers over functions (`src/second_order/`)
 
-Full-LTL formulas (`U`, `R`, `W`, `S`, `T`, nested `F`/`G`) are decided by an external synthesis tool (`ltlsynt` from Spot) over a propositional skeleton whose atoms are ABA comparisons: `ltl_aba.h` (entry points, runtime caps), `ltl_aba_helpers.tmpl.h` (routing: `sat_has_ltl_operators` / `realizability_has_game_operators`, atom extraction), `ltl_aba_normalization.tmpl.h` (past-operator compilation, oracle feasibility), `ltl_aba_synthesis.tmpl.h` (`ltlsynt` process, HOA parsing), `hoa_label.h` (the one reader of HOA edge labels, and the folds every consumer reads a label through), `hoa_scan.h` (the one scanner of HOA text, under both the strategy and the synthesis game reader), `ltl_synth_game.h` (the synthesis game reader the data game plays on), `ltl_aba_builders.tmpl.h` (skeleton builders, strategy to safety formula). ω-categorical types such as qlt are decided by the data game of the default path.
+`ex f`, `all f`. `so_link` reads applications, `so_tau` translates and is called by
+`anti_prenex`, `so_eliminate`, `so_prefix` and `so_horn` hold the rules, `so_cegar`
+decides what is left over a finite algebra with a SAT solver. An application is the
+call `@bf(f, x)` of a reserved name: a pass that looks for unexpanded calls
+(`tau::ref`) has to leave out `second_order::is_application`.
+
+### Temporal decisions (`src/fixpoint_*`, `src/ltl_aba*`)
+
+By default a temporal formula is decided and run by the **direct fixpoint route**,
+without an external tool: `fixpoint_reduction.h` builds a parity game from the
+formula (no Tau type in it), `fixpoint_reading.h` prepares finite traces and later
+starts, `fixpoint_route.tmpl.h` gives the letters their meaning.
+`ltl_aba_data_game.tmpl.h` plays the game on the data.
+
+What the route leaves (program-set streams, free variables, a temporal operator under
+a quantifier over infinitely many values, the outputs of `ltlsynt`) goes to the **LTL
+pipeline**: Spot's `ltlsynt` gives the game of a propositional skeleton, and the same
+data game plays it. `ltl_aba.h` (entry points), `ltl_aba_limits.h` (options),
+`ltl_aba_helpers.tmpl.h` (routing: `sat_has_ltl_operators` /
+`realizability_has_game_operators`, atom extraction), `ltl_aba_normalization.tmpl.h`
+(past-operator compilation, oracle feasibility), `ltl_aba_synthesis.tmpl.h` (`ltlsynt`
+process, HOA parsing), `ltl_aba_compositional.tmpl.h` (parts that share no output),
+`hoa_label.h` (the one reader of HOA edge labels, and the folds every consumer reads a
+label through), `hoa_scan.h` (the one scanner of HOA text, under both the strategy and
+the synthesis game reader), `ltl_synth_game.h` (the reader of `ltlsynt`'s games),
+`ltl_aba_builders.tmpl.h` (skeleton builders, the order in which the pipeline asks,
+strategy to safety formula), `ltl_self_check.h` (a run that checks a verdict).
+`aiger_export.h` and `tlsf_import.h` are the exchange formats.
 
 ### Code generation, revision and bindings
 
-- `cpp_codegen.h` / `cpp_codegen.tmpl.h`, `codegen_strategy.h` and the per-BA `<id>_codegen.tmpl.h` files — emit a synthesized strategy as a standalone C++17 program.
-- `pointwise_revision.h`, `preferences.h` — pointwise revision of a running specification and its preference order.
+- `cpp_codegen.h` / `cpp_codegen.tmpl.h`, `codegen_strategy.h` and the per-BA `<id>_codegen.tmpl.h` files — emit a synthesized strategy as a C++ class. A program with 0/1 outputs only is self-contained; one that computes values of an algebra links the SDK. `tau_compile.*` writes and builds the artifact (C++23).
+- `pointwise_revision.h` — revision of nested temporal formulas; the revision of a run is in `interpreter.tmpl.h` (`plan_update`, `pointwise_revision`, `plan_data_game_update`). `preferences.h` — an order of preferences on outputs.
 - `parse_error_hint.h` — actionable hints for parse errors.
 - `bindings/python/` — the nanobind module (`-DTAU_BUILD_BINDING_PYTHON_NANOBIND=ON`) and the ctypes C ABI (`-DTAU_BUILD_BINDING_PYTHON_CTYPE=ON`); the local `-arm64-all` presets cross build it too, taking the aarch64 venv `$TAU_SHARED_PREFIX/py314-aarch64` (`./dev dep-python-venv -DTAU_PYTHON_ARCH=aarch64`) when it exists, else the aarch64 Python of the multiarch layout (`cmake/toolchains/aarch64-linux-gnu.cmake`), which must be the binding's version too, and running its tests under qemu. CI builds and tests arm64 natively on an arm64 runner and uses no qemu.
 
@@ -681,10 +748,15 @@ in that plugin instead (see below):
 - `simplify_using_equality.h` — congruence-closure simplification
 - `syntactic_path_simplification.h` — path-wise syntactic simplification
 - `trivial_skolem.h` — trivially skolemizable existential blocks
+- `replace_at_current_step.h` — replacing a formula by its value at the current step only, never below a temporal operator, a quantifier or a constant
+- `preprocess_placement.h` — whether and where the preprocessing of an algebra runs
 
 A BA's own passes live under its plugin, e.g.
 `src/boolean_algebras/bv/heuristics/`:
 - `bv_predicate_blasting.h` — blast bitvector operations to Boolean formulas with predicates (implementation split into `bv_predicate_blasting{,_logic,_comparisons,_arithmetic,_helpers}.tmpl.h`)
+- `bv_lowering.h`, `float_lowering.h` — the operators of `int[n]` and `float[e,p]` over `bv[n]`
+- `bv_case_split.h`, `bv_definitional_elimination.h` — quantified variables compared with constants only, or determined by a definition
+- `bv_widening.h` — the older option `bv-widening`; the widths of `overflow off` are part of type inference (`src/ba_types_inference_off.tmpl.h`)
 
 ### Parsers
 
@@ -699,11 +771,11 @@ configured pack's grammars are generated.
 
 ### Public API (`src/api.h`)
 
-The external C++ API. Template specializations live in `api.tmpl.h`, `api.tmpl.string.h`, `api.tmpl.htref.h`.
+The external C++ API: parsing, decisions, `solve`, and a run as a value (`take_step`, `query`, `clone`, `checkpoint_of`, `restore`, `last_update`). Template specializations live in `api.tmpl.h`, `api.tmpl.string.h`, `api.tmpl.htref.h`, and `api.tmpl.overflow.h` (the overflow warnings).
 
 ### Execution & Interpreter (`src/interpreter.h`, `src/repl_evaluator.h`)
 
-`interpreter.h` is the execution engine: it runs a Tau spec step by step, applies revisions and drives the synthesized strategy. `repl_evaluator.h` implements the REPL commands on top of it.
+`interpreter.h` is the execution engine: it runs a Tau spec step by step, applies revisions and drives the synthesized strategy. Its data is sorted into groups (`run_fixed`, `run_revision`, `run_step`, `run_computed`, `run_call`, `run_streams`) by what changes it; a new member goes into one of them. `repl_evaluator.h` implements the REPL commands on top of it.
 
 ## Code Conventions
 
@@ -764,7 +836,9 @@ The external C++ API. Template specializations live in `api.tmpl.h`, `api.tmpl.s
 - Comment only what the code cannot state itself. If the line below already
   says it, delete the comment. One line where one will do.
 - Describe the code as it stands — never what it replaced, which alternative
-  was rejected, or the debugging that led here.
+  was rejected, or the debugging that led here. The alternatives and the
+  reasons of a design go into its page in `docs/design/`, and a comment may
+  point there.
 - Do prefer a comment where a reader could undo something by accident: a flag
   that must not be removed, an ordering requirement, a non-obvious platform or
   tool behaviour.

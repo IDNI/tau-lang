@@ -7924,8 +7924,9 @@ an option whose default is empty returns to it. `nlang-api-key` reads `set` or
 The underlying tree representation is documented in
 [`docs/tau_tree.md`](docs/tau_tree.md), and
 [`docs/adding_base_bas.md`](docs/adding_base_bas.md) describes how to add a new
-base Boolean algebra. For development conventions, standalone runners and testing
-notes see [`DEVELOPMENT.md`](DEVELOPMENT.md).
+base Boolean algebra. [`docs/design/`](docs/design/README.md) explains why the larger
+parts of Tau are built the way they are. For development conventions, standalone
+runners and testing notes see [`DEVELOPMENT.md`](DEVELOPMENT.md).
 
 Python bindings are provided via
 [nanobind](https://github.com/wjakob/nanobind) in

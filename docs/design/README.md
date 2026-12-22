@@ -1,0 +1,108 @@
+# Design notes
+
+Why the larger parts of Tau are built the way they are. Each page starts with what the
+part does and a small example, then says how it is put together, what else was
+considered and why it was not taken, what has to stay true when it is changed, and what
+is known to be missing.
+
+| page | part | code |
+|---|---|---|
+| [temporal_decisions.md](temporal_decisions.md) | how `sat`, `realizable` and `run` decide: the routes, the data game, `ltlsynt` | `src/satisfiability.*`, `src/ltl_aba*`, `src/backends/spot` |
+| [fixpoint_route.md](fixpoint_route.md) | the game of a specification built from the formula itself | `src/fixpoint_*` |
+| [time.md](time.md) | every statement starts at step 0; reads before it | `src/tau_tree_extractors.tmpl.h`, `src/early_time.*` |
+| [tau_algebra.md](tau_algebra.md) | type `tau`: sets of programs, `\|\|\|`, `&&&`, `-`, hidden streams | `src/boolean_algebras/tau`, `src/program_set.*` |
+| [revision.md](revision.md) | updating a running specification | `src/interpreter.*`, `src/pointwise_revision.h` |
+| [function_quantifiers.md](function_quantifiers.md) | `ex f`, `all f` over Boolean functions | `src/second_order` |
+| [numbers.md](numbers.md) | `int[n]`, `float[e,p]`, `overflow` | `src/boolean_algebras/bv`, `src/floating_point` |
+| [library.md](library.md) | the engine inside another program: clone, query, limits, determinism | `src/api.h`, `bindings/` |
+| [anti_prenex.md](../../anti_prenex.md) | elimination of quantifiers over elements, a full specification of the algorithm | `src/anti_prenex` |
+
+Related: [README](../../README.md) is the language for its users,
+[AGENTS.md](../../AGENTS.md) the map of the code and the build,
+[adding_base_bas.md](../adding_base_bas.md) how to add an algebra,
+[tau_tree.md](../tau_tree.md) and [tau_result.md](../tau_result.md) the two types that
+are everywhere.
+
+## The way of a specification
+
+```
+text ─ parse ─ types ─ start at step 0 ─ definitions
+                                             │
+                     ┌───────────────────────┴───────────────────────┐
+              is there a program?                             play it: run
+        route 1  game from the formula            a strategy of that game, or, for plain
+        route 2  Tau fixpoints                    always statements, each step on its own
+        route 3  ltlsynt, then the data game               │
+                     │                             a value on u: revise, go on
+                     └── every question about data ────────┘
+                                  │
+             normalizer ─ anti-prenexing ─ solver ─ the algebras (sbf, tau, bv, qlt, ...)
+```
+
+The split that comes back everywhere: *time* is finite and handled as a game, *data* may
+be infinite and is handled by removing quantifiers. A quantifier over data can always be
+removed in the algebras Tau has, and that is why the questions are decidable.
+
+## Decisions that hold everywhere
+
+**An answer is yes, no, a program, an error of the user, or a limit the user set.** An
+"unknown" that comes from a bound of Tau's own is a bug, wherever one still appears.
+Bounds inside the engine choose a method, never an answer.
+
+**What is supported is closed under `!`, `&&` and `||`.** A specification is an element of
+an algebra, so its complement and its union with another one must be decidable too. A
+refusal may depend on *which* features a formula has. It never depends on whether they
+stand under a negation, how often they occur, or how hard the formula is.
+
+**The same input gives the same output**, on every machine, in every session and run.
+See [library.md](library.md) for what this asks of the code.
+
+**What is ambiguous is refused, not guessed**: a `t` under no temporal operator, a read
+before step 0 that decides something, a function whose algebra nothing gives. People add
+requirements without talking to each other. A guess that helps one writer changes the
+meaning of what another one wrote.
+
+**Atomless is not two-valued.** `sbf`, `tau`, `qint` and `hsb` have elements strictly
+between 0 and 1, and below every nonzero element a smaller one. Reasoning that is right
+for bits is often wrong there, and the other way round.
+
+**Look for the easy case first, at every step.** One step of elimination is exact in every
+algebra as long as at most one inequation meets the variable (the *Horn* case, see
+[function_quantifiers.md](function_quantifiers.md#why-it-is-done-this-way)). Much of what
+people write is of this kind, sometimes behind a spelling that hides it.
+
+**Tests have a judge of their own.** The expected answers of a new feature come from a
+program that shares no code with it: brute force over small algebras
+(`tests/second_order_oracle`), an explicit game solver (`tests/temporal_oracle`), exact
+fractions (`tests/numeric_oracle`). A solver is not a judge: Spot, cvc5 and z3 were each
+found wrong on something.
+
+**No code under the GPL is linked.** Spot runs as a separate program.
+
+## Adding to these pages
+
+A change to one of these parts updates its page in the same commit. Say what else was
+possible and why it was not taken, which argument or measurement it rests on, and what a
+later change must not break. A reason that is only in a message or in somebody's head is
+lost. Comments in the code say what the code cannot say itself; the reasons between
+alternatives belong here.
+
+A new page is worth writing for a part that somebody will change without having been there
+when it was built. Keep it short and start with an example.
+
+## Words
+
+| word | meaning |
+|---|---|
+| realizable | some program meets the specification whatever the inputs are |
+| letter | a formula about the values of one step and the few steps before it |
+| region | the set of histories from which the program can still win |
+| lookback | how many steps back a formula reads: 2 for `o1[t-2]` |
+| warm-up | the first steps, before every lookback is available |
+| part | the clauses of a specification that share an output |
+| alternative | one of the ways a part is played after a revision, strongest first |
+| coefficient | the value of a Boolean function at arguments that are all 0 or 1 |
+| Horn | at most one inequation meets the variable that is being removed |
+| atomless | below every nonzero element there is a smaller nonzero one |
+| pack | the algebras a build contains |
+| hook | a rewriting that runs when a node of the tree is built |

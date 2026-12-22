@@ -1,0 +1,107 @@
+# Time: every statement starts at step 0
+
+Code: the start pass in `src/tau_tree_extractors.tmpl.h`
+(`start_reads_at_zero`, `zero_nnf`, `zero_unroll`), called when a formula that a
+command decides or runs is parsed; the scope checks beside it
+(`check_spec_time`, `missing_temp_quants`); `src/early_time.*` for the command
+`explicit`. The rules as the user meets them are in the README, [Lookback
+initialization](../../README.md#lookback-initialization).
+
+## What it does
+
+```
+sat always o1[t]:bv[1] = o1[t-1]                refused: at step 0 it reads step -1
+sat always ([t > 0] -> o1[t]:bv[1] = o1[t-1])   T
+sat always o1[t+1]:bv[1] = o1[t]                T
+sat o1[t]:bv[1] = 1                             refused: t is under no temporal operator
+sat o1[t]:bv[1] = 1 S o2[t]:bv[1] = 1           T, with a warning: said of step 0 only
+```
+
+Three rules:
+
+1. Steps are absolute and start at 0. `[t = 3]`, `o1[3]` and an `always` beside them
+   speak of the same clock.
+2. No `always` is read into a formula. A part without a future operator speaks of
+   step 0, and a `t` under no temporal operator is refused.
+3. A read before step 0 is a **missing sample**. Each comparison that reads one gets,
+   at that step, a truth value of its own. The specification is accepted when no
+   choice of these values changes its truth, and refused otherwise.
+
+## Why it is done this way
+
+**A specification is written by several people who do not coordinate.** Each adds a
+requirement, and the conjunction has to be the set of programs that meet them all.
+So all parts must share the same steps. Before, each clause started at its own
+deepest lookback: beside `always o1[t] = o1[t-1]`, which could only start at step 1,
+the clause `always o2[t] = 0` started at step 1 too, and `o2[0] = 1` was allowed. One
+person's lookback had moved the start of another person's requirement.
+
+**No implicit `always`.** Tau used to read `o1[t] = 1` as `always o1[t] = 1`. That is
+convenient alone and ambiguous in every combination: what is `(o1[t] = 1) S (o2[t]
+= 1)`, or a conjunct beside a `sometimes`? LTL and TLSF read a formula at step 0.
+Tau now does the same where that has a meaning, warns, and refuses a bare `t`, which
+has none.
+
+**A missing sample is neither false nor chosen.** The candidates were:
+
+- *the comparison is false.* Then `o1[t-1] = 1` and `o1[t-1] != 1` disagree with
+  `!(o1[t-1] = 1)`, and rewriting a formula to an equivalent one changes its meaning
+  at the first steps. Normalization rewrites all the time.
+- *the value is chosen*, by the program or the environment. That invents a past, and
+  hides a specification that forgot to say how it begins.
+- *skip the step*, which is the old start, with the problem above.
+
+So the specification must not depend on it, and one that does gets a message that
+names the read and the step. `always sometimes B` never depends on finitely many
+steps and is accepted with any read.
+
+**The rule is written into the formula once, before anything else sees it.** The
+engine below still starts a clause at its deepest lookback K. The start pass
+rewrites the formula into one that means the same under every start from 0 to K:
+`always B` becomes the instances of B at the steps 0 to K-1, and
+`always ([t > K-1] -> B)`. An `until`, or an operator inside another, is written out
+over the first K steps in the same way, and each operator goes on from step K. The
+alternative was to teach the start to every engine: two fixpoint searches, the
+temporal pipeline, the data game, the interpreter and code generation. One pass is
+one place to be right. The cost is a longer formula when K is large, so more than
+16384 steps are refused.
+
+**`sat`, `unsat` and `valid` can say more than `realizable`.** They may meet a
+comparison that stays open and still have an answer that every choice shares, `F`
+for `sat` or `T` for `valid`. They bound each open comparison by its polarity and
+accept only that answer.
+
+**Constants of type `tau` keep floating.** `{ ... }:tau` may be used at any step, as an
+update for example, so a read before its start is not a missing sample: it is a
+value of the past, which the program chooses when the constant is asked "is it 0?".
+See [tau_algebra.md](tau_algebra.md) and [revision.md](revision.md).
+
+## What must stay true
+
+- The result of the pass has the same meaning from every start 0 to K. A new form of
+  statement must keep that, or be refused.
+- A comparison is counted *as written*. The same comparison visited twice at one step
+  has one value, and two that look alike are two. So the pass has to run before
+  anything merges or copies comparisons.
+- `G F B` and `F G B` stay as they are.
+- A command warns once. The checks that ask about parts of a specification that was
+  warned about run under `quiet_implicit_always`.
+
+## What is missing
+
+- Finite traces (`ltl-semantics finite`), and a formula that calls a definition with
+  one, keep the old start.
+- Beside a read back, a quantifier around a temporal operator and a call whose body
+  reads at a relative step are refused as not supported yet.
+- The pass writes K steps out. The [direct route](fixpoint_route.md) could be asked at
+  step 0 itself and decide an early literal there, with nothing written out.
+
+`explicit` prints a formula with its old start written into it. It is a tool for
+carrying older specifications over, not part of a decision.
+
+## Where it is checked
+
+`tests/repl/commands/test_repl-start_at_zero.cmake`, `test_repl-early_time.cmake`,
+`test_repl-implicit_always_warning.cmake`, `tests/unit/test_early_time.cpp`, and
+`test_repl-temporal_independent_step0.cmake` and `..._lookback.cmake`, whose answers
+come from the solver in `tests/temporal_oracle/`.
