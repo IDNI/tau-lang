@@ -174,7 +174,7 @@ bool off_has_arith_or_call(tref n) {
 		return off_detail::is_arith_nt(nt, tau::bf_add, tau::bf_sub,
 				tau::bf_mul, tau::bf_div, tau::bf_mod, tau::bf_shl,
 				tau::bf_shr, tau::bf_min, tau::bf_max)
-			|| t.is(tau::bf_ref);
+			|| t.is(tau::bf_float_op) || t.is(tau::bf_ref);
 	}) != nullptr;
 }
 
@@ -260,6 +260,9 @@ bool off_history_exact(tref t) {
 	return tau::get(t).find_top([](tref x) {
 		const auto& xt = tau::get(x);
 		if (xt.value.ext != 0) return true;
+		// an operation that holds the rounding mode it was written under,
+		// which the text of the entry does not say
+		if (xt.is(tau::bf_float_op)) return true;
 		// a tau constant: the trees of its own specification, its main
 		// formula and its definitions
 		if (!xt.is(tau::ba_constant) || xt.get_ba_constant_id() == 0
@@ -728,7 +731,7 @@ struct off_typer {
 		switch (f.it.nt) {
 		case tau::bf_and: case tau::bf_or: case tau::bf_xor:
 		case tau::bf_nand: case tau::bf_nor: case tau::bf_xnor:
-		case tau::bf_neg:
+		case tau::bf_neg: case tau::bf_float_op:
 			if (f.next < in.children_size())
 				return std::pair{ in.child(f.next++), s };
 			return std::nullopt;
@@ -906,7 +909,7 @@ struct off_typer {
 			|| nt == tau::bf_xor || nt == tau::bf_neg
 			|| nt == tau::bf_nand || nt == tau::bf_nor
 			|| nt == tau::bf_xnor || nt == tau::bf_fall
-			|| nt == tau::bf_fex) && in.get_ba_type() != 0)
+			|| nt == tau::bf_float_op || nt == tau::bf_fex) && in.get_ba_type() != 0)
 		{
 			it.kind = i_typed;
 			set_type(s, in.get_ba_type(), bfn);
@@ -982,12 +985,15 @@ struct off_typer {
 		}
 		case tau::bf_and: case tau::bf_or: case tau::bf_xor:
 		case tau::bf_nand: case tau::bf_nor: case tau::bf_xnor:
-		case tau::bf_neg: {
+		case tau::bf_neg: case tau::bf_float_op: {
+			// (an operation on floating-point values is typed as a Boolean
+			// one: its operands and its result have one type)
 			it.kind = i_bool;
 			// a complement is all ones: its value depends on its width,
 			// so it is not the zero of width 0
 			if (nt == tau::bf_nand || nt == tau::bf_nor
-				|| nt == tau::bf_xnor || nt == tau::bf_neg)
+				|| nt == tau::bf_xnor || nt == tau::bf_neg
+				|| nt == tau::bf_float_op)
 			{
 				segs[find(s)].nonzero_leaf = true;
 				if (!segs[find(s)].culprit) segs[find(s)].culprit = bfn;
@@ -1900,6 +1906,7 @@ struct off_typer {
 			}
 		}
 		if (!like) return false;
+		if (pack_keeps_type<node>(like)) return one_type_step(c);
 		bool changed = false;
 		// An operand of no known family takes that of the other operand; two
 		// such operands that of an unsigned result. A signed result says
@@ -2017,6 +2024,32 @@ struct off_typer {
 		}
 		return changed;
 	}
+	/// One step of propagate for a constraint over a type whose arithmetic
+	/// keeps it (pack_keeps_type): the operands and the result have one type.
+	bool one_type_step(const con& c) {
+		const size_t s[3] = { find(c.r), find(c.a), find(c.b) };
+		size_t full = 0;
+		for (size_t x : s) {
+			const size_t t = segs[x].type;
+			if (!t || type_needs_param<node>(t)) continue;
+			if (!full) full = t;
+			else if (t != full) {
+				fail("Incompatible type information in "
+					+ off_str<node>(itm(c.item).bf) + ", expected "
+					+ ba_types<node>::name_or_invalid(full) + ", found "
+					+ ba_types<node>::name_or_invalid(t));
+				return false;
+			}
+		}
+		if (!full) return false;
+		bool changed = false;
+		for (size_t x : s) if (segs[x].type != full) {
+			set_type(x, full, itm(c.item).bf);
+			if (err) return false;
+			segs[x].zero = false, changed = true;
+		}
+		return changed;
+	}
 	/// The type of segment @p s, whose family its widths are of.
 	size_t like_of(size_t s) { return segs[find(s)].type; }
 
@@ -2063,13 +2096,19 @@ struct off_typer {
 		const node v = node::ba_typed(static_cast<typename node::type>(nt), t);
 		return tau::get(node(v.nt, v.data, v.term, v.ba_type, 1), ch);
 	}
+	/// The operator node @p inner over the operands @p ch at the type @p t,
+	/// with its data.
+	static tref retyped(tref inner, const trefs& ch, size_t t) {
+		const node& v = tau::get(inner).value;
+		return tau::get(node(v.nt, v.data, 1, t, 0), ch);
+	}
 	/// A cast the width rule inserts (marked exact).
 	static tref cast_to(tref bfn, size_t t) {
 		return wrap(exact(tau::bf_cast, { bfn }, t), t);
 	}
-	/// A cast the user wrote (not marked).
-	static tref written_cast(tref bfn, size_t t) {
-		return wrap(tau::get_typed(tau::bf_cast, bfn, t), t);
+	/// The cast @p inner the user wrote (not marked exact), of @p bfn.
+	static tref written_cast(tref inner, tref bfn, size_t t) {
+		return wrap(retyped(inner, { bfn }, t), t);
 	}
 
 	/// Item @p i at the type @p t: zero-extended by a cast, or the zero of
@@ -2231,7 +2270,12 @@ struct off_typer {
 			tref op = it.operand;
 			if (!it.operand_type)
 				op = wrap(tau::get(node::ba_typed(tau::bf_f, t)), t);
-			e = written_cast(op, t);
+			// a written cast can have no value for some operands; one in a
+			// tree typed before keeps the bits
+			if (tau::get(it.inner).value.data == cast_written)
+				if (tref has_value = pack_cast_guard<node>(op, t); has_value)
+					guards_out.push_back(has_value);
+			e = written_cast(it.inner, op, t);
 			return true;
 		}
 		case i_call: return plan_call(f);
@@ -2260,8 +2304,7 @@ struct off_typer {
 		const size_t t = type_of(f.i);
 		switch (it.kind) {
 		case i_bool:
-			return wrap(tau::get_typed(static_cast<typename node::type>(
-				it.nt), f.got, t), t);
+			return wrap(retyped(it.inner, f.got, t), t);
 		case i_quant: {
 			trefs ch = f.pre;
 			ch.push_back(f.got[0]);
@@ -2280,6 +2323,12 @@ struct off_typer {
 	bool plan_arith(emit_frame& f, tref& e) {
 		item& it = itm(f.i);
 		const size_t t = type_of(f.i);
+		if (pack_keeps_type<node>(t)) {
+			// the amount of a shift is no operand of it
+			for (int c : it.ch) if (itm(c).kind != i_amount)
+				f.reqs.push_back({ c, true, t });
+			return false;
+		}
 		// the width of an operand in this operator: an unsigned one counts
 		// one bit more in a signed one
 		const bool sgn = reads_signed(t);
@@ -2352,6 +2401,14 @@ struct off_typer {
 		item& it = itm(f.i);
 		const size_t t = type_of(f.i);
 		const auto ty = static_cast<typename node::type>(it.nt);
+		if (pack_keeps_type<node>(t)) {
+			trefs ch = f.got;
+			for (tref a : ch) if (!a) return nullptr;
+			// (the lowering refuses a shift of such a type)
+			if (it.nt == tau::bf_shl || it.nt == tau::bf_shr)
+				ch.push_back(tau::get(it.inner).second());
+			return wrap(retyped(it.inner, ch, t), t);
+		}
 		switch (it.nt) {
 		case tau::bf_add: case tau::bf_mul: case tau::bf_min:
 		case tau::bf_max: case tau::bf_sub: {

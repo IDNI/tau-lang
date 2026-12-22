@@ -1406,6 +1406,35 @@ bool pack_ends_order(size_t ba_type) {
 }
 
 /**
+ * @brief Whether arithmetic over the type @p ba_type gives a value of that
+ * type in both modes of `overflow` (ba_has_keeps_type).
+ */
+template <typename Node>
+bool pack_keeps_type(size_t ba_type) {
+	return ba_type && pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<bool> {
+			if constexpr (ba_has_keeps_type<Node, BA>)
+				return ba_descriptor<BA, Node>::keeps_type(ba_type);
+			else return std::nullopt;
+		}).value_or(false);
+}
+
+/**
+ * @brief The formula that the typed term @p t has a value of the type
+ * @p target when it is cast to it under `overflow off`; nullptr when it
+ * always has.
+ */
+template <typename Node>
+tref pack_cast_guard(tref t, size_t target) {
+	return pack_owner_apply<Node>(target, [&]<typename BA>()
+		-> std::optional<tref> {
+			if constexpr (ba_has_keeps_type<Node, BA>)
+				return ba_descriptor<BA, Node>::cast_guard(t, target);
+			else return std::nullopt;
+		}).value_or(nullptr);
+}
+
+/**
  * @brief The typed tree @p fm with the operators whose meaning depends on how
  * a type reads its bits written over the types the engines know
  * (ba_has_lower_readings), by each BA of the pack that has any.

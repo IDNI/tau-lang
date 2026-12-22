@@ -1,6 +1,6 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-// The float core on numbers (float/float_core.h, float/float_words.h) against
+// The float core on numbers (floating_point/float_core.h, float/float_words.h) against
 // tables computed on exact rationals (tests/numeric_oracle): every operand of
 // float[3,2], float[3,3] and float[4,4] in the five rounding modes, and single
 // cases at 16, 32, 64 and 128 bits.
@@ -16,7 +16,7 @@
 #include <string>
 #include <string_view>
 
-#include "boolean_algebras/bv/float/float_core.h"
+#include "floating_point/float_core.h"
 #include "boolean_algebras/bv/float/float_words.h"
 #include "float_core_tables.h"
 

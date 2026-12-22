@@ -660,6 +660,20 @@ concept ba_has_ends_order = ba_has_descriptor_v<Node, BA>
 			-> std::convertible_to<bool>; };
 
 /**
+ * @brief Whether arithmetic over a type of @p BA gives a value of that type
+ * under `overflow off` too: `keeps_type(ba_type)`. Optional; absent means it
+ * does not, and the width rule gives the result its type. A floating-point
+ * result is rounded to the type of its operands.
+ */
+template <typename Node, typename BA>
+concept ba_has_keeps_type = ba_has_descriptor_v<Node, BA>
+	&& requires(size_t t) {
+		{ ba_descriptor<BA, Node>::keeps_type(t) }
+			-> std::convertible_to<bool>;
+		{ ba_descriptor<BA, Node>::cast_guard(tref{}, t) }
+			-> std::convertible_to<tref>; };
+
+/**
  * @brief @p BA writes the operators of a typed tree whose meaning depends on
  * how a type reads its bits over the types its engines know:
  * `lower_readings(fm)`. Optional. The result says the same as @p fm, and

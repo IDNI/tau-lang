@@ -1456,6 +1456,8 @@ void repl_evaluator<BAs...>::reset_cmd() {
 	names = {};
 	opt.overflow_off = !overflow_on_by_default;
 	arith_overflow_off = opt.overflow_off;
+	opt.rounding = float_core::rounding::even;
+	rounding_mode = opt.rounding;
 	const size_t freed = api<node>::reset();
 	out << "Session reset: " << (was_running ? "run stopped, " : "")
 		<< "history, definitions, IO streams and caches cleared, "
@@ -3409,6 +3411,7 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 	// eval planned, under the run's mode (which a `reset` at its start may
 	// have changed), as a whole.
 	arith_overflow_off = run_mode_ ? *run_mode_ : opt.overflow_off;
+	rounding_mode = opt.rounding;
 	struct planned_scope {
 		bool saved = arith_planned_run;
 		explicit planned_scope(bool on) { arith_planned_run = on; }
@@ -3779,6 +3782,15 @@ void repl_evaluator<BAs...>::overflow_cmd(const tt& n) {
 	out << "overflow: " << (off ? "off" : "on") << "\n";
 }
 
+/** @internal @copydoc repl_evaluator::rounding_cmd @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+void repl_evaluator<BAs...>::rounding_cmd(const tt& n) {
+	opt.rounding = rounding_directive_mode<node>(n.value());
+	rounding_mode = opt.rounding;
+	out << "rounding: " << rounding_mode_name(opt.rounding) << "\n";
+}
+
 /** @internal @copydoc repl_evaluator::overflow_widening_guard @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
@@ -4007,6 +4019,7 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 					[](bool& b){ return b = !b; });
 					overflow_widening_guard(); break;
 	case tau::overflow_cmd:       overflow_cmd(command); break;
+	case tau::rounding_cmd:       rounding_cmd(command); break;
 	case tau::history_list_cmd:   history_list_cmd(); break;
 	case tau::history_print_cmd:  history_print_cmd(command); break;
 	case tau::history_store_cmd:  history_store_cmd(command); break;
@@ -4192,6 +4205,7 @@ repl_evaluator<BAs...>::~repl_evaluator() {
 	// the mode is the process's: a later parse outside this session reads
 	// with the default
 	arith_overflow_off = !overflow_on_by_default;
+	rounding_mode = float_core::rounding::even;
 	auto& repo = idni::options();
 	// the unbind leaves the last field value, which the reset clears, so a
 	// later evaluator starts from its own options
@@ -4301,6 +4315,7 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 	// in the same process (the API) does not inherit the session's
 	// `overflow off`.
 	overflow_mode_scope session_mode(opt.overflow_off);
+	rounding_mode_scope session_rounding(opt.rounding);
 	// the caches a command a limit stopped left are emptied before the
 	// line is read; a command that still finds them full is refused
 	clear_left_after_limit<node>();
@@ -5105,6 +5120,19 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "\n"
 		<< "usage:\n"
 		<< "  stop                    discard the stored run session\n";
+		break;
+	case tau::rounding_sym: out
+		<< "the rounding directive selects how the floating-point operations that follow it\n"
+		<< "round a result their type does not hold\n\n"
+		<< "usage:\n"
+		<< "  rounding even           to nearest, ties to the even last digit (default)\n"
+		<< "  rounding away           to nearest, ties away from zero\n"
+		<< "  rounding up             toward plus infinity\n"
+		<< "  rounding down           toward minus infinity\n"
+		<< "  rounding zero           toward zero\n\n"
+		<< "it holds from where it stands until the next rounding directive, on a line,\n"
+		<< "in a specification and in a constant; reset restores the default. An\n"
+		<< "operation keeps the mode it was written under\n";
 		break;
 	case tau::overflow_sym: out
 		<< "the overflow directive selects the bitvector arithmetic of what follows it\n\n"

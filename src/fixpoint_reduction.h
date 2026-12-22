@@ -142,13 +142,18 @@ public:
 	/// the game that repeats (reduced_arena::layers).
 	/// The first game with `won` asked for gets @p first_work steps of work.
 	explicit fixpoint_reduction(L& letters, int longest = 64,
-		size_t first_work = size_t{1} << 16)
+		size_t first_work = verdict_work)
 		: l_(letters), longest_(longest), first_work_(first_work)
 	{
 		false_ = letter(0), true_ = letter(1);
 		bottom_ = make_expr({ junction::none, false, about::event, 0, {} });
 		top_ = make_expr({ junction::none, true, about::event, 0, {} });
 	}
+
+	/// The first work for a verdict, and for a program: the game of a stronger
+	/// formula gives one that does more than was asked, so few should need it.
+	static constexpr size_t verdict_work = size_t{1} << 13,
+		program_work = size_t{1} << 19;
 
 	/// Why there is no game, nullptr when there is one: a letter that is read
 	/// at every step, or at each of a stretch, reads a fixed step beside its
@@ -219,13 +224,12 @@ public:
 	template <typename Won>
 	std::optional<reduced_arena> game(const clause_expr& c, Won won) {
 		const int_vector<asked_clause> written = starts_;
-		size_t tries = 16;
-		// each round has more work for one game and more games to try
-		for (size_t work = first_work_;; work *= 4, tries *= 2) {
+		// the other games of a round take at most a few times its work
+		for (size_t work = first_work_;; work *= 4) {
 			most_work_ = work;
 			auto a = made(c);
 			if (a || refused_) return a;
-			a = nearby(c, won, tries);
+			a = nearby(c, won, work);
 			starts_ = written;
 			if (a) return a;
 		}
@@ -285,6 +289,7 @@ private:
 
 	bool is_past(int x) const { return past_[x]; }
 	int make(const formula& f) {
+		++work_;
 		auto [it, fresh] = formula_ids_.try_emplace(f, (int) f_.size());
 		if (!fresh) return it->second;
 		bool past = f.k < op::until;
@@ -1834,7 +1839,8 @@ private:
 		// what is numbered by the steps of the game made before
 		first_steps_ = 0, from_.clear(), flags_.clear(), flag_ids_.clear();
 		rows_.clear(), row_ids_.clear(), instances_.clear();
-		row_reads_.clear(), flag_reads_.clear(), subjects_.clear();
+		row_reads_.clear(), flag_reads_.clear(), all_read_.clear();
+		subjects_.clear();
 		decided_.clear(), renamed_.clear(), trees_.clear();
 		count_first_steps();
 		const int e = merged(placed(c));
@@ -1895,13 +1901,15 @@ private:
 		return n;
 	}
 	// The first game with the winner of the clauses among those of stronger
-	// and of weaker ones, the nearest and shortest first; `tries` of them at
-	// most. Below one with a game of its own no other is asked: what is
-	// stronger than a lost one is lost.
+	// and of weaker ones, the nearest and shortest first, for 4 times `work`
+	// in all. One that settles the winner most often has a small game: each
+	// gets a small part of the work. Below one with a game of its own no other
+	// is asked: what is stronger than a lost one is lost.
 	template <typename Won>
 	std::optional<reduced_arena> nearby(const clause_expr& c, Won& won,
-		size_t tries)
+		size_t work)
 	{
+		most_work_ = work / 16;
 		using clauses = std::vector<int>; // the formula of each
 		struct candidate {
 			size_t cost, waits, number;
@@ -1934,7 +1942,9 @@ private:
 		clauses written;
 		for (const auto& s : starts_) written.push_back(s.x);
 		for (bool stronger : { true, false }) open_from(written, stronger, 0);
-		while (tries-- > 0 && !open.empty()) {
+		for (size_t done = 0; done < 4 * work && !open.empty();
+			done += work_)
+		{
 			const candidate at = *open.begin();
 			open.erase(open.begin());
 			for (size_t i = 0; i < at.xs.size(); ++i)
@@ -1967,6 +1977,7 @@ private:
 	int value_at(int x, const state& s) {
 		if (const auto& [at, v] = said_[static_cast<size_t>(x)];
 			at == reading_) return v;
+		++work_;
 		const formula f = f_[x];
 		int v = 0;
 		switch (f.k) {
@@ -1986,10 +1997,11 @@ private:
 			: l_.disj(b, value_at(flags_[i].a[s.step], s));
 	}
 	// the flags that instances read from stretch t on
-	int_vector<int> flags_in(const int_vector<int>& row, int t) const {
+	int_vector<int> flags_in(const int_vector<int>& row, int t) {
 		std::set<int> seen, out;
 		for (size_t u = static_cast<size_t>(t); u < row.size(); ++u)
 			each_node(row[u], seen, [&](int y) {
+				++work_;
 				if (f_[y].k == op::now || f_[y].k == op::before)
 					out.insert(f_[y].a);
 			});
@@ -2020,6 +2032,7 @@ private:
 		while (!todo.empty()) {
 			const auto i = static_cast<size_t>(todo.back());
 			todo.pop_back();
+			++work_;
 			if (seen[i]) continue;
 			seen[i] = true, out.push_back(static_cast<int>(i));
 			const flag& s = flags_[static_cast<int>(i)];
@@ -2030,6 +2043,14 @@ private:
 		}
 		std::sort(out.begin(), out.end());
 		return out;
+	}
+	// the same where no flag holds
+	std::map<std::pair<int, int>, std::vector<int>> all_read_;
+	const std::vector<int>& flags_read(int row, int t) {
+		auto [it, fresh] = all_read_.try_emplace({ row, t });
+		if (fresh) it->second = flags_read(row, t,
+			flags_t(flags_.size(), false));
+		return it->second;
 	}
 	static void add_all(std::vector<int>& to, const int_vector<int>& from) {
 		to.insert(to.end(), from.begin(), from.end());
@@ -2288,10 +2309,10 @@ private:
 				const int v = value_at(rows_[row][s.step], s);
 				// the step before one of stretch `next`, where `when` holds
 				auto step = [&](int when, int next) {
-					const auto read = flags_read(row, next, no_flag);
 					// the flags of the next step, those with one letter at once
 					std::map<int, std::vector<int>> flags_by;
-					for (int f : read) flags_by[next_flag(f, s)].push_back(f);
+					for (int f : flags_read(row, next))
+						flags_by[next_flag(f, s)].push_back(f);
 					const std::vector<std::pair<int, std::vector<int>>> by(
 						flags_by.begin(), flags_by.end());
 					flags_t flags = no_flag;

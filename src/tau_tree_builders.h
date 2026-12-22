@@ -261,6 +261,11 @@ template <NodeType node> tref build_bf_min(tref l, tref r);
 template <NodeType node> tref build_bf_max(tref l, tref r);
 /** @brief Build a cast of @p operand to @p target_type_id (> 0). */
 template <NodeType node> tref build_bf_cast(tref operand, size_t target_type_id);
+/** @brief The floating-point call `bf_float_op` of data @p data
+ * (floating_point/float_calls.h) over @p operands, of the type
+ * @p type_id of its bits. */
+template <NodeType node> tref build_bf_float_op(uint64_t data,
+	const trefs& operands, size_t type_id);
 
 // ---------------------------------------------------------------------------
 // Terminal, variable and constant builders

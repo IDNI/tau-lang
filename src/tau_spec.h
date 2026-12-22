@@ -176,9 +176,9 @@ private:
 	bool parse_with_prev_part(size_t part);
 	/// @brief Combine all parsed parts into one `spec` parse tree; an error
 	/// (also recorded in errors()) for several main formulas or none. When
-	/// the main was given by add() and a parsed `overflow` directive follows
-	/// it, the mode in force where it was given is restated last among the
-	/// definitions (@ref added_main_mode_restated_).
+	/// the main was given by add() and a parsed `overflow` or `rounding`
+	/// directive follows it, the mode in force where it was given is restated
+	/// last among the definitions (@ref added_main_modes_restated_).
 	result<tref> build_parse_tree();
 
 	std::string current_part_{};
@@ -193,12 +193,12 @@ private:
 	trefs defs_{};
 	tref main_ = nullptr;
 	// the number of parts parsed when main_ was given by add(): the
-	// `overflow` mode in force there is the one it is typed in
+	// `overflow` and `rounding` modes in force there are those it is typed in
 	size_t main_at_ = 0;
-	// set by build_parse_tree(): the last definition of its tree restates
-	// the mode of a main given by add(), which build() moves right before
+	// set by build_parse_tree(): so many last definitions of its tree restate
+	// the modes of a main given by add(), which build() moves right before
 	// that main, after the definitions given by add()
-	bool added_main_mode_restated_ = false;
+	size_t added_main_modes_restated_ = 0;
 	htref as_written_{};
 	// a type definition was given by add(): it has no tree as written
 	bool added_type_def_ = false;

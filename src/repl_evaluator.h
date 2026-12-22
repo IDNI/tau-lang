@@ -26,6 +26,7 @@
 
 #include "boolean_algebras/ba_pack_traits.h"
 #include "overflow_mode.h"
+#include "rounding_mode.h"
 #include "boolean_algebras/tau/tau_ba.h"
 #include "api.h"
 #include "io_context.h"
@@ -97,6 +98,9 @@ struct repl_evaluator {
 		/// The session's arithmetic: true after `overflow off` (typed
 		/// widths, no wrap), false after `overflow on` (overflow_mode.h).
 		bool overflow_off = !overflow_on_by_default;
+		/// The session's rounding of floating-point results
+		/// (rounding_mode.h).
+		float_core::rounding rounding = float_core::rounding::even;
 	};
 
 	/**
@@ -564,6 +568,9 @@ private:
 	/// @brief Execute `overflow on|off` from @p n: the arithmetic of what
 	/// the session reads next (overflow_mode.h).
 	void overflow_cmd(const tt& n);
+	/// `rounding even|away|up|down|zero`: the mode of the floating-point
+	/// operations the session reads next (rounding_mode.h).
+	void rounding_cmd(const tt& n);
 
 	/// @brief Turn bv-widening off again, with an error, when an option
 	/// command turned it on under `overflow off`: the two exclude each

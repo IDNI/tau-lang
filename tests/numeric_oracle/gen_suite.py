@@ -17,7 +17,9 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
+import float_oracle as FO  # noqa: E402
 import oracle as O  # noqa: E402
+from ieee_ref import MODES, Fmt  # noqa: E402
 from oracle import BV, INT, bits, lit, tname, wrap  # noqa: E402
 
 OUTDIR = os.path.join(HERE, '..', 'repl', 'commands')
@@ -520,6 +522,386 @@ def g_examples(g):
                         ('realizable always (o1[t]:int[8] >= i1[t]:int[8])', True)])
 
 
+# --------------------------------------------------------------------------
+# floating point
+# --------------------------------------------------------------------------
+
+def g_float_constants(g):
+    g.note('Every pattern of float[3,2], float[3,3] and float[4,4]: the shortest decimal reads as\n'
+           'the pattern, and the pattern prints as that decimal.')
+    for e, p in ((3, 2), (3, 3), (4, 4)):
+        f = Fmt(e, p)
+        reads, prints = [], []
+        for x in range(f.size):
+            d = FO.shortest_decimal(f, x)
+            if d is None:
+                reads.append(('sat isnan(%s) && %s != {nan}:%s' % (FO.literal(f, x), FO.literal(f, x), FO.tname(f)),
+                              True))
+            else:
+                reads.append(('sat {%s}:%s = %s' % (d, FO.tname(f), FO.literal(f, x)), True))
+                prints.append((x, d))
+        g.batch('read_%d_%d' % (e, p), reads, 8)
+        for i in range(0, len(prints), 8):
+            part = prints[i:i + 8]
+            g.add('print_%d_%d_%d' % (e, p, i // 8 + 1), '. '.join('n %s' % FO.literal(f, x) for x, _ in part),
+                  '[^%]*'.join('%%[0-9]+: %s' % ('0:' + rx(FO.tname(f)) if x == 0 else rx('{ %s }:%s' % (
+                      d, FO.tname(f)))) for x, d in part))
+    g.note('Constants of the four usual formats, their short names, and the hexadecimal notation.')
+    f32, f64, f16 = Fmt(8, 24), Fmt(11, 53), Fmt(5, 11)
+    dec = lambda f, d: '{#x%x}' % f.round(FO.Fraction(d), 'RNE')
+    g.verdicts('usual', [
+        ('sat {1.5}:f32 = {#x3fc00000}:f32', f32.round(FO.Fraction('1.5'), 'RNE') == 0x3fc00000),
+        ('sat {0.1}:f32 = %s:float[8,24]' % dec(f32, '0.1'), True),
+        ('sat {0.1}:f64 = %s:float[11,53]' % dec(f64, '0.1'), True),
+        ('sat {1e-3}:f16 = %s:float[5,11]' % dec(f16, '0.001'), True),
+        ('sat {3}:f32 = {3.0}:f32', True), ('sat {0x1.8p1}:f32 = {3.0}:f32', True),
+        ('sat {-0.0}:f32 = {0.0}:f32', False), ('sat {0.0}:f32 = 0', True)])
+
+
+def g_float_errors(g):
+    g.note('A type outside the formats, a constant outside its type, a bare 1.')
+    for i, (e, p) in enumerate(((2, 3), (3, 5), (16, 24), (8, 1), (15, 114))):
+        g.refuse('format_%d' % (i + 1), 'sat x:float[%d,%d] = 0' % (e, p), 'float\\[%d,%d\\]' % (e, p))
+    for slug, c, r in (
+            ('bare_one', 'sat x:f32 = 1', 'bare 1 at f32'), ('past_the_largest', 'sat {1e40}:f32 = {inf}:f32', 'inf'),
+            ('inexact_hex', 'sat {0x1.8p-149}:f32 = 0', 'exact'),
+            ('no_type', 'sat {1.5} < {2.5}', 'type'), ('fraction_at_int', 'sat {1.5}:int[8] = 0', 'int\\[8\\]'),
+            ('no_percent', 'sat x:f32 % y:f32 = 0', 'rem'), ('no_shift', 'sat x:f32 << {1} = 0', 'shift'),
+            ('two_formats', 'sat x:f32 + y:f64 = 0', 'f32[^\\n]*f64'),
+            ('with_an_integer', 'sat x:f32 + y:int[32] = 0', 'f32[^\\n]*int\\[32\\]'),
+            ('with_bits', 'sat x:f32 < y:bv[32]', 'f32[^\\n]*bv\\[32\\]'),
+            ('frombits_width', 'sat frombits(x:bv[16]):f32 = 0', '32'),
+            ('frombits_no_type', 'sat frombits(x:bv[32]) = frombits(y:bv[32])', 'type'),
+            ('class_of_an_integer', 'sat isnan(x:int[8])', 'isnan'),
+            ('sqrt_of_an_integer', 'sat sqrt(x:int[8]) = 0', 'sqrt')):
+        # the constant's own parser reports a syntax error too
+        g.refuse(slug, c, r, *(['%[0-9]+:'] if slug == 'no_type' else []))
+    g.note('The accepted neighbours.')
+    g.verdicts('accepted', [
+        ('sat bits(x:f32) < y:bv[32]', True), ('sat frombits(x:bv[32]):f32 = {1.0}:f32', True),
+        ('sat (f64) x:f32 + y:f64 = {0.0}:f64', True), ('sat rem(x:f32, y:f32) = {0.0}:f32', True),
+        ('sat bits({1.0}:f32) = {#x3f800000}:bv[32]', True)])
+
+
+class RandomFloat:
+    def __init__(self, seed, arithmetic):
+        self.r, self.arith = random.Random(seed), arithmetic
+
+    def term(self, f, names, depth):
+        r = self.r
+        if depth == 0 or r.random() < 0.3:
+            if r.random() < 0.6:
+                return ('var', r.choice(names))
+            return ('bits', r.choice([f.pzero, f.nzero, f.pinf, f.ninf, f.qnan, f.from_int('RNE', 1), 1, f.maxfin,
+                                      r.randrange(f.size), r.randrange(f.size)]))
+        ops = [('neg', 1), ('abs', 1), ('min', 2), ('max', 2), ('copysign', 2)]
+        if self.arith and r.random() < 0.75:
+            ops = [('+', 2), ('-', 2), ('*', 2), ('/', 2), ('+', 2), ('*', 2), ('sqrt', 1), ('fma', 3), ('rem', 2),
+                   ('rint', 1), ('floor', 1), ('ceil', 1), ('trunc', 1), ('round', 1)]
+        op, n = r.choice(ops)
+        return (op,) + tuple(self.term(f, names, depth - 1) for _ in range(n))
+
+    def formula(self, f, names, depth):
+        r = self.r
+        if depth and r.random() < 0.55:
+            k = r.random()
+            if k < 0.2:
+                return ('!', self.formula(f, names, depth - 1))
+            return ('&&' if k < 0.5 else '||' if k < 0.8 else '->', self.formula(f, names, depth - 1),
+                    self.formula(f, names, depth - 1))
+        k = r.random()
+        if k < 0.2:
+            return (r.choice(sorted(FO.CLASS)), self.term(f, names, 2))
+        rel = r.choice(sorted(FO.CMP)) if k < 0.4 else r.choice(('<', '<=', '=', '!=', '>', '>='))
+        return (rel, self.term(f, names, 2), self.term(f, names, 2))
+
+    def closed(self, mode):
+        r = self.r
+        n = r.choice((1, 2, 2, 3))
+        f = Fmt(3, 2) if n == 3 or r.random() < 0.6 else Fmt(3, 3)
+        g = self.formula(f, ['x', 'y', 'z'][:n], 1 if self.arith else 2)
+        prefix = [(r.choice(('all', 'ex')), v) for v in O.names(g)]
+        q = ' '.join('%s %s:%s' % (k, v, FO.tname(f)) for k, v in prefix)
+        return ('%s %s%s' % (r.choice(('sat', 'valid')), q + ' ' if q else '', FO.ftext(f, g)),
+                FO.closed(f, mode, prefix, g), bool(prefix))
+
+
+def float_group(arithmetic, modes, seed, n):
+    def build(g):
+        g.note('Random closed formulas over float[3,2] and float[3,3]%s; each answer by trying every\n'
+               'pattern of every variable.' % ('' if arithmetic else ' without arithmetic'))
+        R = RandomFloat(seed, arithmetic)
+        for mode in modes:
+            balance, i = {True: 0, False: 0}, 0
+            head = 'rounding %s. ' % FO.DIRECTIVE[mode] if arithmetic else ''
+            while i < n:
+                c, v, quantified = R.closed(mode)
+                if not quantified and R.r.random() < 0.7 or balance[v] > n * 0.6:
+                    continue
+                balance[v] += 1
+                i += 1
+                g.verdicts('%s%03d' % (FO.DIRECTIVE[mode] + '_' if arithmetic else '', i), [(head + c, v)])
+    return build
+
+
+class RandomCast:
+    """Closed formulas of one variable whose terms are conversions between small formats and small integers.
+
+    A type is a Fmt or an integer type (INT or BV, width). Under `overflow off` a number its target does not hold
+    has no value, and the atom around it is false; under `overflow on` it is the nearest one, 0 for a NaN."""
+    TYPES = [Fmt(3, 2), Fmt(3, 3), (INT, 3), (INT, 5), (BV, 3), (BV, 4)]
+
+    def __init__(self, seed):
+        self.r = random.Random(seed)
+
+    @staticmethod
+    def name(t):
+        return FO.tname(t) if isinstance(t, Fmt) else tname(t)
+
+    @staticmethod
+    def literal(t, v):
+        return FO.literal(t, v) if isinstance(t, Fmt) else lit(v, t)
+
+    @staticmethod
+    def values(t):
+        return range(t.size) if isinstance(t, Fmt) else O.values(t)
+
+    @staticmethod
+    def convert(mode, off, v, src, dst):
+        if isinstance(dst, Fmt):
+            return dst.convert(mode, v, src) if isinstance(src, Fmt) else dst.from_int(mode, v)
+        lo, hi = O.rng(dst)
+        if src.is_nan(v):
+            return None if off else 0
+        if src.is_inf(v):
+            return None if off else lo if src.sign(v) else hi
+        q = src.value(v)
+        i = abs(q.numerator) // q.denominator * (-1 if q < 0 else 1)
+        return i if lo <= i <= hi else None if off else min(max(i, lo), hi)
+
+    def cast(self, src):
+        """A type to convert src to: a floating-point type is on one side at least."""
+        return self.r.choice([t for t in self.TYPES if t is not src and (isinstance(t, Fmt) or isinstance(src, Fmt))])
+
+    def atom(self, t):
+        r = self.r
+        path = [self.cast(t)]
+        if r.random() < 0.4:
+            path.append(self.cast(path[0]))
+        last = path[-1]
+        c = r.choice(list(self.values(last)))
+        op = r.choice(['=', '!=', '<', '<=', '>', '>='])
+        text = 'x'
+        for u in path:
+            text = '(%s) %s' % (self.name(u), text if text == 'x' else '(%s)' % text)
+
+        def holds(mode, off, v):
+            at = t
+            for u in path:
+                v, at = self.convert(mode, off, v, at, u), u
+                if v is None:
+                    return False
+            a, b = (last.phi(v), last.phi(c)) if isinstance(last, Fmt) and op not in ('=', '!=') else (v, c)
+            return {'=': a == b, '!=': a != b, '<': a < b, '<=': a <= b, '>': a > b, '>=': a >= b}[op]
+        return '%s %s %s' % (text, op, self.literal(last, c)), holds
+
+    def closed(self, mode, off):
+        r = self.r
+        t = r.choice(self.TYPES)
+        (p, f), (q, h) = self.atom(t), self.atom(t)
+        c = r.choice(['&&', '||', '->'])
+        every = r.random() < 0.5
+        join = {'&&': lambda a, b: a and b, '||': lambda a, b: a or b, '->': lambda a, b: not a or b}[c]
+        truth = (all if every else any)(join(f(mode, off, v), h(mode, off, v)) for v in self.values(t))
+        return '%s x:%s (%s %s %s)' % ('all' if every else 'ex', self.name(t), p, c, q), truth
+
+
+def g_float_casts(g):
+    g.note('Random conversions between float[3,2], float[3,3] and small integers, in both modes of `overflow`; each\n'
+           'answer by trying every value.')
+    R = RandomCast(17)
+    for off in (False, True):
+        for mode in MODES:
+            balance, i = {True: 0, False: 0}, 0
+            while i < 16:
+                c, v = R.closed(mode, off)
+                if balance[v] >= 10:
+                    continue
+                balance[v] += 1
+                i += 1
+                g.verdicts('%s_%s_%02d' % ('off' if off else 'on', FO.DIRECTIVE[mode], i),
+                           [('overflow %s. rounding %s. sat %s' % ('off' if off else 'on', FO.DIRECTIVE[mode], c), v)])
+
+
+def g_float_time(g):
+    g.note('Runs over float streams: an input is a decimal, inf, nan or the bits, an output the shortest decimal\n'
+           'that reads back. The values are those of the exact reference.')
+    f32, f16, f64 = Fmt(8, 24), Fmt(5, 11), Fmt(11, 53)
+    dec = lambda f, t: f.pinf if t == 'inf' else f.ninf if t == '-inf' else f.qnan if t == 'nan' else \
+        int(t[2:], 16) if t.startswith('#x') else f.nzero if t == '-0.0' else f.round(FO.Fraction(t), 'RNE')
+    pairs = [('0.1', '0.2'), ('16777216', '1'), ('1e30', '1e-30'), ('inf', '-inf'), ('-0.0', '0.0'), ('nan', '1.5'),
+             ('3', '-3'), ('#x3fc00000', '1e10')]
+    singles = ['2', '-1.0', '0.0', '1e-3', 'inf', '-2.5', '1000000', 'nan']
+
+    def run(slug, spec, ins, outs, before=''):
+        # the value whose bits are all 0 prints as 0, in every type
+        want = '.*'.join('o1\\[%d\\] := %s[^0-9.e]' % (k, '0' if v == '0.0' else rx(v)) for k, v in enumerate(outs))
+        g.out.append('add_multiline_repl_test(numeric_%s-run_%s\n\t"%s"\n\tSTDIN "%srun %d steps %s\\n%s\\nq\\n"'
+                     ' REQUIRES bv)' % (g.name, slug, quote(want), before, len(outs), spec, '\\n'.join(ins)))
+        g.n += 1
+
+    for slug, op, fn in (('sum', '+', f32.add), ('difference', '-', f32.sub), ('product', '*', f32.mul),
+                         ('quotient', '/', f32.div)):
+        run(slug, 'always o1[t]:f32 = i1[t]:f32 %s i2[t]:f32' % op, [t for p in pairs for t in p],
+            [FO.shortest_decimal(f32, fn('RNE', dec(f32, a), dec(f32, b))) for a, b in pairs])
+    run('sum_up', 'always o1[t]:f32 = i1[t]:f32 + i2[t]:f32', [t for p in pairs for t in p],
+        [FO.shortest_decimal(f32, f32.add('RTP', dec(f32, a), dec(f32, b))) for a, b in pairs], 'rounding up\\n')
+    run('sqrt', 'always o1[t]:f64 = sqrt(i1[t]:f64)', singles,
+        [FO.shortest_decimal(f64, f64.sqrt('RNE', dec(f64, a))) for a in singles])
+    run('narrow', 'always o1[t]:f16 = (f16) i1[t]:f64', singles,
+        [FO.shortest_decimal(f16, f16.convert('RNE', dec(f64, a), f64)) for a in singles])
+    run('least', 'always o1[t]:f32 = min(i1[t]:f32, {0.5}:f32)', singles,
+        [FO.shortest_decimal(f32, min(dec(f32, a), dec(f32, '0.5'), key=f32.phi)) for a in singles])
+    whole = ['2.7', '-2.7', '300', '-300', 'nan', '-0.5']
+    run('to_int', 'always o1[t]:int[8] = (int[8]) i1[t]:f32', whole,
+        ['{ 1 }' if v == 1 else str(v) for v in (
+            RandomCast.convert('RNE', False, dec(f32, a), f32, (INT, 8)) for a in whole)])
+
+
+def g_float_eventually(g):
+    g.note('A stream that follows a rule must take a value at some step. The rule has one next value, so\n'
+           'the values the stream takes are those of its orbit, computed with the exact reference.')
+    r = random.Random(11)
+    small, half = Fmt(3, 3), Fmt(5, 11)
+    ops = {'+': Fmt.add, '-': Fmt.sub, '*': Fmt.mul, '/': Fmt.div}
+
+    def orbit(f, first, op, c):
+        seen = [first]
+        while True:
+            v = ops[op](f, 'RNE', seen[-1], c)
+            if v in seen:
+                return seen
+            seen.append(v)
+
+    def spec(f, first, op, c, goal):
+        t = FO.tname(f)
+        return ('(o1[0]:%s = %s) && (G (o1[t+1]:%s = o1[t]:%s %s %s)) && (F (o1[t]:%s = %s))'
+                % (t, FO.literal(f, first), t, t, op, FO.literal(f, c), t, FO.literal(f, goal)))
+    count = {}
+    i = 0
+    while i < 16:
+        f = small if i < 10 else half
+        op = r.choice(sorted(ops))
+        # numbers of a few digits, so that an orbit moves for some steps
+        first, c = (f.round(FO.Fraction(r.randint(1, 12), 4), 'RNE') for _ in range(2))
+        path = orbit(f, first, op, c)
+        if len(path) < 3 or len(path) > 40:
+            continue
+        inside = i % 2 == 0
+        if inside:
+            goal = path[r.randint(2, len(path) - 1)]
+        else:
+            # a neighbour of a value the stream takes, or the stream's start plus a quarter
+            goal = path[r.randint(1, len(path) - 1)] ^ 1
+            if goal in path or f.is_nan(goal):
+                continue
+        if count.get((f.n, op), 0) >= 3:
+            continue
+        count[f.n, op] = count.get((f.n, op), 0) + 1
+        i += 1
+        g.add('orbit_%02d' % i, 'realizable ' + spec(f, first, op, c, goal),
+              '%%1: %s[\\r\\n]' % ('T' if goal in path else 'F'), ' REQUIRES ltlsynt')
+    g.note('A rule of two values, the other one an input or an output: the answers by trying every value of the\n'
+           'format, the last one also at more bits, where the same argument holds.')
+    f = Fmt(4, 4)
+    q = lambda h, t: h.round(FO.Fraction(t), 'RNE')
+
+    def wins(step, goal, first, chosen):
+        # the states from which every input, or for a chosen value some output, leads to the goal at some step
+        nexts = [frozenset(step(x, y) for y in range(f.size)) for x in range(f.size)]
+        won = {x for x in range(f.size) if goal(x)}
+        while True:
+            more = {x for x in range(f.size) if x not in won and (
+                not nexts[x].isdisjoint(won) if chosen else nexts[x] <= won)}
+            if not more:
+                return first in won
+            won |= more
+
+    def two(slug, h, first, rule, goal, v):
+        t = FO.tname(h)
+        text = '(o1[0]:T = {%s}:T) && (G (o1[t+1]:T = %s)) && (F (%s))' % (first, rule, goal)
+        text = re.sub(r'\b(o1|o2|i1)\[t\](?!:)', r'\1[t]:T', text)
+        g.add('two_' + slug, 'realizable ' + re.sub(r'(?<=:)T\b', t, text), '%%1: %s[\\r\\n]' % ('T' if v else 'F'),
+              ' REQUIRES ltlsynt')
+    add, mul = (lambda x, y: f.add('RNE', x, y)), (lambda x, y: f.mul('RNE', x, y))
+    above = lambda x: f.total_lt(q(f, 3), x)
+    two('sum_of_inputs', f, '0.0', 'o1[t] + i1[t]', 'o1[t] > {3.0}:T', wins(add, above, q(f, 0), False))
+    two('sum_of_positive', f, '0.0', 'o1[t] + max(i1[t], {0.5}:T)', 'o1[t] > {3.0}:T',
+        wins(lambda x, y: add(x, max(y, q(f, '0.5'), key=f.phi)), above, q(f, 0), False))
+    two('product_of_outputs', f, '1.0', 'o1[t] * o2[t]', 'o1[t] = {3.5}:T',
+        wins(mul, lambda x: x == q(f, '3.5'), q(f, 1), True))
+    two('product_from_zero', f, '0.0', 'o1[t] * o2[t]', 'o1[t] = {3.5}:T',
+        wins(mul, lambda x: x == q(f, '3.5'), q(f, 0), True))
+    two('sum_of_inputs_10_bits', Fmt(4, 6), '0.0', 'o1[t] + i1[t]', 'o1[t] > {3.0}:T', False)
+    g.note('The same for a run, whose values are the orbit.')
+    for i, (f, first, op, c, k) in enumerate((
+            (small, '0.5', '+', '0.5', 2), (half, '2.0', '*', '0.5', 4), (half, '1.0', '/', '3.0', 3))):
+        path = orbit(f, f.round(FO.Fraction(first), 'RNE'), op, f.round(FO.Fraction(c), 'RNE'))
+        want = '.*'.join('o1\\[%d\\] := %s[^0-9.e]' % (n, rx(FO.shortest_decimal(f, v)))
+                         for n, v in enumerate(path[:k + 1]))
+        g.out.append('add_multiline_repl_test(numeric_%s-run_%d\n\t"%s"\n\tSTDIN "run %d steps %s\\n%s\\nq\\n"'
+                     ' REQUIRES bv ltlsynt)' % (g.name, i + 1, quote(want), k + 1, quote(spec(f, path[0], op,
+                                                f.round(FO.Fraction(c), 'RNE'), path[k])), '\\n' * k))
+        g.n += 1
+
+
+def g_float_examples(g):
+    f, d = Fmt(8, 24), Fmt(11, 53)
+    q = lambda h, t: h.round(FO.Fraction(t), 'RNE')
+    g.note('The examples of the floating point of the README.')
+    g.verdicts('sums', [
+        ('sat {0.1}:f32 + {0.2}:f32 = {0.3}:f32', f.add('RNE', q(f, '0.1'), q(f, '0.2')) == q(f, '0.3')),
+        ('sat {0.1}:f64 + {0.2}:f64 = {0.3}:f64', d.add('RNE', q(d, '0.1'), q(d, '0.2')) == q(d, '0.3')),
+        ('sat {16777216.0}:f32 + {1.0} = {16777216.0}', True), ('sat {1.0}:f32 / {0.0} = {inf}', True),
+        ('sat {0.0}:f32 / {0.0} = {nan}', True), ('sat neg({0.0}:f32) = {-0.0}', True),
+        ('sat {0.0}:f32 - {0.0} = {0.0}', True), ('sat sqrt({2.0}:f32) = {#x3fb504f3}',
+                                                   f.sqrt('RNE', q(f, 2)) == 0x3fb504f3),
+        ('sat fma({0.1}:f32, {10.0}, {-1.0}) = {0.0}', f.fma('RNE', q(f, '0.1'), q(f, 10), q(f, -1)) == 0)])
+    g.verdicts('order', [
+        ('sat {-0.0}:f32 < {0.0}:f32', True), ('sat flt({-0.0}:f32, {0.0}:f32)', False),
+        ('sat feq({0.0}:f32, {-0.0}:f32)', True), ('sat {nan}:f32 = {nan}:f32', True),
+        ('sat feq({nan}:f32, {nan}:f32)', False), ('sat {nan}:f32 > {1.0}:f32', True),
+        ('sat fgt({nan}:f32, {1.0}:f32)', False), ('valid all x:f32 all y:f32 (x <= y || y <= x)', True),
+        ('valid all x:f32 ex y:f32 (y > x)', False)])
+    g.verdicts('rounding', [('rounding %s. sat {1.0}:f32 / {3.0} = {#x%x}' % (
+        FO.DIRECTIVE[m], f.div(m, q(f, 1), q(f, 3))), True) for m in MODES])
+    g.verdicts('casts', [
+        ('sat (f32) {16777217}:int[32] = {16777216.0}:f32', f.from_int('RNE', 16777217) == q(f, 16777216)),
+        ('rounding up. sat (f32) {16777217}:int[32] = {16777218.0}:f32',
+         f.from_int('RTP', 16777217) == q(f, 16777218)),
+        ('rounding even. sat (int[8]) {-2.7}:f32 = {-2}:int[8]', f.to_int('RTZ', q(f, '-2.7')) == -2),
+        ('sat (int[8]) {300.0}:f32 = {127}:int[8]', True), ('sat (int[8]) {nan}:f32 = {0}:int[8]', True),
+        ('sat (f64) {0.1}:f32 = {0.1}:f64', d.convert('RNE', q(f, '0.1'), f) == q(d, '0.1')),
+        ('overflow off. sat ex i:int[8] (i = (int[8]) {300.0}:f32)', False)])
+    g.note('Results print as they are written, with the types their text needs.')
+    for slug, c, shown in (('less', 'n x:f32 < y', 'x:f32 < y'), ('nan', 'n isnan(x:f16)', 'isnan(x:f16)'),
+                           ('sum', 'n x:f32 + y = z', 'z:f32 = x+y'),
+                           ('root', 'n sqrt(x:f32) = y', 'y:f32 = sqrt(x)')):
+        g.add('prints_' + slug, c, '%%[0-9]+: %s[\\r\\n]' % rx(shown))
+    h = Fmt(4, 4)
+    every = range(h.size)
+    t = 'float[4,4]'
+    g.verdicts('closed', [
+        ('valid all x:%s all y:%s (x + y = y + x)' % (t, t),
+         all(h.add('RNE', x, y) == h.add('RNE', y, x) for x in every for y in range(x))),
+        ('valid all x:%s (x + {0.0} = x)' % t, all(h.add('RNE', x, h.pzero) == x for x in every)),
+        ('valid all x:%s (isfinite(x) -> ex y fgt(y, x))' % t, True)])
+    g.verdicts('steps', [
+        ('realizable always (o1[t]:f32 = i1[t]:f32 + i2[t]:f32)', True),
+        ('realizable always (o1[t]:f32 > i1[t]:f32)', False),
+        ('realizable always (isfinite(i1[t]:f32) -> fgt(o1[t]:f32, i1[t]))', True)])
+
+
 GROUPS = [
     ('int_constants', g_constants, 'Signed integers, independent suite: constants, read and printed'),
     ('int_errors', g_errors, 'Signed integers, independent suite: what is refused, with what the message says'),
@@ -531,6 +913,16 @@ GROUPS = [
     ('int_time', g_time, 'Signed integers, independent suite: realizability and runs'),
     ('int_warnings', g_warnings, 'Signed integers, independent suite: the overflow warnings'),
     ('int_examples', g_examples, 'Signed integers, independent suite: the examples of the README'),
+    ('float_constants', g_float_constants, 'Floating point, independent suite: constants, read and printed'),
+    ('float_errors', g_float_errors, 'Floating point, independent suite: what is refused'),
+    ('float_order', float_group(False, ['RNE'], 11, 120),
+     'Floating point, independent suite: orders, classes and signs'),
+    ('float_arith', float_group(True, MODES, 13, 30),
+     'Floating point, independent suite: arithmetic in the five rounding modes'),
+    ('float_casts', g_float_casts, 'Floating point, independent suite: conversions, in both modes of `overflow`'),
+    ('float_time', g_float_time, 'Floating point, independent suite: runs'),
+    ('float_eventually', g_float_eventually, 'Floating point, independent suite: a value taken at some step'),
+    ('float_examples', g_float_examples, 'Floating point, independent suite: the examples of the README'),
 ]
 
 

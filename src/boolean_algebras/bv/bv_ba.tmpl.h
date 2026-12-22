@@ -7,6 +7,8 @@
 #include "boolean_algebras/bv/parser/bitvector_parser.generated.h"
 #include "tau_diagnostics.h"
 #include "heuristics/normalize_arith.h"
+#include "boolean_algebras/bv/float/float_text.h"
+#include "boolean_algebras/bv/float/float_words.h"
 
 #include <optional>
 #include <sstream>
@@ -148,6 +150,44 @@ inline std::string signed_decimal(const bv& v) {
 		make_bitvector_bottom_elem(n), v)).getBitVectorValue(10);
 }
 
+/// The value of the format @p f that the bits of @p v are, as text that
+/// float_core::read_float reads back.
+inline std::string float_text(const bv& v, const float_core::format& f) {
+	std::string bits = v.getBitVectorValue(2);
+	if (bits.size() < f.width())
+		bits.insert(0, f.width() - bits.size(), '0');
+	return float_core::print_float(float_core::numbers::of_digits(bits), f);
+}
+
+/**
+ * @internal
+ * @brief The constant of the floating-point type @p type_tree spelled @p src
+ * (float_core::read_float); a report names the type and what is written.
+ * @endinternal
+ */
+template<typename...BAs>
+requires BAsPack<BAs...>
+result<typename node<BAs...>::constant_with_type> parse_float(
+		const std::string& src, tref type_tree) {
+	using constant_t = typename node<BAs...>::constant_with_type;
+	result<constant_t> r;
+	const auto f = float_format<node<BAs...>>(type_tree);
+	if (!f) return r.with_error(code::parse_error, "a floating-point "
+		"constant needs a type with its format, such as f32 or float[4,4]",
+		{{label::value, src}});
+	std::string_view text = src;
+	const auto first = text.find_first_not_of(bv_literal_space);
+	const auto last = text.find_last_not_of(bv_literal_space);
+	text = first == std::string_view::npos ? std::string_view()
+		: text.substr(first, last - first + 1);
+	const auto c = float_core::read_float(text, *f);
+	if (!c.value) return r.with_error(code::parse_error, c.error,
+		{{label::value, src}});
+	TAU_TRY(bv v, bv_constant_from_digits(f->width(),
+		float_core::numbers::digits(*c.value), 2));
+	return r.with_value(constant_t{ v, type_tree });
+}
+
 /**
  * @internal
  * @brief The constant of `int[n]` spelled @p src: a decimal, with a sign
@@ -194,6 +234,8 @@ template<typename...BAs>
 requires BAsPack<BAs...>
 result<typename node<BAs...>::constant_with_type> parse_bv(const std::string& src,
 		tref type_tree) {
+	if (is_float_type_family<node<BAs...>>(type_tree))
+		return parse_float<BAs...>(src, type_tree);
 	// A prefix starts at the first non-space, just like #x or #b.
 	// Keep the original positions for diagnostics on malformed input.
 	std::string normalized = src;

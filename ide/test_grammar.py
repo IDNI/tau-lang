@@ -72,7 +72,8 @@ class TypesTests(unittest.TestCase):
 
     def test_the_repository_algebras(self):
         types = grammar.parse_grammar().types
-        for name in ("bv", "hsb", "int", "nlang", "qint", "qlt", "sbf", "tau"):
+        for name in ("bv", "float", "f32", "hsb", "int", "nlang", "qint", "qlt",
+                     "sbf", "tau"):
             self.assertIn(name, types)
         self.assertNotIn("my_ba", types)
 

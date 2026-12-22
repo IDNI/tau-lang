@@ -39,6 +39,7 @@
 
 #include "tau_tree.h"
 #include "tau_diagnostics.h"
+#include "boolean_algebras/bv/heuristics/float_lowering.h"
 
 namespace idni::tau_lang {
 

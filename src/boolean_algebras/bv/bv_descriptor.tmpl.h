@@ -49,16 +49,25 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 
 	/// The family name of the type, matched by `bv` and every `bv[n]`.
 	static constexpr const char* type_name = "bv";
-	/// The other family over the same bits: `int[n]`, two's complement.
-	static constexpr std::array<std::string_view, 1> other_type_names{ "int" };
-	/// The family name @p type_tree is written with, `bv` or `int`.
+	/// The other families over the same bits: `int[n]`, two's complement,
+	/// and `float[e,p]`, IEEE 754, with the short names of its formats.
+	static constexpr std::array<std::string_view, 6> other_type_names{
+		"int", "float", "f16", "f32", "f64", "f128" };
+	/// The family name @p type_tree is written with: `bv`, `int`, or for a
+	/// floating-point type its whole name, since its width does not give
+	/// its format.
 	static std::string family_name(tref type_tree) {
+		if (const auto f = float_format<node_t>(type_tree))
+			return float_core::type_name(*f);
 		return is_int_type_family<node_t>(type_tree) ? "int" : "bv";
 	}
-	/// The type tree of `family[bitwidth]`, @p family one of the two names.
+	/// The type tree of `family[bitwidth]`, @p family a name of
+	/// family_name.
 	static tref family_type_tree(const std::string& family,
 		unsigned short bitwidth)
 	{
+		if (const auto f = float_core::read_type_name(family))
+			return float_type<node_t>(*f);
 		return family == "int" ? int_type<node_t>(bitwidth)
 			: bv_type<node_t>(bitwidth);
 	}
@@ -110,34 +119,58 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	}
 
 	/// Render @p x as a number of the type @p ba_type: a signed decimal at
-	/// `int[n]`, unsigned at `bv[n]`.
+	/// `int[n]`, the shortest decimal of its value at `float[e,p]`, unsigned
+	/// at `bv[n]`.
 	static std::ostream& print_typed_constant(std::ostream& os, const bv& x,
 		size_t ba_type)
 	{
-		if (!is_int_type_family<node_t>(ba_type))
+		const auto f = float_format<node_t>(ba_type);
+		if (!f && !is_int_type_family<node_t>(ba_type))
 			return print_constant(os, x);
 		const bv v = x.isBitVectorValue() ? x : normalize_bv(x);
+		if (f) return v.isBitVectorValue() ? os << float_text(v, *f)
+			: print_constant(os, x);
 		return v.isBitVectorValue() ? os << signed_decimal(v)
 			: print_constant(os, x);
 	}
 
 	/// The message that refuses a bare `1` at `int[n]`, where all ones is
-	/// the number -1; empty at `bv[n]`.
+	/// the number -1, and at `float[e,p]`, where it is a NaN; empty at
+	/// `bv[n]`.
 	static std::string bare_one_refusal(size_t ba_type) {
-		if (!is_int_type_family<node_t>(ba_type)) return {};
+		const bool is_float = is_float_type_family<node_t>(ba_type);
+		if (!is_float && !is_int_type_family<node_t>(ba_type)) return {};
 		std::string name = ba_types<node_t>::name_or_invalid(ba_type);
 		if (!name.empty() && name.front() == ':') name.erase(0, 1);
+		if (is_float) return "a bare 1 at " + name + " would be all ones, "
+			"which is no number (NaN): write {1.0} for the number one, 0' "
+			"for all ones";
 		return "a bare 1 at " + name + " would be all ones, the number -1: "
 			"write {1} for the number one, {-1} or 0' for all ones";
 	}
 
 	/// The bottom and the top of `bv[n]` are the least and the greatest
-	/// value; those of `int[n]` are 0 and -1.
+	/// value; those of `int[n]` are 0 and -1, those of `float[e,p]` +0 and
+	/// a NaN.
 	static bool ends_order(size_t ba_type) {
-		return !is_int_type_family<node_t>(ba_type);
+		return !is_int_type_family<node_t>(ba_type)
+			&& !is_float_type_family<node_t>(ba_type);
+	}
+	/// Whether arithmetic over @p ba_type gives a value of @p ba_type under
+	/// `overflow off` too: a floating-point result is rounded to its type.
+	static bool keeps_type(size_t ba_type) {
+		return is_float_type_family<node_t>(ba_type);
 	}
 
-	/// The operators of `int[n]` in @p fm written with those of `bv[n]`.
+	/// Whether the number of @p t, of a type `float[e,p]`, has a value in the
+	/// integer type @p target: it is finite and, without its fraction, in the
+	/// range. nullptr for any other cast.
+	static tref cast_guard(tref t, size_t target) {
+		return float_cast_guard<node_t>(t, target);
+	}
+
+	/// The operators of `int[n]` and `float[e,p]` in @p fm written with those
+	/// of `bv[n]`.
 	static result<tref> lower_readings(tref fm) {
 		return lower_bv_readings<node_t>(fm);
 	}
@@ -184,6 +217,8 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	 */
 	static std::optional<unsigned short> type_param(tref type_tree) {
 		if (!matches_type(type_tree)) return std::nullopt;
+		if (const auto f = float_format<node_t>(type_tree))
+			return static_cast<unsigned short>(f->width());
 		using tt = tau::traverser;
 		auto subtype = tt(type_tree) | tau::type | tau::subtype | tt::ref;
 		if (!subtype) return std::nullopt;
@@ -248,6 +283,8 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 		DBG(assert(width.has_value());)
 		if (!width.has_value()) return {};
 		if (is_int_type_family<node_t>(type_tree)) return "-1";
+		if (is_float_type_family<node_t>(type_tree))
+			return "#b" + std::string(width.value(), '1');
 		return make_bitvector_top_elem(width.value()).getBitVectorValue(10);
 	}
 

@@ -200,6 +200,8 @@ TEST_SUITE("several statements") {
 #ifdef TAU_PACK_HAS_BA_BV
 	// One mode for the whole specification: it has one main formula.
 	TEST_CASE("an overflow directive between two statements is refused") {
+		// (the cases before it give o1 another type)
+		tau_api::reset_definitions();
 		CHECK(tau_api::get_interpreter("overflow off. "
 			"always o1[t]:bv[8] = i1[t]:bv[8]. always o2[t]:bv[8] = o1[t].")
 				.has_value());
@@ -208,6 +210,24 @@ TEST_SUITE("several statements") {
 			"always o2[t]:bv[8] = o1[t].");
 		CHECK(!r.has_value());
 		CHECK(text_of(r.report()).find("one overflow mode")
+			!= std::string::npos);
+	}
+
+	TEST_CASE("so is a rounding directive") {
+		// (the cases before it give o1 another type)
+		tau_api::reset_definitions();
+		CHECK(tau_api::get_interpreter("rounding up. "
+			"always o1[t]:f32 = i1[t]:f32 / {3.0}:f32. "
+			"always o2[t]:f32 = o1[t].").has_value());
+		// the mode in force, written again, changes nothing
+		CHECK(tau_api::get_interpreter(
+			"always o1[t]:f32 = i1[t]:f32. rounding even. "
+			"always o2[t]:f32 = o1[t].").has_value());
+		auto r = tau_api::get_interpreter("rounding up. "
+			"always o1[t]:f32 = i1[t]:f32 / {3.0}:f32. rounding down. "
+			"always o2[t]:f32 = i1[t]:f32 / {3.0}:f32.");
+		CHECK(!r.has_value());
+		CHECK(text_of(r.report()).find("one rounding mode")
 			!= std::string::npos);
 	}
 #endif // TAU_PACK_HAS_BA_BV

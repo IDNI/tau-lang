@@ -392,6 +392,7 @@ template<NodeType node, typename Holds>
 tref wff_bv_cmp(const tref* ch, tref r, Holds holds) {
 	using tau = tree<node>;
 	const auto& o = tau::get(ch[0]);
+	if (reads_float<node>(o)) return tau::get(lower_float_atom<node>(o), r);
 	if (bv_lowering_detail::reads_sign<node>(o))
 		return tau::get(lower_int_comparison<node>(o.value.nt,
 			tau::trim_right_sibling(o.first()),
@@ -505,6 +506,11 @@ tref term_cast(tref symbol, size_t target_type_id) {
 		return symbol;
 	}
 
+	// a cast of a program from or to a floating-point type, or the bits of one
+	if (reads_float<node>(tau::get(symbol)[0]))
+		return lower_float_symbol<node>(symbol);
+	const bool is_float = is_float_type_family<node>(src_type_id)
+		|| is_float_type_family<node>(target_type_id);
 	// An integer keeps its number in a wider type: its top bit is copied.
 	const bool from_int = is_int_type_family<node>(src_type_id);
 	auto src_width_r = get_bv_width<node>(get_ba_type_tree<node>(src_type_id));
@@ -522,15 +528,16 @@ tref term_cast(tref symbol, size_t target_type_id) {
 		return lower_int_extension<node>(tau::trim_right_sibling(
 			tau::get(symbol)[0].first()), target_type_id,
 			tau::get(symbol)[0].value.ext != 0);
-	// A cast to the same width between bv[n] and int[n] keeps the bits, so
-	// one over another cast that keeps every bit it passes on reads through
-	// it.
+	// A cast to the same width between two of bv[n], int[n] and float[e,p]
+	// keeps the bits, so one over another cast that keeps every bit it passes
+	// on reads through it. A call keeps the one cast over it.
 	if (target_width == src_width && operand_value.is(tau::bf_cast)
-		&& (from_int || is_int_type_family<node>(target_type_id)))
+		&& (from_int || is_int_type_family<node>(target_type_id) || is_float))
 	{
 		tref inner = tau::trim_right_sibling(operand_value.first());
 		const size_t inner_type = tau::get(inner).get_ba_type();
-		if (inner_type == target_type_id) return inner;
+		if (inner_type == target_type_id && !is_float_call<node>(inner))
+			return inner;
 		auto inner_width = is_bv_type_family<node>(inner_type)
 			? get_bv_width<node>(get_ba_type_tree<node>(inner_type))
 			: result<size_t>{};
@@ -675,6 +682,12 @@ template <NodeType node_t>
 tref simplify_bv_symbol(tref symbol) {
 	using tau = tree<node_t>;
 
+	// over float[e,p] every operator is one of the bits or a call
+	// (heuristics/float_lowering.h); one the type does not have stays, for
+	// the typing to refuse
+	if (is_float_call<node_t>(symbol)) return fold_float_call<node_t>(symbol);
+	if (is_float_type_family<node_t>(tau::get(symbol).get_ba_type()))
+		return lower_float_symbol<node_t>(symbol);
 	// over int[n] the operators that read a sign are built with those of
 	// bv[n] (heuristics/bv_lowering.h)
 	if (tref lowered = lower_int_symbol<node_t>(symbol); lowered != symbol)

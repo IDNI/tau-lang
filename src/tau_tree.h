@@ -50,6 +50,17 @@
 
 namespace idni::tau_lang {
 
+/// The data of a `bf_cast` node: what the cast does between a
+/// floating-point type and another type.
+enum cast_mark : size_t {
+	/// Keeps the bits: the cast of a lowered tree.
+	cast_lowered = 0,
+	/// Converts the number: a cast as it is written, `(T) x`.
+	cast_written = 1,
+	/// Keeps the bits: `bits(x)` and `frombits(b)`, as they are written.
+	cast_bits = 2
+};
+
 // -----------------------------------------------------------------------------
 // concepts
 

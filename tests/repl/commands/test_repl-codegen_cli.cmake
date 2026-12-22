@@ -181,6 +181,16 @@ add_codegen_cli_test(test_codegen_cli-signed_streams
 	PROGRAM_STDIN "5\\n-7\\n"
 	TIMEOUT 900 COMPILES)
 
+# floating-point streams, rounded as the directive of the specification says:
+# to nearest, the second quotient would print -0.33333334.
+add_codegen_cli_test(test_codegen_cli-float_streams
+	"rounding up. always o1[t]:f32 = i1[t]:f32 / {3.0}:f32"
+	"test_codegen_cli-float_streams.scratch"
+	"EXIT=0.*o1\\[0\\] := 0[.]33333334[^0-9].*o1\\[1\\] := -0[.]3333333[^0-9]"
+	FAIL_REGEX "UNKNOWN|UNREALIZABLE|EXIT=1"
+	PROGRAM_STDIN "1\\n-1\\n"
+	TIMEOUT 900 COMPILES)
+
 # How an ltlsynt fails, with the compiled stub of the cases above
 # (tests/repl/stubs/slow_game/ltlsynt.cpp, TAU_TEST_SPOT_OUTCOME), so the
 # cases run on every host, Windows included, where the shell stubs of the
