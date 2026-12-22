@@ -413,21 +413,24 @@ bool fixpoint_route_plays(tref fm);
 /**
  * @brief The realizability of @p fm by the direct fixpoint route
  * (fixpoint_route.h), or `not_taken` when the route does not answer: the
- * reduction refuses @p fm, @p fm is asked from a later step than 0, one of
- * its streams is neither an input nor an output, the data game fails or
- * leaves the game undecided, or an output of ltlsynt is asked for
- * (ltlsynt_outputs_asked). The LTL(ABA) pipeline then decides; the report of
- * a game that failed is kept as a rejected candidate. Where the pipeline
+ * reduction refuses @p fm, @p fm asked from a later step than 0 reads a step
+ * before that one, one of its streams is neither an input nor an output, the
+ * data game fails or leaves the game undecided, or an output of ltlsynt is
+ * asked for (ltlsynt_outputs_asked). The LTL(ABA) pipeline then decides; the
+ * report of a game that failed is kept as a rejected candidate. Where the pipeline
  * decides the parts of @p fm first (ltl_parts_first), each part has a game of
  * its own, and the route answers only when it has one for every part.
  * @tparam node Tree node type.
  * @param fm The formula, as written.
- * @param start_time The step the formula is asked from.
+ * @param start_time The step the formula is asked from. Its time constraints
+ * and fixed steps count from step 0 all the same.
+ * @param warm_up Steps after @p start_time from which the always statements
+ * among the top-level conjuncts are asked, when they read less far back.
  * @return The verdict, or `not_taken`.
  */
 template <NodeType node>
 result<fixpoint_verdict> fixpoint_route_realizable(tref fm,
-	int_t start_time);
+	int_t start_time, int_t warm_up = 0);
 
 /**
  * @brief The strategy of the game of the direct fixpoint route for @p fm

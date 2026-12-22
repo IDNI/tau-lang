@@ -5299,18 +5299,16 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 	// As written: the direct fixpoint route builds the game from the
 	// formula, and the data game plays it, without ltlsynt
 	// (fixpoint_route.h).
-	if (!clause_aw_warm_up) {
-		TAU_TRY(fixpoint_verdict fv,
-			fixpoint_route_realizable<node>(fm, start_time));
-		if (fv != fixpoint_verdict::not_taken) {
-			const bool value = fv == fixpoint_verdict::realizable;
-			LOG_DEBUG << "Decided by the direct fixpoint route: "
-				<< LOG_VAL(value);
-			LOG_TRACE << "is_tau_formula_sat/result: " << LOG_VAL(value);
-			memoize(value);
-			DBG(assert(r.is_well_formed());)
-			return r;
-		}
+	TAU_TRY(const fixpoint_verdict fv, fixpoint_route_realizable<node>(fm,
+		start_time, clause_aw_warm_up));
+	if (fv != fixpoint_verdict::not_taken) {
+		const bool value = fv == fixpoint_verdict::realizable;
+		LOG_DEBUG << "Decided by the direct fixpoint route: "
+			<< LOG_VAL(value);
+		LOG_TRACE << "is_tau_formula_sat/result: " << LOG_VAL(value);
+		memoize(value);
+		DBG(assert(r.is_well_formed());)
+		return r;
 	}
 	// A specification is satisfiable when it can be executed indefinitely
 	// whatever the inputs (README "Satisfiability"): for full LTL that is

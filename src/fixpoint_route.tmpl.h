@@ -87,10 +87,13 @@ tref read_from(tref f, int_t t, int_t s) {
 }
 
 // The letters of the reduction (fixpoint_reduction.h): formulas without
-// temporal operator, by number.
+// temporal operator, by number. The steps of the game count from the step
+// @p from of the formulas, whose time constraints and fixed steps keep their
+// own count; no formula reads a fixed step before @p from.
 template <NodeType node>
 class letters {
 	using tau = tree<node>;
+	const int_t from_;
 	int_vector<tref> of_{ tau::_F(), tau::_T() };
 	subtree_map<node, int> ids_;
 	std::map<int, int> neg_;
@@ -104,7 +107,13 @@ class letters {
 		if (fresh) it->second = number(build(of_[a], of_[b]));
 		return it->second;
 	}
+	int last_fixed_in(tref f) const {
+		const int_t last = last_fixed_step<node>(f);
+		return static_cast<int>(last < 0 ? -1 : last - from_);
+	}
 public:
+	explicit letters(int_t from) : from_(from) {}
+
 	int number(tref f) {
 		if (tau::get(f).equals_F()) return 0;
 		if (tau::get(f).equals_T()) return 1;
@@ -133,24 +142,22 @@ public:
 	}
 	int first_steps(int l) const {
 		return static_cast<int>(std::max({
-			last_constraint_numeral<node>(of_[l]) + 1,
-			last_fixed_step<node>(of_[l]) + 1,
+			last_constraint_numeral<node>(of_[l]) + 1 - from_,
+			int_t{ last_fixed_in(of_[l]) } + 1,
 			body_max_lookback<node>(of_[l]) }));
 	}
 	int last_fixed(int l, int t) const {
-		return static_cast<int>(
-			last_fixed_step<node>(constraints_at<node>(of_[l], t)));
+		return last_fixed_in(constraints_at<node>(of_[l], from_ + t));
 	}
 	int instance(int l, int t, int at) {
-		return number(read_from<node>(constraints_at<node>(of_[l], t), t,
-			at));
+		return number(read_from<node>(constraints_at<node>(of_[l],
+			from_ + t), from_ + t, from_ + at));
 	}
 	int fixed_step(int l) const {
-		return static_cast<int>(
-			std::max<int_t>(last_fixed_step<node>(of_[l]), 0));
+		return std::max(last_fixed_in(of_[l]), 0);
 	}
 	int fixed_instance(int l) {
-		const int at = fixed_step(l);
+		const int_t at = from_ + fixed_step(l);
 		return number(read_from<node>(of_[l], at, at));
 	}
 	void tick() const { check_limits(); }
@@ -241,17 +248,19 @@ public:
 	}
 
 	// The clauses of @p n, each asked at its own start, as the LTL
-	// pipeline reads them (clause_start_of).
-	std::optional<clause_expr> clauses(tref n) {
+	// pipeline reads them (clause_start_of), and an always statement among
+	// the top-level conjuncts at @p warm_up at the earliest.
+	std::optional<clause_expr> clauses(tref n, int_t warm_up) {
 		using kind = clause_expr::kind;
 		const auto& t = tau::get(n);
 		if (t.child_is(tau::wff_parenthesis))
-			return clauses(t[0].first());
+			return clauses(t[0].first(), warm_up);
 		if (t.child_is(tau::wff_and) || t.child_is(tau::wff_or)) {
 			clause_expr out{ t.child_is(tau::wff_and) ? kind::all
 				: kind::any };
 			for (tref c : t[0].get_children()) {
-				auto x = clauses(c);
+				auto x = clauses(c,
+					t.child_is(tau::wff_and) ? warm_up : 0);
 				if (!x) return std::nullopt;
 				out.of.push_back(std::move(*x));
 			}
@@ -259,8 +268,10 @@ public:
 		}
 		const int x = (*this)(n);
 		if (x < 0) return std::nullopt;
-		return clause_expr{ kind::clause, f_.clause(x,
-			static_cast<int>(skeleton_clause_start<node>(n))) };
+		const int_t start = std::max(skeleton_clause_start<node>(n),
+			t.child_is(tau::wff_always) ? warm_up : 0);
+		return clause_expr{ kind::clause,
+			f_.clause(x, static_cast<int>(start)) };
 	}
 };
 
@@ -316,9 +327,9 @@ game<node> game_on_formulas(const reduced_arena& a, const letters<node>& l) {
 }
 
 // Why no game of the data game reads the streams of @p fm as the route
-// gives them, nullptr when one does.
+// gives them from step @p start_time on, nullptr when one does.
 template <NodeType node>
-const char* unplayable(tref fm) {
+const char* unplayable(tref fm, int_t start_time) {
 	using tau = tree<node>;
 	if (has_program_set_stream<node>(fm)) return "a program-set stream";
 	// a call hides what its definition reads
@@ -331,23 +342,49 @@ const char* unplayable(tref fm) {
 	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
 		if (io_var_direction<node>(tau::trim(v)) == 0)
 			return "a stream that is neither an input nor an output";
-		if (!is_io_initial<node>(v) && get_io_var_shift<node>(v) < 0)
+		if (is_io_initial<node>(v)) {
+			if (get_io_time_point<node>(v) < start_time)
+				return "a fixed step before the start";
+		} else if (get_io_var_shift<node>(v) < 0)
 			return "a step read ahead";
 	}
 	return nullptr;
 }
 
-// The game of @p fm as asked from @p start_time, when the route takes it. An
-// output of ltlsynt asked for beside the verdict needs its call.
+// @p fm with each always statement among its top-level conjuncts holding from
+// step @p from on.
 template <NodeType node>
-result<std::optional<game<node>>> game_of(tref fm, int_t start_time) {
+tref always_statements_from(tref fm, int_t from) {
+	using tau = tree<node>;
+	const auto& t = tau::get(fm);
+	if (t.child_is(tau::wff_parenthesis))
+		return always_statements_from<node>(t[0].first(), from);
+	if (t.child_is(tau::wff_and)) {
+		trefs of;
+		for (tref c : t[0].get_children())
+			of.push_back(always_statements_from<node>(c, from));
+		return tau::build_wff_and(of);
+	}
+	if (!t.child_is(tau::wff_always)) return fm;
+	return tau::build_wff_always(tau::build_wff_or(
+		tau::build_wff_ctn_lt(tau::get(tau::ctnvar, "t"),
+			tau::get_num(static_cast<uint64_t>(from))), t[0].first()));
+}
+
+// The game of @p fm as asked from @p start_time, its always statements from
+// @p warm_up steps later at the earliest, when the route takes it. An output
+// of ltlsynt asked for beside the verdict needs its call.
+template <NodeType node>
+result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
+	int_t warm_up)
+{
 	using tau = tree<node>;
 	result<std::optional<game<node>>> r;
 	auto left = [&](const char* why) {
 		LOG_DEBUG << "Fixpoint route: the LTL pipeline decides: " << why;
 		return std::move(r).with_value(std::nullopt);
 	};
-	if (!ltl_fixpoint_route_param || start_time != 0
+	if (!ltl_fixpoint_route_param || start_time < 0
 		|| !fm || !tau::get(fm).is(tau::wff)
 		|| ltl_finite_routing() || ltlsynt_outputs_asked())
 			return r.with_value(std::nullopt);
@@ -362,15 +399,29 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time) {
 				is_child<node, tau::io_var>))
 			if (!is_io_initial<node>(v))
 				return left("no temporal operator says when it holds");
+	if (has_past_operators<node>(fm)) {
+		if (start_time > 0 && !ltl_past_from_start_time)
+			return left("a past operator over the steps before the start");
+		if (warm_up > 0) {
+			// a past operator sees the steps before the warm-up
+			if (!ltl_past_from_start_time)
+				fm = ask_root_past_at_step<node>(fm, std::max(warm_up,
+					always_part_start<node>(fm)));
+			fm = always_statements_from<node>(fm, start_time + warm_up);
+			warm_up = 0;
+		}
+	}
 	if (ltl_past_over_future_rewrite)
-		fm = rewrite_past_over_future<node>(fm, !ltl_played_from_later_step);
+		fm = rewrite_past_over_future<node>(fm,
+			start_time > 0 || !ltl_played_from_later_step);
 	// The second round reads the fixed steps compared with a moving one
 	// through held copies.
 	for (bool held : { false, true }) {
-		if (const char* why = unplayable<node>(fm)) return left(why);
-		letters<node> l;
+		if (const char* why = unplayable<node>(fm, start_time))
+			return left(why);
+		letters<node> l(start_time);
 		fixpoint_reduction<letters<node>> f(l);
-		const auto clauses = lowering<node>(l, f).clauses(fm);
+		const auto clauses = lowering<node>(l, f).clauses(fm, warm_up);
 		if (!clauses) return left("a temporal operator under a quantifier");
 		if (const auto a = f.game(*clauses)) {
 			auto g = game_on_formulas<node>(*a, l);
@@ -381,6 +432,9 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time) {
 			return r.with_value(std::move(g));
 		}
 		if (held || !f.refused_for_mixed_letter()) return left(f.refused());
+		// a held copy reads its fixed step also before the warm-up
+		if (warm_up > 0) fm = always_statements_from<node>(fm,
+			start_time + std::exchange(warm_up, 0));
 		TAU_TRY(fm, hold_fixed_steps_beside_relative<node>(fm));
 	}
 	return r.with_value(std::nullopt);
@@ -400,11 +454,11 @@ void reject_game(result<T>& r, const char* why, tref fm, report&& tried) {
 // with the strategy there; with @p needs_machine too, with one that has a
 // machine.
 template <NodeType node>
-result<fixpoint_verdict> play(tref fm, int_t start_time,
+result<fixpoint_verdict> play(tref fm, int_t start_time, int_t warm_up,
 	std::shared_ptr<data_game_strategy<node>>* strategy, bool needs_machine)
 {
 	result<fixpoint_verdict> r;
-	auto made = game_of<node>(fm, start_time);
+	auto made = game_of<node>(fm, start_time, warm_up);
 	if (!made.has_value()) {
 		reject_game<node>(r, "the game of the direct fixpoint route could "
 			"not be built", fm, std::move(made).report());
@@ -451,7 +505,7 @@ template <NodeType node>
 result<std::optional<tref>> won_for(tref fm, bool exact) {
 	using tau = tree<node>;
 	result<std::optional<tref>> r;
-	auto made = game_of<node>(fm, 0);
+	auto made = game_of<node>(fm, 0, 0);
 	if (!made.has_value()) {
 		reject_game<node>(r, "the game of the direct fixpoint route could "
 			"not be built", fm, std::move(made).report());
@@ -496,10 +550,12 @@ trefs games_of(tref fm) {
 
 // Whether each of @p games has a game of the route.
 template <NodeType node>
-bool every_game_made(const trefs& games, int_t start_time) {
+bool every_game_made(const trefs& games, int_t start_time = 0,
+	int_t warm_up = 0)
+{
 	return std::ranges::all_of(games, [&](tref part) {
 		// a failure is reported by the decision, which asks again
-		const auto g = game_of<node>(part, start_time);
+		const auto g = game_of<node>(part, start_time, warm_up);
 		return g.has_value() && g.value().has_value();
 	});
 }
@@ -519,13 +575,13 @@ bool fixpoint_route_plays(tref fm) {
 	const trefs games = fr::games_of<node>(inputs_before_start_as_outputs<node>(
 		flatten_always_conjuncts<node>(fm)));
 	const ltl_part_scope parts(games.size() > 1);
-	return fr::every_game_made<node>(games, 0);
+	return fr::every_game_made<node>(games);
 }
 
 /** @internal @copydoc fixpoint_route_realizable @endinternal */
 template <NodeType node>
 result<fixpoint_verdict> fixpoint_route_realizable(tref fm,
-	int_t start_time)
+	int_t start_time, int_t warm_up)
 {
 	result<fixpoint_verdict> r;
 	LOG_TRACE << "fixpoint_route_realizable/fm: " << LOG_FM(fm);
@@ -537,13 +593,14 @@ result<fixpoint_verdict> fixpoint_route_realizable(tref fm,
 		LOG_DEBUG << "Fixpoint route: " << games.size()
 			<< " parts sharing no output, each a game of its own";
 		// no game is played when the pipeline decides one of the parts
-		if (!fr::every_game_made<node>(games, start_time))
+		if (!fr::every_game_made<node>(games, start_time, warm_up))
 			v = fixpoint_verdict::not_taken;
 	}
 	// the conjunction is realizable exactly when every part is
 	for (tref part : games) {
 		if (v != fixpoint_verdict::realizable) break;
-		TAU_TRY(v, fr::play<node>(part, start_time, nullptr, false));
+		TAU_TRY(v, fr::play<node>(part, start_time, warm_up, nullptr,
+			false));
 	}
 	if (games.size() > 1 && v != fixpoint_verdict::not_taken)
 		r.report().count("ltl_compositional_parts", games.size());
@@ -561,7 +618,7 @@ result<fixpoint_verdict> fixpoint_route_strategy(tref fm,
 	LOG_TRACE << "fixpoint_route_strategy/fm: " << LOG_FM(fm);
 	strategy = nullptr;
 	TAU_TRY(const fixpoint_verdict v, fixpoint_route_detail::play<node>(fm,
-		0, &strategy, needs_machine));
+		0, 0, &strategy, needs_machine));
 	LOG_TRACE << "fixpoint_route_strategy/result: "
 		<< fixpoint_route_detail::verdict_text(v);
 	return r.with_value(v);
@@ -578,7 +635,7 @@ result<std::optional<tref>> fixpoint_route_constants(tref fm, bool exact) {
 	const ltl_part_scope parts(games.size() > 1);
 	std::optional<tref> values;
 	// a value wins the conjunction exactly when it wins every part
-	if (games.size() == 1 || fr::every_game_made<node>(games, 0)) {
+	if (games.size() == 1 || fr::every_game_made<node>(games)) {
 		values = tau::_T();
 		for (tref part : games) {
 			TAU_TRY(const auto won, fr::won_for<node>(part, exact));
