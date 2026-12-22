@@ -3,6 +3,7 @@
 #include <map>
 #include <utility>
 
+#include "backends/bdds/data_bdd.h"
 #include "fixpoint_reduction.h"
 #include "fixpoint_route.h"
 
@@ -87,25 +88,82 @@ tref read_from(tref f, int_t t, int_t s) {
 }
 
 // The letters of the reduction (fixpoint_reduction.h): formulas without
-// temporal operator, by number. The steps of the game count from the step
-// @p from of the formulas, whose time constraints and fixed steps keep their
-// own count; no formula reads a fixed step before @p from.
+// temporal operator, by number. The number is the node of the formula as a
+// Boolean function of its atoms, so formulas that the connectives alone make
+// equal are one letter, written as the smallest formula met for it. The steps
+// of the game count from the step @p from of the formulas, whose time
+// constraints and fixed steps keep their own count; no formula reads a fixed
+// step before @p from.
 template <NodeType node>
 class letters {
 	using tau = tree<node>;
 	const int_t from_;
-	int_vector<tref> of_{ tau::_F(), tau::_T() };
+	data_bdd functions_{ data_bdd::max_ids };
+	uint32_t atoms_ = 0;
+	enum class connective { none, neg, conj, disj, equiv };
+	// a letter as a connective of letters written smaller, or as `f`; `f`
+	// is built when it is asked for
+	struct spelling {
+		connective k = connective::none;
+		int a = 0, b = 0;
+		size_t size = SIZE_MAX;
+		tref f = nullptr;
+	};
+	int_vector<spelling> spelled_{ { .size = 0, .f = tau::_F() },
+		{ .size = 0, .f = tau::_T() } };
 	subtree_map<node, int> ids_;
-	std::map<int, int> neg_;
-	std::map<std::pair<int, int>, int> conj_, disj_;
 
-	int memo(std::map<std::pair<int, int>, int>& m, int a, int b,
-		tref (*build)(tref, tref))
-	{
-		if (a > b) std::swap(a, b);
-		auto [it, fresh] = m.try_emplace({ a, b }, 0);
-		if (fresh) it->second = number(build(of_[a], of_[b]));
-		return it->second;
+	static data_bdd::id id(int l) { return static_cast<data_bdd::id>(l); }
+	int spell(data_bdd::id n, const spelling& s) {
+		const int l = static_cast<int>(n);
+		if (n >= spelled_.size()) spelled_.resize(size_t{ n } + 1);
+		if (s.size < spelled_[l].size) spelled_[l] = s;
+		return l;
+	}
+	int spell(data_bdd::id n, connective k, int a, int b = 0) {
+		constexpr size_t most = SIZE_MAX / 4;
+		return spell(n, { k, a, b, std::min(most, spelled_[a].size
+			+ (k == connective::neg ? 0 : spelled_[b].size) + 1) });
+	}
+	// a predicate, or the negation of one met before
+	int atom(tref f) {
+		tref no = tau::build_wff_neg(f);
+		if (auto it = ids_.find(no); it != ids_.end())
+			return neg(it->second);
+		const uint32_t v = atoms_++;
+		const int l = spell(functions_.var(v), { .size = 1, .f = f });
+		spell(functions_.var(v, false), { .size = 1, .f = no });
+		return l;
+	}
+	int number_new(tref f) {
+		const auto& t = tau::get(f)[0];
+		auto x = [&](size_t i) { return number(t.child(i)); };
+		auto fold = [&](auto join) {
+			int out = x(0);
+			for (size_t i = 1; i < t.children_size(); ++i)
+				out = join(out, x(i));
+			return out;
+		};
+		switch (t.value.nt) {
+		case tau::wff_parenthesis: return x(0);
+		case tau::wff_neg: return neg(x(0));
+		case tau::wff_and: return fold([&](int a, int b) {
+			return conj(a, b); });
+		case tau::wff_or: return fold([&](int a, int b) {
+			return disj(a, b); });
+		case tau::wff_imply: return disj(neg(x(0)), x(1));
+		case tau::wff_rimply: return disj(x(0), neg(x(1)));
+		case tau::wff_equiv: return equiv(x(0), x(1));
+		case tau::wff_xor: return neg(equiv(x(0), x(1)));
+		case tau::wff_conditional: {
+			const int c = x(0);
+			return disj(conj(c, x(1)), conj(neg(c), x(2)));
+		}
+		default: return atom(f);
+		}
+	}
+	int equiv(int a, int b) {
+		return spell(functions_.iff(id(a), id(b)), connective::equiv, a, b);
 	}
 	int last_fixed_in(tref f) const {
 		const int_t last = last_fixed_step<node>(f);
@@ -117,48 +175,50 @@ public:
 	int number(tref f) {
 		if (tau::get(f).equals_F()) return 0;
 		if (tau::get(f).equals_T()) return 1;
-		auto [it, fresh] = ids_.emplace(f, static_cast<int>(of_.size()));
-		if (fresh) of_.push_back(f);
-		return it->second;
+		if (auto it = ids_.find(f); it != ids_.end()) return it->second;
+		const int l = number_new(f);
+		ids_.emplace(f, l);
+		return l;
 	}
-	tref formula(int l) const { return of_[l]; }
+	tref formula(int l) {
+		if (spelled_[l].f) return spelled_[l].f;
+		const spelling s = spelled_[l];
+		tref a = formula(s.a);
+		tref f = s.k == connective::neg ? tau::build_wff_neg(a)
+			: s.k == connective::conj ? tau::build_wff_and(a, formula(s.b))
+			: s.k == connective::disj ? tau::build_wff_or(a, formula(s.b))
+			: tau::build_wff_equiv(a, formula(s.b));
+		return spelled_[l].f = f;
+	}
 
 	int neg(int a) {
-		if (a <= 1) return 1 - a;
-		if (auto it = neg_.find(a); it != neg_.end()) return it->second;
-		const int n = number(tau::build_wff_neg(of_[a]));
-		neg_.emplace(a, n), neg_.emplace(n, a);
-		return n;
+		return spell(functions_.neg(id(a)), connective::neg, a);
 	}
 	int conj(int a, int b) {
-		if (a == 0 || b == 0) return 0;
-		return a == 1 || a == b ? b : b == 1 ? a : memo(conj_, a, b,
-			[](tref x, tref y) { return tau::build_wff_and(x, y); });
+		return spell(functions_.conj(id(a), id(b)), connective::conj, a, b);
 	}
 	int disj(int a, int b) {
-		if (a == 1 || b == 1) return 1;
-		return a == 0 || a == b ? b : b == 0 ? a : memo(disj_, a, b,
-			[](tref x, tref y) { return tau::build_wff_or(x, y); });
+		return spell(functions_.disj(id(a), id(b)), connective::disj, a, b);
 	}
-	int first_steps(int l) const {
+	int first_steps(int l) {
+		tref f = formula(l);
 		return static_cast<int>(std::max({
-			last_constraint_numeral<node>(of_[l]) + 1 - from_,
-			int_t{ last_fixed_in(of_[l]) } + 1,
-			body_max_lookback<node>(of_[l]) }));
+			last_constraint_numeral<node>(f) + 1 - from_,
+			int_t{ last_fixed_in(f) } + 1, body_max_lookback<node>(f) }));
 	}
-	int last_fixed(int l, int t) const {
-		return last_fixed_in(constraints_at<node>(of_[l], from_ + t));
+	int last_fixed(int l, int t) {
+		return last_fixed_in(constraints_at<node>(formula(l), from_ + t));
 	}
 	int instance(int l, int t, int at) {
-		return number(read_from<node>(constraints_at<node>(of_[l],
+		return number(read_from<node>(constraints_at<node>(formula(l),
 			from_ + t), from_ + t, from_ + at));
 	}
-	int fixed_step(int l) const {
-		return std::max(last_fixed_in(of_[l]), 0);
+	int fixed_step(int l) {
+		return std::max(last_fixed_in(formula(l)), 0);
 	}
 	int fixed_instance(int l) {
 		const int_t at = from_ + fixed_step(l);
-		return number(read_from<node>(of_[l], at, at));
+		return number(read_from<node>(formula(l), at, at));
 	}
 	void tick() const { check_limits(); }
 };
@@ -283,7 +343,7 @@ struct game {
 
 // The game of the reduction on the arena of the data game.
 template <NodeType node>
-game<node> game_on_formulas(const reduced_arena& a, const letters<node>& l) {
+game<node> game_on_formulas(const reduced_arena& a, letters<node>& l) {
 	using tau = tree<node>;
 	using chooser = typename data_arena<node>::chooser;
 	game<node> out;
@@ -298,6 +358,7 @@ game<node> game_on_formulas(const reduced_arena& a, const letters<node>& l) {
 				continue;
 			if (t.child_is(tau::wff_and) || t.child_is(tau::wff_or)
 				|| t.child_is(tau::wff_neg)
+				|| t.child_is(tau::wff_equiv)
 				|| t.child_is(tau::wff_parenthesis))
 			{
 				for (tref c : t[0].get_children()) todo.push_back(c);

@@ -172,6 +172,20 @@ TEST_SUITE("fixpoint route: verdicts") {
 		CHECK(!wins("(o1[t]:sbf = 1) release (i1[t]:sbf = 0)."));
 	}
 
+	// what the play asks at each step is written in ever new ways that the
+	// connectives make equal
+	TEST_CASE("nested untils over the same reads") {
+		CHECK(wins("((o2[t]:sbf = 1) || (o1[t]:sbf = 1)) release"
+			" (!(o1[t] = 1) weak_until !(o2[t] = 1))."));
+		CHECK(!wins("(!(o1[t]:sbf = 1) until (o2[t]:sbf = 1)) release"
+			" ((i1[t]:sbf = 1 && !(o2[t] = 1)) release (i1[t] = 1))."));
+		CHECK(wins("((i1[t]:sbf = 1) release !(o1[t]:sbf = 1)) until"
+			" (!(o1[t] = 1) until (o2[t]:sbf = 1))."));
+		CHECK(!wins("(sometimes o1[t]:sbf = 1) release"
+			" ((!(i1[t]:sbf = 1) || o2[t]:sbf = 1) release"
+			" (i1[t] = 1 && o1[t] = 1))."));
+	}
+
 	TEST_CASE("past operators") {
 		CHECK(wins("always (o1[t]:sbf = 1 <-> (once i1[t]:sbf = 1))."));
 		CHECK(wins("always (o1[t]:sbf = 1 <-> ((i1[t]:sbf = 1) since"
