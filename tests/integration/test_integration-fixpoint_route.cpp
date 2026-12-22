@@ -49,9 +49,9 @@ void check_commands(const std::string& formula, bool realizable) {
 	CHECK(answer(api::unsat(formula)) == !realizable);
 }
 
-// @p steps_far: the formula names steps the pipeline counts one by one.
+// @p route_alone: the pipeline takes long on the formula.
 void check(const char* formula, bool infinite, bool finite,
-	bool steps_far = false)
+	bool route_alone = false)
 {
 	CAPTURE(formula);
 	for (bool over_finite : { false, true }) {
@@ -64,7 +64,7 @@ void check(const char* formula, bool infinite, bool finite,
 			check_commands(formula, expected);
 			CHECK(routed() > before);
 		}
-		if (steps_far || !ltlsynt_available()) continue;
+		if (route_alone || !ltlsynt_available()) continue;
 		route_scope pipeline(false);
 		CHECK(answer(api<node_t>::realizable(formula)) == expected);
 	}
@@ -90,6 +90,19 @@ played run(const char* spec, const strings& inputs, size_t steps) {
 	REQUIRE(p.o2.size() >= steps);
 	return p;
 }
+
+// Its own game is large. o2[0] = 1 meets it: at step 0 the last `historically`
+// asks one step alone, and the `sometimes` in it is met there.
+const std::string deep =
+	"((i1[t]:bv[1] = 1)"
+	" S ((((o2[t]:bv[1] = 1 && o1[t]:bv[1] = 1)"
+	" R (historically o2[t]:bv[1] = 1))"
+	" S ((i1[t]:bv[1] = 1) W (historically o2[t]:bv[1] = 1)))"
+	" S (((o2[t]:bv[1] = 1 -> i1[t]:bv[1] = 1)"
+	" R ((i1[t]:bv[1] = 1) W (o2[t]:bv[1] = 1)))"
+	" U (historically ((o2[t]:bv[1] = 1) W (o1[t]:bv[1] = 1))))))"
+	" W (historically ((!(sometimes (!(i1[t]:bv[1] = 1))))"
+	" W (sometimes (historically o2[t]:bv[1] = 1))))";
 
 const strings some_inputs{ "0", "1", "1", "0", "0", "0", "1", "0", "0", "1",
 	"0", "0" };
@@ -131,6 +144,12 @@ TEST_SUITE("fixpoint route: the commands") {
 		check("G ([t = 0] || i1[0]:sbf = 1)", false, true);
 		check("(G ([t = 0] || i1[0]:sbf = 1)) && (F [t = 1])",
 			false, false);
+	}
+
+	TEST_CASE("a formula nested deep") {
+		check(deep.c_str(), true, true, true);
+		check(("(" + deep + ") && (sometimes i1[t]:bv[1] = 1)").c_str(),
+			false, false, true);
 	}
 
 	TEST_CASE("steps far away") {
@@ -179,6 +198,14 @@ TEST_SUITE("fixpoint route: runs that keep the specification") {
 			CHECK(p.o2[t] == (open ? "1" : "0"));
 		}
 		CHECK(answers > 0);
+	}
+
+	// the program wins a stronger formula, which asks the same of o1
+	TEST_CASE("a formula nested deep beside a rule") {
+		const auto p = run(("(" + deep
+			+ ") && (always o1[t]:bv[1] = i1[t]:bv[1]).").c_str(),
+			some_inputs, 12);
+		for (size_t t = 0; t < 12; ++t) CHECK(p.o1[t] == p.i1[t]);
 	}
 
 	TEST_CASE("an until in an until") {
