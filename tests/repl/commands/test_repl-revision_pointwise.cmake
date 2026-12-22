@@ -552,11 +552,30 @@ add_multiline_repl_test(revision_pointwise-read_before_step_0_under_a_time_const
 	FAIL_REGEX "no update|Error|Assertion|Aborted"
 	REQUIRES bv)
 
-# A stream the run never had reads 0 at the steps before the update (README,
-# "What a step before the update reads"): o5[t] = i5[t-1], written at step 0,
-# reads i5[0] at step 1: o5[1] = 0. i5[1] = 1 gives o5[2] = 1.
-add_multiline_repl_test(revision_pointwise-new_stream_reads_0_before_the_update
-	"o5\\[1\\] *:= (\\{ )?0( \\})?\n.*o5\\[2\\] *:= (\\{ )?1( \\})?\n"
-	STDIN "run 3 steps G(u[t] = i1[t] && o1[t]:bv[1] = 0)\\nalways o5[t]:bv[1] = i5[t-1]:bv[1]\\nF\\n1\\nF\\n0\\nq\\nq\\nq\\n"
+# A stream the run did not have has no step before the update (README, "What
+# a step before the update reads"): written at step 0, o5[t] = i5[t-1] reads
+# i5[0] at step 1, is false there, and the update is refused, as is the same
+# read of a new output. Under a time constraint that leaves step 1 out it
+# holds from step 2 on: i5[1] = 1 gives o5[2] = 1. One such read of two, in a
+# disjunction, leaves the other to hold: o5[1] = 1.
+add_multiline_repl_test(revision_pointwise-new_input_has_no_step_before_the_update
+	"reads a step that does not exist.*no update was performed.*Execution step: 2"
+	STDIN "run 3 steps G(u[t] = i1[t] && o1[t]:bv[1] = 0)\\nalways o5[t]:bv[1] = i5[t-1]:bv[1]\\nF\\nF\\nq\\nq\\nq\\n"
+	FAIL_REGEX "Updated specification|Assertion|Aborted"
+	REQUIRES bv)
+add_multiline_repl_test(revision_pointwise-new_output_has_no_step_before_the_update
+	"reads a step that does not exist.*no update was performed.*Execution step: 2"
+	STDIN "run 3 steps G(u[t] = i1[t] && o1[t]:bv[1] = 0)\\nalways o5[t]:bv[1] != o5[t-1]:bv[1]\\nF\\nF\\nq\\nq\\nq\\n"
+	FAIL_REGEX "Updated specification|Assertion|Aborted"
+	REQUIRES bv)
+add_multiline_repl_test(revision_pointwise-new_stream_under_a_time_constraint
+	"Updated specification.*o5\\[2\\] *:= (\\{ )?1( \\})?\n"
+	STDIN "run 3 steps G(u[t] = i1[t] && o1[t]:bv[1] = 0)\\nalways ([t > 0] -> o5[t]:bv[1] = i5[t-1]:bv[1])\\nF\\n1\\nF\\n0\\nq\\nq\\nq\\n"
+	FAIL_REGEX "no update|Error|Assertion|Aborted"
+	REQUIRES bv)
+add_multiline_repl_test(revision_pointwise-new_stream_beside_an_alternative
+	"Updated specification.*o5\\[1\\] *:= (\\{ )?1( \\})?\n"
+	STDIN "run 3 steps G(u[t] = i1[t] && o1[t]:bv[1] = 0)\\nalways (o5[t]:bv[1] = 1 || o5[t-1]:bv[1] = 0)\\nF\\nF\\nq\\nq\\nq\\n"
+	ENV "TAU_OUTPUT_PREFER=o5=0"
 	FAIL_REGEX "no update|Error|Assertion|Aborted"
 	REQUIRES bv)

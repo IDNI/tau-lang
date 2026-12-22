@@ -134,10 +134,11 @@ add_multiline_repl_test(ltl_routing-qlt_semantic_revision_over_the_previous_outp
 	"Updated specification \\([0-9]+ chars\\): always \\((u\\[t\\]:tau = i1\\[t\\]:tau|\\(u\\[t\\]:tau = i1\\[t\\]:tau \\|\\| \\[t <= 0\\]\\)) && o1\\[t-1\\]:qlt < o1\\[t\\]:qlt\\)\n.*Execution step: 2\n"
 	STDIN "disable benchmarks\\nset pwr-semantic on\\nrun 3 steps (always u[t] = i1[t]) && (G ([t > 0] -> o1[t]:qlt < o1[t-1]:qlt)).\\nG (o1[t]:qlt > o1[t-1]:qlt).\\nF.\\nF.\\nq\\nq\\n"
 	REQUIRES ltlsynt qlt)
-# one over the output two steps back, which no slot holds,
+# one over the output two steps back, which no slot holds, written at step 1,
+# so that it reads o1[0] at step 2,
 add_multiline_repl_test(ltl_routing-qlt_semantic_revision_two_steps_back
 	"Updated specification \\([0-9]+ chars\\): always \\([^\n]*o1\\[t-2\\]:qlt < o1\\[t\\]:qlt\\)\n.*Execution step: 3\n"
-	STDIN "disable benchmarks\\nset pwr-semantic on\\nrun 4 steps (always u[t] = i1[t]) && (G ([t > 1] -> o1[t]:qlt < o1[t-2]:qlt)).\\nG (o1[t]:qlt > o1[t-2]:qlt).\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	STDIN "disable benchmarks\\nset pwr-semantic on\\nrun 4 steps (always u[t] = i1[t]) && (G ([t > 1] -> o1[t]:qlt < o1[t-2]:qlt)).\\nF.\\nG (o1[t]:qlt > o1[t-2]:qlt).\\nF.\\nF.\\nq\\nq\\n"
 	REQUIRES ltlsynt qlt)
 # and a data subformula whose comparisons read the current and the previous
 # output, so that it holds a warm-up of its own. After the update o1 stays

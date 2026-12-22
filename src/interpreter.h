@@ -2039,7 +2039,8 @@ private:
 	/// partition of a safety run) is revised by @p update as in
 	/// plan_update, and the data game is solved again for the revised spec,
 	/// from the values of the steps already played when its game without
-	/// warm-up is won from them. A stream the run never had takes 0 there.
+	/// warm-up is won from them. A stream the run never had takes 0 there,
+	/// which no comparison of the update depends on (decide_missing_reads_).
 	/// The update reads the run before this step in its past operators,
 	/// and a running part the run since it started (read_history); when
 	/// one reads a step the run no longer keeps, no update is performed.
@@ -2231,10 +2232,20 @@ private:
 	/// @brief The names of the streams of the run.
 	std::set<std::string> stream_names_() const;
 
+	/// @brief @p update, whose step 0 is time_point, with its reads of steps
+	/// that do not exist decided: a step before step 0 of the run, or one
+	/// before time_point of a stream the run does not have. A comparison
+	/// that reads one is false at that step, and true when each such read of
+	/// it is weak (`x[t-k*]`); a time constraint says so in the formula. A
+	/// weak mark says nothing more after that, and is dropped. When that
+	/// makes an always statement false at a step, no formula, and the
+	/// comparison (or the statement) to name.
+	std::pair<tref, tref> decide_missing_reads_(tref update) const;
+
 	/// @brief The values of the steps before time_point that the always
 	/// statements of @p alts read at the steps from time_point to @p ut - 1
 	/// and memory does not hold: the values the run played, from its
-	/// history, and 0 for a stream the run never had.
+	/// history.
 	result<assignment<node>> values_before_(const htrefs& alts,
 		int_t ut) const;
 

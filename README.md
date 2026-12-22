@@ -1708,13 +1708,13 @@ that share an output with the update are revised pointwise by it, the other
 parts (the definition of the update stream among them) are kept, and the data
 game is solved again for the revised specification. The game starts from the values already played when it is
 won from them, and its clauses then hold from the revision step on: a
-lookback reads those values, so no clause waits for a warm-up. A stream
-the run never had, input or output, takes the value 0 before the revision
-step. This holds also when the game with the warm-up of its lookbacks is
-lost from the revision step: the warm-up asks no clause at a step whose
+lookback reads those values, so no clause waits for a warm-up. This
+holds also when the game with the warm-up of its lookbacks is lost from the revision step: the warm-up asks no clause at a step whose
 lookback reaches before the revision, so a pending `sometimes` goal that
 reads a played step has no witness there, while the values already played
-can give it one. This is not done when a goal could then read a step before
+can give it one. A comparison of the update that reads a step before step
+0, or a step before the revision of a stream the run did not have, is false
+there. This is not done when a goal could then read a step before
 its own start: a goal counts from the step it took effect at, so a witness
 of it reads no step before that one. The revision is then decided from the
 revision step, as is one whose update has goals or temporal operators of
@@ -6233,10 +6233,14 @@ the part and plays at the steps where none of them has a solution. With
 
 What a step before the update reads:
 - a value the run played, while the run still keeps the step (see `revision-history-steps`);
-- `0` for a stream the run never had, input or output, as in the data game: `always o5[t]:bv[1] !=
-  o5[t-1]:bv[1]` gives `o5[s+1] = 1` when no step before had an `o5`;
-- a step before step 0 does not exist: a comparison that reads one is false. Written at step 0,
-  `always o1[t]:bv[1] = o2[t-2]:bv[1]` asks at step 1 for `o2[-1]` and is refused; write `always ([t > 0] -> o1[t]:bv[1] = o2[t-2]:bv[1])`;
+- a step before step 0 does not exist, nor does a step before the update of a stream the run did not
+  have, input or output: a comparison that reads one is false. So the update
+  `always o5[t]:bv[1] = i5[t-1]:bv[1]` with a new `i5` is false at step `s+1` and is refused, and so
+  is `always o1[t]:bv[1] = o2[t-2]:bv[1]` written at step 0, which asks for `o2[-1]` at step 1. A
+  time constraint starts the clause where its reads exist:
+  `always ([t > 0] -> o5[t]:bv[1] = i5[t-1]:bv[1])` leaves `o5[s+1]` free, and `o5[s+2]` is `i5[s+1]`.
+  The starred read `i5[t-1*]`, which would make the comparison true instead, is refused in an update
+  as it is in a specification;
 - an input at a step the run did not read it, and a step the run no longer keeps, have no value: the
   clause that reads one is not asked at that step.
 

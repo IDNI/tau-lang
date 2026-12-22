@@ -5198,10 +5198,10 @@ TEST_SUITE("Data game strategy") {
 		CHECK(holds_from(*run, "o1[t] = 0", 5, 10));
 	}
 
-	// The revision needs two steps. At step 1 there is only one
-	// recorded value. At step 5 both are recorded, even though the
-	// running specification itself only reads one step back.
-	TEST_CASE("a revision restarts only when a required value is missing") {
+	// The revision reads two steps back: at step 1 one before step 0, where
+	// its comparison is false, and at step 5 two alternating values, which
+	// refute it. The run keeps alternating either way.
+	TEST_CASE("a revision the steps before it refute is refused") {
 		for (int_t at : { 1, 5 }) {
 			CAPTURE(at);
 			auto run = run_revised("(always o1[t]:bv[1] != o1[t-1]:bv[1]) "
@@ -5209,25 +5209,17 @@ TEST_SUITE("Data game strategy") {
 				"always o1[t-1]:bv[1] = o1[t-2]:bv[1]", at, 6);
 			REQUIRE(run.has_value());
 			REQUIRE(run->data_game);
-			if (at == 1) {
-				CHECK(run->accepted);
-				CHECK(holds_from(*run,
-					"o1[t-1]:bv[1] = o1[t-2]:bv[1]", at + 2, at + 5));
-			} else {
-				// The alternating values already played refute the
-				// revision. The run must keep alternating.
-				CHECK_FALSE(run->accepted);
-				CHECK(holds_from(*run,
-					"o1[t]:bv[1] != o1[t-1]:bv[1]", at - 1, at + 5));
-			}
+			CHECK_FALSE(run->accepted);
+			CHECK(holds_from(*run,
+				"o1[t]:bv[1] != o1[t-1]:bv[1]", at, at + 5));
 		}
 	}
 
-	// o3 is a stream the run has no values of.
+	// o3 is a stream the run has no values of: it has no step before 5.
 	TEST_CASE("a revision reading a new stream's past starts afresh") {
 		auto run = run_revised("(always o1[t]:bv[1] != o1[t-1]:bv[1]) "
 			"&& (sometimes o2[t]:bv[1] = 1).",
-			"always o3[t]:bv[1] != o3[t-1]:bv[1]", 5, 6);
+			"always ([t > 0] -> o3[t]:bv[1] != o3[t-1]:bv[1])", 5, 6);
 		REQUIRE(run.has_value());
 		REQUIRE(run->data_game);
 		CHECK(run->accepted);

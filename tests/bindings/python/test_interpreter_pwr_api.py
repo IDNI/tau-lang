@@ -54,7 +54,7 @@ def test_update_changes_current_spec_and_reports_on_garbage():
 	before = i.current_spec()
 	assert "o2" in before, before
 	rev0 = i.spec_revision
-	r = i.update("always (o2[t]:sbf = i2[t]:sbf | i2[t-1]:sbf)")
+	r = i.update("always ([t > 0] -> o2[t]:sbf = i2[t]:sbf | i2[t-1]:sbf)")
 	assert r.value is True, r.report.errors
 	assert i.spec_revision == rev0 + 1, (rev0, i.spec_revision)
 	after = i.current_spec()
