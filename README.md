@@ -1060,8 +1060,7 @@ read at step 1, which is step 0 of the formula as written. So
 suggests `always`; with `always` written on both sides it is `T`. On finite traces a forward reference is not
 rewritten: each comparison reads its value ahead at its own step, and a
 value past the end of the trace makes it false (see
-[Finite traces (LTLf)](#finite-traces-ltlf)); one inside `S` or `T` is
-refused, since a past operator reads its operands at the current step. The
+[Finite traces (LTLf)](#finite-traces-ltlf)), inside `S` and `T` too. The
 semantics are those in force when a command takes the formula, not when
 its line is read: a `set ltl-semantics` earlier on the same line applies,
 and a definition is read under the semantics of the command that calls it.
@@ -1276,7 +1275,11 @@ an equation: `x <= y` is `x & y' = 0`, false where a value is
 missing like `=`, `<`, `>` and `>=`, and only the forms written with `!`
 are negations. So `<=` is strong in `sbf` (a lattice order) and weak in
 `qlt` (a total order). A starred read is weak: `i1[t+1*]` or `o2[1*]` makes
-the atomic relation true past the end (and its negation false).
+the atomic relation true past the end (and its negation false). So does a read
+ahead inside `S`, `T`, `once` or `historically`: `G((o1[t+1] = 1) S (o2[t] = 1))`
+asks `o2[t] = 1` at the last step, where `o1[t+1]` has no value. The direct
+fixpoint route alone decides such a formula; without it (`ltl-fixpoint-route
+off`, or a command that asks ltlsynt for an output) it is refused.
 
 A clause that reads a lookback starts at that step, and the trace may end
 before it. The clause then holds when it holds past the end of the trace: an
@@ -1466,9 +1469,7 @@ These go to the LTL pipeline of the next section, which runs `ltlsynt`:
 - over finite traces, a comparison of constants of type `tau` under no temporal
   operator: they are sets of programs over finite traces there;
 - a command that asks for an output of `ltlsynt`: `ltl-export-strategy`,
-  `ltl-export-strategy-file`, `ltl-witness` or `explain`;
-- the program that `gen` writes for a formula with more than 64 steps in a row
-  that read alike.
+  `ltl-export-strategy-file`, `ltl-witness` or `explain`.
 
 `set ltl-fixpoint-route off` (`--ltl-fixpoint-route off`,
 `TAU_LTL_FIXPOINT_ROUTE=off`) sends every formula there. The answers are the

@@ -581,13 +581,12 @@ tref scope_bare_clauses(tref fm);
  * before them stand for steps before step 0, where a since finds no witness
  * and a trigger asks nothing. Run after scope_bare_clauses. An error for a
  * forward reference in the offsets of a reference, for one in a clause with
- * E over inputs, and for one in a clause with since or trigger over finite
- * traces (ltl_finite_reading) or under E or A. A specification that states
- * definitions keeps them, and the formulas that call one, as written:
- * nso_rr_apply delays the formula once its calls are expanded, as the same
- * formula written in place (a formula without a call whose future operator
- * a call brought in gets the bare conjuncts beside it scoped as `always`
- * first, as scope_bare_clauses does at parse). An error for a formula with
+ * E over inputs, and for one in a clause with since or trigger under E or A.
+ * A specification that states definitions keeps them, and the formulas that
+ * call one, as written: nso_rr_apply delays the formula once its calls are
+ * expanded, as the same formula written in place (a formula without a call
+ * whose future operator a call brought in gets the bare conjuncts beside it
+ * scoped as `always` first, as scope_bare_clauses does at parse). An error for a formula with
  * since or trigger and no future operator of its own that calls a
  * registered definition with one. For a command line
  * (defer_past_forward_shift) a formula with a clause with since or trigger

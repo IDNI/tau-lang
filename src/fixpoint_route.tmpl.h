@@ -542,8 +542,10 @@ public:
 		const int x = (*this)(c.formula == written ? written
 			: tau::reget(c.formula));
 		if (x < 0) return std::nullopt;
-		return clause_expr{ clause_expr::kind::clause,
-			f_.clause(x, c.start) };
+		auto of = [&](tref n) { return (*this)(tau::reget(n)); };
+		return clause_expr{ clause_expr::kind::clause, c.until
+			? f_.clause_until(of(c.until->over), of(c.until->runs), x,
+				c.start) : f_.clause(x, c.start) };
 	}
 
 	// The clauses of @p n, each asked at its own start, as the LTL
@@ -681,10 +683,12 @@ tref always_statements_from(tref fm, int_t from) {
 // The game of @p fm as asked from @p start_time, its always statements from
 // @p warm_up steps later at the earliest, when the route takes it. An output
 // of ltlsynt asked for beside the verdict needs its call. Over finite traces
-// the game has the hidden stream that says where the trace ends.
+// the game has the hidden stream that says where the trace ends. With
+// @p step_vertices each step of a stretch that reads alike is a vertex of its
+// own, as a machine needs it.
 template <NodeType node>
 result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
-	int_t warm_up)
+	int_t warm_up, bool step_vertices = false)
 {
 	using tau = tree<node>;
 	result<std::optional<game<node>>> r;
@@ -766,7 +770,9 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 			}
 		}
 		if (!clauses) return left("a temporal operator under a quantifier");
-		if (const auto a = f.game(*clauses)) {
+		if (auto a = f.game(*clauses)) {
+			if (step_vertices)
+				a = step_by_step(*a, [] { check_limits(); });
 			auto g = game_on_formulas<node>(*a, l);
 			LOG_DEBUG << "Fixpoint route game: " << f.steps()
 				<< " first steps, " << f.flags() << " flags, "
@@ -805,7 +811,7 @@ result<fixpoint_verdict> play(tref fm, int_t start_time, int_t warm_up,
 	std::shared_ptr<data_game_strategy<node>>* strategy, bool needs_machine)
 {
 	result<fixpoint_verdict> r;
-	auto made = game_of<node>(fm, start_time, warm_up);
+	auto made = game_of<node>(fm, start_time, warm_up, needs_machine);
 	if (!made.has_value()) {
 		reject_game<node>(r, "the game of the direct fixpoint route could "
 			"not be built", fm, std::move(made).report());

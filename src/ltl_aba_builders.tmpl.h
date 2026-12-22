@@ -228,6 +228,20 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out, bool* deferred)
 	// (eliminate_quantifiers_over_time), whoever calls.
 	TAU_TRY(fm, eliminate_quantifiers_over_time<node>(fm));
 
+	// A past tester reads its operands at the current step. Over infinite
+	// traces the clause is delayed (shift_forward_references); the direct
+	// fixpoint route decides it over finite ones.
+	if (ltl_finite_decision)
+		if (tref p = past_reads_ahead<node>(fm)) {
+			p = without_ltl_guards_for_message<node>(p);
+			use_hooks_guard<node> hooks_on(true);
+			return r.with_error(code::unsupported_operation,
+				"a forward reference [t+k] in a clause with since or "
+				"trigger is not supported over finite traces by the LTL "
+				"pipeline", {{label::value, truncate_for_message(
+					TAU_TO_STR(tau::reget(p)))}});
+		}
+
 	// Past operators (S, T) are handled at skeleton level via DFA temporal
 	// testers (ppLTLTT approach), not by AST-level compile-away.  The
 	// formula is passed to extract_data_atoms unchanged — S/T nodes are

@@ -232,24 +232,60 @@ add_repl_test(ltl_features-forward_reference_with_trigger_unsat
 add_repl_test(ltl_features-forward_reference_with_trigger_sat
 	"sat (G((o2[t]:bv[1] = 1) T (o1[t+1]:bv[1] = 1))) && (o1[0]:bv[1] = 0)"
 	": T" FAIL_REGEX "forward reference|UNKNOWN")
-# over finite traces the delayed clause would not ask the steps a trace may
-# end within; such a clause is refused there, never answered T
-add_repl_test(ltl_features-forward_reference_with_since_finite
-	"sat (G((o1[t+1]:bv[1] = 1) S (o2[t]:bv[1] = 1))) && (o2[0]:bv[1] = 0)"
-	"not supported|: F" FAIL_REGEX ": T"
-	ENV TAU_LTL_SEMANTICS=finite)
+# Over finite traces no clause is delayed: a read past the end is false (a
+# starred one true) inside since and trigger as outside. The direct fixpoint
+# route decides it, and the LTL pipeline refuses it.
+function(past_reads_ahead_finite name formula verdict)
+	set(_other "F")
+	if(verdict STREQUAL "F")
+		set(_other "T")
+	endif()
+	add_repl_test(ltl_features-forward_reference_with_past_finite_${name}
+		"${formula}" "%1: ${verdict}[\r\n]" NO_TRACE
+		FAIL_REGEX "%1: ${_other}|not supported|ltlsynt|UNKNOWN|rror|ssert"
+		ENV TAU_LTL_SEMANTICS=finite REQUIRES bv)
+	add_repl_test(ltl_features-forward_reference_with_past_finite_${name}-pipeline
+		"${formula}" "not supported over finite traces" NO_TRACE
+		FAIL_REGEX "%1: [TF]|UNKNOWN|o__ltl_alive|ssert"
+		ENV TAU_LTL_SEMANTICS=finite TAU_LTL_FIXPOINT_ROUTE=off
+		REQUIRES bv ltlsynt)
+endfunction()
+# the since needs its witness at step 0
+past_reads_ahead_finite(since_witness_at_zero
+	"sat (G((o1[t+1]:bv[1] = 1) S (o2[t]:bv[1] = 1))) && (o2[0]:bv[1] = 0)" F)
+past_reads_ahead_finite(since
+	"sat (G((o1[t+1]:bv[1] = 1) S (o2[t]:bv[1] = 1))) && (o2[0]:bv[1] = 1)" T)
+# with the witness at step 0 alone the left operand holds at step 1, and at
+# the last step it reads past the end: false plain, true starred
+past_reads_ahead_finite(left_operand_at_the_end
+	"sat (G((o1[t+1]:bv[1] = 1) S ([t = 0]))) && (F([t = 1] && o2[t]:bv[1] = 1))" F)
+past_reads_ahead_finite(starred_left_operand_at_the_end
+	"sat (G((o1[t+1*]:bv[1] = 1) S ([t = 0]))) && (F([t = 1] && o2[t]:bv[1] = 1))" T)
+# a trigger asks its right operand at every step up to now, the last one too
+past_reads_ahead_finite(trigger_at_the_end
+	"sat G((o2[t]:bv[1] = 1) T (o1[t+1]:bv[1] = 1))" F)
+past_reads_ahead_finite(starred_trigger_at_the_end
+	"sat G((o2[t]:bv[1] = 1) T (o1[t+1*]:bv[1] = 1))" T)
+# the output says a step early whether the input is ever 1: met by a trace
+# that ends at step 0, and lost where the trace has to go on
+past_reads_ahead_finite(input_ahead_ends_at_once
+	"realizable G(o1[t]:bv[1] = 1 <-> (once i1[t+1]:bv[1] = 1))" T)
+past_reads_ahead_finite(input_ahead
+	"realizable (G(o1[t]:bv[1] = 1 <-> (once i1[t+1]:bv[1] = 1))) && (F [t = 1])" F)
+past_reads_ahead_finite(input_met_at_the_step_ahead
+	"realizable F(once i1[t+1]:bv[1] = o1[t+1]:bv[1])" T)
 # The semantics are those of the command that decides the formula, not
 # those of the line it was read on: a set earlier on the same line, and a
 # set after the formula was stored in the history or in a definition, apply.
 add_repl_test(ltl_features-forward_reference_with_since_finite_same_line
 	"set ltl-semantics finite. sat (G((o1[t+1]:bv[1] = 1) S (o2[t]:bv[1] = 1))) && (o2[0]:bv[1] = 0)"
-	"not supported|: F" FAIL_REGEX ": T")
+	": F" FAIL_REGEX "not supported|: T")
 add_repl_test(ltl_features-forward_reference_with_since_finite_stored
 	"(G((o1[t+1]:bv[1] = 1) S (o2[t]:bv[1] = 1))) && (o2[0]:bv[1] = 0). set ltl-semantics finite. sat %1"
-	"not supported|%2[^:]*: F" FAIL_REGEX ": T")
+	"%2[^:]*: F" FAIL_REGEX "not supported|: T")
 add_repl_test(ltl_features-forward_reference_with_since_finite_defined
 	"g() := G((o1[t+1]:bv[1] = 1) S (o2[t]:bv[1] = 1)). set ltl-semantics finite. sat g() && (o2[0]:bv[1] = 0)"
-	"not supported|: F" FAIL_REGEX ": T")
+	": F" FAIL_REGEX "not supported|: T")
 # the other way round: read over finite traces, decided over infinite ones
 add_repl_test(ltl_features-forward_reference_with_since_stored_finite
 	"(G((o1[t+1]:bv[1] = 1) S (o2[t]:bv[1] = 1))) && (o2[0]:bv[1] = 0). set ltl-semantics infinite. sat %1"
@@ -352,20 +388,19 @@ add_repl_test(ltl_features-forward_reference_with_since_infinite_same_line
 # whatis stores the formula as it was given, to be read by a later command
 add_repl_test(ltl_features-forward_reference_with_since_finite_whatis
 	"whatis (G((o1[t+1]:bv[1] = 1) S (o2[t]:bv[1] = 1))) && (o2[0]:bv[1] = 0). set ltl-semantics finite. sat %"
-	"not supported|: F" FAIL_REGEX ": T")
-# a refused formula is not substituted as parsed, nor does it continue an
-# earlier run
+	": F" FAIL_REGEX "not supported|: T")
+# it is substituted as any other formula, and a run follows infinite traces
 add_repl_test(ltl_features-forward_reference_with_since_finite_subst
 	"set ltl-semantics finite. s G((o1[t+1]:bv[1] = 1) S (o2[t]:bv[1] = 1)) [o1[t+1]:bv[1] / o3[t+1]:bv[1]]"
-	"not supported" FAIL_REGEX "substituted as parsed")
+	"o3\\[t\\+1\\]" FAIL_REGEX "not supported|substituted as parsed")
 add_repl_test(ltl_features-forward_reference_with_since_finite_run
 	"set ltl-semantics finite. run 2 steps G((o1[t+1]:bv[1] = 1) S (o2[t]:bv[1] = 1))"
-	"not supported" FAIL_REGEX "no run to continue")
+	"over finite traces only" FAIL_REGEX "no run to continue")
 # the refusal names the clause as written
 add_repl_test(ltl_features-refusal_prints_the_forward_index
 	"sat G((o1[t+1]:bv[1] = 1) S (o2[t]:bv[1] = 1))"
 	"value=.*o1\\[t\\+1\\]" NO_FAIL_REGEX
-	ENV TAU_LTL_SEMANTICS=finite)
+	ENV TAU_LTL_SEMANTICS=finite TAU_LTL_FIXPOINT_ROUTE=off REQUIRES ltlsynt)
 # A formula that calls a definition is shifted with the call expanded: the
 # clause and the definition move together, once, and the since keeps its
 # witness at step 0, whether it is in the definition or beside the forward
@@ -454,12 +489,17 @@ add_repl_test(ltl_features-forward_reference_since_beside_future_defined
 add_repl_test(ltl_features-forward_reference_sometimes_once_beside_since
 	"sat ((o1[t+1]:bv[1] = 1) S (o3[t]:bv[1] = 1)) && (sometimes o4[t]:bv[1] = 1) && (always (o4[t]:bv[1] = 1 -> o5[t-1]:bv[1] = 0)) && (always (o5[t-1]:bv[1] = 1 -> o5[t]:bv[1] = 1)) && (always (o4[t]:bv[1] = 1 -> o5[t]:bv[1] = 1))"
 	"not supported" FAIL_REGEX "%1: [TF]|UNKNOWN|Assertion|Segmentation fault" REQUIRES ltlsynt TIMEOUT 60)
-# over finite traces the refusal names that conjunct as written
+# over finite traces it reads past the end at the last step, and the refusal
+# of the LTL pipeline names that conjunct as written
+add_repl_test(ltl_features-forward_reference_bare_since_beside_now_finite_direct
+	"sat ((o1[t+1]:bv[1] = 1) S (o2[t+1]:bv[1] = 1)) && G (o3[t]:bv[1] = 1)"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|not supported|rror"
+	ENV TAU_LTL_SEMANTICS=finite REQUIRES bv)
 add_repl_test(ltl_features-forward_reference_bare_since_beside_now_finite
 	"sat ((o1[t+1]:bv[1] = 1) S (o2[t+1]:bv[1] = 1)) && G (o3[t]:bv[1] = 1)"
-	"not supported over finite traces [(]value=o1\\[t\\+1\\]:bv\\[1\\] = 1 S o2\\[t\\+1\\]:bv\\[1\\] = 1[)]"
-	FAIL_REGEX "%[0-9]+: [TF]|value=always"
-	ENV TAU_LTL_SEMANTICS=finite)
+	"not supported over finite traces by the LTL pipeline [(]value=.*o1\\[t\\+1\\].* S .*o2\\[t\\+1\\]"
+	FAIL_REGEX "%[0-9]+: [TF]|value=always|o__ltl_alive"
+	ENV TAU_LTL_SEMANTICS=finite TAU_LTL_FIXPOINT_ROUTE=off REQUIRES ltlsynt)
 
 # The unrealizable core keeps only what conflicts, and explain adds the
 # environment's counter-strategy for it, with the atom each prop stands for.

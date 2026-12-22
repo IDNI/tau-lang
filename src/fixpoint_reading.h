@@ -15,7 +15,9 @@
 // steps and never again. The temporal operators read the steps where it
 // holds, and a comparison is false where it reads a later one (a starred read:
 // true). One that reads d steps ahead is known d steps later, so its clause is
-// read D steps late, D the furthest it reads ahead.
+// read D steps late, D the furthest it reads ahead. D steps after the end
+// every until is false and every weak until true, so that nothing is asked
+// of the steps from there on.
 //
 // The formulas are nodes of the caller, whose class F gives them a meaning:
 //   using node                       ordered, copied freely
@@ -59,7 +61,15 @@ class fixpoint_reading {
 	using node = typename F::node;
 	using op = reading_op;
 public:
-	struct clause { node formula; int start; };
+	/// Over finite traces: from the step where `over` holds on nothing more is
+	/// asked, and `runs` holds while no step follows the end
+	/// (fixpoint_reduction::clause_until).
+	struct clause {
+		node formula;
+		int start;
+		struct end { node over, runs; };
+		std::optional<end> until = {};
+	};
 
 	fixpoint_reading(F& f, bool finite) : f_(f), finite_(finite) {}
 
@@ -152,11 +162,25 @@ private:
 		read_.clear();
 		node x = read(n, {});
 		if (written_) x = from(x, start + late_);
+		const int first = written_ ? 0 : start + late_;
+		if (!finite_) return { x, first };
 		// on a trace that ends before the start nothing is asked of a clause
 		// that needs no step
-		if (finite_ && start > 0 && !past_end(n))
-			x = f_.disj(f_.neg(f_.alive_at(start)), x);
-		return { x, written_ ? 0 : start + late_ };
+		if (start > 0) x = past_end(n).value_or(true)
+			? f_.disj(f_.neg(f_.alive_at(start)), x)
+			: f_.conj(f_.alive_at(start), x);
+		const node off = f_.neg(f_.alive(0));
+		typename clause::end end{ off, f_.disj(off, f_.alive(0)) };
+		for (int d = 1; d <= late_; ++d) {
+			const node now = f_.alive(d);
+			const node runs = f_.disj(now, f_.neg(f_.alive(d - 1)));
+			end.over = f_.conj(end.over, f_.neg(now));
+			end.runs = f_.conj(end.runs, written_
+				? f_.disj(f_.before(d), runs) : runs);
+		}
+		if (late_ > 0 && written_)
+			end.over = f_.conj(f_.neg(f_.before(late_)), end.over);
+		return { x, first, end };
 	}
 	// The value of @p n after the end of the trace.
 	std::optional<bool> past_end(node n) {
