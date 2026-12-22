@@ -111,6 +111,9 @@ struct table_step_provider : step_provider<node> {
 	std::optional<size_t> strategy_state() const override;
 	/// @brief The from_start lookback, 0 otherwise.
 	int_t lookback() const override;
+	/// @brief The function that puts the strategy back to the state it is
+	/// in, with the values before step 0 and those chosen so far.
+	std::function<void()> place() override;
 	/// @brief Return to the initial state and drop the values before step
 	/// 0, the values found so far and the fresh-element ledger.
 	void reset() override;

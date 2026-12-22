@@ -159,6 +159,20 @@ struct fresh_element_ledger {
 				!= exclusion.end());)
 	}
 
+	/// How much the ledger holds; what was recorded after it can be taken
+	/// back (forget_since), as a step that fails does.
+	struct extent { size_t generators = 0, pins = 0; };
+	extent reach() const { return { generators.size(), pins.size() }; }
+	/// Takes back what was recorded since the ledger reached @p e.
+	void forget_since(const extent& e) {
+		std::erase_if(committed_index, [&e](const auto& kv) {
+			return kv.second >= e.generators; });
+		if (generators.size() > e.generators) generators.erase(
+			generators.begin() + (std::ptrdiff_t)e.generators,
+			generators.end());
+		if (pins.size() > e.pins) pins.resize(e.pins);
+	}
+
 	// Values actually committed as a step's output (ledger_commit_witness),
 	// distinct from `generators` (mostly the ladder's internal bookkeeping).
 	// A row's target found here needs no disjointness re-check (freeness);

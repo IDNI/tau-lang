@@ -4755,6 +4755,14 @@ struct data_game_step_provider : step_provider<node> {
 	std::optional<size_t> strategy_state() const override {
 		return strategy->state();
 	}
+	std::function<void()> place() override {
+		return [this, at = strategy->where(), kept = found,
+			reach = ledger.reach()]() mutable {
+				strategy->go_to(std::move(at));
+				found = std::move(kept);
+				ledger.forget_since(reach);
+			};
+	}
 	int_t lookback() const override { return (int_t)strategy->depth; }
 	// the raw atom trefs of the strategy's Mealy view, which nothing else
 	// anchors
@@ -4888,6 +4896,12 @@ struct composite_step_provider : step_provider<node> {
 		return h;
 	}
 	void reset() override { for (auto& part : parts) part->reset(); }
+	std::function<void()> place() override {
+		std::vector<std::function<void()>> back;
+		for (auto& part : parts) back.push_back(part->place());
+		return [back = std::move(back)] {
+			for (const auto& put_back : back) put_back(); };
+	}
 	void collect_live_refs(std::unordered_set<tref>& keep) const override {
 		for (const auto& part : parts) part->collect_live_refs(keep);
 	}
@@ -5182,6 +5196,20 @@ interpreter<node>::step_attempt_(const assignment<node>& values,
 				else memory.erase(it->first);
 		}
 	} mem{ memory };
+	// So is the move of its strategy (step_provider::place), and what the
+	// step recorded of the fresh values it chose.
+	struct strategy_undo {
+		std::function<void()> put_back;
+		fresh_element_ledger& ledger;
+		const bool& committed;
+		const fresh_element_ledger::extent reach = ledger.reach();
+		~strategy_undo() {
+			if (committed) return;
+			if (put_back) put_back();
+			ledger.forget_since(reach);
+		}
+	} strategy{ provider_ ? provider_->place() : std::function<void()>{},
+		ledger_, mem.committed };
 	// The run's values of the points that `output-prefer` values name, for
 	// output_preference_atoms while the step is solved. A preference reads
 	// only a value the run has: one that names a point the run cannot read

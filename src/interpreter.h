@@ -511,6 +511,19 @@ struct step_provider {
 	/// @brief Starts the provider's own memory afresh (interpreter::reset).
 	virtual void reset() {}
 
+	/**
+	 * @brief A function that puts the provider back to where it is now;
+	 * empty when no step moves anything in it.
+	 *
+	 * A strategy moves when it produces a step, and the step can still
+	 * fail after that. The interpreter takes such a step back, its values
+	 * and the provider's place both, so that a step at the same time point,
+	 * with these inputs or others, starts from where the failed one did.
+	 * Every provider that keeps a state between steps overrides it. The
+	 * function is used at most once, and before the provider goes away.
+	 */
+	virtual std::function<void()> place() { return {}; }
+
 	/// @brief Adds the trees the provider reads to @p keep, the roots of
 	/// interpreter::maybe_gc.
 	virtual void collect_live_refs(std::unordered_set<tref>& keep) const {

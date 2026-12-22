@@ -1053,6 +1053,156 @@ TEST_SUITE("Strategy execution: reset of a revised data game") {
 	}
 }
 
+// ── EXEC-RTY: a step that fails after the strategy has moved ───────────────
+
+namespace {
+
+// A strategy of the data game for the specification @p text, whose streams
+// are o1 and, when it reads one, i1, of type bv[1].
+std::shared_ptr<data_game_step_provider<node_t>> game_provider(
+	const char* text)
+{
+	tref fm = spec_main(text);
+	REQUIRE(fm != nullptr);
+	std::shared_ptr<data_game_strategy<node_t>> strategy;
+	auto full = ltl_to_safety_formula_full<node_t>(fm, &strategy, true);
+	REQUIRE(full.has_value());
+	REQUIRE(strategy != nullptr);
+	return std::make_shared<data_game_step_provider<node_t>>(strategy, fm);
+}
+
+// Plays @p provider with the values @p inputs of i1 and gives the values of
+// o1. With @p tries, each step is first produced with the other value of i1
+// (the same step, for a specification without inputs) and taken back, when
+// @p put_back, as a step that fails after it was produced is.
+strings play_provider(step_provider<node_t>& provider,
+	const std::vector<int>& inputs, bool tries, bool put_back = true)
+{
+	using tau = tree<node_t>;
+	const size_t tid = get_ba_type_id<node_t>(
+		bv_type<node_t>(1));
+	auto bit = [&](int b) { return b ? tau::_1(tid) : tau::_0(tid); };
+	assignment<node_t> memory;
+	strings out;
+	for (int_t t = 0; t < (int_t)inputs.size(); ++t) {
+		tref i1 = build_in_var_at_n<node_t>("i1", t, tid);
+		if (tries) {
+			auto back = provider.place();
+			memory[i1] = bit(!inputs[(size_t)t]);
+			auto lost = provider.produce({}, memory, t, t);
+			if (put_back) back();
+		}
+		memory[i1] = bit(inputs[(size_t)t]);
+		auto r = provider.produce({}, memory, t, t);
+		if (!r.has_value() || !r.value()) { out.push_back("none"); break; }
+		tref o1 = build_out_var_at_n<node_t>("o1", t, tid);
+		auto it = r.value()->find(o1);
+		if (it == r.value()->end()) { out.push_back("free"); continue; }
+		memory[o1] = it->second;
+		out.push_back(tau::get(it->second).to_str());
+	}
+	return out;
+}
+
+// A provider whose @p fail_at th step fails once, after the provider it wraps
+// has moved, as a step does whose solution cannot be completed.
+struct failing_provider : step_provider<node_t> {
+	std::shared_ptr<step_provider<node_t>> inner;
+	size_t fail_at, calls = 0;
+	failing_provider(std::shared_ptr<step_provider<node_t>> p, size_t n)
+		: inner(std::move(p)), fail_at(n) {}
+	result<std::optional<solution<node_t>>> produce(const trefs& spec,
+		const assignment<node_t>& memory, int_t t, int_t ft) override
+	{
+		auto r = inner->produce(spec, memory, t, ft);
+		if (calls++ != fail_at) return r;
+		result<std::optional<solution<node_t>>> failed;
+		return failed.with_error(code::solver_error, "this step fails");
+	}
+	std::optional<trefs> read_set(const trefs& vars) const override {
+		return inner->read_set(vars);
+	}
+	int_t lookback() const override { return inner->lookback(); }
+	void collect_live_refs(std::unordered_set<tref>& keep) const override {
+		inner->collect_live_refs(keep);
+	}
+	std::function<void()> place() override { return inner->place(); }
+};
+
+} // namespace
+
+TEST_SUITE("Strategy execution: a step taken back") {
+
+	// o1 alternates for ever, and with i1 it answers the inputs so far: the
+	// strategies have a state that every step moves.
+	const char* alternating = "G(F([t > 0] && o1[t]:bv[1] = 1 "
+		"&& o1[t-1]:bv[1] = 0)).";
+	const char* answering = "G((i1[t]:bv[1] = 1 -> F(o1[t]:bv[1] = 1)) "
+		"&& F(o1[t]:bv[1] = 0)).";
+
+	TEST_CASE("[EXEC-RTY-01] a strategy put back plays as if the step had "
+		"not been tried" * doctest::skip(!ltlsynt_available()))
+	{
+		const std::vector<std::vector<int>> all = { { 0, 0, 0, 0, 0, 0 },
+			{ 1, 0, 0, 1, 1, 0 }, { 0, 1, 1, 0, 0, 1 },
+			{ 1, 1, 1, 1, 1, 1 } };
+		for (const char* text : { alternating, answering })
+			for (const auto& inputs : all) {
+				CAPTURE(text);
+				auto plain = game_provider(text);
+				auto tried = game_provider(text);
+				CHECK(play_provider(*tried, inputs, true)
+					== play_provider(*plain, inputs, false));
+			}
+	}
+
+	// The check above can fail: without the way back the two part.
+	TEST_CASE("[EXEC-RTY-02] a strategy that is not put back starts from "
+		"another place" * doctest::skip(!ltlsynt_available()))
+	{
+		const std::vector<int> inputs(6, 0);
+		auto plain = game_provider(alternating);
+		auto moved = game_provider(alternating);
+		CHECK(play_provider(*moved, inputs, true, false)
+			!= play_provider(*plain, inputs, false));
+	}
+
+	TEST_CASE("[EXEC-RTY-03] a run goes on from where the failed step "
+		"started" * doctest::skip(!ltlsynt_available()))
+	{
+		const size_t tid = get_ba_type_id<node_t>(bv_type<node_t>(1));
+		auto run_failing_at = [&](size_t fail_at) {
+			io_context<node_t> ctx;
+			auto o1 = std::make_shared<vector_output_stream>();
+			ctx.add_output("o1", tid, o1);
+			auto game = game_provider(alternating);
+			const int_t lookback = game->lookback();
+			auto i = interpreter<node_t>::make_table_interpreter(ctx,
+				std::make_shared<failing_provider>(game, fail_at),
+				lookback);
+			REQUIRE(i.has_value());
+			size_t failures = 0;
+			while (o1->get_values().size() < 6 && failures < 2) {
+				const auto at = i.value().time_point;
+				auto r = api<node_t>::step(i.value(), {}, false);
+				if (r.has_value()) continue;
+				++failures;
+				// the step is not taken, and can be taken again
+				CHECK(i.value().time_point == at);
+				CHECK(!i.value().stopped_midway);
+			}
+			CHECK(failures == (fail_at < 6 ? 1u : 0u));
+			return o1->get_values();
+		};
+		const auto plain = run_failing_at(100);
+		CHECK(plain.size() == 6);
+		for (size_t n = 0; n < 5; ++n) {
+			CAPTURE(n);
+			CHECK(run_failing_at(n) == plain);
+		}
+	}
+}
+
 // The strategy of the abstraction runs as a safety formula only within the
 // bounds that guard the stack (ltl_executable_max_depth). Past them it is
 // no answer while the data game on formulas gives the strategy to play: the
