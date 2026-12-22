@@ -825,6 +825,8 @@ include(tau-common)
 include(tau-heavy-pool)
 # the layered instantiation of the pack's templates: -DTAU_PACK_SHARDS=N
 include(tau-pack-shards)
+# precompiled headers ccache can cache: tau_pch_cacheable()
+include(tau-pch)
 
 # The installed SDK is prebuilt, so its LTO tuple must match Tau's instead of
 # being forced. A mismatch is a hard error that names both fixes.

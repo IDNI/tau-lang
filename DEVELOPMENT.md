@@ -54,6 +54,7 @@ The `debug` presets build with `-O0 -DDEBUG -ggdb3` into `build/debug/` and turn
 | `TAU_BUILD_BINDING_PYTHON_NANOBIND` | OFF | Build the nanobind Python binding |
 | `TAU_BUILD_BINDING_PYTHON_CTYPE` | OFF | Build the ctypes Python C ABI shim |
 | `TAU_USE_CCACHE` | ON | Use ccache for faster rebuilds |
+| `TAU_TEST_PCH` | ON with clang and gcc | Precompile the headers every C++ suite includes first |
 | `TAU_ADDRESS_SANITIZER` | OFF | Build with ASan |
 | `TAU_LOG_CHANNELS` | OFF | Enable debug/trace logging channels |
 

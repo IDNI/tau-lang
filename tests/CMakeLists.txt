@@ -471,6 +471,42 @@ if(TAU_IS_GNU_OR_CLANG)
 endif()
 add_dependencies(TAU_test_main tau_header)
 
+# _tau_test_compile_options(<target>): the options of every suite, which the
+# precompiled header of the suites must share.
+function(_tau_test_compile_options N)
+	target_compile_definitions_if(${N} PUBLIC TAU_LOG_TRACE_TESTS)
+	if(TAU_IS_GNU_OR_CLANG)
+		target_compile_options(${N} PUBLIC -Wno-unused-function)
+		target_compile_options(${N} PUBLIC -fno-lto)
+		target_link_options(${N} PUBLIC -fno-lto)
+		target_compile_options(${N} PUBLIC
+			-Wstrict-overflow=2 -Wno-error=strict-overflow)
+	endif()
+endfunction()
+
+# The headers every suite starts with (tests/test_pch.h), precompiled once.
+# MSVC and Emscripten builds parse them in each suite.
+set(_tau_test_pch_default OFF)
+if(TAU_IS_GNU_OR_CLANG AND NOT MSVC AND NOT EMSCRIPTEN)
+	set(_tau_test_pch_default ON)
+endif()
+option(TAU_TEST_PCH "Precompile the headers every C++ suite includes first"
+	${_tau_test_pch_default})
+if(TAU_TEST_PCH)
+	file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/test_pch_empty.cpp.in" "")
+	configure_file("${CMAKE_CURRENT_BINARY_DIR}/test_pch_empty.cpp.in"
+		"${CMAKE_CURRENT_BINARY_DIR}/test_pch_empty.cpp" COPYONLY)
+	add_library(TAU_test_pch OBJECT "${CMAKE_CURRENT_BINARY_DIR}/test_pch_empty.cpp")
+	target_setup(TAU_test_pch)
+	target_include_directories(TAU_test_pch PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	_tau_test_compile_options(TAU_test_pch)
+	target_link_libraries(TAU_test_pch PRIVATE ${TAU_STATIC_LIB_NAME} doctest ${TAU_BA_LINK_LIBS})
+	target_precompile_headers(TAU_test_pch PRIVATE
+		"${CMAKE_CURRENT_SOURCE_DIR}/test_pch.h")
+	tau_pch_cacheable(TAU_test_pch)
+	add_dependencies(TAU_test_pch tau_header)
+endif()
+
 # Build and register one test target from an explicit source path, so a suite
 # can live outside the directory that adds it -- a BA's own tests do.
 function(_tau_add_test_target N src work_dir)
@@ -479,9 +515,14 @@ function(_tau_add_test_target N src work_dir)
 	target_include_directories(${N} PUBLIC ${work_dir})
 	# extern template declarations for the test BA packs, instantiated in libTAU
 	# test_cvc5 is skipped: its own file-scope TermManager collides with tau.h's;
-	# test_platform_macros too: it defines its macros before any header
+	# test_platform_macros too: it defines its macros before any header, and
+	# includes this one itself after them
 	set(_no_test_pack test_cvc5 test_platform_macros)
-	if(NOT "${N}" IN_LIST _no_test_pack)
+	if(NOT "${N}" IN_LIST _no_test_pack AND TARGET TAU_test_pch)
+		# test_pch.h starts with extern_template_test_pack.h
+		target_precompile_headers(${N} REUSE_FROM TAU_test_pch)
+		tau_pch_cacheable(${N})
+	elseif(NOT "${N}" IN_LIST _no_test_pack)
 		if(MSVC)
 			target_compile_options(${N} PUBLIC
 				/FI${PROJECT_SOURCE_DIR}/src/extern_template_test_pack.h)
@@ -502,14 +543,7 @@ function(_tau_add_test_target N src work_dir)
 	target_compile_definitions(${N} PRIVATE
 		TAU_TEST_EXE_PATH="$<TARGET_FILE:${N}>")
 	add_dependencies(${N} tau_header)
-	target_compile_definitions_if(${N} PUBLIC TAU_LOG_TRACE_TESTS)
-	if(TAU_IS_GNU_OR_CLANG)
-		target_compile_options(${N} PUBLIC -Wno-unused-function)
-		target_compile_options(${N} PUBLIC -fno-lto)
-		target_link_options(${N} PUBLIC -fno-lto)
-		target_compile_options(${N} PUBLIC
-			-Wstrict-overflow=2 -Wno-error=strict-overflow)
-	endif()
+	_tau_test_compile_options(${N})
 	if(EMSCRIPTEN)
 		# the generated grammar tables overflow the default 64KiB wasm stack
 		# at module load. With -pthread, memory is shared and cannot grow at
