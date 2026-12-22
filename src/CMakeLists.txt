@@ -88,6 +88,7 @@ set(TAU_SOURCES
 	hoa_scan.cpp
 	ltl_strategy_minimize.cpp
 	ltl_synth_game.cpp
+	tau_options.cpp
 )
 
 # The start-up check of the cvc5 library version (backends/cvc5/cvc5_version.h)
