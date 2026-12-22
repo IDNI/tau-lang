@@ -620,10 +620,11 @@ private:
 			return it->second;
 		std::vector<int> es;
 		for (const cube& c : cubes(x)) es.push_back(event_of(c));
-		return events_[x] = any(es);
+		const int e = any(es);
+		return no_rule_ ? bottom_ : events_[x] = e;
 	}
 	int event_of(const cube& c) {
-		return or_tracked(event_by_rule(c), [&] {
+		return or_tracked([&] { return event_by_rule(c); }, [&] {
 			return at_start_tracked(until_(true_,
 				formula_of(c.past, c.always, c.until))); });
 	}
@@ -794,10 +795,11 @@ private:
 			return it->second;
 		std::vector<int> es;
 		for (const cube& c : cubes(x)) es.push_back(recurrence_of(c));
-		return recurrences_[x] = any(es);
+		const int e = any(es);
+		return no_rule_ ? bottom_ : recurrences_[x] = e;
 	}
 	int recurrence_of(const cube& c) {
-		return or_tracked(recurrence_by_rule(c), [&] {
+		return or_tracked([&] { return recurrence_by_rule(c); }, [&] {
 			return recurrence_tracked(
 				formula_of(c.past, c.always, c.until)); });
 	}
@@ -855,14 +857,17 @@ private:
 	}
 	int at_start(int x) {
 		if (no_rule_) return bottom_;
-		const size_t before = tracked_;
-		const int e = or_tracked(at_start_by_rule(x),
-			[&] { return at_start_tracked(x); });
-		// the flags of a formula without the fixed step are fewer than
-		// those that follow both of its values
-		const int c = tracked_ == before || is_past(x) ? -1 : fixed_in(x);
-		return c < 0 ? e : by_fixed(x, c,
-			[&](int y) { return at_start(y); });
+		const op k = f_[x].k;
+		// the operands of these are asked each on its own
+		if (is_past(x) || is_always(x) || k == op::conj || k == op::disj)
+			return at_start_by_rule(x);
+		return or_tracked([&] { return at_start_by_rule(x); }, [&] {
+			// the flags of a formula without the fixed step are fewer than
+			// those that follow both of its values
+			const int c = fixed_in(x);
+			return c < 0 ? at_start_tracked(x) : by_fixed(x, c,
+				[&](int y) { return at_start(y); });
+		});
 	}
 	int at_start_by_rule(int x) {
 		const formula f = f_[x];
@@ -902,13 +907,40 @@ private:
 	// not go back to the rules above, which could undo them: each has fewer
 	// temporal subformulas, or fewer or smaller weak untils over an until.
 
-	template <typename F>
-	int or_tracked(int by_rule, F tracked) {
-		if (!std::exchange(no_rule_, false)) return by_rule;
-		++tracked_;
-		return tracked();
+	// What the rules make of a formula. Where none applies to a part of it,
+	// it is followed as a whole or that part is, whichever reads fewer flags.
+	template <typename R, typename F>
+	int or_tracked(R by_rule, F tracked) {
+		++depth_;
+		const int e = by_rule();
+		--depth_;
+		if (!no_rule_) return e;
+		if (depth_ > 0) return bottom_;
+		no_rule_ = false;
+		const int whole = tracked(), parts = by_rule();
+		if (std::exchange(no_rule_, false)) return whole;
+		return flags_of(parts) < flags_of(whole) ? parts : whole;
 	}
-	size_t tracked_ = 0; // how often no rule applied
+	int depth_ = 0; // how many of these are under way
+	size_t flags_of(int e) const {
+		std::vector<int> todo;
+		literals(e, todo);
+		for (int& x : todo) x = e_[x].of;
+		std::set<int> met;
+		size_t flags = 0;
+		while (!todo.empty()) {
+			const int x = todo.back();
+			todo.pop_back();
+			if (x < 0 || !met.insert(x).second) continue;
+			const formula f = f_[x];
+			if (f.k == op::letter || f.k == op::fixed) continue;
+			flags += f.k == op::since;
+			todo.push_back(f.a);
+			if (f.k == op::conj || f.k == op::disj || f.k == op::since)
+				todo.push_back(f.b);
+		}
+		return flags;
+	}
 	int find(int x, op k) const {
 		return find(x, [&](int y) { return f_[y].k == k; });
 	}

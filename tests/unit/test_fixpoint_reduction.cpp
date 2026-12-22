@@ -855,6 +855,11 @@ TEST_SUITE("the size of the game") {
 			" (R (R (& (| p i) (! i)) (& q (! p)))"
 			" (W (R p (! i)) (G (| p i)))))") < 4000);
 	}
+	TEST_CASE("an until over weak untils is followed as a whole") {
+		CHECK(vertices("(U (& (W q@1 i) (W i p)) (G q))") < 60);
+		CHECK(vertices("(U (& (W i@2 i) (W q (& i@1 p[1]))) (G (! q)))")
+			< 200);
+	}
 	TEST_CASE("weak untils and their negations do not multiply") {
 		CHECK(vertices("(F (! (| (| (U (| p (! p)) i) (W (! p) (! p)))"
 			" (-> (W (! q) (! q)) (G (| q i))))))") <= 12);
