@@ -42,6 +42,14 @@
 
 namespace idni::tau_lang {
 
+/// Whether the operator node @p o has `int[n]` operands and a meaning that
+/// depends on the sign. Declared here for the hooks, which are defined before
+/// it when this header is the first one included.
+namespace bv_lowering_detail {
+template <NodeType node>
+bool reads_sign(const tree<node>& o);
+}
+
 /**
  * @brief The bits of the term @p t (a `bf` node) as a term of `bv[n]`, n its
  * width: a cast to the same width, left out where @p t is itself a cast of a
