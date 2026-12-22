@@ -476,19 +476,19 @@ add_repl_test(run_cmd-ltl_aba_execution-g11_05_bv_g_dec255_7steps
 
 # Group 12: bv G input mirroring + LTL operators (g12_04 is shape-minimal)
 #   for 01..04 -> reuse ${BVONES}; g12_04 is SHAPE-MINIMAL, probed live) ────
-# ${BVONES} holds bare 1s, each all ones (255 at bv[8]), as a bare 1 in a formula
+# ${BVONES} holds bare 1s, each the number one, which a run writes as { 1 }
 add_repl_test(run_cmd-ltl_aba_execution-g12_01_bv_mirror_3steps
 	"i1:bv[8] := in file(\\\"${BVONES}\\\"). o1:bv[8] := out console. run 3 steps G (o1[t]:bv[8] = i1[t]:bv[8])."
-	"o1\\[0\\] := 255[\r\n].*o1\\[1\\] := 255[\r\n].*o1\\[2\\] := 255[\r\n]" REQUIRES hostfs)
+	"o1\\[0\\] := \\{ 1 \\}[\r\n].*o1\\[1\\] := \\{ 1 \\}[\r\n].*o1\\[2\\] := \\{ 1 \\}[\r\n]" REQUIRES hostfs)
 add_repl_test(run_cmd-ltl_aba_execution-g12_02_bv_mirror_4steps
 	"i1:bv[8] := in file(\\\"${BVONES}\\\"). o1:bv[8] := out console. run 4 steps G (o1[t]:bv[8] = i1[t]:bv[8])."
-	"o1\\[0\\] := 255[\r\n].*o1\\[1\\] := 255[\r\n].*o1\\[2\\] := 255[\r\n].*o1\\[3\\] := 255[\r\n]" REQUIRES hostfs)
+	"o1\\[0\\] := \\{ 1 \\}[\r\n].*o1\\[1\\] := \\{ 1 \\}[\r\n].*o1\\[2\\] := \\{ 1 \\}[\r\n].*o1\\[3\\] := \\{ 1 \\}[\r\n]" REQUIRES hostfs)
 add_repl_test(run_cmd-ltl_aba_execution-g12_03_bv_mirror_5steps
 	"i1:bv[8] := in file(\\\"${BVONES}\\\"). o1:bv[8] := out console. run 5 steps G (o1[t]:bv[8] = i1[t]:bv[8])."
-	"o1\\[0\\] := 255[\r\n].*o1\\[1\\] := 255[\r\n].*o1\\[2\\] := 255[\r\n].*o1\\[3\\] := 255[\r\n].*o1\\[4\\] := 255[\r\n]" REQUIRES hostfs)
+	"o1\\[0\\] := \\{ 1 \\}[\r\n].*o1\\[1\\] := \\{ 1 \\}[\r\n].*o1\\[2\\] := \\{ 1 \\}[\r\n].*o1\\[3\\] := \\{ 1 \\}[\r\n].*o1\\[4\\] := \\{ 1 \\}[\r\n]" REQUIRES hostfs)
 add_repl_test(run_cmd-ltl_aba_execution-g12_04_bv_lb1_mirror_5steps
 	"i1:bv[8] := in file(\\\"${BVONES}\\\"). o1:bv[8] := out console. run 5 steps G ([t > 0] -> (o1[t]:bv[8] = i1[t-1]:bv[8]))."
-	"o1\\[0\\] := 0[\r\n].*o1\\[1\\] := 255[\r\n].*o1\\[2\\] := 255[\r\n].*o1\\[3\\] := 255[\r\n].*o1\\[4\\] := 255[\r\n]" REQUIRES hostfs)
+	"o1\\[0\\] := 0[\r\n].*o1\\[1\\] := \\{ 1 \\}[\r\n].*o1\\[2\\] := \\{ 1 \\}[\r\n].*o1\\[3\\] := \\{ 1 \\}[\r\n].*o1\\[4\\] := \\{ 1 \\}[\r\n]" REQUIRES hostfs)
 add_repl_test(run_cmd-ltl_aba_execution-g12_05_bv_f_b10110101_4steps
 	"o1:bv[8] := out console. run 4 steps F (o1[t]:bv[8] = {#b10110101}:bv[8])."
 	"o1\\[[0-9]+\\] := 181[\r\n]" REQUIRES ltlsynt)
@@ -590,13 +590,22 @@ add_multiline_repl_test(run_cmd-braced_value-bv
 add_multiline_repl_test(run_cmd-braced_value-bv_family
 	"o1\\[0\\] := \\{ 1 \\}"
 	STDIN "run always (o1[t]:bv[8] = i1[t]:bv[8]).\\n{ #x01 }:bv\\n")
-# A bare 1 given to a bv input is all ones, as in a formula; the number one is
-# braced. A run writes each value so that an input reads it back: all ones as
-# a number, the number one braced. At bv[1] the two are one value, written 1.
-add_multiline_repl_test(run_cmd-bv_bare_one_input_is_all_ones
-	"o1\\[0\\] := 15[\r\n]"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o1\\[0\\] := 1[\r\n]"
+# A bare decimal given to a bv input is the number: a bare 1 is the number
+# one (in a formula a bare 1 is all ones). A run writes each value so that it
+# reads back as itself: all ones as its number, the number one braced, which
+# an input reads as the number one again. At bv[1] the two are one value,
+# written 1.
+add_multiline_repl_test(run_cmd-bv_bare_one_input_is_the_number_one
+	"o1\\[0\\] := \\{ 1 \\}[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o1\\[0\\] := 1?5[\r\n]"
 	STDIN "run 1 steps G(o1[t]:bv[4] = i1[t]:bv[4])\\n1\\nq\\n")
+add_multiline_repl_test(run_cmd-bv24_bare_one_and_all_ones_read_back
+	"o1\\[0\\] := \\{ 1 \\}[\r\n].*o1\\[1\\] := \\{ 1 \\}[\r\n].*o1\\[2\\] := 16777215[\r\n].*o1\\[3\\] := 16777215[\r\n]"
+	STDIN "run 4 steps G(o1[t]:bv[24] = i1[t]:bv[24])\\n1\\n{ 1 }\\n16777215\\n16777215\\nq\\n")
+# a bare 1 in a formula is still all ones, 255 at bv[8]
+add_multiline_repl_test(run_cmd-bv_formula_one_is_all_ones
+	"o1\\[0\\] := 0[\r\n].*o1\\[1\\] := \\{ 1 \\}[\r\n]"
+	STDIN "run 2 steps G((i1[t]:bv[8] = 1) ? (o1[t]:bv[8] = {1}:bv[8]) : (o1[t]:bv[8] = {0}:bv[8]))\\n1\\n255\\nq\\n")
 add_multiline_repl_test(run_cmd-bv_written_values_read_back
 	"o1\\[0\\] := 15[\r\n].*o1\\[1\\] := \\{ 1 \\}[\r\n].*o1\\[2\\] := 5[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o1\\[[0-9]\\] := 1[\r\n]"
@@ -994,7 +1003,7 @@ add_repl_test(run_cmd-pause_prints_no_error
 # keeps its row. The first row was skipped: o1[0] was 2.
 add_raw_repl_test(run_cmd-file_row_kept_across_console_prompt
 	"printf '1\\n2\\n3\\n' > run_cmd_rows.txt && printf 'i1 : bv[8] := in file(\"run_cmd_rows.txt\").\\ni2 : bv[8] := in console.\\no1 : bv[8] := out console.\\no2 : bv[8] := out console.\\nrun 2 steps always ((o1[t] = i1[t]) && (o2[t] = i2[t]))\\n7\\n8\\nquit\\n' | ${TAU_RUN} -X; rm -f run_cmd_rows.txt"
-	"o1\\[0\\] := 255[^0-9].*o2\\[0\\] := 7[^0-9].*o1\\[1\\] := 2[^0-9].*o2\\[1\\] := 8[^0-9]"
+	"o1\\[0\\] := \\{ 1 \\}[^0-9].*o2\\[0\\] := 7[^0-9].*o1\\[1\\] := 2[^0-9].*o2\\[1\\] := 8[^0-9]"
 	FAIL_REGEX "stream has ended" REQUIRES hostfs bv)
 
 # A step keeps the report of each path and probe it rejected on its way to

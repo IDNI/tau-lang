@@ -68,9 +68,10 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	}
 
 	/**
-	 * @brief Write a value of a stream so that an input reads it back: in
-	 * decimal, but the number one of a width above 1 braced, `{ 1 }`, since
-	 * a bare `1` reads as all ones (parse_value).
+	 * @brief Write a value of a stream so that an input reads it back as
+	 * itself: in decimal, but the number one of a width above 1 braced,
+	 * `{ 1 }`, which is the number one in a formula too, where a bare `1`
+	 * is all ones. An input reads a bare `1` as the number one as well.
 	 */
 	static std::ostream& print_value(std::ostream& os, const bv& x) {
 		if (x.isBitVectorValue() && x.getSort().getBitVectorSize() > 1
@@ -203,13 +204,6 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	parse(const std::string& src, tref type_tree)
 	{
 		return parse_bv<PackBAs...>(src, type_tree);
-	}
-
-	/// A bare stream value: a bare `1` is all ones, as in a formula.
-	static result<typename node_t::constant_with_type>
-	parse_value(const std::string& src, tref type_tree)
-	{
-		return parse_bv_value<PackBAs...>(src, type_tree);
 	}
 
 	// Optional capabilities: bv brings its own decision procedure, so generic

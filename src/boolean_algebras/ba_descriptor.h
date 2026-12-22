@@ -556,8 +556,10 @@ concept ba_has_print_constant = ba_has_descriptor_v<Node, BA>
  * otherwise than the inside of a braced constant: `parse_value(src, t)`.
  *
  * Optional capability, probed at the point of use: absent means a bare
- * value is read with `parse`. bv declares it, since a bare `1` is the top
- * (all ones), as in a formula, while `{1}` is the number one.
+ * value is read with `parse`. tau declares it, to read a bare term over tau
+ * constants as the element it denotes. bv does not: a bare decimal given
+ * to an input is the number, so `1` is the number one (in a formula a
+ * bare `1` is the top, all ones).
  */
 template <typename Node, typename BA>
 concept ba_has_parse_value = ba_has_descriptor_v<Node, BA>
@@ -567,8 +569,10 @@ concept ba_has_parse_value = ba_has_descriptor_v<Node, BA>
 
 /**
  * @brief @p BA writes a stream value (an output of a run) otherwise than
- * `print_constant`: `print_value(os, x)`, so that the text reads back
- * through `parse_value` as @p x. Optional, probed at the point of use.
+ * `print_constant`: `print_value(os, x)`, so that an input reads the text
+ * back as @p x. Optional, probed at the point of use. bv declares it and
+ * writes the number one of a width above 1 as `{ 1 }`, the number one in a
+ * formula too.
  */
 template <typename Node, typename BA>
 concept ba_has_print_value = ba_has_descriptor_v<Node, BA>

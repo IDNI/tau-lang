@@ -285,8 +285,8 @@ result<typename node::constant_with_type> ba_constants<node>::get_input(
 {
 	result<typename node::constant_with_type> r;
 	auto braced = split_braced_constant(value);
-	// bare, a value is read as a formula reads it (bv: `1` is all ones);
-	// braced, as the inside of a constant (`{1}` is the number one)
+	// bare, a value is read through the owner's parse_value, or as the
+	// inside of a constant (bv: `1` is the number one, as `{1}` is)
 	if (!braced) return get_value(value, type_tree);
 	auto& [source, type] = *braced;
 	// Braces around a term of type tau are a syntax error, which the parse

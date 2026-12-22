@@ -3077,12 +3077,29 @@ as written and as printed:
 | `(bv[8]) 1:bv[4]`          | `{15}:bv[8]`: the cast widens `1111` with zeros       |
 | `n {255}:bv[8]`            | prints `1`: an all-ones constant is shown as the top  |
 
-A value given to an input stream reads the same way: `1` given to a `bv[8]`
-input is all ones, `255`, and the number one is `{1}` (or `{1}:bv[8]`, `#x01`).
-Any other number may be given bare (`5`, `#b101`). The output of a run writes
-a value so that an input reads it back as the same value: all ones is `255`,
-and the number one is `{ 1 }` (at `bv[1]`, where the two are one value, `1`).
-In a `solve` solution all ones is `{ 255 }:bv[8]`.
+A value given to an input stream is a number instead: every bare decimal
+given to a bitvector input is the number it names, so `1` given to a `bv[8]`
+input is the number one, the same value as `{1}` (or `{1}:bv[8]`, `#x01`), and
+all ones is `255`. Any number may be given bare (`5`, `#b101`, `16777215` to a
+`bv[24]` input). The output of a run writes each value so that an input reads
+it back as itself: all ones is `255`, and the number one is `{ 1 }`, which is
+the number one in a formula too, where a bare `1` is all ones (at `bv[1]`,
+where the number one and all ones are one value, it is `1`). In a `solve`
+solution all ones is `{ 255 }:bv[8]`. For example:
+
+```
+tau> run 3 steps G(o1[t]:bv[8] = i1[t]:bv[8])
+i1[0] : bv[8] := 1
+o1[0] := { 1 }
+i1[1] : bv[8] := { 1 }
+o1[1] := { 1 }
+i1[2] : bv[8] := 255
+o1[2] := 255
+```
+
+A bare `1` in the formula is still all ones: `G((i1[t]:bv[8] = 1) ?
+(o1[t]:bv[8] = {1}:bv[8]) : (o1[t]:bv[8] = {0}:bv[8]))` writes `{ 1 }` for the
+input `255` and `0` for the input `1`.
 
 Prefer braced constants (`{ #x01 }`, `{1}:bv[8]`) whenever a number is
 intended, and read a bare `1` in a printed formula as "all ones". Any other
