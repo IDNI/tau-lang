@@ -12,12 +12,12 @@ endforeach()
 list(JOIN _bdd_pairs "|" _bdd_sum)
 set(_bdd_names ${_bdd_a} ${_bdd_b})
 list(JOIN _bdd_names "|" _bdd_order)
-set(_bdd_query "sat x:sbf = {${_bdd_sum}}:sbf")
+set(_bdd_query "sat ex x x:sbf = {${_bdd_sum}}:sbf")
 
 add_repl_test(bdd_capacity-fresh "${_bdd_query}" ": T" NO_TRACE)
 add_multiline_repl_test(bdd_capacity-grouped_order
 	"%1: T[\r\n].*%1: T[\r\n].*%2: F[\r\n]"
-	"sat y:sbf = {${_bdd_order}}:sbf" "${_bdd_query}"
+	"sat ex y y:sbf = {${_bdd_order}}:sbf" "${_bdd_query}"
 	"sat {${_bdd_sum}}:sbf = 0"
 	FLAGS --benchmarks=false -S error)
 

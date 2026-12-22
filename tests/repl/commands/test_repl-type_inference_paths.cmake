@@ -50,10 +50,10 @@ add_repl_test(type_inference_paths-sibling_quantifiers_later_type
 	"Incompatible type information in 0, expected :tau, found :sbf \\(a has :tau\\)"
 	FAIL_REGEX "%[0-9]+:|produced no tree" REQUIRES sbf)
 add_repl_test(type_inference_paths-sibling_quantifiers_earlier_type
-	"sat a = 0:sbf && (ex z a = z)" "%1: T"
+	"sat ex a (a = 0:sbf && (ex z a = z))" "%1: T"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|Incompatible type|: F" REQUIRES sbf)
 add_repl_test(type_inference_paths-sibling_quantifiers_universal
-	"sat a = 0:sbf && (all z a = z)" "%1: F"
+	"sat ex a (a = 0:sbf && (all z a = z))" "%1: F"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|Incompatible type|: T" REQUIRES sbf)
 add_repl_test(type_inference_paths-sibling_quantifiers_transitive
 	"sat a = b && (ex z a = z) && b = 0:sbf"
@@ -64,7 +64,7 @@ add_repl_test(type_inference_paths-sibling_quantifiers_outer_scope
 	"Incompatible type information in 0, expected :tau, found :sbf \\(a has :tau\\)"
 	FAIL_REGEX "%[0-9]+:|produced no tree" REQUIRES sbf)
 add_repl_test(type_inference_paths-sibling_quantifiers_shadowing
-	"sat a = 0:sbf && b = 1:bv[1] && (ex z a = z) && (ex z b = z)" "%1: T"
+	"sat <:a> = 0:sbf && <:b> = 1:bv[1] && (ex z <:a> = z) && (ex z <:b> = z)" "%1: T"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|Incompatible type|: F" REQUIRES sbf bv)
 add_repl_test(type_inference_paths-sibling_quantifiers_real_conflict
 	"sat (ex z:sbf a = z) && a = 1:bv[1]" "Incompatible type information"

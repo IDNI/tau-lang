@@ -1141,16 +1141,17 @@ struct api {
 	 * go that it refuses a specification for before it builds a program
 	 * (get_interpreter(tau_spec&)): a stream of @p spec as written, its
 	 * main formula and every definition given with it, called or not,
-	 * that bears a name Tau keeps for its own streams, and, with
-	 * @p free_variables, a variable that the normal form `run` builds its
-	 * program from leaves free.
+	 * that bears a name Tau keeps for its own streams, and a free
+	 * variable: with @p normal_form one that the normal form `run` builds
+	 * its program from leaves free, else one of @p spec as it is written.
 	 *
-	 * realizable() and unsat_core() of realizability ask both, sat(),
-	 * valid(), valid_spec() and unsat_core() of satisfiability the reserved
-	 * names only: they decide open formulas. Each asks once, of the input
-	 * the user gave, and refuses such a specification before it decides
-	 * it, with the error `run` gives: the same code (invalid_argument),
-	 * message and offending name. Every stream of @p spec is read as the
+	 * realizable() and unsat_core() of realizability ask with the normal
+	 * form, sat(), valid(), valid_spec() and unsat_core() of
+	 * satisfiability without: they decide formulas `run` need not take.
+	 * Each asks once, of the input the user gave, and refuses such a
+	 * specification before it decides it, with the error `run` gives: the
+	 * same code (invalid_argument) and offending name. Every stream of
+	 * @p spec is read as the
 	 * user's: what Tau builds of the input (a program set's compiled
 	 * specification, a prepared formula with the marker of a kept warm-up)
 	 * is decided by decide_realizable() and its kin, unchecked. A term of
@@ -1160,7 +1161,7 @@ struct api {
 	 * @return true; `run`'s error for a refused specification, and the
 	 * error `run` gives where it cannot build that normal form.
 	 */
-	static result<bool> run_accepts(tref spec, bool free_variables);
+	static result<bool> run_accepts(tref spec, bool normal_form);
 	/**
 	 * @brief The AIGER circuit (`aag`) of a controller for the spec file
 	 * text @p spec (definitions, then the main formula), whose streams
@@ -1272,20 +1273,6 @@ struct api {
 	/// χ are the complement of a set, `{ always !χ }:tau'`. The REPL's `sat`
 	/// calls it.
 	static void add_sometimes_input_hint(tref spec, result<bool>& r);
-	/// The free variables that `sat`, `unsat` and `valid` read as
-	/// uninterpreted constants, by name, each with the name of its
-	/// constant (`x` and `:x` for <:x>).
-	using free_variable_reading =
-		std::vector<std::pair<std::string, std::string>>;
-	/// Append to @p r, the result of a `sat`, `unsat` or `valid` check,
-	/// one warning naming the free variables the check read as constants
-	/// and those constants (@p read, as the check filled it), quantified
-	/// from the outside: universally when @p universal (`valid`), else
-	/// existentially. Nothing when @p read is empty. A specification
-	/// command refuses free variables instead. The REPL's `sat`, `unsat`
-	/// and `valid` call it.
-	static void add_free_variable_warning(const free_variable_reading& read,
-		result<bool>& r, bool universal);
 	/// @copydoc unrealizable(const std::string&)
 	static result<bool> unrealizable(htref spec);
 
@@ -1316,19 +1303,16 @@ struct api {
 	/// constant whose condition on an uninterpreted constant is not
 	/// computed (Uninterpreted constants).
 	/// A stream named with a reserved internal prefix is refused with the
-	/// error `run` gives. A free variable is decided; a T of a formula with
-	/// one cannot be self-checked, since `run` refuses it: where the check
-	/// applies (self_check_applies), the T carries a warning that says so.
+	/// error `run` gives, and so is a formula with a free variable as
+	/// written, a variable or a function: it is quantified, or written as
+	/// the uninterpreted constant <:x>. unsat, valid, valid_spec and
+	/// unsat_core refuse it as well; `solve` solves for free variables.
 	/// A term of type tau is the set of programs it denotes, and sat asks
 	/// whether it is nonempty (sat means realizable), as realizable()
 	/// decides it.
 	static result<bool> sat(const std::string& formula);
 	/// @copydoc sat(const std::string&)
 	static result<bool> sat(tref formula);
-	/// sat(tref), and in @p read the free variables of the formula it
-	/// decides with the uninterpreted constants it reads them as (a
-	/// variable that simplification removes is not read)
-	static result<bool> sat(tref formula, free_variable_reading& read);
 	/// sat() past its simplify/flatten prefix, for callers (realizable)
 	/// that already simplified and flattened `fm`.
 	static result<bool> sat_prepared(tref fm);
@@ -1339,8 +1323,6 @@ struct api {
 	static result<bool> unsat(const std::string& formula);
 	/// @copydoc unsat(const std::string&)
 	static result<bool> unsat(tref formula);
-	/// unsat(tref), filling @p read as sat(tref, free_variable_reading&)
-	static result<bool> unsat(tref formula, free_variable_reading& read);
 	/// @copydoc unsat(const std::string&)
 	static result<bool> unsat(htref formula);
 
@@ -1354,8 +1336,6 @@ struct api {
 	static result<bool> valid(const std::string& formula);
 	/// @copydoc valid(const std::string&)
 	static result<bool> valid(tref formula);
-	/// valid(tref), filling @p read as sat(tref, free_variable_reading&)
-	static result<bool> valid(tref formula, free_variable_reading& read);
 	/// @copydoc valid(const std::string&)
 	static result<bool> valid(htref formula);
 
@@ -1772,20 +1752,11 @@ private:
 	/// of conjuncts unsat_core tries (see decide_realizable). A T is
 	/// checked on the program `run` makes of @p program, @p fm when null.
 	static result<bool> decide_sat(tref fm, tref program = nullptr);
-	/// decide_sat(tref, tref), filling @p read as
-	/// sat(tref, free_variable_reading&)
-	static result<bool> decide_sat(tref fm, free_variable_reading& read,
-		tref program = nullptr);
 	/// valid_spec() of @p fm without its check of the user's input, which
 	/// valid() and valid_spec() make first. A term of type tau is valid
 	/// when its semantic complement is empty; decide_sat() of one asks
 	/// whether it is nonempty.
 	static result<bool> decide_valid(tref fm);
-	/// Whether the normal form `run` builds its program from leaves a
-	/// variable of @p spec free, the error `run` refuses it for; false
-	/// when that normal form cannot be built, which the self-check then
-	/// reports.
-	static bool run_leaves_free(tref spec);
 };
 
 

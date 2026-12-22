@@ -295,7 +295,7 @@ add_repl_test(ba_paths-qlt_valid_negated_binder_of_another_variable
 	"valid !(ex y:qlt ex w:qlt all z:qlt (z:qlt <= y:qlt || y = z || y = w:qlt))"
 	"%1[^\r\n]*: F[\r\n]" NO_TRACE)
 add_repl_test(ba_paths-qlt_valid_open_binder_of_another_variable
-	"valid ex y:qlt all z:qlt (z:qlt <= y:qlt || y = z || y = w:qlt)"
+	"valid all w ex y:qlt all z:qlt (z:qlt <= y:qlt || y = z || y = w:qlt)"
 	"%1[^\r\n]*: T[\r\n]" NO_TRACE)
 add_repl_test(ba_paths-qlt_normalize_keeps_bounds_under_another_binder
 	"normalize ex y:qlt (w:qlt != {9}:qlt && ex z:qlt (z:qlt = w:qlt && {0}:qlt <= w && w < {1}:qlt && z:qlt < y:qlt))"

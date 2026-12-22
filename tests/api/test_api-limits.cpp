@@ -279,13 +279,13 @@ TEST_SUITE("Tau API - runtime limits") {
 		}
 		{
 			limits_reading read(2s);
-			auto r = tau_api::sat("x = 0");
+			auto r = tau_api::sat("ex x x = 0");
 			CHECK_FALSE( r.has_value() );
 			CHECK( says(r.report(), "time limit reached") );
 		}
 		// nothing is left to charge: the next call is answered
 		CHECK( limits_spent_reading() == clock::duration::zero() );
-		auto next = tau_api::sat("x = 0");
+		auto next = tau_api::sat("ex x x = 0");
 		REQUIRE( next.has_value() );
 		CHECK( next.value() );
 		time_limit_param = st;
@@ -351,9 +351,9 @@ TEST_SUITE("Tau API - runtime limits") {
 	// to the position the parser was reading.
 	TEST_CASE("the time limit stops the reading of a long formula") {
 		using clock = std::chrono::steady_clock;
-		std::string fm = "x1 != y1";
-		for (size_t i = 2; i <= 320; ++i) fm += " && x"
-			+ std::to_string(i) + " != y" + std::to_string(i);
+		std::string fm = "<:x1> != <:y1>";
+		for (size_t i = 2; i <= 320; ++i) fm += " && <:x"
+			+ std::to_string(i) + "> != <:y" + std::to_string(i) + ">";
 		const size_t st = time_limit_param;
 		time_limit_param = 1;
 		const auto start = clock::now();

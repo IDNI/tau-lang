@@ -1693,44 +1693,6 @@ rewriter::rules registered_definitions_called(tref fm,
 	return called;
 }
 
-/** @internal @copydoc free_variable_constants @endinternal */
-template <NodeType node>
-std::vector<std::string> free_variable_constants(const trefs& fms,
-	const std::vector<std::string>& names)
-{
-	using tau = tree<node>;
-	// the constants and the variables written, by the name of their root:
-	// `:p` for the member `:p.a` of <:p>, x for the member x.a
-	std::set<std::string> uconsts, vars;
-	auto root = [](const std::string& s) { return s.substr(0, s.find('.')); };
-	auto visit = [&](tref n) {
-		const tau& t = tau::get(n);
-		if (t.is(tau::uconst_name)) uconsts.insert(root(t.get_string()));
-		else if (t.is(tau::variable) && !t.child_is(tau::io_var)
-			&& !t.child_is(tau::uconst_name))
-		{
-			const std::string name = root(get_var_name<node>(n));
-			if (name.find(':') != std::string::npos) uconsts.insert(name);
-			else vars.insert(name);
-		}
-		return true;
-	};
-	for (tref fm : fms) if (fm) pre_order<node>(fm).visit_unique(visit);
-	// <:x> when it is not written; else <:x_k>, k the least number for which
-	// neither <:x_k> nor a variable x_k is written. Two names never share a
-	// constant: x_k names no variable, and the number after the last `_`
-	// gives x back.
-	std::vector<std::string> out;
-	for (const auto& n : names) {
-		std::string c = n;
-		for (size_t k = 1; uconsts.contains(":" + c)
-			|| (c != n && vars.contains(c)); ++k)
-				c = n + "_" + std::to_string(k);
-		out.push_back(":" + c);
-	}
-	return out;
-}
-
 // Returns true, with a warning naming the constant, at the first converted
 // Tau-formula constant that is not closed; constants not converted yet
 // (BA constant id 0) are skipped. Fails when is_closed fails.

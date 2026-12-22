@@ -137,16 +137,16 @@ add_repl_test(line_commands_apart-free_variable_widths
 	"%2: \\(x:bv\\[8\\]\\*y\\)' = 0"
 	FAIL_REGEX "Incompatible type information|${TAU_REPL_DEFAULT_FAIL_REGEX}")
 add_repl_test(line_commands_apart-earlier_type_not_taken
-	"sat x:bv[1] = 0. valid x = 0 || x = 1"
+	"sat <:x>:bv[1] = 0. valid all x (x = 0 || x = 1)"
 	"%2: F[\r\n]" FAIL_REGEX "%2: T|${TAU_REPL_DEFAULT_FAIL_REGEX}")
 add_repl_test(line_commands_apart-later_type_not_taken
-	"valid x = 0 || x = 1. sat x:bv[1] = 0"
+	"valid all x (x = 0 || x = 1). sat <:x>:bv[1] = 0"
 	"%1: F[\r\n]" FAIL_REGEX "%1: T|${TAU_REPL_DEFAULT_FAIL_REGEX}")
 add_repl_test(line_commands_apart-later_stream_type_not_taken
 	"valid o1[0] = 0 || o1[0] = 1. sat o1[0]:bv[1] = 0"
 	"%1: F[\r\n]" FAIL_REGEX "%1: T")
 add_repl_test(line_commands_apart-definition_known_later
-	"f(x:bv[8]) := x + 1. valid f(y) = y + 1"
+	"f(x:bv[8]) := x + 1. valid all y (f(y) = y + 1)"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|${TAU_REPL_DEFAULT_FAIL_REGEX}")
 add_repl_test(line_commands_apart-stream_type_known_later
 	"sat o1[0]:bv[1] = 0. valid o1[0] = 0 || o1[0] = 1"

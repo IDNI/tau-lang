@@ -10,18 +10,18 @@ set(_sat_zero_verdict ": [TF](\r|\n|$)|Assertion|Segmentation fault|terminate ca
 # the sat command checks if a Tau formula is satisfiable and prints T or F
 add_repl_test(sat_cmd-t "sat T" ": T")
 add_repl_test(sat_cmd-f "sat F" ": F")
-add_repl_test(sat_cmd-formula "sat x = 0" ": T")
+add_repl_test(sat_cmd-formula "sat ex x (x = 0)" ": T")
 
 # satisfiable formulas
-add_repl_test(sat_cmd-wff_sat   "sat X = 0"        ": T")
-add_repl_test(sat_cmd-wff_sat2  "sat X != 0"       ": T")
-add_repl_test(sat_cmd-disjunct  "sat X = 0 || Y = 0" ": T")
+add_repl_test(sat_cmd-wff_sat   "sat ex X (X = 0)"        ": T")
+add_repl_test(sat_cmd-wff_sat2  "sat ex X (X != 0)"       ": T")
+add_repl_test(sat_cmd-disjunct  "sat ex X, Y (X = 0 || Y = 0)" ": T")
 
 # unsatisfiable formulas
-add_repl_test(sat_cmd-contradiction "sat X = 0 && X != 0" ": F")
+add_repl_test(sat_cmd-contradiction "sat ex X (X = 0 && X != 0)" ": F")
 
 # with rec-relation defs
-add_repl_test(sat_cmd-rr_pred "p(X) := X = 0. sat p(t)" ": T")
+add_repl_test(sat_cmd-rr_pred "p(X) := X = 0. sat ex t (p(t))" ": T")
 
 # history references
 add_repl_test(sat_cmd-mem_rel  "T.   sat %-0"  "%1[^:]*: T.*%[0-9]+[^:]*: T")
@@ -70,11 +70,11 @@ add_repl_test(sat_cmd-oscillating_definition
 # not after the time limit. The term spelling `'` too. The control, a double
 # negation that two definitions build, still expands and is decided.
 add_repl_test(sat_cmd-self_negating_definition_in_the_spec
-	"sat f136(x) := !f136(x). f136(y)."
+	"sat f136(x) := !f136(x). ex y f136(y)."
 	"definition expansion oscillates" FAIL_REGEX "%[0-9]+: |time limit"
 	FLAGS --time-limit 30 TIMEOUT 60)
 add_repl_test(sat_cmd-self_complementing_definition_in_the_spec
-	"sat f137(x) := f137(x)'. f137(y) = 0."
+	"sat f137(x) := f137(x)'. ex y f137(y) = 0."
 	"definition expansion oscillates" FAIL_REGEX "%[0-9]+: |time limit"
 	FLAGS --time-limit 30 TIMEOUT 60)
 add_repl_test(sat_cmd-double_negation_through_two_definitions_control
@@ -102,10 +102,10 @@ add_repl_test(sat_cmd-issue137_invariant_unsat_fast "sat G (o1[t]:bv[2] > {3}:bv
 
 # issue #130: equality substitution looped forever on a representative that
 # contained its own class member and ended in std::bad_alloc
-add_repl_test(sat_cmd-issue130_self_absorbing_x "sat x = x & y' && x' != 0" ": T" TIMEOUT 30)
-add_repl_test(sat_cmd-issue130_self_absorbing_a "sat a = a & b && a' != 0" ": T" TIMEOUT 30)
-add_repl_test(sat_cmd-issue130_negated_alias "sat x = x & y' && z = x'" ": T" TIMEOUT 30)
-add_repl_test(sat_cmd-issue130_sbf "sat x:sbf = x:sbf & y:sbf' && x:sbf' != 0" ": T" TIMEOUT 30)
+add_repl_test(sat_cmd-issue130_self_absorbing_x "sat ex x, y (x = x & y' && x' != 0)" ": T" TIMEOUT 30)
+add_repl_test(sat_cmd-issue130_self_absorbing_a "sat ex a, b (a = a & b && a' != 0)" ": T" TIMEOUT 30)
+add_repl_test(sat_cmd-issue130_negated_alias "sat ex x, y, z (x = x & y' && z = x')" ": T" TIMEOUT 30)
+add_repl_test(sat_cmd-issue130_sbf "sat ex x, y (x:sbf = x:sbf & y:sbf' && x:sbf' != 0)" ": T" TIMEOUT 30)
 add_repl_test(sat_cmd-issue130_normalize "n x = x & y' && x' != 0" ": .*x' != 0" TIMEOUT 30)
 
 # The Boole decomposition of x1 ^ ... ^ xn is a DAG with two distinct
@@ -113,13 +113,13 @@ add_repl_test(sat_cmd-issue130_normalize "n x = x & y' && x' != 0" ": .*x' != 0"
 # result, the equality substitution over it and the quantifier renaming must
 # each process a shared subterm once, or n=32 never finishes.
 add_repl_test(sat_cmd-xor_ladder_sat
-	"sat x1 ^ x2 ^ x3 ^ x4 ^ x5 ^ x6 ^ x7 ^ x8 ^ x9 ^ x10 ^ x11 ^ x12 ^ x13 ^ x14 ^ x15 ^ x16 ^ x17 ^ x18 ^ x19 ^ x20 ^ x21 ^ x22 ^ x23 ^ x24 ^ x25 ^ x26 ^ x27 ^ x28 ^ x29 ^ x30 ^ x31 ^ x32 = 0"
+	"sat ex x1, x10, x11, x12, x13, x14, x15, x16, x17, x18, x19, x2, x20, x21, x22, x23, x24, x25, x26, x27, x28, x29, x3, x30, x31, x32, x4, x5, x6, x7, x8, x9 (x1 ^ x2 ^ x3 ^ x4 ^ x5 ^ x6 ^ x7 ^ x8 ^ x9 ^ x10 ^ x11 ^ x12 ^ x13 ^ x14 ^ x15 ^ x16 ^ x17 ^ x18 ^ x19 ^ x20 ^ x21 ^ x22 ^ x23 ^ x24 ^ x25 ^ x26 ^ x27 ^ x28 ^ x29 ^ x30 ^ x31 ^ x32 = 0)"
 	": T" NO_TRACE TIMEOUT 60)
 add_repl_test(sat_cmd-xor_ladder_valid
-	"valid x1 ^ x2 ^ x3 ^ x4 ^ x5 ^ x6 ^ x7 ^ x8 ^ x9 ^ x10 ^ x11 ^ x12 ^ x13 ^ x14 ^ x15 ^ x16 ^ x17 ^ x18 ^ x19 ^ x20 ^ x21 ^ x22 ^ x23 ^ x24 ^ x25 ^ x26 ^ x27 ^ x28 ^ x29 ^ x30 ^ x31 ^ x32 = 0"
+	"valid all x1, x10, x11, x12, x13, x14, x15, x16, x17, x18, x19, x2, x20, x21, x22, x23, x24, x25, x26, x27, x28, x29, x3, x30, x31, x32, x4, x5, x6, x7, x8, x9 (x1 ^ x2 ^ x3 ^ x4 ^ x5 ^ x6 ^ x7 ^ x8 ^ x9 ^ x10 ^ x11 ^ x12 ^ x13 ^ x14 ^ x15 ^ x16 ^ x17 ^ x18 ^ x19 ^ x20 ^ x21 ^ x22 ^ x23 ^ x24 ^ x25 ^ x26 ^ x27 ^ x28 ^ x29 ^ x30 ^ x31 ^ x32 = 0)"
 	": F" NO_TRACE TIMEOUT 60)
 add_repl_test(sat_cmd-xor_ladder_quantified
-	"valid all x1 ex x2 (x1 ^ x2 ^ x3 ^ x4 ^ x5 ^ x6 ^ x7 ^ x8 ^ x9 ^ x10 ^ x11 ^ x12 ^ x13 ^ x14 ^ x15 ^ x16 ^ x17 ^ x18 ^ x19 ^ x20 ^ x21 ^ x22 ^ x23 ^ x24 ^ x25 ^ x26 ^ x27 ^ x28 ^ x29 ^ x30 ^ x31 ^ x32 = 0)"
+	"valid all x10, x11, x12, x13, x14, x15, x16, x17, x18, x19, x20, x21, x22, x23, x24, x25, x26, x27, x28, x29, x3, x30, x31, x32, x4, x5, x6, x7, x8, x9 (all x1 ex x2 (x1 ^ x2 ^ x3 ^ x4 ^ x5 ^ x6 ^ x7 ^ x8 ^ x9 ^ x10 ^ x11 ^ x12 ^ x13 ^ x14 ^ x15 ^ x16 ^ x17 ^ x18 ^ x19 ^ x20 ^ x21 ^ x22 ^ x23 ^ x24 ^ x25 ^ x26 ^ x27 ^ x28 ^ x29 ^ x30 ^ x31 ^ x32 = 0))"
 	": T" NO_TRACE TIMEOUT 60)
 
 # Both branches of the selector y hold the same parity, so the side is
@@ -127,16 +127,19 @@ add_repl_test(sat_cmd-xor_ladder_quantified
 # built the 2^27 clauses of the parity, so the case never finished. The
 # control is the same shape, small enough to be reduced, and stays F.
 set(_parity "x1")
+set(_parity_vars "y, x1")
 foreach(_i RANGE 2 28)
 	string(APPEND _parity " ^ x${_i}")
+	string(APPEND _parity_vars ", x${_i}")
 endforeach()
 add_repl_test(sat_cmd-xor_independent_selector
-	"sat (y & (${_parity}) | y' & (${_parity})) = 0"
+	"sat ex ${_parity_vars} (y & (${_parity}) | y' & (${_parity})) = 0"
 	": T" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|: F")
 unset(_parity)
+unset(_parity_vars)
 add_repl_test(sat_cmd-xor_independent_selector_control
-	"sat (y & (x1 ^ x2) | y' & (x1 ^ x2)) != 0 && x1 ^ x2 = 0"
+	"sat ex x1, x2, y ((y & (x1 ^ x2) | y' & (x1 ^ x2)) != 0 && x1 ^ x2 = 0)"
 	": F" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|: T")
 
 # a top-level sometimes, alone or next to an always, is decided, not
@@ -387,15 +390,15 @@ add_repl_test(sat_cmd-time_constraint_gt_numeral_left_before
 
 # GitHub #148: a qlt disequality removes one point of a dense order, which
 # empties the set only when the other constraints pin the variable to that point
-add_repl_test(sat_cmd-qlt_neq-fixed_other_singleton "sat a:qlt = {2}:qlt && (ex x ({1}:qlt <= x:qlt && x:qlt <= {1}:qlt && x:qlt != a:qlt))" ": T")
+add_repl_test(sat_cmd-qlt_neq-fixed_other_singleton "sat ex a (a:qlt = {2}:qlt && (ex x ({1}:qlt <= x:qlt && x:qlt <= {1}:qlt && x:qlt != a:qlt)))" ": T")
 add_repl_test(sat_cmd-qlt_neq-constant_excluded_singleton "sat ex x ({1}:qlt <= x:qlt && x:qlt <= {1}:qlt && x:qlt != {1}:qlt)" ": F")
 add_repl_test(sat_cmd-qlt_neq-constant_other_singleton "sat ex x ({1}:qlt <= x:qlt && x:qlt <= {1}:qlt && x:qlt != {2}:qlt)" ": T")
-add_repl_test(sat_cmd-qlt_neq-symbolic_excluded_singleton "sat a:qlt = b:qlt && (ex x (a:qlt <= x:qlt && x:qlt <= a:qlt && x:qlt != b:qlt))" ": F")
-add_repl_test(sat_cmd-qlt_neq-symbolic_open_interval "sat ex x (a:qlt < x:qlt && x:qlt < b:qlt && x:qlt != c:qlt)" ": T")
-add_repl_test(sat_cmd-qlt_neq-strict_empty_interval "sat ex x ({1}:qlt < x:qlt && x:qlt < {1}:qlt && x:qlt != a:qlt)" ": F")
-add_repl_test(sat_cmd-qlt_neq-half_open_empty_interval "sat ex x (a:qlt < x:qlt && x:qlt <= a:qlt && x:qlt != b:qlt)" ": F")
-add_repl_test(sat_cmd-qlt_neq-inconsistent_constant_bounds "sat ex x ({2}:qlt <= x:qlt && x:qlt <= {1}:qlt && x:qlt != a:qlt)" ": F")
-add_repl_test(sat_cmd-qlt_neq-inconsistent_symbolic_bounds "sat a:qlt < b:qlt && (ex x (b:qlt <= x:qlt && x:qlt <= a:qlt && x:qlt != c:qlt))" ": F")
+add_repl_test(sat_cmd-qlt_neq-symbolic_excluded_singleton "sat ex a, b (a:qlt = b:qlt && (ex x (a:qlt <= x:qlt && x:qlt <= a:qlt && x:qlt != b:qlt)))" ": F")
+add_repl_test(sat_cmd-qlt_neq-symbolic_open_interval "sat ex a, b, c (ex x (a:qlt < x:qlt && x:qlt < b:qlt && x:qlt != c:qlt))" ": T")
+add_repl_test(sat_cmd-qlt_neq-strict_empty_interval "sat ex a (ex x ({1}:qlt < x:qlt && x:qlt < {1}:qlt && x:qlt != a:qlt))" ": F")
+add_repl_test(sat_cmd-qlt_neq-half_open_empty_interval "sat ex a, b (ex x (a:qlt < x:qlt && x:qlt <= a:qlt && x:qlt != b:qlt))" ": F")
+add_repl_test(sat_cmd-qlt_neq-inconsistent_constant_bounds "sat ex a (ex x ({2}:qlt <= x:qlt && x:qlt <= {1}:qlt && x:qlt != a:qlt))" ": F")
+add_repl_test(sat_cmd-qlt_neq-inconsistent_symbolic_bounds "sat ex a, b, c (a:qlt < b:qlt && (ex x (b:qlt <= x:qlt && x:qlt <= a:qlt && x:qlt != c:qlt)))" ": F")
 
 # GitHub #150: a lookback-free sometimes can hold at step 0, while an always
 # part that reads o2[t-k] asks nothing before step k
@@ -535,8 +538,8 @@ add_repl_test(sat_cmd-accumulator_warm_up_step_stated_outside_g
 	"sat ${_sat_acc} && ${_sat_acc_t2} && o3[1]:bv[8] = o3[0]:bv[8] + o1[1]:bv[8] && ${_sat_acc_pin}"
 	"%1: F" FLAGS -c false NO_TRACE REQUIRES bv)
 
-# X and Y are no operators: beside a stream they read as variables, and a
-# warning says so.
+# X and Y are no operators: beside a stream they read as variables, and the
+# refusal says so.
 add_repl_test(sat_cmd-x_beside_a_stream_warns
 	"sat G(X o1[t]:bv[8] = 1)" "X is not an operator: .*o1\\[t\\+1\\]" FLAGS -c false NO_TRACE REQUIRES bv)
 add_repl_test(sat_cmd-y_beside_a_stream_warns
@@ -553,7 +556,7 @@ add_repl_test(sat_cmd-x_with_parentheses_hint
 	"Syntax Error.*hint: X is not an operator: [^\n]*o1\\[t\\+1\\]"
 	NO_FAIL_REGEX NO_TRACE)
 add_repl_test(sat_cmd-x_without_streams_does_not_warn
-	"sat X = 0" "%1: T" FLAGS -c false NO_TRACE FAIL_REGEX "not an operator")
+	"sat ex X (X = 0)" "%1: T" FLAGS -c false NO_TRACE FAIL_REGEX "not an operator")
 
 # A fex over bitvector arithmetic is decided bit by bit: bit i of fex x f is
 # 1 when some value of x makes bit i of f 1. x + o1[t] takes every value as
@@ -587,8 +590,8 @@ foreach(_case
 		"fex_min_bv4|normalize (fex x min(x:bv[4], { 5 }:bv[4])) = { 7 }:bv[4]|%1: T"
 		"fex_nested_bv4|normalize (fex x (fex y (x * y:bv[4]))) = 1|%1: T"
 		"fall_of_fex_bv4|normalize (fall y (fex x (x * y:bv[4]))) = 0|%1: T"
-		"sat_fex_mul_bv8|sat (fex x (x * y:bv[8])) = 0|%1: T"
-		"valid_fall_add_bv8|valid (fall x (x + y:bv[8])) = 0|%1: T")
+		"sat_fex_mul_bv8|sat ex y (fex x (x * y:bv[8])) = 0|%1: T"
+		"valid_fall_add_bv8|valid all y (fall x (x + y:bv[8])) = 0|%1: T")
 	string(REPLACE "|" ";" _parts "${_case}")
 	list(GET _parts 0 _name)
 	list(GET _parts 1 _cmd)
@@ -664,7 +667,7 @@ add_repl_test(sat_cmd-bv_widened_interval_has_one_width_negated
 	"sat !(${_interval})" ": F" FAIL_REGEX ": T|exceeds"
 	FLAGS --bv-widening REQUIRES bv)
 add_repl_test(sat_cmd-bv_widened_interval_of_variables_has_one_width
-	"sat x:bv[2] = 0 && y:bv[2] = {3}:bv[2] && {2}:bv[2] <= (x - {3}:bv[2]) <= ({3}:bv[2] + y)"
+	"sat <:x>:bv[2] = 0 && <:y>:bv[2] = {3}:bv[2] && {2}:bv[2] <= (<:x> - {3}:bv[2]) <= ({3}:bv[2] + <:y>)"
 	": T" FAIL_REGEX ": F|exceeds" FLAGS --bv-widening REQUIRES bv)
 # modular: 0 - 3 is 1 and 3 + 3 is 2 at two bits, and 2 <= 1 fails
 add_repl_test(sat_cmd-bv_modular_interval
@@ -685,7 +688,7 @@ add_multiline_repl_test(sat_cmd-bv_modular_interval_with_a_call
 	FLAGS --bv-widening=false FAIL_REGEX ": T" REQUIRES bv)
 # an interval that needs no more bits is the two comparisons it always was
 add_repl_test(sat_cmd-bv_widened_plain_interval
-	"sat {1}:bv[4] <= x:bv[4] <= {3}:bv[4] && x = {2}:bv[4]" ": T"
+	"sat {1}:bv[4] <= <:x>:bv[4] <= {3}:bv[4] && <:x> = {2}:bv[4]" ": T"
 	FAIL_REGEX ": F" FLAGS --bv-widening REQUIRES bv)
 
 # An uninterpreted constant inside a tau constant is the constant outside it:
@@ -740,13 +743,13 @@ add_repl_test(sat_cmd-block_condition_inside_a_term
 # Eliminating x exposes the block's condition on c. Any occurrence of c
 # outside the block still denotes that same value.
 add_repl_test(sat_cmd-block_condition_with_free_tau_variable
-	"sat x:tau & { <:c>:sbf != 0 && always o1[t]:sbf = 0 }:tau != 0"
+	"sat ex x (x:tau & { <:c>:sbf != 0 && always o1[t]:sbf = 0 }:tau != 0)"
 	"%1: T" FAIL_REGEX "%1: F|UNKNOWN|Error|Assert|Abort" REQUIRES sbf)
 add_repl_test(sat_cmd-block_condition_with_free_tau_variable_shared_constant
-	"sat x:tau & { <:c>:sbf != 0 && always o1[t]:sbf = 0 }:tau != 0 && <:c>:sbf = 0"
+	"sat ex x (x:tau & { <:c>:sbf != 0 && always o1[t]:sbf = 0 }:tau != 0 && <:c>:sbf = 0)"
 	"%1: F" FAIL_REGEX "%1: T|UNKNOWN|Error|Assert|Abort" REQUIRES sbf)
 add_repl_test(sat_cmd-block_condition_with_free_tau_variable_validity
-	"valid x:tau & { <:c>:sbf != 0 && always o1[t]:sbf = 0 }:tau = 0"
+	"valid all x (x:tau & { <:c>:sbf != 0 && always o1[t]:sbf = 0 }:tau = 0)"
 	"%1: F" FAIL_REGEX "%1: T|UNKNOWN|Error|Assert|Abort" REQUIRES sbf)
 # A fixpoint implication over a block that reads a constant holds for every
 # value of the constant or not at all: d = 1 serves, so the search reaches
@@ -1280,13 +1283,13 @@ add_repl_test(sat_cmd-safety_route_option
 # `ltl-safety-route game` keeps every verdict of the Tau fixpoints: a formula
 # without streams (the skeleton has no proposition for it) and one the game
 # leaves open (a free tau variable beside a block) are decided as before.
-add_repl_test(sat_cmd-safety_route_game_no_streams "sat x = 0" ": T"
+add_repl_test(sat_cmd-safety_route_game_no_streams "sat ex x (x = 0)" ": T"
 	FLAGS --ltl-safety-route game)
 add_repl_test(sat_cmd-safety_route_game_falls_back
-	"sat x:tau & { <:c>:sbf != 0 && always o1[t]:sbf = 0 }:tau != 0"
+	"sat ex x (x:tau & { <:c>:sbf != 0 && always o1[t]:sbf = 0 }:tau != 0)"
 	"%1: T" FAIL_REGEX "%1: F|UNKNOWN|Error|Assert|Abort"
 	FLAGS --ltl-safety-route game REQUIRES ltlsynt sbf)
 add_repl_test(sat_cmd-safety_route_game_falls_back_shared_constant
-	"sat x:tau & { <:c>:sbf != 0 && always o1[t]:sbf = 0 }:tau != 0 && <:c>:sbf = 0"
+	"sat ex x (x:tau & { <:c>:sbf != 0 && always o1[t]:sbf = 0 }:tau != 0 && <:c>:sbf = 0)"
 	"%1: F" FAIL_REGEX "%1: T|UNKNOWN|Error|Assert|Abort"
 	FLAGS --ltl-safety-route game REQUIRES ltlsynt sbf)

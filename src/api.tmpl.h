@@ -3239,129 +3239,8 @@ result<bool> api<node>::unrealizable(tref fm) {
 	});
 }
 
-// The free variables of @p fm (free_variable_names), each with the
-// uninterpreted constant of its type that sat and valid read it as, chosen by
-// free_variable_constants from the names of @p given (the formula the caller
-// was given) and @p fm: <:x>, or <:x_1> when <:x> is written too. sat reads
-// it as one value chosen before step 0, existentially quantified from the
-// outside, and valid, which asks sat about the negation, universally. A
-// variable that simplification removed from @p fm is not read. Of a spec
-// root, the variables of its main formula and of the definitions it calls,
-// less their parameters (spec_free_variable_names).
-template <NodeType node>
-typename api<node>::free_variable_reading free_variable_reading_of(tref fm,
-	tref given)
-{
-	using tau = tree<node>;
-	typename api<node>::free_variable_reading read;
-	if (!fm) return read;
-	const tau& f = tau::get(fm);
-	const auto names = f.is(tau::spec)
-		|| (f.is(tau::start) && f.child_is(tau::spec))
-			? spec_free_variable_names<node>(fm)
-			: free_variable_names<node>(fm);
-	if (names.empty()) return read;
-	const auto consts = free_variable_constants<node>({ given, fm }, names);
-	for (size_t i = 0; i < names.size(); ++i)
-		read.emplace_back(names[i], consts[i]);
-	return read;
-}
-
-// @p fm with each free variable x of @p read replaced by its constant. Over
-// no stream and no temporal operator a free variable already reads as one
-// value, and @p fm is returned. A binder of the same name is renamed apart
-// first, within its own scope, so that only the free occurrences are
-// replaced.
-template <NodeType node>
-tref free_variables_as_constants(tref fm,
-	const typename api<node>::free_variable_reading& read)
-{
-	using tau = tree<node>;
-	if (!fm || read.empty()
-		|| (!tau::get(fm).find_top(is<node, tau::io_var>)
-		&& !tau::get(fm).find_top(is_temporal_quantifier<node>)))
-			return fm;
-	const std::map<std::string, std::string> constant_of(
-		read.begin(), read.end());
-	auto root = [](const std::string& s) { return s.substr(0, s.find('.')); };
-	auto is_binder = [](const tau& t) {
-		return t.is(tau::wff_all) || t.is(tau::wff_ex)
-			|| t.is(tau::bf_fall) || t.is(tau::bf_fex);
-	};
-	// the variables a binder binds: its children before the body
-	auto bound_by = [](const tau& t) {
-		trefs vs;
-		const trefs& ch = t.get_children();
-		for (size_t i = 0; i + 1 < ch.size(); ++i)
-			if (tau::get(ch[i]).is(tau::variable)) vs.push_back(ch[i]);
-		return vs;
-	};
-	std::set<std::string> used;
-	bool shadowed = false;
-	auto visit = [&](tref n) {
-		const tau& t = tau::get(n);
-		if (t.is(tau::variable) && !t.child_is(tau::io_var)
-			&& !t.child_is(tau::uconst_name))
-				used.insert(get_var_name<node>(n));
-		if (is_binder(t)) for (tref v : bound_by(t))
-			if (constant_of.contains(root(get_var_name<node>(v))))
-				shadowed = true;
-		return true;
-	};
-	pre_order<node>(fm).visit_unique(visit);
-	if (shadowed) {
-		subtree_map<node, tref> memo;
-		std::function<tref(tref)> apart = [&](tref n) -> tref {
-			if (auto it = memo.find(n); it != memo.end()) return it->second;
-			tref m = n;
-			if (const tau& t = tau::get(n); is_binder(t))
-				for (tref v : bound_by(t)) {
-					const std::string name = get_var_name<node>(v);
-					if (!constant_of.contains(root(name))) continue;
-					std::string fresh;
-					size_t k = 1;
-					do fresh = name + "_" + std::to_string(k++);
-					while (used.contains(fresh));
-					used.insert(fresh);
-					m = rewriter::replace<node>(m, v, tau::build_variable(
-						fresh, tau::get(v).get_ba_type()));
-				}
-			const tau& mt = tau::get(m);
-			trefs ch = mt.get_children();
-			bool changed = false;
-			for (tref& c : ch)
-				if (tref a = apart(c); a != c) c = a, changed = true;
-			if (changed) m = tau::get(mt.value, ch);
-			memo.emplace(n, m);
-			return m;
-		};
-		fm = apart(fm);
-	}
-	subtree_map<node, tref> changes;
-	for (tref v : get_free_vars<node>(fm)) {
-		const tau& t = tau::get(v);
-		if (!t.is(tau::variable) || t.child_is(tau::io_var)
-			|| t.child_is(tau::uconst_name)) continue;
-		const std::string name = get_var_name<node>(v);
-		if (name.find(':') != std::string::npos) continue;
-		auto it = constant_of.find(root(name));
-		if (it == constant_of.end()) continue;
-		// a member x.a of a tuple variable is the member of the constant
-		const std::string c = it->second + name.substr(it->first.size());
-		changes.emplace(v, tau::get_typed(tau::variable,
-			tau::get(tau::uconst_name, c), t.get_ba_type()));
-	}
-	return changes.empty() ? fm : rewriter::replace<node>(fm, changes);
-}
-
 template <NodeType node>
 result<bool> api<node>::sat(tref fm) {
-	free_variable_reading read;
-	return sat(fm, read);
-}
-
-template <NodeType node>
-result<bool> api<node>::sat(tref fm, free_variable_reading& read) {
 	return with_budget<node>([&] {
 		result<bool> r;
 		// A term of type tau, as -, &&& and ||| over specifications give
@@ -3373,11 +3252,10 @@ result<bool> api<node>::sat(tref fm, free_variable_reading& read) {
 			&& is_tau_type<node>(tau::get(set).get_ba_type()))
 			return realizable(fm);
 		// The user's input, checked here once: a stream name `run` refuses
-		// as the user's error is refused with the same error. A free
-		// variable is not: sat decides open formulas (README "Variables
-		// and uninterpreted constants").
+		// as the user's error is refused with the same error, and so is a
+		// free variable (README "Variables and uninterpreted constants").
 		TAU_TRY([[maybe_unused]] bool accepted, run_accepts(fm, false));
-		auto v = r.merge_take(decide_sat(fm, read));
+		auto v = r.merge_take(decide_sat(fm));
 		if (!v) return r;
 		return r.with_assert_check_value(*v);
 	});
@@ -3386,14 +3264,6 @@ result<bool> api<node>::sat(tref fm, free_variable_reading& read) {
 /** @internal @copydoc api::decide_sat(tref, tref) @endinternal */
 template <NodeType node>
 result<bool> api<node>::decide_sat(tref fm, tref program) {
-	free_variable_reading read;
-	return decide_sat(fm, read, program);
-}
-
-template <NodeType node>
-result<bool> api<node>::decide_sat(tref fm, free_variable_reading& read,
-	tref program)
-{
 	// As in decide_realizable: the strategies wait for the verdict the
 	// self-check below leaves.
 	strategy_export_scope exports;
@@ -3434,9 +3304,7 @@ result<bool> api<node>::decide_sat(tref fm, free_variable_reading& read,
 		// etc.) survive flatten unchanged and are routed to the full-LTL
 		// pipeline by is_tau_formula_sat itself; this layer does not
 		// reject them.
-		read = free_variable_reading_of<node>(simplified, fm);
-		fm = flatten_always_conjuncts<node>(
-			free_variables_as_constants<node>(simplified, read));
+		fm = flatten_always_conjuncts<node>(simplified);
 		if (!fm || !is_formula(fm)) {
 			return r.with_assert_check_error(code::invalid_argument, "Invalid formula");
 		}
@@ -3448,19 +3316,6 @@ result<bool> api<node>::decide_sat(tref fm, free_variable_reading& read,
 		if (ltl_self_check_steps() && !ltl_finite_semantics())
 			reuse.emplace();
 		auto verdict = sat_prepared(fm);
-		// With a free variable, which sat decides and `run` refuses, there
-		// is no program of `run` to check a T on: the T stands unchecked,
-		// and a warning says so.
-		if (verdict.has_value() && verdict.value()
-			&& self_check_applies<node>(fm)
-			&& run_leaves_free(written))
-		{
-			TAU_TRY(bool v, std::move(verdict));
-			r.warning("the satisfiability verdict T is not checked on a "
-				"run of its program (self-check): run refuses a "
-				"specification with a free variable");
-			return r.with_assert_check_value(v);
-		}
 		// With no input stream the satisfiability is the realizability,
 		// and realizable takes it from sat when the LTL pipeline gives no
 		// verdict. Such a T, which `run` has no program for, stands with
@@ -3534,12 +3389,6 @@ result<bool> api<node>::sat_prepared(tref fm) {
 
 template <NodeType node>
 result<bool> api<node>::unsat(tref fm) {
-	free_variable_reading read;
-	return unsat(fm, read);
-}
-
-template <NodeType node>
-result<bool> api<node>::unsat(tref fm, free_variable_reading& read) {
 	return with_budget<node>([&] {
 		result<bool> r;
 		// AP1-11: null input is invalid, not "unsatisfiable" (see
@@ -3547,7 +3396,7 @@ result<bool> api<node>::unsat(tref fm, free_variable_reading& read) {
 		if (!fm) {
 			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 		}
-		TAU_TRY(auto s, sat(fm, read));
+		TAU_TRY(auto s, sat(fm));
 		return r.with_assert_check_value(!s);
 	});
 }
@@ -3660,12 +3509,11 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 		}
 		if (!fm || !is_formula(fm)) return r.with_assert_check_error(
 			code::invalid_argument, "Invalid formula");
-		// a specification has no free variable (realizable)
-		if (realizability)
-			if (auto names = spec_free_variables<node>(as_given);
-				!names.empty())
-				return r.with_error(code::invalid_argument,
-					spec_free_variables_message(names));
+		// it has no free variable (realizable, sat)
+		if (auto names = spec_free_variables<node>(as_given); !names.empty())
+			return r.with_error(code::invalid_argument,
+				spec_free_variables_message(names, !realizability,
+					is_over_time<node>(as_given)));
 		trefs cs;
 		collect_core_conjuncts<node>(fm, cs);
 		// A formula a decision takes over infinite traces was started at
@@ -3768,12 +3616,6 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 
 template <NodeType node>
 result<bool> api<node>::valid(tref fm) {
-	free_variable_reading read;
-	return valid(fm, read);
-}
-
-template <NodeType node>
-result<bool> api<node>::valid(tref fm, free_variable_reading& read) {
 	return with_budget<node>([&] {
 		result<bool> r;
 		// A term of type tau, a set of programs (sat above): valid asks
@@ -3786,14 +3628,13 @@ result<bool> api<node>::valid(tref fm, free_variable_reading& read) {
 			return r.with_assert_check_value(every);
 		}
 		// The user's input, checked here once, as written: a stream name
-		// `run` refuses as the user's error is refused, as sat refuses it.
+		// `run` refuses as the user's error is refused, and a free
+		// variable, as sat refuses them.
 		TAU_TRY([[maybe_unused]] bool accepted, run_accepts(fm, false));
 		TAU_TRY(auto simplified, simplify_as_written(fm));
 		{
 			use_hooks_guard<node> hooks_off(false);
-			read = free_variable_reading_of<node>(simplified, fm);
-			fm = flatten_always_conjuncts<node>(
-				free_variables_as_constants<node>(simplified, read));
+			fm = flatten_always_conjuncts<node>(simplified);
 		}
 		if (!fm) {
 			return r.with_assert_check_error(code::invalid_argument, "Invalid formula");
@@ -4581,7 +4422,7 @@ result<interpreter<node>> api<node>::get_interpreter(
 
 /** @internal @copydoc api::run_accepts @endinternal */
 template <NodeType node>
-result<bool> api<node>::run_accepts(tref input, bool free_variables) {
+result<bool> api<node>::run_accepts(tref input, bool normal_form) {
 	result<bool> r;
 	// a term of type tau or a set of programs, which `run` reads itself,
 	// is taken
@@ -4595,7 +4436,13 @@ result<bool> api<node>::run_accepts(tref input, bool free_variables) {
 	TAU_TRY([[maybe_unused]] bool named,
 		reserved_stream_refusal<node>(spec));
 	TAU_TRY([[maybe_unused]] bool bound, check_spec_time<node>(spec));
-	if (!free_variables) return r.with_value(true);
+	if (!normal_form) {
+		if (auto names = spec_free_variables<node>(spec); !names.empty())
+			return r.with_error(code::invalid_argument,
+				spec_free_variables_message(names, true,
+					is_over_time<node>(spec)));
+		return r.with_value(true);
+	}
 	// The normal form `run` builds its program from. A failure on the way
 	// is `run`'s refusal too, with its error.
 	TAU_TRY(tref normalized, run_normal_form_if_open<node>(spec));
@@ -4603,20 +4450,6 @@ result<bool> api<node>::run_accepts(tref input, bool free_variables) {
 	TAU_TRY([[maybe_unused]] bool closed,
 		free_variable_refusal<node>(normalized));
 	return r.with_value(true);
-}
-
-/** @internal @copydoc api::run_leaves_free @endinternal */
-template <NodeType node>
-bool api<node>::run_leaves_free(tref spec) {
-	spec = run_input_of<node>(spec);
-	if (!spec) return false;
-	// run refuses a free variable of the specification as written
-	// (spec_free_variables) before it normalizes it
-	if (!spec_free_variables<node>(spec).empty()) return true;
-	auto normalized = run_normal_form_if_open<node>(spec);
-	if (!normalized.has_value() || !normalized.value()) return false;
-	auto free = has_free_vars<node>(normalized.value());
-	return free.has_value() && free.value();
 }
 
 /** @internal @copydoc api::get_nso_rr @endinternal */

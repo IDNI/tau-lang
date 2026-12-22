@@ -287,7 +287,7 @@ add_repl_test(solver_cmd-qlt-solve-undefined_function_alone
 	"unresolved function or predicate symbol: no definition applies to it"
 	NO_TRACE FAIL_REGEX "UNKNOWN|solution:")
 add_repl_test(solver_cmd-qlt-sat-undefined_function
-	"sat x:qlt < f(y:qlt)."
+	"sat ex x, y (x:qlt < f(y:qlt))."
 	"unresolved function or predicate symbol: no definition applies to it"
 	NO_TRACE FAIL_REGEX "UNKNOWN|%[0-9]+: [TF]")
 # Rationals have no size limit: the point past the greatest long long is a
@@ -800,7 +800,7 @@ add_multiline_repl_test(solver_cmd-tau_value_between_0_and_1_same_twice
 	FAIL_REGEX "<:split|rror|Assert|Abort")
 add_multiline_repl_test(solver_cmd-tau_value_between_0_and_1_after_other_lines
 	"x := ${_split_value}"
-	STDIN "sat x = 0\\nsolve <:c>:tau != 0 && <:c> != 1\\nsat {G o3[t]:tau = 0}:tau != 0\\nsolve x:tau != 0 && x != 1\\nq\\n"
+	STDIN "sat ex x x = 0\\nsolve <:c>:tau != 0 && <:c> != 1\\nsat {G o3[t]:tau = 0}:tau != 0\\nsolve x:tau != 0 && x != 1\\nq\\n"
 	FAIL_REGEX "<:split|rror")
 # Determinism (audit rank 10): the values a run builds between 0 and 1 are
 # the same after zero, one and twenty earlier commands, at all five steps.

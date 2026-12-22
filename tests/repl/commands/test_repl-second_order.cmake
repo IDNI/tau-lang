@@ -8,7 +8,7 @@ include(add_repl_test)
 # a Boolean function is fixed by its values at 0 and 1, so f(a) = 0 beside
 # f(1) = 1 says that a is 0
 add_repl_test(second_order-values_agree
-	"valid (ex f (f(a:sbf) = 0 && f(1) = 1)) <-> a:sbf = 0" ": T" NO_TRACE)
+	"valid all a ((ex f (f(a:sbf) = 0 && f(1) = 1)) <-> a:sbf = 0)" ": T" NO_TRACE)
 add_repl_test(second_order-first_order_left
 	"n ex f (f(a:sbf) = 0 && f(1) = 1)" "a(:sbf)? = 0" NO_TRACE)
 # it is no table of arbitrary entries: over bv[2] the second bit of f(1) and
@@ -96,7 +96,7 @@ add_repl_test(second_order-no_fixed_point
 add_repl_test(second_order-fixed_point_not_always
 	"valid all f:bf[1]<sbf> ex x f(x) = x" ": F" NO_TRACE)
 add_repl_test(second_order-least_value
-	"valid all f:bf[1]<sbf> f(0) & f(1) <= f(x)" ": T" NO_TRACE)
+	"valid all f:bf[1]<sbf> f(0) & f(1) <= f(<:x>)" ": T" NO_TRACE)
 add_repl_test(second_order-constant
 	"valid all f:bf[1]<sbf> (f(0) = f(1) -> (all x f(x) = f(0)))" ": T"
 	NO_TRACE)

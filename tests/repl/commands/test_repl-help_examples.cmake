@@ -25,5 +25,5 @@ add_repl_test(help_examples-select_chain
 # control (devel passes it): the commands of help examples give the values
 # its comment names, so a wrong documented value fails here
 add_repl_test(help_examples-documented_values
-	"rr1(x,y,z) := (x & y) | z. rr2(x,y,z) := (x = 0 || y = 0) && z = 0. normalize rr1(a,b,c). sat rr2(a,b,c)"
+	"rr1(x,y,z) := (x & y) | z. rr2(x,y,z) := (x = 0 || y = 0) && z = 0. normalize rr1(a,b,c). sat ex a, b, c (rr2(a,b,c))"
 	"%1: ab[|]c\n.*%2: T\n" NO_TRACE)

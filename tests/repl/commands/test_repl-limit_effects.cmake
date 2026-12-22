@@ -274,8 +274,8 @@ add_repl_test(limit_effect-no_experimental_banner
 
 # bv-blasting-max-nodes: a budget of 1 declines the blast, and the path a
 # decline takes keeps the verdict.
-foreach(_case "T|sat x:bv[8] * y:bv[8] = {6}:bv[8]"
-		"F|sat x:bv[8] * {2}:bv[8] = {1}:bv[8]")
+foreach(_case "T|sat ex x, y x:bv[8] * y:bv[8] = {6}:bv[8]"
+		"F|sat ex x x:bv[8] * {2}:bv[8] = {1}:bv[8]")
 	string(REPLACE "|" ";" _parts "${_case}")
 	list(GET _parts 0 _verdict)
 	list(GET _parts 1 _cmd)

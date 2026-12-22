@@ -14,7 +14,7 @@ add_repl_test(print_atom_types-order_of_two_variables
 	REQUIRES bv)
 # the printed text, read alone in a fresh tau, answers as the formula
 add_raw_repl_test(print_atom_types-order_reads_back
-	"c=$(${TAU_RUN} -e 'n x:bv[17] != y:bv[17] && x !< y && y !< x' 2>&1 | grep '^%1: ' | sed 's/^%1: //'); echo \"text=$c\"; ${TAU_RUN} -e \"sat $c\" 2>&1 | grep '^%'"
+	"c=$(${TAU_RUN} -e 'n x:bv[17] != y:bv[17] && x !< y && y !< x' 2>&1 | grep '^%1: ' | sed 's/^%1: //'); echo \"text=$c\"; ${TAU_RUN} -e \"sat ex x, y ($c)\" 2>&1 | grep '^%'"
 	"text=[^\n]*:bv\\[17\\][^~]*%1: F(\r|\n|$)"
 	FAIL_REGEX "%1: T|Error|Assertion|terminate called" TIMEOUT 120
 	REQUIRES bv)
@@ -51,7 +51,7 @@ add_repl_test(print_atom_types-free_variable_named_like_fex_binder
 	"%1: x:bv\\[1\\] != 0 && x:bv\\[1\\] != 1 && fex x:sbf x != 0(\r|\n|$)"
 	FAIL_REGEX "Error|%1: x != " REQUIRES bv)
 add_raw_repl_test(print_atom_types-free_variable_named_like_fex_binder_reads_back
-	"c=$(${TAU_RUN} -e 'x:bv[1] != 0 && x != 1 && (fex x:sbf x) != 0' 2>&1 | grep '^%1: ' | sed 's/^%1: //'); echo \"text=$c\"; ${TAU_RUN} -e \"sat $c\" 2>&1 | grep '^%'"
+	"c=$(${TAU_RUN} -e 'x:bv[1] != 0 && x != 1 && (fex x:sbf x) != 0' 2>&1 | grep '^%1: ' | sed 's/^%1: //'); echo \"text=$c\"; ${TAU_RUN} -e \"sat ex x ($c)\" 2>&1 | grep '^%'"
 	"text=x:bv\\[1\\][^~]*%1: F(\r|\n|$)"
 	FAIL_REGEX "%1: T|Error|Assertion|terminate called" TIMEOUT 120
 	REQUIRES bv)

@@ -3828,8 +3828,9 @@ no effect. A shift by a written amount is not held to the cap when no side
 of its atom depends on the width it runs at (no `-`, `/`, complement or
 shift by a variable outside a cast): the amount moves down to a gap past
 every other bit of the atom, which keeps what the atom says, so with
-`bv-widening` on `sat x:bv[64] << {18446744073709551615}:bv[64] != 0` is
-`T` (off, the shift wraps at 64 bits and it is `F`). Otherwise a
+`bv-widening` on
+`sat ex x x:bv[64] << {18446744073709551615}:bv[64] != 0` is `T` (off, the shift
+wraps at 64 bits and it is `F`). Otherwise a
 shift whose exact width does not fit in 64 bits is past the cap, and its
 error gives no width.
 
@@ -4365,29 +4366,28 @@ a Tau specification has to be a closed formula, in order to be executable, varia
 in this context must appear under the scope of a quantifier.
 In the Tau REPL, however, you can also work with
 open formulas (i.e. when variables are not quantified).
-`run` refuses a specification in which a variable is left free, and so do
-`realizable`, `unrealizable`, `unrealizable_core`, `explain`, `ltl` and
-`gen --aiger`, with the same error, before any verdict. `sat`, `unsat` and
-`valid` decide open formulas. A T of `sat` on one cannot be checked on a run
-of its program, since `run` refuses it: where the check would run
-(`ltl-self-check-steps` above 0, infinite traces, and a formula that reads a
-stream), the T stands unchecked and a warning says so; elsewhere no check
-runs on any T.
+A command that decides or runs a formula refuses a free variable and names it:
+`sat`, `unsat`, `valid`, `realizable`, `unrealizable`, `unrealizable_core`,
+`explain`, `ltl`, `run`, a spec file, `gen` and `compile`. Bind the variable with a
+quantifier, or write `<:x>` for an uninterpreted constant. In a formula over time
+`<:x>` is one value for the whole trace, and a quantifier stands inside the temporal
+operator: in front of one it is decided only for a type with finitely many values,
+such as `bv[2]`.
 
-A command that treats its formula as a specification (`realizable`,
-`unrealizable`, `unrealizable_core`, `explain`, `ltl`, `run`, a spec file,
-`gen` and `compile`) refuses a free variable and names it: write `<:x>` for
-an uninterpreted constant, or bind `x` with a quantifier. The check reads
-the specification as written, with the definitions it calls, so a variable
-that simplification would drop (`x = x`) still counts. A `{ }` constant of
-type `tau` is folded when it is parsed: a variable that folding removes
-there is not reported, as it cannot change the answer. `sat`, `unsat` and
-`valid` read a free variable `x` as the uninterpreted constant `<:x>`, one
-value for the whole trace: existentially quantified from the outside for
-`sat` and `unsat`, universally for `valid`; each says so in a warning, which
-names the variables of the formula decided (a variable that simplification
-removes is not named). When the formula already has `<:x>`, the free `x` is
-read as another constant, `<:x_1>`, and the warning names it.
+| Command | Answer |
+|---|---|
+| `sat x:sbf = 0` | an error: `x` is a free variable |
+| `sat ex x x:sbf = 0` | `T` |
+| `valid all x x:sbf = 0` | `F` |
+| `sat always o1[t]:sbf = <:x>` | `T`, one value for all steps, chosen before step 0 |
+| `sat always (ex x o1[t]:sbf = x)` | `T`, a value for each step |
+
+The check reads the formula as written, with the definitions it calls, so a
+variable that simplification would drop (`x = x`) still counts. A `{ }` constant of
+type `tau` is folded when it is parsed: a variable that folding removes there is
+not reported, as it cannot change the answer. The other commands take open
+formulas: `solve` finds values for the free variables, and `n` and the other normal
+forms keep them.
 
 ### Uninterpreted constants
 
@@ -5236,7 +5236,7 @@ the same constants.
 A member of a tuple prints with its type in a formula, `x.a:bv[1] != 0` for
 `x:K != 0` with `type K = {a:bv[1]}`, since the annotation `x:K` that typed
 it is not in the printed text. A member path at the top level of a command
-must be in parentheses, `sat (x.a:bv[1] != 0)`: a `.` there ends the command.
+must be in parentheses, `n (x.a:bv[1] != 0)`: a `.` there ends the command.
 
 `solve` reports one value per flattened member, not a single tuple value.
 

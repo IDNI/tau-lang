@@ -16,9 +16,9 @@ tauModule().then((tau) => {
 	console.log('load error:', JSON.stringify(tau.get_last_error()));
 
 	// sat, unsat and valid give true or false, and null when there is no verdict.
-	console.log(tau.sat('x = 0 && x = 1'));
-	console.log(tau.unsat('x = 0 && x = 1'));
-	console.log(tau.valid('x = x'));
+	console.log(tau.sat('ex x (x = 0 && x = 1)'));
+	console.log(tau.unsat('ex x (x = 0 && x = 1)'));
+	console.log(tau.valid('all x x = x'));
 	console.log(tau.normalize_formula('x = 0 || x = 0'));
 	console.log(tau.solve('x = 0', 'general'));
 

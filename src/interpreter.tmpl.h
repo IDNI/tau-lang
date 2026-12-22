@@ -15283,7 +15283,40 @@ std::vector<std::string> spec_free_variables(tref spec) {
 	for (const auto& [head, body] :
 		definitions<node>::instance().get_sym_defs())
 			defs.emplace_back(head->get(), body->get());
-	return spec_free_variable_names<node>(spec, defs);
+	auto names = spec_free_variable_names<node>(spec, defs);
+	// The time t given to a definition that reads a stream at it, as in
+	// `p(t) := o1[t] = 0. always p(t)`, is no variable: with the calls
+	// applied no t is left but in the streams. A t of any other call is one.
+	auto time = std::ranges::find(names, "t");
+	if (time == names.end()
+		|| !tree<node>::get(spec).find_top(is<node, tree<node>::ref>))
+			return names;
+	const auto& t = tree<node>::get(spec);
+	rr<node> calls;
+	if (t.is(tree<node>::spec) || (t.is(tree<node>::start)
+		&& t.child_is(tree<node>::spec)))
+	{
+		auto own = get_nso_rr<node>(
+			*definitions<node>::instance().get_io_context(),
+			t.is(tree<node>::spec) ? spec : t.first());
+		if (!own.has_value()) return names;
+		calls = own.value();
+	} else calls.main = tree<node>::geth(spec);
+	for (const auto& def : definitions<node>::instance().get_sym_defs())
+		calls.rec_relations.push_back(def);
+	auto applied = nso_rr_apply<node>(calls);
+	if (!applied.has_value() || !applied.value()) return names;
+	const auto left = free_variable_names<node>(applied.value());
+	if (std::ranges::find(left, "t") == left.end()) names.erase(time);
+	return names;
+}
+
+/** @internal @copydoc is_over_time @endinternal */
+template <NodeType node>
+bool is_over_time(tref fm) {
+	using tau = tree<node>;
+	return fm && (tau::get(fm).find_top(is<node, tau::io_var>)
+		|| has_temporal_operator<node>(fm));
 }
 
 /** @internal @copydoc stream_before_start_message @endinternal */

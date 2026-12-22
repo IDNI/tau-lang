@@ -191,7 +191,7 @@ ok	w		ex x:bv[1] x<b2147483647	qelim
 ok	w		ex z (z=x:bv[1]&&((bv[2])z)'=0)	qelim
 ok	w		(T?T:F)?F:T	explain
 ok	w		(bv[2])1:bv[1]!={1}	core
-ok	w		x=0. sat !%	display
+ok	w		<:x>=0. sat !%	display
 ok	b		{<:c>:sbf = 0}:tau	echo
 # an atom of free variables printed without their type reads back over tau
 ok	w		x:bv[17] != y:bv[17] && x !< y && y !< x

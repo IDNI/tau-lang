@@ -55,6 +55,27 @@ inline tref spec_or_fail(const char* s) {
 	return fm;
 }
 
+// @p fm with its free variables bound from the outside, by `all` when
+// @p universal and by `ex` otherwise: sat, unsat and valid take no free
+// variable, so a test about an open formula says how it is read.
+inline tref close_formula(tref fm, bool universal) {
+	REQUIRE( fm );
+	for (tref v : trefs(get_free_vars<node_t>(fm))) {
+		const auto& t = tau::get(v);
+		if (!t.is(tau::variable) || t.child_is(tau::io_var)
+			|| t.child_is(tau::uconst_name)) continue;
+		fm = universal ? tau::build_wff_all(v, fm, false)
+			: tau::build_wff_ex(v, fm, false);
+	}
+	return fm;
+}
+
+// The same for a formula in text; one that does not parse fails the test.
+inline tref close_formula(const std::string& fm, bool universal) {
+	return close_formula(api<node_t>::get_formula(fm).value_or(nullptr),
+		universal);
+}
+
 // is_tau_formula_sat's verdict; an undecided verdict fails the test instead
 // of reading as false.
 inline bool sat_or_fail(tref fm) {

@@ -162,24 +162,24 @@ add_repl_test(normalize_cmd-equiv_chain_negated_operand
 	": F" TIMEOUT 20)
 # Of a <-> b <-> c <-> a <-> b only c is left.
 add_repl_test(normalize_cmd-equiv_chain_one_left_holds
-	"sat (x1 = 0 <-> x2 = 0 <-> x3 = 0 <-> x1 = 0 <-> x2 = 0) && x3 = 0"
+	"sat ex x1, x2, x3 ((x1 = 0 <-> x2 = 0 <-> x3 = 0 <-> x1 = 0 <-> x2 = 0) && x3 = 0)"
 	": T" TIMEOUT 20)
 add_repl_test(normalize_cmd-equiv_chain_one_left_fails
-	"sat (x1 = 0 <-> x2 = 0 <-> x3 = 0 <-> x1 = 0 <-> x2 = 0) && x3 != 0"
+	"sat ex x1, x2, x3 ((x1 = 0 <-> x2 = 0 <-> x3 = 0 <-> x1 = 0 <-> x2 = 0) && x3 != 0)"
 	": F" TIMEOUT 20)
 # Four distinct operands are rebuilt as a balanced chain: with all four
 # true the three `<->` hold; with one false they fail.
 add_repl_test(normalize_cmd-equiv_chain_four_distinct_holds
-	"sat (x1 = 0 <-> x2 = 0 <-> x3 = 0 <-> x4 = 0) && x1 = 0 && x2 = 0 && x3 = 0 && x4 = 0"
+	"sat ex x1, x2, x3, x4 ((x1 = 0 <-> x2 = 0 <-> x3 = 0 <-> x4 = 0) && x1 = 0 && x2 = 0 && x3 = 0 && x4 = 0)"
 	": T" TIMEOUT 20)
 add_repl_test(normalize_cmd-equiv_chain_four_distinct_fails
-	"sat (x1 = 0 <-> x2 = 0 <-> x3 = 0 <-> x4 = 0) && x1 = 0 && x2 = 0 && x3 = 0 && x4 != 0"
+	"sat ex x1, x2, x3, x4 ((x1 = 0 <-> x2 = 0 <-> x3 = 0 <-> x4 = 0) && x1 = 0 && x2 = 0 && x3 = 0 && x4 != 0)"
 	": F" TIMEOUT 20)
 add_repl_test(normalize_cmd-xor_chain_four_distinct_holds
-	"sat (x1 = 0 ^^ x2 = 0 ^^ x3 = 0 ^^ x4 = 0) && x1 = 0 && x2 = 0 && x3 = 0 && x4 != 0"
+	"sat ex x1, x2, x3, x4 ((x1 = 0 ^^ x2 = 0 ^^ x3 = 0 ^^ x4 = 0) && x1 = 0 && x2 = 0 && x3 = 0 && x4 != 0)"
 	": T" TIMEOUT 20)
 add_repl_test(normalize_cmd-xor_chain_four_distinct_fails
-	"sat (x1 = 0 ^^ x2 = 0 ^^ x3 = 0 ^^ x4 = 0) && x1 = 0 && x2 = 0 && x3 = 0 && x4 = 0"
+	"sat ex x1, x2, x3, x4 ((x1 = 0 ^^ x2 = 0 ^^ x3 = 0 ^^ x4 = 0) && x1 = 0 && x2 = 0 && x3 = 0 && x4 = 0)"
 	": F" TIMEOUT 20)
 
 # quantifiers -- normalized verdict (assertion 2; raw form is in history_cmd)
@@ -443,7 +443,7 @@ add_repl_test(normalize_cmd-fp_call_of_arithmetic_recurrence
 	"${_fp_arith_callee}. n f(x:bv[2])"
 	"%1: [^\r\n&']*\\+[^\r\n&']*[\r\n]")
 add_repl_test(normalize_cmd-fp_call_of_arithmetic_recurrence_valid
-	"${_fp_arith_callee}. valid f(x:bv[2]) = x + {1}"
+	"${_fp_arith_callee}. valid all x f(x:bv[2]) = x + {1}"
 	"%1[^%]*: T[\r\n]")
 # h has a value at index 0 only: f reads h[n-1] at every n, which the
 # definitions leave open. An error that names the call, not a search that
@@ -616,9 +616,9 @@ add_repl_test(normalize_cmd-cast_result_types_untyped_sibling
 add_repl_test(normalize_cmd-identity_cast_qlt
 	"n x:qlt < (qlt) y:qlt" "%1[^%]*: x:qlt < y" NO_TRACE FAIL_REGEX "Error|%1[^\n]*[(]qlt[)]")
 add_repl_test(normalize_cmd-identity_cast_sbf_sat
-	"sat (sbf) x:sbf = 0 && x:sbf != 0" "%1[^%]*: F" NO_TRACE FAIL_REGEX "Error|UNKNOWN")
+	"sat ex x ((sbf) x:sbf = 0 && x:sbf != 0)" "%1[^%]*: F" NO_TRACE FAIL_REGEX "Error|UNKNOWN")
 add_repl_test(normalize_cmd-identity_cast_qint_sat
-	"sat (qint) x:qint = 0 && x:qint != 0" "%1[^%]*: F" NO_TRACE FAIL_REGEX "Error|UNKNOWN")
+	"sat ex x ((qint) x:qint = 0 && x:qint != 0)" "%1[^%]*: F" NO_TRACE FAIL_REGEX "Error|UNKNOWN")
 add_repl_test(normalize_cmd-identity_cast_qlt_solve
 	"solve (qlt) x:qlt < {3}:qlt && x > {2}:qlt" "x := \\{ 5/2 \\}:qlt" NO_TRACE
 	FAIL_REGEX "Error|UNKNOWN")
@@ -674,19 +674,19 @@ endforeach()
 # GitHub #185: min/max are built-ins under a cast, a complement and a
 # juxtaposed conjunction, and their printed form reads back the same
 add_repl_test(normalize_cmd-issue185_cast_max_sat
-	"sat ((bv[4]) max(y:bv[3], {1}:bv[3])) = {2}:bv[4]." "%1[^%]*: T")
+	"sat ((bv[4]) max(<:y>:bv[3], {1}:bv[3])) = {2}:bv[4]." "%1[^%]*: T")
 add_repl_test(normalize_cmd-issue185_cast_max_valid
-	"valid ((bv[4]) max(y:bv[3], {1}:bv[3])) != {2}:bv[4]." "%1[^%]*: F")
+	"valid ((bv[4]) max(<:y>:bv[3], {1}:bv[3])) != {2}:bv[4]." "%1[^%]*: F")
 add_repl_test(normalize_cmd-issue185_cast_max_solve
 	"solve ((bv[4]) max(y:bv[3], {1}:bv[3])) = {2}:bv[4]." "y := \\{ 2 \\}:bv\\[3\\]")
 add_repl_test(normalize_cmd-issue185_complement_min_sat
-	"sat min(x:bv[2], {2}:bv[2])' = {2}:bv[2]." "%1[^%]*: T")
+	"sat min(<:x>:bv[2], {2}:bv[2])' = {2}:bv[2]." "%1[^%]*: T")
 add_repl_test(normalize_cmd-issue185_printed_complement_min_sat
-	"sat min(x, { 2 }:bv[2])' = { 2 }:bv[2]." "%1[^%]*: T")
+	"sat min(<:x>, { 2 }:bv[2])' = { 2 }:bv[2]." "%1[^%]*: T")
 add_repl_test(normalize_cmd-issue185_juxtaposed_min_printed
 	"normalize x:bv[2] min(x:bv[2], {2}:bv[2]) = {2}:bv[2]." "x min\\(x")
 add_repl_test(normalize_cmd-issue185_juxtaposed_min_sat
-	"sat x:bv[2] min(x:bv[2], {2}:bv[2]) = {2}:bv[2]." "%1[^%]*: T")
+	"sat <:x>:bv[2] min(<:x>:bv[2], {2}:bv[2]) = {2}:bv[2]." "%1[^%]*: T")
 
 # With widening, normalize prints the cast that keeps a side at the width
 # its atom was given when the side wraps there: a shift by a variable
@@ -769,9 +769,9 @@ add_repl_test(normalize_cmd-bv_widened_user_cast_product_is_exact
 # GitHub #148: a disequality next to a qlt variable pinned to one value is kept,
 # not dropped as harmless over a dense order.
 add_repl_test(normalize_cmd-qlt_pinned_neq_sat
-	"sat a:qlt = {1}:qlt && (ex x ({1}:qlt <= x:qlt && x:qlt <= {1}:qlt && x:qlt != a:qlt))" ": F")
+	"sat ex a (a:qlt = {1}:qlt && (ex x ({1}:qlt <= x:qlt && x:qlt <= {1}:qlt && x:qlt != a:qlt)))" ": F")
 add_repl_test(normalize_cmd-qlt_pinned_neq_valid
-	"valid ex x (a:qlt <= x:qlt && x:qlt <= a:qlt && x:qlt != b:qlt)" ": F")
+	"valid ex x (<:a>:qlt <= x:qlt && x:qlt <= <:a>:qlt && x:qlt != <:b>:qlt)" ": F")
 add_repl_test(normalize_cmd-qlt_pinned_neq_solve
 	"solve a:qlt = {1}:qlt && (ex x ({1}:qlt <= x:qlt && x:qlt <= {1}:qlt && x:qlt != a:qlt))" "no solution" NO_FAIL_REGEX)
 add_repl_test(normalize_cmd-qlt_pinned_neq_closed
@@ -801,9 +801,9 @@ add_repl_test(normalize_cmd-qlt_density_closed_some
 add_repl_test(normalize_cmd-qlt_density_closed_all
 	"normalize all a:qlt all b:qlt ex x:qlt (a <= x && x <= b && x != a && x != b)" ": F")
 add_repl_test(normalize_cmd-qlt_density_point_excluded
-	"sat a:qlt = b:qlt && c:qlt = a:qlt && (ex x:qlt (a <= x && x <= b && x != c))" ": F")
+	"sat ex a, b, c (a:qlt = b:qlt && c:qlt = a:qlt && (ex x:qlt (a <= x && x <= b && x != c)))" ": F")
 add_repl_test(normalize_cmd-qlt_density_point_kept
-	"sat a:qlt = b:qlt && (ex x:qlt (a <= x && x <= b && x != c:qlt))" ": T")
+	"sat ex a, b, c (a:qlt = b:qlt && (ex x:qlt (a <= x && x <= b && x != c:qlt)))" ": T")
 add_repl_test(normalize_cmd-qlt_density_equivalence
 	"valid all a:qlt all b:qlt all c:qlt ((ex x:qlt (a <= x && x <= b && x != c)) <-> (a < b || (a = b && a != c)))" ": T")
 # GitHub #185: a bare min/max is the built-in, not a function call, as the
@@ -1055,9 +1055,9 @@ endforeach()
 # bitwise, and its binder is not dropped (b1 left free).
 set(_c0602 "ex x:bv[8] ((ex y:bv[8] (y & c:bv[8] = {1}:bv[8])) && (x / {3}:bv[8] = {2}:bv[8] || w:sbf = 0))")
 add_repl_test(normalize_cmd-verdict_follows_its_binder-valid
-	"valid (c:bv[8] & {1}:bv[8] = {1}:bv[8]) -> ${_c0602}" ": T")
+	"valid all c, w ((c:bv[8] & {1}:bv[8] = {1}:bv[8]) -> ${_c0602})" ": T")
 add_repl_test(normalize_cmd-verdict_follows_its_binder-unsat
-	"unsat !((c:bv[8] & {1}:bv[8] = {1}:bv[8]) -> ${_c0602})" ": T")
+	"unsat ex c, w !((c:bv[8] & {1}:bv[8] = {1}:bv[8]) -> ${_c0602})" ": T")
 add_repl_test(normalize_cmd-verdict_follows_its_binder-normalize
 	"n ${_c0602}" "%1: " FAIL_REGEX "Error|\\(b1/")
 
@@ -1215,7 +1215,7 @@ add_repl_test(normalize_cmd-shallow_negations
 # a negation before the quantifier the final disjunct stands outside the
 # negation.
 add_repl_test(normalize_cmd-disjunction_quantifier_scope
-	"valid (F || all x x=0 || x!=0) && (F || !all y y=0 || y!=0)" ": T"
+	"valid all y ((F || all x x=0 || x!=0) && (F || !all y y=0 || y!=0))" ": T"
 	NO_TRACE FAIL_REGEX ": F|Error")
 
 # A bare reference takes F || T as its fallback. With a prefix before the

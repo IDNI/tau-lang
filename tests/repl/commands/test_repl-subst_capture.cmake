@@ -54,11 +54,11 @@ add_repl_test(subst_capture-refusal_says_what_to_do
 # Without a binder nothing can be captured: one selection stays one
 # variable, a user's own b1 stays another variable.
 add_repl_test(subst_capture-input_and_replacement_one_variable
-	"all x (x = 0 && w = 0). select 2 %1. select 4 %1. i (v != 0) [v / %3]. s %2 [w = 0 / %4]. sat %"
+	"all x (x = 0 && w = 0). select 2 %1. select 4 %1. i (v != 0) [v / %3]. s %2 [w = 0 / %4]. n %"
 	"%[56]: F[\r\n]" NO_TRACE FLAGS -c false -B false)
 add_repl_test(subst_capture-selection_beside_user_b1
-	"select 3 all z (z = 0). s (b1 = 0 && x != 0) [x / %1]. sat %"
-	"%3: T[\r\n]" NO_TRACE FLAGS -c false -B false)
+	"select 3 all z (z = 0). s (b1 = 0 && x != 0) [x / %1]. solve %"
+	"solution: " NO_TRACE FLAGS -c false -B false)
 add_repl_test(subst_capture-selection_as_pattern
 	"select 3 all z (z = 0). i (x = 0) [x / %1]. s %2 [%1 / 1]"
 	"%3: F[\r\n]" NO_TRACE FLAGS -c false -B false)
@@ -73,7 +73,7 @@ add_repl_test(subst_capture-put_back_of_an_edit
 	"ex x (x = 0 && w = 0). select 2 %1. select 4 %1. i (v != 0) [v / %3]. s %2 [w = 0 / %4]. s %1 [%2 / %5]. sat %"
 	"%[5-7]: F[\r\n]" FAIL_REGEX ": T[\r\n]" NO_TRACE FLAGS -c false -B false)
 add_repl_test(subst_capture-same_selection_kept
-	"all x (x = 0 && w = 0). select 2 %1. s %2 [w = 0 / %2]. valid % <-> %2"
+	"all x (x = 0 && w = 0). select 2 %1. s %2 [w = 0 / %2]. n % <-> %2"
 	"%3: b1 = 0 && b1 = 0 && w = 0[\r\n].*%4: T[\r\n]"
 	NO_TRACE FLAGS -c false -B false)
 # The selected variable keeps the name it is printed with.

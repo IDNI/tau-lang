@@ -128,7 +128,7 @@ add_repl_test(implicit_always_warning-sometimes_is_silent
 	"sat F(o1[t]:sbf = 1)"
 	"%1: T[\r\n]" FAIL_REGEX "${_iaw_none}" NO_TRACE)
 add_repl_test(implicit_always_warning-boolean_formula_is_silent
-	"sat x = 0"
+	"sat ex x (x = 0)"
 	"%1: T[\r\n]" FAIL_REGEX "${_iaw_none}" NO_TRACE)
 add_repl_test(implicit_always_warning-fixed_position_is_silent
 	"sat o1[0]:sbf = 0"

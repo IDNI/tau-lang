@@ -24,8 +24,8 @@ add_repl_test(functional_binders-inst_fall_no_capture
 	"%2: y[\r\n]" FAIL_REGEX "${_fb_fail}|%2: 0")
 # (fex v (y & v)) = 0 is y = 0, satisfiable. Before: F
 add_repl_test(functional_binders-subst_no_capture_formula
-	"s (fex y:sbf (x:sbf & y)) = 0 [x:sbf / y:sbf]. sat %1"
-	"%2: T[\r\n]" FAIL_REGEX "${_fb_fail}")
+	"s (fex y:sbf (x:sbf & y)) = 0 [x:sbf / y:sbf]. solve %1"
+	"y := [{] 0 [}]:sbf[\r\n]" FAIL_REGEX "${_fb_fail}")
 # a history entry. Before: 1
 add_repl_test(functional_binders-subst_history_entry
 	"fex y:sbf (x:sbf & y). s %1 [x:sbf / y:sbf]. n %2"

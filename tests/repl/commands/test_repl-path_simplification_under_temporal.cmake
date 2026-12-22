@@ -141,7 +141,7 @@ add_repl_test(path_simplification_under_temporal-reference_keeps_eventually_oper
 	NO_TRACE FAIL_REGEX "%1: always \\(o1\\[t-1\\]:sbf = 0 \\|\\| k\\(\\) != 0\\) && " "Error")
 # The same with a parameter.
 add_repl_test(path_simplification_under_temporal-reference_with_parameter_defined_later_sat
-	"normalize G((k(y:sbf):sbf = 0 && F(k(y:sbf):sbf != 0)) || k(y:sbf):sbf != 0) && F(o1[t]:sbf = 0). k(y:sbf) := y & o1[t]:sbf. sat %1"
+	"normalize G((k(<:y>:sbf):sbf = 0 && F(k(<:y>:sbf):sbf != 0)) || k(<:y>:sbf):sbf != 0) && F(o1[t]:sbf = 0). k(y:sbf) := y & o1[t]:sbf. sat %1"
 	"%2: T[\r\n]" NO_TRACE FAIL_REGEX "%2: F" "Error" REQUIRES ltlsynt)
 # Controls. A definition given before is expanded, and a fixed step is then
 # simplified below F as before.

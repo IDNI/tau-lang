@@ -246,7 +246,8 @@ TEST_SUITE("onf of the string api") {
 		auto nf_r = tau_api::onf(f, "x");
 		REQUIRE_MESSAGE(nf_r.has_value(), nf_r.report());
 		CAPTURE(nf_r.value());
-		auto eq_r = tau_api::valid(p(f) + " <-> " + p(nf_r.value()));
+		auto eq_r = tau_api::valid(close_formula(
+			p(f) + " <-> " + p(nf_r.value()), true));
 		REQUIRE(eq_r.has_value());
 		CHECK(eq_r.value());
 	}
