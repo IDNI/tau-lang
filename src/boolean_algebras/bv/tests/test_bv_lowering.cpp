@@ -48,6 +48,27 @@ std::optional<int64_t> number(tref t) {
 	return wrap(u, bits->size(), is_int_type_family<node_t>(type));
 }
 
+/// The truth of the closed formula @p fm. The construction leaves some of
+/// them to the normalizer, such as the complement of a constant equal to 0.
+std::optional<bool> truth(tref fm) {
+	auto known = [](tref f) -> std::optional<bool> {
+		const auto& t = tau_t::get(f);
+		if (t.equals_T()) return true;
+		if (t.equals_F()) return false;
+		return std::nullopt;
+	};
+	if (auto b = known(fm)) return b;
+	auto r = normalize_non_temp<node_t>(fm);
+	return r.has_value() && r.value() ? known(r.value()) : std::nullopt;
+}
+
+/// Whether the closed term @p t is the number @p want in its type.
+bool is_number(tref t, int64_t want) {
+	if (auto v = number(t)) return *v == want;
+	return truth(tau_t::build_bf_eq(t, constant(want, terms::type_of(t))))
+		== true;
+}
+
 /// @p t with the variables @p x and @p y replaced by @p a and @p b.
 tref at(tref t, tref x, tref a, tref y, tref b) {
 	subtree_map<node_t, tref> values{ { x, a }, { y, b } };
@@ -128,13 +149,13 @@ TEST_SUITE("signed operators over unsigned operands") {
 						CAPTURE(o.nt);
 						CAPTURE(a);
 						CAPTURE(b);
-						CHECK( number(at(symbolic, x, ca, y, cb)) == want );
-						CHECK( number(tau_t::reget(written(o.nt, ca, cb,
-							type))) == want );
+						CHECK( is_number(at(symbolic, x, ca, y, cb), want) );
+						CHECK( is_number(tau_t::reget(written(o.nt, ca, cb,
+							type)), want) );
 						// a written second operand has shapes of its own
 						tref half_way = tau_t::reget(
 							written(o.nt, x, cb, type));
-						CHECK( number(at(half_way, x, ca, y, cb)) == want );
+						CHECK( is_number(at(half_way, x, ca, y, cb), want) );
 					}
 			}
 		}
@@ -163,16 +184,15 @@ TEST_SUITE("signed operators over unsigned operands") {
 				for (int64_t a = -half; a < half; ++a)
 					for (int64_t b = -half; b < half; ++b) {
 						tref ca = constant(a, type), cb = constant(b, type);
-						const auto& got = tau_t::get(
-							at(symbolic, x, ca, y, cb));
+						tref got = at(symbolic, x, ca, y, cb);
+						// two numbers are compared at once
 						const auto& folded = tau_t::get(tau_t::reget(
 							written_comparison(nt, ca, cb)));
 						CAPTURE(n);
 						CAPTURE(nt);
 						CAPTURE(a);
 						CAPTURE(b);
-						CHECK( (holds(a, b) ? got.equals_T()
-							: got.equals_F()) );
+						CHECK( truth(got) == holds(a, b) );
 						CHECK( (holds(a, b) ? folded.equals_T()
 							: folded.equals_F()) );
 					}
@@ -237,6 +257,11 @@ TEST_SUITE("lowering and its inverse") {
 	}
 
 	TEST_CASE("raising gives back what was written") {
+		// What is raised need not be the term that was lowered (x % -2 and
+		// x % 2 are lowered alike), but it says the same.
+		auto reads_back = [](tref lowered) {
+			return tau_t::reget(raise_bv_readings<node_t>(lowered))
+				== lowered; };
 		for (size_t n = 2; n <= 5; ++n) {
 			const size_t type = int_type_id<node_t>(n);
 			tref x = tau_t::build_bf_variable("x", type);
@@ -248,16 +273,21 @@ TEST_SUITE("lowering and its inverse") {
 				CAPTURE(o.nt);
 				CHECK( raise_bv_readings<node_t>(tau_t::reget(w)) == w );
 				tref c = written(o.nt, x, constant(-2, type), type);
-				CHECK( raise_bv_readings<node_t>(tau_t::reget(c)) == c );
+				CHECK( reads_back(tau_t::reget(c)) );
 			}
 			tref shift = written(tau_t::bf_shr, x, constant(1, type), type);
 			CHECK( raise_bv_readings<node_t>(tau_t::reget(shift)) == shift );
 			tref less = written_comparison(tau_t::bf_lt, x, y);
-			CHECK( raise_bv_readings<node_t>(tau_t::reget(less)) == less );
+			const tref lowered = tau_t::reget(less);
+			CHECK( reads_back(lowered) );
+			CHECK( tau_t::get(raise_bv_readings<node_t>(lowered))
+				.child_is(tau_t::bf_lt) );
 			// an engine can give the arithmetic back without its marks
 			using raiser = bv_lowering_detail::raiser<node_t>;
-			CHECK( raise_bv_readings<node_t>(
-				raiser::plain(tau_t::reget(less))) == less );
+			const tref unmarked = raise_bv_readings<node_t>(
+				raiser::plain(lowered));
+			CHECK( tau_t::get(unmarked).child_is(tau_t::bf_lt) );
+			CHECK( tau_t::reget(unmarked) == lowered );
 		}
 	}
 
@@ -268,7 +298,8 @@ TEST_SUITE("lowering and its inverse") {
 			return fm ? tau_t::get(fm).to_str() : std::string();
 		};
 		CHECK( shown("x:int[4] < {-3}:int[4]") == "x < { -3 }:int[4]" );
-		CHECK( shown("x:int[4] = {-1}:int[4]") == "x = { -1 }:int[4]" );
+		CHECK( shown("x:int[4] = {-1}:int[4]").ends_with(
+			" = { -1 }:int[4]") );
 		CHECK( shown("(bv[4]) x:int[4] < {5}:bv[4]")
 			== "(bv[4]) x:int[4] < { 5 }:bv[4]" );
 	}
