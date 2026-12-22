@@ -1023,6 +1023,19 @@ std::pair<size_t, size_t> check_nearby(generator g, size_t specs, size_t words,
 	return { reduced, others };
 }
 
+bool same_arena(const reduced_arena& a, const reduced_arena& b) {
+	return a.init == b.init && a.steady == b.steady
+		&& std::ranges::equal(a.v, b.v, [](const auto& x, const auto& y) {
+			return x.system == y.system && x.priority == y.priority
+				&& std::ranges::equal(x.edges, y.edges,
+					[](const auto& e, const auto& f) {
+						return e.label == f.label && e.dst == f.dst; });
+		})
+		&& std::ranges::equal(a.layers, b.layers,
+			[](const auto& x, const auto& y) {
+				return x.steps == y.steps && x.plays == y.plays; });
+}
+
 } // namespace
 
 TEST_SUITE("the game of a reduced formula follows its meaning") {
@@ -1051,6 +1064,24 @@ TEST_SUITE("the game of a reduced formula follows its meaning") {
 			const auto [reduced, others] = check_nearby(g, 400, 60, work);
 			CHECK(reduced == 400);
 			CHECK(others > 0);
+		}
+	}
+	TEST_CASE("a formula has the same game each time") {
+		generator g{ std::mt19937(29), 1, 5, 10 };
+		g.past_over = 20;
+		for (size_t n = 0; n < 200; ++n) {
+			const spec s = g.specification();
+			const std::string shown = text(s);
+			CAPTURE(shown);
+			for (size_t work : { size_t{ 300 }, reduction::verdict_work }) {
+				CAPTURE(work);
+				const game once(s, 64, work);
+				const game other(g.specification(), 64, work);
+				const game again(s, 64, work);
+				REQUIRE(once.arena.has_value());
+				REQUIRE(again.arena.has_value());
+				CHECK(same_arena(*once.arena, *again.arena));
+			}
 		}
 	}
 	TEST_CASE("a formula with a game too large to make") {
