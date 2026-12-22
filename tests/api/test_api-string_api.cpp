@@ -1709,10 +1709,11 @@ TEST_SUITE("Tau API - string - step error paths") {
 		}
 	}
 
-	// A bare 1 is all ones, as in a formula, and a step writes each value
-	// so that an input reads it back as the same value.
-	TEST_CASE("step reads a bare bv 1 as all ones and writes values that "
-		"read back")
+	// A bare decimal given to an input is the number: a bare 1 is the
+	// number one (in a formula a bare 1 is all ones). A step writes each
+	// value so that it reads back as itself: the number one as `{ 1 }`.
+	TEST_CASE("step reads a bare bv 1 as the number one and writes values "
+		"that read back")
 	{
 		auto echo = [](const std::string& spec, const std::string& v) {
 			auto maybe_i = tau_api::get_interpreter(spec);
@@ -1724,14 +1725,44 @@ TEST_SUITE("Tau API - string - step error paths") {
 			return r.value()[stream_at{ "obv_echo", 0 }];
 		};
 		const std::string bv4 = "G(obv_echo[t]:bv[4] = ibv_echo[t]:bv[4]).";
-		CHECK( echo(bv4, "1") == "15" );
-		CHECK( echo(bv4, echo(bv4, "1")) == "15" );
+		CHECK( echo(bv4, "1") == "{ 1 }" );
+		CHECK( echo(bv4, echo(bv4, "1")) == "{ 1 }" );
 		CHECK( echo(bv4, "{1}") == "{ 1 }" );
 		CHECK( echo(bv4, echo(bv4, "{1}")) == "{ 1 }" );
 		CHECK( echo(bv4, "#x1") == "{ 1 }" );
-		// any other number keeps its reading
+		CHECK( echo(bv4, "15") == "15" );
+		CHECK( echo(bv4, echo(bv4, "15")) == "15" );
 		CHECK( echo(bv4, "5") == "5" );
 		CHECK( echo(bv4, "0") == "0" );
+		// a wide stream: a bare 1 is one, all ones is its number
+		const std::string bv24 =
+			"G(obv_echo[t]:bv[24] = ibv_echo[t]:bv[24]).";
+		CHECK( echo(bv24, "1") == "{ 1 }" );
+		CHECK( echo(bv24, echo(bv24, "1")) == "{ 1 }" );
+		CHECK( echo(bv24, "16777215") == "16777215" );
+		CHECK( echo(bv24, echo(bv24, "16777215")) == "16777215" );
+	}
+
+	// A bare 1 in a formula is still all ones: `x = 1` holds at 255, not
+	// at the number one a bare input 1 gives.
+	TEST_CASE("a bare bv 1 in a formula is all ones, in an input one") {
+		auto run = [](const std::string& v) {
+			auto maybe_i = tau_api::get_interpreter(
+				"G((ibv_top[t]:bv[8] = 1)"
+				" ? (obv_top[t]:bv[8] = {1}:bv[8])"
+				" : (obv_top[t]:bv[8] = {0}:bv[8])).");
+			REQUIRE( maybe_i.has_value() );
+			std::map<stream_at, std::string> inputs;
+			inputs[stream_at{ "ibv_top", 0 }] = v;
+			auto r = tau_api::step(maybe_i.value(), inputs);
+			REQUIRE( r.has_value() );
+			return r.value()[stream_at{ "obv_top", 0 }];
+		};
+		CHECK( run("255") == "{ 1 }" );
+		CHECK( run("1") == "0" );
+		CHECK( run("{1}") == "0" );
+		// the output `{ 1 }` fed back is the number one, not all ones
+		CHECK( run(run("255")) == "0" );
 	}
 
 	TEST_CASE("step reads and writes the bv[1] value 1 bare") {
