@@ -171,6 +171,28 @@ TEST_SUITE("copies of a run") {
 			== words(tau_api::take_step(next, { { "i1", "9" } })));
 	}
 
+	// The first steps after the update read the steps before it: the clone, the
+	// state and the run each have them, whichever plays first.
+	TEST_CASE("a copy taken right after an update goes on as the run") {
+		tau_api::reset_definitions();
+		run_t i = just_revised();
+		run_t clone = clone_of(i);
+		const auto state = checkpoint_of(i);
+		CHECK(shown(clone) == shown(i));
+		auto plays_on = [](run_t& run) {
+			for (size_t t = 4; t < 9; ++t) {
+				CAPTURE(t);
+				const std::string got = give(run, revised_input(t));
+				CHECK_MESSAGE(got.starts_with(revised_answer(t)), got);
+			}
+		};
+		plays_on(clone);
+		plays_on(i);
+		restore(i, state);
+		CHECK(i.time_point == 4);
+		plays_on(i);
+	}
+
 	TEST_CASE("a run does not take the state of another run") {
 		tau_api::reset_definitions();
 		run_t i = built("always o1[t]:bv[8] = i1[t]:bv[8].");

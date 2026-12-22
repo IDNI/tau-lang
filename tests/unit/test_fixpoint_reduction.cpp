@@ -36,7 +36,7 @@ decltype(auto) nth(C& c, int i) { return c[static_cast<size_t>(i)]; }
 // step 2, `t>1` a time constraint. On a finite trace `p+1` is p one step ahead,
 // and a star after a read makes it true past the end.
 struct fm {
-	std::string op;     // read fixed time T F ! & | -> G F U R W O H S T
+	std::string op;     // read fixed time true false ! & | -> <-> G F U R W O H S T
 	int name = 0;       // of a read; the comparison of a time constraint
 	int num = 0;        // steps back, the fixed step or the numeral
 	std::vector<fm> of;
@@ -56,6 +56,9 @@ bool compares(int c, int t, int n) {
 	default: return t != n;
 	}
 }
+
+const std::set<std::string> operators = { "!", "&", "|", "->", "<->", "G", "F",
+	"U", "R", "W", "O", "H", "S", "T" };
 
 // `(op x y)`, or an atom
 fm parse(std::istringstream& in) {
@@ -80,6 +83,7 @@ fm parse(std::istringstream& in) {
 	in.get();
 	fm f;
 	in >> f.op;
+	REQUIRE_MESSAGE(operators.contains(f.op), f.op);
 	while ((in >> std::ws).peek() != ')') f.of.push_back(parse(in));
 	in.get();
 	return f;
@@ -247,6 +251,8 @@ int as_letter(letters& l, const fm& f) {
 	const int a = as_letter(l, f.of[0]);
 	if (f.op == "!") return l.neg(a);
 	const int b = as_letter(l, f.of[1]);
+	if (f.op == "<->")
+		return l.disj(l.conj(a, b), l.conj(l.neg(a), l.neg(b)));
 	return f.op == "&" ? l.conj(a, b)
 		: l.disj(f.op == "->" ? l.neg(a) : a, b);
 }
@@ -269,6 +275,8 @@ int lowered(reduction& r, letters& l, const fm& f) {
 	if (f.op == "&") return r.conj(a, b);
 	if (f.op == "|") return r.disj(a, b);
 	if (f.op == "->") return r.disj(r.neg(a), b);
+	if (f.op == "<->")
+		return r.disj(r.conj(a, b), r.conj(r.neg(a), r.neg(b)));
 	if (f.op == "U") return r.until(a, b);
 	if (f.op == "R") return r.release(a, b);
 	if (f.op == "W") return r.weak_until(a, b);
@@ -505,6 +513,7 @@ std::vector<bool> values(const fm& f, const word& w, size_t start) {
 	else if (f.op == "&") each([&](size_t t) { return a[t] && b[t]; });
 	else if (f.op == "|") each([&](size_t t) { return a[t] || b[t]; });
 	else if (f.op == "->") each([&](size_t t) { return !a[t] || b[t]; });
+	else if (f.op == "<->") each([&](size_t t) { return a[t] == b[t]; });
 	else if (f.op == "G") later(true, [&](size_t t, bool x) {
 		return a[t] && x; });
 	else if (f.op == "F") later(false, [&](size_t t, bool x) {
@@ -860,6 +869,7 @@ struct generator {
 	int past_depth = 0;
 	int past_over = 0;        // per cent of the operators: past over any other
 	size_t far = 0;           // half of the steps named are up to this later
+	int same = 0;             // per cent of the operators: `<->`
 
 	size_t to(size_t n) { return rng() % n; }
 	template <size_t N>
@@ -894,6 +904,8 @@ struct generator {
 			if (f.op == "S" || f.op == "T") f.of.push_back(future(depth - 1));
 			return f;
 		}
+		if (same && static_cast<int>(to(100)) < same)
+			return { "<->", 0, 0, { future(depth - 1), future(depth - 1) } };
 		fm f{ pick<11>({ "G", "F", "G", "F", "U", "W", "R", "&", "|", "->",
 			"!" }), 0, 0, {} };
 		f.of.push_back(future(depth - 1));
@@ -1056,6 +1068,11 @@ TEST_SUITE("the game of a reduced formula follows its meaning") {
 		g.past_over = 30;
 		CHECK(check_words(g, 400, 60) == 400);
 	}
+	TEST_CASE("formulas that hold at the same steps") {
+		generator g{ std::mt19937(7), 1, 10, 10 };
+		g.same = 40;
+		CHECK(check_words(g, 400, 60) == 400);
+	}
 	TEST_CASE("a stronger or a weaker formula with the same winner") {
 		for (unsigned work : { 1u, 300u, 3000u }) {
 			CAPTURE(work);
@@ -1163,6 +1180,13 @@ TEST_SUITE("the winner of the game") {
 		CHECK(wins("(G (-> p (O i)))"));
 		CHECK(!wins("(& (G (-> p (O i))) (F p))"));
 		CHECK(wins("(G (F (| (S p i) (H (! i)))))"));
+	}
+	TEST_CASE("formulas that hold at the same steps") {
+		CHECK(wins("(G (<-> p i))"));
+		CHECK(wins("(<-> (G (F p)) (G (F i)))"));
+		// p and q would tell at some step whether i is still to come
+		CHECK(!wins("(<-> (F i) (W p q))"));
+		CHECK(!wins("(<-> (F i) (F (& p (! i))))"));
 	}
 	TEST_CASE("an until that holds from some step on") {
 		CHECK(wins("(F (G (U (! p) p)))"));

@@ -16,7 +16,7 @@
 # updates whose values are temporal formulas, the clock of the time
 # constraints of an update and of the running parts in each way a revision is
 # executed, and expected failures for an uninterpreted constant, a realizable
-# disjunctive update value, and revisions that start with a warm-up step.
+# disjunctive update value, and the first steps of revisions that look back.
 #
 
 include(add_repl_test)
@@ -320,61 +320,45 @@ add_multiline_repl_test(interpreter_paths-clock_safety_update_after_guard_settle
 	"run 9 steps G (([t > 0] -> o1[t]:sbf = 1) && u[t] = i1[t] && u[0] = i1[0] && o2[t]:sbf = 0)."
 	"F." "F." "F." "F." "F." "F." "always o2[t]:sbf = 1."
 	"F." "F.")
-# A running part keeps its clock in the warm-up a revision starts, too: the
-# update, written at step 9, takes effect at step 10 and reads one step
-# back, so the revised specification first asks its always part whole at
-# step 11. Step 10 still asks the running [t = 10] at step 10, o3[10] = 1;
-# the update asks nothing of o5 there. Step 10 reads i1[10], as u = i1
-# reads no step before its own and holds at once (README, pointwise revision
-# details).
-add_multiline_repl_test(interpreter_paths-clock_running_part_in_revision_warm_up
-	"Updated specification.*o3\\[10\\] := 1\n"
-	STDIN "run 12 steps always (u[t] = i1[t] && ([t = 10] -> o3[t]:bv[1] = 1)).\\nF.\\nF.\\nF.\\nF.\\nF.\\nF.\\nF.\\nF.\\nF.\\nalways o5[t]:bv[1] = o5[t-1]:bv[1].\\nF.\\nF.\\nq\\nq\\n"
+# A running part keeps its clock beside an update that looks back, too: the
+# update, written at step 9, takes effect at step 10, where the running
+# [t = 10] asks o3[10] = 1, and reads o5[9] = 0.
+add_multiline_repl_test(interpreter_paths-clock_running_part_beside_a_lookback_update
+	"Updated specification.*o3\\[10\\] := 1\n.*o5\\[10\\] := 1\n"
+	STDIN "run 12 steps always (u[t] = i1[t] && o5[t]:bv[1] = 0 && ([t = 10] -> o3[t]:bv[1] = 1)).\\nF.\\nF.\\nF.\\nF.\\nF.\\nF.\\nF.\\nF.\\nF.\\nalways o5[t]:bv[1] != o5[t-1]:bv[1].\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o3\\[10\\] := 0|no update was performed")
 # The same for an alternative a revision keeps as its always body, with its
 # time constraints as written (always_split_pairs-revised_alternative_time_
 # constraints): the first update, written at step 1, takes effect at step 2,
 # and the part runs as (([t < 7] -> o1 = i2) && ([t > 5] -> o1 = 1)), else
 # ([t > 5] -> o1 = 1). The second update, written at step 5, takes effect at
-# step 6 and reads one step back. Step 6 asks the stronger alternative at
-# step 6, where [t < 7] still holds, so i2[6] is read, and u[6] = i1[6],
-# which reads no step before its own (README, pointwise revision details):
-# i2[6] = 1, and o1[6] = 1, which both alternatives ask. Read at step 7
-# alone, where [t < 7] no longer holds, it would leave o1[6] free.
-add_multiline_repl_test(interpreter_paths-clock_kept_alternative_in_revision_warm_up
+# step 6, reads one step back and leaves the part as it is: step 6 asks the
+# stronger alternative, whose [t < 7] still holds, so i2[6] = 1 is read and
+# o1[6] = 1, which both alternatives ask.
+add_multiline_repl_test(interpreter_paths-clock_kept_alternative_beside_a_lookback_update
 	"o1\\[5\\] := 0\n.*Updated specification.*o1\\[6\\] := 1\n.*o1\\[7\\] := 1\n.*o1\\[8\\] := 1\n"
-	STDIN "run 9 steps always (u[t] = i1[t] && ([t < 7] -> o1[t]:sbf = i2[t]:sbf)).\\nF.\\n1\\nalways ([t > 3] -> o1[t]:sbf = 1).\\n1\\nF.\\n1\\nF.\\n1\\nF.\\n1\\nalways o5[t]:sbf = o5[t-1]:sbf.\\n0\\nF.\\n1\\nF.\\nF.\\nq\\nq\\n"
+	STDIN "run 9 steps always (u[t] = i1[t] && o5[t]:sbf = 0 && ([t < 7] -> o1[t]:sbf = i2[t]:sbf)).\\nF.\\n1\\nalways ([t > 3] -> o1[t]:sbf = 1).\\n1\\nF.\\n1\\nF.\\n1\\nF.\\n1\\nalways o5[t]:sbf = o5[t-1]:sbf'.\\n0\\nF.\\n1\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o1\\[6\\] := 0|no update was performed|No solution found|non-equation term")
-# An alternative whose own step reads a value the run did not keep is asked
-# at the later step alone, and never gives way to a weaker one. Every
-# statement of the specification a run starts with starts at step 0, so the
-# specifications below write the warm-up of their read back as a guard
-# [t > 0]; their updates keep the older start.
-# The first update, written at step 1, takes effect at step 2; the part runs
-# as (([t < 8] -> o4 ^ o1 = i2[t-1]) && o1[t-1] = i3[t-1] && ([t > 7] -> o1 = 1)),
-# else ([t > 7] -> o1 = 1). The extra output lets the first clause read
-# i2 without requiring the independent inputs i2 and i3 to agree.
-# The second update, written at step 5, takes
-# effect at step 6 and reads two steps back, so the revised specification is
-# asked whole from step 8. Step 6 is in the warm-up of the stronger
-# alternative (it reads one step back, before step 6) and does not read
-# i2[6]. At step 7, where [t < 8] holds and does not at step 8, the step 7 of
-# the stronger alternative reads i2[6], which no step read: step 7 asks the
-# stronger alternative at step 8 alone, which asks o1[7] = i3[7] = 1. Playing
-# the weaker alternative would leave o1[7] free. i2 and i3 come from a file,
-# so their values do not depend on the steps that read them. Keep the
-# update input in a separate part so it is still read when the weaker
-# alternative plays. It is read at steps 0 through 5 and at step 8.
+# A part a revision keeps reads the inputs of the steps before its own at
+# the first steps of the revision as at any other. The first update, written
+# at step 1, takes effect at step 2; the part runs as (([t < 8] -> o4 ^ o1 =
+# i2[t-1]) && o1[t-1] = i3[t-1] && ([t > 7] -> o1 = 1)), else ([t > 7] -> o1
+# = 1). The extra output lets the first clause read i2 without requiring the
+# independent inputs i2 and i3 to agree. The second update, written at step
+# 5, takes effect at step 6, reads two steps back and leaves the part as it
+# is. So i2[6] is read at step 6 for step 7, and the run finds a value of o1
+# at every step, 1 at step 8, which both alternatives ask. i2 and i3 come
+# from a file; i1 is read at every step.
 set(_kept_alt_ones "${CMAKE_CURRENT_BINARY_DIR}/kept_alternative_not_kept_value.in")
 file(WRITE "${_kept_alt_ones}" "1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n")
-add_multiline_repl_test(interpreter_paths-clock_kept_alternative_reads_value_not_kept
-	"Updated specification.*Execution step: 5.*Updated specification.*Execution step: 7.*o1\\[7\\] := 1\n.*Execution step: 8.*o1\\[8\\] := 1\n"
+add_multiline_repl_test(interpreter_paths-clock_kept_alternative_reads_the_step_before
+	"Updated specification.*Execution step: 5.*Updated specification.*Execution step: 7.*o1\\[7\\] := .*Execution step: 8.*o1\\[8\\] := 1\n"
 	"i2:sbf := in file(\"${_kept_alt_ones}\")."
 	"i3:sbf := in file(\"${_kept_alt_ones}\")."
 	"run 9 steps (always u[t] = i1[t]) && (always ([t > 0] -> (([t < 8] -> (o4[t]:sbf ^ o1[t]:sbf) = i2[t-1]:sbf) && o1[t-1]:sbf = i3[t-1]:sbf)))."
 	"F." "always ([t > 5] -> o1[t]:sbf = 1)." "F." "F." "F."
-	"always o5[t]:sbf = o5[t-2]:sbf." "F."
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o1\\[7\\] := 0|no update was performed"
+	"always o5[t]:sbf = o5[t-2]:sbf." "F." "F." "F."
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no update was performed|no solvable alternative"
 	REQUIRES hostfs)
 
 # The scenario above before its extra output o4: o1[t] = i2[t-1] and
@@ -385,27 +369,24 @@ add_multiline_repl_test(interpreter_paths-clock_kept_alternative_inputs_must_agr
 	"run 9 steps always ([t > 0] -> (u[t] = i1[t] && ([t < 8] -> o1[t]:sbf = i2[t-1]:sbf) && o1[t-1]:sbf = i3[t-1]:sbf))."
 	FAIL_REGEX ":= ")
 
-# An update with a smaller lookback than the part it revises keeps its own
-# frame in the revised alternatives. Over o1[t] = o2[t-1], the update
-# o1 = i1 && o2 = 1, written at step 2, takes effect at step 3, and every
-# alternative asks o1 = i1 = 1 and o2 = 1 from step 4 on. Aligned to the part's lookback, the update read
-# o1[t-1] = i1[t-1] && o2[t-1] = 1 in the stronger alternative, which asked
-# o2[4] = 1 only at step 5 and left o2[4] at 0. Step 0 is the warm-up of the
-# running specification, so no input is read at steps 0 and 3.
+# An update with a smaller lookback than the part it revises. Over o1[t] =
+# o2[t-1], the update o1 = i1 && o2 = 1, written at step 2, takes effect at
+# step 3, and every alternative asks o1 = i1 = 1 and o2 = 1 from step 3 on.
+# Step 0 reads no input, as the running statement is guarded there.
 set(_revised_lookback_ones "${CMAKE_CURRENT_BINARY_DIR}/revised_lookback_ones.in")
 file(WRITE "${_revised_lookback_ones}" "1\n1\n1\n1\n1\n1\n1\n1\n")
-add_multiline_repl_test(interpreter_paths-revision_with_smaller_lookback_holds_after_the_warm_up
-	"Updated specification.*o1\\[4\\] := 1\n.*o2\\[4\\] := 1\n.*o1\\[5\\] := 1\n.*o2\\[5\\] := 1\n"
-	STDIN "i1:bv[1] := in file(\"${_revised_lookback_ones}\").\\nrun 6 steps G([t > 0] -> (u[t] = i3[t] && o1[t]:bv[1] = o2[t-1]:bv[1])).\\nF.\\nalways (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[1] = 1).\\nF.\\nF.\\nq\\nq\\n"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o[12]\\[[45]\\] := 0|no update was performed"
+add_multiline_repl_test(interpreter_paths-revision_with_smaller_lookback_holds_at_its_step
+	"Updated specification.*o1\\[3\\] := 1\n.*o2\\[3\\] := 1\n.*o1\\[4\\] := 1\n.*o2\\[4\\] := 1\n.*o1\\[5\\] := 1\n.*o2\\[5\\] := 1\n"
+	STDIN "i1:bv[1] := in file(\"${_revised_lookback_ones}\").\\nrun 6 steps G([t > 0] -> (u[t] = i3[t] && o1[t]:bv[1] = o2[t-1]:bv[1])).\\nF.\\nalways (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[1] = 1).\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o[12]\\[[345]\\] := 0|no update was performed"
 	REQUIRES hostfs)
-# The same part revised by an update of the same lookback: nothing is
-# aligned, and from step 4 on o1 = o2[t-1] and o2 = o2[t-1]' hold.
-add_multiline_repl_test(interpreter_paths-revision_with_equal_lookback_holds_after_the_warm_up
-	"Updated specification.*o1\\[4\\] := 0\n.*o2\\[4\\] := 1\n.*o1\\[5\\] := 1\n.*o2\\[5\\] := 0\n"
-	STDIN "run 6 steps G([t > 0] -> (u[t] = i3[t] && o1[t]:bv[1] = o2[t-1]:bv[1])).\\nF.\\nalways o2[t]:bv[1] = o2[t-1]:bv[1]'.\\nF.\\nF.\\nq\\nq\\n"
+# The same part revised by an update of the same lookback: from step 3 on o1
+# = o2[t-1] and o2 = o2[t-1]' hold, o2[2] being 0.
+add_multiline_repl_test(interpreter_paths-revision_with_equal_lookback_holds_at_its_step
+	"o2\\[2\\] := 0\n.*Updated specification.*o1\\[3\\] := 0\n.*o2\\[3\\] := 1\n.*o1\\[4\\] := 1\n.*o2\\[4\\] := 0\n.*o1\\[5\\] := 0\n.*o2\\[5\\] := 1\n"
+	STDIN "run 6 steps G([t > 0] -> (u[t] = i3[t] && o1[t]:bv[1] = o2[t-1]:bv[1])).\\nF.\\nalways o2[t]:bv[1] = o2[t-1]:bv[1]'.\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no update was performed")
-# Control without a lookback: no warm-up, and the update holds from step 3.
+# Control without a lookback: the update holds from step 3.
 add_multiline_repl_test(interpreter_paths-revision_without_lookback_holds_at_its_step
 	"Updated specification.*o1\\[3\\] := 1\n.*o2\\[3\\] := 1\n.*o1\\[4\\] := 1\n.*o2\\[4\\] := 1\n"
 	STDIN "i1:bv[1] := in file(\"${_revised_lookback_ones}\").\\nrun 5 steps G(u[t] = i3[t] && o1[t]:bv[1] = o2[t]:bv[1]).\\nF.\\nF.\\nalways (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[1] = 1).\\nF.\\nF.\\nq\\nq\\n"
@@ -541,10 +522,10 @@ add_multiline_repl_test(interpreter_paths-compositional_second_revision_reads_pa
 	STDIN "run 7 steps (always ([t > 0] -> u[t] = i1[t])) && (G (F (o2[t]:bv[1] = 1))) && (G (F (o3[t]:bv[1] = 1 && o3[t-1]:bv[1] = 0))).\\nF.\\nF.\\nalways (o2[t]:bv[1] = 0 || o2[t-1]:bv[1] = 0).\\nalways o2[t]:bv[1] != o2[t-2]:bv[1].\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "Error|no update was performed|not accepted"
 	ENV TAU_LTL_COMPOSITIONAL=on REQUIRES ltlsynt)
-# a new output no part plays reads 0 before the revision: o5 starts at 1
+# a new output no part plays starts at the revision: o5 is 1, then 0
 add_multiline_repl_test(interpreter_paths-compositional_revision_new_lookback_output
 	"Updated specification.*o5\\[4\\] := 1\n.*o5\\[5\\] := 0\n"
-	STDIN "run 6 steps (always ([t > 0] -> u[t] = i1[t])) && (G (F (o2[t]:bv[1] = 1))) && (G (F (o3[t]:bv[1] = 1 && o3[t-1]:bv[1] = 0))).\\nF.\\nF.\\nalways o5[t]:bv[1] != o5[t-1]:bv[1].\\nF.\\nF.\\nq\\nq\\n"
+	STDIN "run 6 steps (always ([t > 0] -> u[t] = i1[t])) && (G (F (o2[t]:bv[1] = 1))) && (G (F (o3[t]:bv[1] = 1 && o3[t-1]:bv[1] = 0))).\\nF.\\nF.\\nalways (([t > 0] -> o5[t]:bv[1] != o5[t-1]:bv[1]) && o5[0]:bv[1] = 1).\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "Error|no update was performed|not accepted"
 	ENV TAU_LTL_COMPOSITIONAL=on REQUIRES ltlsynt)
 
@@ -553,7 +534,7 @@ add_multiline_repl_test(interpreter_paths-compositional_revision_new_lookback_ou
 # from stand in for them, and o4 follows i2 two steps later.
 add_multiline_repl_test(interpreter_paths-compositional_second_revision_reads_input
 	"Updated specification[^\n]*i2\\[t-2\\].*o4\\[6\\] := 1\n"
-	STDIN "run 7 steps (always ([t > 0] -> u[t] = i1[t])) && (G (F (o2[t]:bv[1] = 1))) && (G (F (o3[t]:bv[1] = 1 && o3[t-1]:bv[1] = 0))).\\nF.\\nF.\\nalways o4[t]:bv[1] = i2[t-1]:bv[1].\\nalways o4[t]:bv[1] = i2[t-2]:bv[1].\\n1\\nF.\\n1\\nF.\\n0\\nF.\\n1\\nq\\nq\\n"
+	STDIN "run 7 steps (always ([t > 0] -> u[t] = i1[t])) && (G (F (o2[t]:bv[1] = 1))) && (G (F (o3[t]:bv[1] = 1 && o3[t-1]:bv[1] = 0))).\\nF.\\nF.\\nalways ([t > 0] -> o4[t]:bv[1] = i2[t-1]:bv[1]).\\nalways o4[t]:bv[1] = i2[t-2]:bv[1].\\n1\\nF.\\n1\\nF.\\n0\\nF.\\n1\\nq\\nq\\n"
 	FAIL_REGEX "Error|reads values the run does not keep"
 	ENV TAU_LTL_COMPOSITIONAL=on REQUIRES ltlsynt)
 
@@ -625,17 +606,20 @@ add_multiline_repl_test(interpreter_paths-this_stream_after_conditional_update
 	"Updated specification[^\n]*always \\(i2\\[t\\]:tau = 0 && o2\\[t\\]:tau = 0\\) \\|\\| always o2\\[t\\]:tau = 0.*o2\\[2\\] := F\n.*o2\\[3\\] := F\n"
 	STDIN "run 4 steps G(u[t] = i1[t] && this[t] = o1[t] && (i2[t] & o2[t]) = i2[t]).\\nF.\\nF.\\nalways o2[t] = 0.\\nT.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n")
 
-# Two updates leave three alternatives, each with o2[t-1] = 0. At step 8
-# (i2 = i3 = 1) the first one has no solution, and the middle one,
-# o2 >= i2 as written, would play o2[8] = 1, after which no alternative
-# solves at step 9. The step keeps the last alternative playable, so it
-# plays o2[8] = 0 and the run goes on. The printed update ends with the
-# third alternative, an always over one comparison, printed without
-# parentheses.
+# Two updates leave three alternatives, each with o2[t-1] = 0. At a step
+# with i2 = i3 = 1 the first one has no solution, and the middle one, o2 >=
+# i2 as written, would play o2 = 1, after which no alternative solves at the
+# next step. The step keeps the last alternative playable, so it plays o2 = 0
+# and the run goes on. i2 and i3 are 0 for the first four values a step
+# reads, so o2 is 0 when the second update takes effect at step 4, and 1
+# after. The printed update ends with the third alternative, an always over
+# one comparison, printed without parentheses.
+set(_middle_alt_ones "${CMAKE_CURRENT_BINARY_DIR}/middle_alternative_ones.in")
+file(WRITE "${_middle_alt_ones}" "F.\nF.\nF.\nF.\nT.\nT.\nT.\nT.\nT.\nT.\nT.\nT.\n")
 add_multiline_repl_test(interpreter_paths-middle_alternative_keeps_last_playable
 	"Updated specification[^\n]*\\|\\| always o2\\[t-1\\]:tau = 0\n.*o2\\[8\\] := F\n.*o2\\[9\\] := F\n"
-	STDIN "run 10 steps G([t > 0] -> (u[t] = i1[t] && (o2[t] & i3[t]) = 0 && (o2[t-1] & o2[t]) = o2[t-1])).\\nF.\\nalways ((i2[t] & o2[t]) = i2[t] && (o2[t-1] & o2[t]) = o2[t-1]).\\nF.\\nF.\\nF.\\nalways o2[t-1] = 0.\\nF.\\nF.\\nF.\\nF.\\nF.\\nF.\\nT.\\nT.\\nF.\\nF.\\nF.\\nq\\nq\\n"
-	FAIL_REGEX "o2\\[8\\] := T|no solvable alternative|No solution found")
+	STDIN "i2:tau := in file(\"${_middle_alt_ones}\").\\ni3:tau := in file(\"${_middle_alt_ones}\").\\nrun 10 steps G([t > 0] -> (u[t] = i1[t] && (o2[t] & i3[t]) = 0 && (o2[t-1] & o2[t]) = o2[t-1])).\\nalways ((i2[t] & o2[t]) = i2[t] && (o2[t-1] & o2[t]) = o2[t-1]).\\nF.\\nalways o2[t-1] = 0.\\nF.\\nF.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "o2\\[[4-9]\\] := T|no solvable alternative|No solution found|no update was performed" REQUIRES hostfs)
 
 # Control: a conditional alternative whose choice keeps the last alternative
 # playable is still the one the step follows: at step 3 (i3 = 1, i2 = 0)
@@ -682,115 +666,103 @@ add_raw_repl_test(interpreter_paths-kept_conditional_alternative_is_not_reported
 	FAIL_REGEX "reduces to false|${TAU_REPL_DEFAULT_FAIL_REGEX}" REQUIRES hostfs bv)
 
 # Under a node cap, on codes alone, the strategy runs as a two-state Mealy
-# safety encoding, whose revision restarts the lookback window of the
-# revised specification (README, pointwise revision details): the update,
-# written at step 1, takes effect at step 2. Its part o4 = 1 reads no step
-# before its own and holds from step 2 on, while o1 != o1[t-1] and the state
-# of the encoding look back one step, so o1[2] is free and they hold again
-# from step 3, o1 alternating.
+# safety encoding. The update, written at step 1, takes effect at step 2. Its
+# part o4 = 1 holds from step 2 on, while the encoding is asked from the end
+# of its lookback on: o1[2] is free, and o1 alternates from step 3.
 add_multiline_repl_test(interpreter_paths-mealy_revision_restarts_its_lookback
 	"Updated specification[^\n]*\n.*o4\\[2\\] := 1\n.*o1\\[3\\] := 1\n.*o4\\[3\\] := 1\n.*o1\\[4\\] := 0\n.*o4\\[4\\] := 1\n.*o1\\[5\\] := 1\n.*o4\\[5\\] := 1\n|Updated specification[^\n]*\n.*o4\\[2\\] := 1\n.*o1\\[3\\] := 0\n.*o4\\[3\\] := 1\n.*o1\\[4\\] := 1\n.*o4\\[4\\] := 1\n.*o1\\[5\\] := 0\n.*o4\\[5\\] := 1\n"
 	STDIN "run 6 steps (always ([t > 0] -> (u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1]))) && (sometimes o2[t]:bv[1] = 1).\\nF.\\nalways o4[t]:bv[1] = 1.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	REQUIRES ltlsynt
 	ENV TAU_LTL_FIXPOINT_ROUTE=off TAU_TEST_DATA_GAME_MAX_NODES=16 TAU_TEST_DATA_GAME_NO_FORMULAS=1)
-# the same restart in a safety run: o1 != o1[t-1] looks back one step and
-# leaves o1[3] free; the update o4 = 1 reads no step before its own and holds
-# from step 3, the step it takes effect at (README, pointwise revision
-# details); step 4 holds whole
-add_multiline_repl_test(interpreter_paths-safety_revision_restarts_its_lookback
-	"Updated specification.*o4\\[3\\] := 1\n.*o1\\[4\\] := 1\n.*o4\\[4\\] := 1\n.*o1\\[5\\] := 0\n.*o4\\[5\\] := 1\n"
-	STDIN "run 6 steps always ([t > 0] -> (u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1])) .\\nF .\\nalways o4[t]:bv[1] = 1 .\\nF .\\nF .\\nF .\\nF .\\nq\\nq\\n")
-# A kept clause that looks back two steps restarts the same way, its time
-# constraint read on the clock of the run: the flag of [t > 1] goes on
-# through the warm-up of the update o4 = 1 written at step 4 (README,
-# pointwise revision details), so o1[5] and o1[6] are free, and from step 7
-# on o1 differs from o1 two steps before; o4 = 1 holds from step 5.
-add_multiline_repl_test(interpreter_paths-safety_revision_restarts_a_kept_lookback_of_two
-	"Updated specification[^\n]*\n.*(o1\\[5\\] := 0\n.*o4\\[5\\] := 1\n.*o1\\[6\\] := 0\n.*o4\\[6\\] := 1\n.*o1\\[7\\] := 1\n.*o4\\[7\\] := 1\n.*o1\\[8\\] := 1\n.*o4\\[8\\] := 1\n|o1\\[5\\] := 0\n.*o4\\[5\\] := 1\n.*o1\\[6\\] := 1\n.*o4\\[6\\] := 1\n.*o1\\[7\\] := 1\n.*o4\\[7\\] := 1\n.*o1\\[8\\] := 0\n.*o4\\[8\\] := 1\n|o1\\[5\\] := 1\n.*o4\\[5\\] := 1\n.*o1\\[6\\] := 0\n.*o4\\[6\\] := 1\n.*o1\\[7\\] := 0\n.*o4\\[7\\] := 1\n.*o1\\[8\\] := 1\n.*o4\\[8\\] := 1\n|o1\\[5\\] := 1\n.*o4\\[5\\] := 1\n.*o1\\[6\\] := 1\n.*o4\\[6\\] := 1\n.*o1\\[7\\] := 0\n.*o4\\[7\\] := 1\n.*o1\\[8\\] := 0\n.*o4\\[8\\] := 1\n)"
-	STDIN "run 9 steps always ([t > 1] -> (u[t] = i1[t] && o1[t]:bv[1] != o1[t-2]:bv[1])) .\\nF .\\nF .\\nalways o4[t]:bv[1] = 1 .\\nF .\\nF .\\nF .\\nF .\\nF .\\nq\\nq\\n")
-# Control: an update the running specification already implies revises
-# nothing, so nothing restarts (README, pointwise revision details). Written
-# at step 2, the clause o1[t] != o1[t-1] under [t > 0] reads [t > 3] on the
-# run's clock, which the running clause implies: the specification stays as
-# it is and o1 alternates on at step 3, where a restart would leave it free.
+# In a safety run the part an update leaves as it is plays on: o1 differs
+# from the step before at step 3 as well, the step the update o4 = 1 takes
+# effect at.
+add_multiline_repl_test(interpreter_paths-safety_revision_keeps_a_lookback_running
+	"Updated specification.*o1\\[3\\] := 1\n.*o4\\[3\\] := 1\n.*o1\\[4\\] := 0\n.*o4\\[4\\] := 1\n.*o1\\[5\\] := 1\n.*o4\\[5\\] := 1\n"
+	STDIN "run 6 steps always ([t > 0] -> (u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1])) && (o1[0]:bv[1] = 0) .\\nF .\\nalways o4[t]:bv[1] = 1 .\\nF .\\nF .\\nF .\\nq\\nq\\n")
+# The same for a kept clause that looks back two steps under a time
+# constraint, whose flag goes on through the update o4 = 1 written at step 4:
+# o1 is 0, 0, 1, 1, 0 up to step 4 and goes on as 0, 1, 1, 0; o4 = 1 holds
+# from step 5.
+add_multiline_repl_test(interpreter_paths-safety_revision_keeps_a_lookback_of_two_running
+	"Updated specification[^\n]*\n.*o1\\[5\\] := 0\n.*o4\\[5\\] := 1\n.*o1\\[6\\] := 1\n.*o4\\[6\\] := 1\n.*o1\\[7\\] := 1\n.*o4\\[7\\] := 1\n.*o1\\[8\\] := 0\n.*o4\\[8\\] := 1\n"
+	STDIN "run 9 steps always ([t > 1] -> (u[t] = i1[t] && o1[t]:bv[1] != o1[t-2]:bv[1])) && (o1[0]:bv[1] = 0) && (o1[1]:bv[1] = 0) .\\nF .\\nF .\\nalways o4[t]:bv[1] = 1 .\\nF .\\nF .\\nF .\\nF .\\nq\\nq\\n")
+# An update the running specification already implies revises nothing
+# (README, pointwise revision details). Written at step 2, the clause o1[t]
+# != o1[t-1] under [t > 0] reads [t > 3] on the run's clock, which the running
+# clause implies: the specification stays as it is and o1 alternates on.
 add_multiline_repl_test(interpreter_paths-implied_update_keeps_the_lookback_running
 	"Updated specification[^\n]*\n.*o1\\[3\\] := 1\n.*o1\\[4\\] := 0\n.*o1\\[5\\] := 1\n"
 	STDIN "run 6 steps always (u[t] = i1[t]) && always ([t > 0] -> o1[t]:bv[1] != o1[t-1]:bv[1]) .\\nF .\\nF .\\nalways ([t > 0] -> o1[t]:bv[1] != o1[t-1]:bv[1]) .\\nF .\\nF .\\nF .\\nq\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|Updated specification[^\n]*\\[t <= 3\\]|o1\\[3\\] := 0")
-# A part the update brings that reads no step before its own holds from the
-# step the update takes effect at, also beside a part of the same update
-# clause that looks back (README, pointwise revision details): written at
-# step 0, o2 = 1 holds from step 1, while o5 = o5[t-1]' leaves o5[1] free and
-# holds from step 2. The running u = i1 reads no earlier step either, and
-# reads i1 at step 1.
-add_multiline_repl_test(interpreter_paths-new_part_without_lookback_beside_a_lookback_update
-	"Updated specification[^\n]*\n.*o2\\[1\\] := 1\n.*o2\\[2\\] := 1\n.*(o5\\[2\\] := 0\n.*o2\\[3\\] := 1\n.*o5\\[3\\] := 1|o5\\[2\\] := 1\n.*o2\\[3\\] := 1\n.*o5\\[3\\] := 0)\n"
-	STDIN "run 4 steps always (u[t] = i1[t] && o1[t]:bv[1] = 0) .\\nalways (o2[t]:bv[1] = 1 && o5[t]:bv[1] = o5[t-1]:bv[1]') .\\nF .\\nF .\\nF .\\nq\\nq\\n"
+# The clauses of an update all hold from the step it takes effect at:
+# written at step 0, o2 = 1, of a part the run did not have, holds from step
+# 1, and so does o5 = o5[t-1]', which revises o5 = 0: o5 is 0, 1, 0, 1.
+add_multiline_repl_test(interpreter_paths-new_parts_of_an_update_start_together
+	"Updated specification[^\n]*\n.*o2\\[1\\] := 1\n.*o5\\[1\\] := 1\n.*o2\\[2\\] := 1\n.*o5\\[2\\] := 0\n.*o2\\[3\\] := 1\n.*o5\\[3\\] := 1\n"
+	STDIN "run 4 steps always (u[t] = i1[t] && o1[t]:bv[1] = 0 && o5[t]:bv[1] = 0) .\\nalways (o2[t]:bv[1] = 1 && o5[t]:bv[1] = o5[t-1]:bv[1]') .\\nF .\\nF .\\nF .\\nq\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o2\\[[1-3]\\] := 0|no update was performed")
-# The restart does not read the values played before the revision (README,
-# pointwise revision details: "updating a specification in step s with
-# o1[t] = i1[t-1] means that in the next step o1[s+1] is unspecified"): the
-# revision u[t] = i[t] | i[t-1] at step 3 leaves u[4] at the bottom value,
-# although i[3] is not 0, and u[t] = i[t] | i[t-1] holds from step 5 on. The
-# Python update tests pin the same values through the bindings.
-add_multiline_repl_test(interpreter_paths-revision_lookback_skips_the_revision_step
-	"Updated specification[^\n]*\n.*u\\[4\\] *:= F\n.*u\\[5\\] *:= F\n.*u\\[6\\] *:= T\n.*u\\[7\\] *:= T\n"
+# The update reads the values played before it (README, pointwise revision
+# details): u[t] = i[t] | i[t-1], written at step 3, reads i[3], the update
+# itself, at step 4: u[4] is the update again, which the specification implies
+# by then and which revises nothing. i is F, F, T, F from step 4 on, so u[5] =
+# F and u[6] = u[7] = T. The Python update tests pin the same values through
+# the bindings.
+add_multiline_repl_test(interpreter_paths-revision_lookback_reads_the_revision_step
+	"Updated specification[^\n]*\n.*u\\[4\\] *:= always [^\n]*i\\[t-1\\][^\n]*\n.*u\\[5\\] *:= F\n.*u\\[6\\] *:= T\n.*u\\[7\\] *:= T\n"
 	STDIN "run 8 steps always u[t] = i[t].\\nT.\\nF.\\nT.\\nalways u[t] = i[t] | i[t-1].\\nF.\\nF.\\nT.\\nF.\\nq\\nq\\n")
-# A revised clause starts at its own lookback, counted from the revision: the
-# disequalities added at step 1 leave step 2 free (o2[2] may equal o3[2]) and
-# hold at every step from 3 on (README, pointwise revision details: "an always
-# clause that looks back k steps holds only from k steps after the revision").
-add_raw_repl_test(interpreter_paths-revised_disequalities_start_after_warm_up
-	"printf 'run 6 steps always (u[t] = i1[t] && o1[t]:sbf = 0).\\nF.\\nalways (o2[t]:sbf != o3[t]:sbf && o2[t]:sbf != o2[t-1]:sbf).\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n' | ${TAU_RUN} -X | bash ${TAU_DISTINCT_CHECKER} 3 o2:o3 o2:o2-1"
-	"Updated specification.*o2\\[2\\] := .*o3\\[2\\] := .*distinct outputs at 3 steps"
-	FAIL_REGEX "Error|unsat|EQUAL OUTPUTS")
-# The always statements of an update clause start together at the deepest
-# lookback of any, counted from the revision (README, lookback
-# initialization rule 3), also those the run adds as parts apart from it:
-# beside o3[t-2], [t >= 2] is first asked at step 3 of a revision made at
-# step 0, also beside a revised part, and beside o3[t-3] at step 5 of one
-# made at step 1; beside o4[t-1], o3[t] = 0 is first asked at step 2, while
-# o3[0], read as o3[1], holds at step 1. The running u = i1 reads no step
-# before its own and holds from the revision step on, so every warm-up step
-# reads i1 (README, pointwise revision details).
-add_multiline_repl_test(interpreter_paths-update_time_constraint_starts_with_its_clause
+# The disequalities an update adds at step 1 hold at every step from 2 on,
+# o2[2] != o2[1] = 0 included (README, pointwise revision details).
+add_raw_repl_test(interpreter_paths-revised_disequalities_hold_from_the_first_step
+	"printf 'run 6 steps always (u[t] = i1[t] && o2[t]:sbf = 0 && o3[t]:sbf = 0).\\nF.\\nalways (o2[t]:sbf != o3[t]:sbf && o2[t]:sbf != o2[t-1]:sbf).\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n' | ${TAU_RUN} -X | bash ${TAU_DISTINCT_CHECKER} 2 o2:o3 o2:o2-1"
+	"Updated specification.*o2\\[2\\] := .*o3\\[2\\] := .*distinct outputs at 4 steps"
+	FAIL_REGEX "Error|unsat|EQUAL OUTPUTS|o2\\[2\\] := (0|F)[\r\n]")
+# A time constraint of an update is asked at each step from the one the
+# update takes effect at, its step 0: conjoined, [t >= 2] is false there, so
+# the update is refused, also where it revises a running part; as a guard it
+# makes the clause hold from two steps later on. Written at step 0, `guarded`
+# asks o3[t-2] = 1 from step 3 on, so o3 = 1 from step 1.
+foreach(_case new_output running_output)
+	if(_case STREQUAL "new_output")
+		set(_running "always u[t] = i1[t]")
+	else()
+		set(_running "always (u[t] = i1[t] && o3[t]:bv[1] = 0)")
+	endif()
+	add_multiline_repl_test(interpreter_paths-update_false_at_its_first_step_is_refused_${_case}
+		"no update was performed.*Execution step: 2"
+		STDIN "run 3 steps ${_running}.\\nalways ([t>=2] && o3[t-2]:bv[1] = 1).\\nF.\\nF.\\nq\\nq\\n"
+		FAIL_REGEX "Updated specification|Assertion|Aborted")
+endforeach()
+add_multiline_repl_test(interpreter_paths-update_guarded_by_a_time_constraint
 	"Updated specification[^\n]*\n.*o3\\[1\\] := 1\n.*o3\\[2\\] := 1\n.*o3\\[3\\] := 1\n.*o3\\[4\\] := 1\n"
-	STDIN "run 5 steps always u[t] = i1[t].\\nalways ([t>=2] && o3[t-2]:bv[1] = 1).\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	STDIN "run 5 steps always u[t] = i1[t].\\nalways ([t>=2] -> o3[t-2]:bv[1] = 1).\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no update was performed|reduces to false")
-add_multiline_repl_test(interpreter_paths-update_time_constraint_beside_a_revised_part
-	"o3\\[0\\] := 1\n.*Updated specification[^\n]*\n.*o3\\[1\\] := 0\n.*o3\\[2\\] := 0\n.*o3\\[3\\] := 0\n.*o3\\[4\\] := 0\n"
-	STDIN "run 5 steps always (u[t] = i1[t] && o3[t]:bv[1] = 1).\\nalways ([t>=2] && o3[t-2]:bv[1] = 0).\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no update was performed|reduces to false")
-add_multiline_repl_test(interpreter_paths-later_update_time_constraint_starts_with_its_clause
-	"Updated specification[^\n]*\n.*o3\\[2\\] := 1\n.*o3\\[3\\] := 1\n.*o3\\[4\\] := 1\n.*o3\\[5\\] := 1\n"
-	STDIN "run 6 steps always u[t] = i1[t].\\nF.\\nalways ([t>=3] && o3[t-3]:bv[1] = 1).\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no update was performed|reduces to false")
-add_multiline_repl_test(interpreter_paths-update_fixed_step_in_the_warm_up_of_its_clause
+# A fixed step of an update is counted from the step the update takes effect
+# at, and its always clauses hold there too: written at step 0, o3[0] = 1 asks
+# o3[1] = 1, which o3[t] = 0 contradicts, so the update is refused, beside a
+# clause that looks back or not.
+foreach(_case new_output running_output)
+	if(_case STREQUAL "new_output")
+		set(_running "always u[t] = i1[t]")
+	else()
+		set(_running "always (u[t] = i1[t] && o3[t]:bv[1] = 0)")
+	endif()
+	add_multiline_repl_test(interpreter_paths-update_against_its_own_fixed_step_is_refused_${_case}
+		"no update was performed.*Execution step: 2"
+		STDIN "run 3 steps ${_running}.\\nalways (o3[0]:bv[1] = 1 && o3[t]:bv[1] = 0 && ([t > 0] -> o4[t-1]:bv[1] = 0)).\\nF.\\nF.\\nq\\nq\\n"
+		FAIL_REGEX "Updated specification|Assertion|Aborted")
+endforeach()
+# Under a time constraint that leaves its first step out, the same clauses
+# hold together: o3[1] = 1, and o3 = 0 from step 2.
+add_multiline_repl_test(interpreter_paths-update_fixed_step_beside_a_guarded_clause
 	"Updated specification[^\n]*\n.*o3\\[1\\] := 1\n.*o4\\[1\\] := 0\n.*o3\\[2\\] := 0\n.*o4\\[2\\] := 0\n.*o3\\[3\\] := 0\n"
-	STDIN "run 4 steps always u[t] = i1[t].\\nalways (o3[0]:bv[1] = 1 && o3[t]:bv[1] = 0 && o4[t-1]:bv[1] = 0).\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	STDIN "run 4 steps always (u[t] = i1[t] && o3[t]:bv[1] = 0).\\nalways (o3[0]:bv[1] = 1 && ([t > 0] -> (o3[t]:bv[1] = 0 && o4[t-1]:bv[1] = 0))).\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no update was performed|reduces to false")
-# The same start holds for a running part the update revises (README,
-# pointwise revision details): a part that reads no earlier step holds from
-# the step s+1 the revision takes effect at (the running u = i1 does), but
-# an alternative that asks a fixed position at the step, as the o3[0] of the
-# update clause does here, keeps the start of the whole revised
-# specification, and so does one that reads back. Beside o4[t-1], the
-# revised o3[t] = 0 is first asked at step 2, so o3[0], read as o3[1], holds
-# at step 1; beside o4[t-2] at a revision made at step 1, o3[1], read as
-# o3[3], holds in the warm-up; and the running o3[t] = 1, kept with the
-# update as the revision takes it, holds from step 2 on beside o3[0] = 0,
-# read as o3[1].
-add_multiline_repl_test(interpreter_paths-revised_fixed_step_in_the_warm_up_of_its_clause
-	"o3\\[0\\] := 0\n.*Updated specification[^\n]*\n.*o3\\[1\\] := 1\n.*o4\\[1\\] := 0\n.*o3\\[2\\] := 0\n.*o4\\[2\\] := 0\n.*o3\\[3\\] := 0\n"
-	STDIN "run 4 steps always (u[t] = i1[t] && o3[t]:bv[1] = 0).\\nalways (o3[0]:bv[1] = 1 && o3[t]:bv[1] = 0 && o4[t-1]:bv[1] = 0).\\nF.\\nF.\\nF.\\nq\\nq\\n"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no update was performed|reduces to false")
-add_multiline_repl_test(interpreter_paths-later_revised_fixed_step_in_the_warm_up_of_its_clause
-	"Updated specification[^\n]*\n.*o3\\[2\\] := 0\n.*o4\\[2\\] := 0\n.*o3\\[3\\] := 1\n.*o4\\[3\\] := 0\n.*o3\\[4\\] := 0\n.*o4\\[4\\] := 0\n.*o3\\[5\\] := 0\n"
-	STDIN "run 6 steps always (u[t] = i1[t] && o3[t]:bv[1] = 0).\\nF.\\nalways (o3[1]:bv[1] = 1 && o3[t]:bv[1] = 0 && o4[t-2]:bv[1] = 0).\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no update was performed|reduces to false")
-add_multiline_repl_test(interpreter_paths-revised_part_keeps_its_rule_after_the_warm_up
+# The running clause gives way at the step the update fixes and holds again
+# after it: o3[1] = 0 by the update, written at step 0, and o3 = 1 from step 2.
+add_multiline_repl_test(interpreter_paths-revised_part_keeps_its_rule_after_a_fixed_step
 	"o3\\[0\\] := 1\n.*Updated specification[^\n]*\n.*o3\\[1\\] := 0\n.*o4\\[1\\] := 0\n.*o3\\[2\\] := 1\n.*o4\\[2\\] := 0\n.*o3\\[3\\] := 1\n.*o4\\[3\\] := 0\n.*o3\\[4\\] := 1\n"
-	STDIN "run 5 steps always (u[t] = i1[t] && o3[t]:bv[1] = 1).\\nalways (o3[0]:bv[1] = 0 && o4[t-1]:bv[1] = 0).\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	STDIN "run 5 steps always (u[t] = i1[t] && o3[t]:bv[1] = 1).\\nalways (o3[0]:bv[1] = 0 && ([t > 0] -> o4[t-1]:bv[1] = 0)).\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no update was performed|reduces to false")
 
 # A realizable update whose goal is a disjunction keeps its value: the tau

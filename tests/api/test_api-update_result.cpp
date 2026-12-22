@@ -91,7 +91,7 @@ TEST_SUITE("the result of an update") {
 		{ "always i7[t]:sbf = 0", update_refusal::restricts_inputs },
 		{ "always (i7[t]:sbf = 0 && o5[t]:sbf = 1)",
 			update_refusal::restricts_inputs },
-		{ "always o5[t-1]:sbf = i7[t]:sbf",
+		{ "always o5[t]:sbf = i7[t+1]:sbf",
 			update_refusal::unrealizable },
 	};
 
@@ -144,6 +144,24 @@ TEST_SUITE("the result of an update") {
 		}
 		// the run goes on, and takes the next rule
 		CHECK_UPDATE(run.give("always o5[t]:sbf = 0.").update, applied(1));
+	}
+
+	// i7 is new to the run, so i7[t-1] reads no step at the rule's first
+	// step: the rule depends on it there and is refused, and the starred
+	// read makes the comparison true.
+	TEST_CASE("a rule with a weak read of a new stream is applied") {
+		auto run = router::make();
+		CHECK_UPDATE(run.give("always o5[t]:sbf = i7[t-1]:sbf.").update,
+			refused(0, update_refusal::history));
+		CHECK_UPDATE(run.give("always o5[t]:sbf = i7[t-1*]:sbf.").update,
+			applied(0));
+		auto first = tau_api::take_step(run.i,
+			{ { "i0", "F." }, { "i7", "1" } });
+		REQUIRE_MESSAGE(first.has_value(), text_of(first.report()));
+		auto second = tau_api::take_step(run.i,
+			{ { "i0", "F." }, { "i7", "0" } });
+		REQUIRE_MESSAGE(second.has_value(), text_of(second.report()));
+		CHECK(run.output(second.value(), "o5") == "1");
 	}
 
 	// A step takes a rule that reads t outside every temporal operator to
