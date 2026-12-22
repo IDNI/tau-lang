@@ -444,6 +444,13 @@ struct step_provider {
 	virtual ~step_provider() = default;
 
 	/**
+	 * @brief A provider that goes on from the same place and shares no state
+	 * with this one: a step of either changes nothing in the other. What
+	 * never changes (a solved game, baked tables) is shared.
+	 */
+	virtual std::shared_ptr<step_provider> clone() const = 0;
+
+	/**
 	 * @brief Produce the (unfiltered) solution for the current step.
 	 * @param step_spec Spec parts to satisfy this step.
 	 * @param memory Committed memory so far this step (inputs already merged in).
@@ -640,6 +647,26 @@ struct run_fixed {
 	std::vector<htref> text_constants_;
 };
 
+/// @brief An optional value that its copies share: for a large value that is
+/// read in many places and only ever replaced whole.
+template <typename T>
+struct shared_optional {
+	shared_optional() = default;
+	shared_optional(std::optional<T> v)
+		: value(v ? std::make_shared<T>(std::move(*v)) : nullptr) {}
+	shared_optional(std::shared_ptr<const T> v) : value(std::move(v)) {}
+
+	bool has_value() const { return value != nullptr; }
+	explicit operator bool() const { return has_value(); }
+	const T& operator*() const { return *value; }
+	const T* operator->() const { return value.get(); }
+	void reset() { value.reset(); }
+	/// @brief Holds @p v from now on; the copies made before keep theirs.
+	void emplace(T v) { value = std::make_shared<const T>(std::move(v)); }
+private:
+	std::shared_ptr<const T> value;
+};
+
 /// @brief The specification a run plays and what was computed with it. An update
 /// replaces it; a step changes only the constants an input brings, and the far
 /// parts it takes back to their step-by-step form.
@@ -679,7 +706,7 @@ struct run_revision {
 	///     bits `o__ltl_ms<i>__` in `memory` (per `encode_mealy_as_safety`),
 	///   - emit DOT visualisations, extract boundary traces, etc. — without
 	///     re-running synthesis.
-	std::optional<ltl_aba_solution<node>> cached_solution;
+	shared_optional<ltl_aba_solution<node>> cached_solution;
 	/// Backs strategy_stale().
 	bool cached_solution_stale_ = false;
 	/// The step the Mealy machine with state the run plays started at in

@@ -5073,7 +5073,7 @@ TEST_SUITE("Data game strategy") {
 		REQUIRE(full.has_value());
 		REQUIRE(data != nullptr);
 		REQUIRE(data->view != nullptr);
-		auto first = data->reads();
+		auto first = data->reads(data->opening());
 		REQUIRE(first.has_value());
 		CHECK(first->contains("i1"));
 		CHECK(first->contains("i2"));
@@ -5108,7 +5108,7 @@ TEST_SUITE("Data game strategy") {
 		CHECK(std::dynamic_pointer_cast<formula_strategy<node_t>>(data)
 			!= nullptr);
 		CHECK(data->view == nullptr);
-		auto first = data->reads();
+		auto first = data->reads(data->opening());
 		REQUIRE(first.has_value());
 		CHECK(*first == std::set<std::string>{ "i1", "i2", "i3" });
 	}

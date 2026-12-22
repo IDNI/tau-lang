@@ -1285,7 +1285,7 @@ result<codegen_result> gen_spec(
 			const size_t max_edges = compile_max_table_edges;
 			if (run.plays_data_game() && run.cached_solution && !revises
 				&& max_edges > 0 && edges <= max_edges)
-					sol = run.cached_solution;
+					sol = *run.cached_solution;
 			else {
 				solves_each_step = true;
 				// `run` plays a machine the program does not carry: the

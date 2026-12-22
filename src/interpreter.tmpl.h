@@ -4182,6 +4182,11 @@ struct solve_step_provider : step_provider<node> {
 	const std::vector<bool>* far_parts = nullptr;
 	report* far_notes = nullptr;
 
+	// it keeps nothing from step to step
+	std::shared_ptr<step_provider<node>> clone() const override {
+		return std::make_shared<solve_step_provider>();
+	}
+
 	result<std::optional<solution<node>>> produce(
 		const trefs& step_spec, const assignment<node>& memory,
 		int_t time_point, int_t formula_time_point) override
@@ -4688,8 +4693,10 @@ result<std::optional<solution<node>>> solve_step_outputs(tref fm, int_t t,
  */
 template <NodeType node>
 struct data_game_step_provider : step_provider<node> {
-	// The strategy played.
+	// The strategy played: the solved game, which clones share.
 	std::shared_ptr<data_game_strategy<node>> strategy;
+	// Where this player is in it.
+	typename data_game_strategy<node>::place at;
 	// The spec the strategy was solved for, its fixed steps and its time
 	// constraints absolute (the game read both from `offset`); a revision
 	// revises it.
@@ -4702,8 +4709,12 @@ struct data_game_step_provider : step_provider<node> {
 	explicit data_game_step_provider(
 		std::shared_ptr<data_game_strategy<node>> s, tref fm = nullptr,
 		int_t start = 0)
-		: strategy(std::move(s)),
+		: strategy(std::move(s)), at(strategy->opening()),
 		  spec(fm ? tree<node>::geth(fm) : nullptr), offset(start) {}
+
+	std::shared_ptr<step_provider<node>> clone() const override {
+		return std::make_shared<data_game_step_provider>(*this);
+	}
 
 	result<std::optional<solution<node>>> produce(const trefs&,
 		const assignment<node>& memory, int_t time_point, int_t) override
@@ -4745,7 +4756,7 @@ struct data_game_step_provider : step_provider<node> {
 				memory, offset);
 		};
 		const int_t t = (int_t)time_point - offset;
-		TAU_TRY(auto out, strategy->step(get, t, solve));
+		TAU_TRY(auto out, strategy->step(at, get, t, solve));
 		if (!offset) return r.with_value(
 			std::optional<solution<node>>(std::move(out)));
 		// the strategy keys the outputs by its own steps
@@ -4773,26 +4784,26 @@ struct data_game_step_provider : step_provider<node> {
 		std::vector<std::vector<tref>> prior(next.streams.size());
 		for (size_t s = 0; s < next.streams.size(); ++s) {
 			const auto& x = next.streams[s];
-			const data_game_step_provider* owner = nullptr;
-			size_t owner_index = 0;
+			const data_game_step_provider* player = nullptr;
+			size_t player_index = 0;
 			bool known = false;
 			for (const auto* part : parts) {
 				auto i = part->strategy->index.find(x.name);
 				if (i == part->strategy->index.end()) continue;
 				known = true;
-				if (!owner && part->strategy->streams[i->second].tid
-					== x.tid) { owner = part; owner_index = i->second; }
+				if (!player && part->strategy->streams[i->second].tid
+					== x.tid) { player = part; player_index = i->second; }
 			}
 			for (size_t k = 1; k <= next.depth; ++k) {
 				const int_t at = time_point - (int_t)k;
 				tref v = nullptr;
-				if (!owner || at >= owner->offset) {
+				if (!player || at >= player->offset) {
 					auto it = memory.find(x.input
 						? build_in_var_at_n<node>(x.name, at, x.tid)
 						: build_out_var_at_n<node>(x.name, at, x.tid));
 					if (it != memory.end()) v = it->second;
-				} else v = owner->strategy->value_before(owner_index,
-					(size_t)(owner->offset - at));
+				} else v = player->strategy->value_before(player->at,
+					player_index, (size_t)(player->offset - at));
 				// a stream the run never had has no value before the
 				// revision; it takes 0 there, as value_of gives an
 				// output no solution names
@@ -4816,7 +4827,7 @@ struct data_game_step_provider : step_provider<node> {
 	fresh_element_ledger ledger;
 
 	std::optional<trefs> read_set(const trefs& vars) const override {
-		auto names = strategy->reads();
+		auto names = strategy->reads(at);
 		if (!names) return vars;
 		trefs read;
 		for (tref v : vars)
@@ -4824,12 +4835,12 @@ struct data_game_step_provider : step_provider<node> {
 		return read;
 	}
 	std::optional<size_t> strategy_state() const override {
-		return strategy->state();
+		return strategy->state(at);
 	}
 	std::function<void()> place() override {
-		return [this, at = strategy->where(), kept = found,
+		return [this, was = at, kept = found,
 			reach = ledger.reach()]() mutable {
-				strategy->go_to(std::move(at));
+				at = std::move(was);
 				found = std::move(kept);
 				ledger.forget_since(reach);
 			};
@@ -4900,7 +4911,7 @@ struct data_game_step_provider : step_provider<node> {
 		offset = 0;
 		found.clear();
 		ledger = fresh_element_ledger{};
-		if (!unsolved_after_reset) strategy->reset();
+		if (!unsolved_after_reset) at = strategy->opening();
 		return encoding;
 	}
 };
@@ -4915,6 +4926,14 @@ struct composite_step_provider : step_provider<node> {
 	explicit composite_step_provider(
 		std::vector<std::shared_ptr<data_game_step_provider<node>>> ps)
 		: parts(std::move(ps)) {}
+
+	std::shared_ptr<step_provider<node>> clone() const override {
+		std::vector<std::shared_ptr<data_game_step_provider<node>>> ps;
+		ps.reserve(parts.size());
+		for (const auto& part : parts) ps.push_back(
+			std::make_shared<data_game_step_provider<node>>(*part));
+		return std::make_shared<composite_step_provider>(std::move(ps));
+	}
 
 	result<std::optional<solution<node>>> produce(const trefs& step_spec,
 		const assignment<node>& memory, int_t time_point,
@@ -13872,7 +13891,8 @@ result<void> interpreter<node>::reset() {
 		if (!restart->unsolved_after_reset) {
 			cached_solution.reset();
 			if (restart->strategy->view)
-				cached_solution = *restart->strategy->view;
+				cached_solution = shared_optional<
+					ltl_aba_solution<node>>(restart->strategy->view);
 		}
 		provider_ = std::move(restart);
 	}

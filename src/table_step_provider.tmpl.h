@@ -107,23 +107,27 @@ table_step_provider<node>::table_step_provider(
 	std::vector<std::vector<std::vector<bool>>> edge_witness_template_is_counter,
 	std::vector<int_t> step_guard_ks,
 	std::optional<from_start> start)
-	: strat_(std::move(strat)), flag_outputs_(std::move(flag_outputs)),
-	  carrier_tid_(get_ba_type_id<node>(bool_carrier_type<node>())),
-	  edge_witness_template_is_counter_(std::move(edge_witness_template_is_counter)),
-	  step_guard_ks_(std::move(step_guard_ks)),
-	  state_(strat_.initial_state)
+	: state_(0)
 {
 	using tau = tree<node>;
+	auto made = std::make_shared<baked>();
+	baked& b = *made;
+	b.strat_ = std::move(strat);
+	b.flag_outputs_ = std::move(flag_outputs);
+	b.carrier_tid_ = get_ba_type_id<node>(bool_carrier_type<node>());
+	b.edge_witness_template_is_counter_
+		= std::move(edge_witness_template_is_counter);
+	b.step_guard_ks_ = std::move(step_guard_ks);
 	if (start) {
-		from_start_ = true;
-		for (tref h : start->history) history_.push_back(tau::geth(h));
-		lookback_ = start->lookback;
+		b.from_start_ = true;
+		for (tref h : start->history) b.history_.push_back(tau::geth(h));
+		b.lookback_ = start->lookback;
 	}
 	for (auto& [name, atom_ref] : input_atoms)
-		input_atoms_.emplace_back(std::move(name), tau::geth(atom_ref));
-	edge_witnesses_.reserve(edge_witnesses.size());
+		b.input_atoms_.emplace_back(std::move(name), tau::geth(atom_ref));
+	b.edge_witnesses_.reserve(edge_witnesses.size());
 	for (auto& state_edges : edge_witnesses) {
-		auto& out_state = edge_witnesses_.emplace_back();
+		auto& out_state = b.edge_witnesses_.emplace_back();
 		out_state.reserve(state_edges.size());
 		for (auto& edge : state_edges) {
 			auto& out_edge = out_state.emplace_back();
@@ -132,12 +136,12 @@ table_step_provider<node>::table_step_provider(
 				out_edge.emplace_back(std::move(name), tau::geth(val));
 		}
 	}
-	edge_witness_templates_.reserve(edge_witness_templates.size());
-	edge_direct_decode_eligible_.reserve(edge_witness_templates.size());
+	b.edge_witness_templates_.reserve(edge_witness_templates.size());
+	b.edge_direct_decode_eligible_.reserve(edge_witness_templates.size());
 	for (auto& state_edges : edge_witness_templates) {
-		auto& out_state = edge_witness_templates_.emplace_back();
+		auto& out_state = b.edge_witness_templates_.emplace_back();
 		out_state.reserve(state_edges.size());
-		auto& elig_state = edge_direct_decode_eligible_.emplace_back();
+		auto& elig_state = b.edge_direct_decode_eligible_.emplace_back();
 		elig_state.reserve(state_edges.size());
 		for (auto& edge : state_edges) {
 			auto& out_edge = out_state.emplace_back();
@@ -156,15 +160,17 @@ table_step_provider<node>::table_step_provider(
 			elig_state.push_back(eligible);
 		}
 	}
+	state_ = b.strat_.initial_state;
+	baked_ = std::move(made);
 }
 
 /** @internal @copydoc table_step_provider::live_probe_atoms @endinternal */
 template <NodeType node>
 trefs table_step_provider<node>::live_probe_atoms() const {
 	trefs atoms;
-	atoms.reserve(input_atoms_.size());
-	for (auto& [name, a] : input_atoms_) atoms.push_back(a->get());
-	for (auto& state_edges : edge_witness_templates_)
+	atoms.reserve(baked_->input_atoms_.size());
+	for (auto& [name, a] : baked_->input_atoms_) atoms.push_back(a->get());
+	for (auto& state_edges : baked_->edge_witness_templates_)
 		for (auto& edge_tmpls : state_edges)
 			for (auto& h : edge_tmpls) atoms.push_back(h->get());
 	return atoms;
@@ -186,10 +192,10 @@ result<std::optional<solution<node>>> table_step_provider<node>::produce(
 	// never gets to pick it (see step_guard_ks_'s doc comment).
 	// In the from_start mode the values before step 0 come first, and
 	// every atom is read at the step played.
-	if (from_start_ && !before_ready_) {
-		if (!history_.empty()) {
+	if (baked_->from_start_ && !before_ready_) {
+		if (!baked_->history_.empty()) {
 			trefs parts;
-			for (const auto& h : history_) parts.push_back(h->get());
+			for (const auto& h : baked_->history_) parts.push_back(h->get());
 			TAU_TRY(auto sol, solve_step_outputs_as_given<node>(tau::build_wff_and(parts),
 				0, found_, ledger_));
 			if (!sol) return r.with_assert_check_error(
@@ -207,13 +213,13 @@ result<std::optional<solution<node>>> table_step_provider<node>::produce(
 		for (const auto& [k, v] : before_) merged.emplace(k->get(), v->get());
 		mem = &merged;
 	}
-	const int_t at = from_start_ ? time_point : formula_time_point;
-	const size_t n = input_atoms_.size();
-	const size_t m = step_guard_ks_.size();
+	const int_t at = baked_->from_start_ ? time_point : formula_time_point;
+	const size_t n = baked_->input_atoms_.size();
+	const size_t m = baked_->step_guard_ks_.size();
 	// the atoms the state's guards compare; the others are not read
-	std::vector<bool> compared(n, !from_start_);
-	if (from_start_ && state_ < strat_.edges.size())
-		for (const auto& e : strat_.edges[state_])
+	std::vector<bool> compared(n, !baked_->from_start_);
+	if (baked_->from_start_ && state_ < baked_->strat_.edges.size())
+		for (const auto& e : baked_->strat_.edges[state_])
 			for (size_t k = 0; k < n && k < e.guard.size(); ++k)
 				if (e.guard[k]) compared[k] = true;
 	auto ap = std::make_unique<bool[]>(n + m ? n + m : 1);
@@ -221,7 +227,7 @@ result<std::optional<solution<node>>> table_step_provider<node>::produce(
 		ap[k] = false;
 		if (!compared[k]) continue;
 		auto ev = r.merge_take(evaluate_atom<node>(
-			input_atoms_[k].second->get(), *mem, at));
+			baked_->input_atoms_[k].second->get(), *mem, at));
 		// An undecided guard atom cannot be defaulted to false: the
 		// table strategy would then pick an edge on a guess instead
 		// of the atom's actual truth.
@@ -237,29 +243,29 @@ result<std::optional<solution<node>>> table_step_provider<node>::produce(
 		ap[k] = *ev;
 	}
 	for (size_t k = 0; k < m; ++k)
-		ap[n + k] = time_point >= step_guard_ks_[k];
-	const codegen::edge* e = codegen::strategy_step(strat_, state_, ap.get());
+		ap[n + k] = time_point >= baked_->step_guard_ks_[k];
+	const codegen::edge* e = codegen::strategy_step(baked_->strat_, state_, ap.get());
 	if (!e) return r.with_assert_check_value(std::nullopt);
 
 	solution<node> result;
 	// Flag outputs: read straight off the matched edge's guard, materialized
 	// the same way the interpreter's own solve path fills a state bit.
-	for (size_t k = 0; k < flag_outputs_.size(); ++k) {
+	for (size_t k = 0; k < baked_->flag_outputs_.size(); ++k) {
 		std::int8_t g = e->guard[n + m + k];
 		if (g == 0) continue;  // don't-care: interpreter default-zeros it
-		tref val = pack_value_constant<node>(carrier_tid_, g == 1 ? 1 : 0);
+		tref val = pack_value_constant<node>(baked_->carrier_tid_, g == 1 ? 1 : 0);
 		tref key = build_out_var_at_n<node>(
-			flag_outputs_[k], time_point, carrier_tid_);
+			baked_->flag_outputs_[k], time_point, baked_->carrier_tid_);
 		result.emplace(key, val);
 	}
 
-	const auto& state_edges = strat_.edges[state_];
+	const auto& state_edges = baked_->strat_.edges[state_];
 	const size_t edge_idx = (size_t)(e - state_edges.data());
 
 	// Witness/data outputs baked for this specific edge.
-	if (state_ < edge_witnesses_.size()
-		&& edge_idx < edge_witnesses_[state_].size())
-		for (auto& [name, val] : edge_witnesses_[state_][edge_idx]) {
+	if (state_ < baked_->edge_witnesses_.size()
+		&& edge_idx < baked_->edge_witnesses_[state_].size())
+		for (auto& [name, val] : baked_->edge_witnesses_[state_][edge_idx]) {
 			tref v = val->get();
 			size_t vt = tau::get(v).get_ba_type();
 			tref key = build_out_var_at_n<node>(
@@ -271,21 +277,21 @@ result<std::optional<solution<node>>> table_step_provider<node>::produce(
 	// ground the edge's atom conjunction and solve for what remains, the
 	// same way the solve provider does; step()'s shared commit block
 	// decides what reaches memory/output.
-	if (state_ < edge_witness_templates_.size()
-		&& edge_idx < edge_witness_templates_[state_].size()
-		&& !edge_witness_templates_[state_][edge_idx].empty())
+	if (state_ < baked_->edge_witness_templates_.size()
+		&& edge_idx < baked_->edge_witness_templates_[state_].size()
+		&& !baked_->edge_witness_templates_[state_][edge_idx].empty())
 	{
-		const auto& htmpls = edge_witness_templates_[state_][edge_idx];
+		const auto& htmpls = baked_->edge_witness_templates_[state_][edge_idx];
 		trefs tmpls;
 		tmpls.reserve(htmpls.size());
 		for (auto& h : htmpls) tmpls.push_back(h->get());
 
-		bool eligible = state_ < edge_direct_decode_eligible_.size()
-			&& edge_idx < edge_direct_decode_eligible_[state_].size()
-			&& edge_direct_decode_eligible_[state_][edge_idx];
+		bool eligible = state_ < baked_->edge_direct_decode_eligible_.size()
+			&& edge_idx < baked_->edge_direct_decode_eligible_[state_].size()
+			&& baked_->edge_direct_decode_eligible_[state_][edge_idx];
 
 		std::optional<solution<node>> ws;
-		if (from_start_) {
+		if (baked_->from_start_) {
 			trefs grounded;
 			for (tref t : tmpls) {
 				TAU_TRY(tref grounded_t,
@@ -311,9 +317,9 @@ result<std::optional<solution<node>>> table_step_provider<node>::produce(
 			// (time_point), everything else means formula_time_point --
 			// they only diverge during lookback warmup (time_point <
 			// formula_time_point), so this is a no-op split otherwise.
-			const auto& is_counter = state_ < edge_witness_template_is_counter_.size()
-				&& edge_idx < edge_witness_template_is_counter_[state_].size()
-				? edge_witness_template_is_counter_[state_][edge_idx]
+			const auto& is_counter = state_ < baked_->edge_witness_template_is_counter_.size()
+				&& edge_idx < baked_->edge_witness_template_is_counter_[state_].size()
+				? baked_->edge_witness_template_is_counter_[state_][edge_idx]
 				: std::vector<bool>{};
 			tref conj = nullptr;
 			for (size_t k = 0; k < tmpls.size(); ++k) {
@@ -366,7 +372,7 @@ std::optional<trefs> table_step_provider<node>::read_set(const trefs& vars)
 	const
 {
 	using tau = tree<node>;
-	if (!from_start_) return std::nullopt;
+	if (!baked_->from_start_) return std::nullopt;
 	std::set<std::string> names;
 	auto add = [&](tref atom) {
 		for (tref v : tau::get(atom).select_top(is_child<node, tau::io_var>))
@@ -376,15 +382,15 @@ std::optional<trefs> table_step_provider<node>::read_set(const trefs& vars)
 					names.insert(get_var_name<node>(v));
 	};
 	// the inputs the state's guards compare and its outputs are solved with
-	if (state_ < strat_.edges.size())
-		for (size_t j = 0; j < strat_.edges[state_].size(); ++j) {
-			const auto& e = strat_.edges[state_][j];
-			for (size_t k = 0; k < input_atoms_.size()
+	if (state_ < baked_->strat_.edges.size())
+		for (size_t j = 0; j < baked_->strat_.edges[state_].size(); ++j) {
+			const auto& e = baked_->strat_.edges[state_][j];
+			for (size_t k = 0; k < baked_->input_atoms_.size()
 				&& k < e.guard.size(); ++k)
-				if (e.guard[k]) add(input_atoms_[k].second->get());
-			if (state_ < edge_witness_templates_.size()
-				&& j < edge_witness_templates_[state_].size())
-				for (const auto& h : edge_witness_templates_[state_][j])
+				if (e.guard[k]) add(baked_->input_atoms_[k].second->get());
+			if (state_ < baked_->edge_witness_templates_.size()
+				&& j < baked_->edge_witness_templates_[state_].size())
+				for (const auto& h : baked_->edge_witness_templates_[state_][j])
 					add(h->get());
 		}
 	trefs out;
@@ -396,14 +402,14 @@ std::optional<trefs> table_step_provider<node>::read_set(const trefs& vars)
 /** @internal @copydoc table_step_provider::strategy_state @endinternal */
 template <NodeType node>
 std::optional<size_t> table_step_provider<node>::strategy_state() const {
-	if (!from_start_) return std::nullopt;
+	if (!baked_->from_start_) return std::nullopt;
 	return state_;
 }
 
 /** @internal @copydoc table_step_provider::lookback @endinternal */
 template <NodeType node>
 int_t table_step_provider<node>::lookback() const {
-	return from_start_ ? lookback_ : 0;
+	return baked_->from_start_ ? baked_->lookback_ : 0;
 }
 
 /** @internal @copydoc table_step_provider::place @endinternal */
@@ -423,7 +429,7 @@ std::function<void()> table_step_provider<node>::place() {
 /** @internal @copydoc table_step_provider::reset @endinternal */
 template <NodeType node>
 void table_step_provider<node>::reset() {
-	state_ = strat_.initial_state;
+	state_ = baked_->strat_.initial_state;
 	before_.clear();
 	before_ready_ = false;
 	found_.clear();
