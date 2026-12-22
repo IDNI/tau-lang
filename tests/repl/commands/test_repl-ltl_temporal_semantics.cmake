@@ -255,6 +255,61 @@ add_repl_test(ltl_temporal-sat_past_step_0_split_conjunction
 add_repl_test(ltl_temporal-realizable_past_step_0_fixed_step
 	"realizable (H(i1[t]:bv[1] = 1 || o1[t]:bv[1] = 1)) && o1[1]:bv[1] = 0" "%1: T[\r\n]"
 	REQUIRES ltlsynt bv)
+# A since or a trigger that reads only ahead has its times under itself: it is
+# not too open. At step 0 each of `O (o1[t+1] = 1)` and `H (o1[t+1] = 1)` says
+# o1[1] = 1, and nothing of o1[0] and o1[2].
+add_repl_test(ltl_temporal-past_only_ahead_once
+	"sat O (o1[t+1]:bv[1] = 1)" "%1: T[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_only_ahead_once_valid
+	"valid O (o1[t+1]:bv[1] = 1)" "%1: F[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_only_ahead_once_step_1
+	"sat (O (o1[t+1]:bv[1] = 1)) && o1[1]:bv[1] = 0" "%1: F[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_only_ahead_once_other_steps
+	"sat (O (o1[t+1]:bv[1] = 1)) && o1[0]:bv[1] = 0 && o1[2]:bv[1] = 0" "%1: T[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_only_ahead_once_says_step_1
+	"valid (O (o1[t+1]:bv[1] = 1)) || o1[1]:bv[1] = 0" "%1: T[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_only_ahead_once_input
+	"realizable O (i1[t+1]:bv[1] = 1)" "%1: F[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_only_ahead_once_follows_input
+	"realizable O (o1[t+1]:bv[1] = i1[t+1]:bv[1])" "%1: T[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_only_ahead_historically_step_1
+	"sat (H (o1[t+1]:bv[1] = 1)) && o1[1]:bv[1] = 0" "%1: F[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_only_ahead_historically_other_steps
+	"sat (H (o1[t+1]:bv[1] = 1)) && o1[0]:bv[1] = 0 && o1[2]:bv[1] = 0" "%1: T[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_only_ahead_negated
+	"sat !(O (o1[t+1]:bv[1] = 1)) && o1[1]:bv[1] = 1" "%1: F[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_only_ahead_nested
+	"sat (O (O (o1[t+2]:bv[1] = 1))) && o1[2]:bv[1] = 0" "%1: F[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_only_ahead_since
+	"sat ((o2[t+1]:bv[1] = 1) S (o1[t+1]:bv[1] = 1)) && o1[1]:bv[1] = 0" "%1: F[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_only_ahead_beside_always
+	"sat (O (o1[t+1]:bv[1] = 1)) && (G (o2[t]:bv[1] = 1)) && o1[1]:bv[1] = 0" "%1: F[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_only_ahead_beside_always_other_steps
+	"sat (O (o1[t+1]:bv[1] = 1)) && (G (o2[t]:bv[1] = 1)) && o1[0]:bv[1] = 0" "%1: T[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_only_ahead_under_or
+	"sat ((O (o1[t+1]:bv[1] = 1)) || (G (o1[t]:bv[1] = 0))) && o1[1]:bv[1] = 0 && o1[2]:bv[1] = 1" "%1: F[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_only_ahead_run
+	"run 3 steps (O (o1[t+1]:bv[1] = 1)) && o1[0]:bv[1] = 0" "o1\\[0\\] := 0.*o1\\[1\\] := 1"
+	REQUIRES ltlsynt bv)
+# A time beside it, under no temporal operator, is still refused.
+add_repl_test(ltl_temporal-past_only_ahead_beside_open_time
+	"sat (O (o1[t+1]:bv[1] = 1)) || o2[t+1]:bv[1] = 1" "Specification is too open"
+	REQUIRES ltlsynt bv)
 add_repl_test(ltl_temporal-sat_past_always_fixed_step
 	"sat (G H(o1[t]:bv[1] = 1)) && o1[1]:bv[1] = 0" ": F"
 	REQUIRES ltlsynt bv)

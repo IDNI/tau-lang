@@ -4258,8 +4258,8 @@ static bool reads_now_or_before(tref part) {
 
 // `part` with the written literal `v[t] = v[t]` on its first relative io
 // variable `v`, or on the first one of `clause` when `part` reads none,
-// conjoined at the body of child `i` when `part` is a statement, else at the
-// top. A statement starts at its deepest written lookback
+// conjoined at the body of child `i` when `part` is a statement, a since or a
+// trigger, else at the top. A statement starts at its deepest written lookback
 // (pin_written_warm_ups), so once delayed the literal keeps the start a
 // statement without a reference at `t` or before would lose; one that reads
 // no relative stream, such as `F [t < 0]`, has its time constraints delayed
@@ -4643,12 +4643,22 @@ static result<tref> shift_forward_references_of_wff(tref fm,
 			// since or a trigger beside one: it starts at its own
 			// lookback, which the delay must move with it. One under E
 			// or A is read on the path the quantifier picks, and an
-			// anchor outside the quantifier would leave its scope.
-			for (tref d : get_dnf_wff_clauses<node>(c))
-				if (!tau::get(d).find_top(
+			// anchor outside the quantifier would leave its scope. The
+			// anchor of a since or a trigger is in its right operand:
+			// beside it, it would read t outside every temporal operator.
+			for (tref d : get_dnf_wff_clauses<node>(c)) {
+				if (tau::get(d).find_top(
 						is_future_temporal_quantifier<node>)
-					&& !reads_now_or_before<node>(d))
-					anchored[d] = anchor_at_now<node>(d, 0, false);
+					|| reads_now_or_before<node>(d)) continue;
+				tref past = tau::get(d).find_top([](tref n) {
+					const auto& t = tau::get(n);
+					return t.child_is(tau::wff_since)
+						|| t.child_is(tau::wff_trigger);
+				});
+				anchored[d] = past ? rewriter::replace<node>(d, past,
+						anchor_at_now<node>(past, 1, true, d))
+					: anchor_at_now<node>(d, 0, false);
+			}
 			if (auto whole = anchored.find(c); whole != anchored.end())
 				c = whole->second;
 			else if (!anchored.empty())
