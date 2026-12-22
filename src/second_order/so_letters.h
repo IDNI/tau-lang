@@ -39,13 +39,12 @@ namespace idni::tau_lang::second_order {
 struct letter_spread {
 	explicit letter_spread(ir& g) : g(g) {}
 	ir& g;
-	unsigned max_letters = 4;
 	bool may_keep = true; ///< use the case where nothing spreads
 	unsigned split = 0;   ///< by how many letters the sentence was split
 
 	/// The closed sentence @p phi without functions whose coefficients leave
-	/// letters out, or nullopt when it holds what cannot be split into parts
-	/// or too many letters.
+	/// letters out, or nullopt when it holds what cannot be split into parts:
+	/// a leaf or an atom that is not read and speaks of what is split.
 	std::optional<fid> run(fid phi) {
 		std::set<fid> seen;
 		collect(phi, seen);
@@ -55,7 +54,6 @@ struct letter_spread {
 			for (vid f : own) g.vars[f].letters = false;
 			return phi;
 		}
-		if (K > max_letters) return std::nullopt;
 		auto r = formula(phi);
 		if (failed) return std::nullopt;
 		split = K;

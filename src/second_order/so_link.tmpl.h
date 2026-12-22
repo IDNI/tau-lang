@@ -197,13 +197,22 @@ struct linker {
 			if (auto it = found.find(e.binder); it != found.end()
 				&& it->second.size() == dims.size()) dims = it->second;
 		if (std::ranges::find(dims, size_t(0)) != dims.end()) {
-			fail("the number of arguments of " + e.name + " is not known: write "
+			fail(k && *k == 0 ? e.name + "() has no arguments: write the element "
+				+ e.name
+				: "the number of arguments of " + e.name + " is not known: write "
 				+ (dims.size() > 1 ? "it for each level, as in bf[1]<bf[1]<sbf>>"
 					: "it, as in " + e.name + ":bf[2]"));
 			dims.assign(dims.size(), 1);
 		}
 		if (k && *k != dims[0]) fail(e.name + " takes " + std::to_string(dims[0])
 			+ " argument(s), but is applied to " + std::to_string(*k));
+		if (points(dims) > max_arguments) {
+			fail(e.name + " takes " + std::to_string(points(dims))
+				+ " arguments in all: a function has at most "
+				+ std::to_string(max_arguments) + ", since it is given by its "
+				"values at the 2^n tuples of 0 and 1");
+			dims.assign(1, 1);
+		}
 		e.fn = true;
 		e.dims = std::move(dims);
 		e.apply = e.letters ? apply_letters : sbf ? apply_sbf : apply_bf;

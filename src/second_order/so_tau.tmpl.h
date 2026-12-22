@@ -419,13 +419,6 @@ tref over_coefficients(tref n, tref f, const trefs& cs) {
 	return post_order<node>(n).apply_unique(write);
 }
 
-/// The most arguments a function may have where its coefficients are written.
-inline constexpr size_t max_written_arity = 10;
-inline std::string arity_message(size_t k) {
-	return "a function of " + std::to_string(k) + " arguments is not "
-		"supported here: it has 2^" + std::to_string(k)
-		+ " minterm coefficients";
-}
 
 /// @p n with every constant that is applied to arguments written out. Its
 /// letters x1, x2, ... are the arguments: c(t) = U_a c[x := a] t^a; a value
@@ -442,7 +435,6 @@ tref apply_constants(tref n) {
 		tref c = tau::trim_right_sibling(args[0]);
 		const size_t type = b.get_ba_type(), k = args.size() - 1;
 		if (!pack_constant_at_letters<node>(type, c, {})) return c;
-		if (k > max_written_arity) return y;
 		tref u = tau::_0(type);
 		for (size_t a = 0; a < (size_t(1) << k); ++a) {
 			std::vector<bool> bits;
@@ -496,10 +488,6 @@ result<tref> expand_functions(tref n, size_t& names) {
 		const size_t k = call_arguments<node>(a).size() - 1;
 		const bool bits = tau::get(a)[0].get_string() == apply_sbf;
 		const size_t type = tau::get(v).get_ba_type();
-		if (k > max_written_arity) {
-			r.error(code::invalid_argument, arity_message(k));
-			return x;
-		}
 		trefs cs;
 		for (size_t i = 0; i < (size_t(1) << k); ++i)
 			cs.push_back(translation<node>::fresh_variable(names, type));
@@ -643,10 +631,6 @@ result<asked_functions<node>> open_functions(tref phi) {
 		tref a = detail::application_of<node>(out.formula, v);
 		if (!a) continue;
 		const size_t k = call_arguments<node>(a).size() - 1;
-		if (k > detail::max_written_arity) {
-			r.error(code::invalid_argument, detail::arity_message(k));
-			return r;
-		}
 		if (tau::get(a)[0].get_string() == apply_letters) {
 			r.error(code::unsupported_operation, detail::letters_message);
 			return r;

@@ -86,6 +86,7 @@ struct oracle {
 	uint32_t full;
 	size_t limit, steps = 0;
 	bool gave_up = false;
+	std::vector<uint32_t> leaf_values{}; ///< of the opaque leaves, by number
 	std::vector<std::vector<uint32_t>> env;
 	mask_constants* with_letters = nullptr; ///< for var_info::letters
 
@@ -113,6 +114,9 @@ struct oracle {
 			}
 			return r;
 		}
+		case tk::leaf:
+			if (n.a < leaf_values.size()) return leaf_values[n.a] & full;
+			[[fallthrough]];
 		default: gave_up = true; return 0;
 		}
 	}
@@ -229,7 +233,9 @@ struct generator {
 		if (!often.empty() && chance(65)) return g.cst(pick(often));
 		return g.cst(static_cast<uint32_t>(roll(0, static_cast<int>(full))));
 	}
+	std::vector<tid> unread{}; ///< closed opaque leaves to take now and then
 	tid leaf(const std::vector<vid>& xs) {
+		if (!unread.empty() && chance(18)) return pick(unread);
 		if (xs.empty() || chance(12)) return constant();
 		tid t = g.var(pick(xs));
 		return chance(25) ? g.neg(t) : t;

@@ -153,6 +153,31 @@ TEST_SUITE("second order: at most one inequation") {
 		CHECK(same > 800 * rounds());
 		CHECK(free_of > 500 * rounds());
 	}
+	TEST_CASE("a variable inside an argument stays") {
+		// f is free, so its applications are read as they stand: x in f(x) is
+		// no variable of the term's own
+		size_t same = 0, truths = 0, left = 0;
+		for (size_t i = 0; i < 600 * rounds(); ++i) {
+			const unsigned w = 1 + static_cast<unsigned>(i % 2);
+			mask_constants k(w);
+			ir g(k);
+			ops op(g);
+			generator r(g, k.full, 36 + static_cast<uint32_t>(i) * 7919u);
+			const vid f = r.function(1);
+			const fid phi = r.formula({ r.element() }, { f }, 2, 3);
+			horn_eliminator h(g, op);
+			const fid out = h.run(phi);
+			INFO("case ", i, " W=", w, ": ", g.str(phi), " into ", g.str(out));
+			const auto a = agree(g, w, phi, out, truths);
+			REQUIRE((!a || *a));
+			same += a.has_value();
+			left += quantified(g, out);
+		}
+		std::cout << "in arguments: same " << same << ", with quantifiers "
+			<< left << ", true " << truths << "\n";
+		CHECK(same > 500 * rounds());
+		CHECK(left > 100 * rounds());
+	}
 	TEST_CASE("two inequations count atoms: not a step of this kind") {
 		// x != 0 && x' != 0 needs two atoms, x c != 0 && x' c != 0 two below c
 		for (unsigned w : { 1u, 2u, 3u }) for (bool with_c : { false, true }) {

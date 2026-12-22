@@ -105,7 +105,6 @@ struct elimination_options {
 	/// values named inside a prefix before `decide` is asked; not measured
 	size_t named_before_decide = 16;
 	size_t opens_before_decide = 2;///< openings before `decide` is asked
-	size_t max_coefficients = 4096;///< fresh variables of the expansion
 	size_t colour_steps = 1000000; ///< search steps of the colouring rule
 	/// for the tests: any plan of openings inside a prefix, by this number
 	std::optional<uint32_t> any_plan{};
@@ -123,6 +122,10 @@ struct elimination_stats {
 		failed = 0;
 };
 
+/// The most arguments a function may have. Whether a formula is accepted
+/// depends on this and never on how hard it is.
+inline constexpr unsigned max_arity = 16;
+
 struct eliminator {
 	eliminator(ir& g, elimination_options o = {}) : g(g), op(g), o(std::move(o)) {}
 	ir& g;
@@ -138,7 +141,9 @@ struct eliminator {
 	std::optional<fid> all_block(const vids& F, fid phi) {
 		auto r = ex_block(F, g.neg(phi));
 		if (!r) return r;
-		return g.neg(*r);
+		const fid out = g.neg(*r);
+		for (vid f : F) if (g.mentions(out, f)) return std::nullopt;
+		return out;
 	}
 	/// Eliminates every function quantifier of phi, innermost first. One that
 	/// cannot be eliminated stays (`elimination_stats::failed` counts them).
@@ -150,15 +155,12 @@ struct eliminator {
 	}
 	/// `f(t)` written over fresh coefficients for every f in F; the variables
 	/// are returned in @p coefficients, indexed by the bitstring of the point.
+	/// It has no limit of its own: a formula is not refused for its size, and
+	/// max_arity bounds the coefficients of one function where it is written.
 	std::optional<fid> expand(const vidset& F, fid phi,
 		std::map<vid, vids>& coefficients)
 	{
-		size_t total = 0;
-		for (vid f : F) {
-			if (g.vars[f].arity >= 24) return std::nullopt;
-			total += size_t(1) << g.vars[f].arity;
-		}
-		if (total > o.max_coefficients) return std::nullopt;
+		for (vid f : F) if (g.vars[f].arity > max_arity) return std::nullopt;
 		std::vector<fid> parts;
 		for (vid f : F) {
 			vids cs;
@@ -255,7 +257,8 @@ private:
 		if (auto it = memo.find(t); it != memo.end()) return it->second;
 		const tnode n = g.t(t);
 		tid r = t;
-		if (!n.ch.empty()) {
+		// a function without arguments is an application as well
+		if (!n.ch.empty() || n.k == tk::app) {
 			std::vector<tid> ch;
 			for (tid c : n.ch) ch.push_back(expand_t(c, cs, memo));
 			auto it = n.k == tk::app ? cs.find(n.a) : cs.end();
@@ -709,12 +712,29 @@ private:
 
 	struct datum { vid f; std::vector<tid> at; tid value; };
 
+	bool holds_leaf(tid t) {
+		std::set<tid> seen;
+		std::vector<tid> todo{ t };
+		while (!todo.empty()) {
+			const tid x = todo.back();
+			todo.pop_back();
+			if (!seen.insert(x).second) continue;
+			const tnode& n = g.t(x);
+			if (n.k == tk::leaf) return true;
+			todo.insert(todo.end(), n.ch.begin(), n.ch.end());
+		}
+		return false;
+	}
+
 	/// Reads `f(a) = b` with closed a, b off an equation t = 0.
 	std::optional<datum> as_datum(fid atom, const vidset& F) {
 		const fnode n = g.f(atom);
 		if (n.k != fk::eq0) return std::nullopt;
 		const auto as = apps_in(n.a, F);
 		if (as.size() != 1) return std::nullopt;
+		// "not identically 0" is "not 0" for constants only: a leaf may be 0
+		// or not, whether or not it holds a variable
+		if (holds_leaf(n.a)) return std::nullopt;
 		const tnode a = g.t(as[0]);
 		for (tid c : a.ch) if (!g.fv_t(c).empty()) return std::nullopt;
 		substitution s0, s1;
@@ -784,6 +804,8 @@ private:
 		if (n.k == fk::all) { u.V = n.vars; b = n.ch[0]; }
 		const fnode e = g.f(b);
 		if (e.k != fk::eq0) return std::nullopt;
+		// a function that is still quantified in phi is no element of B
+		for (vid v : u.V) if (g.is_fn(v)) return std::nullopt;
 		u.E = e.a;
 		u.apps = apps_in(u.E, F);
 		return u;
@@ -1026,6 +1048,7 @@ private:
 		size_t n = 0;
 		for (vid v : V) {
 			if (keep.contains(v) || !g.mentions_t(E, v)) continue;
+			if (g.is_fn(v)) return std::nullopt;
 			if (++n > o.fold_max || op.hidden_in_leaf_t(E, { v })) return std::nullopt;
 			E = g.disj(op.subst_var(E, v, g.zero()), op.subst_var(E, v, g.one()));
 		}
@@ -1140,7 +1163,7 @@ private:
 		if (auto it = memo.find(t); it != memo.end()) return it->second;
 		const tnode n = g.t(t);
 		tid r = t;
-		if (!n.ch.empty() && g.mentions_t(t, f)) {
+		if (g.mentions_t(t, f)) {
 			std::vector<tid> ch;
 			for (tid c : n.ch) ch.push_back(define_t(c, f, at, value, memo));
 			if (n.k == tk::app && n.a == f) {
