@@ -181,11 +181,15 @@ class FunT:
     is written: 'full' bf[k]<B> (or sbf[k]), 'base' bf<B>, 'arity' bf[k],
     'bare' bf, 'none' (no annotation)."""
 
-    def __init__(self, k, base, simple=False, hint='full'):
+    def __init__(self, k, base, simple=False, hint='full', free_sbf=False):
         self.k = k
         self.base = base
         self.simple = simple
         self.hint = hint
+        # free_sbf: a variable of type sbf (any number of letters) that is
+        # applied to k arguments: it ranges over all of sbf, and X(a1..ak) is
+        # X with x1..xk replaced by a1..ak; its other letters stay
+        self.free_sbf = free_sbf
 
     def alg(self):
         """The Boolean algebra the function is an element of."""
@@ -196,6 +200,8 @@ class FunT:
         return power(self.k, self.base)
 
     def render(self):
+        if self.free_sbf:
+            return 'sbf'
         if self.simple:
             return 'sbf[%d]' % self.k
         if self.hint == 'full':
@@ -282,6 +288,32 @@ def rel_holds(op, a, b, top):
     raise ValueError(op)
 
 
+ORDER = ('<=', '<', '>=', '>')
+
+
+def bv_bottom(A):
+    while isinstance(A, Pow):
+        A = A.base
+    return isinstance(A, BV)
+
+
+def numeric_rel(op, A, a, b):
+    """An order relation where the values are bitvectors: unsigned numbers
+    (Tau's order of bv[m]); between functions, pointwise at every argument
+    tuple of the base (f <= g iff f(x) <= g(x) for every x; f < g iff
+    f(x) < g(x) for every x)."""
+    if op in ('>=', '>'):
+        op = {'>=': '<=', '>': '<'}[op]
+        a, b = b, a
+    if isinstance(A, BV):
+        return a <= b if op == '<=' else a < b
+    ft = FunT(A.k, A.base)
+    for x in itertools.product(A.base.elements(), repeat=A.k):
+        if not numeric_rel(op, A.base, apply_fun(ft, a, list(x)), apply_fun(ft, b, list(x))):
+            return False
+    return True
+
+
 class FiniteEval:
     """Decides a closed sentence whose algebras are all finite."""
 
@@ -324,8 +356,11 @@ class FiniteEval:
         tag = p[0]
         if tag in REL:
             A = p[1]
-            return rel_holds(tag, self.term(p[2], A, env, tenv),
-                             self.term(p[3], A, env, tenv), A.top)
+            a = self.term(p[2], A, env, tenv)
+            b = self.term(p[3], A, env, tenv)
+            if tag in ORDER and bv_bottom(A):
+                return numeric_rel(tag, A, a, b)
+            return rel_holds(tag, a, b, A.top)
         if tag == 'T':
             return True
         if tag == 'F':
@@ -384,6 +419,11 @@ class AtomlessEval:
     def __init__(self, sentence):
         self.letters = []
         self.nsym = 0
+        # K > 0: some variable of type sbf is applied to at most K arguments;
+        # every element of sbf is then held as its 2^K cofactors on the
+        # letters x1..xK (sbf = the free algebra on the other letters, to the
+        # power 2^(2^K)), and an application acts cofactor by cofactor
+        self.K = self._max_free_sbf(sentence)
         self._collect_letters(sentence)
         self.symcount = len(self.letters) + self._count_vars(sentence)
         assert self.symcount <= 22, 'too many symbols for truth tables'
@@ -409,11 +449,29 @@ class AtomlessEval:
             width *= 2
         return m & ((1 << self.W) - 1)
 
+    def _max_free_sbf(self, p):
+        K = 0
+        stack = [p]
+        while stack:
+            q = stack.pop()
+            if isinstance(q, tuple) and q:
+                if q[0] in ('ex', 'all') and isinstance(q[1], tuple):
+                    for b in q[1]:
+                        if isinstance(b, tuple) and len(b) == 2 and isinstance(b[1], FunT) \
+                                and b[1].free_sbf:
+                            K = max(K, b[1].k)
+                for y in q:
+                    if isinstance(y, tuple):
+                        stack.append(y)
+        return K
+
     def _collect_letters(self, x):
         if isinstance(x, tuple):
             if len(x) == 2 and x[0] == 'L' and isinstance(x[1], str):
-                if x[1] not in self.letters and not _is_arg_letter(x[1]):
-                    self.letters.append(x[1])
+                name = x[1]
+                coord = self.K and _is_arg_letter(name) and int(name[1:]) <= self.K
+                if name not in self.letters and not coord:
+                    self.letters.append(name)
                 return
             for y in x:
                 self._collect_letters(y)
@@ -441,12 +499,14 @@ class AtomlessEval:
         if isinstance(ty, FunT):
             if ty.simple:
                 return 0
+            if ty.free_sbf:
+                return self._symbols_of_alg(SBF())
             return (1 << ty.k) * self._symbols_of_alg(ty.base)
         return self._symbols_of_alg(ty)
 
     def _symbols_of_alg(self, A):
         if isinstance(A, SBF):
-            return 1
+            return 1 << self.K
         if isinstance(A, PowA):
             return (1 << A.k) * self._symbols_of_alg(A.base)
         raise TypeError('finite algebra inside an atomless sentence')
@@ -467,6 +527,13 @@ class AtomlessEval:
 
     # -- values: an sbf element is a table; a PowA element a tuple of values
     def new_value(self, A, syms):
+        if isinstance(A, SBF) and self.K:
+            out = []
+            for _ in range(1 << self.K):
+                i = self.fresh()
+                syms.append(i)
+                out.append(self.masks[i])
+            return tuple(out)
         if isinstance(A, SBF):
             i = self.fresh()
             syms.append(i)
@@ -475,12 +542,12 @@ class AtomlessEval:
 
     def zero(self, A):
         if isinstance(A, SBF):
-            return 0
+            return tuple(0 for _ in range(1 << self.K)) if self.K else 0
         return tuple(self.zero(A.base) for _ in range(1 << A.k))
 
     def one(self, A):
         if isinstance(A, SBF):
-            return self.T
+            return tuple(self.T for _ in range(1 << self.K)) if self.K else self.T
         return tuple(self.one(A.base) for _ in range(1 << A.k))
 
     def op(self, f, a, b=None):
@@ -504,11 +571,9 @@ class AtomlessEval:
         tag = lt[0]
         if tag == 'L':
             name = lt[1]
-            if _is_arg_letter(name):
-                idx = int(name[1:]) - 1
-                if argbits is None or idx >= len(argbits):
-                    raise ValueError('argument letter %s outside a function' % name)
-                return self.T if argbits[idx] else 0
+            if _is_arg_letter(name) and argbits is not None and int(name[1:]) <= len(argbits):
+                return self.T if argbits[int(name[1:]) - 1] else 0
+            # any other letter is a letter of sbf (it stays in the result)
             return self.masks[self.letter_index[name]]
         if tag == 'z':
             return 0
@@ -527,14 +592,35 @@ class AtomlessEval:
         raise ValueError(lt)
 
     def sbf_const(self, lt, A):
+        if isinstance(A, SBF) and self.K:
+            return tuple(self.letter_term(lt, [(e >> l) & 1 for l in range(self.K)])
+                         for e in range(1 << self.K))
         if isinstance(A, SBF):
             return self.letter_term(lt, None)
+        if self.K:
+            raise ValueError('functions over sbf beside an applied sbf variable')
         if isinstance(A, PowA) and isinstance(A.base, SBF):
             return tuple(self.letter_term(lt, [(e >> l) & 1 for l in range(A.k)])
                          for e in range(1 << A.k))
         raise ValueError('sbf constant in %s' % A.render())
 
     def apply(self, ft, fval, args):
+        if ft.free_sbf:
+            # cofactor e of X(a1..ak): the cofactors of X at (c, e above k),
+            # c over 2^k, met with the minterm of the cofactors a_l[e]
+            K, k = self.K, ft.k
+            hi = ((1 << K) - 1) ^ ((1 << k) - 1)
+            out = []
+            for e in range(1 << K):
+                acc = 0
+                for c in range(1 << k):
+                    m = fval[c | (e & hi)]
+                    for l in range(k):
+                        a = args[l][e]
+                        m &= a if (c >> l) & 1 else self.T ^ a
+                    acc |= m
+                out.append(acc)
+            return tuple(out)
         A = ft.base
         r = self.zero(A)
         for e in range(1 << ft.k):
@@ -694,7 +780,9 @@ class AtomlessEval:
                 parts.append(self.quant(tag, rest, body, dict(env, **{name: val}), tenv2))
             return self.disj(parts) if tag == 'ex' else self.conj(parts)
         syms = []
-        if isinstance(ty, FunT):
+        if isinstance(ty, FunT) and ty.free_sbf:
+            val = self.new_value(SBF(), syms)
+        elif isinstance(ty, FunT):
             val = tuple(self.new_value(ty.base, syms) for _ in range(1 << ty.k))
         else:
             val = self.new_value(ty, syms)
@@ -1136,6 +1224,115 @@ def _check_atomless_existential_against_finite(rounds=200, seed=5):
     return n
 
 
+def _check_applied_sbf(rounds=300, seed=13):
+    """X:sbf applied to one argument: X ranges over all of sbf and X(a) is X
+    with x1 replaced by a, its other letters kept.  Checked against brute
+    force over the free algebra on the letters x1, p, r (elements are truth
+    tables of 8 bits, X(a) is computed by substituting in the table).  For
+    an existential sentence with at most two inequations that finite algebra
+    is exact."""
+    import random
+    rng = random.Random(seed)
+    n = 0
+    tally = [0, 0]
+    consts = [('z',), ('o',), ('L', 'p'), ('L', 'x1'), ("'", ('L', 'p')),
+              ('&', ('L', 'x1'), ('L', 'p')), ('|', ('L', 'x1'), ("'", ('L', 'p')))]
+
+    def rt(depth):
+        if depth == 0 or rng.random() < 0.3:
+            r = rng.random()
+            if r < 0.35:
+                return ('ap', 'X', (('s', rng.choice(consts)),))
+            if r < 0.5:
+                return ('v', 'X')
+            if r < 0.6:
+                return ('ap', 'X', (('ap', 'X', (('s', rng.choice(consts)),)),))
+            return ('s', rng.choice(consts))
+        op = rng.choice(['&', '|', '^', "'"])
+        if op == "'":
+            return ("'", rt(depth - 1))
+        return (op, rt(depth - 1), rt(depth - 1))
+
+    def lt_table(lt):
+        tag = lt[0]
+        if tag == 'L':
+            bit = {'x1': 0, 'p': 1, 'r': 2}[lt[1]]
+            return sum(1 << i for i in range(8) if (i >> bit) & 1)
+        if tag == 'z':
+            return 0
+        if tag == 'o':
+            return 255
+        if tag == "'":
+            return 255 ^ lt_table(lt[1])
+        a, b = lt_table(lt[1]), lt_table(lt[2])
+        return {'&': a & b, '|': a | b, '^': a ^ b}[tag]
+
+    def subst(X, a):
+        out = 0
+        for i in range(8):
+            j = (i & ~1) | ((a >> i) & 1)
+            if (X >> j) & 1:
+                out |= 1 << i
+        return out
+
+    def ev(t, X):
+        tag = t[0]
+        if tag == 'v':
+            return X
+        if tag == 's':
+            return lt_table(t[1])
+        if tag == 'ap':
+            return subst(X, ev(t[2][0], X))
+        if tag == "'":
+            return 255 ^ ev(t[1], X)
+        a, b = ev(t[1], X), ev(t[2], X)
+        return {'&': a & b, '|': a | b, '^': a ^ b}[tag]
+    S = SBF()
+    while n < rounds:
+        atoms = []
+        nneq = 0
+        for _ in range(rng.randint(1, 3)):
+            op = rng.choice(['=', '!=', '='])
+            if op == '!=':
+                nneq += 1
+            atoms.append((op, rt(2), rt(1)))
+        if nneq > 2 or not any('X' in repr(a) for a in atoms):
+            continue
+        body = None
+        for op, a, b in atoms:
+            at = (op, S, a, b)
+            body = at if body is None else ('&&', body, at)
+        p = ('ex', (('X', FunT(1, S, free_sbf=True)),), body)
+        r1 = AtomlessEval(p).decide()
+        r2 = any(all((ev(a, X) == ev(b, X)) == (op == '=') for op, a, b in atoms)
+                 for X in range(256))
+        assert r1 == r2, atoms
+        tally[r1] += 1
+        n += 1
+    assert min(tally) > rounds // 10, tally
+    return n
+
+
+def _check_numeric_order():
+    """f <= g between functions over bv[2] is f(x) <= g(x) as unsigned
+    numbers at every x of bv[2]; checked against a direct loop."""
+    B = BV(2)
+    A = Pow(1, B)
+    ft = FunT(1, B)
+    n = 0
+    differ = 0
+    for f in A.elements():
+        for g in A.elements():
+            le = all(apply_fun(ft, f, [x]) <= apply_fun(ft, g, [x]) for x in B.elements())
+            lt = all(apply_fun(ft, f, [x]) < apply_fun(ft, g, [x]) for x in B.elements())
+            assert numeric_rel('<=', A, f, g) == le and numeric_rel('<', A, f, g) == lt
+            assert numeric_rel('>=', A, g, f) == le
+            differ += le != rel_holds('<=', f, g, A.top)
+            n += 1
+    assert differ > 0
+    return n
+
+
 def self_check():
     out = []
     out.append(('application = the Boolean maps (all maps enumerated)', _check_application()))
@@ -1143,6 +1340,8 @@ def self_check():
     out.append(('atomless elimination = game on nonzero minterms', _check_atomless_against_game()))
     out.append(('one equation: atomless = every cell of the letters', _check_one_equation_cells()))
     out.append(('existential: atomless = bv[3]', _check_atomless_existential_against_finite()))
+    out.append(('applied sbf = substitution in a free algebra', _check_applied_sbf()))
+    out.append(('numeric order of bv = unsigned, pointwise', _check_numeric_order()))
     return out
 
 

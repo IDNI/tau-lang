@@ -38,6 +38,8 @@ GROUPS = [
     ('solve', 'g_solve', 'Second order, independent suite (h): solve with function variables, the printed functions substituted back'),
     ('refuse', 'g_refuse', 'Second order, independent suite (i): refusals'),
     ('scaling', 'g_scaling', 'Second order, independent suite (j): scaling families with fixed time limits'),
+    ('rulings', 'g_rulings', 'Second order, independent suite (k): applied sbf, letters of written values, undeterminable algebras, the unsigned order of bv'),
+    ('closure', 'g_closure', 'Second order, independent suite (l): Boolean combinations of accepted formulas sharing a function symbol'),
 ]
 
 
