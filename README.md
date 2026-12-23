@@ -1759,17 +1759,18 @@ the Spot folder of an installed package, which ships its own copy, then on the
 `PATH`. The first one found is used, so the packaged `ltlsynt` is used even
 when another one is on the `PATH`, and `spot-bin` names a different one.
 
-The packaged `ltlsynt` is Spot 2.16.3 with four fixes that the Spot release
+The packaged `ltlsynt` is Spot 2.16.3 with six fixes that the Spot release
 does not have. Without them, `ltlsynt` returns for some formulas a strategy
 that breaks the formula (a defect of `to_parity()`, which its default
 construction uses), so a `run` that plays this strategy violates its
 specification; it answers `UNREALIZABLE` for some realizable formulas (defects
 of its on-the-fly construction for obligations and of its decomposition of a
 formula), and under Moore semantics `REALIZABLE` for some unrealizable ones
-(a defect of its direct strategy). An `ltlsynt` of Spot 2.16 to 2.16.3 from
+(a defect of its direct strategy). The other two fixes are for faults that Tau
+also keeps clear of by the way it calls `ltlsynt`. An `ltlsynt` of Spot 2.16 to 2.16.3 from
 another source has these defects. A build from source keeps an `ltlsynt` of
-the `PATH` only when it is Spot 2.16 or later and passes a probe of each
-defect; otherwise configure builds the patched Spot 2.16.3 and the build uses
+the `PATH` only when it is Spot 2.16 or later and passes a probe of each of
+the first four; otherwise configure builds the patched Spot 2.16.3 and the build uses
 it through `spot-bin`. Tau runs the same probes on the `ltlsynt` it finds
 before it uses a verdict of it, once per file that passes them (again when
 the file changes), and runs no
@@ -2299,12 +2300,13 @@ is unsatisfiable.
 What the rule does not cover yet keeps the older start, each clause at its
 deepest lookback, with the verdicts it gave before: a formula read over
 finite traces (`ltl-semantics finite`, also when a `set ltl-semantics
-finite` comes earlier on the same command line), a formula
-that calls a definition with one, the updates of a run and
+finite` comes earlier on the same command line) and
 `{ }` constants, as `explicit` writes it (see
-[Reads before step 0](#reads-before-step-0-and-the-explicit-command)).
-Such a formula keeps the older grouping of its always statements by the
-forward shift too. `run` follows infinite traces only: under
+[Reads before step 0](#reads-before-step-0-and-the-explicit-command)). A formula that
+calls a definition with a read back is refused (9 above), and the first steps of an
+update are described in [Pointwise revision](#pointwise-revision).
+A formula with the older start keeps the older grouping of its always statements
+by the forward shift too. `run` follows infinite traces only: under
 `ltl-semantics finite` it refuses the specification (see
 [Finite traces (LTLf)](#finite-traces-ltlf)), so no run keeps the older
 start for that reason; a `run` with `ltl-semantics infinite` in force
@@ -7924,8 +7926,9 @@ an option whose default is empty returns to it. `nlang-api-key` reads `set` or
 The underlying tree representation is documented in
 [`docs/tau_tree.md`](docs/tau_tree.md), and
 [`docs/adding_base_bas.md`](docs/adding_base_bas.md) describes how to add a new
-base Boolean algebra. For development conventions, standalone runners and testing
-notes see [`DEVELOPMENT.md`](DEVELOPMENT.md).
+base Boolean algebra. [`docs/design/`](docs/design/README.md) explains why the larger
+parts of Tau are built the way they are. For development conventions, standalone
+runners and testing notes see [`DEVELOPMENT.md`](DEVELOPMENT.md).
 
 Python bindings are provided via
 [nanobind](https://github.com/wjakob/nanobind) in
