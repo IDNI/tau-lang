@@ -1218,6 +1218,10 @@ result<codegen_result> gen_spec(
 		tau_api::run_accepts(spec_tree, false));
 	// as written, for the outputs `run` prints
 	const tref written = spec_tree;
+	// The values of the uninterpreted constants are chosen from this text,
+	// as `run` chooses them (get_interpreter): the rewriting below changes
+	// the order in which the constants stand.
+	constant_choice_text_scope<Node> choice_text(written);
 	// Each clause keeps the warm-up it is written with.
 	TAU_TRY(spec_tree, tau_api::pin_main(spec_tree));
 	spec_tree = tree<Node>::reget(spec_tree);
