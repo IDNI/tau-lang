@@ -407,10 +407,10 @@ add_multiline_repl_test(implicit_always_warning-repl_registered_bare_call_beside
 	"q() := o1[t]:sbf = 0. r() := F (o2[t]:sbf = 1)"
 	"sat q() && r()"
 	FAIL_REGEX "%[0-9]+: [TF]")
-# A history entry a command takes is checked so too, written out by the
-# definitions in force when the command runs.
+# A formula typed alone, which would be a history entry, is checked so too,
+# written out by the definitions in force, and is not stored.
 add_multiline_repl_test(implicit_always_warning-repl_history_entry_bare_conjunct_of_body_is_too_open
-	"${_open}"
+	"(${_open}|must be scoped by a temporal quantifier).*history is empty"
 	"q() := o1[t]:sbf = 0 && F (o1[t]:sbf = 1)"
 	"q() && G (o3[t]:sbf = 0)"
 	"sat %1"

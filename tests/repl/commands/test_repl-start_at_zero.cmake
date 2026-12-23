@@ -191,7 +191,7 @@ _zero_nested(valid_for_every_value
 # at step 0 the until depends on the value chosen for o1[t-1]
 add_repl_test(start_at_zero-nested_uncovered_read_refused
 	"realizable (o1[t-1]:bv[1] = 1) U (o2[t]:bv[1] = 1)"
-	"o1\\[t-1\\] at step 0 is a read before step 0"
+	"o1\\[t-1\\](:bv\\[1\\])? at step 0 is a read before step 0"
 	FAIL_REGEX "${_zero_verdict}" REQUIRES bv)
 add_repl_test(start_at_zero-nested_quantifier_refused
 	"realizable (ex x:bv[1] G (o1[t]:bv[1] = x)) && ${_zero_back}"
@@ -465,14 +465,14 @@ add_repl_test(start_at_zero-history_folded_to_f_refused_inside_formula
 add_repl_test(start_at_zero-history_decided_verdict_decided
 	"sat (always o1[t+1] = 1) && o1[0] = 0. unsat %1"
 	"%2: F[\r\n]" FAIL_REGEX "%2: T|derived from|not supported|rror")
-# In a definition the entry is refused even when nothing decides it, and
-# even when the definition holds A, E or `-`: it is stored as read, where
-# `(E T) && %1` is the entry alone, which `sat q()` would decide as F.
+# In a definition the entry is refused even when nothing decides it: it is
+# stored as read, where `T && %1` is the entry alone, which `sat q()` would
+# decide as F.
 add_repl_test(start_at_zero-history_derived_in_definition_refused
 	"n G o1[t] = o1[t-1]. q() := %1"
 	"${_derived_refused}" FAIL_REGEX "Assertion|Segmentation fault")
-add_repl_test(start_at_zero-history_folded_in_definition_with_e_refused
-	"n (always o1[t-1] = 0) && (sometimes o1[t-1] = 1). q() := (E T) && %1. sat q()"
+add_repl_test(start_at_zero-history_folded_in_definition_beside_t_refused
+	"n (always o1[t-1] = 0) && (sometimes o1[t-1] = 1). q() := T && %1. sat q()"
 	"${_derived_refused}"
 	FAIL_REGEX "%[2-9]: [TF](\r|\n|$)|Assertion|Segmentation fault")
 # A call taken alone is the body it calls: refused for now when the body
@@ -615,7 +615,7 @@ add_repl_test(start_at_zero-realizable_implication_refused
 # it
 add_repl_test(start_at_zero-negated_until_beside_read_back
 	"sat (G ([t > 0] -> o1[t] = o1[t-1])) && !((o2[t] = 1) U (o3[t] = 1))"
-	": T(\r|\n|$)" FAIL_REGEX "${_zero_verdict}")
+	": T(\r|\n|$)" FAIL_REGEX ": F(\r|\n|$)|Assertion|Segmentation fault|terminate called")
 
 # ── a deep lookback ─────────────────────────────────────────────────────────
 

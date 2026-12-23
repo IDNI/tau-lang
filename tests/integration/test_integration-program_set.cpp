@@ -499,15 +499,20 @@ TEST_SUITE("program_set bare literals") {
 			"{ always o1[t]:sbf = i1[t]:sbf }:tau"
 			" | { always o1[t]:sbf = 0 }:tau");
 	}
-	TEST_CASE("one bare conjunct beside an always one") {
-		check_same_compilation(
-			"{ (o1[t]:sbf = i1[t]:sbf) && always (o2[t]:sbf = 0) }:tau'",
-			"{ always (o1[t]:sbf = i1[t]:sbf) && always (o2[t]:sbf = 0) }:tau'");
+	// No `always` is read into a formula: a conjunct that reads t beside an
+	// always statement is refused, and a past operator with no future one
+	// is a statement about step 0 alone. A program that keeps it there and
+	// breaks it later is in the literal and not in its always.
+	TEST_CASE("one bare conjunct beside an always one is refused") {
+		use_hooks_guard<node_t> hooks_off(false);
+		CHECK( tau::get("{ (o1[t]:sbf = i1[t]:sbf) && always (o2[t]:sbf = 0) }:tau'",
+			parse_bf()).value_or(nullptr) == nullptr );
 	}
-	TEST_CASE("a past operator with no future one is an always too") {
-		check_same_compilation(
-			"{ (o1[t]:sbf = 1) S (i1[t]:sbf = 1) }:tau'",
-			"{ always ((o1[t]:sbf = 1) S (i1[t]:sbf = 1)) }:tau'");
+	PS_CASE("a past operator with no future one holds at step 0") {
+		CHECK( nonempty("{ (o1[t]:sbf = 1) S (o2[t]:sbf = 1) }:tau"
+			" & { always ((o1[t]:sbf = 1) S (o2[t]:sbf = 1)) }:tau'") == T );
+		CHECK( nonempty("{ always ((o1[t]:sbf = 1) S (o2[t]:sbf = 1)) }:tau"
+			" & { (o1[t]:sbf = 1) S (o2[t]:sbf = 1) }:tau'") == F );
 	}
 	// A single complement of an input-free literal is empty exactly when
 	// its negation is unsatisfiable, so it compiles to the negation; the
@@ -762,13 +767,17 @@ TEST_SUITE("program_set parameter compilation") {
 			" & { always o2[t]:sbf = i1[t]:sbf }:tau'"));
 		REQUIRE( c.has_value() );
 		REQUIRE( c.value().negatives.size() == 2 );
-		REQUIRE( c.value().hidden.size() == 2 );
+		// each predicts i1 and the input that tells the two input paths
+		// apart, which break the one and the other literal
+		REQUIRE( c.value().universe_inputs
+			== std::vector<std::string>{ "w_ps_u0" } );
+		REQUIRE( c.value().hidden.size() == 4 );
 		CHECK( c.value().hidden[0].first == "w_ps0_d_i1" );
-		CHECK( c.value().hidden[1].first == "w_ps1_d_i1" );
-		CHECK( c.value().negatives[0].predictions
-			== std::vector<std::string>{ "w_ps0_d_i1" } );
-		CHECK( c.value().negatives[1].predictions
-			== std::vector<std::string>{ "w_ps1_d_i1" } );
+		CHECK( c.value().hidden[2].first == "w_ps1_d_i1" );
+		REQUIRE( c.value().negatives[0].predictions.size() == 2 );
+		REQUIRE( c.value().negatives[1].predictions.size() == 2 );
+		CHECK( c.value().negatives[0].predictions[0] == "w_ps0_d_i1" );
+		CHECK( c.value().negatives[1].predictions[0] == "w_ps1_d_i1" );
 		// the left literal reads one step back, the right one does not
 		CHECK( c.value().negatives[0].lookback == 1 );
 		CHECK( c.value().negatives[1].lookback == 0 );

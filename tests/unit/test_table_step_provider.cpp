@@ -658,9 +658,9 @@ TEST_SUITE("table_step_provider") {
 	{
 		std::string ct = carrier_type_str();
 		size_t carrier_tid = get_ba_type_id<node_t>(pack_bool_carrier_type<node_t>());
-		std::string spec = "always o2[t]" + ct + " = o1[t-1]" + ct
+		std::string spec = "always (o2[t]" + ct + " = o1[t-1]" + ct
 			+ " && o3[t]" + ct + " = o2[t-1]" + ct
-			+ " && o3[t-1]" + ct + " = {0}" + ct + ".";
+			+ " && o3[t-1]" + ct + " = {0}" + ct + ").";
 		io_context<node_t> ctx;
 		for (const char* o : { "o1", "o2", "o3" })
 			ctx.add_output(o, carrier_tid,

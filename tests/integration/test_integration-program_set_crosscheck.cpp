@@ -773,9 +773,10 @@ TEST_SUITE("program_set complete-type cross-check") {
 		// the compiler decides every expression; a decline comes only from
 		// the lagged coordinates the compiled form adds beyond the budget:
 		// one expression by a delayed always part, one more by the two
-		// coordinates of a selector
+		// coordinates of a selector, and three by the input that tells the
+		// paths of two complements apart
 		CHECK( tl.compiler_undecided == 0 );
-		CHECK( tl.route_declined <= 2 );
+		CHECK( tl.route_declined <= 5 );
 		CHECK( tl.disagree == 0 );
 	}
 

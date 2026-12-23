@@ -49,11 +49,13 @@ add_repl_test(output_prefer-unparsable_value
 	"failed to parse the output-prefer value" NO_FAIL_REGEX NO_TRACE
 	ENV TAU_OUTPUT_PREFER=o1=abc)
 # the data game's move pins o1 to 0 and leaves o2 below it (-1 without a
-# preference): o2 takes the preferred point, o1 cannot
+# preference): o2 takes the preferred point, o1 cannot. (The strategy of the
+# direct fixpoint route fixes both.)
 add_repl_test(output_prefer-data_game_move
 	"run 3 steps ((o2[t]:qlt = o2[t]:qlt) U (o1[t]:qlt = o2[t]:qlt))."
 	"o1\\[1\\] := 0[^0-9].*o2\\[1\\] := -7/2[^0-9].*o1\\[2\\] := 0[^0-9].*o2\\[2\\] := -7/2[^0-9]"
-	NO_TRACE ENV "TAU_OUTPUT_PREFER=o1=5,o2=-7/2" REQUIRES qlt ltlsynt)
+	NO_TRACE ENV "TAU_OUTPUT_PREFER=o1=5,o2=-7/2" TAU_LTL_FIXPOINT_ROUTE=off
+	REQUIRES qlt ltlsynt)
 # a complement value keeps the comma after it as the separator
 add_repl_test(output_prefer-complement_value_then_comma
 	"get output-prefer"
