@@ -92,6 +92,7 @@ Changes up to f9f8c711 on `review/ohad-prs`, 2026-12-15.
 
 ### Fixed
 
+- `sat always (o1[t]:tau = { always (o2[t]:qlt = <:c>:qlt && <:c>:qlt = { 5 }:qlt) }:tau && o1[t]:tau != 0)` ended with a segmentation fault, and so did any formula that compares with 0 a stream or variable said to equal a program whose condition on its constants `<:c>` has several parts. (PRs: none / Issues: none)
 - Two equations that share a stream or variable could be rewritten by each other at once, so that together they said less than before: `always (o2[t]:bv[1] = i3[t]:bv[1] & i2[t]:bv[1] && o3[t]:bv[1] = i2[t]:bv[1] + o2[t]:bv[1])` ran with `o2` free, and wrote 0 for it where both inputs were 1. Which names were hit depended on their order. Equations are now solved one after another. (PRs: none / Issues: none)
 - Eliminating a data quantifier no longer moves a stream read into a call of a definition given only later: `normalize G(ex x:sbf (x = o1[t]:sbf && k(x)))` gave `always k(o1[t])`, which with `k(y:sbf) := G(o1[t]:sbf = y)` says something else, so `sat %1 && o1[0]:sbf = 0 && o1[1]:sbf = 1` answered T for a formula that keeps `o1` constant. The quantifier now stays. (PRs: none / Issues: none)
 - Quantifiers over `qlt` whose scope is a disjunction of equations are decided right: `valid ex w:qlt (w = x || (w != 0 && z = {3}:qlt))` answered F, and `ex x:qlt all y:qlt ex z:qlt (x != y && y != z)` T; about one random closed `qlt` formula in a hundred was wrong. (PRs: none / Issues: none)

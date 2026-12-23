@@ -1317,6 +1317,15 @@ So are the two aggressive normalisers of invariant 6:
   conversion, neither of which writes an equation in zero form, and
   `NORM_EQUATION` (`SQUEEZE`) stays the one rewrite of an equation into zero
   form. Outside the arithmetic spelling an order atom is side-wise alone.
+  An atom that is none any more is a CONDITION: a program of type `tau` that
+  reads uninterpreted constants `<:c>` is `0` or not with their values, and the
+  construction hooks put the formula over them that says when in the place of
+  `{…} = 0`. A witness or a pin that is such a program makes any atom one.
+  The recipe returns the formula in phase 1's spelling, operators normalised
+  and `TO_NNF`, with the literal's `¬` inside; `[x ← t]`, whose atoms may
+  stand under a `¬` it does not rewrite, brings its whole result back to that
+  form when a condition arose. A condition holds no variable, so it is X-free
+  wherever it stands.
   NOT idempotent: a
   second call may simplify further, since the check's result is not swept
   again; keys do not drift because an atom is simplified ONCE, at
