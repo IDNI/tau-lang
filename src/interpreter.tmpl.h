@@ -6734,6 +6734,45 @@ static tref decide_time_constraints(tref f, const int_t t) {
 	return values.empty() ? f : rewriter::replace<node>(f, values);
 }
 
+// @p fm, a specification asked from step @p from on, with each time constraint
+// of its always statements that is the same at every step from there on decided:
+// `o1[t] = i2[t] || (i2[2] = 0 && [t = 2])` is `o1[t] = i2[t]` from step 3 on. What
+// such a constraint guards is gone with it, a fixed step the run never read
+// among it. A body that holds a past operator, which reads the steps before,
+// stays, and so does one that would become F.
+template <NodeType node>
+static tref with_constraints_decided_from(tref fm, const int_t from) {
+	using tau = tree<node>;
+	subtree_map<node, tref> bodies;
+	for (tref aw : tau::get(fm).select_top(is_child<node, tau::wff_always>)) {
+		tref body = tau::trim2(aw);
+		if (tau::get(body).find_top([](tref n) {
+			return is_child<node>(n, tau::wff_since)
+				|| is_child<node>(n, tau::wff_trigger); })) continue;
+		subtree_map<node, tref> values;
+		for (tref c : tau::get(body).select_top(
+			is<node, tau::constraint>))
+		{
+			// each kind is constant past its numeral
+			const auto& ctn = tau::get(c);
+			const int_t k = ctn[0][0].is(tau::num)
+				? get_payload_int<node>(ctn[0][0])
+				: get_payload_int<node>(ctn[0][1]);
+			const bool holds = ctn_holds_at<node>(c, from);
+			if ((k >= from && ctn_holds_at<node>(c, k) != holds)
+				|| ctn_holds_at<node>(c, std::max(from, k) + 1) != holds)
+					continue;
+			values.emplace(c, tau::trim(holds ? tau::_T() : tau::_F()));
+		}
+		if (values.empty()) continue;
+		use_hooks_guard<node> hooks_on(true);
+		tref decided = tau::reget(rewriter::replace<node>(body, values));
+		if (!tau::get(decided).equals_F())
+			bodies.emplace(aw, tau::build_wff_always(decided));
+	}
+	return bodies.empty() ? fm : rewriter::replace<node>(fm, bodies);
+}
+
 // The step @p t of @p f, a continuation that holds its time constraints as
 // written (decide_time_constraints), at a warm-up step @p t that reads @p f
 // at the later step @p ut (get_ubt_ctn_at) where a constraint of @p f reads
@@ -11771,7 +11810,8 @@ result<typename interpreter<node>::update_plan>
 	// running specification reads can be one the compiled form does not;
 	// the history keeps the value memory held for it when it was played.
 	// A step neither holds stays unread, and the alternative that reads
-	// it is not rebased (rebase).
+	// it is not rebased (rebase). What a time constraint asked of a played
+	// step alone is gone first (with_constraints_decided_from).
 	auto played_value = [&](tref v) -> tref {
 		const int_t tp = get_io_time_point<node>(v);
 		const size_t type = tau::get(v).get_ba_type();
@@ -11785,6 +11825,7 @@ result<typename interpreter<node>::update_plan>
 		return x ? tau::trim(x) : nullptr;
 	};
 	auto played = [&](tref fm) {
+		fm = with_constraints_decided_from<node>(fm, (int_t)time_point);
 		subtree_map<node, tref> values;
 		for (tref v : tau::get(fm).select_top(
 			is_child<node, tau::io_var>))
@@ -12623,12 +12664,13 @@ result<typename interpreter<node>::update_plan>
 	// the played values reads a step before the start of a running goal
 	// is not decided from them (reads_before_a_goal_start).
 	// False also when the game does not decide it, or the candidate is
-	// not one it decides directly (one that reads a fixed step already
-	// played, or one that brings an uninterpreted constant). A goal it keeps is then given up, as the candidate
-	// without the running goals gives them all up.
+	// not one it decides directly (one that reads a fixed step the run has
+	// no value of, or one that brings an uninterpreted constant). A goal it
+	// keeps is then given up, as the candidate without the running goals
+	// gives them all up.
 	auto goal_game_won = [&](tref fm) {
 		tref unread_before = rebase_unread;
-		tref rebased = rebase(fm);
+		tref rebased = rebase(played(fm));
 		rebase_unread = unread_before;
 		if (!rebased) return false;
 		if (ltl_past_over_future_rewrite)
@@ -12805,7 +12847,12 @@ result<typename interpreter<node>::update_plan>
 				}
 			}
 		}
-		tref alt = given;
+		// The revision can write a fixed step already played into a
+		// candidate: a rule that gives way at a step the update names is
+		// asked there where the values played let it hold
+		// (pwr_free_where_named), as `i2[1] = 1` for `o1[t] = i2[t-1]` at
+		// step 2. It is read at its value, as in the running specification.
+		tref alt = played(given);
 		// alt with the values of the constants it brings put in, those of
 		// the hidden choices (is_hidden_choice_constant_name) left as
 		// constants: set when it brings one (this_as_written)

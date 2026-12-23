@@ -247,3 +247,38 @@ foreach(_type bv[1] sbf)
 			FAIL_REGEX "o2\\[[0-9]\\] *:= [1T]|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
 	endforeach()
 endforeach()
+
+# A complement update first, `{ G o1 = i2' }'`, met at step 1, where o1 = i2 = 1. The
+# second update names one step, and the rule o1[t] = i2[t-1] reads a step already
+# played there: it is read at its value. Every input is 1, so o1 is 1 from step 1 on.
+function(_a_named_step_after name rule first second expected)
+	add_multiline_repl_test(revision_goals-a_named_step_after_${name}
+		"${expected}"
+		STDIN "run 4 steps G(u[t] = i1[t]) && ${rule}\\n${first}\\n1\\n${second}\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+		FAIL_REGEX "o1\\[[123]\\] *:= 0|could not be decided|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
+endfunction()
+set(_copy_before "G([t > 0] -> o1[t]:bv[1] = i2[t-1]:bv[1])")
+set(_not_the_input "{ G(o1[t]:bv[1] = i2[t]:bv[1]') }:tau'")
+set(_o1_stays_1 "o1\\[1\\] *:= 1\n.*o1\\[2\\] *:= 1\n.*o1\\[3\\] *:= 1\n")
+_a_named_step_after(a_complement "${_copy_before}" "${_not_the_input}"
+	"o1[0]:bv[1] = 1" "${_o1_stays_1}")
+_a_named_step_after(a_complement_by_a_constraint "${_copy_before}"
+	"${_not_the_input}" "G([t = 0] -> o1[t]:bv[1] = 1)" "${_o1_stays_1}")
+_a_named_step_after(a_complement_of_another_output "${_copy_before}"
+	"${_not_the_input}" "o2[0]:bv[1] = 1"
+	"o1\\[2\\] *:= 1\n.*o2\\[2\\] *:= 1\n.*o1\\[3\\] *:= 1\n")
+_a_named_step_after(a_complement_without_a_look_back
+	"G(o1[t]:bv[1] = i2[t]:bv[1]) && G(o9[t]:bv[1] = i2[t]:bv[1])"
+	"${_not_the_input}" "o1[0]:bv[1] = 1"
+	"${_o1_stays_1}")
+# A union in its place, of two sides about another output.
+_a_named_step_after(a_union "${_copy_before}"
+	"{ G(o3[t]:bv[1] = 1) }:tau | { G(o3[t]:bv[1] = 0) }:tau"
+	"o1[0]:bv[1] = 1" "${_o1_stays_1}")
+# Without the look back the step the update names needs no input, so i2 is not read
+# there, and a later update must not ask for it. Every line is 1, the value of i2 and
+# the update that changes nothing, whichever input a step asks for.
+add_multiline_repl_test(revision_goals-an_update_after_a_named_step
+	"o1\\[3\\] *:= 1\n.*o1\\[4\\] *:= 1\n.*o1\\[5\\] *:= 1\n"
+	STDIN "run 6 steps G(u[t] = i1[t]) && G(o1[t]:bv[1] = i2[t]:bv[1])\\n${_not_the_input}\\n1\\no1[0]:bv[1] = 1\\n1\\n1\\n1\\n1\\n1\\n1\\n1\\n1\\n1\\nq\\nq\\n"
+	FAIL_REGEX "o1\\[[1-5]\\] *:= 0|could not be decided|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
