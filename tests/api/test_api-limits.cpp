@@ -1058,14 +1058,14 @@ TEST_SUITE("Tau API - runtime limits") {
 		static cache_t& cache = tau::template create_cache<cache_t>();
 		tref key = tau::_T();
 		auto fill = [&] { cache.clear(); cache.emplace(key, key); };
-		const size_t saved_rr = max_rewrite_rounds;
+		const size_t saved_vars = lgrs_max_vars;
 
 		fill();
-		tau_api::set_max_rewrite_rounds(saved_rr);
+		tau_api::set_lgrs_max_vars(saved_vars);
 		CHECK( cache.contains(key) );
-		tau_api::set_max_rewrite_rounds(saved_rr + 1);
+		tau_api::set_lgrs_max_vars(saved_vars + 1);
 		CHECK_FALSE( cache.contains(key) );
-		tau_api::set_max_rewrite_rounds(saved_rr);
+		tau_api::set_lgrs_max_vars(saved_vars);
 
 		fill();
 		auto& repo = idni::options();
