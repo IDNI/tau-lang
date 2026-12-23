@@ -900,8 +900,10 @@ result<bool> circuit_keeps_spec(const std::string& aag,
 		c.output_names.end());
 	// Each output of the formula is named exactly once by the circuit
 	// written: an output with no value leaves its clauses open, which no
-	// step would read as broken. (Bookkeeping streams, whose names start
-	// with `_`, take their values from the whole circuit, as below.)
+	// step would read as broken. (Bookkeeping streams, the start a clause
+	// keeps (o__warmup) and those whose names start with `_`, are no outputs
+	// of the circuit written, see aiger_of: they take their values from the
+	// whole circuit, as below.)
 	{
 		std::map<std::string, size_t> named;
 		for (const auto& name : c.output_names)
@@ -914,7 +916,8 @@ result<bool> circuit_keeps_spec(const std::string& aag,
 		for (const auto& entry : types) {
 			const std::string& name = entry.first;
 			if (in_streams.contains(name)) continue;
-			if (!name.empty() && name.front() == '_') continue;
+			if (name.starts_with("_")
+				|| is_reserved_stream_name(name)) continue;
 			if (!written.contains(name)) return r.with_error(
 				code::solver_error,
 				"the AIGER circuit gives no value to the "
