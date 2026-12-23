@@ -7260,6 +7260,8 @@ define with such a name and as many arguments as the call has is what the call
 means, as in `neg(x:sbf):sbf := x'`, and the builtin is meant where there is none.
 As for any name, it may be defined after the definitions that call it, if the
 builtin takes the types they give it; otherwise they are refused until it is.
+A definition that is read again for this keeps the modes it was typed in
+(`overflow`, `rounding`, `charvar`).
 The prefix temporal operator words `G`, `F`, `O`, `H`, `always`,
 `sometimes`, `once` and `historically` are reserved too: `G(p(x))` is the
 operator `G` over the formula `p(x)`, the same as `G (p(x))`, and a

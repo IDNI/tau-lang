@@ -1798,6 +1798,21 @@ foreach(_case "dim|bv[8]|2|3|5" "neg|bv[8]|2|3|5" "abs|int[8]|-2|3|1"
 		STDIN "f(x:${_t}):${_t} := ${_name}(x)\\n${_name}(x:${_t}):${_t} := x + {${_plus}}:${_t}\\nn f({${_at}}:${_t})\\n${_name}(x:${_t}):${_t} := x\\nn f({${_at}}:${_t})\\nq\\n"
 		FAIL_REGEX "rror|failed|does not call it")
 endforeach()
+# It is read again in the modes it was typed in. 2^24 + 1 lies halfway between two
+# floats and is 2^24 + 2 when rounded up, 2^24 when rounded to even; 8 + 8 is 16 in
+# the five bits of `overflow off` and 0 in four. (An answer given before keeps its number.)
+add_multiline_repl_test(definitions-read_again_in_its_rounding
+	"%1: [{] 16777218[.]0 [}]:f32.*%1: [{] 16777218[.]0 [}]:f32"
+	STDIN "rounding up\\nf(x:f32):f32 := round(x + {16777216.0}:f32)\\nrounding even\\nn f({1.0}:f32)\\nround(x:f32):f32 := x\\nn f({1.0}:f32)\\nq\\n"
+	FAIL_REGEX "%2:|rror|failed|does not call it" REQUIRES bv)
+add_multiline_repl_test(definitions-read_again_in_its_overflow
+	"%1: T[\r\n].*%1: T[\r\n]"
+	STDIN "overflow off\\np(x:bv[4]) := x + x = {16}:bv[5] && sqrt({1.0}:f32) = {1.0}:f32\\noverflow on\\nvalid p({8}:bv[4])\\nsqrt(x:f32):f32 := x\\nvalid p({8}:bv[4])\\nq\\n"
+	FAIL_REGEX "%2:|rror|failed|does not call it" REQUIRES bv)
+add_multiline_repl_test(definitions-read_again_with_its_names
+	"%1: T[\r\n].*%1: T[\r\n]"
+	STDIN "set charvar off\\np(foo:sbf) := foo = 0 && sqrt({1.0}:f32) = {1.0}:f32\\nset charvar on\\nvalid p(0:sbf)\\nsqrt(x:f32):f32 := x\\nvalid p(0:sbf)\\nq\\n"
+	FAIL_REGEX "%2:|rror|failed|does not call it" REQUIRES bv)
 # where the builtin does not take the type the earlier definition is refused, with
 # the reason; typed after the user's own it is accepted
 add_multiline_repl_test(definitions-call_typed_before_that_no_builtin_takes
