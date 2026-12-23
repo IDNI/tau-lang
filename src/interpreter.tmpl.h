@@ -15075,6 +15075,29 @@ result<trefs> interpreter<node>::appear_within_lookback(const trefs& vars){
 		}
 		return r.with_value(true);
 	};
+	// Whether a part reads the fixed position @p v once the values the run
+	// played are in place, as the parts are kept from the last fixed
+	// position on (calculate_initial_spec). The program of a body that
+	// names a time constraint holds its first steps as fixed positions, so
+	// an input the specification reads at every step is one there too,
+	// which the values played can leave unread: `i1[1]` in
+	// `i1[1] = o1[0] || o2[0] = 1` after o2[0] = 1.
+	auto still_read = [&](tref v) {
+		const std::string& name = get_var_name<node>(v);
+		const int_t at = get_io_time_point<node>(tau::trim(v));
+		auto reads = [&](const htref& h) {
+			for (tref w : tau::get(rewriter::replace<node>(h->get(),
+				memory)).select_top(is_child<node, tau::io_var>))
+					if (is_io_initial<node>(w)
+						&& tau::get(w).is_input_variable()
+						&& get_io_time_point<node>(w) == at
+						&& get_var_name<node>(w) == name)
+							return true;
+			return false;
+		};
+		return std::ranges::any_of(ubt_ctn, [&](const htrefs& part) {
+			return std::ranges::any_of(part, reads); });
+	};
 	// the first steps of a part a revision built can look back further than
 	// its continuations do (revised_step_)
 	int_t last = time_point + lookback;
@@ -15089,11 +15112,12 @@ result<trefs> interpreter<node>::appear_within_lookback(const trefs& vars){
 		// Lookahead steps keep the raw alternatives: no step formula yet.
 		if (t == time_point) {
 			// A fixed-position input is read at its step whatever the
-			// step formula keeps: a later step reads it from memory.
+			// step formula keeps, where a part reads it beside the values
+			// the run played: a later step reads it from memory.
 			for (tref v : vars)
 				if (fixed_inputs_.contains({get_var_name<node>(v),
-					get_io_time_point<node>(tau::trim(v))}))
-					appeared.emplace_back(v);
+					get_io_time_point<node>(tau::trim(v))})
+					&& still_read(v)) appeared.emplace_back(v);
 			// A stream a quoted update reads before its own step is read
 			// at every step: the update takes it from the run's history.
 			for (tref v : vars)
