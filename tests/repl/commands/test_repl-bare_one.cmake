@@ -53,14 +53,16 @@ add_repl_test(bare_one-said_once_for_two_ones
 	"n x:bv[3] = 1 && y:bv[3] + 1 = 0" "${_one_note}" REQUIRES bv
 	FAIL_REGEX "Error|top element.*top element")
 
-# A plain number beside a type is refused, and the error says what to write.
-add_repl_test(bare_one-number_at_bv "n i2[t]:bv[3] = 3"
-	"written with its type: [{] 3 [}]:bv\\[3\\]" NO_FAIL_REGEX REQUIRES bv)
+# Every other number means itself, beside a bare 1 too. A negative one is refused,
+# and the error says what to write.
+add_repl_test(bare_one-number_at_bv "n x:bv[3] = 3"
+	"%1: x = [{] 3 [}]:bv\\[3\\]" FAIL_REGEX "top element|rror" REQUIRES bv)
+add_repl_test(bare_one-number_beside_one "n x:bv[3] = 1 + 2" "${_one_note}" FAIL_REGEX "rror" REQUIRES bv)
 add_repl_test(bare_one-number_at_int "n x:int[4] = 3"
-	"with its type: [{] 3 [}]:int\\[4\\]" NO_FAIL_REGEX REQUIRES bv)
+	"%1: x = [{] 3 [}]:int\\[4\\]" FAIL_REGEX "top element|rror" REQUIRES bv)
 add_repl_test(bare_one-negative_number_at_int "n x:int[4] < -3"
-	"with its type: [{] -3 [}]:int\\[4\\]" NO_FAIL_REGEX REQUIRES bv)
+	"a negative number is written in braces: [{] -3 [}]:int\\[4\\]" NO_FAIL_REGEX REQUIRES bv)
 add_repl_test(bare_one-number_at_a_float "n x:f16 = 3"
-	"with its type: [{] 3[.]0 [}]:f16" NO_FAIL_REGEX REQUIRES bv)
-add_repl_test(bare_one-fraction_at_a_float "n x:float[4,4] + 1.5 = y"
-	"with its type: [{] 1[.]5 [}]:float\\[4,4\\]" NO_FAIL_REGEX REQUIRES bv)
+	"%1: x = [{] 3[.]0 [}]:f16" FAIL_REGEX "top element|rror" REQUIRES bv)
+add_repl_test(bare_one-negative_number_at_a_float "n x:f16 = -3"
+	"a negative number is written in braces: [{] -3[.]0 [}]:f16" NO_FAIL_REGEX REQUIRES bv)

@@ -134,12 +134,23 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 			: print_constant(os, x);
 	}
 
+	/// Whether a bare `1` at `bv[n]`, n > 1, is refused as it is at `int[n]`.
+	/// It is read as the top, with a warning where a number is meant
+	/// (bare_one_note).
+	static constexpr bool refuses_bare_one = false;
+
 	/// The message that refuses a bare `1` at `int[n]`, where all ones is
 	/// the number -1, and at `float[e,p]`, where it is a NaN; empty at
-	/// `bv[n]`.
+	/// `bv[n]` unless refuses_bare_one.
 	static std::string bare_one_refusal(size_t ba_type) {
 		const bool is_float = is_float_type_family<node_t>(ba_type);
-		if (!is_float && !is_int_type_family<node_t>(ba_type)) return {};
+		if (!is_float && !is_int_type_family<node_t>(ba_type)) {
+			if (!refuses_bare_one || !is_bv_type_family<node_t>(ba_type)
+				|| modular_width(ba_type) < 2) return {};
+			return "a bare 1 at bv[" + std::to_string(modular_width(ba_type))
+				+ "] would be all ones, the greatest number: write {1} for "
+				"the number one, 0' for all ones";
+		}
 		std::string name = ba_types<node_t>::name_or_invalid(ba_type);
 		if (!name.empty() && name.front() == ':') name.erase(0, 1);
 		if (is_float) return "a bare 1 at " + name + " would be all ones, "
@@ -153,7 +164,7 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	/// empty at `bv[1]`, where the top is the number one, and at the types
 	/// that refuse a bare `1` (bare_one_refusal).
 	static std::string bare_one_note(size_t ba_type) {
-		if (!is_bv_type_family<node_t>(ba_type)
+		if (refuses_bare_one || !is_bv_type_family<node_t>(ba_type)
 			|| is_int_type_family<node_t>(ba_type)
 			|| is_float_type_family<node_t>(ba_type)) return {};
 		const size_t n = modular_width(ba_type);

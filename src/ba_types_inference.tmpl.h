@@ -47,6 +47,16 @@ struct parse_error {
 	std::string message{};
 };
 
+// Whether @p s is a number as it is written without braces: 5, 255, 0.5.
+inline bool is_plain_number(std::string_view s) {
+	const size_t dot = s.find('.');
+	auto digits = [](std::string_view d) {
+		return !d.empty() && std::ranges::all_of(d, [](char c) {
+			return c >= '0' && c <= '9'; }); };
+	return dot == s.npos ? digits(s)
+		: digits(s.substr(0, dot)) && digits(s.substr(dot + 1));
+}
+
 // The parse report of a failed get_ba_constant_from_source, kept for the
 // parse_error it turns into.
 inline std::shared_ptr<report> parse_detail(result<tref>&& parsed) {
@@ -1031,6 +1041,22 @@ inline std::variant<tref, inference_error, parse_error> update_variable(
 	return update_tref<node>(resolver, n, types, options);
 }
 
+// What is said of the text @p text of a constant that the type @p type does not
+// read when it is a number and the type, tau or sbf, has none but 0 and 1; empty
+// for any other.
+template<NodeType node>
+std::string number_of_no_number_type(const std::string& text, size_t type) {
+	if (!is_plain_number(text)) return {};
+	std::string name = ba_types<node>::name_or_invalid(type);
+	if (name.starts_with(':')) name.erase(0, 1);
+	if (name == "sbf") return "The number " + text + " is no constant of type "
+		"sbf, whose only numbers are 0 and 1";
+	if (name == "tau") return "The number " + text + " is no constant of type "
+		"tau, the type of a term for which none is written: write one, as in "
+		+ text + ":bv[8]";
+	return {};
+}
+
 // Retypes a ba_constant from the scope snapshot (resolve_scope_type,
 // whose errors it returns) and, if the constant is still unevaluated
 // (data() == 0), parses its source text under the inferred type: a
@@ -1059,10 +1085,52 @@ std::variant<tref, inference_error, parse_error> update_ba_constant(
 		}();
 		if (!parsed.has_value() || parsed.value() == nullptr)
 			return parse_error{canonize<node>(n), type.value(),
-				parse_detail(std::move(parsed))};
+				parse_detail(std::move(parsed)), false,
+				number_of_no_number_type<node>(tau::get(n)
+					.first_tree().get_string(), type.value())};
 		n = parsed.value();
 	}
 	return update_tref<node>(n, type.value());
+}
+
+// The quotient @p n of two numbers, `1/2`, at a type whose values are the points
+// of an order and that has no arithmetic (qlt): one constant of that type, the
+// one of the text `{1/2}`. @p typed is @p n with its operands typed. nullptr for
+// any other term, a division like every other.
+template<NodeType node>
+std::variant<tref, inference_error, parse_error> quotient_as_constant(tref n,
+	tref typed)
+{
+	using tau = tree<node>;
+	const auto& t = tau::get(n);
+	if (!t.is(tau::bf_div) || t.children_size() != 2) return tref{ nullptr };
+	const size_t type = find_effective_ba_type<node>(typed);
+	if (!type || is_untyped<node>(type)
+		|| !pack_type_is_non_aba_omcat<node>(type)
+		|| pack_type_has_arith_ops<node>(type)) return tref{ nullptr };
+	auto number = [](tref operand) -> std::string {
+		const auto& b = tau::get(operand);
+		if (!b.is(tau::bf) || b.children_size() != 1) return {};
+		const auto& c = b.first_tree();
+		if (c.is(tau::bf_t)) return "1";
+		if (c.is(tau::bf_f)) return "0";
+		if (!c.is(tau::ba_constant) || c.data() != 0 || !c.has_child()
+			|| !c.first_tree().is(tau::source)) return {};
+		const std::string s = c.first_tree().get_string();
+		return is_plain_number(s) ? s : std::string();
+	};
+	const std::string a = number(t.first()), b = number(t.second());
+	if (a.empty() || b.empty()) return tref{ nullptr };
+	const std::string text = a + "/" + b;
+	auto parsed = [&] {
+		use_hooks_guard<node> hooks_on(true);
+		return tau::get_ba_constant_from_source(dict(text), type);
+	}();
+	if (!parsed.has_value() || parsed.value() == nullptr)
+		return parse_error{ tau::get(tau::ba_constant,
+			tau::get(tau::source, text)), type,
+			parse_detail(std::move(parsed)) };
+	return update_tref<node>(parsed.value(), type);
 }
 
 // True iff the scope snapshot knows @p n but its entry is still the
@@ -1616,6 +1684,12 @@ std::variant<tref, inference_error, parse_error> update(
 			case tau::bf_nor: case tau::bf_min: case tau::bf_max:
 			case tau::bf_float_op: {
 				auto nn = update_default<node>(n, changes);
+				auto quotient = quotient_as_constant<node>(n, nn);
+				if (take_error(error, quotient)) break;
+				if (tref c = std::get<tref>(quotient)) {
+					changes.insert_or_assign(n, c);
+					break;
+				}
 				// A floating-point operation of a tree typed before has its
 				// type, the bits of its value: a conversion's is not that
 				// of its operand.

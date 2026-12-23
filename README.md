@@ -441,8 +441,8 @@ is followed by a space or a new line. **On a line of the REPL a `.` ends the
 command**, so there `run A. B.` runs `A`, and then reads `B` as a command of its
 own: write `run A && B`. A definition has the types its own text gives it, not those
 of its calls: without `: sbf`, `flip` would be a function of type `tau`, and the call
-`flip(i1[t])` a type error. A number over `bv[8]` stands in braces, `{ 1 }:bv[8]`: a bare
-`1` is the top of the type, all bits set, which is 255 there (see
+`flip(i1[t])` a type error. The number one over `bv[8]` stands in braces, `{ 1 }:bv[8]`: a
+bare `1` is the top of the type, all bits set, which is 255 there (see
 [`0` and `1` in bitvectors](#0-and-1-in-bitvectors)).
 
 ## Generate and compile a spec (`tau gen`, `tau codegen`, `tau compile`)
@@ -3529,9 +3529,9 @@ o1[2] := 255
 
 An input takes every form a formula takes, `{ 300 }`, `{ #x12c }`, each with
 or without its type, `{ 300 }:bv[24]`, and the bare `300`, `#x12c` and `#b101`
-besides. A formula takes a number in braces only: a bare `300` there is a syntax
-error that names the braced form. A type needs the braces in both, so
-`300:bv[24]` is refused. A value too wide for its stream is refused, never cut.
+besides. A formula takes a bare `300` too, but bits in braces only, `{ #x12c }`. An
+input with a type needs the braces, so `300:bv[24]` is refused there. A value too
+wide for its stream is refused, never cut.
 
 A bare `1` in the formula is still all ones: `G((i1[t]:bv[8] = 1) ?
 (o1[t]:bv[8] = {1}:bv[8]) : (o1[t]:bv[8] = {0}:bv[8]))` writes `{ 1 }` for the
@@ -3543,11 +3543,15 @@ call, and in an equation with a term that is no Boolean combination, as in
 `x:bv[3] = 1` or `x >> 1`, a shift by 7. In `x | x' = 1` the top is meant and
 nothing is said. `0'` and `1:bv[3]` write all ones without the warning.
 
-Prefer braced constants (`{ #x01 }`, `{1}:bv[8]`) whenever a number is
-intended, and read a bare `1` in a printed formula as "all ones". Any other
-bare numeral is a syntax error: write `{255}:bv[8]`, not `255`. The
-saturating idioms below rely on this: `i1'` is `2^w - 1 - i1` because the
-complement is taken against the all-ones top.
+Every other number needs no braces: `x + 5`, `255:bv[8]` and `10` are
+`x + {5}`, `{255}:bv[8]` and `{10}`. **Only the number one does**: `x + 2` adds two and
+`x + 1` adds `2^n - 1`, so write `x + {1}`, and read a bare `1` in a printed
+formula as "all ones". A number takes its type from what stands beside it, as a
+constant in braces does, and is refused where nothing gives one: `n x = 5` asks for
+`5:bv[8]` or `x:bv[8]`. A product with a number needs its sign: `x y` is `x & y`, but
+`x 5` and `5x` are syntax errors, write `x & 5`, and `x5` is a variable. The
+saturating idioms below rely on the top: `i1'` is `2^w - 1 - i1` because the
+complement is taken against all ones.
 
 `min` and `max` are call-style builtins, defined for `bv[n]`, `int[n]` and
 `float[e,p]` only: using them on operands of any other type is a type-resolution
@@ -3591,7 +3595,8 @@ in two's complement. Its values are the bit vectors of `bv[n]`, read otherwise:
 the bits `1001` are 9 in `bv[4]` and -7 in `int[4]`.
 
 **Constants.** A decimal is the number, with a minus sign when it is negative,
-and must be in the range of the type: `{-8}:int[4]` to `{7}:int[4]`. Binary
+and must be in the range of the type: `{-8}:int[4]` to `{7}:int[4]`. From 2 on it
+needs no braces, `x:int[4] < 7`; a negative one does, as a term has no sign. Binary
 and hexadecimal digits are the bits: `{#b1111}:int[4]` is -1. `0` is the
 number 0. A bare `1` would be the top of the algebra, all ones, which is the
 number -1 here, so it is refused: write `{1}` for the number one and `{-1}`,
@@ -3672,7 +3677,8 @@ in force (below). `{inf}`, `{-inf}` and `{nan}` are the infinities and the NaN
 ("not a number") that the operations give. `{0x1.8p1}:f32` is a number in C's
 hexadecimal notation, here 3.0, and is refused when the type does not hold it
 exactly. `{#x3fc00000}:f32` gives the bits, here those of 1.5: every pattern can
-be written so. A decimal beyond the largest value is refused: write `{inf}`. `0`
+be written so. A decimal without sign and exponent needs no braces, `1.5:f32` or
+`x + 0.25`. A decimal beyond the largest value is refused: write `{inf}`. `0`
 is `+0.0`. A bare `1` would be all ones, a NaN, and is refused: write `{1.0}`. A
 value prints as the shortest decimal that reads back as itself, and a NaN other
 than `{nan}` as its bits.
@@ -5235,9 +5241,10 @@ not a Boolean algebra: its quantifiers are decided by qlt's own elimination
 (`qlt_omcat_qe`), not by the Boolean-algebra pipeline.
 
 A `qlt` value is one rational number.  A constant is a rational, for
-example `{1/2}:qlt`, or a name in braces.  A number is written in braces;
-only `0` and `1` are written bare, as the rationals 0 and 1 (`x:qlt < 1/2`
-is a syntax error):
+example `{1/2}:qlt`, or a name in braces.  A number, and a quotient of two,
+needs no braces: `x:qlt < 1/2`, `x = 5` and `x = 0.45`, and here `0` and `1` are
+the rationals 0 and 1.  A negative one and an exponent do, and under `overflow
+off` a quotient does too:
 
 ```
 { 1/3 }:qlt            # the rational 1/3

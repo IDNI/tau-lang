@@ -144,3 +144,20 @@ TEST_CASE("the names whose definition must be known before a call is read") {
 	for (const char* s : { "dim", "negate", "fun", "G", "always" })
 		CHECK( !needs_definition_first(s) );
 }
+
+TEST_CASE("the point of a number") {
+	auto points = [](const char* s) {
+		std::string m = mark_names(s, [](std::string_view) { return false; }, {});
+		CHECK( unmarked(m) == s );
+		for (char& c : m) if (c == '\x1c') c = '^';
+		return m;
+	};
+	CHECK( points("x = 0.5") == "x = 0^5" );
+	CHECK( points("x = 10.25. y = 1.0.") == "x = 10^25. y = 1^0." );
+	CHECK( points("f(x) := x < 0.5. f(2)") == "f(x) := x < 0^5. f(2)" );
+	CHECK( points("1.2.3") == "1^2.3" );
+	CHECK( points("set gc-growth-factor 1.1") == "set gc-growth-factor 1^1" );
+	for (const char* s : { "T.1", "x5.1", "x = 0. 5 = y", "x = 5.", "x.a = 0",
+		"{0.5}:f16", "a := in file(\"v1.2\").", "# 0.5", "x_1.5", ".5" })
+		CHECK( points(s) == s );
+}

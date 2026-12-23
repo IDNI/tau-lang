@@ -4,6 +4,7 @@
 #define __IDNI__TAU__TAU_TREE_FROM_PARSER_TMPL_H__
 
 #include <cstring>
+#include <fstream>
 #include "floating_point/float_calls.h" // the formats and the operations
 #include <set>
 
@@ -887,7 +888,19 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				case bf_and_nosep_2nd_oprnd:
 				case bf_neg_oprnd:
 				case bf_cast_oprnd:
+				case tau_parser::bare_factor:
+				case tau_parser::bare_level:
 					nt = bf; break;
+				// a number without braces is the constant `{ }` of
+				// the same text, and so is its complement
+				case tau_parser::bare_constant:
+					nt = tau_parser::ba_constant; break;
+				case tau_parser::bare_number:
+					nt = tau_parser::source; break;
+				case tau_parser::bare_neg:
+					nt = tau_parser::bf_neg; break;
+				case tau_parser::bare_and:
+					nt = tau_parser::bf_and; break;
 				case bf_and_nosep:
 					nt = bf_and; break;
 				case io_var_name:
@@ -1758,6 +1771,9 @@ template <NodeType node>
 result<tref> tree<node>::get_from_file(const std::string& filename,
 	get_options& options)
 {
+	// the text of the file, read as one given directly is
+	if (std::ifstream is(filename, std::ios::binary); is)
+		return get(is, options);
 	// See the (const std::string&, get_options&) overload's own comment.
 	tau_dynamic_context fallback_names;
 	auto parse = options.parse;

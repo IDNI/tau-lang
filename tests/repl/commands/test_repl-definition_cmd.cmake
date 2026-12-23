@@ -1009,18 +1009,17 @@ add_repl_test(definitions-tau_head_parameters_print_no_type
 	"r(a, b) := a = b. defs" "\\[1\\] r\\(a, b\\) := [(]?a = b[)]?\\."
 	FAIL_REGEX "r\\(a:|Error" NO_TRACE)
 
-# A bare numeral other than 0 and 1 as a call's argument, with no bitvector
-# operand beside it to give its type, is refused with how a constant is
-# written.
-add_repl_test(definitions-bare_numeral_argument_hint
-	"h(a:bv[8], b:bv[8]) := a < b. normalize h(1, 2)"
-	"Unexpected '2'.*hint: only 0 and 1 are written bare: another constant is written in braces with its type, as \\{ 2 \\}:bv\\[8\\]"
-	NO_FAIL_REGEX)
-# Digits inside a name are no numeral: no such hint
-add_repl_test(definitions-digits_in_a_name_no_numeral_hint
+# A number is an argument of a call; a bare 1 is all ones there as everywhere
+add_repl_test(definitions-bare_numeral_argument
+	"h(a:bv[8], b:bv[8]) := a < b. normalize h(1, 2:bv[8])"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|rror")
+add_repl_test(definitions-bare_numerals_argument
+	"h(a:bv[8], b:bv[8]) := a < b. normalize h(2:bv[8], 3:bv[8])"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|rror")
+# but not directly before a name
+add_repl_test(definitions-digits_before_a_name_refused
 	"h(a:bv[8], b:bv[8]) := a < b. normalize h(1, 2x)"
-	"Unexpected '2'"
-	FAIL_REGEX "only 0 and 1 are written bare")
+	"Syntax Error: Unexpected 'x'" NO_FAIL_REGEX)
 
 # A call means what its body means written in its place. A recurrence has no
 # finite text to write out, and its call needs a temporal operator of its own

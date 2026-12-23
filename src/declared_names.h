@@ -62,6 +62,10 @@ inline constexpr std::string_view marks =
 	"\x01\x02\x03\x04\x05\x06\x07\x08\x0e\x0f\x10\x11\x12\x13\x14\x15\x16"
 	"\x17\x18\x19\x1a";
 static_assert(letters.size() == marks.size());
+/// The mark of the '.' in a number that stands without braces, `0.5`: any other
+/// '.' can end a definition, a statement or a command.
+inline constexpr char decimal_point = '\x1c';
+static_assert(marks.find(decimal_point) == marks.npos);
 /// What stands for a mark that the text itself holds.
 inline constexpr char foreign = '\x7f';
 
@@ -154,6 +158,7 @@ inline std::string mark_declared_names(const std::string& written,
 	// another that the grammar has no place for, and is an error as before
 	for (size_t i = out.find_first_of(marks); i != out.npos;
 		i = out.find_first_of(marks, i + 1)) out[i] = foreign;
+	std::ranges::replace(out, decimal_point, foreign);
 	std::optional<declared_name_set> here;
 	for (size_t open = text.find('['); open != text.npos;
 		open = text.find('[', open + 1))
@@ -176,6 +181,26 @@ inline std::string mark_declared_names(const std::string& written,
 		}
 	}
 	return out;
+}
+
+/// Puts the mark @ref declared_names_detail::decimal_point into @p out, a copy of
+/// @p written with other marks, for each '.' between two digits before which only
+/// digits stand: `0.5` and `10.25`, not `x5.1`, `T.1` or the second one of
+/// `1.2.3`. Constants, comments and quoted texts have none.
+inline void mark_decimal_points(const std::string& written, std::string& out) {
+	using namespace declared_names_detail;
+	auto is_digit = [](char c) { return c >= '0' && c <= '9'; };
+	const std::string text = outside_constants(written);
+	bool quoted = false;
+	for (size_t i = 0; i + 1 < text.size(); ++i) {
+		if (text[i] == '"') quoted = !quoted;
+		if (quoted || text[i] != '.' || !is_digit(text[i + 1])) continue;
+		size_t at = i;
+		while (at > 0 && in_word(text[at - 1])) --at;
+		if (at < i && std::all_of(text.begin() + at, text.begin() + i, is_digit)
+			&& !(at > 0 && out[at - 1] == decimal_point))
+				out[i] = decimal_point;
+	}
 }
 
 /// The definitions of a text or a session, by name and number of arguments.
@@ -300,7 +325,8 @@ struct names_before {
 /**
  * @brief @p text with a mark for the first letter of each declared stream's name
  * that starts like an operator (@ref mark_declared_names) and of each call of a
- * definition that has the name of a value operation.
+ * definition that has the name of a value operation, and for the '.' of each
+ * number (@ref mark_decimal_points).
  * @param text The text to parse.
  * @param declared Whether a stream is declared before @p text.
  * @param before What else the text can name.
@@ -312,6 +338,7 @@ inline std::string mark_names(const std::string& text,
 	using namespace declared_names_detail;
 	std::string out = mark_declared_names(text, [&](std::string_view name) {
 		return before.streams.contains(name) || declared(name); });
+	mark_decimal_points(text, out);
 	const definition_names here = value_definitions_in(text);
 	if (here.empty() && before.definitions.empty()) return out;
 	calls_read_otherwise(text, [&](size_t at, std::string_view name,
@@ -324,11 +351,12 @@ inline std::string mark_names(const std::string& text,
 	return out;
 }
 
-/// @p text with the letter of each mark.
+/// @p text with the character of each mark.
 inline std::string unmarked(std::string text) {
 	using namespace declared_names_detail;
 	for (char& c : text)
 		if (const size_t i = marks.find(c); i != marks.npos) c = letters[i];
+		else if (c == decimal_point) c = '.';
 	return text;
 }
 
