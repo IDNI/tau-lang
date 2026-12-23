@@ -231,3 +231,46 @@ add_multiline_repl_test(examples_runs-rule_kept_beside_an_update_that_looks_back
 	"o1\\[2\\] := 0.*o1\\[3\\] := 1.*o1\\[4\\] := 0"
 	STDIN "i1:tau := in console\\ni2:sbf := in console\\nrun 5 steps G(u[t] = i1[t]) && G(o2[t]:sbf = i2[t]:sbf) && G([t > 0] -> o1[t]:sbf = o2[t-1]:sbf)\\nT\\n0\\nT\\n0\\nG([t > 1] -> o1[t]:sbf & o1[t-2]:sbf = 0)\\n1\\nT\\n0\\nT\\n0\\nq\\n"
 	FAIL_REGEX "no update was performed")
+
+# The update takes effect at step 2 and says nothing before its own step 3. The
+# constraint [t = 3] of the program keeps the step it had.
+add_multiline_repl_test(examples_runs-time_constraint_keeps_its_step_after_an_update
+	"o1\\[3\\] := 1.*o1\\[5\\] := "
+	STDIN "i1:tau := in console\\nrun 6 steps G(u[t] = i1[t]) && G([t = 3] -> o1[t]:sbf = 1)\\nT\\nG([t > 2] -> o2[t]:sbf = o2[t-3]:sbf)\\nT\\nT\\nT\\nT\\nq\\n"
+	FAIL_REGEX "no update was performed")
+
+# o3 = 1 reads no step before, so it holds from the first step of the update on.
+# The read of o4 two steps back does not delay it.
+add_multiline_repl_test(examples_runs-update_holds_at_once_beside_a_read_back
+	"o3\\[1\\] := 1.*o3\\[2\\] := 1.*o3\\[3\\] := 1"
+	STDIN "i1:tau := in console\\nrun 4 steps G(u[t] = i1[t]) && G(o2[t]:sbf = 0)\\nG(o3[t]:sbf = 1) && G([t > 1] -> o4[t]:sbf = o4[t-2]:sbf)\\nT\\nT\\nT\\nq\\n"
+	FAIL_REGEX "no update was performed")
+
+# [t = 0] holds at step 0, where its clause is asked: o1 is 0 there and stays 0.
+add_repl_test(examples_runs-start_value_under_a_time_constraint
+	"run 3 steps always (([t = 0] -> o1[t]:bv[1] = 0) && ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]))"
+	"o1\\[0\\] := 0.*o1\\[1\\] := 0.*o1\\[2\\] := 0"
+	FAIL_REGEX "never holds"
+	REQUIRES bv)
+
+# The update speaks of o1 alone. o8 follows the same input and goes on with it.
+add_multiline_repl_test(examples_runs-rule_of_another_output_that_reads_the_same_input
+	"o8\\[1\\] := 1.*o8\\[2\\] := 1"
+	STDIN "i1:tau := in console\\ni2:bv[1] := in console\\nrun 3 steps G(u[t] = i1[t]) && G(o8[t]:bv[1] = i2[t]:bv[1]) && G(o1[t]:bv[1] = i2[t]:bv[1])\\nG(o1[t]:bv[1] = 0)\\n1\\nT\\n1\\nT\\n1\\nq\\n"
+	FAIL_REGEX "o8\\[[0-9]\\] := 0|o1\\[[12]\\] := 1|no update was performed"
+	REQUIRES bv)
+
+# The meet of two sets is an update like the conjunction of what they hold.
+add_multiline_repl_test(examples_runs-update_by_the_meet_of_two_sets
+	"o3\\[2\\] := 1.*o3\\[3\\] := 1"
+	STDIN "i1:tau := in console\\nrun 4 steps G(u[t] = i1[t]) && G(o1[t]:bv[1] = 1)\\nT\\n{ G([t > 0] -> o2[t]:bv[1] = o2[t-1]:bv[1]) }:tau & { G(o3[t]:bv[1] = 1) }:tau\\nT\\nT\\nq\\n"
+	FAIL_REGEX "o1\\[[0-9]\\] := 0|no update was performed"
+	REQUIRES bv)
+
+# The update asks that o2 breaks `o2 = i2'` for some input. o2 at 1 throughout does
+# so when i2 is 1, so the old rule stays.
+add_multiline_repl_test(examples_runs-update_by_a_complement_that_the_old_rule_meets
+	"o2\\[0\\] := 1.*o2\\[1\\] := 1.*o2\\[2\\] := 1.*o2\\[3\\] := 1"
+	STDIN "i1:tau := in console\\ni2:bv[1] := in console\\nrun 4 steps G(u[t] = i1[t]) && G([t > 0] -> o2[t]:bv[1] = o2[t-1]:bv[1]) && o2[0]:bv[1] = 1\\n{ G(o2[t]:bv[1] = i2[t]:bv[1]') }:tau'\\n1\\nT\\n1\\nT\\n1\\nT\\n1\\nq\\n"
+	FAIL_REGEX "o2\\[[0-9]\\] := 0|no update was performed"
+	REQUIRES bv)

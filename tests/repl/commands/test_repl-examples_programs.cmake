@@ -267,3 +267,32 @@ add_repl_test(examples_programs-constant_as_an_argument
 	"p(x:bv[2]) := x = {2}:bv[2]. sat p(<:c>) && <:c>:bv[2] = {2}:bv[2]"
 	"%1: T"
 	REQUIRES bv)
+
+# A program that keeps o1 at 0 is in the set, so x has to bring every other one.
+add_repl_test(examples_programs-least_set_that_completes_another
+	"solve --min (x:tau | {always o1[t]:sbf = 0}:tau = 1)"
+	"x := { (always o1\\[t\\]:sbf = 0 }:tau'|(F|sometimes) o1\\[t\\]:sbf != 0 }:tau)")
+
+# f = 1 exists, whatever the program does, so every program is in the set.
+add_repl_test(examples_programs-function_quantified_in_a_constant
+	"sat { ex f:bf[1]<sbf> f(0) = 1 }:tau != 0"
+	"%1: T")
+
+# A program meets both statements exactly when it is in both sets. The second one
+# reads the step before, and only under its own guard.
+add_repl_test(examples_programs-conjunction_in_braces_is_the_meet
+	"valid {(always o1[t]:bv[1] = 0) && (always ([t > 0] -> o2[t]:bv[1] = o2[t-1]:bv[1]))}:tau = {always o1[t]:bv[1] = 0}:tau & {always ([t > 0] -> o2[t]:bv[1] = o2[t-1]:bv[1])}:tau"
+	"%1: T"
+	REQUIRES bv)
+
+# x.a and x.b are two names, x.ax.b is none.
+add_repl_test(examples_programs-members_of_a_tuple_side_by_side
+	"type P = {a:tau, b:tau}. n (x:P = x) && (x.a & x.b = 1)"
+	"%1: "
+	FAIL_REGEX "x\\.ax\\.b|Error|Assertion|Aborted")
+
+# o2, o3 and o4 at 1 meet both statements.
+add_repl_test(examples_programs-since_beside_a_guarded_read_back
+	"sat ({ always ((o3[t]:bv[1] = 1) S (o4[t]:bv[1] = 1)) }:tau & { always ([t < 1] || o2[t-1]:bv[1] = 1) }:tau) != 0"
+	"%1: T"
+	REQUIRES bv)

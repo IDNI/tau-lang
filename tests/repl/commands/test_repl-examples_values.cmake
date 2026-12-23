@@ -408,3 +408,39 @@ add_multiline_repl_test(examples_values-exact_sum_brought_back_to_its_width
 	"%1: T"
 	STDIN "overflow off\\nsat ex x ex y ((int[4]) (x:int[4] + y:int[4]) = {3}:int[4])\\nq\\nq\\n"
 	REQUIRES bv)
+
+# Both heads match p(1, 1). The one that repeats a parameter is the more specific
+# one, whatever the order of the definitions.
+add_repl_test(examples_values-head_that_repeats_a_parameter
+	"p(x:sbf, y:sbf) := x = y. p(x:sbf, x:sbf) := F. valid p(1:sbf, 1:sbf)"
+	"%1: F")
+
+# (f)(0)' is the complement of f(0), not the product of f and 0'.
+add_repl_test(examples_values-complement_of_a_call_of_1
+	"sat ex f:bf[1]<sbf> (f(0) = 1 && (f)(0)' = 1)"
+	"%1: F")
+add_repl_test(examples_values-complement_of_a_call_of_1_is_0
+	"sat ex f:bf[1]<sbf> (f(0) = 1 && (f)(0)' = 0)"
+	"%1: T")
+add_repl_test(examples_values-complement_of_a_call_of_0
+	"sat ex f:bf[1]<sbf> (f(0) = 0 && (f)(0)' = 0)"
+	"%1: F")
+
+# A normal form keeps the meaning: some f is 1 at 0, none is 0 and 1 there.
+add_repl_test(examples_values-minterm_form_of_a_function_that_exists
+	"mnf ex f:sbf f(0) = 1. sat %1"
+	"%2: T")
+add_repl_test(examples_values-minterm_form_of_a_function_that_does_not
+	"mnf ex f:bf[1]<sbf> (f(0) = 1 && f(0) = 0). sat %1"
+	"%2: F")
+
+# sbf[1] has finitely many elements, and f = 1 is a function over it.
+add_repl_test(examples_values-function_over_a_finite_algebra
+	"sat ex f:bf[1]<sbf[1]> f(0) = 1"
+	"%1: T")
+
+# The complement is the only function with these two values.
+add_repl_test(examples_values-solution_of_a_stored_formula_is_a_function
+	"ex f:bf[1]<sbf> (f(0) = 1 && f(1) = 0). solve %1"
+	"\\(x1\\) := x1'"
+	FAIL_REGEX "no solution|Error|Assertion|Aborted")
