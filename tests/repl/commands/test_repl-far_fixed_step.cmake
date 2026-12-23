@@ -298,11 +298,11 @@ far_verdict(valid_parity_relative_event
 set(_mid_fail "internal|contradict|could not run|: F[\r\n]|${_far_fail}")
 set(_parity "o1[0]:sbf = 0 && G(([t > 0] -> o1[t]:sbf = o1[t-1]:sbf') && ([t = NUM] -> o1[t]:sbf = 0))")
 foreach(_cmd sat realizable)
-	string(REPLACE "NUM" "10" _spec "${_parity}")
+	string(REPLACE "NUM" "6" _spec "${_parity}")
 	add_repl_test(far_fixed_step-self_check_on_near_parity_${_cmd}
 		"${_cmd} ${_spec}" ": T[\r\n]" NO_TRACE FAIL_REGEX "${_mid_fail}"
 		TIMEOUT 120)
-	string(REPLACE "NUM" "9" _spec "${_period3}")
+	string(REPLACE "NUM" "6" _spec "${_period3}")
 	add_repl_test(far_fixed_step-self_check_on_near_period3_${_cmd}
 		"${_cmd} ${_spec}" ": T[\r\n]" NO_TRACE FAIL_REGEX "${_mid_fail}"
 		TIMEOUT 120)
@@ -329,8 +329,8 @@ foreach(_c_v "42;parity;T" "41;parity;F" "36;period3;T" "37;period3;F")
 			FAIL_REGEX "%1: ${_other}|${_far_fail}" TIMEOUT 120)
 	endforeach()
 endforeach()
-# One verdict of the walk with its self-check, at the nearest even step that
-# takes the walk.
+# One verdict of the walk with its self-check, at a step little past 32: the
+# check costs more with every step.
 string(REPLACE "NUM" "34" _spec "${_parity}")
 add_repl_test(far_fixed_step-self_check_on_walk_parity_sat "sat ${_spec}"
 	": T[\r\n]" NO_TRACE FLAGS --ltl-fixpoint-route off

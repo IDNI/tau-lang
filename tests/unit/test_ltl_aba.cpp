@@ -5367,10 +5367,13 @@ TEST_SUITE("Data game node collection") {
 	// is freed under it; a table too small to decide leaves the game
 	// undecided, never decided otherwise.
 	// A game left undecided hands the specification to the next route, whose
-	// bitvector questions run to their bound: at 60 s a question, four of the
-	// five cases waited 300 to 360 s each for solvers that say nothing about
-	// the tables. The bound is as short as the questions of a decided game
-	// allow; the cases above demand the verdicts of the larger tables.
+	// bitvector questions run to their bound. What they answer says nothing
+	// about the tables, so the bound is short: at 60 s a question four of the
+	// five cases wait 300 to 360 s each. A verdict is therefore checked where
+	// there is one. At 2^11 nodes both games stay undecided and the solvers
+	// may give none: the case then checks only that a table far too small
+	// claims nothing. The cases above demand the verdicts of the tables that
+	// are large enough.
 	// One case per table size, so that each runs in a test of its own, which
 	// names it (TAU_TEST_OWN_CASES_test_ltl_aba in tests/CMakeLists.txt).
 	static void smaller_tables_keep_the_verdict(size_t bits) {

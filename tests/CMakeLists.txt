@@ -170,13 +170,12 @@ set(TAU_TEST_SHARDS_test_integration-splitter
 	1-4 5-5 6-6 7-22 23-23 24-24 25-)
 # The slow cases of a suite that each run in a test of their own, as name
 # patterns of doctest's --test-case: the tests <suite>-1 ... <suite>-k, one per
-# pattern, and <suite>-<k+1> for every case no pattern names. A case added
-# before them moves the numbers of a range but not a name: test_ltl_aba, split
-# at the numbers its five slow cases once had, ran all five one after another
-# in its last shard, 1,360 s of a release build against a timeout of 1,500 s.
+# pattern, and <suite>-<k+1> for every case no pattern names. By name and not
+# by number, because a case added before them moves the numbers of a range:
+# the slow cases then all run in the last shard, and no test says so.
 # A pattern that names no case fails its test (_tau_no_case_ran).
 # test_ltl_aba: "smaller tables never change the verdict" at 2^11 to 2^15
-# nodes, whose solvers run to their time bound.
+# nodes. Where the table leaves the game undecided, solvers run to their bound.
 set(TAU_TEST_OWN_CASES_test_ltl_aba
 	"smaller tables never change the verdict: 2^11 nodes"
 	"smaller tables never change the verdict: 2^12 nodes"
@@ -212,7 +211,7 @@ function(_tau_test_shards suite out_names out_args)
 		set(_rest "")
 		set(_i 0)
 		foreach(_case IN LISTS TAU_TEST_OWN_CASES_${suite})
-			# doctest and the lists here both split at a comma
+			# doctest splits its filters at a comma
 			if(_case MATCHES "," OR _case STREQUAL "")
 				message(FATAL_ERROR "TAU_TEST_OWN_CASES_${suite}: '${_case}' is "
 					"empty or holds a comma; write * for the comma")
@@ -668,9 +667,9 @@ function(_tau_add_test_target N src work_dir)
 	endif()
 	_tau_test_shards("${N}" _tau_shard_names _tau_shard_args)
 	if(DEFINED TAU_TEST_COMPILE_CASES_${N})
-		if(DEFINED TAU_TEST_SHARDS_${N})
-			message(FATAL_ERROR "${N}: TAU_TEST_COMPILE_CASES_${N} and "
-				"TAU_TEST_SHARDS_${N} exclude each other")
+		if(DEFINED TAU_TEST_SHARDS_${N} OR DEFINED TAU_TEST_OWN_CASES_${N})
+			message(FATAL_ERROR "${N}: TAU_TEST_COMPILE_CASES_${N} excludes "
+				"TAU_TEST_SHARDS_${N} and TAU_TEST_OWN_CASES_${N}")
 		endif()
 		if("${TAU_TEST_COMPILE_CASES_${N}}" MATCHES "[,;]")
 			message(FATAL_ERROR "TAU_TEST_COMPILE_CASES_${N}: one doctest "
