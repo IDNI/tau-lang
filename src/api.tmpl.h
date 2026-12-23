@@ -3497,7 +3497,7 @@ result<bool> api<node>::program_set_realizable(
 	program_set_decision_scope compiled_formulas;
 	return with_budget<node>([&] {
 		result<bool> r;
-		TAU_TRY(auto compiled, compile_program_set<node>(expr));
+		TAU_TRY(auto compiled, compile_program_set_to_decide<node>(expr));
 		// A literal written more than once can cancel, and each time it is
 		// written it adds clauses and hidden streams to the game: the set
 		// is decided written with fewer, once every literal as given has

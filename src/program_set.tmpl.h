@@ -1568,6 +1568,15 @@ result<program_set_compiled<node>> compile_program_set(
 		*definitions<node>::instance().get_io_context()));
 }
 
+/** @internal @copydoc compile_program_set_to_decide @endinternal */
+template <NodeType node>
+result<program_set_compiled<node>> compile_program_set_to_decide(
+	const program_set_expr<node>& e)
+{
+	return compile_program_set<node>(e,
+		std::vector<std::pair<std::string, size_t>>{});
+}
+
 /** @internal @copydoc program_set_declared_inputs @endinternal */
 template <NodeType node>
 std::vector<std::pair<std::string, size_t>> program_set_declared_inputs(

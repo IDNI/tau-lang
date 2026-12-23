@@ -2730,10 +2730,11 @@ and none has a program, or the union has more than
 `program-set-max-disjuncts` of them (64 by default), the whole compiled
 specification decides. An uninterpreted constant has one value for the whole
 set, which the system chooses: a value that gives the union a program gives
-one of the intersections one. An expression none of whose operands reads an input, with no input declared
-and no two complements in one intersection, is then decided as the plain
+one of the intersections one. An expression none of whose operands reads an input, with no two
+complements in one intersection, is then decided as the plain
 combination of the specifications: there `-` is
-the negation and `|||` the disjunction.
+the negation and `|||` the disjunction. The inputs a session declares and no operand reads change no
+answer, and cost nothing.
 
 An intersection, alone or one of those parts, whose operands fall into
 parts that share no output stream is decided part by part: it is nonempty

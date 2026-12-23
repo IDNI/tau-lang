@@ -968,6 +968,32 @@ add_repl_test(program_set-refused_declaration_changes_nothing
 add_repl_test(program_set-declaration_inside_the_specification_of_its_command
 	"realizable i9 : sbf := in console. ${_ps_meet}"
 	"%[0-9]+: T\n" FAIL_REGEX "%[0-9]+: F" NO_TRACE REQUIRES ltlsynt sbf)
+# Nor does it cost anything: a question about a set is asked over the inputs
+# its operands read. With twelve wide streams declared that nothing reads, a
+# complement predicted each of them, and the first question took 28 seconds in
+# place of 0.3. The second one asks the first: a solution is checked by the
+# difference of two sets. `run` asks it of every update.
+set(_ps_unread "")
+foreach(_k RANGE 21 32)
+	string(APPEND _ps_unread "i${_k} : bv[384] := in console. ")
+endforeach()
+set(_ps_wide_rule "{ always ((i12[t]:bv[384] = {5}:bv[384]) ? o5[t]:bv[24] = {7}:bv[24] : o5[t]:bv[24] = {0}:bv[24]) }:tau")
+add_repl_test(program_set-unread_declared_inputs_cost_nothing
+	"${_ps_unread}valid (${_ps_wide_rule} ^ { always o6[t]:bv[24] = {7}:bv[24] }:tau) = 0"
+	"%[0-9]+: F\n" NO_TRACE FLAGS --time-limit 10
+	FAIL_REGEX "%[0-9]+: T|limit reached|UNKNOWN" TIMEOUT 120 REQUIRES ltlsynt bv)
+add_repl_test(program_set-solve_beside_unread_declared_inputs
+	"${_ps_unread}solve x:tau = ${_ps_wide_rule}"
+	"x := " NO_TRACE FLAGS --time-limit 10
+	FAIL_REGEX "limit reached|UNKNOWN|no solution" TIMEOUT 120
+	REQUIRES ltlsynt bv)
+# Control: an input that an operand reads is predicted, whether declared or
+# not. The copier of i21 is outside the programs that keep o6 at 0, and inside
+# those that copy it.
+add_repl_test(program_set-a_declared_input_an_operand_reads_counts
+	"i21 : bv[8] := in console. valid ({ always o6[t]:bv[8] = i21[t]:bv[8] }:tau & { always o6[t]:bv[8] = {0}:bv[8] }:tau') = 0. valid ({ always o6[t]:bv[8] = i21[t]:bv[8] }:tau & { always o6[t]:bv[8] = i21[t]:bv[8] }:tau') = 0"
+	"%[0-9]+: F\n.*%[0-9]+: T\n" NO_TRACE FAIL_REGEX "UNKNOWN|${TAU_REPL_DEFAULT_FAIL_REGEX}"
+	REQUIRES ltlsynt bv)
 # UNVERIFIED (hand derivation, not run; 21 Dec 2026). Nor does a declared
 # input change the start each operand of an intersection keeps. Over bv[1]
 # A = { always o1 != 1 } and C = { always o1 = 0 } are one specification,
