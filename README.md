@@ -2721,9 +2721,10 @@ specification and the names of its hidden streams.
 
 The splitter compares specifications by trace implication. When every trace
 of `S1` satisfies `S2`, every program that realizes `S1` realizes `S2`, so
-`{ S1 }:tau <= { S2 }:tau`; the converse does not hold. The pointwise revision asks this for the steps to come, after
-any steps before ([Pointwise revision details](#pointwise-revision-details)),
-and no game is played at each update.
+`{ S1 }:tau <= { S2 }:tau`; the converse does not hold. The pointwise revision
+asks this for the steps to come, after any steps before
+([Pointwise revision details](#pointwise-revision-details)), and no game is
+played at each update.
 `{ always o1[t]:sbf = 1 }:tau <= { always o1[t]:sbf = o1[t-1]:sbf }:tau`
 is `T`.
 
@@ -6134,14 +6135,14 @@ weaker alternative. Let `aw_update`
 denote the `G` part of `update` and, for each alternative `A_i` of a part, let `b_i` denote its `G` body.
 The clauses of `update` are tried in order, and the first one that yields a revision is taken:
    - If the clause is not satisfiable from the current step on, the next clause is tried.
-   - If the alternatives already imply the clause for the steps to come, the part stays unchanged.
-     A `G` statement of the clause is implied when every step that some alternative allows meets
-     it, whatever the steps before are: the part may play another alternative at each step, and
-     the steps before may have been played under another specification. So with `G o1 = 0` running
-     since the last step, `G (o1[t-2] = 0 || o2[t] = 1)` is not implied: two steps ago `o1` may
-     have been 1. An `F` statement is implied only when it has to hold again from now on, not when
-     the first steps of the run met it. A clause that is implied and not seen to be is conjoined
-     like any other; the part then says the same twice.
+   - If every run of the alternatives from the step `update` takes effect at meets the clause,
+     whatever was played before, the part stays unchanged. An implication between the formulas is
+     not enough: the part may play another alternative at each step, the steps before may have been
+     played under another specification, and a rule that looks back starts later than a clause of
+     `update`, which does not wait. So with `G o1 = 0` running since the last step,
+     `G (o1[t-2] = 0 || o2[t] = 1)` is not implied: two steps ago `o1` may have been 1. Nor is an `F`
+     statement that only the first steps of the run met. A clause that is implied and not seen to be
+     is conjoined like any other: the part is longer and means the same.
    - Each body becomes `b_i && aw_update`.
    - An alternative whose new body is `F`, or that no input sequence lets hold over time, is dropped.
    - Each alternative is played through its executable form, which answers every input from every
