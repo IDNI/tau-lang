@@ -185,6 +185,13 @@ x < y && y < z
 && ..` is the reason: the values it tries hold more and more complements, each of which
 doubled a game.
 
+A literal may call definitions of the session, and is kept with the calls. A call shows
+no temporal operator, no lookback and no stream, and the operations read all three off
+the formula: `sometimes p()` looked like a formula without time and lost its operator.
+So an operation leaves such a formula as it is and keeps the expression, and a decision
+first writes the calls out in each literal and joins the literals again
+(`with_calls_expanded`). A redefinition then changes the answer, as it should.
+
 `main` beside an expression is only the Boolean combination of the formulas. It
 decides nothing except in that last case.
 
