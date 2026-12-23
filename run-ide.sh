@@ -122,12 +122,12 @@ if [[ "$SKIP_BUILD" -eq 0 ]]; then
 
     # Check C++ compiler
     if ! command -v c++ &>/dev/null && ! command -v g++ &>/dev/null; then
-      fail "No C++ compiler found. Install GCC 13+ or Clang 16+ and try again."
+      fail "No C++ compiler found. Install GCC 13.3+ or Clang 19+ and try again."
     fi
 
     # Check cmake
     if ! command -v cmake &>/dev/null; then
-      fail "cmake not found. Install cmake 3.22+ and try again."
+      fail "cmake not found. Install cmake 3.28+ and try again."
     fi
 
     # Install Ubuntu CI deps if the script exists and we're on a Debian-like system

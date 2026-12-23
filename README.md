@@ -7712,8 +7712,11 @@ binary and exposes every REPL command through a modern editor UI.
 
 ### Quick start (one command)
 
-The launcher script handles **everything** — builds the tau binary (if needed),
-creates a Python virtual environment, installs dependencies, and starts the IDE:
+The launcher script builds the tau binary (if it finds none), creates a Python
+virtual environment, installs dependencies, and starts the IDE. On Windows it
+cannot build tau: build it first with `./dev preset release-msvc-tau` (see
+[What the launcher does](#what-the-launcher-does)), or start without it with
+`-SkipBuild`.
 
 ```bash
 # Linux / macOS
