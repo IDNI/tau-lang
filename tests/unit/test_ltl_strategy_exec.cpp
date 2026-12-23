@@ -406,7 +406,7 @@ TEST_SUITE("Strategy execution: bv type") {
 		CHECK(!vals[0].empty());
 	}
 
-	TEST_CASE("revision preserves an aligned always body's normalization error") {
+	TEST_CASE("revision preserves a revised always body's normalization error") {
 		struct restore_options {
 			bool widening = bv_widening;
 			size_t width = bv_max_width;

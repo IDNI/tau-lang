@@ -460,25 +460,24 @@ add_repl_test(ltl_features-forward_reference_always_sometimes_keeps_always_part_
 # Every statement starts at step 0, where the since asks o3[0] = 1: F by the
 # rule, whatever o2[t-1] reads at step 0 (before, with the other conjuncts
 # the since started at their deepest lookback, step 1, and was sat). The read
-# back is under `historically`, a bare one being refused as too open. A read
-# back beside since is refused for now; never T.
+# back is under `historically`, a bare one being refused as too open.
 add_repl_test(ltl_features-forward_reference_bare_since_keeps_own_start
 	"sat (historically o2[t-1]:bv[1] = 0) && ((o1[t+1]:bv[1] = 1) S (o3[t]:bv[1] = 1)) && (o3[0]:bv[1] = 0)"
-	"not supported|: F(\r|\n|$)" FAIL_REGEX ": T|UNKNOWN|Assertion|Segmentation fault" TIMEOUT 60)
+	": F(\r|\n|$)" FAIL_REGEX "before step 0|not supported|: T|UNKNOWN|Assertion|Segmentation fault" TIMEOUT 60)
 add_repl_test(ltl_features-forward_reference_bare_since_keeps_own_start_unshifted
 	"sat (historically o2[t-1]:bv[1] = 0) && ((o1[t]:bv[1] = 1) S (o3[t]:bv[1] = 1)) && (o3[0]:bv[1] = 0)"
-	"not supported|: F(\r|\n|$)" FAIL_REGEX ": T|UNKNOWN|Assertion|Segmentation fault" TIMEOUT 60)
+	": F(\r|\n|$)" FAIL_REGEX "before step 0|not supported|: T|UNKNOWN|Assertion|Segmentation fault" TIMEOUT 60)
 # With a future operator the since conjunct is read at step 0 (no implicit
 # always), as every statement starts there, and asks o3[0] = 1: F by the rule,
 # whatever the always statement o2[t-1] reads at step 0 (written under
 # `always`: a bare one is refused as too open), in place and with the since
 # and the future operator brought in by definitions (before, the always part
-# started at step 1 with o2[t-1], where o3[1] = 1 witnessed the since). A
-# since beside a read back, and a call of a body that reads a stream at a
-# relative step, are refused for now; never T.
+# started at step 1 with o2[t-1], where o3[1] = 1 witnessed the since). A call
+# of a body that reads a stream at a relative step beside a read back is
+# refused for now.
 add_repl_test(ltl_features-forward_reference_since_beside_future_in_place
 	"sat (always o2[t-1]:bv[1] = 0) && ((o1[t+1]:bv[1] = 1) S (o3[t]:bv[1] = 1)) && (sometimes o4[t]:bv[1] = 1) && (o3[0]:bv[1] = 0)"
-	"not supported|%1: F(\r|\n|$)" FAIL_REGEX "%1: T|UNKNOWN|Assertion|Segmentation fault" REQUIRES ltlsynt TIMEOUT 60)
+	"%1: F(\r|\n|$)" FAIL_REGEX "before step 0|not supported|%1: T|UNKNOWN|Assertion|Segmentation fault" REQUIRES ltlsynt TIMEOUT 60)
 add_repl_test(ltl_features-forward_reference_since_beside_future_defined
 	"p(x) := (o1[t+1]:bv[1] = x) S (o3[t]:bv[1] = 1). r(x) := sometimes (o4[t]:bv[1] = x). sat (always o2[t-1]:bv[1] = 0) && p({1}:bv[1]) && r({1}:bv[1]) && (o3[0]:bv[1] = 0)"
 	"not supported|: F(\r|\n|$)" FAIL_REGEX ": T|UNKNOWN|Assertion|Segmentation fault" REQUIRES ltlsynt TIMEOUT 60)
@@ -488,7 +487,7 @@ add_repl_test(ltl_features-forward_reference_since_beside_future_defined
 # were bare are written under `always`, as a bare one is refused as too open).
 add_repl_test(ltl_features-forward_reference_sometimes_once_beside_since
 	"sat ((o1[t+1]:bv[1] = 1) S (o3[t]:bv[1] = 1)) && (sometimes o4[t]:bv[1] = 1) && (always (o4[t]:bv[1] = 1 -> o5[t-1]:bv[1] = 0)) && (always (o5[t-1]:bv[1] = 1 -> o5[t]:bv[1] = 1)) && (always (o4[t]:bv[1] = 1 -> o5[t]:bv[1] = 1))"
-	"not supported" FAIL_REGEX "%1: [TF]|UNKNOWN|Assertion|Segmentation fault" REQUIRES ltlsynt TIMEOUT 60)
+	"reads? before step 0" FAIL_REGEX "%1: [TF]|UNKNOWN|Assertion|Segmentation fault" REQUIRES ltlsynt TIMEOUT 60)
 # over finite traces it reads past the end at the last step, and the refusal
 # of the LTL pipeline names that conjunct as written
 add_repl_test(ltl_features-forward_reference_bare_since_beside_now_finite_direct

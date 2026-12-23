@@ -6,8 +6,7 @@
 # construction hooks, so the statement started at step 0 beside a fixed
 # read: `{o2[0] = 0 && always o2[t+1] = 1}` asked o2[0] = 1 and was 0. A
 # constant now keeps that start with a time constraint, `always ([t < 1]
-# || o2[t] = 1)`, as the same formula at top level does with its warm-up;
-# a start no constraint keeps (a delayed until) is refused.
+# || o2[t] = 1)`, as the same formula at top level does with its warm-up.
 #
 
 include(add_repl_test)
@@ -43,10 +42,76 @@ read_ahead_start_test(sometimes_takes_no_witness_before_its_start
 # A formula without a temporal operator is one invariant from step 0.
 read_ahead_start_test(invariant_beside_fixed_read
 	"sat {o2[t+1] = 1 && o2[0] = 0}:tau != 0" T F)
-# A delayed until cannot keep its start with a constraint: refused, where it
-# answered F (at top level the formula is T).
-add_repl_test(tau_constant_read_ahead_start-delayed_until_refused
-	"sat {o2[0] = 0 && o3[0] = 1 && (o3[t+1] = 0 U o2[t+1] = 1)}:tau != 0"
-	"not supported" NO_TRACE
-	FAIL_REGEX "%1: T\n|%1: F\n|ssertion|terminate called|Segmentation|Aborted"
-	REQUIRES ltlsynt)
+# An until, a weak until and a release that read ahead: nothing is asked of
+# o3[0], which each formula fixes to the value the statement does not ask.
+read_ahead_start_test(delayed_until
+	"sat {o2[0] = 0 && o3[0] = 1 && (o3[t+1] = 0 U o2[t+1] = 1)}:tau != 0" T F)
+read_ahead_start_test(delayed_until_left_side
+	"sat {o3[0] = 1 && o2[1] = 0 && o3[1] = 1 && ((o3[t+1] = 0) U (o2[t+1] = 1))}:tau != 0"
+	F T)
+read_ahead_start_test(delayed_until_without_witness
+	"sat {o2[0] = 1 && ((o3[t+1] = 0) U (o2[t+1] = 1)) && (always ([t > 0] -> o2[t] = 0))}:tau != 0"
+	F T)
+read_ahead_start_test(delayed_weak_until
+	"sat {o3[0] = 1 && ((o3[t+1] = 0) W (o2[t+1] = 1)) && (always o2[t] = 0)}:tau != 0"
+	T F)
+read_ahead_start_test(delayed_release
+	"sat {o3[0] = 1 && ((o2[t] = 1) R (o3[t+1] = 0)) && (always o2[t] = 0)}:tau != 0"
+	T F)
+
+# read_ahead_start_test over bitvectors
+function(read_ahead_start_bv_test name cmd verdict wrong)
+	add_repl_test(tau_constant_read_ahead_start-${name} "${cmd}"
+		"%1: ${verdict}\n" NO_TRACE
+		FAIL_REGEX "${_read_ahead_start_fail}|%1: ${wrong}\n"
+		REQUIRES ltlsynt bv)
+endfunction()
+
+# A read ahead keeps the type written on it, also where no other read of the
+# constant tells it.
+read_ahead_start_bv_test(typed_always
+	"sat {G (o2[t+1]:bv[1] = 1)}:tau != 0" T F)
+read_ahead_start_bv_test(typed_two_streams
+	"sat {G (o2[t+1]:bv[1] = o3[t+1]:bv[1])}:tau != 0" T F)
+read_ahead_start_bv_test(typed_sometimes
+	"sat {F (o2[t+1]:bv[1] = 1)}:tau != 0" T F)
+read_ahead_start_bv_test(typed_both_values
+	"sat {(G (o2[t+1]:bv[1] = 1)) && (F (o2[t+2]:bv[1] = 0))}:tau != 0" F T)
+# A since or a trigger that reads only ahead is asked at step 0, whatever the
+# other statements of the constant read.
+read_ahead_start_bv_test(once_step_1
+	"sat {(O (o1[t+1]:bv[1] = 1)) && o1[1]:bv[1] = 0}:tau != 0" F T)
+read_ahead_start_bv_test(once_other_steps
+	"sat {(O (o1[t+1]:bv[1] = 1)) && o1[0]:bv[1] = 0 && o1[2]:bv[1] = 0}:tau != 0" T F)
+read_ahead_start_bv_test(once_negated
+	"sat {(!(O (o1[t+1]:bv[1] = 1))) && o1[1]:bv[1] = 1}:tau != 0" F T)
+read_ahead_start_bv_test(historically_step_1
+	"sat {(H (o1[t+1]:bv[1] = 1)) && o1[1]:bv[1] = 0}:tau != 0" F T)
+read_ahead_start_bv_test(historically_other_steps
+	"sat {(H (o1[t+1]:bv[1] = 1)) && o1[0]:bv[1] = 0 && o1[2]:bv[1] = 0}:tau != 0" T F)
+read_ahead_start_bv_test(historically_always
+	"sat {(H (G (o1[t+1]:bv[1] = 1))) && o1[2]:bv[1] = 0}:tau != 0" F T)
+read_ahead_start_bv_test(historically_always_step_0
+	"sat {(H (G (o1[t+1]:bv[1] = 1))) && o1[0]:bv[1] = 0}:tau != 0" T F)
+read_ahead_start_bv_test(once_step_1_beside_lookback
+	"sat {(O (o1[t+1]:bv[1] = 1)) && (G (o2[t-3]:bv[1] = 1 || o2[t]:bv[1] = 1)) && o1[1]:bv[1] = 0}:tau != 0" F T)
+read_ahead_start_bv_test(once_other_steps_beside_lookback
+	"sat {(O (o1[t+1]:bv[1] = 1)) && (G (o2[t-3]:bv[1] = 1 || o2[t]:bv[1] = 1)) && o1[0]:bv[1] = 0 && o1[2]:bv[1] = 0}:tau != 0" T F)
+read_ahead_start_bv_test(once_negated_beside_lookback
+	"sat {(!(O (o1[t+1]:bv[1] = 1))) && (G (o2[t-3]:bv[1] = 1 || o2[t]:bv[1] = 1)) && o1[1]:bv[1] = 1}:tau != 0" F T)
+read_ahead_start_bv_test(historically_step_1_beside_lookback
+	"sat {(H (o1[t+1]:bv[1] = 1)) && (G (o2[t-3]:bv[1] = 1 || o2[t]:bv[1] = 1)) && o1[1]:bv[1] = 0}:tau != 0" F T)
+read_ahead_start_bv_test(historically_other_steps_beside_lookback
+	"sat {(H (o1[t+1]:bv[1] = 1)) && (G (o2[t-3]:bv[1] = 1 || o2[t]:bv[1] = 1)) && o1[0]:bv[1] = 0 && o1[2]:bv[1] = 0}:tau != 0" T F)
+read_ahead_start_bv_test(historically_always_beside_lookback
+	"sat {(H (G (o1[t+1]:bv[1] = 1))) && (G (o2[t-3]:bv[1] = 1 || o2[t]:bv[1] = 1)) && o1[2]:bv[1] = 0}:tau != 0" F T)
+read_ahead_start_bv_test(historically_always_step_0_beside_lookback
+	"sat {(H (G (o1[t+1]:bv[1] = 1))) && (G (o2[t-3]:bv[1] = 1 || o2[t]:bv[1] = 1)) && o1[0]:bv[1] = 0}:tau != 0" T F)
+read_ahead_start_bv_test(once_implied
+	"sat {((i1[1]:bv[1] = 1) || (G (o1[t]:bv[1] = 1))) -> (O (o1[t+1]:bv[1] = 1))}:tau != 0" T F)
+read_ahead_start_bv_test(once_or_always
+	"sat {((O (o1[t+1]:bv[1] = 1)) || (G (o3[t]:bv[1] = 1))) && o1[1]:bv[1] = 0 && o3[4]:bv[1] = 0}:tau != 0" F T)
+read_ahead_start_bv_test(once_fixed_step
+	"sat {((O (o1[0]:bv[1] = 1)) -> (G (o2[t+1]:bv[1] = 1))) && o1[0]:bv[1] = 1 && o2[1]:bv[1] = 0}:tau != 0" F T)
+read_ahead_start_bv_test(once_read_now_simplifies_away
+	"sat {(O ((o2[t]:bv[1] = 1 && !(o2[t]:bv[1] = 1)) || o1[t+1]:bv[1] = 1)) && o1[2]:bv[1] = 0}:tau != 0" T F)

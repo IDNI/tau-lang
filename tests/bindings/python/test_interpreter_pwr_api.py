@@ -54,7 +54,7 @@ def test_update_changes_current_spec_and_reports_on_garbage():
 	before = i.current_spec()
 	assert "o2" in before, before
 	rev0 = i.spec_revision
-	r = i.update("always (o2[t]:sbf = i2[t]:sbf | i2[t-1]:sbf)")
+	r = i.update("always ([t > 0] -> o2[t]:sbf = i2[t]:sbf | i2[t-1]:sbf)")
 	assert r.value is True, r.report.errors
 	assert i.spec_revision == rev0 + 1, (rev0, i.spec_revision)
 	after = i.current_spec()
@@ -134,6 +134,16 @@ def test_inspection():
 	assert traces and traces.value == []
 	assert i.determinise() is not None
 
+def test_update_with_a_weak_read_before_step_0():
+	# no step was played: i2[t-1] at the update's first step is before step 0,
+	# where an update cannot depend on a plain read and a starred one makes the
+	# comparison true
+	i = make_typed()
+	assert i.update("always o2[t]:sbf = i2[t-1]:sbf").value is False
+	assert i.can_extend("always o2[t]:sbf = i2[t-1*]:sbf").value is True
+	r = i.update("always o2[t]:sbf = i2[t-1*]:sbf")
+	assert r.value is True, r.report.errors
+
 def test_inspection_of_a_strategy():
 	r = tau.get_interpreter("G (F (o9[t]:bv[1] = 1)).")
 	assert r, r.report.errors
@@ -156,6 +166,7 @@ def main():
 	test_reset_replays_from_time_zero()
 	test_update_changes_current_spec_and_reports_on_garbage()
 	test_can_extend_reports_on_garbage()
+	test_update_with_a_weak_read_before_step_0()
 	test_update_names_a_constant_with_another_type()
 	test_is_realizable_verdicts_and_errors()
 	if not HAS_BV:

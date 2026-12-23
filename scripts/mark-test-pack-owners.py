@@ -17,6 +17,10 @@
 # on any configured release build of the default pack (scripts/
 # gen-pack-instances.py runs it after writing pack_instances.def); after
 # scripts/gen-test-pack-instances.py rewrites the test list, run it again.
+#
+# Run it also when a build stops at a line of either list, as after a merge that
+# changed the parameters of a listed function: it deletes the lines that no
+# longer compile and names them.
 import json, os, re, shlex, shutil, subprocess, sys
 
 if len(sys.argv) != 2: sys.exit("usage: mark-test-pack-owners.py <build-dir>")
@@ -83,7 +87,7 @@ for k, l in enumerate(test_lines):
 	m = re.match(r"TAU_TEST_PACK_(?:INST|LIB)\((\d+), (.*)\)$", l)
 	if m: test_rows[k] = m.group(2)
 pack_rows = {int(m.group(1)): m.group(2) for m in re.finditer(
-	r"^TAU_PACK_INST(?:_CG)?\((\d+), \d+, (.*)\)$", open(pack_def).read(), re.M)}
+	r"^TAU_PACK_INST(?:_CG|_FULL|_HOT_ONE|_HOT|_ONE)?\((\d+), \d+, (.*)\)$", open(pack_def).read(), re.M)}
 
 tu = ['#include "tau.h"', '#include "api.h"', '#include "tau_spec.h"',
 	'#include "tau_pack.h"', '#include "table_step_provider.h"',
@@ -102,9 +106,14 @@ for k, s in test_rows.items(): add("tau_test_row_", k, s)
 tu += ["} // namespace idni::tau_lang",
 	"#define TAU_PACK_INST(id, weight, ...) extern template __VA_ARGS__;",
 	"#define TAU_PACK_INST_CG(id, weight, ...) extern template __VA_ARGS__;",
+	"#define TAU_PACK_INST_HOT(id, weight, ...) extern template __VA_ARGS__;",
+	"#define TAU_PACK_INST_ONE(id, weight, ...) extern template __VA_ARGS__;",
+	"#define TAU_PACK_INST_FULL(id, weight, ...) extern template __VA_ARGS__;",
+	"#define TAU_PACK_INST_HOT_ONE(id, weight, ...) extern template __VA_ARGS__;",
+	"#define TAU_PACK_NODE idni::tau_lang::tau_pack::node_t",
 	'#include "pack_instances.def"']
 for i, s in pack_rows.items():
-	if not s.startswith("struct "): add("tau_pack_row_", i, s)
+	if not s.startswith(("struct ", "class ")): add("tau_pack_row_", i, s)
 work = os.path.join(build, "generated", "test_pack_owners")
 os.makedirs(work, exist_ok=True)
 cpp, obj = os.path.join(work, "probe.cpp"), os.path.join(work, "probe.o")
@@ -123,6 +132,14 @@ a = [x for x in a if not re.match(r"-O\d|-flto|-ffat-lto", x)]
 a[a.index("-o") + 1] = obj
 a[-1] = cpp
 a = [x for x in a if x != "-fdiagnostics-color=always"]
+# the unit parses its own headers: a precompiled one was made for the build's
+# optimization level
+while "-include-pch" in a:
+	i = a.index("-include-pch")
+	del a[i - 1:i + 3]
+while "-include" in a and a[a.index("-include") - 1] == "-Xclang":
+	i = a.index("-include")
+	del a[i - 1:i + 3]
 a[1:1] = ["-O0", "-g0", "-w", "-ferror-limit=0", "-fno-color-diagnostics"]
 # a row the compiler cannot resolve (a spelling it rejects) is left as it is;
 # its probe is dropped and the unit compiled again
@@ -131,6 +148,26 @@ for attempt in range(4):
 	open(cpp, "w").write("\n".join(tu) + "\n")
 	r = subprocess.run(a, cwd=d, capture_output=True, text=True)
 	if r.returncode == 0: break
+	# a line of either list that names nothing any more (its function was renamed
+	# or removed, or its parameters changed) goes: the function, if it is still
+	# there, is then compiled where it is used
+	stale = {f: {int(m.group(1)) for m in re.finditer(
+		re.escape(os.path.basename(f)) + r":(\d+):\d+: error", r.stderr)}
+		for f in (pack_def, test_def)}
+	if any(stale.values()):
+		if sum(map(len, stale.values())) > 40:
+			sys.exit("more than 40 entries fail to compile; is a header broken?\n"
+				+ r.stderr[-4000:])
+		for f, lines in stale.items():
+			rows = open(f).read().split("\n")
+			for n in sorted(lines, reverse=True):
+				if not re.match(r"TAU_(?:TEST_)?PACK_", rows[n - 1]):
+					sys.exit(f"{f}:{n}: not an entry:\n" + r.stderr[-4000:])
+				print(f"  deleted, it no longer compiles: {os.path.basename(f)}:"
+					f"{n}: {rows[n - 1][:150]}", file=sys.stderr)
+				del rows[n - 1]
+			if lines: open(f, "w").write("\n".join(rows))
+		os.execv(sys.executable, [sys.executable] + sys.argv)
 	bad = {int(m.group(1)) for m in re.finditer(r"probe\.cpp:(\d+):\d+: error", r.stderr)}
 	if not bad: sys.exit("probe failed to compile:\n" + r.stderr[-4000:])
 	for ln in bad:
@@ -186,5 +223,5 @@ for kind, i in dropped:
 	print(f"  not resolved, left as it is: {kind}{i}", file=sys.stderr)
 print(f"{len(test_rows)} test pack rows, {len(test_sym)} resolved, "
 	f"{owned} owned by pack_instances.def ({len(pack_sym)} function rows resolved "
-	f"of {sum(1 for s in pack_rows.values() if not s.startswith('struct '))})",
+	f"of {sum(1 for s in pack_rows.values() if not s.startswith(('struct ', 'class ')))})",
 	file=sys.stderr)

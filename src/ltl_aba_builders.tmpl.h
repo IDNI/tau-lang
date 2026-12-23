@@ -40,7 +40,7 @@ inline std::string step_guard_driver(const std::string& g, int_t k) {
 // on, as step_guard_driver builds it, registered as an output the way
 // apply_step_counter_encoding drives its own bits.
 template <NodeType node>
-static void append_step_guard_drivers(ltl_aba_solution<node>& sol,
+void append_step_guard_drivers(ltl_aba_solution<node>& sol,
 	const std::set<int_t>& step_guards)
 {
 	for (int_t k : step_guards) {
@@ -87,7 +87,7 @@ static std::string atom_text(tref a) {
 
 // The text of each data atom by its prop, when ltl-witness prints them.
 template <NodeType node>
-static ltlsynt_legend ltlsynt_legend_of(
+ltlsynt_legend ltlsynt_legend_of(
 	const std::vector<std::pair<tref, std::string>>& atoms)
 {
 	ltlsynt_legend legend;
@@ -153,7 +153,7 @@ inline void define_environment_testers(
 // to that call: its strategy, or nullopt. @p partial_out holds @p sol from
 // before the call, so a call that gives no verdict leaves it there too.
 template <NodeType node>
-static result<std::optional<ltl_aba_solution<node>>>
+result<std::optional<ltl_aba_solution<node>>>
 synthesize_ltl_aba(ltl_aba_solution<node> sol,
 	ltl_aba_solution<node>* partial_out)
 {
@@ -217,7 +217,7 @@ static tref atomic_comparisons_outside_trace(tref fm) {
 }
 
 template <NodeType node>
-static result<std::optional<ltl_aba_solution<node>>>
+result<std::optional<ltl_aba_solution<node>>>
 solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out, bool* deferred)
 {
 	using tau = tree<node>;
@@ -486,14 +486,14 @@ struct ltl_abstraction {
 };
 
 template <NodeType node>
-static result<void> synthesize_abstraction(ltl_abstraction<node>& a);
+result<void> synthesize_abstraction(ltl_abstraction<node>& a);
 
 // The abstraction of @p fm, its ltlsynt call made at once only when an
 // output of that call is asked for (ltlsynt_outputs_asked). A call made
 // at once that gives no verdict fails the callers that need its verdict
 // (ltl_abstraction::failed), not this one: the data game still decides.
 template <NodeType node>
-static result<ltl_abstraction<node>> abstract_ltl_aba(tref fm) {
+result<ltl_abstraction<node>> abstract_ltl_aba(tref fm) {
 	result<ltl_abstraction<node>> r;
 	ltl_abstraction<node> a;
 	bool deferred = false;
@@ -512,7 +512,7 @@ static result<ltl_abstraction<node>> abstract_ltl_aba(tref fm) {
 // Makes the ltlsynt call of @p a, when it is not made yet; the error of a
 // call made at once that failed (ltl_abstraction::failed) once more.
 template <NodeType node>
-static result<void> synthesize_abstraction(ltl_abstraction<node>& a) {
+result<void> synthesize_abstraction(ltl_abstraction<node>& a) {
 	result<void> r;
 	if (a.solved) return r.with_value();
 	if (a.failed) {
@@ -548,7 +548,7 @@ inline bool shows_undecided_line(bool output) {
 // when the strategy loses against the data and no path can be blocked
 // (see refine_or_observe).
 template <NodeType node>
-static result<bool> refine_ltl_aba_solution(ltl_aba_solution<node>& sol,
+result<bool> refine_ltl_aba_solution(ltl_aba_solution<node>& sol,
 	bool output, bool* lost = nullptr)
 {
 	result<bool> r;
@@ -728,7 +728,7 @@ static result<bool> refine_ltl_aba_solution(ltl_aba_solution<node>& sol,
 // that strategy is refined, observations added as it loses; `sol` then
 // holds the observed solution. The first attempt is a rejected candidate.
 template <NodeType node>
-static result<bool> refine_or_observe(tref fm, ltl_aba_solution<node>& sol,
+result<bool> refine_or_observe(tref fm, ltl_aba_solution<node>& sol,
 	bool output)
 {
 	using tau = tree<node>;
@@ -918,7 +918,7 @@ struct ltl_decided_formula {
 // conjunction is realizable exactly when every part is. Undecided when a part
 // is and no other part is unrealizable.
 template <NodeType node>
-static result<bool> decide_ltl_aba_parts(const trefs& parts,
+result<bool> decide_ltl_aba_parts(const trefs& parts,
 	int_t start_time, bool output)
 {
 	result<bool> r;
@@ -977,7 +977,7 @@ static inline bool set_aside_unbuilt_data_game(const report& rep) {
 // false, of @p fm as one game; with @p fixpoints false, a safety formula by
 // the game, not by the Tau fixpoints.
 template <NodeType node>
-static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
+result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	bool output, bool split = true, bool fixpoints = true)
 {
 	using tau = tree<node>;
@@ -1453,7 +1453,7 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 // proves nothing, and is_ltl_aba_realizable decides it with the tester
 // hidden from the system.
 template <NodeType node>
-static bool past_testers_predict_inputs(tref fm) {
+bool past_testers_predict_inputs(tref fm) {
 	using tau = tree<node>;
 	const auto& f = tau::get(fm);
 	return f.find_top([](tref n) {
@@ -1482,7 +1482,7 @@ static bool past_testers_predict_inputs(tref fm) {
 // With @p introduced, the constants put in are added to it, each as the
 // variable of its bf.
 template <NodeType node>
-static tref output_reads_before_start_as_constants(tref fm,
+tref output_reads_before_start_as_constants(tref fm,
 	trefs* introduced = nullptr)
 {
 	using tau = tree<node>;
@@ -1653,7 +1653,7 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 // stay out of the print, and the error names the strategy it could not
 // check.
 template <NodeType node>
-static result<tref> strategy_constants_condition(tref fm,
+result<tref> strategy_constants_condition(tref fm,
 	ltl_aba_solution<node> sol)
 {
 	result<tref> r;
@@ -1703,7 +1703,7 @@ static result<tref> strategy_constants_condition(tref fm,
 // caller hides its messages when the game then gives the answer
 // (ltl_constants_condition). Without it, it joins the report at once.
 template <NodeType node>
-static result<tref> game_constants_condition(tref fm, bool exact,
+result<tref> game_constants_condition(tref fm, bool exact,
 	std::optional<report>* abstraction_tried = nullptr)
 {
 	using tau = tree<node>;
@@ -2048,7 +2048,7 @@ static tref build_state_bit_eq(const std::string& name, int shift, bool set)
 // many levels deep, and the recursive walks of the normalizer overflowed the
 // stack on it (the self-check of a 145-state strategy ended with SIGSEGV).
 template <NodeType node>
-static tref build_balanced(std::vector<tref> fms, bool conj) {
+tref build_balanced(std::vector<tref> fms, bool conj) {
 	using tau = tree<node>;
 	if (fms.empty()) return conj ? tau::_T() : tau::_F();
 	while (fms.size() > 1) {
@@ -2140,7 +2140,7 @@ static size_t widest_junction_upto(tref fm, size_t cap) {
 // intermediates cannot be measured from here, so the width of its input is
 // bounded too. A refusal leaves its reason in ltl_strategy_not_executable.
 template <NodeType node>
-static bool strategy_formula_refused(tref fm, size_t states,
+bool strategy_formula_refused(tref fm, size_t states,
 	size_t max_depth, size_t max_width, const char* what)
 {
 	const size_t d = formula_depth_upto<node>(fm, max_depth);
@@ -2409,7 +2409,7 @@ static result<tref> encode_mealy_as_safety(const ltl_aba_solution<node>& sol,
 // labels ltlsynt emits that is the existential projection of the guard.
 /** @internal @copydoc encode_mealy_warmup @endinternal */
 template <NodeType node>
-static result<tref> encode_mealy_warmup(const ltl_aba_solution<node>& sol,
+result<tref> encode_mealy_warmup(const ltl_aba_solution<node>& sol,
                                 const std::vector<std::string>& sv,
                                 int_t warmup)
 {
@@ -2502,7 +2502,7 @@ static result<tref> encode_mealy_warmup(const ltl_aba_solution<node>& sol,
 // has a state at least; an error when it is too large to execute
 // (strategy_formula_refused) or the automaton is degraded.
 template <NodeType node>
-static result<tref> mealy_as_safety_formula(
+result<tref> mealy_as_safety_formula(
 	const ltl_aba_solution<node>& sol)
 {
 	using tau = tree<node>;
@@ -2566,7 +2566,7 @@ static result<tref> mealy_as_safety_formula(
 // ltl_past_testers_by_environment, hidden from it. The formula is played
 // from its start, as the decision reads it (ltl_decided_formula).
 template <NodeType node>
-static result<std::tuple<tref, std::optional<ltl_aba_solution<node>>,
+result<std::tuple<tref, std::optional<ltl_aba_solution<node>>,
                   std::vector<std::string>>>
 ltl_strategy_as_safety_formula(tref fm,
 	std::shared_ptr<data_game_strategy<node>>* data_strategy, bool synthesize,

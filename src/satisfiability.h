@@ -721,11 +721,11 @@ result<bool> are_tau_equivalent(tref f1, tref f2);
 /// makes: 1 realizable, 0 unrealizable, -1 not applicable (the caller falls
 /// back to the monolithic check); no value when the decision of a group
 /// failed.
-template <typename node> static result<int> factored_tau_realizable(tref fm);
+template <typename node> result<int> factored_tau_realizable(tref fm);
 /// @brief Unit-wise validity of @p fm: 1 valid, 0 not valid, -1 not
 /// applicable (the caller falls back to the monolithic check); no value when
 /// the decision of a unit failed.
-template <typename node> static result<int> factored_tau_valid(tref fm);
+template <typename node> result<int> factored_tau_valid(tref fm);
 
 /**
  * @brief Simplify @p fm by removing unsatisfiable or valid temporal sub-formulas.

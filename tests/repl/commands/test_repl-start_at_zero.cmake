@@ -117,17 +117,97 @@ add_repl_test(start_at_zero-nested_lookback_beside_forward_control
 	"sat (G o1[t+1] = 1) && (G F o2[t-2] = 0) && o1[0] = 0"
 	"%1: T[\r\n]" FAIL_REGEX ": F|not supported|rror" REQUIRES ltlsynt)
 
-# ── a missing sample under since: not decided yet ───────────────────────────
+# ── a missing sample under since ────────────────────────────────────────────
 
 # Every choice for o2[t-1] at step 0 gives F, since G(o3[t] = 0) asks
-# o3[0] = 0: the rule accepts this with F. It is refused for now, and must
-# never answer T, split or joined.
+# o3[0] = 0, split or joined.
 add_repl_test(start_at_zero-since_missing_sample_split
 	"sat (G ((o1[t] = 1) S (o2[t-1] = 1))) && (G o3[t] = 0) && o3[0] = 1 && (G F o4[t] = 1)"
-	"not supported|%1: F[\r\n]" FAIL_REGEX ": T|Assertion|Segmentation fault")
+	"%1: F[\r\n]" FAIL_REGEX ": T|not supported|Assertion|Segmentation fault" REQUIRES ltlsynt)
 add_repl_test(start_at_zero-since_missing_sample_joined
 	"sat (G (((o1[t] = 1) S (o2[t-1] = 1)) && o3[t] = 0 && F o4[t] = 1)) && o3[0] = 1"
-	"not supported|%1: F[\r\n]" FAIL_REGEX ": T|Assertion|Segmentation fault")
+	"%1: F[\r\n]" FAIL_REGEX ": T|not supported|Assertion|Segmentation fault" REQUIRES ltlsynt)
+
+# ── nested temporal operators beside a read back ───────────────────────────
+
+# The steps before the lookback are written out, and each operator goes on
+# from there: every statement still starts at step 0.
+function(_zero_nested name formula verdict other)
+	add_repl_test(start_at_zero-nested_${name} "${formula}" "%1: ${verdict}[\r\n]"
+		FAIL_REGEX ": ${other}[\r\n]|not supported|rror|Assertion|Segmentation fault"
+		REQUIRES bv)
+endfunction()
+set(_zero_back "(G ([t > 0] -> o9[t]:bv[1] = o8[t-1]:bv[1]))")
+
+# a request is answered at some step, beside a stream that remembers
+_zero_nested(response
+	"realizable (G (i1[t]:bv[1] = 1 -> F (o1[t]:bv[1] = 1))) && (G ([t > 0] -> o2[t]:bv[1] = o1[t-1]))" T F)
+# the request of step 0 counts: o1 answers at no step
+_zero_nested(response_to_step_0
+	"sat (G (o3[t]:bv[1] = 1 -> F (o1[t]:bv[1] = 1))) && o3[0] = 1 && o1[0] = 0 && (G ([t > 0] -> o1[t] = 0)) && ${_zero_back}" F T)
+_zero_nested(response_at_step_0
+	"sat (G (o3[t]:bv[1] = 1 -> F (o1[t]:bv[1] = 1))) && o3[0] = 1 && o1[0] = 1 && (G ([t > 0] -> o1[t] = 0)) && ${_zero_back}" T F)
+# a covered read inside the until: o2 is 0 at steps 0 and 1, so at step 1
+# the until asks o1[0] = 1
+_zero_nested(until_reads_back
+	"sat (([t > 0] -> o1[t-1]:bv[1] = 1) U (o2[t]:bv[1] = 1)) && o2[0] = 0 && o2[1] = 0 && o1[0] = 0" F T)
+_zero_nested(until_reads_back_met
+	"sat (([t > 0] -> o1[t-1]:bv[1] = 1) U (o2[t]:bv[1] = 1)) && o2[0] = 0 && o2[1] = 1 && o1[0] = 0" T F)
+# an until under a disjunction starts at step 0 too
+_zero_nested(until_under_or
+	"sat (((o1[t]:bv[1] = 1) U (o2[t]:bv[1] = 1)) || (G (o3[t]:bv[1] = 1))) && o1[0] = 0 && o2[0] = 0 && o3[0] = 0 && ${_zero_back}" F T)
+_zero_nested(until_under_or_met
+	"sat (((o1[t]:bv[1] = 1) U (o2[t]:bv[1] = 1)) || (G (o3[t]:bv[1] = 1))) && o1[0] = 0 && o2[0] = 0 && o3[0] = 1 && ${_zero_back}" T F)
+# release and weak until ask their right and left side at step 0
+_zero_nested(release
+	"sat (((o1[t]:bv[1] = 1) R (o2[t]:bv[1] = 1)) || (G (o3[t]:bv[1] = 1))) && o2[0] = 0 && o3[0] = 0 && ${_zero_back}" F T)
+_zero_nested(weak_until
+	"sat !(((o1[t]:bv[1] = 1) W (o2[t]:bv[1] = 1))) && (G (o1[t] = 1)) && ${_zero_back}" F T)
+# a past operator remembers what it reads one step back
+_zero_nested(once_reads_back
+	"realizable G (o1[t]:bv[1] = 1 <-> O ([t > 0] && i1[t-1]:bv[1] = 1))" T F)
+_zero_nested(once_reads_the_step_itself
+	"realizable G (o1[t]:bv[1] = 1 <-> O ([t > 0] && i1[t-1]:bv[1] = 1)) && (G ([t > 0] -> o1[t] = i1[t]))" F T)
+# and the steps before the lookback of another statement
+_zero_nested(once_keeps_step_0
+	"sat (G (O (o1[t]:bv[1] = 1))) && o1[0] = 0 && ${_zero_back}" F T)
+_zero_nested(since_across_the_lookback
+	"sat (G ([t > 1] -> ((o1[t]:bv[1] = 1) S (o2[t]:bv[1] = 1)))) && (G ([t > 0] -> o2[t] = 0)) && o1[1] = 0 && ${_zero_back}" F T)
+_zero_nested(since_across_the_lookback_met
+	"sat (G ([t > 1] -> ((o1[t]:bv[1] = 1) S (o2[t]:bv[1] = 1)))) && (G ([t > 0] -> o2[t] = 0)) && o1[1] = 1 && ${_zero_back}" T F)
+_zero_nested(historically
+	"sat (F ([t > 2] && H (o1[t]:bv[1] = 1))) && o1[0] = 0 && ${_zero_back}" F T)
+# three operators deep, with a deeper lookback
+_zero_nested(three_deep
+	"sat (G (F ((o1[t]:bv[1] = 1) && (G (F ([t > 2] && o1[t-3] = 0)))))) && o1[0] = 0" T F)
+_zero_nested(three_deep_unmet
+	"sat (F (o1[t]:bv[1] = 1 && (G (F ([t > 2] && o1[t-3] = 0))))) && (G ([t > 1] -> o1[t] = 1))" F T)
+# an equivalence of two of them
+_zero_nested(equivalence
+	"valid (G (([t > 0] && o1[t-1]:bv[1] = 1) -> F (o2[t]:bv[1] = 1))) <-> !(F (([t > 0] && o1[t-1]:bv[1] = 1) && G (o2[t]:bv[1] = 0)))" T F)
+# sat and valid give the verdict every value of the missing sample gives
+_zero_nested(valid_for_every_value
+	"valid (G (o1[t]:bv[1] = 1 && F (o2[t-1]:bv[1] = 1))) -> (G (o1[t]:bv[1] = 1))" T F)
+# at step 0 the until depends on the value chosen for o1[t-1]
+add_repl_test(start_at_zero-nested_uncovered_read_refused
+	"realizable (o1[t-1]:bv[1] = 1) U (o2[t]:bv[1] = 1)"
+	"o1\\[t-1\\] at step 0 is a read before step 0"
+	FAIL_REGEX "${_zero_verdict}" REQUIRES bv)
+add_repl_test(start_at_zero-nested_quantifier_refused
+	"realizable (ex x:bv[1] G (o1[t]:bv[1] = x)) && ${_zero_back}"
+	"a quantifier over a temporal operator beside a read before the current step is not supported yet"
+	FAIL_REGEX "${_zero_verdict}" REQUIRES bv)
+
+# the run answers: o1 is 1 from the step after the first i1 = 1 on
+add_multiline_repl_test(start_at_zero-nested_once_reads_back_run
+	"o1\\[0\\] := 0.*o1\\[1\\] := 0.*o1\\[2\\] := 1.*o1\\[3\\] := 1"
+	STDIN "run 4 steps G (o1[t]:bv[1] = 1 <-> O ([t > 0] && i1[t-1]:bv[1] = 1)).\\n0\\n1\\n0\\n0\\nq\\n"
+	FAIL_REGEX "not supported|unrealizable|Assertion|Segmentation fault" REQUIRES bv)
+# each request of i1 is answered by o1, and o2 repeats o1 a step later
+add_multiline_repl_test(start_at_zero-nested_response_run
+	"o1\\[[0-9]+\\] := 1"
+	STDIN "run 4 steps (G (i1[t]:bv[1] = 1 -> F (o1[t]:bv[1] = 1))) && (G ([t > 0] -> o2[t]:bv[1] = o1[t-1])).\\n1\\n1\\n1\\n1\\nq\\n"
+	FAIL_REGEX "not supported|unrealizable|Assertion|Segmentation fault" REQUIRES bv)
 
 # ── no read ahead or back: verdicts as before ────────────────────────────────
 
@@ -531,10 +611,11 @@ add_repl_test(start_at_zero-sat_equivalence_open
 add_repl_test(start_at_zero-realizable_implication_refused
 	"realizable (G (o2[t] = 1 && o1[t-2] = o1[t-2])) -> (G o2[t] = 1)"
 	"o1\\[t-2\\] at step 0 is a read before step 0" FAIL_REGEX "${_zero_verdict}")
-# U beside a read back stays refused, also under a negation
-add_repl_test(start_at_zero-negated_until_refused
+# a negated U beside a read back is asked at step 0: o2[0] = o3[0] = 0 meets
+# it
+add_repl_test(start_at_zero-negated_until_beside_read_back
 	"sat (G ([t > 0] -> o1[t] = o1[t-1])) && !((o2[t] = 1) U (o3[t] = 1))"
-	"not supported" FAIL_REGEX "${_zero_verdict}")
+	": T(\r|\n|$)" FAIL_REGEX "${_zero_verdict}")
 
 # ── a deep lookback ─────────────────────────────────────────────────────────
 

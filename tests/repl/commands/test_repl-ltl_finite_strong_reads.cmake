@@ -187,10 +187,50 @@ strong_read_test(next_output_starred_infinite
 strong_read_test(fixed_starred_infinite
 	"sat G(o1[3*]:bv[1] = 1) && F(o1[3]:bv[1] = 0)" F infinite)
 
-# A starred read before the current step is read where its clause starts at
-# its step all the same: beside a plain read as deep in its comparison or in
-# the body of its always statement. There it is the plain read. Elsewhere
-# the star would move the start of its clause, and it is refused.
+# A starred read before the current step makes its comparison, as written,
+# true at the steps before step 0 exists for it: `a` with the read x[t-k*] is
+# `[t >= k] -> a`. Over infinite traces every statement starts at step 0, so
+# `o1[t] = o1[t-1*]` asks nothing at step 0 and o1 is constant from there on.
+strong_read_test(starred_lookback_first_step_free
+	"sat G(o1[t]:bv[1] = o1[t-1*]:bv[1]) && o1[0]:bv[1] = 1" T infinite)
+strong_read_test(starred_lookback_holds_after
+	"sat G(o1[t]:bv[1] = o1[t-1*]:bv[1]) && o1[0]:bv[1] = 1 && o1[1]:bv[1] = 0" F infinite)
+# the other conjuncts of its statement hold at step 0 all the same
+strong_read_test(starred_lookback_keeps_the_start
+	"sat G(o2[t]:bv[1] = 1 && o1[t]:bv[1] = o1[t-1*]:bv[1]) && o2[0]:bv[1] = 0" F infinite)
+strong_read_test(starred_lookback_input
+	"realizable G(o1[t]:bv[1] = i1[t-1*]:bv[1])" T infinite)
+strong_read_test(starred_lookback_two_steps
+	"sat G(o1[t]:bv[1] = o1[t-2*]:bv[1]) && o1[0]:bv[1] = 0 && o1[1]:bv[1] = 1" T infinite)
+# a witness: at step 0 the comparison is true whatever o1 is. Its negation is
+# false there and at every later step where o1 stays.
+strong_read_test(starred_lookback_witness
+	"valid F(o1[t-1*]:bv[1] = 1)" T infinite)
+strong_read_test(starred_lookback_negated
+	"sat !(G(o1[t]:bv[1] = o1[t-1*]:bv[1])) && G(o1[t]:bv[1] = 0)" F infinite)
+# the comparison as written: `!=` with the star is true at step 0
+strong_read_test(starred_lookback_disequality
+	"sat G(o1[t]:bv[1] != o1[t-1*]:bv[1])" T infinite)
+# The same formulas with the plain read: whether they hold depends on a
+# comparison that reads before step 0, and no command answers T.
+set(_plain_open ENV TAU_LTL_SEMANTICS=infinite REQUIRES ltlsynt bv
+	FAIL_REGEX "%1: T|Assertion|Segmentation fault")
+add_repl_test(ltl_finite_strong_reads-plain_lookback_first_step
+	"sat G(o1[t]:bv[1] = o1[t-1]:bv[1]) && o1[0]:bv[1] = 1"
+	"before step 0" NO_TRACE ${_plain_open})
+add_repl_test(ltl_finite_strong_reads-plain_lookback_input
+	"realizable G(o1[t]:bv[1] = i1[t-1]:bv[1])"
+	"before step 0" NO_TRACE ${_plain_open})
+# a run: o1[0] is free, and o1 follows i1 one step later
+add_multiline_repl_test(ltl_finite_strong_reads-starred_lookback_run
+	"o1\\[1\\] *:= 1\n.*o1\\[2\\] *:= 0\n"
+	STDIN "run 3 steps G(o1[t]:bv[1] = i1[t-1*]:bv[1])\\n1\\n0\\n1\\nq\\nq\\n"
+	FAIL_REGEX "${_strong_fail}|before step 0" REQUIRES bv)
+
+# Where a clause starts at its deepest lookback instead (finite traces, `{ }`
+# constants), a starred lookback is read when that start changes nothing:
+# beside a plain read as deep in its comparison or in the body of its always
+# statement. Elsewhere it is refused.
 set(_starred_beside_plain "sat G(o2[t-1]:bv[1] = 1 && o1[t]:bv[1] = o1[t-1*]:bv[1])")
 set(_starred_step_zero "sat G(o2[t-1]:bv[1] = 1 && o1[t]:bv[1] = o1[t-1*]:bv[1]) && F([t = 0] && o1[t]:bv[1] = 1) && F([t = 1] && o1[t]:bv[1] = 0)")
 set(_starred_keeps_start "sat G(o2[t-1]:bv[1] = 1 && o1[t]:bv[1] = o1[t-1*]:bv[1]) && F([t = 0] && o1[t]:bv[1] = 1) && F([t = 2] && o1[t]:bv[1] = 1)")
@@ -217,11 +257,12 @@ add_repl_test(ltl_finite_strong_reads-starred_lookback_keeps_start_infinite
 add_repl_test(ltl_finite_strong_reads-starred_lookback_in_comparison_infinite
 	"${_starred_in_comparison}" "before step 0" NO_TRACE ${_starred_open})
 add_repl_test(ltl_finite_strong_reads-starred_lookback_refused
-	"sat G(o1[t]:bv[1] = o1[t-1*]:bv[1])"
-	"would move that start" NO_FAIL_REGEX NO_TRACE REQUIRES bv)
+	"sat G(o2[t]:bv[1] = 1 && o1[t]:bv[1] = o1[t-1*]:bv[1])"
+	"would move that start" NO_FAIL_REGEX NO_TRACE
+	ENV TAU_LTL_SEMANTICS=finite REQUIRES bv)
 add_repl_test(ltl_finite_strong_reads-starred_lookback_in_past_refused
 	"sat G(o2[t-1]:bv[1] = 1 && H(o1[t]:bv[1] = o1[t-1*]:bv[1]))"
-	"would move that start" NO_FAIL_REGEX NO_TRACE REQUIRES bv)
+	"not supported yet" NO_FAIL_REGEX NO_TRACE REQUIRES bv)
 add_repl_test(ltl_finite_strong_reads-starred_negative_position_refused
 	"sat G(o1[t]:bv[1] = o1[-1*]:bv[1])"
 	"weak read of a negative position" NO_FAIL_REGEX NO_TRACE REQUIRES bv)

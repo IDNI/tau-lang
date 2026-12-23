@@ -81,6 +81,14 @@ set(TAU_SOURCES
 	# (cmake/tau-pack-shards.cmake)
 	${TAU_PACK_INSTANTIATION_SOURCES}
 	"${CMAKE_CURRENT_BINARY_DIR}/version_license.cpp"
+	# plain functions and data, compiled once here instead of in every unit
+	# that includes their headers
+	backends/spot/spot.cpp
+	hoa_label.cpp
+	hoa_scan.cpp
+	ltl_strategy_minimize.cpp
+	ltl_synth_game.cpp
+	tau_options.cpp
 )
 
 # The start-up check of the cvc5 library version (backends/cvc5/cvc5_version.h)
@@ -162,11 +170,30 @@ endif()
 set_target_properties(${TAU_STATIC_LIB_NAME} PROPERTIES
 	OUTPUT_NAME ${PROJECT_LIB_NAME})
 add_dependencies(${TAU_STATIC_LIB_NAME} tau_header)
-# instantiate_pack.cpp and instantiate_artifact_pack.cpp take 5 to 7 GB each;
-# a layered build's shards are each a fraction of them
-if(NOT TAU_PACK_LAYERED)
-	tau_heavy_pool(${TAU_STATIC_LIB_NAME})
+# A shard holds the entries of several packs, and an explicitly instantiated
+# class all of its members, so a program would link much that it never calls:
+# each function gets a section of its own, and the linker of whatever links the
+# library drops those nothing refers to.
+if(TAU_PACK_LAYERED)
+	target_compile_options(${TAU_STATIC_LIB_NAME} PRIVATE
+		-ffunction-sections -fdata-sections)
+	target_link_options(${TAU_STATIC_LIB_NAME} INTERFACE -Wl,--gc-sections)
 endif()
+# The shards of a layered build start with the same headers, precompiled once
+# (src/pack_pch.h); the other sources of the library do not include them.
+if(TAU_PACK_LAYERED AND TAU_PACK_PCH)
+	target_precompile_headers(${TAU_STATIC_LIB_NAME} PRIVATE
+		"${CMAKE_CURRENT_SOURCE_DIR}/pack_pch.h")
+	tau_pch_cacheable(${TAU_STATIC_LIB_NAME})
+	set(_tau_no_pch ${TAU_SOURCES})
+	list(REMOVE_ITEM _tau_no_pch ${TAU_PACK_INSTANTIATION_SOURCES} tau_options.cpp)
+	set_source_files_properties(${_tau_no_pch}
+		PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+endif()
+# The shards of a layered build take 1.2 to 1.6 GB each with clang, and the
+# suites under 1 GB; instantiate_pack.cpp, the one unit of a build that is not
+# layered, takes 5 to 7 GB.
+tau_heavy_pool(${TAU_STATIC_LIB_NAME})
 
 if(NOT TAU_BUILD_STATIC_LIBRARY)
 	exclude(${TAU_STATIC_LIB_NAME})

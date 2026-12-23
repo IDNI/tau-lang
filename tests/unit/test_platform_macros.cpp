@@ -6,6 +6,10 @@
 #define TRUE 1
 #define FALSE 0
 
+// Every other suite gets this header from the command line, ahead of its first
+// line, which would be ahead of the macros above. Without it this file would
+// instantiate the whole engine once more.
+#include "extern_template_test_pack.h"
 #include "test_init.h"
 #include "test_tau_helpers.h"
 #include "satisfiability.h"

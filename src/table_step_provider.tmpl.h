@@ -57,7 +57,7 @@ static bool ocltl_is_output_coord(tref v) {
 // registered with it only once the whole edge succeeds, so a sibling
 // coordinate of the SAME step still sees it as external.
 template <NodeType node>
-static result<std::optional<solution<node>>> ocltl_direct_decode_edge(
+result<std::optional<solution<node>>> ocltl_direct_decode_edge(
 	const trefs& tmpls, const assignment<node>& memory,
 	int_t time_point, fresh_element_ledger& ledger)
 {
