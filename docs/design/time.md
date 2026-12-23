@@ -135,10 +135,28 @@ both together.
   the stream `u` (`delay_plain_always_alone`). There a shared delay is wrong, though it
   has the same runs: `always o1[t] = i1[t]` beside `always o2[t+1] = i1[t]` became
   `always o1[t-1] = i1[t-1]`, a rule about a step already played, and an update at that
-  step took the rule of `o1` away without speaking of it. The question is asked of the
-  text with the calls written out that the start writes out, so a rule keeps its step
-  whether it has a name or not. A specification with a call the start leaves in place,
-  or with a statement that nests operators or stands under `||`, keeps the shared delay.
+  step took the rule of `o1` away without speaking of it. Clauses of other kinds may stand
+  beside such rules (`delay_alone_for_updates`): the start at step 0 keeps theirs. A
+  formula with a call hides the rule, the stream `u` or the read ahead that decide this,
+  so a run asks once its calls are expanded (`nso_rr_apply_to_run`): a rule keeps its
+  step whether it has a name or not, beside a call of a recurrence, and when a stored
+  formula is run. The start writes out a call whose body it has to move, and that text
+  is delayed at the parse, so there the question is asked of the text with these calls
+  written out. The shared delay stays for a formula given to the API that calls a
+  registered definition the start leaves in place, since it is delayed before its calls
+  are expanded, for a specification with a quantifier over a temporal operator, and where
+  a statement that nests operators or stands under `||` reads ahead itself, `always F`
+  aside.
+- The rules inside one `always` are split first, `always (a && b)` into two statements,
+  and also below a condition, a choice, a negation or an `all`
+  (`parts_by_reads_ahead`): `c -> (a && b)` is `(c -> a) && (c -> b)`. The start at step
+  0 puts such a condition, `[t > K-1]`, over a whole statement, and people write one
+  over several rules. Two rules under `ex`, or in a disjunction whose two sides both
+  read ahead, stay one rule and share its delay.
+- The start can be written over a formula that was started already, when a call or a
+  stored formula is asked only later. So what the first start writes must cover its own
+  reads before step 0. A trigger whose left side looks back carries `[t > K-1]` there,
+  although its value does not depend on it.
 - In a constant of type `tau` a delayed statement keeps its start with a time
   constraint, not with the literal `x[t-k] = x[t-k]`: that literal reads before
   step 0, and the constant's normal form drops it. The body of a definition is

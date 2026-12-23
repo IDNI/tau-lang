@@ -381,8 +381,8 @@ bool repl_evaluator<BAs...>::equal_modulo_types(tref a, tref b) const {
 /** @internal @copydoc repl_evaluator::get_any @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-tref repl_evaluator<BAs...>::get_any(tref arg) const {
-	if (auto check = get_type_and_arg(arg); check)
+tref repl_evaluator<BAs...>::get_any(tref arg, bool run) const {
+	if (auto check = get_type_and_arg(arg, false, true, nullptr, run); check)
 		return check.value().second;
 	return nullptr;
 }
@@ -391,7 +391,7 @@ tref repl_evaluator<BAs...>::get_any(tref arg) const {
 template <typename... BAs>
 requires BAsPack<BAs...>
 tref repl_evaluator<BAs...>::get_spec_as_written(tref arg,
-	bool start_at_zero) const
+	bool start_at_zero, bool run) const
 {
 	// A history entry that does not exist, or that this mode cannot use,
 	// is refused once here: both readings below would refuse it, each with
@@ -438,7 +438,8 @@ tref repl_evaluator<BAs...>::get_spec_as_written(tref arg,
 	// written that fails is read folded too, which refuses what it
 	// refused, or folds it away, and prints its own messages.
 	report as_written_failure;
-	if (auto check = get_type_and_arg(arg, true, true, &as_written_failure);
+	if (auto check = get_type_and_arg(arg, true, true, &as_written_failure,
+			run);
 		check && !tau::get(check.value().second).find_top(
 			is<node, tau::ref>))
 		return shift_now(check.value().second);
@@ -452,7 +453,7 @@ tref repl_evaluator<BAs...>::get_spec_as_written(tref arg,
 			TAU_LOG_DEBUG << "The reading as written failed: " << m; });
 		print_benchmarks(rep);
 	}
-	return get_any(arg);
+	return get_any(arg, run);
 }
 
 /** @internal @copydoc repl_evaluator::history_started_at_zero @endinternal */
@@ -750,7 +751,7 @@ bool repl_evaluator<BAs...>::add_session_defs(tau_spec<node>& spec,
 template <typename... BAs>
 requires BAsPack<BAs...>
 tref repl_evaluator<BAs...>::get_applied(tref arg, bool as_written,
-	report* failure) const
+	report* failure, bool run) const
 {
 	TAU_LOG_TRACE << "get_applied/arg: " << TAU_LOG_FM(arg);
 	tau_spec<node> spec;
@@ -775,7 +776,8 @@ tref repl_evaluator<BAs...>::get_applied(tref arg, bool as_written,
 		TAU_LOG_DEBUG << "Definition added to the global definitions: "
 			<< TAU_LOG_RULE(r);
 	}
-	auto applied_r = nso_rr_apply(maybe_nso_rr.value());
+	auto applied_r = run ? nso_rr_apply_to_run(maybe_nso_rr.value())
+		: nso_rr_apply(maybe_nso_rr.value());
 	if (!applied_r.has_value()) {
 		if (failure) failure->append(std::move(applied_r).report());
 		else fail(applied_r);
@@ -798,7 +800,7 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 std::optional<std::pair<size_t, tref>>
 	repl_evaluator<BAs...>::get_type_and_arg(const tt& n,
-		bool as_written, bool shift, report* failure) const
+		bool as_written, bool shift, report* failure, bool run) const
 {
 	auto nt = n | tt::nt;
 	tref r = nullptr;
@@ -815,7 +817,7 @@ std::optional<std::pair<size_t, tref>>
 			} else return {};
 		default: r = n | tt::ref;
 	}
-	r = get_applied(r, as_written, failure);
+	r = get_applied(r, as_written, failure, run);
 	if (!r) return {};
 	// get_spec_as_written shifts the tree read as written once it keeps it
 	if (shift && !as_written && !(r = shift_now(r))) return {};
@@ -1643,7 +1645,9 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 			result<bool> r;
 			if (reject_free_variables(fc | tt::ref))
 				return r.with_value(false);
-			value = get_spec_as_written(fc | tt::ref, true);
+			// over finite traces a formula keeps the old start
+			value = get_spec_as_written(fc | tt::ref, true,
+				!ltl_finite_routing());
 			by_reference = tau::get(fc | tt::ref).is(tau::history);
 			// a specification given and refused: no run to continue
 			if (!value) return r.with_value(false);

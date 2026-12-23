@@ -617,3 +617,48 @@ foreach(_type "bv[1]" "sbf")
 		STDIN "run 5 steps G(u[t] = i0[t]) && G(o7[t]:${_type} = i1[t]:${_type}) && G(o9[t]:${_type} = i1[t]:${_type})\\n{ G(o7[t]:${_type} = i1[t]:${_type}) }:tau'\\n0\\n{ G(o7[t]:${_type} = 1) }:tau | { G(o7[t]:${_type} = 0) }:tau\\n0\\nG([t = 1] -> o7[t]:${_type} = i1[t]:${_type})\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\n"
 		FAIL_REGEX "could not be decided|Error|Assertion|Aborted" REQUIRES bv)
 endforeach()
+
+# At its first step an update of the form `[t > 0] -> ...` asks nothing, and the update
+# before it still holds there, not the rule that one overruled. Every input is 0, so o2
+# is 1 from step 2 on; in the last case o2 is o1 of the step before, 0 from step 1 on.
+# o8 and o9 read both inputs at every step.
+foreach(_type "bv[1]" "sbf")
+	string(REPLACE "[1]" "" _name "${_type}")
+	set(_first "G([t > 0] -> o2[t]:${_type} = i2[t-1]:${_type}')")
+	foreach(_form "the_same_again" "another_input" "a_rule_in_force")
+		set(_rule "G(o2[t]:${_type} = 0)")
+		set(_update "${_first}")
+		set(_second "${_first}")
+		set(_expected "o2\\[2\\] *:= [1T]\n.*o2\\[3\\] *:= [1T]\n")
+		if(_form STREQUAL "another_input")
+			set(_second "G([t > 0] -> o2[t]:${_type} = i1[t-1]:${_type}')")
+		elseif(_form STREQUAL "a_rule_in_force")
+			set(_rule "G(o1[t]:${_type} = i1[t]:${_type}) && G(o2[t]:${_type} = 1)")
+			set(_update "G(o2[t]:${_type} = o1[t-1]:${_type})")
+			set(_second "G(o1[t]:${_type} = i1[t]:${_type})")
+			set(_expected "o2\\[1\\] *:= [0F]\n.*o2\\[2\\] *:= [0F]\n.*o2\\[3\\] *:= [0F]\n.*o2\\[4\\] *:= [0F]\n")
+		endif()
+		add_multiline_repl_test(revision_goals-the_update_before_holds_at_the_first_step_${_form}_${_name}
+			"${_expected}"
+			STDIN "run 5 steps G(u[t] = i0[t]) && ${_rule} && G(o8[t]:${_type} = i1[t]:${_type}) && G(o9[t]:${_type} = i2[t]:${_type})\\n${_update}\\n0\\n0\\n${_second}\\n0\\n0\\nF\\n0\\n0\\nF\\n0\\n0\\nF\\n0\\n0\\nq\\nq\\n"
+			FAIL_REGEX "could not be decided|Error|Assertion|Aborted" REQUIRES bv)
+	endforeach()
+	# Two updates that hand values to each other, then the first once more, which asks
+	# nothing before step 5. i1 is 1. o3[2] is free: 0 travels between the two, or 1.
+	add_multiline_repl_test(revision_goals-the_update_before_holds_at_the_first_step_two_outputs_${_name}
+		"o3\\[2\\] *:= [0F]\n.*o2\\[3\\] *:= [0F]\n.*o3\\[3\\] *:= [1T]\n.*o2\\[4\\] *:= [1T]\n.*o3\\[4\\] *:= [0F]\n.*o2\\[5\\] *:= [0F]\n.*o3\\[5\\] *:= [1T]\n|o3\\[2\\] *:= [1T]\n.*o2\\[3\\] *:= [1T]\n.*o2\\[4\\] *:= [1T]\n.*o2\\[5\\] *:= [1T]\n"
+		STDIN "run 6 steps G(u[t] = i0[t]) && G([t > 0] -> o2[t]:${_type} = i1[t-1]:${_type})\\nG([t > 1] -> o2[t]:${_type} = o3[t-1]:${_type})\\n1\\nG([t > 0] -> o3[t]:${_type} = o2[t-1]:${_type})\\n1\\nG([t > 1] -> o2[t]:${_type} = o3[t-1]:${_type})\\n1\\n1\\n1\\n1\\n1\\n1\\n1\\n1\\n1\\nq\\nq\\n"
+		FAIL_REGEX "could not be decided|Error|Assertion|Aborted" REQUIRES bv)
+endforeach()
+
+# An update changes a rule, and the next one brings the rule back. o2 is i1 of the step
+# before, 1 at step 1; from step 3 on it is to change at each step, which the second
+# update leaves to step 3 alone. No step reads i1[2], so there the run has no value of
+# it, and o2[3] = 1 is asked all the same. i1 is 1 0, then not read, then 0.
+foreach(_type "bv[1]" "sbf")
+	string(REPLACE "[1]" "" _name "${_type}")
+	add_multiline_repl_test(revision_goals-an_update_brings_a_rule_back_${_name}
+		"o2\\[1\\] *:= [1T]\n.*o2\\[2\\] *:= [0F]\n.*o2\\[3\\] *:= [1T]\n.*o2\\[4\\] *:= [0F]\n"
+		STDIN "run 5 steps G(u[t] = i0[t]) && G([t > 0] -> o2[t]:${_type} = i1[t-1]:${_type})\\nF\\n1\\nG([t > 0] -> o2[t]:${_type} = o2[t-1]:${_type}')\\n0\\nG([t > 0] -> o2[t]:${_type} = i1[t-1]:${_type})\\n0\\n0\\n0\\n0\\n0\\n0\\nq\\nq\\n"
+		FAIL_REGEX "could not be decided|Error|Assertion|Aborted" REQUIRES bv)
+endforeach()

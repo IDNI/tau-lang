@@ -73,6 +73,14 @@ unreachable entries of the list are dropped (`prune_revision`). When all entries
 only their own step the list then grows by one entry an update; with lookbacks it can
 still grow faster.
 
+A run that hands a part to the game has to give one formula for its list. The list as
+a disjunction would not do: "phi and psi" beside "psi" lets the game keep to the second,
+and when psi was about a step that is played by now it is true, so is the disjunction,
+and phi is gone. The values played are put in first, then the list is written as one
+statement that says which alternative plays (`alternatives_as_one`); where that cannot
+be written, the alternatives up to the first one that is met are tried in order. A part
+that still asks something and does not reach the game makes the update refused.
+
 **An update that names a step** (`o1[2] = 3`, `[t = 2] -> o1[t] = 3`) can refute a rule with
 memory for good, although it speaks of one step: `o1[t] = o1[t-1] + 1` and the update have
 no common run, so "phi and psi" is no alternative, and the rule would be lost. The rule is

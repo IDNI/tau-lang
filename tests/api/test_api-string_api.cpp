@@ -2240,8 +2240,8 @@ TEST_SUITE("Tau API - string - solution and definition rendering") {
 		auto a = tau_api::pnf("(ex x x = 0) && y = 0");
 		REQUIRE(a.has_value());
 		CHECK(a.value().starts_with("ex "));
-		auto eq = tau_api::valid("((ex x x = 0) && y = 0) <-> ("
-			+ a.value() + ")");
+		auto eq = tau_api::valid("all y (((ex x x = 0) && y = 0) <-> ("
+			+ a.value() + "))");
 		REQUIRE(eq.has_value());
 		CHECK(eq.value());
 		// streams of its own: o1 and i1 are typed bv[1] and bv[24] by the

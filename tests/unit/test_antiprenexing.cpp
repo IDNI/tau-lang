@@ -479,11 +479,17 @@ TEST_SUITE("BlockAtomProfile") {
 		CHECK( p.negatives == 1 );
 		CHECK( p.others == 0 );
 		CHECK( !p.skip_content );
-		CHECK( !p.atomic_ba_content );
-		CHECK( p.all_negated() );
 		CHECK( !p.all_positive() );
+		// The pack of this file holds bv and bool, and an untyped variable
+		// is of type bool, which has atoms: that alone keeps step 2a off.
+		CHECK( p.atomic_ba_content );
+		CHECK( !p.all_negated() );
+		p.atomic_ba_content = false;
+		CHECK( p.all_negated() );
 		// counted together, the census is mixed
-		CHECK( !profile("ex x (a = 0 || xb != 0).").all_negated() );
+		auto together = profile("ex x (a = 0 || xb != 0).");
+		together.atomic_ba_content = false;
+		CHECK( !together.all_negated() );
 	}
 
 	TEST_CASE("a negated atom without a block variable keeps 2b off") {
