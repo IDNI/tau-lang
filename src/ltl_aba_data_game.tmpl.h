@@ -3789,6 +3789,7 @@ struct data_game_solver {
 			};
 			for (const auto* X : held) all(*X);
 			for (const auto* m : held_moves) all_moves(*m);
+			if (falling) all(*falling);
 			all(Y);
 			all(G);
 			if (moves) all_moves(*moves);
@@ -3927,6 +3928,9 @@ struct data_game_solver {
 		// the moves of a search that ends by itself stay those of its rounds
 		falling_part part;
 		if (moves) part.wait = 1024;
+		// its set lives from round to round, so no collection may free it
+		auto held_here = enter();
+		held.push_back(&part.C);
 		for (size_t pass = 0, next = first_ask(); !r.failed && pass < most;
 			++pass)
 		{
