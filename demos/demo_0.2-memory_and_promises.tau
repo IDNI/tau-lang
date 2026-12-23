@@ -1,0 +1,38 @@
+# The tutorial, part 4: a press that is remembered, and a promise about the future.
+#
+# See docs/tutorial.md for the story and demos/README.md for how to run this script.
+
+button : bv[1] := in console
+window : bv[1] := in console
+heat   : bv[1] := out console
+wait   : bv[1] := out console
+
+# A press while the window is open is lost under the rules of part 3. This
+# program remembers it: `wait` is 1 while a press has not been answered.
+# `wait[t-1]` is the value one step ago. Step 0 has no step before it, so it
+# has a rule of its own.
+
+memory() := always (([t = 0] -> (heat[t] = 1 <-> button[t] = 1 && window[t] = 0) && (wait[t] = 1 <-> button[t] = 1 && window[t] = 1)) && ([t > 0] -> (heat[t] = 1 <-> window[t] = 0 && (button[t] = 1 || wait[t-1] = 1)) && (wait[t] = 1 <-> window[t] = 1 && (button[t] = 1 || wait[t-1] = 1))))
+
+# Each step asks for the inputs that can still make a difference. While a press
+# is waiting, another press changes nothing, so steps 1 and 2 ask for the window
+# only.
+
+run 4 steps memory()
+1
+1
+1
+0
+0
+0
+
+# Is every press answered some day? `sometimes` means now or later. F: the
+# window can stay open for ever.
+
+valid memory() -> always (button[t] = 1 -> sometimes heat[t] = 1)
+
+# And if the window is closed again and again? T.
+
+valid memory() && (always sometimes window[t] = 0) -> always (button[t] = 1 -> sometimes heat[t] = 1)
+
+quit

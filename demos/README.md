@@ -38,6 +38,18 @@ Windows, adjust those paths.
 
 ## The demos
 
+New to Tau? Begin with the [tutorial](../docs/tutorial.md). These are its scripts:
+
+| Demo | Tutorial | Topic |
+|------|----------|-------|
+| `demo_0.1-rules_of_two_people.tau` | parts 1 to 3 | a rule, a second author whose rule conflicts with it, and `valid`, which finds a rule nobody wrote |
+| `demo_0.2-memory_and_promises.tau` | part 4 | a press that is remembered (`wait[t-1]`), and a promise about the future (`sometimes`) |
+| `demo_0.5-numbers.tau` | part 5 | numbers in braces, and why a bare `1` is the largest value |
+| `demo_0.3-rules_that_change.tau` | part 6 | rules given to the running program through `u` |
+| `demo_0.4-a_rule_nobody_can_remove.tau` | part 7 | orders that remove the rule meant to stop them, and a program that keeps it |
+
+The others show one subject each:
+
 | Demo | Topic |
 |------|-------|
 | `demo_1.1-basic_syntax_and_history.tau` | Terms, formulas, quantifiers, constants, stream variables, a formula with no temporal operator read as `always`, the history store |
@@ -85,7 +97,8 @@ Windows, adjust those paths.
 | `demo_9.3-python_streams_revisions_and_budgets.py` | Python binding: `set_severity`, file and console streams, revisions of an interpreter (`can_extend`, `update`), the budget setters and getters, `tref_count` (not run by the test suite) |
 | `sample_demo.tau` | Minimal template for writing your own demo |
 
-Demos are numbered by section, so read them in order within a section.
+New to Tau? Read [the tutorial](../docs/tutorial.md); section 0 holds its demos.
+The others are numbered by section, so read them in order within a section.
 
 The `.sh` demos run from the `demos` folder and need a Release build; the
 compile steps of `demo_8.1-gen_compile.sh` also build a C++ program. The `.py`

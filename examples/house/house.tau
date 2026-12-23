@@ -1,0 +1,15 @@
+# The heating of a house, by three people who did not speak with each other.
+# Run it with `tau house.tau`; it asks for button and window at each step (an empty line ends it).
+
+button : bv[1] := in console.
+window : bv[1] := in console.
+heat   : bv[1] := out console.
+
+# Ana: a press heats, except with the window open.
+always (button[t] = 1 && window[t] = 0 -> heat[t] = 1).
+
+# Ben: never heat with the window open.
+always (window[t] = 1 -> heat[t] = 0).
+
+# Cara: heat only when somebody asks for it.
+always (heat[t] = 1 -> button[t] = 1).

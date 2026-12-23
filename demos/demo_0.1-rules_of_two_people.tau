@@ -1,0 +1,67 @@
+# The tutorial, parts 1 to 3: a rule, a second author, and what must also be true.
+#
+# See docs/tutorial.md for the story and demos/README.md for how to run this script.
+
+# A house has one heating and a button to ask for it. Two streams carry the
+# answers yes (1) and no (0), one value at each step.
+
+button : bv[1] := in console
+heat   : bv[1] := out console
+
+# Ana writes the first rule. The name makes it easy to speak about.
+
+ana() := always (button[t] = 1 -> heat[t] = 1)
+
+# Is there a program that keeps it, whatever is pressed? Yes: T.
+
+realizable ana()
+
+# Ben lives in the same house, and never speaks with Ana. He writes his rule.
+
+window : bv[1] := in console
+ben() := always (window[t] = 1 -> heat[t] = 0)
+realizable ben()
+
+# Each rule has a program. Both together have none: F. Somebody can press the
+# button while the window is open, and then one of the two is broken. Nothing
+# has run yet, and the conflict is found.
+
+realizable ana() && ben()
+
+# Ana gives way where the window is open.
+
+ana2() := always (button[t] = 1 && window[t] = 0 -> heat[t] = 1)
+realizable ana2() && ben()
+
+# What must also be true? `valid A -> B` asks whether B follows from A.
+# The heating is never on with the window open: T.
+
+valid ana2() && ben() -> always !(heat[t] = 1 && window[t] = 1)
+
+# The heating is on only when somebody asked for it: F. No rule says so. A
+# program that heats all night with the window closed keeps both rules.
+
+valid ana2() && ben() -> always (heat[t] = 1 -> button[t] = 1)
+
+# So the question found a missing rule, and Cara adds it. Do the rules say all
+# now? Then they decide the heating in every case: it is on exactly when the
+# button is pressed and the window is closed. T.
+
+cara() := always (heat[t] = 1 -> button[t] = 1)
+realizable ana2() && ben() && cara()
+valid ana2() && ben() && cara() -> always (heat[t] = 1 <-> button[t] = 1 && window[t] = 0)
+
+# Run the three rules for four steps. Each step asks for the button, then for
+# the window (inputs are asked in alphabetical order).
+
+run 4 steps ana2() && ben() && cara()
+1
+0
+1
+1
+0
+0
+1
+0
+
+quit
