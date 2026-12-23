@@ -909,10 +909,14 @@ add_repl_test(stop_cmd-stops_stored_run
 	"run stopped.*no run to continue" NO_FAIL_REGEX)
 add_repl_test(run_cmd-nothing_to_continue "run" "no run to continue" NO_FAIL_REGEX)
 
-# run reports a dead time constraint before it starts (GitHub #204).
+# run reports a time constraint that no step satisfies before it starts (GitHub
+# #204), and none that its first step does.
 add_repl_test(run_cmd-dead_time_constraint_warns
+	"o1:sbf := out console. run 3 steps always (([t < 0] -> o1[t] = 1) && ([t >= 1] -> o1[t] = o1[t-1]))."
+	"never holds.*\\[t < 0\\].*o1\\[0\\] :=")
+add_repl_test(run_cmd-first_step_beside_a_lookback_quiet
 	"o1:sbf := out console. run 3 steps always (([t = 0] -> o1[t] = 1) && ([t >= 1] -> o1[t] = o1[t-1]))."
-	"never holds.*\\[t = 0\\].*o1\\[0\\] :=")
+	"o1\\[0\\] := 1.*o1\\[1\\] := 1.*o1\\[2\\] := 1" FAIL_REGEX "never holds")
 add_repl_test(run_cmd-fixed_positions_quiet
 	"o1:sbf := out console. run 3 steps always ((o1[0] = 1) && ([t >= 1] -> o1[t] = o1[t-1]))."
 	"o1\\[0\\] := 1.*o1\\[1\\] := 1.*o1\\[2\\] := 1" FAIL_REGEX "never holds")

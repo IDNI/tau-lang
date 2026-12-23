@@ -2328,6 +2328,12 @@ A specification with semantic operators, like a term of type tau, keeps the star
 [Program-level combination of
 specifications](#program-level-combination-of-specifications)).
 
+A warning names a time constraint that holds at no step its statement is
+asked at, since it then has no effect: `[t < 0]` anywhere, and, where the
+older start stays over finite traces or in an operand of `-`, `&&&` or `|||`,
+a constraint such as `[t = 0]` beside a read `o1[t-1]`, whose statement is
+asked from step 1 on.
+
 ### Known LTL limitations
 
 - **Data quantifiers under temporal operators**: an `ex` or `all` over streams

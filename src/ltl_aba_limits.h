@@ -590,6 +590,20 @@ inline bool ltl_finite_reading() {
 	return ltl_finite_decision || ltl_finite_routing();
 }
 
+/// The decisions of compiled sets of programs running on this thread, each one
+/// a program_set_decision_scope.
+inline thread_local size_t program_set_decision_depth = 0;
+
+/// The extent of the decision of a set of programs (program_set.h), whose
+/// formulas are compiled from its operands and are no text of the user.
+struct program_set_decision_scope {
+	program_set_decision_scope() { ++program_set_decision_depth; }
+	~program_set_decision_scope() { --program_set_decision_depth; }
+	program_set_decision_scope(const program_set_decision_scope&) = delete;
+	program_set_decision_scope& operator=(const program_set_decision_scope&)
+		= delete;
+};
+
 /// True while the forward references of a parsed command line are shifted
 /// (get_options::defer_past_forward_shift). shift_forward_references then
 /// leaves as written a formula whose clause with since or trigger reads

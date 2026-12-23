@@ -3496,6 +3496,162 @@ void warn_implicit_always_of_input(tref fm, R& r) {
 	}
 }
 
+/**
+ * @internal
+ * @brief Evaluate a constant-time constraint (e.g. `t <= 3`) at a concrete
+ * time point.
+ * @tparam node Tree node type.
+ * @param constraint Constraint node comparing `t` against a fixed numeral
+ * (`ctn_eq`, `ctn_neq`, `ctn_lt`, `ctn_lteq`, `ctn_gt`, or `ctn_gteq`);
+ * must not be null.
+ * @param time_point Concrete value substituted for `t`.
+ * @return `true` if the constraint holds at `time_point`.
+ * @endinternal
+ *
+ * @par Example
+ * For the constraint `t <= 3`, `time_point = 2` evaluates `2 <= 3` and
+ * returns `true`; `time_point = 5` evaluates `5 <= 3` and returns `false`.
+ */
+template <NodeType node>
+bool ctn_holds_at(tref constraint, int_t time_point) {
+	DBG(assert(constraint != nullptr);)
+	using tau = tree<node>;
+	using tt = tau::traverser;
+	const auto& ctn = tau::get(constraint);
+	tt t = ctn();
+	int_t condition;
+	bool is_left;
+	if (ctn[0][0].is(tau::num))
+		is_left = true,  condition = get_payload_int<node>(ctn[0][0]);
+	else    is_left = false, condition = get_payload_int<node>(ctn[0][1]);
+
+	if (t | tau::ctn_neq) return condition != time_point;
+	if (t | tau::ctn_eq)  return condition == time_point;
+	if (t | tau::ctn_gteq)
+		return is_left ? condition >= time_point : time_point >= condition;
+	if (t | tau::ctn_gt)
+		return is_left ? condition > time_point : time_point > condition;
+	if (t | tau::ctn_lteq)
+		return is_left ? condition <= time_point : time_point <= condition;
+	if (t | tau::ctn_lt)
+		return is_left ? condition < time_point : time_point < condition;
+	// The above is exhaustive for the possible children of a constraint;
+	// the grammar admits only these kinds, so an unrecognized one is a
+	// shape error caught in debug. Return false to keep the caller total.
+	DBG(assert(false && "Unrecognized constraint kind");)
+	return false;
+}
+
+// True when the constant-time constraint holds at some time point from
+// @p start on. Each kind is constant past its numeral, so the start, the
+// numeral and the point after both decide it.
+template <NodeType node>
+bool ctn_holds_from(tref constraint, int_t start) {
+	const auto& ctn = tree<node>::get(constraint);
+	const int_t c = ctn[0][0].is(tree<node>::num)
+		? get_payload_int<node>(ctn[0][0])
+		: get_payload_int<node>(ctn[0][1]);
+	return ctn_holds_at<node>(constraint, start)
+		|| (c >= start && ctn_holds_at<node>(constraint, c))
+		|| ctn_holds_at<node>(constraint, std::max(start, c) + 1);
+}
+
+// Whether the constraints @p a and @p b on one numeral, the two sides of a
+// disjunction, are `t < c` and `t > c`: how the hooks write `t != c`.
+template <NodeType node>
+bool ctns_exclude_one_step(tref a, tref b) {
+	using tau = tree<node>;
+	auto side = [](tref n) -> std::pair<int, int_t> {
+		const auto& t = tau::get(n);
+		if (!t.is(tau::wff) || !t.child_is(tau::constraint)) return {};
+		const auto& c = t[0][0];
+		if (!c[1].is(tau::num)) return {};
+		const int_t k = get_payload_int<node>(c[1]);
+		return { c.is(tau::ctn_lt) ? -1 : c.is(tau::ctn_gt) ? 1 : 0, k };
+	};
+	const auto x = side(a), y = side(b);
+	return x.first * y.first == -1 && x.second == y.second;
+}
+
+/**
+ * @brief Warn on each constant-time constraint of @p fm, as written, that
+ * holds at no step its statement is asked at.
+ *
+ * Every statement of a specification is asked from step 0 on (README.md,
+ * "Lookback initialization"), whatever it reads back, so `[t = 0]` beside
+ * `o1[t-1]` has its effect and only a constraint that no step satisfies, as
+ * `[t < 0]`, is dead.
+ *
+ * Two readings keep the older start, each clause at its deepest lookback: a
+ * formula read over finite traces, and the operands of the semantic operators
+ * `-`, `&&&` and `|||`, whose parse asks with @p own_start
+ * (desugar_semantic_operators). There the `always` statements together form
+ * one clause and each `sometimes` statement another, and a guard such as
+ * `[t = 0]` in a clause reading `o1[t-1]` has no effect. A constraint under
+ * since or trigger is then not checked: the operator reads it at earlier steps
+ * too.
+ *
+ * The formula compiled from a set of programs is Tau's own, with copies of its
+ * operands at earlier steps: none of its constraints is one the user wrote,
+ * and nothing is said of them (program_set_decision_scope).
+ * @tparam node Tree node type.
+ * @tparam R A result or report type with a `warning(msg, attrs)` member.
+ * @param fm Formula as written; may be null (nothing is checked).
+ * @param r Receives one warning per dead constraint, naming it.
+ * @param own_start Whether each clause starts at its deepest lookback.
+ */
+template <NodeType node, typename R>
+void warn_dead_time_constraints(tref fm, R& r, bool own_start) {
+	using tau = tree<node>;
+	if (!fm || program_set_decision_depth) return;
+	auto check = [&](const trefs& parts) {
+		int_t start = 0;
+		if (own_start) {
+			trefs io_vars;
+			for (tref p : parts)
+				for (tref v : tau::get(p).select_top(
+					is_child<node, tau::io_var>)) io_vars.push_back(v);
+			start = get_max_shift<node>(io_vars);
+		}
+		trefs ctns;
+		std::function<void(tref)> collect = [&](tref n) {
+			const auto& t = tau::get(n);
+			if (t.is(tau::constraint)) {
+				if (std::ranges::find(ctns, n) == ctns.end())
+					ctns.push_back(n);
+				return;
+			}
+			if (start && (t.child_is(tau::wff_since)
+				|| t.child_is(tau::wff_trigger))) return;
+			if (t.is(tau::wff_or) && ctns_exclude_one_step<node>(
+				t.first(), t.second())) return;
+			for (tref c : t.get_children()) collect(c);
+		};
+		for (tref p : parts) collect(p);
+		for (tref ctn : ctns) if (!ctn_holds_from<node>(ctn, start))
+			r.warning(start ? "this time constraint never holds: its "
+				"clause reads " + std::to_string(start) + " steps back "
+				"and, " + (ltl_finite_reading() ? "over finite traces"
+					: "as an operand of -, &&& or |||")
+				+ ", is asked from step " + std::to_string(start)
+				+ " on, so the constraint has no effect; a fixed "
+				"position such as o1[0] constrains an earlier step"
+				: std::string("this time constraint never holds: no "
+					"step from 0 on satisfies it"),
+				{{label::value, truncate_for_message(TAU_TO_STR(ctn))}});
+	};
+	if (!own_start) return check({ fm });
+	check(tau::get(fm).select_top(is_child<node, tau::wff_always>));
+	for (tref st : tau::get(fm).select_top(
+		is_child<node, tau::wff_sometimes>)) check({ st });
+}
+
+// The same, with the start the trace semantics in force gives.
+template <NodeType node, typename R>
+void warn_dead_time_constraints(tref fm, R& r) {
+	warn_dead_time_constraints<node>(fm, r, ltl_finite_reading());
+}
+
 // How far ahead the io variable `v` reads: k for `x[t+k]`, else 0.
 template <NodeType node>
 static int_t forward_offset(tref v) {

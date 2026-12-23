@@ -3467,6 +3467,7 @@ template <NodeType node>
 result<bool> api<node>::program_set_realizable(
 	const program_set_expr<node>& expr)
 {
+	program_set_decision_scope compiled_formulas;
 	return with_budget<node>([&] {
 		result<bool> r;
 		TAU_TRY(auto compiled, compile_program_set<node>(expr));
