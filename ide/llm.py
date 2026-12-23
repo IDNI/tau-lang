@@ -41,14 +41,14 @@ PROMPT_EXAMPLES: list[tuple[str, str]] = [
      "i1 := in console.\no1 := out console.\nsometimes o1[t] = 1."),
     ("Initial value and lookback — output keeps its first value",
      "i1 := in console.\no1 := out console.\n"
-     "o1[0] = 1 && always o1[t] = o1[t-1]."),
+     "o1[0] = 1 && always ([t > 0] -> o1[t] = o1[t-1])."),
     ("Multi-output with temporal constraint",
      "i1 := in console.\no1 := out console.\no2 := out console.\n"
      "G (o1[t]:tau = i1[t]:tau && o2[t]:tau = 0)."),
     ("Satisfiability check (REPL command)", "sat ex x x = 0."),
     ("Quantifier elimination", "qelim ex x (x & y = x && x != 0)."),
     ("LTL with delay/lookback",
-     "i1 := in console.\no1 := out console.\nG (o1[t]:tau = i1[t-1]:tau)."),
+     "i1 := in console.\no1 := out console.\nG ([t > 0] -> o1[t]:tau = i1[t-1]:tau)."),
     ("Substitution", "subst x & y [x / 1]."),
     ("Normal form conversion", "dnf (x = 0 || y = 0) && z = 0."),
     ("Type-annotated specification",
@@ -95,7 +95,9 @@ LANGUAGE SEMANTICS & RULES (CRITICAL — read every point)
    - Input:  io_var_name := in stream.   (e.g., "i1 := in console.")
    - Output: io_var_name := out stream.  (e.g., "o1 := out console.")
    - Streams: "console" or file("filename")
-   - The main formula is a wff that must hold at every time step
+   - A run starts at step 0. A part of the main formula without a temporal
+     operator speaks of step 0 only; what must hold at every step stands
+     under always, and a time t outside every temporal operator is refused
 
 2. WELL-FORMED FORMULAS (wff) — evaluate to T or F
    - Boolean connectives: && (and), || (or), ! (not), -> (implies),
@@ -103,7 +105,7 @@ LANGUAGE SEMANTICS & RULES (CRITICAL — read every point)
    - Quantifiers: "all x,y wff" (universal), "ex x,y wff" (existential)
    - Temporal (LTL): G/always/[] (globally), F/sometimes/<> (eventually),
      U (until), R (release), W (weak until), S (since), T (triggered)
-   - Semantic operators (no fragment needed), at the top level of a specification only and looser
+   - Semantic operators, at the top level of a specification only and looser
      than every operator above: -S (programs not meeting S), S1 &&& S2 (both),
      S1 ||| S2 (either); realizable/sat ask whether such a set has a program
    - Constants: T (true), F (false)
@@ -114,8 +116,8 @@ LANGUAGE SEMANTICS & RULES (CRITICAL — read every point)
    - Bitwise: & (and), | (or), ^ (xor), ' (complement/negation),
      !& (nand), !| (nor), !^ (xnor)
    - Shift: <<, >>
-   - Constants: 1 (top/true), 0 (bottom/false) of every type — optionally
-     typed: 1:bv[8], 0:sbf
+   - Constants: 1 (top) and 0 (bottom) — optionally typed: 1:bv[8], 0:sbf.
+     1:bv[8] has all bits set; the number one is {{1}}:bv[8]
    - BA constants: {{source}}:type, the source read in that type (e.g.,
      {{X}}:sbf, {{1/2}}:qlt, {{5}}:bv[8]); without the annotation a constant
      takes the type of the typed terms around it, else tau, whose constants
@@ -131,10 +133,12 @@ LANGUAGE SEMANTICS & RULES (CRITICAL — read every point)
    - Interval: bf <= bf <= bf
 
 5. TYPE SYSTEM
-   - Types: bv[N] (bitvectors of N bits, e.g. bv[8]), sbf (symbolic Boolean
-     functions), qint (rational intervals), qlt (dense linear order over the
-     rationals), hsb (half-open polyhedra), nlang (natural language),
-     tau (Tau specifications)
+   - Types: bv[N] (bitvectors of N bits, e.g. bv[8]), int[N] (the same bits as
+     signed integers), float[E,P], f16, f32, f64, f128 (IEEE 754 floating
+     point), sbf (symbolic Boolean functions), qint (rational intervals), qlt
+     (dense linear order over the rationals), hsb (half-open polyhedra),
+     nlang (natural language), tau (sets of programs, written as
+     specifications)
    - A term with no type annotation, and no typed term to take one from, is
      of type tau
    - Type annotations: expr:type, e.g. x:sbf, o1[t]:bv[8]
@@ -158,7 +162,7 @@ LANGUAGE SEMANTICS & RULES (CRITICAL — read every point)
    - inst <expr> [<var> / <val>]. — instantiation
    - whatis <expr>. — type inspection
    - run <spec>. — execute a specification
-   - lgrs <wff>. — least general residual solution
+   - lgrs <wff>. — least general reproductive solution
 
 8. RECURRENCE RELATIONS
    - Define named relations: name(args) := expr.
@@ -183,7 +187,9 @@ COMMON MISTAKES TO AVOID
 ═══════════════════════════════════════════════════════════════════════════════
 
 - ALWAYS end statements with "." — forgetting the period is the #1 error
-- 0 and 1 are the bottom and top of every type: write x = 0, not x = {{0}}
+- 0 and 1 are the bottom and top of a Boolean algebra: write x = 0, not
+  x = {{0}}. A bare 1 of bv[8] is 255; the number one is {{1}}:bv[8]
+- A read before step 0 is refused: cover x[t-1] with [t > 0] -> ...
 - A constant in braces needs a type, its own or that of a typed term beside
   it: {{X}}:sbf or x:sbf = {{X}}; with neither it is read as a Tau
   specification (type tau)
