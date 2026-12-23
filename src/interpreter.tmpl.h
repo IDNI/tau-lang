@@ -11792,12 +11792,10 @@ result<typename interpreter<node>::update_plan>
 	// type tau compiles to one, and as an earlier union
 	// leaves one) is one conjunct with all its outputs: it is
 	// kept, or revised, as a whole, and what stands beside it apart from it.
-	// The alternatives of a part of a safety run are no such choice: taken as
-	// one, the game could keep to the second from now on where the run plays
-	// the first. Where some are left, the running specification is revised as
-	// a whole, path by path, the first one first.
+	// The alternatives left of a part of a safety run are one too, but the
+	// first of them comes first (with_first_alternatives).
 	tref revised_part = running, kept = tau::_T();
-	if (!alternatives_left) {
+	{
 		union_find_with_sets<decltype(stream_comp), node> uf(stream_comp);
 		auto parts = create_spec_partition(running, uf);
 		trefs update_reps;
@@ -11923,14 +11921,13 @@ result<typename interpreter<node>::update_plan>
 	bool undecided = false;
 	std::vector<candidate> candidates;
 	// Whether @p f is built with `&&` and `||` alone from step formulas and
-	// from always and sometimes statements of step formulas; from sometimes
-	// statements only where alternatives are left (above).
-	auto is_choice = [&](tref f) {
+	// from always and sometimes statements of step formulas.
+	auto is_choice = [](tref f) {
 		std::function<bool(tref)> walk = [&](tref n) {
 			const auto& t = tau::get(n);
 			if (t.child_is(tau::wff_and) || t.child_is(tau::wff_or))
 				return walk(t[0].first()) && walk(t[0].second());
-			if ((t.child_is(tau::wff_always) && !alternatives_left)
+			if (t.child_is(tau::wff_always)
 				|| t.child_is(tau::wff_sometimes))
 					n = tau::trim2(n);
 			return !goal_body_nests_temporal<node>(n);
@@ -12640,6 +12637,28 @@ result<typename interpreter<node>::update_plan>
 		auto with_warm_up = won->start_from(*prior);
 		return with_warm_up.has_value() && with_warm_up.value();
 	};
+	// @p fm with the first alternative in the place of each `(G a) || (G b)`
+	// among its conjuncts, as alternatives_left leaves them: a step plays the
+	// first that solves, so where a holds from now on for every input, the run
+	// plays it. As a choice of the game, b could be kept from now on. The
+	// disjunction itself is asked after it. The sides of a union are chosen
+	// by a constant and stay.
+	auto with_first_alternatives = [&](tref fm) {
+		trefs cs;
+		::idni::tau_lang::gather_top_conjuncts<node>(fm, cs);
+		bool changed = false;
+		for (tref& c : cs) {
+			if (!tau::get(c).child_is(tau::wff_or)
+				|| !tau::get(c).find_top(is_child<node, tau::wff_always>)
+				|| has_hidden_choice_constant<node>(c)) continue;
+			for (tref first : expression_paths<node>(c)) {
+				c = first;
+				changed = true;
+				break;
+			}
+		}
+		return changed ? unsqueeze_always(build_wff_and<node>(cs)) : fm;
+	};
 	bool operator_refuted_noted = false;
 	// Per candidate, the choices left of the bits it brings (the side of a
 	// union, a membership): not those its game was lost with.
@@ -12651,6 +12670,20 @@ result<typename interpreter<node>::update_plan>
 		if ((ci == candidates.size() || candidates[ci].last_resort)
 			&& !undecided) revise_next(ci);
 		if (ci >= candidates.size()) break;
+		if (alternatives_left) {
+			const tref choice = candidates[ci].fm;
+			if (tref first = with_first_alternatives(choice);
+				first != choice && seen.insert(first).second)
+			{
+				candidate c = candidates[ci];
+				c.fm = first;
+				c.base.clear();
+				c.running.clear();
+				if (update_alone.contains(choice)) update_alone.insert(first);
+				candidates.insert(candidates.begin()
+					+ static_cast<std::ptrdiff_t>(ci), std::move(c));
+			}
+		}
 		// a copy: a candidate may be inserted after this one
 		const candidate cand = candidates[ci];
 		tref given = cand.fm;
