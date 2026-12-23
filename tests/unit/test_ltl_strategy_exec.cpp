@@ -615,7 +615,9 @@ TEST_SUITE("Strategy export: ltl-export-strategy-file writes HOA") {
 			auto fm = get_nso_rr<node_t>(tau::get("F (G (o1[t] = 0)).").value_or(nullptr));
 			REQUIRE(fm.has_value());
 			tref f = fm.value().main->get();
-			auto sat_r = is_tau_formula_sat<node_t>(f);
+			// the file is written beside a verdict that is asked for, as
+			// `sat` asks for it, not beside one a decision takes on its way
+			auto sat_r = is_tau_formula_sat<node_t>(f, 0, true);
 			REQUIRE(sat_r.has_value());
 			bool result = sat_r.value();
 			CHECK(result);
