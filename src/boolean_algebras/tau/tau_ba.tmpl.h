@@ -3499,8 +3499,9 @@ static literal_statement statement_of_literal(const tau_ba<BAs...>& x) {
 // their operands, and written out a term can be far longer than it is.
 //
 // Two literals whose statements have equivalent bodies are one: they ask the
-// same at every step, whatever was before step 0. It is asked only where one of
-// them reads a value before step 0 (literal_statement::open). What such a
+// same at every step, whatever was before step 0. Where one body implies the
+// other, the one literal is below the other (@p related). It is asked only where
+// one of them reads a value before step 0 (literal_statement::open). What such a
 // literal asks at step 0 is read conjunct by conjunct, so its decision there
 // can depend on how it is written, and it was another value than itself
 // written otherwise.
@@ -3515,22 +3516,37 @@ struct term_function {
 	std::vector<literal_statement> statements; // of the literals
 	subtree_unordered_map<node, part> parts;
 	bool unread = false; // the term holds something else
-	bool undecided = false; // whether two literals are equivalent
+	bool undecided = false; // whether a body implies another
+	// what holds of the literals: `x' | y` for each x below a y
+	data_bdd::id related = data_bdd::T;
 
 	part atom(tref t, const std::optional<tau_ba<BAs...>>& e) {
 		const auto a = e ? statement_of_literal(*e) : literal_statement{};
-		if (a.body) for (size_t i = 0; i < literals.size(); ++i) {
+		// an `always` can be below a `sometimes`, and not the other way
+		auto below = [&](const literal_statement& x,
+			const literal_statement& y)
+		{
+			if (!x.always && y.always) return false;
+			auto implied = is_nso_impl<node>(x.body, y.body);
+			if (!implied.has_value()) return undecided = true, false;
+			return implied.value();
+		};
+		std::vector<std::pair<size_t, size_t>> pairs;
+		const size_t n = literals.size();
+		if (a.body) for (size_t i = 0; i < n; ++i) {
 			const auto& b = statements[i];
-			if (!b.body || a.always != b.always || !(a.open || b.open))
-				continue;
-			auto same = are_nso_equivalent<node>(b.body, a.body);
-			if (!same.has_value()) undecided = true;
-			else if (same.value())
-				return { s.bdd.var((uint32_t)i), 1 };
+			if (!b.body || !(a.open || b.open)) continue;
+			const bool up = below(b, a), down = below(a, b);
+			if (up && down) return { s.bdd.var((uint32_t)i), 1 };
+			if (up) pairs.emplace_back(i, n);
+			if (down) pairs.emplace_back(n, i);
 		}
 		statements.push_back(a);
 		literals.push_back(t);
-		return { s.bdd.var((uint32_t)literals.size() - 1), 1 };
+		for (const auto& [x, y] : pairs) related = s.bdd.conj(related,
+			s.bdd.disj(s.bdd.neg(s.bdd.var((uint32_t)x)),
+				s.bdd.var((uint32_t)y)));
+		return { s.bdd.var((uint32_t)n), 1 };
 	}
 	part read(tref t) {
 		if (unread || s.bdd.full) return { data_bdd::F, 0 };
@@ -3595,7 +3611,8 @@ struct term_function {
 // practice where the set it denotes is one of its literals. No literal is
 // decided here: sets of programs obey these laws whatever the literals are, so
 // the result is the same element and is no other value a test calls equal.
-// Literals that say the same are one (term_function).
+// Literals that say the same are one, and of one that is below another the
+// term knows it (term_function).
 template <typename... BAs>
 tref term_with_fewer_literals(tref t) {
 	using node = typename tau_ba<BAs...>::node;
@@ -3607,7 +3624,15 @@ tref term_with_fewer_literals(tref t) {
 	cache_t& memo = ltl_finite_reading() ? memo_fin : memo_inf;
 	if (auto it = memo.find(t); it != memo.end()) return it->second;
 	term_function<BAs...> fn;
-	const auto p = fn.read(t);
+	auto p = fn.read(t);
+	// 0 or 1 for all the sets the literals can be
+	if (!fn.unread && fn.related != data_bdd::T) {
+		auto& bdd = fn.s.bdd;
+		const auto zero = bdd.conj(p.f, fn.related);
+		const auto one = bdd.conj(bdd.neg(p.f), fn.related);
+		if (!bdd.full && zero == data_bdd::F) p.f = data_bdd::F;
+		else if (!bdd.full && one == data_bdd::F) p.f = data_bdd::T;
+	}
 	tref fewer = t;
 	if (!fn.unread && (p.occurrences > fn.literals.size()
 		|| p.f == data_bdd::F || p.f == data_bdd::T))

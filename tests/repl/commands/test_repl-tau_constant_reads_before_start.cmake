@@ -422,6 +422,24 @@ set(_b "({sometimes (((o2[t]:bv[1] = 1) && (o1[t-2]:bv[1] = 0)) || ((o2[t]:bv[1]
 same_statement_test(complement_sometimes_below "valid ${_a} <= ${_b}" T F)
 same_statement_test(complement_sometimes_above "valid ${_b} <= ${_a}" T F)
 same_statement_test(complement_sometimes_equal "valid ${_a} = ${_b}" T F)
+# A meet is below another one written otherwise when it is below each side, and
+# there the one statement only implies the other.
+set(_a "({always (o1[t-1]:sbf = 1)}:tau & {always ((o2[t]:sbf = o1[t-2]:sbf) && ((o2[t]:sbf = o2[t-2]:sbf) || (o1[t]:sbf = o3[t-1]:sbf)))}:tau)")
+set(_b "({always ((((o2[t]:sbf = o2[t-2]:sbf) || (o1[t]:sbf = o3[t-1]:sbf)) && (((o2[t]:sbf = o2[t-2]:sbf) || (o1[t]:sbf = o3[t-1]:sbf)) || ((o2[t-1]:sbf = o2[t-1]:sbf) && (o1[t]:sbf = o3[t-1]:sbf)))) && ((o2[t]:sbf = o1[t-2]:sbf) || ((o2[t]:sbf = o1[t-2]:sbf) && (o1[t-1]:sbf = 1))))}:tau & {always (((o1[t-1]:sbf = 1) || (o2[t]:sbf = 0)) && ((o1[t-1]:sbf = 1) || (!(o2[t]:sbf = 0))))}:tau)")
+same_statement_test(meet_below "valid ${_a} <= ${_b}" T F)
+same_statement_test(meet_above "valid ${_b} <= ${_a}" T F)
+same_statement_test(meet_equal "valid ${_a} = ${_b}" T F)
+set(_a "({always (o2[t-1]:sbf = o2[t-2]:sbf)}:tau & {always ((o2[t-1]:sbf = 0) || ((o1[t]:sbf = 1) || (o1[t-1]:sbf = 0)))}:tau)")
+set(_b "({always (((o2[t-1]:sbf = 0) && ((o2[t-1]:sbf = 0) || (o2[t]:sbf = o2[t-1]:sbf))) || ((((o1[t]:sbf = 1) || (o1[t-1]:sbf = 0)) && ((o1[t-1]:sbf = o2[t-1]:sbf) && (o1[t-1]:sbf = o1[t-2]:sbf))) || (((o1[t]:sbf = 1) || (o1[t-1]:sbf = 0)) && (!((o1[t-1]:sbf = o2[t-1]:sbf) && (o2[t-1]:sbf = o1[t-2]:sbf))))))}:tau & {always ((o2[t-1]:sbf = o2[t-2]:sbf) || ((o2[t-1]:sbf = o2[t-2]:sbf) && (o2[t-2]:sbf = o3[t-2]:sbf)))}:tau)")
+same_statement_test(meet_guarded_below "valid ${_a} <= ${_b}" T F)
+same_statement_test(meet_guarded_above "valid ${_b} <= ${_a}" T F)
+same_statement_test(meet_guarded_equal "valid ${_a} = ${_b}" T F)
+set(_follows "{always (o1[t]:sbf = o1[t-1]:sbf && (o2[t]:sbf = 1 || o1[t]:sbf = o1[t-1]:sbf'))}:tau")
+set(_keeps "{always (o1[t]:sbf = o1[t-1]:sbf || o3[t]:sbf = 1)}:tau")
+same_statement_test(implied "valid ${_follows} <= ${_keeps}" T F)
+same_statement_test(implied_not_back "valid ${_keeps} <= ${_follows}" F T)
+same_statement_test(implied_sometimes
+	"valid ${_follows} <= {sometimes (o1[t]:sbf = o1[t-1]:sbf || o3[t]:sbf = 1)}:tau" T F)
 # controls: statements that differ stay two literals
 set(_holds "{always o1[t]:sbf = o1[t-1]:sbf}:tau")
 set(_other "{always o1[t]:sbf = o2[t-1]:sbf}:tau")
