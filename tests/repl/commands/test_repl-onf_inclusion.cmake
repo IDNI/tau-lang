@@ -60,5 +60,6 @@ add_repl_test(onf_inclusion-control_sbf
 	"onf x x:sbf | y = z. valid all x, y, z ((x:sbf | y = z) <-> ((y:sbf z' | y' z)x' = 0 && x:sbf z' = 0))"
 	"%2: T[\r\n]" FAIL_REGEX "${_onf_fail}")
 add_repl_test(onf_inclusion-control_sbf_disequation
-	"onf x x:sbf != y. n (x:sbf != y) <-> %1"
-	"%2: T[\r\n]" FAIL_REGEX "${_onf_fail}")
+	"onf x x:sbf != y. valid all x, y ((x:sbf != y) <-> (y:sbf x' != 0 || x:sbf y' != 0))"
+	"%1: (y:sbf x' != 0 [|][|] x:sbf y' != 0|x:sbf y' != 0 [|][|] y:sbf x' != 0)[\r\n].*%2: T[\r\n]"
+	FAIL_REGEX "${_onf_fail}")

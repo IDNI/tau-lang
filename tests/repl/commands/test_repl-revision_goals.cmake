@@ -468,6 +468,101 @@ foreach(_type "bv[1]" "sbf")
 endforeach()
 # A counter that the update sets back to 0 after each 0 of i2: 1 0 1 1 1 0 1.
 add_multiline_repl_test(revision_goals-a_counter_goes_on_after_a_condition
-	"o2\\[1\\] *:= 1\n.*o2\\[2\\] *:= 0\n.*o2\\[3\\] *:= 1\n.*o2\\[4\\] *:= 2\n.*o2\\[5\\] *:= 3\n.*o2\\[6\\] *:= 0\n"
+	"o2\\[1\\] *:= [{]? ?1 ?[}]?\n.*o2\\[2\\] *:= [{]? ?0 ?[}]?\n.*o2\\[3\\] *:= [{]? ?1 ?[}]?\n.*o2\\[4\\] *:= [{]? ?2 ?[}]?\n.*o2\\[5\\] *:= [{]? ?3 ?[}]?\n.*o2\\[6\\] *:= [{]? ?0 ?[}]?\n"
 	STDIN "run 7 steps G(u[t] = i1[t]) && G([t > 0] -> o2[t]:bv[3] = o2[t-1]:bv[3] + {1}:bv[3]) && o2[0]:bv[3] = 0 && G(o1[t]:bv[1] = i2[t]:bv[1])\\nG(i2[t-1]:bv[1] = 0 -> o2[t]:bv[3] = 0)\\n1\\nF\\n0\\nF\\n1\\nF\\n1\\nF\\n1\\nF\\n0\\nF\\n1\\nq\\nq\\n"
 	FAIL_REGEX "could not be decided|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
+
+# An update after a union that has the running rule as a side: o1 alternates all the
+# way. The second update speaks of o2: a choice between two statements that look back,
+# one between two that do not, or one statement.
+foreach(_type "bv[1]" "sbf")
+	string(REPLACE "[1]" "" _name "${_type}")
+	foreach(_case
+		"a_choice_that_looks_back;{ G([t > 0] -> o2[t]:${_type} != o2[t-1]:${_type}) }:tau | { G([t = 1] -> ([t > 0] -> o2[t]:${_type} = o2[t-1]:${_type})) }:tau"
+		"a_choice;{ G(o2[t]:${_type} = 1) }:tau | { G(o2[t]:${_type} = 0) }:tau"
+		"a_constant;{ G(o2[t]:${_type} = 1) }:tau")
+		list(GET _case 0 _form)
+		list(GET _case 1 _update)
+		add_multiline_repl_test(revision_goals-a_side_of_a_union_stays_through_${_form}_${_name}
+			"o1\\[2\\] *:= [0F]\n.*o1\\[3\\] *:= [1T]\n.*o1\\[4\\] *:= [0F]\n.*o1\\[5\\] *:= [1T]\n"
+			STDIN "run 6 steps G(u[t] = i1[t]) && G([t > 0] -> o1[t]:${_type} = o1[t-1]:${_type}') && o1[0]:${_type} = 0\\nF\\n{ G([t = 0] -> (i2[t]:${_type} = 1 -> o1[t]:${_type} = 0)) }:tau | { G([t > 0] -> o1[t]:${_type} = o1[t-1]:${_type}') }:tau\\n${_update}\\n0\\n0\\n0\\n0\\n0\\n0\\n0\\n0\\nq\\nq\\n"
+			FAIL_REGEX "could not be decided|Error|Assertion|Aborted"
+			TIMEOUT 60 REQUIRES bv)
+	endforeach()
+endforeach()
+
+# Two rules stand together up to the step the last update names: there o2 = 1, as o3
+# was 0, and the rule o2 = 0 gives way. o3 = 0 is in force before that step and after it.
+foreach(_type "bv[1]" "sbf")
+	string(REPLACE "[1]" "" _name "${_type}")
+	# the name, the step k of [t = k], the step it is, the one before and the one after;
+	# `later` has no update at step 0
+	foreach(_case "1;1;4;3;5" "2;2;5;4;6" "3;3;6;5;7" "later;2;6;5;7")
+		list(GET _case 0 _form)
+		list(GET _case 1 _k)
+		list(GET _case 2 _named)
+		list(GET _case 3 _before)
+		list(GET _case 4 _after)
+		set(_first "")
+		if(_form STREQUAL "later")
+			set(_first "F\\n")
+		endif()
+		add_multiline_repl_test(revision_goals-two_rules_hold_up_to_a_named_step_${_form}_${_name}
+			"o3\\[${_before}\\] *:= [0F]\n.*o2\\[${_named}\\] *:= [1T]\n.*o3\\[${_after}\\] *:= [0F]\n"
+			STDIN "run 8 steps G(u[t] = i1[t]) && G(o2[t]:${_type} = 0)\\n${_first}G([t > 0] -> o3[t]:${_type} = o2[t-1]:${_type})\\nG(o3[t]:${_type} = 0)\\nG([t = ${_k}] -> o2[t]:${_type} = o3[t-1]:${_type}')\\nF\\nF\\nF\\nF\\nF\\nq\\nq\\n"
+			FAIL_REGEX "o2\\[[0-${_before}]\\] *:= [1T]|o3\\[[3-${_before}]\\] *:= [1T]|could not be decided|Error|Assertion|Aborted" REQUIRES bv)
+	endforeach()
+endforeach()
+
+# A condition on a constant beside the statement of an update that goes against the
+# running rule o2 = 0. The constant has the value the update gives it, not the one that
+# would keep the rule.
+foreach(_type "bv[1]" "sbf")
+	string(REPLACE "[1]" "" _name "${_type}")
+	set(_all "o2\\[1\\] *:= [1T]\n.*o2\\[2\\] *:= [1T]\n.*o2\\[3\\] *:= [1T]\n")
+	set(_beside "G(o2[t]:${_type} = <:c>:${_type}) && <:c>:${_type} = 1")
+	foreach(_form equal not_equal of_type_tau at_a_step with_a_goal)
+		set(_expected "${_all}")
+		if(_form STREQUAL "equal")
+			set(_update "${_beside}")
+		elseif(_form STREQUAL "not_equal")
+			set(_update "G(o2[t]:${_type} != <:c>:${_type}) && <:c>:${_type} = 0")
+			if(_type STREQUAL "sbf")
+				set(_update "G(o2[t]:${_type} = <:c>:${_type}') && <:c>:${_type} = 0")
+			endif()
+		elseif(_form STREQUAL "of_type_tau")
+			set(_update "{ ${_beside} }:tau")
+		elseif(_form STREQUAL "at_a_step")
+			set(_update "G([t = 1] -> o2[t]:${_type} = <:c>:${_type}') && <:c>:${_type} = 0")
+			set(_expected "o2\\[1\\] *:= [0F]\n.*o2\\[2\\] *:= [1T]\n.*o2\\[3\\] *:= [0F]\n")
+		else()
+			set(_update "(F o2[t]:${_type} = <:c>:${_type}) && <:c>:${_type} = 1")
+			set(_expected "o2\\[[1-3]\\] *:= [1T]\n")
+		endif()
+		add_multiline_repl_test(revision_goals-a_condition_on_a_constant_${_form}_${_name}
+			"${_expected}"
+			STDIN "run 4 steps G(u[t] = i1[t]) && G(o2[t]:${_type} = 0)\\n${_update}\\nF\\nF\\nF\\nq\\nq\\n"
+			FAIL_REGEX "could not be decided|Error|Assertion|Aborted" REQUIRES bv)
+	endforeach()
+endforeach()
+
+# A complement that no program keeps with the running rule of o8: that rule gives way
+# to it, the run goes on, and o5 keeps its last value.
+foreach(_case "a_step;{ o8[0]:bv[1] = 1 }:tau'" "all_steps;{ G(o8[t]:bv[1] = 1) }:tau'")
+	list(GET _case 0 _form)
+	list(GET _case 1 _update)
+	add_multiline_repl_test(revision_goals-a_complement_the_rule_never_fits_${_form}
+		"o8\\[2\\] *:= 1\n.*o5\\[3\\] *:= (\\{ )?2.*o5\\[4\\] *:= (\\{ )?2"
+		STDIN "run 5 steps G(u[t] = i0[t]) && G([t > 0] -> o5[t]:bv[2] = o5[t-1]:bv[2]) && o5[0]:bv[2] = { 2 }:bv[2]\\nG(o8[t]:bv[1] = 1)\\nF\\n${_update}\\nF\\nF\\nq\\nq\\n"
+		FAIL_REGEX "o5\\[[0-4]\\] *:= (\\{ )?[013]|Error|Assertion|Aborted" REQUIRES bv)
+endforeach()
+
+# Both sides of the union speak of single steps, which are over when the last update
+# comes. o1 is i2, 0 1 0 0 0 1 1 1, but for step 2, where the first update asks 1.
+foreach(_type "bv[1]" "sbf")
+	string(REPLACE "[1]" "" _name "${_type}")
+	add_multiline_repl_test(revision_goals-sides_of_a_union_that_are_over_${_name}
+		"o1\\[3\\] *:= [0F]\n.*o1\\[4\\] *:= [0F]\n.*o1\\[5\\] *:= [1T]\n.*o1\\[6\\] *:= [1T]\n.*o1\\[7\\] *:= [1T]\n"
+		STDIN "run 8 steps G(u[t] = i1[t]) && G(o9[t]:${_type} = i2[t]:${_type}) && G(o1[t]:${_type} = i2[t]:${_type} && o2[t]:${_type} = i2[t]:${_type}')\\nG([t = 1] -> (i2[t]:${_type} = 0 -> o1[t]:${_type} = 1))\\n0\\n{ G([t = 0] -> o3[t]:${_type} = i2[t]:${_type}') }:tau | { G([t = 1] -> ([t > 0] -> o3[t]:${_type} = o3[t-1]:${_type}')) }:tau\\n1\\nG([t > 0] -> o2[t]:${_type} = o2[t-1]:${_type}')\\n0\\nG([t = 0] -> o1[t]:${_type} = 0)\\n0\\nF\\n0\\nF\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+		FAIL_REGEX "could not be decided|Error|Assertion|Aborted" REQUIRES bv)
+endforeach()

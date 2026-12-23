@@ -219,7 +219,7 @@ add_repl_test(numeric_int_read_back-shape_exact_quotient_of_a_constant
 	"%1: [^\n]*([{] 3 [}]:int\\[3\\]/y:int\\[3\\] = z)" REQUIRES bv)
 add_repl_test(numeric_int_read_back-shape_exact_opposite
 	"overflow off. nnf neg(x:int[3]) = z:int[4]"
-	"%1: [^\n]*( neg[(]x:int\\[3\\][)] = z)" REQUIRES bv)
+	"%1: [^\n]*([(]int\\[4\\][)] neg[(][(]int\\[4\\][)] x:int\\[3\\][)] = z)" REQUIRES bv)
 add_repl_test(numeric_int_read_back-shape_exact_magnitude
 	"overflow off. nnf abs(x:int[3]) = z:int[4]"
-	"%1: [^\n]*(max[(][(]?x:int\\[3\\][)]?, [(]?neg[(]x(:int\\[3\\])?[)][)]?[)] = z)" REQUIRES bv)
+	"%1: [^\n]*(max[(][(]?x:int\\[3\\][)]?, [(]?[(]int\\[4\\][)] neg[(][(]int\\[4\\][)] x:int\\[3\\][)][)]?[)] = z)" REQUIRES bv)

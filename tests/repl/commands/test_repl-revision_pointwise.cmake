@@ -1160,3 +1160,55 @@ update_of_several(one_changes_a_rule "i1[t] & i2[t]"
 update_of_several(contradiction "i1[t]"
 	"{ ${_meet_a} }:tau & { always ([t > 0] -> o1[t]:bv[2] = 0) }:tau\\nF\\nF\\nF\\nF\\n"
 	"o3\\[4\\] := 1" "Updated specification|o1\\[[0-9]\\] :=")
+
+# --- a rule beside one that reads ahead --------------------------------------
+# `o7[t+1] = i2[t]` says nothing about o5, so the rule `o5 = i2` stands at every
+# step the update leaves open. It was moved one step back with its neighbour, and
+# an update found it broken at a step that was played already.
+# rule_beside_one_ahead(<name> <type> <rules> <lines> <pass> <fail>)
+function(rule_beside_one_ahead name type rules lines pass fail)
+	add_multiline_repl_test(revision_pointwise-rule_beside_one_ahead_${name}
+		"${pass}"
+		STDIN "run 5 steps G (u[t]:tau = i0[t]:tau) && ${rules}\\n${lines}q\\nq\\n"
+		FAIL_REGEX "Error|Assertion|Aborted|no update was performed|${fail}"
+		REQUIRES ${type})
+endfunction()
+foreach(_type bv sbf)
+	if(_type STREQUAL "bv")
+		set(_ty "bv[1]")
+	else()
+		set(_ty "sbf")
+	endif()
+	# The update keeps o5 from its second step on; at its first, step 1, the
+	# rule gives o5[1] = i2[1] = 1. i2 is 1 1 0 0 0.
+	set(_keep "G ([t > 0] -> o5[t]:${_ty} = o5[t-1]:${_ty})")
+	set(_kept "${_keep}\\n1\\nF\\n1\\nF\\n0\\nF\\n0\\nF\\n0\\n")
+	set(_kept_pass "o5\\[0\\] := 1\n.*o5\\[1\\] := 1\n.*o7\\[1\\] := 1\n.*o5\\[2\\] := 1\n.*o7\\[2\\] := 1\n.*o5\\[3\\] := 1\n.*o7\\[3\\] := 0\n.*o5\\[4\\] := 1\n.*o7\\[4\\] := 0\n")
+	rule_beside_one_ahead(update_that_keeps_${_type} ${_type}
+		"G (o5[t]:${_ty} = i2[t]:${_ty}) && G (o7[t+1]:${_ty} = i2[t]:${_ty})"
+		"${_kept}" "${_kept_pass}" "o5\\[[0-4]\\] := 0")
+	rule_beside_one_ahead(in_one_statement_${_type} ${_type}
+		"G (o5[t]:${_ty} = i2[t]:${_ty} && o7[t+1]:${_ty} = i2[t]:${_ty})"
+		"${_kept}" "${_kept_pass}" "o5\\[[0-4]\\] := 0")
+	# The update speaks of its first step only: o5 is i1, which is 1, there and
+	# at every other step.
+	rule_beside_one_ahead(update_of_one_step_${_type} ${_type}
+		"G (o5[t]:${_ty} = i1[t]:${_ty}) && G (o1[t+1]:${_ty} = i2[t]:${_ty})"
+		"o5[0]:${_ty} = 1\\n1\\n0\\nF\\n1\\n0\\nF\\n1\\n0\\nF\\n1\\n0\\nF\\n1\\n0\\n"
+		"o5\\[0\\] := 1\n.*o5\\[1\\] := 1\n.*o5\\[2\\] := 1\n.*o5\\[3\\] := 1\n.*o5\\[4\\] := 1\n"
+		"o5\\[[0-4]\\] := 0")
+	# The two rules come in an update themselves, in force from step 1; the
+	# second update, in force from step 2, says nothing about o5 there, and
+	# i2 is 1 1 0 0 from step 1 on.
+	rule_beside_one_ahead(in_an_update_${_type} ${_type}
+		"G (o3[t]:${_ty} = 0)"
+		"G (o5[t]:${_ty} = i2[t]:${_ty}) && G (o7[t+1]:${_ty} = i2[t]:${_ty})\\n${_keep}\\n1\\nF\\n1\\nF\\n0\\nF\\n0\\n"
+		"o5\\[1\\] := 1\n.*o5\\[2\\] := 1\n.*o7\\[2\\] := 1\n.*o5\\[3\\] := 1\n.*o7\\[3\\] := 1\n.*o5\\[4\\] := 1\n.*o7\\[4\\] := 0\n"
+		"o5\\[[1-4]\\] := 0")
+endforeach()
+# A read two steps ahead: o7 is i2 two steps before, and free at steps 0 and 1.
+rule_beside_one_ahead(two_steps bv
+	"G (o5[t]:bv[1] = i2[t]:bv[1]) && G (o7[t+2]:bv[1] = i2[t]:bv[1])"
+	"G ([t > 0] -> o5[t]:bv[1] = o5[t-1]:bv[1])\\n1\\nF\\n1\\nF\\n0\\nF\\n0\\nF\\n0\\n"
+	"o5\\[1\\] := 1\n.*o5\\[2\\] := 1\n.*o7\\[2\\] := 1\n.*o5\\[3\\] := 1\n.*o7\\[3\\] := 1\n.*o5\\[4\\] := 1\n.*o7\\[4\\] := 0\n"
+	"o5\\[[0-4]\\] := 0")
