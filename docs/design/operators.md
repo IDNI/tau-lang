@@ -1,0 +1,225 @@
+# Operators between Boolean algebras
+
+Code: [`src/second_order/`](../../src/second_order), the files with `operator` in their
+name, `so_types`, `so_link_terms` and `so_written`. What the user writes is in the README,
+[Operators between Boolean algebras](../../README.md#operators-between-boolean-algebras).
+
+## What it does
+
+`ex` and `all` range over maps between Boolean algebras that keep some of the
+operations, and a constant can be such a map:
+
+```
+sat ex h:hom<sbf,sbf> ex x h(x) = x'                                          T
+sat <:a>:sbf <= <:r>:hemi<sbf,sbf>(<:b>:sbf) && <:a> & <:r>(<:b>) = 0 && <:a> != 0      F
+```
+
+| kind | keeps |
+|---|---|
+| `hemi` | 0 and the union |
+| `hom` | all operations, 0 and 1 |
+| `xhemi` | 0 and the ring sum |
+| `gh` | on functions: all operations and the constants, which makes it a substitution `f(g1, .., gk)` |
+| `lh` | on functions: 0, the union and constant factors, which makes it a relation of arguments |
+
+An operator is always eliminated. What is left is a formula about elements and
+functions, and the rest of Tau goes on with it. So whether a specification with
+operators can be realized is exactly as decidable as it is for one without them.
+
+A function of [function_quantifiers.md](function_quantifiers.md) is no operator and an
+operator no function: `f(x) = f(1) & x | f(0) & x'` holds for functions and is false for
+operators. The two must not meet in one rule.
+
+## How it is put together
+
+| file | job |
+|---|---|
+| `so_link_operators` | reads types, applications, constants and written operators of a parsed text |
+| `so_link_terms` | the terms over functions that this leaves to `so_link` |
+| `so_written` | written operators in the bodies of definitions |
+| `so_tau_operators` | translates a Tau tree over several algebras into `so_ir` and back |
+| `so_operators` | removes the operators of a block of quantifiers |
+| `so_types` | decides closed sentences over atomless algebras |
+
+The way of a formula: `constant_operators` and `link_operators` when the text is read,
+before `link_functions` and type inference; `eliminate_operators` when the definitions have
+been applied (`nso_rr_apply`), and again as the first step of `anti_prenex`.
+
+**An application becomes an atom.** `h(t)` in an atom is replaced by a name `@vN`, and
+`@hemi(@in(h@d, t), @out(h@r, @vN))` says what it names. The name is bound by `ex` right
+around the smallest formula that uses it. There is exactly one such value, so `ex` is
+right under a negation, too.
+
+**A constant is removed from the text.** Each `<:r>(t)` becomes a constant `<:r(t)>`,
+and one sentence is added: `ex r (r(t1) = <:r(t1)> && r(t2) = <:r(t2)> && ..)`. It is a
+conjunct of the formula of `sat`, `run` and the like, and the premise of that of `valid`.
+Beside semantic operators it is joined by `&&&`, or its complement by `|||`. Over a domain
+`bv[n]` the constants are the n values at the elements with one bit.
+
+**The elimination** goes from the innermost quantifier to the outermost. `all h phi` is
+`!ex h !phi`. For the block `ex h ..` it narrows the scope first (over `||`, and over `&&`
+where the members share no operator), then takes the first of these that applies:
+
+1. *One direction.* Every application of a `hemi` only helps when it shrinks: h is 0. Or
+   only when it grows: h is 1 at every argument but 0.
+2. *Values.* No variable bound by an inner quantifier sits in an argument. The values
+   h(t1), .., h(tn) get names y1, .., yn, and h is replaced by the condition that some
+   operator has these values.
+3. *Types.* The same for a closed sentence over atomless algebras, without writing the
+   condition.
+4. *Columns.* The domain is finite: h is given by its values at the atoms, whatever the
+   quantifiers. This comes first when the condition of 2 would be long.
+
+What is left is refused.
+
+## The condition on the values
+
+Some operator has h(t1) = y1, .., h(tn) = yn iff *what the arguments satisfy in the
+operations of the kind, the values satisfy*:
+
+| kind | for all | condition |
+|---|---|---|
+| `hemi` | j and sets I | `t_j <= U_I t_i  ->  y_j <= U_I y_i` (for the empty I: `t_j = 0 -> y_j = 0`) |
+| `hom` | sign patterns a | `t^a = 0  ->  y^a = 0`, where `t^a` is the meet of the t_i or t_i' |
+| `xhemi` | sets I | `S_I t_i = 0  ->  S_I y_i = 0`, S the ring sum |
+
+This is necessary, and it is enough in *every* pair of Boolean algebras, finite, atomless
+or other, which is why one piece of code serves all of them.
+
+The condition has up to n 2^(n-1), 2^n and 2^n clauses. Those that others imply are left
+out, and
+arguments that are 0, 1, equal, disjoint or below one another are used. Past
+`operator_options::written` clauses the index set I is a quantified variable instead: for
+each i a selector `s_i`, which is 0 or 1. The size then grows with n and not with 2^n. This
+switch chooses a form and never refuses.
+
+## The sets of types
+
+For a closed sentence `ex h.. ex x.. phi` over atomless algebras the condition need not be
+written. A *type* says for each variable and each value h(t) of one algebra whether a point
+lies in it. Tau asks phi about sets of types and not about elements. It starts from all
+types and removes those that an equation or an operator rules out, until nothing changes.
+What is left decides the sentence. With a for the bits of the arguments t1 .. tn in a type
+of the domain, an operator allows these bits v of the values:
+
+- a `hemi` the union of the a below v,
+- a `hom` one of the a,
+- an `xhemi` a sum modulo 2 of some a.
+
+The sets are decision diagrams, so the number of
+applications does not enter as 2^n. For `hemi` this is the usual decision of the description logic
+ALC with a set of axioms, whose problem is complete for exponential time: no method is
+fast on everything.
+
+A finite algebra has a fixed number of points, so the method is not used when one takes part.
+`ex h:hemi<sbf,bv[1]> ex a (h(a) != 0 && h(a)' != 0)` is false, and the sets would say true.
+
+## Why it is done this way
+
+**What is refused cannot be decided.** With two operators of one kind from an atomless algebra to
+itself, a block in which a variable of `all` reaches an argument is undecidable. This holds for each
+kind.
+
+**The refusal looks at the shape of a block, never at its size or its surroundings.** What
+Tau accepts has to be closed under negation, `&&` and `||`, or values of type `tau` would
+not form a Boolean algebra. A block `ex h ..` is an argument of these connectives as a
+whole, and `all h` is judged as `!ex h !`, so a block that is accepted alone is accepted
+everywhere.
+
+**A constant takes constants only.** Its block is the whole specification, which grows when
+two of them are combined. `ex x (x != 0 && <:r>(x) = x')` alone could be decided. Its
+negation says something about all x, and with it one is in the refused shape. So a constant
+is refused when any bound variable is in an argument, under `ex` as well. A stream value is
+one, too.
+
+**One operator for all steps that is bound** (`ex h always ..`) is refused as for functions.
+It is sound to move `all h` over `always` and `ex h` over `sometimes`; it is not done yet.
+
+**A pass of its own, before the functions.** The alternative was to add operators as rules
+to `so_eliminate`. Every rule there may use `f(t) = f(1) & t | f(0) & t'`, so each would need
+a test that it has no operator before it, and one forgotten test is a wrong answer. Now no
+rule for functions ever sees an operator. An application of a function is to this pass a
+term that it does not read, so `h(f(x))` needs nothing special.
+
+**The atom and not a term node.** Type inference merges everything in an atom into one type,
+and an operator has two. The arguments of a predicate are typed each on its own, so
+`@in(h@d, t)` and `@out(h@r, y)` get the types of the domain and the range without a change in
+the inference, but for the names of the values, which live in the scope around their
+quantifier.
+
+**`gh`, `lh` and operators on functions are no new kinds for the engine.** A `gh` is a tuple of
+functions, an `lh` one function of k + m arguments, its relation. A function of k arguments over
+B is a table of 2^k elements of B and every operation goes point by point, so a `hemi` between
+functions is a union of `hemi`s between the bases, one for each pair of points; a `hom` is
+one in which the parts at different points of the domain are disjoint and make 1 together. The other
+way, the conditions above on the function algebra itself, is right as well and shorter to
+state. It would need zero tests of functions in this pass.
+
+**Two axioms.** `all x g(x) <= h(x)` and `all x x <= h(x)` have a variable of `all` in an argument
+and are accepted for the hemis of one block. They rewrite away: the hemis above g are exactly
+the unions `g(x) | b(x)`, those above the identity the unions `x | b(x)`. The block is split on the
+truth of each such sentence, and one that fails is about some x. This doubles the block for each of
+them. They are looked for before anything else, on the text as written, because the shape is
+what is recognized.
+
+**Written operators are defined where they stand.** `hemi(p -> a, ..)(t)` is the union of the a
+whose block meets t: for each pair a name z with `p & t != 0 && z = a || p & t = 0 && z = 0`.
+There is no written `xhemi`: with `p` cut into two parts, the ring sum of the values at the
+parts is 0 and the value at p is a, so it is additive only on blocks that are atoms.
+
+## What must stay true
+
+- No operator reaches a rule for functions. One that is left after this pass is an
+  error with its name, not a formula.
+- Each step is an equivalence in every pair of Boolean algebras. `so_types` is the one
+  exception, and it tests that its algebras are atomless.
+- Union, inclusion and ring sum are written with `&`, `|`, `^` and `= 0`. `<=` on `bv[n]`, `n > 1`,
+  is the order of numbers, and an atom with it is not read as one of the algebra.
+- An accepted block stays accepted when its formula is negated, joined with others or grows.
+  A new rule that accepts more has to be checked for this.
+- A constant is replaced in the whole command at once, before a part of it is read on its own.
+  Naming the values inside one operand of `&&&` or `|||` gives that operand an operator of its
+  own.
+- What is known of a constant is a conjunct of a formula that is decided or run and a premise of
+  one that is asked to be valid. A command says which by its name. A specification file and a text
+  given to the library say it by `get_options::operator_facts`; without it a constant operator is
+  refused, since the caller could still do either.
+- Values that occur twice get one name. Two names would allow two values.
+- Equal formulas are one node, so one binder can stand in two scopes: `ex x q(x, y)` below two
+  quantifiers of `y`. Before a quantifier leaves its place each scope gets a variable of its own,
+  in the tree from the outside in and in the engine by `binders_apart`.
+- The name of a value is bound as far out as the variables in its definition allow. Below a
+  quantifier over an operator it would be a bound variable in the arguments of that operator, and
+  a formula that is accepted would be refused.
+- A name that this pass makes holds a character that no text can hold, and it carries its type.
+  The operator in the fact about a constant is named so as well: a definition of the text may be
+  called `r`.
+- The two switches of size (`written`, `before_columns`) choose between forms that say the same.
+
+## What is missing
+
+- An operator bound around a temporal operator, where it is sound.
+- Transitive and symmetric hemis.
+- The two axioms for constants, and constants from or to functions.
+- `solve` does not show an operator.
+- Operators in the bodies of recurrences.
+- An argument with a variable of `fall` or `fex` around it. These become the values at 0 and 1,
+  which is right for Boolean functions only: `h(x) & x'` is 0 at both, and `fex x (h(x) & x')` is
+  0 only when h(x) <= x for all x. It would be a condition on all x, as in a formula.
+- A constant applied to a call whose definition reads a stream, or a variable that is no
+  parameter. The argument is read before calls are expanded.
+- The converse and the adjoint of a relation.
+- The two thresholds are estimates, not measurements.
+
+## Where it is checked
+
+- `tests/unit/test_operators.cpp`: each rule and each form of the condition alone, against
+  enumeration of all operators between algebras of one to a few points
+  (`tests/unit/operators_oracle.h`).
+- `tests/operators_oracle/`: a second oracle, in Python, that shares nothing with the code. It
+  reads the text of a command, enumerates over finite algebras and looks at sets of types over
+  atomless ones. `gen_suite.py` writes `test_repl-operators_independent.cmake` with it, random
+  sentences included.
+
+A mistake that needs two operators, or two different algebras, does not show in
+examples made by hand. Add a rule together with a random family for the oracle.

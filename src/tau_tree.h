@@ -1025,6 +1025,12 @@ struct
 	// From-parser API (tau_tree_from_parser.tmpl.h)
 	// -----------------------------------------------------------------------
 
+	/// Where the facts about the constants that a text applies as operators
+	/// stand (second_order/so_link_operators.h): with the formula of a decision
+	/// or a run, or as the premise of what is asked to be valid. A text for
+	/// neither is refused.
+	enum class facts_place { refused, conjunct, premise };
+
 	/**
 	 * @brief Options controlling parse-to-tree conversion.
 	 */
@@ -1089,6 +1095,8 @@ struct
 		// to a running interpreter clears it: it is checked as written, but
 		// its statements keep the start the engine gives them.
 		bool start_at_zero = true;
+		// For a text that is no command: a command says it by its name.
+		facts_place operator_facts = facts_place::refused;
 	};
 
 	/** @brief Convert parser @p result to a tree using @p options. */

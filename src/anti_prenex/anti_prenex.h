@@ -55,6 +55,7 @@
 #include "push/push_block.h"
 // quantifiers over Boolean functions
 #include "../second_order/so_tau.h"
+#include "../second_order/so_tau_operators.h"
 // the driver
 #include "driver/block.h"
 #include "driver/driver.h"

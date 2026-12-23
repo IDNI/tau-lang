@@ -5,6 +5,7 @@
 
 #include "nso_rr.h"
 #include "execution.h"
+#include "second_order/so_written.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "nso_rr"
@@ -1514,6 +1515,10 @@ result<tref> nso_rr_apply(const rr<node>& nso_rr) {
 			seen.insert(new_main);
 		}
 	}
+	// before anything reads the formula: a route that meets a call gives up
+	TAU_TRY(new_main, second_order::define_steps<node>(new_main));
+	TAU_TRY(new_main, second_order::eliminate_operators<node>(new_main));
+	TAU_TRY_VOID(second_order::operators_apart<node>(new_main));
 	// The expanded bodies came in with their ids shifted out of the way
 	// (alpha_shift_rule_body). Renumber so the formula leaves with the
 	// canonical numbering every other pass assumes: within a scope the

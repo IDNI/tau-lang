@@ -41,6 +41,7 @@ set(TESTS
 	anti_prenex_bool
 	second_order
 	second_order_horn
+	operators
 	adt_flatten
 	adt_parsing
 	adt_types

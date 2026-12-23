@@ -116,6 +116,11 @@ struct tau_spec {
 	void keep_as_written() { mode_ = build_mode::as_written; }
 	/// Check the parsed main before a rewrite can change its time indices.
 	void check_spec_time(result<bool> (*check)(tref)) { check_time_ = check; }
+	/// The parsed text is decided or run, or asked to be valid: a constant
+	/// applied as an operator is refused otherwise (tree::facts_place).
+	void take_operator_facts(typename tree<node>::facts_place facts) {
+		operator_facts_ = facts;
+	}
 	/// @brief Give no warning about bare conjuncts read at step 0 only
 	/// (warn_implicit_always_of_input), as for a constant of type tau.
 	void no_implicit_always_warning() { warn_implicit_always_ = false; }
@@ -212,6 +217,8 @@ private:
 	build_mode mode_ = build_mode::folded;
 	bool warn_implicit_always_ = true;
 	result<bool> (*check_time_)(tref) = nullptr;
+	typename tree<node>::facts_place operator_facts_
+		= tree<node>::facts_place::refused;
 	// span a spec's parts, since a type declared in one part must stay
 	// live for the parts parsed after it; mutable so the const
 	// get_options() can hand out their addresses

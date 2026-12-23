@@ -26,16 +26,17 @@
     4. [Satisfiability and execution](#satisfiability-and-execution)
     5. [Boolean functions](#boolean-functions)
     6. [Functions as variables](#functions-as-variables)
-    7. [Bitvectors](#bitvectors)
-    8. [Functions and predicates](#functions-and-predicates)
-    9. [Constants](#constants)
-    10. [Streams](#streams)
-    11. [Variables and uninterpreted constants](#variables-and-uninterpreted-constants)
-    12. [Type system](#type-system)
-    13. [Abstract data types](#abstract-data-types)
-    14. [Constant time constraints](#constant-time-constraints)
-    15. [Pointwise revision](#pointwise-revision)
-    16. [Reserved symbols](#reserved-symbols)
+    7. [Operators between Boolean algebras](#operators-between-boolean-algebras)
+    8. [Bitvectors](#bitvectors)
+    9. [Functions and predicates](#functions-and-predicates)
+    10. [Constants](#constants)
+    11. [Streams](#streams)
+    12. [Variables and uninterpreted constants](#variables-and-uninterpreted-constants)
+    13. [Type system](#type-system)
+    14. [Abstract data types](#abstract-data-types)
+    15. [Constant time constraints](#constant-time-constraints)
+    16. [Pointwise revision](#pointwise-revision)
+    17. [Reserved symbols](#reserved-symbols)
 5. [Command line interface](#command-line-interface)
 	1. [`tau` — interpreter and REPL](#tau--interpreter-and-repl)
 	2. [`tau gen` (`tau codegen`) and `tau compile`](#tau-gen-tau-codegen-and-tau-compile--synthesis-to-executable-compiler)
@@ -3400,6 +3401,164 @@ with bitvectors; other builds use the 2^k values).
 What takes time is mostly the number of arguments and the number of alternations
 between `ex` and `all`.
 
+## **Operators between Boolean algebras**
+
+A function of the last section works on each point of the algebra alone. An operator
+does not: it is a map from one Boolean algebra to another one, or to itself, that
+keeps some of the operations. "Everybody who has a report in `x`" is one: who has a
+report in `x` or in `y` has one in `x` or has one in `y`, and nobody has one in the
+empty set. `ex` and `all` range over operators, and a constant can be one:
+
+```
+sat ex r:hemi<sbf,sbf> (r({p}:sbf) = {q}:sbf && r({p'}:sbf) = {s}:sbf && r(1) = 1)
+sat <:boss>:hemi<sbf,sbf>(<:sales> | <:support>) != <:boss>(<:sales>) | <:boss>(<:support>)
+```
+
+Both answer `F`. In the first, `r(1)` has to be `r({p}) | r({p'})`, which is
+`{q | s}`. The second asks for a relation of which nothing is known but that it is
+one.
+
+### The kinds
+
+An operator `h` from A to C is a map from the elements of A to those of C with the
+properties of its kind:
+
+| Type | What `h` keeps | Example |
+|---|---|---|
+| `hemi<A,C>` | `h(0) = 0`, `h(x \| y) = h(x) \| h(y)` | who has a report in `x`; over `bv[8]`, `x << 1` |
+| `hom<A,C>` | all operations: `h(1) = 1` and `h(x') = h(x)'` as well | a renaming; over `bv[8]`, a rotation |
+| `xhemi<A,C>` | `h(0) = 0`, `h(x ^ y) = h(x) ^ h(y)` | over `bv[8]`, a parity or a CRC |
+| `gh<A,C>` | on functions: all operations and the constants | putting functions in the place of the arguments |
+| `lh<A,C>` | on functions: `h(0) = 0`, `\|`, and a constant factor, `h(c & f) = c & h(f)` | the values reached along a relation of arguments |
+
+`ex h:hemi<A,C>` means some map of this kind, any one, and `all h:hemi<A,C>` all of
+them. A hemimorphism, the first kind, need not keep `&` or `'`; what follows from
+the two equations alone is that a larger argument has a larger value.
+
+A and C can be `sbf`, `tau`, `bv[n]`, `qint` and the function types `bf[k]<..>` and
+`sbf[k]`. They can differ, as in `hemi<bv[4],sbf>`. They may be left out where the
+formula tells them, as in `ex h:hemi h(x:sbf) = y:bv[4]`; an operator whose algebras
+nothing tells is refused. The only thing one does with an operator is to apply it to
+one argument, and `h(g(x))` is what two do one after the other. The parenthesis
+follows without a space.
+
+Over `bv[n]` the union is the bitwise "or", and `<=` is the order of numbers. That
+`a` is a part of `b` is written `a & b' = 0` there. On the other algebras `a <= b`
+says the same.
+
+### An operator that is a constant
+
+`<:r>` is one operator for the whole command, chosen before the first step like any
+constant `<:c>`: `sat` asks for some operator, `valid` for all. Its type is written
+at least once in the command:
+
+| Command | Answer |
+|---|---|
+| `sat <:a>:sbf <= <:r>:hemi<sbf,sbf>(<:b>:sbf) && <:a> & <:b> = 0 && <:a> != 0` | `T` |
+| `sat <:a>:sbf <= <:r>:hemi<sbf,sbf>(<:b>:sbf) && <:a> & <:r>(<:b>) = 0 && <:a> != 0` | `F` |
+| `valid <:r>:hom<sbf,sbf>(<:a>:sbf & <:b>:sbf) = <:r>(<:a>) & <:r>(<:b>)` | `T` |
+
+This is how a description logic is written: a class is an element, a role a constant
+of type `hemi`, "has some `r` in `x`" is `<:r>(x)`, "has all its `r` in `x`" is
+`<:r>(x')'`, and "every `a` is a `b`" is `a <= b`.
+
+Two statements can share such a constant though neither says what it is, also under
+temporal operators. Each of these two is realizable, their conjunction is not:
+
+```
+always o1[t]:sbf <= <:boss>:hemi<sbf,sbf>(<:sales>:sbf | <:support>:sbf)
+(always o1[t]:sbf & <:boss>:hemi<sbf,sbf>(<:sales>:sbf) = 0 && o1[t] & <:boss>(<:support>:sbf) = 0) && (sometimes o1[t] != 0)
+```
+
+A constant that is followed by a parenthesis is applied only if it has the type of an
+operator in the command. `<:c>(x)` with an element `<:c>` is the product `<:c> & x`.
+
+### Operators that are written
+
+An operator can be given by what it does to blocks. The value of
+`hemi(p -> a, q -> b)` at `x` is the union of the `a` and `b` whose block, `p` or `q`,
+meets `x`:
+
+| Command | Answer |
+|---|---|
+| `valid hemi({p}:sbf -> {a}:sbf, {q}:sbf -> {b}:sbf)({p & q'}:sbf) = {a}:sbf` | `T` |
+| `valid all x:bv[2] hemi({#b01}:bv[2] -> {#b10}:bv[2])(x) = (x << {1}:bv[2])` | `T` |
+
+A definition gives it a name. This one rounds up to the classes `{p}` and `{p'}`:
+
+```
+J(x) := hemi({p}:sbf -> {p}:sbf, {p'}:sbf -> {p'}:sbf)(x)
+valid all x:sbf (x <= J(x) && J(J(x)) = J(x))
+```
+
+It answers `T`. A `gh` is written as the functions it puts in the place of the
+arguments `x1`, `x2`, .... An `lh` is written as a relation, a function of the
+argument and then of the result:
+
+| Command | Answer | Why |
+|---|---|---|
+| `valid ({x2}:sbf, {x1}:sbf):gh({x1 & x2'}:sbf) = {x2 & x1'}:sbf` | `T` | it exchanges the arguments |
+| `valid {x1' & x2}:lh<sbf[1],sbf[1]>({x1'}:sbf) = {x1}:sbf` | `T` | it leads from 0 to 1 |
+
+### Examples
+
+| Command | Answer | Why |
+|---|---|---|
+| `sat ex h:hemi<bv[4],bv[4]> (h({#b0011}:bv[4]) = {#b0110}:bv[4] && h({#b0101}:bv[4]) = {#b1100}:bv[4])` | `T` | a wiring with these two values |
+| `sat ex h:hemi<bv[4],sbf> h({#b0001}:bv[4]) & h({#b0010}:bv[4]) != 0` | `T` | disjoint arguments may have a value in common |
+| `sat ex h:hom<bv[4],sbf> h({#b0001}:bv[4]) & h({#b0010}:bv[4]) != 0` | `F` | not for a hom |
+| `sat ex h:hom<bv[1],bv[1]> ex x h(x) = x'` | `F` | the only hom keeps both elements |
+| `sat ex h:hom<sbf,sbf> ex x h(x) = x'` | `T` | one may exchange `{p}` and `{p'}` |
+| `valid all h:hemi<sbf,sbf> all x all y (x <= y -> h(x) <= h(y))` | `T` | |
+| `sat always (ex h:hemi<sbf,sbf> (h(i1[t]:sbf) = o1[t]:sbf && o1[t] != i1[t]))` | `F` | the input 0 has the value 0 |
+| `sat ex r:hemi<sbf,sbf> ((all x:sbf x <= r(x)) && r({p}:sbf) = {q}:sbf)` | `F` | `{p}` is no part of `{q}` |
+
+The operator of the seventh line is chosen anew at each step.
+
+### What is not supported
+
+These are refused with a message:
+
+* an operator from an infinite algebra (`sbf`, `tau`, `qint`, functions over them)
+with a condition on all arguments, as in `ex h:hemi<sbf,sbf> all x h(h(x)) = x'`: a
+variable in its argument is bound by `all` within the scope of `ex h`, or by `ex`
+within that of `all h`. Such formulas are undecidable in general. Accepted are those
+where some operators only
+have to be small, or only to be large, as in `all x h(x) <= a`, and two
+conditions on the hemimorphisms of a quantifier: `all x x <= r(x)` and
+`all x g(x) <= h(x)`,
+* a constant `<:r>` from an infinite algebra that is applied to a bound variable or to
+a stream value. Its arguments are made of constants. Operators from `bv[n]`, and those
+that are written, can be applied to anything,
+* one operator for all steps that is bound, as in `ex h always ...`; use a constant, or
+choose the operator at each step,
+* constants of type `gh` and `lh`, and constants from or to functions,
+* streams of operators, operators passed to definitions, and operators in definitions
+of recurrences,
+* an operator applied to a variable of `fall` or `fex`, as in `fex x h(x)`.
+
+What is refused depends on these features alone. When formulas are accepted, so are
+their negation, conjunction and disjunction.
+
+`solve` gives values for elements and functions, not for operators.
+
+### How it is decided
+
+An operator is always replaced by a condition on elements, so nothing is
+approximated:
+
+* an operator from `bv[n]` is given by its n values at the elements with one bit,
+* otherwise the values at the arguments that occur are named, and one condition says
+that some operator has these values: what is true of the arguments in the operations
+that the kind keeps is true of the values. For a `hemi` and the arguments `a`, `b` with
+the values `u`, `v`: `a = 0 -> u = 0`, `b = 0 -> v = 0`, `a <= b -> u <= v`,
+`b <= a -> v <= u`,
+* a closed formula over infinite algebras is decided without writing this condition
+out, by the sets of points that a model can have,
+* `gh` and `lh` are functions, and are treated as in the last section.
+
+What takes time is the number of different arguments of one operator.
+
 ## **Bitvectors**
 
 Another key ingredient of the Tau Language is bitvectors built from
@@ -5118,7 +5277,9 @@ WebAssembly build has no `bv`, `hsb` or `nlang` (see [Constants](#constants)):
 
 Variables bound by `ex` and `all` can also be Boolean functions over one of the
 Boolean algebras among these, with a type such as `bf[2]<bv[8]>` or `sbf[2]`; see
-section [Functions as variables](#functions-as-variables).
+section [Functions as variables](#functions-as-variables). They can be operators from one
+Boolean algebra to another as well, `hemi<bv[4],sbf>`; see section
+[Operators between Boolean algebras](#operators-between-boolean-algebras).
 
 In addition, user-defined type names — aliases of base types and tuple
 types — can be introduced with a `type` definition; see section

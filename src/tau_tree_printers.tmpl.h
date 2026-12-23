@@ -7,7 +7,7 @@
 #include "utils.h"
 #include "natural_bits.h"
 #include "floating_point/float_calls.h" // the formats and the operations
-#include "second_order/so_link.h"
+#include "second_order/so_link_operators.h"
 #include "ltl_aba_limits.h" // tau_body_definition_names
 
 #include <algorithm>
@@ -1632,6 +1632,8 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 
 	// The argument lists being printed that belong to an application.
 	std::unordered_set<tref> applications;
+	// Those of an operator written by its values (so_written.h).
+	std::unordered_set<tref> steps;
 	// The variables that quantifiers bind to functions, with the types that
 	// their applications give: the node has the type of the algebra only.
 	const bool has_functions = second_order::has_application<node>(this->get());
@@ -1725,6 +1727,11 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 						if (parent && second_order::is_application<node>(
 							parent)) applications.insert(ref);
 						else applications.erase(ref), out("(");
+						if (parent && get(parent).child_is(sym)
+							&& get(parent)[0].get_string()
+								== second_order::apply_step)
+									steps.insert(ref);
+						else steps.erase(ref);
 						if (parent && parent == def_head
 							&& !def_head_done)
 							++in_def_head;
@@ -2017,7 +2024,15 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 					return false;
 				}
 				out(t.get_string());
+				// the algebras of a type of functions or operators,
+				// `bf[2]<sbf>`, `hemi<bv[4],sbf>`
+				if (t.child_is(tau_parser::type)) out("<");
 				break;
+			// an operator as it was typed, before it is linked
+			// (so_link_operators.h)
+			case step_op:           out("hemi("); break;
+			case gh_op:             out("("); break;
+			case lh_op:             out("{ "); break;
 			default:
 				if (is_string_nt(nt)) {
 					const std::string& s = t.get_string();
@@ -2041,6 +2056,8 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 					// printed as its first argument, the function
 					else if (nt == sym
 						&& second_order::is_application_name(s)) ;
+					else if (nt == sym
+						&& s == second_order::apply_step) out("hemi");
 					// a definition of the body of a constant, renamed
 					// apart for the typing of its command, is named as
 					// written in what that typing says
@@ -2305,6 +2322,16 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 
 			case bf_interval:       out(" <= "); last_quant_nt = nul; break;
 
+			case op_pair:           out(" -> "); break;
+			case step_op:
+			case gh_op:             out(", "); break;
+			case lh_op:             out(" }:"); break;
+			case op_call:           if (p.children_size() < 3
+							|| t.is(typed)) out("(");
+						break;
+			case tau_parser::type:  out(t.is(tau_parser::type) ? "," : "<");
+						break;
+
 			case bf_float_op: {
 				using float_core::operation;
 				const auto op = float_core::call::unpack(p.value.data).op;
@@ -2321,6 +2348,15 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 			case ref_args:
 				if (applications.contains(parent)
 					&& p.first() == left) { out("("); break; }
+				// @step(p, a, q, b, t) is hemi(p -> a, q -> b)(t)
+				if (steps.contains(parent)) {
+					const auto args = p.get_children();
+					const auto i = std::ranges::find(args, left)
+						- args.begin();
+					out(i + 2 == std::ssize(args) ? ")("
+						: i % 2 == 0 ? " -> " : ", ");
+					break;
+				}
 				[[fallthrough]];
 			case bf_min:
 			case bf_max:
@@ -2477,6 +2513,13 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 			case tuple:             out("}"); break;
 			case offset:            if (pnt == io_var) out("]");
 						break;
+			case tau_parser::type:  if (t.has_child() && get(t.get_children()
+							.back()).is(tau_parser::type)) out(">");
+						break;
+			case step_op:
+			case op_call:           out(")"); break;
+			case gh_op:             out("):gh"); break;
+			case op_comp:           out("'"); break;
 			case ref_args:          out(")");
 						if (parent && parent == def_head
 							&& in_def_head)

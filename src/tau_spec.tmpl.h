@@ -566,7 +566,8 @@ typename tree<node>::get_options tau_spec<node>::get_options() const {
 		.session_type_defs = &type_defs_,
 		.warn_implicit_always = warn_implicit_always_,
 		.check_spec_time = check_time_,
-		.like_applications = &like_applications_
+		.like_applications = &like_applications_,
+		.operator_facts = operator_facts_
 	};
 }
 template <NodeType node>

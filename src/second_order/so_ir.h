@@ -53,6 +53,7 @@ namespace idni::tau_lang::second_order {
 using vid = uint32_t; // a variable (element or function)
 using tid = uint32_t; // a term node
 using cid = uint32_t; // a closed constant of B, owned by the constants interface
+using sid = uint32_t; // an algebra, where a formula speaks of more than one
 
 /// A formula node: a type of its own, so that a term is never taken for one.
 struct fid {
@@ -103,6 +104,10 @@ enum class tk : uint8_t { zero, one, var, cst, leaf, neg, conj, disj, xr, app };
 /// The kinds of formula nodes.
 enum class fk : uint8_t { t, f, eq0, ne0, conj, disj, ex, all, opaque };
 
+/// What an operator keeps: union and 0 (hemi), all operations (hom), or the
+/// ring sum (xhemi). See so_operators.h.
+enum class opkind : uint8_t { none, hemi, hom, xhemi };
+
 /// A variable: an element of B, or a function of `arity` arguments over B
 /// whose minterm coefficients range over B, or over {0, 1} only when
 /// `bool_coeffs` (the functions of an `sbf[k]` variable).
@@ -114,6 +119,10 @@ struct var_info {
 	/// The coefficients range over the elements of B without the letters
 	/// x1 .. x_arity: a variable of type sbf (so_letters.h).
 	bool letters = false;
+	/// An operator maps the algebra `domain` to the algebra `sort`. Of an
+	/// element and of a function `sort` is the algebra.
+	opkind op = opkind::none;
+	sid sort = 0, domain = 0;
 };
 
 struct tnode {
@@ -180,10 +189,28 @@ struct ir {
 		vars.push_back({ name, true, arity, bool_coeffs, false });
 		return static_cast<vid>(vars.size() - 1);
 	}
+	vid new_op(const std::string& name, opkind k, sid domain = 0, sid range = 0) {
+		vars.push_back({ name, false, 1, false, false, k, range, domain });
+		return static_cast<vid>(vars.size() - 1);
+	}
 	/// A fresh element variable named after @p base.
 	vid fresh(const std::string& base) {
 		return new_var(base + "_" + std::to_string(vars.size()));
 	}
+	vid fresh(const std::string& base, sid sort) {
+		const vid v = fresh(base);
+		vars[v].sort = sort;
+		return v;
+	}
+	/// Another variable like @p v.
+	vid again(vid v) {
+		const vid w = fresh(vars[v].name);
+		var_info like = vars[v];
+		like.name = vars[w].name;
+		vars[w] = std::move(like);
+		return w;
+	}
+	bool is_op(vid v) const { return vars[v].op != opkind::none; }
 	bool is_fn(vid v) const { return vars[v].fn; }
 	uint32_t new_leaf(varset fv) {
 		leaf_fv.push_back(std::move(fv));

@@ -184,6 +184,9 @@ result<tref> anti_prenex(tref phi, const keep_functional_fn<node>& kf,
 					duration_cast<std::chrono::seconds>(time_limit)
 					.count()) }});
 	};
+	//    The quantifiers over operators leave first: a refusal then names
+	//    the variables as they are written (second_order/so_tau_operators.h).
+	TAU_TRY(phi, second_order::eliminate_operators<node>(phi));
 	// 0. Binder ids by depth: it makes every later substitution
 	//    capture-safe and lets alpha-variants share one node (§3).
 	phi = canonicalise_binder_ids<node>(phi);

@@ -1,0 +1,168 @@
+// To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
+
+/**
+ * @file so_link_operators.h
+ * @brief How a Tau tree holds operators, the maps between Boolean algebras of
+ * type hemi, hom and xhemi, and their application to an argument.
+ *
+ * link_operators brings a parsed formula into this form before its functions are
+ * linked (so_link.h) and its types inferred:
+ *
+ *   ex h:hemi<A,C>, all h:hemi<A,C>
+ *                     two variables in place of the one: `h@d` of type A, the
+ *                     domain, and `h@r` of type C, the range, so that both
+ *                     algebras are inferred when they are not written.
+ *   h(t)              a name @vN for the value, which an atom defines:
+ *                     `@hemi(@in(h@d, t), @out(h@r, @vN))` says that @vN is the
+ *                     value of h at t. The name is bound right around the
+ *                     formula that uses it, by
+ *                     ex @vN (@hemi(@in(h@d, t), @out(h@r, @vN)) && ...).
+ *
+ * The arguments of a predicate are typed each on its own, so t and @vN may be
+ * of different algebras, and no pass that rewrites terms meets an operator.
+ *
+ *   hemi(p -> a, q -> b)(t)   the union of the a and b whose block p or q
+ *                     meets t. It is written out: a name for the value, with
+ *                     the formula that defines it, bound as far out as the
+ *                     variables of t allow. In the body of a function it is
+ *                     the call @step(p, a, q, b, t) (so_written.h).
+ *   <:r>:hemi(t)      an operator that is a constant. Over bv[N] it is written by
+ *                     its values at the N atoms, constants <:r(#b0..1)>.
+ *                     Otherwise t has constants only, and the value is a
+ *                     constant <:r(t)>. That some operator has these values,
+ *                     ex r:hemi (r(t) = <:r(t)> && ...), is one fact for all
+ *                     applications of <:r>: a conjunct of the formula of `sat` or
+ *                     `run`, a premise of that of `valid`. It needs the whole
+ *                     specification, so these constants stand in such commands
+ *                     only.
+ *
+ *   s:gh<bf[k]<B>,bf[m]<B>>
+ *                     k functions g of m arguments, and s(f) is f(g1, .., gk).
+ *                     Written, it is (g1, .., gk):gh.
+ *   h:lh<bf[k]<B>,bf[m]<B>>
+ *                     a function K of k + m arguments, and h(f) at z is the union
+ *                     of K(a, z) & f(a) over the points a of 0 and 1. Written,
+ *                     {K}:lh<sbf[k],sbf[m]> in the letters x1, x2, ...
+ *   h:hemi<bf[k]<A>,bf[m]<C>>
+ *                     operators between functions are made of operators
+ *                     between their bases, one for each pair of points
+ *                     (operator_linker, "operators on functions").
+ *   all x (g(x) & h(x)' = 0), all x (x & h(x)' = 0)
+ *                     for hemis g, h of one block of quantifiers: rewritten
+ *                     (detail::axioms).
+ *
+ * <:c>(t) is an application when <:c> has the type of an operator somewhere in
+ * the command, and the product <:c> & (t) otherwise.
+ */
+
+#ifndef __IDNI__TAU__SECOND_ORDER__SO_LINK_OPERATORS_H__
+#define __IDNI__TAU__SECOND_ORDER__SO_LINK_OPERATORS_H__
+
+#include <map>
+#include <optional>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "so_link.h"
+
+namespace idni::tau_lang {
+template <NodeType node> struct definitions;
+}
+
+namespace idni::tau_lang::second_order {
+
+/// The reserved names of the application of an operator: of its atom, by kind,
+/// and of the two terms in it.
+inline constexpr const char* apply_hemi = "@hemi";
+inline constexpr const char* apply_hom = "@hom";
+inline constexpr const char* apply_xhemi = "@xhemi";
+inline constexpr const char* apply_in = "@in";
+inline constexpr const char* apply_out = "@out";
+/// That of an operator written by its values on blocks, in a term of a
+/// definition (so_written.h).
+inline constexpr const char* apply_step = "@step";
+
+inline bool is_operator_name(const std::string& s) {
+	return s == apply_hemi || s == apply_hom || s == apply_xhemi;
+}
+
+/// What the name of a value and the two variables of an operator begin and end
+/// with.
+inline constexpr const char* value_prefix = "@v";
+inline constexpr const char* domain_suffix = "@d";
+inline constexpr const char* range_suffix = "@r";
+
+/// The constants that a text applies as operators, while it is read: the braces
+/// of a constant in it are a text of their own, linked in its scope.
+struct operator_constants {
+	std::set<std::string> names;
+	operator_constants* outer;
+	operator_constants() : outer(std::exchange(in_force, this)) {}
+	~operator_constants() { in_force = outer; }
+	operator_constants(const operator_constants&) = delete;
+	operator_constants& operator=(const operator_constants&) = delete;
+	/// Does a text around the one being read apply @p name?
+	static bool outside(const std::string& name) {
+		for (auto* o = in_force ? in_force->outer : nullptr; o; o = o->outer)
+			if (o->names.contains(name)) return true;
+		return false;
+	}
+	/// Does a text around the one being read apply any?
+	static bool any_outside() {
+		for (auto* o = in_force ? in_force->outer : nullptr; o; o = o->outer)
+			if (!o->names.empty()) return true;
+		return false;
+	}
+	static inline thread_local operator_constants* in_force = nullptr;
+};
+
+/// Is the variable @p v the name of an operator's value?
+template <NodeType node>
+bool names_value(tref v);
+
+/// Is the variable @p v the domain or the range of an operator?
+template <NodeType node>
+bool is_operator_variable(tref v);
+
+/// Is @p n the atom of an operator's application, a `wff`?
+template <NodeType node>
+bool is_operator_atom(tref n);
+
+/// Does @p n hold one?
+template <NodeType node>
+bool has_operator(tref n);
+
+/// Is @p n a call of one of the reserved names above?
+template <NodeType node>
+bool is_operator_call(tref n);
+
+/// The variables of the domains and the ranges of the operators applied in @p n
+/// that are not bound in it. Bindings are read by name.
+template <NodeType node>
+trefs free_operators(tref n);
+
+/// The error for such a variable whose algebra is not known.
+template <NodeType node>
+std::string unknown_operator_algebra(tref v);
+
+/// Does @p n use an operator at all?
+template <NodeType node>
+bool uses_operators(tref n);
+
+/// @p n without the operators that are constants, as described above. @p facts
+/// is for a formula or a specification that is no command.
+template <NodeType node>
+result<tref> constant_operators(tref n,
+	typename tree<node>::facts_place facts);
+
+/// The rest of the pass: operators that are bound or written.
+template <NodeType node>
+result<tref> link_operators(tref n);
+
+} // namespace idni::tau_lang::second_order
+
+#include "so_link_operators.tmpl.h"
+
+#endif // __IDNI__TAU__SECOND_ORDER__SO_LINK_OPERATORS_H__

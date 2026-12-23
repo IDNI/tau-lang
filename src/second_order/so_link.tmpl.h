@@ -13,6 +13,8 @@
 #include <cctype>
 #include <functional>
 
+#include "so_link_terms.h"
+
 namespace idni::tau_lang::second_order {
 
 template <NodeType node>
@@ -462,6 +464,21 @@ struct linker {
 		return e && e->fn && !e->open ? e : nullptr;
 	}
 
+	/// @p c read as the value of an operator, or as f(g1, .., gk) with functions
+	/// g for an f over elements, the composition.
+	std::optional<operator_term<node>> operator_value(const auto& c) {
+		if (auto f = operator_term<node>::read(c.get()); f) return f;
+		const entry* e = applied(c);
+		if (!e || e->dims.size() != 1) return {};
+		const entry f = *e;
+		trefs args = call_arguments<node>(c.first());
+		const size_t k = args.size();
+		if (k != f.dims[0] || std::ranges::none_of(args, [this](tref a) {
+			return !type_of(a).empty(); })) return {};
+		args.insert(args.begin(), function_term(f));
+		return operator_term<node>{ .kind = term_tuple, .k = k, .args = args };
+	}
+
 	/// The function type the term t has where a function stands in it outside
 	/// all arguments; empty for a term over elements.
 	dims_t type_of(tref t) {
@@ -473,6 +490,8 @@ struct linker {
 			return e && e->fn && !e->letters && !e->open ? e->dims : dims_t{};
 		}
 		if (c.is(tau::bf_ref)) {
+			if (auto f = operator_value(c); f)
+				return f->type(*this);
 			const entry* e = applied(c);
 			return e ? dims_t(e->dims.begin() + 1, e->dims.end()) : dims_t{};
 		}
@@ -560,6 +579,17 @@ struct linker {
 			return apply(apply_bf, args);
 		}
 		if (c.is(tau::bf_ref)) {
+			if (auto f = operator_value(c); f) {
+				if (const dims_t is = f->type(*this); is != d) {
+					fail(is.empty() ? "an element stands where a function of "
+							"type " + shape(d) + " does"
+						: "the value of an operator is a function of type "
+							+ shape(is) + ", not " + (d.empty() ? "an element"
+								: "one of type " + shape(d)));
+					return t;
+				}
+				return f->at(*this, z);
+			}
 			const entry* e = applied(c);
 			if (!e) {
 				check_call(c.first());
@@ -654,6 +684,7 @@ struct linker {
 			return e && e->fn && e->bits;
 		}
 		if (c.is(tau::bf_ref)) {
+			if (auto f = operator_value(c); f) return f->in_bits(*this);
 			const entry* e = applied(c);
 			return e && e->bits;
 		}
@@ -889,6 +920,7 @@ struct linker {
 			const auto& t = tau::get(x);
 			if (t.is(tau::type)) return t.get_string() == "bf"
 				|| (t.get_string() == "sbf" && has_parameter(x));
+			if (operator_term<node>::read(x)) return true;
 			if (t.is(tau::bf_ref)) call = true;
 			else if (t.is(tau::wff_ex) || t.is(tau::wff_all)) quant = true;
 			return call && quant;
