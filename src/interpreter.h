@@ -2277,6 +2277,14 @@ private:
 		const std::unordered_map<tref, tref>& by_body, tref update,
 		int_t ut, const assignment<node>& values) const;
 
+	/// @brief Whether @p alt, an alternative that holds the update
+	/// @p update, has a program from the values the run played that keeps it
+	/// at every step from time_point on, whatever the inputs. False for one
+	/// that holds for some inputs only.
+	/// @param aw_warm_up As in pointwise_revision.
+	result<bool> alternative_plays_(tref alt, tref update,
+		int_t aw_warm_up) const;
+
 	/// @brief The registered entry of @p part in @p reg, when it has one
 	/// alternative that is a key; nullptr otherwise.
 	const far_entry* far_of_(const htrefs& part,

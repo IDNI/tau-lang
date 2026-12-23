@@ -72,6 +72,16 @@ unreachable entries of the list are dropped (`prune_revision`). When all entries
 only their own step the list then grows by one entry an update; with lookbacks it can
 still grow faster.
 
+**An update that names a step** (`o1[2] = 3`, `[t = 2] -> o1[t] = 3`) can refute a rule with
+memory for good, although it speaks of one step: `o1[t] = o1[t-1] + 1` and the update have
+no common run, so "phi and psi" is no alternative, and the rule would be lost. The rule is
+therefore asked at every step but the named ones where the two conflict
+(`pwr_free_where_named`). That alone gives away too much. A run can prepare for a step it
+knows of, and with `o2[t] = o1[t-1]` running it keeps the rule through `o2[2] = 1` by
+playing `o1 = 1` before. So the rule stays whole when it has a program with the update from
+the values played (`alternative_plays_`), and gives way only else. Always freeing it is
+simpler and breaks rules without need; always asking it whole loses them.
+
 **Two ways to play it.**
 
 | | used for | how |
@@ -155,6 +165,11 @@ leaves the revision number alone.
 
 ## What is missing
 
+- An update that names no step and refutes a rule with memory for good ends the rule.
+  With `o1[t] = o1[t-1] + 1` over two bits running, `always o1[t] != 0` leaves only itself,
+  although the two agree at three steps of four.
+- Whether the rule stays whole is asked once for all steps an update names. Where one of
+  them cannot be kept, the run does not prepare for the others.
 - A body is kept or dropped whole. With `o1 = i2 && o2 = o1` running, the update
   `o1 = 0` also frees `o2` at the steps with `i2 = 1`, although `o2 = o1` would still fit.
 - A lookback in an update that reaches a step the run no longer keeps, or an input the
