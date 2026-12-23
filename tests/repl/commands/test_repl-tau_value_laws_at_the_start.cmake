@@ -106,6 +106,14 @@ law_test(read_in_an_until
 	"valid {(o1[t-1]:bv[1] = 1) U (o2[t]:bv[1] = 1)}:tau & {o1[-1]:bv[1] = 0}:tau <= {o2[0]:bv[1] = 1}:tau"
 	T F)
 
+# A quantifier around a temporal operator beside a rule that reads back: the
+# output that keeps one value x keeps the value it starts with.
+set(_one_value "{(ex x:bv[1] always o1[t]:bv[1] = x) && (always o2[t]:bv[1] = o2[t-1]:bv[1])}:tau")
+law_test(quantifier_over_time_beside_a_read
+	"valid ${_one_value} & {o1[0]:bv[1] = 0}:tau <= {o1[1]:bv[1] = 0}:tau" T F)
+law_test(quantifier_over_time_beside_a_read_leaves_the_other_output
+	"valid ${_one_value} & {o1[0]:bv[1] = 0}:tau <= {o2[1]:bv[1] = 0}:tau" F T)
+
 # A run plays such a constant from a past the program chooses once: both reads
 # of o1[-1] at step 0 are that one value.
 set(_both "always (o1[t]:bv[1] = o1[t-1]:bv[1] && o3[t]:bv[1] = o1[t-1]:bv[1])")

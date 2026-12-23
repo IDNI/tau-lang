@@ -95,7 +95,10 @@ body counts as a top: `{ A ||| B }:tau` is `{ A }:tau | { B }:tau`.
 its complement and its union with another one must be decidable too, or `tau` stops
 being an algebra. A fragment that is decidable alone but not when two are joined is
 therefore not supported, and what is refused never depends on a negation or on how
-often a feature occurs.
+often a feature occurs. One gap is left. A constant whose first steps cannot be written
+out is refused: a rule that reads back beside a quantifier around a temporal operator
+that the normal form keeps, `{ A && B }`. The two as constants of their own can be
+decided, `{ A } & { B }`. It is a refusal and never another answer.
 
 **The past is part of the value.** A constant can read steps before its first one:
 `{ always o1[t] = o1[t-1] }` as an update after `o1 = 1` asks for 1, after `o1 = 0` for 0.
@@ -114,8 +117,9 @@ but then `{ always o1[t] = o1[t-1] }` and `{ always o1[t] = 0 }` are equal, and 
 `o1 = 1` they ask for different things.
 
 A past operator (`O`, `H`, `S`, `T`) is outside of this. In a value it starts at step 0. In an
-update it reads the steps played before, all of them, and a value whose past is never
-bounded could not be written out at finitely many first steps. So
+update it reads the steps played before, all of them. A value could be given that
+reading only by a decision that plays the past as well, for as many steps as the
+program likes: writing the first steps out needs a bound on how far back is read. So
 `{ always O (o1[t] = 1) }` and `{ o1[0] = 1 }` are equal, and after `o1 = 1` they ask for
 different things as updates (README, [Pointwise revision
 details](../../README.md#pointwise-revision-details)).

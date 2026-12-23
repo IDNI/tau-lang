@@ -611,6 +611,16 @@ result<tref> prepare_literal(tref spec) {
 					tau::get(spec).to_str())}});
 	tref prepared = unnest_nested_always<node>(spec);
 	TAU_TRY(prepared, scope_temporal_layer<node>(prepared));
+	// A quantifier around a temporal operator has no value at one step, and
+	// a literal that reads back has its first steps written out one by one.
+	// The normal form is without the quantifier where the type has finitely
+	// many values or the quantifier moves inward; tau_ba::is_zero reads the
+	// constant alone by its normal form too.
+	if (!ltl_finite_reading() && body_max_lookback<node>(prepared) > 0
+		&& tau::get(prepared).find_top(is_quantifier_over_time<node>))
+	{
+		TAU_TRY(prepared, normalizer<node>(prepared));
+	}
 	// A read before step 0 is the value of the past there, one for all the
 	// literals of the expression (constant_at_step_zero).
 	TAU_TRY(prepared, constant_at_step_zero<node>(prepared));

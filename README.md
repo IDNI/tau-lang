@@ -1306,10 +1306,11 @@ on every trace, and the meet of two constants keeps the start of
 each operand's always part. A trace may end before a delayed start, so each such always
 part is written as a clause of its own, `(φ) W F`, which starts at its
 own lookback. Over infinite traces every statement of a constant starts at step 0
-(see [Lookback initialization](#lookback-initialization)). A complement keeps the starts of the
-specification it complements: `{ F o1[t] = 0 || F o2[t-1] = 0 }:tau'` holds
+(see [Lookback initialization](#lookback-initialization)). Over finite traces a complement keeps the
+starts of the specification it complements: `{ F o1[t] = 0 || F o2[t-1] = 0 }:tau'` holds
 the programs that, on some input sequence, keep `o1[t] != 0` from step 0 and
-`o2[t-1] != 0` from step 1, and it is disjoint from `{ F o1[t] = 0 }:tau`. The symmetric difference `x ^ y` (and so
+`o2[t-1] != 0` from step 1. Over infinite traces it asks `o2[t-1] != 0` from step 0 too, there of the
+past. Either way it is disjoint from `{ F o1[t] = 0 }:tau`. The symmetric difference `x ^ y` (and so
 `x = y`) is `(x & y') | (x' & y)` for such constants, and `x = 1` is
 `x' = 0`. Over finite traces a constant as written keeps one start for the always
 statements of each of its clauses, and a formula keeps the older start of
@@ -2352,7 +2353,8 @@ every past. The past is one for all the constants of a question, inputs
 included. How a constant is written makes no difference: equivalent bodies give equal
 constants, and `{ A && B }:tau` is `{ A }:tau & { B }:tau`. A constant that reads
 back beside a quantifier around a temporal operator is refused, as a
-specification is. A formula that
+specification is, unless its normal form is without that quantifier, as it is
+for a type of finitely many values. A formula that
 calls a definition with a read back is refused (9 above), and the first steps of an
 update are described in [Pointwise revision](#pointwise-revision).
 A formula with the older start keeps the older grouping of its always statements
