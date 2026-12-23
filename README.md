@@ -2340,7 +2340,10 @@ shape keeps the older start with the rest of the constant. A read that the
 normal form of the constant drops does not count, whether the constant stands
 alone or in an expression: `(o1[t] = 1 && o1[t-1] = 1) || o1[t] = 1` asks
 `o1[0] = 1` whatever `o1[-1]` is, so `{ always ((o1[t] = 1 && o1[t-1] = 1) ||
-o1[t] = 1) }:tau = { always o1[t] = 1 }:tau` is valid. A formula that
+o1[t] = 1) }:tau = { always o1[t] = 1 }:tau` is valid. In an expression over
+infinite traces, two constants of one `always` or `sometimes` statement each,
+without a time constraint in it, are the same value when the bodies are equivalent
+formulas, however each is written. A formula that
 calls a definition with a read back is refused (9 above), and the first steps of an
 update are described in [Pointwise revision](#pointwise-revision).
 A formula with the older start keeps the older grouping of its always statements

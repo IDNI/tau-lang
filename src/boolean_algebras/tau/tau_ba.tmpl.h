@@ -1679,6 +1679,42 @@ bool constant_by_its_form(const tau_ba<BAs...>& x, bool one) {
 
 } // namespace tau_ba_detail
 
+namespace tau_ba_detail {
+
+// Adds to @p sides the elements whose union the expression @p x is, none when
+// it is no union. A symmetric difference is `(a & b') | (a' & b)`, and under a
+// complement `(a & b)'` is `a' | b'` and `(a ^ b)'` is `a' ^ b`. An
+// intersection is not taken apart: a program can leave two sets on different
+// inputs, which no single trace shows.
+template <typename... BAs>
+requires BAsPack<BAs...>
+static result<void> union_sides(const tau_ba<BAs...>& x,
+	std::vector<tau_ba<BAs...>>& sides)
+{
+	using tau = tree<typename tau_ba<BAs...>::node>;
+	result<void> r;
+	tref t = element_term_tree(x);
+	if (!t || !tau::get(t).has_child()) return r;
+	const bool out = tau::get(t).child_is(tau::bf_neg);
+	const auto& e = out ? tau::get(tau::get(t)[0].first())[0] : tau::get(t)[0];
+	const bool either = e.is(out ? tau::bf_and : tau::bf_or);
+	if (!either && !(e.is(tau::bf_xor) && e.children_size() == 2)) return r;
+	std::vector<tau_ba<BAs...>> v;
+	for (size_t i = 0; i < e.children_size(); ++i) {
+		TAU_TRY(auto side, value_of_term<BAs...>(e.child(i)));
+		if (out && (either || i == 0)) v.push_back(~side);
+		else v.push_back(std::move(side));
+	}
+	if (either) for (auto& side : v) sides.push_back(std::move(side));
+	else {
+		sides.push_back(v[0] & ~v[1]);
+		sides.push_back(v[1] & ~v[0]);
+	}
+	return r;
+}
+
+} // namespace tau_ba_detail
+
 template <typename... BAs>
 requires BAsPack<BAs...>
 result<bool> tau_ba<BAs...>::is_zero() const {
@@ -1727,25 +1763,15 @@ result<bool> tau_ba<BAs...>::is_zero() const {
 	// A union is empty when each side is, and two values are equal when
 	// neither has a program the other lacks. The sides are decided one by
 	// one, as `x <= y` and `y <= x` are, so that `=` never differs from the
-	// two. An intersection is not taken apart: a program can leave two sets
-	// on different inputs, which no single trace shows.
-	if (tref t = tau_ba_detail::element_term_tree(*this)) {
-		using tau = tree<node>;
-		const auto& e = tau::get(t)[0];
-		if (e.is(tau::bf_or) || (e.is(tau::bf_xor) && e.children_size() == 2))
-		{
-			result<bool> r;
-			std::vector<tau_ba<BAs...>> sides;
-			for (size_t i = 0; i < e.children_size(); ++i) {
-				TAU_TRY(auto side, tau_ba_detail::value_of_term<
-					BAs...>(e.child(i)));
-				sides.push_back(std::move(side));
-			}
-			const bool either = e.is(tau::bf_or);
+	// two (union_sides).
+	if (tau_ba_detail::is_expression(*this)) {
+		result<bool> r;
+		std::vector<tau_ba<BAs...>> sides;
+		if (!r.merge_ok(tau_ba_detail::union_sides(*this, sides))) return r;
+		if (!sides.empty()) {
 			std::optional<report> undecided;
-			for (size_t i = 0; i < sides.size(); ++i) {
-				auto zero = either ? sides[i].is_zero()
-					: (sides[i] & ~sides[1 - i]).is_zero();
+			for (const auto& side : sides) {
+				auto zero = side.is_zero();
 				if (!zero.has_value()) {
 					if (!undecided)
 						undecided = std::move(zero).report();
@@ -2533,6 +2559,21 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 		return r.with_value(std::nullopt);
 	if (auto fewer = with_fewer_literals<BAs...>(x))
 		return tau_zero_condition<BAs...>(*fewer);
+	// a union is empty where each side is (tau_ba::is_zero)
+	if (is_expression(x)) {
+		std::vector<tau_ba<BAs...>> sides;
+		if (!r.merge_ok(union_sides(x, sides))) return r;
+		tref all = nullptr;
+		for (const auto& side : sides) {
+			TAU_TRY(auto cond, tau_zero_condition<BAs...>(side));
+			if (!cond) {
+				TAU_TRY(const bool zero, side.is_zero());
+				cond = zero ? tau::_T() : tau::_F();
+			}
+			all = all ? tau::build_wff_and(all, *cond) : *cond;
+		}
+		if (all) return r.with_value(std::optional<tref>(all));
+	}
 	// the decisions below are those of the parts, read plainly
 	++zero_condition_depth;
 	struct depth_guard { ~depth_guard() { --zero_condition_depth; } } dg;
@@ -3421,10 +3462,48 @@ static result<tau_ba<BAs...>> value_of_term(tref t,
 	return r.with_value(std::move(*acc));
 }
 
+// The statement a literal is over infinite traces, `always b` or `sometimes
+// b`, where b holds no temporal operator, no time constraint and no call; no
+// body for any other literal. @p open when it reads a value before step 0 that
+// decides what it asks there.
+struct literal_statement { tref body = nullptr; bool always = true, open = false; };
+
+template <typename... BAs>
+static literal_statement statement_of_literal(const tau_ba<BAs...>& x) {
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	tref m = element_main(x);
+	if (!m || is_expression(x) || !x.nso_rr.rec_relations.empty()
+		|| ltl_finite_reading()) return {};
+	use_hooks_guard<node> hooks_off(false);
+	literal_statement s;
+	s.always = !tau::get(m).child_is(tau::wff_sometimes);
+	if (!s.always) s.body = tau::get(m)[0].first();
+	else for (tref c : get_cnf_wff_clauses<node>(m)) {
+		tref b = tau::get(c).child_is(tau::wff_always)
+			? tau::get(c)[0].first() : c;
+		s.body = s.body ? tau::build_wff_and(s.body, b) : b;
+	}
+	if (tau::get(s.body).find_top([](tref n) {
+		const auto& t = tau::get(n);
+		return is_temporal_quantifier<node>(n) || t.is(tau::wff_once)
+			|| t.is(tau::wff_historically) || t.is(tau::constraint)
+			|| t.is(tau::ref); })) return {};
+	s.open = !start_at_step_zero<node>(m).has_value();
+	return s;
+}
+
 // The function a term of type tau is of its literals, atom i the i-th
 // literal met from the left, and how often it writes a literal. A subterm
 // is read once, however often the term holds it: the operations share
 // their operands, and written out a term can be far longer than it is.
+//
+// Two literals whose statements have equivalent bodies are one: they ask the
+// same at every step, whatever was before step 0. It is asked only where one of
+// them reads a value before step 0 (literal_statement::open). What such a
+// literal asks at step 0 is read conjunct by conjunct, so its decision there
+// can depend on how it is written, and it was another value than itself
+// written otherwise.
 template <typename... BAs>
 struct term_function {
 	using node = typename tau_ba<BAs...>::node;
@@ -3433,10 +3512,23 @@ struct term_function {
 
 	boolean_shortener s;
 	trefs literals; // atom -> the `bf` of its constant
+	std::vector<literal_statement> statements; // of the literals
 	subtree_unordered_map<node, part> parts;
 	bool unread = false; // the term holds something else
+	bool undecided = false; // whether two literals are equivalent
 
-	part atom(tref t) {
+	part atom(tref t, const std::optional<tau_ba<BAs...>>& e) {
+		const auto a = e ? statement_of_literal(*e) : literal_statement{};
+		if (a.body) for (size_t i = 0; i < literals.size(); ++i) {
+			const auto& b = statements[i];
+			if (!b.body || a.always != b.always || !(a.open || b.open))
+				continue;
+			auto same = are_nso_equivalent<node>(b.body, a.body);
+			if (!same.has_value()) undecided = true;
+			else if (same.value())
+				return { s.bdd.var((uint32_t)i), 1 };
+		}
+		statements.push_back(a);
 		literals.push_back(t);
 		return { s.bdd.var((uint32_t)literals.size() - 1), 1 };
 	}
@@ -3454,7 +3546,7 @@ struct term_function {
 			// a constant that is an expression is what it holds
 			auto e = constant_of_term<BAs...>(t);
 			if (e && is_expression(*e)) p = read(element_term_tree(*e));
-			else p = atom(t);
+			else p = atom(t, e);
 		} else if (c.is(tau::bf_neg)) {
 			p = read(c.first());
 			p.f = s.bdd.neg(p.f);
@@ -3500,16 +3592,19 @@ struct term_function {
 // computed in many steps, as the solver's, is a term that writes a few
 // literals hundreds of times. A decision compiles one hidden stream per
 // input and complement it finds, so such a value was undecidable in
-// practice where the set it denotes is one of its literals. No decision is
-// made here: sets of programs obey these laws whatever the literals are, so
+// practice where the set it denotes is one of its literals. No literal is
+// decided here: sets of programs obey these laws whatever the literals are, so
 // the result is the same element and is no other value a test calls equal.
+// Literals that say the same are one (term_function).
 template <typename... BAs>
 tref term_with_fewer_literals(tref t) {
 	using node = typename tau_ba<BAs...>::node;
 	using tau = tree<node>;
 	// the term -> the shorter one, or itself
 	using cache_t = subtree_unordered_map<node, tref>;
-	static cache_t& memo = tau::template create_cache<cache_t>();
+	static cache_t& memo_inf = tau::template create_cache<cache_t>();
+	static cache_t& memo_fin = tau::template create_cache<cache_t>();
+	cache_t& memo = ltl_finite_reading() ? memo_fin : memo_inf;
 	if (auto it = memo.find(t); it != memo.end()) return it->second;
 	term_function<BAs...> fn;
 	const auto p = fn.read(t);
@@ -3520,7 +3615,7 @@ tref term_with_fewer_literals(tref t) {
 			use_hooks_guard<node> hooks_off(false);
 			fewer = fn.term(*e);
 		}
-	memo.insert_or_assign(t, fewer);
+	if (!fn.undecided) memo.insert_or_assign(t, fewer);
 	if (fewer != t) LOG_DEBUG << "Expression of " << p.occurrences << " literals, "
 		<< fn.literals.size() << " of them distinct, written as "
 		<< LOG_FM(fewer);
