@@ -12,3 +12,22 @@ function(tau_repl_whole_verdicts out regex)
 		"${regex}")
 	set(${out} "${regex}" PARENT_SCOPE)
 endfunction()
+
+# tau_repl_has_empty_branch(<out> <regex>)
+#
+# An unescaped `||`, or a `|` at an end of a regex or of a group, is an empty
+# branch, which matches any output. An escaped character and a bracket group
+# each match one character, so an `x` stands for them: `(1[0-9]|2[0-9])` has
+# no empty branch.
+function(tau_repl_has_empty_branch out regex)
+	string(REPLACE "\\\\" "x" _branches "${regex}")
+	foreach(_escaped "\\|" "\\(" "\\)" "\\[" "\\]")
+		string(REPLACE "${_escaped}" "x" _branches "${_branches}")
+	endforeach()
+	string(REGEX REPLACE "\\[[^]]*\\]" "x" _branches "${_branches}")
+	if(_branches MATCHES "^\\||\\|$|\\|\\||\\(\\||\\|\\)")
+		set(${out} TRUE PARENT_SCOPE)
+	else()
+		set(${out} FALSE PARENT_SCOPE)
+	endif()
+endfunction()
