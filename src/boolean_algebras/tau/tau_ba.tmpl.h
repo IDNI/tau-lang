@@ -501,12 +501,20 @@ static tref complement_term(const tau_ba<BAs...>& x) {
 
 // The normalized main of @p x for a Boolean operator, which is total: a
 // main that does not normalize is used as it is, and the report of the
-// failure waits for the next boundary.
+// failure waits for the next boundary. So is one that asks more at its first
+// steps than its normal form does (with_first_steps): the result of the
+// operator holds what is given here and no longer knows how @p x was written.
+// The clauses themselves are not added, as an update reads a fixed step as one
+// of the run.
 template <typename... BAs>
 requires BAsPack<BAs...>
 static tref normalized_main_or_own(const tau_ba<BAs...>& x) {
+	using node = typename tau_ba<BAs...>::node;
 	auto normalized = normalized_tau_ba_main(x);
-	if (normalized.has_value()) return normalized.value();
+	if (normalized.has_value()) {
+		tref written = x.nso_rr.main->get(), n = normalized.value();
+		return with_first_steps<node>(written, n) == n ? n : written;
+	}
 	note_pending_failure(std::move(normalized));
 	return x.nso_rr.main->get();
 }

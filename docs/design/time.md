@@ -80,6 +80,14 @@ to be `{ A } & { B }`, and one person's lookback inside a quotation moves nobody
 else's start either. So the decisions of a constant run the start pass too
 (`constant_at_step_zero`), with one difference: a conjunct of an `always` that reads
 a step before the start says nothing at that step, where a specification is refused.
+A statement that nests temporal operators around such a read keeps its older start, and
+it alone. If the whole constant kept it, `{ always o1[t] = 0 } & { always sometimes
+o2[t-1] = 1 }`, one formula once met, would not ask `o1[0] = 0`: a meet that is not
+below its part. Nor can the read alone be left out below `sometimes` or `->`: the
+rest would ask more than the statement does.
+An operand of `&`, `|` or `'` goes into the result in its normal form, unless that asks
+less at the first steps than the operand as written: the meet of three constants is a
+meet of a meet, and the result cannot tell any more how the first two were written.
 The pass runs when a constant is decided or compiled. The value itself, and what is
 printed, stay as they were written.
 See [tau_algebra.md](tau_algebra.md) and [revision.md](revision.md).

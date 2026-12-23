@@ -2337,7 +2337,8 @@ both ask `o3[0] = 1`. Where a constant reads a step before step 0 and no time
 constraint covers the read, it is not refused: the conjunct of an `always`
 that holds the read says nothing at that step (behind a guard that holds there,
 as in `[t > 0] -> (p && q)`, p and q are conjuncts of their own), and a statement of another
-shape keeps the older start with the rest of the constant. The first steps are asked of the constant
+shape keeps the older start by itself: `{ (always o1[t] = 0) && (always
+sometimes o2[t-1] = 1) }` asks `o1[0] = 0`. The first steps are asked of the constant
 as written and of its normal form, which can write a read before step 0 into a
 statement that had none: `always (o1[t] = o1[t-1] && o3[t] = o1[t])` asks
 `o3[0] = o1[0]`. A read that the

@@ -6130,10 +6130,28 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 		return r.with_value(tau::_T());
 	}
 	// any other statement is written out over the steps before K
-	++early_steps_written;
 	zero_unroll<node> unroll(K, relative_time_variable<node>(c));
 	const zero_value x = unroll.at(c, 0, mark ? zero_unroll<node>::positive
 		: zero_unroll<node>::no_mark);
+	// A statement of a constant that has no value at step 0 keeps the older
+	// start, and it alone: the statements beside it are started at step 0.
+	// The normal form writes `G a && G F b` as `G (a && F b)`, so a conjunct
+	// of an always is a statement of its own here. No part of `a || b` or
+	// `F a` can be left out like that: what is left would ask more than the
+	// statement does.
+	if (x.kind == zero_value::open_v && open_reads_say_nothing) {
+		const trefs members = is_op(o, tau::wff_always)
+			? get_cnf_wff_clauses<node>(tau::get(o).first())
+			: trefs{ c };
+		if (members.size() == 1) out.push_back(c);
+		else for (tref m : members) {
+			TAU_TRY([[maybe_unused]] tref kept,
+				zero_start_leaf<node>(tau::build_wff_always(m),
+					K, under_or, mark, out));
+		}
+		return r.with_value(tau::_T());
+	}
+	++early_steps_written;
 	if (x.kind == zero_value::open_v && unroll.refused)
 		return r.with_error(code::unsupported_operation,
 			"a quantifier over a temporal operator beside a read "

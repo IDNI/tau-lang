@@ -628,3 +628,36 @@ same_statement_test(first_step_two_back_at_1
 	"sat {${_two_back} && (always (o1[t]:sbf = 1 || [t != 1])) && (always (o1[t]:sbf = 0 || [t != 1]))}:tau != 0" F T)
 same_statement_test(first_step_two_back_allowed
 	"sat {${_two_back} && (always (o1[t]:sbf = 1 || [t != 1])) && (always (o1[t]:sbf = 0 || [t != 0]))}:tau != 0" T F)
+
+# A read before step 0 below a temporal operator inside an always statement
+# leaves step 0 of the statements beside it: a meet is below each of its parts.
+set(_zero "{ always o1[t]:bv[1] = 0 }:tau")
+set(_again "{ always sometimes o2[t-1]:bv[1] = 1 }:tau")
+same_statement_test(meet_beside_a_recurring_read_is_below_its_part
+	"valid ${_zero} & ${_again} <= ${_zero}" T F)
+same_statement_test(meet_beside_a_recurring_read_asks_step_0
+	"sat (${_zero} & ${_again} & { o1[0]:bv[1] = 1 }:tau) != 0" F T)
+same_statement_test(conjunction_with_an_answered_request_asks_step_0
+	"sat ({ (always (o1[t]:bv[1] = 1 || [t > 0])) && (always (o3[t]:bv[1] = 1 -> sometimes o2[t-1]:bv[1] = 1)) }:tau & { o1[0]:bv[1] = 0 }:tau) != 0"
+	F T)
+same_statement_test(meet_with_an_answered_request_asks_step_0
+	"sat ({ always (o1[t]:bv[1] = 1 || [t > 0]) }:tau & { always (o3[t]:bv[1] = 1 -> sometimes o2[t-1]:bv[1] = 1) }:tau & { o1[0]:bv[1] = 0 }:tau) != 0"
+	F T)
+# The meet of two constants, one of them a rule that keeps a value, asks step 0
+# beside a third one too, though its normal form reads the step before.
+set(_kept "{ always o1[t]:bv[1] = o1[t-1]:bv[1] }:tau")
+set(_starts_one "{ always (o1[t]:bv[1] = 1 || [t > 0]) }:tau")
+same_statement_test(meet_with_a_kept_value_is_below_its_part
+	"valid ${_starts_one} & ${_kept} <= { o1[0]:bv[1] = 1 }:tau" T F)
+same_statement_test(meet_with_a_kept_value_in_a_group
+	"sat ({ o1[0]:bv[1] = 0 }:tau & (${_kept} & ${_starts_one})) != 0" F T)
+same_statement_test(meet_with_a_kept_value_is_not_empty
+	"sat ({ o1[0]:bv[1] = 1 }:tau & (${_kept} & ${_starts_one})) != 0" T F)
+# control: the meet has a program
+same_statement_test(meet_beside_a_recurring_read_is_not_empty
+	"sat (${_zero} & ${_again}) != 0" T F)
+# control: a rule whose request can be met at once is not asked for more at
+# step 0. The program repeats its last output when the input is 1.
+same_statement_test(answered_request_beside_an_inequality
+	"sat ({ always (i1[t]:sbf = 1 -> sometimes o1[t]:sbf = o1[t-1]:sbf) }:tau & { always o1[t]:sbf != i1[t]:sbf }:tau) != 0"
+	T F)
