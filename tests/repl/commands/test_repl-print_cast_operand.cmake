@@ -16,6 +16,24 @@ add_repl_test(print_cast_operand-echo_of_a_variable
 add_raw_repl_test(print_cast_operand-echo_reads_back
 	"c=$(${TAU_RUN} -e '(bv[16]) x:bv[8] = {256}:bv[16]' 2>&1 | grep '^%1' | sed 's/^%1: //'); echo \"text=$c\"; ${TAU_RUN} -e \"sat $c\" 2>&1 | grep -E '^%|Incompatible'"
 	"text=[^~]*%1: F" FAIL_REGEX "%1: T|Incompatible" REQUIRES bv)
+# a signed comparison in its normal form: the text is the formula again. Its
+# constant had the 7 bits of 28, beside a term of 8, and was refused
+add_raw_repl_test(print_cast_operand-signed_sum_and_number_reads_back
+	"c=$(${TAU_RUN} -e 'n x:int[8] + {100}:int[8] < 0' 2>&1 | grep '^%1: ' | sed 's/^%1: //'); echo \"text=$c\"; ${TAU_RUN} -e \"valid all x:int[8] (($c) <-> (x:int[8] + {100}:int[8] < 0))\" 2>&1 | grep -E '^%|Incompatible'"
+	"text=[^~]*%1: T" FAIL_REGEX "%1: F|Incompatible" REQUIRES bv)
+add_raw_repl_test(print_cast_operand-signed_sum_and_variable_reads_back
+	"c=$(${TAU_RUN} -e 'n x:int[8] < y:int[8] + {1}:int[8]' 2>&1 | grep '^%1: ' | sed 's/^%1: //'); echo \"text=$c\"; ${TAU_RUN} -e \"valid all x:int[8] all y:int[8] (($c) <-> (x:int[8] < y:int[8] + {1}:int[8]))\" 2>&1 | grep -E '^%|Incompatible'"
+	"text=[^~]*%1: T" FAIL_REGEX "%1: F|Incompatible" REQUIRES bv)
+add_raw_repl_test(print_cast_operand-signed_quotient_reads_back
+	"c=$(${TAU_RUN} -e 'n {-3}:int[3] / x:int[3] > 0' 2>&1 | grep '^%1: ' | sed 's/^%1: //'); echo \"text=$c\"; ${TAU_RUN} -e \"valid all x:int[3] (($c) <-> ({-3}:int[3] / x:int[3] > 0))\" 2>&1 | grep -E '^%|Incompatible'"
+	"text=[^~]*%1: T" FAIL_REGEX "%1: F|Incompatible" REQUIRES bv)
+add_raw_repl_test(print_cast_operand-signed_abs_of_a_shift_reads_back
+	"c=$(${TAU_RUN} -e 'n x:int[8] != abs(y:int[8] >> {4})' 2>&1 | grep '^%1: ' | sed 's/^%1: //'); echo \"text=$c\"; ${TAU_RUN} -e \"valid all x:int[8] all y:int[8] (($c) <-> (x:int[8] != abs(y:int[8] >> {4})))\" 2>&1 | grep -E '^%|Incompatible'"
+	"text=[^~]*%1: T" FAIL_REGEX "%1: F|Incompatible" REQUIRES bv)
+# control: the same under `overflow off`, where the sum has one bit more
+add_raw_repl_test(print_cast_operand-signed_sum_reads_back_off
+	"c=$(${TAU_RUN} -e 'overflow off. n x:int[4] + {3}:int[4] < {0}:int[5]' 2>&1 | grep '^%1: ' | sed 's/^%1: //'); echo \"text=$c\"; ${TAU_RUN} -e \"overflow off. valid all x:int[4] (($c) <-> (x:int[4] + {3}:int[4] < {0}:int[5]))\" 2>&1 | grep -E '^%|Incompatible'"
+	"text=[^~]*%1: T" FAIL_REGEX "%1: F|Incompatible" REQUIRES bv)
 # control: a 1 outside the cast keeps devel's spelling in a core
 add_repl_test(print_cast_operand-core_keeps_the_typed_1
 	"unrealizable_core (bv[3]) 1:bv[2] = 1:bv[3]"
