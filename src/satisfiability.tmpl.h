@@ -238,6 +238,17 @@ uint64_t verdict_budget_fingerprint() {
 		ba_options_fingerprint(seed));
 }
 
+/// Empties @p cache when the budgets are no longer @p budget, those of its rows.
+/// Called before a lookup and again before a store: a question asked in between
+/// can have left the rows of its own budgets there (under `ltl-semantics finite`
+/// a command reads finite traces and a decision inside it infinite ones), and a
+/// row stored among them would answer for both.
+template <NodeType node>
+void drop_rows_of_other_budgets(auto& cache, uint64_t& budget) {
+	const uint64_t now = verdict_budget_fingerprint<node>();
+	if (now != budget) cache.clear(), budget = now;
+}
+
 /**
  * @internal
  * @brief Print a diagnostic message describing a fixpoint computation's
@@ -4007,18 +4018,15 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 			&& continuation_schedule_answered != answered_before
 				? continuation_use::verdict : continuation_use::head;
 	};
-	auto remember = [&](tref f, tref v) -> tref {
-		return cache.emplace(cache_key(f, store_use()), v).first->second;
-	};
 	// The continuation depends on the runtime budgets (the synthesis
 	// knobs, the algebras' options); a change between two queries must
 	// not return the first one's result.
 	static uint64_t cache_budget = verdict_budget_fingerprint<node>();
-	if (const uint64_t fp = verdict_budget_fingerprint<node>(); fp != cache_budget)
-	{
-		cache.clear();
-		cache_budget = fp;
-	}
+	auto remember = [&](tref f, tref v) -> tref {
+		drop_rows_of_other_budgets<node>(cache, cache_budget);
+		return cache.emplace(cache_key(f, store_use()), v).first->second;
+	};
+	drop_rows_of_other_budgets<node>(cache, cache_budget);
 	if (auto it = cache.find(cache_key(fm, use)); it != cache.end())
 		return r.with_assert_check_value(it->second);
 	if (use == continuation_use::verdict) {
@@ -5183,11 +5191,7 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 	// must not return the first query's answer. Drop the entries whenever
 	// the budgets moved.
 	static uint64_t cache_budget = verdict_budget_fingerprint<node>();
-	if (const uint64_t fp = verdict_budget_fingerprint<node>(); fp != cache_budget)
-	{
-		cache.clear();
-		cache_budget = fp;
-	}
+	drop_rows_of_other_budgets<node>(cache, cache_budget);
 	if (!output) {
 		if (auto it = cache.find(cache_key); it != cache.end())
 			return r.with_assert_check_value(it->second);
@@ -5195,6 +5199,7 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 #endif // TAU_CACHE
 	auto memoize = [&](bool value) {
 #ifdef TAU_CACHE
+		drop_rows_of_other_budgets<node>(cache, cache_budget);
 		cache.emplace(cache_key, value);
 #endif // TAU_CACHE
 		r = value;
