@@ -4464,10 +4464,16 @@ tref delay_plain_always_alone(tref fm) {
 }
 
 // The formula @p fm of a run that takes updates (it has the stream `u`), with
-// its statements delayed one by one (delay_plain_always_alone); @p fm itself
-// where that does not hold for all of them. What it yields reads back, so it
-// has to be started at step 0 (start_reads_at_zero): that pass leaves the
-// other statements let through here as they are.
+// its plain always statements delayed one by one (delay_plain_always_alone).
+// What it yields reads back, so it has to be started at step 0
+// (start_reads_at_zero), which keeps the start of every clause beside them:
+// one that reads fixed steps or no stream and a goal as they are, any other
+// with its first steps written out. Of the clauses that read ahead themselves,
+// a goal of its own (F, U, R, W) is delayed alone by
+// shift_forward_references_of_wff, and `G F B` says the same read k steps
+// later. @p fm itself where another clause reads ahead, which is delayed with
+// all always statements, or where a quantifier stands over a temporal
+// operator, whose first steps start_reads_at_zero cannot write out.
 template <NodeType node>
 tref delay_alone_for_updates(tref fm) {
 	using tau = tree<node>;
@@ -4479,22 +4485,33 @@ tref delay_alone_for_updates(tref fm) {
 	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
 		updates = updates || get_var_name<node>(v) == "u";
 	if (!updates) return fm;
-	for (tref c : get_cnf_wff_clauses<node>(fm)) {
+	use_hooks_guard<node> hooks_off(false);
+	trefs clauses = get_cnf_wff_clauses<node>(fm);
+	bool moved = false;
+	for (tref& c : clauses) {
 		if (is_plain_always<node>(c)) continue;
+		if (tau::get(c).find_top([](tref n) {
+			const auto& t = tau::get(n);
+			return (t.child_is(tau::wff_all) || t.child_is(tau::wff_ex))
+				&& zero_has_temporal<node>(n); })) return fm;
+		const int_t k = max_forward_offset<node>(c);
 		const auto& t = tau::get(c);
-		tref goal = t.child_is(tau::wff_always) ? t[0].first() : nullptr;
-		const bool starts_alone = (goal
-				&& tau::get(goal).child_is(tau::wff_sometimes)
-				&& !zero_has_temporal<node>(
-					tau::get(goal)[0].first()))
-			|| t.child_is(tau::wff_sometimes)
+		if (k == 0 || t.child_is(tau::wff_sometimes)
 			|| t.child_is(tau::wff_until)
 			|| t.child_is(tau::wff_release)
-			|| t.child_is(tau::wff_weak_until);
-		if (!starts_alone || max_forward_offset<node>(c) > 0
-			|| zero_lookback<node>(c) > 0) return fm;
+			|| t.child_is(tau::wff_weak_until)) continue;
+		tref goal = t.child_is(tau::wff_always) ? t[0].first() : nullptr;
+		if (!goal || !tau::get(goal).child_is(tau::wff_sometimes)
+			|| zero_has_temporal<node>(tau::get(goal)[0].first()))
+				return fm;
+		c = delay_part<node>(c, k);
+		moved = true;
 	}
-	return delay_plain_always_alone<node>(fm);
+	if (!moved) return delay_plain_always_alone<node>(fm);
+	tref all = clauses[0];
+	for (size_t i = 1; i < clauses.size(); ++i)
+		all = tau::build_wff_and(all, clauses[i]);
+	return delay_plain_always_alone<node>(all);
 }
 
 // shift_forward_references on one outermost formula. In a formula with a

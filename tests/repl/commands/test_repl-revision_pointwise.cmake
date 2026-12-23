@@ -1301,3 +1301,46 @@ foreach(_o1 new played)
 	reads_back_differently(${_o1}_xor "${_rule}"
 		"{ G (o1[t]:bv[1] = 1) }:tau ^ { ${_never} }:tau")
 endforeach()
+
+# --- a rule beside one that reads ahead, and a third clause ------------------
+# The update asks o1 = 0 from its second step on, so o1 is 1 1 0 0. While a third
+# clause made all rules move by the step o2 reads ahead, the rule of o1 was lost at
+# step 1. The clause itself keeps its start: o4 is asked from step 0.
+# beside_a_clause(<name> <clause> <what the clause forbids> [<rule that reads ahead>])
+function(beside_a_clause name clause o4)
+	set(_ahead "G (o2[t+1]:bv[2] = {2}:bv[2])")
+	if(ARGC GREATER 3)
+		set(_ahead "${ARGV3}")
+	endif()
+	set(_out "o1\\[0\\] := 1\n")
+	set(_o1 "1;1;0;0")
+	foreach(_k RANGE 1 3)
+		list(GET _o1 ${_k} _v)
+		string(APPEND _out ".*o1\\[${_k}\\] := ${_v}\n")
+	endforeach()
+	set(_wrong "o1\\[1\\] := 0")
+	if(NOT o4 STREQUAL "")
+		set(_wrong "${_wrong}|${o4}")
+	endif()
+	add_multiline_repl_test(revision_pointwise-beside_a_clause_${name} "${_out}"
+		STDIN "run 4 steps G (([t = 0] -> u[t] = { G ([t > 0] -> o1[t]:bv[1] = 0) }:tau) && ([t > 0] -> u[t] = 0)) && G (o1[t]:bv[1] = 1) && ${_ahead} && ${clause}\\nq\\nq\\n"
+		FAIL_REGEX "Error|no update was performed|Assertion|Aborted|${_wrong}"
+		REQUIRES bv)
+endfunction()
+beside_a_clause(fixed_step "o4[0]:bv[1] = 1" "o4\\[0\\] := 0")
+beside_a_clause(fixed_steps_either "(o4[0]:bv[1] = 1 || o4[0]:bv[1] = 1 && o4[1]:bv[1] = 1)" "o4\\[0\\] := 0")
+beside_a_clause(constant "<:c>:bv[1] = 1" "")
+beside_a_clause(alternatives "(G (o4[t]:bv[1] = 1) || G (o4[t]:bv[1] = 1 && o5[t]:bv[1] = 1))" "o4\\[[0-3]\\] := 0")
+beside_a_clause(rule_that_starts "(o4[0]:bv[1] = 1 -> G (o4[t]:bv[1] = 1)) && o4[0]:bv[1] = 1" "o4\\[[0-3]\\] := 0")
+beside_a_clause(response "G (o1[t]:bv[1] = 1 -> F o4[t]:bv[1] = 1)" "")
+beside_a_clause(goal_ahead "F (o4[t+1]:bv[1] = 1)" "")
+beside_a_clause(recurring_ahead "G F (o4[t+1]:bv[1] = 1)" "")
+beside_a_clause(recurring_ahead_alone "G (o4[t]:bv[1] = 1)" "o4\\[[0-3]\\] := 0" "G F (o2[t+1]:bv[2] = {2}:bv[2])")
+
+# The small form of a union whose operand that holds at every step was asked for
+# the step before the update: the second operand keeps o3 as it is.
+add_multiline_repl_test(revision_pointwise-reads_back_differently_same_output
+	"o3\\[1\\] := ([01])\n.*o3\\[2\\] := [01]\n.*o3\\[3\\] := [01]\n"
+	STDIN "run 4 steps G (([t = 0] -> u[t] = ({ G (o3[t]:bv[1] = 1) }:tau | { G ([t > 0] -> o3[t]:bv[1] = o3[t-1]:bv[1]) }:tau)) && ([t > 0] -> u[t] = 0)) && G (o9[t]:bv[1] = i2[t]:bv[1])\\n1\\n1\\n0\\n1\\nq\\nq\\n"
+	FAIL_REGEX "o3\\[1\\] := 1\n.*o3\\[[23]\\] := 0|o3\\[1\\] := 0\n.*o3\\[[23]\\] := 1|Error|no update was performed|Assertion|Aborted"
+	REQUIRES bv)
