@@ -1136,5 +1136,11 @@ TEST_SUITE("the relations a move chooses") {
 			bits[v + 1] = r == 0;
 			CHECK(st.place(move, 2, bits) == (r > 0));
 		}
+		// what is asked of the inputs is that and no more
+		slot_quantifiers known;
+		CHECK(quantify_slot(st.w, st.bdd, known, move, 2, true)
+			== st.literal(1, 0, -1));
+		CHECK(quantify_slot(st.w, st.bdd, known, st.bdd.neg(move), 2, false)
+			== st.bdd.neg(st.literal(1, 0, -1)));
 	}
 }
