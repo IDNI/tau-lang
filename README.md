@@ -4607,8 +4607,8 @@ move with the step: with `g[0,m](Y) := Y = 0` and `g[n,m](Y) := !g[m,n-1](Y)`,
 `normalize f(Y)` gives `Y = 0`. The calls the enumeration
 follows are bounded by the `time-limit` and the `memory-limit` of the
 command, as its steps are: a recurrence whose calls reach back to ever more
-values, such as `g[n,m] := g[n,m-1]` read at `g[n,n]`, runs until one of them
-is reached.
+values, such as `g[n,m](x) := g[n,m-1](x)` read at `g[n,n](x)`, runs until one
+of them is reached.
 
 If no `fallback` clause is given, the default is `0` for functions and `F` for
 predicates. For example:

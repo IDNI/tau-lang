@@ -3529,6 +3529,88 @@
 + sat always ([t = 0] -> !(o1[t]:sbf = o1[t-1*]:sbf))
 = F
 
++ valid (G(o1[t+1]:sbf = i1[t]:sbf)) <-> (G([t > 0] -> o1[t]:sbf = i1[t-1]:sbf))
+= T
+
++ valid all x:bv[2] all y:bv[2] ((x != y <-> !(x = y)) && (x >= y <-> !(x < y)) && (x <= y <-> !(y < x)))
+= T
+
++ valid all x:sbf all y:sbf (x <= y <-> x & y' = 0)
+= T
+
++ valid all x:sbf all y:sbf (x >= y <-> !(x < y))
+= F
+
+# the value as an assumption
++ realizable (G(i1[2]:bv[8] = {30}:bv[8])) -> (G(o1[t]:bv[8] = i1[t]:bv[8]) && o1[2]:bv[8] = {30}:bv[8])
+= T
+
++ valid all a:bv[4] all b:bv[4] (b != 0 -> ((a * b) / b = a <-> (a = 0 || b <= {15}:bv[4] / a)))
+= T
+
+# the default mode
++ run 1 steps always (o1[t]:bv[24] = i1[t]:bv[24] * {5} / {100})
+< 3355444
+~ o1[0] := 0
+
+# the widened mode
+> set bv-widening on
++ run 1 steps always (o1[t]:bv[24] = i1[t]:bv[24] * {5} / {100})
+< 3355444
+~ o1[0] := 167772
+
+> h(x, x) := T
++ h(x, y) := F
+> q(x) := all y h(y, x)
++ n q(z)
+! %1: T
+! %1: F
+~ depends on the values of its arguments
+
+> p(y) := y = 1
++ g[0](x,y,z,w) := x
++ g[n](x,y,z,w) := g[n-1](y,z,w,x)
+> f[n](x) := p(g[n](1,1,1,x))
++ n f[3](x)
+= x = 1
+
+> p(y) := y = 1
++ g[0](x,y,z,w) := x
++ g[n](x,y,z,w) := g[n-1](y,z,w,x)
+> f[n](x) := p(g[n](1,1,1,x))
+> n f[1](x)
+= T
+
++ set time-limit 3
+> g[n,m](x) := g[n,m-1](x)
++ f[n](x) := g[n,n](x)
++ n f(x)
+~ time limit
+
+> o : bv[1] := out console
+> sat G (o[t] != 0 && o[t] != 1)
+= F
+
+> o := out console
+> sat G (o[t] != 0 && o[t] != 1)
+= T
+
++ store x = 0 && ex y (y = 0 && x = 1)
+> select 5 %1
++ qelim %
+~ x = 1
+
++ unrealizable_core always (o1[t]:sbf = 0 && o2[t]:sbf = 0) && o1[0]:sbf = 1
+~ o1
+! o2
+
++ unrealizable_core always o1[t]:sbf = 0 && o1[0]:sbf = 1
+~ o1[0]
+
+> unrealizable_core always o1[t]:sbf = i1[t]:sbf
+! unrealizable
+~ realizable
+
 [Blocks that are not typed]
 
 [Types and names on one line]
