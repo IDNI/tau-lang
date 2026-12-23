@@ -11766,23 +11766,9 @@ result<tref> interpreter<node>::choices_at_step_(
 		}
 		return cs.empty() ? tau::_T() : tau::build_wff_and(cs);
 	};
-	// the values of the outputs where @p fm gives each one value
-	auto one_answer = [&](tref fm) {
-		subtree_map<node, tref> answer;
-		for (tref c : get_cnf_wff_clauses<node>(fm)) {
-			if (!tau::get(c).child_is(tau::bf_eq)) continue;
-			for (size_t side : { size_t{ 0 }, size_t{ 1 } }) {
-				const tref o = tau::get(c)[0].child(side),
-					v = tau::get(c)[0].child(1 - side);
-				if (to_t.contains(o) && !tau::get(v).find_top(
-					is<node, tau::variable>)) answer.emplace(o, v);
-			}
-		}
-		if (answer.size() != outs.size()) answer.clear();
-		return answer;
-	};
-	// newest first: what an update that leaves one answer revised is over
+	// what comes after one answer for every output has nothing left to say
 	trefs asks;
+	tref left = tau::_T();
 	for (auto it = of.updates.rbegin(); it != of.updates.rend(); ++it) {
 		tref fm = asked(*it);
 		if (tau::get(fm).equals_T()) continue;
@@ -11791,27 +11777,19 @@ result<tref> interpreter<node>::choices_at_step_(
 			if (tau::get(fm).equals_T()) continue;
 		}
 		asks.push_back(fm);
-		if (known && !one_answer(fm).empty()) break;
+		if (!known) continue;
+		TAU_TRY(left, keep_older_(left, fm, outs));
+		if (output_choices<node>::settled(
+			get_cnf_wff_clauses<node>(left), outs).size() == outs.size())
+				break;
 	}
-	if (asks.empty()) return r.with_value(tau::_T());
-	std::ranges::reverse(asks);
-	tref left = asks.front();
 	if (!known) left = output_choices<node>::written_out(asks, outs);
-	else for (size_t k = 1; k < asks.size(); ++k) {
-		// the usual case needs no solver: the one answer left is allowed
-		if (const auto answer = one_answer(left); !answer.empty()) {
-			use_hooks_guard<node> hooks_on(true);
-			if (tau::get(tau::reget(rewriter::replace<node>(asks[k],
-				answer))).equals_T()) continue;
-		}
-		TAU_TRY(left, revise_choice_(left, asks[k], outs));
-	}
 	return r.with_value(rewriter::replace<node>(left, to_t));
 }
 
-/** @internal @copydoc interpreter::revise_choice_ @endinternal */
+/** @internal @copydoc interpreter::keep_older_ @endinternal */
 template <NodeType node>
-result<tref> interpreter<node>::revise_choice_(tref left, tref asks,
+result<tref> interpreter<node>::keep_older_(tref newer, tref older,
 	const trefs& outs)
 {
 	result<tref> r;
@@ -11821,65 +11799,135 @@ result<tref> interpreter<node>::revise_choice_(tref left, tref asks,
 		known.now.clear();
 		known.step = time_point;
 	}
-	const std::pair question{ left, asks };
-	auto found = known.now.find(question);
-	if (found == known.now.end())
-		if (auto old = known.before.find(question);
-			old != known.before.end())
-				found = known.now.insert(*old).first;
-	if (found != known.now.end()) return r.with_value(found->second[2]->get());
-
-	// both, where they have an answer; else the answers of the new one after
-	// the fewest outputs are let go in what was left
-	trefs answers;
-	auto ask = [&](tref fm) -> result<bool> {
-		result<bool> r;
-		TAU_TRY(tref both, normalize_non_temp<node>(
-			tau::build_wff_and(asks, fm)));
-		TAU_TRY(const bool some, is_non_temp_nso_satisfiable<node>(both));
-		if (some) answers.push_back(both);
-		return r.with_value(some);
+	// Outputs that no clause ties together are asked apart: how many have to
+	// change is then a question about a few of them.
+	struct tied {
+		std::set<size_t> outs;
+		trefs newer, older;
 	};
-	TAU_TRY(const bool fits, ask(left));
-	if (!fits) {
-		const auto about = output_choices<node>::spoken(asks, outs);
-		std::vector<std::vector<size_t>> enough;
-		std::vector<size_t> let_go;
-		// every set of @p size of them, from position @p from on
-		std::function<result<bool>(size_t, size_t)> choose =
-			[&](size_t from, size_t size) -> result<bool>
-		{
+	std::vector<tied> sets;
+	auto take = [&](tref fm, bool is_older) {
+		for (tref c : get_cnf_wff_clauses<node>(fm)) {
+			if (tau::get(c).equals_T()) continue;
+			tied all;
+			for (size_t i : output_choices<node>::spoken(c, outs))
+				all.outs.insert(i);
+			const std::set<size_t> named = all.outs;
+			std::vector<tied> apart;
+			for (tied& s : sets) {
+				if (std::ranges::none_of(s.outs, [&](size_t i) {
+					return named.contains(i); }))
+				{
+					apart.push_back(std::move(s));
+					continue;
+				}
+				all.outs.insert(s.outs.begin(), s.outs.end());
+				all.newer.insert(all.newer.end(), s.newer.begin(),
+					s.newer.end());
+				all.older.insert(all.older.end(), s.older.begin(),
+					s.older.end());
+			}
+			(is_older ? all.older : all.newer).push_back(c);
+			apart.push_back(std::move(all));
+			sets = std::move(apart);
+		}
+	};
+	take(newer, false);
+	take(older, true);
+	auto all_of = [](const trefs& cs) {
+		return cs.empty() ? tau::_T() : cs.size() == 1 ? cs.front()
+			: tau::build_wff_and(cs); };
+
+	// what is left of one set
+	auto keep = [&](tref above, tref below) -> result<tref> {
+		result<tref> r;
+		const std::pair question{ above, below };
+		auto found = known.now.find(question);
+		if (found == known.now.end())
+			if (auto old = known.before.find(question);
+				old != known.before.end())
+					found = known.now.insert(*old).first;
+		if (found != known.now.end())
+			return r.with_value(found->second[2]->get());
+
+		// both, where they have an answer; else the answers of the newer
+		// after the fewest outputs are let go in the older
+		trefs answers;
+		auto ask = [&](tref fm) -> result<bool> {
 			result<bool> r;
-			if (size == 0) {
+			TAU_TRY(tref both, normalize_non_temp<node>(
+				tau::build_wff_and(above, fm)));
+			TAU_TRY(const bool some,
+				is_non_temp_nso_satisfiable<node>(both));
+			if (some) answers.push_back(both);
+			return r.with_value(some);
+		};
+		TAU_TRY(const bool fits, ask(below));
+		if (!fits) {
+			const auto named_above = output_choices<node>::spoken(above,
+				outs);
+			std::vector<size_t> about;
+			for (size_t i : output_choices<node>::spoken(below, outs))
+				if (std::ranges::find(named_above, i)
+					!= named_above.end())
+					about.push_back(i);
+			std::vector<std::vector<size_t>> enough;
+			std::vector<size_t> let_go;
+			// every set of @p size of them, from position @p from on
+			std::function<result<bool>(size_t, size_t)> choose =
+				[&](size_t from, size_t size) -> result<bool>
+			{
+				result<bool> r;
 				if (std::ranges::any_of(enough, [&](const auto& e) {
 					return std::ranges::includes(let_go, e); }))
 						return r.with_value(true);
-				tref open = left;
-				for (size_t i : let_go) open = tau::build_wff_ex(
-					tau::trim(outs[i]), open);
-				TAU_TRY(const bool some, ask(open));
-				if (some) enough.push_back(let_go);
+				if (size == 0) {
+					tref open = below;
+					for (size_t i : let_go) open = tau::build_wff_ex(
+						tau::trim(outs[i]), open);
+					TAU_TRY(const bool some, ask(open));
+					if (some) enough.push_back(let_go);
+					return r.with_value(true);
+				}
+				for (size_t k = from; k + size <= about.size(); ++k) {
+					let_go.push_back(about[k]);
+					TAU_TRY([[maybe_unused]] const bool done,
+						choose(k + 1, size - 1));
+					let_go.pop_back();
+				}
 				return r.with_value(true);
-			}
-			for (size_t k = from; k + size <= about.size(); ++k) {
-				let_go.push_back(about[k]);
+			};
+			for (size_t size = 1; size <= about.size(); ++size) {
 				TAU_TRY([[maybe_unused]] const bool done,
-					choose(k + 1, size - 1));
-				let_go.pop_back();
+					choose(0, size));
 			}
-			return r.with_value(true);
-		};
-		for (size_t size = 1; size <= about.size(); ++size) {
-			TAU_TRY([[maybe_unused]] const bool done, choose(0, size));
+		}
+		// an update that has no answer asks nothing
+		tref now = answers.empty() ? above : answers.front();
+		for (size_t k = 1; k < answers.size(); ++k)
+			now = tau::build_wff_or(now, answers[k]);
+		known.now.emplace(question, std::array<htref, 3>{
+			tau::geth(above), tau::geth(below), tau::geth(now) });
+		return r.with_value(now);
+	};
+	trefs left;
+	for (const tied& s : sets) {
+		// nothing to ask where the newer leaves one answer, and where an
+		// older that is one answer meets nothing
+		if (s.older.empty() || (!s.outs.empty()
+			&& output_choices<node>::settled(s.newer, outs).size()
+				== s.outs.size()))
+					left.push_back(all_of(s.newer));
+		else if (s.newer.empty() && s.older.size() == 1
+			&& output_choices<node>::settled(s.older, outs).size()
+				== s.outs.size() && !s.outs.empty())
+					left.push_back(s.older.front());
+		else {
+			TAU_TRY(tref kept, keep(all_of(s.newer), all_of(s.older)));
+			if (!tau::get(kept).equals_T()) left.push_back(kept);
 		}
 	}
-	// an update that has no answer asks nothing
-	tref now = answers.empty() ? left : answers.front();
-	for (size_t k = 1; k < answers.size(); ++k)
-		now = tau::build_wff_or(now, answers[k]);
-	known.now.emplace(question, std::array<htref, 3>{ tau::geth(left),
-		tau::geth(asks), tau::geth(now) });
-	return r.with_value(now);
+	return r.with_value(all_of(left));
 }
 
 /** @internal @copydoc interpreter::text_with_choices_ @endinternal */
@@ -12211,6 +12259,9 @@ result<std::optional<typename interpreter<node>::update_plan>>
 	if (!brought) return other_way("it is not made of rules");
 	if (brought->read.empty() && brought->choices.empty())
 		return other_way("it speaks of no output");
+	const int_t said_now = updates_taken_ + 1;
+	for (auto& [_, of] : brought->read)
+		for (auto& rule : of.rules) rule.said_at = said_now;
 
 	// Every output that rules of the run or of the update speak of, with its
 	// rules, and the place its part takes.
@@ -12242,7 +12293,7 @@ result<std::optional<typename interpreter<node>::update_plan>>
 		output_choices<node> of;
 		htrefs clauses;
 		for (tref c : cs) clauses.push_back(tau::geth(c));
-		of.add(clauses);
+		of.add(clauses, said_now);
 		reads(of.outputs_read);
 	}
 	while (more) {
@@ -12331,7 +12382,11 @@ result<std::optional<typename interpreter<node>::update_plan>>
 				"speaks of has not started");
 		taken[i] = true;
 		read_anew.push_back(tau::geth(runs_from_here));
+		// one that a revision made holds what several updates said: it is as
+		// new as the last of them can be
+		const int_t said = part_steps_of(i).revised ? updates_taken_ : 0;
 		for (auto& [name, of] : runs->read) {
+			for (auto& rule : of.rules) rule.said_at = said;
 			in_place[i].push_back(name);
 			reads(of.outputs_read);
 			if (!now.emplace(name, std::move(of)).second)
@@ -12342,7 +12397,7 @@ result<std::optional<typename interpreter<node>::update_plan>>
 				names.end());
 			htrefs clauses;
 			for (tref c : cs) clauses.push_back(tau::geth(c));
-			groups.emplace_back().add(clauses);
+			groups.emplace_back().add(clauses, said);
 			reads(groups.back().outputs_read);
 		}
 	}
@@ -12372,6 +12427,8 @@ result<std::optional<typename interpreter<node>::update_plan>>
 	// new one last. Which outputs stand together decides nothing: revising
 	// two groups that share nothing as one gives the same.
 	std::map<std::string, size_t> in_group;
+	// What the update says again of a group, by the place of the group.
+	std::map<size_t, htrefs> said_again;
 	{
 		std::vector<std::set<std::string>> joined;
 		auto join = [&](std::set<std::string> names) {
@@ -12401,19 +12458,23 @@ result<std::optional<typename interpreter<node>::update_plan>>
 			output_choices<node> all;
 			const bool spoken_of = std::ranges::any_of(names,
 				[&](const auto& n) { return brought->speaks_of(n); });
+			// all that was said of them, by the update that said it: which
+			// of two gives way is a question of their age
+			std::vector<std::pair<int_t, htrefs>> before_it;
 			for (const auto& g : groups) {
 				if (!names.contains(g.name_of(g.outputs.front()->get())))
 					continue;
-				for (const htrefs& u : g.updates) {
+				for (size_t k = 0; k < g.updates.size(); ++k) {
 					htrefs left;
-					if (!spoken_of) left = u;
+					if (!spoken_of) left = g.updates[k];
 					// what is asked of steps that are over leaves
-					else for (const htref& c : u)
+					else for (const htref& c : g.updates[k])
 						if (tref now_on = pwr_asked_from<node>(
 							c->get(), time_point);
 							!tau::get(now_on).equals_T())
 								left.push_back(tau::geth(now_on));
-					if (!left.empty()) all.add(left);
+					if (!left.empty()) before_it.emplace_back(
+						g.said_at[k], std::move(left));
 				}
 			}
 			htrefs asks;
@@ -12421,7 +12482,8 @@ result<std::optional<typename interpreter<node>::update_plan>>
 			for (const std::string& name : names) {
 				if (auto it = now.find(name); it != now.end()) {
 					for (const auto& rule : it->second.rules)
-						all.add({ as_clause(rule) });
+						before_it.emplace_back(rule.said_at,
+							htrefs{ as_clause(rule) });
 					now.erase(it);
 				} else if (std::ranges::none_of(in_place,
 					[&](const auto& place) {
@@ -12440,6 +12502,7 @@ result<std::optional<typename interpreter<node>::update_plan>>
 					for (const auto& rule : of->second.rules)
 						asks.push_back(as_clause(rule));
 			}
+			all.add_in_order(std::move(before_it));
 			// what the group asked before the update
 			const size_t before = all.updates.size();
 			const tref asked_before = before && before <= most_rules_told
@@ -12469,11 +12532,12 @@ result<std::optional<typename interpreter<node>::update_plan>>
 					all.all_of(all.updates.back()),
 					tau::build_wff_neg(all.all_of(all.named(asks))))));
 			}
-			if (news && all.add(asks)) {
+			if (news && all.add(asks, said_now)) {
 				changed.insert(names.begin(), names.end());
 				if (before) give_way(names, before, asked_before,
 					all.all_of(all.updates.back()), false);
-			}
+			} else if (!asks.empty())
+				said_again.emplace(next.size(), std::move(asks));
 			for (const std::string& name : names)
 				in_group.emplace(name, next.size());
 			next.push_back(std::move(all));
@@ -12511,7 +12575,11 @@ result<std::optional<typename interpreter<node>::update_plan>>
 		output_rules<node> together = running;
 		for (const auto& rule : of.rules) {
 			TAU_TRY(const bool held, rules_ask_already_(running, rule));
-			if (held) continue;
+			if (held) {
+				for (auto& old : it->second.rules)
+					if (old.same_as(rule)) old.said_at = said_now;
+				continue;
+			}
 			together.rules.push_back(rule);
 			it->second.add(rule);
 			changed.insert(name);
@@ -12708,6 +12776,31 @@ result<std::optional<typename interpreter<node>::update_plan>>
 		{
 			parts.push_back(ubt_ctn[i]);
 			spec.push_back(original_spec[i]);
+			// what the update says again is as new as the update
+			const tref key = ubt_ctn[i].size() == 1
+				? ubt_ctn[i].front()->get() : nullptr;
+			if (const auto* of = rules_of_(ubt_ctn[i])) {
+				const auto said = brought->read.find(
+					get_var_name<node>(of->stream->get()));
+				if (said == brought->read.end()) continue;
+				auto renewed = *of;
+				for (auto& rule : renewed.rules)
+					if (std::ranges::any_of(said->second.rules,
+						[&](const auto& k) { return k.same_as(rule); }))
+							rule.said_at = said_now;
+				rule_parts.emplace(key, std::make_shared<
+					const output_rules<node>>(std::move(renewed)));
+			} else if (const auto* choice = choices_of_(ubt_ctn[i])) {
+				const auto g = in_group.find(choice->name_of(
+					choice->outputs.front()->get()));
+				if (g == in_group.end()) continue;
+				const auto asks = said_again.find(g->second);
+				if (asks == said_again.end()) continue;
+				auto renewed = *choice;
+				if (renewed.again(asks->second, said_now))
+					choice_parts.emplace(key, std::make_shared<
+						const output_choices<node>>(std::move(renewed)));
+			}
 			continue;
 		}
 		for (const std::string& name : in_place[i]) put(name);
@@ -17383,6 +17476,7 @@ result<bool> interpreter<node>::update(tref update) {
 	};
 	keep(rule_parts_, plan->rule_parts);
 	keep(choice_parts_, plan->choice_parts);
+	++updates_taken_;
 	given_ = std::move(given);
 	ubt_ctn = std::move(plan->ubt_ctn);
 	revise_written_rules(*plan);

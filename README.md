@@ -6807,7 +6807,23 @@ at the end of an execution step in which a Tau specification, let's call it `upd
 into the output stream `u`. First, it is checked that `update` is realizable: whatever the inputs are,
 there are outputs at every step that keep it. If there are none, no update is applied.
 
-Otherwise the following steps are performed:
+**What is played after updates.** Take a step with its inputs and its past, and the outputs that the
+statements tie together. The first specification allows some answers for them. Each update leaves
+those that it allows too, or, where there are none, all that it allows itself. Where several answers
+are left, an output stays as the older statements had it if it can.
+
+| the specification and the updates | what is played |
+|---|---|
+| `always` statements that leave every later step an answer, whatever was played before | exactly this, however the statements are worded |
+| `always` statements that can lead to a step without an answer | this among the answers after which the run can go on; the update looks ahead, which can take long |
+| `F` and other goals | the goals of the update are met, and older goals stay, one at a time in the order written, when they can still be met; the `always` statements are revised as above. This says nothing about how much of the old is kept, and may change |
+| outputs of type `tau`, statements about inputs alone, the option `revision-by-rules` off | this while an update ties no outputs that were apart: then the older of two statements can win. Outputs of a rule that gives way are all free, those the update does not name included |
+
+One exception to the first row: an update that asks nothing new, in other words than before, is not
+noted as newer. Where a later update ties outputs that had nothing to do with each other, an older
+statement can then win over it. Said in the same words it counts as new.
+
+The following steps are performed:
 
 1) `update` can refer to the steps the run played by using negative numbers in a stream index,
 for example `o1[-k]`. Let `t` be the step the update takes effect at, the one after the step that
@@ -6850,9 +6866,10 @@ clauses are merged first.
    older rules once the rules of one update give the output a value at every step.
 
    **Updates that leave an output a choice**, such as `o1[t] != 0` or `o1[t] = i1[t] || o4[t] = 0`, are kept
-   in order in the same way, also where they read earlier steps. At a step each is revised by the next one: both hold where they can hold together;
-   where they cannot, the newer holds and as few outputs as possible change against what the older
-   allowed. With `o1[t] & o4[t] = 0` running, `o4 = 1` leaves `o1 = 0, o4 = 1`, and `o1 = 1` after it plays
+   in order in the same way, also where they read earlier steps. At a step the newest holds, and each
+   older one, from the newest on, is kept where it can hold with those kept before it; where it
+   cannot, as few outputs as possible differ from what it allowed.
+   With `o1[t] & o4[t] = 0` running, `o4 = 1` leaves `o1 = 0, o4 = 1`, and `o1 = 1` after it plays
    `o1 = 1, o4 = 1`: `o4`, of which the last update does not speak, stays. An output stays also where the
    rule that gave it its value is about both: with `o1` and `o2` never 1 together running, and `o1 = 1` where
    both `i1` and `i2` ask, the update "where both ask, `o2 = 1`" leaves `o1 = 1`, so both are 1 there. Say in the
@@ -6865,10 +6882,10 @@ clauses are merged first.
    printed as definitions, one or two for each update, that speak of each other and read back:
 
    ```
-   r1(o1:bv[2]) := (o1 = i2[t]). r2(o1:bv[2]) := (o1 != 0) && (r1(o1) || !(ex y1:bv[2] (r1(y1) && (y1 != 0)))). always r2(o1[t]:bv[2])
+   r1(o1:bv[2]) := (o1 != 0). r2(o1:bv[2]) := r1(o1) && ((o1 = i2[t]) || !(ex y1:bv[2] (r1(y1) && (y1 = i2[t])))). always r2(o1[t]:bv[2])
    ```
 
-   `r2` says: not 0, and what `r1` asks unless nothing meets both. Where the
+   `r1` is the newest. `r2` says: what `r1` asks, and `o1 = i2[t]` unless nothing meets both. Where the
    specification reads an earlier step, each value read is an argument: `r1(o1:bv[2], p1:bv[2]) := (o1 = p1)`
    is called as `r1(o1[t]:bv[2], i2[t-1]:bv[2])`. There a definition with a time constraint is printed, but
    refused as input (see [Lookback initialization](#lookback-initialization)). An update that gives every output of
@@ -7365,7 +7382,7 @@ over the variable:
 |     --revision-by-rule        | an update takes the place of the rules of the outputs it speaks of, and the rules of the others hold on, in a specification that defines its outputs one after the other (off by default) |
 |     --revision-history-steps  | played steps a run keeps for its revisions; an update that names an older step, or can depend on one it looks back to, performs no update (default 32; 0 = every step) |
 | -Z, --pwr-semantic            | DEPRECATED, no effect: the default fast-mode pointwise revision revises (off by default) |
-|     --revision-by-rules       | keep updates that look at no later step in order and revise one by the next at each step (on by default) |
+|     --revision-by-rules       | keep updates that look at no later step in order and find at each step what is left of them (on by default) |
 | -t, --step-definitional-propagation | propagate the constants a step formula determines before its paths are enumerated, one path instead of 2^k for k guards reading them (on by default) |
 | -p, --block-max-splits        | cap per-block Boole-decomposition splits in anti-prenexing (default 0; 0 = unlimited). Has no effect. |
 | -r, --block-max-rounds        | cap anti-prenexing quantifier-block driver rounds (default 0; 0 = unlimited). Has no effect. |
@@ -7761,7 +7778,7 @@ default.
 
 * `revision-by-rules`: Can be on/off. An update made of rules that give outputs
 their values, over such rules, is kept as rules, the newest that speaks first, and
-one that leaves an output a choice is revised by the next one at each step (see
+one that leaves an output a choice is kept as it came, for each step to find what is left of it (see
 [Pointwise revision details](#pointwise-revision-details)), so the specification
 grows by the text of the update. Off, the alternatives of the revision are written
 out for every update. It is on by default.
