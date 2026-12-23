@@ -9837,6 +9837,9 @@ result<tref> interpreter<node>::get_executable_spec(
 	// solved below
 	if (chosen && !chosen->empty())
 		clause = read_chosen_constants<node>(clause, *chosen);
+	// own_step_body reads the conjuncts over fixed steps beside the always
+	// statement, and takes none inside it
+	const tref unscoped = clause;
 	clause = scope_bare_conjuncts_of_clause<node>(clause);
 	LOG_TRACE << "get_executable_spec/clause: " << LOG_FM(clause);
 	LOG_TRACE << "get_executable_spec/start_time: " << start_time;
@@ -9864,7 +9867,7 @@ result<tref> interpreter<node>::get_executable_spec(
 		&& time_budget_exhausted().empty() && !shared_deadline())
 	{
 		far_attempt_budget fb;
-		executable = own_step_body<node>(clause, start_time, aw_warm_up,
+		executable = own_step_body<node>(unscoped, start_time, aw_warm_up,
 			own);
 		const bool ran_out = fb.ran_out();
 		if (ran_out) {
