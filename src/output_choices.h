@@ -5,8 +5,8 @@
 // An always body such as `o1[t] != 0` or `o1[t] = i1[t] || o4[t] = 0` does not say
 // which value an output has, so an update of it is no rule of output_rules.h.
 // Where what is chosen at a step decides nothing about a later one, a run can
-// still keep the updates as they came and revise one by the next at the step
-// itself, when the inputs are known. docs/design/revision.md has the operator.
+// still keep the updates as they came and find at the step itself, when the
+// inputs are known, what is left of each. docs/design/revision.md has the operator.
 
 #ifndef __IDNI__TAU__OUTPUT_CHOICES_H__
 #define __IDNI__TAU__OUTPUT_CHOICES_H__
@@ -25,9 +25,10 @@
 
 namespace idni::tau_lang {
 
-/// @brief What the updates of a group of outputs ask, oldest first. At a step the
-/// answers allowed are those of the first, revised by each next one: the answers
-/// of the newer that change as few outputs as possible against what was allowed.
+/// @brief What the updates of a group of outputs ask, oldest first. A step goes
+/// through them from the newest to the oldest: each is kept where it can hold with
+/// those kept so far, and where it cannot, all of it but as few outputs as
+/// possible.
 /// @tparam node Tree node type.
 template <NodeType node>
 struct output_choices {
@@ -37,6 +38,8 @@ struct output_choices {
 	/// The clauses of each update, over the inputs, the outputs of the step and
 	/// earlier steps.
 	std::vector<htrefs> updates;
+	/// The number of each update (output_rule::said_at).
+	std::vector<int_t> said_at;
 	/// The outputs whose earlier steps the clauses read.
 	std::set<std::string> outputs_read;
 	/// The inputs the clauses name.
@@ -67,18 +70,17 @@ struct output_choices {
 		return same;
 	}
 
-	/// @brief Puts @p clauses after the updates before them. One that repeats
-	/// the last says nothing new.
-	/// @return Whether they were added.
-	bool add(const htrefs& clauses) {
-		auto same = [](const htrefs& u, const htrefs& v) {
-			return std::ranges::equal(u, v,
-				[](const htref& a, const htref& b) {
-					return tau::subtree_equals(a->get(),
-						b->get()); });
-		};
-		if (!updates.empty() && same(clauses, updates.back()))
-			return false;
+	/// @brief Whether two updates say the same, as they are written.
+	static bool same(const htrefs& u, const htrefs& v) {
+		return std::ranges::equal(u, v, [](const htref& a, const htref& b) {
+			return tau::subtree_equals(a->get(), b->get()); });
+	}
+
+	/// @brief Puts @p clauses, said by the update number @p at, after the updates
+	/// before them. An older one that says the same leaves: it could only be kept
+	/// where this one is, or give way as this one has.
+	/// @return Whether they were added: not where the last says the same.
+	bool add(const htrefs& clauses, int_t at) {
 		for (const htref& c : clauses)
 			for (tref v : tau::get(c->get()).select_top(
 				is_child<node, tau::io_var>))
@@ -94,30 +96,65 @@ struct output_choices {
 					outputs.push_back(tau::geth(
 						tau::get(tau::bf, v)));
 			}
-		updates.push_back(named(clauses));
-		// Two updates of one output that take turns: A, B, A, B leaves what
-		// B, A, B does, whatever was before.
-		if (const size_t n = updates.size(); outputs.size() == 1 && n > 3
-			&& same(updates[n - 4], updates[n - 2])
-			&& same(updates[n - 3], updates[n - 1]))
-				updates.erase(updates.end() - 4);
+		htrefs asks = named(clauses);
+		if (!updates.empty() && same(asks, updates.back())) {
+			said_at.back() = at;
+			return false;
+		}
+		for (size_t k = updates.size(); k-- > 0; )
+			if (same(asks, updates[k])) {
+				updates.erase(updates.begin() + k);
+				said_at.erase(said_at.begin() + k);
+			}
+		updates.push_back(std::move(asks));
+		said_at.push_back(at);
 		return true;
+	}
+
+	/// @brief Puts in the clauses @p said, each with the number of the update that
+	/// said it, in the order of the numbers. Those of one update are one.
+	void add_in_order(std::vector<std::pair<int_t, htrefs>> said) {
+		std::ranges::stable_sort(said, {},
+			[](const auto& s) { return s.first; });
+		for (size_t i = 0; i < said.size(); ) {
+			const int_t at = said[i].first;
+			htrefs clauses;
+			for (; i < said.size() && said[i].first == at; ++i)
+				clauses.insert(clauses.end(), said[i].second.begin(),
+					said[i].second.end());
+			add(clauses, at);
+		}
+	}
+
+	/// @brief Notes that the update number @p at said @p clauses again, which
+	/// asked nothing new.
+	/// @return Whether an update asks just that.
+	bool again(const htrefs& clauses, int_t at) {
+		const htrefs asks = named(clauses);
+		for (size_t k = 0; k < updates.size(); ++k)
+			if (same(asks, updates[k])) {
+				said_at[k] = at;
+				return true;
+			}
+		return false;
 	}
 
 	/// @brief The always body the updates stand for.
 	tref body() const {
 		trefs asks, outs;
 		for (const htrefs& u : updates) asks.push_back(all_of(u));
+		std::ranges::reverse(asks);
 		for (const htref& o : outputs) outs.push_back(o->get());
 		return written_out(asks, outs);
 	}
 
 	/**
-	 * @brief The answers left by @p asks, oldest first, as one formula.
+	 * @brief The answers left by @p asks, newest first, as one formula.
 	 *
-	 * With T the answers left so far and U the next update, the answers y are
+	 * With G the answers left by the newer ones and U the next older one, the
+	 * answers y are
 	 *
-	 *     U(y) && ex x (T(x) && !(ex r, z (T(r) && U(z) && less)))
+	 *     G(y) && ex x (U(x) && !(ex r, z (U(r) && G(z) && less)))
 	 *
 	 * where x and y, and r and z, agree on every output U does not speak of,
 	 * and `less` says that r and z differ in fewer outputs than x and y do. The
@@ -144,14 +181,14 @@ struct output_choices {
 				return it->second;
 			trefs x = y, r, z, vs, ws;
 			for (size_t i = 0; i < m; ++i)
-				r.push_back(bound(j, 0, i));
-			z = r;
-			ws = r;
+				z.push_back(bound(j, 0, i));
+			r = z;
+			ws = z;
 			for (size_t i : about) {
 				x[i] = bound(j, 2, i);
 				vs.push_back(x[i]);
-				z[i] = bound(j, 1, i);
-				ws.push_back(z[i]);
+				r[i] = bound(j, 1, i);
+				ws.push_back(r[i]);
 			}
 			tref within = tau::_T(), fewer = tau::_F();
 			for (size_t i : about) {
@@ -163,10 +200,10 @@ struct output_choices {
 					tau::build_wff_and(kept, changed));
 			}
 			const tref less = some(ws, tau::build_wff_and(
-				tau::build_wff_and(left(j - 1, r), put(asks[j], outs, z)),
+				tau::build_wff_and(left(j - 1, z), put(asks[j], outs, r)),
 				tau::build_wff_and(within, fewer)));
-			const tref fm = tau::build_wff_and(put(asks[j], outs, y),
-				some(vs, tau::build_wff_and(left(j - 1, x),
+			const tref fm = tau::build_wff_and(left(j - 1, y),
+				some(vs, tau::build_wff_and(put(asks[j], outs, x),
 					tau::build_wff_neg(less))));
 			done.emplace(std::pair{ j, y }, fm);
 			return fm;
@@ -175,8 +212,8 @@ struct output_choices {
 	}
 
 	/**
-	 * @brief The updates as definitions, one or two for each, each speaking of
-	 * the one before: text that grows by what an update says.
+	 * @brief The updates as definitions, the newest first, one or two for each,
+	 * each speaking of the one before: text that grows by what an update says.
 	 * @param[in,out] n The number of the last definition written.
 	 * @param[out] last The call of the last one with the outputs of the step.
 	 * @param back Whether the specification printed reads an earlier step. A
@@ -250,8 +287,8 @@ struct output_choices {
 			const std::vector<std::string>& vs) {
 				return name + "(" + list(vs, {}) + passed + ")"; };
 		std::string text, before;
-		for (const htrefs& u : updates) {
-			const tref asks = all_of(u);
+		for (size_t j = updates.size(); j-- > 0; ) {
+			const tref asks = all_of(updates[j]);
 			const std::vector<size_t> about = spoken(asks, outs);
 			if (about.empty()) continue;
 			const std::string k = std::to_string(++n), rule = "r" + k,
@@ -267,18 +304,12 @@ struct output_choices {
 			};
 			if (before.empty())
 				text += rule + head + said(names) + ". ";
-			else if (about.size() == 1) {
-				const size_t i = about.front();
-				auto other = names;
-				other[i] = xs[i];
-				text += rule + head + said(names) + " && ("
-					+ call(before, names) + " || !(ex "
-					+ list(ys, types) + " (" + call(before, ys)
-					+ " && " + said(ys) + "))"
-					+ (m == 1 ? "" : " && (ex " + xs[i] + types[i]
-						+ " " + call(before, other) + ")")
-					+ "). ";
-			} else {
+			else if (about.size() == 1)
+				text += rule + head + call(before, names) + " && ("
+					+ said(names) + " || !(ex " + list(ys, types)
+					+ " (" + call(before, ys) + " && " + said(ys)
+					+ "))). ";
+			else {
 				const std::string update = "u" + k;
 				auto x = names, z = ys;
 				std::vector<std::string> vs, vt, ws = ys, wt = types;
@@ -297,9 +328,9 @@ struct output_choices {
 						+ kept + " && " + changed;
 				}
 				text += update + head + said(names) + ". "
-					+ rule + head + call(update, names)
+					+ rule + head + call(before, names)
 					+ " && (ex " + list(vs, vt) + " ("
-					+ call(before, x) + " && !(ex "
+					+ call(update, x) + " && !(ex "
 					+ list(ws, wt) + " (" + call(before, ys)
 					+ " && " + call(update, z) + within + " && ("
 					+ fewer + "))))). ";
@@ -360,6 +391,25 @@ struct output_choices {
 			if (tau::get(fm).find_top([&](tref n) {
 				return tau::subtree_equals(n, outs[i]); }))
 					about.push_back(i);
+		return about;
+	}
+
+	/// @brief The positions of the outputs @p outs to which one of @p clauses gives
+	/// one value.
+	static std::set<size_t> settled(const trefs& clauses, const trefs& outs) {
+		std::set<size_t> about;
+		for (tref c : clauses) {
+			if (!tau::get(c).child_is(tau::bf_eq)) continue;
+			for (size_t side : { size_t{ 0 }, size_t{ 1 } }) {
+				const tref o = tau::get(c)[0].child(side),
+					v = tau::get(c)[0].child(1 - side);
+				if (tau::get(v).find_top(is<node, tau::variable>))
+					continue;
+				for (size_t i = 0; i < outs.size(); ++i)
+					if (tau::subtree_equals(o, outs[i]))
+						about.insert(i);
+			}
+		}
 		return about;
 	}
 

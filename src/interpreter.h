@@ -876,11 +876,14 @@ struct run_revision {
 	rules_registry rule_parts_;
 	/// The parts a revision made of updates that leave their outputs a choice
 	/// (plan_by_rules_), by their single continuation: the always body the
-	/// updates stand for (output_choices::body). A step revises one update by
-	/// the next (choices_at_step_) in place of that body.
+	/// updates stand for (output_choices::body). A step goes through the updates
+	/// (choices_at_step_) in place of that body.
 	using choices_registry = std::unordered_map<tref,
 		std::shared_ptr<const output_choices<node>>>;
 	choices_registry choice_parts_;
+	/// How many updates the run has taken, those that asked nothing new included
+	/// (output_rule::said_at).
+	int_t updates_taken_ = 0;
 	/// The statements given so far, those of the first specification included,
 	/// for preview(); null until the first update. Shared by the copies of a run,
 	/// and replaced as a whole by an update.
@@ -1019,7 +1022,7 @@ struct run_step {
 		int_t step;
 		htref value;
 	};
-	/// What revise_choice_ found at the last two steps, by its two formulas:
+	/// What keep_older_ found at the last two steps, by its two formulas:
 	/// a step that brings the inputs of the step before asks nothing again.
 	struct choice_answers {
 		using by_question = std::map<std::pair<tref, tref>,
@@ -1246,6 +1249,7 @@ private:
 	using typename run_revision<node>::rules_registry;
 	using run_revision<node>::rule_parts_;
 	using run_revision<node>::choice_parts_;
+	using run_revision<node>::updates_taken_;
 	using run_revision<node>::given_;
 	using typename run_revision<node>::choices_registry;
 	using run_revision<node>::demote_failure_;
@@ -2331,17 +2335,17 @@ private:
 	/// @p part asks (rules_of_, choices_of_).
 	bool by_lookup_(const htrefs& part) const {
 		return rules_of_(part) || choices_of_(part); }
-	/// @brief What the updates @p of leave to the outputs at step @p t: each
-	/// is revised by the next one. A clause that reads a step before step 0
-	/// asks nothing.
+	/// @brief What the updates @p of leave to the outputs at step @p t: from
+	/// the newest to the oldest each is kept as far as it can be. A clause that
+	/// reads a step before step 0 asks nothing.
 	/// @param values What the clauses read; without one of them, or with none
 	/// at all, the formula for every value.
 	result<tref> choices_at_step_(const output_choices<node>& of, int_t t,
 		const assignment<node>* values);
-	/// @brief The answers of @p asks that change as few of the outputs @p outs
-	/// as possible against @p left: those of both where there are any. The
-	/// two name no other stream.
-	result<tref> revise_choice_(tref left, tref asks, const trefs& outs);
+	/// @brief The answers of @p newer that @p older has too, or where there are
+	/// none, those that differ from one of @p older in as few of the outputs
+	/// @p outs as possible. The two name no other stream.
+	result<tref> keep_older_(tref newer, tref older, const trefs& outs);
 	/// @brief The text of the revised specification @p fm of @p plan.
 	std::string spec_text_(const update_plan& plan, tref fm) const;
 	/// @brief The text of the parts @p spec, those in @p made or in

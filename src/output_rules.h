@@ -39,6 +39,16 @@ struct output_rule {
 	htref says;
 	/// The term of `says`.
 	htref value;
+	/// The number of the update that said it last, 0 for the first
+	/// specification: the age of a rule where it meets those of other outputs.
+	int_t said_at = 0;
+
+	/// @brief Whether @p other says the same, as it is written.
+	bool same_as(const output_rule& other) const {
+		return tree<node>::subtree_equals(when->get(), other.when->get())
+			&& tree<node>::subtree_equals(says->get(),
+				other.says->get());
+	}
 };
 
 /// @brief The rules of one output, oldest first: the newest that speaks at a step

@@ -172,7 +172,9 @@ what the rules that take their place read: `o1[t] != 0` under `o1[t] = o2[t-1]` 
 program that plays no 0 in `o2`.
 
 A rule the running ones ask already is left out (`rules_ask_already_`), so an update that
-says nothing new leaves the revision number alone and the list as long as it was. The
+says nothing new leaves the revision number alone and the list as long as it was. If a rule of
+the list says the same, it counts as said now: its age decides once a later update ties
+its output to others. The
 question about the whole list grows faster than the list (40 ms with 160 undecided
 conditions, 200 ms with 320), so the newest rule that says another thing is asked about
 first: mostly the update differs there, and nothing more is asked. A rule
@@ -182,18 +184,38 @@ it that is still in the list gives the value, and else the output is free.
 **Updates that leave a choice are revised at the step** (`output_choices.h`,
 `choices_at_step_`). `o1[t] != 0` gives no value, so there is no rule to look up. But each update has
 an answer after every past, so no choice at a step leaves a later one without an answer, and
-the operator can be applied when the inputs and the past are known. A group of outputs keeps
-its updates in order, and a step folds them, oldest first: with `T` what is left so far and
-`U` the next update, the answers are those of both where there are any, and else
+the operator can be applied when the inputs and the past are known.
 
-    the answers of U that differ from some answer of T in as few outputs as possible
+The definition, for the outputs that the statements tie together: `R(0)` is what the first
+specification allows at the step, and `R(k)` is what the update `U(k)` has in common with `R(k-1)`
+where that has an answer, else `U(k)` alone. A group of outputs keeps its updates with their age
+(`output_rule::said_at`, `output_choices::said_at`), and a step goes through them from the newest to
+the oldest: with `G` what is left so far and `U` the next older one, the answers are those of
+both where there are any, and else
 
-where few is meant by inclusion (`revise_choice_`). For a group of one output that is `U` alone,
-as for the alternatives. For more it keeps what the alternatives lose: they drop all that
-the group had, this only the outputs that have to change, so an output an update does not speak
-of stays. It also makes the grouping harmless: revising two groups that share nothing as
-one gives the same as each by itself, so a clause that joins two groups puts their lists one
-after the other, and how the clauses are worded has no influence.
+    the answers of G that differ from some answer of U in as few outputs as possible
+
+where few is meant by inclusion (`keep_older_`). What comes out always lies in `R`. Where `R` leaves
+a choice, the older updates
+decide: an output stays as it was where it can. With `o2 = i1` and `o3 = o2` running and
+`i1 = 0`, the update `o2 = 1` leaves `o2 = 1, o3 = 0`, and `o3 = o2` after it plays `1, 1`. By the fewest
+changes alone `0, 0` would do as well, and the update `o2 = 1` would be lost.
+
+The age counts where a later update ties outputs that were apart: after `o1 = 1`, `o2 = 1` and
+`o2 = 0`, one for each output, `o1 = o2` plays `0, 0`, since `o2 = 0` is newer than `o1 = 1`. The clauses of
+one update are one, however they are worded. An update that says the same as an older one takes
+its place at the top: the older one could only be kept where the newer is, so it leaves, and
+updates that take turns do not make a list longer. One that asks nothing new is noted as said
+again.
+
+Two ages are not known, and then what comes out can lie outside `R`, only where a later update ties
+outputs that were apart. An update that asks nothing new, but in other words than the rule that
+says it, does not renew that rule: adding it would make the list longer with every such update. And
+a part that the revision operator made of several updates counts as said by the last of them.
+
+Outputs that no clause ties together at the step are asked apart (`keep_older_`), so how many have to
+change is a question about a few. The answers are the same as for all at once: a smallest set of
+outputs to change is made of one for each of these sets.
 
 What a program chooses at a step can still decide whether an older rule fits at a later
 one, when that rule reads the output. The operator does not look for it: a rule is
@@ -206,13 +228,9 @@ step (`two_values`). A counter beside a value it must not take is none: asked fo
 the question would count up to that value. With the answer yes the update goes the way
 of the alternatives, which looks ahead.
 
-Two updates of one output that take turns do not make the list longer: A, B, A, B leaves what
-B, A, B does. Longer turns, or two outputs, have no
-such short form: which older update still counts depends on all of them.
-
-A step asks one small question for each update from the last one that leaves a single answer
-on. The answers are kept for one step (`choice_answers_`), so a step with the inputs of the
-step before asks nothing.
+A step stops as soon as every output of the group has one answer left. Until then it asks one
+small question for each older update that is not told by the values already given. The answers are
+kept for one step (`choice_answers_`), so a step with the inputs of the step before asks nothing.
 
 The part has one formula here too (`output_choices::written_out`), for `this`, the game and
 an update of another form. It names what was allowed before twice for each update. As a tree
