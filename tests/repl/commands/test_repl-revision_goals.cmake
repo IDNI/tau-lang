@@ -176,3 +176,35 @@ add_multiline_repl_test(revision_goals-a_choice_of_goals_is_kept_with_the_update
 	"o3\\[[123]\\] *:= 1\n"
 	STDIN "run 4 steps G(u[t] = i1[t] && o1[t]:bv[1] = 1 && o2[t]:bv[1] = o5[t]:bv[1] && o5[t]:bv[1] = 1 && o3[0]:bv[1] = 0) && ((F ([t > 0] && o2[t]:bv[1] = 0)) || (F ([t > 0] && o3[t]:bv[1] = 1)))\\nG(o2[t]:bv[1] = 1 && o5[t]:bv[1] = 0)\\nF\\nF\\nF\\nq\\nq\\n"
 	FAIL_REGEX "o1\\[[0-9]\\] *:= 0|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
+
+# After an update the run can play one of two alternatives at each step: here the
+# rule o1 = i1 together with the update, or the update alone where the input is 1
+# at the step it names. The next update, of another output, is decided by the data
+# game: the alternatives are no choice of the game, which would play the second from
+# then on, and o1 would be 0 at every step.
+foreach(_case "bv|:bv[1]" "sbf|:sbf")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _t)
+	add_multiline_repl_test(revision_goals-alternatives_are_no_choice_${_name}
+		"o1\\[1\\] *:= [0F]\n.*o1\\[2\\] *:= [1T]\n.*o1\\[3\\] *:= [1T]\n.*o1\\[4\\] *:= [1T]\n"
+		STDIN "run 5 steps G(u[t] = i1[t]) && G(o1[t]${_t} = i2[t]${_t})\\nG([t = 0] -> o1[t]${_t} = 0)\\n1\\nG([t = 0] -> o2[t]${_t} = 1)\\n1\\nF\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+		FAIL_REGEX "Error|Assertion|Aborted|no update was performed" REQUIRES bv)
+endforeach()
+add_multiline_repl_test(revision_goals-alternatives_are_no_choice_a_step_later
+	"o1\\[1\\] *:= 0\n.*o1\\[2\\] *:= 1\n.*o1\\[3\\] *:= 1\n.*o1\\[4\\] *:= 1\n"
+	STDIN "run 5 steps G(u[t] = i1[t]) && G(o1[t]:bv[1] = i2[t]:bv[1])\\nG([t = 0] -> o1[t]:bv[1] = 0)\\n1\\nF\\n1\\nG([t = 0] -> o2[t]:bv[1] = 1)\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+	FAIL_REGEX "Error|Assertion|Aborted|no update was performed" REQUIRES bv)
+# A union leaves a disjunction too, by the user's own will. An update that
+# contradicts one operand revises it alone: o2 = 1 and u = i1 stay, so the update
+# after it is read.
+add_multiline_repl_test(revision_goals-an_update_after_a_union_is_read
+	"o3\\[2\\] *:= 0\n.*o3\\[3\\] *:= 0\n.*o5\\[3\\] *:= 1\n"
+	STDIN "run 4 steps G(u[t] = i1[t]) && G(o2[t]:bv[1] = 1)\\n{ always o3[t]:bv[1] = 1 }:tau | { always o4[t]:bv[1] = 1 }:tau\\nalways o3[t]:bv[1] = 0\\nalways o5[t]:bv[1] = 1\\nF\\nq\\nq\\n"
+	FAIL_REGEX "o2\\[[123]\\] *:= 0|w_ps[^\\n]*:=|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
+# The first update names no step, so the alternatives stay whatever else is
+# written: o1 gives way to it where i2 is 1 only.
+add_multiline_repl_test(revision_goals-alternatives_of_an_input_are_no_choice
+	"o1\\[1\\] *:= 0\n.*o1\\[2\\] *:= 1\n.*o1\\[3\\] *:= 1\n.*o1\\[4\\] *:= 1\n"
+	STDIN "run 5 steps G(u[t] = i1[t]) && G(o1[t]:bv[1] = 1) && G(o3[t]:bv[1] = i2[t]:bv[1])\\nG(i2[t]:bv[1] = 1 -> o1[t]:bv[1] = 0)\\n0\\nG([t = 0] -> o2[t]:bv[1] = 1)\\n1\\nF\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\n"
+	FAIL_REGEX "Error|Assertion|Aborted|no update was performed" REQUIRES bv)

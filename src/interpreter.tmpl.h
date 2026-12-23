@@ -8785,6 +8785,51 @@ static bool goal_body_nests_temporal(tref body) {
 	}) != nullptr;
 }
 
+// The alternatives @p alts of a part, of which a step plays the first that
+// solves there, as one always statement, whose body says which plays: `b0 ||
+// (!s0 && b1) || ...`, s the inputs `ex o. b` a body has a solution for, o the
+// outputs of the step (pwr_exists_current_outputs). As `(G b0) || (G b1)`, the
+// formula of the part (part_alts_fm), a game could keep to b1 where the run plays
+// b0. nullptr when an alternative is no conjunction of always statements about
+// their own step (a time constraint aside), or holds hidden streams or an
+// uninterpreted constant, or when an s keeps a quantifier.
+template <NodeType node>
+static tref alternatives_as_one(const htrefs& alts) {
+	using tau = tree<node>;
+	tref one = nullptr, none = nullptr;
+	for (size_t k = 0; k < alts.size(); ++k) {
+		trefs cs, bodies;
+		::idni::tau_lang::gather_top_conjuncts<node>(alts[k]->get(), cs);
+		for (tref c : cs) {
+			if (tau::get(c).equals_T()) continue;
+			if (!tau::get(c).child_is(tau::wff_always)) return nullptr;
+			bodies.push_back(tau::trim2(c));
+		}
+		if (bodies.empty()) return nullptr;
+		tref body = build_wff_and<node>(bodies);
+		if (goal_body_nests_temporal<node>(body)
+			|| !hidden_prefixes<node>(body).empty()
+			|| tau::get(body).find_top(is_uconst<node>)) return nullptr;
+		for (tref v : tau::get(body).select_top(is_child<node, tau::io_var>))
+			if (is_io_initial<node>(v) || get_io_var_shift<node>(v) != 0)
+				return nullptr;
+		one = one ? tau::build_wff_or(one, tau::build_wff_and(none, body))
+			: body;
+		if (k + 1 == alts.size()) break;
+		auto solves = pwr_exists_current_outputs<node>(body);
+		if (!solves.has_value()) return nullptr;
+		auto s = normalize_non_temp<node>(solves.value());
+		if (!s.has_value()
+			|| tau::get(s.value()).find_top(is_quantifier<node>))
+				return nullptr;
+		tref not_s = build_wff_neg<node>(s.value());
+		none = none ? tau::build_wff_and(none, not_s) : not_s;
+	}
+	if (!one) return nullptr;
+	if (auto n = normalize_non_temp<node>(one); n.has_value()) one = n.value();
+	return tau::build_wff_always(one);
+}
+
 // Whether the obligation of the sometimes statement @p st, issued at a step
 // s, can differ from the same statement issued at a later step u, when no
 // step from s to u-1 met it (goal_body_at). It cannot when the body nests
@@ -11529,6 +11574,9 @@ result<typename interpreter<node>::update_plan>
 	// are read, which can change the statement.
 	// A part the run has not begun to ask as a whole starts later than the
 	// revision; its text does not say so (asked_from_step).
+	// Whether a part keeps alternatives, of which a step plays the first that
+	// solves, as `(G a) || (G b)`: alternatives_as_one says which part does not.
+	bool alternatives_left = false;
 	auto running_safety_spec = [&]() {
 		auto spec = original_spec;
 		for (size_t i = 0; i < spec.size(); ++i) {
@@ -11540,6 +11588,10 @@ result<typename interpreter<node>::update_plan>
 					fm = asked_from_step<node>(fm, steps.whole_from);
 				alt = tree<node>::geth(fm);
 			}
+			if (spec[i].first.size() < 2) continue;
+			if (tref one = alternatives_as_one<node>(spec[i].first))
+				spec[i].first = { tree<node>::geth(one) };
+			else alternatives_left = true;
 		}
 		return read_chosen_constants<node>(spec_partition_fm(spec),
 			chosen);
@@ -11696,8 +11748,12 @@ result<typename interpreter<node>::update_plan>
 	// type tau compiles to one, and as an earlier union
 	// leaves one) is one conjunct with all its outputs: it is
 	// kept, or revised, as a whole, and what stands beside it apart from it.
+	// The alternatives of a part of a safety run are no such choice: taken as
+	// one, the game could keep to the second from now on where the run plays
+	// the first. Where some are left, the running specification is revised as
+	// a whole, path by path, the first one first.
 	tref revised_part = running, kept = tau::_T();
-	{
+	if (!alternatives_left) {
 		union_find_with_sets<decltype(stream_comp), node> uf(stream_comp);
 		auto parts = create_spec_partition(running, uf);
 		trefs update_reps;
@@ -11823,13 +11879,14 @@ result<typename interpreter<node>::update_plan>
 	bool undecided = false;
 	std::vector<candidate> candidates;
 	// Whether @p f is built with `&&` and `||` alone from step formulas and
-	// from always and sometimes statements of step formulas.
-	auto is_choice = [](tref f) {
+	// from always and sometimes statements of step formulas; from sometimes
+	// statements only where alternatives are left (above).
+	auto is_choice = [&](tref f) {
 		std::function<bool(tref)> walk = [&](tref n) {
 			const auto& t = tau::get(n);
 			if (t.child_is(tau::wff_and) || t.child_is(tau::wff_or))
 				return walk(t[0].first()) && walk(t[0].second());
-			if (t.child_is(tau::wff_always)
+			if ((t.child_is(tau::wff_always) && !alternatives_left)
 				|| t.child_is(tau::wff_sometimes))
 					n = tau::trim2(n);
 			return !goal_body_nests_temporal<node>(n);
