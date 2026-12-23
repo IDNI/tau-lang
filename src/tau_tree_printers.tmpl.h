@@ -834,20 +834,24 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 	// The constant held by the term @p b printed at the width @p target,
 	// narrower than its type, when its value fits: that type. A constant
 	// folded from a cast of the rule (`{ 200 }:bv[9]` after `x =
-	// {200}:bv[8]`) would widen its operator printed at its own width.
+	// {200}:bv[8]`) would widen its operator printed at its own width, and
+	// so would a 0 that prints its type (`(bv[4]) (0:bv[4]-z:bv[4])`).
 	auto narrowed_const = [&](tref b, size_t target) -> size_t {
 		const auto& n = get(b);
 		if (target == 0 || !n.has_child()) return 0;
 		const auto& c = n.first_tree();
-		if (!c.is(ba_constant)) return 0;
-		const size_t ty = c.get_ba_type();
+		if (!c.is(ba_constant) && !c.is(bf_f)) return 0;
+		const size_t ty = c.is(bf_f) ? bf_type(b) : c.get_ba_type();
 		if (!ty || is_untyped<node>(ty)
 			|| !pack_type_has_arith_ops<node>(ty)) return 0;
 		const auto w = type_width(ty);
-		const std::string s = decimal_text(c);
-		if (!w || target >= *w || s.empty()) return 0;
-		const auto needed = width_needed(s, ty);
-		if (!needed || *needed > target) return 0;
+		if (!w || target >= *w) return 0;
+		if (!c.is(bf_f)) {
+			const std::string s = decimal_text(c);
+			if (s.empty()) return 0;
+			const auto needed = width_needed(s, ty);
+			if (!needed || *needed > target) return 0;
+		}
 		const auto id = pack_type_with_width<node>(ty,
 			static_cast<unsigned short>(target));
 		return id ? *id : 0;
@@ -2426,6 +2430,16 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 			case bf_t: {
 				// (printed with its type already)
 				if (t.is(bf_t) && is_signed(t.get_ba_type())) break;
+				// a 0 at the width that gives its operator its own
+				// (off_text, op_plan)
+				if (const arith_frame* f = arith_frame_at(ref);
+					f && f->how == arith_print::const_narrow)
+				{
+					if (tref type_tree = ba_types<node>
+						::type_tree_or_null(f->type); type_tree)
+							out(get(type_tree)), type_printed = true;
+					break;
+				}
 				// pretty_printer_all_types: the type of a typed 0 or 1
 				// (`1:bv[2]`), which inference keeps in the node as it does
 				// for a variable. Printed without it, a core of constants

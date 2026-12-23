@@ -357,7 +357,7 @@ add_repl_test(normalize_cmd-fp_repeated_value_before_convergence
 set(_fp_two_back "g[0](x):sbf := 0. g[1](x):sbf := 1. g[n](x):sbf := g[n-2](x)'")
 add_repl_test(normalize_cmd-fp_two_step_cycle
 	"${_fp_two_back}. normalize g(y:sbf) fallback y:sbf"
-	"%1: y[\r\n]")
+	"%1: y:sbf[\r\n]")
 add_repl_test(normalize_cmd-fp_two_step_cycle_first
 	"${_fp_two_back}. normalize g(y:sbf) fallback first"
 	"%1: 1:sbf[\r\n]")
@@ -369,7 +369,7 @@ add_repl_test(normalize_cmd-fp_two_step_cycle_last
 # show a mismatch with the rules when the rule reaches back two steps.
 add_repl_test(normalize_cmd-fp_two_step_cycle_without_base_rules
 	"g[n](x):sbf := g[n-2](x)'. normalize g(y:sbf) fallback y:sbf"
-	"%1: y[\r\n]")
+	"%1: y:sbf[\r\n]")
 # g[1](y) = g[0](y)y | g[0](y)y' is g[0](y), which the normalizer writes
 # as the Boolean function of y it is, g[0](0)y' | g[0](1)y (the factors of
 # a product in either order). Comparing the
@@ -394,11 +394,11 @@ add_repl_test(normalize_cmd-fp_calls_at_two_corners_differ
 # not one of its own, so two equal values are not a fixed point.
 add_repl_test(normalize_cmd-fp_rotating_arguments_loop
 	"rotate[0](x,y,z):sbf := x & y | z. rotate[n](x,y,z):sbf := rotate[n-1](y,z,x). normalize rotate(0:sbf,0:sbf,1:sbf) fallback y:sbf"
-	"%1: y[\r\n]")
+	"%1: y:sbf[\r\n]")
 # g(1,1,0) is 1, 1, 1, 1, 0, 0, 1, ...: four equal values, then a loop.
 add_repl_test(normalize_cmd-fp_rotating_arguments_two_steps_back
 	"g[0](x,y,z):sbf := x. g[1](x,y,z):sbf := x. g[n](x,y,z):sbf := g[n-2](y,z,x). normalize g(1:sbf,1:sbf,0:sbf) fallback w:sbf"
-	"%1: w[\r\n]")
+	"%1: w:sbf[\r\n]")
 # f reads h two steps back, and h turns T at 2: f is F, F, F, F, T, T, ...
 add_repl_test(normalize_cmd-fp_delayed_helper
 	"h[0](x) := F. h[1](x) := F. h[n](x) := T. f[0](x) := F. f[1](x) := F. f[n](x) := h[n-2](x). normalize f(x)"

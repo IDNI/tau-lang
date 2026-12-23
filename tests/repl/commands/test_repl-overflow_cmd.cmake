@@ -1594,6 +1594,18 @@ add_repl_test(overflow_cmd-shift_as_a_product_reads_back
 	"overflow off. n x:bv[8] << {3} = {40}:bv[11]. n (bv[11]) ({ 8 }:bv[11]*x:bv[8]) = { 40 }:bv[11]"
 	"%1: \\(bv\\[11\\]\\) \\(\\{ 8 \\}:bv\\[11\\]\\*x:bv\\[8\\]\\) = \\{ 40 \\}:bv\\[11\\][\r\n].*%2: \\(bv\\[11\\]\\) "
 	FAIL_REGEX "have widths|Error" REQUIRES bv)
+# A 0 beside an operand of the width rule prints at the width that gives the
+# operator its own: at that of the operator, each n took one more bit.
+add_repl_test(overflow_cmd-complement_to_zero_reads_back
+	"overflow off. n x:bv[4] ^ (bv[4]) (0:bv[4] - z:bv[4]) = 0. n x:bv[4] ^ (bv[4]) (bv[5]) (0:bv[4] - z:bv[4]) = 0"
+	"%1: x\\^\\(bv\\[4\\]\\) (\\(bv\\[5\\]\\) )?\\(0:bv\\[4\\]-z:bv\\[4\\]\\) = 0[\r\n]"
+	FAIL_REGEX "bv\\[[67]\\]|Error" REQUIRES bv)
+# Under `overflow on` a signed value that is widened is read through exact
+# operators, but its result is text of `overflow on`: each cast is written.
+add_repl_test(overflow_cmd-signed_extension_under_on_keeps_its_casts
+	"n (int[6]) x:int[4] = z. n (int[6]) x:int[4] - z < 0"
+	"%1: z = [(]int\\[6\\][)] [^\r\n]*[(]bv\\[6\\][)] [^\r\n]*:bv\\[6\\]"
+	FAIL_REGEX "bv\\[5\\]|Error" REQUIRES bv)
 # the constants of a Boolean operator merge below an arithmetic one
 add_repl_test(overflow_cmd-constants_merge_below_a_quotient
 	"n {4}:bv[3] / ({1}:bv[3] ^ {2}:bv[3])" "%1: \\{ 1 \\}:bv\\[3\\][\r\n]"

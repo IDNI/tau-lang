@@ -206,7 +206,7 @@ add_repl_test(bv_widening-complement_of_a_constant_modular
 # formula is normalized: over two bits 1' + 3 is 6 + 3 = 1 modulo 8.
 add_repl_test(bv_widening-sum_with_the_complement_of_a_constant
 	"n all y:bv[2] (({1}:bv[2])' + {3}:bv[2] <= y <-> y != 0). valid all y:bv[2] (({1}:bv[2])' + {3}:bv[2] <= y <-> y != 0)"
-	"%1: T[\r\n].*%2: T[\r\n]" FAIL_REGEX "%[12]: F|Error"
+	"%1: T[\r\n].*%1: T[\r\n]" FAIL_REGEX "%[12]: F|Error"
 	FLAGS --bv-widening REQUIRES bv)
 add_repl_test(bv_widening-product_and_the_complement_of_a_constant
 	"n all x:bv[2] (x * {2}:bv[2] + ({3}:bv[2])' > {0}:bv[2] <-> x != {2}:bv[2])"

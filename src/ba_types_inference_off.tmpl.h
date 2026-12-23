@@ -250,8 +250,8 @@ bool off_arith_type(size_t type) {
 
 /**
  * @brief @p answer, what an elimination or normalization gave about @p fm,
- * with its arithmetic marked exact when @p fm holds a node marked exact;
- * @p answer itself otherwise.
+ * with its arithmetic marked exact under `overflow off` when @p fm holds a
+ * node marked exact; @p answer itself otherwise.
  *
  * The engines build their arithmetic anew (`x + y = z` as `z = y + x`, a
  * written shift as a product) without the marks of the width rule: left so,
@@ -263,11 +263,17 @@ bool off_arith_type(size_t type) {
  * printer), and the answer is used as its tree. A cast that widens an operand
  * of an operator, and one of a quotient, remainder or right shift, is marked
  * too: the rule builds both again, so the text leaves them out where it can.
+ *
+ * Under `overflow on` the answer stays as it is: the bits of a signed value
+ * are read through a few exact nodes in both modes (lower_bv_readings), which
+ * say nothing of the arithmetic around them, and `overflow on` reads each cast
+ * as it is written.
  */
 template <NodeType node>
 tref off_marked_as(tref fm, tref answer) {
 	using tau = tree<node>;
-	if (!fm || !answer || !off_is_exact<node>(fm)) return answer;
+	if (!arith_overflow_off || !fm || !answer || !off_is_exact<node>(fm))
+		return answer;
 	auto is_op = [](const tau& t) {
 		return off_detail::is_arith_nt(t.get_type(), tau::bf_add,
 			tau::bf_sub, tau::bf_mul, tau::bf_div, tau::bf_mod,
