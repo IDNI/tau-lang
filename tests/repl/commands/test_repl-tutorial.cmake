@@ -46,13 +46,13 @@ tutorial_demo_test(0.5-numbers "${_T}" "${_F}" "${_F}" "${_T}" "${_F}")
 
 # The finished program as a file: a press heats, a press with the window open does not.
 add_raw_repl_test(tutorial-house_file
-	"printf '1\\n0\\n1\\n1\\nq\\n' | ${TAU_RUN} \"${CMAKE_SOURCE_DIR}/examples/house/house.tau\""
+	"printf '1\\n0\\n1\\n1\\n\\n' | ${TAU_RUN} \"${CMAKE_SOURCE_DIR}/examples/house/house.tau\""
 	"heat\\[0\\] *:= 1.*heat\\[1\\] *:= 0" SPEC "${CMAKE_SOURCE_DIR}/examples/house/house.tau"
 	TIMEOUT 60 REQUIRES bv hostfs)
 
 # The program with orders as a file: a press heats, and the order to heat always is
 # not taken, so with the window open it does not heat, pressed or not.
 add_raw_repl_test(tutorial-orders_file
-	"printf '1\\nT\\n0\\n1\\nalways heat[t] = 1\\n1\\n0\\nT\\n1\\nq\\n' | ${TAU_RUN} \"${CMAKE_SOURCE_DIR}/examples/house/orders.tau\""
+	"printf '1\\nT\\n0\\n1\\nalways heat[t] = 1\\n1\\n0\\nT\\n1\\n\\n' | ${TAU_RUN} \"${CMAKE_SOURCE_DIR}/examples/house/orders.tau\""
 	"heat\\[0\\] *:= 1.*heat\\[1\\] *:= 0.*heat\\[2\\] *:= 0" SPEC "${CMAKE_SOURCE_DIR}/examples/house/orders.tau"
 	TIMEOUT 60 REQUIRES bv hostfs)

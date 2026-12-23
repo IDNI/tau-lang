@@ -1,5 +1,5 @@
 # The heating of a house that takes orders while it runs, and one rule no order can remove.
-# Run it with `tau orders.tau`. It asks for button, say and window at each step; `T` says nothing, q at the button ends it.
+# Run it with `tau orders.tau`. It asks for button, say and window at each step; `T` says nothing, an empty line ends it.
 
 button : bv[1] := in console.
 window : bv[1] := in console.

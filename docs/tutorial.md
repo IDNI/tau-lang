@@ -11,14 +11,14 @@ program. Three things follow, and this tutorial shows each on one small example,
 You need to know a little logic ("and", "or", "if ... then") and nothing about Tau. The [README](../README.md) is the
 reference; look there when you want all the details of something.
 
-**How to follow.** Install Tau ([README](../README.md#installing-the-tau-language-framework)), type `tau -b false` (without `-b false` a run
-ends with a page of timings), and type the lines after `tau>`. Below them stands the answer, shortened: Tau also prints a number in
-front of it (`%1: T`), and a run prints its rules first; both are left out here. Each part is also a script in `demos/`, tested with
-every version:
+**How to follow.** Install Tau ([README](../README.md#installing-the-tau-language-framework)), type `tau -b false` (without `-b false`
+every answer comes with a list of timings), and type the lines after `tau>`. Below them stands the answer, shortened: Tau also numbers
+it (`%1: T`), repeats each declaration and each rule with a name, and prints the rules of a run before it starts. Each part is also a
+script in `demos/`, tested with every version:
 
 ```sh
 cd demos
-tau -X < demo_0.1-rules_of_two_people.tau
+tau -b false -X < demo_0.1-rules_of_two_people.tau
 ```
 
 ## 1. One rule
@@ -143,7 +143,8 @@ always (window[t] = 1 -> heat[t] = 0).
 always (heat[t] = 1 -> button[t] = 1).
 ```
 
-`tau house.tau` runs it; `q` ends the run.
+`tau house.tau` runs it, and an empty line in place of a value ends it. (Inside `tau`, `q` ends a run.) Type with care here: a value
+that Tau cannot read ends the run of a file with an error, while inside `tau` you are asked again.
 
 ## 4. Memory, and promises
 
@@ -162,7 +163,8 @@ always (
 A condition on the time stands in square brackets. Step 0 has no step before it, so a rule that looks back is written `[t > 0] -> ...`.
 If something must hold at step 0, too, as here, say it with `[t = 0] -> ...`.
 
-A rule that looks back cannot have a name like `ana()` yet. But Tau stores what you type and numbers it, and the number serves as a
+A rule that looks back cannot have a name like `ana()` yet, and a rule with a name cannot stand beside one that looks back: write all of
+them out. But Tau stores what you type and numbers it, and the number serves as a
 name. Leave Tau with `quit`, start it again, and type the declarations and the program on one line:
 
 ```
@@ -232,7 +234,7 @@ For `bv[1]` both are the same, so `= 1` is right for yes and no. For anything wi
 as an input* is always a number: there `1` is one.
 
 A second trap: `+` and `-` start again at 0 after the largest value, so 250 + 10 is 4 in `bv[8]`.
-[Typed widths](../README.md#typed-widths-overflow-off) makes Tau refuse such a sum instead.
+With [typed widths](../README.md#typed-widths-overflow-off) the sum gets a bit more, and nothing is lost.
 
 ## 6. Rules that change while the program runs
 
@@ -374,9 +376,10 @@ door. Declare them as in part 1; you may choose other names.
 | you see or do | the reason |
 |---|---|
 | a syntax error at a number | numbers in rules stand in braces: `{ 18 }:bv[8]` |
-| `a, e, l, n ... are free variables` | Tau read a word letter by letter. It writes `sometimes`, `&&`, `=`, `T`, where you may have written `eventually`, `and`, `==`, `true` |
+| `a, e, l, n ... are free variables` | Tau read a word letter by letter, for example `eventually` or `true`. It writes `sometimes` and `T` |
+| a syntax error at a second `=`, or near `and`, `or` | Tau writes `=`, `&&`, `\|\|` |
 | the values you type go to the wrong stream | inputs are asked in alphabetical order, and only those that can still make a difference (part 4) |
-| "write the calls out" at a named rule | a rule that looks back, or has a condition on the time, cannot have a name; type it alone and use its number, `%1` (part 4) |
+| "write the calls out" | a rule with a name looks back, or stands beside a rule that does. Write the rules out, without names, and use the number `%1` (part 4) |
 | "too open", or `t` is refused | the rule has no `always` or `sometimes` in front |
 | `realizable` says `F` | whatever a program does, some inputs make it break a rule. `explain` in place of `realizable` shows the rules that conflict |
 | `valid` says `F` | the claim does not follow. Look for a rule that everybody meant and nobody wrote |

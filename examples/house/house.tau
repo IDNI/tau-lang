@@ -1,5 +1,5 @@
 # The heating of a house, by three people who did not speak with each other.
-# Run it with `tau house.tau`; it asks for button and window at each step (q ends it).
+# Run it with `tau house.tau`; it asks for button and window at each step (an empty line ends it).
 
 button : bv[1] := in console.
 window : bv[1] := in console.
