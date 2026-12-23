@@ -632,7 +632,7 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 	auto entry_uses = [&spliced](tref body, const std::string& name) {
 		if (!spliced) return false;
 		const std::string marked = name + entry_mark;
-		return rewriter::find_top<node>(body, [&marked](tref k) {
+		return get(body).find_top([&marked](tref k) {
 			const auto& t = get(k);
 			return t.is(var_name) && t.get_string() == marked;
 		}) != nullptr;
