@@ -96,11 +96,20 @@ struct serialized_constant_input_stream {
 	 * @param time_point Simulation step number.
 	 * @param refusal The number of this refusal at the step: the members of a
 	 * tuple stream share one row, which is skipped once.
-	 * @param read Whether the step reads the stream: its first read takes its
-	 * first row, so one not read so far has no row to skip.
+	 * @param read Whether the step reads the stream. One that it does not read
+	 * has no row to skip when its rows begin at a later step (rows_begin_at),
+	 * or at its first read, which is still to come.
 	 */
 	virtual void skip_row(size_t /*time_point*/, size_t /*refusal*/,
 		bool /*read*/) {}
+	/**
+	 * @brief The specification reads the stream at @p time_point and at no
+	 * step before, whatever the run plays; no value need be asked for there.
+	 * A stream with a row for each step begins its rows at that step; one
+	 * that hands out a value for each read has nothing to do.
+	 * @param time_point Simulation step number.
+	 */
+	virtual void rows_begin_at(size_t /*time_point*/) {}
 };
 
 /**
@@ -352,12 +361,16 @@ struct file_input_stream : public serialized_constant_input_stream {
 	 *  quiet end of the run; `std::nullopt`, with a pending report, when the
 	 *  file never opened, a read fails or a blank row comes before a value. */
 	virtual std::optional<std::string> get() override;
-	/** @brief Read the row of @p time_point: the first read takes the first
-	 *  row, and each step after it has a row of its own, skipped when the
+	/** @brief Read the row of @p time_point: the first row is that of the
+	 *  step rows_begin_at() named, of the first read when none is named, and
+	 *  each step after it has a row of its own, skipped when the
 	 *  step reads nothing; as `get()`. A step entered again for the same
 	 *  @p time_point, as the REPL does after prompting for a console value,
 	 *  reads the row it already read. */
 	virtual std::optional<std::string> get(size_t time_point) override;
+	/** @brief Give the first row to @p time_point, unless the rows have a
+	 *  first step already. */
+	virtual void rows_begin_at(size_t time_point) override;
 	/** @brief The path of the file this stream reads. */
 	const std::string& path() const { return filename; }
 	virtual bool has_rows() const override { return true; }
@@ -374,8 +387,8 @@ protected:
 	std::optional<std::string> held_row;
 	/// The blank rows between the last one read and `held_row`.
 	size_t blank_rows = 0;
-	/// The step the next row belongs to, once a read has set it, counted
-	/// with the rows skipped (skip_row).
+	/// The step the next row belongs to, once rows_begin_at() or a read has
+	/// set it, counted with the rows skipped (skip_row).
 	std::optional<size_t> next_row;
 	/// The rows skipped so far, and the step and number of the last skip.
 	size_t skipped_rows = 0;
@@ -791,6 +804,11 @@ struct adt_tuple_reader {
 	/// @brief serialized_constant_input_stream::skip_row of the physical
 	/// stream, for every member.
 	void skip_row(size_t time_point, size_t refusal, bool read);
+	/** @brief The rows of the group begin at @p time_point, unless they have
+	 *  a first step already. */
+	void rows_begin_at(size_t time_point) {
+		physical->rows_begin_at(time_point);
+	}
 	/**
 	 * @brief The group's single physical stream.
 	 *
@@ -866,6 +884,8 @@ struct adt_member_input_stream : public serialized_constant_input_stream {
 		return reader->physical_stream()->has_rows(); }
 	virtual void skip_row(size_t time_point, size_t refusal, bool read)
 		override { reader->skip_row(time_point, refusal, read); }
+	/** @brief Route to the reader: the members of a step share its row. */
+	virtual void rows_begin_at(size_t time_point) override;
 private:
 	size_t next_time_point = 0;
 };

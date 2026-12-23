@@ -2806,6 +2806,49 @@ add_multiline_repl_test(revision_pointwise-choices_that_take_turns
 	STDIN "i0:tau := in console\\nrun 9 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[2] = i2[t]:bv[2])\\n${_not_1}\\n0\\n${_not_2}\\n0\\n${_not_1}\\n0\\n${_not_2}\\n0\\n${_not_1}\\n0\\n${_not_2}\\n0\\n${_not_1}\\n0\\n${_not_2}\\n0\\nF\\n0\\nq\\nq\\n"
 	FAIL_REGEX "${_by_rules_bad}|r5\\(" REQUIRES bv)
 
+# What gives way is asked about first: a program can keep "o1 is not 0" beside an update that
+# makes o1 the o2 of the step before, by playing no 0 there, and one can keep "o1 is not the o3
+# of the step before" beside o1 = i2 of the step before, as it knows i2 when it plays o3.
+add_multiline_repl_test(revision_pointwise-choice_kept_by_what_an_equation_reads
+	"o1\\[1\\] *:= (\\{ )?1.*o1\\[2\\] *:= (\\{ )?[1-3].*o1\\[3\\] *:= (\\{ )?[1-3]"
+	STDIN "run 4 steps ${_by_rules_run} && G (o1[t]:bv[2] != 0) && G (i2[t]:bv[1] = 1 -> o2[t]:bv[2] = {1}:bv[2])\\nG (o1[t]:bv[2] = o2[t-1]:bv[2])\\n1\\nF\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\n"
+	FAIL_REGEX "o1\\[[0-9]\\] *:= (\\{ )?0|${_by_rules_bad}" REQUIRES bv)
+add_multiline_repl_test(revision_pointwise-choice_kept_by_what_the_update_reads
+	"o1\\[2\\] *:= (\\{ )?[1-3].*o1\\[3\\] *:= (\\{ )?1"
+	STDIN "run 4 steps ${_by_rules_run} && G (o1[t]:bv[2] != 0) && G (i2[t]:bv[1] = 1 -> o2[t]:bv[2] = {1}:bv[2])\\nG ((i3[t]:bv[1] = 1 -> o1[t]:bv[2] = o2[t-1]:bv[2]) && (i3[t]:bv[1] != 1 -> o1[t]:bv[2] = {1}:bv[2]))\\n1\\nF\\n0\\n0\\nF\\n0\\n1\\nF\\n0\\n0\\nq\\nq\\n"
+	FAIL_REGEX "o1\\[[0-9]\\] *:= (\\{ )?0|${_by_rules_bad}" REQUIRES bv)
+add_multiline_repl_test(revision_pointwise-choice_kept_by_what_it_reads
+	"o1\\[1\\] *:= (\\{ )?1.*o3\\[1\\] *:= (\\{ )?[1-3].*o1\\[2\\] *:= (\\{ )?0"
+	STDIN "run 4 steps ${_by_rules_run} && G ([t > 0] -> o1[t]:bv[2] != o3[t-1]:bv[2]) && G (o4[t]:bv[2] = i2[t]:bv[2])\\nG (o1[t]:bv[2] = i2[t-1]:bv[2])\\n1\\nF\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\n"
+	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
+
+# A chain of outputs, each with two cases by the one before it at the same step: the update of
+# the first does not write out every way through the chain.
+set(_chain "o0[t]:bv[1] = i2[t]:bv[1]")
+foreach(_k RANGE 0 18)
+	math(EXPR _next "${_k} + 1")
+	string(APPEND _chain " && (o${_k}[t]:bv[1] = 1 -> o${_next}[t]:bv[1] = i2[t]:bv[1]')"
+		" && (o${_k}[t]:bv[1] = 0 -> o${_next}[t]:bv[1] = i2[t]:bv[1])")
+endforeach()
+add_multiline_repl_test(revision_pointwise-chain_of_outputs
+	"o0\\[0\\] *:= 0.*o0\\[1\\] *:= 1.*o0\\[2\\] *:= 1"
+	STDIN "run 3 steps ${_by_rules_run} && G (${_chain})\\nG (o0[t]:bv[1] = 1)\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\n"
+	FAIL_REGEX "${_by_rules_bad}" TIMEOUT 20 REQUIRES bv)
+
+# 60 rules whose conditions are ranges, which exclude each other by what they mean and not as
+# they are written: one question tells it, not one for each two of them.
+set(_ranges "o1[t]:bv[16] = o1[t]:bv[16]")
+foreach(_k RANGE 0 59)
+	math(EXPR _low "10 * ${_k}")
+	math(EXPR _high "${_low} + 10")
+	string(APPEND _ranges " && (i2[t]:bv[16] >= {${_low}}:bv[16] && i2[t]:bv[16] < {${_high}}:bv[16]"
+		" -> o1[t]:bv[16] = i3[t]:bv[16] + {${_k}}:bv[16])")
+endforeach()
+add_multiline_repl_test(revision_pointwise-ranges_as_conditions
+	"o1\\[0\\] *:= 8.*o1\\[1\\] *:= 99.*o1\\[2\\] *:= 9"
+	STDIN "run 3 steps ${_by_rules_run} && G (${_ranges})\\nG (i2[t]:bv[16] = {15}:bv[16] -> o1[t]:bv[16] = {99}:bv[16])\\n15\\n7\\nF\\n15\\n7\\nF\\n25\\n7\\nq\\nq\\n"
+	FAIL_REGEX "${_by_rules_bad}" TIMEOUT 20 REQUIRES bv)
+
 # To keep the value is not to be 3: the two agree after a 3 only. The update of step 0 is the
 # newest rule after the exception, and keeps its 0.
 foreach(_type "bv[2]" "sbf")

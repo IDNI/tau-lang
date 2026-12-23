@@ -135,7 +135,9 @@ A clause that reads an output of the step beside the one it is about is read wit
 that output has by the other clauses in its place: `o3[t] = 3 -> o5[t] = 0` beside
 `o3[t] = o3[t-1] + 1` is the rule `o3[t-1] + 1 = 3 -> o5[t] = 0`. The two texts have the same programs,
 so an update must do the same to both. A later update of `o3` therefore leaves the rule of
-`o5` as it is, with the counter it was written about.
+`o5` as it is, with the counter it was written about. Where `o3` has several rules, `o5` gets
+one for each, so this is done twice in a row at most: a chain of 20 outputs with two cases each
+would have a million rules. What is longer stays with the revision operator.
 
 Outputs of two values that several statements bind together, such as "not both, and one of
 them when somebody asks", are read by meaning (`two_valued_group`): an output is 1 where
@@ -163,7 +165,9 @@ list starts anew with them.
 A rule that leaves the list this way still counts in one question: whether a program keeps
 the update and every rule for good (below). `o1[t] != o3[t-1]` under the update
 `o1[t] = i1[t-1]` is kept by the program that plays the right `o3`, so what the rules that
-leave read of earlier outputs is remembered until that question is asked (`gone_reads`).
+leave read of earlier outputs is remembered until that question is asked (`gone_reads`), and so is
+what the rules that take their place read: `o1[t] != 0` under `o1[t] = o2[t-1]` is kept by the
+program that plays no 0 in `o2`.
 
 A rule the running ones ask already is left out (`rules_ask_already_`), so an update that
 says nothing new leaves the revision number alone and the list as long as it was. The
@@ -229,7 +233,9 @@ case only looks as if it had: a rule that reads the earlier values of an output 
 free at some step. What the program chooses there can decide whether a rule of the run
 holds with the update later, and the operator asks for the choice that keeps it. Where
 the rules that read outputs never disagree (`output_rules::agree`) nothing gives way, and
-the rules stay rules.
+the rules stay rules. That is asked once for a whole list (`all_agree`): whether a step can
+be played by the newest rule that speaks and still break one of the list. For each two rules
+it would be 1,770 questions about 60 rules with ranges as conditions.
 
 A run that hands a part to the game has to give one formula for its list. The list as
 a disjunction would not do: "phi and psi" beside "psi" lets the game keep to the second,

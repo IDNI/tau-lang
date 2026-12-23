@@ -237,10 +237,12 @@ result<std::string> bit_atom(tref atom, bits& b) {
 // The circuit with only the outputs named in `keep`, in their order, and
 // each symbol that is a proposition of `stream_of` replaced by the name of
 // its stream. The symbol table runs from the gates to the comment line `c`;
-// every line after that one is a comment.
+// every line after that one is a comment. After the kept outputs comes one
+// that is always 0 for each stream of `free`.
 inline result<std::string> keep_outputs(const std::string& aag,
 	const std::set<std::string>& keep,
-	const std::map<std::string, std::string>& stream_of = {})
+	const std::map<std::string, std::string>& stream_of = {},
+	const std::set<std::string>& free = {})
 {
 	result<std::string> r;
 	auto stream = [&stream_of](const std::string& p) {
@@ -300,15 +302,18 @@ inline result<std::string> keep_outputs(const std::string& aag,
 	std::vector<size_t> kept;
 	for (size_t k = 0; k < no; ++k) if (keep.contains(names[k])) kept.push_back(k);
 	std::ostringstream out;
-	out << "aag " << m << " " << ni << " " << nl << " " << kept.size() << " "
-		<< na << "\n";
+	out << "aag " << m << " " << ni << " " << nl << " "
+		<< kept.size() + free.size() << " " << na << "\n";
 	for (size_t k = 0; k < ni + nl; ++k) out << lines[k] << "\n";
 	for (size_t k : kept) out << outs[k] << "\n";
+	for (size_t k = 0; k < free.size(); ++k) out << "0\n";
 	for (size_t k = ni + nl + no; k < ni + nl + no + na; ++k)
 		out << lines[k] << "\n";
 	for (const auto& s : symbols) out << s << "\n";
 	for (size_t j = 0; j < kept.size(); ++j)
 		out << "o" << j << " " << names[kept[j]] << "\n";
+	for (size_t j = kept.size(); const auto& name : free)
+		out << "o" << j++ << " " << name << "\n";
 	for (const auto& s : rest) out << s << "\n";
 	return r.with_value(out.str());
 }
@@ -1028,7 +1033,27 @@ result<std::string> aiger_of(tref fm, tref written) {
 		if (const std::string& name = get_var_name<node>(v);
 			!tau::get(v).is_input_variable()
 			&& !is_reserved_stream_name(name)) outputs.insert(name);
-	TAU_TRY(auto kept, keep_outputs(*circuit, outputs, stream_of));
+	// An output whose constraint the normalization dropped is in no formula
+	// of the game, and no strategy gives it a signal: any value does, and the
+	// circuit outputs 0, as `run` plays it.
+	std::set<std::string> free;
+	auto& ctx = *definitions<node>::instance().get_io_context();
+	for (tref v : streams_as_written<node>(ctx, written)) {
+		const std::string& name = get_var_name<node>(v);
+		if (tau::get(v).is_input_variable() || outputs.contains(name)
+			|| is_reserved_stream_name(name)) continue;
+		size_t type = find_ba_type<node>(v);
+		if (type == 0) type = ctx.type_of(v);
+		// no type, its own or a declared one: no stream `run` writes
+		if (type == 0) continue;
+		TAU_TRY(auto type_name, get_ba_type_name<node>(type));
+		if (type_name != ":bv[1]")
+			return r.with_error(code::unsupported_operation,
+				"the AIGER export takes bv[1] streams only",
+				{{label::name, name}, {label::type_name, type_name}});
+		free.insert(name);
+	}
+	TAU_TRY(auto kept, keep_outputs(*circuit, outputs, stream_of, free));
 	// The circuit written, played on the self-check's traces: a strategy, or
 	// the circuit ltlsynt verified, is not this text.
 	TAU_TRY(bool keeps, circuit_keeps_spec<node>(kept, *circuit, stream_of,

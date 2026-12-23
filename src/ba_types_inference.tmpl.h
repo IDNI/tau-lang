@@ -2972,7 +2972,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 		// A definition of @p n with a type in its head stands before the
 		// known one of the same head (same_definition_head, types left
 		// out), as it does when the calls are resolved: typed by the
-		// known one, `sat f(y:sbf):sbf := y'. f(0) = 1` was refused in a
+		// known one, `sat f(y:sbf):sbf := y'. f(0) = 1` would be refused in a
 		// session that has an f over bv[2]. A head without a type takes
 		// the known type, as one typed as a line of its own does.
 		auto is_type = [](tref x) {

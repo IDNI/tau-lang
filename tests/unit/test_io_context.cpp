@@ -477,6 +477,22 @@ TEST_SUITE("file streams") {
 		CHECK(read.get(3) == std::optional<std::string>("b"));
 	}
 
+	// The first step the specification can read a file at has its first row,
+	// so a refused step before it leaves the file alone, and one from there
+	// on takes its row also from a file it does not read.
+	TEST_CASE("a refused step skips the row a file has for it") {
+		temp_path tf("rows_with_a_first_step");
+		std::ofstream(tf.path) << "a\nb\nc\n";
+		file_input_stream later(tf.str());
+		later.rows_begin_at(3);
+		later.skip_row(1, 0, false);
+		CHECK(later.get(3) == std::optional<std::string>("a"));
+		file_input_stream unread(tf.str());
+		unread.rows_begin_at(0);
+		unread.skip_row(1, 0, false);
+		CHECK(unread.get(1) == std::optional<std::string>("c"));
+	}
+
 	TEST_CASE("each blank row is a row") {
 		temp_path tf("two_blank_rows");
 		std::ofstream(tf.path) << "a\n\n\nd\n";

@@ -330,6 +330,25 @@ add_raw_repl_test(cli-file_row_skipped_with_the_step_that_ignores_it
 	"printf '1\\n2\\n3\\n4\\n5\\n' > cli_row.txt; printf 'i1:bv[8] := in file(\"cli_row.txt\").\\no1:bv[8] := out console.\\nrun 4 steps G (([t != 1] -> o1[t]:bv[8] = i1[t]:bv[8]) && ([t = 1] -> o1[t]:bv[8] = 0))\\nquit\\n' | ${TAU_RUN}; rm -f cli_row.txt"
 	"o1\\[0\\] := \\{ 1 \\}[^~]*o1\\[1\\] := 0[^~]*o1\\[2\\] := 3[^~]*o1\\[3\\] := 4" NO_FAIL_REGEX REQUIRES hostfs)
 
+# The rows of a file belong to the same steps whatever the other inputs are: the
+# sensor i1 has a row for step 1, the first step the rule reads it at, though the
+# switch i2 is off until step 2 and no step before step 3 needs a value of i1. The
+# rows began at the first step that needed one, and o1[3] was 11.
+set(_cli_sensor "printf '11\\n12\\n13\\n14\\n15\\n16\\n'")
+set(_cli_switched "G ([t >= 1] -> (i2[t-1]:bv[1] = 1 -> o1[t]:bv[8] = i1[t]:bv[8])) && G ([t >= 1] -> (i2[t-1]:bv[1] = 0 -> o1[t]:bv[8] = {0}:bv[8]))")
+add_raw_repl_test(cli-file_rows_stay_when_another_input_leaves_them_unread
+	"${_cli_sensor} > cli_rows_a.txt; printf '0\\n0\\n1\\n1\\n1\\n1\\n' > cli_rows_b.txt; printf 'i1:bv[8] := in file(\"cli_rows_a.txt\").\\ni2:bv[1] := in file(\"cli_rows_b.txt\").\\no1:bv[8] := out console.\\nrun 5 steps ${_cli_switched}\\nquit\\n' | ${TAU_RUN}; rm -f cli_rows_a.txt cli_rows_b.txt"
+	"o1\\[2\\] := 0[^~]*o1\\[3\\] := 13[^~]*o1\\[4\\] := 14" NO_FAIL_REGEX REQUIRES hostfs)
+# The same beside a goal, where the states of the strategy say what a step reads.
+add_raw_repl_test(cli-file_rows_stay_beside_a_goal
+	"${_cli_sensor} > cli_rows_c.txt; printf '0\\n0\\n1\\n1\\n1\\n1\\n' > cli_rows_d.txt; printf 'i1:bv[8] := in file(\"cli_rows_c.txt\").\\ni2:bv[1] := in file(\"cli_rows_d.txt\").\\no1:bv[8] := out console.\\nrun 5 steps ${_cli_switched} && G F (o2[t]:bv[1] = 1)\\nquit\\n' | ${TAU_RUN}; rm -f cli_rows_c.txt cli_rows_d.txt"
+	"o1\\[2\\] := 0[^~]*o1\\[3\\] := 13[^~]*o1\\[4\\] := 14" NO_FAIL_REGEX REQUIRES hostfs ltlsynt)
+# A stream an update brings has its first row at the first step the update
+# reads it at, step 1 here: the switch goes on at step 4, and o1[5] was 11.
+add_raw_repl_test(cli-file_rows_of_a_stream_an_update_brings
+	"${_cli_sensor} > cli_rows_e.txt; printf '0\\n0\\n0\\n0\\n1\\n1\\n' > cli_rows_f.txt; printf 'i1:bv[8] := in file(\"cli_rows_e.txt\").\\ni2:bv[1] := in file(\"cli_rows_f.txt\").\\no1:bv[8] := out console.\\nrun 6 steps G (u[t] = i0[t]:tau) && G (o3[t]:bv[1] = i2[t]:bv[1])\\nG (i2[t-1]:bv[1] = 1 -> o1[t]:bv[8] = i1[t]:bv[8]) && G (i2[t-1]:bv[1] = 0 -> o1[t]:bv[8] = {0}:bv[8])\\nF\\nF\\nF\\nF\\nF\\nquit\\n' | ${TAU_RUN}; rm -f cli_rows_e.txt cli_rows_f.txt"
+	"o1\\[4\\] := 0[^~]*o1\\[5\\] := 15" NO_FAIL_REGEX REQUIRES hostfs)
+
 # A stream read for its first steps only is not read after them, so a file
 # with a row for each of those steps does not end the run.
 add_raw_repl_test(cli-short_file_read_for_the_first_steps_only
