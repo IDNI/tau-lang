@@ -126,8 +126,7 @@ revision_reads_history(lookback_beside_past_over_future
 # `O (i2[t-1] != 1)` reads i2 at step -1 at step 0, where no step exists, and
 # i2 is 1 at every step, so whether it holds depends on that read alone: the
 # update is refused, the warning names the read, and the run goes on without
-# it. The comparison was false there and its negation true, so that a
-# comparison and the same one spelled out with its values were read apart.
+# it. It was applied, with a value for that read which nobody had given.
 set(_no_step "a past operator of the update depends on i2 at step -1, which does not exist: guard the read [^\n]*star it, as in i2\\[t-1\\*\\][^\n]*\n.*no update was performed.*Execution step: 3")
 set(_no_o2 "o2\\[[0-9]+\\] :=|Updated specification")
 revision_reads_history(not_equal_before_step_0
