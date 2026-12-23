@@ -1003,6 +1003,9 @@ result<tref> normalize_non_temp(tref fm) {
 	std::string cut_off;
 	{
 		auto sg = r.open("anti_prenex");
+		// The atoms are widened: from here on they are computed at the
+		// width of their types.
+		pack_own_width_scopes<node> own_widths;
 		auto pushed = pack_ask_over_carriers<node>(fm, [](tref asked) {
 			return anti_prenexing::anti_prenex<node>(asked); });
 		for (const auto& n : pushed.report().nodes()) {
@@ -1017,9 +1020,11 @@ result<tref> normalize_non_temp(tref fm) {
 			}
 		}
 		TAU_TRY(result, std::move(pushed));
+		result = decide_closed_functional_parts<node>(result);
 	}
-	result = decide_closed_functional_parts<node>(result);
 	result = off_marked_as<node>(fm, result);
+	// ... and keep that width for the passes that read them again
+	TAU_TRY(result, pack_pin_atom_widths<node>(result));
 	LOG_DEBUG << "Quantifiers pushed and eliminated: " << LOG_FM(result);
 	// NOTE: Do NOT add `tau::reget` here. It strips the explicit bitwidth
 	// subtype from BV-typed nodes (io_vars and BV constants), causing

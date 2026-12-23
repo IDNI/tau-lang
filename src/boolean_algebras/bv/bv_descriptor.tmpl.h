@@ -510,10 +510,20 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	static bool widening_holds_folds() { return bv_widening_holds_folds(); }
 
 	/**
-	 * @brief While one lives, the folds that wait for the widening pass are
-	 * made at the width of their type (`bv_widening_pass_scope`).
+	 * @brief While one lives, every formula is computed at the width of its
+	 * types: the folds that wait for the widening pass are made and @ref
+	 * widen_arithmetic changes nothing (`bv_widening_pass_scope`).
 	 */
 	using own_width_scope = bv_widening_pass_scope;
+
+	/**
+	 * @brief Give the atoms of @p fm, computed at the width of their types, a
+	 * shape that @ref widen_arithmetic leaves as it is
+	 * (`pin_bv_atom_widths`).
+	 */
+	static result<tref> pin_atom_widths(tref fm) {
+		return pin_bv_atom_widths<node_t>(fm);
+	}
 
 	/**
 	 * @brief Whether the term @p t needs more bits than its type while folds

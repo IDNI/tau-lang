@@ -936,9 +936,18 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 			if (!n) return std::nullopt;
 			return *n + (is_signed(ty) && !is_signed(*t) ? 1 : 0);
 		};
+		// A 0 or a 1 prints its type: alone it has no width.
+		for (size_t i = 0; i < 2; ++i) {
+			const auto& n = get(ch[i]);
+			const size_t t = bf_type(ch[i]);
+			if (type_width(t) && (n.child_is(bf_f)
+				|| (n.child_is(bf_t) && !is_signed(t))))
+					pl.narrowed[i] = t;
+		}
 		if ((c.is(bf_add) || c.is(bf_sub)) && w > 1) {
-			pl.narrowed[0] = narrowed_const(ch[0], w - 1);
-			pl.narrowed[1] = narrowed_const(ch[1], w - 1);
+			for (size_t i = 0; i < 2; ++i)
+				if (const size_t t = narrowed_const(ch[i], w - 1))
+					pl.narrowed[i] = t;
 		} else if (c.is(bf_mul)) {
 			// a constant beside an operand that is none
 			auto is_const = [](tref x) {

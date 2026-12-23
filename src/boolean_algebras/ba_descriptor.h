@@ -202,11 +202,20 @@ concept ba_has_widening_fold_gate = ba_has_descriptor_v<Node, BA>
 		{ ba_descriptor<BA, Node>::widening_exceeds_type(t) }
 			-> std::convertible_to<bool>; };
 
-/// @brief @p BA lets the folds that wait for its widening pass be made at the
-/// width of their type while an object of `own_width_scope` lives.
+/// @brief @p BA computes every formula at the width of its types while an
+/// object of `own_width_scope` lives: the folds that wait for its widening
+/// pass are made, and the pass changes nothing.
 template <typename Node, typename BA>
 concept ba_has_own_width_scope = ba_has_descriptor_v<Node, BA>
 	&& requires() { typename ba_descriptor<BA, Node>::own_width_scope; };
+
+/// @brief @p BA gives atoms computed at the width of their types a shape that
+/// its widening leaves as it is: `pin_atom_widths(f)`.
+template <typename Node, typename BA>
+concept ba_has_pin_atom_widths = ba_has_descriptor_v<Node, BA>
+	&& requires(tref f) {
+		{ ba_descriptor<BA, Node>::pin_atom_widths(f) }
+			-> std::same_as<result<tref>>; };
 
 /// @brief @p BA has a switch for its preprocessing pass: `set_preprocessing(b)`.
 template <typename Node, typename BA>

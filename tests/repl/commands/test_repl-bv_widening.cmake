@@ -235,3 +235,36 @@ add_repl_test(bv_widening-reduced_complement_of_an_equation
 add_repl_test(bv_widening-bound_by_the_complement_of_an_input
 	"realizable always o1[t]:bv[2] !< i1[t]:bv[2]'" "%1: T[\r\n]"
 	FAIL_REGEX "contradicts itself|%1: F|Error" FLAGS --bv-widening REQUIRES bv)
+
+# An atom that needs no more bits than its type has is computed modulo them,
+# also after the elimination has written it anew: over two bits x - 3 is x + 1,
+# and x - y = z - w is x + w = z + y. The solver that was asked about such an
+# atom, and the next normalization, read the sums as exact. No value is below
+# x - 3 at x = 3.
+add_repl_test(bv_widening-subtraction_written_as_a_sum
+	"n all x:bv[2] ex y:bv[2] min({1}:bv[2], y) < x - {3}:bv[2]" "%1: F[\r\n]"
+	FLAGS --bv-widening REQUIRES bv)
+# y = 1 solves it: 1 - 1 - 3 is 1 modulo 4
+add_repl_test(bv_widening-subtractions_moved_across_an_equation
+	"n ex y:bv[2] y = ({1}:bv[2] - y) - (y | {2}:bv[2])" "%1: T[\r\n]"
+	FLAGS --bv-widening REQUIRES bv)
+# its text keeps the width under a cast and reads back as the same atom
+add_repl_test(bv_widening-subtraction_written_as_a_sum_keeps_its_width
+	"n x:bv[2] - {3}:bv[2] > y:bv[2]. valid all x:bv[2] all y:bv[2] (x - {3}:bv[2] > y <-> y < (bv[2]) (x + {1}:bv[2]))"
+	"%1: y(:bv\\[2\\])? < [(]bv\\[2\\][)] [(]x:bv\\[2\\][+][{] 1 [}]:bv\\[2\\][)][\r\n].*%2: T[\r\n]"
+	FLAGS --bv-widening REQUIRES bv)
+# o2 = 2 i1 meets the second part at every step; the run of the program read
+# `2 i1 = o2` as exact and found no value
+add_repl_test(bv_widening-run_of_a_moved_subtraction
+	"realizable always (i1[t]:bv[2] <= (o1[t]:bv[2] & (i1[t]:bv[2] + o1[t]:bv[2])) || i1[t]:bv[2] = o2[t]:bv[2] - i1[t]:bv[2])"
+	"%1: T[\r\n]" FAIL_REGEX "contradicts itself|%1: F|Error"
+	FLAGS --bv-widening REQUIRES bv)
+# The number 3 is the top of two bits, and `X & 3` is X where X fits them. The
+# complement of 0 does not in an atom of three bits: it is 7 there.
+add_repl_test(bv_widening-mask_of_a_complement
+	"sat ex x:bv[2] (x' & {3}:bv[2] < {1}:bv[2] + {3}:bv[2] && x = {0}:bv[2]). n all x:bv[2] (x' & {3}:bv[2] < {1}:bv[2] + {3}:bv[2])"
+	"%1: T[\r\n].*%1: T[\r\n]" FAIL_REGEX "%[12]: F|Error"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-mask_of_a_subtraction
+	"n all x:bv[2] (({0}:bv[2] - x) & {3}:bv[2] < {1}:bv[2] + {3}:bv[2])"
+	"%1: T[\r\n]" FLAGS --bv-widening REQUIRES bv)
