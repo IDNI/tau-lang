@@ -542,12 +542,13 @@ add_repl_test(definitions-fixed_point_unrelated_cycle
 # of f(x) is put in first; so is that of a call at an index, and of one that is
 # a fixed point call again. q(v) is v = 0 || v = 1, and r(v) is 1.
 set(_fp_grow "q[0](v:sbf) := v = 0. q[n](v:sbf) := q[n-1](v') || q[n-1](v)")
+set(_fp_value "s[0](v:bv[2]) := v != { 1 }. s[n](v:bv[2]) := s[n-1](v * { 3 }). h[0](v:bv[2]) := v + v. h[n](v:bv[2]) := h[n-1](v)")
 add_repl_test(definitions-fixed_point_call_of_a_function_in_its_argument
 	"${_fp_grow}. f(z:sbf) := z'. valid all x:sbf (q(f(x)) <-> x = 0 || x = 1)"
 	"%[0-9]+: T[\r\n]" FAIL_REGEX "rror|unresolved" TIMEOUT 60)
 add_repl_test(definitions-fixed_point_call_of_an_index_in_its_argument
-	"${_fp_grow}. k[0](v:sbf) := v & <:c>:sbf. k[n](v:sbf) := k[n-1](v)'. n q(k[1](0:sbf))"
-	"%[0-9]+: T[\r\n]" FAIL_REGEX "rror|unresolved" TIMEOUT 60)
+	"${_fp_value}. valid all x:bv[2] s(h[1](x))"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|rror|unresolved" TIMEOUT 60 REQUIRES bv)
 add_repl_test(definitions-fixed_point_call_of_a_fixed_point_in_its_argument
 	"${_fp_grow}. h[0](v:sbf) := 0. h[n](v:sbf) := h[n-1](v) | v. w(z:sbf) := h(z). valid all x:sbf (q(w(x)) <-> x = 0 || x = 1)"
 	"%[0-9]+: T[\r\n]" FAIL_REGEX "rror|unresolved" TIMEOUT 60)
@@ -556,16 +557,16 @@ add_repl_test(definitions-fixed_point_term_call_of_a_function_in_its_argument
 	"%[0-9]+: T[\r\n]" FAIL_REGEX "rror|unresolved" TIMEOUT 60)
 add_repl_test(definitions-fixed_point_call_over_bitvectors
 	"p[0](v:bv[2]) := v = 0. p[n](v:bv[2]) := p[n-1](v') || p[n-1](v). f(z:bv[2]) := z + z. valid all x:bv[2] (p(f(x)) <-> x = 0 || x = { 2 }:bv[2])"
-	"%[0-9]+: T[\r\n]" FAIL_REGEX "rror|unresolved" TIMEOUT 60)
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "rror|unresolved" TIMEOUT 60 REQUIRES bv)
 # A fixed point in the argument was read as opaque as well. s alternates at a
 # value it knows nothing of, so s(h(x)) was the F of a loop, while h(x) is
 # x + x, which is even, and s holds at every even value.
 add_repl_test(definitions-fixed_point_call_reads_the_fixed_point_in_its_argument
-	"s[0](v:bv[2]) := v != { 1 }. s[n](v:bv[2]) := s[n-1](v * { 3 }). h[0](v:bv[2]) := v + v. h[n](v:bv[2]) := h[n-1](v). valid all x:bv[2] s(h(x))"
-	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|rror|unresolved" TIMEOUT 60)
+	"${_fp_value}. valid all x:bv[2] s(h(x))"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|rror|unresolved" TIMEOUT 60 REQUIRES bv)
 # a control: a call without a definition is refused as before
 add_repl_test(definitions-fixed_point_call_undefined_in_its_argument
-	"${_fp_grow}. n q(u(x:sbf))"
+	"${_fp_grow}. sat ex x:sbf q(u(x))"
 	"no definition applies" FAIL_REGEX "%[0-9]+: " TIMEOUT 60)
 
 # sat and valid decide a fixed point call as normalize reads it. Their time
@@ -590,6 +591,43 @@ add_repl_test(definitions-fixed_point_fallback_call_sat
 add_repl_test(definitions-fixed_point_term_call_valid
 	"g[0](x) := 0. g[n](x) := g[n-1](x)'. valid all y ((g(y) fallback last) = 1)"
 	"%[0-9]+: T[\r\n]" FAIL_REGEX "${_fp_fail}" TIMEOUT 60)
+
+# A decision reads the specification as written first, with nothing folded.
+# The enumeration of a fixed point call folds what it rebuilds, `{1}` over
+# bv[1] to 1 and `x + {0}` to x, and took the fold for a rule that rewrote the
+# call: no rule matches a call read so, which it then never said, and every
+# index gave a new value without end. The control has nothing to fold.
+set(_fp_id "p[n](y:bv[2]) := p[n-1](y). p[0](y:bv[2]) := y = ")
+add_repl_test(definitions-fixed_point_call_at_a_written_one
+	"${_fp_id} 1. sat p({3}:bv[2])" "%[0-9]+: T[\r\n]"
+	FAIL_REGEX "%[0-9]+: F|rror|limit" TIMEOUT 60 REQUIRES bv)
+add_repl_test(definitions-fixed_point_call_at_a_written_zero
+	"${_fp_id} 1. unsat p({0}:bv[2])" "%[0-9]+: T[\r\n]"
+	FAIL_REGEX "%[0-9]+: F|rror|limit" TIMEOUT 60 REQUIRES bv)
+add_repl_test(definitions-fixed_point_call_at_a_written_two
+	"${_fp_id} {2}. sat p({2}:bv[2])" "%[0-9]+: T[\r\n]"
+	FAIL_REGEX "%[0-9]+: F|rror|limit" TIMEOUT 60 REQUIRES bv)
+add_repl_test(definitions-fixed_point_call_at_a_foldable_term
+	"${_fp_id} {2}. valid all x:bv[2] (p(x + {0}) <-> x = {2})"
+	"%[0-9]+: T[\r\n]"
+	FAIL_REGEX "%[0-9]+: F|rror|limit" TIMEOUT 60 REQUIRES bv)
+add_repl_test(definitions-fixed_point_call_at_a_written_zero_sbf
+	"s[0](y:sbf) := y = 0. s[n](y:sbf) := s[n-1](y). valid s({0}:sbf)"
+	"%[0-9]+: T[\r\n]"
+	FAIL_REGEX "%[0-9]+: F|rror|limit" TIMEOUT 60)
+add_repl_test(definitions-fixed_point_call_at_a_written_one_tau
+	"s[0](y:tau) := y = 1. s[n](y:tau) := s[n-1](y). valid s({T}:tau)"
+	"%[0-9]+: T[\r\n]"
+	FAIL_REGEX "%[0-9]+: F|rror|limit" TIMEOUT 60)
+add_repl_test(definitions-fixed_point_term_call_at_a_written_zero
+	"f[0](y:bv[8]):bv[8] := y. f[n](y:bv[8]):bv[8] := f[n-1](y). sat f({0}:bv[8]) = {0}"
+	"%[0-9]+: T[\r\n]"
+	FAIL_REGEX "%[0-9]+: F|rror|limit" TIMEOUT 60 REQUIRES bv)
+# the values from 3 on are T, T, T, F, and so on: a loop, whose value is F
+add_repl_test(definitions-fixed_point_call_at_a_written_one_loops
+	"f[0](y:bv[2]) := y != {2}. f[n](y:bv[2]) := f[n-1](y + {1}). sat f({3}:bv[2])"
+	"%[0-9]+: F[\r\n]"
+	FAIL_REGEX "%[0-9]+: T|rror|limit" TIMEOUT 60 REQUIRES bv)
 
 # A decision reads a call at a constant index down to its base case, as
 # normalize does: the time check of the formula expands the calls with the
@@ -1016,6 +1054,29 @@ add_repl_test(definitions-body_calls_a_relation_calling_itself_on_new_arguments
 	"add(x, y) := add(pred(x), succ(y)). q(x) := add(x, x). defs"
 	"\\[2\\] q\\(x\\)"
 	FAIL_REGEX "Error|Assertion|Segmentation|Aborted" TIMEOUT 60)
+
+# The same for a recurrence that calls itself at n - 1 with a longer argument,
+# as `u[n-1](r[n-1](x))` does: where no head reads an argument, the indexes
+# alone select the rules, and a call at a lower index is a repeat whatever its
+# arguments. The time check of a body stated after r ran towards its step
+# bound over ever longer terms, and the definition was never taken. r is x and
+# x' in turns, so that u[2] is u[0] of x'.
+set(_longer "r[0](y:sbf) := y. r[n](y:sbf) := r[n-1](y)'. u[0](x:sbf) := x = 0. u[n](x:sbf) := u[n-1](r[n-1](x)).")
+add_repl_test(definitions-recurrence_on_a_recurrence_in_its_argument
+	"${_longer} valid all x:sbf (u[2](x) <-> x = 1)" "%[0-9]+: T[\r\n]"
+	FAIL_REGEX "%[0-9]+: F|limit|Error|Assertion|Segmentation|Aborted"
+	TIMEOUT 60)
+add_repl_test(definitions-recurrence_on_a_double_recurrence_in_its_argument
+	"q[0](y:sbf) := y. q[n](y:sbf) := q[n-1](q[n-1](y)). g[0](x:sbf) := x = 0. g[n](x:sbf) := g[n-1](q[n-1](x)). valid all x:sbf (g[2](x) <-> x = 0)"
+	"%[0-9]+: T[\r\n]"
+	FAIL_REGEX "%[0-9]+: F|limit|Error|Assertion|Segmentation|Aborted"
+	TIMEOUT 60)
+# a control: a head that repeats a parameter reads the arguments
+add_repl_test(definitions-recurrence_whose_head_reads_its_arguments
+	"h[n](x:sbf, x:sbf) := h[n-1](x, x'). h[n](x:sbf, y:sbf) := F. h[0](x:sbf, y:sbf) := T. w[0](x:sbf) := T. w[n](x:sbf) := h[n](x, x). n w[2](0:sbf)"
+	"%[0-9]+: F[\r\n]"
+	FAIL_REGEX "%[0-9]+: T|limit|Error|Assertion|Segmentation|Aborted"
+	TIMEOUT 60)
 
 # A definition written in a command stands before the session's one of the
 # same head, whatever the types of the two. It was refused when they differ:

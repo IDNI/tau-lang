@@ -1931,6 +1931,7 @@ tref expansion_state(tref fm);
 // end, and so does a call at variable indexes, or those variables less
 // numbers, that is on the path but for those indexes, each variable
 // lowered by a number of its own (lowered_key), which sets no @p grows,
+// with any arguments where the indexes alone select the rules (by_indexes),
 // and so does a call of a relation that calls itself again whatever its
 // arguments, on the path with any arguments (repeat_key), whose cycle
 // sets @p grows as below. A recursion that unrolls statically
@@ -2104,6 +2105,53 @@ bool calls_end_statically(tref e, const rewriter::rules& rules,
 		return lowered ? rewriter::replace<node>(c, ofs,
 			tau::get(tau::offsets, ch)) : c;
 	};
+	// Whether the arguments of the head @p h are distinct variables: it then
+	// matches a call whatever the arguments of the call.
+	auto takes_any_arguments = [](tref h) {
+		tref args = tt(h) | tau::ref_args | tt::ref;
+		if (!args) return true;
+		std::set<uint64_t> ids;
+		for (tref a : tau::get(args).get_children()) {
+			const auto& x = tau::get(a);
+			if (!x.has_child() || !x[0].has_child()
+				|| !x[0][0].is(tau::capture)
+				|| !ids.insert(x[0][0].data()).second) return false;
+		}
+		return true;
+	};
+	// The relations whose calls take their rules by their indexes alone:
+	// neither a head of theirs nor one of a relation their rules reach
+	// reads an argument. Such a call at a lower index takes the same rules
+	// again whatever its arguments, so its key leaves them out: under
+	// `u[n](x) := u[n-1](r[n-1](x))` the argument is longer at each step, so
+	// that no call with its arguments repeats, and the walk to its bound
+	// would take ever longer terms.
+	std::set<rr_sig> by_indexes;
+	{
+		std::set<rr_sig> reads_arguments;
+		for (const auto& [head, _] : rules)
+			if (tref h = unwrap_to_ref<node>(head->get())) {
+				by_indexes.insert(get_rr_sig<node>(h));
+				if (!takes_any_arguments(h))
+					reads_arguments.insert(get_rr_sig<node>(h));
+			}
+		for (bool grew = !reads_arguments.empty(); grew; ) {
+			grew = false;
+			for (const auto& [head, body] : rules) {
+				const tref h = unwrap_to_ref<node>(head->get());
+				if (!h || reads_arguments.contains(get_rr_sig<node>(h)))
+					continue;
+				const trefs called = tau::get(body->get()).select_all(
+					is<node, tau::ref>);
+				if (std::ranges::none_of(called, [&](tref rf) {
+					return reads_arguments.contains(
+						get_rr_sig<node>(rf)); })) continue;
+				reads_arguments.insert(get_rr_sig<node>(h));
+				grew = true;
+			}
+		}
+		for (const auto& s : reads_arguments) by_indexes.erase(s);
+	}
 	// The relations of which a call never ends: with no index and each
 	// rule head taking distinct variables as its arguments, the rule that
 	// rewrites a call does not depend on its arguments, and the bodies of
@@ -2118,22 +2166,10 @@ bool calls_end_statically(tref e, const rewriter::rules& rules,
 			const tref h = unwrap_to_ref<node>(head->get());
 			if (!h) continue;
 			const rr_sig s = get_rr_sig<node>(h);
-			bool plain = s.offset_arity == 0;
-			if (tref args = tt(h) | tau::ref_args | tt::ref; plain && args)
-			{
-				std::set<uint64_t> ids;
-				for (tref a : tau::get(args).get_children()) {
-					const auto& x = tau::get(a);
-					if (!x.has_child() || !x[0].has_child()
-						|| !x[0][0].is(tau::capture)
-						|| !ids.insert(x[0][0].data()).second)
-					{
-						plain = false;
-						break;
-					}
-				}
+			if (s.offset_arity != 0 || !takes_any_arguments(h)) {
+				patterned.insert(s);
+				continue;
 			}
-			if (!plain) { patterned.insert(s); continue; }
 			auto& out = calls_of[s];
 			for (tref rf : tau::get(body->get()).select_all(
 				is<node, tau::ref>)) out.insert(get_rr_sig<node>(rf));
@@ -2157,17 +2193,24 @@ bool calls_end_statically(tref e, const rewriter::rules& rules,
 	}
 	// A call of a looping relation on the path repeats whatever its
 	// arguments: its key is the call without them. Any other call has its
-	// lowered key.
+	// lowered key, without the arguments where they select no rule
+	// (by_indexes).
 	auto looping_call = [&](tref c) {
 		const tref rf = tt(tau::get(c).first()) | tau::ref | tt::ref;
 		return rf && looping.contains(get_rr_sig<node>(rf));
 	};
-	auto repeat_key = [&](tref c) -> tref {
-		if (!looping_call(c)) return lowered_key(c);
+	auto without_arguments = [](tref c) -> tref {
 		const tref args = tt(tau::get(c).first()) | tau::ref
 			| tau::ref_args | tt::ref;
 		return args ? rewriter::replace<node>(c, args,
 			tau::get(tau::ref_args, trefs{})) : c;
+	};
+	auto repeat_key = [&](tref c) -> tref {
+		if (looping_call(c)) return without_arguments(c);
+		const tref key = lowered_key(c);
+		const tref rf = tt(tau::get(c).first()) | tau::ref | tt::ref;
+		return key && rf && by_indexes.contains(get_rr_sig<node>(rf))
+			? without_arguments(key) : key;
 	};
 	subtree_map<node, size_t> lowered_on_path;
 	// false when no rule expands c, the walk is too long, or c is a call

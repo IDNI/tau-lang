@@ -3763,6 +3763,30 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	// caller writing calls out with the hooks off (check_spec_time) gets
 	// the value the decision reads.
 	use_hooks_guard<node> hooks_on(true);
+	// A rule that does not match rebuilds the tree it is applied to, and
+	// the enumeration tells by a change of the tree that a rule rewrote a
+	// call. A caller with the hooks off can hand in a call the rebuild
+	// folds (`p({1})` over bv[1] to `p(1)`, `p(x + {0})` to `p(x)`). Read as
+	// a rewriting, the fold would hide that no rule matches the call, whose
+	// unexpanded copies then are a new value at every index, without end,
+	// and would make the call the successor of itself. So the call, and
+	// each template (add_template), is folded first until the rebuild, the
+	// one the matcher does, leaves it as it is.
+	auto folded = [](tref n) {
+		auto rebuild = [](tref m) {
+			const auto& t = tau::get(m);
+			tref built = lcrs_tree<node>::get(t.value, t.get_children());
+			return built ? built : m;
+		};
+		std::unordered_set<tref> seen{ n };
+		for (;;) {
+			check_limits();
+			tref next = post_order<node>(n).apply_unique(rebuild);
+			if (!next || !seen.insert(next).second) return n;
+			n = next;
+		}
+	};
+	form = folded(form);
 	// Only the rules the call reaches decide it: another relation's rule
 	// would move the first enumerated index, or fail the cycle check.
 	const rr<node> nso_rr = call_sig
@@ -3918,7 +3942,7 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	auto add_template = [&](tref call, const pattern_t& pat,
 		bool nest = false)
 	{
-		tmpl.push_back(call);
+		tmpl.push_back(folded(call));
 		nests.push_back(static_cast<char>(nest));
 		order_free.push_back(0);
 		pattern.push_back(pat);
