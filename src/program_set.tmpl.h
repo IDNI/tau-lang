@@ -595,7 +595,8 @@ result<tref> prepare_literal(tref spec) {
 	if (!ltl_finite_reading()
 		&& !start_at_step_zero<node>(prepared).has_value())
 	{
-		TAU_TRY(prepared, normalizer<node>(prepared));
+		TAU_TRY(tref normalized, normalizer<node>(prepared));
+		prepared = with_first_steps<node>(prepared, normalized);
 	}
 	prepared = constant_at_step_zero<node>(prepared);
 	TAU_TRY(prepared, shift_forward_references<node>(prepared));

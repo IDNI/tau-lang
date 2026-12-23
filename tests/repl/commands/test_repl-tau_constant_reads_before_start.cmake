@@ -551,3 +551,27 @@ same_statement_test(guard_written_otherwise
 	"valid {always ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf)}:tau = {always ([t >= 1] -> ${_split})}:tau" T F)
 same_statement_test(guard_one_step_later
 	"valid {always ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf)}:tau = {always ([t > 1] -> ${_split})}:tau" F T)
+
+# A normal form replaces equals by equals. Beside o1[t] = o1[t-1] it wrote
+# o1[t-1] for o1[t] into the other statements, which then said nothing at step
+# 0, in one constant and in a meet. What they ask there as written stays.
+set(_holds "always o1[t]:sbf = o1[t-1]:sbf")
+set(_one_at_0 "always (o1[t]:sbf = 1 || [t > 0])")
+set(_zero_at_0 "always (o1[t]:sbf = 0 || [t > 0])")
+same_statement_test(first_step_of_a_meet
+	"valid ({${_holds}}:tau & {${_one_at_0}}:tau & {${_zero_at_0}}:tau) = 0" T F)
+same_statement_test(first_step_of_one_constant
+	"valid {(${_holds}) && (${_one_at_0}) && (${_zero_at_0})}:tau = 0" T F)
+same_statement_test(first_step_of_a_meet_realizable
+	"realizable {${_holds}}:tau & {${_one_at_0}}:tau & {${_zero_at_0}}:tau" F T)
+set(_same "{always (o1[t]:sbf = o1[t-1]:sbf && o3[t]:sbf = o1[t]:sbf)}:tau")
+same_statement_test(first_step_below "valid ${_same} <= {o3[0]:sbf = o1[0]:sbf}:tau" T F)
+same_statement_test(first_step_differs
+	"realizable ${_same} & {o3[0]:sbf = 1 && o1[0]:sbf = 0}:tau" F T)
+# controls: a start that is allowed stays allowed
+same_statement_test(first_step_allowed
+	"valid ({${_holds}}:tau & {${_one_at_0}}:tau) = 0" F T)
+same_statement_test(first_step_allowed_zero
+	"valid (${_same} & {o3[0]:sbf = 0 && o1[0]:sbf = 0}:tau) = 0" F T)
+same_statement_test(first_step_later_output
+	"valid (${_same} & {o3[0]:sbf = o1[0]:sbf && o5[0]:sbf = 1}:tau) = 0" F T)

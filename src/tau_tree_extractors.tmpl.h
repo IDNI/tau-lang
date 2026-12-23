@@ -6261,6 +6261,23 @@ tref constant_at_step_zero(tref fm) {
 	return s;
 }
 
+/** @internal @copydoc with_first_steps @endinternal */
+template <NodeType node>
+tref with_first_steps(tref written, tref normalized) {
+	using tau = tree<node>;
+	if (!written || !normalized || ltl_finite_reading()
+		|| tau::get(written).find_top(is<node, tau::ref>)
+		|| start_at_step_zero<node>(normalized).has_value())
+			return normalized;
+	// the clauses about fixed steps alone
+	for (tref c : get_cnf_wff_clauses<node>(
+		constant_at_step_zero<node>(written)))
+			if (!zero_reads_relative<node>(c)
+				&& !tau::get(c).find_top(is<node, tau::constraint>))
+					normalized = tau::build_wff_and(normalized, c);
+	return normalized;
+}
+
 /** @internal @copydoc shift_forward_references @endinternal */
 template <NodeType node>
 result<tref> shift_forward_references(tref fm) {

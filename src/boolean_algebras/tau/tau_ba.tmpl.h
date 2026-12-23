@@ -1811,8 +1811,9 @@ result<bool> tau_ba<BAs...>::is_zero() const {
 	static cache_t& cache_fin = tau::template create_cache<cache_t>();
 	cache_t& cache = ltl_finite_routing() ? cache_fin : cache_inf;
 	return cached_tau_ba_predicate(*this, cache,
-		[](tref normalized) -> result<bool> {
+		[written = nso_rr.main->get()](tref normalized) -> result<bool> {
 			result<bool> r;
+			normalized = with_first_steps<node>(written, normalized);
 			if (ba_component_factoring) {
 				auto f = r.merge_take(
 					factored_tau_realizable<node>(normalized));
@@ -1900,8 +1901,9 @@ result<bool> tau_ba<BAs...>::is_one() const {
 	static cache_t& cache_fin = tau::template create_cache<cache_t>();
 	cache_t& cache = ltl_finite_routing() ? cache_fin : cache_inf;
 	return cached_tau_ba_predicate(*this, cache,
-		[](tref normalized) -> result<bool> {
+		[written = nso_rr.main->get()](tref normalized) -> result<bool> {
 			result<bool> r;
+			normalized = with_first_steps<node>(written, normalized);
 			if (ba_component_factoring) {
 				auto f = r.merge_take(
 					factored_tau_valid<node>(normalized));
@@ -2649,6 +2651,8 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 	if (has_input_term(x) || omcat_in_time) rest.push_back(nullptr);
 	else {
 		TAU_TRY(tref phi, normalizer<node>(x.nso_rr));
+		if (x.nso_rr.rec_relations.empty())
+			phi = with_first_steps<node>(x.nso_rr.main->get(), phi);
 		trefs units;
 		time_conjuncts<node>(phi, units);
 		for (tref u : units)
