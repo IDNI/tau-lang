@@ -219,11 +219,14 @@ result<bool> fixes_value(tref x, tref out) {
 		tau::build_var_name("_rule_other"), tau::get(out).get_ba_type()));
 	subtree_map<node, tref> to_other;
 	to_other.emplace(out, other);
+	tref a = tau::get(tau::bf, out), b = tau::get(tau::bf, other);
+	// a type that is no Boolean algebra (str, qlt) has no xor
+	tref differ = pack_type_is_non_aba_omcat<node>(tau::get(out).get_ba_type())
+		? tau::build_bf_neq(a, b)
+		: tau::build_wff_neg(tau::build_bf_eq_0(tau::build_bf_xor(a, b)));
 	TAU_TRY(bool two, is_non_temp_nso_satisfiable<node>(
 		build_wff_and<node>(build_wff_and<node>(x,
-			rewriter::replace<node>(x, to_other)),
-			tau::build_wff_neg(tau::build_bf_eq_0(tau::build_bf_xor(
-				tau::get(tau::bf, out), tau::get(tau::bf, other)))))));
+			rewriter::replace<node>(x, to_other)), differ)));
 	return r.with_value(!two);
 }
 
