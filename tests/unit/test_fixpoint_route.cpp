@@ -26,6 +26,9 @@ struct own_session { definitions_scope<node_t> session; };
 // written, its warm-ups kept, its definitions applied and its top-level
 // always statements merged.
 tref prepared(const char* spec) {
+	// a stream keeps its type for the session, and a case may read two texts
+	// that give one stream different types
+	const definitions_scope<node_t> session;
 	auto written = api<node_t>::get_spec_as_written(spec);
 	REQUIRE(written.has_value());
 	auto kept = api<node_t>::simplify_keeping_warm_ups(written.value());
@@ -679,13 +682,22 @@ TEST_SUITE("fixpoint route: finite traces") {
 			" && o2[0]:sbf = 0 && (sometimes o2[t] = 1).", false, false);
 	}
 
-	// The algebra decides such a comparison without a game.
-	TEST_CASE_FIXTURE(own_session, "a comparison of tau constants alone is left") {
+	// The constant has a program at d = 0 and none at any other value of d.
+	TEST_CASE_FIXTURE(own_session, "a comparison of tau constants alone") {
 		finite_traces scope;
-		auto v = fixpoint_route_realizable<node_t>(spec_main(
-			"{ always i1[t]:sbf & <:d>:sbf = 0 }:tau != 0."), 0);
-		REQUIRE(v.has_value());
-		CHECK(v.value() == fixpoint_verdict::not_taken);
+		auto asked = [](const char* spec) {
+			CAPTURE(spec);
+			auto v = fixpoint_route_realizable<node_t>(spec_main(spec), 0);
+			REQUIRE(v.has_value());
+			return v.value();
+		};
+		CHECK(asked("{ always i1[t]:sbf & <:d>:sbf = 0 }:tau != 0.")
+			== fixpoint_verdict::realizable);
+		CHECK(asked("{ always i1[t]:sbf & <:d>:sbf = 0 }:tau = 0.")
+			== fixpoint_verdict::realizable);
+		CHECK(asked("{ always i1[t]:sbf & <:d>:sbf = 0 }:tau != 0"
+			" && { always i1[t]:sbf & <:d>:sbf = 0 }:tau = 0.")
+			== fixpoint_verdict::unrealizable);
 	}
 
 	TEST_CASE_FIXTURE(own_session, "a run follows infinite traces") {

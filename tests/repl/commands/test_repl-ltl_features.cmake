@@ -576,13 +576,20 @@ function(explain_data_core name spec picks)
 		REQUIRES bv TIMEOUT 60)
 endfunction()
 explain_data_core(data_game_core "G (F (o1[t]:bv[3] > i1[t]:bv[3]))"
-	"[^\n]*i1\\[t")
+	"[^\n]*i1\\[t[^\n]*")
 explain_data_core(safety_core "G (o1[t]:bv[3] > i1[t]:bv[3])"
-	"[^\n]*i1\\[t")
+	"[^\n]*i1\\[t[^\n]*")
 # Tau sat reads inputs universally, so its F on a spec over an input is no
 # unsatisfiability: i1 = 0 defeats the system, i1 = 1 does not
 explain_data_core(safety_core_not_unsatisfiable
-	"always (o1[t]:bv[3] < i1[t]:bv[3])" "[^\n]*i1\\[t")
+	"always (o1[t]:bv[3] < i1[t]:bv[3])" "[^\n]*i1\\[t[^\n]*")
+# A lookahead over an algebra: the formula of the environment's game reads the
+# output where the specification reads a fixed step beside a moving one
+add_repl_test(ltl_features-explain_core_reads_a_later_input
+	"explain always o1[t]:sbf = i1[1]:sbf"
+	"unrealizable core:\n *always o1\\[t\\](:sbf)? = i1\\[1\\](:sbf)?.*\n(environment counter-strategy:|no counter-strategy: )"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|internal error|UNKNOWN"
+	REQUIRES ltlsynt bv TIMEOUT 60)
 # Over finite traces the environment sees whether the trace goes on. It keeps
 # i1 at 7 there too: at the last step no o1 is above it.
 add_repl_test(ltl_features-explain_data_core_over_finite_traces

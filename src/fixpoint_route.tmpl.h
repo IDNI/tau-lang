@@ -1647,7 +1647,9 @@ result<void> tell_counter_strategy(tref fm, int_t start_time, int_t warm_up) {
 		report_env_counter_strategy(r.report(), false, why);
 		return std::move(r).with_value();
 	};
-	const use_hooks_guard<node> hooks_off(false);
+	// the formulas are taken as written; the game is played with the hooks,
+	// which decide what values a type has
+	std::optional<use_hooks_guard<node>> as_written(std::in_place, false);
 	TAU_TRY(fm, eliminate_quantifiers_over_time<node>(fm));
 	const trefs streams = tau::get(fm).select_top(
 		is_child<node, tau::io_var>);
@@ -1673,6 +1675,7 @@ result<void> tell_counter_strategy(tref fm, int_t start_time, int_t warm_up) {
 		? environment_specification_over_finite_traces<node>(fm)
 		: environment_specification<node>(fm);
 	const infinite_traces_scope infinite;
+	as_written.reset();
 	LOG_DEBUG << "Specification of the environment: " << LOG_FM(other);
 	std::shared_ptr<data_game_strategy<node>> strategy;
 	TAU_TRY(const fixpoint_verdict v,

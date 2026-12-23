@@ -591,15 +591,17 @@ struct formula_regions {
 	// counted once per formula, so a turn that goes on where the last one
 	// ended does not pay again, and it reads neither a clock nor a memo of
 	// the session: the same game counts the same work everywhere. Past
-	// `most` the regions fail with `over` set. The check comes before an
-	// elimination, never inside one, so one elimination runs to its end; a
-	// formula that would exceed the budget by its size alone is not begun.
+	// `most` the regions fail with `over` set. A formula that quantifiers of
+	// two values are written out in counts after each of them. The check comes
+	// before an elimination, never inside one, so one elimination runs to its
+	// end; a formula that would exceed the budget by its size alone is not
+	// begun.
 	//
 	// The work counted so far, the most of it, and whether that ended the
 	// regions; without a bound nothing is counted.
 	size_t work = 0, most = SIZE_MAX;
 	bool over = false;
-	std::set<tref> checked; // by empty(), and counted
+	std::set<tref> counted; // by charge_once()
 
 	// `closed`: the type whose closed formulas decide the regions (see
 	// above); nullopt to normalize every region instead.
@@ -617,6 +619,10 @@ struct formula_regions {
 		}
 		if (work > most) failed = over = true;
 		return !over;
+	}
+	// The same for a formula that comes again when a turn goes on.
+	bool charge_once(tref f) {
+		return most == SIZE_MAX || !counted.insert(f).second || charge(f);
 	}
 	// Goes on after a turn, or begins the first one, with the bound `bound`.
 	void resume(size_t bound) {
@@ -728,8 +734,7 @@ struct formula_regions {
 			return !*sat;
 		}
 		if (qlt_order_conj_unsat<node>(f)) return true;
-		if (most != SIZE_MAX && checked.insert(f).second && !charge(f))
-			return true;
+		if (!charge_once(f)) return true;
 		// an undecided check is no emptiness: the game fails instead
 		auto sat = is_non_temp_nso_satisfiable<node>(f);
 		if (!sat.has_value()) {
@@ -917,9 +922,16 @@ struct formula_regions {
 			body = mine ? tau::build_wff_or(body, step)
 				: tau::build_wff_and(body, step);
 		}
-		for (tref var : picks(body))
+		bool first = true;
+		for (tref var : picks(body)) {
+			// each value of a two-element type taken out doubles the text;
+			// norm() counts the last one
+			if (!closed_type && !first && !charge_once(body))
+				return tau::_F();
+			first = false;
 			body = closed_type ? bind(var, body, mine)
 				: dq.quantify(var, body, mine);
+		}
 		return norm(body);
 	}
 	region pre(int p, size_t i, const std::vector<region>& Y,
