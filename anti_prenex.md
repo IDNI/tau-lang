@@ -667,7 +667,10 @@ ANTI_PRENEX(φ, keep_functional = (· ↦ false), time_limit = ∞):
                                        //   later substitution capture-safe and
                                        //   the canonical query keys (ASK,
                                        //   DECIDE_FINITE) collide across
-                                       //   alpha-variants
+                                       //   alpha-variants. A part of a formula
+                                       //   (a step of a recurrence) has numbers
+                                       //   of outer binders free: the ids start
+                                       //   above those they would meet
  1. φ ← RESOLVE_FUNCTIONAL_PLAIN(φ, keep_functional)
                                        // every chain PRESENT in the input,
                                        //   the callback asked (§3); from
