@@ -3368,7 +3368,11 @@ struct data_game_strategy {
 					names.insert(streams[s].name);
 			return names;
 		}
+		// each atom once, however many edges name it
+		std::vector<bool> seen(view->atoms.size());
 		auto add = [&](size_t a) {
+			if (seen[a]) return;
+			seen[a] = true;
 			for (tref x : tau::get(view->atoms[a].first).select_top(
 				is_child<node, tau::io_var>))
 				if (get_io_var_shift<node>(x) == 0) {
