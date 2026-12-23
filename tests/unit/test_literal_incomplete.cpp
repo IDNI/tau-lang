@@ -29,6 +29,7 @@ const std::map<std::string_view, literal_trio> trios = {
 	{ "qlt",   { "[1, 2",         "[1, 2]",         "]" } },
 	{ "hsb",   { "x[0] <",        "x[0] <= 0",      "<" } },
 	{ "nlang", { "not (it rains", "not (it rains)", ")" } },
+	{ "str",   { "{ \"a\"",       "{ \"a\" }",      "}" } },
 };
 
 } // namespace

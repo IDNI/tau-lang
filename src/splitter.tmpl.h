@@ -198,6 +198,9 @@ result<tref> good_reverse_splitter_using_function(tref f, splitter_type st,
 	using node = tau_lang::node<BAs...>;
 	using tau = tree<node>;
 	result<tref> r;
+	// points that only `=` compares have no function g to weaken
+	if (pack_type_is_equality_only<node>(find_ba_type<node>(f)))
+		return r.with_value(clause);
 	tref func = norm_equation<node>(f);
 	if (tau::get(func).equals_T() || tau::get(func).equals_F())
 		return r.with_value(clause);
@@ -408,8 +411,8 @@ result<std::pair<tref, splitter_type>> nso_tau_splitter(tref fm,
 		for (tref eq : eqs) {
 			if (r.has_error()) return false;
 			size_t type_f = find_ba_type<node>(eq);
-			// Check that term is typed
-			if (type_f > 0) {
+			// Check that term is typed, and that its type has a `<=`
+			if (type_f > 0 && !pack_type_is_equality_only<node>(type_f)) {
 				const trefs& vars_f = get_free_vars<node>(eq);
 				for (tref c : constants) {
 					// First check that types match

@@ -59,8 +59,8 @@ inline std::optional<std::vector<output_preference>> parse_output_preferences(
 		for (; comma < text.size(); ++comma) {
 			char c = text[comma];
 			if (quote) {
-				if (c == '\\') ++comma;
-				else if (c == quote) quote = 0;
+				// no escapes, as in the grammar: a backslash is itself
+				if (c == quote) quote = 0;
 			// only a double quote opens a quoted text: ' is the complement
 			} else if (c == '"') quote = c;
 			else if (c == '(' || c == '{' || c == '[') ++depth;

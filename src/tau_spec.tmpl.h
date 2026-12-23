@@ -769,9 +769,15 @@ result<tref> tau_spec<node>::build_parse_tree() {
 		};
 		const std::string_view line = parts_[i];
 		if (ends(line)) return true;
-		for (size_t c = line.find('#'); c != std::string_view::npos;
-			c = line.find('#', c + 1))
-				if (ends(line.substr(0, c))) return true;
+		// a # in a quoted text that a pair of braces begins with starts
+		// no comment
+		for (size_t c = 0; (c = line.find_first_of("{#", c))
+			!= std::string_view::npos; )
+		{
+			const bool comment = line[c++] == '#';
+			if (!comment) c = quoted_text_end(line, c);
+			else if (ends(line.substr(0, c - 1))) return true;
+		}
 		return false;
 	};
 	// The nonterminal of the mode a directive sets (overflow_off,

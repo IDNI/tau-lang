@@ -548,11 +548,11 @@ TAU_TEST_PACK_INST(5, void clear_caches_on_semantic_change<node<bv, Bool> >())
 TAU_TEST_PACK_LIB(5, idni::diagnostics::result<std::optional<bv_sat_status>> bv_formula_sat_status<test_node_t>(tref, closed_decision))
 #endif
 
-#if defined(TAU_PACK_HAS_BA_BV) && defined(TAU_PACK_HAS_BA_HSB) && defined(TAU_PACK_HAS_BA_NLANG) && defined(TAU_PACK_HAS_BA_QINT) && defined(TAU_PACK_HAS_BA_QLT) && defined(TAU_PACK_HAS_BA_SBF)
-TAU_TEST_PACK_INST(6, idni::diagnostics::result<bool> decide_one<tau_ba<sbf_ba, qint, qlt, nlang_ba, bv, hsb>, sbf_ba, qint, qlt, nlang_ba, bv, hsb>(tree<test_node_t > const&))
-TAU_TEST_PACK_INST(0, idni::diagnostics::result<bool> decide_zero<tau_ba<sbf_ba, qint, qlt, nlang_ba, bv, hsb>, sbf_ba, qint, qlt, nlang_ba, bv, hsb>(tree<test_node_t > const&))
-TAU_TEST_PACK_INST(2, idni::diagnostics::result<tref> tau_splitter<tau_ba<sbf_ba, qint, qlt, nlang_ba, bv, hsb>, sbf_ba, qint, qlt, nlang_ba, bv, hsb>(tree<test_node_t > const&, splitter_type))
-TAU_TEST_PACK_INST(7, bool folds_exactly<test_node_t, std::variant<tau_ba<sbf_ba, qint, qlt, nlang_ba, bv, hsb>, sbf_ba, qint, qlt, nlang_ba, bv, hsb>>(std::variant<tau_ba<sbf_ba, qint, qlt, nlang_ba, bv, hsb>, sbf_ba, qint, qlt, nlang_ba, bv, hsb> const&))
+#if defined(TAU_PACK_HAS_BA_BV) && defined(TAU_PACK_HAS_BA_HSB) && defined(TAU_PACK_HAS_BA_NLANG) && defined(TAU_PACK_HAS_BA_QINT) && defined(TAU_PACK_HAS_BA_QLT) && defined(TAU_PACK_HAS_BA_SBF) && defined(TAU_PACK_HAS_BA_STR)
+TAU_TEST_PACK_INST(6, idni::diagnostics::result<bool> decide_one<tau_ba<sbf_ba, qint, qlt, nlang_ba, bv, hsb, str_ba>, sbf_ba, qint, qlt, nlang_ba, bv, hsb, str_ba>(tree<test_node_t > const&))
+TAU_TEST_PACK_INST(0, idni::diagnostics::result<bool> decide_zero<tau_ba<sbf_ba, qint, qlt, nlang_ba, bv, hsb, str_ba>, sbf_ba, qint, qlt, nlang_ba, bv, hsb, str_ba>(tree<test_node_t > const&))
+TAU_TEST_PACK_INST(2, idni::diagnostics::result<tref> tau_splitter<tau_ba<sbf_ba, qint, qlt, nlang_ba, bv, hsb, str_ba>, sbf_ba, qint, qlt, nlang_ba, bv, hsb, str_ba>(tree<test_node_t > const&, splitter_type))
+TAU_TEST_PACK_INST(7, bool folds_exactly<test_node_t, std::variant<tau_ba<sbf_ba, qint, qlt, nlang_ba, bv, hsb, str_ba>, sbf_ba, qint, qlt, nlang_ba, bv, hsb, str_ba>>(std::variant<tau_ba<sbf_ba, qint, qlt, nlang_ba, bv, hsb, str_ba>, sbf_ba, qint, qlt, nlang_ba, bv, hsb, str_ba> const&))
 #endif
 
 #if defined(TAU_PACK_HAS_BA_HSB)

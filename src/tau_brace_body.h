@@ -32,6 +32,46 @@ inline constexpr const char tau_term_in_braces_hint[] =
 	"`A ||| B` at the top of a specification) for the union, `&` / `&&&` "
 	"for the intersection, `'` / `-` for the complement";
 
+/**
+ * @brief The end of the quoted text that stands at @p i or after white space
+ * there, one past its last quote; @p i when there is none.
+ *
+ * A quote in the text is written twice, and the text ends before the next
+ * control character other than a tab, so on its line: src_text of the grammar.
+ */
+inline size_t quoted_text_end(std::string_view s, size_t i) {
+	const size_t start = s.find_first_not_of(" \t\r\n\v\f", i);
+	size_t end = start;
+	while (end < s.size() && s[end] == '"') {
+		size_t e = end + 1;
+		while (e < s.size() && s[e] != '"' && (s[e] == '\t'
+			|| !std::iscntrl(static_cast<unsigned char>(s[e])))) ++e;
+		if (e == s.size() || s[e] != '"') break;
+		end = e + 1;
+	}
+	return end == start ? i : end;
+}
+
+/**
+ * @brief The end of the brace group that starts at @p i (s[i] == '{'), one
+ * past its closing brace; npos when it does not close.
+ *
+ * A quoted text that a group begins with (`{ "a}b" }`) is read as one unit,
+ * so a brace inside it neither opens nor closes a group. Any other quote is a
+ * character like the others. In a source that the grammar accepts, the group
+ * ends where the grammar ends it.
+ */
+inline size_t brace_group_end(std::string_view s, size_t i) {
+	size_t depth = 0;
+	while (i < s.size()) {
+		if (s[i] == '}' && --depth == 0) return i + 1;
+		if (s[i++] != '{') continue;
+		++depth;
+		i = quoted_text_end(s, i);
+	}
+	return std::string_view::npos;
+}
+
 /// What the body of a pair of braces is, read from its source text alone.
 enum class brace_body_kind {
 	/// Anything else: a formula, or the source of a constant of another
@@ -48,17 +88,6 @@ enum class brace_body_kind {
 };
 
 namespace tau_brace_body_detail {
-
-// The end of the brace group that starts at @p i (s[i] == '{'), one past
-// its closing brace; npos when it does not close.
-inline size_t group_end(std::string_view s, size_t i) {
-	size_t depth = 0;
-	for (; i < s.size(); ++i) {
-		if (s[i] == '{') ++depth;
-		else if (s[i] == '}' && --depth == 0) return i + 1;
-	}
-	return std::string_view::npos;
-}
 
 inline bool is_name_char(char c) {
 	return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
@@ -84,7 +113,7 @@ inline brace_body_kind classify_brace_body(std::string_view body) {
 	for (size_t i = 0; i < body.size(); ) {
 		const char c = body[i];
 		if (c == '{') {
-			size_t e = group_end(body, i);
+			size_t e = brace_group_end(body, i);
 			if (e == std::string_view::npos) return brace_body_kind::other;
 			i = e;
 			// an annotation of the group: only tau makes it a term of

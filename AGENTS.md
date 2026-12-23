@@ -268,11 +268,12 @@ ctest --preset release-tests -R <pattern> --output-on-failure
 ```
 
 Expected answers of a new feature come from an oracle that shares no code with
-it. Four exist: `tests/second_order_oracle/` (functions, by enumeration),
+it. Five exist: `tests/second_order_oracle/` (functions, by enumeration),
 `tests/operators_oracle/` (operators, by enumeration and sets of types),
-`tests/temporal_oracle/` (an explicit game solver) and `tests/numeric_oracle/`
-(exact arithmetic). Each writes a family of `test_repl-*_independent_*.cmake`
-files; change the generator, not the files.
+`tests/temporal_oracle/` (an explicit game solver), `tests/numeric_oracle/`
+(exact arithmetic) and `tests/string_oracle/` (equality, by enumeration). Each
+writes a family of `test_repl-*_independent_*.cmake` files; change the
+generator, not the files.
 
 Tests use the **doctest** framework (`src/doctest.h`). Test organization uses `TEST_SUITE` / `TEST_CASE` macros. Test helper headers live in `tests/` and its subfolders (e.g., `test_helpers.h`, `test_tau_helpers.h`, `integration/satisfiability/test_integration-satisfiability_helper.h`).
 
@@ -502,6 +503,7 @@ same commit.**
 | quantifiers over Boolean functions | [`function_quantifiers.md`](docs/design/function_quantifiers.md) | `src/second_order` |
 | operators between Boolean algebras | [`operators.md`](docs/design/operators.md) | `src/second_order` |
 | `int[n]`, `float[e,p]`, overflow | [`numbers.md`](docs/design/numbers.md) | `src/boolean_algebras/bv`, `src/floating_point` |
+| the type `str`, equality only | [`strings.md`](docs/design/strings.md) | `src/boolean_algebras/str` |
 | the engine inside another program | [`library.md`](docs/design/library.md) | `src/api.h`, `bindings/` |
 | quantifier elimination | [`anti_prenex.md`](anti_prenex.md) | `src/anti_prenex` |
 
@@ -511,6 +513,7 @@ The core abstraction. Every BA is a plugin in its own directory:
 - `sbf/` — simple Boolean formulas (BDD-backed)
 - `tau/` — Tau BA (embedding Tau specs as a BA)
 - `qint/` — rational intervals · `qlt/` — dense linear order (non-aba omcat)
+- `str/` — strings of bytes compared for equality only (non-aba omcat, no order)
 - `hsb/` — half-open polyhedra in R^d · `nlang/` — natural-language BA
 - `bv/` — bitvectors (CVC5 and/or bitblasting); the only *parameterized* types
   (`bv[8]` and `bv[16]` are distinct types of one family). It owns three
@@ -590,7 +593,7 @@ A backend serves an engine as well as an algebra: no algebra asks for the Spot
 backend, the LTL pipeline of core does.
 
 The BAs of a build are its **pack**, chosen at configure time with
-`-DTAU_BAS=` (default: every in-tree BA, `sbf,tau,qint,qlt,nlang,bv,hsb`
+`-DTAU_BAS=` (default: every in-tree BA, `sbf,tau,qint,qlt,nlang,bv,hsb,str`
 today in the order of `TAU_BAS_DEFAULT_ORDER`, minus the BAs a manifest does
 not support on the store target). `cmake/tau_bas.cmake`
 globs `src/boolean_algebras/*/ba.cmake` manifests and generates `tau_pack.h`

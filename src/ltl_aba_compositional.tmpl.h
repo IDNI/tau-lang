@@ -25,10 +25,12 @@ static std::optional<std::set<std::string>> rigid_names(tref fm) {
 		if (!tau::get(v).child_is(tau::io_var))
 			names.insert(tau::get(v).to_str());
 	for (tref c : tau::get(fm).select_all(is<node, tau::ba_constant>)) {
+		const size_t type = tau::get(c).get_ba_type();
+		// a literal of such a type holds no name, whatever its text is
+		if (pack_type_is_equality_only<node>(type)) continue;
 		const std::string text = tau::get(c).to_str();
 		if (text.find("<") != std::string::npos
 			&& text.find(":") != std::string::npos) return std::nullopt;
-		const size_t type = tau::get(c).get_ba_type();
 		if (!pack_type_is_dense_order<node>(type)) continue;
 		// its named endpoints, read from the value: {[0,+inf)} names
 		// none, and {a} and {[a,+inf)} both name a

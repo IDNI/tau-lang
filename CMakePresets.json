@@ -266,7 +266,7 @@
 		{
 			"name": "_bas-msvc",
 			"hidden": true,
-			"cacheVariables": { "TAU_BAS": "tau,qint,qlt,nlang,bv,sbf,hsb" }
+			"cacheVariables": { "TAU_BAS": "tau,qint,qlt,nlang,bv,sbf,hsb,str" }
 		},
 		{
 			"name": "_sanitize-address",

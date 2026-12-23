@@ -617,6 +617,10 @@ result<tref> onf_wff<node>::onf_subformula(tref n) const {
 		return tau::get(a).find_top(has_var) && !tau::get(b).find_top(has_var)
 			? std::pair{ b, a } : std::pair{ a, b };
 	};
+	// Points without an order (str) have no interval: their atoms are the
+	// equalities themselves.
+	if (points && pack_type_is_equality_only<node>(find_ba_type<node>(var)))
+		return r.with_value(n);
 	if (points) {
 		for (tref eq : t.select_all(is<node, tau::bf_eq>)) {
 			poll_limits();

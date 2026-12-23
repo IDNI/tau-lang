@@ -1,0 +1,59 @@
+# A program that decides what to prompt.
+#
+# At each step it gets a task when one arrives, the reply of a language model to
+# the prompt of the step before, and whether a checker passed that reply. It
+# says which prompt to send next and what to show the user. It asks at most
+# three times and then gives up.
+#
+# A prompt is the name of a template and the strings that fill it; the host
+# (host.py) holds the texts of the templates. Every text here is a value that is
+# only compared, never looked into, so nothing in a task or a reply can change
+# what the program does, except by the verdict of the checker.
+
+task    : str   := in console     # the text of a task
+arrives : bv[1] := in console     # 1: a task arrives at this step
+reply   : str   := in console     # the reply to the prompt of the step before
+passed  : bv[1] := in console     # 1: the checker passed that reply
+
+send    : str   := out console    # the template to send, "" for none
+about   : str   := out console    # its first field: the task
+instead : str   := out console    # its second field: the reply that failed
+shown   : bv[1] := out console    # 1: the user is shown an answer
+answer  : str   := out console    # that answer
+kept    : str   := out console    # the task being worked on
+tries   : bv[2] := out console    # the prompts sent for it, 0 when none is open
+
+# a task arrives: keep it and ask
+always (arrives[t] = 1 -> (kept[t] = task[t] && tries[t] = { 1 }:bv[2]
+	&& send[t] = { "ask" }:str && about[t] = task[t] && instead[t] = { "" }:str
+	&& shown[t] = 0 && answer[t] = { "" }:str)).
+
+# the reply passed: show it
+always (([t > 0] && arrives[t] = 0 && tries[t-1] != 0 && passed[t] = 1)
+	-> (kept[t] = kept[t-1] && tries[t] = 0
+	&& send[t] = { "" }:str && about[t] = { "" }:str && instead[t] = { "" }:str
+	&& shown[t] = 1 && answer[t] = reply[t])).
+
+# it failed: ask again and say what was wrong
+always (([t > 0] && arrives[t] = 0 && tries[t-1] != 0 && tries[t-1] != { 3 }:bv[2]
+	&& passed[t] = 0)
+	-> (kept[t] = kept[t-1] && tries[t] = tries[t-1] + { 1 }:bv[2]
+	&& send[t] = { "again" }:str && about[t] = kept[t-1]
+	&& instead[t] = reply[t]
+	&& shown[t] = 0 && answer[t] = { "" }:str)).
+
+# it failed for the third time: say so
+always (([t > 0] && arrives[t] = 0 && tries[t-1] = { 3 }:bv[2] && passed[t] = 0)
+	-> (kept[t] = kept[t-1] && tries[t] = 0
+	&& send[t] = { "" }:str && about[t] = { "" }:str && instead[t] = { "" }:str
+	&& shown[t] = 1 && answer[t] = { "sorry" }:str)).
+
+# nothing to do
+always (([t > 0] && arrives[t] = 0 && tries[t-1] = 0)
+	-> (kept[t] = kept[t-1] && tries[t] = 0
+	&& send[t] = { "" }:str && about[t] = { "" }:str && instead[t] = { "" }:str
+	&& shown[t] = 0 && answer[t] = { "" }:str)).
+(arrives[0] = 0
+	-> (kept[0] = { "" }:str && tries[0] = 0
+	&& send[0] = { "" }:str && about[0] = { "" }:str && instead[0] = { "" }:str
+	&& shown[0] = 0 && answer[0] = { "" }:str)).

@@ -799,7 +799,7 @@ RUN echo "(BUILD) -- Building Windows packages" && \
 
 # ------------------------------------------------------------
 # WebAssembly dependencies image (emsdk and boost, no cvc5: the wasm pack
-# is sbf,tau,qint,qlt)
+# is sbf,tau,qint,qlt,str)
 
 FROM deps AS wasm-deps
 
@@ -896,7 +896,7 @@ RUN --mount=type=cache,target=/root/.ccache,sharing=locked \
 	if [ "$TESTS" = "yes" ]; then \
 	echo "(BUILD) -- Building native tau (wasm pack) for parity" && \
 	scripts/with-gh-token ./dev preset release-tau -DTAU_BUILD_JOBS=${BUILD_JOBS} \
-		-DTAU_BAS=sbf,tau,qint,qlt; \
+		-DTAU_BAS=sbf,tau,qint,qlt,str; \
 	fi
 
 # Resolve the wasm store packages, and nothing else: the wasm compile lives in

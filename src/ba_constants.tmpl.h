@@ -252,12 +252,9 @@ inline std::optional<std::pair<std::string, std::string>>
 	};
 	value = trim(value);
 	if (value.empty() || value.front() != '{') return std::nullopt;
-	size_t depth = 0, close = std::string_view::npos;
-	for (size_t i = 0; i < value.size(); ++i) {
-		if (value[i] == '{') ++depth;
-		else if (value[i] == '}' && --depth == 0) { close = i; break; }
-	}
-	if (close == std::string_view::npos) return std::nullopt;
+	const size_t end = brace_group_end(value, 0);
+	if (end == std::string_view::npos) return std::nullopt;
+	const size_t close = end - 1;
 	std::string_view rest = trim(value.substr(close + 1));
 	if (rest.ends_with('.')) rest = trim(rest.substr(0, rest.size() - 1));
 	std::string type;

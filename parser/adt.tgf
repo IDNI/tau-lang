@@ -1,6 +1,6 @@
 # To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-@use char classes eof, space, alpha, alnum, printable.
+@use char classes eof, space, alpha, alnum, printable, any, cntrl.
 
 start        => _ tuple_value _.
 tuple_value  => '{' _ member_value (_ ',' _ member_value)* _ '}'.
@@ -8,7 +8,8 @@ member_value => member_key _ ':' _ (leaf_value | tuple_value).
 member_key   => member_name | '"' member_name '"'.
 member_name  => chars.
 leaf_value   => '"' value_chars '"'.
-# Inside a value two quotes denote one quote. Backslashes stay literal.
-value_chars  => ((printable & ~'"') | '"' '"')*.
+# Inside a value two quotes denote one quote. Backslashes stay literal, and so
+# does every byte of a character beyond ASCII.
+value_chars  => ((any & ~cntrl & ~'"') | '"' '"')*.
 chars        => alpha (alnum | '_')*.
 _            => space*.

@@ -477,6 +477,19 @@ concept ba_has_dense_order_candidates = ba_has_descriptor_v<Node, BA>
 		{ ba_descriptor<BA, Node>::dense_order_candidates(t, f) }
 			-> std::convertible_to<std::optional<std::vector<tref>>>; };
 
+/// @brief The values of @p BA are infinitely many points that only `=` and
+/// `!=` compare (str): `fresh_point(ba_type, used)` is the least one, in an
+/// order of the owner's choice, that differs from each constant of @p used,
+/// nullptr when one of them is no constant of the type. Its typed 0 is the
+/// point given for no constant, its typed 1 the one given for that. A type
+/// that is no Boolean algebra declares this or an order (ba_has_dense_order),
+/// so core takes a type with it for one whose points have no order.
+template <typename Node, typename BA>
+concept ba_has_fresh_point = ba_has_descriptor_v<Node, BA>
+	&& requires(size_t t, const std::vector<tref>& u) {
+		{ ba_descriptor<BA, Node>::fresh_point(t, u) }
+			-> std::convertible_to<tref>; };
+
 /// @brief @p BA decides a quantifier over its own theory for every value of
 /// the other variables, nullopt when that depends on them:
 /// `omcat_qe(var, body)`, body a conjunction under `ex var` or a

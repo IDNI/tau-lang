@@ -20,6 +20,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "tau_brace_body.h"
 #include "tau_tree.h"
 #include "tau_diagnostics.h"
 
@@ -50,25 +51,20 @@ inline std::string strip_ba_constant_source(std::string s,
 	// The first character must pair with the last one: `{a} and {b}` and
 	// `"a" and "b"` start and end alike but hold two groups, and stripping
 	// them leaves unbalanced text that no longer reads back.
-	auto encloses = [](const std::string& x, char open, char close) {
-		if (x.size() < 2 || x.front() != open || x.back() != close)
+	auto quoted = [](const std::string& x, char quote) {
+		if (x.size() < 2 || x.front() != quote || x.back() != quote)
 			return false;
-		size_t depth = 0;
 		for (size_t i = 0; i < x.size(); ++i) {
-			if (x[i] == '\\' && open == close) { ++i; continue; }
-			if (open != close) {
-				if (x[i] == open) ++depth;
-				else if (x[i] == close && --depth == 0)
-					return i + 1 == x.size();
-			} else if (i > 0 && x[i] == close)
-				return i + 1 == x.size();
+			if (x[i] == '\\') { ++i; continue; }
+			if (i > 0 && x[i] == quote) return i + 1 == x.size();
 		}
 		return false;
 	};
 	trim(s);
-	if (encloses(s, '{', '}')) s = s.substr(1, s.size() - 2);
+	if (!s.empty() && s.front() == '{' && brace_group_end(s, 0) == s.size())
+		s = s.substr(1, s.size() - 2);
 	trim(s);
-	if (strip_quotes && (encloses(s, '"', '"') || encloses(s, '\'', '\'')))
+	if (strip_quotes && (quoted(s, '"') || quoted(s, '\'')))
 		s = s.substr(1, s.size() - 2);
 	return s;
 }

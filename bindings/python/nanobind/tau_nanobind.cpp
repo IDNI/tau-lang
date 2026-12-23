@@ -32,6 +32,7 @@
 #include "preferences.h"
 #include "cli_options.h"
 #include "env_names.h"
+#include "boolean_algebras/str/str_value.h"
 
 namespace nb = nanobind;
 using namespace nb::literals;
@@ -394,6 +395,28 @@ struct py_value {
 	static bool is_number(const std::string& f) {
 		return f == "bv" || f == "int" || f == "float" || f == "qlt";
 	}
+	// The string a value of the type str is; nullopt for another type.
+	std::optional<std::string> string() const {
+		if (family(type) != "str") return std::nullopt;
+		return idni::tau_lang::str_read(text).value;
+	}
+	// str() of a value: its text as written, a string as itself, so that
+	// input_text reads either back as the same value.
+	nb::object python_str() const {
+		const auto s = string();
+		const std::string& out = s ? *s : text;
+		PyObject* u = PyUnicode_DecodeUTF8(out.data(),
+			(Py_ssize_t)out.size(), nullptr);
+		if (!u) throw nb::python_error();
+		return nb::steal(u);
+	}
+	// bytes() of a value of the type str.
+	nb::bytes python_bytes() const {
+		const auto s = string();
+		if (!s) throw nb::type_error(("a value " + text + " of type " + type
+			+ " is no string; str() gives its text").c_str());
+		return nb::bytes(s->data(), s->size());
+	}
 	// The number a value of a number type is.
 	nb::object number() const {
 		std::string digits = text;
@@ -428,28 +451,44 @@ static py_step step_for_python(tau_api::step_outcome&& done) {
 
 // The text an input stream @p name of type @p type reads for @p value: text
 // as it is, a number as the number it is, True and False as the top and the
-// bottom of the type.
+// bottom of the type. A stream of the type str takes str and bytes as the
+// string itself, whatever is in it: a text from outside is never read as Tau
+// syntax.
 static std::string input_text(const std::string& name,
 	const std::string& type, nb::handle value)
 {
-	if (nb::isinstance<nb::str>(value)) return nb::cast<std::string>(value);
+	const std::string family = py_value::family(type);
+	if (nb::isinstance<nb::str>(value)) {
+		std::string text = nb::cast<std::string>(value);
+		return family == "str" ? idni::tau_lang::str_literal(text) : text;
+	}
 	if (nb::isinstance<py_value>(value))
 		return nb::cast<const py_value&>(value).text;
-	const std::string family = py_value::family(type);
+	if (nb::isinstance<nb::bytes>(value)) {
+		const auto b = nb::cast<nb::bytes>(value);
+		if (family == "str") return idni::tau_lang::str_literal(
+			std::string_view(b.c_str(), b.size()));
+		throw nb::type_error(("the input stream " + name + " is of type "
+			+ type + ", which takes no bytes; give the text of a value")
+			.c_str());
+	}
 	if (nb::isinstance<nb::bool_>(value)) {
 		const bool top = nb::cast<bool>(value);
-		if (py_value::is_number(family) && type != "bv[1]")
+		if ((py_value::is_number(family) && type != "bv[1]")
+			|| family == "str")
 			throw nb::type_error(("the input stream " + name + " is of "
 				"type " + type + ", which has no value for True or "
-				"False; give a number").c_str());
+				"False; give a " + (family == "str" ? "str or bytes"
+					: "number")).c_str());
 		if (family == "tau") return top ? "T" : "F";
 		return top ? "1" : "0";
 	}
 	if (nb::isinstance<nb::int_>(value)) {
 		if (!type.empty() && !py_value::is_number(family))
 			throw nb::type_error(("the input stream " + name + " is of "
-				"type " + type + ", which has no numbers; give the "
-				"text of a value, True or False").c_str());
+				"type " + type + ", which has no numbers; give " +
+				(family == "str" ? "a str or bytes"
+					: "the text of a value, True or False")).c_str());
 		return nb::cast<std::string>(nb::str(value));
 	}
 	throw nb::type_error(("the value of the input stream " + name
@@ -1031,10 +1070,13 @@ NB_MODULE(tau, m) {
 		});
 	nb::class_<py_value>(m, "value",
 		"An output of a step: str() gives its text, which reads back as "
-		"the same value, and int() the number of a bitvector.")
+		"the same value, and int() the number of a bitvector. Of a value "
+		"of the type str, str() gives the string, bytes() its bytes, which "
+		"need not be UTF-8, and text the literal Tau writes.")
 		.def_ro("text", &py_value::text)
 		.def_ro("type", &py_value::type, "The name of its type: 'bv[24]'.")
-		.def("__str__", [](const py_value& v) { return v.text; })
+		.def("__str__", &py_value::python_str)
+		.def("__bytes__", &py_value::python_bytes)
 		.def("__int__", &py_value::number)
 		.def("__repr__", [](const py_value& v) {
 			return "<tau.value " + v.text + ":" + v.type + ">"; });

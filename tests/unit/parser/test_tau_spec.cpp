@@ -509,6 +509,26 @@ TEST_SUITE("TauSpecGet") {
 		CHECK( s.find("o2") != std::string::npos );
 	}
 
+	// The '.' that ends the first statement stands before a comment. A quote
+	// that no constant begins with is a character and hides neither of them.
+	TEST_CASE("a comment after a statement with a quote in it") {
+		if (!pack_owns_ba_type_name<node_t>("nlang")) return;
+		tau_spec<node_t> spec;
+		CHECK( spec.parse("always o1[t]:nlang = { 5\" pipe }:nlang. # one") );
+		CHECK( spec.parse("always o2[t]:sbf = 1:sbf.") );
+		CHECK( spec.get().value_or(nullptr) != nullptr );
+	}
+
+	// In a quoted text that a constant begins with both are text, so the
+	// first statement has no end.
+	TEST_CASE("a dot and a comment sign in a quoted text end no statement") {
+		if (!pack_owns_ba_type_name<node_t>("str")) return;
+		tau_spec<node_t> spec;
+		CHECK( spec.parse("always o1[t]:str = { \"a. # b\" }:str") );
+		CHECK( spec.parse("always o2[t]:sbf = 1:sbf.") );
+		CHECK( spec.get().value_or(nullptr) == nullptr );
+	}
+
 	TEST_CASE("a line failing alone and with the previous part reports the error") {
 		// parse_with_prev_part's failure path: the combined text is no
 		// continuation either, so the original error surfaces.

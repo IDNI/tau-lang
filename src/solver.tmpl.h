@@ -5094,6 +5094,20 @@ static result<solution<node>> solve_groups(tref form,
 
 template <NodeType node>
 result<solution<node>> solve(tref form, solver_options options) {
+	if (options.mode != solver_mode::general && form) {
+		trefs asked = get_free_vars<node>(form);
+		asked.insert(asked.end(), options.asked_points.begin(),
+			options.asked_points.end());
+		for (tref v : asked) {
+			const size_t type = find_ba_type<node>(v);
+			if (!pack_type_is_equality_only<node>(type)) continue;
+			result<solution<node>> refused;
+			return refused.with_error(code::unsupported_operation,
+				messages::no_order_no_extreme, {
+				{ label::value, truncate_for_message(TAU_TO_STR(v)) },
+				{ label::type_name, ba_types<node>::name_or_invalid(type) }});
+		}
+	}
 	const size_t unbuilt = unbuilt_value_hits;
 	bool decided = false;
 	auto r = solve_groups<node>(form, options, decided);
