@@ -7433,8 +7433,32 @@ result<tref> interpreter<node>::revised_step_(const htrefs& alts,
 	// at the step, as every later step does, with the alternatives after it
 	// that answer every input.
 	tref body = played->second ? tau::get(ctn)[0].first() : ctn;
-	TAU_TRY(trefs asked, first_steps_of_body<node>(body, t, t + 1, start,
-		values));
+	// A clause that reads played steps alone is a condition here: the
+	// alternative as written plays where it held, `o1[t-1] = 1` where o1 was 1,
+	// and not where the run has no value to tell.
+	{
+		trefs cs;
+		::idni::tau_lang::gather_top_conjuncts<node>(body, cs);
+		for (tref c : cs) {
+			// as in first_steps_of_body
+			if (tau::get(c).find_top(is_uconst<node>)
+				|| goal_body_nests_temporal<node>(c)) continue;
+			// what its time constraints leave out there needs no value
+			const tref here = asked_at_step<node>(c, t);
+			if (tau::get(here).equals_T()) continue;
+			TAU_TRY(tref at_t, tau_lang::update_to_time_point<node>(
+				decide_reads_before_zero<node>(here, t), t));
+			const trefs reads = tau::get(at_t).select_top(
+				is_child<node, tau::io_var>);
+			if (reads.empty() || std::ranges::any_of(reads, [&](tref v) {
+				return get_io_time_point<node>(v) >= t; })) continue;
+			if (std::ranges::any_of(reads, [&](tref v) {
+				return !values.contains(tau::get(tau::bf, v)); }))
+					return r.with_value(tau::_F());
+		}
+	}
+	TAU_TRY(trefs asked, first_steps_of_body<node>(body, t, t + 1, t,
+		values, true));
 	tref fm = asked.empty() ? tau::_T() : asked.size() == 1
 		? asked.front() : tau::build_wff_and(asked);
 	if (played->second) {
