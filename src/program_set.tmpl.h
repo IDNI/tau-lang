@@ -4,6 +4,7 @@
 #define __IDNI__TAU__PROGRAM_SET_TMPL_H__
 
 #include "program_set.h"
+#include "backends/bdds/boolean_expr.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "program_set"
@@ -381,6 +382,65 @@ std::optional<program_set_expr<node>> cancel_repeated_literals(
 	return reduce_parity<node>(e, fixed);
 }
 
+// The set @p e written with fewer literals, by the laws of Boolean algebras
+// alone (boolean_shortener): `a & (a & b)'` is `a & b'`. Nullopt when e
+// writes each literal once, or none with fewer is found. The compilation
+// adds hidden streams for every literal written, so a literal written twice
+// costs a decision twice, and can also cancel.
+template <NodeType node>
+std::optional<program_set_expr<node>> with_fewer_literals(
+	const program_set_expr<node>& e)
+{
+	using expr = program_set_expr<node>;
+	using kind = typename expr::kind;
+	boolean_shortener s;
+	trefs literals;
+	subtree_unordered_map<node, uint32_t> atoms;
+	size_t occurrences = 0;
+	auto read = [&](const auto& self, const expr& x) -> data_bdd::id {
+		if (s.bdd.full) return data_bdd::F;
+		switch (x.op) {
+		case kind::literal: {
+			if (tree<node>::get(x.spec).equals_T()) return data_bdd::T;
+			if (tree<node>::get(x.spec).equals_F()) return data_bdd::F;
+			++occurrences;
+			auto [it, met] = atoms.emplace(x.spec,
+				(uint32_t)literals.size());
+			if (met) literals.push_back(x.spec);
+			return s.bdd.var(it->second);
+		}
+		case kind::complement: return s.bdd.neg(self(self, x.args[0]));
+		default: break;
+		}
+		const auto a = self(self, x.args[0]), b = self(self, x.args[1]);
+		return x.op == kind::intersection ? s.bdd.conj(a, b)
+			: x.op == kind::set_union ? s.bdd.disj(a, b)
+			: s.bdd.exor(a, b);
+	};
+	const auto f = read(read, e);
+	if (occurrences <= literals.size()) return std::nullopt;
+	auto fewer = s.shorter(f, occurrences);
+	if (!fewer) return std::nullopt;
+	auto write = [&](const auto& self, const boolean_expr& x) -> expr {
+		switch (x.op) {
+		case boolean_expr::kind::zero:
+			return expr::literal(tree<node>::_F());
+		case boolean_expr::kind::one:
+			return expr::literal(tree<node>::_T());
+		case boolean_expr::kind::atom:
+			return expr::literal(literals[x.atom]);
+		case boolean_expr::kind::negation:
+			return expr::complement(self(self, x.args[0]));
+		case boolean_expr::kind::conjunction:
+			return expr::intersection(self(self, x.args[0]),
+				self(self, x.args[1]));
+		default: return expr::set_union(self(self, x.args[0]),
+				self(self, x.args[1]));
+		}
+	};
+	return write(write, *fewer);
+}
+
 // The most complemented literals one intersection holds, with the
 // complements pushed to the literals: of @p e (first) and of its
 // complement (second). A symmetric difference counts as its expansion
@@ -419,6 +479,14 @@ std::pair<size_t, size_t> complements_in_intersection(
 	return { 0, 0 };
 }
 
+// The distinct literals of @p e, added to @p out.
+template <NodeType node>
+void distinct_literals(const program_set_expr<node>& e, std::set<tref>& out) {
+	if (e.op == program_set_expr<node>::kind::literal)
+		out.insert(e.spec);
+	else for (const auto& a : e.args) distinct_literals<node>(a, out);
+}
+
 // Whether the literals prepared now are the formula of a constant of type
 // tau under its zero test, which reads a stream at a fixed step before step
 // 0 as a value of the past the system chooses (README "Pointwise revision
@@ -426,10 +494,28 @@ std::pair<size_t, size_t> complements_in_intersection(
 // constants (tau_zero_condition) decides it as the literal of a set of
 // programs; that literal keeps the reading of the zero test, and is not
 // refused as one that a program plays from step 0 (prepare_literal).
-// Every decision of a value of type tau sets it (floating_literals_scope in
-// tau_ba.tmpl.h); a specification decided at the top level, `A ||| B`
-// included, keeps that refusal.
+// Every decision of a value of type tau sets it (floating_literals_scope),
+// `realizable x` as `x != 0` does.
 inline thread_local bool zero_test_literal = false;
+
+// The extent of a decision of a value of type tau, whose literals are read
+// as a constant of type tau is under its zero test: a stream read at a
+// fixed step before step 0 is a value of the past the system chooses once,
+// not a read the compilation refuses (zero_test_literal, prepare_literal):
+// values of type tau float. A specification is anchored at step 0, and
+// the operands of `A ||| B` are refused such a read before they become
+// constants (desugar_semantic_operators).
+struct floating_literals_scope {
+	bool saved;
+	explicit floating_literals_scope(bool on = true) : saved(std::exchange(
+		zero_test_literal, on)) {}
+	~floating_literals_scope() {
+		zero_test_literal = saved;
+	}
+	floating_literals_scope(const floating_literals_scope&) = delete;
+	floating_literals_scope& operator=(
+		const floating_literals_scope&) = delete;
+};
 
 // The literal @p spec with its calls of the session's definitions expanded
 // (apply_defs_to_spec), or the error of a call no definition applies to.
@@ -499,6 +585,19 @@ result<tref> prepare_literal(tref spec) {
 					tau::get(spec).to_str())}});
 	tref prepared = unnest_nested_always<node>(spec);
 	TAU_TRY(prepared, scope_temporal_layer<node>(prepared));
+	// A statement whose read before step 0 no constraint covers says
+	// nothing at that step (constant_at_step_zero), also where the read
+	// makes no difference: `(a && o1[t-1] = 1) || a` is `a`. Its
+	// normalization drops such a read, and the decision of the constant
+	// alone reads it so (tau_ba::is_zero). As written, the same constant in
+	// an expression would start a step later and differ from its own
+	// normal form.
+	if (!ltl_finite_reading()
+		&& !start_at_step_zero<node>(prepared).has_value())
+	{
+		TAU_TRY(prepared, normalizer<node>(prepared));
+	}
+	prepared = constant_at_step_zero<node>(prepared);
 	TAU_TRY(prepared, shift_forward_references<node>(prepared));
 	return r.with_value(prepared);
 }
@@ -803,15 +902,35 @@ bool is_own_clause(tref fm) {
 	return true;
 }
 
+// A since or a trigger at the root of a clause that reads no earlier step is
+// asked at step 0 alone. The conjunct @p c, when it is one, as a clause of its
+// own that says so, `([t != 0] || c) W F`, whose start is no other statement's;
+// else nullptr.
+template <NodeType node>
+tref past_as_own_clause(tref c) {
+	using tau = tree<node>;
+	while (tau::get(c).child_is(tau::wff_parenthesis))
+		c = tau::get(c)[0].first();
+	const auto& t = tau::get(c);
+	if ((!t.child_is(tau::wff_since) && !t.child_is(tau::wff_trigger))
+		|| body_max_lookback<node>(c) > 0) return nullptr;
+	return tau::build_wff_weak_until(tau::build_wff_or(
+		tau::build_wff_ctn_neq(tau::get(tau::ctnvar,
+			relative_time_variable<node>(c)),
+			tau::get_num(size_t{0})), c), tau::_F());
+}
+
 // The formula @p fm of a constant of type tau, in negation normal form,
 // with the always part of each of its clauses, the always statements and
 // the conjuncts without a temporal operator, written as one weak until
 // `(φ1 && … && φn) W F` (always_as_own_clause): each part keeps the start
 // it has in @p fm, its deepest lookback, beside the statements of another
 // operand of a conjunction over finite traces. A disjunction is read by
-// its operands, each a clause. nullptr when a conjunct is of another kind
-// (a past operator at the root, a disjunction of always statements, a
-// quantifier over one), whose start depends on the clause it ends up in.
+// its operands, each a clause. A past operator at the root of one that reads
+// no earlier step is one too (past_as_own_clause). nullptr when a conjunct is
+// of another kind (another past operator at the root, a disjunction of always
+// statements, a quantifier over one), whose start depends on the clause it
+// ends up in.
 template <NodeType node>
 tref always_parts_as_own_clauses(tref fm) {
 	using tau = tree<node>;
@@ -835,7 +954,12 @@ tref always_parts_as_own_clauses(tref fm) {
 	trefs clauses;
 	split_clauses<node>(fm, clauses);
 	tref part = nullptr, rest = nullptr;
+	bool past = false;
 	for (tref c : clauses) {
+		if (tref own = past_as_own_clause<node>(c)) {
+			c = own;
+			past = true;
+		}
 		tref b = always_clause_body<node>(c);
 		if (!b && !tau::get(c).find_top(is_temporal_quantifier<node>))
 			b = c;
@@ -846,7 +970,7 @@ tref always_parts_as_own_clauses(tref fm) {
 		if (!is_own_clause<node>(c)) return nullptr;
 		rest = rest ? tau::build_wff_and(rest, c) : c;
 	}
-	if (!part) return fm;
+	if (!part) return past ? rest : fm;
 	tref w = tau::build_wff_weak_until(part, tau::_F());
 	return rest ? tau::build_wff_and(rest, w) : w;
 }
@@ -863,8 +987,8 @@ tref always_parts_as_own_clauses(tref fm) {
 // `a` alone, so `{o1[t] = 0 && o2[t] = o2[t-1]}' & {o1[t] = 0 && o2[t] =
 // o2[t-1]}` would hold a program that outputs 1 at step 0. nullptr when the
 // normal form fails or a clause holds a conjunct of another kind (a past
-// operator at its root, a quantifier, a disjunct without a temporal
-// operator).
+// operator at its root that reads an earlier step, a quantifier, a disjunct
+// without a temporal operator).
 template <NodeType node>
 tref clauses_as_own_clauses(tref spec) {
 	auto d = temporal_layer_to_dnf<node>(spec, true);
@@ -1425,8 +1549,11 @@ result<program_set_compiled<node>> compile_program_set(
 	// empty, yet nonempty beside a literal that reads an input (a program
 	// that copies an input to o1 realizes neither literal). An answer does
 	// not depend on the inputs the expression happens to name.
-	if (const size_t k = program_set_detail::complements_in_intersection<
-		node>(prepared).first; k >= 2)
+	// (a complement an intersection holds twice asks for one path)
+	std::set<tref> literals;
+	program_set_detail::distinct_literals<node>(prepared, literals);
+	if (const size_t k = std::min(literals.size(), program_set_detail::
+		complements_in_intersection<node>(prepared).first); k >= 2)
 	{
 		const size_t carrier = get_ba_type_id<node>(
 			bool_carrier_type<node>());
@@ -1435,6 +1562,9 @@ result<program_set_compiled<node>> compile_program_set(
 		for (size_t j = 0; j < bits; ++j) {
 			std::string name = "w_ps_u" + std::to_string(j);
 			out.universe_inputs.push_back(name);
+			// given with the inputs of a whole this is a part of
+			if (std::ranges::any_of(out.inputs, [&](const auto& p) {
+				return p.first == name; })) continue;
 			out.inputs.emplace_back(std::move(name), carrier);
 		}
 	}

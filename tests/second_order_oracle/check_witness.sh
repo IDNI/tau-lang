@@ -33,7 +33,7 @@ for spec in ${FUNS}; do
 	rest="${spec#*:}"
 	arity="${rest%%:*}"
 	type="${rest#*:}"
-	value="$(printf '%s\n' "${OUT}" | sed -n "s/^[[:space:]]*${name}[[:space:]]*:=[[:space:]]*//p" | head -n 1)"
+	value="$(printf '%s\n' "${OUT}" | sed -n "s/^[[:space:]]*${name}\((x[0-9, x]*)\)\{0,1\}[[:space:]]*:=[[:space:]]*//p" | head -n 1)"
 	value="${value%"${value##*[![:space:]]}"}"
 	value="${value%.}"
 	value="${value%,}"

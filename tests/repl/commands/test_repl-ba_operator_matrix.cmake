@@ -9,6 +9,12 @@ include(add_repl_test)
 
 # ba_operators(<ba> <output atom> <input atom>)
 function(ba_operators ba o i)
+	# the self-check compares the values of the run, which nlang asks its
+	# oracle, and no oracle is set up here
+	set(_env)
+	if(ba STREQUAL "nlang")
+		set(_env ENV TAU_LTL_SELF_CHECK_STEPS=0)
+	endif()
 	foreach(_case
 			"once|G(O(${o}))|G(O(${i}))"
 			"historically|G(H(${o}))|G(H(${i}))"
@@ -21,7 +27,7 @@ function(ba_operators ba o i)
 		list(GET _parts 1 _real)
 		list(GET _parts 2 _unreal)
 		add_repl_test(ba_operators-${ba}-${_op}-realizable
-			"realizable ${_real}" ": T\n" NO_TRACE REQUIRES ltlsynt ${ba})
+			"realizable ${_real}" ": T\n" NO_TRACE ${_env} REQUIRES ltlsynt ${ba})
 		add_repl_test(ba_operators-${ba}-${_op}-unrealizable
 			"realizable ${_unreal}" ": F\n" NO_TRACE REQUIRES ltlsynt ${ba})
 	endforeach()

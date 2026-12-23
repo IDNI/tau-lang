@@ -23,10 +23,10 @@
  *   f:sbf[n]               one function: its coefficients are 0 or 1
  *   f:bf[n]<sbf>           a function of its own for each a
  *
- * WHEN NOTHING SPREADS. Let no constant hold a letter x1 .. xk, all such f
- * have k arguments, and none be bound inside the scope of an element or of a
- * bf over B. Then f may range over all of B, as a bf[k]<sbf>, and nothing is
- * split.
+ * WHEN NOTHING SPREADS. Let every atom that speaks of B be read, no constant
+ * hold a letter x1 .. xk, all such f have k arguments, and none be bound inside
+ * the scope of an element or of a bf over B. Then f may range over all of B, as
+ * a bf[k]<sbf>, and nothing is split.
  */
 
 #ifndef __IDNI__TAU__SECOND_ORDER__SO_LETTERS_H__
@@ -117,6 +117,7 @@ private:
 	bool keeps(fid x, bool inside) {
 		const fnode& n = g.f(x);
 		if (n.k == fk::eq0 || n.k == fk::ne0) return no_letters(n.a);
+		if (n.k == fk::opaque) return !splits(n.a);
 		// one block may bind both kinds: they commute, those of type sbf first
 		for (vid v : n.vars)
 			if (g.vars[v].letters && (inside || g.vars[v].arity != K))
@@ -124,6 +125,12 @@ private:
 		for (vid v : n.vars)
 			if (!g.vars[v].letters && !g.vars[v].bool_coeffs) inside = true;
 		return std::ranges::all_of(n.ch, [&](fid c) { return keeps(c, inside); });
+	}
+	/// Does the opaque atom @p o, which is not read, speak of what is split:
+	/// a function or an element?
+	bool splits(uint32_t o) const {
+		return std::ranges::any_of(g.opaque_fv[o], [&](vid v) {
+			return g.vars[v].fn || in_terms.contains(v); });
 	}
 	bool no_letters(tid t) {
 		std::set<tid> ts;
@@ -185,7 +192,8 @@ private:
 		case tk::app: {
 			std::vector<tid> args;
 			for (const auto& c : ch) args.push_back(c[a]);
-			const var_info& f = g.vars[n.a];
+			// a copy: the parts are new variables
+			const var_info f = g.vars[n.a];
 			const vid h = f.letters ? own_parts_of(n.a)[a >> f.arity]
 				: f.bool_coeffs ? n.a : parts_of(n.a)[a];
 			r.push_back(g.app(h, std::move(args)));
@@ -207,9 +215,7 @@ private:
 			break;
 		}
 		case fk::opaque:
-			// what is not read must not speak of an element that is split
-			for (vid v : g.opaque_fv[n.a])
-				if (g.vars[v].fn || in_terms.contains(v)) failed = true;
+			if (splits(n.a)) failed = true;
 			break;
 		case fk::conj: case fk::disj: {
 			std::vector<fid> m;

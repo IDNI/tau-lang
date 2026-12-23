@@ -218,14 +218,13 @@ result<tref> good_reverse_splitter_using_function(tref f, splitter_type st,
 		// coefficient as it is.
 		const auto& literal = tau::get(coeff)[0];
 		const size_t type = literal.get_ba_type();
-		// Tau keeps the complement as syntax in the tree. Its algebra
-		// can still complement the value. For a deferred-width or
-		// non-Boolean literal only a folded, typed complement is usable.
-		if (!type) return coeff;
-		tref neg = is_spec_type<node>(type)
-			? tau::get_ba_constant(~literal.get_ba_constant(), type)
-			: tau::trim(tau::build_bf_neg(coeff));
-		if (!neg || !tau::get(neg).is_ba_constant()) return coeff;
+		// The tree keeps the complement of a constant as syntax, so the
+		// algebra complements the value. The points of an order (qlt)
+		// have no complement, and one of a width not known yet waits.
+		if (!type || pack_type_is_non_aba_omcat<node>(type)
+			|| hooks_detail::width_folds_wait<node>(type)) return coeff;
+		tref neg = tau::get_ba_constant(~literal.get_ba_constant(), type);
+		if (!neg) return coeff;
 		auto s_opt = r.merge_take(tau_splitter<BAs...>(tau::get(neg), st));
 		if (!s_opt.has_value()) return coeff;
 		// Negate again to get the reversed splitter

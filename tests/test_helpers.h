@@ -605,7 +605,10 @@ inline match_result values_match_normalized(const strings& values,
 		auto [e, why_e] = normal(expected[i]);
 		if (!e) return { false, "expected " + std::to_string(i) + " "
 			+ why_e };
-		if (canonicalize_tref(v) != canonicalize_tref(e))
+		if (canonicalize_tref(v) == canonicalize_tref(e)) continue;
+		// two spellings the normalizer keeps, as `x = 1` and `x' = 0`
+		auto same = are_tau_equivalent<node_t>(v, e);
+		if (!same.has_value() || !same.value())
 			return { false, "value " + std::to_string(i) + ": " + values[i]
 				+ "\nnormalized: " + printed_or_null(v)
 				+ "\nexpected: " + expected[i]

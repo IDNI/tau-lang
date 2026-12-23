@@ -17,8 +17,10 @@
 #include <concepts>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <optional>
 #include <ostream>
+#include <set>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -201,6 +203,21 @@ concept ba_has_widening_fold_gate = ba_has_descriptor_v<Node, BA>
 			-> std::convertible_to<bool>;
 		{ ba_descriptor<BA, Node>::widening_exceeds_type(t) }
 			-> std::convertible_to<bool>; };
+
+/// @brief @p BA computes every formula at the width of its types while an
+/// object of `own_width_scope` lives: the folds that wait for its widening
+/// pass are made, and the pass changes nothing.
+template <typename Node, typename BA>
+concept ba_has_own_width_scope = ba_has_descriptor_v<Node, BA>
+	&& requires() { typename ba_descriptor<BA, Node>::own_width_scope; };
+
+/// @brief @p BA gives atoms computed at the width of their types a shape that
+/// its widening leaves as it is: `pin_atom_widths(f)`.
+template <typename Node, typename BA>
+concept ba_has_pin_atom_widths = ba_has_descriptor_v<Node, BA>
+	&& requires(tref f) {
+		{ ba_descriptor<BA, Node>::pin_atom_widths(f) }
+			-> std::same_as<result<tref>>; };
 
 /// @brief @p BA has a switch for its preprocessing pass: `set_preprocessing(b)`.
 template <typename Node, typename BA>
@@ -410,6 +427,27 @@ concept ba_has_constant_atoms = ba_has_descriptor_v<Node, BA>
 	&& requires(tref c) {
 		{ ba_descriptor<BA, Node>::constant_atoms(c) }
 			-> std::convertible_to<std::optional<std::vector<tref>>>; };
+
+/// The type's constants are Boolean functions of named letters, as sbf's of
+/// its variables: constant_letters gives the names a constant depends on,
+/// letter_constant the constant that is one letter, constant_at_letters a
+/// constant with its letters x1 .. xk at 0 or 1, and constant_with_letters
+/// one with its letters renamed.
+template <typename Node, typename BA>
+concept ba_has_letters = ba_has_descriptor_v<Node, BA>
+	&& requires(tref c, const std::vector<bool>& bits,
+		const std::string& name,
+		const std::map<std::string, std::string>& to)
+	{
+		{ ba_descriptor<BA, Node>::constant_letters(c) }
+			-> std::convertible_to<std::set<std::string>>;
+		{ ba_descriptor<BA, Node>::letter_constant(name) }
+			-> std::convertible_to<tref>;
+		{ ba_descriptor<BA, Node>::constant_at_letters(c, bits) }
+			-> std::convertible_to<tref>;
+		{ ba_descriptor<BA, Node>::constant_with_letters(c, to) }
+			-> std::convertible_to<tref>;
+	};
 
 /// A constant of the type can be a constant symbol rather than a value, as
 /// a qlt named point `{c}`: constant_symbol gives the name of the

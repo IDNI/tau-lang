@@ -358,14 +358,22 @@ tref push_negation_into_constants(tref fm) {
 	LOG_TRACE << "push_negation_into_constants/fm: " << LOG_FM(fm);
 	auto push_negation = [&](tref n) {
 		const tau& t = tau::get(n);
+		// The complement of a constant depends on the width its atom is
+		// computed at, where a widening pass still has to give that width.
+		if (t.is(tau::bf_neg) && (t[0].child_is(tau::ba_constant)
+				|| t[0].child_is(tau::bf_t) || t[0].child_is(tau::bf_f))
+			&& pack_widening_holds_folds<node>(t.get_ba_type()))
+				return n;
 		// Push negation into constants
 		// (not into a point of an order that is no Boolean algebra,
 		// qlt: its complement is a set, no value)
 		if (t.is(tau::bf_neg) && t[0].child_is(tau::ba_constant)
 			&& !pack_type_is_non_aba_omcat<node>(t[0][0].get_ba_type()))
 		{
+			// the constant's own type: a term of a tau value as written
+			// has untyped nodes around its literals
 			const auto c = ~*t[0][0].get_ba_constant_shared();
-			return tau::get_ba_constant(c, t.get_ba_type());
+			return tau::get_ba_constant(c, t[0][0].get_ba_type());
 		}
 		// Push negations in
 		n = push_negation_one_in<node, false>(n);

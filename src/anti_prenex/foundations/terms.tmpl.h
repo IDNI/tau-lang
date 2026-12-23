@@ -948,6 +948,12 @@ tref simplify_term(tref t, regime rg) {
 	});
 }
 
+// The normal form of a formula (normalisers/nnf.h, included after this file).
+template <NodeType node>
+tref normalize_operators(tref phi);
+template <NodeType node>
+tref to_canonically_factored_nnf(tref phi);
+
 template <NodeType node>
 tref simplify_atom(tref a, regime rg, bool convert) {
 	using tau = tree<node>;
@@ -955,7 +961,14 @@ tref simplify_atom(tref a, regime rg, bool convert) {
 	auto [atom, negated] = unwrap_neg<node>(a);
 	if (tau::get(atom).equals_T() || tau::get(atom).equals_F())
 		return negated ? build_wff_neg<node>(atom) : a;
-	DBG(assert(is_atomic_fm<node>(atom));)
+	// A CONDITION (§3): a comparison with 0 of a program that reads
+	// uninterpreted constants holds or not with their values, and the
+	// construction hooks put the formula that says when in its place. A
+	// rewrite can make any atom one. No atom is left to simplify: the
+	// formula takes the module's one spelling, as phase 1 gives it, the `¬`
+	// of the literal inside.
+	if (!is_atomic_fm<node>(atom)) return to_canonically_factored_nnf<node>(
+		normalize_operators<node>(a));
 	auto sides = [](tref at) {
 		const tau& x = tau::get(at)[0];
 		return std::pair{ tau::trim_right_sibling(x.first()),

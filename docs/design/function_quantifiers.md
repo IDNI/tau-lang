@@ -57,10 +57,17 @@ a lookup table. With arbitrary functions there would be no elimination: a formul
 that says "some function on an infinite algebra" is undecidable in general. With
 Boolean functions every formula is equivalent to one about elements.
 
-**The type of `f` in the tree is its base algebra B, and an application is a call
-`@bf(f, x, y)` of a reserved name.** `f` is the first argument, so renaming,
-substitution, free variables and type inference treat it as any variable and no
-pass had to learn about functions. The alternative was a Boolean algebra `bf` of
+**The type of `f` in the tree is its base algebra B, and an application is a node
+of its own, `application`, below a `bf_ref`.** `f` is its first argument, so
+renaming, substitution and free variables treat it as any variable. The node stands
+where a call of a definition stands, so a pass that keeps calls as they are keeps
+applications too, but it is no `ref`. It was one at first, a call of a reserved name,
+and every pass that asked "is a definition still to be expanded?" was wrong about it:
+a read ahead beside a function quantifier gave wrong verdicts. Only type inference
+wants a call, and `infer_ba_types` turns applications into calls and back. The printer
+writes the type of `f` from its applications, since the tree has only B.
+
+The other alternative was a Boolean algebra `bf` of
 its own in the pack. It does not fit: whether an algebra is atomless is a constant
 of its C++ type here, and `bf[2]<B>` is atomless exactly when B is; and
 `bf[1]<bf[1]<B>>` would need a C++ type for each depth of nesting. A nested
@@ -153,8 +160,13 @@ variables, streams) and accepted in closed formulas and in `solve`.
   the translation does not read (arithmetic, a cast, a call); such a block is left
   to `expand_functions`, which writes the coefficients into the tree and is exact
   in any context.
-- Passes that ask "is there a call left?" must exempt applications
-  (`is_application`), which are calls in the tree.
+- A function variable inside an application is no element: a pass that puts 0 and 1
+  for the free variables of a term has to leave it out (`application_of`).
+- Functions are recognized after declared types are resolved and before types are
+  inferred. What a name means is settled by the quantifier that binds it: a call of a
+  bound name is an application or an error, never a call of a definition.
+- `f = h()` for a definition `h` is read at the arguments only when `h` is expanded
+  (`resolve_values`), so that it means what `f = {...}` means with the value written.
 - `solve` puts the functions it found back into the formula as written, reports an
   internal error when that is false, and warns when it could not check it. Keep the check: it covers the
   translation, which the tests of the engine never see.

@@ -15,14 +15,14 @@ add_repl_test(print_binder_names-two_binders_past_the_int_bound
 	"all x ex y (b2147483646 = 0 || x != y)"
 	"%1: all b2147483647 ex b2147483648 b2147483646 = 0 [|][|] b2147483647 != b2147483648")
 add_repl_test(print_binder_names-history_reads_it
-	"ex x x != b2147483647. valid (%1) <-> (ex x x != b2147483647)" "%2: T")
+	"ex x x != b2147483647. valid all b2147483647 ((%1) <-> (ex x x != b2147483647))" "%2: T")
 add_repl_test(print_binder_names-qelim_past_a_free_name
 	"qelim ex x:bv[1] x<b2147483647"
 	"%1: ex b2147483648(:bv\\[1\\])? b2147483648 < b2147483647")
-# normalization names a kept binder fq1, which reads back as f and q1
+# a binder normalization keeps has a name that reads back as one variable
 add_repl_test(print_binder_names-generated_binder_reads_as_one_name
 	"n (fall y:bv[2] (y+{1}:bv[2])) = y:bv[2]"
-	"%1: fall b1(:bv\\[2\\])? b1[+]")
+	"%1: y = fall b1(:bv\\[2\\])? b1[+]")
 # controls: a safe name keeps its spelling
 add_repl_test(print_binder_names-long_free_name_keeps_the_spelling
 	"ex x x != b99999999999"

@@ -47,6 +47,23 @@ def quote(s):
     return s.replace('\\', '\\\\').replace('"', '\\"').replace('$', '\\$')
 
 
+def closed(line):
+    """The commands of line with their free variables as uninterpreted constants, `x` as `<:x>`: sat and
+    valid refuse a free variable. sat asks for some value of a constant and valid for every value."""
+    token = re.compile(r'\{[^}]*\}|<:[a-z]\w*>|(?<![\w:])([a-z])(?![\w\[(])')
+    history = re.search(r'\b(sat|valid) %', line) is not None
+
+    def close(cmd):
+        if not history and not re.match(r'\s*(sat|unsat|valid)\b', cmd):
+            return cmd
+        bound = set()
+        for names in re.findall(r'\b(?:ex|all|fex|fall) ([a-z]\w*(?::\S+?)?(?:, ?[a-z]\w*(?::\S+?)?)*) ', cmd):
+            bound |= {n.strip().split(':')[0] for n in names.split(',')}
+        word, rest = re.match(r'(\s*(?:n )?)(.*)', cmd, re.S).groups()  # the command n is no variable
+        return word + token.sub(lambda m: '<:%s>' % m[1] if m[1] and m[1] not in bound else m[0], rest)
+    return '. '.join(close(c) for c in line.split('. '))
+
+
 class Group:
     def __init__(self, name):
         self.name, self.out, self.n, self.seen = name, [], 0, set()
@@ -59,6 +76,7 @@ class Group:
         assert name not in self.seen, name
         self.seen.add(name)
         self.n += 1
+        cmd = closed(cmd)
         self.out.append('add_repl_test(%s\n\t"%s"\n\t"%s"%s REQUIRES bv)'
                         % (name, quote(cmd), fix(quote(regex)), opts))
 
@@ -358,7 +376,7 @@ def typed_text(f, env):
 
 def g_read_back(g):
     g.note('The normal form of a formula is the formula: the two history entries are compared under\n'
-           'their free variables. Typed under `overflow off` they compute without wrapping, so they\n'
+           'the constants of their variables. Typed under `overflow off` they compute without wrapping, so they\n'
            'mean the same under `overflow on`, where they are compared.')
     for off in (False, True):
         R = Random(31 + off, off)
@@ -378,8 +396,46 @@ def g_read_back(g):
             ('less', 'n x:int[4] < y:int[4]', 'x(:int\\[4\\])? < y|y > x|y(:int\\[4\\])? > x'),
             ('less_constant', 'n x:int[4] < {-3}:int[4]', 'x(:int\\[4\\])? < [{] -3 [}]'),
             ('minimum', 'n min(x:int[4], y:int[4]) = z:int[4]', 'min[(]x(:int\\[4\\])?, ?y'),
-            ('sum', 'n x:int[4] + y:int[4] = z:int[4]', 'x(:int\\[4\\])? ?[+] ?y')):
+            ('sum', 'n x:int[4] + y:int[4] = z:int[4]', 'x(:int\\[4\\])? ?[+] ?y'),
+            ('minimum_of_a_minimum', 'nnf min(min(x:int[4], y), z) < 0', 'min[(]min[(]x:int\\[4\\], y[)], z[)] < 0'),
+            ('quotient_of_a_maximum', 'nnf max(x:int[4], y) / z = 0', 'max[(]x:int\\[4\\], y[)]/z = 0'),
+            ('quotient_of_a_quotient', 'nnf x:int[4] / y / z = 0', 'x:int\\[4\\]/y/z = 0'),
+            ('exact_quotient_of_a_constant', 'overflow off. nnf {3}:int[3] / y:int[3] = z:int[4]',
+             '[{] 3 [}]:int\\[3\\]/y:int\\[3\\] = z'),
+            ('exact_opposite', 'overflow off. nnf neg(x:int[3]) = z:int[4]', ' neg[(]x:int\\[3\\][)] = z'),
+            ('exact_magnitude', 'overflow off. nnf abs(x:int[3]) = z:int[4]',
+             'max[(][(]?x:int\\[3\\][)]?, [(]?neg[(]x(:int\\[3\\])?[)][)]?[)] = z')):
         g.add('shape_' + slug, c, '%%1: [^\\n]*(%s)' % r)
+
+
+def g_int_definitions(g):
+    g.note('A function over a signed type: its definition stays in the session, where the commands after it are read\n'
+           'with it, and a call gives the value computed on Python integers.')
+    t = (INT, 6)
+    n = tname(t)
+    wrap = lambda x: (x + 32) % 64 - 32
+    quot = lambda x, y: abs(x) // abs(y) * (1 if (x < 0) == (y < 0) else -1)
+    fns = [('shift', 'w >> {1}', lambda w: w >> 1), ('quotient', 'w / {-3}', lambda w: quot(w, -3)),
+           ('remainder', 'w %% {5}', lambda w: w - quot(w, 5) * 5), ('least', 'min(w, {4})', lambda w: min(w, 4)),
+           ('greatest', 'max(w, {-4})', lambda w: max(w, -4)), ('magnitude', 'abs(w)', lambda w: wrap(abs(w))),
+           ('opposite', 'neg(w)', lambda w: wrap(-w)), ('sum', 'w + {7}', lambda w: wrap(w + 7)),
+           ('nested', 'max(w / {2}, {-3}) - w %% {4}', lambda w: wrap(max(quot(w, 2), -3) - (w - quot(w, 4) * 4)))]
+    r = random.Random(3)
+    for slug, body, f in fns:
+        body = body.replace('%%', '%')
+        vs = [r.randint(-32, 31) for _ in range(2)] + [-32, -1]
+        call = lambda v, d: 'sat h({%d}:%s) = {%d}:%s' % (v, n, d, n)
+        ask = [('sat {1}:sbf = 1', True)] + [(call(v, f(v)), True) for v in vs] + [(call(vs[0], wrap(f(vs[0]) + 1)), False)]
+        ask[0] = ('h(w:%s) := %s. %s' % (n, body, ask[0][0]), True)
+        g.verdicts('function_' + slug, ask)
+    g.add('function_in_a_law', 'h(w:%s) := w >> {1}. valid all x (h(x:%s) * {2}:%s <= x:%s || x:%s < {0}:%s)' % ((n,) * 6), '%1: T')
+    g.add('function_of_a_function', 'g(w:%s) := abs(w). h(w:%s) := g(w) / {2}. sat h({-9}:%s) = {4}:%s. sat h({-9}:%s) = {-5}:%s' % ((n,) * 6),
+          '%[0-9]+: T[\\r\\n][^%]*%[0-9]+: F')
+    g.note('A call stays as it is until its definition comes, and then has the value.')
+    for slug, cmd, want in (('equation', 'n h(x:int[4]) = 0', 'h[(]x(:int[[]4[]])?[)] = 0'), ('normal', 'nnf h(x:int[4]) = 0', 'h[(]x(:int[[]4[]])?[)] = 0'),
+                            ('sum', 'n h(x:int[4] + y) = 0', 'h[(]x(:int[[]4[]])?[+]y[)] = 0')):
+        g.add('call_' + slug, cmd, '%1: ' + want)
+    g.add('call_then_definition', 'n h(x:int[4]) = 0. h(w:int[4]) := w + {1}:int[4]. n %1', '%2: x:int[[]4[]] = [{] -1 [}]:int[[]4[]]')
 
 
 def g_solve(g):
@@ -956,6 +1012,7 @@ GROUPS = [
     ('int_widths', g_widths, 'Signed integers, independent suite: the width table of `overflow off`'),
     ('int_on', random_group(False, 101, 160), 'Signed integers, independent suite: random formulas, `overflow on`'),
     ('int_off', random_group(True, 202, 160), 'Signed integers, independent suite: random formulas, `overflow off`'),
+    ('int_definitions', g_int_definitions, 'Signed integers, independent suite: functions, and calls that wait for one'),
     ('int_read_back', g_read_back, 'Signed integers, independent suite: results read back as the formula they came from'),
     ('int_solve', g_solve, 'Signed integers, independent suite: solve and its extremes'),
     ('int_time', g_time, 'Signed integers, independent suite: realizability and runs'),

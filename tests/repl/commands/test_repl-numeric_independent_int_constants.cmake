@@ -107,5 +107,5 @@ add_repl_test(numeric_int_constants-print_zero
 
 # 0 is the number 0, and its complement is -1.
 add_repl_test(numeric_int_constants-zero
-	"sat 0:int[8] = {0}:int[8]. sat 0:int[8]' = {-1}:int[8]. sat x:int[8] | 0' = {-1}:int[8]. sat {0}:int[1] = 0"
+	"sat 0:int[8] = {0}:int[8]. sat 0:int[8]' = {-1}:int[8]. sat <:x>:int[8] | 0' = {-1}:int[8]. sat {0}:int[1] = 0"
 	"%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n]" REQUIRES bv)

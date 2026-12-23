@@ -219,6 +219,42 @@ TEST_SUITE("canonize_quantifier_ids") {
 		CHECK(canonize_quantifier_ids<node_t>(raw) == expected);
 	}
 
+	// A part of a formula holds the numbered variables of the binders around
+	// it free. The ids of its own binders keep clear of them.
+	TEST_CASE("no binder takes the number of a free variable") {
+		using names = std::vector<std::string>;
+		auto var = [](const char* n) {
+			return tau::build_variable(std::string(n),
+				tau_type_id<node_t>());
+		};
+		auto ex = [&](const char* n, tref f) {
+			return tau::build_wff_ex(var(n), f, false);
+		};
+		// the variable the outermost binder of f binds, then the free ones
+		auto bound_and_free = [](tref f) {
+			names r{ get_var_name<node_t>(tau::trim2(f)) };
+			for (tref v : get_free_vars<node_t>(f))
+				r.push_back(get_var_name<node_t>(v));
+			return r;
+		};
+		auto both = [](const char* a, const char* b) {
+			return tau::build_wff_and(x_eq_0(a), x_eq_0(b));
+		};
+		// ex a (a = 0 && 1 = 0): a may not become 1
+		tref one = canonize_quantifier_ids<node_t>(ex("a", both("a", "1")));
+		CHECK(bound_and_free(one) == names{ "2", "1" });
+		CHECK(canonize_quantifier_ids<node_t>(one) == one);
+		// two binders take two numbers in a row: 1 is not taken, 2 is
+		CHECK(bound_and_free(canonize_quantifier_ids<node_t>(
+				ex("a", ex("b", tau::build_wff_and(
+					both("a", "b"), x_eq_0("2"))))))
+			== names{ "4", "2" });
+		// a number above every id is in no one's way
+		CHECK(bound_and_free(canonize_quantifier_ids<node_t>(
+				ex("a", both("a", "2"))))
+			== names{ "1", "2" });
+	}
+
 	TEST_CASE("a functional quantifier lowers an enclosing binder's id") {
 		// The depth count spans the two kinds, so the formula binder over
 		// a functional one is 2, not the 1 a formula-only count gives.
@@ -772,8 +808,9 @@ TEST_SUITE("shift_forward_references") {
 	}
 
 	TEST_CASE("shift_forward_references: a since that reads only ahead is asked at step 0") {
-		// delayed by one step, it is `always ([t != 1] || ...)`, with no
-		// time outside a temporal operator
+		// delayed by one step, it is `([t != 1] || ...) W F`, a clause of its
+		// own beside the always statements, with no time outside a temporal
+		// operator
 		for (const char* text : { "O (o1[t+1] = 1).",
 			"H (o1[t+1] = 1).", "!(O (o1[t+1] = 1)).",
 			"(o2[t+1] = 1) S (o1[t+1] = 1).",
@@ -786,11 +823,45 @@ TEST_SUITE("shift_forward_references") {
 			CHECK( terms_typed(fm) );
 			CHECK( lookback(fm, "o1") == 0 );
 			CHECK( tau::get(fm).find_top(
-				is_child<node_t, tau::wff_always>) != nullptr );
+				is_child<node_t, tau::wff_weak_until>) != nullptr );
 			CHECK( !tau::get(fm).find_top_until(
 				is_child<node_t, tau::io_var>,
 				is_temporal_quantifier<node_t>) );
 		}
+	}
+
+	TEST_CASE("shift_forward_references: a since outside every statement moves no other statement") {
+		tref fm = shifted("(G (o1[t] = 0)) && "
+			"((o2[t+1] = 1) S (o3[t] = 1)).");
+		CHECK( lookback(fm, "o1") == 0 );
+		CHECK( lookback(fm, "o2") == 0 );
+		CHECK( lookback(fm, "o3") == 1 );
+		// nor does another one, which reads ahead by more steps
+		fm = shifted("((o2[t+1] = 1) T (o3[t] = 1)) && "
+			"((o5[t+2] = 1) T (o4[t] = 1)).");
+		CHECK( lookback(fm, "o3") == 1 );
+		CHECK( lookback(fm, "o4") == 2 );
+		// the always statement of each would share one start
+		CHECK( tau::get(fm).find_top(
+			is_child<node_t, tau::wff_always>) == nullptr );
+		// under a connective, and one that reads nothing ahead
+		for (const char* text : {
+			"(G (o1[t] = 0)) && ((o2[t+1] = 1) T (o3[t] = 1)).",
+			"(G (o1[t] = 0)) && ((O (o3[t] = 1 && o2[t+1] = 1)) || "
+				"(F (o4[t] = 1))).",
+			"(G (o1[t] = 0)) && ((F (o4[t] = 1)) -> "
+				"(O (o3[t] = 1 && o2[t+1] = 1))).",
+			"(G (o1[t] = 0)) && !((o2[t+1] = 1) S (o3[t] = 1))." })
+		{
+			CAPTURE( text );
+			fm = shifted(text);
+			CHECK( terms_typed(fm) );
+			CHECK( lookback(fm, "o1") == 0 );
+			CHECK( lookback(fm, "o2") == 0 );
+			CHECK( lookback(fm, "o3") == 1 );
+		}
+		fm = shifted("(G (o1[t+1] = 0)) && (O (o3[t] = 1)).");
+		CHECK( lookback(fm, "o3") == 0 );
 	}
 
 	TEST_CASE("shift_forward_references: a delayed read keeps the type written on it") {

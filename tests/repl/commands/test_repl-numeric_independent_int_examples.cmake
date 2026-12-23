@@ -18,7 +18,7 @@ add_repl_test(numeric_int_examples-casts
 
 # A cast without a width is as wide as the other side, else as its operand.
 add_repl_test(numeric_int_examples-casts_without_a_width
-	"valid (int) x:bv[4] = 0 <-> x = 0. sat (int) {9}:bv[4] = {-7}:int[4]. sat (bv) {-7}:int[4] = {9}:bv[4]. sat (int) {9}:bv[4] < 0. overflow off. sat (int) {9}:bv[4] = {-7}:int[4]"
+	"valid (int) <:x>:bv[4] = 0 <-> <:x> = 0. sat (int) {9}:bv[4] = {-7}:int[4]. sat (bv) {-7}:int[4] = {9}:bv[4]. sat (int) {9}:bv[4] < 0. overflow off. sat (int) {9}:bv[4] = {-7}:int[4]"
 	"%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n]" REQUIRES bv)
 add_repl_test(numeric_int_examples-rounding
 	"sat {-3}:int[4] >> {1} = {-2}:int[4]. sat {-3}:int[4] / {2}:int[4] = {-1}:int[4]. sat {-3}:int[4] % {2}:int[4] = {-1}:int[4]"

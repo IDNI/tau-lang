@@ -889,6 +889,25 @@ TEST_SUITE("second order") {
 		CHECK(s.run(g.ex({ h }, g.eq0(g.app(h, std::vector<tid>(6, g.zero()))))));
 		CHECK(s.split == 6);
 	}
+	TEST_CASE("an sbf with arguments inside what is not read") {
+		// ex h O(h): that h(0) has no letter x1 is lost if O is kept
+		mask_constants c(1);
+		c.letters = 0;
+		ir g(c);
+		const vid h = g.new_fn("h", 1), x = g.new_var("x"), y = g.new_var("y");
+		g.vars[h].letters = true;
+		const fid of_h = g.opaque(g.new_opaque({ h }), true),
+			of_y = g.opaque(g.new_opaque({ y }), true),
+			h0 = g.eq0(g.app(h, { g.zero() }));
+		CHECK(!letter_spread(g).run(g.ex({ h }, of_h)));
+		CHECK(!letter_spread(g).run(g.ex({ h }, g.conj(h0, of_h))));
+		// nor may it speak of an element that the letters split
+		CHECK(!letter_spread(g).run(g.ex({ h }, g.ex({ x }, g.conj(
+			g.eq(g.app(h, { g.zero() }), g.var(x)),
+			g.opaque(g.new_opaque({ x }), true))))));
+		// y is of another type: no term of this algebra holds it
+		CHECK(letter_spread(g).run(g.ex({ h }, g.ex({ y }, g.conj(h0, of_y)))));
+	}
 	TEST_CASE("one bit: `all` does not go over a disjunction") {
 		// (all x f(x) = x) || (all x f(x) = x') names two functions; with one x
 		// for both, all x (f(x) = x || f(x) = x') holds of every f

@@ -34,6 +34,8 @@ tref term_boole_decomposition(tref term, tref var) {
 			<< LOG_FM(term);
 		return term;
 	}
+	// a function in the term is no element of the algebra
+	if (second_order::application_of<node>(term, var)) return term;
 	var = tau::get(tau::bf, var);
 	tref p1 = tau::get(term).replace(var, tau::_1(find_ba_type<node>(var)));
 	// Ensure early detection of F
@@ -233,6 +235,10 @@ result<tref> term_boole_decomposition(tref term) {
 		return r.with_assert_check_value(term);
 	tref bd = push_negation_in<node, false>(term);
 	auto vars = get_free_vars_appearance_order<node>(bd);
+	// a function in the term is no element of the algebra
+	if (second_order::has_application<node>(bd))
+		std::erase_if(vars, [bd](tref v) {
+			return second_order::application_of<node>(bd, v); });
 	// No free var, so no boole decomposition step
 	if (vars.empty()) {
 		TAU_TRY(tref nb, normalize_ba<node>(bd));

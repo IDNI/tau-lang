@@ -1071,6 +1071,11 @@ struct
 		// so that it keeps the types it has; nullptr refuses the reference
 		// (the callee reports why). Null: such a reference stays as parsed.
 		const std::function<tref(tref)>* history_lookup = nullptr;
+		// The products of the parse tree that are written like applications
+		// (products_like_applications), for a caller that has the text.
+		const std::unordered_set<tref>* like_applications = nullptr;
+		/// The text of the parse, to find them in: set by get(text).
+		const std::string* source = nullptr;
 		// A parsed subformula can get its time binder from a later caller.
 		bool keep_free_time = false;
 		// Receives the typed tree with its bare clauses scoped, before its
@@ -1786,6 +1791,23 @@ bool contains(tref fm, tref sub_fm);
  */
 template <NodeType node>
 bool reads_stream_at_relative_time(tref term);
+
+/**
+ * @brief Return `true` if the value of @p term may depend on the step it is read
+ * at: it reads a stream at a relative time (`o1[t]`, `o1[t-1]`, no offset), or
+ * holds a reference, which stands for a definition not known here that may do so
+ * (`k() := o1[t]`). A read at a fixed step (`i1[1]`) has one value at every step.
+ */
+template <NodeType node>
+bool depends_on_step(tref term);
+
+/**
+ * @brief Return `true` if @p n, a formula node, may read its operands at other
+ * steps than its own: a temporal operator, or a predicate call, whose
+ * definition is not known here and may hold one (`k(y) := G(o1[t] = y)`).
+ */
+template <NodeType node>
+bool may_read_other_steps(tref n);
 
 /**
  * @brief Return `true` if putting @p term in place of @p var in @p scope

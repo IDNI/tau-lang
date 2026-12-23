@@ -773,9 +773,10 @@ TEST_SUITE("program_set complete-type cross-check") {
 		// the compiler decides every expression; a decline comes only from
 		// the lagged coordinates the compiled form adds beyond the budget:
 		// one expression by a delayed always part, one more by the two
-		// coordinates of a selector
+		// coordinates of a selector, and three by the input that tells the
+		// paths of two complements apart
 		CHECK( tl.compiler_undecided == 0 );
-		CHECK( tl.route_declined <= 2 );
+		CHECK( tl.route_declined <= 5 );
 		CHECK( tl.disagree == 0 );
 	}
 
@@ -842,15 +843,10 @@ TEST_SUITE("program_set complete-type cross-check") {
 		report_tally("triggered obligations", tl);
 	}
 
-	// Found while settling the rule above. The second set is empty (no
-	// program forces the first input, T6), so the intersection is empty,
-	// and each literal keeps its own warm-up; the compiler merges the two
-	// always clauses and starts both at step 1, where the demand on the
-	// first input is gone. One body with both conjuncts starts at step 1
-	// by the rule, and the compiler answers T. The program of that T, as
-	// `run` makes it, starts each part of the clause with its always part,
-	// at step 1, so the self-check keeps the T. The start-at-zero cutover
-	// asks both statements at step 0 and rewrites the case.
+	// The second set is empty (no program forces the first input, T6), so the
+	// intersection is empty, and so is one body with both conjuncts: each
+	// conjunct is asked from step 0 on, where the read of the step before says
+	// nothing.
 	PS_CASE("a step-0 demand beside a lagged literal") {
 		tally tl;
 		cross_check("{ always o1[t]:sbf = o1[t-1]:sbf }:tau"
@@ -861,6 +857,6 @@ TEST_SUITE("program_set complete-type cross-check") {
 		REQUIRE( t );
 		auto r = api<node_t>::program_set_realizable(t);
 		REQUIRE( r.has_value() );
-		CHECK( r.value() );
+		CHECK_FALSE( r.value() );
 	}
 }

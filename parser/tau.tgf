@@ -740,7 +740,13 @@ rounding_to            => "even":rounding_even | "away":rounding_away
                         | "zero":rounding_zero.
 help_arg               => rounding_sym.
 
-# Quotes in the source of a constant. They stand last for the same reason.
+# A Boolean function applied to its arguments (src/second_order/so_link.h). A
+# text spells it like a call of a definition, `f(x)`; the tree holds it as a node
+# of its own below bf_ref, so that nothing takes it for one.
+unreachable            => application.
+
+# Quotes in the source of a constant. These rules stand last, so that no other
+# nonterminal changes its number.
 # A source, or a brace group in it, that begins with a quote begins with a
 # quoted text, a quote in it written twice, and a brace or a # there is text
 # ({ "a}b" }:str). It ends on its line. Any other quote is a character like the

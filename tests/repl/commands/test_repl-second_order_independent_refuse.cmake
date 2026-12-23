@@ -18,31 +18,31 @@ include(add_repl_test)
 # the design example with a left free; free variables are not allowed in sat/valid
 add_repl_test(so_indep_refuse-free_point_sat
 	"sat ex f:bf[1]<bv[2]> ((f(a) = 0) && (f(1) = 1))"
-	"Error" NO_TRACE TIMEOUT 60
+	"is a free variable|are free variables" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # a free under all f; free variables are not allowed in sat/valid
 add_repl_test(so_indep_refuse-free_point_valid
 	"valid all f:bf[1]<sbf> (f(a) <= f(1))"
-	"Error" NO_TRACE TIMEOUT 60
+	"is a free variable|are free variables" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # a free over sbf; free variables are not allowed in sat/valid
 add_repl_test(so_indep_refuse-free_point_atomless_sat
 	"sat ex f:bf[1]<sbf> (f(a) = a)"
-	"Error" NO_TRACE TIMEOUT 60
+	"is a free variable|are free variables" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # y free beside a universal; free variables are not allowed in sat/valid
 add_repl_test(so_indep_refuse-free_bound_value
 	"sat ex f:bf[1]<bv[2]> all x:bv[2] (f(x) = (x & y))"
-	"Error" NO_TRACE TIMEOUT 60
+	"is a free variable|are free variables" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # y free inside fex; free variables are not allowed in sat/valid
 add_repl_test(so_indep_refuse-free_in_fex
 	"sat ex f:bf[1]<bv[2]> ((fex x:bv[2] (f(x) & y)) = 0)"
-	"Error" NO_TRACE TIMEOUT 60
+	"is a free variable|are free variables" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # k free in an atom of functions; free variables are not allowed in sat/valid
@@ -78,7 +78,7 @@ add_repl_test(so_indep_refuse-free_function_element
 # a and b free; free variables are not allowed in sat/valid
 add_repl_test(so_indep_refuse-free_two
 	"sat ex f:bf[2]<bv[2]> (f(a, b) = 1)"
-	"Error" NO_TRACE TIMEOUT 60
+	"is a free variable|are free variables" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # --- not supported: a clear message, no verdict
