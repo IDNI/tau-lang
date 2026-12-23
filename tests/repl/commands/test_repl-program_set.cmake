@@ -1252,3 +1252,29 @@ if(CMAKE_HOST_UNIX AND NOT CMAKE_CROSSCOMPILING)
 			TIMEOUT 120 REQUIRES bv)
 	endforeach()
 endif()
+
+# An uninterpreted constant at a fixed step beside a past operator, with no
+# future operator in the constant: the part is read at step 0, and so is the
+# input that stands for the constant when a program for its every value is asked.
+foreach(_case "once|T|sat|(o1[0]:sbf = <:c>:sbf) && (O o2[t]:sbf = 1)|!="
+	"once_untyped|T|sat|(o1[0] = <:c>) && (O o2[t] = 1)|!="
+	"historically|T|sat|(o1[0]:sbf = <:c>:sbf) && (H o2[t]:sbf = 1)|!="
+	"since|T|sat|(o1[0]:sbf = <:c>:sbf) && (o2[t]:sbf = 1 S o3[t]:sbf = 1)|!="
+	"disjunction|T|sat|(o1[0]:sbf = <:c>:sbf) \\| (O o2[t]:sbf = 1)|!="
+	"step_1|T|sat|(o1[1]:sbf = <:c>:sbf) && (H o2[t]:sbf = 1)|!="
+	"in_both_parts|T|sat|(o1[0]:sbf = <:c>:sbf) && (O o2[t]:sbf = <:c>:sbf)|!="
+	"two_constants|T|sat|(o1[0]:sbf = <:c>:sbf) && (o3[0]:sbf = <:d>:sbf) && (O o2[t]:sbf = 1)|!="
+	"bitvector|T|sat|(o1[0]:bv[4] = <:c>:bv[4]) && (O o2[t]:sbf = 1)|!="
+	"valid|T|valid|(o1[0]:sbf = <:c>:sbf) && (O o2[t]:sbf = 1)|!="
+	"valid_empty|F|valid|(o1[0]:sbf = <:c>:sbf) && (O o2[t]:sbf = 1)|="
+	"contradiction|F|sat|(o1[0]:sbf = <:c>:sbf) && (o1[0]:sbf = <:c>:sbf') && (O o2[t]:sbf = 1)|!="
+	"an_input_decides|F|sat|(o1[0]:sbf = <:c>:sbf) && (o1[0]:sbf = i1[0]:sbf) && (O o2[t]:sbf = 1)|!=")
+	string(REPLACE "\\|" "||" _case "${_case}")
+	string(REGEX MATCH "^([a-z_0-9]+)[|]([TF])[|]([a-z]+)[|](.*)[|](!?=)$" _parts "${_case}")
+	set(_name "${CMAKE_MATCH_1}")
+	set(_answer "${CMAKE_MATCH_2}")
+	add_repl_test(program_set-constant_beside_a_past_operator_${_name}
+		"${CMAKE_MATCH_3} { ${CMAKE_MATCH_4} }:tau ${CMAKE_MATCH_5} 0"
+		"%1: ${_answer}[\r\n]"
+		FAIL_REGEX "rror|must be scoped|UNKNOWN" NO_TRACE REQUIRES ltlsynt)
+endforeach()

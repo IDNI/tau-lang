@@ -2191,7 +2191,8 @@ struct own_types_scope {
 //   value the environment gives at each step wins for every value held
 //   over the whole trace. It adds no lookback, so each clause keeps its
 //   start (over finite traces a program may end the trace before a clause
-//   that reads back starts).
+//   that reads back starts). Outside every temporal operator, where a part
+//   is read at step 0 only (`o1[0] = c`), it is the input at step 0.
 // - the input at step 0, `i[0]`: a strategy that wins for every value the
 //   environment gives at step 0 is, restricted to one value, a strategy
 //   for that value. It decides what needs the value fixed over time
@@ -2222,9 +2223,9 @@ result<bool> realizable_for_every_value(tref fm,
 	}
 	// the constants as the compiled literals hold them, matched by their
 	// variable, as program_set_with_values matches them
-	auto with_inputs = [&](bool at_0) {
+	auto stand_for_constants = [&](tref part, bool at_0) {
 		subtree_map<node, tref> changes;
-		for (tref c : tau::get(fm).select_all(
+		for (tref c : tau::get(part).select_all(
 			program_set_detail::is_parameter_constant<node>))
 		{
 			for (const auto& in : inputs)
@@ -2233,7 +2234,18 @@ result<bool> realizable_for_every_value(tref fm,
 					break;
 				}
 		}
-		return changes.empty() ? fm : substitute<node>(fm, changes);
+		return changes.empty() ? part : substitute<node>(part, changes);
+	};
+	auto with_inputs = [&](bool at_0) {
+		if (at_0) return stand_for_constants(fm, true);
+		// the parts under a temporal operator first: a constant left
+		// stands outside every one
+		subtree_map<node, tref> parts;
+		for (tref p : tau::get(fm).select_top(is_temporal_quantifier<node>))
+			if (tref q = stand_for_constants(p, false); q != p)
+				parts[p] = q;
+		return stand_for_constants(parts.empty() ? fm
+			: rewriter::replace<node>(fm, parts), true);
 	};
 	// a session declaration of a chosen name must not make it an output;
 	// the user's own streams, which the formula reads, keep theirs
