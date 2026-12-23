@@ -329,8 +329,8 @@ foreach(_c_v "42;parity;T" "41;parity;F" "36;period3;T" "37;period3;F")
 			FAIL_REGEX "%1: ${_other}|${_far_fail}" TIMEOUT 120)
 	endforeach()
 endforeach()
-# One verdict of the walk with its self-check, at the nearest even step that
-# takes the walk.
+# One verdict of the walk with its self-check, at a step little past 32: the
+# check costs more with every step.
 string(REPLACE "NUM" "34" _spec "${_parity}")
 add_repl_test(far_fixed_step-self_check_on_walk_parity_sat "sat ${_spec}"
 	": T[\r\n]" NO_TRACE FLAGS --ltl-fixpoint-route off

@@ -105,23 +105,31 @@ if(NOT CMAKE_HOST_WIN32 AND TAU_REPL_LTLSYNT_USABLE)
 	# about two minutes); under a time limit it ends the call at the limit,
 	# and answers that limit. The probes tau makes before it trusts an
 	# ltlsynt (only they pass -f) are answered at once: they ask nothing of
-	# this formula, and four of them would add four minutes of waiting.
+	# this formula, and four of them would add four minutes of waiting. An
+	# ltlsynt slow on the probes alone has a test of its own: the time limit
+	# ends a probe as well, and the tool is not blamed for it.
 	foreach(_case
-			"waited_for||%[0-9]+: T|UNKNOWN|limit reached|900"
-			"reaches_the_time_limit|--time-limit 3|time limit reached|UNKNOWN|%[0-9]+: [TF]|120")
+			"waited_for|question||%[0-9]+: T|UNKNOWN|limit reached|900"
+			"reaches_the_time_limit|question|--time-limit 3|time limit reached|UNKNOWN|%[0-9]+: [TF]|120"
+			"probe_reaches_the_time_limit|probe|--time-limit 3|time limit reached|UNKNOWN|%[0-9]+: [TF]|configuration error|120")
 		string(REPLACE "|" ";" _f "${_case}")
 		list(GET _f 0 _name)
-		list(GET _f 1 _flags)
-		list(GET _f 2 _pass)
+		list(GET _f 1 _slow)
+		list(GET _f 2 _flags)
+		list(GET _f 3 _pass)
 		list(GET _f -1 _timeout)
-		list(SUBLIST _f 3 -1 _fail)
+		list(SUBLIST _f 4 -1 _fail)
 		list(REMOVE_AT _fail -1)
 		string(REPLACE ";" "|" _fail "${_fail}")
+		if(_slow STREQUAL "probe")
+			set(_wait "case \"$1\" in -f) sleep 62;; esac\n")
+		else()
+			set(_wait "case \"$1\" in --version|-f) ;; *) sleep 62;; esac\n")
+		endif()
 		set(_late "${CMAKE_CURRENT_BINARY_DIR}/late_ltlsynt_${_name}")
 		file(WRITE "${_late}/ltlsynt"
 			"#!/bin/sh\n"
-			"case \"$1\" in --version|-f) exec \"${TAU_LTLSYNT_PROGRAM}\" \"$@\";; esac\n"
-			"sleep 62\n"
+			"${_wait}"
 			"exec \"${TAU_LTLSYNT_PROGRAM}\" \"$@\"\n")
 		file(CHMOD "${_late}/ltlsynt" PERMISSIONS OWNER_READ OWNER_WRITE
 			OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
