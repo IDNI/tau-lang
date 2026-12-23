@@ -1222,7 +1222,7 @@ result<fixpoint_verdict> fixpoint_route_nonempty(
 	};
 	const char* why = fr::runs_not_asked();
 	if (why) return left(why);
-	const infinite_traces_scope infinite;
+	const fr::infinite_traces_scope infinite;
 	const bool_carrier_scope<node> carrier(formulas);
 	auto _s = r.open("runs_of_program_sets");
 	TAU_TRY(auto g, fr::game_on_runs<node>(parts, why));
@@ -1260,7 +1260,7 @@ result<std::optional<tref>> fixpoint_route_nonempty_for(
 	};
 	const char* why = fr::runs_not_asked();
 	if (why) return left(why);
-	const infinite_traces_scope infinite;
+	const fr::infinite_traces_scope infinite;
 	const bool_carrier_scope<node> carrier(fr::formulas_of(parts));
 	auto _s = r.open("runs_of_program_sets");
 	TAU_TRY(auto g, fr::game_on_runs<node>(parts, why));

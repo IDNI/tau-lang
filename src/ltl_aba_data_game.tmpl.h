@@ -29,7 +29,9 @@ namespace idni::tau_lang {
 // player's current values: ex for the player it attracts for, all for the
 // other one, whose moves out of the subgame do not count. A valuation no
 // edge admits ends the play: the vertex's owner loses, which two sink
-// vertices of the right parity model. The system wins when the steps
+// vertices of the right parity model. A game on runs (run_product.h) has no
+// such sinks: where the system has no move, the vertex has an even priority.
+// The system wins when the steps
 // before step 0, each played like any other step, can reach the initial
 // vertex's region (data_quantifier::reached_before_start).
 //

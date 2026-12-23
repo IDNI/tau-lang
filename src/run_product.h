@@ -6,8 +6,8 @@
 // program that realizes A and breaks each Cj exists exactly when A is
 // realizable and, for each j on its own, some run of the core breaks Cj. This
 // rests on the fixed universe of programs (docs/design/tau_algebra.md). No
-// stream is
-// added to write a run or a choice into.
+// stream is added to write a run
+// or a choice into.
 //
 // The game of A (fixpoint_reduction.h) reads each letter of a word in one way,
 // so it is a deterministic automaton of A, and that of !C is one of !C. A run
@@ -25,6 +25,8 @@
 #ifndef __IDNI__TAU__RUN_PRODUCT_H__
 #define __IDNI__TAU__RUN_PRODUCT_H__
 
+#include <algorithm>
+#include <cassert>
 #include <map>
 #include <optional>
 #include <set>
@@ -79,6 +81,8 @@ public:
 	/// and break those whose negations have the automata @p breaks.
 	void add(const reduced_arena& a, const std::vector<reduced_arena>& breaks)
 	{
+		assert(is_automaton(a));
+		assert(std::ranges::all_of(breaks, is_automaton));
 		std::vector<size_t> at(a.v.size());
 		for (size_t x = 0; x < a.v.size(); ++x) at[x] = x <= lost ? x
 			: g.add({ a.v[x].system, a.v[x].system
@@ -108,15 +112,29 @@ private:
 	run_game g;
 	std::vector<size_t> sets;
 
+	// Whether the arena reads a word as an automaton does: a step is one
+	// vertex of the environment with one move, which holds for all inputs, and
+	// one of the system behind it. The search takes a step of two arenas at
+	// once, and any other shape would give a wrong verdict.
+	static bool is_automaton(const reduced_arena& a) {
+		if (!a.layers.empty()) return false;
+		for (size_t x = lost + 1; x < a.v.size(); ++x)
+			if (!a.v[x].system && (a.v[x].edges.size() != 1
+				|| a.v[x].edges[0].label != 1
+				|| !a.v[a.v[x].edges[0].dst].system)) return false;
+		return true;
+	}
+
 	// The odd and the even priorities a play can meet for ever, over the
-	// vertices on a cycle; the sink of the environment does not count. The
-	// even ones are none when the acceptance of the automaton asks nothing.
+	// vertices on a cycle from @p first on; the sink of the environment does
+	// not count. The even ones are none when the acceptance of the automaton
+	// asks nothing.
 	struct priorities { std::set<int> odd, even; };
-	static priorities met(const reduced_arena& a) {
+	static priorities met(const reduced_arena& a, size_t first) {
 		const auto c = fixpoint_reduction<L>::components_of(a,
 			std::vector<bool>(a.v.size(), true));
 		priorities out;
-		for (size_t x = 0; x < a.v.size(); ++x)
+		for (size_t x = first; x < a.v.size(); ++x)
 			if (x != lost && !a.v[x].system && c.cyclic[c.of[x]])
 				(a.v[x].priority % 2 ? out.odd : out.even)
 					.insert(a.v[x].priority);
@@ -142,7 +160,8 @@ private:
 	size_t search(const reduced_arena& a, const std::vector<size_t>& at,
 		const reduced_arena& b)
 	{
-		const priorities ma = met(a), mb = met(b);
+		// a run stays where a is won, but the search is over where b is
+		const priorities ma = met(a, won), mb = met(b, lost + 1);
 		enum class counts { a, b, both };
 		const counts by = ma.even.empty() ? counts::b
 			: mb.even.empty() ? counts::a : counts::both;

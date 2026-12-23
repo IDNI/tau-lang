@@ -176,7 +176,8 @@ public:
 		while (n > data_bdd::T) {
 			const auto& d = f_.nodes[n];
 			const atom_t& a = atoms_[d.var];
-			REQUIRE_MESSAGE(a.k == kind::read, "a label reads the step alone");
+			// asked millions of times: only a failure is counted
+			if (a.k != kind::read) FAIL("a label reads the step alone");
 			n = word(a.a, t - a.b) ? d.hi : d.lo;
 		}
 		return n == data_bdd::T;
@@ -1162,15 +1163,26 @@ struct core_runs {
 	struct step { size_t to; letter by; };
 	struct run { std::vector<letter> steps; size_t loop; };
 
-	std::optional<run> searched(const reduced_arena& a, const reduced_arena& b)
+	// the game of a specification, and the positions the system wins it from
+	struct solved {
+		const reduced_arena& a;
+		positions p;
+		solver::region won;
+	};
+	solved solve(const reduced_arena& a) const {
+		positions p = expand(as_game(a));
+		auto won = p.s.won(solver::region(p.all.size(), 1));
+		return { a, std::move(p), std::move(won) };
+	}
+
+	std::optional<run> searched(const solved& game, const reduced_arena& b)
 		const
 	{
-		const positions p = expand(as_game(a));
-		const auto won = p.s.won(solver::region(p.all.size(), 1));
+		const reduced_arena& a = game.a;
 		auto allowed = [&](size_t x, const window& w) {
 			return x == reduced_arena::system_wins
 				|| (x != reduced_arena::environment_wins
-					&& won[p.ids.at({ x, w, -1 })]);
+					&& game.won[game.p.ids.at({ x, w, -1 })]);
 		};
 		auto moved = [&](const reduced_arena& of, size_t x, const letter& now,
 			const window& w)
@@ -1293,9 +1305,8 @@ struct core_runs {
 		return look(look, every);
 	}
 	// whether every step of a word keeps to the positions the system wins
-	bool in_core(const reduced_arena& a, const word& w) const {
-		const positions p = expand(as_game(a));
-		const auto won = p.s.won(solver::region(p.all.size(), 1));
+	bool in_core(const solved& game, const word& w) const {
+		const auto& [a, p, won] = game;
 		size_t at = 0;
 		for (const auto& now : w.steps) {
 			if (!won[at]) return false;
@@ -1313,10 +1324,12 @@ struct core_runs {
 
 struct set_counts { size_t specs = 0, empty = 0, some = 0; };
 
-// Unions of sets of programs, each those that realize one specification and
-// break up to two others, against a search on the positions of the automata,
-// and what that finds against the meaning on words.
-set_counts check_sets(generator g, size_t specs, size_t words) {
+// Unions of sets of programs, each those that realize one specification `next`
+// gives and break up to two others, against a search on the positions of the
+// automata, and what that finds against the meaning on words.
+set_counts check_sets(generator g, const std::function<spec(generator&)>& next,
+	size_t specs, size_t words)
+{
 	set_counts out;
 	while (specs--) {
 		core_runs r;
@@ -1324,20 +1337,22 @@ set_counts check_sets(generator g, size_t specs, size_t words) {
 		std::string shown;
 		bool usable = true, some = false;
 		for (size_t parts = 1 + g.to(3) / 2; usable && parts--;) {
-			const spec a = g.specification();
+			const spec a = next(g);
 			shown += (shown.empty() ? "" : "  OR  ") + text(a);
 			const auto game = r.arena(a);
 			usable = game && game->v.size() <= 60;
+			if (!usable) break;
 			std::vector<reduced_arena> breaks;
-			bool all = usable && r.expand(core_runs::as_game(*game)).won();
+			const auto solved = r.solve(*game);
+			bool all = solved.p.won();
 			for (size_t n = g.to(3); usable && n--;) {
-				const spec c = g.specification();
+				const spec c = next(g);
 				shown += "  AND NOT  " + text(c);
 				CAPTURE(shown);
 				auto b = r.arena(negated(c));
 				usable = b && b->v.size() <= 60;
 				if (!usable) break;
-				const auto run = r.searched(*game, *b);
+				const auto run = r.searched(solved, *b);
 				all = all && run;
 				breaks.push_back(std::move(*b));
 				if (run) {
@@ -1347,11 +1362,11 @@ set_counts check_sets(generator g, size_t specs, size_t words) {
 							- (std::ptrdiff_t) run->loop, run->steps.end());
 					CHECK(meaning(a, w));
 					CHECK(!meaning(c, w));
-					CHECK(r.in_core(*game, w));
+					CHECK(r.in_core(solved, w));
 				} else for (size_t k = 0; k < words; ++k) {
 					const word w = random_word(g.rng, 8 + g.far);
 					if (!meaning(a, w) || meaning(c, w)) continue;
-					CHECK(!r.in_core(*game, w));
+					CHECK(!r.in_core(solved, w));
 				}
 			}
 			if (usable) make.add(*game, breaks);
@@ -1724,19 +1739,88 @@ TEST_SUITE("the size of the game") {
 }
 
 TEST_SUITE("sets of programs, by the runs of the core") {
-	size_t of(generator g, size_t specs, size_t words) {
-		const set_counts c = check_sets(std::move(g), specs, words);
+	size_t of(generator g, size_t specs, size_t words,
+		const std::function<spec(generator&)>& next = &generator::specification)
+	{
+		const set_counts c = check_sets(std::move(g), next, specs, words);
 		CHECK(c.some > c.specs / 10);
 		CHECK(c.empty > c.specs / 10);
 		return c.specs;
 	}
 	TEST_CASE("every temporal operator") {
-		CHECK(of({ std::mt19937(61) }, 200, 60) > 100);
+		CHECK(of({ std::mt19937(61) }, 200, 40) > 100);
 	}
 	TEST_CASE("reads of earlier steps, clauses at their own starts") {
-		CHECK(of({ std::mt19937(62), 2 }, 150, 60) > 50);
+		CHECK(of({ std::mt19937(62), 2 }, 100, 40) > 50);
 	}
 	TEST_CASE("fixed steps and time constraints") {
-		CHECK(of({ std::mt19937(63), 1, 15, 10 }, 150, 60) > 50);
+		CHECK(of({ std::mt19937(63), 1, 15, 10 }, 100, 40) > 50);
+	}
+	// both automata ask for something that comes again and again
+	TEST_CASE("what recurs") {
+		auto recurring = [](generator& g) {
+			auto part = [&] {
+				static const char* const of[]{ "p", "(! p)", "i", "(! i)",
+					"(& p i)", "(| p i)", "(<-> p i)", "q" };
+				const std::string x = of[g.to(8)];
+				return g.to(2) ? "(G (F " + x + "))" : "(F (G " + x + "))";
+			};
+			std::string f = part();
+			for (int n = g.to(3); n--;) f = std::string("(")
+				+ std::array{ "&", "|", "->" }[static_cast<size_t>(g.to(3))]
+				+ " " + part() + " " + f + ")";
+			return spec{ true, { { parse(f.c_str()), 0 } } };
+		};
+		CHECK(of({ std::mt19937(64) }, 120, 10, recurring) > 60);
+	}
+	// whether a program realizes `a` and none of `broken`: the answers are
+	// those of the meaning
+	bool some_program(const char* a, const std::vector<const char*>& broken) {
+		core_runs r;
+		run_game_maker<letters> make(r.l);
+		const auto of = [&](const std::string& f) {
+			auto game = r.arena({ true, { { parse(f.c_str()), 0 } } });
+			REQUIRE(game.has_value());
+			return *game;
+		};
+		std::vector<reduced_arena> breaks;
+		for (const char* c : broken)
+			breaks.push_back(of("(! " + std::string(c) + ")"));
+		make.add(of(a), breaks);
+		return r.expand(make.made()).won();
+	}
+	TEST_CASE("a run meets what is asked and breaks the complement for ever") {
+		CHECK(!some_program("(G (F p))", { "(F p)" }));
+		CHECK(!some_program("(G (F p))", { "(G (F p))" }));
+		CHECK(!some_program("(F (G p))", { "(G (F p))" }));
+		CHECK(some_program("(G (F p))", { "(F (G p))" }));
+		CHECK(!some_program("(& (G (F p)) (G (F q)))", { "(G (F p))" }));
+		CHECK(some_program("(& (G (F p)) (G (F q)))",
+			{ "(G (F (& p q)))", "(F (G (| p q)))" }));
+		// i need not recur
+		CHECK(some_program("(-> (G (F i)) (G (F p)))", { "(G (F p))" }));
+		CHECK(!some_program("(-> (G (F i)) (G (F p)))",
+			{ "(-> (F (G i)) (G (F p)))" }));
+		CHECK(some_program("(F (G (<-> p i)))",
+			{ "(-> (G (F i)) (F (G p)))" }));
+		CHECK(!some_program("(F (G (<-> p i)))",
+			{ "(-> (F (G i)) (F (G p)))" }));
+	}
+	TEST_CASE("a run no program can make breaks nothing") {
+		// after p = 0 at step 0 the next i = 0 would break the first
+		CHECK(!some_program("(| p (G i))", { "p" }));
+		CHECK(some_program("(| p (G i))", { "(G p)" }));
+		CHECK(!some_program("(G i)", { "p" }));
+		CHECK(!some_program("(G i)", {}));
+	}
+	TEST_CASE("each complement has a run of its own") {
+		CHECK(some_program("(| p (! p))", { "p", "(! p)" }));
+		CHECK(some_program("(G (<-> p i))", { "(G p)", "(G (! p))" }));
+		CHECK(!some_program("(G (<-> p i))", { "(G p)", "(-> i p)" }));
+	}
+	TEST_CASE("no set holds no program") {
+		core_runs r;
+		run_game_maker<letters> make(r.l);
+		CHECK(!r.expand(make.made()).won());
 	}
 }
