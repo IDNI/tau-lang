@@ -173,7 +173,8 @@ bool parse_json_string(const char*& p, std::string& out) {
 	return true;
 }
 
-// Parse a JSON object {"key": "value", ...} into a map.
+// Parse a JSON object {"key": "value", ...} into a map. A key written twice
+// is an error: taking one of its values would drop an input without a word.
 bool parse_json_object(const char* json,
 	std::map<std::string, std::string>& out)
 {
@@ -198,7 +199,8 @@ bool parse_json_object(const char* json,
 		++p;
 		skip_ws(p);
 		if (!parse_json_string(p, value)) return false;
-		out[key] = value;
+		if (!out.emplace(std::move(key), std::move(value)).second)
+			return false;
 		skip_ws(p);
 		if (*p == '}') break;
 		if (*p != ',') return false;

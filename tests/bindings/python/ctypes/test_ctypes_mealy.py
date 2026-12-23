@@ -56,7 +56,8 @@ def test_malformed_input_is_refused():
 	lib = tau._load()
 	handle = tau.synthesize("always o1[t] = i1[t].")
 	for text in (b'{"i1": "\\uD800"}', b'{"i1": "\\u12"}', b'{"i1": "\\q"}',
-			b'{"i1": "T."} {"i1": "F."}', b'{"i1": "T."}x', b'{} x'):
+			b'{"i1": "T."} {"i1": "F."}', b'{"i1": "T."}x', b'{} x',
+			b'{"i1": "T.", "i1": "F."}'):
 		assert lib.tau_lang_mealy_step(handle, text) is None, text
 		assert tau.last_error() == "malformed input JSON", tau.last_error()
 	tau.mealy_free(handle)
