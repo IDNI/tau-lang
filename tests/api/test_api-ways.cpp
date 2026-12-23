@@ -192,13 +192,19 @@ TEST_SUITE("the ways to take a step") {
 					" after ", log);
 				if (!wrong.empty()) continue;
 
-				// all inputs at once, the ones the step does not read too
+				// all inputs of the run at once, the ones the step does not
+				// read too; an input that no program depends on is none of
+				// the run (`{0} = {0}` beside it), and its name is refused
 				run_t whole = built(g.spec);
+				const auto of_run = tau_api::input_types(whole);
 				judge = referee(g);
 				log.clear();
 				for (size_t t = 0; t < steps_of_a_run && wrong.empty(); ++t)
 				{
-					auto r = tau_api::take_step(whole, values[t]);
+					inputs_t given = values[t];
+					std::erase_if(given, [&](const auto& in) {
+						return !of_run.contains(in.first); });
+					auto r = tau_api::take_step(whole, given);
 					REQUIRE_MESSAGE(r.has_value(), text_of(r.report()));
 					CHECK(r.value().missing.empty());
 					const auto out = outputs_of(r.value());
