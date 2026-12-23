@@ -63,6 +63,29 @@ has a code (a small type, a bitvector up to 16 bits, a dense order, values read 
 through equalities), else a formula. When the formulas leave a game open, codes are
 tried once more with wider bounds.
 
+Codes for values read only through equalities need a type with enough values for all
+streams of a window to differ. That is a count, not a question for the solver: an
+atomless algebra has any number of values, an algebra of `m` atoms has `2^m`. As a
+formula it compares every pair of streams, and with a hundred outputs the comparisons
+took more time and memory than the game.
+
+In the diagram the steps of one stream stand side by side, bit by bit. The usual rule of a
+program relates a stream to itself: a register keeps its value, a counter goes up by
+one, a light changes. Such relations of `n` streams then add up. With all streams of
+one step before those of the next they multiply: "each of 20 outputs keeps its value" has
+60 nodes in the first order and more than a million in the second. Conditions on one
+step alone (exactly one output is 1, and so it was a step ago) are a little larger side by
+side, by a factor and not by a power.
+
+Not every rule belongs in the diagram. A product, a quotient or a remainder of two
+streams grows about threefold with every bit, in any order of the variables: a quotient
+has 55 thousand nodes at 8 bits and 3.6 million at 12. Above 8 bits such a term
+gets room for 65 thousand nodes and no more when formulas are asked next, where
+cvc5 answers about two 16-bit values at once. A game that must give a machine asks no
+formulas and keeps the larger room. When the formulas leave the game open, the
+diagram is built again with no such bound, so the bound chooses a method and never costs an
+answer.
+
 ## Why it is done this way
 
 **One formula, one game: a formula is not taken apart into clauses.** Realizability

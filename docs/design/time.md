@@ -101,6 +101,46 @@ See [tau_algebra.md](tau_algebra.md) and [revision.md](revision.md).
   `t`, `t-1` once delayed, would take step 0 from each of them. A new rewriting that
   yields an `always` statement has to be a clause of its own too, or be counted in
   the shared delay.
+- Where a statement can carry its start in its text, `always ([t < k] || ...)`, it is
+  delayed alone, by its own k: in a constant, in an update, and in a specification with
+  the stream `u` (`delay_plain_always_alone`). There a shared delay is wrong, though it
+  has the same runs: `always o1[t] = i1[t]` beside `always o2[t+1] = i1[t]` became
+  `always o1[t-1] = i1[t-1]`, a rule about a step already played, and an update at that
+  step took the rule of `o1` away without speaking of it. Clauses of other kinds may stand
+  beside such rules (`delay_alone_for_updates`): the start at step 0 keeps theirs. One
+  that nests operators or stands under a connective and reads ahead itself has each of
+  its outermost statements delayed where it stands (`delay_statements_alone`):
+  `G (p[t] -> F q[t+1])` is `G ([t < 1] || (p[t-1] -> F q[t]))`, and in `a U b` the guard
+  leaves `a` out of the steps the delay adds and `b` no witness there. A
+  formula with a call hides the rule, the stream `u` or the read ahead that decide this,
+  so a run asks once its calls are expanded (`nso_rr_apply_to_run`): a rule keeps its
+  step whether it has a name or not, beside a call of a recurrence, and when a stored
+  formula is run. The shared delay stays for a formula given to the API that calls a
+  registered definition, which is delayed before its calls are expanded, for a
+  specification with a quantifier over a temporal operator, and where a since or a
+  trigger stands in a statement that reads ahead: it would range over the steps the
+  delay adds.
+- The rules inside one `always` are split first, `always (a && b)` into two statements,
+  and also below a condition, a choice, a negation or an `all`
+  (`parts_by_reads_ahead`): `c -> (a && b)` is `(c -> a) && (c -> b)`. The start at step
+  0 puts such a condition, `[t > K-1]`, over a whole statement, and people write one
+  over several rules. A local value is written where it is used first
+  (`local_values_written`): `ex x (x = i[t] && a[t] = x && b[t+1] = x)` is two rules,
+  however the equations are ordered. A rule beside an operator in one `always` is a
+  statement of its own (`rules_beside_operators`). What cannot be split, such as
+  `i[t] = 1 <-> (a[t] = 0 && b[t+1] = 0)`, one term over both outputs, or a disjunction
+  whose two sides both read ahead, stays one rule with its delay. It speaks of a step
+  already played when it is asked, so it can give way there after an update that said
+  nothing of that step.
+- The start can be written over a formula that was started already, when a call or a
+  stored formula is asked only later. So what the first start writes must cover its own
+  reads before step 0. A trigger whose left side looks back carries `[t > K-1]` there,
+  although its value does not depend on it.
+- In a constant of type `tau` a delayed statement keeps its start with a time
+  constraint, not with the literal `x[t-k] = x[t-k]`: that literal reads before
+  step 0, and the constant's normal form drops it. The body of a definition is
+  delayed when its call is expanded, so a constant's calls are expanded with the
+  same rule in force (`apply_defs_to_constant`).
 - A command warns once. The checks that ask about parts of a specification that was
   warned about run under `quiet_implicit_always`.
 

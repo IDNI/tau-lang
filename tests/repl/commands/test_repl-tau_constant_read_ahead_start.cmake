@@ -115,3 +115,43 @@ read_ahead_start_bv_test(once_fixed_step
 	"sat {((O (o1[0]:bv[1] = 1)) -> (G (o2[t+1]:bv[1] = 1))) && o1[0]:bv[1] = 1 && o2[1]:bv[1] = 0}:tau != 0" F T)
 read_ahead_start_bv_test(once_read_now_simplifies_away
 	"sat {(O ((o2[t]:bv[1] = 1 && !(o2[t]:bv[1] = 1)) || o1[t+1]:bv[1] = 1)) && o1[2]:bv[1] = 0}:tau != 0" T F)
+
+# A definition a constant calls, of the session or its own: its reads ahead
+# keep their start as those written in the constant do. r() asks o1 = 1 from
+# step 1 on and says nothing of o1[0]; q() asks for a 1 at some step after 0.
+set(_r_ahead "r() := always o1[t+1]:bv[1] = 1")
+set(_q_ahead "q() := sometimes o1[t+1]:bv[1] = 1")
+read_ahead_start_bv_test(session_definition_as_written_out
+	"${_r_ahead}. valid { r() }:tau = { always o1[t+1]:bv[1] = 1 }:tau" T F)
+read_ahead_start_bv_test(session_definition_not_from_step_0
+	"${_r_ahead}. valid { r() }:tau = { always o1[t]:bv[1] = 1 }:tau" F T)
+read_ahead_start_bv_test(session_definition_beside_step_0
+	"${_r_ahead}. valid { r() && o1[0]:bv[1] = 0 }:tau = 0" F T)
+read_ahead_start_bv_test(session_definition_in_a_side
+	"${_r_ahead}. realizable r() &&& o1[0]:bv[1] = 0" T F)
+read_ahead_start_bv_test(session_definition_with_a_parameter
+	"p(x:bv[1]) := always o1[t+1]:bv[1] = x. valid { p(1) && o1[0]:bv[1] = 0 }:tau = 0"
+	F T)
+read_ahead_start_bv_test(own_definition_as_written_out
+	"valid { ${_r_ahead}. r() }:tau = { always o1[t+1]:bv[1] = 1 }:tau" T F)
+read_ahead_start_bv_test(own_definition_beside_step_0
+	"valid { ${_r_ahead}. r() && o1[0]:bv[1] = 0 }:tau = 0" F T)
+# No later step can be 1, and a 1 at step 0 is not one the statement asks for.
+read_ahead_start_bv_test(session_sometimes_in_a_side
+	"${_q_ahead}. realizable q() &&& ((always o1[t+1]:bv[1] = 0) && o1[0]:bv[1] = 1)"
+	F T)
+read_ahead_start_bv_test(session_sometimes_in_an_intersection
+	"${_q_ahead}. valid { q() }:tau & { always o1[t+1]:bv[1] = 0 }:tau = 0" T F)
+# On the input that is 1 at every step the second side leaves no 1 after step 0.
+read_ahead_start_bv_test(session_sometimes_against_an_input
+	"${_q_ahead}. realizable q() &&& always o1[t+1]:bv[1] != i1[t]:bv[1]" F T)
+
+# The sides in the other order, and beside a rule that looks back.
+read_ahead_start_bv_test(session_definition_in_the_other_side
+	"${_r_ahead}. realizable o1[0]:bv[1] = 0 &&& r()" T F)
+read_ahead_start_bv_test(session_definition_in_either_side_step_1
+	"${_r_ahead}. realizable o1[1]:bv[1] = 0 &&& r()" F T)
+read_ahead_start_bv_test(session_definition_beside_a_look_back
+	"${_r_ahead}. valid { r() }:tau & { always o3[t]:bv[1] = o3[t-1]:bv[1] }:tau & { o1[0]:bv[1] = 0 }:tau = 0" F T)
+read_ahead_start_bv_test(session_definition_after_a_look_back
+	"${_r_ahead}. valid { o1[1]:bv[1] = 0 }:tau & { always o3[t]:bv[1] = o3[t-1]:bv[1] }:tau & { r() }:tau = 0" T F)

@@ -625,6 +625,17 @@ template <NodeType node>
 result<tref> shift_forward_references(tref fm);
 
 /**
+ * @brief The formula @p fm of a run, started at step 0, with its always
+ * statements delayed one by one where updates need it, and started again, since
+ * a delayed statement reads back. A shared delay makes a rule beside one that
+ * reads ahead speak of a step already played, and an update at that step takes
+ * it away. @p fm itself when it takes no updates (it has no stream `u`), reads
+ * nothing ahead or still holds a call.
+ */
+template <NodeType node>
+result<tref> keep_rule_steps_for_updates(tref fm);
+
+/**
  * @brief The formula @p fm, which a decision or a run takes over infinite
  * traces, with every statement started at step 0, as
  * shift_forward_references starts a formula a command written on its line
@@ -652,6 +663,21 @@ result<tref> start_at_step_zero(tref fm);
  */
 template <NodeType node>
 tref constant_at_step_zero(tref fm);
+
+/**
+ * @brief The normal form @p normalized of the formula @p written of a constant
+ * of type tau, with what @p written asks at its first steps beside it.
+ *
+ * A normal form replaces equals by equals: beside `o1[t] = o1[t-1]` it writes
+ * `o3[t] = o1[t]` as `o3[t] = o1[t-1]`, which reads a value before step 0 at step
+ * 0 and says nothing there (constant_at_step_zero), where the formula as written
+ * asks `o3[0] = o1[0]`. Both ask only what holds whatever was before step 0, so
+ * they are asked together.
+ * @return @p normalized as is when no read before step 0 is left open in it,
+ * over finite traces, and where @p written calls a definition.
+ */
+template <NodeType node>
+tref with_first_steps(tref written, tref normalized);
 
 } // namespace idni::tau_lang
 

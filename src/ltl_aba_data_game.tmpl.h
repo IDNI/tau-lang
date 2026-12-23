@@ -723,9 +723,14 @@ struct formula_regions {
 // (code_regions::quantify_step), so the positions that are none form a
 // part of the game no play from a window enters.
 //
-// Bit b of stream s at step t-k is variable b * block() + k * S + s, S the
-// number of streams: the same bit of every value sits in one layer, so an
-// equality of two values stays small in the BDD. The relations follow the
+// Bit b of stream s at step t-k is variable b * block() + s * (depth + 1) + k:
+// the same bit of every value sits in one layer, so an equality of two values
+// stays small in the BDD, and the steps of one stream sit side by side in it.
+// "Every output keeps its value", o_i[t] = o_i[t-1] for n outputs, then has
+// about 3 n nodes; with all streams of one step before those of the next it has
+// 2^n. The unknown bits of a move are those of step t alone, in the order of the
+// streams, so the values a move takes (pick) do not depend on where the steps
+// before stand. The relations follow the
 // bits, ordered by the step of their more recent point first. Reading a
 // region of the next step at the current one renames each variable to the
 // same bit, or the same relation, one step closer (shift).
@@ -838,7 +843,7 @@ struct code_window {
 	// The variable of bit b of stream s at step t-k.
 	uint32_t var(size_t s, size_t k, size_t b) const {
 		const size_t layer = highest_first ? max_width - 1 - b : b;
-		return (uint32_t)(layer * block() + k * streams.size() + s);
+		return (uint32_t)(layer * block() + s * (depth + 1) + k);
 	}
 	// The number of code bit variables; the relation variables follow.
 	uint32_t code_vars() const { return (uint32_t)(max_width * block()); }
@@ -1016,6 +1021,16 @@ bool codes_realized(size_t tid, size_t n, bool orbits, report& rep) {
 			|| !decided_false(tau::build_bf_neq(build_bf_t_type<node>(tid),
 				tau::build_bf_neg(build_bf_f_type<node>(tid)))))
 				return false;
+	}
+	// Where the size of the type is known, counting answers: splitting 1
+	// often enough gives an atomless Boolean algebra any number of such
+	// values, and an algebra of m atoms has 2^m values, 0 and 1 among them.
+	// The question below holds a comparison for every pair of values, and a
+	// specification of a hundred streams has five thousand of them.
+	if (pack_type_is_atomless<node>(tid)) return true;
+	if (const size_t m = pack_modular_width<node>(tid)) {
+		const size_t needed = (orbits ? 2 * n : n) + 2;
+		return m >= 8 * sizeof(size_t) || (size_t{1} << m) >= needed;
 	}
 	tref all = tau::_T();
 	trefs fresh;
@@ -1887,6 +1902,10 @@ struct code_regions {
 
 	// whether formula regions follow (below)
 	bool route;
+	// whether they follow in the same call of solve_data_game_once, which
+	// builds the codes again without bounds, or has its caller do so, when
+	// they leave the game open
+	bool formulas_next = false;
 	// the most value combinations `tabulate` substitutes for a comparison
 	size_t tabulate_max;
 	// a bound of the route gave the codes up: a comparison of more value
@@ -1911,6 +1930,16 @@ struct code_regions {
 	// BDD exponentially; else the table alone bounds it.
 	size_t product_cap() const {
 		return route ? bdd.size() + bdd.max_nodes / 4 : SIZE_MAX;
+	}
+	// The same for x * y (`product`), x / y or x % y. Formula regions ask
+	// cvc5 about two wide values at once, in less time than it takes to fill
+	// a quarter of the table. A call that asks for the codes alone, for a
+	// machine say, has no formulas to turn to and keeps the quarter.
+	size_t product_cap(const bit_circuits::bits& x,
+		const bit_circuits::bits& y, bool product) const
+	{
+		return formulas_next ? bdd.size() + bit_circuits::worthwhile_nodes(
+			x, y, product, bdd.max_nodes / 4) : product_cap();
 	}
 
 	// The region operations data_game_solver calls, as in formula_regions.
@@ -2292,7 +2321,9 @@ struct code_regions {
 		case tau::bf_sub: return bit_circuits::sub(bdd, *x, *y);
 		case tau::bf_mul: {
 			// a product may grow the BDD exponentially (product_cap)
-			if (!bit_circuits::mul(bdd, *x, *y, product_cap(), out)) {
+			if (!bit_circuits::mul(bdd, *x, *y,
+				product_cap(*x, *y, true), out))
+			{
 				if (!bdd.full) bounded_out = true;
 				return std::nullopt;
 			}
@@ -2302,8 +2333,8 @@ struct code_regions {
 		case tau::bf_mod: {
 			// so may a quotient
 			bits rest;
-			if (!bit_circuits::divide(bdd, *x, *y, product_cap(), out,
-				rest))
+			if (!bit_circuits::divide(bdd, *x, *y,
+				product_cap(*x, *y, false), out, rest))
 			{
 				if (!bdd.full) bounded_out = true;
 				return std::nullopt;
@@ -4256,7 +4287,7 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 		std::vector<std::pair<size_t, size_t>> out;
 		if (x < w.code_vars()) {
 			const size_t at = x % w.block();
-			out.emplace_back(at % S, at / S);
+			out.emplace_back(at / (d + 1), at % (d + 1));
 		} else if (x < w.cond_var(0)) {
 			// a condition on the constants reads no slot
 			auto [p, q] = w.rel_points[(x - w.code_vars()) / 2];
@@ -4705,10 +4736,11 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 				}
 				if (after == SIZE_MAX || (vs[after].picks != 0
 					&& vs[after].picks != -1)) return false;
-				// the open bits the next state keeps
+				// the open bits the next state keeps; one step further
+				// back is the next variable (code_window::var)
 				if (d >= 1)
-					for (uint32_t x = 0; x < V; ++x)
-						if (open[x] && bits[x] < 0 && later[x + S]) {
+					for (uint32_t x = 0; x + 1 < V; ++x)
+						if (open[x] && bits[x] < 0 && later[x + 1]) {
 							split = x;
 							return branch();
 						}
@@ -5908,6 +5940,7 @@ result<data_game_verdict> solve_data_game_once(
 		}
 		codes_unbounded = codes_unbounded || !route;
 		code_regions<node> codes(arena, win, size.nodes, size.memo, route);
+		codes.formulas_next = route && formulas;
 		bool decided = false;
 		if (codes.init()) {
 			// a class code that reads a constant gives no strategy: its

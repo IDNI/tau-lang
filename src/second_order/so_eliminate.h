@@ -356,7 +356,8 @@ private:
 	}
 
 	/// The existential quantifiers of phi that no `all` encloses and that bind
-	/// a variable in @p V, pulled to the front with fresh names.
+	/// a variable in @p V, pulled to the front with fresh names. phi has a
+	/// variable for each quantifier (binders_apart).
 	fid lift(fid phi, const vidset& V, vids& front, std::map<fid, fid>& memo) {
 		if (auto it = memo.find(phi); it != memo.end()) return it->second;
 		const fnode n = g.f(phi);
@@ -465,6 +466,7 @@ private:
 			// an ex that no all encloses commutes with ex F
 			vids front;
 			std::map<fid, fid> lifted;
+			phi = binders_apart(g, op).run(phi);
 			const fid body = lift(phi, argument_vars(phi, F), front, lifted);
 			if (!front.empty()) {
 				auto r = block(F, body, opens);

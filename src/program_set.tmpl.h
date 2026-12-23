@@ -85,8 +85,10 @@ result<tref> spec_of_constant(const typename node::constant& c) {
 		if constexpr (holds_spec<T>) {
 			is_spec = true;
 			if (v.term && v.term->get()) main = v.term->get();
-			else if (!v.nso_rr.rec_relations.empty())
+			else if (!v.nso_rr.rec_relations.empty()) {
+				tau_constant_shift_scope constant_shift(true);
 				applied = nso_rr_apply<node>(v.nso_rr);
+			}
 			else main = v.nso_rr.main ? v.nso_rr.main->get() : nullptr;
 		}
 	}, c);
@@ -538,6 +540,8 @@ result<tref> expand_literal(tref spec) {
 	// An indexed definition reaches its base case only when the hooks fold
 	// the offset of each call (is_tau_closed).
 	use_hooks_guard<node> hooks_on(true);
+	// the bodies read ahead as the constant does (apply_defs_to_constant)
+	tau_constant_shift_scope constant_shift(true);
 	TAU_TRY(spec, apply_defs_to_spec<node>(spec));
 	if (tref ref = tau::get(spec).find_top(is<node, tau::ref>))
 		return r.with_error(code::not_found, "unresolved function or "
@@ -595,7 +599,8 @@ result<tref> prepare_literal(tref spec) {
 	if (!ltl_finite_reading()
 		&& !start_at_step_zero<node>(prepared).has_value())
 	{
-		TAU_TRY(prepared, normalizer<node>(prepared));
+		TAU_TRY(tref normalized, normalizer<node>(prepared));
+		prepared = with_first_steps<node>(prepared, normalized);
 	}
 	prepared = constant_at_step_zero<node>(prepared);
 	TAU_TRY(prepared, shift_forward_references<node>(prepared));
@@ -1074,7 +1079,8 @@ struct compiler {
 
 	program_set_compiled<node>& out;
 	// The deepest start of an always part among the positive literals:
-	// every always part of the compiled specification starts there.
+	// every always part of the compiled specification starts there. 0 when
+	// all start at one step anyway (compile_program_set, one_start).
 	int_t start = 0;
 	size_t next = 0;
 	// Over finite traces, when the literals read back: each literal keeps
@@ -1520,7 +1526,8 @@ std::vector<std::pair<std::string, size_t>> program_set_declared_inputs(
 template <NodeType node>
 result<program_set_compiled<node>> compile_program_set(
 	const program_set_expr<node>& e,
-	const std::vector<std::pair<std::string, size_t>>& inputs)
+	const std::vector<std::pair<std::string, size_t>>& inputs,
+	const bool one_start)
 {
 	result<program_set_compiled<node>> r;
 	TAU_TRY(auto prepared, program_set_detail::prepare_literals<node>(e));
@@ -1609,7 +1616,7 @@ result<program_set_compiled<node>> compile_program_set(
 		// each literal keeps its start: nothing is written back to the
 		// deepest one, not the constancy of a hidden bit either, which a
 		// trace that ends before that start would leave free
-		if (c.own_clauses) c.start = 0;
+		if (c.own_clauses || one_start) c.start = 0;
 		if (out.inputs.empty()) {
 			out.input_free = true;
 			out.formula = c.plain_pair(prepared).pos;
@@ -1624,7 +1631,7 @@ result<program_set_compiled<node>> compile_program_set(
 		program_set_detail::positive_literals_start<node>(nnf) };
 	c.own_complements = program_set_detail::literals_read_back<node>(nnf);
 	c.own_clauses = own_clauses(nnf);
-	if (c.own_clauses) c.start = 0; // as above
+	if (c.own_clauses || one_start) c.start = 0; // as above
 	if (out.inputs.empty()) {
 		out.input_free = true;
 		out.formula = c.plain(nnf);

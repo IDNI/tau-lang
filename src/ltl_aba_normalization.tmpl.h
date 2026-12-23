@@ -2270,6 +2270,13 @@ result<tref> hold_fixed_steps_beside_relative(tref fm) {
 	// reindexing to schedule its lookbacks. A finite trace may end within
 	// the delay, so only the prefix comparison gets a next operator.
 	if (ltl_finite_decision) return r.with_value(out);
+	// A game played from the values of a run asks each clause from its first
+	// step on, also one that looks back (ltl_skeleton_without_warm_up). A
+	// clause delayed here speaks at that step of one before the game, where a
+	// comparison read through the held copies is false. So it carries its
+	// start, `always ([t < k] || ...)`.
+	if (ltl_skeleton_without_warm_up)
+		out = delay_plain_always_alone<node>(out);
 	return shift_forward_references<node>(out);
 }
 
