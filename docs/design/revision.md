@@ -83,7 +83,10 @@ one that has an answer. The operator is this list: "phi and psi", then "psi wher
 alone had an answer", then "psi". The formula with the guard is never built. Written
 out, the operator holds `phi` twice, so k updates in a row would hold the first
 specification 2^k times inside one formula, and every step would solve it. Repeated and
-unreachable entries of the list are dropped (`prune_revision`). When all entries read
+unreachable entries of the list are dropped (`prune_revision`). An entry that can
+hold at single steps but at no run of them is no unreachable one: without it the entry
+after it, "psi where phi alone had an answer", plays there too, and what an earlier update
+asked is lost at a step where all three fit. When all entries read
 only their own step the list then grows by one entry an update; with lookbacks it can
 still grow faster.
 

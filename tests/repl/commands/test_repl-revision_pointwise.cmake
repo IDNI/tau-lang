@@ -1429,6 +1429,20 @@ foreach(_case "first@{1} 2 {1} 2 {1}@o2\\[1\\] *:= { 1 }\n.*o2\\[2\\] *:= 3\n.*o
 		REQUIRES bv hostfs)
 endforeach()
 
+# The rule, the first update and the second one fit together only at single steps, as
+# the rule with the first asks i1 = 1 at the step before and the second i1 = 0 now. At
+# such a step the first update still holds: i1 is 0 0 1 0 1 0, and o7 is 0 only where
+# i1 is 1, at step 4.
+foreach(_first "waits@G ([t > 0] -> o7[t]:bv[1] = 1)" "at_once@G (o7[t]:bv[1] = 1)")
+	string(REGEX REPLACE "@.*" "" _name "${_first}")
+	string(REGEX REPLACE "^[^@]*@" "" _first "${_first}")
+	add_raw_repl_test(revision_pointwise-two_updates_and_a_rule_fit_at_single_steps_${_name}
+		"printf '${_first}\\nF\\nG (i1[t]:bv[1] != 0 -> o7[t]:bv[1] = 0)\\nF\\nF\\nF\\n' > single_steps_${_name}_i0.txt; printf '0\\n0\\n1\\n0\\n1\\n0\\n' > single_steps_${_name}_i1.txt; printf 'i0 : tau := in file(\"single_steps_${_name}_i0.txt\")\\ni1 : bv[1] := in file(\"single_steps_${_name}_i1.txt\")\\nrun 6 steps G (u[t]:tau = i0[t]:tau) && G ([t > 0] -> o7[t]:bv[1] = i1[t-1]:bv[1])\\nq\\n' | ${TAU_RUN}; r=$?; rm -f single_steps_${_name}_i0.txt single_steps_${_name}_i1.txt; exit $r"
+		"o7\\[2\\] := 1\n.*o7\\[3\\] := 1\n.*o7\\[4\\] := 0\n.*o7\\[5\\] := 1\n"
+		FAIL_REGEX "Error|no update was performed|Assertion|Aborted"
+		REQUIRES bv hostfs)
+endforeach()
+
 # An update that relates two fixed steps asks nothing at the first of them: the
 # later output is still to be chosen. Where the rule `o5 = i9` agrees with it, the
 # rule is kept at every step; elsewhere it gives way at the later step only.

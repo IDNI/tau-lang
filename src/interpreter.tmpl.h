@@ -15180,17 +15180,21 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 					tref alt = build_wff_and<node>(
 						build_wff_always<node>(body),
 						build_wff_and<node>(upd_sometime));
-					// Also dead when no input sequence lets it hold
-					// over time (each step solvable, the run not):
-					// step() would pick it while it still solves a
-					// step and then switch, satisfying neither it
-					// nor the update. One that needs the inputs'
-					// cooperation stays, as the preferred choice at
-					// the steps where they cooperate. So does one that
-					// leaves some steps to the next alternative, which
-					// holds the update there: it need not hold at each
-					// step. With a goal the next one could put off, it is
-					// asked.
+					// Also dead, where a caller decides each alternative
+					// as a whole or a goal is asked, when no input
+					// sequence lets it hold over time (each step
+					// solvable, the run not): a step would pick it while
+					// it still solves one and then switch, and the next
+					// alternative could put the goal off. One that needs
+					// the inputs' cooperation stays, as the preferred
+					// choice at the steps where they cooperate, and so
+					// does one that leaves some steps to the next
+					// alternative, which holds the update there. Where
+					// each step picks its alternative (step_guards) one
+					// with no such sequence stays too, unless the update
+					// alone asks as much wherever it solves: the operator
+					// keeps the body at each step where the two fit, and
+					// the guard after it plays the update alone.
 					if (!leaves_steps[i] || !upd_sometime.empty()
 						|| !alt_sometimes[i].empty())
 					{
@@ -15210,7 +15214,20 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 						}
 						bool alive = live.value();
 						r.merge(std::move(live));
-						if (!alive) {
+						bool keeps_steps = false;
+						if (!alive && step_guards && u_body
+							&& upd_sometime.empty()
+							&& alt_sometimes[i].empty())
+						{
+							TAU_TRY(tref fits,
+								pwr_exists_current_outputs<node>(body));
+							TAU_TRY(tref lost, normalize_non_temp<node>(
+								build_wff_and<node>(u_body,
+									build_wff_and<node>(fits,
+										build_wff_neg<node>(body)))));
+							keeps_steps = !tau::get(lost).equals_F();
+						}
+						if (!alive && !keeps_steps) {
 							LOG_DEBUG << "Alternative with no execution "
 								"under any input dropped: " << LOG_FM(alt);
 							continue;

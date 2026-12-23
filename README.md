@@ -6276,7 +6276,12 @@ weaker.
      only step 4 breaks the rule. Where a program from the values played keeps `b_i` at every step,
      the named ones included, `b_i` gives way at none: with `o2[t]:bv[2] = o1[t-1]:bv[2]` running,
      the update `o2[2]:bv[2] = {1}:bv[2]` plays `o1 = 1` at the step before the one it names.
-   - An alternative whose new body is `F`, or that no input sequence lets hold over time, is dropped.
+   - An alternative whose new body is `F` is dropped. One that no input sequence lets hold at every
+     step is dropped when it carries `F` statements, or when the update alone asks as much wherever
+     the two have a solution. Otherwise it is played at the steps where it has one: with
+     `o1[t]:bv[1] = i1[t-1]:bv[1]` and the update `o1 = 1` in force, the update
+     `i1[t] != 0 -> o1[t] = 0` leaves `o1 = 1` wherever `i1[t]` is 0, also after a step where
+     `i1` was 1, although the three can hold together at no two steps in a row.
    - Each alternative is played through its executable form, which answers every input from every
      step it reaches. An alternative that holds only for some input sequences has none; it is played
      at the steps where it has a solution that also keeps one of the executable alternatives after
