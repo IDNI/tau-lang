@@ -1082,6 +1082,14 @@ foreach(_case "one_input:i2[t]" "two_inputs:i3[t]")
 		"o1\\[2\\] := 1[^~]*o8\\[2\\] := 1[^~]*o9\\[2\\] := 1[^~]*o1\\[3\\] := 1[^~]*o8\\[3\\] := 1[^~]*o9\\[3\\] := 1"
 		"o[189]\\[[23]\\] := 0")
 endforeach()
+# Two alternatives, one for i2 = 0 and one for i2 != 0, and an update that asks at step
+# t what o3 was at step t-1. Neither of them answers every input with it, so the
+# update alone follows them, and each step they play leaves it a solution: o3 stays 1.
+add_multiline_repl_test(revision_pointwise-no_alternative_answers_every_input
+	"o3\\[3\\] := 1\n.*o3\\[4\\] := 1\n.*o3\\[5\\] := 1\n.*o3\\[6\\] := 1"
+	STDIN "run 7 steps (always u[t] = i1[t]) && (always o4[t]:sbf = i2[t]:sbf) && (always ((i2[t]:sbf = 0 && o1[t]:sbf = 1) || (i2[t]:sbf != 0 && o1[t]:sbf = 0)))\\nalways o1[t]:sbf = 0\\n0\\nalways ((i2[t]:sbf = 0 && o1[t]:sbf = 0) || (i2[t]:sbf != 0 && o1[t]:sbf = 1 && o3[t]:sbf = 1))\\n0\\nalways ([t > 0] -> (o5[t]:sbf = o3[t-1]:sbf && o5[t]:sbf = 1))\\n1\\nF\\n1\\nF\\n0\\nF\\n0\\nF\\n1\\nq\\nq\\n"
+	FAIL_REGEX "No solution found|Assertion|Aborted|Syntax Error"
+	REQUIRES bv)
 # A condition on the step before, "after a 1, o1 = i2", beside the rule o1 = i2'. Rule
 # and update together ask `o1[t-1] = 0`, which is where the update asks nothing, and
 # no reason to answer 0: the rule holds after every 0. By hand, i2 = 1 1 0 0 0 0 0:

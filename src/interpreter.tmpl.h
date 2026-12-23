@@ -10552,16 +10552,23 @@ result<typename interpreter<node>::update_plan>
 			// steps, a running specification that goes with the update
 			// from a start of its own: the update alone then follows its
 			// alternatives, and plays at the steps where none of them
-			// solves.
+			// solves. So it does where each alternative holds for some
+			// inputs only: none of them answers every input, and a step
+			// one of them plays could be the last with a solution.
 			auto plays = plays_from_here(current_spec[i].first,
 				current_ubd_ctn[i], revised_by);
-			if (plays.has_value() && !plays.value()
+			const bool none_answers = std::ranges::all_of(
+				current_ubd_ctn[i], [&](const htref& c) {
+					return body_played.contains(c->get()); });
+			if (plays.has_value() && (!plays.value() || none_answers)
 				&& std::ranges::none_of(current_spec[i].first,
 					[&](const htref& alt) { return tau::subtree_equals(
 						alt->get(), revised_by); }))
 			{
-				LOG_DEBUG << "No program from the values the run played: "
-					"the update alone follows the alternatives";
+				LOG_DEBUG << (plays.value()
+					? "No alternative answers every input: "
+					: "No program from the values the run played: ")
+					<< "the update alone follows the alternatives";
 				r.merge(std::move(plays));
 				current_spec[i].first.push_back(tau::geth(revised_by));
 				if (!build_part()) {
