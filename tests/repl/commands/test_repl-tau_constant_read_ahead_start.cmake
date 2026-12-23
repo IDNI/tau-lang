@@ -145,3 +145,13 @@ read_ahead_start_bv_test(session_sometimes_in_an_intersection
 # On the input that is 1 at every step the second side leaves no 1 after step 0.
 read_ahead_start_bv_test(session_sometimes_against_an_input
 	"${_q_ahead}. realizable q() &&& always o1[t+1]:bv[1] != i1[t]:bv[1]" F T)
+
+# The sides in the other order, and beside a rule that looks back.
+read_ahead_start_bv_test(session_definition_in_the_other_side
+	"${_r_ahead}. realizable o1[0]:bv[1] = 0 &&& r()" T F)
+read_ahead_start_bv_test(session_definition_in_either_side_step_1
+	"${_r_ahead}. realizable o1[1]:bv[1] = 0 &&& r()" F T)
+read_ahead_start_bv_test(session_definition_beside_a_look_back
+	"${_r_ahead}. valid { r() }:tau & { always o3[t]:bv[1] = o3[t-1]:bv[1] }:tau & { o1[0]:bv[1] = 0 }:tau = 0" F T)
+read_ahead_start_bv_test(session_definition_after_a_look_back
+	"${_r_ahead}. valid { o1[1]:bv[1] = 0 }:tau & { always o3[t]:bv[1] = o3[t-1]:bv[1] }:tau & { r() }:tau = 0" T F)
