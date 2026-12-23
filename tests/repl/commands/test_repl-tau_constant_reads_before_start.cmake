@@ -602,3 +602,16 @@ add_multiline_repl_test(tau_constant_reads_before_start-first_step_update_of_two
 	STDIN "run 4 steps G(u[t] = i1[t] & i2[t]) && G(o1[t]:bv[1] = 1)\\nalways ([t > 0] -> o3[t]:bv[1] = o3[t-1]:bv[1])\\nalways (o3[t]:bv[1] = 1 || [t > 0])\\nF\\nF\\nF\\nF\\nF\\nF\\nq\\nq\\n"
 	FAIL_REGEX "o3\\[[1-3]\\] := 0|no update was performed|No solution|Assertion|Aborted"
 	TIMEOUT 60 REQUIRES bv)
+
+# A rule that follows an input of the step before and one that follows it at once:
+# o2[0] = o1[0] is asked at step 0, whatever i1[-1] was.
+set(_follow "always (o1[t]:sbf = i1[t-1]:sbf && o2[t]:sbf = o1[t]:sbf)")
+set(_starts_apart "o2[0]:sbf = 0 && o1[0]:sbf = 1")
+same_statement_test(first_step_behind_an_input
+	"sat {${_follow} && ${_starts_apart}}:tau != 0" F T)
+same_statement_test(first_step_behind_an_input_meet
+	"sat ({${_follow}}:tau & {${_starts_apart}}:tau) != 0" F T)
+same_statement_test(first_step_behind_an_input_three
+	"sat ({${_follow}}:tau & {o2[0]:sbf = 0}:tau & {o1[0]:sbf = 1}:tau) != 0" F T)
+same_statement_test(first_step_behind_an_input_allowed
+	"sat {${_follow} && o2[0]:sbf = 1 && o1[0]:sbf = 1}:tau != 0" T F)
