@@ -12963,9 +12963,27 @@ std::string interpreter<node>::update_cost_text(const update_plan& plan) const
 			g = std::move(found.value());
 			if (!g.where && !part.can_give_way) continue;
 		}
+		// Where the rules define their outputs one after the other, the
+		// steps at which the part gives way are those at which one of its
+		// rules would: the same condition, in the terms of the rules as
+		// written, where that of the whole part can be too long to read.
+		std::string where = condition(g.where);
+		if (g.where && !tau::get(g.where).equals_T() && bodies.size() == 1)
+			if (auto ruled = revise_rule_by_rule<node>(bodies[0], by,
+				time_point, rules_as_written()); ruled.has_value()
+				&& ruled.value().body && !ruled.value().whole_first
+				&& !ruled.value().given.empty())
+			{
+				tref any = tau::_F();
+				for (const rules_given_way& x : ruled.value().given)
+					any = build_wff_or<node>(any, x.where);
+				const std::string shorter = condition(any);
+				if (!shorter.empty() && (where.empty()
+					|| shorter.size() < where.size())) where = shorter;
+			}
 		g.rules = shown_names(std::move(g.rules));
 		g.free = shown_names(std::move(g.free));
-		const std::string line = given_way_text(g, condition(g.where),
+		const std::string line = given_way_text(g, where,
 			g.where && tau::get(g.where).equals_T());
 		if (line.empty()) continue;
 		text += (text.empty() ? "" : "\n") + line;
