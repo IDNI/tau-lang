@@ -7645,13 +7645,16 @@ as the specification compiled from its set of programs. At a prompt for an input
 ends the run, unless the stream's type reads the word as a value: an `sbf`
 stream reads `q` as the variable `q`, and there `quit.` ends the run.
 
-  A step asks for the inputs that the specification reads there, and for no
-  others, in the order of their names, compared character by character:
-  `abe` before `zed` and `i10` before `i9`, whatever the order of their
-  declarations. When the values of a run come through a pipe, one line each,
-  the lines must stand in that order. An input that is read only under
-  `[t > 0]` has no line for step 0. An input with a file of its own
-  (`in file(<filename>)`) does not depend on it.
+  A step asks for the inputs that the specification still reads there beside
+  the values already played, in the order of their names, compared character
+  by character: `abe` before `zed` and `i10` before `i9`, whatever the order of
+  their declarations. When the values of a run come through a pipe, one line
+  each, the lines must stand in that order. An input that is read only under
+  `[t > 0]` has no line for step 0, and one that is read in
+  `o1[t] = i1[t] || o2[t-1] = 1` has none for the step after an `o2 = 1`. An
+  input with a file of its own (`in file(<filename>)`) does not depend on the
+  order, but the file too is read only at the steps that ask: when that is from
+  step 1 on, its first line is the value at step 1.
 
 * `run N steps <repl_memory|tau>` (or `run N step`): runs the specification for exactly `N` steps
 and keeps the session; `run N steps` continues the stored session for `N` more

@@ -2742,6 +2742,16 @@
 ~ i2[1] : bv[4] := 7
 ~ o2[1] := 7
 
++ run 3 steps always (o2[t]:bv[1] = i2[t]:bv[1] && ([t > 0] -> (o1[t]:bv[1] = i1[t]:bv[1] || o2[t-1]:bv[1] = 1)))
+< 1
+< 0
+< 1
+< 0
+~ i2[0] : bv[1] := 1
+~ Execution step: 1 i2[1] : bv[1] := 0
+~ Execution step: 2 i1[2] : bv[1] := 1
+~ i2[2] : bv[1] := 0
+
 + run 1 steps always (o1[t]:bv[4] = i10[t]:bv[4] && o2[t]:bv[4] = i9[t]:bv[4])
 < 2
 < 3
