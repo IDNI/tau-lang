@@ -121,7 +121,11 @@ An update written at step s holds from step s+1, which is its own step 0.
 **Expressions as updates.** `u` may hold a union or a complement of specifications.
 Such a value has no formula of its own, so it is compiled as in
 [tau_algebra.md](tau_algebra.md). The hidden choice is made once, by the revision, and
-kept as a constant, so that a later step cannot change its mind. `this` and the
+kept as a constant, so that a later step cannot change its mind. It falls on an operand
+that holds together with the running specification where there is one: which operand the
+normal form writes first says nothing about them. (The clauses of an `||` are tried in
+the order written.) After that the running specification is a disjunction, one part of
+which a later update revises by itself, beside the parts it does not touch. `this` and the
 printed specification show the expression as written, or say why they cannot.
 
 **`this[t]` holds the running specification with the values already played put in.**

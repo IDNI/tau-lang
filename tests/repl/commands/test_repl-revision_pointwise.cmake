@@ -245,6 +245,29 @@ add_multiline_repl_test(revision_pointwise-union_update_keeps_phi
 	FAIL_REGEX "o2\\[[123]\\] *:= (\\{ )?0|o3\\[[123]\\] *:= (\\{ )?1|w_ps[^\\n]*:=|no update|Error|Assertion|Aborted"
 	REQUIRES bv)
 
+# Both alternatives speak of o2, and one of them holds together with phi: it
+# is the one taken, whichever comes first in the normal form of the union.
+#   phi = G o2 = v; at step 0 u = {G (o2 = 1 && o3 = 1)}:tau |
+#   {G (o2 = 0 && o3 = 1)}:tau. phi && psi has a program, so it is the
+#   revision: o2 = v and o3 = 1 at steps 1, 2 and 3.
+foreach(v IN ITEMS 0 1)
+	math(EXPR w "1 - ${v}")
+	add_multiline_repl_test(revision_pointwise-union_update_that_fits_${v}
+		"o2\\[3\\] *:= (\\{ )?${v}( \\})?\n.*o3\\[3\\] *:= (\\{ )?1( \\})?\n"
+		STDIN "run 4 steps G(u[t] = i1[t]) && G(o2[t]:bv[1] = ${v})\\n{ always (o2[t]:bv[1] = 1 && o3[t]:bv[1] = 1) }:tau | { always (o2[t]:bv[1] = 0 && o3[t]:bv[1] = 1) }:tau\\nF\\nF\\nF\\nq\\nq\\nq\\n"
+		FAIL_REGEX "o2\\[[123]\\] *:= (\\{ )?${w}|o3\\[[123]\\] *:= (\\{ )?0|w_ps[^\\n]*:=|no update|Error|Assertion|Aborted"
+		REQUIRES bv)
+endforeach()
+# The specification a union left is a disjunction. An update that contradicts
+# it revises that part alone: u = i1 is kept, so the next update is read.
+#   Step 0: {G o3 = 1} | {G (o3 = 1 && o4 = 1)}; step 1: G o3 = 0, in effect
+#   from step 2; step 2: G o5 = 1, in effect from step 3, beside o3 = 0.
+add_multiline_repl_test(revision_pointwise-update_after_a_union_keeps_the_update_stream
+	"o3\\[3\\] *:= (\\{ )?0( \\})?\n.*o5\\[3\\] *:= (\\{ )?1( \\})?\n"
+	STDIN "run 4 steps G(u[t] = i1[t]) && G(o2[t]:bv[1] = 1)\\n{ always o3[t]:bv[1] = 1 }:tau | { always (o3[t]:bv[1] = 1 && o4[t]:bv[1] = 1) }:tau\\n{ always o3[t]:bv[1] = 0 }:tau\\n{ always o5[t]:bv[1] = 1 }:tau\\nF\\nq\\nq\\nq\\n"
+	FAIL_REGEX "o2\\[[123]\\] *:= (\\{ )?0|w_ps[^\\n]*:=|no update|Error|Assertion|Aborted"
+	REQUIRES bv)
+
 # UNVERIFIED (as above; the first update re-derived 21 Dec 2026). A
 # rejected update, then an accepted one.
 #   Step 0: u = {G o2:bv[2] = 0}:tau | {G o3:bv[1] = 0}:tau'. The first
