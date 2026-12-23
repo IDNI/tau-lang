@@ -5361,8 +5361,12 @@ trefs clauses_behind_guard(tref body) {
 		(guard ? guards : guarded).push_back(d);
 	}
 	if (guards.empty() || guarded.size() != 1) return { body };
-	const auto parts = parts_by_outputs<node>(
-		get_cnf_wff_clauses<node>(guarded.front()));
+	// A guard within the guard comes off first, else its clauses count as one.
+	trefs within;
+	for (tref c : get_cnf_wff_clauses<node>(guarded.front()))
+		for (tref clause : clauses_behind_guard<node>(c))
+			within.push_back(clause);
+	const auto parts = parts_by_outputs<node>(within);
 	if (parts.size() < 2) return { body };
 	const tref guard = tau::build_wff_or(guards);
 	trefs clauses;

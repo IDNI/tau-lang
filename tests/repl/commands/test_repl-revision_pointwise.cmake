@@ -69,6 +69,21 @@ add_multiline_repl_test(revision_pointwise-data_game_operator_by_a_later_clause
 	FAIL_REGEX "o2\\[3\\] *:= (\\{ )?0|a weaker candidate is tried|Error|Assertion|Aborted"
 	REQUIRES bv)
 
+# One guard within the other: the clauses behind the inner one are rules of their own too.
+# The run reads o7 a step back, so the start writes a guard around the whole body, and
+# the one in the text is the inner one.
+add_multiline_repl_test(revision_pointwise-outputs_behind_a_guard_within_a_guard_stay_apart
+	"o7\\[2\\] *:= 1\n.*o7\\[3\\] *:= 1\n.*o7\\[4\\] *:= 1\n.*o7\\[5\\] *:= 1\n"
+	STDIN "run 6 steps (always u[t] = i1[t]) && (always (o9[t]:bv[1] = i2[t]:bv[1] && ([t > 0] -> ((i2[t]:bv[1] = 1 -> o7[t-1]:bv[1] = 1) && o10[t]:bv[1] = o9[t]:bv[1])))).\\nF.\\n1\\nalways o9[t]:bv[1] = 0.\\n1\\nF.\\n1\\nF.\\n1\\nF.\\n1\\nF.\\n1\\nq\\nq\\n"
+	FAIL_REGEX "o7\\[[0-5]\\] *:= 0|o9\\[[2-5]\\] *:= 1|no update was performed|Error|Assertion|Aborted"
+	REQUIRES bv)
+# Both guards in the text, and no rule that reads a step back.
+add_multiline_repl_test(revision_pointwise-outputs_behind_two_guards_of_the_text_stay_apart
+	"o7\\[2\\] *:= 1\n.*o7\\[3\\] *:= 1\n.*o7\\[4\\] *:= 1\n.*o7\\[5\\] *:= 1\n"
+	STDIN "run 6 steps (always u[t] = i1[t]) && (always o4[t]:bv[1] = i2[t]:bv[1]) && (always ([t > 0] -> (o9[t]:bv[1] = i2[t]:bv[1] && ([t > 1] -> ((i2[t]:bv[1] = 1 -> o7[t]:bv[1] = 1) && o10[t]:bv[1] = o9[t]:bv[1]))))).\\nF.\\n1\\nalways o9[t]:bv[1] = 0.\\n1\\nF.\\n1\\nF.\\n1\\nF.\\n1\\nF.\\n1\\nq\\nq\\n"
+	FAIL_REGEX "o7\\[[2-5]\\] *:= 0|o9\\[[2-5]\\] *:= 1|no update was performed|Error|Assertion|Aborted"
+	REQUIRES bv)
+
 # rD2:an update that shares no output with the running part keeps that
 # part as it runs, and the operator keeps phi at every step (psi says
 # nothing of o1): o1[t] != o1[t-1] holds at the first step after the
