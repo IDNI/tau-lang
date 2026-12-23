@@ -3921,7 +3921,7 @@ struct data_game_strategy {
 	place opening() const {
 		return { init, 0, before_given.has_value(),
 			view ? view->aut.initial_state : 0,
-			before_given.value_or(std::vector<std::vector<htref>>{}) };
+			before_given.value_or(std::vector<std::vector<htref>>{}), {} };
 	}
 
 	// Starts every play from `prior` instead of values of its own:
