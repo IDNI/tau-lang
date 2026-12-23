@@ -753,10 +753,8 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 		CHECK(report_fails_only_with(i.report(),
 			code::unsupported_operation));
 		// the skeleton's refusal itself, not another unsupported operation
-		CHECK(nodes_named(i.report(), "the LTL skeleton has no proposition "
-			"for a data quantifier `all` over streams under a temporal "
-			"operator; "
-			"realizability could not be decided") == 1);
+		CHECK(nodes_named(i.report(),
+			tau_lang::messages::quantifier_around_time) == 1);
 	}
 
 #ifdef TAU_PACK_HAS_BA_BV

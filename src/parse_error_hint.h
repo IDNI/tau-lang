@@ -22,6 +22,7 @@
 #include <array>
 #include <cctype>
 #include <regex>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -213,7 +214,8 @@ inline live_text scan_live_text(const std::string& s) {
 /// What to say about the sbf constant @p text, `{ ... }:sbf` as typed, when
 /// its variables are single letters (option charvar) and it holds a word of
 /// four letters or more: the word is a product of letters, so two words of the
-/// same letters are one element, and a name is what was probably meant. Empty
+/// same letters are one element, and a name is what was probably meant. Digits
+/// belong to the letter before them: `trade1` is t & r & a & d & e1. Empty
 /// for any other constant; shorter words are products somebody may have meant.
 inline std::string letters_constant_note(std::string_view text) {
 	const size_t open = text.find('{'), close = text.rfind('}');
@@ -226,20 +228,25 @@ inline std::string letters_constant_note(std::string_view text) {
 			return {};
 	auto letter = [&text](size_t i) {
 		return std::isalpha(static_cast<unsigned char>(text[i])) != 0; };
+	auto digit = [&text](size_t i) {
+		return std::isdigit(static_cast<unsigned char>(text[i])) != 0; };
 	for (size_t b = open + 1; b < close; ) {
 		if (!letter(b)) { ++b; continue; }
-		size_t e = b;
-		while (e < close && letter(e)) ++e;
-		if (e - b >= 4) {
-			const std::string word(text.substr(b, e - b));
-			std::string product;
-			for (char c : word)
-				product += (product.empty() ? "" : " & ") + std::string(1, c);
-			return "`" + word + "` in an sbf constant is read letter by "
-				"letter, as " + product + ", so another word of the same "
-				"letters is the same element; `set charvar off` reads a "
-				"word as one name";
+		size_t e = b, row = 0, longest = 0;
+		std::string product;
+		for (; e < close && (letter(e) || digit(e)); ++e) {
+			row = letter(e) ? row + 1 : 0;
+			longest = std::max(longest, row);
+			if (letter(e) && e > b) product += " & ";
+			product += text[e];
 		}
+		if (longest >= 4) return "`" + std::string(text.substr(b, e - b))
+			+ "` in an sbf constant is read letter by letter, as " + product
+			+ ", so another word of the same "
+			+ (std::ranges::any_of(product, [](unsigned char c) {
+				return std::isdigit(c) != 0; }) ? "factors" : "letters")
+			+ " is the same element; `set charvar off` reads a word as one "
+				"name";
 		b = e;
 	}
 	return {};
@@ -323,6 +330,105 @@ inline std::string foreign_type_note(std::string_view name) {
 	return {};
 }
 
+/// The greatest number of @p width bits, 2^width - 1, as decimal digits.
+inline std::string greatest_of_width(size_t width) {
+	std::string power(1, 1);	// 2^k, the last digit first, each as its value
+	for (size_t k = 0; k < width; ++k) {
+		int carry = 0;
+		for (char& d : power) {
+			const int v = d * 2 + carry;
+			d = static_cast<char>(v % 10);
+			carry = v / 10;
+		}
+		if (carry) power.push_back(static_cast<char>(carry));
+	}
+	// a power of 2 ends in no 0, so nothing is borrowed (2^0 gives 0)
+	--power.front();
+	std::ranges::reverse(power);
+	for (char& d : power) d = static_cast<char>(d + '0');
+	return power;
+}
+
+/// Whether the number @p digits fits in @p width bits. Widths above 1024 are
+/// not computed: a number is taken to fit there.
+inline bool fits_width(std::string_view digits, size_t width) {
+	digits.remove_prefix(std::min(digits.find_first_not_of('0'),
+		digits.size()));
+	if (width > 1024) return true;
+	const std::string most = greatest_of_width(width);
+	return digits.size() != most.size() ? digits.size() < most.size()
+		: digits <= most;
+}
+
+/// The least of the types bv[8], bv[16], bv[32], ... that holds the number
+/// @p digits.
+inline std::string bv_type_for(std::string_view digits) {
+	size_t width = 8;
+	while (!fits_width(digits, width)) width *= 2;
+	return "bv[" + std::to_string(width) + "]";
+}
+
+/// What to say about the number @p digits (neither 0 nor 1) that stands bare in
+/// the text @p t (live_text::text): how it is written there. Which type it has
+/// is not known here: a stream may be declared on an earlier line, a cast or
+/// `overflow off` gives a term another width than its variables have. So the
+/// text says only what is true whatever the number is compared with, and
+/// names a type where the text names none, or a single `bv[n]` that holds it.
+inline std::string bare_number_note(std::string_view t,
+	const std::string& digits)
+{
+	static const std::regex re_type(R"(:\s{0,8}([A-Za-z]\w{0,64}))"
+		R"((?:\s{0,8}\[\s{0,8}(\d{1,5})\s{0,8}\])?)");
+	// the types whose braces hold no number
+	static constexpr auto without_numbers = std::to_array<std::string_view>({
+		"sbf", "tau", "qint", "hsb" });
+	std::string type, width;
+	bool several = false, numbers = false;
+	for (auto m = std::regex_iterator(t.begin(), t.end(), re_type);
+		m != std::regex_iterator<std::string_view::const_iterator>(); ++m)
+	{
+		const std::string name = (*m)[1].str(), n = (*m)[2].str();
+		if (!type.empty() && (type != name || width != n)) several = true;
+		if (std::ranges::find(without_numbers, name) == without_numbers.end())
+			numbers = true;
+		type = name, width = n;
+	}
+	const std::string written = "only 0 and 1 are written bare: another "
+		"constant is written in braces", number = "{ " + digits + " }",
+		known = number + " beside a stream, a variable or a constant whose "
+			"type is known";
+	if (!type.empty() && !numbers)
+		return "only 0 and 1 are written bare, and " + type + " has no other "
+			"numbers; a constant of another type is written in braces with "
+			"its type, as " + number + ":" + bv_type_for(digits);
+	if (several || (!type.empty() && (type != "bv" || width.empty())))
+		return written + ", as " + known;
+	if (const size_t bits = width.empty() ? 0 : std::stoul(width);
+		!type.empty() && !fits_width(digits, bits))
+			return written + ", as " + known + " (the numbers of bv[" + width
+				+ "] end at " + greatest_of_width(bits) + ")";
+	return written + " with its type, as " + number + ":" + (type.empty()
+		? bv_type_for(digits) : "bv[" + width + "]") + ", or as " + known;
+}
+
+/// The name of @p known that the unknown type @p name was probably meant for,
+/// one edit away, or with its size in brackets (`bv8` for `bv[8]`), or "".
+template <typename names_t>
+std::string near_type(std::string_view name, const names_t& known) {
+	if (name.size() < 2) return {};
+	const std::string_view family = name.substr(0,
+		name.find_last_not_of("0123456789") + 1);
+	if ((family == "bv" || family == "int") && name.size() > family.size()
+		&& name[family.size()] != '0'
+		&& std::ranges::find(known, family) != known.end())
+			return std::string(family) + "["
+				+ std::string(name.substr(family.size())) + "]";
+	for (const auto& k : known)
+		if (one_edit_apart(name, k)) return std::string(k)
+			+ (k == "bv" || k == "int" ? "[n]" : k == "float" ? "[e,p]" : "");
+	return {};
+}
+
 /// A word of a text: its letters, digits and `_`, as offsets of the text.
 struct text_word { size_t begin = 0, end = 0; };
 
@@ -352,6 +458,105 @@ inline std::vector<text_word> free_standing_words(std::string_view live,
 	return out;
 }
 
+/// A variable that a quantifier binds: its name, whether a type is written
+/// behind it, and the offset behind it and its type.
+struct binding { std::string_view name; bool typed; size_t end; };
+
+/// The variables that the quantifiers (`ex`, `all`, `fex`, `fall`) of the text
+/// @p t (live_text::text) bind, as x and y of `ex x, y:sbf ...`.
+inline std::vector<binding> bindings(std::string_view t) {
+	std::vector<binding> out;
+	auto blanks = [&t](size_t k) {
+		return std::min(t.find_first_not_of(" \t\r\n", k), t.size()); };
+	auto word_end = [&t](size_t k) {
+		while (k < t.size() && (std::isalnum(static_cast<unsigned char>(t[k]))
+			|| t[k] == '_')) ++k;
+		return k;
+	};
+	for (const text_word& q : free_standing_words(t, 0, t.size())) {
+		const std::string_view w = t.substr(q.begin, q.end - q.begin);
+		if (w != "ex" && w != "all" && w != "fex" && w != "fall") continue;
+		for (size_t k = blanks(q.end); k < t.size(); ) {
+			const size_t e = word_end(k);
+			if (e == k) break;
+			out.push_back({ t.substr(k, e - k), false, e });
+			k = blanks(e);
+			if (k < t.size() && t[k] == ':') {
+				k = word_end(blanks(k + 1));
+				if (const size_t b = blanks(k); b < t.size() && t[b] == '[')
+					k = std::min(t.find(']', b), t.size() - 1) + 1;
+				out.back().typed = true;
+				out.back().end = k;
+				k = blanks(k);
+			}
+			if (k >= t.size() || t[k] != ',') break;
+			k = blanks(k + 1);
+		}
+	}
+	return out;
+}
+
+/// Whether a quantifier of the formula @p text binds the variable @p name.
+inline bool binds_name(const std::string& text, std::string_view name) {
+	const live_text live = scan_live_text(text);
+	return std::ranges::any_of(bindings(live.text),
+		[name](const binding& b) { return b.name == name; });
+}
+
+/**
+ * @brief The names that the text @p t (live_text::text) makes its own: a
+ * variable that a quantifier binds or that is written with a type, a stream or
+ * an indexed definition (`next[t]`), a definition and its parameters
+ * (`f(t) := ...`), and a function of several arguments (`implies(x, y)`). Such
+ * a name is no word of another language and no step t, whatever it looks like.
+ */
+inline std::set<std::string_view> own_names(std::string_view t) {
+	std::set<std::string_view> names;
+	for (const binding& b : bindings(t)) names.insert(b.name);
+	// behind a '?' a ':' with a blank beside it is the one of `C ? a : b`
+	const size_t choice = std::min(t.find('?'), t.size());
+	auto word_char = [](char c) {
+		return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+	auto blanks = [&t](size_t k) {
+		return std::min(t.find_first_not_of(" \t\r\n", k), t.size()); };
+	// the brackets not closed yet: the name before each, how many names of
+	// `words` came before it, and whether a ',' stands in it
+	struct opened { std::string_view name; size_t words; bool several; };
+	std::vector<opened> open;
+	std::vector<std::string_view> words;
+	std::string_view last;	// the word that ends where the scan stands
+	for (size_t k = 0; k < t.size(); ) {
+		const char c = t[k];
+		if (word_char(c)) {
+			size_t e = k;
+			while (e < t.size() && word_char(t[e])) ++e;
+			last = t.substr(k, e - k);
+			words.push_back(last);
+			const size_t colon = blanks(e);
+			const bool typed = t.substr(colon, 1) == ":" && (k < choice
+				|| (colon == e && blanks(e + 1) == e + 1));
+			if (typed || (e < t.size() && t[e] == '[')) names.insert(last);
+			k = e;
+			continue;
+		}
+		if (c == '(' || c == '[')
+			open.push_back({ c == '(' ? last : std::string_view(),
+				words.size(), false });
+		else if (c == ',' && !open.empty()) open.back().several = true;
+		else if ((c == ')' || c == ']') && !open.empty()) {
+			const opened o = open.back();
+			open.pop_back();
+			const bool head = t.substr(blanks(k + 1), 2) == ":=";
+			if (!o.name.empty() && (o.several || head)) names.insert(o.name);
+			if (!o.name.empty() && head) names.insert(words.begin()
+				+ static_cast<std::ptrdiff_t>(o.words), words.end());
+		}
+		last = {};
+		++k;
+	}
+	return names;
+}
+
 /// The text a command, or a specification given to the API, was read from,
 /// for a message that can only be understood beside it: a tree has lost that
 /// `eventually` was one word. @p is_stream tells the names of the streams the
@@ -379,6 +584,49 @@ private:
 	const typed_text* outer;
 };
 
+/// The first comparison of t with a number in @p text that stands in no
+/// brackets (`t > 3`), written with them; with @p number only the one whose
+/// number stands there. "" when there is none, or when t is a variable of the
+/// text (own_names). The text holds no run longer than hint_regex_max_run.
+inline std::string step_without_brackets(const std::string& text,
+	size_t number = std::string::npos)
+{
+	static const std::regex re_time(
+		R"((?:^|[^\w\[.])t\s*(!?=|!?<=?|!?>=?)\s*(\d{1,9})\b)");
+	for (auto m = std::sregex_iterator(text.begin(), text.end(), re_time);
+		m != std::sregex_iterator(); ++m)
+			if (number == std::string::npos
+				|| static_cast<size_t>(m->position(2)) == number)
+					return own_names(text).contains("t") ? std::string()
+						: "[t " + (*m)[1].str() + " " + (*m)[2].str() + "]";
+	return {};
+}
+
+namespace parse_hint_detail {
+inline size_t find_comparison(std::string_view t, size_t from, size_t to);
+}
+
+/**
+ * @brief The entry of word_slips for the word @p w of the text @p t
+ * (live_text::text), or null when it has none, when the name is one of @p own
+ * (own_names), or when it is called with values: `next(y)` may be a function
+ * that an earlier line defines, while `not(x = 0)` can be none.
+ */
+inline const word_slip* foreign_word(std::string_view t, const text_word& w,
+	const std::set<std::string_view>& own)
+{
+	const word_slip* s = find_word_slip(t.substr(w.begin, w.end - w.begin));
+	if (!s || own.contains(s->word)) return nullptr;
+	if (w.end >= t.size() || t[w.end] != '(') return s;
+	const size_t last = std::min(t.size(), w.end + 1000);
+	size_t k = w.end, depth = 0;
+	for (; k < last; ++k)
+		if (t[k] == '(') ++depth;
+		else if (t[k] == ')' && !--depth) break;
+	return parse_hint_detail::find_comparison(t, w.end + 1, k)
+		!= std::string_view::npos ? s : nullptr;
+}
+
 /**
  * @brief What the typed text (typed_text_now) shows about the free variables
  * @p names (sorted): that they are the letters of one word, and what was
@@ -394,22 +642,49 @@ inline std::string free_variable_word_note(
 	const live_text live = scan_live_text(std::string(typed_text_now->text));
 	auto free = [&names](std::string_view n) {
 		return std::ranges::find(names, n) != names.end(); };
-	// the declarations of the text itself: `pay : bv[1] := in console`
-	auto reads_or_declares = [&live](const std::string& w) {
-		const std::string_view t = live.text;
-		for (size_t at = t.find(w); at != t.npos; at = t.find(w, at + 1)) {
-			const size_t e = at + w.size();
-			if (at > 0 && (std::isalnum(static_cast<unsigned char>(
-				t[at - 1])) || t[at - 1] == '_')) continue;
-			if (e < t.size() && t[e] == '[') return true;
+	auto is_space = [](char c) {
+		return std::isspace(static_cast<unsigned char>(c)) != 0; };
+	const std::string_view t = live.text;
+	const std::vector<text_word> words = free_standing_words(t, 0, t.size());
+	auto name_char = [](char c) {
+		return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+	// the streams and indexed definitions the text itself reads: `pay[t]`
+	std::set<std::string_view> read_at;
+	for (size_t k = 0; k < t.size(); ) {
+		size_t e = k;
+		while (e < t.size() && name_char(t[e])) ++e;
+		if (e > k && e < t.size() && t[e] == '[')
+			read_at.insert(t.substr(k, e - k));
+		k = e + 1;
+	}
+	auto is_stream = [&read_at](const std::string& w) {
+		return read_at.contains(w) || (typed_text_now->is_stream
+			&& typed_text_now->is_stream(w)); };
+	const std::set<std::string_view> own = own_names(live.text);
+	// `ex x x.a = 0`: the member is of no tuple, so x.a is a name of its own.
+	// Only a member in the scope of a quantifier that gives no type.
+	for (std::set<std::string_view> seen; const binding& x : bindings(t)) {
+		if (x.typed || !free(x.name) || !seen.insert(x.name).second) continue;
+		size_t depth = 0;
+		for (size_t k = x.end; k < std::min(t.size(), x.end + 4000); ++k) {
+			if (t[k] == '(' || t[k] == '[') ++depth;
+			else if (t[k] == ')' || t[k] == ']') { if (!depth--) break; }
+			else if (t[k] == '.' && k + 1 < t.size() && !name_char(t[k + 1]))
+				break;
+			if (!name_char(t[k])) continue;
+			size_t e = k;
+			while (e < t.size() && name_char(t[e])) ++e;
+			if (t.substr(k, e - k) == x.name && t[k - 1] != '.'
+				&& e + 1 < t.size() && t[e] == '.' && name_char(t[e + 1]))
+					return "The type of a tuple is written where a quantifier "
+						"binds it, as in `ex " + std::string(x.name)
+						+ ":K ...`.";
+			k = e - 1;
 		}
-		return false;
-	};
+	}
 	std::string slip, stream, other;
-	for (const text_word& x : free_standing_words(live.text, 0,
-		live.text.size()))
-	{
-		const std::string w = live.text.substr(x.begin, x.end - x.begin);
+	for (const text_word& x : words) {
+		const std::string w(t.substr(x.begin, x.end - x.begin));
 		if (w.size() < 2) continue;
 		// one name (charvar off), or a letter with its digits at a time
 		bool whole = free(w), spelled = !whole;
@@ -421,31 +696,246 @@ inline std::string free_variable_word_note(
 			i = e;
 		}
 		if (!whole && !spelled) continue;
+		// `ex x:sbf = 0`, where no formula follows the variable
+		if (w == "ex" || w == "all") {
+			static const std::regex re_bound(R"(^\s+[A-Za-z]\w{0,64})"
+				R"((\s{0,8}:\s{0,8}[A-Za-z]\w{0,64}(\[[\d, ]{0,32}\])?)?)");
+			const std::string rest(t.substr(x.end, 256));
+			std::smatch m;
+			if (!std::regex_search(rest, m, re_bound)) continue;
+			// what follows starts no formula: the end, `)`, an operator
+			const size_t k = rest.find_first_not_of(" \t\r\n",
+				static_cast<size_t>(m.length()));
+			const char c = k == rest.npos ? ')' : rest[k];
+			const char after = k == rest.npos || k + 1 == rest.size() ? ' '
+				: rest[k + 1];
+			if (std::string_view(").=&|^+*/%>',?").find(c)
+				== std::string_view::npos && !(c == '!' && (after == '='
+				|| after == '<' || after == '>')) && !(c == '<'
+				&& (after == '=' || is_space(after)))) continue;
+			std::string name = m.str().substr(
+				m.str().find_first_not_of(" \t\r\n"));
+			const std::string bound = name;
+			name.resize(std::min(name.find_first_of(": \t\r\n"),
+				name.size()));
+			return "`" + w + " " + bound + "` stands without its formula, "
+				"which names the variable again, as in `" + w + " " + bound
+				+ " " + name + " = 0`.";
+		}
 		const std::string read = whole ? "`" + w + "` is read as a variable"
 			: "`" + w + "` is read letter by letter, as a product of "
 				"variables (option charvar)";
-		if (const word_slip* s = find_word_slip(w)) {
+		if (const word_slip* s = foreign_word(live.text, x, own)) {
 			if (slip.empty()) slip = read + ": "
 				+ std::string(s->instead) + ".";
-		} else if (reads_or_declares(w) || (typed_text_now->is_stream
-			&& typed_text_now->is_stream(w)))
-		{
+		} else if (is_stream(w)) {
 			if (stream.empty()) stream = read + ": the stream " + w
 				+ " is read at a step, as " + w + "[t].";
 		} else if (!whole && w.size() >= 4 && other.empty())
 			other = read + ".";
 	}
 	if (!slip.empty() || !stream.empty()) return slip.empty() ? stream : slip;
-	// `o1(t)` is the call of a definition, or a product, with a variable t
-	if (free("t")) {
+	// `o1(t)` is the call of a definition, or a product, with a variable t,
+	// and `t > 0` outside brackets compares a variable
+	if (free("t") && longest_regex_run(live.text) <= hint_regex_max_run) {
 		static const std::regex re_step(R"((\b[A-Za-z]\w{0,64})\(t[-+)])");
 		std::smatch m;
-		if (longest_regex_run(live.text) <= hint_regex_max_run
-			&& std::regex_search(live.text, m, re_step))
-				return "The value of a stream at a step is written with "
-					"square brackets, as " + m[1].str() + "[t].";
+		// a name such as `o1` is a stream without a declaration
+		static const std::regex re_plain(R"([io]\d+)");
+		if (std::regex_search(live.text, m, re_step))
+			return is_stream(m[1].str())
+				|| std::regex_match(m[1].str(), re_plain)
+				? "The value of a stream at a step is written with square "
+					"brackets, as " + m[1].str() + "[t]."
+				: "If `" + m[1].str() + "` is a stream, its value at step t "
+					"is written `" + m[1].str() + "[t]`.";
+		if (const std::string step = step_without_brackets(live.text);
+			!step.empty()) return "The step t is compared in square "
+				"brackets, as in `" + step + "`.";
 	}
 	return other;
+}
+
+/**
+ * @brief What the typed text (typed_text_now) shows about the variable
+ * @p letter that stands alone where a formula or a constant is expected: the
+ * word it is a letter of, when that is a word of other languages (`true`) or
+ * a quantifier without its formula (`ex x. x = 0`); "" when it is neither.
+ */
+inline std::string term_word_note(std::string_view letter) {
+	if (!typed_text_now) return {};
+	const live_text live = scan_live_text(std::string(typed_text_now->text));
+	const std::string_view t = live.text;
+	const auto past = [&t](size_t k, auto holds) {
+		while (k < t.size() && holds(static_cast<unsigned char>(t[k]))) ++k;
+		return k;
+	};
+	const auto blank = [](unsigned char c) { return std::isspace(c) != 0; };
+	const auto in_name = [](unsigned char c) {
+		return std::isalnum(c) || c == '_'; };
+	const std::vector<text_word> words = free_standing_words(t, 0, t.size());
+	const std::set<std::string_view> own = own_names(t);
+	for (const text_word& x : words) {
+		const std::string w(t.substr(x.begin, x.end - x.begin));
+		if (w.size() < 2 || w.find(letter) == std::string::npos) continue;
+		if (const word_slip* s = foreign_word(t, x, own))
+			return "`" + w + "` is no word of Tau: " + std::string(s->instead);
+		if (w != "ex" && w != "all") continue;
+		const size_t name = past(x.end, blank), end = past(name, in_name);
+		const size_t next = past(end, blank);
+		if (end > name && (next == t.size() || t[next] == '.')) {
+			const std::string q(t.substr(x.begin, end - x.begin));
+			return "`" + q + "` stands without its formula, which follows "
+				"the variable without a dot, as in `" + q + " (...)`";
+		}
+	}
+	return {};
+}
+
+/**
+ * @brief What to say when a command that takes a formula was given a value, and
+ * the typed text (typed_text_now) begins with operators or quantifiers over
+ * it, as in `sat G o1[t]` and `sat ex x x`: that they take a formula, and how
+ * to make one of the value; "" for any other text. Without a formula behind it
+ * `G` is read as a variable of a product, which no message should name.
+ */
+inline std::string operator_on_value_note() {
+	if (!typed_text_now) return {};
+	static constexpr auto temporal = std::to_array<std::string_view>({
+		"G", "F", "always", "sometimes" });
+	static constexpr auto quantifiers = std::to_array<std::string_view>({
+		"ex", "all" });
+	const live_text live = scan_live_text(std::string(typed_text_now->text));
+	const std::string_view t = live.text;
+	auto one_of = [](const auto& words, std::string_view w) {
+		return std::ranges::find(words, w) != words.end(); };
+	auto blanks = [&t](size_t k) {
+		return std::min(t.find_first_not_of(" \t\r\n", k), t.size()); };
+	auto word = [&t](size_t k) {
+		size_t e = k;
+		while (e < t.size() && (std::isalnum(static_cast<unsigned char>(t[e]))
+			|| t[e] == '_')) ++e;
+		return t.substr(k, e - k);
+	};
+	size_t begin = blanks(0);
+	if (const std::string_view w = word(begin);
+		!one_of(temporal, w) && !one_of(quantifiers, w))
+			begin = blanks(begin + w.size());
+	// the operators and quantifiers, and the last variable they bind; none
+	// when a temporal operator stands behind it, as in `ex x G x`, since that
+	// variable alone under the operator is refused too
+	size_t k = begin;
+	std::string_view bound;
+	for (std::string_view w = word(k);
+		one_of(temporal, w) || one_of(quantifiers, w); w = word(k))
+	{
+		const bool quantifier = one_of(quantifiers, w);
+		if (!quantifier) bound = {};
+		k = blanks(k + w.size());
+		while (quantifier) {
+			if ((bound = word(k)).empty()) return {};
+			k = blanks(k + bound.size());
+			if (k < t.size() && t[k] == ':') {
+				k = blanks(k + 1);
+				k = blanks(k + word(k).size());
+				if (k < t.size() && t[k] == '[')
+					k = blanks(std::min(t.find(']', k), t.size() - 1) + 1);
+			}
+			if (k >= t.size() || t[k] != ',') break;
+			k = blanks(k + 1);
+		}
+	}
+	if (k == begin || k >= t.size() || t[k] == '.') return {};
+	const std::set<std::string_view> own = own_names(t);
+	for (const text_word& x : free_standing_words(t, k, t.size()))
+		if (const word_slip* s = foreign_word(t, x, own))
+				return "`" + std::string(s->word) + "` is no word of Tau: "
+					+ std::string(s->instead);
+	// the first stream read, whose name is no type (`x:bv[8]`), else the
+	// variable bound last, else none: a free variable would be refused
+	static const std::regex re_read(
+		R"((?:^|[^:\s]\s{0,8})\b([A-Za-z]\w{0,64}\[[^\]]{0,32}\]))");
+	const std::string rest(t.substr(k, 100));
+	std::smatch read;
+	const std::string value = std::regex_search(rest, read, re_read)
+		? read[1].str() : bound.empty() ? std::string("...")
+			: std::string(bound);
+	std::string head(t.substr(begin, k - begin));
+	head.erase(head.find_last_not_of(" \t\r\n") + 1);
+	return "`" + head + "` takes a formula, and a value follows it: compare "
+		"the value, as in `" + head + (value == "..." ? " (... = 0)`"
+			: " " + value + " = 0`");
+}
+
+/**
+ * @brief What the typed text (typed_text_now) shows about a time t outside
+ * every temporal operator: that the only one of the text ends before a
+ * connective and a time t behind it, as the `G` of `G [t > 0] -> o1[t] = 1`
+ * does, or that a word of other languages stands for the operator
+ * (`eventually`), as a sentence to follow another. "" with more operators than
+ * one, or when a stream is read before it: then the loose part may stand
+ * elsewhere.
+ */
+inline std::string loose_temporal_operator_note() {
+	if (!typed_text_now) return {};
+	static constexpr auto others = std::to_array<std::string_view>({
+		"until", "release", "weak_until", "since", "trigger", "once",
+		"historically", "U", "R", "W", "S", "O", "H" });
+	const live_text live = scan_live_text(std::string(typed_text_now->text));
+	const std::string_view t = live.text;
+	const std::vector<text_word> words = free_standing_words(t, 0, t.size());
+	const std::set<std::string_view> own = own_names(t);
+	// `eventually o1[t] = 0`: the words for an operator or a step alone, since
+	// another one (`true`) is not why the time t is loose
+	static constexpr auto of_time = std::to_array<std::string_view>({
+		"eventually", "finally", "globally", "never", "next", "previous",
+		"prev", "unless" });
+	for (const text_word& x : words)
+		if (const word_slip* s = foreign_word(t, x, own);
+			s && std::ranges::find(of_time, s->word) != of_time.end())
+			return ". `" + std::string(s->word) + "` is no word of Tau: "
+				+ std::string(s->instead);
+	text_word only;
+	for (const text_word& x : words) {
+		const std::string_view w = t.substr(x.begin, x.end - x.begin);
+		if (std::ranges::find(others, w) != others.end()) return {};
+		if (w != "G" && w != "always" && w != "F" && w != "sometimes")
+			continue;
+		if (only.end) return {};
+		only = x;
+	}
+	if (!only.end || t.substr(0, only.begin).find('[') != t.npos
+		|| t.find("<>") != t.npos || t.find("[]") != t.npos) return {};
+	// the first connective beside it, before its bracket closes
+	size_t depth = 0;
+	for (size_t k = only.end; k + 1 < t.size(); ++k) {
+		const char c = t[k], n = t[k + 1];
+		if (c == '(' || c == '[') ++depth;
+		else if (c == ')' || c == ']') { if (!depth--) break; }
+		else if (depth) continue;
+		// `G A ? B : C`: the operator ends before the `?`
+		else if (c == '?') return {};
+		else if (c == '.' && std::isspace(static_cast<unsigned char>(n)))
+			break;
+		else if (((c == '&' || c == '|' || c == '^') && n == c)
+			|| (c == '-' && n == '>') || (c == '<' && n == '-'))
+		{
+			static const std::regex re_at_t(R"(\[\s*t\b)");
+			size_t end = k, inner = 0;
+			for (; end < t.size(); ++end)
+				if (t[end] == '(' || t[end] == '[') ++inner;
+				else if ((t[end] == ')' || t[end] == ']') && !inner--) break;
+			if (!std::regex_search(t.begin() + static_cast<std::ptrdiff_t>(k),
+				t.begin() + static_cast<std::ptrdiff_t>(end), re_at_t))
+					return {};
+			const std::string w(t.substr(only.begin, only.end - only.begin));
+			const std::string op(t.substr(k,
+				t.substr(k, 3) == "<->" ? 3 : 2));
+			return ". Here `" + w + "` ends before the `" + op + "`: `" + w
+				+ " (... " + op + " ...)` covers both sides";
+		}
+	}
+	return {};
 }
 
 namespace parse_hint_detail {
@@ -517,7 +1007,8 @@ inline std::string last_operand(std::string_view t) {
 
 /// The first comparison of @p t at @p from or later and before @p to that
 /// stands in no bracket opened there, or npos: `=`, `<`, `>` and what starts
-/// with one of them or `!`, not a shift.
+/// with one of them or `!`, not a shift, not `<>`, `<->` or `<-` and not the
+/// `:=` of a definition.
 inline size_t find_comparison(std::string_view t, size_t from, size_t to) {
 	size_t depth = 0;
 	for (size_t k = from; k < std::min(to, t.size()); ++k) {
@@ -526,10 +1017,45 @@ inline size_t find_comparison(std::string_view t, size_t from, size_t to) {
 		else if (c == ')' || c == ']') { if (depth) --depth; }
 		else if (depth) continue;
 		else if ((c == '<' && n == '<') || (c == '>' && n == '>')) ++k;
-		else if ((c == '-' && n == '>')) ++k;
+		else if ((c == '-' && n == '>') || (c == ':' && n == '=')
+			|| (c == '<' && (n == '>' || n == '-'))) ++k;
 		else if (c == '=' || c == '<' || c == '>') return k;
 	}
 	return std::string_view::npos;
+}
+
+/// Where the formula starts that @p to stands in: behind the last operator
+/// between formulas (`&&`, `->`, `until`, `U`, `C ? A : B`, ...) of @p t from
+/// @p from on and before @p to that stands in no bracket opened there; @p from
+/// when there is none. A `:` with no blank beside it gives a type.
+inline size_t formula_start(std::string_view t, size_t from, size_t to) {
+	static constexpr auto words = std::to_array<std::string_view>({ "until",
+		"release", "weak_until", "since", "trigger", "U", "R", "W", "S" });
+	size_t depth = 0, start = from;
+	bool choice = false;
+	to = std::min(to, t.size());
+	for (size_t k = from; k < to; ++k) {
+		const char c = t[k], n = k + 1 < to ? t[k + 1] : ' ';
+		if (c == '(' || c == '[') ++depth;
+		else if (c == ')' || c == ']') { if (depth) --depth; }
+		else if (std::isalnum(static_cast<unsigned char>(c)) || c == '_') {
+			size_t e = k;
+			while (e < to && (std::isalnum(static_cast<unsigned char>(t[e]))
+				|| t[e] == '_')) ++e;
+			if (!depth && std::ranges::find(words, t.substr(k, e - k))
+				!= words.end()) start = e;
+			k = e - 1;
+		}
+		else if (depth) continue;
+		else if (c == '?') choice = true, start = k + 1;
+		else if (c == ':' && choice && k > from
+			&& (is_blank(t[k - 1]) || is_blank(n))) start = k + 1;
+		else if (t.substr(k, 3) == "<->") start = k + 3, k += 2;
+		else if ((c == n && (c == '&' || c == '|' || c == '^'))
+			|| (c == '-' && n == '>') || (c == '<' && n == '-'))
+				start = k + 2, ++k;
+	}
+	return std::min(start, to);
 }
 
 /// Whether @p t ends with an operator that joins or governs formulas.
@@ -560,9 +1086,12 @@ inline std::string foreign_syntax_hint(std::string_view t, size_t stop) {
 	const char prev = stop > 0 ? t[stop - 1] : '\0';
 	const char prev2 = stop > 1 ? t[stop - 2] : '\0';
 
-	if ((c == '/' && (next == '/' || prev == '/')))
+	if ((c == '/' && (next == '/' || prev == '/' || next == '*'))
+		|| (c == '*' && prev == '/'))
 		return "a comment starts with `#`";
 	if (c == ';') return "a statement ends with `.`, not with `;`";
+	if (c == '>' && prev == '=' && prev2 == '<')
+		return "equivalence is written `<->`, and less or equal `<=`";
 	if (c == '=' && prev == '=' && prev2 != ':' && prev2 != '!'
 		&& prev2 != '<' && prev2 != '>')
 			return "equality is written with one `=`, as in `x = 1`";
@@ -580,8 +1109,30 @@ inline std::string foreign_syntax_hint(std::string_view t, size_t stop) {
 	if (c == '>' && prev == '<')
 		return "`<>` is the operator `sometimes`; not equal is written `!=`";
 
+	const auto word_char = [](char d) {
+		return std::isalnum(static_cast<unsigned char>(d)) || d == '_'; };
+	const auto word_at = [&](size_t k) {
+		while (k < t.size() && is_blank(t[k])) ++k;
+		size_t e = k;
+		while (e < t.size() && word_char(t[e])) ++e;
+		return t.substr(k, e - k);
+	};
 	const size_t begin = statement_start(t, stop);
 	const size_t bracket = open_bracket(t, stop, begin);
+	// what stands before the sign at the stop
+	const std::string_view ahead = trimmed_to(t, c == '=' && (prev == '!'
+		|| prev == '<' || prev == '>') ? stop - 1 : stop);
+	const std::string sign = trailing_operator(std::string(
+		ahead.substr(ahead.size() - std::min<size_t>(ahead.size(), 32))));
+	if (c == '=' && is_blank(prev) && (sign == "<" || sign == ">"
+		|| sign == "!" || sign == "!<" || sign == "!>"))
+			return "`" + sign + "=` is written without a blank in it";
+	// An operator without its operand is the fault (the caller names it), not
+	// a word or a comparison before it; the second sign of `&&`, `->` and
+	// `<->` goes on with the one the parser read alone.
+	const bool goes_on = (c == prev && (c == '&' || c == '|' || c == '^'))
+		|| (c == '>' && prev == '-') || (c == '-' && prev == '<');
+	const bool missing = !goes_on && !sign.empty();
 	const bool comparison = c == '=' || c == '<' || c == '>'
 		|| (c == '!' && (next == '=' || next == '<' || next == '>'));
 
@@ -591,9 +1142,19 @@ inline std::string foreign_syntax_hint(std::string_view t, size_t stop) {
 		static constexpr auto value_ops = std::to_array<std::string_view>({
 			"=", "!=", "<", "<=", ">", ">=", "!<", "!<=", "!>", "!>=",
 			"+", "-", "*", "/", "&", "|", "^" });
-		const std::string op = trailing_operator(
-			std::string(trimmed_to(t, bracket).substr(begin)));
-		if (std::ranges::find(value_ops, op) != value_ops.end()) {
+		const std::string_view outside = trimmed_to(t, bracket).substr(begin);
+		const std::string op = trailing_operator(std::string(outside));
+		// `-(o1[0] = 0)`, alone or behind the command, is the complement of a
+		// specification
+		std::string_view left = trimmed_to(outside,
+			outside.size() - std::min(op.size(), outside.size()));
+		left.remove_prefix(std::min(left.find_first_not_of(" \t\r\n"),
+			left.size()));
+		const bool complement = op == "-" && (left.empty()
+			|| left.ends_with("(") || left == word_at(begin));
+		if (!complement
+			&& std::ranges::find(value_ops, op) != value_ops.end())
+		{
 			size_t depth = 0;
 			for (size_t k = stop; k < t.size(); ++k)
 				if (t[k] == '(' || t[k] == '[') ++depth;
@@ -608,41 +1169,158 @@ inline std::string foreign_syntax_hint(std::string_view t, size_t stop) {
 		}
 	}
 
+	// the declaration of a stream: `x[t] := in console`, `x := console`,
+	// `x := in file(data.txt)`
+	if (c == '=' && prev == ':') {
+		const std::string_view way = word_at(stop + 1);
+		const std::string name(word_at(begin));
+		const size_t end = t.find(name, begin) + name.size();
+		const size_t close = t.find(']', end);
+		if ((way == "in" || way == "out") && !name.empty()
+			&& at(end) == '[' && close >= stop)
+				return (close == t.npos ? "the '[' at "
+						+ position(std::string(t), end)
+						+ " is not closed, and a" : std::string("a"))
+					+ " stream is declared by its name, without a step: `"
+					+ name + " := " + std::string(way) + " ...`";
+		if ((way == "in" || way == "out") && !name.empty()
+			&& at(end) == '[')
+		{
+			// its type, `:sbf` or `:bv[8]`, stands behind the step
+			const std::string_view declared = trimmed_to(t, stop - 1);
+			const std::string type(declared.substr(
+				std::min(declared.find(':', close), declared.size())));
+			return "a stream is declared by its name, without a step: `"
+				+ name + type + " := " + std::string(way) + " ...`";
+		}
+	}
+	{
+		const std::string_view before = trimmed_to(t, stop);
+		const std::string_view w = word_at(stop);
+		if (before.ends_with(":=") && (w == "console" || w == "file"))
+		{
+			const std::string what(w == "console" ? "console"
+				: "file(\"data.txt\")");
+			return "a stream is declared with its direction, as in `x := in "
+				+ what + "` or `x := out " + what + "`";
+		}
+		const std::string_view head = before.ends_with("(")
+			? trimmed_to(before, before.size() - 1) : before;
+		if (head.ends_with(" file") && head.find(":=", begin) != head.npos)
+			return "the name of a file is written in double quotes, as in "
+				"`file(\"data.txt\")`";
+	}
+
 	// A word that is an operator elsewhere is a product of letters here, or
-	// a variable, and the parser gives up at what follows it.
-	for (const text_word& w : free_standing_words(t, begin, stop))
-		if (const word_slip* s = find_word_slip(
-			t.substr(w.begin, w.end - w.begin)))
+	// a variable, and the parser gives up at what follows it. A name the text
+	// gives a meaning of its own is neither. In `(x = 0) and (y = 0)` the
+	// word stands where the parser gave up.
+	const std::set<std::string_view> own = own_names(t);
+	size_t word_end = stop;
+	if (word_char(c) && !word_char(prev))
+		while (word_end < t.size() && word_char(t[word_end])) ++word_end;
+	if (!missing)
+		for (const text_word& w : free_standing_words(t, begin, word_end))
+			if (const word_slip* s = foreign_word(t, w, own))
 				return "`" + std::string(s->word) + "` is no word of Tau: "
 					+ std::string(s->instead);
 
 	// `x = 1 & y = 0`: the terms beside a single `&` have been read as one
 	// side of the first comparison
 	const size_t from = bracket == std::string_view::npos ? begin : bracket + 1;
-	if (comparison) {
+	// the commands whose arguments are pairs in `[...]`, joined by `,`
+	static constexpr auto with_pairs = std::to_array<std::string_view>({
+		"s", "subst", "substitute", "i", "inst", "instantiate" });
+	const bool pairs = std::ranges::find(with_pairs, word_at(begin))
+		!= with_pairs.end();
+	if (c == ',' && !missing && !(pairs && bracket == std::string_view::npos)
+		&& (bracket == std::string_view::npos || (t[bracket] == '('
+		&& (bracket == 0 || !word_char(t[bracket - 1]))))
+		&& find_comparison(t, from, stop) != std::string_view::npos)
+			return "formulas are joined by `&&` (and) or `||` (or), not by "
+				"`,`";
+	if (comparison && !missing) {
+		const size_t part = formula_start(t, from, stop);
 		size_t depth = 0, joined = std::string_view::npos;
-		for (size_t k = stop; k-- > from; ) {
+		for (size_t k = stop; k-- > part; ) {
 			const char d = t[k];
 			if (d == ')' || d == ']') ++depth;
 			else if (d == '(' || d == '[') --depth;
 			else if (depth || (d != '&' && d != '|' && d != '^')) continue;
-			else if (k > from && t[k - 1] == d) break; // `&&`, `||`, `^^`
 			else { joined = k; break; }
 		}
 		if (joined != std::string_view::npos) {
-			// the comparison before it, after the last connective
-			size_t part = from;
-			for (size_t k = joined; k-- > from + 1; )
-				if ((t[k] == t[k - 1] && (t[k] == '&' || t[k] == '|'
-						|| t[k] == '^'))
-					|| (t[k] == '>' && t[k - 1] == '-')) {
-						part = k + 1; break; }
+			// the comparison before it
 			if (find_comparison(t, part, joined) != std::string_view::npos) {
 				const std::string op(1, t[joined]);
 				return "`" + op + "` joins the values beside it; two "
 					"comparisons are joined by `" + op + op + "`";
 			}
 		}
+	}
+
+	// `(x = 0) & (y = 0)`: a formula stands before the single `&`
+	if (missing && (ahead.ends_with("&") || ahead.ends_with("|")
+		|| ahead.ends_with("^")))
+	{
+		const std::string op(1, ahead.back());
+		const std::string_view left = trimmed_to(ahead, ahead.size() - 1);
+		size_t depth = 0, open = left.size();
+		while (left.ends_with(")") && open-- > begin)
+			if (left[open] == ')') ++depth;
+			else if (left[open] == '(' && !--depth) break;
+		if (depth == 0 && open < left.size()
+			&& (open == 0 || !word_char(left[open - 1]))
+			&& find_comparison(t, open + 1, left.size() - 1)
+				!= std::string_view::npos)
+					return "`" + op + "` joins values, and a formula stands "
+						"before it: formulas are joined by `" + op + op + "`";
+	}
+
+	// `T = T`, `(x = y) = (y = x)`, `x = y = z`: a formula has been read, and
+	// no comparison goes on from one
+	if (comparison && !missing) {
+		const std::string_view before = ahead;
+		const std::string_view last = before.empty() ? before
+			: before.substr(before.size() - 1);
+		// a word of its own, and no type (`x:T`) or member (`x.T`)
+		const std::string_view left = trimmed_to(before,
+			before.size() - last.size());
+		const bool letter = before.size() < 2
+			|| !(word_char(before[before.size() - 2])
+				|| left.ends_with(":") || left.ends_with("."));
+		bool formula = (last == "T" || last == "F") && letter;
+		if (last == ")") {
+			const size_t open = open_bracket(t, before.size() - 1, begin);
+			formula = open != std::string_view::npos
+				&& (open == 0 || is_blank(t[open - 1]) || t[open - 1] == '(')
+				&& find_comparison(t, open + 1, before.size() - 1)
+					!= std::string_view::npos;
+		}
+		if (formula) return "a formula stands before the comparison: two "
+			"formulas are compared by `<->`, two values by `=`";
+		if (find_comparison(t, formula_start(t, from, before.size()),
+			before.size()) != std::string_view::npos)
+				return "a comparison has two sides: `a = b = c` is written "
+					"`a = b && b = c`, and `&&` joins two comparisons";
+	}
+
+	// `[t = 0 && x = 0]`, `[t]`: what stands in brackets of its own, other
+	// than the pairs of a substitution
+	if (bracket != std::string_view::npos && t[bracket] == '[' && !missing
+		&& !pairs && (bracket == 0 || !word_char(t[bracket - 1])))
+	{
+		static const std::regex re_one(
+			R"(\s*(t\s*(?:!?=|!?<=?|!?>=?)\s*\d{1,9})\s*)");
+		const std::string inside(t.substr(bracket + 1, std::min(
+			t.find(']', bracket), t.size()) - bracket - 1));
+		std::smatch one;
+		if (std::regex_match(inside, one, re_one))
+			return "no blank stands beside the brackets of a comparison of "
+				"the step: `[" + one[1].str() + "]`";
+		return "`[...]` holds one comparison of the step t with a "
+			"number, as in `[t > 0]`; two are joined outside, as in "
+			"`[t > 0] && [t < 5]`";
 	}
 
 	// `pay[t] -> ...`, `pay[t] && ...`: the operator joins formulas, and the
@@ -680,6 +1358,65 @@ inline std::string foreign_syntax_hint(std::string_view t, size_t stop) {
 }
 
 } // namespace parse_hint_detail
+
+/**
+ * @brief The hint for a quantifier of @p t before @p end with a `:` between
+ * its variables and its formula, as other notations write it (`ex x, y: x =
+ * y`): the `:` reads as the start of a type annotation. "" when there is
+ * none; @p is_type tells the names of types, for `ex x: sbf x = 0`. A name
+ * with the start of a formula behind it stands where a type does (`ex x: Pf
+ * x.a = 0`), unless it is an operator, a word of other languages (`not`) or
+ * a variable of the quantifier.
+ */
+template <typename is_type_t>
+std::string quantifier_colon_note(std::string_view t, size_t end,
+	const is_type_t& is_type)
+{
+	using parse_hint_detail::is_blank;
+	const auto blanks = [&t](size_t k) {
+		while (k < t.size() && is_blank(t[k])) ++k;
+		return k;
+	};
+	const auto word_end = [&t](size_t k) {
+		while (k < t.size() && (std::isalnum(static_cast<unsigned char>(t[k]))
+			|| t[k] == '_')) ++k;
+		return k;
+	};
+	for (const text_word& w : free_standing_words(t, 0, end)) {
+		const std::string_view q = t.substr(w.begin, w.end - w.begin);
+		if (q != "ex" && q != "all" && q != "fex" && q != "fall") continue;
+		size_t at = blanks(w.end), last = word_end(at);
+		while (last > at && blanks(last) < t.size()
+			&& t[blanks(last)] == ',')
+				at = blanks(blanks(last) + 1), last = word_end(at);
+		const size_t colon = blanks(last);
+		if (last == at || colon + 1 >= end || t[colon] != ':'
+			|| !(is_blank(t[colon + 1]) || t[colon + 1] == '(')) continue;
+		const size_t next = blanks(colon + 1);
+		const std::string_view name = t.substr(next, word_end(next) - next);
+		if (is_type(name)) continue;
+		size_t behind = blanks(next + name.size());
+		if (behind < t.size() && t[behind] == '[')
+			behind = blanks(std::min(t.find(']', behind), t.size() - 1) + 1);
+		static constexpr auto operators = std::to_array<std::string_view>({
+			"G", "F", "T", "always", "sometimes", "once", "historically",
+			"ex", "all", "fex", "fall" });
+		const std::string_view bound = t.substr(w.end, last - w.end);
+		if (!name.empty() && behind > next + name.size() && behind < t.size()
+			&& (std::isalpha(static_cast<unsigned char>(t[behind]))
+				|| t[behind] == '(')
+			&& std::ranges::find(operators, name) == operators.end()
+			&& !find_word_slip(name)
+			&& std::ranges::none_of(free_standing_words(bound, 0,
+				bound.size()), [&](const text_word& x) {
+					return bound.substr(x.begin, x.end - x.begin) == name; }))
+						continue;
+		return "the formula of a quantifier follows its variables without a "
+			"`:`, as in `" + std::string(t.substr(w.begin, last - w.begin))
+			+ " (...)`";
+	}
+	return {};
+}
 
 /**
  * @brief Analyze the formula text for common mistakes and return a short
@@ -754,9 +1491,13 @@ inline std::string classify_parse_error(const std::string& formula,
 	{
 		const std::string n = (*it)[2].str();
 		if (n != "0" && n != "1")
+		{
+			const std::string width = (*it)[1].str();
+			if (width.size() < 6 && !fits_width(n, std::stoul(width)))
+				return bare_number_note(live.text, n);
 			return "a bitvector constant other than 0 and 1 is "
-				"written with its type: { " + n + " }:bv["
-				+ (*it)[1].str() + "]";
+				"written with its type: { " + n + " }:bv[" + width + "]";
+		}
 	}
 
 	// A misspelled command: the first word is one edit away from a command
@@ -789,10 +1530,37 @@ inline std::string classify_parse_error(const std::string& formula,
 						== std::string_view::npos);
 			if (!w.empty() && option_name && word != "set"
 				&& one_edit_apart(word, "set")) w = "set";
+			if (word == "let") return "a definition is written without "
+				"`let`, as in `f(x) := ...`";
 			if (!w.empty())
 				return "`" + word + "` is not a command; did you mean `"
 					+ std::string(w) + "`?";
 		}
+	}
+
+	// `run 3 G (...)`: the number of steps without the word
+	if (located && live.sure) {
+		using parse_hint_detail::is_blank;
+		const std::string& text = live.text;
+		const size_t begin = parse_hint_detail::statement_start(text, stop);
+		size_t k = begin;
+		while (k < stop && is_blank(text[k])) ++k;
+		const size_t word = k;
+		while (k < stop && std::isalpha(static_cast<unsigned char>(text[k])))
+			++k;
+		const std::string_view w(text.data() + word, k - word);
+		while (k < stop && is_blank(text[k])) ++k;
+		const size_t number = k;
+		while (k < stop && std::isdigit(static_cast<unsigned char>(text[k])))
+			++k;
+		const std::string n = text.substr(number, k - number);
+		while (k < stop && is_blank(text[k])) ++k;
+		const char c = stop < text.size() ? text[stop] : '(';
+		if ((w == "run" || w == "r") && !n.empty() && k == stop
+			&& (std::isalpha(static_cast<unsigned char>(c))
+				|| std::string_view("([{!.").find(c) != std::string_view::npos))
+			return "the number of steps is followed by the word `steps`: `run "
+				+ n + " steps ...`";
 	}
 
 	// The parser stopped inside parentheses opened right after a lone `X`
@@ -843,10 +1611,23 @@ inline std::string classify_parse_error(const std::string& formula,
 		if ((stop == 0 || !word_char(live.text[stop - 1]))
 			&& (e >= live.text.size() || !word_char(live.text[e]))
 			&& n != "0" && n != "1")
-				return "only 0 and 1 are written bare: another constant "
-					"is written in braces with its type, as { " + n
-					+ " }:bv[8], or as { " + n + " } beside a "
-					"stream or a constant whose type is known";
+		{
+			if (const std::string step = !regex_ok ? std::string()
+				: step_without_brackets(live.text, stop); !step.empty())
+					return "the step t is compared in square brackets, as in "
+						"`" + step + "`";
+			// `x mod 3`: the word before the number
+			const std::set<std::string_view> own = own_names(live.text);
+			if (const auto before = free_standing_words(live.text,
+				stop - std::min<size_t>(stop, 64), stop); !before.empty())
+					if (const word_slip* s = foreign_word(live.text,
+						before.back(), own); s && live.text.find_first_not_of(
+							" \t\r\n", before.back().end) == stop)
+								return "`" + std::string(s->word)
+									+ "` is no word of Tau: "
+									+ std::string(s->instead);
+			return bare_number_note(live.text, n);
+		}
 	}
 
 	// A bracket that is not closed, or that closes nothing: the parser
@@ -893,6 +1674,29 @@ inline std::string classify_parse_error(const std::string& formula,
 			return "the input ends with '" + op
 				+ "', which needs an operand after it";
 
+	// the types the session declared, and those this very text declares
+	std::vector<std::string> declared = declared_types;
+	if (regex_ok) {
+		static const std::regex re_type_decl(R"(\btype\s+([A-Za-z]\w*))");
+		for (auto d = std::sregex_iterator(code.begin(), code.end(),
+			re_type_decl); d != std::sregex_iterator(); ++d)
+				declared.push_back((*d)[1].str());
+	}
+	// a `:` before the formula of a quantifier; a word that is a type, or was
+	// meant for one, makes it a type annotation
+	if (located && live.sure) {
+		constexpr auto known = node::ba::type_names();
+		const auto is_type = [&](std::string_view n) {
+			return std::ranges::find(known, n) != known.end()
+				|| std::ranges::find(declared, n) != declared.end()
+				|| !foreign_type_note(n).empty()
+				|| !near_type(n, known).empty()
+				|| !near_type(n, declared).empty();
+		};
+		if (std::string h = quantifier_colon_note(live.text, stop, is_type);
+			!h.empty()) return h;
+	}
+
 	// Unknown type annotation; the valid names are the configured pack's and
 	// the session's declared types, or one declared in this very text.
 	// Syntax: {source}:type, variable:type or stream[offset]:type — match
@@ -900,11 +1704,6 @@ inline std::string classify_parse_error(const std::string& formula,
 	if (regex_ok && std::regex_search(code, re_type_ann)) {
 		constexpr auto known_types = node::ba::type_names();
 		// Extract all :word occurrences and check each.
-		static const std::regex re_type_decl(R"(\btype\s+([A-Za-z]\w*))");
-		std::vector<std::string> declared = declared_types;
-		for (auto d = std::sregex_iterator(code.begin(), code.end(),
-			re_type_decl); d != std::sregex_iterator(); ++d)
-				declared.push_back((*d)[1].str());
 		const std::string& s = code;
 		auto it = std::sregex_iterator(s.begin(), s.end(), re_type_extract);
 		for (; it != std::sregex_iterator(); ++it) {
@@ -915,10 +1714,15 @@ inline std::string classify_parse_error(const std::string& formula,
 				static_cast<unsigned char>(t[0]))) continue;
 			if (std::ranges::find(known_types, t) == known_types.end()
 				&& std::ranges::find(declared, t) == declared.end())
+			{
+				std::string near = near_type(t, declared);
+				if (near.empty()) near = near_type(t, known_types);
 				return "unknown type annotation ':" + t
 				     + "' (valid: "
 				     + std::string(node::ba::types_joined()) + ")"
-				     + foreign_type_note(t);
+				     + (near.empty() ? foreign_type_note(t)
+					: "; did you mean " + near + "?");
+			}
 		}
 	}
 

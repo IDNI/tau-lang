@@ -130,6 +130,7 @@ include(test_repl-enable_disable_cmd.cmake)
 include(test_repl-toggle_cmd.cmake)
 include(test_repl-option_aliases.cmake)
 include(test_repl-messages_ltl_help_options.cmake)
+include(test_repl-refusal_advice.cmake)
 include(test_repl-overflow_warnings.cmake)
 
 # commands for specs, formulas and terms

@@ -94,6 +94,10 @@ struct ba_descriptor<str_ba, node<PackBAs...>>
 	static bool literal_incomplete(const std::string& src) {
 		return str_literal_incomplete(src);
 	}
+	/// What a constant of the type is, for a refused one.
+	static std::string constant_form(tref) {
+		return "a text in double quotes such as \"yes\", or bytes, as in #x0a";
+	}
 
 	/// The empty string: what a stream holds before the first step and an
 	/// output takes when nothing constrains it.

@@ -13,7 +13,7 @@ add_repl_test(substitution_cmd_bf2 "ax ^ bx'. y&z. s %1[x / %2]" ": ayz\\^b&\\(y
 
 add_repl_test(substitution_cmd_bf5 "(x | (w & z)) & z. b. s %1[ z / %2]" ": \\(x\\|wb\\)b")
 
-add_repl_test(substitution_cmd_bf6 "x & y. T. s %1[x / %2]" "Invalid argument" NO_FAIL_REGEX)
+add_repl_test(substitution_cmd_bf6 "x & y. T. s %1[x / %2]" "Argument has a wrong type" NO_FAIL_REGEX)
 
 # WFF Substitution
 
@@ -40,9 +40,9 @@ add_repl_test(substitution_cmd_wff11 "s ex x ex x x=0 && y=0 [y=0/x=0]" ": ex b2
 
 add_repl_test(substitution_cmd_wff12 "s (ex x x=0 && y=0) && x=0 [y/x]" ": \\(ex b1 b1 = 0 && x = 0\\) && x = 0")
 
-add_repl_test(substitution_cmd_wff13 "s (ex x x=0 && y=0) && x=0 [y/x=0]" "Invalid argument" NO_FAIL_REGEX)
+add_repl_test(substitution_cmd_wff13 "s (ex x x=0 && y=0) && x=0 [y/x=0]" "Argument has a wrong type" NO_FAIL_REGEX)
 
-add_repl_test(substitution_cmd_wff14 "s (ex x x=0 && y=0) && x=0 [y=0/x]" "Invalid argument" NO_FAIL_REGEX)
+add_repl_test(substitution_cmd_wff14 "s (ex x x=0 && y=0) && x=0 [y=0/x]" "Argument has a wrong type" NO_FAIL_REGEX)
 
 # Substituting into the result of another command
 #
@@ -141,7 +141,7 @@ add_repl_test(substitution_cmd_multi_duplicate
 
 # A type error in any pair rejects the whole command
 add_repl_test(substitution_cmd_multi_badtype
-	"s x = 0 && y = 0 [x = 0 / a = 0, y = 0 / b]" "Invalid argument" NO_FAIL_REGEX)
+	"s x = 0 && y = 0 [x = 0 / a = 0, y = 0 / b]" "Argument has a wrong type" NO_FAIL_REGEX)
 
 # A bf input cannot take a wff pair, even as a later pair
 add_repl_test(substitution_cmd_multi_bf_wffpair

@@ -12,6 +12,7 @@
 #include "bounded_cache.h"
 #include "global_limits.h"
 
+#include <atomic>
 #include <cctype>
 #include <cstdlib>
 #include <functional>
@@ -73,6 +74,10 @@ inline result<int_t> checked_time_point(int64_t point) {
 
 /// When set, `print_fixpoint_info` writes to std::cerr instead of `LOG_INFO`.
 inline static bool use_debug_output_in_sat = false;
+
+/// Whether `print_fixpoint_info` prints in this process: the option
+/// `benchmarks`, which these lines on the work of the engine belong to.
+inline std::atomic<bool> fixpoint_lines_on = true;
 
 /// Whether `print_fixpoint_info` prints: a check that a decision asks itself
 /// (an overflow check, a subset of an unrealizable core) turns it off, so
@@ -260,12 +265,12 @@ uint64_t verdict_budget_fingerprint() {
  * depending on the `use_debug_output_in_sat` flag. With the default
  * `output = false` (as used by every example above), the call does
  * nothing, and so it does inside a `fixpoint_trace_scope` that turns the
- * trace off.
+ * trace off and while `fixpoint_lines_on` is off.
  */
 inline void print_fixpoint_info(const std::string& message,
 	const std::string& result, const bool output)
 {
-	if (!output || !fixpoint_trace_on) return;
+	if (!output || !fixpoint_trace_on || !fixpoint_lines_on) return;
 	// a part being built prints its lines once its flags are renamed
 	if (held_fixpoint_lines) {
 		held_fixpoint_lines->emplace_back(message, result);

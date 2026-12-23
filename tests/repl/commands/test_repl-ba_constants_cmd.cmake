@@ -820,7 +820,8 @@ add_repl_test(ba_hsb-narrowing_run_keeps_one_bound_per_side
 	"o1\\[19\\] := \\(-x\\[0\\] \\+ [0-9.]+ <= 0 & x\\[0\\] - 1 < 0\\)[\r\n]"
 	NO_TRACE TIMEOUT 120)
 add_repl_test(ba_hsb-index_past_64_bits_is_refused
-	"n { x[99999999999999999999999] < 0 }:hsb" "parsing a constant failed" NO_FAIL_REGEX)
+	"n { x[99999999999999999999999] < 0 }:hsb"
+	"the index of an hsb variable does not fit" NO_FAIL_REGEX)
 # The dimension has no cap: x[4096] and x[5000] read (they were a parse error,
 # "the hsb variable is past hsb-max-dimension").
 add_repl_test(ba_hsb-index_past_the_old_dimension_cap_reads

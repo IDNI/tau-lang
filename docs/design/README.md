@@ -17,6 +17,7 @@ is known to be missing.
 | [numbers.md](numbers.md) | `int[n]`, `float[e,p]`, `overflow` | `src/boolean_algebras/bv`, `src/floating_point` |
 | [strings.md](strings.md) | the type `str`: strings compared for equality only | `src/boolean_algebras/str` |
 | [library.md](library.md) | the engine inside another program: clone, query, limits, determinism | `src/api.h`, `bindings/` |
+| [messages.md](messages.md) | errors, warnings and hints: what each one owes its reader | `src/tau_diagnostics.h`, `src/parse_error_hint.h`, `src/typed_line_note.h` |
 | [anti_prenex.md](../../anti_prenex.md) | elimination of quantifiers over elements, a full specification of the algorithm | `src/anti_prenex` |
 
 Related: [README](../../README.md) is the language for its users,

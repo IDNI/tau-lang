@@ -450,6 +450,39 @@ void check_fresh_points() {
 	}
 }
 
+// What an algebra says a constant of its type is: a refused text is answered
+// with it, so an example it gives (`... such as X`), and both ends of a range
+// (`... from A to B`), are constants the algebra reads.
+template <typename BA>
+void check_constant_form() {
+	using desc = ba_descriptor<BA, node_t>;
+	if constexpr (ba_has_constant_form<node_t, BA>) {
+		tref type = desc::type_tree();
+		const std::string form = desc::constant_form(type);
+		CAPTURE(form);
+		CHECK_FALSE(form.empty());
+		auto after = [&form](std::string_view mark, std::string_view end) {
+			const size_t b = form.find(mark);
+			if (b == std::string::npos) return std::string();
+			const std::string rest = form.substr(b + mark.size());
+			return rest.substr(0, rest.find(end));
+		};
+		std::vector<std::string> read{ after(" such as ", ", or ") };
+		if (const std::string low = after(" from ", " to "); !low.empty()) {
+			read.push_back(low);
+			// a wide type spells its last number as a power
+			if (const std::string high = after(" to ", " ");
+				!high.starts_with("2^")) read.push_back(high);
+		}
+		for (const std::string& text : read) if (!text.empty()) {
+			CAPTURE(text);
+			CHECK(parsed_literal<BA>(text, type).has_value());
+		}
+		// the pack answers with the form that the algebra of the type gives
+		CHECK(pack_constant_form<node_t>(type) == form);
+	}
+}
+
 // How an algebra renders, when its own operator<< is not what Tau should print,
 // and whether the algebra offered as the Boolean carrier can really carry one.
 template <typename BA>
@@ -540,6 +573,7 @@ void check_ba() {
 		check_modular_bits<BA>();
 		check_domain_elements<BA>();
 		check_fresh_points<BA>();
+		check_constant_form<BA>();
 		check_rendering<BA>();
 		check_options<BA>();
 		check_closed_decisions<BA>();

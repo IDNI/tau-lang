@@ -260,7 +260,10 @@ result<adt_resolution<node>> adt_resolve_var(tref var_node,
 		// itself non-empty.
 		if (!path_sids.empty() && reg.declares_locally()) {
 			return rep.with_error(code::type_error,
-				"member access with no known ADT type in scope",
+				"a member is read of a variable that has no tuple type: "
+				"write the type where the variable is bound, as in "
+				"`ex x:K ...`, or, for a free variable, beside the "
+				"member, as in `x:K = x && x.a = 0`",
 				{{label::value, adt_flatten_head_str<node>(head)}});
 		}
 		r.kind = adt_resolution<node>::k_not_adt;
@@ -270,8 +273,10 @@ result<adt_resolution<node>> adt_resolve_var(tref var_node,
 	if (!pinned && reg.is_alias(adt_sid)) {
 		if (!path_sids.empty()) {
 			return rep.with_error(code::type_error,
-				"member access through a non-tuple type",
-				{{label::value, adt_flatten_head_str<node>(head)}});
+				"the variable has no members: its type is a name for a type "
+				"of values, not a tuple",
+				{{label::value, adt_flatten_head_str<node>(head)},
+				 {label::type_name, dict(adt_sid)}});
 		}
 		r.kind = adt_resolution<node>::k_alias;
 		r.alias_target = reg.alias_target(adt_sid);
@@ -287,15 +292,18 @@ result<adt_resolution<node>> adt_resolve_var(tref var_node,
 		? reg.stream_members_with_prefix(key.first, path_sids)
 		: reg.members_with_prefix(adt_sid, path_sids);
 	if (cands.empty()) {
-		bool overflow = false;
 		for (const auto& m : mems)
 			if (m.path.size() < path_sids.size()
-				&& std::equal(m.path.begin(), m.path.end(), path_sids.begin()))
-				{ overflow = true; break; }
-		if (overflow)
-			return rep.with_error(code::type_error,
-				"member access on a non-tuple member",
-				{{label::value, adt_flatten_head_str<node>(head)}});
+				&& std::equal(m.path.begin(), m.path.end(),
+					path_sids.begin()))
+			{
+				std::string at = adt_flatten_head_str<node>(head);
+				for (size_t sid : m.path) at += "." + dict(sid);
+				return rep.with_error(code::type_error,
+					"the member holds a value, not a tuple: "
+					"it has no members of its own",
+					{{label::value, std::move(at)}});
+			}
 		// Name the specific failing path segment: the first component of
 		// @p path_sids past the longest prefix any registered member's
 		// own path actually shares with it.
@@ -308,10 +316,23 @@ result<adt_resolution<node>> adt_resolve_var(tref var_node,
 		}
 		std::string seg = match_len < path_sids.size()
 			? "." + dict(path_sids[match_len]) : "";
+		// the members there are at that place, each once and in order
+		std::vector<std::string> names;
+		for (const auto& m : mems)
+			if (m.path.size() > match_len && std::equal(m.path.begin(),
+				m.path.begin() + static_cast<std::ptrdiff_t>(match_len),
+				path_sids.begin()))
+				if (std::string n = dict(m.path[match_len]);
+					std::ranges::find(names, n) == names.end())
+						names.push_back(std::move(n));
+		std::string expected;
+		for (const auto& n : names)
+			expected += (expected.empty() ? "" : ", ") + n;
 		return rep.with_error(code::type_error,
 			"unknown member in a tuple type",
 			{{label::value, adt_flatten_head_str<node>(head) + seg},
-			 {label::type_name, dict(adt_sid)}});
+			 {label::type_name, dict(adt_sid)},
+			 {label::expected, truncate_for_message(expected)}});
 	}
 
 	r.is_bound = is_bound;
@@ -319,13 +340,21 @@ result<adt_resolution<node>> adt_resolve_var(tref var_node,
 	// The annotation of a member path names the member's own type: a base
 	// type (or an alias of one) for a leaf, a tuple type of the same members
 	// for a tuple-valued member. Another type is refused.
-	auto annotation_conflict = [&] {
+	auto type_str = [](tref type) {
+		std::string s = tau::get(type).to_str();
+		return s.erase(0, s.find_first_not_of(": "));
+	};
+	// @p declared is the member's own type, null for a tuple-valued member,
+	// whose members are what it holds
+	auto annotation_conflict = [&](tref declared) {
+		std::string expected = declared ? type_str(declared) : "a tuple of ";
+		if (!declared) for (size_t i = 0; i < r.members.size(); ++i)
+			expected += (i ? ", " : "") + r.members[i].name;
 		return rep.with_error(code::type_error,
 			"the annotation of a member differs from its declared type",
 			{{label::value, adt_flatten_describe_var<node>(var_node)},
-			 {label::type_name, [&] {
-				std::string s = tau::get(typed_node).to_str();
-				return s.erase(0, s.find_first_not_of(": ")); }()}});
+			 {label::type_name, type_str(typed_node)},
+			 {label::expected, truncate_for_message(expected)}});
 	};
 	const size_t ann_sid = typed_node && !path_sids.empty()
 		? (tt(typed_node) | tau::type | tt::data) : 0;
@@ -336,7 +365,7 @@ result<adt_resolution<node>> adt_resolve_var(tref var_node,
 			tref ann = !reg.defines(ann_sid) ? typed_node
 				: reg.is_alias(ann_sid) ? reg.alias_target(ann_sid) : nullptr;
 			if (!ann || !unify<node>(ann, full_m->base_type))
-				return annotation_conflict();
+				return annotation_conflict(full_m->base_type);
 		}
 		r.kind = adt_resolution<node>::k_full_leaf;
 		r.flat_name = hs;
@@ -358,14 +387,15 @@ result<adt_resolution<node>> adt_resolve_var(tref var_node,
 	// saved members too. A later declaration may have kept the name
 	// while changing a member's path or type.
 	if (ann_sid || (pinned && r.locally_typed)) {
-		if (ann_sid && !reg.is_tuple(ann_sid)) return annotation_conflict();
+		if (ann_sid && !reg.is_tuple(ann_sid))
+			return annotation_conflict(nullptr);
 		const auto& ann_mems = reg.members(ann_sid ? ann_sid : adt_sid);
 		bool same = ann_mems.size() == r.members.size();
 		for (size_t i = 0; same && i < ann_mems.size(); ++i)
 			same = ann_mems[i].path == r.members[i].suffix
 				&& is_same_ba_type<node>(ann_mems[i].base_type,
 					r.members[i].base_type);
-		if (!same) return ann_sid ? annotation_conflict() : conflict();
+		if (!same) return ann_sid ? annotation_conflict(nullptr) : conflict();
 	}
 	return rep.with_value(std::move(r));
 }
@@ -501,7 +531,9 @@ result<bool> adt_flatten_collect_local_walk(tref root, const adt_registry<node>&
 					if (!inserted && !reg.same_type(it->second.adt_sid, tname)) {
 						return r.with_error(code::type_error,
 							"conflicting type annotations for a variable",
-							{{label::name, dict(key.first)}});
+							{{label::name, dict(key.first)},
+							 {label::type_name, dict(tname)},
+							 {label::expected, dict(it->second.adt_sid)}});
 					}
 				}
 			}
@@ -519,7 +551,9 @@ result<bool> adt_flatten_collect_local_walk(tref root, const adt_registry<node>&
 					if (!inserted && !reg.same_type(it->second.adt_sid, tname)) {
 						return r.with_error(code::type_error,
 							"conflicting type annotations for a variable",
-							{{label::name, adt_flatten_head_str<node>(t.first())}});
+							{{label::name, adt_flatten_head_str<node>(t.first())},
+							 {label::type_name, dict(tname)},
+							 {label::expected, dict(it->second.adt_sid)}});
 					}
 				}
 			}
@@ -1088,7 +1122,7 @@ result<tref> adt_flatten_rewrite_equality(tref n, size_t nt,
 			return adt_flatten_describe_var<node>(content);
 		if (tau::get(content).is(tau::bf_t)) return "1";
 		if (tau::get(content).is(tau::bf_f)) return "0";
-		return "<term>";
+		return truncate_for_message(tau::get(content).to_str());
 	};
 
 	auto make_atom = [&](tref lo, tref ro) -> tref {
@@ -1249,7 +1283,8 @@ result<tref> adt_flatten_rewrite_equality(tref n, size_t nt,
 	} else {
 		bool l_is_tuple = lc->is_partial;
 		return r.with_error(code::type_error,
-			"tuple-typed side is not a matching tuple term or the constant 0/1",
+			"a tuple is compared with a tuple of the same members or with 0 "
+			"or 1; compare its members one by one with anything else",
 			{{label::name, describe_side(l_is_tuple ? l_content : r_content)},
 			 {label::value, describe_side(l_is_tuple ? r_content : l_content)}});
 	}

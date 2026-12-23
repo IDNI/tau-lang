@@ -222,11 +222,20 @@ inline constexpr std::string_view cancelled_message = "the call was cancelled";
 /// The answer of a command a limit stopped. A failed allocation stops a
 /// command as its memory limit does, also with no limit set: then no limit
 /// was reached, and the answer says that the machine ran out of memory.
-inline std::string_view limit_message(limit_kind k) {
-	if (k == limit_kind::cancelled) return cancelled_message;
-	if (k != limit_kind::memory) return "time limit reached";
-	return command_memory_limit() ? "memory limit reached"
-		: "the machine ran out of memory";
+/// A limit is named by its option and its value, as the one who meets it may
+/// not be the one who set it (an environment variable, a script).
+inline std::string limit_message(limit_kind k) {
+	if (k == limit_kind::cancelled) return std::string(cancelled_message);
+	if (k == limit_kind::memory) {
+		const size_t mb = command_memory_limit();
+		return mb ? "memory limit reached (memory-limit, "
+				+ std::to_string(mb) + " MB)"
+			: std::string("the machine ran out of memory");
+	}
+	const auto ms = command_time_limit().count();
+	if (!ms) return "time limit reached";
+	return "time limit reached (time-limit, " + (ms % 1000
+		? std::to_string(ms) + " ms)" : std::to_string(ms / 1000) + " s)");
 }
 
 /// Thrown where the work finds a limit reached; the boundary of the

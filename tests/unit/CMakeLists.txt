@@ -104,6 +104,7 @@ set(TESTS
 	data_game_early_stop
 	data_game_labels
 	cli_options
+	typed_line_note
 	cvc5_version
 	platform_macros
 	codegen_parity

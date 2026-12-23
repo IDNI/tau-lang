@@ -439,7 +439,7 @@ add_raw_repl_test(compile_verb-gen_machine_of_a_clause_that_keeps_its_later_star
 # game plays it, not an ltlsynt strategy over an exact abstraction.)
 add_raw_repl_test(compile_verb-gen_table_with_an_unwritable_constant_follows_run
 	"d=$(mktemp -d) && printf '(sometimes o1[t]:qint = { [1,2) }:qint) && (sometimes o1[t]:qint = { [3,4) }:qint).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/out\" && grep -q get_interpreter \"$d/out/main.cpp\" && echo SOLVING; r=$?; rm -rf \"$d\"; exit $r"
-	"has no table the program can carry.*SOLVING"
+	"has no table the program can carry.*a table holds no constant of this type .type name=:qint.*SOLVING"
 	REQUIRES hostfs qint ltlsynt)
 
 # `tau gen --machine` writes the table main, not the solving one,

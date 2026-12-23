@@ -854,11 +854,11 @@ inline result<adt_wire_value> adt_parse_wire_tuple(tref tuple_value_node) {
 			? adt_wire_find(key_node, adt_parser::member_name) : nullptr;
 		if (!name_node)
 			return r.with_error(code::parse_error,
-				"ADT wire: malformed member key");
+				"tuple value: malformed member key");
 		size_t key_sid = dict(adt_parser::tree::get(name_node).get_terminals());
 		if (parsed.object.contains(key_sid))
 			return r.with_error(code::parse_error,
-				"ADT wire: duplicate key", {{label::name, dict(key_sid)}});
+				"tuple value: duplicate key", {{label::name, dict(key_sid)}});
 		adt_wire_value v;
 		if (leaf_node) {
 			tref vc = adt_wire_find(leaf_node, adt_parser::value_chars);
@@ -874,7 +874,7 @@ inline result<adt_wire_value> adt_parse_wire_tuple(tref tuple_value_node) {
 		} else {
 			if (!nested_node)
 				return r.with_error(code::parse_error,
-					"ADT wire: malformed member value",
+					"tuple value: malformed member value",
 					{{label::name, dict(key_sid)}});
 			TAU_TRY(v, adt_parse_wire_tuple(nested_node));
 		}
@@ -892,6 +892,16 @@ inline size_t adt_shape_depth(const adt_shape_node& shape) {
 	return d;
 }
 
+/** @brief The form of a value of @p shape as it is typed, `...` for each
+ *  leaf: `{a:"...",b:{c:"..."}}`. */
+inline std::string adt_shape_form(const adt_shape_node& shape) {
+	if (shape.is_leaf) return "\"...\"";
+	std::string s = "{";
+	for (size_t key_sid : shape.order) s += (s.size() > 1 ? "," : "")
+		+ dict(key_sid) + ":" + adt_shape_form(shape.children.at(key_sid));
+	return s + "}";
+}
+
 /** @brief Parse @p src (one wire literal line) into an `adt_wire_value`;
  *  an error, with the wire parser's message, when it does not parse or when
  *  its braces nest deeper than @p max_depth (the type's own nesting depth, so
@@ -906,20 +916,20 @@ inline result<adt_wire_value> adt_parse_wire(const std::string& src,
 	for (char c : src) {
 		if (c == '"') quoted = !quoted;
 		else if (!quoted && c == '{' && ++depth > max_depth)
-			return r.with_error(code::parse_error, "ADT wire: nested "
+			return r.with_error(code::parse_error, "tuple value: nested "
 				"deeper than the type allows",
 				{{label::value, truncate_for_message(src)}});
 		else if (!quoted && c == '}' && depth) --depth;
 	}
 	auto parsed = adt_parser::instance().parse(src.c_str(), src.size());
 	if (!parsed.found)
-		return r.with_error(code::parse_error, "ADT wire: "
+		return r.with_error(code::parse_error, "tuple value: "
 			+ parsed.parse_error.to_str(adt_parser::error::info_lvl::INFO_BASIC));
 	tref shaped = parsed.get_shaped_tree2();
 	tref tv = adt_wire_find(shaped, adt_parser::tuple_value);
 	if (!tv)
 		return r.with_error(code::parse_error,
-			"ADT wire: no tuple literal found",
+			"tuple value: no tuple literal found",
 			{{label::value, truncate_for_message(src)}});
 	return adt_parse_wire_tuple(tv);
 }
@@ -935,20 +945,20 @@ inline result<void> adt_validate_collect(const adt_shape_node& shape,
 	result<void> r;
 	if (shape.is_leaf) {
 		if (!wv.is_leaf)
-			return r.with_error(code::parse_error, "ADT wire: expected a "
+			return r.with_error(code::parse_error, "tuple value: expected a "
 				"leaf value, got a nested object",
 				{{label::path, adt_path_str(path)}});
 		// An empty value is no value: interpreter::read() takes an empty
 		// leaf for the end of the input, as a plain stream's empty value
 		// is refused with a parse error.
 		if (wv.leaf.empty())
-			return r.with_error(code::parse_error, "ADT wire: empty "
+			return r.with_error(code::parse_error, "tuple value: empty "
 				"leaf value", {{label::path, adt_path_str(path)}});
 		out[path] = wv.leaf;
 		return r.with_value();
 	}
 	if (wv.is_leaf)
-		return r.with_error(code::parse_error, "ADT wire: expected a "
+		return r.with_error(code::parse_error, "tuple value: expected a "
 			"nested object, got a leaf value",
 			{{label::path, adt_path_str(path)}});
 	// Keys are checked in written order and missing ones in declared
@@ -959,7 +969,7 @@ inline result<void> adt_validate_collect(const adt_shape_node& shape,
 		const adt_wire_value& child_val = wv.object.at(key_sid);
 		auto it = shape.children.find(key_sid);
 		if (it == shape.children.end())
-			return r.with_error(code::parse_error, "ADT wire: unknown key",
+			return r.with_error(code::parse_error, "tuple value: unknown key",
 				{{label::name, dict(key_sid)},
 				 {label::path, adt_path_str(path)}});
 		path.push_back(key_sid);
@@ -971,7 +981,7 @@ inline result<void> adt_validate_collect(const adt_shape_node& shape,
 		for (size_t key_sid : shape.order) {
 			if (!wv.object.contains(key_sid))
 				return r.with_error(code::parse_error,
-					"ADT wire: missing key",
+					"tuple value: missing key",
 					{{label::name, dict(key_sid)},
 					 {label::path, adt_path_str(path)}});
 		}
@@ -1078,7 +1088,7 @@ typename adt_tuple_reader<node>::read_status
 		memo_ok = false;
 		memo_report = report{};
 		memo_report.error(code::io_error,
-			"ADT: failed to read the tuple stream",
+			"failed to read the tuple stream",
 			{{label::time_point, time_point}});
 		return read_status::failed;
 	}
@@ -1129,9 +1139,11 @@ typename adt_tuple_reader<node>::read_status
 	auto refuse_row = [&](report&& why) {
 		result<void> rr;
 		rr.append(std::move(why));
-		rr.error(code::parse_error, "ADT wire: the row is refused",
+		rr.error(code::parse_error, "tuple value: the row is refused",
 			{{label::value, truncate_for_message(*line)},
-			 {label::time_point, time_point}});
+			 {label::time_point, time_point},
+			 {label::expected, truncate_for_message(
+				adt_shape_form(shape))}});
 		memo_report = std::move(rr).report();
 		physical->reject(time_point);
 		return read_status::failed;
@@ -1165,7 +1177,7 @@ result<std::string> adt_tuple_reader<node>::leaf(size_t time_point,
 	}
 	auto it = memo_leaves.find(path);
 	if (it == memo_leaves.end())
-		return r.with_error(code::io_error, "ADT: no leaf for the member",
+		return r.with_error(code::io_error, "no value for the member of the tuple",
 			{{label::path, adt_path_str(path)},
 			 {label::time_point, time_point}});
 	return r.with_value(it->second);

@@ -283,7 +283,7 @@ TEST_SUITE("adt integration") {
 		bool names_wire_error = false, names_read_failure = false;
 		for (const auto& n : maybe_i.report().nodes()) {
 			std::string_view msg = maybe_i.report().str(n.key);
-			if (msg.find("ADT wire") != std::string_view::npos)
+			if (msg.find("tuple value") != std::string_view::npos)
 				names_wire_error = true;
 			if (msg.find("failed to read from the input stream")
 				!= std::string_view::npos) names_read_failure = true;

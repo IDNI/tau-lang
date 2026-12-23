@@ -41,7 +41,7 @@ void repl_evaluator<BAs...>::print_error(code c, std::string_view msg,
 template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::fail(const report& rep) const {
-	hide_repeated_messages(rep);
+	prepare_for_print(rep);
 	out.flush(); // the diagnostics follow the output written before them
 	// the timings and counts print with the benchmarks only, as on a success
 	if (opt.print_benchmarks) rep.print(err);
@@ -245,22 +245,14 @@ requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::history_store_cmd(const tt& command) {
 	tref stored = command | tt::first | tt::ref;
 	// A line that begins with a command word, but whose argument the command
-	// does not take (`help nonexistent`), parses as a formula
-	// or a term: with charvar the product of its letters, each a variable,
-	// without it the product of its words. It is stored, but said so. The
-	// word is the one the user typed (cmd_text_), a word of its own followed
-	// by an argument: the stored tree has lost the spelling, and
+	// does not take (`help nonexistent`), or with a misspelled one
+	// (`satt x = 0`), parses as a formula or a term: with charvar the product
+	// of its letters, each a variable, without it the product of its words.
+	// It is stored, but said so. The word is the one the user typed
+	// (cmd_text_): the stored tree has lost the spelling, and
 	// `helpful_2 = 0` or `h e l p x = 0` name no command.
-	const command_head head = command_head_of(cmd_text_);
-	const std::string word = cmd_text_.substr(head.begin,
-		head.end - head.begin);
-	if (head.argument && std::ranges::find(repl_command_words, word)
-		!= repl_command_words.end())
-	{
-		print_warning("stored as a formula or term, not run as the "
-			"command `" + word + "`, whose argument does not fit; `help "
-			+ word + "` shows its usage");
-	}
+	if (const std::string note = stored_line_note(cmd_text_); !note.empty())
+		print_warning(note);
 	// The formula as read before its forward references were shifted. A
 	// formula stored as typed, with its time open for the command that
 	// takes it (open_time_fragment), is that formula already.
@@ -292,6 +284,15 @@ requires BAsPack<BAs...>
 tref repl_evaluator<BAs...>::get_(typename node::type nt, tref n,
 	bool suppress_error) const
 {
+	// @p n is @p held, or a history reference to it
+	auto wrong_type = [&](tref held) {
+		print_error(code::invalid_argument, "Argument has a wrong type: `"
+			+ truncate_for_message(tau::get(n).to_str()) + "` is "
+			+ (tau::get(held).is(tau::bf) ? "a term"
+				: tau::get(held).is(tau::wff) ? "a formula" : "neither")
+			+ ", and a " + (nt == tau::bf ? "term" : "formula")
+			+ " is expected");
+	};
 	if (tau::get(n).is(nt)) return n;
 	else if (tau::get(n).is(tau::history)) {
 		// with suppress_error, a missing entry is left to the reading
@@ -302,13 +303,10 @@ tref repl_evaluator<BAs...>::get_(typename node::type nt, tref n,
 		if (tau::get(h).is(nt))
 			return history_usable(pos, tau::get(n).to_str())
 				? h->get() : nullptr;
-		else if (!suppress_error)
-			print_error(code::invalid_argument,
-				"Argument has a wrong type");
+		else if (!suppress_error) wrong_type(h->get());
 		return nullptr;
 	}
-	if (!suppress_error)
-		print_error(code::invalid_argument, "Argument has a wrong type");
+	if (!suppress_error) wrong_type(n);
 	return nullptr;
 }
 
@@ -731,7 +729,7 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::print_benchmarks(const report& rep) const {
 	if (!opt.print_benchmarks) return;
-	hide_repeated_messages(rep);
+	prepare_for_print(rep);
 	out.flush();
 	rep.print(err);
 }
@@ -740,7 +738,7 @@ void repl_evaluator<BAs...>::print_benchmarks(const report& rep) const {
 template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::print_warnings(const report& rep) const {
-	hide_repeated_messages(rep);
+	prepare_for_print(rep);
 	// stdout is block-buffered when piped and stderr is not: what the step
 	// wrote reaches the stream before its diagnostics do
 	out.flush();
@@ -783,6 +781,12 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 	// bf > bf_ref > ref), and a history entry keeps it so: the wrappers
 	// are looked through, or the call is substituted into unapplied.
 	const tref arg = t.second();
+	// whether @p n is a term, or a reference to an entry that is one
+	auto holds_bf = [this](tref n) {
+		if (!tau::get(n).is(tau::history)) return tau::get(n).is(tau::bf);
+		auto h = history_retrieve(n, true);
+		return h && tau::get(h.value().first->get()).is(tau::bf);
+	};
 	const bool is_call = tau::get(arg).is(tau::history)
 		? [&] { auto h = history_retrieve(arg, true);
 			return h && unwrap_to_ref<node>(h.value().first->get()); }()
@@ -802,12 +806,13 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 		if (!bf_in && !tau::get(in).is(tau::wff)) return invalid_argument();
 	} else {
 		// Since the history command cannot be type-checked we do it here
-		// First try to get bf
+		// a term, or else a formula; an entry that is a term and may not be
+		// used (history_usable) has been refused by the first reading
 		in = get_bf(arg, true);
 		bf_in = in != nullptr;
-		// First argument was not a bf so it must be a wff
+		if (!bf_in && holds_bf(arg)) return nullptr;
 		if (!bf_in) in = get_wff(arg);
-		if (!in) return invalid_argument();
+		if (!in) return nullptr;
 	}
 	// a formula the command line left as written is shifted now
 	if (!(in = shift_now(in))) return nullptr;
@@ -967,11 +972,12 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 				// a wff input takes a bf/bf or a wff/wff
 				// pair, decided per pair
 				thiz = get_bf(pairs[i], true);
-				if (thiz) with = get_bf(pairs[i + 1]);
+				if (thiz || holds_bf(pairs[i]))
+					with = thiz ? get_bf(pairs[i + 1]) : nullptr;
 				else thiz = get_wff(pairs[i]),
 					with = get_wff(pairs[i + 1]);
 			}
-			if (!thiz || !with) return invalid_argument();
+			if (!thiz || !with) return nullptr;
 			thiz = stamp(thiz), with = stamp(with);
 			resolved.emplace_back(thiz, with);
 		}
@@ -1206,12 +1212,15 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 			// unchanged. A warning, not an error: substituting
 			// into an expression the pattern is absent from is
 			// legitimate in history-driven flows
-			if (occs.empty())
+			if (occs.empty()) {
+				const std::string pattern = tau::get(thiz).to_str();
 				print_warning("Substitution pattern did not "
 					"match anything in the input",
-					{{label::value, truncate_for_message(
-						tau::get(thiz).to_str())}});
-			else for (tref occ : occs)
+					{{label::value, truncate_for_message(pattern)}});
+				if (binds_name(cmd_text_, pattern))
+					print_warning("hint: a quantifier binds `" + pattern
+						+ "`, and only a free variable is replaced");
+			} else for (tref occ : occs)
 				if (!add_change(occ, replacement(occ))) return nullptr;
 		}
 		// Substituted with hooks off: a hook could fold the result
@@ -1312,8 +1321,13 @@ tref repl_evaluator<BAs...>::inst_cmd(const tt& n) {
 	for (size_t g = 2; g < t.children_size(); ++g) {
 		const trefs pairs = tau::get(t.child(g)).get_children();
 		for (size_t i = 0; i + 1 < pairs.size(); i += 2)
-			if (!tau::get(pairs[i])[0].is(tau::variable))
-				return invalid_argument();
+			if (!tau::get(pairs[i])[0].is(tau::variable)) {
+				print_error(code::invalid_argument, "Invalid argument: "
+					"inst replaces a variable, and `"
+					+ truncate_for_message(tau::get(pairs[i]).to_str())
+					+ "` is none. Use subst to replace it.");
+				return nullptr;
+			}
 			// a constant is not a variable to instantiate
 			else if (tau::get(pairs[i])[0].child_is(tau::uconst_name)) {
 				print_error(code::invalid_argument, "inst replaces a "
@@ -1858,9 +1872,18 @@ void repl_evaluator<BAs...>::continue_running(
 				// after the lines the run already wrote; the timings
 				// only with the benchmarks, as fail() prints them
 				out.flush();
+				prepare_for_print(st.report());
 				if (opt.print_benchmarks) st.print(err);
 				else st.report().print(idni::diagnostics::sinks{
 					.error = &err, .warning = &err, .info = {} });
+				// somebody who types a command here has not noticed that
+				// the run still reads values
+				if (!running->exit_told || command_head_of(answer_).argument)
+				{
+					running->exit_told = true;
+					print_warning("the run is still reading values: `quit.` "
+						"ends it");
+				}
 				pending = *retry;
 				reprompt();
 				return; // suspend: wait for the answer
@@ -2284,7 +2307,9 @@ void repl_evaluator<BAs...>::solve_cmd(const tt& n) {
 		if (!pack_owns_ba_type<node>(id)) {
 			print_error(code::invalid_argument,
 				"solve names a type this build does not have",
-				{{label::value, tau::get(t)[0].to_str()}});
+				{{label::value, tau::get(t)[0].to_str()},
+				 {label::expected, std::string(
+					node::ba::types_joined())}});
 			return;
 		}
 		// value already carries the default type, so the option applies to
@@ -3371,7 +3396,7 @@ bool repl_evaluator<BAs...>::history_arg_unscoped(tref cmd) const {
 	}
 	report rep;
 	rep.append(std::move(missing).report());
-	rep.error(code::type_error, "the formula has a semantic error");
+	rep.error(code::type_error, messages::formula_has_semantic_error);
 	fail(rep);
 	return true;
 }
@@ -3661,14 +3686,27 @@ std::vector<std::string> session_option_names(
 	return names;
 }
 
+/** @internal @copydoc repl_evaluator::refuse_option @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+void repl_evaluator<BAs...>::refuse_option(const report& rep,
+	const std::string& name)
+{
+	rep.print(err);
+	error = true;
+	const auto spec = idni::options().find(name);
+	if (!spec) return print_warning("hint: " + unknown_option_hint(name,
+		session_option_names<node>(), "get"));
+	print_warning("hint: `" + name + "` " + option_takes(*spec));
+}
+
 /** @internal @copydoc repl_evaluator::print_option @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
 bool repl_evaluator<BAs...>::print_option(const std::string& name) {
 	auto text = idni::options().get_text(name);
 	if (!text.has_value()) {
-		text.report().print(err);
-		error = true;
+		refuse_option(text.report(), name);
 		return false;
 	}
 	out << name << ": " << text.value() << "\n";
@@ -3700,8 +3738,7 @@ void repl_evaluator<BAs...>::set_cmd(const tt& n) {
 	if (!set.has_value()) {
 		// a rejected API key is not echoed
 		redact_secret_option_values(set.report());
-		set.report().print(err);
-		error = true;
+		refuse_option(set.report(), *name);
 		return;
 	}
 	print_option(*name);
@@ -3718,19 +3755,21 @@ void repl_evaluator<BAs...>::update_bool_opt_cmd(const tt& n,
 	auto& repo = idni::options();
 	const auto spec = repo.find(*name);
 	if (!spec) {
-		print_error(code::not_found,
+		report rep;
+		rep.error(code::not_found,
 			parser_strings::messages::option_not_found,
 			{{label::name, *name}});
+		refuse_option(rep, *name);
 		return;
 	}
 	if (refuse_command_line_option(*name)) return;
 	if (kind_of(*spec) != option_kind::flag) {
 		print_error(code::invalid_argument,
 			kind_of(*spec) == option_kind::numeric
-				? "This option takes a count, not a flag: use "
-					"`set <option> <n>`"
-				: "This option takes a value, not a flag: use "
-					"`set <option> <value>`",
+				? "This option takes a count, not a flag: use `set " + *name
+					+ " <n>`"
+				: "This option takes a value, not a flag: use `set " + *name
+					+ " <value>`",
 			{{label::name, *name}});
 		return;
 	}
@@ -4241,7 +4280,8 @@ void repl_evaluator<BAs...>::bind_repl_options() {
 			}));
 		bind("charvar", repo.bind("charvar", opt.charvar,
 			[this] { api<node>::set_charvar(opt.charvar); }));
-		bind("benchmarks", repo.bind("benchmarks", opt.print_benchmarks));
+		bind("benchmarks", repo.bind("benchmarks", opt.print_benchmarks,
+			[this] { fixpoint_lines_on = opt.print_benchmarks; }));
 #ifdef DEBUG
 		bind("debug", repo.bind("debug", opt.debug_repl));
 #endif // DEBUG
@@ -4404,6 +4444,7 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 				return idni::diagnostics::result<int>(0);
 			}
 			req.stream->set(*value);
+			answer_ = src;
 		}
 		run_abort_ = false;
 		if (stop) finish_running();
@@ -5244,10 +5285,8 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "a formula that reads t outside every temporal operator is refused as too open; write G (...) around it\n"
 		<< "a formula specifies from step 0: a conjunct with no future temporal operator, such as (a S b),\n"
 		<< "is read at step 0 only, with a warning; write G (...) around it to state it at every step\n"
-		<< "a formula gets T or F, or an error that names why it gets none: a refusal, the\n"
-		<< "user's error, an internal or configuration error, or a limit set for the command; an error that says it could not be\n"
-		<< "decided remains only for the cases the README names\n"
-		<< "as not decided yet (Known LTL limitations, Uninterpreted constants)\n"
+		<< "a formula gets T or F, or an error that names why it gets none; the README lists the\n"
+		<< "cases not decided yet (Known LTL limitations, Uninterpreted constants)\n"
 		<< "\n"
 		<< "usage:\n"
 		<< "  sat <rr>                checks the given tau formula with additional predicate and function definitions for satisfiability\n"
@@ -5265,10 +5304,8 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "a tau formula is valid if no trace violates it: validity quantifies over traces, not over\n"
 		<< "an environment, so every input stream is read as an output (valid sometimes i1[t] = 1 is F)\n"
 		<< "a free variable is refused: quantify it (all x ...) or write <:x>\n"
-		<< "a formula gets T or F, or an error that names why it gets none: a refusal, the\n"
-		<< "user's error, an internal or configuration error, or a limit set for the command; the cases the README\n"
-		<< "names as not decided yet (Known LTL limitations, Uninterpreted constants) print an error\n"
-		<< "that says the formula could not be decided\n"
+		<< "a formula gets T or F, or an error that names why it gets none; the README lists the\n"
+		<< "cases not decided yet (Known LTL limitations, Uninterpreted constants)\n"
 		<< "\n"
 		<< "usage:\n"
 		<< "  valid <rr>              checks the given tau formula with additional predicate and function definitions for validity\n"
@@ -5283,10 +5320,8 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "a tau formula is unsatisfiable if there exist inputs such that there are no time compatible outputs\n"
 		<< "at some point in time, whatever the values of the uninterpreted constants\n"
 		<< "a free variable is refused: quantify it (ex x ...) or write <:x>\n"
-		<< "a formula gets T or F, or an error that names why it gets none: a refusal, the\n"
-		<< "user's error, an internal or configuration error, or a limit set for the command; an error that says it could not be\n"
-		<< "decided remains only for the cases the README names\n"
-		<< "as not decided yet (Known LTL limitations, Uninterpreted constants)\n"
+		<< "a formula gets T or F, or an error that names why it gets none; the README lists the\n"
+		<< "cases not decided yet (Known LTL limitations, Uninterpreted constants)\n"
 		<< "\n"
 		<< "usage:\n"
 		<< "  unsat <rr>              checks the given tau formula with additional predicate and function definitions for unsatisfiability\n"
@@ -5298,10 +5333,8 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "a tau specification is realizable if there exists a winning system strategy that, for\n"
 		<< "every possible sequence of inputs, produces outputs whose trace satisfies the specification\n"
 		<< "(an always part at every step, a sometimes part at some step)\n"
-		<< "a specification gets T or F, or an error that names why it gets none: a refusal, the\n"
-		<< "user's error, an internal or configuration error, or a limit set for the command; an error that says it could not be\n"
-		<< "decided remains only for the cases the README names\n"
-		<< "as not decided yet (Known LTL limitations, Uninterpreted constants)\n"
+		<< "a specification gets T or F, or an error that names why it gets none; the README lists the\n"
+		<< "cases not decided yet (Known LTL limitations, Uninterpreted constants)\n"
 		<< "\n"
 		<< "usage:\n"
 		<< "  realizable <rr>              checks the given tau formula with additional predicate and function definitions for realizability\n"
@@ -5314,10 +5347,8 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "the unrealizable command checks if a Tau specification is unrealizable and if so prints T and else F\n\n"
 		<< "a tau specification is unrealizable if no system strategy exists that, for every possible\n"
 		<< "sequence of inputs, produces outputs whose trace satisfies the specification\n"
-		<< "a specification gets T or F, or an error that names why it gets none: a refusal, the\n"
-		<< "user's error, an internal or configuration error, or a limit set for the command; an error that says it could not be\n"
-		<< "decided remains only for the cases the README names\n"
-		<< "as not decided yet (Known LTL limitations, Uninterpreted constants)\n"
+		<< "a specification gets T or F, or an error that names why it gets none; the README lists the\n"
+		<< "cases not decided yet (Known LTL limitations, Uninterpreted constants)\n"
 		<< "\n"
 		<< "usage:\n"
 		<< "  unrealizable <rr>              checks the given tau formula with additional predicate and function definitions for unrealizability\n"

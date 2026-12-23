@@ -644,7 +644,7 @@ add_repl_test(program_set-normalize_of_an_empty_complement_over_no_input
 # (it names the variable), and gives no verdict.
 add_repl_test(program_set-variable_is_refused
 	"realizable x:tau | ${_copy_tau}'"
-	"Boolean combination of tau constants \\(value=x\\)|[Vv]ariable|free"
+	"x is no tau constant: a set of programs is built of constants such as"
 	NO_TRACE FAIL_REGEX "%[0-9]+: [TF]|: [TF]\n|ssert|Segmentation|Aborted" REQUIRES sbf)
 # A literal that compares a stream with a constant of type tau, a
 # quotation inside the quotation, reads the constant as a closed value, as
