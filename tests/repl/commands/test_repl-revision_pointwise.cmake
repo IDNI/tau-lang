@@ -1997,3 +1997,10 @@ add_multiline_repl_test(revision_pointwise-bound_outputs_before_the_lookback
 	"o1\\[1\\] *:= (\\{ )?0.*o2\\[1\\] *:= (\\{ )?1.*o1\\[2\\] *:= (\\{ )?0.*o2\\[2\\] *:= (\\{ )?0.*o1\\[3\\] *:= (\\{ )?1.*o2\\[3\\] *:= (\\{ )?0"
 	STDIN "run 4 steps ${_by_rules_run} && G (o7[t]:bv[1] = i4[t]:bv[1])\\nG (!(o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1)) && G (i2[t]:bv[1] = 0 -> o1[t]:bv[1] = 0) && G ((i2[t]:bv[1] = 1 || i3[t]:bv[1] = 1) -> (o1[t]:bv[1] = 1 || o2[t]:bv[1] = 1)) && G ((i2[t]:bv[1] = 1 && i3[t]:bv[1] = 1) -> o1[t]:bv[1] = 1) && G ([t > 0] -> (i3[t]:bv[1] = 0 && i4[t-2]:bv[1] = 0) -> o2[t]:bv[1] = 0) && G ([t > 0] -> i4[t-2]:bv[1] = 1 -> (o1[t]:bv[1] = 1 || o2[t]:bv[1] = 1)) && G ([t > 0] -> (i2[t]:bv[1] = 1 && i4[t-2]:bv[1] = 1) -> o1[t]:bv[1] = 1)\\n0\\nF\\n0\\n1\\n0\\nF\\n0\\n0\\n0\\nF\\n1\\n0\\n0\\nq\\nq\\n"
 	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
+
+# A rule is played at each step where it fits the update, also when it cannot for ever: the
+# count goes on to 4, and only the 5 the update forbids is another value.
+add_multiline_repl_test(revision_pointwise-count_beside_a_value_left_out
+	"o1\\[2\\] *:= 2.*o1\\[3\\] *:= 3.*o1\\[4\\] *:= 4.*o1\\[5\\] *:= (\\{ )?[0-46-7]"
+	STDIN "i0:tau := in console\\nrun 6 steps G (u[t]:tau = i0[t]:tau) && o1[0]:bv[3] = 0 && G ([t > 0] -> o1[t]:bv[3] = o1[t-1]:bv[3] + {1}:bv[3])\\nF\\nG (o1[t]:bv[3] != {5}:bv[3])\\nF\\nF\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)

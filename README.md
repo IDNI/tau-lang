@@ -6277,11 +6277,18 @@ the definition of `u`, are kept unchanged. When `update` joins several parts, th
    and those that read earlier values of `o1` included. The revised specification writes each rule once.
 
    **Updates that leave an output a choice**, such as `o1[t] != 0` or `o1[t] = i1[t] || o4[t] = 0`, are kept
-   in order in the same way where they read inputs, and earlier steps only of outputs that rules give
-   their value. At a step each is revised by the next one: both hold where they can hold together;
+   in order in the same way, also where they read earlier steps. At a step each is revised by the next one: both hold where they can hold together;
    where they cannot, the newer holds and as few outputs as possible change against what the older
    allowed. With `o1[t] & o4[t] = 0` running, `o4 = 1` leaves `o1 = 0, o4 = 1`, and `o1 = 1` after it plays
-   `o1 = 1, o4 = 1`: `o4`, of which the last update does not speak, stays. The revised specification is
+   `o1 = 1, o4 = 1`: `o4`, of which the last update does not speak, stays. An output stays also where the
+   rule that gave it its value is about both: with `o1` and `o2` never 1 together running, and `o1 = 1` where
+   both `i1` and `i2` ask, the update "where both ask, `o2 = 1`" leaves `o1 = 1`, so both are 1 there. Say in the
+   update again that they are never 1 together, or keep updates from breaking it in the rule of `u`.
+
+   A rule or a choice that fits what came after it at a step is played at that step, also when it
+   cannot fit at every later one: with `o1[0]:bv[3] = 0` and `o1[t] = o1[t-1] + 1` running, the update
+   `o1[t] != 5` plays 0, 1, 2, 3, 4, and gives the counting up at the one step where it would be 5. The
+   next step counts on from the value played there. The revised specification is
    printed as definitions, one or two for each update, that speak of each other and read back:
 
    ```
@@ -6296,8 +6303,8 @@ the definition of `u`, are kept unchanged. When `update` joins several parts, th
 
    The steps below revise everything else: an update or a part that has `F` statements, asks something
    of the inputs alone, names an uninterpreted constant, or has streams of type `tau`;
-   and rules that read the earlier values of an output that is free at some step, since what the
-   program chooses there can decide whether a rule is kept. The option `revision-by-rules` turns all
+   and an update after which a program can keep every rule at every step by what it chooses at an
+   earlier one, since that program is the one to run. The option `revision-by-rules` turns all
    of this off.
 3) A part is an ordered list of **alternatives**, strongest first. At each execution step the
 first alternative that has a solution for the current inputs and memory is executed. When Tau cannot

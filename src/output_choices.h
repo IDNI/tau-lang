@@ -35,7 +35,7 @@ struct output_choices {
 	/// The outputs of the group, each as the clauses name it at their step.
 	htrefs outputs;
 	/// The clauses of each update, over the inputs, the outputs of the step and
-	/// earlier steps of outputs outside the group.
+	/// earlier steps.
 	std::vector<htrefs> updates;
 	/// The outputs whose earlier steps the clauses read.
 	std::set<std::string> outputs_read;

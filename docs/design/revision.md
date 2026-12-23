@@ -146,9 +146,9 @@ that reads a step before step 0 asks nothing there, as when a run is reset: a ru
 it that is still in the list gives the value, and else the output is free.
 
 **Updates that leave a choice are revised at the step** (`output_choices.h`,
-`choices_at_step_`). `o1[t] != 0` gives no value, so there is no rule to look up. But where no
-clause reads what a choice was at an earlier step, a step decides nothing about later
-ones, and the operator can be applied when the inputs are known. A group of outputs keeps
+`choices_at_step_`). `o1[t] != 0` gives no value, so there is no rule to look up. But each update has
+an answer after every past, so no choice at a step leaves a later one without an answer, and
+the operator can be applied when the inputs and the past are known. A group of outputs keeps
 its updates in order, and a step folds them, oldest first: with `T` what is left so far and
 `U` the next update, the answers are those of both where there are any, and else
 
@@ -160,6 +160,14 @@ the group had, this only the outputs that have to change, so an output an update
 of stays. It also makes the grouping harmless: revising two groups that share nothing as
 one gives the same as each by itself, so a clause that joins two groups puts their lists one
 after the other, and how the clauses are worded has no influence.
+
+What a program chooses at a step can still decide whether an older rule fits at a later one,
+when that rule reads the output. The operator does not look for it: a rule is played at each
+step where it fits, and given up where it does not. Only when a program keeps the update
+and every rule for good is it that program that has to run, since then nothing gives way at
+all. `plan_by_rules_` asks this once for an update (`alternative_plays_`), and only when a
+rule that can give way reads, through however many others, an output that is free at some
+step. With the answer yes the update goes the way of the alternatives, which looks ahead.
 
 A step asks one small question for each update from the last one that leaves a single answer
 on. The answers are kept for one step (`choice_answers_`), so a step with the inputs of the

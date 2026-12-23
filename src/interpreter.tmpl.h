@@ -10500,13 +10500,18 @@ result<tref> interpreter<node>::choices_at_step_(
 	result<tref> r;
 	// The outputs are named at step 0 until the end: two steps that bring the
 	// same inputs then ask the same question (choice_answers_).
+	// Not where one of them is read at an earlier step, which can be step 0.
+	const int_t named_at = std::ranges::any_of(of.outputs,
+		[&](const htref& o) {
+			return of.outputs_read.contains(of.name_of(o->get())); })
+				? t : 0;
 	trefs outs;
 	subtree_map<node, tref> to_zero, to_t;
 	for (const htref& o : of.outputs) {
 		const tref v = tau::trim(o->get());
 		const size_t type = tau::get(v).get_ba_type();
 		tref name = get_var_name_node<node>(v);
-		outs.push_back(build_out_var_at_n<node>(name, 0, type));
+		outs.push_back(build_out_var_at_n<node>(name, named_at, type));
 		to_zero.emplace(o->get(), outs.back());
 		to_t.emplace(outs.back(), build_out_var_at_n<node>(name, t, type));
 	}
@@ -10964,10 +10969,32 @@ result<std::optional<typename interpreter<node>::update_plan>>
 	std::vector<bool> taken(original_spec.size(), false);
 	// what the first steps of the rules read before the update
 	htrefs read_anew{ tau::geth(asked) };
+	// A part is read where it speaks of an output the update speaks of, or of one
+	// whose past a rule or a choice reads.
+	std::set<std::string> outputs_read;
+	bool more = true;
+	auto reads = [&](const std::set<std::string>& names) {
+		for (const std::string& name : names)
+			more = outputs_read.insert(name).second || more;
+	};
+	auto wanted = [&](const std::string& name) {
+		return brought->speaks_of(name) || outputs_read.contains(name); };
+	for (const auto& [_, of] : brought->read) reads(of.outputs_read);
+	for (const auto& [_, cs] : brought->choices) {
+		output_choices<node> of;
+		htrefs clauses;
+		for (tref c : cs) clauses.push_back(tau::geth(c));
+		of.add(clauses);
+		reads(of.outputs_read);
+	}
+	while (more) {
+	more = false;
 	for (size_t i = 0; i < original_spec.size(); ++i) {
+		if (taken[i]) continue;
 		if (const auto* of = rules_of_(ubt_ctn[i])) {
 			const std::string name = get_var_name<node>(
 				of->stream->get());
+			reads(of->outputs_read);
 			taken[i] = true;
 			in_place[i].push_back(name);
 			now.emplace(name, *of);
@@ -10977,8 +11004,8 @@ result<std::optional<typename interpreter<node>::update_plan>>
 			std::vector<std::string> names;
 			for (const htref& o : of->outputs)
 				names.push_back(of->name_of(o->get()));
-			if (std::ranges::none_of(names, [&](const auto& n) {
-				return brought->speaks_of(n); })) continue;
+			if (std::ranges::none_of(names, wanted)) continue;
+			reads(of->outputs_read);
 			taken[i] = true;
 			in_place[i] = std::move(names);
 			groups.push_back(*of);
@@ -10989,7 +11016,10 @@ result<std::optional<typename interpreter<node>::update_plan>>
 			return tau::get(alt->get()).find_top([&](tref n) {
 				return is_child<node, tau::io_var>(n)
 					&& io_var_direction<node>(tau::trim(n)) == 2
-					&& brought->speaks_of(get_var_name<node>(n));
+					&& (brought->speaks_of(get_var_name<node>(n))
+						|| (get_io_var_shift<node>(n) == 0
+							&& !is_io_initial<node>(n)
+							&& wanted(get_var_name<node>(n))));
 			}) != nullptr; });
 		if (!named) continue;
 		std::optional<reader> runs;
@@ -11039,6 +11069,7 @@ result<std::optional<typename interpreter<node>::update_plan>>
 		read_anew.push_back(tau::geth(runs_from_here));
 		for (auto& [name, of] : runs->read) {
 			in_place[i].push_back(name);
+			reads(of.outputs_read);
 			if (!now.emplace(name, std::move(of)).second)
 				return other_way("two parts speak of one output");
 		}
@@ -11048,7 +11079,9 @@ result<std::optional<typename interpreter<node>::update_plan>>
 			htrefs clauses;
 			for (tref c : cs) clauses.push_back(tau::geth(c));
 			groups.emplace_back().add(clauses);
+			reads(groups.back().outputs_read);
 		}
+	}
 	}
 	std::set<std::string> changed;
 	std::vector<std::string> added;
@@ -11169,38 +11202,82 @@ result<std::optional<typename interpreter<node>::update_plan>>
 	LOG_DEBUG << "Outputs whose rules the update changes: "
 		<< changed.size();
 
-	// A rule that reads the past of an output that is free at some step: what
-	// the program chooses there can decide whether a rule of the run is kept,
-	// unless the rules that read outputs are kept whatever they read.
-	bool reads_choice = false;
+	// A rule is played at each step where it fits what came after it, with no
+	// look at later steps. The one exception: where a program keeps the update
+	// and every rule for good, it is that program that runs. What it takes is a
+	// choice at one step that decides whether a rule fits at a later one, so it
+	// is asked only where a rule that can give way reads, through however many
+	// others, an output that is free at some step.
 	reader ask(satisfiable, reserved, time_point);
-	for (const auto& [_, reads] : now)
-		for (const std::string& name : reads.outputs_read) {
-			auto it = now.find(name);
-			if (it == now.end()) return other_way("a rule reads an output "
-				"that no rule gives its value");
-			auto& of = it->second;
-			TAU_TRY(of.never_free, ask.speaks_always(of));
-			reads_choice = reads_choice || !of.never_free;
+	bool reads_choice = false;
+	std::set<std::string> asked_about;
+	std::vector<std::string> open;
+	auto look_at = [&](const std::string& name,
+		const std::set<std::string>& its_reads)
+	{
+		asked_about.insert(name);
+		for (const std::string& read : its_reads)
+			if (!asked_about.contains(read)) open.push_back(read);
+	};
+	for (const auto& [name, of] : now) {
+		for (const std::string& read : of.outputs_read)
+			if (!now.contains(read) && !in_group.contains(read))
+				return other_way("a rule reads an output that nothing "
+					"else speaks of");
+		if (!of.outputs_read.empty() && !of.agree)
+			look_at(name, of.outputs_read);
+	}
+	for (const auto& g : groups) {
+		for (const std::string& read : g.outputs_read)
+			if (!now.contains(read) && !in_group.contains(read))
+				return other_way("a choice reads an output that nothing "
+					"else speaks of");
+		if (!g.outputs_read.empty() && g.updates.size() > 1)
+			for (const htref& o : g.outputs)
+				look_at(g.name_of(o->get()), g.outputs_read);
+	}
+	while (!open.empty()) {
+		const std::string name = open.back();
+		open.pop_back();
+		if (auto g = in_group.find(name); g != in_group.end()) {
+			reads_choice = true;
+			look_at(name, groups[g->second].outputs_read);
+			continue;
 		}
-	// what a group chooses must decide nothing about a later step
-	for (const auto& g : groups)
-		for (const std::string& name : g.outputs_read) {
-			auto it = now.find(name);
-			if (it == now.end()) return other_way("a choice reads the past "
-				"of an output that no rule gives its value");
-			TAU_TRY(it->second.never_free, ask.speaks_always(it->second));
-			if (!it->second.never_free) return other_way("a choice reads "
-				"the past of an output that is free at some step");
+		auto& of = now.at(name);
+		TAU_TRY(of.never_free, ask.speaks_always(of));
+		reads_choice = reads_choice || !of.never_free;
+		look_at(name, of.outputs_read);
+	}
+	if (reads_choice && !changed.empty()) {
+		trefs all = always_bodies_of<node>(asked);
+		for (size_t i = 0; i < original_spec.size(); ++i) {
+			if (!taken[i] || std::ranges::none_of(in_place[i],
+				[&](const auto& n) { return asked_about.contains(n); }))
+					continue;
+			if (original_spec[i].first.size() != 1) continue;
+			const trefs of_part = always_bodies_of<node>(
+				original_spec[i].first.front()->get());
+			all.insert(all.end(), of_part.begin(), of_part.end());
 		}
-	if (reads_choice && std::ranges::any_of(groups, [](const auto& g) {
-		return !g.outputs_read.empty(); }))
-			return other_way("a choice reads the past of an output whose "
-				"rules read one that is free at some step");
-	if (reads_choice && std::ranges::any_of(now, [](const auto& p) {
-		return !p.second.outputs_read.empty() && !p.second.agree; }))
-			return other_way("a rule that can give way reads an output that "
-				"is free at some step");
+		auto kept = [&]() -> result<bool> {
+			result<bool> r;
+			TAU_TRY(tref body, normalize_non_temp<node>(
+				tau::build_wff_and(all)));
+			return alternative_plays_(build_wff_always<node>(body), asked,
+				always_lookback_of_clause<node>(asked));
+		}();
+		if (!kept.has_value()) {
+			append_rejected_candidate(r, "whether a program keeps the update "
+				"and every rule it reads for good could not be decided",
+				hidden_free_text<node>(asked), std::move(kept).report());
+			return other_way("whether every rule can be kept for good is "
+				"not decided");
+		}
+		const bool plays = kept.value();
+		r.merge(std::move(kept));
+		if (plays) return other_way("a program keeps every rule for good");
+	}
 
 	// The values the first steps read before the update: a rule that reads one
 	// the run does not have is asked for every such value, which the revision
