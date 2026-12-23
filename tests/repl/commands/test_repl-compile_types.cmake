@@ -154,8 +154,10 @@ add_compile_same_test(compile_types-choices_of_two_outputs_sometimes
 add_compile_same_test(compile_types-preferred_output_sometimes
 	"(always o1[t]:bv[64] & {12}:bv[64] = {4}:bv[64]) && (sometimes o3[t]:bv[1] = 1)."
 	EXPECT "o1[0] := 5~o1[1] := 5~o1[2] := 5" KIND TABLE)
-set_property(TEST test_repl-compile_types-preferred_output_sometimes
-	APPEND PROPERTY ENVIRONMENT "TAU_OUTPUT_PREFER=o1=5")
+if(TEST "test_repl-compile_types-preferred_output_sometimes")
+	set_property(TEST "test_repl-compile_types-preferred_output_sometimes"
+		APPEND PROPERTY ENVIRONMENT "TAU_OUTPUT_PREFER=o1=5")
+endif()
 
 # functions, definitions, tuples, two types at once
 # f(1) = 1 makes f(x) at least x, so f(x) = 0 only for x = 0

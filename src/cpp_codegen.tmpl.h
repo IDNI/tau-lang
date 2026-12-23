@@ -379,8 +379,9 @@ bool atom_fixes_output(tref atom_ref, field_kind kind) {
 	if (kind != field_kind::witness || !atom[0].is(tau::bf_eq)) return false;
 	auto variable = [](const auto& t) {
 		return t.has_child() && t.child_is(tau::variable); };
-	auto constant = [](const auto& t) { return t.equals_T()
-		|| t.equals_F() || (t.has_child() && t.child_is(tau::ba_constant)); };
+	auto constant = [](const auto& t) {
+		return t.has_child() && (t.child_is(tau::ba_constant)
+			|| t.child_is(tau::bf_f) || t.child_is(tau::bf_t)); };
 	const auto &l = atom[0][0], &r = atom[0][1];
 	return (variable(l) && constant(r)) || (constant(l) && variable(r));
 }
@@ -1342,8 +1343,8 @@ result<program_desc> build_program_desc(
 			for (const auto& l : products->front())
 				if (l.k == hoa_label::kind::ap && l.ap < sol.aut.aps.size())
 					place.emplace(sol.aut.aps[l.ap], place.size());
-			// every atom of such a label is positive and none is relative
-			// to the step counter: the other two lists stay as they are
+			// every output atom of such a label is positive and none is
+			// relative to the step counter: the other two lists stay
 			std::ranges::stable_sort(props, {}, [&](const std::string& p) {
 				auto it = place.find(p);
 				return it == place.end() ? place.size() : it->second;

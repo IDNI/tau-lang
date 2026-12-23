@@ -98,9 +98,9 @@ text could read back as another tree of the same set.
   that holds the values of some outputs and solves for the others is not the run.
 - A specification that names the input `this` reads itself, and only the solving program has
   the specification.
-- The streams of a program are those `run` opens, also one no atom of the machine reads: its
-  file has to be there, its name widens the prompts, and the members of a tuple are printed
-  as one.
+- A program with the machine `run` plays opens the streams `run` opens, also one no atom of
+  the machine reads: its file has to be there, its name widens the prompts, and the members
+  of a tuple are printed as one.
 - A value of type tau is read in a session that has read the specification. Its text can
   name a stream the table does not play: one of another direction than its name says
   (`i7:bv[1] := out console.`), one whose constraint normalization dropped, a member of a

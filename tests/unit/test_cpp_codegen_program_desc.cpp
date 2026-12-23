@@ -594,11 +594,16 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		struct { const char* spec; bool held; } cases[] = {
 			{ "(always o1[t]:bv[8] = {5}:bv[8]) "
 				"&& (sometimes o3[t]:bv[1] = 1).", true },
-			// any value whose bits 2 and 3 are 1 and 0
+			{ "(always o1[t]:bv[8] = {0}:bv[8]) "
+				"&& (sometimes o3[t]:bv[1] = 1).", true },
+			// up to 16 bits the view chooses the value itself: o1 = {4}
 			{ "(always o1[t]:bv[8] & {12}:bv[8] = {4}:bv[8]) "
+				"&& (sometimes o3[t]:bv[1] = 1).", true },
+			// over it leaves any value whose bits 2 and 3 are 1 and 0
+			{ "(always o1[t]:bv[64] & {12}:bv[64] = {4}:bv[64]) "
 				"&& (sometimes o3[t]:bv[1] = 1).", false },
 			// o2 has one value, and o1 is solved together with it
-			{ "(always o1[t]:bv[8] != i1[t]:bv[8]) "
+			{ "(always o1[t]:sbf != i1[t]:sbf) "
 				"&& (always o2[t]:bv[8] = {5}:bv[8]) "
 				"&& (sometimes o3[t]:bv[1] = 1).", false } };
 		for (const auto& c : cases) {
