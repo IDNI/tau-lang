@@ -1373,7 +1373,7 @@ add_multiline_repl_test(revision_pointwise-reads_back_differently_same_output
 # a name, a call or a stored entry here, and the question whether each keeps its
 # step is asked once they are written in place. Asked before, o5 was moved one step
 # back, and was 0 from step 1 on, against the rule and the update.
-# behind_a_name(<name> <definitions> <specification>)
+# behind_a_name(<name> <definitions> <specification> [<the lines of the run>])
 set(_o5_follows "G (o5[t]:bv[1] = i2[t]:bv[1])")
 set(_o7_ahead "G (o7[t+1]:bv[1] = i2[t]:bv[1])")
 set(_o9_keeps "G ([t > 0] -> o9[t]:bv[1] = o9[t-1]:bv[1])")
@@ -1381,9 +1381,13 @@ set(_u_takes "G (u[t]:tau = i0[t]:tau)")
 set(_o5_kept "G ([t > 0] -> o5[t]:bv[1] = o5[t-1]:bv[1])\\n1\\nF\\n1\\nF\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\n")
 set(_o5_is_1 "o5\\[0\\] := 1\n.*o5\\[1\\] := 1\n.*o5\\[2\\] := 1\n.*o5\\[3\\] := 1\n.*o5\\[4\\] := 1\n")
 function(behind_a_name name definitions specification)
+	set(_lines "${_o5_kept}")
+	if(ARGC GREATER 3)
+		set(_lines "${ARGV3}")
+	endif()
 	add_multiline_repl_test(revision_pointwise-behind_a_name_${name}
 		"${_o5_is_1}"
-		STDIN "${definitions}\\nrun 5 steps ${specification}\\n${_o5_kept}"
+		STDIN "${definitions}\\nrun 5 steps ${specification}\\n${_lines}"
 		FAIL_REGEX "o5\\[[0-4]\\] := 0|o3\\[0\\] := 0|no update was performed|not supported|Error|Assertion|Aborted"
 		REQUIRES bv)
 endfunction()
@@ -1435,3 +1439,64 @@ add_raw_repl_test(revision_pointwise-behind_a_name_in_a_file
 	"d=$(mktemp -d) && printf 'change : tau := in console.\\nask : bv[1] := in console.\\nsay : bv[1] := out console.\\nlate : bv[1] := out console.\\nr() := G (say[t] = ask[t]).\\nG (u[t]:tau = change[t]) && r() && G (late[t+1] = ask[t]).\\n' > $d/s.tau && printf '1\\nG ([t > 0] -> say[t]:bv[1] = say[t-1]:bv[1])\\n1\\nF\\n0\\nF\\n' | ${TAU_RUN} --quit $d/s.tau; rm -rf $d"
 	"say\\[0\\] *:= 1.*say\\[1\\] *:= 1.*say\\[2\\] *:= 1"
 	FAIL_REGEX "say\\[[0-2]\\] *:= 0|no update was performed|not supported|rror|Assertion" REQUIRES hostfs bv)
+# Two rules in one statement, one of them beside a third rule that looks back: the
+# start at step 0 puts a condition over both. Stored, with a call of a recurrence
+# between them, and all rules under one operator with a helper that has a name.
+set(_o5_o7 "o5[t]:bv[1] = i2[t]:bv[1] && o7[t+1]:bv[1] = i2[t]:bv[1]")
+behind_a_name(a_stored_pair_and_a_look_back
+	"${_u_takes} && G (${_o5_o7}) && ${_o9_keeps}" "%1")
+behind_a_name(a_recurrence_in_the_statement "${_o6_is_0}"
+	"${_u_takes} && G (${_o5_o7} && w[2](o6[t]:bv[1])) && ${_o9_keeps}")
+behind_a_name(a_helper_in_one_statement
+	"same(x:bv[1], y:bv[1]) := x = y"
+	"G (u[t]:tau = i0[t]:tau && same(o5[t]:bv[1], i2[t]:bv[1]) && o7[t+1]:bv[1] = i2[t]:bv[1] && ([t > 0] -> o9[t]:bv[1] = o9[t-1]:bv[1]))")
+# A condition over two rules is the condition over each: typed in place, without a
+# name, the rule of o5 keeps its step under a time condition, a condition on an
+# input (i9 is 1 at every step), a choice, a negation and a quantifier.
+set(_none "nothing() := T")
+set(_o5_kept_i9 "G ([t > 0] -> o5[t]:bv[1] = o5[t-1]:bv[1])\\n1\\n1\\nF\\n1\\n1\\nF\\n0\\n1\\nF\\n0\\n1\\nF\\n0\\n1\\nq\\nq\\n")
+behind_a_name(a_time_condition "${_none}"
+	"${_u_takes} && G ([t > 0] -> (${_o5_o7})) && o5[0]:bv[1] = i2[0]:bv[1]")
+behind_a_name(a_condition "${_none}"
+	"${_u_takes} && G (i9[t]:bv[1] = 1 -> (${_o5_o7}))" "${_o5_kept_i9}")
+behind_a_name(a_choice "${_none}"
+	"${_u_takes} && G (i9[t]:bv[1] = 1 ? (${_o5_o7}) : o5[t]:bv[1] = 0)" "${_o5_kept_i9}")
+behind_a_name(a_negation "${_none}"
+	"${_u_takes} && G !(i9[t]:bv[1] = 1 && !(${_o5_o7}))" "${_o5_kept_i9}")
+behind_a_name(a_quantifier "${_none}"
+	"${_u_takes} && G (all x (x:bv[1] = i2[t]:bv[1] -> (o5[t]:bv[1] = x && o7[t+1]:bv[1] = x)))")
+# CONTROL: the condition typed over each rule
+behind_a_name(a_condition_over_each "${_none}"
+	"${_u_takes} && G (i9[t]:bv[1] = 1 -> o5[t]:bv[1] = i2[t]:bv[1]) && G (i9[t]:bv[1] = 1 -> o7[t+1]:bv[1] = i2[t]:bv[1])" "${_o5_kept_i9}")
+# and in an update: it brings both rules under a condition, in force from step 1 on,
+# and the next update keeps o5 from step 2 on. CONTROL: without the condition.
+foreach(_case "a_condition_in_an_update|[t >= 0] -> (${_o5_o7})"
+	"no_condition_in_an_update|${_o5_o7}")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _rules)
+	add_multiline_repl_test(revision_pointwise-behind_a_name_${_name}
+		"o5\\[1\\] := 1\n.*o5\\[2\\] := 1\n.*o5\\[3\\] := 1\n.*o5\\[4\\] := 1\n"
+		STDIN "run 5 steps ${_u_takes} && G (o8[t]:bv[1] = i2[t]:bv[1])\\nG (${_rules})\\n1\\n${_o5_kept}"
+		FAIL_REGEX "o5\\[[1-4]\\] := 0|no update was performed|not supported|Error|Assertion|Aborted"
+		REQUIRES bv)
+endforeach()
+
+# A trigger whose left side looks back, beside a rule that reads two steps ahead:
+# o9 is asked from step 1 on only, so nothing is read before step 0, also when the
+# formula was stored and started at step 0 before its rules are delayed.
+set(_o9_or_o8 "G (([t > 0] -> o9[t-1]:bv[1] = 1) T (o8[t]:bv[1] = 1))")
+add_multiline_repl_test(revision_pointwise-trigger_looks_back_in_a_stored_run
+	"o8\\[0\\] := 1\n.*o8\\[1\\] := 1\n"
+	STDIN "${_u_takes} && G (o7[t+2]:bv[1] = i2[t]:bv[1]) && ${_o9_or_o8}\\nrun 2 steps %1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+	FAIL_REGEX "before step 0|not supported|Error|Assertion|Aborted" REQUIRES bv)
+foreach(_case "sat|T|F" "realizable|T|F" "valid|F|T")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _cmd)
+	list(GET _case 1 _right)
+	list(GET _case 2 _not)
+	add_repl_test(revision_pointwise-trigger_looks_back_${_cmd}
+		"${_cmd} ${_u_takes} && G (o7[t+2]:bv[1] = i2[t]:bv[1]) && ${_o9_or_o8}"
+		"%[0-9]+: ${_right}[\r\n]"
+		FAIL_REGEX "%[0-9]+: ${_not}|before step 0|not supported|rror" REQUIRES bv)
+endforeach()
