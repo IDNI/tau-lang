@@ -1166,3 +1166,74 @@ add_repl_test(definitions-recurrence_that_calls_a_bare_step_is_refused
 add_repl_test(definitions-recurrence_with_a_step_in_its_argument_is_refused
 	"sat h[0](x:sbf) := x = 0. h[n](x:sbf) := x = 0 && h[n-1](x). h(o7[t]:sbf) && (G o9[t]:sbf = 0)"
 	"too open|must be scoped" FAIL_REGEX "%1: [TF]" NO_TRACE)
+# A definition without an index that calls itself again under a temporal
+# operator, directly or through another one, grows without end written out: its
+# call beside a G is refused, not followed.
+foreach(_case "itself|p(x:sbf) := (H (o1[t]:sbf = x)) && G (p(x))."
+	"in_a_disjunction|p(x:sbf) := (G (o1[t]:sbf = x)) || G (p(x))."
+	"through_another|q(x:sbf) := G (p(x)). p(x:sbf) := (F (o1[t]:sbf = x)) && q(x).")
+	string(FIND "${_case}" "|" _at)
+	string(SUBSTRING "${_case}" 0 ${_at} _name)
+	math(EXPR _at "${_at} + 1")
+	string(SUBSTRING "${_case}" ${_at} -1 _def)
+	add_repl_test(definitions-recursion_under_time_is_refused_${_name}
+		"${_def} sat p(0:sbf) && G (o3[t]:sbf = 0)"
+		"must be scoped|unresolved|Error" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
+endforeach()
+# one with an index counts down to its first rule, and is followed
+add_repl_test(definitions-recurrence_under_time_is_followed
+	"sat h[0](x:sbf) := x = 0. h[n](x:sbf) := G (h[n-1](x) && o1[t]:sbf = 0). h(0:sbf) && G (o3[t]:sbf = 0)"
+	"%1: T" FAIL_REGEX "must be scoped|%1: F|UNKNOWN|Error" NO_TRACE REQUIRES ltlsynt)
+
+# The names of the builtin operations on numbers are not reserved: a definition
+# with the name and the number of arguments of a call is what the call means, as
+# a function and as a predicate, in a command and in a run.
+foreach(_name neg abs sqrt floor ceil trunc round rint bits frombits
+	isnan iszero signbit)
+	add_repl_test(definitions-own_function_named_${_name}
+		"n ${_name}(x:bv[8]):bv[8] := x + {3}:bv[8]. ${_name}({2}:bv[8]) = {5}:bv[8]"
+		"%1: T[\r\n]" FAIL_REGEX "%1: F|Error|takes|no arithmetic" NO_TRACE)
+	add_repl_test(definitions-own_function_named_${_name}_in_a_run
+		"run 2 steps ${_name}(x:sbf):sbf := x'. G o1[t]:sbf = ${_name}(0:sbf)"
+		"o1\\[0\\] := 1.*o1\\[1\\] := 1" FAIL_REGEX "Error|takes|no arithmetic"
+		NO_TRACE)
+	add_repl_test(definitions-own_predicate_named_${_name}
+		"run 2 steps ${_name}(x:sbf) := o1[0]:sbf = x. ${_name}(1:sbf) && (G o2[t]:sbf = 0)"
+		"o1\\[0\\] := 1.*o2\\[0\\] := 0" FAIL_REGEX "Error|takes|must be scoped"
+		NO_TRACE REQUIRES ltlsynt)
+endforeach()
+foreach(_name rem copysign feq flt fge)
+	add_repl_test(definitions-own_function_named_${_name}
+		"n ${_name}(x:bv[8],y:bv[8]):bv[8] := x + y. ${_name}({2}:bv[8], {9}:bv[8]) = {11}:bv[8]"
+		"%1: T[\r\n]" FAIL_REGEX "%1: F|Error|takes" NO_TRACE)
+	add_repl_test(definitions-own_predicate_named_${_name}
+		"n ${_name}(x:bv[8],y:bv[8]) := x < y. ${_name}({2}:bv[8], {9}:bv[8])"
+		"%1: T[\r\n]" FAIL_REGEX "%1: F|Error|takes" NO_TRACE)
+endforeach()
+add_repl_test(definitions-own_function_named_fma
+	"n fma(x:bv[8],y:bv[8],z:bv[8]):bv[8] := x + y + z. fma({2}:bv[8], {9}:bv[8], {1}:bv[8]) = {12}:bv[8]"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error|takes" NO_TRACE)
+# called in a product, under a complement, in an argument, by another definition
+# and with its type written
+add_repl_test(definitions-own_function_named_neg_in_terms
+	"n neg(x:sbf):sbf := x'. f(x:sbf):sbf := neg(x). (neg(1:sbf) | neg(neg(1))' & neg(0):sbf) = 0 && f(0:sbf) = 1"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error|no arithmetic" NO_TRACE)
+# stated on a line of its own, for the commands after it
+add_multiline_repl_test(definitions-own_function_named_neg_on_its_own_line
+	"%1: T[\r\n]"
+	STDIN "neg(x:bv[8]):bv[8] := x + {3}:bv[8]\\nn neg({2}:bv[8]) = {5}:bv[8]\\nq\\n"
+	FAIL_REGEX "%1: F|Error")
+# a definition with another number of arguments leaves the builtin as it is
+add_repl_test(definitions-own_function_named_neg_of_two_arguments
+	"n neg(x:bv[8],y:bv[8]):bv[8] := x + y. neg({2}:bv[8]) = {254}:bv[8] && neg({2}:bv[8], {3}:bv[8]) = {5}:bv[8]"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error" NO_TRACE)
+# a builtin call that is the whole body of a definition is one, too
+add_repl_test(definitions-body_is_a_builtin_test
+	"n f(x:f32) := isnan(x). f({1.5}:f32)"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|isnan[(].*%|Error" NO_TRACE)
+add_repl_test(definitions-body_is_a_builtin_value
+	"n f(x:bv[8]):bv[8] := neg(x). f({2}:bv[8]) = {254}:bv[8]"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error" NO_TRACE)
+add_repl_test(definitions-builtin_value_is_no_formula
+	"sat neg({2}:bv[8]) && (G o1[t]:sbf = 0)"
+	"gives a value: a term, not a formula" FAIL_REGEX "%1: [TF]" NO_TRACE)

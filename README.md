@@ -6551,12 +6551,14 @@ Tau Language has a set of reserved symbols that cannot be used as identifiers.
 In particular, we require that `T` and `F` are reserved for truth values in Tau specifications
 (no variable name starts with one of them; a function or a predicate may be named `T`, and a type `T` or `F`)
 and `0` and `1` stand for the corresponding Boolean
-algebra elements. The names `min`, `max`, `neg` and `abs` are reserved for the
+algebra elements. The names `min` and `max` are reserved for the
 builtin bitvector operations (see [Bitvectors](#bitvectors)): a two-argument
-call `min(x, y)` or `max(x, y)` and a one-argument call `neg(x)` or `abs(x)`
-always denote the builtin, never a user-defined function of the same name. So are the
-names of the operations on floating-point numbers, `sqrt`, `floor`, `isnan` and the others
-of [Floating point](#floating-point), with their numbers of arguments.
+call `min(x, y)` or `max(x, y)` always denotes the builtin, never a
+user-defined function of the same name. The names of the other builtin
+operations on numbers, `neg` and `abs`, and `sqrt`, `floor`, `isnan` and the others of
+[Floating point](#floating-point), are not reserved: a function or a predicate you
+define with such a name and as many arguments as the call has is what the call
+means, as in `neg(x:sbf):sbf := x'`, and the builtin is meant where there is none.
 The prefix temporal operator words `G`, `F`, `O`, `H`, `always`,
 `sometimes`, `once` and `historically` are reserved too: `G(p(x))` is the
 operator `G` over the formula `p(x)`, the same as `G (p(x))`, and a
