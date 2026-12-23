@@ -219,3 +219,22 @@ add_multiline_repl_test(revision_history_steps-from_the_step_the_run_had_the_str
 	STDIN "${_o9_from_3}G ([t >= 2] -> (${_reads_o9}))${_then_f}"
 	FAIL_REGEX "no update was performed|o6\\[6\\] := 0|Error" REQUIRES bv)
 
+# A stream that an update took out of the run and a later one brings back has the values
+# the run played before. i2 is 1 at step 1, no rule reads it at the steps 2 and 3, and o3
+# is i2 five steps ago from step 6 on, or it is not.
+foreach(_reads "=|1" "!=|0")
+	string(REPLACE "|" ";" _reads "${_reads}")
+	list(GET _reads 0 _op)
+	list(GET _reads 1 _o3)
+	add_multiline_repl_test(revision_history_steps-stream_that_came_back_${_o3}
+		"o3\\[6\\] := ${_o3}\n"
+		STDIN "run 9 steps G (u[t]:tau = i1[t]:tau) && G (o8[t]:bv[1] = i2[t]:bv[1])\\nF\\n1\\n{ G (o8[t]:bv[1] = 0 && o9[t]:bv[1] = 0) }:tau | { G (o8[t]:bv[1] = 0 && o9[t]:bv[1] = 1) }:tau\\n1\\nF\\nG (o7[t]:bv[1] = i2[t]:bv[1])\\nF\\n0\\nG (([t = 0] || [t > 2]) -> o3[t]:bv[1] ${_op} i2[t-5]:bv[1])\\n0\\nF\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\n"
+		FAIL_REGEX "no update was performed|Error" REQUIRES bv ltlsynt)
+endforeach()
+
+# A past operator that the values played settle leaves an update that reads a step the
+# run no longer keeps, as the same update without it does.
+revision_history_looks_back(beside_a_settled_past_operator "${_three}"
+	"G (o2[t]:bv[8] = o1[t-4]:bv[8] && O (o1[-1]:bv[8] = {6}:bv[8]))"
+	"no update was performed.*o1\\[9\\] := 9" "Updated specification|o2\\[[789]\\] :=")
+

@@ -901,8 +901,8 @@ struct run_revision {
 	/// Per part of original_spec, the step its goals count from (0 when
 	/// missing); set by update() and reset().
 	std::vector<int_t> part_goal_start_;
-	/// Per stream an update brought, the first step the run has it at; set by
-	/// update() and reset().
+	/// Per stream an update brought, or brought back, the first step the run
+	/// has it at; set by update() and reset().
 	std::map<std::string, int_t> stream_since_;
 };
 
