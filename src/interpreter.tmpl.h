@@ -11210,14 +11210,15 @@ result<std::optional<typename interpreter<node>::update_plan>>
 	// others, an output that is free at some step.
 	reader ask(satisfiable, reserved, time_point);
 	bool reads_choice = false;
-	std::set<std::string> asked_about;
+	std::set<std::string> asked_about, looked_at;
 	std::vector<std::string> open;
+	// an output can read its own past
 	auto look_at = [&](const std::string& name,
 		const std::set<std::string>& its_reads)
 	{
 		asked_about.insert(name);
 		for (const std::string& read : its_reads)
-			if (!asked_about.contains(read)) open.push_back(read);
+			if (looked_at.insert(read).second) open.push_back(read);
 	};
 	for (const auto& [name, of] : now) {
 		for (const std::string& read : of.outputs_read)
@@ -11256,8 +11257,10 @@ result<std::optional<typename interpreter<node>::update_plan>>
 				[&](const auto& n) { return asked_about.contains(n); }))
 					continue;
 			if (original_spec[i].first.size() != 1) continue;
-			const trefs of_part = always_bodies_of<node>(
-				original_spec[i].first.front()->get());
+			// with what it asks of fixed steps
+			tref part = from_here(original_spec[i].first.front()->get());
+			if (!part) part = original_spec[i].first.front()->get();
+			const trefs of_part = always_bodies_of<node>(part);
 			all.insert(all.end(), of_part.begin(), of_part.end());
 		}
 		auto kept = [&]() -> result<bool> {
