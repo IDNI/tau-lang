@@ -88,31 +88,54 @@ inline std::string stored_line_note(std::string_view text) {
 }
 
 /**
- * @brief The hint for a specification that did not parse because the line or
+ * @brief The hint for a specification that was refused because the line or
  * the statement at @p stop is a command of the REPL, as `sat G (...)` in a
- * file is; "" when it is none.
+ * file is; "" when it is none. When @p stop is npos the text has parsed, and
+ * `set z = 0` in it is a formula: then a line is a command only when it is a
+ * statement of words alone, as `set charvar off`, a product of variables.
  */
 inline std::string command_in_specification_note(const std::string& text,
 	size_t stop)
 {
 	const live_text live = scan_live_text(text);
 	const std::string_view t = live.text;
-	stop = stop < t.size() ? stop : 0;
-	const std::string_view before = t.substr(0, stop);
-	const size_t line = before.rfind('\n') + 1;
-	size_t statement = 0;
+	const bool known = stop < t.size();
+	const std::string_view before = t.substr(0, known ? stop : t.size());
+	std::vector<size_t> starts{ 0 };
 	for (size_t k = 0; k + 1 < before.size(); ++k)
-		if (t[k] == '.' && std::isspace(static_cast<unsigned char>(t[k + 1])))
-			statement = k + 1;
-	for (const size_t from : { line, statement }) {
+		if ((t[k] == '.' && std::isspace(static_cast<unsigned char>(t[k + 1])))
+			|| (!known && t[k] == '\n')) starts.push_back(k + 1);
+	if (known) starts = { before.rfind('\n') + 1, starts.back() };
+	static constexpr std::string_view blank = " \t\r\n";
+	auto word_char = [](char c) {
+		return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+	// neither what stands before the line nor what follows it goes on with it
+	auto words_alone = [&](size_t begin) {
+		const size_t p = begin ? t.find_last_not_of(blank, begin - 1)
+			: std::string_view::npos;
+		if (p != std::string_view::npos && !word_char(t[p])
+			&& std::string_view(".)]}'").find(t[p]) == std::string_view::npos)
+				return false;
+		size_t e = begin;
+		while (e < t.size() && (word_char(t[e]) || t[e] == ' '
+			|| t[e] == '\t')) ++e;
+		if (e < t.size() && t[e] == '.') return true;
+		const size_t n = t.find_first_not_of(blank, e);
+		return n == std::string_view::npos
+			|| (n > e && (word_char(t[n]) || t[n] == '('));
+	};
+	for (const size_t from : starts) {
 		const std::string_view at = t.substr(from);
 		const command_head h = command_head_of(at);
 		const std::string word(at.substr(h.begin, h.end - h.begin));
 		if (word.size() > 2 && h.argument && std::ranges::find(
-			repl_command_words, word) != repl_command_words.end())
+			repl_command_words, word) != repl_command_words.end()
+			&& (known || words_alone(from + h.begin)))
 				return "`" + word + "` is a command of the REPL, and a "
-					"specification holds formulas only: `tau -e \"" + word
-					+ " ...\"` runs the command";
+					"specification holds formulas only: " + (word == "set"
+						? "an option is given beside the file, as in "
+							"`tau --time-limit 5 FILE`"
+						: "`tau -e \"" + word + " ...\"` runs the command");
 	}
 	return {};
 }

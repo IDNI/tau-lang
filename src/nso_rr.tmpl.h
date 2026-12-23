@@ -376,11 +376,11 @@ tref nso_rr_apply(const rewriter::rule& r, const tref& n) {
 	// replayed after the setting flips. Construction hooks also matter
 	// independently of widening: substituting identical arguments in
 	// x = y folds it to T only when the caller enables hooks.
-	using cache_t = std::map<std::tuple<rewriter::rule, tref, bool, bool>,
+	using cache_t = std::map<std::tuple<rewriter::rule, tref, bool, int>,
 		tref>;
 	static cache_t& cache = tree<node>::template create_cache<cache_t>();
 	const bool widening = pack_widening_active<node>();
-	const bool hooks = tree<node>::use_hooks;
+	const int hooks = hooks_state<node>();
 	if (auto it = cache.find({r, n, widening, hooks}); it != cache.end()) {
 		if (rule_counting) count_rule_application(it->second);
 		return it->second;
@@ -441,10 +441,10 @@ tref nso_rr_apply_unless_earlier(const rewriter::rules& rs, size_t i,
 	// n in other lists too), and on the settings nso_rr_apply(rule, n)
 	// keys on, for the same reasons.
 	using cache_t = std::map<std::tuple<rewriter::rule, rewriter::rules,
-		tref, bool, bool>, tref>;
+		tref, bool, int>, tref>;
 	static cache_t& cache = tree<node>::template create_cache<cache_t>();
 	const bool widening = pack_widening_active<node>();
-	const bool hooks = tree<node>::use_hooks;
+	const int hooks = hooks_state<node>();
 	rewriter::rules earlier_rules;
 	earlier_rules.reserve(earlier.size());
 	for (size_t j : earlier) earlier_rules.push_back(rs[j]);
@@ -525,11 +525,11 @@ template <NodeType node>
 tref nso_rr_apply(const rewriter::rules& rs, tref n) {
 #ifdef TAU_CACHE
 	// A hit bypasses the single-rule cache. Use both settings here too.
-	using cache_t = std::map<std::tuple<rewriter::rules, tref, bool, bool>,
+	using cache_t = std::map<std::tuple<rewriter::rules, tref, bool, int>,
 		tref>;
 	static cache_t& cache = tree<node>::template create_cache<cache_t>();
 	const bool widening = pack_widening_active<node>();
-	const bool hooks = tree<node>::use_hooks;
+	const int hooks = hooks_state<node>();
 	// A hit here would skip every rule application below; while rules
 	// are counted, the applications run and hit their own cache instead.
 	if (!rule_counting)
@@ -1657,18 +1657,202 @@ result<tref> apply_rules_until_repeat(const rewriter::rules& rules, tref fm) {
 	}
 }
 
-// nso_rr_apply(nso_rr), or with @p run nso_rr_apply_to_run(nso_rr): they
-// differ in how the expanded formula is delayed.
+// The rules @p rules as the fixed points are calculated with them over finite
+// traces: each formula with the constraints of its comparisons
+// (guard_reads_outside_trace), since every round of the calculation folds.
 template <NodeType node>
-static result<tref> expand_and_delay(const rr<node>& nso_rr, bool run) {
+static result<rewriter::rules> rules_over_finite(const rewriter::rules& rules)
+{
+	using tau = tree<node>;
+	result<rewriter::rules> r;
+	trace_guards<node> guards;
+	guards.with_calls = true;
+	rewriter::rules out;
+	for (const auto& [head, body] : rules) {
+		tref b = body->get();
+		if (tau::get(b).is(tau::wff)) {
+			TAU_TRY(b, comparisons_over_finite<node>(b, guards));
+		}
+		use_hooks_guard<node> hooks_on(true);
+		out.emplace_back(head, tau::geth(tau::reget(b)));
+	}
+	return r.with_value(std::move(out));
+}
+
+// The rules of @p nso_rr that its main formula reaches, with the calls in their
+// bodies of definitions without an index expanded by @p rules, the rules of
+// @p nso_rr with captures: an argument is then in the comparisons that read it.
+// @p fpcalls: fixed_point_transformer. The result has captures.
+template <NodeType node>
+static result<rr<node>> with_definitions_in_bodies_expanded(
+	const rr<node>& nso_rr, const rewriter::rules& rules,
+	const std::unordered_map<rr_sig, rr_sig>& fpcalls)
+{
+	using tau = tree<node>;
+	result<rr<node>> r;
+	rewriter::rules plain;
+	for (const auto& rule : rules) {
+		const rr_sig sig = get_rr_sig<node>(tau::trim(rule.first->get()));
+		if (sig.offset_arity == 0 && !fpcalls.contains(sig))
+			plain.push_back(rule);
+	}
+	rr<node> out = rules_reached_from_main<node>(nso_rr);
+	for (auto& [head, body] : out.rec_relations) {
+		TAU_TRY(tref expanded, apply_rules_until_repeat<node>(plain,
+			body->get()));
+		if (expanded != body->get())
+			body = tau::geth(canonize_quantifier_ids<node>(expanded));
+	}
+	out = transform_ref_args_to_captures<node>(out);
+	out.rec_relations = order_rules_most_specific_first<node>(
+		out.rec_relations);
+	return r.with_value(std::move(out));
+}
+
+// The first call in @p fm that asks the fixed point of a recurrence of
+// @p nso_rr for a value of another step, or nullptr. A comparison in the
+// recurrence that reads that value is decided by whether the step exists, and
+// shows only once the calls are expanded; the calculation has folded it by then.
+// @p fpcalls: fixed_point_transformer.
+template <NodeType node>
+static tref fixed_point_of_other_step(const rr<node>& nso_rr,
+	const std::unordered_map<rr_sig, rr_sig>& fpcalls, tref fm)
+{
+	using tau = tree<node>;
+	// a value reads what the definitions read that it calls: `f(1)` with
+	// `f(y) := o1[t+1] & y`
+	auto reads_other = [&nso_rr](tref value) {
+		return reads_other_steps<node>(value) || std::ranges::any_of(
+			tau::get(value).select_all(is<node, tau::ref>),
+			[&nso_rr](tref c) {
+				if (second_order::is_application<node>(c)) return false;
+				const auto reached = rules_reached_by_call<node>(
+					nso_rr, get_rr_sig<node>(c));
+				return std::ranges::any_of(reached.rec_relations,
+					[](const rewriter::rule& rule) {
+						return reads_other_steps<node>(
+							rule.second->get()); });
+			});
+	};
+	auto takes_other_step = [&reads_other](tref call) {
+		if (second_order::is_application<node>(call)) return false;
+		return std::ranges::any_of(ref_arg_terms<node>(call), reads_other);
+	};
+	for (tref call : tau::get(fm).select_all(is<node, tau::ref>)) {
+		auto it = fpcalls.find(get_rr_sig<node>(call));
+		if (it == fpcalls.end()) continue;
+		bool takes = takes_other_step(call);
+		for (const auto& rule : rules_reached_by_call<node>(nso_rr,
+			it->second).rec_relations)
+		{
+			const auto& body = tau::get(rule.second->get());
+			takes = takes || std::ranges::any_of(body.select_all(
+					is<node, tau::ref>), takes_other_step)
+				|| (body.is(tau::bf)
+					&& reads_other_steps<node>(body.get()));
+		}
+		if (takes) return call;
+	}
+	return nullptr;
+}
+
+// Whether @p n compares terms that have no type by an order.
+template <NodeType node>
+bool orders_untyped_terms(tref n) {
+	using tau = tree<node>;
+	const auto& t = tau::get(n);
+	if (!t.is(tau::wff) || !t.has_child()) return false;
+	switch (t[0].value.nt) {
+	case tau::bf_lt: case tau::bf_nlt: case tau::bf_lteq: case tau::bf_nlteq:
+	case tau::bf_gt: case tau::bf_ngt: case tau::bf_gteq: case tau::bf_ngteq:
+	case tau::bf_interval: return compares_untyped_terms<node>(t[0].get());
+	default: return false;
+	}
+}
+
+// The first `<=`, `>=` or interval between terms without a type that reads another
+// step in a rule the fixed points called in @p fm reach, or nullptr. Where the step
+// does not exist it is true between numbers, whose `<=` is the negation of `>`, and
+// false in a Boolean algebra; the calculation has to know which before it folds.
+// @p fpcalls: fixed_point_transformer.
+template <NodeType node>
+static tref untyped_order_of_other_step(const rr<node>& nso_rr,
+	const std::unordered_map<rr_sig, rr_sig>& fpcalls, tref fm)
+{
+	using tau = tree<node>;
+	auto depends = [](tref n) {
+		if (!orders_untyped_terms<node>(n)) return false;
+		const auto& op = tau::get(n)[0];
+		return !op.is(tau::bf_lt) && !op.is(tau::bf_nlt)
+			&& !op.is(tau::bf_gt) && !op.is(tau::bf_ngt)
+			&& reads_other_steps<node>(n);
+	};
+	for (tref call : tau::get(fm).select_all(is<node, tau::ref>)) {
+		auto it = fpcalls.find(get_rr_sig<node>(call));
+		if (it == fpcalls.end()) continue;
+		for (const auto& rule : rules_reached_by_call<node>(nso_rr,
+			it->second).rec_relations)
+				if (tref order = tau::get(rule.second->get())
+					.find_top(depends)) return order;
+	}
+	return nullptr;
+}
+
+/** @internal @copydoc expand_calls @endinternal */
+template <NodeType node>
+result<tref> expand_calls(const rr<node>& nso_rr, bool finite) {
 	using tau = tree<node>;
 	result<tref> r;
-	LOG_TRACE << "nso_rr_apply/nso_rr: " << LOG_RR(nso_rr);
-	LOG_DEBUG << "Applying the recurrence relations of the spec: "
-		<< LOG_RR(nso_rr);
 	rr<node> rr_ = transform_ref_args_to_captures<node>(nso_rr);
 	rr_.rec_relations = order_rules_most_specific_first<node>(
 		rr_.rec_relations);
+	// the calls the fixpoint pass computes, by their offset-free signature
+	const fixed_point_transformer<node> fpt(rr_);
+	const auto& fpcalls = fpt.fpcalls;
+	auto has_fpcall = [&fpt](tref fm) { return fpt.holds_fpcall(fm); };
+	// the rules as calculated with over finite traces, and before their
+	// comparisons are constrained
+	std::optional<rewriter::rules> finite_rules;
+	std::optional<rr<node>> expanded;
+	// the fixed points of the calls in @p fm put in their place
+	auto calculate = [&](tref fm) -> result<tref> {
+		result<tref> r;
+		if (!finite || !has_fpcall(fm)) return calculate_all_fixed_points<
+			node>(rr<node>(rr_.rec_relations, tau::geth(fm)));
+		if (!expanded && fixed_point_of_other_step<node>(rr_, fpcalls, fm)) {
+			TAU_TRY(expanded, with_definitions_in_bodies_expanded<node>(
+				nso_rr, rr_.rec_relations, fpcalls));
+			finite_rules.reset();
+		}
+		if (tref call = expanded ? fixed_point_of_other_step<node>(
+			*expanded, fpcalls, fm) : nullptr; call)
+				return r.with_error(code::unsupported_operation,
+					"over finite traces the fixed point of a "
+					"recurrence is not computed yet for a value of "
+					"another step (x[t-1], x[t+1]), which need not "
+					"exist: write the value to a stream and call the "
+					"recurrence with that stream",
+					{{label::value, truncate_for_message(
+						TAU_TO_STR(call))}});
+		if (tref order = !bodies_typed_next ? nullptr
+			: untyped_order_of_other_step<node>(
+				expanded ? *expanded : rr_, fpcalls, fm); order)
+				return r.with_error(code::unsupported_operation,
+					"over finite traces the fixed point of a "
+					"recurrence is not computed yet for an order "
+					"without a type that reads another step (x[t-1], "
+					"x[t+1]): what it says where the step does not "
+					"exist depends on the type: write the types in "
+					"the definition",
+					{{label::value, truncate_for_message(
+						TAU_TO_STR(order))}});
+		if (!finite_rules) {
+			TAU_TRY(finite_rules, rules_over_finite<node>(
+				(expanded ? *expanded : rr_).rec_relations));
+		}
+		return calculate_all_fixed_points<node>(
+			rr<node>(*finite_rules, tau::geth(fm)));
+	};
 	// before the fixpoints, which expand their calls rule by rule
 	{
 		TAU_TRY(tref checked, refuse_undecided_calls<node>(
@@ -1676,7 +1860,7 @@ static result<tref> expand_and_delay(const rr<node>& nso_rr, bool run) {
 		(void)checked;
 	}
 	TAU_TRY(tref main, r.measure("calculate_fixed_points", [&] {
-		return calculate_all_fixed_points<node>(rr_);
+		return calculate(rr_.main->get());
 	}));
 	// Substitute function and recurrence relation definitions.
 	TAU_TRY(tref new_main, r.measure("apply_rec_relations", [&] {
@@ -1689,16 +1873,14 @@ static result<tref> expand_and_delay(const rr<node>& nso_rr, bool run) {
 	// expand what their values bring in, until no call is left to
 	// calculate (or a formula repeats).
 	{
-		const fixed_point_transformer<node> fpt(rr_);
 		std::unordered_set<tref> seen{ new_main };
-		while (fpt.holds_fpcall(new_main)) {
+		while (has_fpcall(new_main)) {
 			check_limits();
 			// the fixpoint calculation expects canonical ids
 			if (new_main != main)
 				new_main = canonize_quantifier_ids<node>(new_main);
 			TAU_TRY(tref again, r.measure("calculate_fixed_points", [&] {
-				return calculate_all_fixed_points<node>(
-					rr<node>(rr_.rec_relations, tau::geth(new_main)));
+				return calculate(new_main);
 			}));
 			if (again == new_main || !seen.insert(again).second) break;
 			TAU_TRY(new_main, r.measure("apply_rec_relations", [&] {
@@ -1718,6 +1900,39 @@ static result<tref> expand_and_delay(const rr<node>& nso_rr, bool run) {
 	// outer quantifier holds the larger id.
 	if (new_main != main)
 		new_main = canonize_quantifier_ids<node>(new_main);
+	return r.with_value(new_main);
+}
+
+// nso_rr_apply(nso_rr), or with @p run nso_rr_apply_to_run(nso_rr): they
+// differ in how the expanded formula is delayed.
+template <NodeType node>
+static result<tref> expand_and_delay(const rr<node>& nso_rr, bool run) {
+	using tau = tree<node>;
+	result<tref> r;
+	LOG_TRACE << "nso_rr_apply/nso_rr: " << LOG_RR(nso_rr);
+	LOG_DEBUG << "Applying the recurrence relations of the spec: "
+		<< LOG_RR(nso_rr);
+	const bool finite = ltl_finite_routing() && !reads_as_written;
+	const bool calls = calls_definition<node>(nso_rr.main->get());
+	// Over finite traces a comparison is decided first by whether the steps it
+	// reads exist, and an argument is a read of the comparison it stands in
+	// (`p(o1[t-1])` with `p(x) := x = x`): where one reads another step, nothing
+	// is folded before the calls are expanded and the constraints written.
+	const bool waits = finite && calls
+		&& (reads_other_steps<node>(nso_rr.main->get())
+			|| std::ranges::any_of(nso_rr.rec_relations,
+				[](const rewriter::rule& rule) {
+					return reads_other_steps<node>(
+						rule.second->get()); }));
+	tref new_main = nullptr;
+	{
+		std::optional<use_hooks_guard<node>> hooks_off;
+		if (waits) hooks_off.emplace(false);
+		TAU_TRY(new_main, expand_calls<node>(nso_rr, finite));
+	}
+	// the constraints of a formula read under `ltl-semantics finite`, over
+	// the traces read now
+	if (!ltl_finite_reading()) new_main = end_guards_held<node>(new_main);
 	// A specification read whole that states definitions keeps them, and
 	// the formulas that call them, as written (shift_forward_references),
 	// and a function body is never shifted: the expanded formula is delayed
@@ -1727,8 +1942,16 @@ static result<tref> expand_and_delay(const rr<node>& nso_rr, bool run) {
 	// (shift_forward_references_of_wff), so the formula gets the answer of
 	// the same formula written in place. A command line that defers the
 	// delay to a later command keeps the formula as it is.
-	if (!defer_past_forward_shift && !ltl_finite_reading()
-		&& max_forward_offset<node>(new_main) > 0)
+	// A body without types is typed next (applied_bodies_typed), and only then
+	// are its comparisons constrained and its starred reads decided.
+	const bool typed_next = bodies_typed_next
+		&& !calls_definition<node>(new_main)
+		&& tau::get(new_main).find_top(is_untyped_term<node>);
+	const bool starred_next = typed_next && !reads_as_written
+		&& !ltl_finite_reading() && has_weak_read<node>(new_main);
+	if (!defer_past_forward_shift && !ltl_finite_reading() && !starred_next
+		&& (max_forward_offset<node>(new_main) > 0
+			|| (calls && has_weak_read<node>(new_main))))
 	{
 		// asked here and not at the parse: every call is expanded, one
 		// of a recurrence too, and has the types of the formula
@@ -1744,6 +1967,39 @@ static result<tref> expand_and_delay(const rr<node>& nso_rr, bool run) {
 				new_main = negations_moved_in<node>(new_main,
 					validity_asked);
 		TAU_TRY(new_main, shift_forward_references<node>(new_main));
+	}
+	if (reads_as_written) new_main = strip_weak_marks<node>(new_main);
+	// A constant of type tau can have been read over infinite traces, whose
+	// reads before step 0 have no constraint. A call left is of a definition
+	// that is not here: the formula waits for it as typed.
+	if (finite && !defer_past_forward_shift
+		&& !calls_definition<node>(new_main))
+	{
+		trace_guards<node> guards;
+		guards.past_end = calls;
+		// a definition read over infinite traces
+		guards.refuse_orders_over_bits = calls && !nso_rr.as_typed
+			&& std::ranges::any_of(nso_rr.rec_relations,
+				[](const rewriter::rule& rule) {
+					return tau::get(rule.second->get()).find_top(
+						pack_is_lowered_comparison<node>)
+							!= nullptr; });
+		if (typed_next) {
+			if (guards.refuse_orders_over_bits && !r.merge_ok(
+				refuse_orders_over_bits<node>(new_main))) return r;
+		} else {
+			TAU_TRY(new_main, comparisons_over_finite<node>(new_main,
+				guards));
+			if (calls && tau::use_hooks)
+				new_main = tau::reget(new_main);
+		}
+	} else if (!finite && !starred_next) {
+		// a definition read over finite traces, or a starred read that
+		// nothing shifted
+		if (tau::get(new_main).find_top(pack_lowers<node>)) {
+			TAU_TRY(new_main, pack_lower_readings<node>(new_main));
+		}
+		if (calls) new_main = conditions_unmarked<node>(new_main);
 	}
 	LOG_DEBUG << "Main formula with every definition expanded: "
 		<< LOG_FM(new_main);

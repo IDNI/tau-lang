@@ -290,7 +290,7 @@ public:
 
 // The formulas as nodes of the reading (fixpoint_reading.h). The steps count
 // from the step @p from of the formulas; `alive` is the hidden output of the
-// guards of reads past the end (guard_reads_past_end), of the type @p type.
+// guards of reads past the end (guard_reads_outside_trace), of the type @p type.
 template <NodeType tau_node>
 class written_formulas {
 	using tau = tree<tau_node>;
@@ -592,15 +592,8 @@ public:
 			}
 			return out;
 		}
-		clause_expr out{ kind::all };
-		for (const auto& c : read.clauses(n,
-			t.child_is(tau::wff_always) ? warm_up : 0))
-		{
-			auto x = clause(c, n);
-			if (!x) return std::nullopt;
-			out.of.push_back(std::move(*x));
-		}
-		return out.of.size() == 1 ? out.of[0] : out;
+		return clause(read.asked(n,
+			t.child_is(tau::wff_always) ? warm_up : 0), n);
 	}
 };
 
@@ -862,13 +855,13 @@ result<readable_formula> readable(tref fm, int_t start_time, int_t warm_up,
 	// There is no implicit always: a formula whose only temporal operators
 	// are past ones is played as written, and holds at its start.
 	if (!has_temporal_operator<node>(fm)) {
-		// such a constant is a set of programs over finite traces here,
-		// and over infinite ones in a game
+		// the algebra decides whether a constant of type tau is 0 or
+		// equal to another, the pipeline what stands beside it
 		if (finite && tau::get(fm).find_top([](tref n) {
 			const auto& t = tau::get(n);
 			return t.is_ba_constant()
 				&& is_spec_type<node>(t.get_ba_type()); }))
-			return left("a set of programs over finite traces");
+			return left("a constant of type tau under no temporal operator");
 		for (tref v : tau::get(fm).select_top(
 				is_child<node, tau::io_var>))
 			if (!is_io_initial<node>(v))
@@ -1042,10 +1035,8 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 		|| !fm || !tau::get(fm).is(tau::wff))
 			return r.with_value(std::nullopt);
 	const bool finite = ltl_finite_routing();
-	if (finite && start_time > 0)
+	if (finite && (start_time > 0 || warm_up > 0))
 		return left("a finite trace asked from a later step");
-	// before the scope below: the constants of type tau that are merged on
-	// the way are sets of programs over the traces the question is about
 	TAU_TRY(fm, widened<node>(fm));
 	const infinite_traces_scope infinite;
 	const bool_carrier_scope<node> carrier(fm);
@@ -1427,6 +1418,9 @@ result<std::optional<tref>> won_for(tref fm, bool exact) {
 	}
 	const auto g = r.merge_take(std::move(made)).value();
 	if (!g) return r.with_value(std::nullopt);
+	// the game of a formula over finite traces is one over infinite traces
+	// that hold their end (game_of), as in play
+	const infinite_traces_scope infinite;
 	auto _s = r.open("fixpoint_route");
 	auto w = condition_of<node>(*g, exact);
 	if (!w.has_value()) {
@@ -1531,8 +1525,8 @@ tref environment_clause(tref fm, int_t from) {
 }
 
 // The specification of the environment against @p fm, asked from step 0, each
-// clause at its own start (environment_clause). Over finite traces the clauses
-// are those of the @p reading.
+// clause at its own start (environment_clause). Over finite traces a clause is
+// what the @p reading makes of it.
 template <NodeType node>
 tref environment_specification(tref fm,
 	fixpoint_reading<written_formulas<node>>* reading = nullptr)
@@ -1550,9 +1544,8 @@ tref environment_specification(tref fm,
 	}
 	if (!reading) return environment_clause<node>(fm,
 		skeleton_clause_start<node>(fm));
-	for (const auto& c : reading->clauses(fm))
-		of.push_back(environment_clause<node>(c.formula, c.start));
-	return tau::build_wff_or(of);
+	const auto c = reading->asked(fm);
+	return environment_clause<node>(c.formula, c.start);
 }
 
 // The same over finite traces, as a specification over infinite ones. The
@@ -2037,7 +2030,6 @@ result<std::optional<tref>> fixpoint_route_constants(tref fm, bool exact) {
 	using tau = tree<node>;
 	result<std::optional<tref>> r;
 	LOG_TRACE << "fixpoint_route_constants/fm: " << LOG_FM(fm);
-	if (ltl_finite_routing()) return r.with_value(std::nullopt);
 	namespace fr = fixpoint_route_detail;
 	const trefs games = fr::games_of<node>(fm, true);
 	const ltl_part_scope parts(games.size() > 1);

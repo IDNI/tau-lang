@@ -77,7 +77,9 @@ value of `u` too. Making the
 normal form name the input instead was the other way. It is a rule about spelling that
 every later rewrite would have to keep, and it does not help where the common term is
 no input. A guard of time constraints around several rules (`[t <= 0] || (A && B)`, as
-the start at step 0 writes it) is given to each of them (`clauses_behind_guard`).
+the start at step 0 writes it) is given to each of them (`clauses_behind_guard`), and so
+is a guard within that guard: with one rule that reads a step back anywhere, the start
+writes its own around a guard of the author.
 
 **A part is a list of alternatives, strongest first**, and each step plays the first
 one that has an answer. The operator is this list: "phi and psi", then "psi where phi
@@ -377,7 +379,8 @@ An update written at step s holds from step s+1, which is its own step 0.
 - `always [t = 0] -> o1[t] = o2[t-1]` asks o1 at step s+1. As a specification it is
   met by every program, since a clause starts at its deepest lookback, so the value
   of `u` would be T. A value that flows into the update stream and is T only for
-  that reason is kept as its normal form (`asks_before_its_lookback`). A definition it
+  that reason is kept as its normal form (`asks_before_its_lookback`), not one that asks
+  nothing at the first steps of the update either. A definition it
   calls is read with its body: `p()` is the update its body is. A union, a complement or
   a symmetric difference is kept so when one of its operands is. Its normal form is about one
   trace. Where two complements meet, each may ask for inputs of its own, and that normal form
@@ -504,6 +507,14 @@ leaves the revision number alone.
 - A rule is asked at the step it speaks of. One that is written about a step before the
   one being played (a rule delayed with a neighbour that reads ahead, [time.md](time.md))
   has its values played already, and is lost to an update that says nothing of it.
+- Beside a goal the normal form leaves a statement about fixed steps bare, `o1[3] = 1 && F (o1[t] = 0)`,
+  with no `always` around it. It belongs to the always part of its clause (`pwr_always_part`):
+  a revision rebuilds a clause from that part and the goals, and what is in neither is lost.
+  In an update such a condition gets its `always` before the normal form
+  (`conditions_as_statements`), and stays whole: `i3[1] = 1 -> o2[1] = 0` would be two clauses to try
+  one by one, and no program can promise the first, i3[1] = 0. When the rules of a part are lost to an
+  update of fixed steps and goals, the run says so in a warning, as such an update puts no other rule in
+  their place.
 - A statement about fixed steps (`o1[3] = 0`) is asked at the last step it names
   (`pwr_fixed_at_their_step`), and at an earlier named step the outputs of the later ones
   are still open (`pwr_free_where_named`). Read as given at a step before their own, they
@@ -530,6 +541,10 @@ leaves the revision number alone.
 
 ## What is missing
 
+- A choice on the step, `[t = 0] ? (A && B) : (C && D)`, is one clause, `[t = 0] && A && B || [t != 0] && C && D`,
+  whose two operands both read streams, so `clauses_behind_guard` finds no guard in it. An update of
+  the output of A and C revises B and D as well. With one `? :` for each output they are parts of
+  their own.
 - An update that names no step and refutes a rule with memory for good ends the rule.
   With `o1[t] = o1[t-1] + 1` over two bits running, `always o1[t] != 0` leaves only itself,
   although the two agree at three steps of four.

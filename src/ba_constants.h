@@ -211,8 +211,8 @@ struct ba_constants {
 	 *
 	 * The owner of a sweep calls this after a sweep that completed, with
 	 * the full set of nodes that survived it; tree::clear_caches() also
-	 * runs the gc callbacks, with sets that are not survivor sets, which is
-	 * why this is not one of them. A constant handed out since the
+	 * runs the gc callbacks, with an empty set though every node stays,
+	 * which is why this is not one of them. A constant handed out since the
 	 * previous call survives this one, so a get() racing with a sweep never
 	 * loses the id it returns.
 	 * @param survivors Every node of the store after the sweep.

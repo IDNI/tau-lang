@@ -686,6 +686,77 @@ inline bool ltl_finite_reading() {
 	return ltl_finite_decision || ltl_finite_routing();
 }
 
+/// True while the reads of streams stay as written over finite traces, without
+/// the constraints of guard_reads_outside_trace. `solve` and `lgrs` look for
+/// values, and take each read as a variable. A formula parsed without its types
+/// does not show which of its comparisons are negations: it gets the
+/// constraints when its types are inferred.
+inline thread_local bool reads_as_written = false;
+
+/// The extent of reads_as_written.
+struct reads_as_written_scope {
+	bool saved = reads_as_written;
+	reads_as_written_scope() { reads_as_written = true; }
+	~reads_as_written_scope() { reads_as_written = saved; }
+	reads_as_written_scope(const reads_as_written_scope&) = delete;
+	reads_as_written_scope& operator=(const reads_as_written_scope&)
+		= delete;
+};
+
+/// True while a formula is read without its types: no operator in it is written
+/// over the types the engines read (pack_lower_readings) before it has one.
+inline thread_local bool reads_untyped = false;
+
+/// The extent of reads_untyped, where reads_as_written holds too.
+struct reads_untyped_scope {
+	reads_as_written_scope written;
+	bool saved = reads_untyped;
+	reads_untyped_scope() { reads_untyped = true; }
+	~reads_untyped_scope() { reads_untyped = saved; }
+	reads_untyped_scope(const reads_untyped_scope&) = delete;
+	reads_untyped_scope& operator=(const reads_untyped_scope&) = delete;
+};
+
+/// True while the calls of a constant of type tau are expanded, whose bodies are
+/// typed with it afterwards (applied_bodies_typed). The comparisons of an expanded
+/// formula with a term that has no type are constrained there over finite traces,
+/// and their starred reads decided there over infinite ones, not before: `a <= b` is
+/// a negation over numbers and none over a Boolean algebra.
+inline thread_local bool bodies_typed_next = false;
+
+/// The extent of bodies_typed_next.
+struct bodies_typed_next_scope {
+	bool saved = bodies_typed_next;
+	explicit bodies_typed_next_scope(bool on) { bodies_typed_next = on; }
+	~bodies_typed_next_scope() { bodies_typed_next = saved; }
+	bodies_typed_next_scope(const bodies_typed_next_scope&) = delete;
+	bodies_typed_next_scope& operator=(const bodies_typed_next_scope&)
+		= delete;
+};
+
+/// The extent in which a constant of type tau is decided, normalized, split or
+/// combined with others. Such a constant is one value, the set of the programs
+/// of its specification, so it is read over the traces `ltl-semantics` names
+/// wherever it is asked, also inside an LTL decision, whose own checks read
+/// infinite ones (ltl_finite_routing). Read by the place, `X = 0` held at the
+/// command while a decision found a stream equal to X and not 0.
+struct tau_constant_traces_scope {
+	size_t depth = std::exchange(ltl_decision_depth, 0);
+	bool finite = std::exchange(ltl_finite_decision, false);
+	bool written = std::exchange(reads_as_written, false);
+	bool typed_next = std::exchange(bodies_typed_next, false);
+	tau_constant_traces_scope() {}
+	~tau_constant_traces_scope() {
+		bodies_typed_next = typed_next;
+		reads_as_written = written;
+		ltl_decision_depth = depth;
+		ltl_finite_decision = finite;
+	}
+	tau_constant_traces_scope(const tau_constant_traces_scope&) = delete;
+	tau_constant_traces_scope& operator=(
+		const tau_constant_traces_scope&) = delete;
+};
+
 /// The decisions of compiled sets of programs running on this thread, each one
 /// a program_set_decision_scope.
 inline thread_local size_t program_set_decision_depth = 0;
@@ -830,7 +901,8 @@ struct tau_constant_shift_scope {
 /// refuses it (start_reads_at_zero). Only a formula its command reads over
 /// infinite traces is rewritten, by the trace semantics in force when the
 /// command runs (a `set ltl-semantics` before it on the same line counts):
-/// over finite traces the old start stays. A definition
+/// over finite traces each comparison says itself whether the step it reads
+/// exists (guard_reads_outside_trace). A definition
 /// is read where it is called, and a formula the engine builds is not
 /// rewritten. While it is set, the always statements of a formula that
 /// starts at step 0 are delayed as one group, and those of any other formula
@@ -925,7 +997,7 @@ inline constexpr const char* ltl_alive_prop = "__alive";
 
 /// The hidden output stream that is 1 at every step of a finite trace. A
 /// comparison that can read past the end is guarded by a read of it at the
-/// same distance (guard_reads_past_end), so that a step past the end makes
+/// same distance (guard_reads_outside_trace), so that a step past the end makes
 /// the comparison false (a plain read) or true (a starred read) whatever
 /// the normalizer later does to the comparison itself.
 inline constexpr const char* ltl_alive_stream = "o__ltl_alive";

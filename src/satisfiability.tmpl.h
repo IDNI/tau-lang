@@ -248,6 +248,17 @@ uint64_t verdict_budget_fingerprint() {
 		ba_options_fingerprint(seed));
 }
 
+/// Empties @p cache when the budgets are no longer @p budget, those of its rows.
+/// Called before a lookup and again before a store: a question asked in between
+/// can have left the rows of its own budgets there (under `ltl-semantics finite`
+/// a command reads finite traces and a decision inside it infinite ones), and a
+/// row stored among them would answer for both.
+template <NodeType node>
+void drop_rows_of_other_budgets(auto& cache, uint64_t& budget) {
+	const uint64_t now = verdict_budget_fingerprint<node>();
+	if (now != budget) cache.clear(), budget = now;
+}
+
 /**
  * @internal
  * @brief Print a diagnostic message describing a fixpoint computation's
@@ -4104,18 +4115,15 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 			&& continuation_schedule_answered != answered_before
 				? continuation_use::verdict : continuation_use::head;
 	};
-	auto remember = [&](tref f, tref v) -> tref {
-		return cache.emplace(cache_key(f, store_use()), v).first->second;
-	};
 	// The continuation depends on the runtime budgets (the synthesis
 	// knobs, the algebras' options); a change between two queries must
 	// not return the first one's result.
 	static uint64_t cache_budget = verdict_budget_fingerprint<node>();
-	if (const uint64_t fp = verdict_budget_fingerprint<node>(); fp != cache_budget)
-	{
-		cache.clear();
-		cache_budget = fp;
-	}
+	auto remember = [&](tref f, tref v) -> tref {
+		drop_rows_of_other_budgets<node>(cache, cache_budget);
+		return cache.emplace(cache_key(f, store_use()), v).first->second;
+	};
+	drop_rows_of_other_budgets<node>(cache, cache_budget);
 	if (auto it = cache.find(cache_key(fm, use)); it != cache.end())
 		return r.with_assert_check_value(it->second);
 	if (use == continuation_use::verdict) {
@@ -4356,6 +4364,8 @@ result<tref> pin_written_warm_ups(tref fm) {
 		return r.with_assert_check_error(code::invalid_argument,
 			messages::invalid_arguments);
 	}
+	// over finite traces every clause starts at step 0
+	if (ltl_finite_routing()) return r.with_value(fm);
 	// New nodes are built raw: a construction hook could fold a literal
 	// of a clause that is still to be read.
 	auto raw = [](auto&& build) {
@@ -4402,35 +4412,6 @@ result<tref> pin_written_warm_ups(tref fm) {
 				shifted_vars(*nf)));
 		}
 		return kept;
-	};
-	// Over finite traces a clause whose body normalizes to a constant still
-	// starts at its written lookback, and the trace may end before it
-	// (README "Finite traces"): `always F` from step k holds on a trace
-	// that ends before k, `sometimes T` from step k needs a step k. The
-	// construction hooks fold a marker beside a constant, so such a
-	// clause is written with the time constraint of its start instead:
-	// `always [t < k]` and `sometimes [t >= k]`. A formula without
-	// temporal operator (one clause body, read at every step; it reads
-	// fixed steps only when it comes from the user, check_spec_time) is
-	// left as before.
-	const bool finite = ltl_finite_routing();
-	bool implicit_always = false;
-	auto normalizes_to = [&](tref n, bool value) -> bool {
-		if (!finite || implicit_always || is_temporal(n)) return false;
-		auto nf = r.merge_take(normalize_non_temp<node>(tau::reget(n)));
-		if (!nf) { failed = true; return false; }
-		return *nf && (value ? tau::get(*nf).equals_T()
-			: tau::get(*nf).equals_F());
-	};
-	auto clock = [&](bool before, int_t k) {
-		return raw([&] {
-			tref t = tau::get(tau::ctnvar, "t");
-			tref num = tau::get_num(static_cast<uint64_t>(k));
-			return before ? tau::build_wff_always(
-					tau::build_wff_ctn_lt(t, num))
-				: tau::build_wff_sometimes(
-					tau::build_wff_ctn_gteq(t, num));
-		});
 	};
 	// The deepest io variable of @p n and its shift.
 	auto written = [&](tref n) -> std::pair<tref, int_t> {
@@ -4504,14 +4485,6 @@ result<tref> pin_written_warm_ups(tref fm) {
 		if (has_ref(s)) return s;
 		auto [deepest, k] = written(s);
 		if (k == 0 || kept_lookback(s) >= k) return s;
-		if (i == 0) {
-			const auto nt = tau::get(s)[0].value.nt;
-			tref body = tau::get(s)[0].child(0);
-			if (nt == tau::wff_always && normalizes_to(body, false))
-				return clock(true, k);
-			if (nt == tau::wff_sometimes && normalizes_to(body, true))
-				return clock(false, k);
-		}
 		return with_body(s, i, pin_body(tau::get(s)[0].child(i),
 			deepest, positive));
 	};
@@ -4637,26 +4610,9 @@ result<tref> pin_written_warm_ups(tref fm) {
 			if (!refs && k > 0) {
 				if (positive) {
 					const bool one_statement = n == whole;
-					if (one_statement && kept_lookback(merged) >= k) {
-						// its warm-up is kept as written
-					} else if (normalizes_to(merged, false)) {
-						// A constant conjunct holds even on a trace
-						// ending before k. Only the other conjuncts
-						// can be discharged by ending the trace early.
-						trefs fixed;
-						leaves.clear();
-						collect(merged);
-						for (tref c : leaves)
-							if (reads_no_stream_or_time<node>(c))
-								fixed.push_back(c);
-						tref end = clock(true, k);
-						repl[aw[0]] = fixed.empty() ? end : raw([&] {
-							return tau::build_wff_and(end,
-								tau::build_wff_always(tau::build_wff_and(fixed)));
-						});
-						for (size_t i = 1; i < aw.size(); ++i)
-							repl[aw[i]] = tau::_T();
-					} else for (size_t i = 0; i < aw.size(); ++i) {
+					// a warm-up kept as written needs no marker
+					if (!one_statement || kept_lookback(merged) < k)
+					for (size_t i = 0; i < aw.size(); ++i) {
 						if (!one_statement
 							&& kept_lookback(bodies[i]) >= k) continue;
 						repl[aw[i]] = with_body(aw[i], 0,
@@ -4668,10 +4624,8 @@ result<tref> pin_written_warm_ups(tref fm) {
 				// part's warm-up.
 				} else for (size_t i = 0; i < aw.size(); ++i) {
 					if (kept_lookback(bodies[i]) >= k) continue;
-					repl[aw[i]] = normalizes_to(bodies[i], false)
-						? clock(true, k)
-						: with_body(aw[i], 0, pin_body(
-							bodies[i], deepest, false));
+					repl[aw[i]] = with_body(aw[i], 0, pin_body(
+						bodies[i], deepest, false));
 				}
 			}
 		}
@@ -4736,7 +4690,6 @@ result<tref> pin_written_warm_ups(tref fm) {
 	// every step: from the user it reads streams at fixed steps only (a
 	// time t outside every temporal operator is refused, check_spec_time),
 	// which says the same at every step.
-	implicit_always = !is_temporal(fm);
 	tref pfm = pin_past(fm, true);
 	if (failed) return r;
 	core = pfm;
@@ -5300,10 +5253,7 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 	// the budgets moved.
 	static uint64_t cache_budget = verdict_budget_fingerprint<node>();
 	const uint64_t asked_budget = verdict_budget_fingerprint<node>();
-	if (asked_budget != cache_budget) {
-		cache.clear();
-		cache_budget = asked_budget;
-	}
+	drop_rows_of_other_budgets<node>(cache, cache_budget);
 	if (!output) {
 		if (auto it = cache.find(cache_key); it != cache.end())
 			return r.with_assert_check_value(it->second);
@@ -5312,8 +5262,10 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 	auto memoize = [&](bool value) {
 #ifdef TAU_CACHE
 		// A constant of type tau asked about meanwhile sets the game of a
-		// revision aside (tau_ba_detail::own_question_scope): the memo is
-		// that question's then, and this verdict is none of its.
+		// revision aside (tau_ba_detail::own_question_scope), and one over
+		// other traces leaves its own rows: this verdict is stored under the
+		// budgets it was asked with, or not at all.
+		drop_rows_of_other_budgets<node>(cache, cache_budget);
 		if (cache_budget == asked_budget)
 			cache.emplace(cache_key, value);
 #endif // TAU_CACHE

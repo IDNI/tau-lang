@@ -35,11 +35,10 @@ add_multiline_repl_test(io_definition_cmd-undefined_stream_leaves_no_trace
 
 # a reserved output name is refused on every path, or it would be solved and
 # never written
-# The second command uses Tau's own one-bit warm-up marker. The
-# refused command must not have given that marker a two-bit type. The query
-# is read over finite traces, where its clause keeps the start of before, at
-# its lookback: over infinite traces every statement starts at step 0, and
-# an until beside a read back is refused there as not supported yet.
+# The refused command must not have given Tau's own one-bit warm-up marker a
+# two-bit type, nor refuse the command after it. The query is read over finite
+# traces: over infinite traces an until beside a read back is refused as not
+# supported yet.
 set(_warmup_query "sat (o1[t]:bv[2] = {1}:bv[2]) U ((o2[t]:bv[2] = {1}:bv[2]) && o3[t-1]:bv[2] = o3[t-1]:bv[2])")
 add_multiline_repl_test(io_def_reserved_prefix-warmup_after_run
 	"reserved internal prefix.*%1: T[\r\n]"

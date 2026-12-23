@@ -690,9 +690,10 @@ std::vector<trefs> parts_by_outputs(const trefs& clauses);
  * The start at step 0 writes the guard of a read back around the whole body,
  * so `always (A && B)` arrives as `[t <= 0] || (A && B)`: one clause, although
  * A and B were written as two. Each part of the conjunction takes the guard
- * for itself, which says the same at every step. An operand that reads a
- * stream is a condition of the specification and no guard: the clause under it
- * stays as it was written.
+ * for itself, which says the same at every step. A guard within the guard, as
+ * where A and B were written behind one `[t > 1] ->`, is taken off the same way.
+ * An operand that reads a stream is a condition of the specification and no
+ * guard: the clause under it stays as it was written.
  * @tparam node Tree node type.
  * @param body Body of an `always` statement, or one conjunct of it.
  * @return The clauses, or @p body alone where there is nothing to split.

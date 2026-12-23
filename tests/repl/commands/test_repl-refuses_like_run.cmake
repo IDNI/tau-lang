@@ -93,15 +93,10 @@ add_repl_test(refuses_like_run-definition_is_closed
 	"%1: T\n.*o1\\[1\\] := "
 	FAIL_REGEX "contradicts itself|free variables|%1: F|%2: |UNKNOWN|ssert|Segmentation|Aborted")
 
-# A stream name Tau generates is no name of the user's. valid decides the
-# negation, whose clause keeps its warm-up with the marker o__warmup; the
-# input is checked once, as written, and the negation is decided as Tau
-# prepared it. Before: the refusal of o__warmup, then UNKNOWN. The until
-# holds at step 0 on a trace with o2 = 1, so its negation is not valid.
-# The formula is read over finite traces, where its clause keeps the start
-# at its lookback and with it the warm-up: over infinite traces every
-# statement starts at step 0, and an until beside a read back is refused
-# there as not supported yet.
+# A stream name Tau generates is no name of the user's: the input is checked
+# once, as written, and valid decides the negation as Tau prepared it. The
+# until holds on a trace of two steps with o2[1] = 1, so its negation is not
+# valid. The formula is read over finite traces.
 set(_generated_marker "!((o1[t]:bv[2] = {1}:bv[2]) U ((o2[t]:bv[2] = {1}:bv[2]) && o3[t-1]:bv[2] = o3[t-1]:bv[2]))")
 add_repl_test(refuses_like_run-valid_generated_marker
 	"set ltl-semantics finite. valid ${_generated_marker}."

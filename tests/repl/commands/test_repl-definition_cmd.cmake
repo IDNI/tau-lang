@@ -1831,3 +1831,152 @@ add_multiline_repl_test(definitions-builtin_until_the_name_is_defined
 	"%1: [{] 254 [}]:bv\\[8\\].*%2: [{] 5 [}]:bv\\[8\\]"
 	STDIN "f(x:bv[8]):bv[8] := neg(x)\\nn f({2}:bv[8])\\nneg(x:bv[8]):bv[8] := x + {3}:bv[8]\\nn f({2}:bv[8])\\nq\\n"
 	FAIL_REGEX "rror|failed|does not call it")
+# An order in a body without types is the order of the type the constant gives it:
+# of the numbers in bv[2] and int[4], `a & b' = 0` in sbf.
+function(untyped_order_test name body values verdict)
+	if(verdict STREQUAL T)
+		set(_other F)
+	else()
+		set(_other T)
+	endif()
+	add_repl_test(definitions-untyped_order_in_a_constant_${name}
+		"p() := ${body}. sat { p() && ${values} }:tau != 0"
+		"%1: ${verdict}[\r\n]"
+		FAIL_REGEX "%1: ${_other}|rror|failed|closed|invalid" NO_TRACE
+		REQUIRES bv)
+endfunction()
+set(_1_2 "o1[0]:bv[2] = {1}:bv[2] && o2[0]:bv[2] = {2}:bv[2]")
+set(_2_1 "o1[0]:bv[2] = {2}:bv[2] && o2[0]:bv[2] = {1}:bv[2]")
+set(_2_2 "o1[0]:bv[2] = {2}:bv[2] && o2[0]:bv[2] = {2}:bv[2]")
+untyped_order_test(less_or_equal "G o1[t] <= o2[t]" "${_1_2}" T)
+untyped_order_test(less_or_equal_broken "G o1[t] <= o2[t]" "${_2_1}" F)
+untyped_order_test(less "G o1[t] < o2[t]" "${_1_2}" T)
+untyped_order_test(less_than_itself "G o1[t] < o2[t]" "${_2_2}" F)
+untyped_order_test(greater "G o1[t] > o2[t]" "${_2_1}" T)
+untyped_order_test(greater_broken "G o1[t] > o2[t]" "${_1_2}" F)
+untyped_order_test(greater_or_equal "G o1[t] >= o2[t]" "${_2_1}" T)
+untyped_order_test(greater_or_equal_broken "G o1[t] >= o2[t]" "${_1_2}" F)
+untyped_order_test(negated "G !(o1[t] <= o2[t])" "${_2_1}" T)
+untyped_order_test(negated_broken "G !(o1[t] <= o2[t])" "${_1_2}" F)
+untyped_order_test(interval "G {1} <= o1[t] <= {2}" "${_2_1}" T)
+untyped_order_test(interval_broken "G {1} <= o1[t] <= {2}"
+	"o1[0]:bv[2] = {3}:bv[2]" F)
+untyped_order_test(ahead "G o1[t+1] <= o2[t]"
+	"o1[1]:bv[2] = {1}:bv[2] && o2[0]:bv[2] = {2}:bv[2]" T)
+untyped_order_test(ahead_broken "G o1[t+1] <= o2[t]"
+	"o1[1]:bv[2] = {2}:bv[2] && o2[0]:bv[2] = {1}:bv[2]" F)
+untyped_order_test(back "G ([t > 0] -> o1[t-1] <= o2[t])"
+	"o1[0]:bv[2] = {1}:bv[2] && o2[1]:bv[2] = {2}:bv[2]" T)
+untyped_order_test(back_broken "G ([t > 0] -> o1[t-1] <= o2[t])"
+	"o1[0]:bv[2] = {2}:bv[2] && o2[1]:bv[2] = {1}:bv[2]" F)
+untyped_order_test(signed "G o1[t] >= 0" "o1[0]:int[4] = {1}:int[4]" T)
+untyped_order_test(signed_broken "G o1[t] >= 0" "o1[0]:int[4] = {-1}:int[4]" F)
+untyped_order_test(sets "G o1[t] <= o2[t]" "o1[0]:sbf = 0 && o2[0]:sbf = 1" T)
+untyped_order_test(sets_broken "G o1[t] <= o2[t]"
+	"o1[0]:sbf = 1 && o2[0]:sbf = 0" F)
+untyped_order_test(through_another "G o1[t] <= o2[t]. q() := p()"
+	"q() && ${_1_2}" T)
+untyped_order_test(beside_a_function "G o1[t] <= o2[t]"
+	"${_1_2} && (ex f all x:sbf f(x) = x)" T)
+# an index is folded and the order is not
+untyped_order_test(indexed "T. r[0]() := T. r[n]() := r[n-1]() && o1[n] <= o2[n]"
+	"r[2]() && o1[1]:bv[2] = {1}:bv[2] && o2[1]:bv[2] = {2}:bv[2]" T)
+untyped_order_test(indexed_broken
+	"T. r[0]() := T. r[n]() := r[n-1]() && o1[n] <= o2[n]"
+	"r[2]() && o1[1]:bv[2] = {2}:bv[2] && o2[1]:bv[2] = {1}:bv[2]" F)
+# a call without an index is the fixed point, whose order waits for the type too
+untyped_order_test(fixed_point "T. r[0]() := o1[t] <= o2[t]. r[n]() := r[n-1]()"
+	"(G r()) && ${_1_2}" T)
+untyped_order_test(fixed_point_broken
+	"T. r[0]() := o1[t] <= o2[t]. r[n]() := r[n-1]()" "(G r()) && ${_2_1}" F)
+untyped_order_test(fixed_point_signed
+	"T. r[0]() := o1[t] >= 0. r[n]() := r[n-1]()"
+	"(G r()) && o1[0]:int[4] = {1}:int[4]" T)
+untyped_order_test(fixed_point_signed_broken
+	"T. r[0]() := o1[t] >= 0. r[n]() := r[n-1]()"
+	"(G r()) && o1[0]:int[4] = {-1}:int[4]" F)
+# A definition that calls itself ends where the hooks fold its body: `0 = 0` and
+# `0 <= 0` are true in every type, and `x ^ x` is 0.
+untyped_order_test(ends_by_a_fold
+	"h(1) && (G o1[t] <= o2[t]). h(x) := x = 0 || h(0)" "${_1_2}" T)
+untyped_order_test(ends_by_a_fold_broken
+	"h(1) && (G o1[t] <= o2[t]). h(x) := x = 0 || h(0)" "${_2_1}" F)
+untyped_order_test(ends_by_a_fold_of_sets
+	"h(1) && (G o1[t] <= o2[t]). h(x) := x = 0 || h(0)"
+	"o1[0]:sbf = 0 && o2[0]:sbf = 1" T)
+untyped_order_test(ends_by_a_fold_of_an_argument
+	"h(1) && (G o1[t] <= o2[t]). h(x) := x = 0 || h(x ^ x)" "${_1_2}" T)
+untyped_order_test(ends_by_a_fold_of_an_order
+	"h(1) && (G o1[t] <= o2[t]). h(x) := x <= 0 || h(0)" "${_1_2}" T)
+# the constant is the one with the body written out, also under an operation
+add_repl_test(definitions-untyped_order_in_a_constant_is_its_body
+	"p() := G o1[t] <= o2[t]. sat { p() && o1[0]:bv[2] = {1}:bv[2] }:tau = { (G o1[t]:bv[2] <= o2[t]:bv[2]) && o1[0]:bv[2] = {1}:bv[2] }:tau"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|rror|failed|closed" NO_TRACE REQUIRES bv)
+add_repl_test(definitions-untyped_order_in_a_constant_beside_a_complement
+	"p() := G o1[t] <= o2[t]. sat ({ p() && ${_1_2} }:tau & { G o3[t]:sbf = 0 }:tau') != 0"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|rror|failed|closed" NO_TRACE REQUIRES bv)
+add_repl_test(definitions-untyped_order_in_a_constant_not_outside_it
+	"p() := G o1[t] <= o2[t]. sat ({ p() && ${_1_2} }:tau & { (G o1[t]:bv[2] <= o2[t]:bv[2]) && ${_1_2} }:tau') != 0"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|rror|failed|closed" NO_TRACE REQUIRES bv)
+# A definition that reads ahead, called in an update, asks its statement from the
+# step the update is given at, as the update with the body written out does.
+foreach(_case "called|p() := always o2[t]:bv[2] <= o3[t+1]:bv[2]|p()"
+	"called_without_types|p() := always o2[t] <= o3[t+1]|p()"
+	"beside_a_call|p() := always o4[t]:bv[2] = 0|(always o2[t]:bv[2] <= o3[t+1]:bv[2]) && p()"
+	"written|q() := T|(always o2[t]:bv[2] <= o3[t+1]:bv[2])")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _def)
+	list(GET _case 2 _body)
+	add_multiline_repl_test(definitions-body_ahead_in_an_update_${_name}
+		"Updated specification.*o3\\[1\\] *:= (\\{ )?2( \\})?\n"
+		STDIN "${_def}\\nrun 3 steps G(u[t] = i1[t] && o2[t]:bv[2] = {1}:bv[2] && o3[t]:bv[2] != 0)\\n(always o3[t]:bv[2] = {2}:bv[2]) && ${_body}\\nF\\nF\\nq\\nq\\nq\\n"
+		FAIL_REGEX "no update was performed|no program|rror|Assertion|Aborted"
+		REQUIRES bv)
+endforeach()
+# An input of type tau that reads a constant the run has chosen through a definition
+# of the session is the input with the body written out: the body is typed with it,
+# and a stream both name is one stream.
+foreach(_case
+	"signed|p() := (G o1[t] >= 0) && o9[0]:sbf = <:c>:sbf|p() && o1[0]:int[4] = {-1}:int[4]|F"
+	"signed_met|p() := (G o1[t] >= 0) && o9[0]:sbf = <:c>:sbf|p() && o1[0]:int[4] = {1}:int[4]|always"
+	"order|p() := (G o1[t] <= o2[t]) && o9[0]:sbf = <:c>:sbf|p() && ${_2_1}|F"
+	"order_met|p() := (G o1[t] <= o2[t]) && o9[0]:sbf = <:c>:sbf|p() && ${_1_2}|always"
+	"typed|p() := (G o1[t]:bv[2] = 0) && o9[0]:sbf = <:c>:sbf|p() && o1[0]:bv[2] = {1}:bv[2]|F"
+	"typed_met|p() := (G o1[t]:bv[2] = 0) && o9[0]:sbf = <:c>:sbf|p() && o1[1]:bv[2] = 0|always"
+	"ahead|p() := (G o1[t+1]:bv[2] = 0) && o9[0]:sbf = <:c>:sbf|p() && o1[1]:bv[2] = {1}:bv[2]|F"
+	"ahead_met|p() := (G o1[t+1]:bv[2] = 0) && o9[0]:sbf = <:c>:sbf|p() && o1[0]:bv[2] = {1}:bv[2]|always"
+	"same_stream|p() := o9[0]:sbf = <:c>:sbf|p() && o9[0]:sbf = 1|F"
+	"same_stream_met|p() := o9[0]:sbf = <:c>:sbf|p() && o9[0]:sbf = 0|always"
+	"argument|p(x) := x = <:c>:sbf|p(o9[0]:sbf) && o9[0]:sbf = 1|F"
+	"indexed|p[0](x:sbf) := x = <:c>:sbf. p[n](x:sbf) := p[n-1](x)|p[2](o9[0]:sbf) && o9[0]:sbf = 1|F"
+	"indexed_met|p[0](x:sbf) := x = <:c>:sbf. p[n](x:sbf) := p[n-1](x)|p[2](o9[0]:sbf) && o9[0]:sbf = 0|always"
+	"through_another|q() := o9[0]:sbf = <:c>:sbf. p() := q()|p() && o9[0]:sbf = 1|F"
+	"own_definition|p() := T|q() := o9[0]:sbf = <:c>:sbf. q() && o9[0]:sbf = 1|F"
+	"own_beside_a_session_one|p() := G o1[t]:bv[2] = 0|q() := o9[0]:sbf = <:c>:sbf. q() && p() && o1[0]:bv[2] = {1}:bv[2]|F")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _def)
+	list(GET _case 2 _input)
+	list(GET _case 3 _value)
+	add_multiline_repl_test(definitions-chosen_constant_in_an_input_${_name}
+		"o5\\[0\\] := ${_value}"
+		STDIN "${_def}.\\nrun 2 steps G(o5[t]:tau = i1[t]:tau && o6[t]:sbf = <:c>:sbf) && <:c>:sbf = 0\\n${_input}\\nF\\nq\\nq\\n"
+		FAIL_REGEX "Failed to read step input|rror|Assertion|Aborted"
+		REQUIRES bv)
+endforeach()
+# A call that is not written out where the constant has its value is refused: it
+# would be expanded later with the constant free.
+foreach(_case
+	"block|p() := o9[0]:sbf = <:c>:sbf|o7[0]:tau = { p() && o9[0]:sbf = 1 }:tau"
+	"block_negated|p() := o9[0]:sbf = <:c>:sbf|o7[0]:tau = { !p() && o9[0]:sbf = 0 }:tau"
+	"index_of_its_own|p[0](x:sbf) := x = <:c>:sbf. p[n](x:sbf) := p[n-1](x)|p[0](x:sbf) := x = 1. p[2](o9[0]:sbf) && o9[0]:sbf = 1")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _def)
+	list(GET _case 2 _input)
+	add_multiline_repl_test(definitions-chosen_constant_in_an_input_${_name}_refused
+		"could not be read at the value the run chose"
+		STDIN "${_def}.\\nrun 2 steps G(o5[t]:tau = i1[t]:tau && o6[t]:sbf = <:c>:sbf) && <:c>:sbf = 0\\n${_input}\\no8[0]:sbf = 0\\nq\\nq\\n"
+		FAIL_REGEX "o5\\[0\\] := (always )?(o7|o9)|Assertion|Aborted" REQUIRES bv)
+endforeach()

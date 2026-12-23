@@ -514,3 +514,18 @@ add_multiline_repl_test(ltl_data_game-values_that_are_not_compared
 	"Execution step: 5.*o9\\[5\\] := "
 	STDIN "i7:tau := in console\\nrun 6 steps (G (o9[t]:tau = i7[t]:tau)) && (G F (o1[t]:bv[1] = 1)) && (G ([t >= 2] -> (o1[t]:bv[1] = 1 -> o1[t-2]:bv[1] = 0)))\\n${_first}\\n${_second}\\nT\\nT\\nT\\nT\\nq\\nq\\n"
 	REQUIRES bv TIMEOUT 10)
+
+# An output that depends on two inputs reads both. The bits of i2 are read only
+# where the output depends on them, so not where i1 is 0: without i1, a step
+# with i1 = 1 took the edge of i1 = 0, and o1 was 0 at every step. i1 is 1 1 0
+# and i2 is 3 4 3, then 1 200 1 beside a comparison that reads one bit.
+function(ltl_data_game_reads_both_inputs name type test values)
+	add_multiline_repl_test(ltl_data_game-output_reads_both_inputs_${name}
+		"i1\\[0\\].*o1\\[0\\] := 1\n.*i1\\[1\\].*o1\\[1\\] := 0\n.*i1\\[2\\].*o1\\[2\\] := 0\n"
+		STDIN "run 3 steps (always ((i1[t]:${type} = 1 && ${test}) <-> o1[t]:${type} = 1)) && (always sometimes o2[t]:sbf = 1)\\n${values}q\\nq\\n"
+		FAIL_REGEX "o1\\[0\\] := 0|Error|Assertion|Aborted"
+		REQUIRES bv ltlsynt)
+endfunction()
+ltl_data_game_reads_both_inputs(a_value sbf "i2[t]:bv[8] = {3}:bv[8]" "1\\n3\\n1\\n4\\n0\\n3\\n")
+ltl_data_game_reads_both_inputs(a_value_bit "bv[1]" "i2[t]:bv[8] = {3}:bv[8]" "1\\n3\\n1\\n4\\n0\\n3\\n")
+ltl_data_game_reads_both_inputs(one_bit sbf "i2[t]:bv[8] < {128}:bv[8]" "1\\n{ 1 }\\n1\\n200\\n0\\n{ 1 }\\n")

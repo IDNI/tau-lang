@@ -163,6 +163,34 @@ TEST_SUITE("gc") {
 		CHECK(!cache.contains(get_d_pair()));
 	}
 
+	// It runs after a command that used up the memory, so it takes none to
+	// list the nodes, which all stay.
+	TEST_CASE_FIXTURE(nodes_fixture, "clear_caches - no list of nodes, the types keep their ids") {
+		static cache_t& cache = tau::create_cache<cache_t>();
+		static std::vector<size_t> given;
+		tau::gc_callbacks.push_back(
+			[](const std::unordered_set<tref>& kept) {
+				given.push_back(kept.size()); });
+		emplace_fixtures(cache);
+		const size_t types = ba_types<node_t>::count(),
+			nodes = tau::m_size();
+		std::vector<tref> trees;
+		for (size_t i = 0; i < types; ++i)
+			trees.push_back(ba_types<node_t>::type_tree(i).value());
+		for (size_t i = 0; i < types; ++i)
+			REQUIRE(get_ba_type_id<node_t>(trees[i]) == i);
+
+		given.clear();
+		tau::clear_caches();
+
+		CHECK(given == std::vector<size_t>{ 0 });
+		CHECK(cache.empty());
+		CHECK(tau::m_size() == nodes);
+		for (size_t i = 0; i < types; ++i)
+			CHECK(get_ba_type_id<node_t>(trees[i]) == i);
+		CHECK(ba_types<node_t>::count() == types);
+	}
+
 	cache_t& get_cache() {
 		static cache_t cache;
 		static bool initialized = false;

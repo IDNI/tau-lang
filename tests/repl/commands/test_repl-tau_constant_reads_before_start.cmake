@@ -809,6 +809,13 @@ same_statement_test(common_start_or_1 "valid ${_or} & ${_or_back} & ${_or_first}
 same_statement_test(common_start_or_2 "valid ${_or_first} & ${_or_back} & ${_or} = 0" T F)
 same_statement_test(common_start_or_allowed
 	"valid ${_or} & ${_or_back} & {o1[0]:bv[1] = 0 && o2[0]:bv[1] = 1 && o2[-1]:bv[1] = 1}:tau = 0" F T)
+# the same with a rule that has a name: a call says what its body says
+set(_named "named() := o1[t]:bv[1] = 0 || i1[t]:bv[1] = 1")
+set(_or_named "{(always named()) || (always o2[t]:bv[1] = 0)}:tau")
+same_statement_test(common_start_named_1 "valid ${_named}. ${_or_named} & ${_or_back} & ${_or_first} = 0" T F)
+same_statement_test(common_start_named_2 "valid ${_named}. ${_or_first} & ${_or_back} & ${_or_named} = 0" T F)
+same_statement_test(common_start_named_allowed
+	"valid ${_named}. ${_or_named} & ${_or_back} & {o1[0]:bv[1] = 0 && o2[0]:bv[1] = 1 && o2[-1]:bv[1] = 1}:tau = 0" F T)
 same_statement_test(common_start_iff_1 "valid ${_iff} & ${_iff_back} & ${_iff_first} = 0" T F)
 same_statement_test(common_start_iff_2 "valid ${_iff_back} & ${_iff_first} & ${_iff} = 0" T F)
 same_statement_test(common_start_iff_allowed

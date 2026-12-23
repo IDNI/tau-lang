@@ -1136,4 +1136,28 @@ TEST_SUITE("Tau API - registered definitions") {
 		REQUIRE( defined.has_value() );
 		CHECK( defined.value() );
 	}
+
+	// Over finite traces an argument is a read of the comparison it stands
+	// in: `x = x` with o1[t-1] for x is false at step 0, so nothing folds
+	// before the calls are expanded.
+	TEST_CASE("over finite traces a call is expanded before a comparison folds") {
+		option_text_guard semantics("ltl-semantics", "finite");
+		const std::vector<std::pair<std::string, bool>> asked{
+			{ "rd_same(x:sbf) := x = x. G rd_same(o1[t-1]:sbf).", false },
+			{ "rd_same(x:sbf) := x = x. G rd_same(o1[t]:sbf).", true },
+			{ "rd_unit(x:sbf) := x = 1. G (rd_unit(o1[t]:sbf)"
+				" && o2[t-1]:sbf = o2[t-1]:sbf).", false },
+			{ "rd_unit(x:sbf) := x = 1. G (rd_unit(o1[t]:sbf)"
+				" && o2[t]:sbf = o2[t]:sbf).", true } };
+		for (const auto& question : asked) {
+			const std::string& spec = question.first;
+			CAPTURE(spec);
+			for (auto r : { tau_api::sat(spec), tau_api::realizable(spec) })
+			{
+				INFO( printed(r.report()) );
+				REQUIRE( r.has_value() );
+				CHECK( r.value() == question.second );
+			}
+		}
+	}
 }

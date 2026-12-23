@@ -209,9 +209,9 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	}
 
 	/// The operators of `int[n]` and `float[e,p]` in @p fm written with those
-	/// of `bv[n]`.
-	static result<tref> lower_readings(tref fm) {
-		return lower_bv_readings<node_t>(fm);
+	/// of `bv[n]`, or without @p all the terms over `float[e,p]` alone.
+	static result<tref> lower_readings(tref fm, bool all = true) {
+		return lower_bv_readings<node_t>(fm, all);
 	}
 	/// @p fm over `bv[n]` alone, for an engine (bv_carrier_view).
 	static tref carrier_view(tref fm, subtree_map<node_t, tref>& written) {
@@ -226,6 +226,14 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	/// @p fm as it is written: the inverse of lower_readings, for printing.
 	static tref raise_readings(tref fm) {
 		return raise_bv_readings<node_t>(fm);
+	}
+	/// Whether lower_readings writes the operator @p x of `int[n]` or
+	/// `float[e,p]`, an order or a test among them, over the bits.
+	static bool lowers(tref x) { return lowers_bv_reading<node_t>(x); }
+	/// Whether @p x can be one of the orders written for one comparison: of
+	/// the bits of a floating-point value.
+	static bool is_lowered_comparison(tref x) {
+		return compares_float_bits<node_t>(x);
 	}
 
 	/**

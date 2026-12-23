@@ -608,6 +608,7 @@ result<std::map<std::string, std::string>> api<node>::solve(
 {
 	return with_budget<node>([&] {
 		definitions_scope<node> session;
+		const reads_as_written_scope values;
 		result<std::map<std::string, std::string>> r;
 		TAU_TRY(tref fm, read_formula_input<node>(formula, true, true, false,
 			true, true));
@@ -631,6 +632,7 @@ result<std::map<std::string, std::string>> api<node>::lgrs(
 {
 	return with_budget<node>([&] {
 		definitions_scope<node> session;
+		const reads_as_written_scope values;
 		return get_formula(equation).and_then([](tref eq) {
 			return lgrs(eq).transform(
 				[eq](const subtree_map<node, tref>& sol) {
@@ -685,6 +687,7 @@ result<interpreter<node>> api<node>::get_interpreter(
 		}
 		// the tau_spec overload adds the early-time warning
 		r = get_interpreter(spec, options);
+		if (!r.has_value()) add_command_statement_hint(r, specification);
 		DBG(assert(r.is_well_formed());)
 		return r;
 	});
