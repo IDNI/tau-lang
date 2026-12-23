@@ -746,6 +746,11 @@ add_multiline_repl_test(revision_goals-streams_without_a_type_in_a_constant_that
 add_multiline_repl_test(revision_goals-an_output_without_a_type_in_a_constant
 	"o1\\[1\\] *:= T\n.*o1\\[2\\] *:= T\n"
 	STDIN "run 3 steps u[0] = { G o1[t] = 1 }:tau\\nq\\nq\\n" FAIL_REGEX "${_no_type}")
+# A rule that the game plays, which asked for i1 as an input of no type and took no value:
+# from the first step where i1 is 1, o1 is 1.
+add_multiline_repl_test(revision_goals-streams_without_a_type_in_a_constant_with_once
+	"i1\\[1\\] : tau := .*i1\\[2\\] : tau := .*o1\\[2\\] *:= T\n.*o1\\[3\\] *:= T\n"
+	STDIN "run 4 steps u[0]:tau = { G (O i1[t] = 1 -> o1[t] = 1) }:tau && (G ([t > 0] -> u[t]:tau = 0))\\nF\\nT\\nq\\nq\\nq\\nq\\n" FAIL_REGEX "${_no_type}")
 # a set of programs is played over the same streams
 add_multiline_repl_test(revision_goals-streams_without_a_type_in_a_set_of_programs
 	"o1\\[0\\] *:= T\n.*o1\\[1\\] *:= F\n"
@@ -778,6 +783,10 @@ foreach(_type "none" "tau" "sbf")
 		STDIN "o1 := out console\\nrun 3 steps G(u[t] = i0[t]) && G(o3[t] = 0)\\nG o1[t]${_of} = 1\\nF\\nF\\nq\\nq\\n"
 		FAIL_REGEX "o1\\[[0-9]\\] *:= ${_zero}|unsolved|could not be decided|Error|Assertion|Aborted")
 endforeach()
+add_multiline_repl_test(revision_goals-an_input_declared_without_a_type_under_once
+	"temp\\[1\\] : tau := .*temp\\[2\\] : tau := .*o1\\[2\\] *:= T\n.*o1\\[3\\] *:= T\n"
+	STDIN "temp := in console\\nrun 4 steps G(u[t] = i0[t]) && G(o3[t] = 0)\\nG (O temp[t] = 1 -> o1[t] = 1)\\nF\\nF\\nF\\nT\\nF\\nq\\nq\\nq\\nq\\n"
+	FAIL_REGEX ": untyped :=|unsolved|could not be decided|Error|Assertion|Aborted")
 # From then on the stream has that type, and an update that gives it another is refused.
 add_multiline_repl_test(revision_goals-an_output_declared_without_a_type_keeps_the_one_it_gets
 	"o1\\[1\\] *:= 1\n.*(o1:tau in the input, o1:sbf in the run|in o1, expected :sbf, found :tau).*o1\\[2\\] *:= 1\n.*o1\\[3\\] *:= 0\n"
