@@ -33,21 +33,28 @@
 //    with one lagged: the Boolean carrier of a formula over sbf is sbf in
 //    every pack (formula_bool_carrier_type);
 //  - the play has one step before step 0, where the system chooses the
-//    values the hidden streams are read with at lag 1 at step 0 (tau's
-//    "chosen before step 0"); the compiled formula is read from the next
-//    step on, under X; the memory of a visible stream at step 0 is never
-//    read, since every literal reading it is guarded;
+//    values every stream is read with at lag 1 and more at step 0, those of
+//    an input too (tau's "chosen before step 0": the past is the program's);
+//    the compiled formula is read from the next step on, under X;
+//  - an atom whose reads name fixed steps, or a value of the past
+//    (`<:_w_ps_d_<k>_<x>>`, x read k steps before step 0), is the atom over
+//    the lags those reads have at the last step m among them, read at step m;
+//    its truth is one for the whole play, so a clause that holds such atoms is
+//    the disjunction, over their truth values, of the clause with the values
+//    in place of the atoms;
 //  - an atom `f = 0` is the conjunction of !m<e> over the e with f(e) = 1,
 //    `f != 0` its negation;
 //  - warm-up: every top-level conjunct of the compiled formula (a clause)
 //    starts at its deepest visible lag k as a whole, under k nexts, the
 //    way the skeleton starts a clause; a lag on a hidden stream gives no
-//    warm-up (body_max_lookback); a time constraint `[t > k]` counts
+//    warm-up (body_max_lookback); a clause that holds an atom at a fixed step
+//    starts at step 0, its other atoms are guarded up to their lag; a time
+//    constraint `[t > k]` counts
 //    absolute steps, the proposition s<k+1> ("step >= k+1", driven by the
 //    system).
 // The route declines (and the comparison skips) a formula with a
-// binary temporal operator, a quantifier, a stream read at a
-// fixed step, a constant other than 0 and 1, or more than 2 lagged
+// binary temporal operator, a quantifier, an atom that reads a fixed step
+// beside the current one, a constant other than 0 and 1, or more than 2 lagged
 // coordinates or 7 coordinates in all: the synthesized automaton has to
 // remember the pattern over the lagged coordinates, 2^(2^lagged) states,
 // and 3 lagged coordinates already take minutes. The random corpus stays
@@ -122,6 +129,7 @@ struct type_game {
 	std::vector<coord> sources;           // the sources tuple, when apart
 	std::set<std::string> inputs;
 	std::set<int_t> steps;                // the step guards the formula reads
+	std::map<tref, bool> truth;           // the atoms at fixed steps
 	const size_t sbf_type = sbf_type_id<node_t>();
 
 	bool decline(const std::string& r) {
@@ -134,23 +142,87 @@ struct type_game {
 	static std::string p(size_t e) { return "p" + std::to_string(e); }
 	static std::string r(size_t e) { return "r" + std::to_string(e); }
 
+	static constexpr int_t no_step = std::numeric_limits<int_t>::min();
+
+	// A stream read at a lag, or at the step @p step when that is no
+	// `no_step`: a fixed step of the play, or a negative one for a value of
+	// the past.
+	struct stream_read { std::string stream; int_t lag; int_t step; };
+
+	// The read a variable stands for, nullopt for one that is no stream and
+	// no value of the past.
+	static std::optional<stream_read> read_of(tref v) {
+		if (is_child<node_t, tau::io_var>(v)) {
+			const std::string& name = get_var_name<node_t>(v);
+			if (is_io_initial<node_t>(v))
+				return stream_read{ name, 0, get_io_time_point<node_t>(v) };
+			return stream_read{ name, get_io_var_shift<node_t>(v), no_step };
+		}
+		if (!tau::get(v).child_is(tau::uconst_name)) return std::nullopt;
+		// `:_w_ps_d_<k>_<x>`
+		static const std::string past = ":_w_ps_d_";
+		const std::string name = tau::get(tau::get(v).first()).get_string();
+		const size_t at = past.size(), end = name.find('_', at);
+		if (!name.starts_with(past) || end == std::string::npos || end == at
+			|| !std::ranges::all_of(name.substr(at, end - at),
+				[](char c) { return c >= '0' && c <= '9'; }))
+			return std::nullopt;
+		return stream_read{ name.substr(end + 1), 0,
+			-static_cast<int_t>(std::stoi(name.substr(at, end - at))) };
+	}
+
+	static bool is_equation(tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::wff)
+			&& (t.child_is(tau::bf_eq) || t.child_is(tau::bf_neq));
+	}
+
+	// The step the equation @p n is read at when its reads name fixed steps:
+	// the last of them, at least 0. `no_step` when it reads the current step,
+	// nullopt when it reads both.
+	static std::optional<int_t> step_of(tref n) {
+		int_t step = no_step;
+		bool current = false;
+		for (tref v : tau::get(n).select_all(is<node_t, tau::variable>)) {
+			const auto x = read_of(v);
+			if (!x) continue;
+			if (x->step == no_step) current = true;
+			else step = std::max({ step, x->step, int_t(0) });
+		}
+		if (current && step != no_step) return std::nullopt;
+		return step;
+	}
+
+	// The coordinate of the read @p x in an equation read at @p step.
+	static coord coordinate(const stream_read& x, int_t step) {
+		return { x.stream, x.step == no_step ? x.lag : step - x.step };
+	}
+
 	// The streams of @p fm as coordinates; false when one is outside the
 	// fragment or the tuple is over the budget.
 	bool collect(tref fm) {
 		std::map<std::string, std::pair<size_t, int_t>> streams; // type, max lag
 		std::set<coord> read;
 		for (tref v : tau::get(fm).select_all(is_child<node_t, tau::io_var>)) {
-			if (is_io_initial<node_t>(v))
-				return decline("a stream read at a fixed step");
 			if (tau::get(v).find_top(is<node_t, tau::fwd_shift>))
 				return decline("a stream read ahead");
-			const std::string& name = get_var_name<node_t>(v);
-			const int_t lag = get_io_var_shift<node_t>(v);
-			auto& [type, max_lag] = streams[name];
-			type = tau::get(v).get_ba_type();
-			max_lag = std::max(max_lag, lag);
-			read.insert({ name, lag });
-			if (tau::get(v).is_input_variable()) inputs.insert(name);
+			if (tau::get(v).is_input_variable())
+				inputs.insert(get_var_name<node_t>(v));
+		}
+		for (tref n : tau::get(fm).select_all(is_equation)) {
+			const auto step = step_of(n);
+			if (!step) return decline("a fixed step beside the current one: "
+				+ tau::get(n).to_str());
+			for (tref v : tau::get(n).select_all(is<node_t, tau::variable>)) {
+				const auto x = read_of(v);
+				if (!x) return decline("a variable that is no stream: "
+					+ tau::get(v).to_str());
+				const coord c = coordinate(*x, *step);
+				auto& [type, max_lag] = streams[c.stream];
+				type = tau::get(v).get_ba_type();
+				max_lag = std::max(max_lag, c.lag);
+				read.insert(c);
+			}
 		}
 		// The main tuple holds every coordinate an atom reads and every
 		// coordinate of the environment (a lagged one, an input at lag 0).
@@ -187,64 +259,69 @@ struct type_game {
 
 	// The coordinates a term reads, and its type; false outside the
 	// fragment (a constant other than 0 and 1, a cast, a reference).
-	bool scan(tref b, std::set<coord>& reads, size_t& type) {
+	bool scan(tref b, int_t step, std::set<coord>& reads, size_t& type) {
 		const auto& t = tau::get(b);
 		if (!t.is(tau::bf)) return decline("not a term: " + t.to_str());
 		const auto& c = t[0];
 		if (c.is(tau::bf_t) || c.is(tau::bf_f)) return true;
 		if (c.is(tau::bf_and) || c.is(tau::bf_or) || c.is(tau::bf_xor)) {
 			for (tref k : c.get_children())
-				if (!scan(k, reads, type)) return false;
+				if (!scan(k, step, reads, type)) return false;
 			return true;
 		}
-		if (c.is(tau::bf_neg)) return scan(c.child(0), reads, type);
+		if (c.is(tau::bf_neg)) return scan(c.child(0), step, reads, type);
 		if (c.is(tau::variable)) {
 			tref v = t.child(0);
-			if (!is_child<node_t, tau::io_var>(v))
-				return decline("a variable that is no stream: " + t.to_str());
+			const auto x = read_of(v);
+			if (!x) return decline("a variable that is no stream: " + t.to_str());
 			const size_t vt = tau::get(v).get_ba_type();
 			if (type != 0 && type != vt)
 				return decline("an atom over two types: " + t.to_str());
 			type = vt;
-			reads.insert({ get_var_name<node_t>(v),
-				get_io_var_shift<node_t>(v) });
+			reads.insert(coordinate(*x, step));
 			return true;
 		}
 		return decline("a term outside the fragment: " + t.to_str());
 	}
 
-	// The value of the scanned term @p b at the assignment @p val.
-	static bool eval(tref b, const std::map<coord, bool>& val) {
+	// The value of the scanned term @p b of an equation read at @p step, at the
+	// assignment @p val.
+	static bool eval(tref b, int_t step, const std::map<coord, bool>& val) {
 		const auto& t = tau::get(b);
 		const auto& c = t[0];
 		if (c.is(tau::bf_t)) return true;
 		if (c.is(tau::bf_f)) return false;
-		if (c.is(tau::bf_neg)) return !eval(c.child(0), val);
+		if (c.is(tau::bf_neg)) return !eval(c.child(0), step, val);
 		if (c.is(tau::bf_and)) {
-			for (tref k : c.get_children()) if (!eval(k, val)) return false;
+			for (tref k : c.get_children()) if (!eval(k, step, val)) return false;
 			return true;
 		}
 		if (c.is(tau::bf_or)) {
-			for (tref k : c.get_children()) if (eval(k, val)) return true;
+			for (tref k : c.get_children()) if (eval(k, step, val)) return true;
 			return false;
 		}
 		if (c.is(tau::bf_xor)) {
 			bool r = false;
-			for (tref k : c.get_children()) r ^= eval(k, val);
+			for (tref k : c.get_children()) r ^= eval(k, step, val);
 			return r;
 		}
 		tref v = t.child(0);
-		return val.at({ get_var_name<node_t>(v), get_io_var_shift<node_t>(v) });
+		return val.at(coordinate(*read_of(v), step));
 	}
 
-	// The literal `l = r` (`l != r` with @p neq) as a propositional formula
-	// over the type propositions.
-	std::optional<std::string> atom(tref l, tref r, bool neq) {
+	// The equation @p n, `l = r` or `l != r`, as a propositional formula over
+	// the type propositions of the step it is read at.
+	std::optional<std::string> atom(tref n) {
+		const auto& c = tau::get(n)[0];
+		const tref l = c.child(0), r = c.child(1);
+		const bool neq = c.is(tau::bf_neq);
+		const int_t step = step_of(n).value_or(no_step);
 		std::set<coord> reads;
 		size_t type = 0;
-		if (!scan(l, reads, type) || !scan(r, reads, type)) return std::nullopt;
+		if (!scan(l, step, reads, type) || !scan(r, step, reads, type))
+			return std::nullopt;
 		auto f = [&](const std::map<coord, bool>& val) {
-			return eval(l, val) != eval(r, val); };
+			return eval(l, step, val) != eval(r, step, val); };
 		std::string s;
 		if (reads.empty()) s = f({}) ? "0" : "1";
 		else {
@@ -317,8 +394,11 @@ struct type_game {
 			return "(" + parts.at(0) + " W " + parts.at(1) + ")";
 		if (c.is(tau::wff_t)) return "1";
 		if (c.is(tau::wff_f)) return "0";
-		if (c.is(tau::bf_eq) || c.is(tau::bf_neq))
-			return atom(c.child(0), c.child(1), c.is(tau::bf_neq));
+		if (is_equation(n)) {
+			if (auto it = truth.find(n); it != truth.end())
+				return it->second ? "1" : "0";
+			return atom(n);
+		}
 		if (c.is(tau::constraint)) return time_constraint(c);
 		decline("a connective outside the fragment: " + t.to_str());
 		return std::nullopt;
@@ -344,22 +424,85 @@ struct type_game {
 
 	// @p s under @p k nexts.
 	static std::string nexts(size_t k, const std::string& s) {
-		std::string r = s;
+		std::string r = "(" + s + ")";
 		for (size_t i = 0; i < k; ++i) r = "X(" + r + ")";
 		return r;
+	}
+
+	// The clause @p c in Spot syntax, read from step 0 on.
+	std::optional<std::string> clause(tref c) {
+		std::vector<std::pair<tref, int_t>> fixed;
+		for (tref n : tau::get(c).select_all(is_equation))
+			if (const int_t step = step_of(n).value_or(no_step);
+				step != no_step && std::ranges::none_of(fixed,
+					[&](const auto& x) { return x.first == n; }))
+				fixed.emplace_back(n, step);
+		if (fixed.empty()) {
+			auto s = wff(c);
+			if (s) s = nexts((size_t) clause_lookback(c), *s);
+			return s;
+		}
+		// The guard of a complemented literal follows the inputs from the
+		// deepest lag on, and no constraint covers the steps before: it
+		// starts there, and what it guards at step 0.
+		std::string guard;
+		if (clause_lookback(c) > 0 && has_program_set_stream<node_t>(c)) {
+			const auto& t = tau::get(c)[0];
+			auto guards = [&](tref n) {
+				return has_program_set_stream<node_t>(n)
+					&& std::ranges::none_of(
+						tau::get(n).select_all(is_equation), [](tref q) {
+							return step_of(q) != no_step; }); };
+			const bool imply = t.is(tau::wff_imply);
+			size_t at = 2;
+			if (imply) at = guards(t.child(0)) ? 0 : 2;
+			else if (t.is(tau::wff_or)) at = guards(t.child(0)) ? 0
+				: guards(t.child(1)) ? 1 : 2;
+			if (at == 2 || has_program_set_stream<node_t>(t.child(1 - at))) {
+				decline("a prediction beside a fixed step: "
+					+ tau::get(c).to_str());
+				return std::nullopt;
+			}
+			auto g = wff(t.child(at));
+			if (!g) return std::nullopt;
+			guard = (imply ? "!" : "") + nexts((size_t) clause_lookback(c), *g)
+				+ " | ";
+			c = t.child(1 - at);
+		}
+		if (fixed.size() > 6) {
+			decline("over the budget: " + std::to_string(fixed.size())
+				+ " equations at fixed steps");
+			return std::nullopt;
+		}
+		std::vector<std::string> cases;
+		for (size_t e = 0; e < (size_t(1) << fixed.size()); ++e) {
+			std::vector<std::string> all;
+			for (size_t j = 0; j < fixed.size(); ++j) {
+				auto s = atom(fixed[j].first);
+				if (!s) return std::nullopt;
+				all.push_back(nexts((size_t) fixed[j].second,
+					(bit_of(e, j) ? "" : "!") + *s));
+				truth[fixed[j].first] = bit_of(e, j);
+			}
+			auto s = wff(c);
+			truth.clear();
+			if (!s) return std::nullopt;
+			all.push_back(*s);
+			cases.push_back("(" + join(all, " & ") + ")");
+		}
+		return "(" + guard + join(cases, " | ") + ")";
 	}
 
 	// The verdict of the game of @p compiled, nullopt when declined.
 	std::optional<bool> decide(const program_set_compiled<node_t>& compiled) {
 		if (!collect(compiled.formula)) return std::nullopt;
-		// every clause starts at its deepest visible lag
 		trefs top;
 		clauses(compiled.formula, top);
 		std::vector<std::string> shifted;
 		for (tref c : top) {
-			auto s = wff(c);
+			auto s = clause(c);
 			if (!s) return std::nullopt;
-			shifted.push_back(nexts((size_t) clause_lookback(c), *s));
+			shifted.push_back(*s);
 		}
 		const std::string body = "(" + join(shifted, " & ") + ")";
 		const size_t n = coords.size();
@@ -385,13 +528,16 @@ struct type_game {
 				if (bit_of(e, at[j]) != bit_of(pattern, j)) return false;
 			return true;
 		};
-		std::vector<std::string> ins, outs, guarantees, assumptions;
+		// @p later: what the system keeps from step 0 on, since it chooses the
+		// whole pattern of the step before
+		std::vector<std::string> ins, outs, guarantees, later, assumptions;
 		for (size_t e = 0; e < (size_t(1) << n); ++e) outs.push_back(m(e));
 		// A type is a nonempty set of minterms. Beside an environment's part
 		// the restriction below gives that from the assumed pattern, and a
 		// guarantee of its own could not be kept once the environment picks
 		// the empty one; with no such part nothing else excludes it.
-		if (env.empty()) guarantees.push_back("(" + join(outs, " | ") + ")");
+		const std::string nonempty_type = "(" + join(outs, " | ") + ")";
+		if (env.empty()) guarantees.push_back(nonempty_type);
 		if (!sources.empty()) {
 			// a type of its own, which has to be nonempty
 			std::vector<std::string> rs;
@@ -408,7 +554,7 @@ struct type_game {
 				std::vector<std::string> ext;
 				for (size_t e = 0; e < (size_t(1) << n); ++e)
 					if (extends(e, env, ep)) ext.push_back(m(e));
-				guarantees.push_back("(" + p(ep) + " <-> (" + join(ext, " | ")
+				later.push_back("(" + p(ep) + " <-> (" + join(ext, " | ")
 					+ "))");
 			}
 			assumptions.push_back("(" + join(nonempty, " | ") + ")");
@@ -444,6 +590,10 @@ struct type_game {
 		std::vector<std::string> parts;
 		if (!guarantees.empty())
 			parts.push_back("G(" + join(guarantees, " & ") + ")");
+		if (!later.empty()) {
+			parts.push_back(nonempty_type);
+			parts.push_back("X(G(" + join(later, " & ") + "))");
+		}
 		if (!drivers.empty())
 			parts.push_back("X(" + join(drivers, " & ") + ")");
 		std::string goal = "X" + body;
@@ -735,7 +885,7 @@ TEST_SUITE("program_set complete-type cross-check") {
 				" & { always o1[t]:sbf = i1[t]:sbf }:tau'", F },
 			{ "B2", "{ always o1[t]:sbf = o1[t-1]:sbf }:tau", T },
 			{ "B3", "{ always o1[t]:sbf = 1 }:tau"
-				" & { always o1[t]:sbf = o1[t-1]:sbf }:tau'", F },
+				" & { always o1[t]:sbf = o1[t-1]:sbf }:tau'", T },
 			{ "B4", "{ always (o1[t]:sbf = 1 || [t > 0]) }:tau"
 				" & { always o1[t]:sbf = o1[t-1]:sbf }:tau'", T },
 			{ "W1", "{ always o1[t]:sbf = i1[t-2]:sbf }:tau", T },
@@ -845,8 +995,8 @@ TEST_SUITE("program_set complete-type cross-check") {
 
 	// The second set is empty (no program forces the first input, T6), so the
 	// intersection is empty, and so is one body with both conjuncts: each
-	// conjunct is asked from step 0 on, where the read of the step before says
-	// nothing.
+	// conjunct is asked from step 0 on, where the read of the step before is a
+	// value of the past.
 	PS_CASE("a step-0 demand beside a lagged literal") {
 		tally tl;
 		cross_check("{ always o1[t]:sbf = o1[t-1]:sbf }:tau"

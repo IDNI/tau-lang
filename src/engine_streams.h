@@ -30,7 +30,8 @@
  *   inputs `w_ps_u<j>` of the fixed universe of programs, and a run's own
  *   union and complement updates `w_psup<n>_...`; a union's selector and
  *   membership bits of an update are hidden uninterpreted constants
- *   `<:_w_psup<n>_..._b>` instead, which no user text can name);
+ *   `<:_w_psup<n>_..._b>` instead, which no user text can name, and so is
+ *   the value a stream had k steps before step 0, `<:_w_ps_d_<k>_<x>>`);
  * - `o__ltl_alive` (finite traces, ltl_aba_limits.h), and the data game's
  *   `o__code`, `o__code<n>`, `o__class` and `o__dg_before...`
  *   (ltl_aba_data_game.tmpl.h).

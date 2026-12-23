@@ -78,10 +78,26 @@ value of the past, which the program chooses when the constant is asked "is it 0
 Its other statements are asked from its first step on all the same. `{ A && B }` has
 to be `{ A } & { B }`, and one person's lookback inside a quotation moves nobody
 else's start either. So the decisions of a constant run the start pass too
-(`constant_at_step_zero`), with one difference: a conjunct of an `always` that reads
-a step before the start says nothing at that step, where a specification is refused.
+(`constant_at_step_zero`), with one difference: `x[t-k]` at a step u < k becomes the
+read `x[u-k]` of a fixed step before step 0, where a specification is refused.
 The pass runs when a constant is decided or compiled. The value itself, and what is
 printed, stay as they were written.
+
+What else that read could be was looked at with the laws of the algebra in hand:
+
+- *the comparison, or the conjunct that holds it, says nothing at that step.* Then the
+  value depends on how the constant is written, since `a || (b && c)` and
+  `(a || b) && (a || c)` have different conjuncts, and `{ always B }` is not below `{ B
+  at step 0 }`.
+- *the comparison is open, with a truth value of its own.* `x || !x` stays, but two
+  comparisons of one value are no longer related: `o1[t-1] = 1` and `o1[t-1] != 0` over
+  one bit.
+- *the statement starts later.* That is the guarded constant, `always ([t > 0] -> B)`,
+  and an update shows them apart: after `o1 = 1`, `o1[t] = o1[t-1]` plays 1 and the
+  guarded one is free.
+- *the value of the past*, the same one for every read of it. A constant may already
+  name that step (`o1[-1]`), so this adds no new idea, and equal constants without a past
+  operator can stand for each other as updates too: see [tau_algebra.md](tau_algebra.md).
 See [tau_algebra.md](tau_algebra.md) and [revision.md](revision.md).
 
 ## What must stay true
@@ -118,7 +134,8 @@ See [tau_algebra.md](tau_algebra.md) and [revision.md](revision.md).
 - Refused as not supported yet: a call of a definition whose body reads back; and
   beside a read back, a call whose body reads a stream at a relative step or holds a
   time constraint or a temporal operator, a quantifier around a temporal operator, and
-  a capture.
+  a capture. A constant is refused for the last two alike: with an older start it
+  would be another value than its equals.
 - The pass writes K steps out. The [direct route](fixpoint_route.md) could be asked at
   step 0 itself and decide an early literal there, with nothing written out.
 
@@ -128,6 +145,7 @@ carrying older specifications over, not part of a decision.
 ## Where it is checked
 
 `tests/repl/commands/test_repl-start_at_zero.cmake`, `test_repl-early_time.cmake`,
-`test_repl-implicit_always_warning.cmake`, `tests/unit/test_early_time.cpp`, and
+`test_repl-implicit_always_warning.cmake`, `test_repl-tau_value_laws_at_the_start.cmake`
+(constants), `tests/unit/test_early_time.cpp`, and
 `test_repl-temporal_independent_step0.cmake` and `..._lookback.cmake`, whose answers
 come from the solver in `tests/temporal_oracle/`.

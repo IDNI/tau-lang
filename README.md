@@ -1299,7 +1299,7 @@ A clause that reads a lookback starts at that step, and the trace may end
 before it. The clause then holds when it holds past the end of the trace: an
 `always` asks nothing there, and a `sometimes` or `until` has no witness.
 
-The operations on constants of type tau keep the start of each operand's
+Over finite traces the operations on constants of type tau keep the start of each operand's
 always statements, those of a complement included: the meet of
 `{ always o1[t] = 0 }:tau` and `{ always o2[t-1] = 0 }:tau` asks `o1[0] = 0`
 on every trace, and the meet of two constants keeps the start of
@@ -1311,7 +1311,7 @@ specification it complements: `{ F o1[t] = 0 || F o2[t-1] = 0 }:tau'` holds
 the programs that, on some input sequence, keep `o1[t] != 0` from step 0 and
 `o2[t-1] != 0` from step 1, and it is disjoint from `{ F o1[t] = 0 }:tau`. The symmetric difference `x ^ y` (and so
 `x = y`) is `(x & y') | (x' & y)` for such constants, and `x = 1` is
-`x' = 0`. A constant as written keeps one start for the always
+`x' = 0`. Over finite traces a constant as written keeps one start for the always
 statements of each of its clauses, and a formula keeps the older start of
 its clauses (see
 [Reads before step 0](#reads-before-step-0-and-the-explicit-command)).
@@ -2334,19 +2334,25 @@ statements of a `{ }` constant start at step 0 too, so `{ A && B }:tau` and
 `{ A }:tau & { B }:tau` are one set of programs: with
 `always ([t > 0] -> o1[t] = o1[t-1])` as `A` and `always o3[t] = 1` as `B`
 both ask `o3[0] = 1`. Where a constant reads a step before step 0 and no time
-constraint covers the read, it is not refused: the conjunct of an `always`
-that holds the read says nothing at that step, and a statement of another
-shape keeps the older start with the rest of the constant. A read that the
-normal form of the constant drops does not count, whether the constant stands
-alone or in an expression: `(o1[t] = 1 && o1[t-1] = 1) || o1[t] = 1` asks
-`o1[0] = 1` whatever `o1[-1]` is, so `{ always ((o1[t] = 1 && o1[t-1] = 1) ||
-o1[t] = 1) }:tau = { always o1[t] = 1 }:tau` is valid. In an expression over
-infinite traces, two constants of one `always` or `sometimes` statement each,
-without a time constraint in it, are the same value when the bodies are equivalent
-formulas, however each is written, and a constant of several statements is the
-intersection of the constants of each. A union of statements inside one constant is
-compared side by side. Where one body implies the other, the one
-constant is `<=` the other. A formula that
+constraint covers the read, it is not refused: at step 0 `o1[t-1]` is `o1[-1]`,
+a value of the past, as it is when the constant names that step. So a
+constant asks at step 0 what it asks at every later step:
+
+```
+valid { always o1[t] = o1[t-1] }:tau <= { o1[0] = o1[-1] }:tau                     T
+valid { always o1[t] = o1[t-1] }:tau & { o1[-1] = 1 }:tau <= { o1[0] = 1 }:tau     T
+valid { always o1[t] = o1[t-1] }:tau = { always ([t > 0] -> o1[t] = o1[t-1]) }:tau F
+valid { always o1[t] = 1 }:tau <= { always o1[t] = o1[t-1] }:tau                   F
+```
+
+The last two are F for one reason: after a past with `o1[-1] = 0`, a program that
+writes 1 at step 0 is in the one constant and not in the other. Two constants
+are equal when they hold the same programs for every past, and `<=` is inclusion for
+every past. The past is one for all the constants of a question, inputs
+included. How a constant is written makes no difference: equivalent bodies give equal
+constants, and `{ A && B }:tau` is `{ A }:tau & { B }:tau`. A constant that reads
+back beside a quantifier around a temporal operator is refused, as a
+specification is. A formula that
 calls a definition with a read back is refused (9 above), and the first steps of an
 update are described in [Pointwise revision](#pointwise-revision).
 A formula with the older start keeps the older grouping of its always statements
@@ -2361,8 +2367,8 @@ compiled from its set of programs (`realizable { always o1[t] = i1[t] }:tau`
 asks whether that set has a program; see
 [Program-level combination of
 specifications](#program-level-combination-of-specifications)). The zero
-test of a constant reads a stream at a fixed step before step 0 as a value
-of the past the system chooses (`{ always o2[t] = 1 && i1[-1] = 1 }:tau = 0`
+test of a constant reads a stream before step 0, named by its step or reached
+by a read such as `o1[t-1]`, as a value of the past the system chooses (`{ always o2[t] = 1 && i1[-1] = 1 }:tau = 0`
 is F), and so does a constant compared inside a formula.
 A specification with semantic operators, like a term of type tau, keeps the start of each of its operands (see
 [Program-level combination of
@@ -2520,6 +2526,11 @@ sets of programs:
 | `x = y` | the same programs are in both |
 | `x <= y` | every program in `x` is in `y` |
 
+A specification can read steps before step 0. Then it has one such set for each
+past, a past being the values of the streams before step 0, and one past is meant
+throughout an expression: `x = y`, `x <= y`, `x = 0` and `x = 1` say what the table
+says for every past (see [Lookback initialization](#lookback-initialization)).
+
 Between specifications the same operations are written `-`, `&&&` and `|||`
 (see [Semantic operators](#semantic-operators)): `{ S1 }:tau | { S2 }:tau`
 is `{ S1 ||| S2 }:tau`, `{ S1 }:tau & { S2 }:tau` is `{ S1 &&& S2 }:tau`, and
@@ -2605,11 +2616,16 @@ there), then those of the session. In
 `{ always o1[t]:sbf = 0 }:tau`. A redefinition changes the value from then on.
 
 Before its first step, a program chooses the value of each stream that a
-constant reads at a fixed step before step 0, inputs included. So
-`{ always (o2[t]:sbf = 1 && i1[-1]:sbf = 1) }:tau` is not 0. A
-specification, with or without semantic operators, is anchored at step 0
-and refuses such a read (see
-[Lookback initialization](#lookback-initialization)).
+constant reads before step 0, inputs included, by a fixed step (`i1[-1]`) or by
+a read back (`i1[t-1]` at step 0). So
+`{ always (o2[t]:sbf = 1 && i1[-1]:sbf = 1) }:tau` is not 0. The choice is one
+for all the constants of an expression, and `run` makes it once, before the
+first input: `run { always (o1[t] = o1[t-1] && o3[t] = o1[t-1]) }:tau` plays the
+same value on both streams from step 0 on. A
+specification is anchored at step 0 and refuses such a read (see
+[Lookback initialization](#lookback-initialization)). With semantic operators it
+refuses a fixed step before step 0 (`i1[-1]`), and an operand that reads back
+(`o1[t-1]` with no time constraint) reads what the same operand reads in braces, a value of the past.
 
 The programs range over a fixed universe: each of the infinitely many input
 streams is read by every program, and each of the infinitely many output
@@ -2705,7 +2721,7 @@ hidden streams belong to the system. A specification may not name them,
 `ltl` names them first so that its trace can be read, and a run solves them
 at every step and never prints them. The lags they are read with give no
 clause a warm-up, since the system chose those values before the step. Two
-values are equal when the same programs are in both, whatever hidden
+values are equal when the same programs are in both for every past, whatever hidden
 streams their compilations add: equality holds up to the hidden streams.
 
 A union in an expression with no `^` is decided part by part.
@@ -2777,8 +2793,9 @@ implication. When every trace of `S1` satisfies `S2`, every program that
 realizes `S1` realizes `S2`, so `{ S1 }:tau <= { S2 }:tau`; the converse
 does not hold. So an update that the specification implies is never missed
 there, and no game is played at each update.
-`{ always o1[t]:sbf = 1 }:tau <= { always o1[t]:sbf = o1[t-1]:sbf }:tau`
-is `T`.
+`{ always o1[t]:sbf = 1 }:tau <= { always ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf) }:tau`
+is `T`. Without the constraint it is `F`: after a past with `o1[-1] = 0` the right
+one asks `o1[0] = 0`.
 
 ### Atomlessness and split streams
 
@@ -6018,7 +6035,7 @@ before the current step, `x[t-k]` with `k > 0`: in its main formula, in a
 definition that formula calls, or in a `{ }` constant inside them. Such a
 specification has no older start to write out over infinite traces: its
 statements start at step 0, and a read before step 0 that no time constraint
-covers says nothing there (see [Lookback
+covers is a value of the past, which the program chooses (see [Lookback
 initialization](#lookback-initialization)), so `{ o1[t-1] = 0 }:tau != 0` is
 `T`, and it is `F` under the early-time rule. A covered read moves the start
 of no other statement: `{ G o1[t] = 0 && G ([t > 0] -> o2[t-1] = 0) && F ([t =
@@ -6361,7 +6378,7 @@ with "the stream position o1[-1]:tau is before step 0, which no run plays".
 Such a read stays in the text of a `:tau` constant, as in an update. A `:tau`
 constant is the set of programs that realize it, the inputs universal and the past before
 step 0 chosen by the program; it is 0 when that set is empty. So when such a constant is decided, whether it is 0 or equal to another, each
-stream it reads at a fixed step before step 0, an input as well as an output, is one value
+stream it reads before step 0, by a fixed step or by `x[t-k]` at a step before `k`, an input as well as an output, is one value
 the system chooses before the play: the constant is not 0 when some choice of those values
 lets the system win: `{ always (o2[t]:bv[1] = 1 && i1[-1]:bv[1] = 1) }:tau` is not 0. Beside an
 uninterpreted constant, the constant is not 0 at the values of it for which some such choice
@@ -6369,11 +6386,14 @@ wins, whether each value is decided alone or the data game gives the condition o
 (`{ always (i1[t]:sbf & <:c>:sbf = o2[-1]:sbf) }:tau` is 0 exactly when `<:c>:sbf != 0`). So two update
 values are equal exactly when they agree for every choice of the values before step 0: the
 value of a constant does not change when an update puts it at a step whose history is any
-of them. The safety pipeline and the game read these values alike. A decision on the
+of them. A past operator (`O`, `H`, `S`, `T`) is the exception: in a value it starts at step 0, and
+in an update it reads the steps the run played before it (below), so
+`{ always O (o1[t]:bv[1] = 1) }:tau` and `{ o1[0]:bv[1] = 1 }:tau` are equal, and after
+`o1[0] = 1` only the second one asks for 1 again. The safety pipeline and the game read these values alike. A decision on the
 constant itself, `realizable { always o2[t] = 1 && i1[-1] = 1 }:tau`, asks about its set of
 programs, as for every term of type tau (see
 [Program-level combination of specifications](#program-level-combination-of-specifications)).
-A specification with semantic operators is anchored at step 0 and refuses such a read as any specification does
+A specification with semantic operators is anchored at step 0 and refuses a fixed step before it as any specification does
 (see [Lookback initialization](#lookback-initialization)).
 
 An update is therefore accepted only when it has a program from the values the run played. With
@@ -6390,6 +6410,8 @@ An update is a value of type `tau`, so it can be made of several. With
 `run always u[t] = i1[t] & i2[t]` two people say what is to hold, and the update is what both say:
 `{ A }:tau & { B }:tau` is the update `A && B`, each statement as if it came alone, whatever the
 other looks back to. When the two contradict each other the value is 0, and there is no update.
+The same holds for a union and a complement: with `u[t] = i1[t] | i2[t]` and two rules that both ask
+`o1[t] = o1[t-1]`, the update keeps `o1` from the step played last on.
 
 What a step before the update reads:
 - a value the run played, while the run still keeps the step (see `revision-history-steps`);

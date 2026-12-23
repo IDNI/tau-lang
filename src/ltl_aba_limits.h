@@ -761,11 +761,10 @@ inline thread_local bool start_reads_at_zero_on = false;
 inline constexpr size_t zero_start_max_lookback = size_t{1} << 14;
 
 /// True while the formula of a constant of type tau is started at step 0
-/// (constant_at_step_zero): a member of a statement that reads a step before
-/// step 0 there, which no time constraint covers, says nothing at that step,
-/// as under the older start of such a constant, and the members beside it are
-/// asked. In a specification such a read refuses the formula.
-inline thread_local bool open_reads_say_nothing = false;
+/// (constant_at_step_zero): `x[t-k]` at a step u < k is then the read `x[u-k]`
+/// of a fixed step before step 0, a value of the past, as it is when the text
+/// names that step. In a specification such a read refuses the formula.
+inline thread_local bool reads_before_start_are_past = false;
 
 /// How often a start at step 0 (start_reads_at_zero) wrote a statement about a
 /// step before the lookback out. constant_at_step_zero keeps the formula of a

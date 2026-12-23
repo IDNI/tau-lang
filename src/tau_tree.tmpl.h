@@ -644,14 +644,17 @@ result<tref> start_at_step_zero(tref fm);
  * A decision starts each clause at the deepest lookback of its statements, so
  * `always o3[t] = 1` beside `always ([t > 0] -> o1[t] = o1[t-1])` would be
  * asked from step 1 on, and `{ A && B }:tau` would hold more programs than
- * `{ A }:tau & { B }:tau`. A conjunct of an `always`, or a disjunct of a
- * `sometimes`, that reads a step before step 0 which no constraint covers says
- * nothing at that step. A formula of a shape the start does not decide with such
- * a read is returned as it is, and so is every formula read over finite traces:
- * they keep the older start (README "Lookback initialization").
+ * `{ A }:tau & { B }:tau`. `x[t-k]` at a step u < k is the read `x[u-k]` of a
+ * fixed step before step 0, a value of the past: so the formula at step 0
+ * says of the past what it says of any step before, and formulas that are
+ * equivalent stay so once started. An error for a formula the start is not
+ * written out for (a capture beside a read back, a read further back than
+ * zero_start_max_lookback): read from another step it would be another value.
+ * A formula read over finite traces is returned as it is and keeps the older
+ * start (README "Lookback initialization").
  */
 template <NodeType node>
-tref constant_at_step_zero(tref fm);
+result<tref> constant_at_step_zero(tref fm);
 
 } // namespace idni::tau_lang
 
