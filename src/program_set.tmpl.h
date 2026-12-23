@@ -85,8 +85,10 @@ result<tref> spec_of_constant(const typename node::constant& c) {
 		if constexpr (holds_spec<T>) {
 			is_spec = true;
 			if (v.term && v.term->get()) main = v.term->get();
-			else if (!v.nso_rr.rec_relations.empty())
+			else if (!v.nso_rr.rec_relations.empty()) {
+				tau_constant_shift_scope constant_shift(true);
 				applied = nso_rr_apply<node>(v.nso_rr);
+			}
 			else main = v.nso_rr.main ? v.nso_rr.main->get() : nullptr;
 		}
 	}, c);
@@ -595,6 +597,8 @@ result<tref> expand_literal(tref spec) {
 	// An indexed definition reaches its base case only when the hooks fold
 	// the offset of each call (is_tau_closed).
 	use_hooks_guard<node> hooks_on(true);
+	// the bodies read ahead as the constant does (apply_defs_to_constant)
+	tau_constant_shift_scope constant_shift(true);
 	TAU_TRY(spec, apply_defs_to_spec<node>(spec));
 	if (tref ref = tau::get(spec).find_top(is<node, tau::ref>))
 		return r.with_error(code::not_found, "unresolved function or "

@@ -139,6 +139,11 @@ both together.
   text with the calls written out that the start writes out, so a rule keeps its step
   whether it has a name or not. A specification with a call the start leaves in place,
   or with a statement that nests operators or stands under `||`, keeps the shared delay.
+- In a constant of type `tau` a delayed statement keeps its start with a time
+  constraint, not with the literal `x[t-k] = x[t-k]`: that literal reads before
+  step 0, and the constant's normal form drops it. The body of a definition is
+  delayed when its call is expanded, so a constant's calls are expanded with the
+  same rule in force (`apply_defs_to_constant`).
 - A command warns once. The checks that ask about parts of a specification that was
   warned about run under `quiet_implicit_always`.
 

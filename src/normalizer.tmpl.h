@@ -2449,6 +2449,37 @@ result<tref> apply_defs_to_spec (tref spec) {
 
 /**
  * @internal
+ * @brief The main formula of a constant of type tau with its own definitions
+ * and the session's applied.
+ *
+ * A call stays in the constant as written, so the reads ahead of the body it
+ * brings in are moved back here and not when the constant is read. The
+ * delayed statement keeps its start with a time constraint, as one written in
+ * the constant does (tau_constant_shift): the literal `x[t-k] = x[t-k]`, which
+ * keeps it elsewhere, reads before step 0, and the normalization of a constant
+ * drops it.
+ * @tparam node Tree node type.
+ * @param nso_rr The definitions of the constant and its main formula.
+ * @param as_value Whether the constant is a stream value (tau_value_shift).
+ * @return The formula with every call that a definition applies to expanded.
+ * @endinternal
+ */
+template <NodeType node>
+result<tref> apply_defs_to_constant(const rr<node>& nso_rr,
+	bool as_value = false)
+{
+	result<tref> r;
+	// an indexed definition reaches its base case only when the hooks fold
+	// the offset of each call
+	use_hooks_guard<node> hooks_on(true);
+	tau_constant_shift_scope constant_shift(!as_value);
+	TAU_TRY(tref applied, nso_rr_apply<node>(nso_rr));
+	TAU_TRY(applied, apply_defs_to_spec<node>(applied));
+	return r.with_value(applied);
+}
+
+/**
+ * @internal
  * @brief Whether one registered definition, applied alone, changes @p fm.
  * @tparam node Tree node type.
  * @param fm Formula to test.
@@ -5037,6 +5068,26 @@ result<tref> normalizer(const rr<node>& nso_rr) {
 	if (rule_counting) flush_rule_counts<node>(r.report());
 	DBG(assert(r.is_well_formed());)
 	return r;
+}
+
+/**
+ * @internal
+ * @brief The normalized main formula of a constant of type tau, its own
+ * definitions and the session's applied first (apply_defs_to_constant).
+ * @tparam node Tree node type.
+ * @param nso_rr The definitions of the constant and its main formula.
+ * @param as_value Whether the constant is a stream value.
+ * @return The normalized formula.
+ * @endinternal
+ */
+template <NodeType node>
+result<tref> normalized_constant(const rr<node>& nso_rr,
+	bool as_value = false)
+{
+	result<tref> r;
+	TAU_TRY_OR(tref fm, apply_defs_to_constant<node>(nso_rr, as_value),
+		code::internal_error, "Failed to apply recurrence relations");
+	return normalizer<node>(fm);
 }
 
 /** @internal @copydoc normalizer(tref) @endinternal */
