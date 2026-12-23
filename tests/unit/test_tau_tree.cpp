@@ -849,8 +849,6 @@ TEST_SUITE("shift_forward_references") {
 			"(G (o1[t] = 0)) && ((o2[t+1] = 1) T (o3[t] = 1)).",
 			"(G (o1[t] = 0)) && ((O (o3[t] = 1 && o2[t+1] = 1)) || "
 				"(F (o4[t] = 1))).",
-			"(G (o1[t] = 0)) && ((F (o4[t] = 1)) -> "
-				"(O (o3[t] = 1 && o2[t+1] = 1))).",
 			"(G (o1[t] = 0)) && !((o2[t+1] = 1) S (o3[t] = 1))." })
 		{
 			CAPTURE( text );
@@ -860,6 +858,16 @@ TEST_SUITE("shift_forward_references") {
 			CHECK( lookback(fm, "o2") == 0 );
 			CHECK( lookback(fm, "o3") == 1 );
 		}
+		// `F a` under a negation is an always statement, `G !a`: it is delayed
+		// with the since beside it, and the always statements share one start,
+		// so the other one is delayed by as much
+		fm = shifted("(G (o1[t] = 0)) && ((F (o4[t] = 1)) -> "
+			"(O (o3[t] = 1 && o2[t+1] = 1))).");
+		CHECK( terms_typed(fm) );
+		CHECK( lookback(fm, "o1") == 1 );
+		CHECK( lookback(fm, "o4") == 1 );
+		CHECK( lookback(fm, "o2") == 0 );
+		CHECK( lookback(fm, "o3") == 1 );
 		fm = shifted("(G (o1[t+1] = 0)) && (O (o3[t] = 1)).");
 		CHECK( lookback(fm, "o3") == 0 );
 	}
