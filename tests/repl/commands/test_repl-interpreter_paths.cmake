@@ -758,17 +758,19 @@ add_multiline_repl_test(interpreter_paths-update_guarded_by_a_time_constraint
 # A fixed step of an update is counted from the step the update takes effect
 # at, and its always clauses hold there too: written at step 0, o3[0] = 1 asks
 # o3[1] = 1, which o3[t] = 0 contradicts, so the update is refused, beside a
-# clause that looks back or not.
+# clause that looks back or not, and the run goes on by its old rule.
 foreach(_case new_output running_output)
 	if(_case STREQUAL "new_output")
 		set(_running "always u[t] = i1[t]")
+		set(_goes_on "Execution step: 1.*Execution step: 2")
 	else()
 		set(_running "always (u[t] = i1[t] && o3[t]:bv[1] = 0)")
+		set(_goes_on "o3\\[1\\] := 0\n.*o3\\[2\\] := 0\n")
 	endif()
 	add_multiline_repl_test(interpreter_paths-update_against_its_own_fixed_step_is_refused_${_case}
-		"no update was performed.*Execution step: 2"
+		"(no update was performed|the rule was not applied).*${_goes_on}"
 		STDIN "run 3 steps ${_running}.\\nalways (o3[0]:bv[1] = 1 && o3[t]:bv[1] = 0 && ([t > 0] -> o4[t-1]:bv[1] = 0)).\\nF.\\nF.\\nq\\nq\\n"
-		FAIL_REGEX "Updated specification|Assertion|Aborted")
+		FAIL_REGEX "Updated specification|o3\\[[12]\\] := 1|Assertion|Aborted")
 endforeach()
 # Under a time constraint that leaves its first step out, the same clauses
 # hold together: o3[1] = 1, and o3 = 0 from step 2.

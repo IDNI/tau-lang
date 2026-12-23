@@ -281,7 +281,8 @@ endforeach()
 # Neither side fits phi here, and a run by either is one of the union.
 #   phi = o1 changes at every step from 1 on, i2 = 1 1 0 1 0; at step 0
 #   u = {G o1 = i2} | {G([t = 2] -> o1 = 1)}: o1 = 1 1 0 1 0 by the left side,
-#   and by the right one 1 0 1 1 0, as phi gives way at step 3 only.
+#   and by the right one 1 0 1 1 0, as phi gives way at step 3 only. No rule
+#   reads i2 before the union, so step 0 does not ask for it.
 set(_union_copy "{ G(o1[t]:bv[1] = i2[t]:bv[1]) }:tau")
 set(_union_step "{ G([t = 2] -> o1[t]:bv[1] = 1) }:tau")
 foreach(_case IN ITEMS "left|${_union_copy} | ${_union_step}"
@@ -292,7 +293,7 @@ foreach(_case IN ITEMS "left|${_union_copy} | ${_union_step}"
 	string(SUBSTRING "${_case}" ${_at} -1 _union)
 	add_multiline_repl_test(revision_pointwise-union_update_beside_a_rule_with_memory_${_name}
 		"o1\\[1\\] *:= (1\n.*o1\\[2\\] *:= 0|0\n.*o1\\[2\\] *:= 1)\n.*o1\\[3\\] *:= 1\n.*o1\\[4\\] *:= 0\n"
-		STDIN "run 5 steps G(u[t] = i1[t]) && G([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]') && o1[0]:bv[1] = 1\\n${_union}\\n1\\nF\\n1\\nF\\n0\\nF\\n1\\nF\\n0\\nq\\n"
+		STDIN "run 5 steps G(u[t] = i1[t]) && G([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]') && o1[0]:bv[1] = 1\\n${_union}\\nF\\n1\\nF\\n0\\nF\\n1\\nF\\n0\\nq\\nq\\n"
 		FAIL_REGEX "could not be decided|w_ps[^\\n]*:=|Error|Assertion|Aborted"
 		REQUIRES bv)
 endforeach()
@@ -888,14 +889,15 @@ add_multiline_repl_test(revision_pointwise-body_holds_before_the_step_an_update_
 # common run, and the body holds at every other step. The counter plays 1, 2
 # at steps 0, 1, then 3, 0; the update sets step 4 to 3, and the counter goes on
 # from there: 0, 1. The body gives way at the step an update holds from as well:
-# from step 3 on 0 is out, so the counter goes on from another value.
+# from step 3 on 0 is out, so the counter goes on from another value. The number
+# 1 is written `{ 1 }`, as `1` is the greatest value of bv[2].
 set(_counter "G(u[t] = i1[t]) && G([t > 0] -> o1[t]:bv[2] = o1[t-1]:bv[2] + {1}:bv[2]) && o1[0]:bv[2] = {1}:bv[2]")
 foreach(_case "fixed_step|o1[2]:bv[2] = {3}:bv[2]" "constraint|G ([t = 2] -> o1[t]:bv[2] = {3}:bv[2])")
 	string(REPLACE "|" ";" _case "${_case}")
 	list(GET _case 0 _name)
 	list(GET _case 1 _update)
 	add_multiline_repl_test(revision_pointwise-body_with_memory_holds_again_after_a_${_name}
-		"o1\\[0\\] := 1\n.*o1\\[1\\] := 2\n.*o1\\[2\\] := 3\n.*o1\\[3\\] := 0\n.*o1\\[4\\] := 3\n.*o1\\[5\\] := 0\n.*o1\\[6\\] := 1\n"
+		"o1\\[0\\] := \\{ 1 \\}\n.*o1\\[1\\] := 2\n.*o1\\[2\\] := 3\n.*o1\\[3\\] := 0\n.*o1\\[4\\] := 3\n.*o1\\[5\\] := 0\n.*o1\\[6\\] := \\{ 1 \\}\n"
 		STDIN "run 7 steps ${_counter}\\nT\\n${_update}\\nT\\nT\\nT\\nT\\nT\\nq\\nq\\n"
 		FAIL_REGEX "no update was performed|Error|Assertion|Aborted" REQUIRES bv)
 endforeach()
@@ -915,7 +917,7 @@ foreach(_case "fixed_step|o2[2]:bv[2] = {1}:bv[2]" "constraint|G ([t = 2] -> o2[
 	list(GET _case 0 _name)
 	list(GET _case 1 _update)
 	add_multiline_repl_test(revision_pointwise-body_kept_through_a_${_name}_by_the_step_before
-		"o1\\[3\\] := 1\n.*o2\\[4\\] := 1\n"
+		"o1\\[3\\] := \\{ 1 \\}\n.*o2\\[4\\] := \\{ 1 \\}\n"
 		STDIN "run 5 steps G(u[t] = i1[t]) && G([t > 0] -> o2[t]:bv[2] = o1[t-1]:bv[2])\\nT\\n${_update}\\nT\\nT\\nT\\nq\\nq\\n"
 		FAIL_REGEX "no update was performed|Error|Assertion|Aborted" REQUIRES bv)
 endforeach()
