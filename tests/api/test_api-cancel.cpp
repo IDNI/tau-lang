@@ -196,8 +196,8 @@ TEST_SUITE("the limits of one call") {
 		auto outputs = [](const call_limits& limits) {
 			tau_api::reset_definitions();
 			call_limits_scope scope(limits);
-			auto i = tau_api::get_interpreter("always (o1[t] = i1[t] "
-				"|| o2[t] = i1[t]') && o3[t] != 0.");
+			auto i = tau_api::get_interpreter("always ((o1[t] = i1[t] "
+				"|| o2[t] = i1[t]') && o3[t] != 0).");
 			REQUIRE_MESSAGE(i.has_value(), text_of(i.report()));
 			std::vector<std::map<stream_at, std::string>> steps;
 			for (const char* in : { "T", "F", "T" }) {

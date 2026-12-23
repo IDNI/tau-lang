@@ -799,10 +799,106 @@ TEST_CASE("WC14: a guarded assignment whose leaf has two variables is "
 
 } // TEST_SUITE
 
+// THE STEP GUARD (§3): a witness whose value depends on the step goes nowhere
+// its variable may be read at another one.
+TEST_SUITE("anti_prenex/witness-step") {
+
+namespace {
+
+/// The binder, its variable and its body of `ex x (…)`.
+struct scoped {
+	tref whole, x, body;
+	explicit scoped(const char* src) {
+		auto rr = get_nso_rr(src);
+		REQUIRE(rr.has_value());
+		whole = rr.value().main->get();
+		REQUIRE(is_child_quantifier<node_t>(whole));
+		x = tau::trim_right_sibling(ap::binder_var<node_t>(whole));
+		body = tau::trim_right_sibling(ap::binder_body<node_t>(whole));
+	}
+	bool plain() const {
+		return ap::try_witness<node_t>(x, body).has_value(); }
+	bool deep() const {
+		return ap::try_witness_deep<node_t>(tau_term_bdd<node_t>::ex,
+			x, body).has_value(); }
+	bool cases() const {
+		return ap::try_case_witness<node_t>(x, body).has_value(); }
+	/// Is the binder left by the whole elimination?
+	bool kept() const {
+		return tau::get(ap::anti_prenex<node_t>(whole).value()).find_top(
+			is_child_quantifier<node_t>) != nullptr;
+	}
+};
+
+} // namespace
+
+TEST_CASE("G1: a stream read at a relative time stays out of a predicate call") {
+	// A later `k(y) := G(o1[t] = y)` reads its argument at every step.
+	for (const char* src : {
+		"ex x (x:sbf = o1[t]:sbf && k(x:sbf)).",
+		"ex x (x:sbf = o1[t-1]:sbf && k(x:sbf)).",
+		"ex x (x:sbf = o1[t]:sbf && o2[t]:sbf = 0 && (k(x:sbf) "
+			"|| x:sbf = 0))." })
+	{
+		CAPTURE(src);
+		const scoped f(src);
+		CHECK(!f.plain());
+		CHECK(!f.deep());
+		CHECK(f.kept());
+	}
+}
+
+TEST_CASE("G2: a reference is no value of one step either") {
+	const scoped f("ex x (x:sbf = c():sbf && k(x:sbf)).");
+	CHECK(!f.plain());
+	CHECK(!f.deep());
+	CHECK(f.kept());
+}
+
+TEST_CASE("G3: a case pin asks the same of every branch") {
+	const scoped f("ex x ((x:sbf = o1[t]:sbf || x:sbf = o2[t]:sbf) "
+		"&& k(x:sbf)).");
+	CHECK(!f.cases());
+	CHECK(f.kept());
+	const scoped g("ex x ((x:sbf = o1[0]:sbf || x:sbf = o2[0]:sbf) "
+		"&& k(x:sbf)).");
+	CHECK(g.cases());
+}
+
+TEST_CASE("G4: what has one value at every step goes everywhere") {
+	for (const char* src : {
+		"ex x (x:sbf = o1[0]:sbf && k(x:sbf)).",
+		"ex x (x:sbf = y:sbf && k(x:sbf)).",
+		"ex x (x:sbf = {a}:sbf && k(x:sbf))." })
+	{
+		CAPTURE(src);
+		const scoped f(src);
+		CHECK(f.plain());
+		CHECK(f.deep());
+		CHECK(!f.kept());
+	}
+}
+
+TEST_CASE("G5: the same step is no obstacle") {
+	// A comparison, and a function call: its body is a term, read there.
+	for (const char* src : {
+		"ex x (x:sbf = o1[t]:sbf && x:sbf & o2[t]:sbf = 0).",
+		"ex x (x:sbf = o1[t]:sbf && h(x:sbf):sbf = 0).",
+		"ex x (x:sbf = o1[t]:sbf && k(o2[t]:sbf))." })
+	{
+		CAPTURE(src);
+		const scoped f(src);
+		CHECK(f.plain());
+		CHECK(f.deep());
+		CHECK(!f.kept());
+	}
+}
+
+} // TEST_SUITE
+
 #ifdef TAU_PACK_HAS_BA_QLT
-// A qlt variable is a point, so `x = t` is a pin only for a `t` denoting one
-// point (§3): `∃x (x = {[0,1]})` is F, while substituting the set for `x`
-// would answer T. Every pin site refuses the set and consumes the point.
+// A qlt variable is a point, and so is every term of the type: a constant holds
+// one rational. Every pin site consumes the point.
 TEST_SUITE("anti_prenex/witness-qlt") {
 
 namespace {
@@ -826,8 +922,6 @@ struct quantified {
 	}
 };
 
-constexpr const char* set_pin =
-	"ex x (x:qlt = {[0,1]}:qlt && x:qlt < y:qlt).";
 constexpr const char* point_pin =
 	"ex x (x:qlt = {1}:qlt && x:qlt < y:qlt).";
 /// What `point_pin` is once its point is substituted.
@@ -835,66 +929,48 @@ constexpr const char* point_pin_body = "{1}:qlt < y:qlt";
 
 } // namespace
 
-TEST_CASE("WQ1: TRY_WITNESS refuses a set and consumes a point") {
-	const quantified s(set_pin), p(point_pin);
-	CHECK(!ap::try_witness<node_t>(s.x, s.body).has_value());
+TEST_CASE("WQ1: TRY_WITNESS consumes a point") {
+	const quantified p(point_pin);
 	const auto r = ap::try_witness<node_t>(p.x, p.body);
 	REQUIRE(r.has_value());
 	CHECK(!ap::fv_meets<node_t>(*r, ap::block{ p.x }));
 	CHECK(matches_wff_mod_and_or(*r, point_pin_body));
-	// The COF mode on the same clauses.
-	component ks = s.prepared(), kp = p.prepared();
-	CHECK(!ap::try_witness<node_t>(s.x, ks.psi, ks.c).has_value());
+	// The COF mode on the same clause.
+	component kp = p.prepared();
 	const auto rc = ap::try_witness<node_t>(p.x, kp.psi, kp.c);
 	REQUIRE(rc.has_value());
 	CHECK(matches_wff_mod_and_or(finished(*rc), point_pin_body));
 }
 
-TEST_CASE("WQ2: the deep pass refuses a set in both binder kinds") {
-	const quantified s(set_pin), p(point_pin);
-	CHECK(!ap::try_witness_deep<node_t>(EX, s.x, s.body).has_value());
+TEST_CASE("WQ2: the deep pass consumes a point in both binder kinds") {
+	const quantified p(point_pin);
 	const auto r = ap::try_witness_deep<node_t>(EX, p.x, p.body);
 	REQUIRE(r.has_value());
 	CHECK(matches_wff_mod_and_or(*r, point_pin_body));
-	// `∀x (x ≠ {[0,1]} ∨ x < y)` holds: no point is the set.
-	const quantified a("all x (x:qlt != {[0,1]}:qlt || x:qlt < y:qlt).");
-	CHECK(!ap::try_witness_deep<node_t>(ALL, a.x, a.body).has_value());
-	// ELIMINATE_BY_SUBSTITUTION keeps the binder over a set and drops it
-	// over a point.
-	const tref kept = ap::eliminate_by_substitution<node_t>(s.whole);
-	CHECK(is_child_quantifier<node_t>(kept));
-	CHECK(kept == s.whole);
+	// `∀x (x ≠ 1 ∨ x < y)` is `1 < y` too.
+	const quantified a("all x (!(x:qlt = {1}:qlt) || x:qlt < y:qlt).");
+	const auto d = ap::try_witness_deep<node_t>(ALL, a.x, a.body);
+	REQUIRE(d.has_value());
+	CHECK(matches_wff_mod_and_or(*d, point_pin_body));
 	const tref gone = ap::eliminate_by_substitution<node_t>(p.whole);
 	CHECK(!holds(gone, tau::wff_ex));
 	CHECK(matches_wff_mod_and_or(gone, point_pin_body));
 }
 
-TEST_CASE("WQ3: a case pin needs a point in every branch") {
-	const quantified s("ex x ((x:qlt = {[0,1]}:qlt || x:qlt = {2}:qlt) "
-		"&& x:qlt < y:qlt).");
+TEST_CASE("WQ3: a case pin on two points") {
 	const quantified p("ex x ((x:qlt = {1}:qlt || x:qlt = {2}:qlt) "
 		"&& x:qlt < y:qlt).");
-	CHECK(!ap::try_case_witness<node_t>(s.x, s.body).has_value());
 	CHECK(ap::try_case_witness<node_t>(p.x, p.body).has_value());
-	component ks = s.prepared(), kp = p.prepared();
-	CHECK(!ap::try_case_witness<node_t>(s.x, ks.psi, ks.c).has_value());
+	component kp = p.prepared();
 	CHECK(ap::try_case_witness<node_t>(p.x, kp.psi, kp.c).has_value());
 }
 
-TEST_CASE("WQ4: the whole pipeline leaves a set pin to the theory") {
-	// No point is the set, so both set pins are F.
-	for (const auto& [src, want] : std::vector<std::pair<const char*,
-		const char*>>{ { "ex x (x:qlt = {[0,1]}:qlt).", "F" },
-		{ set_pin, "F" }, { point_pin, point_pin_body } })
-	{
-		auto rr = get_nso_rr(src);
-		REQUIRE(rr.has_value());
-		const tref phi = rr.value().main->get();
-		const tref got = ap::anti_prenex<node_t>(phi).value();
-		REQUIRE(got != nullptr);
-		CAPTURE(src);
-		CHECK(matches_wff_mod_and_or(got, want));
-	}
+TEST_CASE("WQ4: the whole pipeline consumes a point") {
+	auto rr = get_nso_rr(point_pin);
+	REQUIRE(rr.has_value());
+	const tref got = ap::anti_prenex<node_t>(rr.value().main->get()).value();
+	REQUIRE(got != nullptr);
+	CHECK(matches_wff_mod_and_or(got, point_pin_body));
 }
 
 TEST_CASE("WQ5: a case pin on points is consumed through the whole pipeline") {

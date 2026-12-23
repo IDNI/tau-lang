@@ -12,14 +12,12 @@
 # stream (never printed), and values are kept as written: never replaced by
 # T or F because a test said they are equal.
 #
-# Every case below fails on the batch 25 build (the old reading: tau values
-# combined with the formula operations, `= 1` and `= y` decided by
-# realizability of the formula complement or xor, program sets in `{{ }}`).
-# Expectations were derived from the semantics above when the change was
-# written (21 Dec 2026) and had not been run yet. FAIL_REGEX catches the old
-# answer where there is one.
+# The expectations are derived from the semantics above. FAIL_REGEX catches the
+# answer of the old reading (tau values combined with the formula operations,
+# `= 1` and `= y` decided by realizability of the formula complement or xor)
+# where there is one.
 #
-# A and B are the audit's pair: no program keeps an input at 0, and no
+# A and B: no program keeps an input at 0, and no
 # program makes it nonzero at some step whatever the environment does, so
 # each is 0, while every trace satisfies their formula disjunction.
 
@@ -137,6 +135,36 @@ tau_one_case(fixed_universe_with_a_named_input
 	"realizable -(o1[0]:bv[1] = 1) &&& -(o1[0]:bv[1] != 1) &&& (o2[0]:bv[1] = i9[0]:bv[1])" T)
 tau_one_case(fixed_universe_with_an_empty_operand
 	"realizable -(o1[0]:bv[1] = 1) &&& -(o1[0]:bv[1] != 1) &&& (o1[0]:bv[1] = 1 && o1[0]:bv[1] = 0)" F)
+# An uninterpreted constant is one value for the whole set, and the system
+# chooses it. A union has a program when one of its sets has one, for some value;
+# an intersection asks both sets at the same value, unless each reads a
+# constant of its own.
+set(_toa_copy_c0 "{ always o1[t]:sbf = i1[t]:sbf && <:c>:sbf = 0 }:tau")
+tau_one_case(union_with_a_constant_has_the_program_of_one_set
+	"realizable ${_toa_copy_c0} | { always i1[t]:sbf = <:c>:sbf }:tau" T)
+tau_one_case(union_with_a_constant_of_two_empty_sets
+	"realizable { always i1[t]:sbf = <:c>:sbf }:tau | { always i1[t]:sbf & <:c>:sbf != 0 }:tau" F)
+tau_one_case(intersection_reads_one_value_of_a_constant
+	"realizable ${_toa_copy_c0} & { always o2[t]:sbf = i1[t]:sbf && <:c>:sbf != 0 }:tau" F)
+tau_one_case(intersection_reads_two_constants
+	"realizable ${_toa_copy_c0} & { always o2[t]:sbf = i1[t]:sbf && <:d>:sbf != 0 }:tau" T)
+# More intersections with two complements, which are decided over the input
+# Tau adds itself (the laws as equations: test_repl-tau_boolean_laws).
+tau_one_case(nothing_in_the_copier_and_outside_two_values_that_hold_it
+	"realizable ${_toa_copy} & { always (o1[t]:bv[1] = i1[t]:bv[1] || o2[t]:bv[1] = 0) }:tau' & { always (o1[t]:bv[1] = i1[t]:bv[1] || o2[t]:bv[1] = 1) }:tau'" F)
+tau_one_case(nothing_breaks_two_valid_specifications
+	"realizable -(always (i1[t]:bv[1] = 0 || i1[t]:bv[1] = 1)) &&& -(always (i1[t]:bv[1] = 1 || i1[t]:bv[1] = 0))" F)
+tau_one_case(nothing_keeps_o1_at_0_and_breaks_it_at_step_0
+	"realizable (o1[0]:bv[1] = 0) &&& -(o1[0]:bv[1] = 0) &&& -(o2[0]:bv[1] = 0)" F)
+# Two parts of the copier that keep different outputs do not fill it: the
+# copier that keeps neither at 0 is outside both.
+tau_one_case(two_parts_do_not_fill_the_copier
+	"realizable ${_toa_copy} & { always (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[1] = 0) }:tau' & { always (o1[t]:bv[1] = i1[t]:bv[1] && o3[t]:bv[1] = 0) }:tau'" T)
+# A term that writes one literal many times is that literal, 0 or 1, and is
+# decided as such: c c' c' | (c' | c) c is c.
+set(_toa_c_long "(${_toa_copy} & ${_toa_copy}' & ${_toa_copy}' | (${_toa_copy}' | ${_toa_copy}) & ${_toa_copy})")
+tau_one_case(a_literal_written_many_times
+	"normalize (${_toa_c_long} & (${_toa_c_long} & ${_toa_zero})') = (${_toa_copy} & ${_toa_zero}')" T)
 
 # --- 7. {{ }} is a syntax error ----------------------------------------------
 function(tau_one_braces name cmd)
@@ -151,7 +179,7 @@ tau_one_braces(braces_around_a_union_are_a_syntax_error
 	"normalize { { always o1[t]:bv[1] = 0 }:tau | { always o1[t]:bv[1] = 1 }:tau } != 0")
 tau_one_braces(braces_given_to_realizable_are_a_syntax_error
 	"realizable {{ always o1[t]:bv[1] = 0 }}")
-# UNVERIFIED (hand derivation, not run; 21 Dec 2026). The same braces with
+# The same braces with
 # the term ended by a period, or after a definition, are read as a
 # specification whose main is the term: still braces around a term of type
 # tau, the same syntax error. Before, such a body passed the check of the
@@ -248,7 +276,7 @@ add_multiline_repl_test(tau_one_algebra-complement_update_is_not_refused
 	STDIN "run 2 steps G(u[t] = i1[t] && o1[t]:bv[1] = 1).\\n{ always o2[t]:bv[1] = 0 }:tau'\\nF\\nq\\nq\\n"
 	FAIL_REGEX "w_ps[^\n]*:=|an update is one specification|no update was performed|${_toa_fail}"
 	REQUIRES ltlsynt bv)
-# UNVERIFIED (hand derivation, not run; 21 Dec 2026). The complement of a
+# The complement of a
 # value the run carries (one with a past operator, read by its
 # normalization alone) is the complement of its set of programs too, not
 # the negation of its specification. i3 = {A}:tau with A = always
@@ -300,7 +328,7 @@ tau_one_case(realizable_of_a_zero_term
 	"realizable ${_toa_A} | ${_toa_B}" F)
 
 # --- 14. one typing per command of the streams of constants ----------------
-# UNVERIFIED (derived by hand 21 Dec 2026, not run). Before any constant is
+# Before any constant is
 # read, a command is typed once together with the bodies of all its
 # constants, at any depth (command_stream_types): one namespace of streams,
 # one type per stream. A type the session gives a stream binds, as in any
@@ -326,25 +354,24 @@ add_multiline_repl_test(tau_one_algebra-nested_constants_share_the_stream_types
 	STDIN "o1 : sbf := out console.\\nnormalize { always u[t] = { always o1[t] = 1 }:tau }:tau = { always u[t] = { always o1[t]:sbf = 1 }:tau }:tau\\nq\\n"
 	FAIL_REGEX "%[0-9]+: F[\r\n]|${_toa_fail}" REQUIRES ltlsynt sbf)
 # The same with no annotation on the line: the inner o1 has the declared
-# type alone, so the value equals the one written with o1:sbf, read from the
-# history: T.
+# type alone, which the value prints.
 add_multiline_repl_test(tau_one_algebra-nested_constant_takes_the_session_type
-	"%[0-9]+: T[\r\n]"
-	STDIN "o1 : sbf := out console.\\nnormalize { always u[t] = { always o1[t] = 1 }:tau }:tau\\nnormalize %-0 = { always u[t] = { always o1[t]:sbf = 1 }:tau }:tau\\nq\\n"
-	FAIL_REGEX "%[0-9]+: F[\r\n]|${_toa_fail}" REQUIRES ltlsynt sbf)
-# Two session types the text makes one are a type error: after a line typing
-# o1 as bv[1] and o2 as sbf, `o1 = o2` with both named without a type
+	"%1: \\{ always u\\[t\\]:tau = \\{ always o1\\[t\\]:sbf(' = 0| = 1) \\}:tau \\}:tau[\r\n]"
+	STDIN "o1 : sbf := out console.\\nnormalize { always u[t] = { always o1[t] = 1 }:tau }:tau\\nq\\n"
+	FAIL_REGEX "o1\\[t\\]:tau|${_toa_fail}" REQUIRES ltlsynt sbf)
+# Two session types the text makes one are a type error: with o1 declared
+# bv[1] and o2 declared sbf, `o1 = o2` with both named without a type
 # cannot type, and the command is refused once, with the error naming both
 # types.
 set(_toa_bv_sbf "Incompatible type information[^\n]*(:bv\\[1\\][^\n]*:sbf|:sbf[^\n]*:bv\\[1\\])")
 add_multiline_repl_test(tau_one_algebra-constant_not_typing_with_the_session_types
-	"%1: T[\r\n].*${_toa_bv_sbf}"
-	STDIN "sat always (o1[t]:bv[1] = 0 && o2[t]:sbf = 0).\\nnormalize { always o1[t] = o2[t] }:tau = 0\\nq\\n"
-	FAIL_REGEX "%2: [TF][\r\n]|UNKNOWN|ssert|Segmentation|Aborted|time limit" REQUIRES ltlsynt sbf bv)
+	"${_toa_bv_sbf}"
+	STDIN "o1 : bv[1] := out console.\\no2 : sbf := out console.\\nnormalize { always o1[t] = o2[t] }:tau = 0\\nq\\n"
+	FAIL_REGEX "%1: [TF][\r\n]|UNKNOWN|ssert|Segmentation|Aborted|time limit" REQUIRES ltlsynt sbf bv)
 add_multiline_repl_test(tau_one_algebra-constant_type_error_once
-	"%1: T[\r\n].*${_toa_bv_sbf}"
-	STDIN "sat always (o1[t]:bv[1] = 0 && o2[t]:sbf = 0).\\nnormalize { always (o1[t] = 0 && u[t] = { always o1[t] = o2[t] }:tau) }:tau = 0\\nq\\n"
-	FAIL_REGEX "Incompatible type information[^~]*Incompatible type information|%2: [TF][\r\n]|ssert|Segmentation|Aborted|time limit" REQUIRES ltlsynt sbf bv)
+	"${_toa_bv_sbf}"
+	STDIN "o1 : bv[1] := out console.\\no2 : sbf := out console.\\nnormalize { always (o1[t] = 0 && u[t] = { always o1[t] = o2[t] }:tau) }:tau = 0\\nq\\n"
+	FAIL_REGEX "Incompatible type information[^~]*Incompatible type information|%1: [TF][\r\n]|ssert|Segmentation|Aborted|time limit" REQUIRES ltlsynt sbf bv)
 # A stream the text of one command gives two types, in the formula and in a
 # constant, tau counting as any other type, also through a constant's own
 # inference (o1 = o3:sbf), is a type error.
@@ -359,24 +386,24 @@ add_repl_test(tau_one_algebra-stream_typed_tau_and_sbf_on_a_line
 add_repl_test(tau_one_algebra-stream_typed_by_a_constant_inference_and_tau
 	"sat always (o1[t]:tau = 0 && u[t] = { always o1[t] = o3[t]:sbf }:tau)"
 	"${_toa_sbf_tau}" FAIL_REGEX "${_toa_refused_fail}" NO_TRACE REQUIRES ltlsynt sbf)
-# UNVERIFIED (derived by hand 21 Dec 2026, not run). A type the session
-# gives a stream binds in every command, with a constant of type tau or
-# without: the constant's text makes o1 tau (o1 is a tau constant), which
-# is another type than the session's bv[1], the type error. (Before, the
-# command's text won, and the value was read.)
+# A type the session gives a stream, here by a declaration, binds in every
+# command, with a constant of type tau or without: the constant's text makes
+# o1 tau (o1 is a tau constant), which is another type than the declared
+# bv[1], the type error. (Before, the command's text won, and the value was
+# read.)
 set(_toa_bv_tau "Incompatible type information[^\n]*(:bv\\[1\\][^\n]*:tau|:tau[^\n]*:bv\\[1\\])")
 add_multiline_repl_test(tau_one_algebra-session_type_binds_a_constant_stream
-	"%1: T[\r\n].*${_toa_bv_tau}"
-	STDIN "sat always o1[t]:bv[1] = 0.\\nnormalize { always o1[t] = { always o2[t] = 0 }:tau }:tau\\nq\\n"
-	FAIL_REGEX "%2: |ssert|Segmentation|Aborted|time limit" REQUIRES ltlsynt bv)
-# Also through the formula: after o3 was typed sbf, the constant's
+	"${_toa_bv_tau}"
+	STDIN "o1 : bv[1] := out console.\\nnormalize { always o1[t] = { always o2[t] = 0 }:tau }:tau\\nq\\n"
+	FAIL_REGEX "%1: |ssert|Segmentation|Aborted|time limit" REQUIRES ltlsynt bv)
+# Also through the formula: with o3 declared sbf, the constant's
 # o3:bv[1] is the type error, as `sat always o3[t]:bv[1] = 0` is there.
 # (Before, o3 and o1 became bv[1] and the command was answered.)
 add_multiline_repl_test(tau_one_algebra-session_type_binds_through_the_formula
-	"%1: T[\r\n].*${_toa_bv_sbf}"
-	STDIN "sat always o3[t]:sbf = 0.\\nsat always (o1[t] = o3[t] && u[t] = { always o3[t]:bv[1] = 0 }:tau)\\nq\\n"
-	FAIL_REGEX "%2: |ssert|Segmentation|Aborted|time limit" REQUIRES ltlsynt sbf bv)
-# An unrelated conjunct does not change the outcome: after o1 was typed
+	"${_toa_bv_sbf}"
+	STDIN "o3 : sbf := out console.\\nsat always (o1[t] = o3[t] && u[t] = { always o3[t]:bv[1] = 0 }:tau)\\nq\\n"
+	FAIL_REGEX "%1: |ssert|Segmentation|Aborted|time limit" REQUIRES ltlsynt sbf bv)
+# An unrelated conjunct does not change the outcome: with o1 declared
 # sbf, o1:bv[1] is the type error with a constant of type tau beside it as
 # without one. (Before, the conjunct u[t] = { always o9[t] = 0 }:tau made
 # the command accepted.)
@@ -388,17 +415,24 @@ foreach(_case
 	math(EXPR _bar "${_bar} + 1")
 	string(SUBSTRING "${_case}" ${_bar} -1 _second)
 	add_multiline_repl_test(tau_one_algebra-session_type_binds_${_name}
-		"%1: T[\r\n].*${_toa_bv_sbf}"
-		STDIN "sat always o1[t]:sbf = 0.\\n${_second}\\nq\\n"
-		FAIL_REGEX "%2: |ssert|Segmentation|Aborted|time limit" REQUIRES ltlsynt sbf bv)
+		"${_toa_bv_sbf}"
+		STDIN "o1 : sbf := out console.\\n${_second}\\nq\\n"
+		FAIL_REGEX "%1: |ssert|Segmentation|Aborted|time limit" REQUIRES ltlsynt sbf bv)
 endforeach()
+# The types a question finds last as long as its line: an earlier question
+# does not change the meaning of a later one, so o1 is sbf on the first line
+# and bv[1] on the second.
+add_multiline_repl_test(tau_one_algebra-a_question_leaves_no_type_behind
+	": T[\r\n].*: T[\r\n]"
+	STDIN "sat always o1[t]:sbf = 0.\\nsat always o1[t]:bv[1] = 0\\nq\\n"
+	FAIL_REGEX "Incompatible type|: F[\r\n]|${_toa_fail}" REQUIRES ltlsynt sbf bv)
 # A declared stream binds too, through the formula: o3 = i1 with i1
 # declared sbf and o3 bv[1] in the session is the type error, not a
 # silent retyping of o3.
 add_multiline_repl_test(tau_one_algebra-declared_and_session_types_meet
-	"%1: T[\r\n].*${_toa_bv_sbf}"
-	STDIN "i1 : sbf := in console.\\nsat always o3[t]:bv[1] = 0.\\nsat always (o3[t] = i1[t] && u[t] = { always o9[t] = 0 }:tau)\\nq\\n"
-	FAIL_REGEX "%2: |ssert|Segmentation|Aborted|time limit" REQUIRES ltlsynt sbf bv)
+	"${_toa_bv_sbf}"
+	STDIN "i1 : sbf := in console.\\no3 : bv[1] := out console.\\nsat always (o3[t] = i1[t] && u[t] = { always o9[t] = 0 }:tau)\\nq\\n"
+	FAIL_REGEX "%1: |ssert|Segmentation|Aborted|time limit" REQUIRES ltlsynt sbf bv)
 # A declaration earlier on the same line binds as one on a line before
 # (its type is that of the commands after it, though it is declared only
 # when it runs): i1:bv[1] after `i1 : sbf := in console` is the type error
@@ -422,14 +456,14 @@ add_multiline_repl_test(tau_one_algebra-declaration_before_binds_and_stays
 	FAIL_REGEX "%1: |ssert|Segmentation|Aborted|time limit" REQUIRES ltlsynt sbf bv)
 # A constant of no type counts by what it names at any depth: the body of
 # { -(always o2[t] = 1) } names o2 only in the constant of its leaf, and
-# that o2 is the other constant's bv[1] o2, so u = v and u != v is F,
+# that o2 is the other constant's bv[1] o2, so u = o7 and u != o7 is F,
 # whichever constant comes first. (Before, such a body was left out, its
 # constant was read by itself, and the answer depended on the order.)
 tau_one_case(untyped_constant_counts_at_any_depth
-	"sat always (u[t]:tau = { -(always o2[t] = 1) } && v[t]:tau = { -(always o2[t]:bv[1] = 1) } && u[t] != v[t])" F)
+	"sat always (u[t]:tau = { -(always o2[t] = 1) } && o7[t]:tau = { -(always o2[t]:bv[1] = 1) } && u[t] != o7[t])" F)
 tau_one_case(untyped_constant_counts_at_any_depth_annotated_first
-	"sat always (v[t]:tau = { -(always o2[t]:bv[1] = 1) } && u[t]:tau = { -(always o2[t] = 1) } && u[t] != v[t])" F)
-# UNVERIFIED (derived by hand 21 Dec 2026, not run). A definition of a
+	"sat always (o7[t]:tau = { -(always o2[t]:bv[1] = 1) } && u[t]:tau = { -(always o2[t] = 1) } && u[t] != o7[t])" F)
+# A definition of a
 # constant's body is its own: renamed apart for the typing of its command
 # when another body, the command or the session defines its name too, and
 # named as written in what that typing says. Here the session defines f,
@@ -442,32 +476,32 @@ add_multiline_repl_test(tau_one_algebra-body_definition_keeps_its_name
 # Two constants that write the same definition each type their own, as
 # each does alone: f of the first is a bv[8] function, f of the second a
 # bv[16] one, and the two sets of programs differ (they keep other
-# streams): F. (Before, the two definitions were one tree, typed once,
-# with both widths.)
+# streams): F. A parameter without a type is tau, so each names its own.
 tau_one_case(body_definitions_of_one_name_apart
-	"normalize { f(x) := x + 1. always o1[t]:bv[8] = f(o2[t]) }:tau = { f(x) := x + 1. always o3[t]:bv[16] = f(o4[t]) }:tau" F)
+	"normalize { f(x:bv[8]) := x + 1. always o1[t]:bv[8] = f(o2[t]) }:tau = { f(x:bv[16]) := x + 1. always o3[t]:bv[16] = f(o4[t]) }:tau" F)
 # A type reaches every constant through the joint typing: o1 = o2 in the
 # first constant, o1:bv[1] in the second, so the third's o2 is bv[1], and
-# o1 = o2, o1 = 0, o2 = 1 leave no program: 0.
+# o1 = o2, o1 = 0, o2 = 1 leave no program: the value is 0.
 tau_one_case(line_types_reach_through_a_reading
-	"normalize { always o1[t] = o2[t] }:tau & { always o1[t]:bv[1] = 0 }:tau & { always o2[t] = 1 }:tau" F)
+	"normalize ({ always o1[t] = o2[t] }:tau & { always o1[t]:bv[1] = 0 }:tau & { always o2[t] = 1 }:tau) = 0" T)
 # The commands of a line are typed one by one, each against the session as
 # the ones before it left it, whatever they hold: the command after
 # `sat always o1[t]:sbf = 0` has o1 sbf, with or without an uninterpreted
-# constant: both equations are T.
+# constant: both equations are T (one entry of the history, %1).
 add_multiline_repl_test(tau_one_algebra-commands_of_a_line_are_the_session
-	"%1: T[\r\n].*%2: T[\r\n]"
+	"%1: T[\r\n].*%1: T[\r\n]"
 	STDIN "sat always o1[t]:sbf = 0. sat { always o1[t] = 1 }:tau = { always o1[t]:sbf = 1 }:tau\\nq\\n"
-	FAIL_REGEX "%2: F|${_toa_fail}" REQUIRES ltlsynt sbf)
+	FAIL_REGEX ": F[\r\n]|${_toa_fail}" REQUIRES ltlsynt sbf)
 add_multiline_repl_test(tau_one_algebra-commands_with_a_constant_are_the_session
-	"%1: T[\r\n].*%2: T[\r\n]"
+	"%1: T[\r\n].*%1: T[\r\n]"
 	STDIN "sat always o1[t]:sbf = 0 && <:c>:sbf = 0. sat { always o1[t] = 1 }:tau = { always o1[t]:sbf = 1 }:tau && <:c>:sbf = 0\\nq\\n"
-	FAIL_REGEX "%2: F|${_toa_fail}" REQUIRES ltlsynt sbf)
+	FAIL_REGEX ": F[\r\n]|${_toa_fail}" REQUIRES ltlsynt sbf)
 # And a command does not take a type from a later one, with a constant on
-# the line or not: o1 of the first command has no type of its own, so a
-# value other than 0 and 1 exists, T, on both lines. Before, the line without
-# a constant was typed as a whole, the first command's o1 was bv[1], and it
-# answered F.
+# the line or not: o1 of the first command has no type of its own, so it is
+# a tau stream, and a value other than 0 and 1 exists: T. (Before, the line
+# without a constant was typed as a whole, the first command's o1 was bv[1],
+# and it answered F.) It stays that tau stream to the end of the line, so the
+# second command, which writes it bv[1], is the type error.
 foreach(_case
 	"plain|sat always o1[t]:bv[1] = 0"
 	"with_a_constant|sat always (o1[t]:bv[1] = 0 && u[t] = { always o2[t] = 0 }:tau)")
@@ -477,13 +511,14 @@ foreach(_case
 	string(SUBSTRING "${_case}" ${_bar} -1 _second)
 	add_repl_test(tau_one_algebra-command_types_apart_from_a_later_one_${_name}
 		"sat always (o1[t] != 0 && o1[t] != 1). ${_second}"
-		"%1: T[\r\n].*%2: T[\r\n]"
-		FAIL_REGEX "%1: F|%2: F|${_toa_fail}" REQUIRES ltlsynt bv)
+		"%1: T[\r\n].*${_toa_bv_tau}"
+		FAIL_REGEX "%1: F|%2: |%1: T[^~]*%1: T|UNKNOWN|ssert|Segmentation|Aborted|time limit"
+		REQUIRES ltlsynt bv)
 endforeach()
-# A refused line leaves the session's types as they were: the first line
-# is refused for o6, and the o5:bv[1] of its first command is not kept, so
-# o5 is sbf in the next line, T.
+# A refused command leaves the session's types as they were, and so does
+# its line: the command that types o6 twice is refused, and the o5:bv[1] of the
+# one before it is not kept, so o5 is sbf in the next line, T.
 add_multiline_repl_test(tau_one_algebra-refused_line_keeps_no_type
-	"Incompatible type information[^~]*%1: T[\r\n]"
+	"Incompatible type information[^~]*%2: T[\r\n]"
 	STDIN "normalize { always o5[t]:bv[1] = 0 }:tau. sat always o6[t]:sbf = o6[t]:bv[1]\\nsat always o5[t]:sbf = 0\\nq\\n"
-	FAIL_REGEX "%1: F|Incompatible type information[^\n]*o5|ssert|Segmentation|Aborted|time limit" REQUIRES ltlsynt sbf bv)
+	FAIL_REGEX "%2: F|Incompatible type information[^\n]*o5|ssert|Segmentation|Aborted|time limit" REQUIRES ltlsynt sbf bv)

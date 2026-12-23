@@ -733,7 +733,8 @@ TEST_SUITE("[PWR-D: DeepSeek nontrivial]") {
 	}
 
 	// An update that pins one fixed step frees the invariant at that step
-	// alone: o1 stays 1 from step 1 on.
+	// alone: o1 stays 1 from step 1 on, and o2 stays 0. The two always
+	// clauses are one body, given up whole at the pinned step.
 	TEST_CASE("[PWR-D-15b] G clause kept away from the step a literal pins"
 		* doctest::skip(!ltlsynt_available())) {
 		tref s = spec_main("G (o1[t] = 1) && G (o2[t] = 0).");
@@ -747,9 +748,42 @@ TEST_SUITE("[PWR-D: DeepSeek nontrivial]") {
 		tref later = spec_main("G ([t = 1] -> o1[t] = 1).");
 		REQUIRE(later != nullptr);
 		CHECK(entails(result, later));
-		tref other = spec_main("G (o2[t] = 0).");
+		tref other = spec_main("G ([t > 0] -> o2[t] = 0).");
 		REQUIRE(other != nullptr);
 		CHECK(entails(result, other));
+	}
+
+	// The same pins written as an always statement or by a time constraint,
+	// and a pin whose value the input decides: the invariant holds at every
+	// step where it holds with the update.
+	TEST_CASE("[PWR-D-15d] G clause kept away from the steps an always "
+		"update names" * doctest::skip(!ltlsynt_available())) {
+		tref s = spec_main("G (o1[t] = 1) && G (o2[t] = 0).");
+		REQUIRE(s != nullptr);
+		struct { const char* update; const char* kept; } cases[] = {
+			{ "G (o1[0] = 0).", "G ([t > 0] -> o1[t] = 1 && o2[t] = 0)." },
+			{ "G ([t = 0] -> o1[t] = 0).",
+				"G ([t > 0] -> o1[t] = 1 && o2[t] = 0)." },
+			{ "G ([t > 1] -> o1[t] = 0).",
+				"G ([t < 2] -> o1[t] = 1 && o2[t] = 0)." },
+			{ "G ([t = 1] || [t = 3] -> o1[t] = 0).",
+				"G ([t != 1] && [t != 3] -> o1[t] = 1 && o2[t] = 0)." },
+			{ "G (o1[0] = i1[0]).",
+				"G ([t > 0] || i1[0] = 1 -> o1[t] = 1 && o2[t] = 0)." },
+		};
+		for (const auto& c : cases) {
+			CAPTURE(std::string(c.update));
+			tref u = spec_main(c.update);
+			tref kept = spec_main(c.kept);
+			REQUIRE(u != nullptr);
+			REQUIRE(kept != nullptr);
+			tref result = revision_value(s, u);
+			REQUIRE(result != nullptr);
+			CAPTURE(tau::get(result).to_str());
+			CHECK(is_realizable(result));
+			CHECK(entails(result, u));
+			CHECK(entails(result, kept));
+		}
 	}
 
 	// Control: a compatible literal leaves the spec as it is.

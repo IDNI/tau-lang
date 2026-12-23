@@ -60,7 +60,7 @@ add_repl_test(bv_zero_extension-shift_past_the_narrow_width_gives_zero
 # A bare 0 under a cast takes the cast's width (README: 0 is a cast operand):
 # x extended to 8 bits is 0 only for x = 0, so the formula is satisfiable.
 add_repl_test(bv_zero_extension-cast_of_a_bare_zero
-	"sat (bv[8]) 0 = (bv[8]) x:bv[4]"
+	"sat (bv[8]) 0 = (bv[8]) <:x>:bv[4]"
 	"%1: T[\r\n]" NO_TRACE
 	FAIL_REGEX "%1: F|Incompatible|found :untyped"
 	REQUIRES bv)

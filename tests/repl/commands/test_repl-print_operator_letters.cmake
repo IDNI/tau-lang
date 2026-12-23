@@ -26,9 +26,9 @@ add_repl_test(print_operator_letters-under_a_quantifier "ex x (G x) = 0"
 add_repl_test(print_operator_letters-not_at_the_start "x = G y" "%1: x = Gy")
 # the normal form sorts G first; the history reference reads it back
 add_repl_test(print_operator_letters-history_reads_the_normal_form
-	"n x G = 0 && x != 0. sat (%1)" "%2: T")
+	"n x G = 0 && x != 0. solve (%1)" "x := ")
 add_repl_test(print_operator_letters-history_reads_the_name
-	"(G1) = 0. valid (%1) <-> ((G1) = 0)" "%2: T")
+	"(G1) = 0. valid all G1 ((%1) <-> ((G1) = 0))" "%2: T")
 # a stream named so: `Go1[0]:sbf = 0` reads as `always o1[0]:sbf = 0`
 add_repl_test(print_operator_letters-stream_name_after_G
 	"Go1:sbf := out console. (Go1[0]:sbf) = 0" "%1: [(]Go1\\[0\\]:sbf[)] = 0")
@@ -38,4 +38,4 @@ add_repl_test(print_operator_letters-G2_keeps_the_spelling "(G2) = 0" "%1: G2 = 
 add_repl_test(print_operator_letters-word_ends_inside_a_name
 	"a l w a y s1 = 0" "%1: alway&s1 = 0[\r\n]")
 add_repl_test(print_operator_letters-word_ends_inside_a_name_reads_back
-	"a l w a y s1 = 0. sat (%1)" "%2: T[\r\n]")
+	"a l w a y s1 = 0. solve (%1)" "s1 := ")

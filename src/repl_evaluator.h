@@ -325,8 +325,9 @@ private:
 	/// @brief Normalize the formula or term in @p n.
 	tref normalize_cmd(const tt& n);
 	/// @brief Decide the specification in @p n with @p decide, one of
-	/// sat, unsat, valid, realizable and unrealizable of the api. A
-	/// specification command (@p spec) refuses free variables first.
+	/// sat, unsat, valid, realizable and unrealizable of the api. Free
+	/// variables are refused first, in the words of a specification
+	/// command with @p spec.
 	/// @return T or F.
 	template <typename F>
 	tref verdict_cmd(const tt& n, F&& decide, bool spec = false);
@@ -465,9 +466,10 @@ private:
 	/// @brief After a line: keeps the types and directions of the
 	/// streams the session declares or its definitions use (as this line
 	/// left them for the streams it declared or defined, in @p
-	/// before.kept, and as they were before it otherwise) and drops every
-	/// other stream's: what type inference found for a stream a command
-	/// only uses ends with that command.
+	/// before.kept, and as they were before it otherwise), and those of
+	/// the internal streams of a run while the session holds one, and drops
+	/// every other stream's: what type inference found for a stream a
+	/// command only uses ends with that command.
 	void forget_inferred_stream_types(const stream_types_before& before);
 	/// @brief Adds to @p names the stream a declaration @p t names and
 	/// the streams the formula or definition @p t uses.
@@ -561,9 +563,10 @@ private:
 	tref written_arg(tref arg) const;
 	/// @brief Specification gate: print an error naming the free variables
 	/// of the argument @p arg as written (spec_free_variables). A term is
-	/// left to the command, which refuses it or compiles it.
+	/// left to the command, which refuses it or compiles it. With
+	/// @p formula, the error is the one of sat, unsat and valid.
 	/// @return True when @p arg is rejected.
-	bool reject_free_variables(tref arg) const;
+	bool reject_free_variables(tref arg, bool formula = false) const;
 
 	/// @brief Execute `overflow on|off` from @p n: the arithmetic of what
 	/// the session reads next (overflow_mode.h).

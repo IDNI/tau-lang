@@ -332,6 +332,30 @@ void quote_define_values(std::vector<std::string>& args) {
 	}
 }
 
+/// @brief Attach the command after `-e` / `--evaluate` to its option, as
+/// `--evaluate=COMMAND`, when it starts with `-`.
+///
+/// `-` is the complement of a specification (`-(G(o1[t] = 1)) &&& ...`), and
+/// the options repository would read such a command as an option and report
+/// the value of `-e` missing. A blank, a parenthesis, a bracket or a brace
+/// tells a command from an option: `-X` after `-e` stays an option.
+/// @param args The command line, argv[0] first; modified in place.
+void attach_evaluated_command(std::vector<std::string>& args) {
+	for (size_t i = 1; i + 1 < args.size(); ++i) {
+		if (args[i] == "--") break;
+		if (args[i] != "-e" && args[i] != "--evaluate") continue;
+		const std::string& command = args[i + 1];
+		if (!command.starts_with('-')
+			|| command.find_first_of(" \t\n([{") == std::string::npos)
+		{
+			++i;
+			continue;
+		}
+		args[i] = "--evaluate=" + command;
+		args.erase(args.begin() + static_cast<std::ptrdiff_t>(i + 1));
+	}
+}
+
 /// @brief Count the `-e` / `--evaluate` options of the command line @p args.
 ///
 /// A short bundle ending in `e` (`-He`) counts too. The word after each one
@@ -513,6 +537,7 @@ int tau_main(int argc, char** argv) {
 	for (int i = 0; i < argc; i++) args.push_back(argv[i]);
 	expand_attached_short_values(args);
 	quote_define_values(args);
+	attach_evaluated_command(args);
 	vector<char*> arg_ptrs;
 	for (auto& a : args) arg_ptrs.push_back(a.data());
 	// a command line never comes near INT_MAX words

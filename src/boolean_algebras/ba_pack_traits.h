@@ -512,6 +512,60 @@ result<Form> pack_widen_arithmetic(Form form) {
 	return out;
 }
 
+/// @internal The scope `own_width_scope` of @p BA, or nothing. @endinternal
+template <typename Node, typename BA>
+struct pack_own_width_scope_of { using type = std::monostate; };
+/// @copydoc pack_own_width_scope_of
+template <typename Node, typename BA>
+requires ba_has_own_width_scope<Node, BA>
+struct pack_own_width_scope_of<Node, BA> {
+	using type = typename ba_descriptor<BA, Node>::own_width_scope;
+};
+/// @internal The scopes of the BAs of a tuple. @endinternal
+template <typename Node, typename BAs> struct pack_own_width_scopes_of;
+/// @copydoc pack_own_width_scopes_of
+template <typename Node, typename... BAs>
+struct pack_own_width_scopes_of<Node, std::tuple<BAs...>> {
+	/// one scope for each BA
+	std::tuple<typename pack_own_width_scope_of<Node, BAs>::type...> scopes;
+};
+/**
+ * @brief While one lives, every formula is computed at the width of its
+ * types: no BA widens it, and the folds that wait for a widening are made.
+ *
+ * For work on atoms that were widened before, such as the elimination of
+ * quantifiers and the solvers it asks. What it writes has the width of its
+ * types; @ref pack_pin_atom_widths keeps it so for the passes after it.
+ */
+template <typename Node>
+using pack_own_width_scopes
+	= pack_own_width_scopes_of<Node, typename Node::bas_tuple>;
+
+// See pack_preprocess_one for why the BA-naming lambda sits in its own
+// function template.
+/// @internal Runs @p BA's `pin_atom_widths` on the value of @p out; an error in
+/// @p out is passed through untouched. @endinternal
+template <typename Node, typename BA>
+result<tref> pack_pin_atom_widths_one(result<tref>&& out) {
+	return std::move(out).and_then([](tref f) -> result<tref> {
+		return ba_descriptor<BA, Node>::pin_atom_widths(f); });
+}
+
+/**
+ * @brief @p form, a formula computed at the width of its types, in a shape
+ * that @ref pack_widen_arithmetic leaves as it is, through every BA that
+ * offers it; an error of the first BA that fails.
+ */
+template <typename Node>
+result<tref> pack_pin_atom_widths(tref form) {
+	result<tref> out{form};
+	pack_visit_all<Node>([&]<typename BA>() {
+		if constexpr (ba_has_pin_atom_widths<Node, BA>)
+			out = pack_pin_atom_widths_one<Node, BA>(std::move(out));
+	});
+	return out;
+}
+
 /**
  * @brief Whether any BA's arithmetic widening is currently active.
  *
@@ -547,6 +601,32 @@ bool pack_widening_holds_folds(size_t ba_type) {
 				return ba_descriptor<BA, Node>::widening_holds_folds();
 			return std::nullopt;
 		}).value_or(false);
+}
+
+/**
+ * @brief The result of @p f, run with the folds of the type @p ba_type made
+ * at the width of the type, also those that wait for the widening pass of
+ * its owner.
+ *
+ * For a computation inside the algebra of @p ba_type, whose elements have
+ * that width: the cofactors of a Boolean term put 0 and 1 in the place of a
+ * variable, and `0'` is the 1 of the algebra there. Run as it is when the
+ * owner declares no `own_width_scope`.
+ */
+template <typename Node, typename F>
+auto pack_at_own_width(size_t ba_type, F&& f) -> decltype(f()) {
+	std::optional<decltype(f())> out;
+	pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<bool> {
+			if constexpr (ba_has_own_width_scope<Node, BA>) {
+				typename ba_descriptor<BA, Node>::own_width_scope scope;
+				out.emplace(f());
+				return true;
+			}
+			return std::nullopt;
+		});
+	if (!out) out.emplace(f());
+	return std::move(*out);
 }
 
 /**
@@ -1066,8 +1146,7 @@ tref pack_constant_at_letters(size_t ba_type, tref c,
 {
 	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
 		-> std::optional<tref> {
-			if constexpr (requires {
-				ba_descriptor<BA, Node>::constant_at_letters(c, bits); })
+			if constexpr (ba_has_letters<Node, BA>)
 				return ba_descriptor<BA, Node>::constant_at_letters(c, bits);
 			return std::nullopt;
 		}).value_or(nullptr);
@@ -1083,8 +1162,7 @@ std::optional<std::set<std::string>> pack_constant_letters(size_t ba_type,
 {
 	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
 		-> std::optional<std::set<std::string>> {
-			if constexpr (requires {
-				ba_descriptor<BA, Node>::constant_letters(c); })
+			if constexpr (ba_has_letters<Node, BA>)
 				return ba_descriptor<BA, Node>::constant_letters(c);
 			return std::nullopt;
 		});
@@ -1096,8 +1174,7 @@ template <typename Node>
 tref pack_letter_constant(size_t ba_type, const std::string& name) {
 	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
 		-> std::optional<tref> {
-			if constexpr (requires {
-				ba_descriptor<BA, Node>::letter_constant(name); })
+			if constexpr (ba_has_letters<Node, BA>)
 				return ba_descriptor<BA, Node>::letter_constant(name);
 			return std::nullopt;
 		}).value_or(nullptr);
@@ -1111,8 +1188,7 @@ tref pack_constant_with_letters(size_t ba_type, tref c,
 {
 	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
 		-> std::optional<tref> {
-			if constexpr (requires {
-				ba_descriptor<BA, Node>::constant_with_letters(c, to); })
+			if constexpr (ba_has_letters<Node, BA>)
 				return ba_descriptor<BA, Node>::constant_with_letters(c, to);
 			return std::nullopt;
 		}).value_or(c);

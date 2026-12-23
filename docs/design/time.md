@@ -75,6 +75,13 @@ accept only that answer.
 **Constants of type `tau` keep floating.** `{ ... }:tau` may be used at any step, as an
 update for example, so a read before its start is not a missing sample: it is a
 value of the past, which the program chooses when the constant is asked "is it 0?".
+Its other statements are asked from its first step on all the same. `{ A && B }` has
+to be `{ A } & { B }`, and one person's lookback inside a quotation moves nobody
+else's start either. So the decisions of a constant run the start pass too
+(`constant_at_step_zero`), with one difference: a conjunct of an `always` that reads
+a step before the start says nothing at that step, where a specification is refused.
+The pass runs when a constant is decided or compiled. The value itself, and what is
+printed, stay as they were written.
 See [tau_algebra.md](tau_algebra.md) and [revision.md](revision.md).
 
 ## What must stay true
@@ -85,12 +92,21 @@ See [tau_algebra.md](tau_algebra.md) and [revision.md](revision.md).
   has one value, and two that look alike are two. So the pass has to run before
   anything merges or copies comparisons.
 - `G F B` and `F G B` stay as they are.
+- Reads ahead are moved back by delaying the statement that holds them
+  (`shift_forward_references`). All `always` statements share one start, so they are
+  delayed by one amount, the furthest read ahead among them. A since or a trigger
+  outside every statement is asked at step 0 only. One that reads ahead becomes
+  `([t != 0] || ...) W F` and is delayed alone: `W F` is `always` as a clause that
+  starts by itself. Written as an `always` it would join the others, and its read of
+  `t`, `t-1` once delayed, would take step 0 from each of them. A new rewriting that
+  yields an `always` statement has to be a clause of its own too, or be counted in
+  the shared delay.
 - A command warns once. The checks that ask about parts of a specification that was
   warned about run under `quiet_implicit_always`.
 
 ## What is missing
 
-- Finite traces (`ltl-semantics finite`) keep the old start.
+- Finite traces (`ltl-semantics finite`) keep the old start, in constants too.
 - Refused as not supported yet: a call of a definition whose body reads back; and
   beside a read back, a call whose body reads a stream at a relative step or holds a
   time constraint or a temporal operator, a quantifier around a temporal operator, and

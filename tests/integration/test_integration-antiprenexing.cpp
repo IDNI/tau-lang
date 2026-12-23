@@ -36,8 +36,17 @@ TEST_SUITE("anti_prenex") {
 		CHECK(valid.value());
 	}
 	TEST_CASE("4") {
+		// The second constraint implies the first, so no program satisfies
+		// `!` of the first with the second: the value is 0 whatever the
+		// constants are. The normal form is a condition on the constants
+		// that no value of them meets, as in 3.
 		const char* sample = "{!(always <:a>&(<:b>|<:d><:c>)|<:a>'<:d><:c> = 0)}&{always <:b>|<:d><:c> = 0} != 0.";
-		CHECK( normalize_and_check(sample, tau::wff_f) );
+		tref fm = get_nso_rr(sample).value().main->get();
+		tref res = anti_prenex<node_t>(fm).value();
+		INFO("anti_prenex: " << tau::get(res));
+		auto unsat = is_tau_impl<node_t>(res, tau::_F());
+		REQUIRE(unsat.has_value());
+		CHECK(unsat.value());
 	}
 	// Checked equivalent to its input by hand (the conservative
 	// are_nso_equivalent cannot decide reference-carrying formulas).

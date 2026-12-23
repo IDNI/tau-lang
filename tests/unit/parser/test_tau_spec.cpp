@@ -496,12 +496,17 @@ TEST_SUITE("TauSpecGet") {
 			!= std::string::npos );
 	}
 
-	TEST_CASE("a blank line between two complete mains still gives two mains") {
+	// two complete statements are one specification, their conjunction
+	TEST_CASE("a blank line between two complete statements keeps both") {
 		tau_spec<node_t> spec;
 		CHECK( spec.parse("o1[t] = 0.") );
 		CHECK( spec.parse("\n") );
 		CHECK( spec.parse("o2[t] = 0.") );
-		CHECK( !spec.get().has_value() );
+		auto fm_r = spec.get();
+		REQUIRE( fm_r.has_value() );
+		const std::string s = tau::get(fm_r.value()).to_str();
+		CHECK( s.find("o1") != std::string::npos );
+		CHECK( s.find("o2") != std::string::npos );
 	}
 
 	TEST_CASE("a line failing alone and with the previous part reports the error") {

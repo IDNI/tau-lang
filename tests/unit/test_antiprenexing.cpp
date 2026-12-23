@@ -477,6 +477,9 @@ TEST_SUITE("BlockAtomProfile") {
 		CHECK( p.positives == 0 );
 		CHECK( p.free_positives == 1 );
 		CHECK( p.negatives == 1 );
+		CHECK( p.others == 0 );
+		CHECK( !p.skip_content );
+		CHECK( !p.atomic_ba_content );
 		CHECK( p.all_negated() );
 		CHECK( !p.all_positive() );
 		// counted together, the census is mixed

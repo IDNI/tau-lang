@@ -23,17 +23,23 @@ add_repl_test(qelim_cmd-fall_binder_not_captured
 add_repl_test(printer-variable_after_typed_constant
 	"qelim x:sbf > (x' & {a}:sbf)" "\\}:sbf x' = 0" NO_TRACE)
 
-# block-max-rounds counts the rounds that eliminate blocks: one round
-# eliminates the one block here, and the round that finds none returns.
-add_repl_test(qelim_cmd-block_max_rounds_counts_eliminating_rounds
+# block-max-rounds has no effect: the elimination has no rounds to count.
+add_repl_test(qelim_cmd-block_max_rounds_no_effect
 	"set block-max-rounds 1. qelim ex x:sbf (x a:sbf = 0 && x b:sbf != 0)"
 	"%1: a:sbf' b != 0[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no convergence|limit of")
-# A limit reached keeps the quantifiers left, and the report says so.
-add_repl_test(qelim_cmd-block_max_rounds_reached_warns
+# two blocks, which took two rounds: x = 0 is a witness
+add_repl_test(qelim_cmd-block_max_rounds_no_effect_on_nested_blocks
 	"set block-max-rounds 1. qelim ex x:sbf (x a:sbf = 0 && all y:sbf (x y = 0 || y != 0))"
-	"block-max-rounds limit of 1: the quantifiers left are kept.*%1: ex "
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no convergence")
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no convergence|limit of")
+# a closed quantifier over a fex or fall of arithmetic is decided whole
+add_repl_test(qelim_cmd-closed_fall_over_a_sum
+	"qelim ex b (fall x (x + b:bv[8])) != 0" "%1: F[\r\n]" NO_TRACE)
+# ... beside a part that keeps its free variable
+add_repl_test(qelim_cmd-closed_fex_beside_an_open_part
+	"n (ex b (fex x (x + b:bv[4])) != 0) && y:bv[4] = {3}:bv[4]"
+	"%1: y = \\{ 3 \\}:bv\\[4\\][\r\n]" NO_TRACE)
 
 # Step 2b squeezes at most block-squeeze-cap (64) disjuncts: 18 conjuncts of
 # two disjuncts would squeeze into 2^18 eliminations, while the general
@@ -59,3 +65,10 @@ add_repl_test(qelim_cmd-kept_quantifier_is_named
 add_repl_test(qelim_cmd-eliminated_quantifier_no_warning
 	"qelim ex x:sbf (x a:sbf = 0 && x b:sbf != 0)" "%1: a:sbf' b != 0[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|kept a quantifier")
+
+# Six variables over one bit: every condition is an equation, and joining the
+# alternatives nested below the disjunctions built 47 million unions before one
+# was dropped. At most three are not implied by another.
+add_repl_test(qelim_cmd-one_bit_alternatives_nested
+	"n ex x1:bv[1] ex x2:bv[1] ex x3:bv[1] ex x4:bv[1] ex x5:bv[1] ex x6:bv[1] (x1:bv[1]' = x2:bv[1] && ((x3:bv[1] = 0 || x1:bv[1] = 1 || (x4:bv[1] = 1 || x4:bv[1]' = x5:bv[1]' || x6:bv[1] = 1) && (x4:bv[1] = 0 || x4:bv[1]' = x5:bv[1]' || x6:bv[1] = 1) && (x4:bv[1] = 0 || x6:bv[1] = 0 || x4:bv[1]' = x5:bv[1]') && (x6:bv[1] = 0 || x4:bv[1] = 1 || x4:bv[1]' = x5:bv[1]')) && (x3:bv[1] = 1 || x1:bv[1] = 0 || (x4:bv[1] = 1 || x4:bv[1]' = x5:bv[1]' || x6:bv[1] = 1) && (x4:bv[1] = 0 || x4:bv[1]' = x5:bv[1]' || x6:bv[1] = 1) && (x4:bv[1] = 0 || x6:bv[1] = 0 || x4:bv[1]' = x5:bv[1]') && (x6:bv[1] = 0 || x4:bv[1] = 1 || x4:bv[1]' = x5:bv[1]')) && (x1:bv[1] = 0 || x3:bv[1] = 0 || (x4:bv[1] = 1 || x4:bv[1]' = x5:bv[1]' || x6:bv[1] = 1) && (x4:bv[1] = 0 || x4:bv[1]' = x5:bv[1]' || x6:bv[1] = 1) && (x4:bv[1] = 0 || x6:bv[1] = 0 || x4:bv[1]' = x5:bv[1]') && (x6:bv[1] = 0 || x4:bv[1] = 1 || x4:bv[1]' = x5:bv[1]')) && (x3:bv[1] = 1 || x1:bv[1] = 1 || (x4:bv[1] = 1 || x4:bv[1]' = x5:bv[1]' || x6:bv[1] = 1) && (x4:bv[1] = 0 || x4:bv[1]' = x5:bv[1]' || x6:bv[1] = 1) && (x4:bv[1] = 0 || x6:bv[1] = 0 || x4:bv[1]' = x5:bv[1]') && (x6:bv[1] = 0 || x4:bv[1] = 1 || x4:bv[1]' = x5:bv[1]')) || (x3:bv[1] = 1 || x1:bv[1] = 0) && (x1:bv[1] = 0 || x3:bv[1] = 0) && (x3:bv[1] = 0 || x1:bv[1] = 1) && (x3:bv[1] = 1 || x1:bv[1] = 1)))"
+	"%1: T[\r\n]" NO_TRACE TIMEOUT 20)

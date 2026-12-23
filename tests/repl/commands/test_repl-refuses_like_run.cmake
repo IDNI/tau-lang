@@ -74,13 +74,12 @@ foreach(cmd sat unsat valid)
 		"${_reserved_output}" "${_refuses_like_run_reserved}" REQUIRES bv)
 endforeach()
 
-# sat decides open formulas, and `run` refuses one: the T of sat has no
-# program to be checked on, so it stands, with a warning. Before: the
-# internal error of the check.
-add_repl_test(refuses_like_run-sat_free_variable_unchecked
+# sat refuses an open formula, as `run` does, each in its own words. Before:
+# a T of sat that no program could check.
+add_repl_test(refuses_like_run-sat_free_variable
 	"sat G(o1[t]:sbf = x). run 2 steps G(o1[t]:sbf = x)."
-	"not checked on a run of its program[^\n]*\n(.*\n)?%1: T\n.*x is a free variable\\. A specification cannot have one"
-	FAIL_REGEX "contradicts itself|%1: F|%2: |UNKNOWN|ssert|Segmentation|Aborted")
+	"x is a free variable: write <:x> for an uninterpreted constant.*x is a free variable\\. A specification cannot have one"
+	FAIL_REGEX "%1: |UNKNOWN|ssert|Segmentation|Aborted")
 
 # Controls, the same before and after: an uninterpreted constant keeps the
 # specification closed, and a definition the specification calls is read as
@@ -119,10 +118,9 @@ add_repl_test(refuses_like_run-valid_generated_marker_unchecked
 # so is refused as `run` refuses it, and with it the rest of the
 # specification is checked. Before: T with the check off, the internal
 # error with it on. The free variable y is refused first, by `run` and by
-# the commands that refuse one (review/ohad-prs); sat and valid read y as
-# a constant, so they refuse the stream name, and `run` then y.
+# every command that decides, sat and valid in words of their own.
 set(_program_set_prefix "G(w_psfoo[t]:bv[2] = y:bv[2]) && G(o__warmup[t]:bv[2] = {1}:bv[2])")
-set(_refuses_like_run_w_ps "Stream name uses a reserved internal prefix \\(name=w_psfoo\\)")
+set(_refuses_like_run_free_y "y is a free variable: write <:y> for an uninterpreted constant[^\n]*")
 foreach(cmd realizable unrealizable_core)
 	add_refuses_like_run_test(${cmd}_program_set_prefix ${cmd}
 		"${_program_set_prefix}" "${_refuses_like_run_free}" REQUIRES bv)
@@ -130,7 +128,7 @@ endforeach()
 foreach(cmd sat valid)
 	add_repl_test(refuses_like_run-${cmd}_program_set_prefix
 		"${cmd} ${_program_set_prefix}. ${_refuses_like_run_marker}. run 2 steps ${_program_set_prefix}."
-		"${_refuses_like_run_w_ps}\n(.*\n)?${_refuses_like_run_marked}\n(.*\n)?${_refuses_like_run_free}\n"
+		"${_refuses_like_run_free_y}\n(.*\n)?${_refuses_like_run_marked}\n(.*\n)?${_refuses_like_run_free}\n"
 		FAIL_REGEX "${_refuses_like_run_fail}"
 		NO_TRACE REQUIRES bv)
 endforeach()
