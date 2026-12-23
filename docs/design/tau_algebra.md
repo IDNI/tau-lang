@@ -114,6 +114,14 @@ of about `n` sets, a new question each time, with one new part. For the parts to
 same question at every step, a part is asked with the inputs of the fixed universe that
 it needs itself, not with those of the whole, whose number grows with the complements.
 
+With several complements, `X & Y1' & Y2'` is nonempty exactly when `X & Y1'` and
+`X & Y2'` are, so each complement is asked alone. This rests on the fixed universe
+again. The union of two sets is therefore 1 only when
+one of them is. It fails for what a program holds before it reads an input, a value
+before step 0 or a free constant, and such an intersection is decided whole:
+`{o1[-1] = 0}:tau' & {o1[-1] != 0}:tau'` is empty. `solve x < y && y < z && ..` is the
+reason: the values it tries hold more and more complements, each of which doubled a game.
+
 `main` beside an expression is only the Boolean combination of the formulas. It
 decides nothing except in that last case.
 

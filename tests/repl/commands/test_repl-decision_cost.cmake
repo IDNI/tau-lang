@@ -46,3 +46,31 @@ add_repl_test(decision_cost-run_shrinking_tau_value
 	"run 48 steps G (o1[t]:tau != 0 && ([t > 0] -> o1[t]:tau < o1[t-1]:tau))"
 	"o1\\[47\\] := " FAIL_REGEX "${_cost_fail}|not executable"
 	TIMEOUT 60 ENV TAU_LTL_SELF_CHECK_STEPS=0)
+
+# Each value takes a nonzero part of the next and leaves one, which an atomless
+# algebra always allows. The values tried are intersections with more and more
+# complements that share an output. The names decide which variable is solved
+# for first, and with it how many complements meet.
+foreach(_name abcdef fedcba xyzuvw)
+	string(REGEX MATCHALL "[a-z]" _chain "${_name}")
+	set(_system "")
+	set(_below "")
+	foreach(_v ${_chain})
+		string(APPEND _system "${_v}:tau != 0 && ")
+		if(_below)
+			string(APPEND _system "${_below} < ${_v} && ")
+		endif()
+		set(_below "${_v}")
+	endforeach()
+	add_repl_test(decision_cost-solve_chain_${_name}
+		"solve ${_system}${_below} < {G o1[t]:sbf = 0}:tau" "${_below} := "
+		FAIL_REGEX "${_cost_fail}|no solution" TIMEOUT 20)
+endforeach()
+# A program may write 0 for ever on one input path and not on another, so it is
+# in neither set; a value before step 0 is chosen before any input is read.
+add_repl_test(decision_cost-complements_on_two_paths
+	"valid {G o1[t]:sbf = 0}:tau' & {F o1[t]:sbf != 0}:tau' = 0" ": F"
+	FAIL_REGEX "${_cost_fail}" TIMEOUT 20)
+add_repl_test(decision_cost-complements_before_the_start
+	"valid {o1[-1]:sbf = 0}:tau' & {o1[-1]:sbf != 0}:tau' = 0" ": T"
+	FAIL_REGEX "${_cost_fail}" TIMEOUT 20)

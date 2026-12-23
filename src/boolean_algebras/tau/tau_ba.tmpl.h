@@ -1571,8 +1571,8 @@ result<bool> term_is_zero(tref key) {
 	// A run that takes a part of its last value at every step asks about a
 	// term with one literal more each time. The memo above has never seen
 	// it, but every part of it except the new one was decided before
-	// (program_set_independent_parts): the verdicts of the parts are kept
-	// too, and as long.
+	// (program_set_independent_parts, program_set_single_complements): the
+	// verdicts of the parts are kept too, and as long.
 	static cache_t& parts = tree<node>::template create_cache<cache_t>();
 	static uint64_t parts_budget = verdict_budget_fingerprint<node>();
 	if (const uint64_t fp = verdict_budget_fingerprint<node>();
