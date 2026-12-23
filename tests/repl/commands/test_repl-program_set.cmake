@@ -7,7 +7,8 @@
 # "no program", `= 1` "every program" (S valid), `x = y` "the same programs".
 # `realizable`, `sat` and the equalities decide a term through the compiled
 # expression (src/program_set.h); `realizable E` of a term E is `E != 0`.
-# Every case over an input needs ltlsynt on PATH.
+# The cases over an input were written when they needed ltlsynt on PATH; the
+# direct fixpoint route decides them now (the cases "without Spot" at the end).
 #
 # Rewritten for the one-algebra semantics (21 Dec 2026): the program-set
 # braces `{ { S }:tau }` and `{{ S }}` are gone (a syntax error now, see
@@ -1206,3 +1207,48 @@ endforeach()
 add_repl_test(program_set-literals_that_share_a_constant
 	"sat { G(o1[t]:bv[1] = <:c>:bv[1]) }:tau & { <:c>:bv[1] = 0 }:tau & { G(o1[t]:bv[1] = 0) }:tau' != 0"
 	"%1: F" FAIL_REGEX "%1: T|UNKNOWN" NO_TRACE REQUIRES ltlsynt bv)
+
+# ── without Spot ─────────────────────────────────────────────────────────────
+# A complement over an input predicts the input path its program fails on, in
+# hidden streams. The direct fixpoint route plays them as outputs, with the
+# value before step 0 the system's choice, so no ltlsynt is needed. Each
+# answer by hand, for `A & B' = 0`, which is "every program of A is in B":
+#   self        A = B: T.
+#   narrower    A asks more than B: T.
+#   other       B asks for o2 = 0, of which A says nothing: F.
+#   first_step  A copies i1 from step 2 on, B from step 1 on: F, a program of A
+#               may fail at step 1 on the inputs it predicts for step 0.
+#   first_step_inside  the other way round: T.
+#   goal        A copies i1 at some step, B at every step: F.
+#   goal_inside the other way round: T.
+#   this        A = {o1 is `this`}, B = {o1 is 0}: F, a program of A gives a
+#               value of `this` other than 0 back. Were the inputs the system's
+#               opponent on every path, `this` = 0 would make it T.
+#   choice      A = {copy, or always 0}, B = the union {copy} | {always 0}: F.
+#               At i1 = 0 a program of A plays 0 and waits; it copies or stays
+#               at 0 by the step at which i1 is 1 first, so it is in neither.
+if(CMAKE_HOST_UNIX AND NOT CMAKE_CROSSCOMPILING)
+	set(_set_copy "{ G(o1[t]:bv[1] = i1[t]:bv[1]) }:tau")
+	set(_set_zero "{ G(o1[t]:bv[1] = 0) }:tau")
+	set(_set_from_1 "{ G([t > 0] -> o1[t]:bv[1] = i1[t]:bv[1]) }:tau")
+	set(_set_from_2 "{ G([t > 1] -> o1[t]:bv[1] = i1[t]:bv[1]) }:tau")
+	foreach(_case "self|T|${_set_copy} & ${_set_copy}'"
+		"narrower|T|{ G(o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[1] = 0) }:tau & ${_set_copy}'"
+		"other|F|${_set_copy} & { G(o2[t]:bv[1] = 0) }:tau'"
+		"first_step|F|${_set_from_2} & ${_set_from_1}'"
+		"first_step_inside|T|${_set_from_1} & ${_set_from_2}'"
+		"goal|F|{ F(o1[t]:bv[1] = i1[t]:bv[1]) }:tau & ${_set_copy}'"
+		"goal_inside|T|${_set_copy} & { F(o1[t]:bv[1] = i1[t]:bv[1]) }:tau'"
+		"this|F|{ G(o1[t]:tau = this[t]:tau) }:tau & { G(o1[t]:tau = 0) }:tau'"
+		"choice|F|{ G(o1[t]:bv[1] = i1[t]:bv[1]) || G(o1[t]:bv[1] = 0) }:tau & (${_set_copy} | ${_set_zero})'")
+		string(REGEX MATCH "^([a-z_0-9]+)[|]([TF])[|](.*)$" _ "${_case}")
+		set(_name "${CMAKE_MATCH_1}")
+		set(_answer "${CMAKE_MATCH_2}")
+		set(_set "${CMAKE_MATCH_3}")
+		add_raw_repl_test(program_set-without_spot_${_name}
+			"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=/nonexistent-dir-without-spot ${TAU_RUN} -e \"n ${_set} = 0\""
+			"%1: ${_answer}"
+			FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|ltlsynt|UNKNOWN|Aborted"
+			TIMEOUT 120 REQUIRES bv)
+	endforeach()
+endif()

@@ -1483,9 +1483,6 @@ makes Tau give up. Only the `time-limit` and `memory-limit` you set stop a
 command.
 
 These go to the LTL pipeline of the next section, which runs `ltlsynt`:
-- a specification with `-` or `|||`, or a comparison of values of type `tau`, that
-  needs hidden streams to be decided (see [Semantic operators](#semantic-operators)):
-  one over inputs, as a rule;
 - a formula with a temporal operator under a quantifier over data that Tau does
   not eliminate;
 - a formula asked at the step of an update that reads an earlier step, by a
