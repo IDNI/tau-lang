@@ -379,6 +379,13 @@ is kept already is dropped, and the others are kept. Five things follow from thi
 A rule leaves the list when an update replaces its part as a whole, or repeats it: it is
 then a rule of that update.
 
+**Goals the values played rule out.** A part is revised from a start of its own, so a goal stays
+there that no program can meet any more after the values played: with `o2[1] = 0`, the update
+`o2[t] = o2[t-1]` leaves `F (o2 = 1 && o3 = 1)` no witness. When that is found, the update alone would
+follow, without the other goals of the part, `F (o2 = 0 && o3 = 1)` say. So the game of the revised
+specification is asked in its place. It starts from the values played and gives up only the goals
+that cannot be met.
+
 **An update that names a step** (`o1[2] = 3`, `[t = 2] -> o1[t] = 3`) can refute a rule with
 memory for good, although it speaks of one step: `o1[t] = o1[t-1] + 1` and the update have
 no common run, so "phi and psi" is no alternative, and the rule would be lost. The rule is

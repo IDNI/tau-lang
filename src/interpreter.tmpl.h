@@ -13367,6 +13367,19 @@ result<typename interpreter<node>::update_plan>
 				"not accepted", TAU_TO_STR(candidate), std::move(rep));
 		}
 	};
+	// Whether one of @p alts asks a goal that @p by does not.
+	auto asks_a_goal_beside = [](const htrefs& alts, tref by) {
+		trefs of_update;
+		::idni::tau_lang::gather_top_conjuncts<node>(by, of_update);
+		return std::ranges::any_of(alts, [&](const htref& alt) {
+			trefs cs;
+			::idni::tau_lang::gather_top_conjuncts<node>(alt->get(), cs);
+			return std::ranges::any_of(cs, [&](tref c) {
+				return tau::get(c).child_is(tau::wff_sometimes)
+					&& std::ranges::none_of(of_update, [&](tref u) {
+						return tau::subtree_equals(u, c); }); });
+		});
+	};
 	// For each clause of update, check if we can do pointwise revision.
 	// The revision gives way at the steps the running rules name as well
 	// (pwr_free_where_named). Where that form cannot be decided, the clause is
@@ -13767,6 +13780,28 @@ result<typename interpreter<node>::update_plan>
 			const bool none_answers = std::ranges::all_of(
 				current_ubd_ctn[i], [&](const htref& c) {
 					return body_played.contains(c->get()); });
+			// The update alone would drop every running goal of the part,
+			// and those values may rule out only some of them. The game of
+			// the revised specification gives them up one by one.
+			if (plays.has_value() && !plays.value()
+				&& asks_a_goal_beside(current_spec[i].first, revised_by))
+			{
+				LOG_DEBUG << "The values the run played rule out the part "
+					"with its goals: ask the data game which can stay";
+				const auto refusal = last_update.reason;
+				auto by_game = plan_data_game_update(update_as_given);
+				if (by_game.has_value()) {
+					fold_failures();
+					r.merge(std::move(plays));
+					r.append(std::move(by_game).report());
+					return r.with_assert_check_value(
+						std::move(by_game.value()));
+				}
+				last_update.reason = refusal;
+				append_rejected_candidate(r, "the data game does not play "
+					"the update with a goal of the running specification",
+					TAU_TO_STR(update), std::move(by_game).report());
+			}
 			if (plays.has_value() && (!plays.value() || none_answers)
 				&& std::ranges::none_of(current_spec[i].first,
 					[&](const htref& alt) { return tau::subtree_equals(

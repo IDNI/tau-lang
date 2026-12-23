@@ -70,6 +70,18 @@ add_multiline_repl_test(revision_goals-goal_ruled_out_by_played_values_swapped
 	ENV "TAU_OUTPUT_PREFER=o2=0,o3=0"
 	FAIL_REGEX "o2\\[[234]\\] *:= 1|Error|Assertion|Aborted|no update was performed" REQUIRES ltlsynt)
 
+# The same without a bound on the second goal, and with the first one about o2 alone.
+add_multiline_repl_test(revision_goals-goal_ruled_out_by_played_values_without_a_bound
+	"Updated specification[^\n]*\n.*Updated specification[^\n]*\n.*o3\\[[234]\\] *:= 1\n"
+	STDIN "run 5 steps G(u[t]=i1[t]).\\no2[0]:sbf=0 && F(o2[t]:sbf=1 && o3[t]:sbf=1) && F(o2[t]:sbf=0 && o3[t]:sbf=1).\\nG(o2[t]:sbf=o2[t-1]:sbf).\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	ENV "TAU_OUTPUT_PREFER=o2=0,o3=0"
+	FAIL_REGEX "o2\\[[234]\\] *:= 1|Error|Assertion|Aborted|no update was performed")
+add_multiline_repl_test(revision_goals-goal_ruled_out_by_played_values_of_one_output
+	"Updated specification[^\n]*\n.*Updated specification[^\n]*\n.*o3\\[[34]\\] *:= 1\n"
+	STDIN "run 5 steps G(u[t]=i1[t]).\\no2[0]:bv[1]=0 && F(o2[t]:bv[1]=1) && F([t>=2] && o2[t]:bv[1]=0 && o3[t]:bv[1]=1).\\nG(o2[t]:bv[1]=o2[t-1]:bv[1]).\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	ENV "TAU_OUTPUT_PREFER=o2=0,o3=0"
+	FAIL_REGEX "o2\\[[234]\\] *:= 1|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
+
 # A goal met at step 1 (o2 = o3 = 1) is no obligation of the revision made
 # then: the revised spec drops it, and step 2 plays the preferred 0s.
 # Before, the goal was kept and played again, o1[2], o2[2] and o3[2] all 1.
@@ -79,19 +91,15 @@ add_multiline_repl_test(revision_goals-met_goal_is_dropped
 	ENV "TAU_OUTPUT_PREFER=o1=0,o2=0,o3=0"
 	FAIL_REGEX "o[123]\\[2\\] *:= 1|Error|Assertion|Aborted|no update was performed")
 
-# A goal counts from the step its revision starts at: a witness reads no
-# step before it. The goal F([t <= 3] && o2[t-1] = 1), added at step 0,
-# starts at step 1, where o2[0] = 1 was played before it (the revision
-# itself asks o2 = 0 at its first step, o2[1]). Its first possible witness
-# is step 2, which reads o2[1] = 0, so it is pending at the revision
-# G(o2 = o1) of step 1, and o2[2] must be 1 for step 3 to meet it by the
-# deadline. Before, it was credited at step 1 with o2[0], dropped, and
-# o2[2] played 0.
-add_multiline_repl_test(revision_goals-witness_reads_no_step_before_its_start
-	"Updated specification[^\n]*\n.*Updated specification[^\n]*o2\\[t-1\\][^\n]*\n.*Execution step: 2\n.*o1\\[2\\] *:= 1\n.*o2\\[2\\] *:= 1\n"
+# A goal of an update reads the steps played before it, as the other statements of the
+# update do. The goal F([t <= 3] && o2[t-1] = 1), added at step 0, starts at step 1 and is
+# met there by o2[0] = 1. The revision of step 1 does not ask for it again, so o2 plays the
+# preferred 0.
+add_multiline_repl_test(revision_goals-witness_reads_the_step_before_its_start
+	"Updated specification[^\n]*\n.*Updated specification[^:]*: (always|G) ?\\([^F\n]*\\)\n.*Execution step: 2\n.*o1\\[2\\] *:= 0\n.*o2\\[2\\] *:= 0\n"
 	STDIN "run 4 steps G(u[t]=i1[t]) && o2[0]:sbf=1.\\no2[0]:sbf=0 && F([t<=3] && o2[t-1]:sbf=1).\\nG(o2[t]:sbf=o1[t]:sbf).\\nF.\\nF.\\nq\\nq\\n"
 	ENV "TAU_OUTPUT_PREFER=o2=0,o3=0"
-	FAIL_REGEX "o2\\[2\\] *:= 0|Error|Assertion|Aborted|no update was performed")
+	FAIL_REGEX "o2\\[2\\] *:= 1|Error|Assertion|Aborted|no update was performed")
 
 # A request that reads the step before its witness, issued again while the
 # first one is still pending: F(o2 = 17 && o2[t-1] = 0) written at step 0
@@ -144,18 +152,16 @@ add_multiline_repl_test(revision_goals-pending_goal_reads_played_steps
 	FAIL_REGEX "unrealizable from the revision step|Error|Assertion|Aborted|no update was performed"
 	REQUIRES ltlsynt)
 
-# A game from the values already played credits no goal with a witness
-# that reads a step before the goal's start. F([t >= 1] && [t <= 2] && o2 = 1
-# && o3[t-2] = 1), written at step 0, starts at step 1 (without [t >= 1] it
-# would read o3[-1] there and be refused); G([t >= 1] -> o2 = 0),
-# written at step 1, takes effect at step 2 and asks o2 = 0 from step 3 on.
-# The only witness left is step 2, which reads o3[0], a step before the
-# goal's start, so the goal is given up and o2[2] is 0.
-add_multiline_repl_test(revision_goals-played_values_give_no_witness_before_its_start
-	"Execution step: 2\n[^\n]*\n.*o2\\[2\\] *:= 0\n"
+# A game from the values already played counts a witness that reads a step before the
+# goal's start. F([t >= 1] && [t <= 2] && o2 = 1 && o3[t-2] = 1), written at step 0, starts
+# at step 1 (without [t >= 1] it would read o3[-1] there and be refused);
+# G([t >= 1] -> o2 = 0), written at step 1, takes effect at step 2 and asks o2 = 0 from
+# step 3 on. The only witness left is step 2, which reads o3[0] = 1, so o2[2] is 1.
+add_multiline_repl_test(revision_goals-played_values_give_a_witness_before_its_start
+	"Execution step: 2\n[^\n]*\n.*o2\\[2\\] *:= 1\n.*o2\\[3\\] *:= 0\n"
 	STDIN "run 5 steps G(u[t]=i1[t]) && G(o3[t]:sbf = 1) && F([t > 1] && [t <= 3] && o4[t]:sbf = 1 && o3[t-2]:sbf = 1) .\\nF([t >= 1] && [t <= 2] && o2[t]:sbf = 1 && o3[t-2]:sbf = 1)\\nG([t >= 1] -> o2[t]:sbf = 0)\\nF\\nF\\nF\\nq\\nq\\n"
 	ENV "TAU_OUTPUT_PREFER=o1=0,o2=0,o3=0,o4=0"
-	FAIL_REGEX "o2\\[2\\] *:= 1|Error|Assertion|Aborted|no update was performed"
+	FAIL_REGEX "o2\\[2\\] *:= 0|Error|Assertion|Aborted|no update was performed"
 	REQUIRES ltlsynt)
 
 # A choice between goals, `(F o2 = 1) || (F o3 = 1)`, is one statement of the
@@ -747,10 +753,11 @@ add_multiline_repl_test(revision_goals-an_output_without_a_type_in_a_constant
 	"o1\\[1\\] *:= T\n.*o1\\[2\\] *:= T\n"
 	STDIN "run 3 steps u[0] = { G o1[t] = 1 }:tau\\nq\\nq\\n" FAIL_REGEX "${_no_type}")
 # A rule that the game plays, which asked for i1 as an input of no type and took no value:
-# from the first step where i1 is 1, o1 is 1.
+# from the first step where i1 is 1, o1 is 1. The guard leaves out step 0, at which no rule
+# read i1.
 add_multiline_repl_test(revision_goals-streams_without_a_type_in_a_constant_with_once
 	"i1\\[1\\] : tau := .*i1\\[2\\] : tau := .*o1\\[2\\] *:= T\n.*o1\\[3\\] *:= T\n"
-	STDIN "run 4 steps u[0]:tau = { G (O i1[t] = 1 -> o1[t] = 1) }:tau && (G ([t > 0] -> u[t]:tau = 0))\\nF\\nT\\nq\\nq\\nq\\nq\\n" FAIL_REGEX "${_no_type}")
+	STDIN "run 4 steps u[0]:tau = { G (O ([t >= 0] && i1[t] = 1) -> o1[t] = 1) }:tau && (G ([t > 0] -> u[t]:tau = 0))\\nF\\nT\\nq\\nq\\nq\\nq\\n" FAIL_REGEX "${_no_type}")
 # a set of programs is played over the same streams
 add_multiline_repl_test(revision_goals-streams_without_a_type_in_a_set_of_programs
 	"o1\\[0\\] *:= T\n.*o1\\[1\\] *:= F\n"
@@ -785,7 +792,7 @@ foreach(_type "none" "tau" "sbf")
 endforeach()
 add_multiline_repl_test(revision_goals-an_input_declared_without_a_type_under_once
 	"temp\\[1\\] : tau := .*temp\\[2\\] : tau := .*o1\\[2\\] *:= T\n.*o1\\[3\\] *:= T\n"
-	STDIN "temp := in console\\nrun 4 steps G(u[t] = i0[t]) && G(o3[t] = 0)\\nG (O temp[t] = 1 -> o1[t] = 1)\\nF\\nF\\nF\\nT\\nF\\nq\\nq\\nq\\nq\\n"
+	STDIN "temp := in console\\nrun 4 steps G(u[t] = i0[t]) && G(o3[t] = 0)\\nG (O ([t >= 0] && temp[t] = 1) -> o1[t] = 1)\\nF\\nF\\nF\\nT\\nF\\nq\\nq\\nq\\nq\\n"
 	FAIL_REGEX ": untyped :=|unsolved|could not be decided|Error|Assertion|Aborted")
 # From then on the stream has that type, and an update that gives it another is refused.
 add_multiline_repl_test(revision_goals-an_output_declared_without_a_type_keeps_the_one_it_gets
