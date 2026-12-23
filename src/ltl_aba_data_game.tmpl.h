@@ -5058,9 +5058,62 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 			}
 		return false;
 	};
+	// What a guard says of one question about an input: the question, and
+	// the answer. The atoms that place a value below, above or at one point
+	// (kinds 6, 7, 8) are the three answers to one question, each written as
+	// an atom that holds; any other atom is a question with its sign.
+	auto answer = [&](const std::pair<size_t, int8_t>& g) {
+		akey k = atom_key[g.first];
+		int& kind = std::get<1>(k);
+		if (kind < 6 || kind > 8) return std::pair{ k, (int)g.second };
+		return std::pair{ akey{ true, 6, std::get<2>(k), std::get<3>(k),
+			std::get<4>(k), std::get<5>(k) }, kind };
+	};
+	using answers = std::map<akey, int>;
+	// Whether every two of the edges `of` that one input can fit give the
+	// same outputs and the same next state, so that any edge that fits is
+	// the right one. The guards need not be equal for that: a bit of a
+	// modular input is split only where the move reads it, so with
+	// `o1 = 1 <-> (i1 = 1 && i2 = 3)` over eight bits the edges without i1
+	// are `true`, `i2 = 3` and `i2 != 3`, and the first fits every i2.
+	// Two edges with different moves have to answer a question differently;
+	// the edges are then parted by its answer, one that does not ask it in
+	// every part, so a pair that fits one input meets in some part.
+	std::function<bool(const std::vector<answers>&, const medges&,
+		const std::vector<size_t>&)> one_move = [&](
+		const std::vector<answers>& asked, const medges& all,
+		const std::vector<size_t>& of) -> bool
+	{
+		check_limits();
+		auto other = std::ranges::find_if(of, [&](size_t i) {
+			return all[i].out != all[of[0]].out
+				|| all[i].dst != all[of[0]].dst; });
+		if (other == of.end()) return true;
+		const answers& x = asked[of[0]];
+		const answers& y = asked[*other];
+		auto differs = std::ranges::find_if(x, [&](const auto& a) {
+			auto it = y.find(a.first);
+			return it != y.end() && it->second != a.second; });
+		if (differs == x.end()) return false;
+		std::set<int> given;
+		for (size_t i : of)
+			if (auto it = asked[i].find(differs->first);
+				it != asked[i].end()) given.insert(it->second);
+		for (int v : given) {
+			std::vector<size_t> part;
+			for (size_t i : of) {
+				auto it = asked[i].find(differs->first);
+				if (it == asked[i].end() || it->second == v)
+					part.push_back(i);
+			}
+			if (!one_move(asked, all, part)) return false;
+		}
+		return true;
+	};
 	// An input a state's move does not depend on is not read there: its
-	// atoms leave the guards when the edges that differ only in them agree
-	// on the outputs and the next state, and no output is compared with it.
+	// atoms leave the guards when the edges that are left agree on the
+	// outputs and the next state wherever one input fits both (one_move),
+	// and no output is compared with it.
 	for (auto& es : machine)
 		for (size_t s = S; s-- > 0;) {
 			if (!streams[s].input || read_later(s)) continue;
@@ -5082,7 +5135,16 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 					|| merged[it->second].dst != e.dst)
 						{ agree = false; break; }
 			}
-			if (agree) es = std::move(merged);
+			if (!agree) continue;
+			std::vector<answers> asked(merged.size());
+			std::vector<size_t> of(merged.size());
+			for (size_t i = 0; i < merged.size(); ++i) {
+				of[i] = i;
+				for (const auto& g : merged[i].guard)
+					asked[i].insert(answer(g));
+			}
+			if (!of.empty() && one_move(asked, merged, of))
+				es = std::move(merged);
 		}
 	for (size_t q = 0; q < blocks; ++q)
 		for (const auto& e : machine[q]) {
