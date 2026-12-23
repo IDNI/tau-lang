@@ -967,6 +967,70 @@ result<tref> pwr_go_on_beside(tref go_on, tref form, int_t steps,
 }
 
 /**
+ * @brief Whether no values of the streams satisfy @p fm, asked to shorten a
+ * revision: by its normal form, and by the solver where that is neither T nor
+ * F, as for two comparisons of a bitvector with different constants. False
+ * when it is not decided; the question then leaves nothing behind.
+ * @tparam node Tree node type.
+ * @param fm A non-temporal formula.
+ * @return True only when @p fm is shown to have no solution.
+ */
+template <NodeType node>
+bool pwr_has_no_solution(tref fm) {
+	using tau = tree<node>;
+	far_attempt_budget aside;
+	bool none = false;
+	if (auto n = normalize_non_temp<node>(fm); n.has_value()) {
+		const auto& t = tau::get(n.value());
+		if (t.equals_F()) none = true;
+		else if (!t.equals_T()) {
+			auto sat = is_non_temp_nso_satisfiable<node>(n.value());
+			none = sat.has_value() && !sat.value();
+		}
+	}
+	if (aside.ran_out()) {
+		aside.drop_budget();
+		none = false;
+		// what the question cached may hold a missing answer
+		tau::clear_caches();
+	}
+	aside.drop_pending();
+	return none;
+}
+
+/**
+ * @brief @p clause with each comparison of the clock with a number that has
+ * one value at every step from @p start on replaced by that value, inside its
+ * always statements. They are asked at no earlier step, so nothing changes in
+ * what they say. A rule for one step so leaves the specification once the step
+ * is over: `[t = 3] -> o1[t] = 1` is T from step 4 on.
+ * @tparam node Tree node type.
+ * @param clause A formula whose always statements nest no temporal operator.
+ * @param start The step from which on the statements are asked.
+ * @return The formula, @p clause itself when no comparison is over.
+ */
+template <NodeType node>
+tref pwr_without_past_constraints(tref clause, int_t start) {
+	using tau = tree<node>;
+	subtree_map<node, tref> values;
+	for (tref aw : tau::get(clause).select_top(is_child<node, tau::wff_always>)) {
+		subtree_map<node, tref> over;
+		for (tref c : tau::get(aw).select_top(is<node, tau::constraint>)) {
+			const auto& ctn = tau::get(c);
+			const int_t n = get_payload_int<node>(
+				ctn[0][0].is(tau::num) ? ctn[0][0] : ctn[0][1]);
+			if (n < start) over[c] = tau::get(
+				ctn_holds_at<node>(c, start)
+					? tau::_T() : tau::_F()).first();
+		}
+		if (!over.empty()) values[aw] = tau::reget(
+			rewriter::replace<node>(aw, over));
+	}
+	return values.empty() ? clause
+		: tau::reget(rewriter::replace<node>(clause, values));
+}
+
+/**
  * @brief Whether @p body reads every stream at its own step only: no
  * lookback, no fixed position and no time constraint. Such a body has a
  * solution at a step exactly when `ex o. body` holds for the inputs of the
@@ -1301,33 +1365,24 @@ result<tref> semantic_revise_atoms(tref alpha, tref beta) {
 }
 
 /**
- * @brief The operator (semantic_revise_atoms) at every step for the always body
- * @p written of a running specification and the body @p update.
+ * @brief @p operate applied to each group of clauses that share an output or a
+ * constant (parts_by_outputs) of the bodies @p written and @p update together.
  *
- * It is applied to each group of clauses that share an output or a constant
- * (parts_by_outputs), of both bodies together, by itself. On the whole bodies
- * a clause that has no answer beside the update would let the run off the
- * clauses about other outputs at that step too, although each group has its
- * own outputs to answer with.
+ * On the whole bodies a clause that has no answer beside the update would let
+ * the run off the clauses about other outputs at that step too, although each
+ * group has its own outputs to answer with.
  * @tparam node Tree node type.
  * @param written The running body, non-temporal.
  * @param update The update body, non-temporal.
- * @param start_time The step the revision takes effect at.
- * @return The revised body; an error when a normalization fails.
+ * @param operate Gives the body for the clauses of a group in @p written and
+ * those in @p update, both present.
+ * @return The conjunction over the groups, one of a single body as it is; an
+ * error of @p operate.
  */
-template <NodeType node>
-result<tref> pwr_revise_bodies(tref written, tref update,
-	const int_t start_time)
-{
+template <NodeType node, typename F>
+result<tref> pwr_by_groups(tref written, tref update, F&& operate) {
 	using tau = tree<node>;
 	result<tref> r;
-	auto operate = [start_time](tref phi, tref psi) -> result<tref> {
-		result<tref> r;
-		TAU_TRY(tref body, pwr_free_where_named<node>(phi, psi, start_time));
-		TAU_TRY(tref chi, semantic_revise_atoms<node>(
-			pwr_fixed_at_their_step<node>(body, start_time), psi));
-		return r.with_value(chi);
-	};
 	auto clauses_of = [](tref body) {
 		trefs out;
 		for (tref c : get_cnf_wff_clauses<node>(body))
@@ -1345,8 +1400,8 @@ result<tref> pwr_revise_bodies(tref written, tref update,
 		if (!holds(of_written, c)) clauses.push_back(c);
 	const auto groups = parts_by_outputs<node>(clauses);
 	if (groups.size() < 2) {
-		TAU_TRY(tref chi, operate(written, update));
-		return r.with_value(chi);
+		TAU_TRY(tref whole, operate(written, update));
+		return r.with_value(whole);
 	}
 	trefs revised;
 	for (const trefs& group : groups) {
@@ -1359,11 +1414,36 @@ result<tref> pwr_revise_bodies(tref written, tref update,
 			revised.push_back(build_wff_and<node>(group));
 			continue;
 		}
-		TAU_TRY(tref chi, operate(build_wff_and<node>(phi),
+		TAU_TRY(tref one, operate(build_wff_and<node>(phi),
 			build_wff_and<node>(psi)));
-		revised.push_back(chi);
+		revised.push_back(one);
 	}
 	return r.with_value(build_wff_and<node>(revised));
+}
+
+/**
+ * @brief The operator (semantic_revise_atoms) at every step for the always body
+ * @p written of a running specification and the body @p update, by groups of
+ * outputs (pwr_by_groups).
+ * @tparam node Tree node type.
+ * @param written The running body, non-temporal.
+ * @param update The update body, non-temporal.
+ * @param start_time The step the revision takes effect at.
+ * @return The revised body; an error when a normalization fails.
+ */
+template <NodeType node>
+result<tref> pwr_revise_bodies(tref written, tref update,
+	const int_t start_time)
+{
+	return pwr_by_groups<node>(written, update,
+		[start_time](tref phi, tref psi) -> result<tref> {
+			result<tref> r;
+			TAU_TRY(tref body, pwr_free_where_named<node>(phi, psi,
+				start_time));
+			TAU_TRY(tref chi, semantic_revise_atoms<node>(
+				pwr_fixed_at_their_step<node>(body, start_time), psi));
+			return r.with_value(chi);
+		});
 }
 
 /**

@@ -16332,13 +16332,22 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 	}
 
 	trefs alts;
+	// the paths of alts_in as they are, for an update that changes nothing
+	trefs unchanged;
 	// Per path, the alternative of alts_in it is a path of: the part plays
 	// its first alternative that solves, by any of its paths
 	// (first_solvable_alternative).
 	std::vector<size_t> alt_group;
 	for (size_t g = 0; g < alts_in.size(); ++g)
 		for (tref c : expression_paths<node>(alts_in[g]->get())) {
-			if (tau::get(c).equals_F()) continue;
+			if (!tau::get(c).equals_F()) unchanged.push_back(c);
+			// a rule for a step that is over asks nothing more, and
+			// alternatives that differ in such rules only are one
+			c = pwr_without_past_constraints<node>(c, start_time);
+			if (tau::get(c).equals_F() || std::any_of(
+				alts.begin(), alts.end(), [&](tref e) {
+					return tau::subtree_equals(e, c); }))
+						continue;
 			alts.push_back(c);
 			alt_group.push_back(g);
 		}
@@ -16354,7 +16363,7 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 	if (tau::get(update).equals_T()) {
 		LOG_DEBUG << "The update is T: the alternatives stay unchanged";
 		revised_by(update);
-		return r.with_assert_check_value(std::optional<htrefs>(to_htrefs(alts)));
+		return r.with_assert_check_value(std::optional<htrefs>(to_htrefs(unchanged)));
 	}
 	// One satisfiability memo per factored revision — the clause,
 	// sometimes-conjunction and gate checks repeat identical hash-consed
@@ -16420,12 +16429,38 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 					hidden_free_text<node>(clause), std::move(impl).report());
 			}
 		}
+		// Whether some values of the played steps leave each always body of
+		// @p list without a solution at a step where the update has one.
+		// The run may reach none by itself, but a later update can take it
+		// there, and this one still holds then.
+		auto update_outlasts = [&](const trefs& list) -> result<bool> {
+			result<bool> r;
+			if (!step_guards || !upd_always || !upd_sometime.empty())
+				return r.with_value(false);
+			trefs solve;
+			for (tref e : list) {
+				tref aw = pwr_always_part<node>(e);
+				if (!aw || tau::subtree_equals(aw, upd_always))
+					return r.with_value(false);
+				TAU_TRY(tref s, pwr_exists_current_outputs<node>(
+					tau::trim2(aw)));
+				solve.push_back(s);
+			}
+			if (solve.empty()) return r.with_value(false);
+			TAU_TRY(tref mine, pwr_exists_current_outputs<node>(
+				tau::trim2(upd_always)));
+			return r.with_value(!pwr_has_no_solution<node>(
+				build_wff_and<node>(mine, build_wff_neg<node>(
+					tau::build_wff_or(solve)))));
+		};
 		if (spec_implies_clause) {
 			LOG_DEBUG << "The always parts of the spec imply the update "
 				"clause: the alternatives stay unchanged";
+			TAU_TRY(bool outlasts, update_outlasts(unchanged));
+			if (outlasts) unchanged.push_back(clause);
 			revised_by(clause);
 			return r.with_assert_check_value(
-				std::optional<htrefs>(to_htrefs(alts)));
+				std::optional<htrefs>(to_htrefs(unchanged)));
 		}
 
 		// TODO: call type inference algorithm in order to unify
@@ -16527,12 +16562,27 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 				// step when a program keeps it so, as a run can play
 				// for a step ahead)
 				if (u_body) {
-					bool waits = false, own = cut_at_own_steps;
-					auto freed = pwr_free_where_named<node>(
-						bodies[i], u_body, start_time, step_guards,
-						step_guards && i + 1 < n, &waits, &own);
+					bool waits = false, own = step_guards && cut_at_own_steps;
+					// a caller that decides each alternative as a whole
+					// hands in all parts as one
+					bool freed = step_guards;
+					auto by_steps = step_guards
+						? pwr_free_where_named<node>(bodies[i], u_body,
+							start_time, true, i + 1 < n, &waits, &own)
+						: pwr_by_groups<node>(bodies[i], u_body,
+							[&](tref phi, tref psi) {
+								bool here = cut_at_own_steps;
+								auto k = pwr_free_where_named<node>(phi,
+									psi, start_time, false, false,
+									nullptr, &here);
+								if (k.has_value() && !tau::subtree_equals(
+									k.value(), phi))
+										freed = true, own = own || here;
+								return k;
+							});
 					if (own && own_steps) *own_steps = true;
-					TAU_TRY(tref kept, std::move(freed));
+					TAU_TRY(tref kept, std::move(by_steps));
+					if (!freed) kept = bodies[i];
 					leaves_steps[i] = waits;
 					if (!tau::subtree_equals(kept, bodies[i])) {
 						TAU_TRY(tref all, normalize_non_temp<node>(
@@ -16601,7 +16651,12 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 			// guard_entry[g]: the guard after the alternatives of
 			// group g, nullptr for none
 			std::vector<bool> is_guard;
+			// the guard last built says where the alternative does not
+			// fit; and whether one that no run keeps to for ever is in
+			// the list, which needs the update alone after it
+			bool narrowed = false, guard_for_steps = false;
 			auto guard_entry = [&](size_t g) -> result<tref> {
+				narrowed = false;
 				result<tref> r;
 				// a caller that decides each alternative as a whole
 				// (the data game) takes no guard: see step_guards
@@ -16619,9 +16674,39 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 					solves.push_back(s);
 				}
 				if (solves.empty()) return r.with_value(nullptr);
+				// at every step, also where only the solver sees it: the
+				// guard is the update alone then
+				if (pwr_has_no_solution<node>(build_wff_neg<node>(
+					tau::build_wff_or(solves)))) solves = { tau::_T() };
 				TAU_TRY(tref body, normalize_non_temp<node>(
 					drop_repeated_conjuncts<node>(build_wff_and<node>(
 						tau::build_wff_or(solves), u_body))));
+				// A conjunct that reads earlier outputs alone is where
+				// the alternative solves, a condition; played, the guard
+				// would ask it as a demand on the next output
+				// (at_last_steps_read). Read as "and the two do not fit"
+				// too, it leaves no step at which the update is silent.
+				trefs conjuncts;
+				::idni::tau_lang::gather_top_conjuncts<node>(body,
+					conjuncts);
+				if (upd_sometime.empty() && std::ranges::any_of(conjuncts,
+					[](tref c) { return past_lookback<node>(c) > 0; }))
+				{
+					trefs fit;
+					for (size_t j = 0; j < n; ++j) {
+						if (alt_group[j] != g || !own_bodies[j]
+							|| tau::get(bodies[j]).equals_F()) continue;
+						TAU_TRY(tref f, pwr_exists_current_outputs<node>(
+							bodies[j]));
+						fit.push_back(f);
+					}
+					if (!fit.empty()) {
+						TAU_TRY(body, normalize_non_temp<node>(
+							build_wff_and<node>(body, build_wff_neg<node>(
+								tau::build_wff_or(fit)))));
+						narrowed = true;
+					}
+				}
 				if (tau::get(body).equals_F())
 					return r.with_value(nullptr);
 				LOG_DEBUG << "The update where alternative " << g
@@ -16648,12 +16733,13 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 				}
 				const bool alive = live.value();
 				r.merge(std::move(live));
-				if (alive) {
+				if (!alive && narrowed) guard_for_steps = true;
+				if (alive || narrowed) {
 					is_guard.resize(new_alts.size(), false);
 					new_alts.push_back(guard);
 					is_guard.push_back(true);
 				}
-				return r.with_value(alive);
+				return r.with_value(alive || narrowed);
 			};
 			// The list stays bounded: an entry no step can reach is
 			// dropped (finalize_alternatives drops the dead ones and the
@@ -16669,7 +16755,17 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 			//   step only (pwr_reads_its_step_only), an entry is played
 			//   exactly where `ex o.` of its body holds and no earlier
 			//   one's does, so one whose `ex o.` implies the
-			//   disjunction of the earlier ones' is never played.
+			//   disjunction of the earlier ones' is never played;
+			// - in such a list, an entry adds nothing when the next one
+			//   contains it and allows nothing more where the entry
+			//   solves: the next one is then played there with the same
+			//   solutions. What a list plays at a step is all that a
+			//   later update reads of it, so nothing is lost after one
+			//   either. A rule that says what an output is for every input
+			//   so takes the place of the one before it, whose list would
+			//   grow with each replacement. (An entry that looks back is
+			//   played by its continuation, which keeps to the states it
+			//   can go on from: there the entry can add something.)
 			auto prune_revision = [&](const trefs& in,
 				const std::vector<bool>& guard, bool alone_last)
 				-> result<trefs>
@@ -16715,11 +16811,10 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 						if (!e.has_value()) break;
 						tref ek = e.value();
 						if (reach) {
-							auto beyond = normalize_non_temp<node>(
+							if (pwr_has_no_solution<node>(
 								build_wff_and<node>(ek,
-									build_wff_neg<node>(reach)));
-							if (!beyond.has_value()) break;
-							if (tau::get(beyond.value()).equals_F()) {
+									build_wff_neg<node>(reach))))
+							{
 								LOG_DEBUG << "Revised alternative "
 									"never reached, an earlier one "
 									"solves wherever it does: "
@@ -16732,6 +16827,31 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 							if (!joined.has_value()) break;
 							reach = joined.value();
 						} else reach = ek;
+					}
+					tref next = nullptr;
+					for (size_t k = in.size(); k-- > 0;) {
+						if (!keep[k]) continue;
+						tref body = tau::trim2(
+							pwr_always_part<node>(in[k]));
+						if (next && pwr_has_no_solution<node>(
+							build_wff_and<node>(body,
+								build_wff_neg<node>(next))))
+						{
+							TAU_TRY(tref solves,
+								pwr_exists_current_outputs<node>(body));
+							if (pwr_has_no_solution<node>(
+								build_wff_and<node>(solves,
+									build_wff_and<node>(next,
+										build_wff_neg<node>(body)))))
+							{
+								LOG_DEBUG << "Revised alternative that "
+									"adds nothing to the next one: "
+									<< LOG_FM(in[k]);
+								keep[k] = false;
+								continue;
+							}
+						}
+						next = body;
 					}
 				}
 				trefs out;
@@ -16808,11 +16928,10 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 						{
 							TAU_TRY(tref fits,
 								pwr_exists_current_outputs<node>(body));
-							TAU_TRY(tref lost, normalize_non_temp<node>(
+							keeps_steps = !pwr_has_no_solution<node>(
 								build_wff_and<node>(u_body,
 									build_wff_and<node>(fits,
-										build_wff_neg<node>(body)))));
-							keeps_steps = !tau::get(lost).equals_F();
+										build_wff_neg<node>(body))));
 						}
 						if (!alive && !keeps_steps) {
 							LOG_DEBUG << "Alternative with no execution "
@@ -16850,7 +16969,11 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 				r.merge(std::move(pushed));
 			}
 			is_guard.resize(new_alts.size(), false);
-			if (!plain_ok) {
+			bool alone_last = !plain_ok || guard_for_steps;
+			if (!alone_last && !always_solves) {
+				TAU_TRY(alone_last, update_outlasts(new_alts));
+			}
+			if (alone_last) {
 				// I1: instead of embedding the guarded
 				// ¬∃outs.(S∧U) ∨ (S∧U) disjunction -- which
 				// copies the whole accumulated spec into the
@@ -16863,15 +16986,15 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 				// has a solution at the current time point,
 				// so the guard formula (and its embedded spec
 				// copy) is never built at all.
-				LOG_DEBUG << "Gate unsat: the update clause is "
-					"appended as the last-resort alternative";
+				LOG_DEBUG << "The update clause is appended as the "
+					"last-resort alternative";
 				new_alts.push_back(clause);
 				is_guard.push_back(false);
 			}
 			if (u_body) {
 				is_guard.resize(new_alts.size(), false);
 				TAU_TRY(new_alts, prune_revision(new_alts, is_guard,
-					!plain_ok));
+					alone_last));
 			}
 		}
 		auto final_alts = r.merge_take(finalize_alternatives(new_alts));

@@ -121,10 +121,11 @@ add_multiline_repl_test(interpreter_paths-update_merges_spec_parts
 # only the memo held, and the collector freed it while the entry stayed: the
 # revision hashed the freed node and crashed in about three runs of ten.
 # Thirty runs, each to step 7 with the revision of step 3; a build with the
-# bug passes all thirty with a probability below 1e-4.
-set(_tau_revision_after_gc "run 8 steps G(u[t] = i1[t] && o1[t] = i2[t]).\\nF.\\nF.\\nalways o1[t] = 1.\\nF.\\nF.\\nT.\\nalways o1[t] = i2[t]\\x27.\\nF.\\nF.\\nF.\\nalways o1[t] = 1.\\nT.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n")
+# bug passes all thirty with a probability below 1e-4. (o3 reads i2 at every
+# step, also where the rule of o1 in force does not.)
+set(_tau_revision_after_gc "run 8 steps G(u[t] = i1[t] && o1[t] = i2[t]) && G(o3[t] = i2[t]).\\nF.\\nF.\\nalways o1[t] = 1.\\nF.\\nF.\\nT.\\nalways o1[t] = i2[t]\\x27.\\nF.\\nF.\\nF.\\nalways o1[t] = 1.\\nT.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n")
 add_raw_repl_test(interpreter_paths-revisions_after_gc_thirty_runs
-	"n=0; for k in $(seq 30); do out=$(printf '${_tau_revision_after_gc}' | ${TAU_RUN} -X 2>&1); rc=$?; if [ $rc -eq 0 ] && grep -qF \"|| always o1[t]:tau = i2[t]:tau')\" <<< \"$out\" && grep -qF 'o1[7] := T' <<< \"$out\"; then n=$((n+1)); else echo \"run $k: exit $rc\"; fi; done; echo \"runs to step 7: $n of 30\""
+	"n=0; for k in $(seq 30); do out=$(printf '${_tau_revision_after_gc}' | ${TAU_RUN} -X 2>&1); rc=$?; if [ $rc -eq 0 ] && grep -qF \"o1[t]:tau = i2[t]:tau'\" <<< \"$out\" && grep -qF 'o1[7] := T' <<< \"$out\"; then n=$((n+1)); else echo \"run $k: exit $rc\"; fi; done; echo \"runs to step 7: $n of 30\""
 	"runs to step 7: 30 of 30")
 
 # The streams of an update are the run's streams (one namespace, one type
@@ -619,10 +620,11 @@ add_multiline_repl_test(interpreter_paths-update_stream_takes_max_value
 	STDIN "run 2 steps always (u[t] & o2[t] = 0 && o1[t] = 0).\\n\\n\\nq\\nq\\n")
 
 # The this stream after an update whose part keeps two alternatives: the
-# conditional alternative i2 = 0 is the one the step follows.
+# conditional alternative i2 = 0 is the one the step follows. It says what o3
+# is, which the update alone does not, so it stays.
 add_multiline_repl_test(interpreter_paths-this_stream_after_conditional_update
-	"Updated specification[^\n]*always \\(i2\\[t\\]:tau = 0 && o2\\[t\\]:tau = 0\\) \\|\\| always o2\\[t\\]:tau = 0.*o2\\[2\\] := F\n.*o2\\[3\\] := F\n"
-	STDIN "run 4 steps G(u[t] = i1[t] && this[t] = o1[t] && (i2[t] & o2[t]) = i2[t]).\\nF.\\nF.\\nalways o2[t] = 0.\\nT.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n")
+	"Updated specification[^\n]*i2\\[t\\]:tau = 0[^\n]*\\|\\| always o2\\[t\\]:tau = 0.*o2\\[2\\] := F\n.*o2\\[3\\] := F\n"
+	STDIN "run 4 steps G(u[t] = i1[t] && this[t] = o1[t] && (i2[t] & o2[t]) = i2[t] && o3[t] = (o2[t] | i2[t])).\\nF.\\nF.\\nalways o2[t] = 0.\\nT.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n")
 
 # Two updates leave three alternatives, each with o2[t-1] = 0. At a step
 # with i2 = i3 = 1 the first one has no solution, and the middle one, o2 >=

@@ -1570,6 +1570,40 @@ add_raw_repl_test(revision_pointwise-two_parts_joined_by_an_update_fit_at_one_st
 	FAIL_REGEX "Error|no update was performed|Assertion|Aborted"
 	REQUIRES bv)
 
+# An update of o7 that only reads o5: from step 5 on o7 = 1 takes the place of the rule
+# o7 = 0, and "o5 stays as it was" is no part of that. The game plays this run, which
+# revises all rules at once.
+add_raw_repl_test(revision_pointwise-update_that_reads_an_output_leaves_its_rule
+	"printf 'run 7 steps G (u[t]:tau = i0[t]:tau) && G ([t > 0] -> o7[t]:bv[1] = 1)\\nG (o7[t]:bv[1] = 0)\\nG ([t > 0] -> o5[t]:bv[1] = o5[t-1]:bv[1]) && o5[0]:bv[1] = 1\\nF\\nG ([t > 0] -> o7[t]:bv[1] = 1) && G ([t > 0] -> o8[t]:bv[1] = o5[t-1]:bv[1])\\nF\\nF\\nF\\nq\\nq\\n' | ${TAU_RUN}"
+	"o7\\[4\\] := 0\n.*o5\\[5\\] := 1\n.*o7\\[5\\] := 1\n.*o8\\[5\\] := 1\n.*o5\\[6\\] := 1\n.*o7\\[6\\] := 1\n.*o8\\[6\\] := 1\n"
+	FAIL_REGEX "Error|no update was performed|Assertion|Aborted"
+	REQUIRES bv)
+
+# An update that says what the rules already do is an update all the same: o5 = 0 with
+# "o5 stays as it was", then "o5 stays as it was" again. A later update sets o5 to 1 for
+# one step. The rules then fit no more, the last update does, and o5 stays 1.
+add_raw_repl_test(revision_pointwise-implied_update_outlasts_the_rules
+	"printf 'run 6 steps G (u[t]:tau = i0[t]:tau) && G (o5[t]:bv[1] = 0)\\nG (o5[t]:bv[1] = o5[t-1]:bv[1]) && G (o5[t]:bv[1] = 0)\\nG (o5[t]:bv[1] = o5[t-1]:bv[1])\\no5[0]:bv[1] = 1\\nF\\nF\\nF\\nq\\nq\\n' | ${TAU_RUN}"
+	"o5\\[2\\] := 0\n.*o5\\[3\\] := 1\n.*o5\\[4\\] := 1\n.*o5\\[5\\] := 1\n"
+	FAIL_REGEX "Error|no update was performed|Assertion|Aborted"
+	REQUIRES bv)
+# The same without the repetition, the later update naming its step by the clock: where
+# the rule o5 = 0 fits, o5 was 0 a step before, and that is no demand on o5 now.
+add_raw_repl_test(revision_pointwise-update_outlasts_the_rule_after_one_step
+	"printf 'run 6 steps G (u[t]:tau = i0[t]:tau) && G (o5[t]:bv[1] = 0)\\nG (o5[t]:bv[1] = o5[t-1]:bv[1])\\nF\\nG ([t = 0] -> o5[t]:bv[1] = 1)\\nF\\nF\\nF\\nq\\nq\\n' | ${TAU_RUN}"
+	"o5\\[2\\] := 0\n.*o5\\[3\\] := 1\n.*o5\\[4\\] := 1\n.*o5\\[5\\] := 1\n"
+	FAIL_REGEX "Error|no update was performed|Assertion|Aborted"
+	REQUIRES bv)
+
+# o1 and o8 share a rule, o8 follows an input from step 3 on, and "o1 stays as it was"
+# comes last but for the update that sets o1 to 1 at step 5. The condition of the first
+# rules, that o1 was the input a step before, is no demand on o1 at step 6: o1 stays 1.
+add_raw_repl_test(revision_pointwise-an_output_stays_where_the_rule_that_ties_it_ends
+	"printf '0\\n3\\n1\\n0\\n3\\n2\\n0\\n' > tied_output_i5.txt; printf 'G (o8[t]:bv[2] = o1[t]:bv[2])\\nF\\nG (o8[t]:bv[2] = i5[t-1]:bv[2])\\nG (o1[t]:bv[2] = o1[t-1]:bv[2])\\no1[0]:bv[2] = {1}:bv[2]\\nF\\nF\\n' > tied_output_i0.txt; printf 'i0 : tau := in file(\"tied_output_i0.txt\")\\ni5 : bv[2] := in file(\"tied_output_i5.txt\")\\nrun 7 steps G (u[t]:tau = i0[t]:tau) && G (o9[t]:bv[2] = i5[t]:bv[2]) && G (o1[t]:bv[2] = {3}:bv[2]) && G (o8[t]:bv[2] = {1}:bv[2])\\nq\\n' | ${TAU_RUN}; r=$?; rm -f tied_output_i0.txt tied_output_i5.txt; exit $r"
+	"o1\\[4\\] := [{] 1 [}]\n.*o1\\[5\\] := [{] 1 [}]\n.*o1\\[6\\] := [{] 1 [}]\n"
+	FAIL_REGEX "Error|no update was performed|Assertion|Aborted"
+	REQUIRES bv hostfs)
+
 # The rule o1 = 1 cannot hold at every step beside "never 1 twice in a row". It comes
 # back at every step where it can: 0 after a 1, and 1 after a 0.
 add_raw_repl_test(revision_pointwise-rule_comes_back_beside_never_twice_in_a_row
