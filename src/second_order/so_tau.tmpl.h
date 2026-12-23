@@ -1054,7 +1054,14 @@ void name_arguments(const asked_functions<node>& asked,
 	subtree_map<node, tref>& solution)
 {
 	using tau = tree<node>;
-	auto name = [&solution](tref f, size_t arguments) {
+	// a variable that a formula of the history binds has a number for a name,
+	// and is printed as in that formula
+	const int_t taken = get_max_var_name_b_id<node>(asked.written);
+	auto written_name = [taken](const std::string& s) {
+		const auto id = bound_var_id(s);
+		return id ? "b" + std::to_string(size_t(*id) + size_t(taken)) : s;
+	};
+	auto name = [&solution, &written_name](tref f, size_t arguments) {
 		auto it = solution.find(tau::get(tau::bf, f));
 		if (it == solution.end()) return;
 		const size_t type = tau::get(f).get_ba_type();
@@ -1065,7 +1072,8 @@ void name_arguments(const asked_functions<node>& asked,
 		solution.erase(it);
 		// written like the head of a definition, which is a call
 		solution.emplace(tau::get_typed(tau::bf, tau::get_typed(tau::bf_ref,
-			tau::build_ref(tau::get(f)[0].get_string(), xs), type), type),
+			tau::build_ref(written_name(
+				tau::get(f)[0].get_string()), xs), type), type),
 			value);
 	};
 	for (const auto& s : asked.splits)

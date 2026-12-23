@@ -900,6 +900,13 @@ result<tref> bf_reduced_dnf(tref fm, bool make_paths_disjoint) {
 			|| tau::get(n).child_is(tau::bf_fex);
 	};
 	auto vars = t.select_top(is_var);
+	// A function applied in fm is no element: f(0) has no value at f = 0.
+	// Such an application is a literal of the coefficients.
+	if (second_order::has_application<node>(fm))
+		std::erase_if(vars, [fm](tref v) {
+			return tau::get(v).child_is(tau::variable)
+				&& second_order::application_of<node>(fm,
+					tau::get(v).first()); });
 	std::sort(vars.begin(), vars.end(), lex_var_comp<node>);
 
 	std::vector<int_t> i(vars.size()); // Record assignments of vars

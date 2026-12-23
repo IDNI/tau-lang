@@ -336,6 +336,10 @@ add_repl_test(second_order-solve_any
 add_repl_test(second_order-solve_history
 	"nnf ex f:bf[1]<sbf> (f(0) = 1 && f(1) = 0). solve %"
 	"b1\\(x1\\) := x1'" NO_TRACE)
+# under the name it is printed with, which a free variable b1 moves on
+add_repl_test(second_order-solve_history_beside_b1
+	"nnf ex f:bf[1]<sbf> (f(0) = b1:sbf && f(1) = 1). solve %"
+	"ex b2:bf.*b2\\(x1\\) := " NO_TRACE)
 # f(0) never has the letter x1, whatever g is: g(0) = 0 is a solution, and an a
 # with the letter is none
 add_repl_test(second_order-solve_beside_a_bound_sbf
@@ -370,9 +374,29 @@ add_repl_test(second_order-mnf
 	"mnf ex f:bf[1]<sbf> (f(0) = 0 && f(1) = 1). sat %" ": T" NO_TRACE)
 add_repl_test(second_order-mnf_false
 	"mnf all f:bf[1]<sbf> f(0) = f(1). sat %" ": F" NO_TRACE)
+add_repl_test(second_order-mnf_text
+	"mnf ex f:bf[1]<sbf> (f(0) = 0 && f(1) = 1)"
+	"ex b1:bf.1.<sbf> b1\\(0\\) = 0" NO_TRACE)
+# a term is split by its elements, f(x) = f(1) x | f(0) x', and never by f
+add_repl_test(second_order-mnf_element
+	"mnf all f:bf[1]<sbf> (f(x:sbf) & f(0) = 0). sat all x:sbf (%)" ": F"
+	NO_TRACE)
+# f(0) = x and f(1) = 0 will do
+add_repl_test(second_order-mnf_element_true
+	"mnf ex f:bf[1]<sbf> (f(x:sbf) & y:sbf | f(0)' & x = 0). valid all x:sbf, y:sbf (%)"
+	": T" NO_TRACE)
+add_repl_test(second_order-mnf_number
+	"mnf ex f:sbf[1] (f(0) = 0 && f(1) = 1). valid %" ": T" NO_TRACE)
+add_repl_test(second_order-mnf_letters
+	"mnf ex f:sbf f(0) = {x1}:sbf. sat %" ": F" NO_TRACE)
 add_repl_test(second_order-onf
 	"onf x ex f:bf[1]<sbf> (f(x:sbf) = 0 && f(1) = 1). sat ex x:sbf (%)" ": T"
 	NO_TRACE)
+add_repl_test(second_order-onf_false
+	"onf x all f:bf[1]<sbf> f(x:sbf) = 0. sat ex x:sbf (%)" ": F" NO_TRACE)
+add_repl_test(second_order-onf_text
+	"onf x ex f:bf[1]<sbf> (f(x:sbf) = 0 && f(1) = 1)"
+	"ex b1:bf.1.<sbf> .*b1\\(0\\) ?x' = 0" NO_TRACE)
 add_repl_test(second_order-printed_bf
 	"nnf all x:sbf ex f:bf[1]<sbf> f(0) = x"
 	"all b2:sbf ex b1:bf.1.<sbf> b1\\(0\\) = b2" NO_TRACE)
