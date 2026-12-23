@@ -129,7 +129,9 @@ past is; `=` and `<=` compare the sets for every past.
 This is a choice, and updates decide it. An update reads the steps the run has played, and
 any past can have been played. So values that differ after one past play differently in
 some run, and must not be called equal; values that agree after every past ask the same as an
-update at any step of any run. The laws of a Boolean algebra need no care of their own
+update at any step of a run that has the steps they read. (A step the run does not have, of
+a stream it never named, makes an update refused, and an equal value that does not read
+it is accepted.) The laws of a Boolean algebra need no care of their own
 then: they hold past by past, because they hold for sets. The laws alone would not
 decide it. With one fixed past, every stream 0 before step 0 say, they hold as well,
 but then `{ always o1[t] = o1[t-1] }` and `{ always o1[t] = 0 }` are equal, and after

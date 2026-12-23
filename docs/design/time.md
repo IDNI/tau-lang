@@ -88,7 +88,8 @@ What else that read could be was looked at with the laws of the algebra in hand:
 - *the comparison, or the conjunct that holds it, says nothing at that step.* Then the
   value depends on how the constant is written, since `a || (b && c)` and
   `(a || b) && (a || c)` have different conjuncts, and `{ always B }` is not below `{ B
-  at step 0 }`.
+  at step 0 }`. The normal form rewrites too: beside `always o1[t] = o1[t-1]` it writes
+  `o1[t] = 0 || [t > 0]` with `o1[t-1]`, and the demand on step 0 is gone.
 - *the comparison is open, with a truth value of its own.* `x || !x` stays, but two
   comparisons of one value are no longer related: `o1[t-1] = 1` and `o1[t-1] != 0` over
   one bit.

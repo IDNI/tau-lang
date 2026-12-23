@@ -106,6 +106,25 @@ law_test(read_in_an_until
 	"valid {(o1[t-1]:bv[1] = 1) U (o2[t]:bv[1] = 1)}:tau & {o1[-1]:bv[1] = 0}:tau <= {o2[0]:bv[1] = 1}:tau"
 	T F)
 
+# A demand on step 0 beside a rule that keeps the same output. The normal form of
+# the meet writes `o1[t] = 0` as `o1[t-1] = 0` with the kept value, and the
+# demand stays: it speaks of the past value then, which is the first one.
+set(_starts_0 "{always (o1[t]:bv[1] = 0 || [t > 0])}:tau")
+law_test(first_step_beside_a_kept_value
+	"valid ${_starts_0} & ${_keeps} & {always o1[0]:bv[1] = 1}:tau = 0" T F)
+law_test(first_step_beside_a_kept_value_is_a_part
+	"valid ${_starts_0} & ${_keeps} & {always o1[0]:bv[1] = 1}:tau <= {o1[0]:bv[1] = 0}:tau" T F)
+law_test(first_step_beside_a_kept_value_in_one_constant
+	"valid {(always (o1[t]:bv[1] = 0 || [t > 0])) && (always o1[t]:bv[1] = o1[t-1]:bv[1]) && (always o1[0]:bv[1] = 1)}:tau = 0"
+	T F)
+law_test(first_step_beside_a_kept_value_leaves_a_program
+	"valid ${_starts_0} & ${_keeps} = 0" F T)
+# A request the past can answer: the program repeats its last output when the
+# input is 1, at step 0 too, and that output differs from 1.
+law_test(request_answered_at_once
+	"valid {always (i1[t]:sbf = 1 -> sometimes o1[t]:sbf = o1[t-1]:sbf)}:tau & {always o1[t]:sbf != i1[t]:sbf}:tau = 0"
+	F T)
+
 # A quantifier around a temporal operator beside a rule that reads back: the
 # output that keeps one value x keeps the value it starts with.
 set(_one_value "{(ex x:bv[1] always o1[t]:bv[1] = x) && (always o2[t]:bv[1] = o2[t-1]:bv[1])}:tau")
