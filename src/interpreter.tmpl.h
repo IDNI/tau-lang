@@ -7191,6 +7191,32 @@ static tref decide_reads_before_zero(tref f, const int_t u) {
 	return decided.empty() ? f : rewriter::replace<node>(f, decided);
 }
 
+// @p f, a formula of fixed steps, asked for every value of the inputs before step
+// @p t it reads and the run has no value of (@p values holds those it has): `o1[3] =
+// o1[2]' && (o1[3] = i1[2] || o1[2] = i1[2])` with i1[2] never read and o1[2] = 0 is
+// `o1[3] = 1`. @p f itself when it has them all, nullptr when it reads an output it has
+// no value of, or when a quantifier stays.
+template <NodeType node>
+static tref for_every_missing_value(tref f, const int_t t,
+	const assignment<node>& values)
+{
+	using tau = tree<node>;
+	trefs missing;
+	for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>)) {
+		if (get_io_time_point<node>(v) >= t
+			|| values.contains(tau::get(tau::bf, v))) continue;
+		if (!tau::get(v).is_input_variable()) return nullptr;
+		missing.push_back(v);
+	}
+	if (missing.empty()) return f;
+	tref all = rewriter::replace<node>(f, values);
+	for (tref v : missing) all = build_wff_all<node>(v, all, false);
+	auto n = normalize_non_temp<node>(all);
+	return n.has_value()
+		&& !tau::get(n.value()).find_top(is_quantifier<node>)
+			? n.value() : nullptr;
+}
+
 // The conjuncts of @p body, an always body of a part a revision built from
 // step @p start on, at the steps from @p start to @p ut - 1, each grounded at
 // its step, its time constraints and its reads before step 0 decided there:
@@ -7198,9 +7224,10 @@ static tref decide_reads_before_zero(tref f, const int_t u) {
 // @p ut on and reads no step before @p start. Of these, only those that read a
 // stream at step @p t or later: one that reads played steps alone was asked
 // when they were played. With @p played_too, those are given as well. A step
-// before @p t is read at its value in @p values; a conjunct that reads there a
+// before @p t is read at its value in @p values. A conjunct that reads there a
 // value the run does not have (an input no step read, a step the run no longer
-// keeps) is left out at that step.
+// keeps) is asked for every such value (for_every_missing_value), and left out at
+// that step when no output fits them all.
 template <NodeType node>
 static result<trefs> first_steps_of_body(tref body, const int_t t,
 	const int_t ut, const int_t start, const assignment<node>& values,
@@ -7235,12 +7262,9 @@ static result<trefs> first_steps_of_body(tref body, const int_t t,
 			TAU_TRY(tref at_u, update_to_time_point<node>(
 				decide_reads_before_zero<node>(c, u), u));
 			if (tau::get(at_u).equals_T()) continue;
-			if (std::ranges::any_of(tau::get(at_u).select_top(
-				is_child<node, tau::io_var>), [&](tref v) {
-					return get_io_time_point<node>(v) < t
-						&& !values.contains(tau::get(tau::bf, v));
-				})) continue;
-			asked.push_back(at_u);
+			tref for_all = for_every_missing_value<node>(at_u, t, values);
+			if (!for_all || tau::get(for_all).equals_F()) continue;
+			asked.push_back(for_all);
 		}
 	}
 	return r.with_value(std::move(asked));
@@ -7436,7 +7460,12 @@ result<tref> interpreter<node>::revised_step_(const htrefs& alts,
 				return get_io_time_point<node>(v) >= t; })) continue;
 			if (std::ranges::any_of(reads, [&](tref v) {
 				return !values.contains(tau::get(tau::bf, v)); }))
+			{
+				tref held = for_every_missing_value<node>(at_t, t,
+					values);
+				if (!held || !tau::get(held).equals_T())
 					return r.with_value(tau::_F());
+			}
 		}
 	}
 	TAU_TRY(trefs asked, first_steps_of_body<node>(body, t, t + 1, t,

@@ -650,3 +650,15 @@ foreach(_type "bv[1]" "sbf")
 		STDIN "run 6 steps G(u[t] = i0[t]) && G([t > 0] -> o2[t]:${_type} = i1[t-1]:${_type})\\nG([t > 1] -> o2[t]:${_type} = o3[t-1]:${_type})\\n1\\nG([t > 0] -> o3[t]:${_type} = o2[t-1]:${_type})\\n1\\nG([t > 1] -> o2[t]:${_type} = o3[t-1]:${_type})\\n1\\n1\\n1\\n1\\n1\\n1\\n1\\n1\\n1\\nq\\nq\\n"
 		FAIL_REGEX "could not be decided|Error|Assertion|Aborted" REQUIRES bv)
 endforeach()
+
+# An update changes a rule, and the next one brings the rule back. o2 is i1 of the step
+# before, 1 at step 1; from step 3 on it is to change at each step, which the second
+# update leaves to step 3 alone. No step reads i1[2], so there the run has no value of
+# it, and o2[3] = 1 is asked all the same. i1 is 1 0, then not read, then 0.
+foreach(_type "bv[1]" "sbf")
+	string(REPLACE "[1]" "" _name "${_type}")
+	add_multiline_repl_test(revision_goals-an_update_brings_a_rule_back_${_name}
+		"o2\\[1\\] *:= [1T]\n.*o2\\[2\\] *:= [0F]\n.*o2\\[3\\] *:= [1T]\n.*o2\\[4\\] *:= [0F]\n"
+		STDIN "run 5 steps G(u[t] = i0[t]) && G([t > 0] -> o2[t]:${_type} = i1[t-1]:${_type})\\nF\\n1\\nG([t > 0] -> o2[t]:${_type} = o2[t-1]:${_type}')\\n0\\nG([t > 0] -> o2[t]:${_type} = i1[t-1]:${_type})\\n0\\n0\\n0\\n0\\n0\\n0\\nq\\nq\\n"
+		FAIL_REGEX "could not be decided|Error|Assertion|Aborted" REQUIRES bv)
+endforeach()
