@@ -1567,6 +1567,23 @@ tref environment_specification_over_finite_traces(tref fm) {
 		environment_specification<node>(fm, &reading));
 }
 
+// The game of the environment's specification @p other, made over finite traces
+// when @p finite. A clause made over them says with a time constraint from which
+// step on it is asked, and is asked at every step from there, also at one before
+// its deepest lookback, where an infinite trace starts a clause.
+template <NodeType node>
+result<fixpoint_verdict> play_environment(tref other, bool finite,
+	std::shared_ptr<data_game_strategy<node>>* strategy, bool needs_machine)
+{
+	const infinite_traces_scope infinite;
+	struct starts_as_written {
+		bool outer = ltl_skeleton_without_warm_up;
+		~starts_as_written() { ltl_skeleton_without_warm_up = outer; }
+	} starts;
+	if (finite) ltl_skeleton_without_warm_up = true;
+	return play<node>(other, 0, 0, strategy, needs_machine);
+}
+
 // What each proposition of the machine @p m stands for and what @p m takes
 // the values before step 0 to be, as text, each formula through @p written.
 template <NodeType node>
@@ -1671,15 +1688,15 @@ result<void> tell_counter_strategy(tref fm, int_t start_time, int_t warm_up) {
 			"streams have values the system chooses before step 0");
 	if (last_fixed_step<node>(fm) >= std::numeric_limits<int_t>::max() - 1)
 		return none("the game needs a step past the last one");
-	tref other = ltl_finite_routing()
-		? environment_specification_over_finite_traces<node>(fm)
+	const bool finite = ltl_finite_routing();
+	tref other = finite ? environment_specification_over_finite_traces<node>(fm)
 		: environment_specification<node>(fm);
 	const infinite_traces_scope infinite;
 	as_written.reset();
 	LOG_DEBUG << "Specification of the environment: " << LOG_FM(other);
 	std::shared_ptr<data_game_strategy<node>> strategy;
 	TAU_TRY(const fixpoint_verdict v,
-		play<node>(other, 0, 0, &strategy, true));
+		play_environment<node>(other, finite, &strategy, true));
 	if (v == fixpoint_verdict::unrealizable)
 		return r.with_error(code::internal_error, "internal error: the "
 			"system wins neither the game of the specification nor the "
