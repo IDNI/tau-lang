@@ -1780,3 +1780,30 @@ foreach(_case "sat|T|F" "realizable|T|F" "valid|F|T")
 		"%[0-9]+: ${_right}[\r\n]"
 		FAIL_REGEX "%[0-9]+: ${_not}|before step 0|not supported|rror" REQUIRES bv)
 endforeach()
+
+# Whether a rule says already what an update asks is a question about the steps from
+# the update on. A rule kept with a clock, `o8[t] = 0 && ([t >= 3] || [t = 2])` after an
+# update of step 2, holds on no trace from step 0, and seemed to say everything.
+set(_o8_is_1 "G (o8[t]:sbf = 1)")
+set(_o8_is_0 "G (o8[t]:sbf = 0)")
+set(_o8_once_0 "o8[1]:sbf = 0")
+foreach(_case
+	"back_to_the_first_rule|6|${_o8_once_0}\\n${_o8_is_0}\\n${_o8_is_1}|o8|2:0 3:1 4:1 5:1"
+	"back_after_a_clock_in_the_update|6|F\\nG ([t >= 1] && o8[t]:sbf = 0 $ [t < 1] && o8[t]:sbf = 0)\\n${_o8_is_1}|o8|2:0 3:1 4:1 5:1"
+	"another_output_after_a_clock|6|${_o8_once_0}\\n${_o8_is_0}\\nG (o9[t]:sbf != o8[t]:sbf)|o9|3:1 4:1 5:1"
+	# a step played before the update says nothing of the steps after it
+	"a_step_already_played|7|${_o8_once_0}\\nF\\nF\\n${_o8_is_0}|o8|2:0 3:1 4:0 5:0 6:0"
+	"a_step_already_played_and_back|8|${_o8_once_0}\\nF\\nF\\n${_o8_is_0}\\nF\\n${_o8_is_1}|o8|3:1 4:0 5:0 6:1 7:1")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _steps)
+	list(GET _case 2 _updates)
+	list(GET _case 3 _out)
+	list(GET _case 4 _values)
+	string(REPLACE "$" "||" _updates "${_updates}")
+	string(REGEX REPLACE "([0-9]):([01]) ?" "${_out}\\\\[\\1\\\\] := \\2\n.*" _regex "${_values}")
+	add_multiline_repl_test(revision_pointwise-asked_from_its_step_${_name}
+		"${_regex}"
+		STDIN "run ${_steps} steps ${_u_takes} && ${_o8_is_1}\\n${_updates}\\nF\\nF\\nF\\nF\\nq\\nq\\n"
+		FAIL_REGEX "no update was performed|not supported|Error|Assertion|Aborted")
+endforeach()
