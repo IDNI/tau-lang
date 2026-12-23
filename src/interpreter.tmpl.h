@@ -3384,16 +3384,11 @@ static tref own_step_body(tref clause, const int_t start_time,
 		subtree_map<node, tref> m;
 		for (tref v : vs) {
 			const int_t k = last - get_io_time_point<node>(v);
-			const size_t type = tau::get(v).get_ba_type();
-			tref name = get_var_name_node<node>(v);
-			const bool in = tau::get(v).is_input_variable();
-			m.emplace(v, tau::trim(k == 0
-				? in ? build_in_var_at_t<node>(name, type, clock)
-					: build_out_var_at_t<node>(name, type, clock)
-				: in ? build_in_var_at_t_minus<node>(name,
-						static_cast<size_t>(k), type, clock)
-					: build_out_var_at_t_minus<node>(name,
-						static_cast<size_t>(k), type, clock)));
+			// one stream is one variable in the body
+			tref tv = pwr_time_of<node>(body, v);
+			m.emplace(v, io_var_read_at<node>(v, k == 0 ? tv
+				: tau::get(tau::shift, tv, tau::get_num(
+					static_cast<uint64_t>(k)))));
 		}
 		tref at_t = rewriter::replace<node>(c, m);
 		auto it = std::ranges::find_if(moved, [&](const auto& x) {
