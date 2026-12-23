@@ -368,49 +368,6 @@ inline std::string bv_type_for(std::string_view digits) {
 	return "bv[" + std::to_string(width) + "]";
 }
 
-/// What to say about the number @p digits (neither 0 nor 1) that stands bare in
-/// the text @p t (live_text::text): how it is written there. Which type it has
-/// is not known here: a stream may be declared on an earlier line, a cast or
-/// `overflow off` gives a term another width than its variables have. So the
-/// text says only what is true whatever the number is compared with, and
-/// names a type where the text names none, or a single `bv[n]` that holds it.
-inline std::string bare_number_note(std::string_view t,
-	const std::string& digits)
-{
-	static const std::regex re_type(R"(:\s{0,8}([A-Za-z]\w{0,64}))"
-		R"((?:\s{0,8}\[\s{0,8}(\d{1,5})\s{0,8}\])?)");
-	// the types whose braces hold no number
-	static constexpr auto without_numbers = std::to_array<std::string_view>({
-		"sbf", "tau", "qint", "hsb" });
-	std::string type, width;
-	bool several = false, numbers = false;
-	for (auto m = std::regex_iterator(t.begin(), t.end(), re_type);
-		m != std::regex_iterator<std::string_view::const_iterator>(); ++m)
-	{
-		const std::string name = (*m)[1].str(), n = (*m)[2].str();
-		if (!type.empty() && (type != name || width != n)) several = true;
-		if (std::ranges::find(without_numbers, name) == without_numbers.end())
-			numbers = true;
-		type = name, width = n;
-	}
-	const std::string written = "only 0 and 1 are written bare: another "
-		"constant is written in braces", number = "{ " + digits + " }",
-		known = number + " beside a stream, a variable or a constant whose "
-			"type is known";
-	if (!type.empty() && !numbers)
-		return "only 0 and 1 are written bare, and " + type + " has no other "
-			"numbers; a constant of another type is written in braces with "
-			"its type, as " + number + ":" + bv_type_for(digits);
-	if (several || (!type.empty() && (type != "bv" || width.empty())))
-		return written + ", as " + known;
-	if (const size_t bits = width.empty() ? 0 : std::stoul(width);
-		!type.empty() && !fits_width(digits, bits))
-			return written + ", as " + known + " (the numbers of bv[" + width
-				+ "] end at " + greatest_of_width(bits) + ")";
-	return written + " with its type, as " + number + ":" + (type.empty()
-		? bv_type_for(digits) : "bv[" + width + "]") + ", or as " + known;
-}
-
 /// The name of @p known that the unknown type @p name was probably meant for,
 /// one edit away, or with its size in brackets (`bv8` for `bv[8]`), or "".
 template <typename names_t>
@@ -584,22 +541,17 @@ private:
 	const typed_text* outer;
 };
 
-/// The first comparison of t with a number in @p text that stands in no
-/// brackets (`t > 3`), written with them; with @p number only the one whose
-/// number stands there. "" when there is none, or when t is a variable of the
-/// text (own_names). The text holds no run longer than hint_regex_max_run.
-inline std::string step_without_brackets(const std::string& text,
-	size_t number = std::string::npos)
-{
+/// The first comparison of t with a whole number without a type in @p text that
+/// stands in no brackets (`t > 3`), written with them. "" when there is none, or
+/// when t is a variable of the text (own_names). The text holds no run longer
+/// than hint_regex_max_run.
+inline std::string step_without_brackets(const std::string& text) {
 	static const std::regex re_time(
-		R"((?:^|[^\w\[.])t\s*(!?=|!?<=?|!?>=?)\s*(\d{1,9})\b)");
-	for (auto m = std::sregex_iterator(text.begin(), text.end(), re_time);
-		m != std::sregex_iterator(); ++m)
-			if (number == std::string::npos
-				|| static_cast<size_t>(m->position(2)) == number)
-					return own_names(text).contains("t") ? std::string()
-						: "[t " + (*m)[1].str() + " " + (*m)[2].str() + "]";
-	return {};
+		R"((?:^|[^\w\[.])t\s*(!?=|!?<=?|!?>=?)\s*(\d{1,9})\b(?![.:]\w))");
+	std::smatch m;
+	if (!std::regex_search(text, m, re_time)
+		|| own_names(text).contains("t")) return {};
+	return "[t " + m[1].str() + " " + m[2].str() + "]";
 }
 
 namespace parse_hint_detail {
@@ -1426,7 +1378,7 @@ std::string quantifier_colon_note(std::string_view t, size_t end,
  * (scan_live_text: comments, quoted strings and `{ constants }` hold no Tau
  * syntax) and, when the parser's report is passed, of the place where the
  * parser gave up; otherwise the result is empty. The checks, in order,
- * first match wins: a bare numeral other than 0 and 1 beside a bitvector
+ * first match wins: a negative number beside a signed or floating-point
  * operand, a first word one edit away from a REPL command and followed by an
  * argument (`sta T.`), a bracket that is not closed (the parser stopped at
  * the end) or closes nothing (the parser stopped at it), input that ends
@@ -1456,9 +1408,10 @@ inline std::string classify_parse_error(const std::string& formula,
 	using parse_hint_detail::trailing_operator;
 	static const std::regex re_type_ann(R"([\]\}a-zA-Z0-9]:\s*[a-zA-Z]\w*)");
 	static const std::regex re_type_extract(R"(:(\w+))");
-	// a bv operand beside a bare numeral, as in `o1[t]:bv[8] = 255`
-	static const std::regex re_bare_bv_numeral(
-		R"(:\s*bv\s*\[\s*(\d+)\s*\]\s*(?:!?=|!?<=?|!?>=?|[-+*/%])\s*(\d+)\b)");
+	// a negative number beside int[n] or a floating-point type
+	static const std::regex re_negative_number(
+		R"(:\s*(int\s*\[\s*\d+\s*\]|f16|f32|f64|f128|float\s*\[\s*\d+\s*,\s*\d+\s*\]))"
+		R"(\s*(?:!?=|!?<=?|!?>=?|[-+*/%])\s*-\s*(\d+(?:\.\d+)?))");
 
 	// The input as the grammar reads it: the text of comments, strings and
 	// constants is blank, so a `#` or a bracket inside a constant is no
@@ -1483,21 +1436,16 @@ inline std::string classify_parse_error(const std::string& formula,
 	const bool at_end = !located || stop >= formula.size()
 		|| live.text.find_first_not_of(" \t\r\n", stop) == std::string::npos;
 
-	// Only 0 and 1 are numerals of every algebra; another bv constant is
-	// written with its type.
-	if (regex_ok) for (auto it = std::sregex_iterator(code.begin(),
-		code.end(), re_bare_bv_numeral);
-		it != std::sregex_iterator(); ++it)
-	{
-		const std::string n = (*it)[2].str();
-		if (n != "0" && n != "1")
-		{
-			const std::string width = (*it)[1].str();
-			if (width.size() < 6 && !fits_width(n, std::stoul(width)))
-				return bare_number_note(live.text, n);
-			return "a bitvector constant other than 0 and 1 is "
-				"written with its type: { " + n + " }:bv[" + width + "]";
-		}
+	// a term has no sign: `x -3` is a difference
+	std::smatch negative;
+	if (regex_ok && std::regex_search(code, negative, re_negative_number)) {
+		std::string type = negative[1].str(), n = negative[2].str();
+		std::erase_if(type, [](char c) {
+			return std::isspace(static_cast<unsigned char>(c)); });
+		if (!type.starts_with("int") && n.find('.') == std::string::npos)
+			n += ".0";
+		return "a negative number is written in braces: { -" + n + " }:"
+			+ type;
 	}
 
 	// A misspelled command: the first word is one edit away from a command
@@ -1590,43 +1538,6 @@ inline std::string classify_parse_error(const std::string& formula,
 					"next step is a forward index such as o1[t+1]"
 				: "Y is not an operator: the value of a stream at the "
 					"previous step is a lookback such as o1[t-1]";
-		}
-	}
-
-	// A bare numeral other than 0 and 1 where the parser stopped (after the
-	// misspelled command: `sot ltl-timeout 30` asks for `set`), with no
-	// bitvector operand beside it to give its type (a call's argument, as
-	// in `h(1, 2)`): only 0 and 1 are numerals of every algebra. Digits
-	// inside a name (`x2`, `2x`) are no numeral.
-	if (located && !at_end && stop < live.text.size()
-		&& std::isdigit(static_cast<unsigned char>(live.text[stop])))
-	{
-		size_t e = stop;
-		while (e < live.text.size() && std::isdigit(
-			static_cast<unsigned char>(live.text[e]))) ++e;
-		auto word_char = [](char c) {
-			return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
-		};
-		const std::string n = live.text.substr(stop, e - stop);
-		if ((stop == 0 || !word_char(live.text[stop - 1]))
-			&& (e >= live.text.size() || !word_char(live.text[e]))
-			&& n != "0" && n != "1")
-		{
-			if (const std::string step = !regex_ok ? std::string()
-				: step_without_brackets(live.text, stop); !step.empty())
-					return "the step t is compared in square brackets, as in "
-						"`" + step + "`";
-			// `x mod 3`: the word before the number
-			const std::set<std::string_view> own = own_names(live.text);
-			if (const auto before = free_standing_words(live.text,
-				stop - std::min<size_t>(stop, 64), stop); !before.empty())
-					if (const word_slip* s = foreign_word(live.text,
-						before.back(), own); s && live.text.find_first_not_of(
-							" \t\r\n", before.back().end) == stop)
-								return "`" + std::string(s->word)
-									+ "` is no word of Tau: "
-									+ std::string(s->instead);
-			return bare_number_note(live.text, n);
 		}
 	}
 

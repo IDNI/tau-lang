@@ -33,6 +33,7 @@ set(TESTS
 	anti_prenex_layer6
 	anti_prenex_blast
 	anti_prenex_common_choice
+	anti_prenex_competing
 	anti_prenex_pure_finite
 	anti_prenex_finite
 	anti_prenex_layer7
@@ -46,6 +47,7 @@ set(TESTS
 	adt_parsing
 	adt_types
 	adt_wire_parsing
+	declared_names
 	early_time
 	base_ba_dispatcher
 	bv_ba_hooks
@@ -65,10 +67,12 @@ set(TESTS
 	spawn_capture
 	data_bdd
 	boolean_expr
+	set_cells
 	canonicalize_tref
 	hash_order
 	temporal_connectives
 	fixpoint_reduction
+	machine_circuit
 	fixpoint_route
 	eliminability
 	execution

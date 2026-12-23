@@ -181,7 +181,7 @@ result<rules_given_way> rules_given_way_to(const trefs& bodies, tref update,
 
 /// The rule of one output of a step: the conjuncts that say what it is, given
 /// the outputs before it.
-struct output_rule {
+struct rule_of_output {
 	tref out = nullptr;
 	trefs clauses;
 };
@@ -252,17 +252,17 @@ result<bool> fixes_value(tref x, tref out) {
  * outputs that are only bound to each other.
  */
 template <NodeType node>
-result<std::vector<output_rule>> rules_of_outputs(tref body, tref update,
+result<std::vector<rule_of_output>> rules_of_outputs(tref body, tref update,
 	const std::set<std::string>& named)
 {
 	using tau = tree<node>;
-	result<std::vector<output_rule>> r;
-	std::vector<output_rule> rules;
+	result<std::vector<rule_of_output>> r;
+	std::vector<rule_of_output> rules;
 	trefs rest, asked, outs = pwr_step_outputs<node>(body);
 	for (tref c : get_cnf_wff_clauses<node>(body)) {
 		if (tau::get(c).equals_T()) continue;
 		if (pwr_step_outputs<node>(c).empty())
-			return r.with_value(std::vector<output_rule>{});
+			return r.with_value(std::vector<rule_of_output>{});
 		rest.push_back(c);
 	}
 	// what the update says of an output the body has none of is about that one
@@ -294,7 +294,7 @@ result<std::vector<output_rule>> rules_of_outputs(tref body, tref update,
 			break;
 		}
 		if (last == outs.size())
-			return r.with_value(std::vector<output_rule>{});
+			return r.with_value(std::vector<rule_of_output>{});
 		tref out = outs[last];
 		rules.push_back({ out, of(rest, out) });
 		auto reads_out = [&](tref c) { return contains<node>(c, out); };

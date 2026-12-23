@@ -75,7 +75,7 @@ with Zielonka's algorithm for parity games. One step back is
 which is two quantifiers over data, and Tau's own elimination removes them. A
 region is held in one of two forms: a decision diagram over codes when each stream
 has a code (a small type, a bitvector up to 16 bits, a dense order, values read only
-through equalities), else a formula. When the formulas leave a game open, codes are
+through equalities, sets read through the cells of their Venn diagram), else a formula. When the formulas leave a game open, codes are
 tried once more with wider bounds.
 
 Codes for values read only through equalities need a type with enough values for all
@@ -108,6 +108,27 @@ answer.
 
 ## Why it is done this way
 
+**Sets are played through the cells of their Venn diagram.** `o1[t] = o1[t-1] | i1[t]`
+over `sbf` compares terms, not values, so equality patterns do not describe it. But
+every such comparison says that some cells of the Venn diagram of the values are empty
+or not. In an atomless algebra a new value can split each nonempty cell into any
+nonempty parts, so one bit for each cell tells exactly which moves there are, and no
+quantifier over the algebra has to be eliminated (`src/set_cells.h`). The cells double
+with each value a step reads together, so this holds for at most 8 values at first and
+16 when the codes are built again. Beyond that the regions are formulas as before.
+A run plays the same cells: it finds which cells of the values it has are empty, picks
+the parts the outputs take, and builds outputs with those parts. Two cases stay on
+formulas: a program that is generated, which needs a finite machine, and values of type
+`tau`, which are played as the specification names them and not as another value with
+the same cells.
+
+**A quantity that can only fall is won at once** (option `ltl-falling-quantity`, off by
+default until its answers have been compared with those of the rounds on many counters). With `o1[t] < o1[t-1]` over 32 bits an
+attractor grows by one value at each round, 2^32 rounds in all. So it also asks for a
+set of positions where the player can make every step either enter the region won so
+far or stay in the set with a smaller value of one stream (or always with a larger
+one). No play stays there for ever, so the whole set is won in one step.
+
 **One formula, one game: a formula is not taken apart into clauses.** Realizability
 does not distribute over `||`:
 
@@ -138,6 +159,19 @@ against the data and corrected in rounds. When that failed, the answer was often
 runs only where it leaves a game open. One case keeps the abstraction in front:
 letters that are independent of each other, where it is exact too and much faster
 (a conjunction of `n` requests and answers took minutes from `n = 7` on).
+
+**Codes and formulas take turns.** A game that both forms of a region can hold is
+tried in turns: codes in a small table, formulas with a small budget of work, then
+both with four times as much, up to the table of full size. Each form is minutes
+slower than the other on some games (orders of many values fill any table, arbiters
+make formulas explode), and the formula does not tell beforehand which it is. The
+budgets count table nodes and formula sizes, not seconds, so that every machine
+takes the same way, and no answer depends on them: both forms are exact. Games with
+bitvector arithmetic have no such turns: there the work of a formula is done inside
+a solver, where it cannot be counted. The price is paid by a game that needs a large
+table: the smaller tables before it are begun anew each time, and with the formulas'
+turns between them cost about as much again (a delay of ten steps that the
+environment wins: 8 s in place of 4 s).
 
 **Every fixpoint ends, so there is no limit on rounds.** Over the streams of a
 formula and its constants there are only finitely many sets that formulas can

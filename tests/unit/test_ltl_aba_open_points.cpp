@@ -2200,7 +2200,7 @@ TEST_SUITE("data game deadline") {
 			limits_scope command;
 			limits().deadline = std::chrono::steady_clock::now()
 				- std::chrono::seconds(1);
-			try { (void) regions.empty(f.value()); }
+			try { (void) regions.empty({ f.value(), f.value() }); }
 			catch (const limit_reached& e) { reached = e.kind; }
 		}
 		CHECK(reached == limit_kind::time);

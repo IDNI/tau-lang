@@ -185,6 +185,28 @@ struct repl_evaluator {
 #endif
 
 private:
+	/// @brief What the *next* eval() call's input line answers, while set;
+	/// eval() checks this before parsing src as a normal CLI command.
+	struct pending_request {
+		/// The continue/quit gate, or a value for a console input stream.
+		enum kind_t { continue_or_quit, stream_value } kind;
+		std::string label; ///< prompt text shown while awaiting the answer
+		/// Stream the answer is written to, and its name.
+		std::shared_ptr<repl_pending_input_stream> stream; // stream_value only
+		/// The name of the stream asked for, of the whole tuple for a member.
+		std::string name{}; // stream_value only
+		/// Time point the stream waits at.
+		size_t time_point = 0; // stream_value only
+		/// BA type of the value; null for a tuple-typed (ADT) stream.
+		tref type_tree = nullptr; // stream_value only: for incomplete check
+	};
+	/// An update given after the word `preview` at a prompt: the question it
+	/// asks waits for the values of its step.
+	struct held_preview {
+		std::string update;
+		/// The prompt it was given at, asked again after the answer.
+		pending_request asked;
+	};
 	/// @brief State for one resumable `run` session: the interpreter and
 	/// its benchmarking survive across multiple eval() calls. `rep`
 	/// accumulates one timed scope per continue_running() invocation, so
@@ -202,23 +224,14 @@ private:
 		bool exit_told = false;
 		/// The values given by name for reads that have not come yet.
 		named_input_lines named;
+		/// The preview that waits for the values of its step.
+		std::optional<held_preview> preview;
+		/// The values given at the prompts of one step, by the name of the
+		/// stream, and that step.
+		std::map<std::string, std::string> values;
+		size_t values_at = 0;
 		/// Take ownership of the interpreter @p i.
 		run_session(interpreter<node> i) : interp(std::move(i)) {}
-	};
-	/// @brief What the *next* eval() call's input line answers, while set;
-	/// eval() checks this before parsing src as a normal CLI command.
-	struct pending_request {
-		/// The continue/quit gate, or a value for a console input stream.
-		enum kind_t { continue_or_quit, stream_value } kind;
-		std::string label; ///< prompt text shown while awaiting the answer
-		/// Stream the answer is written to.
-		std::shared_ptr<repl_pending_input_stream> stream; // stream_value only
-		/// Time point the stream waits at.
-		size_t time_point = 0; // stream_value only
-		/// BA type of the value; null for a tuple-typed (ADT) stream.
-		tref type_tree = nullptr; // stream_value only: for incomplete check
-		/// The name of the stream asked for.
-		std::string name = {}; // stream_value only
 	};
 
 	// commands
@@ -295,6 +308,10 @@ private:
 	/// @brief Store the recurrence relation of @p n and register its head;
 	/// a relation whose relative offset its head cannot bind is rejected.
 	void def_rr_cmd(const tt& n);
+	/// Reads again the definitions typed before the one at @p defined that call
+	/// its name, where that is the name of a builtin operation: they were read
+	/// with the builtin, and a call finds a definition typed later as well.
+	void read_again_for(size_t defined);
 	/// @brief Print the stored recurrence relation numbered by @p n
 	/// (1-based).
 	void def_print_cmd(const tt& n);
@@ -373,6 +390,18 @@ private:
 	/// @brief The type tree of the console input @p name of the run, null for
 	/// a tuple; nullopt when the run reads no such stream from the console.
 	std::optional<tref> console_input_type(const std::string& name) const;
+	/// @brief The request that asks for the value of the input @p var at step
+	/// @p step, which @p stream holds.
+	pending_request request_for(tref var,
+		const std::shared_ptr<repl_pending_input_stream>& stream, size_t step);
+	/// @brief Give the stream @p req asks for the value @p value, and keep it
+	/// for a preview of the same step.
+	void take_value(const pending_request& req, const std::string& value);
+	/// @brief Answer the preview of the running session, or ask for a value of
+	/// its step first.
+	void continue_preview();
+	/// @brief Print what @p told says of an update.
+	void print_preview(const typename api<node>::update_preview& told) const;
 	/// @brief Print benchmarks and clear the current `run` session.
 	void finish_running();
 	/// @brief True if @p src is an incomplete (multiline) value of BA type
@@ -485,6 +514,14 @@ private:
 	/// every other stream's: what type inference found for a stream a
 	/// command only uses ends with that command.
 	void forget_inferred_stream_types(const stream_types_before& before);
+	/// @brief Warns when the line @p src, typed as @p cli, reads a stream
+	/// it writes no type for as the default type, and an earlier line of the
+	/// session had another type for it: a type inside a command ends with
+	/// the command. Once for a stream, and not for the streams the session
+	/// declares or its definitions use, nor for those in @p kept, which
+	/// this line declares.
+	void note_streams_read_as_default(tref cli, const std::string& src,
+		const std::set<std::string>& kept);
 	/// @brief Adds to @p names the stream a declaration @p t names and
 	/// the streams the formula or definition @p t uses.
 	static void add_stream_names(tref t, std::set<std::string>& names);
@@ -517,6 +554,9 @@ private:
 	/// @p src is read as: a command line, or (tau::spec) a tau value a run
 	/// reads from the console, which make_cli never reads, so there an
 	/// exact entry or any entry under `overflow off` is refused instead.
+	/// @p text with its names marked for the parse (declared_names.h): the
+	/// streams and the definitions of the session, and those it states.
+	static std::string names_marked(const std::string& text);
 	std::optional<std::string> expand_formula_history_refs(
 		const std::string& src, size_t start = tau::cli);
 
@@ -798,6 +838,8 @@ private:
 	// definitions this session keeps reading afterwards.
 	/// Stored recurrence relations, in definition order.
 	htrefs rr_defs;
+	/// What the user typed for each of rr_defs, empty where it is not known.
+	std::vector<std::string> rr_texts_;
 	/// The position in rr_defs of each stored head, by its
 	/// definition_head_hash: a new definition compares only with heads of
 	/// its own hash instead of rehashing every stored one. Kept wherever
@@ -850,6 +892,10 @@ private:
 	/// ends with the line (forget_inferred_stream_types), so run_commands
 	/// saves and forgets none of its own then.
 	std::optional<stream_types_before> line_stream_types_;
+	/// The type other than the default an earlier line had for a stream, and
+	/// the streams note_streams_read_as_default has warned of.
+	std::map<std::string, size_t> earlier_stream_types_;
+	std::set<std::string> told_stream_types_;
 	// Set by eval_whole for a source with no console values (`tau -e`):
 	// no later line answers a run that waits for one, so run_commands
 	// ends such a run after its command.

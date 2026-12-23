@@ -192,6 +192,40 @@ add_repl_test(numeric_int_read_back-normal_form_off_30
 	"overflow off. (({-2}:int[2] << {1}) >= (int[3]) (<:y>:int[2]) && (int[3]) ({1}:int[2]) > (({-2}:int[2] >> {0}) / {-1}:int[2])). n (({-2}:int[2] << {1}) >= (int[3]) (<:y>:int[2]) && (int[3]) ({1}:int[2]) > (({-2}:int[2] >> {0}) / {-1}:int[2])). overflow on. valid %1 <-> %"
 	"%[0-9]+: T[\r\n][^%]*\$" REQUIRES bv)
 
+# A normal form writes the operators, not the circuit they are computed by.
+add_repl_test(numeric_int_read_back-writes_quotient
+	"n x:int[4] / y = 0"
+	"%1: [^\n]*x(:int\\[4\\])?/y(:int\\[4\\])? = 0"
+	FAIL_REGEX "%1:[^\n]*(>>[{] [0-9]+ [}]:bv|[\\^][(]|bv\\[)" REQUIRES bv)
+add_repl_test(numeric_int_read_back-writes_quotient_by_a_number
+	"n x:int[4] / {3} = y"
+	"%1: [^\n]*/[{] 3 [}]"
+	FAIL_REGEX "%1:[^\n]*(>>[{] [0-9]+ [}]:bv|[\\^][(]|bv\\[)" REQUIRES bv)
+add_repl_test(numeric_int_read_back-writes_remainder
+	"n x:int[4] % y = z"
+	"%1: [^\n]*x(:int\\[4\\])?%y"
+	FAIL_REGEX "%1:[^\n]*(>>[{] [0-9]+ [}]:bv|[\\^][(]|bv\\[)" REQUIRES bv)
+add_repl_test(numeric_int_read_back-writes_magnitude
+	"n abs(x:int[4]) = y"
+	"%1: [^\n]*max[(]"
+	FAIL_REGEX "%1:[^\n]*(>>[{] [0-9]+ [}]:bv|[\\^][(]|bv\\[)" REQUIRES bv)
+add_repl_test(numeric_int_read_back-writes_extension
+	"n (int[6]) x:int[4] = z"
+	"%1: [^\n]*[(]int\\[6\\][)] x:int\\[4\\]"
+	FAIL_REGEX "%1:[^\n]*(>>[{] [0-9]+ [}]:bv|[\\^][(]|bv\\[)" REQUIRES bv)
+add_repl_test(numeric_int_read_back-writes_shift
+	"n x:int[4] >> {1} = y"
+	"%1: [^\n]*x(:int\\[4\\])?>>[{] 1 [}]"
+	FAIL_REGEX "%1:[^\n]*(>>[{] [0-9]+ [}]:bv|[\\^][(]|bv\\[)" REQUIRES bv)
+add_repl_test(numeric_int_read_back-writes_least_of_a_quotient
+	"n min(x:int[4] / y, z) < 0"
+	"%1: [^\n]*min[(]"
+	FAIL_REGEX "%1:[^\n]*(>>[{] [0-9]+ [}]:bv|[\\^][(]|bv\\[)" REQUIRES bv)
+add_repl_test(numeric_int_read_back-writes_quotient_of_a_greatest
+	"n max(x:int[4], y) / z = 0"
+	"%1: [^\n]*max[(]"
+	FAIL_REGEX "%1:[^\n]*(>>[{] [0-9]+ [}]:bv|[\\^][(]|bv\\[)" REQUIRES bv)
+
 # The common shapes print as they are written.
 add_repl_test(numeric_int_read_back-shape_less
 	"n x:int[4] < y:int[4]"
@@ -217,9 +251,12 @@ add_repl_test(numeric_int_read_back-shape_quotient_of_a_quotient
 add_repl_test(numeric_int_read_back-shape_exact_quotient_of_a_constant
 	"overflow off. nnf {3}:int[3] / y:int[3] = z:int[4]"
 	"%1: [^\n]*([{] 3 [}]:int\\[3\\]/y:int\\[3\\] = z)" REQUIRES bv)
+add_repl_test(numeric_int_read_back-shape_opposite_beside_no_type
+	"nnf neg(x:int[4]) < 0"
+	"%1: [^\n]*(neg[(]x:int\\[4\\][)] < 0)" REQUIRES bv)
 add_repl_test(numeric_int_read_back-shape_exact_opposite
 	"overflow off. nnf neg(x:int[3]) = z:int[4]"
-	"%1: [^\n]*([(]int\\[4\\][)] neg[(][(]int\\[4\\][)] x:int\\[3\\][)] = z)" REQUIRES bv)
+	"%1: [^\n]*((neg[(]x:int\\[3\\][)]|[(]int\\[4\\][)] neg[(][(]int\\[4\\][)] x:int\\[3\\][)]) = z)" REQUIRES bv)
 add_repl_test(numeric_int_read_back-shape_exact_magnitude
 	"overflow off. nnf abs(x:int[3]) = z:int[4]"
-	"%1: [^\n]*(max[(][(]?x:int\\[3\\][)]?, [(]?[(]int\\[4\\][)] neg[(][(]int\\[4\\][)] x:int\\[3\\][)][)]?[)] = z)" REQUIRES bv)
+	"%1: [^\n]*(max[(][(]?x:int\\[3\\][)]?, [(]?(neg[(]x(:int\\[3\\])?[)]|[(]int\\[4\\][)] neg[(][(]int\\[4\\][)] x:int\\[3\\][)])[)]?[)] = z)" REQUIRES bv)

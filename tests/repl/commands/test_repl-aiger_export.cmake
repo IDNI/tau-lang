@@ -1,11 +1,12 @@
 include(add_repl_test)
 
 #
-# `tau gen --aiger`: the bit game of a bv[1] specification and the circuit
-# ltlsynt synthesizes for it.
+# `tau gen --aiger`: the circuit of the strategy of a bv[1] specification, and,
+# with the direct fixpoint route off, the bit game of the specification and the
+# circuit ltlsynt synthesizes for it.
 #
 
-# The export refuses an atom over an uninterpreted constant, which is no 0 or
+# The bit game refuses an atom over an uninterpreted constant, which is no 0 or
 # 1, naming the term, wherever in the atom it stands: alone, under a
 # complement, on the left of the comparison, as an operand of an or and in a
 # data subformula. Nothing is written.
@@ -13,7 +14,8 @@ function(add_aiger_refusal_test name spec term)
 	add_raw_repl_test(aiger_export-${name}
 		"d=$(mktemp -d) && printf '${spec}\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --aiger \"$d/s.tau\"; r=$?; ls \"$d\"; rm -rf \"$d\"; exit $r"
 		"takes atoms over bits only [^\n]*\\(value=${term}\\)"
-		FAIL_REGEX "s\\.aag|Aborted|core dumped" REQUIRES hostfs bv ltlsynt)
+		FAIL_REGEX "s\\.aag|Aborted|core dumped" REQUIRES hostfs bv ltlsynt
+		ENV TAU_LTL_FIXPOINT_ROUTE=off)
 endfunction()
 set(_aiger_constant "<:c>:bv\\[1\\]")
 add_aiger_refusal_test(refuses_uninterpreted_constant
@@ -41,6 +43,31 @@ foreach(_case "product||6" "complement_of_a_product|'\\''|7")
 		"\naag 3 2 0 1 1\n2\n4\n${_output}\n6 (2 4|4 2)\ni0 i1\ni1 i2\no0 o1\n"
 		REQUIRES hostfs bv ltlsynt)
 endforeach()
+
+# An uninterpreted constant has no value in a circuit on either way.
+add_raw_repl_test(aiger_export-uninterpreted_constant_has_no_circuit
+	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = <:c>:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --aiger \"$d/s.tau\"; r=$?; ls \"$d\"; rm -rf \"$d\"; exit $r"
+	"takes atoms over bits only [^\n]*\\(value=<:c>:bv\\[1\\]\\)"
+	FAIL_REGEX "s\\.aag|Aborted|core dumped" REQUIRES hostfs bv ltlsynt)
+
+# The circuits of these specifications are forced, so they are written in full,
+# by the tau alone: with no ltlsynt to be found. A copy has no latch and no
+# gate, and its complement none either.
+if(NOT WIN32 AND NOT EMSCRIPTEN)
+	function(add_forced_circuit_test name spec circuit)
+		add_raw_repl_test(aiger_export-${name}
+			"d=$(mktemp -d) && printf '${spec}\\n' > \"$d/s.tau\" && TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=/nonexistent-dir-without-spot ${TAU_RUN} gen --aiger \"$d/s.tau\" && cat \"$d/s.aag\"; r=$?; rm -rf \"$d\"; exit $r"
+			"\n${circuit}" FAIL_REGEX "Error|ltlsynt" REQUIRES hostfs bv)
+	endfunction()
+	add_forced_circuit_test(copy "G(o1[t]:bv[1] = i1[t]:bv[1])"
+		"aag 1 1 0 1 0\n2\n2\ni0 i1\no0 o1\n")
+	add_forced_circuit_test(complement "G(o1[t]:bv[1] != i1[t]:bv[1])"
+		"aag 1 1 0 1 0\n2\n3\ni0 i1\no0 o1\n")
+	# a product of bits is their conjunction
+	add_forced_circuit_test(product
+		"G(o1[t]:bv[1] = i1[t]:bv[1] * i2[t]:bv[1])"
+		"aag 3 2 0 1 1\n2\n4\n6\n6 4 2\ni0 i1\ni1 i2\no0 o1\n")
+endif()
 
 # A read two steps back is a chain of two history outputs, each the one
 # before it a step later: the circuit keeps at least two latches. Every
@@ -119,7 +146,8 @@ add_raw_repl_test(aiger_export-clause_that_keeps_its_later_start
 function(add_aiger_stub_test name spec body expected fail)
 	add_raw_repl_test(aiger_export-${name}
 		"d=$(mktemp -d) && printf '%s\\n' '#!/bin/sh' 'case \" $* \" in *\" --aiger \"*) printf \"REALIZABLE\\n${body}Circuit was verified\\n\"; exit 0 ;; esac' 'exec ltlsynt \"$@\"' > \"$d/ltlsynt\" && chmod +x \"$d/ltlsynt\" && printf '${spec}\\n' > \"$d/s.tau\" && TAU_SPOT_BIN=\"$d\" PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} gen --aiger \"$d/s.tau\"; r=$?; cat \"$d/s.aag\" 2>/dev/null; rm -rf \"$d\"; exit $r"
-		"${expected}" FAIL_REGEX "${fail}" REQUIRES hostfs bv ltlsynt shstub)
+		"${expected}" FAIL_REGEX "${fail}" REQUIRES hostfs bv ltlsynt shstub
+		ENV TAU_LTL_FIXPOINT_ROUTE=off)
 endfunction()
 set(_aiger_copy "G(o1[t]:bv[1] = i1[t]:bv[1])")
 set(_aiger_none "\naag |Aborted|core dumped")

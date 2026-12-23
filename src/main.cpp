@@ -572,6 +572,9 @@ int tau_main(int argc, char** argv) {
 	if (!data_game_test_no_formulas_bad.empty())
 		return error("TAU_TEST_DATA_GAME_NO_FORMULAS="
 			+ data_game_test_no_formulas_bad + " is neither 0 nor 1");
+	if (!data_game_test_turns_bad.empty())
+		return error("TAU_TEST_DATA_GAME_TURNS=" + data_game_test_turns_bad
+			+ " is neither 0 nor NODES,WORK,GROWTH, a GROWTH from 2 to 64");
 
 	vector<string> args;
 	for (int i = 0; i < argc; i++) args.push_back(argv[i]);

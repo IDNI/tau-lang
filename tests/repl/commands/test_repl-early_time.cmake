@@ -506,9 +506,9 @@ add_repl_test(early_time-explicit_refuses_unused_lookback_argument
 	"explicit h(x):=[t=0]. F h(o2[t-1])"
 	"${_calls}h\\(o2\\[t-1\\]\\)${_calls_end}"
 	FAIL_REGEX "${_after_refusal}" NO_TRACE)
-# the control: the verdict today. A call whose body holds a time constraint
-# beside a read before the current step is replaced by the body: the formula
-# is F [t = 0] (the argument is unused), which holds (T on 953b123fa too).
+# the control: the verdict. A call whose body holds a time constraint beside a
+# read before the current step is replaced by the body: the formula is
+# F [t = 0] (the argument is unused), which holds.
 add_repl_test(early_time-unused_lookback_argument_verdict_today
 	"sat h(x):=[t=0]. F h(o2[t-1])" "%1: T[\r\n]"
 	NO_TRACE FAIL_REGEX "%[0-9]+: F|not supported")

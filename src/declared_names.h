@@ -1,0 +1,401 @@
+// To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
+
+/**
+ * @file declared_names.h
+ * @brief The names a text gives to its own things and the grammar reads otherwise.
+ *
+ * An operator takes no space after it: `Go1[t] = 1` is `G o1[t] = 1`. So the
+ * grammar alone reads a stream `Hot` in `G Hot[t] = 1` as `H ot[t]`, and `Sink`
+ * after a bare F as `F S ink[t]`. A name the text or the session declares wins
+ * over that reading: before the parse the first letter of each such name is
+ * replaced by a character no text holds, a mark that stands for the letter
+ * (@ref mark_declared_names), and the grammar reads a word with a mark as the
+ * name of a stream only (the last rules of parser/tau.tgf). A mark is one character,
+ * so every position in the text stays. Whoever takes a string from the parse
+ * tree, or an error from the parser, puts the letters back (@ref unmarked).
+ * `H ot[t]`, written with the space, is the operator as before.
+ *
+ * In the same way a definition with the name and the number of arguments of a
+ * builtin operation that gives a number, `neg(x:sbf) := x = 0`, wins over the
+ * builtin: the grammar reads `neg(0)` as a term only, and marked it is a call as
+ * any other, which can stand for a formula. The same holds for a definition whose
+ * name starts like an operator: `Fun(1) = 0` calls Fun where it is defined.
+ */
+
+#ifndef __IDNI__TAU__DECLARED_NAMES_H__
+#define __IDNI__TAU__DECLARED_NAMES_H__
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <functional>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "tau_brace_body.h"
+
+namespace idni::tau_lang {
+
+/// A set of names that is asked for parts of a text.
+using declared_name_set = std::set<std::string, std::less<>>;
+
+namespace declared_names_detail {
+
+/// The words of the grammar that read as an operator, or as a truth value
+/// before one, also where a letter follows. A longer one stands before those
+/// it starts with.
+inline constexpr std::array<std::string_view, 18> operator_words{
+	"sometimes", "always", "historically", "once", "weak_until", "until",
+	"release", "since", "trigger", "F", "G", "H", "O", "S", "T", "U", "W", "R"
+};
+/// The builtin operations that give a number: the grammar reads a call of one as
+/// a term, never as a formula.
+inline constexpr std::array<std::string_view, 13> value_operations{
+	"neg", "abs", "rem", "fma", "sqrt", "rint", "floor", "ceil", "trunc",
+	"round", "copysign", "bits", "frombits"
+};
+/// The letters all those words start with, and the mark of each, in one order. The
+/// marks are the terminals of the last two rules of parser/tau.tgf.
+inline constexpr std::string_view letters = "FGHOSTUWRashourwtnfcb";
+inline constexpr std::string_view marks =
+	"\x01\x02\x03\x04\x05\x06\x07\x08\x0e\x0f\x10\x11\x12\x13\x14\x15\x16"
+	"\x17\x18\x19\x1a";
+static_assert(letters.size() == marks.size());
+/// The mark of the '.' in a number that stands without braces, `0.5`: any other
+/// '.' can end a definition, a statement or a command.
+inline constexpr char decimal_point = '\x1c';
+/// The mark of a ':' that a type follows, in a text with a conditional.
+inline constexpr char type_colon = '\x1d';
+static_assert(marks.find(decimal_point) == marks.npos
+	&& marks.find(type_colon) == marks.npos);
+/// What stands for a mark that the text itself holds.
+inline constexpr char foreign = '\x7f';
+
+/// The length of the operator word @p name starts with, 0 for none.
+inline size_t operator_prefix(std::string_view name) {
+	for (std::string_view w : operator_words)
+		if (name.starts_with(w)) return w.size();
+	return 0;
+}
+
+inline bool in_word(char c) {
+	return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
+}
+inline bool is_space(char c) {
+	return std::isspace(static_cast<unsigned char>(c));
+}
+
+/// @p text with `~` for each character of a comment and of what stands in braces,
+/// the text of a constant: no name in either is marked. The text of a constant
+/// takes printable characters only, and is marked when it is read on its own.
+inline std::string outside_constants(const std::string& text) {
+	std::string out = text;
+	for (size_t i = 0; i < text.size(); ++i) {
+		if (text[i] == '#') {
+			for (; i < text.size() && text[i] != '\n'; ++i) out[i] = '~';
+			continue;
+		}
+		if (text[i] != '{') continue;
+		const size_t end = brace_group_end(text, i);
+		if (end == text.npos) continue; // no constant: it does not close
+		for (++i; i + 1 < end; ++i) out[i] = '~';
+	}
+	return out;
+}
+
+/// Whether what follows the `[` at @p open is an index and no constraint: with
+/// a stream named G declared, `G[t]` is the stream and `G[t > 0]` is not.
+inline bool opens_index(const std::string& text, size_t open) {
+	const size_t at = text.find_first_of("]<>=!%", open + 1);
+	return at != text.npos && text[at] == ']';
+}
+
+} // namespace declared_names_detail
+
+/// The names @p written declares as streams: `Hot` in `Hot:sbf := out console`.
+inline declared_name_set declared_names_in(const std::string& written) {
+	using namespace declared_names_detail;
+	const std::string text = outside_constants(written);
+	declared_name_set out;
+	for (size_t p = text.find(":="); p != text.npos; p = text.find(":=", p + 2)) {
+		size_t right = p + 2;
+		while (right < text.size() && is_space(text[right])) ++right;
+		const size_t length = text.compare(right, 2, "in") == 0 ? 2
+			: text.compare(right, 3, "out") == 0 ? 3 : 0;
+		if (!length || right + length >= text.size()
+			|| !is_space(text[right + length])) continue;
+		// back to the end of the line or of the statement before
+		size_t left = p;
+		while (left > 0 && text[left - 1] != '\n'
+			&& !(text[left - 1] == '.' && is_space(text[left]))) --left;
+		while (left < p && is_space(text[left])) ++left;
+		size_t end = left;
+		while (end < p && in_word(text[end])) ++end;
+		if (end > left) out.emplace(text, left, end - left);
+	}
+	return out;
+}
+
+/**
+ * @brief @p written with a mark for the first letter of each name of a declared
+ * stream that starts like an operator and stands before its index.
+ *
+ * A word that is no declared name is read as operators and a declared name
+ * where it can be: with Hot declared `GHot[t]` is `G Hot[t]`.
+ * @param written The text to parse.
+ * @param declared Whether a name is declared before @p written. The names
+ * @p written declares itself count as well.
+ */
+inline std::string mark_declared_names(const std::string& written,
+	const std::function<bool(std::string_view)>& declared)
+{
+	using namespace declared_names_detail;
+	const std::string text = outside_constants(written);
+	std::string out = written;
+	// one of these characters in the text itself is no mark: it becomes
+	// another that the grammar has no place for, and is an error as before
+	for (size_t i = out.find_first_of(marks); i != out.npos;
+		i = out.find_first_of(marks, i + 1)) out[i] = foreign;
+	std::ranges::replace(out, decimal_point, foreign);
+	std::ranges::replace(out, type_colon, foreign);
+	std::optional<declared_name_set> here;
+	for (size_t open = text.find('['); open != text.npos;
+		open = text.find('[', open + 1))
+	{
+		size_t at = open;
+		while (at > 0 && in_word(text[at - 1])) --at;
+		while (at < open && !std::isalpha(static_cast<unsigned char>(text[at])))
+			++at;
+		while (at < open) {
+			const std::string_view name(text.data() + at, open - at);
+			const size_t length = operator_prefix(name);
+			if (!length) break; // the grammar reads it as a name
+			if (!here) here = declared_names_in(written);
+			if (here->contains(name) || declared(name)) {
+				if (length < name.size() || opens_index(text, open))
+					out[at] = marks[letters.find(text[at])];
+				break;
+			}
+			at += length;
+		}
+	}
+	return out;
+}
+
+/// Puts the mark @ref declared_names_detail::decimal_point into @p out, a copy of
+/// @p written with other marks, for each '.' between two digits before which only
+/// digits stand: `0.5` and `10.25`, not `x5.1`, `T.1` or the second one of
+/// `1.2.3`. Constants, comments and quoted texts have none.
+inline void mark_decimal_points(const std::string& written, std::string& out) {
+	using namespace declared_names_detail;
+	auto is_digit = [](char c) { return c >= '0' && c <= '9'; };
+	const std::string text = outside_constants(written);
+	bool quoted = false;
+	for (size_t i = 0; i + 1 < text.size(); ++i) {
+		if (text[i] == '"') quoted = !quoted;
+		if (quoted || text[i] != '.' || !is_digit(text[i + 1])) continue;
+		size_t at = i;
+		while (at > 0 && in_word(text[at - 1])) --at;
+		if (at < i && std::all_of(text.begin() + at, text.begin() + i, is_digit)
+			&& !(at > 0 && out[at - 1] == decimal_point))
+				out[i] = decimal_point;
+	}
+}
+
+/// Puts the mark @ref declared_names_detail::type_colon into @p out, a copy of
+/// @p written with other marks, for each ':' directly before one of the names
+/// @p types. A conditional `a ? b : c` has a ':' of its own, and what follows the
+/// one of a type can be read as its last part: in `a ? r = {2}:bv[2] : r = {3}` the
+/// stream `bv` at step 2, of a type `r`. Only a text with a '?' is marked.
+/// `<a:sbf>` is the name of a constant.
+inline void mark_type_colons(const std::string& written, std::string& out,
+	const std::vector<std::string_view>& types)
+{
+	using namespace declared_names_detail;
+	const std::string text = outside_constants(written);
+	if (text.find('?') == text.npos) return;
+	for (size_t at = text.find(':'); at != text.npos;
+		at = text.find(':', at + 1))
+	{
+		size_t from = at, end = at + 1;
+		while (end < text.size() && in_word(text[end])) ++end;
+		if (std::ranges::find(types, std::string_view(text).substr(at + 1,
+			end - at - 1)) == types.end()) continue;
+		while (from > 0 && in_word(text[from - 1])) --from;
+		while (from > 0 && is_space(text[from - 1])) --from;
+		while (end < text.size() && is_space(text[end])) ++end;
+		if (from > 0 && text[from - 1] == '<' && end < text.size()
+			&& text[end] == '>') continue;
+		out[at] = type_colon;
+	}
+}
+
+/// The definitions of a text or a session, by name and number of arguments.
+using definition_names = std::set<std::pair<std::string, size_t>>;
+
+namespace declared_names_detail {
+
+/// The end of the group in brackets that opens at @p open, one past its closing
+/// bracket, and the number of its parts between commas; the end is npos where
+/// the group does not close. A comment or a quoted text counts as written.
+inline std::pair<size_t, size_t> group(const std::string& text, size_t open) {
+	size_t depth = 0, parts = 0;
+	for (size_t i = open; i < text.size(); ++i) switch (text[i]) {
+	case '(': case '[': case '{': ++depth; break;
+	case ')': case ']': case '}': if (--depth == 0) return { i + 1, parts }; break;
+	case ',': if (depth == 1) ++parts; break;
+	default: if (!parts && !is_space(text[i])) parts = 1;
+	}
+	return { std::string::npos, parts };
+}
+
+/// Whether the grammar reads a call of @p name as something else: as a value
+/// operation, or, in a term, as an operator over the rest, `Fun(1) = 0` as
+/// `F un(1) = 0`. An operator word alone names no definition.
+inline bool read_otherwise(std::string_view name) {
+	const size_t length = operator_prefix(name);
+	return (length && length < name.size())
+		|| std::ranges::find(value_operations, name)
+			!= value_operations.end();
+}
+
+/// Calls @p found for each call in @p text of a name that @p named accepts, with
+/// the place of the name, the name, its number of arguments and whether `:=`
+/// follows, so that it is the head of a definition.
+template <typename named_t, typename found_t>
+void named_calls(const std::string& text, named_t named, found_t found) {
+	for (size_t open = text.find('('); open != text.npos;
+		open = text.find('(', open + 1))
+	{
+		// the index of a recurrence stands before the arguments
+		size_t name_end = open;
+		if (open > 0 && text[open - 1] == ']') {
+			name_end = text.rfind('[', open);
+			if (name_end == text.npos) continue;
+		}
+		size_t at = name_end;
+		while (at > 0 && in_word(text[at - 1])) --at;
+		const std::string_view name(text.data() + at, name_end - at);
+		if (!named(name)) continue;
+		auto [end, arguments] = group(text, open);
+		if (end == text.npos) continue;
+		// a head may have a type: `neg(x:bv[8]):bv[8] := x`
+		size_t p = end;
+		auto skip = [&](auto of_kind) {
+			while (p < text.size() && of_kind(text[p])) ++p; };
+		skip(is_space);
+		if (p < text.size() && text[p] == ':'
+			&& text.compare(p, 2, ":=") != 0)
+		{
+			++p;
+			skip(is_space);
+			skip(in_word);
+			if (p < text.size() && text[p] == '[') {
+				p = group(text, p).first;
+				if (p == text.npos) continue;
+			}
+			skip(is_space);
+		}
+		found(at, name, arguments, text.compare(p, 2, ":=") == 0);
+	}
+}
+
+/// @ref named_calls outside the constants of @p written, for the names that the
+/// grammar reads otherwise. A constant is marked when its own text is read.
+template <typename found_t>
+void calls_read_otherwise(const std::string& written, found_t found) {
+	named_calls(outside_constants(written), read_otherwise, found);
+}
+
+} // namespace declared_names_detail
+
+/// Whether the grammar reads a call of @p name as an operator or a builtin where
+/// no definition of that name is known.
+inline bool needs_definition_first(std::string_view name) {
+	return declared_names_detail::read_otherwise(name);
+}
+
+/// Whether @p text, a definition, calls @p name with @p arguments arguments, in a
+/// constant `{ }` of it too.
+inline bool definition_calls(const std::string& text, std::string_view name,
+	size_t arguments)
+{
+	bool calls = false;
+	declared_names_detail::named_calls(text,
+		[name](std::string_view n) { return n == name; },
+		[&](size_t, std::string_view, size_t n, bool head) {
+			calls = calls || (!head && n == arguments); });
+	return calls;
+}
+
+/// The definitions @p text states whose calls the grammar reads otherwise.
+inline definition_names value_definitions_in(const std::string& text) {
+	definition_names out;
+	declared_names_detail::calls_read_otherwise(text, [&](size_t,
+		std::string_view name, size_t arguments, bool head) {
+			if (head) out.emplace(name, arguments); });
+	return out;
+}
+
+/// What a text can name beside what it states itself.
+struct names_before {
+	declared_name_set streams{};
+	definition_names definitions{};
+	/// The names of the types of the algebras.
+	std::vector<std::string_view> types{};
+
+	/// Adds what @p text states.
+	void add(const std::string& text) {
+		streams.merge(declared_names_in(text));
+		definitions.merge(value_definitions_in(text));
+	}
+};
+
+/**
+ * @brief @p text with a mark for the first letter of each declared stream's name
+ * that starts like an operator (@ref mark_declared_names) and of each call of a
+ * definition that has the name of a value operation, and for the '.' of each
+ * number (@ref mark_decimal_points) and the ':' of a type in a conditional
+ * (@ref mark_type_colons).
+ * @param text The text to parse.
+ * @param declared Whether a stream is declared before @p text.
+ * @param before What else the text can name.
+ */
+inline std::string mark_names(const std::string& text,
+	const std::function<bool(std::string_view)>& declared,
+	const names_before& before)
+{
+	using namespace declared_names_detail;
+	std::string out = mark_declared_names(text, [&](std::string_view name) {
+		return before.streams.contains(name) || declared(name); });
+	mark_decimal_points(text, out);
+	mark_type_colons(text, out, before.types);
+	const definition_names here = value_definitions_in(text);
+	if (here.empty() && before.definitions.empty()) return out;
+	calls_read_otherwise(text, [&](size_t at, std::string_view name,
+		size_t arguments, bool)
+	{
+		const std::pair<std::string, size_t> call{ name, arguments };
+		if (here.contains(call) || before.definitions.contains(call))
+			out[at] = marks[letters.find(text[at])];
+	});
+	return out;
+}
+
+/// @p text with the character of each mark.
+inline std::string unmarked(std::string text) {
+	using namespace declared_names_detail;
+	for (char& c : text)
+		if (const size_t i = marks.find(c); i != marks.npos) c = letters[i];
+		else if (c == decimal_point) c = '.';
+		else if (c == type_colon) c = ':';
+	return text;
+}
+
+} // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__DECLARED_NAMES_H__

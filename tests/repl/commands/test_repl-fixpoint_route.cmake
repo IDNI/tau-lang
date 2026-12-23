@@ -4,6 +4,25 @@
 # the same as ltlsynt's on the propositional formula (noted beside each case).
 #
 
+# a game has no vertex for each set of requests: ten of them, one grant a step
+set(_requests "")
+foreach(k RANGE 1 10)
+	string(APPEND _requests " && G ((i${k}[t]:bv[1] = 1) -> F (o${k}[t]:bv[1] = 1))")
+	foreach(j RANGE 1 ${k})
+		if(j LESS k)
+			string(APPEND _requests " && G (o${k}[t] & o${j}[t] = 0)")
+		endif()
+	endforeach()
+endforeach()
+string(SUBSTRING "${_requests}" 4 -1 _requests)
+add_repl_test(fixpoint_route-ten_requests
+	"realizable ${_requests}" ": T")
+# the same input asks for the second grant and forbids it
+add_repl_test(fixpoint_route-ten_requests_and_a_ban
+	"realizable ${_requests} && G ((i2[t]:bv[1] = 1) -> (o2[t]:bv[1] = 0))"
+	": F")
+unset(_requests)
+
 # the arbiter of the README: the assumption makes it realizable
 add_repl_test(fixpoint_route-arbiter
 	"realizable (((G !(i1[t]:bv[1] = 1 && i2[t]:bv[1] = 1))) -> ((G (i1[t] = 1 -> o1[t]:bv[1] = 1)) && (G (i2[t] = 1 -> o1[t] = 0))))"
@@ -333,29 +352,28 @@ add_repl_test(fixpoint_route-pairs_of_goals_beside_a_lost_part
 	"realizable ${_three_pairs} && ((always sometimes i4[t]:bv[1] = 1) <-> (sometimes always o4[t]:bv[1] = 1))"
 	"ltl_compositional_parts:[^\n]*[^0-9]4[^0-9].*: F" TIMEOUT 60)
 
-# The game of six fairness pairs, one output at a time, is large, and ltlsynt has
-# it at once. It is asked beside the route, and the verdict is its own: each output
-# has its turn. In the second the first request may never be granted while it
-# stands, and the environment holds it. No self-check, which plays the large game.
-set(_six_pairs "((always sometimes i1[t]:bv[1] = 1) -> (always sometimes o1[t]:bv[1] = 1))")
-set(_requests "(always (i1[t]:bv[1] = 1 -> !(o1[t]:bv[1] = 1))) && (always (i1[t]:bv[1] = 1 -> (sometimes o1[t]:bv[1] = 1)))")
+# The game of eight fairness pairs, one output at a time, over inputs of type tau is
+# large, and ltlsynt has it at once. It is asked beside the route, and the verdict is
+# its own: each output has its turn. In the second one of the outputs is to stop as
+# well, and the environment goes on asking for it. No self-check, which plays the
+# large game.
+set(_eight_pairs "((always sometimes i1[t]:tau = 1) -> (always sometimes o1[t]:bv[1] = 1))")
+set(_one_stops "(sometimes always !(o1[t]:bv[1] = 1))")
 foreach(_k RANGE 2 8)
 	set(_alone "")
 	math(EXPR _below "${_k} - 1")
 	foreach(_m RANGE 1 ${_below})
 		string(APPEND _alone " && (always !(o${_k}[t]:bv[1] = 1 && o${_m}[t]:bv[1] = 1))")
 	endforeach()
-	string(APPEND _requests " && (always (i${_k}[t]:bv[1] = 1 -> (sometimes o${_k}[t]:bv[1] = 1)))${_alone}")
-	if(_k LESS 7)
-		string(APPEND _six_pairs " && ((always sometimes i${_k}[t]:bv[1] = 1) -> (always sometimes o${_k}[t]:bv[1] = 1))${_alone}")
-	endif()
+	string(APPEND _eight_pairs " && ((always sometimes i${_k}[t]:tau = 1) -> (always sometimes o${_k}[t]:bv[1] = 1))${_alone}")
+	string(APPEND _one_stops " || (sometimes always !(o${_k}[t]:bv[1] = 1))")
 endforeach()
 add_repl_test(fixpoint_route-ltlsynt_beside_a_large_game
-	"realizable ${_six_pairs}"
+	"realizable ${_eight_pairs}"
 	"fixpoint_route:.*ltlsynt_calls:[^\n]*[^0-9]1[^0-9].*: T"
 	ENV TAU_LTL_SELF_CHECK_STEPS=0 REQUIRES bv ltlsynt TIMEOUT 60)
 add_repl_test(fixpoint_route-ltlsynt_beside_a_large_lost_game
-	"realizable ${_requests}"
+	"realizable ${_eight_pairs} && (${_one_stops})"
 	"fixpoint_route:.*ltlsynt_calls:[^\n]*[^0-9]1[^0-9].*: F"
 	ENV TAU_LTL_SELF_CHECK_STEPS=0 REQUIRES bv ltlsynt TIMEOUT 60)
 
@@ -497,3 +515,86 @@ add_repl_test(fixpoint_route-no_inverse_of_zero
 add_repl_test(fixpoint_route-remainder_differs_from_the_value
 	"realizable G (o1[t]:bv[16] = i1[t] % i2[t] && o1[t] != i1[t])" ": F[\r\n]"
 	ENV TAU_TIME_LIMIT=60 REQUIRES bv)
+
+# Eight requests, one granted at a time and none before it was asked: the run
+# remembers what is asked in bits it keeps to itself. Only request 5 is made.
+add_multiline_repl_test(fixpoint_route-run_many_requests
+	"o5\\[[0-9]\\] := 1"
+	STDIN "run 10 steps (G (i1[t]:bv[1] = 1 -> F (o1[t]:bv[1] = 1))) && (G (i2[t]:bv[1] = 1 -> F (o2[t]:bv[1] = 1))) && (G (i3[t]:bv[1] = 1 -> F (o3[t]:bv[1] = 1))) && (G (i4[t]:bv[1] = 1 -> F (o4[t]:bv[1] = 1))) && (G (i5[t]:bv[1] = 1 -> F (o5[t]:bv[1] = 1))) && (G (i6[t]:bv[1] = 1 -> F (o6[t]:bv[1] = 1))) && (G (i7[t]:bv[1] = 1 -> F (o7[t]:bv[1] = 1))) && (G (i8[t]:bv[1] = 1 -> F (o8[t]:bv[1] = 1))) && (G !(o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1)) && (G !(o1[t]:bv[1] = 1 && o3[t]:bv[1] = 1)) && (G !(o2[t]:bv[1] = 1 && o3[t]:bv[1] = 1)) && (G !(o1[t]:bv[1] = 1 && o4[t]:bv[1] = 1)) && (G !(o2[t]:bv[1] = 1 && o4[t]:bv[1] = 1)) && (G !(o3[t]:bv[1] = 1 && o4[t]:bv[1] = 1)) && (G !(o1[t]:bv[1] = 1 && o5[t]:bv[1] = 1)) && (G !(o2[t]:bv[1] = 1 && o5[t]:bv[1] = 1)) && (G !(o3[t]:bv[1] = 1 && o5[t]:bv[1] = 1)) && (G !(o4[t]:bv[1] = 1 && o5[t]:bv[1] = 1)) && (G !(o1[t]:bv[1] = 1 && o6[t]:bv[1] = 1)) && (G !(o2[t]:bv[1] = 1 && o6[t]:bv[1] = 1)) && (G !(o3[t]:bv[1] = 1 && o6[t]:bv[1] = 1)) && (G !(o4[t]:bv[1] = 1 && o6[t]:bv[1] = 1)) && (G !(o5[t]:bv[1] = 1 && o6[t]:bv[1] = 1)) && (G !(o1[t]:bv[1] = 1 && o7[t]:bv[1] = 1)) && (G !(o2[t]:bv[1] = 1 && o7[t]:bv[1] = 1)) && (G !(o3[t]:bv[1] = 1 && o7[t]:bv[1] = 1)) && (G !(o4[t]:bv[1] = 1 && o7[t]:bv[1] = 1)) && (G !(o5[t]:bv[1] = 1 && o7[t]:bv[1] = 1)) && (G !(o6[t]:bv[1] = 1 && o7[t]:bv[1] = 1)) && (G !(o1[t]:bv[1] = 1 && o8[t]:bv[1] = 1)) && (G !(o2[t]:bv[1] = 1 && o8[t]:bv[1] = 1)) && (G !(o3[t]:bv[1] = 1 && o8[t]:bv[1] = 1)) && (G !(o4[t]:bv[1] = 1 && o8[t]:bv[1] = 1)) && (G !(o5[t]:bv[1] = 1 && o8[t]:bv[1] = 1)) && (G !(o6[t]:bv[1] = 1 && o8[t]:bv[1] = 1)) && (G !(o7[t]:bv[1] = 1 && o8[t]:bv[1] = 1)) && ((o1[t]:bv[1] = 0) W (i1[t]:bv[1] = 1)) && ((o2[t]:bv[1] = 0) W (i2[t]:bv[1] = 1)) && ((o3[t]:bv[1] = 0) W (i3[t]:bv[1] = 1)) && ((o4[t]:bv[1] = 0) W (i4[t]:bv[1] = 1)) && ((o5[t]:bv[1] = 0) W (i5[t]:bv[1] = 1)) && ((o6[t]:bv[1] = 0) W (i6[t]:bv[1] = 1)) && ((o7[t]:bv[1] = 0) W (i7[t]:bv[1] = 1)) && ((o8[t]:bv[1] = 0) W (i8[t]:bv[1] = 1))\n0\n0\n0\n0\n1\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\nq\n"
+	FAIL_REGEX "o[1-46-8]\\[[0-9]\\] := 1|o__bit|rror|nrealizable" REQUIRES bv)
+
+# Outputs that share nothing are games of their own over points of an order:
+# twelve points that are never compared can stand in 28 billion orders.
+set(_copies "")
+set(_points "")
+foreach(_i RANGE 1 6)
+	list(APPEND _copies "o${_i}[t]:qlt = i${_i}[t]:qlt")
+	list(APPEND _points "o${_i}[t]:qlt = {${_i}}:qlt")
+endforeach()
+list(JOIN _copies " && " _copies)
+list(JOIN _points " && " _points)
+foreach(_cmd realizable sat)
+	add_repl_test(fixpoint_route-points_copied-${_cmd}
+		"${_cmd} always (${_copies})" "%1: T" REQUIRES qlt)
+	add_repl_test(fixpoint_route-points_fixed-${_cmd}
+		"${_cmd} always (${_points} && o7[t]:qlt = i7[t]:qlt)" "%1: T"
+		REQUIRES qlt)
+	# one of them would have to know the next input
+	add_repl_test(fixpoint_route-points_copied_one_ahead-${_cmd}
+		"${_cmd} always (${_copies} && o7[t]:qlt = i7[t+1]:qlt)" "%1: F"
+		REQUIRES qlt)
+	# a goal beside them
+	add_repl_test(fixpoint_route-points_copied_and_a_goal-${_cmd}
+		"${_cmd} (always (${_copies})) && (G (F (o7[t]:qlt > i7[t]:qlt)))"
+		"%1: T" REQUIRES qlt)
+endforeach()
+
+# The points of one game are related only where they are compared: a value above
+# six copies joins them, and a step held from the start stands beside the inputs
+# of three steps.
+set(_above "")
+foreach(_i RANGE 1 6)
+	string(APPEND _above " && o7[t]:qlt > o${_i}[t]:qlt")
+endforeach()
+add_repl_test(fixpoint_route-points_joined_by_one
+	"realizable always (${_copies}${_above})" "%1: T" REQUIRES qlt)
+add_repl_test(fixpoint_route-points_joined_by_one_fixed
+	"realizable always (${_copies}${_above} && o7[t]:qlt = {1}:qlt)" "%1: F"
+	REQUIRES qlt)
+# and a program plays them, each copy its input: two steps whose inputs are
+# ordered differently, with equal ones among them
+string(REPLACE "\\n" "" _above "${_above}")
+add_multiline_repl_test(fixpoint_route-points_joined_by_one_run
+	"o1\\[0\\] := 3\n(.*\n)?o2\\[0\\] := 1\n(.*\n)?o6\\[0\\] := 2\n(.*\n)?o1\\[1\\] := 0\n(.*\n)?o4\\[1\\] := 7\n(.*\n)?o6\\[1\\] := 5\n"
+	STDIN "run 2 steps (always (${_copies}${_above})) && (G (F (o7[t]:qlt > i7[t]:qlt)))\\n3\\n1\\n2\\n1\\n3\\n2\\n9\\n0\\n4\\n5\\n7\\n6\\n5\\n1\\nq\\n"
+	FAIL_REGEX "Error|error:|Assertion|Aborted"
+	REQUIRES qlt)
+# from step 2 on o1 repeats the inputs, and it stays what it was at step 1
+add_repl_test(fixpoint_route-points_beside_a_held_step
+	"realizable G ((i2[2]:qlt = o1[t]:qlt) || ({0}:qlt < o1[t]:qlt)) && G (o1[t+1]:qlt = o1[1]:qlt) && G ([t >= 2] -> (o1[t]:qlt = i2[t-2]:qlt))"
+	"%1: F" REQUIRES qlt)
+# without the copy it may stay at any value above 0
+add_repl_test(fixpoint_route-points_beside_a_held_step_free
+	"realizable G ((i2[2]:qlt = o1[t]:qlt) || ({0}:qlt < o1[t]:qlt)) && G (o1[t+1]:qlt = o1[1]:qlt) && G ([t >= 2] -> (i2[t-2]:qlt = i2[t-2]:qlt || o1[t]:qlt = i2[t-1]:qlt))"
+	"%1: T" REQUIRES qlt)
+
+# Over finite traces what is asked at the end is asked of one step, and the
+# requests are bits as over infinite ones. At a last step with every request
+# all grants are due at once.
+set(_answered "(G (o1[t]:bv[1] = 0 || o1[t]:bv[1] = 1))")
+set(_one_at_a_time "${_answered}")
+foreach(_i RANGE 1 8)
+	string(APPEND _answered " && (G (i${_i}[t]:bv[1] = 1 -> F (o${_i}[t]:bv[1] = 1)))")
+	foreach(_j RANGE 1 8)
+		if(_j GREATER _i)
+			string(APPEND _one_at_a_time
+				" && (G !(o${_i}[t]:bv[1] = 1 && o${_j}[t]:bv[1] = 1))")
+		endif()
+	endforeach()
+endforeach()
+add_repl_test(fixpoint_route-finite_many_requests
+	"realizable ${_answered}" "%1: T"
+	ENV TAU_LTL_SEMANTICS=finite REQUIRES bv)
+add_repl_test(fixpoint_route-finite_many_requests_one_grant
+	"realizable ${_answered} && ${_one_at_a_time}" "%1: F"
+	ENV TAU_LTL_SEMANTICS=finite REQUIRES bv)

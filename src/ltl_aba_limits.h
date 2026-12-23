@@ -16,6 +16,7 @@
 #include "logging.h"
 #include "read_env.h"
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdlib>
 #include <cctype>
@@ -247,6 +248,60 @@ inline bool data_game_test_no_formulas = [] {
 	return text == "1";
 }();
 
+/// The first turns of the two ways to solve a data game (solve_data_game_once):
+/// the nodes of the table of the codes, the work of the formula regions
+/// (formula_regions::work), and the factor from each turn to the next.
+struct data_game_turn_sizes { size_t nodes, work, growth; };
+/// What a turn of the codes may collect its table (data_game_bdd_size).
+inline constexpr size_t data_game_turn_collections = 8;
+/**
+ * @brief The turns, and a hook of the tests and of measurements for them.
+ *
+ * A table of 2^16 nodes fills in under 0.1 s, one of 2^18 in 0.3 s, of 2^20 in
+ * 1 to 1.4 s, of 2^22 in 5 to 11 s (codes of orders, the slowest). Of 114 games
+ * measured, those that suit the codes fit 2^16 nodes, but for one that needs
+ * 2^18 and a 12-bit product, which has no turns and needs 2^22; of the 1109 in
+ * the tests all but two, both with products as well. The formulas get
+ * more units than the table has nodes: they are asked only where the small table
+ * was not enough, so they are the likelier way by then. A factor of 4 makes the
+ * turns that end without a verdict cost a third of the last one of each way.
+ *
+ * No option sets it: the turns choose no verdict. A test sets it, or
+ * TAU_TEST_DATA_GAME_TURNS=NODES,WORK,GROWTH when tau starts, with a growth
+ * from 2 to 64; 0 alone plays no turns. The executable refuses any other value
+ * (data_game_test_turns_bad).
+ */
+/// The value of TAU_TEST_DATA_GAME_TURNS when it is none, empty otherwise.
+inline std::string data_game_test_turns_bad;
+inline data_game_turn_sizes data_game_turns = [] {
+	const data_game_turn_sizes standard{ size_t{1} << 16, size_t{1} << 18, 4 };
+	auto v = read_env("TAU_TEST_DATA_GAME_TURNS");
+	if (!v.has_value() || !v.value() || v.value()->empty()) return standard;
+	const std::string& text = *v.value();
+	// a table of the largest size has no turn before it
+	if (text == "0") return data_game_turn_sizes{ SIZE_MAX, 0, 2 };
+	std::array<size_t, 3> n{};
+	size_t at = 0;
+	for (size_t i = 0; i < n.size(); ++i) {
+		const size_t end = std::min(text.find(',', at), text.size());
+		const std::string part = text.substr(at, end - at);
+		if (part.empty() || part.size() > 9
+			|| part.find_first_not_of("0123456789") != std::string::npos
+			|| (end == text.size()) != (i + 1 == n.size()))
+		{
+			data_game_test_turns_bad = text;
+			return standard;
+		}
+		n[i] = static_cast<size_t>(std::stoul(part));
+		at = end + 1;
+	}
+	if (!n[0] || n[2] < 2 || n[2] > 64) {
+		data_game_test_turns_bad = text;
+		return standard;
+	}
+	return data_game_turn_sizes{ n[0], n[1], n[2] };
+}();
+
 /**
  * @brief Retired: the option `--ltl-max-observations` (REPL
  * `set ltl-max-observations`, `api::set_ltl_max_observations`) has no effect.
@@ -363,15 +418,26 @@ inline std::string ltl_export_strategy_file_param;
 /// what prints is what the decision decided.
 inline thread_local bool ltl_decision_output_on = true;
 
+/// Whether the winning strategy is asked for beside the verdict
+/// (`ltl-export-strategy`, `ltl-export-strategy-file`).
+inline bool strategy_export_asked() {
+	return ltl_decision_output_on && (!ltl_export_strategy_param.empty()
+		|| !ltl_export_strategy_file_param.empty());
+}
+
+/// Whether the environment's strategy is asked for beside the verdict
+/// UNREALIZABLE (`ltl-witness`, `explain`).
+inline bool counter_strategy_asked() {
+	return !ltl_witness_suppressed
+		&& (ltl_witness_param || ltl_witness_into_report);
+}
+
 /// Whether an ltlsynt call of a decision has an output asked of it besides
 /// its verdict: the strategy export, or the environment's counter-strategy
 /// (`ltl-witness`, `explain`). The abstraction then makes its call before
 /// the data game, which decides without it.
 inline bool ltlsynt_outputs_asked() {
-	return (ltl_decision_output_on && (!ltl_export_strategy_param.empty()
-			|| !ltl_export_strategy_file_param.empty()))
-		|| (!ltl_witness_suppressed
-			&& (ltl_witness_param || ltl_witness_into_report));
+	return strategy_export_asked() || counter_strategy_asked();
 }
 
 /// `ltl-simplification`: the level of `ltlsynt --simplify=`. Empty keeps
@@ -474,6 +540,11 @@ inline bool ltl_fixpoint_route_param = true;
 /// stream, the other way deciding what it leaves open; `both`: each way, and a
 /// difference is an error.
 inline std::string program_set_route_param = "streams";
+
+/// @brief Whether the data game ends the attractor of a quantity that only falls or
+/// only grows in one step (data_game_solver::fall) instead of one for each of
+/// its values. The option `ltl-falling-quantity`.
+inline bool ltl_falling_quantity_param = false;
 
 /// `phi-delta-crosscheck`: no effect. The closed form of Φ_Δ it compared
 /// against the solver is gone (the solver always decided); the option stays

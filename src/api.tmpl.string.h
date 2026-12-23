@@ -698,7 +698,9 @@ std::string api<node>::current_spec(const interpreter<node>& i) {
 	// a hidden stream or a hidden choice of a compiled union or
 	// complement is reported as interpreter::current_spec reports it, as
 	// written: never a hidden name.
-	if (i.spec_reads_hidden()) return i.current_spec();
+	// So is one that keeps updates as choices: their definitions.
+	if (i.spec_reads_hidden() || i.spec_has_choices())
+		return i.current_spec();
 	const tref fm = i.with_played_values(i.current_spec_fm());
 	print_read_back_types_scope read_back;
 	return TAU_TO_STR(fm);
@@ -1325,11 +1327,12 @@ result<tref> revision_with_definitions(const interpreter<node>& i,
 }
 
 template <NodeType node>
-result<bool> api<node>::can_extend(interpreter<node>& i,
-	const std::string& given)
+template <typename T>
+result<T> api<node>::ask_of_revision(interpreter<node>& i,
+	const std::string& given, const T& refused, const auto& ask)
 {
 	return with_budget<node>([&] {
-		result<bool> r;
+		result<T> r;
 		const std::string psi = without_end(given);
 		definitions_scope<node> session;
 		run_session_scope<node> of_run(i.ctx);
@@ -1340,19 +1343,52 @@ result<bool> api<node>::can_extend(interpreter<node>& i,
 		// variables of the revision as written. The revision is read as
 		// update() reads it: not from step 0.
 		TAU_TRY(tref formula, read_revision<node>(i, psi));
-		if (has_free_revision(i, psi, r)) {
+		result<bool> variables;
+		const bool open = has_free_revision(i, psi, variables);
+		r.append(std::move(variables).report());
+		if (open) {
 			i.last_update = update_result::refused(i.spec_revision(),
 				update_refusal::free_variable);
-			return r.with_assert_check_value(false);
+			return r.with_assert_check_value(refused);
 		}
 		i.last_update = update_result::refused(i.spec_revision(),
 			update_refusal::failed);
 		TAU_TRY(formula, revision_with_definitions<node>(i, formula));
-		auto verdict = r.merge_take(i.can_extend(formula));
-		if (!verdict) return r;
+		auto answer = r.merge_take(ask(formula));
+		if (!answer) return r;
 		complete_refusal<node>(i, formula);
-		return r.with_assert_check_value(*verdict);
+		return r.with_assert_check_value(std::move(*answer));
 	});
+}
+
+template <NodeType node>
+result<bool> api<node>::can_extend(interpreter<node>& i,
+	const std::string& given)
+{
+	return ask_of_revision<bool>(i, given, false,
+		[&](tref formula) { return i.can_extend(formula); });
+}
+
+template <NodeType node>
+result<typename api<node>::update_preview> api<node>::preview(
+	interpreter<node>& i, const std::string& given)
+{
+	auto told = ask_of_revision<update_preview>(i, given, {},
+		[&](tref formula) {
+			result<update_preview> r;
+			TAU_TRY(auto found, i.preview(formula));
+			update_preview told;
+			print_read_back_types_scope read_back;
+			auto text = [](tref fm) { return hidden_free_text<node>(fm); };
+			for (const auto& l : found.lost)
+				told.lost.push_back({ text(l.given.written->get()),
+					static_cast<size_t>(l.given.step), l.held,
+					l.where ? text(l.where->get()) : std::string() });
+			return r.with_value(std::move(told));
+		});
+	// the reason of a refusal is complete only now
+	if (told.has_value()) told.value().update = i.last_update;
+	return told;
 }
 
 template <NodeType node>

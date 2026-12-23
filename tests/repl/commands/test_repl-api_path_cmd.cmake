@@ -53,14 +53,14 @@ add_multiline_repl_test(api_path-complement_in_an_update_refused
 # command proves the REPL survived. An ltlsynt that gives no verdict is an
 # internal error, never UNKNOWN.
 add_raw_repl_test(ltl_cmd-backend_failure_is_an_internal_error
-	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs:$PATH ${TAU_RUN} -e \"ltl F o1[t] = 1. sat always o1[t] = 1\""
+	"TAU_LTL_FIXPOINT_ROUTE=off TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs:$PATH ${TAU_RUN} -e \"ltl F o1[t] = 1. sat always o1[t] = 1\""
 	"internal error[^\n]*\n.*: T" FAIL_REGEX "UNKNOWN|REALIZABLE|Aborted|core dumped"
 	REQUIRES shstub)
 # The trace of `ltl` still shows what the backend was given when it gives
 # no verdict: the data atoms, the propositions, the constraints and the
 # skeleton, then a line that the trace ends there, and no verdict.
 add_raw_repl_test(ltl_cmd-backend_failure_keeps_the_trace
-	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs:$PATH ${TAU_RUN} -e \"ltl (always (o1[t+1]:sbf = i1[t]:sbf)) && (sometimes (o1[t]:sbf = 1))\" 2>&1"
+	"TAU_LTL_FIXPOINT_ROUTE=off TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs:$PATH ${TAU_RUN} -e \"ltl (always (o1[t+1]:sbf = i1[t]:sbf)) && (sometimes (o1[t]:sbf = 1))\" 2>&1"
 	"Data (atoms|subformulas) \\([1-9][^\n]*\n[^~]*Input propositions: [^~]*Output propositions: [^~]*LTL skeleton: [^ \n][^~]*The synthesis backend gave no verdict: the trace ends here"
 	FAIL_REGEX "REALIZABLE|Aborted|core dumped" TIMEOUT 120 REQUIRES shstub)
 
@@ -83,9 +83,14 @@ endif()
 # (WebAssembly), the build.
 set(_no_spot_error "configuration error: (ltlsynt is neither in spot-bin|this build of tau \\(WebAssembly\\) cannot start other programs)")
 add_raw_repl_test(ltl_cmd-no_spot_is_a_configuration_error
-	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"ltl F o1[t] = 1\""
+	"TAU_LTL_FIXPOINT_ROUTE=off TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"ltl F o1[t] = 1\""
 	"${_no_spot_error}"
 	FAIL_REGEX "UNKNOWN|UNREALIZABLE|\nREALIZABLE|synthesis backend failed|timed out or refused|Aborted|core dumped")
+# The game of the direct fixpoint route is explained without ltlsynt.
+add_raw_repl_test(ltl_cmd-explains_without_spot
+	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"ltl F o1[t] = 1\""
+	"Data atoms \\(1\\):\n.*\nGame: .*\nStrategy: .*\nREALIZABLE"
+	FAIL_REGEX "configuration error|UNKNOWN|UNREALIZABLE|Aborted|core dumped")
 # `valid`, `sat` and `realizable` of a full-LTL formula ask ltlsynt through
 # other decisions, and pass its error on with no line of their own. No
 # script stands in for a tool here, so these run on every platform: a wasm
@@ -142,7 +147,7 @@ add_raw_repl_test(realizable-garbled_hoa_is_an_internal_error
 
 # Exit 0 with no verdict line is an internal error, not UNREALIZABLE.
 add_raw_repl_test(ltl_cmd-garbage_output_is_an_internal_error
-	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/garbage0:$PATH ${TAU_RUN} -e \"ltl F o1[t] = 1\""
+	"TAU_LTL_FIXPOINT_ROUTE=off TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/garbage0:$PATH ${TAU_RUN} -e \"ltl F o1[t] = 1\""
 	"internal error: the output of ltlsynt carried no verdict line"
 	FAIL_REGEX "UNKNOWN|UNREALIZABLE|\nREALIZABLE|synthesis backend failed|Aborted|core dumped"
 	REQUIRES shstub)
@@ -170,7 +175,7 @@ if(EMSCRIPTEN)
 	add_repl_test(ltl_cmd-no_process_model_cannot_run_ltlsynt
 		"ltl F o1[t] = 1"
 		"configuration error: this build of tau[^\n]*cannot start other programs, so it cannot run ltlsynt"
-		NO_TRACE FAIL_REGEX "install|UNKNOWN|Aborted")
+		NO_TRACE FAIL_REGEX "install|UNKNOWN|Aborted" ENV TAU_LTL_FIXPOINT_ROUTE=off)
 endif()
 
 # Without Spot (_no_spot_path, above), a formula that reads no input is

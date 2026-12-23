@@ -625,9 +625,9 @@ set(_hidden_win "G(!O((i2[t-1]:bv[1] = 1) && G(i3[t]:bv[1] = 0)) || G(i3[t]:bv[1
 # The system's testers are tried first, and a loss of theirs decides
 # nothing: no counter-strategy of that game is shown, on stderr
 # (ltl-witness) or to `explain`, and `run`, which tries them first too, does
-# not call the formula unrealizable. The one shown is the exact game's; with
-# the tester hidden, its dual game, where the system sees the tester, has
-# none.
+# not call the formula unrealizable. The one shown is of the formula itself:
+# `o1 <-> O F i1` asks at step 1 whether an i1 = 1 ever comes, and the
+# environment gives one from step 2 on exactly when o1[1] was 0.
 add_repl_test(ltl_temporal-past_over_future_witness_of_a_win
 	"set ltl-witness on. realizable ${_hidden_win}"
 	"reads? before step 0|%1: T(\r|\n|$)" NO_TRACE
@@ -635,16 +635,14 @@ add_repl_test(ltl_temporal-past_over_future_witness_of_a_win
 	REQUIRES ltlsynt bv)
 add_repl_test(ltl_temporal-past_over_future_witness_of_the_exact_game
 	"set ltl-witness on. realizable G ([t > 0] -> ((o1[t]:bv[1] = 1) <-> O (F (i1[t]:bv[1] = 1))))"
-	"none: ltlsynt found the dual game unrealizable" NO_TRACE
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|__past_s|UNKNOWN|%1: T"
-	REQUIRES ltlsynt bv)
-# explain names the route of its verdict: the data game, which decides
-# first, builds no counter-strategy either
+	"ENV COUNTER-STRATEGY[^\n]*\n  p[0-9]+ := .*HOA: v1\n.*--END--" NO_TRACE
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|none:|__past_s|UNKNOWN|%1: T"
+	REQUIRES bv)
 add_repl_test(ltl_temporal-past_over_future_explain_the_exact_game
 	"explain G ([t > 0] -> ((o1[t]:bv[1] = 1) <-> O (F (i1[t]:bv[1] = 1))))"
-	"no counter-strategy: (ltlsynt found the dual game unrealizable|the verdict rests on the data game)" NO_TRACE
-	FAIL_REGEX "__past_s|UNKNOWN|Error"
-	REQUIRES ltlsynt bv)
+	"\nenvironment counter-strategy:\n  p[0-9]+ := .*HOA: v1\n.*--END--" NO_TRACE
+	FAIL_REGEX "no counter-strategy|__past_s|UNKNOWN|Error"
+	REQUIRES bv)
 # `run` plays the game of the verdict: when the system's testers give no
 # strategy, the testers hidden from the system, whose strategy reads no
 # tester. The formula has no output and holds on every run, so the run takes

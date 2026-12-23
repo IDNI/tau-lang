@@ -1527,6 +1527,20 @@ std::string pack_bare_one_refusal(size_t ba_type) {
 }
 
 /**
+ * @brief The warning for a bare `1` written at the type @p ba_type where a
+ * number is meant (ba_has_bare_one_note), empty where there is none.
+ */
+template <typename Node>
+std::string pack_bare_one_note(size_t ba_type) {
+	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<std::string> {
+			if constexpr (ba_has_bare_one_note<Node, BA>)
+				return ba_descriptor<BA, Node>::bare_one_note(ba_type);
+			else return std::nullopt;
+		}).value_or(std::string());
+}
+
+/**
  * @brief Whether the bottom and the top of the type @p ba_type are the ends
  * of its order `<` (ba_has_ends_order), as they are unless its owner says
  * otherwise.
@@ -1871,7 +1885,7 @@ result<std::optional<std::string>> pack_codegen_constant_text(
 
 /**
  * @brief The constant of the type @p type_tree that @ref
- * pack_codegen_constant_text wrote as @p text; nullopt when the type's owner
+ * pack_codegen_constant_text wrote as @p text; nullopt when the plugin of the type
  * writes none, or not this text.
  */
 template <typename Node>

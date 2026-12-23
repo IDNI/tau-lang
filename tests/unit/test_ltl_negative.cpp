@@ -249,17 +249,13 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 		CHECK(hint.empty());
 	}
 
-	TEST_CASE("NEG-HINT-06: a bare bv numeral other than 0 and 1 is shown typed") {
-		auto hint = classify_parse_error<node<bas_pack>>("o1[t]:bv[8] = 255");
-		CHECK(hint == "a bitvector constant other than 0 and 1 is written "
-			"with its type: { 255 }:bv[8]");
-		CHECK(classify_parse_error<node<bas_pack>>("o1[t]:bv[8] = 1").find(
-			"bitvector constant") == std::string::npos);
-		// a legal 1 before it does not hide it
-		CHECK(classify_parse_error<node<bas_pack>>(
-			"sat o1[t]:bv[2] = 1 && o2[t]:bv[2] = 2")
-			== "a bitvector constant other than 0 and 1 is written "
-			"with its type: { 2 }:bv[2]");
+	TEST_CASE("NEG-HINT-06: a negative number is shown in braces") {
+		CHECK(classify_parse_error<node<bas_pack>>("o1[t]:int[8] = -5")
+			== "a negative number is written in braces: { -5 }:int[8]");
+		CHECK(classify_parse_error<node<bas_pack>>("o1[t]:f16 < - 2")
+			== "a negative number is written in braces: { -2.0 }:f16");
+		CHECK(classify_parse_error<node<bas_pack>>("o1[t]:int[8] = 5 5x")
+			.find("number") == std::string::npos);
 	}
 
 	TEST_CASE("NEG-HINT-07: an unclosed bracket is named, not the '.'") {
@@ -437,17 +433,6 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 			== "`sot` is not a command; did you mean `sat`?");
 		CHECK(classify_parse_error<node<bas_pack>>("sot x-y = 0 0")
 			== "`sot` is not a command; did you mean `sat`?");
-		// a bare numeral other than 0 and 1 where the parser stopped says
-		// how a constant is written; the digits that start a name do not
-		CHECK(classify_parse_error<node<bas_pack>>("normalize h(1, 2)",
-			{}, parse_failure{ 15 })
-			== "only 0 and 1 are written bare: another constant is "
-				"written in braces with its type, as { 2 }:bv[8], or as "
-				"{ 2 } beside a stream, a variable or a constant whose "
-				"type is known");
-		CHECK(classify_parse_error<node<bas_pack>>("normalize h(1, 2x)",
-			{}, parse_failure{ 15 }).find("written bare")
-			== std::string::npos);
 		// X or Y before parentheses is taken for an operator Tau lacks
 		CHECK(classify_parse_error<node<bas_pack>>(
 			"realizable G (i1[t]:sbf = 1 -> X (o1[t]:sbf = 1))", {},
@@ -654,11 +639,6 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 		CHECK(hint_at("run 3 @G (o1[t] = 0)")
 			== "the number of steps is followed by the word `steps`: "
 				"`run 3 steps ...`");
-		CHECK(hint_at("sat G (t > @3 -> o1[t] = 0)")
-			== "the step t is compared in square brackets, as in "
-				"`[t > 3]`");
-		CHECK(hint_at("sat G ([t > 3] -> x < @3)")
-			.starts_with("only 0 and 1 are written bare"));
 		CHECK(hint_at("x[t] :@= in console")
 			== "a stream is declared by its name, without a step: "
 				"`x := in ...`");
@@ -697,12 +677,14 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 			!= std::string::npos);
 		CHECK(hint_at("sat not(x = 0) y @= 0").find(slip)
 			!= std::string::npos);
-		CHECK(hint_at("sat ex t:bv[8] t = @3").find("[t = 3]")
-			== std::string::npos);
-		CHECK(hint_at("f(t) := t = @3").find("[t = 3]")
-			== std::string::npos);
-		CHECK(hint_at("sat t = @3 -> o1[t] = 0").find("[t = 3]")
-			!= std::string::npos);
+		CHECK(step_without_brackets("sat ex t:bv[8] t = 3").empty());
+		CHECK(step_without_brackets("f(t) := t = 3").empty());
+		CHECK(step_without_brackets("sat t = 3 -> o1[t] = 0")
+			== "[t = 3]");
+		CHECK(step_without_brackets("sat G ([t > 3] -> x < 3)").empty());
+		// a number that is no step: one with a point, or with a type
+		CHECK(step_without_brackets("sat t > 0.5 && o1[t] = 0").empty());
+		CHECK(step_without_brackets("sat t = 3:bv[8]").empty());
 		CHECK(own_names("ex x, t:sbf x = t").contains("t"));
 		CHECK(own_names("f(x, t:sbf) := x").contains("t"));
 		CHECK(own_names("g[n](x) := x").contains("g"));
@@ -880,41 +862,8 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 		}
 	}
 
-	// Advice about a constant or a stream works as it is written.
-	TEST_CASE("NEG-HINT-26: a number with a type that holds it") {
-		CHECK(hint_at("sat x = @300").find("{ 300 }:bv[16]")
-			!= std::string::npos);
-		CHECK(hint_at("sat x = @255").find("{ 255 }:bv[8]")
-			!= std::string::npos);
-		CHECK(hint_at("sat x:bv[8] = @300").find("end at 255")
-			!= std::string::npos);
-		// the width of the line, where it has one that holds the number
-		CHECK(hint_at("sat ex x:bv[4] x <= @3").find("{ 3 }:bv[4]")
-			!= std::string::npos);
-		CHECK(hint_at("sat ex x:bv[ 4 ] x <= @3").find("{ 3 }:bv[4]")
-			!= std::string::npos);
-		// it may be compared with something else than x, as in `x + x` under
-		// `overflow off`: what is said holds for each
-		CHECK(hint_at("sat ex x:bv[4] x <= @300")
-			.ends_with("braces, as { 300 } beside a stream, a variable or a "
-				"constant whose type is known (the numbers of bv[4] end at "
-				"15)"));
-		CHECK(hint_at("sat ex x (bv[16]) x:bv[8] = @300").find("does not fit")
-			== std::string::npos);
-		CHECK(hint_at("sat ex x:qint x = @5").find("qint has no other numbers")
-			!= std::string::npos);
-		CHECK(hint_at("sat ex x:sbf x = @5") == "only 0 and 1 are written "
-			"bare, and sbf has no other numbers; a constant of another type "
-			"is written in braces with its type, as { 5 }:bv[8]");
-		// several types, or one that is no bv[n]: the braces alone
-		for (const char* line : { "sat ex x:bv[4], y:bv[2] x <= @3",
-			"sat ex x:int[8] x = @3", "sat ex x:qlt x = @3",
-			"sat x:bv = @3" })
-		{
-			CAPTURE(line);
-			CHECK(hint_at(line).find("braces, as { 3 } beside")
-				!= std::string::npos);
-		}
+	// Advice about a number or a stream works as it is written.
+	TEST_CASE("NEG-HINT-26: a type that holds a number, and a declaration") {
 		CHECK(greatest_of_width(1) == "1");
 		CHECK(greatest_of_width(8) == "255");
 		CHECK(greatest_of_width(64) == "18446744073709551615");

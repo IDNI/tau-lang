@@ -212,7 +212,7 @@ if not r:
 out = r.value                          # or r.unwrap() to raise instead
 ```
 
-Every fallible call in the Python binding returns one `tau.result`: `get_interpreter`, `get_inputs_for_step`, `step`, `sat`, `unsat`, `valid`, `realizable` (alias `is_realizable`), `unrealizable`, `unsat_core`, `apply_preferences`, `set_option`, `get_option`, `set_severity`, `set_ltl_propositions`, and the interpreter's `reset`, `current_state`, `accumulator_state`, `can_extend`, `admissible_outputs` and `update`.
+Every fallible call in the Python binding returns one `tau.result`: `get_interpreter`, `get_inputs_for_step`, `step`, `sat`, `unsat`, `valid`, `realizable` (alias `is_realizable`), `unrealizable`, `unsat_core`, `apply_preferences`, `set_option`, `get_option`, `set_severity`, `set_ltl_propositions`, and the interpreter's `reset`, `current_state`, `accumulator_state`, `can_extend`, `preview`, `admissible_outputs` and `update`.
 Each result carries `.value`, `.report`, `__bool__`, and `unwrap()`.
 Such a call reports its own failure in the result and does not raise it.
 The binding raises a RuntimeError in four places: from an engine call once the engine failed to initialize at import (`init_report()` says why), from a call that has no result on a released interpreter, from `file_input_stream.make` and `file_output_stream.make` on a file they cannot open, and from `unwrap()`.
