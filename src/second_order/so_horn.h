@@ -9,8 +9,8 @@
  *
  *     ex x (f = 0 && g != 0)   iff   fall_x f = 0  &&  fex_x (f' g) != 0,
  *
- * in every Boolean algebra (thm:horn-verif). With several inequations the
- * same, one by one, holds in atomless algebras (thm:fund-aba) and fails in
+ * in every Boolean algebra. With several inequations the
+ * same, one by one, holds in atomless algebras and fails in
  * finite ones: over one bit x != 0 && x' != 0 has no solution, while each half
  * has. Dually `all x` over a disjunction with at most one equation, so over a
  * Horn clause f = 0 -> g = 0. The condition is read at each step, for the
