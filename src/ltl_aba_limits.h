@@ -763,6 +763,12 @@ inline constexpr size_t zero_start_max_lookback = size_t{1} << 14;
 /// asked. In a specification such a read refuses the formula.
 inline thread_local bool open_reads_say_nothing = false;
 
+/// How often a start at step 0 (start_reads_at_zero) wrote a statement about a
+/// step before the lookback out. constant_at_step_zero keeps the formula of a
+/// constant as it is when none was: its statements then say all they say from
+/// their deepest lookback on.
+inline thread_local size_t early_steps_written = 0;
+
 /// The extent of a shift that sets start_reads_at_zero_on.
 struct start_reads_at_zero_scope {
 	bool saved = start_reads_at_zero_on;

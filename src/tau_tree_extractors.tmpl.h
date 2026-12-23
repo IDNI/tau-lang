@@ -5838,6 +5838,7 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 			else if (x.kind == zero_value::formula_v)
 				instances.push_back(x.fm);
 		}
+		if (none || !instances.empty()) ++early_steps_written;
 		if (none) out.push_back(tau::_F());
 		if (!instances.empty()) out.push_back(at_every_step(
 			zero_balanced<node>(instances, 0, instances.size(), false)));
@@ -5857,10 +5858,14 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 				if (open_reads_say_nothing) continue;
 				return zero_open_read<node>(c, x);
 			}
-			if (x.kind == zero_value::t_v) return r.with_value(tau::_T());
+			if (x.kind == zero_value::t_v) {
+				++early_steps_written;
+				return r.with_value(tau::_T());
+			}
 			if (x.kind == zero_value::formula_v)
 				instances.push_back(x.fm);
 		}
+		if (!instances.empty()) ++early_steps_written;
 		tref alts = instances.empty() ? nullptr
 			: zero_balanced<node>(instances, 0, instances.size(), true);
 		tref later = tau::build_wff_sometimes(tau::build_wff_and(
@@ -5870,6 +5875,8 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 			? tau::build_wff_or(at_every_step(alts), later) : later);
 		return r.with_value(tau::_T());
 	}
+	// any other statement is written out over the steps before K
+	++early_steps_written;
 	zero_unroll<node> unroll(K, relative_time_variable<node>(c));
 	const zero_value x = unroll.at(c, 0, mark ? zero_unroll<node>::positive
 		: zero_unroll<node>::no_mark);
@@ -6027,6 +6034,7 @@ result<tref> start_reads_at_zero(tref fm,
 			instances.push_back(x.kind == zero_value::f_v ? tau::_F()
 				: x.fm);
 		}
+		if (!instances.empty()) ++early_steps_written;
 		return r.with_value(instances.empty() ? fm
 			: tau::build_wff_and(zero_balanced<node>(instances, 0,
 				instances.size(), false), fm));
@@ -6056,26 +6064,15 @@ tref constant_at_step_zero(tref fm) {
 		const bool saved = std::exchange(open_reads_say_nothing, true);
 		~open_reads_scope() { open_reads_say_nothing = saved; }
 	};
+	const size_t written = early_steps_written;
 	auto started = [&] {
 		open_reads_scope says_nothing;
 		return start_at_step_zero<node>(fm);
 	}();
-	if (!started.has_value() || !started.value() || started.value() == fm)
-		return fm;
+	if (!started.has_value() || !started.value()
+		|| early_steps_written == written) return fm;
 	use_hooks_guard<node> hooks_on(true);
 	tref s = tau::reget(started.value());
-	// What the start adds are fixed steps; without any, the statements
-	// already say all they say from their deepest lookback on.
-	if (!tau::get(s).equals_T() && !tau::get(s).equals_F()) {
-		subtree_set<node> before;
-		for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
-			if (is_io_initial<node>(v)) before.insert(v);
-		const trefs now = tau::get(s).select_top(
-			is_child<node, tau::io_var>);
-		if (std::ranges::all_of(now, [&](tref v) {
-			return !is_io_initial<node>(v) || before.contains(v); }))
-				return fm;
-	}
 	LOG_DEBUG << "Constant with every statement started at step 0: "
 		<< LOG_FM(s);
 	return s;

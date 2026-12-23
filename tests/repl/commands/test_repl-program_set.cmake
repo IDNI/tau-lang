@@ -1091,6 +1091,7 @@ set(_ps_one "(always o3[t]:bv[1] = 1)")
 foreach(_case
 	"below_its_conjunct|{ ${_ps_keep} && ${_ps_one} }:tau <= { ${_ps_one} }:tau|T"
 	"misses_step_0|{ ${_ps_keep} && ${_ps_one} }:tau & { o3[0]:bv[1] = 0 }:tau != 0|F"
+	"misses_step_0_written_in_it|{ ${_ps_keep} && ${_ps_one} && (o3[0]:bv[1] = 0) }:tau != 0|F"
 	"misses_step_1|{ ${_ps_keep} && ${_ps_one} }:tau & { o3[1]:bv[1] = 0 }:tau != 0|F"
 	"is_the_meet|{ ${_ps_keep} && ${_ps_one} }:tau = { ${_ps_one} }:tau & { ${_ps_keep} }:tau|T"
 	"is_not_its_conjunct|{ ${_ps_one} }:tau <= { ${_ps_keep} && ${_ps_one} }:tau|F"
