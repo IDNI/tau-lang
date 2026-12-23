@@ -1,6 +1,6 @@
 # Generated programs
 
-Code: `src/program_main.h`, `src/program_main.cpp`, `src/tau_compile.*`,
+Code: `src/program_main.h`, `src/program_main.cpp`, `src/own_stack.h`, `src/tau_compile.*`,
 `src/cpp_codegen.*`, `src/codegen_strategy.h`, `src/table_step_provider.*`,
 `src/boolean_algebras/<id>/<id>_codegen.tmpl.h`. The user's view is in the README,
 [Generate and compile a spec](../../README.md#generate-and-compile-a-spec-tau-gen-tau-codegen-tau-compile).
@@ -46,7 +46,9 @@ operation gets a function in `program_main.h`, not a header.
 
 **The program is linked without link time optimization.** An archive built with gcc
 carries the data for it, and gcc's linker uses them unasked: it would compile the engine
-again for each program. The project that `tau gen` writes says `-fno-lto`.
+again for each program. The project that `tau gen` writes says `-fno-lto`. An archive
+that holds nothing but such data (AppleClang under `TAU_LTO`, which refuses
+`-ffat-lto-objects`) leaves no choice, and there the link compiles the engine.
 
 **Edges are numbers in one array.** A machine has up to `compile-max-table-edges` edges.
 A compiler reads an array of any length at once, but optimizes a function with a
@@ -58,8 +60,9 @@ specification, and definitions and options change what a text means.
 
 **A constant travels as a text of its own algebra.** The algebra that owns a type writes
 a constant (`codegen_constant_text`) and reads it back (`codegen_constant`): the bits of
-a bitvector as a number, a rational as `p/q`, an sbf element as the nodes of its BDD with
-the variables by name. This is not the language's notation, whose reading depends on
+a bitvector as a number, a rational as `p/q`, an sbf element as the variables of its BDD,
+by name and in its order, and its nodes. (In another order the same element can take
+exponentially more nodes, and a new process orders variables as it meets them.) This is not the language's notation, whose reading depends on
 options, and it is short where that is long: the parity of 20 variables has 40 nodes and
 half a million clauses. The generator reads every text back and compares, so a mistake
 of an algebra is an error of `tau gen` and never a wrong value of a program.
@@ -70,7 +73,10 @@ start and needs what `run` needs, and it is right.
 
 ## What has to stay true
 
-- A generated program and `run` print the same outputs for the same inputs.
+- A generated program and `run` ask for the same inputs, print the same outputs and end
+  with the same exit code. Code 2 is the program's own: it does not fit the library.
+- Both run on the same stack (`own_stack.h`), since the stack bounds how deeply nested a
+  specification can be read.
 - The type ids in a program are those of the process that generated it.
   `table::types` lists the registry in order, and the program registers the types in that
   order before it builds a term. A library that gives a type another id is refused at the

@@ -8,8 +8,10 @@
 #include "pack_pch.h"
 #include "cpp_codegen.h"
 #include "cli_options.h"
+#include "own_stack.h"
 #include "program_main.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -34,6 +36,8 @@ namespace idni::tau_lang {
 #undef TAU_PACK_FN
 #undef TAU_PACK_CLASS
 #undef TAU_PACK_TAU_BA
+extern template struct interpreter<tau_pack::node_t>;
+extern template struct api<tau_pack::node_t>;
 } // namespace idni::tau_lang
 #endif
 
@@ -42,6 +46,11 @@ namespace idni::tau_lang::program {
 using node_t = tau_pack::node_t;
 
 namespace {
+
+// Where a report goes of which the user is shown the warnings only.
+idni::diagnostics::sinks warnings_only() {
+	return { .error = {}, .warning = &std::cerr, .info = {} };
+}
 
 // The part of a program around its run: its options before, its report after.
 class driver {
@@ -94,7 +103,7 @@ public:
 		// the timings of every step for the report printed at the end.
 		if (print_benchmarks_)
 			step_report = [this](report&& step) {
-				step.print_pending(std::cerr);
+				step.print_pending(warnings_only());
 				steps_.append(std::move(step));
 			};
 		return std::nullopt;
@@ -104,7 +113,7 @@ public:
 	[[noreturn]] void run(const std::function<result<bool>()>& i) {
 		const auto from = std::chrono::steady_clock::now();
 		auto run_r = i();
-		run_r.print_pending(std::cerr);
+		if (!run_r.has_value()) run_r.print_pending(std::cerr);
 		// plain text: the global colors would corrupt a piped stream
 		if (print_benchmarks_) {
 			const bool was_enabled = idni::TC.enabled;
@@ -236,7 +245,9 @@ void term_table::history(tref formula) {
 	term_table_access::of(*this).history.push_back(formula);
 }
 
-int run_table(int argc, char** argv, const settings& s, const table& t) {
+namespace {
+
+int play_table(int argc, char** argv, const settings& s, const table& t) {
 	using tau = tree<node_t>;
 	driver d;
 	if (auto code = d.start(argc, argv, s)) return *code;
@@ -279,9 +290,17 @@ int run_table(int argc, char** argv, const settings& s, const table& t) {
 	}
 
 	std::vector<std::pair<std::string, tref>> input_atoms;
-	for (const char* prop : t.inputs)
-		for (const auto& a : terms.atoms)
-			if (a.first == prop) { input_atoms.push_back(a); break; }
+	for (const char* prop : t.inputs) {
+		const auto a = std::ranges::find_if(terms.atoms,
+			[&](const auto& atom) { return atom.first == prop; });
+		// a guard finds its input by its place among the atoms
+		if (a == terms.atoms.end()) {
+			std::cerr << "this program has no atom for its input "
+				<< prop << "\n";
+			return 2;
+		}
+		input_atoms.push_back(*a);
+	}
 
 	std::optional<table_step_provider<node_t>::from_start> start;
 	if (t.from_start) start = table_step_provider<node_t>::from_start{
@@ -308,21 +327,30 @@ int run_table(int argc, char** argv, const settings& s, const table& t) {
 	});
 }
 
-int run_spec(int argc, char** argv, const settings& s) {
+int solve_spec(int argc, char** argv, const settings& s) {
 	driver d;
 	if (auto code = d.start(argc, argv, s)) return *code;
 	auto interp = api<node_t>::get_interpreter(std::string(s.spec));
 	if (!interp.has_value()) {
-		interp.print(std::cerr);
-		return 2;
+		interp.print_pending(std::cerr);
+		return 1;
 	}
 	// the warnings `run` prints before it starts
-	interp.report().print(idni::diagnostics::sinks{
-		.error = {}, .warning = &std::cerr, .info = {} });
+	interp.report().print(warnings_only());
 	d.run([&] {
 		return api<node_t>::run(interp.value(), d.quit_on_idle,
 			d.step_report);
 	});
+}
+
+} // namespace
+
+int run_table(int argc, char** argv, const settings& s, const table& t) {
+	return on_own_stack([&] { return play_table(argc, argv, s, t); });
+}
+
+int run_spec(int argc, char** argv, const settings& s) {
+	return on_own_stack([&] { return solve_spec(argc, argv, s); });
 }
 
 tref constant(const char* family, int param, const char* text) {

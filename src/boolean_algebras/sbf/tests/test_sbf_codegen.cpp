@@ -37,8 +37,8 @@ TEST_SUITE("sbf_codegen") {
 	TEST_CASE("codegen_constant_text: 1, 0 and a variable") {
 		CHECK(text_of("1") == "T");
 		CHECK(text_of("0") == "F");
-		CHECK(text_of("X") == "X T F");
-		CHECK(text_of("X'") == "X F T");
+		CHECK(text_of("X") == "1 X 0 T F");
+		CHECK(text_of("X'") == "1 X 0 F T");
 	}
 
 	TEST_CASE("codegen_constant_text: the elements read back as they were") {
@@ -50,6 +50,21 @@ TEST_SUITE("sbf_codegen") {
 			CHECK(text_of(src) == text_of(src));
 		}
 		CHECK(text_of("X & Y") != text_of("X | Y"));
+	}
+
+	// A process that reads the text interns the variables in the order written,
+	// so its BDD has the shape this one has. The nodes come children first and
+	// name the lowest variable first.
+	TEST_CASE("codegen_constant_text: the variables come in the order of the BDD") {
+		for (const char* v : { "a201", "a202", "a203", "a204" })
+			(void) var_dict(v);
+		const std::string head = "4 a201 a202 a203 a204 ";
+		for (const char* src : { "a201 a203 | a202 a204",
+			"a204 ^ a203 ^ a202 ^ a201", "a203 a204 | a202 a201" })
+		{
+			CAPTURE(src);
+			CHECK(text_of(src).starts_with(head));
+		}
 	}
 
 	// The parity of n variables has 2^(n-1) clauses and at most 2n nodes.
@@ -67,9 +82,12 @@ TEST_SUITE("sbf_codegen") {
 	}
 
 	TEST_CASE("codegen_constant: a text that is no element is refused") {
-		// nothing, half a node, a node that is not there yet, no cofactor
-		for (const char* t : { "", "X", "X T", "X 0 F", "X T F Y 1 F",
-			"X T -1", "X T F1" })
+		// nothing, no node, half a node, a node that is not there yet, no
+		// cofactor, a variable that is not there, a name too few, and more
+		// after the last node
+		for (const char* t : { "", "X", "1", "1 X", "1 X 0 T", "1 X 0 0 F",
+			"1 X 0 T F 0 1 F", "1 X 0 T -1", "1 X 0 T F1", "1 X 1 T F",
+			"2 X 0 T F", "-1 X 0 T F", "1 X 0 T F Y" })
 		{
 			CAPTURE(t);
 			CHECK_FALSE(sbf_codegen_constant(t).has_value());

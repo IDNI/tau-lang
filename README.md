@@ -454,8 +454,8 @@ then configures and builds that project with the SDK script, and copies the
 program to the requested path. The program makes the moves `run` makes. When
 `run` plays the finite machine of the data game's strategy, the program
 carries that machine if it has at most `--compile-max-table-edges` edges (400
-by default) and every constant of its atoms can be written in C++ (`sbf`, `bv`
-and `qlt` constants can); otherwise the program executes the embedded
+by default) and every constant of its atoms can be written into it (`sbf`,
+`bv`, `int`, `float` and `qlt` constants can); otherwise the program executes the embedded
 specification as `run` does, and a warning says why. When `run` builds no
 program for the spec, the program carries the machine of the strategy of the
 game that decides it, at any size (`--compile-max-table-edges 0` refuses it),
@@ -2437,9 +2437,10 @@ specifications](#program-level-combination-of-specifications)).
   it overflows the stack.  The limit follows the stack that thread has left
   (`parse_tree_max_depth()` in `src/parse_tree_depth.h`): half of it, at
   about 400 bytes a level, and never fewer than 10000 levels.  The `tau`
-  executable reads on a thread with a stack of 1 GiB (an eighth of an
-  address-space limit at most; the main thread when its own stack limit is
-  as large or unlimited), where the limit is about 1.3 million levels, so
+  executable, and a program `tau compile` builds, reads on a thread with a
+  stack of 1 GiB (an eighth of an address-space limit at most; the main
+  thread when its own stack limit is as large or unlimited), where the limit
+  is about 1.3 million levels, so
   formulas tens of thousands of levels deep are read; on a stack of 8 MiB,
   as a program that uses Tau as a library may read on, it is about 10000.
   The executables of an MSVC build link a 16 MiB stack, and the wasm builds

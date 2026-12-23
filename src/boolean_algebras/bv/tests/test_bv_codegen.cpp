@@ -51,8 +51,8 @@ TEST_SUITE("bv_codegen") {
 		}
 	}
 
-	TEST_CASE("codegen_constant: a text that is no number is refused") {
-		for (const char* text : { "", "x", "-1", "1 2" }) {
+	TEST_CASE("codegen_constant: a text that is no number of the width is refused") {
+		for (const char* text : { "", "x", "-1", "1 2", "256", "1000" }) {
 			CAPTURE(text);
 			CHECK_FALSE(bv_codegen_constant<node_t>(
 				bv_type<node_t>(8), text).has_value());

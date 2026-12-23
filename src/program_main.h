@@ -152,7 +152,8 @@ int run_spec(int argc, char** argv, const settings& s);
 
 /// @brief The constant of the type @p family, of parameter @p param unless -1,
 /// that the algebra owning the type wrote as @p text
-/// (pack_codegen_constant_text).
+/// (pack_codegen_constant_text). A text it does not read, which only a library
+/// of another version than the generator's meets, ends the process with 2.
 tref constant(const char* family, int param, const char* text);
 
 tref build_true();

@@ -99,8 +99,8 @@ static std::optional<bv> bv_codegen_constant(tref type_tree,
 	const std::string& text)
 {
 	auto width = get_bv_size<node>(type_tree);
-	if (!width.has_value() || text.empty()
-		|| text.find_first_not_of("0123456789") != std::string::npos)
+	if (!width.has_value()
+		|| !bitvector_literal_fits(width.value(), text, 10))
 			return std::nullopt;
 	return make_bitvector_value(width.value(), text, 10);
 }
