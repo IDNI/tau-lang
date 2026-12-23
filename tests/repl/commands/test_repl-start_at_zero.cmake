@@ -758,6 +758,42 @@ add_repl_test(start_at_zero-negated_conjunction_of_always_statements_nnf_refused
 	"sat ((F o1[t]:sbf != 0) || (F o2[t-1]:sbf != 0)) && (G o1[t]:sbf = 0) && (G o2[t-1]:sbf = 0)"
 	"o2\\[t-1\\][^\n]*reads? before step 0" FAIL_REGEX "${_zero_verdict}")
 
+# ── always statements that read ahead, in a conjunction under a connective ───
+
+# Each always statement of the conjunction starts at step 0, whichever comes
+# first and whatever the others read: o1 = 1 at step 0 (or 1), and 0 from the
+# step read ahead on, is a program, and o1 = 1 at a step it is asked 0 at is
+# none. The left side says nothing: the system does not set i1.
+set(_left "(always i1[0]:bv[1] = 1)")
+set(_n 0)
+foreach(_case IN ITEMS
+	"T|(always o1[0]:bv[1] = 1) && (always o1[t+1]:bv[1] = 0)"
+	"T|(always o1[t+1]:bv[1] = 0) && (always o1[0]:bv[1] = 1)"
+	"T|(always o1[1]:bv[1] = 1) && (always o1[t+2]:bv[1] = 0)"
+	"F|(always o1[1]:bv[1] = 1) && (always o1[t+1]:bv[1] = 0)"
+	"T|(always o1[0]:sbf = 1) && (always o1[t+1]:sbf = 0)"
+	"F|(always o1[2]:sbf = 1) && (always o1[t+1]:sbf = 0)"
+	"T|(o1[0]:bv[1] = 1) && (always o1[t+1]:bv[1] = 0)"
+	"T|always (o1[0]:bv[1] = 1 && o1[t+1]:bv[1] = 0)"
+	"T|(always o1[0]:bv[1] = 1) && (always ([t > 0] -> o1[t]:bv[1] = 0))"
+	"T|(always o1[0]:bv[1] = 1) && (always (o1[t]:bv[1] = 1 -> o1[t+1]:bv[1] = 0))"
+	"T|(always o1[t+1]:bv[1] = 0) && (always o1[0]:bv[1] = 1) && (always o2[t+1]:bv[1] = o2[t]:bv[1])"
+	"T|(always o1[t+1]:bv[1] = 0) && (always o2[t+1]:bv[1] = 0) && (always (o1[0]:bv[1] = 1 && o2[0]:bv[1] = 1))"
+	"F|(always o1[t+1]:bv[1] = 0) && (always o2[t+1]:bv[1] = 0) && (always (o1[0]:bv[1] = 1 && o2[1]:bv[1] = 1))"
+	"T|(always o1[0]:bv[1] = 1) && (always o1[t+1]:bv[1] = 0) && (always sometimes o2[t]:bv[1] = 1)")
+	string(SUBSTRING "${_case}" 0 1 _right)
+	string(SUBSTRING "${_case}" 2 -1 _both)
+	math(EXPR _n "${_n} + 1")
+	add_repl_test(start_at_zero-always_statements_under_a_connective_${_n}
+		"realizable ${_left} -> (${_both})" "%1: ${_right}" REQUIRES bv)
+	add_repl_test(start_at_zero-always_statements_under_a_connective_${_n}_sat
+		"sat i1[0]:bv[1] = 1 && i1[0]:bv[1] = 0 || (${_both})" "%1: ${_right}"
+		REQUIRES bv)
+endforeach()
+add_repl_test(start_at_zero-always_statements_beside_an_until
+	"realizable (i1[t]:bv[1] = 1 until i2[t]:bv[1] = 1) || ((always o1[0]:bv[1] = 1) && (always o1[t+1]:bv[1] = 0))"
+	"%1: T" REQUIRES bv)
+
 # ── a TLSF import has no free time ──────────────────────────────────────────
 
 # TLSF has no time variable: a guarantee outside every temporal operator is

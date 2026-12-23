@@ -4462,7 +4462,11 @@ result<tref> pin_written_warm_ups(tref fm) {
 	std::function<tref(tref, bool)> walk;
 	// A written conjunction of statements: its always statements whose
 	// bodies have no temporal operator form one always part (README
-	// "Lookback initialization"), enforced from their deepest lookback.
+	// "Lookback initialization"), enforced from their deepest lookback. Those
+	// of the whole formula become one statement (flatten_always_conjuncts), so
+	// one marker does for all. Under a connective each can stay a clause that
+	// starts at its own lookback, so each that would start sooner gets one.
+	tref whole = nullptr;
 	auto group = [&](tref n, bool positive) -> tref {
 		trefs leaves;
 		std::function<void(tref)> collect = [&](tref x) {
@@ -4516,7 +4520,8 @@ result<tref> pin_written_warm_ups(tref fm) {
 			auto [deepest, k] = written(merged);
 			if (!refs && k > 0) {
 				if (positive) {
-					if (kept_lookback(merged) >= k) {
+					const bool one_statement = n == whole;
+					if (one_statement && kept_lookback(merged) >= k) {
 						// its warm-up is kept as written
 					} else if (normalizes_to(merged, false)) {
 						// A constant conjunct holds even on a trace
@@ -4535,8 +4540,13 @@ result<tref> pin_written_warm_ups(tref fm) {
 						});
 						for (size_t i = 1; i < aw.size(); ++i)
 							repl[aw[i]] = tau::_T();
-					} else repl[aw[0]] = with_body(aw[0], 0,
-						pin_body(bodies[0], deepest, true));
+					} else for (size_t i = 0; i < aw.size(); ++i) {
+						if (!one_statement
+							&& kept_lookback(bodies[i]) >= k) continue;
+						repl[aw[i]] = with_body(aw[i], 0,
+							pin_body(bodies[i], deepest, true));
+						if (one_statement) break;
+					}
 				// Under a negation each always statement becomes
 				// a clause of its own, which keeps the always
 				// part's warm-up.
@@ -4619,6 +4629,7 @@ result<tref> pin_written_warm_ups(tref fm) {
 		if (!tau::get(core).child_is(tau::wff_neg)) break;
 		core = tau::get(core)[0].first();
 	}
+	whole = peel(pfm);
 	tref res = is_temporal(pfm) ? walk(pfm, true) : pin_statement(
 		raw([&] { return tau::build_wff_always(pfm); }), 0, true);
 	if (failed) return r;
