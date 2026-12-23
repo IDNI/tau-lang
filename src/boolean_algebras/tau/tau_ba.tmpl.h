@@ -966,8 +966,8 @@ result<tref> main_with_own_starts(tref t) {
 	// the value of a term does not depend on which inputs are declared.
 	// With a declared input the compilation was never input-free and the
 	// main fell back to the conjunction with one merged start.
-	auto compiled = r.merge_take(compile_program_set<node>(e.value(),
-		std::vector<std::pair<std::string, size_t>>{}));
+	auto compiled = r.merge_take(compile_program_set_to_decide<node>(
+		e.value()));
 	if (!compiled) return r.with_error(code::unsupported_operation,
 		messages::tau_meet_own_starts_refused,
 		{{label::value, truncate_for_message(
@@ -2447,7 +2447,7 @@ result<bool> realizable_for_every_value(tref fm,
 template <typename node>
 result<bool> nonempty_for_every_value(const program_set_expr<node>& expr) {
 	result<bool> r;
-	TAU_TRY(auto compiled, compile_program_set<node>(expr));
+	TAU_TRY(auto compiled, compile_program_set_to_decide<node>(expr));
 	TAU_TRY(bool every, realizable_for_every_value<node>(
 		compiled.formula, compiled.parameters));
 	return r.with_value(every);
@@ -2621,7 +2621,7 @@ result<std::optional<tref>> empty_for_rigid_constants(
 			: tau::get(*w).equals_F() ? tau::_T()
 			: tau::build_wff_neg(*w)));
 	}
-	TAU_TRY(auto compiled, compile_program_set<node>(at_values));
+	TAU_TRY(auto compiled, compile_program_set_to_decide<node>(at_values));
 	TAU_TRY(bool some, api<node>::decide_realizable(compiled.formula));
 	if (!some) return r.with_value(std::optional<tref>(tau::_T()));
 	TAU_TRY(bool every, realizable_for_every_value<node>(
@@ -3067,7 +3067,7 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 		private_session_scope<node> private_session([](const std::string& n) {
 			return n.starts_with("w_ps"); });
 		TAU_TRY(auto expr, program_set_of_term<node>(element_term(*re)));
-		TAU_TRY(auto compiled, compile_program_set<node>(expr));
+		TAU_TRY(auto compiled, compile_program_set_to_decide<node>(expr));
 		// the formula decide_realizable decides for R
 		TAU_TRY(tref target,
 			api<node>::realizability_target(compiled.formula));

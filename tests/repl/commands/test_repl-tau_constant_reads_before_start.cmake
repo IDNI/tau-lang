@@ -343,6 +343,12 @@ before_start_verdict_test(absorbed_read_sometimes
 before_start_verdict_test(distributed_read
 	"valid {always ((o1[t]:sbf = 1 && o1[t-1]:sbf = 1) || o2[t]:sbf = 1)}:tau = {always ((o1[t]:sbf = 1 || o2[t]:sbf = 1) && (o1[t-1]:sbf = 1 || o2[t]:sbf = 1))}:tau"
 	T F)
+# The self-check, which the tests switch on, plays a verdict and corrects this
+# one: without it, as a user has it, the equality was F.
+add_repl_test(tau_constant_reads_before_start-absorbed_read_sometimes_unchecked
+	"valid {sometimes ((o1[t]:sbf = 1 || o1[t-1]:sbf = 1) && o1[t]:sbf = 1)}:tau = {sometimes o1[t]:sbf = 1}:tau"
+	"%1: T[\r\n]" NO_TRACE ENV TAU_LTL_SELF_CHECK_STEPS=0
+	FAIL_REGEX "${_before_start_fail}|%1: F[\r\n]" REQUIRES ltlsynt)
 # `=` is decided as the two `<=`, side by side, and so is an empty union. A meet of
 # two complements is not taken apart: a program can leave the two sets on two
 # different inputs.

@@ -115,6 +115,17 @@ namespace idni::tau_lang {
 inline size_t time_limit_param = 0;
 
 /**
+ * @brief The time an update of a run may take, in seconds; 0 sets none, the
+ * default. One that takes longer is refused, and the run goes on
+ * (limited_update).
+ *
+ * Runtime parameter by policy (`--update-time-limit`, REPL `set
+ * update-time-limit`, `api::set_update_time_limit`,
+ * TAU_UPDATE_TIME_LIMIT). At most @ref time_limit_max.
+ */
+inline size_t update_time_limit_param = 0;
+
+/**
  * @brief The memory limit of a command, in MB (2^20 bytes); 0 sets none,
  * the default.
  *
@@ -863,10 +874,13 @@ private:
  * @ref end gives the command its own limits back. A stop at the share
  * alone is then no limit reached, and the command goes on; a limit of the
  * command itself, reached too, stays reached. Outside a command, or once a
- * limit is reached, the share narrows nothing.
+ * limit is reached, the share narrows nothing. With @p until the work stops at
+ * that time at the latest, also in a command without a time limit.
  */
 struct limits_share {
-	explicit limits_share(unsigned percent) {
+	explicit limits_share(unsigned percent,
+		std::optional<limits_state::clock::time_point> until = {})
+	{
 		auto& s = limits();
 		if (!s.depth || s.reached != limit_kind::none) return;
 		using clock = limits_state::clock;
@@ -876,6 +890,7 @@ struct limits_share {
 		const auto now = clock::now();
 		if (s.deadline != clock::time_point::max() && s.deadline > now)
 			s.deadline = now + (s.deadline - now) * percent / 100;
+		if (until) s.deadline = std::min(s.deadline, *until);
 		if (s.memory) try {
 			const uint64_t added = memory_added(s.process_start,
 				s.accounted_start);

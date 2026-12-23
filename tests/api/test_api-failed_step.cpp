@@ -294,4 +294,42 @@ TEST_SUITE("a step that fails is not taken") {
 		REQUIRE(ledger.fresh_regions.size() == 1);
 		CHECK(ledger.fresh_regions[tid]->get() == whole);
 	}
+
+	// An update can come from anybody who gives the run an input. One that
+	// takes too long is refused and the step it came with is taken, so the run
+	// goes on: a step that failed with it would be given it again for ever.
+	TEST_CASE("an update that takes too long is refused, and the step taken") {
+		const std::string hard = "always (o2[t]:bv[40] * o3[t]:bv[40] = "
+			"i3[t]:bv[40] * i3[t]:bv[40] + {7}:bv[40] && "
+			"o2[t]:bv[40] > {1}:bv[40] && o3[t]:bv[40] > {1}:bv[40]).";
+		struct limits_back {
+			~limits_back() {
+				tau_api::set_update_time_limit(0);
+				tau_api::set_time_limit(0);
+			}
+		} back;
+		for (const bool of_update : { true, false }) {
+			CAPTURE( of_update );
+			tau_api::set_update_time_limit(of_update ? 2 : 0);
+			tau_api::set_time_limit(of_update ? 0 : 20);
+			auto run = tau_api::get_interpreter(
+				"always (u[t] = i1[t] && o1[t]:bv[1] = 1).");
+			REQUIRE( run.has_value() );
+			auto& i = run.value();
+			for (const std::string& given : { hard,
+				std::string("always o4[t]:bv[1] = 1."), std::string("F") })
+			{
+				CAPTURE( given );
+				const size_t t = static_cast<size_t>(i.time_point);
+				auto out = tau_api::step(i, { { { "i1", t }, given } });
+				REQUIRE( out.has_value() );
+				CHECK( out.value().at({ "o1", t }) == "1" );
+				CHECK( i.time_point == static_cast<int_t>(t) + 1 );
+				if (given == hard) CHECK( tau_api::last_update(i).status
+					== update_status::refused );
+				if (given == "F")
+					CHECK( out.value().at({ "o4", t }) == "1" );
+			}
+		}
+	}
 }

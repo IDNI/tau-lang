@@ -808,6 +808,7 @@ struct run_revision {
 		int_t w = 0;
 		std::map<std::string, std::string> renames;
 		std::set<std::string> streams;
+		bool reads_input = false;
 		int_t P = 0;
 		uint64_t options = 0;
 	};
@@ -842,6 +843,10 @@ struct run_revision {
 		/// whether a safety revision built it: its first steps are asked
 		/// by revised_step_
 		bool revised = false;
+		/// the step its statements start at where the text does not say so
+		/// (asked_from_step). A part asked at each step alone has the start
+		/// in its continuation, and is asked at the steps before as well.
+		int_t starts = 0;
 	};
 	/// Per part of ubt_ctn, set by update(); cleared by reset() and by a
 	/// revision the data game plays.
@@ -855,6 +860,11 @@ struct run_revision {
 	/// It describes ubt_ctn and goes with it: update() sets both from the
 	/// plan, reset() keeps both, or builds the parts anew and clears it.
 	std::unordered_map<tref, tref> body_played_;
+	/// The continuations of ubt_ctn of the first build that are asked at
+	/// each step alone, from step 0 on (own_step_body). It goes with
+	/// ubt_ctn: update() keeps those it keeps, reset() keeps all, or builds
+	/// the parts anew.
+	std::unordered_set<tref> own_step_ctns_;
 	/// Highest fixed position (o[3]) the spec reads.
 	int_t highest_initial_pos = 0;
 	/// Largest backward shift (o[t-k]) the spec reads.
@@ -906,6 +916,9 @@ struct run_step {
 	/// it whether a failed step can ask the value again (a console) or not
 	/// (a file), whatever names the step's diagnostics carry.
 	std::string failed_read_stream;
+	/// Set when the step read a row of a file on a stream of type tau that
+	/// is no command (read): why it is none.
+	std::optional<update_refusal> refused_rule;
 	/// What became of the update the last step, update() or can_extend() was
 	/// given. update() and can_extend() leave `reason` unset for an update
 	/// no candidate plays; the api, which can decide why, sets it.
@@ -1102,6 +1115,7 @@ struct interpreter : live_registry<interpreter<node>>, private run_fixed<node>,
 	using run_revision<node>::strategy_start_;
 	using run_step<node>::input_ended;
 	using run_step<node>::failed_read_stream;
+	using run_step<node>::refused_rule;
 	using run_step<node>::last_update;
 	using typename run_step<node>::offered_rule;
 	using run_step<node>::offered_rules;
@@ -1139,6 +1153,7 @@ private:
 	using typename run_revision<node>::part_steps;
 	using run_revision<node>::part_steps_;
 	using run_revision<node>::body_played_;
+	using run_revision<node>::own_step_ctns_;
 	using run_revision<node>::highest_initial_pos;
 	using run_revision<node>::lookback;
 	using run_revision<node>::fixed_inputs_;
@@ -1281,10 +1296,12 @@ public:
 	 * that would fail again (demote_failure_).
 	 *
 	 * One opened while another is open does nothing: the outer one decides
-	 * for all of the work.
+	 * for all of the work. With @p apart it stands for its own part of that
+	 * work, which is taken back alone while the rest goes on
+	 * (work_on_update).
 	 */
 	struct whole_or_nothing {
-		explicit whole_or_nothing(interpreter& run);
+		explicit whole_or_nothing(interpreter& run, bool apart = false);
 		whole_or_nothing(const whole_or_nothing&) = delete;
 		whole_or_nothing& operator=(const whole_or_nothing&) = delete;
 		~whole_or_nothing();
@@ -1297,8 +1314,10 @@ public:
 		}
 	private:
 		interpreter& run;
+		/// whether another one is open around it
+		const bool inside;
 		bool kept = false;
-		/// The state to put back; none inside another one.
+		/// The state to put back; none inside another one, unless apart.
 		std::optional<interpreter> before{};
 		std::shared_ptr<step_provider<node>> provider{};
 		std::function<void()> put_strategy_back{};
@@ -1504,6 +1523,13 @@ public:
 	 * or the error of an expression that does not compile.
 	 */
 	result<tref> update_specification(tref value);
+
+	/// @brief @p value, a value of u, with each read of a step before the
+	/// update (`o1[-1]`) in a literal of its union or complement at the value
+	/// the run played there.
+	/// @return The value, or nullptr with a warning when the run does not
+	/// have one of them: the update is refused (update_refusal::history).
+	result<tref> with_steps_before(tref value);
 
 	/**
 	 * @brief The interactive stepping loop run() drives after construction.
@@ -2243,13 +2269,22 @@ private:
 	static std::vector<std::pair<htref, htref>>
 	create_spec_partition(tref spec, auto& output_partition);
 
-	/// @brief Read input variables at the given @p time_step.
+	/// @brief Read input variables at the given @p time_step, as
+	/// read_values. A refused row of a file does not fail the step: on a
+	/// stream of type tau it counts as 0, no command, and a row of another
+	/// type is skipped with those of the step in every input file.
+	/// @return As read_values.
+	result<std::pair<std::optional<assignment<node>>, bool>> read(
+		const trefs& in_vars, int_t time_step);
+	/// @brief Read input variables at the given @p time_step, those named in
+	/// @p no_command as 0.
 	/// @return On success, the assignment (always present) and whether
 	/// the stream signalled quit. On a hard read/parse failure the
 	/// result carries no value; the report says why, including any
 	/// child diagnostic (e.g. from ba_constants<node>::get).
-	result<std::pair<std::optional<assignment<node>>, bool>> read(
-		const trefs& in_vars, int_t time_step);
+	result<std::pair<std::optional<assignment<node>>, bool>> read_values(
+		const trefs& in_vars, int_t time_step,
+		const std::set<std::string>& no_command);
 	/// @brief Write output assignments to the output context.
 	/// @return An error and nothing written when a bdd node table filled
 	/// while the outputs were computed (`bdd_node_table_exhausted`), or
@@ -2348,8 +2383,15 @@ private:
 	/// specification (start_reads_at_zero), an update that can depend on such
 	/// a read is refused: no formula, and the read to name. A comparison
 	/// nothing depends on at that step is left out there by a time
-	/// constraint.
-	std::pair<tref, tref> decide_missing_reads_(tref update) const;
+	/// constraint. So is an update that can depend on a step the run played
+	/// and no longer keeps (revision_history_steps), nor its memory.
+	struct decided_reads {
+		tref update = nullptr;
+		tref read = nullptr;  // of the refusal; update is null then
+		int_t step = 0;       // the step of the update that reads it
+		bool dropped = false; // a step the run played and no longer keeps
+	};
+	decided_reads decide_missing_reads_(tref update) const;
 
 	/// @brief The values of the steps before time_point that the always
 	/// statements of @p alts read at the steps from time_point to @p ut - 1
@@ -2495,9 +2537,11 @@ private:
 	/// run played since step @p anchor read into its past operators
 	/// (fold_run_history, from the values past_carry_ holds and the steps
 	/// the run keeps), its time constraints counting from step 0;
-	/// nullptr for a read beyond retained history. A failed LTL
-	/// history computation returns its error instead.
-	result<tref> read_history(tref fm, int_t anchor);
+	/// nullptr for a read beyond retained history, and, where @p fm is an
+	/// update (@p update), when a past operator of it depends on a step that
+	/// does not exist or that the run has no value of: the warning names the
+	/// read. A failed LTL history computation returns its error instead.
+	result<tref> read_history(tref fm, int_t anchor, bool update = false);
 
 	/// @brief The executable form (unbounded continuation) of a spec clause.
 	/// Solves the clause's uninterpreted constants and substitutes their
@@ -2525,11 +2569,16 @@ private:
 	/// far fixed steps (build_far_run): its walk is put there, or null when
 	/// the part took the step-by-step build. Only the first build of a
 	/// part (prepare_safety_clause) passes it.
+	/// @param own Whether the part can be asked at each step alone, and
+	/// where it comes from (own_step_body); the default never does.
+	/// @param own_steps When not null, set to whether it is.
 	static result<tref> get_executable_spec(tref& clause,
 		const int_t start_time = 0,
 		std::vector<std::pair<htref, htref>>* chosen = nullptr,
 		const int_t aw_warm_up = 0,
-		std::shared_ptr<const far_run<node>>* far = nullptr);
+		std::shared_ptr<const far_run<node>>* far = nullptr,
+		const own_step_use own = own_step_use::none,
+		bool* own_steps = nullptr);
 
 	/// @brief Recompute the executable continuations of a part's ordered
 	/// alternatives, each by the executability transform. Alternatives that
@@ -2703,6 +2752,20 @@ tref unpack_tau_constant(tref constant);
  */
 template <NodeType node>
 bool is_update_value_zero(tref value);
+
+/**
+ * @brief Runs @p work, work on an update of @p run, so that it ends neither the
+ * run nor the step the update came with: on its share of the limits
+ * (limited_update), and taken back by itself when it fails or is stopped.
+ * @tparam node Tree node type.
+ * @tparam F A nullary callable returning `result<T>`.
+ * @param run The run, inside the step that gave the update.
+ * @param began When the work on this update began (update-time-limit).
+ * @return What @p work returned, or the error of what stopped it.
+ */
+template <NodeType node, typename F>
+std::invoke_result_t<F> work_on_update(interpreter<node>& run,
+	limits_state::clock::time_point began, F&& work);
 
 /**
  * @brief Return `true` if @p fm contains a variable that must be quantified

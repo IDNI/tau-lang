@@ -200,6 +200,8 @@ private:
 		size_t steps_done   = 0;
 		/// Whether a refused value was followed by how a run is ended.
 		bool exit_told = false;
+		/// The values given by name for reads that have not come yet.
+		named_input_lines named;
 		/// Take ownership of the interpreter @p i.
 		run_session(interpreter<node> i) : interp(std::move(i)) {}
 	};
@@ -215,6 +217,8 @@ private:
 		size_t time_point = 0; // stream_value only
 		/// BA type of the value; null for a tuple-typed (ADT) stream.
 		tref type_tree = nullptr; // stream_value only: for incomplete check
+		/// The name of the stream asked for.
+		std::string name = {}; // stream_value only
 	};
 
 	// commands
@@ -366,6 +370,9 @@ private:
 	/// @brief Resume a `run` session until it finishes or needs input
 	/// (suspends via `pending`); @p retry re-asks it on a rejected value.
 	void continue_running(std::optional<pending_request> retry = std::nullopt);
+	/// @brief The type tree of the console input @p name of the run, null for
+	/// a tuple; nullopt when the run reads no such stream from the console.
+	std::optional<tref> console_input_type(const std::string& name) const;
 	/// @brief Print benchmarks and clear the current `run` session.
 	void finish_running();
 	/// @brief True if @p src is an incomplete (multiline) value of BA type
@@ -854,6 +861,10 @@ private:
 	// The text of the command the last eval() found incomplete, which the
 	// next line continues; end_input() evaluates it when none comes.
 	std::string incomplete_;
+	// The front of the text a run waits to have finished that is answered
+	// already: the unfinished value a line with a name ended. The next line
+	// comes with all of it again.
+	std::string answered_;
 	/// The command line as written (before forward references are
 	/// shifted), from the last make_cli(); and the command of it that
 	/// eval_cmd() is evaluating.

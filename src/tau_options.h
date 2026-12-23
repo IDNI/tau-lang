@@ -133,6 +133,8 @@ result<void> bind_core_options(options_repository& repo) {
 		api_detail::semantic_options_fingerprint<node>();
 	TAU_TRY_VOID(repo.bind("time-limit", time_limit_param,
 		capped_count_codec{ time_limit_max }, hook));
+	TAU_TRY_VOID(repo.bind("update-time-limit", update_time_limit_param,
+		capped_count_codec{ time_limit_max }, hook));
 	TAU_TRY_VOID(repo.bind("memory-limit", memory_limit_param,
 		capped_count_codec{ memory_limit_max }, hook));
 	TAU_TRY_VOID(repo.bind("block-max-splits", block_boole_max_splits,

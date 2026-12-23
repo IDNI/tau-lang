@@ -436,10 +436,57 @@ TEST_SUITE("file streams") {
 		(void)take_pending_report();
 		CHECK(in.get(0) == std::optional<std::string>("1"));
 		CHECK(!in.get(1).has_value());
-		CHECK(report_has_code(take_pending_report(), code::io_error));
+		// a row with no value, not a failure to read the file
+		report rep = take_pending_report();
+		CHECK(report_has_code(rep, code::parse_error));
+		CHECK(!report_has_code(rep, code::io_error));
 		CHECK(in.get(1) == std::optional<std::string>("0"));
 		CHECK(in.get(2) == std::optional<std::string>("1"));
 		CHECK(in.get(3) == std::optional<std::string>(""));
+	}
+
+	// The rows of a step are skipped when one of them is refused: the step
+	// entered again reads the row after its own, and later steps go on from
+	// there, also after steps that read nothing.
+	TEST_CASE("a skipped row moves the rows of the later steps") {
+		temp_path tf("skipped_row");
+		std::ofstream(tf.path) << "a\nb\nc\nd\ne\nf\n";
+		file_input_stream in(tf.str());
+		CHECK(in.has_rows());
+		CHECK(in.get(0) == std::optional<std::string>("a"));
+		CHECK(in.get(1) == std::optional<std::string>("b"));
+		// read already, refused twice under one number: one row
+		in.skip_row(1, 0, true);
+		in.skip_row(1, 0, true);
+		CHECK(in.get(1) == std::optional<std::string>("c"));
+		// step 2 reads nothing, step 3 has the row after its own
+		CHECK(in.get(3) == std::optional<std::string>("e"));
+		// not read yet at step 4: its row is skipped all the same
+		in.skip_row(4, 0, true);
+		CHECK(in.get(4) == std::optional<std::string>(""));
+	}
+
+	TEST_CASE("a file not read so far has no row to skip") {
+		temp_path tf("no_row_to_skip");
+		std::ofstream(tf.path) << "a\nb\n";
+		file_input_stream in(tf.str());
+		in.skip_row(3, 0, false);
+		CHECK(in.get(5) == std::optional<std::string>("a"));
+		file_input_stream read(tf.str());
+		read.skip_row(3, 0, true);
+		CHECK(read.get(3) == std::optional<std::string>("b"));
+	}
+
+	TEST_CASE("each blank row is a row") {
+		temp_path tf("two_blank_rows");
+		std::ofstream(tf.path) << "a\n\n\nd\n";
+		file_input_stream in(tf.str());
+		(void)take_pending_report();
+		CHECK(in.get(0) == std::optional<std::string>("a"));
+		CHECK(!in.get(1).has_value());
+		CHECK(!in.get(2).has_value());
+		CHECK(in.get(3) == std::optional<std::string>("d"));
+		(void)take_pending_report();
 	}
 
 	// Control: without a blank row every row is read in order.
@@ -1451,5 +1498,61 @@ TEST_SUITE("spacing") {
 
 	TEST_CASE("name longer than max_length pads with nothing") {
 		CHECK(spacing("abcdefg", 5) == "");
+	}
+}
+
+// A line that names its stream and step is the value of that read alone.
+TEST_SUITE("named input lines") {
+
+	static std::string read(const std::string& line) {
+		auto r = read_named_input_line(line);
+		return !r ? "none" : r->stream + "|" + std::to_string(r->step) + "|"
+			+ r->value;
+	}
+
+	TEST_CASE("what is one") {
+		CHECK(read("i2[0] := {3}") == "i2|0|{3}");
+		CHECK(read("  i2[12]   : bv[3]  :=  {3}:bv[3] ") == "i2|12|{3}:bv[3]");
+		CHECK(read("p.x[1]:=1") == "p.x|1|1");
+		CHECK(read("i1[2] := always o1[t] = 0.") == "i1|2|always o1[t] = 0.");
+		CHECK(read("i1[2] := f(x) := x'. always o1[t] = f(o1[t]).")
+			== "i1|2|f(x) := x'. always o1[t] = f(o1[t]).");
+		CHECK(read("i1[2] :=") == "i1|2|");
+	}
+
+	TEST_CASE("what is none") {
+		for (const char* line : { "", "3", "{3}:bv[3]", "always o1[0] = 1",
+			"o1[0] = 1 && o2[t] = 1", "f(x) := x'. always o1[t] = 0",
+			"f[0](x) := x", "i1 : tau := in console", "i1[t] := 1",
+			"i1[] := 1", "2[0] := 1", "i1[0]", "i1[-1] := 0",
+			"i1[12345678901] := 0", "{ i1[0] := 1 }" })
+		{
+			CAPTURE(line);
+			CHECK(read(line) == "none");
+		}
+	}
+
+	TEST_CASE("the console stream keeps a line for the read it names") {
+		stdin_named_lines().clear();
+		console_prompt_input_stream one("nl1"), two("nl2");
+		// step 0 reads nl1 only: the line for nl2[0] is left unused
+		cin_redirect in("nl2[0] := 7\nnl1[0] := 5\nnl2[1] := 6\nnl1[1] := 8\n9\n");
+		cout_capture out;
+		CHECK(one.get(0) == std::optional<std::string>("5"));
+		CHECK(one.get(1) == std::optional<std::string>("8"));
+		CHECK(two.get(1) == std::optional<std::string>("6"));
+		// a bare line is the value asked for
+		CHECK(one.get(2) == std::optional<std::string>("9"));
+		CHECK(out.str().find("nl2[1] := 6\n") != std::string::npos);
+		// and the end of the input ends it
+		CHECK(one.get(3) == std::optional<std::string>(""));
+		stdin_named_lines().clear();
+	}
+
+	TEST_CASE("a name that is no input stream is no name") {
+		console_prompt_input_stream s("nl3");
+		cin_redirect in("other[0] := 1\n");
+		cout_capture out;
+		CHECK(s.get(0) == std::optional<std::string>("other[0] := 1"));
 	}
 }

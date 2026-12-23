@@ -83,11 +83,80 @@ inline std::string spacing(const std::string& name, size_t max_length) {
 		: std::string(max_length - name.length(), ' ');
 }
 
+// -- named input lines --
+
+inline std::optional<named_input_line> read_named_input_line(
+	const std::string& line)
+{
+	auto blank = [](char c) {
+		return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
+	auto name_char = [](char c) {
+		return std::isalnum(static_cast<unsigned char>(c)) || c == '_'
+			|| c == '.'; };
+	size_t at = 0;
+	auto skip = [&]() { while (at < line.size() && blank(line[at])) ++at; };
+	skip();
+	const size_t name = at;
+	while (at < line.size() && name_char(line[at])) ++at;
+	if (at == name || std::isdigit(static_cast<unsigned char>(line[name]))
+		|| at == line.size() || line[at] != '[') return std::nullopt;
+	named_input_line r;
+	r.stream = line.substr(name, at - name);
+	const size_t digits = ++at;
+	while (at < line.size()
+		&& std::isdigit(static_cast<unsigned char>(line[at])))
+			r.step = r.step * 10 + static_cast<size_t>(line[at++] - '0');
+	// a longer number is past every step
+	if (at == digits || at - digits > 10 || at == line.size()
+		|| line[at] != ']') return std::nullopt;
+	++at, skip();
+	const size_t assign = line.find(":=", at);
+	// between them at most a type: `i2[0] : bv[3] := 3`
+	if (assign == std::string::npos
+		|| (assign != at && line[at] != ':')) return std::nullopt;
+	at = assign + 2;
+	skip();
+	r.value = line.substr(at);
+	while (!r.value.empty() && blank(r.value.back())) r.value.pop_back();
+	return r;
+}
+
+inline std::optional<std::string> named_input_lines::take(
+	const std::string& stream, size_t step)
+{
+	auto it = waiting_.find({ stream, step });
+	if (it == waiting_.end()) return std::nullopt;
+	std::string value = std::move(it->second);
+	waiting_.erase(it);
+	return value;
+}
+
+inline void named_input_lines::keep(named_input_line line) {
+	waiting_.insert_or_assign({ std::move(line.stream), line.step },
+		std::move(line.value));
+}
+
+inline std::optional<named_input_line> console_named_lines::read(
+	const std::string& line) const
+{
+	auto r = read_named_input_line(line);
+	if (r && !streams.contains(r->stream)) r.reset();
+	return r;
+}
+
+inline console_named_lines& stdin_named_lines() {
+	static console_named_lines lines;
+	return lines;
+}
+
 // -- console_prompt_input_stream --
 
 inline console_prompt_input_stream::console_prompt_input_stream(
 	const std::string& name, size_t label_width)
-	: name(name), label_width(label_width) {}
+	: name(name), label_width(label_width)
+{
+	stdin_named_lines().streams.insert(name);
+}
 
 inline std::shared_ptr<serialized_constant_input_stream>
 	console_prompt_input_stream::rebuild()
@@ -98,11 +167,27 @@ inline std::shared_ptr<serialized_constant_input_stream>
 
 inline std::optional<std::string> console_prompt_input_stream::get(size_t time_point) {
 	LOG_TRACE << "get/time_point: " << time_point;
+	if (delivered && delivered->first == time_point)
+		return delivered->second;
 
-	std::cout << name << "[" << time_point << "]"
-		<< spacing(name, label_width) << " := ";
-
-	std::optional<std::string> result = this->get();
+	auto prompt = [&]() {
+		std::cout << name << "[" << time_point << "]"
+			<< spacing(name, label_width) << " := "; };
+	prompt();
+	auto& named = stdin_named_lines();
+	std::optional<std::string> result = named.take(name, time_point);
+	if (result) std::cout << *result << "\n";
+	else while (true) {
+		result = this->get();
+		auto line = result ? named.read(*result) : std::nullopt;
+		if (!line) break;
+		if (line->stream == name && line->step == time_point) {
+			result = std::move(line->value);
+			break;
+		}
+		named.keep(std::move(*line));
+		prompt();
+	}
 	// Empty/failed read means read() will treat this as end-of-input: close
 	// the dangling prompt line (the newline the user's own ENTER, or the
 	// tape's own missing line, never supplied) before anything else prints.
@@ -114,8 +199,14 @@ inline std::optional<std::string> console_prompt_input_stream::get(size_t time_p
 	// flushed, since an error about the value goes to the standard error.
 	else if (!term::is_tty()) std::cout << *result << std::endl;
 
+	else delivered = std::make_pair(time_point, *result);
+
 	LOG_TRACE << "get/result: " << result.value_or(std::string());
 	return result;
+}
+
+inline void console_prompt_input_stream::reject(size_t time_point) {
+	if (delivered && delivered->first == time_point) delivered.reset();
 }
 
 // -- repl_pending_input_stream --
@@ -237,6 +328,16 @@ inline std::optional<std::string> file_input_stream::get() {
 		LOG_DEBUG << "End of the input file " << filename;
 		return std::string{};
 	};
+	auto blank_row = [&]() -> std::optional<std::string> {
+		report rep;
+		rep.error(code::parse_error, "the input file has a blank row "
+			"before a value", {{label::name, filename}});
+		note_pending_report(std::move(rep));
+		// a row of a step like any other, with no value
+		if (next_row) ++*next_row;
+		return std::nullopt;
+	};
+	if (blank_rows) return --blank_rows, blank_row();
 	std::string line;
 	if (held_row) {
 		// the value row a blank-row error looked ahead to: it is the next
@@ -267,16 +368,13 @@ inline std::optional<std::string> file_input_stream::get() {
 		// "" is the end of the input, so a blank row is the end only when
 		// nothing but blank rows follows it.
 		std::string rest;
-		while (std::getline(file, rest))
+		for (size_t more = 0; std::getline(file, rest); ++more)
 			if (!blank(rest)) {
 				// keep the row for the next get(): dropping it would lose
 				// the value and shift every later row by one
 				held_row = std::move(rest);
-				report rep;
-				rep.error(code::io_error, "the input file has a blank row "
-					"before a value", {{label::name, filename}});
-				note_pending_report(std::move(rep));
-				return std::nullopt;
+				blank_rows = more;
+				return blank_row();
 			}
 		return end_of_input();
 	}
@@ -290,10 +388,14 @@ inline std::optional<std::string> file_input_stream::get(size_t time_point) {
 	// value, and the REPL enters the step again once it has one: the row of
 	// this step was read then, and the next row belongs to the next step
 	if (delivered && delivered_time_point == time_point) return delivered;
-	if (!next_row) next_row = time_point;
-	while (*next_row < time_point) {
+	const size_t row = time_point + skipped_rows;
+	if (!next_row) next_row = row;
+	while (*next_row < row) {
+		const size_t at = *next_row;
 		auto skipped = get();
-		if (!skipped || skipped->empty()) return skipped;
+		// the row of a step that did not read it need not hold a value
+		if (!skipped && *next_row != at) (void) take_pending_report();
+		else if (!skipped || skipped->empty()) return skipped;
 	}
 	auto line = get();
 	if (line && !line->empty()) {
@@ -301,6 +403,24 @@ inline std::optional<std::string> file_input_stream::get(size_t time_point) {
 		delivered_time_point = time_point;
 	}
 	return line;
+}
+
+inline void file_input_stream::skip_row(size_t time_point, size_t refusal,
+	bool read)
+{
+	if (last_skip == std::pair(time_point, refusal)) return;
+	last_skip = { time_point, refusal };
+	if (!next_row && !read) return;
+	// the row of the step, read already or not
+	if (!delivered || delivered_time_point != time_point)
+		if (!next_row || *next_row <= time_point + skipped_rows) {
+			report before = take_pending_report();
+			(void) get(time_point);
+			(void) take_pending_report();
+			note_pending_report(std::move(before));
+		}
+	delivered.reset();
+	++skipped_rows;
 }
 
 // -- file_output_stream --
@@ -1092,10 +1212,15 @@ typename adt_tuple_reader<node>::read_status
 		memo_raw_line.clear();
 		memo_leaves.clear();
 		memo_ok = false;
+		// a blank row is a row with no value, not a failure to read
+		report cause = take_pending_report();
+		const bool no_value = report_has_code(cause, code::parse_error)
+			&& !report_has_code(cause, code::io_error);
 		memo_report = report{};
-		memo_report.error(code::io_error,
+		memo_report.error(no_value ? code::parse_error : code::io_error,
 			"failed to read the tuple stream",
 			{{label::time_point, time_point}});
+		memo_report.append(std::move(cause));
 		return read_status::failed;
 	}
 	if (line->empty()) {
@@ -1187,6 +1312,20 @@ result<std::string> adt_tuple_reader<node>::leaf(size_t time_point,
 			{{label::path, adt_path_str(path)},
 			 {label::time_point, time_point}});
 	return r.with_value(it->second);
+}
+
+template <NodeType node>
+void adt_tuple_reader<node>::skip_row(size_t time_point, size_t refusal,
+	bool read)
+{
+	if (memo_time_point && *memo_time_point == time_point) {
+		memo_time_point.reset();
+		memo_raw_line.clear();
+		memo_leaves.clear();
+		memo_ok = false;
+		memo_report = report{};
+	}
+	physical->skip_row(time_point, refusal, read);
 }
 
 template <NodeType node>

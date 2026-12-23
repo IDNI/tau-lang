@@ -537,11 +537,13 @@ inline std::string truncate_for_message(std::string_view v,
 /// The report is rebuilt node by node, as the parser's report has no way
 /// to change one tag in place. Call it on a report with no open scope.
 /// @param rep The report.
-/// @param c The code of the errors to demote.
-inline void demote_errors_with_code(report& rep, code c) {
+/// @param demoted Whether an error with the given code is demoted.
+template <typename F>
+void demote_errors_if(report& rep, F&& demoted) {
 	const auto& nodes = rep.nodes();
-	if (std::ranges::none_of(nodes, [c](const auto& n) {
-		return n.tag == c; })) return;
+	auto demotes = [&](code c) { return diag::is_error(c) && demoted(c); };
+	if (std::ranges::none_of(nodes, [&](const auto& n) {
+		return demotes(n.tag); })) return;
 	report out;
 	// a key of rep in out: a static one is shared, a dynamic one is
 	// interned again
@@ -568,13 +570,24 @@ inline void demote_errors_with_code(report& rep, code c) {
 				extra.push_back(in);
 			}
 		}
-		out.push_node(n.tag == c ? code::warning : n.tag, key_of(n.key),
+		out.push_node(demotes(n.tag) ? code::warning : n.tag, key_of(n.key),
 			n.value, extra);
 		out.nodes().back().printed = n.printed;
 		open.push_back(static_cast<int32_t>(i));
 	}
 	while (!open.empty()) out.pop_node(), open.pop_back();
 	rep = std::move(out);
+}
+
+/// @brief demote_errors_if for the errors tagged @p c.
+inline void demote_errors_with_code(report& rep, code c) {
+	demote_errors_if(rep, [c](code x) { return x == c; });
+}
+
+/// @brief demote_errors_if for every error: what failed is refused, and the
+/// work it was given to goes on.
+inline void demote_errors(report& rep) {
+	demote_errors_if(rep, [](code) { return true; });
 }
 
 /// @brief Appends node @p i of @p rep to @p out at the top level, with its

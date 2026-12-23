@@ -221,8 +221,9 @@ inline continuation_schedule_setting continuation_run_mode =
 	continuation_schedule_setting::automatic;
 /// `automatic` takes the run side only when the steps from the part's
 /// first step to the step after its last fixed position are more than this
-/// many.
-inline int_t continuation_run_min_run = 32;
+/// many. The step-by-step build normalizes the whole run again at each of
+/// them: about a second for 8 steps, and ten for 28.
+inline int_t continuation_run_min_run = 8;
 /// The most steps of the tail fixpoint the attempt accepts (0: no bound).
 inline size_t continuation_run_attempt_iters = 256;
 /// The most nodes of any formula the attempt keeps (0: no bound).
@@ -238,10 +239,24 @@ inline bool continuation_run_inject_demote_fail = false;
 inline bool continuation_run_inject_note = false;
 inline size_t continuation_run_injected_notes = 0;
 
+/// Whether a part whose body has a solution at every step, whatever was
+/// played before it, is asked at each step alone (own_step_body), without an
+/// executable form that looks ahead.
+inline bool own_step_bodies = true;
+/// Only a part that reaches at least this many steps from its first one is:
+/// back, up to the numeral of a time constraint, or to a fixed position.
+inline int_t own_step_min_reach = 3;
+/// Debug counter: the parts asked so.
+inline size_t own_step_built = 0;
+/// Where a part own_step_body is asked for comes from: nowhere it can be
+/// used, the first build of a specification, or a revision, which asks the
+/// first steps of its parts itself (interpreter::revised_step_).
+enum class own_step_use { none, from_start, revised };
+
 /// Why a part takes the step-by-step executable; indexes
 /// `continuation_run_fallback`.
 enum class continuation_run_fallback_reason : size_t {
-	shape, pinned, inputs, uconst, ltl_state, qe_fragment, tail, walk,
+	shape, pinned, uconst, ltl_state, qe_fragment, tail, walk,
 	size, cert_anchor, cert_lookback, cert_hip, cert_decode,
 	attempt_budget, bv_timeout, count_
 };

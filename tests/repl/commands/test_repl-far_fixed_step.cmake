@@ -72,6 +72,17 @@ far_run(own_step_fixed_refuted
 	"2 steps G(o1[100005]:bv[1] = 0 && ([t > 100000] -> o1[t]:bv[1] = 1))"
 	"unsat" REQUIRES bv)
 
+# So does one that reads the step before, with an input too: its steps are
+# walked backward from the numeral, and a stretch that repeats is jumped.
+far_run(read_back "2 steps G([t > 100000] -> o1[t]:bv[1] = o1[t-1]:bv[1])"
+	"o1\\[1\\] := " REQUIRES bv)
+far_run(read_back_input
+	"2 steps G([t > 100000] -> o1[t]:bv[1] = i1[t-1]:bv[1])"
+	"o1\\[1\\] := " REQUIRES bv)
+far_run(read_back_state_and_input
+	"2 steps G([t > 100000] -> o1[t]:bv[1] = (o1[t-1]:bv[1] | i1[t]:bv[1]))"
+	"o1\\[1\\] := " REQUIRES bv)
+
 # o1 alternates from o1[0] = 0, so it is 1 at every odd step: the spec is
 # unsat for an odd fixed step and sat for an even one. A shortened gap would
 # lose the parity. The far cases below are decided by the backward walk of
@@ -484,3 +495,80 @@ add_repl_test(far_fixed_step-sometimes_at_time_constraint_always_clash
 	"sat G(o1[t]:bv[1] = 0) && F(o1[t]:bv[1] = 1 && [t = 5])"
 	"%1: F[\r\n]" NO_TRACE FAIL_REGEX "%1: T|${_far_fail}" TIMEOUT 120
 	REQUIRES bv)
+
+# ---------------------------------------------------------------------------
+# A guarded look back, as people write it: `[t > k-1] -> o3[t] = o9[t-k]`
+# beside `o9[t] = i2[t]`. Every step has a solution whatever was played, so each
+# is asked by itself. The guard was a flag with a value for each step up to its
+# numeral, and the run up to there one formula every step read: 20 steps back
+# took more than half a minute to start, and as an update a quarter of one
+# where the same update without the guard took half a second.
+# The input is 0 1 0 0 1 0 0 1 0 1 ..., i2[j] = (j*j + j/3) mod 2.
+set(_look_back_input "")
+foreach(_j RANGE 60)
+	math(EXPR _v "(${_j} * ${_j} + ${_j} / 3) % 2")
+	list(APPEND _look_back_input ${_v})
+endforeach()
+# _look_back_pass(<var> <first step> <k>): o3 at four steps from <first step>
+# on, each the input k steps before it
+function(_look_back_pass var first k)
+	set(re "")
+	foreach(_n RANGE 3)
+		math(EXPR _s "${first} + ${_n}")
+		math(EXPR _i "${_s} - ${k}")
+		list(GET _look_back_input ${_i} _v)
+		if(re)
+			string(APPEND re "\n.*")
+		endif()
+		string(APPEND re "o3\\[${_s}\\] *:= ${_v}")
+	endforeach()
+	set(${var} "${re}" PARENT_SCOPE)
+endfunction()
+# guarded_look_back(<name> <type> <k> <clause on o3>): the clause in the
+# specification
+function(guarded_look_back name type k clause)
+	math(EXPR _last "${k} + 3")
+	math(EXPR _steps "${k} + 4")
+	set(_in "")
+	foreach(_j RANGE ${_last})
+		list(GET _look_back_input ${_j} _v)
+		string(APPEND _in "${_v}\\n")
+	endforeach()
+	_look_back_pass(_pass ${k} ${k})
+	add_multiline_repl_test(far_fixed_step-look_back_${name} "${_pass}"
+		STDIN "run ${_steps} steps (always o9[t]:${type} = i2[t]:${type}) && (always ${clause}).\\n${_in}q\\nq\\n"
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|${_run_fail}"
+		FLAGS --time-limit 20 TIMEOUT 120 REQUIRES bv)
+endfunction()
+guarded_look_back(20_guarded "bv[1]" 20
+	"([t > 19] -> o3[t]:bv[1] = o9[t-20]:bv[1])")
+guarded_look_back(20_starred "bv[1]" 20 "(o3[t]:bv[1] = o9[t-20*]:bv[1])")
+guarded_look_back(20_guarded_sbf "sbf" 20
+	"([t > 19] -> o3[t]:sbf = o9[t-20]:sbf)")
+guarded_look_back(1_guarded_at_28 "bv[1]" 1
+	"([t > 28] -> o5[t]:bv[1] = o9[t-1]:bv[1]) && (always ([t > 0] -> o3[t]:bv[1] = o9[t-1]:bv[1]))")
+# the same clause as an update, written at step 22 and guarded from step 23 on
+set(_in "")
+foreach(_j RANGE 46)
+	list(GET _look_back_input ${_j} _v)
+	if(_j EQUAL 22)
+		string(APPEND _in "always ([t > 19] -> o3[t]:bv[1] = o9[t-20]:bv[1]).\\n")
+	else()
+		string(APPEND _in "F.\\n")
+	endif()
+	string(APPEND _in "${_v}\\n")
+endforeach()
+_look_back_pass(_pass 43 20)
+add_multiline_repl_test(far_fixed_step-look_back_20_guarded_update "${_pass}"
+	STDIN "run 47 steps (always u[t] = i1[t]) && (always o9[t]:bv[1] = i2[t]:bv[1]).\\n${_in}q\\nq\\n"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no update was performed|${_run_fail}"
+	FLAGS --time-limit 20 TIMEOUT 120 REQUIRES bv)
+# A specification that reads ahead is started that many steps later, which its
+# text does not say: o1 is 1 from step 4 on, and free before. An update that
+# comes before step 4 keeps that start. o1 is 0 where it can be.
+add_multiline_repl_test(far_fixed_step-look_ahead_updated_before_it_starts
+	"Updated specification.*o1\\[2\\] := 0\n.*o1\\[3\\] := 0\n.*o1\\[4\\] := 1\n.*o1\\[6\\] := 1"
+	STDIN "run 7 steps G(u[t] = i1[t]) && G(o1[t+4]:bv[1] = 1)\\nF\\nG ([t > 0] -> o5[t]:bv[1] = o5[t-1]:bv[1])\\nF\\nF\\nF\\nF\\nF\\nq\\nq\\n"
+	ENV "TAU_OUTPUT_PREFER=o1=0"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no update was performed|${_run_fail}"
+	REQUIRES ltlsynt bv)

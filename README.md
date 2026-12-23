@@ -1915,6 +1915,7 @@ time and memory:
 | Option | Default | Meaning |
 |--------|---------|---------|
 | `time-limit` | 0 | Seconds a command may take (0 = no limit; at most 31622400, a year of 366 days). |
+| `update-time-limit` | 0 | Seconds an update of a run may take; one that takes longer is refused (0 = no limit). |
 | `memory-limit` | 0 | Megabytes a command may add to what tau holds when it starts, the programs it starts counted whole (0 = no limit; at most 1073741824). |
 
 A command that reaches a limit stops and answers `time limit reached` or
@@ -2803,10 +2804,11 @@ and none has a program, or the union has more than
 `program-set-max-disjuncts` of them (64 by default), the whole compiled
 specification decides. An uninterpreted constant has one value for the whole
 set, which the system chooses: a value that gives the union a program gives
-one of the intersections one. An expression none of whose operands reads an input, with no input declared
-and no two complements in one intersection, is then decided as the plain
+one of the intersections one. An expression none of whose operands reads an input, with no two
+complements in one intersection, is then decided as the plain
 combination of the specifications: there `-` is
-the negation and `|||` the disjunction.
+the negation and `|||` the disjunction. The inputs a session declares and no operand reads change no
+answer, and cost nothing.
 
 An intersection, alone or one of those parts, whose operands fall into
 parts that share no output stream is decided part by part: it is nonempty
@@ -3109,10 +3111,11 @@ by step, so for a far spec a T of `sat` is fast while the self-check is off (the
 that reports the fixpoint of such a spec prints the condition on its first
 steps that the walk found, not a program.
 
-`run` builds such a part quickly too when the part is an `always` body over
-output streams alone, with no input (not even `this`), no uninterpreted
-constant, no arithmetic, cast or quantifier, and no fixed position read by
-its relation (`o1[t] = o1[0]`).
+`run` builds such a part quickly too when the part is an `always` body with no
+stream of type `tau` (not even `this`), no uninterpreted constant, no
+arithmetic, cast or quantifier, and no fixed position read by its relation
+(`o1[t] = o1[0]`), and the specification has a stream of a finite type, such as a
+bitvector: one over `sbf` alone is built step by step.
 Each step of the run then solves a formula of the size of the part's window
 with the same solutions as the step-by-step program under the values played,
 so memory, the steps the run pauses at and the inputs it reads are the same;
@@ -3124,8 +3127,15 @@ An `always` body that reads its own step alone, such as
 inputs, arithmetic and uninterpreted constants included, also beside fixed
 positions (`o1[0] = 0`). No step bears on another there, so the fixed positions
 and one step of each stretch between the numerals of the time constraints tell
-whether it can be kept. A body that reads both an earlier step and an input is
-still built step by step up to its last numeral, so a far one starts slowly.
+whether it can be kept.
+
+A guard costs nothing where every step has a solution whatever was played before
+it and whatever its inputs are, as in a specification or an update that defines its
+outputs one by one: `[t > 19] -> o3[t] = o9[t-20]` beside `o9[t] = i2[t]`, over any type
+but `tau`, with any look back and any numeral. Each step is then asked by itself, with
+the guard read off the clock. Where a choice can leave a later step without a
+solution, as in `o1[t] = o1[t-1] && ([t > 50] -> o1[t] = 1)`, the program has to look
+ahead, and `run` builds it as said above.
 
 A decision answers T or F, or an error that names why it gives no verdict: a
 refusal with its reason, the user's error, an internal error (an `ltlsynt`
@@ -5145,7 +5155,24 @@ The console inputs a step reads are asked one after the other in the order of th
 names, compared character by character (`A`, `b`, `i10`, `i2`), not in the order of
 their declarations, and an input the step does not read is not asked. So values that
 come from a pipe stand in that order, with none for such an input; the run prints each
-after the name and the step of the stream that took it. For example,
+after the name and the step of the stream that took it.
+
+A run asks for a console value only where the step reads the stream, so a script that writes
+one bare line for each input and step is a line off after the first step that reads fewer. A line
+can name its stream and step instead, as the run prints them: `i2[0] := {3}`, or with the type,
+`i2[0] : bv[3] := {3}`. It is the value of that read alone, whatever the run asks for when it comes,
+in any order and ahead of its step, and it is left unused when the step does not read the stream.
+Such a line ends a value above it that is not finished, one that misses a bracket: that value is
+refused and asked for again, and the lines after it keep their steps.
+A program that uses Tau as a library gives the inputs by name already (`take_step`).
+
+A row that is no value of the stream's type, a blank one before the last value included, does not
+end the run, since its files can come from many. A warning names the stream and the step. On a
+stream of type `tau` the row is no command: the step reads 0 there, and every other row stays with
+its step. A value of another type is not made up: the rows of that step are skipped in every input
+file, and the step reads the next ones. From the console, the value is asked for again.
+
+For example,
 ```
 i1 : tau := in console
 ```
@@ -6544,7 +6571,15 @@ one that adds nothing can still be `applied`. The reasons of a refusal are:
 
 A rule on an input stream that `u` reads is an update given at that step, also when `u` is then 0. The
 type of a rule on an input is checked when the step reads it: a conflict is an error of that step, which is
-not taken, and the run goes on with the next value.
+not taken, and the run goes on with the next value. A row of a file cannot be given again: there a rule that
+is no formula, or conflicts, is refused, and the step reads 0 on the stream (see [Streams](#streams)).
+
+No update ends a run, whoever wrote it: one that is not decided, that takes too long or that
+Tau cannot compile is `failed`, its errors are printed as warnings, and the run goes on under its rules. Set
+`update-time-limit` where others can send updates, to the seconds one may take: without a limit, an update that
+is hard to decide holds the run up. Under a `time-limit` or a `memory-limit` an update gets at most half
+of what is left of it, so that the run can go on after it.
+The one exception is an update that was accepted and names an output whose file cannot be opened (above).
 
 The streams of an update are the streams of the run: one namespace, one type per stream. A stream an
 update names without a type takes the type the session gives it (the run's type), and one the session
@@ -6701,7 +6736,10 @@ anything weaker.
    - Duplicate alternatives are removed, and so is an alternative no step reaches: a guard
      after the last conjunction with the update when the update alone is last, every
      alternative after a guard that is the update alone, and, when every alternative reads its
-     own step only, an alternative whose `ex [outputs]` implies that of an earlier one. Every
+     own step only, an alternative whose `ex [outputs]` implies that of an earlier one, and one
+     that the next alternative contains and does not go beyond where it has a solution. So a rule
+     that says what an output is for every input takes the place of the rule before it, and the
+     specification does not grow when a rule is replaced many times. Every
      other alternative is kept: no option drops a preference tier, since a run without it
      plays another program.
 
@@ -6819,7 +6857,11 @@ The same holds for a union and a complement: with `u[t] = i1[t] | i2[t]` and two
 `o1[t] = o1[t-1]`, the update keeps `o1` from the step played last on.
 
 What a step before the update reads:
-- a value the run played, while the run still keeps the step (see `revision-history-steps`). Not yet so
+- a value the run played, while the run still keeps the step (see `revision-history-steps`). An
+  update that can depend on a step no longer kept is refused, for `o1[-40]` as for `o1[t-40]`, and
+  the warning names the step. A guard starts the clause where the steps are kept: with 32 steps
+  kept, `always ([t > 7] -> o3[t]:bv[1] = o1[t-40]:bv[1])`. Or let the run keep as many steps as
+  the update looks back, before the steps are played: `set revision-history-steps 40`, or 0 for all. Not yet so
   for an update that holds only rules whose time constraint ends below their lookback:
   `always ([t = 1] -> o2[t]:bv[1] = o3[t-2]:bv[1])` alone performs no update, without a message. Write
   `[t >= 1]`, or the steps themselves: `o2[1]:bv[1] = o3[-1]:bv[1]`;
@@ -6841,16 +6883,16 @@ What a step before the update reads:
 - a read ahead relates steps of the update alone: `always o5[t+1]:bv[1] = i5[t]:bv[1]` leaves `o5[s+1]`
   free, whether the run has `i5` or not, and `(o1[t+1]:bv[1] = 1) U (o2[t]:bv[1] = 1)` takes no `o2 = 1`
   played before the update as its witness. A past operator reads the steps the run played, also beside
-  a read ahead: `G((o2[t+1]:bv[1] = 1) <-> O(i2[t]:bv[1] = 1))` counts an `i2 = 1` before the update;
+  a read ahead: `G((o2[t+1]:bv[1] = 1) <-> O(i2[t]:bv[1] = 1))` counts an `i2 = 1` before the update.
+  An update whose past operator depends on a step without a value is refused too (below, "Past
+  operators in an update");
 - an input at a step the run did not read it, and a step older than those the run keeps, have no
-  value. Which value a condition has there is not said, but equal conditions have equal ones: over
-  one bit, `i2[t-1] != 1` and `i2[t-1] = 0` give the same run. An update that names such a step by a fixed position (`o9[-40]`) is refused, and the message
-  names the step. One that reads it by a lookback (`o9[t-40]`) is applied without a message, and its
-  clause is not kept at the steps that read one: with the 32 steps a run keeps by default,
-  `always o3[t]:bv[1] = o9[t-40]:bv[1]` is not kept at the first 8 steps of the update. It is the same
-  with an input in place of the output `o9`. To avoid it, let the run keep at least as many steps as
-  the update looks back, before the steps are played:
-  `set revision-history-steps 40`, or 0 for every step.
+  value. An update that names such a step by a fixed position (`o9[-40]`) is refused, and the message
+  names the step. One that reads it by a lookback outside a past operator (`o9[t-40]`) is applied
+  without a message, and its clause is not kept at the steps that read one: with the 32 steps a run
+  keeps by default, `always o3[t]:bv[1] = o9[t-40]:bv[1]` is not kept at the first 8 steps of the
+  update. It is the same with an input in place of the output `o9`. To avoid this, let the run keep at least as many steps as the update looks back, before the
+  steps are played: `set revision-history-steps 40`, or 0 for every step.
 
 Each alternative of a part the revision builds is asked at the first steps with its clauses at each
 step up to the end of its deepest lookback, together with its executable form at that step, so
@@ -6916,19 +6958,21 @@ step, as a lookback such as `i1[t-1]` does, and a past operator of the running s
 reads the steps since that specification started. The revision of the data game reads those
 steps into the formula: after `i2[0] = 1`, the update `G((o2[t] = 1) <-> O(i2[t] = 1))`
 written to `u` at step 1 asks `o2 = 1` from step 2 on, and a running clause
-`G((o2[t] = 1) || !O(i2[t] = 1))` asks the same once a revision keeps it. An equation or order
-comparison that reads a step before step 0, or a value the run did not keep (the input of a
-step whose strategy did not ask for it, or a stream new to the run), is taken as false in these
-steps, and its negation as true: at step 0, `i2[t-1] = 1`, `i2[t-1] < i3[t]` and `i2[t-1] > i3[t]`
-as false, and `i2[t-1] != 1` as true, as are `<=` and `>=` on bit vectors and rationals, which negate
-`>` and `<` (in a Boolean algebra `x <= y` is the equation `x & y' = 0`). Over `bv[1]`, `!= 1` is
-rewritten into `= 0` and is false there too. So two spellings of one
-condition can give different answers: over `bv[2]`, `i2[t-1] != {1}` and
-`i2[t-1] = 0 || i2[t-1] = {2} || i2[t-1] = {3}` differ at step 0. Do not rely on it, and cover such a
-read with a guard inside the past operator, `O([t > 0] && i2[t-1]:bv[2] != {1})` or
-`H([t > 0] -> i2[t-1]:bv[2] = {1})`; the guard counts from the first step of the update, so it leaves
-out the steps played before the update too. A time constraint reads
-the clock of its formula: an update's clock counts the step it takes effect at as 0, so
+`G((o2[t] = 1) || !O(i2[t] = 1))` asks the same once a revision keeps it.
+
+Past operators in an update: a step before step 0 has no value, nor has a step before the update of a stream new to the run, or
+an input at a step that did not read it. An update is refused when a past operator of it depends on
+a comparison that reads one; the warning names the read, and the run goes on as it was. Written at
+step 1, `G((o2[t] = 1) <-> O(i2[t-1] = 1))` reads `i2[-1]` at step 0. After `i2[0] = 1` that read
+decides nothing, as `O` holds from step 1 on, and the update is made; after `i2[0] = 0` and
+`i2[1] = 0` it decides `o2[2]`, and the update is refused. There are two ways to write it:
+- `O([t >= 0] && i2[t-1] = 1)` counts the steps from the update on, as `t = 0` is the step it takes
+  effect at. So `O([t >= 0] && i9[t] = 1)` is the way to read a new stream `i9`;
+- the star makes a comparison true where its read does not exist, at the steps before the update
+  too: `O(i2[t-1*] = 1)` holds from step 0 on, and `O(!(i2[t-1*] != 1))` holds once an `i2 = 1`
+  was played.
+
+A time constraint reads the clock of its formula: an update's clock counts the step it takes effect at as 0, so
 `[t < 1]` in an update that takes effect at step 2 holds at steps 0 to 2 (the revised specification
 states it as `[t < 3]`), and a running specification keeps its own clock, so its `[t > 3]` holds from
 step 4 on whichever step a revision is made at. The game counts its steps from the revision step and
@@ -7089,7 +7133,7 @@ over the variable:
 |-------------------------------|----------------------------------------------------------------------------------------|
 | -w, --spec-size-warn          | warn when an updated specification exceeds this many characters (default 0; 0 = off) |
 |     --revision-by-rule        | an update takes the place of the rules of the outputs it speaks of, and the rules of the others hold on, in a specification that defines its outputs one after the other (off by default) |
-|     --revision-history-steps  | played steps a run keeps for its revisions; an update that names an older step performs no update, and one that looks back further than this is not kept at its first steps (default 32; 0 = every step) |
+|     --revision-history-steps  | played steps a run keeps for its revisions; an update that can depend on an older step performs no update (default 32; 0 = every step) |
 | -Z, --pwr-semantic            | DEPRECATED, no effect: the default fast-mode pointwise revision revises (off by default) |
 | -t, --step-definitional-propagation | propagate the constants a step formula determines before its paths are enumerated, one path instead of 2^k for k guards reading them (on by default) |
 | -p, --block-max-splits        | cap per-block Boole-decomposition splits in anti-prenexing (default 0; 0 = unlimited). Has no effect. |
@@ -7109,6 +7153,7 @@ over the variable:
 |     --normalize-timeout       | seconds one quantifier elimination may take, whoever asks for it (a normalization, `qelim`, the API); a quantifier a normalization is left with then makes the command answer UNKNOWN, naming the limit (default 0; 0 = no limit) |
 | -A, --cache-bound             | bound the synthesis caches and the verdict memos keyed on a start time, FIFO eviction (default 4096; 0 = unbounded) |
 |     --time-limit              | seconds a command may take; past them it answers `time limit reached` (default 0 = no limit) |
+|     --update-time-limit       | seconds an update of a run may take; one that takes longer is refused, and the run goes on (default 0 = no limit) |
 |     --memory-limit            | megabytes a command may add to what tau holds, the programs it starts counted whole; past them it answers `memory limit reached` (default 0 = no limit) |
 | -L, --ltl-alg                 | DEPRECATED, to be removed: `auto` is the default routing; `A`, `B` and `D` have no effect (default `auto`) |
 | -D, --ltl-refinement-rounds   | no effect: the ABA-oracle refinement of a realizability check is not capped (default 0) |
@@ -7575,9 +7620,8 @@ outputs give way to an update together.
 
 * `revision-history-steps`: the played steps a run keeps for its revisions
 (see [Pointwise revision details](#pointwise-revision-details)). An update
-that names an older step by a fixed position, or whose past operators need one,
-performs no update, and one that looks back further than this is not kept at its
-first steps, so keep at least as many steps as an update looks back; the past operators of the running specification are carried with the
+that can depend on an older step performs no update, so keep at least as many
+steps as an update looks back; the past operators of the running specification are carried with the
 run and need none. 32 by default; 0 keeps every step. A run drops a step once it is older than the last steps the option
 names, so raising it during a run brings back no step already dropped.
 
@@ -7621,6 +7665,10 @@ limit.
 * `time-limit`: seconds a command may take; past them it answers `time limit
 reached` (see [Time and memory limits](#time-and-memory-limits)). 0 by
 default, no limit.
+
+* `update-time-limit`: seconds an update of a run may take; one that takes
+longer is refused, and the run goes on under its rules (see [Pointwise
+revision](#pointwise-revision)). 0 by default, no limit.
 
 * `memory-limit`: megabytes a command may add to what tau holds, the
 programs it starts counted whole, the interned tree store included; past

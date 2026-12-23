@@ -85,9 +85,15 @@ result<tref> get_update(interpreter<node>& i, const assignment<node>& output) {
 		t != 0 && t == get_ba_type_id<node>(tau_type<node>()))
 	{
 		auto it = output.find(update_stream);
-		if (it != output.end()
-			&& !is_update_value_zero<node>(it->second))
-			return i.update_specification(it->second);
+		if (it != output.end() && it->second
+			&& !tree<node>::get(it->second).equals_0()
+			&& !tree<node>::get(it->second).equals_F())
+			return work_on_update(i, limits_state::clock::now(),
+				[&]() -> result<tref> {
+				if (is_update_value_zero<node>(it->second))
+					return result<tref>{}.with_value(nullptr);
+				return i.update_specification(it->second);
+			});
 	}
 	return r.with_value(nullptr);
 }
@@ -271,6 +277,11 @@ void api<node>::set_gc_growth_factor(double f) {
 template <NodeType node>
 void api<node>::set_time_limit(size_t seconds) {
 	time_limit_param = std::min(seconds, time_limit_max);
+}
+
+template <NodeType node>
+void api<node>::set_update_time_limit(size_t seconds) {
+	update_time_limit_param = std::min(seconds, time_limit_max);
 }
 
 template <NodeType node>
@@ -528,6 +539,9 @@ template <NodeType node>
 size_t api<node>::get_time_limit() { return time_limit_param; }
 
 template <NodeType node>
+size_t api<node>::get_update_time_limit() { return update_time_limit_param; }
+
+template <NodeType node>
 size_t api<node>::get_memory_limit() { return memory_limit_param; }
 
 template <NodeType node>
@@ -671,6 +685,8 @@ std::span<const typename api<node>::count_limit> api<node>::count_limits() {
 			&a::get_max_rewrite_rounds },
 		{ "gc_min_size", &a::set_gc_min_size, &a::get_gc_min_size },
 		{ "time_limit", &a::set_time_limit, &a::get_time_limit },
+		{ "update_time_limit", &a::set_update_time_limit,
+			&a::get_update_time_limit },
 		{ "memory_limit", &a::set_memory_limit, &a::get_memory_limit },
 		{ "spec_size_warn", &a::set_spec_size_warn, &a::get_spec_size_warn },
 		{ "revision_history_steps", &a::set_revision_history_steps,
@@ -3772,7 +3788,7 @@ result<bool> api<node>::program_set_realizable(
 	program_set_decision_scope compiled_formulas;
 	return with_budget<node>([&] {
 		result<bool> r;
-		TAU_TRY(auto compiled, compile_program_set<node>(expr));
+		TAU_TRY(auto compiled, compile_program_set_to_decide<node>(expr));
 		// A literal written more than once can cancel, and each time it is
 		// written it adds clauses and hidden streams to the game: the set
 		// is decided written with fewer, once every literal as given has

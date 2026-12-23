@@ -303,6 +303,21 @@ result<program_set_compiled<node>> compile_program_set(
 	const program_set_expr<node>& e);
 
 /**
+ * @brief @p e over the inputs its own literals read alone, to decide whether
+ * the set is empty; a program of it that is to be played has the interface
+ * of the session (compile_program_set).
+ *
+ * The inputs no literal reads change no answer. With k > 1 complements in one
+ * intersection the compilation adds inputs of the universe (`w_ps_u<j>`). A
+ * complement predicts every input it
+ * is compiled over, so a declared stream that nothing reads would add a
+ * comparison of its width to the question.
+ */
+template <NodeType node>
+result<program_set_compiled<node>> compile_program_set_to_decide(
+	const program_set_expr<node>& e);
+
+/**
  * @brief The input streams @p ctx declares, as (name, type) in the order of
  * its map: the inputs of the interface of a program, which a program-set
  * expression is decided over whether a literal reads them or not (a

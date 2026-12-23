@@ -16,7 +16,11 @@
 #include <array>
 #include <cctype>
 #include <functional>
+#include <map>
+#include <optional>
 #include <set>
+#include <string>
+#include <utility>
 
 #include "tau_tree.h"
 
@@ -79,6 +83,24 @@ struct serialized_constant_input_stream {
 	 * @param time_point Simulation step number.
 	 */
 	virtual void reject(size_t /*time_point*/) {}
+	/// Whether a refused value can be asked for again, as a console can.
+	virtual bool asks_again() const { return false; }
+	/// Whether each step has a value of its own that is there already, as the
+	/// rows of a file are: none can be asked for again, and the values of the
+	/// other steps must not move.
+	virtual bool has_rows() const { return false; }
+	/**
+	 * @brief For a stream with rows: the rows of the step @p time_point are
+	 * refused in every such stream of the run. The step entered again reads
+	 * the row after it, and each later step the row after its own.
+	 * @param time_point Simulation step number.
+	 * @param refusal The number of this refusal at the step: the members of a
+	 * tuple stream share one row, which is skipped once.
+	 * @param read Whether the step reads the stream: its first read takes its
+	 * first row, so one not read so far has no row to skip.
+	 */
+	virtual void skip_row(size_t /*time_point*/, size_t /*refusal*/,
+		bool /*read*/) {}
 };
 
 /**
@@ -150,6 +172,7 @@ using output_streams_remap = std::map<std::string,
  */
 struct console_input_stream : public serialized_constant_input_stream {
 	virtual ~console_input_stream() = default;
+	virtual bool asks_again() const override { return true; }
 	/** @brief Rebuild by returning a new `console_input_stream`. */
 	virtual std::shared_ptr<serialized_constant_input_stream> rebuild() override;
 	/** @brief Read one line from stdin; "" at end of input, nullopt (with a
@@ -182,6 +205,49 @@ struct silent_output_stream : public serialized_constant_output_stream {
 	virtual bool put(const std::string&) override { return true; }
 };
 
+/// A line that names the input it is for, as a run prints it: `i2[0] := 3`,
+/// also with the type, `i2[0] : bv[3] := 3`.
+struct named_input_line {
+	std::string stream;  ///< The name of the input stream.
+	size_t step = 0;     ///< The step the value is for.
+	std::string value;   ///< The text after `:=`.
+};
+
+/// @p line as a named_input_line; nullopt when it is not written as one.
+inline std::optional<named_input_line> read_named_input_line(const std::string& line);
+
+/**
+ * @brief The values a run was given by name before it asked for them.
+ *
+ * A step asks only for the inputs that something reads there, so a script
+ * that gives one bare line for each input and step is a line off after a step
+ * that reads fewer. A line that names its stream and step is the value of that
+ * read alone, whatever is asked for when it comes: it waits here until the run
+ * asks, and is never used when nothing reads it.
+ */
+struct named_input_lines {
+	/// The value given for @p stream at @p step, taken out; nullopt when none
+	/// was given.
+	std::optional<std::string> take(const std::string& stream, size_t step);
+	/// Keeps @p line until its read asks for it; the last one given counts.
+	void keep(named_input_line line);
+	/// Forgets every line.
+	void clear() { waiting_.clear(); }
+private:
+	std::map<std::pair<std::string, size_t>, std::string> waiting_;
+};
+
+/// The lines given by name on the standard input, for the runs that read it
+/// themselves (console_prompt_input_stream, interpreter::run_loop), and the
+/// names of the streams that do: a line that names none of them is no such
+/// line but a value.
+struct console_named_lines : named_input_lines {
+	std::set<std::string> streams;
+	/// @p line as the value of one of `streams`; nullopt for any other.
+	std::optional<named_input_line> read(const std::string& line) const;
+};
+inline console_named_lines& stdin_named_lines();
+
 /**
  * @brief Input stream that prompts the user before reading from stdin.
  */
@@ -197,11 +263,17 @@ struct console_prompt_input_stream : public console_input_stream {
 	using console_input_stream::get;
 	/** @brief Print `name[time_point] := `, then read a line; an empty read
 	 *  also ends the prompt line, and a line that no terminal shows is
-	 *  printed after the prompt. */
+	 *  printed after the prompt. A line that names another read is kept for
+	 *  it and the next one is read (named_input_lines). */
 	virtual std::optional<std::string> get(size_t time_point) override;
+	/** @brief The value of @p time_point was refused: it is asked for again. */
+	virtual void reject(size_t time_point) override;
 private:
 	std::string name;
 	size_t label_width;
+	/// The value last read and its step: a step entered again, as after
+	/// another stream's value was refused, does not ask for it again.
+	std::optional<std::pair<size_t, std::string>> delivered;
 };
 
 /** @brief Non-blocking input stream for the REPL's interactive `run`: holds
@@ -288,6 +360,9 @@ struct file_input_stream : public serialized_constant_input_stream {
 	virtual std::optional<std::string> get(size_t time_point) override;
 	/** @brief The path of the file this stream reads. */
 	const std::string& path() const { return filename; }
+	virtual bool has_rows() const override { return true; }
+	virtual void skip_row(size_t time_point, size_t refusal, bool read)
+		override;
 protected:
 	const std::string filename;
 	std::ifstream file;
@@ -297,8 +372,14 @@ protected:
 	/// The value row found after a blank row, which `get()` reported as an
 	/// error: it is the next row to read, not lost.
 	std::optional<std::string> held_row;
-	/// The step the next row belongs to, once a read has set it.
+	/// The blank rows between the last one read and `held_row`.
+	size_t blank_rows = 0;
+	/// The step the next row belongs to, once a read has set it, counted
+	/// with the rows skipped (skip_row).
 	std::optional<size_t> next_row;
+	/// The rows skipped so far, and the step and number of the last skip.
+	size_t skipped_rows = 0;
+	std::optional<std::pair<size_t, size_t>> last_skip;
 	/// The row last read by `get(time_point)`, and its step.
 	std::optional<std::string> delivered;
 	size_t delivered_time_point = 0;
@@ -707,6 +788,9 @@ struct adt_tuple_reader {
 	 * again reads the next row, a correction, for every member.
 	 */
 	void reject(size_t time_point);
+	/// @brief serialized_constant_input_stream::skip_row of the physical
+	/// stream, for every member.
+	void skip_row(size_t time_point, size_t refusal, bool read);
 	/**
 	 * @brief The group's single physical stream.
 	 *
@@ -776,6 +860,12 @@ struct adt_member_input_stream : public serialized_constant_input_stream {
 	/** @brief The member's value at @p time_point was refused: the reader
 	 *  refuses the whole row (adt_tuple_reader::reject). */
 	virtual void reject(size_t time_point) override;
+	virtual bool asks_again() const override {
+		return reader->physical_stream()->asks_again(); }
+	virtual bool has_rows() const override {
+		return reader->physical_stream()->has_rows(); }
+	virtual void skip_row(size_t time_point, size_t refusal, bool read)
+		override { reader->skip_row(time_point, refusal, read); }
 private:
 	size_t next_time_point = 0;
 };

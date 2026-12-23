@@ -4,8 +4,9 @@
 # past operators (`O`, `H`, `S`, `T`) read the steps the run played before
 # that step, as its lookbacks do. A past operator of the running
 # specification keeps reading the steps since that specification started.
-# Which value a comparison has at a step before step 0, or at a sample the run
-# did not keep, is not said; equal conditions have equal ones there. A time
+# An update that depends on a comparison that reads a step before step 0, or a
+# sample the run does not have, is refused, as a specification is, and the run
+# goes on. A time
 # constraint reads the clock of its formula, which for an update counts the
 # step it takes effect at as 0. Every case below runs a data game, whose
 # update is written to `u` at one step and takes effect at the next.
@@ -24,28 +25,6 @@ function(revision_reads_history name spec steps inputs pass)
 	add_multiline_repl_test(revision_reads_history-${name} "${pass}"
 		STDIN "run ${steps} steps ${spec}.\\n${inputs}q\\nq\\n"
 		FAIL_REGEX "${fail}" REQUIRES ltlsynt bv)
-endfunction()
-
-# revision_reads_alike(<name> <spec> <inputs before> <update> <inputs after>
-# <condition> <condition>): the run with <update>, whose @C@ is the first
-# condition, and the one where it is the second write the same o2 at steps 2
-# and 3, one value at both.
-function(revision_reads_alike name spec before update after first second)
-	set(_runs "")
-	foreach(_condition "${first}" "${second}")
-		string(REPLACE "@C@" "${_condition}" _update "${update}")
-		string(APPEND _runs
-			"run 4 steps ${spec}.\\n${before}${_update}.\\n${after}")
-	endforeach()
-	set(_same "")
-	foreach(_v 0 1)
-		string(APPEND _same "|o2\\[2\\] := ${_v}\n.*o2\\[3\\] := ${_v}\n.*o2\\[2\\] := ${_v}\n.*o2\\[3\\] := ${_v}")
-	endforeach()
-	string(SUBSTRING "${_same}" 1 -1 _same)
-	add_multiline_repl_test(revision_reads_history-${name} "${_same}"
-		STDIN "${_runs}q\\nq\\n"
-		FAIL_REGEX "no update was performed|Error|not executable"
-		REQUIRES ltlsynt bv)
 endfunction()
 
 set(_u "(G (u[t] = i1[t]))")
@@ -144,24 +123,74 @@ revision_reads_history(lookback_beside_past_over_future
 	"o2\\[2\\] := 1\n.*o2\\[3\\] := 1\n.*o2\\[4\\] := 1"
 	"o2\\[[0-9]+\\] := 0|no update was performed|its two bounds differ|no solvable alternative")
 
-# At step 0 `i2[t-1]` reads step -1, which has no value. Over one bit
-# `i2[t-1] != 1` is `i2[t-1] = 0`, so both have one value there and the runs
-# are the same, also with the negation written as `!` and as an order.
-set(_once_before "G((o2[t]:bv[1] = 1) <-> O(@C@))")
-revision_reads_alike(not_equal_before_step_0 "${_u} && ${_o1}" "F.\\n1\\n"
-	"${_once_before}" "1\\nF.\\n1\\nF.\\n1\\n"
-	"i2[t-1]:bv[1] != 1" "i2[t-1]:bv[1] = 0")
-revision_reads_alike(negation_before_step_0 "${_u} && ${_o1}" "F.\\n1\\n"
-	"${_once_before}" "1\\nF.\\n1\\nF.\\n1\\n"
-	"!(i2[t-1]:bv[1] = 1)" "i2[t-1]:bv[1] < 1")
+# `O (i2[t-1] != 1)` reads i2 at step -1 at step 0, where no step exists, and
+# i2 is 1 at every step, so whether it holds depends on that read alone: the
+# update is refused, the warning names the read, and the run goes on without
+# it. It was applied, with a value for that read which nobody had given.
+set(_no_step "a past operator of the update depends on i2 at step -1, which does not exist: guard the read [^\n]*star it, as in i2\\[t-1\\*\\][^\n]*\n.*no update was performed.*Execution step: 3")
+set(_no_o2 "o2\\[[0-9]+\\] :=|Updated specification")
+revision_reads_history(not_equal_before_step_0
+	"${_u} && ${_o1}" 4
+	"F.\\n1\\nG((o2[t]:bv[1] = 1) <-> O(i2[t-1]:bv[1] != 1)).\\n1\\nF.\\n1\\nF.\\n1\\n"
+	"${_no_step}" "${_no_o2}")
 
-# an order over eight bits: `i2[t-1] < 2` is false at step 0, and its negation
-# `i2[t-1] >= 2` true, although i2 is 0 at every step
+# the same condition written otherwise is refused as well
+foreach(_c "i2[t-1]:bv[1] = 0" "!(i2[t-1]:bv[1] = 1)" "i2[t-1]:bv[1] < 1")
+	string(MAKE_C_IDENTIFIER "${_c}" _n)
+	revision_reads_history(spelled_${_n} "${_u} && ${_o1}" 4
+		"F.\\n1\\nG((o2[t]:bv[1] = 1) <-> O(${_c})).\\n1\\nF.\\n1\\nF.\\n1\\n"
+		"${_no_step}" "${_no_o2}")
+endforeach()
+
+# the same for an order, `i2[t-1] >= 2` with i2 = 0 at every step
 revision_reads_history(order_before_step_0
 	"${_u} && (G (o1[t]:bv[8] = i2[t]:bv[8]))" 4
 	"F.\\n0\\nG((o2[t]:bv[1] = 1) <-> O(i2[t-1]:bv[8] >= { 2 }:bv[8])).\\n0\\nF.\\n0\\nF.\\n0\\n"
+	"${_no_step}" "${_no_o2}")
+
+# Two spellings of one condition over bv[2] get one answer.
+set(_o1_bv2 "(G (o1[t]:bv[2] = i2[t]:bv[2]))")
+foreach(_case
+	"negated;i2[t-1]:bv[2] != { 1 }:bv[2]"
+	"spelled_out;i2[t-1]:bv[2] = 0 || i2[t-1]:bv[2] = { 2 }:bv[2] || i2[t-1]:bv[2] = { 3 }:bv[2]")
+	list(GET _case 0 _name)
+	list(GET _case 1 _read)
+	revision_reads_history(before_step_0_${_name}
+		"${_u} && ${_o1_bv2}" 4
+		"F.\\n{1}\\nG((o2[t]:bv[1] = 1) <-> O(${_read})).\\n{1}\\nF.\\n{1}\\nF.\\n{1}\\n"
+		"${_no_step}" "${_no_o2}")
+endforeach()
+
+# Such a read that decides nothing refuses nothing: i2 is 1 at step 0, which
+# `O (i2[t-1] = 1)` reads at step 1, so it holds from there on whatever stood
+# before step 0.
+revision_reads_history(before_step_0_settled
+	"${_u} && ${_o1}" 4
+	"F.\\n1\\nG((o2[t]:bv[1] = 1) <-> O(i2[t-1]:bv[1] = 1)).\\n0\\nF.\\n0\\nF.\\n0\\n"
 	"o2\\[2\\] := 1\n.*o2\\[3\\] := 1"
 	"o2\\[[0-9]+\\] := 0|no update was performed")
+
+# What the warning advises. `[t >= 0]` inside the operator keeps it to the
+# steps of the update: i2 is 1 at every step, so `i2 != 1` holds at none.
+revision_reads_history(before_step_0_guarded
+	"${_u} && ${_o1}" 4
+	"F.\\n1\\nG((o2[t]:bv[1] = 1) <-> O([t >= 0] && i2[t-1]:bv[1] != 1)).\\n1\\nF.\\n1\\nF.\\n1\\n"
+	"o2\\[2\\] := 0\n.*o2\\[3\\] := 0"
+	"o2\\[[0-9]+\\] := 1|no update was performed")
+# The star makes the comparison true at step 0, which is a step before the
+# update: a witness of `O (i2[t-1*] = 1)`, though i2 is 0 at every step. Its
+# negation is false there: i2 is 1 at every step, and `!(i2[t-1*] = 1)` holds
+# at none. Both were read as without the star.
+revision_reads_history(before_step_0_starred
+	"${_u} && ${_o1}" 4
+	"F.\\n0\\nG((o2[t]:bv[1] = 1) <-> O(i2[t-1*]:bv[1] = 1)).\\n0\\nF.\\n0\\nF.\\n0\\n"
+	"o2\\[2\\] := 1\n.*o2\\[3\\] := 1"
+	"o2\\[[0-9]+\\] := 0|no update was performed")
+revision_reads_history(before_step_0_starred_and_negated
+	"${_u} && ${_o1_bv2}" 4
+	"F.\\n{1}\\nG((o2[t]:bv[1] = 1) <-> O(!(i2[t-1*]:bv[2] = { 1 }:bv[2]))).\\n{1}\\nF.\\n{1}\\nF.\\n{1}\\n"
+	"o2\\[2\\] := 0\n.*o2\\[3\\] := 0"
+	"o2\\[[0-9]+\\] := 1|no update was performed")
 
 # A time constraint in the update reads its clock, which counts step 2 as 0:
 # step 0 of the run is -2 on it, where `t < 1` holds and i2 is 1, so
@@ -173,13 +202,20 @@ revision_reads_history(time_constraint_on_update_clock
 	"o2\\[2\\] := 1\n.*o2\\[3\\] := 1"
 	"o2\\[[0-9]+\\] := 0|no update was performed")
 
-# i9 is new to the run, which kept no sample of it before step 2: `i9 != 0`,
-# over one bit `i9 = 1`, has no value to read at steps 0 and 1, and both
-# spellings give the same run.
-revision_reads_alike(stream_new_to_run "${_u} && ${_o1}" "F.\\n0\\n"
-	"G(((o2[t]:bv[1] = 1) <-> O(@C@)) && (o3[t]:bv[1] = i9[t]:bv[1]))"
-	"0\\nF.\\n0\\n0\\nF.\\n0\\n0\\n"
-	"i9[t]:bv[1] != 0" "i9[t]:bv[1] = 1")
+# i9 is new to the run, which has no value of it before step 2, so
+# `O (i9 != 0)` depends on steps that have none, and the update is refused.
+# Kept to the steps of the update it is accepted: i9 is 0 at step 2 and 1 at
+# step 3.
+revision_reads_history(stream_new_to_run
+	"${_u} && ${_o1}" 4
+	"F.\\n0\\nG(((o2[t]:bv[1] = 1) <-> O(i9[t]:bv[1] != 0)) && (o3[t]:bv[1] = i9[t]:bv[1])).\\n0\\nF.\\n0\\nF.\\n0\\n"
+	"a past operator of the update depends on i9 at step 0, a value the run does not have: guard the read [^\n]*\n.*no update was performed.*Execution step: 3"
+	"${_no_o2}")
+revision_reads_history(stream_new_to_run_guarded
+	"${_u} && ${_o1}" 4
+	"F.\\n0\\nG(((o2[t]:bv[1] = 1) <-> O([t >= 0] && i9[t]:bv[1] != 0)) && (o3[t]:bv[1] = i9[t]:bv[1])).\\n0\\nF.\\n0\\n0\\nF.\\n0\\n1\\n"
+	"o2\\[2\\] := 0\n.*o2\\[3\\] := 1"
+	"no update was performed")
 
 # A fixed position in an update counts from the step it takes effect at:
 # at step 4, i2[-3] is i2 at step 1, which is 1. The running specification
