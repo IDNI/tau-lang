@@ -11,6 +11,7 @@
 
 #include <bit>
 #include <cstdint>
+#include <initializer_list>
 #include <map>
 #include <random>
 #include <set>
@@ -183,10 +184,20 @@ bool run(uint64_t seed, uint64_t keys, bool listed, size_t steps, size_t m,
 		if (st.blocks_kept() != blocks_called_for(stamps, bulks)) return false;
 		if (!few_blocks(st)) return false;
 		if (copy_each_step && listed) {
-			// a copy answers for every key and leaves the table as it is
+			// a copy answers for every key and leaves the table as it is.
+			// Each read finds the blocks that its stamp calls for, and as
+			// many are kept as are called for: the blocks kept are those
+			// called for, one by one
 			auto copy = st;
-			for (uint64_t a = 0; a < keys; ++a)
+			for (uint64_t a = 0; a < keys; ++a) {
+				const size_t applied = copy.counts().applications;
 				if (copy.get(a) != expected(a)) return false;
+				const auto t = stamps.find(a);
+				const size_t blocks = t == stamps.end() ? 0
+					: blocks_of(t->second, bulks).size();
+				if (copy.counts().applications - applied != blocks)
+					return false;
+			}
 			if (st.counts().lookups != copy.counts().lookups - keys)
 				return false;
 		}
@@ -242,7 +253,7 @@ TEST_SUITE("tables::store") {
 	TEST_CASE("rows are those of the table listed key by key: Boolean functions") {
 		for (uint64_t seed = 1; seed <= 200; ++seed) {
 			CHECK( run<boolean_side>(seed, 4, true, 80, 1, seed % 4 == 0) );
-			CHECK( run<boolean_side>(seed + 1000, 16, true, 120, 2, false) );
+			CHECK( run<boolean_side>(seed + 1000, 16, true, 120, 2, seed % 8 == 0) );
 			CHECK( run<boolean_side>(seed + 2000, 8, true, 60, 3, seed % 5 == 0) );
 		}
 	}
@@ -250,7 +261,7 @@ TEST_SUITE("tables::store") {
 	TEST_CASE("rows are those of the table listed key by key: a*p + b") {
 		for (uint64_t seed = 1; seed <= 200; ++seed) {
 			CHECK( run<affine_side>(seed, 4, true, 80, 1, seed % 4 == 0) );
-			CHECK( run<affine_side>(seed + 1000, 16, true, 120, 2, false) );
+			CHECK( run<affine_side>(seed + 1000, 16, true, 120, 2, seed % 8 == 0) );
 			CHECK( run<affine_side>(seed + 2000, 8, true, 60, 3, seed % 5 == 0) );
 		}
 	}
@@ -311,7 +322,9 @@ TEST_SUITE("tables::store") {
 		store<uint64_t, uint64_t, affine_maps<uint64_t>> st(0);
 		uint64_t steps = 0;
 		st.set(0, 7);
-		for (uint64_t gap : { 1, 2, 3, 7, 100, 1000, 2625, 7212, 20000 }) {
+		const std::initializer_list<uint64_t> gaps
+			= { 1, 2, 3, 7, 100, 1000, 2625, 7212, 20000 };
+		for (uint64_t gap : gaps) {
 			st.set(gap, 5);
 			for (uint64_t i = 0; i < gap; ++i) st.bulk({ 1, 1 });
 			steps += gap;
@@ -329,8 +342,9 @@ TEST_SUITE("tables::store") {
 		CHECK( st.counts().applications - applied
 			== blocks_of(0, steps).size() );
 		CHECK( st.counts().applications - applied <= most_blocks(steps) );
-		// the other rows were read at different steps and are behind
-		for (uint64_t gap : { 1, 2, 3, 7, 100, 1000, 2625, 7212 })
+		// the other rows were read at different steps: all but the last
+		// are behind
+		for (uint64_t gap : gaps)
 			CHECK( st.get(gap) != st.default_row() );
 		CHECK( st.blocks_kept() == 0 );
 	}

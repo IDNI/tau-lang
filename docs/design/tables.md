@@ -52,7 +52,11 @@ not the 2^k keys there are:
   and its right half only by a row written after the start of the larger
   block and not after the start of that half. Every other block is dropped:
   when the larger block is built, when the last row with such a stamp is
-  read or written, and when a block starts before the oldest stamp. What
+  read or written, and when a block starts before the oldest stamp. A right
+  half whose left neighbour is missing is not asked about: the oldest stored
+  row was written after the start of that neighbour, or it would be there,
+  and not after the start of the right half, or that would not have been
+  made, so the right half is one that a row takes. What
   stays is exactly the blocks that bringing the stored rows up to date now
   would apply: at most `2*log2(E) + 2` for each stamp in use, however long
   ago the rows were written.
@@ -129,5 +133,8 @@ what a family that is not closed under composition would need; none is in use.
 by key, every bulk function applied to every row at once, on keys listed
 (4 to 16) and on keys of 64 bits. It counts the operations: the blocks a read
 applies and the blocks kept against the blocks that the stamps of the
-stored rows call for, computed by the test itself, also after thousands of
-bulk steps.
+stored rows call for, computed by the test itself. In part of the runs a copy
+of the store is read at every key after every step, which shows that the
+blocks kept are the blocks called for one by one, not only as many. The
+random runs have up to a few hundred bulk steps; two directed cases carry the
+counts to 20,000 and to 100,001 bulk steps.

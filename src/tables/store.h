@@ -163,7 +163,9 @@ struct store {
 		// two finished neighbours of a level make one block of the next. A
 		// left neighbour that is not there (dropped, or never made because
 		// no row was stored) starts before every stored row was written,
-		// and then so does the larger block.
+		// and then so does the larger block. The right neighbour stays for
+		// the oldest stored row, which was written after the start of the
+		// left one and, the right one having been made, not after its own.
 		while (i % 2 == 1) {
 			const fn* right = block(level, i);
 			const fn* left = block(level, i - 1);
