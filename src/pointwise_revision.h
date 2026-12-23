@@ -446,6 +446,8 @@ struct pwr_written_rules {
 	std::set<std::string> others;
 	/// Whether an update gave them.
 	bool update = false;
+	/// Whether they are one of several alternatives the run began with.
+	bool one_of_several = false;
 	/// The rules that share outputs as one form, as a step is asked that they
 	/// go on (interpreter::whole_by_step_).
 	struct whole {

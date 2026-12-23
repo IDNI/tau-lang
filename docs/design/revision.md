@@ -95,6 +95,32 @@ too, so a rule that is replaced leaves. Without it a rule replaced sixteen times
 text of two million characters. With lookbacks an entry is played by its continuation and
 can add something the next one does not; there the list can still grow.
 
+**Where a rule reads an earlier output, a step goes by the age of the texts** (`newest_first_`).
+Every entry holds the newest update, but the order of the entries says nothing about the
+updates before it. Take the rule `o5[t] = i2[t]`, then the update `o7[t] = o5[t-1] && (o7[t] =
+0 || i2[t] = 0)`, then the update `o7[t] = 0`. An early entry is "the new update, and the
+rest where it fits". It can hold o5 = i2 = 1 at this step, and at the next one the older
+update has no answer, for good and for the sake of a rule that is older still. So the list
+says what a step can play, and the texts as they were written (`written_rules_`) say what it
+should keep:
+1. The step takes the entry that keeps the most of the newest texts for good: one played by
+   its continuation, whose rules state these texts (`newest_texts_kept_`). Here it is "both
+   updates", which asks for o5 = 0. Of several with as many it takes the last, which asks the
+   least of the older ones.
+2. It goes through the older texts from the newest to the oldest, and keeps each rule that has
+   an answer beside what it kept before, in some entry. After the rules of a text come the
+   questions about its later steps (below).
+3. The first entry that holds all of this plays. So of the answers that keep as much of the
+   newer texts, the one that changes the fewest outputs is played, as before.
+
+An order of the entries cannot do this. Which of two texts an entry gives up is different from
+step to step, and the entries of a list revised again are made from entries, not from texts.
+
+Three kinds of parts play the first entry that has an answer: one whose rules read no earlier
+output, where no choice at a step costs a later one; one with a goal, as how much of the old is
+kept beside a goal is not a question of age alone; and one with a nested statement, which has no
+rule to ask for.
+
 **The update alone stays where a later one can need it.** `o1 = 0` with the update
 `o1[t] = o1[t-1]` never leaves `o1 = 0`, so the entry "the update alone" is reached by no
 step of this run. A later update that sets `o1` to 1 once makes it the entry in force. It
@@ -289,15 +315,13 @@ no answer (below), and any a[t] satisfies that; where the update alone plays, be
 rule was broken a step before, nothing speaks of the rule at all.
 So a run keeps its rules as they were written, the newest update first and the first
 specification last (`written_rules_`), without those of a part that is played as a list
-of rules or choices (above), which looks at no later step. Before a step plays the alternative it chose, it
-asks for each of them that there are later values with which it holds at the next steps
-(`pwr_rules_asked_later`, `with_rules_asked_later_`): here `i[t] = 1 -> a[t] = c[t]`. A
-rule that has no answer beside the alternative and the rules asked before it gives way,
-and the others are kept. Five things follow from this form.
-- It only chooses among the values the alternative allows. It refuses no update and takes
-  no rule away that the alternative keeps. Written into the rules at the start instead,
-  it would share their outputs, be one part with them, and take the rule about the step
-  before with it where an update overrules it.
+of rules or choices (above), which looks at no later step. A step asks for each of them that
+there are later values with which it holds at the next steps (`pwr_rules_asked_later`,
+`newest_first_`): here `i[t] = 1 -> a[t] = c[t]`. A question that has no answer beside what
+is kept already is dropped, and the others are kept. Five things follow from this form.
+- It only chooses among the values the entries of the list allow, so it refuses no update.
+  Written into the rules at the start instead, it would share their outputs, be one part
+  with them, and take the rule about the step before with it where an update overrules it.
 - What is asked for an older rule does not cost a newer update a later step, as the newer
   one is asked first. The order of a normal form would not do: it follows the names of the
   streams. What single rules ask is not enough either. With `o6[t] = o5[t-1]` and `o7[t] =
