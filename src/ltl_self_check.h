@@ -993,6 +993,18 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 			tr.values[{ in.name, static_cast<int_t>(in.time_point) }]
 				= tau::geth(c);
 		}
+		// The inputs of the universe of programs that a compiled value of
+		// type tau adds are asked of no caller. A program of the value
+		// meets it on every path of them, so they are drawn as well.
+		for (const auto& [v, _] : i.ctx.inputs) {
+			const std::string& name = get_var_name<node>(v->get());
+			if (!is_universe_input_name(name)) continue;
+			const size_t type = i.ctx.type_of(v->get());
+			tref c = draw(type);
+			values[build_in_var_at_n<node>(name, i.time_point, type)] = c;
+			tr.values[{ name, static_cast<int_t>(i.time_point) }]
+				= tau::geth(c);
+		}
 		const int_t now = i.time_point;
 		auto stepped = i.step(values);
 		if (!stepped.has_value()) {
