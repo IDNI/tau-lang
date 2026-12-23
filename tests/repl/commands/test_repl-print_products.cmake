@@ -43,3 +43,14 @@ add_repl_test(print_products-binder_word_and_stream_reads_back
 	"%2: T[\r\n]")
 add_repl_test(print_products-all_and_stream
 	"a & l & l & i[0]:tau = 0" "%1: all&i\\[0\\]:tau = 0[\r\n]")
+# a member of a tuple ends in a word, so the name after it is kept apart:
+# `x.ax.b` is the member b of the member ax of x
+add_repl_test(print_products-two_members
+	"n x.a:tau & x.b = 1" "%1: x[.]a x[.]b = 1[\r\n]")
+add_repl_test(print_products-member_and_name
+	"n x.a:tau & y = 1" "%1: (x[.]a y|yx[.]a) = 1[\r\n]")
+add_repl_test(print_products-member_and_parenthesis
+	"n x.a:tau & (y | z) = 1"
+	"%1: (x[.]a&[(](y[|]z|z[|]y)[)]|[(](y[|]z|z[|]y)[)]x[.]a) = 1[\r\n]")
+add_repl_test(print_products-complemented_member_and_member
+	"n x.a:tau' & x.b = 1" "%1: x[.]a'x[.]b = 1[\r\n]")
