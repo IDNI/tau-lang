@@ -133,8 +133,8 @@ bool qlt_rational::parse(const std::string& s, qlt_rational& out) {
 	std::string t(exact_rational::trim(s));
 
 	// The spellings of qint. A spelling missing here would be read as a name
-	// below: `{infinity}:qlt` was a named point, so that
-	// `sat {infinity}:qlt < {0}:qlt` was T.
+	// below: were `{infinity}:qlt` a named point, `sat {infinity}:qlt < {0}:qlt`
+	// would be T.
 	if (t == "+inf" || t == "inf" || t == "+infinity" || t == "infinity")
 		{ out = make_pos_inf(); return true; }
 	if (t == "-inf" || t == "-infinity")

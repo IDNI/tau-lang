@@ -379,14 +379,14 @@ add_repl_test(overflow_cmd-remainder_by_untyped_zero
 # In review1_function_with_arithmetic and review1_body_with_a_cast (and
 # review2_head_pattern_with_arithmetic, review2_parameter_order) the
 # definition does not type, and the call after it runs as on a line of its
-# own: f is undefined there, so the call is printed (`%1: f(1)`).
+# own: f is undefined there, so the call is printed (`%1: f(1:bv[8])`).
 add_repl_test(overflow_cmd-review1_function_with_arithmetic
 	"overflow off. f(x):bv[8] := x + x. n f({255}:bv[8])"
-	"under overflow off a function cannot do arithmetic.*%1: f\\(1\\)[\r\n]"
+	"under overflow off a function cannot do arithmetic.*%1: f\\(1:bv\\[8\\]\\)[\r\n]"
 	FAIL_REGEX "%2:" REQUIRES bv)
 add_repl_test(overflow_cmd-review1_body_with_a_cast
 	"overflow off. f(x:bv[8]) := (bv[8]) (x + {1}:bv[4]). n f({255}:bv[8])"
-	"under overflow off a function cannot do arithmetic.*%1: f\\(1\\)[\r\n]"
+	"under overflow off a function cannot do arithmetic.*%1: f\\(1:bv\\[8\\]\\)[\r\n]"
 	FAIL_REGEX "%2:" REQUIRES bv)
 add_repl_test(overflow_cmd-review1_argument_of_no_width
 	"overflow off. f(x:bv[8]) := x. n f({200}+{100})"
@@ -457,7 +457,7 @@ add_repl_test(overflow_cmd-review2_head_pattern_with_arithmetic
 # (see review1_function_with_arithmetic)
 add_repl_test(overflow_cmd-review2_parameter_order
 	"overflow off. f(x,y:bv[8]) := (bv[8]) (x+x). n f({255}:bv[8],0)"
-	"under overflow off a function cannot do arithmetic.*%1: f\\(1, 0\\)[\r\n]"
+	"under overflow off a function cannot do arithmetic.*%1: f\\(1:bv\\[8\\], 0\\)[\r\n]"
 	FAIL_REGEX "%2:" REQUIRES bv)
 add_repl_test(overflow_cmd-review2_parameter_type_from_the_body
 	"overflow off. f(x) := x & {255}:bv[8]. normalize f({200}:bv[8]+{100}:bv[8])=f({44}:bv[8])"
