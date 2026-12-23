@@ -3220,7 +3220,7 @@ written:
 | `bf<sbf>`, `bf[2]<bv[8]>` | with arguments and values in the algebra named |
 | `bf[1]<bf[1]<sbf>>` | whose arguments and values are functions themselves |
 | `sbf[2]` | of two arguments in `sbf`, with the values 0 and 1 at the arguments 0 and 1 |
-| `bf[1]<sbf[1]>` | over the finite algebra `sbf[1]`, whose four elements are 0, 1, `{x1}` and `{x1'}` |
+| `bf[1]<sbf[1]>` | over the finite algebra `sbf[1]`, whose four elements are 0, 1, `{x1}:sbf` and `{x1'}:sbf` |
 | `sbf` | an element of `sbf` with any letters, see below |
 
 `bf` and `sbf` differ in the values at 0 and 1: `f(0)` is any element for
@@ -3446,7 +3446,7 @@ qelim ex x:bv[32] ((x & c) = 0 && (x & a) != 0 && (x & b) != 0).
 
 both inequations are helped by a larger `x`, and the equation allows every
 `x` up to `c'`. That largest value serves them both, so the answer needs no
-quantifier: `a&c' != 0 && b&c' != 0`. The same holds for any number of
+quantifier: `a:bv[32] c' != 0 && b:bv[32] c' != 0`. The same holds for any number of
 inequations that want one value of each bit, for a single inequation beside
 any number of equations, and for inequations over different variables that no
 other condition links; for `all`, read equations for inequations and the other
@@ -3475,7 +3475,7 @@ as written and as printed:
 | `1 <= x`                   | `x = 255`, i.e. `x' = 0`                              |
 | `x'`                       | `255 - x`, the bitwise complement                     |
 | `(bv[8]) 1:bv[4]`          | `{15}:bv[8]`: the cast widens `1111` with zeros       |
-| `n {255}:bv[8]`            | prints `1`: an all-ones constant is shown as the top  |
+| `n {255}:bv[8]`            | prints `1:bv[8]`: all ones is shown as the top        |
 
 A value given to an input stream is a number instead: every bare decimal
 given to a bitvector input is the number it names, so `1` given to a `bv[8]`
@@ -4693,7 +4693,7 @@ a bare `bv` is not (a cast `(bv)` takes its width from its atom, see
 "Incomplete type :bv in x:bv = 0. The type needs a parameter." A width is 1 to
 65535: `bv[0]` and `bv[65536]` are refused with "... The parameter is not one
 the type takes.", and so is a parameter on a type that takes none, as in
-`sbf[8]`.
+`qlt[8]`. (`sbf[8]` is a type of functions, see [Types](#types).)
 
 As mentioned, we can have a Tau specification seen as a Boolean algebra element (you can omit
 the type, since `tau` is the default type). For example, the following is a valid
@@ -5599,7 +5599,6 @@ Elements are written as natural language strings inside `{...}:nlang`:
 ```
 { mammals }:nlang
 { large birds }:nlang
-{ X | (Y & Z) }:sbf         # not nlang; use plain strings for nlang
 ```
 
 The content inside `{}` for `nlang` is a natural language phrase, with a small
@@ -6008,7 +6007,7 @@ specification has no older start to write out over infinite traces: its
 statements start at step 0, and a read before step 0 that no time constraint
 covers says nothing there (see [Lookback
 initialization](#lookback-initialization)), so `{ o1[t-1] = 0 }:tau != 0` is
-`T`, and it is `F` under the early-time rule. A covered read moves the start
+`T`. A covered read moves the start
 of no other statement: `{ G o1[t] = 0 && G ([t > 0] -> o2[t-1] = 0) && F ([t =
 0] && o1[t] = 1) }:tau != 0` is `F`, as it is written as an intersection of
 three constants. The index of a recurrence
@@ -6206,12 +6205,10 @@ constraint `T`.
 
 The following is a detailed explanation of the pointwise revision algorithm. Pointwise revision is performed
 at the end of an execution step in which a Tau specification, let's call it `update`, is written
-into the output stream `u`. First, it is checked if `update` is satisfiable. This means that
-for any given input at any given step during execution, there has to exist output satisfying the specification,
-where in this later case the standard definition of satisfiability for a logical formula is meant.
-If `update` is not satisfiable, it normalizes to `F` and no update is applied.
+into the output stream `u`. First, it is checked that `update` is realizable: whatever the inputs are,
+there are outputs at every step that keep it. If there are none, no update is applied.
 
-In case `update` is satisfiable, the following steps are performed:
+Otherwise the following steps are performed:
 
 1) `update` can refer to the steps the run played by using negative numbers in a stream index,
 for example `o1[-k]`. Let `t` be the step the update takes effect at, the one after the step that
@@ -7835,7 +7832,7 @@ python -m ide.server --port 8080 --tau-binary /path/to/tau
 
 | Area       | What you get |
 |------------|-------------|
-| **Compose** | Syntax highlighting, autocomplete of commands, keywords and operators, 8 starter templates, file tabs |
+| **Compose** | Syntax highlighting, autocomplete of commands, keywords and operators, starter templates, file tabs |
 | **Navigate** | Sidebar explorer with the demo scripts of `demos/` (stepped through with `Ctrl+Enter`) and the templates, command palette (`Ctrl+Shift+P`), go to line (`Ctrl+G`) |
 | **Debug**   | `whatis` type inspection, grammar tooltips on hover, the parse tree in the Visualize panel |
 | **Run**     | Execute specs (`Shift+Enter`), evaluate formulas (`Ctrl+Enter`), quick actions (SAT / valid / normalize / DNF / CNF / …) |
@@ -7942,7 +7939,7 @@ default `--host 127.0.0.1` in that case.
 
 2. **Generate from NL** — Describe what you want in plain English and the
    assistant generates complete Tau code.  The generation prompt includes the
-   full grammar, language semantics, 15 worked examples, and common-mistake
+   full grammar, language semantics, worked examples, and common-mistake
    avoidance rules.
 
 3. **Explain code** — Select code (or use the full editor content) and get a
@@ -7961,11 +7958,9 @@ click.
 
 # **Developer infrastructure for ω-categorical synthesis**
 
-The following header (header-only, test-covered) implements the reader of
-the synthesis games `ltlsynt` prints, which the data game reads. The default
-pipeline, the skeleton, the data game and the abstraction, is described under
-[Realizability algorithm](#realizability-algorithm); a `qlt` formula takes it
-like a formula of any other type.
+For readers of the code: some headers and what they are for. How a
+specification is decided is described under
+[Realizability algorithm](#realizability-algorithm).
 
 ## Core synthesis algorithms
 
@@ -8295,8 +8290,7 @@ This is a short list of known issues that will be fixed in a subsequent release:
 
 * **Performance**: faster normalization and satisfiability checking of Tau
   specifications, including the normalization of Boolean functions and of
-  Boolean equations, and complete procedures where the fixpoint enumeration of
-  recurrence relations and the satisfiability fixpoint search are bounded today.
+  Boolean equations.
 * **General Boolean functions**: streams, constants and definitions with Boolean
   functions over an arbitrary base Boolean algebra as values. Today only variables bound
   by `ex` and `all` range over them (see [Functions as variables](#functions-as-variables)),
