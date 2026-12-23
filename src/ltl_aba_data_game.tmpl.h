@@ -4066,18 +4066,22 @@ protected:
 	// for the outputs it lets several points stand at (docs/design/strings.md,
 	// "Which string a program gives"; choose_points does the same without a
 	// game). The outputs are chosen one after the other by their names, the
-	// shorter name first. Beside an output stand the named points and the
-	// values at hand of the streams it is tied to
-	// (code_window::stream::tie); `at_hand` tells of which slots before the
-	// step and of which inputs of the step the player has the value. It takes
-	// - a point that is none of these, when `any` allows one: that of code 0
-	//   or 1, else one no atom names and no value at hand of the type is;
-	// - else the first of these that `any` allows: the named points, the least
-	//   first, the inputs of the step, the values before it, the latest first
-	//   for each stream, the outputs chosen before, each by name.
+	// shorter name first. Beside an output stand the named points and, of the
+	// streams it is tied to (code_window::stream::tie), the inputs of the step
+	// and the values before it as far back as the atoms read each. An output
+	// takes the first that `any` allows of
+	// - the points not beside it: that of code 0, of code 1, then one that no
+	//   atom names and no value of the window is. After one that no output of
+	//   the step has yet the others differ in nothing;
+	// - the named points, the least first, the inputs of the step, the values
+	//   before it, the latest first for each stream, the outputs chosen
+	//   before, each by name.
 	// So the choice follows where a value stands and never what it is.
+	// `known` tells of which slots before the step and of which inputs of the
+	// step the player has a value, `played` of which of them a step gave it.
 	bool pick_outputs(data_bdd::id any, std::vector<int>& bits,
-		const std::function<bool(size_t, size_t)>& at_hand,
+		const std::function<bool(size_t, size_t)>& known,
+		const std::function<bool(size_t, size_t)>& played,
 		const std::vector<bool>* stop = nullptr, uint32_t* met = nullptr)
 	{
 		if (w.named.empty()) return pick(any, bits, stop, met);
@@ -4091,32 +4095,37 @@ protected:
 		for (size_t s : sorted) {
 			if (streams[s].input || !w.has_named_codes(s)) continue;
 			const auto& x = w.streams[s];
-			std::vector<size_t> beside, held;
+			std::vector<size_t> beside, held, given;
 			for (const auto& y : w.streams)
 				if (y.tie == x.tie) beside.insert(beside.end(),
 					y.literals.begin(), y.literals.end());
 			std::ranges::sort(beside);
 			auto add = [&](size_t s2, size_t k) {
-				if (w.streams[s2].tid != x.tid || !w.has_named_codes(s2))
-					return;
+				if (w.streams[s2].tid != x.tid || !w.has_named_codes(s2)
+					|| !known(s2, k)) return;
 				held.push_back(code_of(bits, s2, k));
-				if (w.streams[s2].tie == x.tie)
-					beside.push_back(held.back());
+				if (w.streams[s2].tie == x.tie && played(s2, k)
+					&& k <= w.streams[s2].reach)
+						beside.push_back(held.back());
 			};
+			for (size_t s2 : sorted) if (streams[s2].input) add(s2, 0);
 			for (size_t s2 : sorted)
-				if (streams[s2].input && at_hand(s2, 0)) add(s2, 0);
-			for (size_t s2 : sorted)
-				for (size_t k = 1; k <= w.depth; ++k)
-					if (at_hand(s2, k)) add(s2, k);
-			for (size_t s2 : chosen) add(s2, 0);
-
+				for (size_t k = 1; k <= w.depth; ++k) add(s2, k);
+			std::vector<size_t> copies = beside;
+			for (size_t s2 : chosen) if (w.streams[s2].tid == x.tid) {
+				given.push_back(code_of(bits, s2, 0));
+				if (w.streams[s2].tie == x.tie)
+					copies.push_back(given.back());
+			}
 			std::vector<size_t> codes;
-			for (size_t c : { 0, 1 })
-				if (!std::ranges::contains(beside, c)) codes.push_back(c);
-			size_t other = w.named_count(x.tid);
-			while (std::ranges::contains(held, other)) ++other;
-			codes.push_back(other);
-			codes.insert(codes.end(), beside.begin(), beside.end());
+			auto ended = [&] { return !codes.empty()
+				&& !std::ranges::contains(given, codes.back()); };
+			for (size_t c = 0; !ended(); ++c)
+				if (c < 2 ? !std::ranges::contains(beside, c)
+					: c >= w.named_count(x.tid)
+						&& !std::ranges::contains(held, c))
+							codes.push_back(c);
+			codes.insert(codes.end(), copies.begin(), copies.end());
 			for (size_t c : codes) {
 				if (c >> x.width) continue;
 				std::vector<int> with = bits;
@@ -4355,10 +4364,12 @@ protected:
 		data_bdd::id any = data_bdd::F;
 		for (auto m : moves[i]) any = bdd.disj(any, m);
 		any = bdd.conj(any, order_extensions(*bits, win, slots));
-		auto at_hand = [&](size_t s, size_t k) {
-			return (int_t)k <= t && k <= w.streams[s].reach && win[s][k];
-		};
-		if (bdd.full || !pick_outputs(any, *bits, at_hand))
+		auto known = [&](size_t s, size_t k) {
+			return win[s][k] != nullptr; };
+		// what start_from gives was played, by the run before this game
+		auto played = [&](size_t, size_t k) {
+			return (int_t)k <= t || this->before_given.has_value(); };
+		if (bdd.full || !pick_outputs(any, *bits, known, played))
 			return r.with_error(code::internal_error,
 				"the data game strategy has no move from the history");
 		TAU_TRY(tref d, decode(*bits, win, slots));
@@ -4798,8 +4809,8 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 	}
 	if (bdd.full || !pick(won, start)) return false;
 	// With named codes a state also counts the steps played, up to the
-	// depth of the window: what stands for the steps before the start is no
-	// value an output has beside it (pick_outputs).
+	// depth of the window, those before `from` among them: what stands for
+	// steps before the first one is no value beside an output (pick_outputs).
 	auto aged = [&](std::vector<int> bits, int age) {
 		if (!w.named.empty()) bits.push_back(std::min(age, (int)d));
 		return bits;
@@ -4914,10 +4925,13 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 				}
 				data_bdd::id any = any_move(next, ins, full);
 				if (bdd.full) return false;
-				auto at_hand = [&](size_t s, size_t k) {
-					return k ? kept(s, k) && (int)k <= age : (bool)need[s];
-				};
-				if (!pick_outputs(any, full, at_hand, &open, &split)) {
+				auto known = [&](size_t s, size_t k) {
+					return k ? kept(s, k) : (bool)need[s]; };
+				auto played = [&](size_t, size_t k) {
+					return (int)k <= age; };
+				if (!pick_outputs(any, full, known, played, &open,
+					&split))
+				{
 					if (split != data_bdd::leaf) return branch();
 					return false;
 				}

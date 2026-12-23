@@ -10,8 +10,8 @@ formulas over unknown constants, decided; random programs, decided as games;
 random programs whose outputs the inputs determine, run on texts that look like
 syntax; random programs that leave their outputs a choice, run, with the string
 that the rule of docs/design/strings.md ("Which string a program gives") takes.
-Every answer is computed twice, the second time with one more string,
-which must not change it.
+The answers of the first four parts are computed twice, the second time with one
+more string, which must not change them.
 """
 import argparse
 import functools
@@ -415,24 +415,28 @@ def chosen(ins, outs, f, now, before, tie, named, reach):
     for o in sorted(outs, key=by_name):
         rest = [x for x in outs if x not in got]
         env_o = {**env, **{s(x): y for x, y in got.items()}}
-        hand = ([(x, now[x]) for x in sorted(ins, key=by_name)]
-                + [(x, before[x]) for x in sorted(before, key=by_name)
-                   if reach[x]]
-                + [(x, got[x]) for x in sorted(got, key=by_name)])
         beside = (sorted(named[o], key=by_name)
-                  + [y for x, y in hand if x in tie[o]])
+                  + [now[x] for x in sorted(ins, key=by_name) if x in tie[o]]
+                  + [before[x] for x in sorted(before, key=by_name)
+                     if x in tie[o] and reach[x]])
+        # a window has the last value of every stream, or none of any
+        held = (set(beside) | set().union(*named.values()) | set(now.values())
+                | (set(before.values()) if any(reach.values()) else set()))
 
         def allowed(x):
             return bool(possible([y for y in rest if y != o], f,
                                  {**env_o, s(o): x}))
-        new = least_outside(beside)
-        if len(new) == 1 and new != b'\0':
-            new = least_outside(set(beside) | {y for _, y in hand}
-                                | set().union(*named.values()))
-        copies = [x for x in beside if allowed(x)]
-        got[o] = new if allowed(new) else copies[0]
-        kinds.append('new' if allowed(new) and new in (b'', b'\0') else
-                     'third' if allowed(new) else
+        # one more than there are outputs before it: among so many strings that
+        # do not stand beside it one is no other output's
+        tries = [x for x in (b'', b'\0') if x not in beside]
+        while len(tries) <= len(got):
+            tries.append(least_outside(held | {b'', b'\0'} | set(tries)))
+        new = [x for x in tries if allowed(x)]
+        copies = [x for x in beside + [got[x] for x in sorted(got, key=by_name)
+                                       if x in tie[o]] if allowed(x)]
+        got[o] = (new + copies)[0]
+        kinds.append('new' if new and new[0] in (b'', b'\0') else
+                     'third' if new else
                      'choice' if len(set(copies)) > 1 else 'copy')
     env.update((s(x), y) for x, y in got.items())
     assert O.holds(f, env, list(env.values()))

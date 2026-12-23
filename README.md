@@ -5415,9 +5415,10 @@ A program or `solve` that needs a string nothing names makes one up, the first i
 take of the empty string, `#x00`, `#x01`, ... So `solve x:str != y:str` gives
 `x := { "" }:str` and `y := { #x00 }:str`, and an output that nothing constrains is empty.
 Such a string is predictable; it is no password. Where the specification leaves an output
-nothing but copies, the program takes the first that is allowed by its place, a literal,
-then an input of the step, then an earlier value, each by name, and never by what the
-strings say: `always (o1[t]:str = i1[t]:str || o1[t]:str = i2[t]:str)` gives `i1`
+nothing but copies, the program takes the first that is allowed by its place: a literal,
+then an input of the step, then an earlier value, then another output of the step. Among
+streams the name decides and never what the strings say:
+`always (o1[t]:str = i1[t]:str || o1[t]:str = i2[t]:str)` gives `i1`
 ([the rule](docs/design/strings.md#which-string-a-program-gives)).
 
 On a stream a value stands on a line of its own, without the braces and the type:

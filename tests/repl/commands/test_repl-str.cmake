@@ -136,6 +136,32 @@ add_multiline_repl_test(str-run_makes_up_no_string_beside_the_output
 	"o1\\[0\\] := #x00[\r\n]+o2\\[0\\] := #x00[\r\n]"
 	STDIN "disable benchmarks\\nrun 1 steps G (o1[t]:str != i1[t]:str && o2[t]:str = i2[t]:str).\\n\"\"\\n#x00\\nq\\n"
 	FAIL_REGEX "${_str_fail}" REQUIRES str)
+# Two outputs that nothing compares with each other may be the same string.
+add_multiline_repl_test(str-run_two_outputs_that_differ_from_an_input
+	"o1\\[0\\] := \"\"[\r\n]+o2\\[0\\] := \"\"[\r\n].*o1\\[1\\] := #x00[\r\n]+o2\\[1\\] := #x00[\r\n]"
+	STDIN "disable benchmarks\\nrun 2 steps G (o1[t]:str != i1[t]:str && o2[t]:str != i1[t]:str).\\n\"a\"\\n\"\"\\nq\\n"
+	FAIL_REGEX "${_str_fail}" REQUIRES str)
+# What a stream held at a step stands beside the output as long as the
+# specification reads it, also for a step it names: a condition on the first
+# step alone is over with it, a comparison with the first step is not.
+add_multiline_repl_test(str-run_leaves_the_first_step_behind
+	"o1\\[0\\] := \"\"[\r\n].*o1\\[1\\] := #x00[\r\n].*o1\\[2\\] := \"\"[\r\n].*o1\\[3\\] := #x00[\r\n]"
+	STDIN "disable benchmarks\\nrun 4 steps G (([t = 0] -> o1[t]:str != { \"a\" }:str) && ([t > 0] -> o1[t]:str != o1[t-1]:str)).\\n\\n\\n\\n\\nq\\n"
+	FAIL_REGEX "${_str_fail}" REQUIRES str)
+add_multiline_repl_test(str-run_differs_from_the_first_step
+	"o1\\[0\\] := \"\"[\r\n].*o1\\[1\\] := #x00[\r\n].*o1\\[2\\] := #x01[\r\n].*o1\\[3\\] := #x00[\r\n]"
+	STDIN "disable benchmarks\\nrun 4 steps G ([t > 0] -> (o1[t]:str != o1[0]:str && o1[t]:str != o1[t-1]:str)).\\n\\n\\n\\n\\nq\\n"
+	FAIL_REGEX "${_str_fail}" REQUIRES str)
+# A text on a stream that the output has nothing to do with never gets into it,
+# not as "some other string" either.
+add_multiline_repl_test(str-run_makes_up_no_text_of_another_stream
+	"o1\\[0\\] := #x01[\r\n].*o1\\[1\\] := #x01[\r\n]"
+	STDIN "disable benchmarks\\nrun 2 steps always (o1[t]:str != { \"\" }:str && o1[t]:str != { #x00 }:str && (o2[t]:bv[1] = 1:bv[1] <-> i2[t]:str = { \"a\" }:str) && (o3[t]:bv[1] = 1:bv[1] <-> i3[t]:str = { \"b\" }:str) && ([t > 0] -> (o5[t]:bv[1] = 1:bv[1] <-> i3[t-1]:str = { \"b\" }:str))).\\n\"secret\"\\n\"x\"\\n\"secret\"\\n\"x\"\\nq\\n"
+	FAIL_REGEX "${_str_fail}|o1\\[.\\] := \"" REQUIRES str bv)
+add_multiline_repl_test(str-run_makes_up_no_text_of_another_stream_for_a_goal
+	"o1\\[0\\] := #x01[\r\n].*o1\\[1\\] := #x01[\r\n]"
+	STDIN "disable benchmarks\\nrun 2 steps (always (o1[t]:str != { \"\" }:str && o1[t]:str != { #x00 }:str && (o2[t]:bv[1] = 1:bv[1] <-> i2[t]:str = { \"a\" }:str) && (o3[t]:bv[1] = 1:bv[1] <-> i3[t]:str = { \"b\" }:str) && ([t > 0] -> (o5[t]:bv[1] = 1:bv[1] <-> i3[t-1]:str = { \"b\" }:str)))) && (always sometimes o4[t]:bv[1] = 1:bv[1]).\\n\"secret\"\\n\"x\"\\n\"secret\"\\n\"x\"\\nq\\n"
+	FAIL_REGEX "${_str_fail}|o1\\[.\\] := \"" REQUIRES str bv)
 # An output that nothing constrains is the empty string.
 add_multiline_repl_test(str-run_leaves_an_output_free
 	"o1\\[0\\] := \"\"[\r\n]"

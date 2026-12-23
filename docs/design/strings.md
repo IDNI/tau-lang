@@ -76,33 +76,47 @@ order that depends on the encoding, and a specification that used it would no lo
 A specification can leave a string open: `always o1[t] != i1[t]`. Equality offers an output
 two things only, to be a string it is compared with or to be none of them. The program takes
 the second where it may. At each step the outputs get their strings one after the other, by
-name, a shorter name first. Beside an output stand the strings that the comparisons of the
-specification tie it to, directly or through other streams: the literals, the constants, and
-what those streams hold at this step and as many steps back as the specification reads them.
+name, a shorter name first. **Beside an output** stand the strings that the comparisons of
+the specification tie it to, directly or through other streams: the literals, the inputs of
+the step, and what those streams held as many steps back as the specification reads them. A
+constant `<:c>` counts as the literal it was given as its value.
 
 1. **It makes a string up, if one that does not stand beside the output is allowed**: the
    first of the empty string, `#x00`, `#x01` and so on, a shorter string before a longer one,
    strings of one length by their bytes. So `always ([t > 0] -> o1[t] != o1[t-1])` runs as
-   `""`, `#x00`, `""`. From the third on it also passes over the strings that it holds or
-   the specification names without comparing them with this output.
-2. **Else it gives a copy, the first that is allowed**: of a literal, the least first, a
-   constant, an input of the step, an earlier value, the latest first, an output of the step
-   that has its string already, each kind by name.
+   `""`, `#x00`, `""`, and `always o1[t] != o2[t]` gives `o1` the empty string and `o2`
+   `#x00`. From the third on it also passes over the strings that the specification names, or
+   the program still holds, without comparing them with this output.
+2. **Else it gives a copy, the first that is allowed**: of a literal, the least first; of an
+   input of the step; of an earlier value, the latest first for each stream; of an output of
+   the step that has its string already. Streams of one kind go by name.
 
 **A copy goes by its place and never by what it says.** For
 `always (o1[t] = i1[t] || o1[t] = i2[t])` the program takes `i1`, also when `i2` is shorter or
 empty. If it took the least of the two, whoever writes a reply could have it chosen by making
-it short.
+it short. Only literals go by their text, and those the author of the program wrote.
+
+**A text from outside gets into an output only as such a copy.** The first two strings that
+are made up are the same in every program, and the later ones pass over what the program
+holds: "some other string" must not turn out to be a text that came in on a stream the output
+has nothing to do with.
+
+An output does not avoid the other outputs of its step unless the specification says so:
+`always (o1[t] != i1[t] && o2[t] != i1[t])` gives both the same string. The comparisons are
+those of the specification as Tau keeps it, simplified: after `o1[t] = { "a" }` the condition
+`o2[t] != o1[t]` is kept as `o2[t] != { "a" }`. And where nothing is asked any more, as after
+the step that fulfils `sometimes o1[t] = { "a" }`, nothing stands beside an output, and it is
+the empty string.
 
 The rule stands in the code twice, because a specification of `always` statements runs
 without a game: `choose_points` in `src/interpreter.tmpl.h` tries the strings on the formula
 of the step, `pick_outputs` in `src/ltl_aba_data_game.tmpl.h` the codes on the moves of the
-game. A compiled program always has its moves from the game. Two things follow from that.
+game. A game plays every other specification, and every compiled program. Two things follow.
 Where a goal has to be reached (`sometimes`), the game may allow less at a step than the
 formula does, and then a copy is given that the formula alone would not have forced. And a
-compiled program keeps of the steps before only what the moves of its game read, so it may
-pass over fewer strings than a run; then the strings they make up differ, and both meet the
-specification.
+compiled program keeps of the steps before only what the moves of its game read, so from the
+third made-up string on it may pass over fewer strings than a run; then the two make up
+different strings, and both meet the specification.
 
 In this order every string has finitely many below it, so a least one outside a finite set
 always exists; in the alphabetical order it need not. The choice reads the values present
