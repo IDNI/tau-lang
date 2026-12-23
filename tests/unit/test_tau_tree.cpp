@@ -947,11 +947,12 @@ TEST_SUITE("semantic-error predicates") {
 	}
 
 	TEST_CASE("has_semantic_error aggregates the individual predicates") {
+		// a quantifier around a temporal operator is none
 		tref x = tau::build_variable(std::string("x"), tau_type_id<node_t>());
-		tref bad = tau::build_wff_ex(x, tau::build_wff_always(x_eq_0("x")), false);
-		auto bad_r = has_semantic_error<node_t>(bad);
-		REQUIRE(bad_r.has_value());
-		CHECK(*bad_r);
+		tref outer = tau::build_wff_ex(x, tau::build_wff_always(x_eq_0("x")), false);
+		auto outer_r = has_semantic_error<node_t>(outer);
+		REQUIRE(outer_r.has_value());
+		CHECK(!*outer_r);
 		auto good_r = has_semantic_error<node_t>(
 			get_nso_rr("x=0.").value().main->get());
 		REQUIRE(good_r.has_value());

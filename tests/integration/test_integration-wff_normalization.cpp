@@ -502,8 +502,9 @@ TEST_SUITE("Normalizer reads no implicit always") {
 			" && ((o3[t] = 0) U (o4[t] = 0))") );
 	}
 
-	TEST_CASE("a binder free in a temporal member is refused when read") {
-		CHECK( !get_nso_rr("p(y) := always o1[t] = y. "
+	// the quantifier stands around the always of the definition
+	TEST_CASE("a binder free in a temporal member is read") {
+		CHECK( get_nso_rr("p(y) := always o1[t] = y. "
 			"ex y (y = 0 && p(y)).").has_value() );
 	}
 }
