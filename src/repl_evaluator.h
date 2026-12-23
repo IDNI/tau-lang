@@ -475,6 +475,14 @@ private:
 	/// every other stream's: what type inference found for a stream a
 	/// command only uses ends with that command.
 	void forget_inferred_stream_types(const stream_types_before& before);
+	/// @brief Warns when the line @p src, typed as @p cli, reads a stream
+	/// it writes no type for as the default type, and an earlier line of the
+	/// session had another type for it: a type inside a command ends with
+	/// the command. Once for a stream, and not for the streams the session
+	/// declares or its definitions use, nor for those in @p kept, which
+	/// this line declares.
+	void note_streams_read_as_default(tref cli, const std::string& src,
+		const std::set<std::string>& kept);
 	/// @brief Adds to @p names the stream a declaration @p t names and
 	/// the streams the formula or definition @p t uses.
 	static void add_stream_names(tref t, std::set<std::string>& names);
@@ -843,6 +851,10 @@ private:
 	/// ends with the line (forget_inferred_stream_types), so run_commands
 	/// saves and forgets none of its own then.
 	std::optional<stream_types_before> line_stream_types_;
+	/// The type other than the default an earlier line had for a stream, and
+	/// the streams note_streams_read_as_default has warned of.
+	std::map<std::string, size_t> earlier_stream_types_;
+	std::set<std::string> told_stream_types_;
 	// Set by eval_whole for a source with no console values (`tau -e`):
 	// no later line answers a run that waits for one, so run_commands
 	// ends such a run after its command.

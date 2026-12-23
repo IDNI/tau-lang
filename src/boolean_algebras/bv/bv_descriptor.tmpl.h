@@ -149,6 +149,23 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 			"write {1} for the number one, {-1} or 0' for all ones";
 	}
 
+	/// The warning for a bare `1` at `bv[n]`, n > 1, where a number is meant;
+	/// empty at `bv[1]`, where the top is the number one, and at the types
+	/// that refuse a bare `1` (bare_one_refusal).
+	static std::string bare_one_note(size_t ba_type) {
+		if (!is_bv_type_family<node_t>(ba_type)
+			|| is_int_type_family<node_t>(ba_type)
+			|| is_float_type_family<node_t>(ba_type)) return {};
+		const size_t n = modular_width(ba_type);
+		if (n < 2) return {};
+		const std::string name = "bv[" + std::to_string(n) + "]";
+		return "1 is the top element of " + name + ", all bits set ("
+			+ (n < 64 ? std::to_string((uint64_t{ 1 } << n) - 1)
+				: "2^" + std::to_string(n) + " - 1")
+			+ "); the number one is {1}:" + name + " (0' says all bits set "
+			"without this warning)";
+	}
+
 	/// The bottom and the top of `bv[n]` are the least and the greatest
 	/// value; those of `int[n]` are 0 and -1, those of `float[e,p]` +0 and
 	/// a NaN.

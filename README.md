@@ -3537,6 +3537,12 @@ A bare `1` in the formula is still all ones: `G((i1[t]:bv[8] = 1) ?
 (o1[t]:bv[8] = {1}:bv[8]) : (o1[t]:bv[8] = {0}:bv[8]))` writes `{ 1 }` for the
 input `255` and `0` for the input `1`.
 
+Tau warns about a bare `1` at `bv[n]`, `n > 1`, that stands where a number is
+likely meant: beside `+ - * / % << >> & | ^`, `min` or `max`, in an order, in a
+call, and in an equation with a term that is no Boolean combination, as in
+`x:bv[3] = 1` or `x >> 1`, a shift by 7. In `x | x' = 1` the top is meant and
+nothing is said. `0'` and `1:bv[3]` write all ones without the warning.
+
 Prefer braced constants (`{ #x01 }`, `{1}:bv[8]`) whenever a number is
 intended, and read a bare `1` in a printed formula as "all ones". Any other
 bare numeral is a syntax error: write `{255}:bv[8]`, not `255`. The
@@ -7469,7 +7475,10 @@ replaced since no longer counts) and an ADT type. A stored formula (`%1`)
 keeps the types written in it. After `sat G o[t]:bv[1] = 0`,
 `sat G (o[t] != 0 && o[t] != 1)` reads `o` with the default type, as in a
 fresh session; after `o : bv[1] := out console` it reads `o` as `bv[1]`. A
-declaration without a type (`o := out console`) gives the stream none.
+declaration without a type (`o := out console`) gives the stream none. A
+stream read without a type by a later line is of the default type then, and Tau
+says so once when an earlier line had it with another one: `o1 is read as tau
+here; in an earlier command it was sbf`.
 
 ## **Memory related commands**
 

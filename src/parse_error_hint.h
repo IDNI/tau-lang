@@ -296,6 +296,10 @@ inline std::string classify_parse_error(const std::string& formula,
 	// a bv operand beside a bare numeral, as in `o1[t]:bv[8] = 255`
 	static const std::regex re_bare_bv_numeral(
 		R"(:\s*bv\s*\[\s*(\d+)\s*\]\s*(?:!?=|!?<=?|!?>=?|[-+*/%])\s*(\d+)\b)");
+	// beside int[n] or a floating-point type, with a sign and a fraction
+	static const std::regex re_bare_signed_numeral(
+		R"(:\s*(int\s*\[\s*\d+\s*\]|f16|f32|f64|f128|float\s*\[\s*\d+\s*,\s*\d+\s*\]))"
+		R"(\s*(?:!?=|!?<=?|!?>=?|[-+*/%])\s*(-?)\s*(\d+(?:\.\d+)?))");
 
 	// The input as the grammar reads it: the text of comments, strings and
 	// constants is blank, so a `#` or a bracket inside a constant is no
@@ -331,6 +335,20 @@ inline std::string classify_parse_error(const std::string& formula,
 			return "a bitvector constant other than 0 and 1 is "
 				"written with its type: { " + n + " }:bv["
 				+ (*it)[1].str() + "]";
+	}
+	if (regex_ok) for (auto it = std::sregex_iterator(code.begin(),
+		code.end(), re_bare_signed_numeral);
+		it != std::sregex_iterator(); ++it)
+	{
+		std::string type = (*it)[1].str(), n = (*it)[3].str();
+		const std::string sign = (*it)[2].str();
+		if (sign.empty() && (n == "0" || n == "1")) continue;
+		std::erase_if(type, [](char c) {
+			return std::isspace(static_cast<unsigned char>(c)); });
+		if (!type.starts_with("int") && n.find('.') == std::string::npos)
+			n += ".0";
+		return "a number is written in braces with its type: { " + sign + n
+			+ " }:" + type;
 	}
 
 	// A misspelled command: the first word is one edit away from a command

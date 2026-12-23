@@ -1457,6 +1457,8 @@ void repl_evaluator<BAs...>::reset_cmd() {
 	io_defs.clear();
 	type_defs.clear();
 	names = {};
+	earlier_stream_types_.clear();
+	told_stream_types_.clear();
 	opt.overflow_off = !overflow_on_by_default;
 	arith_overflow_off = opt.overflow_off;
 	opt.rounding = float_core::rounding::even;
@@ -4673,6 +4675,7 @@ int repl_evaluator<BAs...>::run_commands(const std::string& src,
 					add_stream_names((cmd | tt::only_child).value(),
 						before.kept);
 		}
+		note_streams_read_as_default(cli, src, before.kept);
 		// the sum of the lengths, once for the line, not once per command
 		const long double total = reading_total(lengths, commands.size());
 		for (size_t i = 0; i < commands.size(); ++i) {
@@ -4761,6 +4764,85 @@ const std::vector<std::string>& repl_evaluator<BAs...>::stored_stream_names(
 	slot.first = d;
 	slot.second.assign(names.begin(), names.end());
 	return slot.second;
+}
+
+/// The first place of the stream @p name in the text @p src, with its index,
+/// as in `o1[t-1]`; empty when the text writes a type for the stream
+/// somewhere (`o1[0]:sbf`) or does not name it.
+inline std::string stream_written_without_type(const std::string& src,
+	const std::string& name)
+{
+	auto word = [](char c) {
+		return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+	auto space = [](char c) {
+		return std::isspace(static_cast<unsigned char>(c)) != 0; };
+	std::string first;
+	for (size_t at = src.find(name); at != std::string::npos;
+		at = src.find(name, at + 1))
+	{
+		size_t end = at + name.size();
+		if ((at && word(src[at - 1]))
+			|| (end < src.size() && word(src[end]))) continue;
+		if (end < src.size() && src[end] == '[') {
+			end = src.find(']', end);
+			if (end == std::string::npos) break;
+			++end;
+		}
+		size_t next = end;
+		while (next < src.size() && space(src[next])) ++next;
+		if (next < src.size() && src[next] == ':'
+			&& (next + 1 == src.size() || src[next + 1] != '='))
+				return {};
+		if (first.empty()) first = src.substr(at, end - at);
+	}
+	return first;
+}
+
+/** @internal @copydoc repl_evaluator::note_streams_read_as_default @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+void repl_evaluator<BAs...>::note_streams_read_as_default(tref cli,
+	const std::string& src, const std::set<std::string>& kept)
+{
+	if (!cli) return;
+	std::map<std::string, size_t> types;
+	auto collect = [&](tref v) {
+		const auto& t = tau::get(v);
+		if (t.is(tau::variable) && is_io_var<node>(v) && t.get_ba_type()
+			&& !is_untyped<node>(t.get_ba_type()))
+				types.emplace(get_var_name<node>(v), t.get_ba_type());
+		return true;
+	};
+	pre_order<node>(cli).visit(collect);
+	if (types.empty()) return;
+	std::set<std::string> session = kept;
+	for (const auto* defs : { &io_defs, &rr_defs })
+		for (const htref& d : *defs)
+			for (const auto& n : stored_stream_names(d)) session.insert(n);
+	const size_t standard = default_type_id<node>();
+	for (const auto& [name, type] : types) {
+		if (is_reserved_stream_name(name) || session.contains(name)
+			|| session.contains(name.substr(0, name.find('.')))) continue;
+		if (type != standard) {
+			earlier_stream_types_[name] = type;
+			continue;
+		}
+		const auto had = earlier_stream_types_.find(name);
+		if (had == earlier_stream_types_.end()
+			|| told_stream_types_.contains(name)) continue;
+		const std::string written = stream_written_without_type(src, name);
+		if (written.empty()) continue;
+		auto name_of = [](size_t id) {
+			std::string s = ba_types<node>::name_or_invalid(id);
+			if (!s.empty() && s.front() == ':') s.erase(0, 1);
+			return s;
+		};
+		const std::string was = name_of(had->second);
+		told_stream_types_.insert(name);
+		print_warning(name + " is read as " + name_of(standard)
+			+ " here; in an earlier command it was " + was + " (declare it "
+			"once, or write " + written + ":" + was + ")");
+	}
 }
 
 /** @internal @copydoc repl_evaluator::forget_inferred_stream_types @endinternal */

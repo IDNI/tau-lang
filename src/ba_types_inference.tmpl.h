@@ -801,6 +801,59 @@ std::optional<std::pair<tref, std::string>> bare_one_refused(tref n) {
 		tau::get(bad).get_ba_type()) };
 }
 
+// Whether the text of @p n writes a `1` without its type. In a tree typed
+// before, a definition of the session or an entry of the history, each has one.
+template <NodeType node>
+bool writes_bare_one(tref n) {
+	return tree<node>::get(n).find_top([](tref x) {
+		const auto& t = tree<node>::get(x);
+		return t.is(tree<node>::bf_t) && t.get_ba_type() == 0;
+	}) != nullptr;
+}
+
+// The warnings for the bare `1`s of the typed tree @p n that stand where a
+// number is meant at a type whose top is not the number one
+// (pack_bare_one_note), one for each type: beside an operator, in an order, in
+// a call, and in an equation with a term that is no Boolean combination. In
+// `x | y = 1` and `x' = 1` it is the top of the algebra.
+template <NodeType node>
+std::vector<std::string> bare_one_notes(tref n) {
+	using tau = tree<node>;
+	auto one = [](tref x) {
+		const auto& t = tau::get(x);
+		return t.is(tau::bf) && t.has_child() && t.child_is(tau::bf_t); };
+	auto boolean = [](tref x) {
+		const auto& t = tau::get(x);
+		if (!t.is(tau::bf) || !t.has_child()) return false;
+		switch (t.first_tree().value.nt) {
+		case tau::bf_t: case tau::bf_f: case tau::bf_neg:
+		case tau::bf_and: case tau::bf_or: case tau::bf_xor:
+		case tau::bf_nand: case tau::bf_nor: case tau::bf_xnor:
+			return true;
+		default: return false;
+		}
+	};
+	std::vector<std::string> notes;
+	auto f = [&](tref x) {
+		const auto& t = tau::get(x);
+		// `1'` is 0, however it is meant
+		if (t.is(tau::bf_neg)) return true;
+		const trefs ch = t.get_children();
+		for (size_t i = 0; i < ch.size(); ++i) {
+			if (!one(ch[i])) continue;
+			if ((t.is(tau::bf_eq) || t.is(tau::bf_neq)) && ch.size() == 2
+				&& boolean(ch[1 - i])) continue;
+			std::string note = pack_bare_one_note<node>(
+				tau::get(ch[i]).get_ba_type());
+			if (!note.empty() && std::ranges::find(notes, note)
+				== notes.end()) notes.push_back(std::move(note));
+		}
+		return true;
+	};
+	pre_order<node>(n).search_unique(f);
+	return notes;
+}
+
 // @p n with each constant that its type reads as a constant symbol, not a
 // value (pack_constant_symbol: a qlt named point `{c}`), replaced by the
 // uninterpreted constant it is (`<:c>` of its type): one constant per name,
@@ -3571,6 +3624,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	std::map<size_t, size_t> written;
 	n = functional_binders_apart<node>(n, written);
 	n = typed_tops_as_constants<node>(n);
+	const bool bare_ones = options.diagnostics && writes_bare_one<node>(n);
 	// (under `overflow off` an amount is a written number, read as one)
 	if (!options.off_state) n = shift_counts_apart<node>(n, resolver);
 	auto restored = [&written](tref r) {
@@ -5116,6 +5170,11 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		return
 			std::pair<tref, subtree_map<node, size_t>>{ nullptr, subtree_map<node, size_t>{} };
 	}
+	if (bare_ones) for (const std::string& note : bare_one_notes<node>(new_n))
+		if (std::ranges::none_of(options.diagnostics->nodes(),
+			[&](const auto& said) {
+				return options.diagnostics->str(said.key) == note; }))
+					options.diagnostics->warning(note);
 	new_n = constants_as_symbols<node>(new_n);
 
 	auto n_global_scope = resolver.current_types();
