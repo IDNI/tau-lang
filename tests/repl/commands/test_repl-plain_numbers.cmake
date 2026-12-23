@@ -107,6 +107,15 @@ add_repl_test(plain_numbers-name_after_since "n y = G3 S U2:bv[8] = x"
 	"%1: y = G3 S x:bv\\[8\\] = U2[\r\n]")
 add_repl_test(plain_numbers-name_after_a_letter "n x = z S aU2:bv[8] = y"
 	"%1: x = z S y:bv\\[8\\] = aU2[\r\n]")
+# A stream with such a name is declared with its type.
+foreach(_name oG2 doorH2 iS3)
+	add_repl_test(plain_numbers-declared_stream_${_name}
+		"${_name}:bv[8] := out console. n G (${_name}[t] = { 1 }:bv[8])"
+		"%1: always ${_name}\\[t\\]:bv\\[8\\] = \\{ 1 \\}:bv\\[8\\][\r\n]")
+endforeach()
+add_repl_test(plain_numbers-declared_stream_GG2
+	"GG2:bv[8] := out console. n G (GG2[t] = { 1 }:bv[8])"
+	"%1: always \\(GG2\\[t\\]:bv\\[8\\]\\) = \\{ 1 \\}:bv\\[8\\][\r\n]")
 # A type and a constant with such a name, beside a conditional.
 add_repl_test(plain_numbers-type_beside_a_conditional
 	"type H2 = { a: bv[8], b: bv[8] }. p : H2 := in console. n a = 0 ? b = 0 : b = 0"

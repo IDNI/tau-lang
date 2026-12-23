@@ -313,6 +313,32 @@ inline bool opens_replacement(const std::string& text, size_t open) {
 	return false;
 }
 
+/// Whether `:=` stands at @p at in @p text, or a type and then `:=`: the word before
+/// @p at is what a declaration or a definition is about, as in
+/// `oG2:bv[8] := out console`.
+inline bool states_word(const std::string& text, size_t at) {
+	auto skip = [&](auto of_kind) {
+		while (at < text.size() && of_kind(text[at])) ++at; };
+	auto blank = [](char c) { return is_space(c) || c == '~'; };
+	if (text.compare(at, 2, ":=") == 0) return true;
+	if (at >= text.size() || text[at] != ':') return false;
+	++at;
+	skip(blank);
+	skip(in_word);
+	skip(blank);
+	// `bv[8]`, `bf<sbf>`, `bf[2]<sbf>`
+	for (const auto [open, close] : { std::pair{ '[', ']' },
+		std::pair{ '<', '>' } })
+	{
+		if (at >= text.size() || text[at] != open) continue;
+		const size_t end = text.find(close, at);
+		if (end == text.npos) return false;
+		at = end + 1;
+		skip(blank);
+	}
+	return text.compare(at, 2, ":=") == 0;
+}
+
 /// Whether the ':' at @p colon stands in an uninterpreted constant whose name
 /// ends at @p right, `<: G2>` or `<a : G2>`.
 inline bool in_constant_name(const std::string& text, size_t colon, size_t right) {
@@ -370,8 +396,9 @@ inline void mark_variables(const std::string& written, std::string& out) {
 		size_t right = end; // past a comment too
 		while (right < text.size()
 			&& (is_space(text[right]) || text[right] == '~')) ++right;
-		// the type of a declaration, `p : H2 := in console`, beside a conditional
-		if (text.compare(right, 2, ":=") == 0
+		// a declared stream, and its type in `p : H2 := in console` beside a
+		// conditional
+		if (states_word(text, right)
 			|| (ahead == ':' && in_constant_name(text, left - 1, right)))
 				continue;
 		const bool compared = right < text.size()
