@@ -7113,6 +7113,20 @@ std::pair<tref, tref> interpreter<node>::decide_missing_reads_(tref update)
 			part, true);
 		if (open) return { nullptr, open };
 	}
+	// An always statement of the update that its time constraints make false
+	// at a step before its lookback, as `always ([t >= 2] && o[t-2] = 1)` at
+	// step 0, has no program: the update is F. The revision reads such a
+	// statement from its lookback on where the run has no value of the step.
+	trefs statements;
+	::idni::tau_lang::gather_top_conjuncts<node>(update, statements);
+	for (tref st : statements) {
+		if (!is_child<node>(st, tau::wff_always)) continue;
+		tref body = tau::get(st)[0].first();
+		if (zero_has_temporal<node>(body)) continue;
+		for (int_t j = 0, k = zero_lookback<node>(body); j < k; ++j)
+			if (zero_at<node>(body, j, false, true, &missing).kind
+				== zero_value::f_v) return { tau::_F(), nullptr };
+	}
 	subtree_map<node, tref> m;
 	for (tref st : tau::get(update).select_top([&](tref n) {
 		return is_atomic_fm<node>(n) || ((is_child<node>(n, tau::wff_always)
