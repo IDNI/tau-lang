@@ -423,10 +423,12 @@ tref pwr_fixed_at_their_step(tref body, const int_t start_time) {
  * gives way there and keeps the body at every other step. `ex o.` over the
  * relative outputs `o[t]` does not see that a fixed position is one of them
  * at its own step, and `always (body && update)` holds nowhere when one
- * step refutes it. So the steps from @p start_time on are cut where the update
- * names one:
- * - at a step it reads as a fixed position, `ex o.` is read with both bodies
- *   at that step, and the body is asked there where it holds. The later steps
+ * step refutes it. Nor does it where the body names the step, as one an earlier
+ * update asked for: `o1[3] = 1` can hold with an update that no other step of
+ * the body holds with. So the steps from @p start_time on are cut where the
+ * update or the body names one:
+ * - at a step the update reads as a fixed position, `ex o.` is read with both
+ *   bodies at that step, and the body is asked there where it holds. The later steps
  *   the update names are not played yet: their outputs are still to be
  *   chosen, each after the inputs of its step (`o1[2] = o1[1]` refutes no value
  *   of o1[1]);
@@ -435,7 +437,7 @@ tref pwr_fixed_at_their_step(tref body, const int_t start_time) {
  *   on more than the step is left to the caller, but with @p by_played for
  *   one that reads an output of a step before: the body is asked there
  *   where the values played let it hold with the update.
- * An update that names no step leaves the body as it is.
+ * Where neither names a step from @p start_time on, the body stays as it is.
  * @tparam node Tree node type.
  * @param written A non-temporal formula, the running always body.
  * @param update A non-temporal formula, the always body of the update, with
@@ -494,8 +496,8 @@ result<tref> pwr_free_where_named(tref written, tref update,
 			&& get_io_time_point<node>(v) >= start_time)
 				points.insert(get_io_time_point<node>(v));
 	cut_at_constraints(update);
-	if (points.empty() && cuts.empty()) return r.with_value(written);
 	cut_at_constraints(body);
+	if (points.empty() && cuts.empty()) return r.with_value(written);
 	for (int_t p : points) cut(static_cast<size_t>(p)),
 		cut(static_cast<size_t>(p) + 1);
 	cuts.insert(start_time);

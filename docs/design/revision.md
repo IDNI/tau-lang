@@ -104,6 +104,10 @@ knows of, and with `o2[t] = o1[t-1]` running it keeps the rule through `o2[2] = 
 playing `o1 = 1` before. So the rule stays whole when it has a program with the update from
 the values played (`alternative_plays_`), and gives way only else. Always freeing it is
 simpler and breaks rules without need; always asking it whole loses them.
+The running rules can name a later step too, as an earlier update leaves it: with
+`o5[2] = 1` and `o8 = i5` in force, `o5 = o8` holds with both at step 2 where i5 is 1, and
+the old rule of o5 may hold with it nowhere else. Those steps are cut in the same way, or
+the conflict at the others would take what was asked of step 2 along.
 
 **Two ways to play it.**
 

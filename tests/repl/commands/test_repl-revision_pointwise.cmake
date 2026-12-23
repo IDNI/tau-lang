@@ -1384,6 +1384,32 @@ add_multiline_repl_test(revision_pointwise-a_later_step_named_inside_two_steps
 	FAIL_REGEX "Error|no update was performed|Assertion|Aborted"
 	REQUIRES bv)
 
+# A later step an earlier update asked for is kept where it holds with the next
+# update, though the rules beside it hold with that update at no other step: o8
+# copies i5 and o5 is its complement, but 1 at step 2, where i5 is 1.
+foreach(_first "by_position@o5[1]:bv[2] = {1}:bv[2]"
+	"by_constraint@G ([t = 1] -> o5[t]:bv[2] = {1}:bv[2])")
+	string(REGEX REPLACE "@.*" "" _name "${_first}")
+	string(REGEX REPLACE "^[^@]*@" "" _first "${_first}")
+	add_raw_repl_test(revision_pointwise-a_step_of_the_run_holds_with_the_update_${_name}
+		"printf '${_first}\\nG (o5[t]:bv[2] = o8[t]:bv[2])\\nF\\n' > a_step_${_name}_i0.txt; printf '0\\n0\\n{1}\\n' > a_step_${_name}_i5.txt; printf 'i0 : tau := in file(\"a_step_${_name}_i0.txt\")\\ni5 : bv[2] := in file(\"a_step_${_name}_i5.txt\")\\nrun 3 steps G (u[t]:tau = i0[t]:tau) && G (o8[t]:bv[2] = i5[t]:bv[2]) && G (o5[t]:bv[2] = i5[t]:bv[2]'\\'')\\nq\\n' | ${TAU_RUN}; r=$?; rm -f a_step_${_name}_i0.txt a_step_${_name}_i5.txt; exit $r"
+		"o5\\[2\\] := { 1 }\n.*o8\\[2\\] := { 1 }\n"
+		FAIL_REGEX "Error|no update was performed|Assertion|Aborted"
+		REQUIRES bv hostfs)
+endforeach()
+# The same in a run the game plays: o7 keeps its value, 0, but is 1 at step 3 and
+# from then on. The last update asks nothing while i9 is 0.
+foreach(_first "by_position@o7[1]:bv[1] = 1"
+	"by_constraint@G ([t = 1] -> o7[t]:bv[1] = 1)")
+	string(REGEX REPLACE "@.*" "" _name "${_first}")
+	string(REGEX REPLACE "^[^@]*@" "" _first "${_first}")
+	add_raw_repl_test(revision_pointwise-a_step_of_the_run_holds_with_the_update_${_name}_game
+		"printf 'G ([t > 0] -> o7[t]:bv[1] = o7[t-1]:bv[1])\\n${_first}\\nG (i9[t]:bv[1] != 0 -> o7[t]:bv[1] = 0)\\nF\\nF\\n' > a_step_${_name}_game_i0.txt; printf '0\\n0\\n0\\n0\\n0\\n' > a_step_${_name}_game_i9.txt; printf 'i0 : tau := in file(\"a_step_${_name}_game_i0.txt\")\\ni9 : bv[1] := in file(\"a_step_${_name}_game_i9.txt\")\\nrun 5 steps G (u[t]:tau = i0[t]:tau) && G (o6[t]:bv[1] = i9[t]:bv[1])\\nq\\n' | ${TAU_RUN}; r=$?; rm -f a_step_${_name}_game_i0.txt a_step_${_name}_game_i9.txt; exit $r"
+		"o7\\[2\\] := 0\n.*o7\\[3\\] := 1\n.*o7\\[4\\] := 1\n"
+		FAIL_REGEX "Error|no update was performed|Assertion|Aborted"
+		REQUIRES bv hostfs)
+endforeach()
+
 # An update that relates two fixed steps asks nothing at the first of them: the
 # later output is still to be chosen. Where the rule `o5 = i9` agrees with it, the
 # rule is kept at every step; elsewhere it gives way at the later step only.
