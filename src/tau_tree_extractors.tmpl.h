@@ -2127,14 +2127,17 @@ bool calls_end_statically(tref e, const rewriter::rules& rules,
 	// that no call with its arguments repeats, and the walk to its bound
 	// would take ever longer terms.
 	std::set<rr_sig> by_indexes;
+	// the relations that a rule defines
+	std::set<rr_sig> has_rule;
 	{
 		std::set<rr_sig> reads_arguments;
 		for (const auto& [head, _] : rules)
 			if (tref h = unwrap_to_ref<node>(head->get())) {
-				by_indexes.insert(get_rr_sig<node>(h));
+				has_rule.insert(get_rr_sig<node>(h));
 				if (!takes_any_arguments(h))
 					reads_arguments.insert(get_rr_sig<node>(h));
 			}
+		by_indexes = has_rule;
 		for (bool grew = !reads_arguments.empty(); grew; ) {
 			grew = false;
 			for (const auto& [head, body] : rules) {
@@ -2220,6 +2223,11 @@ bool calls_end_statically(tref e, const rewriter::rules& rules,
 	auto enter = [&](tref c) {
 		if (++steps > max_steps) return false;
 		check_limits();
+		// The rules can rewrite the calls in the arguments of c without
+		// end, and c is left all the same when no rule defines its
+		// relation: `u[n-1](r[n-1](x))` by the rules of r alone.
+		if (const tref rf = tt(tau::get(c).first()) | tau::ref | tt::ref;
+			rf && !has_rule.contains(get_rr_sig<node>(rf))) return false;
 		const tref key = repeat_key(c);
 		if (key && lowered_on_path.contains(key)) {
 			// the cycle of a looping relation grows as the cycle of a

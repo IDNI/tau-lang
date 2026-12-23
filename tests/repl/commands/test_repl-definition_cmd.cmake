@@ -537,10 +537,9 @@ add_repl_test(definitions-fixed_point_unrelated_cycle
 
 # A fixed point call whose rule changes its argument, with a call of another
 # relation in that argument. The enumeration follows only the relations the
-# called one reaches, so it met f(x) as a call without a definition and the
-# command was refused, while q(x) and q[2](f(x)) had their answers. The value
-# of f(x) is put in first; so is that of a call at an index, and of one that is
-# a fixed point call again. q(v) is v = 0 || v = 1, and r(v) is 1.
+# called one reaches, so the value of f(x) is put in before it; so is that of a
+# call at an index, and of one that is a fixed point call again. q(v) is
+# v = 0 || v = 1, and r(v) is 1.
 set(_fp_grow "q[0](v:sbf) := v = 0. q[n](v:sbf) := q[n-1](v') || q[n-1](v)")
 set(_fp_value "s[0](v:bv[2]) := v != { 1 }. s[n](v:bv[2]) := s[n-1](v * { 3 }). h[0](v:bv[2]) := v + v. h[n](v:bv[2]) := h[n-1](v)")
 add_repl_test(definitions-fixed_point_call_of_a_function_in_its_argument
@@ -558,16 +557,30 @@ add_repl_test(definitions-fixed_point_term_call_of_a_function_in_its_argument
 add_repl_test(definitions-fixed_point_call_over_bitvectors
 	"p[0](v:bv[2]) := v = 0. p[n](v:bv[2]) := p[n-1](v') || p[n-1](v). f(z:bv[2]) := z + z. valid all x:bv[2] (p(f(x)) <-> x = 0 || x = { 2 }:bv[2])"
 	"%[0-9]+: T[\r\n]" FAIL_REGEX "rror|unresolved" TIMEOUT 60 REQUIRES bv)
-# A fixed point in the argument was read as opaque as well. s alternates at a
-# value it knows nothing of, so s(h(x)) was the F of a loop, while h(x) is
-# x + x, which is even, and s holds at every even value.
+# A fixed point in the argument is put in too: h(x) is x + x, which is even, and
+# s holds at every even value. At a value it knows nothing of s alternates,
+# which is a loop, whose value is F.
 add_repl_test(definitions-fixed_point_call_reads_the_fixed_point_in_its_argument
 	"${_fp_value}. valid all x:bv[2] s(h(x))"
 	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|rror|unresolved" TIMEOUT 60 REQUIRES bv)
-# a control: a call without a definition is refused as before
+# a control: a call without a definition is refused
 add_repl_test(definitions-fixed_point_call_undefined_in_its_argument
 	"${_fp_grow}. sat ex x:sbf q(u(x))"
 	"no definition applies" FAIL_REGEX "%[0-9]+: " TIMEOUT 60)
+# A recurrence whose value depends on itself, through the argument of another
+# one or its own: the call of it stays opaque there, and the command ends.
+set(_fp_circular "q[0](v:sbf) := v. q[n](v:sbf) := q[n-1](v). h[0](x:sbf) := x. h[n](x:sbf) := q(h(x))")
+add_repl_test(definitions-fixed_point_of_a_value_that_depends_on_itself
+	"${_fp_circular}. sat ex x:sbf h(x) = 0"
+	"no definition applies" FAIL_REGEX "%[0-9]+: |limit|Segmentation|Aborted"
+	TIMEOUT 60)
+add_repl_test(definitions-fixed_point_of_a_value_that_depends_on_itself_normalized
+	"${_fp_circular}. n h(x:sbf)" "%[0-9]+: [^\r\n]*h[(]"
+	FAIL_REGEX "limit|Segmentation|Aborted" TIMEOUT 60)
+# a control: two relations without the circle
+add_repl_test(definitions-fixed_point_of_a_fixed_point_without_a_circle
+	"q[0](v:sbf) := v. q[n](v:sbf) := q[n-1](v). h[0](x:sbf) := x. h[n](x:sbf) := h[n-1](x). valid all x:sbf q(h(x)) = x"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|rror|limit" TIMEOUT 60)
 
 # sat and valid decide a fixed point call as normalize reads it. Their time
 # check writes the calls out with the hooks off; the enumeration there
@@ -594,9 +607,9 @@ add_repl_test(definitions-fixed_point_term_call_valid
 
 # A decision reads the specification as written first, with nothing folded.
 # The enumeration of a fixed point call folds what it rebuilds, `{1}` over
-# bv[1] to 1 and `x + {0}` to x, and took the fold for a rule that rewrote the
-# call: no rule matches a call read so, which it then never said, and every
-# index gave a new value without end. The control has nothing to fold.
+# bv[1] to 1 and `x + {0}` to x, and a fold is no rule that rewrites the call:
+# a call that is folded only, at every index, has no rule. The control has
+# nothing to fold.
 set(_fp_id "p[n](y:bv[2]) := p[n-1](y). p[0](y:bv[2]) := y = ")
 add_repl_test(definitions-fixed_point_call_at_a_written_one
 	"${_fp_id} 1. sat p({3}:bv[2])" "%[0-9]+: T[\r\n]"
@@ -1056,11 +1069,11 @@ add_repl_test(definitions-body_calls_a_relation_calling_itself_on_new_arguments
 	FAIL_REGEX "Error|Assertion|Segmentation|Aborted" TIMEOUT 60)
 
 # The same for a recurrence that calls itself at n - 1 with a longer argument,
-# as `u[n-1](r[n-1](x))` does: where no head reads an argument, the indexes
+# as `u[n-1](r[n-1](x))` does. Where no head reads an argument, the indexes
 # alone select the rules, and a call at a lower index is a repeat whatever its
-# arguments. The time check of a body stated after r ran towards its step
-# bound over ever longer terms, and the definition was never taken. r is x and
-# x' in turns, so that u[2] is u[0] of x'.
+# arguments; and a call of a relation that no rule at hand defines is left,
+# however its argument is rewritten: u has no rule yet when its own body is
+# checked. r is x and x' in turns, so that u[2] is u[0] of x'.
 set(_longer "r[0](y:sbf) := y. r[n](y:sbf) := r[n-1](y)'. u[0](x:sbf) := x = 0. u[n](x:sbf) := u[n-1](r[n-1](x)).")
 add_repl_test(definitions-recurrence_on_a_recurrence_in_its_argument
 	"${_longer} valid all x:sbf (u[2](x) <-> x = 1)" "%[0-9]+: T[\r\n]"
@@ -1068,6 +1081,12 @@ add_repl_test(definitions-recurrence_on_a_recurrence_in_its_argument
 	TIMEOUT 60)
 add_repl_test(definitions-recurrence_on_a_double_recurrence_in_its_argument
 	"q[0](y:sbf) := y. q[n](y:sbf) := q[n-1](q[n-1](y)). g[0](x:sbf) := x = 0. g[n](x:sbf) := g[n-1](q[n-1](x)). valid all x:sbf (g[2](x) <-> x = 0)"
+	"%[0-9]+: T[\r\n]"
+	FAIL_REGEX "%[0-9]+: F|limit|Error|Assertion|Segmentation|Aborted"
+	TIMEOUT 60)
+# a definition that calls such a recurrence, whose rules are then all at hand
+add_repl_test(definitions-call_of_a_recurrence_on_a_recurrence_in_its_argument
+	"${_longer} w[0](x:sbf) := T. w[n](x:sbf) := u[n](x). valid all x:sbf (w[2](x) <-> x = 1)"
 	"%[0-9]+: T[\r\n]"
 	FAIL_REGEX "%[0-9]+: F|limit|Error|Assertion|Segmentation|Aborted"
 	TIMEOUT 60)

@@ -641,12 +641,14 @@ struct fixed_point_transformer {
 	// nullptr with the cause in `outcome`. The enumeration reads only the
 	// rules the called relation reaches (rules_reached_by_call) and reads any
 	// other call as opaque, so the arguments of `q(f(x))` need their values
-	// before; a call no rule rewrites stays as it is.
+	// before; a call no rule rewrites stays as it is. A call that reaches a
+	// relation whose value depends on itself stays opaque too
+	// (reaches_circular_value), and n is then as written.
 	tref expand_arguments(tref n) {
 		tref args = tt(n) | tt::only_child | tau::ref | tau::ref_args
 			| tt::ref;
-		if (!args || !tau::get(args).find_top(is<node, tau::ref>))
-			return n;
+		if (!args || !tau::get(args).find_top(is<node, tau::ref>)
+			|| reaches_circular_value(args)) return n;
 		trefs expanded;
 		for (size_t k = 0; k != tau::get(args).children_size(); ++k) {
 			const auto& arg = tau::get(args)[k];
@@ -683,6 +685,69 @@ struct fixed_point_transformer {
 			if (!holds_fpcall(term) || !seen.insert(term).second)
 				return term;
 		}
+	}
+
+	// Whether a call in @p args reaches, through the definitions, a relation
+	// whose rules make a fixpoint call that comes back to the relation
+	// (`h[n](x) := q(h(x))`). The value of h(x) then holds q(h(x)), whose
+	// argument needs the value of h(x): the expansion of the arguments would
+	// call itself without end. Through any other calls each fixpoint call
+	// leads to relations that never come back to it, so it ends.
+	bool reaches_circular_value(tref args) {
+		if (!reach_circular) {
+			// the relations the rules of each relation call, a fixpoint
+			// call as a call of the relation it calculates
+			std::map<rr_sig, std::set<rr_sig>> calls, by_value;
+			for (const auto& [head, body] : defs.rec_relations) {
+				tref h = unwrap_to_ref<node>(head->get());
+				if (!h) continue;
+				const rr_sig s = get_rr_sig<node>(h);
+				for (tref rf : tau::get(body->get()).select_all(
+					is<node, tau::ref>))
+				{
+					const rr_sig c = called_relation(rf);
+					calls[s].insert(c);
+					if (fpcall(get_rr_sig<node>(rf)))
+						by_value[s].insert(c);
+				}
+			}
+			auto reached_from = [&calls](const rr_sig& s) {
+				std::set<rr_sig> seen{ s };
+				std::vector<rr_sig> todo{ s };
+				while (!todo.empty()) {
+					const auto it = calls.find(todo.back());
+					todo.pop_back();
+					if (it == calls.end()) continue;
+					for (const auto& c : it->second)
+						if (seen.insert(c).second)
+							todo.push_back(c);
+				}
+				return seen;
+			};
+			std::set<rr_sig> circular;
+			for (const auto& [s, values] : by_value)
+				for (const auto& v : values)
+					if (reached_from(v).contains(s))
+						circular.insert(s);
+			reach_circular.emplace();
+			if (!circular.empty()) for (const auto& [s, _] : calls)
+				if (std::ranges::any_of(reached_from(s),
+					[&circular](const rr_sig& c) {
+						return circular.contains(c); }))
+							reach_circular->insert(s);
+		}
+		return !reach_circular->empty() && std::ranges::any_of(
+			tau::get(args).select_all(is<node, tau::ref>),
+			[this](tref rf) {
+				return reach_circular->contains(called_relation(rf));
+			});
+	}
+
+	// The relation the call @p rf takes its value from: for a fixpoint call
+	// the indexed one it calculates.
+	rr_sig called_relation(tref rf) const {
+		const rr_sig s = get_rr_sig<node>(rf);
+		return fpcall(s).value_or(s);
 	}
 
 	// Whether @p fm holds a call the fixpoint pass calculates.
@@ -749,6 +814,9 @@ struct fixed_point_transformer {
 	rr<node> defs;
 	// Offset-free call signature -> indexed definition signature.
 	std::unordered_map<rr_sig, rr_sig> fpcalls;
+	// The relations that reach one whose value depends on itself, once
+	// asked for (reaches_circular_value).
+	std::optional<std::set<rr_sig>> reach_circular;
 };
 
 /** @internal @copydoc calculate_all_fixed_points @endinternal */
