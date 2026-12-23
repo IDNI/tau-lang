@@ -135,7 +135,9 @@ A clause that reads an output of the step beside the one it is about is read wit
 that output has by the other clauses in its place: `o3[t] = 3 -> o5[t] = 0` beside
 `o3[t] = o3[t-1] + 1` is the rule `o3[t-1] + 1 = 3 -> o5[t] = 0`. The two texts have the same programs,
 so an update must do the same to both. A later update of `o3` therefore leaves the rule of
-`o5` as it is, with the counter it was written about.
+`o5` as it is, with the counter it was written about. Where `o3` has several rules, `o5` gets
+one for each, so this is done twice in a row at most: a chain of 20 outputs with two cases each
+would have a million rules. What is longer stays with the revision operator.
 
 Outputs of two values that several statements bind together, such as "not both, and one of
 them when somebody asks", are read by meaning (`two_valued_group`): an output is 1 where

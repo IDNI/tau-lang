@@ -2751,6 +2751,19 @@ add_multiline_repl_test(revision_pointwise-choice_kept_by_what_it_reads
 	STDIN "run 4 steps ${_by_rules_run} && G ([t > 0] -> o1[t]:bv[2] != o3[t-1]:bv[2]) && G (o4[t]:bv[2] = i2[t]:bv[2])\\nG (o1[t]:bv[2] = i2[t-1]:bv[2])\\n1\\nF\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\n"
 	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
 
+# A chain of outputs, each with two cases by the one before it at the same step: the update of
+# the first does not write out every way through the chain.
+set(_chain "o0[t]:bv[1] = i2[t]:bv[1]")
+foreach(_k RANGE 0 18)
+	math(EXPR _next "${_k} + 1")
+	string(APPEND _chain " && (o${_k}[t]:bv[1] = 1 -> o${_next}[t]:bv[1] = i2[t]:bv[1]')"
+		" && (o${_k}[t]:bv[1] = 0 -> o${_next}[t]:bv[1] = i2[t]:bv[1])")
+endforeach()
+add_multiline_repl_test(revision_pointwise-chain_of_outputs
+	"o0\\[0\\] *:= 0.*o0\\[1\\] *:= 1.*o0\\[2\\] *:= 1"
+	STDIN "run 3 steps ${_by_rules_run} && G (${_chain})\\nG (o0[t]:bv[1] = 1)\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\n"
+	FAIL_REGEX "${_by_rules_bad}" TIMEOUT 20 REQUIRES bv)
+
 # To keep the value is not to be 3: the two agree after a 3 only. The update of step 0 is the
 # newest rule after the exception, and keeps its 0.
 foreach(_type "bv[2]" "sbf")
