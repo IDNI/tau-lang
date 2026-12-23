@@ -2149,8 +2149,11 @@ result<tref> api<node>::apply_defs(subtree_set<node> defs, tref expr) {
 				specialized.expr, given, typing, apply));
 			TAU_TRY(tref checked, tau_lang::applied_type_checked<node>(a,
 				typing, &given_heads));
-			r = tau_lang::copies_renamed_back<node>(checked,
-				specialized.copied_from);
+			// a value that a definition gave, where a function stands
+			TAU_TRY(tref resolved, second_order::resolve_values<node>(
+				tau_lang::copies_renamed_back<node>(checked,
+					specialized.copied_from)));
+			r = resolved;
 			DBG(assert(r.is_well_formed());)
 			return r;
 		}();
@@ -2219,8 +2222,11 @@ result<tref> api<node>::apply_all_defs(tref expr) {
 				specialized.expr, defs, typing, apply));
 			TAU_TRY(tref checked, tau_lang::applied_type_checked<node>(a,
 				typing, &heads));
-			r = tau_lang::copies_renamed_back<node>(checked,
-				specialized.copied_from);
+			// a value that a definition gave, where a function stands
+			TAU_TRY(tref resolved, second_order::resolve_values<node>(
+				tau_lang::copies_renamed_back<node>(checked,
+					specialized.copied_from)));
+			r = resolved;
 			DBG(assert(r.is_well_formed());)
 			return r;
 		}();

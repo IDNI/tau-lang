@@ -266,7 +266,8 @@ bool moves_witness_out_of_context(tref var, tref term, tref scope) {
 		// whose definition is known is expanded before these passes, so
 		// one that is still here has none yet, and a later one may read
 		// a stream at the current step: `k() := o1[t]`.
-		else if (t.is(tau::bf_ref) || t.is(tau::wff_ref)) barrier = 1;
+		else if ((t.is(tau::bf_ref) && !t.child_is(tau::application))
+			|| t.is(tau::wff_ref)) barrier = 1;
 		return barrier > 1;
 	};
 	pre_order<node>(term).search_unique(census);

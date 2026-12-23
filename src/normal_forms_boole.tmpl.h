@@ -34,6 +34,8 @@ tref term_boole_decomposition(tref term, tref var) {
 			<< LOG_FM(term);
 		return term;
 	}
+	// a function in the term is no element of the algebra
+	if (second_order::application_of<node>(term, var)) return term;
 	var = tau::get(tau::bf, var);
 	tref p1 = tau::get(term).replace(var, tau::_1(find_ba_type<node>(var)));
 	// Ensure early detection of F

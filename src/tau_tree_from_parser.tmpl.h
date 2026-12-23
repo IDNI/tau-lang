@@ -1263,19 +1263,20 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			return r;
 		}
 
+		if (options.flatten_adts) {
+			TAU_TRY(transformed, adt_flatten<node>(transformed, options.context,
+				options.session_type_defs));
+		}
+
 		// ex f, all f over Boolean functions, and what is applied to
-		// arguments in their scope: before the types are read, since a
-		// function is no element of an algebra of the pack
+		// arguments in their scope: with the declared types resolved and
+		// before the types are inferred, since a function is no element of
+		// an algebra of the pack
 		TAU_TRY(transformed,
 			second_order::link_functions<node>(transformed,
 				options.asks_functions));
 		if (written_like_applications)
 			transformed = second_order::plain_products<node>(transformed);
-
-		if (options.flatten_adts) {
-			TAU_TRY(transformed, adt_flatten<node>(transformed, options.context,
-				options.session_type_defs));
-		}
 
 		// Reject a cast to a type the configured pack does not have and
 		// no declaration aliased away: '(x) y' also parses as an implicit

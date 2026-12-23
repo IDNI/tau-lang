@@ -864,6 +864,8 @@ tref eliminate_functional_quantifiers(tref fm) {
 		return tau::build_variable(name, tau::get(var).get_ba_type());
 	};
 	auto is_non_boolean = [](tref n) {
+		// a Boolean function of terms is as Boolean as they are
+		if (tau::get(n).child_is(tau::application)) return false;
 		switch (tau::get(n).get_type()) {
 		case tau::bf_ref: case tau::bf_add: case tau::bf_sub:
 		case tau::bf_mul: case tau::bf_div: case tau::bf_mod:
@@ -1649,7 +1651,8 @@ unresolved_call_readings<node> read_unresolved_calls(tref n1, tref n2) {
 	auto is_call = [](tref n) {
 		const auto& t = tau::get(n);
 		return (t.is(tau::bf) || t.is(tau::wff)) && t.children_size() == 1
-			&& (t[0].is(tau::bf_ref) || t[0].is(tau::wff_ref));
+			&& (t[0].is(tau::bf_ref) || t[0].is(tau::wff_ref))
+			&& !t[0].child_is(tau::application);
 	};
 	trefs calls;
 	{
@@ -3955,7 +3958,8 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 		const auto& t = tau::get(n);
 		return t.has_child()
 			&& ((t.is(tau::wff) && t[0].is(tau::wff_ref))
-				|| (t.is(tau::bf) && t[0].is(tau::bf_ref)));
+				|| (t.is(tau::bf) && t[0].is(tau::bf_ref)
+					&& !t[0].child_is(tau::application)));
 	};
 	// A rule head whose parameters are distinct variables (`g[n](x)`, not
 	// `g[n](0)`)

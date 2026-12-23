@@ -3158,6 +3158,7 @@ written:
 | `bf<sbf>`, `bf[2]<bv[8]>` | with arguments and values in the algebra named |
 | `bf[1]<bf[1]<sbf>>` | whose arguments and values are functions themselves |
 | `sbf[2]` | of two arguments in `sbf`, with the values 0 and 1 at the arguments 0 and 1 |
+| `bf[1]<sbf[1]>` | over the finite algebra `sbf[1]`, whose four elements are 0, 1, `{x1}` and `{x1'}` |
 | `sbf` | an element of `sbf` with any letters, see below |
 
 `bf` and `sbf` differ in the values at 0 and 1: `f(0)` is any element for
@@ -3166,7 +3167,14 @@ to be written, as in `f:bf[2]<sbf>`: a command is refused when nothing gives the
 number of arguments of a function or its algebra. A function has no default
 algebra, unlike an element, which is of type `tau` when nothing types it. Refused
 as well is a function that is applied to different numbers of arguments, compared
-with an element, or written with a type other than the one it is bound with.
+with an element, or written with a type other than the one it is bound with. A
+declared type stands for its definition here as well: with `type A = sbf`,
+`ex f:bf[1]<A>` is `ex f:bf[1]<sbf>`. A function takes elements of one algebra, no
+tuples: a tuple as an argument counts as its members.
+
+Within the scope of a quantifier a name is what the quantifier binds. `f(0)` below
+`ex f` applies this f, also when there is a definition of the same name, and is
+refused where f is an element, as below `ex f:bv[2]`.
 
 ### Applying a function
 
@@ -3177,6 +3185,9 @@ with functions in it, as in `f(f(x))`. In a constant of type `sbf` the letters
 ```
 valid all f:sbf[2] (f = {x1 x2'}:sbf -> (all x, y f(x,y) = x & y'))
 ```
+
+A definition that gives a constant stands for this constant: with
+`h() := {x1}:sbf`, the formula `f = h()` says the same as `f = {x1}:sbf`.
 
 The parenthesis follows without a space. A term that is a function can be applied
 to one argument in the same way: `(f | g)(x)` is `f(x) | g(x)`, `f'(x)` and `(f)(x)'`

@@ -772,6 +772,9 @@ struct off_typer {
 						+ off_str<node>(a) + " under overflow off");
 					return std::nullopt;
 				}
+				// a function and its arguments have the type of its value
+				if (second_order::is_application<node>(ref))
+					return std::pair{ at.first(), s };
 				size_t as = new_seg();
 				if (f.ps && i < f.ps->size() && (*f.ps)[i]
 					&& !is_untyped<node>((*f.ps)[i]))

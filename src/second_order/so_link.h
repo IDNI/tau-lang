@@ -5,21 +5,27 @@
  * @brief How a Tau tree holds Boolean functions: variables of type bf or
  * sbf[n], and their application to arguments.
  *
- * AN APPLICATION f(x, y) of a function variable f is the call
- * `apply(f, x, y)` of a reserved name the grammar cannot spell. Its first
- * argument is the variable f itself, so free variables, the renaming of
- * bound variables, substitution and type inference treat f as they treat
- * any variable, and no pass needs to know about applications. The name
- * tells the kind of function: `@bf`, whose minterm coefficients range over
- * the base algebra, `@sbf`, whose coefficients are 0 or 1, and `@letters`,
- * a variable of type sbf without a number of arguments.
+ * AN APPLICATION f(x, y) of a function variable f is a node `application`
+ * below a `bf_ref`, with the parts of a call `apply(f, x, y)`. It is a term
+ * like a call is, which most passes keep as it stands, but no `ref`: a pass
+ * that looks for calls of definitions does not find it. Its first argument is
+ * the variable f itself, so free variables, the renaming of bound variables
+ * and substitution treat f as they treat any variable. The name tells the
+ * kind of function: `@bf`, whose minterm coefficients range over the base
+ * algebra, `@sbf`, whose coefficients are 0 or 1, and `@letters`, a variable
+ * of type sbf without a number of arguments. `@at` has a call of a definition
+ * as its first argument: the element that the call gives, read as a function
+ * like the constants are, once the definition is expanded (resolve_values).
+ *
+ * Type inference types an application as it types a call, so infer_ba_types
+ * turns them into calls of the reserved names and back (as_calls).
  *
  * THE TYPE of f in the tree is its base algebra B, which is also the type of
  * the arguments and of the value, so inference finds it like the type of
  * any other variable of the atom. The arity is that of the application.
  *
- * link_functions brings a parsed formula into this form before its types are
- * inferred:
+ * link_functions brings a parsed formula into this form after the declared types
+ * are resolved (adt_flatten) and before its types are inferred:
  *
  *   ex f, all f       f is a function when it is annotated `bf`, `bf[n]`,
  *                     `bf<B>`, `bf[n]<B>` or `sbf[n]`, when it is applied
@@ -34,7 +40,8 @@
  *                     of type sbf the letters x1, x2, ... are the arguments.
  *   bf[k]<bf[m]<B>>   a function whose arguments and values are functions
  *                     of m arguments is one of k + m arguments over B:
- *                     F(g)(z) = F(g(z), z).
+ *                     F(g)(z) = F(g(z), z). With coefficients 0 and 1 it is
+ *                     one over the finite algebra sbf[m], bf[k]<sbf[m]>.
  *
  *   (f)(0), (f | g)(0), f(0)(0)
  *                     a term that is a function, applied to the parenthesis
@@ -43,7 +50,8 @@
  *                     `f (0)` is refused.
  *
  * In `solve ex f phi` the functions bound at the front are what is asked for:
- * they stay free, and solve prints one value for each.
+ * they stay free, a mark beside phi names each (asked_prefix), and solve prints
+ * one value for each.
  *
  *   f:sbf             applied to k arguments, the letters x1 .. xk of f are
  *                     replaced by them; any other letter stays in the value
@@ -76,22 +84,35 @@ inline constexpr size_t max_arguments = 16;
 inline constexpr const char* apply_bf = "@bf";
 inline constexpr const char* apply_sbf = "@sbf";
 inline constexpr const char* apply_letters = "@letters";
+inline constexpr const char* apply_value = "@at";
+/// Not an application: `@asked..(f, 0, .., 0) = 0` beside a formula to solve says
+/// that f is asked for, also when the formula simplifies to one without f. The
+/// name goes on with the one of its applications (open_functions).
+inline constexpr const char* asked_prefix = "@asked";
 
 inline bool is_application_name(const std::string& s) {
-	return s == apply_bf || s == apply_sbf || s == apply_letters;
+	return s == apply_bf || s == apply_sbf || s == apply_letters
+		|| s == apply_value || s.starts_with(asked_prefix);
 }
 
-/// Is @p n a `ref` that stands for the application of a function?
+/// Is @p n the application of a function, as a node `application` or, during
+/// type inference, as a call of a reserved name?
 template <NodeType node>
 bool is_application(tref n);
 
-/// The arguments of the `ref` @p n, each a `bf`; for an application the first
-/// is the function.
+/// @p n with its applications as calls of the reserved names, and back.
+template <NodeType node>
+tref as_calls(tref n);
+template <NodeType node>
+tref as_applications(tref n);
+
+/// The arguments of the call or application @p n, each a `bf`; for an
+/// application the first is the function.
 template <NodeType node>
 trefs call_arguments(tref n);
 
 /// The variable an application @p n applies, or nullptr when it applies a
-/// constant.
+/// constant or a call.
 template <NodeType node>
 tref applied_variable(tref n);
 
@@ -110,6 +131,16 @@ std::string unknown_algebra(tref v);
 /// Boolean algebra, or "" when there is none.
 template <NodeType node>
 std::string no_boolean_algebra(tref n);
+
+/// An application of the variable @p v in @p n, or nullptr.
+template <NodeType node>
+tref application_of(tref n, tref v);
+
+/// The type of the function that a quantifier binds as @p v over @p body, as it
+/// is written: `bf[2]<sbf>`, `sbf[1]`. "" when v is not applied in body. The tree
+/// keeps the type of the algebra only, and the applications the rest.
+template <NodeType node>
+std::string function_type(tref v, tref body);
 
 /// Does @p n hold an application?
 template <NodeType node>

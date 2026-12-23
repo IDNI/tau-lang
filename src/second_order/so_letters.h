@@ -192,7 +192,8 @@ private:
 		case tk::app: {
 			std::vector<tid> args;
 			for (const auto& c : ch) args.push_back(c[a]);
-			const var_info& f = g.vars[n.a];
+			// a copy: the parts are new variables
+			const var_info f = g.vars[n.a];
 			const vid h = f.letters ? own_parts_of(n.a)[a >> f.arity]
 				: f.bool_coeffs ? n.a : parts_of(n.a)[a];
 			r.push_back(g.app(h, std::move(args)));

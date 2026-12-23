@@ -3146,6 +3146,13 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		const subtree_map<node, size_t>* global_scope,
 		const std::vector<htref>* definition_heads,
 		const type_inference_options& options) {
+	// the application of a function is typed as a call is
+	if (second_order::has_application<node>(n)) {
+		auto r = infer_ba_types<node>(second_order::as_calls<node>(n),
+			global_scope, definition_heads, options);
+		if (r.first) r.first = second_order::as_applications<node>(r.first);
+		return r;
+	}
 	auto r = infer_ba_types_unlowered<node>(n, global_scope,
 		definition_heads, options);
 	return lower_inferred<node>(std::move(r), options);
@@ -3528,7 +3535,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	std::optional<std::variant<inference_error, parse_error,
 		incomplete_type_error, scope_error, width_error>> error = std::nullopt;
 	// most formulas have no function to look for where a scope closes
-	const bool has_functions = second_order::has_application<node>(n);
+	const bool has_functions = tau::get(n).find_top(
+		second_order::is_application<node>) != nullptr;
 	// Under `overflow off` its width rule types the operand of a cast
 	// (ba_types_inference_off.tmpl.h), and the operand keeps its own width.
 	if (!options.off_state)
@@ -3540,6 +3548,13 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	// The top level terms whose scope is open, innermost last: the bf case
 	// of enter_node opens one and that of leave_node closes it.
 	trefs open_terms;
+	// The arguments of applications of functions: unlike those of a call they
+	// have the type of the term around them and are typed with it.
+	std::unordered_set<tref> application_args;
+	auto top_level_bf = [&application_args](tref parent) {
+		return is_top_level_bf<node>(parent)
+			&& !application_args.contains(parent);
+	};
 
 	// ---- `overflow off` (ba_types_inference_off.tmpl.h) ----------------
 	auto* off = static_cast<overflow_off_state<node>*>(options.off_state);
@@ -3916,7 +3931,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				// (`((bv[16]) x:bv[8]) * y`), not only directly under this bf,
 				// and skipping here would leave its operand untyped for the
 				// enclosing equation's update to trip over.
-				if (!is_top_level_bf<node>(parent)) {
+				if (!top_level_bf(parent)) {
 					bool has_cast = tau::get(n).find_top(
 						[](tref c){ return tau::get(c).is(tau::bf_cast); })
 						!= nullptr;
@@ -3976,6 +3991,12 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				break;
 			}
 			case tau::ref: {
+				if (has_functions && second_order::is_application<node>(n)) {
+					if (tref args = tt(n) | tau::ref_args | tt::ref; args)
+						for (tref a : tau::get(args).children())
+							application_args.insert(a);
+					break;
+				}
 				// We skip the traversal if the parent is not a wff_ref or
 				// is a functional ref as are treated elsewhere.
 				if (parent && is_functional_relation<node>(parent, available_function_symbols)) {
@@ -4083,6 +4104,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				break;
 			}
 			case tau::ref_arg:
+				if (application_args.contains(n)) break;
+				[[fallthrough]];
 				// This case only happens when we are processing a wff_ref in
 				// a formula.
 			case tau::bf_eq: case tau::bf_neq: case tau::bf_lteq: case tau::bf_nlteq:
@@ -4407,6 +4430,12 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				break;
 			}
 			case tau::ref_arg:
+				if (application_args.contains(n)) {
+					if (tref u = update_default<node>(n, transformed); u != n)
+						transformed.insert_or_assign(n, u);
+					break;
+				}
+				[[fallthrough]];
 				// This case only happens when we are processing a wff_ref in
 				// a formula.
 			case tau::bf_eq: case tau::bf_neq: case tau::bf_lteq: case tau::bf_nlteq:
@@ -4453,7 +4482,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			}
 			case tau::bf: {
 				tref new_n = update_default<node>(n, transformed);
-				if (is_top_level_bf<node>(parent)) {
+				if (top_level_bf(parent)) {
 					if (parent && tau::get(parent).is(tau::bf_cast)) {
 						// bf_cast operand: type directly from annotations,
 						// not via the resolver, to avoid conflicts with the

@@ -1264,6 +1264,7 @@ template <NodeType node>
 bool tree<node>::is_term_nt(size_t nt, size_t parent_nt) {
 	switch (nt) {
 		case ref: return parent_nt == bf_ref;
+		case application: return true;
 		default: return is_term_nt(nt);
 	}
 }
