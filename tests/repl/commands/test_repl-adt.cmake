@@ -1100,3 +1100,21 @@ add_repl_test(adt-run_member_at_a_fixed_step_beside_step_t
 	"o\\[1\\] := { a: \"0\", b: \"1\" }.*o\\[2\\] := { a: \"1\", b: \"[01]\" }"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}" NO_TRACE
 	REQUIRES bv ltlsynt)
+
+# An update of a run can be the first to name a member of a declared tuple
+# stream. It holds from the next step on: the tuple input is read and its
+# member copied, and a tuple output is written with the values asked for,
+# beside the members the specification already constrains.
+set(_adt_upd "upd : tau := in console. o1 : bv[1] := out console. type P = {a: bv[1], b: bv[1]}")
+add_multiline_repl_test(adt-update_names_a_tuple_input_first
+	"o1\\[0\\] +:= 0.*o1\\[1\\] +:= 1.*o1\\[2\\] +:= 0"
+	REQUIRES bv
+	STDIN "${_adt_upd}. i : P := in console. run 3 steps G (u[t] = upd[t]) && G (o1[t] = 0).\\nG (o1[t] = i[t].a)\\n{ a: \"1\", b: \"0\" }\\nF\\n{ a: \"0\", b: \"1\" }\\nF\\nq\\n")
+add_multiline_repl_test(adt-update_names_a_tuple_output_first
+	"o\\[1\\] +:= \\{ a: \"1\", b: \"1\" \\}.*o\\[2\\] +:= \\{ a: \"1\", b: \"1\" \\}"
+	REQUIRES bv
+	STDIN "${_adt_upd}. o : P := out console. run 3 steps G (u[t] = upd[t]) && G (o1[t] = 0).\\nG (o[t].a = 1 && o[t].b = 1)\\nF\\nF\\nq\\n")
+add_multiline_repl_test(adt-update_names_another_member_of_a_tuple_output
+	"o\\[1\\] +:= \\{ a: \"0\", b: \"1\" \\}.*o\\[2\\] +:= \\{ a: \"0\", b: \"1\" \\}"
+	REQUIRES bv
+	STDIN "${_adt_upd}. o : P := out console. run 3 steps G (u[t] = upd[t]) && G (o[t].a = 0).\\nG (o[t].b = 1)\\nF\\nF\\nq\\n")
