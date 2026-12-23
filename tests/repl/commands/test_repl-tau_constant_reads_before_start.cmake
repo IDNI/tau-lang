@@ -511,3 +511,24 @@ same_statement_test(control_two_streams "valid ${_holds} = ${_other}" F T)
 same_statement_test(control_complement "valid (${_holds}' ^ ${_other}) = 1" F T)
 same_statement_test(control_always_sometimes
 	"valid ${_holds} = {sometimes o1[t]:sbf = o1[t-1]:sbf}:tau" F T)
+
+# One guard over two conjuncts is a guard on each: at step 1 the read of o1[-1]
+# says nothing, and o3[1] = 1 is asked beside it. Behind the guard the two were
+# one conjunct and o3[1] was free.
+set(_ahead "{always (o1[t-1]:sbf = 1 && o3[t+1]:sbf = 1)}:tau")
+set(_behind "{always ([t > 0] -> (o1[t-2]:sbf = 1 && o3[t]:sbf = 1))}:tau")
+set(_behind_each "{always (([t > 0] -> o1[t-2]:sbf = 1) && ([t > 0] -> o3[t]:sbf = 1))}:tau")
+same_statement_test(guard_over_two "valid ${_ahead} = ${_behind}" T F)
+same_statement_test(guard_on_each "valid ${_behind_each} = ${_behind}" T F)
+same_statement_test(guard_over_two_asks
+	"valid (${_behind} & {o3[1]:sbf = 0}:tau) = 0" T F)
+same_statement_test(guard_over_two_nested
+	"valid ({always ([t > 0] -> ([t > 1] -> (o1[t-3]:sbf = 1 && o3[t]:sbf = 1)))}:tau & {o3[2]:sbf = 0}:tau) = 0" T F)
+# the step before is not asked, and another output is free
+same_statement_test(guard_over_two_before
+	"valid (${_behind} & {o3[0]:sbf = 0}:tau) = 0" F T)
+same_statement_test(guard_over_two_other
+	"valid (${_behind} & {o5[1]:sbf = 0}:tau) = 0" F T)
+# the same of a sometimes: a guard over two alternatives
+same_statement_test(guard_over_two_sometimes
+	"valid {sometimes (o1[t-1]:sbf = 1 || o3[t+1]:sbf = 1)}:tau = {sometimes ([t > 0] && (o1[t-2]:sbf = 1 || o3[t]:sbf = 1))}:tau" T F)

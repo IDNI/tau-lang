@@ -5870,6 +5870,35 @@ static bool zero_reads_relative(tref c) {
 	return false;
 }
 
+// The conjuncts of @p m at the step @p u, or its disjuncts without @p all,
+// appended to @p out: a side that is T or F there leaves the other one, so that
+// `[t > 0] -> (p && q)` is p and q at step 1. One that asks nothing there (T
+// among conjuncts, F among disjuncts) is left out.
+template <NodeType node>
+static void zero_members_at(tref m, int_t u, bool all, trefs& out) {
+	using tau = tree<node>;
+	using zv = zero_value;
+	if (tref o = zero_op<node>(m)) {
+		const auto& ot = tau::get(o);
+		if (ot.is(all ? tau::wff_and : tau::wff_or)) {
+			zero_members_at<node>(ot.child(0), u, all, out);
+			zero_members_at<node>(ot.child(1), u, all, out);
+			return;
+		}
+		const bool imply = all && ot.is(tau::wff_imply);
+		if (imply || ot.is(all ? tau::wff_or : tau::wff_and))
+			for (size_t i = 0; i < (imply ? 1 : 2); ++i) {
+				const auto side = zero_at<node>(ot.child(i), u).kind;
+				if (side != zv::t_v && side != zv::f_v) continue;
+				// `||` and `->` with a side that makes them T, `&&` F
+				if ((side == zv::t_v) == (all && !imply)) return;
+				zero_members_at<node>(ot.child(1 - i), u, all, out);
+				return;
+			}
+	}
+	out.push_back(m);
+}
+
 // The parts of the statement @p c, neither a conjunction nor a disjunction,
 // of a formula in negation normal form above its temporal statements,
 // started at step 0 and appended to @p out (start_reads_at_zero). K is the
@@ -5960,9 +5989,13 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 		// member. G a && G b is G (a && b).
 		trefs instances;
 		bool none = false;
-		const trefs members = open_reads_say_nothing
-			? get_cnf_wff_clauses<node>(b) : trefs{ b };
-		for (int_t u = 0; u < K; ++u) for (tref m : members) {
+		auto members = [&](int_t u) {
+			if (!open_reads_say_nothing) return trefs{ b };
+			trefs ms;
+			zero_members_at<node>(b, u, true, ms);
+			return ms;
+		};
+		for (int_t u = 0; u < K; ++u) for (tref m : members(u)) {
 			const zero_value x = zero_at<node>(m, u, mark);
 			if (x.kind == zero_value::open_v) {
 				if (open_reads_say_nothing) continue;
@@ -5984,9 +6017,13 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 	if (sometimes && b) {
 		const int_t k = under_or ? K : zero_lookback<node>(b);
 		trefs instances;
-		const trefs members = open_reads_say_nothing
-			? get_dnf_wff_clauses<node>(b) : trefs{ b };
-		for (int_t u = 0; u < k; ++u) for (tref m : members) {
+		auto members = [&](int_t u) {
+			if (!open_reads_say_nothing) return trefs{ b };
+			trefs ms;
+			zero_members_at<node>(b, u, false, ms);
+			return ms;
+		};
+		for (int_t u = 0; u < k; ++u) for (tref m : members(u)) {
 			const zero_value x = zero_at<node>(m, u, mark);
 			if (x.kind == zero_value::open_v) {
 				if (open_reads_say_nothing) continue;
