@@ -14791,13 +14791,16 @@ result<typename interpreter<node>::update_plan>
 	// effect at, and its witness reads no step before it. The game reads
 	// the @c depth steps before the revision step. Each running goal comes
 	// with its start (running_goals); a goal the candidate does not keep
-	// is counted too, which can only refuse. A goal of the update starts at
-	// the revision step, and an obligation that is no top-level sometimes
-	// statement, nor one a top-level disjunction offers, has no start of its
-	// own here: either one refuses.
+	// is counted too, which can only refuse. A goal of the update reads the
+	// steps the run played, as its other statements do, so beside a running
+	// specification that has no obligation nothing is refused. Beside one that
+	// has, an obligation that is no top-level sometimes statement, nor one a
+	// top-level disjunction offers, has no start of its own here: it refuses.
 	auto reads_before_a_goal_start = [&](const data_game_strategy<node>& g,
 		tref fm)
 	{
+		if (running_goals().empty() && (tau::get(running).equals_T()
+			|| is_always_only<node>(running))) return false;
 		if (realizability_has_game_operators<node>(update)
 			|| sat_has_ltl_operators<node>(fm)) return true;
 		trefs cs;

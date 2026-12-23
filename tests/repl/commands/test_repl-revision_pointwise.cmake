@@ -1729,6 +1729,42 @@ add_multiline_repl_test(revision_pointwise-union_reads_the_run_before_its_start
 	STDIN "${_o8_follows}\\n${_lines}"
 	FAIL_REGEX "Updated specification|Error|Assertion|Aborted" REQUIRES bv)
 
+# --- an update that asks for a change ------------------------------------------
+# o2 is 1, and an update asks that it changes once and is 0 from now on: its first step
+# does that, so o2 = 1 1 0 0 0. From step 0, with no step before, no program does it, and
+# the update was dropped as 0. After an o2 that is 0 there is no change to make, and it
+# is refused.
+# asks_for_a_change(<name> <update> <update after o2 = 0> [REQUIRES ...])
+function(asks_for_a_change name update)
+	foreach(_was 1 0)
+		if (_was)
+			set(_o2 "o2\\[2\\] := 0\n.*o2\\[3\\] := 0\n.*o2\\[4\\] := 0\n")
+			set(_fail "o2\\[[234]\\] := 1|no update was performed|not applied|Error|Assertion|Aborted")
+		else()
+			set(_o2 "no update was performed.*o2\\[4\\] := 0\n")
+			set(_fail "o2\\[[234]\\] := 1|not applied|Updated specification|Error|Assertion|Aborted")
+		endif()
+		add_multiline_repl_test(revision_pointwise-asks_for_a_change_${name}_after_${_was} "${_o2}"
+			STDIN "run 5 steps G (u[t]:tau = i1[t]:tau) && G (o2[t]:bv[1] = ${_was}) && G (o3[t]:bv[1] = i3[t]:bv[1])\\nF\\n1\\n${update}\\n1\\nF\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+			FAIL_REGEX "${_fail}" ${ARGN})
+	endforeach()
+endfunction()
+set(_changes "o2[t]:bv[1] != o2[t-1]:bv[1]")
+set(_o2_0 "G (o2[t]:bv[1] = 0)")
+asks_for_a_change(once "(F (${_changes})) && ${_o2_0}" REQUIRES bv)
+asks_for_a_change(not_the_same_for_ever "(!(G (o2[t]:bv[1] = o2[t-1]:bv[1]))) && ${_o2_0}" REQUIRES bv)
+asks_for_a_change(until "((o2[t]:bv[1] = 0) U (${_changes})) && ${_o2_0}" REQUIRES bv ltlsynt)
+asks_for_a_change(beside_the_past "(F (${_changes})) && ${_o2_0} && G (O (i3[t]:bv[1] = 1))" REQUIRES bv ltlsynt)
+asks_for_a_change(in_a_union
+	"{ (F (${_changes})) && ${_o2_0} }:tau | { (F (${_changes})) && ${_o2_0} && G (o6[t]:bv[1] = 1) }:tau" REQUIRES bv ltlsynt)
+asks_for_a_change(by_a_complement "{ G (o2[t]:bv[1] = o2[t-1]:bv[1]) }:tau' & { ${_o2_0} }:tau" REQUIRES bv ltlsynt)
+# CONTROL: with a rule that asks nothing at step 0 the update has a program from there,
+# too, and is played as above.
+asks_for_a_change(with_a_program_from_step_0
+	"(F (${_changes})) && G (o2[t]:bv[1] = 0 || i3[t-1]:bv[1] = 0)" REQUIRES bv)
+asks_for_a_change(until_with_a_program_from_step_0
+	"((o2[t]:bv[1] = 0) U (${_changes})) && G (o2[t]:bv[1] = 0 || i3[t-1]:bv[1] = 0)" REQUIRES bv ltlsynt)
+
 # --- a rule with a name beside one that reads ahead --------------------------
 # o5 follows i2, which is 1 at the steps 0 and 1, and the update, accepted at step
 # 0, keeps it from its second step on: o5 is 1 at every step. The rules hide behind

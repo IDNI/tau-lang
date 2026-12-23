@@ -379,6 +379,37 @@ static bool asks_before_its_lookback(const tau_ba<BAs...>& x) {
 		&& tau::get(decided.value().nso_rr.main->get()).equals_T();
 }
 
+// Whether something @p x asks for once can be met by a comparison with a step before
+// (`x[t-k]`): `F (o1[t] != o1[t-1])`, typed in place or in the body of a definition,
+// or the complement of `G (o1[t] = o1[t-1])`. As a specification it is not met at the
+// steps its lookback reaches before step 0. As an update it is asked with the steps
+// the run played: after o1 = 1 the update `(F (o1[t] != o1[t-1])) && G (o1[t] = 0)`
+// is met at once, and from step 0 it has no program. So such a value is read by its
+// normalization alone too (read_with_run), or the update would be 0 and be dropped.
+template <typename... BAs>
+static bool goal_looks_back(const tau_ba<BAs...>& x) {
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	if (!x.nso_rr.main) return false;
+	const auto looks_back = [](tref n) {
+		return get_max_shift<node>(tau::get(n).select_top(
+			is_child<node, tau::io_var>)) > 0; };
+	const tref main = expanded_main(x);
+	if (!looks_back(main)) return false;
+	// a complement or a symmetric difference breaks an always statement once
+	if (is_expression(x) && tau::get(element_term_tree(x)).find_top(
+		[](tref n) { return tau::get(n).is(tau::bf_neg)
+			|| tau::get(n).is(tau::bf_xor); })) return true;
+	return tau::get(main).find_top([&](tref n) {
+		const auto& t = tau::get(n);
+		return (t.child_is(tau::wff_sometimes) || t.child_is(tau::wff_until)
+			|| t.child_is(tau::wff_release)
+			|| t.child_is(tau::wff_weak_until)
+			|| (t.child_is(tau::wff_neg) && t.find_top(
+				is<node, tau::wff_always>))) && looks_back(n);
+	}) != nullptr;
+}
+
 // The most complements one intersection holds in an expression and in its
 // complement, with the complements pushed to the literals; nullopt when
 // every intersection is empty whatever the inputs (it holds `F` or `T'`).

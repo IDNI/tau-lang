@@ -327,6 +327,11 @@ An update written at step s holds from step s+1, which is its own step 0.
   calls is read with its body: `p()` is the update its body is. A union, a complement or
   a symmetric difference is kept so when one of its operands is. Its normal form is about one
   trace, so it says nothing where two complements meet: each may ask for inputs of its own.
+  So is a value that asks for something once where a step before can meet it
+  (`goal_looks_back`): after o1 = 1, `(F (o1[t] != o1[t-1])) && G (o1[t] = 0)` is met by
+  the first step of the update, and from step 0 no program meets it. The game starts such
+  an update from the values played, too, unless the running specification has obligations
+  of its own, whose start the game does not know (`reads_before_a_goal_start`).
 - A read of a step that does not exist (before step 0, or of a stream the run did not
   have) follows the rule of [time.md](time.md): refused when the update depends on it.
 - The run keeps 32 past steps (`revision-history-steps`), so memory stays bounded. An
