@@ -191,6 +191,30 @@ TEST_SUITE("program_set symmetric difference") {
 		CHECK( c.hidden.size() == 6 );
 	}
 
+	TEST_CASE("the inputs of the universe are inputs, not outputs") {
+		for (const char* name : { "w_ps_u0", "w_ps_u12", "w_psup3__u1" })
+			CHECK( is_universe_input_name(name) );
+		// a prediction of an input is an output, whatever its name
+		for (const char* name : { "w_ps_u", "w_ps0_d_w_ps_u0", "w_ps0_b",
+			"w_ps1_d_x_u0", "w_psup3_0_d_i1", "w_psup__u0", "i1", "o_u0" })
+				CHECK( !is_universe_input_name(name) );
+		// and they stay so in the specification the decision reads
+		auto c = compiled_or_fail(expr::intersection(
+			expr::complement(set_of("always o1[t]:sbf = 0.")),
+			expr::complement(set_of("always o1[t]:sbf = 1."))));
+		REQUIRE( c.universe_inputs.size() == 1 );
+		auto target = api<node_t>::realizability_target(c.formula);
+		REQUIRE( target.has_value() );
+		size_t reads = 0;
+		for (tref v : tau::get(target.value()).select_all(
+			is<node_t, tau::io_var>))
+			if (get_var_name<node_t>(v) == c.universe_inputs[0]) {
+				++reads;
+				CHECK( io_var_direction<node_t>(v) == 1 );
+			}
+		CHECK( reads > 0 );
+	}
+
 	TEST_CASE("the same literal at two places is one literal") {
 		auto c = compiled_or_fail(expr::symmetric_difference(
 			expr::intersection(set_of("always o1[t]:sbf = i1[t]:sbf."),

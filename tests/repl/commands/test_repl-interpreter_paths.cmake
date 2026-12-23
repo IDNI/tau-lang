@@ -61,6 +61,25 @@ add_multiline_repl_test(interpreter_paths-disjunction_played_as_game_same_type_c
 	STDIN "run 3 steps G(o3[t]:sbf = 0) && (G(i1[0]:sbf = 0 && o1[t]:sbf = 0) || G(i1[0]:sbf != 0 && o1[t]:sbf = 1)).\\n1\\n0\\n1\\nq\\nq\\n"
 	FAIL_REGEX "unsat|Error" REQUIRES ltlsynt)
 
+# --- an input the values played leave unread ----------------------------------
+# o2 is 1 at step 0, so the clause holds at step 1 whatever i1[1] is: no step
+# asks for i1. The step 1 of a clause under a time constraint was asked for it,
+# and the values of a file at i1 were then read one step off.
+foreach(_type_value "sbf;1" "bv[2];{2}:bv[2]")
+	list(GET _type_value 0 _type)
+	list(GET _type_value 1 _value)
+	string(MAKE_C_IDENTIFIER "${_type}" _name)
+	set(_requires "")
+	if(_type MATCHES "bv")
+		set(_requires REQUIRES bv)
+	endif()
+	add_repl_test(interpreter_paths-settled_input_under_a_time_constraint_${_name}
+		"run 4 steps G ([t >= 1] -> (i1[t]:${_type} = o1[t-1]:${_type} || o2[t-1]:${_type} = ${_value}))"
+		"o2\\[3\\] := " NO_TRACE
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|waits for the value|i1\\[[0-9]\\] :="
+		${_requires})
+endforeach()
+
 # --- atomless decode of a warm-up step ----------------------------------------
 # Every statement starts at step 0; the time constraint [t > 0] covers the
 # read back, so step 0, which the atomless decode completes, may take any

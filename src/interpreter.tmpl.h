@@ -2841,6 +2841,85 @@ static tref clock_read_body(tref clause, const int_t aw_warm_up) {
 	return tau::trim2(aw);
 }
 
+template <NodeType node>
+static tref decide_time_constraints(tref f, const int_t t);
+
+// What the steps of an always statement ask of each other
+// (steps_that_decide): nothing is given when `all` is null.
+struct deciding_steps {
+	/// The conjunction of the steps that decide whether it can be kept.
+	tref all = nullptr;
+	/// What a step has to know of later ones: the fixed positions.
+	tref fixed = nullptr;
+};
+
+// The steps that decide whether @p clause, an always statement with @p body as
+// clock_read_body gives it, can be kept from @p start_time on, when each
+// conjunct of the body reads its own step alone or fixed positions alone. A
+// step then bears on another only through the fixed positions, so the
+// statement can be kept exactly when these can be: each fixed position, and
+// one step of each stretch over which the time constraints read alike, since
+// two such steps ask the same. The constraints change only next to their
+// numerals: `[t > 100000] -> o1[t] = 1` takes two steps, where the unbounded
+// continuation has an initial value of a flag for every step up to the
+// numeral. Nothing when @p clause holds more than the statement, or the body
+// reads a later step, relates a fixed position to its own step, or nests a
+// temporal operator.
+template <NodeType node>
+static result<deciding_steps> steps_that_decide(tref clause, tref body,
+	const int_t start_time)
+{
+	using tau = tree<node>;
+	result<deciding_steps> r;
+	if (!tau::get(clause).child_is(tau::wff_always)
+		|| tau::get(body).find_top(is_child_temporal_quantifier<node>))
+			return r.with_value(deciding_steps{});
+	std::set<int_t> fixed_steps;
+	tref over_fixed = tau::_T();
+	for (tref c : get_cnf_wff_clauses<node>(body)) {
+		bool own = false, fixed = false;
+		for (tref v : tau::get(c).select_top(is_child<node, tau::io_var>)) {
+			if (is_io_initial<node>(v)) {
+				fixed = true;
+				const int_t at = get_io_time_point<node>(v);
+				if (at >= start_time) fixed_steps.insert(at);
+				continue;
+			}
+			const auto& at = tau::get(v)[0][1];
+			if (at.children_size() != 1 || !at.child_is(tau::variable))
+				return r.with_value(deciding_steps{});
+			own = true;
+		}
+		if (own && fixed) return r.with_value(deciding_steps{});
+		if (fixed) over_fixed = tau::build_wff_and(over_fixed, c);
+	}
+	std::set<int_t> steps = fixed_steps;
+	steps.insert(start_time);
+	for (tref c : tau::get(body).select_top(is<node, tau::constraint>)) {
+		const auto& op = tau::get(c)[0];
+		const int64_t k = get_payload_int<node>(
+			op[0].is(tau::num) ? op[0] : op[1]);
+		for (int64_t s : { k, k + 1 })
+			if (s > start_time && s <= last_time_point)
+				steps.insert(static_cast<int_t>(s));
+	}
+	const trefs io_vars = tau::get(body).select_top(
+		is_child<node, tau::io_var>);
+	std::set<tref> asked;
+	deciding_steps d{ tau::_T(), tau::_T() };
+	for (int_t s : steps) {
+		const bool is_fixed = fixed_steps.contains(s);
+		if (!asked.insert(decide_time_constraints<node>(body, s)).second
+			&& !is_fixed) continue;
+		TAU_TRY(tref step, fm_at_time_point<node>(body, io_vars, s));
+		step = decide_time_constraints<node>(step, s);
+		d.all = tau::build_wff_and(d.all, step);
+		d.fixed = tau::build_wff_and(d.fixed, is_fixed ? step
+			: decide_time_constraints<node>(over_fixed, s));
+	}
+	return r.with_value(d);
+}
+
 // The condition on the uninterpreted constants under which @p part, a part
 // of a clause of a safety specification whose always part reads
 // @p aw_warm_up steps back, is executable from step 0: what
@@ -2855,9 +2934,19 @@ static result<tref> constants_condition_of_part(tref part,
 {
 	using tau = tree<node>;
 	result<tref> r;
-	TAU_TRY_OR(tref executable, transform_to_execution<node>(part, 0, true,
-		aw_warm_up), code::internal_error, "Specification part could not "
-		"be transformed to an executable form");
+	tref executable = nullptr;
+	if (tref body = clock_read_body<node>(part, aw_warm_up)) {
+		TAU_TRY([[maybe_unused]] tref resolved,
+			refuse_unresolved_calls<node>(part));
+		TAU_TRY(const deciding_steps steps, steps_that_decide<node>(
+			part, body, 0));
+		executable = steps.all;
+	}
+	if (!executable) {
+		TAU_TRY_OR(executable, transform_to_execution<node>(part, 0, true,
+			aw_warm_up), code::internal_error, "Specification part "
+			"could not be transformed to an executable form");
+	}
 	if (!executable) return r.with_error(code::internal_error,
 		"Specification part could not be transformed to an executable "
 		"form");
@@ -7945,6 +8034,18 @@ result<tref> interpreter<node>::get_executable_spec(
 	LOG_TRACE << "get_executable_spec/aw_warm_up: " << aw_warm_up;
 
 	tref executable = nullptr;
+	// A body whose time constraints the executable reads a step late
+	// (clock_read_body) is played as written (below). Where a few steps
+	// decide whether it can be kept (steps_that_decide), it needs no
+	// executable.
+	const tref body = clock_read_body<node>(clause, aw_warm_up);
+	deciding_steps few;
+	if (body) {
+		TAU_TRY([[maybe_unused]] tref resolved,
+			refuse_unresolved_calls<node>(clause));
+		TAU_TRY(few, steps_that_decide<node>(clause, body, start_time));
+		executable = few.all;
+	}
 	// The run side of far fixed steps (build_far_run), for a first build
 	// of a part with no uninterpreted constant, no tau-typed stream or
 	// constant, no LTL state and a body the executable does not play as
@@ -7955,7 +8056,7 @@ result<tref> interpreter<node>::get_executable_spec(
 		&& continuation_run_mode != continuation_schedule_setting::off
 		&& !tau::get(clause).find_top(is<node, tau::uconst_name>)
 		&& !mentions_ltl_state_var<node>(clause)
-		&& !clock_read_body<node>(clause, aw_warm_up)
+		&& !body
 		&& !tau::get(clause).find_top([](tref n) {
 			const auto& t = tau::get(n);
 			const size_t tau_tid = get_ba_type_id<node>(tau_type<node>());
@@ -8057,16 +8158,15 @@ result<tref> interpreter<node>::get_executable_spec(
 	// compute model for uninterpreted constants and solve it
 	const int_t at = constants_start_time<node>(io_vars, start_time,
 		aw_warm_up);
-	// A body whose time constraints the executable reads a step late
-	// (clock_read_body) is played as written, beside the frame the
-	// executable asks at its first step: `at` plus its lookback, the step
-	// the constants are read at below. The steps of the body alone do not
-	// ask what that frame holds: the fixed positions, among them the steps
-	// at which the constraints change (unrolled, with the initial values of
-	// their flags), and the witness of a sometimes statement.
-	const tref body = clock_read_body<node>(clause, aw_warm_up);
-	tref first_frame = nullptr;
-	if (body) {
+	// The body played as written is played beside what its steps alone do
+	// not ask: the fixed positions, where a few steps decide, and otherwise
+	// the frame the executable asks at its first step, `at` plus its
+	// lookback, the step the constants are read at below. That frame holds
+	// the fixed positions, among them the steps at which the constraints
+	// change (unrolled, with the initial values of their flags), and the
+	// witness of a sometimes statement.
+	tref first_frame = few.fixed;
+	if (body && !few.all) {
 		TAU_TRY(const int_t first, checked_time_point(
 			int64_t{ get_max_shift<node>(io_vars) } + at));
 		TAU_TRY(first_frame, fm_at_time_point<node>(executable, io_vars,
@@ -8084,6 +8184,9 @@ result<tref> interpreter<node>::get_executable_spec(
 		return r.with_assert_check_error(code::unsat,
 			"Uninterpreted-constant constraints are unsatisfiable");
 	}
+	if (few.all) print_fixpoint_info("Temporal normalization of G "
+		"specification reached fixpoint after 0 steps, yielding the "
+		"result: ", TAU_TO_STR(body), true);
 	LOG_DEBUG << "Constraints on the uninterpreted constants: "
 		<< LOG_FM(constraints);
 	trefs body_constants;
@@ -8097,8 +8200,8 @@ result<tref> interpreter<node>::get_executable_spec(
 		// body: it gets its value for the run too
 		body_constants = constants_of<node>(body);
 		LOG_DEBUG << "The always body is played as written, its time "
-			"constraints decided on the run's clock, beside the first "
-			"frame of its executable form: " << LOG_FM(executable);
+			"constraints decided on the run's clock, beside what it "
+			"asks of fixed steps: " << LOG_FM(executable);
 	}
 	if (!tau::get(constraints).equals_T() || !body_constants.empty()) {
 		auto sc = r.open("solve_uninterpreted_constants");
@@ -15050,6 +15153,29 @@ result<trefs> interpreter<node>::appear_within_lookback(const trefs& vars){
 		}
 		return r.with_value(true);
 	};
+	// Whether a part reads the fixed position @p v once the values the run
+	// played are in place, as the parts are kept from the last fixed
+	// position on (calculate_initial_spec). The program of a body that
+	// names a time constraint holds its first steps as fixed positions, so
+	// an input the specification reads at every step is one there too,
+	// which the values played can leave unread: `i1[1]` in
+	// `i1[1] = o1[0] || o2[0] = 1` after o2[0] = 1.
+	auto still_read = [&](tref v) {
+		const std::string& name = get_var_name<node>(v);
+		const int_t at = get_io_time_point<node>(tau::trim(v));
+		auto reads = [&](const htref& h) {
+			for (tref w : tau::get(rewriter::replace<node>(h->get(),
+				memory)).select_top(is_child<node, tau::io_var>))
+					if (is_io_initial<node>(w)
+						&& tau::get(w).is_input_variable()
+						&& get_io_time_point<node>(w) == at
+						&& get_var_name<node>(w) == name)
+							return true;
+			return false;
+		};
+		return std::ranges::any_of(ubt_ctn, [&](const htrefs& part) {
+			return std::ranges::any_of(part, reads); });
+	};
 	// the first steps of a part a revision built can look back further than
 	// its continuations do (revised_step_)
 	int_t last = time_point + lookback;
@@ -15064,11 +15190,12 @@ result<trefs> interpreter<node>::appear_within_lookback(const trefs& vars){
 		// Lookahead steps keep the raw alternatives: no step formula yet.
 		if (t == time_point) {
 			// A fixed-position input is read at its step whatever the
-			// step formula keeps: a later step reads it from memory.
+			// step formula keeps, where a part reads it beside the values
+			// the run played: a later step reads it from memory.
 			for (tref v : vars)
 				if (fixed_inputs_.contains({get_var_name<node>(v),
-					get_io_time_point<node>(tau::trim(v))}))
-					appeared.emplace_back(v);
+					get_io_time_point<node>(tau::trim(v))})
+					&& still_read(v)) appeared.emplace_back(v);
 			// A stream a quoted update reads before its own step is read
 			// at every step: the update takes it from the run's history.
 			for (tref v : vars)
