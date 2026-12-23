@@ -4881,7 +4881,15 @@ input file takes its first row, and each step after it has a row of its own,
 skipped when the step does not read the stream. A step reads a stream only when
 its value can matter at that step or at a later one, so a file needs rows only
 up to the last step that reads it; the run ends at a step that reads a stream
-whose file has ended. A run refuses an output on the file of an input. For example,
+whose file has ended. A run refuses an output on the file of an input.
+
+A row that is no value of the stream's type, a blank one before the last value included, does not
+end the run, since its files can come from many. A warning names the stream and the step. On a
+stream of type `tau` the row is no command: the step reads 0 there, and every other row stays with
+its step. A value of another type is not made up: the rows of that step are skipped in every input
+file, and the step reads the next ones. From the console, the value is asked for again.
+
+For example,
 ```
 i1 : tau := in console
 ```
@@ -6175,7 +6183,13 @@ one that adds nothing can still be `applied`. The reasons of a refusal are:
 
 A rule on an input stream that `u` reads is an update given at that step, also when `u` is then 0. The
 type of a rule on an input is checked when the step reads it: a conflict is an error of that step, which is
-not taken, and the run goes on with the next value.
+not taken, and the run goes on with the next value. A row of a file cannot be given again: there a rule that
+is no formula, or conflicts, is refused, and the step reads 0 on the stream (see [Streams](#streams)).
+
+No update ends a run, whoever wrote it: one that is not decided, that meets the time or memory limit or that
+Tau cannot compile is `failed`, its errors are printed as warnings, and the run goes on under its rules. Set
+`time-limit` where others can send updates: without one, an update that is hard to decide holds the run up.
+The one exception is an update that was accepted and names an output whose file cannot be opened (above).
 
 The streams of an update are the streams of the run: one namespace, one type per stream. A stream an
 update names without a type takes the type the session gives it (the run's type), and one the session

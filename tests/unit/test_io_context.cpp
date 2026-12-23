@@ -436,10 +436,57 @@ TEST_SUITE("file streams") {
 		(void)take_pending_report();
 		CHECK(in.get(0) == std::optional<std::string>("1"));
 		CHECK(!in.get(1).has_value());
-		CHECK(report_has_code(take_pending_report(), code::io_error));
+		// a row with no value, not a failure to read the file
+		report rep = take_pending_report();
+		CHECK(report_has_code(rep, code::parse_error));
+		CHECK(!report_has_code(rep, code::io_error));
 		CHECK(in.get(1) == std::optional<std::string>("0"));
 		CHECK(in.get(2) == std::optional<std::string>("1"));
 		CHECK(in.get(3) == std::optional<std::string>(""));
+	}
+
+	// The rows of a step are skipped when one of them is refused: the step
+	// entered again reads the row after its own, and later steps go on from
+	// there, also after steps that read nothing.
+	TEST_CASE("a skipped row moves the rows of the later steps") {
+		temp_path tf("skipped_row");
+		std::ofstream(tf.path) << "a\nb\nc\nd\ne\nf\n";
+		file_input_stream in(tf.str());
+		CHECK(in.has_rows());
+		CHECK(in.get(0) == std::optional<std::string>("a"));
+		CHECK(in.get(1) == std::optional<std::string>("b"));
+		// read already, refused twice under one number: one row
+		in.skip_row(1, 0, true);
+		in.skip_row(1, 0, true);
+		CHECK(in.get(1) == std::optional<std::string>("c"));
+		// step 2 reads nothing, step 3 has the row after its own
+		CHECK(in.get(3) == std::optional<std::string>("e"));
+		// not read yet at step 4: its row is skipped all the same
+		in.skip_row(4, 0, true);
+		CHECK(in.get(4) == std::optional<std::string>(""));
+	}
+
+	TEST_CASE("a file not read so far has no row to skip") {
+		temp_path tf("no_row_to_skip");
+		std::ofstream(tf.path) << "a\nb\n";
+		file_input_stream in(tf.str());
+		in.skip_row(3, 0, false);
+		CHECK(in.get(5) == std::optional<std::string>("a"));
+		file_input_stream read(tf.str());
+		read.skip_row(3, 0, true);
+		CHECK(read.get(3) == std::optional<std::string>("b"));
+	}
+
+	TEST_CASE("each blank row is a row") {
+		temp_path tf("two_blank_rows");
+		std::ofstream(tf.path) << "a\n\n\nd\n";
+		file_input_stream in(tf.str());
+		(void)take_pending_report();
+		CHECK(in.get(0) == std::optional<std::string>("a"));
+		CHECK(!in.get(1).has_value());
+		CHECK(!in.get(2).has_value());
+		CHECK(in.get(3) == std::optional<std::string>("d"));
+		(void)take_pending_report();
 	}
 
 	// Control: without a blank row every row is read in order.

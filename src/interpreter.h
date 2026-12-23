@@ -876,6 +876,9 @@ struct run_step {
 	/// it whether a failed step can ask the value again (a console) or not
 	/// (a file), whatever names the step's diagnostics carry.
 	std::string failed_read_stream;
+	/// Set when the step read a row of a file on a stream of type tau that
+	/// is no command (read): why it is none.
+	std::optional<update_refusal> refused_rule;
 	/// What became of the update the last step, update() or can_extend() was
 	/// given. update() and can_extend() leave `reason` unset for an update
 	/// no candidate plays; the api, which can decide why, sets it.
@@ -1072,6 +1075,7 @@ struct interpreter : live_registry<interpreter<node>>, private run_fixed<node>,
 	using run_revision<node>::strategy_start_;
 	using run_step<node>::input_ended;
 	using run_step<node>::failed_read_stream;
+	using run_step<node>::refused_rule;
 	using run_step<node>::last_update;
 	using typename run_step<node>::offered_rule;
 	using run_step<node>::offered_rules;
@@ -1451,6 +1455,13 @@ public:
 	 * or the error of an expression that does not compile.
 	 */
 	result<tref> update_specification(tref value);
+
+	/// @brief @p value, a value of u, with each read of a step before the
+	/// update (`o1[-1]`) in a literal of its union or complement at the value
+	/// the run played there.
+	/// @return The value, or nullptr with a warning when the run does not
+	/// have one of them: the update is refused (update_refusal::history).
+	result<tref> with_steps_before(tref value);
 
 	/**
 	 * @brief The interactive stepping loop run() drives after construction.
@@ -2150,13 +2161,22 @@ private:
 	static std::vector<std::pair<htref, htref>>
 	create_spec_partition(tref spec, auto& output_partition);
 
-	/// @brief Read input variables at the given @p time_step.
+	/// @brief Read input variables at the given @p time_step, as
+	/// read_values. A refused row of a file does not fail the step: on a
+	/// stream of type tau it counts as 0, no command, and a row of another
+	/// type is skipped with those of the step in every input file.
+	/// @return As read_values.
+	result<std::pair<std::optional<assignment<node>>, bool>> read(
+		const trefs& in_vars, int_t time_step);
+	/// @brief Read input variables at the given @p time_step, those named in
+	/// @p no_command as 0.
 	/// @return On success, the assignment (always present) and whether
 	/// the stream signalled quit. On a hard read/parse failure the
 	/// result carries no value; the report says why, including any
 	/// child diagnostic (e.g. from ba_constants<node>::get).
-	result<std::pair<std::optional<assignment<node>>, bool>> read(
-		const trefs& in_vars, int_t time_step);
+	result<std::pair<std::optional<assignment<node>>, bool>> read_values(
+		const trefs& in_vars, int_t time_step,
+		const std::set<std::string>& no_command);
 	/// @brief Write output assignments to the output context.
 	/// @return An error and nothing written when a bdd node table filled
 	/// while the outputs were computed (`bdd_node_table_exhausted`), or

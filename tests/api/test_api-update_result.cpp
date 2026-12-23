@@ -263,6 +263,34 @@ TEST_SUITE("the result of an update") {
 		CHECK(i.value().time_point == 1);
 	}
 
+	// An update given as a union reads the steps the run played, and one
+	// that is not decided is refused: the step is taken either way.
+	TEST_CASE("a union of updates that read the steps before") {
+		tau_api::reset_definitions();
+		auto i = tau_api::get_interpreter("always u[t] = (i1[t] | i2[t]) "
+			"&& always o1[t]:sbf = i3[t]:sbf.");
+		REQUIRE_MESSAGE(i.has_value(), text_of(i.report()));
+		auto step = [&](const char* i1, const char* i2) {
+			auto r = tau_api::take_step(i.value(),
+				{ { "i1", i1 }, { "i2", i2 }, { "i3", "1" } });
+			REQUIRE_MESSAGE(r.has_value(), text_of(r.report()));
+			CHECK(r.value().outputs[{ "o1",
+				(size_t)(i.value().time_point - 1) }].text == "1");
+			return r.value().update;
+		};
+		CHECK(step("F", "F").status == update_status::none);
+		// a step the run does not have
+		auto no_step = step("always o2[t]:sbf = o1[-7]:sbf",
+			"always o3[t]:sbf = o1[-7]:sbf");
+		CHECK(no_step.status == update_status::refused);
+		CHECK(no_step.reason == update_refusal::history);
+		if (!ltlsynt_available()) return;
+		CHECK(step("always o2[t]:sbf = o1[-1]:sbf",
+			"always o3[t]:sbf = o1[-1]:sbf").status
+				== update_status::applied);
+		CHECK(step("F", "F").status == update_status::none);
+	}
+
 	TEST_CASE("a refused update leaves no stream type behind") {
 		auto run = router::make();
 		auto r = tau_api::update(run.i,

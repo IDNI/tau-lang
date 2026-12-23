@@ -69,6 +69,11 @@ struct adt_shared_physical_input_stream : serialized_constant_input_stream {
 		return inner->get(time_point);
 	}
 	void reject(size_t time_point) override { inner->reject(time_point); }
+	bool asks_again() const override { return inner->asks_again(); }
+	bool has_rows() const override { return inner->has_rows(); }
+	void skip_row(size_t time_point, size_t refusal, bool read) override {
+		inner->skip_row(time_point, refusal, read);
+	}
 };
 
 struct adt_shared_physical_output_stream : serialized_constant_output_stream {
@@ -271,6 +276,69 @@ template <NodeType node>
 result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read(
 	const trefs& in_vars, int_t time_step)
 {
+	result<std::pair<std::optional<assignment<node>>, bool>> r;
+	// A row of a file cannot be asked for again, and the run may be read from
+	// the files of many: one bad row must not end it for the others. On a
+	// stream of type tau it is no command, and counts as 0. A value of any
+	// other type is not made up: the step does not take place on the rows it
+	// was given, in no file, and is played on the next ones, so that the rows
+	// of one step stay together.
+	std::set<std::string> no_command;
+	for (size_t refusal = 0;; ++refusal) {
+		auto got = read_values(in_vars, time_step, no_command);
+		if (got.has_value()) {
+			auto read_all = std::move(got.value());
+			r.append(std::move(got).report());
+			return r.with_assert_check_value(std::move(read_all));
+		}
+		const std::string name = failed_read_stream;
+		auto stream = std::ranges::find_if(inputs, [&](const auto& in) {
+			return get_var_name<node>(in.first) == name; });
+		const auto failed_with = [&](code c) {
+			return report_has_code(got.report(), c); };
+		if (name.empty() || stream == inputs.end()
+			|| !stream->second->has_rows()
+			|| failed_with(code::io_error)
+			|| failed_with(code::invalid_input_stream)
+			|| failed_with(code::missing_type_information))
+		{
+			r.merge(std::move(got));
+			return r;
+		}
+		const bool wrong_type = failed_with(code::type_error);
+		report why = std::move(got).report();
+		demote_errors(why);
+		r.append(std::move(why));
+		if (is_tau_type<node>(ctx.type_of(stream->first))) {
+			r.warning("the row of the input file is refused: it is no "
+				"command, and the step reads 0 on the stream",
+				{{label::name, name},
+				 {label::time_point, time_step}});
+			no_command.insert(name);
+			refused_rule = wrong_type ? update_refusal::type
+				: update_refusal::parse;
+			continue;
+		}
+		r.warning("the row of the input file is refused: the rows of this "
+			"step are skipped in every input file, and the step reads the "
+			"next ones", {{label::name, name},
+			 {label::time_point, time_step}});
+		for (auto& [var, in] : inputs) if (in->has_rows())
+			in->skip_row(stream_pos(time_step), refusal,
+				std::ranges::any_of(in_vars, [&](tref v) {
+					return get_var_name<node>(v)
+						== get_var_name<node>(var); }));
+		no_command.clear();
+		refused_rule.reset();
+	}
+}
+
+/** @internal @copydoc interpreter::read_values @endinternal */
+template <NodeType node>
+result<std::pair<std::optional<assignment<node>>, bool>>
+	interpreter<node>::read_values(const trefs& in_vars, int_t time_step,
+		const std::set<std::string>& no_command)
+{
 	using read_result = std::pair<std::optional<assignment<node>>, bool>;
 	result<read_result> r;
 
@@ -304,14 +372,24 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 				"failed to find the input stream for the stream",
 				{{label::name, get_var_name<node>(var)}});
 		}
+		// a refused row on a stream of type tau (read)
+		if (no_command.contains(failed_read_stream)) {
+			value[var] = tau::_0(ctx.type_of(vn));
+			continue;
+		}
 		// Query with the parameter, not the member: a lookback pre-read
 		// with time_step != time_point must read its own step.
 		auto maybe_line = it->second->get(stream_pos(time_step)); // get a value from input stream
 		if (!maybe_line.has_value()) {
-			r.error(code::io_error, "failed to read from the input stream",
+			// the cause a stream left behind, since get() has no channel:
+			// a row that holds no value is no failure to read
+			report cause = take_pending_report();
+			const bool no_value = report_has_code(cause, code::parse_error)
+				&& !report_has_code(cause, code::io_error);
+			r.error(no_value ? code::parse_error : code::io_error,
+				"failed to read from the input stream",
 				{{label::name, get_var_name<node>(var)}});
-			// the cause a stream left behind, since get() has no channel
-			r.append(take_pending_report());
+			r.append(std::move(cause));
 			return r;
 		}
 		std::string line = maybe_line.value();
@@ -6552,6 +6630,7 @@ interpreter<node>::step()
 	}
 	input_ended = false;
 	failed_read_stream.clear();
+	refused_rule.reset();
 	// Get inputs for this step
 	auto [step_inputs, _] = build_inputs_for_step(time_point);
 	if (auto reads = provider_->read_set(step_inputs)) {
@@ -16937,6 +17016,67 @@ static tref meet_of_literals(const program_set_expr<node>& e) {
 	return drop_repeated_conjuncts<node>(build_wff_and<node>(specs));
 }
 
+/** @internal @copydoc interpreter::with_steps_before @endinternal */
+template <NodeType node>
+result<tref> interpreter<node>::with_steps_before(tref value) {
+	result<tref> r;
+	subtree_map<node, tref> literals;
+	for (tref b : tau::get(value).select_all([](tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::bf) && t.has_child() && t[0].is_ba_constant(); }))
+	{
+		// a union or a complement is read literal by literal
+		if (tref term = tau_expression_term<node>(b)) {
+			TAU_TRY(tref read, with_steps_before(term));
+			if (!read) return r.with_value(nullptr);
+			if (read != term) literals.emplace(b, read);
+			continue;
+		}
+		tref main = unpack_tau_constant<node>(b);
+		if (!main) continue;
+		subtree_map<node, tref> played;
+		for (tref v : tau::get(main).select_top(
+			is_child<node, tau::io_var>))
+		{
+			// 0 is the step the update takes effect at
+			if (!is_io_initial<node>(v)
+				|| get_io_time_point<node>(v) >= 0) continue;
+			const int_t at = time_point + get_io_time_point<node>(v);
+			const std::string& name = get_var_name<node>(v);
+			const size_t type = ctx.type_of(canonize<node>(v));
+			const bool in = tau::get(v).is_input_variable();
+			tref x = nullptr;
+			if (type && at >= oldest_kept_step()) {
+				tref var = in ? build_in_var_at_n<node>(name, at, type)
+					: build_out_var_at_n<node>(name, at, type);
+				auto it = memory.find(var);
+				x = it != memory.end() ? it->second
+					: history_.value(name, type, in, at);
+			}
+			if (!x) {
+				r.warning("the update reads " + name + " at step "
+					+ std::to_string(at) + ", a value the run does not "
+					"have; no update was performed",
+					{{label::value, TAU_TO_STR(v)}});
+				last_update = update_result::refused(spec_revision(),
+					update_refusal::history);
+				return r.with_value(nullptr);
+			}
+			played.emplace(tau::get(tau::bf, v), x);
+		}
+		if (played.empty()) continue;
+		tref read = tau_constant_with_main<node>(b,
+			rewriter::replace<node>(main, played));
+		if (!read) return r.with_error(code::internal_error,
+			"the steps an update reads before it could not be put in its "
+			"specification", {{label::value, truncate_for_message(
+				TAU_TO_STR(main))}});
+		literals.emplace(b, read);
+	}
+	return r.with_value(literals.empty() ? value
+		: rewriter::replace<node>(value, literals));
+}
+
 /** @internal @copydoc interpreter::update_specification @endinternal */
 template <NodeType node>
 result<tref> interpreter<node>::update_specification(tref value) {
@@ -16958,6 +17098,13 @@ result<tref> interpreter<node>::update_specification(tref value) {
 	// its programs are those of its compiled specification, over the
 	// inputs of the running specification, the inputs a program of the
 	// revised specification reads (`this`, which Tau writes, aside).
+	// Its specifications are anchored at step 0 there, and an update reads
+	// the steps the run played at negative positions: those get the values
+	// they had, as in an update that is one specification
+	// (prepare_update_at_time_point).
+	TAU_TRY(tref read, with_steps_before(value));
+	if (!read) return r.with_value(nullptr);
+	if (read != value) { TAU_TRY(expr, program_set_of_term<node>(read)); }
 	std::vector<std::pair<std::string, size_t>> inputs;
 	auto is_in_var = [](tref n) {
 		const auto& tn = tau::get(n);
@@ -17733,6 +17880,21 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 					<< intrprtr.time_point << ": the run stops";
 				break;
 			}
+			// a value the user can give again: the step is entered
+			// again and asks for it
+			const auto stream = std::ranges::find_if(inputs,
+				[&](const auto& in) { return get_var_name<node>(in.first)
+					== failed_read_stream; });
+			if (!failed_read_stream.empty() && stream != inputs.end()
+				&& stream->second->asks_again()
+				&& step_awaiting_input(step_r.report())
+				&& !report_has_code(step_r.report(), code::io_error))
+			{
+				report refused_value = std::move(step_r).report();
+				demote_errors(refused_value);
+				hand_over(std::move(refused_value));
+				continue;
+			}
 			r.merge(std::move(step_r));
 			return r;
 		}
@@ -17795,11 +17957,20 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 				&& !is_update_value_zero<node>(it->second)
 				? intrprtr.update_specification(it->second)
 				: result<tref>{};
-			if (spec_r.has_error()) {
-				r.merge(std::move(spec_r));
-				return r;
-			}
-			if (spec_r.has_value())
+			// An update can come from anybody who gives the run an input:
+			// one that is not decided, for whatever reason, is refused
+			// with its errors as warnings, and the run goes on.
+			auto refuse_undecided = [&](report&& why) {
+				demote_errors(why);
+				why.warning("the update was not decided and is refused; "
+					"the running specification stays");
+				hand_over(std::move(why));
+				last_update = update_result::refused(spec_revision(),
+					update_refusal::failed);
+			};
+			if (spec_r.has_error())
+				refuse_undecided(std::move(spec_r).report());
+			else if (spec_r.has_value())
 			{
 				if (tref update = spec_r.value(); update != nullptr)
 				{
@@ -17810,7 +17981,6 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 					// api::update: it is not performed, and,
 					// as in api::step, the refusal is a
 					// warning of the step and the run goes on.
-					// Any other error stops the loop.
 					auto refused = limited_step<node>([&] {
 						return update_time_refusal<node>(
 							intrprtr,
@@ -17820,11 +17990,10 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 						demote_errors_with_code(
 							refused.report(),
 							code::invalid_argument);
-						if (refused.report().has_error()) {
-							r.merge(std::move(refused));
-							return r;
-						}
-						hand_over(std::move(refused).report());
+						if (refused.report().has_error())
+							refuse_undecided(std::move(refused)
+								.report());
+						else hand_over(std::move(refused).report());
 					} else {
 						auto written =
 							implicit_always_update_warnings(
@@ -17838,18 +18007,22 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 						// An update that gives a stream of
 						// the run another type is declined
 						// with a warning, as in api::step,
-						// and the run goes on. Any other
-						// error is a broken invariant, not
-						// an ordinary rejection, and must
-						// stop the loop.
+						// and the run goes on; so it does when
+						// the update is not decided. One that
+						// was accepted and whose file cannot be
+						// opened stops the loop.
 						demote_errors_with_code(
 							updated.report(),
 							code::type_error);
-						if (updated.report().has_error()) {
+						if (!updated.report().has_error())
+							hand_over(std::move(updated).report());
+						else if (report_has_code(updated.report(),
+							code::io_error))
+						{
 							r.merge(std::move(updated));
 							return r;
-						}
-						hand_over(std::move(updated).report());
+						} else refuse_undecided(
+							std::move(updated).report());
 					}
 				}
 			}

@@ -895,17 +895,26 @@ result<std::map<stream_at, std::string>> api<node>::finish_step(
 	// value is the outputs map: the verdict of the update is in
 	// api::last_update, and its report is merged in here.
 	auto update_r = get_update<node>(i, output.value());
-	// a value of u that does not compile into one specification stops
-	// the run with its error, as the interpreter's own loop does
+	// An update can come from anybody who gives the run an input. One that
+	// is not decided, for whatever reason, is refused with its errors as
+	// warnings: the step is taken, and the run goes on under its rules.
+	auto refuse_undecided = [&](report&& why) {
+		demote_errors(why);
+		r.append(std::move(why));
+		r.warning("the update was not decided and is refused; the running "
+			"specification stays");
+		i.last_update = update_result::refused(i.spec_revision(),
+			update_refusal::failed);
+	};
 	if (!update_r.has_value()) {
-		r.merge(std::move(update_r));
-		return r;
+		refuse_undecided(std::move(update_r).report());
+		return r.with_assert_check_value(std::move(outputs));
 	}
 	tref update = update_r.value();
+	r.append(std::move(update_r).report());
 	// An update with a time t outside every temporal operator is too
 	// open, as update() refuses it: it is not performed, the step is taken
-	// and the refusal is a warning beside its outputs. Any other error
-	// stops the run.
+	// and the refusal is a warning beside its outputs.
 	auto refused = update
 		? update_time_refusal<node>(i, i.current_spec_fm())
 		: result<bool>{};
@@ -913,8 +922,9 @@ result<std::map<stream_at, std::string>> api<node>::finish_step(
 		i.last_update = update_result::refused(i.spec_revision(),
 			update_refusal::open_time);
 		demote_errors_with_code(refused.report(), code::invalid_argument);
-		r.merge(std::move(refused));
-		if (r.has_error()) return r;
+		if (refused.report().has_error())
+			refuse_undecided(std::move(refused).report());
+		else r.append(std::move(refused).report());
 	}
 	else if (update) {
 		auto written = implicit_always_update_warnings<node>(i,
@@ -924,18 +934,27 @@ result<std::map<stream_at, std::string>> api<node>::finish_step(
 		// declined, as an input of another type is: the step is taken, its
 		// outputs are returned, and the type error is a warning beside them.
 		demote_errors_with_code(updated.report(), code::type_error);
-		r.merge(std::move(updated));
 		for (const auto& w : written) TAU_LOG_WARNING << w;
-		// An update that failed (a file of its streams cannot be opened,
-		// say) stops the run with its error, as the interpreter's own
-		// loop does: the run does not go on under the old specification.
-		if (r.has_error()) return r;
-		complete_refusal<node>(i, update);
+		// An update that was accepted and whose file cannot be opened
+		// stops the run with its error, as the interpreter's own loop
+		// does: the run does not go on under the old specification. Any
+		// other failure is a refusal.
+		if (updated.report().has_error()
+			&& !report_has_code(updated.report(), code::io_error))
+				refuse_undecided(std::move(updated).report());
+		else {
+			r.merge(std::move(updated));
+			if (r.has_error()) return r;
+			complete_refusal<node>(i, update);
+		}
 	}
 	else {
 		if (tref rule = i.rule_not_carried())
 			i.last_update = update_result::refused(i.spec_revision(),
 				refusal_of<node>(nullptr, rule));
+		else if (i.refused_rule)
+			i.last_update = update_result::refused(i.spec_revision(),
+				*i.refused_rule);
 		warn_if_update_dropped<node>(i, output.value());
 	}
 
