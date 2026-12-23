@@ -210,7 +210,9 @@ result<adt_resolution<node>> adt_resolve_var(tref var_node,
 	// Search the scopes from the innermost out. A binder of the name that is
 	// not a tuple hides every outer entry: the occurrence is that binder. A
 	// tuple annotation on it then conflicts with the binder, and so does a
-	// scalar annotation on a name a scope types as a tuple.
+	// scalar annotation on a name a scope types as a tuple. An alias of a
+	// base type is that type, `ex b:bv[2] (b:A = 0)` with A = bv[2], and
+	// whether it is the binder's own is for the inference to say.
 	bool is_stream = tau::get(head).is(tau::io_var);
 	adt_scope_key key = adt_flatten_var_key<node>(head);
 	// A stream read as the type it was declared with keeps that tuple
@@ -223,7 +225,8 @@ result<adt_resolution<node>> adt_resolve_var(tref var_node,
 		if (f == it->end()) continue;
 		const adt_scope_entry& e = f->second;
 		if (e.hides) {
-			if (have) return conflict();
+			if (have && (!reg.is_alias(adt_sid) || pinned_as(adt_sid)))
+				return conflict();
 			break;
 		}
 		if (!e.adt_sid) continue;
@@ -605,6 +608,10 @@ tref adt_flatten_fold_uconst_members(tref spec) {
 	return folded.empty() ? spec : rewriter::replace<node>(spec, folded);
 }
 
+// @p n with an alias in its `typed` child replaced by the base type.
+template <NodeType node>
+tref adt_flatten_rewrite_constant(tref n, const adt_registry<node>& reg);
+
 // Rule 1 (generic context) / rule 5 (errors): a `variable` node reached
 // anywhere other than as a quantifier's bound variable or a direct bf_eq/
 // bf_neq operand -- i.e. any "other bf context".
@@ -617,7 +624,10 @@ result<tref> adt_flatten_rewrite_variable(tref n,
 	TAU_TRY(adt_resolution<node> res, adt_resolve_var<node>(n, reg, scopes));
 	switch (res.kind) {
 	case adt_resolution<node>::k_not_adt:
-		return r.with_value(adt_flatten_fold_uconst_member<node>(n));
+		// the member of a variable no scope types may carry the alias of a
+		// base type: `x.b:A`, as `x.b:sbf`
+		return r.with_value(adt_flatten_fold_uconst_member<node>(
+			adt_flatten_rewrite_constant<node>(n, reg)));
 	case adt_resolution<node>::k_alias:
 		if (res.locally_typed)
 			return r.with_value(tau::get(tau::variable, tau::get(n).first(), res.alias_target));
@@ -1473,8 +1483,8 @@ result<tref> adt_flatten_rewrite_io_def(tref n,
 	return r.with_value(tref{ nullptr }); // drop the def statement
 }
 
-// A constant (ba_constant, bf_t, bf_f): an alias on it names its base type,
-// as on a variable.
+// A constant (ba_constant, bf_t, bf_f), or a member of a variable that no
+// scope types: an alias on it names its base type, as on a variable.
 template <NodeType node>
 tref adt_flatten_rewrite_constant(tref n, const adt_registry<node>& reg) {
 	using tau = tree<node>;

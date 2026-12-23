@@ -407,6 +407,31 @@ add_repl_test(adt-aliases_of_two_types_conflict
 	"type A = bv[8]. type C = bv[4]. sat x:A = 0 && x:C = 0"
 	"conflicting type annotations for a variable" NO_FAIL_REGEX)
 
+# An alias means its base type anywhere a type stands, also below a binder that
+# names the base type itself, where any declared type was taken for a tuple, and
+# at the member of a variable of no known type, where the alias was said to be
+# undeclared.
+add_repl_test(adt-alias_below_a_binder_of_its_base_type
+	"type A = bv[2]. n ex b:bv[2] (b:A = 0). n all b:bv[2] (b:A = 0). sat ex b:bv[2] (b:A = {1} && b:bv[2] = {1})"
+	"%1: T[\r\n].*%2: F[\r\n].*%3: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|conflicting|is not one of" REQUIRES bv)
+add_repl_test(adt-alias_below_a_formal_of_its_base_type
+	"type A = bv[2]. p(b:bv[2]) := b:A = {1}. n p({1}:bv[2]). n p({2}:bv[2])"
+	"%1: T[\r\n].*%2: F[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|conflicting|is not one of" REQUIRES bv)
+add_repl_test(adt-alias_at_a_member_of_an_untyped_variable
+	"type A = bv[2]. n x.b:A = {1}:A && x.b:bv[2] = y"
+	"%1: [^\r\n]*x[.]b:bv[[]2[]] = [{] 1 [}]:bv[[]2[]]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|conflicting|is not one of" REQUIRES bv)
+add_repl_test(adt-control-alias_of_another_type_below_a_binder
+	"type A = bv[2]. n ex b:sbf (b:A = 0)"
+	"conflicting type|Incompatible type"
+	NO_TRACE FAIL_REGEX "%1:" REQUIRES bv)
+add_repl_test(adt-control-tuple_below_a_scalar_binder
+	"type K = {a:sbf}. n ex b:sbf (b:K = 0)"
+	"conflicting type annotations for a variable"
+	NO_TRACE FAIL_REGEX "%1:")
+
 # A binder or a definition formal that is not a tuple hides a tuple variable
 # of its name: inside its scope, the name means the binder. Each case runs
 # once with the binder named x, like the tuple, and once named z. Renaming a
