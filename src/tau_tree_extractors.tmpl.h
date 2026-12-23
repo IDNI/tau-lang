@@ -2693,7 +2693,9 @@ result<bool> missing_temp_quants(tref fm) {
 // and that of a fixpoint, which has no finite text: with `h[n](x) := H (o1[t] =
 // x) && h[n-1](x)`, h(0) needs no more scope than H (o1[t] = 0) does. Every
 // definition of a name counts, those fm states and those of the session,
-// whichever is in force.
+// whichever is in force. A definition without an index that calls itself again
+// under a temporal operator, `p() := F (o1[t] = 1) && G (p())`, has no such
+// meaning: written out it grows without end, so its call is none of these.
 template <NodeType node>
 struct timeless_calls {
 	using tau = tree<node>;
@@ -2732,10 +2734,46 @@ struct timeless_calls {
 				if (open) return false;
 			}
 		}
-		return true;
+		return !grows_under_time(get_rr_sig<node>(ref).name);
 	}
 private:
 	std::map<size_t, trefs> bodies;
+
+	// The names of the calls without an index in n. One with an index counts
+	// down, or is a step of a fixpoint.
+	static std::set<size_t> called(tref n) {
+		std::set<size_t> out;
+		for (tref r : tau::get(n).select_all(is<node, tau::ref>))
+			if (const auto sig = get_rr_sig<node>(r); !sig.offset_arity)
+				out.insert(sig.name);
+		return out;
+	}
+	// The names those calls can reach, themselves included.
+	std::set<size_t> reached(std::set<size_t> names) const {
+		std::vector<size_t> todo(names.begin(), names.end());
+		while (!todo.empty()) {
+			auto it = bodies.find(todo.back());
+			todo.pop_back();
+			if (it == bodies.end()) continue;
+			for (tref body : it->second)
+				for (size_t name : called(body))
+					if (names.insert(name).second)
+						todo.push_back(name);
+		}
+		return names;
+	}
+	// Whether a definition that a call of name can reach calls itself again
+	// under a temporal operator.
+	bool grows_under_time(size_t name) const {
+		for (size_t n : reached({ name }))
+			if (auto it = bodies.find(n); it != bodies.end())
+				for (tref body : it->second)
+					for (tref op : tau::get(body).select_top(
+						is_temporal_quantifier<node>))
+							if (reached(called(op)).contains(n))
+								return true;
+		return false;
+	}
 };
 
 template <NodeType node>
