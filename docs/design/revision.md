@@ -374,14 +374,31 @@ An update written at step s holds from step s+1, which is its own step 0.
   that reason is kept as its normal form (`asks_before_its_lookback`). A definition it
   calls is read with its body: `p()` is the update its body is. A union, a complement or
   a symmetric difference is kept so when one of its operands is. Its normal form is about one
-  trace. Where two complements meet, each may ask for inputs of its own, and "none" is said
-  only when one of them alone, with the operands that are no complement, has the normal form F
-  (`none_by_one_trace`).
+  trace. Where two complements meet, each may ask for inputs of its own, and that normal form
+  says nothing. So each complement is also asked for alone, with the operands that are no
+  complement: "none" is said when one of them has the normal form F (`none_by_one_trace`).
   So is a value that asks for something once where a step before can meet it
   (`goal_looks_back`): after o1 = 1, `(F (o1[t] != o1[t-1])) && G (o1[t] = 0)` is met by
-  the first step of the update, and from step 0 no program meets it. The game starts such
-  an update from the values played, too, unless the running specification has obligations
-  of its own, whose start the game does not know (`reads_before_a_goal_start`).
+  the first step of the update, and from step 0 no program meets it. One that is 0 or 1
+  whatever the run played is not kept so: `(F (o1[t] != o1[t-1])) && G (i1[t] = 1)` is 0, since
+  no program makes an input 1, and a program that asks whether an update is 0 is told so.
+  Whether it is so is asked with as many free steps before the value as it looks back
+  (`after_free_steps`): a program that has the update after some outputs can play these outputs
+  first. An input played before is nobody's choice. Where one is read back, two bounds answer
+  (`formula_after_any_run`): a goal that looks back is met at most always, and an always statement
+  that looks back asks at least what it asks from step 0. They can leave it open, and then the
+  value counts as neither.
+  In a choice, `(A) || (B)` or `{ A }:tau | { B }:tau`, the side that has no program from step 0
+  would be dropped, and the update would lose what only that side can do. So each side is asked.
+  The game starts such an update from the values played, too, unless the running specification
+  has obligations nested in other statements (`goal_reads_before_step_zero`).
+  Once a step has met the goal it is met for good, also when that step read one before the update:
+  otherwise it would stay open for ever, and every later update would be refused because of it.
+  A union or a complement brings constants, and their values are chosen for the game from the
+  step of the update, before the values played are looked at. So its goals that look back are
+  written out there first: `o1[2] != 1 || F (o1[t] != o1[t-1])` (`first_steps_written_out`).
+  Trying the values one by one would need the same games, once for each, and could not try all
+  values of an input a complement predicts.
 - A read of a step that does not exist (before step 0, or of a stream the run did not
   have) follows the rule of [time.md](time.md): refused when the update depends on it.
 - The run keeps 32 past steps (`revision-history-steps`), so memory stays bounded. An

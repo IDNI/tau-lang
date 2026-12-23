@@ -692,6 +692,20 @@ add_multiline_repl_test(revision_pointwise-weak_read_of_a_played_step
 	STDIN "run 3 steps G(u[t] = i1[t] && o2[t]:bv[1] = 1)\\nalways o1[t]:bv[1] = o2[t-1*]:bv[1]\\nF\\nF\\nq\\nq\\nq\\n"
 	FAIL_REGEX "no update|Error|Assertion|Aborted"
 	REQUIRES bv)
+# The same beside a rule of the run that looks back, for which the run writes its first
+# steps out: o5 is free at step 1 and i5 of the step before after it, and o4 of the step
+# before from step 1 on.
+set(_looks_back "run 4 steps G(u[t]:tau = i1[t]:tau) && G (o4[t]:bv[1] = i2[t]:bv[1]) && G ([t > 0] -> o3[t]:bv[1] = o4[t-1]:bv[1])")
+add_multiline_repl_test(revision_pointwise-weak_read_of_a_new_stream_beside_a_look_back
+	"Updated specification.*o5\\[2\\] := 1\n.*o5\\[3\\] := 0\n"
+	STDIN "${_looks_back}\\nalways o5[t]:bv[1] = i5[t-1*]:bv[1]\\n0\\nF\\n0\\n1\\nF\\n0\\n0\\nF\\n0\\n1\\nq\\nq\\nq\\n"
+	FAIL_REGEX "no update|weak read|Error|Assertion|Aborted"
+	REQUIRES bv)
+add_multiline_repl_test(revision_pointwise-weak_read_of_a_played_step_beside_a_look_back
+	"Updated specification.*o5\\[1\\] := 1\n.*o5\\[2\\] := 0\n.*o5\\[3\\] := 1\n"
+	STDIN "${_looks_back}\\nalways o5[t]:bv[1] = o4[t-1*]:bv[1]\\n1\\nF\\n0\\nF\\n1\\nF\\n0\\nq\\nq\\nq\\n"
+	FAIL_REGEX "no update|weak read|Error|Assertion|Aborted"
+	REQUIRES bv)
 # Written at step 0, the read of o2[-1] at step 1 is no reason to refuse:
 # o1[2] = o2[0] = 1.
 add_multiline_repl_test(revision_pointwise-weak_read_before_step_0
@@ -1447,11 +1461,12 @@ foreach(_beside
 		STDIN "run 2 steps G (u[t]:tau = i0[t]:tau) && G (o7[t]:bv[1] = 1 <-> i0[t]:tau = 0) && G (o6[t]:bv[1] = i2[t]:bv[1])\\n{ F (o1[t]:bv[1] = 0) }:tau' & { F (o1[t]:bv[1] = 1) }:tau' & { ${_literal} }:tau\\n1\\nF\\n0\\nq\\nq\\n"
 		FAIL_REGEX "Error|Assertion|Aborted" REQUIRES bv)
 endforeach()
-# Two complements where one of them alone, or none, leaves no program: o7 asks whether an
+# Complements where one of them alone, or none, leaves no program: o7 asks whether an
 # update is the same as one written in another way, or is nothing at all, and is 1.
 set(_once "once (i2[t]:bv[1] = 1)")
 foreach(_none
 	"written_in_two_ways|i3[t]:tau|{ G (o1[t]:bv[1] = 1 && ${_once}) }:tau & { G (o3[t]:bv[1] = 0) }:tau'|{ G (o1[t]:bv[1] = 1) && G (${_once}) }:tau & { G (o3[t]:bv[1] != 1) }:tau'"
+	"one_alone|0|{ G (o1[t]:bv[1] = 1 && ${_once}) }:tau & { G (o1[t]:bv[1] = 1) && G (${_once}) }:tau'|"
 	"within_a_complement|0|{ G (o1[t]:bv[1] = 1 && ${_once}) }:tau & { G (o1[t]:bv[1] = 1) && G (${_once}) }:tau' & { F (o3[t]:bv[1] = 0) }:tau'|"
 	"rules_that_exclude|0|{ G (o1[t]:bv[1] = 0) }:tau & { G (o1[t]:bv[1] = 1) }:tau & { F (o3[t]:bv[1] = 0) }:tau' & { F (o3[t]:bv[1] = 1) }:tau' & { G (o3[t]:bv[1] = 1 || ${_once}) }:tau|"
 	"in_every_part|0|{ G (o1[t]:bv[1] = 1 && ${_once}) }:tau & ({ G (o1[t]:bv[1] = 1) && G (${_once}) }:tau' | { G (o1[t]:bv[1] = 0) }:tau) & { F (o3[t]:bv[1] = 0) }:tau' & { F (o3[t]:bv[1] = 1) }:tau'|")
@@ -1812,6 +1827,9 @@ asks_for_a_change(until "((o2[t]:bv[1] = 0) U (${_changes})) && ${_o2_0}" REQUIR
 asks_for_a_change(beside_the_past "(F (${_changes})) && ${_o2_0} && G (O (i3[t]:bv[1] = 1))" REQUIRES bv ltlsynt)
 asks_for_a_change(in_a_union
 	"{ (F (${_changes})) && ${_o2_0} }:tau | { (F (${_changes})) && ${_o2_0} && G (o6[t]:bv[1] = 1) }:tau" REQUIRES bv ltlsynt)
+# beside a rule for an input, so that the complement predicts that input
+asks_for_a_change(by_a_complement_beside_an_input
+	"{ G (o2[t]:bv[1] = o2[t-1]:bv[1]) }:tau' & { ${_o2_0} && G (o6[t]:bv[1] = i3[t]:bv[1]) }:tau" REQUIRES bv ltlsynt)
 asks_for_a_change(by_a_complement "{ G (o2[t]:bv[1] = o2[t-1]:bv[1]) }:tau' & { ${_o2_0} }:tau" REQUIRES bv ltlsynt)
 # CONTROL: with a rule that asks nothing at step 0 the update has a program from there,
 # too, and is played as above.
@@ -1819,6 +1837,57 @@ asks_for_a_change(with_a_program_from_step_0
 	"(F (${_changes})) && G (o2[t]:bv[1] = 0 || i3[t-1]:bv[1] = 0)" REQUIRES bv)
 asks_for_a_change(until_with_a_program_from_step_0
 	"((o2[t]:bv[1] = 0) U (${_changes})) && G (o2[t]:bv[1] = 0 || i3[t-1]:bv[1] = 0)" REQUIRES bv ltlsynt)
+
+# Such an update is still 0 when no run gives it a program, as nobody makes the input i2
+# 1, and 1 when every program meets it. o7 and o9 ask that of it.
+# No run gives a program to one that wants a change again and again, or a change after
+# its first step, where o1 is to be 0, nor to one that wants a change and none.
+set(_o1_differs "o1[t]:bv[1] != o1[t-1]:bv[1]")
+foreach(_value "0|7|(F (${_o1_differs})) && G (i2[t]:bv[1] = 1)"
+	"1|9|(F (${_o1_differs})) <or> G (o1[t]:bv[1] = o1[t-1]:bv[1])"
+	"0_for_ever|7|(G (F (${_o1_differs}))) && G (o1[t]:bv[1] = 0)"
+	"0_after_its_first_step|7|(F ([t > 0] && ${_o1_differs})) && G (o1[t]:bv[1] = 0)"
+	"0_and_for_none|7|(F (${_o1_differs})) && G (o1[t]:bv[1] = o1[t-1]:bv[1])")
+	string(REGEX REPLACE "^([01a-z_]+)\\|([79])\\|(.*)$" "\\1" _is "${_value}")
+	string(REGEX REPLACE "^([01a-z_]+)\\|([79])\\|(.*)$" "\\2" _out "${_value}")
+	string(REGEX REPLACE "^([01a-z_]+)\\|([79])\\|(.*)$" "\\3" _update "${_value}")
+	string(REPLACE "<or>" "||" _update "${_update}")
+	add_multiline_repl_test(revision_pointwise-asks_for_a_change_and_is_${_is}
+		"o${_out}\\[0\\] := 1\n"
+		STDIN "run 1 steps G (u[t]:tau = i0[t]:tau) && G (o7[t]:bv[1] = 1 <-> i0[t]:tau = 0) && G (o9[t]:bv[1] = 1 <-> i0[t]:tau = 1) && G (o6[t]:bv[1] = i2[t]:bv[1])\\n${_update}\\n1\\nq\\nq\\n"
+		FAIL_REGEX "Error|Assertion|Aborted" REQUIRES bv)
+endforeach()
+
+# A choice between that change and a side which has a program from step 0 but none after
+# o4 = 0: o4 is to be 1 and as before. Only the change is left, so o2 = 1 1 0 0 0. The
+# side with the change was dropped, as it has no program from step 0, and nothing changed.
+set(_o4_stays "G (o4[t]:bv[1] = 1 && o4[t]:bv[1] = o4[t-1]:bv[1])")
+foreach(_choice "formula|((F (${_changes})) && ${_o2_0}) <or> ${_o4_stays}"
+	"union|{ (F (${_changes})) && ${_o2_0} }:tau <one> { ${_o4_stays} }:tau")
+	string(REGEX REPLACE "^([a-z]+)\\|(.*)$" "\\1" _form "${_choice}")
+	string(REGEX REPLACE "^([a-z]+)\\|(.*)$" "\\2" _update "${_choice}")
+	string(REPLACE "<or>" "||" _update "${_update}")
+	string(REPLACE "<one>" "|" _update "${_update}")
+	add_multiline_repl_test(revision_pointwise-asks_for_a_change_or_what_cannot_start_${_form}
+		"o2\\[1\\] := 1\n.*o2\\[2\\] := 0\n.*o2\\[3\\] := 0\n.*o2\\[4\\] := 0\n"
+		STDIN "run 5 steps G (u[t]:tau = i1[t]:tau) && G (o2[t]:bv[1] = 1) && G (o4[t]:bv[1] = 0) && G (o3[t]:bv[1] = i3[t]:bv[1])\\nF\\n1\\n${_update}\\n1\\nF\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+		FAIL_REGEX "o4\\[[0-4]\\] := 1|no update was performed|not applied|Error|Assertion|Aborted" REQUIRES bv ltlsynt)
+endforeach()
+
+# The change is made at step 2 and asked for no more: an update of another output at step
+# 3 is performed, o5 = 1 from step 4 on, and o2 stays 0. The goal had read the step before
+# its update there, was not counted as met and stayed open for ever, and the later update
+# was refused as unsat. The second one has a program from step 0, too.
+foreach(_first "alone|(F (${_changes})) && ${_o2_0}"
+	"with_a_program_from_step_0|(F (${_changes})) && G (o2[t]:bv[1] = 0 <or> ([t = 0] && i3[t-1]:bv[1] = 0))")
+	string(REGEX REPLACE "^([a-z_0]+)\\|(.*)$" "\\1" _form "${_first}")
+	string(REGEX REPLACE "^([a-z_0]+)\\|(.*)$" "\\2" _update "${_first}")
+	string(REPLACE "<or>" "||" _update "${_update}")
+	add_multiline_repl_test(revision_pointwise-asks_for_a_change_before_another_update_${_form}
+		"o2\\[2\\] := 0\n.*o2\\[3\\] := 0\n.*o2\\[4\\] := 0\n.*o5\\[4\\] := 1\n.*o2\\[5\\] := 0\n.*o5\\[5\\] := 1\n"
+		STDIN "run 6 steps G (u[t]:tau = i1[t]:tau) && G (o2[t]:bv[1] = 1) && G (o3[t]:bv[1] = i3[t]:bv[1])\\nF\\n1\\n${_update}\\n1\\nF\\n1\\nG (o5[t]:bv[1] = 1)\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+		FAIL_REGEX "no update was performed|not applied|Error|Assertion|Aborted" REQUIRES bv)
+endforeach()
 
 # --- a rule with a name beside one that reads ahead --------------------------
 # o5 follows i2, which is 1 at the steps 0 and 1, and the update, accepted at step

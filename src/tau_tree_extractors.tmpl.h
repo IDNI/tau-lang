@@ -4632,6 +4632,23 @@ static std::pair<int_t, int_t> forward_reach(tref part) {
 	return { strong, weak };
 }
 
+// Adds to @p m each time constraint of @p part with its numbers @p delta later.
+template <NodeType node>
+static void constraints_later(tref part, int_t delta, subtree_map<node, tref>& m) {
+	using tau = tree<node>;
+	for (tref c : tau::get(part).select_top(is<node, tau::constraint>)) {
+		const auto& op = tau::get(c)[0];
+		trefs ch;
+		for (size_t i = 0; i < op.children_size(); ++i) {
+			tref x = op.child(i);
+			ch.push_back(tau::get(x).is(tau::num) ? tau::get_num(
+				static_cast<size_t>(get_payload_int<node>(tau::get(x))
+					+ delta)) : x);
+		}
+		m[c] = tau::get(tau::constraint, tau::get(op.get_type(), ch));
+	}
+}
+
 // `part` read `delta` steps later: every relative io variable reads `delta`
 // steps further back, `x[t+k]` becoming `x[t-(delta-k)]`, and every time
 // constraint's numeral grows by `delta`. Fixed positions are kept.
@@ -4662,17 +4679,21 @@ tref delay_part(tref part, int_t delta) {
 		m[v] = io_var_read_at<node>(v, sh == 0 ? tv
 			: tau::get(tau::shift, tv, tau::get_num(sh)));
 	}
-	for (tref c : tau::get(part).select_top(is<node, tau::constraint>)) {
-		const auto& op = tau::get(c)[0];
-		trefs ch;
-		for (size_t i = 0; i < op.children_size(); ++i) {
-			tref x = op.child(i);
-			ch.push_back(tau::get(x).is(tau::num) ? tau::get_num(
-				static_cast<size_t>(get_payload_int<node>(tau::get(x))
-					+ delta)) : x);
-		}
-		m[c] = tau::get(tau::constraint, tau::get(op.get_type(), ch));
-	}
+	constraints_later<node>(part, delta, m);
+	return m.empty() ? part : rewriter::replace<node>(part, m);
+}
+
+// The part @p part on a clock that starts @p delta steps later: its time constraints
+// and the steps it reads by their number move, and a read of its own step or of one
+// before it stays.
+template <NodeType node>
+static tref on_later_clock(tref part, int_t delta) {
+	using tau = tree<node>;
+	subtree_map<node, tref> m;
+	for (tref v : tau::get(part).select_top(is_child<node, tau::io_var>))
+		if (is_io_initial<node>(v)) m[v] = io_var_read_at<node>(v,
+			tau::get_integer(get_io_time_point<node>(v) + delta));
+	constraints_later<node>(part, delta, m);
 	return m.empty() ? part : rewriter::replace<node>(part, m);
 }
 
@@ -5086,22 +5107,21 @@ static bool holds_past_operator(tref fm) {
 			|| t.child_is(tau::wff_historically); }) != nullptr;
 }
 
-// The temporal statement @p s read @p k steps later and asked from the step on that
-// was its step 0: `G p` as `G ([t < k] || p')`, `F p` as `F (p' && [t >= k])` and
-// `a U b` as `([t < k] || a') U (b' && [t >= k])`. It says what @p s says from step 0
-// on, whichever of the steps up to k it is asked from. nullptr where it holds a past
-// operator, which would range over the steps the delay adds.
+// The temporal statement @p s asked from step @p k on, with its operands as @p moved
+// gives them: `G p` as `G ([t < k] || moved(p))`, `F p` as `F (moved(p) && [t >= k])`
+// and `a U b` as `([t < k] || moved(a)) U (moved(b) && [t >= k])`. nullptr where it
+// holds a past operator, which would range over the steps before k.
 template <NodeType node>
-static tref statement_later(tref s, int_t k) {
+static tref statement_from(tref s, int_t k, const auto& moved) {
 	using tau = tree<node>;
 	if (holds_past_operator<node>(s)) return nullptr;
 	tref v = tau::get(tau::ctnvar, relative_time_variable<node>(s));
 	tref before = tau::build_wff_ctn_lt(v,
 		tau::get_num(static_cast<size_t>(k)));
 	auto kept = [&](tref x) { return tau::build_wff_or(before,
-		delay_part<node>(x, k)); };
+		moved(x)); };
 	auto met = [&](tref x) { return tau::build_wff_and(
-		tau::build_wff_neg(before), delay_part<node>(x, k)); };
+		tau::build_wff_neg(before), moved(x)); };
 	const auto& t = tau::get(s);
 	if (t.child_is(tau::wff_always))
 		return tau::build_wff_always(kept(t[0].first()));
@@ -5115,6 +5135,44 @@ static tref statement_later(tref s, int_t k) {
 	if (t.child_is(tau::wff_release))
 		return tau::build_wff_release(met(t[0].first()), kept(t[0].second()));
 	return nullptr;
+}
+
+// The temporal statement @p s read @p k steps later and asked from the step on that
+// was its step 0: `G p` as `G ([t < k] || p')`, `F p` as `F (p' && [t >= k])` and
+// `a U b` as `([t < k] || a') U (b' && [t >= k])`. It says what @p s says from step 0
+// on, whichever of the steps up to k it is asked from. nullptr where it holds a past
+// operator, which would range over the steps the delay adds.
+template <NodeType node>
+static tref statement_later(tref s, int_t k) {
+	return statement_from<node>(s, k, [&](tref x) {
+		return delay_part<node>(x, k); });
+}
+
+// The specification @p fm asked from step @p k on, with the steps before it free:
+// `G (o1[t] = o1[t-1])` with one free step is `G ([t < 1] || o1[t] = o1[t-1])`. The
+// free steps stand for steps played before an update @p fm, whose outputs a program
+// chooses then. nullptr where it holds a past operator or a call, or asks something
+// outside its temporal statements.
+template <NodeType node>
+static tref after_free_steps(tref fm, int_t k) {
+	using tau = tree<node>;
+	if (holds_past_operator<node>(fm)
+		|| tau::get(fm).find_top(is<node, tau::ref>)
+		|| tau::get(fm).find_top(is<node, tau::capture>)) return nullptr;
+	use_hooks_guard<node> hooks_off(false);
+	subtree_map<node, tref> later, gone;
+	for (tref s : tau::get(fm).select_top(is_child_temporal_quantifier<node>)) {
+		tref x = statement_from<node>(s, k, [&](tref part) {
+			return on_later_clock<node>(part, k); });
+		if (!x) return nullptr;
+		later.emplace(s, x);
+		gone.emplace(s, tau::_T());
+	}
+	if (later.empty()) return nullptr;
+	if (tau::get(rewriter::replace<node>(fm, gone)).find_top([](tref n) {
+		return is_child<node, tau::io_var>(n)
+			|| tau::get(n).is(tau::constraint); })) return nullptr;
+	return rewriter::replace<node>(fm, later);
 }
 
 // The formula @p fm with each of its outermost temporal statements that looks back
