@@ -4763,9 +4763,13 @@ void repl_evaluator<BAs...>::forget_inferred_stream_types(
 			|| names.contains(name.substr(0, name.find('.')));
 	};
 	// The internal streams of a run (reserved names) stay registered for
-	// the text the run parses later.
-	auto reserved = [](tref var) {
-		return is_reserved_stream_name(get_var_name<node>(var));
+	// the text the run parses later, so as long as a run is held. Those of
+	// a verdict end with the line: `w_ps0_d_i1` has the type of the stream
+	// i1 of a value of type tau, and the next line may read an i1 of
+	// another type, whose own internal stream has the same name.
+	auto reserved = [&](tref var) {
+		return running
+			&& is_reserved_stream_name(get_var_name<node>(var));
 	};
 	// A stream the session defines keeps the entry this line gave it if
 	// the line declared or defined it, and the entry it had before the
