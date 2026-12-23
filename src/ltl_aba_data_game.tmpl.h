@@ -35,7 +35,7 @@ std::weak_ordering atomless_value_order(const typename node::constant& a,
 // of the controllable predecessor. A predecessor quantifies the choosing
 // player's current values: ex for the player it attracts for, all for the
 // other one, whose moves out of the subgame do not count. A valuation no
-// edge admits ends the play: the vertex's owner loses, which two sink
+// edge admits ends the play: the one to move loses, which two sink
 // vertices of the right parity model. A game on runs (run_product.h) has no
 // such sinks: where the system has no move, the vertex has an even priority.
 // The system wins when the steps
@@ -73,7 +73,7 @@ std::weak_ordering atomless_value_order(const typename node::constant& a,
 enum class data_game_verdict { realizable, unrealizable, undecided };
 
 // The arena: the game vertices, two sinks and a vertex per coloured target.
-// A label is a formula over the atoms of one step. Which side moves and what
+// A label is a formula over the atoms of one step. Who moves (`mover`) and what
 // the move chooses (`picks`) are independent: where a run is searched for
 // (run_product.h), the system picks the inputs too.
 template <NodeType node>
@@ -81,7 +81,7 @@ struct data_arena {
 	enum class chooser { none, inputs, outputs };
 	struct edge { tref label; size_t dst; bool shift; };
 	struct vertex {
-		int owner = 0;        // 0 environment, 1 system
+		int mover = 0;        // 0 environment, 1 system
 		int priority = 0;     // max parity, odd favours the system
 		chooser picks = chooser::none;
 		std::vector<edge> edges;
@@ -180,7 +180,7 @@ static result<void> build_data_arena(data_arena<node>& a,
 	a.v[env_sink] = { 0, 0, chooser::none, { { tau::_T(), env_sink, false } } };
 	for (size_t q = 0; q < n; ++q) {
 		const int side = game.player[q] == 1 ? 1 : 0;
-		a.v[q].owner = side;
+		a.v[q].mover = side;
 		a.v[q].priority = prio(game.state_color[q], game.state_priority[q]);
 		a.v[q].picks = side ? chooser::outputs : chooser::inputs;
 		const bool shift = side == 1;
@@ -899,7 +899,7 @@ struct formula_regions {
 		const std::vector<region>* C, const region& falls)
 	{
 		const auto& x = a.v[i];
-		const bool mine = x.owner == p;
+		const bool mine = x.mover == p;
 		auto picks = [&](tref f) -> trefs {
 			if (x.picks == arena::chooser::none) return {};
 			auto [ins, outs] = data_quantifier<node>::current_vars(f);
@@ -3528,7 +3528,7 @@ struct code_regions {
 		const std::vector<region>* C = nullptr, region falls = data_bdd::F)
 	{
 		const auto& x = a.v[i];
-		const bool mine = x.owner == p;
+		const bool mine = x.mover == p;
 		region body = mine ? data_bdd::F : data_bdd::T;
 		for (size_t j = 0; j < x.edges.size(); ++j) {
 			const auto& e = x.edges[j];
@@ -3688,7 +3688,7 @@ struct data_game_solver {
 	size_t n;
 	bool record;
 	std::vector<std::vector<size_t>> preds;
-	std::vector<int> priority, owner;
+	std::vector<int> priority, mover;
 	std::vector<size_t> edges;
 	std::vector<typename R::arena::layer> layers;
 	std::vector<bool> steady;
@@ -3724,7 +3724,7 @@ struct data_game_solver {
 		for (auto& x : sure) x.assign(n, r.bottom());
 		for (size_t i = 0; i < n; ++i) {
 			priority.push_back(arena.v[i].priority);
-			owner.push_back(arena.v[i].owner);
+			mover.push_back(arena.v[i].mover);
 			edges.push_back(arena.v[i].edges.size());
 			// i grows, so a repeated edge of i can only have left i as
 			// the last entry; a scan of the whole list was quadratic in a
@@ -3802,7 +3802,7 @@ struct data_game_solver {
 	moves_t no_moves() const {
 		moves_t m(n);
 		if (record) for (size_t i = 0; i < n; ++i)
-			if (owner[i] == 1) m[i].assign(edges[i], r.bottom());
+			if (mover[i] == 1) m[i].assign(edges[i], r.bottom());
 		return m;
 	}
 	// Adds the moves of `from` to those of `to`, edge by edge.
@@ -3882,7 +3882,7 @@ struct data_game_solver {
 			if (r.failed) return too_large();
 			if (same) continue;
 			grew = true;
-			if (moves && owner[i] == 1) for (size_t j = 0; j < edges[i]; ++j)
+			if (moves && mover[i] == 1) for (size_t j = 0; j < edges[i]; ++j)
 				taken[i][j] = roomy([&] { return r.disj(taken[i][j],
 					r.conj(r.minus(f.C[i], Y[i]),
 						r.move(i, j, Y, &f.C, (*falling)[k]))); });
@@ -3944,7 +3944,7 @@ struct data_game_solver {
 				// the deadline is the command's: the command ends
 				if (deadline && std::chrono::steady_clock::now() >= *deadline)
 					reach_limit(limit_kind::time);
-				const bool recorded = moves && owner[i] == 1;
+				const bool recorded = moves && mover[i] == 1;
 				std::vector<region> before;
 				if constexpr (collects) {
 					if (r.wants_collect()) collect(Y, G, moves);

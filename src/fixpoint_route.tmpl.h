@@ -1760,7 +1760,7 @@ void print_game(const game<node>& g, std::ostream& out) {
 			out << ": the environment has won\n";
 			continue;
 		}
-		out << (v[i].owner == 1 ? ", system" : ", environment")
+		out << (v[i].mover == 1 ? ", system" : ", environment")
 			<< ", priority " << v[i].priority << ":\n";
 		for (const auto& e : v[i].edges)
 			out << "    --[" << label_text<node>(e.label, name_of)
