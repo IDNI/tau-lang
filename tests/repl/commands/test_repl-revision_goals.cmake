@@ -282,3 +282,59 @@ add_multiline_repl_test(revision_goals-an_update_after_a_named_step
 	"o1\\[3\\] *:= 1\n.*o1\\[4\\] *:= 1\n.*o1\\[5\\] *:= 1\n"
 	STDIN "run 6 steps G(u[t] = i1[t]) && G(o1[t]:bv[1] = i2[t]:bv[1])\\n${_not_the_input}\\n1\\no1[0]:bv[1] = 1\\n1\\n1\\n1\\n1\\n1\\n1\\n1\\n1\\n1\\nq\\nq\\n"
 	FAIL_REGEX "o1\\[[1-5]\\] *:= 0|could not be decided|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
+
+# A rule that looks back keeps its alternatives through an update of another output
+# with a clock: o1 is the input of the step before, and i2 is 1 at every step. The
+# first update speaks of steps with i2 = 0 only. o9 reads i2 at every step. Every line
+# after the updates is 1, the value of i2 and the update that changes nothing.
+set(_ones "1\\n1\\n1\\n1\\n1\\n1\\n1\\n1\\n1\\n1\\n1\\n1\\nq\\nq\\n")
+function(_alternatives_that_look_back name steps rule first second expected fail)
+	set(i2_type "bv[1]")
+	if(rule MATCHES "sbf")
+		set(i2_type sbf)
+	endif()
+	add_multiline_repl_test(revision_goals-alternatives_that_look_back_${name}
+		"${expected}"
+		STDIN "run ${steps} steps G(u[t] = i1[t]) && ${rule} && G(o9[t]:${i2_type} = i2[t]:${i2_type})\\n${first}\\n1\\n${second}\\n1\\n${_ones}"
+		FAIL_REGEX "${fail}|could not be decided|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
+endfunction()
+foreach(_type bv[1] sbf)
+	string(REPLACE "[1]" "" _name "${_type}")
+	foreach(_clock "0|[t = 0]" "2|[t = 2]" "after_1|[t > 1]")
+		string(REPLACE "|" ";" _clock "${_clock}")
+		list(GET _clock 0 _at)
+		list(GET _clock 1 _when)
+		_alternatives_that_look_back(clock_${_at}_${_name} 5
+			"G([t > 0] -> o1[t]:${_type} = i2[t-1]:${_type})"
+			"G(i2[t]:${_type} = 0 -> o1[t]:${_type} = 0)"
+			"G(${_when} -> o3[t]:${_type} = 1)"
+			"o1\\[2\\] *:= [1T]\n.*o1\\[3\\] *:= [1T]\n.*o1\\[4\\] *:= [1T]\n"
+			"o1\\[[1-4]\\] *:= [0F]\n")
+	endforeach()
+endforeach()
+# One step of the rule set by the first update, then a clock from a step on.
+_alternatives_that_look_back(one_step 6
+	"G([t > 0] -> o1[t]:bv[1] = i2[t-1]:bv[1])" "o1[1]:bv[1] = 1"
+	"G([t > 1] -> o2[t]:bv[1] = 1)"
+	"o1\\[3\\] *:= 1\n.*o1\\[4\\] *:= 1\n.*o1\\[5\\] *:= 1\n"
+	"o1\\[[1-5]\\] *:= 0\n")
+# The same output revised twice: at step 2 the second update asks nothing, and o2 =
+# i2 of the first one still holds.
+_alternatives_that_look_back(revised_twice 4
+	"G([t > 0] -> o2[t]:bv[1] = o2[t-1]:bv[1]') && o2[0]:bv[1] = 0"
+	"G(o2[t]:bv[1] = i2[t]:bv[1])" "G([t > 0] -> o2[t]:bv[1] = i2[t]:bv[1])"
+	"o2\\[1\\] *:= 1\n.*o2\\[2\\] *:= 1\n.*o2\\[3\\] *:= 1\n"
+	"o2\\[[1-3]\\] *:= 0\n")
+# An output that alternates, then a complement about another output.
+_alternatives_that_look_back(then_a_complement 5
+	"G([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]') && o1[0]:bv[1] = 0"
+	"G(i2[t]:bv[1] = 0 -> o1[t]:bv[1] = 1)" "{ G(o3[t]:bv[1] = 1) }:tau'"
+	"o1\\[1\\] *:= 1\n.*o1\\[2\\] *:= 0\n.*o1\\[3\\] *:= 1\n.*o1\\[4\\] *:= 0\n"
+	"o1\\[[13]\\] *:= 0\n")
+# A counter over three bits: 0, 1, 2, ..., and the first update speaks of steps with
+# i2 = 0 only.
+_alternatives_that_look_back(a_counter 6
+	"G([t > 0] -> o1[t]:bv[3] = o1[t-1]:bv[3] + {1}:bv[3]) && o1[0]:bv[3] = 0"
+	"G(i2[t]:bv[1] = 0 -> o1[t]:bv[3] = 0)" "G([t = 0] -> o3[t]:bv[1] = 1)"
+	"o1\\[2\\] *:= 2\n.*o1\\[3\\] *:= 3\n.*o1\\[4\\] *:= 4\n.*o1\\[5\\] *:= 5\n"
+	"o1\\[[1-5]\\] *:= 0\n")

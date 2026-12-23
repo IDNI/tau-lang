@@ -8872,36 +8872,46 @@ static bool goal_body_nests_temporal(tref body) {
 }
 
 // The alternatives @p alts of a part, of which a step plays the first that
-// solves there, as one always statement, whose body says which plays: `b0 ||
-// (!s0 && b1) || ...`, s the inputs `ex o. b` a body has a solution for, o the
-// outputs of the step (pwr_exists_current_outputs). As `(G b0) || (G b1)`, the
-// formula of the part (part_alts_fm), a game could keep to b1 where the run plays
-// b0. nullptr when an alternative is no conjunction of always statements about
-// their own step (a time constraint aside), or holds hidden streams or an
-// uninterpreted constant, or when an s keeps a quantifier.
+// solves there, as one always statement asked from step @p from on, whose body
+// says which plays: `b0 || (!s0 && b1) || ...`, s the inputs and the values
+// played `ex o. b` a body has a solution for, o the outputs of the step
+// (pwr_exists_current_outputs). As `(G b0) || (G b1)`, the formula of the part
+// (part_alts_fm), a game could keep to b1 where the run plays b0. Alternatives
+// that look back are written so where one of them has a solution at every step,
+// whatever was played: else a step the statement allows could be one with no way
+// on, which only a plan of the whole sees. nullptr then, and when an alternative
+// is no conjunction of always statements about steps, names a step from @p from
+// on, or holds hidden streams or an uninterpreted constant, or when an s keeps a
+// quantifier.
 template <NodeType node>
-static tref alternatives_as_one(const htrefs& alts) {
+static tref alternatives_as_one(const htrefs& alts, const int_t from) {
 	using tau = tree<node>;
 	tref one = nullptr, none = nullptr;
+	bool looks_back = false;
 	for (size_t k = 0; k < alts.size(); ++k) {
 		trefs cs, bodies;
-		::idni::tau_lang::gather_top_conjuncts<node>(alts[k]->get(), cs);
+		::idni::tau_lang::gather_top_conjuncts<node>(
+			with_constraints_decided_from<node>(alts[k]->get(), from), cs);
 		for (tref c : cs) {
 			if (tau::get(c).equals_T()) continue;
 			if (!tau::get(c).child_is(tau::wff_always)) return nullptr;
 			bodies.push_back(tau::trim2(c));
 		}
-		if (bodies.empty()) return nullptr;
-		tref body = build_wff_and<node>(bodies);
+		tref body = bodies.empty() ? tau::_T() : build_wff_and<node>(bodies);
 		if (goal_body_nests_temporal<node>(body)
 			|| !hidden_prefixes<node>(body).empty()
-			|| tau::get(body).find_top(is_uconst<node>)) return nullptr;
-		for (tref v : tau::get(body).select_top(is_child<node, tau::io_var>))
-			if (is_io_initial<node>(v) || get_io_var_shift<node>(v) != 0)
+			|| tau::get(body).find_top(is_uconst<node>)
+			|| tau::get(body).find_top(is<node, tau::fwd_shift>))
 				return nullptr;
+		for (tref v : tau::get(body).select_top(is_child<node, tau::io_var>))
+			if (is_io_initial<node>(v)) {
+				if (get_io_time_point<node>(v) >= from) return nullptr;
+				looks_back = true;
+			} else if (get_io_var_shift<node>(v) != 0) looks_back = true;
 		one = one ? tau::build_wff_or(one, tau::build_wff_and(none, body))
 			: body;
-		if (k + 1 == alts.size()) break;
+		const bool last = k + 1 == alts.size();
+		if (last && !looks_back) break;
 		auto solves = pwr_exists_current_outputs<node>(body);
 		if (!solves.has_value()) return nullptr;
 		auto s = normalize_non_temp<node>(solves.value());
@@ -8912,6 +8922,11 @@ static tref alternatives_as_one(const htrefs& alts) {
 		none = none ? tau::build_wff_and(none, not_s) : not_s;
 	}
 	if (!one) return nullptr;
+	if (looks_back) {
+		auto stuck = normalize_non_temp<node>(none);
+		if (!stuck.has_value() || !tau::get(stuck.value()).equals_F())
+			return nullptr;
+	}
 	if (auto n = normalize_non_temp<node>(one); n.has_value()) one = n.value();
 	return tau::build_wff_always(one);
 }
@@ -11683,7 +11698,8 @@ result<typename interpreter<node>::update_plan>
 				alt = tree<node>::geth(fm);
 			}
 			if (spec[i].first.size() < 2) continue;
-			if (tref one = alternatives_as_one<node>(spec[i].first))
+			if (tref one = alternatives_as_one<node>(
+				spec[i].first, (int_t)time_point))
 				spec[i].first = { tree<node>::geth(one) };
 			else alternatives_left = true;
 		}
