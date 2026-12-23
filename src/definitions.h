@@ -252,6 +252,11 @@ struct definitions {
 		return r;
 	}
 
+	/** @brief Whether the rules are as they were typed, under either trace
+	 *  semantics (rr::as_typed): a session that registers its definitions
+	 *  again when the semantics changes says so. */
+	bool as_typed = false;
+
 	/** @brief Return a pointer to the embedded I/O context. */
 	io_context<node>* get_io_context() {
 		return &ctx;

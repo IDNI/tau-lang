@@ -4788,6 +4788,7 @@ repl_evaluator<BAs...>::repl_evaluator(options opt, std::ostream& out,
 	if (this->opt.experimental) out << "\n!!! Experimental features "
 		"enabled (expect unstable behavior) !!!\n\n";
 	update_charvar(this->opt.charvar);
+	definitions<node>::instance().as_typed = true; // register_session_defs
 	// console input streams resolve through the REPL cycle, never blocking
 	definitions<node>::instance().get_io_context()->console_input_factory =
 		[](const std::string&) {
@@ -4802,6 +4803,7 @@ repl_evaluator<BAs...>::~repl_evaluator() {
 	// with the default
 	arith_overflow_off = !overflow_on_by_default;
 	rounding_mode = float_core::rounding::even;
+	definitions<node>::instance().as_typed = false;
 	auto& repo = idni::options();
 	// the unbind leaves the last field value, which the reset clears, so a
 	// later evaluator starts from its own options
