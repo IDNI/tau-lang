@@ -1291,7 +1291,9 @@ static void pin_decided_key(tref key) {
  * @param fm The element to decide.
  * @param cache The memo of this predicate, keyed by main tree; used only
  * when @p fm has no recurrence relations.
- * @param compute Decides the normalized formula: `result<bool>(tref)`.
+ * @param compute Decides the element: `result<bool>(tref, tref)` of its
+ * formula with the definitions applied (apply_defs_to_constant) and of the
+ * normal form of that.
  * @return The verdict, or the report of a failed normalization or decision
  * (a failure is not memoized).
  * @endinternal
@@ -1304,27 +1306,22 @@ static result<bool> cached_tau_ba_predicate(const tau_ba<BAs...>& fm,
 {
 	using node = typename tau_ba<BAs...>::node;
 	result<bool> r;
-	if (!fm.nso_rr.rec_relations.empty()
-		|| tau_ba_detail::reads_definitions<node>(fm.nso_rr.main->get()))
-	{
-		auto normalized = r.merge_take(
-			normalized_constant<node>(fm.nso_rr, fm.run_update));
-		if (!normalized) return r;
-		auto res = r.merge_take(compute(*normalized));
-		if (!res) return r;
-		return r.with_value(*res);
-	}
 	tref key = fm.nso_rr.main->get();
-	if (auto it = cache.find(key); it != cache.end())
-		return r.with_value(it->second);
-	auto normalized = r.merge_take(
-		normalized_constant<node>(fm.nso_rr, fm.run_update));
-	if (!normalized) return r;
+	const bool memoize = fm.nso_rr.rec_relations.empty()
+		&& !tau_ba_detail::reads_definitions<node>(key);
+	if (memoize)
+		if (auto it = cache.find(key); it != cache.end())
+			return r.with_value(it->second);
+	TAU_TRY_OR(tref written, apply_defs_to_constant<node>(fm.nso_rr,
+			fm.run_update),
+		code::internal_error, "Failed to apply recurrence relations");
+	TAU_TRY(tref normalized, normalizer<node>(written));
 	// compute() before emplace: it can create new trees, and a rehash of
 	// `cache` must not happen with a half-built entry in it.
-	++tau_ba_predicate_misses;
-	auto res = r.merge_take(compute(*normalized));
+	if (memoize) ++tau_ba_predicate_misses;
+	auto res = r.merge_take(compute(written, normalized));
 	if (!res) return r;
+	if (!memoize) return r.with_value(*res);
 	pin_decided_key<node>(key);
 	return r.with_value(cache.insert_or_assign(key, *res).first->second);
 }
@@ -1692,7 +1689,7 @@ result<bool> run_normalizes_to(const tau_ba<BAs...>& x, bool one) {
 	cache_t& cache = one ? (fin ? one_fin : one_inf)
 		: (fin ? zero_fin : zero_inf);
 	return cached_tau_ba_predicate(x, cache,
-		[one](tref normalized) -> result<bool> {
+		[one](tref, tref normalized) -> result<bool> {
 			const auto& n = tau::get(normalized);
 			return result<bool>{}.with_value(
 				one ? n.equals_T() : n.equals_F());
@@ -1952,7 +1949,7 @@ result<bool> tau_ba<BAs...>::is_zero() const {
 	static cache_t& cache_fin = tau::template create_cache<cache_t>();
 	cache_t& cache = ltl_finite_routing() ? cache_fin : cache_inf;
 	return cached_tau_ba_predicate(*this, cache,
-		[written = nso_rr.main->get()](tref normalized) -> result<bool> {
+		[](tref written, tref normalized) -> result<bool> {
 			result<bool> r;
 			normalized = with_first_steps<node>(written, normalized);
 			if (ba_component_factoring) {
@@ -2048,7 +2045,7 @@ result<bool> tau_ba<BAs...>::is_one() const {
 	static cache_t& cache_fin = tau::template create_cache<cache_t>();
 	cache_t& cache = ltl_finite_routing() ? cache_fin : cache_inf;
 	return cached_tau_ba_predicate(*this, cache,
-		[written = nso_rr.main->get()](tref normalized) -> result<bool> {
+		[](tref written, tref normalized) -> result<bool> {
 			result<bool> r;
 			normalized = with_first_steps<node>(written, normalized);
 			if (ba_component_factoring) {
@@ -2820,9 +2817,10 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 	// exactly when none meets them.
 	if (has_input_term(x) || omcat_in_time) rest.push_back(nullptr);
 	else {
-		TAU_TRY(tref phi, normalized_constant<node>(x.nso_rr, x.run_update));
-		if (x.nso_rr.rec_relations.empty())
-			phi = with_first_steps<node>(x.nso_rr.main->get(), phi);
+		TAU_TRY(tref written, apply_defs_to_constant<node>(x.nso_rr,
+			x.run_update));
+		TAU_TRY(tref phi, normalizer<node>(written));
+		phi = with_first_steps<node>(written, phi);
 		trefs units;
 		time_conjuncts<node>(phi, units);
 		for (tref u : units)

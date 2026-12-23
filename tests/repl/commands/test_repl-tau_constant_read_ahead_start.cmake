@@ -155,3 +155,22 @@ read_ahead_start_bv_test(session_definition_beside_a_look_back
 	"${_r_ahead}. valid { r() }:tau & { always o3[t]:bv[1] = o3[t-1]:bv[1] }:tau & { o1[0]:bv[1] = 0 }:tau = 0" F T)
 read_ahead_start_bv_test(session_definition_after_a_look_back
 	"${_r_ahead}. valid { o1[1]:bv[1] = 0 }:tau & { always o3[t]:bv[1] = o3[t-1]:bv[1] }:tau & { r() }:tau = 0" T F)
+
+# The first steps of a constant are asked as its definitions say it: o3 is o1
+# at step 0 too, where the normal form writes o3[t] = o1[t-1].
+set(_s_back "(always o1[t]:bv[1] = o1[t-1]:bv[1]) && (always o3[t]:bv[1] = o1[t]:bv[1])")
+read_ahead_start_bv_test(session_definition_first_step
+	"s() := ${_s_back}. valid { s() && o1[0]:bv[1] = 0 && o3[0]:bv[1] = 1 }:tau = 0"
+	T F)
+read_ahead_start_bv_test(session_definition_first_step_in_a_side
+	"s() := ${_s_back}. realizable s() &&& (o1[0]:bv[1] = 0 && o3[0]:bv[1] = 1)"
+	F T)
+read_ahead_start_bv_test(own_definition_first_step
+	"valid { s() := ${_s_back}. s() && o1[0]:bv[1] = 0 && o3[0]:bv[1] = 1 }:tau = 0"
+	T F)
+
+# The calls are expanded before the constant is normalized: an operator over a
+# call stays, though the call shows no stream.
+read_ahead_start_bv_test(session_definition_under_sometimes
+	"p() := o1[t]:bv[1] = 0. valid { (sometimes p()) && o1[0]:bv[1] = 1 }:tau = 0"
+	F T)

@@ -140,7 +140,8 @@ See [tau_algebra.md](tau_algebra.md) and [revision.md](revision.md).
   constraint, not with the literal `x[t-k] = x[t-k]`: that literal reads before
   step 0, and the constant's normal form drops it. The body of a definition is
   delayed when its call is expanded, so a constant's calls are expanded with the
-  same rule in force (`apply_defs_to_constant`).
+  same rule in force (`apply_defs_to_constant`). What the constant asks at its first
+  steps is then read off the expanded formula too (`with_first_steps`).
 - A command warns once. The checks that ask about parts of a specification that was
   warned about run under `quiet_implicit_always`.
 
