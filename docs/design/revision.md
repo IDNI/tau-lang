@@ -603,6 +603,11 @@ leaves the revision number alone.
   that alternative: nobody asked it when those steps were played. `o1[t] = i1[t-1] &&
   (i1[t-1] = 1 || [t != 2])`, the rule beside an update of step 2 that asks o1 = 1, plays
   at step 2 only where i1 was 1 at step 1.
+- An update the running rules meet at every step is kept as an alternative after them only
+  where it can still be played when they cannot. That is asked of its first step with the values
+  played, and of the later steps with any values. A specification that is sent to itself,
+  `u[t] = this[t]`, comes back with a later start, `[t <= 2] || ...`, which asks nothing at its first
+  step: with any values there the text grew by one alternative at each step.
 - A rule is asked at the step it speaks of. One that is written about a step before the
   one being played (a rule delayed with a neighbour that reads ahead, [time.md](time.md))
   has its values played already, and is lost to an update that says nothing of it.

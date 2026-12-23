@@ -1787,6 +1787,15 @@ foreach(_type "bv[1]" sbf)
 		"0;1;0;0;1" "0;1;1;1;1")
 endforeach()
 
+# --- a program that writes itself back -------------------------------------------
+# Each step sends the running specification as the update. It is written with the start of
+# the update, `[t <= 2] || ...`, and says nothing new: the text stays as long as it is.
+add_multiline_repl_test(revision_pointwise-the_specification_sent_to_itself
+	"o1\\[11\\] := 1\n"
+	STDIN "run 12 steps (always ([t > 0] -> u[t] = this[t])) && (always ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1])) && (always o1[t]:bv[1] = 1)\\nq\\nq\\n"
+	FAIL_REGEX "\\|\\| always|o1\\[[0-9]+\\] := 0|no update was performed|Error|Assertion|Aborted"
+	REQUIRES bv)
+
 # --- a fixed step beside a goal ------------------------------------------------
 # `o2[0] = 1 && F (o2[t] = 0)` asks for o2 = 1 at the step the update takes effect at, step 3.
 # The goal is met anyway. The fixed step was lost beside it without a word, and so was one

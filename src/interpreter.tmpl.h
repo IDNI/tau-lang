@@ -19065,29 +19065,59 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 					hidden_free_text<node>(clause), std::move(impl).report());
 			}
 		}
-		// Whether some values of the played steps leave each always body of
-		// @p list without a solution at a step where the update has one.
+		// @p body as it is asked at the step the update takes effect at,
+		// after the values played.
+		auto at_first_step = [&](tref body) -> tref {
+			body = decide_time_constraints<node>(body, start_time);
+			subtree_map<node, tref> played;
+			for (tref v : tau::get(body).select_top(
+				is_child<node, tau::io_var>))
+			{
+				if (is_io_initial<node>(v)) continue;
+				const int_t back = get_io_var_shift<node>(v);
+				if (back > 0 && back <= start_time) played.emplace(v,
+					io_var_read_at<node>(v,
+						tau::get_integer(start_time - back)));
+			}
+			if (!played.empty())
+				body = rewriter::replace<node>(body, played);
+			return with_played_values(tau::reget(body));
+		};
+		// Whether some values of the steps before leave each always body of
+		// @p list without a solution at a step where the update has one: at
+		// its first step the values played, at a later one any values.
 		// The run may reach none by itself, but a later update can take it
-		// there, and this one still holds then.
+		// there, and this one still holds then. Its first step is asked for
+		// itself, as a statement sent again is written with a later start,
+		// `[t <= 2] || ...`, and asks nothing there.
 		auto update_outlasts = [&](const trefs& list) -> result<bool> {
 			result<bool> r;
 			if (!step_guards || !upd_always || !upd_sometime.empty())
 				return r.with_value(false);
-			trefs solve;
+			trefs others;
 			for (tref e : list) {
 				tref aw = pwr_always_part<node>(e);
 				if (!aw || tau::subtree_equals(aw, upd_always))
 					return r.with_value(false);
-				TAU_TRY(tref s, pwr_exists_current_outputs<node>(
-					tau::trim2(aw)));
-				solve.push_back(s);
+				others.push_back(tau::trim2(aw));
 			}
-			if (solve.empty()) return r.with_value(false);
-			TAU_TRY(tref mine, pwr_exists_current_outputs<node>(
-				tau::trim2(upd_always)));
-			return r.with_value(!pwr_has_no_solution<node>(
-				build_wff_and<node>(mine, build_wff_neg<node>(
-					tau::build_wff_or(solve)))));
+			if (others.empty()) return r.with_value(false);
+			for (const bool first : { false, true }) {
+				auto asked = [&](tref body) {
+					return pwr_exists_current_outputs<node>(first
+						? at_first_step(body)
+						: pwr_asked_from<node>(body, start_time + 1)); };
+				trefs solve;
+				for (tref body : others) {
+					TAU_TRY(tref s, asked(body));
+					solve.push_back(s);
+				}
+				TAU_TRY(tref mine, asked(tau::trim2(upd_always)));
+				if (!pwr_has_no_solution<node>(build_wff_and<node>(mine,
+					build_wff_neg<node>(tau::build_wff_or(solve)))))
+						return r.with_value(true);
+			}
+			return r.with_value(false);
 		};
 		if (spec_implies_clause) {
 			LOG_DEBUG << "Every step of the alternatives meets the update "
