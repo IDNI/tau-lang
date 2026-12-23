@@ -482,6 +482,9 @@ An update written at step s holds from step s+1, which is its own step 0.
   trace. Where two complements meet, each may ask for inputs of its own, and that normal form
   says nothing. So each complement is also asked for alone, with the operands that are no
   complement: "none" is said when one of them has the normal form F (`none_by_one_trace`).
+  A normal form joins the always statements, and beside `G (once a && b)` it does not see
+  that `!(G b)` has no trace. So "none" is said also where the statements of the operands say
+  what the complement denies, as their shape shows it (`is_statement_below`).
   So is a value that asks for something once where a step before can meet it
   (`goal_looks_back`): after o1 = 1, `(F (o1[t] != o1[t-1])) && G (o1[t] = 0)` is met by
   the first step of the update, and from step 0 no program meets it. One that is 0 or 1

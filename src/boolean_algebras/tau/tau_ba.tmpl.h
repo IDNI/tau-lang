@@ -1707,26 +1707,29 @@ static result<bool> normal_form_is(const tau_ba<BAs...>& x, bool one,
 		});
 }
 
-// Whether the programs of @p meet that are in every element of @p outside
-// (complements) and in every expression of @p open, each in NNF, are none
+template <NodeType node>
+static bool is_meet_below(const trefs& meet, tref b);
+
+// Whether the programs of every specification of @p meet and of none of
+// @p outside that are in every expression of @p open, each in NNF, are none
 // by one trace: in each intersection of them, one complement `B'` alone
-// normalizes to F with the operands that are no complement. A program of
+// normalizes to F with the operands that are no complement, or the
+// statements of those say B (is_meet_below). A program of
 // those breaks B on one trace, which meets them, too. Two complements may
 // be broken on two traces, so `A' & B'` is not none where `!A && !B` is F.
 // False says nothing.
 template <typename... BAs>
 static result<bool> none_by_one_trace(
 	std::vector<program_set_expr<typename tau_ba<BAs...>::node>> open,
-	std::optional<tau_ba<BAs...>> meet,
-	std::vector<tau_ba<BAs...>> outside)
+	trefs meet, trefs outside)
 {
 	using node = typename tau_ba<BAs...>::node;
 	using expr = program_set_expr<node>;
 	using kind = typename expr::kind;
 	result<bool> r;
 	check_limits();
-	auto literal = [](const expr& e) {
-		return tau_ba<BAs...>(tau_ba<BAs...>(e.spec), true);
+	auto literal = [](tref spec) {
+		return tau_ba<BAs...>(tau_ba<BAs...>(spec), true);
 	};
 	std::vector<expr> choices;
 	while (!open.empty()) {
@@ -1734,10 +1737,10 @@ static result<bool> none_by_one_trace(
 		open.pop_back();
 		switch (e.op) {
 		case kind::literal:
-			meet.emplace(meet ? *meet & literal(e) : literal(e));
+			meet.push_back(e.spec);
 			break;
 		case kind::complement:
-			outside.push_back(~literal(e.args[0]));
+			outside.push_back(e.args[0].spec);
 			break;
 		case kind::intersection:
 			for (expr& a : e.args) open.push_back(std::move(a));
@@ -1748,15 +1751,21 @@ static result<bool> none_by_one_trace(
 			break;
 		}
 	}
-	if (outside.empty() && meet) {
-		TAU_TRY(const bool none, normal_form_is(*meet, false, true));
+	std::optional<tau_ba<BAs...>> all;
+	for (tref spec : meet)
+		all.emplace(all ? *all & literal(spec) : literal(spec));
+	if (outside.empty() && all) {
+		TAU_TRY(const bool none, normal_form_is(*all, false, true));
 		if (none) return r.with_value(true);
 	}
-	for (const auto& b : outside) {
+	for (tref spec : outside) {
+		const tau_ba<BAs...> b = ~literal(spec);
 		TAU_TRY(const bool none, normal_form_is(
-			meet ? *meet & b : b, false, true));
+			all ? *all & b : b, false, true));
 		if (none) return r.with_value(true);
 	}
+	if (!meet.empty()) for (tref spec : outside)
+		if (is_meet_below<node>(meet, spec)) return r.with_value(true);
 	if (choices.empty()) return r.with_value(false);
 	const expr choice = std::move(choices.back());
 	choices.pop_back();
@@ -1764,7 +1773,7 @@ static result<bool> none_by_one_trace(
 	const expr& b = choice.args[1];
 	auto none_with = [&](std::vector<expr> taken) {
 		taken.insert(taken.end(), choices.begin(), choices.end());
-		return none_by_one_trace(std::move(taken), meet, outside);
+		return none_by_one_trace<BAs...>(std::move(taken), meet, outside);
 	};
 	if (choice.op == kind::set_union) {
 		TAU_TRY(const bool none, none_with({ a }));
@@ -1805,8 +1814,8 @@ result<bool> run_normalizes_to(const tau_ba<BAs...>& x, bool one) {
 	if (one) e = expr::complement(std::move(e));
 	std::vector<expr> open;
 	open.push_back(nnf_program_set<node>(e));
-	return tau_ba_detail::none_by_one_trace(std::move(open),
-		std::optional<tau_ba<BAs...>>{}, std::vector<tau_ba<BAs...>>{});
+	return tau_ba_detail::none_by_one_trace<BAs...>(
+		std::move(open), trefs{}, trefs{});
 }
 
 namespace tau_ba_detail {
@@ -4320,6 +4329,40 @@ static bool is_combination_below(tref x, tref y, statement_comparison& state) {
 			state.undecided = state.undecided || one.undecided;
 		}
 	return !bdd.full && open == data_bdd::F;
+}
+
+// Whether every infinite trace that meets each specification of @p meet meets
+// @p b, whatever was before step 0, as the shape of their statements shows it
+// (is_statement_below). A normal form writes `G a && G b` as `G (a && b)`,
+// and `!(G a)` beside that is not F where b holds a past operator. A definition
+// can change, and a value of type tau quoted in one is not decided here. False
+// says nothing.
+template <NodeType node>
+static bool is_meet_below(const trefs& meet, tref b) {
+	using tau = tree<node>;
+	using memo_t = subtree_unordered_map<node, bool>;
+	static memo_t& memo = tau::template create_cache<memo_t>();
+	if (ltl_finite_reading()) return false;
+	auto unread = [](tref fm) {
+		return reads_definitions<node>(fm)
+			|| tau::get(fm).find_top([](tref n) {
+				const auto& t = tau::get(n);
+				return t.is_ba_constant()
+					&& is_spec_type<node>(t.get_ba_type()); });
+	};
+	if (unread(b) || std::ranges::any_of(meet, unread)) return false;
+	tref x = nullptr, pair = nullptr;
+	{
+		use_hooks_guard<node> hooks_off(false);
+		for (tref m : meet) x = x ? tau::build_wff_and(x, m) : m;
+		pair = tau::build_wff_imply(x, b);
+	}
+	if (auto it = memo.find(pair); it != memo.end()) return it->second;
+	statement_comparison state;
+	const bool below = is_combination_below<node>(x, b, state)
+		|| is_statement_below<node>(x, b, state);
+	memo.insert_or_assign(pair, below);
+	return below;
 }
 
 // The formula a literal is compared by over infinite traces, none for one with
