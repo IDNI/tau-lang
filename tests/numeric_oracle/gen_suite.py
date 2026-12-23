@@ -446,8 +446,8 @@ def g_int_definitions(g):
     g.add('function_of_a_function', 'g(w:%s) := abs(w). h(w:%s) := g(w) / {2}. sat h({-9}:%s) = {4}:%s. sat h({-9}:%s) = {-5}:%s' % ((n,) * 6),
           '%[0-9]+: T[\\r\\n][^%]*%[0-9]+: F')
     g.note('A call stays as it is until its definition comes, and then has the value.')
-    for slug, cmd, want in (('equation', 'n h(x:int[4]) = 0', 'h[(]x(:int[[]4[]])?[)] = 0'), ('normal', 'nnf h(x:int[4]) = 0', 'h[(]x(:int[[]4[]])?[)] = 0'),
-                            ('sum', 'n h(x:int[4] + y) = 0', 'h[(]x(:int[[]4[]])?[+]y[)] = 0')):
+    for slug, cmd, want in (('equation', 'n h(x:int[4]) = 0', 'h[(]x:int[[]4[]][)] = 0'), ('normal', 'nnf h(x:int[4]) = 0', 'h[(]x:int[[]4[]][)] = 0'),
+                            ('sum', 'n h(x:int[4] + y) = 0', 'h[(]x:int[[]4[]][+]y[)] = 0')):
         g.add('call_' + slug, cmd, '%1: ' + want)
     g.add('call_then_definition', 'n h(x:int[4]) = 0. h(w:int[4]) := w + {1}:int[4]. n %1', '%2: x:int[[]4[]] = [{] -1 [}]:int[[]4[]]')
 
