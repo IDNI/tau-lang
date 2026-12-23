@@ -3350,6 +3350,7 @@ result<bool> api<node>::program_set_realizable(tref term) {
 	return with_budget<node>([&] {
 		result<bool> r;
 		TAU_TRY(auto expr, program_set_of_term<node>(term));
+		program_set_detail::floating_literals_scope floating;
 		auto v = r.merge_take(program_set_realizable(expr));
 		if (!v) return r;
 		return r.with_assert_check_value(*v);

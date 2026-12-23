@@ -2835,13 +2835,17 @@ trefs tau_constant_bodies(tref n, std::vector<std::string> sources,
 		body_scope(const body_scope&) = delete;
 		body_scope& operator=(const body_scope&) = delete;
 	} top_level;
+	tau_constant_body_scope constant_body;
 	trefs bodies;
 	std::set<std::string> seen;
 	// (a bound, against a body that names itself through its leaves)
 	for (size_t i = 0; i < sources.size() && bodies.size() < 4096; ++i) {
 		if (seen.contains(sources[i])) continue;
+		// (a stream declared with a record type is flattened as the
+		// reading of the constant flattens it, each member of its type)
 		typename tau::get_options opts{ .parse = { .start = tau::spec },
-			.infer_ba_types = false, .reget_with_hooks = false };
+			.infer_ba_types = false, .reget_with_hooks = false,
+			.context = definitions<node>::instance().get_io_context() };
 		auto parsed = tau::get(sources[i], opts);
 		if (!parsed.has_value() || !parsed.value()) continue;
 		tref body = parsed.value();
