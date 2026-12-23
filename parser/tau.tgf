@@ -856,3 +856,17 @@ cli_command            =>
           (("realizable"   :realizable_sym
           | "unrealizable" :unrealizable_sym)
                 __ spec_arg __ "after" __ spec_arg)           :after_cmd.
+
+# A variable whose name starts like an operator, marked before the parse as a
+# declared stream is (above): `G2` in `G2 = x`, which is not `G (2 = x)`, and a
+# name that a quantifier binds, `ex Gun Gun = 1`. No variable starts with F or T.
+var_name[charvar]      => ('\x02' | '\x03' | '\x04' | '\x05' | '\x07' | '\x08'
+                           | '\x0e' | '\x0f' | '\x10' | '\x11' | '\x12' | '\x13'
+                           | '\x14' | '\x15' | '\x16' | '\x17' | '\x18' | '\x19'
+                           | '\x1a')
+                          digit*.
+var_name[var]          => ('\x02' | '\x03' | '\x04' | '\x05' | '\x07' | '\x08'
+                           | '\x0e' | '\x0f' | '\x10' | '\x11' | '\x12' | '\x13'
+                           | '\x14' | '\x15' | '\x16' | '\x17' | '\x18' | '\x19'
+                           | '\x1a')
+                          (alnum | '_')*.

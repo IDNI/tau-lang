@@ -5351,13 +5351,16 @@ The constants of type `sbf` are read the same way: with `charvar` enabled
 `{ rated }:sbf`, and Tau warns about a word of four letters or more there.
 
 With either setting, where a formula can start, a `G`, `H` or `O`
-written right before a letter or a digit is read as that operator whenever
+written right before a letter, or before a single `0` or `1`, is read as that operator whenever
 the rest is a formula: `Gx = 0` and `G1 = 0` are `G (x = 0)` and
 `G (1 = 0)` with `charvar` enabled, `Goo = 0` is `G (oo = 0)` with it
-disabled, and `Go1[t] = 0` is `G (o1[t] = 0)` with either. Inside a term the same text is read as variables
+disabled, and `Go1[t] = 0` is `G (o1[t] = 0)` with either. Any other number right behind the
+letter belongs to the name: `G2 = x` speaks of the variable `G2`, and `G 2 = x` is `G (2 = x)`.
+Inside a term the same text is read as variables
 are: `x & G1 = 0` reads the variable `G1` with `charvar` enabled, and
-`x & Goo = 0` the variable `Goo` with it disabled. So start a variable of
-more than one character with a lower-case letter.
+`x & Goo = 0` the variable `Goo` with it disabled. A name that a quantifier of the text binds is
+that variable everywhere in it: `ex G1 G1 = 0`, and `ex Goo Goo = 0` with `charvar` disabled.
+Else start a variable of more than one character with a lower-case letter.
 
 A variable (or stream variable) of a tuple type may additionally be followed
 by a member path, as in `l.tag` or `s.line.p.a` — see

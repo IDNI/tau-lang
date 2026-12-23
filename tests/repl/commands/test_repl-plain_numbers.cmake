@@ -59,6 +59,59 @@ add_repl_test(plain_numbers-option "set gc-growth-factor 1.25. get gc-growth-fac
 	"gc-growth-factor: +1.25" FAIL_REGEX "rror" NO_TRACE)
 # a word that ends in digits is a name
 add_repl_test(plain_numbers-name "n x5:bv[8] = 6" "%1: x5 = { 6 }:bv.8." NO_FAIL_REGEX NO_TRACE REQUIRES bv)
+# also where its letters are an operator: the operator over a number has a space.
+# Read as `G (2 = x)`, the first of these was x = 2.
+add_repl_test(plain_numbers-name_after_G "n G2:bv[8] = x"
+	"%1: (x:bv.8. = G2|G2:bv.8. = x)[\r\n]" FAIL_REGEX "{ 2 }|rror" NO_TRACE REQUIRES bv)
+add_repl_test(plain_numbers-operator_over_a_number "n G 2:bv[8] = x"
+	"%1: x = { 2 }:bv.8." FAIL_REGEX "G2|rror" NO_TRACE REQUIRES bv)
+add_repl_test(plain_numbers-operator_over_a_name_with_a_number "n GG2:bv[8] = x"
+	"%1: (always )?(x:bv.8. = G2|G2:bv.8. = x)[\r\n]" FAIL_REGEX "{ 2 }|rror" NO_TRACE REQUIRES bv)
+foreach(_name G2 H12 O3 G007)
+	add_repl_test(plain_numbers-name_${_name} "sat ex ${_name}:sbf ${_name} = 1"
+		"%1: T[\r\n]" FAIL_REGEX "%1: F|rror|no constant|free variable" NO_TRACE)
+	add_repl_test(plain_numbers-name_${_name}_is_one_value
+		"sat ex ${_name}:sbf (${_name} = 1 && ${_name}' = 1)"
+		"%1: F[\r\n]" FAIL_REGEX "%1: T|rror|no constant|free variable" NO_TRACE)
+endforeach()
+add_repl_test(plain_numbers-name_of_a_parameter "f(G2:sbf) := G2 = 0. sat f(0)"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|rror|no constant" NO_TRACE)
+add_repl_test(plain_numbers-name_in_a_constant "valid { ex G2:sbf G2 = 1 }:tau = 1"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|rror|no constant" NO_TRACE)
+# Names of more letters. since, until, release and trigger stand between two
+# formulas, so they never took a number that follows.
+foreach(_name historically2 always12 sometimes3 once4 since2 until2 release2 trigger2)
+	add_repl_test(plain_numbers-name_${_name}
+		"set charvar off. sat ex ${_name}:sbf ${_name} = 1"
+		"%1: T[\r\n]" FAIL_REGEX "%1: F|rror|no constant|free variable" NO_TRACE)
+endforeach()
+# G0 and G1 stay the operator over a truth value, unless a quantifier binds them.
+add_repl_test(plain_numbers-operator_over_the_top "n G1 = 0" "%1: F[\r\n]"
+	FAIL_REGEX "%1: T|G1|rror" NO_TRACE)
+add_repl_test(plain_numbers-bound_name_with_a_1 "sat ex G1:sbf G1 = 0" "%1: T[\r\n]"
+	FAIL_REGEX "%1: F|rror" NO_TRACE)
+# A name that a quantifier binds is that variable, whatever it starts with. Without
+# a quantifier `Gun = 1` stays `G (un = 1)`.
+foreach(_name Gun Hash Op alwaysOn sometimesUp onceMore historicallyOn untilNow Sink)
+	add_multiline_repl_test(bound_name-${_name} "%1: T[\r\n]"
+		"set charvar off" "sat ex ${_name}:sbf (${_name} = 1 && ${_name} != 0)"
+		FAIL_REGEX "%1: F|rror|free variable")
+	add_multiline_repl_test(bound_name-${_name}_for_all "%1: F[\r\n]"
+		"set charvar off" "sat all x:sbf, ${_name}:sbf ${_name} = x"
+		FAIL_REGEX "%1: T|rror|free variable")
+endforeach()
+add_repl_test(bound_name-after_the_setting_on_one_line
+	"set charvar off. sat ex Gun:sbf Gun = 1"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|rror|free variable" NO_TRACE)
+add_multiline_repl_test(bound_name-under_an_operator "%1: F[\r\n]"
+	"set charvar off"
+	"sat G (ex Hash:sbf (o1[t]:sbf = Hash && Hash = 1)) && F o1[t]:sbf = 0"
+	FAIL_REGEX "%1: T|rror|free variable")
+add_multiline_repl_test(bound_name-right_behind_an_operator "%1: F[\r\n]"
+	"set charvar off" "sat ex Hash:sbf (GHash = 1 && Hash = 0)"
+	FAIL_REGEX "%1: T|rror|free variable")
+add_repl_test(bound_name-free_name_stays_an_operator "set charvar off. n Gun = 1"
+	"%1: (always )?un = 1" FAIL_REGEX "Gun = 1[\r\n]*$|rror" NO_TRACE)
 
 # A number of a type without numbers, or for which no type is written
 add_repl_test(plain_numbers-no_type "n x = 5"

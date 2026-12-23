@@ -1664,6 +1664,12 @@
 > n G1 = 0
 = F
 
+> n G2 = x
+~ G2
+
+> sat ex G1 G1 = 0
+= T
+
 + set charvar off
 > n Goo = 0
 = oo = 0

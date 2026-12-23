@@ -180,3 +180,39 @@ TEST_CASE("the ':' of a type beside a conditional") {
 		"a # ? b:sbf" })
 		CHECK( colons(s) == s );
 }
+
+TEST_CASE("a variable that starts like an operator") {
+	auto variables = [](const std::string& s) {
+		const std::string m = mark_names(s,
+			[](std::string_view) { return false; }, names_before{});
+		REQUIRE( m.size() == s.size() );
+		CHECK( unmarked(m) == s );
+		std::string out;
+		for (size_t i = 0; i < m.size(); ++i) {
+			if (m[i] != s[i]) out += '^';
+			out += s[i];
+		}
+		return out;
+	};
+	// a number right behind the operator
+	CHECK( variables("G2 = x") == "^G2 = x" );
+	CHECK( variables("historically12:bv[8] < x") == "^historically12:bv[8] < x" );
+	CHECK( variables("GG2 = 1") == "G^G2 = 1" );
+	CHECK( variables("alwaysG2' = 1") == "always^G2' = 1" );
+	CHECK( variables("G2 # text\n = 1") == "^G2 # text\n = 1" );
+	CHECK( variables("x & G2 = 0") == "x & ^G2 = 0" );
+	CHECK( variables("a = 0 ? b = 0 : G2 = 1") == "a = 0 ? b = 0 : ^G2 = 1" );
+	// a name that a quantifier binds
+	CHECK( variables("ex Gun Gun = 1") == "ex ^Gun ^Gun = 1" );
+	CHECK( variables("ex x:bv[8], Hash:bf[2]<sbf>, Op GHash = x && Op = 1 && G un = 0")
+		== "ex x:bv[8], ^Hash:bf[2]<sbf>, ^Op G^Hash = x && ^Op = 1 && G un = 0" );
+	CHECK( variables("fex Gun:sbf (Gun x)") == "fex ^Gun:sbf (^Gun x)" );
+	CHECK( variables("ex G1 G1 = 0") == "ex ^G1 ^G1 = 0" );
+	// neither, or a name of another kind
+	for (const char* s : { "G 2 = x", "G1 = 0", "G0 = 0", "F2 = 1", "since2 = 1",
+		"G2x = 1", "G2 x = 1", "Go2 = 1", "Gun = 1", "ex Foo Foo = 1",
+		"x:G2 = 1", "x :G2 = 1", "<:G2> = 1", "type G2 = x", "[G2 > 0]",
+		"G2[t] = 1", "G2(0) = 1", "x.G2 = 1", "a := in file(\"G2=1\")",
+		"# G2 = 1", "{ G2 = 1 }:tau", "ex x Gun = x" })
+			CHECK( variables(s) == s );
+}

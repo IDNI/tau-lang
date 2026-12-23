@@ -32,7 +32,7 @@ add_repl_test(print_operator_letters-history_reads_the_name
 # a stream named so: `Go1[0]:sbf = 0` reads as `always o1[0]:sbf = 0`
 add_repl_test(print_operator_letters-stream_name_after_G
 	"Go1:sbf := out console. (Go1[0]:sbf) = 0" "%1: [(]Go1\\[0\\]:sbf[)] = 0")
-# control: G2 reads as one name, 2 starts no term
+# control: G2 reads as one name, as a number right behind G is not its operand
 add_repl_test(print_operator_letters-G2_keeps_the_spelling "(G2) = 0" "%1: G2 = 0")
 # a prefix word that a name completes: `always1 = 0` reads as `always 1 = 0`
 add_repl_test(print_operator_letters-word_ends_inside_a_name
