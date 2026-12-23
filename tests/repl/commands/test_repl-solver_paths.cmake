@@ -566,10 +566,11 @@ add_repl_test(solver_paths-bound_variable_not_read_as_assignment-control
 
 # No program sets its input, so `{i1[0]:bv[1] = 1}:tau` is 0, and nothing in
 # its form says so. An equation is solvable when what is left without a
-# variable is 0, which is decided and not read off the form.
+# variable is 0, which is decided and not read off the form. The solution is 0
+# in either form.
 add_repl_test(solver_paths-tau_value_that_is_zero_leaves_a_solution
 	"solve x | {i1[0]:bv[1] = 1}:tau = 0"
-	"x := \\{ F \\}:tau"
+	"x := \\{ (F|always i1\\[0\\]:bv\\[1\\] = 1) \\}:tau"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no solution" NO_TRACE REQUIRES bv)
 # control: some program sets its output to 0
 add_repl_test(solver_paths-tau_value_that_is_not_zero_leaves_none
