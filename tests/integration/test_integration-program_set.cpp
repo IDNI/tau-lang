@@ -161,7 +161,14 @@ TEST_SUITE("program_set Boolean operations") {
 // The same without ltlsynt, and each decided by the runs: the expected values
 // are those of the sets.
 TEST_SUITE("program_set by the runs of the literals") {
-	std::optional<bool> runs(const char* term) { return by_runs(term_of(term)); }
+	// The decision of a tree leaves the types of its streams in the session,
+	// where they type the next question. Each has an empty session here: the
+	// cases read o1 over sbf and over bv[1].
+	std::optional<bool> runs(const char* term) {
+		definitions_scope<node_t> session;
+		definitions<node_t>::instance().clear();
+		return by_runs(term_of(term));
+	}
 
 	TEST_CASE("one complement") {
 		CHECK( runs("{ always o1[t]:sbf = i1[t]:sbf }:tau'") == T );
