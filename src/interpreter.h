@@ -2575,7 +2575,10 @@ private:
 	/// older text asks something, what the step is asked so that the update
 	/// goes on after it (whole_by_step_, pwr_go_on_after), where it can
 	/// beside the newer ones (pwr_go_on_beside). So an older rule is not
-	/// asked for at the cost of a later step of the update.
+	/// asked for at the cost of a later step of the update. A part that goes by
+	/// the age of the texts is asked what the update needs by itself where that
+	/// helps (pwr_later_rules::rule::where), and after all rules what it needs
+	/// beside the newer ones (pwr_later_rules::rule::beside_newer).
 	///
 	/// Rules of an update without a common output are asked for apart, so
 	/// where a newer update overrules some of them for good the others still

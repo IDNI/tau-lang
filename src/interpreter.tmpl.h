@@ -19924,7 +19924,9 @@ result<void> interpreter<node>::ask_updates_whole_(pwr_later_rules& later,
 		pwr_rules_part beside{ {}, w.others, age };
 		std::vector<pwr_rules_part> own = pwr_parts_of_rules<node>(w,
 			&beside.outputs);
-		std::vector<const pwr_written_rules::whole*> wholes;
+		// each with the rules it is made of
+		std::vector<std::pair<const pwr_written_rules::whole*,
+			const pwr_rules_part*>> wholes;
 		if (w.update || !by_age.empty()) {
 			// the outputs an older text asks something of, or can
 			std::set<std::string> older;
@@ -19952,11 +19954,13 @@ result<void> interpreter<node>::ask_updates_whole_(pwr_later_rules& later,
 						std::move(by_step)).first;
 				}
 				for (const auto& one : made->second)
-					wholes.push_back(&one);
+					wholes.emplace_back(&one, &p);
 			}
 		}
-		for (const pwr_written_rules::whole* form : wholes) {
+		for (const auto& [form, made_of] : wholes) {
 			const pwr_written_rules::whole& one = *form;
+			const trefs& its_rules = made_of->rules;
+			const bool aged = made_of->meets(by_age);
 			std::set<std::string> outputs;
 			for (size_t k = 0; k < one.go_on.size(); ++k) {
 				const int_t steps = static_cast<int_t>(k) + 1;
@@ -19964,7 +19968,10 @@ result<void> interpreter<node>::ask_updates_whole_(pwr_later_rules& later,
 				const int_t to = one.to == no_end ? no_end
 					: one.to - steps;
 				if (to < time_point) continue;
-				tref asked = one.go_on[k]->get();
+				const tref go_on = one.go_on[k]->get();
+				// what is asked, in the text's own place and after all
+				// rules, and what the first is asked for beside
+				tref asked = go_on, where = nullptr, last = nullptr;
 				std::vector<htref>& certain = hold[steps];
 				auto can_be_certain = [&](size_t n) {
 					return !tau::get(certain[n]->get()).equals_F(); };
@@ -20006,29 +20013,56 @@ result<void> interpreter<node>::ask_updates_whole_(pwr_later_rules& later,
 					output_names_of<node>(one.form->get()),
 					can_be_certain));
 				if (!meeting.empty()) {
-					auto beside = pwr_within_budget<node>([&]() {
-						return pwr_go_on_beside<node>(asked,
+					// null where it was not found
+					auto found = [&](const auto& question) -> tref {
+						auto answer = pwr_within_budget<node>(question);
+						if (!answer) return nullptr;
+						if (!answer->has_value()) {
+							append_rejected_candidate(r, "whether an "
+								"update can go on beside the newer "
+								"ones was not found", TAU_TO_STR(go_on),
+								std::move(*answer).report());
+							return nullptr;
+						}
+						tref fm = answer->value();
+						r.merge(std::move(*answer));
+						return fm;
+					};
+					tref beside = found([&]() {
+						return pwr_go_on_beside<node>(go_on,
 							one.form->get(), steps, meeting); });
-					if (!beside) continue;
-					if (!beside->has_value()) {
-						append_rejected_candidate(r, "whether an update "
-							"can go on beside the newer ones was not "
-							"found", TAU_TO_STR(asked),
-							std::move(*beside).report());
-						continue;
-					}
-					asked = beside->value();
-					r.merge(std::move(*beside));
+					if (aged) {
+						last = beside;
+						where = found([&]() {
+							return pwr_go_on_beside<node>(go_on,
+								build_wff_and<node>(its_rules),
+								steps, meeting); });
+						// never where that cannot help
+						if (!where || tau::get(where).equals_F())
+							asked = nullptr;
+						else if (tau::subtree_equals(where, go_on))
+							where = nullptr;
+					} else asked = beside;
 				}
-				std::set<std::string> speaks = output_names_of<node>(asked);
-				if (speaks.empty()) continue;
-				outputs.merge(speaks);
-				LOG_DEBUG << "Asked from step " << from << (to == no_end
-						? " on" : " to " + std::to_string(to))
-					<< ", so that an update goes on " << steps
-					<< " steps later: " << LOG_FM(asked);
-				in_order.push_back({ tau::geth(asked), age,
-					later.values.size(), from, to });
+				auto ask = [&](tref fm, bool after_all) {
+					std::set<std::string> speaks
+						= output_names_of<node>(fm);
+					if (speaks.empty()) return;
+					outputs.merge(speaks);
+					LOG_DEBUG << "Asked from step " << from
+						<< (to == no_end ? " on"
+							: " to " + std::to_string(to))
+						<< (after_all ? ", after all rules" : "")
+						<< ", so that an update goes on " << steps
+						<< " steps later: " << LOG_FM(fm);
+					in_order.push_back({ tau::geth(fm), age,
+						later.values.size(), from, to,
+						where && !after_all ? tau::geth(where)
+							: htref(), after_all });
+				};
+				if (asked) ask(asked, false);
+				if (last && !(asked && tau::subtree_equals(last, asked)))
+					ask(last, true);
 			}
 			if (outputs.empty()) continue;
 			later.values.emplace_back();
@@ -20184,15 +20218,30 @@ result<tref> interpreter<node>::newest_first_(size_t part, tref chosen,
 	// What the texts ask of this step, each formula with its group: that of
 	// pwr_later_rules, and for a rule of this step, and for what one text asks
 	// of its group by itself, one of its own.
-	std::vector<std::pair<tref, size_t>> items;
+	struct item {
+		tref asked;
+		size_t group;
+		// as pwr_later_rules::rule::where
+		tref where = nullptr;
+	};
+	std::vector<item> items;
 	// the group of pwr_later_rules whose later values such a group reads
 	std::map<size_t, size_t> values_of;
-	auto add = [&](tref rule, size_t group) -> result<void> {
+	auto add = [&](tref rule, size_t group, const htref& where = nullptr)
+		-> result<void>
+	{
 		result<void> r;
 		TAU_TRY(tref at_t, tau_lang::update_to_time_point<node>(rule,
 			time_point));
 		at_t = rewriter::replace<node>(at_t, memory);
-		if (!tau::get(at_t).equals_T()) items.emplace_back(at_t, group);
+		if (tau::get(at_t).equals_T()) return r.with_value();
+		tref where_at_t = nullptr;
+		if (where) {
+			TAU_TRY(where_at_t, tau_lang::update_to_time_point<node>(
+				where->get(), time_point));
+			where_at_t = rewriter::replace<node>(where_at_t, memory);
+		}
+		items.push_back({ at_t, group, where_at_t });
 		return r.with_value();
 	};
 	{
@@ -20219,6 +20268,7 @@ result<tref> interpreter<node>::newest_first_(size_t part, tref chosen,
 		std::map<size_t, size_t> texts_of;
 		for (const size_t k : asked) {
 			const auto& rule = later->all.rules[k];
+			if (rule.beside_newer) continue;
 			TAU_TRY_VOID(rules_up_to(rule.age));
 			size_t group = rule.group;
 			if (by_age) {
@@ -20230,15 +20280,15 @@ result<tref> interpreter<node>::newest_first_(size_t part, tref chosen,
 				}
 				group = it->second;
 			}
-			TAU_TRY_VOID(add(rule.asked->get(), group));
+			TAU_TRY_VOID(add(rule.asked->get(), group, rule.where));
 		}
 		TAU_TRY_VOID(rules_up_to(std::numeric_limits<size_t>::max()));
 		// Where texts have no answer together at a later step, the older of
-		// them gives way there. Asked before the older rules of this step it
+		// them gives way there. Asked before the older rules of this step this
 		// would take the step from one that has an answer beside all of them.
 		if (by_age) for (const size_t k : asked)
 			if (const auto& rule = later->all.rules[k];
-				texts_of[rule.group] > 1)
+				rule.beside_newer || texts_of[rule.group] > 1)
 			{
 				TAU_TRY_VOID(add(rule.asked->get(), rule.group));
 			}
@@ -20256,20 +20306,21 @@ result<tref> interpreter<node>::newest_first_(size_t part, tref chosen,
 	std::vector<size_t> kept;
 	// what the kept items of each group ask of this step
 	std::map<size_t, tref> fits;
-	// Whether the step has an answer to @p more beside the items kept, which
-	// they then join; nothing when that was not decided. An alternative that
-	// has none with the items kept has none with more of them.
-	auto join = [&](std::span<const size_t> more)
-		-> result<std::optional<bool>>
+	// What this step is asked for with @p more beside the items kept, by group,
+	// each of @p more by its stronger formula with @p where. F for a group that
+	// has no answer; nothing when that was not found.
+	auto fits_with = [&](std::span<const size_t> more, bool where)
+		-> result<std::optional<std::map<size_t, tref>>>
 	{
-		result<std::optional<bool>> r;
+		result<std::optional<std::map<size_t, tref>>> r;
 		std::map<size_t, trefs> touched;
-		for (const size_t k : more) touched[items[k].second];
-		for (const auto& some : { std::span<const size_t>(kept), more })
-			for (const size_t k : some)
-				if (auto it = touched.find(items[k].second);
-					it != touched.end())
-						it->second.push_back(items[k].first);
+		for (const size_t k : more) touched[items[k].group];
+		for (const size_t k : kept)
+			if (auto it = touched.find(items[k].group); it != touched.end())
+				it->second.push_back(items[k].asked);
+		for (const size_t k : more)
+			touched[items[k].group].push_back(where && items[k].where
+				? items[k].where : items[k].asked);
 		auto with = fits;
 		for (const auto& [g, rules] : touched) {
 			tref fm = build_wff_and<node>(rules);
@@ -20296,35 +20347,69 @@ result<tref> interpreter<node>::newest_first_(size_t part, tref chosen,
 			if (!open.empty()) fm = tau::build_wff_ex_many(open, fm);
 			auto normalized = pwr_within_budget<node>([&]() {
 				return normalize_non_temp<node>(fm); });
-			if (!normalized) return r.with_value(std::optional<bool>());
+			if (!normalized) return r.with_value(std::nullopt);
 			if (!normalized->has_value()) {
 				probes.emplace_back(fm, std::move(*normalized).report());
-				return r.with_value(std::optional<bool>());
+				return r.with_value(std::nullopt);
 			}
 			fm = normalized->value();
 			r.merge(std::move(*normalized));
-			if (tau::get(fm).equals_F())
-				return r.with_value(std::optional<bool>(false));
 			with[g] = fm;
+			if (tau::get(fm).equals_F()) break;
 		}
+		return r.with_value(std::move(with));
+	};
+	// Whether the step has an answer to @p with, what fits_with gave, nothing
+	// when that was not decided; and with one what it plays, by which
+	// alternative.
+	struct played {
+		std::optional<bool> found;
+		tref step;
+		size_t alternative;
+	};
+	auto play = [&](const std::map<size_t, tref>& with) -> result<played> {
+		result<played> r;
 		trefs all;
-		for (const auto& [_, fm] : with)
+		for (const auto& [_, fm] : with) {
+			if (tau::get(fm).equals_F()) return r.with_value(
+				played{ false, plays, alternative });
 			if (!tau::get(fm).equals_T()) all.push_back(fm);
-		if (!all.empty()) {
-			bool undecided = false, found = false;
-			for (size_t j = alternative; !found && j < end; ++j) {
-				tref step = played_by(j, all);
-				TAU_TRY(const std::optional<bool> answer, solves(step));
-				undecided = undecided || !answer;
-				found = answer && *answer;
-				if (!found) continue;
-				plays = step;
-				alternative = j;
-			}
-			if (!found) return r.with_value(undecided
-				? std::nullopt : std::optional<bool>(false));
 		}
-		fits = std::move(with);
+		if (all.empty()) return r.with_value(
+			played{ true, plays, alternative });
+		std::optional<bool> found = false;
+		for (size_t j = alternative; j < end; ++j) {
+			tref step = played_by(j, all);
+			TAU_TRY(const std::optional<bool> answer, solves(step));
+			if (answer && *answer)
+				return r.with_value(played{ true, step, j });
+			if (!answer) found = std::nullopt;
+		}
+		return r.with_value(played{ found, plays, alternative });
+	};
+	// Whether the step has an answer to @p more beside the items kept, which
+	// they then join; nothing when that was not decided. An alternative that
+	// has none with the items kept has none with more of them.
+	auto join = [&](std::span<const size_t> more)
+		-> result<std::optional<bool>>
+	{
+		result<std::optional<bool>> r;
+		const bool where = std::ranges::any_of(more, [&](size_t k) {
+			return items[k].where != nullptr; });
+		// with the stronger formulas first: they have an answer only where
+		// the others have
+		for (const bool stronger : { true, false }) {
+			if (stronger && !where) continue;
+			TAU_TRY(auto with, fits_with(more, stronger));
+			if (!with) return r.with_value(std::nullopt);
+			TAU_TRY(const played answer, play(*with));
+			if (!answer.found || !*answer.found)
+				return r.with_value(answer.found);
+			if (stronger) continue;
+			plays = answer.step;
+			alternative = answer.alternative;
+			fits = std::move(*with);
+		}
 		kept.insert(kept.end(), more.begin(), more.end());
 		return r.with_value(std::optional<bool>(true));
 	};
@@ -20342,7 +20427,7 @@ result<tref> interpreter<node>::newest_first_(size_t part, tref chosen,
 			if (together && *together) return r.with_value(true);
 		}
 		if (some.size() == 1) {
-			tref rule = items[some.front()].first;
+			tref rule = items[some.front()].asked;
 			if (!together) r.warning("whether this step can prepare for a "
 				"rule that is asked at the next steps could not be "
 				"decided: it goes on without, and the rule may give way "
@@ -20354,8 +20439,13 @@ result<tref> interpreter<node>::newest_first_(size_t part, tref chosen,
 		}
 		const size_t half = some.size() / 2;
 		TAU_TRY(const bool first, ask(some.first(half), false));
+		// what is kept of the first half can be less than was asked for with
+		// the second one
+		const bool all_of_it = first && std::ranges::none_of(
+			some.first(half), [&](size_t k) {
+				return items[k].where != nullptr; });
 		TAU_TRY([[maybe_unused]] const bool second, ask(some.subspan(half),
-			first && together.has_value()));
+			all_of_it && together.has_value()));
 		return r.with_value(false);
 	};
 	if (!items.empty()) {
