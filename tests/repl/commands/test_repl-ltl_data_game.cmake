@@ -503,3 +503,14 @@ add_repl_test(ltl_data_game-falling_when_the_input_lets
 	"realizable o1[0]:bv[32] = {9}:bv[32] && (always ([t > 0] -> (i1[t]:bv[1] = 1 && o1[t]:bv[32] < o1[t-1]:bv[32]) || (i1[t]:bv[1] = 0 && o1[t]:bv[32] = o1[t-1]:bv[32]))) && (sometimes o1[t]:bv[32] = {0}:bv[32])"
 	"%1: F[\r\n]" REQUIRES bv
 	ENV TAU_LTL_FALLING_QUANTITY=on)
+
+# A run that is given two specifications one after the other, and a goal beside
+# them that looks back two steps. The game compares none of the values it is
+# given, so it must not ask whether the two are equal: these take minutes and
+# gigabytes to compare.
+set(_first "always ([t >= 2] -> ((((i1[t-1]:bv[1] + i2[t-1]:bv[1]) + ((i1[t-2]:bv[1] + i2[t]:bv[1]) !& (i3[t-2]:bv[1] - {1}:bv[1]))) >= {1}:bv[1] && o1[t] = {1}:bv[1]) || (((i1[t-2]:bv[1] + i2[t-2]:bv[1]) + ((i1[t-1]:bv[1] + i2[t-1]:bv[1]) !& (i3[t-2]:bv[1] - {1}:bv[1]))) < {1}:bv[1] && o1[t] = {0}:bv[1])))")
+set(_second "always ([t >= 2] -> ((((i5[t-1]:bv[1] + {1}:bv[1]) > (i5[t-1]:bv[1] + {1}:bv[1]) && o1[t] = {1}:bv[1]) || ((i5[t-2]:bv[1] + {1}:bv[1]) <= (i5[t-1]:bv[1] + {1}:bv[1]) && o1[t] = {0}:bv[1])) && (o5[t]:bv[1] = ((i14[t-2]:bv[1] << {1}:bv[1]) + ((i9[t-2]:bv[1] + (i10[t]:bv[1] << {1}:bv[1])) >> {1}:bv[1])))))")
+add_multiline_repl_test(ltl_data_game-values_that_are_not_compared
+	"Execution step: 5.*o9\\[5\\] := "
+	STDIN "i7:tau := in console\\nrun 6 steps (G (o9[t]:tau = i7[t]:tau)) && (G F (o1[t]:bv[1] = 1)) && (G ([t >= 2] -> (o1[t]:bv[1] = 1 -> o1[t-2]:bv[1] = 0)))\\n${_first}\\n${_second}\\nT\\nT\\nT\\nT\\nq\\nq\\n"
+	REQUIRES bv TIMEOUT 10)
