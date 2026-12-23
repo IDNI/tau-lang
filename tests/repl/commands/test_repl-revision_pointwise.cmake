@@ -1734,6 +1734,197 @@ add_multiline_repl_test(revision_pointwise-rule_about_the_step_before_is_asked
 	STDIN "run 5 steps ${_u_takes} && G (i9[t]:bv[1] = 1 <-> (o5[t]:bv[1] = i2[t]:bv[1] && o7[t+1]:bv[1] != i2[t]:bv[1]))\\n${_o5_stays}\\n0\\n1\\nF\\n0\\n1\\nF\\n1\\n1\\nF\\n1\\n1\\nF\\n1\\n1\\nq\\nq\\n"
 	FAIL_REGEX "o7\\[[12]\\] := 0|o5\\[[0-4]\\] := 1|no update was performed|not supported|Error|Assertion|Aborted"
 	REQUIRES bv)
+# A rule about two steps that cannot be split into one of each is asked at the
+# later one. What it needs from this step is asked at this step, so the rule of o5
+# inside it is kept as when it is typed alone. i9 and i2 are inputs, i9 is 1 (0 in
+# the exclusive or).
+function(rule_about_two_steps name rules)
+	set(_inputs "${_o5_kept}")
+	if (ARGC GREATER 2)
+		set(_inputs "${ARGV2}")
+	endif()
+	add_multiline_repl_test(revision_pointwise-two_steps_${name}
+		"o5\\[1\\] := 1\n.*o5\\[2\\] := 1\n.*o5\\[3\\] := 1\n.*o5\\[4\\] := 1\n"
+		STDIN "run 5 steps ${_u_takes} && ${rules}\\n${_inputs}"
+		FAIL_REGEX "o5\\[[1-4]\\] := 0|no update was performed|not supported|Error|Assertion|Aborted"
+		REQUIRES bv)
+endfunction()
+set(_o5_i9_0 "G ([t > 0] -> o5[t]:bv[1] = o5[t-1]:bv[1])\\n1\\n0\\nF\\n1\\n0\\nF\\n0\\n0\\nF\\n0\\n0\\nF\\n0\\n0\\nq\\nq\\n")
+set(_both_0 "o5[t]:bv[1] = 0 && o7[t+1]:bv[1] = 0")
+set(_o8_is_1 "G (o8[t]:bv[1] = 1)")
+rule_about_two_steps(a_local_value
+	"G (ex x (((x:bv[1] ^ i2[t]:bv[1]) | (o5[t]:bv[1] ^ x) | (o7[t+1]:bv[1] ^ x)) = { 0 }:bv[1]))")
+rule_about_two_steps(if_and_only_if
+	"G (i9[t]:bv[1] = 1 <-> (${_o5_o7}))" "${_o5_kept_i9}")
+rule_about_two_steps(an_exclusive_or
+	"G (i9[t]:bv[1] = 1 ^^ (${_o5_o7}))" "${_o5_i9_0}")
+rule_about_two_steps(two_alternatives
+	"G ((i9[t]:bv[1] = 1 && ${_o5_o7}) || (i9[t]:bv[1] = 0 && ${_both_0}))" "${_o5_kept_i9}")
+rule_about_two_steps(one_term
+	"G (((o5[t]:bv[1] ^ i2[t]:bv[1]) | (o7[t+1]:bv[1] ^ i2[t]:bv[1])) = { 0 }:bv[1])")
+# the last value two steps later, and the rule of o5 a step before it
+rule_about_two_steps(two_ahead
+	"G (((o5[t]:bv[1] ^ i2[t]:bv[1]) | (o7[t+2]:bv[1] ^ i2[t]:bv[1])) = { 0 }:bv[1])")
+rule_about_two_steps(one_and_two_ahead
+	"G (((o5[t+1]:bv[1] ^ i2[t]:bv[1]) | (o7[t+2]:bv[1] ^ i2[t]:bv[1])) = { 0 }:bv[1])")
+# written about the step before
+rule_about_two_steps(back_and_ahead
+	"G ([t > 0] -> (((o5[t-1]:bv[1] ^ i2[t-1]:bv[1]) | (o7[t+1]:bv[1] ^ i2[t-1]:bv[1])) = { 0 }:bv[1]))")
+# the condition speaks of the next step, where another rule decides it: at every
+# step, by a third output, or from step 1 on by what o8 was
+rule_about_two_steps(a_condition_ahead
+	"${_o8_is_1} && G (o8[t+1]:bv[1] = 1 -> (${_o5_o7}))")
+rule_about_two_steps(a_condition_ahead_by_another_output
+	"G (o8[t]:bv[1] = o6[t]:bv[1]) && G (o6[t]:bv[1] = 1) && G (o8[t+1]:bv[1] = 1 -> (${_o5_o7}))")
+rule_about_two_steps(a_condition_ahead_that_is_kept
+	"G ([t > 0] -> o8[t]:bv[1] = o8[t-1]:bv[1]) && o8[0]:bv[1] = 1 && G (o8[t+1]:bv[1] = 1 -> (${_o5_o7}))")
+# a statement under a condition or in an alternative of the whole specification
+rule_about_two_steps(an_always_in_a_condition
+	"(o6[0]:bv[1] = 1 -> G (${_o5_o7})) && o6[0]:bv[1] = 1")
+rule_about_two_steps(an_always_in_an_alternative
+	"o6[0]:bv[1] = 1 && ((o6[0]:bv[1] = 1 && G (${_o5_o7})) || (o6[0]:bv[1] = 0 && G (${_both_0})))")
+# In an update, in force from step 1 on. It changes o7, so it is no update of new
+# outputs alone, which the game would play.
+add_multiline_repl_test(revision_pointwise-two_steps_in_an_update
+	"o5\\[1\\] := 1\n.*o5\\[2\\] := 1\n.*o5\\[3\\] := 1\n.*o5\\[4\\] := 1\n"
+	STDIN "run 5 steps ${_u_takes} && G (o8[t]:bv[1] = i2[t]:bv[1]) && G (o7[t]:bv[1] = 0)\\nG ([t >= 0] <-> (${_o5_o7}))\\n1\\n${_o5_kept}"
+	FAIL_REGEX "o5\\[[1-4]\\] := 0|no update was performed|not supported|Error|Assertion|Aborted"
+	REQUIRES bv)
+# What the rule asks of o5 gives way where the update overrules it, and nothing
+# else: at step 2 the rule about step 1 still asks o7, as o5[1] is i2[1]. With i2 =
+# 1 1 0 0 0 o7[1] and o7[2] are 1.
+add_multiline_repl_test(revision_pointwise-two_steps_the_step_before_is_asked
+	"o7\\[1\\] := 1\n.*o7\\[2\\] := 1\n"
+	STDIN "run 5 steps ${_u_takes} && G (i9[t]:bv[1] = 1 <-> (${_o5_o7}))\\n${_o5_kept_i9}"
+	FAIL_REGEX "o7\\[[12]\\] := 0|o5\\[[0-4]\\] := 0|no update was performed|not supported|Error|Assertion|Aborted"
+	REQUIRES bv)
+# The rule is asked for again from the step after one at which the update overrules
+# it, though its reading of that step is broken and the update alone plays there. i2
+# is 0 0 0 1 1 1 1, and the update asks o5 = 1 at step 2 only.
+add_multiline_repl_test(revision_pointwise-two_steps_come_back_after_an_overruled_step
+	"o5\\[1\\] := 0\n.*o5\\[2\\] := 1\n.*o5\\[3\\] := 1\n.*o5\\[4\\] := 1\n.*o5\\[5\\] := 1\n.*o5\\[6\\] := 1\n"
+	STDIN "run 7 steps ${_u_takes} && G (o3[t]:bv[1] = i3[t]:bv[1]) && G (i9[t]:bv[1] = 1 <-> (o5[t]:bv[1] = i2[t]:bv[1] && o7[t+1]:bv[1] = i2[t]:bv[1]))\\nG (i3[t]:bv[1] = 1 -> o5[t]:bv[1] = 1)\\n0\\n0\\n1\\nF\\n0\\n0\\n1\\nF\\n0\\n1\\n1\\nF\\n1\\n0\\n1\\nF\\n1\\n0\\n1\\nF\\n1\\n0\\n1\\nF\\n1\\n0\\n1\\nq\\nq\\n"
+	FAIL_REGEX "o5\\[[2-6]\\] := 0|no update was performed|not supported|Error|Assertion|Aborted"
+	REQUIRES bv)
+# Beside an update that never speaks the rule is kept at every step.
+add_multiline_repl_test(revision_pointwise-two_steps_beside_a_silent_update
+	"o5\\[1\\] := 1\n.*o5\\[2\\] := 1\n.*o5\\[3\\] := 1\n.*o5\\[4\\] := 1\n"
+	STDIN "run 5 steps ${_u_takes} && G (o3[t]:bv[1] = i3[t]:bv[1]) && G (i9[t]:bv[1] = 1 <-> (o5[t]:bv[1] = i2[t]:bv[1] && o7[t+1]:bv[1] = i2[t]:bv[1]))\\nG (i3[t]:bv[1] = 1 -> o5[t]:bv[1] = 1)\\n1\\n0\\n1\\nF\\n1\\n0\\n1\\nF\\n1\\n0\\n1\\nF\\n1\\n0\\n1\\nF\\n1\\n0\\n1\\nq\\nq\\n"
+	FAIL_REGEX "o5\\[[1-4]\\] := 0|no update was performed|not supported|Error|Assertion|Aborted"
+	REQUIRES bv)
+# Two rules about two steps ask different values of o5 at step 2, and the newer one
+# wins, whatever its inputs are called: the update asks o5 = 0 there, and o7 = 1 at
+# step 3, the rule of the specification o5 = 1. The second update speaks at no step.
+add_multiline_repl_test(revision_pointwise-two_steps_of_the_newer_update_win_where_it_reads_i2
+	"o5\\[2\\] := 0\n.*o7\\[3\\] := 1\n"
+	STDIN "run 5 steps ${_u_takes} && G (o4[t]:bv[1] = i4[t]:bv[1]) && G (o3[t]:bv[1] = i2[t]:bv[1]) && G (i9[t]:bv[1] = 1 <-> (o5[t]:bv[1] = i3[t]:bv[1] && o6[t+1]:bv[1] = i3[t]:bv[1]))\\nG (i9[t-1]:bv[1] = 1 <-> (o5[t-1]:bv[1] = i2[t-1]:bv[1] && o7[t]:bv[1] != i2[t-1]:bv[1]))\\n0\\n0\\n0\\n1\\nG (i4[t]:bv[1] = 1 -> o5[t]:bv[1] = 1)\\n0\\n0\\n0\\n1\\nF\\n0\\n1\\n0\\n1\\nF\\n0\\n1\\n0\\n1\\nF\\n0\\n1\\n0\\n1\\nq\\nq\\n"
+	FAIL_REGEX "o5\\[2\\] := 1|o7\\[3\\] := 0|no update was performed|not supported|Error|Assertion|Aborted"
+	REQUIRES bv)
+add_multiline_repl_test(revision_pointwise-two_steps_of_the_newer_update_win_where_it_reads_i3
+	"o5\\[2\\] := 0\n.*o7\\[3\\] := 1\n"
+	STDIN "run 5 steps ${_u_takes} && G (o4[t]:bv[1] = i4[t]:bv[1]) && G (o3[t]:bv[1] = i3[t]:bv[1]) && G (i9[t]:bv[1] = 1 <-> (o5[t]:bv[1] = i2[t]:bv[1] && o6[t+1]:bv[1] = i2[t]:bv[1]))\\nG (i9[t-1]:bv[1] = 1 <-> (o5[t-1]:bv[1] = i3[t-1]:bv[1] && o7[t]:bv[1] != i3[t-1]:bv[1]))\\n0\\n0\\n0\\n1\\nG (i4[t]:bv[1] = 1 -> o5[t]:bv[1] = 1)\\n0\\n0\\n0\\n1\\nF\\n1\\n0\\n0\\n1\\nF\\n1\\n0\\n0\\n1\\nF\\n1\\n0\\n0\\n1\\nq\\nq\\n"
+	FAIL_REGEX "o5\\[2\\] := 1|o7\\[3\\] := 0|no update was performed|not supported|Error|Assertion|Aborted"
+	REQUIRES bv)
+# An update that brings a constant is asked with the value the run chose for it.
+add_multiline_repl_test(revision_pointwise-two_steps_with_a_constant_of_the_update
+	"o5\\[1\\] := 1\n.*o5\\[2\\] := 1\n.*o7\\[2\\] := 1\n.*o5\\[3\\] := 0\n.*o7\\[3\\] := 1\n"
+	STDIN "run 4 steps ${_u_takes} && G (o5[t]:bv[1] = i2[t]:bv[1])\\nG (i2[t]:bv[1] = 1 <-> (o5[t]:bv[1] = <:c>:bv[1] && o7[t+1]:bv[1] = 1))\\n1\\nF\\n1\\nF\\n1\\nF\\n0\\nq\\nq\\n"
+	FAIL_REGEX "no update was performed|not supported|Error|Assertion|Aborted"
+	REQUIRES bv)
+# A newer rule wins over an older one through a chain of rules, too: the first update
+# hands o5 on to o6 and that to o7, which has to be 0 as i4 is. So o5 = 1 at step 2,
+# as the rule of the specification asks, would leave step 4 without an answer for it.
+# The second update never speaks.
+add_multiline_repl_test(revision_pointwise-two_steps_of_the_newer_update_win_through_a_chain
+	"o5\\[2\\] := 0\n.*o6\\[3\\] := 0\n.*o5\\[4\\] := 0\n.*o6\\[5\\] := 0\n"
+	STDIN "run 6 steps ${_u_takes} && G (o1[t]:bv[1] = i2[t]:bv[1]) && G (o2[t]:bv[1] = i3[t]:bv[1]) && G (o3[t]:bv[1] = i4[t]:bv[1]) && G (o4[t]:bv[1] = i9[t]:bv[1]) && G (o6[t]:bv[1] = 0 || i3[t]:bv[1] = 1) && G (o7[t]:bv[1] = 0 || i4[t]:bv[1] = 1) && G (i9[t]:bv[1] = 1 <-> (o5[t]:bv[1] = i2[t]:bv[1] && o8[t+1]:bv[1] = i2[t]:bv[1]))\\nG (o6[t]:bv[1] = o5[t-1]:bv[1]) && G (o7[t]:bv[1] = o6[t-1]:bv[1]) && G (o7[t]:bv[1] = 0 || i4[t]:bv[1] = 1)\\n0\\n0\\n0\\n1\\nG (i3[t]:bv[1] = 1 -> o5[t]:bv[1] = 1)\\n0\\n0\\n0\\n1\\nF\\n1\\n0\\n0\\n1\\nF\\n1\\n0\\n0\\n1\\nF\\n1\\n0\\n0\\n1\\nF\\n1\\n0\\n0\\n1\\nq\\nq\\n"
+	FAIL_REGEX "o[567]\\[[1-5]\\] := 1|no update was performed|not supported|Error|Assertion|Aborted"
+	REQUIRES bv)
+# The same where the second update does speak, at step 2 only, and wins with o5 = 1.
+# Then o6 = 1 at step 3, and at step 4 the first update has no answer for o7. From step
+# 5 on it has one again if o5 = 0 at step 4, although the rule of the specification
+# asks for 1 at each of these steps.
+add_multiline_repl_test(revision_pointwise-two_steps_of_the_newer_update_come_back
+	"o5\\[2\\] := 1\n.*o6\\[3\\] := 1\n.*o5\\[4\\] := 0\n.*o5\\[5\\] := 0\n.*o6\\[6\\] := 0\n.*o5\\[7\\] := 0\n.*o6\\[8\\] := 0\n"
+	STDIN "run 9 steps ${_u_takes} && G (o1[t]:bv[1] = i2[t]:bv[1]) && G (o2[t]:bv[1] = i3[t]:bv[1]) && G (o3[t]:bv[1] = i4[t]:bv[1]) && G (o4[t]:bv[1] = i9[t]:bv[1]) && G (o6[t]:bv[1] = 0 || i3[t]:bv[1] = 1) && G (o7[t]:bv[1] = 0 || i4[t]:bv[1] = 1) && G (i9[t]:bv[1] = 1 <-> (o5[t]:bv[1] = i2[t]:bv[1] && o8[t+1]:bv[1] = i2[t]:bv[1]))\\nG (o6[t]:bv[1] = o5[t-1]:bv[1]) && G (o7[t]:bv[1] = o6[t-1]:bv[1]) && G (o7[t]:bv[1] = 0 || i4[t]:bv[1] = 1)\\n0\\n0\\n0\\n1\\nG (i3[t]:bv[1] = 1 -> o5[t]:bv[1] = 1)\\n0\\n0\\n0\\n1\\nF\\n1\\n1\\n0\\n1\\nF\\n1\\n0\\n0\\n1\\nF\\n1\\n0\\n0\\n1\\nF\\n1\\n0\\n0\\n1\\nF\\n1\\n0\\n0\\n1\\nF\\n1\\n0\\n0\\n1\\nF\\n1\\n0\\n0\\n1\\nq\\nq\\n"
+	FAIL_REGEX "o5\\[[4-7]\\] := 1|o6\\[[5-8]\\] := 1|o7\\[[5-8]\\] := 1|no update was performed|not supported|Error|Assertion|Aborted"
+	REQUIRES bv)
+# And where a rule of the update reads two steps back: o5 = 1 at step 3 breaks it at step
+# 5 whatever step 4 plays, and o5 = 1 at step 4 would break it at step 6.
+add_multiline_repl_test(revision_pointwise-two_steps_of_the_newer_update_come_back_later
+	"o5\\[3\\] := 1\n.*o5\\[4\\] := 0\n.*o5\\[5\\] := 0\n.*o5\\[6\\] := 0\n.*o5\\[7\\] := 0\n"
+	STDIN "run 10 steps ${_u_takes} && G (o1[t]:bv[1] = i2[t]:bv[1]) && G (o2[t]:bv[1] = i3[t]:bv[1]) && G (o3[t]:bv[1] = i4[t]:bv[1]) && G (o4[t]:bv[1] = i9[t]:bv[1]) && G (o7[t]:bv[1] = 0 || i4[t]:bv[1] = 1) && G (i9[t]:bv[1] = 1 <-> (o5[t]:bv[1] = i2[t]:bv[1] && o8[t+1]:bv[1] = i2[t]:bv[1]))\\nF\\n0\\n0\\n0\\n1\\nG (o7[t]:bv[1] = o5[t-2]:bv[1]) && G (o7[t]:bv[1] = 0 || i4[t]:bv[1] = 1)\\n0\\n0\\n0\\n1\\nG (i3[t]:bv[1] = 1 -> o5[t]:bv[1] = 1)\\n0\\n0\\n0\\n1\\nF\\n1\\n1\\n0\\n1\\nF\\n1\\n0\\n0\\n1\\nF\\n1\\n0\\n0\\n1\\nF\\n1\\n0\\n0\\n1\\nF\\n1\\n0\\n0\\n1\\nF\\n1\\n0\\n0\\n1\\nF\\n1\\n0\\n0\\n1\\nq\\nq\\n"
+	FAIL_REGEX "o5\\[[4-7]\\] := 1|o7\\[[6-9]\\] := 1|no update was performed|not supported|Error|Assertion|Aborted"
+	REQUIRES bv)
+# An update of two chains, of which the next update breaks the one of o9 and o0 at
+# every step from 5 on. The other is kept as before.
+add_multiline_repl_test(revision_pointwise-two_steps_of_the_newer_update_are_kept_apart
+	"o5\\[3\\] := 0\n.*o9\\[3\\] := 1\n.*o5\\[4\\] := 0\n.*o5\\[5\\] := 0\n.*o6\\[6\\] := 0\n.*o5\\[7\\] := 0\n.*o6\\[8\\] := 0\n"
+	STDIN "run 9 steps ${_u_takes} && G (o1[t]:bv[1] = i2[t]:bv[1]) && G (o2[t]:bv[1] = i3[t]:bv[1]) && G (o3[t]:bv[1] = i4[t]:bv[1]) && G (o4[t]:bv[1] = i9[t]:bv[1]) && G (o6[t]:bv[1] = 0 || i3[t]:bv[1] = 1) && G (o7[t]:bv[1] = 0 || i4[t]:bv[1] = 1) && G (o9[t]:bv[1] = 0) && G (o0[t]:bv[1] = 0) && G (i9[t]:bv[1] = 1 <-> (o5[t]:bv[1] = i2[t]:bv[1] && o8[t+1]:bv[1] = i2[t]:bv[1]))\\nF\\n0\\n0\\n0\\n1\\nG (o6[t]:bv[1] = o5[t-1]:bv[1]) && G (o7[t]:bv[1] = o6[t-1]:bv[1]) && G (o7[t]:bv[1] = 0 || i4[t]:bv[1] = 1) && G (o0[t]:bv[1] = o9[t-2]:bv[1]) && G (o0[t]:bv[1] = 0)\\n0\\n0\\n0\\n1\\nG (o9[t]:bv[1] = 1) && G (i3[t]:bv[1] = 1 -> o5[t]:bv[1] = 1)\\n0\\n0\\n0\\n1\\nF\\n1\\n0\\n0\\n1\\nF\\n1\\n0\\n0\\n1\\nF\\n1\\n0\\n0\\n1\\nF\\n1\\n0\\n0\\n1\\nF\\n1\\n0\\n0\\n1\\nF\\n1\\n0\\n0\\n1\\nq\\nq\\n"
+	FAIL_REGEX "o[567]\\[[1-8]\\] := 1|o9\\[[3-8]\\] := 0|no update was performed|not supported|Error|Assertion|Aborted"
+	REQUIRES bv)
+# An update that is broken at every step whatever o5 is takes no older rule away. With
+# i4 = 0 the first update asks for o7 = 1 and the second for 0. Alone the first one
+# would need o5 = 1, and the rule of the specification asks for o5 = i2.
+add_multiline_repl_test(revision_pointwise-two_steps_of_an_overruled_update_are_not_asked
+	"o5\\[1\\] := 1\n.*o5\\[2\\] := 0\n.*o5\\[3\\] := 0\n.*o5\\[4\\] := 0\n.*o5\\[5\\] := 0\n"
+	STDIN "run 7 steps ${_u_takes} && G (o1[t]:bv[1] = i2[t]:bv[1]) && G (o3[t]:bv[1] = i4[t]:bv[1]) && G (o4[t]:bv[1] = i9[t]:bv[1]) && G (i9[t]:bv[1] = 1 <-> (o5[t]:bv[1] = i2[t]:bv[1] && o8[t+1]:bv[1] = i2[t]:bv[1]))\\nG (o7[t]:bv[1] = o5[t-1]:bv[1]) && G (o7[t]:bv[1] = 1 || i4[t]:bv[1] = 1)\\n1\\n0\\n1\\nG (o7[t]:bv[1] = 0)\\n1\\n0\\n1\\nF\\n0\\n0\\n1\\nF\\n0\\n0\\n1\\nF\\n0\\n0\\n1\\nF\\n0\\n0\\n1\\nF\\n0\\n0\\n1\\nq\\nq\\n"
+	FAIL_REGEX "o5\\[[2-6]\\] := 1|o7\\[[2-6]\\] := 1|no update was performed|not supported|Error|Assertion|Aborted"
+	REQUIRES bv)
+# A newer update that gives way itself does not take the steps of the one before it. The
+# second update needs o9 = 0 and the third plays 1 at step 4, where i3 is 1. The first
+# one, a chain that ends in o7 = 0, holds all the same with o5 = 0.
+add_multiline_repl_test(revision_pointwise-two_steps_of_an_update_beside_one_that_gives_way
+	"o9\\[4\\] := 1\n.*o5\\[5\\] := 0\n.*o5\\[6\\] := 0\n.*o5\\[7\\] := 0\n.*o5\\[8\\] := 0\n"
+	STDIN "run 9 steps ${_u_takes} && G (o1[t]:bv[1] = i2[t]:bv[1]) && G (o2[t]:bv[1] = i3[t]:bv[1]) && G (o3[t]:bv[1] = (i4[t]:bv[1] | i5[t]:bv[1])) && G (o4[t]:bv[1] = (i6[t]:bv[1] | i9[t]:bv[1])) && G (o6[t]:bv[1] = 0 || i3[t]:bv[1] = 1) && G (o7[t]:bv[1] = 0 || i4[t]:bv[1] = 1) && G (o9[t]:bv[1] = 0) && G (o0[t]:bv[1] = 0) && G (i9[t]:bv[1] = 1 <-> (o5[t]:bv[1] = i2[t]:bv[1] && o8[t+1]:bv[1] = i2[t]:bv[1]))\\nG (o6[t]:bv[1] = o5[t-1]:bv[1]) && G (o7[t]:bv[1] = o6[t-1]:bv[1]) && G (o7[t]:bv[1] = 0 || i4[t]:bv[1] = 1)\\n0\\n0\\n0\\n0\\n0\\n1\\nG (o0[t]:bv[1] = o9[t-1]:bv[1]) && G (o0[t]:bv[1] = 0) && G (i6[t]:bv[1] = 1 -> o9[t]:bv[1] = 1 || o5[t]:bv[1] = 0)\\n0\\n0\\n0\\n0\\n0\\n1\\nG (i3[t]:bv[1] = 1 -> o9[t]:bv[1] = 1) && G (i5[t]:bv[1] = 1 -> o5[t]:bv[1] = 1)\\n0\\n0\\n0\\n0\\n0\\n1\\nF\\n0\\n0\\n0\\n0\\n0\\n1\\nF\\n1\\n1\\n0\\n0\\n0\\n1\\nF\\n1\\n0\\n0\\n0\\n0\\n1\\nF\\n1\\n0\\n0\\n0\\n0\\n1\\nF\\n1\\n0\\n0\\n0\\n0\\n1\\nF\\n1\\n0\\n0\\n0\\n0\\n1\\nq\\nq\\n"
+	FAIL_REGEX "o[567]\\[[1-8]\\] := 1|no update was performed|not supported|Error|Assertion|Aborted"
+	REQUIRES bv)
+# The same where an input decides it: from step 3 on i3 = 1, so the third update
+# overrules `o7 = 1` at every step, and the first holds with o5 = 0.
+add_multiline_repl_test(revision_pointwise-two_steps_of_an_update_beside_one_an_input_ends
+	"o7\\[2\\] := 1\n.*o5\\[3\\] := 0\n.*o5\\[4\\] := 0\n.*o7\\[5\\] := 0\n.*o5\\[6\\] := 0\n.*o7\\[7\\] := 0\n.*o5\\[8\\] := 0\n"
+	STDIN "run 9 steps ${_u_takes} && G (o1[t]:bv[1] = i2[t]:bv[1]) && G (o2[t]:bv[1] = i3[t]:bv[1]) && G (o3[t]:bv[1] = i4[t]:bv[1]) && G (o4[t]:bv[1] = i9[t]:bv[1]) && G (i9[t]:bv[1] = 1 <-> (o5[t]:bv[1] = i2[t]:bv[1] && o8[t+1]:bv[1] = i2[t]:bv[1]))\\nG (o7[t]:bv[1] = o5[t-1]:bv[1]) && G (o7[t]:bv[1] = 0 || i4[t]:bv[1] = 1)\\n0\\n0\\n0\\n1\\nG (o7[t]:bv[1] = 1)\\n0\\n0\\n0\\n1\\nG (i3[t]:bv[1] = 1 -> o7[t]:bv[1] = 0)\\n0\\n0\\n0\\n1\\nF\\n1\\n1\\n0\\n1\\nF\\n1\\n1\\n0\\n1\\nF\\n1\\n1\\n0\\n1\\nF\\n1\\n1\\n0\\n1\\nF\\n1\\n1\\n0\\n1\\nF\\n1\\n1\\n0\\n1\\nq\\nq\\n"
+	FAIL_REGEX "o[57]\\[[3-8]\\] := 1|no update was performed|not supported|Error|Assertion|Aborted"
+	REQUIRES bv)
+# The same with a third update that reads a fixed step.
+add_multiline_repl_test(revision_pointwise-two_steps_of_an_update_beside_one_a_fixed_step_ends
+	"o7\\[2\\] := 1\n.*o5\\[3\\] := 0\n.*o5\\[4\\] := 0\n.*o7\\[5\\] := 0\n.*o5\\[6\\] := 0\n.*o7\\[7\\] := 0\n.*o5\\[8\\] := 0\n"
+	STDIN "run 9 steps ${_u_takes} && G (o1[t]:bv[1] = i2[t]:bv[1]) && G (o2[t]:bv[1] = i3[t]:bv[1]) && G (o3[t]:bv[1] = i4[t]:bv[1]) && G (o4[t]:bv[1] = i9[t]:bv[1]) && G (i9[t]:bv[1] = 1 <-> (o5[t]:bv[1] = i2[t]:bv[1] && o8[t+1]:bv[1] = i2[t]:bv[1]))\\nG (o7[t]:bv[1] = o5[t-1]:bv[1]) && G (o7[t]:bv[1] = 0 || i4[t]:bv[1] = 1)\\n0\\n0\\n0\\n1\\nG (o7[t]:bv[1] = 1)\\n0\\n0\\n0\\n1\\nG (i3[t]:bv[1] = 1 -> o7[t]:bv[1] = i4[0]:bv[1])\\n0\\n0\\n0\\n1\\nF\\n1\\n1\\n0\\n1\\nF\\n1\\n1\\n0\\n1\\nF\\n1\\n1\\n0\\n1\\nF\\n1\\n1\\n0\\n1\\nF\\n1\\n1\\n0\\n1\\nF\\n1\\n1\\n0\\n1\\nq\\nq\\n"
+	FAIL_REGEX "o[57]\\[[3-8]\\] := 1|no update was performed|not supported|Error|Assertion|Aborted"
+	REQUIRES bv)
+# An update that is overruled at every step takes no older rule away, also after a
+# third update about another output. The first asks for o7 = 1, the second for 0.
+add_multiline_repl_test(revision_pointwise-two_steps_of_an_overruled_update_beside_another
+	"o5\\[1\\] := 1\n.*o5\\[2\\] := 0\n.*o5\\[3\\] := 0\n.*o5\\[4\\] := 0\n.*o5\\[5\\] := 0\n.*o5\\[6\\] := 0\n.*o5\\[7\\] := 0\n"
+	STDIN "run 8 steps ${_u_takes} && G (o1[t]:bv[1] = i2[t]:bv[1]) && G (o2[t]:bv[1] = i3[t]:bv[1]) && G (o3[t]:bv[1] = (i4[t]:bv[1] | i5[t]:bv[1])) && G (o4[t]:bv[1] = i9[t]:bv[1]) && G (o9[t]:bv[1] = 0) && G (i9[t]:bv[1] = 1 <-> (o5[t]:bv[1] = i2[t]:bv[1] && o8[t+1]:bv[1] = i2[t]:bv[1]))\\nG (o7[t]:bv[1] = o5[t-1]:bv[1]) && G (o7[t]:bv[1] = 1 || i4[t]:bv[1] = 1)\\n1\\n0\\n0\\n0\\n1\\nG (o7[t]:bv[1] = o9[t-1]:bv[1]) && G (o7[t]:bv[1] = 0 || i5[t]:bv[1] = 1)\\n1\\n0\\n0\\n0\\n1\\nG (o2[t]:bv[1] = 1)\\n0\\n0\\n0\\n0\\n1\\nF\\n0\\n0\\n0\\n0\\n1\\nF\\n0\\n0\\n0\\n0\\n1\\nF\\n0\\n0\\n0\\n0\\n1\\nF\\n0\\n0\\n0\\n0\\n1\\nF\\n0\\n0\\n0\\n0\\n1\\nq\\nq\\n"
+	FAIL_REGEX "o5\\[[2-7]\\] := 1|o7\\[[2-7]\\] := 1|o2\\[[3-7]\\] := 0|no update was performed|not supported|Error|Assertion|Aborted"
+	REQUIRES bv)
+# The same with a third update for a single step: o7 = 1 there, and 0 again after it.
+add_multiline_repl_test(revision_pointwise-two_steps_of_an_overruled_update_after_one_for_a_step
+	"o7\\[2\\] := 0\n.*o5\\[3\\] := 0\n.*o7\\[3\\] := 1\n.*o5\\[4\\] := 0\n.*o7\\[4\\] := 0\n.*o5\\[5\\] := 0\n.*o5\\[6\\] := 0\n.*o5\\[7\\] := 0\n"
+	STDIN "run 8 steps ${_u_takes} && G (o1[t]:bv[1] = i2[t]:bv[1]) && G (o3[t]:bv[1] = i4[t]:bv[1]) && G (o4[t]:bv[1] = i9[t]:bv[1]) && G (i9[t]:bv[1] = 1 <-> (o5[t]:bv[1] = i2[t]:bv[1] && o8[t+1]:bv[1] = i2[t]:bv[1]))\\nG (o7[t]:bv[1] = o5[t-1]:bv[1]) && G (o7[t]:bv[1] = 1 || i4[t]:bv[1] = 1)\\n1\\n0\\n1\\nG (o7[t]:bv[1] = 0)\\n1\\n0\\n1\\no7[0]:bv[1] = 1\\n0\\n0\\n1\\nF\\n0\\n0\\n1\\nF\\n0\\n0\\n1\\nF\\n0\\n0\\n1\\nF\\n0\\n0\\n1\\nF\\n0\\n0\\n1\\nq\\nq\\n"
+	FAIL_REGEX "o5\\[[2-7]\\] := 1|o7\\[[24-7]\\] := 1|no update was performed|not supported|Error|Assertion|Aborted"
+	REQUIRES bv)
+# The same step written as a time constraint.
+add_multiline_repl_test(revision_pointwise-two_steps_of_an_overruled_update_after_one_with_a_constraint
+	"o7\\[2\\] := 0\n.*o5\\[3\\] := 0\n.*o7\\[3\\] := 1\n.*o5\\[4\\] := 0\n.*o7\\[4\\] := 0\n.*o5\\[5\\] := 0\n.*o5\\[6\\] := 0\n.*o5\\[7\\] := 0\n"
+	STDIN "run 8 steps ${_u_takes} && G (o1[t]:bv[1] = i2[t]:bv[1]) && G (o3[t]:bv[1] = i4[t]:bv[1]) && G (o4[t]:bv[1] = i9[t]:bv[1]) && G (i9[t]:bv[1] = 1 <-> (o5[t]:bv[1] = i2[t]:bv[1] && o8[t+1]:bv[1] = i2[t]:bv[1]))\\nG (o7[t]:bv[1] = o5[t-1]:bv[1]) && G (o7[t]:bv[1] = 1 || i4[t]:bv[1] = 1)\\n1\\n0\\n1\\nG (o7[t]:bv[1] = 0)\\n1\\n0\\n1\\nG ([t = 0] -> o7[t]:bv[1] = 1)\\n0\\n0\\n1\\nF\\n0\\n0\\n1\\nF\\n0\\n0\\n1\\nF\\n0\\n0\\n1\\nF\\n0\\n0\\n1\\nF\\n0\\n0\\n1\\nq\\nq\\n"
+	FAIL_REGEX "o5\\[[2-7]\\] := 1|o7\\[[24-7]\\] := 1|no update was performed|not supported|Error|Assertion|Aborted"
+	REQUIRES bv)
+# A third update that overrules the second for the first hundred steps: until then the
+# first one holds, a chain that wants o5 = 0, and the older rule gives way.
+add_multiline_repl_test(revision_pointwise-two_steps_of_a_chain_beside_an_update_for_some_steps
+	"o7\\[2\\] := 1\n.*o5\\[3\\] := 0\n.*o7\\[3\\] := 0\n.*o5\\[4\\] := 0\n.*o5\\[5\\] := 0\n.*o7\\[5\\] := 0\n.*o5\\[6\\] := 0\n.*o5\\[7\\] := 0\n.*o5\\[8\\] := 0\n"
+	STDIN "run 9 steps ${_u_takes} && G (o1[t]:bv[1] = i2[t]:bv[1]) && G (o2[t]:bv[1] = i3[t]:bv[1]) && G (o3[t]:bv[1] = i4[t]:bv[1]) && G (o4[t]:bv[1] = i9[t]:bv[1]) && G (o6[t]:bv[1] = 0 || i3[t]:bv[1] = 1) && G (o7[t]:bv[1] = 0 || i4[t]:bv[1] = 1) && G (i9[t]:bv[1] = 1 <-> (o5[t]:bv[1] = i2[t]:bv[1] && o8[t+1]:bv[1] = i2[t]:bv[1]))\\nG (o6[t]:bv[1] = o5[t-1]:bv[1]) && G (o7[t]:bv[1] = o6[t-1]:bv[1]) && G (o7[t]:bv[1] = 0 || i4[t]:bv[1] = 1)\\n0\\n0\\n0\\n1\\nG (o7[t]:bv[1] = 1)\\n0\\n0\\n0\\n1\\nG ([t < 100] -> o7[t]:bv[1] = 0)\\n0\\n0\\n0\\n1\\nF\\n1\\n0\\n0\\n1\\nF\\n1\\n0\\n0\\n1\\nF\\n1\\n0\\n0\\n1\\nF\\n1\\n0\\n0\\n1\\nF\\n1\\n0\\n0\\n1\\nF\\n1\\n0\\n0\\n1\\nq\\nq\\n"
+	FAIL_REGEX "o[56]\\[[3-8]\\] := 1|o7\\[[3-8]\\] := 1|no update was performed|not supported|Error|Assertion|Aborted"
+	REQUIRES bv)
+# One that overrules the second only after a hundred steps: until then the first is
+# broken at every step in any case, and takes nothing from the older rule.
+add_multiline_repl_test(revision_pointwise-two_steps_of_an_overruled_update_before_one_for_later_steps
+	"o5\\[1\\] := 1\n.*o5\\[2\\] := 0\n.*o7\\[2\\] := 0\n.*o5\\[3\\] := 0\n.*o5\\[4\\] := 0\n.*o7\\[4\\] := 0\n.*o5\\[5\\] := 0\n.*o5\\[6\\] := 0\n.*o5\\[7\\] := 0\n"
+	STDIN "run 8 steps ${_u_takes} && G (o1[t]:bv[1] = i2[t]:bv[1]) && G (o3[t]:bv[1] = i4[t]:bv[1]) && G (o4[t]:bv[1] = i9[t]:bv[1]) && G (i9[t]:bv[1] = 1 <-> (o5[t]:bv[1] = i2[t]:bv[1] && o8[t+1]:bv[1] = i2[t]:bv[1]))\\nG (o7[t]:bv[1] = o5[t-1]:bv[1]) && G (o7[t]:bv[1] = 1 || i4[t]:bv[1] = 1)\\n1\\n0\\n1\\nG (o7[t]:bv[1] = 0)\\n1\\n0\\n1\\nG ([t > 100] -> o7[t]:bv[1] = 1)\\n0\\n0\\n1\\nF\\n0\\n0\\n1\\nF\\n0\\n0\\n1\\nF\\n0\\n0\\n1\\nF\\n0\\n0\\n1\\nF\\n0\\n0\\n1\\nq\\nq\\n"
+	FAIL_REGEX "o5\\[[2-7]\\] := 1|o7\\[[2-7]\\] := 1|no update was performed|not supported|Error|Assertion|Aborted"
+	REQUIRES bv)
 # A rule that can be split keeps its other half too, where the update overrules the
 # rule of o5: o7 follows i2 = 0 0 1 1 a step later, o5 stays 0. Under a condition
 # (i9 is 1), and with a local value, however its equations are written.

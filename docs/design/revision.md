@@ -98,6 +98,58 @@ statement that says which alternative plays (`alternatives_as_one`); where that 
 be written, the alternatives up to the first one that is met are tried in order. A part
 that still asks something and does not reach the game makes the update refused.
 
+**A rule about two steps** is asked at the later one: `i[t] = 1 <-> (a[t] = c[t] && b[t+1]
+= c[t])` when b[t+1] is played. By then a[t] is played too, and where its value breaks the
+rule, the rule can only give way, although no update spoke of it. A run without an update
+does not get there: its executable form leaves an answer to every later step. After an
+update that is no longer so. A rule the update can overrule is written as free where it has
+no answer (below), and any a[t] satisfies that; where the update alone plays, because the
+rule was broken a step before, nothing speaks of the rule at all.
+So a run keeps its rules as they were written, the newest update first and the first
+specification last (`written_rules_`). Before a step plays the alternative it chose, it
+asks for each of them that there are later values with which it holds at the next steps
+(`pwr_rules_asked_later`, `with_rules_asked_later_`): here `i[t] = 1 -> a[t] = c[t]`. A
+rule that has no answer beside the alternative and the rules asked before it gives way,
+and the others are kept. Four things follow from this form.
+- It only chooses among the values the alternative allows. It refuses no update and takes
+  no rule away that the alternative keeps. Written into the rules at the start instead,
+  it would share their outputs, be one part with them, and take the rule about the step
+  before with it where an update overrules it.
+- What is asked for an older rule does not cost a newer update a later step, as the newer
+  one is asked first. The order of a normal form would not do: it follows the names of the
+  streams. What single rules ask is not enough either. With `o6[t] = o5[t-1]` and `o7[t] =
+  o6[t-1]` in an update, o5 = 1 has an o6 at the next step, and only two steps later o7 has
+  no answer where it must be 0. So before the rules of an older text a step asks that each
+  newer update goes on: that its own executable form can hold at the next step whatever
+  the inputs are (`pwr_whole_rules`, `pwr_go_on_after`), here o5 = 0 and o6 = 0. The form
+  itself would not do, as it speaks of the steps before as well: once a still newer update
+  has set o5 = 1 it is false at the next step whatever is played, and the older rule would
+  get its o5 = 1 there, and so on for ever. For the same reason a step where an update
+  cannot go on from the next step on asks that it does from the one after, until nothing
+  is left to ask. And it is asked only where the update can hold beside the newer ones by
+  then (`pwr_go_on_beside`): `o7[t] = o5[t-1]` with `o7 = 1 || i4 = 1` goes on alone where
+  o5 = 1, but under a newer `o7 = 0` it is broken at every step all the same, and a rule
+  about o5 would be lost for nothing. A newer update counts there only if it holds for
+  certain. It does where none after it speaks of its outputs. Otherwise it has to hold
+  beside those, whatever is played and whatever the inputs are (`pwr_part_holds`), and
+  they have to be certain themselves: one that gives way leaves the steps to those before
+  it, and `o7 = 1` gives way to a newer `i3 = 1 -> o7 = 0` where i3 is 1. A nested
+  statement, and a rule that reads a fixed step beside the current one, are not looked at,
+  so nothing they speak against is certain. A goal and a statement about named steps alone,
+  `o7[0] = 1`, do not count: they are done after a step, and what they overruled there
+  holds again for the rest of the run. With a time constraint it depends on the step:
+  `o7 = 1` is certain beside a newer `[t < 100] -> o7 = 0` once that is over, and not
+  before. So the answer is a formula over t. Rules of an update without a common output
+  are asked for apart. A form with streams of its own is not asked, and one with time
+  constraints from the step on at which they have their last value.
+- A rule comes back after a step at which it was overruled, as it is asked whichever
+  alternative plays.
+- Rules that speak of the same later values are asked together: beside `o3[t] = 1`, the
+  rule `o3[t+1] = 1 -> a[t] = c[t]` asks for a[t] = c[t], alone it asks nothing.
+
+A rule leaves the list when an update replaces its part as a whole, or repeats it: it is
+then a rule of that update.
+
 **An update that names a step** (`o1[2] = 3`, `[t = 2] -> o1[t] = 3`) can refute a rule with
 memory for good, although it speaks of one step: `o1[t] = o1[t-1] + 1` and the update have
 no common run, so "phi and psi" is no alternative, and the rule would be lost. The rule is
@@ -233,6 +285,29 @@ leaves the revision number alone.
 - In a past operator of an update, a comparison that reads a value the run does not have
   is taken as false, and a negated one as true, so equivalent spellings can differ. It
   should be refused when the update depends on it, as everywhere else.
+- A run played by the game does not go through the list of alternatives, so there a rule
+  about two steps may still give way at the step after an update. One update that adds
+  outputs only and names a time constraint, or reads an input of the run back, is enough
+  to bring a run there. A part with the state of a strategy is asked nothing either: the
+  step solves all parts of that kind together.
+- What a rule of the first specification asks before its last step is asked for the later
+  steps the rule reads itself. A chain of rules that hands a value on from step to step is
+  followed only within one update, not from one update to the next.
+- Whether an update can hold beside newer ones is looked at for the steps up to the one it
+  is to hold from, and beside those only that hold for certain. Where they clash at every
+  step only after that, or because of a newer one that holds at most steps and not at all,
+  an older rule still gives way for it. And where a goal or a statement about one step
+  overrules a newer one there, the update can lose that step to an older rule.
+- An update with a time constraint in its own rules is asked to go on only from the step
+  at which its constraints have their last value. Until then an older rule can cost it a
+  step, also one it could have kept: beside `o6 = o5'`, `o7 = o6'` and `[t < 6] -> o7 = 0`
+  an older rule that wants o5 = 1 gets it, and o7 = 0 is broken two steps later. It needs
+  a question for each stretch of steps over which the constraints read alike.
+- What a step asks for later ones only chooses among the values of the alternative it
+  plays. An older rule that stands in that alternative, such as `o5 = i2`, can still cost
+  a newer update a later step.
+- A rule over a window, such as "1 exactly when the last 60 steps were 0", makes its
+  question long. It is asked at every step after an update that touches its part.
 - A run of a disjunction of `always` statements plays the first one it can keep up and
   forgets the others, so an update cannot fall back to them.
 - The two ways above do not always keep the same amount: the game compares whole

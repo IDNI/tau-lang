@@ -19,6 +19,7 @@
 #include "output_preferences.h"
 #include "tau_memory_budget.h"
 #include "early_time.h"
+#include "pointwise_revision.h"
 
 #include <deque>
 #include <exception>
@@ -28,6 +29,7 @@
 #include <mutex>
 #include <set>
 #include <optional>
+#include <span>
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
@@ -840,6 +842,24 @@ struct run_revision {
 	/// It describes ubt_ctn and goes with it: update() sets both from the
 	/// plan, reset() keeps both, or builds the parts anew and clears it.
 	std::unordered_map<tref, tref> body_played_;
+	/// The rules of the run as they were written, once an update changed
+	/// it: those of the updates, the newest first, then those of the
+	/// specification the first of them found. A rule goes with the last
+	/// alternative that holds it, where an update replaces a part as a
+	/// whole. Empty before the first update, and for a run the data game
+	/// plays.
+	std::vector<pwr_written_rules> written_rules_;
+	/// What written_rules_ ask of a step before the last step they read
+	/// (pwr_rules_asked_later), and per part of ubt_ctn which of them.
+	struct later_rules {
+		pwr_later_rules all;
+		std::vector<std::vector<size_t>> of_part;
+		/// Per part, the names of its outputs.
+		std::vector<std::set<std::string>> outputs;
+	};
+	/// Made by the first step after a change of written_rules_ or ubt_ctn;
+	/// nullptr until then.
+	std::shared_ptr<const later_rules> later_rules_;
 	/// Highest fixed position (o[3]) the spec reads.
 	int_t highest_initial_pos = 0;
 	/// Largest backward shift (o[t-k]) the spec reads.
@@ -1109,6 +1129,8 @@ private:
 	using typename run_revision<node>::part_steps;
 	using run_revision<node>::part_steps_;
 	using run_revision<node>::body_played_;
+	using run_revision<node>::written_rules_;
+	using run_revision<node>::later_rules_;
 	using run_revision<node>::highest_initial_pos;
 	using run_revision<node>::lookback;
 	using run_revision<node>::fixed_inputs_;
@@ -2001,6 +2023,9 @@ private:
 		/// alternative by its always body, each with the continuations
 		/// after it it is conjoined with (body_played_).
 		std::unordered_map<tref, tref> body_played;
+		/// The rules of the revised run as they were written
+		/// (written_rules_); empty for a plan of the data game.
+		std::vector<pwr_written_rules> written_rules;
 		// The union-find's move constructor is explicit, so the members
 		// are direct-initialized here rather than brace-aggregated.
 		update_plan(std::vector<htrefs>&& c,
@@ -2098,6 +2123,38 @@ private:
 	/// in place of an undecided one. The report carries the probes tried
 	/// along the way.
 	result<std::optional<size_t>> first_solvable_alternative(size_t part);
+
+	/// @brief Whether @p fm, an alternative of a part at formula_time_point,
+	/// has a solution at the current time point under the current memory;
+	/// nothing when a probe of it gave up. @p probes gets each path tried
+	/// that did not solve, with its report.
+	result<std::optional<bool>> solves_at_step_(tref fm,
+		std::vector<std::pair<tref, report>>& probes);
+
+	/// @brief The rules of later_rules_ that ask something of the outputs of
+	/// part @p part, as positions in it: none for a part no update touched,
+	/// whose executable form leaves an answer to every later step, none for a
+	/// registered part, and none for one with the state of a strategy, which
+	/// a step solves together with the others of that kind.
+	result<std::span<const size_t>> rules_asked_later_(size_t part);
+
+	/// @brief Puts before the rules of each update in @p later, where an
+	/// older text asks something, what the step is asked so that the update
+	/// goes on after it (pwr_whole_rules, pwr_go_on_after), where it can
+	/// beside the newer ones (pwr_go_on_beside). So an older rule is not
+	/// asked for at the cost of a later step of the update.
+	result<void> ask_updates_whole_(pwr_later_rules& later);
+
+	/// @brief The formula @p chosen that part @p part plays at this step,
+	/// with what its rules ask of the step before the last step they read:
+	/// that there are later values with which they hold.
+	///
+	/// The newer rules are asked first, and each only where it has an answer
+	/// with @p chosen and the ones before it: one without gives way. So the
+	/// step plays nothing else than @p chosen allows, whichever alternative
+	/// that is. Where the update alone plays, because a rule was overruled
+	/// at the step before, the rule is asked for again from this step on.
+	result<tref> with_rules_asked_later_(size_t part, tref chosen);
 
 	/// What one probe of first_solvable_alternative found, kept to be
 	/// replayed: the pick and the report of the probe.
