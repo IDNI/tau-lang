@@ -1549,6 +1549,15 @@ add_raw_repl_test(revision_pointwise-two_parts_joined_by_an_update_fit_at_one_st
 	FAIL_REGEX "Error|no update was performed|Assertion|Aborted"
 	REQUIRES bv)
 
+# An update of o7 that only reads o5: from step 5 on o7 = 1 takes the place of the rule
+# o7 = 0, and "o5 stays as it was" is no part of that. The game plays this run, which
+# revises all rules at once.
+add_raw_repl_test(revision_pointwise-update_that_reads_an_output_leaves_its_rule
+	"printf 'run 7 steps G (u[t]:tau = i0[t]:tau) && G ([t > 0] -> o7[t]:bv[1] = 1)\\nG (o7[t]:bv[1] = 0)\\nG ([t > 0] -> o5[t]:bv[1] = o5[t-1]:bv[1]) && o5[0]:bv[1] = 1\\nF\\nG ([t > 0] -> o7[t]:bv[1] = 1) && G ([t > 0] -> o8[t]:bv[1] = o5[t-1]:bv[1])\\nF\\nF\\nF\\nq\\nq\\n' | ${TAU_RUN}"
+	"o7\\[4\\] := 0\n.*o5\\[5\\] := 1\n.*o7\\[5\\] := 1\n.*o8\\[5\\] := 1\n.*o5\\[6\\] := 1\n.*o7\\[6\\] := 1\n.*o8\\[6\\] := 1\n"
+	FAIL_REGEX "Error|no update was performed|Assertion|Aborted"
+	REQUIRES bv)
+
 # The rule o1 = 1 cannot hold at every step beside "never 1 twice in a row". It comes
 # back at every step where it can: 0 after a 1, and 1 after a 0.
 add_raw_repl_test(revision_pointwise-rule_comes_back_beside_never_twice_in_a_row

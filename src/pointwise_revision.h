@@ -1301,33 +1301,24 @@ result<tref> semantic_revise_atoms(tref alpha, tref beta) {
 }
 
 /**
- * @brief The operator (semantic_revise_atoms) at every step for the always body
- * @p written of a running specification and the body @p update.
+ * @brief @p operate applied to each group of clauses that share an output or a
+ * constant (parts_by_outputs) of the bodies @p written and @p update together.
  *
- * It is applied to each group of clauses that share an output or a constant
- * (parts_by_outputs), of both bodies together, by itself. On the whole bodies
- * a clause that has no answer beside the update would let the run off the
- * clauses about other outputs at that step too, although each group has its
- * own outputs to answer with.
+ * On the whole bodies a clause that has no answer beside the update would let
+ * the run off the clauses about other outputs at that step too, although each
+ * group has its own outputs to answer with.
  * @tparam node Tree node type.
  * @param written The running body, non-temporal.
  * @param update The update body, non-temporal.
- * @param start_time The step the revision takes effect at.
- * @return The revised body; an error when a normalization fails.
+ * @param operate Gives the body for the clauses of a group in @p written and
+ * those in @p update, both present.
+ * @return The conjunction over the groups, one of a single body as it is; an
+ * error of @p operate.
  */
-template <NodeType node>
-result<tref> pwr_revise_bodies(tref written, tref update,
-	const int_t start_time)
-{
+template <NodeType node, typename F>
+result<tref> pwr_by_groups(tref written, tref update, F&& operate) {
 	using tau = tree<node>;
 	result<tref> r;
-	auto operate = [start_time](tref phi, tref psi) -> result<tref> {
-		result<tref> r;
-		TAU_TRY(tref body, pwr_free_where_named<node>(phi, psi, start_time));
-		TAU_TRY(tref chi, semantic_revise_atoms<node>(
-			pwr_fixed_at_their_step<node>(body, start_time), psi));
-		return r.with_value(chi);
-	};
 	auto clauses_of = [](tref body) {
 		trefs out;
 		for (tref c : get_cnf_wff_clauses<node>(body))
@@ -1345,8 +1336,8 @@ result<tref> pwr_revise_bodies(tref written, tref update,
 		if (!holds(of_written, c)) clauses.push_back(c);
 	const auto groups = parts_by_outputs<node>(clauses);
 	if (groups.size() < 2) {
-		TAU_TRY(tref chi, operate(written, update));
-		return r.with_value(chi);
+		TAU_TRY(tref whole, operate(written, update));
+		return r.with_value(whole);
 	}
 	trefs revised;
 	for (const trefs& group : groups) {
@@ -1359,11 +1350,36 @@ result<tref> pwr_revise_bodies(tref written, tref update,
 			revised.push_back(build_wff_and<node>(group));
 			continue;
 		}
-		TAU_TRY(tref chi, operate(build_wff_and<node>(phi),
+		TAU_TRY(tref one, operate(build_wff_and<node>(phi),
 			build_wff_and<node>(psi)));
-		revised.push_back(chi);
+		revised.push_back(one);
 	}
 	return r.with_value(build_wff_and<node>(revised));
+}
+
+/**
+ * @brief The operator (semantic_revise_atoms) at every step for the always body
+ * @p written of a running specification and the body @p update, by groups of
+ * outputs (pwr_by_groups).
+ * @tparam node Tree node type.
+ * @param written The running body, non-temporal.
+ * @param update The update body, non-temporal.
+ * @param start_time The step the revision takes effect at.
+ * @return The revised body; an error when a normalization fails.
+ */
+template <NodeType node>
+result<tref> pwr_revise_bodies(tref written, tref update,
+	const int_t start_time)
+{
+	return pwr_by_groups<node>(written, update,
+		[start_time](tref phi, tref psi) -> result<tref> {
+			result<tref> r;
+			TAU_TRY(tref body, pwr_free_where_named<node>(phi, psi,
+				start_time));
+			TAU_TRY(tref chi, semantic_revise_atoms<node>(
+				pwr_fixed_at_their_step<node>(body, start_time), psi));
+			return r.with_value(chi);
+		});
 }
 
 /**

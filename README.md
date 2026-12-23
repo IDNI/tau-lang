@@ -6265,7 +6265,10 @@ If it is unsatisfiable, no update is performed. Otherwise, we move to the next s
 form one part, as the text writes them: `o8[t] = i2[t] && o1[t] = i2[t]` is two parts, although
 the two outputs are equal, and an update of `o1` leaves the rule of `o8`. So is `o8[t] = i2[t]`
 beside `i2[t] != 0 -> o1[t] = 1`. Only the parts that share an output with `update` are revised; the others, among them
-the definition of `u`, are kept unchanged. When `update` joins several parts, they are merged first.
+the definition of `u`, are kept unchanged. The clauses of
+ `update` that share no output are revisions of their own: `o7[t] = 1 && o8[t] = o5[t-1]` revises the
+ rule of `o7` and leaves that of `o5` in force. Parts that share an output with one such group of
+ clauses are merged first.
 
    **Rules that give outputs their values** need no alternatives. A rule is `condition -> output =
    term`, where the condition and the term read inputs, earlier steps and time constraints, however it

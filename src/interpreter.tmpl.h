@@ -16504,12 +16504,27 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 				// step when a program keeps it so, as a run can play
 				// for a step ahead)
 				if (u_body) {
-					bool waits = false, own = cut_at_own_steps;
-					auto freed = pwr_free_where_named<node>(
-						bodies[i], u_body, start_time, step_guards,
-						step_guards && i + 1 < n, &waits, &own);
+					bool waits = false, own = step_guards && cut_at_own_steps;
+					// a caller that decides each alternative as a whole
+					// hands in all parts as one
+					bool freed = step_guards;
+					auto by_steps = step_guards
+						? pwr_free_where_named<node>(bodies[i], u_body,
+							start_time, true, i + 1 < n, &waits, &own)
+						: pwr_by_groups<node>(bodies[i], u_body,
+							[&](tref phi, tref psi) {
+								bool here = cut_at_own_steps;
+								auto k = pwr_free_where_named<node>(phi,
+									psi, start_time, false, false,
+									nullptr, &here);
+								if (k.has_value() && !tau::subtree_equals(
+									k.value(), phi))
+										freed = true, own = own || here;
+								return k;
+							});
 					if (own && own_steps) *own_steps = true;
-					TAU_TRY(tref kept, std::move(freed));
+					TAU_TRY(tref kept, std::move(by_steps));
+					if (!freed) kept = bodies[i];
 					leaves_steps[i] = waits;
 					if (!tau::subtree_equals(kept, bodies[i])) {
 						TAU_TRY(tref all, normalize_non_temp<node>(
