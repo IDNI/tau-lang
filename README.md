@@ -2788,8 +2788,9 @@ sat { always o1[t]:sbf = i1[t]:sbf }:tau & { always o1[t]:sbf = 0 }:tau' != 0
 What has
 no such game (a finite trace, a comparison of a fixed step with a moving one,
 more intersections than `program-set-max-disjuncts`) is answered as with
-`streams`, the default. With `both`, each way answers, and a difference is an
-internal error. A run, `explain` and `tau gen` always use the compiled
+`streams`, the default. With `both`, each way answers whether an expression is
+empty, and a difference is an internal error; the values of a constant for which
+it is empty are then found as with `streams`. A run, `explain` and `tau gen` always use the compiled
 specification, since they need the program itself.
 
 A union in an expression with no `^` is decided part by part.
