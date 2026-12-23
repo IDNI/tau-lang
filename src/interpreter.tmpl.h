@@ -10992,10 +10992,16 @@ result<std::optional<typename interpreter<node>::update_plan>>
 					&& brought->speaks_of(get_var_name<node>(n));
 			}) != nullptr; });
 		if (!named) continue;
-		// whatever the part asks is over where the update gives each output
-		// it names a value at every step
+		std::optional<reader> runs;
+		tref runs_from_here = nullptr;
+		if (alts.size() == 1) {
+			runs_from_here = from_here(alts.front()->get());
+			TAU_TRY(runs, read(runs_from_here));
+		}
+		// whatever a part that is not made of rules asks is over where the
+		// update gives each output it names a value at every step
 		std::set<std::string> outputs_named;
-		bool over = true;
+		bool over = !runs;
 		for (const htref& alt : alts) {
 			over = over && is_always_only<node>(alt->get());
 			for (tref v : tau::get(alt->get()).select_top(
@@ -11022,8 +11028,6 @@ result<std::optional<typename interpreter<node>::update_plan>>
 		}
 		if (alts.size() != 1) return other_way("a part it speaks of has "
 			"several alternatives");
-		const tref runs_from_here = from_here(alts.front()->get());
-		TAU_TRY(auto runs, read(runs_from_here));
 		if (!runs) return other_way("a part it speaks of is not made of "
 			"rules");
 		// one that starts later than the step to come, as a rule that reads
@@ -11084,7 +11088,7 @@ result<std::optional<typename interpreter<node>::update_plan>>
 				if (names.contains(g.name_of(g.outputs.front()->get())))
 					for (const htrefs& u : g.updates) all.add(u);
 			htrefs asks;
-			bool settles = true;
+			bool settles = true, new_output = false;
 			for (const std::string& name : names) {
 				if (auto it = now.find(name); it != now.end()) {
 					for (const auto& rule : it->second.rules)
@@ -11094,7 +11098,10 @@ result<std::optional<typename interpreter<node>::update_plan>>
 					[&](const auto& place) {
 						return std::ranges::find(place, name)
 							!= place.end(); }))
-								added.push_back(name);
+				{
+					added.push_back(name);
+					new_output = true;
+				}
 				auto of = brought->read.find(name);
 				settles = settles && of != brought->read.end()
 					&& std::ranges::any_of(of->second.rules,
@@ -11118,9 +11125,9 @@ result<std::optional<typename interpreter<node>::update_plan>>
 				if (names.contains(*about.begin()))
 					for (tref c : cs) asks.push_back(tau::geth(c));
 			// what is left always holds the last update, so one that this
-			// implies says nothing new
+			// implies says nothing new, unless it brings an output
 			bool news = !asks.empty();
-			if (news && !all.updates.empty()) {
+			if (news && !new_output && !all.updates.empty()) {
 				TAU_TRY(news, satisfiable(tau::build_wff_and(
 					all.all_of(all.updates.back()),
 					tau::build_wff_neg(all.all_of(all.named(asks))))));
@@ -17111,7 +17118,8 @@ interpreter<node>::admissible_outputs_attempt_(size_t max_results,
 			}
 		}
 		if (asked) {
-			current_form = tau::build_wff_and(current_form, asked);
+			current_form = tau::build_wff_and(current_form,
+				rewriter::replace<node>(asked, memory));
 			continue;
 		}
 		// IN-M2: step() executes a part as its FIRST solvable

@@ -191,7 +191,10 @@ TEST_SUITE("pretty printer") {
 			return tau::build_bf_eq_0(tau::get(tau::bf,
 				build_variable<node_t>(name, sbf_type_id<node_t>())));
 		};
-		tref fm = zero("x");
+		// a stream keeps its step in a definition
+		tref fm = tau::build_wff_and(zero("x"), tau::build_bf_eq_0(
+			tau::build_out_var_at_t(build_var_name<node_t>("o1"),
+				sbf_type_id<node_t>())));
 		for (int i = 0; i < 20; ++i) {
 			const std::string n = std::to_string(i);
 			fm = tau::build_wff_or(tau::build_wff_and(fm, zero("y" + n)),
@@ -201,6 +204,10 @@ TEST_SUITE("pretty printer") {
 		CHECK( text.starts_with("part1(") );
 		CHECK( text.size() < 100000 );
 		tau::get_options opts = { .reget_with_hooks = false };
+		CHECK( text.find("::") == std::string::npos );
+		CHECK( text.find("untyped") == std::string::npos );
+		CHECK( text.find("o1[t]") != std::string::npos );
+		CHECK( text.find("o1[arg") == std::string::npos );
 		CHECK( tau::get(text + ".", opts).value_or(nullptr) != nullptr );
 	}
 }

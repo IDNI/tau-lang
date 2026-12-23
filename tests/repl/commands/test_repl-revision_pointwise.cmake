@@ -1968,8 +1968,8 @@ add_multiline_repl_test(revision_pointwise-twenty_exceptions_in_a_row
 # Whether the update can hold with o1 = 0 is settled two steps before, by the free o2: o2 = 0
 # keeps both, whatever is preferred.
 add_multiline_repl_test(revision_pointwise-choice_after_a_choice_keeps_the_rule
-	"o1\\[2\\] *:= (\\{ )?0.*o1\\[3\\] *:= (\\{ )?0.*o1\\[4\\] *:= (\\{ )?0"
-	STDIN "run 5 steps ${_by_rules_run} && G (i2[t]:bv[1] = 1 -> o2[t]:bv[1] = 1) && G ([t > 0] -> o3[t]:bv[1] = o2[t-1]:bv[1]) && G (o1[t]:bv[2] = 0)\\nG ([t > 0] -> (o3[t-1]:bv[1] = 1 -> o1[t]:bv[2] != 0))\\n0\\nF\\n0\\nF\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\n"
+	"o1\\[2\\] *:= (\\{ )?0.*o1\\[3\\] *:= (\\{ )?0.*o1\\[4\\] *:= (\\{ )?0.*o1\\[5\\] *:= (\\{ )?0"
+	STDIN "run 6 steps ${_by_rules_run}\\nG (i2[t]:bv[1] = 1 -> o2[t]:bv[1] = 1) && G ([t > 0] -> o3[t]:bv[1] = o2[t-1]:bv[1]) && G (o1[t]:bv[2] = 0)\\nG ([t > 0] -> (o3[t-1]:bv[1] = 1 -> o1[t]:bv[2] != 0))\\n0\\nF\\n0\\nF\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\n"
 	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv ENV TAU_OUTPUT_PREFER=o2=1)
 
 # The same choice given again at every step, each time from the step after on, says nothing

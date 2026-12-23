@@ -179,7 +179,8 @@ struct output_choices {
 			const size_t type = tau::get(o->get()).get_ba_type();
 			TAU_TRY(std::string type_name, get_ba_type_name<node>(type));
 			names.push_back(name_of(o->get()));
-			types.push_back(":" + type_name);
+			// `:bv[2]`
+			types.push_back(type_name);
 			outs.push_back(o->get());
 		}
 		// the names of the values compared with, none that of an output

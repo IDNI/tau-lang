@@ -515,10 +515,14 @@ std::pair<std::string, std::string> shared_to_str(tref fm) {
 			vars.emplace(key(n), n);
 			taken.insert(get_var_name<node>(n));
 		}
+		// the step a stream is read at stays as it is: `o1[t]` in a definition
+		// is the stream at the step it is called at
+		const bool stream = t.child_is(tau::io_var);
 		for (tref with_next : t.children()) {
 			const tref c = alone(with_next);
 			// a count past this says no more, and must not run over
 			size[n] = std::min<size_t>(size[n] + size[c], 1000000);
+			if (stream) continue;
 			const variables& of = free_in[c];
 			vars.insert(of.begin(), of.end());
 		}
@@ -539,9 +543,10 @@ std::pair<std::string, std::string> shared_to_str(tref fm) {
 			do arg = "arg" + std::to_string(++k);
 			while (taken.contains(arg));
 			const size_t type = typed.second;
-			auto type_name = get_ba_type_name<node>(type);
-			ss << (args.empty() ? "" : ", ") << arg
-				<< (type_name.has_value() ? ":" + type_name.value() : "");
+			ss << (args.empty() ? "" : ", ") << arg;
+			// `:bv[1]`
+			if (auto type_name = get_ba_type_name<node>(type);
+				type && type_name.has_value()) ss << type_name.value();
 			args.push_back(tau::get(tau::bf, v));
 			own.emplace(v, build_variable<node>(arg, type));
 		}
