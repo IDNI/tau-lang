@@ -64,7 +64,9 @@ namespace idni::tau_lang {
 enum class data_game_verdict { realizable, unrealizable, undecided };
 
 // The arena: the game vertices, two sinks and a vertex per coloured target.
-// A label is a formula over the atoms of one step.
+// A label is a formula over the atoms of one step. Who moves (`owner`) and what
+// the move chooses (`picks`) are independent: where a run is searched for
+// (run_product.h), the system picks the inputs too.
 template <NodeType node>
 struct data_arena {
 	enum class chooser { none, inputs, outputs };

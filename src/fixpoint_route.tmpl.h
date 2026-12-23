@@ -1063,6 +1063,14 @@ inline const char* runs_not_asked() {
 		: ltl_finite_routing() ? "finite traces" : nullptr;
 }
 
+// Who wins a game on runs. No strategy is asked for: the system has chosen the
+// inputs too, so its moves are no program.
+template <NodeType node>
+result<data_game_verdict> winner_on_runs(const game<node>& g) {
+	return solve_data_game_once<node>(std::string{}, g.atoms, {}, {}, true,
+		nullptr, nullptr, nullptr, false, false, true, &g.arena);
+}
+
 inline trefs formulas_of(const std::vector<program_set_part>& parts) {
 	trefs out;
 	for (const auto& part : parts) {
@@ -1221,8 +1229,7 @@ result<fixpoint_verdict> fixpoint_route_nonempty(
 	if (!g) return left(why);
 	ltl_verdict_scope verdict_scope;
 	ltl_undecided_checks_scope undecided_checks;
-	auto game = solve_data_game_once<node>(std::string{}, g->atoms, {}, {},
-		true, nullptr, nullptr, nullptr, false, false, true, &g->arena);
+	auto game = fr::winner_on_runs<node>(*g);
 	if (!game.has_value()) {
 		append_rejected_candidate(r, "the game on the runs of a set of "
 			"programs could not be decided", "", std::move(game).report());
@@ -1258,7 +1265,17 @@ result<std::optional<tref>> fixpoint_route_nonempty_for(
 	auto _s = r.open("runs_of_program_sets");
 	TAU_TRY(auto g, fr::game_on_runs<node>(parts, why));
 	if (!g) return left(why);
-	auto w = fr::condition_of<node>(*g, true);
+	// The values come with the moves on the regions that hold the constants,
+	// which are not played here. A game that reads no constant is won for all
+	// values or for none, and its moves are not asked for (winner_on_runs).
+	const bool reads = std::ranges::any_of(g->atoms, [](const auto& a) {
+		return reads_constant<node>(a.first); });
+	auto w = reads ? fr::condition_of<node>(*g, true)
+		: fr::winner_on_runs<node>(*g).and_then([](data_game_verdict v) {
+			return result<std::optional<tref>>{ v
+				== data_game_verdict::undecided ? std::optional<tref>{}
+				: v == data_game_verdict::realizable ? tree<node>::_T()
+				: tree<node>::_F() }; });
 	if (!w.has_value()) {
 		append_rejected_candidate(r, "the game on the runs of a set of "
 			"programs gave no values of its constants", "",
