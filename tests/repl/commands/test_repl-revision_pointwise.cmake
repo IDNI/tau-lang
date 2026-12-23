@@ -884,6 +884,47 @@ update_lookback_test(guarded
 update_lookback_test(fixed_step "always ([t = 0] -> o1[t]:bv[1] = o2[-1]:bv[1])"
 	"Updated specification.*o1\\[1\\] *:= (\\{ )?1( \\})?\n" "no update")
 
+# --- rules that follow one another, and an update about another output ---------
+# o2 is what i1 was a step ago; from step 1 on it is i1; at one step it is 1. The rule
+# after it is about o5 alone, so o2 is i1 again from the step after the exception on:
+# i1 = 1 1 1 1 1 0 1 1 0. With the rules handed to the data game as "one of these for
+# ever", the last one won, which asks nothing after the exception, and o2 was 0. o3 has
+# i1 asked at every step. A 0 and a 1 of sbf are printed as F and T in a game.
+# rules_go_on(<name> <type> <one> <zero> <update> <update> <update> <values of o5>)
+function(rules_go_on name type one zero first second third o5)
+	set(_inputs "")
+	foreach(_line "${first}" "${one}" "${second}" "${one}" "${third}" "${one}"
+		F "${one}" F "${one}" F "${zero}" F "${one}" F "${one}" F "${zero}")
+		string(APPEND _inputs "${_line}\\n")
+	endforeach()
+	set(_is_1 "[${one}T]")
+	set(_is_0 "[${zero}F]")
+	add_multiline_repl_test(revision_pointwise-rules_go_on_${name}
+		"o2\\[4\\] := ${_is_1}\n.*o2\\[5\\] := ${_is_0}\n.*o2\\[6\\] := ${_is_1}\n.*o2\\[7\\] := ${_is_1}\n.*o2\\[8\\] := ${_is_0}\n.*${o5}"
+		STDIN "run 9 steps G (u[t]:tau = i0[t]:tau) && G ([t > 0] -> o2[t]:${type} = i1[t-1]:${type}) && G (o3[t]:${type} = i1[t]:${type})\\n${_inputs}q\\nq\\n"
+		FAIL_REGEX "o2\\[[467]\\] := ${_is_0}|no update was performed|Error|Assertion|Aborted" ${ARGN})
+endfunction()
+foreach(_type "tau|T|F" "sbf|1|0" "bv[1]|1|0")
+	string(REPLACE "|" ";" _parts "${_type}")
+	list(GET _parts 0 _ty)
+	list(GET _parts 1 _one)
+	list(GET _parts 2 _zero)
+	string(REGEX REPLACE "[^a-z0-9]" "" _short "${_ty}")
+	set(_newer "G (o2[t]:${_ty} = i1[t]:${_ty})")
+	set(_once_1 "o2[1]:${_ty} = 1")
+	rules_go_on(time_constraint_${_short} "${_ty}" ${_one} ${_zero} "${_newer}" "${_once_1}"
+		"G ([t > 0] -> o5[t]:bv[1] = 1)" "o5\\[8\\] := 1" REQUIRES bv)
+	rules_go_on(look_back_${_short} "${_ty}" ${_one} ${_zero} "${_newer}" "${_once_1}"
+		"G (o5[t]:${_ty} = i1[t-1]:${_ty})" "o5\\[8\\] := [${_one}T]" REQUIRES bv)
+	rules_go_on(past_operator_${_short} "${_ty}" ${_one} ${_zero} "${_newer}" "${_once_1}"
+		"G ((o5[t]:bv[1] = 1) <-> O (i1[t]:${_ty} = 0))" "o5\\[8\\] := 1" REQUIRES bv ltlsynt)
+	rules_go_on(goal_${_short} "${_ty}" ${_one} ${_zero} "${_newer}" "${_once_1}"
+		"G F (o5[t]:bv[1] = 1)" "o5\\[8\\] := [01]" REQUIRES bv ltlsynt)
+	# the rule of o5 before the two about o2
+	rules_go_on(time_constraint_first_${_short} "${_ty}" ${_one} ${_zero}
+		"G ([t > 0] -> o5[t]:bv[1] = 1)" "${_newer}" "${_once_1}" "o5\\[8\\] := 1" REQUIRES bv)
+endforeach()
+
 # --- an update that names steps ----------------------------------------------
 # The running body holds with the update at every step but the one it names,
 # where it gives way: written at step 0, o1[0] = 0 is step 1, a time

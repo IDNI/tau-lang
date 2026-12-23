@@ -986,6 +986,33 @@ bool pwr_reads_its_step_only(tref body) {
 }
 
 /**
+ * @brief The time variable of a read of the stream of @p v at its own step in
+ * @p body, else of any relative read there.
+ *
+ * Io variables are compared as whole trees, and one built with a typed time
+ * variable would be another output than the `o1[t]` @p body reads elsewhere
+ * (delay_part).
+ * @tparam node Tree node type.
+ * @param body A non-temporal formula, an always body.
+ * @param v A read of a stream at a fixed step.
+ * @return The time variable, an untyped `t` when @p body has no relative read.
+ */
+template <NodeType node>
+tref pwr_time_of(tref body, tref v) {
+	using tau = tree<node>;
+	tref any = nullptr;
+	for (tref x : tau::get(body).select_top(is_child<node, tau::io_var>)) {
+		if (is_io_initial<node>(x)) continue;
+		const auto& off = tau::get(io_var_node<node>(x))[1][0];
+		tref tv = off.is(tau::shift) || off.is(tau::fwd_shift)
+			? off.first() : off.get();
+		if (get_var_name<node>(x) == get_var_name<node>(v)) return tv;
+		if (!any) any = tv;
+	}
+	return any ? any : build_variable<node>("t", untyped_type_id<node>());
+}
+
+/**
  * @brief @p body with each conjunct that reads streams at fixed steps only
  * asked at the last step it names: `o1[3] = 0` as `[t != 3] || o1[t] = 0`.
  *
@@ -1003,23 +1030,6 @@ bool pwr_reads_its_step_only(tref body) {
 template <NodeType node>
 tref pwr_fixed_at_their_step(tref body, const int_t start_time) {
 	using tau = tree<node>;
-	// The time variable of a read of the stream of v at its own step, else of
-	// any relative read. Io variables are compared as whole trees, and one built
-	// with a typed time variable would be another output than the `o1[t]` the
-	// other conjuncts read (delay_part).
-	auto time_of = [&](tref v) {
-		tref any = nullptr;
-		for (tref x : tau::get(body).select_top(is_child<node, tau::io_var>)) {
-			if (is_io_initial<node>(x)) continue;
-			const auto& off = tau::get(io_var_node<node>(x))[1][0];
-			tref tv = off.is(tau::shift) || off.is(tau::fwd_shift)
-				? off.first() : off.get();
-			if (get_var_name<node>(x) == get_var_name<node>(v)) return tv;
-			if (!any) any = tv;
-		}
-		return any ? any : build_variable<node>("t",
-			untyped_type_id<node>());
-	};
 	trefs conjuncts;
 	gather_top_conjuncts<node>(body, conjuncts);
 	bool changed = false;
@@ -1036,7 +1046,8 @@ tref pwr_fixed_at_their_step(tref body, const int_t start_time) {
 		if (!fixed || last < start_time) continue;
 		subtree_map<node, tref> now;
 		for (tref v : reads) if (get_io_time_point<node>(v) == last)
-			now.emplace(v, io_var_read_at<node>(v, time_of(v)));
+			now.emplace(v, io_var_read_at<node>(v,
+				pwr_time_of<node>(body, v)));
 		tref asked = rewriter::replace<node>(c, now);
 		c = build_wff_or<node>(tau::build_wff_ctn_neq(
 			tau::get(tau::ctnvar, relative_time_var<node>(asked)),
