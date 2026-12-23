@@ -748,14 +748,20 @@ TEST_SUITE("program_set complete-type cross-check") {
 			{ "R1'", "{ (always o1[t]:sbf = o1[t-1]:sbf)"
 				" && (always (i1[t]:sbf = 1 -> o1[t]:sbf = 1)) }:tau", T },
 		};
+		// Two complements meet through an input that tells their paths
+		// apart, and the compiled form of these three holds it at several
+		// lags: 4 lagged coordinates, over the route's budget of 2. Their
+		// verdict is held against the expected one alone.
+		const std::set<std::string> over_budget{ "T8", "T9", "T10" };
 		tally tl;
 		for (const auto& c : cases) {
 			INFO( "case: " << c.name );
+			const size_t before = tl.route_declined;
 			cross_check(c.term, tl, c.expected);
+			CHECK( (tl.route_declined != before)
+				== over_budget.contains(c.name) );
 		}
 		report_tally("fixed corpus", tl);
-		// every formula of the fixed corpus is inside the route's fragment
-		CHECK( tl.route_declined == 0 );
 		CHECK( tl.disagree == 0 );
 	}
 

@@ -1811,8 +1811,9 @@ result<bool> tau_ba<BAs...>::is_zero() const {
 	static cache_t& cache_fin = tau::template create_cache<cache_t>();
 	cache_t& cache = ltl_finite_routing() ? cache_fin : cache_inf;
 	return cached_tau_ba_predicate(*this, cache,
-		[](tref normalized) -> result<bool> {
+		[written = nso_rr.main->get()](tref normalized) -> result<bool> {
 			result<bool> r;
+			normalized = with_first_steps<node>(written, normalized);
 			if (ba_component_factoring) {
 				auto f = r.merge_take(
 					factored_tau_realizable<node>(normalized));
@@ -1900,8 +1901,9 @@ result<bool> tau_ba<BAs...>::is_one() const {
 	static cache_t& cache_fin = tau::template create_cache<cache_t>();
 	cache_t& cache = ltl_finite_routing() ? cache_fin : cache_inf;
 	return cached_tau_ba_predicate(*this, cache,
-		[](tref normalized) -> result<bool> {
+		[written = nso_rr.main->get()](tref normalized) -> result<bool> {
 			result<bool> r;
+			normalized = with_first_steps<node>(written, normalized);
 			if (ba_component_factoring) {
 				auto f = r.merge_take(
 					factored_tau_valid<node>(normalized));
@@ -2675,6 +2677,8 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 	if (has_input_term(x) || omcat_in_time) rest.push_back(nullptr);
 	else {
 		TAU_TRY(tref phi, normalizer<node>(x.nso_rr));
+		if (x.nso_rr.rec_relations.empty())
+			phi = with_first_steps<node>(x.nso_rr.main->get(), phi);
 		trefs units;
 		time_conjuncts<node>(phi, units);
 		for (tref u : units)
@@ -3490,15 +3494,47 @@ static result<tau_ba<BAs...>> value_of_term(tref t,
 }
 
 // Whether the body @p b of a statement is compared with others: it holds no
-// temporal operator, no time constraint and no call.
+// temporal operator and no call. Its time constraints are read as truth values
+// (constraints_as_values).
 template <NodeType node>
 static bool is_plain_body(tref b) {
 	using tau = tree<node>;
 	return !tau::get(b).find_top([](tref n) {
 		const auto& t = tau::get(n);
 		return is_temporal_quantifier<node>(n) || t.is(tau::wff_once)
-			|| t.is(tau::wff_historically) || t.is(tau::constraint)
-			|| t.is(tau::ref); });
+			|| t.is(tau::wff_historically) || t.is(tau::ref)
+			|| (t.is(tau::constraint) && t[0].children_size() != 2);
+	});
+}
+
+// The body @p b with each time constraint as a truth value, `v = 0` for a
+// variable of its own: one for `[t < n]` however it is written, `[t >= n]` as
+// its negation, and one for `[t = n]`. An implication that holds for all their
+// values holds at every step.
+template <NodeType node>
+static tref constraints_as_values(tref b) {
+	using tau = tree<node>;
+	subtree_map<node, tref> values;
+	for (tref w : tau::get(b).select_top(is_child<node, tau::constraint>)) {
+		tref c = tau::get(w)[0].get();
+		const auto& op = tau::get(c)[0];
+		const int_t n = get_payload_int<node>(
+			op[0].is(tau::num) ? op[0] : op[1]);
+		// no step after the last one a time point has
+		if (n == std::numeric_limits<int_t>::max()) continue;
+		const bool before = zero_constraint_holds<node>(c, n - 1),
+			at = zero_constraint_holds<node>(c, n),
+			after = zero_constraint_holds<node>(c, n + 1);
+		// one step or all but one, else the steps before n or up to n
+		const std::string name = before == after
+			? "_step" + std::to_string(n)
+			: "_before" + std::to_string(n + (before == at ? 1 : 0));
+		tref v = tau::build_bf_eq_0(tau::build_bf_variable(name,
+			get_ba_type_id<node>(tau_type<node>())));
+		values.emplace(w, (before == after ? at : before) ? v
+			: tau::build_wff_neg(v));
+	}
+	return values.empty() ? b : rewriter::replace<node>(b, values);
 }
 
 // Whether every infinite trace of the formula @p x is one of @p y, whatever was
@@ -3599,7 +3635,8 @@ static bool is_statement_below(tref x, tref y, statement_comparison& state) {
 		tref to = global(b) ? global_body(b) : body(b);
 		if (!is_plain_body<node>(from) || !is_plain_body<node>(to))
 			return false;
-		auto implied = is_nso_impl<node>(from, to);
+		auto implied = is_nso_impl<node>(constraints_as_values<node>(from),
+			constraints_as_values<node>(to));
 		if (!implied.has_value()) return state.undecided = true, false;
 		return bool(implied.value());
 	};

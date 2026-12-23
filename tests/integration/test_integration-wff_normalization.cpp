@@ -502,9 +502,9 @@ TEST_SUITE("Normalizer reads no implicit always") {
 			" && ((o3[t] = 0) U (o4[t] = 0))") );
 	}
 
-	TEST_CASE("a binder free in a temporal member is an error") {
-		CHECK( normalize<node_t>(applied("p(y) := always o1[t] = y. "
-			"ex y (y = 0 && p(y)).")).has_error() );
+	TEST_CASE("a binder free in a temporal member is refused when read") {
+		CHECK( !get_nso_rr("p(y) := always o1[t] = y. "
+			"ex y (y = 0 && p(y)).").has_value() );
 	}
 }
 
@@ -1288,12 +1288,10 @@ TEST_SUITE("Normalizer entry points") {
 		return n;
 	}
 
-	// A repeated request of a session hits the entry caches of
-	// normalize_non_temp and normalize. The hit used to hand back the
-	// formula with an empty report, so a limit reached on the first call
-	// (block-max-rounds here) was told once and then hidden, while the
-	// undecided result stayed the same.
-	TEST_CASE("a cache hit repeats the warnings of the first computation") {
+	// block-max-rounds bounds the older elimination alone and has no effect
+	// here (README, the table of options): the formula is decided, by both
+	// calls, and neither tells of a limit.
+	TEST_CASE("block-max-rounds neither keeps a quantifier nor warns") {
 		const char* sample = "ex x:sbf (x a:sbf = 0 && "
 			"all y:sbf (x y = 0 || y != 0)).";
 		const size_t saved = block_max_rounds;
@@ -1306,12 +1304,10 @@ TEST_SUITE("Normalizer entry points") {
 		tau::clear_caches();
 		REQUIRE( first.has_value() );
 		REQUIRE( again.has_value() );
+		CHECK( tau::get(first.value()).equals_T() );
 		CHECK( first.value() == again.value() );
-		const size_t told = count_messages(first.report(),
-			"block-max-rounds limit of 1");
-		REQUIRE( told > 0 );
-		CHECK( count_messages(again.report(),
-			"block-max-rounds limit of 1") == told );
+		CHECK( count_messages(first.report(), "limit of") == 0 );
+		CHECK( count_messages(again.report(), "limit of") == 0 );
 	}
 
 	// Control: without a limit reached nothing is told on either call, and

@@ -519,11 +519,13 @@ TEST_CASE("C17: the pin arm passes the width guard over its T-arm") {
 #ifdef TAU_PACK_HAS_BA_QLT
 TEST_CASE("C15: the pin arm over a point type") {
 	// A qlt variable is a point and so is every qlt constant: `x = {1}` pins
-	// `x`, and its T-arm deletes the binder, as in C6. A named point does.
+	// `x`, and its T-arm deletes the binder, as in C6. A named point is no
+	// constant to the pin test, so its T-arm keeps the binder, and the arm
+	// is decided by the elimination: the result is the same.
 	struct row { const char* src; bool point; const char* want; };
 	const row cases[] = {
 		{ "ex x ((x:qlt = <:p>:qlt || y:qlt < {0}:qlt) "
-			"&& (!(x:qlt = <:p>:qlt) || z:qlt < {0}:qlt)).", true,
+			"&& (!(x:qlt = <:p>:qlt) || z:qlt < {0}:qlt)).", false,
 			"y:qlt < {0}:qlt || z:qlt < {0}:qlt" },
 		{ "ex x ((x:qlt = {1}:qlt || y:qlt < {0}:qlt) "
 			"&& (!(x:qlt = {1}:qlt) || z:qlt < {0}:qlt)).", true,

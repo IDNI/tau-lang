@@ -278,13 +278,17 @@ program_set_expr<node> program_set_with_values(const program_set_expr<node>& e,
  * declared; and those of an expression @p e is a part of, whose programs
  * read them all. A complement predicts each of them, and with one @p e is
  * never input-free.
+ * @param one_start True for the update of a run: every statement of an
+ * update holds from its first step, however far back it reads, so no
+ * literal is delayed. Delayed, it would ask for the steps before the update.
  * @return The compiled specification and its hidden streams, or the error
  * of a refused literal.
  */
 template <NodeType node>
 result<program_set_compiled<node>> compile_program_set(
 	const program_set_expr<node>& e,
-	const std::vector<std::pair<std::string, size_t>>& inputs);
+	const std::vector<std::pair<std::string, size_t>>& inputs,
+	bool one_start = false);
 
 /// @p e over the inputs its own literals read and those the session
 /// declares (program_set_declared_inputs of the io context of the

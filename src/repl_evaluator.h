@@ -649,19 +649,22 @@ private:
 	/// @param as_written As in tau_spec::keep_as_written.
 	/// @param failure When given, receives the report of a failure, which
 	/// is then not printed.
+	/// @param run The formula is the one a run takes, started at step 0
+	/// (nso_rr_apply_to_run).
 	/// @return The applied formula or term, or nullptr (with the report
 	/// printed, or in @p failure) when the spec does not build.
 	tref get_applied(tref arg, bool as_written = false,
-		report* failure = nullptr) const;
+		report* failure = nullptr, bool run = false) const;
 	/// @brief The argument @p n, or the history entry it names, applied by
 	/// get_applied() and, when @p shift and not @p as_written, shifted by
 	/// shift_now().
 	/// @param failure As in get_applied().
+	/// @param run As in get_applied().
 	/// @return Its node type (the grammar nonterminal, e.g. wff or bf) and
 	/// the applied tree, or nullopt on failure.
 	std::optional<std::pair<size_t, tref>> get_type_and_arg(
 		const tt& n, bool as_written = false, bool shift = true,
-		report* failure = nullptr) const;
+		report* failure = nullptr, bool run = false) const;
 	/// @brief @p n when it is a @p nt node, or the history entry it names
 	/// when that is one.
 	/// @param suppress_error Do not print "wrong type", nor that the history
@@ -675,7 +678,8 @@ private:
 	/// @brief get_() for a formula (wff), printing a wrong type.
 	tref get_wff(tref n) const;
 	/// @brief The applied tree of get_type_and_arg(), or nullptr.
-	tref get_any(tref arg) const;
+	/// @param run As in get_applied().
+	tref get_any(tref arg, bool run = false) const;
 	/// @brief get_any() for the commands that decide or run a
 	/// specification: every literal as written, so that each clause keeps
 	/// its warm-up (pin_written_warm_ups).
@@ -685,7 +689,9 @@ private:
 	/// history entry or a call it takes is the formula it
 	/// stands for, and over infinite traces every statement of it starts
 	/// at step 0 (start_at_step_zero), as a formula written there does.
-	tref get_spec_as_written(tref arg, bool start_at_zero = false) const;
+	/// @param run The command is `run`, over infinite traces (get_applied()).
+	tref get_spec_as_written(tref arg, bool start_at_zero = false,
+		bool run = false) const;
 	/// @brief The history entry @p arg, a formula, with every statement
 	/// started at step 0 when a command that decides it over infinite
 	/// traces takes it (get_spec_as_written): the formula it was read from
