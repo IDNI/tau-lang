@@ -328,3 +328,33 @@ add_multiline_repl_test(bv_widening-set_in_an_elimination_modular
 	"sat { always o1[t]:bv[2] + {1}:bv[2] = {0}:bv[2] }:tau & { always o2[t]:sbf = i1[t]:sbf }:tau' != 0"
 	FAIL_REGEX "%1: F|%2: T|%3: F|UNKNOWN|rror"
 	REQUIRES tau bv)
+
+# Without a variable left: (1' & 1 | 1 & 1')' is 1.
+add_repl_test(bv_widening-reduced_complement_without_a_variable
+	"mnf (1:bv[2]' & 1:bv[2] | 1:bv[2] & 1:bv[2]')'" "%1: 1(:bv\\[2\\])?[\r\n]"
+	FLAGS --bv-widening REQUIRES bv)
+
+# Equations between variables are solved by eliminating one variable after the
+# other, which puts 0 and 1 in their places. The value of the last one was such
+# a term: `y = z` had the solution y = 3, z = 0, and a run that wrote such a
+# value ended at a later step.
+add_repl_test(bv_widening-solve_equal_variables
+	"solve y:bv[2] = z:bv[2] && y = 1" "[{] 3 [}].*[{] 3 [}]"
+	FAIL_REGEX "[{] [012] [}]|Error" FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-solve_equal_variables_beside_arithmetic
+	"solve x:bv[2] + {1}:bv[2] = {3}:bv[2] && y:bv[2] = z:bv[2] && y = 1"
+	"[{] [23] [}].*[{] [23] [}].*[{] [23] [}]" FAIL_REGEX "[{] [01] [}]|Error"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-lgrs_of_equal_variables
+	"lgrs y:bv[2] = z:bv[2]"
+	":= (y[|]z|z[|]y)[^:]*:= (y[|]z|z[|]y)|:= (yz|zy)[^:]*:= (yz|zy)"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-run_of_equal_outputs
+	"run 2 steps (always o1[t]:bv[1] = o2[t]:bv[1]) && o1[0] = 1 && o2[1] = 0"
+	"o1.0. +:= 1.*o2.0. +:= 1.*o1.1. +:= 0.*o2.1. +:= 0"
+	FAIL_REGEX "No solution|Error" FLAGS --bv-widening REQUIRES bv)
+# o1[2] is o8[1], which step 1 has to write as 1
+add_repl_test(bv_widening-run_of_a_value_needed_a_step_later
+	"run 3 steps o1[0]:bv[1] = 0 && (always ([t > 0] -> o1[t] = o8[t-1]:bv[1])) && o1[2] = 1"
+	"o8.1. +:= 1.*o1.2. +:= 1" FAIL_REGEX "No solution|Error"
+	FLAGS --bv-widening REQUIRES bv)

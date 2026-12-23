@@ -919,9 +919,13 @@ result<tref> bf_reduced_dnf(tref fm, bool make_paths_disjoint) {
 		<< " over the variable order " << LOG_VAL(vars);
 	// The cofactors are values of the type of fm: the complement of 0 is its
 	// 1, also while the widening of bitvectors holds folds. Left as `0'` and
-	// `1'`, the two coefficients of `x'` reduced to 0.
+	// `1'`, the two coefficients of `x'` reduced to 0. A part without a
+	// variable is not rebuilt by the assignments, so its folds are made
+	// first: `(1' & 1)'` is 1.
+	const bool rebuild = pack_widening_active<node>();
 	TAU_TRY(auto assigned, pack_at_own_width<node>(find_ba_type<node>(fm),
-		[&] { return assign_and_reduce<node>(fm, vars, i, resolved,
+		[&] { return assign_and_reduce<node>(
+			rebuild ? tau::reget(fm) : fm, vars, i, resolved,
 			is_var, 0, false); }));
 	// The paths of each coefficient, without the ones resolved away
 	subtree_map<node, std::vector<std::vector<int_t>>> dnf;
