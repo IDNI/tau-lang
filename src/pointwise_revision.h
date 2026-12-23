@@ -405,7 +405,8 @@ result<tref> pwr_free_where_named(tref body, tref update,
 	cut_at_constraints(update);
 	if (points.empty() && cuts.empty()) return r.with_value(body);
 	cut_at_constraints(body);
-	for (int_t p : points) cut(p), cut(static_cast<size_t>(p) + 1);
+	for (int_t p : points) cut(static_cast<size_t>(p)),
+		cut(static_cast<size_t>(p) + 1);
 	cuts.insert(start_time);
 
 	tref tv = tau::get(tau::ctnvar, relative_time_var<node>(

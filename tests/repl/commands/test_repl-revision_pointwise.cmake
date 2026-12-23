@@ -690,9 +690,10 @@ foreach(_case
 		FAIL_REGEX "no update|Error|Assertion|Aborted"
 		REQUIRES ltlsynt bv)
 endforeach()
-# No step from 1 on has o2 = 1, so the until has no witness.
+# No step from 1 on has o2 = 1, so the until has no witness: the update is the
+# empty set, u is 0 and nothing is updated.
 add_multiline_repl_test(revision_pointwise-read_ahead_until_takes_no_witness_before_the_update
-	"no update was performed"
+	"no update was performed|the rule was not applied"
 	STDIN "run 3 steps ${_read_ahead_run}\\n((o1[t+1]:bv[1] = 1) U (o2[t]:bv[1] = 1)) && (always o2[t]:bv[1] = 0)\\nF\\nF\\nq\\nq\\nq\\n"
 	FAIL_REGEX "Updated specification|Assertion|Aborted"
 	REQUIRES ltlsynt bv)
@@ -710,6 +711,15 @@ add_multiline_repl_test(revision_pointwise-read_ahead_since
 	STDIN "run 4 steps ${_read_ahead_run}\\n((o1[t]:bv[1] = 1) S (o2[t+1]:bv[1] = 1)) && (always o1[t]:bv[1] = 0)\\nF\\nF\\nF\\nq\\nq\\nq\\n"
 	ENV "TAU_OUTPUT_PREFER=o2=0"
 	FAIL_REGEX "no update|Error|Assertion|Aborted"
+	REQUIRES ltlsynt bv)
+
+# Beside a since that reads ahead the other statements of the update hold from
+# its first step on.
+add_multiline_repl_test(revision_pointwise-read_ahead_since_beside_an_invariant
+	"Updated specification.*o1\\[1\\] *:= 0\n.*o1\\[2\\] *:= 0\n.*o1\\[3\\] *:= 0\n"
+	STDIN "run 4 steps G(u[t] = i1[t]) && G(o1[t]:bv[1] = 1)\\n(always o1[t]:bv[1] = 0) && ((o2[t+1]:bv[1] = 1) S (o3[t]:bv[1] = 1))\\nF\\nF\\nF\\nq\\nq\\nq\\n"
+	ENV "TAU_OUTPUT_PREFER=o1=1"
+	FAIL_REGEX "no update|No solution|Error|Assertion|Aborted"
 	REQUIRES ltlsynt bv)
 
 # A read of a missing step under a time constraint does not matter, also when a

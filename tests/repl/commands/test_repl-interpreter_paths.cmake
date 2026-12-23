@@ -345,8 +345,8 @@ add_multiline_repl_test(interpreter_paths-clock_kept_alternative_beside_a_lookba
 # i2[t-1]) && o1[t-1] = i3[t-1] && ([t > 7] -> o1 = 1)), else ([t > 7] -> o1
 # = 1). The extra output lets the first clause read i2 without requiring the
 # independent inputs i2 and i3 to agree. The second update, written at step
-# 5, takes effect at step 6, reads two steps back and leaves the part as it
-# is. So i2[6] is read at step 6 for step 7, and the run finds a value of o1
+# 5, takes effect at step 6, reads two steps back from its third step on, o5
+# being new to the run, and leaves the part as it is. So i2[6] is read at step 6 for step 7, and the run finds a value of o1
 # at every step, 1 at step 8, which both alternatives ask. i2 and i3 come
 # from a file; i1 is read at every step.
 set(_kept_alt_ones "${CMAKE_CURRENT_BINARY_DIR}/kept_alternative_not_kept_value.in")
@@ -357,7 +357,7 @@ add_multiline_repl_test(interpreter_paths-clock_kept_alternative_reads_the_step_
 	"i3:sbf := in file(\"${_kept_alt_ones}\")."
 	"run 9 steps (always u[t] = i1[t]) && (always ([t > 0] -> (([t < 8] -> (o4[t]:sbf ^ o1[t]:sbf) = i2[t-1]:sbf) && o1[t-1]:sbf = i3[t-1]:sbf)))."
 	"F." "always ([t > 5] -> o1[t]:sbf = 1)." "F." "F." "F."
-	"always o5[t]:sbf = o5[t-2]:sbf." "F." "F." "F."
+	"always ([t > 1] -> o5[t]:sbf = o5[t-2]:sbf)." "F." "F." "F."
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no update was performed|no solvable alternative"
 	REQUIRES hostfs)
 
