@@ -1390,6 +1390,22 @@ add_multiline_repl_test(revision_pointwise-update_whose_operand_calls_once
 	"Updated specification.*o5\\[1\\] := 1\n.*o5\\[2\\] := 1\n.*o5\\[3\\] := 1\n"
 	STDIN "p() := G (once (i2[t]:bv[1] = 1) && o5[t]:bv[1] = 1).\\nrun 4 steps G (u[t]:tau = i0[t]:tau) && G (o5[t]:bv[1] = i2[t]:bv[1])\\n{ p() }:tau | { p() && G (o7[t]:bv[1] = 1) }:tau\\n1\\nF\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\n"
 	FAIL_REGEX "Error|solved to 0|no update was performed|Assertion|Aborted" REQUIRES bv)
+# Two complements in one update: o1 is 1 for ever for some inputs, and 0 for ever for
+# others, which o1 = i2 does. No one trace is both, so "both at once" says nothing about
+# the update being empty: o7, which asks that, is 0. Read with the run, for a `once` or
+# for an ask of its first step only, it was taken for empty.
+foreach(_beside
+	"once|G (o3[t]:bv[1] = 1 || once (i2[t]:bv[1] = 1))"
+	"its_first_step|G ([t = 0] -> o3[t]:bv[1] = o6[t-1]:bv[1])")
+	string(FIND "${_beside}" "|" _at)
+	string(SUBSTRING "${_beside}" 0 ${_at} _name)
+	math(EXPR _at "${_at} + 1")
+	string(SUBSTRING "${_beside}" ${_at} -1 _literal)
+	add_multiline_repl_test(revision_pointwise-update_with_two_complements_beside_${_name}
+		"o7\\[0\\] := 0\n.*o7\\[1\\] := 1\n"
+		STDIN "run 2 steps G (u[t]:tau = i0[t]:tau) && G (o7[t]:bv[1] = 1 <-> i0[t]:tau = 0) && G (o6[t]:bv[1] = i2[t]:bv[1])\\n{ F (o1[t]:bv[1] = 0) }:tau' & { F (o1[t]:bv[1] = 1) }:tau' & { ${_literal} }:tau\\n1\\nF\\n0\\nq\\nq\\n"
+		FAIL_REGEX "Error|Assertion|Aborted" REQUIRES bv)
+endforeach()
 
 # Two updates that name the same later step: the later one is played there, and the
 # rule is back at the step after it. o2 is 3, but 1 at the named step, where the first

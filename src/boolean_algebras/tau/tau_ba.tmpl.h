@@ -1697,12 +1697,16 @@ result<tref> decided_condition(tref cond) {
 // The reading of an update the run carries (read_with_run): whether its
 // normalization is T (@p one) or F. Nothing else is decided, so an
 // expression of such values is 0 only when it is a contradiction of its
-// parts as written, like `x & x'`. One memo per routing, as for the
-// decisions below.
+// parts as written, like `x & x'`. Its normalization is one formula about one
+// trace, and says nothing where the parts can ask for two: `A' & B'` holds the
+// programs that break A for some inputs and B for others, also where `!A && !B` is F
+// (decision_awaits_inputs). One memo per routing, as for the decisions below.
 template <typename... BAs>
 result<bool> run_normalizes_to(const tau_ba<BAs...>& x, bool one) {
 	using node = typename tau_ba<BAs...>::node;
 	using tau = tree<node>;
+	if (tau_ba_detail::decision_awaits_inputs(x, one))
+		return result<bool>{}.with_value(false);
 	using cache_t = subtree_unordered_map<node, bool>;
 	static cache_t& zero_inf = tau::template create_cache<cache_t>();
 	static cache_t& zero_fin = tau::template create_cache<cache_t>();
