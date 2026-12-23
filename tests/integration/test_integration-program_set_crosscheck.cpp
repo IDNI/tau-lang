@@ -989,13 +989,13 @@ TEST_SUITE("program_set complete-type cross-check") {
 
 	// Found by the random corpus while the route guarded literals one by
 	// one, which let a trigger at step 0 start the obligation before its
-	// witness could fire. The early-time rule is per clause: a clause
-	// starts at its deepest lookback as a whole, so the triggered clause
-	// starts at step 1, and a program that never outputs 1 and repeats its
+	// witness could fire. A program that never outputs 1 and repeats its
 	// previous output on a trigger step (that output differs from the input
-	// 1) is in both triggered sets. The untriggered control is empty: the
-	// environment plays `i1[t] = o1[t-1]` from step 1 on, so the output can
-	// repeat itself only by equalling the input.
+	// 1) is in both triggered sets, at step 0 too, with a past where the
+	// output before it was not 1. The untriggered control is empty: the
+	// environment plays `i1[t] = o1[t-1]` from step 0 on, as the past is
+	// chosen before the first input, so the output can repeat itself only by
+	// equalling the input.
 	PS_CASE("an obligation an input triggers beside an inequality") {
 		tally tl;
 		cross_check("{ always (i1[t]:sbf = 1 -> sometimes o1[t]:sbf = o1[t-1]:sbf) }:tau"

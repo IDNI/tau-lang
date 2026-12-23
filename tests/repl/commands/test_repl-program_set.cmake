@@ -166,11 +166,11 @@ program_set_verdict(lookback_beside_positive_literal_is_zero
 program_set_verdict(lookback_beside_positive_literal_not_nonzero
 	"sat { always o1[t]:sbf = o1[t-1]:sbf }:tau & { always (i1[t]:sbf = 1 || [t > 0]) }:tau != 0" F)
 
-# Without an input each operand of an intersection keeps its own start too.
-# `{ always o2[t-1] = 0 }:tau` starts at step 1, and the one conjunction of
-# the mains started `always o1[t] = 0` there as well, leaving o1[0] free:
-# o1[0] = 1 made the intersection nonempty, and it was not below its first
-# operand, whose complement it then met.
+# Without an input each operand of an intersection is asked from step 0 on too.
+# A decision starts the one conjunction of the mains at its deepest lookback, step
+# 1 with `always o2[t-1] = 0`. If `always o1[t] = 0` started there as well, o1[0]
+# would be free: `o1[0] = 1` would have a program in the intersection, and the
+# intersection would not be below its first operand.
 set(_o1_zero "{ always o1[t]:sbf = 0 }:tau")
 set(_o2_zero_late "{ always o2[t-1]:sbf = 0 }:tau")
 set(_o2_zero "{ always o2[t]:sbf = 0 }:tau")

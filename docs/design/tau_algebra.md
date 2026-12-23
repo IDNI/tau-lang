@@ -247,6 +247,14 @@ decides nothing except in that last case.
 - Over finite traces a statement of a constant starts at step 0 as one of a formula
   does, and a comparison says itself whether the step it reads exists
   ([time.md](time.md#finite-traces)), so an operation combines the formulas as they are.
+- Values decided together start together. Each is started at step 0 by itself, and the
+  normal form then gives all always parts of one clause one start, the deepest
+  lookback in it, also of one that stands under `||` in another value. So a value
+  that could lose its first steps to it is read as far back, or, where it has plain
+  statements only, has its first steps written out (`start_literals_together`), or its
+  always part is delayed (`delay_always_part`). A plain statement is not read later: an
+  update of a run overrules `always o1[t] = 1` at one step alone, and could not do that
+  with `always o1[t-1] = 1`. For the same reason the update itself is left as written.
 - `tests/repl/commands/test_repl-atomless.cmake` guards that no `tau`, `sbf`, `qint`
   or `hsb` value is reasoned about as 0 or 1.
 
