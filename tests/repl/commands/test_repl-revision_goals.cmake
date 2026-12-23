@@ -710,3 +710,76 @@ foreach(_type "bv[1]" "sbf")
 		STDIN "run 4 steps G(u[t] = i0[t]) && G(o2[t+1]:${_type} = 1) && G(o1[t+1]:${_type} = 1) && G(o3[t+1]:${_type} = 0) && G(o8[t]:${_type} = i1[t]:${_type}) && G(o9[t]:${_type} = i2[t]:${_type})\\n{ o3[0]:${_type} = 0 }:tau | { G([t > 0] -> o3[t]:${_type} = i1[t]:${_type}) }:tau\\n0\\n0\\n(G(o1[t]:${_type} = i2[t]:${_type}')) && (G([t > 1] -> (o2[t-1]:${_type} = 0 -> o3[t]:${_type} != i1[t-1]:${_type})))\\n0\\n0\\nF\\n0\\n0\\nF\\n0\\n1\\nq\\nq\\n"
 		FAIL_REGEX "could not be decided|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
 endforeach()
+
+# One namespace of streams, one type per stream: a stream that nothing types is of type
+# tau, whether the program, a constant, a declaration or an update names it first, and
+# a run plays it as if that type were written. i1 is T F T from the step the rule on it
+# is in force.
+set(_echo "{ G o1[t] = i1[t] }:tau")
+set(_no_type "untyped|o1\\[[0-9]\\] *:= [01]|unsolved|could not be decided|Error|Assertion|Aborted")
+foreach(_form "step_0" "under_a_condition" "every_step" "meet" "union" "with_a_type_for_u" "one_line")
+	set(_run "u[0] = ${_echo}")
+	set(_after "")
+	if(_form STREQUAL "under_a_condition")
+		set(_run "G ([t = 0] -> u[t] = ${_echo})")
+	elseif(_form STREQUAL "every_step")
+		set(_run "G (u[t] = ${_echo})")
+	elseif(_form STREQUAL "meet")
+		set(_run "u[0] = ${_echo} & { G o2[t] = 1 }:tau")
+	elseif(_form STREQUAL "union")
+		set(_run "u[0] = { G (o1[t] = i1[t] && o2[t] = 0) }:tau | { G (o1[t] = i1[t] && o2[t] = 1) }:tau")
+	elseif(_form STREQUAL "with_a_type_for_u")
+		set(_run "u[0]:tau = ${_echo}")
+	elseif(_form STREQUAL "one_line")
+		set(_after ". n o1[t] = i1[t]")
+	endif()
+	add_multiline_repl_test(revision_goals-streams_without_a_type_in_a_constant_${_form}
+		"o1\\[1\\] *:= T\n.*o1\\[2\\] *:= F\n.*o1\\[3\\] *:= T\n"
+		STDIN "run 4 steps ${_run}${_after}\\nT\\nF\\nT\\nq\\nq\\n" FAIL_REGEX "${_no_type}")
+endforeach()
+add_multiline_repl_test(revision_goals-streams_without_a_type_in_a_nested_constant
+	"o1\\[2\\] *:= T\n.*o1\\[3\\] *:= F\n"
+	STDIN "run 4 steps u[0] = { u[0] = ${_echo} }:tau\\nT\\nF\\nq\\nq\\n" FAIL_REGEX "${_no_type}")
+add_multiline_repl_test(revision_goals-streams_without_a_type_in_a_constant_that_looks_back
+	"o1\\[2\\] *:= T\n.*o1\\[3\\] *:= F\n"
+	STDIN "run 4 steps u[0] = { G ([t > 0] -> o1[t] = i1[t-1]) }:tau\\nT\\nF\\nT\\nq\\nq\\n" FAIL_REGEX "${_no_type}")
+add_multiline_repl_test(revision_goals-an_output_without_a_type_in_a_constant
+	"o1\\[1\\] *:= T\n.*o1\\[2\\] *:= T\n"
+	STDIN "run 3 steps u[0] = { G o1[t] = 1 }:tau\\nq\\nq\\n" FAIL_REGEX "${_no_type}")
+# a set of programs is played over the same streams
+add_multiline_repl_test(revision_goals-streams_without_a_type_in_a_set_of_programs
+	"o1\\[0\\] *:= T\n.*o1\\[1\\] *:= F\n"
+	STDIN "run 2 steps { G (o1[t] = i1[t] && o2[t] = 0) }:tau | { G (o1[t] = i1[t] && o2[t] = 1) }:tau\\nT\\nF\\nq\\nq\\n" FAIL_REGEX "${_no_type}")
+# The constant's update is played after step 1, and its o1 is of type tau before that: an
+# update that gives o1 another type is refused, and the step asks for another.
+add_multiline_repl_test(revision_goals-a_stream_of_a_constant_has_its_type_before_the_update
+	"o1:sbf in the input, o1:tau in the run.*o1\\[1\\] *:= F\n.*o1\\[2\\] *:= T\n.*o1\\[3\\] *:= T\n"
+	STDIN "run 4 steps u[0] = i2[0] && u[1] = { G o1[t] = 1 }:tau\\nG o1[t]:sbf = 1\\nG o1[t] = 0\\nq\\nq\\n"
+	FAIL_REGEX "untyped|o1\\[[0-9]\\] *:= [01]|unsolved|could not be decided|Assertion|Aborted")
+# A declaration that gives no type: the first update that names the stream does.
+foreach(_type "none" "tau" "sbf")
+	if(_type STREQUAL "none")
+		set(_of "")
+	else()
+		set(_of ":${_type}")
+	endif()
+	set(_values "T;F")
+	if(_type STREQUAL "sbf")
+		set(_values "1;0")
+	endif()
+	list(GET _values 0 _one)
+	list(GET _values 1 _zero)
+	add_multiline_repl_test(revision_goals-an_input_declared_without_a_type_${_type}
+		"o1\\[1\\] *:= ${_one}\n.*o1\\[2\\] *:= ${_zero}\n"
+		STDIN "temp := in console\\nrun 3 steps G(u[t] = i0[t]) && G(o3[t] = 0)\\nG o1[t] = temp[t]${_of}\\nF\\n${_one}\\nF\\n${_zero}\\nq\\nq\\n"
+		FAIL_REGEX ": untyped :=|unsolved|could not be decided|Error|Assertion|Aborted")
+	add_multiline_repl_test(revision_goals-an_output_declared_without_a_type_${_type}
+		"o1\\[1\\] *:= ${_one}\n.*o1\\[2\\] *:= ${_one}\n"
+		STDIN "o1 := out console\\nrun 3 steps G(u[t] = i0[t]) && G(o3[t] = 0)\\nG o1[t]${_of} = 1\\nF\\nF\\nq\\nq\\n"
+		FAIL_REGEX "o1\\[[0-9]\\] *:= ${_zero}|unsolved|could not be decided|Error|Assertion|Aborted")
+endforeach()
+# From then on the stream has that type, and an update that gives it another is refused.
+add_multiline_repl_test(revision_goals-an_output_declared_without_a_type_keeps_the_one_it_gets
+	"o1\\[1\\] *:= 1\n.*(o1:tau in the input, o1:sbf in the run|in o1, expected :sbf, found :tau).*o1\\[2\\] *:= 1\n.*o1\\[3\\] *:= 0\n"
+	STDIN "o1 := out console\\nrun 4 steps G(u[t] = i0[t]) && G(o3[t] = 0)\\nG o1[t]:sbf = 1\\nF\\nG o1[t]:tau = 0\\nG o1[t] = 0\\nF\\nq\\nq\\n"
+	FAIL_REGEX "unsolved|could not be decided|Assertion|Aborted")

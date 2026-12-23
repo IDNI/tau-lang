@@ -575,6 +575,14 @@ struct io_context {
 	 */
 	size_t type_of(tref var) const;
 	/**
+	 * @brief Record type @p type_id of IO variable @p var, which has none.
+	 *
+	 * A stream can be registered without a type: its declaration gives none
+	 * (`o1 := out console`), or a constant of type tau was the first to name
+	 * it. A type already recorded stays.
+	 */
+	void take_type(tref var, size_t type_id);
+	/**
 	 * @brief Update the BA types of IO variables from @p global_scope.
 	 *
 	 * Records each io variable's type; one not yet registered as an input or
@@ -588,8 +596,8 @@ struct io_context {
 	result<void> update_types(const subtree_map<node, size_t>& global_scope);
 
 	// The add_* members record the io variable @p name with type @p type_id
-	// and its stream; an entry already present for the variable is kept
-	// (emplace). Each returns the canonized io variable.
+	// and its stream; a type (take_type) or a stream the variable has already
+	// is kept. Each returns the canonized io variable.
 
 	/** @brief Register @p name as a console input (stream id 0). */
 	tref add_input_console(const std::string& name, size_t type_id);

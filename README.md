@@ -6175,7 +6175,10 @@ not taken, and the run goes on with the next value.
 
 The streams of an update are the streams of the run: one namespace, one type per stream. A stream an
 update names without a type takes the type the session gives it (the run's type), and one the session
-has no type for is of type `tau`. A stream of the running specification keeps its type, so an update that
+has no type for is of type `tau`, also one declared without a type (`temp := in console`): the first
+update that names it gives it its type. A stream that only a constant of type tau names, as `o1` in
+`run u[2] = { always o1[t] = 1 }:tau`, has its type from the start of the run, before the update is
+played. A stream of the running specification keeps its type, so an update that
 annotates it with another type is refused with a type error that names the stream and both types. In
 `run always (u[t] = i1[t] && o1[t]:sbf = 0)`, the input `always o1[t] = 1` for `i1[0]` is applied, its
 `o1` being the run's `sbf` stream; `always o1[t]:tau = 1` is refused with `o1:tau in the input, o1:sbf

@@ -970,6 +970,7 @@ result<bool> interpreter<node>::keep_written_outputs(tref written,
 		if (type_id == 0) type_id = ctx.type_of(var);
 		// no type, its own or a declared one: no stream the run can write
 		if (type_id == 0) continue;
+		ctx.take_type(var, type_id);
 		auto it = ctx.outputs.find(var);
 		if (it == ctx.outputs.end()) {
 			ctx.add_output_console(get_var_name<node>(var), type_id);
@@ -1961,6 +1962,60 @@ trefs constants_deep(tref fm) {
 			if (tref main = unpack_tau_constant<node>(b))
 				for (tref v : constants_deep<node>(main)) add(v);
 	return out;
+}
+
+// Gives each stream the formulas @p fms name and @p ctx knows no type of the
+// type it has in them: one namespace of streams, one type per stream, whether
+// the formula, a constant of type tau or a declaration without a type names
+// the stream first. The streams of the formulas themselves come first, then
+// those of the constants of type tau in them, at any depth: a constant can
+// name a stream of the run before the update it carries is played, and until
+// then the stream has the type the constant was read with, as if that were
+// written there. Constants read apart (a stored formula, a definition) can
+// type one stream differently: then its type is left to the update played
+// first. The types are checked where they meet (check_stream_types).
+template <NodeType node>
+static void take_stream_types(io_context<node>& ctx, const trefs& fms) {
+	using tau = tree<node>;
+	auto each_typed_stream = [&ctx](tref fm, auto&& f) {
+		for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
+			const size_t type = tau::get(v).get_ba_type();
+			const std::string& name = get_var_name<node>(v);
+			// the root of a tuple stream has no type of its own
+			// (update_types)
+			if (type && !is_reserved_stream_name(name)
+				&& !ctx.adt_streams.contains(dict(name))) f(v, type);
+		}
+	};
+	for (tref fm : fms) each_typed_stream(fm, [&](tref v, size_t type) {
+		ctx.take_type(v, type); });
+	if constexpr (pack_has_tau_ba_v<node>) {
+		// 0 for a stream that two constants type differently
+		subtree_map<node, size_t> held;
+		std::set<tref> read;
+		trefs todo = fms;
+		while (!todo.empty()) {
+			const tref fm = todo.back();
+			todo.pop_back();
+			for (tref b : tau::get(fm).select_all([](tref n) {
+				const auto& t = tau::get(n);
+				return t.is(tau::bf) && t.has_child()
+					&& tau::get(tau::trim(n)).is_ba_constant(); }))
+			{
+				const tref main = read.insert(b).second
+					? unpack_tau_constant<node>(b) : nullptr;
+				if (!main) continue;
+				each_typed_stream(main, [&](tref v, size_t type) {
+					auto [it, fresh] = held.emplace(
+						canonize<node>(v), type);
+					if (!fresh && it->second != type) it->second = 0;
+				});
+				todo.push_back(main);
+			}
+		}
+		for (const auto& [v, type] : held)
+			if (type) ctx.take_type(v, type);
+	}
 }
 
 // A constant of the run (named in @p run_names) that an input reaches
@@ -3299,12 +3354,16 @@ static tref fixed_copy_event(tref fm) {
 template <NodeType node>
 result<interpreter<node>>
 	interpreter<node>::make_interpreter(tref spec,
-		const io_context<node>& ctx)
+		const io_context<node>& given)
 {
 	result<interpreter<node>> r;
 	if (!spec) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 	}
+	// every stream the specification or a constant in it names has a type
+	// from the start of the run
+	io_context<node> ctx = given;
+	take_stream_types<node>(ctx, { spec });
 	// A term of type tau is the set of programs it denotes, played below
 	// as its compiled specification.
 	// A `{ }` block of the specification that reads an uninterpreted
@@ -17718,6 +17777,7 @@ result<typename interpreter<node>::candidate_streams>
 	// The collects register unknown streams in ctx and the builds read
 	// it: both run on the candidate's copy.
 	std::swap(ctx, cs.ctx);
+	take_stream_types<node>(ctx, fms);
 	auto opened = [&]() {
 		result<bool> s;
 		subtree_map<node, size_t> out_ids, in_ids;
