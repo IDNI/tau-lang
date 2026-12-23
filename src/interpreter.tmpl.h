@@ -6897,9 +6897,14 @@ static tref first_steps_written_out(tref fm, tref update, const int_t from,
 		}
 		if (!t.child_is(tau::wff_always)) return nullptr;
 		// the guards an earlier update left in a side of a choice are over:
-		// they do not add up from update to update
-		tref body = tau::trim2(whole ? st
-			: with_constraints_decided_from<node>(st, from));
+		// they do not add up from update to update. A side of steps that
+		// are all over is T then, and no statement any more.
+		if (!whole) {
+			st = with_constraints_decided_from<node>(st, from);
+			if (lookback(st) == 0) return st;
+			if (!tau::get(st).child_is(tau::wff_always)) return nullptr;
+		}
+		tref body = tau::trim2(st);
 		if (goal_body_nests_temporal<node>(body)) return nullptr;
 		trefs out;
 		for (tref c : conjuncts_of(body)) {

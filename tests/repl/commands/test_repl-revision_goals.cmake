@@ -556,3 +556,13 @@ foreach(_case "a_step;{ o8[0]:bv[1] = 1 }:tau'" "all_steps;{ G(o8[t]:bv[1] = 1) 
 		STDIN "run 5 steps G(u[t] = i0[t]) && G([t > 0] -> o5[t]:bv[2] = o5[t-1]:bv[2]) && o5[0]:bv[2] = { 2 }:bv[2]\\nG(o8[t]:bv[1] = 1)\\nF\\n${_update}\\nF\\nF\\nq\\nq\\n"
 		FAIL_REGEX "o5\\[[0-4]\\] *:= (\\{ )?[013]|Error|Assertion|Aborted" REQUIRES bv)
 endforeach()
+
+# Both sides of the union speak of single steps, which are over when the last update
+# comes. o1 is i2, 0 1 0 0 0 1 1 1, but for step 2, where the first update asks 1.
+foreach(_type "bv[1]" "sbf")
+	string(REPLACE "[1]" "" _name "${_type}")
+	add_multiline_repl_test(revision_goals-sides_of_a_union_that_are_over_${_name}
+		"o1\\[3\\] *:= [0F]\n.*o1\\[4\\] *:= [0F]\n.*o1\\[5\\] *:= [1T]\n.*o1\\[6\\] *:= [1T]\n.*o1\\[7\\] *:= [1T]\n"
+		STDIN "run 8 steps G(u[t] = i1[t]) && G(o9[t]:${_type} = i2[t]:${_type}) && G(o1[t]:${_type} = i2[t]:${_type} && o2[t]:${_type} = i2[t]:${_type}')\\nG([t = 1] -> (i2[t]:${_type} = 0 -> o1[t]:${_type} = 1))\\n0\\n{ G([t = 0] -> o3[t]:${_type} = i2[t]:${_type}') }:tau | { G([t = 1] -> ([t > 0] -> o3[t]:${_type} = o3[t-1]:${_type}')) }:tau\\n1\\nG([t > 0] -> o2[t]:${_type} = o2[t-1]:${_type}')\\n0\\nG([t = 0] -> o1[t]:${_type} = 0)\\n0\\nF\\n0\\nF\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+		FAIL_REGEX "could not be decided|Error|Assertion|Aborted" REQUIRES bv)
+endforeach()
