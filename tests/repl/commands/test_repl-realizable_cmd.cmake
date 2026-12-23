@@ -1839,10 +1839,11 @@ foreach(_case "default@T@0" "one@<:c>!={0}@1" "written@<:c>={2} || <:c>={3}@2" "
 		"${_ran}"
 		STDIN "run 2 steps ${_spec}.\\nq\\nq\\n"
 		FAIL_REGEX "${_wrong}")
-	# a shell command line (add_raw_repl_test): not on Windows
+	# a shell command line (add_raw_repl_test): not on Windows. The run reads
+	# no input, so it pauses after each step: one ENTER goes on to step 1.
 	if(NOT WIN32 AND NOT EMSCRIPTEN)
 		add_raw_repl_test(realizable_cmd-run_reads_a_block_in_a_file_${_name}
-			"printf '${_spec}.\\n' > cnv_block_${_name}.tau && ${TAU_RUN} cnv_block_${_name}.tau -q < /dev/null; rm -f cnv_block_${_name}.tau"
+			"printf '${_spec}.\\n' > cnv_block_${_name}.tau && printf '\\nq\\n' | ${TAU_RUN} cnv_block_${_name}.tau; rm -f cnv_block_${_name}.tau"
 			"${_ran}"
 			FAIL_REGEX "${_wrong_any}" REQUIRES hostfs)
 	endif()
