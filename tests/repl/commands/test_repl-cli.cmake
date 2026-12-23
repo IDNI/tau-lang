@@ -756,3 +756,10 @@ add_raw_repl_test(cli-evaluate_empty_is_no_repl
 add_repl_test(cli-indenting_shows_on_the_console
 	"run 1 step G (o1[t] = { o2[t] = 0 && o3[t] = 0 }:tau)"
 	"o1\\[0\\] := always [(][\r\n]" FLAGS --indenting true)
+
+# A retired option is named after the list, without a description of what it
+# no longer does; it is still accepted.
+add_raw_repl_test(cli-help_retired_options_apart
+	"${TAU_RUN} --help"
+	"--version\t-v[^\n]*\n\nRetired options, accepted for older command lines[^\n]*:\n[^:]*--max-def-passes[^:]*\nCommands:"
+	FAIL_REGEX "[(]no effect[)]|\tno effect")

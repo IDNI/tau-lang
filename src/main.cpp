@@ -569,7 +569,9 @@ int tau_main(int argc, char** argv) {
 	if (repo.get<bool>("help")) {
 		// help prints current values as defaults
 		(void) repo.reset_option("help");
-		repo.help(std::cout, cmd);
+		std::ostringstream text;
+		repo.help(text, cmd);
+		std::cout << retired_options_apart(text.str());
 		return stdout_status();
 	}
 	if (repo.get<bool>("version")) {
