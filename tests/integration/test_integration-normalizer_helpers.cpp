@@ -941,11 +941,13 @@ TEST_SUITE("temporal_layer_to_dnf") {
 
 	// A clause is complete only at the root of the temporal layer. Below
 	// it an always statement conjoined further out still joins the always
-	// part of the clause and delays its start (README "Lookback
-	// initialization"): here to step 1, so `o1` may differ from 0 at step
-	// 0. The reduce of the inner conjunction read `always o1[t] = 0` beside
+	// part of the clause, one statement that starts at its deepest
+	// lookback: here at step 1, so `o1` may differ from 0 at step 0. The
+	// reduce of the inner conjunction read `always o1[t] = 0` beside
 	// `sometimes o1[t] != 0` as a contradiction and dropped the only
-	// satisfiable alternative.
+	// satisfiable alternative. In the formula as written each statement
+	// starts by itself, `always o1[t] = 0` at step 0 (README "Lookback
+	// initialization"), and no alternative is left.
 	TEST_CASE("a temporal dual is no contradiction before the clause is complete") {
 		for (const char* s : {
 			"(((always o1[t] = 0) || (always o2[t] = 1)) && "
@@ -961,28 +963,30 @@ TEST_SUITE("temporal_layer_to_dnf") {
 		}) {
 			CAPTURE( s );
 			CHECK( sat_or_fail(layer_dnf(s)) );
-			CHECK( sat_or_fail(s) );
+			CHECK_FALSE( sat_or_fail(s) );
 		}
 	}
 
 	// `always o1[t-1] = 0` holds from step 1 on and leaves `o2[0]` free in
 	// its clause; folding it with `sometimes o1[t-1] != 0` to T left only
-	// the clause that starts at step 0.
+	// the clause that starts at step 0. As written, `always (o2[t] = 0 &&
+	// o2[0] = 1)` starts at step 0 whatever stands beside it: F.
 	TEST_CASE("a temporal dual is no tautology before the clause is complete") {
 		const char* s = "(((always o1[t-1] = 0) || (sometimes o1[t-1] != 0))"
 			" && (sometimes o4[t] = 1)) && (always (o2[t] = 0 && o2[0] = 1)).";
 		CHECK( sat_or_fail(layer_dnf(s)) );
-		CHECK( sat_or_fail(s) );
+		CHECK_FALSE( sat_or_fail(s) );
 	}
 
 	// The alternative with `always o2[t-1] = 0` starts at step 1 once
-	// `always o1[t] = 0` joins it, and the one without at step 0.
+	// `always o1[t] = 0` joins it, and the one without at step 0. As
+	// written, `always (o1[t] = 0 && o1[0] = 1)` starts at step 0: F.
 	TEST_CASE("an alternative with an always statement is not absorbed by one without") {
 		const char* s = "(((sometimes o3[t] = 1) || ((sometimes o3[t] = 1) && "
 			"(always o2[t-1] = 0))) && (sometimes o4[t] = 1)) && "
 			"(always (o1[t] = 0 && o1[0] = 1)).";
 		CHECK( sat_or_fail(layer_dnf(s)) );
-		CHECK( sat_or_fail(s) );
+		CHECK_FALSE( sat_or_fail(s) );
 	}
 
 	// Controls: with one lookback the start of no clause moves.
@@ -1055,8 +1059,8 @@ TEST_SUITE("normalize_parts") {
 		}
 	};
 
-	// The front end refuses a bare atom beside a future operator, so the
-	// formulas below are built from separately parsed pieces.
+	// The front end refuses a bare atom that reads t beside a future operator, so
+	// the formulas below are built from separately parsed pieces.
 	TEST_CASE("the temporal-free members of a chain are one part") {
 		tref fm = tau::build_wff_or(parse_wff_or_fail("x = 0"),
 			tau::build_wff_or(parse_wff_or_fail("y = 0"),
@@ -1126,11 +1130,14 @@ TEST_SUITE("normalize_parts") {
 		CHECK( rec.parts.empty() );
 	}
 
-	// The front end scopes the bare conjuncts of the written formula only;
-	// `p(0)` is no temporal operator until it is expanded.
-	TEST_CASE("a definition expanding to an LTL operator scopes the bare conjunct") {
-		auto nso = get_nso_rr(
-			"p(x) := (o1[t] = x) U (o2[t] = x). o3[t] = 0 && p(0).");
+	// There is no implicit always: a conjunct that reads `t` beside a call
+	// whose definition has a temporal operator is refused, as beside the
+	// operator itself.
+	TEST_CASE("a bare conjunct beside a definition with an LTL operator") {
+		CHECK( !get_nso_rr("p(x) := (o1[t] = x) U (o2[t] = x). "
+			"o3[t] = 0 && p(0).").has_value() );
+		auto nso = get_nso_rr("p(x) := (o1[t] = x) U (o2[t] = x). "
+			"(always o3[t] = 0) && p(0).");
 		REQUIRE( nso.has_value() );
 		auto r = normalizer<node_t>(nso.value());
 		REQUIRE( r.has_value() );
@@ -1145,8 +1152,8 @@ TEST_SUITE("normalize_parts") {
 // written; only the always members of a conjunction are merged.
 TEST_SUITE("scope_temporal_layer") {
 
-	// The front end refuses a bare atom beside a future operator, so the
-	// formulas below are built from separately parsed pieces.
+	// The front end refuses a bare atom that reads t beside a future operator, so
+	// the formulas below are built from separately parsed pieces.
 	TEST_CASE("a time-free conjunct beside a future operator stays as written") {
 		tref fm = tau::build_wff_and(parse_wff_or_fail("x = 0"),
 			parse_wff_or_fail("sometimes o1[t] = 0"));
@@ -1162,8 +1169,7 @@ TEST_SUITE("scope_temporal_layer") {
 				parse_wff_or_fail("sometimes o1[t] = 0")));
 		auto r = scope_temporal_layer<node_t>(fm);
 		REQUIRE( r.has_value() );
-		CHECK( matches_wff_mod_and_or(r.value(),
-			"(o2[t] = 0) || (o3[t] = 0) || (sometimes o1[t] = 0)") );
+		CHECK( matches_tree_mod_and_or(r.value(), fm) );
 	}
 
 	TEST_CASE("the always members of a conjunction are merged") {
@@ -1371,10 +1377,12 @@ TEST_SUITE("normalize_temporal_quantifiers") {
 	}
 
 	// The spec's rules are applied before normalize, so `p` reaches the
-	// placement expanded and each `o1` literal gets its own always.
+	// placement expanded; `always o1[t] = 0` and `always o1[t] != 0` are no
+	// complements.
 	TEST_CASE("an always member is no literal to resolve on") {
 		auto nso = get_nso_rr("p(x) := sometimes o2[t] = x. "
-			"(o1[t] = 0 && p(0)) || (o1[t] != 0 && p(0)).");
+			"((always o1[t] = 0) && p(0)) || "
+			"((always o1[t] != 0) && p(0)).");
 		REQUIRE( nso.has_value() );
 		auto r = normalizer<node_t>(nso.value());
 		REQUIRE( r.has_value() );
@@ -1394,13 +1402,13 @@ TEST_SUITE("normalize_temporal_quantifiers") {
 		CHECK( sat_or_fail(fm) );
 	}
 
-	// The front end refuses a bare formula beside an LTL operator.
+	// A part without a stream has one value and gets no always.
 	TEST_CASE("a formula with an LTL operator gets its temporal-free parts normalized") {
 		tref fm = tau::build_wff_and(
 			parse_wff_or_fail("ex x (x = 0 && y = 0)"),
 			parse_wff_or_fail("(o1[t] = 0) U (o2[t] = 0)"));
 		CHECK( matches_wff_mod_and_or(walk(fm),
-			"(always y = 0) && ((o1[t] = 0) U (o2[t] = 0))") );
+			"(y = 0) && ((o1[t] = 0) U (o2[t] = 0))") );
 	}
 
 	TEST_CASE("a result without a temporal variable comes back without always") {

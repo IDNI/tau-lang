@@ -51,10 +51,11 @@ def test_highlighting():
 	assert "\x1b[" not in plain, plain
 
 def test_charvar():
-	spec = "x = 1 && y = 1 && xy = 0."
-	assert tau.sat(spec).value is False, "xy reads as x & y"
+	assert tau.sat("ex x, y (x = 1 && y = 1 && xy = 0).").value is False, \
+		"xy reads as x & y"
 	tau.set_charvar(False)
-	assert tau.sat(spec).value is True, "xy reads as one name"
+	assert tau.sat("ex x, y, xy (x = 1 && y = 1 && xy = 0).").value is True, \
+		"xy reads as one name"
 	tau.set_charvar(True)
 
 def test_indenting():

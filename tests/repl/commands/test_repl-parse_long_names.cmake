@@ -24,12 +24,12 @@ string(REPEAT "a" 2000 _tau_long_word)
 # recurses deeper than the fixed 16 MiB stack a wasm module links.
 if(NOT EMSCRIPTEN)
 	add_repl_test(parse_long_names-charvar_run_of_2000_letters
-		"sat ${_tau_long_word} = 0" "%1: T[\r\n]" NO_TRACE
+		"sat ex a ${_tau_long_word} = 0" "%1: T[\r\n]" NO_TRACE
 		FAIL_REGEX "%[0-9]+: F|Error|limit reached" TIMEOUT 40)
 endif()
 # var: the run is one variable
 add_repl_test(parse_long_names-var_name_of_2000_letters
-	"sat ${_tau_long_word} = 0 && ${_tau_long_word} != 0" "%1: F[\r\n]"
+	"sat <:${_tau_long_word}> = 0 && <:${_tau_long_word}> != 0" "%1: F[\r\n]"
 	FLAGS --charvar=false NO_TRACE
 	FAIL_REGEX "%[0-9]+: T|Error|limit reached" TIMEOUT 40)
 add_repl_test(parse_long_names-var_name_of_2000_letters_normalizes
@@ -42,7 +42,7 @@ add_repl_test(parse_long_names-var_name_of_2000_letters_normalizes
 # a product.
 string(REPEAT "b" 70 _tau_name70)
 add_repl_test(parse_long_names-long_predicate_name
-	"${_tau_name70}(x) := x = 0. sat ${_tau_name70}(y) && y != 0"
+	"${_tau_name70}(x) := x = 0. sat ex y (${_tau_name70}(y) && y != 0)"
 	"%[0-9]+: F[\r\n]" FLAGS --charvar=false NO_TRACE
 	FAIL_REGEX "%[0-9]+: T|Error")
 add_repl_test(parse_long_names-long_stream_name
@@ -50,7 +50,7 @@ add_repl_test(parse_long_names-long_stream_name
 	"%1: F[\r\n]" FLAGS --charvar=false NO_TRACE
 	FAIL_REGEX "%[0-9]+: T|Error")
 add_repl_test(parse_long_names-long_name_in_a_product
-	"sat ${_tau_name70}:sbf c:sbf = 1 && c:sbf = 0" "%1: F[\r\n]"
+	"sat ex ${_tau_name70}, c (${_tau_name70}:sbf c:sbf = 1 && c:sbf = 0)" "%1: F[\r\n]"
 	FLAGS --charvar=false NO_TRACE FAIL_REGEX "%[0-9]+: T|Error")
 # A long input that does not parse reports the full error.
 add_repl_test(parse_long_names-error_of_a_long_input

@@ -101,8 +101,10 @@ struct subst_var_hooks {
 	typename tree<node>::hook_target named;
 };
 
+/// @p condition is set when a rewritten atom became a CONDITION (§3), a formula
+/// where a literal stood.
 template <NodeType node>
-subst_var_hooks<node> resimplify_rewritten(regime rg) {
+subst_var_hooks<node> resimplify_rewritten(regime rg, bool& condition) {
 	using tau = tree<node>;
 	auto is_chain = [](tref n) {
 		const tau& u = tau::get(n);
@@ -114,8 +116,14 @@ subst_var_hooks<node> resimplify_rewritten(regime rg) {
 	// hook cannot tell a chain that IS an argument, so a chain is
 	// re-simplified as an argument first.
 	return {
-		[rg, is_chain](tref n) {
-			if (tau::get(n).is(tau::wff)) return simplify_atom<node>(n, rg);
+		[rg, is_chain, &condition](tref n) {
+			if (tau::get(n).is(tau::wff)) {
+				const tref a = simplify_atom<node>(n, rg);
+				condition = condition || !(is_literal<node>(a)
+					|| tau::get(a).equals_T()
+					|| tau::get(a).equals_F());
+				return a;
+			}
 			const tref s = resimplify_argument<node>()(n);
 			if (!is_chain(s)) return s;
 			const auto [q, body] = strip_chain<node>(s);
@@ -242,11 +250,14 @@ bool has_atom(tref n, tref atm) {
 template <NodeType node>
 tref subst_var(tref phi, tref x, tref t, regime rg) {
 	using tau = tree<node>;
-	const auto h = detail::resimplify_rewritten<node>(rg);
+	bool condition = false;
+	const auto h = detail::resimplify_rewritten<node>(rg, condition);
 	// The rewrite happens inside `phi`, so a right sibling it carries as a
 	// chain member is not part of it.
-	return tau::get(tau::trim_right_sibling(phi))
+	const tref res = tau::get(tau::trim_right_sibling(phi))
 		.substitute(tau::get(tau::bf, x), t, h.resimplify, {}, h.named);
+	// The `¬` of a literal may stand over the condition now.
+	return condition ? to_canonically_factored_nnf<node>(res) : res;
 }
 
 template <NodeType node>
@@ -254,9 +265,12 @@ tref subst_var(tref phi, const subtree_map<node, tref>& by_var, regime rg) {
 	using tau = tree<node>;
 	subtree_map<node, tref> changes;
 	for (const auto& [x, t] : by_var) changes.emplace(tau::get(tau::bf, x), t);
-	const auto h = detail::resimplify_rewritten<node>(rg);
-	return tau::get(tau::trim_right_sibling(phi))
+	bool condition = false;
+	const auto h = detail::resimplify_rewritten<node>(rg, condition);
+	const tref res = tau::get(tau::trim_right_sibling(phi))
 		.substitute(changes, h.resimplify, {}, h.named);
+	// The `¬` of a literal may stand over the condition now.
+	return condition ? to_canonically_factored_nnf<node>(res) : res;
 }
 
 } // namespace idni::tau_lang::anti_prenexing

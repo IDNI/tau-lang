@@ -2,8 +2,8 @@
   * a variable of type sbf (any number of letters) applied to k arguments:
     the arguments replace x1..xk by index, every other letter stays; two
     argument counts for one variable are a type error; with free variables
-    or streams in its scope it is refused with a message that suggests
-    sbf[n] or bf[n]<sbf>;
+    in its scope, or streams read at more than one step, it is refused with
+    a message that suggests sbf[n] or bf[n]<sbf>;
   * letters other than x1, x2, ... in a written function value are not
     arguments: they stay in the result;
   * an algebra that cannot be inferred is a user error, never a default;
@@ -94,9 +94,23 @@ def build(R):
     for slug, cmd, comment in errs:
         R.refuse(G, 'error_' + slug, cmd, comment,
                  'the meaning is a type error (one arity per function variable)',
-                 check=cmd.split(' ', 1)[1])
-    R.refuse(G, 'sbf_applied_stream', 'sat always (ex f:sbf ((f(o1[t]:sbf) = 1) && (f(0) = 0)))',
-             'sbf applied with a stream in its scope',
+                 check=cmd.split(' ', 1)[1],
+                 regex='f is applied to 2 and to 1 arguments')
+    # Such a formula was refused once. It has a meaning like any other, and
+    # `sat` answers it where each step is decided by itself: the values of the
+    # streams at that step are bound there, as by `ex`. No answer is wrong for
+    # being given, so what is asked for is the answer. Beside a read of an
+    # earlier step the formula is still refused.
+    V('sbf_applied_stream', 'always (ex f:sbf ((f(o1[t]:sbf) = 1) && (f(0) = 0)))',
+      'sbf applied to a stream', doc=True,
+      proof='o1[t] = 1 and f = {x1} at every step')
+    V('sbf_applied_stream_letter',
+      'always (ex f:sbf ((f(0) = o1[t]:sbf) && (o1[t]:sbf = {x1}:sbf)))',
+      'sbf applied, its value a stream', doc=False,
+      proof='f(0) has no letter x1, whatever f is')
+    R.refuse(G, 'sbf_applied_stream_back',
+             'sat always (ex f:sbf ((f(o1[t]:sbf) = o1[t-1]:sbf) && (f(0) = 0)))',
+             'sbf applied beside a read of an earlier step',
              'refused with a message that suggests sbf[n] or bf[n]<sbf>', regex='sbf\\\\[')
     R.refuse(G, 'sbf_applied_free_variable', 'n ex f:sbf ((f(a:sbf) = 0) && (f(1) = 1))',
              'sbf applied with a free variable in its scope',
@@ -139,7 +153,8 @@ def build(R):
     first = True
     for slug, cmd, comment in unknown:
         c = R.refuse(G, 'error_' + slug, cmd, comment,
-                     'an undeterminable type is a user error', check=cmd.split(' ', 1)[1])
+                     'an undeterminable type is a user error', check=cmd.split(' ', 1)[1],
+                     regex='the algebra of the function . is not known')
         if first:
             c.extra['section'] = sec
             first = False

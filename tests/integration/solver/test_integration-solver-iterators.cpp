@@ -1003,6 +1003,7 @@ TEST_SUITE("the minterm loop over a finite algebra") {
 		REQUIRE(qtau::get(neg).child_is(qtau::bf_neg));
 		for (tref m : { term, row }) {
 			const tref c = get_constant<qnode>(m, type);
+			INFO( qtau::get(c).tree_to_str() );
 			// The complement of {a} is {b}, whether folded or not.
 			CHECK((qtau::subtree_equals(c, neg)
 				|| qtau::subtree_equals(c, quad_bf(2))));

@@ -228,6 +228,44 @@ TEST_SUITE("a step that fails is not taken") {
 			== std::vector<std::string>{ "5", "2", "3", "4" });
 	}
 
+	// The strategy of this run counts the steps up to 100, which read alike,
+	// and has o1 where step 100 needs it (test_ltl_strategy_exec,
+	// EXEC-CLN-05). Steps that are stopped, asked for and taken by a clone
+	// must not move the count.
+	TEST_CASE("a step on the way to a far one is counted once"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		tau_api::reset_definitions();
+		const std::string spec = "(always ([t > 0] -> (o1[t]:bv[1] = 1 "
+			"-> o1[t-1]:bv[1] = 0))) && (always ([t > 0] -> "
+			"(o2[t]:bv[1] = 1 -> o1[t-1]:bv[1] = 1))) && (always "
+			"sometimes o1[t]:bv[1] = 0) && o2[100]:bv[1] = 1.";
+		run_t i = built(spec), alone = built(spec);
+		REQUIRE(i.plays_data_game());
+		std::vector<run_t> clones;
+		std::vector<std::string> expected;
+		for (size_t t = 0; t < 104; ++t) {
+			CAPTURE(t);
+			expected.push_back(give(alone, {}));
+			CHECK(words(tau_api::query(i, {})) == expected.back());
+			if (t == 50 || t == 98) clones.push_back(clone_of(i));
+			// stopped at another check each time, or taken
+			std::string got;
+			with_limits(stop_at_check::limits(1 + t % 30),
+				[&] { got = give(i, {}); return true; });
+			if (stop_at_check::stopped()) {
+				CHECK(got.starts_with("error"));
+				REQUIRE(i.time_point == (int_t)t);
+				got = give(i, {});
+			}
+			REQUIRE(got == expected.back());
+		}
+		CHECK(expected[100].find("o2[100]:bv[1]=1") != std::string::npos);
+		for (run_t& c : clones)
+			for (auto t = (size_t)c.time_point; t < 104; ++t)
+				REQUIRE(give(c, {}) == expected[t]);
+	}
+
 	// A step that does not go on by itself is an error of the interactive
 	// step(), and it was taken.
 	TEST_CASE("a step that pauses was taken") {

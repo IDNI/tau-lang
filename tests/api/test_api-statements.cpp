@@ -201,6 +201,23 @@ TEST_SUITE("several statements") {
 		}
 	}
 
+	// `o1[t] <= 1` holds for every value, and folds to T: the output is
+	// written all the same, so the run plays it.
+	TEST_CASE("an output whose constraint always holds is played") {
+		const std::string trace = run_of(
+			"always o1[t]:sbf <= 1 && always o2[t]:sbf = i1[t]:sbf.",
+			{ "1", "0" });
+		CAPTURE(trace);
+		const size_t end = trace.find("| ");
+		REQUIRE(end != std::string::npos);
+		const std::string steps[] = { trace.substr(0, end),
+			trace.substr(end + 2) };
+		CHECK(steps[0].find("o1=0 ") != std::string::npos);
+		CHECK(steps[0].find("o2=1 ") != std::string::npos);
+		CHECK(steps[1].find("o1=0 ") != std::string::npos);
+		CHECK(steps[1].find("o2=0 ") != std::string::npos);
+	}
+
 #ifdef TAU_PACK_HAS_BA_BV
 	// One mode for the whole specification: it has one main formula. A
 	// directive that changes the mode between two statements is refused,

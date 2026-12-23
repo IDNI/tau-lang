@@ -89,6 +89,8 @@ TEST_SUITE("Tau API - every entry answers a limit") {
 	TEST_CASE("no entry lets limit_reached out, and each answers it") {
 		// The arguments, read before any limit.
 		const std::string s_fm = "x = 0 || y = 0";
+		// a decision takes no free variable
+		const std::string s_closed = "ex x, y (x = 0 || y = 0)";
 		const std::string s_term = "x | y";
 		const std::string s_spec = "always o1[t] = i1[t].";
 		const std::string s_run = "always o1[t] = 1.";
@@ -97,12 +99,14 @@ TEST_SUITE("Tau API - every entry answers a limit") {
 		const std::string s_pdef = "le_p(x) := x = 0";
 		const std::string s_sdef = "o9 := out console";
 		auto fm_r = tau_api::get_formula(s_fm);
+		auto closed_r = tau_api::get_formula(s_closed);
 		auto term_r = tau_api::get_term(s_term);
 		auto spec_r = tau_api::get_spec(s_spec);
 		auto eq_r = tau_api::get_formula(s_eq);
 		auto x_r = tau_api::get_term("x");
 		auto def_r = tau_api::get_function_def(s_fdef);
 		REQUIRE( fm_r.has_value() );
+		REQUIRE( closed_r.has_value() );
 		REQUIRE( term_r.has_value() );
 		REQUIRE( spec_r.has_value() );
 		REQUIRE( eq_r.has_value() );
@@ -110,7 +114,8 @@ TEST_SUITE("Tau API - every entry answers a limit") {
 		REQUIRE( def_r.has_value() );
 		const tref fm = fm_r.value(), term = term_r.value(),
 			spec = spec_r.value(), eq = eq_r.value(), x = x_r.value(),
-			def = def_r.value();
+			def = def_r.value(), closed = closed_r.value();
+		const htref hclosed = tau::geth(closed);
 		const htref hfm = tau::geth(fm), hterm = tau::geth(term),
 			hspec = tau::geth(spec), heq = tau::geth(eq),
 			hx = tau::geth(x), hdef = tau::geth(def);
@@ -138,7 +143,6 @@ TEST_SUITE("Tau API - every entry answers a limit") {
 			return i;
 		};
 		std::ostringstream os;
-		tau_api::free_variable_reading read;
 		interpreter_options iopts;
 
 #define TAU_ENTRY(label, ...) \
@@ -334,24 +338,17 @@ TEST_SUITE("Tau API - every entry answers a limit") {
 			TAU_BLOCK_ENTRY("add_sometimes_input_hint",
 				result<bool> r; tau_api::add_sometimes_input_hint(spec, r);
 				return r;),
-			TAU_BLOCK_ENTRY("add_free_variable_warning",
-				result<bool> r;
-				tau_api::add_free_variable_warning(read, r, false);
-				return r;),
 			// satisfiability
-			TAU_ENTRY("sat(string)", tau_api::sat(s_fm)),
-			TAU_ENTRY("sat(tref)", tau_api::sat(fm)),
-			TAU_ENTRY("sat(tref, read)", tau_api::sat(fm, read)),
+			TAU_ENTRY("sat(string)", tau_api::sat(s_closed)),
+			TAU_ENTRY("sat(tref)", tau_api::sat(closed)),
 			TAU_ENTRY("sat_prepared", tau_api::sat_prepared(fm)),
-			TAU_ENTRY("sat(htref)", tau_api::sat(hfm)),
-			TAU_ENTRY("unsat(string)", tau_api::unsat(s_fm)),
-			TAU_ENTRY("unsat(tref)", tau_api::unsat(fm)),
-			TAU_ENTRY("unsat(tref, read)", tau_api::unsat(fm, read)),
-			TAU_ENTRY("unsat(htref)", tau_api::unsat(hfm)),
-			TAU_ENTRY("valid(string)", tau_api::valid(s_fm)),
-			TAU_ENTRY("valid(tref)", tau_api::valid(fm)),
-			TAU_ENTRY("valid(tref, read)", tau_api::valid(fm, read)),
-			TAU_ENTRY("valid(htref)", tau_api::valid(hfm)),
+			TAU_ENTRY("sat(htref)", tau_api::sat(hclosed)),
+			TAU_ENTRY("unsat(string)", tau_api::unsat(s_closed)),
+			TAU_ENTRY("unsat(tref)", tau_api::unsat(closed)),
+			TAU_ENTRY("unsat(htref)", tau_api::unsat(hclosed)),
+			TAU_ENTRY("valid(string)", tau_api::valid(s_closed)),
+			TAU_ENTRY("valid(tref)", tau_api::valid(closed)),
+			TAU_ENTRY("valid(htref)", tau_api::valid(hclosed)),
 			TAU_ENTRY("valid_spec(string)", tau_api::valid_spec(s_spec)),
 			TAU_ENTRY("valid_spec(tref)", tau_api::valid_spec(spec)),
 			TAU_ENTRY("valid_spec(htref)", tau_api::valid_spec(hspec)),
@@ -436,7 +433,6 @@ TEST_SUITE("Tau API - every entry answers a limit") {
 		// they make with a verdict are calls of the entries above.
 		const std::set<std::string> no_command{
 			"add_overflow_warnings", "add_sometimes_input_hint",
-			"add_free_variable_warning",
 			"released", "contains(tref)", "contains(htref)",
 			"is_term(tref)", "is_term(htref)", "is_formula(tref)",
 			"is_formula(htref)", "print(tref)", "print(htref)",
@@ -468,7 +464,7 @@ TEST_SUITE("Tau API - every entry answers a limit") {
 				CHECK_MESSAGE( in_work.named, in_work.text );
 		}
 		// the session goes on under no limit
-		auto after = tau_api::sat(s_fm);
+		auto after = tau_api::sat(s_closed);
 		REQUIRE( after.has_value() );
 		CHECK( after.value() );
 	}

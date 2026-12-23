@@ -9,7 +9,7 @@ include(add_repl_test)
 
 add_repl_test(type_inference_paths-bare_leaves_of_a_cast_operand
 	"n (bv[8]) x:bv = y:bv[8]. n (bv[8]) {5}:bv = y:bv[8]"
-	"%1: x:bv\\[8\\] = y[\r\n].*%2: y = [{] 5 [}]:bv\\[8\\][\r\n]")
+	"%1: y:bv\\[8\\] = x[\r\n].*%2: y = [{] 5 [}]:bv\\[8\\][\r\n]")
 add_repl_test(type_inference_paths-bare_constant_of_a_cast_operand_too_wide_refused
 	"n (bv[2]) {5}:bv = y:bv[2]"
 	"Unable to parse [{] 5 [}] as a constant of type bv\\[2\\]"
@@ -19,6 +19,19 @@ add_repl_test(type_inference_paths-bare_cast_of_another_family_refused
 	"Incomplete type :bv in \\(bv\\) x:sbf = y:bv[.] The type needs a parameter[.]"
 	FAIL_REGEX "%[0-9]+:")
 
+# In the body of a function as well: its constants under a cast keep their own
+# type, in the definition and with every command after it, which reads the
+# session's definitions again.
+add_repl_test(type_inference_paths-cast_constant_in_a_function_body
+	"h(w:bv[8]) := w + (bv[8]) {3}:bv[4]. sat {1}:sbf = 1. sat h({255}:bv[8]) = {2}:bv[8]. sat h({255}:bv[8]) = {3}:bv[8]"
+	"%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: F" REQUIRES bv)
+add_repl_test(type_inference_paths-cast_sum_in_a_function_body
+	"h(w:bv[8]) := (bv[8]) ((bv[4]) w + {3}:bv[4]). sat {1}:sbf = 1. sat h({30}:bv[8]) = {1}:bv[8]"
+	"%[0-9]+: T[\r\n][^%]*%[0-9]+: T" REQUIRES bv)
+# the type a cast gives is one of the body's, and a function has one type
+add_repl_test(type_inference_paths-cast_to_another_type_as_a_function_body_refused
+	"h(w:bv[8]) := (bv[4]) w" "Incompatible type information"
+	NO_FAIL_REGEX REQUIRES bv)
 # The leaves of a cast operand of two widths are refused, as for
 # `x:bv[4] & y:bv[2] = z:bv[4]` outside a cast.
 add_repl_test(type_inference_paths-cast_operand_of_two_widths_refused
@@ -50,10 +63,10 @@ add_repl_test(type_inference_paths-sibling_quantifiers_later_type
 	"Incompatible type information in 0, expected :tau, found :sbf \\(a has :tau\\)"
 	FAIL_REGEX "%[0-9]+:|produced no tree" REQUIRES sbf)
 add_repl_test(type_inference_paths-sibling_quantifiers_earlier_type
-	"sat a = 0:sbf && (ex z a = z)" "%1: T"
+	"sat ex a (a = 0:sbf && (ex z a = z))" "%1: T"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|Incompatible type|: F" REQUIRES sbf)
 add_repl_test(type_inference_paths-sibling_quantifiers_universal
-	"sat a = 0:sbf && (all z a = z)" "%1: F"
+	"sat ex a (a = 0:sbf && (all z a = z))" "%1: F"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|Incompatible type|: T" REQUIRES sbf)
 add_repl_test(type_inference_paths-sibling_quantifiers_transitive
 	"sat a = b && (ex z a = z) && b = 0:sbf"
@@ -64,7 +77,7 @@ add_repl_test(type_inference_paths-sibling_quantifiers_outer_scope
 	"Incompatible type information in 0, expected :tau, found :sbf \\(a has :tau\\)"
 	FAIL_REGEX "%[0-9]+:|produced no tree" REQUIRES sbf)
 add_repl_test(type_inference_paths-sibling_quantifiers_shadowing
-	"sat a = 0:sbf && b = 1:bv[1] && (ex z a = z) && (ex z b = z)" "%1: T"
+	"sat <:a> = 0:sbf && <:b> = 1:bv[1] && (ex z <:a> = z) && (ex z <:b> = z)" "%1: T"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|Incompatible type|: F" REQUIRES sbf bv)
 add_repl_test(type_inference_paths-sibling_quantifiers_real_conflict
 	"sat (ex z:sbf a = z) && a = 1:bv[1]" "Incompatible type information"

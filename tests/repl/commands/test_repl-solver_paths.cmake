@@ -300,7 +300,7 @@ add_repl_test(solver_paths-fixpoint_call_met_twice
 	"%1[^\r\n]*: y = 0[\r\n]" NO_TRACE)
 # valid compares the answer with y = 1, so any spelling of it passes.
 add_repl_test(solver_paths-fixpoint_call_takes_fewer_offsets
-	"g[n, m](x) := x = 0. g[n](x) := x = 1. n g(y). valid %1 <-> y = 1"
+	"g[n, m](x) := x = 0. g[n](x) := x = 1. n g(y). valid all y (%1 <-> y = 1)"
 	"%2[^\r\n]*: T[\r\n]" NO_TRACE)
 
 # onf takes each disjunct of a disjunction on its own, and leaves an
@@ -422,7 +422,7 @@ add_repl_test(solver_paths-negative_recurrence_index_in_a_call_sat
 # x in {0, 1}.
 # (bv[1]) x:bv[1] = 0 && x = 1: F, F.
 add_repl_test(cast_operand_shares_scope-sat
-	"sat (bv[1])x:bv[1]=0 && x=1"
+	"sat (bv[1])<:x>:bv[1]=0 && <:x>=1"
 	"%1: F[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
 add_repl_test(cast_operand_shares_scope-solve
@@ -430,22 +430,22 @@ add_repl_test(cast_operand_shares_scope-solve
 	FAIL_REGEX ":= ")
 # with || the formula is valid: T, T
 add_repl_test(cast_operand_shares_scope-valid
-	"valid (bv[1])x:bv[1]=0 || x=1"
+	"valid (bv[1])<:x>:bv[1]=0 || <:x>=1"
 	"%1: T[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
 # the annotation after the cast types the operand too, in both orders: T, F
 add_repl_test(cast_operand_shares_scope-annotation_after
-	"sat (bv[1])x=0 && x:bv[1]=0"
+	"sat (bv[1])<:x>=0 && <:x>:bv[1]=0"
 	"%1: T[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
 # (control: devel gives the same)
 add_repl_test(cast_operand_shares_scope-annotation_before
-	"sat x:bv[1]=0 && (bv[1])x=0"
+	"sat <:x>:bv[1]=0 && (bv[1])<:x>=0"
 	"%1: T[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
 # a 0 in an operand takes the type of the operand: products 0, 0
 add_repl_test(cast_operand_shares_scope-constant_in_operand
-	"valid (bv[2])(x:bv[1]*0)=0"
+	"valid (bv[2])(<:x>:bv[1]*0)=0"
 	"%1: T[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
 # two types for one free variable is a type error
@@ -465,7 +465,7 @@ add_repl_test(cast_operand_shares_scope-stream_realizable
 # The width an atom gives x outside the cast reaches the operand:
 # truth table T, F.
 add_repl_test(cast_operand_shares_scope-inferred_width
-	"sat (bv[1])x=0 && x=0:bv[1]"
+	"sat (bv[1])<:x>=0 && <:x>=0:bv[1]"
 	"%1: T[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
 # A fex binder of the same name is another variable: the free x keeps its
@@ -474,7 +474,7 @@ add_repl_test(cast_operand_shares_scope-inferred_width
 # types a free variable and a fex binder of one name together, which a
 # cast to the operand's own type, once folded, would show.
 add_repl_test(cast_operand_shares_scope-fex_binder_of_the_name
-	"sat (bv[2])x:bv[1]=0 && (fex x:sbf x)!=0"
+	"sat ex x ((bv[2])x:bv[1]=0 && (fex x:sbf x)!=0)"
 	"%1: T[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
 
@@ -501,7 +501,7 @@ add_repl_test(cast_operand_shares_scope-bound_contradiction
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
 # A variable of a definition: its annotation in the body types the operand.
 add_repl_test(cast_operand_shares_scope-definition
-	"p(y) := (bv[1])y:bv[1]=0 && y=1. sat p(z:bv[1])"
+	"p(y) := (bv[1])y:bv[1]=0 && y=1. sat p(<:z>:bv[1])"
 	"%1: F[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
 # two types for one bound variable is a type error too
@@ -513,7 +513,7 @@ add_repl_test(cast_operand_shares_scope-bound_two_widths
 # byte, and x = 0 && x != 0 has no model (devel: T, and normalize printed
 # x != 0 && x = 0 with two different x).
 add_repl_test(cast_operand_shares_scope-same_type_sat
-	"sat (bv[8]) x:bv[8] = 0 && x != 0"
+	"sat (bv[8]) <:x>:bv[8] = 0 && <:x> != 0"
 	"%1: F[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
 add_repl_test(cast_operand_shares_scope-same_type_solve
@@ -521,31 +521,31 @@ add_repl_test(cast_operand_shares_scope-same_type_solve
 	FAIL_REGEX ":= ")
 # with || every byte satisfies it: T
 add_repl_test(cast_operand_shares_scope-same_type_valid
-	"valid (bv[8]) x:bv[8] = 0 || x != 0"
+	"valid (bv[8]) <:x>:bv[8] = 0 || <:x> != 0"
 	"%1: T[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
 
 # A variable that ex or all binds elsewhere is another variable: the free x
 # is one bit and 0, and ex x:sbf x = 1 holds on its own (renamed: T).
 add_repl_test(cast_operand_shares_scope-logical_binder_of_the_name
-	"sat (bv[1]) x = 0 && x:bv[1] = 0 && (ex x:sbf x = 1)"
+	"sat ex x ((bv[1]) x = 0 && x:bv[1] = 0 && (ex x:sbf x = 1))"
 	"%1: T[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
 # Two members of one name are two variables: x.a = 0 and x.b = 1 is a model.
 add_repl_test(cast_operand_shares_scope-two_members
-	"sat ((bv[2])x.a:bv[1]=0 && x.b:sbf=1)"
+	"sat ((bv[2])<:x>.a:bv[1]=0 && <:x>.b:sbf=1)"
 	"%1: T[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
 # one member inside and outside the cast is one variable: 0 and 1 at once
 # is impossible (control)
 add_repl_test(cast_operand_shares_scope-one_member
-	"sat ((bv[2])x.a:bv[1]=0 && x.a=1)"
+	"sat ((bv[2])<:x>.a:bv[1]=0 && <:x>.a=1)"
 	"%1: F[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
 # A cast inside an operand gives its neighbouring 0 its type: anything times
 # 0 is 0.
 add_repl_test(cast_operand_shares_scope-nested_cast_constant
-	"valid (bv[4])(((bv[2])x:bv[1])*0)=0"
+	"valid (bv[4])(((bv[2])<:x>:bv[1])*0)=0"
 	"%1: T[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
 
@@ -563,3 +563,27 @@ add_repl_test(solver_paths-bound_variable_not_read_as_assignment-control
 	"solve x:bv[4] = {2}:bv[4] && all z:bv[4] (z * z != {4}:bv[4] || x * x = z * z)"
 	"x := \\{ 2 \\}:bv\\[4\\]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no solution" NO_TRACE REQUIRES bv)
+
+# No program sets its input, so `{i1[0]:bv[1] = 1}:tau` is 0, and nothing in
+# its form says so. With x this constant the inequality has no variable left,
+# and whether it holds is decided, not read off the form: it is false, and x
+# is 1.
+add_repl_test(solver_paths-inequality_left_without_a_variable
+	"solve (x = {i1[0]:bv[1] = 1}:tau || x = 1) && x & {o1[0]:bv[1] = 0}:tau != 0"
+	"x := \\{ T \\}:tau"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|x := \\{ always|does not satisfy" NO_TRACE REQUIRES bv)
+add_repl_test(solver_paths-inequality_left_without_a_variable-differs
+	"solve (x = {i1[0]:bv[1] = 1}:tau || x = 1) && x & {o1[0]:bv[1] = 0}:tau != x"
+	"x := \\{ T \\}:tau"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|x := \\{ always|does not satisfy" NO_TRACE REQUIRES bv)
+# control: with x the first constant the inequality holds
+add_repl_test(solver_paths-inequality_left_without_a_variable-holds
+	"solve (x = {o2[0]:bv[1] = 1}:tau || x = 0) && x & {o1[0]:bv[1] = 0}:tau != 0"
+	"x := \\{ always o2\\[0\\]:bv\\[1\\] = 1 \\}:tau"
+	NO_TRACE REQUIRES bv)
+# The same under a quantifier that binds nothing of it: the left side of the
+# equivalence is true at the first constant and the right side false.
+add_repl_test(solver_paths-solution_under_a_quantifier
+	"solve ex z:tau (x = {i1[0]:bv[1] = 1}:tau <-> x & {i1[0]:bv[1] = o1[0]:bv[1]}:tau != x)"
+	"x := \\{ always i1\\[0\\]:bv\\[1\\] = o1\\[0\\]:bv\\[1\\] \\}:tau"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|i1\\[0\\]:bv\\[1\\] = 1 \\}|does not satisfy" NO_TRACE REQUIRES bv)

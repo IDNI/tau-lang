@@ -135,11 +135,17 @@ std::vector<trefs> squeeze_positives(tref phi);
  * set stays as small as the choices its open variables tell apart, where the
  * product multiplies all of them.
  *
+ * The lists are pruned at every junction, not at the top alone: below a
+ * disjunction nothing is quantified, but equal and implied unions go there too,
+ * and a member of a top-level disjunction is projected on its own. `nullopt`
+ * when a list stays longer than 256: the block is then not 2b's.
+ *
  * In keep mode, and over a type that is no Boolean algebra, no variable is
  * quantified here: the disjuncts are `SQUEEZE_POSITIVES(φ)`'s, deduplicated.
  */
 template <NodeType node>
-std::vector<trefs> project_positives(tref phi, const block& X, ctx<node>& c);
+std::optional<std::vector<trefs>> project_positives(tref phi, const block& X,
+	ctx<node>& c);
 
 } // namespace idni::tau_lang::anti_prenexing
 

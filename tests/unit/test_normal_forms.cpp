@@ -1755,8 +1755,8 @@ TEST_SUITE("QuantifiersOverTime") {
 			is_child<node_t, tau::wff_sometimes>) != nullptr );
 	}
 
-	TEST_CASE("a universal over bool under sometimes is expanded") {
-		tref res = normalized("always (all x:bool (sometimes o1[t]:bool = x)).");
+	TEST_CASE("a universal over bv[1] under sometimes is expanded") {
+		tref res = normalized("always (all x:bv[1] (sometimes o1[t]:bv[1] = x)).");
 		CHECK( tau::get(res).find_top(is_quantifier<node_t>) == nullptr );
 	}
 
@@ -2349,14 +2349,11 @@ TEST_SUITE("fuse_constants") {
 		CHECK( fuse_constants<node_t>(fm) == fm );
 	}
 
-#ifdef TAU_PACK_HAS_BA_QLT
-	// {c} & [0,1] over-approximates (c is named), [0,2] & [1,3] does not.
-	TEST_CASE("an inexact merge keeps its members") {
-		tref t = parse_bf_or_fail("{c}:qlt & x:qlt & {[0,1]}:qlt");
-		CHECK( fuse_constants<node_t>(t) == t );
-		tref exact = parse_bf_or_fail("{[0,2]}:qlt & x:qlt & {[1,3]}:qlt");
-		CHECK( matches_bf_mod_and_or(fuse_constants<node_t>(exact),
-			"{[1,2]}:qlt & x:qlt") );
+#ifdef TAU_PACK_HAS_BA_QINT
+	TEST_CASE("sets of intervals merge past a variable") {
+		tref t = parse_bf_or_fail("{[0,2)}:qint & x:qint & {[1,3)}:qint");
+		CHECK( matches_bf_mod_and_or(fuse_constants<node_t>(t),
+			"{[1,2)}:qint & x:qint") );
 	}
-#endif // TAU_PACK_HAS_BA_QLT
+#endif // TAU_PACK_HAS_BA_QINT
 }

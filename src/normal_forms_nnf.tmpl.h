@@ -582,9 +582,11 @@ tref always_conjunction(tref fm1_aw, tref fm2_aw) {
 /**
  * @brief Merge the always statements of each clause of a temporal DNF.
  *
- * A clause keeps its other conjuncts; every conjunct with a temporal
- * variable that is not a `sometimes` statement joins one always statement,
- * as normalize_with_temp_simp merges them after reduce.
+ * The always statements of a clause, and its conjuncts over streams without a
+ * temporal operator, join one always statement, as normalize_with_temp_simp
+ * merges them after reduce. A clause keeps its other conjuncts: a `sometimes`,
+ * and an until, release, weak until, since or trigger, which are asked at one
+ * step only.
  * @param fm A formula whose temporal layer is in DNF.
  * @return @p fm with at most one such always statement per clause.
  */
@@ -600,7 +602,9 @@ tref merge_clause_always_statements(tref fm) {
 		size_t merged = 0;
 		for (tref conj : get_cnf_wff_clauses<node>(clause)) {
 			if (has_temp_var<node>(conj)
-				&& !is_child<node>(conj, tau::wff_sometimes))
+				&& (is_child<node>(conj, tau::wff_always)
+					|| !tau::get(conj).find_top(
+						is_temporal_quantifier<node>)))
 			{
 				always_part = always_conjunction<node>(
 					always_part, conj);
