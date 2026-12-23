@@ -669,7 +669,8 @@ fm_or_term     => wff | bf.
         sym, digits, integer, type_name, new_type_name, type_ref_name,
         source, bare_number, capture, var_name, io_var_name, uconst_name,
         file_name,
-        ctnvar, option_name, option_value, type_name, member_name.
+        ctnvar, option_name, option_value, type_name, member_name,
+        op_type, lh_type.
 
 # inline intermediate nodes and eliminate parenthesis
 @inline char classes, expr_ref, wff_tight_op, wff_temporal_lhs, wff_nsem,

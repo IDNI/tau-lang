@@ -513,6 +513,8 @@ TEST_SUITE("TauSpecGet") {
 	// that no constant begins with is a character and hides neither of them.
 	TEST_CASE("a comment after a statement with a quote in it") {
 		if (!pack_owns_ba_type_name<node_t>("nlang")) return;
+		// the cases before leave o1 and o2 of type tau in the session
+		definitions<node_t>::instance().clear();
 		tau_spec<node_t> spec;
 		CHECK( spec.parse("always o1[t]:nlang = { 5\" pipe }:nlang. # one") );
 		CHECK( spec.parse("always o2[t]:sbf = 1:sbf.") );
@@ -523,10 +525,15 @@ TEST_SUITE("TauSpecGet") {
 	// first statement has no end.
 	TEST_CASE("a dot and a comment sign in a quoted text end no statement") {
 		if (!pack_owns_ba_type_name<node_t>("str")) return;
+		definitions<node_t>::instance().clear();
 		tau_spec<node_t> spec;
 		CHECK( spec.parse("always o1[t]:str = { \"a. # b\" }:str") );
 		CHECK( spec.parse("always o2[t]:sbf = 1:sbf.") );
-		CHECK( spec.get().value_or(nullptr) == nullptr );
+		CHECK( !spec.get().has_value() );
+		// refused for the missing '.', not for a type
+		REQUIRE( spec.errors().size() == 1 );
+		CHECK( spec.errors().back().find("a statement ends with a '.'")
+			!= std::string::npos );
 	}
 
 	TEST_CASE("a line failing alone and with the previous part reports the error") {

@@ -1182,11 +1182,14 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 					ba_type), ch);
 				break;
 			}
-			// hemi<A,C>: the type hemi with its two algebras
+			// hemi<A,C>: the type hemi with its two algebras. The
+			// grammar keeps the characters of these two types,
+			// which say the kind of the operator.
 			case tau_parser::op_type: case tau_parser::lh_type: {
 				trefs ch;
 				for (tref c : ptr.children())
-					if (m_ref(c)) ch.push_back(m_ref(c));
+					if (parse_tree::get(c).is_nt())
+						ch.push_back(m_ref(c));
 				const std::string written = ptr.get_terminals();
 				x = get(node(tau_parser::type,
 					dict(written.substr(0, written.find('<'))),

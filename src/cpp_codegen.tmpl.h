@@ -472,8 +472,9 @@ result<std::optional<std::string>> build_constant_expr(tref cst) {
 	auto family = pack_type_family_param<node>(type);
 	if (!family) return r.with_value(std::nullopt);
 	const int param = family->second ? *family->second : -1;
+	// both as terms: the hook of bf writes the constants 0 and 1 as bf_f and bf_t
 	tref read = read_codegen_constant<node>(family->first, param, *text);
-	if (!read || tau::trim(read) != cst)
+	if (!read || read != tau::get(tau::bf, cst))
 		return r.with_error(code::internal_error,
 			"the text of a constant in a generated program does not "
 			"read back as the constant", {{label::value, *text}});
