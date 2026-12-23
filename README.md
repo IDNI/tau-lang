@@ -6266,9 +6266,9 @@ form one part, as the text writes them: `o8[t] = i2[t] && o1[t] = i2[t]` is two 
 the two outputs are equal, and an update of `o1` leaves the rule of `o8`. So is `o8[t] = i2[t]`
 beside `i2[t] != 0 -> o1[t] = 1`. Only the parts that share an output with `update` are revised; the others, among them
 the definition of `u`, are kept unchanged. The clauses of
- `update` that share no output are revisions of their own: `o7[t] = 1 && o8[t] = o5[t-1]` revises the
- rule of `o7` and leaves that of `o5` in force. Parts that share an output with one such group of
- clauses are merged first.
+`update` that share no output are revisions of their own: `o7[t] = 1 && o8[t] = o5[t-1]` revises the
+rule of `o7` and leaves that of `o5` in force. Parts that share an output with one such group of
+clauses are merged first.
 
    **Rules that give outputs their values** need no alternatives. A rule is `condition -> output =
    term`, where the condition and the term read inputs, earlier steps and time constraints, however it
@@ -6329,6 +6329,9 @@ weaker.
      unchanged. A past counts also when this run has not reached it: with `o1[t]:sbf = 1` running,
      `o1[t]:sbf = o1[t-1]:sbf` is no repetition, since after a step with `o1 = 0` it asks for 0. It is
      the newer rule from then on, so an update that sets `o1` to 0 for one step leaves it at 0.
+     Where a later update can take the outputs to a step at which no alternative has a solution and the
+     clause has one, an implied clause is added as the last alternative: with `o1 = 0 && o1[t] = o1[t-1]`
+     in force and `o1[t] = o1[t-1]` sent again, a later `o1 = 1` for one step leaves `o1 = 1`.
    - Each body becomes `b_i && aw_update`. Where `aw_update` names steps, by a fixed position or a
      time constraint, `b_i` is asked at every step where it holds with `aw_update` and at no other:
      with `o1[t]:bv[1] = 1` running, the update `o1[0]:bv[1] = 0` written at step 0 plays `o1[1] = 0`
@@ -6364,7 +6367,8 @@ weaker.
      streams for its time constraints, which the other alternatives of the part could read under
      the same names, or when the check of its executable form gives up.
    - If `G` of the disjunction of the new bodies, together with the `F` parts of `update`, is not
-     satisfiable, `update` itself is appended as the last alternative. If in that case `update`
+     satisfiable, or a later update can take the outputs to a step at which they have no solution and
+     `aw_update` has one, `update` itself is appended as the last alternative. If in that case `update`
      has no `G` part, it replaces the whole part instead.
    - Each alternative keeps its own `F` statements when they remain satisfiable with it.
    - After the alternatives revised from an alternative `A_i` comes the guard `update` where

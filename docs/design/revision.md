@@ -93,6 +93,11 @@ too, so a rule that is replaced leaves. Without it a rule replaced sixteen times
 text of two million characters. With lookbacks an entry is played by its continuation and
 can add something the next one does not; there the list can still grow.
 
+**The update alone stays where a later one can need it.** `o1 = 0` with the update
+`o1[t] = o1[t-1]` never leaves `o1 = 0`, so the entry "the update alone" is reached by no
+step of this run. A later update that sets `o1` to 1 once makes it the entry in force. It
+is dropped only when the entries before it have a solution whatever the steps before were.
+
 **A rule for a step that is over leaves.** `[t = 3] -> o1 = 1` says nothing from step 4
 on, but its text kept the entries apart, and a rule for one step sent again and again more
 than doubled the specification each time. Before a revision each comparison of the clock
