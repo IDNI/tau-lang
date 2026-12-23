@@ -90,11 +90,28 @@ add_repl_test(plain_numbers-operator_over_the_top "n G1 = 0" "%1: F[\r\n]"
 	FAIL_REGEX "%1: T|G1|rror" NO_TRACE)
 add_repl_test(plain_numbers-bound_name_with_a_1 "sat ex G1:sbf G1 = 0" "%1: T[\r\n]"
 	FAIL_REGEX "%1: F|rror" NO_TRACE)
+# The message quotes the point that was typed, not the mark the parser is given.
+add_repl_test(plain_numbers-stray_point_is_quoted "x = 0 0.5"
+	"Unexpected '\\.' at 1:8 \\(8\\): x = 0 0\\.[\r\n]" NO_FAIL_REGEX)
+# With whole words for names an operator's letter within a word is a letter where a
+# term stands, and an operator where a formula begins.
+add_multiline_repl_test(plain_numbers-word_of_operator_letters "%1: SO2 = 1[\r\n]"
+	"set charvar off" "n SO2 = 1")
+add_multiline_repl_test(plain_numbers-word_in_a_term "%1: x = HO2&y[\r\n]"
+	"set charvar off" "n x = HO2 & y")
+add_multiline_repl_test(plain_numbers-word_in_a_product "%1: \\(HO2\\)&x = 1[\r\n]"
+	"set charvar off" "n x HO2 = 1")
+add_repl_test(plain_numbers-operator_over_a_marked_name "n GG2 = x" "%1: G2 = x[\r\n]")
+# The formula and the pattern read the name alike.
+add_repl_test(plain_numbers-name_in_a_pattern
+	"s G2:bv[8] = x && y = 0 [G2:bv[8] = x / T]" "%1: y = 0[\r\n]")
+add_repl_test(plain_numbers-name_after_a_tight_colon
+	"n a = 0 ? b = 0 : G2 = 0. n (%1) <-> (a = 0 ? b = 0: G2 = 0)" "%2: T[\r\n]")
+# A value of an option that begins like such a name.
+add_repl_test(plain_numbers-option_value "set nlang-model O3-mini. get nlang-model"
+	"nlang-model: *O3-mini")
 # A name that a quantifier binds is that variable, whatever it starts with. Without
 # a quantifier `Gun = 1` stays `G (un = 1)`.
-# the message quotes the point that was typed, not the mark the parser is given
-add_repl_test(plain_numbers-stray_point_is_quoted "x = 0 0.5"
-	"Unexpected '\\.' at 1:8 \\(8\\): x = 0 0\\.[\r\n]")
 foreach(_name Gun Hash Op alwaysOn sometimesUp onceMore historicallyOn untilNow Sink)
 	add_multiline_repl_test(bound_name-${_name} "%1: T[\r\n]"
 		"set charvar off" "sat ex ${_name}:sbf (${_name} = 1 && ${_name} != 0)"
