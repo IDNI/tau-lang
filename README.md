@@ -2336,7 +2336,11 @@ statements of a `{ }` constant start at step 0 too, so `{ A && B }:tau` and
 both ask `o3[0] = 1`. Where a constant reads a step before step 0 and no time
 constraint covers the read, it is not refused: the conjunct of an `always`
 that holds the read says nothing at that step, and a statement of another
-shape keeps the older start with the rest of the constant. A formula that
+shape keeps the older start with the rest of the constant. A read that the
+normal form of the constant drops does not count, whether the constant stands
+alone or in an expression: `(o1[t] = 1 && o1[t-1] = 1) || o1[t] = 1` asks
+`o1[0] = 1` whatever `o1[-1]` is, so `{ always ((o1[t] = 1 && o1[t-1] = 1) ||
+o1[t] = 1) }:tau = { always o1[t] = 1 }:tau` is valid. A formula that
 calls a definition with a read back is refused (9 above), and the first steps of an
 update are described in [Pointwise revision](#pointwise-revision).
 A formula with the older start keeps the older grouping of its always statements

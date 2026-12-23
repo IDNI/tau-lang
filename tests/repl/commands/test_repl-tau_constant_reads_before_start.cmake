@@ -310,3 +310,54 @@ add_multiline_repl_test(tau_constant_reads_before_start-word_replay_step5
 	FAIL_REGEX "${_before_start_fail}|not executable|no update was performed"
 	TIMEOUT 120 ENV TAU_LTL_SELF_CHECK_STEPS=0
 	REQUIRES ltlsynt bv)
+
+# A read before step 0 that makes no difference to its statement: whatever
+# `o1[-1]` is, `(o1[0] = 1 && o1[-1] = 1) || o1[0] = 1` asks o1[0] = 1. The
+# constant is its normal form, and an equality of the two agrees with `<=`
+# taken both ways. As written it started at step 1 inside an expression, so
+# the equality was F and a constant differed from its own normal form.
+foreach(_type "sbf" "bv[1]")
+	string(REGEX REPLACE "[^a-z]" "" _name "${_type}")
+	set(_plain "{always o1[t]:${_type} = 1}:tau")
+	set(_absorbed "{always ((o1[t]:${_type} = 1 && o1[t-1]:${_type} = 1) || o1[t]:${_type} = 1)}:tau")
+	before_start_verdict_test(absorbed_read_equal_${_name}
+		"valid ${_absorbed} = ${_plain}" T F)
+	before_start_verdict_test(absorbed_read_below_${_name}
+		"valid ${_absorbed} <= ${_plain}" T F)
+	before_start_verdict_test(absorbed_read_above_${_name}
+		"valid ${_plain} <= ${_absorbed}" T F)
+endforeach()
+set(_plain "{always o1[t]:sbf = 1}:tau")
+set(_absorbed "{always ((o1[t]:sbf = 1 && o1[t-1]:sbf = 1) || o1[t]:sbf = 1)}:tau")
+before_start_verdict_test(absorbed_read_difference
+	"realizable ${_absorbed} & ${_plain}'" F T)
+before_start_verdict_test(absorbed_read_first_step
+	"realizable ${_absorbed} & {o1[0]:sbf = 0}:tau" F T)
+before_start_verdict_test(absorbed_read_union
+	"valid ${_absorbed} | {F}:tau = ${_plain}" T F)
+before_start_verdict_test(absorbed_read_two_back
+	"valid {always ((o1[t]:sbf = 1 && o1[t-2]:sbf = 1) || o1[t]:sbf = 1)}:tau = ${_absorbed}"
+	T F)
+before_start_verdict_test(absorbed_read_sometimes
+	"valid {sometimes ((o1[t]:sbf = 1 || o1[t-1]:sbf = 1) && o1[t]:sbf = 1)}:tau = {sometimes o1[t]:sbf = 1}:tau"
+	T F)
+before_start_verdict_test(distributed_read
+	"valid {always ((o1[t]:sbf = 1 && o1[t-1]:sbf = 1) || o2[t]:sbf = 1)}:tau = {always ((o1[t]:sbf = 1 || o2[t]:sbf = 1) && (o1[t-1]:sbf = 1 || o2[t]:sbf = 1))}:tau"
+	T F)
+# it does not start a step later
+before_start_verdict_test(absorbed_read_no_later_start
+	"valid ${_absorbed} = {always ([t < 1] || o1[t]:sbf = 1)}:tau" F T)
+# controls: a read that makes a difference, and one a constraint covers
+before_start_verdict_test(absorbed_read_control_differs
+	"valid {always (o1[t]:sbf = 1 || o1[t-1]:sbf = 1)}:tau = ${_plain}" F T)
+before_start_verdict_test(absorbed_read_control_covered
+	"valid {always ([t < 1] || o1[t-1]:sbf = 1)}:tau = ${_plain}" T F)
+
+# The update stream holds the normal form of the update, and the check of the
+# step compares it with the input as written. Calling the two different, the
+# run ended at step 0 with "No solution found".
+add_multiline_repl_test(tau_constant_reads_before_start-absorbed_read_update
+	"o2\\[0\\] := 1.*o2\\[1\\] := 1.*o2\\[2\\] := 1"
+	STDIN "run 3 steps (always u[t] = i1[t]) && (always (i2[t]:sbf = 0 -> o1[t]:sbf = 1)) && (always o2[t]:sbf = i2[t]:sbf)\\nalways (o2[t]:sbf = 1 || (o2[t]:sbf = 1 && o2[t-1]:sbf = 0))\\n1\\nF\\n1\\nF\\n1\\nq\\n"
+	FAIL_REGEX "${_before_start_fail}|No solution|not executable|no update was performed"
+	TIMEOUT 60 REQUIRES bv)
