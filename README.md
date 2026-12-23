@@ -1301,6 +1301,13 @@ A clause that reads a lookback starts at that step, and the trace may end
 before it. The clause then holds when it holds past the end of the trace: an
 `always` asks nothing there, and a `sometimes` or `until` has no witness.
 
+A constant of type tau is one value, whose specification is read over finite
+traces too, wherever the constant stands. `{ G F o1[t]:sbf = 0 && G F o1[t] != 0 }:tau`
+has a program over infinite traces and none over finite ones. So under
+`finite` it is 0, and no stream can be equal to it and not 0:
+`sat G (o2[t]:tau = { G F o1[t]:sbf = 0 && G F o1[t] != 0 }:tau && o2[t] != 0)`
+is `F` (over infinite traces `T`).
+
 The operations on constants of type tau keep the start of each operand's
 always statements, those of a complement included: the meet of
 `{ always o1[t] = 0 }:tau` and `{ always o2[t-1] = 0 }:tau` asks `o1[0] = 0`
@@ -1488,13 +1495,16 @@ These go to the LTL pipeline of the next section, which runs `ltlsynt`:
 - a formula asked at the step of an update that reads an earlier step, by a
   fixed position or a past operator, whose value the run no longer gives;
 - over finite traces, a comparison of constants of type `tau` under no temporal
-  operator: they are sets of programs over finite traces there;
+  operator;
 - a command that asks for an output of `ltlsynt`: `ltl-export-strategy`,
   `ltl-export-strategy-file`, `ltl-witness` or `explain`.
 
 `set ltl-fixpoint-route off` (`--ltl-fixpoint-route off`,
-`TAU_LTL_FIXPOINT_ROUTE=off`) sends every formula there. The answers are the
-same; it serves to compare the two.
+`TAU_LTL_FIXPOINT_ROUTE=off`) sends every formula there. It serves to compare
+the two. Two kinds of question are refused there, both over finite traces: a
+read ahead inside `S`, `T`, `once` or `historically`, and one that needs the
+values of a constant `<:c>` of infinitely many values at which a constant of type
+`tau` that reads it is 0. The direct route alone answers them.
 
 ### Realizability algorithm
 

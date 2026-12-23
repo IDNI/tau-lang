@@ -171,6 +171,7 @@ struct ba_descriptor<tau_ba<BaseBAs...>, node<PackBAs...>> {
 	/// and for one whose emptiness is undecided.
 	static std::optional<ba_t> computed_value(const ba_t& x) {
 		if (!tau_ba_detail::is_expression(x)) return std::nullopt;
+		const tau_constant_traces_scope traces;
 		auto fewer = tau_ba_detail::with_fewer_literals<BaseBAs...>(x);
 		const ba_t& v = fewer ? *fewer : x;
 		if (tau_ba_detail::is_expression(v))

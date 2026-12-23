@@ -806,20 +806,19 @@ add_repl_test(sat_cmd-fixpoint_implication_rigid_constant_validity
 add_repl_test(sat_cmd-fixpoint_implication_block_without_constant
 	"sat G(o1[t]:tau != 0 && o1[t]:tau <= { G(o2[t]:sbf != 0) }:tau)"
 	"%1: T" FAIL_REGEX "%1: F|UNKNOWN|Error|Assert|Abort" REQUIRES sbf)
-# Over finite traces the game on codes cannot class a block that reads a
-# constant, and the game on formulas decides: the codes' UNKNOWN is no
-# answer beside that verdict.
+# Over finite traces too the block has a program at d = 0. Where the game on
+# codes cannot class it, the game on formulas decides: the codes' UNKNOWN is
+# no answer beside that verdict.
 add_repl_test(sat_cmd-finite_rigid_constant_in_block_no_superseded_unknown
 	"sat G ((o1[t]:tau != 0 && o1[t]:tau <= { G(i1[t]:sbf & <:d>:sbf = 0) }:tau))"
 	"%1: T" FLAGS --ltl-semantics finite
 	FAIL_REGEX "%1: F|UNKNOWN|Error|Assert|Abort" REQUIRES sbf ltlsynt)
-# A condition on a constant that a block reads, refused over finite traces,
-# is the answer: no UNKNOWN beside it.
-add_repl_test(sat_cmd-finite_block_condition_refusal_is_named
+# Every finite trace has a first step, where i1 can be 1: the block has no
+# program unless d = 0, as over infinite traces.
+add_repl_test(sat_cmd-block_condition_validity_finite
 	"valid { G(i1[t]:sbf & <:d>:sbf = 0) }:tau != 0"
-	"this condition on the constant is not supported yet"
-	FLAGS --ltl-semantics finite
-	FAIL_REGEX "UNKNOWN|%1: |Assert|Abort" REQUIRES sbf ltlsynt)
+	"%1: F" FLAGS --ltl-semantics finite
+	FAIL_REGEX "%1: T|UNKNOWN|not supported yet|Error|Assert|Abort" REQUIRES sbf ltlsynt)
 add_repl_test(sat_cmd-block_condition_validity_infinite
 	"valid { G(i1[t]:sbf & <:d>:sbf = 0) }:tau != 0"
 	"%1: F" FAIL_REGEX "%1: T|UNKNOWN|Error|Assert|Abort" REQUIRES sbf ltlsynt)

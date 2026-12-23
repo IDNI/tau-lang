@@ -120,7 +120,9 @@ made only when a letter needs it.
 
 **Finite traces are infinite traces with an end.** A hidden output `alive` holds up
 to the last step. Reading this into the formula once was simpler than a second game,
-and the system chooses the end, as LTLf wants.
+and the system chooses the end, as LTLf wants. The game with the end in it also gives
+the values of the constants it is won for, as over infinite traces
+(`fixpoint_route_constants`).
 
 **Parts that share no output are games of their own** when the formula reads more than
 8 stream positions (`o1[t]` and `o1[t-1]` are two) or `ltl-compositional` is on. One

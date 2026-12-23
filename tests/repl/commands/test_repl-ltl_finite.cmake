@@ -191,3 +191,77 @@ ltl_semantics_pair(sat_contradiction_from_start
 	"sat G(o1[t]:bv[1] != o1[t]:bv[1])" F F)
 ltl_semantics_pair(valid_tautology_from_start
 	"valid F(o1[t]:bv[1] = o1[t]:bv[1])" T T)
+
+# A constant of type tau is one value, read over finite traces wherever it
+# stands. The specification of _ends has a program over infinite traces and none
+# over finite ones, since the last step cannot hold both values, so it is 0
+# under `finite` and no stream is equal to it and not 0. Read over infinite
+# traces inside a decision, the first question said T: o2 is _ends, o2 is not
+# 0, and _ends is 0.
+set(_ends "{ G F o1[t]:sbf = 0 && G F o1[t]:sbf != 0 }:tau")
+set(_as_value "G (o2[t]:tau = ${_ends} && o2[t] != 0)")
+ltl_semantics_pair(constant_and_stream_agree
+	"realizable G (o2[t]:tau = ${_ends} && o2[t] != 0 && ${_ends} = 0)" F F)
+ltl_semantics_pair(constant_without_program_is_zero "sat ${_ends} = 0" F T)
+ltl_semantics_pair(sat_stream_equal_to_constant "sat ${_as_value}" T F)
+ltl_semantics_pair(realizable_stream_equal_to_constant
+	"realizable ${_as_value}" T F)
+ltl_semantics_pair(valid_stream_equal_to_constant_is_zero
+	"valid G (o2[t]:tau = ${_ends} -> o2[t] = 0)" F T)
+
+# The last step of a finite trace holds o1 = c and o1 != 0, so the constant has
+# a program exactly where c is not 0; over infinite traces at every c. A bv[1]
+# constant is read at each value, an sbf one by the game that holds it.
+set(_ends_at_c "{ G F o1[t]:TYPE = <:c>:TYPE && G F o1[t]:TYPE != 0 }:tau")
+string(REPLACE "TYPE" "bv[1]" _ends_at_bit "${_ends_at_c}")
+string(REPLACE "TYPE" "sbf" _ends_at_sbf "${_ends_at_c}")
+ltl_semantics_pair(stream_equal_to_constant_at_zero
+	"realizable G (o2[t]:tau = ${_ends_at_bit} && o2[t] != 0 && <:c>:bv[1] = 0)" T F)
+ltl_semantics_pair(stream_equal_to_constant_at_one
+	"realizable G (o2[t]:tau = ${_ends_at_bit} && o2[t] != 0 && <:c>:bv[1] != 0)" T T)
+# finite_condition(<name> <question> <infinite T|F> <finite T|F>): over finite
+# traces the direct route alone gives the values of an sbf constant.
+function(finite_condition name cmd infinite finite)
+	foreach(_semantics infinite finite)
+		add_repl_test(ltl_finite-${name}-${_semantics} "${cmd}"
+			": ${${_semantics}}(\r|\n|$)"
+			ENV TAU_LTL_SEMANTICS=${_semantics}
+			FAIL_REGEX "UNKNOWN|not supported yet|Error|Assert|Abort"
+			REQUIRES sbf ltlsynt)
+	endforeach()
+endfunction()
+finite_condition(condition_constant_is_zero
+	"sat ${_ends_at_sbf} = 0 && o2[0]:sbf = 0" F T)
+finite_condition(condition_stream_at_zero
+	"realizable G (o2[t]:tau = ${_ends_at_sbf} && o2[t] != 0 && <:c>:sbf = 0)" T F)
+finite_condition(condition_stream_at_nonzero
+	"realizable G (o2[t]:tau = ${_ends_at_sbf} && o2[t] != 0 && <:c>:sbf != 0)" T T)
+# an input that can be 1 leaves only d = 0
+set(_guards_d "{ G (i1[t]:sbf & <:d>:sbf = 0) }:tau")
+finite_condition(condition_over_an_input_can_hold
+	"realizable G (o2[t]:tau = ${_guards_d} && o2[t] != 0)" T T)
+finite_condition(condition_over_an_input_can_fail "sat ${_guards_d} = 0" T T)
+
+# finite_in_order(<name> <question> <T|F> <question> <F|T>): the two questions
+# in both orders. No question changes the answer to the next one.
+function(finite_in_order name first a second b)
+	add_repl_test(ltl_finite-${name}-in_order "${first}. ${second}"
+		"%1: ${a}.*%2: ${b}" ENV TAU_LTL_SEMANTICS=finite)
+	add_repl_test(ltl_finite-${name}-in_reverse "${second}. ${first}"
+		"%1: ${b}.*%2: ${a}" ENV TAU_LTL_SEMANTICS=finite)
+endfunction()
+
+finite_in_order(constant_then_stream
+	"sat ${_ends} = 0" T "realizable ${_as_value}" F)
+# a set of programs that reads an input is decided as a compiled expression
+set(_difference "(${_ends} & { G (o3[t]:sbf = i1[t]:sbf) }:tau')")
+finite_in_order(difference_then_stream "sat ${_difference} = 0" T
+	"realizable G (o2[t]:tau = ${_difference} && o2[t] != 0)" F)
+# a quantified value inside the constant is eliminated by the normalizer
+set(_some "ex x:tau x = ${_ends} && x != 0")
+finite_in_order(quantified_then_stream "unsat ${_some}" T
+	"realizable G (o2[t]:tau = { ${_some} }:tau && o2[t] != 0)" F)
+# the third stream makes the first question ask one about another constant
+set(_nested "{ G F o1[t]:sbf = 0 && G F o1[t] != 0 && G (o3[t]:tau = { o4[t]:sbf = 0 }:tau && o3[t] != 0) }:tau")
+finite_in_order(nested_constant_then_stream "sat ${_nested} = 0" T
+	"realizable G (o2[t]:tau = ${_nested} && o2[t] != 0)" F)

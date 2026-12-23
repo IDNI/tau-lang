@@ -599,6 +599,25 @@ inline bool ltl_finite_reading() {
 	return ltl_finite_decision || ltl_finite_routing();
 }
 
+/// The extent in which a constant of type tau is decided, normalized, split or
+/// combined with others. Such a constant is one value, the set of the programs
+/// of its specification, so it is read over the traces `ltl-semantics` names
+/// wherever it is asked, also inside an LTL decision, whose own checks read
+/// infinite ones (ltl_finite_routing). Read by the place, `X = 0` held at the
+/// command while a decision found a stream equal to X and not 0.
+struct tau_constant_traces_scope {
+	size_t depth = std::exchange(ltl_decision_depth, 0);
+	bool finite = std::exchange(ltl_finite_decision, false);
+	tau_constant_traces_scope() {}
+	~tau_constant_traces_scope() {
+		ltl_decision_depth = depth;
+		ltl_finite_decision = finite;
+	}
+	tau_constant_traces_scope(const tau_constant_traces_scope&) = delete;
+	tau_constant_traces_scope& operator=(
+		const tau_constant_traces_scope&) = delete;
+};
+
 /// The decisions of compiled sets of programs running on this thread, each one
 /// a program_set_decision_scope.
 inline thread_local size_t program_set_decision_depth = 0;

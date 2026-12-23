@@ -40,9 +40,9 @@ namespace detail {
 template <typename node>
 struct tau_decision_cache {
 	/// Memo of `normalize_tau`: main tree -> normalized main. One table
-	/// per routing: under `ltl-semantics finite` a constant is read over
-	/// finite traces at command level and over infinite ones inside an LTL
-	/// decision (`ltl_finite_routing`), and the normal forms can differ.
+	/// for finite and one for infinite traces (`ltl-semantics`): the normal
+	/// forms can differ, and a constant is read over the same ones wherever
+	/// it is asked (`tau_constant_traces_scope`).
 	static auto& normalize_memo() {
 		using cache_t = subtree_unordered_map<node, tref>;
 		static cache_t& inf = tree<node>::template create_cache<cache_t>();
@@ -50,7 +50,7 @@ struct tau_decision_cache {
 		return ltl_finite_routing() ? fin : inf;
 	}
 	/// Memo of `normalize_for_splitter`: main tree -> normalized formula,
-	/// one table per routing as for `normalize_memo`.
+	/// one table per reading as for `normalize_memo`.
 	static auto& splitter_normalize_memo() {
 		using cache_t = subtree_unordered_map<node, tref>;
 		static cache_t& inf = tree<node>::template create_cache<cache_t>();
@@ -59,7 +59,7 @@ struct tau_decision_cache {
 	}
 	/// The main of a complement built by `operator~` -> the main of the
 	/// element it negates (`negates_realizable`). Simplified complements
-	/// keep that link only under the routing that simplified them.
+	/// keep that link only under the reading that simplified them.
 	static auto& complement_bases() {
 		using cache_t = subtree_unordered_map<node, tref>;
 		static cache_t& inf = tree<node>::template create_cache<cache_t>();
@@ -68,7 +68,7 @@ struct tau_decision_cache {
 	}
 	/// The term of an intersection -> whether the compilation that keeps
 	/// the start of each operand refused it (`main_with_own_starts`). One
-	/// table per routing as for `normalize_memo`: over finite traces the
+	/// table per reading as for `normalize_memo`: over finite traces the
 	/// compilation writes each start as a clause of its own, and refuses
 	/// a literal it cannot write so (compile_program_set).
 	static auto& own_starts_refused() {
@@ -283,6 +283,7 @@ bool decision_awaits_inputs(const tau_ba<BAs...>& x, bool of_one,
 // failure is noted at every boundary that reads it.
 template <typename... BAs>
 static bool has_input_term(const tau_ba<BAs...>& x) {
+	const tau_constant_traces_scope traces;
 	using node = typename tau_ba<BAs...>::node;
 	using tau = tree<node>;
 	if (!is_expression(x)) return false;
@@ -814,6 +815,7 @@ static tref complement_own_starts(tref nnf) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 tau_ba<BAs...> tau_ba<BAs...>::operator~() const {
+	const tau_constant_traces_scope traces;
 	// Inside a run an update the run carries keeps the negation in place
 	// as its main: its normalization, which reads it (read_with_run), then
 	// folds `x & x'` to F. The complement of such an update is one, and it
@@ -1059,6 +1061,7 @@ static result<void> own_starts_refusal(const tau_ba<BAs...>& x) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 tau_ba<BAs...> tau_ba<BAs...>::operator&(const tau_ba<BAs...>& other) const {
+	const tau_constant_traces_scope traces;
 	// an operation on an update the run carries is one (run_update)
 	if (run_update || other.run_update)
 		return tau_ba<BAs...>(tau_ba<BAs...>(*this, false)
@@ -1143,6 +1146,7 @@ tau_ba<BAs...> tau_ba<BAs...>::operator&(const tau_ba<BAs...>& other) const {
 template <typename... BAs>
 requires BAsPack<BAs...>
 tau_ba<BAs...> tau_ba<BAs...>::operator|(const tau_ba<BAs...>& other) const {
+	const tau_constant_traces_scope traces;
 	// as in operator&
 	if (run_update || other.run_update)
 		return tau_ba<BAs...>(tau_ba<BAs...>(*this, false)
@@ -1173,6 +1177,7 @@ tau_ba<BAs...> tau_ba<BAs...>::operator|(const tau_ba<BAs...>& other) const {
 template <typename... BAs>
 requires BAsPack<BAs...>
 tau_ba<BAs...> tau_ba<BAs...>::operator+(const tau_ba<BAs...>& other) const {
+	const tau_constant_traces_scope traces;
 	// as in operator&
 	if (run_update || other.run_update)
 		return tau_ba<BAs...>(tau_ba<BAs...>(*this, false)
@@ -1493,8 +1498,8 @@ result<int> factored_tau_realizable(tref fm) {
 	if (groups < 2) return r.with_value(-1);
 	// drop the merged-away slots
 	std::erase_if(cc, [](const trefs& g) { return g.empty(); });
-	// one memo per routing (finite traces at command level, infinite ones
-	// inside an LTL decision), as for the verdicts of is_zero / is_one
+	// one memo for finite and one for infinite traces, as for the verdicts
+	// of is_zero / is_one
 	using cache_t = subtree_unordered_map<node, bool>;
 	static cache_t& cache_inf = tree<node>::template create_cache<cache_t>();
 	static cache_t& cache_fin = tree<node>::template create_cache<cache_t>();
@@ -1529,7 +1534,7 @@ result<int> factored_tau_valid(tref fm) {
 	result<int> r;
 	trefs units;
 	if (factored_tau_units<node>(fm, units) < 0) return r.with_value(-1);
-	// one memo per routing, as in factored_tau_realizable
+	// one memo per reading, as in factored_tau_realizable
 	using cache_t = subtree_unordered_map<node, bool>;
 	static cache_t& cache_inf = tree<node>::template create_cache<cache_t>();
 	static cache_t& cache_fin = tree<node>::template create_cache<cache_t>();
@@ -1678,7 +1683,7 @@ result<tref> decided_condition(tref cond) {
 // The reading of an update the run carries (read_with_run): whether its
 // normalization is T (@p one) or F. Nothing else is decided, so an
 // expression of such values is 0 only when it is a contradiction of its
-// parts as written, like `x & x'`. One memo per routing, as for the
+// parts as written, like `x & x'`. One memo per reading, as for the
 // decisions below.
 template <typename... BAs>
 result<bool> run_normalizes_to(const tau_ba<BAs...>& x, bool one) {
@@ -1854,6 +1859,7 @@ static result<void> union_sides(const tau_ba<BAs...>& x,
 template <typename... BAs>
 requires BAsPack<BAs...>
 result<bool> tau_ba<BAs...>::is_zero() const {
+	const tau_constant_traces_scope traces;
 	if (!nso_rr.main) return result<bool>{}.with_value(true);
 	if (tau_ba_detail::constant_by_its_form(*this, false))
 		return result<bool>{}.with_value(true);
@@ -1944,10 +1950,8 @@ result<bool> tau_ba<BAs...>::is_zero() const {
 			}
 		return term_is_zero<BAs...>(t);
 	}
-	// A verdict is read over finite traces at command level and over
-	// infinite ones inside an LTL decision under `ltl-semantics finite`,
-	// and the two can differ: one memo per routing, so that the context
-	// that asks first does not answer for the other.
+	// The verdicts over finite and over infinite traces can differ: one
+	// memo for each.
 	using cache_t = subtree_unordered_map<node, bool>;
 	static cache_t& cache_inf = tau::template create_cache<cache_t>();
 	static cache_t& cache_fin = tau::template create_cache<cache_t>();
@@ -1988,6 +1992,7 @@ tau_ba<BAs...> tau_ba<BAs...>::term_constant(bool one) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 result<bool> tau_ba<BAs...>::is_one() const {
+	const tau_constant_traces_scope traces;
 	if (!nso_rr.main) return result<bool>{}.with_value(false);
 	// as in is_zero
 	if (tau_ba_detail::constant_by_its_form(*this, true))
@@ -2040,10 +2045,8 @@ result<bool> tau_ba<BAs...>::is_one() const {
 	// answers another question (`always (i1[t] = 0 || o1[t] = 1)` has an
 	// unrealizable negation and is not valid).
 	if (negates_realizable(*this)) return result<bool>{}.with_value(false);
-	// A verdict is read over finite traces at command level and over
-	// infinite ones inside an LTL decision under `ltl-semantics finite`,
-	// and the two can differ: one memo per routing, so that the context
-	// that asks first does not answer for the other.
+	// The verdicts over finite and over infinite traces can differ: one
+	// memo for each.
 	using cache_t = subtree_unordered_map<node, bool>;
 	static cache_t& cache_inf = tau::template create_cache<cache_t>();
 	static cache_t& cache_fin = tau::template create_cache<cache_t>();
@@ -2519,8 +2522,7 @@ static std::optional<std::vector<dense_order_cell<node>>> dense_order_cells(
 // when it is shown realizable for every value (realizable_for_every_value),
 // else `!W`, W the values the data game of that specification is won for,
 // which holds the constants rigid (ltl_data_game_constants_condition).
-// Nullopt where no such condition is given: the traces are finite, which
-// the data game does not play, or the game gives no exact W.
+// Nullopt where no such condition is given: the game gives no exact W.
 template <typename node>
 result<std::optional<tref>> empty_for_rigid_constants(
 	const program_set_expr<node>& expr, const subtree_map<node, tref>& values)
@@ -2538,7 +2540,6 @@ result<std::optional<tref>> empty_for_rigid_constants(
 	TAU_TRY(bool every, realizable_for_every_value<node>(
 		compiled.formula, compiled.parameters));
 	if (every) return r.with_value(std::optional<tref>(tau::_F()));
-	if (ltl_finite_routing()) return r.with_value(std::nullopt);
 	auto by_data_game = [&]() -> result<tref> {
 		result<tref> r;
 		TAU_TRY(tref target,
@@ -2718,6 +2719,7 @@ result<std::optional<tref>> empty_at_values(
 template <typename... BAs>
 requires BAsPack<BAs...>
 result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
+	const tau_constant_traces_scope traces;
 	using node = typename tau_ba<BAs...>::node;
 	using tau = tree<node>;
 	using namespace tau_ba_detail;
@@ -2954,10 +2956,9 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 	if (cond.value()) return r.with_value(done(*cond.value()));
 	// Otherwise the data game of R, whose regions hold the constants
 	// rigid, gives the values W it is won for: R is empty exactly at !W.
-	// That game plays infinite traces. nullptr when it gives no exact W.
+	// nullptr when it gives no exact W.
 	auto by_data_game = [&]() -> result<tref> {
 		result<tref> r;
-		if (finite) return r.with_value(nullptr);
 		// The compile names its hidden streams `w_ps...`: a session
 		// declaration of such a name must not reach the game.
 		private_session_scope<node> private_session([](const std::string& n) {
@@ -2988,9 +2989,6 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 	append_rejected_candidate(r, "the data game gives no exact condition "
 		"on the constants", TAU_TO_STR(element_term(*re)),
 		std::move(won).report(), false);
-	if (finite) return unsupported_error("over finite traces no decision "
-		"gives the values its part with streams has a program for (the "
-		"data game that gives them plays infinite traces)");
 	return unsupported_error("the data game of its part with streams, "
 		"which holds the constant rigid, gives no exact set of values it "
 		"has a program for");
@@ -3026,6 +3024,7 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 result<std::optional<tref>> tau_one_condition(const tau_ba<BAs...>& x) {
+	const tau_constant_traces_scope traces;
 	using node = typename tau_ba<BAs...>::node;
 	using tau = tree<node>;
 	using namespace tau_ba_detail;
@@ -3097,6 +3096,7 @@ requires BAsPack<BAs...>
 std::optional<tau_ba<BAs...>> tau_map_parameter_formulas(
 	const tau_ba<BAs...>& x, const Transform& transform) {
 	using namespace tau_ba_detail;
+	const tau_constant_traces_scope traces;
 	if (run_values_depth || !x.nso_rr.main || !element_reads_uconst(x))
 		return std::nullopt;
 	tref main = expanded_main(x), term = element_term_tree(x);
@@ -3161,6 +3161,7 @@ bool operator!=(const bool& b, const tau_ba<BAs...>& other) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 result<tau_ba<BAs...>> normalize_tau(const tau_ba<BAs...>& fm) {
+	const tau_constant_traces_scope traces;
 	using node = typename tau_ba<BAs...>::node;
 	using cache = detail::tau_decision_cache<node>;
 	// A qlt constant under a temporal operator: the decisions that would
@@ -3255,6 +3256,7 @@ result<tau_ba<BAs...>> normalize_tau(const tau_ba<BAs...>& fm) {
 /// normalizer's report.
 template <typename node>
 result<tref> normalize_for_splitter(const rr<node>& nso_rr) {
+	const tau_constant_traces_scope traces;
 	using cache = detail::tau_decision_cache<node>;
 	// The main tref identifies the rr only when it carries no rec
 	// relations and calls no definition, so only that case may use the memo.
@@ -3510,6 +3512,7 @@ static std::optional<tau_ba<BAs...>> split_over_read_streams(
 template <typename... BAs>
 requires BAsPack<BAs...>
 result<tau_ba<BAs...>> splitter(const tau_ba<BAs...>& fm, splitter_type) {
+	const tau_constant_traces_scope traces;
 	result<tau_ba<BAs...>> r;
 	const tau_ba<BAs...> e = fm.run_update ? tau_ba<BAs...>(fm, false) : fm;
 	// a part over the streams e reads, when one is proper (parsimony:
@@ -3526,6 +3529,7 @@ result<tau_ba<BAs...>> splitter(const tau_ba<BAs...>& fm, splitter_type) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 tau_ba<BAs...> tau_splitter_one() {
+	const tau_constant_traces_scope traces;
 	using node = typename tau_ba<BAs...>::node;
 	using tau = tree<node>;
 	return tau_ba<BAs...>(temporal_split_guard_avoiding<node>({ tau::_T() }));
@@ -4455,6 +4459,7 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 	parse_tau(const std::string& src, bool as_value)
 {
 	using node = tau_lang::node<tau_ba<BAs...>, BAs...>;
+	const tau_constant_traces_scope traces;
 	using value_t = typename node::constant_with_type;
 	result<value_t> r;
 	tau_stream_typing* typing = tau_stream_typing_in_force;

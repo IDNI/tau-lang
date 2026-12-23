@@ -715,9 +715,7 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 	// The atoms are widened while the streams stand in them, as the
 	// normalizer widens them for the pipeline: an equation with one bare
 	// stream side stores its other side cut to the width of the stream, and
-	// the game puts values in the place of the streams. Before the scope
-	// below: the constants of type tau that are merged on the way are sets
-	// of programs over the traces the question is about.
+	// the game puts values in the place of the streams.
 	if (pack_widening_active<node>()) {
 		TAU_TRY(fm, pack_widen_arithmetic<node>(fuse_constants<node>(fm)));
 	}
@@ -727,13 +725,13 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 	// There is no implicit always: a formula whose only temporal operators
 	// are past ones is played as written, and holds at its start.
 	if (!has_temporal_operator<node>(fm)) {
-		// such a constant is a set of programs over finite traces here,
-		// and over infinite ones in a game
+		// the algebra decides whether a constant of type tau is 0 or
+		// equal to another, the pipeline what stands beside it
 		if (finite && tau::get(fm).find_top([](tref n) {
 			const auto& t = tau::get(n);
 			return t.is_ba_constant()
 				&& is_spec_type<node>(t.get_ba_type()); }))
-			return left("a set of programs over finite traces");
+			return left("a constant of type tau under no temporal operator");
 		for (tref v : tau::get(fm).select_top(
 				is_child<node, tau::io_var>))
 			if (!is_io_initial<node>(v))
@@ -922,6 +920,9 @@ result<std::optional<tref>> won_for(tref fm, bool exact) {
 	}
 	const auto g = r.merge_take(std::move(made)).value();
 	if (!g) return r.with_value(std::nullopt);
+	// the game of a formula over finite traces is one over infinite traces
+	// that hold their end (game_of), as in play
+	const infinite_traces_scope infinite;
 	auto _s = r.open("fixpoint_route");
 	std::shared_ptr<data_game_strategy<node>> won;
 	htref condition;
@@ -1045,7 +1046,6 @@ result<std::optional<tref>> fixpoint_route_constants(tref fm, bool exact) {
 	using tau = tree<node>;
 	result<std::optional<tref>> r;
 	LOG_TRACE << "fixpoint_route_constants/fm: " << LOG_FM(fm);
-	if (ltl_finite_routing()) return r.with_value(std::nullopt);
 	namespace fr = fixpoint_route_detail;
 	const trefs games = fr::games_of<node>(fm);
 	const ltl_part_scope parts(games.size() > 1);

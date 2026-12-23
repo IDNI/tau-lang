@@ -572,8 +572,7 @@ TEST_SUITE("fixpoint route: finite traces") {
 			" && o2[0]:sbf = 0 && (sometimes o2[t] = 1).", false, false);
 	}
 
-	// A set of programs over finite traces is no element of a game, which
-	// reads its constants over infinite ones.
+	// The algebra decides such a comparison without a game.
 	TEST_CASE_FIXTURE(own_session, "a comparison of tau constants alone is left") {
 		finite_traces scope;
 		auto v = fixpoint_route_realizable<node_t>(spec_main(

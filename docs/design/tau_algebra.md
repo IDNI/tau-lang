@@ -134,6 +134,13 @@ decides nothing except in that last case.
   since names enter hashes and hashes decide orders.
 - A specification is anchored at step 0; a value floats (see [time.md](time.md)). A read
   at a fixed step before step 0 inside braces is a value the program chooses.
+- A constant is one value: it is read over the traces `ltl-semantics` names wherever it
+  is asked. A decision reads infinite traces in the checks of its own strategies, so
+  every operation of the algebra opens a `tau_constant_traces_scope`. Without it a
+  constant was 0 at the command and not 0 inside a decision, and memos kept either.
+  The values of `<:c>` at which a constant is 0 over finite traces come from the game
+  that gives the verdict there (`fixpoint_route_constants`), never from one over
+  infinite traces; where it gives none, the condition is refused.
 - `tests/repl/commands/test_repl-atomless.cmake` guards that no `tau`, `sbf`, `qint`
   or `hsb` value is reasoned about as 0 or 1.
 

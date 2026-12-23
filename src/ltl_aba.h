@@ -453,7 +453,8 @@ result<fixpoint_verdict> fixpoint_route_strategy(tref fm,
 /**
  * @brief The values of the uninterpreted constants of @p fm for which the
  * system wins the game of the direct fixpoint route for @p fm asked from
- * step 0, `F` when it wins for none.
+ * step 0, `F` when it wins for none. Over finite traces it is the game whose
+ * verdict fixpoint_route_realizable gives there.
  * @tparam node Tree node type.
  * @param fm The formula, as written.
  * @param exact Give only a condition that is exactly that set of values;
@@ -496,7 +497,8 @@ result<tref> ltl_constants_condition(tref fm);
  * realizable: the condition of the data game decided on class codes or on
  * regions that hold the constants rigid, or read off its won region at the
  * start. Never the condition of the strategy of the abstraction, which may
- * leave out values that keep @p fm.
+ * leave out values that keep @p fm. Over finite traces the game of the direct
+ * fixpoint route alone gives it (fixpoint_route_constants).
  * @tparam node Tree node type.
  * @param fm Formula the game decides.
  * @return The condition, `F` when the game is lost for every value, or
