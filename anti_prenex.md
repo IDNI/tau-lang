@@ -2471,11 +2471,20 @@ TRY_FAST_PATHS(φ, X, ctx) → formula | ⊥:
                               //   this is the consistency check's key
                               //   (below): one elim_memo entry serves both
 
-    if c.free = 0 and c.neg = 0 and c.pos > 0:                         // 2b
+    if c.free = 0 and c.neg = 0 and c.pos > 0
+            and no type of X is a type of points:                      // 2b
         // f₁=0 ∧ f₂=0 ≡ f₁∪f₂=0 (prop:squeeze-pos) + distributing ∧ over ∨, on
         // TERMS of one value type, any BA. c.free = 0 is required: the
         // term-level squeeze cannot carry a formula-level X-free part
-        // through the cross product.
+        // through the cross product. A TYPE OF POINTS (an ω-categorical
+        // order, §7's omcat row) is no BA: x = y is no x + y = 0 there.
+        // What a step only DERIVES holds for points too — they embed into a
+        // BA as distinct elements, so an implication between equations
+        // carries over: TERM_OF as a key, the joins, SIMPLIFY, FOLD_DECIDED,
+        // the pins. A step that claims a value EXISTS does not carry over, a
+        // BA having more elements: those go by the type table (§7), the
+        // common choice asks for a BA row, and 2b asks here. 2a stays: with
+        // one literal a clause it is ∃ over ∨, any type.
         S ← PROJECT_POSITIVES(φ, X, ctx)  // [E₁..E_k] with ∃X.φ ≡ ⋁ ∃X.Eⱼ,
                                           //   each Eⱼ one t = 0 per value type
         return SIMPLIFIED_OR_JOIN(ELIMINATE_BLOCK(E, X, ctx) : E ∈ S)

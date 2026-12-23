@@ -170,8 +170,13 @@ std::optional<tref> try_fast_paths(tref phi, const block& X, ctx<node>& c) {
 	// 2b. `f₁ = 0 ∧ f₂ = 0 ≡ f₁ ∪ f₂ = 0` (prop:squeeze-pos) and ∧ over ∨,
 	// on terms of one value type, in any BA — reaching a clause of one atom
 	// per type with no expansion. An X-free part refutes it: the term-level
-	// squeeze has no way to carry a formula through the cross product.
-	if (k.free == 0 && k.neg == 0 && k.pos > 0) {
+	// squeeze has no way to carry a formula through the cross product. So
+	// does a type of points (an order): `x = y` is no `x + y = 0` there, the
+	// sum and the union being none of its elements.
+	if (k.free == 0 && k.neg == 0 && k.pos > 0
+		&& std::ranges::none_of(types_of<node>(X), [](ba_type_id t) {
+			return pack_type_is_non_aba_omcat<node>(t); }))
+	{
 		// Eager `T` (invariant 7): a `T` among the eliminations
 		// stops the rest of the list from being eliminated at all.
 		join_builder<node, false> acc;
