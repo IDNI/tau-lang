@@ -6833,51 +6833,56 @@ static tref fixed_steps_asked_until_played(tref fm, const int_t from,
 		: rewriter::replace<node>(fm, statements);
 }
 
-// @p fm with each conjunct of an always statement that reads one fixed step only,
-// from step @p from on, written with a clock: `o1[2] = 1` as `[t != 2] || o1[t] = 1`.
-// Asked at every step from @p from on the two say the same. @p fm itself when it
-// has none.
+// @p fm, a specification asked from step @p from on, with the first steps of each
+// conjunct of its always statements that looks back written out at the values the
+// run played (@p played puts them in): `o1[t] = i2[t-1]` from step 2 on, after i2[1] =
+// 1, as `o1[2] = 1 && (o1[t] = i2[t-1] || [t < 3])`. The two say the same after that
+// history. nullptr when nothing looks back, a goal does, a statement nests a
+// temporal operator, a value is missing, or a first step cannot hold.
 template <NodeType node>
-static tref fixed_steps_by_clock(tref fm, const int_t from) {
+static tref first_steps_written_out(tref fm, const int_t from,
+	const auto& played)
+{
 	using tau = tree<node>;
-	subtree_map<node, tref> statements;
-	for (tref aw : tau::get(fm).select_top(is_child<node, tau::wff_always>)) {
-		tref body = tau::trim2(aw);
-		const std::string t = relative_time_variable<node>(body);
-		trefs cs;
+	auto lookback = [](tref n) {
+		return get_max_shift<node>(tau::get(n).select_top(
+			is_child<node, tau::io_var>));
+	};
+	trefs statements;
+	::idni::tau_lang::gather_top_conjuncts<node>(fm, statements);
+	bool changed = false;
+	for (tref& st : statements) {
+		if (lookback(st) == 0) continue;
+		if (!tau::get(st).child_is(tau::wff_always)) return nullptr;
+		tref body = tau::trim2(st);
+		if (goal_body_nests_temporal<node>(body)) return nullptr;
+		trefs cs, out;
 		::idni::tau_lang::gather_top_conjuncts<node>(body, cs);
-		bool changed = false;
-		for (tref& c : cs) {
-			if (goal_body_nests_temporal<node>(c)
-				|| tau::get(c).find_top(is<node, tau::constraint>))
-					continue;
-			std::set<int_t> steps;
-			bool fixed = true;
-			subtree_map<node, tref> now;
-			for (tref v : tau::get(c).select_top(
-				is_child<node, tau::io_var>))
-			{
-				if (!is_io_initial<node>(v)) { fixed = false; break; }
-				steps.insert(get_io_time_point<node>(v));
-				const size_t type = tau::get(v).get_ba_type();
-				tref name = get_var_name_node<node>(v);
-				now.emplace(v, tau::trim(tau::get(v).is_input_variable()
-					? build_in_var_at_t<node>(name, type, t)
-					: build_out_var_at_t<node>(name, type, t)));
+		for (tref c : cs) {
+			const int_t k = lookback(c);
+			if (k == 0) { out.push_back(c); continue; }
+			for (int_t u = from; u < from + k; ++u) {
+				auto at = tau_lang::update_to_time_point<node>(
+					decide_time_constraints<node>(c, u), u);
+				if (!at.has_value()) return nullptr;
+				tref step = played(at.value());
+				if (tau::get(step).equals_T()) continue;
+				if (tau::get(step).equals_F()) return nullptr;
+				for (tref v : tau::get(step).select_top(
+					is_child<node, tau::io_var>))
+						if (is_io_initial<node>(v)
+							&& get_io_time_point<node>(v) < from)
+								return nullptr;
+				out.push_back(step);
 			}
-			if (!fixed || steps.size() != 1 || *steps.begin() < from)
-				continue;
-			c = tau::build_wff_or(tau::build_wff_ctn_neq(
-				tau::get(tau::ctnvar, t),
-				tau::get_num(static_cast<size_t>(*steps.begin()))),
-				rewriter::replace<node>(c, now));
-			changed = true;
+			out.push_back(tau::build_wff_or(c, tau::build_wff_ctn_lt(
+				tau::get(tau::ctnvar, relative_time_variable<node>(body)),
+				tau::get_num(static_cast<size_t>(from + k)))));
 		}
-		if (changed) statements.emplace(aw, tau::build_wff_always(
-			build_wff_and<node>(cs)));
+		st = tau::build_wff_always(build_wff_and<node>(out));
+		changed = true;
 	}
-	return statements.empty() ? fm
-		: rewriter::replace<node>(fm, statements);
+	return changed ? build_wff_and<node>(statements) : nullptr;
 }
 
 // The step @p t of @p f, a continuation that holds its time constraints as
@@ -12917,19 +12922,20 @@ result<typename interpreter<node>::update_plan>
 		}
 		// a copy: a candidate may be inserted after this one
 		const candidate cand = candidates[ci];
-		// A candidate that asks something of one fixed step is asked again
-		// with that step written as a clock, right after it, so only when it
-		// was refused: the game from the values already played can lose the
-		// one and win the other, though they mean the same.
-		if (tref clocked = fixed_steps_by_clock<node>(played(cand.fm),
-				(int_t)time_point);
-			clocked != played(cand.fm) && seen.insert(clocked).second)
+		// A candidate that looks back is asked again with its first steps
+		// written out at the values played, right after it, so only when it
+		// was refused: the game from the values already played is called
+		// lost where some other history loses it.
+		if (tref written = time_point == 0 ? nullptr
+				: first_steps_written_out<node>(played(cand.fm),
+					(int_t)time_point, played);
+			written && seen.insert(written).second)
 		{
 			candidate c = cand;
-			c.fm = clocked;
+			c.fm = written;
 			c.base.clear();
 			c.running.clear();
-			if (update_alone.contains(cand.fm)) update_alone.insert(clocked);
+			if (update_alone.contains(cand.fm)) update_alone.insert(written);
 			candidates.insert(candidates.begin()
 				+ static_cast<std::ptrdiff_t>(ci + 1), std::move(c));
 		}
