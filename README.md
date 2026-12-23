@@ -2343,7 +2343,8 @@ alone or in an expression: `(o1[t] = 1 && o1[t-1] = 1) || o1[t] = 1` asks
 o1[t] = 1) }:tau = { always o1[t] = 1 }:tau` is valid. In an expression over
 infinite traces, two constants of one `always` or `sometimes` statement each,
 without a time constraint in it, are the same value when the bodies are equivalent
-formulas, however each is written. Where one body implies the other, the one
+formulas, however each is written, and a constant of several statements is the
+intersection of the constants of each. Where one body implies the other, the one
 constant is `<=` the other. A formula that
 calls a definition with a read back is refused (9 above), and the first steps of an
 update are described in [Pointwise revision](#pointwise-revision).

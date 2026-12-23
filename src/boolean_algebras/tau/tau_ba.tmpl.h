@@ -3477,8 +3477,14 @@ static literal_statement statement_of_literal(const tau_ba<BAs...>& x) {
 		|| ltl_finite_reading()) return {};
 	use_hooks_guard<node> hooks_off(false);
 	literal_statement s;
-	s.always = !tau::get(m).child_is(tau::wff_sometimes);
-	if (!s.always) s.body = tau::get(m)[0].first();
+	// `F a || F b` is `F (a || b)`, and `G a && G b` is `G (a && b)`
+	const trefs either = get_dnf_wff_clauses<node>(m);
+	s.always = !std::ranges::all_of(either, [](tref c) {
+		return tau::get(c).child_is(tau::wff_sometimes); });
+	if (!s.always) for (tref c : either) {
+		tref b = tau::get(c)[0].first();
+		s.body = s.body ? tau::build_wff_or(s.body, b) : b;
+	}
 	else for (tref c : get_cnf_wff_clauses<node>(m)) {
 		tref b = tau::get(c).child_is(tau::wff_always)
 			? tau::get(c)[0].first() : c;
@@ -3493,6 +3499,29 @@ static literal_statement statement_of_literal(const tau_ba<BAs...>& x) {
 	return s;
 }
 
+// The statements over infinite traces a literal is the intersection of, as `{ A
+// && B }` is `{ A } & { B }`: its `always` statements as one, and each other
+// statement. None when it is read as it is.
+template <typename... BAs>
+static trefs statements_of_literal(const tau_ba<BAs...>& x) {
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	tref m = element_main(x);
+	if (!m || is_expression(x) || !x.nso_rr.rec_relations.empty()
+		|| ltl_finite_reading() || reads_definitions<node>(m)) return {};
+	use_hooks_guard<node> hooks_off(false);
+	trefs statements;
+	tref always = nullptr;
+	for (tref c : get_cnf_wff_clauses<node>(m)) {
+		if (tau::get(c).child_is(tau::wff_always)
+			|| !tau::get(c).find_top(is_temporal_quantifier<node>))
+			always = always ? tau::build_wff_and(always, c) : c;
+		else statements.push_back(c);
+	}
+	if (always) statements.push_back(always);
+	return statements;
+}
+
 // The function a term of type tau is of its literals, atom i the i-th
 // literal met from the left, and how often it writes a literal. A subterm
 // is read once, however often the term holds it: the operations share
@@ -3505,6 +3534,10 @@ static literal_statement statement_of_literal(const tau_ba<BAs...>& x) {
 // literal asks at step 0 is read conjunct by conjunct, so its decision there
 // can depend on how it is written, and it was another value than itself
 // written otherwise.
+//
+// A literal of several statements is read as the intersection of them when
+// @p apart is set. A term is read so when one literal holds several and one
+// reads a value before step 0 (@p several, @p open).
 template <typename... BAs>
 struct term_function {
 	using node = typename tau_ba<BAs...>::node;
@@ -3519,9 +3552,26 @@ struct term_function {
 	bool undecided = false; // whether a body implies another
 	// what holds of the literals: `x' | y` for each x below a y
 	data_bdd::id related = data_bdd::T;
+	bool apart = false, several = false, open = false;
+
+	part literal(tref t, const std::optional<tau_ba<BAs...>>& e) {
+		const trefs of = e ? statements_of_literal(*e) : trefs{};
+		if (of.size() > 1) several = true, open = open
+			|| !start_at_step_zero<node>(element_main(*e)).has_value();
+		if (!apart || of.size() < 2) return atom(t, e);
+		part p{ data_bdd::T, 0 };
+		for (tref m : of) {
+			const part q = read(element_term(
+				tau_ba<BAs...>(tau::geth(m))));
+			p.f = s.bdd.conj(p.f, q.f);
+			p.occurrences += q.occurrences;
+		}
+		return p;
+	}
 
 	part atom(tref t, const std::optional<tau_ba<BAs...>>& e) {
 		const auto a = e ? statement_of_literal(*e) : literal_statement{};
+		open = open || a.open;
 		// an `always` can be below a `sometimes`, and not the other way
 		auto below = [&](const literal_statement& x,
 			const literal_statement& y)
@@ -3562,7 +3612,7 @@ struct term_function {
 			// a constant that is an expression is what it holds
 			auto e = constant_of_term<BAs...>(t);
 			if (e && is_expression(*e)) p = read(element_term_tree(*e));
-			else p = atom(t, e);
+			else p = literal(t, e);
 		} else if (c.is(tau::bf_neg)) {
 			p = read(c.first());
 			p.f = s.bdd.neg(p.f);
@@ -3623,8 +3673,14 @@ tref term_with_fewer_literals(tref t) {
 	static cache_t& memo_fin = tau::template create_cache<cache_t>();
 	cache_t& memo = ltl_finite_reading() ? memo_fin : memo_inf;
 	if (auto it = memo.find(t); it != memo.end()) return it->second;
-	term_function<BAs...> fn;
-	auto p = fn.read(t);
+	std::optional<term_function<BAs...>> function(std::in_place);
+	auto p = function->read(t);
+	if (function->several && function->open) {
+		function.emplace();
+		function->apart = true;
+		p = function->read(t);
+	}
+	auto& fn = *function;
 	// 0 or 1 for all the sets the literals can be
 	if (!fn.unread && fn.related != data_bdd::T) {
 		auto& bdd = fn.s.bdd;

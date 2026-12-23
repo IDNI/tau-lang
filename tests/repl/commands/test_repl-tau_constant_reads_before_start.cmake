@@ -440,6 +440,25 @@ same_statement_test(implied "valid ${_follows} <= ${_keeps}" T F)
 same_statement_test(implied_not_back "valid ${_keeps} <= ${_follows}" F T)
 same_statement_test(implied_sometimes
 	"valid ${_follows} <= {sometimes (o1[t]:sbf = o1[t-1]:sbf || o3[t]:sbf = 1)}:tau" T F)
+# A constant that joins a `sometimes` and an `always` is compared statement by
+# statement.
+set(_a "({sometimes (((o2[t-1]:bv[1] = 0) || (o2[t]:bv[1] = 1)) && ((o2[t]:bv[1] = 0) || (o1[t-1]:bv[1] = o1[t-2]:bv[1])))}:tau & {always (((o1[t-1]:bv[1] = o1[t-2]:bv[1]) || (o1[t]:bv[1] = 0)) && ((o1[t-1]:bv[1] = o1[t]:bv[1]) && (o1[t]:bv[1] = o3[t]:bv[1])))}:tau)")
+set(_b "({sometimes (((o2[t-1]:bv[1] = 0) || (o2[t]:bv[1] = 1)) && ((o1[t-1]:bv[1] = o1[t-2]:bv[1]) || (o2[t]:bv[1] = 0)))}:tau & {always (((((o1[t-1]:bv[1] = o1[t-2]:bv[1]) || (o1[t]:bv[1] = 0)) && ((o1[t-1]:bv[1] = o1[t]:bv[1]) && (o1[t]:bv[1] = o3[t]:bv[1]))) && (o2[t-1]:bv[1] = 0)) || ((((o1[t-1]:bv[1] = o1[t-2]:bv[1]) || (o1[t]:bv[1] = 0)) && ((o1[t-1]:bv[1] = o1[t]:bv[1]) && (o1[t]:bv[1] = o3[t]:bv[1]))) && (!(o2[t-1]:bv[1] = 0))))}:tau)")
+same_statement_test(joined_1_below "valid ${_a} <= ${_b}" T F)
+same_statement_test(joined_1_above "valid ${_b} <= ${_a}" T F)
+same_statement_test(joined_1_equal "valid ${_a} = ${_b}" T F)
+set(_a "({sometimes (((o1[t-2]:bv[1] = 0) && (o2[t]:bv[1] = 0)) || (o1[t-2]:bv[1] = o3[t-1]:bv[1]))}:tau & {always ((o1[t-1]:bv[1] = 1) || ((o2[t-2]:bv[1] = 1) && (o1[t-1]:bv[1] = o3[t-1]:bv[1])))}:tau)")
+set(_b "({sometimes ((((o1[t-2]:bv[1] = 0) && (o2[t]:bv[1] = 0)) || (o1[t-2]:bv[1] = o3[t-1]:bv[1])) && ((((o1[t-2]:bv[1] = 0) && (o2[t]:bv[1] = 0)) || (o1[t-2]:bv[1] = o3[t-1]:bv[1])) || ((o2[t]:bv[1] = 0) || (o1[t]:bv[1] = o2[t-1]:bv[1]))))}:tau & {always (((o1[t-1]:bv[1] = 1) || (o2[t-2]:bv[1] = 1)) && ((o1[t-1]:bv[1] = 1) || (o1[t-1]:bv[1] = o3[t-1]:bv[1])))}:tau)")
+same_statement_test(joined_2_below "valid ${_a} <= ${_b}" T F)
+same_statement_test(joined_2_above "valid ${_b} <= ${_a}" T F)
+same_statement_test(joined_2_equal "valid ${_a} = ${_b}" T F)
+set(_a "({sometimes (((o1[t]:sbf = 1) || (o2[t]:sbf = 1)) && ((o1[t-1]:sbf = o2[t-2]:sbf) || (o1[t]:sbf = 1)))}:tau & {always ((o1[t-2]:sbf = 1) && ((o2[t]:sbf = 0) && (o1[t-1]:sbf = 1)))}:tau)")
+set(_b "({sometimes (((((o1[t]:sbf = 1) || (o2[t]:sbf = 1)) && ((o1[t-1]:sbf = o2[t-2]:sbf) || (o1[t]:sbf = 1))) && ((o2[t-1]:sbf = o2[t]:sbf) && (o2[t-1]:sbf = 1))) || ((((o1[t]:sbf = 1) || (o2[t]:sbf = 1)) && ((o1[t-1]:sbf = o2[t-2]:sbf) || (o1[t]:sbf = 1))) && (!((o2[t-1]:sbf = o2[t]:sbf) && (o2[t]:sbf = 1)))))}:tau & {always (((((o2[t]:sbf = 0) && (o1[t-1]:sbf = 1)) || (o1[t]:sbf = 0)) && (((o2[t]:sbf = 0) && (o1[t-1]:sbf = 1)) || (!(o1[t]:sbf = 0)))) && ((o1[t-2]:sbf = 1) && ((o1[t-2]:sbf = 1) || ((o2[t]:sbf = 1) && (o1[t-2]:sbf = o1[t-1]:sbf)))))}:tau)")
+same_statement_test(joined_3_below "valid ${_a} <= ${_b}" T F)
+same_statement_test(joined_3_above "valid ${_b} <= ${_a}" T F)
+same_statement_test(joined_3_equal "valid ${_a} = ${_b}" T F)
+same_statement_test(joined_other_sometimes
+	"valid {(sometimes o1[t]:sbf = o1[t-1]:sbf) && (always o2[t]:sbf = o2[t-1]:sbf)}:tau = {(sometimes o1[t]:sbf = o3[t-1]:sbf) && (always o2[t]:sbf = o2[t-1]:sbf)}:tau" F T)
 # controls: statements that differ stay two literals
 set(_holds "{always o1[t]:sbf = o1[t-1]:sbf}:tau")
 set(_other "{always o1[t]:sbf = o2[t-1]:sbf}:tau")
