@@ -21,6 +21,7 @@
 #include "early_time.h"
 #include "output_choices.h"
 #include "output_rules.h"
+#include "pointwise_revision.h"
 
 #include <array>
 #include <deque>
@@ -31,6 +32,7 @@
 #include <mutex>
 #include <set>
 #include <optional>
+#include <span>
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
@@ -857,6 +859,24 @@ struct run_revision {
 	/// It describes ubt_ctn and goes with it: update() sets both from the
 	/// plan, reset() keeps both, or builds the parts anew and clears it.
 	std::unordered_map<tref, tref> body_played_;
+	/// The rules of the run as they were written, once an update changed
+	/// it: those of the updates, the newest first, then those of the
+	/// specification the first of them found. A rule goes with the last
+	/// alternative that holds it, where an update replaces a part as a
+	/// whole. Empty before the first update, and for a run the data game
+	/// plays.
+	std::vector<pwr_written_rules> written_rules_;
+	/// What written_rules_ ask of a step before the last step they read
+	/// (pwr_rules_asked_later), and per part of ubt_ctn which of them.
+	struct later_rules {
+		pwr_later_rules all;
+		std::vector<std::vector<size_t>> of_part;
+		/// Per part, the names of its outputs.
+		std::vector<std::set<std::string>> outputs;
+	};
+	/// Made by the first step after a change of written_rules_ or ubt_ctn;
+	/// nullptr until then.
+	std::shared_ptr<const later_rules> later_rules_;
 	/// Highest fixed position (o[3]) the spec reads.
 	int_t highest_initial_pos = 0;
 	/// Largest backward shift (o[t-k]) the spec reads.
@@ -1139,6 +1159,8 @@ private:
 	using typename run_revision<node>::part_steps;
 	using run_revision<node>::part_steps_;
 	using run_revision<node>::body_played_;
+	using run_revision<node>::written_rules_;
+	using run_revision<node>::later_rules_;
 	using run_revision<node>::highest_initial_pos;
 	using run_revision<node>::lookback;
 	using run_revision<node>::fixed_inputs_;
@@ -2048,6 +2070,9 @@ private:
 		rules_registry rule_parts;
 		/// The parts of ubt_ctn the plan made of choices (choice_parts_).
 		choices_registry choice_parts;
+		/// The rules of the revised run as they were written
+		/// (written_rules_); empty for a plan of the data game.
+		std::vector<pwr_written_rules> written_rules;
 		// The union-find's move constructor is explicit, so the members
 		// are direct-initialized here rather than brace-aggregated.
 		update_plan(std::vector<htrefs>&& c,
@@ -2209,6 +2234,64 @@ private:
 	/// in place of an undecided one. The report carries the probes tried
 	/// along the way.
 	result<std::optional<size_t>> first_solvable_alternative(size_t part);
+
+	/// @brief Whether @p fm, an alternative of a part at formula_time_point,
+	/// has a solution at the current time point under the current memory;
+	/// nothing when a probe of it gave up. @p probes gets each path tried
+	/// that did not solve, with its report.
+	result<std::optional<bool>> solves_at_step_(tref fm,
+		std::vector<std::pair<tref, report>>& probes);
+
+	/// @brief The rules of later_rules_ that ask something of the outputs of
+	/// part @p part, as positions in it: none for a part no update touched,
+	/// whose executable form leaves an answer to every later step, none for a
+	/// registered part, and none for one with the state of a strategy, which
+	/// a step solves together with the others of that kind.
+	result<std::span<const size_t>> rules_asked_later_(size_t part);
+
+	/// @brief The rules of an update that share outputs (pwr_parts_of_rules),
+	/// one formula per stretch of steps, as a step is asked that they go on, for
+	/// each step or run of steps at which that is the same, the earlier steps
+	/// first.
+	///
+	/// What each rule asks before its last step (pwr_rules_asked_later) does
+	/// not say whether a value starts a chain that ends badly: with `o2 = o1'`
+	/// and `o3 = o2'`, o1 = 1 has an o2 at the next step, and o3 two steps later
+	/// has no answer where it must be 0. The executable form of the rules
+	/// together says it.
+	///
+	/// From the last change of a time constraint on it is the executable form
+	/// of the rules. Before that it is found from the end of each stretch
+	/// back: `[t < 6] -> o7 = 0` with `o7 = o6'` asks for o6 = 0 up to step 4
+	/// and for nothing at step 5. A step with nothing to ask is left out.
+	static result<std::vector<pwr_written_rules::whole>> whole_by_step_(
+		const std::vector<pwr_stretch>& stretches);
+
+	/// @brief Puts before the rules of each update in @p later, where an
+	/// older text asks something, what the step is asked so that the update
+	/// goes on after it (whole_by_step_, pwr_go_on_after), where it can
+	/// beside the newer ones (pwr_go_on_beside). So an older rule is not
+	/// asked for at the cost of a later step of the update.
+	///
+	/// Rules of an update without a common output are asked for apart, so
+	/// where a newer update overrules some of them for good the others still
+	/// are. And they are asked for only where they share a part of ubt_ctn
+	/// with what an older text asks: no other step can be taken from them.
+	/// @param later What single rules ask; gets the questions of the updates.
+	/// @param parts The outputs of the parts of ubt_ctn that ask something.
+	result<void> ask_updates_whole_(pwr_later_rules& later,
+		const std::vector<std::set<std::string>>& parts);
+
+	/// @brief The formula @p chosen that part @p part plays at this step,
+	/// with what its rules ask of the step before the last step they read:
+	/// that there are later values with which they hold.
+	///
+	/// The newer rules are asked first, and each only where it has an answer
+	/// with @p chosen and the ones before it: one without gives way. So the
+	/// step plays nothing else than @p chosen allows, whichever alternative
+	/// that is. Where the update alone plays, because a rule was overruled
+	/// at the step before, the rule is asked for again from this step on.
+	result<tref> with_rules_asked_later_(size_t part, tref chosen);
 
 	/// What one probe of first_solvable_alternative found, kept to be
 	/// replayed: the pick and the report of the probe.

@@ -343,6 +343,27 @@ static bool reads_steps_before(const tau_ba<BAs...>& x) {
 	return false;
 }
 
+// Whether the literal @p x looks back (`x[t-k]`) and asks something only at steps
+// its lookback reaches before step 0: `G ([t = 0] -> o1[t] = o2[t-1])`. As a
+// specification it is met by every program, since a clause starts at its deepest
+// lookback. As an update it reads the steps of the run before it, and asks o1 at
+// the step it takes effect at. So such a value is read by its normalization alone
+// too (read_with_run), or the update would be T and do nothing.
+template <typename... BAs>
+static bool asks_before_its_lookback(const tau_ba<BAs...>& x) {
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	if (!x.nso_rr.main || is_expression(x)) return false;
+	const auto& main = tau::get(x.nso_rr.main->get());
+	if (main.equals_T() || !main.find_top(is<node, tau::constraint>))
+		return false;
+	if (get_max_shift<node>(main.select_top(is_child<node, tau::io_var>)) <= 0)
+		return false;
+	auto decided = normalize_tau(x);
+	return decided.has_value() && decided.value().nso_rr.main
+		&& tau::get(decided.value().nso_rr.main->get()).equals_T();
+}
+
 // The most complements one intersection holds in an expression and in its
 // complement, with the complements pushed to the literals; nullopt when
 // every intersection is empty whatever the inputs (it holds `F` or `T'`).

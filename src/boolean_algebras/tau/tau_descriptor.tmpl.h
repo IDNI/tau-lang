@@ -142,13 +142,15 @@ struct ba_descriptor<tau_ba<BaseBAs...>, node<PackBAs...>> {
 
 	/// @p x as an update the run carries (tau_ba::run_update), when its
 	/// specification, or one of the literals of its expression, reads a
-	/// step before the one it is read at; nullopt when it reads none or is
-	/// marked already. An expression (a union, a complement, ...) is an
+	/// step before the one it is read at through a past operator, or asks
+	/// something only at steps its lookback reaches before its start;
+	/// nullopt when it does neither or is marked already. An expression (a union, a complement, ...) is an
 	/// update too: the run compiles it into one specification with hidden
 	/// streams before it revises (interpreter::update_specification).
 	static std::optional<ba_t> as_run_update(const ba_t& x) {
-		if (x.run_update || !tau_ba_detail::reads_steps_before(x))
-			return std::nullopt;
+		if (x.run_update || (!tau_ba_detail::reads_steps_before(x)
+			&& !tau_ba_detail::asks_before_its_lookback(x)))
+				return std::nullopt;
 		return ba_t(x, true);
 	}
 
