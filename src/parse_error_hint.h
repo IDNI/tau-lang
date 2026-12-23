@@ -1018,13 +1018,14 @@ inline size_t find_comparison(std::string_view t, size_t from, size_t to) {
 }
 
 /// Where the formula starts that @p to stands in: behind the last operator
-/// between formulas (`&&`, `->`, `until`, `U`, ...) of @p t from @p from on and
-/// before @p to that stands in no bracket opened there; @p from when there is
-/// none.
+/// between formulas (`&&`, `->`, `until`, `U`, `C ? A : B`, ...) of @p t from
+/// @p from on and before @p to that stands in no bracket opened there; @p from
+/// when there is none. A `:` with no blank beside it gives a type.
 inline size_t formula_start(std::string_view t, size_t from, size_t to) {
 	static constexpr auto words = std::to_array<std::string_view>({ "until",
 		"release", "weak_until", "since", "trigger", "U", "R", "W", "S" });
 	size_t depth = 0, start = from;
+	bool choice = false;
 	to = std::min(to, t.size());
 	for (size_t k = from; k < to; ++k) {
 		const char c = t[k], n = k + 1 < to ? t[k + 1] : ' ';
@@ -1039,11 +1040,15 @@ inline size_t formula_start(std::string_view t, size_t from, size_t to) {
 			k = e - 1;
 		}
 		else if (depth) continue;
+		else if (c == '?') choice = true, start = k + 1;
+		else if (c == ':' && choice && k > from
+			&& (is_blank(t[k - 1]) || is_blank(n))) start = k + 1;
+		else if (t.substr(k, 3) == "<->") start = k + 3, k += 2;
 		else if ((c == n && (c == '&' || c == '|' || c == '^'))
 			|| (c == '-' && n == '>') || (c == '<' && n == '-'))
 				start = k + 2, ++k;
 	}
-	return start;
+	return std::min(start, to);
 }
 
 /// Whether @p t ends with an operator that joins or governs formulas.
@@ -1228,18 +1233,17 @@ inline std::string foreign_syntax_hint(std::string_view t, size_t stop) {
 			return "formulas are joined by `&&` (and) or `||` (or), not by "
 				"`,`";
 	if (comparison && !missing) {
+		const size_t part = formula_start(t, from, stop);
 		size_t depth = 0, joined = std::string_view::npos;
-		for (size_t k = stop; k-- > from; ) {
+		for (size_t k = stop; k-- > part; ) {
 			const char d = t[k];
 			if (d == ')' || d == ']') ++depth;
 			else if (d == '(' || d == '[') --depth;
 			else if (depth || (d != '&' && d != '|' && d != '^')) continue;
-			else if (k > from && t[k - 1] == d) break; // `&&`, `||`, `^^`
 			else { joined = k; break; }
 		}
 		if (joined != std::string_view::npos) {
 			// the comparison before it
-			const size_t part = formula_start(t, from, joined);
 			if (find_comparison(t, part, joined) != std::string_view::npos) {
 				const std::string op(1, t[joined]);
 				return "`" + op + "` joins the values beside it; two "

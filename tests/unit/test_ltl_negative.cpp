@@ -541,6 +541,21 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 		CHECK(hint_at("sat (x | y) = 1 & z @= 0")
 			== "`&` joins the values beside it; two comparisons are joined "
 				"by `&&`");
+		// the `&` of another formula, behind `->`, `<->`, `?` and `:`, joins
+		// values as it should
+		for (const char* line : {
+			"sat G (o1[t] = i1[t] | i2[t] <-> o2[t] = 1 @= 0)",
+			"sat G (o1[t] = i1[t] & i2[t] -> o2[t] = 1 @= 0)",
+			"sat G (i1[t] = 1 ? o1[t] = i2[t] & i3[t] : o1[t] = 0 @= 1)",
+			"sat a = 0 <-> b & c = 0 @= 1" })
+		{
+			CAPTURE(line);
+			CHECK(hint_at(line).starts_with("a comparison has two sides"));
+		}
+		CHECK(hint_at("sat a = 0 ? b = 0 : b = 0 & c @= 0")
+			.starts_with("`&` joins the values beside it"));
+		CHECK(hint_at("sat a = 0 -> b:sbf = 0 & c @= 0")
+			.starts_with("`&` joins the values beside it"));
 		// no comparison before it: another fault
 		CHECK(hint_at("sat x & y = 0 @= 1").find("joins the values")
 			== std::string::npos);
