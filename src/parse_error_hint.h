@@ -1168,26 +1168,27 @@ inline bool is_formula_operator_end(std::string_view t) {
 		- std::min<size_t>(t.size(), 32))), re);
 }
 
-/// The hint for a sign of printed logic (`≠`, `∀`) at @p stop, or "".
+/// The hint for a sign of printed logic (`\u2260`, `\u2200`) at @p stop, or "".
+/// Not in braces: a constant has the signs of its type.
 inline std::string printed_sign_hint(std::string_view t, size_t stop) {
 	struct printed { std::string_view sign, typed; };
 	static constexpr auto signs = std::to_array<printed>({
-		{ "\u2260", "!=" }, { "\u2264", "<=" }, { "\u2265", ">=" },
-		{ "\u2227", "&&" }, { "\u2228", "||" }, { "\u00ac", "!" },
-		{ "\u2192", "->" }, { "\u21d2", "->" }, { "\u2194", "<->" },
-		{ "\u21d4", "<->" }, { "\u2200", "all" }, { "\u2203", "ex" },
-		{ "\u25a1", "G" }, { "\u25c7", "F" }, { "\u25ca", "F" },
-		{ "\u2212", "-" }, { "\u2013", "-" }, { "\u00d7", "*" },
-		{ "\u2229", "&" }, { "\u222a", "|" }, { "\u2295", "^" },
-		{ "\u2019", "'" } });
-	for (const printed& p : signs)
-		if (t.substr(std::min(stop, t.size())).starts_with(p.sign)) {
-			// a blank stands behind a word
-			const bool word = p.typed == "all" || p.typed == "ex";
-			return "`" + std::string(p.sign) + (word ? "x` is written `"
-				: "` is written `") + std::string(p.typed)
-				+ (word ? " x`" : "`");
-		}
+		{ "\u2260", "`!=`" }, { "\u2264", "`<=`" }, { "\u2265", "`>=`" },
+		{ "\u2227", "`&&` between formulas, and `&` between values" },
+		{ "\u2228", "`||` between formulas, and `|` between values" },
+		{ "\u00ac", "`!` before a formula, and `x'` for a value x" },
+		{ "\u2192", "`->`" }, { "\u21d2", "`->`" }, { "\u2194", "`<->`" },
+		{ "\u21d4", "`<->`" }, { "\u2200", "`all`, as in `all x (...)`" },
+		{ "\u2203", "`ex`, as in `ex x (...)`" }, { "\u25a1", "`G`" },
+		{ "\u25c7", "`F`" }, { "\u25ca", "`F`" }, { "\u2212", "`-`" },
+		{ "\u2013", "`-`" }, { "\u00d7", "`*`" }, { "\u2229", "`&`" },
+		{ "\u222a", "`|`" }, { "\u2295", "`^`" }, { "\u2019", "`'`" } });
+	stop = std::min(stop, t.size());
+	const size_t brace = t.substr(0, stop).find_last_of("{}");
+	if (brace != t.npos && t[brace] == '{') return {};
+	for (const printed& p : signs) if (t.substr(stop).starts_with(p.sign))
+		return "`" + std::string(p.sign) + "` is written "
+			+ std::string(p.typed);
 	return {};
 }
 
@@ -1278,11 +1279,14 @@ inline std::string foreign_syntax_hint(std::string_view t, size_t stop) {
 		while (k < t.size() && is_blank(t[k])) ++k;
 		if (k < t.size() && (word_char(t[k]) || t[k] == '{' || t[k] == '('
 			|| t[k] == '<')) return "the opposite of a value is written "
-				"`neg(x)`, and a negative number `{-5}`";
+				"`neg(x)`, and a negative number of a signed type `{-5}`";
 	}
 	// `y = !x[t]`, `~x[t]`
-	if (c == '~' || (c == '!' && next != '=' && next != '<' && next != '>'
-		&& (!sign.empty() || ahead.ends_with('(') || ahead.ends_with(','))))
+	const size_t behind = t.find_first_not_of(" \t\r\n", stop + 1);
+	if (c == '~' || (c == '!' && behind != t.npos && (word_char(t[behind])
+			|| t[behind] == '(' || t[behind] == '{')
+		&& ((!sign.empty() && sign != "!") || ahead.ends_with('(')
+			|| ahead.ends_with(','))))
 	{
 		static const std::regex re_operand(R"(^.\s{0,8}([A-Za-z]\w{0,64})"
 			R"((?:\[[^\[\]]{0,32}\])?))");
@@ -1293,24 +1297,36 @@ inline std::string foreign_syntax_hint(std::string_view t, size_t stop) {
 		return "the complement of a value is written `"
 			+ (named ? m[1].str() : "x") + "'`, and `!` negates a formula";
 	}
-	// `x[2t]`, `x[t*2]`
+	// `x[2t]`, `x[t*2]`, `x[2*t]`; `x:bv[8]` and `(bv[8]) x` have a width there
 	if (bracket != std::string_view::npos && t[bracket] == '[' && bracket > 0
-		&& word_char(t[bracket - 1]) && (((c == '*' || c == '/')
-			&& (prev == 't' || std::isdigit(static_cast<unsigned char>(prev))))
-			|| (c == 't' && std::isdigit(static_cast<unsigned char>(prev)))))
+		&& word_char(t[bracket - 1]))
+	{
+		size_t b = bracket;
+		while (b > 0 && word_char(t[b - 1])) --b;
+		const std::string_view name = t.substr(b, bracket - b);
+		const bool width = trimmed_to(t, b).ends_with(':') || name == "bv"
+			|| name == "int" || name == "float";
+		const std::string_view inside = trimmed_to(t, stop).substr(bracket);
+		const char last = inside.back();
+		const bool number = std::isdigit(static_cast<unsigned char>(last)) != 0;
+		if (!width && (((c == '*' || c == '/') && (number || last == 't'))
+			|| (c == 't' && !word_char(next) && (number || last == '*'))))
 				return "a step is a number, or `t` plus or minus a number, as "
 					"in `x[t-1]`: no multiple of `t`";
-	// `ex x, y. x = y`
-	if (is_blank(c) && prev == '.') {
-		static const std::regex re_bound(R"(\b((?:ex|all)\s{1,8}[A-Za-z])"
-			R"([\w:\[\] ]{0,64}(?:,[\w:\[\] ]{1,64}){1,16})\.$)");
-		const std::string end(t.substr(stop - std::min<size_t>(stop, 512),
-			std::min<size_t>(stop, 512)));
+	}
+	// `ex x, y. x = y`, `ex x: sbf. x = 0`
+	if (c == '.' || (is_blank(c) && prev == '.')) {
+		static const std::string variable = R"([A-Za-z]\w{0,64})"
+			R"((?:\s{0,8}:\s{0,8}[A-Za-z]\w{0,64}(?:\[[\d, ]{0,16}\])?)?)";
+		static const std::regex re_bound(R"(\b((?:ex|all)\s{1,8})" + variable
+			+ R"((?:\s{0,8},\s{0,8})" + variable + R"(){0,16})\s{0,8}$)");
+		const size_t end = c == '.' ? stop : stop - 1,
+			start = end - std::min<size_t>(end, 512);
+		const std::string bound(t.substr(start, end - start));
 		std::smatch m;
-		if (std::regex_search(end, m, re_bound))
+		if (std::regex_search(bound, m, re_bound))
 			return "the formula of a quantifier follows its variables without "
-				"a `.`, as in `" + std::string(trimmed_to(m[1].str(), 512))
-				+ " (...)`";
+				"a `.`, as in `" + m[1].str() + " (...)`";
 	}
 	const bool comparison = c == '=' || c == '<' || c == '>'
 		|| (c == '!' && (next == '=' || next == '<' || next == '>'));

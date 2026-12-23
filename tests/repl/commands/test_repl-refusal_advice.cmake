@@ -441,7 +441,7 @@ add_multiline_repl_test(refusal_advice-one_name_with_two_types
 	"sat ex x (x:bv[8] = 0 && x:int[8] = 0)"
 	FAIL_REGEX "cast" REQUIRES bv)
 add_multiline_repl_test(refusal_advice-minus_before_a_value
-	"the opposite of a value is written `neg[(]x[)]`, and a negative number `[{]-5[}]`.*%1: T[\r\n]"
+	"the opposite of a value is written `neg[(]x[)]`, and a negative number of a signed type `[{]-5[}]`.*%1: T[\r\n]"
 	"sat ex x:int[8], y:int[8] y = -x" "sat ex x:int[8], y:int[8] y = neg(x)"
 	NO_FAIL_REGEX REQUIRES bv)
 add_multiline_repl_test(refusal_advice-complement_written_before_the_value

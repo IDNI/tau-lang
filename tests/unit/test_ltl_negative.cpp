@@ -659,7 +659,7 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 
 	TEST_CASE("NEG-HINT-19: a minus before a value") {
 		const std::string minus = "the opposite of a value is written "
-			"`neg(x)`, and a negative number `{-5}`";
+			"`neg(x)`, and a negative number of a signed type `{-5}`";
 		for (const char* line : { "sat ex x:int[8] y = @-x",
 			"sat ex x:int[8] x = @-{5}", "sat ex x:int[8] x * @-{1} = y",
 			"sat ex x:int[8] x = @- (x + y)", "sat ex x:int[8] abs(@-x) = x",
@@ -677,10 +677,15 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 
 	TEST_CASE("NEG-HINT-19: a sign of printed logic") {
 		CHECK(hint_at("sat G o1[t] @\u2260 0") == "`\u2260` is written `!=`");
-		CHECK(hint_at("sat @\u2200x x = x") == "`\u2200x` is written `all x`");
+		CHECK(hint_at("sat @\u2200x x = x") == "`\u2200` is written `all`, as in `all x (...)`");
 		CHECK(hint_at("sat G (x = 0 @\u2192 y = 0)")
 			== "`\u2192` is written `->`");
+		CHECK(hint_at("sat @\u00acx = 0") == "`\u00ac` is written `!` before a "
+			"formula, and `x'` for a value x");
 		CHECK(!hint_at("sat x = @\u00e9").contains("is written"));
+		CHECK(!hint_at("sat x = { a @\u2260 b }:sbf").contains("is written"));
+		CHECK(hint_at("sat x = { a }:sbf && y @\u2260 0")
+			== "`\u2260` is written `!=`");
 	}
 
 	TEST_CASE("NEG-HINT-19: the complement of a value") {
@@ -693,6 +698,7 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 		CHECK(hint_at("sat G o1[t] = @!f(y)") == head + "x'" + tail);
 		CHECK(hint_at("sat @~(x = 0)") == head + "x'" + tail);
 		for (const char* line : { "sat x @!== 1", "sat x = @!= 1",
+			"sat G (x = 1 !@!)", "sat x = @!)",
 			"sat x = 1 @! y = 0", "sat x = @" })
 				CHECK(!hint_at(line).contains("complement"));
 	}
@@ -701,10 +707,14 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 		const std::string step = "a step is a number, or `t` plus or minus a "
 			"number, as in `x[t-1]`: no multiple of `t`";
 		for (const char* line : { "sat G o1[2@t] = 0", "sat G o1[t@*2] = 0",
-			"sat G o1[2@*t] = 0", "sat G o1[t@/2] = 0" })
+			"sat G o1[2*@t] = 0", "sat G o1[2 * @t] = 0",
+			"sat G o1[t @* 2] = 0", "sat G o1[t@/2] = 0" })
 				CHECK(hint_at(line) == step);
 		for (const char* line : { "sat G o1[t+@] = 0", "sat G x @* 2] = 0",
-			"sat G [t@* 2 = 0]" }) CHECK(hint_at(line) != step);
+			"sat G [t@* 2 = 0]", "sat ex x:bv[8@/2] x = 0",
+			"sat ex x:bv[8@t] x = 0", "sat ex x:K[2@t] x = 0",
+			"sat ex x (bv[8@t]) x = 0", "sat G o1[2@time] = 0" })
+				CHECK(hint_at(line) != step);
 	}
 
 	TEST_CASE("NEG-HINT-19: a constraint beside a formula") {
@@ -738,7 +748,13 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 			"follows its variables without a `.`, as in `ex x, y (...)`");
 		CHECK(hint_at("sat all x:bv[8], y:sbf.@ x = y").contains(
 			"`all x:bv[8], y:sbf (...)`"));
-		CHECK(!hint_at("sat x = 0, y.@ x = y").contains("quantifier follows"));
+		CHECK(hint_at("sat ex x, y: sbf@. x = y").contains(
+			"`ex x, y: sbf (...)`"));
+		CHECK(hint_at("sat ex x : bv[8]@. x = 0").contains(
+			"`ex x : bv[8] (...)`"));
+		for (const char* line : { "sat x = 0, y.@ x = y", "sat ex x f@. x = 0",
+			"sat ex x (x = 0 && y@. x)" })
+				CHECK(!hint_at(line).contains("quantifier follows"));
 	}
 
 	TEST_CASE("NEG-HINT-19: values joined by the operator of formulas") {
