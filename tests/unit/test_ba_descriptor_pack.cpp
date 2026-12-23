@@ -19,6 +19,8 @@
 #include "tau.h"
 #include "boolean_algebras/_template/my_ba.h"
 #include "external_ba/ext_ba.h"
+#define TAU_FIXTURE_TAU_SBF
+#include "fixture_packs.h"
 
 namespace idni::tau_lang {
 

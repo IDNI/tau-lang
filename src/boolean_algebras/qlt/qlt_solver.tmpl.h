@@ -86,7 +86,7 @@ inline std::optional<qlt_rational> pick_between(
 // each variable's bf node to a singleton qlt constant of options.type_id, or
 // nullopt when it declines.
 template <NodeType node>
-static std::optional<solution<node>> qlt_dlo_order_solve(
+std::optional<solution<node>> qlt_dlo_order_solve(
 	const inequality_system<node>& sys, const solver_options& options)
 {
 	using tau = tree<node>;
@@ -321,7 +321,7 @@ static bool qlt_model_holds(const inequality_system<node>& sys,
 // a qlt atom) and an atom qlt_point_eval does not read (it reads every
 // other atom of a qlt system).
 template <NodeType node>
-static result<std::optional<solution<node>>> qlt_point_search(
+result<std::optional<solution<node>>> qlt_point_search(
 	const inequality_system<node>& sys, const solver_options& options)
 {
 	using tau = tree<node>;

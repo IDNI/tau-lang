@@ -23,7 +23,7 @@
 // than depend on inclusion order elsewhere.
 #include "tau_diagnostics.h"
 // `preprocessing` and the preprocessing/solver placement parameters live in
-// their own dependency-free header so tests/test_init.h can apply environment
+// their own dependency-free header so tests/test_main.cpp can apply environment
 // overrides without pulling the whole tau tree into every test binary's
 // main().
 #include "heuristics/preprocess_placement.h"

@@ -54,6 +54,8 @@ The `debug` presets build with `-O0 -DDEBUG -ggdb3` into `build/debug/` and turn
 | `TAU_BUILD_BINDING_PYTHON_NANOBIND` | OFF | Build the nanobind Python binding |
 | `TAU_BUILD_BINDING_PYTHON_CTYPE` | OFF | Build the ctypes Python C ABI shim |
 | `TAU_USE_CCACHE` | ON | Use ccache for faster rebuilds |
+| `TAU_PACK_SHARDS` | 16 or 0 | Compile the engine's templates once, in this many units; `0` compiles them in one unit and again in every unit that uses them. By default 16 in optimized builds with clang on 64-bit Linux and the default algebras, else 0 |
+| `TAU_TEST_PCH` | ON with clang and gcc | Precompile the headers every C++ suite includes first |
 | `TAU_ADDRESS_SANITIZER` | OFF | Build with ASan |
 | `TAU_LOG_CHANNELS` | OFF | Enable debug/trace logging channels |
 
@@ -85,6 +87,8 @@ Individual test categories can be enabled separately via `TAU_BUILD_UNIT_TESTS`,
 # Architecture
 
 See the "Architecture" section of [AGENTS.md](AGENTS.md) for the module map, and `docs/tau_tree.md` for the tree representation.
+
+[`docs/design/`](docs/design/README.md) says why the larger parts are built the way they are: what was considered and not taken, and what must stay true when they are changed.
 
 # Contributing
 

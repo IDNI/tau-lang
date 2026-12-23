@@ -2413,7 +2413,7 @@ static tref map_solve_block(tref b, const Transform& transform) {
 // Only an occurrence inside a BA value makes the constant a parameter of
 // that value. Ordinary variables inside a block are local to it.
 template <NodeType node>
-static tref bind_solve_parameters(tref fm, const solution<node>& values,
+tref bind_solve_parameters(tref fm, const solution<node>& values,
 	subtree_set<node>* parameters = nullptr, bool in_block = false)
 {
 	using tau = tree<node>;
@@ -2450,7 +2450,7 @@ static tref bind_solve_parameters(tref fm, const solution<node>& values,
 // coefficient. With a truth value, specialize every such occurrence while
 // keeping its original temporal and quantifier scopes.
 template <NodeType node>
-static tref solve_parameter_guard(tref fm, tref& guard, tref truth,
+tref solve_parameter_guard(tref fm, tref& guard, tref truth,
 	bool inside = false) {
 	using tau = tree<node>;
 	if (inside && !truth && !guard) {
@@ -2479,7 +2479,7 @@ static tref solve_parameter_guard(tref fm, tref& guard, tref truth,
 }
 
 template <NodeType node>
-static result<solution<node>> solve_plain_form(tref form, solver_options options);
+result<solution<node>> solve_plain_form(tref form, solver_options options);
 
 // A parameter can constrain the very block it appears in, as in c=A(c).
 // Each branch removes its chosen predicate from all coefficient bodies.
@@ -2582,7 +2582,7 @@ static tref specialize_fixed_block_parameters(tref fm,
 // The formula @p form whose blocks read the uninterpreted constants
 // @p parameters, which solve_form found.
 template <NodeType node>
-static result<solution<node>> solve_parameter_form(tref form,
+result<solution<node>> solve_parameter_form(tref form,
 	solver_options options, const subtree_set<node>& parameters)
 {
 	using tau = tree<node>;
@@ -2750,7 +2750,7 @@ static result<solution<node>> solve_parameter_form(tref form,
 }
 
 template <NodeType node>
-static result<solution<node>> solve_form(tref form, solver_options options) {
+result<solution<node>> solve_form(tref form, solver_options options) {
 	subtree_set<node> parameters;
 	if (form) bind_solve_parameters<node>(form, {}, &parameters);
 	if (parameters.empty()) return solve_plain_form<node>(form, options);
@@ -2995,7 +2995,7 @@ static result<void> check_point_model(const inequality_system<node>& sys,
 // answers a model of sys, so a model that misses an atom is a fault of Tau's,
 // in the solver or in the reduction that checks it, and no UNKNOWN.
 template <NodeType node>
-static result<std::optional<solution<node>>> omcat_solve_verified(
+result<std::optional<solution<node>>> omcat_solve_verified(
 	const inequality_system<node>& sys, const solver_options& options)
 {
 	result<std::optional<solution<node>>> r;
@@ -3009,7 +3009,7 @@ static result<std::optional<solution<node>>> omcat_solve_verified(
 // ground comparison to T or F at construction (the owning BA's wff_lt
 // hooks), so an atom that is violated, undecided or not ground is not T.
 template <NodeType node>
-static result<bool> ordering_atoms_hold(const inequality_system<node>& ords,
+result<bool> ordering_atoms_hold(const inequality_system<node>& ords,
 	const solution<node>& sol)
 {
 	using tau = tree<node>;
@@ -3432,7 +3432,7 @@ static trefs arithmetic_extreme_order(tref form, const solver_options& options) 
 // The entry point (below): solve_paths, and in minimum and maximum mode the
 // check of the extreme against the whole formula.
 template <NodeType node>
-static result<solution<node>> solve_form(tref form, solver_options options);
+result<solution<node>> solve_form(tref form, solver_options options);
 
 // Whether every failure in @p rep, one no_extreme_reason reads, proves
 // that there is no least or greatest solution (no_least_solution,
@@ -3483,7 +3483,7 @@ inline std::optional<std::string> no_extreme_reason(const report& rep) {
 // gave up because of it, and its error names the cause. Only a search where
 // every path was decided says that no extreme was found.
 template <NodeType node>
-static result<solution<node>> answer_without_candidate(
+result<solution<node>> answer_without_candidate(
 	result<solution<node>>& r, solver_mode mode,
 	std::optional<result<solution<node>>> found,
 	std::optional<result<std::optional<solution<node>>>> undecided)
@@ -3522,7 +3522,7 @@ static result<solution<node>> answer_without_candidate(
 // whole formula, which solve_form need not check again.
 // @p order, when given, orders the variables of one arithmetic type.
 template <NodeType node>
-static result<solution<node>> solve_paths(tref form, solver_options options,
+result<solution<node>> solve_paths(tref form, solver_options options,
 	bool* whole_extreme = nullptr, const trefs& order = {})
 {
 	result<solution<node>> r;
@@ -4680,7 +4680,7 @@ tref beyond_solution(tref form, const solution<node>& cand, solver_mode mode) {
 // beyond it: its code::unsat goes back, and solve answers it with the
 // budget message or the internal error of that value.
 template <NodeType node>
-static result<solution<node>> solve_plain_form(tref form, solver_options options) {
+result<solution<node>> solve_plain_form(tref form, solver_options options) {
 	using tau = tree<node>;
 	bool whole_extreme = false;
 	const trefs order = arithmetic_extreme_order<node>(form, options);
@@ -4748,7 +4748,7 @@ static result<solution<node>> solve_plain_form(tref form, solver_options options
 // the source. Type inference then connects even an untyped equality such
 // as `$a = $b` to the typed comparisons on either side of it.
 template <NodeType node>
-static result<tref> type_solve_captures(tref form, trefs& vars,
+result<tref> type_solve_captures(tref form, trefs& vars,
 	std::optional<size_t> default_type = {})
 {
 	using tau = tree<node>;
@@ -4825,7 +4825,7 @@ static result<tref> type_solve_captures(tref form, trefs& vars,
 }
 
 template <NodeType node>
-static result<tref> bind_solve_captures(tref form) {
+result<tref> bind_solve_captures(tref form) {
 	using tau = tree<node>;
 	result<tref> r;
 	trefs vars;
@@ -4888,7 +4888,7 @@ static result<tref> bind_solve_captures(tref form) {
 // @p form when some values of its free captures make it hold. A capture
 // read by comparisons of two types stays free.
 template <NodeType node>
-static tref close_free_captures(tref form) {
+tref close_free_captures(tref form) {
 	using tau = tree<node>;
 	if (!form) return form;
 	std::map<std::string, std::set<size_t>> types;

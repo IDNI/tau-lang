@@ -266,7 +266,9 @@ endfunction()
 # does not carry: whatever links it (an artifact of `tau compile`, the Python
 # bindings) compiles the same headers, and with another definition another
 # inline function or layout. target_setup adds NOMINMAX and its two
-# neighbours for the Windows headers of tau's own sources only.
+# neighbours for the Windows headers of tau's own sources only, and
+# TAU_PACK_LAYERED only says which instantiations tau's own units declare
+# extern (src/pack_extern.h), which no installed header reads.
 function(tau_check_interface_definitions target)
 	get_target_property(_private ${target} COMPILE_DEFINITIONS)
 	get_target_property(_interface ${target} INTERFACE_COMPILE_DEFINITIONS)
@@ -278,7 +280,7 @@ function(tau_check_interface_definitions target)
 	endif()
 	set(_missing "")
 	foreach(_def IN LISTS _private)
-		if(NOT _def MATCHES "^(NOMINMAX|WIN32_LEAN_AND_MEAN|_CRT_DECLARE_NONSTDC_NAMES=0)$"
+		if(NOT _def MATCHES "^(NOMINMAX|WIN32_LEAN_AND_MEAN|_CRT_DECLARE_NONSTDC_NAMES=0|TAU_PACK_LAYERED)$"
 				AND NOT _def IN_LIST _interface)
 			list(APPEND _missing "${_def}")
 		endif()

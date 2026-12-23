@@ -6441,7 +6441,7 @@ TEST_SUITE("[LT-7] ltlsynt exit codes are not UNREALIZABLE verdicts") {
 	// stub in spot-bin; Windows lacks mkdtemp/chmod, and Emscripten's
 	// spawn_capture never runs a spawned command at all. A stub answers
 	// the probes tau makes before it trusts an ltlsynt (ltlsynt_probes in
-	// src/backends/spot/spot.tmpl.h; only they pass -f) as a correct one.
+	// src/backends/spot/spot.cpp; only they pass -f) as a correct one.
 #if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
 	constexpr const char* lx_probe_answers =
 		"if [ \"$1\" = -f ]; then\n"

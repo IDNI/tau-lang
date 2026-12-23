@@ -28,19 +28,19 @@ namespace idni::tau_lang {
 // Defined in the qlt_qe / qlt_solver templates this file includes at its end;
 // declared here so the descriptor's own definition context can name them.
 template <NodeType node>
-static std::optional<bool> qlt_omcat_qe(tref var, tref body);
+std::optional<bool> qlt_omcat_qe(tref var, tref body);
 
 template <NodeType node>
 static tref qlt_dlo_fm_residual(tref var, tref body);
 
 template <NodeType node>
-static tref qlt_cells_residual(tref var, tref body);
+tref qlt_cells_residual(tref var, tref body);
 
 template <NodeType node>
-static tref qlt_test_point_residual(tref var, tref body);
+tref qlt_test_point_residual(tref var, tref body);
 
 template <NodeType node>
-static tref qlt_point_meets(tref body);
+tref qlt_point_meets(tref body);
 
 template <NodeType node>
 static std::optional<bool> qlt_ground_truth(tref fm);

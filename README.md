@@ -1759,17 +1759,18 @@ the Spot folder of an installed package, which ships its own copy, then on the
 `PATH`. The first one found is used, so the packaged `ltlsynt` is used even
 when another one is on the `PATH`, and `spot-bin` names a different one.
 
-The packaged `ltlsynt` is Spot 2.16.3 with four fixes that the Spot release
+The packaged `ltlsynt` is Spot 2.16.3 with six fixes that the Spot release
 does not have. Without them, `ltlsynt` returns for some formulas a strategy
 that breaks the formula (a defect of `to_parity()`, which its default
 construction uses), so a `run` that plays this strategy violates its
 specification; it answers `UNREALIZABLE` for some realizable formulas (defects
 of its on-the-fly construction for obligations and of its decomposition of a
 formula), and under Moore semantics `REALIZABLE` for some unrealizable ones
-(a defect of its direct strategy). An `ltlsynt` of Spot 2.16 to 2.16.3 from
+(a defect of its direct strategy). The other two fixes are for faults that Tau
+also keeps clear of by the way it calls `ltlsynt`. An `ltlsynt` of Spot 2.16 to 2.16.3 from
 another source has these defects. A build from source keeps an `ltlsynt` of
-the `PATH` only when it is Spot 2.16 or later and passes a probe of each
-defect; otherwise configure builds the patched Spot 2.16.3 and the build uses
+the `PATH` only when it is Spot 2.16 or later and passes a probe of each of
+the first four; otherwise configure builds the patched Spot 2.16.3 and the build uses
 it through `spot-bin`. Tau runs the same probes on the `ltlsynt` it finds
 before it uses a verdict of it, once per file that passes them (again when
 the file changes), and runs no
@@ -2272,17 +2273,23 @@ this section).
    o1[t-1] = 0) -> o2[0] = 1` is refused too. The other commands, and a
    formula taken through a history reference, refuse such a read as 2
    says.
-8. **Any other statement beside a read back** (an `until`, `release`,
-   `weak_until`, `since` or `trigger`, also under a negation, or another
-   nesting of temporal operators) is refused as not supported yet. So is a call of a
-   definition whose body reads back, or whose body reads a stream at a
-   relative step or holds a time constraint in a formula that reads back:
-   write the calls out. The rule
-   accepts some of these. In
-   `(always ((o1[t] = 1) since (o2[t-1] = 1))) && (always o3[t] = 0) && o3[0] = 1 && (always sometimes o4[t] = 1)`
-   every choice gives `F`, since `always o3[t] = 0` asks `o3[0] = 0`, so
-   the rule accepts it with the verdict `F`; the interpreter refuses it
-   for now.
+8. **Any other temporal statement beside a read back**: an `until`,
+   `release` or `weak_until`, a past operator, and temporal operators over
+   each other, also under a negation. The steps before the deepest lookback
+   of the formula are written out as in 2, and each operator goes on from
+   there. So a request that is answered at some later step may stand beside
+   a stream that remembers the step before: `realizable (always (i1[t] = 1
+   -> (sometimes o1[t] = 1))) && (always ([t > 0] -> o2[t] = o1[t-1]))` is
+   `T`. A comparison that reads before step 0 must drop out as in 2, and is
+   read as in 7 by `sat`, `unsat` and `valid`: `realizable
+   (o1[t-1] = 1) until (o2[t] = 1)` is refused, since at step 0 it depends
+   on the value chosen for `o1[t-1]`, and `realizable ([t > 0] && o1[t-1] =
+   1) until (o2[t] = 1)` is `T`. Over `always sometimes` and `sometimes
+   always` with any formula in them, 3 applies.
+9. **Refused as not supported yet** beside a read back: a quantifier with a
+   temporal operator in its scope, and a call of a definition whose body
+   reads back, or whose body reads a stream at a relative step or holds a
+   time constraint in a formula that reads back. Write such calls out.
 
 A forward read does not change the start. The `always` statements of a
 formula are read later together, by the furthest forward read among them,
@@ -2293,12 +2300,13 @@ is unsatisfiable.
 What the rule does not cover yet keeps the older start, each clause at its
 deepest lookback, with the verdicts it gave before: a formula read over
 finite traces (`ltl-semantics finite`, also when a `set ltl-semantics
-finite` comes earlier on the same command line), a formula
-that calls a definition with one, the updates of a run and
+finite` comes earlier on the same command line) and
 `{ }` constants, as `explicit` writes it (see
-[Reads before step 0](#reads-before-step-0-and-the-explicit-command)).
-Such a formula keeps the older grouping of its always statements by the
-forward shift too. `run` follows infinite traces only: under
+[Reads before step 0](#reads-before-step-0-and-the-explicit-command)). A formula that
+calls a definition with a read back is refused (9 above), and the first steps of an
+update are described in [Pointwise revision](#pointwise-revision).
+A formula with the older start keeps the older grouping of its always statements
+by the forward shift too. `run` follows infinite traces only: under
 `ltl-semantics finite` it refuses the specification (see
 [Finite traces (LTLf)](#finite-traces-ltlf)), so no run keeps the older
 start for that reason; a `run` with `ltl-semantics infinite` in force
@@ -2344,11 +2352,10 @@ specifications](#program-level-combination-of-specifications)).
   alone, at the root and under a root `always`, apply only when the always
   part starts at step 0. Every statement of a formula played from step 0
   starts at step 0 (see
-  [Lookback initialization](#lookback-initialization)): a lookback beside a
-  past operator over a future operand is refused there as not supported
-  yet, so the always part of such a formula starts at step 0 and these
-  identities apply. Where the older start stays (an update of a run, a
-  `{ }` constant; `run` refuses a
+  [Lookback initialization](#lookback-initialization)). With a lookback in
+  the formula the steps before it are written out and the rest is read from
+  the lookback on, where these identities do not apply. Where the older
+  start stays (an update of a run, a `{ }` constant; `run` refuses a
   specification under `ltl-semantics finite`), a lookback in the always
   part, such as `i2[t-1]` in an always statement, starts it later, so the
   formula keeps those operators, and a lookback in a top-level sometimes,
@@ -7919,8 +7926,9 @@ an option whose default is empty returns to it. `nlang-api-key` reads `set` or
 The underlying tree representation is documented in
 [`docs/tau_tree.md`](docs/tau_tree.md), and
 [`docs/adding_base_bas.md`](docs/adding_base_bas.md) describes how to add a new
-base Boolean algebra. For development conventions, standalone runners and testing
-notes see [`DEVELOPMENT.md`](DEVELOPMENT.md).
+base Boolean algebra. [`docs/design/`](docs/design/README.md) explains why the larger
+parts of Tau are built the way they are. For development conventions, standalone
+runners and testing notes see [`DEVELOPMENT.md`](DEVELOPMENT.md).
 
 Python bindings are provided via
 [nanobind](https://github.com/wjakob/nanobind) in

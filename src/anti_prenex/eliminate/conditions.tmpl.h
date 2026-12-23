@@ -71,9 +71,7 @@ tref zero_form(tref c) {
 /// `terms`, lose every variable of `vars` that is not in `shared`, each by `∀_x`
 /// of the union of the terms holding it. The variables left are returned.
 template <NodeType node>
-block retire_variables(trefs& terms, const block& vars, const block& shared,
-	ctx<node>& c)
-{
+block retire_variables(trefs& terms, const block& vars, const block& shared) {
 	using tbdd = tau_term_bdd<node>;
 	using thandle = term_handle<node>;
 	// A union of few terms is small and cheaper built whole: one variable at a
@@ -85,9 +83,9 @@ block retire_variables(trefs& terms, const block& vars, const block& shared,
 		// The variable in the fewest terms, the innermost of those.
 		size_t best = 0, fewest = terms.size() + 1;
 		for (size_t i = 0; i < todo.size(); ++i) {
-			const size_t n = std::ranges::count_if(terms,
-				[x = todo[i]](tref t) {
-					return free_in<node>(t, x); });
+			const auto n = static_cast<size_t>(std::ranges::count_if(
+				terms, [x = todo[i]](tref t) {
+					return free_in<node>(t, x); }));
 			if (n <= fewest) best = i, fewest = n;
 		}
 		const tref x = todo[best];
@@ -180,7 +178,7 @@ squeeze_result<node> squeeze_with(const trefs& conjuncts, const block& X,
 			terms.push_back(term_of<node>(a, regime::backed));
 		const ba_type_id type = find_ba_type<node>(terms.front());
 		if (c && !c->keep_functional)
-			p.vars = retire_variables<node>(terms, p.vars, shared, *c);
+			p.vars = retire_variables<node>(terms, p.vars, shared);
 		typename tbdd::refs part_terms;
 		part_terms.reserve(terms.size());
 		for (tref t : terms) {
