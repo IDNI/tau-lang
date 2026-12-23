@@ -2135,6 +2135,10 @@ private:
 	/// after every past.
 	result<bool> rules_ask_already_(const output_rules<node>& of,
 		const output_rule<node>& rule);
+	/// @brief Whether the updates @p of read the input @p v, one of step
+	/// @p t, at that step or later.
+	bool choices_read_input_(const output_choices<node>& of, tref v,
+		int_t t) const;
 	/// @brief Whether the rules @p of read the input @p v, one of step
 	/// @p t, at that step or later.
 	bool rules_read_input_(const output_rules<node>& of, tref v,

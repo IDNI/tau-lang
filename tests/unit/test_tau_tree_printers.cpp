@@ -183,4 +183,24 @@ TEST_SUITE("pretty printer") {
 		REQUIRE( first != std::string::npos );
 		CHECK( out.find("ex ", first + 1) != std::string::npos );
 	}
+
+	// Each level names the one before twice, so written out the formula has over a
+	// million nodes; its text names each level once.
+	TEST_CASE("a formula with repeated parts prints as definitions") {
+		auto zero = [](const std::string& name) {
+			return tau::build_bf_eq_0(tau::get(tau::bf,
+				build_variable<node_t>(name, sbf_type_id<node_t>())));
+		};
+		tref fm = zero("x");
+		for (int i = 0; i < 20; ++i) {
+			const std::string n = std::to_string(i);
+			fm = tau::build_wff_or(tau::build_wff_and(fm, zero("y" + n)),
+				tau::build_wff_and(fm, zero("z" + n)));
+		}
+		const std::string text = tau::get(fm).to_str();
+		CHECK( text.starts_with("part1(") );
+		CHECK( text.size() < 100000 );
+		tau::get_options opts = { .reget_with_hooks = false };
+		CHECK( tau::get(text + ".", opts).value_or(nullptr) != nullptr );
+	}
 }

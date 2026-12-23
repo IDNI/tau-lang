@@ -46,6 +46,27 @@ struct output_choices {
 		return get_var_name<node>(tau::trim(output));
 	}
 
+	/// @brief @p clauses with one tree for each output, as `outputs` has it: a
+	/// clause can name the step by another variable.
+	htrefs named(const htrefs& clauses) const {
+		trefs from, to;
+		for (const htref& c : clauses)
+			for (tref v : tau::get(c->get()).select_top(
+				is_child<node, tau::io_var>))
+					for (const htref& o : outputs)
+						if (io_var_direction<node>(tau::trim(v)) == 2
+							&& get_io_var_shift<node>(v) == 0
+							&& name_of(o->get()) == get_var_name<node>(v))
+						{
+							from.push_back(tau::get(tau::bf, v));
+							to.push_back(o->get());
+						}
+		htrefs same;
+		for (const htref& c : clauses)
+			same.push_back(tau::geth(put(c->get(), from, to)));
+		return same;
+	}
+
 	/// @brief Puts @p clauses after the updates before them. One that repeats
 	/// the last says nothing new.
 	/// @return Whether they were added.
@@ -69,23 +90,7 @@ struct output_choices {
 					outputs.push_back(tau::geth(
 						tau::get(tau::bf, v)));
 			}
-		// one tree for each output: a clause can name the step by another
-		// variable
-		trefs from, to;
-		for (const htref& c : clauses)
-			for (tref v : tau::get(c->get()).select_top(
-				is_child<node, tau::io_var>))
-					for (const htref& o : outputs)
-						if (io_var_direction<node>(tau::trim(v)) == 2
-							&& get_io_var_shift<node>(v) == 0
-							&& name_of(o->get()) == get_var_name<node>(v))
-						{
-							from.push_back(tau::get(tau::bf, v));
-							to.push_back(o->get());
-						}
-		auto& added = updates.emplace_back();
-		for (const htref& c : clauses)
-			added.push_back(tau::geth(put(c->get(), from, to)));
+		updates.push_back(named(clauses));
 		return true;
 	}
 
@@ -169,15 +174,13 @@ struct output_choices {
 		result<std::string> r;
 		const size_t m = outputs.size();
 		std::vector<std::string> names, types;
-		trefs outs, params;
+		trefs outs;
 		for (const htref& o : outputs) {
 			const size_t type = tau::get(o->get()).get_ba_type();
 			TAU_TRY(std::string type_name, get_ba_type_name<node>(type));
 			names.push_back(name_of(o->get()));
 			types.push_back(":" + type_name);
 			outs.push_back(o->get());
-			params.push_back(tau::get(tau::bf, build_variable<node>(
-				names.back(), type)));
 		}
 		// the names of the values compared with, none that of an output
 		auto fresh = [&](std::string letter) {

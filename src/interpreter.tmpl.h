@@ -10688,7 +10688,9 @@ std::string interpreter<node>::text_with_choices_(
 		calls += " && always " + last;
 	}
 	if (others.empty()) return definitions + calls.substr(4);
-	return definitions + TAU_TO_STR(shown(spec_partition_fm(others))) + calls;
+	// several alternatives are an `||`, which binds weaker than the `&&` here
+	auto [shared, text] = shared_to_str<node>(shown(spec_partition_fm(others)));
+	return definitions + shared + "(" + text + ")" + calls;
 }
 
 /** @internal @copydoc interpreter::spec_text_ @endinternal */
@@ -10849,6 +10851,30 @@ bool interpreter<node>::rules_read_input_(const output_rules<node>& of,
 			if (names(when, back) || names(rule.value->get(), back))
 				return true;
 		}
+	return false;
+}
+
+/** @internal @copydoc interpreter::choices_read_input_ @endinternal */
+template <NodeType node>
+bool interpreter<node>::choices_read_input_(const output_choices<node>& of,
+	tref v, int_t t) const
+{
+	const std::string& name = get_var_name<node>(v);
+	if (!of.inputs_read.contains(name)) return false;
+	for (const htrefs& update : of.updates)
+		for (const htref& clause : update)
+			for (int_t back = 0; back <= lookback; ++back) {
+				auto names = [&](tref n) {
+					return is_child<node, tau::io_var>(n)
+						&& io_var_direction<node>(tau::trim(n)) == 1
+						&& get_io_var_shift<node>(n) == back
+						&& get_var_name<node>(n) == name;
+				};
+				// a time constraint can leave the clause out there
+				if (tau::get(clause->get()).find_top(names)
+					&& tau::get(asked_at_step<node>(clause->get(),
+						t + back)).find_top(names)) return true;
+			}
 	return false;
 }
 
@@ -11091,7 +11117,15 @@ result<std::optional<typename interpreter<node>::update_plan>>
 			for (const auto& [about, cs] : brought->choices)
 				if (names.contains(*about.begin()))
 					for (tref c : cs) asks.push_back(tau::geth(c));
-			if (!asks.empty() && all.add(asks))
+			// what is left always holds the last update, so one that this
+			// implies says nothing new
+			bool news = !asks.empty();
+			if (news && !all.updates.empty()) {
+				TAU_TRY(news, satisfiable(tau::build_wff_and(
+					all.all_of(all.updates.back()),
+					tau::build_wff_neg(all.all_of(all.named(asks))))));
+			}
+			if (news && all.add(asks))
 				changed.insert(names.begin(), names.end());
 			for (const std::string& name : names)
 				in_group.emplace(name, next.size());
@@ -11152,6 +11186,10 @@ result<std::optional<typename interpreter<node>::update_plan>>
 			if (!it->second.never_free) return other_way("a choice reads "
 				"the past of an output that is free at some step");
 		}
+	if (reads_choice && std::ranges::any_of(groups, [](const auto& g) {
+		return !g.outputs_read.empty(); }))
+			return other_way("a choice reads the past of an output whose "
+				"rules read one that is free at some step");
 	if (reads_choice && std::ranges::any_of(now, [](const auto& p) {
 		return !p.second.outputs_read.empty() && !p.second.agree; }))
 			return other_way("a rule that can give way reads an output that "
@@ -17062,6 +17100,20 @@ interpreter<node>::admissible_outputs_attempt_(size_t max_results,
 	tref current_form = tau::_T();
 	for (size_t i = 0; i < step_spec.size(); ++i) {
 		const trefs& part_alts = step_spec[i];
+		// what the updates ask of the step, as step() asks it
+		tref asked = nullptr;
+		if (i < ubt_ctn.size()) {
+			if (const auto* of = rules_of_(ubt_ctn[i])) {
+				TAU_TRY(asked, rules_at_step_(*of, time_point, &memory));
+			} else if (const auto* open = choices_of_(ubt_ctn[i])) {
+				TAU_TRY(asked, choices_at_step_(*open, time_point,
+					&memory));
+			}
+		}
+		if (asked) {
+			current_form = tau::build_wff_and(current_form, asked);
+			continue;
+		}
 		// IN-M2: step() executes a part as its FIRST solvable
 		// alternative under the current memory; the admissible set is
 		// that alternative's. The disjunction is only the fallback
@@ -17649,8 +17701,8 @@ result<trefs> interpreter<node>::appear_within_lookback(const trefs& vars){
 			const auto* rules = rules_of_(part);
 			const auto* choices = choices_of_(part);
 			if ((rules && rules_read_input_(*rules, v, time_point))
-				|| (choices && choices->inputs_read.contains(
-					get_var_name<node>(v))))
+				|| (choices && choices_read_input_(*choices, v,
+					time_point)))
 			{
 				appeared.emplace_back(v);
 				break;
