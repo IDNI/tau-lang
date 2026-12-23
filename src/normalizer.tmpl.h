@@ -1005,7 +1005,7 @@ result<tref> normalize_non_temp(tref fm) {
 		auto sg = r.open("anti_prenex");
 		// The atoms are widened: from here on they are computed at the
 		// width of their types.
-		pack_own_width_scopes<node> own_widths;
+		[[maybe_unused]] pack_own_width_scopes<node> own_widths;
 		auto pushed = pack_ask_over_carriers<node>(fm, [](tref asked) {
 			return anti_prenexing::anti_prenex<node>(asked); });
 		for (const auto& n : pushed.report().nodes()) {

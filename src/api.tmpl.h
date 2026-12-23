@@ -2683,7 +2683,7 @@ result<tref> api<node>::anti_prenex(tref fm) {
 		tref a = nullptr;
 		{
 			// the widened atoms are computed at the width of their types
-			pack_own_width_scopes<node> own_widths;
+			[[maybe_unused]] pack_own_width_scopes<node> own_widths;
 			TAU_TRY(auto simplified, simplify(widened));
 			TAU_TRY(a, pack_ask_over_carriers<node>(simplified,
 				[](tref asked) {
@@ -2720,7 +2720,7 @@ result<tref> api<node>::eliminate_quantifiers(tref fm) {
 		tref e = nullptr;
 		{
 			// the widened atoms are computed at the width of their types
-			pack_own_width_scopes<node> own_widths;
+			[[maybe_unused]] pack_own_width_scopes<node> own_widths;
 			TAU_TRY(auto applied, simplify(expanded));
 			TAU_TRY(e, pack_ask_over_carriers<node>(applied,
 				[](tref asked) {
