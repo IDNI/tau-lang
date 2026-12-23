@@ -89,7 +89,8 @@ text could read back as another tree of the same set.
   from the specification as written. They are in the machine already; the program shows them
   as `run` does, and an input of type tau that names one is read at its value. When `run`
   gave one no value, because no part of the specification reads it, the program solves each
-  step.
+  step. When `run` builds no program and the table is that of the deciding game,
+  `gen` names the chosen values in a warning and the program does not show them.
 - The type ids in a program are those of the process that generated it.
   `table::types` lists the registry in order, and the program registers the types in that
   order before it builds a term. A library that gives a type another id is refused at the

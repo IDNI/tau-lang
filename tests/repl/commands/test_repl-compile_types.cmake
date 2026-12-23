@@ -174,9 +174,10 @@ add_compile_same_test(compile_types-constant_named_by_an_input_sometimes
 	"(always (o1[t]:tau = i1[t]:tau && o4[t]:bv[1] = <:b>:bv[1])) && (sometimes o3[t]:bv[1] = 1) && (always <:b>:bv[1] = 1)."
 	INPUT "{o3[t]:bv[1] = <:b>:bv[1].}"
 	EXPECT "o1[0] := always o3[t]:bv[1] = 1~o4[0] := 1" KIND TABLE)
+# the values of c lie between X & Y and (X & Y) | X', and the least one is taken
 add_compile_same_test(compile_types-chosen_sbf_constant_sometimes
 	"(always (o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:sbf = <:c>:sbf)) && (sometimes o3[t]:bv[1] = 1) && (always <:c>:sbf & {X}:sbf = {X & Y}:sbf)."
-	INPUT "0~1" EXPECT "o1[0] := 0~o1[1] := 1" KIND TABLE)
+	INPUT "0~1" EXPECT "o1[0] := 0~o1[1] := 1~o2[0] := X Y" KIND TABLE)
 # no part of the specification reads c, so the run has no value for it
 add_compile_same_test(compile_types-constant_without_a_value_sometimes
 	"(always o1[t]:bv[1] = i1[t]:bv[1]) && (sometimes o3[t]:bv[1] = 1) && (always <:c>:bv[8] = <:c>:bv[8])."
