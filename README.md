@@ -2769,7 +2769,9 @@ programs. Every complement of
 a set over inputs adds one atom per input stream to the formula `ltlsynt`
 decides, and a union adds one, so the game grows with each of them: a union
 of eight complements of a copier already takes `ltlsynt` more than a
-minute. No option changes the meaning of the operations. The former option
+minute. Whether a value is `0` or `1` needs no such formula when no two of its
+`{ }` constants share an output stream or an uninterpreted constant: it then
+follows from the constants one by one, however many complements there are. No option changes the meaning of the operations. The former option
 `ba-complement` is an unknown option.
 
 `realizable`, `unrealizable`, `ltl`, `unrealizable_core` and `explain`

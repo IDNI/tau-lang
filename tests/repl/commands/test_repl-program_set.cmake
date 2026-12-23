@@ -1153,3 +1153,56 @@ foreach(_case
 		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}" NO_TRACE
 		REQUIRES ltlsynt bv)
 endforeach()
+
+# ── literals that share no output ────────────────────────────────────────────
+# A value whose `{ }` constants speak of different outputs is 0 exactly when it
+# is as a propositional formula over them, each being neither 0 nor 1. The
+# inputs are shared. The cases named `shared_*` share an
+# output or a constant, where this is not so:
+#   shared_complements  {o1[0] = 1}' & {o1[0] = 0}': not 0; as formulas it
+#                       would be 0.
+#   shared_output       {o1 = i1}' & {o1 = i1 && o2 = 0}: 0, the second lies in
+#                       {o1 = i1}; as formulas of their own it would not be.
+# and literals_that_share_a_constant: {o1 = <:c>} & {<:c> = 0} & {o1 = 0}' has no
+# program for any value of <:c>.
+set(_ps_a "{ G(o1[t]:bv[1] = i1[t]:bv[1]) }:tau")
+set(_ps_b "{ G(o2[t]:bv[1] = i1[t]:bv[1]) }:tau")
+set(_ps_c "{ F(o3[t]:bv[1] = 1) }:tau")
+set(_ps_many "${_ps_a}")
+foreach(_k RANGE 2 13)
+	string(APPEND _ps_many " & { G(o${_k}[t]:bv[1] = i1[t]:bv[1]) }:tau'")
+endforeach()
+# The complement of a union a run came to at its fifth step (l_k is
+# {o_k is always 0}): (l8 l9 (l13 y | l7' y) | l14' l10)' with y = l2 l3 (l11 |
+# l1') | l5' | l6' | l12' l4. With neither l8 nor l10 it holds: not 0. Compiled,
+# its normal form did not end in minutes.
+foreach(_k RANGE 1 14)
+	set(_l${_k} "{ G(o${_k}[t]:bv[1] = 0) }:tau")
+endforeach()
+set(_ps_y "(${_l2} & ${_l3} & (${_l11} | ${_l1}') | ${_l5}' | ${_l6}' | ${_l12}' & ${_l4})")
+set(_ps_run "(${_l8} & ${_l9} & (${_l13} & ${_ps_y} | ${_l7}' & ${_ps_y}) | ${_l14}' & ${_l10})'")
+foreach(_case "two_complements|F|${_ps_a}' & ${_ps_b}'"
+	"complement_of_a_union|F|${_ps_run}"
+	"complement_of_a_union_cancelled|T|${_ps_run} & ${_l14}' & ${_l10}"
+	"three_literals|F|${_ps_a} & ${_ps_b}' & ${_ps_c}'"
+	"cancelled|T|(${_ps_a} | ${_ps_b}) & ${_ps_a}' & ${_ps_b}'"
+	"cancelled_difference|T|(${_ps_a} ^ ${_ps_b}) & ${_ps_a} & ${_ps_b}"
+	"difference|F|(${_ps_a} ^ ${_ps_b}) & ${_ps_c}'"
+	"an_empty_literal|T|${_ps_a}' & { G(i1[t]:bv[1] = 0) }:tau"
+	"a_full_literal|T|${_ps_a} & { G(o2[t]:bv[1] = 0) || F(o2[t]:bv[1] != 0) }:tau'"
+	"twelve_complements|F|${_ps_many}"
+	"shared_complements|F|{ o1[0]:bv[1] = 1 }:tau' & { o1[0]:bv[1] = 0 }:tau'"
+	"shared_output|T|${_ps_a}' & { G(o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[1] = 0) }:tau"
+	"shared_input_before|F|{ G([t > 0] -> o1[t]:bv[1] = i1[t-1]:bv[1]) }:tau & { G([t > 0] -> o2[t]:bv[1] = i1[t-1]:bv[1]) }:tau'")
+	string(REGEX MATCH "^([a-z_]+)[|]([TF])[|](.*)$" _ "${_case}")
+	set(_name "${CMAKE_MATCH_1}")
+	set(_answer "${CMAKE_MATCH_2}")
+	set(_set "${CMAKE_MATCH_3}")
+	add_repl_test(program_set-literals_of_their_own_${_name}
+		"n ${_set} = 0" "%1: ${_answer}"
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN" NO_TRACE
+		TIMEOUT 60 REQUIRES ltlsynt bv)
+endforeach()
+add_repl_test(program_set-literals_that_share_a_constant
+	"sat { G(o1[t]:bv[1] = <:c>:bv[1]) }:tau & { <:c>:bv[1] = 0 }:tau & { G(o1[t]:bv[1] = 0) }:tau' != 0"
+	"%1: F" FAIL_REGEX "%1: T|UNKNOWN" NO_TRACE REQUIRES ltlsynt bv)

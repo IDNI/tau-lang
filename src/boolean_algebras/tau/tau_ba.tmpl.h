@@ -1548,7 +1548,15 @@ using program_set_detail::floating_literals_scope;
 
 } // namespace tau_ba_detail
 
-// Whether the set of programs of the term @p key is empty: the term is
+namespace tau_ba_detail {
+// defined below, with the function of a term it reads
+template <typename... BAs>
+std::optional<bool> emptiness_of_independent_literals(tref key);
+} // namespace tau_ba_detail
+
+// Whether the set of programs of the term @p key is empty: read off the
+// literals where they are independent (emptiness_of_independent_literals).
+// Otherwise the term is
 // compiled, its literals floating (floating_literals_scope), and the
 // compiled specification decided (api::program_set_realizable). Memoized
 // by the term; the memo is one of
@@ -1566,6 +1574,14 @@ result<bool> term_is_zero(tref key) {
 	if (memoize)
 		if (auto it = cache.find(key); it != cache.end())
 			return r.with_value(it->second);
+	if (auto empty = tau_ba_detail::
+		emptiness_of_independent_literals<BAs...>(key))
+	{
+		if (!memoize) return r.with_value(*empty);
+		pin_decided_key<node>(key);
+		return r.with_value(
+			cache.insert_or_assign(key, *empty).first->second);
+	}
 	TAU_TRY(auto expr, program_set_of_term<node>(key));
 	tau_ba_detail::floating_literals_scope floating;
 	auto nonempty = r.merge_take(api<node>::program_set_realizable(expr));
@@ -3873,6 +3889,77 @@ struct term_function {
 		return nullptr;
 	}
 };
+
+// Whether the expression @p key is empty, when its literals are independent
+// of each other; nullopt when they are not, or that is not seen here.
+//
+// The literals are independent when no two share an output stream or an
+// uninterpreted constant, and none is empty or holds every program. The
+// expression is then empty exactly when it is as a propositional formula over
+// them. Two literals of which one lies below the other share their outputs, so
+// they are not independent.
+//
+// A value the solver computes in a run is of this kind: each literal
+// speaks of a splitter stream or a constant of its own. Compiled, one such
+// expression took a hidden stream or a goal per complement and a normal form
+// over all of them.
+//
+// Not seen: a call, a value of type tau quoted inside a literal (it can name
+// the constants of another one), `this`, an input read at an earlier step (its
+// value before step 0 is one for all literals), and finite traces, which end
+// for all literals together.
+template <typename... BAs>
+std::optional<bool> emptiness_of_independent_literals(tref key) {
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	if (ltl_finite_semantics() || ltl_finite_routing()) return std::nullopt;
+	term_function<BAs...> fn;
+	const auto p = fn.read(key);
+	if (fn.unread || fn.s.bdd.full) return std::nullopt;
+	// empty by its form, whatever the literals are, given which of them lies
+	// below another
+	const auto f = fn.s.bdd.conj(p.f, fn.related);
+	if (fn.s.bdd.full) return std::nullopt;
+	if (f == data_bdd::F) return true;
+	std::vector<tau_ba<BAs...>> literals;
+	std::set<std::string> taken; // the outputs and constants of literals read
+	for (tref l : fn.literals) {
+		auto c = constant_of_term<BAs...>(l);
+		if (!c || is_expression(*c) || c->run_update || !c->nso_rr.main
+			|| !c->nso_rr.rec_relations.empty()) return std::nullopt;
+		const auto& fm = tau::get(c->nso_rr.main->get());
+		if (fm.find_top([](tref n) {
+			const auto& t = tau::get(n);
+			return t.is(tau::ref) || (t.is_ba_constant()
+				&& is_spec_type<node>(t.get_ba_type())); }))
+					return std::nullopt;
+		std::set<std::string> own;
+		for (tref v : fm.select_top(is_child<node, tau::io_var>)) {
+			const std::string& name = get_var_name<node>(v);
+			const size_t direction = io_var_direction<node>(tau::trim(v));
+			if (direction == 2) own.insert(name);
+			else if (direction != 1 || name == "this"
+				|| (is_io_initial<node>(v)
+					? get_io_time_point<node>(v) < 0
+					: get_io_var_shift<node>(v) != 0))
+						return std::nullopt;
+		}
+		for (tref u : fm.select_top(is_uconst<node>))
+			own.insert("<" + tau::get(u).get_string());
+		for (const std::string& name : own)
+			if (!taken.insert(name).second) return std::nullopt;
+		literals.push_back(std::move(*c));
+	}
+	for (const auto& c : literals) {
+		auto zero = c.is_zero();
+		if (!zero.has_value() || zero.value()) return std::nullopt;
+		auto one = c.is_one();
+		if (!one.has_value() || one.value()) return std::nullopt;
+	}
+	LOG_DEBUG << "Not empty by its " << literals.size()
+		<< " independent literals: " << LOG_FM(key);
+	return false;
+}
 
 // The term @p t by the laws of Boolean algebras alone, with fewer literals:
 // `c & (c & s)'` is `c & s'`, and `c & c' | (c' | c) & c` is `c`; 1 or 0 when
