@@ -11,7 +11,7 @@ include(add_repl_test)
 add_multiline_repl_test(named_input_lines-a_step_that_reads_fewer
 	"o2\\[1\\] := 3\r?\n.*o2\\[2\\] := 4\r?\n"
 	STDIN "run 3 steps G(o1[t]:bv[3] = 0 && ([t > 0] -> o2[t]:bv[3] = i2[t]:bv[3])).\\ni2[0] := 5\\ni2[1] := 3\\ni2[2] := 4\\nq\\nq\\n"
-	FAIL_REGEX "Error|:= 5\r?\n|Assertion|Aborted" REQUIRES bv)
+	FAIL_REGEX "Error|o2\\[[0-9]\\] := 5|Assertion|Aborted" REQUIRES bv)
 # CONTROL: bare lines answer what is asked for, one after the other.
 add_multiline_repl_test(named_input_lines-bare_lines_as_before
 	"o2\\[1\\] := 5\r?\n.*o2\\[2\\] := 3\r?\n"
