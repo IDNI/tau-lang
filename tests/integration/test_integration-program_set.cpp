@@ -306,18 +306,20 @@ TEST_SUITE("program_set lookback of one literal") {
 			" && (always (o1[t]:sbf = 1 || [t > 0]))"
 			" && (always (o1[t]:sbf = 0 || [t > 0])) }:tau") == F );
 	}
-	// An always with a temporal body is a statement of the always part too:
-	// its lookback starts the part of its literal at step 1, where the
-	// decision of the literal alone starts it. The first literal below is
-	// not asked at step 0, so the constant 0 program is in the
-	// intersection (T). Counted as a part without a
-	// lookback, the literal was written back to step 0, where it demands
-	// the first output to be 1 against the third literal's 0.
-	PS_CASE("K10'' a temporal always beside a lookback starts its literal at 1") {
+	// An always with a temporal body that reads back starts no later than
+	// the statements beside it: the first literal below asks the first output
+	// to be 1 at step 0, the third one 0.
+	PS_CASE("K10'' a temporal always beside a lookback keeps step 0") {
 		CHECK( nonempty("{ (always (o1[t]:sbf = 1 || [t > 0]))"
 			" && (always sometimes o2[t-1]:sbf = 1) }:tau"
 			" & { always o1[t]:sbf = o1[t-1]:sbf }:tau"
-			" & { always (o1[t]:sbf = 0 || [t > 0]) }:tau") == T );
+			" & { always (o1[t]:sbf = 0 || [t > 0]) }:tau") == F );
+	}
+	// Control: the temporal statement asks nothing of the first output.
+	PS_CASE("K10'' control: without the step-0 demand of the third literal") {
+		CHECK( nonempty("{ (always (o1[t]:sbf = 1 || [t > 0]))"
+			" && (always sometimes o2[t-1]:sbf = 1) }:tau"
+			" & { always o1[t]:sbf = o1[t-1]:sbf }:tau") == T );
 	}
 	// Without the temporal statement the literal starts at step 0 and keeps
 	// its demand there, so the three demands at step 0 clash (K10).

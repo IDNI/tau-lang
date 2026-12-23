@@ -2335,8 +2335,10 @@ statements of a `{ }` constant start at step 0 too, so `{ A && B }:tau` and
 `always ([t > 0] -> o1[t] = o1[t-1])` as `A` and `always o3[t] = 1` as `B`
 both ask `o3[0] = 1`. Where a constant reads a step before step 0 and no time
 constraint covers the read, it is not refused: the conjunct of an `always`
-that holds the read says nothing at that step, and a statement of another
-shape keeps the older start with the rest of the constant. A read that the
+that holds the read says nothing at that step, and so does an operand of a
+temporal operator inside a statement: `{ (always o1[t] = 0) && (always sometimes
+o2[t-1] = 1) }` asks `o1[0] = 0`. A constant that reads back beside a quantifier around a
+temporal operator, or beside a capture, keeps the older start. A read that the
 normal form of the constant drops does not count, whether the constant stands
 alone or in an expression: `(o1[t] = 1 && o1[t-1] = 1) || o1[t] = 1` asks
 `o1[0] = 1` whatever `o1[-1]` is, so `{ always ((o1[t] = 1 && o1[t-1] = 1) ||

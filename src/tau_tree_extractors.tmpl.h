@@ -5489,11 +5489,22 @@ private:
 	static polarity_t flip(polarity_t p) {
 		return p == no_mark ? p : p == positive ? negative : positive;
 	}
+	// In a constant an open comparison says nothing at its step
+	// (open_reads_say_nothing): the operand beside it is left. Two of them
+	// stay open, for the connective around them.
 	static zv both(const zv& x, const zv& y) {
+		if (open_reads_say_nothing) {
+			if (x.kind == zv::open_v) return y;
+			if (y.kind == zv::open_v) return x;
+		}
 		return x.kind == zv::formula_v && y.kind == zv::formula_v
 			&& x.fm == y.fm ? x : zero_and<node>(x, y);
 	}
 	static zv either(const zv& x, const zv& y) {
+		if (open_reads_say_nothing) {
+			if (x.kind == zv::open_v) return y;
+			if (y.kind == zv::open_v) return x;
+		}
 		return x.kind == zv::formula_v && y.kind == zv::formula_v
 			&& x.fm == y.fm ? x : zero_or<node>(x, y);
 	}
@@ -5893,7 +5904,9 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 	zero_unroll<node> unroll(K, relative_time_variable<node>(c));
 	const zero_value x = unroll.at(c, 0, mark ? zero_unroll<node>::positive
 		: zero_unroll<node>::no_mark);
-	if (x.kind == zero_value::open_v && unroll.refused)
+	// a refused quantifier is open as well, and may not be passed over
+	if (unroll.refused
+		&& (x.kind == zero_value::open_v || open_reads_say_nothing))
 		return r.with_error(code::unsupported_operation,
 			"a quantifier over a temporal operator beside a read "
 			"before the current step is not supported yet, as every "
