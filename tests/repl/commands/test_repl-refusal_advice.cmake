@@ -415,3 +415,32 @@ add_multiline_repl_test(refusal_advice-stream_with_a_T_in_its_name_without_its_s
 	"the stream openTime is read at a step, as openTime[[]t[]].*%1: T[\r\n]"
 	"openTime : sbf := out console" "sat G (openTime = 1)" "sat G (openTime[t] = 1)"
 	NO_FAIL_REGEX)
+add_multiline_repl_test(refusal_advice-arithmetic_without_a_type
+	"has no arithmetic operations: write a type of numbers, as in `x:int[[]8[]]`.*%1: T[\r\n]"
+	"sat ex x x + x = 0" "sat ex x:int[8] x + x = 0"
+	NO_FAIL_REGEX REQUIRES bv)
+add_multiline_repl_test(refusal_advice-arithmetic_without_a_type_overflow_off
+	"has no arithmetic operations: write a type of numbers, as in `x:int[[]8[]]`.*%1: T[\r\n]"
+	"overflow off" "sat ex x:sbf x + x = 0" "sat ex x:int[8] x + x = 0"
+	NO_FAIL_REGEX REQUIRES bv)
+add_multiline_repl_test(refusal_advice-floating_point_operation_without_a_type
+	"isnan takes floating-point values, and its operand is of type tau: write its type, as in `isnan[(]x:f32[)]`.*%1: T[\r\n]"
+	"sat ex x isnan(x)" "sat ex x isnan(x:f32)"
+	NO_FAIL_REGEX REQUIRES bv)
+add_multiline_repl_test(refusal_advice-floating_point_operation_on_a_whole_number
+	"is of type int[[]8[]]: convert it, as in `sqrt[(][(]f32[)] x[)]`.*%1: T[\r\n]"
+	"sat ex x:int[8] sqrt(x) = x" "sat ex x:int[8] sqrt((f32) x) = {1.0}:f32"
+	NO_FAIL_REGEX REQUIRES bv)
+add_multiline_repl_test(refusal_advice-two_widths
+	"Two widths meet through a cast: `[(]bv[[]16[]][)]` before the narrower value keeps its number.*%1: T[\r\n]"
+	"sat ex x:bv[8], y:bv[16] x = y" "sat ex x:bv[8], y:bv[16] (bv[16]) x = y"
+	NO_FAIL_REGEX REQUIRES bv)
+# One name with two types: no cast helps.
+add_multiline_repl_test(refusal_advice-one_name_with_two_types
+	"Incompatible type information in x, expected :bv[[]8[]], found :int[[]8[]]"
+	"sat ex x (x:bv[8] = 0 && x:int[8] = 0)"
+	FAIL_REGEX "cast" REQUIRES bv)
+add_multiline_repl_test(refusal_advice-minus_before_a_value
+	"the opposite of a value is written `neg[(]x[)]`, and a negative number `[{]-5[}]`.*%1: T[\r\n]"
+	"sat ex x:int[8], y:int[8] y = -x" "sat ex x:int[8], y:int[8] y = neg(x)"
+	NO_FAIL_REGEX REQUIRES bv)

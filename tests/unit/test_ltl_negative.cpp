@@ -599,6 +599,17 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 			.ends_with(")"));
 	}
 
+	// The example is of a type the pack has.
+	TEST_CASE("NEG-HINT-19: a type of numbers of the pack") {
+		using names = std::vector<std::string_view>;
+		CHECK(number_type_note(names{ "tau", "sbf", "bv", "int" })
+			== ": write a type of numbers, as in `x:int[8]`");
+		CHECK(number_type_note(names{ "tau", "bv" })
+			== ": write a type of numbers, as in `x:bv[8]`");
+		CHECK(number_type_note(names{ "tau", "sbf", "qint" }).empty());
+		CHECK(number_type_note(names{}).empty());
+	}
+
 	// `Total` starts with T, the true formula, so it is a syntax error.
 	TEST_CASE("NEG-HINT-19: a stream without its step where the parser stops") {
 		const std::string total = "the stream Total is read at a step, as "
@@ -627,6 +638,49 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 		}
 		CHECK(hint_at("Total : bv[1] := out console.\nG Total@ = 1.") == total);
 		CHECK(hint_at("sat G Total@ = 1") != total);
+		// wherever and however it is declared
+		for (const char* line : {
+			"a : sbf := in console.Total : sbf := out console.\nG Total@ = 1.",
+			"Total : sbf\n:= out console.\nG Total@ = 1.",
+			"Total : sbf :=\n\tout console.\nG Total@ = 1.",
+			"Total : bv[8] := in file(\"a.in\").\r\nG Total@ = 1.",
+			"Total:float[8,24]:=in console.\nG Total@ = 1.",
+			"Total := out console.\nG Total@ = 1.",
+			"G Total@ = 1.\nTotal : sbf := out" })
+				CHECK(hint_at(line) == total);
+		// another name is declared, or a definition begins like a direction
+		for (const char* line : { "MyTotal : sbf := out console.\nG Total@ = 1.",
+			"Totals : sbf := out console.\nG Total@ = 1.",
+			"Total : sbf := inner(x).\nG Total@ = 1.",
+			"Total : sbf\nb := in console.\nG Total@ = 1.",
+			"Total : bv[8 := in console.\nG Total@ = 1." })
+				CHECK(hint_at(line) != total);
+	}
+
+	TEST_CASE("NEG-HINT-19: a minus before a value") {
+		const std::string minus = "the opposite of a value is written "
+			"`neg(x)`, and a negative number `{-5}`";
+		for (const char* line : { "sat ex x:int[8] y = @-x",
+			"sat ex x:int[8] x = @-{5}", "sat ex x:int[8] x * @-{1} = y",
+			"sat ex x:int[8] x = @- (x + y)", "sat ex x:int[8] abs(@-x) = x",
+			"sat ex x:int[8] max(x, @-y) = x", "sat ex x:int[8] x - @-x = 0",
+			"sat ex x:int[8] x < @-<:c>" })
+				CHECK(hint_at(line) == minus);
+		for (const char* line : { "sat x[@-1] = 0", "sat o1[t - @-1] = 0",
+			"sat x = @-> y = 0", "sat x-@-", "sat x = @-", "sat x = @- = y" })
+				CHECK(hint_at(line) != minus);
+		// `ex x -x` is a product, less x
+		const typed_text_scope typed("sat ex x:int[8] -x = {5}");
+		CHECK(free_variable_word_note({ "e", "x" }) == "The opposite of a "
+			"value is written `neg(x)`: a `-` behind `ex x:int[8]` subtracts.");
+	}
+
+	TEST_CASE("NEG-HINT-19: a number that begins with 0") {
+		for (const char* line : { "sat ex x:bv[8] x = 0@1",
+			"sat ex x:bv[8] x = 0@01" })
+				CHECK(hint_at(line).contains("{ 1 }"));
+		CHECK(hint_at("sat ex x:bv[8] x = 0@0").contains("{ 0 }"));
+		CHECK(!hint_at("sat ex x:bv[8] x = 1 @1").contains("written bare"));
 	}
 
 	// The letters of a word are its free variables; the typed text tells
@@ -947,8 +1001,6 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 			!= std::string::npos);
 		CHECK(hint_at("sat ex x:bv[8] x = 0@5").find("{ 5 }:bv[8]")
 			!= std::string::npos);
-		CHECK(hint_at("sat ex x:bv[8] x = 0@1").find("braces")
-			== std::string::npos);
 		CHECK(hint_at("sat G (t > 1@0 -> o1[t] = 0)").find("`[t > 10]`")
 			!= std::string::npos);
 		// an index holds bare numbers

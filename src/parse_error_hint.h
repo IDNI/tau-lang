@@ -329,6 +329,18 @@ inline std::string foreign_type_note(std::string_view name) {
 	return {};
 }
 
+/// What to write where a type without arithmetic is computed with, as the end
+/// of a message: a type of numbers among @p types, the names of the pack. ""
+/// when there is none.
+template <typename names_t>
+std::string number_type_note(const names_t& types) {
+	for (const std::string_view t : { "int", "bv" })
+		if (std::ranges::find(types, t) != std::ranges::end(types))
+			return ": write a type of numbers, as in `x:" + std::string(t)
+				+ "[8]`";
+	return {};
+}
+
 /// The greatest number of @p width bits, 2^width - 1, as decimal digits.
 inline std::string greatest_of_width(size_t width) {
 	std::string power(1, 1);	// 2^k, the last digit first, each as its value
@@ -367,7 +379,7 @@ inline std::string bv_type_for(std::string_view digits) {
 	return "bv[" + std::to_string(width) + "]";
 }
 
-/// What to say about the number @p digits (neither 0 nor 1) that stands bare in
+/// What to say about the number @p digits (no single 0 or 1) that stands bare in
 /// the text @p t (live_text::text): how it is written there. Which type it has
 /// is not known here: a stream may be declared on an earlier line, a cast or
 /// `overflow off` gives a term another width than its variables have. So the
@@ -630,24 +642,33 @@ inline const word_slip* foreign_word(std::string_view t, const text_word& w,
 
 /// Whether the text @p t (live_text::text) declares the stream @p name, as in
 /// `Total : sbf := out console`.
-inline bool declares_stream(const std::string& t, std::string_view name) {
+inline bool declares_stream(std::string_view t, std::string_view name) {
 	auto name_char = [](char c) {
 		return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
 	auto past_blanks = [&t](size_t k) {
-		return std::min(t.find_first_not_of(" \t\r", k), t.size()); };
-	for (size_t p = t.find(":="); p != t.npos; p = t.find(":=", p + 2)) {
-		const size_t from = past_blanks(p + 2);
-		size_t e = from;
-		while (e < t.size() && name_char(t[e])) ++e;
-		const std::string_view word = std::string_view(t).substr(from, e - from);
-		if (word != "in" && word != "out") continue;
-		// back to the end of the line or of the statement before
-		size_t left = p;
-		while (left > 0 && t[left - 1] != '\n' && !(t[left - 1] == '.'
-			&& std::isspace(static_cast<unsigned char>(t[left])))) --left;
-		left = past_blanks(left);
-		if (t.compare(left, name.size(), name) == 0
-			&& !name_char(t[left + name.size()])) return true;
+		return std::min(t.find_first_not_of(" \t\r\n", k), t.size()); };
+	for (size_t p = t.find(name); p != t.npos; p = t.find(name, p + name.size())) {
+		size_t k = p + name.size();
+		if ((p > 0 && name_char(t[p - 1])) || (k < t.size() && name_char(t[k])))
+			continue;
+		k = past_blanks(k);
+		// the type, as in `: float[8,24]`
+		if (t.substr(k, 1) == ":" && t.substr(k, 2) != ":=") {
+			k = past_blanks(k + 1);
+			while (k < t.size() && name_char(t[k])) ++k;
+			k = past_blanks(k);
+			if (t.substr(k, 1) == "[") {
+				k = std::min(t.find_first_not_of("0123456789, \t", k + 1),
+					t.size());
+				if (t.substr(k, 1) != "]") continue;
+				k = past_blanks(k + 1);
+			}
+		}
+		if (t.substr(k, 2) != ":=") continue;
+		const std::string_view from = t.substr(past_blanks(k + 2));
+		for (const std::string_view io : { "in", "out" })
+			if (from.starts_with(io) && (from.size() == io.size()
+				|| !name_char(from[io.size()]))) return true;
 	}
 	return false;
 }
@@ -781,6 +802,10 @@ inline std::string free_variable_word_note(
 			const char c = k == rest.npos ? ')' : rest[k];
 			const char after = k == rest.npos || k + 1 == rest.size() ? ' '
 				: rest[k + 1];
+			// `ex x:int[8] -x = y`
+			if (c == '-' && (name_char(after) || after == '{'))
+				return "The opposite of a value is written `neg(x)`: a `-` "
+					"behind `" + w + m.str() + "` subtracts.";
 			if (std::string_view(").=&|^+*/%>',?").find(c)
 				== std::string_view::npos && !(c == '!' && (after == '='
 				|| after == '<' || after == '>')) && !(c == '<'
@@ -1210,6 +1235,17 @@ inline std::string foreign_syntax_hint(std::string_view t, size_t stop) {
 	const bool goes_on = (c == prev && (c == '&' || c == '|' || c == '^'))
 		|| (c == '>' && prev == '-') || (c == '-' && prev == '<');
 	const bool missing = !goes_on && !sign.empty();
+	// `y = -x`, `abs(-x)`; in the brackets of a stream a `-` belongs to the step
+	if (c == '-' && next != '>' && (bracket == std::string_view::npos
+			|| t[bracket] != '[')
+		&& (!sign.empty() || ahead.ends_with('(') || ahead.ends_with(',')))
+	{
+		size_t k = stop + 1;
+		while (k < t.size() && is_blank(t[k])) ++k;
+		if (k < t.size() && (word_char(t[k]) || t[k] == '{' || t[k] == '('
+			|| t[k] == '<')) return "the opposite of a value is written "
+				"`neg(x)`, and a negative number `{-5}`";
+	}
 	const bool comparison = c == '=' || c == '<' || c == '>'
 		|| (c == '!' && (next == '=' || next == '<' || next == '>'));
 
@@ -1701,7 +1737,8 @@ inline std::string classify_parse_error(const std::string& formula,
 		const std::string n = live.text.substr(first, e - first);
 		if ((b == 0 || !word_char(live.text[b - 1]))
 			&& (e >= live.text.size() || !word_char(live.text[e]))
-			&& n != "0" && n != "1" && !in_brackets)
+			// `01` is no numeral either
+			&& (e - b > 1 || (n != "0" && n != "1")) && !in_brackets)
 		{
 			if (const std::string step = !regex_ok ? std::string()
 				: step_without_brackets(live.text, b); !step.empty())
