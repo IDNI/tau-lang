@@ -7390,6 +7390,8 @@ static tref for_every_missing_value(tref f, const int_t t,
 // keeps) is asked for every such value (for_every_missing_value), and left out at
 // that step when no output fits them all. One that is false there whatever the
 // values are is asked: the body does not play a step its time constraint leaves out.
+// One that is false for want of a step before step 0 is left out: a tree made by a
+// program is not given the guard that parsing a text writes (start_reads_at_zero).
 template <NodeType node>
 static result<trefs> first_steps_of_body(tref body, const int_t t,
 	const int_t ut, const int_t start, const assignment<node>& values,
@@ -7422,11 +7424,11 @@ static result<trefs> first_steps_of_body(tref body, const int_t t,
 			const int_t read = u - last.value_or(0);
 			if (!played_too && read < t && !(conditions && read < start))
 				continue;
-			TAU_TRY(tref at_u, update_to_time_point<node>(
-				decide_reads_before_zero<node>(c, u), u));
+			const tref decided = decide_reads_before_zero<node>(c, u);
+			TAU_TRY(tref at_u, update_to_time_point<node>(decided, u));
 			if (tau::get(at_u).equals_T()) continue;
 			tref for_all = for_every_missing_value<node>(at_u, t, values);
-			if (!for_all || (for_all != at_u
+			if (!for_all || ((for_all != at_u || decided != c)
 				&& tau::get(for_all).equals_F())) continue;
 			asked.push_back(for_all);
 		}

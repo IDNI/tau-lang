@@ -1824,3 +1824,20 @@ foreach(_case "at_once|${_o1_then_0}\\nF" "a_step_later|F\\n${_o1_then_0}")
 		FAIL_REGEX "no update was performed|not supported|Error|Assertion|Aborted"
 		REQUIRES bv)
 endforeach()
+
+# The same for an alternative that is over at one step. After two updates in a row for one
+# step each, the first alternative is the oldest rule at every step but the first of the two:
+# there it does not play. In o2 the next rule holds from the step after the exception on.
+# i1 is 1 and i2 is x' at each step.
+foreach(_type "sbf" "bv[1]")
+	string(REGEX REPLACE "[^a-z0-9]" "" _name "${_type}")
+	add_multiline_repl_test(revision_pointwise-two_exceptions_in_a_row_${_name}
+		"o1\\[2\\] := 1\n.*o1\\[3\\] := 1\n.*o1\\[4\\] := 1\n"
+		STDIN "run 5 steps ${_u_takes} && G (o1[t]:${_type} = 0)\\nG ([t > 0] -> o1[t]:${_type} = i1[t-1]:${_type})\\nF\\n1\\no1[1]:${_type} = 1\\n1\\no1[1]:${_type} = 1\\n1\\nF\\n1\\nq\\nq\\n"
+		FAIL_REGEX "o1\\[[2-4]\\] := 0|no update was performed|not supported|Error|Assertion|Aborted"
+		REQUIRES bv)
+endforeach()
+add_multiline_repl_test(revision_pointwise-exception_before_a_rule_that_keeps
+	"o2\\[3\\] := x'\n.*o2\\[4\\] := x'\n.*o2\\[5\\] := 1\n"
+	STDIN "run 6 steps ${_u_takes} && G (o2[t]:sbf = 0)\\nG ([t > 0] -> o2[t]:sbf = i2[t-1]:sbf)\\nF\\nx'\\nF\\nx'\\no2[1]:sbf = 1\\nx'\\nG ([t > 0] -> o2[t]:sbf = o2[t-1]:sbf)\\nx'\\nF\\nx'\\nq\\nq\\n"
+	FAIL_REGEX "o2\\[5\\] := 0|no update was performed|not supported|Error|Assertion|Aborted")
