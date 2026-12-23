@@ -6469,8 +6469,9 @@ comparison that reads a step before step 0, or a value the run did not keep (the
 step whose strategy did not ask for it, or a stream new to the run), is taken as false in these
 steps, and its negation as true: at step 0, `i2[t-1] = 1`, `i2[t-1] < i3[t]` and `i2[t-1] > i3[t]`
 as false, and `i2[t-1] != 1` as true, as are `<=` and `>=` on bit vectors and rationals, which negate
-`>` and `<` (in a Boolean algebra `x <= y` is the equation `x & y' = 0`). So two spellings of one
-condition can give different answers there: over `bv[2]`, `i2[t-1] != {1}` and
+`>` and `<` (in a Boolean algebra `x <= y` is the equation `x & y' = 0`). Over `bv[1]`, `!= 1` is
+rewritten into `= 0` and is false there too. So two spellings of one
+condition can give different answers: over `bv[2]`, `i2[t-1] != {1}` and
 `i2[t-1] = 0 || i2[t-1] = {2} || i2[t-1] = {3}` differ at step 0. Do not rely on it, and cover such a
 read with a guard inside the past operator, `O([t > 0] && i2[t-1]:bv[2] != {1})` or
 `H([t > 0] -> i2[t-1]:bv[2] = {1})`; the guard counts from the first step of the update, so it leaves
@@ -7643,6 +7644,14 @@ solved every step and never printed. A term of type tau runs the same way,
 as the specification compiled from its set of programs. At a prompt for an input value, `q` or `quit`
 ends the run, unless the stream's type reads the word as a value: an `sbf`
 stream reads `q` as the variable `q`, and there `quit.` ends the run.
+
+  A step asks for the inputs that the specification reads there, and for no
+  others, in the order of their names, compared character by character:
+  `abe` before `zed` and `i10` before `i9`, whatever the order of their
+  declarations. When the values of a run come through a pipe, one line each,
+  the lines must stand in that order. An input that is read only under
+  `[t > 0]` has no line for step 0. An input with a file of its own
+  (`in file(<filename>)`) does not depend on it.
 
 * `run N steps <repl_memory|tau>` (or `run N step`): runs the specification for exactly `N` steps
 and keeps the session; `run N steps` continues the stored session for `N` more
