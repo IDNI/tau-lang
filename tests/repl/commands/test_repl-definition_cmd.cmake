@@ -1099,3 +1099,89 @@ add_multiline_repl_test(definitions-recurrence_with_an_argument_changed_by_anoth
 	"\\[4\\] gb\\[n\\]\\(x:bv\\[8\\]\\) := .*%1: x = { 254 }:bv\\[8\\]"
 	STDIN "ga[0](x:bv[8]) := x = 0\\nga[n](x:bv[8]) := gc[n](x + {1}:bv[8])\\ngc[n](x:bv[8]) := ga[n-1](x)\\ngb[n](x:bv[8]) := ga[n](x) && x != 0\\nnormalize gb[2](x:bv[8])\\nq\\nq\\n"
 	FAIL_REGEX "Error|limit" TIMEOUT 60 REQUIRES bv)
+
+# A call means what its body means written in its place. A recurrence has no
+# finite text to write out, and its call needs a temporal operator of its own
+# exactly when a body of it reads the step t outside every temporal operator.
+# h(0) is the body at x = 0 here, as h[0](0) is T, alone and beside a G; at
+# x = 1 it is F, as h[0](1) is.
+foreach(_case "historically|H (o7[t]:sbf = x)"
+	"since|((o7[t]:sbf = x) S (o8[t]:sbf = 1))"
+	"always|(G (o7[t]:sbf = x))"
+	"fixed_step|o7[0]:sbf = x"
+	"no_stream|x = 0")
+	string(FIND "${_case}" "|" _at)
+	string(SUBSTRING "${_case}" 0 ${_at} _name)
+	math(EXPR _at "${_at} + 1")
+	string(SUBSTRING "${_case}" ${_at} -1 _body)
+	set(_h "h[0](x:sbf) := x = 0. h[n](x:sbf) := ${_body} && h[n-1](x).")
+	add_repl_test(definitions-recurrence_means_its_body_${_name}
+		"sat ${_h} h(0:sbf)" "%1: T"
+		FAIL_REGEX "must be scoped|too open|%1: F|UNKNOWN|Error" NO_TRACE REQUIRES ltlsynt)
+	add_repl_test(definitions-recurrence_means_its_body_${_name}_beside_always
+		"sat ${_h} h(0:sbf) && (G o9[t]:sbf = 0)" "%1: T"
+		FAIL_REGEX "must be scoped|too open|%1: F|UNKNOWN|Error" NO_TRACE REQUIRES ltlsynt)
+	add_repl_test(definitions-recurrence_means_its_body_${_name}_false_start
+		"sat ${_h} h(1:sbf) && (G o9[t]:sbf = 0)" "%1: F"
+		FAIL_REGEX "must be scoped|too open|%1: T|UNKNOWN|Error" NO_TRACE REQUIRES ltlsynt)
+endforeach()
+# It is played, too, as the specification of a run and as its update.
+set(_h "h[0](x:sbf) := x = 0. h[n](x:sbf) := o7[0]:sbf = x && h[n-1](x).")
+add_repl_test(definitions-recurrence_beside_always_is_played
+	"run 3 steps ${_h} h(0:sbf) && (G o9[t]:sbf = 0)"
+	"o7\\[0\\] := 0.*o9\\[0\\] := 0.*o9\\[1\\] := 0.*o9\\[2\\] := 0"
+	FAIL_REGEX "must be scoped|too open|Error" NO_TRACE REQUIRES ltlsynt)
+add_multiline_repl_test(definitions-recurrence_beside_always_updates_a_run
+	"Updated specification[^\n]*\n.*o7\\[1\\] := 0.*o9\\[1\\] := 0.*o9\\[2\\] := 0.*o9\\[3\\] := 0"
+	STDIN "run 4 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 0)\\n${_h} h(0:sbf) && (G o9[t]:sbf = 0)\\nF\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "must be scoped|too open|no update was performed|Error"
+	REQUIRES ltlsynt)
+# read at step 0, as `H (o7[t] = 0)` is: o7 may be 1 from step 1 on, not at 0
+add_repl_test(definitions-recurrence_is_read_at_step_0
+	"sat h[0](x:sbf) := x = 0. h[n](x:sbf) := H (o7[t]:sbf = x) && h[n-1](x). h(0:sbf) && o7[1]:sbf = 1"
+	"%1: T" FAIL_REGEX "must be scoped|%1: F|UNKNOWN" NO_TRACE REQUIRES ltlsynt)
+add_repl_test(definitions-recurrence_is_read_at_step_0_there
+	"sat h[0](x:sbf) := x = 0. h[n](x:sbf) := H (o7[t]:sbf = x) && h[n-1](x). h(0:sbf) && o7[0]:sbf = 1"
+	"%1: F" FAIL_REGEX "must be scoped|%1: T|UNKNOWN" NO_TRACE REQUIRES ltlsynt)
+# A call of a function is a value at the step it is read at. In a comparison at
+# a fixed step it needs no temporal operator, beside a G either: with or without
+# recursion, with a fixed index or as a fixpoint.
+foreach(_case "plain|k(x:sbf):sbf := x'.|k(0:sbf)"
+	"fixed_index|k[0](x:sbf):sbf := x. k[n](x:sbf):sbf := k[n-1](x)'.|k[2](1:sbf)"
+	"fixpoint|k[0](x:sbf):sbf := x. k[n](x:sbf):sbf := k[n-1](x).|k(1:sbf)"
+	"rotate|k[0](x,y,z):sbf := x & y \\| z. k[n](x,y,z):sbf := k[n-1](y,z,x).|k[1](0,1,1)")
+	string(REGEX MATCH "^([a-z_]+)[|](.*)[|]([^|]*)$" _parts "${_case}")
+	set(_name "${CMAKE_MATCH_1}")
+	set(_call "${CMAKE_MATCH_3}")
+	string(REPLACE "\\|" "|" _def "${CMAKE_MATCH_2}")
+	add_repl_test(definitions-function_value_beside_always_${_name}
+		"run 2 steps ${_def} o7[0]:sbf = ${_call} && (G o9[t]:sbf = 0)"
+		"o7\\[0\\] := 1.*o9\\[0\\] := 0.*o9\\[1\\] := 0"
+		FAIL_REGEX "must be scoped|too open|Error" NO_TRACE REQUIRES ltlsynt)
+	add_repl_test(definitions-function_value_beside_always_${_name}_other_value
+		"sat ${_def} o7[0]:sbf = ${_call} && o7[0]:sbf = 0 && (G o9[t]:sbf = 0)"
+		"%1: F" FAIL_REGEX "must be scoped|too open|%1: T|UNKNOWN|Error"
+		NO_TRACE REQUIRES ltlsynt)
+endforeach()
+# a function that reads a bare t is a bare t where it is called, in the
+# argument of another call, too
+foreach(_case "compared|o8[0]:sbf = q(0:sbf)" "in_an_argument|h(q(0:sbf))"
+	"in_a_function|k(q(0:sbf)) = 0")
+	string(FIND "${_case}" "|" _at)
+	string(SUBSTRING "${_case}" 0 ${_at} _name)
+	math(EXPR _at "${_at} + 1")
+	string(SUBSTRING "${_case}" ${_at} -1 _body)
+	add_repl_test(definitions-function_of_a_bare_step_is_refused_${_name}
+		"sat q(x:sbf):sbf := o7[t]:sbf. k(x:sbf):sbf := x'. h[0](x:sbf) := x = 0. h[n](x:sbf) := x = 0 && h[n-1](x). ${_body} && (G o9[t]:sbf = 0)"
+		"too open|must be scoped" FAIL_REGEX "%1: [TF]" NO_TRACE)
+endforeach()
+# a bare t in the body, also through another definition, stays refused
+add_repl_test(definitions-recurrence_with_a_bare_step_is_refused
+	"sat h[0](x:sbf) := x = 0. h[n](x:sbf) := o7[t]:sbf = x && h[n-1](x). h(0:sbf) && (G o9[t]:sbf = 0)"
+	"too open|must be scoped" FAIL_REGEX "%1: [TF]" NO_TRACE)
+add_repl_test(definitions-recurrence_that_calls_a_bare_step_is_refused
+	"sat q(x:sbf) := o7[t]:sbf = x. h[0](x:sbf) := x = 0. h[n](x:sbf) := q(x) && h[n-1](x). h(0:sbf) && (G o9[t]:sbf = 0)"
+	"too open|must be scoped" FAIL_REGEX "%1: [TF]" NO_TRACE)
+add_repl_test(definitions-recurrence_with_a_step_in_its_argument_is_refused
+	"sat h[0](x:sbf) := x = 0. h[n](x:sbf) := x = 0 && h[n-1](x). h(o7[t]:sbf) && (G o9[t]:sbf = 0)"
+	"too open|must be scoped" FAIL_REGEX "%1: [TF]" NO_TRACE)

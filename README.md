@@ -1095,7 +1095,9 @@ and a definition is read under the semantics of the command that calls it.
 A formula stored in the history keeps the reading of the line that stored
 it. A formula that calls a
 definition is read with the call expanded, so the clause and the
-definition move together, and is read as the same formula written in place:
+definition move together, and is read as the same formula written in place
+(a call of a recurrence, which has no finite text, as its bodies would be: with
+`h[n](x) := H (o1[t] = x) && h[n-1](x)`, `h(0)` speaks of step 0 as `H` does):
 a future operator that the call brings in leaves the conjuncts beside it
 as written, statements of their own. In a specification read whole, such
 as a file or a string given to the API, too.
