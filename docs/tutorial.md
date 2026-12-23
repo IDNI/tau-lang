@@ -401,7 +401,6 @@ door. Declare them as in part 1; you may choose other names.
 
 | you see or do | the reason |
 |---|---|
-| a syntax error at a number | numbers in rules stand in braces: `{ 18 }:bv[8]` |
 | `a, e, l, n ... are free variables` | Tau read a word letter by letter, for example `eventually` or `true`. It writes `sometimes` and `T` |
 | a syntax error at a second `=` | Tau writes `=` and not `==`, `&&` and not `and`, `\|\|` and not `or` |
 | the values you type go to the wrong stream | inputs are asked in alphabetical order, and only those that can still matter after the earlier steps (part 4) |

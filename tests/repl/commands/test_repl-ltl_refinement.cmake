@@ -206,14 +206,14 @@ add_repl_test(ltl_refinement-qlt_two_bounds_sat
 	"sat ex x ex y ex z (x:qlt < y:qlt && x < z:qlt)"
 	": T" FAIL_REGEX "UNKNOWN" REQUIRES qlt)
 
-# `ltl-export-strategy dot` with an autfilt that fails prints the HOA text
-# instead (tests/repl/stubs/odd_ltlsynt), and a strategy file that cannot
+# `ltl-export-strategy dot` draws the machine with no Spot to be found, and
+# its legend names what each proposition compares; a strategy file that cannot
 # be written, or not flushed, is a warning that keeps the verdict.
 if(NOT WIN32)
-	add_raw_repl_test(ltl_refinement-export_strategy_dot_without_autfilt
-		"TAU_STUB_LTLSYNT=autfilt_fails TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"set ltl-export-strategy dot. realizable G(F(o1[t]:bv[1] = i1[t]:bv[1]))\" 2>&1"
-		"=== STRATEGY HOA \\(dot unavailable\\) ===\nHOA: v1.*: T|: T.*=== STRATEGY HOA \\(dot unavailable\\) ===\nHOA: v1"
-		FAIL_REGEX "STRATEGY DOT|Error|Aborted|core dumped" REQUIRES ltlsynt)
+	add_raw_repl_test(ltl_refinement-export_strategy_dot_without_spot
+		"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=/nonexistent-dir-without-spot ${TAU_RUN} -e \"set ltl-export-strategy dot. realizable G(F(o1[t]:bv[1] = i1[t]:bv[1]))\" 2>&1"
+		"=== STRATEGY DOT ===\ndigraph mealy [{]\n.* 0=p0: [io]1\\[t\\]"
+		FAIL_REGEX "STRATEGY HOA|Error|Aborted|core dumped")
 	add_repl_test(ltl_refinement-export_strategy_file_flush_failure
 		"set ltl-export-strategy-file \\\"/dev/full\\\". realizable G(F(o1[t]:bv[1] = i1[t]:bv[1]))"
 		"failed to write the strategy export file \\(path=/dev/full\\).*: T|: T.*failed to write the strategy export file \\(path=/dev/full\\)"

@@ -122,11 +122,12 @@ foreach(_level no bisim bwoa sat bisim-sat bwoa-sat)
 endforeach()
 
 # The witness of `G(o1 -> !i1) && F(o1)`: the environment keeps i1 at 1,
-# that is, p0 (`i1 = 0`) false on every edge
+# that is, p0 (`i1 = 0`) false on every edge. The LTL pipeline reads it off
+# ltlsynt, the direct fixpoint route off its own game (below).
 add_repl_test(ltl_operators-witness_keeps_input_up
 	"set ltl-witness on. realizable (G (${_o} -> ${_ni})) && (F (${_o}))"
 	"ENV COUNTER-STRATEGY.*\n  p0 := i1\\[t\\]:bv\\[1\\] = 0\n.*AP: [0-9]+ \"p0\".*\n\\[!0\\] 0\n--END--"
-	REQUIRES ltlsynt)
+	ENV TAU_LTL_FIXPOINT_ROUTE=off REQUIRES ltlsynt)
 
 # An ltlsynt that never answers: the time limit of the command ends it, and
 # every command answers that limit, none a verdict.

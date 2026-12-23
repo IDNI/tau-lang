@@ -291,7 +291,7 @@ add_multiline_repl_test(refusal_advice-type_without_its_width
 	"sat ex x:bv x = 0" "sat ex x:bv[8] x = 0"
 	NO_FAIL_REGEX REQUIRES bv)
 add_multiline_repl_test(refusal_advice-step_compared_without_brackets
-	"the step t is compared in square brackets, as in `.t > 3.`.*%1: T[\r\n]"
+	"The step t is compared in square brackets, as in `.t > 3.`.*%1: T[\r\n]"
 	"sat G (t > 3 -> o1[t]:sbf = 0)" "sat G ([t > 3] -> o1[t]:sbf = 0)"
 	NO_FAIL_REGEX)
 # 0 is a value of every type, so t is read as a variable here
@@ -310,12 +310,8 @@ add_repl_test(refusal_advice-a_function_named_as_a_foreign_word
 	FAIL_REGEX "no word of Tau")
 add_repl_test(refusal_advice-a_variable_named_t
 	"sat ex t:bv[8] t = 3"
-	"is written in braces with its type, as { 3 }:bv.8."
+	"%1: T[\r\n]"
 	FAIL_REGEX "square brackets" REQUIRES bv)
-add_multiline_repl_test(refusal_advice-number_in_the_width_of_the_line
-	"is written in braces with its type, as { 3 }:bv.4.,.*%1: T[\r\n]"
-	"sat ex x:bv[4] x <= 3" "sat ex x:bv[4] x <= { 3 }:bv[4]"
-	NO_FAIL_REGEX REQUIRES bv)
 add_multiline_repl_test(refusal_advice-misspelled_type_behind_a_blank
 	"the type sfb is not one of [^\r\n]*; did you mean sbf[?].*%1: T[\r\n]"
 	"sat ex x: sfb x = 0" "sat ex x: sbf x = 0"
@@ -363,16 +359,10 @@ add_multiline_repl_test(refusal_advice-eventually_is_sometimes
 	"`eventually` is no word of Tau: write `sometimes` [(]or `F`[)].*%1: T[\r\n]"
 	"sat eventually o1[t]:sbf = 0" "sat sometimes o1[t]:sbf = 0"
 	NO_FAIL_REGEX)
-add_multiline_repl_test(refusal_advice-number_beside_a_signed_type
-	"is written in braces, as { 5 } beside a stream, a variable.*%1: T[\r\n]"
-	"sat ex x:int[8] x = 5" "sat ex x:int[8] x = { 5 }"
-	NO_FAIL_REGEX REQUIRES bv)
-# Under `overflow off` a sum of two bv[4] reaches 20, so the hint must not say
-# that 20 does not fit.
+# Under `overflow off` a sum of two bv[4] reaches 20.
 add_multiline_repl_test(refusal_advice-number_beside_a_sum_without_overflow
-	"as { 20 } beside a stream, a variable.*%1: T[\r\n]"
+	"%1: T[\r\n]"
 	"overflow off" "sat ex x:bv[4], y:bv[4] x + y = 20"
-	"sat ex x:bv[4], y:bv[4] x + y = { 20 }"
 	FAIL_REGEX "does not fit" REQUIRES bv)
 # `not` behind the ':' of a quantifier is no type to declare. Two slips in one
 # line, each named in its turn.

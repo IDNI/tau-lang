@@ -405,3 +405,36 @@ add_multiline_repl_test(revision_reads_history-data_value_beside_update_stream
 	"o1\\[0\\] := 1\n"
 	STDIN "run 1 step (G (u[t] = i1[t])) && G((i7[t]:tau = 0) <-> (o1[t]:bv[1] = 1)).\\nF.\\nG((o2[t]:bv[1] = 1) && O(i2[t]:bv[1] = 1)).\\nq\\n"
 	FAIL_REGEX "o1\\[0\\] := 0|Error|UNKNOWN" REQUIRES bv)
+
+# An update with a past operator that reads the step before, in a run with an output
+# the rules leave open (o1 from step 1 on). At the step that takes the update, `u[t] =
+# i1[t]` compares the text as it was typed with the value written to u, its normal
+# form: they are one update, and the open output gets its value.
+set(_o1_open "run 4 steps (always u[t]:tau = i1[t]:tau) && (o1[0]:bv[1] = 0)")
+add_multiline_repl_test(revision_reads_history-typed_update_beside_open_output_once
+	"o1\\[1\\] := 0\n.*o1\\[2\\] := 0\no9\\[2\\] := 1\n.*o1\\[3\\] := 0\n"
+	STDIN "${_o1_open}\\nF\\nalways ((o9[t]:bv[1] = 0) -> (once ([t >= 1] && o9[t-1]:bv[1] = 1)))\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "Error|No valid witness|no update was performed" REQUIRES bv)
+add_multiline_repl_test(revision_reads_history-typed_update_beside_open_output_since
+	"o1\\[2\\] := 0\no8\\[2\\] := 1\n.*o1\\[3\\] := 0\n"
+	STDIN "${_o1_open}\\nF\\nalways (([t < 1] || o9[t-1]:bv[1] = 1) S o8[t]:bv[1] = 1)\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "Error|No valid witness|no update was performed" REQUIRES bv)
+add_multiline_repl_test(revision_reads_history-typed_update_beside_open_output_sbf
+	"o1\\[0\\] := .*o9\\[1\\] := 1\n.*o1\\[2\\] := "
+	STDIN "run 3 steps (always u[t]:tau = i1[t]:tau) && (always (o1[t]:sbf = 0 || o2[t]:sbf = 0))\\nalways (o9[t]:sbf = 1 || once ([t >= 1] && o9[t-1]:sbf = 1))\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "Error|No valid witness|no update was performed")
+# the same with a rule that is kept against every update (an expression)
+add_multiline_repl_test(revision_reads_history-typed_update_beside_open_output_kept_rule
+	"o1\\[2\\] := 0\no3\\[2\\] := 0\no9\\[2\\] := 1\n.*o1\\[3\\] := 0\no3\\[3\\] := 0\n"
+	STDIN "run 4 steps (always u[t]:tau = i1[t]:tau & { always o3[t]:bv[1] = 0 }:tau) && (o1[0]:bv[1] = 0)\\nF\\nalways ((o9[t]:bv[1] = 0) -> (once ([t >= 1] && o9[t-1]:bv[1] = 1)))\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "Error|No valid witness|no update was performed" REQUIRES bv)
+# asked by a rule: o7 is 1 where the update of the step before is the one typed now
+add_multiline_repl_test(revision_reads_history-typed_update_equals_the_one_before
+	"o7\\[1\\] := 1\n.*o7\\[2\\] := 0\n"
+	STDIN "run 3 steps always (u[t]:tau = i1[t]:tau && ([t < 1] && o7[t]:bv[1] = 0 || [t >= 1] && (o7[t]:bv[1] = 1 <-> u[t-1]:tau = i2[t]:tau)))\\nalways (o9[t]:bv[1] = 1 || once ([t >= 1] && o9[t-1]:bv[1] = 1))\\nF\\nalways (o9[t]:bv[1] = 1 || once ([t >= 1] && o9[t-1]:bv[1] = 1))\\nF\\nalways o9[t]:bv[1] = 1\\nq\\nq\\n"
+	FAIL_REGEX "Error|No valid witness" REQUIRES bv)
+# and 0 where they are two different ones: o9 = 1 may be met later, or o9 = 0
+add_multiline_repl_test(revision_reads_history-typed_update_is_another_than_the_one_before
+	"o7\\[1\\] := 0\n.*o7\\[2\\] := 1\n"
+	STDIN "run 3 steps always (u[t]:tau = i1[t]:tau && ([t < 1] && o7[t]:bv[1] = 0 || [t >= 1] && (o7[t]:bv[1] = 1 <-> u[t-1]:tau = i2[t]:tau)))\\nalways (o9[t]:bv[1] = 1 || once ([t >= 1] && o9[t-1]:bv[1] = 1))\\nF\\nalways (o9[t]:bv[1] = 0 || once ([t >= 1] && o9[t-1]:bv[1] = 1))\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "Error|No valid witness" REQUIRES bv)

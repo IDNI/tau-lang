@@ -595,6 +595,72 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 			CHECK(values.back() == "1");
 		}
 	}
+
+	// What a step asks so that an update goes on is made for the steps after
+	// the one it is made at. A run that starts again needs it from step 0 on.
+	TEST_CASE("reset keeps an update ahead of an older rule") {
+		using runtime = api<node_t>;
+		// With i9 = 1 the rule wants o5 = i2 at every step, as one rule
+		// with the next o8. o1 reads i3 for the second update.
+		auto i = runtime::get_interpreter("(always o1[t]:bv[1] = i3[t]:bv[1])"
+			" && (always (i9[t]:bv[1] = 1 <-> (o5[t]:bv[1] = i2[t]:bv[1] "
+			"&& o8[t+1]:bv[1] = i2[t]:bv[1]))).");
+		REQUIRE_MESSAGE(i.has_value(), report_text(i));
+		auto step = [&]() {
+			const size_t t = i->time_point;
+			std::map<stream_at, std::string> given{
+				{ stream_at{ "i2", t }, "1" },
+				{ stream_at{ "i3", t }, "0" },
+				{ stream_at{ "i9", t }, "1" } };
+			auto out = runtime::step(*i, given, false);
+			REQUIRE_MESSAGE(out.has_value(), report_text(out));
+			return std::move(out.value());
+		};
+		auto revise = [&](const char* s) {
+			tref update = parse_formula(s);
+			REQUIRE(update != nullptr);
+			auto accepted = i->update(update);
+			REQUIRE_MESSAGE(accepted.has_value(), report_text(accepted));
+			REQUIRE(accepted.value());
+		};
+		// the chain o7[t] = o5[t-2] with o7 = 0 up to step 6 of the run
+		auto check_chain = [&](size_t from, size_t to) {
+			// the values of the step before, empty where it gave none
+			std::string o5, o6;
+			for (size_t t = from; t <= to; ++t) {
+				CAPTURE(t);
+				auto out = step();
+				auto value = [&](const char* name) {
+					auto it = out.find({ name, t });
+					return it == out.end() ? std::string() : it->second;
+				};
+				if (t > 1) {
+					CHECK(value("o7") == "0");
+					if (!o5.empty()) CHECK(value("o6") == o5);
+					if (!o6.empty()) CHECK(value("o7") == o6);
+				}
+				// o7 may be 1 from step 7 on, so the rule holds again
+				if (t == 5) CHECK(value("o5") == "1");
+				o5 = value("o5");
+				o6 = value("o6");
+			}
+		};
+		step();
+		revise("(always ([t > 0] -> o6[t]:bv[1] = o5[t-1]:bv[1])) && "
+			"(always ([t > 0] -> o7[t]:bv[1] = o6[t-1]:bv[1])) && "
+			"(always ([t < 6] -> o7[t]:bv[1] = 0))");
+		step();
+		// An input can refute what the chain plans ahead, so every step
+		// has to be asked whether the chain goes on.
+		revise("always (i3[t]:bv[1] = 1 -> o5[t]:bv[1] = 1)");
+		check_chain(2, 6);
+		// about none of these streams, after the last step the chain needs
+		revise("always o2[t]:bv[1] = 0");
+		step();
+		auto reset = i->reset();
+		REQUIRE_MESSAGE(reset.has_value(), report_text(reset));
+		check_chain(0, 6);
+	}
 #endif
 
 }

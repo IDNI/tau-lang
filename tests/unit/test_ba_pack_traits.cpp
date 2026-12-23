@@ -721,6 +721,9 @@ TEST_SUITE("owner-gated folds answer for the owner and empty otherwise") {
 		CHECK_FALSE(pack_ends_order<node_t>(iid));
 		CHECK(pack_bare_one_refusal<node_t>(bid).empty());
 		CHECK_FALSE(pack_bare_one_refusal<node_t>(iid).empty());
+		// bv[8] warns of a bare 1, int[8] refuses it
+		CHECK_FALSE(pack_bare_one_note<node_t>(bid).empty());
+		CHECK(pack_bare_one_note<node_t>(iid).empty());
 		CHECK(pack_type_with_width<node_t>(iid, 9)
 			== ba_types<node_t>::id(pack_type_tree<node_t>("int", 9)));
 		CHECK(pack_type_of_reading<node_t>(iid, false, 8) == bid);

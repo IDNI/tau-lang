@@ -62,6 +62,19 @@ add_aiger_trace_test(aiger_trace-control_delay_of_an_input
 add_aiger_trace_test(aiger_trace-control_copy_of_an_input
 	"always (o1[t]:bv[1] = i1[t]:bv[1])" STEPS 8 SEED 9)
 
+# Latches of the state: an answer some time after each request, never two at
+# once, and never an answer in two steps in a row; a value kept until the next
+# request; and an output that depends on what was read two steps before.
+add_aiger_trace_test(aiger_trace-two_requests_answered_in_turn
+	"always ((i1[t]:bv[1] = 1 -> F (o1[t]:bv[1] = 1)) && (i2[t]:bv[1] = 1 -> F (o2[t]:bv[1] = 1)) && !(o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1) && (o1[t]:bv[1] = 1 -> o1[t+1]:bv[1] = 0))"
+	STEPS 12 SEED 13)
+add_aiger_trace_test(aiger_trace-value_kept_until_a_request
+	"always (i1[t+1]:bv[1] = 0 -> o1[t+1]:bv[1] = o1[t]:bv[1]) && always (i1[t+1]:bv[1] = 1 -> o1[t+1]:bv[1] != o1[t]:bv[1])"
+	STEPS 12 SEED 17)
+add_aiger_trace_test(aiger_trace-exclusive_or_with_two_steps_before
+	"always (o1[t+2]:bv[1] = i1[t+2]:bv[1] ^ i1[t]:bv[1])"
+	STEPS 12 SEED 19)
+
 # The machine of `tau compile --machine` comes from the same game.
 add_compile_machine_test(compile_verb-machine_historically_beside_an_input
 	"H(o1[t]:bv[1] = 0) && H(o2[t]:bv[1] = i1[t]:bv[1])"

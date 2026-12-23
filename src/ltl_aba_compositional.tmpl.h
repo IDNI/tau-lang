@@ -184,6 +184,18 @@ trefs ltl_output_groups(tref fm) {
 	return out;
 }
 
+// Whether @p fm reads a stream of points of a dense order. The data game tells
+// apart every order its points can stand in, and points that no comparison
+// joins stand in all of them: their number grows faster than exponentially.
+template <NodeType node>
+bool reads_ordered_points(tref fm) {
+	using tau = tree<node>;
+	return tau::get(fm).find_top([](tref n) {
+		return is_child<node, tau::io_var>(n)
+			&& pack_type_is_non_aba_omcat<node>(tau::get(n).get_ba_type());
+	}) != nullptr;
+}
+
 /** @internal @copydoc ltl_played_parts @endinternal */
 template <NodeType node>
 trefs ltl_played_parts(tref fm) {
@@ -195,7 +207,8 @@ trefs ltl_played_parts(tref fm) {
 	};
 	trefs games, rest;
 	for (tref part : ltl_output_groups<node>(fm))
-		(realizability_has_game_operators<node>(part) && writes(part)
+		((realizability_has_game_operators<node>(part)
+				|| reads_ordered_points<node>(part)) && writes(part)
 			? games : rest).push_back(part);
 	if (games.size() < 2) return {};
 	use_hooks_guard<node> hooks_off(false);
@@ -208,7 +221,7 @@ trefs ltl_played_parts(tref fm) {
 template <NodeType node>
 bool ltl_parts_first(tref fm) {
 	using tau = tree<node>;
-	if (ltl_compositional_param) return true;
+	if (ltl_compositional_param || reads_ordered_points<node>(fm)) return true;
 	std::set<std::string> positions;
 	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
 		positions.insert(tau::get(v).to_str());

@@ -1574,14 +1574,6 @@ result<std::string> synthesize_game(const std::string& formula,
 	return all_gave_up_refusal(r, asked, *why);
 }
 
-result<std::string> to_dot(const std::string& hoa_text, int timeout_sec) {
-	result<std::string> r;
-	TAU_TRY(auto tmp, fs::temp_file::create("tau_strategy", hoa_text));
-	TAU_TRY(auto dot, spawn_capture({"autfilt", "--dot", tmp.path()},
-		timeout_sec, [](int c) { return c == 0; }, spot_spawn_options()));
-	return r.with_value(std::move(dot));
-}
-
 result<bool> is_tautology(const std::string& formula, int timeout_sec) {
 	result<bool> r;
 	// a file, as in synthesize: a long formula passed inline exceeds

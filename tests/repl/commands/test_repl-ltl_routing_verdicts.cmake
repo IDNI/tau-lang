@@ -67,10 +67,12 @@ add_repl_test(ltl_routing-negation_binds_tighter_than_until
 	": F" REQUIRES ltlsynt)
 
 # The counter-strategy of an unrealizable spec is the environment's, and
-# names the atom each prop stands for
+# names the atom each prop stands for. The environment picks an input before
+# it sees the output of that step, so it reads the outputs one step back.
 add_repl_test(ltl_routing-witness_names_atoms
 	"set ltl-witness on. realizable (G (o1[t]:bv[1] = 1 -> i1[t]:bv[1] = 0)) && (F (o1[t]:bv[1] = 1))"
-	"ENV COUNTER-STRATEGY.*\n.*p[0-9] := [^\n]*i1\\[t\\]" REQUIRES ltlsynt)
+	"ENV COUNTER-STRATEGY.*\n  p[0-9]+ := i1\\[t\\]:bv\\[1\\] = [01]\n.*HOA: v1\n.*--END--"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|:= [^\n]*o1\\[t\\]|%1: T")
 
 # The `ltl` trace prints each atom as written, not in its normal form
 # `o1[t]:bv[1]' = 0`
@@ -83,7 +85,8 @@ add_repl_test(ltl_routing-ltl_atoms_as_written
 add_repl_test(ltl_routing-witness_atoms_without_complement
 	"set ltl-witness on. realizable (G (o1[t]:bv[1] = 1 -> i1[t]:bv[1] = 0)) && (F (o1[t]:bv[1] = 1))"
 	"p[0-9] := o1\\[t\\]:bv\\[1\\] = 0\n"
-	FAIL_REGEX "Error|p[0-9] := [^\n]*'" NO_TRACE REQUIRES ltlsynt)
+	FAIL_REGEX "Error|p[0-9] := [^\n]*'" NO_TRACE
+	ENV TAU_LTL_FIXPOINT_ROUTE=off REQUIRES ltlsynt)
 # The counter-strategy shows only with an UNREALIZABLE verdict: ltlsynt
 # finds one on the abstraction of F i[t+1] <= i[t] (the byte rising for
 # ever, which no byte can do), and the data game answers T. Every statement
@@ -92,13 +95,13 @@ add_repl_test(ltl_routing-witness_none_for_a_realizable_verdict
 	"set ltl-witness on. realizable F i[t+1]:bv[8] <= i[t]"
 	"(^|\n)%1: T(\r?\n|$)"
 	FAIL_REGEX "Error|UNKNOWN|ENV COUNTER-STRATEGY|HOA: v1|Segmentation|core dumped|Assertion"
-	NO_TRACE REQUIRES ltlsynt bv)
+	NO_TRACE REQUIRES bv)
 # CONTROL: an unrealizable formula still prints its counter-strategy.
 add_repl_test(ltl_routing-witness_printed_for_an_unrealizable_verdict
 	"set ltl-witness on. realizable F(i1[t]:bv[1] = 0 && o1[t]:bv[1] = 1)"
 	"ENV COUNTER-STRATEGY \\(UNREAL witness\\) ===\n.*%1: F|%1: F.*ENV COUNTER-STRATEGY \\(UNREAL witness\\) ===\n"
 	FAIL_REGEX "Error|UNKNOWN|%1: T|Segmentation|core dumped|Assertion"
-	NO_TRACE REQUIRES ltlsynt bv)
+	NO_TRACE REQUIRES bv)
 
 # Over finite traces a negated conjunction of temporal clauses stays whole,
 # and its value past the end of the trace is read through the conjunction.
@@ -123,7 +126,8 @@ string(APPEND _qlt_constant_output
 add_repl_test(ltl_routing-qlt_constant_output_beside_ten_propositions
 	"ltl ${_qlt_constant_output}"
 	"p10  :=  i1\\[t\\]:qlt < o1\\[t\\]:qlt\n.*[\r\n]REALIZABLE"
-	FAIL_REGEX "UNREALIZABLE|Error" NO_TRACE REQUIRES ltlsynt qlt)
+	FAIL_REGEX "UNREALIZABLE|Error" NO_TRACE ENV TAU_LTL_FIXPOINT_ROUTE=off
+	REQUIRES ltlsynt qlt)
 
 # pwr-semantic is deprecated and has no effect: with it on, a clause the
 # update contradicts is revised by the default fast-mode revision, and the
@@ -132,13 +136,13 @@ add_repl_test(ltl_routing-qlt_constant_output_beside_ten_propositions
 # step 0, so the update arrives there and the kept u = i1 may print guarded),
 add_multiline_repl_test(ltl_routing-qlt_semantic_revision_over_the_previous_output
 	"Updated specification \\([0-9]+ chars\\): always \\((u\\[t\\]:tau = i1\\[t\\]:tau|\\(u\\[t\\]:tau = i1\\[t\\]:tau \\|\\| \\[t <= 0\\]\\)) && o1\\[t-1\\]:qlt < o1\\[t\\]:qlt\\)\n.*Execution step: 2\n"
-	STDIN "disable benchmarks\\nset pwr-semantic on\\nrun 3 steps (always u[t] = i1[t]) && (G ([t > 0] -> o1[t]:qlt < o1[t-1]:qlt)).\\nG (o1[t]:qlt > o1[t-1]:qlt).\\nF.\\nF.\\nq\\nq\\n"
+	STDIN "disable benchmarks\\nset pwr-semantic on\\nset revision-by-rules off\\nrun 3 steps (always u[t] = i1[t]) && (G ([t > 0] -> o1[t]:qlt < o1[t-1]:qlt)).\\nG (o1[t]:qlt > o1[t-1]:qlt).\\nF.\\nF.\\nq\\nq\\n"
 	REQUIRES ltlsynt qlt)
 # one over the output two steps back, which no slot holds, written at step 1,
 # so that it reads o1[0] at step 2,
 add_multiline_repl_test(ltl_routing-qlt_semantic_revision_two_steps_back
 	"Updated specification \\([0-9]+ chars\\): always \\([^\n]*o1\\[t-2\\]:qlt < o1\\[t\\]:qlt\\)\n.*Execution step: 3\n"
-	STDIN "disable benchmarks\\nset pwr-semantic on\\nrun 4 steps (always u[t] = i1[t]) && (G ([t > 1] -> o1[t]:qlt < o1[t-2]:qlt)).\\nF.\\nG (o1[t]:qlt > o1[t-2]:qlt).\\nF.\\nF.\\nq\\nq\\n"
+	STDIN "disable benchmarks\\nset pwr-semantic on\\nset revision-by-rules off\\nrun 4 steps (always u[t] = i1[t]) && (G ([t > 1] -> o1[t]:qlt < o1[t-2]:qlt)).\\nF.\\nG (o1[t]:qlt > o1[t-2]:qlt).\\nF.\\nF.\\nq\\nq\\n"
 	REQUIRES ltlsynt qlt)
 # and a data subformula whose comparisons read the current and the previous
 # output, so that it holds a warm-up of its own. After the update o1 stays
@@ -148,7 +152,7 @@ add_multiline_repl_test(ltl_routing-qlt_semantic_revision_two_steps_back
 # 0.
 add_multiline_repl_test(ltl_routing-qlt_semantic_revision_of_mixed_lookbacks
 	"Updated specification \\([0-9]+ chars\\): always \\((u\\[t\\]:tau = i1\\[t\\]:tau|\\(u\\[t\\]:tau = i1\\[t\\]:tau \\|\\| \\[t <= 0\\]\\)) && \\{ 6 \\}:qlt < o1\\[t\\]:qlt\\)\n.*o1\\[1\\] := 7\n.*o1\\[2\\] := 7\n"
-	STDIN "disable benchmarks\\nset pwr-semantic on\\nrun 3 steps (always u[t] = i1[t]) && (G ([t > 0] -> ((o1[t]:qlt > {5}:qlt && o1[t-1]:qlt < {0}:qlt) || (o1[t]:qlt < {0}:qlt && o1[t-1]:qlt > {5}:qlt)))).\\nG (o1[t]:qlt > {6}:qlt).\\nF.\\nF.\\nq\\nq\\n"
+	STDIN "disable benchmarks\\nset pwr-semantic on\\nset revision-by-rules off\\nrun 3 steps (always u[t] = i1[t]) && (G ([t > 0] -> ((o1[t]:qlt > {5}:qlt && o1[t-1]:qlt < {0}:qlt) || (o1[t]:qlt < {0}:qlt && o1[t-1]:qlt > {5}:qlt)))).\\nG (o1[t]:qlt > {6}:qlt).\\nF.\\nF.\\nq\\nq\\n"
 	REQUIRES ltlsynt qlt)
 
 # An ltlsynt that fails, or prints a strategy that is no HOA automaton

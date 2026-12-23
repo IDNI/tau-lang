@@ -320,7 +320,7 @@ add_multiline_repl_test(interpreter_paths-clock_game_keeps_running_part
 # o1 is 0 up to step 3 and 1 from step 4. The revised specification states
 # it as [t > 3].
 add_multiline_repl_test(interpreter_paths-clock_safety_update
-	"Updated specification[^\n]*\\[t <= 3\\][^\n]*\\[t >= 4\\].*o1\\[3\\] := 0\n.*o1\\[4\\] := 1\n.*o1\\[6\\] := 1\n"
+	"Updated specification[^\n]*(\\[t (<= 3|< 4)\\][^\n]*\\[t (>= 4|> 3)\\]|\\[t (>= 4|> 3)\\][^\n]*\\[t (<= 3|< 4)\\]).*o1\\[3\\] := 0\n.*o1\\[4\\] := 1\n.*o1\\[6\\] := 1\n"
 	STDIN "run 7 steps always (u[t] = i1[t] && o1[t]:sbf = 0).\\nalways (([t > 2] -> o1[t]:sbf = 1) && ([t < 3] -> o1[t]:sbf = 0)).\\nF.\\nF.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o1\\[[23]\\] := 1|o1\\[[4-6]\\] := 0|no update was performed")
 # An update holds from the step it takes effect at, also beside a time
@@ -487,7 +487,7 @@ add_multiline_repl_test(interpreter_paths-data_game_second_revision_reads_first
 # A fixed step of the update counts from the revision step, and its input is
 # read there, and only there: o3[5] takes the value of i3[5].
 add_multiline_repl_test(interpreter_paths-data_game_update_fixed_input_step
-	"Updated specification[^\n]*o3\\[5\\]:bv\\[1\\] = i3\\[5\\]:bv\\[1\\].*o3\\[5\\] := 1\n"
+	"Updated specification[^\n]*o3\\[[5t]\\]:bv\\[1\\] = i3\\[[5t]\\]:bv\\[1\\].*o3\\[5\\] := 1\n"
 	STDIN "run 6 steps (always ([t > 0] -> (u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1]))) && (sometimes o2[t]:bv[1] = 1).\\nF.\\nF.\\no3[1]:bv[1] = i3[1]:bv[1].\\nF.\\nF.\\n1\\nq\\nq\\n"
 	FAIL_REGEX "Error|no update was performed" REQUIRES ltlsynt)
 
@@ -515,7 +515,7 @@ add_multiline_repl_test(interpreter_paths-safety_formula_update_output_file_cann
 # (o1 = 4 from step 2).
 add_multiline_repl_test(interpreter_paths-undecided_revision_is_not_skipped_for_the_update_alone
 	"Updated specification[^\n]*\n.*the revised specification is unrealizable from the revision step; the alternative is skipped.*\no1\\[2\\] := 4\n"
-	STDIN "run 4 steps (always (u[t] = i1[t] && o1[t]:bv[4] = i3[t]:bv[4])) && (sometimes o2[t]:bv[1] = 1).\\nF.\\n{5}:bv[4]\\nalways ((o1[t]:bv[4] << {1}:bv[4]) = {8}:bv[4] && max(o6[t]:bv[4], i2[t]:bv[4]) = {15}:bv[4]).\\n{5}:bv[4]\\nF.\\n{0}:bv[4]\\n{5}:bv[4]\\nq\\nq\\n"
+	STDIN "set revision-by-rules off\\nrun 4 steps (always (u[t] = i1[t] && o1[t]:bv[4] = i3[t]:bv[4])) && (sometimes o2[t]:bv[1] = 1).\\nF.\\n{5}:bv[4]\\nalways ((o1[t]:bv[4] << {1}:bv[4]) = {8}:bv[4] && max(o6[t]:bv[4], i2[t]:bv[4]) = {15}:bv[4]).\\n{5}:bv[4]\\nF.\\n{0}:bv[4]\\n{5}:bv[4]\\nq\\nq\\n"
 	FAIL_REGEX "could not be decided|no update was performed"
 	REQUIRES ltlsynt bv
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=128)

@@ -433,6 +433,12 @@ struct py_value {
 	}
 };
 
+// What an update would do.
+struct py_preview {
+	py_update update;
+	std::vector<tau_api::lost_statement> lost;
+};
+
 // What interpreter.step() did.
 struct py_step {
 	std::map<std::string, py_value> outputs;
@@ -1101,6 +1107,25 @@ NB_MODULE(tau, m) {
 		.def_ro("update", &py_step::update,
 			"What became of the update the step carried.");
 
+	nb::class_<tau_api::lost_statement>(m, "lost_statement",
+		"A statement an update would take something from.")
+		.def_ro("statement", &tau_api::lost_statement::statement)
+		.def_ro("since", &tau_api::lost_statement::since,
+			"The step it holds from.")
+		.def_ro("held", &tau_api::lost_statement::held,
+			"Whether it holds as a whole today; if not, an earlier update "
+			"has taken some of its steps.")
+		.def_ro("where", &tau_api::lost_statement::where,
+			"The condition under which it could be broken after the update "
+			"and cannot today; 'T' for any step, '' where a goal is "
+			"involved.");
+	nb::class_<py_preview>(m, "update_preview",
+		"What interpreter.update() would do.")
+		.def_ro("update", &py_preview::update,
+			"What would become of the update.")
+		.def_ro("lost", &py_preview::lost,
+			"The statements it would take something from.");
+
 	// Interpreter options
 	auto opts_class = nb::class_<interpreter_options>(
 						m, "interpreter_options");
@@ -1374,6 +1399,22 @@ NB_MODULE(tau, m) {
 			"Returns a result carrying the verdict and the report; "
 			"last_update says what update() would do, and why it would "
 			"refuse.")
+		.def("preview",
+			[](py_interpreter& self, const std::string& psi_str,
+				const py_limits* limits)
+			{
+				return interpreter_call(self, limits,
+					[&](interpreter_t& i) {
+						return tau_api::preview(i, psi_str).transform(
+							[](auto&& told) {
+								return py_preview{
+									py_update(told.update),
+									std::move(told.lost) }; });
+					});
+			}, "psi"_a, nb::kw_only(), "limits"_a.none() = nb::none(),
+			"What update() would do with this update, without applying it: "
+			"what would become of it, and the statements given so far "
+			"that it would take something from.")
 		.def("admissible_outputs",
 			[assignment_to_dict](py_interpreter& self, size_t max_results,
 				const py_limits* limits)

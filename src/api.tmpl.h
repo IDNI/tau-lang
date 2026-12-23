@@ -19,6 +19,7 @@
 #include "tau_tree_builders.h"
 #include "tau_options.h"
 #include "anti_prenex/anti_prenex.h"
+#include "anti_prenex/eliminate/competing.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "api"
@@ -1109,7 +1110,7 @@ template <NodeType node>
 result<bool> check_spec_time(tref spec);
 
 // Adds what classify_parse_error can say of @p text, which did not parse, to
-// the errors of @p r: that a number in a formula is written in braces, say.
+// the errors of @p r: that `and` is written `&&`, say.
 // @p stop is where the parser gave up in @p text (tau_spec::failed_at), npos
 // when that is not known; most hints are about that place, and are left out
 // without it.
@@ -2781,6 +2782,11 @@ result<tref> api<node>::eliminate_quantifiers(tref fm) {
 				decide_closed_functional_parts<node>(e));
 		}
 		TAU_TRY(e, pack_pin_atom_widths<node>(e));
+		// This is the answer, no step reads it further: a quantifier kept
+		// only for competing inequations over a bitvector type leaves by
+		// a count of bits. After the widths are pinned, so that its
+		// subtraction, which never wraps where it matters, is not widened.
+		e = anti_prenexing::count_competing<node>(e);
 		// A quantifier the elimination could not remove stays in the
 		// result, which is still equivalent to the input; without a word
 		// the result reads as quantifier-free when it is not. Each kept

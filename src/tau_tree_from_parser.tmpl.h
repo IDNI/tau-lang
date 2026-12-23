@@ -4,12 +4,14 @@
 #define __IDNI__TAU__TAU_TREE_FROM_PARSER_TMPL_H__
 
 #include <cstring>
+#include <fstream>
 #include "floating_point/float_calls.h" // the formats and the operations
 #include <set>
 
 #include "tau_tree.h"
 #include "ltl_aba_limits.h" // defer_past_forward_shift_scope
 #include "overflow_mode.h"
+#include "declared_names.h"
 #include "engine_streams.h"
 #include "parse_error_hint.h" // letters_constant_note
 #include "second_order/so_link_operators.h"
@@ -674,7 +676,7 @@ definition_names definitions_in_reach(
 		for (tref c : head.children()) {
 			const auto& ct = parse_tree::get(c);
 			if (ct.is_t()) continue;
-			if (ct.is(tau_parser::sym)) name = ct.get_terminals();
+			if (ct.is(tau_parser::sym)) name = unmarked(ct.get_terminals());
 			else if (ct.is(tau_parser::ref_args)) for (tref a : ct.children())
 				arguments += parse_tree::get(a).is_nt()
 					&& parse_tree::get(a).is(tau_parser::ref_arg);
@@ -689,6 +691,26 @@ definition_names definitions_in_reach(
 			out.emplace(rr_dict_name(sig.name), sig.arg_arity);
 		}
 	return out;
+}
+
+// @p text with its names marked for the parse (declared_names.h): the streams
+// declared in @p context, if there is one, the definitions of @p heads, if any,
+// and those of @p before, the parts of the same text read earlier.
+template <NodeType node>
+std::string with_names_marked(const std::string& text,
+	const io_context<node>* context, const std::vector<htref>* heads,
+	names_before before = {})
+{
+	if (heads) for (const htref& h : *heads)
+		if (tref head = unwrap_to_ref<node>(h->get()); head) {
+			const auto sig = get_rr_sig<node>(head);
+			before.definitions.emplace(rr_dict_name(sig.name),
+				sig.arg_arity);
+		}
+	for (const auto n : node::ba::type_names()) before.types.emplace_back(n);
+	return mark_names(text, [context](std::string_view name) {
+		return context && context->declared.contains(std::string(name)); },
+		before);
 }
 
 // Transformer from tau_parser::tree
@@ -916,7 +938,19 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				case bf_and_nosep_2nd_oprnd:
 				case bf_neg_oprnd:
 				case bf_cast_oprnd:
+				case tau_parser::bare_factor:
+				case tau_parser::bare_level:
 					nt = bf; break;
+				// a number without braces is the constant `{ }` of
+				// the same text, and so is its complement
+				case tau_parser::bare_constant:
+					nt = tau_parser::ba_constant; break;
+				case tau_parser::bare_number:
+					nt = tau_parser::source; break;
+				case tau_parser::bare_neg:
+					nt = tau_parser::bf_neg; break;
+				case tau_parser::bare_and:
+					nt = tau_parser::bf_and; break;
 				case bf_and_nosep:
 					nt = bf_and; break;
 				case io_var_name:
@@ -1314,7 +1348,7 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				/*process_type_tree(nt);*/
 				if (is_string_nt(nt)) {
 					x = getx_data(
-						dict(ptr.get_terminals()));
+						dict(unmarked(ptr.get_terminals())));
 					break;
 				}
 
@@ -1328,7 +1362,7 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 					&& pretty_printer_charvar)
 				{
 					if (std::string note = letters_constant_note(
-						ptr.get_terminals()); !note.empty())
+						unmarked(ptr.get_terminals())); !note.empty())
 					{
 						letters_warned = true;
 						r.warning(note);
@@ -1734,8 +1768,8 @@ result<tref> tree<node>::get(const tau_parser::tree& t, get_options&& options) {
 template <NodeType node>
 result<tref> tree<node>::get(tau_parser::result& presult, get_options& options) {
 	if (!presult.found) {
-		auto msg = presult.parse_error
-			.to_str(tau_parser::error::info_lvl::INFO_BASIC);
+		auto msg = unmarked(presult.parse_error
+			.to_str(tau_parser::error::info_lvl::INFO_BASIC));
 		result<tref> r;
 		r.error(code::parse_error, msg);
 		return r;
@@ -1781,7 +1815,9 @@ result<tref> tree<node>::get(const std::string& source, get_options& options) {
 	tau_dynamic_context fallback_names;
 	auto parse = options.parse;
 	if (!parse.dynamic_ctx) parse.dynamic_ctx = &fallback_names;
-	limited_reading text(source, command_limits_due());
+	const std::string marked = with_names_marked<node>(source,
+		options.context, options.definition_heads);
+	limited_reading text(marked, command_limits_due());
 	auto result = parse_tau_text(text, parse);
 	answer_stopped_reading(text);
 	auto with_source = options;
@@ -1831,6 +1867,9 @@ template <NodeType node>
 result<tref> tree<node>::get_from_file(const std::string& filename,
 	get_options& options)
 {
+	// the text of the file, read as one given directly is
+	if (std::ifstream is(filename, std::ios::binary); is)
+		return get(is, options);
 	// See the (const std::string&, get_options&) overload's own comment.
 	tau_dynamic_context fallback_names;
 	auto parse = options.parse;

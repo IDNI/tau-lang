@@ -138,23 +138,16 @@ TEST_SUITE("bitvector values on an input") {
 		CHECK(run.written("7") == "7");
 	}
 
-	TEST_CASE("a bare number in a formula: the error names the braces") {
-		auto named = [](const report& rep) {
-			const std::string why = text_of(rep);
-			INFO(why);
-			CHECK(why.find("{ 200 }") != std::string::npos);
-		};
+	TEST_CASE("a number in a formula needs no braces") {
 		const std::string spec = "always o1[t]:bv[8] = 200";
 		auto built = tau_api::get_interpreter(spec + ".");
-		CHECK(!built.has_value());
-		named(built.report());
+		CHECK_MESSAGE(built.has_value(), text_of(built.report()));
 		auto asked = tau_api::sat(spec + ".");
-		CHECK(!asked.has_value());
-		named(asked.report());
+		REQUIRE_MESSAGE(asked.has_value(), text_of(asked.report()));
+		CHECK(asked.value());
 		auto run = echo::of("bv[8]");
 		auto updated = tau_api::update(run.i, spec);
-		CHECK(!updated.has_value());
-		named(updated.report());
+		CHECK_MESSAGE(updated.has_value(), text_of(updated.report()));
 	}
 }
 

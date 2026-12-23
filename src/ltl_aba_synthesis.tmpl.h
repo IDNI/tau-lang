@@ -13,6 +13,8 @@
 #include "ltl_strategy_minimize.h"
 #include "hoa_scan.h"
 #include <algorithm>
+#include <iomanip>
+#include <sstream>
 #include <cctype>
 #include <cerrno>
 #include <climits>
@@ -237,6 +239,70 @@ inline void report_counter_strategy_of_no_model(report& rep) {
 		"environment gives");
 }
 
+/** @internal @copydoc mealy_dot @endinternal */
+inline std::string mealy_dot(const hoa_automaton& aut) {
+	auto escape = [](const std::string& s) {
+		std::string out;
+		out.reserve(s.size() + 8);
+		for (char c : s) {
+			if (c == '"' || c == '\\') out.push_back('\\');
+			out.push_back(c);
+		}
+		return out;
+	};
+
+	std::stringstream ss;
+	ss << "digraph mealy {\n";
+	ss << "  rankdir=LR;\n";
+	ss << "  node [shape=circle];\n";
+	// Invisible initial-state pointer.
+	ss << "  __init [shape=none, label=\"\"];\n";
+	ss << "  __init -> " << aut.initial_state << ";\n";
+	for (size_t s = 0; s < aut.num_states; ++s) {
+		ss << "  " << s << " [label=\"q" << s;
+		if (s < aut.state_accepting.size()
+		    && aut.state_accepting[s])
+			ss << " (acc)";
+		ss << "\"];\n";
+	}
+	// AP legend as a comment so consumers know what the guard tokens
+	// "0", "1", "2" reference.
+	if (!aut.aps.empty()) {
+		ss << "  // APs:";
+		for (size_t i = 0; i < aut.aps.size(); ++i)
+			ss << " " << i << "=" << aut.aps[i];
+		ss << "\n";
+	}
+	for (size_t s = 0; s < aut.edges.size(); ++s) {
+		for (const auto& e : aut.edges[s]) {
+			ss << "  " << s << " -> " << e.dst << " [label=\""
+			   << escape(e.guard_label);
+			if (e.accepting) ss << " (acc)";
+			ss << "\"];\n";
+		}
+	}
+	ss << "}\n";
+	return ss.str();
+}
+
+// The machine @p hoa in Graphviz dot, whose legend names each proposition by
+// the comparison a header `tau-atom:` gives for it, where there is one.
+inline result<std::string> strategy_dot(const std::string& hoa) {
+	result<std::string> r;
+	TAU_TRY(auto aut, parse_hoa(hoa));
+	std::istringstream in(hoa);
+	const std::string tag = "tau-atom: ";
+	for (std::string l; std::getline(in, l) && l != "--BODY--"; ) {
+		if (!l.starts_with(tag)) continue;
+		// `tau-atom: "p0" "o1[t] = 1"`
+		std::istringstream fields(l.substr(tag.size()));
+		std::string prop, text;
+		if (fields >> std::quoted(prop) >> std::quoted(text))
+			std::ranges::replace(aut.aps, prop, prop + ": " + text);
+	}
+	return r.with_value(mealy_dot(aut));
+}
+
 // ltl-export-strategy hoa|dot: print the winning strategies to stderr.
 // ltl-export-strategy-file <path>: also write their HOA text to that
 // (persistent, user-named) path; a write failure is a report warning, not
@@ -246,7 +312,7 @@ inline void report_counter_strategy_of_no_model(report& rep) {
 // automata), so that it keeps every part's strategy, not the last alone.
 // No strategy writes no file.
 inline void export_strategies(report& rep,
-	const std::vector<std::string>& strategies, int timeout_sec)
+	const std::vector<std::string>& strategies)
 {
 	if (!ltl_decision_output_on || strategies.empty()) return;
 	const std::string& fmt = ltl_export_strategy_param;
@@ -260,14 +326,11 @@ inline void export_strategies(report& rep,
 		if (fmt == "hoa") {
 			std::fprintf(stderr, "=== STRATEGY HOA ===\n%s\n", hoa.c_str());
 		} else if (fmt == "dot") {
-			auto dot = to_dot(hoa, timeout_sec);
+			auto dot = strategy_dot(hoa);
+			rep.append(dot.report());
 			if (dot.has_value())
 				std::fprintf(stderr, "=== STRATEGY DOT ===\n%s\n",
 					dot.value().c_str());
-			else
-				std::fprintf(stderr,
-					"=== STRATEGY HOA (dot unavailable) ===\n%s\n",
-					hoa.c_str());
 		}
 	}
 	if (!path.empty()) {
@@ -288,10 +351,8 @@ inline void export_strategies(report& rep,
 	}
 }
 
-inline void export_strategy(report& rep, const std::string& hoa,
-	int timeout_sec)
-{
-	export_strategies(rep, { hoa }, timeout_sec);
+inline void export_strategy(report& rep, const std::string& hoa) {
+	export_strategies(rep, { hoa });
 }
 
 // A decision exports the strategy of its verdict, not every strategy it
@@ -328,7 +389,7 @@ struct strategy_export_scope {
 		if (ltl_strategy_export_depth != 1) return;
 		auto pending = std::move(ltl_pending_strategy_exports);
 		ltl_pending_strategy_exports.clear();
-		export_strategies(rep, pending, 0);
+		export_strategies(rep, pending);
 	}
 };
 
@@ -499,7 +560,7 @@ inline result<std::pair<bool, std::string>> call_ltlsynt(
 	TAU_TRY_VOID(bound_strategy(verdict.hoa, ltl_formula, input_props,
 		output_props, timeout_sec));
 	if (ltl_strategy_export_depth == 0)
-		export_strategy(r.report(), verdict.hoa, timeout_sec);
+		export_strategy(r.report(), verdict.hoa);
 	else if (ltl_decision_output_on && (!ltl_export_strategy_param.empty()
 		|| !ltl_export_strategy_file_param.empty()))
 			ltl_pending_strategy_exports.push_back(verdict.hoa);

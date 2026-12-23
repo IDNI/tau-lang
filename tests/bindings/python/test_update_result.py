@@ -59,6 +59,11 @@ def main():
 			assert seen(i.last_update) == ("refused", reason, (1, 1))
 		assert ask(rule).value is True
 		assert seen(i.last_update) == ("unchanged", None, (1, 1))
+	told = i.preview("always (i8[t]:sbf = 0 -> o5[t]:sbf = 0).").unwrap()
+	assert seen(told.update) == ("applied", None, (1, 2))
+	assert [(l.since, l.held) for l in told.lost] == [(2, True)]
+	assert "o5[t]" in told.lost[0].statement and "i8[t]" in told.lost[0].where
+	assert i.current_spec() == spec and i.spec_revision == 1
 	assert i.can_extend("always o5[t]:sbf = 0.").value is True
 	assert seen(i.last_update) == ("applied", None, (1, 2))
 	assert i.spec_revision == 1, "can_extend changed the run"

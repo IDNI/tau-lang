@@ -12,9 +12,9 @@ set(_no_verdict "%[0-9]+: [TF][\r\n]|Assertion|Segmentation fault")
 
 # The place where the parser gave up is on the second line of the file, in its
 # second part, which is read on its own.
-add_raw_repl_test(first_program-file_bare_number
-	"d=$(mktemp -d) && printf 'hour : bv[5] := in console.\\nopen : bv[1] := out console.\\nalways (hour[t] < 8 -> open[t] = 0).\\n' > $d/s.tau && ${TAU_RUN} --quit $d/s.tau < /dev/null; rm -rf $d"
-	"3:19.*only 0 and 1 are written bare: another constant is written in braces, as { 8 } beside a stream"
+add_raw_repl_test(first_program-file_blank_in_an_operator
+	"d=$(mktemp -d) && printf 'hour : bv[5] := in console.\\nopen : bv[1] := out console.\\nalways (hour[t] < = 8 -> open[t] = 0).\\n' > $d/s.tau && ${TAU_RUN} --quit $d/s.tau < /dev/null; rm -rf $d"
+	"3:19.*`<=` is written without a blank in it"
 	FAIL_REGEX "Assertion|Segmentation fault" REQUIRES hostfs bv)
 add_raw_repl_test(first_program-file_double_equals
 	"d=$(mktemp -d) && printf 'pay : bv[1] := in console.\\nbuy : bv[1] := out console.\\nalways (pay[t] = 1\\n  -> buy[t] == 1).\\n' > $d/s.tau && ${TAU_RUN} --quit $d/s.tau < /dev/null; rm -rf $d"

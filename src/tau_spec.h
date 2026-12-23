@@ -12,6 +12,7 @@
 #ifndef __IDNI__TAU__TAU_SPEC_H__
 #define __IDNI__TAU__TAU_SPEC_H__
 
+#include "declared_names.h"
 #include "tau_tree.h"
 
 namespace idni::tau_lang {
@@ -238,6 +239,8 @@ private:
 	// parts and is replaced by one in a later part (declared_type_defs)
 	std::vector<size_t> type_def_at_{};
 	mutable tau_dynamic_context names_{};
+	// what the parts parsed so far declare and define (declared_names.h)
+	names_before names_before_{};
 
 	// The streaming operator reads parts_/parsed_.
 	template <NodeType n>

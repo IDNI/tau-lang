@@ -111,6 +111,12 @@ add_repl_test(numeric_int_eventually-again_int32_other
 add_repl_test(numeric_int_eventually-input_bv24_may_stay
 	"realizable (o1[0]:bv[24] = {0}:bv[24]) && (G (o1[t+1]:bv[24] = o1[t]:bv[24] + ((i1[t]:bv[24] & {3}:bv[24]) + {0}:bv[24]))) && (F (o1[t]:bv[24] > {6}:bv[24]))"
 	"%1: F" REQUIRES ltlsynt REQUIRES bv)
+add_repl_test(numeric_int_eventually-input_bv24_must_grow
+	"realizable (o1[0]:bv[24] = {0}:bv[24]) && (G (o1[t+1]:bv[24] = o1[t]:bv[24] + (i1[t]:bv[24] & {3}:bv[24]) + {1}:bv[24])) && (F (o1[t]:bv[24] > {6}:bv[24]))"
+	"%1: T" REQUIRES ltlsynt REQUIRES bv)
 add_repl_test(numeric_int_eventually-input_int32_may_stay
 	"realizable (o1[0]:int[32] = {0}:int[32]) && (G (o1[t+1]:int[32] = o1[t]:int[32] + ((i1[t]:int[32] & {3}:int[32]) + {0}:int[32]))) && (F (o1[t]:int[32] > {6}:int[32]))"
 	"%1: F" REQUIRES ltlsynt REQUIRES bv)
+add_repl_test(numeric_int_eventually-input_int32_must_grow
+	"realizable (o1[0]:int[32] = {0}:int[32]) && (G (o1[t+1]:int[32] = o1[t]:int[32] + (i1[t]:int[32] & {3}:int[32]) + {1}:int[32])) && (F (o1[t]:int[32] > {6}:int[32]))"
+	"%1: T" REQUIRES ltlsynt REQUIRES bv)

@@ -3,15 +3,16 @@
 #ifndef __IDNI__TAU__TAU_TREE_PRINTERS_TMPL_H__
 #define __IDNI__TAU__TAU_TREE_PRINTERS_TMPL_H__
 
+#include "overflow_mode.h"
 #include "tau_tree.h"
 #include "utils.h"
 #include "natural_bits.h"
-#include "overflow_mode.h"
 #include "floating_point/float_calls.h" // the formats and the operations
 #include "second_order/so_link_operators.h"
 #include "ltl_aba_limits.h" // tau_body_definition_names
 
 #include <algorithm>
+#include <map>
 #include <optional>
 #include <sstream>
 #include <unordered_map>
@@ -319,7 +320,7 @@ std::ostream& print(std::ostream& os, const rewriter::rules& rs) {
 template <NodeType node>
 std::ostream& print(std::ostream& os, const rr<node>& rr_) {
 	print<node>(os, rr_.rec_relations);
-	if (rr_.main) os << tree<node>::get(rr_.main);
+	if (rr_.main) os << tree<node>::get(rr_.main).to_str();
 	return os;
 }
 
@@ -461,11 +462,125 @@ std::ostream& tree<node>::print_tree(std::ostream& os, size_t s) const {
 	return os;
 }
 
+// The text of the formula @p fm in two parts, to be read one after the other:
+// definitions, and @p fm itself over them. The definitions are the statements
+// that occur in it more than once, each over its variables: `part1(arg1:bv[1]) :=
+// (...). ... `. It reads back as @p fm, unless @p fm reads earlier steps and a
+// definition holds a time constraint. A formula is a tree whose equal parts are
+// one, and written out in place they can double its text with every level. With
+// @p back, @p fm stands beside a formula that reads an earlier step.
+template <NodeType node>
+std::pair<std::string, std::string> shared_to_str(tref fm, bool back = false) {
+	using tau = tree<node>;
+	// past this size the parts a formula repeats make its text
+	constexpr size_t repeats = 200000;
+	// a call left in it is one of a quantified function, no matter of a part
+	if (!tau::get(fm).is(tau::wff)
+		|| log_unfolded_size<node>(fm, repeats) <= repeats
+		|| tau::get(fm).find_top(is<node, tau::ref>))
+	{
+		std::stringstream plain;
+		return tau::get(fm).print(plain), std::pair{ std::string(),
+			plain.str() };
+	}
+	// A node is one with what stands beside it: a part is the same wherever it
+	// stands only without that.
+	auto alone = [](tref n) { return tau::trim_right_sibling(n); };
+	// every node once, the parts of one before it
+	std::vector<tref> order;
+	std::unordered_map<tref, size_t> uses;
+	std::vector<std::pair<tref, bool>> open{ { alone(fm), false } };
+	while (!open.empty()) {
+		auto [n, parts_done] = open.back();
+		open.pop_back();
+		if (parts_done) { order.push_back(n); continue; }
+		if (uses[n]++) continue;
+		open.emplace_back(n, true);
+		for (tref c : tau::get(n).children())
+			open.emplace_back(alone(c), false);
+	}
+	std::unordered_map<tref, size_t> size;
+	// the variables free in a node, by name and type
+	using variables = std::map<std::pair<std::string, size_t>, tref>;
+	std::unordered_map<tref, variables> free_in;
+	auto key = [](tref v) { return std::pair{ get_var_name<node>(v),
+		tau::get(v).get_ba_type() }; };
+	std::set<std::string> taken;
+	// Beside a read of an earlier step a definition cannot read a stream by
+	// itself: its value is an argument there.
+	auto is_stream = [](tref n) {
+		return is_child<node, tau::io_var>(n) && !is_io_initial<node>(n); };
+	back = back || tau::get(fm).find_top([&](tref n) {
+		return is_stream(n) && get_io_var_shift<node>(n) != 0; }) != nullptr;
+	subtree_map<node, tref> named;
+	std::stringstream ss;
+	for (tref n : order) {
+		const auto& t = tau::get(n);
+		variables& vars = free_in[n];
+		size[n] = 1;
+		if (t.is(tau::variable) && !t.child_is(tau::io_var)
+			&& !t.child_is(tau::uconst_name))
+		{
+			vars.emplace(key(n), n);
+			taken.insert(get_var_name<node>(n));
+		}
+		// the step a stream is read at stays as it is: `o1[t]` in a definition
+		// is the stream at the step it is called at
+		const bool stream = t.child_is(tau::io_var);
+		if (stream && back && is_stream(n)) {
+			std::stringstream text;
+			t.print(text);
+			vars.emplace(std::pair{ text.str(), t.get_ba_type() }, n);
+		}
+		for (tref with_next : t.children()) {
+			const tref c = alone(with_next);
+			// a count past this says no more, and must not run over
+			size[n] = std::min<size_t>(size[n] + size[c], 1000000);
+			if (stream) continue;
+			const variables& of = free_in[c];
+			vars.insert(of.begin(), of.end());
+		}
+		if (is_logical_or_functional_quant<node>(n))
+			vars.erase(key(t.first()));
+		// a short part is written where it stands
+		if (n == alone(fm) || !t.is(tau::wff) || uses[n] < 2 || size[n] < 40)
+			continue;
+		const std::string name = "part" + std::to_string(named.size() + 1);
+		// The printer names a bound variable anew in every text, so the
+		// definition gets names of its own.
+		trefs args;
+		subtree_map<node, tref> own;
+		size_t k = 0;
+		ss << name << "(";
+		for (const auto& [typed, v] : vars) {
+			std::string arg;
+			do arg = "arg" + std::to_string(++k);
+			while (taken.contains(arg));
+			const size_t type = typed.second;
+			ss << (args.empty() ? "" : ", ") << arg;
+			// `:bv[1]`
+			if (auto type_name = get_ba_type_name<node>(type);
+				type && type_name.has_value()) ss << type_name.value();
+			args.push_back(tau::get(tau::bf, v));
+			own.emplace(v, build_variable<node>(arg, type));
+		}
+		tref body = rewriter::replace<node>(
+			rewriter::replace<node>(n, named), own);
+		tau::get(body).print(ss << ") := (") << "). ";
+		named.emplace(n, tau::get(tau::wff, tau::get(tau::wff_ref,
+			build_ref<node>(name, args))));
+		size[n] = 1 + args.size();
+	}
+	std::stringstream main;
+	tau::get(rewriter::replace<node>(fm, named)).print(main);
+	return { ss.str(), main.str() };
+}
+
 /** @internal @copydoc tree::to_str @endinternal */
 template <NodeType node>
 std::string tree<node>::to_str() const {
-	std::stringstream ss;
-	return print(ss), ss.str();
+	auto [definitions, text] = shared_to_str<node>(get());
+	return definitions + text;
 }
 
 /** @internal @copydoc tree::tree_to_str @endinternal */
@@ -671,39 +786,44 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 	// For each atom (`=`, `<`, ...) being printed, when the text is for the
 	// user (pretty_printer_read_back_types) and print-types is off, whether
 	// its text still lacks a type: no part of it outside a cast prints one
-	// (atom_gives_type). Its first free variable that is not
-	// tau then prints its type, and inference gives that type to the whole
-	// atom: `x != y && y !< x && x !< y` over bv[17] printed without one
+	// (atom_gives_type). Its first free variable that is not tau then
+	// prints its type, and inference gives that type to the whole atom:
+	// `x != y && y !< x && x !< y` over bv[17] printed without one
 	// reads back over tau, where it is satisfiable. Every such atom prints
 	// its own annotation: inference types the scope of a quantifier before
 	// the formula around it, so one annotation per variable elsewhere comes
 	// too late for an atom inside a quantifier.
-	std::vector<bool> atom_needs_type;
-	// Whether each scope of atom_needs_type is an operand of an operator of
-	// the width rule (off_text below): the rule gives each operand a width of
-	// its own, so `x` in `x>>{ 1 }:bv[4] = z` and in `min(x, (y:bv[3])) < z`
-	// takes no type from the rest of the atom, which takes its own from the
-	// operator.
-	std::vector<bool> operand_scope;
-	// Whether each scope of atom_needs_type is a term beside which nothing
-	// else gives a type: the whole text (scalar_root), or an argument of a
-	// predicate. There a 0 or 1 prints its type too.
-	std::vector<bool> lone_scope;
-	// A call is printed when no definition applies to it, so nothing but its
-	// text can give its types back: `n h(x:int[4]) = 0` printed as
-	// `h(x) = 0` was a call over tau. The arguments of a function have the
-	// type of the atom the call stands in, and are parts of it; each argument
-	// of a predicate has a type of its own and is a scope of its own.
-	// For each list of arguments being printed, whether it is a predicate's.
-	std::vector<bool> predicate_args;
-	bool formula_call = false; // the call entered last is a predicate's
-	auto own_argument = [&](size_t nt) {
-		return nt == ref_arg && !predicate_args.empty()
-			&& predicate_args.back(); };
+	// A part of an atom can be such a scope too:
+	// - an operand of an operator of the width rule (off_text below): the
+	//   rule gives each operand a width of its own, so `x` in
+	//   `x>>{ 1 }:bv[4] = z` and in `min(x, (y:bv[3])) < z` takes no type
+	//   from the rest of the atom, which takes its own from the operator;
+	// - an argument of a predicate, `p(x:sbf)`, and under `overflow off`
+	//   one of a function. A call is printed when no definition applies to
+	//   it, so nothing but its text can give its types back.
+	// The arguments of a function are of the type of the atom that holds the
+	// call and are parts of it: the variable that prints the type can stand
+	// in the call, `h(x:sbf, y) = y`. Those of a bound function are typed by
+	// its binder (in_application), and the parameters in the body of a
+	// definition by its head (in_definition): there the type is printed
+	// outside the call or not at all.
+	struct type_scope {
+		// no type is printed yet, and one is needed
+		bool needs = false;
+		bool operand = false, argument = false;
+		// the calls around it (in_call), and whether the arguments of a
+		// call in it are parts of it
+		size_t calls = 0;
+		bool in_calls = false;
+		// no free variable can print the type, so a 0 or 1 does (an
+		// operand prints that of a 1 anyway, and a 0 there has no width)
+		bool scalar = false;
+	};
+	std::vector<type_scope> type_scopes;
 	// A term printed as the whole text (a term of the history, `%1: x^y`,
 	// or its normal form) is a typing scope of its own, as an atom is:
 	// read back alone, `x^y` over bv[8] is tau. It takes the type of its
-	// first free variable the same way (atom_needs_type), also when it is
+	// first free variable the same way (type_scopes), also when it is
 	// that variable alone: `x` for the sbf term `x | x` is tau. The name of
 	// a solution is printed outside this mode; its typed value follows it.
 	const tref scalar_root = [&]() -> tref {
@@ -716,6 +836,8 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 	// bound function (in_application > 0), whose binder types them
 	size_t in_call = 0;
 	size_t in_application = 0;
+	// inside a definition (in_definition > 0), whose head types its parameters
+	size_t in_definition = 0;
 	// The head of the definition being printed (the left side of `:=`)
 	// and whether its parameters are being printed (in_def_head > 0): they
 	// print their type as a binder does, since nothing else in the text
@@ -843,10 +965,28 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 			default: return false;
 		}
 	};
+	// Whether the reference @p r is a signed operator written as a call,
+	// `neg(x)` or `abs(x)`. No definition types its operand, which is a term
+	// of the atom, as those of `-` are.
+	auto is_operator_call = [](tref r) {
+		if (!r || !get(r).is(tau::ref)) return false;
+		const auto& c = get(r);
+		if (c.children_size() != 2 || !c[0].is(sym) || !c[1].is(ref_args)
+			|| c[1].children_size() != 1) return false;
+		const std::string name = c[0].get_string();
+		return name == "neg" || name == "abs";
+	};
+	// the arguments (ref_arg), entered so far, that are scopes of their own:
+	// of such an operator under `overflow off`, and of other calls
+	std::unordered_set<tref> operator_args, call_args;
+	auto is_argument = [&](tref ref, tref parent) {
+		return parent && get(ref).is(bf) && call_args.contains(parent); };
 	// whether @p ref, a child of @p parent, is an operand that the width rule
 	// gives a width of its own: not the amount of a shift, which is a number
 	auto is_exact_operand = [&](tref ref, tref parent) {
-		if (!off_text || !parent || !get(ref).is(bf)) return false;
+		if (!parent || !get(ref).is(bf)) return false;
+		if (operator_args.contains(parent)) return true;
+		if (!off_text) return false;
 		const auto& p = get(parent);
 		return is_exact_op(p) && !((p.is(bf_shl) || p.is(bf_shr))
 			&& p.children_size() == 2 && p[1].get() == ref);
@@ -1315,12 +1455,13 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 	// that is not tau; or a bound variable that is not tau, which its binder
 	// or the body of its quantifier types (body_types_binder). A 0, a 1 and
 	// a free variable print none. The operand of a cast is a typing scope of
-	// its own and gives the atom no type; the arguments of a call do, unless
-	// the call is one of a bound function, whose binder types them.
+	// its own, so it gives the atom no type; the arguments of a call are
+	// asked with @p calls only, and never those of a bound function, whose
+	// binder types them.
 	// A variable is bound when a quantifier around the atom
 	// (scope_binders) or one in the atom above it binds its name.
 	// An operator of the width rule gives the type of its value.
-	auto atom_gives_type = [&](tref r) {
+	auto atom_gives_type = [&](tref r, bool calls) {
 		std::vector<std::string> bound(scope_binders);
 		// each node to visit with the number of names of bound in scope
 		// at it: the depth first walk keeps the names of the quantifiers
@@ -1330,6 +1471,16 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 		while (!todo.empty()) {
 			const auto [m, scope] = todo.back();
 			todo.pop_back();
+			// the operand of neg and abs is a term of the atom, which has a
+			// width of its own under `overflow off`
+			const bool op = is_operator_call(m);
+			if (op && arith_overflow_off) return true;
+			if (op || (calls && get(m).is(ref_args))) {
+				for (tref arg : (op ? get(m)[1] : get(m)).children())
+					for (tref c : get(arg).children())
+						todo.push_back({ c, scope });
+				continue;
+			}
 			const auto& n = get(m);
 			bound.resize(scope);
 			if (n.is(ba_constant) || n.is(typed) || n.is(bf_cast)
@@ -1356,15 +1507,44 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 			}
 			if (const std::string* nm = quant_binder(n))
 				bound.push_back(*nm);
-			// the arguments of a call print their types; those of a bound
-			// function are typed by its binder and left out above
 			for (tref c : n.children())
-				if (get(c).is(ref_args) && !n.is(application))
-					for (tref a : get(c).children())
-						todo.push_back({ a, bound.size() });
-				else todo.push_back({ c, bound.size() });
+				if (!n.is(application) || !get(c).is(ref_args))
+					todo.push_back({ c, bound.size() });
 		}
 		return false;
+	};
+	// Whether the atom or term @p r, which prints no type itself, has a free
+	// variable that can, also in the arguments of a call (type_scopes).
+	auto has_free_variable = [&](tref r) {
+		return get(r).find_top_until([&](tref m) {
+			const auto& n = get(m);
+			if (!n.is(variable) || !n.has_child() || !n[0].is(var_name))
+				return false;
+			const size_t ty = n.get_ba_type();
+			return ty && !is_untyped<node>(ty) && !is_tau_type<node>(ty);
+		}, [&](tref m) {
+			return get(m).is(offsets)
+				|| second_order::is_application<node>(m);
+		}) != nullptr;
+	};
+	// The scope of types the atom, term, operand or argument @p r opens.
+	auto open_type_scope = [&](tref r, bool operand, bool argument) {
+		type_scope s;
+		s.operand = operand, s.argument = argument, s.calls = in_call;
+		if (pretty_printer_read_back_types && !pretty_printer_all_types) {
+			s.in_calls = !in_definition && !arith_overflow_off;
+			s.needs = !atom_gives_type(r, s.in_calls);
+			s.scalar = s.needs && s.in_calls && !operand
+				&& !has_free_variable(r);
+		}
+		type_scopes.push_back(s);
+	};
+	// Whether a type is still to be printed for the scope being printed, and
+	// here is a place for it.
+	auto scope_needs_type = [&] {
+		if (type_scopes.empty() || in_cast || in_application) return false;
+		const type_scope& s = type_scopes.back();
+		return s.needs && (s.in_calls || in_call == s.calls);
 	};
 	auto bound_name = [&](const std::string& internal) {
 		if (auto it = bound_names.find(internal); it != bound_names.end())
@@ -1720,17 +1900,19 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 		if (inc_indent(nt)) indented.insert(ref);
 		if (pretty_printer_all_types && is_atom(nt))
 			atom_typed.push_back(carries_type(ref));
-		if (const bool operand = is_exact_operand(ref, parent);
-			operand || is_atom(nt) || ref == scalar_root
-				|| own_argument(nt))
-		{
-			atom_needs_type.push_back(pretty_printer_read_back_types
-				&& !pretty_printer_all_types && !atom_gives_type(ref));
-			operand_scope.push_back(operand);
-			lone_scope.push_back(ref == scalar_root
-				|| own_argument(nt));
-		}
-		if (nt == wff_ref || nt == bf_ref) formula_call = nt == wff_ref;
+		if (nt == rec_relation) ++in_definition;
+		if (is_operator_call(ref)) {
+			if (arith_overflow_off) operator_args.insert(t[1].first());
+		} else if (nt == tau::ref && !in_definition
+			&& (pnt == wff_ref || arith_overflow_off)
+			&& !second_order::is_application<node>(ref))
+				for (tref c : t.children()) if (get(c).is(ref_args))
+					for (tref arg : get(c).children())
+						call_args.insert(arg);
+		if (const bool operand = is_exact_operand(ref, parent),
+				argument = is_argument(ref, parent);
+			operand || argument || is_atom(nt) || ref == scalar_root)
+				open_type_scope(ref, operand, argument);
 		if (const std::string* nm = quant_binder(t))
 			scope_binders.push_back(*nm);
 		if (has_functions && (nt == wff_ex || nt == wff_all)) {
@@ -1810,11 +1992,8 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 						// parameters itself (in_def_head)
 						if (parent && parent == def_head
 							&& !def_head_done)
-							++in_def_head,
-							predicate_args.push_back(false);
-						else ++in_call, predicate_args.push_back(
-							formula_call
-							&& !applications.contains(ref));
+							++in_def_head;
+						else if (!is_operator_call(parent)) ++in_call;
 						break;
 			case constraint:
 			case subtype:
@@ -2522,7 +2701,8 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 				}
 				// (an operand of the width rule is a scope as the operand
 				// of a cast is)
-				const bool exact = off_text && is_exact_op(d);
+				const bool exact = (off_text && is_exact_op(d))
+					|| (arith_overflow_off && is_operator_call(m));
 				if (!in_cast && (d.is(ba_constant) || d.is(typed)
 					|| d.is(bf_cast) || exact || (d.is(variable)
 						&& d.has_child() && d[0].is(io_var))))
@@ -2545,10 +2725,9 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 #endif
 		// t.print_tree( << "leaving: ") << "\n";
 		if (pretty_printer_all_types && is_atom(nt)) atom_typed.pop_back();
-		if (is_exact_operand(ref, parent) || is_atom(nt)
-			|| ref == scalar_root || own_argument(nt))
-				atom_needs_type.pop_back(), operand_scope.pop_back(),
-				lone_scope.pop_back();
+		if (nt == rec_relation) --in_definition;
+		if (is_exact_operand(ref, parent) || is_argument(ref, parent)
+			|| is_atom(nt) || ref == scalar_root) type_scopes.pop_back();
 		if (quant_binder(t)) scope_binders.pop_back();
 		if (off_text && nt == bf) {
 			if (arith_frames.back().how == arith_print::op_cast)
@@ -2601,7 +2780,6 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 			case gh_op:             out("):gh"); break;
 			case op_comp:           out("'"); break;
 			case ref_args:          out(")");
-						predicate_args.pop_back();
 						if (applications.contains(ref)) --in_application;
 						if (parent && parent == def_head
 							&& in_def_head)
@@ -2609,7 +2787,7 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 							--in_def_head;
 							def_head_done = true;
 						}
-						else --in_call;
+						else if (!is_operator_call(parent)) --in_call;
 						break;
 			case bf_min:
 			case bf_float_op: {
@@ -2651,13 +2829,15 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 				// user (scalar_root) that nothing else in it types, as
 				// `%1: 1` for `{ #b11 }:bv[2]`: read back alone it is tau,
 				// so it prints its type as a variable there does
-				// (atom_needs_type).
-				// So does a 1 that is an operand of the width rule; a 0
-				// there is the number 0, which has no width.
-				const bool scalar_free = !atom_needs_type.empty()
-					&& atom_needs_type.back() && !in_cast
-					&& !in_application && (lone_scope.back()
-						|| (operand_scope.back() && nt == bf_t));
+				// (type_scopes). So does one that is an argument, or in an
+				// atom where no variable can give the type, and a 1 that is
+				// an operand of the width rule; a 0 there is the number 0,
+				// which has no width.
+				const bool scalar_free = scope_needs_type()
+					&& ((scalar_root && type_scopes.size() == 1)
+						|| (type_scopes.back().operand && nt == bf_t)
+						|| type_scopes.back().argument
+						|| type_scopes.back().scalar);
 				if (!pretty_printer_all_types && in_cast == 0
 					&& !scalar_free) break;
 				if (in_cast == 0 && !scalar_free && !atom_typed.empty()
@@ -2668,7 +2848,7 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 				if (tref type_tree = ba_types<node>::type_tree_or_null(ty)) {
 					out(get(type_tree));
 					type_printed = true;
-					if (scalar_free) atom_needs_type.back() = false;
+					if (scalar_free) type_scopes.back().needs = false;
 				}
 				break;
 			}
@@ -2719,10 +2899,9 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 					&& (path || get(t.first()).get_string().find('.')
 						!= std::string::npos);
 				// The first free variable of an atom that prints no type
-				// otherwise (atom_needs_type), outside a cast.
-				const bool atom_free = !atom_needs_type.empty()
-					&& atom_needs_type.back() && !in_cast
-					&& !in_application && t.has_child() && get(t.first()).is(var_name)
+				// otherwise (type_scopes), outside a cast.
+				const bool atom_free = scope_needs_type()
+					&& t.has_child() && get(t.first()).is(var_name)
 					&& !in_scope(scope_binders,
 						get(t.first()).get_string());
 				// A parameter in the head of a definition (in_def_head),
@@ -2743,7 +2922,7 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 				if (tref type_tree = ba_types<node>::type_tree_or_null(ty)) {
 					out(get(type_tree));
 					type_printed = true;
-					if (atom_free) atom_needs_type.back() = false;
+					if (atom_free) type_scopes.back().needs = false;
 				}
 				break;
 			}
