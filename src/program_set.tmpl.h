@@ -585,6 +585,7 @@ result<tref> prepare_literal(tref spec) {
 					tau::get(spec).to_str())}});
 	tref prepared = unnest_nested_always<node>(spec);
 	TAU_TRY(prepared, scope_temporal_layer<node>(prepared));
+	prepared = constant_at_step_zero<node>(prepared);
 	TAU_TRY(prepared, shift_forward_references<node>(prepared));
 	return r.with_value(prepared);
 }

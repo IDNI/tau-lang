@@ -357,16 +357,20 @@ add_repl_test(sat_cmd-first_step_beside_a_forward_read_quiet
 add_repl_test(sat_cmd-time_constraint_not_first_step_quiet
 	"sat always (([t != 0] -> o1[t]:sbf = 0) && ([t = 0] -> o1[t]:sbf = 1))"
 	"%1[^%]*: T" FAIL_REGEX "never holds")
-# Over finite traces, and in an operand of a semantic operator, a clause that
-# reads one step back is asked from step 1 on, where [t = 0] has no effect.
+# Over finite traces a clause that reads one step back is asked from step 1 on,
+# where [t = 0] has no effect.
 add_repl_test(sat_cmd-dead_time_constraint_finite_warns
 	"sat always (([t = 0] -> o1[t]:sbf = 0) && ([t >= 1] -> o1[t]:sbf = o1[t-1]:sbf)) && o1[0]:sbf = 1"
 	"never holds.*over finite traces.*\\[t = 0\\].*%1[^%]*: T"
 	ENV TAU_LTL_SEMANTICS=finite)
+# An operand of a semantic operator is checked as it is typed, and starts at
+# step 0 as well.
 add_repl_test(sat_cmd-dead_time_constraint_operand_warns
+	"sat (always ([t < 0] -> o1[t]:sbf = 0)) &&& (o1[0]:sbf = 1)"
+	"never holds.*\\[t < 0\\].*%1[^%]*: T")
+add_repl_test(sat_cmd-first_step_in_an_operand_quiet
 	"sat (always (([t = 0] -> o1[t]:sbf = 0) && ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf))) &&& (o1[0]:sbf = 1)"
-	"never holds.*operand of.*\\[t = 0\\].*%1[^%]*: T")
-# Each operand has its own start: the first one's is step 0.
+	"%1[^%]*: F" FAIL_REGEX "never holds")
 add_repl_test(sat_cmd-first_step_beside_an_operand_with_lookback_quiet
 	"sat (always ([t = 0] -> o1[t]:sbf = 0)) &&& (always ([t > 0] -> o2[t]:sbf = o2[t-1]:sbf)) &&& (o1[0]:sbf = 1)"
 	"%1[^%]*: F" FAIL_REGEX "never holds")

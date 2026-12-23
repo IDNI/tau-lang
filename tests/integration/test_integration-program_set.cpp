@@ -284,21 +284,18 @@ TEST_SUITE("program_set lookback of one literal") {
 	PS_CASE("K8' the positive literal alone is empty") {
 		CHECK( nonempty("{ always (i1[t]:sbf = 1 || [t > 0]) }:tau") == F );
 	}
-	// One specification has one always part, which the decision starts at
-	// its deepest lookback: the same statements in one literal are not
-	// asked at step 0, and the decision answers T. The program of that T,
-	// as `run` makes it, starts each part of the clause with that always
-	// part, so the self-check keeps the T. The start-at-zero cutover asks
-	// both statements at step 0 and rewrites both cases.
-	PS_CASE("K9 the one-literal spelling keeps one warm-up") {
+	// The same statements in one literal are the same set: every statement
+	// is asked from step 0 on, where the read of the step before says
+	// nothing, and no program forces the first input to be 1.
+	PS_CASE("K9 the one-literal spelling asks step 0 too") {
 		CHECK( nonempty("{ (always o1[t]:sbf = o1[t-1]:sbf)"
-			" && (always (i1[t]:sbf = 1 || [t > 0])) }:tau") == T );
+			" && (always (i1[t]:sbf = 1 || [t > 0])) }:tau") == F );
 	}
-	PS_CASE("K9' one always with both statements keeps one warm-up") {
+	PS_CASE("K9' and one always with both statements") {
 		CHECK( nonempty("{ always (o1[t]:sbf = o1[t-1]:sbf"
-			" && (i1[t]:sbf = 1 || [t > 0])) }:tau") == T );
+			" && (i1[t]:sbf = 1 || [t > 0])) }:tau") == F );
 	}
-	// The input-free case merges the always parts the same way.
+	// The input-free case.
 	PS_CASE("K10 input-free literals asked at step 0 beside a lookback") {
 		CHECK( nonempty("{ always o1[t]:sbf = o1[t-1]:sbf }:tau"
 			" & { always (o1[t]:sbf = 1 || [t > 0]) }:tau"
@@ -307,7 +304,7 @@ TEST_SUITE("program_set lookback of one literal") {
 	PS_CASE("K10' the same statements in one literal") {
 		CHECK( nonempty("{ (always o1[t]:sbf = o1[t-1]:sbf)"
 			" && (always (o1[t]:sbf = 1 || [t > 0]))"
-			" && (always (o1[t]:sbf = 0 || [t > 0])) }:tau") == T );
+			" && (always (o1[t]:sbf = 0 || [t > 0])) }:tau") == F );
 	}
 	// An always with a temporal body is a statement of the always part too:
 	// its lookback starts the part of its literal at step 1, where the

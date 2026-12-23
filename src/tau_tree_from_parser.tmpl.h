@@ -548,9 +548,8 @@ result<tref> desugar_semantic_operators(tref root) {
 						return tau::get(tau::bf, tau::get(tau::bf_or,
 							build(o.child(0)), build(o.child(1))));
 				}
-				// an operand starts at its deepest lookback
 				if (!tau_constant_body_depth)
-					warn_dead_time_constraints<node>(w, r, true);
+					warn_dead_time_constraints<node>(w, r);
 				// a leaf that calls a definition reads those of its
 				// specification as its own, before its formula; the
 				// leaf is the constant `{ S }:tau`, the set of programs

@@ -1755,8 +1755,8 @@ result<bool> tau_ba<BAs...>::is_zero() const {
 			}
 			LOG_DEBUG << "Realizability of the whole constant: "
 				<< LOG_FM(normalized);
-			auto realizable = r.merge_take(
-				is_tau_formula_sat<node>(normalized));
+			auto realizable = r.merge_take(is_tau_formula_sat<node>(
+				constant_at_step_zero<node>(normalized)));
 			if (!realizable) return r;
 			return r.with_value(!*realizable);
 		});
@@ -1844,8 +1844,8 @@ result<bool> tau_ba<BAs...>::is_one() const {
 			}
 			LOG_DEBUG << "Validity of the whole constant: "
 				<< LOG_FM(normalized);
-			auto valid = r.merge_take(
-				is_tau_impl<node>(tau::_T(), normalized));
+			auto valid = r.merge_take(is_tau_impl<node>(tau::_T(),
+				constant_at_step_zero<node>(normalized)));
 			if (!valid) return r;
 			return r.with_value(*valid);
 		});

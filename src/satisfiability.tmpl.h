@@ -5528,6 +5528,10 @@ result<tref> simp_tau_unsat_valid(tref fm, const int_t start_time,
 	// the caller uses); any other start time keeps the monolithic checks.
 	const bool factor = pack_ba_component_factoring_enabled<node>()
 		&& start_time == 0;
+	// The formula of a constant is decided from step 0 on, as the zero test
+	// of the constant decides it (tau_ba::is_zero)
+	auto asked = [&](tref f) {
+		return start_time ? f : constant_at_step_zero<node>(f); };
 	// 0 when the caller knows the formula is not valid
 	int fv = may_be_valid ? -1 : 0;
 	if (factor && fv < 0) {
@@ -5552,7 +5556,7 @@ result<tref> simp_tau_unsat_valid(tref fm, const int_t start_time,
 	if (fv < 0 && start_time == 0) {
 		// an undecided validity only means no simplification here
 		LOG_DEBUG << "Validity of the whole formula: " << LOG_FM(fm);
-		auto v = is_tau_impl<node>(tau::_T(), fm);
+		auto v = is_tau_impl<node>(tau::_T(), asked(fm));
 		if (v.has_value()) {
 			bool valid = v.value();
 			r.merge(std::move(v));
@@ -5619,10 +5623,13 @@ result<tref> simp_tau_unsat_valid(tref fm, const int_t start_time,
 			// path of a formula kept as written that has a temporal
 			// operator below a negation: the unrolling refuses it, and
 			// is_tau_formula_sat normalizes it first.
-			if (sat_has_ltl_operators<node>(clause)
+			// And so is a clause started at step 0, which has statements
+			// about the steps before its lookback beside its own.
+			tref started = asked(clause);
+			if (started != clause || sat_has_ltl_operators<node>(clause)
 				|| !temporal_layer_is_positive<node>(clause))
 			{
-				auto sat = is_tau_formula_sat<node>(clause, start_time,
+				auto sat = is_tau_formula_sat<node>(started, start_time,
 					output);
 				if (!sat.has_value()) {
 					failed.emplace(result<tref>{});

@@ -718,9 +718,9 @@ add_raw_repl_test(interpreter_paths-revised_disequalities_hold_from_the_first_st
 	FAIL_REGEX "Error|unsat|EQUAL OUTPUTS|o2\\[2\\] := (0|F)[\r\n]")
 # A time constraint of an update is asked at each step from the one the
 # update takes effect at, its step 0: conjoined, [t >= 2] is false there, so
-# the update is refused, also where it revises a running part; as a guard it
-# makes the clause hold from two steps later on. Written at step 0, `guarded`
-# asks o3[t-2] = 1 from step 3 on, so o3 = 1 from step 1.
+# the update is 0 and changes nothing, also where it revises a running part;
+# as a guard it makes the clause hold from two steps later on. Written at step
+# 0, `guarded` asks o3[t-2] = 1 from step 3 on, so o3 = 1 from step 1.
 foreach(_case new_output running_output)
 	if(_case STREQUAL "new_output")
 		set(_running "always u[t] = i1[t]")
@@ -728,7 +728,7 @@ foreach(_case new_output running_output)
 		set(_running "always (u[t] = i1[t] && o3[t]:bv[1] = 0)")
 	endif()
 	add_multiline_repl_test(interpreter_paths-update_false_at_its_first_step_is_refused_${_case}
-		"no update was performed.*Execution step: 2"
+		"(no update was performed|the rule was not applied).*Execution step: 2"
 		STDIN "run 3 steps ${_running}.\\nalways ([t>=2] && o3[t-2]:bv[1] = 1).\\nF.\\nF.\\nq\\nq\\n"
 		FAIL_REGEX "Updated specification|Assertion|Aborted")
 endforeach()

@@ -2304,9 +2304,15 @@ is unsatisfiable.
 What the rule does not cover yet keeps the older start, each clause at its
 deepest lookback, with the verdicts it gave before: a formula read over
 finite traces (`ltl-semantics finite`, also when a `set ltl-semantics
-finite` comes earlier on the same command line) and
-`{ }` constants, as `explicit` writes it (see
-[Reads before step 0](#reads-before-step-0-and-the-explicit-command)). A formula that
+finite` comes earlier on the same command line), as `explicit` writes it (see
+[Reads before step 0](#reads-before-step-0-and-the-explicit-command)). The
+statements of a `{ }` constant start at step 0 too, so `{ A && B }:tau` and
+`{ A }:tau & { B }:tau` are one set of programs: with
+`always ([t > 0] -> o1[t] = o1[t-1])` as `A` and `always o3[t] = 1` as `B`
+both ask `o3[0] = 1`. Where a constant reads a step before step 0 and no time
+constraint covers the read, it is not refused: the conjunct of an `always`
+that holds the read says nothing at that step, and a statement of another
+shape keeps the older start with the rest of the constant. A formula that
 calls a definition with a read back is refused (9 above), and the first steps of an
 update are described in [Pointwise revision](#pointwise-revision).
 A formula with the older start keeps the older grouping of its always statements
@@ -2329,10 +2335,9 @@ A specification with semantic operators, like a term of type tau, keeps the star
 specifications](#program-level-combination-of-specifications)).
 
 A warning names a time constraint that holds at no step its statement is
-asked at, since it then has no effect: `[t < 0]` anywhere, and, where the
-older start stays over finite traces or in an operand of `-`, `&&&` or `|||`,
-a constraint such as `[t = 0]` beside a read `o1[t-1]`, whose statement is
-asked from step 1 on.
+asked at, since it then has no effect: `[t < 0]` anywhere, and, over finite
+traces, a constraint such as `[t = 0]` beside a read `o1[t-1]`, whose
+statement is asked from step 1 on.
 
 ### Known LTL limitations
 
@@ -2518,10 +2523,11 @@ program is not in `{ sometimes o1[t]:sbf != i1[t]:sbf }:tau`, because on
 the input that stays 0 it never mismatches.
 
 For `&` the two readings agree: a program realizes `S1 && S2` exactly when
-it realizes `S1` and realizes `S2`. Each operand keeps its own start,
-though (see [Lookback initialization](#lookback-initialization)), so
-`{ S1 }:tau & { S2 }:tau` is `{ S1 && S2 }:tau` when the always parts of the
-two start at the same step. `{ always o1[t]:sbf = 0 }:tau &
+it realizes `S1` and realizes `S2`, so `{ S1 }:tau & { S2 }:tau` is
+`{ S1 && S2 }:tau`. Over finite traces each operand keeps its own start,
+though (see [Lookback initialization](#lookback-initialization)), and the two
+are the same when the always parts of the operands start at the same step.
+`{ always o1[t]:sbf = 0 }:tau &
 { always o1[t]:sbf = 1 }:tau = 0` is `T`.
 
 The zero of type tau is unrealizability: `{ S }:tau = 0` says that no
@@ -5928,14 +5934,15 @@ guard would drop the conjunct that the warm-up asks.
 
 A `{ }` constant reads back when the specification it holds reads a stream
 before the current step, `x[t-k]` with `k > 0`: in its main formula, in a
-definition that formula calls, or in a `{ }` constant inside them. Today
-such a specification starts at its deepest read, so `{ o1[t-1] = 0 }:tau
-!= 0` is `T` today and `F` under the early-time rule. A covered read counts
-too, since it moves the start of the rest of the specification:
-`{ G o1[t] = 0 && G ([t > 0] -> o2[t-1] = 0) && F ([t = 0] && o1[t] = 1)
-}:tau != 0` is `T` today and `F` under the early-time rule. Written as an
-intersection of three constants it is `F` today, since each keeps its own
-start. The index of a recurrence
+definition that formula calls, or in a `{ }` constant inside them. Such a
+specification has no older start to write out over infinite traces: its
+statements start at step 0, and a read before step 0 that no time constraint
+covers says nothing there (see [Lookback
+initialization](#lookback-initialization)), so `{ o1[t-1] = 0 }:tau != 0` is
+`T`, and it is `F` under the early-time rule. A covered read moves the start
+of no other statement: `{ G o1[t] = 0 && G ([t > 0] -> o2[t-1] = 0) && F ([t =
+0] && o1[t] = 1) }:tau != 0` is `F`, as it is written as an intersection of
+three constants. The index of a recurrence
 (`f[n](x) := f[n-1](x)`), a definition in the constant that its formula
 never calls, a comment and the text of a constant of another algebra (such
 as `{ o1[t-1] = 0 }:nlang`) read no stream, and that text holds no

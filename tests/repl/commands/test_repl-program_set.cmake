@@ -1081,3 +1081,34 @@ foreach(_case
 		FAIL_REGEX "does not satisfy|${TAU_REPL_DEFAULT_FAIL_REGEX}" NO_TRACE
 		REQUIRES ltlsynt bv)
 endforeach()
+
+# Every statement of a constant is asked from step 0 on, whatever the one
+# beside it reads: `{ A && B }` is `{ A } & { B }`. A keeps o1 as it was at the
+# step before, B asks o3 = 1 at every step.
+set(_ps_keep "(always ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]))")
+set(_ps_keep_bare "(always o1[t]:bv[1] = o1[t-1]:bv[1])")
+set(_ps_one "(always o3[t]:bv[1] = 1)")
+foreach(_case
+	"below_its_conjunct|{ ${_ps_keep} && ${_ps_one} }:tau <= { ${_ps_one} }:tau|T"
+	"misses_step_0|{ ${_ps_keep} && ${_ps_one} }:tau & { o3[0]:bv[1] = 0 }:tau != 0|F"
+	"misses_step_1|{ ${_ps_keep} && ${_ps_one} }:tau & { o3[1]:bv[1] = 0 }:tau != 0|F"
+	"is_the_meet|{ ${_ps_keep} && ${_ps_one} }:tau = { ${_ps_one} }:tau & { ${_ps_keep} }:tau|T"
+	"is_not_its_conjunct|{ ${_ps_one} }:tau <= { ${_ps_keep} && ${_ps_one} }:tau|F"
+	"meets_no_complement|{ ${_ps_keep} && ${_ps_one} }:tau & { ${_ps_one} }:tau' = 0|T"
+	"in_one_always|{ always (([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]) && o3[t]:bv[1] = 1) }:tau <= { ${_ps_one} }:tau|T"
+	"uncovered_read|{ ${_ps_keep_bare} && ${_ps_one} }:tau <= { ${_ps_one} }:tau|T"
+	"uncovered_read_is_the_meet|{ ${_ps_keep_bare} && ${_ps_one} }:tau = { ${_ps_one} }:tau & { ${_ps_keep_bare} }:tau|T"
+	"on_an_input|{ ${_ps_keep} && (always o3[t]:bv[1] = i1[t]:bv[1]) }:tau <= { always o3[t]:bv[1] = i1[t]:bv[1] }:tau|T"
+	"sometimes|{ sometimes (([t > 0] && o1[t]:bv[1] != o1[t-1]:bv[1]) @OR@ o3[t]:bv[1] = 1) }:tau >= { o3[0]:bv[1] = 1 }:tau|T"
+	"sometimes_beside_a_past_read_ahead|{ (H (o4[t+2]:bv[1] = 1)) && (sometimes (o3[t]:bv[1] = 0 && ([t < 1] @OR@ o4[t-1]:bv[1] = 0))) && (always o4[t]:bv[1] = 1) }:tau != 0|T"
+	"until|{ ${_ps_keep} && ((o3[t]:bv[1] = 1) U (o4[t]:bv[1] = 1)) && (o3[0]:bv[1] = 0) && (o4[0]:bv[1] = 0) }:tau = 0|T")
+	string(REPLACE "|" ";" _parts "${_case}")
+	list(GET _parts 0 _name)
+	list(GET _parts 1 _question)
+	list(GET _parts 2 _verdict)
+	string(REPLACE "@OR@" "||" _question "${_question}")
+	add_repl_test(program_set-statement_beside_a_read_back_${_name}
+		"sat ${_question}" "%1: ${_verdict}\n"
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}" NO_TRACE
+		REQUIRES ltlsynt bv)
+endforeach()
