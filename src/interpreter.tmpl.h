@@ -6800,13 +6800,15 @@ static tref with_constraints_decided_from(tref fm, const int_t from) {
 }
 
 // @p fm, a running specification about to be revised at step @p from, with each
-// conjunct of an always statement that reads one fixed step only, not yet
-// played, asked up to that step: `o1[4] = 0` as `o1[4] = 0 || [t > 4]`. It says the
-// same as long as it holds. Where a later update overrules it at its step, it is
-// over with that step; as written it would be false at every step after it, and
-// the rules beside it would never hold again. With @p own_step a statement that
-// reads an earlier step stays as it is: its time constraints are kept by flags,
-// which another alternative of the part does not carry.
+// conjunct of an always statement that reads fixed steps only, not yet played,
+// asked at the last step it names (pwr_fixed_at_their_step): `o1[4] = 0` as
+// `[t != 4] || o1[t] = 0`, the same statement. Where a later update overrules it at
+// its step, it is over with that step; as written it would be false at every step
+// after it, and the rules beside it would never hold again. Nor does a value of
+// that step still to be chosen let the run off those rules before it. With
+// @p own_step a statement that reads an earlier step stays as it is: its time
+// constraints are kept by flags, which another alternative of the part does not
+// carry.
 template <NodeType node>
 static tref fixed_steps_asked_until_played(tref fm, const int_t from,
 	const bool own_step)
@@ -6815,34 +6817,14 @@ static tref fixed_steps_asked_until_played(tref fm, const int_t from,
 	subtree_map<node, tref> statements;
 	for (tref aw : tau::get(fm).select_top(is_child<node, tau::wff_always>)) {
 		tref body = tau::trim2(aw);
-		const trefs reads = tau::get(body).select_top(
-			is_child<node, tau::io_var>);
-		if (own_step && std::ranges::any_of(reads, [](tref v) {
-			return !is_io_initial<node>(v)
-				&& get_io_var_shift<node>(v) != 0; })) continue;
-		trefs cs;
-		::idni::tau_lang::gather_top_conjuncts<node>(body, cs);
-		bool changed = false;
-		for (tref& c : cs) {
-			std::set<int_t> steps;
-			bool fixed = !goal_body_nests_temporal<node>(c)
-				&& !tau::get(c).find_top(is<node, tau::constraint>);
-			for (tref v : tau::get(c).select_top(
-				is_child<node, tau::io_var>))
-			{
-				if (is_io_initial<node>(v))
-					steps.insert(get_io_time_point<node>(v));
-				else fixed = false;
-			}
-			if (!fixed || steps.size() != 1 || *steps.begin() < from)
-				continue;
-			c = tau::build_wff_or(c, tau::build_wff_ctn_gt(
-				tau::get(tau::ctnvar, relative_time_variable<node>(body)),
-				tau::get_num(static_cast<size_t>(*steps.begin()))));
-			changed = true;
-		}
-		if (changed) statements.emplace(aw, tau::build_wff_always(
-			build_wff_and<node>(cs)));
+		if (goal_body_nests_temporal<node>(body)) continue;
+		if (own_step && std::ranges::any_of(tau::get(body).select_top(
+			is_child<node, tau::io_var>), [](tref v) {
+				return !is_io_initial<node>(v)
+					&& get_io_var_shift<node>(v) != 0; })) continue;
+		if (tref at_step = pwr_fixed_at_their_step<node>(body, from);
+			at_step != body)
+				statements.emplace(aw, tau::build_wff_always(at_step));
 	}
 	return statements.empty() ? fm
 		: rewriter::replace<node>(fm, statements);
