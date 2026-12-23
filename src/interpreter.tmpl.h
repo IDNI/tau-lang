@@ -5646,17 +5646,27 @@ static std::set<std::string> update_carrying_streams(tref fm) {
 }
 
 // Whether the value of the tau stream @p name at a step reaches the update
-// stream `u` of @p fm at that step only: every tau stream it flows through
-// (update_carrying_streams) is read at the current step.
+// stream `u` of @p fm at that step only: every atom reads the tau streams it
+// flows through (update_carrying_streams) at the current step, or all of them at
+// one fixed step, as the run writes its first steps where a rule looks back
+// (`u[1] = i1[1]`).
 template <NodeType node>
 static bool reaches_update_at_its_step(tref fm, const std::string& name) {
 	using tau = tree<node>;
 	const std::set<std::string> carriers = update_carrying_streams<node>(fm);
 	if (!fm || !carriers.contains(name)) return false;
-	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
-		if (carriers.contains(get_var_name<node>(v))
-			&& (is_io_initial<node>(v) || is_io_shift<node>(v)))
-				return false;
+	for (tref a : tau::get(fm).select_top(is_atomic_fm<node>)) {
+		// the step the atom reads them at, the current one as nullopt
+		std::optional<std::optional<int_t>> step;
+		for (tref v : tau::get(a).select_top(is_child<node, tau::io_var>)) {
+			if (!carriers.contains(get_var_name<node>(v))) continue;
+			if (is_io_shift<node>(v)) return false;
+			std::optional<int_t> at;
+			if (is_io_initial<node>(v)) at = get_io_time_point<node>(v);
+			if (step && *step != at) return false;
+			step.emplace(at);
+		}
+	}
 	return true;
 }
 
