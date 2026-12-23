@@ -144,6 +144,10 @@ tau_atomless_run(qint_decreasing qint decreasing 6
 	"run 6 steps G (o1[t]:qint != 0 && ([t > 0] -> o1[t]:qint < o1[t-1]:qint)).\\n")
 tau_atomless_run(tau_decreasing tau decreasing 3
 	"run 3 steps G (o1[t]:tau != 0 && ([t > 0] -> o1[t]:tau < o1[t-1]:tau)).\\n")
+# The value of a step is computed from the one before it, so the expressions
+# grow; written with each constant once they stay decidable step after step.
+tau_atomless_run(tau_decreasing_six_steps tau decreasing 6
+	"run 6 steps G (o1[t]:tau != 0 && ([t > 0] -> o1[t]:tau < o1[t-1]:tau)).\\n")
 # decreasing and below the inputs it overlaps; y\x27 is disjoint from the
 # output of step 1, which is below y
 tau_atomless_run(sbf_decreasing_below_the_inputs sbf below_input 6
