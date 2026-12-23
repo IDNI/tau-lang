@@ -163,7 +163,9 @@ list starts anew with them.
 A rule that leaves the list this way still counts in one question: whether a program keeps
 the update and every rule for good (below). `o1[t] != o3[t-1]` under the update
 `o1[t] = i1[t-1]` is kept by the program that plays the right `o3`, so what the rules that
-leave read of earlier outputs is remembered until that question is asked (`gone_reads`).
+leave read of earlier outputs is remembered until that question is asked (`gone_reads`), and so is
+what the rules that take their place read: `o1[t] != 0` under `o1[t] = o2[t-1]` is kept by the
+program that plays no 0 in `o2`.
 
 A rule the running ones ask already is left out (`rules_ask_already_`), so an update that
 says nothing new leaves the revision number alone and the list as long as it was. The

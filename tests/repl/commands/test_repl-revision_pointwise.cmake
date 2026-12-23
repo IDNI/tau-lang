@@ -2735,6 +2735,22 @@ add_multiline_repl_test(revision_pointwise-choices_that_take_turns
 	STDIN "i0:tau := in console\\nrun 9 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[2] = i2[t]:bv[2])\\n${_not_1}\\n0\\n${_not_2}\\n0\\n${_not_1}\\n0\\n${_not_2}\\n0\\n${_not_1}\\n0\\n${_not_2}\\n0\\n${_not_1}\\n0\\n${_not_2}\\n0\\nF\\n0\\nq\\nq\\n"
 	FAIL_REGEX "${_by_rules_bad}|r5\\(" REQUIRES bv)
 
+# What gives way is asked about first: a program can keep "o1 is not 0" beside an update that
+# makes o1 the o2 of the step before, by playing no 0 there, and one can keep "o1 is not the o3
+# of the step before" beside o1 = i2 of the step before, as it knows i2 when it plays o3.
+add_multiline_repl_test(revision_pointwise-choice_kept_by_what_an_equation_reads
+	"o1\\[1\\] *:= (\\{ )?1.*o1\\[2\\] *:= (\\{ )?[1-3].*o1\\[3\\] *:= (\\{ )?[1-3]"
+	STDIN "run 4 steps ${_by_rules_run} && G (o1[t]:bv[2] != 0) && G (i2[t]:bv[1] = 1 -> o2[t]:bv[2] = {1}:bv[2])\\nG (o1[t]:bv[2] = o2[t-1]:bv[2])\\n1\\nF\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\n"
+	FAIL_REGEX "o1\\[[0-9]\\] *:= (\\{ )?0|${_by_rules_bad}" REQUIRES bv)
+add_multiline_repl_test(revision_pointwise-choice_kept_by_what_the_update_reads
+	"o1\\[2\\] *:= (\\{ )?[1-3].*o1\\[3\\] *:= (\\{ )?1"
+	STDIN "run 4 steps ${_by_rules_run} && G (o1[t]:bv[2] != 0) && G (i2[t]:bv[1] = 1 -> o2[t]:bv[2] = {1}:bv[2])\\nG ((i3[t]:bv[1] = 1 -> o1[t]:bv[2] = o2[t-1]:bv[2]) && (i3[t]:bv[1] != 1 -> o1[t]:bv[2] = {1}:bv[2]))\\n1\\nF\\n0\\n0\\nF\\n0\\n1\\nF\\n0\\n0\\nq\\nq\\n"
+	FAIL_REGEX "o1\\[[0-9]\\] *:= (\\{ )?0|${_by_rules_bad}" REQUIRES bv)
+add_multiline_repl_test(revision_pointwise-choice_kept_by_what_it_reads
+	"o1\\[1\\] *:= (\\{ )?1.*o3\\[1\\] *:= (\\{ )?[1-3].*o1\\[2\\] *:= (\\{ )?0"
+	STDIN "run 4 steps ${_by_rules_run} && G ([t > 0] -> o1[t]:bv[2] != o3[t-1]:bv[2]) && G (o4[t]:bv[2] = i2[t]:bv[2])\\nG (o1[t]:bv[2] = i2[t-1]:bv[2])\\n1\\nF\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\n"
+	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
+
 # To keep the value is not to be 3: the two agree after a 3 only. The update of step 0 is the
 # newest rule after the exception, and keeps its 0.
 foreach(_type "bv[2]" "sbf")

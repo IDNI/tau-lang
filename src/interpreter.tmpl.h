@@ -11352,8 +11352,12 @@ result<std::optional<typename interpreter<node>::update_plan>>
 	std::vector<output_choices<node>> groups;
 	std::vector<std::vector<std::string>> in_place(original_spec.size());
 	std::vector<bool> taken(original_spec.size(), false);
-	// The outputs whose past the rules read that leave the list for the update.
+	// The outputs whose past is read by the rules that leave the list for the
+	// update, and by those that take their place.
 	std::map<std::string, std::set<std::string>> gone_reads;
+	auto goes = [&](const std::string& name,
+		const std::set<std::string>& its_reads) {
+			gone_reads[name].insert(its_reads.begin(), its_reads.end()); };
 	// what the first steps of the rules read before the update
 	htrefs read_anew{ tau::geth(asked) };
 	// A part is read where it speaks of an output the update speaks of, or of one
@@ -11444,7 +11448,8 @@ result<std::optional<typename interpreter<node>::update_plan>>
 				it->second.stream = brought->read.at(name).stream;
 				it->second.agree = true;
 				in_place[i].push_back(name);
-				gone_reads[name] = past_of_part;
+				goes(name, past_of_part);
+				goes(name, brought->read.at(name).outputs_read);
 			}
 			continue;
 		}
@@ -11557,7 +11562,8 @@ result<std::optional<typename interpreter<node>::update_plan>>
 					now[name].stream = brought->read.at(name).stream;
 					now[name].agree = true;
 					changed.insert(name);
-					gone_reads[name] = all.outputs_read;
+					goes(name, all.outputs_read);
+					goes(name, brought->read.at(name).outputs_read);
 				}
 				continue;
 			}
@@ -11620,7 +11626,10 @@ result<std::optional<typename interpreter<node>::update_plan>>
 		}
 		if (!changed.contains(name)) continue;
 		it->second.agree = agree || fresh;
-		if (!it->second.agree) gone_reads[name] = running.outputs_read;
+		if (!it->second.agree) {
+			goes(name, running.outputs_read);
+			goes(name, of.outputs_read);
+		}
 		// one that speaks at every step, by its cases together, takes the place
 		// of the rules before it
 		if (of.rules.size() < 2 || running.rules.empty()) continue;
