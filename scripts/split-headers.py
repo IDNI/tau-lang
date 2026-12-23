@@ -346,7 +346,8 @@ def main():
 		if not found: return
 	src, out = os.path.abspath(a.src), os.path.abspath(a.out)
 	def walk(r, ends): return sorted(os.path.join(d, x) for d, _, l in os.walk(r) for x in l if x.endswith(ends))
-	heads = [p for p in walk(src, '.h') if '/tests/' not in p]; other = walk(src, '.cpp') + [p for t in a.tests for p in walk(t, ('.cpp', '.h'))]
+	# doctest.h is put there by the configure step of the suites
+	heads = [p for p in walk(src, '.h') if '/tests/' not in p and p != src + '/doctest.h']; other = walk(src, '.cpp') + [p for t in a.tests for p in walk(t, ('.cpp', '.h'))]
 	todo = [(p, out + '/cache') for p in heads]
 	with multiprocessing.Pool(min(8, os.cpu_count() or 1)) as pool: got = pool.map(load, todo, chunksize=2) if len(todo) > 40 and not os.path.exists(out + '/cache') else None
 	got = got or [load(x) for x in todo]

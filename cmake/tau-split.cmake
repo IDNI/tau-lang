@@ -71,6 +71,7 @@ function(tau_split_rules)
 		"${PROJECT_SOURCE_DIR}/src/*.def")
 	file(GLOB_RECURSE _tests CONFIGURE_DEPENDS
 		"${PROJECT_SOURCE_DIR}/tests/*.h" "${PROJECT_SOURCE_DIR}/tests/*.cpp")
+	list(REMOVE_ITEM _in doctest.h)   # put there by the configure step of the suites
 	set(_out ${TAU_PACK_INSTANTIATION_SOURCES})
 	set(_dep "")
 	foreach(_f IN LISTS _in)
