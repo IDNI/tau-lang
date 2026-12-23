@@ -24,6 +24,7 @@ set(TESTS
 	input_literals
 	hidden_names
 	clone
+	ways
 	failed_step
 )
 
