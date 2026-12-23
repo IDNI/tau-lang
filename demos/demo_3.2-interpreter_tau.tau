@@ -15,7 +15,7 @@ o1:tau := out console.
 # algebra -- the braces of demo_1.1. As in demo_3.1, the run advances at the
 # continue prompt on anything but q, which here is a `# step` comment:
 
-r always o1[t] = { o1[t] = i1[t] }
+r always o1[t] = { always o1[t] = i1[t] }
 # step
 # step
 q
@@ -25,16 +25,15 @@ q
 # stream value it needs no period at the end, and a tau value may have one, as
 # the values below do; an sbf value of demo_3.1 may not.
 
-# This program echoes its input. Note that the value entered below is a
-# specification with no `always` or `sometimes`, so it is implicitly an `always`
-# statement, and the interpreter prints it back with the `always` made explicit.
+# This program echoes its input. The value entered below is a specification, so
+# its `t` stands under an `always`, as in any specification.
 
 # Note also that the run is constrained only at time point 0. A specification
 # asserted at every time point would go on asking for input forever and swallow
 # the rest of this script, so each run below is deliberately bounded.
 
 r o1[0] = i1[0]
-o1[t] = 0.
+always o1[t] = 0.
 q
 
 # Next, a program that complements its input rather than echoing it. Complement in
@@ -55,7 +54,7 @@ q
 # about specifications about specifications:
 
 r o1[0] = i1[0]'
-sometimes o1[t] = { o1[t] = i1[t] }.
+sometimes o1[t] = { always o1[t] = i1[t] }.
 q
 
 # The nesting has no fixed depth. A Tau specification is an element of a Boolean

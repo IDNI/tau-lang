@@ -41,6 +41,6 @@ printf '1\n0\n1\n1\n' | ./sim_machine 2>&1 | grep -E 'Execution step|:='
 # not carried as a table: gen warns and writes the program that follows run.
 # The delay below has 6 edges, so a cap of 1 makes it solve as it runs, and
 # its main.cpp builds an interpreter:
-echo 'G(o1[t]:bv[1] = i1[t-1]:bv[1]).' > delay.tau
+echo 'G([t > 0] -> o1[t]:bv[1] = i1[t-1]:bv[1]).' > delay.tau
 "$TAU" --compile-max-table-edges 1 gen --machine delay.tau -o delay.build
 grep -c get_interpreter delay.build/main.cpp

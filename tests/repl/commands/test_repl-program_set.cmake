@@ -105,9 +105,9 @@ add_repl_test(program_set-one_formula_asked_at_step_0
 	FAIL_REGEX ": T\n|not supported|contradicts itself|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt sbf)
 # A term whose formula reads ahead, back or at a fixed step before step 0 was
-# refused as any term of type tau. Now `realizable E` is `E != 0`: a value of
-# type tau floats (decision 43), so a read before step 0 is a value the
-# program chooses, and each literal below has a program. FLIPPED from the
+# refused as any term of type tau. Now `realizable E` is `E != 0`: in a
+# constant of type tau a read before step 0 is a value the program chooses,
+# and each literal below has a program. FLIPPED from the
 # refusal to T.
 add_repl_test(program_set-read_ahead_realizable
 	"realizable { o2[0] = 0 && always o2[t+1] = 1 }:tau"

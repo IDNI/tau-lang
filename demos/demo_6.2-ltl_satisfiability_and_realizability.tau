@@ -1,25 +1,19 @@
 # Satisfiability and realizability of temporal formulas.
 #
 # See demos/README.md for how to run this script.
-## Formulas using until/release/weak_until/since/trigger or nested liveness
-## (G (F ...)) are decided by calling ltlsynt (from Spot), which tau looks for
-## in spot-bin (TAU_SPOT_BIN), then in the Spot folder of a Tau package, then
-## on the PATH. Without one those commands end with a configuration error that
-## names it and give no verdict.
+## The ltl and explain commands call ltlsynt (from Spot); see demos/README.md
+## for where tau looks for it.
 
 # A temporal formula describes a reactive system: at each time point the
 # environment picks the input streams i1, i2, ..., and the system answers
 # with the output streams o1, o2, ...
 
-# Two pipelines decide temporal formulas. Boolean combinations of top-level
-# always/sometimes statements over non-temporal bodies are the safety
-# fragment, which sat decides by Tau's own safety pipeline; the binary
-# operators until/release/weak_until/since/trigger, nested liveness such as
-# G (F phi), and under realizable a sometimes as well, are decided by
-# reactive synthesis through ltlsynt.
+# Tau builds the game between the environment and the system from the formula
+# itself, whatever temporal operators it has, and solves it on the data. The
+# few formulas it leaves go through ltlsynt (README, "Direct fixpoint route").
 
-# In the safety fragment sat already quantifies over the inputs: the
-# specification must hold whatever they are. The first formula is
+# sat already quantifies over the inputs: the specification must hold
+# whatever they are. The first formula is
 # satisfiable; the second is not, since the input can stay 0, and sat adds a
 # hint on how to ask for the programs that some input sequence satisfies:
 
@@ -27,9 +21,8 @@ sat F (o1[t] = 1)
 sat F (i1[t] = 1)
 
 # Realizability is the reactive question: is there a strategy for the
-# outputs that keeps the formula true against EVERY input behaviour? The
-# nested forms below route through synthesis, and there who controls the
-# stream decides the verdict. The system can grant o1 infinitely often:
+# outputs that keeps the formula true against EVERY input behaviour? Who
+# controls the stream decides the verdict. The system can grant o1 infinitely often:
 
 realizable G (F (o1[t] = 1))
 

@@ -71,7 +71,7 @@ method_kind method(const type_set& types);
  * conjunction of negative literals of a block whose variables have the types
  * @p types?
  *
- * True for one atomless type alone — `cor:Multivariate-BFs-over`. It fails
+ * True for one atomless type alone. It fails
  * closed everywhere else: over `bv[1]`, `∃x(x ≠ 0 ∧ x′ ≠ 0)` is `F` while
  * each conjunct alone is satisfiable. The same row as `METHOD`'s, and the
  * same licence the atomless method uses when it conjoins one condition per

@@ -111,9 +111,10 @@ print("update:", refused.value, refused.report.warnings)
 print("revision", j.spec_revision)
 
 # Each budget of the engine has a setter and a getter named after its option,
-# and the getter reads the value in force. The first three are 0 by default,
-# which is no limit, and revision-history-steps keeps 32 steps (0 keeps every
-# step):
+# and the getter reads the value in force. time-limit and memory-limit are 0 by
+# default, which is no limit, and revision-history-steps keeps 32 steps (0 keeps
+# every step). max-enum-steps is still read and written, but has no effect: the
+# time and the memory limit bound the enumeration it once bounded:
 
 print("max-enum-steps", tau.get_max_enum_steps(), "| time-limit",
       tau.get_time_limit(), "| memory-limit", tau.get_memory_limit(),

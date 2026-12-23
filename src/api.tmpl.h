@@ -4434,7 +4434,7 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 		// with an anchor at k, so dropping the conjunct that reads k does
 		// not start the others earlier: without the anchors a subset could
 		// conflict at a step its statements do not hold at, and deletion
-		// would not be monotone. Over finite traces and with A, E or `-`
+		// would not be monotone. Over finite traces
 		// the old start stays, and the anchors keep it alike. The core
 		// prints the conjuncts of the formula as it was given.
 		auto always_body = [](tref c) -> tref {

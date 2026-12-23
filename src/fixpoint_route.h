@@ -17,6 +17,8 @@
 // infinite traces first (fixpoint_reading.h). What goes whole to the LTL(ABA)
 // pipeline are program-set streams, calls, free variables and the outputs only
 // ltlsynt gives.
+//
+// Why the game is built here: docs/design/fixpoint_route.md.
 
 #ifndef __IDNI__TAU__FIXPOINT_ROUTE_H__
 #define __IDNI__TAU__FIXPOINT_ROUTE_H__

@@ -22,7 +22,7 @@
 # refused at step 0 (no value of the read decides it; the rule gives F): sat F | !((o1[t-2] = 0) U (o2[t] = 1)) && (G o3[t] = 0) && (F ([t = 0] && o3[t] = 1))
 # refused at step 0 (no value of the read decides it; the rule gives F): sat F | ((G o1[t-2] = 1) || (G o2[t-2] = 1)) && (G o3[t-2] = 0) && (F ([t = 0] && o3[t] = 1))
 # the rule gives T at step 0: valid F | ((G(o1[t] = 0)) && (G(o2[t-1] = 1))) -> (G(o1[t] = 0))
-# the engine does not start a negated sometimes with the
+# The engine does not start a negated sometimes with the
 # always part beside U, R, W or a past operator
 # refused at step 0 (no value of the read decides it; the rule gives F): sat F refused | !(F ((o1[t-2] = 0) U (o2[t] = 1))) && (G o3[t] = 0) && (F ([t = 0] && o3[t] = 1))
 # refused at step 0 (no value of the read decides it; the rule gives F): sat F refused | !(F o1[t-2] = 0) && ((o2[t] = 1) U (o2[t] = 0)) && (G o3[t] = 0) && (F ([t = 0] && o3[t] = 1))

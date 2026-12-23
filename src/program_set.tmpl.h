@@ -1529,25 +1529,6 @@ program_set_expr<node> program_set_with_values(const program_set_expr<node>& e,
 	return out;
 }
 
-/** @internal @copydoc tau_term_as_specification @endinternal */
-template <NodeType node>
-result<void> tau_term_as_specification(tref term) {
-	using tau = tree<node>;
-	using tt = typename tau::traverser;
-	result<void> r;
-	if (term && tau::get(term).is(tau::start)
-		&& tau::get(term).child_is(tau::spec))
-			term = tau::get(term).first();
-	if (term && tau::get(term).is(tau::spec))
-		term = tt(term) | tau::main | tau::bf | tt::ref;
-	if (!term || !tau::get(term).is(tau::bf)
-		|| !is_tau_type<node>(tau::get(term).get_ba_type()))
-		return r;
-	return r.with_error(code::invalid_argument,
-		std::string(messages::tau_term_is_no_specification),
-		{{label::value, truncate_for_message(tau::get(term).to_str())}});
-}
-
 /** @internal @copydoc program_set_parts @endinternal */
 template <NodeType node>
 result<std::vector<program_set_part>> program_set_parts(

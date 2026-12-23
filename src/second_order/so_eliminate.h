@@ -2,7 +2,8 @@
 
 /**
  * @file so_eliminate.h
- * @brief Elimination of quantifiers over Boolean functions.
+ * @brief Elimination of quantifiers over Boolean functions. Why this method
+ * and not another: docs/design/function_quantifiers.md.
  *
  * `eliminator::ex_block(F, phi)` returns a formula without the function
  * variables F, equivalent to `ex F phi`. What is left is first order: the
@@ -48,6 +49,11 @@
  *   fold          an equation under `all z` (an inequation under `ex z`)
  *                 whose z occur only as whole argument tuples or outside
  *                 arguments becomes one atom over the minterm coefficients.
+ *   flatten       f(.. h(t) ..) with f and h of the block and nothing bound
+ *                 in t: h(t) gets a name.
+ *
+ * Every rule is an equivalence in every Boolean algebra unless it says
+ * otherwise.
  *
  * First-order variables leave by the step of so_horn.h, exact in any algebra
  * where at most one inequation meets them: those in no argument of F before
@@ -68,7 +74,7 @@
  *
  * The functions of an `sbf[k]` variable have coefficients in {0, 1} only
  * (`var_info::bool_coeffs`). The rules that build a function out of values of
- * B do not hold for them, so after the constant rule they go to their
+ * B do not hold for them, so after `constant` and `dropped` they go to their
  * coefficients, each 0 or 1.
  *
  * No rule relies on an undecided zero test. A function variable hidden in an
@@ -100,16 +106,19 @@ struct elimination_options {
 	/// it a value is y_i, beside the equation U t_i^{t_j} (y_i + y_j) = 0
 	size_t substitute_max = 3;
 	unsigned fold_max = 8;         ///< at most 2^fold_max cofactors at once
-	size_t max_apps = 256;         ///< applications of F an opening may leave
+	/// applications of F an opening may leave; not measured
+	size_t max_apps = 256;
 	size_t max_named = 64;         ///< values named inside a prefix
 	/// values named inside a prefix before `decide` is asked; not measured
 	size_t named_before_decide = 16;
-	size_t opens_before_decide = 2;///< openings before `decide` is asked
+	/// openings before `decide` is asked; not measured
+	size_t opens_before_decide = 2;
 	size_t colour_steps = 1000000; ///< search steps of the colouring rule
 	/// for the tests: any plan of openings inside a prefix, by this number
 	std::optional<uint32_t> any_plan{};
 	size_t settle_size = 200;      ///< nodes of an atom whose variables leave
-	size_t horn_coefficients = 64; ///< coefficients the Horn step is tried on
+	/// coefficients the Horn step is tried on; not measured
+	size_t horn_coefficients = 64;
 	size_t max_rounds = 1000;
 	/// Decides the closed sentence `ex F phi`, or gives up.
 	std::function<std::optional<bool>(ir&, const vids&, fid)> decide{};

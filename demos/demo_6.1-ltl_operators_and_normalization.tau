@@ -50,8 +50,9 @@ F (o2[t] = 1)
 # There is no next operator. Adjacent time points are reached with offsets
 # instead, as in o1[t] = i1[t-1], which demo_6.3 executes.
 
-# A prefix temporal operator binds tighter than &&, as in Spot, so this is the
-# conjunction of two clauses, and the second is read as an always:
+# A prefix temporal operator binds tighter than &&, as in Spot, so in this
+# conjunction the second t stands under no operator. The formula is stored as
+# typed, and a command that decides it refuses it as too open:
 
 G (o1[t] = 1) && (o2[t] = 1)
 
@@ -87,7 +88,8 @@ n (o1[t] = 0) release (o2[t] o2[t]' = 0)
 n (all x (o1[t] x = 0)) weak_until (o2[t] = 1)
 n (ex y (o1[t] = y && o2[t] = 1)) since (o3[t] = 1)
 
-# The canonical form writes a term equal to 1 as its complement equal to 0:
+# normalize decides nothing, so it takes a read back that no time constraint
+# covers, which sat would refuse:
 
 n always (o1[t] = 1 && o1[t-1] = 1)
 

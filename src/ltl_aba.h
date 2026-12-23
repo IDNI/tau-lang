@@ -6,13 +6,17 @@
 //   and the past S (since) and T (trigger). G (globally) reuses wff_always. X (neXt) and Y (Yesterday) are
 //   subsumed by io_var time indices.
 //
-// Pipeline (is_ltl_aba_realizable, solve_ltl_aba):
-//   - The data atoms become the propositions of an LTL skeleton,
-//     each classified as input or output, with the ABA consistency
-//     constraints conjoined; ltlsynt decides the skeleton and gives a
-//     strategy automaton, whose edges the ABA oracle checks.
-//   - The data game (ltl_aba_data_game.tmpl.h) plays the skeleton's game on
-//     the data and decides what the abstraction leaves open.
+// Pipeline (is_ltl_aba_realizable, solve_ltl_aba), for what the direct
+// fixpoint route (fixpoint_route.h) leaves:
+//   - The data subformulas become the propositions of an LTL skeleton, each
+//     classified as input or output, with the ABA consistency constraints
+//     conjoined.
+//   - ltlsynt gives the parity game of the skeleton, and the data game
+//     (ltl_aba_data_game.tmpl.h) plays it on the data and decides.
+//   - The strategy ltlsynt gives for the skeleton, its edges checked by the
+//     ABA oracle in rounds, decides only when the propositions are
+//     independent, or where the data game leaves the question open.
+// The routes and their reasons: docs/design/temporal_decisions.md.
 
 #ifndef __IDNI__TAU__LTL_ABA_H__
 #define __IDNI__TAU__LTL_ABA_H__

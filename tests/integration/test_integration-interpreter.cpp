@@ -507,7 +507,7 @@ TEST_SUITE("Execution") {
 
 	// An update bridging two previously independent spec parts merges them;
 	// the merged part's continuation must be recomputed, not conjoined from
-	// the parts' continuations (review B4).
+	// the parts' continuations.
 	//
 	// u's printed conjunct order ("o2 && o3" vs "o3 && o2") depends on
 	// parser subtree interning order -- see the order-insensitivity note
@@ -545,7 +545,7 @@ TEST_SUITE("Execution") {
 	}
 
 	// An update already implied by the running spec must leave the spec
-	// unchanged (review I3/B10) and keep behaving identically afterwards.
+	// unchanged and keep behaving identically afterwards.
 	TEST_CASE("u[t] = i1[t]: implied_update") {
 		auto spec = spec_or_fail("always (u[t] = i1[t] && o1[t] = 0).");
 		strings i1_values = {
@@ -674,7 +674,7 @@ TEST_SUITE("Execution") {
 	// A conflicting update against a lookback-carrying spec drives the
 	// ¬∃-fallback with a shifted output instance in scope; only the
 	// current-time o1[t] may be quantified there, never o1[t-1] or the u
-	// stream itself (review B2a/B2b/I2).
+	// stream itself.
 	TEST_CASE("u[t] = i1[t]: lookback_fallback") {
 		auto spec = spec_or_fail(
 			"always (u[t] = i1[t] && o1[t] = o1[t-1] && o1[0] = 0).");
@@ -707,7 +707,7 @@ TEST_SUITE("Execution") {
 
 	// An update with no always part: the running always-spec contradicts the
 	// sometimes clause, so revision discards the spec and keeps the clause
-	// (pointwise_revision's upd_always == nullptr arm, review B8).
+	// (pointwise_revision's upd_always == nullptr arm).
 	TEST_CASE("u[t] = i1[t]: sometimes_update") {
 		auto spec = spec_or_fail("always (u[t] = i1[t] && o1[t] = 0).");
 		strings i1_values = {

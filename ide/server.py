@@ -936,7 +936,7 @@ HELP_OPERATORS = """
 | Since | `phi S psi` | (past) phi has held since psi was true |
 | Triggered | `phi T psi` | (past) triggered operator |
 
-### Semantic Operators (whole specifications, no fragment needed)
+### Semantic Operators (whole specifications)
 | Operator | Syntax | Meaning |
 |----------|--------|---------|
 | Semantic neg | `- phi` | the programs that do not meet phi |
@@ -997,7 +997,7 @@ HELP_COMMANDS = """
 | `unsat phi.` | Check if formula phi is unsatisfiable |
 | `valid phi.` | Check if formula phi is valid (tautology) |
 | `solve phi.` | Find a satisfying assignment for phi |
-| `lgrs phi.` | Compute the LGRS (Least General Residual Solution) |
+| `lgrs phi.` | Compute the LGRS (Least General Reproductive Solution) |
 
 ### Normalization
 | Command | Description |
@@ -1070,19 +1070,25 @@ Tau operates over several Boolean Algebra types:
 | `qint` | Rational intervals |
 | `hsb` | Half-open polyhedra in R^d |
 | `nlang` | Natural language Boolean Algebra (LLM oracle) |
-| `:tau` | Self-referential Tau type |
+| `tau` | Sets of programs: `{ S }:tau` is the set of the programs that meet the specification S |
 
 A term with no type annotation, and no typed term to take one from, is of
-type `tau`. `0` and `1` are the bottom and top of every type. A constant in
-braces is read in the type its annotation names (`{X}:sbf`, `{1/2}:qlt`,
-`{5}:bv[8]`), else in that of the typed terms around it.
+type `tau`. A constant in braces is read in the type its annotation names
+(`{X}:sbf`, `{1/2}:qlt`, `{5}:bv[8]`), else in that of the typed terms around
+it.
+
+`0` and `1` are the bottom and top of a Boolean algebra, so `1:bv[8]` has all
+bits set, and the number one is `{1}:bv[8]`. In `qlt` they are the numbers 0
+and 1. In `int[N]` and the floating-point types a bare `1` is refused: write
+`{1}`.
 
 ### Type Annotations
 Variables and constants can be annotated with types:
 ```tau
 x : bv[8].      # an 8-bit bitvector variable
 {5} : bv[8].    # the 8-bit bitvector constant 5
-1 : qlt.        # the top element of qlt
+1 : qlt.        # the number one
+1 : bv[8].      # all eight bits set, the number 255
 0 : sbf.        # the bottom element of sbf
 ```
 
@@ -1213,11 +1219,9 @@ A specification is **realizable** if there exists a system strategy
 ```
 run spec.
 ```
-This will:
-1. Parse the specification
-2. Extract the LTL skeleton
-3. Call the synthesis backend (ltlsynt/Spot)
-4. If realizable, execute the resulting strategy
+Tau decides whether the specification is realizable and, when it is, plays a
+strategy for it step by step. Most specifications are decided by Tau itself,
+the others with the synthesis tool `ltlsynt` of Spot.
 
 ### LTL Skeleton
 ```
@@ -1236,8 +1240,9 @@ Finds a satisfying assignment for the formula's variables.
 ```
 lgrs formula.
 ```
-Computes the Least General Residual Solution — the most general
-substitution that makes the formula true.
+Computes the Least General Reproductive Solution of an equation: a
+substitution whose values are all the solutions, and that leaves each
+solution as it is.
 """
 
 HELP_KEYBOARD = """

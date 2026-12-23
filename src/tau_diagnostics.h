@@ -65,11 +65,6 @@ struct messages {
 		= "depends on the value of an uninterpreted constant it reads "
 		  "together with streams; this condition on the constant is not "
 		  "supported yet";
-	static constexpr sv tau_term_is_no_specification
-		= "A term of type tau is the set of programs of its "
-		  "specifications, which this procedure does not take yet: ask "
-		  "whether it is nonempty with realizable E (or sat E != 0), "
-		  "or whether it holds every program with sat E = 1";
 	static constexpr sv no_solution_found = "No solution found";
 	static constexpr sv rejected_candidate = "rejected candidate";
 	static constexpr sv kept_conditional_alternative

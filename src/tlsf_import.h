@@ -376,7 +376,7 @@ inline bool starts_with_operator_word(const std::string& s) {
  * @return The specification text, with a stream definition per signal; an
  * error for text that is not TLSF basic, for strict or Moore semantics, for
  * a signal whose name Tau reads as an operator, or as one in front of the
- * rest of the name (G, F, O, H, A, E, always, sometimes, once, historically),
+ * rest of the name (G, F, O, H, always, sometimes, once, historically),
  * or keeps for its own streams (is_reserved_stream_name), for a signal
  * declared both as an input and as an output, for an operator letter U,
  * R or W that touches a name on one side (`aU b`, `a Ub`), which TLSF reads

@@ -632,6 +632,7 @@ private:
 // is at the same place too. A new data member belongs in one of these groups,
 // never in the interpreter itself, so that no copy of a run can forget it: the
 // constructor does not compile otherwise (interpreter_layout).
+// Why a run is a value: docs/design/library.md.
 
 /// @brief What a run is built with. Nothing changes it while the run lives.
 template <NodeType node>
@@ -1719,6 +1720,9 @@ public:
 
 	/// @brief Whether `x[t-k]` in an update reads the steps the run played
 	/// before the update. When false only a fixed step `x[-k]` reads them.
+	/// test_repl-revision_pointwise.cmake holds the expectations for both
+	/// values, chosen by `_update_lookback_reads_run` there: change the two
+	/// together.
 	static constexpr bool update_lookback_reads_run = true;
 
 	/// @brief missing_in_update_at(@p start) for @p text, a value of the

@@ -13,9 +13,9 @@
 
 # A function over sbf, applied to a member of a tuple-typed variable. As in
 # demo_4.1, a type is declared once and holds for the rest of the session.
-# Annotating the quantified variable, then parenthesizing the body, is what
-# lets the member accesses see the annotation. The quantifier ranges over
-# every member at once, so the formula is decided outright:
+# The type at the quantified variable holds in the whole body, also for its
+# members p.a and p.b. The quantifier ranges over every member at once, so the
+# formula is decided outright:
 
 f(u):sbf := u'
 type Point = {a: sbf, b: sbf}. n ex p:Point (f(p.a) = 0 && p.b = 1)
@@ -85,9 +85,9 @@ inva(u):byte := u'
 n ex p:Pix (inva(p.v) = 0)
 
 # The alias has to be known BEFORE the head that names it, though. A head
-# that names an alias declared only afterwards is stored, but the name does
-# not resolve to the alias, so the call is refused ("Incompatible type
-# information in invb(p.v), expected :octet, found :bv[8]"):
+# that names a type declared only afterwards is refused when it is entered
+# ("Definition names a type that is neither declared nor one of ..."). So
+# there is no invb, and the call after it stays as it is written:
 
 invb(u):octet := u'
 type octet = bv[8]. type Pix2 = {v: octet, on: sbf}. n ex p:Pix2 (invb(p.v) = 0)
@@ -115,9 +115,5 @@ n zp(p:Point)
 
 zq(x:Point) := (x.a = 0 && x.b = 0)
 n (p:Point = p) && zq(p)
-
-# (The parenthesize-to-see-it rule from demo_4.1 applies to these bodies too:
-# without the parentheses zp would store only x, and the rest would be read
-# as a command of its own.)
 
 quit

@@ -168,9 +168,9 @@ before_start_verdict_test(input_or_input_apart_from_constant
 	"valid {always (i1[t]:bv[1] = 0) || always (i2[t]:bv[1] = o2[-1]:bv[1] && <:c>:bv[1] != o2[-1]:bv[1])}:tau = 0"
 	T F)
 # The same formula was refused as the literal of a set of programs, which a
-# program played from step 0. There is one value now, and every tau value
-# floats (decision 43): as input_or_copy_apart_from_constant, the system
-# chooses o2[-1] apart from <:c>, so no value of <:c> makes it 0: F.
+# program played from step 0. There is one value now, and in it a read before
+# step 0 is a value the system chooses: as input_or_copy_apart_from_constant,
+# it chooses o2[-1] apart from <:c>, so no value of <:c> makes it 0: F.
 add_repl_test(tau_constant_reads_before_start-set_spelling_apart_from_constant
 	"sat { always (i1[t]:bv[1] = 0) || always (o2[t]:bv[1] = o2[-1]:bv[1] && <:c>:bv[1] != o2[-1]:bv[1]) }:tau = 0"
 	"%1: F[\r\n]" NO_TRACE
@@ -231,10 +231,10 @@ add_repl_test(tau_constant_reads_before_start-driver_replaced_pinned
 # A term of type tau is decided as `E != 0` by realizable, and run plays its
 # set (both refused it before as no specification). The zero test of the
 # constant reads a fixed step before step 0 as a value of the past the
-# system chooses (a tau value floats, decision 43), so each is T, over
+# system chooses, so each is T, over
 # infinite and finite traces alike, and with E in the formula. FLIPPED from
 # the refusal; the literal "of a set of programs", anchored at step 0 and
-# refused for its read before step 0, is the same value now and floats too.
+# refused for its read before step 0, is the same value now.
 # (the self-check says that no run plays such a read, beside the verdict)
 set(_term_before_start_fail "no specification|programs play from step 0|: F\n|ssert|Segmentation|Aborted")
 add_repl_test(tau_constant_reads_before_start-decided_term

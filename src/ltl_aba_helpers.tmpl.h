@@ -799,7 +799,7 @@ static int_t body_max_lookback(tref body) {
 // it. nullptr when @p fm reads fixed steps only, or no stream whose lookback
 // counts: a program-set stream (a frozen constant among them) is skipped
 // by body_max_lookback and pin_written_warm_ups, so an anchor on it would
-// start nothing (review of #281: with <:c> frozen into such a stream,
+// start nothing (with <:c> frozen into such a stream,
 // `G (([t >= 1] || <:c>:sbf = i1[0]:sbf) && F (o1[t-1] = 1))` split under
 // ltl-compositional gave F; T is right).
 template <NodeType node>

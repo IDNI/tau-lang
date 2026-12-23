@@ -242,8 +242,7 @@ TEST_SUITE("program_set execution") {
 
 // A term of type tau is its set of programs (one Boolean algebra for tau,
 // 21 Dec 2026): the entries that decide or run a specification take it as
-// that set, `realizable` and `sat` as `!= 0`, `valid` as `= 1`. They
-// refused it before with tau_term_is_no_specification.
+// that set, `realizable` and `sat` as `!= 0`, `valid` as `= 1`.
 TEST_SUITE("a term of type tau is decided as its set") {
 
 	constexpr const char* bare_term = "{ always o1[t]:sbf = 1 }:tau";
@@ -253,8 +252,6 @@ TEST_SUITE("a term of type tau is decided as its set") {
 		const std::string text = report_text_of(r);
 		CAPTURE( text );
 		CHECK( r.has_value() );
-		CHECK( text.find(tau_lang::messages::tau_term_is_no_specification)
-			== std::string::npos );
 	}
 
 	PS_CASE("the decisions take it as its set") {

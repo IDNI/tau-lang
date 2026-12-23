@@ -1,4 +1,5 @@
-# nlang: natural-language statements, with an LLM as the semantic oracle.
+# nlang: natural-language statements, with an LLM as the semantic oracle. It is
+# defunct: do not rely on it. Each command that uses it says so.
 #
 # See demos/README.md for how to run this script.
 ## Run without OPENAI_API_KEY, ANTHROPIC_API_KEY and TAU_NLANG_API_KEY to see
@@ -34,9 +35,8 @@ sat { mammals }:nlang & { mammals }:nlang' = { nothing }:nlang
 
 solve x:nlang = { mammals }:nlang
 
-# Streams carry phrases like any other type. realizable takes the output atom
-# as feasible, with a warning, and the run that checks its verdict needs the
-# key, so a note says it did not run:
+# Streams carry phrases like any other type. An output can write the phrase
+# asked for, whatever it means, so this needs no oracle:
 
 realizable G (F (o7[t]:nlang = {the sun is shining}:nlang))
 

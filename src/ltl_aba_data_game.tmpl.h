@@ -17,8 +17,10 @@ std::weak_ordering atomless_value_order(const typename node::constant& a,
 
 // ── The data game ────────────────────────────────────────────────────────────
 //
-// `ltlsynt --print-game-hoa` gives the parity game of the plain skeleton: an
-// environment vertex reads the input props, a system vertex the output props,
+// `ltlsynt --print-game-hoa` gives the parity game of the plain skeleton, or
+// the direct fixpoint route builds one from the formula
+// (fixpoint_reduction.h): an environment vertex reads the input props, a
+// system vertex the output props,
 // and the edges of each vertex cover every valuation of its props. Here that
 // game is played on the data instead of on the props. A vertex's region is a
 // set of values of the last L steps of every stream (L = the deepest lookback

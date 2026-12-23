@@ -5,7 +5,7 @@
  * @brief §7 `ELIMINATE_ATOMLESS_CLAUSE`: the leaf method of the ATOMLESS
  * Boolean algebras, and the `opaque?` predicate it hands to the freeze.
  *
- * ONE IDENTITY, applied once per clause (`cor:qelim-main`):
+ * ONE IDENTITY, applied once per clause:
  *
  *     ∃X.( f = 0 ∧ ⋀ⱼ gⱼ ≠ 0 )  ≡  ∀_X f = 0 ∧ ⋀ⱼ ∃_X f′·gⱼ ≠ 0
  *

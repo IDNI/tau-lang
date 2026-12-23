@@ -24,10 +24,10 @@
 
 namespace idni::tau_lang {
 
-/// TEMPORARY, for the migration only: with no directive, arithmetic wraps
-/// (`overflow on`), so that existing programs and tests keep their meaning.
-/// The migration branch flips it to false, making `overflow off` the
-/// default, and then removes it.
+/// With no directive, arithmetic wraps (`overflow on`), so that existing
+/// programs and tests keep their meaning. `overflow off` is meant to become
+/// the default, and this constant is the one place to change
+/// (docs/design/numbers.md).
 inline constexpr bool overflow_on_by_default = true;
 
 /// The mode in force for what is typed next: true under `overflow off`.

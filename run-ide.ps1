@@ -98,7 +98,7 @@ if (-not $SkipBuild) {
         Info "No tau binary found - building from source..."
 
         if (-not (Get-Command cmake -ErrorAction SilentlyContinue)) {
-            Fail "cmake not found. Install CMake 3.22+ and try again."
+            Fail "cmake not found. Install CMake 3.28+ and try again."
         }
 
         # Initialize submodules

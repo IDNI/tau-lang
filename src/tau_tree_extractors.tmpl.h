@@ -3781,7 +3781,7 @@ static bool reads_outside_trace(tref n, bool guards = true) {
 
 // Whether the comparison @p n abbreviates the negation of an atomic one, so
 // that it is true where the atomic one reads outside the trace and is
-// false (decision 42). `!=` is `!(=)` in every type. On a total order (bv,
+// false. `!=` is `!(=)` in every type. On a total order (bv,
 // qlt) the atomic relations are `=` and `<`, with `>` its
 // converse: `<=`, `>=`, `!<` and `!>` are negations, an interval is a
 // conjunction of two, and `!<=` and `!>=` are the strong `>` and `<`. In
@@ -5204,6 +5204,8 @@ static result<tref> strip_covered_weak_lookbacks(tref fm) {
 // is left as it is. One that reads back and holds a capture
 // is refused. The caller leaves a formula read over finite traces as it is
 // (old start).
+//
+// Why step 0, and why such a read is refused: docs/design/time.md.
 
 // The value of a formula at a fixed step: true, false, a formula, or open
 // when a comparison that reads before step 0 decides it.

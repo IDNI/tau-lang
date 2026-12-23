@@ -90,12 +90,11 @@ o1[t] = i1[t] || o2[t] != i2[t]
 o1[t] = i1[t] && o2[t] = i2[t]
 o1[t] = i1[t] && !(o2[t] = i2[t])
 
-# A specification with no temporal operator is read as an `always` statement,
-# so the three formulas above hold at every time point. A command that decides
-# or runs such a formula warns when it reads a stream at a relative step, since
-# a coming release reads it at step 0 only; writing the `always` keeps the
-# meaning, and the other demos write it. Both operators can be written out or
-# given as the modal boxes:
+# The three formulas above are stored as typed, but they are not specifications
+# yet: `t` has to stand under a temporal operator, which says at which steps
+# the formula holds. `always` says at every step and `sometimes` at one step or
+# more. A command that decides or runs a formula refuses one whose `t` stands
+# under neither. Both operators can be written out or given as the modal boxes:
 
 always o1[t] = 0
 [] o1[t] = 0        # the same thing
@@ -113,11 +112,11 @@ sometimes o1[t] = 0
 # Tau Boolean algebra -- a specification can appear as a constant inside another
 # specification:
 
-{o1[t] = i1[t] || o2[t] != i2[t]} & {o1[t] != 0}
-{o1[t] = i1[t] && o2[t] = i2[t]} | {o1[t] != 0}
-{o1[t] = i1[t] && !(o2[t] = i2[t])}
+{always (o1[t] = i1[t] || o2[t] != i2[t])} & {always o1[t] != 0}
+{always (o1[t] = i1[t] && o2[t] = i2[t])} | {always o1[t] != 0}
+{always (o1[t] = i1[t] && !(o2[t] = i2[t]))}
 
-({ i1[t]'o1[t] = 0 } i1[t] = 0) ? (o1[t] = 0) : (o1[t] = 1)
+({ always i1[t]'o1[t] = 0 } i1[t] = 0) ? (o1[t] = 0) : (o1[t] = 1)
 
 # The type may be omitted on those constants: a stored one prints as :untyped,
 # and a command reads it in the Tau Boolean algebra, the default type. This is

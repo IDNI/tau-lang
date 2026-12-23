@@ -52,7 +52,7 @@ The others show one subject each:
 
 | Demo | Topic |
 |------|-------|
-| `demo_1.1-basic_syntax_and_history.tau` | Terms, formulas, quantifiers, constants, stream variables, a formula with no temporal operator read as `always`, the history store |
+| `demo_1.1-basic_syntax_and_history.tau` | Terms, formulas, quantifiers, constants, stream variables, `always` and `sometimes`, the history store |
 | `demo_1.2-commands_and_history.tau` | Normal forms (`dnf`, `cnf`, `nnf`, `mnf`, `onf`), `subst` (including multiple simultaneous pairs, and the warning for a pattern that matches nothing), `inst`, and history references as arguments, `subformulas` and `select` to work on one part of an expression, `help` and `help <command>` |
 | `demo_1.3-recurrence_relations.tau` | Defining functions and predicates by recurrence relations, fixpoint calls and `fallback`, and the two errors of a definition: a relative offset the head does not bind, and an expansion that never settles |
 | `demo_1.4-normalization.tau` | `normalize` and `qelim`: deciding validity, minimizing, and canonical output |
@@ -75,8 +75,8 @@ The others show one subject each:
 | `demo_4.3-adt_recurrence_relations.tau` | Recurrence relations over tuple members: indexed and fixpoint calls, loops and `fallback`, bitvector members |
 | `demo_4.4-adts_as_arguments.tau` | Whole tuple values as definition arguments: one parameter per flattened member, sub-tuples, mixed algebras, recurrences |
 | `demo_4.5-named_and_tuple_constants.tau` | Named and typed uninterpreted constants (`<foo:c>`, `<:c>:sbf`), the constants `0:Point` and `1:Point`, a tuple-typed uninterpreted constant (`<:p>:Point`), and annotations after a member path |
-| `demo_5.1-options_and_budgets.tau` | REPL options: `get`/`set` (also `set NAME = VALUE`)/`enable`/`disable`/`toggle`, `charvar`, severity, how `bv-widening` changes the answers of `sat`/`valid`/`normalize`/`solve`, `bv-max-width`, the resource budgets and the errors they give up with, the bitvector decision budgets (`bv-bitblast-*`, `bv-quantifier-free-decision`), `reset`, the two limits of a command (`time-limit`, `memory-limit`), and the options of synthesis: the strategy exports (`ltl-export-strategy`, `ltl-export-strategy-file`, `ltl-witness`), the `ltlsynt` switches (`ltl-simplification`, `ltl-synth-algo`, `ltl-decompose`, `ltl-minimize-strategy`, `ltl-strategy-max-states`), `ltl-propositions` (`atoms`, `subformulas`, `hybrid`), the caps of the pipeline (`ltl-self-check-steps`, `max-consistency-subsets`, `max-cover-products`, `ltl-max-observations`) and the `ltl` command |
-| `demo_5.2-limits_and_refusals.tau` | A command that reaches `memory-limit`, and what tau refuses with its reason: reserved stream names, a pattern head called with a variable, two widths under `overflow off`, a member annotation of another type (every error on purpose) |
+| `demo_5.1-options_and_budgets.tau` | REPL options: `get`/`set` (also `set NAME = VALUE`)/`enable`/`disable`/`toggle`, `charvar`, severity, how `bv-widening` changes the answers of `sat`/`valid`/`normalize`/`solve`, what the numeric options do and which are retired, the options that pick the path of a bitvector decision (`bv-bitblast-*`, `bv-quantifier-free-decision`), `reset`, the two limits of a command (`time-limit`, `memory-limit`), and the options of synthesis: the strategy exports (`ltl-export-strategy`, `ltl-export-strategy-file`, `ltl-witness`), the `ltlsynt` switches (`ltl-simplification`, `ltl-synth-algo`, `ltl-decompose`, `ltl-minimize-strategy`, `ltl-strategy-max-states`), `ltl-propositions` (`atoms`, `subformulas`, `hybrid`), the check of a verdict by a run (`ltl-self-check-steps`), some retired options and the `ltl` command |
+| `demo_5.2-limits_and_refusals.tau` | A command that reaches `memory-limit`, and what tau refuses with its reason: reserved stream names, a head that repeats a variable called with a variable, a head that holds a constant, two widths under `overflow off`, a member annotation of another type (every error on purpose) |
 | `demo_6.1-ltl_operators_and_normalization.tau` | LTL temporal operators (`always`/`G`/`[]`, `sometimes`/`F`/`<>`, `until`, `release`, `weak_until`, `since`, `trigger` and their one-letter spellings, the past operators `once`/`O` and `historically`/`H`), parsing pitfalls, `whatis`, `normalize`/`qelim` on temporal formulas|
 | `demo_6.2-ltl_satisfiability_and_realizability.tau` | Temporal `sat`/`valid`, `realizable`/`unrealizable`, classic synthesis benchmarks, a quantifier over a temporal formula, the `ltl` pipeline command, an assume-guarantee specification, `unrealizable_core` and `explain`, `ltl-semantics finite`, and a command that reaches `time-limit` |
 | `demo_6.3-ltl_execution.tau` | Executing temporal specifications: `run N steps`, `memory`, `stop`, file and console streams, strategy execution of a nested liveness `G (F ...)`, and a run with a lookback |
@@ -87,7 +87,7 @@ The others show one subject each:
 | `demo_7.1-qint.tau` | The `qint` algebra: unions of rational intervals, complement, `solve` with `--min` and `--max` (and the error when no minimum exists), streams |
 | `demo_7.2-qlt.tau` | The `qlt` dense order: `solve` (also `solve --qlt`), quantifiers and `realizable` |
 | `demo_7.3-hsb.tau` | The `hsb` algebra: half-spaces, complement, meet, `solve`, streams, and a high coordinate index |
-| `demo_7.4-nlang.tau` | The `nlang` algebra without a key: structural Boolean operations, the questions only the oracle answers, which without a key end with an error that names the missing key, and its options (`nlang-max-tokens`, `nlang-fallback`, `nlang-effort` and `nlang-cache-max` included) |
+| `demo_7.4-nlang.tau` | The `nlang` algebra, which is defunct, without a key: structural Boolean operations, the questions only the oracle answers, which without a key end with an error that names the missing key, and its options (`nlang-max-tokens`, `nlang-fallback`, `nlang-effort` and `nlang-cache-max` included) |
 | `demo_8.1-gen_compile.sh` | Shell script: `tau gen`, `--aiger`, `tau compile`, `--machine` on a mirror spec, and `--compile-max-table-edges` |
 | `demo_8.2-import_tlsf.sh` | Shell script: `tau import-tlsf` and `realizable` on the imported specs, and the refusal of Moore |
 | `demo_8.3-command_line.sh` | Shell script: `-e`, `--error-quits`, spec files, the `TAU_<NAME>` environment variables and exit codes |
@@ -105,16 +105,15 @@ compile steps of `demo_8.1-gen_compile.sh` also build a C++ program. The `.py`
 and `.js` demos need the Python module or the wasm library built, as their
 headers say.
 
-Several demos, the section 6 ones above all, call `ltlsynt` from
-[Spot](https://spot.lre.epita.fr/) to decide formulas that contain `U`, `R`,
-`W`, `S` or `T`, nested liveness such as `G (F ...)`, or, under `realizable`,
-a `sometimes`. tau looks for `ltlsynt`
+Tau decides and runs most temporal formulas itself. Some demos also call
+`ltlsynt` from [Spot](https://spot.lre.epita.fr/): the ones that print the
+pipeline of a formula with `ltl`, that export a strategy, that use `explain`,
+or that compare sets of programs (demos 5.1, 6.2 and 6.7). tau looks for `ltlsynt`
 in the folder of the `spot-bin` option (`TAU_SPOT_BIN`), then in the Spot
 folder of a Tau package, then on the `PATH`, and runs only an `ltlsynt` that
 passes its checks for the Spot defects that the patched Spot of the package
 fixes. Without one, such a command ends with a configuration error that names
-`ltlsynt` and how to install it, and gives no verdict, and the
-strategy-executing runs of `demo_6.3-ltl_execution.tau` cannot start. A wrong answer never occurs.
+`ltlsynt` and how to install it, and gives no verdict.
 
 ## How the test suite runs the demos
 
@@ -147,6 +146,6 @@ script.
 
 Every command should run without an error; a demo that shows one on purpose
 goes on the list in `tests/repl/commands/test_repl-demos.cmake`. Write
-`always` around a formula that reads a stream at a relative step, so that no
-command warns that it reads it as `always`. Put stream inputs in `fixture/` and
+`always` around a formula that reads a stream at a relative step: a command that
+decides or runs it refuses it without a temporal operator. Put stream inputs in `fixture/` and
 write output streams under `/tmp/`.

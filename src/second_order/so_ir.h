@@ -9,7 +9,7 @@
  * eliminated here, and translated back (see so_tau.h for the translation
  * from and to Tau trees). Nothing in this file knows Tau trees, so the whole
  * method can be tested against a brute-force oracle over small finite
- * algebras (tests/second_order/).
+ * algebras (tests/unit/test_second_order.cpp).
  *
  * TERMS denote elements of one Boolean algebra B: 0, 1, element variables,
  * closed constants of B (behind the constants interface below), opaque

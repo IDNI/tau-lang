@@ -40,8 +40,10 @@ F
 stop
 set revision-history-steps 32
 
-# A decision over data relies on the strategies that ltlsynt returns, and a
-# run may play one. ltl-verify-strategy (off by default) checks each such
+# Some decisions rely on a strategy that ltlsynt returns, and a run may play
+# one. The question below is not among them: Tau decides it directly, so the
+# option has nothing to check there (set ltl-fixpoint-route off asks ltlsynt).
+# ltl-verify-strategy (off by default) checks each such
 # strategy against the formula it was asked for, with Spot's ltlfilt,
 # ltl2tgba and autfilt: no run of the strategy may violate the formula, and
 # the strategy has a move for every input. A strategy that fails the check

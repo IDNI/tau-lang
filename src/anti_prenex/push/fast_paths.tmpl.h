@@ -267,7 +267,7 @@ std::optional<tref> try_fast_paths(tref phi, const block& X, ctx<node>& c) {
 	// 2a. Every positive leaf is one of the top-level literals, so it is a
 	// conjunct of every DNF clause: with `f` the squeeze of `P`,
 	// `∃X(P ∧ ⋀ᵢNᵢ ∧ C)` is `C ∧ ∀_X f = 0 ∧ ⋀ᵢ ∃_X f′gᵢ ≠ 0`
-	// (cor:qelim-main, then the per-leaf identity), which refactors back
+	// (the identity of atomless.h, then the per-leaf one), which refactors back
 	// through the ∧/∨ skeleton. The `∀_X f = 0` half is emitted ONCE at
 	// the top, however many leaves carry `P`: an X-free clause needs it and
 	// every other clause implies it. This is why a top-level positive —

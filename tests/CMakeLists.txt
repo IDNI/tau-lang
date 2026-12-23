@@ -1218,6 +1218,20 @@ if (TAU_PACK_CHECK_PYTHON)
 endif ()
 
 #
+# README.md and the table of its examples fit together: every example the table
+# says is in the README stands there, and the blocks, the table rows and the
+# sentences that give an example its T or F agree with the entries (textual, no
+# tau, a few seconds; what it does not compare is in the head of the script).
+# test_repl-readme_examples_* type the entries.
+#
+if (TAU_PACK_CHECK_PYTHON)
+	add_test(NAME test_readme_examples_fit
+		COMMAND "${TAU_PACK_CHECK_PYTHON}" -I
+			"${CMAKE_CURRENT_SOURCE_DIR}/readme/check_readme_examples.py"
+			--text)
+endif ()
+
+#
 # The presets of CMakePresets.json as ./dev reads them, a check of the preset
 # files, so it runs in every test build.
 #
