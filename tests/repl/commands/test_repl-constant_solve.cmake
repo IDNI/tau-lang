@@ -32,6 +32,26 @@ add_repl_test(constant_solve-control_input_repeats_the_value
 	"realizable F(i1[t]:tau != <:x>:tau)"
 	"%1: F\n" NO_TRACE REQUIRES ltlsynt)
 
+# A condition on a constant written beside the G says the same as one in a G of
+# its own: a constant has one value. The run was refused as undecided.
+function(constant_beside_always _name _spec _value)
+	add_repl_test(constant_solve-condition_beside_always_${_name}
+		"run 2 steps ${_spec}" "o1\\[1\\] := ${_value}[\r\n]"
+		NO_TRACE FAIL_REGEX "UNKNOWN|refused|unsat" ${ARGN})
+endfunction()
+constant_beside_always(fixed "G(o1[t]:bv[2] = <:c>) && <:c> = {2}:bv[2]"
+	"2" REQUIRES bv)
+constant_beside_always(fixed_first "<:c> = {2}:bv[2] && G(o1[t]:bv[2] = <:c>)"
+	"2" REQUIRES bv)
+constant_beside_always(typed "G(o1[t]:bv[2] = <:c>:bv[2]) && <:c>:bv[2] = {2}:bv[2]"
+	"2" REQUIRES bv)
+constant_beside_always(not_zero "G(o1[t]:bv[2] = <:c>) && <:c> != {0}:bv[2]"
+	"{ 1 }" REQUIRES bv)
+constant_beside_always(not_zero_sbf "G(o1[t]:sbf = <:c>) && <:c>:sbf != 0"
+	"1" REQUIRES sbf)
+constant_beside_always(qlt "G(o1[t]:qlt > <:c>) && <:c> = {2}:qlt"
+	"3" REQUIRES qlt)
+
 # Two ways to meet the condition that read no value written in the text
 # (a|b and a|c are computed from {a}, {b} and {c}): the least in the
 # canonical order of sbf values (atoms a, b, c by name, a row of the truth
