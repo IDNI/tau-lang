@@ -100,6 +100,7 @@ set(TESTS
 	ltl_aba_limit_polls
 	data_game_closed_regions
 	data_game_codes_rebuilt
+	data_game_early_stop
 	cli_options
 	cvc5_version
 	platform_macros

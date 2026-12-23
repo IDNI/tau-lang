@@ -185,6 +185,14 @@ inline constexpr size_t data_game_tabulate_max = 4096;
 /// A small table alone may hold both when the moves reuse existing nodes.
 inline bool data_game_test_exhaust_moves = false;
 
+/// A hook of the tests: the data game is solved to its end, also when its
+/// start is won by the positions found so far (data_game_solver::settles).
+/// No option sets it: a verdict and the outputs of a run are the same with
+/// it and without it.
+inline bool data_game_test_whole_game = false;
+/// How many data games ended once their start was won, for the tests.
+inline size_t data_game_early_stops = 0;
+
 /**
  * @brief A hook of the tests: most live nodes of the BDD of a data game over
  * codes, so few that the codes do not fit and the game is decided on
