@@ -1169,13 +1169,46 @@ tau_ba<BAs...> tau_ba<BAs...>::operator|(const tau_ba<BAs...>& other) const {
 				tau_ba_detail::element_term(other))), written);
 }
 
+namespace tau_ba_detail {
+
+// Whether @p a and @p b, updates a run carries, are one element as they are
+// written: two expressions with one term, or two literals with one normal form,
+// which is what a step commits (normalize_tau). False says nothing.
+template <typename... BAs>
+static bool same_update_as_written(const tau_ba<BAs...>& a,
+	const tau_ba<BAs...>& b)
+{
+	using tau = tree<typename tau_ba<BAs...>::node>;
+	const tref ta = element_term_tree(a), tb = element_term_tree(b);
+	if (ta || tb) return ta && tb && tau::subtree_equals(ta, tb)
+		&& a.nso_rr.rec_relations == b.nso_rr.rec_relations;
+	auto na = normalize_tau(tau_ba<BAs...>(a, true));
+	if (!na.has_value())
+		return note_pending_failure(std::move(na)), false;
+	auto nb = normalize_tau(tau_ba<BAs...>(b, true));
+	if (!nb.has_value())
+		return note_pending_failure(std::move(nb)), false;
+	return tau::subtree_equals(element_main(na.value()),
+		element_main(nb.value()));
+}
+
+} // namespace tau_ba_detail
+
 template <typename... BAs>
 requires BAsPack<BAs...>
 tau_ba<BAs...> tau_ba<BAs...>::operator+(const tau_ba<BAs...>& other) const {
-	// as in operator&
-	if (run_update || other.run_update)
+	// As in operator&. Two that are one element have no difference. Inside a run
+	// that has to be seen here (read_with_run): written out as
+	// `(x & y') | (x' & y)` with the start of each statement, as below, it need not
+	// normalize to F. A step compares an update as it was typed with the value it
+	// committed for `u`, its normal form.
+	if (run_update || other.run_update) {
+		if (tau_ba_detail::read_with_run(run_update ? *this : other)
+			&& tau_ba_detail::same_update_as_written(*this, other))
+				return tau_ba<BAs...>(tau_ba<BAs...>(tau::_F()), true);
 		return tau_ba<BAs...>(tau_ba<BAs...>(*this, false)
 			+ tau_ba<BAs...>(other, false), true);
+	}
 	const bool written = written_relative || other.written_relative;
 	if (auto c = tau_ba_detail::written_constant(*this))
 		return tau_ba_detail::marked_written_relative(
