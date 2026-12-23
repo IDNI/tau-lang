@@ -3498,10 +3498,9 @@ result<std::vector<program_set_part>> api<node>::prepared_parts(
 		return r.with_value(inputs_before_start_as_outputs<node>(
 			flatten_always_conjuncts<node>(fm)));
 	};
-	for (auto& part : parts) {
-		TAU_TRY(part.realized, prepare(part.realized));
-		for (tref& f : part.broken) { TAU_TRY(f, prepare(f)); }
-	}
+	for (auto& part : parts)
+		for (trefs* of : { &part.realized, &part.broken })
+			for (tref& f : *of) { TAU_TRY(f, prepare(f)); }
 	return r.with_value(std::move(parts));
 }
 

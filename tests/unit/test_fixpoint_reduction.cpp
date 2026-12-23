@@ -1354,6 +1354,14 @@ set_counts check_sets(generator g, const std::function<spec(generator&)>& next,
 				if (!usable) break;
 				const auto run = r.searched(solved, *b);
 				all = all && run;
+				// the game of c turned round accepts what that of !c does
+				if (const auto own = r.arena(c); own) {
+					reduced_arena turned = complement(*own);
+					CHECK(r.searched(solved, turned).has_value()
+						== run.has_value());
+					if (turned.v.size() <= 60 && g.to(2))
+						b = std::move(turned);
+				}
 				breaks.push_back(std::move(*b));
 				if (run) {
 					word w{ run->steps, run->loop };
@@ -1777,17 +1785,44 @@ TEST_SUITE("sets of programs, by the runs of the core") {
 	// those of the meaning
 	bool some_program(const char* a, const std::vector<const char*>& broken) {
 		core_runs r;
-		run_game_maker<letters> make(r.l);
 		const auto of = [&](const std::string& f) {
 			auto game = r.arena({ true, { { parse(f.c_str()), 0 } } });
 			REQUIRE(game.has_value());
 			return *game;
 		};
-		std::vector<reduced_arena> breaks;
-		for (const char* c : broken)
-			breaks.push_back(of("(! " + std::string(c) + ")"));
-		make.add(of(a), breaks);
-		return r.expand(make.made()).won();
+		// each complement by the game of the negation, and by its own game
+		// turned round
+		bool some[2];
+		for (int turned : { 0, 1 }) {
+			std::vector<reduced_arena> breaks;
+			for (const char* c : broken) breaks.push_back(turned
+				? complement(of(c)) : of("(! " + std::string(c) + ")"));
+			run_game_maker<letters> make(r.l);
+			make.add(of(a), breaks);
+			some[turned] = r.expand(make.made()).won();
+		}
+		CHECK(some[0] == some[1]);
+		return some[1];
+	}
+	TEST_CASE("a complement accepts the other words") {
+		generator g{ std::mt19937(65), 2, 10, 10 };
+		size_t in = 0, out = 0;
+		for (size_t n = 0; n < 200; ++n) {
+			const spec s = g.specification();
+			const std::string shown = text(s);
+			CAPTURE(shown);
+			game built(s);
+			REQUIRE(built.arena);
+			built.arena = complement(step_by_step(*built.arena, [] {}));
+			for (int k = 0; k < 40; ++k) {
+				const word w = random_word(g.rng, 8 + g.far);
+				const bool means = meaning(s, w);
+				++(means ? in : out);
+				CHECK(accepts(built, w) == !means);
+			}
+		}
+		CHECK(in > 500);
+		CHECK(out > 500);
 	}
 	TEST_CASE("a run meets what is asked and breaks the complement for ever") {
 		CHECK(!some_program("(G (F p))", { "(F p)" }));

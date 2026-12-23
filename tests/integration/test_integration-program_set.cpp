@@ -220,6 +220,45 @@ TEST_SUITE("program_set by the runs of the literals") {
 		CHECK( runs("{ (always o1[t]:sbf = 0)"
 			" && (always o2[t]:sbf = i1[t-1]:sbf) }:tau & { always o1[t]:sbf = 0 }:tau'") == T );
 	}
+	// `o1 = 0 until o2 = 1` is asked at step 0, whatever the literal beside
+	// it reads
+	TEST_CASE("an eventuality under a past operator beside a look-back") {
+		const std::string once = " & { T since ((o1[t]:bv[1] = 0)"
+			" until (o2[t]:bv[1] = 1)) }:tau", always = " & { F trigger"
+			" ((o1[t]:bv[1] = 0) until (o2[t]:bv[1] = 1)) }:tau";
+		for (const char* read : { "i1[t]", "i1[t-1]" }) {
+			CAPTURE(read);
+			const std::string later = std::string("{ (always o3[t]:bv[1] = ")
+				+ read + ":bv[1]) && o2[0]:bv[1] = 0 && o1[0]:bv[1] = 1"
+				" && o2[1]:bv[1] = 1 }:tau", first = std::string("{ (always "
+				"o3[t]:bv[1] = ") + read + ":bv[1]) && o2[0]:bv[1] = 1"
+				" && o1[1]:bv[1] = 1 && o2[1]:bv[1] = 0 }:tau";
+			CHECK( runs((later + once).c_str()) == F );
+			CHECK( runs((later + once + "'").c_str()) == T );
+			CHECK( runs((first + always).c_str()) == T );
+			CHECK( runs((first + always + "'").c_str()) == F );
+		}
+	}
+	// the programs of the first literal break the second at step 0 alone, and
+	// a statement beside that one looks back from step 1 on
+	TEST_CASE("a literal and its complement leave no program out") {
+		const std::string since = "{ o2[0]:bv[1] = 1"
+			" && (always (([t = 0]) || o2[t]:bv[1] = 0))"
+			" && (always o1[t]:bv[1] = 0) }:tau"
+			" & { (always o2[t]:bv[1] = 0)"
+			" && ((o1[t]:bv[1] = 0) since (o1[t-1]:bv[1] = 0)) }:tau";
+		CHECK( runs(since.c_str()) == F );
+		CHECK( runs((since + "'").c_str()) == T );
+		const std::string until = "{ o3[0]:bv[1] = 1"
+			" && (always (([t = 0]) || o3[t]:bv[1] = 0))"
+			" && (always o1[t]:bv[1] = 0) && (always o4[t]:bv[1] = 0)"
+			" && (always o5[t]:bv[1] = 1) }:tau"
+			" & { ((always o1[t-1]:bv[1] = 0) || (always o2[t-1]:bv[1] = 0))"
+			" && (always o3[t]:bv[1] = 0)"
+			" && ((o4[t-1]:bv[1] = 0) until (o5[t]:bv[1] = 1)) }:tau";
+		CHECK( runs(until.c_str()) == F );
+		CHECK( runs((until + "'").c_str()) == T );
+	}
 	TEST_CASE("a very large union is left to the compiled specification") {
 		const size_t most = program_set_max_disjuncts_param;
 		program_set_max_disjuncts_param = 1;

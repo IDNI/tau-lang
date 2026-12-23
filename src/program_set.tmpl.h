@@ -1502,25 +1502,16 @@ result<std::vector<program_set_part>> program_set_parts(
 	TAU_TRY(auto prepared, program_set_detail::prepare_literals<node>(e));
 	std::vector<program_set_part> out;
 	for (const expr& x : program_set_intersections<node>(prepared, max)) {
-		program_set_compiled<node> none;
-		program_set_detail::compiler<node> c{ none,
-			program_set_detail::positive_literals_start<node>(x) };
-		c.own_complements = program_set_detail::literals_read_back<node>(x);
-		program_set_part part{ nullptr, {} };
+		program_set_part part;
 		auto collect = [&](const auto& self, const expr& y) -> void {
 			if (y.op == kind::intersection)
 				for (const auto& a : y.args) self(self, a);
 			else if (y.op == kind::complement)
-				part.broken.push_back(c.complemented(y.args[0].spec));
-			else {
-				tref own = c.positive(y.spec);
-				part.realized = part.realized
-					? tau::build_wff_and(part.realized, own) : own;
-			}
+				part.broken.push_back(y.args[0].spec);
+			else part.realized.push_back(y.spec);
 		};
 		collect(collect, x);
-		if (c.refused) return r.with_value({});
-		if (!part.realized) part.realized = tau::_T();
+		if (part.realized.empty()) part.realized.push_back(tree<node>::_T());
 		out.push_back(std::move(part));
 	}
 	return r.with_value(std::move(out));

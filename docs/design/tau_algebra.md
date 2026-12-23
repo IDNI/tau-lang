@@ -73,7 +73,13 @@ C1' & ... & Cn'` holds a program exactly when `A` is realizable and, for each `j
 alone, some run of the core breaks `Cj`. This rests on the fixed universe above.
 
 This is one game (`src/run_product.h`). The [direct route](fixpoint_route.md) gives
-a deterministic automaton of `A` and of each `!Cj`. The system plays alone in the
+a deterministic automaton of `A` and of each `Cj`; that of the runs that break `Cj` is
+the automaton of `Cj` with its winners and its priorities turned round. So each value
+is read once, on its own: a value and its complement leave no run out and share none,
+and what a value asks does not depend on what stands beside it. One formula for all of
+them cannot say this so simply. It starts its `always` statements together at the
+deepest look-back, so the compiled specification has to write each start and each
+negation out in a form that keeps it. The system plays alone in the
 product of the two, inputs and outputs, and has to be accepted by both; at each step
 the environment may stop it and ask for the game of `A` from there, which holds the
 search in the core. The environment first chooses which `j` to ask for, and before

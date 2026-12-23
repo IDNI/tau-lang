@@ -148,3 +148,37 @@ foreach(_route streams runs)
 		"%1: F[\r\n]" ${_flags} FAIL_REGEX "${_tbl_fail}|%1: T"
 		REQUIRES ltlsynt)
 endforeach()
+
+# A value asks the same whatever stands beside it, and it and its complement
+# leave no program out: X realizes some program, so one of X & C and X & C' does.
+# tau_split(<name> <X> <C> <verdict of X & C>)
+function(tau_split name x c verdict)
+	if(verdict STREQUAL "T")
+		set(_other "F")
+	else()
+		set(_other "T")
+	endif()
+	add_repl_test(tau_boolean_laws-by_runs-split-${name}
+		"realizable { ${x} }:tau & { ${c} }:tau"
+		"%1: ${verdict}[\r\n]" FLAGS --program-set-route runs
+		FAIL_REGEX "${_tbl_fail}|%1: ${_other}" REQUIRES ltlsynt)
+	add_repl_test(tau_boolean_laws-by_runs-split-${name}_complement
+		"realizable { ${x} }:tau & { ${c} }:tau'"
+		"%1: ${_other}[\r\n]" FLAGS --program-set-route runs
+		FAIL_REGEX "${_tbl_fail}|%1: ${verdict}" REQUIRES ltlsynt)
+endfunction()
+# `o1 = 0 until o2 = 1` is asked at step 0, where it is false in the first and
+# true in the second, although o3 looks back one step
+tau_split(eventuality_once_beside_a_look_back
+	"(always o3[t]:bv[1] = i1[t-1]:bv[1]) && o2[0]:bv[1] = 0 && o1[0]:bv[1] = 1 && o2[1]:bv[1] = 1"
+	"T since ((o1[t]:bv[1] = 0) until (o2[t]:bv[1] = 1))" F)
+tau_split(eventuality_always_beside_a_look_back
+	"(always o3[t]:bv[1] = i1[t-1]:bv[1]) && o2[0]:bv[1] = 1 && o1[1]:bv[1] = 1 && o2[1]:bv[1] = 0"
+	"F trigger ((o1[t]:bv[1] = 0) until (o2[t]:bv[1] = 1))" T)
+# broken at step 0 alone, beside a statement that looks back from step 1 on
+tau_split(broken_first_beside_a_since
+	"o2[0]:bv[1] = 1 && (always (([t = 0]) || o2[t]:bv[1] = 0)) && (always o1[t]:bv[1] = 0)"
+	"(always o2[t]:bv[1] = 0) && ((o1[t]:bv[1] = 0) since (o1[t-1]:bv[1] = 0))" F)
+tau_split(broken_first_beside_an_until
+	"o3[0]:bv[1] = 1 && (always (([t = 0]) || o3[t]:bv[1] = 0)) && (always o1[t]:bv[1] = 0) && (always o4[t]:bv[1] = 0) && (always o5[t]:bv[1] = 1)"
+	"((always o1[t-1]:bv[1] = 0) || (always o2[t-1]:bv[1] = 0)) && (always o3[t]:bv[1] = 0) && ((o4[t-1]:bv[1] = 0) until (o5[t]:bv[1] = 1))" F)

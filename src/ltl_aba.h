@@ -434,11 +434,11 @@ result<fixpoint_verdict> fixpoint_route_realizable(tref fm,
 	int_t start_time, int_t warm_up = 0);
 
 /// One intersection of literals of type tau (program_set_parts): the programs
-/// that realize `realized` and, for each formula of `broken`, make on some
-/// inputs a trace that holds it, the negation of a complemented literal.
+/// that realize each specification of `realized` and none of `broken`. Each is
+/// read as it is on its own, wherever it stands, so none starts later because
+/// of what the one beside it reads.
 struct program_set_part {
-	tref realized;
-	trefs broken;
+	trefs realized, broken;
 };
 
 /**

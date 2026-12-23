@@ -68,7 +68,8 @@ letters their meaning and calls the data game.
 
 **6. A set of programs is one game over several formulas.** The game of a formula reads
 each letter in one way, so it is a deterministic automaton too. With
-`program-set-route runs` the automata of the literals of an expression over type `tau`,
+`program-set-route runs` the automata of the literals of an expression over type `tau`
+(the clauses of the positive ones joined, a complemented one with its winner turned round),
 all over the same letters, are put into one arena, where a run that breaks a complement
 is searched for by the system alone (`src/run_product.h`, and
 [tau_algebra.md](tau_algebra.md) for why that decides the set). This needs the exact
