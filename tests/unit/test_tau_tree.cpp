@@ -953,6 +953,13 @@ TEST_SUITE("semantic-error predicates") {
 		auto outer_r = has_semantic_error<node_t>(outer);
 		REQUIRE(outer_r.has_value());
 		CHECK(!*outer_r);
+		// a stream read at the step t, which nothing gives, is one
+		auto bad_r = has_semantic_error<node_t>(tau::build_wff_and(
+			tau::build_wff_always(x_eq_0("x")),
+			tau::build_bf_eq_0(build_out_var_at_t<node_t>(
+				tau::build_var_name("o1"), tau_type_id<node_t>()))));
+		REQUIRE(bad_r.has_value());
+		CHECK(*bad_r);
 		auto good_r = has_semantic_error<node_t>(
 			get_nso_rr("x=0.").value().main->get());
 		REQUIRE(good_r.has_value());
