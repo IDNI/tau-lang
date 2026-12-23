@@ -9567,6 +9567,76 @@ static bool goal_body_nests_temporal(tref body) {
 	}) != nullptr;
 }
 
+// The always body @p body, asked from step @p from on, with each step from there on
+// that it reads by its number read as the step of its own it is: `o1[3] = 1` as
+// `[t != 3] || o1[t] = 1` (pwr_fixed_at_their_step). A conjunct that reads its own
+// step too, `o1[t] = i1[t] || (i1[3] = 0 && [t = 3])`, is cut where one of its time
+// constraints changes: `([t != 3] || o1[t] = i1[t] || i1[t] = 0) && ([t < 4] ||
+// o1[t] = i1[t])`. nullptr when it reads such a step at another one.
+template <NodeType node>
+static tref named_steps_as_own(tref body, const int_t from) {
+	using tau = tree<node>;
+	auto named_from = [&](tref fm) {
+		trefs named = tau::get(fm).select_top(is_child<node, tau::io_var>);
+		std::erase_if(named, [&](tref v) { return !is_io_initial<node>(v)
+			|| get_io_time_point<node>(v) < from; });
+		return named;
+	};
+	if (named_from(body).empty()) return body;
+	const std::string time = relative_time_var<node>(body);
+	auto at = [&](auto build, const int_t n) {
+		return build(tau::get(tau::ctnvar, time),
+			tau::get_num(static_cast<uint64_t>(n)));
+	};
+	trefs cs, asked;
+	::idni::tau_lang::gather_top_conjuncts<node>(
+		pwr_fixed_at_their_step<node>(body, from), cs);
+	for (tref c : cs) {
+		const trefs named = named_from(c);
+		if (named.empty()) {
+			asked.push_back(c);
+			continue;
+		}
+		// the first steps of the stretches each constraint is the same on, a
+		// named step one of its own
+		std::set<int_t> starts{ from };
+		auto cut_at = [&](const int_t k) {
+			if (k >= from) starts.insert({ k, k + 1 }); };
+		for (tref v : named) cut_at(get_io_time_point<node>(v));
+		for (tref x : tau::get(c).select_top(is<node, tau::constraint>)) {
+			const auto& ctn = tau::get(x);
+			cut_at(get_payload_int<node>(ctn[0][0].is(tau::num)
+				? ctn[0][0] : ctn[0][1]));
+		}
+		for (auto it = starts.begin(); it != starts.end(); ++it) {
+			const int_t first = *it;
+			const auto next = std::next(it);
+			const bool ends = next != starts.end();
+			const bool one_step = ends && *next == first + 1;
+			tref here = asked_at_step<node>(c, first);
+			if (tau::get(here).equals_T()) continue;
+			subtree_map<node, tref> own;
+			for (tref v : named_from(here)) {
+				if (!one_step || get_io_time_point<node>(v) != first)
+					return nullptr;
+				own.emplace(v, io_var_read_at<node>(v,
+					pwr_time_of<node>(body, v)));
+			}
+			if (!own.empty()) here = rewriter::replace<node>(here, own);
+			if (one_step) here = build_wff_or<node>(
+				at(tau::build_wff_ctn_neq, first), here);
+			else {
+				if (ends) here = build_wff_or<node>(
+					at(tau::build_wff_ctn_gt, *next - 1), here);
+				if (first > from) here = build_wff_or<node>(
+					at(tau::build_wff_ctn_lt, first), here);
+			}
+			asked.push_back(here);
+		}
+	}
+	return asked.empty() ? tau::_T() : build_wff_and<node>(asked);
+}
+
 // The alternatives @p given of a part, of which a step plays the first that
 // solves there, as one always statement asked from step @p from on, whose body
 // says which plays: `b0 || (!s0 && b1) || ...`, s the inputs and the values
@@ -9575,10 +9645,12 @@ static bool goal_body_nests_temporal(tref body) {
 // (part_alts_fm), a game could keep to b1 where the run plays b0. Alternatives
 // that look back are written so where one of them has a solution at every step,
 // whatever was played: else a step the statement allows could be one with no way
-// on, which only a plan of the whole sees. nullptr then, and when an alternative
-// is no conjunction of always statements about steps, names a step from @p from
-// on, or holds hidden streams or an uninterpreted constant, or when an s keeps a
-// quantifier.
+// on, which only a plan of the whole sees. A step from @p from on that an
+// alternative names, as after an update about the next step alone, is asked as the
+// step of its own it is (named_steps_as_own). nullptr then, and when an
+// alternative is no conjunction of always statements about steps, reads such a
+// step at another one, or holds hidden streams or an uninterpreted constant, or
+// when an s keeps a quantifier.
 template <NodeType node>
 static tref alternatives_as_one(const htrefs& given, const int_t from) {
 	using tau = tree<node>;
@@ -9604,11 +9676,12 @@ static tref alternatives_as_one(const htrefs& given, const int_t from) {
 			|| tau::get(body).find_top(is_uconst<node>)
 			|| tau::get(body).find_top(is<node, tau::fwd_shift>))
 				return nullptr;
-		for (tref v : tau::get(body).select_top(is_child<node, tau::io_var>))
-			if (is_io_initial<node>(v)) {
-				if (get_io_time_point<node>(v) >= from) return nullptr;
-				looks_back = true;
-			} else if (get_io_var_shift<node>(v) != 0) looks_back = true;
+		body = named_steps_as_own<node>(body, from);
+		if (!body) return nullptr;
+		looks_back = looks_back || std::ranges::any_of(tau::get(body)
+			.select_top(is_child<node, tau::io_var>), [](tref v) {
+				return is_io_initial<node>(v)
+					|| get_io_var_shift<node>(v) != 0; });
 		one = one ? tau::build_wff_or(one, tau::build_wff_and(none, body))
 			: body;
 		const bool last = k + 1 == alts.size();
@@ -11712,36 +11785,6 @@ result<typename interpreter<node>::update_plan>
 				std::move(*by_rules));
 		} else last_update.reason = refusal;
 	}
-	// An update that only adds outputs and reads a running input before
-	// its step, or names a time constraint, is played by the data game,
-	// from the values the run played. The game moves every time
-	// constraint onto its own clock (plan_data_game_update), so each part
-	// keeps its clock there.
-	auto extends_from_history = [&] {
-		bool new_output = false, past_input = false;
-		for (tref v : tau::get(update).select_top(
-			is_child<node, tau::io_var>))
-		{
-			if (tau::get(v).is_input_variable()) {
-				if (get_io_var_shift<node>(v) > 0
-					&& inputs.contains(canonize<node>(v)))
-					past_input = true;
-			} else {
-				if (outputs.contains(canonize<node>(v))) return false;
-				new_output = true;
-			}
-		}
-		return new_output && (past_input || tau::get(update).find_top(
-			is<node, tau::constraint>) != nullptr);
-	};
-	if (time_point > 0 && extends_from_history()) {
-		LOG_DEBUG << "The update adds outputs that read the run before "
-			"it: ask the data game of the revised spec";
-		auto by_game = plan_data_game_update(update);
-		r.append(std::move(by_game).report());
-		if (!by_game.has_value()) return r;
-		return r.with_assert_check_value(std::move(by_game.value()));
-	}
 	// TODO: shift spec time according to new lookback from update
 	tref shifted_update = prepared;
 	if (!prepared) {
@@ -12300,7 +12343,13 @@ result<typename interpreter<node>::update_plan>
 	size_t update_paths = 0;
 	for ([[maybe_unused]] tref c : expression_paths<node>(shifted_update))
 		if (++update_paths > 1) break;
-	if (update_paths > 1
+	// So may one left undecided that only adds outputs: it revises no running
+	// rule, and the game reads the values the run played.
+	const bool only_adds = undecided && std::ranges::none_of(
+		tau::get(update).select_top(is_child<node, tau::io_var>),
+		[&](tref v) { return !tau::get(v).is_input_variable()
+			&& outputs.contains(canonize<node>(v)); });
+	if (update_paths > 1 || only_adds
 		|| realizability_has_game_operators<node>(shifted_update))
 	{
 		LOG_DEBUG << "No update clause accepted: ask the data game of the "

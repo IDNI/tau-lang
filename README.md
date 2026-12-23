@@ -6518,11 +6518,8 @@ gives `o3[9] = 0`.
 
 A run whose strategy comes from the data game is revised the same way: its game starts from the values
 already played (see the data game above).
-A safety run also sends an update to the data game if it introduces at least one output,
-every output it mentions is new, and it either reads a running input's past value or contains a
-time constraint. The game's strategy plays the retained clauses and the
-extension from the first revised step. If no revised candidate is accepted, the run continues with its previous
-specification.
+An update of a safety run about new outputs alone leaves every running rule as it is, also when it reads
+steps played before it or has a time constraint.
 
 An update that no clause of a safety run plays, such as a disjunction whose disjunct the
 system must pick by the inputs or a temporal operator nested in another, is handed to the

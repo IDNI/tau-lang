@@ -207,8 +207,11 @@ A run that hands a part to the game has to give one formula for its list. The li
 a disjunction would not do: "phi and psi" beside "psi" lets the game keep to the second,
 and when psi was about a step that is played by now it is true, so is the disjunction,
 and phi is gone. The values played are put in first, then the list is written as one
-statement that says which alternative plays (`alternatives_as_one`); where that cannot
-be written, the alternatives up to the first one that is met are tried in order. A part
+statement that says which alternative plays (`alternatives_as_one`). A step still to come
+that an alternative names, as every alternative does right after an update about the next
+step alone, is written as that step's own (`[t != 3] || o1[t] = 1` for `o1[3] = 1`), or
+the list would stay a disjunction there and the rules in it be lost for good. Where the
+statement cannot be written, the alternatives up to the first one that is met are tried in order. A part
 that still asks something and does not reach the game makes the update refused.
 
 **An update that names a step** (`o1[2] = 3`, `[t = 2] -> o1[t] = 3`) can refute a rule with
@@ -230,7 +233,7 @@ the conflict at the others would take what was asked of step 2 along.
 | | used for | how |
 |---|---|---|
 | clause by clause | `always` and un-nested `sometimes`, in a run that plays no game | each alternative has an *executable form*, from which every later step has an answer |
-| data game | `U R W S T`, nested operators, unions as updates, new outputs that read the past, runs already on a game | the candidates are whole formulas, strongest first: both; the operator as one formula; the update alone |
+| data game | `U R W S T`, nested operators, unions as updates, runs already on a game | the candidates are whole formulas, strongest first: both; the operator as one formula; the update alone |
 
 The game decides a candidate as a whole, so "psi where phi had an answer" is no
 candidate there: taken alone it would be the update, played at every step.
@@ -377,7 +380,9 @@ leaves the revision number alone.
   is taken as false, and a negated one as true, so equivalent spellings can differ. It
   should be refused when the update depends on it, as everywhere else.
 - A run of a disjunction of `always` statements plays the first one it can keep up and
-  forgets the others, so an update cannot fall back to them.
+  forgets the others, so an update cannot fall back to them. The same becomes of a list of
+  alternatives with goals, or with an uninterpreted constant, that is handed to the game:
+  no one statement is written for it.
 - The two ways above do not always keep the same amount: the game compares whole
   candidates where the clauses are compared step by step.
 - A decision that starts at a later step and goes to `ltlsynt` reads steps already
