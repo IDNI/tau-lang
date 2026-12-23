@@ -1285,12 +1285,12 @@ endforeach()
 foreach(_case IN ITEMS
 	"always_eventually|valid { G F p() }:tau <= { always p() }:tau|F"
 	"eventually_always|valid { F G p() }:tau <= { always p() }:tau|F"
-	"always_eventually_meets|realizable { G F p() }:tau & { o1[0]:sbf = 1 }:tau|T"
+	"always_eventually_meets|valid { G F p() }:tau & { o1[0]:sbf = 1 }:tau = 0|F"
 	"no_operator_is_always|valid { p() }:tau = { always p() }:tau|T"
-	"no_operator_meets|realizable { p() }:tau & { sometimes o1[t]:sbf = 1 }:tau|F"
+	"no_operator_meets|valid { p() }:tau & { sometimes o1[t]:sbf = 1 }:tau = 0|T"
 	"sometimes|valid { sometimes p() }:tau <= { always p() }:tau|F"
-	"sometimes_meets|realizable { sometimes p() }:tau & { o1[0]:sbf = 1 }:tau|T"
-	"complement_meets|realizable { always p() }:tau' & { o1[0]:sbf = 0 }:tau|T"
+	"sometimes_meets|valid { sometimes p() }:tau & { o1[0]:sbf = 1 }:tau = 0|F"
+	"complement_meets|valid { always p() }:tau' & { o1[0]:sbf = 0 }:tau = 0|F"
 	"union|valid { sometimes p() }:tau @OR@ { always p() }:tau = { sometimes p() }:tau|T"
 	"symmetric_difference|valid { sometimes p() }:tau ^ { sometimes o1[t]:sbf = 0 }:tau = 0|T")
 	string(REPLACE "|" ";" _parts "${_case}")
