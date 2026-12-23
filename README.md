@@ -6407,7 +6407,8 @@ What a step before the update reads:
   played before the update as its witness. A past operator reads the steps the run played, also beside
   a read ahead: `G((o2[t+1]:bv[1] = 1) <-> O(i2[t]:bv[1] = 1))` counts an `i2 = 1` before the update;
 - an input at a step the run did not read it, and a step older than those the run keeps, have no
-  value. An update that names such a step by a fixed position (`o9[-40]`) is refused, and the message
+  value. Which value a condition has there is not said, but equal conditions have equal ones: over
+  one bit, `i2[t-1] != 1` and `i2[t-1] = 0` give the same run. An update that names such a step by a fixed position (`o9[-40]`) is refused, and the message
   names the step. One that reads it by a lookback (`o9[t-40]`) is applied without a message, and its
   clause is not kept at the steps that read one: with the 32 steps a run keeps by default,
   `always o3[t]:bv[1] = o9[t-40]:bv[1]` is not kept at the first 8 steps of the update. To avoid this,

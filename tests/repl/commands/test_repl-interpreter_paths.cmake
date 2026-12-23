@@ -631,11 +631,12 @@ add_multiline_repl_test(interpreter_paths-this_stream_after_conditional_update
 # and the run goes on. i2 and i3 are 0 for the first four values a step
 # reads, so o2 is 0 when the second update takes effect at step 4, and 1
 # after. The printed update ends with the third alternative, an always over
-# one comparison, printed without parentheses.
+# one comparison, printed without parentheses; the rule of u stands apart, and
+# the alternatives in parentheses.
 set(_middle_alt_ones "${CMAKE_CURRENT_BINARY_DIR}/middle_alternative_ones.in")
 file(WRITE "${_middle_alt_ones}" "F.\nF.\nF.\nF.\nT.\nT.\nT.\nT.\nT.\nT.\nT.\nT.\n")
 add_multiline_repl_test(interpreter_paths-middle_alternative_keeps_last_playable
-	"Updated specification[^\n]*\\|\\| always o2\\[t-1\\]:tau = 0\n.*o2\\[8\\] := F\n.*o2\\[9\\] := F\n"
+	"Updated specification[^\n]*\\|\\| always o2\\[t-1\\]:tau = 0[)]?\n.*o2\\[8\\] := F\n.*o2\\[9\\] := F\n"
 	STDIN "i2:tau := in file(\"${_middle_alt_ones}\").\\ni3:tau := in file(\"${_middle_alt_ones}\").\\nrun 10 steps G([t > 0] -> (u[t] = i1[t] && (o2[t] & i3[t]) = 0 && (o2[t-1] & o2[t]) = o2[t-1])).\\nalways ((i2[t] & o2[t]) = i2[t] && (o2[t-1] & o2[t]) = o2[t-1]).\\nF.\\nalways o2[t-1] = 0.\\nF.\\nF.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "o2\\[[4-9]\\] := T|no solvable alternative|No solution found|no update was performed" REQUIRES hostfs)
 
