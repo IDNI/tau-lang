@@ -65,3 +65,8 @@ negated_read_ahead(weak_until_under_and T
 	"realizable !(((o3[t+1]:bv[1] = 1) weak_until (o2[t+1]:bv[1] = 1)) && o1[0]:bv[1] = 0) && o1[0]:bv[1] = 0 && o2[0]:bv[1] = 1 && o3[0]:bv[1] = 1")
 negated_read_ahead(weak_until_not_refuted_early F
 	"realizable !(((o3[t+1]:bv[1] = 1) weak_until (o2[t+1]:bv[1] = 1)) && o1[0]:bv[1] = 0) && o1[0]:bv[1] = 0 && o2[1]:bv[1] = 1 && o2[0]:bv[1] = 0 && o3[0]:bv[1] = 0")
+# The same through a definition, which is put in place after the line is read.
+add_repl_test(negated_read_ahead-run_of_a_definition
+	"r() := ${_folds}. run 8 steps !r() && o1[0]:bv[1] = 1"
+	"o1\\[0\\] := 1.*o1\\[[1-7]\\] := 1" NO_TRACE
+	FAIL_REGEX "${_wrong}" REQUIRES ltlsynt bv)

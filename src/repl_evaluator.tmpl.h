@@ -481,6 +481,7 @@ tref repl_evaluator<BAs...>::history_started_at_zero(tref arg) const {
 		return nullptr;
 	}
 	if (!tau::get(read).is(tau::wff)) return arg;
+	const decided_by_negation_scope negated(validity_asked);
 	auto started = start_at_step_zero<node>(read);
 	if (!started.has_value()) {
 		fail(started);
@@ -2448,7 +2449,13 @@ tref repl_evaluator<BAs...>::verdict_cmd(const tt& n, F&& decide, bool spec) {
 			only = kind != tau::sat_cmd;
 		}
 	}
-	tref value = get_spec_as_written(arg, true);
+	tref value = [&] {
+		// a stored formula, and the calls applied here, are read as the
+		// negation valid decides reads them
+		std::optional<validity_asked_scope> asked;
+		if (kind == tau::valid_cmd) asked.emplace();
+		return get_spec_as_written(arg, true);
+	}();
 	if (!value || reject_unsupported_spec(value)) return nullptr;
 	auto res = decide(value);
 	print_benchmarks(res);

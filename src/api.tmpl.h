@@ -4291,7 +4291,11 @@ result<bool> api<node>::decide_valid(tref fm) {
 		const tref written = fm;
 		// Validity decides the negation: its clauses keep the warm-ups
 		// they are written with, read under that negation.
-		TAU_TRY(fm, simplify_keeping_warm_ups(fm, true));
+		{
+			// the calls applied here read ahead under the negation
+			const validity_asked_scope asked;
+			TAU_TRY(fm, simplify_keeping_warm_ups(fm, true));
+		}
 		// valid() and valid_spec() are both public: the shape check sits
 		// here so neither can hand a term to formula negation or to a
 		// backend that expects a Boolean (issue #132: `valid x:bv[1]`
@@ -4333,6 +4337,7 @@ result<bool> api<node>::decide_valid(tref fm) {
 				result<tref> r;
 				tref main = f;
 				if (tau::get(f).is(tau::spec)) {
+					const validity_asked_scope asked;
 					TAU_TRY(main, apply_all_defs(f));
 					if (!main || !tau::get(main).is(tau::wff))
 						return r.with_assert_check_error(

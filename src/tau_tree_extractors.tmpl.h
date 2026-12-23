@@ -6646,6 +6646,39 @@ static bool reads_ahead_negated(tref fm, bool negated = false) {
 		|| t.is(tau::wff_conditional);
 }
 
+// The formula @p fm, which reads nothing back, with every negation above a
+// statement that reads ahead moved into the statement, where one stands under a
+// negation; @p fm itself elsewhere. With @p negation the negation of @p fm is
+// what is decided, and its statements are the ones brought to that form.
+//
+// A statement delayed by a forward reference keeps its start by a literal, which
+// holds only where `&&` and `||` join statements that occur positively
+// (pin_written_warm_ups). Under a negation a run lost it where the body folds,
+// or two bodies joined do: of `!always (o1[t+1] ^ o1[t]) = o1[t]`, that o1 is 1
+// at a step from 1 on, `o1[0] = 1` was taken for that step. A statement that
+// reads nothing ahead has no start to lose, and is left as written.
+template <NodeType node>
+tref negations_moved_in(tref fm, bool negation) {
+	using tau = tree<node>;
+	const bool apart = max_forward_offset<node>(fm) > 0
+		&& (reads_ahead_negated<node>(fm, negation)
+			|| tau::get(fm).find_top([](tref n) {
+				const auto& t = tau::get(n);
+				return (t.child_is(tau::wff_equiv)
+						|| t.child_is(tau::wff_xor)
+						|| t.child_is(tau::wff_conditional))
+					&& zero_has_temporal<node>(n); }));
+	if (!apart) return fm;
+	use_hooks_guard<node> hooks_off(false);
+	// an until or a release under the negation reads ahead as well
+	struct through_until_scope {
+		const bool saved = std::exchange(nnf_through_until, true);
+		~through_until_scope() { nnf_through_until = saved; }
+	} through_until;
+	return negation ? tau::build_wff_neg(zero_nnf<node>(fm, true))
+		: zero_nnf<node>(fm, false);
+}
+
 template <NodeType node>
 result<tref> start_reads_at_zero(tref fm,
 	const call_definitions<node>& stated, bool mark = false)
@@ -6690,35 +6723,8 @@ result<tref> start_reads_at_zero(tref fm,
 			"calls out",
 			{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
 	}
-	if (K == 0) {
-		// A statement delayed by a forward reference keeps its start by a
-		// literal, which holds only where `&&` and `||` join statements
-		// that occur positively (pin_written_warm_ups). Under a negation a
-		// run lost it where the body folds, or two bodies joined do: of
-		// `!always (o1[t+1] ^ o1[t]) = o1[t]`, that o1 is 1 at a step from 1
-		// on, `o1[0] = 1` was taken for that step. A statement that reads
-		// nothing ahead has no start to lose, and is left as written.
-		// Where the negation is decided the statements of the negation are
-		// the ones that keep their starts, so it is written, and negated.
-		const bool negation = decided_by_negation;
-		const bool apart = max_forward_offset<node>(fm) > 0
-			&& (reads_ahead_negated<node>(fm, negation)
-				|| tau::get(fm).find_top([](tref n) {
-					const auto& t = tau::get(n);
-					return (t.child_is(tau::wff_equiv)
-							|| t.child_is(tau::wff_xor)
-							|| t.child_is(tau::wff_conditional))
-						&& zero_has_temporal<node>(n); }));
-		if (!apart) return r.with_value(fm);
-		// an until or a release under the negation reads ahead as well
-		struct through_until_scope {
-			const bool saved = std::exchange(nnf_through_until, true);
-			~through_until_scope() { nnf_through_until = saved; }
-		} through_until;
-		return r.with_value(negation
-			? tau::build_wff_neg(zero_nnf<node>(fm, true))
-			: zero_nnf<node>(fm, false));
-	}
+	if (K == 0) return r.with_value(
+		negations_moved_in<node>(fm, decided_by_negation));
 	// The instances below are written out at each of the K steps before
 	// the lookback, and read up to the step K-1 plus the furthest forward
 	// reference: a lookback past zero_start_max_lookback, or a step past
