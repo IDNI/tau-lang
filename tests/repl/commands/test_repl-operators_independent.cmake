@@ -1161,3 +1161,235 @@ operators_answer(repeated-23 F
 	"valid !(ex h:hemi<sbf,sbf> ((ex z:sbf (z & {a b}:sbf' = 0 && ex x:sbf (x & z' = 0 && (h(x) & x') != 0))) && (ex z:sbf (z & {a}:sbf' = 0 && ex x:sbf (x & z' = 0 && (h(x) & x') != 0))) && h({a b}:sbf) != 1))")
 operators_answer(repeated-24 F
 	"valid !(ex h:hemi<bv[2],bv[2]> ((ex z:bv[2] (z & {#b01}:bv[2]' = 0 && (ex y:bv[2] (y & z' = 0 && ex x:bv[2] (x & y' = 0 && h(x) != 0))))) && (ex z:bv[2] (z & {#b10}:bv[2]' = 0 && (ex y:bv[2] (y & z' = 0 && ex x:bv[2] (x & y' = 0 && h(x) != 0))))) && (h({#b01}:bv[2]) & h({#b10}:bv[2])) = 0))" REQUIRES bv)
+
+# --- tau
+
+operators_answer(tau-examples_zero_hemi T
+	"valid all h:hemi<tau,tau> h(0) = 0")
+operators_answer(tau-examples_zero_xhemi T
+	"valid all h:xhemi<tau,tau> h(0) = 0")
+operators_answer(tau-examples_one_hom T
+	"valid all h:hom<tau,tau> h(1) = 1")
+operators_answer(tau-examples_one_hemi F
+	"valid all h:hemi<tau,tau> h(1) = 1")
+operators_answer(tau-examples_union_hemi T
+	"valid all h:hemi<tau,tau> all a, b h(a | b) = (h(a) | h(b))")
+operators_answer(tau-examples_meet_hemi F
+	"valid all h:hemi<tau,tau> all a, b h(a & b) = (h(a) & h(b))")
+operators_answer(tau-examples_meet_hemi_below T
+	"valid all h:hemi<tau,tau> all a, b h(a & b) <= (h(a) & h(b))")
+operators_answer(tau-examples_meet_hom T
+	"valid all h:hom<tau,tau> all a, b h(a & b) = (h(a) & h(b))")
+operators_answer(tau-examples_complement_hom T
+	"valid all h:hom<tau,tau> all a h(a') = h(a)'")
+operators_answer(tau-examples_complement_hemi F
+	"valid all h:hemi<tau,tau> all a h(a') = h(a)'")
+operators_answer(tau-examples_sum_xhemi T
+	"valid all h:xhemi<tau,tau> all a, b h(a ^ b) = (h(a) ^ h(b))")
+operators_answer(tau-examples_union_xhemi F
+	"valid all h:xhemi<tau,tau> all a, b h(a | b) = (h(a) | h(b))")
+operators_answer(tau-examples_sum_hemi F
+	"valid all h:hemi<tau,tau> all a, b h(a ^ b) = (h(a) ^ h(b))")
+operators_answer(tau-examples_xhemi_not_monotone T
+	"sat ex h:xhemi<tau,tau> ex a, b (a <= b && !(h(a) <= h(b)))")
+operators_answer(tau-examples_hemi_monotone F
+	"sat ex h:hemi<tau,tau> ex a, b (a <= b && !(h(a) <= h(b)))")
+operators_answer(tau-examples_two_values F
+	"sat ex h:hemi<tau,tau> ex a h(a) != h(a)")
+operators_answer(tau-examples_values_below F
+	"sat ex h:hemi<tau,tau> (h(({o1[0]:sbf = 0}:tau)) = ({o2[0]:sbf = 0}:tau) && h(({o1[0]:sbf = 0}:tau | {o2[0]:sbf = 0}:tau)) = ({o1[0]:sbf = 0}:tau & {o2[0]:sbf = 0}:tau))")
+operators_answer(tau-examples_values_free T
+	"valid all y ex h:hemi<tau,tau> (h(({o1[0]:sbf = 0}:tau)) = y && h(({o1[0]:sbf = 0}:tau)') = y')")
+operators_answer(tau-examples_nested T
+	"sat ex h:hemi<tau,tau> (h(({o1[0]:sbf = 0}:tau)) = ({o2[0]:sbf = 0}:tau) && h(h(({o1[0]:sbf = 0}:tau))) = ({o1[0]:sbf = 0}:tau))")
+operators_answer(tau-examples_two_operators F
+	"valid all g:hemi<tau,tau> all h:hemi<tau,tau> all a g(h(a)) = h(g(a))")
+operators_answer(tau-examples_per_type_sbf T
+	"sat ex h:hom<tau,tau> ex a, b, c (h(a) = a && h(b) = b && h(c) = c && (a & b) = 0 && (a & c) = 0 && (b & c) = 0 && a != 0 && b != 0 && c != 0)")
+operators_answer(tau-examples_quantified_term T
+	"valid all h:hemi<tau,tau> all a, b h(a | b) = (h(a) | h(b))")
+operators_answer(tau-constants_values T
+	"sat <:r>:hemi<tau,tau>(({o1[0]:sbf = 0}:tau)) = ({o2[0]:sbf = 0}:tau) && <:r>(({o2[0]:sbf = 0}:tau)) = ({o1[0]:sbf = 0}:tau)")
+operators_answer(tau-constants_values_not F
+	"sat <:r>:hemi<tau,tau>(({o1[0]:sbf = 0}:tau)) = 1 && <:r>(({o1[0]:sbf = 0}:tau | {o2[0]:sbf = 0}:tau)) = ({o2[0]:sbf = 0}:tau)")
+operators_answer(tau-constants_negated T
+	"sat !(<:r>:hemi<tau,tau>(({o1[0]:sbf = 0}:tau)) = ({o2[0]:sbf = 0}:tau))")
+operators_answer(tau-constants_premise T
+	"valid <:r>:hemi<tau,tau>(({o1[0]:sbf = 0}:tau & {o2[0]:sbf = 0}:tau)) <= <:r>(({o1[0]:sbf = 0}:tau))")
+operators_answer(tau-constants_premise_not F
+	"valid <:r>:hemi<tau,tau>(({o1[0]:sbf = 0}:tau)) = ({o2[0]:sbf = 0}:tau)")
+operators_answer(tau-constants_or_not T
+	"valid <:r>:hom<tau,tau>(<:a>:tau) = 0 || !(<:r>(<:a>) = 0)")
+operators_answer(tau-constants_nested T
+	"sat <:r>:hemi<tau,tau>(<:r>(({o1[0]:sbf = 0}:tau))) = ({o1[0]:sbf = 0}:tau) && <:r>(({o1[0]:sbf = 0}:tau)) = ({o1[0]:sbf = 0}:tau)'")
+operators_answer(tau-constants_nested_not F
+	"sat <:r>:hemi<tau,tau>(<:r>(({o1[0]:sbf = 0}:tau))) = ({o1[0]:sbf = 0}:tau)' && <:r>(({o1[0]:sbf = 0}:tau)) <= ({o1[0]:sbf = 0}:tau)")
+operators_answer(tau-constants_two T
+	"sat <:r>:hemi<tau,tau>(<:s>:hemi<tau,tau>(({o1[0]:sbf = 0}:tau))) != <:s>(<:r>(({o1[0]:sbf = 0}:tau)))")
+operators_answer(tau-constants_complement T
+	"valid <:r>:hemi<tau,tau>(({o1[0]:sbf = 0}:tau))' = (<:r>(({o1[0]:sbf = 0}:tau)))'")
+operators_answer(tau-constants_beside_bound T
+	"valid ex h:hemi<tau,tau> h(({o1[0]:sbf = 0}:tau)) = <:r>:hemi<tau,tau>(({o1[0]:sbf = 0}:tau))")
+operators_answer(tau-written_product_space T
+	"valid all x:tau <:c>:tau (x) = <:c> & x")
+operators_answer(tau-gh_written T
+	"valid (({o1[0]:sbf = 0}:tau), ({o1[0]:sbf = 0}:tau')):gh(({o1[0]:sbf = 0}:tau | {o2[0]:sbf = 0}:tau)) = 1")
+operators_answer(tau-axioms_above_identity T
+	"sat ex r:hemi<tau,tau> ((all x:tau (x & r(x)' = 0)) && r(({o1[0]:sbf = 0}:tau)) = ({o1[0]:sbf = 0}:tau | {o2[0]:sbf = 0}:tau))")
+operators_answer(tau-axioms_below T
+	"valid all g:hemi<tau,tau> all h:hemi<tau,tau> ((all x:tau (g(x) & h(x)' = 0)) -> g(({o1[0]:sbf = 0}:tau & {o2[0]:sbf = 0}:tau)) <= h(({o1[0]:sbf = 0}:tau)))")
+operators_answer(tau-axioms_both_ways F
+	"sat ex g:hemi<tau,tau> ex h:hemi<tau,tau> ((all x:tau (g(x) & h(x)' = 0)) && (all x:tau (h(x) & g(x)' = 0)) && g(({o1[0]:sbf = 0}:tau)) != h(({o1[0]:sbf = 0}:tau)))")
+operators_answer(tau-readme_values_of_a_union F
+	"sat ex r:hemi<tau,tau> (r(({o1[0]:sbf = 0}:tau)) = ({o2[0]:sbf = 0}:tau) && r(({o1[0]:sbf = 0}:tau')) = ({o3[0]:sbf = 0}:tau) && r(1) = 1)")
+operators_answer(tau-readme_constant_hom T
+	"valid <:r>:hom<tau,tau>(<:a>:tau & <:b>:tau) = <:r>(<:a>) & <:r>(<:b>)")
+operators_answer(tau-readme_above F
+	"sat ex r:hemi<tau,tau> ((all x:tau x <= r(x)) && r(({o1[0]:sbf = 0}:tau)) = ({o2[0]:sbf = 0}:tau))")
+operators_answer(tau-names_one_text_two_scopes T
+	"sat ex h:hom<tau,tau> ((ex y:tau (y & ({o1[0]:sbf = 0}:tau)' = 0 && ex x:tau (x & y' = 0 && h(x) != 0))) && (ex y:tau (y & ({o1[0]:sbf = 0}:tau) = 0 && ex x:tau (x & y' = 0 && h(x) != 0))))")
+operators_answer(tau-names_one_text_two_scopes_all F
+	"valid all h:hemi<tau,tau> ((all y:tau (y & ({o1[0]:sbf = 0}:tau)' = 0 -> all x:tau (x & y' = 0 -> h(x) = 0))) || (all y:tau (y & ({o1[0]:sbf = 0}:tau) = 0 -> all x:tau (x & y' = 0 -> h(x) = 0))))")
+operators_answer(tau-names_axiom_and_inner_name F
+	"sat ex g:hemi<tau,tau> ex h:hemi<tau,tau> ((all x:tau g(x) <= h(x)) && g(({o1[0]:sbf = 0}:tau)) = 1 && ex g:hemi<tau,tau> (h(({o1[0]:sbf = 0}:tau)) = 0 && g(({o1[0]:sbf = 0}:tau)) = 0))")
+operators_answer(tau-with_axioms_01 T
+	"sat ex g:hemi<tau,tau> ex h:hemi<tau,tau> ((((all x:tau (h(x) & g(x)' = 0)) -> (all x:tau (x & g(x)' = 0))) && g(({o1[0]:sbf = 0}:tau))' = 1) || ({o2[0]:sbf = 0}:tau) = g(({o2[0]:sbf = 0}:tau)))")
+operators_answer(tau-with_axioms_05 T
+	"sat all g:hemi<tau,tau> all h:hemi<tau,tau> ((((all x:tau (x & h(x)' = 0)) || (all x:tau (x & g(x)' = 0))) || (({o2[0]:sbf = 0}:tau) | h(({o2[0]:sbf = 0}:tau))) = 1) -> (({o2[0]:sbf = 0}:tau) ^ ({o1[0]:sbf = 0}:tau)) != (({o2[0]:sbf = 0}:tau) & ({o2[0]:sbf = 0}:tau)))")
+operators_answer(tau-with_axioms_09 F
+	"valid ex g:hemi<tau,tau> ex h:hemi<tau,tau> (((all x:tau (x & h(x)' = 0)) || h(g(({o1[0]:sbf = 0}:tau))) != (({o2[0]:sbf = 0}:tau) | ({o2[0]:sbf = 0}:tau))) && (1 | ({o1[0]:sbf = 0}:tau)') != 1)")
+operators_answer(tau-with_axioms_13 T
+	"valid ex g:hemi<tau,tau> ex h:hemi<tau,tau> (((all x:tau (x & g(x)' = 0)) || (1 & g(({o1[0]:sbf = 0}:tau))) = ({o1[0]:sbf = 0}:tau)) || g(1) = 0)")
+operators_answer(tau-with_axioms_17 F
+	"sat all g:hemi<tau,tau> all h:hemi<tau,tau> (((all x:tau (x & h(x)' = 0)) && (h(({o2[0]:sbf = 0}:tau)) ^ h(({o2[0]:sbf = 0}:tau))) = (({o2[0]:sbf = 0}:tau) & ({o1[0]:sbf = 0}:tau))) && ({o1[0]:sbf = 0}:tau) != ({o1[0]:sbf = 0}:tau)')")
+operators_answer(tau-points_01 T
+	"sat ex a:tau ex b:tau all h:hemi all x:tau (b'' = 0 -> (h(x) ^ b) = (b | x))")
+operators_answer(tau-points_05 F
+	"sat all a:tau all b:tau ex h:xhemi ex x:tau ex g:hemi (h(b)' = (b & a) || ((b ^ a) ^ b) = h(b))")
+operators_answer(tau-points_09 T
+	"sat ex a:tau ex b:tau all h:hemi all x:tau all g:hom (g(a') != 1 <-> (g(b) | b) = a')")
+operators_answer(tau-points_13 F
+	"valid all a:tau all b:tau ex h:hemi ex x:tau (h(x)' = (a | b) && ((1 ^ b) | (a | 0)) != 1)")
+operators_answer(tau-points_17 T
+	"valid ex a:tau ex b:tau all h:xhemi all x:tau (a'' = 0 && ((a ^ a) ^ (a & x)) != 1)")
+operators_answer(tau-points_21 T
+	"valid all a:tau all b:tau ex h:xhemi ex x:tau (h((x | x)) != (x | a) || h(a') != 1)")
+operators_answer(tau-constant_01 F
+	"valid ((<:r>:hemi<tau,tau>(({o2[0]:sbf = 0}:tau)) & <:r>(({o1[0]:sbf = 0}:tau))) = 0 <-> ({o1[0]:sbf = 0}:tau) = 1)")
+operators_answer(tau-constant_05 F
+	"valid (0 != 1 && (<:r>:xhemi<tau,tau>(({o1[0]:sbf = 0}:tau)) | <:r>(({o2[0]:sbf = 0}:tau))) = <:r>(({o1[0]:sbf = 0}:tau)))")
+operators_answer(tau-constant_09 T
+	"sat ((<:r>:hemi<tau,tau>(<:r>(({o1[0]:sbf = 0}:tau))) = <:r>(({o1[0]:sbf = 0}:tau)) || (<:r>(<:a>:tau) ^ (({o1[0]:sbf = 0}:tau) | ({o2[0]:sbf = 0}:tau))) = <:r>(0)) <-> (<:a>:tau | <:a>:tau) = 1)")
+operators_answer(tau-constant_13 T
+	"sat (<:r>:hom<tau,tau>((({o1[0]:sbf = 0}:tau) & ({o2[0]:sbf = 0}:tau))) = 0 <-> <:r>(<:r>(({o1[0]:sbf = 0}:tau))) = 0)")
+operators_answer(tau-closure_1_a_sat T
+	"sat ((<:r>:hom<tau,tau>(<:b>:tau) ^ <:r>(<:a>:tau)) != 0 -> ((<:b>:tau | 1) | <:b>:tau) = (<:b>:tau & <:a>:tau))")
+operators_answer(tau-closure_1_not_a_sat T
+	"sat !((<:r>:hom<tau,tau>(<:b>:tau) ^ <:r>(<:a>:tau)) != 0 -> ((<:b>:tau | 1) | <:b>:tau) = (<:b>:tau & <:a>:tau))")
+operators_answer(tau-closure_1_or_sat T
+	"sat ((<:r>:hom<tau,tau>(<:b>:tau) ^ <:r>(<:a>:tau)) != 0 -> ((<:b>:tau | 1) | <:b>:tau) = (<:b>:tau & <:a>:tau)) || (((<:a>:tau ^ <:b>:tau) | <:r>(<:a>:tau)) = 1 <-> <:r>(<:a>:tau) != <:r>(<:b>:tau))")
+operators_answer(tau-closure_1_not_and_sat T
+	"sat !(((<:r>:hom<tau,tau>(<:b>:tau) ^ <:r>(<:a>:tau)) != 0 -> ((<:b>:tau | 1) | <:b>:tau) = (<:b>:tau & <:a>:tau)) && !(((<:a>:tau ^ <:b>:tau) | <:r>(<:a>:tau)) = 1 <-> <:r>(<:a>:tau) != <:r>(<:b>:tau)))")
+operators_answer(tau-closure_2_b_sat T
+	"sat ((<:a>:tau' ^ <:r>:xhemi<tau,tau>(<:b>:tau)) = <:r>(1) && ((<:b>:tau | <:b>:tau) | <:r>(1)) != 1)")
+operators_answer(tau-closure_2_and_sat T
+	"sat (<:r>:xhemi<tau,tau>(<:r>(<:b>:tau)) != (0 | <:a>:tau) || <:r>(<:b>:tau') != <:r>(<:a>:tau)) && ((<:a>:tau' ^ <:r>(<:b>:tau)) = <:r>(1) && ((<:b>:tau | <:b>:tau) | <:r>(1)) != 1)")
+operators_answer(tau-closure_2_implies_sat T
+	"sat (<:r>:xhemi<tau,tau>(<:r>(<:b>:tau)) != (0 | <:a>:tau) || <:r>(<:b>:tau') != <:r>(<:a>:tau)) -> ((<:a>:tau' ^ <:r>(<:b>:tau)) = <:r>(1) && ((<:b>:tau | <:b>:tau) | <:r>(1)) != 1)")
+operators_answer(tau-closure_3_a_sat T
+	"sat (((<:b>:tau | <:a>:tau) & (<:b>:tau | <:b>:tau)) != <:r>:hemi<tau,tau>(<:a>:tau) && <:r>(<:a>:tau)' != 0)")
+operators_answer(tau-closure_3_not_a_sat T
+	"sat !(((<:b>:tau | <:a>:tau) & (<:b>:tau | <:b>:tau)) != <:r>:hemi<tau,tau>(<:a>:tau) && <:r>(<:a>:tau)' != 0)")
+operators_answer(tau-closure_3_or_sat T
+	"sat (((<:b>:tau | <:a>:tau) & (<:b>:tau | <:b>:tau)) != <:r>:hemi<tau,tau>(<:a>:tau) && <:r>(<:a>:tau)' != 0) || ((<:r>(<:a>:tau) ^ <:r>(<:a>:tau)) != 1 -> (<:a>:tau' & (<:b>:tau | <:a>:tau)) = 1)")
+operators_answer(tau-closure_3_not_and_sat T
+	"sat !((((<:b>:tau | <:a>:tau) & (<:b>:tau | <:b>:tau)) != <:r>:hemi<tau,tau>(<:a>:tau) && <:r>(<:a>:tau)' != 0) && !((<:r>(<:a>:tau) ^ <:r>(<:a>:tau)) != 1 -> (<:a>:tau' & (<:b>:tau | <:a>:tau)) = 1))")
+operators_answer(tau-closure_4_b_sat T
+	"sat (<:r>:hom<tau,tau>(<:b>:tau') != <:r>(0) <-> <:r>(<:r>(<:a>:tau)) = 1)")
+operators_answer(tau-closure_4_and_sat T
+	"sat (<:r>:hom<tau,tau>(<:a>:tau') = 0 && <:r>(<:b>:tau') != 1) && (<:r>(<:b>:tau') != <:r>(0) <-> <:r>(<:r>(<:a>:tau)) = 1)")
+operators_answer(tau-closure_4_implies_sat T
+	"sat (<:r>:hom<tau,tau>(<:a>:tau') = 0 && <:r>(<:b>:tau') != 1) -> (<:r>(<:b>:tau') != <:r>(0) <-> <:r>(<:r>(<:a>:tau)) = 1)")
+operators_answer(tau-repeated_2 F
+	"valid !(ex h:hemi<tau,tau> ((ex z:tau (z & ({o1[0]:sbf = 0}:tau')' = 0 && ex x:tau (x & z' = 0 && (h(x) & x) != 0))) || (ex z:tau (z & ({o1[0]:sbf = 0}:tau)' = 0 && ex x:tau (x & z' = 0 && (h(x) & x) != 0)))))")
+operators_answer(tau-repeated_8 T
+	"sat ex h:xhemi<tau,tau> ((ex z:tau (z & ({o1[0]:sbf = 0}:tau')' = 0 && ex x:tau (x & z' = 0 && h(x) = 1))) && (ex z:tau (z & ({o1[0]:sbf = 0}:tau)' = 0 && ex x:tau (x & z' = 0 && h(x) = 1))) && h(({o1[0]:sbf = 0}:tau')) != 1)")
+operators_answer(tau-repeated_16 F
+	"valid !(ex h:hom<tau,tau> ((ex z:tau (z & ({o1[0]:sbf = 0}:tau & {o2[0]:sbf = 0}:tau)' = 0 && ex x:tau (x & z' = 0 && (h(x) != 0 && h(x) != 1)))) && (ex z:tau (z & ({o1[0]:sbf = 0}:tau)' = 0 && ex x:tau (x & z' = 0 && (h(x) != 0 && h(x) != 1)))) && h(({o1[0]:sbf = 0}:tau & {o2[0]:sbf = 0}:tau)) != 1))")
+operators_answer(tau-repeated_20 T
+	"sat ex h:hemi<tau,tau> ((ex z:tau (z & ({o1[0]:sbf = 0}:tau)' = 0 && ex x:tau (x & z' = 0 && h(x) != 0))) || (ex z:tau (z & ({o1[0]:sbf = 0}:tau')' = 0 && ex x:tau (x & z' = 0 && h(x) != 0))) && h(({o1[0]:sbf = 0}:tau)) != 1)")
+# a program that starts o1 with 0 on some inputs only is outside P and outside the negation; a hom can tell the two by it
+operators_answer(tau-negation F
+	"valid all h:hom<tau,tau> h({o1[0]:sbf = 0}:tau)' = h({o1[0]:sbf != 0}:tau)")
+# the negation is below the complement: it asks to break P on every input
+operators_answer(tau-negation_below T
+	"valid all h:hemi<tau,tau> h({o1[0]:sbf != 0}:tau) <= h({o1[0]:sbf = 0}:tau')")
+# no program chooses an input: this is the element 0
+operators_answer(tau-zero T
+	"valid all h:hemi<tau,tau> h({i1[0]:sbf = 0}:tau) = 0")
+# every program has this property
+operators_answer(tau-one T
+	"valid all h:hom<tau,sbf> h({i1[0]:sbf = 0 || i1[0] != 0}:tau) = 1")
+# each part is 0, their disjunction inside the braces is 1
+operators_answer(tau-one_of_two_zeros F
+	"valid all h:hom<tau,sbf> h({i1[0]:sbf = 0 || i1[0] != 0}:tau) = (h({i1[0]:sbf = 0}:tau) | h({i1[0]:sbf != 0}:tau))")
+# ||| in the braces is the union of the sets
+operators_answer(tau-union_in_braces T
+	"valid all h:hemi<tau,tau> h({o1[0]:sbf = 0 ||| o2[0]:sbf = 0}:tau) = (h({o1[0]:sbf = 0}:tau) | h({o2[0]:sbf = 0}:tau))")
+# with || a program may choose by the input which of the two it keeps, and is in no single one
+operators_answer(tau-or_in_braces F
+	"valid all h:hemi<tau,tau> h({o1[0]:sbf = 0 || o2[0]:sbf = 0}:tau) = (h({o1[0]:sbf = 0}:tau) | h({o2[0]:sbf = 0}:tau))")
+# union is kept from tau to sbf
+operators_answer(tau-to_sbf T
+	"valid all h:hemi<tau,sbf> h({o1[0]:sbf = 0}:tau | {o2[0]:sbf = 0}:tau) = (h({o1[0]:sbf = 0}:tau) | h({o2[0]:sbf = 0}:tau))")
+# P and Q can have the same value, and their meet a smaller one
+operators_answer(tau-to_sbf_meet F
+	"valid all h:hemi<tau,sbf> h({o1[0]:sbf = 0}:tau & {o2[0]:sbf = 0}:tau) = (h({o1[0]:sbf = 0}:tau) & h({o2[0]:sbf = 0}:tau))")
+# p and q are different from 0 and neither is below the other, so their values are free
+operators_answer(tau-from_sbf T
+	"sat ex h:hemi<sbf,tau> (h({p}:sbf) = {o1[0]:sbf = 0}:tau && h({q}:sbf) = {o2[0]:sbf = 0}:tau)")
+# a hom gives p' the complement of P, and Q is another element
+operators_answer(tau-from_sbf_hom F
+	"sat ex h:hom<sbf,tau> (h({p}:sbf) = {o1[0]:sbf = 0}:tau && h({p'}:sbf) = {o2[0]:sbf = 0}:tau)")
+# the input 0 forces the output 0
+operators_answer(tau-step_zero F
+	"realizable always (ex h:hemi<tau,tau> (h(i1[t]:tau) = o1[t]:tau && o1[t] != 0))")
+# every hemi has the value 0 at 0, so this says that o1 starts with 0
+operators_answer(tau-braces_zero T
+	"valid {ex h:hemi<sbf,sbf> h(0) = o1[0]:sbf}:tau = {o1[0]:sbf = 0}:tau")
+# the same at every step
+operators_answer(tau-braces_always T
+	"valid {always (ex h:hemi<sbf,sbf> h(0) = o1[t]:sbf)}:tau = {always o1[t]:sbf = 0}:tau")
+# a hemi can have any value at p, so this says nothing
+operators_answer(tau-braces_one T
+	"valid {ex h:hemi<sbf,sbf> h({p}:sbf) = o1[0]:sbf}:tau = 1")
+# an element and its complement
+operators_answer(tau-braces_join T
+	"valid ({ex h:hemi<sbf,sbf> h(0) = o1[0]:sbf}:tau | {ex h:hemi<sbf,sbf> h(0) = o1[0]:sbf}:tau') = 1")
+# an element and its complement
+operators_answer(tau-braces_meet F
+	"sat ({ex h:hemi<sbf,sbf> h(0) = o1[0]:sbf}:tau & {ex h:hemi<sbf,sbf> h(0) = o1[0]:sbf}:tau') != 0")
+# a program can start o1 with 0 on some inputs only
+operators_answer(tau-braces_negation F
+	"valid ({ex h:hemi<sbf,sbf> h(0) = o1[0]:sbf}:tau | {!(ex h:hemi<sbf,sbf> h(0) = o1[0]:sbf)}:tau) = 1")
+# the programs of a specification and all others
+operators_answer(tau-connectives_join T
+	"valid (ex h:hemi<sbf,sbf> h(0) = o1[0]:sbf) ||| -(ex h:hemi<sbf,sbf> h(0) = o1[0]:sbf)")
+# no program is in a set and outside
+operators_answer(tau-connectives_meet F
+	"realizable (ex h:hemi<sbf,sbf> h(0) = o1[0]:sbf) &&& -(ex h:hemi<sbf,sbf> h(0) = o1[0]:sbf)")
+# some program does not start o1 with 0
+operators_answer(tau-connectives_other T
+	"realizable -(ex h:hemi<sbf,sbf> h(0) = o1[0]:sbf)")
+# <:r>(p) is one element
+operators_answer(tau-constant_and F
+	"sat (<:r>:hemi<sbf,sbf>({p}:sbf) = 0) &&& (<:r>:hemi<sbf,sbf>({p}:sbf) = 1)")
+# and it can be 0
+operators_answer(tau-constant_or T
+	"sat (<:r>:hemi<sbf,sbf>({p}:sbf) = 0) ||| (<:r>:hemi<sbf,sbf>({p}:sbf) = 1)")
+# or neither 0 nor 1
+operators_answer(tau-constant_one_or_other F
+	"valid (<:r>:hemi<sbf,sbf>({p}:sbf) = 0) ||| (<:r>:hemi<sbf,sbf>({p}:sbf) = 1)")
+# it is 0 or it is not
+operators_answer(tau-constant_complement T
+	"valid (<:r>:hemi<sbf,sbf>({p}:sbf) = 0) ||| -(<:r>:hemi<sbf,sbf>({p}:sbf) = 0)")

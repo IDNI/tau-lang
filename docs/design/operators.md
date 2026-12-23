@@ -220,6 +220,11 @@ parts is 0 and the value at p is a, so it is additive only on blocks that are at
   reads the text of a command, enumerates over finite algebras and looks at sets of types over
   atomless ones. `gen_suite.py` writes `test_repl-operators_independent.cmake` with it, random
   sentences included.
+- The group `tau` of that suite carries commands over `sbf` to `tau`. Both are countable and
+  atomless, so they are isomorphic and the answer is the same. Letters become specifications that
+  programs meet in every combination, as `{ o1[0]:sbf = 0 }:tau` and `{ o2[0]:sbf = 0 }:tau`. The
+  other cases there are those where a set of programs is not what its formula suggests: `'` beside
+  `!`, `|` beside `||`, and the same operator constant on both sides of `|||`.
 
 A mistake that needs two operators, or two different algebras, does not show in
 examples made by hand. Add a rule together with a random family for the oracle.
