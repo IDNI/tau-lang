@@ -220,3 +220,111 @@ add_repl_test(valid_cmd-fixed_step_beside_a_goal_at_it
 add_repl_test(valid_cmd-fixed_step_beside_a_goal_after_it
 	"valid (o2[0]:sbf = 0) -> !(F(o2[1]:sbf = 1))"
 	"%1: F[\r\n]" FAIL_REGEX "%1: T" REQUIRES sbf)
+
+# A statement about step 0 alone beside one that always holds and reads a step
+# back. The negation was one clause, which starts at step 1 because of that read,
+# and the first statement can no longer be broken there. The control's first
+# statement holds whatever o1[0] is.
+set(_holds "((always ([t > 0] -> o3[t]:TY = o3[t-1]:TY)) || (sometimes ([t > 0] && o3[t]:TY != o3[t-1]:TY)))")
+set(_open_holds "((always o3[t]:TY = o3[t-1]:TY) || (sometimes o3[t]:TY != o3[t-1]:TY))")
+set(_first_until "((o1[t]:TY = 0) until ([t > 0]))")
+set(_first_weak "((o1[t]:TY = 0 || [t > 0]) W F)")
+set(_first_nested "(([t > 0] || ((o1[t]:TY = 0) until (o2[t]:TY = 1))) W F)")
+set(_first_nothing "((o1[t]:TY = 0) until ([t > 0] || o1[t]:TY != 0))")
+foreach(_ty "sbf" "bv[1]")
+	string(REGEX REPLACE "[^a-z]" "" _n "${_ty}")
+	foreach(_case "until F T" "weak F T" "nested F T" "nothing T F")
+		string(REPLACE " " ";" _case "${_case}")
+		list(GET _case 0 _first)
+		list(GET _case 1 _right)
+		list(GET _case 2 _wrong)
+		set(_plain "valid ${_first_${_first}} && ${_holds}")
+		set(_value "valid { ${_first_${_first}} && ${_open_holds} }:tau = 1")
+		foreach(_form "plain" "value")
+			string(REPLACE "TY" "${_ty}" _q "${_${_form}}")
+			add_repl_test(valid_cmd-step_0_beside_a_read_back_${_first}_${_form}_${_n}
+				"${_q}" "%1: ${_right}[\r\n]" FAIL_REGEX "%1: ${_wrong}"
+				TIMEOUT 60 REQUIRES ltlsynt sbf bv)
+		endforeach()
+	endforeach()
+endforeach()
+# the same beside a statement that reads a step ahead
+set(_ahead "((always o3[t+1]:bv[1] = o3[t]:bv[1]) || (sometimes o3[t+1]:bv[1] != o3[t]:bv[1]))")
+add_repl_test(valid_cmd-step_0_beside_a_read_ahead
+	"valid ((o1[t]:bv[1] = 0) until ([t > 0])) && ${_ahead}"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T" TIMEOUT 60 REQUIRES ltlsynt bv)
+add_repl_test(valid_cmd-step_0_beside_a_read_ahead_holds
+	"valid ((o1[t]:bv[1] = 0) until ([t > 0] || o1[t]:bv[1] != 0)) && ${_ahead}"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F" TIMEOUT 60 REQUIRES ltlsynt bv)
+# A statement that holds at step 0 only beside one that always holds and reads
+# another step: the negation was asked from step 1 on, where the first is false.
+set(_at_0 "(sometimes [t = 0])")
+set(_any_pair "(always ([t > 0] -> (o3[t]:bv[1] = 0 || o3[t-1]:bv[1] = 0 || (o3[t]:bv[1] = 1 && o3[t-1]:bv[1] = 1))))")
+set(_weak_holds "((o2[t]:bv[1] = 0) W T)")
+string(REPLACE "TY" "bv[1]" _back "${_holds}")
+foreach(_case "back" "ahead" "any_pair")
+	add_repl_test(valid_cmd-holds_at_step_0_beside_${_case}
+		"valid ${_at_0} && ${_${_case}}"
+		"%1: T[\r\n]" FAIL_REGEX "%1: F" TIMEOUT 60 REQUIRES bv)
+endforeach()
+add_repl_test(valid_cmd-holds_at_step_0_beside_a_weak_until
+	"valid ${_at_0} && ${_any_pair} && ${_weak_holds}"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F" TIMEOUT 60 REQUIRES ltlsynt bv)
+add_repl_test(valid_cmd-may_fail_at_step_0_beside_back
+	"valid (sometimes ([t = 0] && o1[t]:bv[1] = 0)) && ${_back}"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T" TIMEOUT 60 REQUIRES bv)
+# A statement that a read ahead delays, asked from step 1 on, beside one that reads
+# back or nowhere, each true on every trace. `!` over the whole conjunction lost the
+# start of the first one where its reads fold away.
+set(_delayed "([t = 0] until ([t > 0] && (o1[t+1]:bv[1] = 0 || o1[t+1]:bv[1] = 1)))")
+set(_delayed_left "(([t = 0] && (o1[t+1]:bv[1] = 0 || o2[t+1]:bv[1] = 0 || (o1[t+1]:bv[1] = 1 && o2[t+1]:bv[1] = 1))) until [t > 0])")
+set(_delayed_other "(([t = 0] && (o3[t+1]:bv[1] = 0 || o4[t+1]:bv[1] = 0 || (o3[t+1]:bv[1] = 1 && o4[t+1]:bv[1] = 1))) until [t > 0])")
+set(_nested "(always (([t = 0] || [t > 0]) && (sometimes [t > 3])))")
+set(_pair_ahead "(always (o3[t+1]:bv[1] = 0 || o3[t]:bv[1] = 0 || (o3[t+1]:bv[1] = 1 && o3[t]:bv[1] = 1)))")
+foreach(_case "delayed any_pair" "delayed_left any_pair" "nested any_pair"
+	"delayed pair_ahead" "delayed_left pair_ahead" "nested pair_ahead"
+	"delayed weak_holds" "delayed_left weak_holds" "delayed_left delayed_other")
+	string(REPLACE " " ";" _case "${_case}")
+	list(GET _case 0 _one)
+	list(GET _case 1 _other)
+	add_repl_test(valid_cmd-${_one}_beside_${_other}
+		"valid ${_${_one}} && ${_${_other}}"
+		"%1: T[\r\n]" FAIL_REGEX "%1: F" TIMEOUT 60 REQUIRES ltlsynt bv)
+endforeach()
+# the controls: one trace breaks the first statement at step 1
+add_repl_test(valid_cmd-delayed_may_fail_beside_any_pair
+	"valid ([t = 0] until ([t > 0] && o1[t+1]:bv[1] = 0)) && ${_any_pair}"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T" TIMEOUT 60 REQUIRES ltlsynt bv)
+add_repl_test(valid_cmd-delayed_follows_from_a_fixed_step
+	"valid (o5[0]:bv[1] = 0) -> ${_delayed}"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F" TIMEOUT 60 REQUIRES ltlsynt bv)
+
+# A statement delayed by a read ahead whose literal of that read folds away,
+# beside one that always holds and reads back less far, as far, or further. Each
+# trace that breaks it does so from step 0 on: o1 = 0 1 1 ..., o1 = 0 0 1 1 ...
+# and o1 = 0 0 1 ..., with o2 = 0 throughout.
+set(_back_2 "((always ([t > 1] -> o3[t]:bv[1] = o3[t-2]:bv[1])) || (sometimes ([t > 1] && o3[t]:bv[1] != o3[t-2]:bv[1])))")
+set(_ahead_1 "(sometimes (o1[t+1]:bv[1] = o1[0]:bv[1] || (sometimes o2[t+1]:bv[1] = 1)))")
+set(_ahead_2 "(sometimes (o1[t+2]:bv[1] = o1[1]:bv[1] || (sometimes o2[t+2]:bv[1] = 1)))")
+set(_ahead_at_0 "(sometimes ([t < 1] && (o1[t+1]:bv[1] = 1 || o1[t+2]:bv[1] = 0 || (sometimes o2[t+1]:bv[1] = 1))))")
+set(_ahead_1_holds "(sometimes (o1[t+1]:bv[1] != o1[0]:bv[1] || (sometimes o1[t+1]:bv[1] = o1[0]:bv[1])))")
+set(_ahead_2_holds "(sometimes (o1[t+2]:bv[1] != o1[1]:bv[1] || (sometimes o1[t+2]:bv[1] = o1[1]:bv[1])))")
+foreach(_one "ahead_1" "ahead_2" "ahead_at_0" "ahead_1_holds" "ahead_2_holds")
+	set(_right F)
+	set(_wrong T)
+	if (_one MATCHES "_holds$")
+		set(_right T)
+		set(_wrong F)
+	endif()
+	foreach(_other "back" "back_2")
+		add_repl_test(valid_cmd-${_one}_beside_${_other}
+			"valid ${_${_one}} && ${_${_other}}"
+			"%1: ${_right}[\r\n]" FAIL_REGEX "%1: ${_wrong}"
+			TIMEOUT 60 REQUIRES ltlsynt bv)
+	endforeach()
+	# the same formula under two commands of one line: sat reads it as written
+	add_repl_test(valid_cmd-${_one}_beside_back_after_sat
+		"sat ${_${_one}} && ${_back}. valid ${_${_one}} && ${_back}"
+		"%1: T.*%2: ${_right}[\r\n]" FAIL_REGEX "%2: ${_wrong}"
+		TIMEOUT 60 REQUIRES ltlsynt bv)
+endforeach()
