@@ -151,6 +151,9 @@ variables, streams) and accepted in closed formulas and in `solve`.
 
 ## What must stay true
 
+- Equal formulas are one node, so one binder can stand in two scopes: `ex x q(x, y)` below two
+  quantifiers of `y`. A step that takes a quantifier out of its place once for each node would give
+  both scopes one witness. `binders_apart` gives each its own variable first; `lift` runs after it.
 - Every rule is an equivalence, in every algebra unless the header of
   `so_eliminate.h` says otherwise. Each rule listed there has a flag in
   `elimination_options`, so that a test can run it alone against the oracle.
