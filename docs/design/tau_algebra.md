@@ -87,7 +87,8 @@ decision that they are equal.
 
 **Semantic operators only at the top.** `-S`, `&&&` and `|||` speak of programs, and a
 program has no value at a step. Under `always` or a quantifier the question "which
-program?" has no one answer, so it is refused with a message.
+program?" has no one answer, so it is refused with a message. The top of a constant's
+body counts as a top: `{ A ||| B }:tau` is `{ A }:tau | { B }:tau`.
 
 **Features must be closed under the operations.** Whatever a specification may contain,
 its complement and its union with another one must be decidable too, or `tau` stops
@@ -101,8 +102,10 @@ often a feature occurs.
 directly. An **expression** (`term` in `tau_ba`) is brought to complements at the
 literals (`nnf_program_set`), a union is tried part by part, an intersection group
 by group of outputs when the operands allow it, and `compile_program_set` gives the
-specification for the rest. An expression that reads no input is a plain combination
-of formulas.
+specification for the rest. An expression that reads no input, with at most one
+complement in each intersection, is a plain combination of formulas. With two
+complements it is not: see the fixed universe
+above (`decision_awaits_inputs`).
 
 `main` beside an expression is only the Boolean combination of the formulas. It
 decides nothing except in that last case.
@@ -121,12 +124,13 @@ decides nothing except in that last case.
 ## What is missing
 
 - Every complement over inputs adds a prediction for each input, and every union a
-  bit, so the games grow. A union of eight complements takes more than a minute.
+  bit, so the games grow. A union of eight complements over `sbf` takes about a minute.
 - A compiled set goes to `ltlsynt` and not to the [direct route](fixpoint_route.md).
   Comparing two values that read inputs therefore needs Spot.
-- Two values are first compared by traces, which is quick: when every trace of one
-  satisfies the other, the sets are included. The converse fails, so an update that
-  adds nothing for programs can still be applied as if it did.
+- The splitter and the revision compare specifications by traces, which is quick: when
+  every trace of one satisfies the other, the sets are included. The converse fails, so
+  an update that adds nothing for programs can still be applied as if it did. `=` and
+  `<=` between values always decide the sets.
 
 ## Where it is checked
 

@@ -50,11 +50,12 @@ like a right one.
 **An update has a result**: `none`, `applied`, `unchanged`, `refused` with a reason. A host
 had to read `u = F` and guess. `unchanged` is said only when it was proved.
 
-**The library is quiet.** With the console off nothing is written to the standard output or
-error of the process: messages are in the report of the call or go to a handler. A
-library that writes to a pipe nobody reads stops its host. The Python module turns the
-console off when it is loaded; the C++ library starts with it on, as the `tau` program
-uses it.
+**The library can be quiet.** With the console off the engine writes no message and no
+output to the standard streams of the process: messages go to the handler that the host
+sets, and nowhere without one. A library that writes to a pipe nobody reads stops its
+host. The Python module turns the console off when it is loaded and puts the messages
+into the report of the call; the C++ library starts with the console on, as the `tau`
+program uses it.
 
 **A question leaves nothing behind.** Streams get their types from the first specification
 that names them, and those types are kept for the process. A decision (`sat`,
@@ -62,25 +63,29 @@ that names them, and those types are kept for the process. A decision (`sat`,
 (`definitions_scope`). Without it, asking about one rule changed which rules were
 accepted later.
 
-**Two limits, both set by the user: time and memory.** Nothing else ends a decision. An
-internal bound that turned into "unknown" would make the answer depend on the
-engine's version. Limits can be given per call, with a token that another thread can
+**The bounds are the user's: time and memory.** No hidden bound ends a decision. One that
+turned into "unknown" would make the answer depend on the engine's version. Limits can be given per call, with a token that another thread can
 cancel. A call that is cancelled ends as one that reached a limit does.
 
-**A limit is thrown, and is the one exception in the code.** It can be found inside a
+**A limit is thrown; everything else is returned.** It can be found inside a
 callback of the solver or deep in a tree walk, where a returned error would have to
-pass through code that cannot carry it. It never leaves an entry of `api`. Everything
-else travels in `result<T>`, with a report.
+pass through code that cannot carry it. It never leaves an entry of `api`. Any other
+failure travels in `result<T>`, with a report.
 
 **A long solver question runs in a child process** when it has to be bounded
-(`bounded_call.h`), since cvc5 offers no way to stop a check that is running.
+(`bounded_call.h`), since cvc5 offers no way to stop a check that is running. Where no
+child can be started (WebAssembly, a library on Windows), or a model is needed and not a
+verdict, it is asked in the process in slices of growing length, and a cancellation
+waits for the end of a slice.
 
-**One call at a time.** The store of trees is shared by the process, so calls of several
-threads take turns. The Python module releases Python's own lock while it waits and
-works, always in the order "release Python's lock, then take the engine's", or two
-threads could wait for each other.
+**One call at a time.** The store of trees is shared by the process. The C++ API does not
+synchronize: a host with several threads has to let one call in at a time. The Python
+module does that itself, so that calls take turns, and releases Python's own lock while it
+waits and works, always in the order "release Python's lock, then take the engine's", or
+two threads could wait for each other.
 
-**The same outputs on every machine and in every session.**
+**The same outputs on every machine and in every session**, but for `nlang`, whose
+answers come from a language model outside.
 
 - Orders come from a hash of names and values that Tau computes itself. `std::hash`
   differs between standard libraries, and hash order shows in printed output and in the
@@ -93,11 +98,14 @@ threads could wait for each other.
 ## What must stay true
 
 - A new member of `interpreter` goes into a group. A new `step_provider` implements
-  `clone()`; it is pure so that none can forget it.
+  `clone()`; it is pure so that none can forget it. One that keeps a state between steps
+  must also override `place()`, and that the compiler does not ask for: without it a
+  failed step leaves the strategy moved.
 - A step works in place and is put back on failure. So nothing may be written to the
   outside before the step is decided.
-- Every entry of `api` opens its budget and its scope of definitions. A caller that uses
-  the functions below `api` has to do both itself (`tau_lang_api.h`).
+- An entry of `api` that does work opens a budget (`with_budget`). One that answers a
+  question about a text, and a build that can fail, also open a `definitions_scope`. A
+  caller that uses the functions below `api` has to do both itself (`tau_lang_api.h`).
 - A live interpreter keeps its trees alive during a sweep (`live_registry`). Whoever holds
   trees elsewhere uses `htref`.
 - A checkpoint belongs to one run and its clones. Any other is refused.

@@ -49,10 +49,10 @@ to a shape where these flags decide it.
 
 **4. The game.** Each event and each recurrence first gets a small game of its own.
 The game of the expression walks them side by side. When one side has won a literal
-it is replaced by its value, and the expression shrinks. When only recurrences are
-left, they are played on their Zielonka tree, which gives the smallest memory a
-parity game for them can use; for GR(1) that is the counter "which goal is served
-next".
+it is replaced by its value, and the expression shrinks. The recurrences of what is
+left are played on its Zielonka tree, where an event that is still open counts as
+not happened. The tree gives the smallest memory a parity game for them can use; for
+GR(1) it says which goal is served next and which assumption is awaited.
 
 **5. Vertices that play alike are merged**, and the data game solves the result.
 
@@ -95,9 +95,9 @@ and can be used in any order.
 with letters over 0 and 1. The price is an interface of functions on letters, listed
 at the top of the file.
 
-**Two descriptions are built, the smaller one is used.** The rules of step 1 and
-following the whole formula can each be far larger than the other, and no simple
-test says which. Both are built with a small allowance of flags, then with twice as
+**Where a part has no rule, two descriptions are built and the smaller one is used.**
+The rules of step 1 with only that part followed, and following the whole formula, can
+each be far larger than the other, and no simple test says which. Both are built with a small allowance of flags, then with twice as
 much, until one is done.
 
 **When a game is large, a neighbour may answer.** If a *stronger* formula is won, so
@@ -122,10 +122,11 @@ made only when a letter needs it.
 to the last step. Reading this into the formula once was simpler than a second game,
 and the system chooses the end, as LTLf wants.
 
-**Parts that share no output are games of their own** when there are many streams or
-`ltl-compositional` is on. One game over all parts is their product. The parts are
-played by the route only when it has a game for each of them, so that a verdict does
-not mix two readings.
+**Parts that share no output are games of their own** when the formula reads more than
+8 stream positions (`o1[t]` and `o1[t-1]` are two) or `ltl-compositional` is on. One
+game over all parts is their product. The route plays the parts only when it has a
+game for each of them. Otherwise the pipeline decides part by part, and asks the
+route again for each.
 
 ## What must stay true
 
@@ -148,7 +149,9 @@ What the route leaves to the pipeline of [temporal_decisions.md](temporal_decisi
 - a temporal operator under a quantifier over infinitely many values. `ex x G(o1[t] =
   x)` may choose `x` after seeing the whole trace, and a constant is chosen before it,
   so no game of this kind is known for it;
-- a decision that reads a step before its start whose value is not known;
+- a decision that reads a step before its start whose value is not known, and a
+  finite trace asked from a later step;
+- over finite traces, a comparison of `tau` constants under no temporal operator;
 - free variables, calls that are not expanded, the hidden streams of compiled sets
   of programs;
 - the outputs that only `ltlsynt` gives (`ltl-witness`, `explain`, the exported

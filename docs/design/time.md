@@ -24,8 +24,9 @@ Three rules:
 2. No `always` is read into a formula. A part without a future operator speaks of
    step 0, and a `t` under no temporal operator is refused.
 3. A read before step 0 is a **missing sample**. Each comparison that reads one gets,
-   at that step, a truth value of its own. The specification is accepted when no
-   choice of these values changes its truth, and refused otherwise.
+   at that step, a truth value of its own. The specification is accepted only when no
+   choice of these values changes its truth. (The check is a little stricter than
+   that: it asks that the comparison drops out by the time constraints around it.)
 
 ## Why it is done this way
 
@@ -89,10 +90,11 @@ See [tau_algebra.md](tau_algebra.md) and [revision.md](revision.md).
 
 ## What is missing
 
-- Finite traces (`ltl-semantics finite`), and a formula that calls a definition with
-  one, keep the old start.
-- Beside a read back, a quantifier around a temporal operator and a call whose body
-  reads at a relative step are refused as not supported yet.
+- Finite traces (`ltl-semantics finite`) keep the old start.
+- Refused as not supported yet: a call of a definition whose body reads back; and
+  beside a read back, a call whose body reads a stream at a relative step or holds a
+  time constraint or a temporal operator, a quantifier around a temporal operator, and
+  a capture.
 - The pass writes K steps out. The [direct route](fixpoint_route.md) could be asked at
   step 0 itself and decide an early literal there, with nothing written out.
 

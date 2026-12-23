@@ -60,8 +60,9 @@ Boost, GMP and cvc5 from the Visual Studio clang-cl),
 Windows targets build their static curl from the store; Linux and macOS use the
 system curl. Spot is a host tool, never linked. Configure keeps an `ltlsynt` of
 the `PATH` only when it is Spot 2.16 or later, the version the `ltl-witness`
-game needs, and passes the probes of the defects that the patches of
-`scripts/dep/common/spot/patches` fix (below). Otherwise the store
+game needs, and passes the probes of the defects that the patches `0001` to
+`0004` of `scripts/dep/common/spot/patches` fix (below; the wrapper keeps clear
+of the other two itself). Otherwise the store
 package supplies `ltlsynt`/`autfilt`/`ltlfilt`/`ltl2tgba` and configure publishes its `bin`
 as `TAU_SPOT_BIN` (the tests set it too). A package build always takes the store
 package and installs the four tools and their licenses in `libexec/tau/spot`.
@@ -694,7 +695,8 @@ for iterating.
 **realizable** (some program meets it whatever the inputs do); the name is older
 than the meaning. It asks the direct fixpoint route first, then the Tau fixpoints
 of this file for `always` and `sometimes` that are not nested, then the LTL
-pipeline. `src/solver.h` finds values that satisfy a formula without time.
+pipeline. `api::realizable` asks the route and then the pipeline
+(`is_ltl_aba_realizable`). `src/solver.h` finds values that satisfy a formula without time.
 `src/normalizer.h` and `src/normal_forms.h` bring formulas to normal form and
 eliminate quantifiers through `src/anti_prenex/` (`anti_prenexing::anti_prenex`).
 `src/antiprenexing/` is the elimination it replaced: predicate blasting of
@@ -710,8 +712,9 @@ call `@bf(f, x)` of a reserved name: a pass that looks for unexpanded calls
 
 ### Temporal decisions (`src/fixpoint_*`, `src/ltl_aba*`)
 
-By default a temporal formula is decided and run by the **direct fixpoint route**,
-without an external tool: `fixpoint_reduction.h` builds a parity game from the
+By default a temporal formula is decided by the **direct fixpoint route**, without an
+external tool, and run by it unless it is made of plain `always` statements, which need
+no game: `fixpoint_reduction.h` builds a parity game from the
 formula (no Tau type in it), `fixpoint_reading.h` prepares finite traces and later
 starts, `fixpoint_route.tmpl.h` gives the letters their meaning.
 `ltl_aba_data_game.tmpl.h` plays the game on the data.

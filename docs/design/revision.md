@@ -55,8 +55,10 @@ if there had been no update, goals and clocks included.
 one that has an answer. The operator is this list: "phi and psi", then "psi where phi
 alone had an answer", then "psi". The formula with the guard is never built. Written
 out, the operator holds `phi` twice, so k updates in a row would hold the first
-specification 2^k times. The list grows by addition. Repeated and unreachable
-entries are dropped (`prune_revision`).
+specification 2^k times inside one formula, and every step would solve it. Repeated and
+unreachable entries of the list are dropped (`prune_revision`). When all entries read
+only their own step the list then grows by one entry an update; with lookbacks it can
+still grow faster.
 
 **Two ways to play it.**
 
@@ -80,14 +82,16 @@ An update written at step s holds from step s+1, which is its own step 0.
 - `o1[-1]` is the value at step s, `o1[-2]` the one before.
 - `o1[t-1]` at step s+1 is the value played at step s. An update continues a run, so
   it can speak of what the run did: `always o1[t] != o1[t-1]` starts at once, and
-  nothing waits until the update has a past of its own. This is the setting
-  `update_lookback_reads_run`; the other reading, in which only `o1[-k]` reaches
-  back, is implemented beside it and the tests cover both.
+  nothing waits until the update has a past of its own. The constant
+  `update_lookback_reads_run` in `interpreter.h` says so; with it off, only `o1[-k]`
+  would reach back. `test_repl-revision_pointwise.cmake` has expectations for both,
+  chosen by a variable that has to be changed together with the constant.
 - A read of a step that does not exist (before step 0, or of a stream the run did not
   have) follows the rule of [time.md](time.md): refused when the update depends on it.
 - The run keeps 32 past steps (`revision-history-steps`), so memory stays bounded. An
   update that reads further back is refused and says so. Past operators of the
-  running specification are carried along as values and need no old steps.
+  running specification are carried along as values and need no old steps, except
+  those over a future operator.
 
 ## Other choices
 

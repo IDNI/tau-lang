@@ -24,8 +24,8 @@ the order, constants and printing, and casts.
 possible design. Such a type has `2^n - 2^p + 3` values, which is no power of two, so it
 is no Boolean algebra of bits. It would need its own quantifier elimination, its own
 codes in the data game and conversions that are relations. With the bits as values
-all of that exists already. The price: the many NaN patterns are different elements.
-Operations treat them alike.
+all of that exists already. The price: the many NaN patterns are different elements,
+which `=` and `<` tell apart. Arithmetic treats them alike.
 
 ## Signed integers
 
@@ -49,8 +49,9 @@ twice when a typed tree is typed again (a definition, a history entry, an update
 and answer wrongly without a message.
 
 **It happens in the construction hooks**, so a comparison that an engine builds itself
-is signed too. The printer goes the other way (`raise_bv_readings`), and shows the
-operators the user wrote.
+is signed too. The printer goes the other way (`raise_bv_readings`) and shows the signed
+operators where it knows the shape. A shape it does not know stays under its casts and
+reads back to the same formula.
 
 **Rounding is toward zero** for `/` and `%`, as in C, C++, Rust, Java and in the
 operators of SMT solvers. Python rounds down. `>>` copies the sign and rounds down.
@@ -81,9 +82,10 @@ converted wrongly between some small formats (`float[4,4]` to `float[5,3]` turne
 `a*b + c`, and C leaves several cases undefined. A specification must have one answer
 on every machine.
 
-**One NaN comes out.** IEEE 754 leaves the pattern open. Tau always gives sign 0 and
-fraction `10...0`. There are no flags and no traps, since a specification has no place to
-look at them. `neg` and `abs` act on the sign bit, of a NaN too.
+**Arithmetic gives one NaN.** IEEE 754 leaves the pattern open. An operation of Tau that
+computes a new number gives sign 0 and fraction `10...0`. There are no flags and no traps,
+since a specification has no place to look at them. `neg`, `abs` and `copysign` act on the
+sign bit, of a NaN too, and `min` and `max` return one of their operands as it is.
 
 **`=` is identity of the bits**, so `{0.0} = {-0.0}` is false and a NaN equals itself.
 Replacing equals by equals has to be sound; every normal form rests on it. C's `==` is
@@ -118,8 +120,8 @@ that is written.
 
 **The question behind every rule is: when does the formula have a model over the
 integers?** `x - y` can be negative, so under `overflow off` it is an `int`. `x / 0` has
-no value, so an atom that holds it is false. A shift by a variable has no fixed width,
-so it is refused.
+no value, so an atom that holds it is false. `x << y` has no fixed width, so a shift
+takes a written number only (`>>` too).
 
 **It is a directive of the text and not an option of the tool**, since it changes what the
 specification means. It must travel with the specification and not with the command

@@ -32,17 +32,21 @@ them so, now and for ever.
 | route | takes | code |
 |---|---|---|
 | 1. direct fixpoint route | every temporal operator, nested in any way; on by default | [fixpoint_route.md](fixpoint_route.md) |
-| 2. Tau fixpoints | `always` and `sometimes` that are not nested, where route 1 does not answer | `satisfiability.tmpl.h` |
+| 2. Tau fixpoints | where route 1 does not answer: `always` and `sometimes` that are not nested (`sat`), plain `always` (`realizable`) | `satisfiability.tmpl.h` |
 | 3. `ltlsynt`, then the data game | everything else | `ltl_aba*`, `backends/spot` |
 
 Routes 1 and 3 build the temporal game in two different ways and play it with the
-same **data game** (`ltl_aba_data_game.tmpl.h`). `is_tau_formula_sat` is the entry
-for all three; `api::sat` and `api::realizable` ask route 1 with the formula as
-written before they normalize it for the others.
+same **data game** (`ltl_aba_data_game.tmpl.h`). `api::sat` and `api::realizable` ask
+route 1 with the formula as written, before they normalize it for the others.
+`is_tau_formula_sat` asks all three in this order and serves `sat`, revision and the
+values of type `tau`; `api::realizable` goes from route 1 to the pipeline of route 3
+(`is_ltl_aba_realizable`), which takes route 2 for plain `always` formulas.
 
 `run` of a specification made of plain `always` statements needs no game: there is
 no goal that could be put off, so each step takes any values from which the rest
-can go on. Every other run plays the strategy of the game that decided it.
+can go on. Any other specification is run by the strategy of the game that decided
+it. (An `always` run that an update gives a `sometimes` goes on without a game, see
+[revision.md](revision.md).)
 
 ## The data game
 
@@ -56,7 +60,8 @@ with Zielonka's algorithm for parity games. One step back is
 which is two quantifiers over data, and Tau's own elimination removes them. A
 region is held in one of two forms: a decision diagram over codes when each stream
 has a code (a small type, a bitvector up to 16 bits, a dense order, values read only
-through equalities), else a formula.
+through equalities), else a formula. When the formulas leave a game open, codes are
+tried once more with wider bounds.
 
 ## Why it is done this way
 
@@ -72,8 +77,9 @@ realizable (G (i1[t]:bv[1] = 0)) || (F (i1[t]:bv[1] = 1 && o1[t]:bv[1] = 1))    
 No program can keep `i1` at 0 and none can make it 1, but one program meets the
 disjunction: it answers the first 1. The older way brought the temporal formula to
 a disjunction of clauses first and asked each. It needed special cases to find the
-formulas for which that is wrong. The formula now goes whole to the game. Only a
-conjunction may be split, into parts that share no output.
+formulas for which that is wrong; route 2 still works so, and still has them
+(`disjunction_needs_game`). On routes 1 and 3 the formula goes whole to the game, and
+only a conjunction may be split, into parts that share no output.
 
 **Letters are whole subformulas, not comparisons.** In `G F (o1[t] = 1 || i1[t] =
 0)` the body is one letter. The temporal side then has fewer letters, and what the
@@ -113,10 +119,10 @@ text. This also contains its failures: a crash or a time limit ends one call.
 **Spot is patched, and its answers are not taken on trust.** Tests against other
 constructions found wrong verdicts in Spot 2.16.3. The store package is built with
 the patches of `scripts/dep/common/spot/patches`, each with the smallest formula
-that shows its fault. Because a user may have an unpatched Spot, the wrapper also
-avoids the known faults (`--global-equivalence=no` with every call, no
-`--algo=sd`), and configure takes a Spot from the `PATH` only when it passes
-probes for them.
+that shows its fault. A user may have an unpatched Spot. So configure takes a Spot
+from the `PATH` only when it passes probes for patches `0001` to `0004`, and the
+wrapper keeps away from the other faults itself: `--global-equivalence=no` with every
+call, a second try without decomposition, no `--algo=sd`.
 
 **The self-check is off by default.** `ltl-self-check-steps` runs the program of a
 realizable verdict for a few steps and reads the specification on the trace. It

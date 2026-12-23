@@ -45,8 +45,9 @@ removed in the algebras Tau has, and that is why the questions are decidable.
 
 ## Decisions that hold everywhere
 
-**An answer is yes, no, a program, an error of the user, or a limit the user set.** An
-"unknown" that comes from a bound of Tau's own is a bug, wherever one still appears.
+**An answer is meant to be yes, no, a program, an error of the user, or a limit the user
+set.** The README names the few questions that still end undecided. An "unknown" that
+comes from a bound of Tau's own is a bug, wherever one appears.
 Bounds inside the engine choose a method, never an answer.
 
 **What is supported is closed under `!`, `&&` and `||`.** A specification is an element of
@@ -54,8 +55,9 @@ an algebra, so its complement and its union with another one must be decidable t
 refusal may depend on *which* features a formula has. It never depends on whether they
 stand under a negation, how often they occur, or how hard the formula is.
 
-**The same input gives the same output**, on every machine, in every session and run.
-See [library.md](library.md) for what this asks of the code.
+**The same input gives the same output**, on every machine and in every session. See
+[library.md](library.md) for what this asks of the code. The one exception is `nlang`,
+whose answers come from a language model outside.
 
 **What is ambiguous is refused, not guessed**: a `t` under no temporal operator, a read
 before step 0 that decides something, a function whose algebra nothing gives. People add
@@ -77,7 +79,8 @@ program that shares no code with it: brute force over small algebras
 fractions (`tests/numeric_oracle`). A solver is not a judge: Spot, cvc5 and z3 were each
 found wrong on something.
 
-**No code under the GPL is linked.** Spot runs as a separate program.
+**No library under the GPL is linked.** Spot runs as a separate program, and `NOTICE.txt`
+lists what is linked.
 
 ## Adding to these pages
 

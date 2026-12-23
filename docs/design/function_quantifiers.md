@@ -102,8 +102,8 @@ ones, and they are common, so `so_horn` looks for them at every step, also behin
 a spelling that hides them (one inequation that follows from another is dropped).
 A finite algebra then needs no solver for them.
 
-**The rest over a finite algebra goes to a SAT solver, one bit at a time in the
-terms but not in the questions.** Over `bv[m]` every operation of a term acts on
+**What is left of a closed sentence over a finite algebra goes to a SAT solver, one bit
+at a time in the terms but not in the questions.** Over `bv[m]` every operation of a term acts on
 each bit alone, so a function is m tables of 2^k bits. The formula itself is not
 m independent questions: one quantifier chooses all bits of its variable at once,
 and `t != 0` joins them. So the sentence is played as one game: guess the
@@ -118,8 +118,9 @@ spent, the coefficients are written out and the formula goes on. The budgets in
 `elimination_options` choose a method and never refuse a formula.
 
 **What is refused depends on the features of a formula, never on how hard it
-is.** At most 16 arguments, no streams of functions, no function shared by all
-steps (`ex f always ...`), only over Boolean algebras. None of these looks at a
+is.** At most 16 arguments, no streams of functions, no function given to a
+definition, no function shared by all steps (`ex f always ...`), only over Boolean
+algebras. None of these looks at a
 negation, at `ex` against `all`, or at what stands beside the quantifier. So
 whatever Tau accepts, it accepts under `!`, `&&` and `||` as well, and
 specifications with function quantifiers still form a Boolean algebra as values
@@ -139,8 +140,8 @@ variables, streams) and accepted in closed formulas and in `solve`.
 
 ## What must stay true
 
-- Every rule is an equivalence in the algebras it is used for. `so_eliminate.h`
-  says for each which these are. A rule is switched on or off by one flag of
+- Every rule is an equivalence, in every algebra unless the header of
+  `so_eliminate.h` says otherwise. Each rule listed there has a flag in
   `elimination_options`, so that a test can run it alone against the oracle.
 - Every binder of the representation introduces variables that no other binder
   has. Substitution never captures because of this, and only this.
@@ -150,17 +151,18 @@ variables, streams) and accepted in closed formulas and in `solve`.
   in any context.
 - Passes that ask "is there a call left?" must exempt applications
   (`is_application`), which are calls in the tree.
-- `solve` puts the functions it found back into the formula as written, and
-  reports an internal error when that is false. Keep the check: it covers the
+- `solve` puts the functions it found back into the formula as written, reports an
+  internal error when that is false, and warns when it could not check it. Keep the check: it covers the
   translation, which the tests of the engine never see.
 
 ## What is missing
 
-- `sbf[k]` has no shortcut and always costs 2^k variables. From about ten arguments
-  on it is slow even for a question about two points, where `bf[k]` is fast.
+- Past the first two rules `sbf[k]` always costs 2^k variables. From about eight
+  arguments on it is slow even for a question about two points, where `bf[k]` is fast.
 - Over a finite algebra the solver is asked first when a plan would name more than
   16 values. That number is an estimate, not a measurement.
-- One function for all steps, and streams whose values are functions.
+- One function for all steps, streams whose values are functions, and functions given
+  to definitions.
 - Constraints that fall into the easy classes of propositional logic (two literals
   per clause, parity) are not recognized. They go the general way.
 - The solver needs cvc5 and runs in builds for Linux. Other builds write the
