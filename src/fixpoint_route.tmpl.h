@@ -1,5 +1,6 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#include <algorithm>
 #include <functional>
 #include <map>
 #include <set>
@@ -638,8 +639,28 @@ game<node> game_on_formulas(const reduced_arena& a, letters<node>& l) {
 	std::map<int, int> bits;
 	for (const auto& x : a.v) for (const auto& [i, set] : x.bits)
 		if (int& known = bits[i]; known <= 1) known = set;
-	for (const auto& [i, set] : bits)
-		atoms_in(formula(set)), atoms_in(l.bit(i, 0));
+	// and first of all a bit set by streams already listed: the bits that say
+	// something of one request stay together, which the size of the regions
+	// depends on
+	std::set<std::string> listed;
+	while (!bits.empty()) {
+		auto streams = [&](int set) {
+			std::set<std::string> names;
+			for (tref v : tau::get(formula(set)).select_top(
+				is_child<node, tau::io_var>))
+					if (const auto& name = get_var_name<node>(v);
+						!is_remembered_bit_name(name))
+							names.insert(name);
+			return names;
+		};
+		auto it = std::ranges::find_if(bits, [&](const auto& b) {
+			return std::ranges::includes(listed, streams(b.second));
+		});
+		if (it == bits.end()) it = bits.begin();
+		listed.merge(streams(it->second));
+		atoms_in(formula(it->second)), atoms_in(l.bit(it->first, 0));
+		bits.erase(it);
+	}
 	std::map<int, tref> labels;
 	for (const auto& x : a.v) {
 		const size_t id = out.arena.v.size();
