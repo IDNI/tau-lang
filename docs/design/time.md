@@ -84,6 +84,18 @@ The pass runs when a constant is decided or compiled. The value itself, and what
 printed, stay as they were written.
 See [tau_algebra.md](tau_algebra.md) and [revision.md](revision.md).
 
+**A call is replaced by its body only where the start has to move it.** The steps
+written out name their own step, and a call has no place for one: `later()` for
+`later() := [t > 0] -> !on()` is read at the step of the call. Such formulas were
+refused at first, so that rules lost their names as soon as one of them looked back.
+A call is short for its body, so the pass puts the body there
+(`write_calls_out`) and starts the formula as if it had been typed so. A definition
+that says the same at every step keeps its calls, and so does everything that reads
+no step back: a long specification of plain definitions is not written out at the
+parse. A recurrence has no such text and is still refused, and so is a call at other
+types than its definition was read with, since the evaluation infers the types of
+both together.
+
 ## What must stay true
 
 - The result of the pass has the same meaning from every start 0 to K. A new form of
@@ -106,19 +118,20 @@ See [tau_algebra.md](tau_algebra.md) and [revision.md](revision.md).
   the stream `u` (`delay_plain_always_alone`). There a shared delay is wrong, though it
   has the same runs: `always o1[t] = i1[t]` beside `always o2[t+1] = i1[t]` became
   `always o1[t-1] = i1[t-1]`, a rule about a step already played, and an update at that
-  step took the rule of `o1` away without speaking of it. A specification that states
-  definitions, or holds a statement that nests operators or stands under `||`, keeps the
-  shared delay.
+  step took the rule of `o1` away without speaking of it. The question is asked of the
+  text with the calls written out that the start writes out, so a rule keeps its step
+  whether it has a name or not. A specification with a call the start leaves in place,
+  or with a statement that nests operators or stands under `||`, keeps the shared delay.
 - A command warns once. The checks that ask about parts of a specification that was
   warned about run under `quiet_implicit_always`.
 
 ## What is missing
 
 - Finite traces (`ltl-semantics finite`) keep the old start, in constants too.
-- Refused as not supported yet: a call of a definition whose body reads back; and
-  beside a read back, a call whose body reads a stream at a relative step or holds a
-  time constraint or a temporal operator, a quantifier around a temporal operator, and
-  a capture.
+- Refused as not supported yet: a call of a recurrence whose body reads back; and
+  beside a read back, a call of one whose body reads a stream at a relative step or
+  holds a time constraint or a temporal operator, a quantifier around a temporal
+  operator, and a capture.
 - The pass writes K steps out. The [direct route](fixpoint_route.md) could be asked at
   step 0 itself and decide an early literal there, with nothing written out.
 

@@ -1,0 +1,29 @@
+# The rules of a club, which its members can change by a vote.
+# A proposal is a program: a value of type tau. The stream u changes the running rules.
+proposal : tau := in console
+yes : bv[4] := in console
+no : bv[4] := in console
+fee : bv[8] := out console
+u : tau := out console
+
+# a proposal passes when it has a majority and lets the fee be 50 at most
+fair() := yes[t] > no[t] && proposal[t] <= { always fee[t]:bv[8] <= { 50 }:bv[8] }:tau
+votes() := always (fair() ? u[t] = proposal[t] : u[t] = 0)
+today() := always fee[t] = { 10 }
+rules() := votes() && today()
+
+# inputs of a step in alphabetical order: no, proposal, yes
+run rules()
+1
+always fee[t]:bv[8] = { 40 }:bv[8]
+5
+1
+always fee[t]:bv[8] = { 90 }:bv[8]
+9
+7
+always fee[t]:bv[8] = { 20 }:bv[8]
+2
+1
+always fee[t]:bv[8] = { 30 }:bv[8]
+3
+q

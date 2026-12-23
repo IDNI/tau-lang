@@ -773,11 +773,23 @@ TEST_SUITE("console_prompt_input_stream") {
 		cin_redirect in("1\n2\n");
 		cout_capture out;
 		console_prompt_input_stream s("v");
+		// a terminal shows the line that is typed itself
+		const bool typed = idni::term::is_tty();
+		const std::string first = typed ? "v[0] := " : "v[0] := 1\n";
 		CHECK(s.get(0) == std::optional<std::string>("1"));
-		CHECK(out.str() == "v[0] := ");
+		CHECK(out.str() == first);
 		console_prompt_input_stream padded("v", 3);
 		CHECK(padded.get(1) == std::optional<std::string>("2"));
-		CHECK(out.str() == "v[0] := v[1]   := ");
+		CHECK(out.str() == first + (typed ? "v[1]   := "
+			: "v[1]   := 2\n"));
+	}
+
+	TEST_CASE("an empty read ends the prompt line once") {
+		cin_redirect in("\n");
+		cout_capture out;
+		console_prompt_input_stream s("v");
+		CHECK(s.get(0) == std::optional<std::string>(""));
+		CHECK(out.str() == "v[0] := \n");
 	}
 
 	TEST_CASE("the inherited no-prompt get does not print") {

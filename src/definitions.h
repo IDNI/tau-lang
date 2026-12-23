@@ -402,6 +402,14 @@ private:
 	subtree_map<node, size_t> global_scope;
 };
 
+/// Whether the session declares a stream @p name (`pay : bv[1] := in console`),
+/// for typed_text::is_stream.
+template <NodeType node>
+bool is_declared_stream(const std::string& name) {
+	const auto& ctx = definitions<node>::instance().get_io_context();
+	return ctx && ctx->declared.contains(name);
+}
+
 /**
  * @brief Leaves the session as it was: the definitions, the stream
  * declarations and the stream types that exist when the scope starts are the

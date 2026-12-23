@@ -442,7 +442,8 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 		CHECK(classify_parse_error<node<bas_pack>>("normalize h(1, 2)",
 			{}, parse_failure{ 15 })
 			== "only 0 and 1 are written bare: another constant is "
-				"written in braces with its type, as { 2 }:bv[8]");
+				"written in braces with its type, as { 2 }:bv[8], or as "
+				"{ 2 } beside a stream or a constant whose type is known");
 		CHECK(classify_parse_error<node<bas_pack>>("normalize h(1, 2x)",
 			{}, parse_failure{ 15 }).find("written bare")
 			== std::string::npos);
@@ -474,6 +475,170 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 			.find("unknown type annotation ':mytype'") != std::string::npos);
 		CHECK(classify_parse_error<node<bas_pack>>("sat o1[t] =    ")
 			== "the input ends with '=', which needs an operand after it");
+	}
+
+	// The marks `@` are where the parser gives up on each line, one at its
+	// first byte that no reading of the line goes on with.
+	static std::string hint_at(std::string line) {
+		const size_t stop = line.find('@');
+		REQUIRE(stop != std::string::npos);
+		line.erase(stop, 1);
+		return classify_parse_error<node<bas_pack>>(line, {},
+			parse_failure{ stop });
+	}
+
+	TEST_CASE("NEG-HINT-14: an operator of other languages") {
+		CHECK(hint_at("sat always (pay[t] =@= 1)")
+			== "equality is written with one `=`, as in `x = 1`");
+		CHECK(hint_at("sat always (pay[t] = 1 @=> buy[t] = 1)")
+			== "implication is written `->`, and greater or equal `>=`");
+		CHECK(hint_at("sat always (pay[t] =@> buy[t])")
+			== "implication is written `->`, and greater or equal `>=`");
+		CHECK(hint_at("sat always (pay[t] =< buy@[t])")
+			== "less or equal is written `<=`");
+		CHECK(hint_at("sat always (pay[t] <@> 1)")
+			== "`<>` is the operator `sometimes`; not equal is written "
+				"`!=`");
+		CHECK(hint_at("sat always (pay[t] = 1)@; sat T")
+			== "a statement ends with `.`, not with `;`");
+		CHECK(hint_at("sat always (pay[t] = 1) @// comment")
+			== "a comment starts with `#`");
+		// the operators Tau has are not taken for them
+		CHECK(hint_at("sat x !=@= 1").find("one `=`") == std::string::npos);
+		CHECK(hint_at("sat x <=@= 1").find("one `=`") == std::string::npos);
+		CHECK(hint_at("sat x = @= 1").find("one `=`") == std::string::npos);
+	}
+
+	TEST_CASE("NEG-HINT-15: an operator between formulas beside a value") {
+		const std::string tail = " joins formulas, and what stands before "
+			"it is a value: compare it, as in ";
+		CHECK(hint_at("sat always (pay[t] -@> buy[t])")
+			== "`->`" + tail + "`pay[t] = 1`");
+		CHECK(hint_at("sat always (pay[t] &@& buy[t])")
+			== "`&&`" + tail + "`pay[t] = 1`");
+		CHECK(hint_at("sat always (pay[t] |@| buy[t])")
+			== "`||`" + tail + "`pay[t] = 1`");
+		CHECK(hint_at("sat always (pay[t] <@-> buy[t])")
+			== "`<->`" + tail + "`pay[t] = 1`");
+		// a part of a longer value is not named
+		CHECK(hint_at("sat x & y -@> z = 0") == "`->`" + tail + "`x = 1`");
+		const std::string value = " is a value, and a formula is expected: "
+			"compare it, as in ";
+		CHECK(hint_at("sat always (pay[t] = 1 -> buy[t]@)")
+			== "`buy[t]`" + value + "`buy[t] = 1`");
+		CHECK(hint_at("sat always (pay[t] = 1 && !buy[t]@)")
+			== "`buy[t]`" + value + "`buy[t] = 1`");
+		CHECK(hint_at("sat always pay[t]@")
+			== "`pay[t]`" + value + "`pay[t] = 1`");
+		// a single operator joins values
+		CHECK(hint_at("sat always (pay[t] = 1 & buy[t] @= 1)")
+			== "`&` joins the values beside it; two comparisons are joined "
+				"by `&&`");
+		CHECK(hint_at("sat always (pay[t] = 1 | buy[t] @!= 1)")
+			== "`|` joins the values beside it; two comparisons are joined "
+				"by `||`");
+		CHECK(hint_at("sat (x | y) = 1 & z @= 0")
+			== "`&` joins the values beside it; two comparisons are joined "
+				"by `&&`");
+		// no comparison before it: another fault
+		CHECK(hint_at("sat x & y = 0 @= 1").find("joins the values")
+			== std::string::npos);
+	}
+
+	TEST_CASE("NEG-HINT-16: a choice between values") {
+		CHECK(hint_at("sat always (n[t] = (pay[t] @= 1 ? { 1 } : { 0 }))")
+			== "`C ? A : B` chooses between formulas, not between values: "
+				"write `(C ? x = a : x = b)`, not `x = (C ? a : b)`");
+		CHECK(hint_at("sat always (n[t] = { 1 } + (pay[t] @= 1))")
+			== "a comparison is a formula, and a value is expected in the "
+				"bracket after `+`");
+	}
+
+	TEST_CASE("NEG-HINT-17: a word of other languages") {
+		CHECK(hint_at("sat always (pay[t] = 1 and buy[t] @= 1)")
+			== "`and` is no word of Tau: formulas are joined by `&&`");
+		CHECK(hint_at("sat always if ask[t] @= 1 then pay[t] = 1")
+			.starts_with("`if` is no word of Tau: `if A then B` is written "
+				"`A -> B`"));
+		CHECK(hint_at("sat always (eventually (pay[t] @= 1))")
+			== "`eventually` is no word of Tau: write `sometimes` (or `F`)");
+		CHECK(hint_at("sat always (exists x (pay[t] @= x))")
+			== "`exists` is no word of Tau: write `ex`, as in "
+				"`ex x (x = 0)`");
+		// a stream of that name, a type and a member are none
+		CHECK(hint_at("sat always (next[t] = 1 & x @= 0)")
+			.find("no word of Tau") == std::string::npos);
+		CHECK(hint_at("sat a.next = 1 @= 0").find("no word of Tau")
+			== std::string::npos);
+		// nor is a word of an earlier statement
+		CHECK(hint_at("sat and = 0. sat x = 1 @= 0")
+			.find("no word of Tau") == std::string::npos);
+	}
+
+	TEST_CASE("NEG-HINT-18: a type of other languages") {
+		using N = node<bas_pack>;
+		CHECK(classify_parse_error<N>("sat G o1[t]:bool = = 1")
+			.ends_with("; a yes/no value has the type bv[1]"));
+		CHECK(classify_parse_error<N>("sat G o1[t]:mytype = = 1")
+			.ends_with(")"));
+	}
+
+	// The letters of a word are its free variables; the typed text tells
+	// which word it was.
+	TEST_CASE("NEG-HINT-19: the word behind free variables") {
+		auto note = [](const char* text, std::vector<std::string> names,
+			bool (*stream)(const std::string&) = nullptr)
+		{
+			const typed_text_scope typed(text, stream);
+			return free_variable_word_note(names);
+		};
+		const std::string letters = " is read letter by letter, as a product "
+			"of variables (option charvar): ";
+		CHECK(note("sat always (eventually = 1)",
+			{ "a", "e", "l", "n", "t", "u", "v", "y" })
+			== "`eventually`" + letters + "write `sometimes` (or `F`).");
+		// a stream the text reads at a step, or the session declares
+		CHECK(note("always (pay = 1 && pay[t] = 1)", { "a", "p", "y" })
+			== "`pay`" + letters + "the stream pay is read at a step, as "
+				"pay[t].");
+		CHECK(note("sat always (pay = 1)", { "a", "p", "y" },
+			[](const std::string& n) { return n == "pay"; })
+			== "`pay`" + letters + "the stream pay is read at a step, as "
+				"pay[t].");
+		// with charvar off the word is one variable
+		CHECK(note("sat always (true = 1)", { "true" })
+			.starts_with("`true` is read as a variable: the true formula"));
+		CHECK(note("sat always (o1(t) = 1)", { "t" })
+			== "The value of a stream at a step is written with square "
+				"brackets, as o1[t].");
+		// a product somebody may have meant, and letters of no word
+		CHECK(note("sat always (xyz = 0)", { "x", "y", "z" }).empty());
+		CHECK(note("sat always (x = y)", { "x", "y" }).empty());
+		CHECK(note("sat always (amount = 0)",
+			{ "a", "m", "n", "o", "t", "u" })
+			== "`amount` is read letter by letter, as a product of "
+				"variables (option charvar).");
+		// a word all of whose letters are bound is no slip
+		CHECK(note("sat ex a, n, d (and = 0) && x = 0", { "x" }).empty());
+		CHECK(free_variable_word_note({ "a", "d", "n" }).empty());
+	}
+
+	TEST_CASE("NEG-HINT-20: a word in an sbf constant") {
+		CHECK(letters_constant_note("{trade}:sbf")
+			== "`trade` in an sbf constant is read letter by letter, as "
+				"t & r & a & d & e, so another word of the same letters "
+				"is the same element; `set charvar off` reads a word as "
+				"one name");
+		CHECK(letters_constant_note("{ x | staff' } : sbf")
+			.starts_with("`staff` in an sbf constant"));
+		// a product somebody may have meant, letters with digits, and
+		// the constants of other algebras
+		CHECK(letters_constant_note("{ xyz | ab }:sbf").empty());
+		CHECK(letters_constant_note("{ a1b2c3d4 }:sbf").empty());
+		CHECK(letters_constant_note("{ it rains }:nlang").empty());
+		CHECK(letters_constant_note("{ always o1[t] = 0 }:tau").empty());
+		CHECK(letters_constant_note("{ trade }").empty());
+		CHECK(letters_constant_note("").empty());
 	}
 
 	TEST_CASE("NEG-HINT-10: command words") {
