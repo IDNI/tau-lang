@@ -181,6 +181,122 @@ struct patterns {
 	}
 };
 
+/// The conjuncts of the ∧-node @p n in EXPAND's order (§6), so that the block
+/// variables retire in `prio`'s, and beside each the variables of @p X that it is
+/// the last to hold.
+template <NodeType node>
+std::pair<trefs, std::vector<block>> retirement(tref n, const block& X,
+	ctx<node>& c)
+{
+	trefs cs = members<node>(n);
+	std::ranges::stable_sort(cs, {}, [&](tref m) {
+		return prio_of<node>(innermost<node>(
+			fv_intersect<node>(m, X), c), c); });
+	std::vector<block> retired(cs.size());
+	for (tref x : X) for (size_t j = cs.size(); j-- > 0; )
+		if (free_in<node>(cs[j], x)) {
+			retired[j].push_back(x);
+			break;
+		}
+	return { std::move(cs), std::move(retired) };
+}
+
+/// Past this many BDD nodes the one term of a block is given up for the lists.
+constexpr size_t one_term_max = size_t{ 1 } << 16;
+
+/// THE ONE TERM of a skeleton of equations over a single-atom type (§1). Its
+/// values are 0 and 1 alone, so `f = 0 ∨ g = 0` is `f g = 0`, as
+/// `f = 0 ∧ g = 0` is `f ∪ g = 0` over every algebra: every subformula is one
+/// equation `f = 0`, and nothing is multiplied out.
+template <NodeType node>
+struct one_term {
+	using tau = tree<node>;
+	using tbdd = tau_term_bdd<node>;
+	using ref = typename tbdd::ref;
+
+	const block& X;
+	ctx<node>& c;
+	/// The single-atom type of every equation.
+	size_t type;
+	/// The term of each junction; a shared one is built once.
+	subtree_unordered_map<node, ref> seen;
+
+	/// `f` with `n ≡ f = 0`; `nullopt` past the bound, at an equation of
+	/// another type and where a leaf hides a part of a term.
+	std::optional<ref> of(tref n) {
+		if (!is_junction<node>(n)) {
+			if (single_atom_equation_type<node>(n) != type) return {};
+			const ref f = tbdd::build_bdd(
+				term_of<node>(n, regime::backed));
+			auto decision = [](ref, bool is_leaf) {
+				return !is_leaf; };
+			if (!tbdd::visit_nodes(f, decision)) return {};
+			return f;
+		}
+		if (const auto it = seen.find(n); it != seen.end())
+			return it->second;
+		const bool conj = is_child<node>(n, tau::wff_and);
+		ref f = conj ? tbdd::F : tbdd::T;
+		for (tref m : members<node>(n)) {
+			const std::optional<ref> g = of(m);
+			if (!g || !join(f, *g, conj)) return {};
+		}
+		seen.emplace(n, f);
+		return f;
+	}
+
+	/// The term of `f = 0 ∧ g = 0`, or of `f = 0 ∨ g = 0`, into @p f.
+	static bool join(ref& f, ref g, bool conj) {
+		f = conj ? tbdd::bdd_or(f, g) : tbdd::bdd_and(f, g);
+		return tbdd::node_count(f) <= one_term_max;
+	}
+
+	/// `f` with `∃X.n ≡ f = 0`: `∀_X` of the term of `n`, each variable as
+	/// soon as no conjunct to come holds it.
+	std::optional<ref> project(tref n) {
+		if (is_child<node>(n, tau::wff_or)) {
+			// `∃X` distributes over `∨`.
+			ref f = tbdd::T;
+			for (tref m : members<node>(n)) {
+				const std::optional<ref> g = project(m);
+				if (!g || !join(f, *g, false)) return {};
+				if (f == tbdd::F) break;
+			}
+			return f;
+		}
+		if (!is_child<node>(n, tau::wff_and)) {
+			const std::optional<ref> f = of(n);
+			if (!f) return {};
+			return tbdd::bdd_all(*f, fv_intersect<node>(n, X));
+		}
+		const auto [cs, retired] = retirement<node>(n, X, c);
+		ref f = tbdd::F;
+		for (size_t j = 0; j < cs.size() && f != tbdd::T; ++j) {
+			const std::optional<ref> g = of(cs[j]);
+			if (!g || !join(f, *g, true)) return {};
+			if (!retired[j].empty())
+				f = tbdd::bdd_all(f, retired[j]);
+		}
+		return f;
+	}
+};
+
+/// The truth of the CLOSED block `∃X.φ`, @p phi an ∧/∨ skeleton over equations of
+/// one single-atom type; `nullopt` for any other block, and past the bound. An
+/// open block keeps the lists: its one term would be one large equation, where
+/// their disjuncts are conditions on few variables each.
+template <NodeType node>
+std::optional<bool> one_bit_truth(tref phi, const block& X, ctx<node>& c) {
+	using tbdd = tau_term_bdd<node>;
+	const type_set types = types_of<node>(X);
+	if (types.size() != 1 || get_free_vars<node>(phi).size()
+		!= fv_intersect<node>(phi, X).size()) return {};
+	const auto f = one_term<node>{ X, c, *types.begin(), {} }.project(phi);
+	if (!f) return {};
+	DBG(assert(*f == tbdd::F || *f == tbdd::T);)
+	return *f == tbdd::F;
+}
+
 /// Does one choice of 0 and 1 for @p X make @p phi, an ∧/∨ skeleton over
 /// equations, hold whatever the other variables are? It is a witness then, and
 /// `∃X.φ` is `T`.
@@ -301,11 +417,16 @@ std::optional<tref> try_fast_paths(tref phi, const block& X, ctx<node>& c) {
 		&& std::ranges::none_of(types_of<node>(X), [](ba_type_id t) {
 			return pack_type_is_non_aba_omcat<node>(t); }))
 	{
-		// A choice of 0 and 1 that makes `φ` hold is a witness, found with
-		// nothing multiplied. A kept chain is emitted, not decided.
-		if (!c.keep_functional
-			&& fast_paths_detail::has_constant_witness<node>(phi, X))
+		// Two ways to decide with nothing multiplied out; a kept chain is
+		// emitted, not decided. Over a type of the two values 0 and 1 a
+		// closed block is one term. And a choice of 0 and 1 that makes `φ`
+		// hold is a witness over any algebra.
+		if (!c.keep_functional) {
+			if (const auto holds = fast_paths_detail::one_bit_truth<node>(
+				phi, X, c)) return *holds ? tau::_T() : tau::_F();
+			if (fast_paths_detail::has_constant_witness<node>(phi, X))
 				return tau::_T();
+		}
 		const std::optional<std::vector<trefs>> es =
 			project_positives<node>(phi, X, c);
 		if (!es) return std::nullopt;
@@ -632,20 +753,10 @@ struct live_unions {
 			}
 			return out;
 		}
-		// The conjuncts in EXPAND's order (§6), so that the block
-		// variables retire in `prio`'s; the last one holding a variable
-		// retires it. A kept chain needs its body whole.
-		trefs cs = members<node>(n);
-		std::ranges::stable_sort(cs, {}, [&](tref m) {
-			return prio_of<node>(innermost<node>(
-				fv_intersect<node>(m, X), c), c); });
-		std::vector<block> retired(cs.size());
-		if (algebra && !c.keep_functional) for (tref x : X)
-			for (size_t j = cs.size(); j-- > 0; )
-				if (free_in<node>(cs[j], x)) {
-					retired[j].push_back(x);
-					break;
-				}
+		// A kept chain needs its body whole.
+		auto [cs, retired] = retirement<node>(n, X, c);
+		if (!algebra || c.keep_functional)
+			for (block& xs : retired) xs.clear();
 		out.emplace_back();
 		for (size_t j = 0; j < cs.size() && !out.empty(); ++j) {
 			const std::optional<list> l = of(cs[j]);
