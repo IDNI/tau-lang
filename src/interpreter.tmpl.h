@@ -16010,7 +16010,11 @@ std::vector<given_statement<node>> interpreter<node>::given_after_(
 		for (size_t i = 0; i < j && !gone[j]; ++i) {
 			if (gone[i]) continue;
 			tref old = given[i].formula->get();
-			if (tau::subtree_equals(old, s)) {
+			// each compilation of a term names its hidden streams anew
+			if (tau::subtree_equals(old, s) || (given[i].of_term
+				&& given[j].of_term && tau::subtree_equals(
+					given[i].written->get(), given[j].written->get())))
+			{
 				// It holds since it was first given, unless a statement
 				// between the two has a say about the same output.
 				bool in_force = j >= before && !changes;
@@ -16194,9 +16198,10 @@ result<std::vector<lost_statement<node>>> interpreter<node>::lost_statements_(
 		return is_tau_impl<node>(tau::_T(), implied);
 	};
 	// A union compiled from a term, for either side: a program of one side is a
-	// program of the union. The input path a complement predicts stays the one
-	// the run has chosen.
-	auto for_some_choice = [&](tref s) {
+	// program of the union. Once a step is played it is for the side the run has
+	// chosen, as the steps can have left the other. The input path a complement
+	// predicts stays the one the run has chosen.
+	auto for_some_choice = [&](tref s, const bool either) {
 		trefs ways{ s };
 		for (const auto& [constant, value] : constants_) {
 			tref c = constant->get();
@@ -16207,7 +16212,8 @@ result<std::vector<lost_statement<node>>> interpreter<node>::lost_statements_(
 				|| !tau::get(s).find_top([&](tref n) {
 					return tau::subtree_equals(n, c); })) continue;
 			const size_t type = tau::get(c).get_ba_type();
-			const trefs values = is_hidden_prediction_constant_name(name)
+			const trefs values = !either
+				|| is_hidden_prediction_constant_name(name)
 				? trefs{ value->get() }
 				: trefs{ tau::_0(type), tau::_1(type) };
 			trefs next;
@@ -16230,7 +16236,7 @@ result<std::vector<lost_statement<node>>> interpreter<node>::lost_statements_(
 			then = parts_about(after, outs);
 		// A goal is broken by no single step, and a term by none of its
 		// clauses alone: such a statement is asked about along whole traces.
-		if (given.of_term) s = for_some_choice(s);
+		if (given.of_term) s = for_some_choice(s, given.step >= time_point);
 		tref asked = given.of_term || !is_always_only<node>(s) ? nullptr
 			: asked_of(s), step_today = nullptr, step_after = nullptr;
 		if (asked) {
