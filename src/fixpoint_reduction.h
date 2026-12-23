@@ -35,6 +35,7 @@
 //   int  fixed_step(int l)           the last step a letter over fixed
 //                                    steps alone reads
 //   int  fixed_instance(int l)       such a letter as that step reads it
+//   int  remembered(int i)           bit i as the step before set it
 //   void tick()                      called in every loop that can be long
 
 #ifndef __IDNI__TAU__FIXPOINT_REDUCTION_H__
@@ -66,6 +67,9 @@ struct reduced_arena {
 		bool system;
 		int priority;
 		std::vector<edge> edges;
+		/// Of a system vertex: the bits that the next step reads, each with
+		/// the letter that is its value (L::remembered).
+		std::vector<std::pair<int, int>> bits = {};
 	};
 	static constexpr size_t system_wins = 0, environment_wins = 1;
 	std::vector<vertex> v;
@@ -117,7 +121,8 @@ reduced_arena step_by_step(const reduced_arena& a, Tick tick) {
 		std::vector<reduced_arena::edge> edges;
 		for (const auto& e : a.v[plays].edges) edges.push_back({ e.label,
 			at(e.dst, layer, a.v[x].system ? step + 1 : step) });
-		out.v[ids.at({ x, layer, step })].edges = std::move(edges);
+		auto& v = out.v[ids.at({ x, layer, step })];
+		v.edges = std::move(edges), v.bits = a.v[plays].bits;
 	}
 	return out;
 }
@@ -224,16 +229,27 @@ public:
 	/// wins or of a weaker one that it loses: won(a) says whether it wins the
 	/// game a, nullopt when that is not known. Every strategy that wins this
 	/// game wins the expression too. other(work) may give another game the
-	/// caller takes in place of it, made with at most that work.
-	template <typename Won, typename Other>
+	/// caller takes in place of it, made with at most that work. With
+	/// @p on_bits, the game with bits is played before those: on_bits(a, work)
+	/// is as won(a), but plays with at most that work, and where it answers
+	/// the game is a vertex that its winner wins.
+	template <typename Won, typename Other, typename On_bits>
 	std::optional<reduced_arena> game(const clause_expr& c, Won won,
-		Other other, size_t small)
+		Other other, size_t small, On_bits on_bits)
 	{
 		const int_vector<asked_clause> written = starts_;
 		// the other games of a round take at most a few times its work
 		for (size_t work = first_work_;; work *= 4) {
 			auto a = game_within(c, work);
 			if (refused_ || (a && a->v.size() <= small)) return a;
+			if (auto b = game_with_bits(c, work);
+				b && !flags_.empty() && (!a || b->v.size() < a->v.size() / 2))
+					if (const auto wins = on_bits(*b, work)) {
+						reduced_arena out = sinks();
+						out.init = *wins ? reduced_arena::system_wins
+							: reduced_arena::environment_wins;
+						return out;
+					}
 			for (bool now : { true, false }) {
 				auto b = without_waits(c, won, work, now,
 					a ? a->v.size() / 2 : no_limit);
@@ -254,6 +270,16 @@ public:
 		most_work_ = work;
 		return made(c);
 	}
+	/// The same game with the flags in bits that the player remembers, not in
+	/// its vertices: a vertex says what is won, the bits what is asked.
+	std::optional<reduced_arena> game_with_bits(const clause_expr& c,
+		size_t work)
+	{
+		in_bits_ = true;
+		auto a = game_within(c, work);
+		in_bits_ = false;
+		return a;
+	}
 	/// Whether the other game() is one, as far as the first work on it shows.
 	bool has_game(const clause_expr& c) {
 		most_work_ = first_work_;
@@ -268,6 +294,7 @@ private:
 	int longest_;
 	size_t first_work_;
 	const char* refused_ = nullptr;
+	bool in_bits_ = false; // the flags are bits, see game_with_bits
 
 	// The work spent on a game, and the most it may take: past that none is
 	// made, and what the functions below return is not used.
@@ -2049,11 +2076,17 @@ private:
 	}
 
 	using flags_t = int_vector<bool>;
-	// the stretch the step is in and the flags before it
+	// the stretch the step is in and the flags before it; with the flags in
+	// bits, whether it is the first step, before which none is set
 	struct state {
 		int step;
 		flags_t flags;
+		bool first = false;
 	};
+	int flag_before(int i, const state& s) {
+		return !in_bits_ ? int{ s.flags[i] }
+			: s.first ? 0 : l_.remembered(i);
+	}
 
 	// the letters the formulas say at the state read last, each with the
 	// number of its reading
@@ -2071,7 +2104,7 @@ private:
 		int v = 0;
 		switch (f.k) {
 		case op::letter: v = f.a; break;
-		case op::before: v = s.flags[f.a] ? 1 : 0; break;
+		case op::before: v = flag_before(f.a, s); break;
 		case op::now: v = next_flag(f.a, s); break;
 		case op::neg: v = l_.neg(value_at(f.a, s)); break;
 		case op::conj: v = l_.conj(value_at(f.a, s), value_at(f.b, s)); break;
@@ -2082,8 +2115,10 @@ private:
 	}
 	int next_flag(int i, const state& s) {
 		const int b = value_at(flags_[i].b[s.step], s);
-		return !s.flags[i] ? b
-			: l_.disj(b, value_at(flags_[i].a[s.step], s));
+		const int before = flag_before(i, s);
+		if (before == 0) return b;
+		const int a = value_at(flags_[i].a[s.step], s);
+		return l_.disj(b, before == 1 ? a : l_.conj(before, a));
 	}
 	// the flags that instances read from stretch t on
 	int_vector<int> flags_in(const int_vector<int>& row, int t) {
@@ -2392,12 +2427,33 @@ private:
 				const key at = todo.back();
 				todo.pop_back();
 				s.step = at.first;
-				for (int i : at.second) s.flags[i] = true;
+				// with the flags in bits, {} is the first step and {0} later
+				s.first = in_bits_ && at.second.empty();
+				if (!in_bits_) for (int i : at.second) s.flags[i] = true;
 				read_next_state();
+				if (in_bits_) {
+					auto& bits = a.v[system_of.at(at)].bits;
+					for (int f : flags_read(row, repeats(s.step) ? s.step
+						: std::min(s.step + 1, last_)))
+							bits.emplace_back(f, next_flag(f, s));
+				}
 				edges_to edges;
 				const int v = value_at(rows_[row][s.step], s);
 				// the step before one of stretch `next`, where `when` holds
 				auto step = [&](int when, int next) {
+					if (in_bits_) {
+						const int yes = l_.conj(when, v);
+						const int no = l_.conj(when, l_.neg(v));
+						const bool never = k == about::event && std::all_of(
+							rows_[row].begin() + next, rows_[row].end(),
+							[&](int x) { return x == false_; });
+						edges.add(l_, yes, k == about::event
+							? reduced_arena::system_wins
+							: vertex({ next, { 0 } }, true));
+						return edges.add(l_, no, never
+							? reduced_arena::environment_wins
+							: vertex({ next, { 0 } }, false));
+					}
 					// the flags of the next step, those with one letter at once
 					std::map<int, std::vector<int>> flags_by;
 					for (int f : flags_read(row, next))
@@ -2439,7 +2495,7 @@ private:
 					step(l_.neg(l_.clock()), s.step);
 					step(l_.clock(), s.step + 1);
 				} else step(1, std::min(s.step + 1, last_));
-				for (int i : at.second) s.flags[i] = false;
+				if (!in_bits_) for (int i : at.second) s.flags[i] = false;
 				a.v[system_of.at(at)].edges = edges.all();
 			}
 		}
@@ -2453,10 +2509,13 @@ private:
 		for (int i = 0; i < last_; ++i) clocked = clocked || repeats(i);
 		if (!clocked) return a;
 		const size_t n = a.v.size();
+		auto reads = [&](int l) {
+			return l_.clocked(l, false) != l_.clocked(l, true); };
 		auto reads_clock = [&](size_t x) {
-			return std::any_of(a.v[x].edges.begin(), a.v[x].edges.end(),
-				[&](const auto& e) { return l_.clocked(e.label, false)
-					!= l_.clocked(e.label, true); });
+			return std::ranges::any_of(a.v[x].edges, [&](const auto& e) {
+					return reads(e.label); })
+				|| std::ranges::any_of(a.v[x].bits, [&](const auto& b) {
+					return reads(b.second); });
 		};
 		a.steady.assign(n, true);
 		for (size_t x = 0; x < n; ++x) if (reads_clock(x)) a.steady[x] = false;
@@ -2475,6 +2534,7 @@ private:
 			reduced_arena::vertex now = a.v[a.v[x].edges[0].dst];
 			std::erase_if(now.edges, [&](auto& e) {
 				return (e.label = l_.clocked(e.label, last)) == 0; });
+			for (auto& [_, l] : now.bits) l = l_.clocked(l, last);
 			const size_t id = a.v.size();
 			a.v.push_back({ false, a.v[x].priority, { { 1, id + 1 } } });
 			a.v.push_back(std::move(now));
@@ -2510,6 +2570,7 @@ private:
 		for (size_t x = 0; x < n; ++x) {
 			if (!a.steady[x]) a.v[x].edges.clear();
 			for (auto& e : a.v[x].edges) e.label = l_.clocked(e.label, true);
+			for (auto& [_, l] : a.v[x].bits) l = l_.clocked(l, true);
 		}
 		if (!std::all_of(at.begin(), at.end(),
 			[&](size_t x) { return a.steady[x]; }))
@@ -2655,6 +2716,10 @@ private:
 			};
 			with(with, 1, s.left, 0);
 			a.v[id].edges = edges.all();
+			std::map<int, int> bits;
+			for (size_t x : s.at) bits.insert(one.v[x].bits.begin(),
+				one.v[x].bits.end());
+			a.v[id].bits.assign(bits.begin(), bits.end());
 		}
 		return a;
 	}
@@ -2850,7 +2915,7 @@ private:
 				return finer;
 			};
 			split([&](size_t x) { return std::tuple(std::min<size_t>(x, 2),
-				a.v[x].system, level[x]); });
+				a.v[x].system, level[x], a.v[x].bits); });
 			while (split([&](size_t x) { tick();
 				return signature{ group[x], moves(a, x, group) }; }));
 			reduced_arena q;
@@ -2860,7 +2925,7 @@ private:
 				if (made[group[x]]) continue;
 				made[group[x]] = true;
 				auto& v = q.v[group[x]];
-				v.system = a.v[x].system;
+				v.system = a.v[x].system, v.bits = a.v[x].bits;
 				v.priority = v.system ? 0 : level[x];
 				for (const auto& [y, label] : moves(a, x, group))
 					v.edges.push_back({ label, y });
@@ -2885,13 +2950,13 @@ private:
 		for (size_t x = 0; x < n; ++x) members[c.of[x]].push_back(x);
 		std::vector<size_t> as(n);
 		for (size_t x = 0; x < n; ++x) as[x] = x;
-		std::map<std::pair<bool, std::vector<std::pair<size_t, int>>>, size_t>
-			ids;
+		std::map<std::tuple<bool, std::vector<std::pair<int, int>>,
+			std::vector<std::pair<size_t, int>>>, size_t> ids;
 		bool joined = false;
 		for (size_t k = 0; k < members.size(); ++k) for (size_t x : members[k])
 		{
 			const auto [it, fresh] = ids.try_emplace({ a.v[x].system,
-				moves(a, x, as) }, x);
+				a.v[x].bits, moves(a, x, as) }, x);
 			if (!fresh && !c.cyclic[k]) as[x] = it->second, joined = true;
 		}
 		if (!joined) return false;

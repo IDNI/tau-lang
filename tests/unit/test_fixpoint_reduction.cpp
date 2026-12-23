@@ -147,6 +147,7 @@ public:
 		for (const atom_t& a : atoms_in(x))
 			if (a.k != kind::read) at.insert({ a.b, a.b + 1 });
 	}
+	int remembered(int i) { return atom({ kind::bit, i, 0 }); }
 	int clock() { return atom({ kind::clock, 0, 0 }); }
 	int clocked(int x, bool last) {
 		return replaced(x, [&](const atom_t& a) {
@@ -166,6 +167,14 @@ public:
 		return y;
 	}
 	void tick() {}
+	// x where the bits have these values
+	int known(int x, const std::map<int, bool>& bits) {
+		return replaced(x, [&](const atom_t& a) {
+			if (a.k != kind::bit) return atom(a);
+			REQUIRE_MESSAGE(bits.contains(a.a), "a bit was set a step before");
+			return int{ bits.at(a.a) };
+		});
+	}
 
 	// word(name, step) is the value of a stream at a step
 	template <typename W>
@@ -182,7 +191,7 @@ public:
 
 private:
 	// `early` is a read of a step before the first
-	enum class kind { read, fixed, time, early, clock };
+	enum class kind { read, fixed, time, early, clock, bit };
 	struct atom_t {
 		kind k;
 		int a, b;
@@ -401,7 +410,8 @@ struct game {
 		arena = r.game(clauses(s), [&](const reduced_arena& a) {
 			arena = a;
 			return std::optional<bool>(realizable(*this));
-		}, [](size_t) { return std::optional<reduced_arena>(); }, small);
+		}, [](size_t) { return std::optional<reduced_arena>(); }, small,
+			[](const reduced_arena&, size_t) { return std::optional<bool>(); });
 		if (l.before_start) arena.reset();
 	}
 	// the operands of the conjunctions and disjunctions on top, each asked at
@@ -431,6 +441,14 @@ struct game {
 			{ std::move(c), asked(reading.trace()) } };
 		solve(c);
 	}
+	// the game with bits, those put into its vertices
+	static game on_bits(const spec& s, int longest = 64) {
+		game g(longest);
+		g.arena = g.r.game_with_bits(g.clauses(s), SIZE_MAX);
+		if (g.l.before_start) g.arena.reset();
+		if (g.arena) g.arena = without_bits(step_by_step(*g.arena, [] {}), g.l);
+		return g;
+	}
 	// the vertex an environment vertex plays as at a step
 	size_t played(size_t at, int step) const {
 		for (const auto& layer : arena->layers) {
@@ -444,6 +462,49 @@ struct game {
 	}
 
 private:
+	explicit game(int longest) : r(l, longest) {}
+	static reduced_arena without_bits(const reduced_arena& a, letters& l) {
+		using values = std::map<int, bool>;
+		reduced_arena out;
+		out.v = { a.v[0], a.v[1] };
+		std::map<std::pair<size_t, values>, size_t> ids;
+		std::vector<std::pair<size_t, values>> todo;
+		auto at = [&](size_t x, const values& bits) {
+			if (x < 2) return x;
+			const auto [it, fresh] = ids.try_emplace({ x, bits }, out.v.size());
+			if (fresh) todo.emplace_back(x, bits),
+				out.v.push_back({ a.v[x].system, a.v[x].priority, {} });
+			return it->second;
+		};
+		out.init = at(a.init, {});
+		while (!todo.empty()) {
+			const auto [x, bits] = todo.back();
+			todo.pop_back();
+			const auto& v = a.v[x];
+			std::vector<reduced_arena::edge> edges;
+			for (const auto& e : v.edges) {
+				auto with = [&](auto& self, int label, values next, size_t i)
+					-> void
+				{
+					if (label == 0) return;
+					if (i == v.bits.size()) {
+						edges.push_back({ label,
+							at(e.dst, v.system ? next : bits) });
+						return;
+					}
+					const int b = l.known(v.bits[i].second, bits);
+					for (bool is : { false, true }) {
+						next[v.bits[i].first] = is;
+						self(self, l.conj(label, is ? b : l.neg(b)), next,
+							i + 1);
+					}
+				};
+				with(with, l.known(e.label, bits), {}, 0);
+			}
+			out.v[ids.at({ x, bits })].edges = std::move(edges);
+		}
+		return out;
+	}
 	clause clauses(const spec& s) {
 		clause c{ s.all ? clause::kind::all : clause::kind::any, -1, {} };
 		for (const auto& [f, start] : s.clauses) c.of.push_back(
@@ -964,6 +1025,31 @@ size_t check_words(generator g, size_t specs, size_t words, int longest = 64) {
 	return reduced;
 }
 
+// The same for the game with bits, which has the winner of the other; the
+// specifications reduced and those with bits. The solver plays no step far
+// back.
+std::pair<size_t, size_t> check_bits(generator g, size_t specs, size_t words,
+	int longest = 64)
+{
+	size_t reduced = 0, with = 0;
+	while (specs--) {
+		const spec s = g.specification();
+		const std::string shown = text(s);
+		CAPTURE(shown);
+		const game whole(s, longest);
+		const game built = game::on_bits(s, longest);
+		REQUIRE(whole.arena.has_value() == built.arena.has_value());
+		if (!whole.arena) continue;
+		++reduced, with += whole.r.flags() > 0;
+		if (!agrees(built, s, g.rng, words, g.far)) {
+			CHECK_MESSAGE(false, "the game with bits and the meaning differ");
+			return { reduced, with };
+		}
+		if (!g.far) CHECK(realizable(built) == realizable(whole));
+	}
+	return { reduced, with };
+}
+
 // every game of the clauses fixpoint_reading writes, on random words; over
 // finite traces, a word for each of their lengths
 size_t check_reading(generator g, size_t specs, size_t words, bool finite) {
@@ -1074,6 +1160,16 @@ TEST_SUITE("the game of a reduced formula follows its meaning") {
 		generator g{ std::mt19937(7), 1, 10, 10 };
 		g.same = 40;
 		CHECK(check_words(g, 400, 60) == 400);
+	}
+	TEST_CASE("what is asked in bits, not in vertices") {
+		generator g{ std::mt19937(8), 1, 10, 10 };
+		g.past_over = 20;
+		const auto [reduced, with] = check_bits(g, 400, 60);
+		CHECK(reduced == 400);
+		CHECK(with > 100);
+		// stretches of steps that read alike
+		g.far = 12;
+		CHECK(check_bits(g, 200, 60, 1).first == 200);
 	}
 	TEST_CASE("a stronger or a weaker formula with the same winner") {
 		for (unsigned work : { 1u, 300u, 3000u }) {
