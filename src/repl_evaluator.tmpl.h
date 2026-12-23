@@ -4012,6 +4012,7 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 			const size_t stop = result.parse_error.at_eof()
 				? filt.size()
 				: std::min(result.parse_error.loc, filt.size());
+			const typed_text_scope typed(filt, &is_declared_stream<node>);
 			std::string hint = classify_parse_error<node>(filt,
 				declared, { .offset = stop });
 			error = true;

@@ -115,7 +115,8 @@ A call is short for its body, so the pass puts the body there
 (`write_calls_out`) and starts the formula as if it had been typed so. A definition
 that says the same at every step keeps its calls, and so does everything that reads
 no step back: a long specification of plain definitions is not written out at the
-parse. A recurrence has no such text and is still refused, and so is a call at other
+parse. Values that are decided together have one start (`start_lookback_beside`), so a
+call in one of them is written out as well where another looks back. A recurrence has no such text and is still refused, and so is a call at other
 types than its definition was read with, since the evaluation infers the types of
 both together.
 
@@ -245,11 +246,12 @@ chooses, over finite traces as over infinite ones.
   step whether it has a name or not, beside a call of a recurrence, and when a stored
   formula is run. The start writes out a call whose body it has to move, and that text
   is delayed at the parse, so there the question is asked of the text with these calls
-  written out. The shared delay stays for a formula given to the API that calls a
-  registered definition the start leaves in place, since it is delayed before its calls
-  are expanded, for a specification with a quantifier over a temporal operator, and where
-  a since or a trigger stands in a statement that reads ahead: it would range over the
-  steps the delay adds.
+  written out. The one formula whose calls are written out only for this question is
+  one given to the API that calls a registered definition (`calls_written_for_updates`),
+  as it is delayed before they are expanded; with a call that has no text it keeps the
+  shared delay. So do a specification with a quantifier over a temporal operator, and
+  one where a since or a trigger stands in a statement that reads ahead: it would range
+  over the steps the delay adds.
 - The rules inside one `always` are split first, `always (a && b)` into two statements,
   and also below a condition, a choice, a negation or an `all`
   (`parts_by_reads_ahead`): `c -> (a && b)` is `(c -> a) && (c -> b)`. The start at step

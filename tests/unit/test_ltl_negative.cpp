@@ -501,9 +501,9 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 		CHECK(hint_at("sat always (pay[t] -@> buy[t])")
 			== "`->`" + tail + "`pay[t] = 1`");
 		CHECK(hint_at("sat always (pay[t] &@& buy[t])")
-			== "`&&`" + tail + "`pay[t] = 1`");
+			== "`&&`" + tail + "`pay[t] = 1`, or join values by `&`");
 		CHECK(hint_at("sat always (pay[t] |@| buy[t])")
-			== "`||`" + tail + "`pay[t] = 1`");
+			== "`||`" + tail + "`pay[t] = 1`, or join values by `|`");
 		CHECK(hint_at("sat always (pay[t] <@-> buy[t])")
 			== "`<->`" + tail + "`pay[t] = 1`");
 		// a part of a longer value is not named
@@ -582,6 +582,174 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 			.ends_with("; a yes/no value has the type bv[1]"));
 		CHECK(classify_parse_error<N>("sat G o1[t]:mytype = = 1")
 			.ends_with(")"));
+	}
+
+	// The example is of a type the pack has.
+	TEST_CASE("NEG-HINT-19: a type of numbers of the pack") {
+		using names = std::vector<std::string_view>;
+		CHECK(number_type_note(names{ "tau", "sbf", "bv", "int" })
+			== ": write a type of numbers, as in `x:int[8]`");
+		CHECK(number_type_note(names{ "tau", "bv" })
+			== ": write a type of numbers, as in `x:bv[8]`");
+		CHECK(number_type_note(names{ "tau", "sbf", "qint" }).empty());
+		CHECK(number_type_note(names{}).empty());
+	}
+
+	// `Total` starts with T, the true formula, so it is a syntax error.
+	TEST_CASE("NEG-HINT-19: a stream without its step where the parser stops") {
+		const std::string total = "the stream Total is read at a step, as "
+			"Total[t]";
+		{
+			const typed_text_scope typed("", [](const std::string& n) {
+				return n == "Total" || n == "openTime" || n == "pay"
+					|| n == "HotTap"; });
+			CHECK(hint_at("sat G Total@ = 1") == total);
+			CHECK(hint_at("sat G (Total @= 1)") == total);
+			CHECK(hint_at("sat G (o1[t] = Total@)") == total);
+			CHECK(hint_at("sat G Total@:bv[1] = 1") == total);
+			CHECK(hint_at("sat G (Total[t] = 1 @2)") != total);
+			CHECK(hint_at("sat Total(x) @2") != total);
+			CHECK(hint_at("sat G (Totals@ = 1)") != total);
+			CHECK(hint_at("sat G (openTime@ = 1)") == "the stream openTime "
+				"is read at a step, as openTime[t]");
+			CHECK(hint_at("sat Total @= 1") == total);
+			// declared, `HotTap[t]` is the stream and no operator
+			CHECK(hint_at("sat G (HotTap@ = 1)") == "the stream HotTap is "
+				"read at a step, as HotTap[t]");
+			// declared once more, with a fault, or bound by a quantifier
+			for (const char* line : { "Total @sbf := out console",
+				"Total @= out console", "Total @= in console",
+				"sat G ex Total@ (Total = 1)", "sat G (pay @mod 3 = 1)" })
+					CHECK(!hint_at(line).contains("at a step"));
+		}
+		CHECK(hint_at("Total : bv[1] := out console.\nG Total@ = 1.") == total);
+		CHECK(hint_at("sat G Total@ = 1") != total);
+		// wherever and however it is declared
+		for (const char* line : {
+			"a : sbf := in console.Total : sbf := out console.\nG Total@ = 1.",
+			"Total : sbf\n:= out console.\nG Total@ = 1.",
+			"Total : sbf :=\n\tout console.\nG Total@ = 1.",
+			"Total : bv[8] := in file(\"a.in\").\r\nG Total@ = 1.",
+			"Total:float[8,24]:=in console.\nG Total@ = 1.",
+			"Total := out console.\nG Total@ = 1.",
+			"G Total@ = 1.\nTotal : sbf := out" })
+				CHECK(hint_at(line) == total);
+		// another name is declared, or a definition begins like a direction
+		for (const char* line : { "MyTotal : sbf := out console.\nG Total@ = 1.",
+			"Totals : sbf := out console.\nG Total@ = 1.",
+			"Total : sbf := inner(x).\nG Total@ = 1.",
+			"Total : sbf\nb := in console.\nG Total@ = 1.",
+			"Total : bv[8 := in console.\nG Total@ = 1." })
+				CHECK(hint_at(line) != total);
+	}
+
+	TEST_CASE("NEG-HINT-19: a minus before a value") {
+		const std::string minus = "the opposite of a value is written "
+			"`neg(x)`, and a negative number of a signed type `{-5}`";
+		for (const char* line : { "sat ex x:int[8] y = @-x",
+			"sat ex x:int[8] x = @-{5}", "sat ex x:int[8] x * @-{1} = y",
+			"sat ex x:int[8] x = @- (x + y)", "sat ex x:int[8] abs(@-x) = x",
+			"sat ex x:int[8] max(x, @-y) = x", "sat ex x:int[8] x - @-x = 0",
+			"sat ex x:int[8] x < @-<:c>" })
+				CHECK(hint_at(line) == minus);
+		for (const char* line : { "sat x[@-1] = 0", "sat o1[t - @-1] = 0",
+			"sat x = @-> y = 0", "sat x-@-", "sat x = @-", "sat x = @- = y" })
+				CHECK(hint_at(line) != minus);
+		// `ex x -x` is a product, less x
+		const typed_text_scope typed("sat ex x:int[8] -x = {5}");
+		CHECK(free_variable_word_note({ "e", "x" }) == "The opposite of a "
+			"value is written `neg(x)`: a `-` behind `ex x:int[8]` subtracts.");
+	}
+
+	TEST_CASE("NEG-HINT-19: a sign of printed logic") {
+		CHECK(hint_at("sat G o1[t] @\u2260 0") == "`\u2260` is written `!=`");
+		CHECK(hint_at("sat @\u2200x x = x") == "`\u2200` is written `all`, as in `all x (...)`");
+		CHECK(hint_at("sat G (x = 0 @\u2192 y = 0)")
+			== "`\u2192` is written `->`");
+		CHECK(hint_at("sat @\u00acx = 0") == "`\u00ac` is written `!` before a "
+			"formula, and `x'` for a value x");
+		CHECK(!hint_at("sat x = @\u00e9").contains("is written"));
+		CHECK(!hint_at("sat x = { a @\u2260 b }:sbf").contains("is written"));
+		CHECK(hint_at("sat x = { a }:sbf && y @\u2260 0")
+			== "`\u2260` is written `!=`");
+	}
+
+	TEST_CASE("NEG-HINT-19: the complement of a value") {
+		const std::string tail = "`, and `!` negates a formula",
+			head = "the complement of a value is written `";
+		CHECK(hint_at("sat G o1[t] = @!i1[t]") == head + "i1[t]'" + tail);
+		CHECK(hint_at("sat G o1[t] = @~i1[t]") == head + "i1[t]'" + tail);
+		CHECK(hint_at("sat G o1[t] = (@! x)") == head + "x'" + tail);
+		CHECK(hint_at("sat G o1[t] = x & @!(y | z)") == head + "x'" + tail);
+		CHECK(hint_at("sat G o1[t] = @!f(y)") == head + "x'" + tail);
+		CHECK(hint_at("sat @~(x = 0)") == head + "x'" + tail);
+		for (const char* line : { "sat x @!== 1", "sat x = @!= 1",
+			"sat G (x = 1 !@!)", "sat x = @!)",
+			"sat x = 1 @! y = 0", "sat x = @" })
+				CHECK(!hint_at(line).contains("complement"));
+	}
+
+	TEST_CASE("NEG-HINT-19: a multiple of the step") {
+		const std::string step = "a step is a number, or `t` plus or minus a "
+			"number, as in `x[t-1]`: no multiple of `t`";
+		for (const char* line : { "sat G o1[2@t] = 0", "sat G o1[t@*2] = 0",
+			"sat G o1[2*@t] = 0", "sat G o1[2 * @t] = 0",
+			"sat G o1[t @* 2] = 0", "sat G o1[t@/2] = 0" })
+				CHECK(hint_at(line) == step);
+		for (const char* line : { "sat G o1[t+@] = 0", "sat G x @* 2] = 0",
+			"sat G [t@* 2 = 0]", "sat ex x:bv[8@/2] x = 0",
+			"sat ex x:bv[8@t] x = 0", "sat ex x:K[2@t] x = 0",
+			"sat ex x (bv[8@t]) x = 0", "sat G o1[2@time] = 0" })
+				CHECK(hint_at(line) != step);
+	}
+
+	TEST_CASE("NEG-HINT-19: a constraint beside a formula") {
+		CHECK(hint_at("sat G [t = 0] @o1[t] = 0") == "`[t = 0]` is a formula "
+			"of its own: what holds then follows `->`, as in `G ([t = 0] -> "
+			"...)`");
+		CHECK(hint_at("sat G ([t > 3] @(x = 0))").starts_with("`[t > 3]` is"));
+		for (const char* line : { "sat G o1[t] @o2[t] = 0", "sat G x[3] @y = 0",
+			"sat [t = 0] @and o1[t] = 0", "sat G [t = 0] @= 0" })
+				CHECK(!hint_at(line).contains("of its own"));
+	}
+
+	TEST_CASE("NEG-HINT-19: a choice") {
+		const std::string values = "`C ? A : B` chooses between formulas, not "
+			"between values: write `(C ? x = a : x = b)`", alone = "`C ? A : "
+			"B` has two branches: with one alone it is written `C -> A`";
+		CHECK(hint_at("sat G (i1[t] = 0 ? 1 : @0) = o1[t]") == values);
+		CHECK(hint_at("sat G (i1[t] = 0 ? o1[t] = 0@)") == alone);
+		CHECK(hint_at("sat i1[0] = 0 ? o1[0] = 0@") == alone);
+		for (const char* line : { "sat G (x = 0 ? y = 0 : y = 1 @1)",
+			"sat G (x = 0 ? y = 0 : @)", "sat G (x = 0 ? @)",
+			"sat (x = 0 ? y:sbf = 0 : y = 1) @z", "sat (x ? y = 0@)" })
+		{
+			CHECK(hint_at(line) != values);
+			CHECK(hint_at(line) != alone);
+		}
+	}
+
+	TEST_CASE("NEG-HINT-19: variables with a full stop behind them") {
+		CHECK(hint_at("sat ex x, y.@ x = y") == "the formula of a quantifier "
+			"follows its variables without a `.`, as in `ex x, y (...)`");
+		CHECK(hint_at("sat all x:bv[8], y:sbf.@ x = y").contains(
+			"`all x:bv[8], y:sbf (...)`"));
+		CHECK(hint_at("sat ex x, y: sbf@. x = y").contains(
+			"`ex x, y: sbf (...)`"));
+		CHECK(hint_at("sat ex x : bv[8]@. x = 0").contains(
+			"`ex x : bv[8] (...)`"));
+		for (const char* line : { "sat x = 0, y.@ x = y", "sat ex x f@. x = 0",
+			"sat ex x (x = 0 && y@. x)" })
+				CHECK(!hint_at(line).contains("quantifier follows"));
+	}
+
+	TEST_CASE("NEG-HINT-19: values joined by the operator of formulas") {
+		CHECK(hint_at("sat G o1[t] = i1[t] || i2[t]@").ends_with(
+			", as in `i2[t] = 1`, or join values by `|`"));
+		CHECK(hint_at("sat G ((i1[t] |@| i2[t]) = 1)").ends_with(
+			", as in `i1[t] = 1`, or join values by `|`"));
+		CHECK(hint_at("sat G (i1[t] = 1 -> i2[t]@)").ends_with(
+			", as in `i2[t] = 1`"));
 	}
 
 	// The letters of a word are its free variables; the typed text tells

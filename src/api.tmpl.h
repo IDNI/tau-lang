@@ -1121,10 +1121,25 @@ template <NodeType node, typename T>
 void add_parse_hint(result<T>& r, const std::string& text,
 	size_t stop = std::string::npos)
 {
+	const typed_text_scope typed(text, &is_declared_stream<node>);
 	std::string hint = command_in_specification_note(text, stop);
 	if (hint.empty())
 		hint = classify_parse_error<node>(text, {}, { .offset = stop });
 	if (!hint.empty()) r.error(code::parse_error, "Hint: " + hint);
+}
+
+// Adds to the errors of @p r, whose specification @p text was refused because
+// one of its statements is a term, that this is a command of the REPL:
+// `set charvar off.` reads as a product of variables.
+template <typename T>
+void add_command_statement_hint(result<T>& r, const std::string& text) {
+	const report& rep = r.report();
+	if (std::ranges::none_of(rep.nodes(), [&rep](const auto& n) {
+		return rep.str(n.key).starts_with(several_statements_with_a_term); }))
+			return;
+	const std::string note = command_in_specification_note(text,
+		std::string::npos);
+	if (!note.empty()) r.error(code::parse_error, "Hint: " + note);
 }
 
 template <NodeType node>
@@ -1145,9 +1160,13 @@ result<tref> api<node>::get_spec(const std::string& src, bool as_written,
 			DBG(assert(r.is_well_formed());)
 			return r;
 		}
-		TAU_TRY(tref s, spec.get());
-		if (!s) r.error(code::parse_error, messages::failed_to_parse_spec);
-		else r = s;
+		const auto s = r.merge_take(spec.get());
+		if (!s) {
+			add_command_statement_hint(r, src);
+			return r;
+		}
+		if (!*s) r.error(code::parse_error, messages::failed_to_parse_spec);
+		else r = *s;
 		DBG(assert(r.is_well_formed());)
 		return r;
 	});

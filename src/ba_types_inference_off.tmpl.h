@@ -1862,8 +1862,8 @@ struct off_typer {
 					const size_t xt = segs[x].type;
 					if (!xt) continue;
 					if (!off_arith_type<node>(xt)) {
-						fail("The type " + ba_types<node>::name_or_invalid(xt)
-							+ " has no arithmetic operations (value="
+						fail(no_arithmetic_message<node>(
+							ba_types<node>::name_or_invalid(xt)) + " (value="
 							+ off_str<node>(itm(c.item).bf) + ")");
 						return;
 					}
@@ -1978,8 +1978,8 @@ struct off_typer {
 			const size_t t = segs[x].type;
 			if (!t) continue;
 			if (!off_arith_type<node>(t)) {
-				fail("The type " + ba_types<node>::name_or_invalid(t)
-					+ " has no arithmetic operations (value="
+				fail(no_arithmetic_message<node>(
+					ba_types<node>::name_or_invalid(t)) + " (value="
 					+ off_str<node>(itm(c.item).bf) + ")");
 				return false;
 			}
@@ -2863,8 +2863,8 @@ struct off_typer {
 			size_t t = segs[find(c.r)].type;
 			if (!t || segs[find(c.r)].zero) continue;
 			if (!off_arith_type<node>(t)) {
-				fail("The type " + ba_types<node>::name_or_invalid(t)
-					+ " has no arithmetic operations (value="
+				fail(no_arithmetic_message<node>(
+					ba_types<node>::name_or_invalid(t)) + " (value="
 					+ off_str<node>(itm(c.item).bf) + ")");
 				return;
 			}

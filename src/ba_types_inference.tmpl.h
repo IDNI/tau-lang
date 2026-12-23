@@ -772,26 +772,42 @@ std::optional<std::pair<tref, point_misuse>> point_type_misuse(tref& n) {
 	return bad;
 }
 
-// What to write where a signed and an unsigned type of one algebra meet
-// (`x:int[4] < y:bv[4]`): the cast that says which number is meant. Empty for
-// any other two types.
+// What to write where two types of numbers of one algebra meet: a signed and an
+// unsigned one (`x:int[4] < y:bv[4]`), the cast that says which number is
+// meant; two widths (`x:bv[8] = y:bv[16]`), the cast to the wider. Empty for any
+// other two types.
 template <NodeType node>
 std::string mixed_readings_hint(size_t a, size_t b) {
 	const auto algebra = pack_owner_index<node>(a);
-	if (!algebra || algebra != pack_owner_index<node>(b)
-		|| pack_ends_order<node>(a) == pack_ends_order<node>(b)) return {};
-	const size_t s = pack_ends_order<node>(a) ? b : a, u = s == a ? b : a;
+	if (!algebra || algebra != pack_owner_index<node>(b)) return {};
 	auto width = [](size_t t) -> size_t {
 		tref tt = ba_types<node>::type_tree_or_null(t);
 		return tt ? pack_type_width<node>(t, tt).value_or(0) : 0;
 	};
+	auto with_width = [](size_t t, size_t w) {
+		return pack_type_with_width<node>(t, static_cast<unsigned short>(
+			std::min<size_t>(w, 0xffff))); };
+	auto name_of = [](size_t t) {
+		std::string name = ba_types<node>::name_or_invalid(t);
+		if (!name.empty() && name.front() == ':') name.erase(0, 1);
+		return name;
+	};
+	if (pack_ends_order<node>(a) == pack_ends_order<node>(b)) {
+		const size_t wa = width(a), wb = width(b);
+		if (!wa || !wb || wa == wb) return {};
+		const size_t wide = wa > wb ? a : b, narrow = wide == a ? b : a;
+		const auto widened = with_width(narrow, std::max(wa, wb));
+		// two types of one family only: no whole number beside a fraction
+		return !widened || *widened != wide ? std::string()
+			: ". Two widths meet through a cast: `(" + name_of(wide)
+				+ ")` before the narrower value keeps its number";
+	}
+	const size_t s = pack_ends_order<node>(a) ? b : a, u = s == a ? b : a;
 	const size_t ws = width(s), wu = width(u);
 	if (!ws || !wu) return {};
-	const auto both = pack_type_with_width<node>(s, static_cast<unsigned
-		short>(std::min<size_t>(std::max(ws, wu + 1), 0xffff)));
+	const auto both = with_width(s, std::max(ws, wu + 1));
 	if (!both) return {};
-	std::string name = ba_types<node>::name_or_invalid(*both);
-	if (!name.empty() && name.front() == ':') name.erase(0, 1);
+	const std::string name = name_of(*both);
 	return ". A signed and an unsigned value meet through a cast: `(" + name
 		+ ")` on both keeps the numbers";
 }
@@ -2219,8 +2235,11 @@ void inference_error_message(
 		emit(code::type_error, "Incompatible type information in "
 			+ element_of(inference_err.element)
 			+ ", expected " + expected + ", found " + found + source
-			+ mixed_readings_hint<node>(inference_err.expected,
-				inference_err.found));
+			// without another element one name has two types, and no cast
+			// helps
+			+ (inference_err.other ? mixed_readings_hint<node>(
+				inference_err.expected, inference_err.found)
+				: std::string()));
 		if (diagnostics) diagnostics->append(std::move(inference_err.detail));
 		else if (inference_err.detail.has_error())
 			LOG_ERROR << inference_err.detail;
@@ -2279,6 +2298,13 @@ std::optional<inference_error> open_function_scope(
 			std::holds_alternative<inference_error>(typed))
 		return std::get<inference_error>(typed);
 	return std::nullopt;
+}
+
+// The message for arithmetic over the type named @p type, which has none.
+template <NodeType node>
+std::string no_arithmetic_message(const std::string& type) {
+	return "The type " + type + " has no arithmetic operations"
+		+ number_type_note(node::ba::type_names());
 }
 
 } // namespace idni::tau_lang
@@ -5690,9 +5716,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			auto found_nm = ba_types<node>::name(err->found);
 			if (!found_nm.has_value() && options.diagnostics)
 				options.diagnostics->append(found_nm.report());
-			const std::string msg = "The type "
-				+ (found_nm.has_value() ? found_nm.value() : std::string("INVALID"))
-				+ " has no arithmetic operations";
+			const std::string msg = no_arithmetic_message<node>(
+				found_nm.has_value() ? found_nm.value() : "INVALID");
 			if (options.diagnostics)
 				options.diagnostics->error(code::type_error, msg,
 					{{label::value, truncate_for_message(

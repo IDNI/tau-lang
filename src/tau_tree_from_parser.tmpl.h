@@ -204,6 +204,31 @@ std::string temporal_word_definition(tref root) {
 	return {};
 }
 
+// The head of a definition that no call finds, or null: a definition of `min(x, y)`
+// or `max(x, y)`, which are the builtin operations whatever is defined. One with
+// an index, `max[0](x, y)`, is found by its calls, and so is a definition with the
+// name of any other builtin operation (declared_names.h).
+template <NodeType node>
+tref definition_no_call_finds(tref root) {
+	using tau = tree<node>;
+	for (tref d : tau::get(root).select_all(is<node, tau::rec_relation>)) {
+		tref head = tau::get(d).first();
+		tref ref = tau::get(head).is(tau::ref) ? head
+			: tau::get(head).find_top(is<node, tau::ref>);
+		if (!ref || !tau::get(ref).child_is(tau::sym)) continue;
+		const std::string name = tau::get(ref).first_tree().get_string();
+		if (name != "min" && name != "max") continue;
+		bool indexed = false;
+		size_t arguments = 0;
+		for (tref c : tau::get(ref).children())
+			if (tau::get(c).is(tau::offsets)) indexed = true;
+			else if (tau::get(c).is(tau::ref_args))
+				arguments = tau::get(c).children_size();
+		if (!indexed && arguments == 2) return ref;
+	}
+	return nullptr;
+}
+
 // The error for the constant @p c that bound_uconst found bound @p where.
 template <NodeType node>
 std::string bound_uconst_message(tref c, const char* where) {
@@ -1473,6 +1498,10 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				"definition.", {{label::name, name}});
 			return r;
 		}
+		if (tref head = definition_no_call_finds<node>(transformed); head)
+			r.warning("`" + truncate_for_message(TAU_TO_STR(head))
+				+ "` is read as the builtin operation, so no call finds "
+				"this definition: give it another name");
 		if (tref ref = indexed_call_with_fallback<node>(transformed); ref) {
 			r.error(code::invalid_argument, "A fallback applies only to "
 				"a fixed-point call, which is written without an index",

@@ -137,7 +137,11 @@ TEST_SUITE("an operator over a value") {
 		// a variable that nothing binds would be refused
 		CHECK( holds(note("sat G x:bv[8]"), "as in `G (... = 0)`") );
 		CHECK( holds(note("sat G y o1[t]"), "as in `G o1[t] = 0`") );
-		CHECK( holds(note("sat ex x G x"), "as in `ex x G (... = 0)`") );
+		// `ex x G (x = 0)` is refused too
+		CHECK( holds(note("sat ex x G x"), "`ex x G` takes a formula") );
+		CHECK( holds(note("sat ex x G x"), "as in `G (... = 0)`") );
+		CHECK( holds(note("sat ex x G F x"), "as in `G F (... = 0)`") );
+		CHECK( holds(note("sat ex x G o1[t]"), "as in `ex x G o1[t] = 0`") );
 		CHECK( holds(note("sat G ex x x"), "as in `G ex x x = 0`") );
 		CHECK( holds(note("sat all x:sbf ex y:bv[8], z x & y"),
 			"as in `all x:sbf ex y:bv[8], z z = 0`") );
@@ -167,9 +171,31 @@ TEST_SUITE("a command in a specification") {
 			"`run` is a command") );
 		CHECK( holds(note("always o1[t] = 0.\nsat x = 2\n", "2"),
 			"`sat` is a command") );
+		// a text that parsed: the statement of words alone
+		for (const char* text : { "G (o1[t] = 0).\nset charvar off.\n",
+			"set charvar off.\nG (o1[t] = 0).", "G (o1[t] = 0). set charvar off",
+			"x = 0.\n  set charvar off.  # as in the REPL\nG (o1[t] = 0).",
+			"G (o1[t] = 0)\nset charvar off\n",
+			"set charvar off\nG (o1[t] = 0)" })
+		{
+			CAPTURE(text);
+			CHECK( holds(command_in_specification_note(text,
+				std::string::npos), "an option is given beside the file, as "
+					"in `tau --time-limit 5 FILE`") );
+		}
 	}
 
 	TEST_CASE("a formula is no command") {
+		for (const char* text : { "G (o1[t] = 0). set = 0.",
+			"G (o1[t] = 0).\nx & y.\nset z = 0.\n", "x & y. valid x = 0.",
+			"x & y\nset z = 0.", "x &\nset y z.\nG (o1[t] = 0).",
+			"x y. set a b\n= 0.", "x y. set a b\n& c = 0.",
+			"x y. # set a b.\n", "x y. run(x) := x." })
+		{
+			CAPTURE(text);
+			CHECK( command_in_specification_note(text,
+				std::string::npos).empty() );
+		}
 		CHECK( note("always o1[t] = 2", "2").empty() );
 		CHECK( note("sat = 0 0", "0 0").empty() );
 		CHECK( command_in_specification_note("", std::string::npos).empty() );
