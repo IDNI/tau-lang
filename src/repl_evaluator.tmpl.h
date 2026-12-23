@@ -606,6 +606,110 @@ bool repl_evaluator<BAs...>::is_adt_io_def(tref d) const {
 		->adt_streams.contains(root_sid);
 }
 
+// Whether a constant of type tau in @p n calls a function or a predicate, at
+// any depth, or may: a source not read yet and a history reference are not
+// looked into.
+template <NodeType node>
+bool constant_may_call(tref n) {
+	using tau = tree<node>;
+	return tau::get(n).find_top([](tref x) {
+		const auto& t = tau::get(x);
+		if (t.is(tau::history)) return true;
+		if (!t.is_ba_constant()) return false;
+		if (t.data() == 0) return t.children_size() > 0;
+		if (!is_spec_type<node>(t.get_ba_type())) return false;
+		bool calls = false;
+		std::visit([&](const auto& v) {
+			if constexpr (uconst_holds_spec<std::decay_t<decltype(v)>>)
+				for (const htref& h : { v.term, v.nso_rr.main })
+					if (h && (tau::get(h->get()).find_top(
+							is<node, tau::ref>)
+						|| constant_may_call<node>(h->get())))
+							calls = true;
+		}, t.get_ba_constant());
+		return calls;
+	}) != nullptr;
+}
+
+// The definitions of the session, @p stored, that the command @p fm, a
+// formula, a term or a specification, is read with.
+// - None that the command gives itself: one of the same head, whatever its
+//   types, and a plain `k(x)` when the command gives a recurrence `k[n](x)`,
+//   whose fixed point `k(x)` then is. The command's own is the nearer one;
+//   both kept were taken for two cases of one recurrence, and refused when
+//   their types differ.
+// - None that the command does not call, directly or through another
+//   definition: the types of all that are joined are checked together, so
+//   one that no longer fits a definition it calls (`g(z:bv[2]) := h(z)`,
+//   once h is defined again over sbf) refused every later command, those
+//   that call neither included.
+// When a constant of type tau may call a definition, which one is not looked
+// for: all are given but the ones of the first kind.
+template <NodeType node>
+std::vector<htref> definitions_read_with(const std::vector<htref>& stored,
+	tref fm)
+{
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	if (!fm || stored.empty()) return stored;
+	const tref root = tau::get(fm).is(tau::start)
+		&& tau::get(fm).child_is(tau::spec) ? tau::get(fm).first() : fm;
+	struct own_head { rr_sig sig; size_t hash; htref key; };
+	std::vector<own_head> own;
+	if (tau::get(root).is(tau::spec))
+		for (tref d : tt(root) | tau::definitions || tt::children
+			|| tt::refs)
+		{
+			if (!tau::get(d).is(tau::rec_relation)) continue;
+			const tref head = tau::get(d).first();
+			if (tref ref = unwrap_to_ref<node>(head); ref)
+				own.push_back({ get_rr_sig<node>(ref),
+					definition_head_hash<node>(head),
+					tau::geth(untyped_definition_head<node>(head)) });
+		}
+	std::vector<htref> in_force;
+	std::vector<rr_sig> sigs;
+	for (const htref& hd : stored) {
+		const tref head = tau::get(hd->get()).first();
+		const tref ref = unwrap_to_ref<node>(head);
+		if (!ref) return stored;
+		const rr_sig sig = get_rr_sig<node>(ref);
+		const size_t hash = definition_head_hash<node>(head);
+		tref key = nullptr;
+		if (std::ranges::any_of(own, [&](const own_head& o) {
+			if (!(o.sig == sig)) return sig.offset_arity == 0
+				&& o.sig.name == sig.name
+				&& o.sig.arg_arity == sig.arg_arity;
+			if (o.hash != hash) return false;
+			if (!key) key = untyped_definition_head<node>(head);
+			return same_definition_head<node>(o.key->get(), key);
+		})) continue;
+		in_force.push_back(hd);
+		sigs.push_back(sig);
+	}
+	std::vector<bool> called(in_force.size(), false);
+	std::set<rr_sig> seen;
+	trefs todo{ root };
+	while (!todo.empty()) {
+		const tref n = todo.back();
+		todo.pop_back();
+		if (constant_may_call<node>(n)) return in_force;
+		for (tref call : tau::get(n).select_all(is<node, tau::ref>)) {
+			const rr_sig sig = get_rr_sig<node>(call);
+			if (!seen.insert(sig).second) continue;
+			for (size_t i = 0; i < in_force.size(); ++i)
+				if (!called[i] && defines_call(sigs[i], sig)) {
+					called[i] = true;
+					todo.push_back(in_force[i]->get());
+				}
+		}
+	}
+	std::vector<htref> read;
+	for (size_t i = 0; i < in_force.size(); ++i)
+		if (called[i]) read.push_back(in_force[i]);
+	return read;
+}
+
 /** @internal @copydoc repl_evaluator::add_session_defs @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
@@ -617,10 +721,12 @@ bool repl_evaluator<BAs...>::add_session_defs(tau_spec<node>& spec,
 	// resolved when make_cli() parsed its declaration with the session's
 	// type_defs, so nothing added here is parsed again.
 	for (const htref& hd : type_defs) spec.add(hd->get());
-	for (const htref& hd : rr_defs) {
-		if (gate && reject_unsupported_spec(hd->get())) return false;
+	// Every relation of the session is refused here that a run cannot take,
+	// called or not: a value the run reads may call it.
+	if (gate) for (const htref& hd : rr_defs)
+		if (reject_unsupported_spec(hd->get())) return false;
+	for (const htref& hd : definitions_read_with<node>(rr_defs, main))
 		spec.add(hd->get());
-	}
 	// After the session's relations: tau_spec::get keeps the later of two
 	// definitions of a head, and the command's own is the nearer one.
 	spec.add(main);

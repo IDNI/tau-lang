@@ -2580,10 +2580,52 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 	// Only a tree with a call or a definition needs them, and the map
 	// costs the size of the registry.
 	if (definition_heads && tau::get(n).find_top(is<node, tau::ref>)) {
+		// A definition of @p n with a type in its head stands before the
+		// known one of the same head (same_definition_head, types left
+		// out), as it does when the calls are resolved: typed by the
+		// known one, `sat f(y:sbf):sbf := y'. f(0) = 1` was refused in a
+		// session that has an f over bv[2]. A head without a type takes
+		// the known type, as one typed as a line of its own does.
+		auto is_type = [](tref x) {
+			const auto& t = tau::get(x);
+			return t.is(tau::typed) || (t.get_ba_type() != 0
+				&& !is_untyped<node>(t.get_ba_type()));
+		};
+		// the head without its types, written and inferred, the children
+		// first: a node built untyped takes the type of a typed child
+		auto without_types = [](tref h) {
+			auto bare = [](tref x) {
+				const auto& t = tau::get(x);
+				trefs ch;
+				bool written = false;
+				for (tref c : t.get_children())
+					if (tau::get(c).is(tau::typed)) written = true;
+					else ch.push_back(c);
+				return tau::untype(written
+					? tau::get(t.value, ch) : x);
+			};
+			return post_order<node>(h).apply_unique(bare);
+		};
+		std::vector<std::pair<off_signature, tref>> own;
+		for (tref rel : tau::get(n).select_all(
+			is<node, tau::rec_relation>))
+			if (tref h = unwrap_to_ref<node>(tau::get(rel).first());
+				h && tau::get(tau::get(rel).first()).find_top(is_type))
+					own.emplace_back(get_function_signature<node>(h),
+						without_types(h));
+		auto defined_here = [&](tref head, const off_signature& sig) {
+			tref key = nullptr;
+			return std::ranges::any_of(own, [&](const auto& o) {
+				if (o.first != sig) return false;
+				if (!key) key = without_types(head);
+				return same_definition_head<node>(o.second, key);
+			});
+		};
 		for (htref func_def : *definition_heads) {
 			const size_t type_id = tau::get(func_def).get_ba_type();
 			if (!unwrap_to_ref<node>(func_def->get())) continue;
 			auto sig = get_function_signature<node>(func_def->get());
+			if (defined_here(func_def->get(), sig)) continue;
 			params.insert_or_assign(sig,
 				off_head_params<node>(func_def->get()));
 			// Exclude definitions that are not functions
