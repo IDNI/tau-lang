@@ -610,6 +610,8 @@ TEST_SUITE("cpp_codegen_program_desc") {
 				"&& (always o2[t]:bv[8] = {5}:bv[8]) "
 				"&& (sometimes o3[t]:bv[1] = 1).", false } };
 		for (const auto& c : cases) {
+			// o1 and o2 have another type in some of the cases
+			compile_detail::scoped_clean_definitions<node_t> clean_defs;
 			CAPTURE(c.spec);
 			tref fm = parse_like_compile_spec(c.spec);
 			REQUIRE(fm != nullptr);
