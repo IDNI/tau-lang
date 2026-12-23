@@ -4774,6 +4774,45 @@ private:
 	}
 };
 
+// Whether @p value is a value a step can write: a constant, 0 or 1.
+template <NodeType node>
+static bool is_step_value(tref value) {
+	using tau = tree<node>;
+	const auto& t = tau::get(value);
+	return t.is(tau::bf) && (t.child_is(tau::ba_constant)
+		|| t.child_is(tau::bf_t) || t.child_is(tau::bf_f));
+}
+
+// The value of the term @p value without variables, as one constant. An
+// equation `o2[2] = {x}'` gives o2[2] the term on its other side, which the
+// hooks leave as it is written; the run writes, compares and keeps values.
+// The operators of the algebra are applied to the constants, which leaves a
+// value of type tau the term it is written as; arithmetic, a cast, or an
+// operator the algebra does not apply exactly is asked of the solver. A term
+// with a variable, or one the algebra gives no value, is returned as it is.
+template <NodeType node>
+result<tref> computed_step_value(tref value) {
+	using tau = tree<node>;
+	result<tref> r;
+	if (!tau::get(value).is(tau::bf) || is_step_value<node>(value)
+		|| !get_free_vars<node>(value).empty()) return r.with_value(value);
+	value = fuse_constants<node>(value);
+	if (is_step_value<node>(value)) return r.with_value(value);
+	const size_t tid = find_ba_type<node>(value);
+	tref var = tau::get(tau::bf, tau::build_variable(tid));
+	auto solved = solve<node>(tau::build_bf_eq(var, value), solver_options{
+		.splitter_one = node::ba::splitter_one(get_ba_type_tree<node>(tid)),
+		.mode = solver_mode::general });
+	if (solved.has_value())
+		for (const auto& [v, c] : solved.value())
+			if (tau::subtree_equals(v, var) && is_step_value<node>(c))
+				value = c;
+	report asked = std::move(solved).report();
+	asked.demote_errors_to_warnings();
+	r.append(std::move(asked));
+	return r.with_value(value);
+}
+
 // The solution of a conjunction of equalities and disequalities
 // between one variable and values, over atomless types for the
 // disequalities, solved variable by variable in the order they first
@@ -4829,7 +4868,9 @@ result<std::optional<solution<node>>> solve_equality_cube(tref fm,
 					x[0].first()), var) && !tau::subtree_equals(
 					tau::trim(x[0].second()), var))
 						return r.with_value(std::nullopt);
-				value = other;
+				TAU_TRY(value, computed_step_value<node>(other));
+				if (!is_step_value<node>(value))
+					return r.with_value(std::nullopt);
 			} else sys.insert(g);
 		}
 		// A variable of an ordered type that is no Boolean algebra
@@ -5349,6 +5390,8 @@ bool interpreter<node>::plays_data_game() const {
 			provider_) != nullptr;
 }
 
+// The value a step commits, whichever way found it: always one constant
+// (computed_step_value).
 // Canonicalize a step's committed witness value once, at commit time
 // (normalize_ba), so later steps' lookback
 // references decide/normalize a smaller equivalent tau constant instead of
@@ -5374,6 +5417,7 @@ result<tref> canonicalize_committed_value(tref value) {
 	using tau = tree<node>;
 	result<tref> r;
 	if (!tau::get(value).is(tau::bf)) return r.with_value(value);
+	TAU_TRY(value, computed_step_value<node>(value));
 	tref inner = tau::trim(value);
 	if (!tau::get(inner).is_ba_constant()) return r.with_value(value);
 	const size_t tid = tau::get(inner).get_ba_type();
