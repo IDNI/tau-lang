@@ -12215,8 +12215,8 @@ result<typename interpreter<node>::update_plan>
 	// The operands of a union have no order, unlike the clauses of a
 	// disjunction the user wrote: where the running part holds together
 	// with any of them nothing of it gives way, so these conjunctions come
-	// before the first candidate of the clause above that gives up some
-	// of it.
+	// before every candidate of the clause above, of which one can give up
+	// the running part at a step that clause names.
 	if (has_hidden_choice_constant<node>(shifted_update)) {
 		std::vector<candidate> together;
 		for (tref c : later_clauses) {
@@ -12225,10 +12225,7 @@ result<typename interpreter<node>::update_plan>
 			if (seen.insert(all).second)
 				together.push_back({ all, nullptr, false });
 		}
-		candidates.insert(std::ranges::find_if(candidates,
-			[&](const candidate& c) {
-				return c.last_resort || c.operator_fm || c.keeps_goals
-					|| update_alone.contains(c.fm); }),
+		candidates.insert(candidates.begin(),
 			together.begin(), together.end());
 	}
 	size_t next_clause = 0;

@@ -228,3 +228,22 @@ add_multiline_repl_test(revision_goals-a_complement_that_fits_the_rule_keeps_it
 	"o2\\[1\\] *:= 1\n.*o2\\[2\\] *:= 1\n"
 	STDIN "run 3 steps G(u[t] = i1[t]) && G(o1[t]:bv[1] = i2[t]:bv[1]) && G([t > 0] -> o2[t]:bv[1] = o2[t-1]:bv[1]) && o2[0]:bv[1] = 1\\n{ G(o2[t]:bv[1] = i2[t]:bv[1]') }:tau'\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
 	FAIL_REGEX "o[12]\\[[0-9]\\] *:= 0|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
+
+# One side of the union is the rule that runs, so nothing gives way, in either order
+# of the sides; the other side would make it give way at the step it names.
+foreach(_type bv[1] sbf)
+	string(REPLACE "[1]" "" _name "${_type}")
+	set(_same "{ G(o2[t]:${_type} = 0) }:tau")
+	set(_other "{ G([t = 1] -> o2[t]:${_type} = 1) }:tau")
+	foreach(_order same_first other_first)
+		if(_order STREQUAL "same_first")
+			set(_union "${_same} | ${_other}")
+		else()
+			set(_union "${_other} | ${_same}")
+		endif()
+		add_multiline_repl_test(revision_goals-a_union_with_the_running_rule_${_name}_${_order}
+			"o2\\[1\\] *:= [0F]\n.*o2\\[2\\] *:= [0F]\n.*o2\\[3\\] *:= [0F]\n"
+			STDIN "run 4 steps G(u[t] = i1[t]) && G(o2[t]:${_type} = 0)\\n${_union}\\nF\\nF\\nF\\nq\\nq\\n"
+			FAIL_REGEX "o2\\[[0-9]\\] *:= [1T]|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
+	endforeach()
+endforeach()
