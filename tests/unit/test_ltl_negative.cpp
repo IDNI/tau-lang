@@ -529,7 +529,7 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 			== "`buy[t]`" + value + "`buy[t] = 1`");
 		CHECK(hint_at("sat always (pay[t] = 1 && !buy[t]@)")
 			== "`buy[t]`" + value + "`buy[t] = 1`");
-		CHECK(hint_at("sat always pay[t]@")
+		CHECK(hint_at("sat x = 0 && always pay[t]@")
 			== "`pay[t]`" + value + "`pay[t] = 1`");
 		// a single operator joins values
 		CHECK(hint_at("sat always (pay[t] = 1 & buy[t] @= 1)")
@@ -950,6 +950,14 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 				"t & r & a & d & e, so another word of the same letters "
 				"is the same element; `set charvar off` reads a word as "
 				"one name");
+		// digits belong to the letter before them
+		CHECK(letters_constant_note("{ trade1 }:sbf")
+			.starts_with("`trade1` in an sbf constant is read letter by "
+				"letter, as t & r & a & d & e1, so another word of the same "
+				"factors is the same element"));
+		CHECK(letters_constant_note("{ x12trade }:sbf")
+			.starts_with("`x12trade` in an sbf constant is read letter by "
+				"letter, as x12 & t & r & a & d & e, so"));
 		CHECK(letters_constant_note("{ x | staff' } : sbf")
 			.starts_with("`staff` in an sbf constant"));
 		// a product somebody may have meant, letters with digits, and

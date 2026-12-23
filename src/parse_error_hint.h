@@ -213,7 +213,8 @@ inline live_text scan_live_text(const std::string& s) {
 /// What to say about the sbf constant @p text, `{ ... }:sbf` as typed, when
 /// its variables are single letters (option charvar) and it holds a word of
 /// four letters or more: the word is a product of letters, so two words of the
-/// same letters are one element, and a name is what was probably meant. Empty
+/// same letters are one element, and a name is what was probably meant. Digits
+/// belong to the letter before them: `trade1` is t & r & a & d & e1. Empty
 /// for any other constant; shorter words are products somebody may have meant.
 inline std::string letters_constant_note(std::string_view text) {
 	const size_t open = text.find('{'), close = text.rfind('}');
@@ -226,20 +227,25 @@ inline std::string letters_constant_note(std::string_view text) {
 			return {};
 	auto letter = [&text](size_t i) {
 		return std::isalpha(static_cast<unsigned char>(text[i])) != 0; };
+	auto digit = [&text](size_t i) {
+		return std::isdigit(static_cast<unsigned char>(text[i])) != 0; };
 	for (size_t b = open + 1; b < close; ) {
 		if (!letter(b)) { ++b; continue; }
-		size_t e = b;
-		while (e < close && letter(e)) ++e;
-		if (e - b >= 4) {
-			const std::string word(text.substr(b, e - b));
-			std::string product;
-			for (char c : word)
-				product += (product.empty() ? "" : " & ") + std::string(1, c);
-			return "`" + word + "` in an sbf constant is read letter by "
-				"letter, as " + product + ", so another word of the same "
-				"letters is the same element; `set charvar off` reads a "
-				"word as one name";
+		size_t e = b, row = 0, longest = 0;
+		std::string product;
+		for (; e < close && (letter(e) || digit(e)); ++e) {
+			row = letter(e) ? row + 1 : 0;
+			longest = std::max(longest, row);
+			if (letter(e) && e > b) product += " & ";
+			product += text[e];
 		}
+		if (longest >= 4) return "`" + std::string(text.substr(b, e - b))
+			+ "` in an sbf constant is read letter by letter, as " + product
+			+ ", so another word of the same "
+			+ (std::ranges::any_of(product, [](unsigned char c) {
+				return std::isdigit(c) != 0; }) ? "factors" : "letters")
+			+ " is the same element; `set charvar off` reads a word as one "
+				"name";
 		b = e;
 	}
 	return {};
