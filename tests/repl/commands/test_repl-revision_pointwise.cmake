@@ -1857,6 +1857,10 @@ fixed_step_beside_a_goal(on_a_condition_that_is_met_and_a_rule "${_o2_is_1} && G
 fixed_step_beside_a_goal(on_two_conditions "${_o2_is_1}"
 	"(i3[1]:bv[1] = 1 -> o2[1]:bv[1] = 0) && (i3[1]:bv[1] = 0 -> o2[1]:bv[1] = 1) && F (o2[t]:bv[1] = 1)"
 	1 1 1 1 0 1 1)
+# An update that leaves o2 open at a step, whatever it is written as, takes no rule there
+fixed_step_beside_a_goal(on_either_value "${_o2_is_1}"
+	"(o2[1]:bv[1] = 0 && F (o2[t]:bv[1] = 1)) || (o2[1]:bv[1] = 1 && F (o2[t]:bv[1] = 1))"
+	1 1 1 1 1 1 1)
 # o4 can do what is asked, and then no rule gives way
 fixed_step_beside_a_goal(of_a_choice "${_o2_is_0} && G (o4[t]:bv[1] = o2[t]:bv[1] || o4[t]:bv[1] = i3[t]:bv[1])"
 	"(o2[1]:bv[1] = 1 || o4[1]:bv[1] = 1) && F (o2[t]:bv[1] = 0)" 0 0 0 0 "0\n.*o4\\[4\\] := 1" 0 0)

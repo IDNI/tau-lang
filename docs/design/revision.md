@@ -618,7 +618,8 @@ leaves the revision number alone.
   (`conditions_as_statements`), and stays whole: `i3[1] = 1 -> o2[1] = 0` would be two clauses to try
   one by one, and no program can promise the first, i3[1] = 0. The normal form of a value of type tau
   has the two apart already, beside a goal and beside a rule, so clauses that differ in such a
-  condition only are joined again (`with_conditions_whole`). When the rules of a part are lost to an
+  condition only are joined again (`with_conditions_whole`). That is done by what the clauses
+  say and not by their order: two that together leave an output open take no rule from it. When the rules of a part are lost to an
   update of fixed steps and goals, the run says so in a warning, as such an update puts no other rule in
   their place.
 - A statement about fixed steps (`o1[3] = 0`) is asked at the last step it names

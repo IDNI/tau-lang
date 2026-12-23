@@ -4361,7 +4361,7 @@ static bool is_meet_below(const trefs& meet, tref b) {
 	statement_comparison state;
 	const bool below = is_combination_below<node>(x, b, state)
 		|| is_statement_below<node>(x, b, state);
-	memo.insert_or_assign(pair, below);
+	if (below || !state.undecided) memo.insert_or_assign(pair, below);
 	return below;
 }
 
