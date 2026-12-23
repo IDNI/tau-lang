@@ -284,6 +284,10 @@ private:
 	/// @brief Store the recurrence relation of @p n and register its head;
 	/// a relation whose relative offset its head cannot bind is rejected.
 	void def_rr_cmd(const tt& n);
+	/// Reads again the definitions typed before the one at @p defined that call
+	/// its name, where that is the name of a builtin operation: they were read
+	/// with the builtin, and a call finds a definition typed later as well.
+	void read_again_for(size_t defined);
 	/// @brief Print the stored recurrence relation numbered by @p n
 	/// (1-based).
 	void def_print_cmd(const tt& n);
@@ -785,6 +789,8 @@ private:
 	// definitions this session keeps reading afterwards.
 	/// Stored recurrence relations, in definition order.
 	htrefs rr_defs;
+	/// What the user typed for each of rr_defs, empty where it is not known.
+	std::vector<std::string> rr_texts_;
 	/// The position in rr_defs of each stored head, by its
 	/// definition_head_hash: a new definition compares only with heads of
 	/// its own hash instead of rehashing every stored one. Kept wherever

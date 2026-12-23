@@ -1553,3 +1553,53 @@ foreach(_name dim Fun Gun Hash Op False Since Until alwaysOn onceMore)
 		"${_name}[0](x:sbf):sbf := x. ${_name}[n](x:sbf):sbf := ${_name}[n-1](x)'. n ${_name}[1](0:sbf) = 1"
 		"%1: T[\r\n]" FAIL_REGEX "%1: F|rror" NO_TRACE)
 endforeach()
+
+# As a call of any name finds a definition typed later, so does one of a name that
+# a builtin has: the definition that calls it is read again. dim, a name of no
+# builtin, is the control.
+foreach(_case "dim|bv[8]|2|3|5" "neg|bv[8]|2|3|5" "abs|int[8]|-2|3|1"
+	"sqrt|f32|4.0|1.0|5.0" "round|f32|2.5|1.0|3.5")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _t)
+	list(GET _case 2 _at)
+	list(GET _case 3 _plus)
+	list(GET _case 4 _value)
+	add_multiline_repl_test(definitions-call_typed_before_the_definition_${_name}
+		"%1: [{] ${_value} [}]:.*%2: [{] ${_at} [}]:"
+		STDIN "f(x:${_t}):${_t} := ${_name}(x)\\n${_name}(x:${_t}):${_t} := x + {${_plus}}:${_t}\\nn f({${_at}}:${_t})\\n${_name}(x:${_t}):${_t} := x\\nn f({${_at}}:${_t})\\nq\\n"
+		FAIL_REGEX "rror|failed|does not call it")
+endforeach()
+# where the builtin does not take the type the earlier definition is refused, with
+# the reason; typed after the user's own it is accepted
+add_multiline_repl_test(definitions-call_typed_before_that_no_builtin_takes
+	"sqrt takes floating-point values.*%1: [{] 5 [}]:bv\\[8\\]"
+	STDIN "f(x:bv[8]):bv[8] := sqrt(x)\\nsqrt(x:bv[8]):bv[8] := x + {3}:bv[8]\\nf(x:bv[8]):bv[8] := sqrt(x)\\nn f({2}:bv[8])\\nq\\n"
+	NO_FAIL_REGEX)
+# In a constant of the earlier definition too, at depth one and two. (A constant that
+# calls a function no builtin has the name of is refused until that is defined.)
+foreach(_case "one|{ G o1[t]:bv[8] = neg({2}:bv[8]) }:tau|{ G o1[t]:bv[8] = AT }:tau"
+	"two|{ G o2[t] = { G o1[t]:bv[8] = neg({2}:bv[8]) }:tau }:tau|{ G o2[t] = { G o1[t]:bv[8] = AT }:tau }:tau")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _depth)
+	list(GET _case 1 _body)
+	list(GET _case 2 _value)
+	string(REPLACE "AT" "{254}:bv[8]" _builtin "${_value}")
+	string(REPLACE "AT" "{2}:bv[8]" _own "${_value}")
+	add_multiline_repl_test(definitions-call_in_a_constant_typed_before_depth_${_depth}
+		"%1: T[\r\n].*%2: F[\r\n].*%3: T[\r\n]"
+		STDIN "g():tau := ${_body}\\nvalid g() = ${_builtin}\\nneg(x:bv[8]):bv[8] := x\\nvalid g() = ${_builtin}\\nvalid g() = ${_own}\\nq\\n"
+		FAIL_REGEX "rror|failed|does not call it")
+endforeach()
+# and of a name that starts like an operator, which a term reads as that operator
+foreach(_name dim Fun alwaysOn)
+	add_multiline_repl_test(definitions-call_typed_before_like_an_operator_${_name}
+		"%1: T[\r\n].*%2: F[\r\n]"
+		STDIN "p(x:sbf) := ${_name}(x) = 0\\n${_name}(x:sbf):sbf := x\\nn p(0:sbf)\\n${_name}(x:sbf):sbf := x'\\nn p(0:sbf)\\nq\\n"
+		FAIL_REGEX "rror|failed|does not call it")
+endforeach()
+# the builtin is meant until then
+add_multiline_repl_test(definitions-builtin_until_the_name_is_defined
+	"%1: [{] 254 [}]:bv\\[8\\].*%2: [{] 5 [}]:bv\\[8\\]"
+	STDIN "f(x:bv[8]):bv[8] := neg(x)\\nn f({2}:bv[8])\\nneg(x:bv[8]):bv[8] := x + {3}:bv[8]\\nn f({2}:bv[8])\\nq\\n"
+	FAIL_REGEX "rror|failed|does not call it")

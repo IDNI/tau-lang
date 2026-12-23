@@ -124,3 +124,23 @@ TEST_CASE("a definition whose name starts like an operator") {
 		CHECK( called(s, "Fun(x, y) := x. un(x) := x.") == s );
 	CHECK( called("G(p(x)) && F(x = 0)", "G1(x) := x.") == "G(p(x)) && F(x = 0)" );
 }
+
+TEST_CASE("whether a definition calls a name") {
+	CHECK( definition_calls("f(x) := neg(x) + 1", "neg", 1) );
+	CHECK( definition_calls("neg(x) := neg(x)", "neg", 1) );
+	CHECK( !definition_calls("neg(x) := x", "neg", 1) );
+	CHECK( !definition_calls("f(x) := neg(x, x)", "neg", 1) );
+	CHECK( !definition_calls("f(x) := xneg(x)", "neg", 1) );
+	CHECK( !definition_calls("", "neg", 1) );
+	// in a constant, at any depth, and with an index
+	CHECK( definition_calls("g() := { G o1[t]:sbf = neg(0:sbf) }:tau", "neg", 1) );
+	CHECK( definition_calls("g() := { { G neg(o1[t]) = 0 }:tau = 1 }:tau", "neg", 1) );
+	CHECK( definition_calls("g(x) := Fun[2](x)", "Fun", 1) );
+}
+
+TEST_CASE("the names whose definition must be known before a call is read") {
+	for (const char* s : { "neg", "bits", "Fun", "alwaysOn", "Ok" })
+		CHECK( needs_definition_first(s) );
+	for (const char* s : { "dim", "negate", "fun", "G", "always" })
+		CHECK( !needs_definition_first(s) );
+}

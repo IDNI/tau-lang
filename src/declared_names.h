@@ -207,12 +207,11 @@ inline bool read_otherwise(std::string_view name) {
 			!= value_operations.end();
 }
 
-/// Calls @p found for each call of such a name in @p written, with the place
-/// of its name, the name, its number of arguments and whether `:=` follows, so
-/// that it is the head of a definition.
-template <typename found_t>
-void calls_read_otherwise(const std::string& written, found_t found) {
-	const std::string text = outside_constants(written);
+/// Calls @p found for each call in @p text of a name that @p named accepts, with
+/// the place of the name, the name, its number of arguments and whether `:=`
+/// follows, so that it is the head of a definition.
+template <typename named_t, typename found_t>
+void named_calls(const std::string& text, named_t named, found_t found) {
 	for (size_t open = text.find('('); open != text.npos;
 		open = text.find('(', open + 1))
 	{
@@ -225,7 +224,7 @@ void calls_read_otherwise(const std::string& written, found_t found) {
 		size_t at = name_end;
 		while (at > 0 && in_word(text[at - 1])) --at;
 		const std::string_view name(text.data() + at, name_end - at);
-		if (!read_otherwise(name)) continue;
+		if (!named(name)) continue;
 		auto [end, arguments] = group(text, open);
 		if (end == text.npos) continue;
 		// a head may have a type: `neg(x:bv[8]):bv[8] := x`
@@ -249,7 +248,33 @@ void calls_read_otherwise(const std::string& written, found_t found) {
 	}
 }
 
+/// @ref named_calls outside the constants of @p written, for the names that the
+/// grammar reads otherwise. A constant is marked when its own text is read.
+template <typename found_t>
+void calls_read_otherwise(const std::string& written, found_t found) {
+	named_calls(outside_constants(written), read_otherwise, found);
+}
+
 } // namespace declared_names_detail
+
+/// Whether the grammar reads a call of @p name as an operator or a builtin where
+/// no definition of that name is known.
+inline bool needs_definition_first(std::string_view name) {
+	return declared_names_detail::read_otherwise(name);
+}
+
+/// Whether @p text, a definition, calls @p name with @p arguments arguments, in a
+/// constant `{ }` of it too.
+inline bool definition_calls(const std::string& text, std::string_view name,
+	size_t arguments)
+{
+	bool calls = false;
+	declared_names_detail::named_calls(text,
+		[name](std::string_view n) { return n == name; },
+		[&](size_t, std::string_view, size_t n, bool head) {
+			calls = calls || (!head && n == arguments); });
+	return calls;
+}
 
 /// The definitions @p text states whose calls the grammar reads otherwise.
 inline definition_names value_definitions_in(const std::string& text) {

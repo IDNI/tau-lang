@@ -654,6 +654,14 @@ definition_names definitions_in_reach(
 	return out;
 }
 
+/// Whether a call of @p name with @p arguments arguments is a builtin operation
+/// on numbers where no definition has that name and number.
+inline bool is_builtin_operation(std::string_view name, size_t arguments) {
+	if (arguments == 1 && (name == "neg" || name == "abs" || name == "bits"
+		|| name == "frombits")) return true;
+	return float_core::find_operation(name, arguments) != nullptr;
+}
+
 // @p text with its names marked for the parse (declared_names.h): the streams
 // declared in @p context, if there is one, the definitions of @p heads, if any,
 // and those of @p before, the parts of the same text read earlier.

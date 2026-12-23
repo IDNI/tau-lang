@@ -1452,6 +1452,7 @@ void repl_evaluator<BAs...>::reset_cmd() {
 	H_before_shift.clear();
 	H_relative.clear();
 	rr_defs.clear();
+	rr_texts_.clear();
 	rr_def_index.clear();
 	io_defs.clear();
 	type_defs.clear();
@@ -2692,6 +2693,7 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 			idx = it->second;
 	if (idx == rr_defs.size()) {
 		rr_defs.push_back(tau::geth(def));
+		rr_texts_.push_back(cmd_text_);
 		// hashed as a stored head is read back, so equal heads meet
 		rr_def_index.emplace(definition_head_hash<node>(
 			tau::get(def)[0].get()), idx);
@@ -2701,6 +2703,7 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 		// result kept for it would answer from the old one.
 		if (rr_defs[idx]->get() != def) tau::clear_caches();
 		rr_defs[idx] = tau::geth(def);
+		rr_texts_[idx] = cmd_text_;
 	}
 	formals_guard.stored = true;
 	out << "[" << idx + 1 << "] " << tau::get(rr_defs[idx]->get()).to_str() << "\n";
@@ -2709,6 +2712,32 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 	htref head = rrt | tt::first | tt::handle;
 	htref body = rrt | tt::second | tt::handle;
 	if (head) definitions<node>::instance().add(head, body);
+	read_again_for(idx);
+}
+
+/** @internal @copydoc repl_evaluator::read_again_for @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+void repl_evaluator<BAs...>::read_again_for(size_t defined) {
+	const tref head = unwrap_to_ref<node>(
+		tau::get(rr_defs[defined]->get())[0].get());
+	if (!head) return;
+	const auto sig = get_rr_sig<node>(head);
+	const std::string name = rr_dict_name(sig.name);
+	// a call of any other name was left as a call, which finds the definition
+	if (!needs_definition_first(name)) return;
+	bool changed = false;
+	for (size_t i = 0; i < rr_defs.size(); ++i) {
+		if (i == defined || !definition_calls(rr_texts_[i], name,
+			sig.arg_arity)) continue;
+		auto again = tau_api::get_definition(rr_texts_[i]);
+		if (again.has_value() && again.value()) {
+			rr_defs[i] = tau::geth(again.value());
+			changed = true;
+		} else out << "[" << i + 1 << "] was typed before " << name
+			<< " and does not call it: define it again\n";
+	}
+	if (changed) tau::clear_caches();
 }
 
 /** @internal @copydoc repl_evaluator::def_list_cmd @endinternal */
