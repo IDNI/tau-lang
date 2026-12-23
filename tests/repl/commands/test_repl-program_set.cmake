@@ -1088,6 +1088,9 @@ endforeach()
 set(_ps_keep "(always ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]))")
 set(_ps_keep_bare "(always o1[t]:bv[1] = o1[t-1]:bv[1])")
 set(_ps_one "(always o3[t]:bv[1] = 1)")
+# o1 is 0 at step 0 only, so neither `always o1 = 1` nor a later 0 holds
+set(_ps_once_0 "o1[0]:bv[1] = 0 && (always ([t > 0] -> o1[t]:bv[1] = 1))")
+set(_ps_later_0 "(sometimes o1[t+1]:bv[1] = 0)")
 foreach(_case
 	"below_its_conjunct|{ ${_ps_keep} && ${_ps_one} }:tau <= { ${_ps_one} }:tau|T"
 	"misses_step_0|{ ${_ps_keep} && ${_ps_one} }:tau & { o3[0]:bv[1] = 0 }:tau != 0|F"
@@ -1102,6 +1105,10 @@ foreach(_case
 	"on_an_input|{ ${_ps_keep} && (always o3[t]:bv[1] = i1[t]:bv[1]) }:tau <= { always o3[t]:bv[1] = i1[t]:bv[1] }:tau|T"
 	"sometimes|{ sometimes (([t > 0] && o1[t]:bv[1] != o1[t-1]:bv[1]) @OR@ o3[t]:bv[1] = 1) }:tau >= { o3[0]:bv[1] = 1 }:tau|T"
 	"sometimes_beside_a_past_read_ahead|{ (H (o4[t+2]:bv[1] = 1)) && (sometimes (o3[t]:bv[1] = 0 && ([t < 1] @OR@ o4[t-1]:bv[1] = 0))) && (always o4[t]:bv[1] = 1) }:tau != 0|T"
+	"equivalence_reads_ahead|{ ((always o1[t]:bv[1] = 1) <-> ${_ps_later_0}) && ${_ps_once_0} }:tau != 0|T"
+	"exclusive_or_reads_ahead|{ ((always o1[t]:bv[1] = 1) ^^ ${_ps_later_0}) && ${_ps_once_0} }:tau != 0|F"
+	"choice_reads_ahead|{ ((always o1[t]:bv[1] = 1) ? ${_ps_later_0} : ${_ps_later_0}) && ${_ps_once_0} }:tau != 0|F"
+	"choice_reads_ahead_negated|{ ((always o1[t]:bv[1] = 1) ? ${_ps_later_0} : !${_ps_later_0}) && ${_ps_once_0} }:tau != 0|T"
 	"until|{ ${_ps_keep} && ((o3[t]:bv[1] = 1) U (o4[t]:bv[1] = 1)) && (o3[0]:bv[1] = 0) && (o4[0]:bv[1] = 0) }:tau = 0|T")
 	string(REPLACE "|" ";" _parts "${_case}")
 	list(GET _parts 0 _name)
