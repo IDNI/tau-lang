@@ -1737,6 +1737,15 @@ rewriter::rules registered_definitions_called(tref fm,
 	return called;
 }
 
+// Whether the formula @p n calls a definition, whose body is not here to be read.
+// An application `f(x)` of a quantified function is no such call.
+template <NodeType node>
+static bool calls_definition(tref n) {
+	return tree<node>::get(n).find_top([](tref x) {
+		return tree<node>::get(x).is(tree<node>::ref)
+			&& !second_order::is_application<node>(x); }) != nullptr;
+}
+
 // Returns true, with a warning naming the constant, at the first converted
 // Tau-formula constant that is not closed; constants not converted yet
 // (BA constant id 0) are skipped. Fails when is_closed fails.
