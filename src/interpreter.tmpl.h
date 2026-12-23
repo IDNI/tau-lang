@@ -15034,7 +15034,11 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 		for (size_t i = 0; i < n; ++i) {
 			if (tref aw = pwr_always_part<node>(alts[i]); aw)
 			{
-				bodies[i] = tau::trim2(aw);
+				// A step the alternative fixes is asked at that step, as
+				// one the run chooses: the alternative and the guard
+				// after it (guard_entry) have to agree on where it solves.
+				bodies[i] = step_guards ? pwr_fixed_at_their_step<node>(
+					tau::trim2(aw), start_time) : tau::trim2(aw);
 				any_always = true;
 			}
 			alt_sometimes[i] = pwr_statements<node>(alts[i],

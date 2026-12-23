@@ -1841,3 +1841,22 @@ add_multiline_repl_test(revision_pointwise-exception_before_a_rule_that_keeps
 	"o2\\[3\\] := x'\n.*o2\\[4\\] := x'\n.*o2\\[5\\] := 1\n"
 	STDIN "run 6 steps ${_u_takes} && G (o2[t]:sbf = 0)\\nG ([t > 0] -> o2[t]:sbf = i2[t-1]:sbf)\\nF\\nx'\\nF\\nx'\\no2[1]:sbf = 1\\nx'\\nG ([t > 0] -> o2[t]:sbf = o2[t-1]:sbf)\\nx'\\nF\\nx'\\nq\\nq\\n"
 	FAIL_REGEX "o2\\[5\\] := 0|no update was performed|not supported|Error|Assertion|Aborted")
+
+# An update about one step leaves the others as they were: o1 follows i1 of the step before
+# from step 3 on, newer than the 1 asked of step 3, and i1[2] is 0. The last update speaks of
+# step 4 only. In the second case a step fixed long ago was not kept: the rule after it
+# still holds at the steps the next exception does not name.
+foreach(_type "sbf" "bv[1]")
+	string(REGEX REPLACE "[^a-z0-9]" "" _name "${_type}")
+	set(_o1_follows "G ([t > 0] -> o1[t]:${_type} = i1[t-1]:${_type})")
+	add_multiline_repl_test(revision_pointwise-rule_after_an_exception_and_the_next_${_name}
+		"o1\\[3\\] := 0\n.*o1\\[4\\] := 0\n.*o1\\[5\\] := 1\n"
+		STDIN "run 6 steps ${_u_takes} && ${_o1_follows} && G ([t = 0] -> o1[t]:${_type} = 0)\\no1[2]:${_type} = 1\\n0\\n${_o1_follows}\\n0\\no1[1]:${_type} = 0\\n0\\nF\\n1\\nF\\n1\\nF\\n0\\nq\\nq\\n"
+		FAIL_REGEX "o1\\[3\\] := 1|no update was performed|not supported|Error|Assertion|Aborted"
+		REQUIRES bv)
+	add_multiline_repl_test(revision_pointwise-rule_after_an_exception_given_up_${_name}
+		"o1\\[4\\] := 0\n.*o1\\[5\\] := 0\n.*o1\\[6\\] := 1\n.*o1\\[7\\] := 1\n"
+		STDIN "run 8 steps ${_u_takes} && G (o1[t]:${_type} = 1)\\nF\\n${_o1_follows}\\no1[2]:${_type} = 1\\n1\\n${_o1_follows}\\n0\\no1[2]:${_type} = 1\\n0\\nF\\n1\\nF\\n0\\nF\\n0\\nq\\nq\\n"
+		FAIL_REGEX "o1\\[5\\] := 1|o1\\[6\\] := 0|no update was performed|not supported|Error|Assertion|Aborted"
+		REQUIRES bv)
+endforeach()

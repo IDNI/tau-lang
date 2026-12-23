@@ -223,6 +223,11 @@ leaves the revision number alone.
   (`pwr_fixed_at_their_step`), and at an earlier named step the outputs of the later ones
   are still open (`pwr_free_where_named`). Read as given at a step before their own, they
   let the run off a rule by a value it has yet to choose.
+  In a list of alternatives both the alternative and "psi where phi alone had an answer" are
+  written so. With `o1[3] = 1` as given, the second asks for it instead of saying where phi has
+  an answer: with `o1[3] = 1` and then the rule `o1[t] = i1[t-1]` in force, an update of step 4
+  alone made step 3 play 1 against the rule. Written so in the second only, phi is over once
+  step 3 has played another value, while the second still says that it has an answer.
 - New data of a run goes into one of the groups of `interpreter.h`. A copy of a run,
   and the way back from a failed step, would miss it otherwise.
 
