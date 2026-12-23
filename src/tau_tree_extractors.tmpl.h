@@ -6657,7 +6657,6 @@ template <NodeType node>
 static result<tref> calls_written_for_start(tref fm,
 	const call_definitions<node>& stated)
 {
-	using tau = tree<node>;
 	result<tref> r;
 	use_hooks_guard<node> hooks_off(false);
 	const auto called = definitions_read_by_calls<node>(fm, stated);

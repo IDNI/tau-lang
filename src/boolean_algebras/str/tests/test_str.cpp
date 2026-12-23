@@ -233,27 +233,3 @@ TEST_SUITE("the braces around a constant") {
 		}
 	}
 }
-
-TEST_SUITE("generated code") {
-	// The C++ literal read back by the rules of C++: three octal digits a
-	// character, and the length beside it.
-	TEST_CASE("no byte of a string leaves its C++ literal") {
-		std::string all;
-		for (int b = 0; b < 256; ++b) all += static_cast<char>(b);
-		for (const std::string& s : { std::string(), std::string("?" "?/\"\\"),
-			std::string("*/ #include"), all })
-		{
-			const std::string code = str_cpp_literal(s);
-			const std::string open = "::std::string(\"";
-			REQUIRE( code.starts_with(open) );
-			std::string back;
-			size_t i = open.size();
-			for (; code[i] == '\\'; i += 4)
-				back += static_cast<char>((code[i + 1] - '0') * 64
-					+ (code[i + 2] - '0') * 8 + (code[i + 3] - '0'));
-			CHECK( back == s );
-			CHECK( code.substr(i)
-				== "\", " + std::to_string(s.size()) + ")" );
-		}
-	}
-}

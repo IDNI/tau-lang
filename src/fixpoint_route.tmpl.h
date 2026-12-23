@@ -1159,7 +1159,6 @@ result<std::optional<tref>> condition_of(const game<node>& g, bool exact) {
 // it does not give them.
 template <NodeType node>
 result<std::optional<tref>> won_for(tref fm, bool exact) {
-	using tau = tree<node>;
 	result<std::optional<tref>> r;
 	auto made = game_of<node>(fm, 0, 0);
 	if (!made.has_value()) {
