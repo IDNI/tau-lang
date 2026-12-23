@@ -849,3 +849,10 @@ bf_open_first          => bare_factor _ ('|' | '^' | '&') _ bf_open_first.
 # The ':' of a type in a text with a conditional, marked before the parse: in
 # `a ? r = {2}:bv[2] : r = {3}` it is not the ':' of the conditional.
 typed                  => _ '\x1d' _ type_ref.
+
+# `realizable U after H`: whether U has a program that starts at the step after
+# those whose values H gives.
+cli_command            =>
+          (("realizable"   :realizable_sym
+          | "unrealizable" :unrealizable_sym)
+                __ spec_arg __ "after" __ spec_arg)           :after_cmd.

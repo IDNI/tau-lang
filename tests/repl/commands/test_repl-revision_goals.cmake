@@ -792,3 +792,11 @@ add_multiline_repl_test(revision_goals-an_output_declared_without_a_type_keeps_t
 	"o1\\[1\\] *:= 1\n.*(o1:tau in the input, o1:sbf in the run|in o1, expected :sbf, found :tau).*o1\\[2\\] *:= 1\n.*o1\\[3\\] *:= 0\n"
 	STDIN "o1 := out console\\nrun 4 steps G(u[t] = i0[t]) && G(o3[t] = 0)\\nG o1[t]:sbf = 1\\nF\\nG o1[t]:tau = 0\\nG o1[t] = 0\\nF\\nq\\nq\\n"
 	FAIL_REGEX "unsolved|could not be decided|Assertion|Aborted")
+
+# An update played by a game starts from the values played before it: one that is
+# read two steps back only is kept from the step before for the second step. i1
+# is 1 at step 2, so o1 is 1 at step 4, the second step of the update.
+add_multiline_repl_test(revision_goals-value_read_at_the_second_step
+	"o1\\[3\\] := (F|0).*o1\\[4\\] := (T|1).*o1\\[5\\] := (F|0)"
+	STDIN "i0:tau := in console\\nrun 6 steps G (u[t]:tau = i0[t]:tau) && G (o3[t]:tau = i1[t]:tau) && G (o1[t]:tau = 0)\\nF\\nF\\nF\\nF\\nG ((i1[t-2]:tau = 1 -> o1[t]:tau = 1) && (i1[t-2]:tau != 1 -> o1[t]:tau = 0)) && G F (o1[t]:tau = 0 || o4[t]:bv[1] = 1) && G (o4[t]:bv[1] = 1 -> o4[t-1*]:bv[1] = 0)\\nT\\nF\\nF\\nF\\nF\\nF\\nF\\nq\\nq\\n"
+	REQUIRES bv)

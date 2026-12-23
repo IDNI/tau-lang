@@ -1830,11 +1830,10 @@ for some reads in past operators, see
 [Pointwise revision details](#pointwise-revision-details)).
 A goal of the update reads the steps the run played, as its other statements do: after
 `o1 = 1`, `(F (o1[t] != o1[t-1])) && G (o1[t] = 0)` is met by the first step of the update.
-The game does not start from the played values when a goal of the running specification could then
-read a step before its own start: such a goal counts from the step it took
-effect at, so a witness of it reads no step before that one. The revision is then decided from the
-revision step, as is one of a running specification with temporal operators other than `always`
-and `sometimes`. A revision whose game is lost from the values already played is
+It has been met then: the next update does not ask for it again. The game does not start from the
+played values when a goal of the running specification could then read a step before step 0. The
+revision is then decided from the revision step, as is one of a running specification with
+temporal operators other than `always` and `sometimes`. A revision whose game is lost from the values already played is
 skipped, and the next candidate is tried. When that game does not decide
 the revision, the game with the warm-up of its lookbacks starts from the
 values already played if it is won from them. In an LTL revision, a
@@ -7193,8 +7192,8 @@ written at step 2 asks `o2 = 1` from step 3 on; with `i3 = 0` at steps 0 to 2 in
 step 3 would have to tell whether `i3` is ever 1, and the revision is refused as unsat. So a tau
 value with a past operator that a step reads on a stream whose values flow into `u` (it shares
 an equation with `u`, directly or through other tau streams) is an update the run carries, and so is one
-that asks for something once where a step before can meet it, as `F (o1[t] != o1[t-1])` does: the
-step reads it by rewriting alone, with no step decided, so it is 0 or 1 only when rewriting makes
+that asks for something once where a step before can meet it, as `F (o1[t] != o1[t-1])` does,
+unless it is 0 or 1 whatever the run played: the step reads it by rewriting alone, with no step decided, so it is 0 or 1 only when rewriting makes
 it `F` or `T`, as it makes `x & x'`, and two such values are equal only when their difference
 rewrites to `F`. Any other tau value is data and is decided as a specification is, from step 0:
 with `G((i1[t]:tau = 0) <-> (o1[t] = 1))` and no `u`, the value `G((o2[t] = 1) && O(i2[t] = 1))`
@@ -8320,6 +8319,31 @@ specifications](#program-level-combination-of-specifications)) is `T` when
 some program is in its set. A term of type tau is a value: `realizable x`
 asks `x != 0`, whether some program is in it.
 
+* `realizable <tau> after <values>`: checks whether the formula has a program that
+starts later, after the steps whose values are given. The values are equations of a
+stream at a fixed step with a constant, joined by `&&`; the last step they name is the
+last one played, and the formula starts at the next. It is read as an update that
+takes effect there (see [Pointwise revision](#pointwise-revision)): `o1[t-1]` reads
+the last value played at its first step, and `[t = 0]` is that first step. An output
+follows from what was played, so the same formula can have a program after one play
+and none after another:
+
+```
+tau> realizable G (o1[t]:bv[4] = o1[t-1]:bv[4] + {1}:bv[4]) && G ([t < 3] -> o1[t]:bv[4] != {5}:bv[4]) after o1[0]:bv[4] = {2}:bv[4]
+%1: F
+tau> realizable G (o1[t]:bv[4] = o1[t-1]:bv[4] + {1}:bv[4]) && G ([t < 3] -> o1[t]:bv[4] != {5}:bv[4]) after o1[0]:bv[4] = {5}:bv[4]
+%2: T
+```
+
+A formula that can depend on an earlier value that is not given is an error that says
+so. A past operator (`O`, `H`, `S`) reads the given steps too, so every value it reads there
+has to be given. Both formulas are written out: `%N` does not stand for one of them, and a
+formula that ends in a call, as `p(o1[t])`, stands in parentheses, since the letters of `after`
+would be read as variables beside it. The library
+has the same question as `realizable_after`.
+
+* `unrealizable <tau> after <values>`: the complement of it.
+
 * `unrealizable <repl_memory|tau|rr|term>`: the complement of `realizable`; an
 error of `realizable`, an UNKNOWN among them, is its error too.
 
@@ -8881,7 +8905,9 @@ number given to such a type is a `TypeError`. A `str` or `bytes` given to a stre
 the type `str` is the string itself, not Tau syntax. The decision procedures `sat`, `unsat`,
 `valid`, `realizable` (alias `is_realizable`) and `unrealizable` take a full
 specification and return a `tau.result` whose value is the verdict, or `None`
-when the spec does not parse or gets no verdict. `unsat_core(spec,
+when the spec does not parse or gets no verdict. `realizable_after(spec, played)` asks
+whether the spec is realizable after the steps whose values `played` gives, as
+`"i1[0] = 1 && o1[0] = 0"`. `unsat_core(spec,
 realizability=True)` returns a `tau.result` whose value is a subset-minimal
 list of the parts the start at step 0 writes (the top-level conjuncts
 when nothing reads before step 0)

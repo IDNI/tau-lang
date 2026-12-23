@@ -355,6 +355,11 @@ struct run_history {
 			else ++it;
 		}
 	}
+	/// Whether the steps before the run are the values it was given and not
+	/// ones it played (begin_after): none of them is dropped, and a value that
+	/// is missing is not known, where a run lacks one only for a stream
+	/// it did not have.
+	bool given = false;
 	/// The oldest step the run may still keep: every step before it was
 	/// dropped (forget_before).
 	int_t kept_from() const { return kept_from_; }
@@ -362,7 +367,7 @@ struct run_history {
 	size_t kept_values() const { return index.size(); }
 	void clear() {
 		columns.clear(); values.clear(); refs.clear(); free_ids.clear();
-		index.clear(); kept_from_ = 0;
+		index.clear(); kept_from_ = 0; given = false;
 	}
 private:
 	struct column {
@@ -1065,8 +1070,8 @@ struct run_step {
 	std::vector<size_t> chosen_alt_;
 	/// A top-level `sometimes` statement of the running spec and the step
 	/// its obligation counts from: the start of the run, or the step of
-	/// the revision that last rebuilt its part. A witness counts only
-	/// when it reads no step before that one.
+	/// the revision that last rebuilt its part. A witness is a step from
+	/// there on; it can read the steps played before.
 	struct goal_record {
 		htref goal;
 		int_t start = 0;
@@ -1775,6 +1780,12 @@ public:
 	/// @return The verdict; the report carries the rejection reason, and
 	/// no value means a type error or a broken invariant, as in update().
 	result<bool> can_extend(tref psi);
+
+	/// @brief Makes a run that has taken no step one that has played the values
+	/// @p played, and takes step @p next as its next one.
+	/// @param played Values by the variable of a stream at a fixed step before
+	/// @p next. A step can lack values.
+	void begin_after(const assignment<node>& played, int_t next);
 
 	/// @brief What update(@p psi) would do, and which statements given so far
 	/// would lose steps by it, without changing the interpreter (can_extend()).

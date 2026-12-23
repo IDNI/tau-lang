@@ -4850,9 +4850,69 @@ struct code_strategy : data_game_strategy<node> {
 
 protected:
 
+	// Which functions of the strategy values_read asks: those of one vertex,
+	// won_init, or all of them.
+	static constexpr size_t before_start = SIZE_MAX, anywhere = SIZE_MAX - 1;
+	// by vertex or one of the two above, whether they read slot (s, k), at
+	// s * (depth + 1) + k
+	std::map<size_t, std::vector<bool>> slots_read;
+
+	// `win` without the values of type tau that no function of `which` reads.
+	// Whether such a value is 0, 1 or equal to another is a question about all
+	// runs of a specification, which can take any time: the updates a run was
+	// given are such values, and few games compare them.
+	window values_read(const window& win, size_t which) {
+		auto asks = [&](size_t s) { return is_tau_type<node>(streams[s].tid)
+			&& w.streams[s].set == SIZE_MAX; };
+		bool any = false;
+		for (size_t s = 0; s < streams.size(); ++s) any = any || asks(s);
+		if (!any) return win;
+		const size_t row = w.depth + 1;
+		auto [at, fresh] = slots_read.try_emplace(which);
+		if (fresh) {
+			at->second.assign(streams.size() * row, false);
+			std::vector<bool> seen(bdd.nodes.size(), false);
+			std::vector<data_bdd::id> todo;
+			auto ask = [&](const std::vector<data_bdd::id>& fs) {
+				todo.insert(todo.end(), fs.begin(), fs.end()); };
+			if (which == before_start || which == anywhere)
+				todo.push_back(won_init);
+			if (which == anywhere) {
+				for (const auto& fs : labels) ask(fs);
+				for (const auto& fs : moves) ask(fs);
+			} else if (which != before_start) {
+				if (which < labels.size()) ask(labels[which]);
+				if (which < moves.size()) ask(moves[which]);
+			}
+			while (!todo.empty()) {
+				const data_bdd::id n = todo.back();
+				todo.pop_back();
+				if (n <= data_bdd::T || seen[n]) continue;
+				seen[n] = true;
+				const auto& x = bdd.nodes[n];
+				if (x.var < w.code_vars()) {
+					auto [s, k] = w.slot(x.var);
+					at->second[s * row + k] = true;
+				}
+				todo.push_back(x.lo), todo.push_back(x.hi);
+			}
+			// a value read further back at a later step is kept until then
+			if (which == anywhere)
+				for (size_t s = 0; s < streams.size(); ++s)
+					for (size_t k = row - 1; k > 1; --k)
+						if (at->second[s * row + k])
+							at->second[s * row + k - 1] = true;
+		}
+		window out = win;
+		for (size_t s = 0; s < out.size(); ++s) if (asks(s))
+			for (size_t k = 0; k < out[s].size(); ++k)
+				if (!at->second[s * row + k]) out[s][k] = nullptr;
+		return out;
+	}
+
 	result<std::optional<bool>> won_from(const window& win) override {
 		result<std::optional<bool>> r;
-		TAU_TRY(auto bits, encode(win));
+		TAU_TRY(auto bits, encode(values_read(win, before_start)));
 		if (!bits) return r.with_value(std::nullopt);
 		return r.with_value(eval(won_init, *bits));
 	}
@@ -4862,7 +4922,7 @@ protected:
 		if (!this->view) return r.with_value(true);
 		this->view = nullptr;
 		this->machine.clear();
-		TAU_TRY(auto bits, encode(win));
+		TAU_TRY(auto bits, encode(values_read(win, anywhere)));
 		if (bits) {
 			for (auto& b : *bits) if (b < 0) b = 0;
 			build_mealy(view_max_states(), view_max_edges(), &*bits);
@@ -5459,7 +5519,7 @@ protected:
 		override
 	{
 		result<std::optional<bool>> r;
-		TAU_TRY(auto bits, encode(win));
+		TAU_TRY(auto bits, encode(values_read(win, i)));
 		if (!bits) return r.with_value(std::nullopt);
 		return r.with_value(eval(labels[i][j], *bits));
 	}
@@ -5468,13 +5528,14 @@ protected:
 		override
 	{
 		result<std::optional<bool>> r;
-		TAU_TRY(auto bits, encode(win));
+		TAU_TRY(auto bits, encode(values_read(win, i)));
 		if (!bits) return r.with_value(std::nullopt);
 		return r.with_value(eval(moves[i][j], *bits));
 	}
 
-	result<tref> constraint(size_t i, const window& win, int_t t) override {
+	result<tref> constraint(size_t i, const window& all, int_t t) override {
 		result<tref> r;
+		const window win = values_read(all, i);
 		TAU_TRY(auto bits, encode(win));
 		if (!bits) return r.with_error(code::solver_error,
 			"the data game strategy cannot compare the values");
