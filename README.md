@@ -6831,11 +6831,18 @@ choice, the run prefers the answer that keeps the older rules, the newer of them
 | `F` and other goals | the goals of the update are met, and older goals stay, one at a time in the order written, when they can still be met; the `always` statements are revised as above. This says nothing about how much of the old is kept, and may change |
 | outputs of type `tau`, statements about inputs alone, the option `revision-by-rules` off | mostly this: a statement that still fits can be lost, and the older of two can win. Outputs of a rule that gives way are all free, those the update does not name included |
 
-The first row has one exception. What an update says again counts as new when it is said in the
-same words. In other words it does not. Where a later update ties outputs that had nothing to do
-with each other, an older statement can then win over it.
+The first row has two exceptions:
 
-A rule can read an earlier step of an output that has a choice. Then the run looks for a program
+- What an update says again counts as new when it is said in the same words. In other words it does
+  not. Where a later update ties outputs that had nothing to do with each other, an older statement
+  can then win over it.
+- A rule can read an earlier step of an output that has a choice. Then the outputs it names are
+  revised together, by the steps below. An update that contradicts all that is left of their rules
+  replaces every one of them, also those that fit it. With `o5[t]:bv[1] = i2[t]` running, take the
+  updates `([t > 0] -> o7[t] = o5[t-1]') && (o7[t] = 0 || i2[t] = 1)`, then `o7[t] = 1`: where `i2`
+  is 1, `o5` should stay 1, and is 0.
+
+A rule can also read an earlier step of an output that has a choice. Then the run looks for a program
 that keeps the update and every rule for good, and plays it if there is one. With `o4[t]:bv[2] = 3`
 running, take the updates `o1[t] != 0`, then `o4[t] = o1[t-1]`: the program with `o1 = 3` keeps
 all three. The update `o1[t] != 3 && o1[t] != 2` ends that. Every rule is revised by itself from
@@ -6920,10 +6927,12 @@ clauses are merged first.
 3) A part is an ordered list of **alternatives**, strongest first. At each execution step the
 first alternative that has a solution for the current inputs and memory is executed. Where a rule
 reads an earlier step of an output, and the part has no `F` statement, this is the first alternative that also keeps what the
-newest statements ask, the older ones as far as they fit beside them: a step does not keep an old rule at the
-cost of the next step of a newer one. With `o5[t] = i2[t]` running, take the updates `o7[t] = o5[t-1] &&
-(o7[t] = 0 || i2[t] = 0)` and then `o7[t] = 0`. They need `o5 = 0`, since `o5 = 1` would break the first of them
-at the next step, so `o5` is 0 also where `i2` is 1. When Tau cannot
+newest statements ask, the older ones as far as they fit beside them. What an update needs to go on counts as
+a part of it: a step does not keep an old rule where the update by itself would then have no answer at the
+next one. With `o5[t] = i2[t]` running, the update `o7[t] = o5[t-1] && (o7[t] = 0 || i2[t] = 0)` needs `o5 = 0`,
+since `o5 = 1` would break it at the next step, so `o5` is 0 also where `i2` is 1. What only two statements
+together would need takes no step from an old rule. After `o7[t] = o5[t-1]` and then `o7[t] = 0` each of the two
+can go on whatever `o5` is, so `o5[t] = i2[t]` stays, and where `o5` was 1 the older of the two gives way. When Tau cannot
 decide whether an alternative has a solution, the step stops with the reason instead of executing a
 weaker alternative. Let `aw_update`
 denote the `G` part of `update`, what it says about fixed steps and constants included, and, for each

@@ -103,15 +103,27 @@ rest where it fits". It can hold o5 = i2 = 1 at this step, and at the next one t
 update has no answer, for good and for the sake of a rule that is older still. So the list
 says what a step can play, and the texts as they were written (`written_rules_`) say what it
 should keep:
-1. The step takes the entry that keeps the most of the newest texts for good: one played by
-   its continuation, whose rules state these texts (`newest_texts_kept_`). Here it is "both
-   updates", which asks for o5 = 0. Of several with as many it takes the last, which asks the
-   least of the older ones.
-2. It goes through the older texts from the newest to the oldest, and keeps each rule that has
+1. The step goes through the texts from the newest to the oldest, and keeps each rule that has
    an answer beside what it kept before, in some entry. After the rules of a text come the
-   questions about its later steps (below).
+   questions about its later steps (below), those that the text asks by itself: here the first
+   update asks for o5 = 0, as o5 = 1 leaves it no answer at the next step where i2 is 1. Every
+   text asks, whatever the older ones say: `o5[t] = 1` in place of `o5[t] = i2[t]` would take the
+   step as well, though it says nothing of a later one. So does the first specification, whose
+   rules can leave a value open that ends them one step later. Without its question 4 of 1,000
+   random steps left `R`.
+2. Then come the questions that several texts ask only together.
 3. The first entry that holds all of this plays. So of the answers that keep as much of the
    newer texts, the one that changes the fewest outputs is played, as before.
+
+**What only several texts need together comes last**, because `R` is about one step. Take `o5[t] =
+i2[t]`, then `o6[t] = o5[t-1]`, then `o6[t] = 0`. Each update goes on by itself whatever o5 is.
+With o5 = 1 the two have no answer together at the next step, and there the older one gives way.
+All three have an answer at this step, so `R` holds `o5 = i2`, and an o5 = 0 that keeps the first
+update going would lie outside. The same holds for a preference for the entry that keeps the most
+of the newest texts for good: it would take the step from the older rule in the same way. Among
+the answers that all of the rules leave, the questions still choose. In 50,000 steps of random
+runs of three bits the order above never left `R`. With the joint questions beside their texts it
+left `R` in 2 of 1,000 steps, and with the entry kept for good first in 4 of 1,000.
 
 An order of the entries cannot do this. Which of two texts an entry gives up is different from
 step to step, and the entries of a list revised again are made from entries, not from texts. A
@@ -248,6 +260,10 @@ Two ages are not known, and then what comes out can lie outside `R` where a late
 that were apart. What an update says again in other words does not renew the rule that says it:
 adding it would make the list longer with every such update. And a part that the revision operator
 made counts as said by the update that made it, with the older rules it holds.
+
+It can lie outside `R` without a tie too, in a part that the operator made. Where an update contradicts
+every entry of its list, the update alone is left, and the texts of the older rules about these
+outputs go with the entries. A rule that the update never contradicted is lost then, for good.
 
 Outputs that no clause ties together at the step are asked apart (`keep_older_`), so how many have to
 change is a question about a few. The answers are the same as for all at once: a smallest set of

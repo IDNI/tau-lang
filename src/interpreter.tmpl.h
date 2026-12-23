@@ -14028,6 +14028,7 @@ result<typename interpreter<node>::update_plan>
 				});
 				if (gone) w.as_one.clear();
 			}
+			pwr_said_once<node>(plan.written_rules, (int_t)time_point);
 			// what no text asks any more leaves the parts it touched
 			for (const pwr_written_rules& w : plan.written_rules)
 				if (w.update && w.rules.empty()) {
@@ -17898,7 +17899,6 @@ result<bool> interpreter<node>::update(tref update) {
 		&& !plan->written_rules.front().rules.empty()))
 			written_rules_ = std::move(plan->written_rules);
 	later_rules_.reset();
-	newest_kept_.clear();
 	// the constants the update brought, printed in the order of its text
 	// (the texts its values were chosen from, plan_update)
 	update_texts.push_back(update);
@@ -19900,12 +19900,17 @@ result<std::vector<pwr_written_rules::whole>> interpreter<node>::whole_by_step_(
 /** @internal @copydoc interpreter::ask_updates_whole_ @endinternal */
 template <NodeType node>
 result<void> interpreter<node>::ask_updates_whole_(pwr_later_rules& later,
-	const std::vector<std::set<std::string>>& parts)
+	const std::vector<std::set<std::string>>& parts,
+	const std::set<std::string>& by_age)
 {
 	result<void> r;
-	if (later.rules.empty()) return r.with_value();
+	if (later.rules.empty() && by_age.empty()) return r.with_value();
 	constexpr int_t no_end = std::numeric_limits<int_t>::max();
-	const size_t oldest = later.rules.back().age;
+	// the last text that asks something of a later step
+	const size_t asks_later = later.rules.empty() ? 0
+		: later.rules.back().age;
+	const size_t oldest = by_age.empty() ? asks_later
+		: written_rules_.size() - 1;
 	std::vector<pwr_later_rules::rule> in_order;
 	auto next = later.rules.begin();
 	// The parts of the texts before the one at hand, the newest first, and per
@@ -19920,7 +19925,7 @@ result<void> interpreter<node>::ask_updates_whole_(pwr_later_rules& later,
 		std::vector<pwr_rules_part> own = pwr_parts_of_rules<node>(w,
 			&beside.outputs);
 		std::vector<const pwr_written_rules::whole*> wholes;
-		if (w.update && age < oldest) {
+		if (w.update || !by_age.empty()) {
 			// the outputs an older text asks something of, or can
 			std::set<std::string> older;
 			for (const pwr_later_rules::rule& rule : later.rules)
@@ -19928,15 +19933,16 @@ result<void> interpreter<node>::ask_updates_whole_(pwr_later_rules& later,
 					const auto& of = later.outputs[rule.group];
 					older.insert(of.begin(), of.end());
 				}
-			for (size_t k = age + 1; k < oldest; ++k)
+			for (size_t k = age + 1; k < asks_later; ++k)
 				if (const pwr_written_rules& o = written_rules_[k];
 					o.update) older.insert(
 						o.outputs.begin(), o.outputs.end());
 			const pwr_rules_part asked_before{ {}, older, age };
 			for (const pwr_rules_part& p : own) {
-				if (std::ranges::none_of(parts, [&](const auto& part) {
-					return p.meets(part)
-						&& asked_before.meets(part); })) continue;
+				if (!p.meets(by_age) && (!w.update
+					|| std::ranges::none_of(parts, [&](const auto& part) {
+						return p.meets(part)
+							&& asked_before.meets(part); }))) continue;
 				auto made = w.as_one.find(p.outputs);
 				if (made == w.as_one.end()) {
 					TAU_TRY(auto by_step, whole_by_step_(
@@ -20076,7 +20082,14 @@ result<std::span<const size_t>> interpreter<node>::rules_asked_later_(
 			if (asks.back()) asking.push_back(outs);
 			later->outputs.push_back(std::move(outs));
 		}
-		TAU_TRY_VOID(ask_updates_whole_(later->all, asking));
+		std::set<std::string> by_age;
+		for (size_t p = 0; p < asks.size(); ++p) {
+			later->texts.push_back(asks[p] ? texts_by_age_(p,
+				later->outputs[p]) : std::vector<typename later_rules::text>());
+			if (!later->texts.back().empty()) by_age.insert(
+				later->outputs[p].begin(), later->outputs[p].end());
+		}
+		TAU_TRY_VOID(ask_updates_whole_(later->all, asking, by_age));
 		for (size_t p = 0; p < asks.size(); ++p) {
 			std::vector<size_t> asked;
 			if (asks[p])
@@ -20089,8 +20102,6 @@ result<std::span<const size_t>> interpreter<node>::rules_asked_later_(
 					<< " before the last step of a rule: "
 					<< LOG_FM(later->all.rules[k].asked->get());
 			later->of_part.push_back(std::move(asked));
-			later->texts.push_back(asks[p] ? texts_by_age_(p,
-				later->outputs[p]) : std::vector<typename later_rules::text>());
 		}
 		later_rules_ = std::move(later);
 	}
@@ -20139,43 +20150,6 @@ interpreter<node>::texts_by_age_(size_t part,
 	return texts;
 }
 
-/** @internal @copydoc interpreter::newest_texts_kept_ @endinternal */
-template <NodeType node>
-size_t interpreter<node>::newest_texts_kept_(size_t part, size_t alternative) {
-	const auto& texts = later_rules_->texts[part];
-	if (newest_kept_.size() <= part) newest_kept_.resize(part + 1);
-	auto& known = newest_kept_[part];
-	if (known.size() <= alternative) known.resize(ubt_ctn[part].size());
-	if (known[alternative]) return *known[alternative];
-	size_t kept = 0;
-	if (!body_played_.contains(ubt_ctn[part][alternative]->get())) {
-		tref aw = pwr_always_part<node>(
-			original_spec[part].first[alternative]->get());
-		const tref body = aw ? tau::trim2(aw) : tau::_T();
-		trefs stated;
-		::idni::tau_lang::gather_top_conjuncts<node>(body, stated);
-		// for any values of the steps before, played by another alternative
-		auto states = [&](const auto& text) {
-			trefs rules;
-			for (const htref& rule : text.rules)
-				if (std::ranges::none_of(stated, [&](tref s) {
-					return pwr_conjunct_implies<node>(s, rule->get()); }))
-						rules.push_back(rule->get());
-			return rules.empty() || std::ranges::all_of(pwr_stretches<node>(
-				tau::build_wff_and(body, tau::build_wff_neg(
-					build_wff_and<node>(rules))), time_point),
-				[](const pwr_stretch& s) {
-					return pwr_has_no_solution<node>(s.rules->get()); });
-		};
-		while (kept < texts.size() && states(texts[kept])) ++kept;
-	}
-	LOG_DEBUG << "Alternative " << alternative << " of part " << part
-		<< " keeps the newest " << kept << " of " << texts.size()
-		<< " texts for good";
-	known[alternative] = kept;
-	return kept;
-}
-
 /** @internal @copydoc interpreter::newest_first_ @endinternal */
 template <NodeType node>
 result<tref> interpreter<node>::newest_first_(size_t part, tref chosen,
@@ -20207,34 +20181,12 @@ result<tref> interpreter<node>::newest_first_(size_t part, tref chosen,
 		return r.with_value(found);
 	};
 
-	// The form that keeps the most of the newest texts for good, and how many
-	// these are. Of several the last, which asks the least of the older ones.
-	tref sure_form = nullptr;
-	size_t sure = 0;
-	if (by_age) {
-		// how many texts a form keeps, and its place
-		std::vector<std::pair<size_t, size_t>> forms;
-		for (size_t j = alternative; j < alts.size(); ++j) {
-			const size_t states = newest_texts_kept_(part, j);
-			if (states > 0) forms.emplace_back(states, j);
-			// the first one that has an answer keeps them all
-			if (j == alternative && states == texts.size()) break;
-		}
-		std::ranges::sort(forms, std::greater<>{});
-		for (const auto& [states, j] : forms) {
-			if (j != alternative) {
-				TAU_TRY(const std::optional<bool> answer, solves(alts[j]));
-				if (!answer || !*answer) continue;
-			}
-			sure = states;
-			sure_form = alts[j];
-			break;
-		}
-	}
-
-	// What the older texts ask of this step, each formula with its group: that
-	// of pwr_later_rules, and for a rule of this step one of its own.
+	// What the texts ask of this step, each formula with its group: that of
+	// pwr_later_rules, and for a rule of this step, and for what one text asks
+	// of its group by itself, one of its own.
 	std::vector<std::pair<tref, size_t>> items;
+	// the group of pwr_later_rules whose later values such a group reads
+	std::map<size_t, size_t> values_of;
 	auto add = [&](tref rule, size_t group) -> result<void> {
 		result<void> r;
 		TAU_TRY(tref at_t, tau_lang::update_to_time_point<node>(rule,
@@ -20245,15 +20197,7 @@ result<tref> interpreter<node>::newest_first_(size_t part, tref chosen,
 	};
 	{
 		size_t own_group = later->all.values.size();
-		auto next = texts.begin() + static_cast<std::ptrdiff_t>(sure);
-		const size_t oldest_sure = next == texts.begin() ? 0
-			: std::prev(next)->age + 1;
-		// a question about a text kept for good is one for the rules of its
-		// group that are not
-		std::set<size_t> open;
-		for (const size_t k : asked)
-			if (later->all.rules[k].age >= oldest_sure)
-				open.insert(later->all.rules[k].group);
+		auto next = texts.begin();
 		auto rules_up_to = [&](size_t age) -> result<void> {
 			result<void> r;
 			for (; next != texts.end() && next->age <= age; ++next)
@@ -20270,14 +20214,34 @@ result<tref> interpreter<node>::newest_first_(size_t part, tref chosen,
 				}
 			return r.with_value();
 		};
+		// per group and text, the group of what the text asks by itself
+		std::map<std::pair<size_t, size_t>, size_t> by_itself;
+		std::map<size_t, size_t> texts_of;
 		for (const size_t k : asked) {
 			const auto& rule = later->all.rules[k];
 			TAU_TRY_VOID(rules_up_to(rule.age));
-			if (!by_age || open.contains(rule.group)) {
-				TAU_TRY_VOID(add(rule.asked->get(), rule.group));
+			size_t group = rule.group;
+			if (by_age) {
+				const auto [it, fresh] = by_itself.emplace(
+					std::pair{ rule.group, rule.age }, own_group);
+				if (fresh) {
+					values_of.emplace(own_group++, rule.group);
+					++texts_of[rule.group];
+				}
+				group = it->second;
 			}
+			TAU_TRY_VOID(add(rule.asked->get(), group));
 		}
 		TAU_TRY_VOID(rules_up_to(std::numeric_limits<size_t>::max()));
+		// Where texts have no answer together at a later step, the older of
+		// them gives way there. Asked before the older rules of this step it
+		// would take the step from one that has an answer beside all of them.
+		if (by_age) for (const size_t k : asked)
+			if (const auto& rule = later->all.rules[k];
+				texts_of[rule.group] > 1)
+			{
+				TAU_TRY_VOID(add(rule.asked->get(), rule.group));
+			}
 	}
 
 	// The alternatives that can play, and what the step plays so far.
@@ -20285,16 +20249,9 @@ result<tref> interpreter<node>::newest_first_(size_t part, tref chosen,
 	tref plays = chosen;
 	auto played_by = [&](size_t j, const trefs& kept) {
 		trefs all{ by_age ? alts[j] : chosen };
-		if (sure_form && sure_form != all.front()) all.push_back(sure_form);
 		all.insert(all.end(), kept.begin(), kept.end());
 		return build_wff_and<node>(all);
 	};
-	if (sure_form) for (; alternative < end; ++alternative) {
-		plays = played_by(alternative, {});
-		if (alts[alternative] == sure_form) break;
-		TAU_TRY(const std::optional<bool> answer, solves(plays));
-		if (answer && *answer) break;
-	}
 	// the items that have an answer together, as positions
 	std::vector<size_t> kept;
 	// what the kept items of each group ask of this step
@@ -20321,9 +20278,11 @@ result<tref> interpreter<node>::newest_first_(size_t part, tref chosen,
 			// else is left: an input nothing depended on, which has no
 			// value to read, or an output another part plays.
 			trefs open;
-			if (g < later->all.values.size())
-				for (const htref& x : later->all.values[g])
-					open.push_back(x->get());
+			const auto of = values_of.find(g);
+			if (const size_t values = of == values_of.end() ? g : of->second;
+				values < later->all.values.size())
+					for (const htref& x : later->all.values[values])
+						open.push_back(x->get());
 			for (tref v : tau::get(fm).select_top(
 				is_child<node, tau::io_var>))
 			{
@@ -20409,8 +20368,7 @@ result<tref> interpreter<node>::newest_first_(size_t part, tref chosen,
 			"this step", TAU_TO_STR(candidate), std::move(rep));
 	LOG_DEBUG << "Step " << time_point << ", part " << part << ": alternative "
 		<< alternative << " with " << kept.size() << " of " << items.size()
-		<< " questions of the older texts, " << sure
-		<< " newer ones kept for good: " << LOG_FM(plays);
+		<< " questions of the texts: " << LOG_FM(plays);
 	return r.with_value(plays);
 }
 
@@ -20617,7 +20575,6 @@ result<void> interpreter<node>::reset() {
 		last_outputs_.clear();
 		// These are made for the steps after the one they were made at.
 		later_rules_.reset();
-		newest_kept_.clear();
 		for (pwr_written_rules& w : written_rules_) w.as_one.clear();
 		// The run starts again: every goal counts from step 0.
 		goal_records_.clear();
@@ -20736,7 +20693,6 @@ result<void> interpreter<node>::reset() {
 				part_ages_.clear();
 				written_rules_.clear();
 				later_rules_.reset();
-				newest_kept_.clear();
 				far_runs_ = std::move(state.far_runs_);
 				own_step_ctns_ = std::move(state.own_step_ctns_);
 				original_spec = std::move(state.original_spec);

@@ -1038,6 +1038,42 @@ tref pwr_asked_from(tref fm, int_t start) {
 }
 
 /**
+ * @brief Leaves a rule that two texts of @p written ask alike from step @p start on
+ * with the newer of them only.
+ *
+ * An update writes a time constraint with the step it began at, so `[t > 0] ->
+ * o1[t] = o2[t-1]` sent at every step is another rule each time. The rule keeps the
+ * words of the oldest text, which ask the most of the steps before: a run that
+ * starts again plays them. One that asks nothing any more stays where it is.
+ * @tparam node Tree node type.
+ * @param written The rules by the text that gave them, the newest first.
+ * @param start The next step of the run.
+ */
+template <NodeType node>
+void pwr_said_once(std::vector<pwr_written_rules>& written, int_t start) {
+	using tau = tree<node>;
+	// a rule as it is asked from now on, its text and its place there
+	subtree_map<node, std::pair<size_t, size_t>> newer;
+	for (size_t i = 0; i < written.size(); ++i) {
+		pwr_written_rules& w = written[i];
+		if (w.one_of_several) continue;
+		const size_t gone = std::erase_if(w.rules, [&](const htref& rule) {
+			const auto it = newer.find(
+				pwr_asked_from<node>(rule->get(), start));
+			if (it == newer.end()) return false;
+			const auto [text, place] = it->second;
+			written[text].rules[place] = rule;
+			return true;
+		});
+		if (gone) w.as_one.clear();
+		for (size_t j = 0; j < w.rules.size(); ++j)
+			if (tref now = pwr_asked_from<node>(w.rules[j]->get(), start);
+				!tau::get(now).equals_T()) newer.emplace(now,
+					std::pair{ i, j });
+	}
+}
+
+/**
  * @brief @p clause with its always statements as they are asked from @p start on
  * (pwr_asked_from). A rule for one step so leaves the specification once the step
  * is over: `[t = 3] -> o1[t] = 1` is T from step 4 on.
