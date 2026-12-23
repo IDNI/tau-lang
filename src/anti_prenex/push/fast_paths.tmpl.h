@@ -43,8 +43,11 @@
 #include "fast_paths.h"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
+#include <cstdint>
 #include <optional>
+#include <unordered_map>
 #include <utility>
 
 namespace idni::tau_lang::anti_prenexing {
@@ -89,6 +92,127 @@ size_t clause_degree(tref n, const block& X,
 	d = std::min<size_t>(d, 2);
 	seen.emplace(n, d);
 	return d;
+}
+
+/// BIT PATTERNS: what a term is under 256 choices of 0 and 1 for its variables
+/// at once, a bit each, read off its BDD with nothing built. A Boolean function
+/// is 0 exactly when it is 0 at every such choice, in any Boolean algebra.
+template <NodeType node>
+struct patterns {
+	using tbdd = tau_term_bdd<node>;
+	using ref = typename tbdd::ref;
+	using bits = std::array<uint64_t, 4>;
+	/// `low` where the value is 1, `up` where it is not known to be 0: a leaf
+	/// other than a constant 0 or 1 may be anything between.
+	struct bounds { bits low, up; };
+
+	/// The variables that take the patterns; any other one stays open, both
+	/// 0 and 1 at every pattern. `nullptr`: all of them, at random.
+	const block* X;
+	subtree_unordered_map<node, bits> chosen;
+	std::unordered_map<ref, bounds> memo;
+	uint64_t state = 0;
+
+	static bits all(bool b) {
+		const uint64_t w = b ? ~uint64_t{ 0 } : 0;
+		return { w, w, w, w };
+	}
+
+	/// splitmix64: the same numbers in every run.
+	uint64_t random() {
+		uint64_t z = (state += 0x9e3779b97f4a7c15u);
+		z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9u;
+		z = (z ^ (z >> 27)) * 0x94d049bb133111ebu;
+		return z ^ (z >> 31);
+	}
+
+	/// For a block, pattern `j` gives variable `i < 8` the bit `i` of `j`, so
+	/// up to eight variables see every choice; pattern 0 is all 0 and pattern
+	/// 255 all 1 whatever their number. At random, a word has half, a quarter,
+	/// an eighth, a sixteenth of its bits set: a union of many terms is rarely
+	/// 0 at an even choice.
+	bits pattern(size_t i) {
+		bits b = all(false);
+		for (size_t w = 0; w < b.size(); ++w) {
+			if (!X) {
+				b[w] = random();
+				for (size_t k = 0; k < w; ++k) b[w] &= random();
+			} else if (i >= 8) b[w] = random();
+			else for (size_t k = 0; k < 64; ++k)
+				b[w] |= uint64_t{ ((w * 64 + k) >> i) & 1 } << k;
+		}
+		if (X) b[0] &= ~uint64_t{ 1 }, b[3] |= uint64_t{ 1 } << 63;
+		return b;
+	}
+
+	bounds variable(tref v) {
+		if (auto it = chosen.find(v); it != chosen.end())
+			return { it->second, it->second };
+		size_t i = chosen.size();
+		if (X) {
+			const auto at = std::ranges::find_if(*X, [v](tref x) {
+				using tau = tree<node>;
+				return tau::subtree_equals(
+					tau::trim_right_sibling(x), v); });
+			if (at == X->end()) return { all(false), all(true) };
+			i = static_cast<size_t>(at - X->begin());
+		}
+		const bits b = pattern(i);
+		chosen.emplace(v, b);
+		return { b, b };
+	}
+
+	bounds of(ref r) {
+		if (r == tbdd::F || r == tbdd::T)
+			return { all(r == tbdd::T), all(r == tbdd::T) };
+		if (tbdd::leaf(r)) return { all(false), all(true) };
+		if (const auto it = memo.find(r); it != memo.end())
+			return it->second;
+		const bounds v = variable(tbdd::get_var(r)),
+			h = of(tbdd::child(r, true)),
+			l = of(tbdd::child(r, false));
+		bounds b;
+		for (size_t w = 0; w < b.low.size(); ++w) {
+			b.low[w] = (~v.up[w] | h.low[w]) & (v.low[w] | l.low[w]);
+			b.up[w] = (v.up[w] & h.up[w]) | (~v.low[w] & l.up[w]);
+		}
+		memo.emplace(r, b);
+		return b;
+	}
+};
+
+/// Does one choice of 0 and 1 for @p X make @p phi, an ∧/∨ skeleton over
+/// equations, hold whatever the other variables are? It is a witness then, and
+/// `∃X.φ` is `T`.
+template <NodeType node>
+bool has_constant_witness(tref phi, const block& X) {
+	using tau = tree<node>;
+	using bits = typename patterns<node>::bits;
+	patterns<node> p{ &X, {}, {} };
+	subtree_unordered_map<node, bits> seen;
+	// The patterns at which `n` holds.
+	auto holds = [&](auto&& self, tref n) -> bits {
+		if (!is_junction<node>(n)) {
+			DBG(assert(is_child<node>(n, tau::bf_eq));)
+			bits b = p.of(tau_term_bdd<node>::build_bdd(
+				term_of<node>(n, regime::backed))).up;
+			for (uint64_t& w : b) w = ~w;
+			return b;
+		}
+		if (const auto it = seen.find(n); it != seen.end())
+			return it->second;
+		const bool conj = is_child<node>(n, tau::wff_and);
+		bits b = patterns<node>::all(conj);
+		for (tref m : members<node>(n)) {
+			const bits c = self(self, m);
+			for (size_t w = 0; w < b.size(); ++w)
+				b[w] = conj ? b[w] & c[w] : b[w] | c[w];
+		}
+		seen.emplace(n, b);
+		return b;
+	};
+	return std::ranges::any_of(holds(holds, phi),
+		[](uint64_t w) { return w != 0; });
 }
 
 } // namespace fast_paths_detail
@@ -177,6 +301,11 @@ std::optional<tref> try_fast_paths(tref phi, const block& X, ctx<node>& c) {
 		&& std::ranges::none_of(types_of<node>(X), [](ba_type_id t) {
 			return pack_type_is_non_aba_omcat<node>(t); }))
 	{
+		// A choice of 0 and 1 that makes `φ` hold is a witness, found with
+		// nothing multiplied. A kept chain is emitted, not decided.
+		if (!c.keep_functional
+			&& fast_paths_detail::has_constant_witness<node>(phi, X))
+				return tau::_T();
 		const std::optional<std::vector<trefs>> es =
 			project_positives<node>(phi, X, c);
 		if (!es) return std::nullopt;
@@ -374,9 +503,26 @@ struct live_unions {
 			types[i]);
 	}
 
-	/// `h ≤ g` slot by slot: `g = 0` implies `h = 0`. The product is derived,
-	/// so its node test's sweep is dropped.
+	/// Random choices of 0 and 1, which tell most pairs of unions apart.
+	mutable patterns<node> sample{ nullptr, {}, {} };
+
+	/// Is there a sampled choice at which `h` is 1 and `g` is 0?
+	bool told_apart(const disjunct& h, const disjunct& g) const {
+		using bits = typename patterns<node>::bits;
+		for (size_t i = 0; i < h.size(); ++i) {
+			const bits one = sample.of(h[i]).low, rest = i < g.size()
+				? sample.of(g[i]).up : patterns<node>::all(false);
+			for (size_t w = 0; w < one.size(); ++w)
+				if (one[w] & ~rest[w]) return true;
+		}
+		return false;
+	}
+
+	/// `h ≤ g` slot by slot: `g = 0` implies `h = 0`. Most pairs fail, and the
+	/// product, which builds nodes, is not for them. It is derived, so its node
+	/// test's sweep is dropped.
 	bool below(const disjunct& h, const disjunct& g) const {
+		if (told_apart(h, g)) return false;
 		for (size_t i = 0; i < h.size(); ++i) {
 			const ref d = tbdd::bdd_and(h[i],
 				i < g.size() ? tbdd::bdd_not(g[i]) : tbdd::T);

@@ -2485,6 +2485,12 @@ TRY_FAST_PATHS(φ, X, ctx) → formula | ⊥:
         // BA having more elements: those go by the type table (§7), the
         // common choice asks for a BA row, and 2b asks here. 2a stays: with
         // one literal a clause it is ∃ over ∨, any type.
+        if not ctx.keep_functional and some c ∈ {0,1}^X has φ[X ← c] = T
+                                          // whatever the other variables are:
+            return T                      //   c is a witness. Read off the BDDs
+                                          //   as bit patterns, 256 choices at
+                                          //   once, all of them up to |X| = 8,
+                                          //   before anything multiplies
         S ← PROJECT_POSITIVES(φ, X, ctx) ; if S = ⊥: return ⊥
                                           // [E₁..E_k] with ∃X.φ ≡ ⋁ ∃X.Eⱼ,
                                           //   each Eⱼ one t = 0 per value type
@@ -2507,6 +2513,8 @@ PROJECT_POSITIVES(φ, X, ctx) → [E₁..E_k] | ⊥:
     // the same; without it a clause set nested one level down multiplies out
     // before anything looks at it (five variables over one bit: 10⁷ unions,
     // of which 2 are not implied by another).
+    // h ≤ g is asked of a sample of 0/1 choices first: one where h = 1 and
+    // g = 0 answers no with nothing built, which is most pairs of a long list.
     // ⊥ when a list stays longer than 256: not 2b's block, the ladder's other
     // steps take it case by case.
     if φ = φ₁ ∨ … ∨ φₙ:                    // ∃X distributes over ∨

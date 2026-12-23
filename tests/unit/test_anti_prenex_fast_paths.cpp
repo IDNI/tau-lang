@@ -33,6 +33,7 @@
 #include "anti_prenex/driver/driver.h"
 #include "test_anti_prenex_helpers.h"
 
+#include <string>
 #include <algorithm>
 
 using namespace idni::tau_lang;
@@ -546,19 +547,77 @@ TEST_CASE("P6: a product nested below a disjunction is pruned as it is built") {
 
 TEST_CASE("P7: a list no pruning keeps short is left to the ladder") {
 	// Nine pairs of independent equations below a disjunction: 2⁹ unions,
-	// none implied by another.
+	// none implied by another. The witness, a = p, is no constant.
 	std::string quantified = "ex z ex w ", pairs;
 	for (size_t i = 0; i < 9; ++i) {
-		const std::string a = "a" + std::to_string(i),
-			b = "b" + std::to_string(i);
-		quantified += "ex " + a + " ex " + b + " ";
-		pairs += (i ? " && (" : "(") + a + " = 0 || " + b + " = 0)";
+		const std::string n = std::to_string(i);
+		quantified += "ex a" + n + " ex b" + n + " ";
+		pairs += (i ? " && ((" : "((") + ("a" + n + " ^ p" + n)
+			+ ") = 0 || (b" + n + " ^ q" + n + ") = 0)";
 	}
-	fixture f = make((quantified + "((z = 0 || (" + pairs
-		+ ")) && ((z w) = 0 || (z w') = 0)).").c_str());
+	fixture f = make((quantified + "(((z ^ r) = 0 || (" + pairs
+		+ ")) && ((z ^ w s) = 0 || (z ^ w' s') = 0)).").c_str());
 	CHECK(!ap::project_positives<node_t>(f.clause, f.P, f.c).has_value());
 	CHECK(!ap::try_fast_paths<node_t>(f.clause, f.P, f.c).has_value());
 	CHECK(tau::get(ap::push_block<node_t>(f.clause, f.P, f.c)).equals_T());
+}
+
+TEST_CASE("P8: a constant witness is found before anything is multiplied") {
+	auto witness = [](const char* sample) {
+		fixture f = make(sample);
+		const bool found = ap::fast_paths_detail::has_constant_witness<
+			node_t>(f.clause, f.P);
+		// Never claimed where the block is not T.
+		CHECK((!found || tau::get(ap::push_block<node_t>(
+			f.clause, f.P, f.c)).equals_T()));
+		return found;
+	};
+	// x = 0, x = 1, and one variable each way.
+	CHECK(witness("ex x ((x a = 0 || x' b = 0) && (x c = 0 || x' d = 0))."));
+	CHECK(witness("ex x ((x' a = 0 || x = 0) && (x' c = 0 || (x a) = 0))."));
+	CHECK(witness("ex x ex y ((x a = 0 || y = 0) && y' b = 0)."));
+	CHECK(witness("ex x ex y ((x ^ y') = 0 && (x a = 0 || y b = 0))."));
+	// A witness that is no constant, and no witness.
+	CHECK(!witness("ex x ((x ^ a) = 0 || (x ^ b) = 0)."));
+	CHECK(!witness("ex x (x a = 0 && x' b = 0)."));
+	CHECK(!witness("ex x ex y ((x | y) = 0 && (x' = 0 || y' = 0))."));
+	// Eighteen conjuncts, 2¹⁸ unions.
+	std::string many;
+	for (size_t i = 0; i < 18; ++i) {
+		const std::string n = std::to_string(i);
+		many += (i ? " && (x a" : "(x a") + n + " = 0 || x' b" + n
+			+ " = 0)";
+	}
+	CHECK(witness(("ex x (" + many + ").").c_str()));
+	// Ten variables, past the eight that see every choice.
+	std::string ten = "ex x0 ", all = "x0 = 0";
+	for (size_t i = 1; i < 10; ++i) {
+		const std::string n = std::to_string(i);
+		ten += "ex x" + n + " ";
+		all += " && (x" + n + " a" + n + ") = 0";
+	}
+	CHECK(witness((ten + "(" + all + ").").c_str()));
+}
+
+TEST_CASE("P9: the sampled choices tell apart only what is not implied") {
+	// Implied: x a ≤ x a | x' b, x a b ≤ x a, and every union itself.
+	fixture f = make("ex x ((x a) = 0 && ((x a) | (x' b)) = 0 "
+		"&& (x a b) = 0 && (x ^ a) = 0).");
+	using unions = ap::fast_paths_detail::live_unions<node_t>;
+	using bdd = tau_term_bdd<node_t>;
+	unions u{ f.P, f.c, true, {}, {} };
+	std::vector<unions::disjunct> h;
+	for (tref m : ap::members<node_t>(f.clause)) h.push_back({
+		bdd::build_bdd(ap::term_of<node_t>(m, ap::regime::backed)) });
+	REQUIRE(h.size() == 4);
+	size_t told = 0;
+	for (const auto& a : h) for (const auto& b : h) {
+		const bool implied = bdd::bdd_and(a[0], bdd::bdd_not(b[0]))
+			== bdd::F;
+		CHECK(!(implied && u.told_apart(a, b)));
+		told += !implied && u.told_apart(a, b);
+	}
+	CHECK(told > 0);
 }
 
 #ifdef TAU_PACK_HAS_BA_QLT
