@@ -44,6 +44,8 @@ if(TAU_SPLIT_HEADERS AND TAU_PACK_LAYERED)
 				"-DTAU_SPLIT_HEADERS=OFF builds without it.")
 		endif()
 		message(STATUS "${_tau_split_said}")
+		# the suites with a pack of their own; a changed list configures again
+		include("${TAU_SPLIT_DIR}/tests.cmake")
 		set(TAU_SPLIT ON)
 		set(TAU_PACK_INSTANTIATION_SOURCES "")
 		math(EXPR _last "${TAU_SPLIT_UNITS} - 1")

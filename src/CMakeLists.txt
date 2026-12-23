@@ -180,8 +180,6 @@ set_target_properties(${TAU_STATIC_LIB_NAME} PROPERTIES
 add_dependencies(${TAU_STATIC_LIB_NAME} tau_header)
 if(TAU_SPLIT)
 	tau_split_target(${TAU_STATIC_LIB_NAME})
-	# the bodies of the units use macros that tau.h undefines at its end
-	target_compile_definitions(${TAU_STATIC_LIB_NAME} PRIVATE TAU_SPLIT_UNIT)
 endif()
 # A shard holds the entries of several packs, and an explicitly instantiated
 # class all of its members, so a program would link much that it never calls:

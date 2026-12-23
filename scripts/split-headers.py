@@ -188,7 +188,67 @@ def declaration(x):
 	if not at or hs[m.end():][:at[0]].endswith('::') or re.search(r'\bfriend\b', hs): return None
 	return hs[m.end():][at[0]:at[1]]
 
+SYMBOLS = {'Bool': 'idni::tau_lang::node<idni::tau_lang::Bool>',
+	'bv_sbf': 'idni::tau_lang::node<cvc5::Term, idni::tau_lang::sbf_ba>',
+	'bv_Bool': 'idni::tau_lang::node<cvc5::Term, idni::tau_lang::Bool>',
+	'sbf_Bool': 'idni::tau_lang::node<idni::tau_lang::sbf_ba, idni::tau_lang::Bool>'}
+
+def missing(objects, inner, nm):
+	"adds the functions for the packs of KINDS that objects need and none of them defines to the file inner"
+	import subprocess
+	def names(*f):
+		r = subprocess.run([nm, '-C', '-j', *f, *objects], capture_output=True, text=True).stdout
+		return {l.strip().replace('> >', '>>').replace('> >', '>>') for l in r.split('\n') if 'idni::' in l}
+	left = names('--undefined-only') - names('--defined-only'); add, other = set(), set()
+	for l in left:
+		for k, t in SYMBOLS.items():
+			q = re.escape(t); m = re.search(rf'(\w+)<{q}>::(~?\w+|operator\W+)\(', l) or re.search(rf'(\w+)<{q}>\(', l)
+			if m: add.add(('::'.join(m.groups()), k)); break
+		else: other.add(l)
+	head = [l for l in open(inner).read().split('\n') if l.startswith('#')] if os.path.exists(inner) else []
+	have = {tuple(l.split()) for l in open(inner) if l.strip() and not l.startswith('#')} if os.path.exists(inner) else set()
+	write(inner, '\n'.join(head + [f'{n} {k}' for n, k in sorted(have | add)]) + '\n')
+	print(f'{len(left)} undefined symbols of the engine: {len(add - have)} functions added to {os.path.basename(inner)}, {len(add & have)} there already, {len(other)} of another kind')
+	for l in sorted(other)[:40]: print('  ', l[:260])
+	for n, k in sorted(add & have)[:20]: print('   in the file, but not defined:', n, k)
+
+def listed(h):
+	"the function an instance line `result name<arguments>(parameters)` names, or '' for a class"
+	h = norm(h)
+	if re.match(r'(struct|class) ', h): return ''
+	d, at = 0, len(h)
+	for i, ch in enumerate(h):
+		d += (ch == '<') - (ch == '>' and h[i - 1] != '-')
+		if ch == '(' and d == 0: at = i; break
+	q = h[:at]; e = 0
+	if q.endswith('>'):
+		for z in range(len(q) - 1, -1, -1):
+			e += (q[z] == '>') - (q[z] == '<')
+			if e == 0: q = q[:z]; break
+	m = re.search(r'\w+$', q)
+	return m[0] if m else ''
+
+OWN_HELPERS = ('test_Bool_helpers.h', 'test_bool_only_helpers.h', 'test_sbf_only_helpers.h', 'fixture_packs.h')
+OWN_NODE = re.compile(r'\bnode<\s*(?!bas_pack\b|PackBAs\b|BAs\b)[\w:]')
+
+def own_pack_tests(src, tests):
+	"the suites that instantiate the engine for a pack of their own: they include the headers of src as they are"
+	text = {}
+	for r in (src, *tests):
+		for d, _, l in os.walk(r):
+			if r == src and '/tests' not in d: continue
+			for x in l:
+				if x.endswith(('.h', '.cpp')): text[x] = open(os.path.join(d, x), errors='replace').read()
+	def own(x, seen):
+		if x in seen or x not in text: return x in OWN_HELPERS
+		seen.add(x)
+		if x in OWN_HELPERS or OWN_NODE.search(re.sub(r'//[^\n]*', '', text[x])): return True
+		return any(own(os.path.basename(i), seen) for i in re.findall(r'#include "([^"]+)"', text[x]))
+	return sorted(x[:-4] for x in text if x.startswith('test_') and x.endswith('.cpp') and own(x, set()))
+
 def main():
+	if '--missing' in sys.argv[1:2]:   # --missing INNER NM OBJECT...
+		return missing(sys.argv[4:], sys.argv[2], sys.argv[3])
 	ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
 	ap.add_argument('--src', required=True); ap.add_argument('--out', required=True); ap.add_argument('--tests', nargs='*', default=[])
 	ap.add_argument('--inner', required=True); ap.add_argument('--pack', required=True, help='the algebras of the pack inside tau_ba, as C++ text')
@@ -257,6 +317,7 @@ def main():
 				elif not f.cls: o.append(unstatic(f.head, f.name) + ';')
 		x = '\n'.join(o) + '\n'
 		if p == 'undefs.h': x = '#ifndef TAU_SPLIT_UNIT\n' + x + '#endif\n'   # a unit's bodies still use these macros
+		if p == 'pack_pch.h': x = '#define TAU_SPLIT_UNIT\n' + x
 		wrote += write(f'{out}/src/{p}', x)
 	for q in walk(src, '.cpp'):   # a source finds the headers beside it first, so it is copied beside the written ones
 		if '/tests/' not in q: wrote += write(f'{out}/src/{os.path.relpath(q, src)}', f'#line 1 "{q}"\n' + open(q, errors='replace').read())
@@ -265,20 +326,15 @@ def main():
 	for l in open(src + '/pack_instances.def').read().split('\n'):
 		m = re.match(r'TAU_PACK_INST([A-Z_]*)\((\d+), (\d+), (.*)\)\s*(//.*)?$', l)
 		if not m: keep.append(l); continue
-		h = norm(m[4]); c = re.match(r'(struct|class) ', h); at = None
-		if not c:
-			d = 0
-			for i, ch in enumerate(h):
-				d += (ch == '<') - (ch == '>' and h[i - 1] != '-')
-				if ch == '(' and d == 0: at = i; break
-			q = h[:at]; e = 0
-			if q.endswith('>'):
-				for z in range(len(q) - 1, -1, -1):
-					e += (q[z] == '>') - (q[z] == '<')
-					if e == 0: q = q[:z]; break
-			if re.search(r'\w+$', q) and re.search(r'\w+$', q)[0] in gone: continue
+		if listed(m[4]) in gone: continue
 		rest.append((m[2], int(m[3]))); keep.append(l)
 	wrote += write(f'{out}/src/pack_instances.def', '\n'.join(keep))
+	keep = []
+	for l in open(src + '/test_pack_instances.def').read().split('\n'):
+		m = re.match(r'TAU_TEST_PACK_\w+\(\d+, (.*)\)\s*(//.*)?$', l)
+		if not m or listed(m[1]) not in gone: keep.append(l)
+	wrote += write(f'{out}/src/test_pack_instances.def', '\n'.join(keep))
+	wrote += write(f'{out}/tests.cmake', '# Written by scripts/split-headers.py\nset(TAU_SPLIT_OWN_PACK_TESTS ' + ' '.join(own_pack_tests(src, a.tests)) + ')\n')
 	# units: who was in a unit stays there; a new function joins the one before it
 	q = out + '/plan.json'; old = json.load(open(q)) if os.path.exists(q) else {}; old = old if old.get('n') == [a.units, a.rest] else {}
 	key = lambda p, f: f'{p}|{f.cls}|{f.plain[:300]}'; plan, last = {}, 0; M = [(p, f) for p, f in F if id(f) in mv]
