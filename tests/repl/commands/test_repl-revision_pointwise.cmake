@@ -498,6 +498,22 @@ add_multiline_repl_test(revision_pointwise-this_after_a_revised_clause_of_a_term
 	FAIL_REGEX "o3\\[2\\] *:= [^\n]*o4\\[t\\](:bv\\[1\\])? = 0|w_ps|Assertion|Aborted"
 	REQUIRES bv)
 
+# A union or complement value beside another statement is shown as written, in
+# either order of the two: the check that each clause of the value is still one
+# of the specification took the clause that stands first for another one.
+foreach(_case "first:{ always o2[t]:bv[1] = 0 }:tau' & { always o4[t]:bv[1] = 0 }:tau"
+	"last:{ always o4[t]:bv[1] = 0 }:tau & { always o2[t]:bv[1] = 0 }:tau'")
+	string(FIND "${_case}" ":" _at)
+	string(SUBSTRING "${_case}" 0 ${_at} _name)
+	math(EXPR _at "${_at} + 1")
+	string(SUBSTRING "${_case}" ${_at} -1 _value)
+	add_multiline_repl_test(revision_pointwise-a_complement_standing_${_name}_is_shown_as_written
+		"Updated specification[^\n]*o2\\[t\\](:bv\\[1\\])? = 0 }:tau'[^\n]*\n.*o3\\[1\\] *:= [^\n]*o4\\[t\\](:bv\\[1\\])? = 0[^\n]*\n.*o3\\[2\\] *:= [^\n]*o4\\[t\\](:bv\\[1\\])? = 0"
+		STDIN "run 3 steps G(u[t] = i1[t] && o3[t]:tau = this[t])\\n${_value}\\nF\\nF\\nq\\nq\\n"
+		FAIL_REGEX "no exact written form|w_ps|Assertion|Aborted"
+		REQUIRES bv)
+endforeach()
+
 # --- the first steps of an update read the values the run played -------------
 # UNVERIFIED (hand derivations, not run; 22 Dec 2026). An update written at
 # step s holds at every step from s+1 on; its clauses that look back read the

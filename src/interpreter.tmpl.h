@@ -1758,7 +1758,9 @@ std::set<std::string> hidden_prefixes(tref fm) {
 
 // The clauses of @p fm that read something hidden (hidden_prefixes), cut
 // as this_as_written cuts them: a top-level conjunct, or `always b` for a
-// conjunct b of the body of an always conjunct.
+// conjunct b of the body of an always conjunct. Each stands alone, without its
+// right sibling, so that a clause is one node wherever the conjunction has it:
+// the callers look the clauses of one formula up among those of another.
 template <NodeType node>
 static std::set<tref> hidden_cut_clauses(tref fm) {
 	using tau = tree<node>;
@@ -1769,7 +1771,7 @@ static std::set<tref> hidden_cut_clauses(tref fm) {
 	for (tref c : cs) {
 		if (hidden_prefixes<node>(c).empty()) continue;
 		if (!tau::get(c).child_is(tau::wff_always)) {
-			out.insert(c);
+			out.insert(tau::trim_right_sibling(c));
 			continue;
 		}
 		trefs body;
@@ -1784,7 +1786,7 @@ static std::set<tref> hidden_cut_clauses(tref fm) {
 // The clauses of @p fm that read nothing hidden (hidden_prefixes): a
 // top-level conjunct, or `always b` for a conjunct b of the body of an
 // always conjunct, so that the always clauses a revision joins into one
-// body or splits are found one by one.
+// body or splits are found one by one. Each stands alone, as above.
 template <NodeType node>
 static std::set<tref> visible_cut_clauses(tref fm) {
 	using tau = tree<node>;
@@ -1794,7 +1796,8 @@ static std::set<tref> visible_cut_clauses(tref fm) {
 	::idni::tau_lang::gather_top_conjuncts<node>(fm, cs);
 	for (tref c : cs) {
 		if (!tau::get(c).child_is(tau::wff_always)) {
-			if (hidden_prefixes<node>(c).empty()) out.insert(c);
+			if (hidden_prefixes<node>(c).empty())
+				out.insert(tau::trim_right_sibling(c));
 			continue;
 		}
 		trefs body;
