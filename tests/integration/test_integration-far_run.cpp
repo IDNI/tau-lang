@@ -861,6 +861,31 @@ TEST_SUITE("a part asked at each step alone") {
 		}
 	}
 
+	// The statement starts at its look back, step 4, which the text does not
+	// say, and the update comes before.
+	TEST_CASE("an update before a part starts leaves it its start") {
+		const char* spec = "always (o9[t]:bv[1] = 1 && "
+			"o3[t]:bv[1] = o9[t-4]:bv[1]).";
+		const char* psi = "always ([t > 0] -> "
+			"o5[t]:bv[1] = o5[t-1]:bv[1]').";
+		std::vector<std::string> ahead, alone, ahead_msgs, alone_msgs;
+		bool ahead_done = false, alone_done = false;
+		{
+			own_step_hooks h(false);
+			ahead = run_with_update(spec, 2, psi, 8, ahead_msgs,
+				ahead_done);
+		}
+		{
+			own_step_hooks h(true);
+			alone = run_with_update(spec, 2, psi, 8, alone_msgs,
+				alone_done);
+			CHECK( own_step_built > 0 );
+		}
+		CHECK( alone_done == ahead_done );
+		CHECK( by_stream(alone)["o3"] == by_stream(ahead)["o3"] );
+		CHECK( by_stream(alone)["o9"] == by_stream(ahead)["o9"] );
+	}
+
 	TEST_CASE("an update plays what its step-by-step executable plays") {
 		const std::string spec = toggles
 			+ "(always ([t > 2] -> o3[t]:bv[1] = o9[t-3]:bv[1])).";

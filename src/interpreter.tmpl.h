@@ -9830,7 +9830,8 @@ typename interpreter<node>::part_steps interpreter<node>::part_steps_of(
 	const bool alone = i < ubt_ctn.size() && !ubt_ctn[i].empty()
 		&& std::ranges::all_of(ubt_ctn[i], [&](const htref& h) {
 			return own_step_ctns_.contains(h->get()); });
-	return part_steps{ alone ? 0 : formula_time_point, false };
+	return part_steps{ alone ? 0 : formula_time_point, false,
+		formula_time_point };
 }
 
 /** @internal @copydoc interpreter::running_part_of @endinternal */
@@ -12741,8 +12742,8 @@ result<typename interpreter<node>::update_plan>
 			for (htref& alt : spec[i].first) {
 				tref fm = drop_fulfilled_goals(alt->get(),
 					part_goal_start(i));
-				if (!steps.revised && steps.whole_from > (int_t)time_point)
-					fm = asked_from_step<node>(fm, steps.whole_from);
+				if (!steps.revised && steps.starts > (int_t)time_point)
+					fm = asked_from_step<node>(fm, steps.starts);
 				alt = tree<node>::geth(fm);
 			}
 			trefs& carried = parts_to_carry.emplace_back();
@@ -13712,7 +13713,7 @@ result<typename interpreter<node>::update_plan>
 	auto prior_of = [&](const data_game_strategy<node>& g, tref fm) {
 		const assignment<node> played = played_before(g);
 		const bool zero_before_start = (int_t)g.depth > (int_t)time_point
-			&& !decide_missing_reads_(fm).second;
+			&& !decide_missing_reads_(fm).read;
 		// the steps before this one @p fm reads each stream at: those a
 		// conjunct of an always statement reads where its time constraints
 		// ask it, else each as far back as the statement reads. A read ahead

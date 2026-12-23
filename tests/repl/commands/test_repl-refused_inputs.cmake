@@ -48,3 +48,13 @@ add_multiline_repl_test(refused_inputs-an_update_that_does_not_compile
 	"u\\[0\\].*o1\\[3\\] := 1"
 	STDIN "run 4 steps G(u[t] = (i1[t] | i2[t])) && G(o1[t]:bv[1] = 1)\\nalways o2[t]:bv[1] = o2[t-1]:bv[1]\\nalways o3[t]:bv[1] = o3[t-1]:bv[1]\\nF\\nF\\nF\\nF\\nF\\nF\\nq\\nq\\n"
 	FAIL_REGEX "${_stopped}" REQUIRES ltlsynt bv)
+
+# Nobody ends a run for the others with an update that Tau cannot decide. This
+# union beside a rule that looks back was not decided and stopped the run at
+# the step it came with. Refused, with the reason, or decided, the run goes on,
+# and o1 is 1 at every step: i2 is, and both operands ask nothing else.
+add_multiline_repl_test(refused_inputs-an_undecided_union_ends_no_run
+	"o1\\[1\\] := 1\n.*Execution step: 5.*o1\\[5\\] := 1"
+	STDIN "run 6 steps G(u[t] = i1[t]) && G([t > 0] -> o1[t]:bv[1] = i2[t-1]:bv[1])\\nF\\n1\\n{ G(o1[t]:bv[1] = 1) }:tau | { G([t = 0] -> o1[t]:bv[1] = 1) }:tau\\n1\\nF\\n1\\nF\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+	FAIL_REGEX "o1\\[[1-5]\\] := 0|Assertion|Aborted"
+	REQUIRES ltlsynt bv)

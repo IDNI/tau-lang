@@ -839,6 +839,10 @@ struct run_revision {
 		/// whether a safety revision built it: its first steps are asked
 		/// by revised_step_
 		bool revised = false;
+		/// the step its statements start at where the text does not say so
+		/// (asked_from_step). A part asked at each step alone has the start
+		/// in its continuation, and is asked at the steps before as well.
+		int_t starts = 0;
 	};
 	/// Per part of ubt_ctn, set by update(); cleared by reset() and by a
 	/// revision the data game plays.
