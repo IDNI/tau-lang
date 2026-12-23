@@ -1367,6 +1367,24 @@ foreach(_type "bv[1]" "sbf")
 		FAIL_REGEX "Error|no update was performed|Assertion|Aborted"
 		REQUIRES bv)
 endforeach()
+# The same behind a name: a definition of the session, and one of the update itself.
+set(_short_body "G ([t = 0] -> o1[t]:bv[1] = o2[t-1]:bv[1])")
+set(_short_run "run 5 steps G (u[t]:tau = i0[t]:tau) && G (o2[t]:bv[1] = 0) && G (o1[t]:bv[1] = 1)")
+set(_short_values "o1\\[1\\] := 1\n.*Updated specification.*o1\\[2\\] := 0\n.*o1\\[3\\] := 1\n.*o1\\[4\\] := 1\n")
+add_multiline_repl_test(revision_pointwise-update_of_its_first_step_that_looks_back_called
+	"${_short_values}"
+	STDIN "p() := ${_short_body}.\\n${_short_run}\\nF\\np()\\nF\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "Error|no update was performed|Assertion|Aborted" REQUIRES bv)
+add_multiline_repl_test(revision_pointwise-update_of_its_first_step_that_looks_back_defined_in_it
+	"${_short_values}"
+	STDIN "${_short_run}\\nF\\np() := ${_short_body}. p()\\nF\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "Error|no update was performed|Assertion|Aborted" REQUIRES bv)
+# `once` in the body of a definition that an operand of a union calls: i2 was 1 at
+# step 0 only, which the update, from step 1 on, reads in the run.
+add_multiline_repl_test(revision_pointwise-update_whose_operand_calls_once
+	"Updated specification.*o5\\[1\\] := 1\n.*o5\\[2\\] := 1\n.*o5\\[3\\] := 1\n"
+	STDIN "p() := G (once (i2[t]:bv[1] = 1) && o5[t]:bv[1] = 1).\\nrun 4 steps G (u[t]:tau = i0[t]:tau) && G (o5[t]:bv[1] = i2[t]:bv[1])\\n{ p() }:tau | { p() && G (o7[t]:bv[1] = 1) }:tau\\n1\\nF\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\n"
+	FAIL_REGEX "Error|solved to 0|no update was performed|Assertion|Aborted" REQUIRES bv)
 
 # Two updates that name the same later step: the later one is played there, and the
 # rule is back at the step after it. o2 is 3, but 1 at the named step, where the first

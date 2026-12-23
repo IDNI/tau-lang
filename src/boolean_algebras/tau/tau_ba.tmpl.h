@@ -320,7 +320,8 @@ static bool read_with_run(const tau_ba<BAs...>& x) {
 }
 
 // Whether the formula of @p x, its main or a recurrence relation, reads a
-// step before the one it is read at: a past operator (`S`, `T`, `O`, `H`).
+// step before the one it is read at: a past operator (`S`, `T`, `O`, `H`), typed in
+// place or in the body of a definition it calls.
 // An update the run carries with such a formula is read by its
 // normalization alone (read_with_run).
 template <typename... BAs>
@@ -337,14 +338,15 @@ static bool reads_steps_before(const tau_ba<BAs...>& x) {
 		}) != nullptr;
 	};
 	if (!x.nso_rr.main) return false;
-	if (reads(x.nso_rr.main->get())) return true;
+	if (reads(expanded_main(x))) return true;
 	for (const auto& rel : x.nso_rr.rec_relations)
 		if (reads(rel.second->get())) return true;
 	return false;
 }
 
 // Whether the literal @p x looks back (`x[t-k]`) and asks something only at steps
-// its lookback reaches before step 0: `G ([t = 0] -> o1[t] = o2[t-1])`. As a
+// its lookback reaches before step 0: `G ([t = 0] -> o1[t] = o2[t-1])`, typed in
+// place or in the body of a definition the literal calls. As a
 // specification it is met by every program, since a clause starts at its deepest
 // lookback. As an update it reads the steps of the run before it, and asks o1 at
 // the step it takes effect at. So such a value is read by its normalization alone
@@ -354,7 +356,7 @@ static bool asks_before_its_lookback(const tau_ba<BAs...>& x) {
 	using node = typename tau_ba<BAs...>::node;
 	using tau = tree<node>;
 	if (!x.nso_rr.main || is_expression(x)) return false;
-	const auto& main = tau::get(x.nso_rr.main->get());
+	const auto& main = tau::get(expanded_main(x));
 	if (main.equals_T() || !main.find_top(is<node, tau::constraint>))
 		return false;
 	if (get_max_shift<node>(main.select_top(is_child<node, tau::io_var>)) <= 0)
