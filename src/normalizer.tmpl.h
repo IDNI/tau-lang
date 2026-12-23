@@ -12,6 +12,7 @@
 #include <optional>
 #include <set>
 #include <unordered_map>
+#include <utility>
 
 #include "normalizer.h"
 #include "normal_forms.h"
@@ -3859,11 +3860,31 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	// caller writing calls out with the hooks off (check_spec_time) gets
 	// the value the decision reads.
 	use_hooks_guard<node> hooks_on(true);
-	// The arguments of the call folded and typed, as a rule leaves them. A
-	// rule whose head does not match the call still builds it again: with
-	// the call as written that folds `{3}:bv[2]` to 1, and the new tree
-	// would count as a step of the recurrence.
-	form = tau::reget(form);
+	// A rule that does not match rebuilds the tree it is applied to, and
+	// the enumeration tells by a change of the tree that a rule rewrote a
+	// call. A caller with the hooks off can hand in a call the rebuild
+	// folds (`p({1})` over bv[1] to `p(1)`, `p(x + {0})` to `p(x)`). Read as
+	// a rewriting, the fold would hide that no rule matches the call, whose
+	// unexpanded copies then are a new value at every index, without end,
+	// and would make the call the successor of itself. So the call, and
+	// each template (add_template), is folded first until the rebuild, the
+	// one the matcher does, leaves it as it is. The arguments of the call are
+	// typed before that, as a rule leaves them.
+	auto folded = [](tref n) {
+		auto rebuild = [](tref m) {
+			const auto& t = tau::get(m);
+			tref built = lcrs_tree<node>::get(t.value, t.get_children());
+			return built ? built : m;
+		};
+		std::unordered_set<tref> seen{ n };
+		for (;;) {
+			check_limits();
+			tref next = post_order<node>(n).apply_unique(rebuild);
+			if (!next || !seen.insert(next).second) return n;
+			n = next;
+		}
+	};
+	form = folded(tau::reget(form));
 	// Only the rules the call reaches decide it: another relation's rule
 	// would move the first enumerated index, or fail the cycle check.
 	const rr<node> nso_rr = call_sig
@@ -4024,7 +4045,7 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	auto add_template = [&](tref call, const pattern_t& pat,
 		bool nest = false)
 	{
-		tmpl.push_back(call);
+		tmpl.push_back(folded(call));
 		nests.push_back(static_cast<char>(nest));
 		order_free.push_back(0);
 		pattern.push_back(pat);
@@ -4305,9 +4326,40 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 				earlier_same[ri], fm);
 	};
 
+	// The fixed point calls of other relations that a step holds, with the
+	// values already calculated (put_in_values).
+	fixed_point_transformer<node> others(defs);
+	// @p step with the value of each fixed point call its rules bring in and
+	// none of them rewrites (`q(h[n-1](x))` in the rule of h[n](x), or h(x) in
+	// `w[n](x) := s[n-1](h(x))`). Read as opaque values such calls nest one
+	// deeper at each step, or make steps differ that are equal at their
+	// values. A step that reaches a relation whose value depends on itself
+	// keeps its calls: that value is what is being calculated.
+	auto put_in_values = [&](tref step) -> result<tref> {
+		result<tref> r;
+		if (!others.holds_fpcall(step)
+			|| others.reaches_circular_value(step))
+				return r.with_value(step);
+		// a rule body came in with its ids shifted out of the way
+		// (alpha_shift_rule_body), the calculation expects canonical ones
+		tref value = others.expand_term(
+			canonize_quantifier_ids<node>(step));
+		r.merge(std::exchange(others.outcome, {}));
+		if (r.has_error()) return r;
+		if (!value) return r.with_error(code::internal_error,
+			"calculate_fixed_point: a call in a step has no value",
+			{{label::value, truncate_for_message(TAU_TO_STR(step))}});
+		return r.with_value(value);
+	};
+
 	// The value of template @p q at index @p i: the rules applied in
 	// rounds as the unfolding applies them (apply_in_round), to
-	// saturation, the residual references checked, normalized.
+	// saturation, the residual references checked, the values of the
+	// fixed point calls put in, normalized. Only template 0 gets these
+	// values: another template can stand at variables of its own, and its
+	// value at an argument is that value with the argument put in, while
+	// the fixed point of a call at a variable can be the default of a loop
+	// where it settles at the argument.
 	// With @p known_too, the fixed point call (template 0) puts in the
 	// values known for the calls its rules make, as the other templates
 	// do: its step then takes one round of the rules, not an unfolding
@@ -4451,6 +4503,9 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 			LOG_DEBUG << "Residual references left uninterpreted, no rule "
 				"matches them even untyped: " << LOG_VAL(residuals);
 
+		if (q == 0) {
+			TAU_TRY(current, put_in_values(current));
+		}
 		if (kinds[q] == tau::wff && in_caller_scope(current)) {
 			TAU_TRY_OR(current, normalize_non_temp<node>(current),
 				code::internal_error, "calculate_fixed_point: "
@@ -4953,6 +5008,24 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 		}
 		return value_at(0, k);
 	};
+	// Whether a step of the classes @p looped of the fixed point call holds a
+	// call of a name without a definition. Nothing is known of its value,
+	// so that a loop of steps that differ at it has no default. An
+	// application `f(x)` of a quantified function is no such call: f is a
+	// variable, and a loop at the value of a variable has its default.
+	auto undefined_in_loop = [&](const std::set<size_t>& looped) {
+		auto undefined = [&](tref rf) {
+			return !second_order::is_application<node>(rf)
+				&& std::ranges::none_of(defs.rec_relations,
+				[&](const rewriter::rule& rule) {
+					tref h = unwrap_to_ref<node>(rule.first->get());
+					return h && defines_call(get_rr_sig<node>(h),
+						get_rr_sig<node>(rf)); });
+		};
+		return std::ranges::any_of(looped, [&](size_t c) {
+			return std::ranges::any_of(tau::get(reps[0][c]).select_all(
+				is<node, tau::ref>), undefined); });
+	};
 	std::vector<std::vector<size_t>> classes(tmpl.size());
 	std::map<std::vector<size_t>, size_t> states; // to its first index
 	for (size_t i = start; ; ++i) {
@@ -5045,6 +5118,14 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 				<< LOG_VAL(i) << ", returning its first value: "
 				<< LOG_FM(now);
 			return r.with_value(now);
+		}
+		if (undefined_in_loop(std::set<size_t>(
+			classes[0].begin() + (from - start),
+			classes[0].begin() + (i - start))))
+		{
+			LOG_DEBUG << "Loop at a call without a definition, the call "
+				"is kept: " << LOG_FM(form);
+			return r.with_value(form);
 		}
 		LOG_DEBUG << "Loop without fixed point at step " << LOG_VAL(i)
 			<< ", returning the fallback: " << LOG_FM(fallback);
