@@ -2354,7 +2354,9 @@ are the same value when the bodies are equivalent
 formulas, however each is written, also when one keeps a rule that reads ahead together
 with others and the other states it apart, and a constant of several statements is the
 intersection of the constants of each. A union of statements inside one constant is
-compared side by side. Where one body implies the other, the one
+compared side by side, in a limited number of steps. Constants of many unions can use
+them up; they are then decided as any other expression is, which can take long or end
+without a verdict, and is never answered wrongly for that reason. Where one body implies the other, the one
 constant is `<=` the other. A formula that
 calls a definition with a read back is refused (9 above), and the first steps of an
 update are described in [Pointwise revision](#pointwise-revision).

@@ -3660,13 +3660,23 @@ static bool is_statement_below(tref x, tref y, statement_comparison& state) {
 		use_hooks_guard<node> hooks_off(false);
 		return !a ? b : all ? tau::build_wff_and(a, b)
 			: tau::build_wff_or(a, b); };
+	// first a side that fits as it is: distributing doubles the steps
+	const trefs xs = get_cnf_wff_clauses<node>(x);
+	const trefs ys = get_dnf_wff_clauses<node>(y);
+	auto is_or = [&](tref s) { return is(s, tau::wff_or); };
+	auto is_and = [&](tref s) { return is(s, tau::wff_and); };
+	const bool intersections = std::ranges::any_of(ys, is_and);
+	if (!std::ranges::any_of(xs, is_or)) {
+		if (intersections && std::ranges::any_of(ys,
+			[&](tref b) { return below(x, b); })) return true;
+	} else if (!intersections && xs.size() > 1 && std::ranges::any_of(xs,
+		[&](tref a) { return is_or(a) && below(a, y); })) return true;
 	// `(a || b) && s` is `(a && s) || (b && s)` on the left, and `(a && b) ||
 	// s` is `(a || s) && (b || s)` on the right, as the normal form writes them
 	for (const bool all : { true, false }) {
-		const trefs of = all ? get_cnf_wff_clauses<node>(x)
-			: get_dnf_wff_clauses<node>(y);
+		const trefs& of = all ? xs : ys;
 		auto it = std::ranges::find_if(of, [&](tref s) {
-			return is(s, all ? tau::wff_or : tau::wff_and); });
+			return all ? is_or(s) : is_and(s); });
 		if (it == of.end()) continue;
 		tref rest = nullptr;
 		for (tref s : of) if (s != *it) rest = join(rest, s, all);
@@ -3683,14 +3693,14 @@ static bool is_statement_below(tref x, tref y, statement_comparison& state) {
 		return is(s, tau::wff_always) ? body(s) : s; };
 	trefs left, right;
 	tref p = nullptr, q = nullptr;
-	for (tref a : get_cnf_wff_clauses<node>(x)) {
+	for (tref a : xs) {
 		if (!global(a)) left.push_back(a);
 		else for (tref c : get_cnf_wff_clauses<node>(global_body(a))) {
 			if (!is_plain_body<node>(c)) left.push_back(always(c));
 			else p = join(p, c, true);
 		}
 	}
-	for (tref b : get_dnf_wff_clauses<node>(y)) {
+	for (tref b : ys) {
 		if (!is(b, tau::wff_sometimes)) right.push_back(b);
 		else for (tref c : get_dnf_wff_clauses<node>(body(b))) {
 			if (!is_plain_body<node>(c)) right.push_back(sometimes(c));
