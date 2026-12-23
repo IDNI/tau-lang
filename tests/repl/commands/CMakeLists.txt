@@ -336,6 +336,12 @@ include(test_repl-numeric_independent_float_time.cmake)
 include(test_repl-numeric_independent_float_eventually.cmake)
 include(test_repl-numeric_independent_float_examples.cmake)
 
+# answers derived by hand, with the reason of each
+include(test_repl-examples_time.cmake)
+include(test_repl-examples_programs.cmake)
+include(test_repl-examples_values.cmake)
+include(test_repl-examples_runs.cmake)
+
 include(tau-cross-test-environment)
 tau_set_cross_test_environment()
 
