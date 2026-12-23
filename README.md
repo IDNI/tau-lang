@@ -3260,11 +3260,12 @@ of `sbf`, which may have any letters. Applied to k arguments, its letters `x1`,
 | `sat ex f:sbf f(0) = {x1}:sbf` | `F` |
 | `sat ex f:bf[1]<sbf> f(0) = {x1}:sbf` | `T` |
 
-This needs a formula without free variables and streams. `ex f:sbf f(0) = a` says
-of `a` that it does not have the letter `x1`, and no formula without `f` says
-that, so Tau could not give the result. `solve` gives values and no formula, so
-there free variables are allowed. `sbf[n]` and `bf[n]<sbf>` have no such
-restriction.
+This needs a formula without free variables. `ex f:sbf f(0) = a` says of `a` that
+it does not have the letter `x1`, and no formula without `f` says that, so Tau
+could not give the result. `solve` gives values and no formula, so there free
+variables are allowed. With streams, `sat` answers where each step can be decided
+by itself, and other formulas are refused. `sbf[n]` and `bf[n]<sbf>` have no such
+restrictions.
 
 ### `ex` and `all` beside `fex` and `fall`
 

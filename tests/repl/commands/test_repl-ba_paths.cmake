@@ -319,9 +319,14 @@ add_repl_test(ba_paths-bv_width_zero_cast "n (bv[0]) x:bv[8] = 0"
 add_raw_repl_test(ba_paths-bv_width_zero_exit_status
 	"out=$(${TAU_RUN} -b false --error-quits -e \"x:bv[0]\" 2>&1); echo \"exit=$? $out\""
 	"^exit=1 .*a bitvector width is a number from 1 to 65535" NO_FAIL_REGEX)
-# a family that takes no parameter refuses one: sbf[8] is no new type
+# a family that takes no parameter refuses one: qlt[8] is no new type
 add_repl_test(ba_paths-parameter_on_a_type_that_takes_none
-	"n x:sbf[8] = 0" "Incomplete type :sbf\\[8\\] .*The parameter is not one the type takes"
+	"n x:qlt[8] = 0" "Incomplete type :qlt\\[8\\] .*The parameter is not one the type takes"
+	NO_FAIL_REGEX)
+# sbf[8] is a type, that of the functions of 8 arguments with values 0 and 1 at
+# the arguments 0 and 1. A variable of it is bound by a quantifier
+add_repl_test(ba_paths-functions_need_a_binder
+	"n x:sbf[8] = 0" "x:sbf\\[8\\] has a type of functions, sbf\\[8\\], but no ex or all binds it"
 	NO_FAIL_REGEX)
 add_repl_test(ba_paths-bv_width_missing
 	"sat ex x:bv x = 0"
