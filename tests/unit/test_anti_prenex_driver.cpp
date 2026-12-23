@@ -738,21 +738,14 @@ TEST_CASE("U7: an end of the order witnesses ∃ only as a value of the type") {
 	check_claims(got, f);
 	CHECK(matches_wff_mod_and_or(got, "!(a = 0) && !(b = 0)"));
 #ifdef TAU_PACK_HAS_BA_QLT
-	// A qlt variable is a point, and 0 and 1 are the order's ends, no
-	// points: `x` stays, though it is unate. Both blocks are F, where
-	// `x ← 1` would answer T.
-	for (const char* src : {
-		"ex x ((x:qlt {[0,1]}:qlt != 0) && (x:qlt {[2,3]}:qlt != 0)).",
-		"ex x (x:qlt' {[0,1]}:qlt = 0)." })
-	{
-		CAPTURE(src);
-		fixture q = split(src);
-		const tref m = ap::prepare_terms<node_t>(q.blk.matrix);
-		CHECK(ap::delete_unate_binders<node_t>(m, q.blk.vars) == m);
-		const tref pushed_q = pushed(q, ap::keep_no_functional<node_t>);
-		check_claims(pushed_q, q);
-		CHECK(tau::get(pushed_q).equals_F());
-	}
+	// Over an order a variable stands in comparisons alone, none of them
+	// unate in the sense of the rule: `x` stays, and the theory decides.
+	fixture q = split("ex x (x:qlt < {1}:qlt && {0}:qlt < x:qlt).");
+	const tref m = ap::prepare_terms<node_t>(q.blk.matrix);
+	CHECK(ap::delete_unate_binders<node_t>(m, q.blk.vars) == m);
+	const tref pushed_q = pushed(q, ap::keep_no_functional<node_t>);
+	check_claims(pushed_q, q);
+	CHECK(tau::get(pushed_q).equals_T());
 #endif // TAU_PACK_HAS_BA_QLT
 }
 

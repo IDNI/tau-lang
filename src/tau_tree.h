@@ -1793,6 +1793,23 @@ template <NodeType node>
 bool reads_stream_at_relative_time(tref term);
 
 /**
+ * @brief Return `true` if the value of @p term may depend on the step it is read
+ * at: it reads a stream at a relative time (`o1[t]`, `o1[t-1]`, no offset), or
+ * holds a reference, which stands for a definition not known here that may do so
+ * (`k() := o1[t]`). A read at a fixed step (`i1[1]`) has one value at every step.
+ */
+template <NodeType node>
+bool depends_on_step(tref term);
+
+/**
+ * @brief Return `true` if @p n, a formula node, may read its operands at other
+ * steps than its own: a temporal operator, or a predicate call, whose
+ * definition is not known here and may hold one (`k(y) := G(o1[t] = y)`).
+ */
+template <NodeType node>
+bool may_read_other_steps(tref n);
+
+/**
  * @brief Return `true` if putting @p term in place of @p var in @p scope
  * moves @p term to a place where it no longer denotes the value @p var stood
  * for. A substitution `ex var (var = term && phi) == phi[var := term]` is

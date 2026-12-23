@@ -371,6 +371,31 @@ trefs atoms_mentioning(tref phi, tref x) {
 	return out;
 }
 
+template <NodeType node>
+bool held_at_other_steps(tref phi, tref x) {
+	using tau = tree<node>;
+	bool held = false;
+	// Decided at the wrappers, which have the free-variable sets.
+	auto visit = [&held, x](tref m) {
+		if (held) return false;
+		if (!tau::get(m).is(tau::wff)) return true;
+		if (!free_in<node>(m, x) || is_atomic_fm<node>(m)) return false;
+		held = may_read_other_steps<node>(tau::get(m).first());
+		return !held;
+	};
+	auto up = [](tref) {};
+	pre_order<node>(tau::trim_right_sibling(phi)).visit_unique(visit,
+		while_is_formula<node>, up);
+	return held;
+}
+
+template <NodeType node>
+bool witness_depends_on_step(tref t) {
+	// A stream or a reference may be hidden in a BDD.
+	return depends_on_step<node>(
+		term_handle<node>::convert_to_tau_terms(t));
+}
+
 namespace detail {
 
 /**

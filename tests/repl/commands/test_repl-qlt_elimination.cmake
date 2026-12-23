@@ -95,3 +95,20 @@ add_repl_test(qlt_elimination-one_sided_lower_bounds
 add_repl_test(qlt_elimination-two_sided_bounds_not_one_sided
 	"normalize all x:qlt (x<a1:qlt || x>b1:qlt)"
 	"%1: b1:qlt < a1[\r\n]")
+
+# A disjunction of equations: `w = x` alone satisfies it. Reading `w = x` as
+# `w + x = 0`, which only a Boolean algebra has, answered `z = 3` and F.
+add_repl_test(qlt_elimination-disjunction_of_equations
+	"qelim ex w:qlt (w = x || (w != 0 && z = {3}:qlt))" "%[0-9]+: T[\r\n]" NO_TRACE)
+add_repl_test(qlt_elimination-disjunction_of_an_equation_and_a_bound
+	"qelim ex w:qlt (w = x || (w < x && z = {3}:qlt))" "%[0-9]+: T[\r\n]" NO_TRACE)
+add_repl_test(qlt_elimination-disjunction_of_equations_two_variables
+	"qelim ex x:qlt ex w:qlt ex y:qlt (x = w || x = y || (y = w && y = {1/2}:qlt))"
+	"%[0-9]+: T[\r\n]" NO_TRACE)
+# The same under `all`: no x differs from every y.
+add_repl_test(qlt_elimination-conjunction_of_negated_equations_under_all
+	"qelim ex x:qlt all y:qlt ex z:qlt (x != y && y != z)" "%[0-9]+: F[\r\n]" NO_TRACE)
+# Beside a bitvector variable in the same block.
+add_repl_test(qlt_elimination-disjunction_of_equations_beside_a_bitvector
+	"qelim all w:qlt ex x:qlt ex b:bv[1] ((w = x && b = 0) || (w = x && b = {1}:bv[1]))"
+	"%[0-9]+: T[\r\n]" NO_TRACE)

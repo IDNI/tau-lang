@@ -517,15 +517,14 @@ TEST_CASE("C17: the pin arm passes the width guard over its T-arm") {
 #endif // TAU_PACK_HAS_BA_BV
 
 #ifdef TAU_PACK_HAS_BA_QLT
-TEST_CASE("C15: the pin arm needs a witness of the variable's type") {
-	// A qlt variable is a point: `x = {[0,1]}` pins nothing, since no point
-	// is the set, and its T-arm keeps the binder; `x = {1}` pins `x`, and
-	// its T-arm deletes the binder, as in C6.
+TEST_CASE("C15: the pin arm over a point type") {
+	// A qlt variable is a point and so is every qlt constant: `x = {1}` pins
+	// `x`, and its T-arm deletes the binder, as in C6. A named point does.
 	struct row { const char* src; bool point; const char* want; };
 	const row cases[] = {
-		{ "ex x ((x:qlt = {[0,1]}:qlt || y:qlt < {0}:qlt) "
-			"&& (!(x:qlt = {[0,1]}:qlt) || z:qlt < {0}:qlt)).", false,
-			"y:qlt < {0}:qlt" },
+		{ "ex x ((x:qlt = <:p>:qlt || y:qlt < {0}:qlt) "
+			"&& (!(x:qlt = <:p>:qlt) || z:qlt < {0}:qlt)).", true,
+			"y:qlt < {0}:qlt || z:qlt < {0}:qlt" },
 		{ "ex x ((x:qlt = {1}:qlt || y:qlt < {0}:qlt) "
 			"&& (!(x:qlt = {1}:qlt) || z:qlt < {0}:qlt)).", true,
 			"y:qlt < {0}:qlt || z:qlt < {0}:qlt" } };
@@ -539,8 +538,7 @@ TEST_CASE("C15: the pin arm needs a witness of the variable's type") {
 		const tref z0 = free_member(has_member(S[0], a) ? S[1] : S[0], f);
 		const tref got = ap::decompose_arms<node_t>(a, z0, y0, f.P, f.c);
 		check_against_source(got, f);
-		// a point is never the set, so that T-arm is `F`; the F-arm's
-		// `∃x ¬(x = c)` is `T` either way
+		// `∃x ¬(x = c)` is `T`: the order has other points
 		CHECK(matches_wff_mod_and_or(finished(got), want));
 	}
 }

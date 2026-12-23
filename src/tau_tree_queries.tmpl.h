@@ -234,53 +234,45 @@ bool reads_stream_at_relative_time(tref term) {
 	}) != nullptr;
 }
 
+/** @internal @copydoc depends_on_step @endinternal */
+template <NodeType node>
+bool depends_on_step(tref term) {
+	using tau = tree<node>;
+	// A reference whose definition is known is expanded before the passes that
+	// ask, so one that is still here has none yet. The application of a function
+	// stands for nothing but its arguments.
+	return reads_stream_at_relative_time<node>(term)
+		|| tau::get(term).find_top([](tref n) {
+			const tau& t = tau::get(n);
+			return t.is(tau::wff_ref) || (t.is(tau::bf_ref)
+				&& !t.child_is(tau::application));
+		}) != nullptr;
+}
+
+/** @internal @copydoc may_read_other_steps @endinternal */
+template <NodeType node>
+bool may_read_other_steps(tref n) {
+	return is_temporal_quantifier<node>(n)
+		|| tree<node>::get(n).is(tree<node>::wff_ref);
+}
+
 /** @internal @copydoc moves_witness_out_of_context @endinternal */
 template <NodeType node>
 bool moves_witness_out_of_context(tref var, tref term, tref scope) {
 	using tau = tree<node>;
-	// The operators by how far from the place of the quantifier they read
-	// their operand: 1 at other steps (G, F, U, R, W, S, T).
-	// A predicate call counts as a temporal operator: its body is not in
-	// the scope (a known one is expanded before these passes), and a later
-	// definition may put var under one: with `k(y) := G(o1[t] = y)`,
-	// `k(x)` reads x at every step from the current one on. A function
-	// call does not: a function body is a term, read at the step of the
-	// call.
-	auto reads_at = [](tref n) {
-		const tau& t = tau::get(n);
-		if (t.is(tau::wff_ref)) return 1;
-		return is_temporal_quantifier<node>(n) ? 1 : 0;
-	};
-	// The first of these the term must stay out of, by what it holds: a
-	// read at a relative time or a reference 1, a read at a fixed step 2,
-	// and 3 otherwise: no operator.
-	int barrier = 3;
-	auto census = [&barrier](tref n) {
-		const tau& t = tau::get(n);
-		if (t.is(tau::io_var)) // without an offset: at no step, see above
-			barrier = std::min(barrier, t.child(1) ? 2 : 1);
-		else if (t.is(tau::offset))
-			barrier = std::min(barrier,
-				t.has_child() && t[0].is_integer() ? 2 : 1);
-		// A reference stands for a body that is not in the term. One
-		// whose definition is known is expanded before these passes, so
-		// one that is still here has none yet, and a later one may read
-		// a stream at the current step: `k() := o1[t]`.
-		else if ((t.is(tau::bf_ref) && !t.child_is(tau::application))
-			|| t.is(tau::wff_ref)) barrier = 1;
-		return barrier > 1;
-	};
-	pre_order<node>(term).search_unique(census);
+	if (!depends_on_step<node>(term)) return false;
 	// Only the outermost such operators of the scope are searched for var:
 	// when it is not under one, it is under none nested in that one. So
-	// each node of the scope is visited once, however deep they nest.
+	// each node of the scope is visited once, however deep they nest. A
+	// function call is no such place: a function body is a term, read at the
+	// step of the call.
 	std::unordered_set<tref> seen;
 	trefs todo{ scope };
 	while (!todo.empty()) {
 		const tref n = todo.back();
 		todo.pop_back();
 		if (!seen.insert(n).second) continue;
-		if (reads_at(n) >= barrier) {
+		if (may_read_other_steps<node>(n)) {
 			if (contains<node>(n, var)) return true;
 			continue;
 		}
