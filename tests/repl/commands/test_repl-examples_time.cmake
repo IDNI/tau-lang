@@ -321,3 +321,63 @@ add_repl_test(examples_time-fixed_step_beside_a_read_200_steps_back
 	"realizable (G ([t > 200] -> o1[t]:bv[1] = i1[t-200]:bv[1])) && o1[150]:bv[1] = 1"
 	": T"
 	REQUIRES bv)
+
+# o.a and o are two names, at a fixed step and at every step.
+add_multiline_repl_test(examples_time-member_and_whole_are_two_streams
+	": T.*: T"
+	STDIN "sat (o[0].a:sbf = 1 && o[0]:sbf = 0)\\nsat always (o[t].a:sbf = 1 && o[t]:sbf = 0)\\nq\\nq\\n")
+
+# The question about <:c> changes no type.
+add_multiline_repl_test(examples_time-type_beside_an_unrelated_question
+	": T.*: T.*: T"
+	STDIN "sat G o1[t]:bv[1] = 1\\nsat <:c>:sbf = 0\\nsat { G o1[t] = 1 }:tau != 0\\nq\\nq\\n"
+	REQUIRES bv)
+
+# o1[0] is one value.
+add_repl_test(examples_time-always_of_a_fixed_step
+	"valid (o1[0]:sbf = 0) -> (always o1[0]:sbf = 0)"
+	": T")
+
+# The second line has a stream o of its own, whose type has more than two
+# values.
+add_multiline_repl_test(examples_time-type_of_a_line_ends_with_it
+	": F.*: T"
+	STDIN "sat (G o[t]:bv[1] = 0) && o[0]:bv[1] = 1\\nsat G (o[t] != 0 && o[t] != 1)\\nq\\nq\\n"
+	REQUIRES bv)
+
+# No step has a value that differs from itself.
+add_repl_test(examples_time-no_value_differs_from_itself
+	"realizable F (o1[t]:bv[8] != o1[t]:bv[8])"
+	"%1: F"
+	FAIL_REGEX "UNKNOWN|Error|Assertion|Aborted"
+	REQUIRES bv)
+
+# Every stream 0 makes each statement true, and a chain of five true
+# statements is true.
+add_repl_test(examples_time-chain_of_five_equivalences
+	"sat (G o1[t]:sbf = 0) <-> (G o2[t]:sbf = 0) <-> (G o3[t]:sbf = 0) <-> (G o4[t]:sbf = 0) <-> (G o5[t]:sbf = 0)"
+	"%1: T"
+	FAIL_REGEX "Error|Assertion|Aborted")
+
+# o1 = 0 at every step contradicts o1[0] = 1.
+add_repl_test(examples_time-since_beside_a_contradiction
+	"realizable (always o1[t]:bv[1] = 0) && ((o2[t+1]:bv[1] = 1) S (o3[t]:bv[1] = 1)) && (o1[0]:bv[1] = 1)"
+	"%1: F"
+	REQUIRES bv)
+
+# Without `always` it is asked at step 0, where a since needs its witness, o3[0] = 1.
+add_repl_test(examples_time-since_at_step_0_needs_its_witness
+	"realizable ((o2[t+1]:bv[1] = 1) S (o3[t]:bv[1] = 1)) && (o3[0]:bv[1] = 0)"
+	"%1: F"
+	REQUIRES bv)
+
+# o1 never changes, and o1[0] is played before i1[1] is known.
+add_repl_test(examples_time-late_step_of_a_constant_stream
+	"realizable G([t > 0] -> o1[t]:sbf = o1[t-1]:sbf) && o1[5000]:sbf = i1[1]:sbf"
+	"%1: F")
+
+# Some program plays o1[0] = 0, so the inner set is never empty.
+add_repl_test(examples_time-false_comparison_over_finite_traces
+	"sat G({ always o1[t]:sbf = 0 }:tau = 0 && ([t > 0] -> o3[t]:sbf = o3[t-1]:sbf))"
+	"%1: F"
+	FLAGS --ltl-semantics finite)

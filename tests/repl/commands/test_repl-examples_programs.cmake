@@ -261,3 +261,9 @@ add_repl_test(examples_programs-set_complement_and_a_third_set_as_an_equation
 add_repl_test(examples_programs-step_0_beside_a_definition_that_reads_back
 	"sat ({ G o1[t]:sbf = 0 }:tau & { q(x) := o2[t-1]:sbf = x. G q(0) }:tau & { o1[0]:sbf = 1 }:tau) != 0"
 	": F")
+
+# <:c> is 2, and p asks for that.
+add_repl_test(examples_programs-constant_as_an_argument
+	"p(x:bv[2]) := x = {2}:bv[2]. sat p(<:c>) && <:c>:bv[2] = {2}:bv[2]"
+	"%1: T"
+	REQUIRES bv)
