@@ -11131,7 +11131,7 @@ result<typename interpreter<node>::update_plan>
 								return tau::subtree_equals(
 									now->get(), rule->get()); });
 				});
-				if (gone) w.as_one.reset();
+				if (gone) w.as_one.clear();
 			}
 			// what no text asks any more leaves the parts it touched
 			for (const pwr_written_rules& w : plan.written_rules)
@@ -15603,11 +15603,107 @@ result<std::optional<bool>> interpreter<node>::solves_at_step_(tref fm,
 	return r.with_value(gave_up ? std::nullopt : std::optional<bool>(false));
 }
 
+/** @internal @copydoc interpreter::whole_by_step_ @endinternal */
+template <NodeType node>
+result<std::vector<pwr_written_rules::whole>> interpreter<node>::whole_by_step_(
+	const std::vector<pwr_stretch>& stretches)
+{
+	using whole = pwr_written_rules::whole;
+	result<std::vector<whole>> r;
+	std::vector<whole> later_first;
+	// what step t is asked so that the rules hold from t + 1 on
+	htref next = tau::geth(tau::_T());
+	// the first step of the stretch at hand; its statement can start later,
+	// at the first step it can look back from, and nothing is asked before
+	int_t started = 0;
+	auto add = [&](tref form, int_t from, int_t to) -> result<void> {
+		result<void> r;
+		whole one{ tau::geth(form), {}, from, to };
+		// Each reads one step less, and the last none.
+		while (time_budget_exhausted().empty()) {
+			TAU_TRY(form, pwr_go_on_after<node>(form));
+			if (!tau::get(form).find_top(is_child<node, tau::io_var>))
+				break;
+			one.go_on.push_back(tau::geth(form));
+		}
+		// one that ran out of time may be wrong
+		if (!time_budget_exhausted().empty()) return r.with_value();
+		next = one.go_on.empty() ? tau::geth(tau::_T()) : one.go_on.front();
+		later_first.push_back(std::move(one));
+		return r.with_value();
+	};
+	auto ask = [&](const auto& question, tref about) {
+		auto asked = pwr_within_budget<node>(question);
+		if (!asked) return;
+		if (asked->has_value()) r.merge(std::move(*asked));
+		else append_rejected_candidate(r, "what the rules of an update ask "
+			"of the step before was not found", TAU_TO_STR(about),
+			std::move(*asked).report());
+	};
+	const pwr_stretch& last = stretches.back();
+	if (!tau::get(last.rules->get()).equals_T()) ask([&]() -> result<void> {
+		result<void> r;
+		tref clause = build_wff_always<node>(last.rules->get());
+		const std::set<std::string> outputs = output_names_of<node>(clause);
+		const int_t lookback = always_lookback_of_clause<node>(clause);
+		fixpoint_trace_scope quiet(false);
+		TAU_TRY(tref form, get_executable_spec(clause, 0, nullptr, lookback));
+		// a stream the form adds has no value to read here
+		if (!std::ranges::includes(outputs, output_names_of<node>(form)))
+			return r.with_value();
+		started = std::max(last.from, lookback);
+		TAU_TRY_VOID(add(form, started, last.to));
+		return r.with_value();
+	}, last.rules->get());
+	// Before the last stretch, each step from its end back: the rules there, and
+	// what the step after it needs.
+	if (stretches.size() > 1) ask([&]() -> result<void> {
+		result<void> r;
+		for (size_t i = stretches.size() - 1; i-- > 0; ) {
+			const pwr_stretch& stretch = stretches[i];
+			if (started > stretch.to + 1) return r.with_value();
+			const tref rules = stretch.rules->get();
+			started = std::max(stretch.from,
+				always_lookback_of_clause<node>(
+					build_wff_always<node>(rules)));
+			for (int_t step = stretch.to; step >= started; --step) {
+				TAU_TRY(tref form, normalize_non_temp<node>(
+					tau::build_wff_and(rules, next->get())));
+				// the rules cannot hold here whatever was played
+				if (tau::get(form).equals_F()) return r.with_value();
+				bool same = false;
+				if (step < stretch.to) {
+					TAU_TRY(same, are_nso_equivalent<node>(form,
+						later_first.back().form->get()));
+				}
+				if (!time_budget_exhausted().empty())
+					return r.with_value();
+				if (same) {
+					// and so at each step of the stretch before
+					later_first.back().from = started;
+					break;
+				}
+				TAU_TRY_VOID(add(form, step, step));
+				if (!time_budget_exhausted().empty())
+					return r.with_value();
+			}
+		}
+		return r.with_value();
+	}, stretches.front().rules->get());
+	std::erase_if(later_first, [](const whole& one) {
+		return one.go_on.empty(); });
+	std::ranges::reverse(later_first);
+	return r.with_value(std::move(later_first));
+}
+
 /** @internal @copydoc interpreter::ask_updates_whole_ @endinternal */
 template <NodeType node>
-result<void> interpreter<node>::ask_updates_whole_(pwr_later_rules& later) {
+result<void> interpreter<node>::ask_updates_whole_(pwr_later_rules& later,
+	const std::vector<std::set<std::string>>& parts)
+{
 	result<void> r;
 	if (later.rules.empty()) return r.with_value();
+	constexpr int_t no_end = std::numeric_limits<int_t>::max();
 	const size_t oldest = later.rules.back().age;
 	std::vector<pwr_later_rules::rule> in_order;
 	auto next = later.rules.begin();
@@ -15619,49 +15715,48 @@ result<void> interpreter<node>::ask_updates_whole_(pwr_later_rules& later) {
 	std::map<int_t, std::vector<htref>> hold;
 	for (size_t age = 0; age <= oldest; ++age) {
 		pwr_written_rules& w = written_rules_[age];
-		if (w.update && age < oldest && !w.as_one) {
-			w.as_one.emplace();
-			for (const auto& statement : pwr_whole_rules<node>(w)) {
-				const tref text = statement.first;
-				pwr_written_rules::whole one;
-				auto go_on = [&]() -> result<void> {
-					result<void> r;
-					const int_t lookback
-						= always_lookback_of_clause<node>(text);
-					one.from = std::max(statement.second, lookback);
-					tref clause = text;
-					fixpoint_trace_scope quiet(false);
-					TAU_TRY(tref form, get_executable_spec(clause, 0,
-						nullptr, lookback));
-					// a stream the form adds has no value to read here
-					if (!std::ranges::includes(output_names_of<node>(text),
-						output_names_of<node>(form)))
-							return r.with_value();
-					one.form = tau::geth(form);
-					// Each reads one step less, and the last none. One that
-					// ran out of time is not used (pwr_within_budget).
-					while (time_budget_exhausted().empty()) {
-						TAU_TRY(form, pwr_go_on_after<node>(form));
-						if (!tau::get(form).find_top(
-							is_child<node, tau::io_var>)) break;
-						one.go_on.push_back(tau::geth(form));
-					}
-					return r.with_value();
-				};
-				auto made = pwr_within_budget<node>(go_on);
-				if (!made) continue;
-				if (made->has_value()) r.merge(std::move(*made));
-				else append_rejected_candidate(r, "what the rules of an "
-					"update ask of the step before was not found",
-					TAU_TO_STR(text), std::move(*made).report());
-				if (!one.go_on.empty())
-					w.as_one->push_back(std::move(one));
+		pwr_rules_part beside{ {}, w.others, age };
+		std::vector<pwr_rules_part> own = pwr_parts_of_rules<node>(w,
+			&beside.outputs);
+		std::vector<const pwr_written_rules::whole*> wholes;
+		if (w.update && age < oldest) {
+			// the outputs an older text asks something of, or can
+			std::set<std::string> older;
+			for (const pwr_later_rules::rule& rule : later.rules)
+				if (rule.age > age) {
+					const auto& of = later.outputs[rule.group];
+					older.insert(of.begin(), of.end());
+				}
+			for (size_t k = age + 1; k < oldest; ++k)
+				if (const pwr_written_rules& o = written_rules_[k];
+					o.update) older.insert(
+						o.outputs.begin(), o.outputs.end());
+			const pwr_rules_part asked_before{ {}, older, age };
+			for (const pwr_rules_part& p : own) {
+				if (std::ranges::none_of(parts, [&](const auto& part) {
+					return p.meets(part)
+						&& asked_before.meets(part); })) continue;
+				auto made = w.as_one.find(p.outputs);
+				if (made == w.as_one.end()) {
+					TAU_TRY(auto by_step, whole_by_step_(
+						pwr_stretches<node>(build_wff_and<node>(
+							p.rules), time_point + 1)));
+					made = w.as_one.emplace(p.outputs,
+						std::move(by_step)).first;
+				}
+				for (const auto& one : made->second)
+					wholes.push_back(&one);
 			}
 		}
-		if (w.update && age < oldest) for (const auto& one : *w.as_one) {
+		for (const pwr_written_rules::whole* form : wholes) {
+			const pwr_written_rules::whole& one = *form;
 			std::set<std::string> outputs;
 			for (size_t k = 0; k < one.go_on.size(); ++k) {
 				const int_t steps = static_cast<int_t>(k) + 1;
+				const int_t from = std::max(int_t{0}, one.from - steps);
+				const int_t to = one.to == no_end ? no_end
+					: one.to - steps;
+				if (to < time_point) continue;
 				tref asked = one.go_on[k]->get();
 				std::vector<htref>& certain = hold[steps];
 				auto can_be_certain = [&](size_t n) {
@@ -15721,12 +15816,12 @@ result<void> interpreter<node>::ask_updates_whole_(pwr_later_rules& later) {
 				std::set<std::string> speaks = output_names_of<node>(asked);
 				if (speaks.empty()) continue;
 				outputs.merge(speaks);
-				const int_t from = std::max(int_t{0}, one.from - steps);
-				LOG_DEBUG << "Asked from step " << from << " on, so that "
-					"an update goes on " << steps << " steps later: "
-					<< LOG_FM(asked);
+				LOG_DEBUG << "Asked from step " << from << (to == no_end
+						? " on" : " to " + std::to_string(to))
+					<< ", so that an update goes on " << steps
+					<< " steps later: " << LOG_FM(asked);
 				in_order.push_back({ tau::geth(asked), age,
-					later.values.size(), from });
+					later.values.size(), from, to });
 			}
 			if (outputs.empty()) continue;
 			later.values.emplace_back();
@@ -15734,10 +15829,7 @@ result<void> interpreter<node>::ask_updates_whole_(pwr_later_rules& later) {
 		}
 		for (; next != later.rules.end() && next->age == age; ++next)
 			in_order.push_back(std::move(*next));
-		pwr_rules_part beside{ {}, w.others, age };
-		for (pwr_rules_part& part : pwr_parts_of_rules<node>(w,
-			&beside.outputs))
-		{
+		for (pwr_rules_part& part : own) {
 			part.age = age;
 			newer.push_back(std::move(part));
 		}
@@ -15759,7 +15851,6 @@ result<std::span<const size_t>> interpreter<node>::rules_asked_later_(
 		using later_rules = typename run_revision<node>::later_rules;
 		auto later = std::make_shared<later_rules>();
 		TAU_TRY(later->all, pwr_rules_asked_later<node>(written_rules_));
-		TAU_TRY_VOID(ask_updates_whole_(later->all));
 		std::set<std::string> updated;
 		for (const pwr_written_rules& w : written_rules_)
 			if (w.update) updated.insert(w.outputs.begin(),
@@ -15770,6 +15861,8 @@ result<std::span<const size_t>> interpreter<node>::rules_asked_later_(
 			return std::ranges::any_of(a, [&](const std::string& n) {
 				return b.contains(n); });
 		};
+		std::vector<std::set<std::string>> asking;
+		std::vector<bool> asks;
 		for (const htrefs& alts : ubt_ctn) {
 			std::set<std::string> outs;
 			bool state = false;
@@ -15777,18 +15870,24 @@ result<std::span<const size_t>> interpreter<node>::rules_asked_later_(
 				outs.merge(output_names_of<node>(h->get()));
 				state = state || mentions_ltl_state_var<node>(h->get());
 			}
+			asks.push_back(!state && meet(outs, updated)
+				&& !far_of_(alts));
+			if (asks.back()) asking.push_back(outs);
+			later->outputs.push_back(std::move(outs));
+		}
+		TAU_TRY_VOID(ask_updates_whole_(later->all, asking));
+		for (size_t p = 0; p < asks.size(); ++p) {
 			std::vector<size_t> asked;
-			if (!state && meet(outs, updated) && !far_of_(alts))
+			if (asks[p])
 				for (size_t k = 0; k < later->all.rules.size(); ++k)
 					if (meet(later->all.outputs[
-						later->all.rules[k].group], outs))
+						later->all.rules[k].group], later->outputs[p]))
 							asked.push_back(k);
 			for (size_t k : asked)
 				LOG_DEBUG << "Asked of part " << later->of_part.size()
 					<< " before the last step of a rule: "
 					<< LOG_FM(later->all.rules[k].asked->get());
 			later->of_part.push_back(std::move(asked));
-			later->outputs.push_back(std::move(outs));
 		}
 		later_rules_ = std::move(later);
 	}
@@ -15804,8 +15903,9 @@ result<tref> interpreter<node>::with_rules_asked_later_(size_t part,
 	TAU_TRY(const std::span<const size_t> of_part, rules_asked_later_(part));
 	std::vector<size_t> asked;
 	for (const size_t k : of_part)
-		if (later_rules_->all.rules[k].from <= (int_t)time_point)
-			asked.push_back(k);
+		if (const auto& rule = later_rules_->all.rules[k];
+			rule.from <= time_point && time_point <= rule.to)
+				asked.push_back(k);
 	if (asked.empty()) return r.with_value(chosen);
 	const std::shared_ptr<const typename run_revision<node>::later_rules> later
 		= later_rules_;
@@ -16121,6 +16221,9 @@ result<void> interpreter<node>::reset() {
 		announced_step_ = -1;
 		chosen_alt_.clear();
 		last_outputs_.clear();
+		// These are made for the steps after the one they were made at.
+		later_rules_.reset();
+		for (pwr_written_rules& w : written_rules_) w.as_one.clear();
 		// The run starts again: every goal counts from step 0.
 		goal_records_.clear();
 		part_goal_start_.clear();

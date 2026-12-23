@@ -15,6 +15,7 @@
 #define __IDNI__TAU__POINTWISE_REVISION_H__
 
 #include <functional>
+#include <limits>
 #include <map>
 #include <set>
 #include <string>
@@ -445,18 +446,21 @@ struct pwr_written_rules {
 	std::set<std::string> others;
 	/// Whether an update gave them.
 	bool update = false;
-	/// The rules that share outputs as one, as a step can be asked that they
-	/// go on (pwr_whole_rules); made when an older text first asks something.
+	/// The rules that share outputs as one form, as a step is asked that they
+	/// go on (interpreter::whole_by_step_).
 	struct whole {
 		/// The executable form of these rules alone.
 		htref form;
 		/// What a step t is asked so that they hold from t + 1 on, then so
 		/// that they do from t + 2 on, and so forth (pwr_go_on_after).
 		std::vector<htref> go_on;
-		/// The first step they can hold from.
+		/// The first and the last step the form is about.
 		int_t from = 0;
+		int_t to = std::numeric_limits<int_t>::max();
 	};
-	std::optional<std::vector<whole>> as_one;
+	/// The forms by those outputs, from the step after the one they were made
+	/// at on; made when an older text can first take a step from them.
+	std::map<std::set<std::string>, std::vector<whole>> as_one;
 };
 
 /// @brief What the rules of a run ask of the outputs of step t by their reads of
@@ -471,8 +475,9 @@ struct pwr_later_rules {
 		/// Of the rules with one number there are values after t with
 		/// which all of them hold, or not: they speak of the same ones.
 		size_t group;
-		/// The first step it is asked at.
+		/// The first and the last step it is asked at.
 		int_t from = 0;
+		int_t to = std::numeric_limits<int_t>::max();
 	};
 	/// The newer rules first, and of one text those asked nearer to t.
 	std::vector<rule> rules;
@@ -727,47 +732,58 @@ std::vector<pwr_rules_part> pwr_parts_of_rules(const pwr_written_rules& w,
 	return parts;
 }
 
+/// @brief What some rules say at the steps from the first to the last one given:
+/// each of their time constraints has one value there, which stands in its place.
+struct pwr_stretch {
+	htref rules;
+	int_t from;
+	int_t to;
+};
+
 /**
- * @brief The rules of @p w as they are from some step on: each part
- * (pwr_parts_of_rules) as one always statement without a time constraint, and
- * that step.
+ * @brief The stretches of steps over which the time constraints of @p rules keep
+ * their values.
  *
- * What each rule asks before its last step (pwr_rules_asked_later) does not say
- * whether a value starts a chain that ends badly: with `o2 = o1'` and `o3 = o2'`,
- * o1 = 1 has an o2 at the next step, and o3 two steps later has no answer where it
- * must be 0. The executable form of the statement says it. Rules without a common
- * output are statements of their own, so where a newer update overrules some of
- * them for good the others are still asked for.
+ * `[t < 6] -> o7 = 0` is `o7 = 0` up to step 5 and T after it.
  * @tparam node Tree node type.
- * @param w Rules that read nothing ahead.
- * @return The statements, each with the first step at which every time
- * constraint of it has its last value.
+ * @param rules A formula without temporal operators.
+ * @param start The first step that matters.
+ * @return The stretches in their order, the first from @p start on, the last one
+ * without an end, no two neighbours with the same formula.
  */
 template <NodeType node>
-std::vector<std::pair<tref, int_t>> pwr_whole_rules(const pwr_written_rules& w) {
+std::vector<pwr_stretch> pwr_stretches(tref rules, int_t start) {
 	using tau = tree<node>;
-	std::vector<std::pair<tref, int_t>> statements;
-	for (const pwr_rules_part& p : pwr_parts_of_rules<node>(w)) {
-		tref all = build_wff_and<node>(p.rules);
-		const trefs constraints = tau::get(all).select_top(
-			is_child<node, tau::constraint>);
-		int_t from = 0;
-		for (tref c : constraints) {
-			const auto& op = tau::get(tau::get(c).first())[0];
-			for (size_t i = 0; i < op.children_size(); ++i)
-				if (tau::get(op.child(i)).is(tau::num))
-					from = std::max(from, 1 + get_payload_int<node>(
-						tau::get(op.child(i))));
-		}
+	constexpr int_t no_end = std::numeric_limits<int_t>::max();
+	const trefs constraints = tau::get(rules).select_top(
+		is_child<node, tau::constraint>);
+	// a constraint changes at the step it names or at the one after it
+	std::set<int_t> begins{ start };
+	for (tref c : constraints) {
+		const auto& op = tau::get(tau::get(c).first())[0];
+		for (size_t i = 0; i < op.children_size(); ++i)
+			if (tau::get(op.child(i)).is(tau::num)) {
+				const int_t named = get_payload_int<node>(
+					tau::get(op.child(i)));
+				for (const int_t begin : { named, named + 1 })
+					if (begin > start) begins.insert(begin);
+			}
+	}
+	std::vector<pwr_stretch> stretches;
+	for (const int_t begin : begins) {
 		subtree_map<node, tref> m;
 		for (tref c : constraints)
-			m[c] = ctn_holds_at<node>(tau::get(c).first(), from)
+			m[c] = ctn_holds_at<node>(tau::get(c).first(), begin)
 				? tau::_T() : tau::_F();
-		if (!m.empty()) all = rewriter::replace<node>(all, m);
-		if (!tau::get(all).equals_T())
-			statements.emplace_back(build_wff_always<node>(all), from);
+		tref here = m.empty() ? rules : rewriter::replace<node>(rules, m);
+		if (!stretches.empty()) {
+			if (tau::subtree_equals(stretches.back().rules->get(), here))
+				continue;
+			stretches.back().to = begin - 1;
+		}
+		stretches.push_back({ tau::geth(here), begin, no_end });
 	}
-	return statements;
+	return stretches;
 }
 
 /**

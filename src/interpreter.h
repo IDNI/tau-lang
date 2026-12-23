@@ -2138,12 +2138,38 @@ private:
 	/// a step solves together with the others of that kind.
 	result<std::span<const size_t>> rules_asked_later_(size_t part);
 
+	/// @brief The rules of an update that share outputs (pwr_parts_of_rules),
+	/// one formula per stretch of steps, as a step is asked that they go on, for
+	/// each step or run of steps at which that is the same, the earlier steps
+	/// first.
+	///
+	/// What each rule asks before its last step (pwr_rules_asked_later) does
+	/// not say whether a value starts a chain that ends badly: with `o2 = o1'`
+	/// and `o3 = o2'`, o1 = 1 has an o2 at the next step, and o3 two steps later
+	/// has no answer where it must be 0. The executable form of the rules
+	/// together says it.
+	///
+	/// From the last change of a time constraint on it is the executable form
+	/// of the rules. Before that it is found from the end of each stretch
+	/// back: `[t < 6] -> o7 = 0` with `o7 = o6'` asks for o6 = 0 up to step 4
+	/// and for nothing at step 5. A step with nothing to ask is left out.
+	static result<std::vector<pwr_written_rules::whole>> whole_by_step_(
+		const std::vector<pwr_stretch>& stretches);
+
 	/// @brief Puts before the rules of each update in @p later, where an
 	/// older text asks something, what the step is asked so that the update
-	/// goes on after it (pwr_whole_rules, pwr_go_on_after), where it can
+	/// goes on after it (whole_by_step_, pwr_go_on_after), where it can
 	/// beside the newer ones (pwr_go_on_beside). So an older rule is not
 	/// asked for at the cost of a later step of the update.
-	result<void> ask_updates_whole_(pwr_later_rules& later);
+	///
+	/// Rules of an update without a common output are asked for apart, so
+	/// where a newer update overrules some of them for good the others still
+	/// are. And they are asked for only where they share a part of ubt_ctn
+	/// with what an older text asks: no other step can be taken from them.
+	/// @param later What single rules ask; gets the questions of the updates.
+	/// @param parts The outputs of the parts of ubt_ctn that ask something.
+	result<void> ask_updates_whole_(pwr_later_rules& later,
+		const std::vector<std::set<std::string>>& parts);
 
 	/// @brief The formula @p chosen that part @p part plays at this step,
 	/// with what its rules ask of the step before the last step they read:

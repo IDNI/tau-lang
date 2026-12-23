@@ -110,7 +110,7 @@ specification last (`written_rules_`). Before a step plays the alternative it ch
 asks for each of them that there are later values with which it holds at the next steps
 (`pwr_rules_asked_later`, `with_rules_asked_later_`): here `i[t] = 1 -> a[t] = c[t]`. A
 rule that has no answer beside the alternative and the rules asked before it gives way,
-and the others are kept. Four things follow from this form.
+and the others are kept. Five things follow from this form.
 - It only chooses among the values the alternative allows. It refuses no update and takes
   no rule away that the alternative keeps. Written into the rules at the start instead,
   it would share their outputs, be one part with them, and take the rule about the step
@@ -121,7 +121,7 @@ and the others are kept. Four things follow from this form.
   o6[t-1]` in an update, o5 = 1 has an o6 at the next step, and only two steps later o7 has
   no answer where it must be 0. So before the rules of an older text a step asks that each
   newer update goes on: that its own executable form can hold at the next step whatever
-  the inputs are (`pwr_whole_rules`, `pwr_go_on_after`), here o5 = 0 and o6 = 0. The form
+  the inputs are (`whole_by_step_`, `pwr_go_on_after`), here o5 = 0 and o6 = 0. The form
   itself would not do, as it speaks of the steps before as well: once a still newer update
   has set o5 = 1 it is false at the next step whatever is played, and the older rule would
   get its o5 = 1 there, and so on for ever. For the same reason a step where an update
@@ -140,8 +140,21 @@ and the others are kept. Four things follow from this form.
   holds again for the rest of the run. With a time constraint it depends on the step:
   `o7 = 1` is certain beside a newer `[t < 100] -> o7 = 0` once that is over, and not
   before. So the answer is a formula over t. Rules of an update without a common output
-  are asked for apart. A form with streams of its own is not asked, and one with time
-  constraints from the step on at which they have their last value.
+  are asked for apart. A form with streams of its own is not asked.
+- What an update with a time constraint needs to go on depends on the step too. From the
+  last change of its constraints on, its rules say the same at every step and have one
+  executable form. For the steps before, the form is found from the end back
+  (`whole_by_step_`): the rules as the constraints leave them there, and what the step
+  after them needs. With `o6 = o5'`, `o7 = o6'` and `[t < 6] -> o7 = 0` a step is asked
+  for o6 = 0 up to step 4 and for o5 = 0 up to step 3, and an older rule that wants o5 = 1
+  has it from step 4 on. The form of the rules as if the constraint never ended would ask
+  for more than that near its end, and the rule would give way for nothing. The walk stops
+  where two steps need the same, which then holds for the rest of the stretch. So `[t <
+  1000] -> o7 = 0` costs no more than `[t < 6] -> o7 = 0`. A rule that needs something
+  else at every step costs one form for each, and with a counter that must stay below a
+  bound until then each is longer than the one after it: `o3 + 1 <= 200`, then also `o3 +
+  2 <= 200`. So this is done only for the rules of an update that share a part of the run
+  with something an older text asks. No older rule can take a step from the others.
 - A rule comes back after a step at which it was overruled, as it is asked whichever
   alternative plays.
 - Rules that speak of the same later values are asked together: beside `o3[t] = 1`, the
@@ -298,11 +311,6 @@ leaves the revision number alone.
   step only after that, or because of a newer one that holds at most steps and not at all,
   an older rule still gives way for it. And where a goal or a statement about one step
   overrules a newer one there, the update can lose that step to an older rule.
-- An update with a time constraint in its own rules is asked to go on only from the step
-  at which its constraints have their last value. Until then an older rule can cost it a
-  step, also one it could have kept: beside `o6 = o5'`, `o7 = o6'` and `[t < 6] -> o7 = 0`
-  an older rule that wants o5 = 1 gets it, and o7 = 0 is broken two steps later. It needs
-  a question for each stretch of steps over which the constraints read alike.
 - What a step asks for later ones only chooses among the values of the alternative it
   plays. An older rule that stands in that alternative, such as `o5 = i2`, can still cost
   a newer update a later step.
