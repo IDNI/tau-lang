@@ -115,3 +115,61 @@ read_ahead_start_bv_test(once_fixed_step
 	"sat {((O (o1[0]:bv[1] = 1)) -> (G (o2[t+1]:bv[1] = 1))) && o1[0]:bv[1] = 1 && o2[1]:bv[1] = 0}:tau != 0" F T)
 read_ahead_start_bv_test(once_read_now_simplifies_away
 	"sat {(O ((o2[t]:bv[1] = 1 && !(o2[t]:bv[1] = 1)) || o1[t+1]:bv[1] = 1)) && o1[2]:bv[1] = 0}:tau != 0" T F)
+
+# A definition a constant calls, of the session or its own: its reads ahead
+# keep their start as those written in the constant do. r() asks o1 = 1 from
+# step 1 on and says nothing of o1[0]; q() asks for a 1 at some step after 0.
+set(_r_ahead "r() := always o1[t+1]:bv[1] = 1")
+set(_q_ahead "q() := sometimes o1[t+1]:bv[1] = 1")
+read_ahead_start_bv_test(session_definition_as_written_out
+	"${_r_ahead}. valid { r() }:tau = { always o1[t+1]:bv[1] = 1 }:tau" T F)
+read_ahead_start_bv_test(session_definition_not_from_step_0
+	"${_r_ahead}. valid { r() }:tau = { always o1[t]:bv[1] = 1 }:tau" F T)
+read_ahead_start_bv_test(session_definition_beside_step_0
+	"${_r_ahead}. valid { r() && o1[0]:bv[1] = 0 }:tau = 0" F T)
+read_ahead_start_bv_test(session_definition_in_a_side
+	"${_r_ahead}. realizable r() &&& o1[0]:bv[1] = 0" T F)
+read_ahead_start_bv_test(session_definition_with_a_parameter
+	"p(x:bv[1]) := always o1[t+1]:bv[1] = x. valid { p(1) && o1[0]:bv[1] = 0 }:tau = 0"
+	F T)
+read_ahead_start_bv_test(own_definition_as_written_out
+	"valid { ${_r_ahead}. r() }:tau = { always o1[t+1]:bv[1] = 1 }:tau" T F)
+read_ahead_start_bv_test(own_definition_beside_step_0
+	"valid { ${_r_ahead}. r() && o1[0]:bv[1] = 0 }:tau = 0" F T)
+# No later step can be 1, and a 1 at step 0 is not one the statement asks for.
+read_ahead_start_bv_test(session_sometimes_in_a_side
+	"${_q_ahead}. realizable q() &&& ((always o1[t+1]:bv[1] = 0) && o1[0]:bv[1] = 1)"
+	F T)
+read_ahead_start_bv_test(session_sometimes_in_an_intersection
+	"${_q_ahead}. valid { q() }:tau & { always o1[t+1]:bv[1] = 0 }:tau = 0" T F)
+# On the input that is 1 at every step the second side leaves no 1 after step 0.
+read_ahead_start_bv_test(session_sometimes_against_an_input
+	"${_q_ahead}. realizable q() &&& always o1[t+1]:bv[1] != i1[t]:bv[1]" F T)
+
+# A value typed into a run is read alike: r() is its body written out.
+add_multiline_repl_test(tau_constant_read_ahead_start-session_definition_in_a_value
+	"o1\\[0\\] := 1[\r\n].*o1\\[1\\] := 0"
+	"${_r_ahead}"
+	"run 2 steps G((i1[t]:tau = { always o9[t+1]:bv[1] = 1 }:tau -> o1[t]:bv[1] = 1) && (i1[t]:tau != { always o9[t+1]:bv[1] = 1 }:tau -> o1[t]:bv[1] = 0))"
+	"r()"
+	"always o9[t]:bv[1] = 1"
+	FAIL_REGEX "o1\\[0\\] := 0" REQUIRES bv ltlsynt)
+
+# The first steps of a constant are asked as its definitions say it: o3 is o1
+# at step 0 too, where the normal form writes o3[t] = o1[t-1].
+set(_s_back "(always o1[t]:bv[1] = o1[t-1]:bv[1]) && (always o3[t]:bv[1] = o1[t]:bv[1])")
+read_ahead_start_bv_test(session_definition_first_step
+	"s() := ${_s_back}. valid { s() && o1[0]:bv[1] = 0 && o3[0]:bv[1] = 1 }:tau = 0"
+	T F)
+read_ahead_start_bv_test(session_definition_first_step_in_a_side
+	"s() := ${_s_back}. realizable s() &&& (o1[0]:bv[1] = 0 && o3[0]:bv[1] = 1)"
+	F T)
+read_ahead_start_bv_test(own_definition_first_step
+	"valid { s() := ${_s_back}. s() && o1[0]:bv[1] = 0 && o3[0]:bv[1] = 1 }:tau = 0"
+	T F)
+
+# The calls are expanded before the constant is normalized: an operator over a
+# call stays, though the call shows no stream.
+read_ahead_start_bv_test(session_definition_under_sometimes
+	"p() := o1[t]:bv[1] = 0. valid { (sometimes p()) && o1[0]:bv[1] = 1 }:tau = 0"
+	F T)

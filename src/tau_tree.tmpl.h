@@ -674,7 +674,8 @@ tref constant_at_step_zero(tref fm);
  * asks `o3[0] = o1[0]`. Both ask only what holds whatever was before step 0, so
  * they are asked together.
  * @return @p normalized as is when no read before step 0 is left open in it,
- * over finite traces, and where @p written calls a definition.
+ * over finite traces, and where @p written calls a definition: the definitions
+ * of a constant are applied before (apply_defs_to_constant).
  */
 template <NodeType node>
 tref with_first_steps(tref written, tref normalized);
