@@ -2644,6 +2644,20 @@ add_multiline_repl_test(revision_pointwise-stays_rule_before_a_new_output
 	STDIN "${_stays_u} 6 steps ${_stays_g} o2[0]:bv[1] = 1 && G ([t > 0] -> o8[t]:bv[1] = i1[t]:bv[1]) && G (o2[t]:bv[1] = o8[t]:bv[1])\\nG (o2[t]:bv[1] = o2[t-1]:bv[1])\\no2[1]:bv[1] = 1\\n1\\nG ([t > 0] -> o1[t]:bv[1] = 1)\\n1\\nF\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
 	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
 
+# `preview` at a prompt tells what an update would break. The step it is asked at reads i2
+# too, which is asked for first and once. The run then goes on as if nothing was asked.
+add_multiline_repl_test(revision_pointwise-preview_at_a_prompt
+	"The update would be taken.*No longer holds as a whole:.*o1\\[t\\]:bv\\[1\\] = 0.*where i1\\[t\\]:bv\\[1\\].*Every other statement stays.*o1\\[0\\] := 0.*o2\\[0\\] := 1.*says this already.*o2\\[1\\] := 0.*would be refused: unsat.*o1\\[2\\] := 0.*o2\\[2\\] := 1"
+	STDIN "${_stays_u} 3 steps ${_stays_g} G (o1[t]:bv[1] = 0) && G (o2[t]:bv[1] = i2[t]:bv[1])\\npreview G (i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)\\n1\\nF\\npreview G (o2[t]:bv[1] = i2[t]:bv[1])\\n0\\nF\\npreview G (o1[t]:bv[1] = 0 && o1[t]:bv[1] = 1)\\n1\\nF\\nq\\nq\\n"
+	FAIL_REGEX "Updated specification" REQUIRES bv)
+
+# The other prompts come first by name here, and i0 has its value when the preview at i1 is asked.
+# A value that cannot be read ends the question, and the step asks for it again.
+add_multiline_repl_test(revision_pointwise-preview_after_another_prompt
+	"The update would be taken.*o2\\[0\\] := 1.*rror.*i2\\[1\\] : bv\\[1\\] := .*o3\\[1\\] := 0"
+	STDIN "i1:tau := in console\\nrun 2 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:bv[1] = 0) && G (o2[t]:bv[1] = i0[t]:bv[1] && o3[t]:bv[1] = i2[t]:bv[1])\\n1\\npreview G (o1[t]:bv[1] = 1)\\n0\\nF\\n1\\npreview G (o1[t]:bv[1] = 1)\\nabc\\nF\\n0\\nq\\nq\\n"
+	FAIL_REGEX "Updated specification" REQUIRES bv)
+
 # Two updates that take turns: the specification printed stays as long as after the first four.
 set(_not_1 "G (o1[t]:bv[2] != {1}:bv[2])")
 set(_not_2 "G (o1[t]:bv[2] != {2}:bv[2])")

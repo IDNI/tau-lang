@@ -1724,6 +1724,144 @@ void repl_evaluator<BAs...>::ltl_cmd(const tt& n) {
 	print_benchmarks(rep);
 }
 
+// The update of @p text, `preview` and an update; nullopt for any other text.
+inline std::optional<std::string> previewed_update(const std::string& text) {
+	static constexpr std::string_view word = "preview", blank = " \t\r\n";
+	const size_t at = text.find_first_not_of(blank);
+	if (at == std::string::npos || text.compare(at, word.size(), word) != 0)
+		return std::nullopt;
+	const size_t end = at + word.size(),
+		rest = text.find_first_not_of(blank, end);
+	if (rest == std::string::npos || rest == end) return std::nullopt;
+	return text.substr(rest);
+}
+
+/** @internal @copydoc repl_evaluator::request_for @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+typename repl_evaluator<BAs...>::pending_request
+	repl_evaluator<BAs...>::request_for(tref var,
+		const std::shared_ptr<repl_pending_input_stream>& stream,
+		size_t step)
+{
+	std::stringstream lbl;
+	const std::string name = get_var_name<node>(var);
+	tref type_tree = nullptr;
+	if (const adt_stream_layout<node>* layout =
+		find_adt_stream_for_member<node>(
+			running->interp.ctx, var); layout)
+	{
+		// One physical stream/prompt for the WHOLE tuple
+		// literal -- label with the stream's own root name,
+		// not this member's dotted name, plus a wire-shaped
+		// hint of what to type.
+		// type_tree stays null: a tuple literal isn't a single
+		// BA type, so stream_value_incomplete (below) skips
+		// its type-specific incomplete-value checks for it.
+		lbl << dict(layout->root_name_sid) << "[" << step
+			<< "] := " << adt_wire_hint<node>(*layout) << " ";
+	} else {
+		size_t tid = running->interp.ctx.type_of(var);
+		auto tn = get_ba_type_name<node>(tid);
+		std::string type_name;
+		if (tn.has_value())
+			type_name = tn.value();
+		else if (tn.has_error()) {
+			out.flush();
+			tn.report().print(err);
+		}
+		if (!type_name.empty() && type_name.front() == ':')
+			type_name.erase(0, 1);
+		lbl << name << "[" << step << "] : "
+			<< type_name << " := ";
+		type_tree = get_ba_type_tree<node>(tid);
+	}
+	return { pending_request::stream_value, lbl.str(), stream, name, step,
+		type_tree };
+}
+
+/** @internal @copydoc repl_evaluator::print_preview @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+void repl_evaluator<BAs...>::print_preview(
+	const typename api<node>::update_preview& told) const
+{
+	if (told.update.status == update_status::refused) {
+		out << "The update would be refused";
+		if (told.update.reason)
+			out << ": " << update_refusal_name(*told.update.reason);
+		out << ".\n";
+		return;
+	}
+	if (told.update.status == update_status::unchanged) {
+		out << "The running specification says this already.\n";
+		return;
+	}
+	out << "The update would be taken.\n";
+	const char* heading = nullptr;
+	for (const auto& l : told.lost) {
+		const char* kind = l.held ? "No longer holds as a whole:\n"
+			: "Has given up steps before, and would give up more:\n";
+		if (kind != heading) out << (heading = kind);
+		out << "  " << l.statement << "\n    ";
+		if (l.where.empty()) out << "a run need not keep it any more\n";
+		else if (l.where == "T") out << "at any step\n";
+		else out << "where " << l.where << "\n";
+	}
+	out << (told.lost.empty() ? "Every statement given so far stays.\n"
+		: "Every other statement stays.\n");
+}
+
+/** @internal @copydoc repl_evaluator::continue_preview @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+void repl_evaluator<BAs...>::continue_preview() {
+	const held_preview& held = *running->preview;
+	auto answered = [&] {
+		pending = held.asked;
+		running->preview.reset();
+		reprompt();
+	};
+	// The update would take effect after this step: a copy of the run takes
+	// the step without it, and is asked then.
+	auto copy = tau_api::clone(running->interp);
+	if (!copy.has_value()) return fail(copy), answered();
+	auto inputs = running->values;
+	inputs[held.asked.name] = "F";
+	auto step = tau_api::take_step(copy.value(), inputs);
+	if (!step.has_value()) {
+		// The step itself asks again for a value it cannot take
+		// (continue_running); another preview asks for all of them.
+		fail(step);
+		running->values.clear();
+		return answered();
+	}
+	if (!step.value().missing.empty()) {
+		const stream_at& need = step.value().missing.front();
+		for (auto& [var, stream] : running->interp.inputs) {
+			if (get_var_name<node>(var) != need.name
+				|| find_adt_stream_for_member<node>(
+					running->interp.ctx, var)) continue;
+			auto rp = find_repl_pending_input<node>(stream);
+			if (!rp) continue;
+			pending = request_for(var, rp, need.time_point);
+			reprompt();
+			return;
+		}
+		// a row of a file, or a member of a tuple, is read by the step alone
+		out << "Step " << need.time_point << " reads " << need.name
+			<< ", whose value is not known yet: the answer is for the update "
+			"taking effect at this step.\n";
+	}
+	auto told = tau_api::preview(copy.value(), held.update);
+	if (!told.has_value()) fail(told);
+	else {
+		print_warnings(told.report());
+		print_preview(told.value());
+	}
+	answered();
+}
+
 // Drives a `run` session's step loop, suspending via `pending` (instead of
 // blocking) when it needs input; the next eval() call resumes it.
 /** @internal @copydoc repl_evaluator::continue_running @endinternal */
@@ -1802,40 +1940,7 @@ void repl_evaluator<BAs...>::continue_running(
 			for (auto& [var, stream] : running->interp.inputs) {
 				auto rp = find_repl_pending_input<node>(stream);
 				if (!rp || !rp->awaiting()) continue;
-				size_t tp = rp->awaiting_time_point();
-				std::stringstream lbl;
-				tref type_tree = nullptr;
-				if (const adt_stream_layout<node>* layout =
-					find_adt_stream_for_member<node>(
-						running->interp.ctx, var); layout)
-				{
-					// One physical stream/prompt for the WHOLE tuple
-					// literal -- label with the stream's own root name,
-					// not this member's dotted name, plus a wire-shaped
-					// hint of what to type.
-					// type_tree stays null: a tuple literal isn't a single
-					// BA type, so stream_value_incomplete (below) skips
-					// its type-specific incomplete-value checks for it.
-					lbl << dict(layout->root_name_sid) << "[" << tp
-						<< "] := " << adt_wire_hint<node>(*layout) << " ";
-				} else {
-					size_t tid = running->interp.ctx.type_of(var);
-					auto tn = get_ba_type_name<node>(tid);
-					std::string type_name;
-					if (tn.has_value())
-						type_name = tn.value();
-					else if (tn.has_error()) {
-						out.flush();
-						tn.report().print(err);
-					}
-					if (!type_name.empty() && type_name.front() == ':')
-						type_name.erase(0, 1);
-					lbl << get_var_name<node>(var) << "[" << tp << "] : "
-						<< type_name << " := ";
-					type_tree = get_ba_type_tree<node>(tid);
-				}
-				pending = { pending_request::stream_value, lbl.str(),
-					rp, tp, type_tree };
+				pending = request_for(var, rp, rp->awaiting_time_point());
 				reprompt();
 				return; // suspend: wait for the answer
 			}
@@ -1865,6 +1970,20 @@ void repl_evaluator<BAs...>::continue_running(
 				if (opt.print_benchmarks) st.print(err);
 				else st.report().print(idni::diagnostics::sinks{
 					.error = &err, .warning = &err, .info = {} });
+				// the value that failed is an earlier one when a preview
+				// asked for the values of the step
+				const std::string& failed =
+					running->interp.failed_read_stream;
+				if (!failed.empty() && failed != retry->name)
+					for (auto& [var, stream] : running->interp.inputs)
+						if (get_var_name<node>(var) == failed)
+							if (auto rp = find_repl_pending_input<node>(
+								stream))
+							{
+								retry = request_for(var, rp,
+									retry->time_point);
+								break;
+							}
 				pending = *retry;
 				reprompt();
 				return; // suspend: wait for the answer
@@ -1921,6 +2040,9 @@ requires BAsPack<BAs...>
 bool repl_evaluator<BAs...>::stream_value_incomplete(
 	const std::string& src, tref type_tree) const
 {
+	if (type_tree && is_tau_type<node>(type_tree))
+		if (auto update = previewed_update(src))
+			return stream_value_incomplete(*update, type_tree);
 	// The BA owning the type answers for its own literals. Also covers a
 	// tuple-typed (ADT) stream's prompt, whose type_tree is null
 	// (continue_running leaves it null: see its own comment) -- a wire
@@ -4376,11 +4498,13 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 			// holds, as in a command: read raw, `%1` reached the run as
 			// a formula no constant check could see into. One that
 			// names no entry is reported and the value asked again.
-			std::optional<std::string> value = src;
-			if (req.type_tree && is_tau_type<node>(req.type_tree)
-				&& src.find('%') != std::string::npos)
-			{
-				value = expand_formula_history_refs(src, tau::spec);
+			const bool reads_updates = req.type_tree
+				&& is_tau_type<node>(req.type_tree);
+			const auto update = reads_updates ? previewed_update(src)
+				: std::nullopt;
+			std::optional<std::string> value = update.value_or(src);
+			if (reads_updates && src.find('%') != std::string::npos) {
+				value = expand_formula_history_refs(*value, tau::spec);
 				// the entries the value names are the value's: no command
 				// reads them as the texts it came from
 				expanded_history_refs_.clear();
@@ -4394,12 +4518,25 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 				reprompt();
 				return idni::diagnostics::result<int>(0);
 			}
-			req.stream->set(*value);
+			if (running && running->values_at != req.time_point) {
+				running->values.clear();
+				running->values_at = req.time_point;
+			}
+			// a preview given while another waits takes its place
+			if (running && update)
+				running->preview = held_preview{ *value, req };
+			else {
+				// the literal of a tuple is no value of one member
+				if (running && req.type_tree)
+					running->values[req.name] = *value;
+				req.stream->set(*value);
+			}
 		}
 		run_abort_ = false;
 		if (stop) finish_running();
 		else {
-			if (req.kind == pending_request::stream_value)
+			if (running && running->preview) continue_preview();
+			else if (req.kind == pending_request::stream_value)
 				continue_running(req);
 			else continue_running();
 			if (take_bdd_node_table_exhausted<node>()) {
@@ -5111,6 +5248,11 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "the run, unless the type of the stream reads the word as a value (an sbf\n"
 		<< "variable). at `continue? [Enter]/[q]` an empty line runs the next step\n"
 		<< "and `q` ends the run.\n"
+		<< "\n"
+		<< "at the prompt of an input of type tau, `preview <tau>` tells what the update\n"
+		<< "would break if it were given there: the statements given so far that would no\n"
+		<< "longer hold, and where. The other inputs of the step are asked for first, then\n"
+		<< "the prompt comes back; the run stays as it is.\n"
 		<< "\n";
 		break;
 	case tau::stop_sym: out

@@ -1707,6 +1707,41 @@ struct api {
 	static result<bool> can_extend(interpreter<node>& i,
 		const std::string& psi);
 
+	/// A statement an update would take something from, in words.
+	struct lost_statement {
+		/// The statement, as the first specification or an update gave it.
+		std::string statement;
+		/// The step it holds from.
+		size_t since;
+		/// Whether it holds as a whole today. Otherwise an earlier update
+		/// has taken some of its steps, and this one would take more.
+		bool held;
+		/// The condition on inputs and earlier steps under which a run could
+		/// break it, and cannot today; T for any step. Empty where a goal is
+		/// involved, which no single step breaks.
+		std::string where;
+	};
+	/// What an update would do.
+	struct update_preview {
+		/// What update() would answer.
+		update_result update;
+		/// The statements it would take something from, those that hold as a
+		/// whole today first.
+		std::vector<lost_statement> lost;
+	};
+	/**
+	 * @brief What the update @p psi would break: what update() would answer,
+	 * and the statements given so far that would no longer hold at each step
+	 * where they hold today. Nothing changes in @p i; last_update() is as
+	 * after can_extend().
+	 *
+	 * The answer costs a question for each statement about an output the
+	 * update touches. A statement given twice is listed once.
+	 * @return The answer, or an error as can_extend() gives one.
+	 */
+	static result<update_preview> preview(interpreter<node>& i,
+		const std::string& psi);
+
 	/// Apply a pointwise revision to @p i's running specification. A
 	/// registered definition `psi` calls is read as it was when @p i was
 	/// built (get_interpreter), here and in can_extend().
@@ -1854,6 +1889,11 @@ private:
 	/// applied.
 	static bool has_free_revision(const interpreter<node>& i,
 		const std::string& psi, result<bool>& r);
+	/// What @p ask answers of the update @p given of @p i, read as update()
+	/// reads it; @p refused for one its text already refuses.
+	template <typename T>
+	static result<T> ask_of_revision(interpreter<node>& i,
+		const std::string& given, const T& refused, const auto& ask);
 	/// realizable()'s prefix: simplify_keeping_warm_ups() and the merge
 	/// of the top-level always statements, checked to be a formula or a
 	/// spec root.

@@ -6175,6 +6175,36 @@ one that adds nothing can still be `applied`. The reasons of a refusal are:
 | `parse` | is no formula | `always o1[t] = (` |
 | `failed` | was not decided; the report has the error | |
 
+What an update would break can be asked before it is given. In a program that uses Tau as a library,
+`preview` gives the answer `update` would give, and the statements given so far that would lose
+steps. A statement is a clause of the first specification or of an update, as it was given; it loses a
+step where a run can break it after the update and cannot today, after whatever past. With
+`always (o1[t] = 0 && o2[t] = 0)` running, a preview of `always (i1[t] = 0 -> o1[t] = 1)` lists
+`always o1[t] = 0`, held as a whole until now, lost where `i1[t] = 0`; `o2` is not mentioned, so its
+statement stays and is not listed. After that update, a preview of `always (i2[t] = 0 -> o1[t] = 1)`
+lists `always o1[t] = 0` again, now as one that has given up steps before, with the steps it would
+lose beside those: `i2[t] = 0 && i1[t] != 0`. A statement with a goal, as `sometimes o1[t] = 1`, is
+listed without a condition, since no single step breaks it, and one that is met is not listed. A
+statement that gave an output its value under a condition is no longer asked about once a later
+one has given that output a value under the same condition or a wider one. The run stays as it is.
+
+At a prompt of the REPL the same question is `preview` and the update, in place of the update:
+
+```
+i0[1] : tau := preview G (i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)
+The update would be taken.
+No longer holds as a whole:
+  always o1[t]:bv[1] = 0
+    where i1[t]:bv[1] = 1
+Every other statement stays.
+i0[1] : tau :=
+```
+
+An update takes effect after the step it is given at. So the other inputs of the step are asked
+for first, and are then not asked for again; the answer is the one for the run after this step,
+which is taken with no update (`F`) at this prompt. Whether the specification passes the input on to
+`u` is not looked at: `u[t] = 0` where `i1[t] = 0` still refuses an update that `preview` finds good.
+
 A rule on an input stream that `u` reads is an update given at that step, also when `u` is then 0. The
 type of a rule on an input is checked when the step reads it: a conflict is an error of that step, which is
 not taken, and the run goes on with the next value.
@@ -8134,6 +8164,9 @@ text with or without the `.` that ends a specification. `take_step` is `step`
 with the inputs by stream name: it returns the outputs, each with the name of its
 type, and the result of the update, or the inputs the step still needs, and then
 no step was taken.
+`preview` tells what an update would break: what would become of it, and each statement given so
+far that would lose steps, with the condition under which it would
+([Pointwise revision](#pointwise-revision)).
 `query` gives the same answer as `take_step` without taking the step: the run stays
 as it was, whatever was asked. `clone` gives a second run that goes on from the
 step the first is at; nothing done to one changes the other. It has none of the
@@ -8201,7 +8234,7 @@ reads the `TAU_*` variables; `tau.init_report()` gives the report, and after
 a failed initialization the decisions, the interpreter calls and the options
 by name raise `RuntimeError`. `get_interpreter` and `step` return a
 `tau.result`: `unwrap()` gives its value or raises with its report. An
-interpreter also takes revisions (`update`, `can_extend`) and tells its
+interpreter also takes revisions (`update`, `can_extend`, `preview`) and tells its
 state (`current_spec`, `spec_revision`, `time_point`,
 `admissible_outputs`), and `last_update` tells what became of the last update.
 `interpreter.step(inputs)` takes one step with the inputs by stream name. Its

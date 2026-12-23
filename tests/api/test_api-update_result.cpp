@@ -320,6 +320,98 @@ TEST_SUITE("the result of an update") {
 		CHECK(i.value().time_point == 1);
 	}
 
+	// What preview() lists: the step a statement holds from, whether it holds
+	// as a whole today, a word of it, and where it would be broken.
+	struct loss { size_t since; bool held; std::string names, where; };
+
+	void check_preview(interpreter<node_t>& i, const std::string& rule,
+		const update_result& expected, const std::vector<loss>& losses)
+	{
+		CAPTURE(rule);
+		const std::string spec = tau_api::current_spec(i);
+		auto told = tau_api::preview(i, rule);
+		REQUIRE_MESSAGE(told.has_value(), text_of(told.report()));
+		CHECK_UPDATE(told.value().update, expected);
+		CHECK_UPDATE(tau_api::last_update(i), expected);
+		const auto& lost = told.value().lost;
+		REQUIRE(lost.size() == losses.size());
+		for (size_t k = 0; k < lost.size(); ++k) {
+			CAPTURE(lost[k].statement);
+			CAPTURE(lost[k].where);
+			CHECK(lost[k].since == losses[k].since);
+			CHECK(lost[k].held == losses[k].held);
+			CHECK(lost[k].statement.find(losses[k].names)
+				!= std::string::npos);
+			if (losses[k].where.empty()) {
+				CHECK(lost[k].where.empty());
+				continue;
+			}
+			auto same = tau_api::valid("always (((" + lost[k].where
+				+ ") && (" + losses[k].where + ")) || (!(" + lost[k].where
+				+ ") && !(" + losses[k].where + ")))");
+			REQUIRE_MESSAGE(same.has_value(), text_of(same.report()));
+			CHECK(same.value());
+		}
+		CHECK(tau_api::current_spec(i) == spec);
+	}
+
+	TEST_CASE("preview tells what an update would break") {
+		tau_api::reset_definitions();
+		auto built = tau_api::get_interpreter(
+			"always (o1[t]:sbf = 0 && o2[t]:sbf = 0).");
+		REQUIRE_MESSAGE(built.has_value(), text_of(built.report()));
+		auto& i = built.value();
+		REQUIRE(tau_api::take_step(i, {}).has_value());
+		const std::string by_i1 =
+			"always (i1[t]:sbf = 0 -> o1[t]:sbf = 1)";
+		check_preview(i, by_i1, applied(0),
+			{ { 0, true, "o1[t]", "i1[t]:sbf = 0" } });
+		// asked again, nothing has changed
+		check_preview(i, by_i1, applied(0),
+			{ { 0, true, "o1[t]", "i1[t]:sbf = 0" } });
+		check_preview(i, "always o2[t]:sbf = 0", unchanged(0), {});
+		check_preview(i, "always (o2[t]:sbf = 0 && o2[t]:sbf = 1)",
+			refused(0, update_refusal::unsat), {});
+		check_preview(i, "always o7[t]:sbf = 1", applied(0), {});
+		// where the value played before was not 0
+		check_preview(i, "always o1[t]:sbf = o1[t-1]:sbf", applied(0),
+			{ { 0, true, "o1[t]", "o1[t-1]:sbf != 0" } });
+
+		REQUIRE(tau_api::update(i, by_i1).value_or(false));
+		// `o1 = 0` has lost the steps with i1 = 0 before, and would lose
+		// more; by_i1 agrees with the update
+		check_preview(i, "always (i2[t]:sbf = 0 -> o1[t]:sbf = 1)", applied(1),
+			{ { 0, false, "o1[t]", "i2[t]:sbf = 0 && i1[t]:sbf != 0" } });
+		// `o1 = 0` gets its steps back
+		check_preview(i, "always o1[t]:sbf = 0", applied(1),
+			{ { 1, true, "i1[t]", "i1[t]:sbf = 0" } });
+		check_preview(i, "always (o1[t]:sbf = 0 && o2[t]:sbf = 1)", applied(1),
+			{ { 0, true, "o2[t]", "T" }, { 1, true, "i1[t]", "i1[t]:sbf = 0" } });
+	}
+
+	TEST_CASE("preview tells which goal an update would end") {
+		tau_api::reset_definitions();
+		auto built = tau_api::get_interpreter("(always (i1[t]:sbf = 0 -> "
+			"o1[t]:sbf = 0)) && (sometimes o1[t+1]:sbf = 1).");
+		REQUIRE_MESSAGE(built.has_value(), text_of(built.report()));
+		check_preview(built.value(), "always o1[t]:sbf = 0", applied(0),
+			{ { 0, true, "sometimes", "" } });
+		// a statement beside the goal is broken at a step
+		check_preview(built.value(), "always o1[t]:sbf = 1", applied(0),
+			{ { 0, true, "always", "i1[t]:sbf = 0" } });
+	}
+
+	TEST_CASE("preview does not list a goal that is met") {
+		tau_api::reset_definitions();
+		auto built = tau_api::get_interpreter("(always (i1[t]:sbf = 0 -> "
+			"o1[t]:sbf = 1)) && (sometimes o1[t]:sbf = 1).");
+		REQUIRE_MESSAGE(built.has_value(), text_of(built.report()));
+		auto& i = built.value();
+		REQUIRE(tau_api::take_step(i, { { "i1", "0" } }).has_value());
+		check_preview(i, "always o1[t]:sbf = 0", applied(0),
+			{ { 0, true, "always", "i1[t]:sbf = 0" } });
+	}
+
 	TEST_CASE("a refused update leaves no stream type behind") {
 		auto run = router::make();
 		auto r = tau_api::update(run.i,
