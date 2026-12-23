@@ -5365,11 +5365,15 @@ TEST_SUITE("Data game node collection") {
 	// Zielonka's recursion, so a region of an outer frame that is not held
 	// is freed under it; a table too small to decide leaves the game
 	// undecided, never decided otherwise.
-	// One case per table size, so that each runs in a CTest shard of its own
-	// (TAU_TEST_SHARDS_test_ltl_aba); together they took about 1,280 s of a
-	// release build as one case, against a timeout of 1,500 s.
+	// A game left undecided hands the specification to the next route, whose
+	// bitvector questions run to their bound: at 60 s a question, four of the
+	// five cases waited 300 to 360 s each for solvers that say nothing about
+	// the tables. The bound is as short as the questions of a decided game
+	// allow; the cases above demand the verdicts of the larger tables.
+	// One case per table size, so that each runs in a test of its own, which
+	// names it (TAU_TEST_OWN_CASES_test_ltl_aba in tests/CMakeLists.txt).
 	static void smaller_tables_keep_the_verdict(size_t bits) {
-		bv_question_bound bound(60);
+		bv_question_bound bound(3);
 		const char* products =
 			"(G (({1}:bv[8] <= (o86[t-2]:bv[8] * o86[t-1]:bv[8])) "
 			"&& (({3}:bv[8] + o87[t-1]:bv[8]) "

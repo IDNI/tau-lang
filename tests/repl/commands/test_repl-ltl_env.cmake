@@ -99,11 +99,13 @@ if(NOT CMAKE_HOST_WIN32 AND TAU_REPL_LTLSYNT_USABLE)
 			FAIL_REGEX "HOA: v1" REQUIRES ltlsynt)
 	endforeach()
 
-	# An ltlsynt that takes 62 s on each call, past the 60 s ltl-timeout
+	# An ltlsynt that takes 62 s on each question, past the 60 s ltl-timeout
 	# that once answered UNKNOWN for this formula: with no limit the command
-	# waits for it and answers the verdict (two calls, about two minutes);
-	# under a time limit it ends the call at the limit, and answers that
-	# limit.
+	# waits for it and answers the verdict (the question and its self-check,
+	# about two minutes); under a time limit it ends the call at the limit,
+	# and answers that limit. The probes tau makes before it trusts an
+	# ltlsynt (only they pass -f) are answered at once: they ask nothing of
+	# this formula, and four of them would add four minutes of waiting.
 	foreach(_case
 			"waited_for||%[0-9]+: T|UNKNOWN|limit reached|900"
 			"reaches_the_time_limit|--time-limit 3|time limit reached|UNKNOWN|%[0-9]+: [TF]|120")
@@ -118,7 +120,7 @@ if(NOT CMAKE_HOST_WIN32 AND TAU_REPL_LTLSYNT_USABLE)
 		set(_late "${CMAKE_CURRENT_BINARY_DIR}/late_ltlsynt_${_name}")
 		file(WRITE "${_late}/ltlsynt"
 			"#!/bin/sh\n"
-			"case \"$1\" in --version) exec \"${TAU_LTLSYNT_PROGRAM}\" \"$@\";; esac\n"
+			"case \"$1\" in --version|-f) exec \"${TAU_LTLSYNT_PROGRAM}\" \"$@\";; esac\n"
 			"sleep 62\n"
 			"exec \"${TAU_LTLSYNT_PROGRAM}\" \"$@\"\n")
 		file(CHMOD "${_late}/ltlsynt" PERMISSIONS OWNER_READ OWNER_WRITE

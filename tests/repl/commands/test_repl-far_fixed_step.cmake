@@ -95,7 +95,7 @@ add_repl_test(far_fixed_step-parity_odd_past_the_last_check
 add_repl_test(far_fixed_step-parity_even_past_the_last_check
 	"sat o1[0]:sbf = 0 && G(([t > 0] -> o1[t]:sbf = o1[t-1]:sbf') && ([t = 40] -> o1[t]:sbf = 0))"
 	"%1: T[\r\n]" NO_TRACE FAIL_REGEX "%1: F|${_far_crash}"
-	TIMEOUT 600)
+	FLAGS --ltl-self-check-steps 0 TIMEOUT 120)
 
 # ---------------------------------------------------------------------------
 # The verdict of a far fixed step (the backward walk of continuation_use::
@@ -289,25 +289,52 @@ far_verdict(valid_parity_far_odd
 far_verdict(valid_parity_relative_event
 	"valid !(F(o1[t]:sbf = 0) && G([t > 0] -> o1[t]:sbf = o1[t-1]:sbf'))" F)
 
-# The self-check of a T stays on here: these sizes take the backward walk for
-# the verdict (more than continuation_schedule_min_run = 32 steps), and the
-# program the check runs is built step by step. They are kept as near as the
-# row at 40 above (parity_even_past_the_last_check), and have its TIMEOUT:
-# the self-check of a T walks every step up to the fixed one, and each step
-# costs more with three streams than with one, so the rotation of three is
-# fixed at 36 (a multiple of 3, still more than 32 steps past the start),
-# where it takes as long as the parity at 42. The check must find nothing
-# wrong with the verdict.
+# The self-check of a T stays on here. It plays the program `run` builds,
+# step by step up to the fixed one whichever route gave the verdict, and each
+# step costs more than the one before: 4, 17 and 47 s of processor time for the
+# parity at 10, 16 and 22. The direct route (ltl-fixpoint-route) answers these
+# formulas however far the step is, so near steps check as much as far ones.
+# The check must find nothing wrong with the verdict.
 set(_mid_fail "internal|contradict|could not run|: F[\r\n]|${_far_fail}")
+set(_parity "o1[0]:sbf = 0 && G(([t > 0] -> o1[t]:sbf = o1[t-1]:sbf') && ([t = NUM] -> o1[t]:sbf = 0))")
 foreach(_cmd sat realizable)
-	add_repl_test(far_fixed_step-self_check_on_mid_parity_${_cmd}
-		"${_cmd} o1[0]:sbf = 0 && G(([t > 0] -> o1[t]:sbf = o1[t-1]:sbf') && ([t = 42] -> o1[t]:sbf = 0))"
-		": T[\r\n]" NO_TRACE FAIL_REGEX "${_mid_fail}" TIMEOUT 600)
-	string(REPLACE "NUM" "36" _spec "${_period3}")
-	add_repl_test(far_fixed_step-self_check_on_mid_period3_${_cmd}
-		"${_cmd} ${_spec}"
-		": T[\r\n]" NO_TRACE FAIL_REGEX "${_mid_fail}" TIMEOUT 600)
+	string(REPLACE "NUM" "10" _spec "${_parity}")
+	add_repl_test(far_fixed_step-self_check_on_near_parity_${_cmd}
+		"${_cmd} ${_spec}" ": T[\r\n]" NO_TRACE FAIL_REGEX "${_mid_fail}"
+		TIMEOUT 120)
+	string(REPLACE "NUM" "9" _spec "${_period3}")
+	add_repl_test(far_fixed_step-self_check_on_near_period3_${_cmd}
+		"${_cmd} ${_spec}" ": T[\r\n]" NO_TRACE FAIL_REGEX "${_mid_fail}"
+		TIMEOUT 120)
 endforeach()
+
+# The backward walk answers only where the direct route does not, so it is
+# turned off here, and only for a run of more than
+# continuation_schedule_min_run = 32 steps: just past that number, at an even
+# and an odd step, at a multiple of 3 and beside one.
+foreach(_c_v "42;parity;T" "41;parity;F" "36;period3;T" "37;period3;F")
+	list(GET _c_v 0 _c)
+	list(GET _c_v 1 _s)
+	list(GET _c_v 2 _v)
+	string(REPLACE "NUM" "${_c}" _spec "${_${_s}}")
+	if(_v STREQUAL "T")
+		set(_other "F")
+	else()
+		set(_other "T")
+	endif()
+	foreach(_cmd sat realizable)
+		add_repl_test(far_fixed_step-walk_${_s}_${_c}_${_cmd}
+			"${_cmd} ${_spec}" "%1: ${_v}[\r\n]" NO_TRACE
+			FLAGS --ltl-fixpoint-route off ${_far_t}
+			FAIL_REGEX "%1: ${_other}|${_far_fail}" TIMEOUT 120)
+	endforeach()
+endforeach()
+# One verdict of the walk with its self-check, at the nearest even step that
+# takes the walk.
+string(REPLACE "NUM" "34" _spec "${_parity}")
+add_repl_test(far_fixed_step-self_check_on_walk_parity_sat "sat ${_spec}"
+	": T[\r\n]" NO_TRACE FLAGS --ltl-fixpoint-route off
+	FAIL_REGEX "${_mid_fail}" TIMEOUT 600)
 
 # The run is built as before, whatever a verdict asked first: in one session
 # the verdict and the run of the same spec, in both orders. o1 alternates and
