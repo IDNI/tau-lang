@@ -4138,10 +4138,10 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 		if (!error) print_error(code::runtime_error,
 			limit_message(stopped));
 		err.flush();
-		// What the interrupted work computed may sit in any cache. Listing
-		// every node to empty them takes long after a large command: the
-		// next line empties them before it is read, and the session that
-		// ends here does not wait for it.
+		// What the interrupted work computed may sit in any cache. To
+		// empty them takes long after a large command: the next line
+		// empties them before it is read, and the session that ends
+		// here does not wait for it.
 		caches_left_after_limit = true;
 		if (command_type == tau::run_cmd) finish_running();
 	}

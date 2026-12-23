@@ -581,9 +581,11 @@ struct
 	 * @brief Empty every cache made with `create_cache` and drop what the
 	 * other gc callbacks index.
 	 *
-	 * Runs the gc callbacks with no survivor, then with every interned
-	 * node, so a callback that rebuilds an index from the survivors
-	 * (`ba_types::type_tree_to_idx`) rebuilds it whole. No node is freed.
+	 * Runs the gc callbacks with no survivor. No node is freed, so the
+	 * callback of an index that is no cache (`ba_types::type_tree_to_idx`)
+	 * makes it whole again then. It must not list the nodes: it runs
+	 * after a command that used up the memory, and a list of all of them
+	 * takes hundreds of megabytes there.
 	 * Must not run while a caller holds a reference into a cache.
 	 */
 	static void clear_caches();
