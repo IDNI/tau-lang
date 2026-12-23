@@ -490,6 +490,46 @@ static std::optional<bool> decide_closed_by_groups(tref q, report& rep) {
 // or quantifies: a position is a window and a value of the constants, and
 // those closures close over the constants too. The steps before step 0
 // then reach the initial region for the values of `won_for`.
+// The comparisons `v[t] < v[t-1]` and `v[t] > v[t-1]` of the streams v of a
+// wide modular type that an atom of @p labels reads at two steps: a quantity
+// that a play may only lower or only raise, and so not for ever
+// (data_game_solver::attractor).
+template <NodeType node>
+trefs falling_comparisons(const trefs& labels) {
+	using tau = tree<node>;
+	std::map<std::string, std::pair<tref, std::set<int_t>>> read;
+	subtree_set<node> seen;
+	for (tref l : labels)
+		for (tref c : tau::get(l).select_top(is_aba_comparison<node>)) {
+			if (!seen.insert(c).second) continue;
+			std::map<std::string, std::set<int_t>> steps;
+			for (tref v : tau::get(c).select_top(is_child<node, tau::io_var>))
+				if (!is_io_initial<node>(v)
+					&& pack_modular_width<node>(find_ba_type<node>(v)) > 4)
+				{
+					const std::string name = get_var_name<node>(v);
+					steps[name].insert(get_io_var_shift<node>(v));
+					read[name].first = v;
+				}
+			for (const auto& [name, at] : steps)
+				if (at.size() > 1) read[name].second.insert(at.begin(),
+					at.end());
+		}
+	trefs out;
+	for (const auto& [name, x] : read) {
+		const auto& [v, at] = x;
+		if (at.empty()) continue;
+		const size_t type = find_ba_type<node>(v);
+		const bool in = is_input_stream<node>(v);
+		tref now = in ? tau::build_in_var_at_t(build_var_name<node>(name), type)
+			: tau::build_out_var_at_t(build_var_name<node>(name), type);
+		tref before = shift_io_vars<node>(now, 1);
+		out.push_back(tau::build_bf_lt(now, before));
+		out.push_back(tau::build_bf_gt(now, before));
+	}
+	return out;
+}
+
 template <NodeType node>
 struct formula_regions {
 	using tau = tree<node>;
@@ -635,10 +675,24 @@ struct formula_regions {
 	}
 	// The positions from which the chooser of vertex `i` takes edge `j`
 	// into `Y`.
-	tref move(size_t i, size_t j, const std::vector<tref>& Y) {
+	tref move(size_t i, size_t j, const std::vector<tref>& Y,
+		const std::vector<tref>* C = nullptr, tref falls = nullptr)
+	{
 		const auto& e = a.v[i].edges[j];
 		tref tgt = e.shift ? shift_io_vars<node>(Y[e.dst], 1) : Y[e.dst];
+		if (C) tgt = tau::build_wff_or(tgt, falling_into(e, *C, falls));
 		return norm(tau::build_wff_and(e.label, tgt));
+	}
+	tref falling_into(const auto& e, const std::vector<tref>& C, tref falls) {
+		return !e.shift ? C[e.dst] : tau::build_wff_and(falls,
+			shift_io_vars<node>(C[e.dst], 1));
+	}
+	// What a step may meet that no play meets for ever (falling_comparisons).
+	std::vector<tref> falling() {
+		trefs labels;
+		for (const auto& x : a.v) for (const auto& e : x.edges)
+			labels.push_back(e.label);
+		return falling_comparisons<node>(labels);
 	}
 
 	// The controllable predecessor of `Y` at vertex `i` for player `p`:
@@ -646,8 +700,11 @@ struct formula_regions {
 	// the other player's) leads into `Y`, a move of the other player out of
 	// the subgame `G` not counting. The values the vertex picks are
 	// quantified: ex at p's vertex, all at the other's.
+	// With `C` too, those from which it leads into `Y`, or into `C` where the
+	// step meets `falls`.
 	tref pre(int p, size_t i, const std::vector<tref>& Y,
-		const std::vector<tref>& G)
+		const std::vector<tref>& G, const std::vector<tref>* C = nullptr,
+		tref falls = nullptr)
 	{
 		const auto& x = a.v[i];
 		const bool mine = x.owner == p;
@@ -656,6 +713,7 @@ struct formula_regions {
 			tref tgt = mine ? Y[e.dst]
 				: tau::build_wff_or(Y[e.dst], tau::build_wff_neg(G[e.dst]));
 			if (e.shift) tgt = shift_io_vars<node>(tgt, 1);
+			if (C) tgt = tau::build_wff_or(tgt, falling_into(e, *C, falls));
 			body = mine
 				? tau::build_wff_or(body, tau::build_wff_and(e.label, tgt))
 				: tau::build_wff_and(body,
@@ -2570,7 +2628,8 @@ struct code_regions {
 	// The controllable predecessor, as formula_regions::pre. A shift the
 	// BDD cannot rename declines the regions.
 	region pre(int p, size_t i, const std::vector<region>& Y,
-		const std::vector<region>& G)
+		const std::vector<region>& G,
+		const std::vector<region>* C = nullptr, region falls = data_bdd::F)
 	{
 		const auto& x = a.v[i];
 		const bool mine = x.owner == p;
@@ -2583,6 +2642,7 @@ struct code_regions {
 				tgt = shifted(tgt, ok);
 				if (!ok) { failed = declined = true; return data_bdd::F; }
 			}
+			if (C) tgt = bdd.disj(tgt, falling_into(e, *C, falls));
 			const region l = labels[edge_base[i] + j];
 			body = mine ? bdd.disj(body, bdd.conj(l, tgt))
 				: bdd.conj(body, bdd.disj(bdd.neg(l), tgt));
@@ -2594,7 +2654,9 @@ struct code_regions {
 	}
 
 	// The positions from which edge `j` of vertex `i` is taken into `Y`.
-	region move(size_t i, size_t j, const std::vector<region>& Y) {
+	region move(size_t i, size_t j, const std::vector<region>& Y,
+		const std::vector<region>* C = nullptr, region falls = data_bdd::F)
+	{
 		const auto& e = a.v[i].edges[j];
 		region tgt = Y[e.dst];
 		if (e.shift) {
@@ -2602,7 +2664,31 @@ struct code_regions {
 			tgt = shifted(tgt, ok);
 			if (!ok) { failed = declined = true; return data_bdd::F; }
 		}
+		if (C) tgt = bdd.disj(tgt, falling_into(e, *C, falls));
 		return check(bdd.conj(labels[edge_base[i] + j], tgt));
+	}
+	region falling_into(const auto& e, const std::vector<region>& C,
+		region falls)
+	{
+		if (!e.shift) return C[e.dst];
+		bool ok = true;
+		const region to = shifted(C[e.dst], ok);
+		if (!ok) failed = declined = true;
+		return ok ? bdd.conj(falls, to) : data_bdd::F;
+	}
+	// As formula_regions::falling, of the streams whose codes are their bits.
+	std::vector<region> falling() {
+		trefs all;
+		for (const auto& x : a.v) for (const auto& e : x.edges)
+			all.push_back(e.label);
+		std::vector<region> out;
+		for (tref f : falling_comparisons<node>(all)) {
+			const auto& s = w.streams[w.index.at(get_var_name<node>(
+				tau::get(f).find_top(is_child<node, tau::io_var>)))];
+			if (!s.modular || !s.values.empty()) continue;
+			if (auto x = eval(f); x && !bdd.full) out.push_back(*x);
+		}
+		return out;
 	}
 
 	// The region of the values before the play from which, at each step
@@ -2806,6 +2892,78 @@ struct data_game_solver {
 		return true;
 	}
 
+	// What a step may meet that no play meets for ever, asked for once.
+	std::optional<std::vector<region>> falling;
+
+	// Many positions of an attractor at once. Where player `p` can force each
+	// play from `C` into `Y`, or to stay in `C` with a quantity that falls at
+	// each step, the play is in `Y` some day, since the quantity falls only so
+	// often: `C` belongs to the attractor, however many steps that takes. The
+	// largest such `C` is a fixpoint of its own, taken a round at a time in
+	// turn with those of the attractor, for one quantity after the other. It
+	// may be empty, or a part of the attractor only, so it never ends it.
+	struct falling_part {
+		std::vector<region> C;
+		size_t of = 0, useless = 0, wait = 8;
+	};
+	// One round; whether `Y` grew.
+	bool fall(int p, std::vector<region>& Y, const std::vector<region>& G,
+		moves_t* moves, falling_part& f)
+	{
+		if (f.wait > 0) return --f.wait, false;
+		auto held_here = enter();
+		held.push_back(&Y), held.push_back(&G), held.push_back(&f.C);
+		if (moves) held_moves.push_back(moves);
+		if (!falling) {
+			falling = r.falling();
+			if constexpr (collects) if (r.out_of_nodes())
+				falling->clear(), collect({}, {}, nullptr);
+		}
+		if (falling->empty() || r.failed) return false;
+		held.push_back(&*falling);
+		// what does not fit leaves the attractor to its own rounds
+		auto too_large = [&] {
+			if constexpr (collects) if (r.declined) return false;
+			r.failed = false, f.C.clear(), f.wait = SIZE_MAX;
+			return false;
+		};
+		const size_t k = f.of % falling->size();
+		if (f.C.empty()) f.C = G;
+		bool stable = true;
+		for (size_t i = 0; i < n; ++i) {
+			if (r.empty(f.C[i])) continue;
+			const region x = roomy([&] { return r.conj(f.C[i], r.disj(Y[i],
+				r.pre(p, i, Y, G, &f.C, (*falling)[k]))); });
+			if (r.failed) return too_large();
+			if (r.empty(r.minus(f.C[i], x))) continue;
+			f.C[i] = x, stable = false;
+		}
+		if (!stable) return false;
+		bool grew = false;
+		std::vector<region> after = Y;
+		moves_t taken = moves ? *moves : moves_t{};
+		held.push_back(&after), held_moves.push_back(&taken);
+		for (size_t i = 0; i < n; ++i) {
+			after[i] = roomy([&] { return r.disj(Y[i], f.C[i]); });
+			if (r.failed) return too_large();
+			if (r.empty(r.minus(after[i], Y[i]))) continue;
+			grew = true;
+			if (moves && owner[i] == 1) for (size_t j = 0; j < edges[i]; ++j)
+				taken[i][j] = roomy([&] { return r.disj(taken[i][j],
+					r.conj(r.minus(f.C[i], Y[i]),
+						r.move(i, j, Y, &f.C, (*falling)[k]))); });
+			if (r.failed) return too_large();
+		}
+		Y = std::move(after);
+		if (moves) *moves = std::move(taken);
+		f.C.clear(), ++f.of;
+		// quantities that say nothing are asked for less and less
+		f.useless = grew ? 0 : f.useless + 1;
+		if (f.useless >= falling->size())
+			f.wait = size_t{ 8 } << std::min<size_t>(f.useless, 40);
+		return grew;
+	}
+
 	// The attractor of `Y` for player `p` in the subgame `G`; with `moves`,
 	// the system's moves of each position it adds into the part added
 	// before it. Between the steps of a vertex, the nodes nothing needs
@@ -2824,12 +2982,16 @@ struct data_game_solver {
 		size_t most = SIZE_MAX)
 	{
 		std::vector<bool> dirty(n, true);
+		// the moves of a search that ends by itself stay those of its rounds
+		falling_part part;
+		if (moves) part.wait = 1024;
 		for (size_t pass = 0, next = 8; !r.failed && pass < most; ++pass) {
 			if (ask && pass == next) {
 				if (ask(Y, pass)) break;
 				next *= 2;
 			}
-			bool changed = false;
+			bool changed = fall(p, Y, G, moves, part);
+			if (changed) dirty.assign(n, true);
 			for (size_t i = 0; i < n && !r.failed; ++i) {
 				if (!dirty[i]) continue;
 				dirty[i] = false;
