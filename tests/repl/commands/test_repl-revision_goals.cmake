@@ -578,3 +578,22 @@ foreach(_type "bv[1]" "sbf")
 		STDIN "run 6 steps G(u[t] = i1[t]) && G(o9[t]:${_type} = i2[t]:${_type})\\n{ G([t > 0] -> o3[t]:${_type} = i2[t-1]:${_type}') }:tau | { G([t = 0] -> o3[t]:${_type} = 1) }:tau\\n1\\nF\\n1\\n{ G(i2[t]:${_type} = 1 -> o3[t]:${_type} = 0) }:tau | { G([t = 0] -> (i2[t]:${_type} = 1 -> o3[t]:${_type} = 0)) }:tau\\n0\\nF\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\n"
 		FAIL_REGEX "could not be decided|Error|Assertion|Aborted" REQUIRES bv)
 endforeach()
+
+# An update that reads a fixed step ahead of step t, in a run with a goal: o3 has at
+# every step from 1 on the value it has at step 2, which is 1 with o3 = 1 at step 1.
+foreach(_type "bv[1]" "sbf")
+	string(REPLACE "[1]" "" _name "${_type}")
+	foreach(_form "and_a_fixed_step" "alone")
+		set(_ones "o3\\[1\\] *:= [1T]\n.*o3\\[2\\] *:= [1T]\n.*o3\\[3\\] *:= [1T]\n")
+		set(_update "(always o3[1]:${_type} = o3[t]:${_type}) && o3[0]:${_type} = 1")
+		set(_expected "${_ones}")
+		if(_form STREQUAL "alone")
+			set(_update "always o3[1]:${_type} = o3[t]:${_type}")
+			set(_expected "${_ones}|o3\\[1\\] *:= [0F]\n.*o3\\[2\\] *:= [0F]\n.*o3\\[3\\] *:= [0F]\n")
+		endif()
+		add_multiline_repl_test(revision_goals-a_fixed_step_ahead_beside_a_goal_${_form}_${_name}
+			"${_expected}"
+			STDIN "run 4 steps (always u[t] = i1[t]) && (sometimes o1[t]:${_type} = 1) && o3[0]:${_type} = 0\\n${_update}\\nT\\nT\\nT\\nq\\nq\\n"
+			FAIL_REGEX "no update was performed|could not be decided|Error|Assertion|Aborted" REQUIRES bv)
+	endforeach()
+endforeach()
