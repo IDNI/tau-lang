@@ -17,7 +17,7 @@
 # &, | or ' between values (order_written_out, every_element_splits,
 # decreasing_below_the_inputs, meet_of_the_inputs_and_a_value_below) left
 # tau out until that meaning was fixed; they include it again, with the
-# answers of an atomless algebra (written 21 Dec 2026, not yet run).
+# answers of an atomless algebra.
 
 set(TAU_ATOMLESS_CHECKER "${CMAKE_SOURCE_DIR}/tests/repl/check_atomless_run.sh")
 
@@ -144,6 +144,10 @@ tau_atomless_run(qint_decreasing qint decreasing 6
 	"run 6 steps G (o1[t]:qint != 0 && ([t > 0] -> o1[t]:qint < o1[t-1]:qint)).\\n")
 tau_atomless_run(tau_decreasing tau decreasing 3
 	"run 3 steps G (o1[t]:tau != 0 && ([t > 0] -> o1[t]:tau < o1[t-1]:tau)).\\n")
+# The value of a step is computed from the one before it, so the expressions
+# grow; written with each constant once they stay decidable step after step.
+tau_atomless_run(tau_decreasing_six_steps tau decreasing 6
+	"run 6 steps G (o1[t]:tau != 0 && ([t > 0] -> o1[t]:tau < o1[t-1]:tau)).\\n")
 # decreasing and below the inputs it overlaps; y\x27 is disjoint from the
 # output of step 1, which is below y
 tau_atomless_run(sbf_decreasing_below_the_inputs sbf below_input 6
@@ -156,3 +160,18 @@ tau_atomless_run(sbf_meet_of_the_inputs sbf meet 6
 	"run 6 steps G ([t > 0] -> (o1[t-1]:sbf & i1[t]:sbf != 0 -> o1[t]:sbf = o1[t-1]:sbf & i1[t]:sbf && 0 < o2[t]:sbf && o2[t]:sbf < o1[t]:sbf)) && o1[0]:sbf = 1.\\nx\\nx & y\\ny\\nx & y & z\\n1\\n")
 tau_atomless_run(qint_meet_of_the_inputs qint meet 6
 	"run 6 steps G ([t > 0] -> (o1[t-1]:qint & i1[t]:qint != 0 -> o1[t]:qint = o1[t-1]:qint & i1[t]:qint && 0 < o2[t]:qint && o2[t]:qint < o1[t]:qint)) && o1[0]:qint = 1.\\n[0, 10)\\n[2, 20)\\n[3, 4)\\ntop\\n[3, 7/2)\\n")
+# A value strictly below a set of programs: an expression such as A & A' keeps
+# its form where it is empty, and the solver took it for a nonzero part of A,
+# so that it gave A itself.
+foreach(_case
+		"a_set|{ always o3[t]:bv[1] = 0 }:tau"
+		"a_complement|{ always o3[t]:bv[1] = 0 }:tau'"
+		"a_union|({ always o3[t]:bv[1] = 0 }:tau | { always o4[t]:bv[1] = i1[t]:bv[1] }:tau)")
+	string(REGEX MATCH "^([a-z_]+)[|](.*)$" _case "${_case}")
+	set(_name ${CMAKE_MATCH_1})
+	set(_set "${CMAKE_MATCH_2}")
+	add_repl_test(atomless-tau_strictly_below_${_name}
+		"solve x:tau != 0 && x < ${_set}" "x := "
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|not satisfy|no solution|UNKNOWN"
+		REQUIRES ltlsynt bv)
+endforeach()

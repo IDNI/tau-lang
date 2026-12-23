@@ -2292,7 +2292,28 @@ void type_then_fold(result<tref>& r) {
 		return t.is(tau::variable) && (t.get_ba_type() == 0
 			|| t.get_ba_type() == untyped_type_id<node>());
 	})) { r = typed; return; }
-	r = tau::reget(typed);
+	// The hooks keep the constants of a Boolean combination apart. One of
+	// constants alone (`{1}:bv[2] & {2}:bv[2]'`) becomes its value, so that
+	// the comparison it stands in folds; the rest stays as substituted.
+	auto value_of_constants = [](tref n) -> tref {
+		const auto& t = tau::get(n);
+		if (!t.is(tau::bf) || !t.has_child()
+			|| is_tau_type<node>(t.get_ba_type())
+			|| (!t.child_is(tau::bf_and) && !t.child_is(tau::bf_or)
+				&& !t.child_is(tau::bf_xor) && !t.child_is(tau::bf_neg))
+			|| t.find_top([](tref m) {
+				const auto& c = tau::get(m);
+				return !c.is(tau::bf) && !c.is(tau::ba_constant)
+					&& !c.is(tau::bf_and) && !c.is(tau::bf_or)
+					&& !c.is(tau::bf_xor) && !c.is(tau::bf_neg)
+					&& !c.is(tau::bf_t) && !c.is(tau::bf_f);
+			})) return n;
+		return fuse_constants<node>(n);
+	};
+	const tref folded = tau::reget(typed);
+	const tref valued = pre_order<node>(folded)
+		.apply_unique(value_of_constants);
+	r = valued == folded ? folded : tau::reget(valued);
 }
 
 template <NodeType node>
@@ -2505,7 +2526,7 @@ result<tref> api<node>::onf(tref expr, tref var) {
 		}
 		TAU_TRY(tref o, tau_lang::onf<node>(a, var));
 		if (!o) r.error(code::internal_error, "ONF conversion failed");
-		else    r = o;
+		else    r = fuse_constants<node>(o);
 		DBG(assert(r.is_well_formed());)
 		return r;
 	});
@@ -2661,15 +2682,16 @@ result<tref> api<node>::anti_prenex(tref fm) {
 		}
 		// Anti-prenexing substitutes and inverts arithmetic as it is
 		// written, so an atom must be widened first when widening is on;
-		// widening reads only a bare constant, so complements go into the
-		// constants first.
+		// widening reads a constant as one, so the constants are merged
+		// first.
 		TAU_TRY(auto widened, pack_widen_arithmetic<node>(
 			fuse_constants<node>(fm)));
 		TAU_TRY(auto simplified, simplify(widened));
 		TAU_TRY(auto a, pack_ask_over_carriers<node>(simplified,
 			[](tref asked) {
 				return anti_prenexing::anti_prenex<node>(asked); }));
-		r = a;
+		a = decide_closed_functional_parts<node>(a);
+		r = off_marked_as<node>(simplified, a);
 		DBG(assert(r.is_well_formed());)
 		return r;
 	});
@@ -2690,14 +2712,16 @@ result<tref> api<node>::eliminate_quantifiers(tref fm) {
 		TAU_TRY(auto expanded, apply_all_defs(fm));
 		// The elimination substitutes and inverts arithmetic as it is
 		// written, so the atoms are widened first when widening is on, as
-		// the normalizer widens what it decides; widening reads only a bare
-		// constant, so complements go into the constants first.
+		// the normalizer widens what it decides; widening reads a constant
+		// as one, so the constants are merged first.
 		TAU_TRY(expanded, pack_widen_arithmetic<node>(
 			fuse_constants<node>(expanded)));
 		TAU_TRY(auto applied, simplify(expanded));
 		TAU_TRY(auto e, pack_ask_over_carriers<node>(applied,
 			[](tref asked) {
 				return anti_prenexing::anti_prenex<node>(asked); }));
+		e = decide_closed_functional_parts<node>(e);
+		e = off_marked_as<node>(applied, e);
 		// The substitutions of the elimination build atoms whose folds
 		// wait for the widening pass; the pass gives them their folds.
 		TAU_TRY(e, pack_widen_arithmetic<node>(e));
@@ -3252,7 +3276,7 @@ std::optional<std::vector<program_set_output_group<node>>>
 				return false;
 			const std::string& name = get_var_name<node>(iov);
 			if (name.empty() || name == "this"
-				|| is_engine_stream_name(name)
+				|| is_engine_hidden_stream_name(name)
 				|| is_reserved_stream_name(name)) return false;
 			const size_t dir = io_var_direction<node>(iov);
 			if (dir == 2) c.outputs.push_back(name);
@@ -3329,6 +3353,88 @@ std::optional<std::vector<program_set_output_group<node>>>
 	return groups;
 }
 
+// The parts of the intersection @p e of literals and complemented literals
+// that share no output stream, as intersections of their own, in the order
+// first met; empty when there are fewer than two, or @p e is kept whole.
+//
+// @p e is nonempty exactly when every part is. Unlike
+// program_set_output_groups, which looks into the statements of a literal,
+// it takes any number of complements and any temporal operators: the split
+// streams of a value computed in many steps are a part each.
+//
+// What a program holds once for all the literals joins them as an output
+// does: a stream, an input too, read at a fixed step before step 0, whose
+// value the program chooses, and a variable or an uninterpreted constant.
+// Kept whole: an expression over finite traces, whose end is chosen once; and
+// a literal that calls a definition or reads `this`, a stream of no known
+// direction, a hidden stream, a capture or a value of type tau.
+template <NodeType node>
+std::vector<program_set_expr<node>> program_set_independent_parts(
+	const program_set_expr<node>& e)
+{
+	using tau = tree<node>;
+	using expr = program_set_expr<node>;
+	using kind = typename expr::kind;
+	if (ltl_finite_routing()) return {};
+	std::vector<expr> literals;
+	bool flat = true;
+	std::function<void(const expr&)> walk = [&](const expr& x) {
+		if (!flat) return;
+		if (x.op == kind::intersection) for (const auto& a : x.args) walk(a);
+		else if (x.op == kind::literal || (x.op == kind::complement
+			&& x.args[0].op == kind::literal)) literals.push_back(x);
+		else flat = false;
+	};
+	walk(nnf_program_set<node>(e));
+	if (!flat || literals.size() < 2) return {};
+	std::vector<size_t> up(literals.size());
+	for (size_t i = 0; i < up.size(); ++i) up[i] = i;
+	auto root = [&up](size_t i) {
+		while (up[i] != i) i = up[i] = up[up[i]];
+		return i;
+	};
+	std::unordered_map<std::string, size_t> first;
+	auto joins = [&](size_t i, const std::string& what) {
+		auto [it, fresh] = first.emplace(what, i);
+		if (fresh) return;
+		const size_t a = root(i), b = root(it->second);
+		if (a != b) up[std::max(a, b)] = std::min(a, b);
+	};
+	for (size_t i = 0; i < literals.size(); ++i) {
+		const expr& x = literals[i];
+		const tref spec = x.op == kind::literal ? x.spec : x.args[0].spec;
+		if (tau::get(spec).find_top([](tref n) {
+			const auto& t = tau::get(n);
+			return t.is(tau::ref) || t.is(tau::capture)
+				|| (t.is_ba_constant()
+					&& is_spec_type<node>(t.get_ba_type())); })) return {};
+		for (tref v : tau::get(spec).select_top(is<node, tau::variable>)) {
+			const std::string& name = get_var_name<node>(v);
+			if (name.empty()) return {};
+			if (!tau::get(v).child_is(tau::io_var)) {
+				joins(i, "<>" + name);
+				continue;
+			}
+			const size_t direction = io_var_direction<node>(tau::trim(v));
+			if (!direction || name == "this"
+				|| is_engine_hidden_stream_name(name)
+				|| is_reserved_stream_name(name)) return {};
+			if (direction == 2 || (is_io_initial<node>(v)
+				&& get_io_time_point<node>(v) < 0)) joins(i, name);
+		}
+	}
+	std::vector<expr> parts;
+	std::unordered_map<size_t, size_t> part_of;
+	for (size_t i = 0; i < literals.size(); ++i) {
+		auto [it, fresh] = part_of.emplace(root(i), parts.size());
+		if (fresh) parts.push_back(std::move(literals[i]));
+		else parts[it->second] = expr::intersection(
+			std::move(parts[it->second]), std::move(literals[i]));
+	}
+	if (parts.size() < 2) return {};
+	return parts;
+}
+
 } // namespace api_detail
 
 template <NodeType node>
@@ -3356,6 +3462,7 @@ result<bool> api<node>::program_set_realizable(tref term) {
 	return with_budget<node>([&] {
 		result<bool> r;
 		TAU_TRY(auto expr, program_set_of_term<node>(term));
+		program_set_detail::floating_literals_scope floating;
 		auto v = r.merge_take(program_set_realizable(expr));
 		if (!v) return r;
 		return r.with_assert_check_value(*v);
@@ -3366,9 +3473,20 @@ template <NodeType node>
 result<bool> api<node>::program_set_realizable(
 	const program_set_expr<node>& expr)
 {
+	program_set_decision_scope compiled_formulas;
 	return with_budget<node>([&] {
 		result<bool> r;
 		TAU_TRY(auto compiled, compile_program_set<node>(expr));
+		// A literal written more than once can cancel, and each time it is
+		// written it adds clauses and hidden streams to the game: the set
+		// is decided written with fewer, once every literal as given has
+		// compiled, so that a refused one is refused also when it cancels.
+		if (auto fewer = program_set_detail::with_fewer_literals<node>(expr))
+		{
+			auto v = r.merge_take(program_set_realizable(*fewer));
+			if (!v) return r;
+			return r.with_assert_check_value(*v);
+		}
 		// A union over inputs compiles to one selector, whose clauses
 		// `(always b = 0) -> c` put the literals of every operand into
 		// one game: the strategy carries the atoms of all of them, and
@@ -3382,9 +3500,9 @@ result<bool> api<node>::program_set_realizable(
 		// symmetric difference over inputs, compiled to membership bits
 		// that put both polarities of every literal into one game, is
 		// split the same way, as `(a & b') | (a' & b)`, while its parts
-		// are few (program-set-max-disjuncts). A parameter keeps the
-		// expression whole: the set is nonempty under every value of it
-		// only as a whole, not one intersection for all values.
+		// are few (program-set-max-disjuncts). A parameter is one value
+		// the system chooses for the whole set: a value that gives the
+		// union a program gives one of its intersections one.
 		auto decide_compiled = [&](const program_set_expr<node>& part)
 			-> result<bool>
 		{
@@ -3404,7 +3522,8 @@ result<bool> api<node>::program_set_realizable(
 		// over the inputs of the whole expression: about two decisions
 		// per group, with no joint elimination over the outputs of all
 		// of them, and none on a group where the statements of Y are
-		// among those of X (two spellings of one value). nullopt when
+		// among those of X (two spellings of one value). An expression
+		// with a parameter is not decided so. nullopt when
 		// the intersection does not split; a result with no value when
 		// a group gave none, and the intersection is then decided whole.
 		auto by_output_groups = [&](const program_set_expr<node>& part)
@@ -3518,11 +3637,12 @@ result<bool> api<node>::program_set_realizable(
 			exports.commit(gr.report());
 			return gr.with_assert_check_value(true);
 		};
-		auto decide_part = [&](const program_set_expr<node>& part)
+		auto decide_dependent = [&](const program_set_expr<node>& part)
 			-> result<bool>
 		{
 			result<bool> pr;
-			if (auto g = by_output_groups(part)) {
+			if (!program_set_parameters<node>(part).empty()) {}
+			else if (auto g = by_output_groups(part)) {
 				if (g->has_value()) return std::move(*g);
 				append_rejected_candidate(pr, "an output group of this "
 					"intersection was not decided", "",
@@ -3532,11 +3652,32 @@ result<bool> api<node>::program_set_realizable(
 			if (!v) return pr;
 			return pr.with_assert_check_value(*v);
 		};
-		if ((!compiled.selectors.empty()
-			|| !compiled.memberships.empty())
-			&& program_set_max_disjuncts_param > 1
-			&& program_set_parameters<node>(expr).empty())
+		// An intersection whose literals fall into parts that share no
+		// output stream (program_set_independent_parts) is nonempty when
+		// each part is. The strategies of the parts are those of the
+		// verdict when it is T.
+		auto decide_part = [&](const program_set_expr<node>& part)
+			-> result<bool>
 		{
+			auto independent =
+				api_detail::program_set_independent_parts<node>(part);
+			if (independent.empty()) return decide_dependent(part);
+			LOG_DEBUG << "Program-set intersection split into parts that "
+				"share no output: " << independent.size();
+			strategy_export_scope exports;
+			result<bool> pr;
+			for (const auto& p : independent) {
+				auto v = decide_dependent(p);
+				if (!v.has_value() || !v.value()) return v;
+				pr.append(std::move(v).report());
+			}
+			exports.commit(pr.report());
+			return pr.with_assert_check_value(true);
+		};
+		// A union is nonempty when one of its intersections is. One that
+		// reads no input has no selector: compiled, it is a disjunction of
+		// formulas, whose game grows with every subset of them.
+		if (program_set_max_disjuncts_param > 1) {
 			auto parts = program_set_intersections<node>(expr,
 				program_set_max_disjuncts_param);
 			// A long chain of ^ can exceed the split budget even
@@ -3610,8 +3751,14 @@ result<bool> api<node>::program_set_realizable(
 			}
 		}
 		// An expression that is one intersection is decided over its
-		// output groups as a part of a union is; a parameter keeps it
-		// whole, as it keeps a union whole.
+		// independent parts, or its output groups, as a part of a union
+		// is.
+		if (!api_detail::program_set_independent_parts<node>(expr).empty())
+		{
+			auto v = r.merge_take(decide_part(expr));
+			if (!v) return r;
+			return r.with_assert_check_value(*v);
+		}
 		if (program_set_parameters<node>(expr).empty()) {
 			if (auto g = by_output_groups(expr)) {
 				if (g->has_value()) {

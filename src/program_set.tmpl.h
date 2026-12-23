@@ -4,6 +4,7 @@
 #define __IDNI__TAU__PROGRAM_SET_TMPL_H__
 
 #include "program_set.h"
+#include "backends/bdds/boolean_expr.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "program_set"
@@ -381,6 +382,65 @@ std::optional<program_set_expr<node>> cancel_repeated_literals(
 	return reduce_parity<node>(e, fixed);
 }
 
+// The set @p e written with fewer literals, by the laws of Boolean algebras
+// alone (boolean_shortener): `a & (a & b)'` is `a & b'`. Nullopt when e
+// writes each literal once, or none with fewer is found. The compilation
+// adds hidden streams for every literal written, so a literal written twice
+// costs a decision twice, and can also cancel.
+template <NodeType node>
+std::optional<program_set_expr<node>> with_fewer_literals(
+	const program_set_expr<node>& e)
+{
+	using expr = program_set_expr<node>;
+	using kind = typename expr::kind;
+	boolean_shortener s;
+	trefs literals;
+	subtree_unordered_map<node, uint32_t> atoms;
+	size_t occurrences = 0;
+	auto read = [&](const auto& self, const expr& x) -> data_bdd::id {
+		if (s.bdd.full) return data_bdd::F;
+		switch (x.op) {
+		case kind::literal: {
+			if (tree<node>::get(x.spec).equals_T()) return data_bdd::T;
+			if (tree<node>::get(x.spec).equals_F()) return data_bdd::F;
+			++occurrences;
+			auto [it, met] = atoms.emplace(x.spec,
+				(uint32_t)literals.size());
+			if (met) literals.push_back(x.spec);
+			return s.bdd.var(it->second);
+		}
+		case kind::complement: return s.bdd.neg(self(self, x.args[0]));
+		default: break;
+		}
+		const auto a = self(self, x.args[0]), b = self(self, x.args[1]);
+		return x.op == kind::intersection ? s.bdd.conj(a, b)
+			: x.op == kind::set_union ? s.bdd.disj(a, b)
+			: s.bdd.exor(a, b);
+	};
+	const auto f = read(read, e);
+	if (occurrences <= literals.size()) return std::nullopt;
+	auto fewer = s.shorter(f, occurrences);
+	if (!fewer) return std::nullopt;
+	auto write = [&](const auto& self, const boolean_expr& x) -> expr {
+		switch (x.op) {
+		case boolean_expr::kind::zero:
+			return expr::literal(tree<node>::_F());
+		case boolean_expr::kind::one:
+			return expr::literal(tree<node>::_T());
+		case boolean_expr::kind::atom:
+			return expr::literal(literals[x.atom]);
+		case boolean_expr::kind::negation:
+			return expr::complement(self(self, x.args[0]));
+		case boolean_expr::kind::conjunction:
+			return expr::intersection(self(self, x.args[0]),
+				self(self, x.args[1]));
+		default: return expr::set_union(self(self, x.args[0]),
+				self(self, x.args[1]));
+		}
+	};
+	return write(write, *fewer);
+}
+
 // The most complemented literals one intersection holds, with the
 // complements pushed to the literals: of @p e (first) and of its
 // complement (second). A symmetric difference counts as its expansion
@@ -419,6 +479,14 @@ std::pair<size_t, size_t> complements_in_intersection(
 	return { 0, 0 };
 }
 
+// The distinct literals of @p e, added to @p out.
+template <NodeType node>
+void distinct_literals(const program_set_expr<node>& e, std::set<tref>& out) {
+	if (e.op == program_set_expr<node>::kind::literal)
+		out.insert(e.spec);
+	else for (const auto& a : e.args) distinct_literals<node>(a, out);
+}
+
 // Whether the literals prepared now are the formula of a constant of type
 // tau under its zero test, which reads a stream at a fixed step before step
 // 0 as a value of the past the system chooses (README "Pointwise revision
@@ -426,10 +494,28 @@ std::pair<size_t, size_t> complements_in_intersection(
 // constants (tau_zero_condition) decides it as the literal of a set of
 // programs; that literal keeps the reading of the zero test, and is not
 // refused as one that a program plays from step 0 (prepare_literal).
-// Every decision of a value of type tau sets it (floating_literals_scope in
-// tau_ba.tmpl.h); a specification decided at the top level, `A ||| B`
-// included, keeps that refusal.
+// Every decision of a value of type tau sets it (floating_literals_scope),
+// `realizable x` as `x != 0` does.
 inline thread_local bool zero_test_literal = false;
+
+// The extent of a decision of a value of type tau, whose literals are read
+// as a constant of type tau is under its zero test: a stream read at a
+// fixed step before step 0 is a value of the past the system chooses once,
+// not a read the compilation refuses (zero_test_literal, prepare_literal):
+// values of type tau float. A specification is anchored at step 0, and
+// the operands of `A ||| B` are refused such a read before they become
+// constants (desugar_semantic_operators).
+struct floating_literals_scope {
+	bool saved;
+	explicit floating_literals_scope(bool on = true) : saved(std::exchange(
+		zero_test_literal, on)) {}
+	~floating_literals_scope() {
+		zero_test_literal = saved;
+	}
+	floating_literals_scope(const floating_literals_scope&) = delete;
+	floating_literals_scope& operator=(
+		const floating_literals_scope&) = delete;
+};
 
 // The literal @p spec with its calls of the session's definitions expanded
 // (apply_defs_to_spec), or the error of a call no definition applies to.
@@ -499,6 +585,7 @@ result<tref> prepare_literal(tref spec) {
 					tau::get(spec).to_str())}});
 	tref prepared = unnest_nested_always<node>(spec);
 	TAU_TRY(prepared, scope_temporal_layer<node>(prepared));
+	prepared = constant_at_step_zero<node>(prepared);
 	TAU_TRY(prepared, shift_forward_references<node>(prepared));
 	return r.with_value(prepared);
 }
@@ -1425,8 +1512,11 @@ result<program_set_compiled<node>> compile_program_set(
 	// empty, yet nonempty beside a literal that reads an input (a program
 	// that copies an input to o1 realizes neither literal). An answer does
 	// not depend on the inputs the expression happens to name.
-	if (const size_t k = program_set_detail::complements_in_intersection<
-		node>(prepared).first; k >= 2)
+	// (a complement an intersection holds twice asks for one path)
+	std::set<tref> literals;
+	program_set_detail::distinct_literals<node>(prepared, literals);
+	if (const size_t k = std::min(literals.size(), program_set_detail::
+		complements_in_intersection<node>(prepared).first); k >= 2)
 	{
 		const size_t carrier = get_ba_type_id<node>(
 			bool_carrier_type<node>());
@@ -1435,6 +1525,9 @@ result<program_set_compiled<node>> compile_program_set(
 		for (size_t j = 0; j < bits; ++j) {
 			std::string name = "w_ps_u" + std::to_string(j);
 			out.universe_inputs.push_back(name);
+			// given with the inputs of a whole this is a part of
+			if (std::ranges::any_of(out.inputs, [&](const auto& p) {
+				return p.first == name; })) continue;
 			out.inputs.emplace_back(std::move(name), carrier);
 		}
 	}

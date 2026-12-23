@@ -106,13 +106,14 @@ add_repl_test(history_ref_in_formula-term_entry_overflow_off
 	"Argument has a wrong type" NO_FAIL_REGEX REQUIRES bv)
 # A semantic expression typed alone is stored as the set of programs it is,
 # a term: a semantic operator on its reference is refused with the reason,
-# and the entry is decided alone.
+# and the entry is decided alone. A program that outputs an input neither
+# operand names is in both complements, so the set is not empty.
 add_repl_test(history_ref_in_formula-stored_set_under_a_semantic_operator
 	"-(o1[0]:sbf = 1) &&& -(o1[0]:sbf != 1). realizable -%1"
 	"the entry is a term.*give the entry alone" NO_FAIL_REGEX REQUIRES sbf)
 add_repl_test(history_ref_in_formula-stored_set_alone
 	"-(o1[0]:sbf = 1) &&& -(o1[0]:sbf != 1). realizable %1"
-	"%2: F\n" NO_TRACE REQUIRES ltlsynt sbf)
+	"%2: T\n" NO_TRACE REQUIRES ltlsynt sbf)
 # A command word before `%1` is read with the reference as a remainder
 # (`sat %1 = 0` is `s a t % 1 = 0`): the line is stored, and said so.
 add_repl_test(history_ref_in_formula-command_word_before_a_reference
@@ -134,7 +135,7 @@ add_repl_test(history_ref_in_formula-whole_argument_term "ab cd. n %1."
 # command is not, in either direction.
 add_repl_test(line_commands_apart-free_variable_widths
 	"normalize x:bv[3] = 1. normalize x:bv[8] * y:bv[8] = 1"
-	"%2: \\(x:bv\\[8\\]\\*y\\)' = 0"
+	"%2: y:bv\\[8\\]\\*x = 1[\r\n]"
 	FAIL_REGEX "Incompatible type information|${TAU_REPL_DEFAULT_FAIL_REGEX}")
 add_repl_test(line_commands_apart-earlier_type_not_taken
 	"sat <:x>:bv[1] = 0. valid all x (x = 0 || x = 1)"

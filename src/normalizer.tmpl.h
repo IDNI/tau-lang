@@ -399,8 +399,8 @@ result<tref> normalize(tref form) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 	}
 	LOG_TRACE << "normalize/form: " << LOG_FM(form);
-	// Widening reads only a bare constant, so complements go into the
-	// constants first.
+	// Widening reads a constant as one, so the constants are merged first;
+	// a complement whose bits depend on the width waits for the pass.
 	form = fuse_constants<node>(form);
 	// Callers outside normalize_with_temp_simp pass formulas nobody widened
 	// (is_tau_impl's arguments, a fixed point step). The pass is
@@ -735,6 +735,9 @@ result<tref> normalize_temporal_quantifiers(tref fm) {
 		fm = norm(fm);
 		if (r.has_error()) return r;
 		if (tau::get(fm).find_top(is_ltl_op_node)) {
+			// what another member of its chain implies goes all the same
+			if (streams_read_step_t_only<node>(fm))
+				fm = absorb_temporal_layer<node>(fm);
 			LOG_DEBUG << "Formula has LTL operators, which keep"
 				" their own temporal scope: temporal layer left as is";
 			LOG_TRACE << "normalize_temporal_quantifiers/res: "
@@ -920,6 +923,40 @@ tref eliminate_functional_quantifiers(tref fm) {
 	return res;
 }
 
+/** @internal @copydoc decide_closed_functional_parts @endinternal */
+template <NodeType node>
+tref decide_closed_functional_parts(tref fm) {
+	using tau = tree<node>;
+	if (!tau::get(fm).find_top(is_functional_quantifier<node>)) return fm;
+	// the widest closed parts: a closed scope is asked whole, not the
+	// atoms in it
+	auto closed_part = [](tref n) {
+		return (is_child_quantifier<node>(n) || is_atomic_fm<node>(n))
+			&& get_free_vars<node>(n).empty()
+			&& tau::get(n).find_top(is_functional_quantifier<node>)
+			&& !tau::get(n).find_top([](tref m) {
+				return is_temporal_quantifier<node>(m)
+					|| tau::get(m).is(tau::capture); });
+	};
+	subtree_map<node, tref> decided;
+	for (tref part : tau::get(fm).select_top(closed_part)) {
+		auto answer = pack_decide_closed<node>(
+			anti_prenexing::ask_detail::owning_type<node>(part), part);
+		// The normal form is asked for, not a verdict: a part its owner
+		// cannot read stays as it is, and a decision that needs the
+		// verdict reports the cause.
+		if (answer.has_error()) {
+			LOG_DEBUG << "A closed part over a functional quantifier "
+				"is left: " << answer.report();
+			continue;
+		}
+		if (const std::optional<bool> v = std::move(answer)
+			.value_or(std::nullopt))
+				decided.emplace(part, *v ? tau::_T() : tau::_F());
+	}
+	return decided.empty() ? fm : rewriter::replace<node>(fm, decided);
+}
+
 // Assumes that the formula passed does not have temporal quantifiers
 /// The UNKNOWN message recorded when a normalization passes its
 /// `normalize-timeout` budget.
@@ -943,8 +980,8 @@ result<tref> normalize_non_temp(tref fm) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 	}
 	LOG_TRACE << "normalize_non_temp/fm: " << LOG_FM(fm);
-	// Widening reads only a bare constant, so complements go into the
-	// constants first.
+	// Widening reads a constant as one, so the constants are merged first;
+	// a complement whose bits depend on the width waits for the pass.
 	fm = fuse_constants<node>(fm);
 	// Widen before the cache lookup, so a cached result is keyed on the
 	// widened formula; a BA's own width-cap violation returns nullptr
@@ -986,6 +1023,8 @@ result<tref> normalize_non_temp(tref fm) {
 		}
 		TAU_TRY(result, std::move(pushed));
 	}
+	result = decide_closed_functional_parts<node>(result);
+	result = off_marked_as<node>(fm, result);
 	LOG_DEBUG << "Quantifiers pushed and eliminated: " << LOG_FM(result);
 	// NOTE: Do NOT add `tau::reget` here. It strips the explicit bitwidth
 	// subtype from BV-typed nodes (io_vars and BV constants), causing
@@ -2797,8 +2836,8 @@ result<tref> normalize_with_temp_simp(tref fm) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 	}
 	LOG_TRACE << "normalize_with_temp_simp/fm: " << LOG_FM(fm);
-	// Widening reads only a bare constant, so complements go into the
-	// constants first.
+	// Widening reads a constant as one, so the constants are merged first;
+	// a complement whose bits depend on the width waits for the pass.
 	fm = fuse_constants<node>(fm);
 	// Widen right after, before anything else runs; a BA's own width-cap
 	// violation returns nullptr and must propagate rather than crash
@@ -4908,7 +4947,9 @@ result<tref> bf_normalizer_without_rec_relation(tref bf) {
 
 	// The passes below read a fex or fall as an atom and replace it through
 	// binders; an unfolding can bring in a new one.
-	bf = eliminate_functional_quantifiers<node>(bf);
+	// The constants of a Boolean operator below an arithmetic one are merged
+	// first, so that the arithmetic folds: `{4} / ({1} ^ {2})` is `{1}`.
+	bf = fuse_constants<node>(eliminate_functional_quantifiers<node>(bf));
 	bf = syntactic_path_simplification<node>(bf);
 	TAU_TRY(tref reduced, bf_reduced_dnf<node>(bf));
 	LOG_DEBUG << "Reduced DNF of the Boolean function: " << LOG_FM(reduced);
@@ -4918,8 +4959,8 @@ result<tref> bf_normalizer_without_rec_relation(tref bf) {
 			return result<tref>(syntactic_path_simplification<node>(n));
 		},
 		[](tref n) -> result<tref> {
-			return bf_reduced_dnf<node>(
-				eliminate_functional_quantifiers<node>(n));
+			return bf_reduced_dnf<node>(fuse_constants<node>(
+				eliminate_functional_quantifiers<node>(n)));
 		}));
 
 	LOG_TRACE << "bf_normalizer_without_rec_relation/expanded: "

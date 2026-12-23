@@ -471,6 +471,20 @@ result<tref> desugar_semantic_operators(tref root) {
 			return t.is(tau::variable) && t.has_child()
 				&& t.child_is(tau::io_var);
 		};
+		// An operand of a specification is played from step 0, and its text
+		// becomes a constant of type tau below, which would read a fixed
+		// step before step 0 as a value of the past the program chooses,
+		// as the operands inside a constant's braces do.
+		if (!tau_constant_body_depth) for (tref top : tops)
+			for (tref v : tau::get(top).select_all(
+				[&](tref x) { return is_stream(tau::get(x)); }))
+				if (is_io_initial<node>(v)
+					&& get_io_time_point<node>(v) < 0)
+					return r.with_error(code::unsupported_operation,
+						"the stream position " + TAU_TO_STR(v)
+						+ " is before step 0, which no run plays",
+						{{label::value, truncate_for_message(
+							TAU_TO_STR(top))}});
 		auto typed_child = [](const tau& t) -> tref {
 			for (tref c : t.children())
 				if (tau::get(c).is(tau::typed)) return c;
@@ -535,6 +549,8 @@ result<tref> desugar_semantic_operators(tref root) {
 						return tau::get(tau::bf, tau::get(tau::bf_or,
 							build(o.child(0)), build(o.child(1))));
 				}
+				if (!tau_constant_body_depth)
+					warn_dead_time_constraints<node>(w, r);
 				// a leaf that calls a definition reads those of its
 				// specification as its own, before its formula; the
 				// leaf is the constant `{ S }:tau`, the set of programs

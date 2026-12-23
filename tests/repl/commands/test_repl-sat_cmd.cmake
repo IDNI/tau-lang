@@ -260,16 +260,24 @@ add_repl_test(sat_cmd-bv_falling_output "sat always ([t > 0] -> (o1[t]:bv[8] < o
 # A product under alternating quantifiers: whatever r is, s = -r leaves no u
 # with s - u < s + r = 0.
 add_repl_test(sat_cmd-bv_alternating_product "sat all p:bv[8] ex q:bv[8] ex r:bv[8] all s:bv[8] ex u:bv[8] (r * q != p && s - u < s + r)" ": F" TIMEOUT 120)
-# Products of two 16-bit values under an until: a question that stops on its
-# time budget, not hang.
+# The factors of the prime 2^127 - 1 below 2^64, asked for under an until: a
+# question no solver decides in a reasonable time, which stops on its time
+# budget, not hang.
+set(_factors "= {170141183460469231731687303715884105727}:bv[128]")
+set(_step_factors "o1[t]:bv[128] * o2[t]:bv[128] ${_factors} && o1[t]:bv[128] >> {64}:bv[128] = 0 && o2[t]:bv[128] >> {64}:bv[128] = 0")
 add_repl_budget_test(sat_cmd-bv_budget_wide_product
-	"sat (((i1[t+1]:bv[16] = (o2[t]:bv[16] + o1[t+1]:bv[16])) && (o2[t+1]:bv[16] != i1[t+1]:bv[16])) U ((i1[t+1]:bv[16] = o2[t]:bv[16]) || ((o2[t+1]:bv[16] * o1[t+1]:bv[16]) < (o1[t+1]:bv[16] + o1[t+1]:bv[16]))))")
+	"sat (i1[t+1]:bv[128] != o2[t]) U (${_step_factors})")
+# The products under an until that were such a question are decided: o1[1] = 1
+# and o2[1] = 0 meet the target at step 0.
+add_repl_test(sat_cmd-bv_wide_product_decided
+	"sat (((i1[t+1]:bv[16] = (o2[t]:bv[16] + o1[t+1]:bv[16])) && (o2[t+1]:bv[16] != i1[t+1]:bv[16])) U ((i1[t+1]:bv[16] = o2[t]:bv[16]) || ((o2[t+1]:bv[16] * o1[t+1]:bv[16]) < (o1[t+1]:bv[16] + o1[t+1]:bv[16]))))"
+	"%1: T" NO_TRACE FAIL_REGEX "%1: F|UNKNOWN|limit reached" REQUIRES bv)
 set(_bv_product_of_steps "sat (always ([t > 0] -> (((o1[t-1]:bv[8] - i1[t-1]:bv[8]) <= (o1[t]:bv[8] + i1[t-1]:bv[8])) || (i1[t-1]:bv[8] = o1[t]:bv[8])))) && (sometimes ([t > 0] && ((o1[t-1]:bv[8] - o1[t-1]:bv[8]) <= (o1[t-1]:bv[8] * {0}:bv[8])) && (o1[t-1]:bv[8] <= (i1[t]:bv[8] * i1[t-1]:bv[8])))) && (sometimes ([t > 0] && (i1[t-1]:bv[8] - i1[t-1]:bv[8]) < o1[t-1]:bv[8]))")
-# Products of two 8-bit values of different steps: the normalization that
-# eliminates their quantifiers stops on its time budget, not hang.
-add_repl_test(sat_cmd-bv_budget_product_of_steps "${_bv_product_of_steps}"
-	"UNKNOWN: a normalization passed its time budget [(]normalize-timeout, 3 s"
-	FLAGS --normalize-timeout 3 NO_TRACE
+# The normalization that eliminates the quantifiers over the factors stops on
+# its time budget, not hang.
+add_repl_test(sat_cmd-bv_budget_product_of_steps "sat F (${_step_factors})"
+	"UNKNOWN: a normalization passed its time budget [(]normalize-timeout, 1 s"
+	FLAGS --normalize-timeout 1 NO_TRACE
 	FAIL_REGEX "%[0-9]+: [TF]" TIMEOUT 120)
 # A sequence of short questions may outlive one solver budget. The
 # command deadline must still interrupt it, without a partial verdict.
@@ -321,7 +329,9 @@ add_repl_test(sat_cmd-bv_product_of_steps_time_limit
 # asked twice, the question stops on its budget twice: nothing the first
 # command computed from the missing answer serves the second
 add_repl_budget_test(sat_cmd-bv_budget_asked_twice
-	"sat (G ([t > 0] -> (o2[t]:bv[16] * o2[t]:bv[16]) <= i1[t-1]:bv[16])) && (F ([t > 0] && (i1[t]:bv[16] + o2[t]:bv[16]) < (i1[t-1]:bv[16] + o2[t-1]:bv[16]))). sat (G ([t > 0] -> (o2[t]:bv[16] * o2[t]:bv[16]) <= i1[t-1]:bv[16])) && (F ([t > 0] && (i1[t]:bv[16] + o2[t]:bv[16]) < (i1[t-1]:bv[16] + o2[t-1]:bv[16])))")
+	"sat F (${_step_factors}). sat F (${_step_factors})")
+unset(_factors)
+unset(_step_factors)
 if(TEST "test_repl-sat_cmd-bv_budget_asked_twice")
 	set_tests_properties("test_repl-sat_cmd-bv_budget_asked_twice" PROPERTIES
 		PASS_REGULAR_EXPRESSION "bitvector time limit reached.*bitvector time limit reached")
@@ -331,15 +341,42 @@ endif()
 add_repl_test(sat_cmd-qlt_named_ground_tautology
 	"sat {c}:qlt < {d}:qlt || {d}:qlt <= {c}:qlt" "%1[^%]*: T")
 
-# A time constraint that never holds once its clause applies is reported: the
-# clause reads o1[t-1], so it starts at step 1 and [t = 0] has no effect
-# (GitHub #204). One that still holds there, or whose negation does, is not.
+# A time constraint that no step satisfies is reported (GitHub #204). Every
+# statement is asked from step 0 on, so [t = 0] beside a read of the step
+# before is not reported: it fixes o1[0], and o1 keeps that value.
 add_repl_test(sat_cmd-dead_time_constraint_warns
-	"sat always (([t = 0] -> o1[t] = 1) && ([t >= 1] -> o1[t] = o1[t-1]))"
-	"never holds.*\\[t = 0\\].*%1[^%]*: T")
-add_repl_test(sat_cmd-dead_time_constraint_lt
-	"sat always (([t < 2] -> o1[t] = 1) && o1[t] = o1[t-2])"
-	"never holds.*\\[t < 2\\]")
+	"sat always (([t < 0] -> o1[t] = 1) && o1[t] = 0)"
+	"never holds.*\\[t < 0\\].*%1[^%]*: T")
+add_repl_test(sat_cmd-first_step_beside_a_lookback_quiet
+	"sat (always (([t = 0] -> o1[t]:sbf = 0) && ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf))) && (sometimes o1[t]:sbf != 0)"
+	"%1[^%]*: F" FAIL_REGEX "never holds")
+add_repl_test(sat_cmd-first_steps_beside_a_deeper_lookback_quiet
+	"sat (always (([t < 2] -> o1[t]:sbf = 1) && ([t > 1] -> o1[t]:sbf = o1[t-2]:sbf))) && (sometimes o1[t]:sbf = 0)"
+	"%1[^%]*: F" FAIL_REGEX "never holds")
+add_repl_test(sat_cmd-first_step_beside_a_forward_read_quiet
+	"sat (always (([t = 0] -> o1[t]:sbf = 0) && o1[t+1]:sbf = o1[t]:sbf)) && (sometimes o1[t]:sbf != 0)"
+	"%1[^%]*: F" FAIL_REGEX "never holds")
+# The hooks write [t != 0] as [t < 0] || [t > 0].
+add_repl_test(sat_cmd-time_constraint_not_first_step_quiet
+	"sat always (([t != 0] -> o1[t]:sbf = 0) && ([t = 0] -> o1[t]:sbf = 1))"
+	"%1[^%]*: T" FAIL_REGEX "never holds")
+# Over finite traces a clause that reads one step back is asked from step 1 on,
+# where [t = 0] has no effect.
+add_repl_test(sat_cmd-dead_time_constraint_finite_warns
+	"sat always (([t = 0] -> o1[t]:sbf = 0) && ([t >= 1] -> o1[t]:sbf = o1[t-1]:sbf)) && o1[0]:sbf = 1"
+	"never holds.*over finite traces.*\\[t = 0\\].*%1[^%]*: T"
+	ENV TAU_LTL_SEMANTICS=finite)
+# An operand of a semantic operator is checked as it is typed, and starts at
+# step 0 as well.
+add_repl_test(sat_cmd-dead_time_constraint_operand_warns
+	"sat (always ([t < 0] -> o1[t]:sbf = 0)) &&& (o1[0]:sbf = 1)"
+	"never holds.*\\[t < 0\\].*%1[^%]*: T")
+add_repl_test(sat_cmd-first_step_in_an_operand_quiet
+	"sat (always (([t = 0] -> o1[t]:sbf = 0) && ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf))) &&& (o1[0]:sbf = 1)"
+	"%1[^%]*: F" FAIL_REGEX "never holds")
+add_repl_test(sat_cmd-first_step_beside_an_operand_with_lookback_quiet
+	"sat (always ([t = 0] -> o1[t]:sbf = 0)) &&& (always ([t > 0] -> o2[t]:sbf = o2[t-1]:sbf)) &&& (o1[0]:sbf = 1)"
+	"%1[^%]*: F" FAIL_REGEX "never holds")
 add_repl_test(sat_cmd-live_time_constraint_quiet
 	"sat always (([t < 3] -> o1[t] = 1) && ([t > 1] -> o1[t] = o1[t-2]))"
 	"%1[^%]*: T" FAIL_REGEX "never holds")
@@ -1242,9 +1279,15 @@ function(sat_cmd_meet_of_joins _out _joins _extra)
 	endforeach()
 	set(${_out} "sat G (((${_meet})${_extra}) = 1)" PARENT_SCOPE)
 endfunction()
+# Decided without the self-check: a step of the run solves the meet whole, in
+# time that doubles with each join. Six joins are decided with it.
 sat_cmd_meet_of_joins(_big_sat 18 "")
 add_repl_test(sat_cmd-meet_of_independent_joins_equals_1 "${_big_sat}"
-	"%1: T" FAIL_REGEX "%1: F|Error" NO_TRACE TIMEOUT 120)
+	"%1: T" FAIL_REGEX "%1: F|Error" NO_TRACE TIMEOUT 120
+	ENV TAU_LTL_SELF_CHECK_STEPS=0)
+sat_cmd_meet_of_joins(_six_sat 6 "")
+add_repl_test(sat_cmd-meet_of_six_independent_joins_equals_1 "${_six_sat}"
+	"%1: T" FAIL_REGEX "%1: F|Error" NO_TRACE)
 # One operand, over variables of its own, is contradictory: the split must not
 # lose it (the variables o41 and o42 appear last).
 sat_cmd_meet_of_joins(_big_unsat 18

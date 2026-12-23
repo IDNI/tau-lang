@@ -102,7 +102,7 @@ add_repl_test(tau_constant_reads_before_start-zero_test_inside_decided_term
 add_repl_test(tau_constant_reads_before_start-same_constant_decided
 	"realizable { always (o2[t]:bv[1] = 1 && i1[-1]:bv[1] = 1) }:tau"
 	": T\n" NO_TRACE
-	FAIL_REGEX ": F\n|no specification|before step 0, which no run plays|ssertion|terminate called|Segmentation|Aborted"
+	FAIL_REGEX ": F\n|no specification|programs play from step 0|ssertion|terminate called|Segmentation|Aborted"
 	REQUIRES ltlsynt bv)
 # An input and an output both read before step 0, in a disjunction that goes
 # to the game. The game refused such a formula as unsupported, and the
@@ -129,20 +129,18 @@ before_start_verdict_test(update_template_reading_this_and_output
 before_start_verdict_test(input_vs_input_or_output_before_start
 	"valid {always (i2[t]:bv[1] = i1[-1]:bv[1]) || always (i2[t]:bv[1] = o2[-1]:bv[1])}:tau = 0"
 	T F)
-# A formula with no future operator holds at every step: its bare conjuncts
-# are invariants. The disjunction over the input i2, one disjunct of which the
-# system wins alone (o2 kept at 0), sends the formula to the game, which the
-# bare conjuncts alone would not do. o1 cannot both equal the input read and
-# change at every step, so the invariant fails at some step and the constant
-# is 0. Read at step 0 only, the bare conjuncts would hold and the answer
-# would be wrong (not 0).
-before_start_test(bare_invariant_input_before_start
-	"valid {o1[t]:bv[1] = i1[-1]:bv[1] && o1[t]:bv[1] != o1[t-1]:bv[1] && (always (i2[t]:bv[1] = 0) || always (o2[t]:bv[1] = 0))}:tau = 0"
+# The disjunction over the input i2, one disjunct of which the system wins
+# alone (o2 kept at 0), sends the formula to the game, which the invariant
+# alone would not do. o1 cannot both equal the input read and change at every
+# step, so the invariant fails at some step and the constant is 0. Read at
+# step 0 only, it would hold and the answer would be wrong (not 0).
+before_start_test(invariant_input_before_start
+	"valid {(always (o1[t]:bv[1] = i1[-1]:bv[1] && o1[t]:bv[1] != o1[t-1]:bv[1])) && (always (i2[t]:bv[1] = 0) || always (o2[t]:bv[1] = 0))}:tau = 0"
 	T)
 # The same invariant without the change of o1 is kept by copying the input
 # read, and the second disjunct is won by the system: the constant is not 0.
-before_start_test(bare_invariant_input_before_start_copy
-	"valid {o1[t]:bv[1] = i1[-1]:bv[1] && (always (i2[t]:bv[1] = 0) || always (o2[t]:bv[1] = 0))}:tau = 0"
+before_start_test(invariant_input_before_start_copy
+	"valid {(always o1[t]:bv[1] = i1[-1]:bv[1]) && (always (i2[t]:bv[1] = 0) || always (o2[t]:bv[1] = 0))}:tau = 0"
 	F)
 # One value for o2[-1], read alone and against step t.
 before_start_test(input_or_pinned_copy
@@ -237,7 +235,8 @@ add_repl_test(tau_constant_reads_before_start-driver_replaced_pinned
 # infinite and finite traces alike, and with E in the formula. FLIPPED from
 # the refusal; the literal "of a set of programs", anchored at step 0 and
 # refused for its read before step 0, is the same value now and floats too.
-set(_term_before_start_fail "no specification|which no run plays|: F\n|ssert|Segmentation|Aborted")
+# (the self-check says that no run plays such a read, beside the verdict)
+set(_term_before_start_fail "no specification|programs play from step 0|: F\n|ssert|Segmentation|Aborted")
 add_repl_test(tau_constant_reads_before_start-decided_term
 	"realizable { always o2[t]:sbf = 1 && i1[-1]:sbf = 1 }:tau"
 	": T\n" NO_TRACE
@@ -276,7 +275,7 @@ add_repl_test(tau_constant_reads_before_start-semantic_operand_stays_anchored
 # writes o2 to u.
 set(_before_start_word "G((i1[t]:bv[2] = 0 -> u[t] = { o1[0]:bv[1] = 0 }:tau) && (i1[t]:bv[2] = {1}:bv[2] -> u[t] = { o1[0]:bv[1] = 1 }:tau) && (i1[t]:bv[2] = {2}:bv[2] -> u[t] = { o2[0]:tau = o2[-2]:tau & this[-1]:tau }:tau) && (i1[t]:bv[2] = 1 -> u[t] = o2[t]:tau)) && o2[0]:tau = 1 && G(o3[t]:tau = this[t]:tau)")
 add_multiline_repl_test(tau_constant_reads_before_start-word_replay
-	"o2\\[0\\] := T[\r\n].*u\\[1\\] +:= always .*o2\\[2\\] := always .*u\\[4\\] +:= always"
+	"o2\\[0\\] := T[\r\n].*u\\[1\\] +:= always .*o2\\[2\\] := always .*u\\[4\\] +:= \\(\\{ always"
 	STDIN "run 5 steps ${_before_start_word} .\\n1\\n2\\n0\\n2\\n3\\nq\\n"
 	FAIL_REGEX "${_before_start_fail}|not executable|no update was performed"
 	TIMEOUT 240 REQUIRES ltlsynt bv)
@@ -294,13 +293,14 @@ add_multiline_repl_test(tau_constant_reads_before_start-word_replay_idle
 # The word run one step further, input 1 at step 5. Input 3 at step 4 sets u
 # to o2[4], the `&` of the specification played at step 2 and the one played
 # at step 3, which share every clause, and the revision conjoins that update
-# with the clauses the running specification keeps. Each shared clause is
+# with the clauses the running specification keeps. The value is written as the
+# intersection it is, `({ ... }:tau & { ... }:tau)`. Each shared clause is
 # kept once: held three times, the zero test of the `this` constant at
 # step 5 expanded its paths over three times the clauses and took minutes.
 # The five steps of tau_constant_reads_before_start-word_replay keep their
 # answer.
 add_multiline_repl_test(tau_constant_reads_before_start-word_replay_step5
-	"u\\[4\\] +:= always .*o3\\[5\\] := always"
+	"u\\[4\\] +:= \\(\\{ always .*o3\\[5\\] := always"
 	STDIN "run 6 steps ${_before_start_word} .\\n1\\n2\\n0\\n2\\n3\\n1\\nq\\n"
 	FAIL_REGEX "${_before_start_fail}|not executable|no update was performed"
 	TIMEOUT 120 REQUIRES ltlsynt bv)

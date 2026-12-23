@@ -138,8 +138,8 @@ add_repl_test(set_cmd-bvwidening_changes_semantics
 # semantic option empties them: the second normalize computes again (its scope
 # shows the inner steps) instead of answering from the first one's cache.
 add_repl_test(set_cmd-option_change_drops_normalizer_cache
-	"normalize (x & y) = 0 && x = 0. set max-rewrite-rounds 3. normalize (x & y) = 0 && x = 0"
-	"max-rewrite-rounds: *3[^%]*anti_prenex")
+	"normalize (x & y) = 0 && x = 0. set cqe-max-clauses 7. normalize (x & y) = 0 && x = 0"
+	"cqe-max-clauses: *7[^%]*anti_prenex")
 add_repl_test(set_cmd-ba_option_change_drops_normalizer_cache
 	"normalize (x & y) = 0 && x = 0. set bv-definitional-elimination off. normalize (x & y) = 0 && x = 0"
 	"bv-definitional-elimination: *false[^%]*anti_prenex")

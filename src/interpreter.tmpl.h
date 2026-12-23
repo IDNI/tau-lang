@@ -236,6 +236,36 @@ struct output_prefer_constants_scope {
 	}
 };
 
+// While alive, the session gives the streams of a run the types the run
+// gives them. A stream that a value of type tau names without a type is the
+// run's stream of that name, and the session of the REPL keeps the types a
+// line inferred only until the line ends, which is before the first input is
+// typed. The other types a reading records in the session stay.
+template <NodeType node>
+struct run_stream_types_scope {
+	std::vector<std::pair<tref, std::optional<size_t>>> before;
+	explicit run_stream_types_scope(const io_context<node>& run) {
+		auto& scope = *definitions<node>::instance().get_global_scope();
+		for (const auto& [var, type] : run.types) {
+			tref v = var->get();
+			if (!type || !is_io_var<node>(v)) continue;
+			auto it = scope.find(v);
+			if (it != scope.end() && it->second == type) continue;
+			before.emplace_back(v, it == scope.end() ? std::nullopt
+				: std::optional<size_t>(it->second));
+			scope.insert_or_assign(v, type);
+		}
+	}
+	~run_stream_types_scope() {
+		auto& scope = *definitions<node>::instance().get_global_scope();
+		for (const auto& [v, type] : before)
+			if (type) scope.insert_or_assign(v, *type);
+			else scope.erase(v);
+	}
+	run_stream_types_scope(const run_stream_types_scope&) = delete;
+	run_stream_types_scope& operator=(const run_stream_types_scope&) = delete;
+};
+
 /** @internal @copydoc interpreter::read @endinternal */
 template <NodeType node>
 result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read(
@@ -300,6 +330,8 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 				"failed to find the type for the stream",
 				{{label::name, get_var_name<node>(var)}});
 		}
+		std::optional<run_stream_types_scope<node>> run_types;
+		if (is_tau_type<node>(type)) run_types.emplace(ctx);
 		// A `{ }` block inside a tau-typed input that reads a constant of
 		// the run is read at the value the run chose: the input is built
 		// from its text with the values in it (below,
@@ -4233,7 +4265,7 @@ result<tref> propagate_step_definitions(tref part_at_t,
 		tref normed = pn.value();
 		r.merge(std::move(pn));
 		part_at_t = normed;
-		subtree_map<node, tref> consts;
+		subtree_map<node, tref> consts, defined;
 		std::vector<tref> st{part_at_t};
 		while (!st.empty()) {
 			tref x = st.back(); st.pop_back();
@@ -4260,10 +4292,18 @@ result<tref> propagate_step_definitions(tref part_at_t,
 			// The constant may still be an unevaluated term of the
 			// algebra: fold it before it is substituted and reported.
 			TAU_TRY(tref cbf, normalize_ba<node>(lc ? lbf : rbf));
-			if (consts.emplace(vbf, cbf).second) propagated.emplace(vbf, cbf);
+			if (!consts.emplace(vbf, cbf).second) continue;
+			propagated.emplace(vbf, cbf);
+			// The definition holds by itself. Substituted into, it would
+			// compare the constant with its own folded form, and two
+			// spellings of an update that the run reads by its
+			// normalization alone (tau_ba::run_update) are not known to
+			// be equal.
+			defined.emplace(x, tau::_T());
 		}
 		if (consts.empty()) break;
-		tref replaced = rewriter::replace<node>(part_at_t, consts);
+		tref replaced = rewriter::replace<node>(
+			rewriter::replace<node>(part_at_t, defined), consts);
 		if (replaced == part_at_t) break;
 		TAU_TRY(part_at_t,
 			syntactic_formula_simplification<node>(replaced));
@@ -5645,6 +5685,10 @@ interpreter<node>::step_attempt_(const assignment<node>& values,
 			if (!packed)
 				return r.with_error(code::internal_error,
 					"could not pack the executed spec for `this`");
+			// one element, as an input of type tau is read: a written
+			// form over several terms is their intersection or union,
+			// and the comparisons of the step take its value
+			packed = fuse_constants<node>(packed);
 			tref current_this_stream = build_in_var_at_n<node>(
 				"this", time_point,
 				get_ba_type_id<node>(tau_type<node>()));
@@ -7077,6 +7121,20 @@ std::pair<tref, tref> interpreter<node>::decide_missing_reads_(tref update)
 			part, true);
 		if (open) return { nullptr, open };
 	}
+	// An always statement of the update that its time constraints make false
+	// at a step before its lookback, as `always ([t >= 2] && o[t-2] = 1)` at
+	// step 0, has no program: the update is F. The revision reads such a
+	// statement from its lookback on where the run has no value of the step.
+	trefs statements;
+	::idni::tau_lang::gather_top_conjuncts<node>(update, statements);
+	for (tref st : statements) {
+		if (!is_child<node>(st, tau::wff_always)) continue;
+		tref body = tau::get(st)[0].first();
+		if (zero_has_temporal<node>(body)) continue;
+		for (int_t j = 0, k = zero_lookback<node>(body); j < k; ++j)
+			if (zero_at<node>(body, j, false, true, &missing).kind
+				== zero_value::f_v) return { tau::_F(), nullptr };
+	}
 	subtree_map<node, tref> m;
 	for (tref st : tau::get(update).select_top([&](tref n) {
 		return is_atomic_fm<node>(n) || ((is_child<node>(n, tau::wff_always)
@@ -7959,6 +8017,7 @@ result<tref> interpreter<node>::get_executable_spec(
 	// solved below
 	if (chosen && !chosen->empty())
 		clause = read_chosen_constants<node>(clause, *chosen);
+	clause = scope_bare_conjuncts_of_clause<node>(clause);
 	LOG_TRACE << "get_executable_spec/clause: " << LOG_FM(clause);
 	LOG_TRACE << "get_executable_spec/start_time: " << start_time;
 	LOG_TRACE << "get_executable_spec/aw_warm_up: " << aw_warm_up;
@@ -9021,6 +9080,23 @@ trefs interpreter<node>::input_texts_of(tref fm) const {
 					<< LOG_FM(it->first->get());
 				return { it->second->get() };
 			}
+	// A comparison the solver wrote through another one (`<:e> != <:d>`
+	// beside `o3[t] = <:d>` as `o3[t] != <:e>`) matches no input: the update
+	// then came from the rules offered on the inputs u read at its step.
+	const auto reads = update_carrying_reads<node>(current_spec_fm(),
+		time_point - 1);
+	trefs carried;
+	for (const offered_rule& o : offered_rules) {
+		if (!reads.contains({ o.stream, o.step })) continue;
+		tref m = unpack_tau_constant<node>(o.value->get());
+		if (!m) continue;
+		for (const auto& [read, text] : run_input_texts_)
+			if (tau::subtree_equals(read->get(), m)) {
+				carried.push_back(text->get());
+				break;
+			}
+	}
+	if (!carried.empty()) return carried;
 	LOG_DEBUG << "No input has the comparisons of the update "
 		<< LOG_FM(fm) << "; its constants take the order of the inputs "
 		"that name them";
@@ -11665,8 +11741,10 @@ result<typename interpreter<node>::update_plan>
 				"revision is the temporal procedure's";
 			return r.with_value(std::move(chis));
 		}
-		auto chi_r = semantic_revise_atoms<node>(
-			build_wff_and<node>(pb), build_wff_and<node>(ub));
+		tref u_body = build_wff_and<node>(ub);
+		TAU_TRY(tref p_body, pwr_free_where_named<node>(
+			build_wff_and<node>(pb), u_body, time_point));
+		auto chi_r = semantic_revise_atoms<node>(p_body, u_body);
 		tref chi_body = nullptr;
 		if (chi_r.has_value()) {
 			auto body_r = normalize_non_temp<node>(chi_r.value());
@@ -12707,6 +12785,8 @@ result<bool> interpreter<node>::update(tref update) {
 		}
 	} pending{ *this };
 	hidden_streams_scope<node> hidden_streams(ctx);
+	// read before the plan changes the specification the update came from
+	trefs update_texts = input_texts_of(update);
 	auto plan = r.merge_take(plan_update(update));
 	if (!plan) {
 		// plan_update's report already carries the reason: an error (a
@@ -12965,7 +13045,6 @@ result<bool> interpreter<node>::update(tref update) {
 	}
 	// the constants the update brought, printed in the order of its text
 	// (the texts its values were chosen from, plan_update)
-	trefs update_texts = input_texts_of(update);
 	update_texts.push_back(update);
 	for (const std::string& name
 		: constants_in_text_order<node>(update_texts))
@@ -13516,9 +13595,14 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 				}
 				// the update repeats the clauses it shares with
 				// the spec: each is kept once
-				if (u_body) bodies[i] = drop_repeated_conjuncts<
-					node>(build_wff_and<node>(bodies[i],
-						u_body));
+				// (at the steps the update names, only where the
+				// body holds with it: pwr_free_where_named)
+				if (u_body) {
+					TAU_TRY(tref kept, pwr_free_where_named<node>(
+						bodies[i], u_body, start_time));
+					bodies[i] = drop_repeated_conjuncts<node>(
+						build_wff_and<node>(kept, u_body));
+				}
 				// Pointwise (non-temporal) simplification
 				// only; see the note on the alternative
 				// flattening above.
@@ -13770,7 +13854,22 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 				new_alts.push_back(alt_kept);
 			}
 			is_guard.resize(new_alts.size(), false);
-			if (n > 0) {
+			// The one alternative the gate found satisfiable, which reads
+			// no step played before the update, has a solution at every
+			// step: no step reaches a guard after it.
+			auto reads_no_played_step = [&](tref body) {
+				for (tref v : tau::get(body).select_top(
+					is_child<node, tau::io_var>))
+						if (is_io_initial<node>(v)
+							? get_io_time_point<node>(v) < start_time
+							: get_io_var_shift<node>(v) != 0)
+								return false;
+				return true;
+			};
+			const bool always_solves = plain_ok && n == 1
+				&& new_alts.size() == 1 && bodies[0]
+				&& reads_no_played_step(bodies[0]);
+			if (n > 0 && !always_solves) {
 				auto pushed = push_guard(alt_group[n - 1]);
 				if (!pushed.has_value()) {
 					r.append(std::move(pushed).report());
@@ -15224,11 +15323,23 @@ static tref shift_written_term(tref term, int_t by) {
 	else {
 		const size_t tau_id = get_ba_type_id<node>(tau_type<node>());
 		subtree_map<node, tref> moved;
+		// (the type is that of the constant: a literal inside a term has
+		// an untyped node around it)
 		for (tref b : tau::get(term).select_top([&](tref n) {
 			const auto& t = tau::get(n);
-			return t.is(tau::bf) && t.get_ba_type() == tau_id
-				&& tau::get(tau::trim(n)).is_ba_constant(); }))
+			return t.is(tau::bf) && t.has_child()
+				&& t[0].is_ba_constant()
+				&& t[0].get_ba_type() == tau_id; }))
 		{
+			// an expression is moved literal by literal: the formula
+			// unpacked from it is the one of its literals combined,
+			// another set (tau_expression_term)
+			if (tref inner = tau_expression_term<node>(b)) {
+				tref shifted = shift_written_term<node>(inner, by);
+				if (!shifted) return nullptr;
+				moved.emplace(b, shifted);
+				continue;
+			}
 			tref spec = unpack_tau_constant<node>(b);
 			if (!spec) continue;
 			trefs io_vars = tau::get(spec).select_top(

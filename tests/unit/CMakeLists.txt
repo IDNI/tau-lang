@@ -62,6 +62,7 @@ set(TESTS
 	bounded_call
 	spawn_capture
 	data_bdd
+	boolean_expr
 	canonicalize_tref
 	hash_order
 	temporal_connectives
@@ -99,6 +100,7 @@ set(TESTS
 	ltl_aba_limit_polls
 	data_game_closed_regions
 	data_game_codes_rebuilt
+	data_game_early_stop
 	cli_options
 	cvc5_version
 	platform_macros

@@ -88,6 +88,7 @@ inline uint64_t ltl_verdict_budget_fingerprint(uint64_t seed = 0) {
 		seed ^= v + grcprime + (seed << 6) + (seed >> 2);
 	};
 	mix(data_game_test_max_nodes);
+	mix(data_game_test_whole_game ? 1 : 0);
 	mix(data_game_test_no_formulas ? 1 : 0);
 	mix(std::hash<std::string>{}(ltl_synth_algo_param));
 	mix(std::hash<std::string>{}(ltl_decompose_param));
@@ -645,7 +646,7 @@ bool ltl_parts_first(tref fm);
 // only needs to be complete at instantiation sites (interpreter.tmpl.h,
 // cpp_codegen.tmpl.h), which include the tmpl chain that defines it.
 
-// Defined in satisfiability.tmpl.h, which includes this header before it.
+// Defined in tau_tree_extractors.tmpl.h.
 template <NodeType node>
 bool ctn_holds_at(tref constraint, int_t time_point);
 

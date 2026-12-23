@@ -297,7 +297,7 @@ add_raw_repl_test(evaluator_paths-ltl_export_strategy_no_part_when_unrealizable
 	"^1\n0\nfile=none\nend" NO_FAIL_REGEX REQUIRES bv ltlsynt)
 add_raw_repl_test(evaluator_paths-self_check_prints_no_normalization_of_its_run
 	"${TAU_RUN} --benchmarks false -e 'realizable G(o1[t+1]:bv[1] = 1)' 2>&1 | grep -c 'Temporal normalization'; echo end"
-	"^1\nend" NO_FAIL_REGEX REQUIRES bv ltlsynt)
+	"^0\nend" NO_FAIL_REGEX REQUIRES bv ltlsynt)
 
 # A write the disk refuses fails `tau gen`, although the presets text fits
 # in the stream buffer and the refusal comes only when the file closes. The

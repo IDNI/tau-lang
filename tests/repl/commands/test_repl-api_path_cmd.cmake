@@ -22,11 +22,11 @@ add_repl_test(api_path-sat_U_contradictory_target
 
 # F over an input is unrealizable: the environment can keep i1 at 0.
 add_repl_test(api_path-realizable_F_input_unrealizable "realizable F i1[t] = 1" ": F" REQUIRES ltlsynt)
-# The semantic operators combine whole specifications at the top level
-# only, never inside a constant (test_repl-semantic_operators.cmake)
-add_repl_test(api_path-tau_constant_of_a_semantic_complement_refused
+# The semantic operators combine whole specifications at the top level, and the
+# braces of a constant hold a whole specification: { -S }:tau is { S }:tau'
+add_repl_test(api_path-tau_constant_of_a_semantic_complement
 	"n { -(F (i1[t]:bv[1] = 1)) }:tau"
-	"allowed only at the top level of a specification" NO_FAIL_REGEX)
+	"%1: \\{ F i1\\[t\\]:bv\\[1\\]' = 0 \\}:tau'[\r\n]")
 add_repl_test(api_path-sat_F_output_realizable "sat F o1[t] = 1" ": T")
 
 # -S is the complement of the programs of S, in every fragment: no program
@@ -104,7 +104,7 @@ endforeach()
 # `normalize` leaves a constant of type tau whose zero test needs the game
 # undecided, and says what is missing, in place of an answer with no reason.
 add_raw_repl_test(normalize-no_spot_says_why_a_constant_stays
-	"TAU_LTL_FIXPOINT_ROUTE=off TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"set charvar off. normalize { sometimes ((o1[t-2] != 0 && [t < 2]) || (o3[t] = o3[1] && i1[t] = o3[t-1]) || (o4[1] = 0 && [t >= 3])) }:tau = 1\""
+	"TAU_LTL_FIXPOINT_ROUTE=off TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"set charvar off. normalize { (o1[t] = i1[t]) U (o2[t] = 1 && i1[t] = 0) }:tau = 1\""
 	"${_no_spot_error}"
 	FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN|Aborted|core dumped")
 # The decisions that `valid` asks give their error once, and it is the last
@@ -132,9 +132,11 @@ add_raw_repl_test(sat-self_check_without_spot_says_so
 	"self-check did not run" FAIL_REGEX "contradicts itself|Aborted|core dumped")
 
 # A REALIZABLE line followed by a garbled HOA must not become a REALIZABLE
-# verdict with the oracle skipped; it is an internal error.
-add_raw_repl_test(sat-garbled_hoa_is_an_internal_error
-	"TAU_LTL_FIXPOINT_ROUTE=off TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/garbled:$PATH ${TAU_RUN} -e \"sat F o1[t] = 1\""
+# verdict with the oracle skipped; it is an internal error. The formula reads
+# an input: without one its satisfiability, which needs no ltlsynt, decides
+# it.
+add_raw_repl_test(realizable-garbled_hoa_is_an_internal_error
+	"TAU_LTL_FIXPOINT_ROUTE=off TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/garbled:$PATH ${TAU_RUN} -e \"realizable G F o1[t] = i1[t]\""
 	"the HOA strategy is not a HOA automaton[^\n]*\ninternal error: the strategy ltlsynt printed is not one tau reads"
 	FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN|synthesis backend failed|Aborted|core dumped" REQUIRES shstub)
 

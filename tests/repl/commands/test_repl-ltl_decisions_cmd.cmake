@@ -86,12 +86,13 @@ add_repl_test(ltl_decisions-bv_quantifier_under_temporal_control
 # while `run` plays the first part inside the game of the second, whose
 # skeleton has no proposition for the quantifier: the self-check runs the
 # program of each part instead. Before: T, then "Tau contradicts itself"
-# as the program of the whole could not be built.
+# as the program of the whole could not be built. (The direct fixpoint route
+# decides the whole at once.)
 add_repl_test(ltl_decisions-fixed_step_quantifier_beside_game_part
 	"realizable G(i1[0]:bv[8] = 0 || all x:bv[8] (o1[0]:bv[8] * x = i1[0]:bv[8] * x)) && G(F(o2[t]:bv[1] = 1))"
 	"its 2 parts, which share no output, were each checked on a run of their own program\n.*%1: T[\r\n]"
 	NO_TRACE FAIL_REGEX "contradicts itself|%1: F|Aborted|core dumped"
-	REQUIRES ltlsynt bv)
+	ENV TAU_LTL_FIXPOINT_ROUTE=off REQUIRES ltlsynt bv)
 # a positional atom under F reads one value of the trace: a latch bit takes
 # it at its step and keeps it
 add_repl_test(ltl_decisions-positional_under_F_latched
@@ -220,10 +221,15 @@ add_repl_test(ltl_decisions-ltl_constant_stays_free
 	FAIL_REGEX ":=  [^\n]*w_[a-z0-9_]+\\[|Error|UNREALIZABLE" REQUIRES ltlsynt)
 
 # ltl explains a formula whose only temporal operators are past ones as
-# realizable decides it, at every step: H and O of an input agree at step 0
-# only, so no strategy holds them equal and the first round finds none
-add_repl_test(ltl_decisions-ltl_past_only_held_at_every_step
+# realizable decides it, at step 0, where H and O of an input agree. Under G
+# they are held equal at every step, no strategy does so and the first round
+# finds none
+add_repl_test(ltl_decisions-ltl_past_only_read_at_step_0
 	"ltl (H (i1[t]:bv[1] = 1)) <-> (O (i1[t]:bv[1] = 1))"
+	"LTL skeleton: [^\n]*__past_s0[^\n]*\n.*\n\nREALIZABLE\n"
+	FAIL_REGEX "UNREALIZABLE|Error" REQUIRES ltlsynt bv)
+add_repl_test(ltl_decisions-ltl_past_under_always_held_at_every_step
+	"ltl G ((H (i1[t]:bv[1] = 1)) <-> (O (i1[t]:bv[1] = 1)))"
 	"LTL skeleton: \\(G\\([^\n]*\n\nFirst round: ltlsynt found no strategy\n\nUNREALIZABLE\n"
 	FAIL_REGEX "Strategy:|not the first round|Error" REQUIRES ltlsynt bv)
 

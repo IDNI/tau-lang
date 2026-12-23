@@ -690,9 +690,10 @@ foreach(_case
 		FAIL_REGEX "no update|Error|Assertion|Aborted"
 		REQUIRES ltlsynt bv)
 endforeach()
-# No step from 1 on has o2 = 1, so the until has no witness.
+# No step from 1 on has o2 = 1, so the until has no witness: the update is the
+# empty set, u is 0 and nothing is updated.
 add_multiline_repl_test(revision_pointwise-read_ahead_until_takes_no_witness_before_the_update
-	"no update was performed"
+	"no update was performed|the rule was not applied"
 	STDIN "run 3 steps ${_read_ahead_run}\\n((o1[t+1]:bv[1] = 1) U (o2[t]:bv[1] = 1)) && (always o2[t]:bv[1] = 0)\\nF\\nF\\nq\\nq\\nq\\n"
 	FAIL_REGEX "Updated specification|Assertion|Aborted"
 	REQUIRES ltlsynt bv)
@@ -710,6 +711,15 @@ add_multiline_repl_test(revision_pointwise-read_ahead_since
 	STDIN "run 4 steps ${_read_ahead_run}\\n((o1[t]:bv[1] = 1) S (o2[t+1]:bv[1] = 1)) && (always o1[t]:bv[1] = 0)\\nF\\nF\\nF\\nq\\nq\\nq\\n"
 	ENV "TAU_OUTPUT_PREFER=o2=0"
 	FAIL_REGEX "no update|Error|Assertion|Aborted"
+	REQUIRES ltlsynt bv)
+
+# Beside a since that reads ahead the other statements of the update hold from
+# its first step on.
+add_multiline_repl_test(revision_pointwise-read_ahead_since_beside_an_invariant
+	"Updated specification.*o1\\[1\\] *:= 0\n.*o1\\[2\\] *:= 0\n.*o1\\[3\\] *:= 0\n"
+	STDIN "run 4 steps G(u[t] = i1[t]) && G(o1[t]:bv[1] = 1)\\n(always o1[t]:bv[1] = 0) && ((o2[t+1]:bv[1] = 1) S (o3[t]:bv[1] = 1))\\nF\\nF\\nF\\nq\\nq\\nq\\n"
+	ENV "TAU_OUTPUT_PREFER=o1=1"
+	FAIL_REGEX "no update|No solution|Error|Assertion|Aborted"
 	REQUIRES ltlsynt bv)
 
 # A read of a missing step under a time constraint does not matter, also when a
@@ -769,3 +779,32 @@ update_lookback_test(guarded
 	"Updated specification.*o1\\[2\\] *:= (\\{ )?1( \\})?\n" "no update")
 update_lookback_test(fixed_step "always ([t = 0] -> o1[t]:bv[1] = o2[-1]:bv[1])"
 	"Updated specification.*o1\\[1\\] *:= (\\{ )?1( \\})?\n" "no update")
+
+# --- an update that names steps ----------------------------------------------
+# The running body holds with the update at every step but the one it names,
+# where it gives way: written at step 0, o1[0] = 0 is step 1, a time
+# constraint counts from there too, and the body holds again after it. A pin
+# the input decides takes the body away only where they conflict: i2 is 0 at
+# step 1. An update that holds from a step on leaves the body before it.
+foreach(_case "fixed_step|o1[0]:bv[1] = 0" "constraint|G ([t = 0] -> o1[t]:bv[1] = 0)")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _update)
+	add_multiline_repl_test(revision_pointwise-body_holds_again_after_a_${_name}
+		"o1\\[0\\] := 1\n.*o1\\[1\\] := 0\n.*o1\\[2\\] := 1\n.*o1\\[3\\] := 1\n"
+		STDIN "run 4 steps G(u[t] = i1[t]) && G(o1[t]:bv[1] = 1)\\n${_update}\\nF\\nF\\nF\\nq\\nq\\n"
+		FAIL_REGEX "no update was performed|Error|Assertion|Aborted" REQUIRES bv)
+endforeach()
+add_multiline_repl_test(revision_pointwise-body_holds_before_the_step_an_update_starts_at
+	"o1\\[0\\] := 1\n.*o1\\[1\\] := 1\n.*o1\\[2\\] := 1\n.*o1\\[3\\] := 0\n.*o1\\[4\\] := 0\n"
+	STDIN "run 5 steps G(u[t] = i1[t]) && G(o1[t]:bv[1] = 1)\\nG ([t > 1] -> o1[t]:bv[1] = 0)\\nF\\nF\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "no update was performed|Error|Assertion|Aborted" REQUIRES bv)
+foreach(_case "0|[01]" "1|1")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _i)
+	list(GET _case 1 _o3)
+	add_multiline_repl_test(revision_pointwise-body_beside_a_fixed_step_the_input_decides_${_i}
+		"o1\\[1\\] := ${_i}\n.*o3\\[1\\] := ${_o3}\n.*o1\\[2\\] := 1\n.*o3\\[2\\] := 1\n"
+		STDIN "run 3 steps G(u[t] = i1[t]) && G(o1[t]:bv[1] = 1 && o3[t]:bv[1] = o1[t]:bv[1])\\no1[0]:bv[1] = i2[0]:bv[1]\\nF\\n${_i}\\nF\\nq\\nq\\n"
+		FAIL_REGEX "no update was performed|Error|Assertion|Aborted" REQUIRES bv)
+endforeach()

@@ -1842,8 +1842,9 @@ result<bool> adt_flatten_check_io_def_head(tref n) {
 
 // Returns an error report when a parsed io stream def's annotation names a
 // type that is neither a base type of the configured pack nor declared (by
-// this spec, in any order, or earlier in the session, @p reg), as for a
-// variable's annotation (resolve_scope_type) and a cast. A stream keeps the
+// this spec, in any order, or earlier in the session, @p reg), or a declared
+// one that is an alias of such a type or a tuple with a member of it, as for
+// a variable's annotation (resolve_scope_type) and a cast. A stream keeps the
 // type it was first given for the rest of a REPL session, so an opaque name
 // would stay its type even after a later line declares that name, while
 // each reread of the stored def resolves the declared type: the two would
@@ -1858,12 +1859,28 @@ result<bool> adt_flatten_check_io_def_type(tref n,
 	if (!typed_node) return r.with_value(true);
 	size_t tname = tt(typed_node) | tau::type | tt::data;
 	// a type of functions, `bf`, is refused with its reason (so_link.h)
-	if (reg.defines(tname) || pack_owns_ba_type_name<node>(dict(tname))
-		|| dict(tname) == "bf") return r.with_value(true);
+	auto known = [](size_t name) { return dict(name) == "bf"
+		|| pack_owns_ba_type_name<node>(dict(name)); };
+	size_t unknown = 0;
+	if (!reg.defines(tname)) {
+		if (!known(tname)) unknown = tname;
+	} else {
+		// a declared type may name one that is not, as an alias of it or
+		// as a member (adt_registry::build passes the name on)
+		auto check = [&](tref base) {
+			tref type = tau::get(base).find_top(is<node, tau::type>);
+			const size_t name = type ? tt(type) | tt::data : 0;
+			if (!unknown && name && !known(name)) unknown = name;
+		};
+		if (reg.is_alias(tname)) check(reg.alias_target(tname));
+		else if (reg.is_tuple(tname))
+			for (const auto& m : reg.members(tname)) check(m.base_type);
+	}
+	if (!unknown) return r.with_value(true);
 	return r.with_error(code::type_error,
 		"unknown type in stream declaration: declare the type before "
 		"the stream",
-		{{label::name, dict(tname)},
+		{{label::name, dict(unknown)},
 		 {label::value, adt_flatten_describe_var<node>(n)},
 		 {label::expected, node::ba::types_joined()}});
 }

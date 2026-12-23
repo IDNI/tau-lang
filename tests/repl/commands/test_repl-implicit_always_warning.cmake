@@ -220,13 +220,15 @@ add_repl_test(free_time-relative_argument_in_nested_fixed_comparison
 add_repl_test(free_time-relative_argument_bound_around_entire_call
 	"${_fixed_body} sat G (r(i1[t]:sbf))"
 	"%1: T[\r\n]" FAIL_REGEX "too open|must be scoped|semantic error" NO_TRACE REQUIRES ltlsynt)
-add_repl_test(implicit_always_warning-repl_parameter_is_local_to_its_own_head
+add_repl_test(implicit_always_warning-repl_free_variable_of_a_body_needs_no_scope
 	"${_fixed_body} s(y:sbf) := F (o1[t]:sbf = y) || o2[0]:sbf = x:sbf"
-	"must be scoped by a temporal quantifier .*value=o2" NO_FAIL_REGEX NO_TRACE)
-add_repl_test(implicit_always_warning-repl_free_argument_still_needs_scope
+	"\\[2\\] s\\(y:sbf\\) := " FAIL_REGEX "must be scoped|semantic error"
+	NO_TRACE)
+# a free variable has one value at every step, so a fixed step compared with it
+# needs no scope; `sat` says that it is free
+add_repl_test(implicit_always_warning-repl_free_argument_needs_no_scope
 	"${_fixed_body} sat r(y:sbf)"
-	"must be scoped by a temporal quantifier .*value=o2"
-	FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
+	"the free variable y" FAIL_REGEX "must be scoped|semantic error|%1: F" NO_TRACE)
 unset(_fixed_body)
 add_repl_test(implicit_always_warning-repl_atom_in_body_of_call_is_refused
 	"p(x:sbf) := F (o1[t]:sbf = x). r(x:sbf) := p(x) || o2[t]:sbf = x. sat r(1:sbf) && G (o3[t]:sbf = 0)"
@@ -407,10 +409,10 @@ add_multiline_repl_test(implicit_always_warning-repl_registered_bare_call_beside
 	"q() := o1[t]:sbf = 0. r() := F (o2[t]:sbf = 1)"
 	"sat q() && r()"
 	FAIL_REGEX "%[0-9]+: [TF]")
-# A history entry a command takes is checked so too, written out by the
-# definitions in force when the command runs.
+# A formula typed alone, which would be a history entry, is checked so too,
+# written out by the definitions in force, and is not stored.
 add_multiline_repl_test(implicit_always_warning-repl_history_entry_bare_conjunct_of_body_is_too_open
-	"${_open}"
+	"(${_open}|must be scoped by a temporal quantifier).*history is empty"
 	"q() := o1[t]:sbf = 0 && F (o1[t]:sbf = 1)"
 	"q() && G (o3[t]:sbf = 0)"
 	"sat %1"

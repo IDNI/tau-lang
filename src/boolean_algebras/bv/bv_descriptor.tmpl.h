@@ -510,6 +510,12 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	static bool widening_holds_folds() { return bv_widening_holds_folds(); }
 
 	/**
+	 * @brief While one lives, the folds that wait for the widening pass are
+	 * made at the width of their type (`bv_widening_pass_scope`).
+	 */
+	using own_width_scope = bv_widening_pass_scope;
+
+	/**
 	 * @brief Whether the term @p t needs more bits than its type while folds
 	 * wait for the widening pass (`bv_widening_exceeds_type`).
 	 */

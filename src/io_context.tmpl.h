@@ -4,6 +4,7 @@
 #define __IDNI__TAU__IO_CONTEXT_TMPL_H__
 
 #include "io_context.h"
+#include "engine_streams.h"
 #include "utility/term.h"
 #include "adt_parser.generated.h"
 
@@ -574,10 +575,14 @@ result<void> io_context<node>::update_types(
 {
 	result<void> r;
 	// The stream of a var not yet in inputs or outputs is named by its
-	// name; nullopt for a name matching neither shape.
+	// name; nullopt for a name matching neither shape. Of the hidden
+	// streams of a compiled value of type tau, the inputs it adds are
+	// inputs: as an output the system would choose the value it has to
+	// predict, and every intersection with two complements would have a
+	// program.
 	auto by_name = [](const std::string& name) -> std::optional<bool> {
-		if (name == "this" || (!name.empty() && name[0] == 'i'))
-			return true;
+		if (name == "this" || (!name.empty() && name[0] == 'i')
+			|| is_universe_input_name(name)) return true;
 		if (name == "u" || (!name.empty() && name[0] == 'o')
 			|| is_program_set_stream(name))
 			return false;

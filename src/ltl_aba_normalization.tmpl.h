@@ -3878,6 +3878,9 @@ tref rewrite_past_over_future_rec(tref fm, bool at_start,
 		? tau::build_wff_conditional(kids[0], kids[1], kids[2])
 		: tau::get(tau::wff, tau::get(nt, kids.data(), kids.size()));
 	const auto& oop = tau::get(out)[0];
+	// The new operands can fold the operator away: G((O G a) -> G a) is
+	// G(G a -> G a), which is built as T.
+	if (!oop.is(nt)) return out;
 	if (nt == tau::wff_since || nt == tau::wff_trigger) {
 		if (!past_operands_read_future<node>(oop)) return out;
 		tref psi = oop.second();
