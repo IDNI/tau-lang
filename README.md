@@ -6416,6 +6416,9 @@ An update is a value of type `tau`, so it can be made of several. With
 `run always u[t] = i1[t] & i2[t]` two people say what is to hold, and the update is what both say:
 `{ A }:tau & { B }:tau` is the update `A && B`, each statement as if it came alone, whatever the
 other looks back to. When the two contradict each other the value is 0, and there is no update.
+The operands of a union, a complement or a symmetric difference read the steps before the update
+in the same way: `{ always o2[t]:bv[1] = o2[t-1]:bv[1] }:tau | { always o3[t]:bv[1] = 1 }:tau` either
+keeps the value `o2` has when the update comes, or sets `o3`.
 
 What a step before the update reads:
 - a value the run played, while the run still keeps the step (see `revision-history-steps`);

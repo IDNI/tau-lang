@@ -281,6 +281,8 @@ program_set_expr<node> program_set_with_values(const program_set_expr<node>& e,
  * @param one_start True for the update of a run: every statement of an
  * update holds from its first step, however far back it reads, so no
  * literal is delayed. Delayed, it would ask for the steps before the update.
+ * Nor is one started at a step 0 of its own, where a read of the step before
+ * says nothing: it reads the step the run played.
  * @return The compiled specification and its hidden streams, or the error
  * of a refused literal.
  */

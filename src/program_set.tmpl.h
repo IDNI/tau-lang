@@ -551,9 +551,12 @@ result<tref> expand_literal(tref spec) {
 }
 
 // The literal @p spec prepared as a specification is for a decision, or
-// the error of a refused one.
+// the error of a refused one. With @p in_run it is an operand of a run's update,
+// which has no step 0 of its own: at its first steps it reads the steps the run
+// played before, as an update that is one literal does, so `{A} | {A}` is the
+// update `{A}`.
 template <NodeType node>
-result<tref> prepare_literal(tref spec) {
+result<tref> prepare_literal(tref spec, const bool in_run = false) {
 	using tau = tree<node>;
 	result<tref> r;
 	TAU_TRY(spec, expand_literal<node>(spec));
@@ -578,7 +581,7 @@ result<tref> prepare_literal(tref spec) {
 	// constant of type tau, whose past the system chooses: such a test
 	// keeps its reading (zero_test_literal).
 	for (tref v : tau::get(spec).select_top(is_child<node, tau::io_var>))
-		if (!zero_test_literal && is_io_initial<node>(v)
+		if (!zero_test_literal && !in_run && is_io_initial<node>(v)
 			&& get_io_time_point<node>(v) < 0)
 			return r.with_error(code::unsupported_operation, "a "
 				+ std::string(messages::
@@ -589,6 +592,10 @@ result<tref> prepare_literal(tref spec) {
 					tau::get(spec).to_str())}});
 	tref prepared = unnest_nested_always<node>(spec);
 	TAU_TRY(prepared, scope_temporal_layer<node>(prepared));
+	if (in_run) {
+		TAU_TRY(prepared, shift_forward_references<node>(prepared));
+		return r.with_value(prepared);
+	}
 	// A statement whose read before step 0 no constraint covers says
 	// nothing at that step (constant_at_step_zero), also where the read
 	// makes no difference: `(a && o1[t-1] = 1) || a` is `a`. Its
@@ -1444,22 +1451,24 @@ void start_literals_together(program_set_expr<node>& e) {
 // @p e with every literal prepared, or the error of a refused one.
 // A literal met again is prepared once: its preparation depends on the
 // literal alone, and a symmetric difference may hold the same one at many
-// places.
+// places. With @p in_run they are the operands of a run's update
+// (prepare_literal), whose statements all hold from its first step.
 template <NodeType node>
-result<program_set_expr<node>> prepare_literals(const program_set_expr<node>& e)
+result<program_set_expr<node>> prepare_literals(
+	const program_set_expr<node>& e, const bool in_run = false)
 {
 	std::map<tref, tref> prepared;
 	auto mapped = map_literals<node>(e, [&](tref spec) -> result<tref> {
 		result<tref> r;
 		if (auto it = prepared.find(spec); it != prepared.end())
 			return r.with_value(it->second);
-		r = prepare_literal<node>(spec);
+		r = prepare_literal<node>(spec, in_run);
 		if (r.has_value()) prepared.emplace(spec, r.value());
 		return r;
 	});
 	result<program_set_expr<node>> r;
 	TAU_TRY(auto out, std::move(mapped));
-	start_literals_together<node>(out);
+	if (!in_run) start_literals_together<node>(out);
 	return r.with_value(std::move(out));
 }
 
@@ -1594,7 +1603,8 @@ result<program_set_compiled<node>> compile_program_set(
 	const bool one_start)
 {
 	result<program_set_compiled<node>> r;
-	TAU_TRY(auto prepared, program_set_detail::prepare_literals<node>(e));
+	TAU_TRY(auto prepared, program_set_detail::prepare_literals<node>(e,
+		one_start));
 	// the selectors in the carrier the literals' types name
 	trefs literal_specs;
 	auto collect = [&](const auto& self, const program_set_expr<node>& x)
