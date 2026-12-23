@@ -219,6 +219,8 @@ parts is 0 and the value at p is a, so it is additive only on blocks that are at
 - A constant applied to a call whose definition reads a stream, or a variable that is no
   parameter. The argument is read before calls are expanded.
 - The converse and the adjoint of a relation.
+- The product `<:c>:sbf(x)(y)` without a space: the type reads as `s` and `bf` as a function. It
+  is refused, and `<:c>:sbf (x)(y)` and `<:c>(x)(y)` are read as products.
 - An operator between two algebras in the definition of a term. A definition has one type, that
   of its parameters and of its value, and `@step` stands in it as a call. The definition of a
   formula can hold one.
@@ -233,6 +235,7 @@ parts is 0 and the value at p is a, so it is additive only on blocks that are at
   reads the text of a command, enumerates over finite algebras and looks at sets of types over
   atomless ones. `gen_suite.py` writes `test_repl-operators_independent.cmake` with it, random
   sentences included.
+- A command with a written `gh` is not carried to `tau` as below: x1 and x2 are arguments in it.
 - The group `tau` of that suite carries commands over `sbf` to `tau`. Both are countable and
   atomless, so they are isomorphic and the answer is the same. Letters become specifications that
   programs meet in every combination, as `{ o1[0]:sbf = 0 }:tau` and `{ o2[0]:sbf = 0 }:tau`. The

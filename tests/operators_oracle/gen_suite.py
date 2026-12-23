@@ -79,6 +79,8 @@ case(E, 'numbers', '<= on bv[2] is the order of numbers, which a hemi need not k
      'valid all h:hemi<bv[2],bv[2]> all x, y (x <= y -> h(x) <= h(y))', 'F')
 case(E, 'per_type', 'a sentence that is false over bv[2] and true over sbf', 'sat ex h:hom<bv[2],bv[2]> ex a, b, c (h(a) = a && h(b) = b && h(c) = c && (a & b) = 0 && (a & c) = 0 && (b & c) = 0 && a != 0 && b != 0 && c != 0)', 'F')
 case(E, 'per_type_sbf', 'the same over sbf', 'sat ex h:hom<sbf,sbf> ex a, b, c (h(a) = a && h(b) = b && h(c) = c && (a & b) = 0 && (a & c) = 0 && (b & c) = 0 && a != 0 && b != 0 && c != 0)', 'T')
+by_reason(E, 'unused_variable', 'a quantifier over what occurs nowhere says nothing', 'sat ex h:hemi<sbf,sbf> all x:sbf h({p}:sbf) = {q}:sbf', 'T')
+by_reason(E, 'unused_variable_not', 'some hom does not map p to 0', 'valid all h:hom<sbf,sbf> all x:sbf ex y:sbf h({p}:sbf) = 0', 'F')
 case(E, 'quantified_term', 'fex over an argument', 'valid all h:hemi<sbf,sbf> all a, b h(fex x (x & a | x\' & b)) = (h(a) | h(b))'.replace("fex x (x & a | x' & b)", 'a | b'), 'T')
 
 # --- operators that are constants ------------------------------------------------------------------------------------
@@ -118,7 +120,7 @@ PRODUCT = 'an element before a parenthesis is a factor, as before there were ope
 by_reason(W, 'product', PRODUCT, 'valid all x:sbf <:c>:sbf(x) = <:c> & x', 'T')
 by_reason(W, 'product_complement', 'and the complement is that of the parenthesis', "valid all x:sbf <:c>:sbf(x)' = <:c> & x'", 'T')
 by_reason(W, 'product_space', PRODUCT, 'valid all x:sbf <:c>:sbf (x) = <:c> & x', 'T')
-by_reason(W, 'product_twice', PRODUCT, 'valid all x:sbf all y:sbf <:c>:sbf(x)(y) = <:c> & x & y', 'T')
+by_reason(W, 'product_twice', PRODUCT, 'valid all x:sbf all y:sbf <:c>:sbf (x)(y) = <:c> & x & y', 'T')
 by_reason(W, 'product_beside', 'and an operator beside it is applied',
           'valid <:c>:sbf(<:r>:hemi<sbf,sbf>({p}:sbf)) = <:c> & <:r>({p}:sbf)', 'T')
 
@@ -152,6 +154,8 @@ G1 = 'gh'
 case(G1, 'swap', 'the exchange of two arguments', f'valid all f:{S2} ({{x2}}:sbf, {{x1}}:sbf):gh(({{x2}}:sbf, {{x1}}:sbf):gh(f)) = f', 'T')
 case(G1, 'swap_not', 'changes some functions', f'valid all f:{S2} ({{x2}}:sbf, {{x1}}:sbf):gh(f) = f', 'F')
 case(G1, 'written', "x1 and x1' in place of x1 and x2", "valid ({x1}:sbf, {x1'}:sbf):gh({x1 | x2}:sbf) = 1", 'T')
+by_reason(G1, 'written_other_letters', 'p and q are no arguments, so a gh keeps them, and p | q is not 1', "valid ({p}:sbf, {p'}:sbf):gh({p | q}:sbf) = 1", 'F')
+by_reason(G1, 'written_keeps', 'as it does any function without arguments', "valid ({p}:sbf, {p'}:sbf):gh({p | q}:sbf) = {p | q}:sbf", 'T')
 case(G1, 'letters_stay', 'the letters after the last one replaced stay', "valid ({x1'}:sbf):gh({x1 & x2}:sbf) = {x1' & x2}:sbf", 'T')
 case(G1, 'fixes_constants', 'a gh fixes the constant functions, unlike a hom', f'valid all s:gh<{B1},{B1}> all f:{B1} (f(0) = f(1) -> s(f) = f)', 'T')
 case(G1, 'is_hom', 'and keeps the operations', f"valid all s:gh<{B1},{B1}> all f:{B1} all g:{B1} (s(f & g) = (s(f) & s(g)) && s(f') = s(f)')", 'T')
@@ -210,7 +214,7 @@ case(R, 'complement', 'one of sbf may exchange p and its complement', "sat ex h:
 case(R, 'larger', 'a larger argument has a larger value', 'valid all h:hemi<sbf,sbf> all x all y (x <= y -> h(x) <= h(y))', 'T')
 case(R, 'above', 'a hemi above the identity', 'sat ex r:hemi<sbf,sbf> ((all x:sbf x <= r(x)) && r({p}:sbf) = {q}:sbf)', 'F')
 LOW = 'always o1[t]:sbf <= <:boss>:hemi<sbf,sbf>(<:sales>:sbf | <:support>:sbf)'
-OUT_OF_BOTH = 'always o1[t]:sbf & <:boss>:hemi<sbf,sbf>(<:sales>:sbf) = 0 && o1[t] & <:boss>(<:support>:sbf) = 0'
+OUT_OF_BOTH = 'always (o1[t]:sbf & <:boss>:hemi<sbf,sbf>(<:sales>:sbf) = 0 && o1[t] & <:boss>(<:support>:sbf) = 0)'
 by_reason(R, 'shared_low', 'the output 0 does it', f'realizable {LOW}', 'T')
 by_reason(R, 'shared_out', 'with a relation that is empty every output does it', f'realizable ({OUT_OF_BOTH}) && (sometimes o1[t] != 0)', 'T')
 by_reason(R, 'shared_both', 'the value of the union is the union of both values, so the output has to stay 0',
@@ -244,7 +248,7 @@ refused('around_time', 'an operator bound around a temporal operator', 'realizab
         'the operator h holds a temporal operator')
 refused('unknown_algebra', 'the algebra of the values is said nowhere', 'sat ex h:hemi h({p}:sbf) = 0', 'the algebra of the values of the operator h')
 refused('unknown_algebras', 'nor that of the arguments', 'sat ex h:hemi h(0) = 0', 'of the operator h is not known')
-refused('two_algebras', 'an argument of another algebra', 'sat ex h:hemi<bv[2],sbf> h({p}:sbf) = 0', '.rror')
+refused('two_algebras', 'an argument of another algebra', 'sat ex h:hemi<bv[2],sbf> h({p}:sbf) = 0', 'the argument of the operator h, expected')
 refused('two_arguments', 'an operator has one argument', 'sat ex h:hemi<sbf,sbf> h({p}:sbf, {q}:sbf) = 0', 'takes one argument')
 refused('as_element', 'an operator is no element', 'sat ex h:hemi<sbf,sbf> h = 0', 'stands where an element does')
 refused('constant_as_element', 'nor is one that is a constant', 'sat <:r>:hemi<sbf,sbf>({p}:sbf) = <:r>', 'stands where an element does')
@@ -260,8 +264,11 @@ refused('gh_constant', 'a tuple that is a constant', f'sat <:s>:gh<{S1},{S1}>({{
 refused('constant_on_functions', 'a constant on functions', f'sat <:r>:hemi<{S1},{S1}>({{x1}}:sbf) = 0', 'not supported yet')
 refused('other_arity', 'a function of two arguments where one of one stands', f'sat ex h:hemi<{B1},sbf> ex f:bf[2]<sbf> h(f) = 0', 'not one of 1 argument')
 refused('no_bits', 'p is no element of sbf[1]', f'sat ex h:hemi<{S1},sbf> h({{p}}:sbf) = 0', 'not known to be of type sbf')
-refused('operators_of_operators', 'an operator on operators', 'sat ex h:hemi<hemi<sbf,sbf>,sbf> h(0) = 0', '.rror')
-refused('no_algebra', 'numbers with a sign are no Boolean algebra', 'sat ex h:hemi<int[4],sbf> h(0) = 0', 'Boolean')
+refused('operators_of_operators', 'an operator on operators', 'sat ex h:hemi<hemi<sbf,sbf>,sbf> h(0) = 0', 'maps operators')
+refused('no_algebra', 'the values of int[4] are numbers', 'sat ex h:hemi<int[4],sbf> h(0) = 0', 'Boolean algebras, and the values of int')
+refused('no_algebra_float', 'and those of float[3,3]', 'sat ex h:hemi<sbf,float[3,3]> h(0) = 0', 'Boolean algebras, and the values of float')
+refused('no_algebra_constant', 'also for a constant', 'sat <:r>:hemi<int[2],sbf>({1}:int[2]) = {p}:sbf', 'Boolean algebras, and the values of int')
+refused('no_algebra_inferred', 'and where the type is that of the argument', 'sat ex h:hemi ex x:int[4] h(x) = {p}:sbf', 'Boolean algebras: :int.4.')
 
 
 # where two rules of what is accepted meet
@@ -285,8 +292,8 @@ case(N, 'one_text_two_scopes_finite', 'three quantifiers deep, over a finite alg
 case(N, 'one_text_two_scopes_all', 'the dual',
      "valid all h:hemi<sbf,sbf> ((all y:sbf (y & {a}:sbf' = 0 -> all x:sbf (x & y' = 0 -> h(x) = 0))) || (all y:sbf (y & {a}:sbf = 0 -> all x:sbf (x & y' = 0 -> h(x) = 0))))", 'F')
 case(N, 'definition_r', 'a definition called r beside a constant operator: the argument is 0',
-     'r(x) := 0. sat <:s>:hemi<sbf,sbf>(r(<:a>:sbf)) = 1', 'F')
-case(N, 'definition_r_valid', '', 'r(x) := 0. valid <:s>:hemi<sbf,sbf>(r(<:a>:sbf)) = 0', 'T')
+     'r(x:sbf) := 0. sat <:s>:hemi<sbf,sbf>(r(<:a>:sbf)) = 1', 'F')
+case(N, 'definition_r_valid', '', 'r(x:sbf) := 0. valid <:s>:hemi<sbf,sbf>(r(<:a>:sbf)) = 0', 'T')
 case(N, 'range_of_constant', 'bv[1] has two elements, and a hom keeps disjoint ones disjoint',
      'sat <:h>:hom<bv[2],bv[1]>({#b01}:bv[2]) != 0 && <:h>:hom<bv[2],bv[1]>({#b10}:bv[2]) != 0', 'F')
 case(N, 'range_of_constant_hemi', '', 'sat <:r>:hemi<bv[1],bv[1]>({#b1}:bv[1]) != 0 && <:r>:hemi<bv[1],bv[1]>({#b1}:bv[1]) != 1', 'F')
@@ -298,8 +305,13 @@ by_reason(N, 'function_hides_definition', 'and f is the bound one also when ther
           'f(x) := 0. sat ex f:bf[1]<sbf> hemi(1 -> 1)(f({b}:sbf)) != 0', 'T')
 case(N, 'definition_in_argument', 'a definition of a written operator inside the argument of one that all binds',
      'J(x) := hemi({p}:sbf -> {p}:sbf)(x). valid all h:hemi<sbf,sbf> h(J({a}:sbf)) = h({p}:sbf)', None)
-case(N, 'definition_two_algebras', 'a definition of a table between two algebras',
-     'J(x) := hemi({#b01}:bv[2] -> {a}:sbf, {#b10}:bv[2] -> {b}:sbf)(x). sat J({#b01}:bv[2]) = {a}:sbf && J({#b11}:bv[2]) != {a}:sbf', 'T')
+TABLE = 'hemi({#b01}:bv[2] -> {a}:sbf, {#b10}:bv[2] -> {b}:sbf)(x)'
+refused('definition_two_algebras', 'a term that is defined has one type, that of its arguments',
+        f'J(x) := {TABLE}. sat J({{#b01}}:bv[2]) = {{a}}:sbf', 'goes from bv.2. to sbf')
+by_reason(N, 'definition_formula', 'a formula that is defined can say it: #b01 goes to a',
+          f'J(x:bv[2], y:sbf) := (y = {TABLE}). valid J({{#b01}}:bv[2], {{a}}:sbf)', 'T')
+by_reason(N, 'definition_formula_both', 'and #b11 to a | b, which is not a',
+          f'J(x:bv[2], y:sbf) := (y = {TABLE}). sat J({{#b11}}:bv[2], {{a}}:sbf)', 'F')
 by_reason(N, 'fex_beside', 'an operator that is not applied to the variable of fex: the join of x & J over all x is J',
           'valid (fex x:sbf (x & hemi({p}:sbf -> {q}:sbf)({p}:sbf))) = {q}:sbf', 'T')
 refused('bound_in_constant', 'the argument of a constant is given with it, so it holds no name that is bound',
@@ -403,8 +415,8 @@ def written(m):
     r = m.r; ps = r.choice((("{p}:sbf", "{p}:sbf'"), ('{p}:sbf',), ('{p}:sbf', '{q}:sbf')))
     h = 'hemi(' + ', '.join(f"{p} -> {m.term({'{q}:sbf': 'sbf', '{p}:sbf': 'sbf'}, {}, 1, 'sbf')}" for p in ps) + ')'
     if r.random() < .5:
-        return (f'H(x) := {h}(x). {r.choice(("sat", "valid"))} {r.choice(("ex", "all"))} a:sbf {r.choice(("ex", "all"))} b:sbf '
-                + m.matrix({'a': 'sbf', 'b': 'sbf'}, {'H': ('sbf', 'sbf')}, ['sbf'], 2))
+        return (f'K(x) := {h}(x). {r.choice(("sat", "valid"))} {r.choice(("ex", "all"))} a:sbf {r.choice(("ex", "all"))} b:sbf '
+                + m.matrix({'a': 'sbf', 'b': 'sbf'}, {'K': ('sbf', 'sbf')}, ['sbf'], 2))
     return f"valid {r.choice(('ex', 'all'))} a:sbf " + m.matrix({'a': 'sbf', '{q}:sbf': 'sbf'}, {h: ('sbf', 'sbf')}, ['sbf'], 2)
 
 
@@ -473,13 +485,14 @@ repeated(11, 24)
 # --- values of type tau ---------------------------------------------------------------------------------------------------
 # sbf and tau are countable Boolean algebras without atoms, so they are isomorphic, and an isomorphism can take the letters
 # of a command to any elements whose combinations are all different from 0. "The output number i is 0 at step 0" is such
-# an element: some program does it for any choice of the i, and not for the others. So a command keeps its answer.
+# an element: some program does it for any choice of the i, and not for the others. So a command keeps its answer. One with
+# a tuple keeps it not: the letters x1, x2, .. are the arguments there, and no two elements.
 ZERO = '{{o{}[0]:sbf = 0}}:tau'
 
 
 def over_tau(command):
     """The command with tau in place of sbf, or None when it holds what is no element of sbf."""
-    if re.search(r'bv\[|bf\[|qint|:=|[lg]h<|\bG\b|always|\[t|\d:sbf|hemi\(|:sbf\(', command): return None
+    if re.search(r'bv\[|bf\[|qint|:=|[lg]h<|\bG\b|always|\[t|\d:sbf|hemi\(|:sbf\(|:gh\(', command): return None
     letters = sorted({l for body in re.findall(r'\{([^}]*)\}', command) for l in re.findall(r'[a-z]\d*', body)})
     if len(letters) > 3 or 'sbf' not in command: return None
 
@@ -495,7 +508,7 @@ for g, name, note, command, ans, _ in list(cases):
     carried = ans and over_tau(command)
     if not carried: continue
     seen[g] = seen.get(g, 0) + 1
-    if g in ('examples', 'constants', 'names') or seen[g] % 4 == 1:
+    if g in ('examples', 'constants', 'names', 'readme') or seen[g] % 4 == 1:
         cases.append((V, f'{g}_{name}', None, carried, ans, None))
 
 P, Q = ZERO.format(1), ZERO.format(2)
@@ -520,6 +533,9 @@ by_reason(V, 'from_sbf', 'p and q are different from 0 and neither is below the 
           f'sat ex h:hemi<sbf,tau> (h({{p}}:sbf) = {P} && h({{q}}:sbf) = {Q})', 'T')
 by_reason(V, 'from_sbf_hom', "a hom gives p' the complement of P, and Q is another element",
           f"sat ex h:hom<sbf,tau> (h({{p}}:sbf) = {P} && h({{p'}}:sbf) = {Q})", 'F')
+by_reason(V, 'gh_keeps', 'P and Q hold no argument x1 or x2, so a gh keeps them, and not every program is in one of them',
+          f"valid ({P}, ({P})'):gh({P} | {Q}) = 1", 'F')
+by_reason(V, 'gh_keeps_them', 'their union stays as it is', f"valid ({P}, ({P})'):gh({P} | {Q}) = ({P} | {Q})", 'T')
 by_reason(V, 'step_zero', 'the input 0 forces the output 0',
           'realizable always (ex h:hemi<tau,tau> (h(i1[t]:tau) = o1[t]:tau && o1[t] != 0))', 'F')
 # a specification with an operator is an element as any other
@@ -541,6 +557,9 @@ by_reason(V, 'constant_and', '<:r>(p) is one element', f'sat ({C}0) &&& ({C}1)',
 by_reason(V, 'constant_or', 'and it can be 0', f'sat ({C}0) ||| ({C}1)', 'T')
 by_reason(V, 'constant_one_or_other', 'or neither 0 nor 1', f'valid ({C}0) ||| ({C}1)', 'F')
 by_reason(V, 'constant_complement', 'it is 0 or it is not', f'valid ({C}0) ||| -({C}0)', 'T')
+by_reason(V, 'constant_beside_h1', 'the same beside a definition with the name of the operator that is looked for',
+          'h1(x:sbf) := x. sat (<:r>:hemi<sbf,sbf>(h1({p}:sbf)) = 0) &&& (<:r>(h1({p}:sbf)) = 1)', 'F')
+by_reason(V, 'constant_zero', 'every hemi has the value 0 at 0', 'sat (<:r>:hemi<sbf,sbf>(0) = 0) &&& (<:r>(0) != 0)', 'F')
 
 
 # --- the file ----------------------------------------------------------------------------------------------------------------
@@ -579,7 +598,7 @@ def text():
         if g != group: out.append(f'\n# --- {g}\n'); group = g
         assert not set(cmd) & set('"$;\\`'), cmd
         if note: out.append(f'# {note}')
-        req = ' REQUIRES bv' if re.search(r'\bbv\[|\bint\[', cmd) else ''
+        req = ' REQUIRES bv' if re.search(r'\bbv\[|\bint\[|\bfloat\[', cmd) else ''
         # inside "..." of the shell
         out.append(f'operators_{"refused" if regex else "answer"}({g}-{name} {chr(34) + regex + chr(34) if regex else ans}\n\t"{cmd.replace("!", "!")}"{req})')
     return '\n'.join(out) + '\n'

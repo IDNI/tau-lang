@@ -736,7 +736,7 @@ def decide(command):
     *defs, last = [x for x in re.split(r'\.\s+', command.strip())]
     known = {}
     for d in defs:
-        name, param, body = re.fullmatch(r'(\w+)\((\w+)\)\s*:=\s*(.*)', d.strip()).groups()
+        name, param, body = re.fullmatch(r'(\w+)\((\w+)(?::[^)]*)?\)\s*:=\s*(.*)', d.strip()).groups()
         known[name] = (param, body)
     cmd, text = last.strip().split(' ', 1)
     temporal = text.lstrip().startswith(('G', 'always'))
