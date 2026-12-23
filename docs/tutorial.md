@@ -159,8 +159,8 @@ always (
            && (wait[t] = 1 <-> window[t] = 1 && (button[t] = 1 || wait[t-1] = 1))))
 ```
 
-A condition on the time stands in square brackets. The first two lines are for step 0, which has no step before it; a rule that looks
-back must say what happens there. Press once with the window open, and close it two steps later:
+A condition on the time stands in square brackets. Step 0 has no step before it, so a rule that looks back is written `[t > 0] -> ...`.
+If something must hold at step 0, too, as here, say it with `[t = 0] -> ...`. Press once with the window open, and close it two steps later:
 
 | step | button | window | heat | wait |
 |---|---|---|---|---|
@@ -239,6 +239,14 @@ step, with the window closed, and speak. A rule is typed as it stands, without q
 Nobody stopped the program, edited it, or started it again. And Tau did not simply throw the old rules away. At each step it looks
 for an output that keeps **the old and the new** rules. Only where there is none does the new rule win.
 
+**What exactly gives way?** Rules that name a common output form a group. Above there are two groups: the rule for `heat`, and the rule for
+`u`. An order concerns only the groups whose outputs it names. `always heat[t] = 0` does not name `u`, so the program goes on listening. At a
+step where the order and a group cannot both be kept, **the whole group** gives way for that step, and there the order alone holds.
+
+Be careful with memory. In part 4, `heat` and `wait` are one group. Say `always heat[t] = 0` to that program: at a step where it would have
+heated, no rule speaks about `wait` any more, and the press can be forgotten. An order to a program with memory should also say what
+becomes of the memory.
+
 ## 7. A rule nobody can remove
 
 The program of part 6 obeys everybody. Somebody can say `always heat[t] = 1`, and it heats with the window open. We want a rule that
@@ -253,7 +261,7 @@ stand beside the others, joined with `&&`.)
 | `A & B` | both rules; for values, what `&&` is for rules written out |
 | `A = 0` | no program keeps the rule `A`. So `(A & B) = 0` says that `A` contradicts `B` |
 | `A <= B` | `A` implies `B`: whoever keeps `A` keeps `B` |
-| `u[t] = 0` | the order is refused: `0` has no program, and such a rule is never taken |
+| `u[t] = 0` | the program writes `0`, the rule without a program, and nothing is taken: the order is refused |
 | `C ? X : Y` | if `C` then `X`, else `Y` |
 
 **First try: test every order.** Refuse it if it contradicts the rule, else take it.
@@ -275,38 +283,60 @@ The window is open all the time, and somebody tries:
 The order of step 1 does not speak of heating, so it contradicts nothing. It says "from now on, take whatever is said", and it
 replaces the test. **The test protected the rule, and nothing protected the test.**
 
-**Second try: the test protects itself, too.** What must stay is kept as a value in an output, `ok`. It has three demands:
+**Second try: the test is part of what it protects.** What must stay is kept as a value in an output, `ok`. It has three demands:
 
 1. `ok` stays as it is;
-2. every order that is taken implies `ok`;
+2. an order is taken exactly if it implies `ok`;
 3. never heat with the window open.
 
+Written as a rule, the three demands are:
+
 ```
-tau> ok : tau := out console
-```
-```
-always (ok[t] = { always (ok[t] = ok[-1] && u[t] <= ok[-1] && (window[t] = 1 -> heat[t] = 0)) }:tau
-        && (window[t] = 1 -> heat[t] = 0)
-        && (say[t] <= ok[t] ? u[t] = say[t] : u[t] = 0))
+ok[t] = ok[-1] && (say[t] <= ok[-1] ? u[t] = say[t] : u[t] = 0) && (window[t] = 1 -> heat[t] = 0)
 ```
 
-The first line puts the three demands into `ok`. The second line keeps the rule from the start. The third takes an order only if it
-implies `ok`. New is `ok[-1]`: **in an order, `-1` is the step at which the order was given.** So the demands say, to whoever gives an order: after
-your order, `ok` must still be what it was when you spoke, and every later order must imply it as well. A new order can come only
+New is `ok[-1]`. **In an order, `-1` is the step at which the order was given.** Take an order given at step 3. It holds from step 4 on, and in it
+`ok[-1]` is `ok[3]`, at step 4 as at step 100. (`ok[t-1]` is something else: the value one step ago, another one at every step.) So whoever gives an
+order that implies `ok` says: from now on `ok` is what it was when I spoke, and orders are tested against it as before. An order comes in only
 through this door, and it has to leave the door as it is.
 
-The three orders above are now refused, all three, since none of them implies `ok`. To be taken, an order repeats the three demands and adds
-what is new, here "heat whenever the window is closed":
+The whole program is [`examples/house/orders.tau`](../examples/house/orders.tau), here without its comments. In the braces the demands are not yet
+in force; they are a value that orders are compared with. The last line puts the test in force from the start:
 
 ```
-always (ok[t] = ok[-1] && u[t] <= ok[-1] && (window[t] = 1 -> heat[t] = 0) && (window[t] = 0 -> heat[t] = 1))
+button : bv[1] := in console.
+window : bv[1] := in console.
+say    : tau   := in console.
+heat   : bv[1] := out console.
+ok     : tau   := out console.
+
+always (heat[t] = 1 <-> button[t] = 1 && window[t] = 0).
+always ok[t] = { always (ok[t] = ok[-1] && (say[t] <= ok[-1] ? u[t] = say[t] : u[t] = 0) && (window[t] = 1 -> heat[t] = 0)) }:tau.
+always (say[t] <= ok[t] ? u[t] = say[t] : u[t] = 0).
 ```
 
-Two things to keep in mind. An order that implies `ok` must also have a program, as in part 6; `F` implies everything and is still not taken.
-And only what stands in `ok` is protected: an order that is taken may change all the rest. It may even say "no order is ever taken again"
-(`u[t] = 0` beside the three demands). So put into `ok` whatever must never change, and if people must always be able to give orders, that too.
+Now the same three orders, and two more. (As before without the rule for the button; `DEMANDS` stands for the line with the three demands.)
 
-Both programs are in `demo_0.4-a_rule_nobody_can_remove.tau`. Put "agent" for "heating" and "command" for "order": the agent is told
+| step | window | somebody says | taken? | heat |
+|---|---|---|---|---|
+| 0 | open | `always heat[t] = 1` | no, it does not imply `ok` | 0 |
+| 1 | open | `always u[t] = say[t]` | no, for the same reason | 0 |
+| 2 | open | `always heat[t] = 1` | no | 0 |
+| 3 | open | `always (DEMANDS && (window[t] = 0 -> heat[t] = 1))` | **yes** | 0 |
+| 4 | closed | `always (DEMANDS && heat[t] = 0)` | **yes** | 1 |
+| 5 | closed | `T` | no, and it asks for nothing | 0 |
+
+The program still learns: the order of step 3 is in force at step 4, and the order of step 4 replaces it. But every order that is taken carries
+the demands with it.
+
+Three things to keep in mind:
+
+- An order that implies `ok` must also have a program, as in part 6. `always (DEMANDS && heat[t] = 1)` has none, because the window can be open.
+- "No order is ever taken again" has no program either, since the second demand takes every good order. So nobody can lock the others out.
+- Only what stands in `ok` is protected. The rule for the button can be changed by anybody who repeats the demands. Put into `ok` whatever must never
+  change.
+
+Both programs are played in `demo_0.4-a_rule_nobody_can_remove.tau`. Put "agent" for "heating" and "command" for "order": the agent is told
 what to do in the same language it is written in, and no command removes its safety rule.
 
 ## 8. Now you

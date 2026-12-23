@@ -33,11 +33,12 @@ tutorial_demo_test(0.2-memory_and_promises
 tutorial_demo_test(0.3-rules_that_change
 	"heat\\[0\\] *:= 1" "heat\\[1\\] *:= 0" "heat\\[2\\] *:= 0" "heat\\[3\\] *:= 1")
 
-# The first program heats at step 3 with the window open; the second one heats
-# at no step with the window open and takes the order of step 3.
+# The first program heats at step 3 with the window open. The second one heats at
+# no step with the window open, takes the order of step 3 and then that of step 4.
 tutorial_demo_test(0.4-a_rule_nobody_can_remove
 	"heat\\[0\\] *:= 0" "heat\\[1\\] *:= 0" "heat\\[2\\] *:= 0" "heat\\[3\\] *:= 1"
-	"heat\\[0\\] *:= 0" "heat\\[1\\] *:= 0" "heat\\[2\\] *:= 0" "heat\\[3\\] *:= 0" "heat\\[4\\] *:= 1")
+	"heat\\[0\\] *:= 0" "heat\\[1\\] *:= 0" "heat\\[2\\] *:= 0" "heat\\[3\\] *:= 0"
+	"heat\\[4\\] *:= 1" "heat\\[5\\] *:= 0")
 
 # Two rules that leave 18 to 22 free, and the bare 1 that is 255.
 tutorial_demo_test(0.5-numbers "${_T}" "${_F}" "${_F}" "${_T}" "${_F}")
@@ -46,4 +47,11 @@ tutorial_demo_test(0.5-numbers "${_T}" "${_F}" "${_F}" "${_T}" "${_F}")
 add_raw_repl_test(tutorial-house_file
 	"printf '1\\n0\\n1\\n1\\nq\\n' | ${TAU_RUN} \"${CMAKE_SOURCE_DIR}/examples/house/house.tau\""
 	"heat\\[0\\] *:= 1.*heat\\[1\\] *:= 0" SPEC "${CMAKE_SOURCE_DIR}/examples/house/house.tau"
+	TIMEOUT 60 REQUIRES bv hostfs)
+
+# The program with orders as a file: a press heats, and the order to heat always is
+# not taken, so with the window open it does not heat, pressed or not.
+add_raw_repl_test(tutorial-orders_file
+	"printf '1\\nT\\n0\\n1\\nalways heat[t] = 1\\n1\\n0\\nT\\n1\\nq\\n' | ${TAU_RUN} \"${CMAKE_SOURCE_DIR}/examples/house/orders.tau\""
+	"heat\\[0\\] *:= 1.*heat\\[1\\] *:= 0.*heat\\[2\\] *:= 0" SPEC "${CMAKE_SOURCE_DIR}/examples/house/orders.tau"
 	TIMEOUT 60 REQUIRES bv hostfs)
