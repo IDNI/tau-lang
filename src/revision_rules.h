@@ -323,12 +323,12 @@ result<std::vector<rule_of_output>> rules_of_outputs(tref body, tref update,
  * @param body An always body.
  * @param start The first step to come. A conjunct that reads steps before it
  * alone is settled, and kept as it is (body_in_stretch leaves it out).
- * @param t The name of the time variable.
- * @return The body; a conjunct that reads `t` or holds a time constraint is
+ * @param beside The formula whose time variable the reads get (pwr_time_of).
+ * @return The body; a conjunct that reads the time or holds a time constraint is
  * kept as it is.
  */
 template <NodeType node>
-tref fixed_steps_on_clock(tref body, const int_t start, const std::string& t) {
+tref fixed_steps_on_clock(tref body, const int_t start, tref beside) {
 	using tau = tree<node>;
 	trefs stated;
 	bool changed = false;
@@ -346,17 +346,12 @@ tref fixed_steps_on_clock(tref body, const int_t start, const std::string& t) {
 		for (tref v : reads) {
 			const size_t back = static_cast<size_t>(
 				last - get_io_time_point<node>(v));
-			const size_t type = tau::get(v).get_ba_type();
-			tref name = get_var_name_node<node>(v);
-			const bool input = tau::get(v).is_input_variable();
-			on_clock.emplace(v, tau::trim(back == 0
-				? input ? build_in_var_at_t<node>(name, type, t)
-					: build_out_var_at_t<node>(name, type, t)
-				: input ? build_in_var_at_t_minus<node>(name, back, type, t)
-					: build_out_var_at_t_minus<node>(name, back, type, t)));
+			tref now = pwr_time_of<node>(beside, v);
+			on_clock.emplace(v, io_var_read_at<node>(v, back == 0 ? now
+				: tau::get(tau::shift, now, tau::get_num(back))));
 		}
 		tref at_last = tau::build_wff_ctn_eq(
-			tau::get(tau::ctnvar, t),
+			tau::get(tau::ctnvar, relative_time_var<node>(beside)),
 			tau::get_num(static_cast<uint64_t>(last)));
 		stated.back() = build_wff_or<node>(build_wff_neg<node>(at_last),
 			rewriter::replace<node>(c, on_clock));
@@ -411,11 +406,10 @@ result<rule_revision> revise_rule_by_rule(tref body, tref update,
 	if (!written) return r.with_value(none);
 	rule_revision done;
 	{
-		const std::string t = relative_time_var<node>(
-			build_wff_and<node>(body, update));
-		body = fixed_steps_on_clock<node>(body, start, t);
-		update = fixed_steps_on_clock<node>(update, start, t);
-		written = fixed_steps_on_clock<node>(written, start, t);
+		tref all = build_wff_and<node>(body, update);
+		body = fixed_steps_on_clock<node>(body, start, all);
+		update = fixed_steps_on_clock<node>(update, start, all);
+		written = fixed_steps_on_clock<node>(written, start, all);
 	}
 	const std::set<int_t> stretches = constraint_stretches<node>(
 		trefs{ body, update, written }, start);

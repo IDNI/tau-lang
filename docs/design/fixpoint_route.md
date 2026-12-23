@@ -230,7 +230,10 @@ a clause that started where its reads allow would read the output of a step that
 never was. One solver and one kind of machine then serve both players, and a game
 that neither player wins would show at once as an internal error. Over finite traces
 the formula is first read over infinite ones, and `alive` is an input for the
-environment.
+environment. That formula says with a time constraint from which step on each clause
+is asked, so its game takes no start from the reads (`play_environment`): started at
+its deepest lookback, `[t < 1] || !([t < 2] || o1[t-2] = 1)` would not be asked at
+step 1, where the environment loses it.
 
 **Parts that share no output are games of their own.** One game over all parts is their
 product. A verdict splits whatever the size of the formula: with a bound of 8 stream

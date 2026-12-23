@@ -60,11 +60,12 @@ bool wins(const char* spec, int_t start_time = 0, int_t warm_up = 0) {
 	if (start_time == 0 && warm_up == 0) {
 		namespace fr = fixpoint_route_detail;
 		const tref fm = prepared(spec);
-		const tref opposite = ltl_finite_routing()
+		const bool finite = ltl_finite_routing();
+		const tref opposite = finite
 			? fr::environment_specification_over_finite_traces<node_t>(fm)
 			: fr::environment_specification<node_t>(fm);
-		const fr::infinite_traces_scope infinite;
-		const auto other = fr::play<node_t>(opposite, 0, 0, nullptr, false);
+		const auto other = fr::play_environment<node_t>(opposite, finite,
+			nullptr, false);
 		REQUIRE(other.has_value());
 		CHECK_MESSAGE(other.value() == (won ? fixpoint_verdict::unrealizable
 			: fixpoint_verdict::realizable), spec);
