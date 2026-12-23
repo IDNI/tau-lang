@@ -161,7 +161,11 @@ made only when a letter needs it.
 
 **Finite traces are infinite traces with an end.** A hidden output `alive` holds up
 to the last step. Reading this into the formula once was simpler than a second game,
-and the system chooses the end, as LTLf wants.
+and the system chooses the end, as LTLf wants. What a formula asks of its end is asked
+of one step, so all of it is one event there: `F p`, `G q` and their Boolean
+combinations do not wait for the end each on its own. The only game beside the
+formula's own is the one with bits. A stronger or weaker neighbour is not asked, since
+it could ask something after the end.
 
 **A set of programs is a formula like any other.** Its compiled form
 ([tau_algebra.md](tau_algebra.md)) has hidden outputs, some with a value chosen before

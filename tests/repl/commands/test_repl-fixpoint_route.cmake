@@ -482,3 +482,24 @@ add_multiline_repl_test(fixpoint_route-run_many_requests
 	"o5\\[[0-9]\\] := 1"
 	STDIN "run 10 steps (G (i1[t]:bv[1] = 1 -> F (o1[t]:bv[1] = 1))) && (G (i2[t]:bv[1] = 1 -> F (o2[t]:bv[1] = 1))) && (G (i3[t]:bv[1] = 1 -> F (o3[t]:bv[1] = 1))) && (G (i4[t]:bv[1] = 1 -> F (o4[t]:bv[1] = 1))) && (G (i5[t]:bv[1] = 1 -> F (o5[t]:bv[1] = 1))) && (G (i6[t]:bv[1] = 1 -> F (o6[t]:bv[1] = 1))) && (G (i7[t]:bv[1] = 1 -> F (o7[t]:bv[1] = 1))) && (G (i8[t]:bv[1] = 1 -> F (o8[t]:bv[1] = 1))) && (G !(o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1)) && (G !(o1[t]:bv[1] = 1 && o3[t]:bv[1] = 1)) && (G !(o2[t]:bv[1] = 1 && o3[t]:bv[1] = 1)) && (G !(o1[t]:bv[1] = 1 && o4[t]:bv[1] = 1)) && (G !(o2[t]:bv[1] = 1 && o4[t]:bv[1] = 1)) && (G !(o3[t]:bv[1] = 1 && o4[t]:bv[1] = 1)) && (G !(o1[t]:bv[1] = 1 && o5[t]:bv[1] = 1)) && (G !(o2[t]:bv[1] = 1 && o5[t]:bv[1] = 1)) && (G !(o3[t]:bv[1] = 1 && o5[t]:bv[1] = 1)) && (G !(o4[t]:bv[1] = 1 && o5[t]:bv[1] = 1)) && (G !(o1[t]:bv[1] = 1 && o6[t]:bv[1] = 1)) && (G !(o2[t]:bv[1] = 1 && o6[t]:bv[1] = 1)) && (G !(o3[t]:bv[1] = 1 && o6[t]:bv[1] = 1)) && (G !(o4[t]:bv[1] = 1 && o6[t]:bv[1] = 1)) && (G !(o5[t]:bv[1] = 1 && o6[t]:bv[1] = 1)) && (G !(o1[t]:bv[1] = 1 && o7[t]:bv[1] = 1)) && (G !(o2[t]:bv[1] = 1 && o7[t]:bv[1] = 1)) && (G !(o3[t]:bv[1] = 1 && o7[t]:bv[1] = 1)) && (G !(o4[t]:bv[1] = 1 && o7[t]:bv[1] = 1)) && (G !(o5[t]:bv[1] = 1 && o7[t]:bv[1] = 1)) && (G !(o6[t]:bv[1] = 1 && o7[t]:bv[1] = 1)) && (G !(o1[t]:bv[1] = 1 && o8[t]:bv[1] = 1)) && (G !(o2[t]:bv[1] = 1 && o8[t]:bv[1] = 1)) && (G !(o3[t]:bv[1] = 1 && o8[t]:bv[1] = 1)) && (G !(o4[t]:bv[1] = 1 && o8[t]:bv[1] = 1)) && (G !(o5[t]:bv[1] = 1 && o8[t]:bv[1] = 1)) && (G !(o6[t]:bv[1] = 1 && o8[t]:bv[1] = 1)) && (G !(o7[t]:bv[1] = 1 && o8[t]:bv[1] = 1)) && ((o1[t]:bv[1] = 0) W (i1[t]:bv[1] = 1)) && ((o2[t]:bv[1] = 0) W (i2[t]:bv[1] = 1)) && ((o3[t]:bv[1] = 0) W (i3[t]:bv[1] = 1)) && ((o4[t]:bv[1] = 0) W (i4[t]:bv[1] = 1)) && ((o5[t]:bv[1] = 0) W (i5[t]:bv[1] = 1)) && ((o6[t]:bv[1] = 0) W (i6[t]:bv[1] = 1)) && ((o7[t]:bv[1] = 0) W (i7[t]:bv[1] = 1)) && ((o8[t]:bv[1] = 0) W (i8[t]:bv[1] = 1))\n0\n0\n0\n0\n1\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\nq\n"
 	FAIL_REGEX "o[1-46-8]\\[[0-9]\\] := 1|o__bit|rror|nrealizable" REQUIRES bv)
+
+# Over finite traces what is asked at the end is asked of one step, and the
+# requests are bits as over infinite ones. At a last step with every request
+# all grants are due at once.
+set(_answered "(G (o1[t]:bv[1] = 0 || o1[t]:bv[1] = 1))")
+set(_one_at_a_time "${_answered}")
+foreach(_i RANGE 1 8)
+	string(APPEND _answered " && (G (i${_i}[t]:bv[1] = 1 -> F (o${_i}[t]:bv[1] = 1)))")
+	foreach(_j RANGE 1 8)
+		if(_j GREATER _i)
+			string(APPEND _one_at_a_time
+				" && (G !(o${_i}[t]:bv[1] = 1 && o${_j}[t]:bv[1] = 1))")
+		endif()
+	endforeach()
+endforeach()
+add_repl_test(fixpoint_route-finite_many_requests
+	"realizable ${_answered}" "%1: T"
+	ENV TAU_LTL_SEMANTICS=finite REQUIRES bv)
+add_repl_test(fixpoint_route-finite_many_requests_one_grant
+	"realizable ${_answered} && ${_one_at_a_time}" "%1: F"
+	ENV TAU_LTL_SEMANTICS=finite REQUIRES bv)

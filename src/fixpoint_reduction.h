@@ -234,15 +234,20 @@ public:
 	/// is as won(a), but plays with at most that work, and where it answers
 	/// the game is a vertex that its winner wins; with @p follow, that game
 	/// itself when the system wins, and otherwise the game of the expression
-	/// before any other, whatever its size.
+	/// before any other, whatever its size. Without @p near no stronger or
+	/// weaker expression is asked: one of a clause_until may ask something
+	/// after the end.
 	template <typename Won, typename Other, typename On_bits>
 	std::optional<reduced_arena> game(const clause_expr& c, Won won,
-		Other other, size_t small, On_bits on_bits, bool follow = false)
+		Other other, size_t small, On_bits on_bits, bool follow = false,
+		bool near = true)
 	{
 		const int_vector<asked_clause> written = starts_;
 		// the other games of a round take at most a few times its work
 		for (size_t work = first_work_;; work *= 4) {
-			auto a = game_within(c, work);
+			// making a game costs far less a step than playing one, and
+			// without @p near its own game is the only other answer
+			auto a = game_within(c, near ? work : 64 * work);
 			if (refused_ || (a && a->v.size() <= small)) return a;
 			if (auto b = game_with_bits(c, work);
 				b && !flags_.empty() && (!a || b->v.size() < a->v.size() / 2))
@@ -253,7 +258,8 @@ public:
 							: reduced_arena::environment_wins;
 						return out;
 					}
-			if (follow && a) return a;
+			if (a && (follow || !near)) return a;
+			if (!near) continue;
 			for (bool now : { true, false }) {
 				auto b = without_waits(c, won, work, now,
 					a ? a->v.size() / 2 : no_limit);
@@ -1124,6 +1130,10 @@ private:
 		std::vector<int> todo;
 		literals(e, todo);
 		for (int& x : todo) x = e_[x].of;
+		return flags_in(std::move(todo));
+	}
+	size_t flags_in(int x) const { return flags_in(std::vector<int>{ x }); }
+	size_t flags_in(std::vector<int> todo) const {
 		std::set<int> met;
 		size_t flags = 0;
 		while (!todo.empty()) {
@@ -1263,18 +1273,45 @@ private:
 		const std::array<int, 3> key{ x, over, runs };
 		if (auto it = at_ends_.find(key); it != at_ends_.end())
 			return it->second;
-		return at_ends_[key] = at_end_new(x, over, runs);
+		const int e = at_end_new(x, over, runs);
+		return no_rule_ || spent() ? no_rule(bottom_) : at_ends_[key] = e;
 	}
 	int at_end_new(int x, int over, int runs) {
-		if (f_[x].k == op::conj || f_[x].k == op::disj) {
+		auto met = [&](int value) { return past_literal(about::event,
+			conj(conj(over, runs), value)); };
+		const op k = f_[x].k;
+		if (k == op::conj || k == op::disj) {
 			std::set<int> parts;
-			operands(f_[x].k, x, parts);
+			operands(k, x, parts);
 			std::vector<int> es;
-			for (int y : parts) es.push_back(at_end(y, over, runs));
-			return f_[x].k == op::conj ? all(es) : any(es);
+			// what is read at one step is one event
+			int value = k == op::conj ? true_ : false_;
+			bool read = false;
+			for (int y : parts) if (!read_at_end(y))
+				es.push_back(at_end(y, over, runs));
+			else {
+				const int v = end_value(y, runs);
+				value = k == op::conj ? conj(value, v) : disj(value, v);
+				read = true;
+			}
+			if (read) es.push_back(met(value));
+			return k == op::conj ? all(es) : any(es);
 		}
 		if (const int c = fixed_in(x); c >= 0) return by_fixed(x, c,
 			[&](int y) { return at_end(y, over, runs); });
+		return met(end_value(x, runs));
+	}
+	// whether the value of x is that of its untils alone
+	bool read_at_end(int x) const {
+		const formula f = f_[x];
+		if (is_past(x)) return false;
+		return f.k == op::conj || f.k == op::disj
+			? read_at_end(f.a) && read_at_end(f.b) : fixed_in(x) < 0;
+	}
+	int end_value(int x, int runs) {
+		if (f_[x].k == op::conj || f_[x].k == op::disj)
+			return join_each(f_[x].k, x,
+				[&](int y) { return end_value(y, runs); });
 		auto within = [&](int y, size_t flags) -> std::optional<int> {
 			most_ = flags;
 			const auto asked = after_step(y);
@@ -1287,15 +1324,14 @@ private:
 				if (std::none_of(d.begin(), d.end(), [&](int z) {
 					return f_[z].k == op::weak; }))
 						broken = disj(broken, flag);
-			return past_literal(about::event, conj(conj(over, runs),
-				y == x ? neg(broken) : broken));
+			return y == x ? neg(broken) : broken;
 		};
 		for (size_t most = 16;; most *= 2) {
 			const auto one = within(x, most);
 			const auto other = within(neg(x),
-				one ? std::min(most, flags_of(*one)) : most);
-			if (spent()) return no_rule(bottom_);
-			if (one && (!other || flags_of(*one) <= flags_of(*other)))
+				one ? std::min(most, flags_in(*one)) : most);
+			if (spent()) return no_rule(false_);
+			if (one && (!other || flags_in(*one) <= flags_in(*other)))
 				return *one;
 			if (other) return *other;
 		}
@@ -1866,6 +1902,42 @@ private:
 		for (int p : x.parts) parts.push_back(placed(p, start));
 		return joined(x.j, parts);
 	}
+	// @p c with the clauses of a connective that start and end together as one
+	// clause: the end is one step, so what they say of it is one event.
+	clause_expr ends_joined(const clause_expr& c) {
+		using kind = clause_expr::kind;
+		if (c.k == kind::clause) return c;
+		clause_expr out{ c.k, -1, {} };
+		std::map<std::array<int, 3>, int> ends;
+		auto put = [&](auto&& self, const clause_expr& x) -> void {
+			const clause_expr y = x.k == c.k ? x : ends_joined(x);
+			if (y.k == c.k) {
+				for (const auto& z : y.of) self(self, z);
+				return;
+			}
+			if (y.k == kind::clause && starts_[y.clause].over >= 0) {
+				const asked_clause s = starts_[y.clause];
+				const auto [it, fresh] = ends.try_emplace(
+					{ s.over, s.runs, s.start }, y.clause);
+				if (!fresh) {
+					const int z = starts_[it->second].x;
+					const int both = c.k == kind::all ? conj(z, s.x)
+						: disj(z, s.x);
+					it->second = clause_until(s.over, s.runs, both, s.start);
+				}
+				return;
+			}
+			out.of.push_back(y);
+		};
+		put(put, c);
+		for (const auto& [_, i] : ends)
+			out.of.push_back({ kind::clause, i, {} });
+		return out;
+	}
+	void clauses_in(const clause_expr& c, std::set<int>& out) const {
+		if (c.k == clause_expr::kind::clause) out.insert(c.clause);
+		for (const auto& x : c.of) clauses_in(x, out);
+	}
 	int placed(const clause_expr& c) {
 		if (c.k == clause_expr::kind::clause)
 			return placed(exprs_[c.clause], starts_[c.clause].start);
@@ -1907,14 +1979,24 @@ private:
 
 	// The game of the clauses as they are; nullopt when it is refused or takes
 	// more than the most work.
-	std::optional<reduced_arena> made(const clause_expr& c) {
+	std::optional<reduced_arena> made(const clause_expr& written) {
 		work_ = 0, no_rule_ = false;
-		exprs_.clear();
-		for (const auto& [over, runs, x, start] : starts_) {
-			const int y = refused_ ? x : followed(x);
-			exprs_.push_back(refused_ ? bottom_ : over < 0 ? at_start(y)
+		const size_t clauses = starts_.size();
+		auto a = made_of(ends_joined(written));
+		starts_.resize(clauses);
+		return a;
+	}
+	std::optional<reduced_arena> made_of(const clause_expr& c) {
+		exprs_.assign(starts_.size(), bottom_);
+		std::set<int> used;
+		clauses_in(c, used);
+		for (int i : used) {
+			const auto [over, runs, x, start] = starts_[i];
+			if (refused_) break;
+			const int y = followed(x);
+			exprs_[i] = over < 0 ? at_start(y)
 				: at_end(y, over, conj(runs, neg(prev(since_(true_,
-					disj(over, neg(runs))))))));
+					disj(over, neg(runs)))))));
 			if (std::exchange(no_rule_, false)) return std::nullopt;
 		}
 		if (refused_) return std::nullopt;

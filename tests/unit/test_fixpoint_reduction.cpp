@@ -419,8 +419,9 @@ struct game {
 	explicit game(const std::string& f, int longest = 64) : r(l, longest) {
 		solve(clauses(parse(f)));
 	}
-	// the clauses as fixpoint_reading writes them
-	game(const spec& s, bool finite) : r(l) {
+	// the clauses as fixpoint_reading writes them; with `bits` the flags are
+	// bits first, put into the vertices after
+	game(const spec& s, bool finite, bool bits = false) : r(l) {
 		written w;
 		fixpoint_reading<written> reading(w, finite);
 		auto asked = [&](const fixpoint_reading<written>::clause& c) {
@@ -439,7 +440,10 @@ struct game {
 		}
 		if (finite) c = { clause::kind::all, -1,
 			{ std::move(c), asked(reading.trace()) } };
-		solve(c);
+		if (!bits) { solve(c); return; }
+		arena = r.game_with_bits(c, SIZE_MAX);
+		if (l.before_start) arena.reset();
+		if (arena) arena = without_bits(step_by_step(*arena, [] {}), l);
 	}
 	// the game with bits, those put into its vertices
 	static game on_bits(const spec& s, int longest = 64) {
@@ -1051,7 +1055,7 @@ std::pair<size_t, size_t> check_bits(generator g, size_t specs, size_t words,
 }
 
 // every game of the clauses fixpoint_reading writes, on random words; over
-// finite traces, a word for each of their lengths
+// finite traces, a word for each of their lengths, some on the game with bits too
 size_t check_reading(generator g, size_t specs, size_t words, bool finite) {
 	size_t reduced = 0;
 	auto written_for = [&](auto& self, fm& f) -> void {
@@ -1074,13 +1078,20 @@ size_t check_reading(generator g, size_t specs, size_t words, bool finite) {
 		const game built(s, finite);
 		if (!built.arena) continue;
 		++reduced;
+		std::optional<game> bits;
+		if (finite && reduced % 16 == 0) {
+			bits.emplace(s, finite, true);
+			REQUIRE(bits->arena.has_value());
+		}
 		for (size_t n = 0; n < words; ++n) {
 			word w = random_word(g.rng, 8);
 			const size_t end = finite ? 1 + n % 6 : 0;
 			if (finite) for (size_t t = 0; t < w.steps.size(); ++t)
 				w.steps[t][written::alive_stream] = t < end;
 			const bool means = trace{ w, end }.meaning(s);
-			if (accepts(built, w) != means) {
+			if (accepts(built, w) != means
+				|| (bits && n < 6 && accepts(*bits, w) != means))
+			{
 				CHECK_MESSAGE(false, "the game and the meaning differ on ",
 					end, " steps");
 				return reduced;
@@ -1380,6 +1391,18 @@ TEST_SUITE("finite traces") {
 		CHECK(realizable(g));
 		CHECK(g.r.flags() < 40);
 		CHECK(g.arena->v.size() < 200);
+	}
+	TEST_CASE("what is asked of the end is asked of one step") {
+		// eight goals and their opposites, on eight outputs
+		std::string f = "(G p)";
+		for (int k = 0; k < 8; ++k) {
+			const std::string x = "p+" + std::to_string(k);
+			f = "(& " + f + " (& (G (F " + x + ")) (G (F (! " + x + ")))))";
+		}
+		const game g(conjuncts(parse(f)), true);
+		REQUIRE(g.arena);
+		CHECK(!realizable(g));
+		CHECK(g.arena->v.size() < 100);
 	}
 	TEST_CASE("a step far away") {
 		CHECK(!wins("(G (| t>1000000000 i[1]))"));

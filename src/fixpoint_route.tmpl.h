@@ -627,27 +627,42 @@ void in_reading_order(std::vector<std::pair<tref, std::string>>& atoms,
 			names.insert(get_var_name<node>(v));
 		return names;
 	};
-	std::map<std::string, std::set<std::string>> waiting;
+	// what sets each bit: the streams, through other bits too, those it
+	// reads itself, and the bits it reads
+	struct set_by { std::set<std::string> through, own, bits; };
+	std::map<std::string, set_by> waiting;
 	for (const auto& [i, set] : bits) {
 		const std::string bit = *streams(l.bit(i, 0)).begin();
-		auto& by = waiting[bit] = streams(l.formula(set));
-		by.erase(bit);
+		for (const auto& name : streams(l.formula(set)))
+			(is_remembered_bit_name(name) ? waiting[bit].bits
+				: waiting[bit].own).insert(name);
+		waiting[bit].through = waiting[bit].own;
+	}
+	for (bool grows = true; grows; ) {
+		grows = false;
+		for (auto& [_, x] : waiting) for (const auto& b : x.bits)
+			if (auto it = waiting.find(b); it != waiting.end())
+				for (const auto& name : it->second.through)
+					grows |= x.through.insert(name).second;
 	}
 	std::map<std::string, size_t> place;
+	auto put_bit = [&](auto&& self, const std::string& bit) -> void {
+		if (auto x = waiting.extract(bit)) {
+			for (const auto& b : x.mapped().bits) self(self, b);
+			place.emplace(bit, place.size());
+		}
+	};
 	auto put = [&](const std::string& name) {
 		if (!place.emplace(name, place.size()).second) return;
-		auto ready = [&](const auto& x) {
-			return std::ranges::all_of(x.second, [&](const auto& by) {
-				return place.contains(by); });
-		};
-		for (auto it = waiting.begin(); it != waiting.end(); )
-			if (ready(*it)) {
-				place.emplace(it->first, place.size());
-				waiting.erase(it), it = waiting.begin();
-			} else ++it;
+		std::vector<std::string> ready;
+		for (const auto& [bit, x] : waiting)
+			if (!x.own.empty() && std::ranges::all_of(x.through,
+				[&](const auto& by) { return place.contains(by); }))
+					ready.push_back(bit);
+		for (const auto& bit : ready) put_bit(put_bit, bit);
 	};
 	for (tref f : l.read()) for (const auto& name : streams(f))
-		if (!waiting.contains(name)) put(name);
+		if (!is_remembered_bit_name(name)) put(name);
 	auto last = [&](tref f) -> size_t {
 		size_t at = 0;
 		for (const auto& name : streams(f))
@@ -1028,16 +1043,16 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 		// formula's own game, whose depth is that of the formula.
 		const bool bits = !program
 			|| (!step_vertices && !ltl_revision_planned);
-		// the search reads infinite traces; finite ones have small games
-		auto a = !won || finite ? f.game(*clauses) : f.game(*clauses,
+		auto a = !won ? f.game(*clauses) : f.game(*clauses,
 			[&](const reduced_arena& x) {
 				return won(game_on_formulas<node>(x, l), 0); }, game_of_worst,
 			bits ? reduction::small_game : reduction::no_limit,
 			[&](const reduced_arena& x, size_t work) {
 				return bits ? won(game_on_formulas<node>(x, l), work)
 					: std::nullopt; },
-			// a program follows the formula's own game where there is one
-			program);
+			// a program follows the formula's own game where there is one,
+			// and a finite trace has no other
+			program, !finite);
 		if (a) {
 			if (step_vertices)
 				a = step_by_step(*a, [] { check_limits(); });
