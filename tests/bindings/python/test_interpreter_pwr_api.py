@@ -111,6 +111,15 @@ def test_update_names_a_constant_with_another_type():
 			for e in bad.report.errors), bad.report.errors
 	assert i.spec_revision == rev, i.spec_revision
 
+def test_realizable_after():
+	keeps = "always (o5[t]:sbf = o5[t-1]:sbf && o5[t]:sbf = 0)"
+	assert tau.realizable_after(keeps, "o5[0]:sbf = 0").value is True
+	assert tau.realizable_after(keeps, "o5[0]:sbf = 1").value is False
+	bad = tau.realizable_after(keeps, "i5[0]:sbf = 0")
+	assert bad.value is None and bad.report.errors
+	# the question leaves no stream type behind
+	assert tau.realizable("always o5[t]:tau = 0").value is True
+
 def test_is_realizable_verdicts_and_errors():
 	assert tau.is_realizable("always o1[t] = i1[t].").value is True
 	assert tau.is_realizable("always (o1[t] = 1 && o1[t] = 0).").value is False
@@ -168,6 +177,7 @@ def main():
 	test_can_extend_reports_on_garbage()
 	test_update_with_a_weak_read_before_step_0()
 	test_update_names_a_constant_with_another_type()
+	test_realizable_after()
 	test_is_realizable_verdicts_and_errors()
 	if not HAS_BV:
 		tau.skip("the strategy inspection needs bv in the pack")
