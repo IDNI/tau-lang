@@ -1729,7 +1729,8 @@ std::variant<tref, parse_error> type_annotated_operands(tref n) {
 // name belong to its own scope, which retyped them when it closed or left
 // them for the defaults. Walked with the rest, they would take the
 // snapshot's type, as leaves or, the subtree being shared, through the
-// replacement of an outer occurrence.
+// replacement of an outer occurrence. The quantifier over the name of an
+// operator's value has no scope of its own and is walked with the rest.
 // A separate type_environment stack tracks the nearest enclosing atomic
 // formula / rec_relation / ref only to keep the "default typing" log
 // message small. Returns the rewritten root (or @p r unchanged), or the
@@ -1753,6 +1754,10 @@ std::variant<tref, inference_error, parse_error> update(
 	{
 		const auto& t = tau::get(q);
 		if (q == r || !(t.is(tau::wff_all) || t.is(tau::wff_ex)))
+			return std::nullopt;
+		// the name of an operator's value lives in the scope around its
+		// quantifier (see on_enter): nothing else types it
+		if (second_order::names_value<node>(t.child(0)))
 			return std::nullopt;
 		std::optional<subtree_map<node, size_t>> inner;
 		for (tref v : tau::get(t.child(0)).select_all(is<node, tau::variable>)) {
