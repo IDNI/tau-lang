@@ -139,6 +139,13 @@ foreach(_format 5,11 8,8)
 		"generated:.*[\r\n]1[\r\n]" FAIL_REGEX "not replayable" REQUIRES hostfs bv)
 endforeach()
 
+# The 0 and the 1 of an algebra are constants of a program like any other: a
+# table holds the outputs that are always 0, or have every bit set.
+add_raw_repl_test(gen_verb-table_holds_zero_and_all_ones
+	"d=$(mktemp -d) && printf '(always (o1[t]:bv[8] = {0}:bv[8] && o2[t]:bv[8] = {255}:bv[8])) && (sometimes o3[t]:bv[1] = 1).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/g\" && grep 't.value(' \"$d/g/main.cpp\"; r=$?; rm -rf \"$d\"; exit $r"
+	"value[(]\"o1\", [^\r\n]*\"bv\", 8, \"0\".*value[(]\"o2\", [^\r\n]*\"bv\", 8, \"255\""
+	FAIL_REGEX "does not read back" REQUIRES hostfs bv)
+
 # The time of `tau gen` counts from when it starts to read the spec, and the
 # reading stops at the limit: a producer that sends nothing for 10 s gets
 # the time limit within a few seconds of the limit of 1 s, never an empty
