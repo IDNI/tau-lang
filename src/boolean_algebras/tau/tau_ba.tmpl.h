@@ -2059,10 +2059,23 @@ result<bool> tau_ba<BAs...>::is_one() const {
 			}
 			LOG_DEBUG << "Validity of the whole constant: "
 				<< LOG_FM(normalized);
-			auto valid = r.merge_take(is_tau_impl<node>(tau::_T(),
-				constant_at_step_zero<node>(normalized)));
-			if (!valid) return r;
-			return r.with_value(*valid);
+			// A conjunction holds on every trace exactly when each of its
+			// parts does. Asked as one, its negation is one disjunction,
+			// whose clauses can start later than the parts do.
+			std::optional<report> undecided;
+			for (tref part : get_cnf_wff_clauses<node>(
+				constant_at_step_zero<node>(normalized)))
+			{
+				auto valid = is_tau_impl<node>(tau::_T(), part);
+				if (!valid.has_value()) {
+					if (!undecided) undecided =
+						std::move(valid).report();
+				} else if (!valid.value())
+					return r.with_value(false);
+			}
+			if (!undecided) return r.with_value(true);
+			r.append(std::move(*undecided));
+			return r;
 		});
 }
 

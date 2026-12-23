@@ -794,3 +794,11 @@ same_statement_test(common_start_middle_right
 	"valid ${_either_12} & ${_middle} & ${_either_45} & {o4[0]:bv[1] = 1 && o5[0]:bv[1] = 1 && ${_past_is}}:tau = 0" T F)
 same_statement_test(common_start_middle_allowed
 	"valid ${_either_12} & ${_middle} & ${_either_45} & {o1[0]:bv[1] = 1 && o4[0]:bv[1] = 1 && ${_past_is}}:tau = 0" F T)
+
+# A value is 1 when each of its parts is: o1 can start with 1, also beside a part
+# that always holds and looks back.
+set(_starts_zero "((o1[t]:bv[1] = 0) until ([t > 0]))")
+set(_always_holds "((always o3[t]:bv[1] = o3[t-1]:bv[1]) || (sometimes o3[t]:bv[1] != o3[t-1]:bv[1]))")
+same_statement_test(one_by_parts_1 "valid { ${_starts_zero} && ${_always_holds} }:tau = 1" F T)
+same_statement_test(one_by_parts_2 "valid { ${_always_holds} && ${_starts_zero} }:tau = 1" F T)
+same_statement_test(one_by_parts_holds "valid { ${_always_holds} }:tau = 1" T F)
