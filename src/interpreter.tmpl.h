@@ -6825,6 +6825,53 @@ static tref fixed_steps_asked_until_played(tref fm, const int_t from,
 		: rewriter::replace<node>(fm, statements);
 }
 
+// @p fm with each conjunct of an always statement that reads one fixed step only,
+// from step @p from on, written with a clock: `o1[2] = 1` as `[t != 2] || o1[t] = 1`.
+// Asked at every step from @p from on the two say the same. @p fm itself when it
+// has none.
+template <NodeType node>
+static tref fixed_steps_by_clock(tref fm, const int_t from) {
+	using tau = tree<node>;
+	subtree_map<node, tref> statements;
+	for (tref aw : tau::get(fm).select_top(is_child<node, tau::wff_always>)) {
+		tref body = tau::trim2(aw);
+		const std::string t = relative_time_variable<node>(body);
+		trefs cs;
+		::idni::tau_lang::gather_top_conjuncts<node>(body, cs);
+		bool changed = false;
+		for (tref& c : cs) {
+			if (goal_body_nests_temporal<node>(c)
+				|| tau::get(c).find_top(is<node, tau::constraint>))
+					continue;
+			std::set<int_t> steps;
+			bool fixed = true;
+			subtree_map<node, tref> now;
+			for (tref v : tau::get(c).select_top(
+				is_child<node, tau::io_var>))
+			{
+				if (!is_io_initial<node>(v)) { fixed = false; break; }
+				steps.insert(get_io_time_point<node>(v));
+				const size_t type = tau::get(v).get_ba_type();
+				tref name = get_var_name_node<node>(v);
+				now.emplace(v, tau::trim(tau::get(v).is_input_variable()
+					? build_in_var_at_t<node>(name, type, t)
+					: build_out_var_at_t<node>(name, type, t)));
+			}
+			if (!fixed || steps.size() != 1 || *steps.begin() < from)
+				continue;
+			c = tau::build_wff_or(tau::build_wff_ctn_neq(
+				tau::get(tau::ctnvar, t),
+				tau::get_num(static_cast<size_t>(*steps.begin()))),
+				rewriter::replace<node>(c, now));
+			changed = true;
+		}
+		if (changed) statements.emplace(aw, tau::build_wff_always(
+			build_wff_and<node>(cs)));
+	}
+	return statements.empty() ? fm
+		: rewriter::replace<node>(fm, statements);
+}
+
 // The step @p t of @p f, a continuation that holds its time constraints as
 // written (decide_time_constraints), at a warm-up step @p t that reads @p f
 // at the later step @p ut (get_ubt_ctn_at) where a constraint of @p f reads
@@ -12837,6 +12884,22 @@ result<typename interpreter<node>::update_plan>
 		}
 		// a copy: a candidate may be inserted after this one
 		const candidate cand = candidates[ci];
+		// A candidate that asks something of one fixed step is asked again
+		// with that step written as a clock, right after it, so only when it
+		// was refused: the game from the values already played can lose the
+		// one and win the other, though they mean the same.
+		if (tref clocked = fixed_steps_by_clock<node>(played(cand.fm),
+				(int_t)time_point);
+			clocked != played(cand.fm) && seen.insert(clocked).second)
+		{
+			candidate c = cand;
+			c.fm = clocked;
+			c.base.clear();
+			c.running.clear();
+			if (update_alone.contains(cand.fm)) update_alone.insert(clocked);
+			candidates.insert(candidates.begin()
+				+ static_cast<std::ptrdiff_t>(ci + 1), std::move(c));
+		}
 		tref given = cand.fm;
 		// The revision operator, the revision as one formula, refuted: a
 		// weaker candidate is no revision of the running part, and the

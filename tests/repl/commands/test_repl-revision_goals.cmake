@@ -357,3 +357,18 @@ foreach(_case "beside_a_rule|G(i2[t]:bv[1] != 0 -> o1[t]:bv[1] = 0) && G(o2[t]:b
 			FAIL_REGEX "o2\\[[1-4]\\] *:= 0|could not be decided|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
 	endforeach()
 endforeach()
+
+# After a complement or a union, which the data game plays, an update names step 2,
+# where the value played before makes the rule ask the same: the rule stays, also at
+# step 3. o9 reads i2 at every step, and i2 is 1.
+foreach(_case "a_complement|{ G(o1[t]:bv[1] = i2[t]:bv[1]') }:tau'"
+	"a_union|{ G(o3[t]:bv[1] = 1) }:tau @OR@ { G(o3[t]:bv[1] = 0) }:tau")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _first)
+	string(REPLACE "@OR@" "|" _first "${_first}")
+	add_multiline_repl_test(revision_goals-the_rule_outlives_a_named_step_after_${_name}
+		"o1\\[2\\] *:= 1\n.*o1\\[3\\] *:= 1\n.*o1\\[4\\] *:= 1\n"
+		STDIN "run 5 steps G(u[t] = i1[t]) && ${_copy_before} && G(o9[t]:bv[1] = i2[t]:bv[1])\\n${_first}\\n1\\no1[0]:bv[1] = 1\\n1\\nF\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+		FAIL_REGEX "o1\\[[1-4]\\] *:= 0|could not be decided|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
+endforeach()
