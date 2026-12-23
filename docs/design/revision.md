@@ -345,6 +345,10 @@ when none is left is it refuted. (The clauses of an `||` are tried in
 the order written.) After that the running specification is a disjunction, one part of
 which a later update revises by itself, beside the parts it does not touch. `this` and the
 printed specification show the expression as written, or say why they cannot.
+Each operand reads the steps the run played before the update, as an update that is one
+literal does: `{A} | {A}` is the update `A`. A set that is decided by itself has a step 0,
+where a read of the step before says nothing (`constant_at_step_zero`). Compiled so for an
+update, `o2[t] = o2[t-1]` in a union left o2 free at the first step (`prepare_literal`, `in_run`).
 
 **`this[t]` holds the running specification with the values already played put in.**
 Otherwise a specification that writes itself back (`u[t] = this[t]`) would ask for

@@ -1603,6 +1603,52 @@ add_multiline_repl_test(revision_pointwise-reads_back_differently_same_output
 	FAIL_REGEX "o3\\[1\\] := 1\n.*o3\\[[23]\\] := 0|o3\\[1\\] := 0\n.*o3\\[[23]\\] := 1|Error|no update was performed|Assertion|Aborted"
 	REQUIRES bv)
 
+# The operands of a union read the steps the run played, as an update that is one
+# literal does. The update holds from step 2 on, where o8 follows i2 no more and keeps
+# the 1 it had at step 1. o9 tells the operands apart.
+set(_o8_follows "run 4 steps G (u[t]:tau = i1[t]:tau) && G (o8[t]:bv[1] = i2[t]:bv[1])")
+set(_keeps_with "G (o8[t]:bv[1] = o8[t-1]:bv[1] && o9[t]:bv[1] =")
+set(_since_then "F\\n1\\n@U@\\n1\\nF\\n0\\nF\\n0\\nq\\nq\\n")
+set(_no "o8\\[[23]\\] := 0|no update was performed|not supported|before step 0|Error|Assertion|Aborted")
+foreach(_case
+	"one_or_the_other|{ ${_keeps_with} 0) }:tau | { ${_keeps_with} 1) }:tau"
+	"exactly_one|{ ${_keeps_with} 0) }:tau ^ { ${_keeps_with} 1) }:tau"
+	"fixed_step_before|{ G (o8[t]:bv[1] = o8[-1]:bv[1] && o9[t]:bv[1] = 0) }:tau | { G (o8[t]:bv[1] = o8[-1]:bv[1] && o9[t]:bv[1] = 1) }:tau")
+	string(FIND "${_case}" "|" _at)
+	string(SUBSTRING "${_case}" 0 ${_at} _name)
+	math(EXPR _at "${_at} + 1")
+	string(SUBSTRING "${_case}" ${_at} -1 _update)
+	string(REPLACE "@U@" "${_update}" _lines "${_since_then}")
+	add_multiline_repl_test(revision_pointwise-union_reads_the_run_${_name}
+		"o8\\[2\\] := 1\n.*o8\\[3\\] := 1\n"
+		STDIN "${_o8_follows}\\n${_lines}"
+		FAIL_REGEX "${_no}" REQUIRES bv)
+endforeach()
+# the running rule o9 = 1 fits the second operand
+string(REPLACE "@U@" "{ ${_keeps_with} 0) }:tau | { ${_keeps_with} 1) }:tau" _lines "${_since_then}")
+add_multiline_repl_test(revision_pointwise-union_reads_the_run_beside_a_rule
+	"o8\\[2\\] := 1\no9\\[2\\] := 1\n.*o8\\[3\\] := 1\no9\\[3\\] := 1\n"
+	STDIN "${_o8_follows} && G (o9[t]:bv[1] = 1)\\n${_lines}"
+	FAIL_REGEX "${_no}" REQUIRES bv)
+# a union met with a rule that is kept against every update
+add_multiline_repl_test(revision_pointwise-union_reads_the_run_with_a_kept_rule
+	"o8\\[1\\] := 1\n.*o8\\[2\\] := 1\n"
+	STDIN "run 3 steps o8[0]:bv[1] = 1 && G (u[t]:tau = i1[t]:tau & { G (o8[t]:bv[1] = o8[t-1]:bv[1] && o4[t]:bv[1] = 0) }:tau)\\n{ G (o9[t]:bv[1] = 0) }:tau | { G (o9[t]:bv[1] = 1) }:tau\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "o8\\[[12]\\] := 0|no update was performed|not supported|Error|Assertion|Aborted" REQUIRES bv)
+# a complement: o9 is not 1 for ever for some values of the inputs, and o8 keeps its 1
+string(REPLACE "@U@" "{ G (o8[t]:bv[1] = o8[t-1]:bv[1]) }:tau & { G (o9[t]:bv[1] = 1) }:tau'" _lines "${_since_then}")
+add_multiline_repl_test(revision_pointwise-union_reads_the_run_beside_a_complement
+	"o8\\[2\\] := 1\n.*o8\\[3\\] := 1\n"
+	STDIN "${_o8_follows}\\n${_lines}"
+	FAIL_REGEX "${_no}" REQUIRES bv)
+# an operand that depends on a step before step 0: refused, as a single update is,
+# and o8 goes on following i2
+string(REPLACE "@U@" "{ G (o8[t]:bv[1] = 1 && o9[t]:bv[1] = o8[t-3]:bv[1]) }:tau | { G (o8[t]:bv[1] = 1 && o9[t]:bv[1] = 1) }:tau" _lines "${_since_then}")
+add_multiline_repl_test(revision_pointwise-union_reads_the_run_before_its_start
+	"no update was performed.*o8\\[2\\] := 0\n.*o8\\[3\\] := 0\n"
+	STDIN "${_o8_follows}\\n${_lines}"
+	FAIL_REGEX "Updated specification|Error|Assertion|Aborted" REQUIRES bv)
+
 # --- a rule with a name beside one that reads ahead --------------------------
 # o5 follows i2, which is 1 at the steps 0 and 1, and the update, accepted at step
 # 0, keeps it from its second step on: o5 is 1 at every step. The rules hide behind
