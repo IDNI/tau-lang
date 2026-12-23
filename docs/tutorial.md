@@ -79,7 +79,8 @@ tau> realizable ana2() && ben()
 T
 ```
 
-`&&` between two rules means: the programs that both authors agree on.
+`&&` between two rules means that both must hold. What is left are the programs that both authors accept. (To see which rules
+stand against each other, type `explain ana() && ben()`.)
 
 ## 3. What must also be true
 
@@ -106,9 +107,12 @@ So the question found a rule that everybody meant and nobody wrote. Cara writes 
 
 ```
 tau> cara() := always (heat[t] = 1 -> button[t] = 1)
-tau> valid ana2() && ben() && cara() -> always (heat[t] = 1 -> button[t] = 1)
+tau> valid ana2() && ben() && cara() -> always (heat[t] = 1 <-> button[t] = 1 && window[t] = 0)
 T
 ```
+
+`<->` means "exactly when". The three rules together decide every case: the heating is on exactly when the button is pressed and the
+window is closed. Nothing is left open any more.
 
 **Make this a habit.** Write every program twice: once as rules, once as things that must also be true. The second list
 looks unnecessary, and it is the one that finds the faults.
@@ -155,8 +159,8 @@ always (
            && (wait[t] = 1 <-> window[t] = 1 && (button[t] = 1 || wait[t-1] = 1))))
 ```
 
-`<->` means "exactly when". The first two lines are for step 0, which has no step before it; a rule that looks back must
-say what happens there. Press once with the window open, and close it two steps later:
+A condition on the time stands in square brackets. The first two lines are for step 0, which has no step before it; a rule that looks
+back must say what happens there. Press once with the window open, and close it two steps later:
 
 | step | button | window | heat | wait |
 |---|---|---|---|---|
@@ -165,18 +169,23 @@ say what happens there. Press once with the window open, and close it two steps 
 | 2 | 0 | 0 | **1** | 0 |
 | 3 | 0 | 0 | 0 | 0 |
 
-What must also be true? *Every press is answered some day.* The word for "now or at some later step" is `sometimes`:
+What must also be true? *Every press is answered some day.* The word for "now or at some later step" is `sometimes`. Where `PROGRAM`
+stands below, type the program above, from `always` to the last bracket (`demo_0.2-memory_and_promises.tau` has the full lines):
 
 ```
-always (button[t] = 1 -> sometimes heat[t] = 1)
+tau> valid PROGRAM -> always (button[t] = 1 -> sometimes heat[t] = 1)
+F
 ```
 
-Does it follow from the program? `F`. The window may stay open for ever, and then the press waits for ever. That is not
-a fault of the program; the promise needs a condition. *If the window is closed again and again*, written
-`always sometimes window[t] = 0`, then every press is answered: `T`.
+The window may stay open for ever, and then the press waits for ever. That is not a fault of the program; the promise needs a
+condition. *If the window is closed again and again:*
 
-This is an answer about all inputs and about time without end. No number of tests can give it. The two questions, written out,
-are in `demo_0.2-memory_and_promises.tau`.
+```
+tau> valid PROGRAM && (always sometimes window[t] = 0) -> always (button[t] = 1 -> sometimes heat[t] = 1)
+T
+```
+
+This is an answer about all inputs and about time without end. No number of tests can give it.
 
 ## 5. Numbers
 
@@ -208,7 +217,8 @@ A second trap: `+` and `-` start again at 0 after the largest value, so 250 + 10
 ## 6. Rules that change while the program runs
 
 So far the rules were fixed before the start. But a rule is also a **value**. It has a type, `tau`, and a stream can carry it.
-One output is special: a rule that the program writes to `u` becomes a rule of the running program.
+One output is special: a rule that the program writes to `u` becomes a rule of the running program. `u` is built in and needs no
+declaration.
 
 ```
 tau> say : tau := in console
@@ -216,70 +226,95 @@ tau> run 4 steps always (u[t] = say[t] && (heat[t] = 1 <-> button[t] = 1 && wind
 ```
 
 The first half reads: *whatever is said becomes a rule.* The second half is the heating of part 3. We press the button at each
-step, with the window closed, and speak:
+step, with the window closed, and speak. A rule is typed as it stands, without quotes; `T` says nothing new. Tau asks for `button`,
+`say`, `window`, in this order.
 
 | step | somebody says | heat | why |
 |---|---|---|---|
 | 0 | `always heat[t] = 0` | 1 | a rule said now holds from the next step on |
 | 1 | `always (heat[t] = 1 && heat[t] = 0)` | 0 | the heating is off; what is said now has no program, and is not taken |
 | 2 | `always (button[t] = 1 && window[t] = 0 -> heat[t] = 1)` | 0 | still off |
-| 3 | `T` (nothing new) | 1 | the last rule said is kept |
+| 3 | `T` | 1 | the last rule said is kept |
 
 Nobody stopped the program, edited it, or started it again. And Tau did not simply throw the old rules away. At each step it looks
 for an output that keeps **the old and the new** rules. Only where there is none does the new rule win.
 
 ## 7. A rule nobody can remove
 
-A program that obeys everybody is dangerous. There should be a rule that no order can break: *never heat with the
-window open*. The first idea is a test: do not take an order that contradicts the rule.
+The program of part 6 obeys everybody. Somebody can say `always heat[t] = 1`, and it heats with the window open. We want a rule that
+no order can break: *never heat with the window open*. (The rule for the button is left out below to keep the lines short. It would
+stand beside the others, joined with `&&`.)
+
+**What you need to read the programs.** An order is a value, so rules are compared and joined as values here:
+
+| written | means |
+|---|---|
+| `{ always ... }:tau` | the rule in the braces, as a value |
+| `A & B` | both rules; for values, what `&&` is for rules written out |
+| `A = 0` | no program keeps the rule `A`. So `(A & B) = 0` says that `A` contradicts `B` |
+| `A <= B` | `A` implies `B`: whoever keeps `A` keeps `B` |
+| `u[t] = 0` | the order is refused: `0` has no program, and such a rule is never taken |
+| `C ? X : Y` | if `C` then `X`, else `Y` |
+
+**First try: test every order.** Refuse it if it contradicts the rule, else take it.
 
 ```
 always ((window[t] = 1 -> heat[t] = 0) &&
-        ((say[t] & { always (window[t] = 1 -> heat[t] = 0) }:tau) = 0 ? u[t] = 1 : u[t] = say[t]))
+        ((say[t] & { always (window[t] = 1 -> heat[t] = 0) }:tau) = 0 ? u[t] = 0 : u[t] = say[t]))
 ```
 
-`{ ... }:tau` is a rule used as a value. `&` is what two rules agree on. `= 0` says that no program is left: the order contradicts the
-rule. `A ? B : C` is "if A then B, else C", and `u[t] = 1` changes nothing. The window is open all the time, and somebody tries:
+The window is open all the time, and somebody tries:
 
 | step | somebody says | taken? | heat |
 |---|---|---|---|
 | 0 | `always heat[t] = 1` | no, it contradicts the rule | 0 |
 | 1 | `always u[t] = say[t]` | **yes** | 0 |
 | 2 | `always heat[t] = 1` | yes | 0 |
-| 3 | | | **1** |
+| 3 | `T` | | **1** |
 
-The order of step 1 says nothing about heating, so it contradicts nothing. It says "from now on, do whatever is said", and it
-replaces the test. The test protected the rule, and nothing protected the test.
+The order of step 1 does not speak of heating, so it contradicts nothing. It says "from now on, take whatever is said", and it
+replaces the test. **The test protected the rule, and nothing protected the test.**
 
-So the test must be part of what it protects. The program keeps what must stay as a value, in an output `ok`:
+**Second try: the test protects itself, too.** What must stay is kept as a value in an output, `ok`. It has three demands:
 
+1. `ok` stays as it is;
+2. every order that is taken implies `ok`;
+3. never heat with the window open.
+
+```
+tau> ok : tau := out console
+```
 ```
 always (ok[t] = { always (ok[t] = ok[-1] && u[t] <= ok[-1] && (window[t] = 1 -> heat[t] = 0)) }:tau
         && (window[t] = 1 -> heat[t] = 0)
         && (say[t] <= ok[t] ? u[t] = say[t] : u[t] = 0))
 ```
 
-`A <= B` between rules means that A implies B. In an order, `ok[-1]` is the value `ok` had at the step when the order was
-given. So `ok` holds three demands: *ok stays as it is; every order that is taken implies ok; never heat with the window open.*
-Whoever wants to change the program must repeat all three, and the second one asks the same of everybody after them.
+The first line puts the three demands into `ok`. The second line keeps the rule from the start. The third takes an order only if it
+implies `ok`. New is `ok[-1]`: **in an order, `-1` is the step at which the order was given.** So the demands say, to whoever gives an order: after
+your order, `ok` must still be what it was when you spoke, and every later order must imply it as well. A new order can come only
+through this door, and it has to leave the door as it is.
 
-The three orders above are now refused, and the heating stays off. An order that repeats the three demands and adds something new
-is taken:
+The three orders above are now refused, all three, since none of them implies `ok`. To be taken, an order repeats the three demands and adds
+what is new, here "heat whenever the window is closed":
 
 ```
 always (ok[t] = ok[-1] && u[t] <= ok[-1] && (window[t] = 1 -> heat[t] = 0) && (window[t] = 0 -> heat[t] = 1))
 ```
 
-Both programs are in `demo_0.4-a_rule_nobody_can_remove.tau`. Put "agent" for "heating" and "command" for "order", and you have a
-program that is told what to do in the same language it is written in, and cannot be talked out of its safety rule.
+Two things to keep in mind. An order that implies `ok` must also have a program, as in part 6; `F` implies everything and is still not taken.
+And only what stands in `ok` is protected: an order that is taken may change all the rest, so put into `ok` whatever must never change.
+
+Both programs are in `demo_0.4-a_rule_nobody_can_remove.tau`. Put "agent" for "heating" and "command" for "order": the agent is told
+what to do in the same language it is written in, and no command removes its safety rule.
 
 ## 8. Now you
 
 A workshop has a door. `card` is 1 when somebody holds a good card to the reader, `fire` is 1 when there is an alarm, and `open` is the
-door. (`card` and `fire` are not special names; declare them as in part 1.)
+door. Declare them as in part 1; you may choose other names.
 
 1. Three people write one rule each: a good card opens the door; in an alarm the door is open; at night nobody gets in (add an input `night`).
-2. Do the three fit together? If not, who should give way? Correct that rule.
+2. Do the three fit together? If not, who should give way, and where? Correct the rules; it may be more than one.
 3. Write two things that must also be true, for example *the door opens only for a card or an alarm*. Does each follow? If not, which rule is missing?
 4. Run it for five steps, once with an alarm at night.
 5. Let the rules change while it runs, and make sure that nobody can remove "in an alarm the door is open".

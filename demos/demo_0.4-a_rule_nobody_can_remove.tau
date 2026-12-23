@@ -8,8 +8,9 @@ say    : tau := in console
 
 # The program below obeys whoever speaks, except where an order contradicts
 # "never heat with the window open". `{ ... }:tau` is a rule used as a value,
-# `&` is what two rules agree on, and 0 is the rule no program keeps. So
-# `(say[t] & {R}:tau) = 0` reads: the order contradicts R.
+# `&` between two such values asks for both, and 0 is the rule no program keeps.
+# So `(say[t] & {R}:tau) = 0` reads: the order contradicts R. A 0 written to `u`
+# is not taken, so `u[t] = 0` refuses the order.
 #
 # Step 0: "heat always" contradicts R and is not taken.
 # Step 1: "from now on, do whatever is said" does not contradict R. It is
@@ -17,7 +18,7 @@ say    : tau := in console
 # Step 2: "heat always" is taken now.
 # Step 3: the window is open, and it heats. The rule is gone.
 
-run 4 steps always ((window[t] = 1 -> heat[t] = 0) && ((say[t] & { always (window[t] = 1 -> heat[t] = 0) }:tau) = 0 ? u[t] = 1 : u[t] = say[t]))
+run 4 steps always ((window[t] = 1 -> heat[t] = 0) && ((say[t] & { always (window[t] = 1 -> heat[t] = 0) }:tau) = 0 ? u[t] = 0 : u[t] = say[t]))
 always heat[t] = 1
 1
 always u[t] = say[t]

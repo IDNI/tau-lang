@@ -43,11 +43,13 @@ valid ana2() && ben() -> always !(heat[t] = 1 && window[t] = 1)
 
 valid ana2() && ben() -> always (heat[t] = 1 -> button[t] = 1)
 
-# So the question found a missing rule. Cara adds it, and now it follows.
+# So the question found a missing rule, and Cara adds it. Do the rules say all
+# now? Then they decide the heating in every case: it is on exactly when the
+# button is pressed and the window is closed. T.
 
 cara() := always (heat[t] = 1 -> button[t] = 1)
 realizable ana2() && ben() && cara()
-valid ana2() && ben() && cara() -> always (heat[t] = 1 -> button[t] = 1)
+valid ana2() && ben() && cara() -> always (heat[t] = 1 <-> button[t] = 1 && window[t] = 0)
 
 # Run the three rules for four steps. Each step asks for the button, then for
 # the window (inputs are asked in alphabetical order).

@@ -17,7 +17,7 @@ set(_T ": T[\r\n]")
 set(_F ": F[\r\n]")
 
 # Ana, Ben, both, Ana's second rule with Ben, the two claims, the missing rule,
-# the claim again; then the run, where only a press with the window closed heats.
+# the claim that the rules now decide every case; then the run, where only a press with the window closed heats.
 tutorial_demo_test(0.1-rules_of_two_people
 	"${_T}" "${_T}" "${_F}" "${_T}" "${_T}" "${_F}" "${_T}" "${_T}"
 	"heat\\[0\\] := 1" "heat\\[1\\] := 0" "heat\\[2\\] := 0" "heat\\[3\\] := 1")
