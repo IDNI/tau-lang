@@ -468,7 +468,7 @@ foreach(_type "bv[1]" "sbf")
 endforeach()
 # A counter that the update sets back to 0 after each 0 of i2: 1 0 1 1 1 0 1.
 add_multiline_repl_test(revision_goals-a_counter_goes_on_after_a_condition
-	"o2\\[1\\] *:= 1\n.*o2\\[2\\] *:= 0\n.*o2\\[3\\] *:= 1\n.*o2\\[4\\] *:= 2\n.*o2\\[5\\] *:= 3\n.*o2\\[6\\] *:= 0\n"
+	"o2\\[1\\] *:= [{]? ?1 ?[}]?\n.*o2\\[2\\] *:= [{]? ?0 ?[}]?\n.*o2\\[3\\] *:= [{]? ?1 ?[}]?\n.*o2\\[4\\] *:= [{]? ?2 ?[}]?\n.*o2\\[5\\] *:= [{]? ?3 ?[}]?\n.*o2\\[6\\] *:= [{]? ?0 ?[}]?\n"
 	STDIN "run 7 steps G(u[t] = i1[t]) && G([t > 0] -> o2[t]:bv[3] = o2[t-1]:bv[3] + {1}:bv[3]) && o2[0]:bv[3] = 0 && G(o1[t]:bv[1] = i2[t]:bv[1])\\nG(i2[t-1]:bv[1] = 0 -> o2[t]:bv[3] = 0)\\n1\\nF\\n0\\nF\\n1\\nF\\n1\\nF\\n1\\nF\\n0\\nF\\n1\\nq\\nq\\n"
 	FAIL_REGEX "could not be decided|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
 
