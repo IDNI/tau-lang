@@ -557,6 +557,28 @@ add_repl_test(definitions-fixed_point_term_call_valid
 	"g[0](x) := 0. g[n](x) := g[n-1](x)'. valid (g(y) fallback last) = 1"
 	"%[0-9]+: T[\r\n]" FAIL_REGEX "${_fp_fail}" TIMEOUT 60)
 
+# The argument of a fixed point call may fold: {3}:bv[2], a | a' and x | x'
+# are 1. The steps of p are T, F, F, ..., those of f are T, F, F, T, T, ... and
+# those of g({3}) are 1, so the values are F, T and 1. The enumeration took the
+# folding of the argument for a step of the recurrence and never ended.
+set(_fp_folded_p "p[0](x:bv[2]) := T. p[n](x:bv[2]) := p[n-1](x) && x != x")
+add_repl_test(definitions-fixed_point_folded_argument
+	"${_fp_folded_p}. valid !p({3}:bv[2])" "%[0-9]+: T[\r\n]"
+	FAIL_REGEX "${_fp_fail}" TIMEOUT 60 REQUIRES bv)
+add_repl_test(definitions-fixed_point_folded_argument_sat
+	"${_fp_folded_p}. sat p({0}:bv[2])" "%[0-9]+: F[\r\n]"
+	FAIL_REGEX "${_fp_fail}" TIMEOUT 60 REQUIRES bv)
+set(_fp_folded_f "f[0](x:sbf) := T. f[1](x:sbf) := F. f[n](x:sbf) := f[n-1](x) || !f[n-2](x)")
+add_repl_test(definitions-fixed_point_folded_argument_two_back
+	"${_fp_folded_f}. valid f({a|a'}:sbf)" "%[0-9]+: T[\r\n]"
+	FAIL_REGEX "${_fp_fail}" TIMEOUT 60)
+add_repl_test(definitions-fixed_point_folded_argument_quantified
+	"${_fp_folded_f}. valid all x:sbf f(x | x')" "%[0-9]+: T[\r\n]"
+	FAIL_REGEX "${_fp_fail}" TIMEOUT 60)
+add_repl_test(definitions-fixed_point_folded_argument_term
+	"g[0](x:bv[2]):bv[2] := x. g[n](x:bv[2]):bv[2] := g[n-1](x) & x. valid g({3}:bv[2]):bv[2] = {3}:bv[2]"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "${_fp_fail}" TIMEOUT 60 REQUIRES bv)
+
 # A decision reads a call at a constant index down to its base case, as
 # normalize does: the time check of the formula expands the calls with the
 # hooks off, and must still fold each index n-1 to a number, or f[1-1]
