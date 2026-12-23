@@ -1489,3 +1489,90 @@ add_repl_test(definitions-untyped_function_in_a_constant_at_two_types
 add_repl_test(definitions-untyped_function_in_a_constant_through_another
 	"k() := 1. h() := k()'. valid { G o1[t]:sbf = h() }:tau = { G o1[t]:sbf = 0 }:tau"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|rror|failed|closed" NO_TRACE)
+# An order in a body without types is the order of the type the constant gives it:
+# of the numbers in bv[2] and int[4], `a & b' = 0` in sbf.
+function(untyped_order_test name body values verdict)
+	if(verdict STREQUAL T)
+		set(_other F)
+	else()
+		set(_other T)
+	endif()
+	add_repl_test(definitions-untyped_order_in_a_constant_${name}
+		"p() := ${body}. sat { p() && ${values} }:tau != 0"
+		"%1: ${verdict}[\r\n]"
+		FAIL_REGEX "%1: ${_other}|rror|failed|closed|invalid" NO_TRACE
+		REQUIRES bv)
+endfunction()
+set(_1_2 "o1[0]:bv[2] = {1}:bv[2] && o2[0]:bv[2] = {2}:bv[2]")
+set(_2_1 "o1[0]:bv[2] = {2}:bv[2] && o2[0]:bv[2] = {1}:bv[2]")
+set(_2_2 "o1[0]:bv[2] = {2}:bv[2] && o2[0]:bv[2] = {2}:bv[2]")
+untyped_order_test(less_or_equal "G o1[t] <= o2[t]" "${_1_2}" T)
+untyped_order_test(less_or_equal_broken "G o1[t] <= o2[t]" "${_2_1}" F)
+untyped_order_test(less "G o1[t] < o2[t]" "${_1_2}" T)
+untyped_order_test(less_than_itself "G o1[t] < o2[t]" "${_2_2}" F)
+untyped_order_test(greater "G o1[t] > o2[t]" "${_2_1}" T)
+untyped_order_test(greater_broken "G o1[t] > o2[t]" "${_1_2}" F)
+untyped_order_test(greater_or_equal "G o1[t] >= o2[t]" "${_2_1}" T)
+untyped_order_test(greater_or_equal_broken "G o1[t] >= o2[t]" "${_1_2}" F)
+untyped_order_test(negated "G !(o1[t] <= o2[t])" "${_2_1}" T)
+untyped_order_test(negated_broken "G !(o1[t] <= o2[t])" "${_1_2}" F)
+untyped_order_test(interval "G {1} <= o1[t] <= {2}" "${_2_1}" T)
+untyped_order_test(interval_broken "G {1} <= o1[t] <= {2}"
+	"o1[0]:bv[2] = {3}:bv[2]" F)
+untyped_order_test(ahead "G o1[t+1] <= o2[t]"
+	"o1[1]:bv[2] = {1}:bv[2] && o2[0]:bv[2] = {2}:bv[2]" T)
+untyped_order_test(ahead_broken "G o1[t+1] <= o2[t]"
+	"o1[1]:bv[2] = {2}:bv[2] && o2[0]:bv[2] = {1}:bv[2]" F)
+untyped_order_test(back "G ([t > 0] -> o1[t-1] <= o2[t])"
+	"o1[0]:bv[2] = {1}:bv[2] && o2[1]:bv[2] = {2}:bv[2]" T)
+untyped_order_test(back_broken "G ([t > 0] -> o1[t-1] <= o2[t])"
+	"o1[0]:bv[2] = {2}:bv[2] && o2[1]:bv[2] = {1}:bv[2]" F)
+untyped_order_test(signed "G o1[t] >= 0" "o1[0]:int[4] = {1}:int[4]" T)
+untyped_order_test(signed_broken "G o1[t] >= 0" "o1[0]:int[4] = {-1}:int[4]" F)
+untyped_order_test(sets "G o1[t] <= o2[t]" "o1[0]:sbf = 0 && o2[0]:sbf = 1" T)
+untyped_order_test(sets_broken "G o1[t] <= o2[t]"
+	"o1[0]:sbf = 1 && o2[0]:sbf = 0" F)
+untyped_order_test(through_another "G o1[t] <= o2[t]. q() := p()"
+	"q() && ${_1_2}" T)
+untyped_order_test(beside_a_function "G o1[t] <= o2[t]"
+	"${_1_2} && (ex f all x:sbf f(x) = x)" T)
+# an index is folded and the order is not
+untyped_order_test(indexed "T. r[0]() := T. r[n]() := r[n-1]() && o1[n] <= o2[n]"
+	"r[2]() && o1[1]:bv[2] = {1}:bv[2] && o2[1]:bv[2] = {2}:bv[2]" T)
+untyped_order_test(indexed_broken
+	"T. r[0]() := T. r[n]() := r[n-1]() && o1[n] <= o2[n]"
+	"r[2]() && o1[1]:bv[2] = {2}:bv[2] && o2[1]:bv[2] = {1}:bv[2]" F)
+# a call without an index is the fixed point, whose order waits for the type too
+untyped_order_test(fixed_point "T. r[0]() := o1[t] <= o2[t]. r[n]() := r[n-1]()"
+	"(G r()) && ${_1_2}" T)
+untyped_order_test(fixed_point_broken
+	"T. r[0]() := o1[t] <= o2[t]. r[n]() := r[n-1]()" "(G r()) && ${_2_1}" F)
+untyped_order_test(fixed_point_signed
+	"T. r[0]() := o1[t] >= 0. r[n]() := r[n-1]()"
+	"(G r()) && o1[0]:int[4] = {1}:int[4]" T)
+untyped_order_test(fixed_point_signed_broken
+	"T. r[0]() := o1[t] >= 0. r[n]() := r[n-1]()"
+	"(G r()) && o1[0]:int[4] = {-1}:int[4]" F)
+# A definition that calls itself ends where the hooks fold its body: `0 = 0` and
+# `0 <= 0` are true in every type, and `x ^ x` is 0.
+untyped_order_test(ends_by_a_fold
+	"h(1) && (G o1[t] <= o2[t]). h(x) := x = 0 || h(0)" "${_1_2}" T)
+untyped_order_test(ends_by_a_fold_broken
+	"h(1) && (G o1[t] <= o2[t]). h(x) := x = 0 || h(0)" "${_2_1}" F)
+untyped_order_test(ends_by_a_fold_of_sets
+	"h(1) && (G o1[t] <= o2[t]). h(x) := x = 0 || h(0)"
+	"o1[0]:sbf = 0 && o2[0]:sbf = 1" T)
+untyped_order_test(ends_by_a_fold_of_an_argument
+	"h(1) && (G o1[t] <= o2[t]). h(x) := x = 0 || h(x ^ x)" "${_1_2}" T)
+untyped_order_test(ends_by_a_fold_of_an_order
+	"h(1) && (G o1[t] <= o2[t]). h(x) := x <= 0 || h(0)" "${_1_2}" T)
+# the constant is the one with the body written out, also under an operation
+add_repl_test(definitions-untyped_order_in_a_constant_is_its_body
+	"p() := G o1[t] <= o2[t]. sat { p() && o1[0]:bv[2] = {1}:bv[2] }:tau = { (G o1[t]:bv[2] <= o2[t]:bv[2]) && o1[0]:bv[2] = {1}:bv[2] }:tau"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|rror|failed|closed" NO_TRACE REQUIRES bv)
+add_repl_test(definitions-untyped_order_in_a_constant_beside_a_complement
+	"p() := G o1[t] <= o2[t]. sat ({ p() && ${_1_2} }:tau & { G o3[t]:sbf = 0 }:tau') != 0"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|rror|failed|closed" NO_TRACE REQUIRES bv)
+add_repl_test(definitions-untyped_order_in_a_constant_not_outside_it
+	"p() := G o1[t] <= o2[t]. sat ({ p() && ${_1_2} }:tau & { (G o1[t]:bv[2] <= o2[t]:bv[2]) && ${_1_2} }:tau') != 0"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|rror|failed|closed" NO_TRACE REQUIRES bv)

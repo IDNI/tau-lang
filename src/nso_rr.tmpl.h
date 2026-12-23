@@ -375,11 +375,11 @@ tref nso_rr_apply(const rewriter::rule& r, const tref& n) {
 	// replayed after the setting flips. Construction hooks also matter
 	// independently of widening: substituting identical arguments in
 	// x = y folds it to T only when the caller enables hooks.
-	using cache_t = std::map<std::tuple<rewriter::rule, tref, bool, bool>,
+	using cache_t = std::map<std::tuple<rewriter::rule, tref, bool, int>,
 		tref>;
 	static cache_t& cache = tree<node>::template create_cache<cache_t>();
 	const bool widening = pack_widening_active<node>();
-	const bool hooks = tree<node>::use_hooks;
+	const int hooks = hooks_state<node>();
 	if (auto it = cache.find({r, n, widening, hooks}); it != cache.end()) {
 		if (rule_counting) count_rule_application(it->second);
 		return it->second;
@@ -440,10 +440,10 @@ tref nso_rr_apply_unless_earlier(const rewriter::rules& rs, size_t i,
 	// n in other lists too), and on the settings nso_rr_apply(rule, n)
 	// keys on, for the same reasons.
 	using cache_t = std::map<std::tuple<rewriter::rule, rewriter::rules,
-		tref, bool, bool>, tref>;
+		tref, bool, int>, tref>;
 	static cache_t& cache = tree<node>::template create_cache<cache_t>();
 	const bool widening = pack_widening_active<node>();
-	const bool hooks = tree<node>::use_hooks;
+	const int hooks = hooks_state<node>();
 	rewriter::rules earlier_rules;
 	earlier_rules.reserve(earlier.size());
 	for (size_t j : earlier) earlier_rules.push_back(rs[j]);
@@ -524,11 +524,11 @@ template <NodeType node>
 tref nso_rr_apply(const rewriter::rules& rs, tref n) {
 #ifdef TAU_CACHE
 	// A hit bypasses the single-rule cache. Use both settings here too.
-	using cache_t = std::map<std::tuple<rewriter::rules, tref, bool, bool>,
+	using cache_t = std::map<std::tuple<rewriter::rules, tref, bool, int>,
 		tref>;
 	static cache_t& cache = tree<node>::template create_cache<cache_t>();
 	const bool widening = pack_widening_active<node>();
-	const bool hooks = tree<node>::use_hooks;
+	const int hooks = hooks_state<node>();
 	// A hit here would skip every rule application below; while rules
 	// are counted, the applications run and hit their own cache instead.
 	if (!rule_counting)

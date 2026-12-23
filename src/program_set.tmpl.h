@@ -537,17 +537,14 @@ result<tref> expand_literal(tref spec) {
 			{{label::value, truncate_for_message(tau::get(spec).to_str())}});
 	if (!tau::get(spec).find_top(is<node, tau::ref>))
 		return r.with_value(spec);
-	// An indexed definition reaches its base case only when the hooks fold
-	// the offset of each call (is_tau_closed).
-	use_hooks_guard<node> hooks_on(true);
 	// the bodies read ahead as the constant does (apply_defs_to_constant)
 	tau_constant_shift_scope constant_shift(true);
-	TAU_TRY(spec, apply_defs_to_spec<node>(spec));
+	TAU_TRY(spec, apply_session_defs_to_constant<node>(spec));
 	if (tref ref = tau::get(spec).find_top(is<node, tau::ref>))
 		return r.with_error(code::not_found, "unresolved function or "
 			"predicate symbol: no definition applies to it",
 			{{label::value, truncate_for_message(TAU_TO_STR(ref))}});
-	return applied_bodies_typed<node>(spec);
+	return r.with_value(spec);
 }
 
 // The literal @p spec prepared as a specification is for a decision, or
