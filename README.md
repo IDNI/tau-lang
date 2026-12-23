@@ -3496,11 +3496,11 @@ nonzero exactly when `u` has at least two bits.
 
 ```
 qelim ex x:bv[8] ((x & a) != 0 && (x' & b) != 0).
+%1: b:bv[8] != 0 && (a|b)&(a|b-{ 1 }:bv[8]) != 0 && a:bv[8] != 0
 ```
 
-gives a formula that says `a != 0`, `b != 0` and
-`(a|b) & ((a|b) - {1}:bv[8]) != 0`. This works for up to three inequations that
-compete for a variable. With more of them, or when the quantifier stands inside
+(`-` binds looser than `|`, so `a|b-{ 1 }` is `(a|b) - { 1 }`.) This works for
+up to three inequations that compete for a variable. With more of them, or when the quantifier stands inside
 another one that stays, the quantifier may stay in the printed formula, and
 `qelim` then warns that it does. `n` and the commands that decide a formula do
 not write such subtractions.
