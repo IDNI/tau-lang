@@ -466,9 +466,10 @@ private:
 	/// @brief After a line: keeps the types and directions of the
 	/// streams the session declares or its definitions use (as this line
 	/// left them for the streams it declared or defined, in @p
-	/// before.kept, and as they were before it otherwise) and drops every
-	/// other stream's: what type inference found for a stream a command
-	/// only uses ends with that command.
+	/// before.kept, and as they were before it otherwise), and those of
+	/// the internal streams of a run while the session holds one, and drops
+	/// every other stream's: what type inference found for a stream a
+	/// command only uses ends with that command.
 	void forget_inferred_stream_types(const stream_types_before& before);
 	/// @brief Adds to @p names the stream a declaration @p t names and
 	/// the streams the formula or definition @p t uses.
