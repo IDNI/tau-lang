@@ -499,6 +499,24 @@ add_multiline_repl_test(revision_pointwise-this_after_a_revised_clause_of_a_term
 	FAIL_REGEX "o3\\[2\\] *:= [^\n]*o4\\[t\\](:bv\\[1\\])? = 0|w_ps|Assertion|Aborted"
 	REQUIRES bv)
 
+# A complement the run has met is gone at the next update, and `this` is exact:
+# at step 1 the input is {G o4 = 1} or {G o5 = 1}, which is not the value the
+# complement predicts there (the run takes 0), so the program is outside
+# {G o2 = 0} whatever o2 is. The prediction of a later step reads the step
+# before it, which is no reason to ask for the goal a step later.
+foreach(_case "beside_a_revised_rule|{ always o2[t]:bv[1] = 0 }:tau' & { always o4[t]:bv[1] = 0 }:tau|4"
+	"beside_a_new_rule|{ always o2[t]:bv[1] = 0 }:tau'|5")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _value)
+	list(GET _case 2 _o)
+	add_multiline_repl_test(revision_pointwise-a_complement_the_input_met_is_gone_${_name}
+		"o3\\[2\\] *:= [^\n]*o${_o}\\[t\\](:bv\\[1\\])?(' = 0| = 1)[^\n]*\n.*o${_o}\\[3\\] *:= 1"
+		STDIN "run 4 steps G(u[t] = i1[t] && o1[t]:bv[1] = 1 && o3[t]:tau = this[t])\\n${_value}\\n{ always o${_o}[t]:bv[1] = 1 }:tau\\nF\\nF\\nq\\nq\\n"
+		FAIL_REGEX "o3\\[2\\] *:= [^\n]*o2\\[t\\]|no exact written form|w_ps|Assertion|Aborted"
+		REQUIRES bv)
+endforeach()
+
 # A union or complement value beside another statement is shown as written, in
 # either order of the two: the check that each clause of the value is still one
 # of the specification took the clause that stands first for another one.

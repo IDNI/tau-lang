@@ -8904,25 +8904,33 @@ static bool goal_depends_on_start(tref st) {
 // operator, or when j is before @p start or the body reads a step before
 // @p start (a value played before the obligation began, under a
 // specification the obligation was not part of, is no witness of it).
+// A lag on a program-set stream starts no goal later (body_max_lookback): the
+// compiled complement of a tau value guards its reads of the step before by
+// time constraints, and its first step reads the predicted constant instead.
 template <NodeType node>
 static tref goal_body_at(tref st, int_t j, int_t start) {
 	using tau = tree<node>;
 	if (j < start) return nullptr;
 	tref body = tau::trim2(st);
 	if (goal_body_nests_temporal<node>(body)) return nullptr;
-	trefs io_vars = tau::get(body).select_top(
-		is_child<node, tau::io_var>);
-	if (get_max_shift<node>(io_vars) > j - start) return nullptr;
-	auto at = fm_at_time_point<node>(body, io_vars, j);
-	if (!at.has_value() || !at.value()) return nullptr;
+	trefs visible;
+	for (tref v : tau::get(body).select_top(is_child<node, tau::io_var>))
+		if (!is_program_set_stream(get_var_name<node>(v)))
+			visible.push_back(v);
+	if (get_max_shift<node>(visible) > j - start) return nullptr;
+	// the time constraints first: a read that one of them rules out at
+	// step j is gone, and is not taken for a value never played
 	subtree_map<node, tref> ctns;
-	for (tref c : tau::get(at.value()).select_top(
-		is_child<node, tau::constraint>))
+	for (tref c : tau::get(body).select_top(is_child<node, tau::constraint>))
 		ctns.emplace(c, ctn_holds_at<node>(tau::get(c).first(), j)
 			? tau::_T() : tau::_F());
-	tref fm = at.value();
-	if (!ctns.empty()) fm = rewriter::replace<node>(fm, ctns);
-	return fm;
+	if (!ctns.empty()) {
+		use_hooks_guard<node> hooks_on(true);
+		body = rewriter::replace<node>(body, ctns);
+	}
+	auto at = fm_at_time_point<node>(body, tau::get(body).select_top(
+		is_child<node, tau::io_var>), j);
+	return at.has_value() ? at.value() : nullptr;
 }
 
 // What a goal body taken at a step (goal_body_at) says after step @p j,
