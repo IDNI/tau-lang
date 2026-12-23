@@ -1731,7 +1731,7 @@ std::optional<typename Node::constant> pack_codegen_constant(tref type_tree,
 				return;
 			if (auto x = ba_descriptor<BA, Node>
 				::codegen_constant(type_tree, text))
-					out = typename Node::constant(std::move(*x));
+					out.emplace(std::move(*x));
 		}
 	});
 	return out;
