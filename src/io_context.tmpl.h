@@ -100,7 +100,8 @@ inline std::optional<named_input_line> read_named_input_line(
 	while (at < line.size() && name_char(line[at])) ++at;
 	if (at == name || std::isdigit(static_cast<unsigned char>(line[name]))
 		|| at == line.size() || line[at] != '[') return std::nullopt;
-	named_input_line r{ line.substr(name, at - name) };
+	named_input_line r;
+	r.stream = line.substr(name, at - name);
 	const size_t digits = ++at;
 	while (at < line.size()
 		&& std::isdigit(static_cast<unsigned char>(line[at])))

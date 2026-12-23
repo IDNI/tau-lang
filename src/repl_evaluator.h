@@ -208,13 +208,14 @@ private:
 		/// The continue/quit gate, or a value for a console input stream.
 		enum kind_t { continue_or_quit, stream_value } kind;
 		std::string label; ///< prompt text shown while awaiting the answer
-		std::string name; ///< name of the stream asked for; stream_value only
 		/// Stream the answer is written to.
 		std::shared_ptr<repl_pending_input_stream> stream; // stream_value only
 		/// Time point the stream waits at.
 		size_t time_point = 0; // stream_value only
 		/// BA type of the value; null for a tuple-typed (ADT) stream.
 		tref type_tree = nullptr; // stream_value only: for incomplete check
+		/// The name of the stream asked for.
+		std::string name = {}; // stream_value only
 	};
 
 	// commands

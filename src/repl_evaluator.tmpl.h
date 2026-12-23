@@ -1859,7 +1859,7 @@ void repl_evaluator<BAs...>::continue_running(
 					type_tree = get_ba_type_tree<node>(tid);
 				}
 				pending_request asked{ pending_request::stream_value,
-					lbl.str(), name, rp, tp, type_tree };
+					lbl.str(), rp, tp, type_tree, name };
 				if (auto given = running->named.take(name, tp)) {
 					out << asked.label << *given << "\n";
 					rp->set(*given);
