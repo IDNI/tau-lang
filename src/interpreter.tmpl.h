@@ -7297,7 +7297,11 @@ static tref for_every_missing_value(tref f, const int_t t,
 // what the part asks beside its executable form, which is asked from step
 // @p ut on and reads no step before @p start. Of these, only those that read a
 // stream at step @p t or later: one that reads played steps alone was asked
-// when they were played. With @p played_too, those are given as well. A step
+// when they were played. With @p played_too, those are given as well. With
+// @p conditions, one about step @p t or later that reads steps before @p start alone
+// is given too: nobody asked it when they were played, and it says whether the part
+// can be kept here (`o1[t] = i1[t-1] && (i1[t-1] = 1 || [t != 2])` at step 2, from
+// which the revision holds). A step
 // before @p t is read at its value in @p values. A conjunct that reads there a
 // value the run does not have (an input no step read, a step the run no longer
 // keeps) is asked for every such value (for_every_missing_value), and left out at
@@ -7305,7 +7309,7 @@ static tref for_every_missing_value(tref f, const int_t t,
 template <NodeType node>
 static result<trefs> first_steps_of_body(tref body, const int_t t,
 	const int_t ut, const int_t start, const assignment<node>& values,
-	const bool played_too = false)
+	const bool played_too = false, const bool conditions = false)
 {
 	using tau = tree<node>;
 	result<trefs> r;
@@ -7329,10 +7333,11 @@ static result<trefs> first_steps_of_body(tref body, const int_t t,
 			const int_t shift = get_io_var_shift<node>(v);
 			last = last ? std::min(*last, shift) : shift;
 		}
-		for (int_t u = played_too ? start
-			: std::max(start, t + last.value_or(0));
-			u < ut; ++u)
+		for (int_t u = played_too ? start : std::max(start, t); u < ut; ++u)
 		{
+			const int_t read = u - last.value_or(0);
+			if (!played_too && read < t && !(conditions && read < start))
+				continue;
 			TAU_TRY(tref at_u, update_to_time_point<node>(
 				decide_reads_before_zero<node>(c, u), u));
 			if (tau::get(at_u).equals_T()) continue;
@@ -7498,8 +7503,11 @@ result<tref> interpreter<node>::revised_step_(const htrefs& alts,
 		}
 		if (k < alts.size())
 			for (tref body : always_bodies_of<node>(alts[k]->get())) {
+				// where a condition does not hold, the alternatives after
+				// this one play
 				TAU_TRY(trefs cs, first_steps_of_body<node>(body, t,
-					ut, start, values));
+					ut, start, values, false,
+					rules && k + 1 < ctns.size()));
 				asked.insert(asked.end(), cs.begin(), cs.end());
 			}
 		return r.with_value(asked.size() == 1 ? asked.front()

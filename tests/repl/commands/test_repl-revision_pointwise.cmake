@@ -1410,6 +1410,25 @@ foreach(_first "by_position@o7[1]:bv[1] = 1"
 		REQUIRES bv hostfs)
 endforeach()
 
+# An update of its first step wins there over a rule that looks back, also when the
+# rule could be kept for other values: whether it can is decided by an input played
+# before the update. o2 is i2 of the step before, which is 1 2 1 2 1, but 3 at the
+# step the last update takes effect at; where i2 was 3 before it, nothing changes.
+foreach(_case "first@{1} 2 {1} 2 {1}@o2\\[1\\] *:= { 1 }\n.*o2\\[2\\] *:= 3\n.*o2\\[3\\] *:= { 1 }\n.*o2\\[4\\] *:= 2\n"
+	"kept@{1} 3 {1} 2 {1}@o2\\[1\\] *:= { 1 }\n.*o2\\[2\\] *:= 3\n.*o2\\[3\\] *:= { 1 }\n.*o2\\[4\\] *:= 2\n")
+	string(REPLACE "@" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _inputs)
+	list(GET _case 2 _expected)
+	string(REPLACE " " "\\n" _inputs "${_inputs}")
+	string(REPLACE "{\\n" "{ " _inputs "${_inputs}")
+	add_raw_repl_test(revision_pointwise-update_of_its_first_step_over_a_rule_that_looks_back_${_name}
+		"printf 'G (o2[t]:bv[2] = i2[t-1]:bv[2])\\nG ([t = 0] -> o2[t]:bv[2] = {3}:bv[2])\\nF\\nF\\nF\\n' > over_a_rule_${_name}_i0.txt; printf '${_inputs}\\n' > over_a_rule_${_name}_i2.txt; printf 'i0 : tau := in file(\"over_a_rule_${_name}_i0.txt\")\\ni2 : bv[2] := in file(\"over_a_rule_${_name}_i2.txt\")\\nrun 5 steps G (u[t]:tau = i0[t]:tau) && G (o4[t]:bv[2] = i2[t]:bv[2]) && G ([t > 0] -> o2[t]:bv[2] = i2[t-1]:bv[2])\\nq\\n' | ${TAU_RUN}; r=$?; rm -f over_a_rule_${_name}_i0.txt over_a_rule_${_name}_i2.txt; exit $r"
+		"${_expected}"
+		FAIL_REGEX "Error|no update was performed|Assertion|Aborted"
+		REQUIRES bv hostfs)
+endforeach()
+
 # An update that relates two fixed steps asks nothing at the first of them: the
 # later output is still to be chosen. Where the rule `o5 = i9` agrees with it, the
 # rule is kept at every step; elsewhere it gives way at the later step only.

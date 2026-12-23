@@ -197,6 +197,10 @@ leaves the revision number alone.
 - An implication that keeps a part as it was must hold on every trace. Inputs are read
   as outputs there; under "for all inputs" an update that matters for some inputs
   only would count as implied.
+- A clause of an alternative that reads only steps before the revision is a condition on
+  that alternative: nobody asked it when those steps were played. `o1[t] = i1[t-1] &&
+  (i1[t-1] = 1 || [t != 2])`, the rule beside an update of step 2 that asks o1 = 1, plays
+  at step 2 only where i1 was 1 at step 1.
 - A rule is asked at the step it speaks of. One that is written about a step before the
   one being played (a rule delayed with a neighbour that reads ahead, [time.md](time.md))
   has its values played already, and is lost to an update that says nothing of it.
