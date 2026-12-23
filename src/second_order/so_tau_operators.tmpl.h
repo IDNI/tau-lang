@@ -300,14 +300,21 @@ struct operator_translation {
 		case tau::wff_ex: case tau::wff_all: {
 			// the operator is bound by the quantifier over its first variable
 			if (ranges.contains(c.first())) return r();
-			// a variable of time binds nothing free: such a block is not read
 			for (tref v : trefs(get_free_vars<node>(c.second())))
 				if (tau::subtree_equals(v, c.first())) {
 					const vid x = id_of(c.first());
 					const fid m = r();
 					return c.is(tau::wff_ex) ? g.ex({ x }, m) : g.all({ x }, m);
 				}
-			return opaque(w);
+			// a variable that occurs nowhere says nothing, since no algebra is
+			// empty; one of time occurs where nothing is free, and such a block
+			// is not read
+			if (!tau::get(c.first()).is(tau::variable)) return opaque(w);
+			if (const std::string x = get_var_name<node>(c.first());
+				tau::get(c.second()).find_top([&x](tref n) {
+					return tau::get(n).is(tau::variable)
+						&& get_var_name<node>(n) == x; })) return opaque(w);
+			return r();
 		}
 		case tau::bf_eq:
 			return here() ? g.eq(term(c.first()), term(c.second())) : opaque(w);
