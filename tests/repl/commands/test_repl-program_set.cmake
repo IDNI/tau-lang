@@ -1054,3 +1054,30 @@ add_repl_test(program_set-lookback_in_a_definition_meets_the_other
 	"sat (${_ps_lookback_in_a_rule}) != 0"
 	"%1: T\n" FAIL_REGEX "%1: F|${TAU_REPL_DEFAULT_FAIL_REGEX}" NO_TRACE
 	REQUIRES ltlsynt sbf)
+
+# An until, a since or a release beside an always statement is asked at one
+# step only, also when an operand reads back and the complement of the other
+# one writes its always part out: a set is equal to itself, spelled with the
+# read one step earlier, and solve gives it back. Each pair below is one set.
+set(_ps_beside_always "(always o1[t]:bv[1] = 0)")
+foreach(_case
+	"until|(o3[t+1]:bv[1] = 1) U (o2[t]:bv[1] = 1)|((o3[t]:bv[1] = 1) || [t < 1]) U ((o2[t-1]:bv[1] = 1) && [t >= 1])"
+	"since|(o3[t]:bv[1] = 1) S (o2[t+1]:bv[1] = 1)|o2[1]:bv[1] = 1"
+	"release|(o3[t]:bv[1] = 1) R (o2[t+1]:bv[1] = 1)|((o3[t-1]:bv[1] = 1) && [t >= 1]) R ((o2[t]:bv[1] = 1) || [t < 1])")
+	string(REGEX REPLACE "^([a-z]+)\\|.*" "\\1" _name "${_case}")
+	string(REGEX REPLACE "^[a-z]+\\|" "" _case "${_case}")
+	string(REPLACE "||" "@OR@" _case "${_case}")
+	string(REPLACE "|" ";" _pair "${_case}")
+	string(REPLACE "@OR@" "||" _pair "${_pair}")
+	list(GET _pair 0 _a)
+	list(GET _pair 1 _b)
+	add_repl_test(program_set-${_name}_beside_always_is_asked_once
+		"n { (${_a}) && ${_ps_beside_always} }:tau = { (${_b}) && ${_ps_beside_always} }:tau"
+		"%1: T\n" FAIL_REGEX "%1: F|${TAU_REPL_DEFAULT_FAIL_REGEX}" NO_TRACE
+		REQUIRES ltlsynt bv)
+	add_repl_test(program_set-solve_${_name}_beside_always
+		"solve x:tau = { (${_a}) && ${_ps_beside_always} }:tau"
+		"solution: {[^x]*x := {"
+		FAIL_REGEX "does not satisfy|${TAU_REPL_DEFAULT_FAIL_REGEX}" NO_TRACE
+		REQUIRES ltlsynt bv)
+endforeach()
