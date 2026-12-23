@@ -361,12 +361,11 @@ add_repl_test(sat_cmd-first_step_beside_a_forward_read_quiet
 add_repl_test(sat_cmd-time_constraint_not_first_step_quiet
 	"sat always (([t != 0] -> o1[t]:sbf = 0) && ([t = 0] -> o1[t]:sbf = 1))"
 	"%1[^%]*: T" FAIL_REGEX "never holds")
-# Over finite traces a clause that reads one step back is asked from step 1 on,
-# where [t = 0] has no effect.
-add_repl_test(sat_cmd-dead_time_constraint_finite_warns
+# Over finite traces a statement that reads one step back is asked at step 0
+# too, where [t = 0] holds.
+add_repl_test(sat_cmd-first_step_beside_a_lookback_finite_quiet
 	"sat always (([t = 0] -> o1[t]:sbf = 0) && ([t >= 1] -> o1[t]:sbf = o1[t-1]:sbf)) && o1[0]:sbf = 1"
-	"never holds.*over finite traces.*\\[t = 0\\].*%1[^%]*: T"
-	ENV TAU_LTL_SEMANTICS=finite)
+	"%1[^%]*: F" FAIL_REGEX "never holds" ENV TAU_LTL_SEMANTICS=finite)
 # An operand of a semantic operator is checked as it is typed, and starts at
 # step 0 as well.
 add_repl_test(sat_cmd-dead_time_constraint_operand_warns
@@ -806,20 +805,19 @@ add_repl_test(sat_cmd-fixpoint_implication_rigid_constant_validity
 add_repl_test(sat_cmd-fixpoint_implication_block_without_constant
 	"sat G(o1[t]:tau != 0 && o1[t]:tau <= { G(o2[t]:sbf != 0) }:tau)"
 	"%1: T" FAIL_REGEX "%1: F|UNKNOWN|Error|Assert|Abort" REQUIRES sbf)
-# Over finite traces the game on codes cannot class a block that reads a
-# constant, and the game on formulas decides: the codes' UNKNOWN is no
-# answer beside that verdict.
+# Over finite traces too the block has a program at d = 0. Where the game on
+# codes cannot class it, the game on formulas decides: the codes' UNKNOWN is
+# no answer beside that verdict.
 add_repl_test(sat_cmd-finite_rigid_constant_in_block_no_superseded_unknown
 	"sat G ((o1[t]:tau != 0 && o1[t]:tau <= { G(i1[t]:sbf & <:d>:sbf = 0) }:tau))"
 	"%1: T" FLAGS --ltl-semantics finite
 	FAIL_REGEX "%1: F|UNKNOWN|Error|Assert|Abort" REQUIRES sbf ltlsynt)
-# A condition on a constant that a block reads, refused over finite traces,
-# is the answer: no UNKNOWN beside it.
-add_repl_test(sat_cmd-finite_block_condition_refusal_is_named
+# Every finite trace has a first step, where i1 can be 1: the block has no
+# program unless d = 0, as over infinite traces.
+add_repl_test(sat_cmd-block_condition_validity_finite
 	"valid { G(i1[t]:sbf & <:d>:sbf = 0) }:tau != 0"
-	"this condition on the constant is not supported yet"
-	FLAGS --ltl-semantics finite
-	FAIL_REGEX "UNKNOWN|%1: |Assert|Abort" REQUIRES sbf ltlsynt)
+	"%1: F" FLAGS --ltl-semantics finite
+	FAIL_REGEX "%1: T|UNKNOWN|not supported yet|Error|Assert|Abort" REQUIRES sbf ltlsynt)
 add_repl_test(sat_cmd-block_condition_validity_infinite
 	"valid { G(i1[t]:sbf & <:d>:sbf = 0) }:tau != 0"
 	"%1: F" FAIL_REGEX "%1: T|UNKNOWN|Error|Assert|Abort" REQUIRES sbf ltlsynt)
@@ -930,11 +928,13 @@ add_multiline_repl_test(sat_cmd-block_condition_after_a_redefinition
 	"%[0-9]+: T.*%[0-9]+: T"
 	STDIN "p(x:sbf) := x != 0.\\nsat <:c>:sbf = 1 && {p(<:c>:sbf)}:tau != 0\\np(x:sbf) := x = 0.\\nsat <:c>:sbf = 0 && {p(<:c>:sbf)}:tau != 0\\nq\\n"
 	FAIL_REGEX "%[0-9]+: F|rror" REQUIRES sbf)
-# Over finite traces the program may end the trace before an always part
-# that reads one step back starts, for every value of c: the block is never
-# empty, and c != 0 is no condition taken out of it.
-add_repl_test(sat_cmd-block_condition_finite_keeps_the_start
-	"sat { G (o1[t-1]:sbf != o1[t]:sbf && <:c>:sbf != 0) }:tau = 0" ": F"
+# Over finite traces every trace has step 0, where `o1[t-1] != o1[t]` is true
+# and c != 0 is asked: the block is empty exactly at c = 0.
+add_repl_test(sat_cmd-block_condition_finite_asked_at_step_0
+	"sat { G (o1[t-1]:sbf != o1[t]:sbf && <:c>:sbf != 0) }:tau = 0" ": T"
+	FLAGS --ltl-semantics finite REQUIRES ltlsynt sbf)
+add_repl_test(sat_cmd-block_condition_finite_away_from_it
+	"sat { G (o1[t-1]:sbf != o1[t]:sbf && <:c>:sbf != 0) }:tau = 0 && <:c>:sbf = 1" ": F"
 	FLAGS --ltl-semantics finite REQUIRES ltlsynt sbf)
 add_repl_test(sat_cmd-block_condition_qlt_game_unknown
 	"sat <:c>:qlt = {2}:qlt && { T U (<:c>:qlt = {2}:qlt) }:tau = 0"

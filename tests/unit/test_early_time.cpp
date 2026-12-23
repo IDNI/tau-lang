@@ -689,49 +689,52 @@ TEST_SUITE("rewrite_explicit_time") {
 		CHECK( refusal(unused) == "" );
 	}
 
-	TEST_CASE("finite traces: guarded, never shifted") {
+	// `x[t-k]` over finite traces: there is a step t-k, and its value
+	// compares so. A negated comparison and a starred read are true where
+	// there is none.
+	TEST_CASE("finite traces: a comparison says whether its step exists") {
 		const std::string saved = ltl_semantics_param;
 		struct restore { std::string s; ~restore() {
 			ltl_semantics_param = s; } } r{ saved };
 		ltl_semantics_param = "finite";
 		CHECK( rewritten("G i1[t-1] = 0")
-			== "always ([t > 0] -> i1[t-1] = 0)." );
-		CHECK( rewritten("F o1[t-1] = 1") == "F ([t > 0] && o1[t-1] = 1)." );
-		CHECK( rewritten("(o1[t] = 0) U (o1[t-1] = 1)") == "ERROR" );
-
-		// typed: the sat calls fix the type of o1 for the later cases
-		const std::string source = "G (o1[0]:sbf = 0 && o1[t]:sbf = "
-			"o1[t-1]:sbf) && F ([t = 0] && o1[t]:sbf != 0)";
-		const auto out = rewritten(source);
-		CAPTURE(out);
-		CHECK( out == "always o1[0]:sbf = 0 && always ([t > 0] -> "
-			"o1[t]:sbf = o1[t-1]:sbf) && F ([t = 0] && o1[t]:sbf != 0)." );
-		CHECK( rewritten(out) == out );
-		if (ltlsynt_available()) {
-			auto before = api<node_t>::sat(source);
-			auto after = api<node_t>::sat(out);
-			REQUIRE( before.has_value() );
-			REQUIRE( after.has_value() );
-			CHECK_FALSE( before.value() );
-			CHECK_FALSE( after.value() );
-		}
-		// The same initializer in an alternative of a disjunction and in
-		// a sometimes read negatively: there it keeps no always of its
-		// own, and the guard would drop it on a one-step trace (both
-		// rewrites answered T, the formulas F).
-		for (const char* src : { "((G (o1[0] = 0 && o1[t] = o1[t-1])) || "
-			"(G o2[t] = 1)) && F ([t = 0] && o1[t] != 0 && o2[t] != 1)",
-			"!(F (o1[0] != 0 || o1[t] != o1[t-1])) && "
-			"F ([t = 0] && o1[t] != 0)" })
+			== "always ([t >= 1] && i1[t-1] = 0)." );
+		CHECK( rewritten("G i1[t-1] != 0")
+			== "always ([t < 1] || i1[t-1] != 0)." );
+		CHECK( rewritten("G i1[t-2*] = 0")
+			== "always ([t < 2] || i1[t-2] = 0)." );
+		CHECK( rewritten("G i1[t-1*] != 0")
+			== "always ([t >= 1] && i1[t-1] != 0)." );
+		CHECK( rewritten("F o1[t-1] = 1")
+			== "F ([t >= 1] && o1[t-1] = 1)." );
+		CHECK( rewritten("(o1[t] = 0) U (o1[t-1] = 1)")
+			== "o1[t] = 0 U ([t >= 1] && o1[t-1] = 1)." );
+		// a time constraint that keeps the read from step 0 is enough
+		CHECK( rewritten("G ([t > 0] -> o1[t-1] = 0)")
+			== "always ([t > 0] -> o1[t-1] = 0)." );
+		// valid reads the same formula
+		CHECK( rewritten_valid("G i1[t-1] = 0")
+			== rewritten("G i1[t-1] = 0") );
+		for (const char* src : {
+			"G (o1[0]:sbf = 0 && o1[t]:sbf = o1[t-1]:sbf)",
+			"((G (o1[0]:sbf = 0 && o1[t]:sbf = o1[t-1]:sbf)) || "
+				"(G o2[t]:sbf = 1)) && F ([t = 0] && o1[t] != 0)",
+			"!(F (o1[0]:sbf != 0 || o1[t]:sbf = o1[t-1]:sbf))",
+			"F (o1[t]:sbf != o1[t-1]:sbf)",
+			"(o1[t]:sbf = 0) U (o1[t-1]:sbf = 1)",
+			"G (o2[0]:sbf = { 1 }:sbf && o1[t]:sbf = o1[t-1]:sbf)" })
 		{
 			CAPTURE(src);
-			auto r = rewrite_explicit_time<node_t>(written(src));
-			REQUIRE( !r.has_value() );
-			std::stringstream os;
-			r.report().print(os);
-			CHECK( os.str().find("not rewritten: a fixed initializer in an "
-				"always statement that is not a top-level always under "
-				"finite semantics") != std::string::npos );
+			std::string out = rewritten(src);
+			CAPTURE(out);
+			CHECK( rewritten(out) == out );
+			CHECK( uncovered(out).empty() );
+			if (!ltlsynt_available()) continue;
+			auto before = api<node_t>::sat(src);
+			auto after = api<node_t>::sat(out.substr(0, out.size() - 1));
+			REQUIRE( before.has_value() );
+			REQUIRE( after.has_value() );
+			CHECK( before.value() == after.value() );
 		}
 	}
 
@@ -780,65 +783,21 @@ TEST_SUITE("rewrite_explicit_time") {
 			"o2[t-1])") != std::string::npos );
 	}
 
-	// A fixed initializer that compares with a { } constant is one as
-	// well: the engine asks `o2[0] = { 1 }:sbf` during the warm-up, as it
-	// asks `o2[0] = 0`. It was guarded with the rest, and on a finite trace
-	// that ends before the guard opens the guard dropped it: the rewrite of
-	// the formula below was T under finite semantics, the formula F.
+	// A fixed initializer that compares with a { } constant is one as well:
+	// `o2[0] = { 1 }:sbf` is asked at step 0, as `o2[0] = 0` is.
 	TEST_CASE("a fixed initializer with a { } constant keeps a G of its own") {
-		const std::string src = "(G (o2[0]:sbf = { 1 }:sbf && o1[t]:sbf = "
-			"o1[t-1]:sbf)) && F ([t = 0] && o2[t]:sbf = 0)";
-		const std::string want = "always o2[0]:sbf = { 1 }:sbf && always "
+		CHECK( rewritten("(G (o2[0]:sbf = { 1 }:sbf && o1[t]:sbf = "
+			"o1[t-1]:sbf)) && F ([t = 0] && o2[t]:sbf = 0)")
+			== "always o2[0]:sbf = { 1 }:sbf && always "
 			"([t > 0] -> o1[t]:sbf = o1[t-1]:sbf) && F ([t = 0] && "
-			"o2[t]:sbf = 0).";
-		CHECK( rewritten(src) == want );
-		const std::string saved = ltl_semantics_param;
-		struct restore { std::string s; ~restore() {
-			ltl_semantics_param = s; } } r{ saved };
-		ltl_semantics_param = "finite";
-		const auto out = rewritten(src);
-		CAPTURE(out);
-		CHECK( out == want );
-		// in an alternative it keeps no G of its own: refused
-		CHECK( rewritten("((G (o1[0] = { 1 }:sbf && o1[t] = o1[t-1])) || "
-			"(G o2[t] = 1)) && F ([t = 0] && o1[t] = 0 && o2[t] != 1)")
-			== "ERROR" );
-		if (ltlsynt_available()) {
-			auto before = api<node_t>::sat(src);
-			auto after = api<node_t>::sat(out.substr(0, out.size() - 1));
-			REQUIRE( before.has_value() );
-			REQUIRE( after.has_value() );
-			CHECK_FALSE( before.value() );
-			CHECK_FALSE( after.value() );
-		}
+			"o2[t]:sbf = 0)." );
 	}
 
 	// A conjunct that holds a { } constant and no stream says the same at
-	// every step as well: it keeps a G of its own. On the tip it stayed
-	// under the guard, and under finite semantics the rewrite was T, the
-	// formula F.
-	TEST_CASE("a conjunct with only a { } constant keeps a G of its own") {
-		const std::string src = "G ({ o1[t] = 0 }:tau = 0 && "
-			"o3[t] = o3[t-1])";
-		// on infinite traces the always part is shifted
-		CHECK( rewritten(src).find("o3[t+1] = o3[t]") != std::string::npos );
-		const std::string saved = ltl_semantics_param;
-		struct restore { std::string s; ~restore() {
-			ltl_semantics_param = s; } } r{ saved };
-		ltl_semantics_param = "finite";
-		const auto out = rewritten(src);
-		CAPTURE(out);
-		CHECK( out.rfind("always {", 0) == 0 );
-		CHECK( out.find("}:tau = 0 && always ([t > 0] -> "
-			"o3[t] = o3[t-1]).") != std::string::npos );
-		if (ltlsynt_available()) {
-			auto before = api<node_t>::sat(src);
-			auto after = api<node_t>::sat(out.substr(0, out.size() - 1));
-			REQUIRE( before.has_value() );
-			REQUIRE( after.has_value() );
-			CHECK_FALSE( before.value() );
-			CHECK_FALSE( after.value() );
-		}
+	// every step: the always statement is shifted with it.
+	TEST_CASE("a conjunct with only a { } constant") {
+		CHECK( rewritten("G ({ o1[t] = 0 }:tau = 0 && o3[t] = o3[t-1])")
+			.find("o3[t+1] = o3[t]") != std::string::npos );
 	}
 
 	TEST_CASE("a constant named <:untyped> is printed as it is") {

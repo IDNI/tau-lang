@@ -228,16 +228,36 @@ struct output_rules_reader {
 			[&](const auto& c) { return c.first.contains(name); });
 	}
 
-	/// @brief Whether @p a and @p b never give different values where both
-	/// speak.
-	result<bool> agree_(const output_rule<node>& a,
-		const output_rule<node>& b)
-	{
+	/// @brief Whether no two rules of @p of ever give different values where both
+	/// speak. Told by the rules as they are written where that is enough, and
+	/// else by one question for all of them: whether a step can be played as the
+	/// list says, by the newest that speaks, and break one of its rules.
+	/// @param first Of the rules before this place it is known.
+	result<bool> all_agree(const output_rules<node>& of, size_t first = 1) {
 		result<bool> r;
-		const tref v = a.value->get(), w = b.value->get();
-		if (tau::subtree_equals(v, w)) return r.with_value(true);
-		TAU_TRY(const bool clash, together(both(a.when->get(),
-			b.when->get()), tau::build_bf_neq(v, w)));
+		auto told = [&](const output_rule<node>& a,
+			const output_rule<node>& b)
+		{
+			if (tau::subtree_equals(a.value->get(), b.value->get()))
+				return true;
+			const trefs cs = conjuncts(a.when->get());
+			return std::ranges::any_of(conjuncts(b.when->get()),
+				[&](tref d) { return std::ranges::any_of(cs,
+					[&](tref c) { return exclude(c, d); }); });
+		};
+		bool ask = false;
+		for (size_t j = std::max(first, size_t{ 1 });
+			!ask && j < of.rules.size(); ++j)
+				for (size_t i = 0; !ask && i < j; ++i)
+					ask = !told(of.rules[i], of.rules[j]);
+		if (!ask) return r.with_value(true);
+		tref kept = tau::_T();
+		for (const auto& rule : of.rules) kept = both(kept,
+			tau::get(rule.when->get()).equals_T() ? rule.says->get()
+				: tau::build_wff_or(tau::build_wff_neg(
+					rule.when->get()), rule.says->get()));
+		TAU_TRY(const bool clash, together(of.body(),
+			tau::build_wff_neg(kept)));
 		return r.with_value(!clash);
 	}
 
@@ -264,6 +284,9 @@ private:
 	question satisfiable_;
 	std::function<bool(const std::string&)> reserved_;
 	int_t from_;
+	/// How many times the rules of an output read here take in the cases of
+	/// another output of the step, one after the other (with_values_put_in).
+	std::map<std::string, size_t> cases_taken_in_;
 
 	// Whether @p body reads streams of the program at its step and before it,
 	// and nothing else: no fixed or later step, no constant without a value,
@@ -313,13 +336,8 @@ private:
 			later.clear();
 		}
 		for (auto& [_, of] : read) {
-			for (size_t i = 0; i < of.rules.size(); ++i)
-				for (size_t j = i + 1; j < of.rules.size(); ++j) {
-					TAU_TRY(const bool agree, agree_(of.rules[i],
-						of.rules[j]));
-					if (!agree) return r.with_value(false);
-				}
-			of.agree = true;
+			TAU_TRY(of.agree, all_agree(of));
+			if (!of.agree) return r.with_value(false);
 		}
 		return r.with_value(true);
 	}
@@ -439,6 +457,12 @@ private:
 		return false;
 	}
 
+	// Whether @p c and @p d exclude each other as they are written.
+	static bool exclude(tref c, tref d) {
+		return two_values(c, d)
+			|| tau::subtree_equals(d, tau::build_wff_neg(c));
+	}
+
 	// Whether @p a and @p b can hold together, as far as Tau can tell: a question
 	// that fails is answered by yes.
 	result<bool> together(tref a, tref b) {
@@ -532,6 +556,11 @@ private:
 	// names put in: `o3[t] = 3 -> o5[t] = 0` beside `o3[t] = o3[t-1] + 1` is a rule of o5
 	// that reads o3[t-1]. An update of o3 that comes later changes the values o3 has
 	// and not this rule, as when the two had been written with o3[t-1].
+	//
+	// Each output put in multiplies the rules by its own. So one clause takes in
+	// the cases of others twice at most, those they took in themselves counted: a
+	// chain of outputs, each with two cases by the one before it, would have a
+	// rule for each way through it.
 	result<bool> with_values_put_in(tref c) {
 		result<bool> r;
 		const auto names = outputs_of_step(c);
@@ -540,10 +569,13 @@ private:
 			// of a rule for every other output
 			std::vector<std::pair<tref, tref>> cases{ { tau::_T(), c } };
 			bool known = names.size() > 1;
+			size_t taken_in = 0;
 			for (const std::string& name : names) {
 				if (name == about) continue;
 				auto of = read.find(name);
-				if (of == read.end()) known = false;
+				if (of != read.end()) taken_in += cases_taken_in_[name]
+					+ (of->second.rules.size() > 1 ? 1 : 0);
+				if (of == read.end() || taken_in > 2) known = false;
 				else { TAU_TRY(known, speaks_always(of->second)); }
 				if (!known) break;
 				std::vector<std::pair<tref, tref>> next;
@@ -561,7 +593,11 @@ private:
 				TAU_TRY(rules, clauses(fm, when));
 				if (!rules) break;
 			}
-			if (rules) return r.with_value(true);
+			if (rules) {
+				size_t& most = cases_taken_in_[about];
+				most = std::max(most, taken_in);
+				return r.with_value(true);
+			}
 			read = before;
 		}
 		return r.with_value(false);

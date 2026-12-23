@@ -69,6 +69,21 @@ add_multiline_repl_test(revision_pointwise-data_game_operator_by_a_later_clause
 	FAIL_REGEX "o2\\[3\\] *:= (\\{ )?0|a weaker candidate is tried|Error|Assertion|Aborted"
 	REQUIRES bv)
 
+# One guard within the other: the clauses behind the inner one are rules of their own too.
+# The run reads o7 a step back, so the start writes a guard around the whole body, and
+# the one in the text is the inner one.
+add_multiline_repl_test(revision_pointwise-outputs_behind_a_guard_within_a_guard_stay_apart
+	"o7\\[2\\] *:= 1\n.*o7\\[3\\] *:= 1\n.*o7\\[4\\] *:= 1\n.*o7\\[5\\] *:= 1\n"
+	STDIN "run 6 steps (always u[t] = i1[t]) && (always (o9[t]:bv[1] = i2[t]:bv[1] && ([t > 0] -> ((i2[t]:bv[1] = 1 -> o7[t-1]:bv[1] = 1) && o10[t]:bv[1] = o9[t]:bv[1])))).\\nF.\\n1\\nalways o9[t]:bv[1] = 0.\\n1\\nF.\\n1\\nF.\\n1\\nF.\\n1\\nF.\\n1\\nq\\nq\\n"
+	FAIL_REGEX "o7\\[[0-5]\\] *:= 0|o9\\[[2-5]\\] *:= 1|no update was performed|Error|Assertion|Aborted"
+	REQUIRES bv)
+# Both guards in the text, and no rule that reads a step back.
+add_multiline_repl_test(revision_pointwise-outputs_behind_two_guards_of_the_text_stay_apart
+	"o7\\[2\\] *:= 1\n.*o7\\[3\\] *:= 1\n.*o7\\[4\\] *:= 1\n.*o7\\[5\\] *:= 1\n"
+	STDIN "run 6 steps (always u[t] = i1[t]) && (always o4[t]:bv[1] = i2[t]:bv[1]) && (always ([t > 0] -> (o9[t]:bv[1] = i2[t]:bv[1] && ([t > 1] -> ((i2[t]:bv[1] = 1 -> o7[t]:bv[1] = 1) && o10[t]:bv[1] = o9[t]:bv[1]))))).\\nF.\\n1\\nalways o9[t]:bv[1] = 0.\\n1\\nF.\\n1\\nF.\\n1\\nF.\\n1\\nF.\\n1\\nq\\nq\\n"
+	FAIL_REGEX "o7\\[[2-5]\\] *:= 0|o9\\[[2-5]\\] *:= 1|no update was performed|Error|Assertion|Aborted"
+	REQUIRES bv)
+
 # rD2:an update that shares no output with the running part keeps that
 # part as it runs, and the operator keeps phi at every step (psi says
 # nothing of o1): o1[t] != o1[t-1] holds at the first step after the
@@ -723,6 +738,32 @@ add_multiline_repl_test(revision_pointwise-weak_read_of_a_fixed_step
 add_multiline_repl_test(revision_pointwise-weak_read_of_a_missing_fixed_step
 	"Updated specification.*o3\\[1\\] *:= (\\{ )?1( \\})?\n"
 	STDIN "run 3 steps G(u[t] = i1[t] && o2[t]:bv[1] = 0)\\nalways (o3[t]:bv[1] = o2[-5*]:bv[1] && o3[t]:bv[1] = 1)\\nF\\nF\\nq\\nq\\nq\\n"
+	FAIL_REGEX "no update|Error|Assertion|Aborted"
+	REQUIRES bv)
+# `!=` is the negation of `=`, so it is false where o2[-5] does not exist: the
+# value of u is the empty set, as that of `always F`, and no update.
+add_multiline_repl_test(revision_pointwise-weak_read_of_a_missing_fixed_step_disequality
+	"u\\[0\\] *:= (\\{ )?(always )?F( \\})?"
+	STDIN "run 3 steps G(u[t] = i1[t] && o2[t]:bv[1] = 0)\\nalways (o3[t]:bv[1] != o2[-5*]:bv[1] && o3[t]:bv[1] = 1)\\nF\\nF\\nq\\nq\\nq\\n"
+	FAIL_REGEX "Updated specification|Assertion|Aborted"
+	REQUIRES bv)
+# A star beside a call of a definition without types: o2[-5] does not exist, so
+# `>` is true and the update holds, and `<=`, its negation, is false.
+set(_run "p() := always o2[t] <= o3[t].\\nrun 3 steps G(u[t] = i1[t] && o2[t]:bv[2] = {1}:bv[2] && o3[t]:bv[2] != 0)")
+add_multiline_repl_test(revision_pointwise-weak_read_beside_a_definition_without_types
+	"Updated specification.*o3\\[1\\] *:= (\\{ )?2( \\})?\n"
+	STDIN "${_run}\\nalways (p() && o3[t]:bv[2] = {2}:bv[2] && o3[t]:bv[2] > o2[-5*]:bv[2])\\nF\\nF\\nq\\nq\\nq\\n"
+	FAIL_REGEX "no update|Error|Assertion|Aborted"
+	REQUIRES bv)
+add_multiline_repl_test(revision_pointwise-weak_read_negated_beside_a_definition_without_types
+	"u\\[0\\] *:= (\\{ )?(always )?F( \\})?"
+	STDIN "${_run}\\nalways (p() && o3[t]:bv[2] = {2}:bv[2] && o3[t]:bv[2] <= o2[-5*]:bv[2])\\nF\\nF\\nq\\nq\\nq\\n"
+	FAIL_REGEX "Updated specification|Assertion|Aborted"
+	REQUIRES bv)
+# a test of floating-point values is one comparison there too
+add_multiline_repl_test(revision_pointwise-weak_read_of_a_missing_fixed_step_float
+	"Updated specification.*o3\\[1\\] *:= (\\{ )?1( \\})?\n"
+	STDIN "run 3 steps G(u[t] = i1[t] && o2[t]:f16 = {1.0}:f16)\\nalways (signbit(o2[-5*]:f16) && o3[t]:bv[1] = 1)\\nF\\nF\\nq\\nq\\nq\\n"
 	FAIL_REGEX "no update|Error|Assertion|Aborted"
 	REQUIRES bv)
 # A negated comparison is false where the starred one is true: G !(o5 = i5[t-1])
@@ -1744,6 +1785,80 @@ foreach(_type "bv[1]" sbf)
 	steps_related(chain_differs "${_type}" "o5[1]@ = o5[0]@ && o5[2]@ = o5[1]@"
 		"0;1;0;0;1" "0;1;1;1;1")
 endforeach()
+
+# --- a fixed step beside a goal ------------------------------------------------
+# `o2[0] = 1 && F (o2[t] = 0)` asks for o2 = 1 at the step the update takes effect at, step 3.
+# The goal is met anyway. The fixed step was lost beside it without a word, and so was one
+# still to come of the running specification, o2[5] = 1, with the next update of o2.
+# fixed_step_beside_a_goal(<name> <specification> <update of step 2> <the values of o2>)
+function(fixed_step_beside_a_goal NAME RULES UPDATE)
+	set(_expect "")
+	set(_step 0)
+	foreach(_value ${ARGN})
+		string(APPEND _expect "o2\\[${_step}\\] := ${_value}\n.*")
+		math(EXPR _step "${_step} + 1")
+	endforeach()
+	add_multiline_repl_test(revision_pointwise-fixed_step_beside_a_goal_${NAME} "${_expect}"
+		STDIN "run 7 steps G (u[t]:tau = i1[t]:tau) && ${RULES} && G (o3[t]:bv[1] = i3[t]:bv[1])\\nF\\n1\\nF\\n1\\n${UPDATE}\\n1\\nF\\n1\\nF\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+		FAIL_REGEX "no update was performed|it replaces the specification|Error|Assertion|Aborted"
+		REQUIRES bv)
+endfunction()
+set(_o2_is_0 "G (o2[t]:bv[1] = 0)")
+set(_o2_is_1_at_5 "G ([t != 5] -> o2[t]:bv[1] = 0) && o2[5]:bv[1] = 1")
+set(_a_game "((o6[t]:bv[1] = 0) U (o6[t]:bv[1] = 1))")
+fixed_step_beside_a_goal(first_step "${_o2_is_0}"
+	"o2[0]:bv[1] = 1 && F (o2[t]:bv[1] = 0)" 0 0 0 1 0 0 0)
+fixed_step_beside_a_goal(second_step "${_o2_is_0}"
+	"o2[1]:bv[1] = 1 && F (o2[t]:bv[1] = 0)" 0 0 0 0 1 0 0)
+fixed_step_beside_a_goal(that_it_meets "${_o2_is_0}"
+	"o2[1]:bv[1] = 1 && F (o2[t]:bv[1] = 1)" 0 0 0 0 1 0 0)
+fixed_step_beside_a_goal(as_an_input_has_it "${_o2_is_0}"
+	"o2[0]:bv[1] = i3[0]:bv[1] && F (o2[t]:bv[1] = 0)" 0 0 0 1 0 0 0)
+fixed_step_beside_a_goal(by_a_constant "${_o2_is_0}"
+	"<:c>:bv[1] = 1 && o2[0]:bv[1] = <:c>:bv[1] && F (o2[t]:bv[1] = 0)" 0 0 0 1 0 0 0)
+fixed_step_beside_a_goal(in_the_program "o2[5]:bv[1] = 1 && F (o2[t]:bv[1] = 0)"
+	"F (o2[t]:bv[1] = 0)" 0 0 0 0 0 1 0)
+fixed_step_beside_a_goal(in_the_program_and_another "o2[5]:bv[1] = 1 && F (o2[t]:bv[1] = 0)"
+	"o2[1]:bv[1] = 1" 0 0 0 0 1 1 0)
+fixed_step_beside_a_goal(in_a_game "${_o2_is_0} && ${_a_game}"
+	"o2[0]:bv[1] = 1 && F (o2[t]:bv[1] = 0)" 0 0 0 1 0 0 0)
+fixed_step_beside_a_goal(in_the_program_of_a_game "${_o2_is_1_at_5} && ${_a_game}"
+	"F (o2[t]:bv[1] = 0)" 0 0 0 0 0 1 0)
+fixed_step_beside_a_goal(in_the_program_of_a_game_and_another "${_o2_is_1_at_5} && ${_a_game}"
+	"o2[0]:bv[1] = 1" 0 0 0 1 0 1 0)
+# With a rule that is not what a free output plays: it holds again after the step
+set(_o2_is_1 "G (o2[t]:bv[1] = 1)")
+fixed_step_beside_a_goal(and_the_rule_after_it "${_o2_is_1}"
+	"o2[0]:bv[1] = 0 && F (o2[t]:bv[1] = 1)" 1 1 1 0 1 1 1)
+fixed_step_beside_a_goal(and_the_rule_around_it "${_o2_is_1}"
+	"o2[1]:bv[1] = 0 && F (o2[t]:bv[1] = 1)" 1 1 1 1 0 1 1)
+fixed_step_beside_a_goal(and_the_rule_and_a_step_to_come
+	"G ([t != 5] -> o2[t]:bv[1] = 1) && o2[5]:bv[1] = 0 && F (o2[t]:bv[1] = 1)"
+	"o2[0]:bv[1] = 0 && F (o2[t]:bv[1] = 1)" 1 1 1 0 1 0 1)
+# A condition stays whole: the rule gives way where i3 = 1 asks for it, and for one with two
+# sides the same.
+fixed_step_beside_a_goal(on_a_condition "${_o2_is_1}"
+	"(i3[1]:bv[1] = 1 -> o2[1]:bv[1] = 0) && F (o2[t]:bv[1] = 1)" 1 1 1 1 0 1 1)
+fixed_step_beside_a_goal(on_a_condition_that_is_not_met "${_o2_is_1}"
+	"(i3[1]:bv[1] = 0 -> o2[1]:bv[1] = 0) && F (o2[t]:bv[1] = 1)" 1 1 1 1 1 1 1)
+fixed_step_beside_a_goal(on_two_conditions "${_o2_is_1}"
+	"(i3[1]:bv[1] = 1 -> o2[1]:bv[1] = 0) && (i3[1]:bv[1] = 0 -> o2[1]:bv[1] = 1) && F (o2[t]:bv[1] = 1)"
+	1 1 1 1 0 1 1)
+# o4 can do what is asked, and then no rule gives way
+fixed_step_beside_a_goal(of_a_choice "${_o2_is_0} && G (o4[t]:bv[1] = o2[t]:bv[1] || o4[t]:bv[1] = i3[t]:bv[1])"
+	"(o2[1]:bv[1] = 1 || o4[1]:bv[1] = 1) && F (o2[t]:bv[1] = 0)" 0 0 0 0 "0\n.*o4\\[4\\] := 1" 0 0)
+# The rule cannot stay beside this goal, and the run says so
+add_multiline_repl_test(revision_pointwise-fixed_step_beside_a_goal_that_ends_the_rule
+	"single steps and goals only: it replaces the specification"
+	STDIN "run 5 steps G (u[t]:tau = i1[t]:tau) && ${_o2_is_1}\\nF\\no2[0]:bv[1] = 1 && F (o2[t]:bv[1] = 0)\\nF\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "Error|Assertion|Aborted" REQUIRES bv)
+# CONTROLS: with an `always` around it, and with no goal, it was kept
+fixed_step_beside_a_goal(always_written "${_o2_is_0}"
+	"G (o2[0]:bv[1] = 1) && F (o2[t]:bv[1] = 0)" 0 0 0 1 0 0 0)
+fixed_step_beside_a_goal(always_written_in_the_program_of_a_game
+	"G ([t != 5] -> o2[t]:bv[1] = 0) && G (o2[5]:bv[1] = 1) && ${_a_game}"
+	"G (o2[0]:bv[1] = 1)" 0 0 0 1 0 1 0)
+fixed_step_beside_a_goal(without_a_goal "${_o2_is_1_at_5}" "o2[0]:bv[1] = 1" 0 0 0 1 0 1 0)
 
 # --- a union whose operands read back differently ----------------------------
 # No program keeps the operand that reads back, so the other one is played from
@@ -2805,6 +2920,49 @@ add_multiline_repl_test(revision_pointwise-choices_that_take_turns
 	"r4\\(.*o1\\[8\\] *:= 0"
 	STDIN "i0:tau := in console\\nrun 9 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[2] = i2[t]:bv[2])\\n${_not_1}\\n0\\n${_not_2}\\n0\\n${_not_1}\\n0\\n${_not_2}\\n0\\n${_not_1}\\n0\\n${_not_2}\\n0\\n${_not_1}\\n0\\n${_not_2}\\n0\\nF\\n0\\nq\\nq\\n"
 	FAIL_REGEX "${_by_rules_bad}|r5\\(" REQUIRES bv)
+
+# What gives way is asked about first: a program can keep "o1 is not 0" beside an update that
+# makes o1 the o2 of the step before, by playing no 0 there, and one can keep "o1 is not the o3
+# of the step before" beside o1 = i2 of the step before, as it knows i2 when it plays o3.
+add_multiline_repl_test(revision_pointwise-choice_kept_by_what_an_equation_reads
+	"o1\\[1\\] *:= (\\{ )?1.*o1\\[2\\] *:= (\\{ )?[1-3].*o1\\[3\\] *:= (\\{ )?[1-3]"
+	STDIN "run 4 steps ${_by_rules_run} && G (o1[t]:bv[2] != 0) && G (i2[t]:bv[1] = 1 -> o2[t]:bv[2] = {1}:bv[2])\\nG (o1[t]:bv[2] = o2[t-1]:bv[2])\\n1\\nF\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\n"
+	FAIL_REGEX "o1\\[[0-9]\\] *:= (\\{ )?0|${_by_rules_bad}" REQUIRES bv)
+add_multiline_repl_test(revision_pointwise-choice_kept_by_what_the_update_reads
+	"o1\\[2\\] *:= (\\{ )?[1-3].*o1\\[3\\] *:= (\\{ )?1"
+	STDIN "run 4 steps ${_by_rules_run} && G (o1[t]:bv[2] != 0) && G (i2[t]:bv[1] = 1 -> o2[t]:bv[2] = {1}:bv[2])\\nG ((i3[t]:bv[1] = 1 -> o1[t]:bv[2] = o2[t-1]:bv[2]) && (i3[t]:bv[1] != 1 -> o1[t]:bv[2] = {1}:bv[2]))\\n1\\nF\\n0\\n0\\nF\\n0\\n1\\nF\\n0\\n0\\nq\\nq\\n"
+	FAIL_REGEX "o1\\[[0-9]\\] *:= (\\{ )?0|${_by_rules_bad}" REQUIRES bv)
+add_multiline_repl_test(revision_pointwise-choice_kept_by_what_it_reads
+	"o1\\[1\\] *:= (\\{ )?1.*o3\\[1\\] *:= (\\{ )?[1-3].*o1\\[2\\] *:= (\\{ )?0"
+	STDIN "run 4 steps ${_by_rules_run} && G ([t > 0] -> o1[t]:bv[2] != o3[t-1]:bv[2]) && G (o4[t]:bv[2] = i2[t]:bv[2])\\nG (o1[t]:bv[2] = i2[t-1]:bv[2])\\n1\\nF\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\n"
+	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
+
+# A chain of outputs, each with two cases by the one before it at the same step: the update of
+# the first does not write out every way through the chain.
+set(_chain "o0[t]:bv[1] = i2[t]:bv[1]")
+foreach(_k RANGE 0 18)
+	math(EXPR _next "${_k} + 1")
+	string(APPEND _chain " && (o${_k}[t]:bv[1] = 1 -> o${_next}[t]:bv[1] = i2[t]:bv[1]')"
+		" && (o${_k}[t]:bv[1] = 0 -> o${_next}[t]:bv[1] = i2[t]:bv[1])")
+endforeach()
+add_multiline_repl_test(revision_pointwise-chain_of_outputs
+	"o0\\[0\\] *:= 0.*o0\\[1\\] *:= 1.*o0\\[2\\] *:= 1"
+	STDIN "run 3 steps ${_by_rules_run} && G (${_chain})\\nG (o0[t]:bv[1] = 1)\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\n"
+	FAIL_REGEX "${_by_rules_bad}" TIMEOUT 20 REQUIRES bv)
+
+# 60 rules whose conditions are ranges, which exclude each other by what they mean and not as
+# they are written: one question tells it, not one for each two of them.
+set(_ranges "o1[t]:bv[16] = o1[t]:bv[16]")
+foreach(_k RANGE 0 59)
+	math(EXPR _low "10 * ${_k}")
+	math(EXPR _high "${_low} + 10")
+	string(APPEND _ranges " && (i2[t]:bv[16] >= {${_low}}:bv[16] && i2[t]:bv[16] < {${_high}}:bv[16]"
+		" -> o1[t]:bv[16] = i3[t]:bv[16] + {${_k}}:bv[16])")
+endforeach()
+add_multiline_repl_test(revision_pointwise-ranges_as_conditions
+	"o1\\[0\\] *:= 8.*o1\\[1\\] *:= 99.*o1\\[2\\] *:= 9"
+	STDIN "run 3 steps ${_by_rules_run} && G (${_ranges})\\nG (i2[t]:bv[16] = {15}:bv[16] -> o1[t]:bv[16] = {99}:bv[16])\\n15\\n7\\nF\\n15\\n7\\nF\\n25\\n7\\nq\\nq\\n"
+	FAIL_REGEX "${_by_rules_bad}" TIMEOUT 20 REQUIRES bv)
 
 # To keep the value is not to be 3: the two agree after a 3 only. The update of step 0 is the
 # newest rule after the exception, and keeps its 0.

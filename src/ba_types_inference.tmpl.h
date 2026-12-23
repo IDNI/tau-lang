@@ -772,26 +772,42 @@ std::optional<std::pair<tref, point_misuse>> point_type_misuse(tref& n) {
 	return bad;
 }
 
-// What to write where a signed and an unsigned type of one algebra meet
-// (`x:int[4] < y:bv[4]`): the cast that says which number is meant. Empty for
-// any other two types.
+// What to write where two types of numbers of one algebra meet: a signed and an
+// unsigned one (`x:int[4] < y:bv[4]`), the cast that says which number is
+// meant; two widths (`x:bv[8] = y:bv[16]`), the cast to the wider. Empty for any
+// other two types.
 template <NodeType node>
 std::string mixed_readings_hint(size_t a, size_t b) {
 	const auto algebra = pack_owner_index<node>(a);
-	if (!algebra || algebra != pack_owner_index<node>(b)
-		|| pack_ends_order<node>(a) == pack_ends_order<node>(b)) return {};
-	const size_t s = pack_ends_order<node>(a) ? b : a, u = s == a ? b : a;
+	if (!algebra || algebra != pack_owner_index<node>(b)) return {};
 	auto width = [](size_t t) -> size_t {
 		tref tt = ba_types<node>::type_tree_or_null(t);
 		return tt ? pack_type_width<node>(t, tt).value_or(0) : 0;
 	};
+	auto with_width = [](size_t t, size_t w) {
+		return pack_type_with_width<node>(t, static_cast<unsigned short>(
+			std::min<size_t>(w, 0xffff))); };
+	auto name_of = [](size_t t) {
+		std::string name = ba_types<node>::name_or_invalid(t);
+		if (!name.empty() && name.front() == ':') name.erase(0, 1);
+		return name;
+	};
+	if (pack_ends_order<node>(a) == pack_ends_order<node>(b)) {
+		const size_t wa = width(a), wb = width(b);
+		if (!wa || !wb || wa == wb) return {};
+		const size_t wide = wa > wb ? a : b, narrow = wide == a ? b : a;
+		const auto widened = with_width(narrow, std::max(wa, wb));
+		// two types of one family only: no whole number beside a fraction
+		return !widened || *widened != wide ? std::string()
+			: ". Two widths meet through a cast: `(" + name_of(wide)
+				+ ")` before the narrower value keeps its number";
+	}
+	const size_t s = pack_ends_order<node>(a) ? b : a, u = s == a ? b : a;
 	const size_t ws = width(s), wu = width(u);
 	if (!ws || !wu) return {};
-	const auto both = pack_type_with_width<node>(s, static_cast<unsigned
-		short>(std::min<size_t>(std::max(ws, wu + 1), 0xffff)));
+	const auto both = with_width(s, std::max(ws, wu + 1));
 	if (!both) return {};
-	std::string name = ba_types<node>::name_or_invalid(*both);
-	if (!name.empty() && name.front() == ':') name.erase(0, 1);
+	const std::string name = name_of(*both);
 	return ". A signed and an unsigned value meet through a cast: `(" + name
 		+ ")` on both keeps the numbers";
 }
@@ -2219,8 +2235,11 @@ void inference_error_message(
 		emit(code::type_error, "Incompatible type information in "
 			+ element_of(inference_err.element)
 			+ ", expected " + expected + ", found " + found + source
-			+ mixed_readings_hint<node>(inference_err.expected,
-				inference_err.found));
+			// without another element one name has two types, and no cast
+			// helps
+			+ (inference_err.other ? mixed_readings_hint<node>(
+				inference_err.expected, inference_err.found)
+				: std::string()));
 		if (diagnostics) diagnostics->append(std::move(inference_err.detail));
 		else if (inference_err.detail.has_error())
 			LOG_ERROR << inference_err.detail;
@@ -2279,6 +2298,13 @@ std::optional<inference_error> open_function_scope(
 			std::holds_alternative<inference_error>(typed))
 		return std::get<inference_error>(typed);
 	return std::nullopt;
+}
+
+// The message for arithmetic over the type named @p type, which has none.
+template <NodeType node>
+std::string no_arithmetic_message(const std::string& type) {
+	return "The type " + type + " has no arithmetic operations"
+		+ number_type_note(node::ba::type_names());
 }
 
 } // namespace idni::tau_lang
@@ -2931,14 +2957,35 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 // The typed tree of the inference @p r with the operators whose meaning
 // depends on how a type reads its bits written over the types the engines
 // read. The typing runs with the hooks off, which build them so. A tree
-// lowered already is left as it is.
+// lowered already is left as it is. Over finite traces a comparison is
+// constrained first (comparisons_over_finite), here or, with
+// type_inference_options::comparisons_wait, by the caller. Over infinite ones
+// the caller decides the starred reads first (shift_forward_references).
 template <NodeType node>
 std::pair<tref, subtree_map<node, size_t>> lower_inferred(
 		std::pair<tref, subtree_map<node, size_t>> r,
 		const type_inference_options& options) {
 	if (!r.first) return r;
-	auto lowered = pack_lower_readings<node>(r.first);
-	if (lowered.has_value()) return r.first = lowered.value(), r;
+	const bool finite = ltl_finite_routing() && !reads_as_written;
+	const bool wait = finite || options.in_parts
+		|| (options.comparisons_wait && !reads_as_written
+			&& tree<node>::get(r.first).find_top(
+				is<node, tree<node>::weak_mark>));
+	auto lowered = pack_lower_readings<node>(r.first, !wait);
+	if (options.as_typed && lowered.has_value()) {
+		*options.as_typed = lowered.value();
+		if (!wait) if (auto typed = pack_lower_readings<node>(r.first, false);
+			typed.has_value()) *options.as_typed = typed.value();
+	}
+	if (finite && !options.in_parts && !options.comparisons_wait
+		&& lowered.has_value())
+	{
+		trace_guards<node> guards;
+		guards.lowered_only = true;
+		lowered = comparisons_over_finite<node>(lowered.value(), guards);
+	}
+	if (lowered.has_value()) return r.first = wait ? lowered.value()
+		: conditions_unmarked<node>(lowered.value()), r;
 	if (options.diagnostics)
 		options.diagnostics->append(std::move(lowered).report());
 	else LOG_ERROR << std::move(lowered).report();
@@ -3041,7 +3088,9 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 		if (!r.first) return nullptr;
 		// the operators that read the rounding mode, in the mode in force
 		// for this part
-		r = lower_inferred<node>(std::move(r), options);
+		type_inference_options here = options;
+		here.in_parts = true;
+		r = lower_inferred<node>(std::move(r), here);
 		if (!r.first) return nullptr;
 		for (auto& [k, v] : r.second) global.insert_or_assign(k, v);
 		return r.first;
@@ -3161,6 +3210,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_by_command(tref n,
 	if (global_scope) scope = *global_scope;
 	std::vector<htref> heads;
 	if (definition_heads) heads = *definition_heads;
+	type_inference_options command = options;
+	command.in_parts = true;
 	trefs out;
 	for (tref c : tau::get(n).children()) {
 		if (modes && holds_rounding_directive<node>(c)) {
@@ -3182,7 +3233,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_by_command(tref n,
 		// a line of this one command, as infer_ba_types_pass types a run
 		auto [line, types] = infer_ba_types<node>(
 			tau::get(tau::get(n).value, trefs{ c }), &scope, &heads,
-			options);
+			command);
 		if (!line) return { nullptr, {} };
 		const tref typed = tau::get(line).first();
 		out.push_back(typed);
@@ -3633,6 +3684,9 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		auto r = infer_ba_types<node>(second_order::as_calls<node>(n),
 			global_scope, definition_heads, options);
 		if (r.first) r.first = second_order::as_applications<node>(r.first);
+		if (r.first && options.as_typed && *options.as_typed)
+			*options.as_typed = second_order::as_applications<node>(
+				*options.as_typed);
 		return r;
 	}
 	auto r = infer_ba_types_unlowered<node>(n, global_scope,
@@ -4385,7 +4439,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			// keyed by the source occurrence: two different atoms that
 			// are typed to one tree do not share their conditions
 			auto& gs = off->guards[tau::trim_right_sibling(n)];
-			gs.insert(gs.end(), ty.guards_out.begin(), ty.guards_out.end());
+			for (tref g : ty.guards_out)
+				gs.push_back(condition_of_comparison<node>(g));
 		}
 	};
 	// The type of the value of the term @p b: its own, or that of the
@@ -5661,9 +5716,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			auto found_nm = ba_types<node>::name(err->found);
 			if (!found_nm.has_value() && options.diagnostics)
 				options.diagnostics->append(found_nm.report());
-			const std::string msg = "The type "
-				+ (found_nm.has_value() ? found_nm.value() : std::string("INVALID"))
-				+ " has no arithmetic operations";
+			const std::string msg = no_arithmetic_message<node>(
+				found_nm.has_value() ? found_nm.value() : "INVALID");
 			if (options.diagnostics)
 				options.diagnostics->error(code::type_error, msg,
 					{{label::value, truncate_for_message(

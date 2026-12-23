@@ -227,6 +227,24 @@ bool reads_float(const tree<node>& o) {
 	return false;
 }
 
+/** @internal @copydoc compares_float_bits @endinternal */
+template <NodeType node>
+bool compares_float_bits(tref x) {
+	using tau = tree<node>;
+	using ts = bv_lowering_detail::terms<node>;
+	if (!is_atomic_fm<node>(x)) return false;
+	const auto& o = tau::get(x)[0];
+	if (!float_lowering_detail::is_order<node>(o)) return false;
+	if (const size_t type = float_lowering_detail::operand_type<node>(o);
+		!type || is_float_type_family<node>(type)) return false;
+	return o.find_top([](tref n) {
+		const auto& t = tau::get(n);
+		if (!t.is(tau::bf_cast) || !t.has_child()) return false;
+		const size_t from = ts::type_of(t.first());
+		return from && is_float_type_family<node>(from);
+	}) != nullptr;
+}
+
 /** @internal @copydoc lower_float_atom @endinternal */
 template <NodeType node>
 tref lower_float_atom(const tree<node>& o) {
@@ -687,8 +705,19 @@ std::string float_refusal(const tree<node>& o) {
 	const size_t type = operand_type<node>(o);
 	if (!type) return {};
 	const bool is_float = is_float_type_family<node>(type);
-	auto operand = [&]() {
-		return "`" + truncate_for_message(TAU_TO_STR(o.first())) + "`"; };
+	auto operand = [&]() -> std::string {
+		const std::string s = truncate_for_message(TAU_TO_STR(o.first()));
+		// a bound variable has the name `b1` here, not the one typed
+		return s.size() > 1 && s[0] == 'b' && s.find_first_not_of(
+			"0123456789", 1) == s.npos ? "its operand" : "`" + s + "`"; };
+	// what makes the operand of the operation @p f a floating-point value
+	auto as_float = [&](std::string_view f, size_t operands) {
+		const bool number = is_int_type_family<node>(type)
+			|| is_bv_type_family<node>(type);
+		return (number ? ": convert it, as in `" : ": write its type, as in `")
+			+ std::string(f) + (number ? "((f32) x" : "(x:f32")
+			+ (operands > 1 ? ", y" : "") + (operands > 2 ? ", z)`" : ")`");
+	};
 	switch (o.value.nt) {
 	case tau::bf_mod: if (is_float) return "a floating-point type has no "
 		"`%`: rem(x, y) is the remainder of IEEE 754";
@@ -707,7 +736,8 @@ std::string float_refusal(const tree<node>& o) {
 		const auto* name = float_core::find_operation(c.op);
 		if (is_float || !name) return {};
 		return std::string(name->name) + " takes floating-point values, and "
-			+ operand() + " is of type " + named(type);
+			+ operand() + " is of type " + named(type)
+			+ as_float(name->name, name->operands);
 	}
 	case tau::bf_cast: {
 		const size_t to = o.get_ba_type();
@@ -717,7 +747,7 @@ std::string float_refusal(const tree<node>& o) {
 				? "frombits takes bits, and " + operand() + " is of type "
 					+ named(type)
 				: "bits takes a floating-point value, and " + operand()
-					+ " is of type " + named(type);
+					+ " is of type " + named(type) + as_float("bits", 1);
 			if (to_float && !float_format<node>(to)) return "frombits needs "
 				"the format of its value: write it, as in `frombits(x):f32`";
 			if (ts::width(to) != ts::width(type)) return to_float

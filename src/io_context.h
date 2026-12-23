@@ -96,8 +96,9 @@ struct serialized_constant_input_stream {
 	 * @param time_point Simulation step number.
 	 * @param refusal The number of this refusal at the step: the members of a
 	 * tuple stream share one row, which is skipped once.
-	 * @param read Whether the step reads the stream: its first read takes its
-	 * first row, so one not read so far has no row to skip.
+	 * @param read Whether the step reads the stream. One that it does not read
+	 * has no row to skip when its rows begin at a later step (rows_begin_at),
+	 * or at its first read, which is still to come.
 	 */
 	virtual void skip_row(size_t /*time_point*/, size_t /*refusal*/,
 		bool /*read*/) {}

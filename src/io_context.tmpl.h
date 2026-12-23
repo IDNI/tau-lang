@@ -411,12 +411,12 @@ inline void file_input_stream::skip_row(size_t time_point, size_t refusal,
 {
 	if (last_skip == std::pair(time_point, refusal)) return;
 	last_skip = { time_point, refusal };
-	// rows that begin at a later step have none for this one
-	if (!read && (!next_row
-		|| (first_row && *next_row > time_point + skipped_rows))) return;
+	// no row belongs to the step: its rows begin later, or at its first read
+	if (!read && (!next_row || (first_row && *next_row > time_point))) return;
 	// the row of the step, read already or not
 	if (!delivered || delivered_time_point != time_point)
-		if (!next_row || *next_row <= time_point + skipped_rows) {
+		if (!next_row || first_row
+			|| *next_row <= time_point + skipped_rows) {
 			report before = take_pending_report();
 			(void) get(time_point);
 			(void) take_pending_report();

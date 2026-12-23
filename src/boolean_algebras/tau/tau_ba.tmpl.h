@@ -41,9 +41,9 @@ namespace detail {
 template <typename node>
 struct tau_decision_cache {
 	/// Memo of `normalize_tau`: main tree -> normalized main. One table
-	/// per routing: under `ltl-semantics finite` a constant is read over
-	/// finite traces at command level and over infinite ones inside an LTL
-	/// decision (`ltl_finite_routing`), and the normal forms can differ.
+	/// for finite and one for infinite traces (`ltl-semantics`): the normal
+	/// forms can differ, and a constant is read over the same ones wherever
+	/// it is asked (`tau_constant_traces_scope`).
 	static auto& normalize_memo() {
 		using cache_t = subtree_unordered_map<node, tref>;
 		static cache_t& inf = tree<node>::template create_cache<cache_t>();
@@ -51,7 +51,7 @@ struct tau_decision_cache {
 		return ltl_finite_routing() ? fin : inf;
 	}
 	/// Memo of `normalize_for_splitter`: main tree -> normalized formula,
-	/// one table per routing as for `normalize_memo`.
+	/// one table per reading as for `normalize_memo`.
 	static auto& splitter_normalize_memo() {
 		using cache_t = subtree_unordered_map<node, tref>;
 		static cache_t& inf = tree<node>::template create_cache<cache_t>();
@@ -60,20 +60,9 @@ struct tau_decision_cache {
 	}
 	/// The main of a complement built by `operator~` -> the main of the
 	/// element it negates (`negates_realizable`). Simplified complements
-	/// keep that link only under the routing that simplified them.
+	/// keep that link only under the reading that simplified them.
 	static auto& complement_bases() {
 		using cache_t = subtree_unordered_map<node, tref>;
-		static cache_t& inf = tree<node>::template create_cache<cache_t>();
-		static cache_t& fin = tree<node>::template create_cache<cache_t>();
-		return ltl_finite_routing() ? fin : inf;
-	}
-	/// The term of an intersection -> whether the compilation that keeps
-	/// the start of each operand refused it (`main_with_own_starts`). One
-	/// table per routing as for `normalize_memo`: over finite traces the
-	/// compilation writes each start as a clause of its own, and refuses
-	/// a literal it cannot write so (compile_program_set).
-	static auto& own_starts_refused() {
-		using cache_t = subtree_unordered_map<node, bool>;
 		static cache_t& inf = tree<node>::template create_cache<cache_t>();
 		static cache_t& fin = tree<node>::template create_cache<cache_t>();
 		return ltl_finite_routing() ? fin : inf;
@@ -311,6 +300,7 @@ bool decision_awaits_inputs(const tau_ba<BAs...>& x, bool of_one,
 // failure is noted at every boundary that reads it.
 template <typename... BAs>
 static bool has_input_term(const tau_ba<BAs...>& x) {
+	const tau_constant_traces_scope traces;
 	using node = typename tau_ba<BAs...>::node;
 	using tau = tree<node>;
 	if (!is_expression(x)) return false;
@@ -886,19 +876,18 @@ std::optional<tau_ba<BAs...>> with_own_lookbacks(
  * among them, and the steps before that start would go unasked: the
  * complement of `{ F o1[t] = 0 || F o2[t-1] = 0 }:tau` would leave o1[0]
  * free, where the constant asks o1[0] = 0, and would not be disjoint from
- * it, on finite traces (a trace of one step) and on infinite ones alike.
- * As a clause of its own each keeps its start: over infinite traces
- * `φ W F` is `always φ` from its own deepest lookback, and over finite
- * ones it also asks nothing past the end of the trace. The negation of a
- * merged always part is one sometimes statement of the disjunction of the
- * negated bodies, which keeps the start of the part, and the negation of
- * `φ W F` is `F !φ` (to_nnf, `ψ R T = T`). Negations that read no stream
- * at a relative offset are left as they are.
+ * it. As a clause of its own each keeps its start: `φ W F` is `always φ`
+ * from its own deepest lookback. The negation of a merged always part is
+ * one sometimes statement of the disjunction of the negated bodies, which
+ * keeps the start of the part, and the negation of `φ W F` is `F !φ`
+ * (to_nnf, `ψ R T = T`). Negations that read no stream at a relative
+ * offset are left as they are.
  * @endinternal
  */
 template <typename node>
 static tref complement_own_starts(tref nnf) {
-	if (!reads_relative_offset<node>(nnf)) return nnf;
+	// over finite traces every statement starts at step 0
+	if (ltl_finite_routing() || !reads_relative_offset<node>(nnf)) return nnf;
 	tref own = program_set_detail::always_as_own_clause<node>(nnf);
 	if (own != nnf) {
 		LOG_DEBUG << "Complement with the start of each of its always "
@@ -913,6 +902,7 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 tau_ba<BAs...> tau_ba<BAs...>::operator~() const {
 	const tau_ba_detail::own_question_scope<node> own_question;
+	const tau_constant_traces_scope traces;
 	// Inside a run an update the run carries keeps the negation in place
 	// as its main: its normalization, which reads it (read_with_run), then
 	// folds `x & x'` to F. The complement of such an update is one, and it
@@ -988,177 +978,11 @@ static bool negates_realizable(const tau_ba<BAs...>& fm) {
 	return realizable;
 }
 
-namespace tau_ba_detail {
-
-/**
- * @internal
- * @brief The main over finite traces of the input-free intersection term @p t
- * written so that each of its positive literals keeps the start of its own
- * always part, or nullptr when they all start at one step: the conjunction of
- * the mains of its operands is then that main.
- *
- * Over infinite traces it is that main always: every decision of a constant
- * starts each statement of it at step 0 (constant_at_step_zero), so `{A} & {B}`
- * is decided as `{A && B}`. A main written with the starts would be started
- * once more: the copy of a since at the step before (delay_always_part), false
- * at step 0, made the intersection empty.
- *
- * Over finite traces a decision merges the always parts of a conjunction
- * into one clause that starts at the deepest lookback among them, so the
- * steps before it go unasked for an operand that starts earlier:
- * `{ always o1[t] = 0 }:tau & { always o2[t-1] = 0 }:tau` would admit
- * o1[0] = 1 and would not be below its first operand. The compilation of
- * the term writes each positive literal back to its own start
- * (delay_always_part). A term that calls a session definition is left to
- * the conjunction, since the compiled literals hold the definitions as they
- * are now, and so is a term that is no plain program-set expression (a
- * nested tau constant, rec relations).
- *
- * A complement keeps its starts as well: the negation
- * of a sometimes statement of a complemented literal is an always
- * statement, which the conjunction would start with the always part of
- * the other operands, so that `{F(o1[t] = 0 && [t = 0]) && G o2[t-1] =
- * 1}:tau & {F(o1[t] = 0 && [t = 0])}:tau'` would admit o1[0] = 0. A trace
- * may end before a delayed start, so each start is written there as a
- * clause of its own (compile_program_set).
- *
- * When the starts differ and the compilation refuses the term, the
- * conjunction would answer with the merged start: the result is then the error of the meet
- * (messages::tau_meet_own_starts_refused) with the refusal beside it.
- * @endinternal
- */
-template <typename... BAs>
-requires BAsPack<BAs...>
-result<tref> main_with_own_starts(tref t) {
-	using node = typename tau_ba<BAs...>::node;
-	using expr = program_set_expr<node>;
-	result<tref> r;
-	if (!ltl_finite_routing()) return r.with_value(nullptr);
-	if (reads_input<BAs...>(t) || reads_definitions<node>(t))
-		return r.with_value(nullptr);
-	auto e = program_set_of_term<node>(t);
-	if (!e.has_value()) return r.with_value(nullptr);
-	auto prepared = program_set_detail::prepare_literals<node>(e.value());
-	if (!prepared.has_value()) return r.with_value(nullptr);
-	// the starts of the always parts of the positive literals, and those of
-	// the always statements of the complements (complement_always_starts),
-	// which the compilation keeps
-	std::set<int_t> starts;
-	auto collect = [&](const auto& self, const expr& x) -> void {
-		if (x.op == expr::kind::complement) {
-			if (!x.args.empty() && x.args[0].op
-				== expr::kind::literal)
-				program_set_detail::complement_always_starts<node>(
-					x.args[0].spec, starts);
-			return;
-		}
-		if (x.op == expr::kind::literal) {
-			starts.insert(program_set_detail::always_part_lookback<node>(
-				x.spec));
-			return;
-		}
-		for (const auto& a : x.args) self(self, a);
-	};
-	collect(collect, nnf_program_set<node>(prepared.value()));
-	if (starts.size() < 2) return r.with_value(nullptr);
-	// Over the inputs of the expression alone (none: it reads none), not
-	// those the session declares: the universe of programs is fixed, so
-	// the value of a term does not depend on which inputs are declared.
-	// With a declared input the compilation was never input-free and the
-	// main fell back to the conjunction with one merged start.
-	auto compiled = r.merge_take(compile_program_set_to_decide<node>(
-		e.value()));
-	if (!compiled) return r.with_error(code::unsupported_operation,
-		messages::tau_meet_own_starts_refused,
-		{{label::value, truncate_for_message(
-			tree<node>::get(t).to_str())}});
-	if (!compiled->input_free || !compiled->formula)
-		return r.with_value(nullptr);
-	LOG_DEBUG << "Intersection with the starts of its operands: "
-		<< LOG_FM(compiled->formula);
-	return r.with_value(compiled->formula);
-}
-
-/**
- * @internal
- * @brief @p lhs and @p rhs, the mains of the operands of a conjunction,
- * written so that each keeps the starts of its always parts.
- *
- * A decision merges the always statements of a clause into one always part
- * that starts at the deepest lookback among them, where the steps before
- * it go unasked (and over finite traces a trace may end before that start,
- * where the part asks nothing at all). In the
- * conjunction of `{ always o1[t] = 0 }:tau` and `{ always o2[t-1] = 0 }:tau`
- * the first statement would start at step 1, and in that of
- * `{ sometimes (o1[t] = 0 && [t = 0]) && always o2[t-1] = 1 }:tau` with the
- * complement of `{ sometimes (o1[t] = 0 && [t = 0]) }:tau`, the always
- * statement `always (o1[t] != 0 || [t != 0])` would too, leaving o1[0] free:
- * neither conjunction is below its first operand. When the always parts of
- * the two operands start at different steps, whether or not both operands
- * have one, each operand's always part is written as a clause of its own
- * (program_set_detail::always_parts_as_own_clauses), which starts at its
- * own lookback, as in the operand. An operand with a conjunct whose start
- * depends on the clause it ends up in keeps the conjunction as it was. Mains
- * that read no stream at a relative offset are left as they are, and over
- * infinite traces every main is: a decision starts each statement of the
- * conjunction at step 0 (constant_at_step_zero).
- * @endinternal
- */
-template <typename node>
-void meet_own_starts(tref& lhs, tref& rhs) {
-	if (!ltl_finite_routing()) return;
-	if (!lhs || !rhs
-		|| !(reads_relative_offset<node>(lhs)
-			|| reads_relative_offset<node>(rhs))) return;
-	tref l = to_nnf<node>(lhs);
-	tref r = to_nnf<node>(rhs);
-	std::set<int_t> ls, rs;
-	program_set_detail::always_part_lookbacks<node>(l, ls);
-	program_set_detail::always_part_lookbacks<node>(r, rs);
-	// An operand without an always part (only sometimes statements, or
-	// the complement of a constant of sometimes statements, whose always
-	// statements are clauses of their own) still has the other one's
-	// starts written out when they differ.
-	std::set<int_t> all = ls;
-	all.insert(rs.begin(), rs.end());
-	if (all.size() < 2) return;
-	tref lo = program_set_detail::always_parts_as_own_clauses<node>(l);
-	tref ro = program_set_detail::always_parts_as_own_clauses<node>(r);
-	if (!lo || !ro) return;
-	LOG_DEBUG << "Conjunction with the starts of its operands: "
-		<< LOG_FM(lo) << " and " << LOG_FM(ro);
-	lhs = lo;
-	rhs = ro;
-}
-
-// The error of @p x when it is an intersection whose compilation with the
-// start of each operand was refused (main_with_own_starts), else nothing.
-// Its main is then the conjunction, which a decision must not read.
-template <typename... BAs>
-requires BAsPack<BAs...>
-static result<void> own_starts_refusal(const tau_ba<BAs...>& x) {
-	using node = typename tau_ba<BAs...>::node;
-	using tau = tree<node>;
-	result<void> r;
-	tref t = element_term_tree(x);
-	if (!t || !x.nso_rr.rec_relations.empty()
-		|| !tau::get(t).child_is(tau::bf_and)) return r;
-	auto& memo = detail::tau_decision_cache<node>::own_starts_refused();
-	if (auto it = memo.find(t); it != memo.end()) {
-		if (!it->second) return r;
-	} else if (!reads_relative_offset<node>(element_main(x))) return r;
-	auto own = main_with_own_starts<BAs...>(t);
-	memo.insert_or_assign(t, !own.has_value());
-	(void)r.merge_take(std::move(own));
-	return r;
-}
-
-} // namespace tau_ba_detail
-
 template <typename... BAs>
 requires BAsPack<BAs...>
 tau_ba<BAs...> tau_ba<BAs...>::operator&(const tau_ba<BAs...>& other) const {
 	const tau_ba_detail::own_question_scope<node> own_question;
+	const tau_constant_traces_scope traces;
 	// an operation on an update the run carries is one (run_update)
 	if (run_update || other.run_update)
 		return tau_ba<BAs...>(tau_ba<BAs...>(*this, false)
@@ -1178,58 +1002,31 @@ tau_ba<BAs...> tau_ba<BAs...>::operator&(const tau_ba<BAs...>& other) const {
 	auto lhs = tau_ba_detail::normalized_main_or_own(*this);
 	auto rhs = tau_ba_detail::normalized_main_or_own(other);
 	// The intersection of two sets of programs is the set of the
-	// conjunction of the specifications, but each operand keeps its own
-	// warm-up, which the one always part of the conjunction does not: an
-	// operand that is an expression, reads an input or calls a definition
-	// keeps the expression (program_set.h, with_calls_expanded), and over
-	// finite traces an input-free one whose always parts start at different
-	// steps is written with each start kept (main_with_own_starts), beside
-	// the expression. When that compilation is refused, the element keeps
-	// the expression and the conjunction, and its decision gives the
-	// refusal (own_starts_refusal).
+	// conjunction of the specifications, but over infinite traces each
+	// operand keeps its own warm-up, which the one always part of the
+	// conjunction does not: an operand that is an expression, reads an input
+	// or calls a definition keeps the expression (program_set.h,
+	// with_calls_expanded).
 	using tau_ba_detail::expanded_main, tau_ba_detail::reads_input;
+	if (term || other.term || tau_ba_detail::holds_call(*this)
+		|| tau_ba_detail::holds_call(other)
+		|| reads_input<BAs...>(expanded_main(*this))
+		|| reads_input<BAs...>(expanded_main(other)))
 	{
-		tref t;
-		{
-			use_hooks_guard<node> hooks_off(false);
-			t = tau::build_bf_and(tau_ba_detail::element_term(*this),
-				tau_ba_detail::element_term(other));
-		}
-		tref own = nullptr;
-		bool refused = false;
-		if (nso_rr.rec_relations.empty()
-			&& other.nso_rr.rec_relations.empty()
-			&& (tau_ba_detail::reads_relative_offset<node>(lhs)
-				|| tau_ba_detail::reads_relative_offset<node>(rhs)))
-		{
-			// the report of a refusal is given again by the decision
-			auto m = tau_ba_detail::main_with_own_starts<BAs...>(t);
-			refused = !m.has_value();
-			if (!refused) own = m.value();
-			detail::tau_decision_cache<node>::own_starts_refused()
-				.insert_or_assign(t, refused);
-		}
-		if (own || refused || term || other.term
-			|| tau_ba_detail::holds_call(*this)
-			|| tau_ba_detail::holds_call(other)
-			|| reads_input<BAs...>(expanded_main(*this))
-			|| reads_input<BAs...>(expanded_main(other)))
-		{
-			use_hooks_guard<node> hooks_off(false);
-			auto rules = tau_ba_detail::merge_rules_by_name<BAs...>(
-				*this, other, lhs, rhs);
-			return tau_ba_detail::marked_written_relative(
-				tau_ba<BAs...>(rules, own ? own
-					: drop_repeated_conjuncts<node>(
-						tau::build_wff_and(lhs, rhs)), t), written);
-		}
+		use_hooks_guard<node> hooks_off(false);
+		tref t = tau::build_bf_and(tau_ba_detail::element_term(*this),
+			tau_ba_detail::element_term(other));
+		auto rules = tau_ba_detail::merge_rules_by_name<BAs...>(
+			*this, other, lhs, rhs);
+		return tau_ba_detail::marked_written_relative(
+			tau_ba<BAs...>(rules, drop_repeated_conjuncts<node>(
+				tau::build_wff_and(lhs, rhs)), t), written);
 	}
 	// Two input-free literals: the literal of the conjunction, a program
 	// realizing both specifications exactly when it realizes their
-	// conjunction. Each operand keeps the starts of its always parts
-	// (meet_own_starts).
-	if (nso_rr.rec_relations.empty() && other.nso_rr.rec_relations.empty())
-		tau_ba_detail::meet_own_starts<node>(lhs, rhs);
+	// conjunction. A decision starts each statement of it at step 0, over
+	// infinite traces (constant_at_step_zero) and over finite ones
+	// (guard_reads_outside_trace), so `{A} & {B}` is decided as `{A && B}`.
 	auto nrec_relations = tau_ba_detail::merge_rules_by_name<BAs...>(
 		*this, other, lhs, rhs);
 	// Two specs that share clauses (a spec and the one it grew into)
@@ -1244,6 +1041,7 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 tau_ba<BAs...> tau_ba<BAs...>::operator|(const tau_ba<BAs...>& other) const {
 	const tau_ba_detail::own_question_scope<node> own_question;
+	const tau_constant_traces_scope traces;
 	// as in operator&
 	if (run_update || other.run_update)
 		return tau_ba<BAs...>(tau_ba<BAs...>(*this, false)
@@ -1300,6 +1098,7 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 tau_ba<BAs...> tau_ba<BAs...>::operator+(const tau_ba<BAs...>& other) const {
 	const tau_ba_detail::own_question_scope<node> own_question;
+	const tau_constant_traces_scope traces;
 	// As in operator&. Two that are one element have no difference. Inside a run
 	// that has to be seen here (read_with_run): written out as
 	// `(x & y') | (x' & y)` with the start of each statement, as below, it need not
@@ -1331,8 +1130,8 @@ tau_ba<BAs...> tau_ba<BAs...>::operator+(const tau_ba<BAs...>& other) const {
 	// expression is the element, like theirs (program_set.h). Beside it,
 	// the main an input-free expression is decided by: of operands that
 	// read back, that of `(x & y') | (x' & y)`, whose
-	// complements and meets keep the start of each always statement
-	// (complement_own_starts, meet_own_starts), where the decision of the
+	// complements keep the start of each always statement
+	// (complement_own_starts), where the decision of the
 	// exclusive or would push the negations in itself and merge the
 	// negated sometimes statements of an operand into one always part.
 	if (tau_ba_detail::reads_relative_offset<node>(lhs)
@@ -1628,8 +1427,8 @@ result<int> factored_tau_realizable(tref fm) {
 	if (groups < 2) return r.with_value(-1);
 	// drop the merged-away slots
 	std::erase_if(cc, [](const trefs& g) { return g.empty(); });
-	// one memo per routing (finite traces at command level, infinite ones
-	// inside an LTL decision), as for the verdicts of is_zero / is_one
+	// one memo for finite and one for infinite traces, as for the verdicts
+	// of is_zero / is_one
 	using cache_t = subtree_unordered_map<node, bool>;
 	static cache_t& cache_inf = tree<node>::template create_cache<cache_t>();
 	static cache_t& cache_fin = tree<node>::template create_cache<cache_t>();
@@ -1664,7 +1463,7 @@ result<int> factored_tau_valid(tref fm) {
 	result<int> r;
 	trefs units;
 	if (factored_tau_units<node>(fm, units) < 0) return r.with_value(-1);
-	// one memo per routing, as in factored_tau_realizable
+	// one memo per reading, as in factored_tau_realizable
 	using cache_t = subtree_unordered_map<node, bool>;
 	static cache_t& cache_inf = tree<node>::template create_cache<cache_t>();
 	static cache_t& cache_fin = tree<node>::template create_cache<cache_t>();
@@ -2314,6 +2113,7 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 result<bool> tau_ba<BAs...>::is_zero() const {
 	const tau_ba_detail::own_question_scope<node> own_question;
+	const tau_constant_traces_scope traces;
 	if (!nso_rr.main) return result<bool>{}.with_value(true);
 	if (tau_ba_detail::constant_by_its_form(*this, false))
 		return result<bool>{}.with_value(true);
@@ -2331,8 +2131,6 @@ result<bool> tau_ba<BAs...>::is_zero() const {
 	// take time and memory in the literals written, not in the function.
 	if (auto fewer = tau_ba_detail::with_fewer_literals<BAs...>(*this))
 		return fewer->is_zero();
-	if (result<bool> r;
-		!r.merge_ok(tau_ba_detail::own_starts_refusal(*this))) return r;
 	// An element that reads an uninterpreted constant is empty or not
 	// according to the constant's value: deciding it with a value chosen
 	// for it alone answers another question. Where no condition on the
@@ -2404,10 +2202,8 @@ result<bool> tau_ba<BAs...>::is_zero() const {
 			}
 		return term_is_zero<BAs...>(t);
 	}
-	// A verdict is read over finite traces at command level and over
-	// infinite ones inside an LTL decision under `ltl-semantics finite`,
-	// and the two can differ: one memo per routing, so that the context
-	// that asks first does not answer for the other.
+	// The verdicts over finite and over infinite traces can differ: one
+	// memo for each.
 	using cache_t = subtree_unordered_map<node, bool>;
 	static cache_t& cache_inf = tau::template create_cache<cache_t>();
 	static cache_t& cache_fin = tau::template create_cache<cache_t>();
@@ -2450,6 +2246,7 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 result<bool> tau_ba<BAs...>::is_one() const {
 	const tau_ba_detail::own_question_scope<node> own_question;
+	const tau_constant_traces_scope traces;
 	if (!nso_rr.main) return result<bool>{}.with_value(false);
 	// as in is_zero
 	if (tau_ba_detail::constant_by_its_form(*this, true))
@@ -2464,8 +2261,6 @@ result<bool> tau_ba<BAs...>::is_one() const {
 	}
 	if (auto fewer = tau_ba_detail::with_fewer_literals<BAs...>(*this))
 		return fewer->is_one();
-	if (result<bool> r;
-		!r.merge_ok(tau_ba_detail::own_starts_refusal(*this))) return r;
 	// An element that reads an uninterpreted constant is every program or
 	// not according to the constant's value: it is one exactly when its
 	// complement is empty, a condition that is a verdict only when it is
@@ -2502,10 +2297,8 @@ result<bool> tau_ba<BAs...>::is_one() const {
 	// answers another question (`always (i1[t] = 0 || o1[t] = 1)` has an
 	// unrealizable negation and is not valid).
 	if (negates_realizable(*this)) return result<bool>{}.with_value(false);
-	// A verdict is read over finite traces at command level and over
-	// infinite ones inside an LTL decision under `ltl-semantics finite`,
-	// and the two can differ: one memo per routing, so that the context
-	// that asks first does not answer for the other.
+	// The verdicts over finite and over infinite traces can differ: one
+	// memo for each.
 	using cache_t = subtree_unordered_map<node, bool>;
 	static cache_t& cache_inf = tau::template create_cache<cache_t>();
 	static cache_t& cache_fin = tau::template create_cache<cache_t>();
@@ -2624,10 +2417,7 @@ void time_conjuncts(tref f, trefs& out) {
 			time_conjuncts<node>(body, out);
 			return;
 		}
-		// Over finite traces an always part starts at its deepest
-		// lookback, and the program may end the trace before: a
-		// conjunct taken out of it would hold from step 0 instead.
-		if (t.child_is(tau::wff_always) && !ltl_finite_routing()
+		if (t.child_is(tau::wff_always)
 			&& tau::get(body).child_is(tau::wff_and))
 		{
 			trefs parts;
@@ -2790,9 +2580,8 @@ struct own_types_scope {
 // - the input at the current step, `i[t]`: a strategy that wins whatever
 //   value the environment gives at each step wins for every value held
 //   over the whole trace. It adds no lookback, so each clause keeps its
-//   start (over finite traces a program may end the trace before a clause
-//   that reads back starts). Outside every temporal operator, where a part
-//   is read at step 0 only (`o1[0] = c`), it is the input at step 0.
+//   start. Outside every temporal operator, where a part is read at step 0
+//   only (`o1[0] = c`), it is the input at step 0.
 // - the input at step 0, `i[0]`: a strategy that wins for every value the
 //   environment gives at step 0 is, restricted to one value, a strategy
 //   for that value. It decides what needs the value fixed over time
@@ -3020,8 +2809,7 @@ std::optional<tref> values_by_runs(const program_set_expr<node>& expr,
 // when it is shown realizable for every value (realizable_for_every_value),
 // else `!W`, W the values the data game of that specification is won for,
 // which holds the constants rigid (ltl_data_game_constants_condition).
-// Nullopt where no such condition is given: the traces are finite, which
-// the data game does not play, or the game gives no exact W.
+// Nullopt where no such condition is given: the game gives no exact W.
 template <typename node>
 result<std::optional<tref>> empty_for_rigid_constants(
 	const program_set_expr<node>& expr, const subtree_map<node, tref>& values)
@@ -3046,7 +2834,6 @@ result<std::optional<tref>> empty_for_rigid_constants(
 	TAU_TRY(bool every, realizable_for_every_value<node>(
 		compiled.formula, compiled.parameters));
 	if (every) return r.with_value(std::optional<tref>(tau::_F()));
-	if (ltl_finite_routing()) return r.with_value(std::nullopt);
 	auto by_data_game = [&]() -> result<tref> {
 		result<tref> r;
 		TAU_TRY(tref target,
@@ -3227,6 +3014,7 @@ result<std::optional<tref>> empty_at_values(
 template <typename... BAs>
 requires BAsPack<BAs...>
 result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
+	const tau_constant_traces_scope traces;
 	using node = typename tau_ba<BAs...>::node;
 	const tau_ba_detail::own_question_scope<node> own_question;
 	using tau = tree<node>;
@@ -3478,10 +3266,9 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 	if (cond.value()) return r.with_value(done(*cond.value()));
 	// Otherwise the data game of R, whose regions hold the constants
 	// rigid, gives the values W it is won for: R is empty exactly at !W.
-	// That game plays infinite traces. nullptr when it gives no exact W.
+	// nullptr when it gives no exact W.
 	auto by_data_game = [&]() -> result<tref> {
 		result<tref> r;
-		if (finite) return r.with_value(nullptr);
 		// The compile names its hidden streams `w_ps...`: a session
 		// declaration of such a name must not reach the game.
 		private_session_scope<node> private_session([](const std::string& n) {
@@ -3509,9 +3296,6 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 	append_rejected_candidate(r, "the data game gives no exact condition "
 		"on the constants", TAU_TO_STR(element_term(*re)),
 		std::move(won).report(), false);
-	if (finite) return unsupported_error("over finite traces no decision "
-		"gives the values its part with streams has a program for (the "
-		"data game that gives them plays infinite traces)");
 	return unsupported_error("the data game of its part with streams, "
 		"which holds the constant rigid, gives no exact set of values it "
 		"has a program for");
@@ -3547,6 +3331,7 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 result<std::optional<tref>> tau_one_condition(const tau_ba<BAs...>& x) {
+	const tau_constant_traces_scope traces;
 	using node = typename tau_ba<BAs...>::node;
 	const tau_ba_detail::own_question_scope<node> own_question;
 	using tau = tree<node>;
@@ -3620,6 +3405,7 @@ std::optional<tau_ba<BAs...>> tau_map_parameter_formulas(
 	const tau_ba<BAs...>& x, const Transform& transform) {
 	using namespace tau_ba_detail;
 	const own_question_scope<typename tau_ba<BAs...>::node> own_question;
+	const tau_constant_traces_scope traces;
 	if (run_values_depth || !x.nso_rr.main || !element_reads_uconst(x))
 		return std::nullopt;
 	tref main = expanded_main(x), term = element_term_tree(x);
@@ -3684,6 +3470,7 @@ bool operator!=(const bool& b, const tau_ba<BAs...>& other) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 result<tau_ba<BAs...>> normalize_tau(const tau_ba<BAs...>& fm) {
+	const tau_constant_traces_scope traces;
 	using node = typename tau_ba<BAs...>::node;
 	const tau_ba_detail::own_question_scope<node> own_question;
 	using cache = detail::tau_decision_cache<node>;
@@ -3779,6 +3566,7 @@ result<tau_ba<BAs...>> normalize_tau(const tau_ba<BAs...>& fm) {
 /// normalizer's report.
 template <typename node>
 result<tref> normalize_for_splitter(const rr<node>& nso_rr) {
+	const tau_constant_traces_scope traces;
 	using cache = detail::tau_decision_cache<node>;
 	// The main tref identifies the rr only when it carries no rec
 	// relations and calls no definition, so only that case may use the memo.
@@ -4036,6 +3824,7 @@ requires BAsPack<BAs...>
 result<tau_ba<BAs...>> splitter(const tau_ba<BAs...>& fm, splitter_type) {
 	const tau_ba_detail::own_question_scope<
 		typename tau_ba<BAs...>::node> own_question;
+	const tau_constant_traces_scope traces;
 	result<tau_ba<BAs...>> r;
 	const tau_ba<BAs...> e = fm.run_update ? tau_ba<BAs...>(fm, false) : fm;
 	// a part over the streams e reads, when one is proper (parsimony:
@@ -4052,6 +3841,7 @@ result<tau_ba<BAs...>> splitter(const tau_ba<BAs...>& fm, splitter_type) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 tau_ba<BAs...> tau_splitter_one() {
+	const tau_constant_traces_scope traces;
 	using node = typename tau_ba<BAs...>::node;
 	using tau = tree<node>;
 	return tau_ba<BAs...>(temporal_split_guard_avoiding<node>({ tau::_T() }));
@@ -5079,6 +4869,7 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 	parse_tau(const std::string& src, bool as_value)
 {
 	using node = tau_lang::node<tau_ba<BAs...>, BAs...>;
+	const tau_constant_traces_scope traces;
 	using value_t = typename node::constant_with_type;
 	result<value_t> r;
 	tau_stream_typing* typing = tau_stream_typing_in_force;

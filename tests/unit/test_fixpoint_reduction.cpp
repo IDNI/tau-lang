@@ -446,12 +446,8 @@ struct game {
 					c.start) : r.clause(x, c.start), {} };
 		};
 		clause c{ s.all ? clause::kind::all : clause::kind::any, -1, {} };
-		for (const auto& [f, start] : s.clauses) {
-			clause of{ clause::kind::all, -1, {} };
-			for (const auto& x : reading.clauses(w.number(f), start))
-				of.of.push_back(asked(x));
-			c.of.push_back(std::move(of));
-		}
+		for (const auto& [f, start] : s.clauses)
+			c.of.push_back(asked(reading.asked(w.number(f), start)));
 		if (finite) c = { clause::kind::all, -1,
 			{ std::move(c), asked(reading.trace()) } };
 		if (!bits) { solve(c); return; }
@@ -628,7 +624,9 @@ bool meaning(const spec& s, const word& w) {
 
 // The values of a formula on a word that is a trace of `end` steps, 0 for one
 // without an end. A read before the first step is true where the literal is
-// asked for and false where it is a witness.
+// asked for and false where it is a witness; on a trace with an end a time
+// constraint beside the literal decides there, and every clause is asked at the
+// first step.
 struct trace {
 	const word& w;
 	size_t end;
@@ -650,8 +648,8 @@ struct trace {
 			return of(x, { at.positive, at.positive == every }); };
 		auto under_past = [&](const fm& x, bool every) {
 			auto v = under(x, every);
-			if (past(x)) for (size_t t = 0; t < n && (int) t < lookback(x); ++t)
-				v[t] = every;
+			if (!end && past(x)) for (size_t t = 0;
+				t < n && (int) t < lookback(x); ++t) v[t] = every;
 			return v;
 		};
 		auto later = [&](bool from, auto g) {
@@ -718,39 +716,10 @@ struct trace {
 		return later(f.op == "W", [&](size_t t, bool p) {
 			return b[t] || (a[t] && p); });
 	}
-	// The value after the end, nullopt for a literal.
-	static std::optional<bool> after(const fm& f) {
-		if (f.op == "G" || f.op == "W" || f.op == "R") return true;
-		if (f.op == "F" || f.op == "U") return false;
-		if (f.op != "!" && f.op != "&" && f.op != "|" && f.op != "->"
-			&& f.op != "<->") return std::nullopt;
-		auto a = after(f.of[0]), b = f.op == "!" ? a : after(f.of[1]);
-		if (f.op == "<->") return a && b ? std::optional<bool>(*a == *b)
-			: std::nullopt;
-		if (a && (f.op == "!" || f.op == "->")) a = !*a;
-		if (f.op == "!") return a;
-		const bool wins = f.op != "&";
-		return a == wins || b == wins ? std::optional<bool>(wins)
-			: a && b ? std::optional<bool>(!wins) : std::nullopt;
-	}
-	static bool one_value(const fm& f) {
-		return !is_temporal(f) && !any_in(f, [](const fm& x) {
-			return x.op == "read" || x.op == "time"; });
-	}
-	bool clause(const fm& f, size_t start) const {
-		if (!end || start == 0 || f.op != "G")
-			return start < steps() ? of(f, {})[start]
-				: after(f).value_or(true);
-		// a conjunct with one value is asked on every trace
-		if (f.of[0].op == "&") return clause({ "G", 0, 0, { f.of[0].of[0] } },
-			start) && clause({ "G", 0, 0, { f.of[0].of[1] } }, start);
-		return one_value(f.of[0]) ? of(f.of[0], {})[0]
-			: start >= end || of(f, {})[start];
-	}
 	bool meaning(const spec& s) const {
 		bool out = s.all;
 		for (const auto& [f, start] : s.clauses) {
-			const bool x = clause(f, (size_t) start);
+			const bool x = of(f, {})[end ? 0 : (size_t) start];
 			out = s.all ? out && x : out || x;
 		}
 		return out;
@@ -1077,6 +1046,14 @@ size_t check_reading(generator g, size_t specs, size_t words, bool finite) {
 			f.name %= 2;
 			if (f.op == "read" && g.to(4) == 0) f.num = -1 - (int) g.to(2);
 			f.starred = (f.op == "fixed" || f.num < 0) && g.to(3) == 0;
+			// a plain read of an earlier step is false before it, a
+			// starred one true
+			if (f.op == "read" && f.num > 0) {
+				const bool star = g.to(2) == 0;
+				const fm since{ "time", star ? 0 : 3, f.num, {} };
+				f = { star ? "|" : "&", 0, 0, { since, f } };
+				return;
+			}
 		}
 		if ((f.op == "&" || f.op == "|") && g.to(6) == 0) f.op = "<->";
 		for (fm& x : f.of) self(self, x);
@@ -1796,13 +1773,20 @@ TEST_SUITE("finite traces") {
 		CHECK(wins("(& (G (| t>1000000000 p)) (F t>1000000000))"));
 		CHECK(!wins("(& (G (| t>1000000000 i)) (F t>1000000000))"));
 	}
-	TEST_CASE("a trace that ends before a clause starts") {
-		CHECK(wins("(G i@1)"));
-		CHECK(!wins("(F i@1)"));
-		CHECK(wins("(& (G p) (G (! p@1)))"));
-		CHECK(!wins("(& (& (G p) (G (! p@1))) (F t>0))"));
-		// one value on the whole trace is asked on the shortest one too
-		CHECK(!wins("(G (& p@1 i[0]))"));
+	// a plain read of an earlier step x@k is `t>=k & x@k`, a starred one
+	// `t<k | x@k`; on a trace of one step they are false and true
+	TEST_CASE("a read before the first step") {
+		CHECK(!wins("(G (& t>=1 p@1))"));
+		CHECK(wins("(G (! (& t>=1 i@1)))"));
+		CHECK(wins("(G (| t<1 i@1))"));
+		CHECK(!wins("(F (& t>=1 i@1))"));
+		CHECK(wins("(F (& t>=1 p@1))"));
+		CHECK(wins("(F (| t<1 i@1))"));
+		CHECK(wins("(& (G p) (G (! (& t>=1 p@1))))"));
+		CHECK(!wins("(& (& (G p) (G (! (& t>=1 p@1)))) (F t>0))"));
+		CHECK(!wins("(| (G (& t>=1 p@1)) (G (& t>=1 q@1)))"));
+		CHECK(!wins("(G (& (| t<1 p@1) i[0]))"));
+		CHECK(wins("(G (<-> p (& t>=1 i@1)))"));
 	}
 }
 

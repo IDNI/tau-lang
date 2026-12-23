@@ -409,11 +409,9 @@ TEST_SUITE("Tau_splitter_uniter_const") {
 		CHECK_FALSE(is_tau_impl<node_t>(original, split).value());
 	}
 
-	// Over finite traces this clause ends at step 0, before its always part
-	// starts; a guard that is an always part of its own would share that
-	// warm-up and leave the set as it is. The guard is an obligation at
-	// step 0. Fails on devel (the constant went inside the always part) and
-	// on a9b00e158 (an always guard): the original implies the split.
+	// Every trace of this clause ends at step 0, where `o1[t-1]` has no value
+	// and `!=` is true. The guard is an obligation at step 0, a step of
+	// every trace.
 	TEST_CASE("bad splitter over finite traces of a clause that ends at step 0") {
 		const std::string saved = ltl_semantics_param;
 		ltl_semantics_param = "finite";

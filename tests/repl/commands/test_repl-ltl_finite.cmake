@@ -119,10 +119,10 @@ add_raw_repl_test(ltl_finite-aiger_is_refused
 	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = 1)\\n' > \"$d/s.tau\" && TAU_LTL_SEMANTICS=finite ${TAU_RUN} gen --aiger \"$d/s.tau\"; r=$?; rm -rf \"$d\"; exit $r"
 	"needs ltl-semantics infinite" NO_FAIL_REGEX REQUIRES hostfs bv)
 
-# A clause with a lookback starts after step 0 over finite traces, and the
-# trace may end before it: a witness stays inside the trace, an `always` asks
-# nothing past the end. Over infinite traces every statement starts at step
-# 0, where the read before step 0 decides most of these formulas on some
+# Every statement starts at step 0, where a read x[t-1] has no value. Over
+# finite traces it says that there is a step t-1: an atomic comparison is false
+# there. Over infinite traces the value chosen for the read decides most of
+# these formulas on some
 # trace: refused, never decided. Where the verdict is the same for every
 # value chosen for the read, the rule decides it, and the interpreter may
 # still refuse.
@@ -155,20 +155,22 @@ ltl_semantics_refused_pair(lookback_eventuality_of_constant_output
 	"o1\\[t-1\\]${_before_0}" F)
 # over infinite traces the value chosen for o1[t-1] at step 0 decides it on
 # the trace where o1 stays 0, so it is refused; over finite traces the
-# system sets o1[0] = 1 and the clause starts at step 1
+# system sets o1[0] = 1 and reads it at step 1
 ltl_semantics_refused_pair(lookback_eventuality_system_witness
 	"realizable F(o1[t-1]:bv[1] = 1)" "o1\\[t-1\\]${_before_0}" T)
 # the values chosen for i1[t-1] and o1[t-1] at step 0 decide it when the
-# environment keeps i1 at 0
+# environment keeps i1 at 0; over finite traces neither read has a value there
 ltl_semantics_refused_pair(lookback_disjunction_with_always
 	"realizable (F(i1[t-1]:bv[1] = 1)) || (G(o1[t-1]:bv[1] = 1))"
+	"i1\\[t-1\\]${_before_0}" F)
+ltl_semantics_refused_pair(lookback_disjunction_with_starred_always
+	"realizable (F(i1[t-1]:bv[1] = 1)) || (G(o1[t-1*]:bv[1] = 1))"
 	"i1\\[t-1\\]${_before_0}" T)
 
-# Over finite traces a clause whose body is a constant still starts at its
-# written lookback, and the system may end the trace before it: an always
-# asks nothing there, a sometimes has no witness there (README "Finite
-# traces"). Over infinite traces it starts at step 0, where the value of the
-# read before step 0 does not change these verdicts.
+# Over finite traces `x[t-1] = x[t-1]` says that there is a step t-1: false at
+# step 0, and its negation is true there, on a trace of one step at every step
+# (README "Finite traces"). Over infinite traces the value of the read before
+# step 0 does not change these verdicts.
 ltl_semantics_pair(sat_contradiction_after_warm_up
 	"sat G(o1[t-1]:bv[1] != o1[t-1]:bv[1])" F T)
 ltl_semantics_pair(valid_tautology_after_warm_up
@@ -186,8 +188,198 @@ add_repl_test(ltl_finite-sat_negated_contradiction_after_warm_up-infinite
 	FAIL_REGEX ": F(\r|\n|$)|Assertion|Segmentation fault" REQUIRES ltlsynt bv)
 finite_verdict(sat_negated_contradiction_after_warm_up
 	"${_negated_contradiction}" ": T")
-# without a lookback the clause starts at step 0, which every trace has
+# without a lookback the comparison reads a step of every trace
 ltl_semantics_pair(sat_contradiction_from_start
 	"sat G(o1[t]:bv[1] != o1[t]:bv[1])" F F)
 ltl_semantics_pair(valid_tautology_from_start
 	"valid F(o1[t]:bv[1] = o1[t]:bv[1])" T T)
+
+# A constant of type tau is one value, read over finite traces wherever it
+# stands. The specification of _ends has a program over infinite traces and none
+# over finite ones, since the last step cannot hold both values, so it is 0
+# under `finite` and no stream is equal to it and not 0. Read over infinite
+# traces inside a decision, the first question said T: o2 is _ends, o2 is not
+# 0, and _ends is 0.
+set(_ends "{ G F o1[t]:sbf = 0 && G F o1[t]:sbf != 0 }:tau")
+set(_as_value "G (o2[t]:tau = ${_ends} && o2[t] != 0)")
+ltl_semantics_pair(constant_and_stream_agree
+	"realizable G (o2[t]:tau = ${_ends} && o2[t] != 0 && ${_ends} = 0)" F F)
+ltl_semantics_pair(constant_without_program_is_zero "sat ${_ends} = 0" F T)
+ltl_semantics_pair(sat_stream_equal_to_constant "sat ${_as_value}" T F)
+ltl_semantics_pair(realizable_stream_equal_to_constant
+	"realizable ${_as_value}" T F)
+ltl_semantics_pair(valid_stream_equal_to_constant_is_zero
+	"valid G (o2[t]:tau = ${_ends} -> o2[t] = 0)" F T)
+
+# The last step of a finite trace holds o1 = c and o1 != 0, so the constant has
+# a program exactly where c is not 0; over infinite traces at every c. A bv[1]
+# constant is read at each value, an sbf one by the game that holds it.
+set(_ends_at_c "{ G F o1[t]:TYPE = <:c>:TYPE && G F o1[t]:TYPE != 0 }:tau")
+string(REPLACE "TYPE" "bv[1]" _ends_at_bit "${_ends_at_c}")
+string(REPLACE "TYPE" "sbf" _ends_at_sbf "${_ends_at_c}")
+ltl_semantics_pair(stream_equal_to_constant_at_zero
+	"realizable G (o2[t]:tau = ${_ends_at_bit} && o2[t] != 0 && <:c>:bv[1] = 0)" T F)
+ltl_semantics_pair(stream_equal_to_constant_at_one
+	"realizable G (o2[t]:tau = ${_ends_at_bit} && o2[t] != 0 && <:c>:bv[1] != 0)" T T)
+# finite_condition(<name> <question> <infinite T|F> <finite T|F>): over finite
+# traces the direct route alone gives the values of an sbf constant.
+function(finite_condition name cmd infinite finite)
+	foreach(_semantics infinite finite)
+		add_repl_test(ltl_finite-${name}-${_semantics} "${cmd}"
+			": ${${_semantics}}(\r|\n|$)"
+			ENV TAU_LTL_SEMANTICS=${_semantics}
+			FAIL_REGEX "UNKNOWN|not supported yet|Error|Assert|Abort"
+			REQUIRES sbf ltlsynt)
+	endforeach()
+endfunction()
+finite_condition(condition_constant_is_zero
+	"sat ${_ends_at_sbf} = 0 && o2[0]:sbf = 0" F T)
+finite_condition(condition_stream_at_zero
+	"realizable G (o2[t]:tau = ${_ends_at_sbf} && o2[t] != 0 && <:c>:sbf = 0)" T F)
+finite_condition(condition_stream_at_nonzero
+	"realizable G (o2[t]:tau = ${_ends_at_sbf} && o2[t] != 0 && <:c>:sbf != 0)" T T)
+# an input that can be 1 leaves only d = 0
+set(_guards_d "{ G (i1[t]:sbf & <:d>:sbf = 0) }:tau")
+finite_condition(condition_over_an_input_can_hold
+	"realizable G (o2[t]:tau = ${_guards_d} && o2[t] != 0)" T T)
+finite_condition(condition_over_an_input_can_fail "sat ${_guards_d} = 0" T T)
+
+# finite_in_order(<name> <question> <T|F> <question> <F|T>): the two questions
+# in both orders. No question changes the answer to the next one.
+function(finite_in_order name first a second b)
+	add_repl_test(ltl_finite-${name}-in_order "${first}. ${second}"
+		"%1: ${a}.*%2: ${b}" ENV TAU_LTL_SEMANTICS=finite)
+	add_repl_test(ltl_finite-${name}-in_reverse "${second}. ${first}"
+		"%1: ${b}.*%2: ${a}" ENV TAU_LTL_SEMANTICS=finite)
+endfunction()
+
+finite_in_order(constant_then_stream
+	"sat ${_ends} = 0" T "realizable ${_as_value}" F)
+# a set of programs that reads an input is decided as a compiled expression
+set(_difference "(${_ends} & { G (o3[t]:sbf = i1[t]:sbf) }:tau')")
+finite_in_order(difference_then_stream "sat ${_difference} = 0" T
+	"realizable G (o2[t]:tau = ${_difference} && o2[t] != 0)" F)
+# a quantified value inside the constant is eliminated by the normalizer
+set(_some "ex x:tau x = ${_ends} && x != 0")
+finite_in_order(quantified_then_stream "unsat ${_some}" T
+	"realizable G (o2[t]:tau = { ${_some} }:tau && o2[t] != 0)" F)
+# the third stream makes the first question ask one about another constant
+set(_nested "{ G F o1[t]:sbf = 0 && G F o1[t] != 0 && G (o3[t]:tau = { o4[t]:sbf = 0 }:tau && o3[t] != 0) }:tau")
+finite_in_order(nested_constant_then_stream "sat ${_nested} = 0" T
+	"realizable G (o2[t]:tau = ${_nested} && o2[t] != 0)" F)
+
+# A read x[t-k] over finite traces says that there is a step t-k and compares
+# its value: false at step 0, and so inside every operator. A formula and its
+# negation are never both false on one trace: each question below fixes the
+# trace, its length and its values, and asks for the formula and for its
+# negation. `_p` and `_q` stand for a comparison, its read plain or starred.
+# lookback_on_trace(<name> <trace> <formula> <T|F>)
+function(lookback_on_trace name trace formula holds)
+	if(holds STREQUAL "T")
+		set(_not F)
+	else()
+		set(_not T)
+	endif()
+	finite_verdict(${name} "sat (${trace}) && (${formula})"
+		": ${holds}(\r|\n|$)")
+	finite_verdict(${name}_negated "sat (${trace}) && !(${formula})"
+		": ${_not}(\r|\n|$)")
+endfunction()
+set(_one_step "G([t = 0] && o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1)")
+set(_p "o1[t-1]:bv[1] = 1")
+set(_ps "o1[t-1*]:bv[1] = 1")
+set(_q "o2[t]:bv[1] = 1")
+set(_qb "o2[t-1]:bv[1] = 1")
+set(_qs "o2[t-1*]:bv[1] = 1")
+lookback_on_trace(before_step_0_always "${_one_step}" "G(${_p})" F)
+lookback_on_trace(before_step_0_always_starred "${_one_step}" "G(${_ps})" T)
+lookback_on_trace(before_step_0_always_unequal "${_one_step}" "G(o1[t-1]:bv[1] != 1)" T)
+lookback_on_trace(before_step_0_sometimes "${_one_step}" "F(${_p})" F)
+lookback_on_trace(before_step_0_sometimes_starred "${_one_step}" "F(${_ps})" T)
+lookback_on_trace(before_step_0_until "${_one_step}" "(${_q}) U (${_p})" F)
+lookback_on_trace(before_step_0_until_starred "${_one_step}" "(${_q}) U (${_ps})" T)
+lookback_on_trace(before_step_0_weak_until "${_one_step}" "(${_p}) W (${_qb})" F)
+lookback_on_trace(before_step_0_weak_until_starred "${_one_step}" "(${_ps}) W (${_qb})" T)
+lookback_on_trace(before_step_0_release "${_one_step}" "(${_q}) R (${_p})" F)
+lookback_on_trace(before_step_0_release_starred "${_one_step}" "(${_qb}) R (${_ps})" T)
+lookback_on_trace(before_step_0_since "${_one_step}" "G((${_q}) S (${_p}))" F)
+lookback_on_trace(before_step_0_since_starred "${_one_step}" "G((${_p}) S (${_qs}))" T)
+lookback_on_trace(before_step_0_trigger "${_one_step}" "G((${_q}) T (${_p}))" F)
+lookback_on_trace(before_step_0_trigger_starred "${_one_step}" "G((${_qb}) T (${_ps}))" T)
+lookback_on_trace(before_step_0_once "${_one_step}" "F(once ${_p})" F)
+lookback_on_trace(before_step_0_once_starred "${_one_step}" "F(once ${_ps})" T)
+lookback_on_trace(before_step_0_historically "${_one_step}" "F(historically ${_p})" F)
+lookback_on_trace(before_step_0_historically_starred "${_one_step}" "F(historically ${_ps})" T)
+# on a trace of two steps the read has a value at step 1
+set(_two_steps "G([t <= 1] && o1[t]:bv[1] = 1) && F([t = 1])")
+lookback_on_trace(before_step_0_always_two_steps "${_two_steps}" "G(${_p})" F)
+lookback_on_trace(before_step_0_sometimes_two_steps "${_two_steps}" "F(${_p})" T)
+lookback_on_trace(before_step_0_historically_two_steps "${_two_steps}" "F(historically ${_p})" F)
+lookback_on_trace(before_step_0_two_back "${_two_steps}" "F(o1[t-2]:bv[1] = 1)" F)
+lookback_on_trace(before_step_0_two_back_starred "${_two_steps}" "G(o1[t-2*]:bv[1] = 1)" T)
+# several reads in one comparison: the plain ones first
+lookback_on_trace(before_step_0_plain_and_starred "${_two_steps}"
+	"F([t = 0] && o1[t-1]:bv[1] = o1[t-2*]:bv[1])" F)
+lookback_on_trace(before_step_0_starred_deeper "${_two_steps}"
+	"F([t = 1] && o1[t-1]:bv[1] = o1[t-2*]:bv[1])" T)
+lookback_on_trace(before_step_0_and_past_the_end "${_one_step}"
+	"F(o1[t-1*]:bv[1] = o1[t+1]:bv[1])" F)
+lookback_on_trace(before_step_0_and_past_the_end_starred "${_one_step}"
+	"F(o1[t-1*]:bv[1] = o1[t+1*]:bv[1])" T)
+# a value of the data under a quantifier, and an argument of a definition
+lookback_on_trace(before_step_0_quantified "${_one_step}"
+	"F(ex x (o1[t-1]:bv[1] = x))" F)
+lookback_on_trace(before_step_0_quantified_starred "${_one_step}"
+	"G(all x (o1[t-1*]:bv[1] = x))" T)
+finite_verdict(before_step_0_argument
+	"p(x:bv[1]) := x = 1. sat ${_one_step} && F(p(o1[t-1]))" ": F(\r|\n|$)")
+finite_verdict(before_step_0_argument_negated
+	"p(x:bv[1]) := x = 1. sat ${_one_step} && G(!p(o1[t-1]))" ": T(\r|\n|$)")
+
+# No statement beside a read x[t-1] starts later for it: `always` holds at step
+# 0 of the trace whatever stands beside it, also in an alternative.
+finite_verdict(statement_beside_a_lookback_starts_at_0
+	"sat G(${_o} = 0) && G(o2[t-1*]:bv[1] = 0) && o1[0]:bv[1] = 1"
+	": F(\r|\n|$)")
+finite_verdict(alternatives_beside_a_lookback_start_at_0
+	"realizable ((G ${_o} = 0) || (G o2[t]:bv[1] = 0)) && (G o3[t-1*]:bv[1] = 0) && o1[0]:bv[1] = 1 && o2[0]:bv[1] = 1"
+	": F(\r|\n|$)")
+finite_verdict(negation_and_formula_on_a_short_trace
+	"realizable o2[0]:bv[1] = 0 && !(F [t >= 1]) && !(G (o1[t-1]:bv[1] = 0 && o2[0]:bv[1] = 1))"
+	": T(\r|\n|$)")
+finite_verdict(formula_on_a_short_trace
+	"realizable o2[0]:bv[1] = 0 && !(F [t >= 1]) && G (o1[t-1]:bv[1] = 0 && o2[0]:bv[1] = 1)"
+	": F(\r|\n|$)")
+
+# an interval is two comparisons: the one that reads a step of the trace is
+# asked, whatever the other reads
+finite_verdict(interval_keeps_its_first_half
+	"sat (always ({2}:bv[2] <= o1[t]:bv[2] <= o3[t+1]:bv[2])) && o1[0]:bv[2] = {1}:bv[2]"
+	": F(\r|\n|$)")
+finite_verdict(interval_keeps_its_second_half
+	"sat (always (o3[t-1]:bv[2] <= o1[t]:bv[2] <= {1}:bv[2])) && o1[0]:bv[2] = {2}:bv[2]"
+	": F(\r|\n|$)")
+# on ordered values `>=` is the negation of `<`
+finite_verdict(before_step_0_greater_or_equal
+	"sat always o1[t-1]:bv[1] >= {1}:bv[1]" ": T(\r|\n|$)")
+finite_verdict(before_step_0_greater
+	"sat always o1[t-1]:bv[1] > {0}:bv[1]" ": F(\r|\n|$)")
+finite_verdict(before_step_0_greater_or_equal_negated
+	"sat !(always o1[t-1]:bv[1] >= {1}:bv[1]) && G [t = 0]" ": F(\r|\n|$)")
+finite_verdict(interval_past_the_end_is_true
+	"sat (always ({2}:bv[2] <= o1[t]:bv[2] <= o3[t+1]:bv[2])) && G [t = 0]"
+	": T(\r|\n|$)")
+
+# A constant reads the steps before step 0 as a formula does. A program that
+# puts 0 out at step 0 is in the first set below; the second holds none.
+set(_starts_at_0 "{ o2[0]:sbf = 0 }:tau")
+set(_no_step_before "{ G (o1[t-1]:sbf = 0 && o2[0]:sbf = 1) }:tau")
+finite_condition(constants_meet_on_a_short_trace
+	"sat (${_starts_at_0} & ${_no_step_before}) = 0" T T)
+finite_condition(constant_reading_back_beside_a_complement
+	"realizable G (o5[t]:tau = ({ o2[0]:sbf = 0 && G (o1[t-1]:sbf = 0 && o2[0]:sbf = 1) }:tau & { G o3[t]:sbf = i1[t]:sbf }:tau') && o5[t] != 0)" F F)
+finite_condition(constant_not_reaching_step_1
+	"sat ({ o2[0]:sbf = 0 && !(F [t >= 1]) }:tau & { o2[0]:sbf = i1[0]:sbf && G (o1[t-1]:sbf = 0) }:tau') = 0" T F)
+add_repl_test(ltl_finite-constant_reading_back_is_zero_at_its_condition
+	"realizable G (o1[t-1]:bv[1] = 0 && <:c>:bv[1] = 1) && <:c>:bv[1] = 0"
+	": F(\r|\n|$)" ENV TAU_LTL_SEMANTICS=finite REQUIRES bv)

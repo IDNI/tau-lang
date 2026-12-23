@@ -613,9 +613,11 @@ struct
 	 * @brief Empty every cache made with `create_cache` and drop what the
 	 * other gc callbacks index.
 	 *
-	 * Runs the gc callbacks with no survivor, then with every interned
-	 * node, so a callback that rebuilds an index from the survivors
-	 * (`ba_types::type_tree_to_idx`) rebuilds it whole. No node is freed.
+	 * Runs the gc callbacks with no survivor. No node is freed, so the
+	 * callback of an index that is no cache (`ba_types::type_tree_to_idx`)
+	 * makes it whole again then. It must not list the nodes: it runs
+	 * after a command that used up the memory, and a list of all of them
+	 * takes hundreds of megabytes there.
 	 * Must not run while a caller holds a reference into a cache.
 	 */
 	static void clear_caches();
@@ -1117,9 +1119,12 @@ struct
 		// A parsed subformula can get its time binder from a later caller.
 		bool keep_free_time = false;
 		// Receives the typed tree with its bare clauses scoped, before its
-		// forward references are shifted: a REPL history entry keeps it,
-		// for a decision that takes the entry over infinite traces to start
-		// every statement at step 0 (repl_evaluator::get_spec_as_written).
+		// forward references are shifted and its operators written over the
+		// types the engines read (type_inference_options::as_typed): a REPL
+		// history entry keeps it, for a decision that takes the entry over
+		// infinite traces to start every statement at step 0
+		// (repl_evaluator::get_spec_as_written), and for a command that reads
+		// it under the other trace semantics.
 		tref* before_shift = nullptr;
 		// With check_spec_time: the formula is one a decision or a run
 		// takes, and every statement of it starts at step 0

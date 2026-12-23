@@ -255,7 +255,7 @@ static result<rewriter::rule> bv_cmp_rule(const std::string& name,
 	rules.insert(rules.end(), bit_zeros.begin(), bit_zeros.end());
 	rules.insert(rules.end(), bit_ones.begin(), bit_ones.end());
 	result<rewriter::rule> r;
-	TAU_TRY(tref body, nso_rr_apply(make_rr<node>(rules, call)));
+	TAU_TRY(tref body, expand_calls<node>(make_rr<node>(rules, call)));
 	auto rule = make_rule<node>(call, body);
 
 	LOG_TRACE << "bv_cmp_rule/rule: " << LOG_RULE(rule);

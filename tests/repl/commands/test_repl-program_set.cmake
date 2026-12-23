@@ -122,9 +122,15 @@ add_repl_test(program_set-run_of_read_ahead
 	FAIL_REGEX "${_no_spec}|o1\\[1\\] := 0|contradicts itself|ssert|Segmentation|Aborted"
 	REQUIRES sbf)
 add_repl_test(program_set-read_back_realizable_over_finite_traces
-	"set ltl-semantics finite. realizable { always o1[t]:sbf = o1[t-1]:sbf }:tau"
+	"set ltl-semantics finite. realizable { always ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf) }:tau"
 	": T\n" NO_TRACE ENV TAU_LTL_SEMANTICS=finite
 	FAIL_REGEX "${_no_spec}|: F\n|contradicts itself|ssert|Segmentation|Aborted"
+	REQUIRES sbf)
+# without the time constraint no trace has the step before step 0
+add_repl_test(program_set-read_back_at_step_0_over_finite_traces
+	"set ltl-semantics finite. realizable { always o1[t]:sbf = o1[t-1]:sbf }:tau"
+	": F\n" NO_TRACE ENV TAU_LTL_SEMANTICS=finite
+	FAIL_REGEX "${_no_spec}|: T\n|contradicts itself|ssert|Segmentation|Aborted"
 	REQUIRES sbf)
 # The program chooses i1[-1] (and o2[-1]) before step 0.
 add_repl_test(program_set-read_before_start_realizable
@@ -188,10 +194,10 @@ add_repl_test(program_set-input_free_meet_keeps_deeper_start
 	"sat (${_o1_zero} & ${_o2_zero_late} & { always o2[0]:sbf = 1 }:tau) != 0"
 	": F\n" NO_TRACE FAIL_REGEX "${_start_fail}|: T[\r\n]"
 	REQUIRES ltlsynt sbf)
-# Over finite traces a trace may end before a delayed start, where the
-# delayed statement asks nothing: on a trace that ends at step 0 the meet
-# of the first two left o1[0] free, and was not below its first operand.
-# Each start is written there as a clause of its own (compile_program_set).
+# Over finite traces every statement starts at step 0, and a trace may end
+# there: o1[0] = 0 is asked of it all the same. A time constraint takes step
+# 0 out of the second operand, without which it would hold no program.
+set(_o2_zero_late "{ always ([t > 0] -> o2[t-1]:sbf = 0) }:tau")
 add_repl_test(program_set-input_free_meet_below_its_operand_finite
 	"set ltl-semantics finite . sat ((${_o1_zero} & ${_o2_zero_late}) & ${_o1_zero}') != 0"
 	": F\n" NO_TRACE FAIL_REGEX "${_start_fail}|: T[\r\n]"
@@ -200,24 +206,21 @@ add_repl_test(program_set-input_free_meet_keeps_shallower_start_finite
 	"set ltl-semantics finite . sat (${_o1_zero} & ${_o2_zero_late} & { always o1[0]:sbf = 1 }:tau) != 0"
 	": F\n" NO_TRACE FAIL_REGEX "${_start_fail}|: T[\r\n]"
 	REQUIRES ltlsynt sbf)
-# The complement keeps its starts as well: the negation of the sometimes
-# statement of the second literal is an always statement, which started at
-# step 1 with the always part of the first and left o1[0] free.
+# So does the complement: the negation of the sometimes statement of the
+# second literal is an always statement, asked at step 0 too.
 set(_o1_zero_at_0 "sometimes (o1[t]:sbf = 0 && [t = 0])")
 add_repl_test(program_set-input_free_meet_with_complement_keeps_its_start_finite
-	"set ltl-semantics finite . sat ({ ${_o1_zero_at_0} && always o2[t-1]:sbf = 1 }:tau & { ${_o1_zero_at_0} }:tau') != 0"
+	"set ltl-semantics finite . sat ({ ${_o1_zero_at_0} && always ([t > 0] -> o2[t-1]:sbf = 1) }:tau & { ${_o1_zero_at_0} }:tau') != 0"
 	": F\n" NO_TRACE FAIL_REGEX "${_start_fail}|: T[\r\n]"
 	REQUIRES ltlsynt sbf)
-# control: the deeper operand still starts at its own step
+# control: the read back asks nothing of o2[0] on a trace that ends there
 add_repl_test(program_set-input_free_meet_keeps_deeper_start_finite
 	"set ltl-semantics finite . sat (${_o1_zero} & ${_o2_zero_late} & { always o2[0]:sbf = 1 }:tau) != 0"
 	": T\n" NO_TRACE FAIL_REGEX "${_start_fail}|: F[\r\n]"
 	REQUIRES ltlsynt sbf)
-# The same with an input: each literal keeps its start over finite traces
-# whether or not the expression reads an input. With the always part of
-# the first literal delayed to the start of the third, a trace that ends
-# at step 0 left o2[0] free, and a set met its complement.
-set(_i1_one_late "{ always i1[t-1]:sbf = 1 }:tau")
+# The same with an input: a set and its complement share no program on a
+# trace that ends at step 0 either.
+set(_i1_one_late "{ always ([t > 0] -> i1[t-1]:sbf = 1) }:tau")
 set(_o2_zero_set "{ always o2[t]:sbf = 0 }:tau")
 add_repl_test(program_set-meet_with_complement_over_input_finite
 	"set ltl-semantics finite . sat (${_o2_zero_set} & ${_o2_zero_set}' & ${_i1_one_late}) != 0"
@@ -228,8 +231,7 @@ add_repl_test(program_set-meet_over_input_finite
 	"set ltl-semantics finite . sat (${_o2_zero_set} & ${_i1_one_late}) != 0"
 	": T\n" NO_TRACE FAIL_REGEX "${_start_fail}|: F[\r\n]"
 	REQUIRES ltlsynt sbf)
-# A union beside them: its selector is constant from step 0 on, not from
-# the deepest start, which a trace may end before.
+# A union beside them: its selector is constant from step 0 on.
 add_repl_test(program_set-union_meets_its_complement_over_input_finite
 	"set ltl-semantics finite . sat (({ always o1[t]:sbf = 1 }:tau | { always o1[t]:sbf = 0 }:tau) & ({ always o1[t]:sbf = 1 }:tau | { always o1[t]:sbf = 0 }:tau)' & ${_i1_one_late}) != 0"
 	": F\n" NO_TRACE FAIL_REGEX "${_start_fail}|: T[\r\n]"
@@ -1020,12 +1022,16 @@ add_repl_test(program_set-own_starts_with_no_input_declared
 add_repl_test(program_set-own_starts_beside_a_declared_input
 	"i5 : bv[1] := in console. normalize ${_ps_starts}"
 	"%[0-9]+: T\n" FAIL_REGEX "%[0-9]+: F|UNKNOWN" NO_TRACE REQUIRES ltlsynt bv)
-# Over finite traces a literal whose always statements stand in a
-# disjunction cannot keep their starts beside a literal that reads back:
-# refused, naming the literal.
-add_repl_test(program_set-finite_disjunction_of_always_is_refused
-	"set ltl-semantics finite . realizable { always o1[t]:sbf = 0 || always o1[t]:sbf = 1 }:tau & { always o2[t]:sbf = o2[t-1]:sbf }:tau"
-	"does not keep the start of each of its statements" NO_FAIL_REGEX
+# Over finite traces always statements in a disjunction start at step 0 beside
+# a literal that reads back.
+set(_one_of_two "{ always o1[t]:sbf = 0 || always o1[t]:sbf = 1 }:tau & { always ([t > 0] -> o2[t]:sbf = o2[t-1]:sbf) }:tau")
+add_repl_test(program_set-finite_disjunction_of_always_beside_a_read_back
+	"set ltl-semantics finite . realizable ${_one_of_two}"
+	": T\n" NO_TRACE FAIL_REGEX "${_start_fail}|: F[\r\n]"
+	REQUIRES ltlsynt sbf)
+add_repl_test(program_set-finite_disjunction_of_always_starts_at_step_0
+	"set ltl-semantics finite . realizable ${_one_of_two} & { o1[0]:sbf = 0 && (sometimes o1[t]:sbf = 1) }:tau"
+	": F\n" NO_TRACE FAIL_REGEX "${_start_fail}|: T[\r\n]"
 	REQUIRES ltlsynt sbf)
 
 # An equation or a comparison of sets is decided over the fixed universe of
@@ -1196,12 +1202,12 @@ endforeach()
 foreach(_case IN ITEMS
 	"always_eventually|valid { G F p() }:tau <= { always p() }:tau|F"
 	"eventually_always|valid { F G p() }:tau <= { always p() }:tau|F"
-	"always_eventually_meets|realizable { G F p() }:tau & { o1[0]:sbf = 1 }:tau|T"
+	"always_eventually_meets|valid { G F p() }:tau & { o1[0]:sbf = 1 }:tau = 0|F"
 	"no_operator_is_always|valid { p() }:tau = { always p() }:tau|T"
-	"no_operator_meets|realizable { p() }:tau & { sometimes o1[t]:sbf = 1 }:tau|F"
+	"no_operator_meets|valid { p() }:tau & { sometimes o1[t]:sbf = 1 }:tau = 0|T"
 	"sometimes|valid { sometimes p() }:tau <= { always p() }:tau|F"
-	"sometimes_meets|realizable { sometimes p() }:tau & { o1[0]:sbf = 1 }:tau|T"
-	"complement_meets|realizable { always p() }:tau' & { o1[0]:sbf = 0 }:tau|T"
+	"sometimes_meets|valid { sometimes p() }:tau & { o1[0]:sbf = 1 }:tau = 0|F"
+	"complement_meets|valid { always p() }:tau' & { o1[0]:sbf = 0 }:tau = 0|F"
 	"union|valid { sometimes p() }:tau @OR@ { always p() }:tau = { sometimes p() }:tau|T"
 	"symmetric_difference|valid { sometimes p() }:tau ^ { sometimes o1[t]:sbf = 0 }:tau = 0|T")
 	string(REPLACE "|" ";" _parts "${_case}")
@@ -1335,27 +1341,4 @@ foreach(_case "once|T|sat|(o1[0]:sbf = <:c>:sbf) && (O o2[t]:sbf = 1)|!="
 		"${CMAKE_MATCH_3} { ${CMAKE_MATCH_4} }:tau ${CMAKE_MATCH_5} 0"
 		"%1: ${_answer}[\r\n]"
 		FAIL_REGEX "rror|must be scoped|UNKNOWN" NO_TRACE REQUIRES ltlsynt)
-endforeach()
-
-# A call shows neither the operators nor the streams of its definition, and an
-# operation on `{ p() }:tau` is the one on the body written out. The outputs
-# 1, 0, 0, ... and 0, 1, 1, ... tell the sets apart.
-foreach(_case IN ITEMS
-	"always_eventually|valid { G F p() }:tau <= { always p() }:tau|F"
-	"eventually_always|valid { F G p() }:tau <= { always p() }:tau|F"
-	"always_eventually_meets|valid { G F p() }:tau & { o1[0]:sbf = 1 }:tau = 0|F"
-	"no_operator_is_always|valid { p() }:tau = { always p() }:tau|T"
-	"no_operator_meets|valid { p() }:tau & { sometimes o1[t]:sbf = 1 }:tau = 0|T"
-	"sometimes|valid { sometimes p() }:tau <= { always p() }:tau|F"
-	"sometimes_meets|valid { sometimes p() }:tau & { o1[0]:sbf = 1 }:tau = 0|F"
-	"complement_meets|valid { always p() }:tau' & { o1[0]:sbf = 0 }:tau = 0|F"
-	"union|valid { sometimes p() }:tau @OR@ { always p() }:tau = { sometimes p() }:tau|T"
-	"symmetric_difference|valid { sometimes p() }:tau ^ { sometimes o1[t]:sbf = 0 }:tau = 0|T")
-	string(REPLACE "|" ";" _parts "${_case}")
-	list(GET _parts 0 _name)
-	list(GET _parts 1 _question)
-	list(GET _parts 2 _verdict)
-	string(REPLACE "@OR@" "|" _question "${_question}")
-	program_set_verdict(definition_${_name}
-		"p() := o1[t]:sbf = 0. ${_question}" ${_verdict})
 endforeach()

@@ -302,12 +302,17 @@ subtree_map<node, size_t>& ba_types<node>::type_tree_to_idx() {
 		gc_registered = true;
 		tau::gc_callbacks.push_back(
 			[](const std::unordered_set<tref>& kept) {
+			// no survivor at all: the caches are emptied and no node
+			// is freed (tree::clear_caches). The index is made anew
+			// all the same: the memory can end between its entry and
+			// the type of that id (ba_types::id).
+			const bool all = kept.empty();
 			auto& tt = type_trees();
 			auto& idx = type_tree_to_idx();
 			idx.clear();
 			for (size_t i = 0; i < tt.size(); ++i) {
 				tref tr = tt[i]->get();
-				if (kept.count(tr)) idx.emplace(tr, i);
+				if (all || kept.count(tr)) idx.emplace(tr, i);
 			}
 		});
 	}

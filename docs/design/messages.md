@@ -38,6 +38,8 @@ from that.
    missing where the parser stopped.
 6. **No slip without a word.** Tau takes `satt x = 0` for a formula, rightly: it is one. A
    line that is probably meant otherwise is still done as written, with one line about it.
+   A name that no call finds gets such a line where it is defined: `max(x, y)` is the
+   builtin operation whatever is defined.
 7. **Say it once.** At the first refused input of a run, not at each; what the engine did
    (fixpoints, timings) only with the option `benchmarks`. A line that always comes is
    not read, and the one beside it is not read either.

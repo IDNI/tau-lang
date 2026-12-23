@@ -1034,13 +1034,13 @@ result<std::string> aiger_of(tref fm, tref written) {
 			!tau::get(v).is_input_variable()
 			&& !is_reserved_stream_name(name)) outputs.insert(name);
 	// An output whose constraint the normalization dropped is in no formula
-	// that is played, so the circuit has no signal for it: any value does,
-	// and the circuit outputs 0, as `run` plays it.
+	// of the game, and no strategy gives it a signal: any value does, and the
+	// circuit outputs 0, as `run` plays it.
 	std::set<std::string> free;
 	auto& ctx = *definitions<node>::instance().get_io_context();
 	for (tref v : streams_as_written<node>(ctx, written)) {
 		const std::string& name = get_var_name<node>(v);
-		if (tree<node>::get(v).is_input_variable() || outputs.contains(name)
+		if (tau::get(v).is_input_variable() || outputs.contains(name)
 			|| is_reserved_stream_name(name)) continue;
 		size_t type = find_ba_type<node>(v);
 		if (type == 0) type = ctx.type_of(v);

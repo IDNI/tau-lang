@@ -3,6 +3,10 @@
 #ifndef __IDNI__TAU__TAU_TREE_TMPL_H__
 #define __IDNI__TAU__TAU_TREE_TMPL_H__
 
+#include <map>
+#include <set>
+#include <string>
+
 #include "tau_tree.h"
 #include "boolean_algebras/ba_pack_traits.h"
 #include "parse_error_hint.h"
@@ -660,6 +664,104 @@ template <NodeType node>
 result<tref> shift_forward_references(tref fm);
 
 /**
+ * @brief The formula @p c marked as the condition under which the comparison
+ * beside it has a value, or with @p mark false without the mark. `overflow off`
+ * writes `x / y = z` as `x / y = z && y != 0`: the comparison alone is decided by
+ * the steps it reads outside the trace, not `y != 0` for itself. The mark is on
+ * a formula as it is typed. Once its starred reads are decided, and its
+ * constraints written, it has none (conditions_unmarked): the condition is a
+ * formula like the same one written by the user.
+ */
+template <NodeType node>
+tref condition_of_comparison(tref c, bool mark = true);
+
+/// Whether @p c is marked by condition_of_comparison.
+template <NodeType node>
+bool is_condition_of_comparison(tref c);
+
+/// @p fm without the marks of condition_of_comparison.
+template <NodeType node>
+tref conditions_unmarked(tref fm);
+
+/// Which reads guard_reads_outside_trace guards, and what it is told of them.
+template <NodeType node>
+struct trace_guards {
+	/// The reads past the end of the trace too, not only those before step 0.
+	bool past_end = true;
+	/// Only the comparisons that pack_lower_readings writes otherwise.
+	bool lowered_only = false;
+	/// Also a formula that calls a definition, whose arguments read no other
+	/// step: the body of a recurrence, which is unfolded and folded round by
+	/// round.
+	bool with_calls = false;
+	/// Formulas in it that are read over infinite traces.
+	const std::set<tref>* over_infinite = nullptr;
+	/// The types of the streams, by name, for a formula without types.
+	const std::map<std::string, size_t>* types = nullptr;
+	/// Refuse an order between floating-point values that is written over the
+	/// bits already and has no constraint: of a formula read over infinite
+	/// traces, where no comparison gets one.
+	bool refuse_orders_over_bits = false;
+};
+
+/**
+ * @brief The formula @p fm, read over finite traces, with the constraint
+ * beside each comparison that the steps it reads exist, so that its value where
+ * they do not is fixed whatever is folded later. @p fm itself while
+ * reads_as_written is set. The definitions @p fm states, and a formula that
+ * calls one, are left alone: a comparison of the body that reads an argument
+ * is there once the call is expanded (nso_rr_apply).
+ *
+ * With trace_guards::refuse_orders_over_bits an error for an order between
+ * floating-point values: it is written over the bits already, where
+ * `x >= {0.0}` and `x > {-0.0}` are one formula, and only the first of them is
+ * true where the value is missing.
+ */
+template <NodeType node>
+result<tref> guard_reads_outside_trace(tref fm,
+	const trace_guards<node>& g = {});
+
+/// The error of trace_guards::refuse_orders_over_bits.
+inline constexpr const char order_over_bits_message[] =
+	"over finite traces an order between floating-point values that reads "
+	"another step is taken only as it is typed, not out of a formula read "
+	"under `ltl-semantics infinite` and not by substitution: type it again";
+
+/// The error of trace_guards::refuse_orders_over_bits for @p fm, when it has one.
+template <NodeType node>
+result<void> refuse_orders_over_bits(tref fm);
+
+/**
+ * @brief guard_reads_outside_trace(@p fm, @p g), and the comparisons of each
+ * formula it does not leave alone written over the types the engines know
+ * (pack_lower_readings). Over finite traces type inference leaves the
+ * comparisons for this: written so before, they no longer say what was asked.
+ */
+template <NodeType node>
+result<tref> comparisons_over_finite(tref fm, const trace_guards<node>& g = {});
+
+/// Whether @p fm states or calls a definition over finite traces, where it
+/// keeps its comparisons as typed until the calls are expanded
+/// (comparisons_over_finite).
+template <NodeType node>
+bool waits_for_expansion(tref fm);
+
+/// @p fm built again with the hooks, which fold it, but for its definitions and
+/// the formulas that call one when it waits_for_expansion.
+template <NodeType node>
+tref reget_read_now(tref fm);
+
+/// reget_read_now(@p fm) with canonical quantifier ids.
+template <NodeType node>
+tref reget_canonized(tref fm);
+
+/// Warns through @p r of the plain reads in @p fm that can fall outside a
+/// finite trace where that decides the answer.
+template <NodeType node, typename R>
+void warn_reads_outside_trace(tref fm, R& r, bool past_end,
+	bool lookbacks);
+
+/**
  * @brief The formula @p fm of a run, started at step 0, with its always
  * statements delayed one by one where updates need it, and started again, since
  * a delayed statement reads back. A shared delay makes a rule beside one that
@@ -696,8 +798,9 @@ result<tref> start_at_step_zero(tref fm);
  * equivalent stay so once started. An error for a formula the start is not
  * written out for (a capture beside a read back, a read further back than
  * zero_start_max_lookback): read from another step it would be another value.
- * A formula read over finite traces is returned as it is and keeps the older
- * start (README "Lookback initialization").
+ * A formula read over finite traces is returned as it is: there each
+ * comparison says itself whether the step it reads exists
+ * (guard_reads_outside_trace).
  */
 template <NodeType node>
 result<tref> constant_at_step_zero(tref fm);
@@ -815,10 +918,7 @@ trefs tree<node>::select_top(const auto& query) const {
 template <NodeType node>
 void tree<node>::clear_caches() {
 	std::unique_lock lock(bintree<node>::mutex());
-	std::unordered_set<tref> interned;
-	for (const auto& [n, _] : bintree<node>::M()) interned.insert(n->get());
 	for (const auto& cb : bintree<node>::gc_callbacks) cb({});
-	for (const auto& cb : bintree<node>::gc_callbacks) cb(interned);
 }
 
 template <NodeType node>

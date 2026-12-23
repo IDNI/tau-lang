@@ -186,11 +186,27 @@ add_repl_test(refusal_advice-fixpoint_lines_with_benchmarks
 	"run 1 step G (o1[t]:sbf = 0)" "reached fixpoint after.*o1\\[0\\] := 0"
 	NO_TRACE)
 
+# --- a recurrence called without its index beside a read back -----------------
+
+add_multiline_repl_test(refusal_advice-recursive_call_beside_a_read_back
+	"the call of an indexed definition such as `f.n.[(]x[)]` is not supported yet where an earlier step is read.*write its body in place of the call.*%1: T[\r\n]"
+	"h[0](x:sbf) := o1[t]:sbf = x"
+	"h[n](x:sbf) := h[n-1](x) && o2[t]:sbf = x"
+	"sat G ([t > 0] -> o3[t]:sbf = o3[t-1]) && G h(0:sbf)"
+	"sat G ([t > 0] -> o3[t]:sbf = o3[t-1]) && G (o1[t]:sbf = 0 && o2[t]:sbf = 0)"
+	NO_FAIL_REGEX REQUIRES ltlsynt)
+
 # --- files -------------------------------------------------------------------
 
 add_raw_repl_test(refusal_advice-command_in_a_specification_file
 	"d=$(mktemp -d) && printf 'sat G (o1[t]:sbf = 0 0)\\n' > \"$d/s.tau\" && ${TAU_RUN} \"$d/s.tau\" < /dev/null 2>&1; ${TAU_RUN} -e 'sat G (o1[t]:sbf = 0)' 2>&1; rm -rf \"$d\""
 	"`sat` is a command of the REPL, and a specification holds formulas only: `tau -e \"sat [.][.][.]\"` runs the command.*%1: T[\r\n]"
+	NO_FAIL_REGEX REQUIRES hostfs)
+# `set charvar off.` parses, as a product of variables; an option of a file is
+# given beside it.
+add_raw_repl_test(refusal_advice-option_in_a_specification_file
+	"d=$(mktemp -d) && printf 'G (o1[t]:sbf = 0).\\nset charvar off.\\n' > \"$d/s.tau\" && ${TAU_RUN} \"$d/s.tau\" < /dev/null 2>&1; printf 'G (o1[t]:sbf = 0).\\n' > \"$d/g.tau\" && ${TAU_RUN} --charvar off \"$d/g.tau\" < /dev/null 2>&1; rm -rf \"$d\""
+	"a term is none.*`set` is a command of the REPL, and a specification holds formulas only: an option is given beside the file, as in `tau --time-limit 5 FILE`.*o1\\[0\\] := 0"
 	NO_FAIL_REGEX REQUIRES hostfs)
 add_raw_repl_test(refusal_advice-empty_specification_file
 	"d=$(mktemp -d) && : > \"$d/empty.tau\" && ${TAU_RUN} \"$d/empty.tau\" 2>&1; echo \"rc=$?\"; rm -rf \"$d\""
@@ -229,7 +245,7 @@ add_multiline_repl_test(refusal_advice-reason_without_a_semantic_error_line
 	"f[-1](x) := x" "sat T"
 	FAIL_REGEX "semantic error")
 add_multiline_repl_test(refusal_advice-part_beside_a_temporal_operator
-	"write `G [(][.][.][.][)]` around this part, or use an absolute step.*%1: T[\r\n].*%2: T[\r\n]"
+	"write `G [(][.][.][.][)]` around this part, or use an absolute step.*%1: T[\r\n].*%1: T[\r\n]"
 	"q() := o1[t]:sbf = 0 || F (o2[t]:sbf = 1)" "sat G (q())" "reset"
 	"sat (G o1[t]:sbf = 0) || F (o2[t]:sbf = 1)"
 	"sat o1[0]:sbf = 0 || F (o2[t]:sbf = 1)"
@@ -375,3 +391,89 @@ add_multiline_repl_test(refusal_advice-stream_declared_at_an_open_step
 	"the '[[]' at 1:2 is not closed, and a stream is declared by its name.*%1: T[\r\n]"
 	"x[t := in console" "" "sat T"
 	NO_FAIL_REGEX)
+# The T of the name reads as the true formula, so the parser stops behind it.
+add_multiline_repl_test(refusal_advice-stream_with_a_T_in_its_name_without_its_step
+	"the stream openTime is read at a step, as openTime[[]t[]].*%1: T[\r\n]"
+	"openTime : sbf := out console" "sat G (openTime = 1)" "sat G (openTime[t] = 1)"
+	NO_FAIL_REGEX)
+add_multiline_repl_test(refusal_advice-arithmetic_without_a_type
+	"has no arithmetic operations: write a type of numbers, as in `x:int[[]8[]]`.*%1: T[\r\n]"
+	"sat ex x x + x = 0" "sat ex x:int[8] x + x = 0"
+	NO_FAIL_REGEX REQUIRES bv)
+add_multiline_repl_test(refusal_advice-arithmetic_without_a_type_overflow_off
+	"has no arithmetic operations: write a type of numbers, as in `x:int[[]8[]]`.*%1: T[\r\n]"
+	"overflow off" "sat ex x:sbf x + x = 0" "sat ex x:int[8] x + x = 0"
+	NO_FAIL_REGEX REQUIRES bv)
+add_multiline_repl_test(refusal_advice-floating_point_operation_without_a_type
+	"isnan takes floating-point values, and its operand is of type tau: write its type, as in `isnan[(]x:f32[)]`.*%1: T[\r\n]"
+	"sat ex x isnan(x)" "sat ex x isnan(x:f32)"
+	NO_FAIL_REGEX REQUIRES bv)
+add_multiline_repl_test(refusal_advice-floating_point_operation_on_a_whole_number
+	"is of type int[[]8[]]: convert it, as in `sqrt[(][(]f32[)] x[)]`.*%1: T[\r\n]"
+	"sat ex x:int[8] sqrt(x) = x" "sat ex x:int[8] sqrt((f32) x) = {1.0}:f32"
+	NO_FAIL_REGEX REQUIRES bv)
+add_multiline_repl_test(refusal_advice-two_widths
+	"Two widths meet through a cast: `[(]bv[[]16[]][)]` before the narrower value keeps its number.*%1: T[\r\n]"
+	"sat ex x:bv[8], y:bv[16] x = y" "sat ex x:bv[8], y:bv[16] (bv[16]) x = y"
+	NO_FAIL_REGEX REQUIRES bv)
+# One name with two types: no cast helps.
+add_multiline_repl_test(refusal_advice-one_name_with_two_types
+	"Incompatible type information in x, expected :bv[[]8[]], found :int[[]8[]]"
+	"sat ex x (x:bv[8] = 0 && x:int[8] = 0)"
+	FAIL_REGEX "cast" REQUIRES bv)
+add_multiline_repl_test(refusal_advice-minus_before_a_value
+	"the opposite of a value is written `neg[(]x[)]`, and a negative number of a signed type `[{]-5[}]`.*%1: T[\r\n]"
+	"sat ex x:int[8], y:int[8] y = -x" "sat ex x:int[8], y:int[8] y = neg(x)"
+	NO_FAIL_REGEX REQUIRES bv)
+add_multiline_repl_test(refusal_advice-complement_written_before_the_value
+	"the complement of a value is written `i1[[]t[]]'`, and `!` negates a formula.*%1: T[\r\n]"
+	"sat G o1[t]:sbf = !i1[t]" "sat G o1[t]:sbf = i1[t]'"
+	NO_FAIL_REGEX)
+add_multiline_repl_test(refusal_advice-values_joined_by_a_double_or
+	"compare it, as in `i2[[]t[]] = 1`, or join values by `[|]`.*%1: T[\r\n]"
+	"sat G (o1[t]:sbf = i1[t] || i2[t])" "sat G (o1[t]:sbf = i1[t] | i2[t])"
+	NO_FAIL_REGEX)
+add_multiline_repl_test(refusal_advice-time_constraint_beside_a_formula
+	"`[[]t = 0[]]` is a formula of its own: what holds then follows `->`, as in `G [(][[]t = 0[]] -> [.][.][.][)]`.*%1: T[\r\n]"
+	"sat G [t = 0] o1[t]:sbf = 0" "sat G ([t = 0] -> o1[t]:sbf = 0)"
+	NO_FAIL_REGEX)
+add_multiline_repl_test(refusal_advice-choice_with_one_branch
+	"`C [?] A : B` has two branches: with one alone it is written `C -> A`.*%1: T[\r\n]"
+	"sat G (i1[t]:sbf = 0 ? o1[t]:sbf = 0)" "sat G (i1[t]:sbf = 0 -> o1[t]:sbf = 0)"
+	NO_FAIL_REGEX)
+add_multiline_repl_test(refusal_advice-choice_between_values
+	"`C [?] A : B` chooses between formulas, not between values: write `[(]C [?] x = a : x = b[)]`.*%1: T[\r\n]"
+	"sat G (i1[t]:sbf = 0 ? 1 : 0) = o1[t]"
+	"sat G (i1[t]:sbf = 0 ? o1[t]:sbf = 1 : o1[t]:sbf = 0)"
+	NO_FAIL_REGEX)
+add_multiline_repl_test(refusal_advice-multiple_of_the_step
+	"a step is a number, or `t` plus or minus a number, as in `x[[]t-1[]]`: no multiple of `t`"
+	"sat G o1[2t]:sbf = 0"
+	NO_FAIL_REGEX)
+add_multiline_repl_test(refusal_advice-quantified_variables_with_a_full_stop
+	"follows its variables without a `.`, as in `ex x, y [(][.][.][.][)]`.*%1: T[\r\n]"
+	"sat ex x, y. x = y" "sat ex x, y (x = y)"
+	NO_FAIL_REGEX)
+# The builtin operation whatever is defined: taken, with a line that says so.
+add_multiline_repl_test(refusal_advice-predicate_named_as_min_of_two
+	"`min[(]x, y[)]` is read as the builtin operation, so no call finds this definition: give it another name.*%1: T[\r\n]"
+	"min(x, y) := x = 0" "is_zero(x) := x = 0" "sat is_zero(0)"
+	NO_FAIL_REGEX)
+add_multiline_repl_test(refusal_advice-function_named_as_an_operation
+	"%1: T[\r\n]"
+	"neg(x:sbf):sbf := x" "rem(x:bv[8], y:bv[8]):bv[8] := x" "min(x) := x = 0"
+	"sat neg(0:sbf) = 0 && min(0) && rem({5}:bv[8], {2}:bv[8]) = {5}:bv[8]"
+	FAIL_REGEX "no call finds")
+add_multiline_repl_test(refusal_advice-function_named_as_max_of_two
+	"`max[(]x[^`]*` is read as the builtin operation, so no call finds this definition.*%1: T[\r\n]"
+	"max(x:bv[8], y:bv[8]):bv[8] := x" "left(x:bv[8], y:bv[8]):bv[8] := x"
+	"sat left({1}:bv[8], {2}:bv[8]) = {1}:bv[8]"
+	NO_FAIL_REGEX)
+# Any other operation, other arguments or an index: the calls find these, and
+# nothing is said.
+add_multiline_repl_test(refusal_advice-predicate_named_as_an_operation_and_found
+	"%1: T[\r\n]"
+	"neg(x:sbf) := x = 0" "neg(x:sbf, y:sbf) := x = y" "abs() := 1 = 1" "max[0](x:sbf, y:sbf) := x = y"
+	"round[0](x:sbf) := x = 0"
+	"sat neg(0:sbf) && neg(0:sbf, 0:sbf) && abs() && max[0](1:sbf, 1:sbf) && round[0](0:sbf)"
+	FAIL_REGEX "no call finds")
