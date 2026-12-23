@@ -182,8 +182,10 @@ def write(path, text):
 	with open(path + '.new', 'w') as q: q.write(text)
 	os.replace(path + '.new', path); return 1
 
+with open(__file__, 'rb') as _q: READER = hashlib.sha1(_q.read()).hexdigest()   # a header read by another version of this script is read again
+
 def load(a):
-	path, cache = a; st = os.stat(path); key = hashlib.sha1(f'{path} {st.st_mtime_ns} {st.st_size}'.encode()).hexdigest(); q = f'{cache}/{key}'
+	path, cache = a; st = os.stat(path); key = hashlib.sha1(f'{READER} {path} {st.st_mtime_ns} {st.st_size}'.encode()).hexdigest(); q = f'{cache}/{key}'
 	if os.path.exists(q):
 		with open(q, 'rb') as g: return pickle.load(g), 0
 	ev = parse(path); os.makedirs(cache, exist_ok=True)
