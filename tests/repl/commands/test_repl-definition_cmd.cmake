@@ -539,10 +539,8 @@ add_repl_test(definitions-fixed_point_unrelated_cycle
 # check writes the calls out with the hooks off; the enumeration there
 # refused the index of a step as no number (value=g[2-1](y)), and the
 # command gave no verdict while normalize gave y = 0. The fail pattern
-# names the error text `calculate_fixed_point: ...`, colon right after the
-# name: a debug build prints the time of each call under the key
-# `calculate_fixed_points:`, which is no error.
-set(_fp_fail "calculate_fixed_point: |rror")
+# names the refusals of a recurrence and any other error.
+set(_fp_fail "no recurrence rule applies|the recurrence cannot be computed|rror")
 set(_rec_or "g[n](x) := g[n-1](x) || x = 0. g[0](x) := F")
 add_repl_test(definitions-fixed_point_call_sat
 	"${_rec_or}. sat ex y g(y)" "%[0-9]+: T[\r\n]"
@@ -619,7 +617,7 @@ add_repl_test(definitions-undefined_symbol_is_error
 # spec is not executable). normalize and qelim keep the call: a definition
 # given later may still apply to it.
 set(_unresolved "unresolved function or predicate symbol: no definition applies to it \\(value=q\\(")
-set(_unresolved_fail "skeleton|UNKNOWN|could not be decided|not executable|%[0-9]+: [TF]")
+set(_unresolved_fail "skeleton|UNKNOWN|could not be decided|not decided yet|not executable|%[0-9]+: [TF]")
 set(_q_response "G (i1[t]:bv[8] = 1 -> F q(o1[t]:bv[8]))")
 add_repl_test(definitions-undefined_predicate-sat_ltl
 	"sat (G o1[t]:bv[8] = 1) U q(o1[t]:bv[8])" "${_unresolved}"

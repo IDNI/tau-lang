@@ -161,10 +161,14 @@ result<program_set_expr<node>> expr_of_term(tref term) {
 	}
 	if (c.is(tau::bf_t)) return r.with_value(expr::literal(tau::_T()));
 	if (c.is(tau::bf_f)) return r.with_value(expr::literal(tau::_F()));
-	return r.with_error(code::invalid_argument,
-		"a program-set expression is a Boolean combination of tau "
-		"constants",
-		{{label::value, truncate_for_message(t.to_str())}});
+	const std::string e = truncate_for_message(t.to_str());
+	for (const std::string& note : { term_word_note(e),
+		operator_on_value_note() })
+			if (!note.empty()) return r.with_error(code::invalid_argument, note);
+	return r.with_error(code::invalid_argument, e + " is no tau constant: a "
+		"set of programs is built of constants such as "
+		"{G o1[t]:sbf = 0}:tau, and a formula compares values, as in "
+		+ (e.size() <= 40 ? e : "x") + " = 0");
 }
 
 } // namespace program_set_detail

@@ -1485,10 +1485,8 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 					|| tau::get(term).find_top(
 						tau_lang::is<node, tau::variable>)))
 				{
-					r.error(code::type_error, "Invalid formula: "
-						"a term stands for a specification "
-						"only as a Boolean combination of "
-						"constants of type tau");
+					r.error(code::type_error,
+						messages::term_is_no_specification);
 					return r;
 				}
 			}
@@ -1558,7 +1556,7 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		TAU_TRY(bool sem_error, has_semantic_error<node>(transformed));
 		if (sem_error) {
 			r.error(code::type_error,
-				"the formula has a semantic error");
+				messages::formula_has_semantic_error);
 			return r;
 		}
 

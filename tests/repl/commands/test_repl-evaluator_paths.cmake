@@ -265,7 +265,7 @@ add_raw_repl_test(evaluator_paths-gen_aiger_cannot_write
 # `ltl-export-strategy` takes `hoa`, `dot` or nothing.
 add_repl_test(evaluator_paths-ltl_export_strategy_unknown_format
 	"set ltl-export-strategy foo"
-	"The option does not take the value \\(name=ltl-export-strategy value=foo\\)"
+	"The option does not take the value \\(name=ltl-export-strategy value=foo expected=[^)]*hoa[^)]*\\)"
 	NO_FAIL_REGEX)
 # The strategy of the verdict prints once: the program the self-check runs
 # decides the specification again, and keeps its strategy, its warnings and
@@ -296,7 +296,7 @@ add_raw_repl_test(evaluator_paths-ltl_export_strategy_no_part_when_unrealizable
 	"d=$(mktemp -d) && ${TAU_RUN} --benchmarks false --ltl-compositional true --ltl-export-strategy hoa --ltl-export-strategy-file \"$d/s.hoa\" -e 'realizable G(F(o1[t]:bv[1] = 1)) && G(o2[t]:bv[1] > i1[t]:bv[1])' > \"$d/out\" 2>&1; grep -c '%1: F' \"$d/out\"; grep -c '=== STRATEGY HOA ===' \"$d/out\"; [ -e \"$d/s.hoa\" ] && echo file=written || echo file=none; rm -rf \"$d\"; echo end"
 	"^1\n0\nfile=none\nend" NO_FAIL_REGEX REQUIRES bv ltlsynt)
 add_raw_repl_test(evaluator_paths-self_check_prints_no_normalization_of_its_run
-	"${TAU_RUN} --benchmarks false -e 'realizable G(o1[t+1]:bv[1] = 1)' 2>&1 | grep -c 'Temporal normalization'; echo end"
+	"${TAU_RUN} --benchmarks true -e 'realizable G(o1[t+1]:bv[1] = 1)' 2>&1 | grep -c 'Temporal normalization'; echo end"
 	"^0\nend" NO_FAIL_REGEX REQUIRES bv ltlsynt)
 
 # A write the disk refuses fails `tau gen`, although the presets text fits
@@ -447,7 +447,7 @@ add_repl_test(evaluator_paths-json_option_removed "get json"
 # warnings, and none of the timings of the work that failed: a line refused
 # when it is read, and a decision that fails.
 add_repl_test(evaluator_paths-refused_line_without_benchmarks
-	"sat {x = 0}:tau" "the formula has a semantic error"
+	"sat {x = 0}:tau" "a Tau formula constant must be closed: x is a free variable"
 	FLAGS --benchmarks false NO_TRACE
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|calculate_fixed_points|apply_rec_relations")
 add_repl_test(evaluator_paths-failed_decision_without_benchmarks

@@ -505,7 +505,7 @@ static result<rewriter::rule> bvshift_rule(tref count /* bv constant */,
 	TAU_TRY(auto offset_value,
 		get_bv_shift_count_value<node>(tau::trim(count)));
 	if (!offset_value) return r.with_error(code::invalid_argument,
-		std::string("bvshift_rule: the ") + (left ? "left" : "right")
+		std::string("the ") + (left ? "left" : "right")
 			+ " shift count has no concrete value",
 		{{label::value, truncate_for_message(TAU_TO_STR(count))}});
 	auto offset = *offset_value;

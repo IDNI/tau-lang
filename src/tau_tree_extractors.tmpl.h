@@ -2674,7 +2674,7 @@ result<bool> missing_temp_quants(tref fm) {
 	if (!differ && replaces)
 		kept = expand_calls_for_check<node>(fm, differ, true, true);
 	if (differ) {
-		r.warning("the formula must be scoped by a temporal quantifier",
+		r.warning(messages::part_without_temporal_operator,
 			{{label::value, truncate_for_message(TAU_TO_STR(
 				without_ltl_guards_for_message<node>(fm)))}});
 		return r.with_value(true);
@@ -2868,7 +2868,10 @@ result<bool> missing_temp_quants_written_out(tref fm) {
 					const tref b = tau::get(shown).find_top_until(atom, scoped);
 					a = b ? b : shown;
 				}
-				r.warning("the formula must be scoped by a temporal quantifier",
+				const bool around_time = is_quantifier<node>(a)
+					&& tau::get(a).find_top(is_temporal_quantifier<node>);
+				r.warning(around_time ? messages::quantifier_around_time
+					: messages::part_without_temporal_operator,
 					{{label::value, truncate_for_message(
 						TAU_TO_STR(a))}});
 				return r.with_value(true);
@@ -6665,21 +6668,29 @@ static bool calls_read_their_step(const call_definitions<node>& called,
 // - its definition is a recurrence or reaches itself again;
 // - the types of its arguments, or of a stream its body reads, are not those
 //   the definition was read with: the evaluation infers the types of both
-//   together.
+//   together;
+// - a starred read is left, which is decided before the start.
+// @p why then says which calls these are, as in "the call of @p why".
 // An error when the evaluation refuses the call as well
 // (refuse_undecided_calls).
 template <NodeType node>
 static result<tref> write_calls_out(tref fm,
-	const call_definitions<node>& called)
+	const call_definitions<node>& called, std::string_view* why = nullptr)
 {
 	using tau = tree<node>;
 	result<tref> r;
-	const tref no_text = nullptr;
-	if (!tau::get(fm).is(tau::wff)) return r.with_value(no_text);
+	auto no_text = [&r, why](std::string_view calls) -> result<tref> {
+		if (why) *why = calls;
+		return r.with_value(nullptr);
+	};
+	constexpr std::string_view indexed = "an indexed definition such as "
+			"`f[n](x)`", recursive = "a recursive definition",
+		other_types = "a definition at other types than it was defined with";
+	if (!tau::get(fm).is(tau::wff)) return no_text("a definition in a term");
 	std::map<rr_sig, std::set<rr_sig>> calls_of;
 	for (const auto& [head, body] : called) {
 		const rr_sig s = get_rr_sig<node>(head);
-		if (s.offset_arity != 0) return r.with_value(no_text);
+		if (s.offset_arity != 0) return no_text(indexed);
 		auto& out = calls_of[s];
 		for (tref c : tau::get(body).select_all(is<node, tau::ref>))
 			out.insert(get_rr_sig<node>(c));
@@ -6691,7 +6702,7 @@ static result<tref> write_calls_out(tref fm,
 		std::erase_if(left, [&left](const auto& d) {
 			return std::ranges::none_of(d.second, [&left](const rr_sig& c) {
 				return left.contains(c); }); });
-		if (left.size() == before) return r.with_value(no_text);
+		if (left.size() == before) return no_text(recursive);
 	}
 	auto numbered = [](tref n) {
 		return canonize_quantifier_ids<node>(type_call_arguments<node>(n));
@@ -6721,18 +6732,19 @@ static result<tref> write_calls_out(tref fm,
 		check_limits();
 		TAU_TRY(e, refuse_undecided_calls<node>(rules, e));
 		const tref next = nso_rr_apply<node>(rules, e);
-		if (next == e) return r.with_value(no_text);
+		if (next == e) return no_text(other_types);
 		e = next;
 	}
 	std::map<std::string, size_t> type_of;
 	for (tref v : tau::get(e).select_all(is_child<node, tau::io_var>)) {
 		const size_t type = tau::get(v).get_ba_type();
 		if (type_of.emplace(get_var_name<node>(v), type).first->second != type)
-			return r.with_value(no_text);
+			return no_text(other_types);
 	}
 	// the starred reads of a formula are decided before its start
 	if (tau::get(e).find_top(is<node, tau::weak_mark>))
-		return r.with_value(no_text);
+		return no_text("a definition with or beside a starred read such as "
+			"`o1[t+1*]`");
 	return r.with_value(unnest_nested_always<node>(
 		canonize_quantifier_ids<node>(e)));
 }
@@ -6759,14 +6771,12 @@ static result<tref> calls_written_for_start(tref fm,
 	const auto called = definitions_read_by_calls<node>(fm, stated);
 	if (!calls_read_their_step<node>(called, start_lookback<node>(fm)))
 		return r.with_value(fm);
-	TAU_TRY(tref written, write_calls_out<node>(fm, called));
+	std::string_view why;
+	TAU_TRY(tref written, write_calls_out<node>(fm, called, &why));
 	if (!written) return r.with_error(code::unsupported_operation,
-		"a formula that calls a definition whose body reads a "
-		"stream at a relative step or holds a time constraint is not "
-		"supported yet when the formula or the body reads before the "
-		"current step, as every statement starts at step 0, and the "
-		"definition is recursive or is called at other types than it "
-		"was defined with: write the calls out",
+		"the call of " + std::string(why) + " is not supported yet where "
+		"an earlier step is read, as by `o1[t-1]`: write its body in "
+		"place of the call",
 		{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
 	LOG_DEBUG << "Calls written out for the start at step 0: "
 		<< LOG_FM(written);

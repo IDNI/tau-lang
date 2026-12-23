@@ -145,6 +145,21 @@ template <NodeType node>
 result<tref> nso_rr_apply(const rr<node>& nso_rr);
 
 /**
+ * @brief Refuse a value that stands where a formula is expected.
+ *
+ * The parser reads a call as a formula wherever one can stand, so a call of a
+ * function (`f(x) := x'`) can stand there too, and its value is left there
+ * when its definition is applied. A value is neither true nor false.
+ * @tparam node Tree node type.
+ * @param fm The formula, its definitions applied; may be null.
+ * @param whole Whether @p fm itself must be a formula; else a value or a
+ *        single call is let through as a whole, as `normalize` takes both.
+ * @return @p fm, or an `invalid_argument` error naming the value.
+ */
+template <NodeType node>
+result<tref> refuse_value_as_formula(tref fm, bool whole);
+
+/**
  * @brief Refuse a call that no definition applies to.
  *
  * A function or predicate call left in a formula whose definitions are all
@@ -153,7 +168,8 @@ result<tref> nso_rr_apply(const rr<node>& nso_rr);
  * verdict nor a model nor a program. Every decision gives this same error of
  * the user, before it decides anything. The transformations (`normalize`,
  * `qelim`, the normal forms) keep such a call instead, since a definition
- * given later may still apply to it.
+ * given later may still apply to it. A value below a connective of @p fm is
+ * refused too (`refuse_value_as_formula`).
  * @tparam node Tree node type.
  * @param fm The formula, its definitions applied; may be null.
  * @return @p fm, or a `not_found` error naming the first such call.

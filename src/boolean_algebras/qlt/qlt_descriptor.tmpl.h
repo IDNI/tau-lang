@@ -197,6 +197,11 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 		return literal_incomplete_with<qlt_parser>(src);
 	}
 
+	/** @brief What a constant of the type is, for a refused one. */
+	static std::string constant_form(tref) {
+		return "a rational such as 3/2, or a name";
+	}
+
 	/**
 	 * @brief The singleton `{0}` typed @p ba_type, wrapped as a bf constant.
 	 *

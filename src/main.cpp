@@ -54,6 +54,7 @@
 #include "env_names.h"
 #include "tlsf_import.h"
 #include "repl_evaluator.h"
+#include "typed_line_note.h"
 #include "tau_compile.h"
 #include "repl_history_file.h"
 // a layered build instantiates the pack's templates in libTAU (-DTAU_PACK_SHARDS)
@@ -417,7 +418,11 @@ int run_tau_spec(string spec_file) {
 		spec = read_spec_file(spec_file, true);
 		if (!spec.read) return error("Cannot open file " + spec_file);
 	}
-	if (!spec.time_limit && spec.src.empty()) return finish(0);
+	if (!spec.time_limit && spec.src.empty()) {
+		if (spec_file != "-")
+			std::cerr << "Spec file is empty: " << spec_file << "\n";
+		return finish(0);
+	}
 	// The setup of the run is the command that reads the spec: the reading
 	// counts in its time, and a reading the time limit stopped answers that
 	// limit.
@@ -427,6 +432,7 @@ int run_tau_spec(string spec_file) {
 	}();
 	if (!gi.has_value()) {
 		// Only finish prints the timings, once and when requested.
+		prepare_for_print(gi.report());
 		gi.print_pending(std::cerr);
 		rep.append(std::move(gi).report());
 		return finish(1);
@@ -447,6 +453,7 @@ int run_tau_spec(string spec_file) {
 		rep.append(std::move(step));
 	};
 	auto run_ok = tau_api::run(i, quit_on_idle, step_report);
+	prepare_for_print(run_ok.report());
 	if (!run_ok.has_value()) run_ok.print_pending(std::cerr);
 	rep.append(std::move(run_ok).report());
 	const bool ok = run_ok.has_value() && run_ok.value();
@@ -508,6 +515,39 @@ int end_process(int code) {
 	return code;
 }
 
+/// @brief What to write instead of the refused command line @p args: the
+/// names like an option that does not exist, how a command of the REPL is
+/// given to tau, or "".
+std::string command_line_hint(const options_repository& repo,
+	const vector<string>& args)
+{
+	// the text of `-e` is no argument of its own
+	auto text_of_e = [&args](size_t i) {
+		return args[i - 1] == "-e" || args[i - 1] == "--evaluate"; };
+	for (size_t i = 1; i < args.size() && args[i] != "--"; ++i) {
+		const string& a = args[i];
+		if (text_of_e(i) || !a.starts_with("--")) continue;
+		const string name = a.substr(2, a.find('=') - 2);
+		if (repo.find(name)) continue;
+		auto known = repo.names();
+		std::ranges::sort(known);
+		return unknown_option_hint(name, known, "tau --help");
+	}
+	for (size_t i = 1; i < args.size(); ++i) {
+		const string& a = args[i];
+		if (text_of_e(i) || a.starts_with("-")) continue;
+		// `tau run spec.tau`, `tau sat "x = 0"`
+		if (std::ranges::find(repl_command_words, a)
+			!= repl_command_words.end())
+				return "`" + a + "` is a command of the REPL, which `tau -e "
+					"\"" + a + " ...\"` runs; `tau FILE` runs the "
+					"specification in a file";
+		// a word behind an option may be its value (`--time-limit 5`)
+		if (!args[i - 1].starts_with("-")) break;
+	}
+	return {};
+}
+
 // TODO (MEDIUM) add command to read input file,...
 /// @brief The work of the tau executable.
 ///
@@ -553,7 +593,11 @@ int tau_main(int argc, char** argv) {
 	// a rejected API key is not echoed
 	redact_secret_option_values(parsed.report());
 	parsed.print_pending();
-	if (!parsed.has_value()) return 1;
+	if (!parsed.has_value()) {
+		if (const std::string hint = command_line_hint(repo, args);
+			!hint.empty()) std::cerr << "hint: " << hint << "\n";
+		return 1;
+	}
 	// The options repository keeps the last value of a repeated string
 	// option, so a second -e would silently replace the first. The count
 	// reads the words as written, so it is taken only of a command line
@@ -687,6 +731,7 @@ int tau_main(int argc, char** argv) {
 			limits_reading charged(spec.took);
 			if (aiger) {
 				auto circuit = tau_api::aiger(src);
+				prepare_for_print(circuit.report());
 				if (!circuit.has_value()) {
 					circuit.print();
 					return 1;
@@ -707,6 +752,7 @@ int tau_main(int argc, char** argv) {
 				return gen_spec<node_t>(src, dir, "program", cmd,
 					repo.get<bool>("machine"));
 			});
+			prepare_for_print(res.report());
 			if (!res.has_value()) {
 				res.print();
 				return 1;
@@ -844,6 +890,7 @@ int tau_main(int argc, char** argv) {
 				repo.get<std::string>("sdk-dir"),
 				repo.get<bool>("machine"));
 		});
+		prepare_for_print(res.report());
 		if (!res.has_value()) {
 			res.print();
 			return 1;
@@ -856,6 +903,7 @@ int tau_main(int argc, char** argv) {
 	// Rule counting piggybacks on the benchmarks flag: both paths below
 	// (file spec and REPL) read it from the same "benchmarks" option.
 	rule_counting = repo.get<bool>("benchmarks");
+	fixpoint_lines_on = repo.get<bool>("benchmarks");
 
 	if (files.size() > 1)
 		return error("exactly one spec file is expected");

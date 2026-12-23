@@ -14,7 +14,7 @@ set(_no_verdict "%[0-9]+: [TF][\r\n]|Assertion|Segmentation fault")
 # second part, which is read on its own.
 add_raw_repl_test(first_program-file_bare_number
 	"d=$(mktemp -d) && printf 'hour : bv[5] := in console.\\nopen : bv[1] := out console.\\nalways (hour[t] < 8 -> open[t] = 0).\\n' > $d/s.tau && ${TAU_RUN} --quit $d/s.tau < /dev/null; rm -rf $d"
-	"3:19.*only 0 and 1 are written bare: another constant is written in braces with its type, as { 8 }:bv\\[8\\]"
+	"3:19.*only 0 and 1 are written bare: another constant is written in braces, as { 8 } beside a stream"
 	FAIL_REGEX "Assertion|Segmentation fault" REQUIRES hostfs bv)
 add_raw_repl_test(first_program-file_double_equals
 	"d=$(mktemp -d) && printf 'pay : bv[1] := in console.\\nbuy : bv[1] := out console.\\nalways (pay[t] = 1\\n  -> buy[t] == 1).\\n' > $d/s.tau && ${TAU_RUN} --quit $d/s.tau < /dev/null; rm -rf $d"
@@ -189,7 +189,7 @@ add_multiline_repl_test(first_program-look_back_in_a_name_beside_one_ahead
 # a recurrence is no text: its calls stay refused beside a read back
 add_repl_test(first_program-recurrence_beside_read_back
 	"w[n](x) := [t = 0] || w[n-1](x). w[0](x) := x = 0. sat (always ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf)) && (always w[2](o1[t]:sbf))"
-	"definition is recursive or is called at other types"
+	"the call of an indexed definition such as `f.n.[(]x[)]` is not supported yet"
 	FAIL_REGEX "${_no_verdict}")
 # A file runs its named rules: o1 gives back the input of the step before.
 add_raw_repl_test(first_program-file_runs_named_rules

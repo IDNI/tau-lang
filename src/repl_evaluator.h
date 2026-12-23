@@ -35,6 +35,7 @@
 #include "utility/diagnostics.h"
 #include "utility/repl.h"
 #include "parse_error_hint.h"
+#include "typed_line_note.h"
 #ifdef TAU_PARSER_HAS_FTXUI
 #include "utility/repl_ftxui.h"
 #endif
@@ -197,6 +198,8 @@ private:
 		std::optional<size_t> steps_to_run;
 		/// Steps that produced output so far in this session.
 		size_t steps_done   = 0;
+		/// Whether a refused value was followed by how a run is ended.
+		bool exit_told = false;
 		/// Take ownership of the interpreter @p i.
 		run_session(interpreter<node> i) : interp(std::move(i)) {}
 	};
@@ -252,6 +255,10 @@ private:
 	/// `is_session_option` rejects): a session cannot change it.
 	/// @return True when the option was refused.
 	bool refuse_command_line_option(const std::string& name);
+	/// @brief Print @p rep, the refusal of the option @p name or of a value
+	/// for it, and what to write instead: the names like it, or what the
+	/// option takes and what it is.
+	void refuse_option(const report& rep, const std::string& name);
 	/// @brief Print `<name>: <value>` for the option @p name.
 	/// @return False, with the error printed, when no option has the name.
 	bool print_option(const std::string& name);
@@ -855,6 +862,8 @@ private:
 	/// where the stored tree only has what it was read as.
 	std::vector<std::string> cli_texts_;
 	std::string cmd_text_;
+	/// The line given last as an input value of a run.
+	std::string answer_;
 	/// Where each command of the line make_cli() read last begins in it;
 	/// and the line as typed of the command eval_cmd() is evaluating, with
 	/// where that command begins in it (none when unknown), to name a

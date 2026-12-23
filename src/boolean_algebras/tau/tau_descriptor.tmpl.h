@@ -58,6 +58,11 @@ struct ba_descriptor<tau_ba<BaseBAs...>, node<PackBAs...>> {
 		return is_tau_type<node_t>(type_tree);
 	}
 
+	/** @brief What a constant of the type is, for a refused one. */
+	static std::string constant_form(tref) {
+		return "a specification such as G o1[t] = 0";
+	}
+
 	/// The tau type tree.
 	static tref type_tree() { return tau_type<node_t>(); }
 

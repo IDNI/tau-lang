@@ -747,7 +747,7 @@ add_repl_test(adt-scalar_typed_constant_beside_a_tuple
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: F")
 add_repl_test(adt-term_beside_a_tuple_refused
 	"type P = {a:sbf}. sat ex x:P (x = y'). sat ex x:P (y' = x)"
-	"tuple-typed side is not a matching tuple term or the constant 0/1 [(]name=x value=<term>[)].*tuple-typed side is not a matching tuple term or the constant 0/1 [(]name=x value=<term>[)]"
+	"a tuple is compared with a tuple of the same members or with 0 or 1[^\r\n]*[(]name=x value=y'[)].*a tuple is compared with a tuple of the same members or with 0 or 1[^\r\n]*[(]name=x value=y'[)]"
 	FAIL_REGEX "%[0-9]+:")
 # The constant of another tuple type, or of a type with other member types,
 # is refused on either side.
@@ -757,7 +757,7 @@ add_repl_test(adt-typed_constant_of_another_tuple_type_refused
 	FAIL_REGEX "%[0-9]+:")
 add_repl_test(adt-unknown_member_on_the_right_refused
 	"type K = {a:sbf}. sat ex y:K (z = y.c)"
-	"unknown member in a tuple type [(]value=y[.]c type name=K[)]"
+	"unknown member in a tuple type [(]value=y[.]c type name=K expected=a[)]"
 	FAIL_REGEX "%[0-9]+:")
 
 # A binder with a member path binds that member: inside it, x.a is not the
@@ -780,7 +780,7 @@ add_repl_test(adt-member_binder_other_member_control
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: F" REQUIRES bv)
 add_repl_test(adt-member_binder_unknown_member_refused
 	"type P = {a:sbf}. sat x:P = 0 && ex x.c (x.c = 1)"
-	"unknown member in a tuple type [(]value=x[.]c type name=P[)]"
+	"unknown member in a tuple type [(]value=x[.]c type name=P expected=a[)]"
 	FAIL_REGEX "%[0-9]+:")
 # An alias annotation in the body of a quantifier types its binder.
 add_repl_test(adt-alias_annotation_in_a_quantifier_body
@@ -792,11 +792,11 @@ add_repl_test(adt-alias_annotation_in_a_quantifier_body
 # head or in its body, are refused, and so is an unknown member in its body.
 add_repl_test(adt-definition_formal_annotated_twice_refused
 	"type P = {a:sbf}. type Q = {b:sbf}. p(x:P, x:Q) := T. q(x:P) := (x:Q = 0)"
-	"conflicting type annotations for a variable [(]name=x[)].*conflicting type annotations for a variable [(]name=x[)]"
+	"conflicting type annotations for a variable [(]name=x type name=Q expected=P[)].*conflicting type annotations for a variable [(]name=x type name=Q expected=P[)]"
 	FAIL_REGEX "\\] [pq][(]")
 add_repl_test(adt-definition_body_unknown_member_refused
 	"type K = {a:sbf}. p(x:K) := (x.c = 0)"
-	"unknown member in a tuple type [(]value=x[.]c type name=K[)]"
+	"unknown member in a tuple type [(]value=x[.]c type name=K expected=a[)]"
 	FAIL_REGEX "\\] p[(]")
 
 # The annotation of a member may name an alias of its type; a tuple-valued
@@ -807,7 +807,7 @@ add_repl_test(adt-member_annotation_alias_agrees
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: F|differs")
 add_repl_test(adt-tuple_member_annotation_differs_refused
 	"type K = {a:sbf}. type J = {c:sbf}. type L = {b:K}. sat ex x:L (x.b:sbf = 0). sat ex x:L (x.b:J = 0)"
-	"the annotation of a member differs from its declared type [(]value=x[.]b type name=sbf[)].*the annotation of a member differs from its declared type [(]value=x[.]b type name=J[)]"
+	"the annotation of a member differs from its declared type [(]value=x[.]b type name=sbf expected=a tuple of x[.]b[.]a[)].*the annotation of a member differs from its declared type [(]value=x[.]b type name=J expected=a tuple of x[.]b[.]a[)]"
 	FAIL_REGEX "%[0-9]+:")
 
 # A tuple argument whose members have other types than the ones its

@@ -6,10 +6,12 @@
 #include "utility/diagnostics.h"
 #include "parser_strings.h"
 #include <algorithm>
+#include <array>
 #include <limits>
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace idni::tau_lang {
@@ -118,6 +120,24 @@ struct messages {
 		= "Execution stopped on a failed step";
 	static constexpr sv failed_to_read_step_input
 		= "Failed to read step input";
+	static constexpr sv part_without_temporal_operator
+		= "write `G (...)` around this part, or use an absolute step: beside "
+		  "a temporal operator it must be scoped by a temporal quantifier";
+	static constexpr sv quantifier_around_time
+		= "not decided yet: a quantifier around this temporal operator. "
+		  "Near it, each with a meaning of its own: inside the operator, as "
+		  "in `G (ex x ...)`, x may differ from step to step, and <:x> in "
+		  "place of `ex x` is one value chosen before the first step";
+	// Errors that only say the step around another error failed: they are
+	// shown when nothing before them says why (hide_consequences).
+	static constexpr sv type_inference_failed = "type inference failed";
+	static constexpr sv formula_has_semantic_error
+		= "the formula has a semantic error";
+	static constexpr sv constant_of_type_failed
+		= "parsing a constant failed for its type";
+	static constexpr sv term_is_no_specification
+		= "Invalid formula: a term stands for a specification only as a "
+		  "Boolean combination of constants of type tau";
 	static constexpr sv decision_without_verdict_or_error
 		= "internal error: a decision returned neither a verdict nor "
 		  "an error";
@@ -775,6 +795,44 @@ inline void hide_repeated_messages(const report& rep) {
 		if (!seen.insert({ diag::is_error(n.tag), rep.format_message(i) })
 			.second) n.printed = true;
 	}
+}
+
+/// @brief Keeps out of every later print of @p rep each error that only says
+/// the step around an earlier error failed (messages::type_inference_failed
+/// and its like).
+///
+/// Each layer an error passes may add its own line, and callers of the API
+/// read them all. A user reads what is wrong and what to write once; the
+/// lines after it would hide it. An error of that kind with no other error
+/// before it is all there is, and stays. The cause of
+/// messages::formula_has_semantic_error is a warning: has_semantic_error
+/// records it so, since it answers a question and does not fail.
+/// @param rep The report about to be printed.
+inline void hide_consequences(const report& rep) {
+	static constexpr auto consequences = std::to_array<std::string_view>({
+		messages::type_inference_failed,
+		messages::formula_has_semantic_error,
+		messages::constant_of_type_failed,
+		messages::term_is_no_specification,
+		messages::failed_to_read_step_input });
+	bool cause = false, warned = false;
+	for (const auto& n : rep.nodes()) {
+		if (diag::is_warning(n.tag)) warned = true;
+		if (!diag::is_error(n.tag)) continue;
+		const std::string_view text = rep.str(n.key);
+		if (std::ranges::find(consequences, text) == consequences.end())
+			cause = true;
+		else if (cause || (warned
+			&& text == messages::formula_has_semantic_error))
+				n.printed = true;
+	}
+}
+
+/// @brief Brings @p rep to what a user is shown of it: each message once, and
+/// no line that only says something failed after the one that says why.
+inline void prepare_for_print(const report& rep) {
+	hide_repeated_messages(rep);
+	hide_consequences(rep);
 }
 
 } // namespace idni::tau_lang

@@ -501,6 +501,7 @@ same commit.**
 | quantifiers over Boolean functions | [`function_quantifiers.md`](docs/design/function_quantifiers.md) | `src/second_order` |
 | `int[n]`, `float[e,p]`, overflow | [`numbers.md`](docs/design/numbers.md) | `src/boolean_algebras/bv`, `src/floating_point` |
 | the engine inside another program | [`library.md`](docs/design/library.md) | `src/api.h`, `bindings/` |
+| errors, warnings, hints | [`messages.md`](docs/design/messages.md) | `src/tau_diagnostics.h`, `src/parse_error_hint.h`, `src/typed_line_note.h` |
 | quantifier elimination | [`anti_prenex.md`](anti_prenex.md) | `src/anti_prenex` |
 
 ### Boolean Algebras (`src/boolean_algebras/`)

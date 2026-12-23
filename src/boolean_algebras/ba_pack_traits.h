@@ -1967,6 +1967,23 @@ std::optional<bool> pack_literal_incomplete(tref type_tree,
 }
 
 /**
+ * @brief What a constant of the type @p type_tree is, in the words of the BA
+ * that owns it, or "" when no BA has the type or that BA does not say.
+ */
+template <typename Node>
+std::string pack_constant_form(tref type_tree) {
+	std::string out;
+	if (!type_tree) return out;
+	pack_visit_all<Node>([&]<typename BA>() {
+		if constexpr (ba_has_constant_form<Node, BA>)
+			if (out.empty()
+				&& ba_descriptor<BA, Node>::matches_type(type_tree))
+				out = ba_descriptor<BA, Node>::constant_form(type_tree);
+	});
+	return out;
+}
+
+/**
  * @brief `true` when the BA owning @p ba_type is one whose outputs a system
  *        can always satisfy on its own.
  *

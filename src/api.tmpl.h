@@ -9,7 +9,7 @@
 #include <limits>
 
 #include "api.h"
-#include "parse_error_hint.h"
+#include "typed_line_note.h"
 #include "backends/bdds/bdd_handle.h"
 #include "engine_streams.h"
 #include "ltl_self_check.h"
@@ -1082,9 +1082,25 @@ template <NodeType node, typename T>
 void add_parse_hint(result<T>& r, const std::string& text,
 	size_t stop = std::string::npos)
 {
-	if (auto hint = classify_parse_error<node>(text, {}, { .offset = stop });
-		!hint.empty())
-		r.error(code::parse_error, "Hint: " + hint);
+	const typed_text_scope typed(text, &is_declared_stream<node>);
+	std::string hint = command_in_specification_note(text, stop);
+	if (hint.empty())
+		hint = classify_parse_error<node>(text, {}, { .offset = stop });
+	if (!hint.empty()) r.error(code::parse_error, "Hint: " + hint);
+}
+
+// Adds to the errors of @p r, whose specification @p text was refused because
+// one of its statements is a term, that this is a command of the REPL:
+// `set charvar off.` reads as a product of variables.
+template <typename T>
+void add_command_statement_hint(result<T>& r, const std::string& text) {
+	const report& rep = r.report();
+	if (std::ranges::none_of(rep.nodes(), [&rep](const auto& n) {
+		return rep.str(n.key).starts_with(several_statements_with_a_term); }))
+			return;
+	const std::string note = command_in_specification_note(text,
+		std::string::npos);
+	if (!note.empty()) r.error(code::parse_error, "Hint: " + note);
 }
 
 template <NodeType node>
@@ -1104,9 +1120,13 @@ result<tref> api<node>::get_spec(const std::string& src, bool as_written,
 			DBG(assert(r.is_well_formed());)
 			return r;
 		}
-		TAU_TRY(tref s, spec.get());
-		if (!s) r.error(code::parse_error, messages::failed_to_parse_spec);
-		else r = s;
+		const auto s = r.merge_take(spec.get());
+		if (!s) {
+			add_command_statement_hint(r, src);
+			return r;
+		}
+		if (!*s) r.error(code::parse_error, messages::failed_to_parse_spec);
+		else r = *s;
 		DBG(assert(r.is_well_formed());)
 		return r;
 	});
@@ -2526,7 +2546,7 @@ result<tref> api<node>::onf(tref expr, tref var) {
 		// No simplify() here -- see the declaration's comment.
 		TAU_TRY(tref a, apply_all_defs(expr));
 		if (!tau::get(a).is(tau::wff)) {
-			r.error(code::invalid_argument, "Invalid formula");
+			r.error(code::invalid_argument, no_formula_message<node>(a));
 			DBG(assert(r.is_well_formed());)
 			return r;
 		}
@@ -2636,10 +2656,10 @@ result<tref> api<node>::formula_normal_form(tref fm, bool refuse_unresolved) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 	}
 	if (!refuse_unresolved) {
-		TAU_TRY_OR(r, normalizer<node>(nso_rr),
+		TAU_TRY_OR(tref normal, normalizer<node>(nso_rr),
 			code::internal_error, "Normalization failed");
-		DBG(assert(r.is_well_formed());)
-		return r;
+		TAU_TRY(normal, refuse_value_as_formula<node>(normal, false));
+		return r.with_value(normal);
 	}
 	// normalizer(nso_rr) in two parts, with the check between them: the
 	// definitions applied, then the formula they give normalized
@@ -2720,7 +2740,7 @@ result<tref> api<node>::eliminate_quantifiers(tref fm) {
 		// Quantifier elimination works on a formula; a term given here
 		// would come back unchanged as if it had been eliminated.
 		if (!tau::get(fm).is(tau::wff)) {
-			return r.with_assert_check_error(code::invalid_argument, "Invalid formula");
+			return r.with_assert_check_error(code::invalid_argument, no_formula_message<node>(fm));
 		}
 		TAU_TRY(auto expanded, apply_all_defs(fm));
 		// The elimination substitutes and inverts arithmetic as it is
@@ -2904,7 +2924,7 @@ result<tref> api<node>::prepare_realizability(tref fm) {
 		// get_spec_or_term yields a spec for any formula, and normalize_formula
 		// unwraps it, so a spec root is as decidable as the formula it wraps.
 		if (!is_formula_or_spec_root<node>(fm)) {
-			return r.with_assert_check_error(code::invalid_argument, "Invalid formula");
+			return r.with_assert_check_error(code::invalid_argument, no_formula_message<node>(fm));
 		}
 		return r.with_assert_check_value(fm);
 	});
@@ -3907,7 +3927,7 @@ result<bool> api<node>::decide_sat(tref fm, tref program) {
 		// reject them.
 		fm = flatten_always_conjuncts<node>(simplified);
 		if (!fm || !is_formula(fm)) {
-			return r.with_assert_check_error(code::invalid_argument, "Invalid formula");
+			return r.with_assert_check_error(code::invalid_argument, no_formula_message<node>(fm));
 		}
 		// A satisfiable specification is one that can be executed whatever
 		// the inputs (README "Satisfiability"): its realizability. A T is
@@ -4120,7 +4140,7 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 			TAU_TRY(fm, apply_all_defs(fm));
 		}
 		if (!fm || !is_formula(fm)) return r.with_assert_check_error(
-			code::invalid_argument, "Invalid formula");
+			code::invalid_argument, no_formula_message<node>(fm));
 		// it has no free variable (realizable, sat)
 		if (auto names = spec_free_variables<node>(as_given); !names.empty())
 			return r.with_error(code::invalid_argument,
@@ -4260,7 +4280,7 @@ result<bool> api<node>::valid(tref fm) {
 			fm = flatten_always_conjuncts<node>(simplified);
 		}
 		if (!fm) {
-			return r.with_assert_check_error(code::invalid_argument, "Invalid formula");
+			return r.with_assert_check_error(code::invalid_argument, no_formula_message<node>(fm));
 		}
 		TAU_TRY(auto vs, decide_valid(fm));
 		return r.with_assert_check_value(vs);
@@ -4303,7 +4323,7 @@ result<bool> api<node>::decide_valid(tref fm) {
 		// backend that expects a Boolean (issue #132: `valid x:bv[1]`
 		// aborted on a cvc5 exception).
 		if (!is_formula_or_spec_root<node>(fm)) {
-			return r.with_assert_check_error(code::invalid_argument, "Invalid formula");
+			return r.with_assert_check_error(code::invalid_argument, no_formula_message<node>(fm));
 		}
 		// Deciding a counterexample can register the temporary outputs
 		// used for its inputs. A later command is free to declare those
@@ -4342,7 +4362,7 @@ result<bool> api<node>::decide_valid(tref fm) {
 					TAU_TRY(main, apply_all_defs(f));
 					if (!main || !tau::get(main).is(tau::wff))
 						return r.with_assert_check_error(
-							code::invalid_argument, "Invalid formula");
+							code::invalid_argument, no_formula_message<node>(f));
 				}
 				return r.with_assert_check_value(inputs_as_outputs<node>(
 					tau::build_wff_neg(main),
@@ -4414,7 +4434,7 @@ result<tref> formula_to_solve(tref fm) {
 	// The solver takes a formula; a term has nothing to solve.
 	if (!fm || !tau::get(fm).is(tau::wff))
 		return r.with_assert_check_error(code::invalid_argument,
-			"Invalid formula");
+			no_formula_message<node>(fm));
 	TAU_TRY(tref simplified, api<node>::simplify(
 		join_registered_definitions<node>(fm)));
 	TAU_TRY(tref a, api<node>::apply_all_defs(simplified));
@@ -4807,10 +4827,13 @@ result<bool> check_spec_time(tref input) {
 			|| tau::get(n).is(tau::ba_constant)
 			|| tau::get(n).is(tau::ref);
 	});
-	if (read) return r.with_error(code::invalid_argument,
-		"Specification is too open. Time t occurs outside a temporal "
-		"operator. Write G (...) around the formula or use an absolute step",
-		{{label::value, truncate_for_message(TAU_TO_STR(read))}});
+	if (read) {
+		return r.with_error(code::invalid_argument,
+			"Specification is too open. Time t occurs outside a temporal "
+			"operator. Write G (...) around the formula or use an absolute "
+			"step" + loose_temporal_operator_note(),
+			{{label::value, truncate_for_message(TAU_TO_STR(read))}});
+	}
 	return r.with_value(true);
 }
 

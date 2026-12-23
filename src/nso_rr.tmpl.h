@@ -1287,6 +1287,49 @@ result<tref> definition_expansion_cycles(tref at) {
 		{{label::value, value}});
 }
 
+/** @internal @copydoc refuse_value_as_formula @endinternal */
+template <NodeType node>
+result<tref> refuse_value_as_formula(tref fm, bool whole) {
+	using tau = tree<node>;
+	result<tref> r;
+	if (!fm) return r.with_value(fm);
+	auto wraps = [](const tau& t) {
+		return t.is(tau::wff) || t.is(tau::wff_ref);
+	};
+	tref root = fm;
+	while (wraps(tau::get(root)) && tau::get(root).has_child())
+		root = tau::get(root).first();
+	if (tau::get(root).is(tau::bf)) {
+		if (!whole) return r.with_value(fm);
+		return r.with_error(code::invalid_argument,
+			no_formula_message<node>(root));
+	}
+	// the nodes whose operands are formulas; the last child of a quantifier
+	auto takes_formulas = [&wraps](const tau& t) {
+		return wraps(t) || t.is(tau::wff_neg) || t.is(tau::wff_and)
+			|| t.is(tau::wff_or) || t.is(tau::wff_xor)
+			|| t.is(tau::wff_imply) || t.is(tau::wff_rimply)
+			|| t.is(tau::wff_equiv) || t.is(tau::wff_conditional)
+			|| t.is(tau::wff_ex) || t.is(tau::wff_all)
+			|| is_temporal_quantifier<node>(t.get());
+	};
+	auto value_in = [&takes_formulas](tref n) -> tref {
+		const auto& t = tau::get(n);
+		if (!takes_formulas(t)) return nullptr;
+		if (t.is(tau::wff_ex) || t.is(tau::wff_all)) {
+			const tref body = t.child(t.children_size() - 1);
+			return tau::get(body).is(tau::bf) ? body : nullptr;
+		}
+		for (tref c : t.children()) if (tau::get(c).is(tau::bf)) return c;
+		return nullptr;
+	};
+	if (tref at = tau::get(root).find_top([&value_in](tref n) {
+		return value_in(n) != nullptr; }))
+			return r.with_error(code::invalid_argument,
+				no_formula_message<node>(value_in(at)));
+	return r.with_value(fm);
+}
+
 /** @internal @copydoc refuse_unresolved_calls(tref) @endinternal */
 template <NodeType node>
 result<tref> refuse_unresolved_calls(tref fm) {
@@ -1339,15 +1382,42 @@ result<tref> refuse_unresolved_calls(tref fm, const rewriter::rules& rules) {
 			"argument per member)";
 		return note;
 	};
-	auto refuse = [&r, &arity_note](tref ref) {
+	// The call stands as a value and the definitions of its name and number
+	// of arguments are formulas, true or false: `p(y) = 0` for
+	// `p(x) := x = 0`.
+	auto kind_note = [&rules](tref ref) -> std::string {
+		const rr_sig sig = get_rr_sig<node>(ref);
+		bool formula = false, value = false;
+		auto see = [&](const rewriter::rules& defs) {
+			for (const auto& [h_tree, body] : defs) {
+				const tref head = unwrap_to_ref<node>(h_tree->get());
+				if (!head) continue;
+				const rr_sig h = get_rr_sig<node>(head);
+				if (h.name != sig.name || h.arg_arity != sig.arg_arity)
+					continue;
+				(tau::get(body->get()).is(tau::wff) ? formula : value)
+					= true;
+			}
+		};
+		see(rules);
+		see(definitions<node>::instance().get_sym_defs());
+		if (!formula || value) return {};
+		return "; its definition is a formula, true or false, and the call "
+			"stands where a value is expected";
+	};
+	auto refuse = [&](tref ref, bool as_value) {
+		std::string note = arity_note(ref);
+		if (note.empty() && as_value) note = kind_note(ref);
 		return r.with_error(code::not_found, "unresolved function or "
-			"predicate symbol: no definition applies to it"
-			+ arity_note(ref),
+			"predicate symbol: no definition applies to it" + note,
 			{{ label::value, truncate_for_message(TAU_TO_STR(ref)) }});
 	};
+	TAU_TRY(fm, refuse_value_as_formula<node>(fm, false));
 	tref first = fm ? tau::get(fm).find_top(is<node, tau::ref>) : nullptr;
 	if (!first) return r.with_value(fm);
-	if (rules.empty()) return refuse(first);
+	if (rules.empty()) return refuse(first, tau::get(fm).find_top(
+		[first](tref n) { return tau::get(n).is(tau::bf_ref)
+			&& tau::get(n).first() == first; }) != nullptr);
 	// the rules and the calls as nso_rr_apply matches them
 	const rr<node> captured = transform_ref_args_to_captures<node>(
 		rr<node>(rules, tau::geth(fm)));
@@ -1373,7 +1443,7 @@ result<tref> refuse_unresolved_calls(tref fm, const rewriter::rules& rules) {
 					&& tau::get(nso_rr_apply<node>(rule, call))
 						!= tau::get(call);
 			});
-		if (!applies) return refuse(ref);
+		if (!applies) return refuse(ref, tau::get(call).is(tau::bf));
 	}
 	return r.with_value(fm);
 }

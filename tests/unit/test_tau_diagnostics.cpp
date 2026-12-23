@@ -204,6 +204,43 @@ TEST_SUITE("tau_diagnostics") {
 		CHECK( shown == 2 );
 		CHECK( hidden == 2 );
 	}
+	TEST_CASE("a line that only says a step failed is hidden after its cause") {
+		report r;
+		r.error(code::parse_error, "Unable to parse { 17 }");
+		r.error(code::parse_error,
+			tau_lang::messages::constant_of_type_failed);
+		r.error(code::type_error, tau_lang::messages::type_inference_failed);
+		prepare_for_print(r);
+		std::ostringstream os;
+		r.print(os);
+		CHECK( os.str().find("Unable to parse { 17 }") != std::string::npos );
+		CHECK( os.str().find(tau_lang::messages::constant_of_type_failed)
+			== std::string::npos );
+		CHECK( os.str().find(tau_lang::messages::type_inference_failed)
+			== std::string::npos );
+	}
+	TEST_CASE("the semantic check gives its reason as a warning") {
+		report r;
+		r.warning("a quantifier around a temporal operator");
+		r.error(code::type_error,
+			tau_lang::messages::formula_has_semantic_error);
+		prepare_for_print(r);
+		std::ostringstream os;
+		r.print(os);
+		CHECK( os.str().find("a quantifier around") != std::string::npos );
+		CHECK( os.str().find(tau_lang::messages::formula_has_semantic_error)
+			== std::string::npos );
+	}
+	TEST_CASE("a line that only says a step failed stays when it is alone") {
+		report r;
+		r.warning("a warning is no cause");
+		r.error(code::type_error, tau_lang::messages::type_inference_failed);
+		prepare_for_print(r);
+		std::ostringstream os;
+		r.print(os);
+		CHECK( os.str().find(tau_lang::messages::type_inference_failed)
+			!= std::string::npos );
+	}
 	// compile, after `run` refused a formula whose every strategy failed
 	// ltl-verify-strategy, asks the decision, which refuses it too: the
 	// refusal, its own error and so the last, is passed on, never UNKNOWN.

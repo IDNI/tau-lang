@@ -374,7 +374,7 @@ add_repl_test(solver_paths-hint_names_the_whole_operator
 # about the operator in the comment at the end of the line.
 add_repl_test(solver_paths-hint_where_the_parser_stopped
 	"sat o1[t]:bv[1] == 0 # &&"
-	"Unexpected '=' at 1:18[^\n]*[\r\n]+hint: a term is expected after '=' at 1:18"
+	"Unexpected '=' at 1:18[^\n]*[\r\n]+hint: equality is written with one `=`, as in `x = 1`"
 	FAIL_REGEX "hint: [^\n]*'&&'" NO_TRACE)
 # An operand missing inside the line: the hint names what is expected and
 # where.

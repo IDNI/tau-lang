@@ -107,6 +107,11 @@ struct ba_descriptor<qint, node<PackBAs...>>
 	static bool literal_incomplete(const std::string& src) {
 		return literal_incomplete_with<qint_parser>(src);
 	}
+
+	/** @brief What a constant of the type is, for a refused one. */
+	static std::string constant_form(tref) {
+		return "an interval of rationals such as [0, 1)";
+	}
 };
 
 } // namespace idni::tau_lang

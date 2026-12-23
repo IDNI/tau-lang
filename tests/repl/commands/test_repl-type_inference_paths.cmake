@@ -16,7 +16,7 @@ add_repl_test(type_inference_paths-bare_constant_of_a_cast_operand_too_wide_refu
 	FAIL_REGEX "%[0-9]+:")
 add_repl_test(type_inference_paths-bare_cast_of_another_family_refused
 	"n ((bv) x:sbf) = y:bv"
-	"Incomplete type :bv in \\(bv\\) x:sbf = y:bv[.] The type needs a parameter[.]"
+	"Incomplete type :bv in \\(bv\\) x:sbf = y:bv[.] The type needs a parameter, as in bv.8.[.]"
 	FAIL_REGEX "%[0-9]+:")
 
 # In the body of a function as well: its constants under a cast keep their own

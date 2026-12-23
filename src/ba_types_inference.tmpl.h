@@ -1750,6 +1750,23 @@ std::variant<size_t, inference_error> type_by_function_symbol(
 	return untyped_type_id<node>();
 }
 
+// The type `F[n]` of the pack that @p name, F with the digits n right behind
+// it, was probably meant for (`bv8`), or "".
+template <NodeType node>
+std::string sized_type_name(const std::string& name) {
+	const size_t d = name.find_last_not_of("0123456789") + 1;
+	if (d == 0 || d == name.size() || name.size() - d > 5) return {};
+	const unsigned long n = std::stoul(name.substr(d));
+	if (n == 0 || n > 65535) return {};
+	const std::string family = name.substr(0, d);
+	const tref type = pack_type_tree<node>(family,
+		static_cast<unsigned short>(n));
+	if (!type) return {};
+	std::string s = tree<node>::get(type).to_str();
+	if (s.starts_with(":")) s.erase(0, 1);
+	return s == family + "[" + std::to_string(n) + "]" ? s : std::string();
+}
+
 // Reports @p error into @p diagnostics when given, at ERROR level otherwise:
 // parse_error as an unparsable constant (or an annotation naming a type the
 // pack does not own), with the BA parser's own report; scope_error as an
@@ -1784,10 +1801,25 @@ void inference_error_message(
 		// no longer part of the language: say what to write instead
 		const std::string removed_hint = type_name == "progs"
 			? ". " + std::string(tau_term_in_braces_hint) : std::string();
+		const std::string none = element + ": the type " + type_name
+			+ " is not one of " + std::string(node::ba::types_joined());
+		// `bv8` for `bv[8]`, and `all x: x = 0`, whose `:` is no type
+		if (const std::string meant = sized_type_name<node>(type_name);
+			!meant.empty()) return none + "; did you mean " + meant + "?";
+		if (const std::string near = near_type(type_name,
+			node::ba::type_names()); !near.empty())
+				return none + "; did you mean " + near + "?";
+		if (const std::string note = foreign_type_note(type_name);
+			!note.empty()) return none + note;
+		if (typed_text_now) if (const std::string note
+			= quantifier_colon_note(scan_live_text(std::string(
+				typed_text_now->text)).text, typed_text_now->text.size(),
+				[&type_name](std::string_view n) {
+					return n != type_name; }); !note.empty())
+						return none + "; " + note;
 		// an unknown name is most often a type of the user's own that
 		// is declared after its use, or in the same command
-		return element + ": the type " + type_name + " is not one of "
-			+ std::string(node::ba::types_joined())
+		return none
 			+ ", and no type declaration names it: declare it "
 			"first, in a command of its own (type " + type_name
 			+ " = ...)" + removed_hint;
@@ -1816,13 +1848,36 @@ void inference_error_message(
 		std::string type_name = nm.has_value() ? nm.value() : std::string();
 		if (!type_name.empty() && type_name.front() == ':')
 			type_name.erase(0, 1);
+		// what a constant of the type is, and, where digits met the type of
+		// specifications, which no digits are a constant of, how a type is
+		// written
+		std::string form;
+		if (!parse_err.unknown_type && !type_name.empty())
+			if (auto tree = ba_types<node>::type_tree(parse_err.type_id);
+				tree.has_value())
+		{
+			form = pack_constant_form<node>(tree.value());
+			if (!form.empty()) form = ", which is " + form;
+			if (is_tau_type<node>(parse_err.type_id)
+				&& element.find_first_not_of("{} 0123456789")
+					== std::string::npos)
+			{
+				// `{ 300 }`: the digits alone
+				std::string digits;
+				for (char c : element) if (std::isdigit(
+					static_cast<unsigned char>(c))) digits += c;
+				form += "; a constant of another type is written with "
+					"its type, as in " + element + ":"
+					+ bv_type_for(digits);
+			}
+		}
 		const std::string msg = parse_err.unknown_type
 			? unknown_type_message(element, type_name)
 			: type_name.empty()
 			? "Unable to parse " + element + ": its type is not one of "
 				+ std::string(node::ba::types_joined())
 			: "Unable to parse " + element + " as a constant of type "
-				+ type_name;
+				+ type_name + form;
 		// A semantic operator as the operand of a formula operator in a
 		// constant, as in `{ a && -(b) }`: the grammar takes `-`, `&&&`
 		// and `|||` only at the top of a specification or of a constant's
@@ -1877,11 +1932,14 @@ void inference_error_message(
 			diagnostics->append(type_tree.report());
 		const bool has_param = type_tree.has_value() && type_tree.value()
 			&& tau::get(type_tree.value()).find_top(is<node, tau::subtype>);
-		emit(code::type_error, "Incomplete type "
-			+ type_name_of(incomplete_err.type_id)
+		const std::string family = type_name_of(incomplete_err.type_id);
+		const std::string sized = sized_type_name<node>(
+			family.substr(family.starts_with(":")) + "8");
+		emit(code::type_error, "Incomplete type " + family
 			+ " in " + element_of(incomplete_err.element)
 			+ (has_param ? ". The parameter is not one the type takes."
-				: ". The type needs a parameter."));
+				: ". The type needs a parameter"
+					+ (sized.empty() ? "." : ", as in " + sized + ".")));
 	} else {
 		DBG(assert(std::holds_alternative<inference_error>(error));)
 		auto inference_err = std::get<inference_error>(error);

@@ -663,6 +663,7 @@ result<interpreter<node>> api<node>::get_interpreter(
 		// the tau_spec overload adds the early-time warning
 		r = get_interpreter(spec, options);
 		if (r.has_value()) session.keep();
+		else add_command_statement_hint(r, specification);
 		DBG(assert(r.is_well_formed());)
 		return r;
 	});

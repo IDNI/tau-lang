@@ -1963,7 +1963,7 @@ TEST_SUITE("tau_spec - added and parsed parts") {
 		auto got = spec.get();
 		CHECK(!got.has_value());
 		CHECK(report_says(got,
-			"member access with no known ADT type in scope"));
+			"a member is read of a variable that has no tuple type"));
 		CHECK(has_error_with(spec,
 			"ADT flattening of the added parts failed"));
 		tau_spec<node_t> text;
@@ -1971,7 +1971,7 @@ TEST_SUITE("tau_spec - added and parsed parts") {
 		auto in_text = text.get();
 		CHECK(!in_text.has_value());
 		CHECK(report_says(in_text,
-			"member access with no known ADT type in scope"));
+			"a member is read of a variable that has no tuple type"));
 	}
 
 	TEST_CASE_FIXTURE(api_fixture, "an added main is flattened with a type "

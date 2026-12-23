@@ -174,6 +174,11 @@ struct ba_descriptor<hsb, node<PackBAs...>>
 	static bool literal_incomplete(const std::string& src) {
 		return literal_incomplete_with<hsb_parser>(src);
 	}
+
+	/** @brief What a constant of the type is, for a refused one. */
+	static std::string constant_form(tref) {
+		return "a linear condition such as x[0] < 1";
+	}
 };
 
 } // namespace idni::tau_lang

@@ -127,10 +127,9 @@ TEST_SUITE("sbf_codegen") {
 		CHECK(e.has_error());
 	}
 
-	// The bug this closes: an sbf atom's ground constant reached
-	// build_atom_term_expr and was refused ("atom constant's owning BA type
-	// ':sbf' declined codegen_constant_expr"), even though the atom itself
-	// correctly classifies as witness_template (sbf owns no codegen_witness).
+	// A table holds an sbf atom's ground constant: sbf writes its constants in
+	// C++ (codegen_constant_expr). The atom classifies as witness_template,
+	// since sbf owns no codegen_witness.
 	// Reproduces tests/codegen_specs/sbf_temporal.tau's atom shape directly
 	// against the atoms table, without a full artifact build.
 	TEST_CASE("build_program_desc: an sbf ground-equality atom's constant "

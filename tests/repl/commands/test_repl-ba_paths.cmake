@@ -256,7 +256,7 @@ add_repl_test(ba_paths-tau_constant_indexed_recurrence
 	"%1[^\r\n]*: 1" NO_TRACE TIMEOUT 60)
 add_repl_test(ba_paths-tau_constant_indexed_recurrence_without_base_case
 	"n {g[n](y) := g[n-1](y). g[2](x).}:tau"
-	"semantic error" NO_TRACE NO_FAIL_REGEX TIMEOUT 60)
+	"must be closed: x is a free variable" NO_TRACE NO_FAIL_REGEX TIMEOUT 60)
 
 # Between several bounds with one side strict the interval is empty or
 # infinite, so an excluded point does not keep the quantifier.

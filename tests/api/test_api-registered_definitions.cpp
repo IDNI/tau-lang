@@ -717,7 +717,7 @@ TEST_SUITE("Tau API - registered definitions") {
 	// are never typed again: the definitions are typed with the argument's
 	// type before they are applied, so the calls the expansion makes match
 	// them, and the fixed point is z = 0, as the REPL's `normalize
-	// rd_g(z:sbf)` gives it, never "a reference remains". A recurrence
+	// rd_g(z:sbf)` gives it, never "a call remains". A recurrence
 	// whose steps differ (F, then z = 0) reaches the same fixed point.
 	TEST_CASE("a fixed point call with a typed argument is calculated") {
 		tau_api::reset_definitions();
@@ -939,7 +939,7 @@ TEST_SUITE("Tau API - registered definitions") {
 	// A fixed point definition whose rules mix an annotated and an untyped
 	// parameter (rd_m[0](x:sbf) := x = 0, rd_m[n](x) := rd_m[n-1](x)) is
 	// copied for rd_m(z:sbf), whose argument has the annotation's type, and
-	// its fixed point is z = 0, never "a reference remains".
+	// its fixed point is z = 0, never "a call remains".
 	TEST_CASE("a fixed point call of rules with a mixed parameter is calculated") {
 		tau_api::reset_definitions();
 		REQUIRE( tau_api::get_definition("rd_m[0](x:sbf) := x = 0")
@@ -1013,7 +1013,7 @@ TEST_SUITE("Tau API - registered definitions") {
 			== "rd_g[n](x) := rd_g[n-1](x), rd_g(z) rd_g#57 xrd_g#5" );
 		report rep;
 		rep.error(code::type_error, std::string_view(
-			"calculate_fixed_point: a reference remains rd_g#5(z)"),
+			"a call remains rd_g#5(z)"),
 			{{ label::value, std::string_view("rd_g#5(z:sbf)") }});
 		copy_names_renamed_back(rep, copied_from);
 		CHECK( rep.has_error() );
@@ -1021,7 +1021,7 @@ TEST_SUITE("Tau API - registered definitions") {
 		const std::string text = printed(rep);
 		CHECK( text.find('#') == std::string::npos );
 		CHECK( text.find("rd_g(z:sbf)") != std::string::npos );
-		CHECK( text.find("a reference remains rd_g(z)")
+		CHECK( text.find("a call remains rd_g(z)")
 			!= std::string::npos );
 	}
 
