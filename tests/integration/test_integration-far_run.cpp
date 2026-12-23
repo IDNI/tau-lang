@@ -504,24 +504,31 @@ TEST_SUITE("far fixed steps: the run side") {
 		using values = std::map<std::string, std::vector<int>>;
 		struct subject {
 			const char* spec;
-			size_t first_asked;
+			// whether i1 can change a value from step t on, after the
+			// values before it: 1 | i1 is 1
+			bool (*asked)(const values&, size_t t);
 			// whether the values of a run up to step t keep the spec at t
 			bool (*kept)(const values&, size_t t);
 		};
 		const subject subjects[] = {
-			{ "always ([t > 8] -> o1[t]:bv[1] = i1[t-1]:bv[1]).", 8,
+			{ "always ([t > 8] -> o1[t]:bv[1] = i1[t-1]:bv[1]).",
+				[](const values&, size_t t) { return t >= 8; },
 				[](const values& v, size_t t) {
 					return t <= 8 || v.at("o1")[t] == v.at("i1")[t - 1];
 				} },
 			{ "always ([t > 8] -> o1[t]:bv[1] = "
-				"(o1[t-1]:bv[1] | i1[t]:bv[1])).", 9,
+				"(o1[t-1]:bv[1] | i1[t]:bv[1])).",
+				[](const values& v, size_t t) {
+					return t >= 9 && !v.at("o1")[t - 1]; },
 				[](const values& v, size_t t) {
 					return t <= 8 || v.at("o1")[t]
 						== (v.at("o1")[t - 1] | v.at("i1")[t]);
 				} },
 			{ "always (([t > 0] -> o2[t]:bv[1] = (o2[t-1]:bv[1] | "
 				"i1[t]:bv[1])) && ([t > 8] -> o1[t]:bv[1] = "
-				"o2[t-1]:bv[1])).", 1,
+				"o2[t-1]:bv[1])).",
+				[](const values& v, size_t t) {
+					return t >= 1 && !v.at("o2")[t - 1]; },
 				[](const values& v, size_t t) {
 					return (t == 0 || v.at("o2")[t]
 							== (v.at("o2")[t - 1] | v.at("i1")[t]))
@@ -542,7 +549,7 @@ TEST_SUITE("far fixed steps: the run side") {
 				v["i1"].push_back(given);
 				auto asked = tau_api::get_inputs_for_step(i);
 				REQUIRE( asked.has_value() );
-				CHECK( !asked.value().empty() == (t >= s.first_asked) );
+				CHECK( !asked.value().empty() == s.asked(v, t) );
 				std::map<std::string, std::string> in;
 				if (!asked.value().empty())
 					in["i1"] = std::to_string(given);
