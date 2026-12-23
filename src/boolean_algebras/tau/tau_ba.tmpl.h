@@ -1724,6 +1724,38 @@ result<bool> tau_ba<BAs...>::is_zero() const {
 			return r.with_error(code::unsupported_operation, ss.str());
 		}
 	}
+	// A union is empty when each side is, and two values are equal when
+	// neither has a program the other lacks. The sides are decided one by
+	// one, as `x <= y` and `y <= x` are, so that `=` never differs from the
+	// two. An intersection is not taken apart: a program can leave two sets
+	// on different inputs, which no single trace shows.
+	if (tref t = tau_ba_detail::element_term_tree(*this)) {
+		using tau = tree<node>;
+		const auto& e = tau::get(t)[0];
+		if (e.is(tau::bf_or) || (e.is(tau::bf_xor) && e.children_size() == 2))
+		{
+			result<bool> r;
+			std::vector<tau_ba<BAs...>> sides;
+			for (size_t i = 0; i < e.children_size(); ++i) {
+				TAU_TRY(auto side, tau_ba_detail::value_of_term<
+					BAs...>(e.child(i)));
+				sides.push_back(std::move(side));
+			}
+			const bool either = e.is(tau::bf_or);
+			std::optional<report> undecided;
+			for (size_t i = 0; i < sides.size(); ++i) {
+				auto zero = either ? sides[i].is_zero()
+					: (sides[i] & ~sides[1 - i]).is_zero();
+				if (!zero.has_value()) {
+					if (!undecided)
+						undecided = std::move(zero).report();
+				} else if (!zero.value()) return r.with_value(false);
+			}
+			if (!undecided) return r.with_value(true);
+			r.append(std::move(*undecided));
+			return r;
+		}
+	}
 	// An expression its main does not decide is decided as its compiled
 	// expression.
 	if (tau_ba_detail::has_input_term(*this)) {

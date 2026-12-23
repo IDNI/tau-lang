@@ -344,6 +344,17 @@ before_start_verdict_test(absorbed_read_sometimes
 before_start_verdict_test(distributed_read
 	"valid {always ((o1[t]:sbf = 1 && o1[t-1]:sbf = 1) || o2[t]:sbf = 1)}:tau = {always ((o1[t]:sbf = 1 || o2[t]:sbf = 1) && (o1[t-1]:sbf = 1 || o2[t]:sbf = 1))}:tau"
 	T F)
+# `=` is decided as the two `<=`, side by side, and so is an empty union. A meet of
+# two complements is not taken apart: a program can leave the two sets on two
+# different inputs.
+before_start_verdict_test(union_in_the_other_order
+	"valid ({always o1[t]:sbf = 1}:tau | {always o2[t]:sbf = 1}:tau) = ({always o2[t]:sbf = 1}:tau | {always o1[t]:sbf = 1}:tau)"
+	T F)
+before_start_verdict_test(union_and_one_side_differ
+	"valid ({always o1[t]:sbf = 1}:tau | {always o2[t]:sbf = 1}:tau) = {always o1[t]:sbf = 1}:tau"
+	F T)
+before_start_verdict_test(two_complements_are_not_empty
+	"valid ({o1[0]:sbf = 1}:tau' & {o1[0]:sbf != 1}:tau') = 0" F T)
 # it does not start a step later
 before_start_verdict_test(absorbed_read_no_later_start
 	"valid ${_absorbed} = {always ([t < 1] || o1[t]:sbf = 1)}:tau" F T)
