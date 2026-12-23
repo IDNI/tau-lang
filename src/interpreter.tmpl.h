@@ -12583,7 +12583,7 @@ result<std::optional<typename interpreter<node>::update_plan>>
 				}
 			}
 			htrefs asks;
-			bool settles = true, new_output = false;
+			bool settles = true;
 			for (const std::string& name : names) {
 				if (auto it = now.find(name); it != now.end()) {
 					for (const auto& rule : it->second.rules)
@@ -12594,10 +12594,7 @@ result<std::optional<typename interpreter<node>::update_plan>>
 					[&](const auto& place) {
 						return std::ranges::find(place, name)
 							!= place.end(); }))
-				{
-					added.push_back(name);
-					new_output = true;
-				}
+						added.push_back(name);
 				auto of = brought->read.find(name);
 				settles = settles && of != brought->read.end()
 					&& std::ranges::any_of(of->second.rules,
@@ -12630,10 +12627,9 @@ result<std::optional<typename interpreter<node>::update_plan>>
 				if (names.contains(*about.begin()))
 					for (tref c : cs) asks.push_back(tau::geth(c));
 			// what is left always holds the last update, also that of each
-			// group joined here, so one that these imply says nothing new,
-			// unless it brings an output
+			// group joined here, so one that these imply says nothing new
 			bool news = !asks.empty();
-			if (news && !new_output && !all.updates.empty()) {
+			if (news && !all.updates.empty()) {
 				tref held = all.all_of(all.updates.back());
 				for (const auto& g : groups)
 					if (names.contains(g.name_of(
@@ -12891,7 +12887,8 @@ result<std::optional<typename interpreter<node>::update_plan>>
 		}
 		for (const std::string& name : in_place[i]) put(name);
 	}
-	for (const std::string& name : added) put(name);
+	for (const std::string& name : added)
+		if (changed.contains(name)) put(name);
 
 	// the streams the run has stay open: only the update can bring one
 	trefs streams{ update, given };

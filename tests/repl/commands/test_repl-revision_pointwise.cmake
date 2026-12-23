@@ -956,12 +956,13 @@ add_multiline_repl_test(revision_pointwise-implied_goal_stays_unsaid
 	STDIN "run 3 steps (always u[t] = i1[t]) && (always o1[t]:sbf = 1).\\nF.\\nsometimes o1[t]:sbf = 1.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "Updated specification[^\n]* F |no update was performed|Error|Assertion|Aborted")
 # Each update speaks of the step after the next one alone, "o1 keeps its value
-# there". Both steps it reads are played under o1 = 0, so it stays unsaid, and
-# the specification does not grow by a rule at each step.
+# there". That is a new rule: two programs are the same only when they agree after every
+# past, and after o1 = 1 this one says 1. It leaves the specification with its step, so
+# that does not grow by a rule at each step.
 add_multiline_repl_test(revision_pointwise-implied_by_the_steps_after_the_update
 	"o1\\[4\\] *:= 0\n"
 	STDIN "run 5 steps (always u[t] = i1[t]) && (always o1[t]:sbf = 0).\\nalways ([t = 1] -> o1[t]:sbf = o1[t-1]:sbf).\\nalways ([t = 1] -> o1[t]:sbf = o1[t-1]:sbf).\\nalways ([t = 1] -> o1[t]:sbf = o1[t-1]:sbf).\\nalways ([t = 1] -> o1[t]:sbf = o1[t-1]:sbf).\\nF.\\nq\\nq\\n"
-	FAIL_REGEX "Updated specification[^\n]*o1\\[(t-1|[0-9]+)\\]|no update was performed|Error|Assertion|Aborted")
+	FAIL_REGEX "Updated specification \\(([3-9][0-9][0-9]|[0-9][0-9][0-9][0-9]+) chars|no update was performed|Error|Assertion|Aborted")
 # The third update asks o3 = 1 one step before each step, and with it over all
 # endless runs. So the fourth, "o3 = 1 at every step", is implied by the
 # formulas, but a run that plays o3 = 0 has no next step and is not endless.

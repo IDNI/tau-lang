@@ -11,15 +11,16 @@ function(turns_test name formula regex)
 		${ARGN})
 endfunction()
 
-# n inputs in order and an output between each two that rises for ever: the
-# codes hold the orders of 3n - 2 values and fill 2^23 nodes from n = 5 on.
-# The inputs may fall, so the environment wins; when they may not, it loses.
-set(_between_4 "(always (i1[t]:qlt < i2[t]:qlt && i2[t] < i3[t]:qlt && i3[t] < i4[t]:qlt)) -> ((always (i1[t] < o1[t]:qlt && o1[t] < i2[t] && i2[t] < o2[t]:qlt && o2[t] < i3[t] && i3[t] < o3[t]:qlt && o3[t] < i4[t])) && (always sometimes o1[t] > o1[t-1]) && (always sometimes o2[t] > o2[t-1]) && (always sometimes o3[t] > o3[t-1]))")
-set(_between_3_rising "((always (i1[t+1]:qlt < i2[t+1]:qlt && i2[t+1] < i3[t+1]:qlt)) && (always (i1[t+1] >= i1[t] && i2[t+1] >= i2[t] && i3[t+1] >= i3[t]))) -> ((always (i1[t+1] < o1[t+1]:qlt && o1[t+1] < i2[t+1] && i2[t+1] < o2[t+1]:qlt && o2[t+1] < i3[t+1])) && (always sometimes o1[t+1] > o1[t]) && (always sometimes o2[t+1] > o2[t]))")
+# n inputs in order and an output between each two that rises for ever. Only values
+# that are compared are related in the codes, and 65536 nodes are too few from n = 4
+# on, where the inputs before the step are read too. Inputs that never fall lose; with
+# one of them that may, the environment wins.
+set(_between_4 "((always (i1[t+1]:qlt < i2[t+1]:qlt && i2[t+1] < i3[t+1]:qlt && i3[t+1] < i4[t+1]:qlt)) && (always (i1[t+1] >= i1[t] && i3[t+1] >= i3[t] && i4[t+1] >= i4[t]))) -> ((always (i1[t+1] < o1[t+1]:qlt && o1[t+1] < i2[t+1] && i2[t+1] < o2[t+1]:qlt && o2[t+1] < i3[t+1] && i3[t+1] < o3[t+1]:qlt && o3[t+1] < i4[t+1])) && (always sometimes o1[t+1] > o1[t]) && (always sometimes o2[t+1] > o2[t]) && (always sometimes o3[t+1] > o3[t]))")
+set(_between_4_rising "((always (i1[t+1]:qlt < i2[t+1]:qlt && i2[t+1] < i3[t+1]:qlt && i3[t+1] < i4[t+1]:qlt)) && (always (i1[t+1] >= i1[t] && i2[t+1] >= i2[t] && i3[t+1] >= i3[t] && i4[t+1] >= i4[t]))) -> ((always (i1[t+1] < o1[t+1]:qlt && o1[t+1] < i2[t+1] && i2[t+1] < o2[t+1]:qlt && o2[t+1] < i3[t+1] && i3[t+1] < o3[t+1]:qlt && o3[t+1] < i4[t+1])) && (always sometimes o1[t+1] > o1[t]) && (always sometimes o2[t+1] > o2[t]) && (always sometimes o3[t+1] > o3[t]))")
 set(_gave_up_first "data_game_codes_gave_up:[^\n]*65536")
 turns_test(orders_on_formulas "${_between_4}"
 	"${_gave_up_first}.*data_game_formulas_decided:.*: F")
-turns_test(orders_won_on_formulas "${_between_3_rising}"
+turns_test(orders_won_on_formulas "${_between_4_rising}"
 	"${_gave_up_first}.*data_game_formulas_decided:.*: T")
 
 # A game its first small table decides has no turn after it.
@@ -61,11 +62,11 @@ small_turns_test(bits_won
 # The turns are the same each time, also later in a session, whatever its memos
 # hold by then.
 add_raw_repl_test(data_game_turns-same_each_time
-	"f() { grep data_game_ | tr -s ' \\t' ' '; }; one=$(${TAU_RUN} -e \"realizable ${_between_4}\" 2>&1 | f); three=$(printf 'realizable %s\\nrealizable %s\\nrealizable %s\\nq\\n' '${_between_4}' '${_between_3_rising}' '${_between_4}' | ${TAU_RUN} -X 2>&1 | f); n=$(echo \"\$one\" | wc -l); [ \"\$(echo \"\$three\" | head -n \$n)\" = \"\$one\" ] && [ \"\$(echo \"\$three\" | tail -n \$n)\" = \"\$one\" ] && [ -n \"\$one\" ] && echo same turns"
+	"f() { grep data_game_ | tr -s ' \\t' ' '; }; one=$(${TAU_RUN} -e \"realizable ${_between_4}\" 2>&1 | f); three=$(printf 'realizable %s\\nrealizable %s\\nrealizable %s\\nq\\n' '${_between_4}' '${_between_4_rising}' '${_between_4}' | ${TAU_RUN} -X 2>&1 | f); n=$(echo \"\$one\" | wc -l); [ \"\$(echo \"\$three\" | head -n \$n)\" = \"\$one\" ] && [ \"\$(echo \"\$three\" | tail -n \$n)\" = \"\$one\" ] && [ -n \"\$one\" ] && echo same turns"
 	"same turns" REQUIRES qlt)
 
 # Without turns the verdict is the same.
-turns_test(none "${_between_3_rising}" ": T"
+turns_test(none "${_between_4_rising}" ": T"
 	FAIL_REGEX "rror|data_game_" ENV TAU_TEST_DATA_GAME_TURNS=0)
 if(NOT CMAKE_HOST_WIN32)
 	foreach(_bad "many" "16,16" "16,16,1" "16,,2" "0,16,2" "16,16,2,2")
