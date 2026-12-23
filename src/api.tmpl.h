@@ -1422,28 +1422,9 @@ template <NodeType node>
 std::vector<bool> definitions_called(tref expr,
 	const rewriter::rules& rules)
 {
-	using tau = tree<node>;
 	std::vector<bool> called(rules.size(), false);
-	std::set<rr_sig> seen;
-	trefs todo{ expr };
-	while (!todo.empty()) {
-		tref n = todo.back();
-		todo.pop_back();
-		if (!n) continue;
-		for (tref call : tau::get(n).select_all(is<node, tau::ref>)) {
-			const rr_sig sig = get_rr_sig<node>(call);
-			if (!seen.insert(sig).second) continue;
-			for (size_t i = 0; i < rules.size(); ++i) {
-				if (called[i] || !rules[i].first) continue;
-				tref h = unwrap_to_ref<node>(rules[i].first->get());
-				if (!h || !defines_call(get_rr_sig<node>(h), sig))
-					continue;
-				called[i] = true;
-				if (rules[i].second)
-					todo.push_back(rules[i].second->get());
-			}
-		}
-	}
+	for (size_t i : definitions_reached<node>(calls_in<node>(expr),
+		heads_and_bodies<node>(rules))) called[i] = true;
 	return called;
 }
 
@@ -1719,10 +1700,8 @@ specialized_definitions definitions_specialized(tref expr,
 			{
 				const rr_sig s = get_rr_sig<node>(call);
 				const name_key callee{ s.name, s.arg_arity };
-				if (!group.contains(callee) || std::ranges::any_of(
-					own, [&](const rr_sig& h) {
-						return defines_call(h, s); }))
-							open.insert(key);
+				if (!group.contains(callee) || defines_call(own, s))
+					open.insert(key);
 				else calls[key].insert(callee);
 			}
 		}
@@ -1746,9 +1725,7 @@ specialized_definitions definitions_specialized(tref expr,
 	// when it calls no definition of @p rules or no such argument is typed
 	auto key_of = [&](tref call) -> std::optional<copy_key> {
 		const rr_sig sig = get_rr_sig<node>(call);
-		if (std::ranges::any_of(own,
-			[&](const rr_sig& h) { return defines_call(h, sig); }))
-				return std::nullopt;
+		if (defines_call(own, sig)) return std::nullopt;
 		auto it = group.find({ sig.name, sig.arg_arity });
 		if (it == group.end() || open.contains(it->first))
 			return std::nullopt;
@@ -2069,9 +2046,7 @@ rr<node> own_call_arguments_typed(const rr<node>& nso_rr) {
 		const auto& t = tau::get(m);
 		if (!t.is(tau::ref)) return m;
 		const rr_sig sig = get_rr_sig<node>(m);
-		if (std::ranges::none_of(own,
-			[&](const rr_sig& h) { return defines_call(h, sig); }))
-				return m;
+		if (!defines_call(own, sig)) return m;
 		bool changed = false;
 		trefs children;
 		for (tref c : t.get_children()) {
@@ -5905,9 +5880,7 @@ tref calls_typed_as(tref fm, const rewriter::rules& rules,
 	auto retype = [&](tref n) -> tref {
 		if (!tau::get(n).is(tau::ref)) return n;
 		const rr_sig sig = get_rr_sig<node>(n);
-		if (std::ranges::any_of(own,
-			[&](const rr_sig& h) { return defines_call(h, sig); }))
-				return n;
+		if (defines_call(own, sig)) return n;
 		trefs heads;
 		for (const auto& [head, _] : rules)
 			if (tref h = unwrap_to_ref<node>(head->get());

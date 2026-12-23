@@ -8,6 +8,7 @@
 #include <functional>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <tuple>
@@ -38,6 +39,71 @@ rr_sig get_rr_sig(tref n) {
 	return { tau::get(ref).first_tree().get_string_id(),
 		(r | tau::offsets || tau::offset).size(),
 		(r | tau::ref_args || tau::ref_arg).size() };
+}
+
+// The signatures of the calls in @p n; none when it is null.
+template <NodeType node>
+std::vector<rr_sig> calls_in(tref n) {
+	using tau = tree<node>;
+	std::vector<rr_sig> calls;
+	if (n) for (tref call : tau::get(n).select_all(is<node, tau::ref>))
+		calls.push_back(get_rr_sig<node>(call));
+	return calls;
+}
+
+// A definition as its head and body.
+template <NodeType node>
+using call_definitions = std::vector<std::pair<tref, tref>>;
+
+// The definitions that @p calls reach, each directly or through the body of
+// another one: their places in @p defs, in the order they are reached. A call
+// that a definition of one of the heads @p own applies to reaches none.
+template <NodeType node>
+std::vector<size_t> definitions_reached(std::vector<rr_sig> calls,
+	const call_definitions<node>& defs, const std::vector<rr_sig>& own = {})
+{
+	std::vector<std::optional<rr_sig>> heads; // of those not reached yet
+	for (const auto& [head, _] : defs)
+		heads.push_back(unwrap_to_ref<node>(head)
+			? std::optional(get_rr_sig<node>(head)) : std::nullopt);
+	std::vector<size_t> reached;
+	std::set<rr_sig> seen;
+	for (size_t i = 0; i < calls.size(); ++i) {
+		const rr_sig call = calls[i];
+		if (!seen.insert(call).second || defines_call(own, call)) continue;
+		for (size_t j = 0; j < defs.size(); ++j) {
+			if (!heads[j] || !defines_call(*heads[j], call)) continue;
+			heads[j].reset();
+			reached.push_back(j);
+			for (const rr_sig& c : calls_in<node>(defs[j].second))
+				calls.push_back(c);
+		}
+	}
+	return reached;
+}
+
+// The heads and the bodies of @p rules.
+template <NodeType node>
+call_definitions<node> heads_and_bodies(const rewriter::rules& rules) {
+	call_definitions<node> defs;
+	for (const auto& [head, body] : rules)
+		defs.emplace_back(head ? head->get() : nullptr,
+			body ? body->get() : nullptr);
+	return defs;
+}
+
+// Those of @p rules that @p calls reach (definitions_reached), in the order of
+// @p rules.
+template <NodeType node>
+rewriter::rules rules_reached(const std::vector<rr_sig>& calls,
+	const rewriter::rules& rules, const std::vector<rr_sig>& own = {})
+{
+	auto places = definitions_reached<node>(calls,
+		heads_and_bodies<node>(rules), own);
+	std::ranges::sort(places);
+	rewriter::rules reached;
+	for (size_t i : places) reached.push_back(rules[i]);
+	return reached;
 }
 
 /**
@@ -1651,7 +1717,7 @@ std::vector<std::string> spec_free_variable_names(tref spec,
 	using tau = tree<node>;
 	using tt = typename tau::traverser;
 	if (!spec) return {};
-	std::vector<std::pair<tref, tref>> all;
+	call_definitions<node> all;
 	tref main = spec;
 	if (tau::get(main).is(tau::start) && tau::get(main).child_is(tau::spec))
 		main = tau::get(main).first();
@@ -1663,49 +1729,22 @@ std::vector<std::string> spec_free_variable_names(tref spec,
 		main = tt(main) | tau::main | tt::first | tt::ref;
 	}
 	all.insert(all.end(), defs.begin(), defs.end());
-	// A call reaches the definitions of its signature (symbol, number of
-	// offsets, number of arguments), as call resolution matches them: an
-	// overload of another arity is not called. An offset-free call is the
-	// fixpoint call of an indexed family: it reaches the definitions of
-	// every offset arity (defines_call).
-	auto calls = [](tref f, std::set<rr_sig>& out) {
-		auto visit = [&out](tref n) {
-			if (tau::get(n).is(tau::ref))
-				out.insert(get_rr_sig<node>(n));
-			return true;
-		};
-		if (f) pre_order<node>(f).visit_unique(visit);
-	};
 	std::vector<std::string> names = free_variable_names<node>(main);
-	std::set<rr_sig> called;
-	calls(main, called);
-	std::vector<bool> done(all.size(), false);
-	for (bool more = true; more; ) {
-		more = false;
-		for (size_t i = 0; i < all.size(); ++i) {
-			auto [head, body] = all[i];
-			if (done[i] || !head) continue;
-			const rr_sig h = get_rr_sig<node>(head);
-			if (!std::ranges::any_of(called, [&h](const rr_sig& c) {
-				return defines_call(h, c); })) continue;
-			done[i] = more = true;
-			// the head's variables are its parameters and indices. A
-			// member `x.a` of a flattened tuple parameter is the
-			// parameter x, by which free_variable_names names a member
-			// read in the body.
-			std::set<std::string> params;
-			auto visit = [&params](tref n) {
-				if (!tau::get(n).is(tau::variable)) return true;
-				const std::string name = get_var_name<node>(n);
-				params.insert(name);
-				params.insert(name.substr(0, name.find('.')));
-				return false;
-			};
-			if (head) pre_order<node>(head).visit_unique(visit);
-			for (auto& n : free_variable_names<node>(body))
-				if (!params.contains(n)) names.push_back(std::move(n));
-			calls(body, called);
-		}
+	for (size_t i : definitions_reached<node>(calls_in<node>(main), all)) {
+		// the head's variables are its parameters and indices. A member
+		// `x.a` of a flattened tuple parameter is the parameter x, by
+		// which free_variable_names names a member read in the body.
+		std::set<std::string> params;
+		auto visit = [&params](tref n) {
+			if (!tau::get(n).is(tau::variable)) return true;
+			const std::string name = get_var_name<node>(n);
+			params.insert(name);
+			params.insert(name.substr(0, name.find('.')));
+			return false;
+		};
+		pre_order<node>(all[i].first).visit_unique(visit);
+		for (auto& n : free_variable_names<node>(all[i].second))
+			if (!params.contains(n)) names.push_back(std::move(n));
 	}
 	std::sort(names.begin(), names.end());
 	names.erase(std::unique(names.begin(), names.end()), names.end());
@@ -1739,31 +1778,8 @@ rewriter::rules registered_definitions_called(tref fm,
 	tref main = spec ? (tt(fm) | tau::main | tau::wff | tt::ref) : fm;
 	if (!main || !(tau::get(main).is(tau::wff)
 		|| tau::get(main).is(tau::bf))) return {};
-	const std::vector<rr_sig> own = own_definition_heads<node>(fm);
-	std::vector<bool> joined(registered.size(), false);
-	std::set<rr_sig> seen;
-	trefs todo{ fm };
-	while (!todo.empty()) {
-		tref n = todo.back();
-		todo.pop_back();
-		for (tref call : tau::get(n).select_all(is<node, tau::ref>)) {
-			const rr_sig sig = get_rr_sig<node>(call);
-			if (!seen.insert(sig).second || std::ranges::any_of(own,
-				[&](const rr_sig& h) { return defines_call(h, sig); }))
-					continue;
-			for (size_t i = 0; i < registered.size(); ++i) {
-				tref h = unwrap_to_ref<node>(registered[i].first->get());
-				if (joined[i] || !h
-					|| !defines_call(get_rr_sig<node>(h), sig)) continue;
-				joined[i] = true;
-				todo.push_back(registered[i].second->get());
-			}
-		}
-	}
-	rewriter::rules called;
-	for (size_t i = 0; i < registered.size(); ++i)
-		if (joined[i]) called.push_back(registered[i]);
-	return called;
+	return rules_reached<node>(calls_in<node>(fm), registered,
+		own_definition_heads<node>(fm));
 }
 
 // Whether the formula @p n calls a definition, whose body is not here to be read.
@@ -3889,45 +3905,26 @@ bool is_future_temporal_quantifier(tref n) {
 		&& !tau::get(n).is(tau::wff_trigger);
 }
 
-// A definition as its head and body: the definitions a formula states and
-// those registered.
-template <NodeType node>
-using call_definitions = std::vector<std::pair<tref, tref>>;
-
 // The definitions of @p all that @p fm calls, directly or through the body
-// of another one, by signature: the name and the number of arguments, with
-// the same number of offsets or none (a fixpoint call `g(y)` of
-// `g[n](x) := ...`). A call is looked for outside the heads of the
-// definitions @p fm states, so that a head does not call itself; the body
-// of a definition @p fm states counts as a caller (a command that defines
+// of another one (definitions_reached). A call is looked for outside the heads
+// of the definitions @p fm states, so that a head does not call itself; the
+// body of a definition @p fm states counts as a caller (a command that defines
 // one).
 template <NodeType node>
 call_definitions<node> called_definitions(tref fm,
 	const call_definitions<node>& all)
 {
 	using tau = tree<node>;
-	call_definitions<node> out;
-	trefs parts;
+	std::vector<rr_sig> calls;
 	for (tref n : tau::get(fm).select_top([](tref x) {
 			const auto& t = tau::get(x);
 			return t.is(tau::ref) || t.is(tau::rec_relation); }))
-		parts.push_back(tau::get(n).is(tau::ref) ? n
-			: tau::get(n).second());
-	std::vector<bool> taken(all.size(), false);
-	for (size_t i = 0; i < parts.size(); ++i)
-		for (tref call : tau::get(parts[i]).select_all(is<node, tau::ref>)) {
-			const rr_sig k = get_rr_sig<node>(call);
-			for (size_t j = 0; j < all.size(); ++j) {
-				if (taken[j]) continue;
-				const rr_sig h = get_rr_sig<node>(all[j].first);
-				if (h.name != k.name || h.arg_arity != k.arg_arity
-					|| (h.offset_arity != k.offset_arity
-						&& k.offset_arity != 0)) continue;
-				taken[j] = true;
-				out.push_back(all[j]);
-				parts.push_back(all[j].second);
-			}
-		}
+		for (const rr_sig& call : calls_in<node>(
+			tau::get(n).is(tau::ref) ? n : tau::get(n).second()))
+				calls.push_back(call);
+	call_definitions<node> out;
+	for (size_t i : definitions_reached<node>(std::move(calls), all))
+		out.push_back(all[i]);
 	return out;
 }
 
@@ -3961,20 +3958,12 @@ static call_definitions<node> definitions_of_calls(tref fm) {
 template <NodeType node>
 static bool calls_future_definition(tref c, const call_definitions<node>& defs)
 {
-	using tau = tree<node>;
-	trefs parts{ c };
-	for (size_t i = 0; i < parts.size(); ++i)
-		for (tref call : tau::get(parts[i]).select_all(is<node, tau::ref>))
-			for (const auto& [head, body] : defs) {
-				// as the api matches a call to its definition
-				if (!defines_call(get_rr_sig<node>(head),
-					get_rr_sig<node>(call))) continue;
-				if (std::ranges::find(parts, body) == parts.end())
-					parts.push_back(body);
-			}
-	return std::ranges::any_of(parts, [](tref p) {
-		return tau::get(p).find_top(is_future_temporal_quantifier<node>)
-			!= nullptr; });
+	const auto future = [](tref n) {
+		return tree<node>::get(n).find_top(
+			is_future_temporal_quantifier<node>) != nullptr; };
+	return future(c) || std::ranges::any_of(
+		definitions_reached<node>(calls_in<node>(c), defs),
+		[&](size_t i) { return future(defs[i].second); });
 }
 
 // always_of_bare_conjuncts, leaving a conjunct as written when it calls a
@@ -4106,26 +4095,15 @@ template <NodeType node>
 trefs implicit_always_conjuncts(tref fm, const trefs& defs) {
 	using tau = tree<node>;
 	trefs out;
+	call_definitions<node> stated;
+	for (tref d : defs) if (const auto& t = tau::get(d); t.is(tau::rec_relation))
+		stated.emplace_back(t[0].get(), t[1].get());
 	// whether c, with the bodies of the definitions it calls, holds a
 	// future operator, and whether it reads a stream at a relative step
 	auto inspect = [&](tref c, bool& future, bool& current) {
 		trefs parts{ c };
-		for (size_t i = 0; i < parts.size(); ++i)
-			for (tref call : tau::get(parts[i]).select_all(
-				is<node, tau::ref>))
-				for (tref d : defs) {
-					const auto& def = tau::get(d);
-					if (!def.is(tau::rec_relation)) continue;
-					// the head is a call wrapped in a formula
-					// or a term
-					tref head = def[0].find_top(is<node, tau::ref>);
-					if (!head || !defines_call(get_rr_sig<node>(head),
-						get_rr_sig<node>(call))) continue;
-					tref body = def[1].get();
-					bool seen = false;
-					for (tref p : parts) seen = seen || p == body;
-					if (!seen) parts.push_back(body);
-				}
+		for (size_t i : definitions_reached<node>(calls_in<node>(c), stated))
+			parts.push_back(stated[i].second);
 		for (tref p : parts) {
 			future = future || tau::get(p).find_top(
 				is_future_temporal_quantifier<node>);

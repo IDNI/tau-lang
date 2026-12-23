@@ -3775,6 +3775,15 @@ tref get_unbindable_relative_offset(tref head, tref body) {
 	return nullptr;
 }
 
+// The rules of @p nso_rr that its main formula reaches through calls: those a
+// command uses.
+template <NodeType node>
+rr<node> rules_reached_from_main(const rr<node>& nso_rr) {
+	return rr<node>(rules_reached<node>(calls_in<node>(
+			nso_rr.main ? nso_rr.main->get() : nullptr),
+		nso_rr.rec_relations), nso_rr.main);
+}
+
 /**
  * @internal
  * @brief Validates a recurrence relation.
@@ -3807,38 +3816,6 @@ tref get_unbindable_relative_offset(tref head, tref body) {
  * @endcode
  * @endinternal
  */
-// The rules of @p nso_rr that its main formula reaches through calls, by
-// the name of the relation (an offset-free call reaches the indexed family
-// of its name): those a command uses. Kept in their order.
-template <NodeType node>
-rr<node> rules_reached_from_main(const rr<node>& nso_rr) {
-	using tau = tree<node>;
-	const auto& rels = nso_rr.rec_relations;
-	std::vector<bool> reached(rels.size(), false);
-	std::set<size_t> names;
-	std::vector<tref> todo;
-	if (nso_rr.main) todo.push_back(nso_rr.main->get());
-	while (!todo.empty()) {
-		const tref x = todo.back();
-		todo.pop_back();
-		for (tref ref : tau::get(x).select_all(is<node, tau::ref>)) {
-			const size_t name = get_rr_sig<node>(ref).name;
-			if (!names.insert(name).second) continue;
-			for (size_t i = 0; i < rels.size(); ++i) {
-				if (reached[i]) continue;
-				const tref h = get_ref<node>(rels[i].first->get());
-				if (!h || get_rr_sig<node>(h).name != name) continue;
-				reached[i] = true;
-				todo.push_back(rels[i].second->get());
-			}
-		}
-	}
-	rr<node> out(rewriter::rules{}, nso_rr.main);
-	for (size_t i = 0; i < rels.size(); ++i)
-		if (reached[i]) out.rec_relations.push_back(rels[i]);
-	return out;
-}
-
 // Only the rules the main formula reaches are checked
 // (rules_reached_from_main): a definition wrong in itself, which the session
 // keeps (`g[0,0](x) := g[0,1](x)`), refuses the commands that call it, and
@@ -4176,31 +4153,8 @@ bool is_well_founded(const rr<node>& nso_rr,
  */
 template <NodeType node>
 rr<node> rules_reached_by_call(const rr<node>& defs, const rr_sig& call_sig) {
-	using tau = tree<node>;
-	std::set<rr_sig> reached{ call_sig };
-	auto is_reached = [&reached](rr_sig head) {
-		if (reached.contains(head)) return true;
-		head.offset_arity = 0;
-		return reached.contains(head);
-	};
-	const size_t n = defs.rec_relations.size();
-	std::vector<bool> taken(n, false);
-	for (bool grew = true; grew; ) {
-		grew = false;
-		for (size_t ri = 0; ri != n; ++ri) {
-			const auto& [head, body] = defs.rec_relations[ri];
-			if (taken[ri] || !is_reached(
-				get_rr_sig<node>(tau::trim(head->get())))) continue;
-			taken[ri] = grew = true;
-			for (tref ref : tau::get(body->get()).select_all(
-				is<node, tau::ref>))
-					reached.insert(get_rr_sig<node>(ref));
-		}
-	}
-	rewriter::rules rules;
-	for (size_t ri = 0; ri != n; ++ri)
-		if (taken[ri]) rules.push_back(defs.rec_relations[ri]);
-	return rr<node>(rules, defs.main);
+	return rr<node>(rules_reached<node>(std::vector<rr_sig>{ call_sig },
+		defs.rec_relations), defs.main);
 }
 
 /**

@@ -9,10 +9,12 @@
 #ifndef __IDNI__TAU__REF_TYPES_INFERENCE_H__
 #define __IDNI__TAU__REF_TYPES_INFERENCE_H__
 
+#include <algorithm>
 #include <functional>
 #include <map>
 #include <ostream>
 #include <type_traits>
+#include <vector>
 
 #include "dict.h"
 #include "utility/hashing.h"
@@ -53,6 +55,12 @@ inline bool defines_call(const rr_sig& head, const rr_sig& call) {
 	return head.name == call.name && head.arg_arity == call.arg_arity
 		&& (head.offset_arity == call.offset_arity
 			|| call.offset_arity == 0);
+}
+
+/// @brief Whether a definition of one of @p heads applies to a call of @p call.
+inline bool defines_call(const std::vector<rr_sig>& heads, const rr_sig& call) {
+	return std::ranges::any_of(heads, [&call](const rr_sig& head) {
+		return defines_call(head, call); });
 }
 
 /**

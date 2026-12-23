@@ -799,7 +799,7 @@ std::vector<htref> definitions_read_with(const std::vector<htref>& stored,
 					tau::geth(untyped_definition_head<node>(head)) });
 		}
 	std::vector<htref> in_force;
-	std::vector<rr_sig> sigs;
+	call_definitions<node> defs; // the heads and the whole of those in force
 	for (const htref& hd : stored) {
 		const tref head = tau::get(hd->get()).first();
 		const tref ref = unwrap_to_ref<node>(head);
@@ -816,28 +816,15 @@ std::vector<htref> definitions_read_with(const std::vector<htref>& stored,
 			return same_definition_head<node>(o.key->get(), key);
 		})) continue;
 		in_force.push_back(hd);
-		sigs.push_back(sig);
+		defs.emplace_back(ref, hd->get());
 	}
-	std::vector<bool> called(in_force.size(), false);
-	std::set<rr_sig> seen;
-	trefs todo{ root };
-	while (!todo.empty()) {
-		const tref n = todo.back();
-		todo.pop_back();
-		if (constant_may_call<node>(n)) return in_force;
-		for (tref call : tau::get(n).select_all(is<node, tau::ref>)) {
-			const rr_sig sig = get_rr_sig<node>(call);
-			if (!seen.insert(sig).second) continue;
-			for (size_t i = 0; i < in_force.size(); ++i)
-				if (!called[i] && defines_call(sigs[i], sig)) {
-					called[i] = true;
-					todo.push_back(in_force[i]->get());
-				}
-		}
-	}
+	auto called = definitions_reached<node>(calls_in<node>(root), defs);
+	if (constant_may_call<node>(root) || std::ranges::any_of(called,
+		[&](size_t i) { return constant_may_call<node>(defs[i].second); }))
+			return in_force;
+	std::ranges::sort(called);
 	std::vector<htref> read;
-	for (size_t i = 0; i < in_force.size(); ++i)
-		if (called[i]) read.push_back(in_force[i]);
+	for (size_t i : called) read.push_back(in_force[i]);
 	return read;
 }
 

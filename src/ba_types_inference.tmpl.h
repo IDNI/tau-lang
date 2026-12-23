@@ -2686,9 +2686,7 @@ bool seed_uconst_types_from_definitions(uconst_types<node>& uc, tref n,
 	auto calls_in = [&](tref t) {
 		for (tref ref : tau::get(t).select_all(is<node, tau::ref>)) {
 			const rr_sig s = get_rr_sig<node>(ref);
-			if (std::ranges::any_of(own, [&](const rr_sig& h) {
-					return defines_call(h, s); }))
-				continue;
+			if (defines_call(own, s)) continue;
 			if (called.insert(s).second) todo.push_back(s);
 		}
 	};

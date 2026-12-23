@@ -81,6 +81,17 @@ add_repl_test(normalize_cmd-future_state_definition_refuses_only_its_calls
 	"g[0,0](x) := g[0,1](x). n x = 0. normalize g[0,0](x)"
 	"%1: x = 0.*a recurrence relation depends on a future state"
 	FAIL_REGEX "%2: ")
+# A definition of another number of arguments is another definition: a call of
+# the good one is not refused for it, in a specification that states both.
+add_repl_test(normalize_cmd-future_state_definition_of_other_arity
+	"n f[0,0](x) := f[0,1](x). f(x,y) := x & y. f(1,1) = 1."
+	"%1: T" FAIL_REGEX "future state|Error")
+add_repl_test(normalize_cmd-future_state_definition_of_other_arity_called
+	"n f[0,0](x) := f[0,1](x). f(x,y) := x & y. f(1) = 1 && f(1,1) = 1."
+	"a recurrence relation depends on a future state" FAIL_REGEX "%[0-9]+: ")
+add_repl_test(normalize_cmd-future_state_definition_of_other_arity_sat
+	"sat f[0,0](x) := f[0,1](x). f(x,y) := x & y. always f(o1[t],1) = 1."
+	"%1: T" FAIL_REGEX "future state|Error")
 add_repl_test(normalize_cmd-multiindex_shift_in_second_head_index
 	"g[0,n-1](x) := T. normalize g[0,1](x)"
 	"a recurrence relation head contains an offset shift" FAIL_REGEX "%[0-9]+: ")
