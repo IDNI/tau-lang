@@ -6293,6 +6293,50 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 			&& tau::get(tau::get(o).second()).equals_F());
 	const bool sometimes = is_op(o, tau::wff_sometimes);
 	tref b = always || sometimes ? temporal_free_body(o) : nullptr;
+	// The normal form of a constant puts its always statements into one. `always
+	// (p && q)` is `always p && always q`, and each has a start of its own: as one
+	// statement with a temporal operator in it, a read of p before step 0 would
+	// take the start from q too. `sometimes (p || q)` likewise.
+	if (open_reads_say_nothing && (always || sometimes) && !b) {
+		tref plain = nullptr; // the members without a temporal operator
+		trefs members;
+		for (tref m : always ? get_cnf_wff_clauses<node>(tau::get(o).first())
+			: get_dnf_wff_clauses<node>(tau::get(o).first()))
+		{
+			if (zero_has_temporal<node>(m)) members.push_back(m);
+			else plain = !plain ? m : always
+				? tau::build_wff_and(plain, m)
+				: tau::build_wff_or(plain, m);
+		}
+		if (plain) members.push_back(plain);
+		if (members.size() > 1) {
+			++early_steps_written;
+			if (always) {
+				for (tref m : members) {
+					TAU_TRY([[maybe_unused]] tref kept,
+						zero_start_leaf<node>(
+							tau::build_wff_always(m),
+							K, under_or, mark, out));
+				}
+				return r.with_value(tau::_T());
+			}
+			trefs either;
+			for (tref m : members) {
+				trefs of;
+				TAU_TRY([[maybe_unused]] tref kept,
+					zero_start_leaf<node>(
+						tau::build_wff_sometimes(m), K,
+						true, mark, of));
+				// no part is left of one that holds
+				if (of.empty()) return r.with_value(tau::_T());
+				either.push_back(zero_balanced<node>(of, 0,
+					of.size(), false));
+			}
+			out.push_back(zero_balanced<node>(either, 0,
+				either.size(), true));
+			return r.with_value(tau::_T());
+		}
+	}
 	// G F B and F G B
 	if ((always || sometimes) && !b) {
 		tref inner = zero_op<node>(tau::get(o).first());
@@ -6393,8 +6437,35 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 	// any other statement is written out over the steps before K
 	++early_steps_written;
 	zero_unroll<node> unroll(K, relative_time_variable<node>(c));
-	const zero_value x = unroll.at(c, 0, mark ? zero_unroll<node>::positive
+	zero_value x = unroll.at(c, 0, mark ? zero_unroll<node>::positive
 		: zero_unroll<node>::no_mark);
+	if (x.kind == zero_value::open_v && open_reads_say_nothing) {
+		// A statement of a constant that reads a value before step 0 itself
+		// starts at its own lookback, and no other one with it: an always
+		// statement as the clause of its own it is, `φ W F`, any other one as
+		// written.
+		tref own = always ? tau::build_wff_weak_until(
+			tau::get(o).first(), tau::_F()) : c;
+		if (!under_or) {
+			out.push_back(own);
+			return r.with_value(tau::_T());
+		}
+		// In a disjunction its clause can start later, so it says at which
+		// step it starts, where that leaves no read open.
+		const int_t k = zero_lookback<node>(c);
+		const std::string v = relative_time_variable<node>(c);
+		tref from = zero_after<node>(v, k - 1);
+		zero_unroll<node> later(K, v);
+		x = k == 0 ? x : later.at(tau::build_wff_always(
+			tau::build_wff_imply(always ? from : tau::build_wff_and(from,
+				tau::build_wff_neg(zero_after<node>(v, k))),
+				always ? tau::get(o).first() : c)), 0,
+			zero_unroll<node>::no_mark);
+		if (x.kind == zero_value::open_v) {
+			out.push_back(own);
+			return r.with_value(tau::_T());
+		}
+	}
 	if (x.kind == zero_value::open_v && unroll.refused)
 		return r.with_error(code::unsupported_operation,
 			"a quantifier over a temporal operator beside a read "

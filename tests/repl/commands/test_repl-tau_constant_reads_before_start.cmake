@@ -677,3 +677,42 @@ add_multiline_repl_test(tau_constant_reads_before_start-saves_itself
 	STDIN "run 8 steps G(i1[t]:bv[3] = {2}:bv[3] -> u[t] = { o2[0]:tau = this[-1]:tau }:tau) && G(i1[t]:bv[3] = {3}:bv[3] -> u[t] = o2[t]:tau) && G(i1[t]:bv[3] >= {4}:bv[3] -> u[t] = 0) && G(o3[t]:tau = this[t]:tau)\\n7\\n2\\n0\\n0\\n3\\n7\\n0\\n0\\nq\\n"
 	FAIL_REGEX "UNKNOWN|could not be decided|no update was performed|Assertion|Aborted"
 	TIMEOUT 60 ENV TAU_LTL_SELF_CHECK_STEPS=0 REQUIRES ltlsynt bv)
+
+# A statement that looks back beside others in one meet. The normal form puts
+# the always statements into one, and with a nested operator in it none was
+# asked at step 0. A rule about streams of its own changes nothing beside it.
+set(_back "{ always o3[t]:bv[1] = o3[t-1]:bv[1] }:tau")
+set(_one "{ o2[0]:bv[1] = 1 }:tau")
+set(_zero_once "{ always (O (o2[t]:bv[1] = 0)) }:tau")
+set(_zero_since "{ always ((o1[t]:bv[1] = 0) S (o2[t]:bv[1] = 0)) }:tau")
+set(_n 0)
+foreach(_past "${_zero_once}" "${_zero_since}")
+	foreach(_meet "${_back} & ${_past} & ${_one}" "${_past} & ${_one} & ${_back}"
+		"${_one} & ${_back} & ${_past}")
+		math(EXPR _n "${_n} + 1")
+		same_statement_test(own_start_past_${_n} "valid ${_meet} = 0" T F)
+	endforeach()
+endforeach()
+same_statement_test(own_start_past_one_constant
+	"valid { (always o3[t]:bv[1] = o3[t-1]:bv[1]) && (always (O (o2[t]:bv[1] = 0))) && o2[0]:bv[1] = 1 }:tau = 0" T F)
+same_statement_test(own_start_past_allowed
+	"valid ${_back} & ${_zero_once} & { o2[0]:bv[1] = 0 }:tau = 0" F T)
+# `x & y` is below x and below y, also where y looks back under `sometimes`
+set(_x "{ always o1[t]:bv[1] = 0 }:tau")
+set(_y "{ always sometimes o2[t-1]:bv[1] = 1 }:tau")
+same_statement_test(own_start_below_1 "valid ${_x} & ${_y} <= ${_x}" T F)
+same_statement_test(own_start_below_2 "valid ${_y} & ${_x} <= ${_x}" T F)
+same_statement_test(own_start_below_3 "valid ${_x} & ${_y} <= ${_y}" T F)
+same_statement_test(own_start_below_not "valid ${_y} <= ${_x} & ${_y}" F T)
+# statements that read before step 0 themselves start alone at their lookback
+set(_k 0)
+foreach(_own "always (o3[t-1]:bv[1] = 1 || (sometimes o4[t]:bv[1] = 0))"
+	"always (O (o3[t-1]:bv[1] = 0))" "always ((o4[t]:bv[1] = 0) S (o3[t-1]:bv[1] = 0))"
+	"always (o3[t]:bv[1] = o3[t-2]:bv[1] || (sometimes o4[t]:bv[1] = 1))"
+	"(o3[t-1]:bv[1] = 0) until (o4[t]:bv[1] = 1)")
+	math(EXPR _k "${_k} + 1")
+	same_statement_test(own_start_alone_${_k}
+		"valid ${_zero_once} & { ${_own} }:tau & ${_one} = 0" T F)
+	same_statement_test(own_start_alone_allowed_${_k}
+		"valid ${_zero_once} & { ${_own} }:tau = 0" F T)
+endforeach()
