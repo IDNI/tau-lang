@@ -191,3 +191,18 @@ ltl_semantics_pair(sat_contradiction_from_start
 	"sat G(o1[t]:bv[1] != o1[t]:bv[1])" F F)
 ltl_semantics_pair(valid_tautology_from_start
 	"valid F(o1[t]:bv[1] = o1[t]:bv[1])" T T)
+
+# A command reads finite traces, and the zero test of a constant inside one of
+# its decisions infinite ones: over them the specification of the constant has a
+# program, over finite ones it has none, since the last step cannot hold both.
+# The third stream makes the first question ask one over infinite traces on its
+# way. Neither question answers for the other, whichever comes first.
+set(_ends "{ G F o1[t]:sbf = 0 && G F o1[t] != 0 && G (o3[t]:tau = { o4[t]:sbf = 0 }:tau && o3[t] != 0) }:tau")
+set(_empty "sat ${_ends} = 0")
+set(_value "realizable G (o2[t]:tau = ${_ends} && o2[t] != 0)")
+add_repl_test(ltl_finite-constant_asked_first_over_finite_traces
+	"${_empty}. sat F. ${_value}" "%1: T.*%2: F.*%3: T"
+	ENV TAU_LTL_SEMANTICS=finite)
+add_repl_test(ltl_finite-constant_asked_first_over_infinite_traces
+	"${_value}. sat F. ${_empty}" "%1: T.*%2: F.*%3: T"
+	ENV TAU_LTL_SEMANTICS=finite)
