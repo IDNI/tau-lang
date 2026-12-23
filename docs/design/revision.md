@@ -144,9 +144,9 @@ An update written at step s holds from step s+1, which is its own step 0.
   that reason is kept as its normal form (`asks_before_its_lookback`). A definition it
   calls is read with its body: `p()` is the update its body is. A union, a complement or
   a symmetric difference is kept so when one of its operands is. Its normal form is about one
-  trace. Where two complements meet, each may ask for inputs of its own, and "none" is said
-  only when one of them alone, with the operands that are no complement, has the normal form F
-  (`none_by_one_trace`).
+  trace. Where two complements meet, each may ask for inputs of its own, and that normal form
+  says nothing. So each complement is also asked for alone, with the operands that are no
+  complement: "none" is said when one of them has the normal form F (`none_by_one_trace`).
 - A read of a step that does not exist (before step 0, or of a stream the run did not
   have) follows the rule of [time.md](time.md): refused when the update depends on it.
 - The run keeps 32 past steps (`revision-history-steps`), so memory stays bounded. An

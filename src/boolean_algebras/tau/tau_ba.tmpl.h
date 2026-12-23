@@ -19,6 +19,7 @@
 #include "backends/bdds/boolean_expr.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <deque>
 #include <functional>
@@ -1696,25 +1697,34 @@ result<tref> decided_condition(tref cond) {
 
 namespace tau_ba_detail {
 
-// Whether the normalization of @p x is T (@p one) or F. One memo per
-// routing, as for the decisions below.
+// Whether the normalization of @p x is T (@p one) or F; with @p again also
+// whether the normalization of that is. The first writes `o != 1` as
+// `o = 0`, and then has `always o = 0` beside `!always o = 0`, which only the
+// second sees. One memo per question and routing, as for the decisions below.
 template <typename... BAs>
-static result<bool> normal_form_is(const tau_ba<BAs...>& x, bool one) {
+static result<bool> normal_form_is(const tau_ba<BAs...>& x, bool one,
+	bool again = false)
+{
 	using node = typename tau_ba<BAs...>::node;
 	using tau = tree<node>;
 	using cache_t = subtree_unordered_map<node, bool>;
-	static cache_t& zero_inf = tau::template create_cache<cache_t>();
-	static cache_t& zero_fin = tau::template create_cache<cache_t>();
-	static cache_t& one_inf = tau::template create_cache<cache_t>();
-	static cache_t& one_fin = tau::template create_cache<cache_t>();
-	const bool fin = ltl_finite_routing();
-	cache_t& cache = one ? (fin ? one_fin : one_inf)
-		: (fin ? zero_fin : zero_inf);
-	return cached_tau_ba_predicate(x, cache,
-		[one](tref normalized) -> result<bool> {
-			const auto& n = tau::get(normalized);
-			return result<bool>{}.with_value(
-				one ? n.equals_T() : n.equals_F());
+	static const auto caches = [] {
+		std::array<cache_t*, 8> made{};
+		for (cache_t*& c : made) c = &tau::template create_cache<cache_t>();
+		return made;
+	}();
+	const size_t question = (one ? 4 : 0) + (again ? 2 : 0)
+		+ (ltl_finite_routing() ? 1 : 0);
+	return cached_tau_ba_predicate(x, *caches[question],
+		[one, again](tref normalized) -> result<bool> {
+			result<bool> r;
+			auto is = [one](tref fm) {
+				const auto& n = tau::get(fm);
+				return one ? n.equals_T() : n.equals_F(); };
+			if (is(normalized) || !again)
+				return r.with_value(is(normalized));
+			TAU_TRY(tref twice, normalizer<node>(normalized));
+			return r.with_value(is(twice));
 		});
 }
 
@@ -1760,12 +1770,12 @@ static result<bool> none_by_one_trace(
 		}
 	}
 	if (outside.empty() && meet) {
-		TAU_TRY(const bool none, normal_form_is(*meet, false));
+		TAU_TRY(const bool none, normal_form_is(*meet, false, true));
 		if (none) return r.with_value(true);
 	}
 	for (const auto& b : outside) {
 		TAU_TRY(const bool none, normal_form_is(
-			meet ? *meet & b : b, false));
+			meet ? *meet & b : b, false, true));
 		if (none) return r.with_value(true);
 	}
 	if (choices.empty()) return r.with_value(false);
@@ -1775,7 +1785,7 @@ static result<bool> none_by_one_trace(
 	const expr& b = choice.args[1];
 	auto none_with = [&](std::vector<expr> taken) {
 		taken.insert(taken.end(), choices.begin(), choices.end());
-		return none_by_one_trace<BAs...>(std::move(taken), meet, outside);
+		return none_by_one_trace(std::move(taken), meet, outside);
 	};
 	if (choice.op == kind::set_union) {
 		TAU_TRY(const bool none, none_with({ a }));
@@ -1797,21 +1807,27 @@ static result<bool> none_by_one_trace(
 // normalization is T (@p one) or F. Nothing else is decided, so an
 // expression of such values is 0 only when it is a contradiction of its
 // parts as written, like `x & x'`. Its normalization is one formula about one
-// trace, and where the parts can ask for two (decision_awaits_inputs) each
-// is asked for alone (none_by_one_trace).
+// trace: where the parts can ask for two (decision_awaits_inputs) it says
+// nothing, and each complement is asked for alone (none_by_one_trace). So is
+// one the normalization of the whole does not see.
 template <typename... BAs>
 result<bool> run_normalizes_to(const tau_ba<BAs...>& x, bool one) {
 	using node = typename tau_ba<BAs...>::node;
 	using expr = program_set_expr<node>;
-	if (!tau_ba_detail::decision_awaits_inputs(x, one))
+	if (!tau_ba_detail::is_expression(x))
 		return tau_ba_detail::normal_form_is(x, one);
 	result<bool> r;
+	if (!tau_ba_detail::decision_awaits_inputs(x, one)) {
+		TAU_TRY(const bool is, tau_ba_detail::normal_form_is(x, one));
+		if (is) return r.with_value(true);
+	}
 	TAU_TRY(expr e, program_set_of_term<node>(
 		tau_ba_detail::element_term_tree(x)));
 	if (one) e = expr::complement(std::move(e));
-	TAU_TRY(const bool none, tau_ba_detail::none_by_one_trace<BAs...>(
-		{ nnf_program_set<node>(e) }, std::nullopt, {}));
-	return r.with_value(none);
+	std::vector<expr> open;
+	open.push_back(nnf_program_set<node>(e));
+	return tau_ba_detail::none_by_one_trace(std::move(open),
+		std::optional<tau_ba<BAs...>>{}, std::vector<tau_ba<BAs...>>{});
 }
 
 namespace tau_ba_detail {

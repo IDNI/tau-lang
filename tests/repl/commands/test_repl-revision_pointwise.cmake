@@ -1406,11 +1406,12 @@ foreach(_beside
 		STDIN "run 2 steps G (u[t]:tau = i0[t]:tau) && G (o7[t]:bv[1] = 1 <-> i0[t]:tau = 0) && G (o6[t]:bv[1] = i2[t]:bv[1])\\n{ F (o1[t]:bv[1] = 0) }:tau' & { F (o1[t]:bv[1] = 1) }:tau' & { ${_literal} }:tau\\n1\\nF\\n0\\nq\\nq\\n"
 		FAIL_REGEX "Error|Assertion|Aborted" REQUIRES bv)
 endforeach()
-# Two complements where one of them alone, or none, leaves no program: o7 asks whether an
+# Complements where one of them alone, or none, leaves no program: o7 asks whether an
 # update is the same as one written in another way, or is nothing at all, and is 1.
 set(_once "once (i2[t]:bv[1] = 1)")
 foreach(_none
 	"written_in_two_ways|i3[t]:tau|{ G (o1[t]:bv[1] = 1 && ${_once}) }:tau & { G (o3[t]:bv[1] = 0) }:tau'|{ G (o1[t]:bv[1] = 1) && G (${_once}) }:tau & { G (o3[t]:bv[1] != 1) }:tau'"
+	"one_alone|0|{ G (o1[t]:bv[1] = 1 && ${_once}) }:tau & { G (o1[t]:bv[1] = 1) && G (${_once}) }:tau'|"
 	"within_a_complement|0|{ G (o1[t]:bv[1] = 1 && ${_once}) }:tau & { G (o1[t]:bv[1] = 1) && G (${_once}) }:tau' & { F (o3[t]:bv[1] = 0) }:tau'|"
 	"rules_that_exclude|0|{ G (o1[t]:bv[1] = 0) }:tau & { G (o1[t]:bv[1] = 1) }:tau & { F (o3[t]:bv[1] = 0) }:tau' & { F (o3[t]:bv[1] = 1) }:tau' & { G (o3[t]:bv[1] = 1 || ${_once}) }:tau|"
 	"in_every_part|0|{ G (o1[t]:bv[1] = 1 && ${_once}) }:tau & ({ G (o1[t]:bv[1] = 1) && G (${_once}) }:tau' | { G (o1[t]:bv[1] = 0) }:tau) & { F (o3[t]:bv[1] = 0) }:tau' & { F (o3[t]:bv[1] = 1) }:tau'|")
