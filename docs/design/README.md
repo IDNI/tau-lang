@@ -13,6 +13,7 @@ is known to be missing.
 | [tau_algebra.md](tau_algebra.md) | type `tau`: sets of programs, `\|\|\|`, `&&&`, `-`, hidden streams | `src/boolean_algebras/tau`, `src/program_set.*` |
 | [revision.md](revision.md) | updating a running specification | `src/interpreter.*`, `src/pointwise_revision.h` |
 | [function_quantifiers.md](function_quantifiers.md) | `ex f`, `all f` over Boolean functions | `src/second_order` |
+| [operators.md](operators.md) | hemimorphisms, homomorphisms and other operators between algebras, bound or constant | `src/second_order` |
 | [numbers.md](numbers.md) | `int[n]`, `float[e,p]`, `overflow` | `src/boolean_algebras/bv`, `src/floating_point` |
 | [library.md](library.md) | the engine inside another program: clone, query, limits, determinism | `src/api.h`, `bindings/` |
 | [anti_prenex.md](../../anti_prenex.md) | elimination of quantifiers over elements, a full specification of the algorithm | `src/anti_prenex` |
@@ -76,7 +77,7 @@ people write is of this kind, sometimes behind a spelling that hides it.
 
 **Tests have a judge of their own.** The expected answers of a new feature come from a
 program that shares no code with it: brute force over small algebras
-(`tests/second_order_oracle`), an explicit game solver (`tests/temporal_oracle`), exact
+(`tests/second_order_oracle`, `tests/operators_oracle`), an explicit game solver (`tests/temporal_oracle`), exact
 fractions (`tests/numeric_oracle`). A solver is not a judge: Spot, cvc5 and z3 were each
 found wrong on something.
 

@@ -533,7 +533,7 @@ private:
 				if (!used.insert(v).second) {
 					if (g.vars[v].fn || op.hidden_in_leaf(n.ch[0], { v }))
 						shared.insert(v);
-					else renamed.push_back({ w = again(v), v });
+					else renamed.push_back({ w = g.again(v), v });
 				}
 				vs.push_back(w);
 				inner[v] = { w, ++passed };
@@ -568,14 +568,6 @@ private:
 		}
 		done.emplace(t, out);
 		return out;
-	}
-	/// Another variable like @p v.
-	vid again(vid v) {
-		const vid w = g.fresh(g.vars[v].name);
-		var_info like = g.vars[v];
-		like.name = g.vars[w].name;
-		g.vars[w] = std::move(like);
-		return w;
 	}
 };
 

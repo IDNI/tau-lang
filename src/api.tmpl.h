@@ -971,6 +971,8 @@ result<tref> read_formula_input(const std::string& input, bool simplified,
 		if (check_time) opts.check_spec_time = check_spec_time<node>;
 		opts.start_at_zero = start_at_zero;
 		opts.asks_functions = asks_functions;
+		if (asks_functions)
+			opts.operator_facts = tau::facts_place::conjunct;
 		TAU_TRY(tref fm, tau::get(input, opts));
 		// the main formula, with the definitions of the text applied
 		if (as_specification && fm) {
@@ -1083,13 +1085,14 @@ void add_parse_hint(result<T>& r, const std::string& text) {
 
 template <NodeType node>
 result<tref> api<node>::get_spec(const std::string& src, bool as_written,
-	bool check_time)
+	bool check_time, typename tree<node>::facts_place facts)
 {
 	return with_budget<node>([&] {
 		result<tref> r;
 		tau_spec<node> spec;
 		if (as_written) spec.keep_as_written();
 		if (check_time) spec.check_spec_time(check_spec_time<node>);
+		spec.take_operator_facts(facts);
 		if (!spec.parse(src)) {
 			for (const auto& error : spec.errors())
 				r.error(code::parse_error, error);
@@ -1224,13 +1227,16 @@ result<tref> api<node>::get_spec_or_term(const std::string& expression, bool sim
 
 template <NodeType node>
 result<tref> read_formula_or_term(const std::string& expr, bool simplified,
-	bool check_time, bool keep_free_time = false)
+	bool check_time, bool keep_free_time = false,
+	typename tree<node>::facts_place facts
+		= tree<node>::facts_place::refused)
 {
 	using tau = tree<node>;
 	return with_budget<node>([&] {
 		result<tref> r;
 		auto opts = get_options<node>(tau::fm_or_term, simplified);
 		opts.keep_free_time = keep_free_time;
+		opts.operator_facts = facts;
 		if (check_time) opts.check_spec_time = check_spec_time<node>;
 		TAU_TRY(tref e, tau::get(expr, opts));
 		if (!e) {

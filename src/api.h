@@ -1839,14 +1839,17 @@ private:
 	static result<std::map<stream_at, std::string>> step_from_streams(
 		interpreter<node>& i, bool pause);
 	/// get_spec(), with @p as_written choosing get_spec_as_written().
+	/// @p facts places the facts about constants applied as operators.
 	static result<tref> get_spec(const std::string& spec, bool as_written,
-		bool check_time = false);
+		bool check_time = false, typename tree<node>::facts_place facts
+			= tree<node>::facts_place::refused);
 	/// get_formula_or_term() without the construction hooks, for the
 	/// decision procedures, which keep the warm-ups as written; an input
 	/// that is no formula or term, a spec with definitions, reads through
 	/// get_spec_as_written().
 	static result<tref> parse_as_written(const std::string& expr,
-		bool check_time = true);
+		bool check_time = true, typename tree<node>::facts_place facts
+			= tree<node>::facts_place::refused);
 	/// True, with the reason in @p r, when the revision @p psi of
 	/// can_extend() or update() has a free variable as written, with the
 	/// registered definitions @p i was built with, which the revision is

@@ -387,16 +387,19 @@ result<std::string> api<node>::eliminate_quantifiers(
 }
 
 template <NodeType node>
-result<tref> api<node>::parse_as_written(const std::string& expr, bool check_time) {
+result<tref> api<node>::parse_as_written(const std::string& expr, bool check_time,
+	typename tree<node>::facts_place facts)
+{
 	result<tref> r;
-	auto fot = [&expr, check_time] {
+	auto fot = [&expr, check_time, facts] {
 		// The decision procedures read the warm-up of each clause before
 		// the construction hooks run (pin_written_warm_ups).
 		use_hooks_guard<node> hooks_off(false);
-		return read_formula_or_term<node>(expr, true, check_time);
+		return read_formula_or_term<node>(expr, true, check_time, false,
+			facts);
 	}();
 	if (fot.has_value()) return fot;
-	auto spec = get_spec(expr, true, check_time);
+	auto spec = get_spec(expr, true, check_time, facts);
 	if (!spec.has_value()) {
 		r.merge(std::move(fot));
 		r.merge(std::move(spec));
@@ -423,7 +426,8 @@ template <NodeType node>
 result<bool> api<node>::realizable(const std::string& expr) {
 	return with_budget<node>([&] {
 		definitions_scope<node> session;
-		return parse_as_written(expr).and_then([](tref e) {
+		return parse_as_written(expr, true,
+			tau::facts_place::conjunct).and_then([](tref e) {
 			auto r = realizable(e);
 			add_overflow_warnings(e, r);
 			return r;
@@ -474,7 +478,8 @@ template <NodeType node>
 result<bool> api<node>::unrealizable(const std::string& expr) {
 	return with_budget<node>([&] {
 		definitions_scope<node> session;
-		return parse_as_written(expr).and_then([](tref e) {
+		return parse_as_written(expr, true,
+			tau::facts_place::conjunct).and_then([](tref e) {
 			auto r = realizable(e);
 			add_overflow_warnings(e, r);
 			if (r.has_value()) r = !r.value();
@@ -487,7 +492,8 @@ template <NodeType node>
 result<bool> api<node>::sat(const std::string& expr) {
 	return with_budget<node>([&] {
 		definitions_scope<node> session;
-		return parse_as_written(expr).and_then(
+		return parse_as_written(expr, true,
+			tau::facts_place::conjunct).and_then(
 			[](tref e) { return sat(e); });
 	});
 }
@@ -496,7 +502,8 @@ template <NodeType node>
 result<bool> api<node>::unsat(const std::string& expr) {
 	return with_budget<node>([&] {
 		definitions_scope<node> session;
-		return parse_as_written(expr).and_then(
+		return parse_as_written(expr, true,
+			tau::facts_place::conjunct).and_then(
 			[](tref e) { return unsat(e); });
 	});
 }
@@ -505,7 +512,8 @@ template <NodeType node>
 result<bool> api<node>::valid(const std::string& expr) {
 	return with_budget<node>([&] {
 		definitions_scope<node> session;
-		return parse_as_written(expr).and_then(
+		return parse_as_written(expr, true,
+			tau::facts_place::premise).and_then(
 			[](tref e) { return valid(e); });
 	});
 }
@@ -514,7 +522,8 @@ template <NodeType node>
 result<bool> api<node>::valid_spec(const std::string& expr) {
 	return with_budget<node>([&] {
 		definitions_scope<node> session;
-		return parse_as_written(expr).and_then(
+		return parse_as_written(expr, true,
+			tau::facts_place::premise).and_then(
 			[](tref e) { return valid_spec(e); });
 	});
 }
@@ -526,7 +535,8 @@ result<std::vector<std::string>> api<node>::unsat_core(
 {
 	return with_budget<node>([&] {
 		definitions_scope<node> session;
-		return get_spec_as_written(spec).and_then([&](tref e) {
+		return get_spec(spec, true, true,
+			tau::facts_place::conjunct).and_then([&](tref e) {
 			return unsat_core(e, realizability);
 		}).transform([](const trefs& core) {
 			// each conjunct reads back with its types: a renamed bound
@@ -595,6 +605,7 @@ result<std::map<std::string, std::string>> api<node>::solve(
 			|| tau::get(fm).find_top(is<node, tau::capture>)) {
 			auto raw = get_options<node>(tau::wff, false);
 			raw.asks_functions = true;
+			raw.operator_facts = tau::facts_place::conjunct;
 			TAU_TRY(written, tau::get(formula, raw));
 		}
 		TAU_TRY(auto sol, solve_as_written<node>(fm, mode, written));
@@ -646,6 +657,7 @@ result<interpreter<node>> api<node>::get_interpreter(
 		// Parse the specification string into a tau_spec, reporting any
 		// parse errors, then delegate to the tau_spec overload.
 		tau_spec<node> spec;
+		spec.take_operator_facts(tau::facts_place::conjunct);
 		if (!spec.parse(specification)) {
 			for (const auto& error : spec.errors()) {
 				r.error(code::parse_error, error);

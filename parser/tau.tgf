@@ -295,7 +295,9 @@ bf_and_first           => bf_parenthesis | bf_primary | bf_ref
                         | bf_neg | bf_nosep_or_capture.
 bf_factor              => bf_parenthesis | bf_primary | bf_ref
                         | bf_neg | bf_nosep_or_capture.
-bf_primary             => ba_constant | variable
+                          # op_call before variable, so that rule order reads
+                          # <:r>(x) as an application, not as <:r> & (x)
+bf_primary             => op_comp | op_call | ba_constant | variable
                           # builtin bitvector minimum/maximum; a level lists
                           # them before ref so rule order wins the ambiguity
                           # with a 2-argument function call named min/max
@@ -306,13 +308,24 @@ bf_primary             => ba_constant | variable
                         | ("neg" _ '(' _ bf _ ')')            :bf_opposite
                         | ("abs" _ '(' _ bf _ ')')            :bf_abs
                         | ('(' _ type _ ')' _
-                           (bf_parenthesis | ba_constant | variable
+                           (bf_parenthesis | op_comp | op_call | ba_constant | variable
                            | bf_min | bf_max | bf_opposite | bf_abs | bf_ref
                            | bf_t | bf_f | bf_neg | bf_cast | capture
                            | bf_fall | bf_fex)
                                 :bf_cast_oprnd)              :bf_cast
                         | ('1' [ typed ])                    :bf_t
                         | ('0' [ typed ])                    :bf_f.
+# an operator that is a constant, `<:r>:hemi(x)`, or written by its values on
+# blocks, `hemi(p -> a, q -> b)(x)`, applied
+op_call                => (uconst [ typed ] | step_op | gh_op | lh_op) '(' _ bf _ ')'.
+# its complement, written without parentheses. Apart from bf_neg, because of a
+# constant that is no operator: <:c>(x)' is <:c> & x'.
+op_comp                => (op_call | op_comp) _ "'".
+step_op                => "hemi" '(' _ op_pair (_ ',' _ op_pair)* _ ')'.
+op_pair                => bf _ "->" _ bf.
+gh_op                  => '(' _ bf (_ ',' _ bf)* _ ')' _ ':' _ "gh".
+lh_op                  => '{' space* source space* '}' _ ':' _ lh_type.
+lh_type                => "lh" '<' _ type_ref _ ',' _ type_ref _ '>'.
                           # bf_and alternation without a separator between operands
 bf_nosep_or_capture[nosep] => ((bf_parenthesis | variable
                            | bf_min | bf_max | bf_opposite | bf_abs | bf_ref | bf_neg
@@ -383,7 +396,10 @@ var_name[charvar]      => (alpha & ~'T' & ~'F') digit*.
 var_name[var]          => (alpha & ~'T' & ~'F') (alnum | '_')*.
 io_var[has_index]      => io_var_name '[' offset ']'.
 io_var_name            => chars.
-uconst                 => '<' _ ([ chars _ ] ':' _ chars):uconst_name _ '>'.
+# <:r(t)> is the value at t of the operator <:r> (src/second_order/
+# so_link_operators.h)
+uconst                 => '<' _ ([ chars _ ] ':' _ chars
+                                [ '(' (printable & ~'>')+ ')' ]):uconst_name _ '>'.
 
 # quantifier variables
 q_vars                 => q_var (_ ',' _ q_var)*.
@@ -417,12 +433,16 @@ type                   => type_name [ _ '[' _ num:subtype _ ']' ].
 # open counterpart of type: annotation positions (typed, type_parents,
 # type_body) must accept a name before its type_def is parsed, unlike
 # the cast in bf, which needs type closed to stay unambiguous with '(' bf ')'.
-type_ref               => chars:type_ref_name [ _ '[' _ num:subtype _ ']' ] | fn_type.
+type_ref               => chars:type_ref_name [ _ '[' _ num:subtype _ ']' ] | fn_type
+                        | op_type.
 # the Boolean functions over a named base algebra, `bf<sbf>`, `bf[2]<bv[8]>`,
 # `bf[1]<bf[1]<sbf>>`. Without the base, `bf` and `bf[2]` are type_refs like
 # any other; with it, `bf` alone may stand before the `<`, so that `x:sbf < y`
 # stays a comparison.
 fn_type                => "bf" [ _ '[' _ num:subtype _ ']' ] '<' _ type_ref _ '>'.
+# the operators from one algebra to another, `hemi<bv[4],sbf>`; without the
+# algebras, `hemi` is a type_ref like any other.
+op_type                => ("hemi" | "hom" | "xhemi" | "gh" | "lh") '<' _ type_ref _ ',' _ type_ref _ '>'.
 
 # whitespace and comments
 # A comment takes any text to the end of its line: every byte but a control

@@ -16,7 +16,7 @@
 #include "ba_types.h"
 #include "type_scoped_resolver.h"
 #include "ltl_aba_limits.h"
-#include "second_order/so_link.h"
+#include "second_order/so_link_operators.h"
 #include "natural_bits.h"
 #include <set>
 
@@ -3605,6 +3605,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	// most formulas have no function to look for where a scope closes
 	const bool has_functions = tau::get(n).find_top(
 		second_order::is_application<node>) != nullptr;
+	const bool has_operators = tau::get(n).find_top(
+		second_order::is_operator_call<node>) != nullptr;
 	// Under `overflow off` its width rule types the operand of a cast
 	// (ba_types_inference_off.tmpl.h), and the operand keeps its own width.
 	if (!options.off_state)
@@ -3980,6 +3982,14 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				auto quantified_vars = get_typeable_type_ids_by_type<node>(t.child(0), { tau::variable });
 				if (take_error(error, quantified_vars)) break;
 				auto quantified_vars_map = std::get<typeables_type_id_map<node>>(quantified_vars);
+				// the name of an operator's value has the type of the
+				// operator's range, which the formula around may tell:
+				// it lives in the scope around, its name is unique
+				if (second_order::names_value<node>(t.child(0))) {
+					take_error(error, insert<node>(resolver,
+						quantified_vars_map));
+					break;
+				}
 				if (auto lifted = unify_bound_vars_with_cast_operands<node>(
 						t.child(1), quantified_vars_map); lifted) {
 					error = lifted.value();
@@ -4398,6 +4408,13 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			}
 			case tau::wff_all: case tau::wff_ex: {
 				tref new_n = update_default<node>(n, transformed);
+				if (second_order::names_value<node>(
+					tau::get(new_n).child(0)))
+				{
+					// it has no scope to close (see on_enter)
+					if (new_n != n) transformed.insert_or_assign(n, new_n);
+					break;
+				}
 				auto updated = update<node>(resolver, new_n, { tau::variable}, options);
 				if (!take_update(n, updated)) break;
 				// A function has no default algebra: which functions there
@@ -4407,9 +4424,15 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 						tau::get(new_n).child(1)))
 					if (resolver.type_id_of(canonize<node>(f))
 						== untyped_type_id<node>()) open.push_back(f);
+				if (has_operators) for (tref h : second_order::free_operators<
+						node>(tau::get(new_n).child(1)))
+					if (resolver.type_id_of(canonize<node>(h))
+						== untyped_type_id<node>()) open.push_back(h);
 				auto unknown = [](tref f) { return parse_error{ .element = f,
 					.type_id = 0,
-					.message = second_order::unknown_algebra<node>(f) }; };
+					.message = second_order::is_operator_variable<node>(f)
+						? second_order::unknown_operator_algebra<node>(f)
+						: second_order::unknown_algebra<node>(f) }; };
 				if (const tref v = canonize<node>(tau::get(new_n).child(0));
 					std::ranges::any_of(open, [v](tref f) {
 						return tau::subtree_equals(canonize<node>(f), v); }))

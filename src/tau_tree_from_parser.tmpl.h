@@ -10,7 +10,7 @@
 #include "tau_tree.h"
 #include "ltl_aba_limits.h" // defer_past_forward_shift_scope
 #include "engine_streams.h"
-#include "second_order/so_link.h"
+#include "second_order/so_link_operators.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "from_parser"
@@ -981,12 +981,26 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 					ba_type), ch);
 				break;
 			}
+			// hemi<A,C>: the type hemi with its two algebras
+			case tau_parser::op_type: case tau_parser::lh_type: {
+				trefs ch;
+				for (tref c : ptr.children())
+					if (m_ref(c)) ch.push_back(m_ref(c));
+				const std::string written = ptr.get_terminals();
+				x = get(node(tau_parser::type,
+					dict(written.substr(0, written.find('<'))),
+					is_term, ba_type), ch);
+				break;
+			}
 			case tau_parser::type: {
-				// a type_ref that is a fn_type is converted already
+				// a type_ref that is a fn_type or an op_type is
+				// converted already
 				if (tref only = ptr.first(); ptr.children_size() == 1
 					&& parse_tree::get(only).is_nt()
-					&& parse_tree::get(only).get_nt()
-						== tau_parser::fn_type)
+					&& (parse_tree::get(only).get_nt()
+							== tau_parser::fn_type
+						|| parse_tree::get(only).get_nt()
+							== tau_parser::op_type))
 				{
 					x = m_ref(only);
 					break;
@@ -1284,6 +1298,25 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				options.session_type_defs));
 		}
 
+		// ex h, all h over operators, and what is applied in their scope,
+		// before the functions, whose arguments may hold an application.
+		// The parts of a semantic expression are texts of their own, read
+		// again as they were typed. The braces of constants are read by the
+		// inference below.
+		second_order::operator_constants applied;
+		const bool operators = second_order::uses_operators<node>(transformed);
+		if (operators || second_order::operator_constants::any_outside()) {
+			TAU_TRY(transformed,
+				second_order::constant_operators<node>(transformed,
+					options.operator_facts));
+		}
+		if (operators) {
+			TAU_TRY(transformed,
+				desugar_semantic_operators<node>(transformed));
+			TAU_TRY(transformed,
+				second_order::link_operators<node>(transformed));
+		}
+
 		// ex f, all f over Boolean functions, and what is applied to
 		// arguments in their scope: with the declared types resolved and
 		// before the types are inferred, since a function is no element of
@@ -1349,6 +1382,9 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				r.error(code::type_error, none);
 				return r;
 			}
+			// the names of the values of operators are of this text
+			std::erase_if(inferred.second, [](const auto& e) {
+				return second_order::names_value<node>(e.first); });
 			if (options.context) {
 				TAU_TRY_VOID(
 					options.context->update_types(inferred.second));

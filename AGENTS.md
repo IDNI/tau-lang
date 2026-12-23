@@ -268,7 +268,8 @@ ctest --preset release-tests -R <pattern> --output-on-failure
 ```
 
 Expected answers of a new feature come from an oracle that shares no code with
-it. Three exist: `tests/second_order_oracle/` (functions, by enumeration),
+it. Four exist: `tests/second_order_oracle/` (functions, by enumeration),
+`tests/operators_oracle/` (operators, by enumeration and sets of types),
 `tests/temporal_oracle/` (an explicit game solver) and `tests/numeric_oracle/`
 (exact arithmetic). Each writes a family of `test_repl-*_independent_*.cmake`
 files; change the generator, not the files.
@@ -499,6 +500,7 @@ same commit.**
 | type `tau`, sets of programs | [`tau_algebra.md`](docs/design/tau_algebra.md) | `src/boolean_algebras/tau`, `src/program_set.*` |
 | revision of a running specification | [`revision.md`](docs/design/revision.md) | `src/interpreter.*`, `src/pointwise_revision.h` |
 | quantifiers over Boolean functions | [`function_quantifiers.md`](docs/design/function_quantifiers.md) | `src/second_order` |
+| operators between Boolean algebras | [`operators.md`](docs/design/operators.md) | `src/second_order` |
 | `int[n]`, `float[e,p]`, overflow | [`numbers.md`](docs/design/numbers.md) | `src/boolean_algebras/bv`, `src/floating_point` |
 | the engine inside another program | [`library.md`](docs/design/library.md) | `src/api.h`, `bindings/` |
 | quantifier elimination | [`anti_prenex.md`](anti_prenex.md) | `src/anti_prenex` |
@@ -710,6 +712,10 @@ bitvectors still uses it (`resolve_quantifiers2`), core does not.
 decides what is left over a finite algebra with a SAT solver. An application is the
 call `@bf(f, x)` of a reserved name: a pass that looks for unexpanded calls
 (`tau::ref`) has to leave out `second_order::is_application`.
+
+`ex h:hemi<A,C>`, `<:r>:hemi<A,C>(t)`: operators, which are no functions and leave in a
+pass of their own. `so_link_operators` reads them, `so_tau_operators` translates and is
+called by `nso_rr_apply` and `anti_prenex`, `so_operators` and `so_types` hold the rules.
 
 ### Temporal decisions (`src/fixpoint_*`, `src/ltl_aba*`)
 
