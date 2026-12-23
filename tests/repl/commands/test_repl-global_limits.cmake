@@ -38,7 +38,7 @@ foreach(_case IN LISTS _cases)
 	math(EXPR _bar "${_bar} + 1")
 	string(SUBSTRING "${_case}" ${_bar} -1 _cmd)
 	add_repl_test(global_limits-time_${_name}
-		"${_cmd}" "time limit reached" NO_TRACE
+		"${_cmd}" "time limit reached .time-limit, 2 s." NO_TRACE
 		FAIL_REGEX "%[0-9]+: |:= |no solution|UNKNOWN" TIMEOUT 60
 		FLAGS --time-limit 2 REQUIRES bv)
 	add_repl_test(global_limits-memory_${_name}

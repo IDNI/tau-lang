@@ -224,8 +224,8 @@ result<tref> tau_spec<node>::build() {
 		{ .diagnostics = &r.report() });
 	spec = result.first;
 	if (!spec) {
-		errors_.push_back("type inference failed");
-		return fail("type inference failed");
+		errors_.push_back(std::string(messages::type_inference_failed));
+		return fail(messages::type_inference_failed);
 	}
 	// The `overflow on|off` and `rounding` directives did their work when the
 	// parts were typed (infer_ba_types, overflow_mode.h, rounding_mode.h); the

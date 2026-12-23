@@ -37,8 +37,8 @@ add_repl_test(evaluator_coverage-normalize_refuses_an_entry_typed_under_overflow
 	"the history entry %1 holds arithmetic typed under `overflow on`" FAIL_REGEX "%2:")
 add_repl_test(evaluator_coverage-subst_refuses_an_entry_typed_under_overflow_on
 	"x:bv[8] + y:bv[8] = 0. overflow off. s %1 [x / z]"
-	"the history entry %1 holds arithmetic typed under `overflow on`[^\n]*\nInvalid argument"
-	FAIL_REGEX "%2:")
+	"the history entry %1 holds arithmetic typed under `overflow on`"
+	FAIL_REGEX "%2:|wrong type")
 
 # A word that starts with a command word and goes on with no letter is a
 # term, stored without the warning about a command's argument
@@ -65,7 +65,7 @@ add_repl_test(evaluator_coverage-ltl_program_set_term_without_inputs
 # a type name the grammar knows but no algebra of the build owns
 add_repl_test(evaluator_coverage-solve_names_a_type_the_build_lacks
 	"solve --bool (x = 0)"
-	"solve names a type this build does not have \\(value=bool\\)" FAIL_REGEX "solution")
+	"solve names a type this build does not have \\(value=bool expected=[^\r\n]*sbf" FAIL_REGEX "solution")
 
 # a history reference as the specification of run and of ltl
 add_repl_test(evaluator_coverage-run_of_a_history_entry

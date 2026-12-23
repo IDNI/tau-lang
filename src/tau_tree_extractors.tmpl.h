@@ -2674,7 +2674,7 @@ result<bool> missing_temp_quants(tref fm) {
 	if (!differ && replaces)
 		kept = expand_calls_for_check<node>(fm, differ, true, true);
 	if (differ) {
-		r.warning("the formula must be scoped by a temporal quantifier",
+		r.warning(messages::part_without_temporal_operator,
 			{{label::value, truncate_for_message(TAU_TO_STR(
 				without_ltl_guards_for_message<node>(fm)))}});
 		return r.with_value(true);
@@ -2766,7 +2766,10 @@ result<bool> missing_temp_quants_written_out(tref fm) {
 					const tref b = tau::get(shown).find_top_until(atom, scoped);
 					a = b ? b : shown;
 				}
-				r.warning("the formula must be scoped by a temporal quantifier",
+				const bool around_time = is_quantifier<node>(a)
+					&& tau::get(a).find_top(is_temporal_quantifier<node>);
+				r.warning(around_time ? messages::quantifier_around_time
+					: messages::part_without_temporal_operator,
 					{{label::value, truncate_for_message(
 						TAU_TO_STR(a))}});
 				return r.with_value(true);

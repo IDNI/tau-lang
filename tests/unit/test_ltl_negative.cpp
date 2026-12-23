@@ -364,7 +364,7 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 #ifdef TAU_PACK_HAS_BA_BV
 		// the operator in the comment at the end is not where it stopped
 		CHECK(at("sat o1[t]:bv[1] == 0 # &&", 17)
-			== "a term is expected after '=' at 1:18");
+			== "equality is written with one `=`, as in `x = 1`");
 #endif // TAU_PACK_HAS_BA_BV
 		// an open bracket is named only when the parser stopped at the end
 		CHECK(at("sat (o1[t] = = 0", 13)
@@ -443,7 +443,8 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 			{}, parse_failure{ 15 })
 			== "only 0 and 1 are written bare: another constant is "
 				"written in braces with its type, as { 2 }:bv[8], or as "
-				"{ 2 } beside a stream or a constant whose type is known");
+				"{ 2 } beside a stream, a variable or a constant whose "
+				"type is known");
 		CHECK(classify_parse_error<node<bas_pack>>("normalize h(1, 2x)",
 			{}, parse_failure{ 15 }).find("written bare")
 			== std::string::npos);
@@ -611,6 +612,11 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 		CHECK(note("sat always (o1(t) = 1)", { "t" })
 			== "The value of a stream at a step is written with square "
 				"brackets, as o1[t].");
+		// a step compared outside the brackets of a time constraint
+		CHECK(note("sat G (t > 3 -> o1[t] = 0)", { "t" })
+			== "The step t is compared in square brackets, as in "
+				"`[t > 3]`.");
+		CHECK(note("sat G ([t > 3] -> t = x)", { "t", "x" }).empty());
 		// a product somebody may have meant, and letters of no word
 		CHECK(note("sat always (xyz = 0)", { "x", "y", "z" }).empty());
 		CHECK(note("sat always (x = y)", { "x", "y" }).empty());
@@ -621,6 +627,306 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 		// a word all of whose letters are bound is no slip
 		CHECK(note("sat ex a, n, d (and = 0) && x = 0", { "x" }).empty());
 		CHECK(free_variable_word_note({ "a", "d", "n" }).empty());
+	}
+
+	TEST_CASE("NEG-HINT-21: a line laid out as elsewhere") {
+		CHECK(hint_at("sat ex x, y: x @= y")
+			== "the formula of a quantifier follows its variables without "
+				"a `:`, as in `ex x, y (...)`");
+		// a type stands after the `:`
+		CHECK(hint_at("sat ex x: sbf x = @= 0").find("quantifier")
+			== std::string::npos);
+		CHECK(hint_at("run 3 @G (o1[t] = 0)")
+			== "the number of steps is followed by the word `steps`: "
+				"`run 3 steps ...`");
+		CHECK(hint_at("sat G (t > @3 -> o1[t] = 0)")
+			== "the step t is compared in square brackets, as in "
+				"`[t > 3]`");
+		CHECK(hint_at("sat G ([t > 3] -> x < @3)")
+			.starts_with("only 0 and 1 are written bare"));
+		CHECK(hint_at("x[t] :@= in console")
+			== "a stream is declared by its name, without a step: "
+				"`x := in ...`");
+		CHECK(hint_at("x := @console")
+			== "a stream is declared with its direction, as in `x := in "
+				"console` or `x := out console`");
+		CHECK(hint_at("x := in file(@nosuch)")
+			== "the name of a file is written in double quotes, as in "
+				"`file(\"data.txt\")`");
+		CHECK(hint_at("sat G (o1[t] = 0@, o2[t] = 0)")
+			== "formulas are joined by `&&` (and) or `||` (or), not by `,`");
+		// the arguments of a call and the pairs of a substitution
+		CHECK(hint_at("sat f(x = 0@, y)").find("joined")
+			== std::string::npos);
+		CHECK(hint_at("subst x = 0 [x = 0 / y = 0@, y / x")
+			.find("one comparison of the step") == std::string::npos);
+		// the `=` of `:=` is no comparison
+		CHECK(hint_at("f(x) := @= x").find("two sides")
+			== std::string::npos);
+	}
+
+	// A name the line makes its own is no word of another language, and a
+	// variable t is no step.
+	TEST_CASE("NEG-HINT-23: the names of the line itself") {
+		const std::string slip = "is no word of Tau";
+		CHECK(hint_at("implies(a:sbf, b:sbf) := a' | b. "
+			"sat ex x:sbf (implies(x, 0) = 0 && x = @)")
+			== "a term is expected after '=' at 1:73");
+		CHECK(hint_at("sat ex x:sbf (mod(x, 0) = 0 0@ = 0)").find(slip)
+			== std::string::npos);
+		CHECK(hint_at("sat ex next:sbf (next = 0 next @= 0)").find(slip)
+			== std::string::npos);
+		CHECK(hint_at("next:sbf := in @consle").find(slip)
+			== std::string::npos);
+		CHECK(hint_at("sat x = 0 and y @= 0").find(slip)
+			!= std::string::npos);
+		CHECK(hint_at("sat not(x = 0) y @= 0").find(slip)
+			!= std::string::npos);
+		CHECK(hint_at("sat ex t:bv[8] t = @3").find("[t = 3]")
+			== std::string::npos);
+		CHECK(hint_at("f(t) := t = @3").find("[t = 3]")
+			== std::string::npos);
+		CHECK(hint_at("sat t = @3 -> o1[t] = 0").find("[t = 3]")
+			!= std::string::npos);
+		CHECK(own_names("ex x, t:sbf x = t").contains("t"));
+		CHECK(own_names("f(x, t:sbf) := x").contains("t"));
+		CHECK(own_names("g[n](x) := x").contains("g"));
+		CHECK_FALSE(own_names("f(t) = 0").contains("t"));
+		CHECK_FALSE(own_names("not(x = 0)").contains("not"));
+		CHECK_FALSE(own_names("t > 3 && o1[t] = 0").contains("t"));
+	}
+
+	TEST_CASE("NEG-HINT-24: a colon before a type") {
+		const std::string colon = "without a `:`";
+		CHECK(hint_at("type P = {a:sbf}. sat ex x : P (x.a = 0 && @)")
+			== "a formula is expected after '&&' at 1:44");
+		// a word meant for a type: the type is what is wrong
+		CHECK(hint_at("sat ex x: sfb x = 0 @y").find(colon)
+			== std::string::npos);
+		CHECK(hint_at("sat ex x: bool x = 0 @y").find(colon)
+			== std::string::npos);
+		CHECK(hint_at("sat ex x:sfb x = 0 @y")
+			.find("did you mean sbf?") != std::string::npos);
+		CHECK(hint_at("sat ex x:bool x = 0 @y").find("bv[1]")
+			!= std::string::npos);
+		for (const char* line : { "sat ex x: y = 0 @y",
+			"sat all x: x = 0 @y", "sat all x: p(x) @y",
+			"sat ex x: G (o1[t] = x) @y", "sat all x: ex y x = y @y",
+			"sat all x: x y = 0 @y", "sat ex x: (x = 0) @y",
+			"sat ex x: not (x = 0) @y", "sat ex x: next (x = 0) @y" })
+		{
+			CAPTURE(line);
+			CHECK(hint_at(line).find(colon) != std::string::npos);
+		}
+		// a type that an earlier line may declare
+		CHECK(hint_at("sat ex x: Pf x.a = 0 @y").find(colon)
+			== std::string::npos);
+	}
+
+	TEST_CASE("NEG-HINT-25: the fault itself, not a comparison near it") {
+		const std::string chain = "a comparison has two sides";
+		CHECK(hint_at("sat x < @= 3")
+			== "`<=` is written without a blank in it");
+		CHECK(hint_at("sat x > @= 0")
+			== "`>=` is written without a blank in it");
+		CHECK(hint_at("sat x <=@> y").find("`<->`") != std::string::npos);
+		CHECK(hint_at("sat x = y @= z").find(chain) != std::string::npos);
+		CHECK(hint_at("sat x = 0 && y = 0 z @= 0").find("`&&` joins")
+			!= std::string::npos);
+		// `-(spec)` is a complement; `x - (y = 0)` is none
+		CHECK(hint_at("sat -(o1[0]:sbf = 0 @= 1)").find(chain)
+			!= std::string::npos);
+		CHECK(hint_at("sat x - (y @= 0)").find("in the bracket after `-`")
+			!= std::string::npos);
+		// `<>` and `until` are no comparisons
+		CHECK(hint_at("sat <> o1[t]:sbf & o2[t] = 0 @= 1").find("`&` joins")
+			== std::string::npos);
+		CHECK(hint_at("sat ex x:sbf (x = 0 until x & x = 0 @= 1)")
+			.find("`&` joins") == std::string::npos);
+		CHECK(hint_at("sat x = 1 & y @= 0").find("`&` joins")
+			!= std::string::npos);
+		// a type or a member called T
+		CHECK(hint_at("type T = {a:sbf}. sat ex x:T, y:T x:T = y:T @= 0")
+			.find("a formula stands before") == std::string::npos);
+		CHECK(hint_at("sat T @= T").find("a formula stands before")
+			!= std::string::npos);
+		CHECK(hint_at("sat G ([t > 3@ ] -> o1[t] = 0)").find("`[t > 3]`")
+			!= std::string::npos);
+		CHECK(hint_at("inst x = y [x / 1]@, [y / 0]").find("not by `,`")
+			== std::string::npos);
+	}
+
+	TEST_CASE("NEG-HINT-27: habits of other languages") {
+		CHECK(hint_at("sat (a = 0) &@ (b = 0)") == "`&` joins values, and a "
+			"formula stands before it: formulas are joined by `&&`");
+		CHECK(hint_at("sat (a | b) & @") == "the input ends with '&', "
+			"which needs an operand after it");
+		CHECK(hint_at("sat f(a = 0) &@ (b = 0)").find("joins values")
+			== std::string::npos);
+		CHECK(hint_at("@/* c */ sat T") == "a comment starts with `#`");
+		CHECK(hint_at("let f(x) :@= x") == "a definition is written "
+			"without `let`, as in `f(x) := ...`");
+		CHECK(hint_at("run 3@").find("`run 3 steps ...`")
+			!= std::string::npos);
+		const typed_text_scope typed("sat ex x:sbf = 0");
+		CHECK(free_variable_word_note({ "e", "x" }) == "`ex x:sbf` stands "
+			"without its formula, which names the variable again, as in "
+			"`ex x:sbf x = 0`.");
+		const typed_text_scope member("type P = {a:sbf}. sat ex x x.a = 0");
+		CHECK(free_variable_word_note({ "x" })
+			.find("as in `ex x:K ...`") != std::string::npos);
+	}
+
+	TEST_CASE("NEG-HINT-28: the operator that lacks its operand") {
+		CHECK(hint_at("sat x = 0 -> @= 1")
+			== "a formula is expected after '->' at 1:14");
+		CHECK(hint_at("sat x = 0 <-> @= y").find("without a blank")
+			== std::string::npos);
+		CHECK(hint_at("sat x << @= y").find("without a blank")
+			== std::string::npos);
+		CHECK(hint_at("sat x !< @= y")
+			== "`!<=` is written without a blank in it");
+	}
+
+	TEST_CASE("NEG-HINT-29: a word where the parser gave up") {
+		const std::string slip = "is no word of Tau";
+		CHECK(hint_at("sat (x = 0) @and (y = 0)").find("`and` " + slip)
+			!= std::string::npos);
+		CHECK(hint_at("sat T @or T").find("`or` " + slip)
+			!= std::string::npos);
+		CHECK(hint_at("sat ex x x mod @3 = 0").find("`mod` " + slip)
+			!= std::string::npos);
+		CHECK(hint_at("sat x = 0 /@* c */") == "a comment starts with `#`");
+		// `next(y)` may be a function that an earlier line defines
+		CHECK(hint_at("sat ex y:sbf (next(y) = 0 && y = 0 @= 1)").find(slip)
+			== std::string::npos);
+	}
+
+	TEST_CASE("NEG-HINT-30: types near to those of the line") {
+		CHECK(hint_at("type Pt = {a:sbf}. sat ex x: Pf (x.a = 0 && @)")
+			== "a formula is expected after '&&' at 1:45");
+		CHECK(hint_at("type Pt = {a:sbf}. sat ex x:Pf x.a = 0 @y")
+			.find("did you mean Pt?") != std::string::npos);
+		CHECK(hint_at("sat ex x:bv8 x = 0 @y").find("did you mean bv[8]?")
+			!= std::string::npos);
+		CHECK(hint_at("sat ex x:int8 x = 0 @y").find("did you mean int[8]?")
+			!= std::string::npos);
+		CHECK(hint_at("sat ex x:floa x = 0 @y")
+			.find("did you mean float[e,p]?") != std::string::npos);
+	}
+
+	TEST_CASE("NEG-HINT-31: a count of steps with something behind it") {
+		CHECK(hint_at("run 1@)") == "the ')' at 1:6 closes no '('");
+		CHECK(hint_at("run 1@;") == "a statement ends with `.`, not with `;`");
+		CHECK(hint_at("r 3 @< x").find("`steps`") == std::string::npos);
+	}
+
+	TEST_CASE("NEG-HINT-32: what is there is not called missing") {
+		const typed_text_scope typed("sat (ex x:sbf x = 0) && e = x");
+		CHECK(free_variable_word_note({ "e", "x" }).empty());
+		const typed_text_scope outside(
+			"type P = {b:sbf}. sat (ex x:P x.b = 0) && x.b = 0");
+		CHECK(free_variable_word_note({ "x" }).empty());
+		const typed_text_scope later("sat (ex x x = 0) && x.a = 0");
+		CHECK(free_variable_word_note({ "x" }).empty());
+		const typed_text_scope chosen("sat G (C ? o1[t] = true : T)");
+		CHECK(free_variable_word_note({ "e", "r", "t", "u" })
+			.find("the true formula is `T`") != std::string::npos);
+		const typed_text_scope tight("sat G (C ? o1[t] = true: o1[t] = 0)");
+		CHECK(free_variable_word_note({ "e", "r", "t", "u" })
+			.find("the true formula is `T`") != std::string::npos);
+		const typed_text_scope call("sat f(t) = 0");
+		CHECK(free_variable_word_note({ "t" }) == "If `f` is a stream, its "
+			"value at step t is written `f[t]`.");
+	}
+
+	// A hint is asked for any text at any place, and must not fail itself.
+	TEST_CASE("NEG-HINT-33: no text and no place makes a hint fail") {
+		for (std::string line : { "", " ", ".", "x[t := in console",
+			"o1[t := out file(\"a\")", "x[t]:sbf := in console",
+			"sat ex x: P x.a = ", "sat ex x:bv[ x = 300", "run 3 ",
+			"sat G [t > 3 ] ? a : b", "type P = {a:sbf}. sat (x = 0) & ",
+			"sat (x = = 0", "sat )x( < = 3", "sat -(a = 0) - (b = 0) and",
+			"let f(x) := x", "inst x = 1 [1 / y], [", "sat {300}:bv[8 = 7",
+			"sat x mod 3 \xc3\xa4 = :", "sat <:c> = <a:b> <", "/* c */" })
+		{
+			CAPTURE(line);
+			for (size_t n = 0; n <= line.size(); ++n) {
+				const std::string part = line.substr(0, n);
+				const typed_text_scope typed(part);
+				for (size_t stop = 0; stop <= n + 1; ++stop)
+					CHECK_NOTHROW((void) classify_parse_error<
+						node<bas_pack>>(part, {}, parse_failure{ stop }));
+				CHECK_NOTHROW((void) free_variable_word_note({ "e", "x" }));
+				CHECK_NOTHROW((void) term_word_note("x"));
+				CHECK_NOTHROW((void) operator_on_value_note());
+				CHECK_NOTHROW((void) loose_temporal_operator_note());
+			}
+		}
+	}
+
+	// Advice about a constant or a stream works as it is written.
+	TEST_CASE("NEG-HINT-26: a number with a type that holds it") {
+		CHECK(hint_at("sat x = @300").find("{ 300 }:bv[16]")
+			!= std::string::npos);
+		CHECK(hint_at("sat x = @255").find("{ 255 }:bv[8]")
+			!= std::string::npos);
+		CHECK(hint_at("sat x:bv[8] = @300").find("end at 255")
+			!= std::string::npos);
+		// the width of the line, where it has one that holds the number
+		CHECK(hint_at("sat ex x:bv[4] x <= @3").find("{ 3 }:bv[4]")
+			!= std::string::npos);
+		CHECK(hint_at("sat ex x:bv[ 4 ] x <= @3").find("{ 3 }:bv[4]")
+			!= std::string::npos);
+		// it may be compared with something else than x, as in `x + x` under
+		// `overflow off`: what is said holds for each
+		CHECK(hint_at("sat ex x:bv[4] x <= @300")
+			.ends_with("braces, as { 300 } beside a stream, a variable or a "
+				"constant whose type is known (the numbers of bv[4] end at "
+				"15)"));
+		CHECK(hint_at("sat ex x (bv[16]) x:bv[8] = @300").find("does not fit")
+			== std::string::npos);
+		CHECK(hint_at("sat ex x:qint x = @5").find("qint has no other numbers")
+			!= std::string::npos);
+		CHECK(hint_at("sat ex x:sbf x = @5") == "only 0 and 1 are written "
+			"bare, and sbf has no other numbers; a constant of another type "
+			"is written in braces with its type, as { 5 }:bv[8]");
+		// several types, or one that is no bv[n]: the braces alone
+		for (const char* line : { "sat ex x:bv[4], y:bv[2] x <= @3",
+			"sat ex x:int[8] x = @3", "sat ex x:qlt x = @3",
+			"sat x:bv = @3" })
+		{
+			CAPTURE(line);
+			CHECK(hint_at(line).find("braces, as { 3 } beside")
+				!= std::string::npos);
+		}
+		CHECK(greatest_of_width(1) == "1");
+		CHECK(greatest_of_width(8) == "255");
+		CHECK(greatest_of_width(64) == "18446744073709551615");
+		CHECK(fits_width("18446744073709551615", 64));
+		CHECK_FALSE(fits_width("18446744073709551616", 64));
+		CHECK(fits_width("000255", 8));
+		CHECK(fits_width("0", 0));
+		CHECK(bv_type_for("70000") == "bv[32]");
+		CHECK(bv_type_for("99999999999999999999") == "bv[128]");
+		CHECK(hint_at("x[t]:sbf :@= in console").find("`x:sbf := in ...`")
+			!= std::string::npos);
+		CHECK(hint_at("x[t] :@= in console").find("`x := in ...`")
+			!= std::string::npos);
+		CHECK(hint_at("x[t :@= in console ]") == "a stream is declared by its "
+			"name, without a step: `x := in ...`");
+		CHECK(hint_at("x[t :@= in console") == "the '[' at 1:2 is not closed, "
+			"and a stream is declared by its name, without a step: `x := in "
+			"...`");
+	}
+
+	TEST_CASE("NEG-HINT-22: a letter that stands for a formula") {
+		const typed_text_scope typed("sat true. sat ex x. x = 0");
+		CHECK(term_word_note("t").starts_with("`true` is no word of Tau"));
+		CHECK(term_word_note("x") == "`ex x` stands without its formula, "
+			"which follows the variable without a dot, as in "
+			"`ex x (...)`");
+		CHECK(term_word_note("y").empty());
 	}
 
 	TEST_CASE("NEG-HINT-20: a word in an sbf constant") {

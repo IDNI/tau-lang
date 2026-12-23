@@ -416,9 +416,8 @@ TEST_SUITE("Tau API - interpreter calls") {
 			return asked;
 		}();
 		REQUIRE_MESSAGE(r.has_value(), r.report());
-		CHECK(logged.find("accumulated specification") == std::string::npos);
-		CHECK(has_warning_with(r.report(), "the update clause replaces the "
-			"accumulated specification"));
+		CHECK(logged.find("replaces the specification") == std::string::npos);
+		CHECK(has_warning_with(r.report(), "it replaces the specification"));
 	}
 
 	TEST_CASE("update commits the revision it accepts, and only that") {

@@ -1343,18 +1343,16 @@ result<std::string> guarded_proposition(tref n, const std::string& p,
 		const std::string g = step_guard_prop(*it);
 		tref v = inactive_variant<node>(n, *it, value);
 		if (!v) return r.with_error(code::unsupported_operation,
-			"the LTL skeleton cannot start a data subformula whose "
-			"comparisons read different lookbacks across this operator; "
-			"realizability could not be decided",
+			"not decided yet: under this operator the comparisons of one "
+			"part of the formula read different numbers of steps back",
 			{{label::value, truncate_for_message(TAU_TO_STR(n))}});
 		TAU_TRY(tref nv, normalize_non_temp<node>(v));
 		if (tau::get(nv).equals_T()) { out = "(" + g + " -> " + out + ")"; continue; }
 		if (tau::get(nv).equals_F()) { out = "(" + g + " & " + out + ")"; continue; }
 		std::string q = proposition_for<node>(v, atoms);
 		if (q.empty()) return r.with_error(code::unsupported_operation,
-			"a data subformula whose comparisons read different lookbacks "
-			"needs a proposition for its warm-up, and this skeleton adds "
-			"none; realizability could not be decided",
+			"not decided yet: the comparisons of one part of the formula "
+			"read different numbers of steps back",
 			{{label::value, truncate_for_message(TAU_TO_STR(n))}});
 		out = "((" + g + " & " + out + ") | (!" + g + " & " + q + "))";
 	}
@@ -1735,8 +1733,8 @@ result<std::string> skeleton_wff_with_testers(
 			// extraction did not see; it joins the propositions then
 			auto name = proposition_for<node>(group, atoms);
 			if (name.empty()) return r.with_error(code::unsupported_operation,
-				"the LTL skeleton has no proposition for a group of data "
-				"operands; realizability could not be decided",
+				"not decided yet: this group of comparisons of streams "
+				"under a temporal operator",
 				{{label::value, truncate_for_message(TAU_TO_STR(group))}});
 			TAU_TRY(out, guarded_proposition<node>(group, name, c, atoms));
 		}
@@ -1749,8 +1747,8 @@ result<std::string> skeleton_wff_with_testers(
 				auto name = proposition_for<node>(j, atoms);
 				if (name.empty()) return r.with_error(
 					code::unsupported_operation,
-					"the LTL skeleton has no proposition for a group of "
-					"data operands; realizability could not be decided",
+					"not decided yet: this group of comparisons without "
+					"streams under a temporal operator",
 					{{label::value, truncate_for_message(TAU_TO_STR(j))}});
 				TAU_TRY(auto sj, guarded_proposition<node>(j, name, c,
 					atoms));
@@ -1909,19 +1907,26 @@ result<std::string> skeleton_wff_with_testers(
 					"unexpanded",
 					{{label::value, truncate_for_message(
 						TAU_TO_STR(n))}});
-			// e.g. a data quantifier under a temporal operator over a type
-			// of infinitely many values: no proposition stands for it,
-			// and a constant would decide it
+			// e.g. a data quantifier around a temporal operator over a
+			// type of infinitely many values: no proposition stands for
+			// it, and a constant would decide it
+			if (is_quantifier<node>(t.first())
+				&& t.find_top(is_temporal_quantifier<node>))
+				return r.with_error(code::unsupported_operation,
+					messages::quantifier_around_time,
+					{{label::value, truncate_for_message(
+						TAU_TO_STR(n))}});
 			return r.with_error(code::unsupported_operation,
-				"the LTL skeleton has no proposition for a "
-				+ skeleton_kind_word<node>(nt) + " over streams under a "
-				"temporal operator; realizability could not be decided");
+				"not decided yet: a " + skeleton_kind_word<node>(nt)
+				+ " over streams under a temporal operator",
+				{{label::value, truncate_for_message(
+					TAU_TO_STR(n))}});
 		}
 		auto normalized = normalize_non_temp<node>(n);
 		if (!normalized.has_value()) {
 			r.merge(std::move(normalized));
 			return r.with_error(code::solver_error,
-				"skeleton_wff_with_testers: normalization failed");
+				"normalization of an atom of the formula failed");
 		}
 		tref nf_ref = normalized.value();
 		r.merge(std::move(normalized));
@@ -1952,11 +1957,9 @@ result<std::string> skeleton_wff_with_testers(
 		// a residue whose value neither normalization nor its type's
 		// decision finds: a constant would answer a different question
 		return r.with_error(code::unsupported_operation,
-			"the LTL skeleton has no proposition for a "
-			+ skeleton_kind_word<node>(nt) + " without streams that "
-			"normalizes to neither T nor F ("
-			+ truncate_for_message(nf.to_str())
-			+ "); realizability could not be decided");
+			"not decided yet: a " + skeleton_kind_word<node>(nt)
+			+ " without streams that is found neither true nor false",
+			{{label::value, truncate_for_message(nf.to_str())}});
 	}
 	}
 }

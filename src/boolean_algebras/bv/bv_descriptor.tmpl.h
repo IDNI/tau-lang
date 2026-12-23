@@ -628,6 +628,23 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 		return !result.found && result.parse_error.at_eof();
 	}
 
+	/** @brief What a constant of @p type_tree is, for a refused one. */
+	static std::string constant_form(tref type_tree) {
+		if (is_float_type_family<node_t>(type_tree))
+			return "a decimal such as 1.5, inf, nan or the bits";
+		const bool has_sign = is_int_type_family<node_t>(type_tree);
+		auto width = get_bv_width<node_t>(type_tree);
+		if (!width.has_value() || width.value() == 0) return "a number";
+		const size_t bits = width.value() - (has_sign ? 1 : 0);
+		const std::string top = bits < 64
+			? std::to_string((uint64_t{ 1 } << bits) - 1)
+			: "2^" + std::to_string(bits) + " - 1";
+		const std::string low = !has_sign ? "0"
+			: bits < 64 ? "-" + std::to_string(uint64_t{ 1 } << bits)
+			: "-2^" + std::to_string(bits);
+		return "a number from " + low + " to " + top;
+	}
+
 	/**
 	 * @brief The bitvector of @p ba_type holding @p value, as a bf constant.
 	 *

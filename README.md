@@ -1885,7 +1885,8 @@ time and memory:
 | `memory-limit` | 0 | Megabytes a command may add to what tau holds when it starts, the programs it starts counted whole (0 = no limit; at most 1073741824). |
 
 A command that reaches a limit stops and answers `time limit reached` or
-`memory limit reached`, as an error, in place of its answer. A limit never
+`memory limit reached`, as an error, in place of its answer, with the option
+and its value: `time limit reached (time-limit, 3 s)`. A limit never
 makes it answer UNKNOWN, and it never ends tau: the session goes on, and the
 caches the interrupted command filled are emptied once, in the REPL after
 its answer is written and before the next line is read. A tau in which a
@@ -2385,10 +2386,9 @@ statement is asked from step 1 on.
   type (`qlt`, `sbf`, `tau`, ...), with a temporal operator in its scope
   that no exchange moves it under (`G(all x:sbf F(i1[t]:sbf = x))`), or
   reading a fixed step or an uninterpreted constant, it has no proposition,
-  and no verdict is given: the command reports that the skeleton has no
-  proposition for it and that realizability could not be decided, or, for one
-  in front of the whole formula (`ex x:sbf always (o1[t]:sbf = x)`), that the
-  formula must be scoped by a temporal quantifier. This is
+  and no verdict is given: the command reports what is "not decided yet", a
+  quantifier around this temporal operator or, for one with none in its scope,
+  a quantifier over streams under a temporal operator. This is
   a gap in Tau, not an error in the formula: such a quantifier keeps its
   meaning (under an `always` it may pick a fresh value at each step), but
   no procedure decides it yet, and the report stands in for a verdict
@@ -4509,6 +4509,14 @@ naming the call, before it decides anything:
 forms) keep the call as it is, since a definition given later may still
 apply to it.
 
+A definition is a formula, true or false (`p(x:sbf) := x = 0`), or a value
+(`f(x:sbf) := x'`), and a call of it stands where one of its kind can:
+`sat ex y:sbf p(y)` and `sat ex y:sbf f(y) = 0`. The other way round is
+refused: `sat ex y:sbf p(y) = 0` with "its definition is a formula, true or
+false, and the call stands where a value is expected", and `sat ex y:sbf f(y)`
+with "is a value, and a formula compares values", which `normalize` says too
+of a value below a connective (`normalize f(y:sbf) && y = 0`).
+
 Furthermore, it is supported to define a function or a predicate by means of a
 recurrence relations. Let's see a small example for such a function definition:
 ```
@@ -4698,7 +4706,7 @@ float_type                => "float" '[' exponent_bits ',' precision ']'
 Note that the bit width of a bitvector type is mandatory: `bv[8]` is a type, while
 a bare `bv` is not (a cast `(bv)` takes its width from its atom, see
 [Bitvectors](#bitvectors)). Omitting the width is an error: `x:bv = 0` reports
-"Incomplete type :bv in x:bv = 0. The type needs a parameter." A width is 1 to
+"Incomplete type :bv in x:bv = 0. The type needs a parameter, as in bv[8]." A width is 1 to
 65535: `bv[0]` and `bv[65536]` are refused with "... The parameter is not one
 the type takes.", and so is a parameter on a type that takes none, as in
 `sbf[8]`.
@@ -6606,7 +6614,7 @@ The general options are the following:
 | -I, --indenting    | indent formulas in output                               |
 | --print-types      | print the type of every variable and constant that is not `tau`, so that the printed text reads back with the types it has (off by default) |
 | -H, --highlighting | syntax highlighting                                     |
-| -b, --benchmarks   | print benchmarks (enabled by default)                   |
+| -b, --benchmarks   | print timings and fixpoint lines (enabled by default)   |
 | -q, --quit         | with a specification file, end the run at a step that reads no input instead of asking whether to go on |
 
 `-e` takes the whole input: `tau -e 'sat T. sat F'` runs both commands, a
@@ -6958,7 +6966,7 @@ follows it reads as a command, so such a text needs the quotes:
 * `toggle <option>`: switches a flag between on and off.
 
 `get` shows a flag as `true` or `false`. An unknown name is an error
-(`Unknown option`). `enable`, `disable` and `toggle` refuse an option that is
+(`Unknown option`), followed by the names like it. `enable`, `disable` and `toggle` refuse an option that is
 not a flag. The session options are the options of the engine, of the output
 and of the algebras in the pack. The options of the command line alone, such
 as `help`, `evaluate` and `output-dir`, are not in the list of `get`.
@@ -7035,7 +7043,9 @@ such guards solves one path instead of up to `2^k`. The solution set does not
 change. It is on by default.
 
 * `benchmarks`: Can be on/off. Controls printing of timing benchmarks after
-each command. It is on by default.
+each command, and of the lines on the work of the engine ("Temporal
+normalization ... reached fixpoint after ...") that a run starts with. It is
+on by default.
 
 * `debug`: Can be on/off. Controls debug mode. Only a build with `DEBUG` has
 it, and there it is on by default.
@@ -7439,7 +7449,9 @@ syntax:
 * `tau|term`: store a tau formula or a Boolean function in the REPL memory.
 A line that starts with a command word whose argument does not fit is read
 as such a term and stored, with a warning: `help nonexistent` stores
-`helpnonexistent`.
+`helpnonexistent`. A line that starts with a word close to a command, or with
+one that other programs use for it, is stored too, and the warning names the
+command: "`satt` is no command; did you mean `sat`?".
 
 If you want to consult the REPL memory contents, you can use the following commands:
 
@@ -7526,8 +7538,7 @@ program meets it for all inputs.
 is no verdict: a refusal with its reason, the user's error, an internal or
 configuration error, or a limit (`time-limit`, `memory-limit`,
 `bv-solve-timeout`); the full list is in [Satisfiability](#satisfiability).
-An UNKNOWN error remains only
-for the cases named as not decided yet (see [Satisfiability](#satisfiability)).
+The cases not decided yet are named there too.
 
 * `solve [<options>] <repl_memory|tau>`: solves the given system of equations given
 by the well-formed formula, computing a single satisfying assignment for its free
@@ -7580,9 +7591,8 @@ expression.
 exists for every input sequence and prints `T` or `F`, or an error that names
 why there is no verdict: a refusal with its reason, the user's error, an
 internal or configuration error (for example a missing `ltlsynt`), or a
-limit (`time-limit`, `memory-limit`, `bv-solve-timeout`); an UNKNOWN error
-remains only for the cases
-named as not decided yet (see [Satisfiability](#satisfiability)). A
+limit (`time-limit`, `memory-limit`, `bv-solve-timeout`), or one of the cases
+not decided yet (see [Satisfiability](#satisfiability)). A
 specification with semantic operators (see
 [Program-level combination of
 specifications](#program-level-combination-of-specifications)) is `T` when

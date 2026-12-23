@@ -457,6 +457,26 @@ inline std::string spec_free_variables_message(
 }
 
 /**
+ * @brief The error of a command that takes a formula and was given @p t, a
+ * term, a spec root whose main is one, or null: it names the term and says
+ * that a formula compares values.
+ */
+template <NodeType node>
+std::string no_formula_message(tref t) {
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	const std::string message(messages::invalid_formula);
+	if (t && tau::get(t).is(tau::spec))
+		t = tt(t) | tau::main | tau::bf | tt::ref;
+	if (!t || !tau::get(t).is(tau::bf)) return message;
+	if (const std::string note = operator_on_value_note(); !note.empty())
+		return message + ": " + note;
+	const std::string e = truncate_for_message(tau::get(t).to_str());
+	return message + ": " + e + " is a value, and a formula compares "
+		"values, as in " + (e.size() <= 40 ? e : "x") + " = 0";
+}
+
+/**
  * @brief Partition @p fms into the connected groups of formulas linked by
  * a shared free variable of @p vars, preserving the order of @p fms.
  */
@@ -1067,11 +1087,11 @@ result<tref> tree<node>::get_ba_constant_from_source(
 		// the types of the pack only say something when the type is not
 		// one of them
 		if (unowned) return r.with_error(code::parse_error,
-			"parsing a constant failed for its type",
+			messages::constant_of_type_failed,
 			{{label::value, value}, {label::type_name, type_name},
 			 {label::expected, std::string(node::ba::types_joined())}});
 		return r.with_error(code::parse_error,
-			"parsing a constant failed for its type",
+			messages::constant_of_type_failed,
 			{{label::value, value}, {label::type_name, type_name}});
 	}
 	tref value = get_ba_constant(cnst->first, type_tree);

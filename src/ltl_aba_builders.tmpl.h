@@ -3051,7 +3051,8 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 	if (!fm || !(tau::get(fm).is(tau::wff) || (tau::get(fm).is(tau::spec)
 		&& (tt(fm) | tau::main | tau::wff | tt::ref))))
 	{
-		return r.with_error(code::invalid_argument, "Invalid formula");
+		return r.with_error(code::invalid_argument,
+			no_formula_message<node>(fm));
 	}
 
 	// TODO: unlike is_ltl_aba_realizable's fast path, this does not also require has_no_boolean_combs_of_models

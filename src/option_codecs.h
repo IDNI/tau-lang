@@ -79,6 +79,15 @@ struct ranged_count_codec {
 	}
 };
 
+/// What the option @p spec takes and what it is, as the end of a sentence
+/// that starts with its name.
+inline std::string option_takes(const option_spec& spec) {
+	const option_kind kind = kind_of(spec);
+	return (kind == option_kind::flag ? "is on or off: "
+		: kind == option_kind::numeric ? "takes a whole number: "
+		: "means: ") + spec.help;
+}
+
 /// @p r with the error of option @p name refusing the value @p text.
 template <typename T>
 [[nodiscard]] result<T>&& option_bad_value(result<T>& r, std::string_view name,
@@ -126,8 +135,16 @@ struct word_set_codec {
 			return r.with_value(std::string("no"));
 		if (text->empty() && !empty_as.empty())
 			return r.with_value(std::string(empty_as));
-		if (!text->empty() && !known(*text))
-			return option_bad_value(r, name, *text);
+		if (!text->empty() && !known(*text)) {
+			std::string expected;
+			for (std::string_view w : words)
+				expected += (expected.empty() ? "" : "|") + std::string(w);
+			// the refusal names the words the option takes
+			return r.with_error(code::invalid_argument,
+				parser_strings::messages::option_bad_value,
+				{ { label::name, name }, { label::value, *text },
+					{ label::expected, expected } });
+		}
 		return r.with_value(*text);
 	}
 };

@@ -455,15 +455,14 @@ result<std::string> build_atom_term_expr(tref term, size_t sibling_type = 0) {
 				"::idni::tau_lang::build_bf_f_type<"
 				"::idni::tau_lang::tau_pack::node_t>(" + std::to_string(bt) + ")");
 			return r.with_error(code::unsupported_operation,
-				"atom constant's owning BA declined codegen_constant_expr "
-				"for a feasible edge");
+				"a table cannot hold this constant",
+				{{label::value, truncate_for_message(
+					tau::get(trimmed).to_str())}});
 		}
 		{
 			TAU_TRY(std::string bt_name, ba_types<node>::name(bt));
 			return r.with_error(code::unsupported_operation,
-				"atom constant's owning BA type declined "
-				"codegen_constant_expr; atom emission does not support "
-				"this shape",
+				"a table holds no constant of this type",
 				{{label::type_name, bt_name}});
 		}
 	}
@@ -471,9 +470,8 @@ result<std::string> build_atom_term_expr(tref term, size_t sibling_type = 0) {
 		size_t bt = tau::get(trimmed).get_ba_type();
 		if (bt == 0) bt = sibling_type;
 		if (bt == 0) return r.with_error(code::missing_type_information,
-			"atom's bare literal operand is untyped and its sibling "
-			"operand names no BA type either; atom emission does not "
-			"support this shape");
+			"the type of a 0 or 1 in a comparison is not known",
+			{{label::value, truncate_for_message(tau::get(trimmed).to_str())}});
 		const char* fn = tau::get(trimmed).is(tau::bf_t)
 			? "build_bf_t_type" : "build_bf_f_type";
 		return r.with_value(std::string("::idni::tau_lang::") + fn
@@ -543,8 +541,8 @@ result<std::string> build_atom_term_expr(tref term, size_t sibling_type = 0) {
 	}
 	if (get_free_vars<node>(term).size() != 1 || !is_io_var<node>(trimmed))
 		return r.with_error(code::unsupported_operation,
-			"atom operand is neither a ground constant nor a plain "
-			"variable reference; atom emission does not support this shape");
+			"a table cannot hold this term",
+			{{label::value, truncate_for_message(tau::get(trimmed).to_str())}});
 	tref io_node = tau::get(trimmed).is(tau::io_var)
 		? trimmed : tau::get(trimmed).child(0);
 	size_t dir = io_var_direction<node>(io_node);
@@ -580,8 +578,8 @@ result<std::string> build_atom_ground_expr(tref atom_ref) {
 	const auto& t = tau::get(atom_ref);
 	if (!t.has_child())
 		return r.with_error(code::unsupported_operation,
-			"atom has no comparison operator; atom emission does not "
-			"support this shape");
+			"a table holds comparisons, and this is none",
+			{{label::value, truncate_for_message(tau::get(atom_ref).to_str())}});
 	auto nt = t[0].value.nt;
 	// a data subformula: its Boolean structure over the comparisons
 	auto node_t = [](const char* f) {
@@ -635,8 +633,8 @@ result<std::string> build_atom_ground_expr(tref atom_ref) {
 	else if (nt == tau::bf_gteq) fn = "build_bf_gteq";
 	else if (nt == tau::bf_ngteq) fn = "build_bf_ngteq";
 	else return r.with_error(code::unsupported_operation,
-		"atom's comparison operator (bf_interval or unrecognized) is "
-		"not supported by atom emission");
+		"a table cannot hold this comparison",
+		{{label::value, truncate_for_message(tau::get(atom_ref).to_str())}});
 	tref lhs_term = t[0].first(), rhs_term = t[0].second();
 	size_t lhs_type = tau::get(tau::trim(lhs_term)).get_ba_type();
 	size_t rhs_type = tau::get(tau::trim(rhs_term)).get_ba_type();
@@ -1229,8 +1227,8 @@ result<program_desc> build_program_desc(
 				ba_type, io_ref, full_conj);
 			if (!w) {
 				return er.with_error(code::unsupported_operation,
-					"the output is owned by a data BA that declined to "
-					"supply a codegen witness for a feasible edge",
+					"a table holds no value of the type of this output "
+					"for one of its moves",
 					{{label::name, var}});
 			}
 			ed.witness_ctors.emplace_back(var, *w);
@@ -1252,9 +1250,8 @@ result<program_desc> build_program_desc(
 				ba_type, io_ref, tau::_T());
 			if (!w) {
 				return er.with_error(code::unsupported_operation,
-					"the output is owned by a data BA that declined to "
-					"supply a default codegen witness for an edge that "
-					"leaves it free",
+					"a table holds no value of the type of this output "
+					"for a move that leaves it free",
 					{{label::name, var}});
 			}
 			ed.witness_ctors.emplace_back(var, *w);

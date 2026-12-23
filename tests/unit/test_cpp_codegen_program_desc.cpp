@@ -1595,9 +1595,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		for (auto& n : d.report().nodes()) {
 			if (n.tag != code::unsupported_operation) continue;
 			if (d.report().str(n.key) ==
-				"atom constant's owning BA type declined "
-				"codegen_constant_expr; atom emission does not support "
-				"this shape")
+				"a table holds no constant of this type")
 				found_summary = true;
 			if (auto tn = node_attr_text(d.report(), n, tau_lang::label::type_name)) {
 				found_type_attr = true;
@@ -1645,9 +1643,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		for (auto& n : d.report().nodes()) {
 			if (n.tag != code::unsupported_operation) continue;
 			if (d.report().str(n.key) ==
-				"atom constant's owning BA type declined "
-				"codegen_constant_expr; atom emission does not support "
-				"this shape")
+				"a table holds no constant of this type")
 				found_summary = true;
 			if (auto tn = node_attr_text(d.report(), n, tau_lang::label::type_name)) {
 				found_type_attr = true;

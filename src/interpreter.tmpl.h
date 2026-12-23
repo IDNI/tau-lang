@@ -425,8 +425,11 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 			r.append(std::move(condition_failure));
 			it->second->reject(stream_pos(time_step));
 			auto type_name = r.merge_take(get_ba_type_name<node>(type));
+			const std::string form =
+				pack_constant_form<node>(get_ba_type_tree<node>(type));
 			return r.with_assert_check_error(code::parse_error,
-				"failed to parse the input value for the stream",
+				"failed to parse the input value for the stream"
+					+ (form.empty() ? "" : ", which takes " + form),
 				{{label::value, truncate_for_message(line)},
 				 {label::name, get_var_name<node>(var)},
 				 {label::type_name, type_name.value_or(std::string("INVALID"))},
@@ -5758,8 +5761,8 @@ interpreter<node>::step_attempt_(const assignment<node>& values,
 	if (has_this_stream) {
 		if constexpr (!pack_has_tau_ba_v<node>) {
 			return r.with_error(code::unsupported_operation,
-				"the `this` stream needs the tau wrapper BA, "
-				"which this pack does not contain");
+				"the `this` stream needs the type tau, which this "
+				"build does not have");
 		} else {
 			// IN-M2: feed back the spec this step will actually follow
 			// (first solvable alternative per part), not the disjunction,
@@ -6449,7 +6452,7 @@ interpreter<node>::step()
 	// the same "awaiting a valid value" state as the quit case, and lets
 	// continue_running() re-prompt for it instead of ending the run.
 	if (!read_v) {
-		return r.with_assert_check_error(code::invalid_state, "Failed to read step input");
+		return r.with_assert_check_error(code::invalid_state, messages::failed_to_read_step_input);
 	}
 	auto& [values, is_quit] = *read_v;
 	LOG_DEBUG << "Inputs read at step " << time_point << ": "
@@ -6460,7 +6463,7 @@ interpreter<node>::step()
 		return r.with_assert_check_error(code::invalid_state, "no more input; the stream has ended");
 	}
 	if (!values.has_value()) {
-		return r.with_assert_check_error(code::invalid_state, "Failed to read step input");
+		return r.with_assert_check_error(code::invalid_state, messages::failed_to_read_step_input);
 	}
 
 	TAU_TRY_OR(r, step(values.value()), code::internal_error,
@@ -10402,7 +10405,7 @@ result<typename interpreter<node>::update_plan>
 			{{label::value, truncate_for_message(TAU_TO_STR(candidate))}});
 	}
 	fold_failures();
-	r.warning("no update candidate was accepted; no update was performed");
+	r.warning("the update is not accepted; no update was performed");
 	return r;
 }
 
@@ -13951,9 +13954,9 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 				// accumulated spec is discarded (review B8).
 				TAU_TRY(tref normalized,
 					normalize_with_temp_simp<node>(clause));
-				r.warning("pointwise revision failed; the update "
-					"clause replaces the accumulated "
-					"specification");
+				r.warning("the update contradicts the running "
+					"specification and has no always part: it "
+					"replaces the specification");
 				revised_by(clause);
 				return r.with_assert_check_value(
 					std::optional<htrefs>(to_htrefs({ normalized })));
@@ -16711,7 +16714,8 @@ result<bool> interpreter<node>::collect_input_streams(tref dnf,
 		size_t type_id = tau::get(var_node).get_ba_type();
 		if (type_id == 0)
 			return r.with_error(code::invalid_input_stream,
-				"the input stream must be typed",
+				"the type of the input stream is not known: "
+				"write it, as in i1[t]:sbf",
 				{{label::value, truncate_for_message(
 					tau::get(var_node).to_str())}});
 		tref var = canonize<node>(var_node);
@@ -16766,7 +16770,8 @@ result<bool> interpreter<node>::collect_output_streams(tref dnf,
 		size_t type_id = tau::get(var_node).get_ba_type();
 		if (type_id == 0)
 			return r.with_error(code::invalid_output_stream,
-				"the output stream must be typed",
+				"the type of the output stream is not known: "
+				"write it, as in o1[t]:sbf",
 				{{label::value, truncate_for_message(
 					tau::get(var_node).to_str())}});
 		tref var = canonize<node>(var_node);

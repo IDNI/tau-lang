@@ -66,28 +66,28 @@ add_repl_test(quantifier_under_temporal-qlt_witness_stays_off_inner_always
 add_repl_test(quantifier_under_temporal-bv_constant_stream_sat_not_true
 	"sat G(ex x:bv[2] (o1[t]:bv[2] = x && G(o2[t]:bv[2] = x))) && F(o1[t]:bv[2] = {0}:bv[2]) && F(o1[t]:bv[2] = {1}:bv[2])"
 	"%[0-9]+: F[\r\n]"
-	NO_TRACE FAIL_REGEX "%[0-9]+: T[\r\n]|could not be decided|UNKNOWN" "Error" TIMEOUT 120 REQUIRES ltlsynt)
+	NO_TRACE FAIL_REGEX "%[0-9]+: T[\r\n]|could not be decided|not decided yet|UNKNOWN" "Error" TIMEOUT 120 REQUIRES ltlsynt)
 # o2 settles on the value o1 has at each step: o1 is constant again.
 add_repl_test(quantifier_under_temporal-bv_settling_stream_sat_not_true
 	"sat G(ex x:bv[1] (o1[t]:bv[1] = x && F(G(o2[t]:bv[1] = x)))) && F(o1[t]:bv[1] = 0) && F(o1[t]:bv[1] = 1)"
 	"%[0-9]+: F[\r\n]"
-	NO_TRACE FAIL_REGEX "%[0-9]+: T[\r\n]|could not be decided|UNKNOWN" "Error" TIMEOUT 120 REQUIRES ltlsynt)
+	NO_TRACE FAIL_REGEX "%[0-9]+: T[\r\n]|could not be decided|not decided yet|UNKNOWN" "Error" TIMEOUT 120 REQUIRES ltlsynt)
 # o1 = 0, 1, 0, ... and o2 = 1 - o1: o2 takes o1's value of each step at the
 # next one, and never equals o1 at the same step.
 add_repl_test(quantifier_under_temporal-bv_later_value_sat_not_false
 	"sat G(ex x:bv[1] (o1[t]:bv[1] = x && F(o2[t]:bv[1] = x))) && G(o2[t]:bv[1] != o1[t]:bv[1])"
 	"%[0-9]+: T[\r\n]"
-	NO_TRACE FAIL_REGEX "%[0-9]+: F[\r\n]|could not be decided|UNKNOWN" "Error" TIMEOUT 120 REQUIRES ltlsynt)
+	NO_TRACE FAIL_REGEX "%[0-9]+: F[\r\n]|could not be decided|not decided yet|UNKNOWN" "Error" TIMEOUT 120 REQUIRES ltlsynt)
 # o1 keeps its value from each step on, so it is constant.
 add_repl_test(quantifier_under_temporal-sbf_constant_stream_sat_not_true
 	"sat G(ex x:sbf (o1[t]:sbf = x && G(o1[t]:sbf = x))) && F(o1[t]:sbf = 0) && F(o1[t]:sbf != 0)"
-	"could not be decided|no sound reduction to LTL|UNKNOWN|%[0-9]+: F[\r\n]"
+	"could not be decided|not decided yet|no sound reduction to LTL|UNKNOWN|%[0-9]+: F[\r\n]"
 	NO_TRACE FAIL_REGEX "%[0-9]+: T[\r\n]" "Error" TIMEOUT 120 REQUIRES ltlsynt)
 # With o3 never 0, x is o1[t] and o2 keeps it from each step on: o1 is
 # constant.
 add_repl_test(quantifier_under_temporal-unique_zero_sat_not_true
 	"sat G(ex x:sbf ((x ^ o1[t]:sbf = 0 || o3[t]:sbf = 0) && G(o2[t]:sbf = x))) && G(o3[t]:sbf != 0) && F(o1[t]:sbf = 0) && F(o1[t]:sbf != 0)"
-	"could not be decided|no sound reduction to LTL|UNKNOWN|%[0-9]+: F[\r\n]"
+	"could not be decided|not decided yet|no sound reduction to LTL|UNKNOWN|%[0-9]+: F[\r\n]"
 	NO_TRACE FAIL_REGEX "%[0-9]+: T[\r\n]" "Error" TIMEOUT 120 REQUIRES ltlsynt)
 
 # Controls. Without a temporal operator in the scope the witness is still
@@ -192,7 +192,7 @@ add_repl_test(quantifier_under_temporal-lookback_witness_stays_out_of_predicate_
 # variable of `ex` over sbf under always, which the LTL skeleton has no
 # proposition for: the answer is F, or no verdict, never T.
 add_multiline_repl_test(quantifier_under_temporal-call_defined_later_sat_not_true
-	"(%2: F[\r\n]|UNKNOWN: |data quantifier `ex` over streams under a temporal operator. realizability could not be decided)"
+	"(%2: F[\r\n]|UNKNOWN: |not decided yet: a quantifier around this temporal operator)"
 	"normalize G(ex x:sbf (x = o1[t]:sbf && k(x)))"
 	"k(y:sbf) := G(o1[t]:sbf = y)"
 	"sat \\0451 && o1[0]:sbf = 0 && o1[1]:sbf = 1"
@@ -214,40 +214,40 @@ add_repl_test(quantifier_under_temporal-control_witness_into_function_call
 # all x G p: one output equal to both values at once.
 add_repl_test(quantifier_under_temporal-all_over_always_unrealizable
 	"realizable all x:bv[1] (G(o1[t]:bv[1] = x))" "%1: F[\r\n]"
-	NO_TRACE FAIL_REGEX "%1: T|could not be decided|must be scoped|UNKNOWN|Error"
+	NO_TRACE FAIL_REGEX "%1: T|could not be decided|not decided yet|must be scoped|UNKNOWN|Error"
 	REQUIRES ltlsynt)
 # ex x F p: any output.
 add_repl_test(quantifier_under_temporal-ex_over_sometimes_realizable
 	"realizable ex x:bv[1] (F(o1[t]:bv[1] = x))" "%1: T[\r\n]"
-	NO_TRACE FAIL_REGEX "%1: F|could not be decided|must be scoped|UNKNOWN|Error"
+	NO_TRACE FAIL_REGEX "%1: F|could not be decided|not decided yet|must be scoped|UNKNOWN|Error"
 	REQUIRES ltlsynt)
 # all x F p: F p(0) && F p(1), the output takes each value once.
 add_repl_test(quantifier_under_temporal-all_over_sometimes_realizable
 	"realizable all x:bv[1] (F(o1[t]:bv[1] = x))" "%1: T[\r\n]"
-	NO_TRACE FAIL_REGEX "%1: F|could not be decided|must be scoped|UNKNOWN|Error"
+	NO_TRACE FAIL_REGEX "%1: F|could not be decided|not decided yet|must be scoped|UNKNOWN|Error"
 	REQUIRES ltlsynt)
 # ex x G p: G p(0) || G p(1), a constant output.
 add_repl_test(quantifier_under_temporal-ex_over_always_realizable
 	"realizable ex x:bv[1] (G(o1[t]:bv[1] = x))" "%1: T[\r\n]"
-	NO_TRACE FAIL_REGEX "%1: F|could not be decided|must be scoped|UNKNOWN|Error"
+	NO_TRACE FAIL_REGEX "%1: F|could not be decided|not decided yet|must be scoped|UNKNOWN|Error"
 	REQUIRES ltlsynt)
 # all x F p beside G (o1 = 0): only one value is ever taken.
 add_repl_test(quantifier_under_temporal-all_over_sometimes_beside_constant_unrealizable
 	"realizable (all x:bv[1] (F(o1[t]:bv[1] = x))) && G(o1[t]:bv[1] = 0)" "%1: F[\r\n]"
-	NO_TRACE FAIL_REGEX "%1: T|could not be decided|must be scoped|UNKNOWN|Error"
+	NO_TRACE FAIL_REGEX "%1: T|could not be decided|not decided yet|must be scoped|UNKNOWN|Error"
 	REQUIRES ltlsynt)
 # For every x, at every step, o1 = x implies i1 = x: the output echoes the
 # input. A universal over the whole G, and the G over the universal.
 add_repl_test(quantifier_under_temporal-all_over_always_echo_realizable
 	"realizable all x:bv[1] (G(x != o1[t]:bv[1] || x = i1[t]:bv[1]))" "%1: T[\r\n]"
-	NO_TRACE FAIL_REGEX "%1: F|could not be decided|must be scoped|UNKNOWN|Error"
+	NO_TRACE FAIL_REGEX "%1: F|could not be decided|not decided yet|must be scoped|UNKNOWN|Error"
 	REQUIRES ltlsynt)
 # The request i1[t] is read at the step that chooses y, and a later output
 # answers it: echoing the input wins. Read again under F it would ask
 # o1 = i1 at the reply step.
 add_repl_test(quantifier_under_temporal-guard_keeps_its_step_realizable
 	"realizable G(ex y:bv[1] (y = i1[t]:bv[1] && F(o1[t]:bv[1] = y)))" "%1: T[\r\n]"
-	NO_TRACE FAIL_REGEX "%1: F|could not be decided|UNKNOWN|Error"
+	NO_TRACE FAIL_REGEX "%1: F|could not be decided|not decided yet|UNKNOWN|Error"
 	REQUIRES ltlsynt)
 # o1 alternates and o2 is its complement: o2 takes o1's value of each step at
 # the next one, while never equal to o1. With o1[t] read under F the two
@@ -255,30 +255,30 @@ add_repl_test(quantifier_under_temporal-guard_keeps_its_step_realizable
 add_repl_test(quantifier_under_temporal-witness_answered_later_realizable
 	"realizable G(ex x:bv[1] (x = o1[t]:bv[1] && F(o2[t]:bv[1] = x))) && G(o2[t]:bv[1] != o1[t]:bv[1])"
 	"%1: T[\r\n]"
-	NO_TRACE FAIL_REGEX "%1: F|could not be decided|UNKNOWN|Error"
+	NO_TRACE FAIL_REGEX "%1: F|could not be decided|not decided yet|UNKNOWN|Error"
 	REQUIRES ltlsynt)
 # o2 keeps o1's value of each step from that step on: o1 is constant, and
 # cannot be both 0 and 1.
 add_repl_test(quantifier_under_temporal-kept_witness_unrealizable
 	"realizable G(ex x:bv[1] (o1[t]:bv[1] = x && G(o2[t]:bv[1] = x))) && F(o1[t]:bv[1] = 0) && F(o1[t]:bv[1] = 1)"
 	"%1: F[\r\n]"
-	NO_TRACE FAIL_REGEX "%1: T|could not be decided|UNKNOWN|Error"
+	NO_TRACE FAIL_REGEX "%1: T|could not be decided|not decided yet|UNKNOWN|Error"
 	REQUIRES ltlsynt)
 # Quantifiers on both sides of G and F: for every x the output shows x
 # again and again.
 add_repl_test(quantifier_under_temporal-alternation_realizable
 	"realizable all x:bv[1] (G(ex y:bv[1] (F(all z:bv[1] ((z = x -> o1[t]:bv[1] = z) && y = x)))))"
 	"%1: T[\r\n]"
-	NO_TRACE FAIL_REGEX "%1: F|could not be decided|must be scoped|UNKNOWN|Error"
+	NO_TRACE FAIL_REGEX "%1: F|could not be decided|not decided yet|must be scoped|UNKNOWN|Error"
 	REQUIRES ltlsynt)
 add_repl_test(quantifier_under_temporal-all_under_always_over_sometimes_realizable
 	"realizable G(all x:bv[1] (F(o1[t]:bv[1] = x)))" "%1: T[\r\n]"
-	NO_TRACE FAIL_REGEX "%1: F|could not be decided|UNKNOWN|Error"
+	NO_TRACE FAIL_REGEX "%1: F|could not be decided|not decided yet|UNKNOWN|Error"
 	REQUIRES ltlsynt)
 # sat reads the same formula: each of four values eventually.
 add_repl_test(quantifier_under_temporal-all_over_sometimes_sat
 	"sat all x:bv[2] (F(o1[t]:bv[2] = x))" "%1: T[\r\n]"
-	NO_TRACE FAIL_REGEX "%1: F|could not be decided|must be scoped|UNKNOWN|Error"
+	NO_TRACE FAIL_REGEX "%1: F|could not be decided|not decided yet|must be scoped|UNKNOWN|Error"
 	REQUIRES ltlsynt)
 # normalize gives the instances.
 add_repl_test(quantifier_under_temporal-all_over_sometimes_normalized
@@ -289,22 +289,22 @@ add_repl_test(quantifier_under_temporal-all_over_sometimes_normalized
 add_repl_test(quantifier_under_temporal-all_over_sometimes_runs
 	"run 4 steps all x:bv[1] (F(o1[t]:bv[1] = x))"
 	"o1\\[3\\] := "
-	NO_TRACE FAIL_REGEX "not executable|could not be decided|must be scoped|UNKNOWN|Error"
+	NO_TRACE FAIL_REGEX "not executable|could not be decided|not decided yet|must be scoped|UNKNOWN|Error"
 	REQUIRES ltlsynt)
 
 # The exchanges hold for every type: over sbf and qlt the quantifier moves
 # under the operator, where quantifier elimination decides it.
 add_repl_test(quantifier_under_temporal-sbf_all_over_always_unrealizable
 	"realizable all x:sbf (G(o1[t]:sbf = x))" "%1: F[\r\n]"
-	NO_TRACE FAIL_REGEX "%1: T|could not be decided|must be scoped|UNKNOWN|Error"
+	NO_TRACE FAIL_REGEX "%1: T|could not be decided|not decided yet|must be scoped|UNKNOWN|Error"
 	REQUIRES ltlsynt)
 add_repl_test(quantifier_under_temporal-qlt_ex_over_sometimes_sat
 	"sat G(ex x:qlt (F(o1[t]:qlt = x)))" "%1: T[\r\n]"
-	NO_TRACE FAIL_REGEX "%1: F|could not be decided|UNKNOWN|Error"
+	NO_TRACE FAIL_REGEX "%1: F|could not be decided|not decided yet|UNKNOWN|Error"
 	REQUIRES qlt ltlsynt)
 # A quantifier over sbf that no exchange moves gets no verdict.
 add_repl_test(quantifier_under_temporal-sbf_all_over_sometimes_no_verdict
-	"realizable G(all x:sbf (F(o1[t]:sbf = x)))" "could not be decided"
+	"realizable G(all x:sbf (F(o1[t]:sbf = x)))" "not decided yet: a quantifier around this temporal operator"
 	NO_TRACE FAIL_REGEX "%[0-9]+: [TF]|Aborted|core dumped")
 
 # The expansion over 2^32 values stops at a limit the user set, with that
@@ -312,5 +312,5 @@ add_repl_test(quantifier_under_temporal-sbf_all_over_sometimes_no_verdict
 add_repl_test(quantifier_under_temporal-wide_expansion_reaches_a_user_limit
 	"realizable all x:bv[32] (F(o1[t]:bv[32] = x))" "(time|memory) limit"
 	FLAGS --time-limit 2 --memory-limit 300
-	NO_TRACE FAIL_REGEX "%[0-9]+: [TF]|could not be decided|must be scoped|UNKNOWN|Aborted|core dumped"
+	NO_TRACE FAIL_REGEX "%[0-9]+: [TF]|could not be decided|not decided yet|must be scoped|UNKNOWN|Aborted|core dumped"
 	TIMEOUT 120)

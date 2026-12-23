@@ -203,11 +203,11 @@ add_repl_test(set_cmd-ltl_propositions_subformulas
 	"set ltl-propositions subformulas. get ltl-propositions"
 	"ltl-propositions: *subformulas\n.*ltl-propositions: *subformulas")
 add_repl_test(set_cmd-ltl_propositions_bad_word "set ltl-propositions terms"
-	"does not take the value \\(name=ltl-propositions value=terms\\)"
+	"does not take the value \\(name=ltl-propositions value=terms expected=[^)]*subformulas[^)]*\\)"
 	NO_FAIL_REGEX)
 add_repl_test(help_set_lists_ltl_propositions "help set" "ltl-propositions")
 add_repl_test(set_cmd-ltl_export_strategy_bad_word "set ltl-export-strategy bogus"
-	"does not take the value \\(name=ltl-export-strategy value=bogus\\)" NO_FAIL_REGEX)
+	"does not take the value \\(name=ltl-export-strategy value=bogus expected=[^)]*hoa[^)]*\\)" NO_FAIL_REGEX)
 add_repl_test(get_cmd-ltl_mealy_max_states "get ltl-mealy-max-states" "ltl-mealy-max-states: *0")
 add_repl_test(set_cmd-ltl_mealy_max_states "set ltl-mealy-max-states 0" "ltl-mealy-max-states: *0")
 add_repl_test(get_cmd-ltl_mealy_max_edges "get ltl-mealy-max-edges" "ltl-mealy-max-edges: *0")

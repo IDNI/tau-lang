@@ -30,14 +30,14 @@ constant_error(qlt_infinity_singleton qlt "inf"
 constant_error(qlt_negative_infinity_singleton qlt "-inf"
 	"An infinity is not a qlt singleton \\(value=-inf\\)")
 constant_error(qlt_names_its_type qlt "3/0"
-	"parsing a constant failed for its type \\(value=3/0 type name=:qlt")
+	"Unable to parse { 3/0 } as a constant of type qlt")
 
 # A constant its own type refuses names that type alone: the types of the
 # pack are listed only for a type the pack does not have.
 add_repl_test(constant_error-owned_type_lists_no_pack_types
 	"n o1[t]:bv[8] = {300}:bv[8]"
-	"parsing a constant failed for its type \\(value=300 type name=:bv\\[8\\]\\)"
-	FAIL_REGEX "expected=" NO_TRACE FLAGS --color false REQUIRES bv)
+	"Unable to parse { 300 } as a constant of type bv\\[8\\], which is a number from 0 to 255"
+	FAIL_REGEX "expected=|failed for its type" NO_TRACE FLAGS --color false REQUIRES bv)
 
 constant_error(qint_interval_not_rational qint "[1/0,2)"
 	"Not a rational in a qint interval \\(value=1/0\\)")

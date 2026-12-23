@@ -202,6 +202,11 @@ struct ba_descriptor<sbf_ba, node<PackBAs...>>
 		return literal_incomplete_with<sbf_parser>(src);
 	}
 
+	/** @brief What a constant of the type is, for a refused one. */
+	static std::string constant_form(tref) {
+		return "0, 1, or an expression over names such as a & b'";
+	}
+
 	/** @brief @p cst's own sbf BDD value, spelled for generated C++. */
 	static result<std::optional<std::string>> codegen_constant_expr(tref cst) {
 		return sbf_codegen_constant_expr<node_t>(cst);

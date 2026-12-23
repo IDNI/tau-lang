@@ -522,6 +522,15 @@ concept ba_has_literal_incomplete = ba_has_descriptor_v<Node, BA>
 		{ ba_descriptor<BA, Node>::literal_incomplete(s) }
 			-> std::convertible_to<bool>; };
 
+/// @brief @p BA says what a constant of a type of its is, for the message
+/// that refuses a text as one: `constant_form(type)`, a phrase such as
+/// "a number from 0 to 15".
+template <typename Node, typename BA>
+concept ba_has_constant_form = ba_has_descriptor_v<Node, BA>
+	&& requires(tref t) {
+		{ ba_descriptor<BA, Node>::constant_form(t) }
+			-> std::convertible_to<std::string>; };
+
 /**
  * @brief `true` when the value of a constant of @p BA can depend on the
  * uninterpreted constants it reads: `zero_condition(x)` gives the formula

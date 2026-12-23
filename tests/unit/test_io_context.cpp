@@ -982,7 +982,7 @@ TEST_SUITE("adt tuple streams") {
 			}), layout);
 		auto leaf = reader.leaf(0, { dict("a") });
 		CHECK(!leaf.has_value());
-		CHECK(report_mentions(leaf.report(), "ADT wire"));
+		CHECK(report_mentions(leaf.report(), "tuple value"));
 	}
 
 	// Regression test for a High review finding: read_time_point used to

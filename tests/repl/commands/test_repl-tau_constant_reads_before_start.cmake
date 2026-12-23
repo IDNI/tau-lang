@@ -220,12 +220,12 @@ set(_before_start_running "G(o3[t]:bv[2] = 0 && o5[t]:tau = 1 && o6[t]:tau = thi
 add_repl_test(tau_constant_reads_before_start-driver_replaced
 	"run 5 steps ${_before_start_running} && ${_before_start_driver}"
 	"o3\\[4\\] := 3" NO_TRACE
-	FAIL_REGEX "${_before_start_fail}|no update candidate was accepted"
+	FAIL_REGEX "${_before_start_fail}|the update is not accepted"
 	REQUIRES ltlsynt bv)
 add_repl_test(tau_constant_reads_before_start-driver_replaced_pinned
 	"run 5 steps ${_before_start_running} && ${_before_start_driver} && o7[4]:bv[1] = 0"
 	"o3\\[4\\] := 3" NO_TRACE
-	FAIL_REGEX "${_before_start_fail}|no update candidate was accepted"
+	FAIL_REGEX "${_before_start_fail}|the update is not accepted"
 	REQUIRES ltlsynt bv)
 
 # A term of type tau is decided as `E != 0` by realizable, and run plays its

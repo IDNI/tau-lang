@@ -1576,6 +1576,7 @@ result<bool> is_non_temp_nso_satisfiable(tref n) {
 	if (!check_decided<node>("is_non_temp_nso_satisfiable", normalized)) {
 		// a call left undecided has no definition (refuse_unresolved_calls)
 		TAU_TRY(normalized, refuse_unresolved_calls<node>(normalized));
+		TAU_TRY(normalized, refuse_value_as_formula<node>(normalized, true));
 		return r.with_error(undecided_code<node>(normalized),
 			undecided_message<node>("satisfiability", normalized));
 	}
@@ -1612,6 +1613,7 @@ result<bool> is_non_temp_nso_unsat(tref n) {
 	if (!check_decided<node>("is_non_temp_nso_unsat", normalized)) {
 		// a call left undecided has no definition (refuse_unresolved_calls)
 		TAU_TRY(normalized, refuse_unresolved_calls<node>(normalized));
+		TAU_TRY(normalized, refuse_value_as_formula<node>(normalized, true));
 		return r.with_error(undecided_code<node>(normalized),
 			undecided_message<node>("unsatisfiability", normalized));
 	}
@@ -3280,7 +3282,8 @@ result<bool> is_valid(const rr<node>& all_rules) {
 			.find_top(is<node, tau::capture>))
 	{
 		return r.with_error(code::type_error,
-			"the main formula contains a relative offset",
+			"an index in a formula is a number, as in f[3](x): a letter "
+			"counts only in a definition, which binds it in its head",
 			{{label::value,
 				truncate_for_message(TAU_TO_STR(main_offsets))}});
 	}
@@ -3386,7 +3389,9 @@ result<bool> is_valid(const rr<node>& all_rules) {
 					return r.with_error(code::type_error,
 						"a recurrence relation depends on a "
 						"future state",
-						{{label::value, truncate_for_message(
+						{{label::name, truncate_for_message(
+							TAU_TO_STR(ref))},
+						 {label::value, truncate_for_message(
 							TAU_TO_STR(rel.second->get()))}});
 				if (c == lowest && right.first == left.first
 					&& same_but_first_offset(href, ref))
@@ -3418,7 +3423,9 @@ result<bool> is_valid(const rr<node>& all_rules) {
 					return r.with_error(code::type_error,
 						"a recurrence relation depends on a "
 						"future state",
-						{{label::value, truncate_for_message(
+						{{label::name, truncate_for_message(
+							TAU_TO_STR(ref))},
+						 {label::value, truncate_for_message(
 							TAU_TO_STR(rel.second->get()))}});
 				}
 			}
@@ -3518,6 +3525,10 @@ bool has_dependency_cycle(const rr<node>& nso_rr) {
 	return false;
 }
 
+/// Why a recurrence relation without a relative rule is not well-founded.
+inline constexpr std::string_view only_initial_rules
+	= "the recurrence relation has no rules other than initial conditions";
+
 /**
  * @internal
  * @brief Checks that a recurrence relation is well-founded.
@@ -3558,8 +3569,7 @@ bool is_well_founded(const rr<node>& nso_rr,
 	if (!has_relative_rule) {
 		LOG_DEBUG << "Recurrence relation is not well founded: it has only "
 			"initial conditions";
-		if (why) *why = "the recurrence relation has no rules other "
-			"than initial conditions";
+		if (why) *why = only_initial_rules;
 		return false;
 	}
 	if (has_dependency_cycle<node>(nso_rr)) {
@@ -3780,9 +3790,15 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 				truncate_for_message(TAU_TO_STR(form))}});
 	}
 
-	if (std::string why; !is_well_founded<node>(nso_rr, &why))
+	// `h(1)` of a relation with initial conditions alone
+	const std::string index_is_missing = "write the index of the call, as in "
+		"f[0](x): without one it asks for a fixed point, and "
+		+ std::string(only_initial_rules);
+	if (std::string why; !is_well_founded<node>(nso_rr, &why)) {
+		if (why == only_initial_rules) why = index_is_missing;
 		return r.with_error(code::type_error, why,
 			{{label::value, truncate_for_message(TAU_TO_STR(form))}});
+	}
 	// The relative rule must be one of the called relation: with initial
 	// conditions alone it has nothing to enumerate, whatever the relations
 	// it reaches have.
@@ -3797,8 +3813,7 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	};
 	if (call_sig && std::ranges::none_of(nso_rr.rec_relations,
 		is_own_relative_rule))
-			return r.with_error(code::type_error, "the recurrence "
-				"relation has no rules other than initial conditions",
+			return r.with_error(code::type_error, index_is_missing,
 				{{label::value, truncate_for_message(TAU_TO_STR(form))}});
 
 	// `nt` (the call site's type) must match every rule of this call's
@@ -4268,7 +4283,7 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 				heads += TAU_TO_STR(head->get());
 			}
 			return r.with_error(code::type_error,
-				"calculate_fixed_point: no recurrence rule applies "
+				"no recurrence rule applies "
 				"to the call past its fixed-offset rules; it does "
 				"not match its definitions (an index no rule "
 				"covers, such as one a rule would take below 0, "
@@ -4330,10 +4345,9 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 						continue;
 				const auto& rule = nso_rr.rec_relations[ri];
 				return r.with_error(code::type_error,
-					"calculate_fixed_point: a reference remains "
-					"after every rule was applied; the definition that "
-					"would expand it never matches it for the types of "
-					"its arguments (kind or type mismatch); giving up.",
+					"a call remains after every rule was applied: the "
+					"definition that would expand it takes arguments of "
+					"other types",
 					{{label::value, truncate_for_message(
 						TAU_TO_STR(call))},
 					 {label::expected, truncate_for_message(
@@ -4467,7 +4481,7 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	};
 	auto unsupported = [&](const std::string& why, tref call) {
 		return r.with_error(code::unsupported_operation,
-			"calculate_fixed_point: " + why,
+			"the recurrence cannot be computed: " + why,
 			{{label::value, truncate_for_message(TAU_TO_STR(call))},
 			 {label::name, truncate_for_message(TAU_TO_STR(form))}});
 	};
@@ -4872,7 +4886,7 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 			// are, and the state decides it as before.
 			if (tref oc = open_call_in(v))
 				return r.with_error(code::type_error,
-					"calculate_fixed_point: no rule of the "
+					"no rule of the "
 					"recurrence applies to a call it makes, at "
 					"the indexes past its fixed-index rules, and "
 					"the value of the call depends on it; the "
