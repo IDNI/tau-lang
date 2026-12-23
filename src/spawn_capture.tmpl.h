@@ -32,6 +32,7 @@
 #include <windows.h>
 #else
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <spawn.h>
 #include <sys/wait.h>
@@ -127,6 +128,15 @@ private:
 	std::condition_variable cv_;
 	bool stopped_ = false;
 };
+
+// The report of a child ended because the work beside it made its answer
+// unnecessary (spawn_options::meanwhile).
+inline result<std::string> spawn_not_needed(result<std::string>&& r,
+	const std::string& name)
+{
+	return std::move(r).with_error(code::runtime_error, "the command was ended: "
+		"its answer is not needed any more", {{label::name, name}});
+}
 
 // ── spawn_capture ────────────────────────────────────────────────────────
 
@@ -436,7 +446,18 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 	std::string out;
 	char buf[4096];
 	DWORD got = 0;
+	bool unneeded = false;
 	try {
+		// a pipe whose writers are gone cannot be looked into
+		if (opts.meanwhile && opts.meanwhile([&] {
+			DWORD ready = 0;
+			return !PeekNamedPipe(rd, nullptr, 0, nullptr, &ready, nullptr)
+				|| ready > 0; }))
+		{
+			unneeded = true;
+			if (!job || !TerminateJobObject(job, 128 + 15))
+				TerminateProcess(pi.hProcess, 128 + 15);
+		}
 		for (;;) {
 			if (!ReadFile(rd, buf, sizeof(buf), &got, nullptr)
 				|| got == 0)
@@ -444,8 +465,8 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 			out.append(buf, buf + got);
 		}
 	} catch (...) {
-		// the output does not fit: the child ends, with its job, and the
-		// watchdog with it
+		// the output does not fit, or the work beside the child ended with
+		// an exception: the child ends, with its job, and the watchdog with it
 		if (!job || !TerminateJobObject(job, 128 + 15))
 			TerminateProcess(pi.hProcess, 128 + 15);
 		CloseHandle(rd);
@@ -480,6 +501,7 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 			<< limit_message(k);
 		reach_limit(k);
 	}
+	if (unneeded) return spawn_not_needed(std::move(r), argv[0]);
 	if (watchdog_fired.load())
 		return r.with_error(code::runtime_error,
 			"the command was killed by the timeout watchdog",
@@ -879,7 +901,15 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 	// Drain pipe.
 	std::string out;
 	std::array<char, 4096> buf;
+	bool unneeded = false;
 	try {
+		if (opts.meanwhile && opts.meanwhile([&] {
+			pollfd p{ pipefd[0], POLLIN, 0 };
+			return ::poll(&p, 1, 0) > 0; }))
+		{
+			unneeded = true;
+			::kill(-pid, SIGKILL);
+		}
 		for (;;) {
 			ssize_t n = ::read(pipefd[0], buf.data(), buf.size());
 			if (n > 0) out.append(buf.data(), buf.data() + n);
@@ -888,8 +918,9 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 			else break;
 		}
 	} catch (...) {
-		// the output does not fit: the child's group ends, the watchdog
-		// stops, and the child is reaped
+		// the output does not fit, or the work beside the child ended with
+		// an exception: the child's group ends, the watchdog stops, and the
+		// child is reaped
 		::kill(-pid, SIGKILL);
 		::close(pipefd[0]);
 		done.stop();
@@ -934,6 +965,7 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 			<< limit_message(k);
 		reach_limit(k);
 	}
+	if (unneeded) return spawn_not_needed(std::move(r), argv[0]);
 	if (fired.load())
 		return r.with_error(code::runtime_error,
 			"the command was killed by the timeout watchdog",
