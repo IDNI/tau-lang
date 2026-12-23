@@ -3972,7 +3972,13 @@ struct data_game_strategy {
 					names.insert(streams[s].name);
 			return names;
 		}
-		auto add = [&](size_t a) {
+		// many edges read few atoms
+		std::vector<bool> read(view->atoms.size());
+		for (const auto& e : machine[p.state]) {
+			for (auto [a, _] : e.guard) read[a] = true;
+			for (size_t a : e.out) read[a] = true;
+		}
+		for (size_t a = 0; a < read.size(); ++a) if (read[a])
 			for (tref x : tau::get(view->atoms[a].first).select_top(
 				is_child<node, tau::io_var>))
 				if (get_io_var_shift<node>(x) == 0) {
@@ -3980,11 +3986,6 @@ struct data_game_strategy {
 					if (it != index.end() && streams[it->second].input)
 						names.insert(it->first);
 				}
-		};
-		for (const auto& e : machine[p.state]) {
-			for (auto [a, _] : e.guard) add(a);
-			for (size_t a : e.out) add(a);
-		}
 		return names;
 	}
 
