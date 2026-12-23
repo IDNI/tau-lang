@@ -311,6 +311,9 @@ result<tref> expand_enclosing_definitions(tref root, io_context<node>* ctx) {
 				// when the hooks fold the offset of each call
 				// (is_tau_closed).
 				use_hooks_guard<node> hooks_on(true);
+				// a body the calls bring in is a part of the constant
+				// (apply_defs_to_constant)
+				tau_constant_shift_scope constant_shift(true);
 				TAU_TRY(tref inner, nso_rr_apply<node>(*literal));
 				if (!tau::get(inner).find_top(is<node, tau::ref>)) continue;
 				rr<node> outer(rules, tau::geth(inner));
