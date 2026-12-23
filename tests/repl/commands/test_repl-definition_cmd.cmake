@@ -1592,3 +1592,49 @@ foreach(_case "called|p() := always o2[t]:bv[2] <= o3[t+1]:bv[2]|p()"
 		FAIL_REGEX "no update was performed|no program|rror|Assertion|Aborted"
 		REQUIRES bv)
 endforeach()
+# An input of type tau that reads a constant the run has chosen through a definition
+# of the session is the input with the body written out: the body is typed with it,
+# and a stream both name is one stream.
+foreach(_case
+	"signed|p() := (G o1[t] >= 0) && o9[0]:sbf = <:c>:sbf|p() && o1[0]:int[4] = {-1}:int[4]|F"
+	"signed_met|p() := (G o1[t] >= 0) && o9[0]:sbf = <:c>:sbf|p() && o1[0]:int[4] = {1}:int[4]|always"
+	"order|p() := (G o1[t] <= o2[t]) && o9[0]:sbf = <:c>:sbf|p() && ${_2_1}|F"
+	"order_met|p() := (G o1[t] <= o2[t]) && o9[0]:sbf = <:c>:sbf|p() && ${_1_2}|always"
+	"typed|p() := (G o1[t]:bv[2] = 0) && o9[0]:sbf = <:c>:sbf|p() && o1[0]:bv[2] = {1}:bv[2]|F"
+	"typed_met|p() := (G o1[t]:bv[2] = 0) && o9[0]:sbf = <:c>:sbf|p() && o1[1]:bv[2] = 0|always"
+	"ahead|p() := (G o1[t+1]:bv[2] = 0) && o9[0]:sbf = <:c>:sbf|p() && o1[1]:bv[2] = {1}:bv[2]|F"
+	"ahead_met|p() := (G o1[t+1]:bv[2] = 0) && o9[0]:sbf = <:c>:sbf|p() && o1[0]:bv[2] = {1}:bv[2]|always"
+	"same_stream|p() := o9[0]:sbf = <:c>:sbf|p() && o9[0]:sbf = 1|F"
+	"same_stream_met|p() := o9[0]:sbf = <:c>:sbf|p() && o9[0]:sbf = 0|always"
+	"argument|p(x) := x = <:c>:sbf|p(o9[0]:sbf) && o9[0]:sbf = 1|F"
+	"indexed|p[0](x:sbf) := x = <:c>:sbf. p[n](x:sbf) := p[n-1](x)|p[2](o9[0]:sbf) && o9[0]:sbf = 1|F"
+	"indexed_met|p[0](x:sbf) := x = <:c>:sbf. p[n](x:sbf) := p[n-1](x)|p[2](o9[0]:sbf) && o9[0]:sbf = 0|always"
+	"through_another|q() := o9[0]:sbf = <:c>:sbf. p() := q()|p() && o9[0]:sbf = 1|F"
+	"own_definition|p() := T|q() := o9[0]:sbf = <:c>:sbf. q() && o9[0]:sbf = 1|F"
+	"own_beside_a_session_one|p() := G o1[t]:bv[2] = 0|q() := o9[0]:sbf = <:c>:sbf. q() && p() && o1[0]:bv[2] = {1}:bv[2]|F")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _def)
+	list(GET _case 2 _input)
+	list(GET _case 3 _value)
+	add_multiline_repl_test(definitions-chosen_constant_in_an_input_${_name}
+		"o5\\[0\\] := ${_value}"
+		STDIN "${_def}.\\nrun 2 steps G(o5[t]:tau = i1[t]:tau && o6[t]:sbf = <:c>:sbf) && <:c>:sbf = 0\\n${_input}\\nF\\nq\\nq\\n"
+		FAIL_REGEX "Failed to read step input|rror|Assertion|Aborted"
+		REQUIRES bv)
+endforeach()
+# A call that is not written out where the constant has its value is refused: it
+# would be expanded later with the constant free.
+foreach(_case
+	"block|p() := o9[0]:sbf = <:c>:sbf|o7[0]:tau = { p() && o9[0]:sbf = 1 }:tau"
+	"block_negated|p() := o9[0]:sbf = <:c>:sbf|o7[0]:tau = { !p() && o9[0]:sbf = 0 }:tau"
+	"index_of_its_own|p[0](x:sbf) := x = <:c>:sbf. p[n](x:sbf) := p[n-1](x)|p[0](x:sbf) := x = 1. p[2](o9[0]:sbf) && o9[0]:sbf = 1")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _def)
+	list(GET _case 2 _input)
+	add_multiline_repl_test(definitions-chosen_constant_in_an_input_${_name}_refused
+		"could not be read at the value the run chose"
+		STDIN "${_def}.\\nrun 2 steps G(o5[t]:tau = i1[t]:tau && o6[t]:sbf = <:c>:sbf) && <:c>:sbf = 0\\n${_input}\\no8[0]:sbf = 0\\nq\\nq\\n"
+		FAIL_REGEX "o5\\[0\\] := (always )?(o7|o9)|Assertion|Aborted" REQUIRES bv)
+endforeach()

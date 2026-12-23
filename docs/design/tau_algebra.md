@@ -123,6 +123,11 @@ typed formula (`apply_session_defs_to_constant`). The other hooks run: an indexe
 definition, or one that calls itself, ends only because they fold. The memos of the
 rules are kept apart by it (`hooks_state`).
 
+An input of a run is a constant too. The definitions of the session it calls are joined
+to it and typed and classified with it (`input_with_definitions`), also where they read a
+constant the run has chosen, whose value then stands in their bodies
+(`input_definitions_at_the_values`).
+
 `main` beside an expression is only the Boolean combination of the formulas. It
 decides nothing except in that last case.
 
