@@ -677,6 +677,7 @@ std::string with_names_marked(const std::string& text,
 			before.definitions.emplace(rr_dict_name(sig.name),
 				sig.arg_arity);
 		}
+	for (const auto n : node::ba::type_names()) before.types.emplace_back(n);
 	return mark_names(text, [context](std::string_view name) {
 		return context && context->declared.contains(std::string(name)); },
 		before);

@@ -34,6 +34,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace idni::tau_lang {
 
@@ -65,7 +66,10 @@ static_assert(letters.size() == marks.size());
 /// The mark of the '.' in a number that stands without braces, `0.5`: any other
 /// '.' can end a definition, a statement or a command.
 inline constexpr char decimal_point = '\x1c';
-static_assert(marks.find(decimal_point) == marks.npos);
+/// The mark of a ':' that a type follows, in a text with a conditional.
+inline constexpr char type_colon = '\x1d';
+static_assert(marks.find(decimal_point) == marks.npos
+	&& marks.find(type_colon) == marks.npos);
 /// What stands for a mark that the text itself holds.
 inline constexpr char foreign = '\x7f';
 
@@ -159,6 +163,7 @@ inline std::string mark_declared_names(const std::string& written,
 	for (size_t i = out.find_first_of(marks); i != out.npos;
 		i = out.find_first_of(marks, i + 1)) out[i] = foreign;
 	std::ranges::replace(out, decimal_point, foreign);
+	std::ranges::replace(out, type_colon, foreign);
 	std::optional<declared_name_set> here;
 	for (size_t open = text.find('['); open != text.npos;
 		open = text.find('[', open + 1))
@@ -200,6 +205,34 @@ inline void mark_decimal_points(const std::string& written, std::string& out) {
 		if (at < i && std::all_of(text.begin() + at, text.begin() + i, is_digit)
 			&& !(at > 0 && out[at - 1] == decimal_point))
 				out[i] = decimal_point;
+	}
+}
+
+/// Puts the mark @ref declared_names_detail::type_colon into @p out, a copy of
+/// @p written with other marks, for each ':' directly before one of the names
+/// @p types. A conditional `a ? b : c` has a ':' of its own, and what follows the
+/// one of a type can be read as its last part: in `a ? r = {2}:bv[2] : r = {3}` the
+/// stream `bv` at step 2, of a type `r`. Only a text with a '?' is marked.
+/// `<a:sbf>` is the name of a constant.
+inline void mark_type_colons(const std::string& written, std::string& out,
+	const std::vector<std::string_view>& types)
+{
+	using namespace declared_names_detail;
+	const std::string text = outside_constants(written);
+	if (text.find('?') == text.npos) return;
+	for (size_t at = text.find(':'); at != text.npos;
+		at = text.find(':', at + 1))
+	{
+		size_t from = at, end = at + 1;
+		while (end < text.size() && in_word(text[end])) ++end;
+		if (std::ranges::find(types, std::string_view(text).substr(at + 1,
+			end - at - 1)) == types.end()) continue;
+		while (from > 0 && in_word(text[from - 1])) --from;
+		while (from > 0 && is_space(text[from - 1])) --from;
+		while (end < text.size() && is_space(text[end])) ++end;
+		if (from > 0 && text[from - 1] == '<' && end < text.size()
+			&& text[end] == '>') continue;
+		out[at] = type_colon;
 	}
 }
 
@@ -314,6 +347,8 @@ inline definition_names value_definitions_in(const std::string& text) {
 struct names_before {
 	declared_name_set streams{};
 	definition_names definitions{};
+	/// The names of the types of the algebras.
+	std::vector<std::string_view> types{};
 
 	/// Adds what @p text states.
 	void add(const std::string& text) {
@@ -326,7 +361,8 @@ struct names_before {
  * @brief @p text with a mark for the first letter of each declared stream's name
  * that starts like an operator (@ref mark_declared_names) and of each call of a
  * definition that has the name of a value operation, and for the '.' of each
- * number (@ref mark_decimal_points).
+ * number (@ref mark_decimal_points) and the ':' of a type in a conditional
+ * (@ref mark_type_colons).
  * @param text The text to parse.
  * @param declared Whether a stream is declared before @p text.
  * @param before What else the text can name.
@@ -339,6 +375,7 @@ inline std::string mark_names(const std::string& text,
 	std::string out = mark_declared_names(text, [&](std::string_view name) {
 		return before.streams.contains(name) || declared(name); });
 	mark_decimal_points(text, out);
+	mark_type_colons(text, out, before.types);
 	const definition_names here = value_definitions_in(text);
 	if (here.empty() && before.definitions.empty()) return out;
 	calls_read_otherwise(text, [&](size_t at, std::string_view name,
@@ -357,6 +394,7 @@ inline std::string unmarked(std::string text) {
 	for (char& c : text)
 		if (const size_t i = marks.find(c); i != marks.npos) c = letters[i];
 		else if (c == decimal_point) c = '.';
+		else if (c == type_colon) c = ':';
 	return text;
 }
 

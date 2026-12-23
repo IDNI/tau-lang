@@ -797,3 +797,7 @@ bf_and_first           => bare_term.
 bf_cast_oprnd          => bare_constant | bare_neg.
 bf_text_operand        => bare_factor.
 bf_open_first          => bare_factor _ ('|' | '^' | '&') _ bf_open_first.
+
+# The ':' of a type in a text with a conditional, marked before the parse: in
+# `a ? r = {2}:bv[2] : r = {3}` it is not the ':' of the conditional.
+typed                  => _ '\x1d' _ type_ref.

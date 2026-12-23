@@ -161,3 +161,22 @@ TEST_CASE("the point of a number") {
 		"{0.5}:f16", "a := in file(\"v1.2\").", "# 0.5", "x_1.5", ".5" })
 		CHECK( points(s) == s );
 }
+
+TEST_CASE("the ':' of a type beside a conditional") {
+	auto colons = [](const char* s) {
+		names_before before;
+		before.types = { "bv", "sbf", "f16" };
+		std::string m = mark_names(s, [](std::string_view) { return false; },
+			before);
+		CHECK( unmarked(m) == s );
+		for (char& c : m) if (c == '\x1d') c = '^';
+		return m;
+	};
+	CHECK( colons("a = 0 ? r = {2}:bv[2] : r = 0:sbf")
+		== "a = 0 ? r = {2}^bv[2] : r = 0^sbf" );
+	CHECK( colons("x:f16 = 0?y=0:z=0") == "x^f16 = 0?y=0:z=0" );
+	for (const char* s : { "r = {2}:bv[2]", "a ? <b:sbf> = 0 : < c:sbf > = 0",
+		"a ? b = 0 : bv[2] = 0", "a ? b = 0:bvs[2] = 0", "{ a ? b:sbf : c }:tau",
+		"a # ? b:sbf" })
+		CHECK( colons(s) == s );
+}
