@@ -5009,12 +5009,14 @@ struct data_game_step_provider : step_provider<node> {
 	// other streams starts from, prior[s][k-1] the value of its stream s
 	// k steps before: from the first of `parts` that plays a stream of
 	// that name and type, the values its strategy started from before its
-	// first step, else from memory; 0 for a stream no part has. nullopt
-	// when one is not known.
+	// first step, else from memory; 0 for a stream no part has and, with
+	// @p zero_before_start, for a step before step 0. nullopt when one is
+	// not known.
 	static std::optional<std::vector<std::vector<tref>>> prior_values_of(
 		const std::vector<const data_game_step_provider*>& parts,
 		const data_game_strategy<node>& next,
-		const assignment<node>& memory, int_t time_point)
+		const assignment<node>& memory, int_t time_point,
+		bool zero_before_start)
 	{
 		std::vector<std::vector<tref>> prior(next.streams.size());
 		for (size_t s = 0; s < next.streams.size(); ++s) {
@@ -5031,19 +5033,24 @@ struct data_game_step_provider : step_provider<node> {
 			}
 			for (size_t k = 1; k <= next.depth; ++k) {
 				const int_t at = time_point - (int_t)k;
-				tref v = nullptr;
-				if (!player || at >= player->offset) {
+				tref v = player && at < player->offset
+					? player->strategy->value_before(player->at,
+						player_index, (size_t)(player->offset - at))
+					: nullptr;
+				// `next` can look back further than the strategy that
+				// plays: the run has those steps from before it
+				if (!v) {
 					auto it = memory.find(x.input
 						? build_in_var_at_n<node>(x.name, at, x.tid)
 						: build_out_var_at_n<node>(x.name, at, x.tid));
 					if (it != memory.end()) v = it->second;
-				} else v = player->strategy->value_before(player->at,
-					player_index, (size_t)(player->offset - at));
+				}
 				// a stream the run never had has no value before the
 				// revision; it takes 0 there, as value_of gives an
 				// output no solution names. No comparison of the update
 				// depends on it (decide_missing_reads_)
-				if (!v && !known) v = build_bf_f_type<node>(x.tid);
+				if (!v && (!known || (zero_before_start && at < 0)))
+					v = build_bf_f_type<node>(x.tid);
 				if (!v) return std::nullopt;
 				prior[s].push_back(v);
 			}
@@ -5052,9 +5059,11 @@ struct data_game_step_provider : step_provider<node> {
 	}
 	std::optional<std::vector<std::vector<tref>>> prior_values(
 		const data_game_strategy<node>& next,
-		const assignment<node>& memory, int_t time_point) const
+		const assignment<node>& memory, int_t time_point,
+		bool zero_before_start) const
 	{
-		return prior_values_of({ this }, next, memory, time_point);
+		return prior_values_of({ this }, next, memory, time_point,
+			zero_before_start);
 	}
 
 	// values chosen at earlier steps, the latest last
@@ -5191,13 +5200,14 @@ struct composite_step_provider : step_provider<node> {
 	// data_game_step_provider::prior_values_of reads them over the parts.
 	std::optional<std::vector<std::vector<tref>>> prior_values(
 		const data_game_strategy<node>& next,
-		const assignment<node>& memory, int_t time_point) const
+		const assignment<node>& memory, int_t time_point,
+		bool zero_before_start) const
 	{
 		std::vector<const data_game_step_provider<node>*> ps;
 		ps.reserve(parts.size());
 		for (const auto& part : parts) ps.push_back(part.get());
 		return data_game_step_provider<node>::prior_values_of(ps, next,
-			memory, time_point);
+			memory, time_point, zero_before_start);
 	}
 
 	std::optional<trefs> read_set(const trefs& vars) const override {
@@ -11285,6 +11295,51 @@ result<tref> interpreter<node>::read_history(tref fm, int_t anchor) {
 	return r.with_value(out);
 }
 
+// @p fm with the always statements of a specification that reads ahead asked
+// from step @p from of the run on, in its text. Such a specification is
+// written with its statements delayed: `always o1[t+2] = 1` is `always o1[t] =
+// 1` started at step 2, and the run keeps the start beside the text. A revision
+// that is planned before that step decides the text alone, from its own step on,
+// so each conjunct gets the time constraint `[t <= from - 1]` as an
+// alternative. One that has it, as those of a specification that looks back do
+// (start_reads_at_zero), and one that reads fixed steps only stay as they are.
+template <NodeType node>
+static tref asked_from_step(tref fm, const int_t from) {
+	using tau = tree<node>;
+	auto relative = [](tref n) {
+		return is<node, tau::constraint>(n)
+			|| (is_child<node, tau::io_var>(n) && !is_io_initial<node>(n));
+	};
+	subtree_map<node, tref> started;
+	for (tref aw : tau::get(fm).select_top(
+		is_child<node, tau::wff_always>))
+	{
+		trefs cs;
+		::idni::tau_lang::gather_top_conjuncts<node>(tau::trim2(aw), cs);
+		for (tref& c : cs) {
+			if (!tau::get(c).find_top(relative)) continue;
+			const tref before = tau::build_wff_ctn_lteq(
+				tau::get(tau::ctnvar, relative_time_variable<node>(c)),
+				tau::get_num(static_cast<size_t>(from - 1)));
+			trefs ds;
+			for (trefs todo{ c }; !todo.empty(); ) {
+				tref d = todo.back();
+				todo.pop_back();
+				if (tau::get(d).child_is(tau::wff_or)) {
+					todo.push_back(tau::get(d)[0].second());
+					todo.push_back(tau::get(d)[0].first());
+				} else ds.push_back(d);
+			}
+			if (std::ranges::none_of(ds, [&](tref d) {
+				return tau::subtree_equals(d, before); }))
+					c = tau::build_wff_or(c, before);
+		}
+		started.emplace(aw, tau::build_wff_always(
+			tau::build_wff_and(cs)));
+	}
+	return started.empty() ? fm : rewriter::replace<node>(fm, started);
+}
+
 /** @internal @copydoc interpreter::plan_data_game_update @endinternal */
 template <NodeType node>
 result<typename interpreter<node>::update_plan>
@@ -11314,12 +11369,20 @@ result<typename interpreter<node>::update_plan>
 	// A goal the run has met is no obligation of the revision, as in
 	// plan_update (record_fulfilled_goals): matched before the constants
 	// are read, which can change the statement.
+	// A part the run has not begun to ask as a whole starts later than the
+	// revision; its text does not say so (asked_from_step).
 	auto running_safety_spec = [&]() {
 		auto spec = original_spec;
-		for (size_t i = 0; i < spec.size(); ++i)
-			for (htref& alt : spec[i].first)
-				alt = tree<node>::geth(drop_fulfilled_goals(
-					alt->get(), part_goal_start(i)));
+		for (size_t i = 0; i < spec.size(); ++i) {
+			const part_steps steps = part_steps_of(i);
+			for (htref& alt : spec[i].first) {
+				tref fm = drop_fulfilled_goals(alt->get(),
+					part_goal_start(i));
+				if (!steps.revised && steps.whole_from > (int_t)time_point)
+					fm = asked_from_step<node>(fm, steps.whole_from);
+				alt = tree<node>::geth(fm);
+			}
+		}
 		return read_chosen_constants<node>(spec_partition_fm(spec),
 			chosen);
 	};
@@ -12107,7 +12170,7 @@ result<typename interpreter<node>::update_plan>
 	// A safety run keeps the values it played, and a stream
 	// absent from them at every step is new to the run.
 	auto from_memory = [&](const data_game_strategy<node>& g,
-		const assignment<node>& played)
+		const assignment<node>& played, bool zero_before_start)
 		-> std::optional<std::vector<std::vector<tref>>>
 	{
 		std::vector<std::vector<tref>> prior(g.streams.size());
@@ -12126,20 +12189,31 @@ result<typename interpreter<node>::update_plan>
 						: build_out_var_at_n<node>(x.name, at, x.tid));
 					if (it != played.end()) v = it->second;
 				}
-				if (!v && !known) v = build_bf_f_type<node>(x.tid);
+				if (!v && (!known || (zero_before_start && at < 0)))
+					v = build_bf_f_type<node>(x.tid);
 				if (!v) return std::nullopt;
 				prior[s].push_back(v);
 			}
 		}
 		return prior;
 	};
-	// The values before the revision step a game reads.
-	auto prior_of = [&](const data_game_strategy<node>& g) {
+	// The values before the revision step the game @p g of the candidate
+	// @p fm reads, @p fm on the game's clock. The game keeps every stream
+	// for as many steps as the deepest read of any, so one that looks back
+	// past step 0 names steps of all streams that nothing asks for: they
+	// are 0 when no statement of @p fm depends on a read of a step that
+	// does not exist. Without a value there the revised specification
+	// would restart (below), and no rule of the run would be asked for as
+	// many steps as the update looks back.
+	auto prior_of = [&](const data_game_strategy<node>& g, tref fm) {
 		const assignment<node> played = played_before(g);
-		return comp
-			? comp->prior_values(g, played, (int_t)time_point)
-			: dg ? dg->prior_values(g, played, (int_t)time_point)
-			: from_memory(g, played);
+		const bool zero_before_start = (int_t)g.depth > (int_t)time_point
+			&& !decide_missing_reads_(fm).second;
+		return comp ? comp->prior_values(g, played, (int_t)time_point,
+				zero_before_start)
+			: dg ? dg->prior_values(g, played, (int_t)time_point,
+				zero_before_start)
+			: from_memory(g, played, zero_before_start);
 	};
 	// Whether the game @p g of the candidate @p fm, started from the values
 	// already played, could credit a goal with a witness that reads a step
@@ -12204,7 +12278,7 @@ result<typename interpreter<node>::update_plan>
 			&& !unrealizable;
 		if (time_point == 0) return won_from_step;
 		if (won_from_step) {
-			if (!prior_of(*won)) return true;
+			if (!prior_of(*won, rebased)) return true;
 		} else if (!unrealizable) return false;
 		std::shared_ptr<data_game_strategy<node>> continuous;
 		bool lost = false;
@@ -12221,7 +12295,7 @@ result<typename interpreter<node>::update_plan>
 		if (!won_from_step && continuous
 			&& reads_before_a_goal_start(*continuous, rebased)) return false;
 		if (again.has_value() && continuous)
-			if (auto from = prior_of(*continuous); from) {
+			if (auto from = prior_of(*continuous, rebased); from) {
 				auto from_played = continuous->start_from(*from);
 				if (!from_played.has_value()) return false;
 				started = from_played.value();
@@ -12230,7 +12304,7 @@ result<typename interpreter<node>::update_plan>
 			}
 		if (started) return true;
 		if (lost || !won_from_step) return false;
-		auto prior = prior_of(*won);
+		auto prior = prior_of(*won, rebased);
 		if (!prior) return true;
 		auto with_warm_up = won->start_from(*prior);
 		return with_warm_up.has_value() && with_warm_up.value();
@@ -12574,7 +12648,7 @@ result<typename interpreter<node>::update_plan>
 			}();
 			if (again.has_value() && continuous
 				&& !reads_before_a_goal_start(*continuous, rebased))
-				if (auto from = prior_of(*continuous); from) {
+				if (auto from = prior_of(*continuous, rebased); from) {
 					TAU_TRY(from_played, continuous->start_from(*from));
 				}
 			if (from_played) {
@@ -12621,7 +12695,7 @@ result<typename interpreter<node>::update_plan>
 			// safety run. The game with the warm-up of its lookbacks asks
 			// no clause at a step whose lookback reaches before the
 			// revision, and starts from values of its own.
-			auto prior = prior_of(*next);
+			auto prior = prior_of(*next, rebased);
 			if (!prior)
 				r.info("the revised specification reads a step the run "
 					"has no value of; it restarts, its game starting from "
@@ -12659,7 +12733,7 @@ result<typename interpreter<node>::update_plan>
 				};
 				bool started = false;
 				if (again.has_value() && continuous)
-					if (auto from = prior_of(*continuous); from) {
+					if (auto from = prior_of(*continuous, rebased); from) {
 						TAU_TRY(started, continuous->start_from(*from));
 						lost = !started && !predictive_loss();
 					}

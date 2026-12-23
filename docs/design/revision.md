@@ -117,6 +117,16 @@ leaves the revision number alone.
 
 - `phi * psi` implies `psi` at every step, the first ones included.
 - A part the update does not touch is not rebuilt: rebuilding restarts goals.
+- No rule of the run pauses because the update looks back. A game keeps every stream for
+  as many steps as the deepest read of any, so an update that looks back past step 0, or
+  past the revision before it, makes the game name steps that no statement asks for. The
+  first are 0 (nothing depends on them, [time.md](time.md)), the second are the values
+  the run played. Starting the game without them instead means its first steps ask no
+  statement at all: every rule is off and no input is read for as long as the update
+  looks back. That is left for a step the run played and no longer keeps.
+- The start of a specification that reads ahead (`always o1[t+2] = 1` runs as
+  `always o1[t] = 1` from step 2 on) stands beside its text. A revision planned before
+  that step writes it into the text, since the game it plays starts at once.
 - `ubt_ctn` (what is played) and `original_spec` (what was written) stay parallel, part
   by part and alternative by alternative.
 - An undecided check is not a refusal. When one candidate is undecided, no weaker one is

@@ -1730,7 +1730,10 @@ values already played if it is won from them. In an LTL revision, a
 proved loss from those values rules out the candidate. A loss in a game
 that requires predicting future inputs does not prove this. When a required
 lookback has no recorded value, the game restarts with its own initial
-values (see [Pointwise revision](#pointwise-revision)).
+values (see [Pointwise revision](#pointwise-revision)). A step before step 0
+is no such lookback: no statement depends on what it held, so an update that
+looks back further than the run has played leaves every other statement in
+force from the next step on.
 When the game shows that the running `sometimes` goals cannot be met along
 the update, they give way to it one at a time: in the order of the running
 specification, each goal is kept when the revision with it and the goals

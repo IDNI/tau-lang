@@ -808,3 +808,67 @@ foreach(_case "0|[01]" "1|1")
 		STDIN "run 3 steps G(u[t] = i1[t]) && G(o1[t]:bv[1] = 1 && o3[t]:bv[1] = o1[t]:bv[1])\\no1[0]:bv[1] = i2[0]:bv[1]\\nF\\n${_i}\\nF\\nq\\nq\\n"
 		FAIL_REGEX "no update was performed|Error|Assertion|Aborted" REQUIRES bv)
 endforeach()
+
+# An update that looks back leaves every other rule of the run in force from the
+# next step on, and every input is read (README, pointwise revision details:
+# "each clause of it is asked at every step from s+1 on"). The data game
+# decides an update that adds outputs under a time constraint, and it keeps
+# all streams for as many steps as the update looks back; where the run had no
+# value for one of those steps the revised game started without any, and its
+# first steps asked no rule and read no input. o5 = 1 is the rule the update
+# does not touch; every step up to the last one asks for i1 and plays o5 = 1.
+function(update_looks_back name program steps inputs expected)
+	add_multiline_repl_test(revision_pointwise-update_looks_back_${name}
+		"${expected}"
+		STDIN "run ${steps} steps G(u[t] = i1[t]) && ${program}\\n${inputs}q\\nq\\n"
+		FAIL_REGEX "o5\\[[0-9]+\\] := 0|no update was performed|No solution found|UNKNOWN|Error|Assertion|Aborted"
+		REQUIRES bv ${ARGN})
+endfunction()
+set(_rule "G(o5[t]:bv[1] = 1)")
+set(_back2 "G([t > 1] -> o4[t]:bv[1] = o4[t-2]:bv[1]')")
+set(_back4 "G([t > 3] -> o6[t]:bv[1] = o6[t-4]:bv[1]')")
+# Written at step 0 it reads o4[-1] at step 1, a step no statement asks for.
+# o4 is free at steps 1 and 2 and the complement of them at 3 and 4.
+update_looks_back(past_step_0 "${_rule}" 5 "${_back2}\\nF\\nF\\nF\\nF\\n"
+	"i1\\[1\\][^~]*(o4\\[1\\] := 0[^~]*i1\\[2\\][^~]*i1\\[3\\][^~]*o4\\[3\\] := 1|o4\\[1\\] := 1[^~]*i1\\[2\\][^~]*i1\\[3\\][^~]*o4\\[3\\] := 0)[^~]*i1\\[4\\][^~]*o5\\[4\\] := 1")
+# Written at step 1 it reads no step before step 0.
+update_looks_back(within_the_run "${_rule}" 5 "F\\n${_back2}\\nF\\nF\\nF\\n"
+	"i1\\[2\\][^~]*i1\\[3\\][^~]*i1\\[4\\][^~]*o5\\[4\\] := 1")
+# An update given while the first one still waits for its steps is heard.
+update_looks_back(the_next_update_is_heard "${_rule}" 5
+	"${_back2}\\nG(o8[t]:bv[1] = 1)\\nF\\nF\\nF\\n"
+	"o8\\[2\\] := 1[^~]*o8\\[3\\] := 1[^~]*o8\\[4\\] := 1")
+# A run of the data game from the start.
+update_looks_back(beside_a_goal "${_rule} && G F (o7[t]:bv[1] = 1)" 5
+	"${_back2}\\nF\\nF\\nF\\nF\\n"
+	"i1\\[1\\][^~]*i1\\[2\\][^~]*i1\\[3\\][^~]*i1\\[4\\][^~]*o5\\[4\\] := 1")
+# The second update looks back past the first one, to steps the run played.
+update_looks_back(past_the_update_before "${_rule}" 9
+	"F\\nF\\nF\\nF\\nG([t > 0] -> o8[t]:bv[1] = 1)\\n${_back4}\\nF\\nF\\nF\\n"
+	"o8\\[6\\] := 1[^~]*i1\\[7\\][^~]*o8\\[7\\] := 1[^~]*i1\\[8\\][^~]*o8\\[8\\] := 1")
+update_looks_back(past_the_update_before_beside_a_goal
+	"${_rule} && G F (o7[t]:bv[1] = 1)" 9
+	"F\\nF\\nF\\nF\\nG(o8[t]:bv[1] = 1)\\n${_back4}\\nF\\nF\\nF\\n"
+	"o8\\[5\\] := 1[^~]*o8\\[6\\] := 1[^~]*i1\\[7\\][^~]*o8\\[7\\] := 1[^~]*i1\\[8\\][^~]*o8\\[8\\] := 1")
+# Rules of the run that start at different steps: o5 = 1 from step 1 on, o4
+# from step 3 on, the update from step 2 on.
+add_multiline_repl_test(revision_pointwise-update_beside_rules_that_start_later
+	"o5\\[1\\] := 1[^~]*o5\\[2\\] := 1\n.*o6\\[2\\] := 1[^~]*o5\\[3\\] := 1\n.*o6\\[3\\] := 1[^~]*o5\\[4\\] := 1\n.*o6\\[4\\] := 1"
+	STDIN "run 5 steps G(u[t] = i1[t]) && G([t > 0] -> o5[t]:bv[1] = 1) && G([t > 2] -> o4[t]:bv[1] = o4[t-3]:bv[1]')\\nG([t > 0] -> o6[t]:bv[1] = 1)\\nF\\nF\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "o[56]\\[[234]\\] := 0|no update was performed|Error|Assertion|Aborted"
+	REQUIRES bv)
+# A rule that reads ahead runs as one that looks back and starts later. An
+# update written before that start leaves both the rule and its start as they
+# are: o4[t+2] = o4[t]' gives o4[2] and o4[4] from o4[0], and o4[0], o4[1]
+# are free.
+add_multiline_repl_test(revision_pointwise-update_before_a_read_ahead_starts
+	"(o4\\[0\\] := 0[^~]*o4\\[2\\] := 1\n.*o6\\[2\\] := 1[^~]*o4\\[4\\] := 0|o4\\[0\\] := 1[^~]*o4\\[2\\] := 0\n.*o6\\[2\\] := 1[^~]*o4\\[4\\] := 1)"
+	STDIN "run 5 steps G(u[t] = i1[t]) && G(o4[t+2]:bv[1] = o4[t]:bv[1]')\\nG([t > 0] -> o6[t]:bv[1] = 1)\\nF\\nF\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "o6\\[[234]\\] := 0|no update was performed|Error|Assertion|Aborted"
+	REQUIRES bv)
+# o4[t+3] = 1 asks o4 = 1 from step 3 on, also after an update at step 1.
+add_multiline_repl_test(revision_pointwise-update_before_a_rule_ahead_starts
+	"o4\\[3\\] := 1\n.*o6\\[3\\] := 1[^~]*o4\\[4\\] := 1\n.*o6\\[4\\] := 1[^~]*o4\\[5\\] := 1\n.*o6\\[5\\] := 1"
+	STDIN "run 6 steps G(u[t] = i1[t]) && G(o4[t+3]:bv[1] = 1)\\nF\\nG([t > 0] -> o6[t]:bv[1] = 1)\\nF\\nF\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "o4\\[[345]\\] := 0|o6\\[[345]\\] := 0|no update was performed|Error|Assertion|Aborted"
+	REQUIRES bv)
