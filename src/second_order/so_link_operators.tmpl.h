@@ -491,10 +491,23 @@ struct constant_operator_pass : operator_syntax<node> {
 		return named_value(name, k, arg, TAU_TO_STR(arg));
 	}
 
-	/// The operator of a fact: a name that no text can hold.
-	static constexpr const char* some = "@some";
-	/// What is true of the values of the constant @p k: an operator has them.
-	static tref fact(const constant& k) {
+	/// A name for the operator of a fact about the constants of @p n: one letter
+	/// and a number, which reads back in every mode of names, since a side of a
+	/// semantic operator is printed and read again (desugar_semantic_operators).
+	/// Nothing in @p n has it: a definition that an argument calls may be named
+	/// like a constant.
+	static std::string free_name(tref n) {
+		std::set<std::string> used;
+		for (tref x : tau::get(n).select_all(
+			is<node>({ tau::var_name, tau::sym })))
+				used.insert(tau::get(x).get_string());
+		size_t i = 1;
+		while (used.contains("h" + std::to_string(i))) ++i;
+		return "h" + std::to_string(i);
+	}
+	/// What is true of the values of the constant @p k: an operator, here called
+	/// @p some, has them.
+	static tref fact(const constant& k, const std::string& some) {
 		tref all = nullptr;
 		if (k.atoms) {
 			// any values at the atoms are those of a hemi or an xhemi
@@ -532,8 +545,9 @@ struct constant_operator_pass : operator_syntax<node> {
 	/// valid, a conjunct of any other formula.
 	tref with_facts(tref n, bool premise) {
 		tref facts = nullptr;
+		const std::string some = constants.empty() ? "" : free_name(n);
 		for (const auto& [name, k] : constants)
-			if (tref f = fact(k); f) facts = both(facts, f);
+			if (tref f = fact(k, some); f) facts = both(facts, f);
 		if (!facts) return n;
 		bool placed = false;
 		// the formula first: it tells the types of the constants
