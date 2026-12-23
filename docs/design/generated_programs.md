@@ -91,6 +91,11 @@ text could read back as another tree of the same set.
   gave one no value, because no part of the specification reads it, the program solves each
   step. When `run` builds no program and the table is that of the deciding game,
   `gen` names the chosen values in a warning and the program does not show them.
+- A value of type tau is read in a session that has read the specification. Its text can
+  name a stream the table does not play: one of another direction than its name says
+  (`i7:bv[1] := out console.`), one whose constraint normalization dropped, a member of a
+  tuple. `{always i7[t] = 0}` is 0 for an input `i7` and not for an output. So a table with
+  an input of type tau reads the specification at its start, and no other table does.
 - The type ids in a program are those of the process that generated it.
   `table::types` lists the registry in order, and the program registers the types in that
   order before it builds a term. A library that gives a type another id is refused at the

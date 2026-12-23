@@ -127,6 +127,19 @@ add_compile_same_test(compile_types-tau_untyped_stream_sometimes
 	EXPECT "o1[0] := always o2[t]:bv[8] = 0~o1[1] := always o2[t]:bv[8] = 1"
 	KIND TABLE)
 
+# so is one that only its declaration names (i7, an output here), one whose
+# atom normalization drops (i2), and a member of a tuple no atom reads (o.b)
+add_compile_same_test(compile_types-tau_declared_stream_sometimes
+	"i7:bv[1] := out console. (always (i1[t]:tau = 0 <-> o2[t]:bv[1] = 1)) && (sometimes o3[t]:bv[1] = 1)."
+	INPUT "{always i7[t] = 0.}~F" EXPECT "o2[0] := 0~o2[1] := 1" KIND TABLE)
+add_compile_same_test(compile_types-tau_dropped_stream_sometimes
+	"(always (i1[t]:tau = 0 <-> o2[t]:bv[1] = 1) && (always i2[t]:bv[1] = i2[t]:bv[1])) && (sometimes o3[t]:bv[1] = 1)."
+	INPUT "{always i2[t]:sbf = 0.}" KIND TABLE
+	ERROR "a stream has another type than the run gives it")
+add_compile_same_test(compile_types-tau_tuple_member_sometimes
+	"type P = {a: bv[8], b: sbf}. o:P := out console. (always (i1[t]:tau = 0 <-> o2[t]:bv[1] = 1) && (always o[t].a = 1)) && (sometimes o3[t]:bv[1] = 1)."
+	INPUT "{always o[t].b = 0.}~F" EXPECT "o2[0] := 0~o2[1] := 1" KIND TABLE)
+
 # functions, definitions, tuples, two types at once
 # f(1) = 1 makes f(x) at least x, so f(x) = 0 only for x = 0
 add_compile_same_test(compile_types-function_quantifier
