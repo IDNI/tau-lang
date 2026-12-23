@@ -506,7 +506,11 @@ result<tref> desugar_semantic_operators(tref root) {
 					[&](tref x) { return is_stream(tau::get(x)); }))
 				{
 					const auto& t = tau::get(v);
-					if (typed_child(t)) continue;
+					// a stream of a history entry prints
+					// the type its node has
+					if (typed_child(t) || (t.get_ba_type()
+						&& !is_untyped<node>(t.get_ba_type())))
+							continue;
 					const std::string name = get_var_name<node>(v);
 					auto it = types.find(name);
 					if (it == types.end()) continue;
@@ -518,13 +522,22 @@ result<tref> desugar_semantic_operators(tref root) {
 				return add.empty() ? leaf
 					: rewriter::replace<node>(leaf, add);
 			};
+			// A leaf that comes from a history entry is typed: a
+			// comparison of signed or floating-point values stands in it
+			// over the bits, and under `overflow off` its sums have
+			// their widths. Printed with every type the text has the
+			// operators as they are written.
+			auto leaf_text = [&](tref leaf) {
+				print_all_types_scope all_types;
+				return TAU_TO_STR(typed_leaf(leaf));
+			};
 			// the definitions of the specification, as source text
 			std::string defs_text;
 			if (tref sp = spec_of[top]) if (tref ds = tt(sp)
 				| tau::definitions | tt::ref)
 				for (tref d : tau::get(ds).children()) {
 					if (!tau::get(d).is(tau::rec_relation)) continue;
-					std::string def = TAU_TO_STR(typed_leaf(d));
+					std::string def = leaf_text(d);
 					while (!def.empty() && std::isspace(
 						static_cast<unsigned char>(def.back())))
 						def.pop_back();
@@ -557,7 +570,7 @@ result<tref> desugar_semantic_operators(tref root) {
 				// that realize S
 				const std::string src = (tau::get(w).find_top(
 					is<node, tau::ref>) ? defs_text : std::string())
-					+ TAU_TO_STR(typed_leaf(w));
+					+ leaf_text(w);
 				return tau::get(tau::bf, tau::get(tau::ba_constant,
 					tau::get(tau::source, src), tau_type<node>()));
 			};

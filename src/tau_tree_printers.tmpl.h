@@ -614,11 +614,36 @@ struct print_read_back_types_scope {
 		const print_read_back_types_scope&) = delete;
 };
 
+/** @internal @copydoc with_written_sign_calls @endinternal */
+template <NodeType node>
+tref with_written_sign_calls(tref n) {
+	using tau = tree<node>;
+	auto marked = [](tref x) {
+		const auto& o = tau::get(x);
+		return (o.is(tau::bf_sub) || o.is(tau::bf_max))
+			&& o.value.data != 0 && o.children_size() == 2;
+	};
+	if (!n || !tau::get(n).find_top(marked)) return n;
+	use_hooks_guard<node> hooks_off(false);
+	auto as_call = [&](tref x) -> tref {
+		if (!marked(x)) return x;
+		const auto& o = tau::get(x);
+		const bool neg = o.is(tau::bf_sub);
+		return tau::get_typed(tau::bf_ref, tau::get(tau::ref, trefs{
+			tau::get(tau::sym, neg ? "neg" : "abs"),
+			tau::get(tau::ref_args, tau::get(tau::ref_arg,
+				neg ? o.second() : tau::trim_right_sibling(o.first())))
+			}), o.get_ba_type());
+	};
+	return pre_order<node>(n).apply_unique(as_call);
+}
+
 /** @internal @copydoc tree::print @endinternal */
 template <NodeType node>
 std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 	if (!as_is && (pretty_printer_read_back_types || pretty_printer_all_types))
-		return get(pack_raise_readings<node>(this->get())).print(os, true);
+		return get(with_written_sign_calls<node>(pack_raise_readings<node>(
+			this->get()))).print(os, true);
 
 // TODO review indenting and syntax highlighting
 

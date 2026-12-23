@@ -2560,6 +2560,14 @@ void repl_evaluator<BAs...>::explain_cmd(const tt& n) {
 	else out << "no counter-strategy: " << text << "\n";
 }
 
+/// The text a stored definition is shown with: a comparison of signed or
+/// floating-point values as it is written, and not over the bits it is kept
+/// as.
+template <NodeType node>
+std::string definition_text(tref def) {
+	return tree<node>::get(pack_raise_readings<node>(def)).to_str();
+}
+
 /** @internal @copydoc repl_evaluator::def_rr_cmd @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
@@ -2698,7 +2706,8 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 		rr_defs[idx] = tau::geth(def);
 	}
 	formals_guard.stored = true;
-	out << "[" << idx + 1 << "] " << tau::get(rr_defs[idx]->get()).to_str() << "\n";
+	out << "[" << idx + 1 << "] "
+		<< definition_text<node>(rr_defs[idx]->get()) << "\n";
 	// Register definition head early so type inference recognizes it
 	tt rrt(def);
 	htref head = rrt | tt::first | tt::handle;
@@ -2715,7 +2724,7 @@ void repl_evaluator<BAs...>::def_list_cmd() {
 	else out << "Definitions:\n";
 	for (size_t i = 0; i < rr_defs.size(); i++)
 		out << "    [" << i + 1 << "] "
-			<< tau::get(rr_defs[i]->get()).to_str() << "\n";
+			<< definition_text<node>(rr_defs[i]->get()) << "\n";
 	// numbered as def_type_cmd numbers them
 	if (type_defs.empty()) out << "Types: empty\n";
 	else out << "Types:\n";
@@ -2740,8 +2749,8 @@ void repl_evaluator<BAs...>::def_print_cmd(const tt& command) {
 	// Check the full-width value against the def count before it
 	// narrows; only an in-range index reaches the table.
 	if (n && n <= rr_defs.size()) {
-		out << tau::get(rr_defs[static_cast<size_t>(n) - 1]->get())
-				.to_str() << "\n";
+		out << definition_text<node>(rr_defs[static_cast<size_t>(n)
+			- 1]->get()) << "\n";
 		return;
 	}
 	print_error(code::invalid_argument, "Definition does not exist",
