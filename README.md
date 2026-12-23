@@ -7853,7 +7853,10 @@ tau> realizable G (o1[t]:bv[4] = o1[t-1]:bv[4] + {1}:bv[4]) && G ([t < 3] -> o1[
 ```
 
 A formula that can depend on an earlier value that is not given is an error that says
-so. Both formulas are written out: `%N` does not stand for one of them. The library
+so. A past operator (`O`, `H`, `S`) reads the given steps too, so every value it reads there
+has to be given. Both formulas are written out: `%N` does not stand for one of them, and a
+formula that ends in a call, as `p(o1[t])`, stands in parentheses, since the letters of `after`
+would be read as variables beside it. The library
 has the same question as `realizable_after`.
 
 * `unrealizable <tau> after <values>`: the complement of it.

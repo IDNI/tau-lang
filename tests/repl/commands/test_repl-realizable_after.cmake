@@ -59,8 +59,34 @@ add_after_test(type_from_the_values
 	"G (o1[t] = o1[t-1])" "o1[0]:bv[2] = 1" T)
 add_after_test(type_from_the_formula
 	"G (o1[t]:bv[2] = o1[t-1]:bv[2])" "o1[0] = 1" T)
+# neither text gives a type: both have the default one
+add_repl_test(realizable_after-no_type_at_all
+	"realizable G (o1[t] = o1[t-1] && o1[t] = 0) after o1[0] = 1" "%1: F[\r\n]")
+add_repl_test(realizable_after-no_type_at_all_and_met
+	"realizable G (o1[t] = o1[t-1]) after o1[0] = 1" "%1: T[\r\n]")
+# a past operator reads the given steps, in whatever order they are given
+add_after_test(once_before
+	"G ([t = 0] -> O (o1[t]:bv[1] = 1)) && G ([t = 0] -> o1[t]:bv[1] = 0)"
+	"o1[0]:bv[1] = 1 && o1[1]:bv[1] = 0 && o1[2]:bv[1] = 0" T)
+add_after_test(once_before_in_reverse
+	"G ([t = 0] -> O (o1[t]:bv[1] = 1)) && G ([t = 0] -> o1[t]:bv[1] = 0)"
+	"o1[2]:bv[1] = 0 && o1[1]:bv[1] = 0 && o1[0]:bv[1] = 1" T)
+add_after_test(never_before
+	"G ([t = 0] -> O (o1[t]:bv[1] = 1)) && G ([t = 0] -> o1[t]:bv[1] = 0)"
+	"o1[0]:bv[1] = 0 && o1[1]:bv[1] = 0 && o1[2]:bv[1] = 0" F)
+# the number of steps a run keeps is no matter of steps that are given
+add_repl_test(realizable_after-all_given_steps_are_read
+	"set revision-history-steps 1. realizable G ([t = 0] -> O (o1[t]:bv[1] = 1)) && G ([t = 0] -> o1[t]:bv[1] = 0) after o1[0]:bv[1] = 1 && o1[1]:bv[1] = 0 && o1[2]:bv[1] = 0"
+	"%1: T[\r\n]" REQUIRES bv)
+# a union is one formula with a program of either side
+add_repl_test(realizable_after-a_union
+	"realizable (G (o1[t]:bv[1] = 0 && o1[t-1]:bv[1] = 0)) ||| (G (o1[t]:bv[1] = 1)) after o1[0]:bv[1] = 1"
+	"%1: T[\r\n]" REQUIRES bv)
 
 # what the formula can depend on has to be given
+add_repl_test(realizable_after-a_past_value_is_missing
+	"realizable G (o1[t]:bv[1] = 1 -> O (i1[t]:bv[1] = 1)) && G ([t = 0] -> o1[t]:bv[1] = 1) after o1[0]:bv[1] = 0"
+	"whose value was not given" NO_FAIL_REGEX REQUIRES bv)
 add_repl_test(realizable_after-a_value_is_missing
 	"realizable G (o1[t]:bv[1] = o1[t-1]:bv[1]) after i1[0]:bv[1] = 1"
 	"whose value was not given" NO_FAIL_REGEX REQUIRES bv)

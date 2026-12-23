@@ -6724,7 +6724,7 @@ void interpreter<node>::record_history(int_t step) {
 /** @internal @copydoc interpreter::oldest_kept_step @endinternal */
 template <NodeType node>
 int_t interpreter<node>::oldest_kept_step() const {
-	const size_t keep = revision_history_steps;
+	const size_t keep = history_.given ? 0 : revision_history_steps;
 	int_t oldest = history_.kept_from();
 	if (keep && (size_t)time_point > keep)
 		oldest = std::max(oldest, time_point - (int_t)keep);
@@ -7772,7 +7772,7 @@ step_missing interpreter<node>::missing_in_update_at(int_t start,
 	using tau = tree<node>;
 	// the oldest step the run keeps when it takes the update (record_history)
 	int_t oldest = history_.kept_from();
-	if (const size_t keep = revision_history_steps;
+	if (const size_t keep = history_.given ? 0 : revision_history_steps;
 		keep && start > 0 && (size_t)start > keep)
 			oldest = std::max(oldest, start - (int_t)keep);
 	if (!dropped) oldest = 0;
@@ -12838,12 +12838,14 @@ struct fold_run_history {
 	// step the formula is read from, its time constraints counting from
 	// step 0; @p oldest_kept: the oldest step the run
 	// keeps, a step from 0 to it being one it dropped; @p carried: the
-	// values the run carried its past operators to.
+	// values the run carried its past operators to; @p unknown_missing:
+	// whether a value `read` does not have is unknown (run_history::given).
 	fold_run_history(int_t from, int_t first_step,
-		sample_fn read, int_t oldest_kept = 0, carry_fn carried = {})
+		sample_fn read, int_t oldest_kept = 0, carry_fn carried = {},
+		bool unknown_missing = false)
 		: anchor(from), start(first_step),
 		  oldest(oldest_kept), sample(std::move(read)),
-		  carry(std::move(carried)) {}
+		  carry(std::move(carried)), missing_unknown(unknown_missing) {}
 
 	// @p fm, read from `start` on, with the steps from `anchor` to `start`
 	// read into its past operators; nullptr when those steps leave a value
@@ -12894,6 +12896,7 @@ private:
 	const int_t anchor, start, oldest;
 	const sample_fn sample;
 	const carry_fn carry;
+	const bool missing_unknown;
 	bool exhausted = false;
 
 	// Whether the fold has stopped; it checks before each case of its
@@ -13223,7 +13226,8 @@ private:
 		bool reads_dropped = false;
 		for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
 			const int_t pos = pos_of(v);
-			if (pos < 0 || pos >= start || pos >= oldest) continue;
+			if (pos < 0 || pos >= start || (pos >= oldest
+				&& !(missing_unknown && !sample(v, pos)))) continue;
 			if (!dropped || pos < *dropped) {
 				dropped = pos;
 				dropped_stream = get_var_name<node>(v);
@@ -13708,7 +13712,7 @@ result<tref> interpreter<node>::read_history(tref fm, int_t anchor) {
 			auto it = past_carry_.find({ op, anchor });
 			if (it == past_carry_.end()) return std::nullopt;
 			return it->second.second;
-		});
+		}, history_.given);
 	tref out = fold(fm);
 	// the tree node budget stopped the fold, or kept unknown a value
 	// carried before (carry_past_operators) that leaves the reading
@@ -13982,6 +13986,7 @@ result<typename interpreter<node>::update_plan>
 		if (unread) {
 			r.warning("the revision cannot read the steps of the run "
 				"before it; no update was performed");
+			last_update.reason = update_refusal::history;
 			return r;
 		}
 		if (!started.empty()) running_spec = build_wff_and<node>(parts);
@@ -16189,7 +16194,12 @@ void interpreter<node>::begin_after(const assignment<node>& played,
 {
 	using tau = tree<node>;
 	DBG(assert(time_point == 0 && memory.empty());)
-	for (const auto& [key, value] : played) {
+	history_.given = true;
+	// a column of the history starts at the first step it is told
+	std::vector<std::pair<tref, tref>> in_order(played.begin(), played.end());
+	std::ranges::stable_sort(in_order, {}, [](const auto& x) {
+		return get_io_time_point<node>(tau::trim(x.first)); });
+	for (const auto& [key, value] : in_order) {
 		const tref v = tau::trim(key);
 		memory.insert_or_assign(key, value);
 		history_.record(get_var_name<node>(v), tau::get(v).get_ba_type(),

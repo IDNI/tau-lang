@@ -341,6 +341,11 @@ struct run_history {
 			else ++it;
 		}
 	}
+	/// Whether the steps before the run are the values it was given and not
+	/// ones it played (begin_after): none of them is dropped, and a value that
+	/// is missing is not known, where a run lacks one only for a stream
+	/// it did not have.
+	bool given = false;
 	/// The oldest step the run may still keep: every step before it was
 	/// dropped (forget_before).
 	int_t kept_from() const { return kept_from_; }
@@ -348,7 +353,7 @@ struct run_history {
 	size_t kept_values() const { return index.size(); }
 	void clear() {
 		columns.clear(); values.clear(); refs.clear(); free_ids.clear();
-		index.clear(); kept_from_ = 0;
+		index.clear(); kept_from_ = 0; given = false;
 	}
 private:
 	struct column {

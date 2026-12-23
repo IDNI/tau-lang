@@ -1397,25 +1397,40 @@ result<bool> api<node>::realizable_after(const std::string& spec,
 		result<bool> r;
 		const std::string psi = without_end(spec), past = without_end(played);
 		definitions_scope<node> session;
-		// the two are read together first: either can give a stream its type
-		subtree_map<node, size_t> types;
-		if (auto both = read_formula_input<node>("(" + psi + ") && (" + past
-			+ ")", true, false, false, false, false, false, &types);
-			!both.has_value())
+		auto& defs = definitions<node>::instance();
+		// either text can give a stream its type, so the values are read
+		// again once the formula was
+		subtree_map<node, size_t> types = *defs.get_global_scope();
+		auto typed_only = [&]() {
+			std::erase_if(types, [](const auto& x) { return !x.second; }); };
+		TAU_TRY(auto i, get_interpreter("always T."));
+		auto read_played = [&]() {
+			auto given = read_formula_input<node>(past, true, false, false,
+				false, false, false, &types);
+			typed_only();
+			return given;
+		};
+		TAU_TRY([[maybe_unused]] tref first, read_played());
+		if (auto formula = read_revision<node>(i, psi, &types);
+			!formula.has_value())
 		{
-			// the error of the text that has one, if one has it by itself
-			for (const std::string& text : { psi, past }) {
-				TAU_TRY([[maybe_unused]] tref alone, read_formula_input<node>(
-					text, true, false, false, false));
-			}
-			r.append(std::move(both).report());
+			r.append(std::move(formula).report());
 			return r;
 		}
-		TAU_TRY(tref given, read_formula_input<node>(past, true, false, false,
-			false, false, false, &types));
-		TAU_TRY(auto values, played_values<node>(given));
+		typed_only();
+		TAU_TRY(tref given, read_played());
+		// a stream neither text types has the type an update gives it
+		tref typed = infer_ba_types<node>(given, &types,
+			defs.get_definition_heads(),
+			{ .diagnostics = &r.report() }).first;
+		if (!typed) {
+			if (!r.has_error()) r.error(code::type_error,
+				"what was played could not be typed",
+				{{label::value, truncate_for_message(past)}});
+			return r;
+		}
+		TAU_TRY(auto values, played_values<node>(typed));
 		// a run that asks nothing, after these steps
-		TAU_TRY(auto i, get_interpreter("always T."));
 		i.begin_after(values.first, values.second);
 		auto taken = ask_of_revision<bool>(i, psi, false,
 			[&](tref formula) { return i.can_extend(formula); }, &types);
@@ -1423,7 +1438,10 @@ result<bool> api<node>::realizable_after(const std::string& spec,
 			r.append(std::move(taken).report());
 			return r;
 		}
-		if (taken.value()) return taken;
+		if (taken.value()) {
+			r.append(std::move(taken).report());
+			return r.with_value(true);
+		}
 		switch (i.last_update.reason.value_or(update_refusal::unrealizable)) {
 		case update_refusal::unsat: case update_refusal::restricts_inputs:
 		case update_refusal::unrealizable:
