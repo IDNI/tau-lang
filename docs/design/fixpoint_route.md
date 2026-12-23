@@ -139,7 +139,9 @@ That all these relations together are an order is a condition on every three poi
 and over ten points it no longer fits in memory. Forgetting a value only needs the
 points it is compared with, which are then related to each other. Orders that agree on
 the points they share are parts of one order, so nothing else can go wrong
-(`order_extends`).
+(`order_extends`). A program picks its move by a walk of the region that keeps the order
+found so far and leaves a branch that contradicts it (`pick_move`). It places the values
+nothing compares after that. The walk makes no nodes, so a long run does not grow the table.
 
 **A step tests the goals it meets one after the other.** Of n goals a step can meet
 any set, and an edge for each set would be 2^n of them. What the game needs is only

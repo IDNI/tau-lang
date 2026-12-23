@@ -521,6 +521,14 @@ add_repl_test(fixpoint_route-points_joined_by_one
 add_repl_test(fixpoint_route-points_joined_by_one_fixed
 	"realizable always (${_copies}${_above} && o7[t]:qlt = {1}:qlt)" "%1: F"
 	REQUIRES qlt)
+# and a program plays them, each copy its input: two steps whose inputs are
+# ordered differently, with equal ones among them
+string(REPLACE "\\n" "" _above "${_above}")
+add_multiline_repl_test(fixpoint_route-points_joined_by_one_run
+	"o1\\[0\\] := 3\n(.*\n)?o2\\[0\\] := 1\n(.*\n)?o6\\[0\\] := 2\n(.*\n)?o1\\[1\\] := 0\n(.*\n)?o4\\[1\\] := 7\n(.*\n)?o6\\[1\\] := 5\n"
+	STDIN "run 2 steps (always (${_copies}${_above})) && (G (F (o7[t]:qlt > i7[t]:qlt)))\\n3\\n1\\n2\\n1\\n3\\n2\\n9\\n0\\n4\\n5\\n7\\n6\\n5\\n1\\nq\\n"
+	FAIL_REGEX "Error|error:|Assertion|Aborted"
+	REQUIRES qlt)
 # from step 2 on o1 repeats the inputs, and it stays what it was at step 1
 add_repl_test(fixpoint_route-points_beside_a_held_step
 	"realizable G ((i2[2]:qlt = o1[t]:qlt) || ({0}:qlt < o1[t]:qlt)) && G (o1[t+1]:qlt = o1[1]:qlt) && G ([t >= 2] -> (o1[t]:qlt = i2[t-2]:qlt))"

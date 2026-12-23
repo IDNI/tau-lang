@@ -10,6 +10,7 @@
 #include "fixpoint_route.h"
 
 #include <algorithm>
+#include <random>
 
 using namespace idni::tau_lang;
 
@@ -907,5 +908,69 @@ TEST_SUITE("fixpoint route: runs") {
 				"F", "F", "F", "F", "F", "F" }, 10);
 		CHECK(holds_from(o1, 4, "F"));
 		CHECK(holds_from(o1, 4, "T"));
+	}
+}
+
+// A move over dense linear order values: outputs 0 to 5 copy inputs 0 to 5
+// and one more output is above them all, asked for many orders of the inputs.
+TEST_SUITE("the relations a move chooses") {
+	TEST_CASE("they are a weak order, and the table keeps its size") {
+		constexpr size_t n = 6, top = 2 * n;
+		code_window w;
+		for (size_t s = 0; s <= top; ++s)
+			w.points.push_back({ .s = s, .k = 0, .tid = 1, .constant = {} });
+		w.layout();
+		data_bdd bdd(100000);
+		data_bdd::id move = data_bdd::T;
+		for (size_t s = 0; s < n; ++s)
+			move = bdd.conj(move, bdd.conj(order_literal(w, bdd, s, n + s, 0),
+				order_literal(w, bdd, n + s, top, -1)));
+		std::vector<size_t> all;
+		for (size_t p = 0; p <= top; ++p) all.push_back(p);
+		const size_t nodes = bdd.size();
+		std::mt19937 any(1);
+		for (int step = 0; step < 200; ++step) {
+			std::vector<int> value;
+			for (size_t s = 0; s < n; ++s) value.push_back((int)(any() % 5));
+			for (size_t s = 0; s < n; ++s) value.push_back(value[s]);
+			value.push_back(5);
+			// how p compares with q, and what `bits` says of it
+			auto below = [&](size_t p, size_t q) { return value[p] < value[q]; };
+			std::vector<int> bits(w.vars(), -1);
+			for (size_t i = 0; i < w.rel_points.size(); ++i) {
+				auto [p, q] = w.rel_points[i];
+				if (p >= n || q >= n) continue;
+				bits[2 * i] = below(p, q);
+				bits[2 * i + 1] = value[p] == value[q];
+			}
+			REQUIRE(pick_move(w, bdd, move, all, bits));
+			// the inputs and the move leave one order only
+			bool right = true;
+			for (size_t i = 0; i < w.rel_points.size(); ++i) {
+				auto [p, q] = w.rel_points[i];
+				right = right && bits[2 * i] == below(p, q)
+					&& bits[2 * i + 1] == (value[p] == value[q]);
+			}
+			CHECK(right);
+		}
+		CHECK(bdd.size() == nodes);
+	}
+
+	TEST_CASE("no move where the order of the inputs forbids it") {
+		code_window w;
+		for (size_t s = 0; s < 3; ++s)
+			w.points.push_back({ .s = s, .k = 0, .tid = 1, .constant = {} });
+		w.layout();
+		data_bdd bdd(100000);
+		// output 2 is at least input 1 and at most input 0, and not input 0
+		const auto move = bdd.conj(bdd.neg(order_literal(w, bdd, 2, 1, -1)),
+			order_literal(w, bdd, 2, 0, -1));
+		auto [v, flip] = *w.relation(0, 1);
+		for (int r : { -1, 0, 1 }) {
+			std::vector<int> bits(w.vars(), -1);
+			bits[v] = (flip ? -r : r) < 0;
+			bits[v + 1] = r == 0;
+			CHECK(pick_move(w, bdd, move, { 0, 1, 2 }, bits) == (r > 0));
+		}
 	}
 }

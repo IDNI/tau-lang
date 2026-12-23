@@ -2040,10 +2040,9 @@ std::optional<code_window> make_code_window(
 	return w;
 }
 
-// Points p and q of `w` in relation r: -1 p below q, 0 equal, 1 above. A
-// variable `known` gives a value (0 or 1) is read as that value.
+// Points p and q of `w` in relation r: -1 p below q, 0 equal, 1 above.
 inline data_bdd::id order_literal(const code_window& w, data_bdd& bdd,
-	size_t p, size_t q, int r, const std::vector<int>* known = nullptr)
+	size_t p, size_t q, int r)
 {
 	if (p == q) return r == 0 ? data_bdd::T : data_bdd::F;
 	auto rel = w.relation(p, q);
@@ -2054,17 +2053,12 @@ inline data_bdd::id order_literal(const code_window& w, data_bdd& bdd,
 	}
 	auto [v, flip] = *rel;
 	if (flip) r = -r;
-	auto bit = [&](uint32_t x, bool pos) {
-		if (known && x < known->size() && (*known)[x] >= 0)
-			return ((*known)[x] == 1) == pos ? data_bdd::T : data_bdd::F;
-		return bdd.var(x, pos);
-	};
-	return bdd.conj(bit(v, r == -1), bit(v + 1, r == 0));
+	return bdd.conj(bdd.var(v, r == -1), bdd.var(v + 1, r == 0));
 }
 
 // Whether points a, b and c relate to each other as in a weak order.
 inline data_bdd::id order_triangle(const code_window& w, data_bdd& bdd,
-	size_t a, size_t b, size_t c, const std::vector<int>* known = nullptr)
+	size_t a, size_t b, size_t c)
 {
 	// the relations (a, b), (b, c), (a, c) of the 13 weak orders of a, b, c
 	static const auto triples = [] {
@@ -2079,41 +2073,19 @@ inline data_bdd::id order_triangle(const code_window& w, data_bdd& bdd,
 	data_bdd::id some = data_bdd::F;
 	for (const auto& t : triples)
 		some = bdd.disj(some,
-			bdd.conj(order_literal(w, bdd, a, b, t[0], known),
-			bdd.conj(order_literal(w, bdd, b, c, t[1], known),
-				order_literal(w, bdd, a, c, t[2], known))));
+			bdd.conj(order_literal(w, bdd, a, b, t[0]),
+			bdd.conj(order_literal(w, bdd, b, c, t[1]),
+				order_literal(w, bdd, a, c, t[2]))));
 	return some;
 }
 
 // Whether points p and q are related, below, equal or above.
 inline data_bdd::id order_pair(const code_window& w, data_bdd& bdd,
-	size_t p, size_t q, const std::vector<int>* known = nullptr)
+	size_t p, size_t q)
 {
-	return bdd.disj(order_literal(w, bdd, p, q, -1, known),
-		bdd.disj(order_literal(w, bdd, p, q, 0, known),
-			order_literal(w, bdd, p, q, 1, known)));
-}
-
-// The weak orders of the points `pts` (of one type), as far as the pairs
-// and triples with a point flagged in `in_x` read them. Over points whose
-// relations are a weak order, it holds exactly when the relations of the
-// flagged points extend that order to a weak order: every weak order of a
-// subset extends to one of the whole, so no other point constrains them.
-inline data_bdd::id order_consistent(const code_window& w, data_bdd& bdd,
-	const std::vector<size_t>& pts, const std::vector<bool>& in_x,
-	const std::vector<int>* known = nullptr)
-{
-	data_bdd::id all = data_bdd::T;
-	const size_t n = pts.size();
-	for (size_t i = 0; i < n; ++i)
-		for (size_t j = i + 1; j < n; ++j) {
-			if (in_x[i] || in_x[j]) all = bdd.conj(all,
-				order_pair(w, bdd, pts[i], pts[j], known));
-			for (size_t l = j + 1; l < n; ++l)
-				if (in_x[i] || in_x[j] || in_x[l]) all = bdd.conj(all,
-					order_triangle(w, bdd, pts[i], pts[j], pts[l], known));
-		}
-	return all;
+	return bdd.disj(order_literal(w, bdd, p, q, -1),
+		bdd.disj(order_literal(w, bdd, p, q, 0),
+			order_literal(w, bdd, p, q, 1)));
 }
 
 // Relations of the points `chosen` to others, for a formula that reads those
@@ -2146,6 +2118,138 @@ inline data_bdd::id order_extends(const code_window& w, data_bdd& bdd,
 		}
 	}
 	return all;
+}
+
+// What is known of the order of `n` points, with all that follows from it:
+// which are at most, below, and not equal to which. While add() gives true,
+// some weak order agrees with it: points are equal only where they are at
+// most each other, and such points are never known to be apart.
+struct known_order {
+	size_t n;
+	std::vector<bool> le, lt, ne;
+	bool apart = false; // whether `ne` holds any pair
+
+	explicit known_order(size_t points) : n(points), le(n * n, false),
+		lt(n * n, false), ne(n * n, false)
+	{
+		for (size_t i = 0; i < n; ++i) le[i * n + i] = true;
+	}
+
+	// Sets that i is below j (-1), equal to it (0) or above it (1), without
+	// what follows: for points that all have a relation to each other.
+	void place(size_t i, size_t j, int r) {
+		if (r <= 0) le[i * n + j] = true, lt[i * n + j] = r < 0;
+		if (r >= 0) le[j * n + i] = true, lt[j * n + i] = r > 0;
+	}
+
+	// Adds that point i is at most point j, or below it.
+	void at_most(size_t i, size_t j, bool below) {
+		if (below ? lt[i * n + j] : le[i * n + j]) return;
+		for (size_t a = 0; a < n; ++a) {
+			if (!le[a * n + i]) continue;
+			for (size_t b = 0; b < n; ++b) {
+				if (!le[j * n + b]) continue;
+				le[a * n + b] = true;
+				if (below || lt[a * n + i] || lt[j * n + b])
+					lt[a * n + b] = true;
+			}
+		}
+	}
+
+	// Adds that i is below j (`less`), or equal to it, or that this does
+	// not hold. False when no weak order is left.
+	bool add(size_t i, size_t j, bool less, bool holds) {
+		if (less) holds ? at_most(i, j, true) : at_most(j, i, false);
+		else if (holds) at_most(i, j, false), at_most(j, i, false);
+		else ne[i * n + j] = ne[j * n + i] = apart = true;
+		// at most and not equal is below, and this may give more of the kind
+		for (bool more = apart; more; ) {
+			more = false;
+			for (size_t a = 0; a < n; ++a)
+				for (size_t b = 0; b < n; ++b)
+					if (const size_t x = a * n + b;
+						ne[x] && le[x] && !lt[x])
+							at_most(a, b, true), more = true;
+		}
+		for (size_t a = 0; a < n; ++a) if (lt[a * n + a]) return false;
+		return true;
+	}
+};
+
+// Completes the unknown bits (-1) of `bits` along a path of `n` to true on
+// which the relations of the points `pts` are a weak order; a relation the
+// path does not read is chosen after it, above before equal before below. A
+// branch ends where it contradicts the order so far. This makes no nodes: a
+// program picks a move at every step, and a condition on the relations
+// written into the table for each would fill it. A search that meets an
+// unknown variable `stop` flags ends there, false, with that variable in
+// `*met`.
+inline bool pick_move(const code_window& w, const data_bdd& bdd,
+	data_bdd::id n, const std::vector<size_t>& pts, std::vector<int>& bits,
+	const std::vector<bool>* stop = nullptr, uint32_t* met = nullptr)
+{
+	std::vector<size_t> place(w.points.size(), SIZE_MAX);
+	for (size_t i = 0; i < pts.size(); ++i) place[pts[i]] = i;
+	// the places of the points whose relation variable x is part of
+	auto related = [&](uint32_t x) -> std::optional<std::pair<size_t, size_t>> {
+		if (x < w.code_vars() || x >= w.cell_vars()) return std::nullopt;
+		auto [p, q] = w.rel_points[(x - w.code_vars()) / 2];
+		if (place[p] == SIZE_MAX || place[q] == SIZE_MAX) return std::nullopt;
+		return std::pair{ place[p], place[q] };
+	};
+	auto less = [&](uint32_t x) { return (x - w.code_vars()) % 2 == 0; };
+	// the points of one type known before the move are a weak order
+	known_order order(pts.size());
+	for (uint32_t x = w.code_vars(); x < w.cell_vars(); x += 2)
+		if (auto r = related(x); r && bits[x] >= 0)
+			order.place(r->first, r->second,
+				bits[x] > 0 ? -1 : bits[x + 1] > 0 ? 0 : 1);
+	for (const auto& [pq, r] : w.fixed)
+		if (const size_t i = place[pq.first], j = place[pq.second];
+			i != SIZE_MAX && j != SIZE_MAX) order.place(i, j, r);
+	// a node fails for good only under the order it was met with
+	std::set<std::tuple<data_bdd::id, std::vector<bool>, std::vector<bool>,
+		std::vector<bool>>> dead;
+	bool ended = false;
+	std::function<bool(data_bdd::id)> go = [&](data_bdd::id m) {
+		if (m <= data_bdd::T) return m == data_bdd::T;
+		const auto x = bdd.nodes[m];
+		if (bits[x.var] >= 0) return go(bits[x.var] ? x.hi : x.lo);
+		if (dead.contains({ m, order.le, order.lt, order.ne })) return false;
+		if (stop && (*stop)[x.var]) {
+			*met = x.var;
+			ended = true;
+			return false;
+		}
+		poll_limits();
+		const auto r = related(x.var);
+		const known_order before = order;
+		for (int b : { 0, 1 }) {
+			bits[x.var] = b;
+			if ((!r || order.add(r->first, r->second, less(x.var), b))
+				&& go(b ? x.hi : x.lo)) return true;
+			if (ended) return false;
+			order = before;
+		}
+		bits[x.var] = -1;
+		dead.emplace(m, order.le, order.lt, order.ne);
+		return false;
+	};
+	if (!go(n)) return false;
+	for (uint32_t x = w.code_vars(); x < w.cell_vars(); x += 2) {
+		const auto r = related(x);
+		if (!r || (bits[x] >= 0 && bits[x + 1] >= 0)) continue;
+		auto [i, j] = *r;
+		const size_t ij = i * order.n + j, ji = j * order.n + i;
+		if (!order.le[ij]) order.add(j, i, true, true);
+		else if (!order.lt[ij] && !order.le[ji])
+			if (known_order apart = order; !order.add(i, j, false, true))
+				order = std::move(apart), order.add(i, j, true, true);
+		bits[x] = order.lt[ij];
+		bits[x + 1] = order.le[ij] && order.le[ji];
+	}
+	for (auto& b : bits) if (b < 0) b = 0;
+	return true;
 }
 
 // Regions as BDDs over the codes of a code_window.
@@ -4649,34 +4753,20 @@ protected:
 		return r.with_value(std::move(bits));
 	}
 
-	// The relations that extend the order of the points `win` knows to the
-	// order slots of `slots`, with them as weak orders. A point of neither
-	// stays out: the relations to it would only grow the BDD.
-	data_bdd::id order_extensions(const std::vector<int>& bits,
-		const window& win,
+	// The points of the order slots of `slots` and those `win` knows: a move
+	// relates these to each other, and no other.
+	std::vector<size_t> points_beside(const window& win,
 		const std::vector<std::tuple<size_t, size_t, tref>>& slots)
 	{
-		data_bdd::id r = data_bdd::T;
-		std::map<size_t, std::vector<size_t>> by_type;
-		std::map<size_t, std::vector<bool>> flagged;
+		std::vector<size_t> at;
 		for (size_t p = 0; p < w.points.size(); ++p) {
 			const auto& x = w.points[p];
-			const bool mine = x.slot() && std::any_of(slots.begin(),
-				slots.end(), [&](const auto& sl) {
-					return std::get<0>(sl) == x.s
-						&& std::get<1>(sl) == x.k; });
-			if (!mine && !point_value(p, win)) continue;
-			by_type[x.tid].push_back(p);
-			flagged[x.tid].push_back(mine);
+			if ((x.slot() && std::any_of(slots.begin(), slots.end(),
+				[&](const auto& sl) { return std::get<0>(sl) == x.s
+					&& std::get<1>(sl) == x.k; }))
+				|| point_value(p, win)) at.push_back(p);
 		}
-		for (auto& [tid, pts] : by_type) {
-			const std::vector<bool>& in_x = flagged[tid];
-			const bool any = std::find(in_x.begin(), in_x.end(), true)
-				!= in_x.end();
-			if (any) r = bdd.conj(r, order_consistent(w, bdd, pts, in_x,
-				&bits));
-		}
-		return r;
+		return at;
 	}
 
 	// nullopt when the BDD reads an unknown bit
@@ -4687,38 +4777,6 @@ protected:
 			n = bits[x.var] ? x.hi : x.lo;
 		}
 		return n == data_bdd::T;
-	}
-
-	// Completes the unknown bits of `bits` along a path of `n` to true. A
-	// search that meets an unknown variable `stop` flags ends there, false,
-	// with that variable in `*met`.
-	bool pick(data_bdd::id n, std::vector<int>& bits,
-		const std::vector<bool>* stop = nullptr, uint32_t* met = nullptr)
-	{
-		std::set<data_bdd::id> dead;
-		bool ended = false;
-		std::function<bool(data_bdd::id)> go = [&](data_bdd::id m) {
-			if (m <= data_bdd::T) return m == data_bdd::T;
-			if (dead.contains(m)) return false;
-			const auto x = bdd.nodes[m];
-			if (bits[x.var] >= 0) return go(bits[x.var] ? x.hi : x.lo);
-			if (stop && (*stop)[x.var]) {
-				*met = x.var;
-				ended = true;
-				return false;
-			}
-			for (int b : { 0, 1 }) {
-				bits[x.var] = b;
-				if (go(b ? x.hi : x.lo)) return true;
-				if (ended) return false;
-			}
-			bits[x.var] = -1;
-			dead.insert(m);
-			return false;
-		};
-		if (!go(n)) return false;
-		for (auto& b : bits) if (b < 0) b = 0;
-		return true;
 	}
 
 	// The code of stream `s` at step back `k` in `bits`; an unknown bit
@@ -4947,10 +5005,10 @@ protected:
 					streams[s].name, t, streams[s].tid));
 		data_bdd::id any = data_bdd::F;
 		for (auto m : moves[i]) any = bdd.disj(any, m);
-		any = bdd.conj(any, order_extensions(*bits, win, slots));
 		for (const auto& g : w.sets)
 			any = bdd.conj(any, g.cells.parts(bdd, set_cells::outputs));
-		if (bdd.full || !pick(any, *bits))
+		if (bdd.full || !pick_move(w, bdd, any, points_beside(win, slots),
+			*bits))
 			return r.with_error(code::internal_error,
 				"the data game strategy has no move from the history");
 		TAU_TRY(tref d, decode(*bits, win, slots));
@@ -4989,8 +5047,8 @@ protected:
 		if (!known) return r.with_error(code::solver_error,
 			"the data game strategy cannot compare the values");
 		std::vector<int> bits = std::move(*known);
-		if (!pick(bdd.conj(won_init, order_extensions(bits, win, slots)),
-			bits)) return r.with_value(false);
+		if (!pick_move(w, bdd, won_init, points_beside(win, slots), bits))
+			return r.with_value(false);
 		values sol;
 		if (!slots.empty()) {
 			TAU_TRY(tref win_bits, decode(bits, win, slots));
@@ -5309,35 +5367,24 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 			return this->names(s, 0, p.first, p.second); });
 		return ps;
 	};
-	// The moves of system vertex u, with the relations of the outputs of
-	// order streams to the points `ins` and the window know kept to weak
-	// orders, those points placed as `known` places them.
+	// The moves of system vertex u, and the points a step places: the
+	// outputs of order streams, among those the inputs `ins` and the window
+	// know.
 	std::map<size_t, data_bdd::id> any_of;
-	auto any_move = [&](size_t u, const std::vector<size_t>& ins,
-		const std::vector<int>& known)
-	{
+	auto any_move = [&](size_t u) {
 		auto [it, fresh] = any_of.emplace(u, data_bdd::F);
 		if (fresh)
 			for (auto m : moves[u]) it->second = bdd.disj(it->second, m);
-		data_bdd::id any = it->second;
-		std::map<size_t, std::pair<std::vector<size_t>, std::vector<bool>>>
-			by_type;
-		for (size_t s = 0; s < S; ++s)
-			if (ordered(s) && !streams[s].input) {
-				auto& [pts, in_x] = by_type[streams[s].tid];
-				pts.push_back(w.slot_point(s, 0));
-				in_x.push_back(true);
-			}
-		for (auto& [tid, pi] : by_type) {
-			auto& [pts, in_x] = pi;
-			for (size_t p : held_points(tid))
-				pts.push_back(p), in_x.push_back(false);
-			for (size_t s : ins)
-				if (ordered(s) && streams[s].tid == tid)
-					pts.push_back(w.slot_point(s, 0)), in_x.push_back(false);
-			any = bdd.conj(any, order_consistent(w, bdd, pts, in_x, &known));
+		return it->second;
+	};
+	auto step_points = [&](const std::vector<size_t>& ins) {
+		std::vector<size_t> at;
+		for (size_t p = 0; p < w.points.size(); ++p) {
+			const auto& x = w.points[p];
+			if (held(p) || (x.k == 0 && (!streams[x.s].input
+				|| std::ranges::contains(ins, x.s)))) at.push_back(p);
 		}
-		return any;
+		return at;
 	};
 
 	struct medge {
@@ -5360,7 +5407,7 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 	// the start: the codes `from` gives, else inputs 0 before step 0,
 	// outputs and the order of the kept slots as won_init allows
 	std::vector<int> start(V, 0);
-	data_bdd::id won = won_init;
+	std::vector<size_t> before;
 	if (from) start = *from;
 	else if (w.has_order()) {
 		// as the moves played without a view start: the inputs 0 (an
@@ -5379,7 +5426,7 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 		if (have) start = *known.value();
 		rep.append(std::move(known).report());
 		if (!have) return false;
-		won = bdd.conj(won_init, order_extensions(start, win, slots));
+		before = points_beside(win, slots);
 	} else {
 		for (size_t s = 0; s < S; ++s)
 			if (!streams[s].input)
@@ -5388,7 +5435,7 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 						for (size_t b = 0; b < w.streams[s].width; ++b)
 							start[w.var(s, k, b)] = -1;
 	}
-	if (bdd.full || !pick(won, start)) return false;
+	if (!pick_move(w, bdd, won_init, before, start)) return false;
 	const size_t first = state(this->follow(this->init), canonical(start));
 
 	for (size_t q = 0; q < states.size(); ++q) {
@@ -5494,9 +5541,11 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 								= full[w.code_vars() + 2 * i + 1] = -1;
 					}
 				}
-				data_bdd::id any = any_move(next, ins, full);
+				const data_bdd::id any = any_move(next);
 				if (bdd.full) return false;
-				if (!pick(any, full, &open, &split)) {
+				if (!pick_move(w, bdd, any, step_points(ins), full, &open,
+					&split))
+				{
 					if (split != data_bdd::leaf) return branch();
 					return false;
 				}
