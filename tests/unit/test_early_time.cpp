@@ -464,7 +464,7 @@ TEST_SUITE("rewrite_explicit_time") {
 	}
 
 	// Beside U, R, W or a past operator the engine does not start a
-	// negated sometimes with the always part (review c14-04): `sat` of the
+	// negated sometimes with the always part: `sat` of the
 	// first formula is F today, and a rewrite that guards `G o3` from step 2
 	// makes it T. Without such an operator the negated sometimes is an
 	// always statement and the rewrite stays.
@@ -476,7 +476,7 @@ TEST_SUITE("rewrite_explicit_time") {
 			"!(F o1[t-2] = 0) && G ((o2[t] = 1) R (o2[t] = 0))",
 			"!(F o1[t-2] = 0) && G H o2[t] = 1",
 			"(F ((o1[t-2] = 0) U (o2[t] = 1))) -> F o1[t] = 1",
-			// nested in a statement (second review): F today, T after a
+			// nested in a statement: F today, T after a
 			// rewrite that guards the G statements
 			"(G !F ((o1[t-1] = 0) U (o2[t] = 1))) && (G o3[t] = 0) && "
 				"(F ([t = 0] && o3[t] = 1))" })
@@ -522,12 +522,12 @@ TEST_SUITE("rewrite_explicit_time") {
 				"(G o4[t-2] = 0)) && (F ([t = 0] && o3[t] = 1)) && "
 				"(F ([t = 0] && o2[t] = 1))",
 			"((G o1[t-2] = 1) || (G o2[t] = 1)) && (G o3[t] = 0)",
-			// a forward read beside the alternatives moves today's start
-			// (second review): T today, F for the formula kept as it is
+			// a forward read beside the alternatives moves today's start:
+			// T today, F for the formula kept as it is
 			"((G o3[t] = 0) || (G o2[t] = 0)) && (G o1[t+2] = 0) && "
 				"F ([t = 0] && o3[t] = 1 && o2[t] = 1)",
-			// a forward read beside a time constraint in a disjunction
-			// (fourth review): F today, T for the formula kept as it is
+			// a forward read beside a time constraint in a disjunction:
+			// F today, T for the formula kept as it is
 			"(G [t >= 0]) || (G ([t < 5] && o1[t+1] = 0))" })
 		{
 			CAPTURE(src);
@@ -540,7 +540,7 @@ TEST_SUITE("rewrite_explicit_time") {
 				"beside an always statement") != std::string::npos) );
 		}
 		// a forward read where no two always statements can share a clause
-		// keeps its meaning (third review): not refused
+		// keeps its meaning: not refused
 		CHECK( rewritten("(G o1[t+1] = 0) || (G o2[t] = 0)")
 			== "always o1[t+1] = 0 || always o2[t] = 0." );
 		// alternatives that start where the always part starts: guarded
@@ -850,7 +850,7 @@ TEST_SUITE("rewrite_explicit_time") {
 		for (const char* src : { "G o1[t-1] = 0",
 			"(G ([t != 5] -> o1[t] = 1)) && (G o2[t] = o2[t-1])",
 			"F ([t != 4] && o1[t-2] = 1)",
-			// review c14-05: the split fixed initializer, and a negated
+			// the split fixed initializer, and a negated
 			// until (its rewrite was a negated sometimes, which the second
 			// pass took into the always part)
 			"G (o2[0] = 0 && o2[t] = o2[t-1])",
@@ -900,8 +900,7 @@ TEST_SUITE("early_time_uncovered_reads_limits") {
 	}
 }
 
-// review c15-api-20: the warning was added by the string overload of
-// get_interpreter only; a caller holding a tau_spec got none
+// get_interpreter warns whether it is given a text or a tau_spec
 TEST_SUITE("early_time_api") {
 	TEST_CASE("get_interpreter from a tau_spec warns") {
 #ifdef _WIN32

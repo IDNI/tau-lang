@@ -1109,9 +1109,8 @@ TEST_SUITE("Gamma1NegatedBranch") {
 	}
 }
 
-// Task 11 (user directive 2026-08-14): "bv variables that appear only in atoms
-// that are purely BA are also eliminable." The pair below pins the two halves
-// of that -- what must now be eliminated in Tau, and what must NOT start being
+// bv variables that appear only in atoms that are purely BA are eliminable too.
+// The pair below pins the two halves of that -- what must now be eliminated in Tau, and what must NOT start being
 // distributed once it is.
 TEST_SUITE("PureBaBvEliminability") {
 

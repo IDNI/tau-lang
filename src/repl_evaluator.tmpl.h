@@ -1541,7 +1541,7 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 			}
 			TAU_LOG_DEBUG << "Spec to run: " << TAU_LOG_FM(value);
 			// The tau_spec path resolves the io_vars of LTL and safety
-			// formulas. IN-N5: the definition bodies are conjoined into the
+			// formulas. The definition bodies are conjoined into the
 			// spec, so they are gated like the main formula, or a refused
 			// formula smuggled through a def would bypass the check.
 			return r.with_value(add_session_defs(spec, value, true));
@@ -1633,7 +1633,7 @@ void repl_evaluator<BAs...>::ltl_cmd(const tt& n) {
 	// the formula realizable decides: every statement starts at step 0
 	tref value = get_spec_as_written(n[1].get(), true);
 	if (!value) return;
-	// IN-N5: `ltl` is gated like the other formula commands.
+	// `ltl` is gated like the other formula commands.
 	if (reject_unsupported_spec(value)) return;
 	// `ltl` explains the formula realizable decides and gives its verdict,
 	// so it refuses what realizable refuses, as `run` refuses it, before

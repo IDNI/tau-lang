@@ -6237,7 +6237,7 @@ specification has no older start to write out over infinite traces: its
 statements start at step 0, and a read before step 0 that no time constraint
 covers is a value of the past, which the program chooses (see [Lookback
 initialization](#lookback-initialization)), so `{ o1[t-1] = 0 }:tau != 0` is
-`T`, and it is `F` under the early-time rule. A covered read moves the start
+`T`. A covered read moves the start
 of no other statement: `{ G o1[t] = 0 && G ([t > 0] -> o2[t-1] = 0) && F ([t =
 0] && o1[t] = 1) }:tau != 0` is `F`, as it is written as an intersection of
 three constants. The index of a recurrence

@@ -734,7 +734,7 @@ tref start_as_today(tref s, start_kind kind, bool top, bool pos,
 	// `G ([t = k] -> S)`, so that the negation around it gives a sometimes
 	// (`!G ...`), as the U it replaces is: `!F ([t = k] && S)` would be a
 	// negated sometimes, which a second rewrite would take into the always
-	// part (review c14-05).
+	// part.
 	tref at_k = ctn<node>(tau::ctn_eq, time_var<node>(s), k);
 	if (!pos) return wff_of<node>(tau::wff_always, {
 		wff_of<node>(tau::wff_imply, { at_k, s }) });
@@ -785,8 +785,8 @@ tref visit(tref w, bool pos, bool disj, bool top, bool clause, plan<node>& p,
 		const start_kind kind = disj ? start_kind::alternative
 			: always ? start_kind::always : start_kind::own;
 		if (!p.rebuild) {
-			// an alternative with a clock and no relative read (fifth
-			// review); a formula with a call is refused before
+			// an alternative with a clock and no relative read; a
+			// formula with a call is refused before
 			// (rewrite_explicit_time), so no clock hides in a definition
 			if (disj && reads_no_relative_stream<node>(w)
 				&& tau::get(w).find_top(is<node, tau::constraint>))
@@ -921,8 +921,7 @@ std::pair<tref, std::string> rewrite_main(tref fm, bool as_valid,
 	// another part the forward lowering cannot move with the reads
 	// (shiftable): in `(G [t >= 0]) || (G ([t < 5] && o1[t+1] = 0))`, F
 	// today, the lowering delays the alternatives but not their
-	// constraints, and the formula kept as it is means T from step 0
-	// (fourth review).
+	// constraints, and the formula kept as it is means T from step 0.
 	if (!p.alternatives.empty() && (shared || !shiftable<node>(fm))
 		&& tau::get(fm).find_top(is<node, tau::fwd_shift>))
 		return { fm, "a forward read beside an always statement in an "
@@ -932,7 +931,7 @@ std::pair<tref, std::string> rewrite_main(tref fm, bool as_valid,
 	// read, whatever the other alternatives are: in `(F [t < 0]) || (F
 	// ([t < 0] && o1[t+1] = 0))` the lowering delays the clause by one
 	// step, turns the first alternative into `F [t < 1]` and has no read
-	// in it to start it later: T today, F from step 0 (fifth review).
+	// in it to start it later: T today, F from step 0.
 	// Only where the forward read and such an alternative are in one
 	// top-level conjunct: the lowering delays each clause of the
 	// conjunctive normal form by its own forward reads, and a clause
@@ -1409,7 +1408,7 @@ result<tref> rewrite_explicit_time(tref spec, bool as_valid, tref inferred) {
 			"not rewritten: " + why);
 	};
 	use_hooks_guard<node> hooks_off(false);
-	// A call of a definition is refused (ninth review): reading it through
+	// A call of a definition is refused: reading it through
 	// its definitions (rounds 6 and 7) and expanding it (round 8) each
 	// changed a verdict somewhere, through the printer, the types, the
 	// choice of a rule or the simplification the engine applies when it

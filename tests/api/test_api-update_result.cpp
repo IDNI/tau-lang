@@ -205,6 +205,29 @@ TEST_SUITE("the result of an update") {
 		both("always o5[t]:sbf = 0", applied(1));
 	}
 
+	// A `{ }` block of the rule that reads a constant is decided in one way
+	// by the two: a run reads it at the constant's value, and outside a run
+	// it is replaced by its condition on the constant.
+	TEST_CASE("can_extend reads a block over a constant as update does") {
+		for (const std::string rule : {
+			"always o5[t]:sbf = 1 && { <:c>:sbf = 0 }:tau != 0",
+			"always o5[t]:sbf = 1 && { <:c>:sbf = 0 }:tau = 0",
+			"always o5[t]:tau = { <:c>:sbf != 0 }:tau",
+			"always (o5[t]:sbf = <:c>:sbf && { <:c>:sbf != 0 }:tau = 1)" })
+		{
+			CAPTURE(rule);
+			auto run = router::make();
+			run.give("F.");
+			auto asked = tau_api::can_extend(run.i, rule);
+			const auto expected = words(tau_api::last_update(run.i));
+			auto done = tau_api::update(run.i, rule);
+			CHECK(words(tau_api::last_update(run.i)) == expected);
+			REQUIRE(asked.has_value() == done.has_value());
+			if (asked.has_value())
+				CHECK(asked.value() == done.value());
+		}
+	}
+
 	// The type error is the step's own: the step is not taken.
 	TEST_CASE("a rule that types a stream of the run otherwise fails its "
 		"step")

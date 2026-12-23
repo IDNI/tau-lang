@@ -10,10 +10,11 @@
  * t = 0, a time constraint is an absolute position, and a data atom that
  * reads back k steps is false at every step t < k, as a whole (so
  * `x[t-1] != 0` is false at step 0 while `!(x[t-1] = 0)` is true there).
- * The engine does not decide by this rule yet (it starts each clause at its
- * deepest lookback, README "Lookback initialization"); this file only finds
- * the reads the rule makes false and rewrites a specification into one
- * whose meaning is the same under both.
+ * The engine does not decide by this rule: it refuses a read before step 0
+ * that matters there (docs/design/time.md). This file finds the reads the
+ * rule makes false and serves `explicit`, which carries older specifications
+ * over: "today" below is the older start, each clause from its deepest
+ * lookback, and the rewrite has the meaning it had then under all three.
  *
  * A read `x[t-k]` with k > 0 is *covered* when, on the path from the root
  * to the read, the formula guarantees t >= k, so that the value the rule
@@ -78,8 +79,7 @@ namespace idni::tau_lang {
  * new option would change the option set that hosts such as the testnet
  * pin. The variable is read once, so nothing writes the switch while it is
  * read: `1` turns it on, unset, empty or `0` leaves it off, and any other
- * value leaves it off with a warning (review c14-03, c16-08: `true` was off
- * silently).
+ * value leaves it off with a warning.
  */
 inline bool early_time_warnings_on() {
 	static const bool on = [] {

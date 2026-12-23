@@ -139,8 +139,8 @@ TEST_SUITE("eliminability") {
 
 #ifdef TAU_PACK_HAS_BA_BV
 	TEST_CASE("a pure-BA bv atom is eliminable even where the solver owns bv") {
-		// User directive 2026-08-14: "bv variables that appear only in atoms
-		// that are purely BA are also eliminable." `&` is not arithmetic, so
+		// bv variables that appear only in atoms that are purely BA are
+		// eliminable too. `&` is not arithmetic, so
 		// this atom is decided by Boole's expansion -- valid in any Boolean
 		// algebra -- and shipping it to cvc5 is work Tau can do itself. The
 		// verdict is recorded EXPLICITLY, which is what lets it beat the
@@ -275,8 +275,8 @@ TEST_SUITE("eliminability") {
 		tref v = get_free_vars<node_t>(bv)[0];
 		e.verdicts.emplace(v, elim_verdict::arithmetic);
 		CHECK(e.verdict_of(v) == elim_verdict::arithmetic);
-		// Explicit eliminable wins over the floor too -- Task 11 (pure-BA bv
-		// variables are eliminable) depends on this direction.
+		// Explicit eliminable wins over the floor too: that pure-BA bv
+		// variables are eliminable depends on this direction.
 		e.verdicts.insert_or_assign(v, elim_verdict::eliminable);
 		CHECK(e.verdict_of(v) == elim_verdict::eliminable);
 	}
