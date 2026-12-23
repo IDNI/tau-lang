@@ -6889,9 +6889,9 @@ static tref with_constraints_decided_from(tref fm, const int_t from) {
 // its step, it is over with that step; as written it would be false at every step
 // after it, and the rules beside it would never hold again. Nor does a value of
 // that step still to be chosen let the run off those rules before it. With
-// @p own_step a statement that reads an earlier step stays as it is: its time
-// constraints are kept by flags, which another alternative of the part does not
-// carry.
+// @p own_step a statement that reads an earlier step stays as it is here: the
+// revision of its part writes it so itself, for all its alternatives alike
+// (pointwise_revision).
 template <NodeType node>
 static tref fixed_steps_asked_until_played(tref fm, const int_t from,
 	const bool own_step)
@@ -7424,11 +7424,15 @@ static result<trefs> first_steps_of_body(tref body, const int_t t,
 			const int_t read = u - last.value_or(0);
 			if (!played_too && read < t && !(conditions && read < start))
 				continue;
-			const tref decided = decide_reads_before_zero<node>(c, u);
+			// its clocks first: a read before step 0 beside a time
+			// constraint that is over is none of its reasons
+			const tref at_step = tau::get(c).find_top(
+				is<node, tau::constraint>) ? asked_at_step<node>(c, u) : c;
+			const tref decided = decide_reads_before_zero<node>(at_step, u);
 			TAU_TRY(tref at_u, update_to_time_point<node>(decided, u));
 			if (tau::get(at_u).equals_T()) continue;
 			tref for_all = for_every_missing_value<node>(at_u, t, values);
-			if (!for_all || ((for_all != at_u || decided != c)
+			if (!for_all || ((for_all != at_u || decided != at_step)
 				&& tau::get(for_all).equals_F())) continue;
 			asked.push_back(for_all);
 		}
@@ -8538,6 +8542,9 @@ tref shift_time_constraints(tref f, const int_t by,
 template <NodeType node>
 static tref asked_from_step(tref fm, const int_t from);
 
+template <NodeType node>
+std::optional<std::string> moved_past_last_time_point(tref f, const int_t by);
+
 // Two texts of always statements as a revision compares them
 // (compared_after_every_past), and what the switch in them obeys, nullptr where
 // they have none.
@@ -8554,11 +8561,16 @@ struct compared_texts { tref a, b, past; };
 // stays on once it is: the steps before it are any past. Both also move onto a
 // clock of their own, on which @p from is the first step with all the steps they
 // look back to before it: written as `[t < from]`, a late start would take a flag at
-// each step up to it. A fixed step from @p from on is asked at that step, and one
-// before those the clock keeps was played, and is a free value of its own.
+// each step up to it. That clock has to hold every step that is read before @p from,
+// the one the switch reads too, also where the run is younger than that: a statement
+// is asked from its deepest read on, and one side would be asked at a step the other
+// is not. A fixed step from @p from on is asked at that step, and one before those the
+// clock keeps was played, and is a free value of its own.
 //
 // Where neither looks back or names a step, no past and no start makes a
-// difference, and both stay as they are.
+// difference, and both stay as they are. A text that names a step so late that it
+// has none on that clock is not compared: T beside F, which neither implies nor is
+// the same.
 template <NodeType node>
 static compared_texts compared_after_every_past(tref a, tref b,
 	const int_t from)
@@ -8592,7 +8604,10 @@ static compared_texts compared_after_every_past(tref a, tref b,
 	trefs io_vars = reads(a);
 	const trefs of_b = reads(b);
 	io_vars.insert(io_vars.end(), of_b.begin(), of_b.end());
-	const int_t start = std::min(from, get_max_shift<node>(io_vars));
+	const int_t start = std::max<int_t>(1, get_max_shift<node>(io_vars));
+	if (start > from && (moved_past_last_time_point<node>(a, start - from)
+		|| moved_past_last_time_point<node>(b, start - from)))
+			return { tau::_T(), tau::_F(), nullptr };
 	std::set<std::string> names;
 	for (tref v : io_vars) names.insert(get_var_name<node>(v));
 	auto new_name = [&names](std::string name) {
@@ -8634,8 +8649,7 @@ static compared_texts compared_after_every_past(tref a, tref b,
 	auto on_own_clock = [&](tref fm) {
 		if (!moved.empty()) fm = rewriter::replace<node>(fm, moved);
 		fm = shift_time_constraints<node>(fm, start - from);
-		fm = each_always(fm, once_on);
-		return start > 0 ? asked_from_step<node>(fm, start) : fm;
+		return asked_from_step<node>(each_always(fm, once_on), start);
 	};
 	tref stays_on = tau::build_wff_always(tau::build_wff_or(
 		tau::build_wff_ctn_lteq(tau::get(tau::ctnvar, std::string("t")),
