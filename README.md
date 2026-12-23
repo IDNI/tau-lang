@@ -1635,7 +1635,9 @@ uninterpreted constants from that strategy, adds 1 to the count
    order (`qlt`) read through `=`, `!=`, `<`,
    `<=`, `>` and `>=` (each history then only matters up to its *order
    type*, how its values and the constants of the formula compare, of
-   which there are finitely many; a stream of a dense order takes these
+   which there are finitely many; values that no chain of comparisons
+   ties are not compared, so streams of their own add up and do not
+   multiply; a stream of a dense order takes these
    codes even when only equalities read it, since the order has no
    element for the codes of `0` and `1` to stand for), or, whatever its
    type, is read alone at one step back against constants by at most four
@@ -1742,7 +1744,7 @@ On the bits of a bitvector wider than 4 bits, it holds the bits a later step
 reads, a step reads an input bit by bit (`(i1[t] & {4}) != 0`), only as far as
 its move depends on the bits, and an output is a value of its type. On the
 order types of `qlt` values, it holds how the last values and the constants
-compare, a step places an input among them (`i1[t] < o1[t-1]`,
+compare that the specification ties by comparisons, a step places an input among them (`i1[t] < o1[t-1]`,
 `{1}:qlt < i1[t]`, `i1[t] = {0}:qlt`), and an output is the point it equals
 or lies strictly between its neighbours below and above. A machine is built
 only within 4096 states and 65536 edges (a program's strategy, for `tau gen`

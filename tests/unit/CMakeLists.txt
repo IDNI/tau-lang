@@ -104,6 +104,7 @@ set(TESTS
 	data_game_codes_rebuilt
 	data_game_early_stop
 	data_game_labels
+	data_game_groups
 	cli_options
 	typed_line_note
 	cvc5_version

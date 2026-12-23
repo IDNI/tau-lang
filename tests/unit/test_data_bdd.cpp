@@ -464,6 +464,27 @@ TEST_SUITE("data_bdd quantifications and renamings kept in the memo") {
 		CHECK( data_bdd::walks > 0 );
 	}
 
+	// A caller's op code is no other operation's, whichever comes first, and
+	// what it remembers goes with the nodes it names.
+	TEST_CASE("the op codes of a caller") {
+		data_bdd bdd(size_t{1} << 16);
+		const uint32_t before = bdd.quantify_op(std::vector<bool>(nv), true);
+		const uint32_t mine = bdd.caller_op(), other = bdd.caller_op();
+		const uint32_t after = bdd.rename_op(std::vector<uint32_t>(nv, 0));
+		CHECK( std::set<uint32_t>{ before, mine, other, after }.size() == 4 );
+		CHECK( mine > 3 );
+		CHECK( bdd.quantify_op(std::vector<bool>(nv), true) == before );
+		const id kept = bdd.var(1);
+		const id gone = bdd.conj(bdd.var(2), bdd.var(3));
+		bdd.remember(mine, kept, data_bdd::F, data_bdd::T);
+		bdd.remember(mine, gone, data_bdd::F, data_bdd::T);
+		CHECK( !bdd.recall(other, kept, data_bdd::F) );
+		bdd.collect([&](auto&& mark) { mark(kept); });
+		REQUIRE( bdd.recall(mine, kept, data_bdd::F) );
+		CHECK( *bdd.recall(mine, kept, data_bdd::F) == data_bdd::T );
+		CHECK( !bdd.recall(mine, gone, data_bdd::F) );
+	}
+
 	// A renaming that meets a variable it does not rename fails, also when
 	// asked again, and remembers no result for the nodes above it.
 	TEST_CASE("a failed renaming is not remembered") {
