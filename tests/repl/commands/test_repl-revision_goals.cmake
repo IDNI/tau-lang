@@ -597,3 +597,13 @@ foreach(_type "bv[1]" "sbf")
 			FAIL_REGEX "no update was performed|could not be decided|Error|Assertion|Aborted" REQUIRES bv)
 	endforeach()
 endforeach()
+
+# A complement that the running rule is outside of already: the rule, o5 = i9 of the
+# step before, breaks the statement when i9 changes. So it stays. i9 is 1 0 1 1.
+foreach(_type "bv[1]" "sbf")
+	string(REPLACE "[1]" "" _name "${_type}")
+	add_multiline_repl_test(revision_goals-a_rule_outside_the_set_already_stays_${_name}
+		"o5\\[1\\] *:= [1T]\n.*o5\\[2\\] *:= [0F]\n.*o5\\[3\\] *:= [1T]\n"
+		STDIN "run 4 steps G(u[t] = i0[t]) && G([t > 0] -> o5[t]:${_type} = i9[t-1]:${_type}) && G(o8[t]:${_type} = i9[t]:${_type})\\n{ G([t < 1] -> o5[t]:${_type} = i9[t]:${_type}) }:tau'\\n1\\nF\\n0\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+		FAIL_REGEX "could not be decided|Error|Assertion|Aborted" REQUIRES bv)
+endforeach()

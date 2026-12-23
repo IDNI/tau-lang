@@ -6869,7 +6869,8 @@ static tref bind_steps_from(tref fm, const int_t from);
 // all that is asked; the others are not asked at that step, and @p left_out holds
 // them. In a choice between statements each side is written out by itself. nullptr
 // when nothing looks back, a goal does, a statement nests a temporal operator, the
-// value of an output is missing, or a first step cannot hold.
+// value of an output is missing, or a first step cannot hold. A goal that reads
+// no step before @p from stays as it is.
 template <NodeType node>
 static tref first_steps_written_out(tref fm, tref update, const int_t from,
 	const auto& played, const bool for_every_value, bool& unknown,
@@ -6909,6 +6910,18 @@ static tref first_steps_written_out(tref fm, tref update, const int_t from,
 			if (!r) return nullptr;
 			return t.child_is(tau::wff_and) ? tau::build_wff_and(l, r)
 				: tau::build_wff_or(l, r);
+		}
+		// a goal whose time constraints let it read no step before its
+		// own start, as those of a complement, stays as it is
+		if (t.child_is(tau::wff_sometimes)) {
+			tref body = tau::trim2(st);
+			if (goal_body_nests_temporal<node>(body)) return nullptr;
+			for (int_t u = from, k = lookback(st); u < from + k; ++u)
+				for (tref v : tau::get(asked_at_step<node>(body, u))
+					.select_top(is_child<node, tau::io_var>))
+						if (get_io_var_shift<node>(v) > u - from)
+							return nullptr;
+			return st;
 		}
 		if (!t.child_is(tau::wff_always)) return nullptr;
 		// the guards an earlier update left in a side of a choice are over:
@@ -13310,7 +13323,9 @@ result<typename interpreter<node>::update_plan>
 		// passed over: the whole of a choice, asked before the revision
 		// by its clauses, which would end the update without it as well.
 		auto passed_over = [&](const char* why) {
-			if (cand.whole_choice) r.info(std::string("the running "
+			// the form with its first steps written out is next
+			if (cand.whole_choice && !written_next.contains(given))
+				r.info(std::string("the running "
 				"specification with the whole update is not decided, ")
 				+ why + "; the revision by the parts of the update follows",
 				{{label::value, hidden_free_message<node>(given)}});
