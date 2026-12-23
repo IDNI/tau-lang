@@ -76,6 +76,19 @@ add_repl_test(str-solve_two_literals
 	"solve x:str = { \\\"a\\\" }:str && x = { \\\"b\\\" }:str" "no solution"
 	FAIL_REGEX ":=|${_str_fail}" NO_TRACE REQUIRES str)
 
+# A hundred independent facts: that a type with infinitely many strings lets a
+# hundred outputs differ is known and not asked with a comparison for every two.
+set(_str_facts "")
+foreach(_i RANGE 1 100)
+	list(APPEND _str_facts "o${_i}[0]:str = { \\\"a\\\" }:str")
+endforeach()
+list(JOIN _str_facts " && " _str_facts)
+add_repl_test(str-hundred_outputs
+	"sat ${_str_facts}" "%1: T[\r\n]" NO_TRACE
+	FAIL_REGEX "%1: F[\r\n]|limit reached|out of memory|UNKNOWN|Error"
+	FLAGS --memory-limit 1500 --time-limit 60 --ltl-self-check-steps 0
+	REQUIRES str)
+
 # ---- runs --------------------------------------------------------------------
 
 # A line of an input is a literal without its braces; what stands inside the
