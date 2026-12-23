@@ -2333,10 +2333,15 @@ TEST_SUITE("Tau API - string - solution and definition rendering") {
 		CHECK(!tau_api::valid(none).value());
 		CHECK(tau_api::valid("!(" + none + " && " + some + ")").value());
 		CHECK(tau_api::valid_spec("!(" + none + " && " + some + ")").value());
+		// a bound operator likewise
+		CHECK(tau_api::sat("ex h:hemi<sbf,sbf> h({p}:sbf) = {q}:sbf").value());
+		CHECK(tau_api::unsat("ex h:hemi<sbf,sbf> (h({p}:sbf) = 0 && "
+			"h({p & q}:sbf) != 0)").value());
 	}
 
 	TEST_CASE_FIXTURE(api_fixture, "a constant operator in a specification") {
-		const std::string def = "str_op_zero(x) := x = 0.\n";
+		// a parameter without a type is of type tau
+		const std::string def = "str_op_zero(x:sbf) := x = 0.\n";
 		CHECK(tau_api::sat(def
 			+ "str_op_zero(<:r>:hemi<sbf,sbf>({p}:sbf)).").value());
 		CHECK(!tau_api::sat(def + "str_op_zero(<:r>:hemi<sbf,sbf>({p}:sbf))"
@@ -2347,7 +2352,7 @@ TEST_SUITE("Tau API - string - solution and definition rendering") {
 			"<:r>:hemi<sbf,sbf>({p}:sbf) && o71[t] = 0 && "
 			"<:r>({p & q}:sbf) != 0).").has_value());
 		// what is known of it holds for the whole specification
-		CHECK(!tau_api::sat("str_op_value(x) := <:r>:hemi<sbf,sbf>(x) = 0.\n"
+		CHECK(!tau_api::sat("str_op_value(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0.\n"
 			"str_op_value({p}:sbf).").has_value());
 		// neither decided nor run
 		CHECK(!tau_api::get_formula("<:r>:hemi<sbf,sbf>({p}:sbf) = 0")
