@@ -80,6 +80,11 @@ atomless algebra has any number of values, an algebra of `m` atoms has `2^m`. As
 formula it compares every pair of streams, and with a hundred outputs the comparisons
 took more time and memory than the game.
 
+The diagram of a label is built once for each part the labels share, and a comparison
+is read once for a whole game. Reading a comparison may ask one normalization for each
+value, and a game with one grant a step has hundreds of labels over the same few
+comparisons: reading each label by itself took longer than building the temporal game.
+
 ## Why it is done this way
 
 **One formula, one game: a formula is not taken apart into clauses.** Realizability

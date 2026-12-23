@@ -45,6 +45,15 @@ struct spawn_options {
 	/// unbounded on Linux, and 64 MiB on macOS, enough for `ltlsynt` at a
 	/// delay of 100000 steps but not of a million.
 	bool deep_stack = false;
+	/// Work of the caller while the child runs, called once when the child has
+	/// started, on the calling thread: two ways to one answer can go side by
+	/// side without a second thread in the engine. It is given a question to
+	/// ask now and then, whether the child has written or ended, and returns
+	/// when the answer is yes, since a child that writes more than a pipe holds
+	/// waits for its reader. When it returns true the child's answer is not
+	/// needed any more: the child is ended, and the call fails with
+	/// `code::runtime_error`. An exception that leaves it ends the child too.
+	std::function<bool(const std::function<bool()>&)> meanwhile;
 };
 
 /// Spawn `argv` directly (no shell), capture its stdout, and decide the

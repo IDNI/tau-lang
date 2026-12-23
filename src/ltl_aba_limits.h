@@ -193,6 +193,13 @@ inline bool data_game_test_exhaust_moves = false;
 inline bool data_game_test_whole_game = false;
 /// How many data games ended once their start was won, for the tests.
 inline size_t data_game_early_stops = 0;
+/// How many labels that are neither T nor F the codes of the data games read,
+/// and how many comparisons they evaluated for them, for the tests.
+inline size_t data_game_labels_read = 0, data_game_comparisons_read = 0;
+/// The work of the direct fixpoint route on the game of a verdict before ltlsynt
+/// is asked beside it, for the tests; 0: fixpoint_reduction::verdict_work. No
+/// option sets it: it changes which of the two answers first, not the verdict.
+inline size_t ltl_route_verdict_work = 0;
 
 /**
  * @brief A hook of the tests: most live nodes of the BDD of a data game over
@@ -1013,12 +1020,14 @@ struct ltl_part_scope {
 	ltl_part_scope& operator=(const ltl_part_scope&) = delete;
 };
 
-/// A formula reading more than this many stream positions has its verdict
-/// decided part by part first where it splits, also without
-/// `ltl-compositional`: one game over all of them grows exponentially with
-/// the parts. Not a limit: when the parts leave the verdict open the whole
-/// formula is tried, and the other way round, so it orders the two ways and
-/// changes no verdict.
+/// Where a formula reads more than this many stream positions and splits, a
+/// run plays each part by itself, also without `ltl-compositional`, and the
+/// LTL pipeline decides the parts first: one game over all of them grows
+/// exponentially with the parts. A smaller formula runs as one game, so its
+/// outputs are those of that game. The direct fixpoint route decides a verdict
+/// part by part at any size. Not a limit: when the parts leave the verdict open
+/// the whole formula is tried, and the other way round, so it orders the two
+/// ways and changes no verdict.
 inline constexpr size_t ltl_split_verdict_above = 8;
 
 } // namespace idni::tau_lang

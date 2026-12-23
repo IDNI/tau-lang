@@ -102,6 +102,7 @@ set(TESTS
 	data_game_closed_regions
 	data_game_codes_rebuilt
 	data_game_early_stop
+	data_game_labels
 	cli_options
 	cvc5_version
 	platform_macros

@@ -1887,6 +1887,10 @@ struct code_regions {
 	report rep;
 	std::vector<region> labels;           // per vertex, per edge
 	std::vector<size_t> edge_base;
+	// The regions of the parts of labels read so far, while init() reads
+	// them: labels share most of their parts, and a comparison may cost a
+	// normalization per value.
+	subtree_unordered_map<node, region> parts_read;
 	std::map<std::vector<size_t>, region> consistent;
 	// per slot (stream, step back) of a class code with conditions, the
 	// codes whose class the constants let exist (availability)
@@ -1953,6 +1957,7 @@ struct code_regions {
 	// the caller redoes the work that ran out, or fails.
 	template <typename Roots>
 	void collect(Roots&& each_root) {
+		parts_read.clear();
 		if (bdd.full) {
 			consistent.clear();
 			available.clear();
@@ -2421,6 +2426,16 @@ struct code_regions {
 		if (t.equals_T()) return data_bdd::T;
 		if (t.equals_F()) return data_bdd::F;
 		if (!t.has_child()) return std::nullopt;
+		if (auto it = parts_read.find(f); it != parts_read.end())
+			return it->second;
+		auto r = eval_new(f);
+		if (r && !bdd.full) parts_read.emplace(f, *r);
+		return r;
+	}
+
+	// A label with a child that parts_read does not hold.
+	std::optional<region> eval_new(tref f) {
+		const auto& t = tau::get(f);
 		const auto nt = t[0].value.nt;
 		const auto& op = t[0];
 		auto sub = [&](size_t i) { return eval(op.child(i)); };
@@ -2441,7 +2456,9 @@ struct code_regions {
 				tref c = todo.back();
 				todo.pop_back();
 				const auto& ct = tau::get(c);
-				if (ct.has_child() && ct[0].value.nt == nt) {
+				if (ct.has_child() && ct[0].value.nt == nt
+					&& !parts_read.contains(c))
+				{
 					const auto& cop = ct[0];
 					for (size_t i = cop.children_size(); i-- > 0; )
 						todo.push_back(cop.child(i));
@@ -2466,6 +2483,7 @@ struct code_regions {
 				bdd.conj(bdd.neg(*x), bdd.neg(*y)));
 			return nt == tau::wff_equiv ? same : bdd.neg(same);
 		}
+		++data_game_comparisons_read;
 		auto vars = t.select_top(is_child<node, tau::io_var>);
 		// a comparison of constants alone is the variable of its condition
 		if (vars.empty() && reads_constant<node>(f)) {
@@ -2524,9 +2542,12 @@ struct code_regions {
 				}
 				if (bdd.full && !declined) ran_out = true;
 				if (!r || bdd.full) return false;
+				if (*r != data_bdd::T && *r != data_bdd::F)
+					++data_game_labels_read;
 				labels.push_back(*r);
 			}
 		}
+		parts_read = {};
 		return true;
 	}
 

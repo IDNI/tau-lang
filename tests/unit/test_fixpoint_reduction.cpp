@@ -405,6 +405,17 @@ struct game {
 		});
 		if (l.before_start) arena.reset();
 	}
+	// the same with another way to the winner beside it
+	template <typename Beside>
+	game(const spec& s, size_t work, Beside beside) : r(l, 64, work) {
+		auto won = [&](const reduced_arena& a) {
+			arena = a;
+			return std::optional<bool>(realizable(*this));
+		};
+		auto made = r.game(clauses(s), won, beside);
+		arena = std::move(made);
+		if (l.before_start) arena.reset();
+	}
 	// the operands of the conjunctions and disjunctions on top, each asked at
 	// its deepest lookback
 	explicit game(const std::string& f, int longest = 64) : r(l, longest) {
@@ -1414,6 +1425,42 @@ TEST_SUITE("the game of a reduced formula follows its meaning") {
 			CHECK(reduced == 400);
 			CHECK(others > 0);
 		}
+	}
+	TEST_CASE("another way to the winner beside the rest of a game") {
+		using question = std::function<bool()>;
+		generator g{ std::mt19937(31), 1, 5, 10 };
+		g.past_over = 20;
+		size_t beside = 0, stopped = 0;
+		for (size_t n = 0; n < 200; ++n) {
+			const spec s = g.specification();
+			const std::string shown = text(s);
+			CAPTURE(shown);
+			const game alone(s, 64, size_t{ 1 });
+			if (!alone.arena) continue;
+			// the other way has no answer: the rest makes the same game
+			size_t calls = 0;
+			const game through(s, 1, [&](const auto& rest) {
+				++calls;
+				CHECK(rest(question([] { return false; })));
+				return false;
+			});
+			CHECK(calls <= 1);
+			beside += calls;
+			REQUIRE(through.arena.has_value());
+			CHECK(same_arena(*alone.arena, *through.arena));
+			// the other way ends at once and then has none: made after it
+			const game after(s, 1, [&](const auto& rest) {
+				stopped += !rest(question([] { return true; }));
+				return false;
+			});
+			REQUIRE(after.arena.has_value());
+			CHECK(realizable(after) == realizable(alone));
+			// it has one: no game is made
+			const game none(s, 1, [&](const auto&) { return true; });
+			CHECK(none.arena.has_value() == !calls);
+		}
+		CHECK(beside > 100);
+		CHECK(stopped > 0);
 	}
 	TEST_CASE("a formula has the same game each time") {
 		generator g{ std::mt19937(29), 1, 5, 10 };

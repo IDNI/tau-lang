@@ -1392,6 +1392,45 @@ result<synthesis_verdict> synthesize(const std::string& formula,
 	return r.with_value(synthesis_verdict{ true, std::string() });
 }
 
+result<bool> realizability(const std::string& formula,
+	const std::vector<std::string>& ins,
+	const std::vector<std::string>& outs, const synthesis_options& opts,
+	const std::function<bool(const std::function<bool()>&)>& meanwhile)
+{
+	result<bool> r;
+	// bounded by the limits of the command alone
+	const tool_budget budget(0);
+	TAU_TRY_VOID(check_ltlsynt(budget));
+	TAU_TRY(auto names, ltlsynt_names_for(formula, ins, outs,
+		opts.unobservable_ins));
+	TAU_TRY(auto tmp, fs::temp_file::create("tau_lang",
+		names.formula + "\n"));
+	// as in synthesize_once
+	std::vector<std::string> argv = { "ltlsynt", "-F", tmp.path(),
+		"--realizability", "--global-equivalence=no" };
+	if (!r.merge_ok(add_ltlsynt_propositions(argv, names.ins, names.outs,
+		names.unobservable))) return r;
+	// sd answers UNREALIZABLE for some realizable formulas
+	// (sd_not_asked_warning)
+	if (!opts.algo.empty()) argv.push_back("--algo="
+		+ (opts.algo == "sd" ? "acd" : opts.algo));
+	if (!opts.decompose.empty())
+		argv.push_back("--decompose=" + opts.decompose);
+	if (!opts.simplify.empty())
+		argv.push_back("--simplify=" + opts.simplify);
+	TAU_TRY(auto err, fs::temp_file::create("tau_lang_err", ""));
+	spawn_options beside = spot_spawn_options();
+	beside.stderr_path = err.path();
+	beside.meanwhile = meanwhile;
+	TAU_TRY(auto text, spawn_capture(argv, budget.left().value_or(0),
+		[](int c) { return c == 0 || c == 1; }, beside));
+	const auto verdict = parse_verdict_line(text);
+	if (!verdict) return r.with_error(code::solver_error,
+		"ltlsynt --realizability printed no verdict",
+		{{label::value, truncate_for_message(text)}});
+	return r.with_value(bool{ verdict->realizable });
+}
+
 // One ltlsynt call of `synthesize_game`, with the construction @p algo,
 // under a watchdog of what @p budget, the time of the request, leaves.
 // When it leaves nothing, or the watchdog stops ltlsynt, the request has

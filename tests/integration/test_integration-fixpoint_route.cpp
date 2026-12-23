@@ -34,9 +34,14 @@ bool answer(result<bool> r) {
 	return r.value();
 }
 
+// The verdicts of the route, also those that ltlsynt gave first beside it.
 size_t routed() {
-	auto it = ltl_route_tally.find("direct fixpoints");
-	return it == ltl_route_tally.end() ? 0 : it->second;
+	size_t n = 0;
+	for (const char* by : { "direct fixpoints",
+		"ltlsynt beside the direct fixpoints" })
+		if (auto it = ltl_route_tally.find(by);
+			it != ltl_route_tally.end()) n += it->second;
+	return n;
 }
 
 // The four commands on @p formula. A specification is satisfiable when some
@@ -49,7 +54,7 @@ void check_commands(const std::string& formula, bool realizable) {
 	CHECK(answer(api::unsat(formula)) == !realizable);
 }
 
-// @p route_alone: the pipeline takes long on the formula, or misreads it.
+// @p route_alone: the pipeline takes long on the formula.
 void check(const char* formula, bool infinite, bool finite,
 	bool route_alone = false)
 {
@@ -140,9 +145,10 @@ TEST_SUITE("fixpoint route: the commands") {
 
 	TEST_CASE("what a finite trace leaves out") {
 		check("G (o1[t]:sbf = i1[t+1]:sbf)", false, false);
-		// a trace of one step meets it; the LTL pipeline reads the traces
-		// that reach the step read ahead
-		check("G (o1[t]:sbf = i1[t+1*]:sbf)", false, true, true);
+		// a trace of one step meets it, and none that has to reach a second
+		check("G (o1[t]:sbf = i1[t+1*]:sbf)", false, true);
+		check("(G (o1[t]:sbf = i1[t+1*]:sbf)) && (F [t = 1])",
+			false, false);
 		check("G ([t = 0] || i1[0]:sbf = 1)", false, true);
 		check("(G ([t = 0] || i1[0]:sbf = 1)) && (F [t = 1])",
 			false, false);

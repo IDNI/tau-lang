@@ -813,12 +813,16 @@ result<readable_formula> readable(tref fm, int_t start_time, int_t warm_up,
 // that takes long to make is left for one with the same winner, where every
 // winning strategy wins @p fm too; such a one is asked for sooner when no
 // @p program is to be read off. With @p asks_only the game is empty: there is
-// one.
+// one. @p beside is another way to the winner, started when the first work does
+// not make the game (fixpoint_reduction::game); when it is the first one
+// through, there is no game.
 template <NodeType node>
 result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 	int_t warm_up, bool step_vertices = false,
 	const std::function<std::optional<bool>(const game<node>&)>& won = {},
-	bool asks_only = false, bool program = false)
+	bool asks_only = false, bool program = false,
+	const std::function<bool(const std::function<bool(
+		const std::function<bool()>&)>&)>& beside = {})
 {
 	using tau = tree<node>;
 	result<std::optional<game<node>>> r;
@@ -849,7 +853,8 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 			return left(why);
 		letters<node> l(start_time);
 		using reduction = fixpoint_reduction<letters<node>>;
-		reduction f(l, 64, program || asks_only ? reduction::program_work
+		reduction f(l, 64, program ? reduction::program_work
+			: ltl_route_verdict_work ? ltl_route_verdict_work
 			: reduction::verdict_work);
 		lowering<node> lower(l, f);
 		std::optional<typename lowering<node>::clause_expr> clauses;
@@ -868,9 +873,17 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 		if (asks_only && !finite && f.has_game(*clauses))
 			return r.with_value(game<node>{});
 		// the search reads infinite traces; finite ones have small games
+		bool answered = false;
 		auto a = !won || finite ? f.game(*clauses) : f.game(*clauses,
 			[&](const reduced_arena& x) {
-				return won(game_on_formulas<node>(x, l)); });
+				return won(game_on_formulas<node>(x, l)); },
+			[&](const auto& rest) {
+				return answered = beside && beside(rest); });
+		if (answered) {
+			LOG_DEBUG << "Fixpoint route: ltlsynt answered before the game "
+				"was made";
+			return r.with_value(std::nullopt);
+		}
 		if (a) {
 			if (step_vertices)
 				a = step_by_step(*a, [] { check_limits(); });
@@ -913,6 +926,8 @@ result<fixpoint_verdict> play(tref fm, int_t start_time, int_t warm_up,
 {
 	result<fixpoint_verdict> r;
 	std::optional<report> undecided;
+	std::optional<bool> by_ltlsynt;
+	using rest_of_game = std::function<bool(const std::function<bool()>&)>;
 	// A machine is read off the first codes alone: the formula regions give
 	// none, and codes without bounds can take minutes where the strategy of
 	// the abstraction is a machine already.
@@ -933,7 +948,22 @@ result<fixpoint_verdict> play(tref fm, int_t start_time, int_t warm_up,
 				? std::optional(true)
 				: v.value() == data_game_verdict::unrealizable
 				? std::optional(false) : std::nullopt;
-		}, false, strategy != nullptr);
+		}, false, strategy != nullptr,
+		// A program comes from the game alone, so that it is the same each
+		// time it is made.
+		strategy || needs_machine || start_time > 0 || warm_up > 0
+			? std::function<bool(const rest_of_game&)>{}
+			: [&](const rest_of_game& rest) {
+				by_ltlsynt = ltlsynt_verdict_beside<node>(fm, rest);
+				return by_ltlsynt.has_value();
+			});
+	if (by_ltlsynt) {
+		auto _s = r.open("fixpoint_route");
+		r.report().count("ltlsynt_calls", (size_t) 1);
+		count_ltl_route("ltlsynt beside the direct fixpoints");
+		return r.with_value(*by_ltlsynt ? fixpoint_verdict::realizable
+			: fixpoint_verdict::unrealizable);
+	}
 	if (undecided)
 		reject_game<node>(r, "a game near that of the direct fixpoint route "
 			"could not be decided", fm, std::move(*undecided));
@@ -1129,28 +1159,31 @@ result<std::optional<tref>> won_for(tref fm, bool exact) {
 	return r.with_value(r.merge_take(std::move(w)).value());
 }
 
-// The parts of @p fm that play a game each, one after the other, where the
-// LTL pipeline takes them before the whole formula: one game over all of them
-// grows exponentially with the parts. @p fm alone otherwise, and over finite
-// traces, whose end the parts share.
+// The parts of @p fm that play a game each, one after the other: one game over
+// all of them grows exponentially with the parts. @p fm alone where it has no
+// such parts, and over finite traces, whose end the parts share. With
+// @p program, for what a run plays or prints, a formula of few stream
+// positions stays whole too (ltl_parts_first), as its run plays it.
 template <NodeType node>
-trefs games_of(tref fm) {
+trefs games_of(tref fm, bool program) {
 	if (fm && !ltl_compositional_part && !ltl_finite_routing()
-		&& ltl_parts_first<node>(fm))
+		&& (!program || ltl_parts_first<node>(fm)))
 		if (trefs parts = ltl_played_parts<node>(fm); !parts.empty())
 			return parts;
 	return { fm };
 }
 
-// Whether each of @p games has a game of the route.
+// Whether each of @p games has a game of the route, as far as the first work on
+// it shows: that for a @p program, or the smaller one for a verdict, which
+// ltlsynt can then give for a part with a large game.
 template <NodeType node>
-bool every_game_made(const trefs& games, int_t start_time = 0,
+bool every_game_made(const trefs& games, bool program, int_t start_time = 0,
 	int_t warm_up = 0)
 {
 	return std::ranges::all_of(games, [&](tref part) {
 		// a failure is reported by the decision, which asks again
 		const auto g = game_of<node>(part, start_time, warm_up, false, {},
-			true);
+			true, program);
 		return g.has_value() && g.value().has_value();
 	});
 }
@@ -1170,9 +1203,9 @@ bool fixpoint_route_plays(tref fm) {
 		return false;
 	namespace fr = fixpoint_route_detail;
 	const trefs games = fr::games_of<node>(inputs_before_start_as_outputs<node>(
-		flatten_always_conjuncts<node>(fm)));
+		flatten_always_conjuncts<node>(fm)), true);
 	const ltl_part_scope parts(games.size() > 1);
-	return fr::every_game_made<node>(games);
+	return fr::every_game_made<node>(games, true);
 }
 
 /** @internal @copydoc fixpoint_route_realizable @endinternal */
@@ -1183,14 +1216,14 @@ result<fixpoint_verdict> fixpoint_route_realizable(tref fm,
 	result<fixpoint_verdict> r;
 	LOG_TRACE << "fixpoint_route_realizable/fm: " << LOG_FM(fm);
 	namespace fr = fixpoint_route_detail;
-	const trefs games = fr::games_of<node>(fm);
+	const trefs games = fr::games_of<node>(fm, false);
 	const ltl_part_scope parts(games.size() > 1);
 	fixpoint_verdict v = fixpoint_verdict::realizable;
 	if (games.size() > 1) {
 		LOG_DEBUG << "Fixpoint route: " << games.size()
 			<< " parts sharing no output, each a game of its own";
 		// no game is played when the pipeline decides one of the parts
-		if (!fr::every_game_made<node>(games, start_time, warm_up))
+		if (!fr::every_game_made<node>(games, false, start_time, warm_up))
 			v = fixpoint_verdict::not_taken;
 	}
 	// the conjunction is realizable exactly when every part is
@@ -1312,11 +1345,11 @@ result<std::optional<tref>> fixpoint_route_constants(tref fm, bool exact) {
 	LOG_TRACE << "fixpoint_route_constants/fm: " << LOG_FM(fm);
 	if (ltl_finite_routing()) return r.with_value(std::nullopt);
 	namespace fr = fixpoint_route_detail;
-	const trefs games = fr::games_of<node>(fm);
+	const trefs games = fr::games_of<node>(fm, true);
 	const ltl_part_scope parts(games.size() > 1);
 	std::optional<tref> values;
 	// a value wins the conjunction exactly when it wins every part
-	if (games.size() == 1 || fr::every_game_made<node>(games)) {
+	if (games.size() == 1 || fr::every_game_made<node>(games, true)) {
 		values = tau::_T();
 		for (tref part : games) {
 			TAU_TRY(const auto won, fr::won_for<node>(part, exact));

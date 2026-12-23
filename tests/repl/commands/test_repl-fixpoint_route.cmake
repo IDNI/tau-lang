@@ -299,8 +299,7 @@ add_repl_test(fixpoint_route-option
 	"set ltl-fixpoint-route off. get ltl-fixpoint-route. set ltl-fixpoint-route on. get ltl-fixpoint-route"
 	"ltl-fixpoint-route: *(off|false).*ltl-fixpoint-route: *(on|true)")
 
-# the parts that share no output are games of their own: with
-# ltl-compositional, and above 8 stream positions without it
+# the parts that share no output are games of their own
 add_repl_test(fixpoint_route-parts_with_setting
 	"realizable (always sometimes o1[t]:bv[1] = i1[t]:bv[1]) && (always (i2[t]:bv[1] = 1 -> (sometimes o2[t]:bv[1] = 1)))"
 	"ltl_compositional_parts:[^\n]*[^0-9]2[^0-9].*: T"
@@ -317,6 +316,48 @@ endforeach()
 add_repl_test(fixpoint_route-ten_responses
 	"realizable ${_ten_responses}"
 	"ltl_compositional_parts:[^\n]*10.*: T" TIMEOUT 60)
+# In a verdict they are at any size: these read exactly 8 stream positions, and
+# as one game the first took longer than ten responses do. In the second the
+# environment wins the last part: it plays i4 = 1 once after each o4 = 0.
+# No self-check: its run plays a formula of 8 positions as one game.
+set(_three_pairs "((always sometimes i1[t]:bv[1] = 1) <-> (always sometimes o1[t]:bv[1] = 1))")
+foreach(_k 2 3)
+	string(APPEND _three_pairs
+		" && ((always sometimes i${_k}[t]:bv[1] = 1) <-> (always sometimes o${_k}[t]:bv[1] = 1))")
+endforeach()
+add_repl_test(fixpoint_route-four_pairs_of_goals
+	"realizable ${_three_pairs} && ((always sometimes i4[t]:bv[1] = 1) <-> (always sometimes o4[t]:bv[1] = 1))"
+	"ltl_compositional_parts:[^\n]*[^0-9]4[^0-9].*: T"
+	ENV TAU_LTL_SELF_CHECK_STEPS=0 TIMEOUT 60)
+add_repl_test(fixpoint_route-pairs_of_goals_beside_a_lost_part
+	"realizable ${_three_pairs} && ((always sometimes i4[t]:bv[1] = 1) <-> (sometimes always o4[t]:bv[1] = 1))"
+	"ltl_compositional_parts:[^\n]*[^0-9]4[^0-9].*: F" TIMEOUT 60)
+
+# The game of six fairness pairs, one output at a time, is large, and ltlsynt has
+# it at once. It is asked beside the route, and the verdict is its own: each output
+# has its turn. In the second the first request may never be granted while it
+# stands, and the environment holds it. No self-check, which plays the large game.
+set(_six_pairs "((always sometimes i1[t]:bv[1] = 1) -> (always sometimes o1[t]:bv[1] = 1))")
+set(_requests "(always (i1[t]:bv[1] = 1 -> !(o1[t]:bv[1] = 1))) && (always (i1[t]:bv[1] = 1 -> (sometimes o1[t]:bv[1] = 1)))")
+foreach(_k RANGE 2 8)
+	set(_alone "")
+	math(EXPR _below "${_k} - 1")
+	foreach(_m RANGE 1 ${_below})
+		string(APPEND _alone " && (always !(o${_k}[t]:bv[1] = 1 && o${_m}[t]:bv[1] = 1))")
+	endforeach()
+	string(APPEND _requests " && (always (i${_k}[t]:bv[1] = 1 -> (sometimes o${_k}[t]:bv[1] = 1)))${_alone}")
+	if(_k LESS 7)
+		string(APPEND _six_pairs " && ((always sometimes i${_k}[t]:bv[1] = 1) -> (always sometimes o${_k}[t]:bv[1] = 1))${_alone}")
+	endif()
+endforeach()
+add_repl_test(fixpoint_route-ltlsynt_beside_a_large_game
+	"realizable ${_six_pairs}"
+	"fixpoint_route:.*ltlsynt_calls:[^\n]*[^0-9]1[^0-9].*: T"
+	ENV TAU_LTL_SELF_CHECK_STEPS=0 REQUIRES bv ltlsynt TIMEOUT 60)
+add_repl_test(fixpoint_route-ltlsynt_beside_a_large_lost_game
+	"realizable ${_requests}"
+	"fixpoint_route:.*ltlsynt_calls:[^\n]*[^0-9]1[^0-9].*: F"
+	ENV TAU_LTL_SELF_CHECK_STEPS=0 REQUIRES bv ltlsynt TIMEOUT 60)
 
 # The program of a formula nested deep meets a stronger formula. It is the same
 # one twice in a session, with other work between, and in another process.

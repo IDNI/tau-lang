@@ -1193,24 +1193,25 @@ part is: each strategy reads the inputs and writes only its own outputs.
   && (G (F (o2[t]:bv[1] = 1 && o3[t]:bv[1] = 0))))
 ```
 
-Without the setting, `realizable` and `sat` still decide part by part first a
-formula that reads more than 8 stream positions and splits this way: one game
-over all the parts grows exponentially with their number. `run` plays the parts too, each with its own
-data-game strategy (with a part that has none it plays the whole), and the
-check of a realizable verdict runs that same program. Parts that share an
+Without the setting, `realizable` and `sat` still decide a formula that splits
+this way part by part: one game over all the parts grows exponentially with
+their number. `run` plays the parts of a formula that reads more than 8 stream
+positions, each with its own data-game strategy (with a part that has none it
+plays the whole), and a smaller formula as a whole. The check of a realizable
+verdict runs that same program. Parts that share an
 uninterpreted constant, a free variable or a named constant of a dense order
 are kept together.
 
-The threshold of 8 stream positions is fixed: no option sets it, since it
-changes only the order of the two ways below. Over finite traces
+The threshold of 8 stream positions is fixed: no option sets it, since either
+way the program meets the formula. Over finite traces
 (`ltl-semantics finite`) the parts share the end of the trace, which the
 system chooses once, so the conjunction is decided whole, with the setting
 or without it.
 
 The parts and the whole formula are two ways to the same verdict. When the
 first way leaves the verdict undecided, the other one is tried, so the
-setting and the number of stream positions change only the order of the two
-and the time a verdict takes, not the verdict. `run` follows the same order:
+setting changes only the order of the two and the time a verdict takes, not
+the verdict. `run` follows the same order:
 where the whole formula goes first and gives it no strategy, it plays the
 parts, if each has a data-game strategy.
 
@@ -1421,9 +1422,9 @@ The verdict never depends on the bound.
 
 `sat`, `unsat`, `valid`, `realizable`, `unrealizable`, `run` and `tau gen` first
 take the **direct fixpoint route**: Tau builds the game between the system and its
-inputs from the formula itself and solves it on the data by fixpoints. No
-external program runs, so these commands need no `ltlsynt` for the formulas
-the route takes. It is on by default and needs no setting. A `run` of plain
+inputs from the formula itself and solves it on the data by fixpoints. These
+commands need no `ltlsynt` for the formulas the route takes. It is on by default
+and needs no setting. A `run` of plain
 `always` statements has no goal to reach and is solved step by step, without a
 game.
 
@@ -1467,9 +1468,24 @@ as the game allows, not put off.
 Over [finite traces](#finite-traces-ltlf) the game has one more choice of the
 system, the step at which the trace ends.
 
-The parts of a formula that share no output are played as games of their own
-when `ltl-compositional` is on, or when the formula reads more than 8 stream
-positions (over infinite traces).
+The parts of a formula that share no output are decided as games of their own
+(over infinite traces). A run plays them so when `ltl-compositional` is on, or
+when the formula reads more than 8 stream positions.
+
+The game of some formulas is large, although `ltlsynt` has them at once, and for
+others it is the other way round. Nobody has to know which. Where a verdict over
+infinite traces needs more than a first small amount of work, each comparison
+tests one stream of its own against a constant, at the current step, and
+`ltlsynt` is there, Tau starts it beside the route, and the first answer counts:
+
+```
+# if a request recurs, its grant recurs, one grant at a time. For six of them the
+# game takes seconds, ltlsynt a fraction of one
+realizable ((G F (i1[t]:bv[1] = 1)) -> (G F (o1[t]:bv[1] = 1))) && ((G F (i2[t]:bv[1] = 1)) -> (G F (o2[t]:bv[1] = 1))) && (G !(o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1))
+```
+
+Both decide the same question, so only the time changes. A program for `run` or
+`gen` always comes from the route, and is the same one every time.
 
 The size of the game follows the formula, and deciding a temporal formula is
 hard in the worst case. Where the game of a formula nested deep grows large,
@@ -1845,7 +1861,7 @@ tau --time-limit 120 -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-alg` | `auto` (the default abstraction and the data game) | Deprecated. `A`, `B` and `D` print a one-time warning, have no effect and route as `auto`. Any other word is an error. |
 | `ltl-refinement-rounds` | 0 | No effect: the ABA-oracle refinement rounds of one realizability check are not capped; only the time or memory limit stops them. |
 | `ltl-self-check-steps` | 0 (off) | Steps of the run that checks a realizable verdict, whichever procedure gave it (off by default: it runs when asked for, with `--ltl-self-check-steps N`, `set ltl-self-check-steps N` or `TAU_LTL_SELF_CHECK_STEPS`, and in the tests, whose harness sets 64): `realizable` on every route, `sat` (the satisfiability of a specification is its realizability), and the folding of `-ψ`. The program `run` makes of the specification is run on generated inputs (`0` or `1` of each input type and, for the atomless input types (`sbf`, `qint`, `hsb`, `tau`), also values strictly between 0 and 1, chosen deterministically from the same fixed seed). A top-level clause the run violates, a run that stops before its last step (a step with no solution, say), or a program the check cannot build makes the answer an internal error: Tau contradicts itself, since the program the verdict promises does not keep the specification, and the error asks for a bug report. One program that cannot be built is no finding: that of a verdict decided part by part, on the parts of a conjunction that share no output, which `run` refuses (an unsupported operation): as a program it cannot express, or as a game whose strategy fails `ltl-verify-strategy` with every construction of ltlsynt. The program of each part is then run instead; with no finding in any, the verdict stands, and a warning says that `run` refuses the program of the whole. A time or memory limit met during the check (`nlang-http-timeout` among them) gives that limit's own error. A program or setting the run needs that is missing or not set up here (`ltlsynt`, the key of the nlang oracle) is no finding either: the verdict stands, and a warning says that it was not checked, or on which steps it was, and what was missing. The run plays the strategy of the verdict's data game, without solving that game again. The game builds that strategy after its verdict, so building it changes no verdict: a strategy that does not fit (the node table of the codes, the budget of a bitvector question) leaves the verdict as it is, the check does not run, and a warning says what stopped it. A game won on formulas that keep their quantifiers gives its strategy over bitvectors, played online. A T that is the satisfiability of a specification that reads no input, taken when the LTL pipeline gives no verdict (`realizable F(o1[t]:bv[1] = 1 && all x:bv[8] (x * <:c>:bv[8] = {0}:bv[8]))`, whose quantifier reads an uninterpreted constant), rests on no strategy: `run` may have no program for it, and a program that cannot be built is no contradiction of a right T, so the verdict stands, the check does not run, and a warning says so. `sat` of such a formula answers the same way; a T of `sat` that the LTL pipeline gives is checked as `realizable` checks it. A program `run` does not build because it refutes the specification (it is unsat, or unrealizable) still makes the answer the internal error. Any other strategy is synthesized again by the interpreter of the run. A formula that looks back as many steps as the check runs, or more, is not checked: the clause that reads that far starts after the last step. The check then builds no program, and a warning names the lookback, the steps and this option (`sat F(o1[t-800]:bv[1] = 1)` looks 800 steps back; `set ltl-self-check-steps 801` checks it). Nor is a formula that reads a stream at a fixed step before step 0, which `run` refuses and only the zero test of a constant of type tau decides: the check builds no program, and a warning says so. 0 = no check. |
-| `ltl-compositional` | off | Decide and run the parts of a conjunction that share no output each for itself (see [Compositional synthesis](#compositional-synthesis)). Without it, `realizable` and `sat` still decide part by part first a conjunction that reads more than 8 stream positions. |
+| `ltl-compositional` | off | Decide and run the parts of a conjunction that share no output each for itself (see [Compositional synthesis](#compositional-synthesis)). Without it, `realizable` and `sat` still decide part by part, and `run` plays the parts of a conjunction that reads more than 8 stream positions. |
 | `overflow-warnings` | on | Warn after a realizability check where a run reaches an operation without an exact value (see [Overflow warnings](#overflow-warnings)). |
 | `ltl-window-max-paths` | 0 | No effect: the strategy paths the multi-step window oracle examines per check are not capped; only the time or memory limit stops it. |
 | `program-set-max-disjuncts` | 64 | Intersections a specification with `|||` (or a term of type tau with `\|`) is decided as, one by one: `(A \|\|\| B) &&& C` is nonempty when `A &&& C` or `B &&& C` is. An expression with more intersections is decided as one specification (0 = never split). |
@@ -1869,7 +1885,7 @@ tau --time-limit 120 -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-semantics` | `infinite` | `infinite` or `finite`: read a temporal specification over infinite traces, or over the finite traces of LTLf, whose end the system chooses (see [Finite traces (LTLf)](#finite-traces-ltlf)). Any other word is an error. |
 | `ltl-propositions` | `hybrid` | `atoms`, `subformulas` or `hybrid`: what one proposition of the LTL skeleton stands for, a comparison over a stream, a data subformula, or a data subformula split into its comparisons when one of them, or its negation, is a comparison of another proposition (see [Realizability algorithm](#realizability-algorithm)). Any other word is an error. |
 | `ltl-safety-route` | `fixpoints` | `fixpoints` or `game`: how `sat` decides a formula the safety pipeline can take (no temporal operator beyond un-nested `always` and `sometimes`), where `ltl-fixpoint-route` leaves it. `fixpoints`: by the Tau fixpoints, the game deciding only what they leave open; `game`: by the game, as every other temporal formula, the fixpoints deciding only what it leaves open and a formula without streams (needs ltlsynt; without it the fixpoints decide). Any other word is an error. |
-| `ltl-fixpoint-route` | true | Decide and run a temporal formula by the game of its direct fixpoint reduction where it has one, without `ltlsynt`. Off, every formula goes through the LTL pipeline (see [Direct fixpoint route](#direct-fixpoint-route)). |
+| `ltl-fixpoint-route` | true | Decide and run a temporal formula by the game of its direct fixpoint reduction where it has one, without needing `ltlsynt`. Off, every formula goes through the LTL pipeline (see [Direct fixpoint route](#direct-fixpoint-route)). |
 | `program-set-route` | `streams` | `streams`, `runs` or `both`: how an expression over values of type `tau` is found empty or not. `streams`: by one specification with hidden streams that predict the inputs a complement is broken on; `runs`: by one game on the runs of its specifications, without hidden streams and without `ltlsynt`, the other way deciding what it leaves open; `both`: each way, a difference being an internal error (see [Program-level combination of specifications](#program-level-combination-of-specifications)). |
 | `compile-max-table-edges` | 400 | Edges of a Mealy view `tau gen` / `tau compile` carries as a table, and of a `--machine` table. A larger strategy is solved as the program runs (0 = never a table). |
 | `compile-build-timeout` | 0 | No effect: the cmake build of `tau compile` has no timeout of its own; only the `time-limit` or `memory-limit` of the command stops it. On Linux and macOS the whole build is stopped then. On Windows only the cmake process `tau compile` started is stopped, and the compilers it launched can run to their end. |
@@ -7488,7 +7504,8 @@ Tau fixpoints, or by the game, as every other temporal formula, the fixpoints de
 open and a formula without streams. `fixpoints` by default. The same option is
 `--ltl-safety-route` and `TAU_LTL_SAFETY_ROUTE`.
 * `ltl-fixpoint-route`: whether a temporal formula is decided and run by the
-game of its direct fixpoint reduction where it has one, without `ltlsynt`.
+game of its direct fixpoint reduction where it has one, without needing
+`ltlsynt`.
 On by default (see [Direct fixpoint route](#direct-fixpoint-route)). The same
 option is `--ltl-fixpoint-route` and `TAU_LTL_FIXPOINT_ROUTE`.
 * `program-set-route`: `streams`, `runs` or `both`, how an expression over

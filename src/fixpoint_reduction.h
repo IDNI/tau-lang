@@ -43,6 +43,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <initializer_list>
 #include <map>
 #include <optional>
@@ -223,16 +224,37 @@ public:
 	/// Every strategy that wins this game wins the expression too.
 	template <typename Won>
 	std::optional<reduced_arena> game(const clause_expr& c, Won won) {
+		return game(c, won, [](const auto&) { return false; });
+	}
+	/// The same beside another way to the winner. Where the first work does not
+	/// make the game, beside(rest) is called once, and rest(ended) goes on with
+	/// it: it returns true when it is through, and false once ended() has said
+	/// that the other way has. When beside returns true the winner is known
+	/// without a game, and there is none; otherwise the game is made here.
+	template <typename Won, typename Beside>
+	std::optional<reduced_arena> game(const clause_expr& c, Won won,
+		Beside beside)
+	{
+		most_work_ = first_work_;
+		auto a = made(c);
+		if (a || refused_) return a;
 		const int_vector<asked_clause> written = starts_;
-		// the other games of a round take at most a few times its work
-		for (size_t work = first_work_;; work *= 4) {
-			most_work_ = work;
-			auto a = made(c);
-			if (a || refused_) return a;
-			a = nearby(c, won, work);
-			starts_ = written;
-			if (a) return a;
-		}
+		bool through = false;
+		auto rest = [&](const std::function<bool()>& ended) {
+			ended_ = ended, other_ended_ = false;
+			// the other games of a round take at most a few times its work
+			for (size_t work = first_work_; !through && !other_ended_; ) {
+				a = nearby(c, won, work);
+				starts_ = written;
+				if (!a && !other_ended_) most_work_ = work *= 4, a = made(c);
+				through = a || refused_;
+			}
+			ended_ = nullptr;
+			return through;
+		};
+		if (beside(rest)) return std::nullopt;
+		if (!through) rest(nullptr);
+		return a;
 	}
 	/// Whether game(c, won) is one, as far as the first work on it shows.
 	bool has_game(const clause_expr& c) {
@@ -253,8 +275,17 @@ private:
 	// made, and what the functions below return is not used.
 	static constexpr size_t no_limit = static_cast<size_t>(-1);
 	size_t work_ = 0, most_work_ = no_limit;
-	void tick() { ++work_, l_.tick(); }
-	bool spent() const { return work_ > most_work_; }
+	// Whether another way to the winner is through, asked now and then, and
+	// whether it was: no more work is done then.
+	std::function<bool()> ended_;
+	size_t asked_ = 0;
+	bool other_ended_ = false;
+	void tick() {
+		++work_, l_.tick();
+		if (ended_ && !other_ended_ && ++asked_ % 64 == 0)
+			other_ended_ = ended_();
+	}
+	bool spent() const { return other_ended_ || work_ > most_work_; }
 
 	int refuse(const char* why, int value) {
 		if (!refused_) refused_ = why;
@@ -1974,7 +2005,8 @@ private:
 		clauses written;
 		for (const auto& s : starts_) written.push_back(s.x);
 		for (bool stronger : { true, false }) open_from(written, stronger, 0);
-		for (size_t done = 0; done < 4 * work && !open.empty();
+		for (size_t done = 0;
+			done < 4 * work && !open.empty() && !other_ended_;
 			done += work_)
 		{
 			const candidate at = *open.begin();
