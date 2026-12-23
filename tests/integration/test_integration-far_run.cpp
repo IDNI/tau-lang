@@ -504,25 +504,25 @@ TEST_SUITE("far fixed steps: the run side") {
 		using values = std::map<std::string, std::vector<int>>;
 		struct subject {
 			const char* spec;
-			int first_asked;
+			size_t first_asked;
 			// whether the values of a run up to step t keep the spec at t
-			bool (*kept)(const values&, int t);
+			bool (*kept)(const values&, size_t t);
 		};
 		const subject subjects[] = {
 			{ "always ([t > 8] -> o1[t]:bv[1] = i1[t-1]:bv[1]).", 8,
-				[](const values& v, int t) {
+				[](const values& v, size_t t) {
 					return t <= 8 || v.at("o1")[t] == v.at("i1")[t - 1];
 				} },
 			{ "always ([t > 8] -> o1[t]:bv[1] = "
 				"(o1[t-1]:bv[1] | i1[t]:bv[1])).", 9,
-				[](const values& v, int t) {
+				[](const values& v, size_t t) {
 					return t <= 8 || v.at("o1")[t]
 						== (v.at("o1")[t - 1] | v.at("i1")[t]);
 				} },
 			{ "always (([t > 0] -> o2[t]:bv[1] = (o2[t-1]:bv[1] | "
 				"i1[t]:bv[1])) && ([t > 8] -> o1[t]:bv[1] = "
 				"o2[t-1]:bv[1])).", 1,
-				[](const values& v, int t) {
+				[](const values& v, size_t t) {
 					return (t == 0 || v.at("o2")[t]
 							== (v.at("o2")[t - 1] | v.at("i1")[t]))
 						&& (t <= 8 || v.at("o1")[t]
@@ -535,7 +535,7 @@ TEST_SUITE("far fixed steps: the run side") {
 			REQUIRE( made.has_value() );
 			auto& i = made.value();
 			values v;
-			for (int t = 0; t < 14; ++t) {
+			for (size_t t = 0; t < 14; ++t) {
 				CAPTURE(t);
 				// 0 up to step 6, then 1 0 1 1 0 1 1
 				const int given = t > 6 && t % 3 != 2;
