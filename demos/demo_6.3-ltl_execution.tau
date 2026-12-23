@@ -1,8 +1,6 @@
 # Executing temporal specifications: run sessions, stop, memory, and I/O.
 #
 # See demos/README.md for how to run this script.
-## The G (F ...) specification near the end needs ltlsynt (from Spot); see
-## demos/README.md for where tau looks for it.
 
 # The run command of demo_3.x executes safety (always-style) specifications.
 # It also takes a step count, keeps a paused session between calls, and
@@ -54,8 +52,8 @@ run 8 steps G (o2[t]:tau = i3[t]:tau)
 stop
 
 # A specification with a liveness part -- here a nested liveness, grant
-# infinitely often -- is executed by first synthesizing a strategy, with
-# ltlsynt, and then stepping that strategy:
+# infinitely often -- is executed by first synthesizing a strategy, and then
+# stepping that strategy:
 
 run 2 steps G (F (o1[t] = 1))
 stop

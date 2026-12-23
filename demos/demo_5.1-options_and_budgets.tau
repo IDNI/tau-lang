@@ -1,4 +1,4 @@
-# REPL options and resource budgets.
+# REPL options, and the limits of a command.
 #
 # See demos/README.md for how to run this script.
 
@@ -109,19 +109,17 @@ sat ex x:bv[4] ((bv[4]) (x:bv[4] << {4}:bv[4]) != {0}:bv[4])
 
 get bv-max-width
 
-# The remaining numeric options in the get listing are budgets. Each caps one
-# of the engine's iterative searches; 0 means unlimited unless the README
-# table says otherwise, and get shows each default. They exist because several
-# procedures search rather than compute: a search that does not converge is better cut off loudly than
-# left running. Reaching a budget is a bound on the search, never an answer
-# about the input. Every budget has a command line twin (--block-max-rounds,
-# --cqe-max-clauses, ... -- see the README).
+# A search of Tau has no cap of its own: it ends with its answer, or at a
+# limit that you set, such as time-limit and memory-limit. Most of the numeric
+# options in the get listing size a cache or pick one of several ways to the
+# same answer, and the retired ones are still accepted and have no effect. The
+# README tables say which is which. Each has a command line twin.
 
 # The fixpoint enumeration of recurrence relations (demo_1.3) and the
-# expansion of definitions have no budget: they end with their answer, with an
-# error that blames the definitions, or at time-limit or memory-limit. The
-# function below alternates 0, 1, 0, ... forever; the call detects the loop at
-# the third enumerated step and returns the fallback:
+# expansion of definitions end with their answer, with an error that blames
+# the definitions, or at one of these limits. The function below alternates
+# 0, 1, 0, ... forever; the call detects the loop at the third enumerated step
+# and returns the fallback:
 
 b[0](x):sbf := 0
 b[n](x):sbf := b[n-1](x)'
@@ -129,28 +127,18 @@ n b(y:sbf) fallback last
 
 # The pair below re-creates g2 with every expansion pass, so it can never
 # settle: the expansion comes back to an earlier form, and the answer is an
-# error about the definitions. (max-enum-steps, max-def-passes,
-# max-probe-steps and max-rewrite-rounds are still accepted and bound
-# nothing.)
+# error about the definitions:
 
 g2(x):sbf := h2(g2(x))
 h2(x):sbf := x'
 n g2(0:sbf)
 
-# The remaining budgets follow the same pattern on other searches:
-# block-max-splits, block-max-rounds, bv-blastdepth and block-squeeze-cap bound
-# anti-prenexing, cqe-max-clauses bounds complete quantifier elimination,
-# normalize-timeout bounds the time of one quantifier elimination,
-# bv-case-split-max-tests bounds the bitvector
-# case split, ba-decision-pins pins decided tau-algebra rows across the step
-# sweep, and spec-size-warn guards the updatable runs of demo_3.5. gc-min-size
-# and gc-growth-factor tune the interpreter's tree garbage collector and keep
-# their defaults unless set.
+# normalize-timeout is a limit in seconds on one quantifier elimination, and
+# spec-size-warn warns about a long specification in the runs of demo_3.5.
 
-# The bitvector decision has budgets of its own, and here they pick the path
-# rather than bound the search: the answers are the same whichever path
-# decides. A closed question over bitvectors of at most bv-bitblast-max-width
-# bits is decided on the bits of its values, with up to bv-bitblast-max-nodes
+# The options of the bitvector decision pick the path, and the answers are the
+# same whichever path decides. A closed question over bitvectors of at most
+# bv-bitblast-max-width bits is decided on the bits of its values, with up to bv-bitblast-max-nodes
 # BDD nodes in use at once, before the solver takes it. A closed question whose
 # binders are all of one kind is decided quantifier-free
 # (bv-quantifier-free-decision), its matrix tried on its bits within
@@ -186,7 +174,8 @@ get spec-size-warn
 set spec-size-warn 0
 
 # The options of the synthesis behind the temporal commands are set the same
-# way. They need ltlsynt (from Spot), which tau looks for in spot-bin
+# way. Most formulas need no other program. The ltl command and the options
+# that export a strategy call ltlsynt (from Spot), which tau looks for in spot-bin
 # (TAU_SPOT_BIN), then in the Spot folder of a Tau package, then on the PATH.
 # Two limits bound every command, synthesis included: time-limit in seconds
 # and memory-limit in MB, ltlsynt and the other programs a command starts
@@ -257,11 +246,11 @@ set ltl-decompose ""
 set ltl-export-strategy-file ""
 
 # ltl-self-check-steps is the length of the run that checks a realizable or
-# satisfiable verdict on generated inputs (0 skips the check):
+# satisfiable verdict on generated inputs (0, the default, skips the check):
 
-set ltl-self-check-steps 0
-realizable G (i1[t]:bv[1] = 1 -> F o1[t]:bv[1] = 1)
 set ltl-self-check-steps 64
+realizable G (i1[t]:bv[1] = 1 -> F o1[t]:bv[1] = 1)
+set ltl-self-check-steps 0
 
 # max-consistency-subsets, retired, once capped the subsets of propositions
 # checked for consistency, the G(!(p0 && p1 && p2)) clauses of the skeleton.
@@ -271,7 +260,7 @@ set ltl-self-check-steps 64
 set ltl-propositions atoms
 set max-consistency-subsets 1
 realizable F(o31[t]:bv[8] = o32[t]:bv[8]) && F(o32[t]:bv[8] = {1}:bv[8]) && F(o31[t]:bv[8] = {2}:bv[8])
-set max-consistency-subsets 4096
+set max-consistency-subsets 0
 set ltl-propositions hybrid
 
 # max-cover-products, retired too, once capped the mixed-type coverage
@@ -280,9 +269,9 @@ set ltl-propositions hybrid
 # away; every one of them is assumed away now, and the option is read and
 # written as any value:
 
-set max-cover-products 0
-get max-cover-products
 set max-cover-products 256
+get max-cover-products
+set max-cover-products 0
 set ltl-max-observations 99
 set ltl-max-observations 0
 

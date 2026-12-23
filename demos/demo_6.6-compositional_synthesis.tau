@@ -1,7 +1,6 @@
 # Compositional synthesis: a conjunction decided and played part by part.
 #
 # See demos/README.md for how to run this script.
-## Needs ltlsynt (from Spot); see demos/README.md for where tau looks for it.
 
 # By default a conjunction is one synthesis problem. With ltl-compositional on,
 # the parts of a conjunction that share no output are decided each for itself,
@@ -11,8 +10,7 @@ get ltl-compositional
 set ltl-compositional on
 
 # Two parts here: o1 answers each i1, and o2 = 1 with o3 = 0 recurs on its own.
-# The verdict is T because both parts are realizable, and the report counts
-# the parts:
+# The verdict is T because both parts are realizable:
 
 realizable (G (i1[t]:bv[1] = 1 -> F o1[t]:bv[1] = 1)) && (G (F (o2[t]:bv[1] = 1 && o3[t]:bv[1] = 0)))
 

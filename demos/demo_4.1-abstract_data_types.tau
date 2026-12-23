@@ -53,8 +53,8 @@ n l:Line = l
 type Line2 / (Tagged) = {p: Point, q: Point}
 
 # A single member is reached with the . operator, on either an inherited or an
-# own member. Annotating the quantified variable, then parenthesizing the body,
-# is what lets a member access see the annotation:
+# own member. The annotation of the quantified variable gives each member its
+# type:
 
 n ex l:Line (l.tag = 0 && l.p.a = 0)
 
@@ -151,12 +151,9 @@ q
 # tuple's b member is "1" there; time point 1 copies the whole tuple for
 # comparison. The same defaulting also covers whole time points: step 2 lies
 # beyond every constraint, so o[2] comes out with every member defaulted.
-# (Parenthesizing the member equality is what lets the REPL read a member
-# access on an indexed stream variable -- the same parenthesize-to-see-it
-# pattern as the quantifier examples above. And a partial copy still needs
-# every member to appear at SOME time point of the spec: a member the spec
-# never mentions anywhere has no output stream at all, and the tuple, missing
-# one member, is then never written.)
+# (A partial copy still needs every member to appear at SOME time point of the
+# spec: a member the spec never mentions anywhere has no output stream at all,
+# and the tuple, missing one member, is then never written.)
 
 i:Point := in console. o:Point := out console. run (o[0].a = i[0].a) && o[1] = i[1].
 { a: "1", b: "1" }

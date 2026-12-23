@@ -21,9 +21,7 @@
 #
 # Step 0 feeds always o1[t] = 1. It is satisfiable, so the run prints the
 # merged specification: the constraints still pending for u conjoined with the
-# accepted update (shown normalized, as o1[t]' = 0). The rejected candidate
-# lines after an update are the revision's report of what it tried; they do
-# not undo the update.
+# accepted update.
 #
 # Step 1 feeds always (o2[t] = 0 && o2[t] = 1), which is unsatisfiable -- o2
 # cannot be 0 and 1 at once. The revision rejects it: u reports F, a warning
@@ -48,7 +46,7 @@ q
 
 # One option guards the revision: spec-size-warn warns when an updated
 # specification prints longer than the given number of characters (0 is off).
-# The updated specification below prints 21 characters, so a threshold of 10
+# The updated specification below prints 20 characters, so a threshold of 10
 # makes the warning show after it:
 
 set spec-size-warn 10

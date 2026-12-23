@@ -18,8 +18,8 @@ overflow off
 n {200}:bv[8] + {100}:bv[8]
 n {200}:bv[8] * {2}:bv[8]
 
-# On variables, n shows the casts that the widths imply: each operand is
-# zero-extended to the width of the sum.
+# On variables, n keeps the sum as it is written. Its type is bv[9] all the
+# same, one bit wider than its operands:
 
 n x:bv[8] + y:bv[8]
 

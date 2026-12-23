@@ -1,8 +1,6 @@
 # Temporal specifications across Boolean algebras, and their combinations.
 #
 # See demos/README.md for how to run this script.
-## The examples with F need ltlsynt (from Spot); see demos/README.md for where
-## tau looks for it.
 
 # Every algebra Tau knows can appear under the temporal operators. A stream
 # is typed once -- at its declaration or its first typed use -- and keeps
@@ -35,8 +33,8 @@ realizable (always o5[t]:qint = {[-1, 0) | [1, 2)}:qint)
 realizable (always o6[t]:hsb = {top}:hsb)
 
 # nlang, the Lindenbaum-Tarski algebra of natural-language statements.
-# Without an LLM key (demo_7.4) the output atom is taken as feasible, with a
-# warning, and the run that checks the verdict is skipped, with a note:
+# It is defunct, as the warning says, and stands here only because it is still
+# in the program:
 
 realizable G (F (o7[t]:nlang = {the sun is shining}:nlang))
 
