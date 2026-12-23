@@ -3762,7 +3762,8 @@ struct data_game_solver {
 				if (ask(Y, pass)) break;
 				next *= 2;
 			}
-			bool changed = fall(p, Y, G, moves, part);
+			bool changed = ltl_falling_quantity_param
+				&& fall(p, Y, G, moves, part);
 			if (changed) dirty.assign(n, true);
 			for (size_t i = 0; i < n && !r.failed; ++i) {
 				if (!dirty[i]) continue;

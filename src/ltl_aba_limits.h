@@ -525,6 +525,11 @@ inline std::string ltl_safety_route_param = "fixpoints";
 /// be compared; both decide realizability.
 inline bool ltl_fixpoint_route_param = true;
 
+/// @brief Whether the data game ends the attractor of a quantity that only falls or
+/// only grows in one step (data_game_solver::fall) instead of one for each of
+/// its values. The option `ltl-falling-quantity`.
+inline bool ltl_falling_quantity_param = false;
+
 /// `phi-delta-crosscheck`: no effect. The closed form of Φ_Δ it compared
 /// against the solver is gone (the solver always decided); the option stays
 /// settable so that a script naming it still parses.

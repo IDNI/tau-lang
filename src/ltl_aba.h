@@ -96,6 +96,7 @@ inline uint64_t ltl_verdict_budget_fingerprint(uint64_t seed = 0) {
 	mix(std::hash<std::string>{}(ltl_propositions_param));
 	mix(std::hash<std::string>{}(ltl_safety_route_param));
 	mix(ltl_fixpoint_route_param ? 1 : 0);
+	mix(ltl_falling_quantity_param ? 1 : 0);
 	mix(ltl_minimize_strategy_param ? 1 : 0);
 	mix(ltl_verify_strategy_param ? 1 : 0);
 	mix(ltl_strategy_max_states());

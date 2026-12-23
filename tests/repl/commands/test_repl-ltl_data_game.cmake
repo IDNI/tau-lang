@@ -474,25 +474,32 @@ add_multiline_repl_test(ltl_data_game-sets_run_split
 	STDIN "run 4 steps (always (o3[t]:bv[1] = 1 <-> (o1[t]:sbf & i1[t]:sbf != 0 && o1[t]:sbf' & i1[t]:sbf != 0 && ([t > 0] -> o1[t]:sbf != o1[t-1]:sbf)))) && (always (i1[t]:sbf != 0 -> o3[t]:bv[1] = 1)) && (always sometimes o4[t]:bv[1] = 1)\\na\\nb\\n1\\n0\\nq\\n"
 	FAIL_REGEX "no strategy|unrealizable|rror" REQUIRES sbf bv)
 # A quantity that only falls or only grows ends its game in one step of the
-# attractor, not in one for each of its values.
+# attractor, not in one for each of its values (ltl-falling-quantity).
 add_repl_test(ltl_data_game-falling_grows_for_ever
-	"realizable always ([t > 0] -> o1[t]:bv[32] > o1[t-1]:bv[32])" "%1: F[\r\n]" REQUIRES bv)
+	"realizable always ([t > 0] -> o1[t]:bv[32] > o1[t-1]:bv[32])" "%1: F[\r\n]" REQUIRES bv
+	ENV TAU_LTL_FALLING_QUANTITY=on)
 add_repl_test(ltl_data_game-falling_may_rest
-	"realizable always ([t > 0] -> o1[t]:bv[32] >= o1[t-1]:bv[32])" "%1: T[\r\n]" REQUIRES bv)
+	"realizable always ([t > 0] -> o1[t]:bv[32] >= o1[t-1]:bv[32])" "%1: T[\r\n]" REQUIRES bv
+	ENV TAU_LTL_FALLING_QUANTITY=on)
 add_repl_test(ltl_data_game-falling_reaches_goal
 	"realizable o1[0]:bv[32] = i1[0]:bv[32] && (always ([t > 0] -> o1[t]:bv[32] < o1[t-1]:bv[32] || o1[t]:bv[32] = {0}:bv[32])) && (sometimes o1[t]:bv[32] = {0}:bv[32])"
-	"%1: T[\r\n]" REQUIRES bv)
+	"%1: T[\r\n]" REQUIRES bv
+	ENV TAU_LTL_FALLING_QUANTITY=on)
 # A step that breaks the rule loses, however many values are still to come: from
 # 10 in steps of 2 there is no way to 5, from 10 in steps of 3 there is.
 foreach(_step IN ITEMS "2 F" "3 T")
 	string(REPLACE " " ";" _step "${_step}")
 	list(GET _step 0 _by)
 	list(GET _step 1 _answer)
-	add_repl_test(ltl_data_game-counter_in_steps_of_${_by}
+	foreach(_way IN ITEMS on off)
+	add_repl_test(ltl_data_game-counter_in_steps_of_${_by}_${_way}
 		"realizable o1[0]:bv[8] = {10}:bv[8] && (always ([t > 0] -> o1[t]:bv[8] = o1[t-1]:bv[8] + {${_by}}:bv[8])) && (sometimes o1[t]:bv[8] = {5}:bv[8])"
-		"%1: ${_answer}[\r\n]" REQUIRES bv)
+		"%1: ${_answer}[\r\n]" REQUIRES bv
+	ENV TAU_LTL_FALLING_QUANTITY=${_way})
+	endforeach()
 endforeach()
 # the input decides when it falls, and need not
 add_repl_test(ltl_data_game-falling_when_the_input_lets
 	"realizable o1[0]:bv[32] = {9}:bv[32] && (always ([t > 0] -> (i1[t]:bv[1] = 1 && o1[t]:bv[32] < o1[t-1]:bv[32]) || (i1[t]:bv[1] = 0 && o1[t]:bv[32] = o1[t-1]:bv[32]))) && (sometimes o1[t]:bv[32] = {0}:bv[32])"
-	"%1: F[\r\n]" REQUIRES bv)
+	"%1: F[\r\n]" REQUIRES bv
+	ENV TAU_LTL_FALLING_QUANTITY=on)

@@ -173,6 +173,10 @@ const option_set tau_core_option_set{ {
 		"decide and run a temporal formula by the game of its direct "
 		"fixpoint reduction where it has one, without ltlsynt "
 		"(on by default)" },
+	{ "ltl-falling-quantity", "ltl", bool{ ltl_falling_quantity_param },
+		"end the game of a quantity that only falls or only grows in "
+		"one step instead of one for each of its values "
+		"(off by default)" },
 	// gc
 	{ "gc-min-size", "gc", std::size_t{ 256 },
 		"tree-node count floor before gc may trigger" },

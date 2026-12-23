@@ -102,7 +102,8 @@ formulas: a program that is generated, which needs a finite machine, and values 
 `tau`, which are played as the specification names them and not as another value with
 the same cells.
 
-**A quantity that can only fall is won at once.** With `o1[t] < o1[t-1]` over 32 bits an
+**A quantity that can only fall is won at once** (option `ltl-falling-quantity`, off by
+default until its answers have been compared with those of the rounds on many counters). With `o1[t] < o1[t-1]` over 32 bits an
 attractor grows by one value at each round, 2^32 rounds in all. So it also asks for a
 set of positions where the player can make every step either enter the region won so
 far or stay in the set with a smaller value of one stream (or always with a larger

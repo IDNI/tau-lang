@@ -223,6 +223,8 @@ result<void> bind_core_options(options_repository& repo) {
 		word_set_codec{ "ltl-safety-route", { "fixpoints", "game" },
 			"fixpoints" },
 		hook));
+	TAU_TRY_VOID(repo.bind("ltl-falling-quantity",
+		ltl_falling_quantity_param, hook));
 	TAU_TRY_VOID(repo.bind("ltl-fixpoint-route", ltl_fixpoint_route_param,
 		hook));
 	TAU_TRY_VOID(repo.bind("gc-min-size", interp::gc_min_size, hook));
