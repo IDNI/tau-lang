@@ -239,6 +239,7 @@ template <NodeType node>
 tref lower_int_comparison(size_t nt, tref l, tref r) {
 	using tau = tree<node>;
 	using ts = bv_lowering_detail::terms<node>;
+	const bool as_called = tau::use_hooks;
 	use_hooks_guard<node> hooks_on(true);
 	tref a = ts::order_code(l), b = ts::order_code(r);
 	// two numbers: their codes, of one width, compare as their digits do
@@ -255,6 +256,9 @@ tref lower_int_comparison(size_t nt, tref l, tref r) {
 		}
 		if (s.size() == t.size()) return holds ? tau::_T() : tau::_F();
 	}
+	// A formula read as written keeps a comparison that is always true, and
+	// the streams and variables in it.
+	use_hooks_guard<node> hooks_as_called(as_called);
 	return tau::get(tau::wff, tau::get(static_cast<typename node::type>(nt),
 		a, b));
 }
@@ -412,14 +416,13 @@ result<tref> lower_bv_readings(tref fm) {
 			const auto& o = t.first_tree();
 			auto side = [&](size_t i) {
 				return tau::trim_right_sibling(o.child(i)); };
-			if (o.is(tau::bf_interval)) {
-				use_hooks_guard<node> hooks_on(true);
+			if (o.is(tau::bf_interval))
 				n = tau::build_wff_and(
 					lower_int_comparison<node>(tau::bf_lteq, side(0),
 						side(1)),
 					lower_int_comparison<node>(tau::bf_lteq, side(1),
 						side(2)));
-			} else n = lower_int_comparison<node>(o.value.nt, side(0),
+			else n = lower_int_comparison<node>(o.value.nt, side(0),
 				side(1));
 		}
 		if (n != x) changes.insert_or_assign(x, n);
