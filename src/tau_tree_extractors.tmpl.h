@@ -2761,21 +2761,36 @@ result<bool> missing_temp_quants_written_out(tref fm) {
 	// alone, or as a conjunct, where `always` is written around it
 	// (always_of_bare_conjuncts) without changing its meaning. A part that
 	// reads a stream at a relative step, a time constraint, a call, a
-	// capture or a free variable still needs one. In a definition,
+	// capture or a free variable still needs one. A variable that a
+	// quantifier of the part binds is not free: `ex x x * x = <:c>` is one
+	// value too. In a definition,
 	// the head parameters stand for the arguments checked at each call.
 	// A call can introduce a relative read even into a fixed comparison.
 	subtree_set<node> parameters;
-	auto fixed = [&parameters](tref n) {
-		if (reads_stream_at_relative_time<node>(n)) return false;
-		return !tau::get(n).find_top([&parameters](tref m) {
+	auto plain = [&parameters](tref v) {
+		const tau& t = tau::get(v);
+		return t.is(tau::variable) && !t.child_is(tau::io_var)
+			&& !t.child_is(tau::uconst_name) && !parameters.contains(v);
+	};
+	// a comparison or a quantifier: its operands are what has free variables
+	auto reads_free_variable = [&plain](tref n) {
+		const tau& n_t = tau::get(n);
+		const tref bound = n_t.is(tau::wff_ex) || n_t.is(tau::wff_all)
+			? n_t.first() : nullptr;
+		for (tref c : n_t.get_children())
+			for (tref v : get_free_vars<node>(c))
+				if (plain(v) && !(bound && tau::subtree_equals(v, bound)))
+					return true;
+		return false;
+	};
+	auto fixed = [&reads_free_variable](tref n) {
+		if (reads_stream_at_relative_time<node>(n)
+			|| reads_free_variable(n)) return false;
+		return !tau::get(n).find_top([](tref m) {
 			const tau& m_t = tau::get(m);
 			return is_temporal_quantifier<node>(m)
 				|| m_t.is(tau::constraint) || m_t.is(tau::ref)
-				|| m_t.is(tau::capture) || is_functional_quantifier<node>(m)
-				|| (m_t.is(tau::variable)
-					&& !m_t.child_is(tau::io_var)
-					&& !m_t.child_is(tau::uconst_name)
-					&& !parameters.contains(m));
+				|| m_t.is(tau::capture) || is_functional_quantifier<node>(m);
 		});
 	};
 	// asked of atoms only, so that each part is read once
