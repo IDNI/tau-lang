@@ -185,7 +185,10 @@ inline std::optional<std::string> machine_circuit(const bit_machine& m) {
 			const auto l = built.find(lo), h = built.find(hi);
 			if (l != built.end() && h != built.end()) {
 				const size_t x = literal(v);
-				built[n] = disj(conj(x, h->second), conj(x ^ 1, l->second));
+				// beside a 1, x' | x & h is x' | h, one gate less
+				built[n] = l->second == 1 ? disj(x ^ 1, h->second)
+					: h->second == 1 ? disj(x, l->second)
+					: disj(conj(x, h->second), conj(x ^ 1, l->second));
 				todo.pop_back();
 				continue;
 			}
