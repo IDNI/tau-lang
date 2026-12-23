@@ -4722,12 +4722,13 @@ TEST_SUITE("Data game") {
 		CHECK(decided(fm) == std::optional<bool>(true));
 	}
 
-	// The always part reads two steps back, so o1[0] and o1[1] are free and
-	// the goal holds at step 1.
+	// The always part asks from step 2 on, where it reads two steps back, so
+	// o1[0] and o1[1] are free and the goal holds at step 1.
 	TEST_CASE("an outputs-only goal met during the warm-up is REALIZABLE") {
-		tref fm = spec_main("(always ((o1[0] = 1 || o2[0] = 1) && o2[t] = o1[t-1] "
-			"&& (o2[t-1] = 1 && o2[t-1] = o1[t-1]) && !(o1[t-2] = 0))) "
-			"&& (sometimes o1[t] = o2[t-1]).");
+		tref fm = spec_main("(always ([t > 1] -> ((o1[0] = 1 || o2[0] = 1) "
+			"&& o2[t] = o1[t-1] && (o2[t-1] = 1 && o2[t-1] = o1[t-1]) "
+			"&& !(o1[t-2] = 0)))) "
+			"&& (sometimes ([t > 0] && o1[t] = o2[t-1])).");
 		REQUIRE(fm != nullptr);
 		CHECK(decided(fm) == std::optional<bool>(true));
 	}

@@ -634,7 +634,7 @@ TEST_SUITE("LTL correctness: Trigger (T) semantics") {
 	// Expected trace:  3/4, 3/4, 3/4, 3/4
 	TEST_CASE("[TRG-EXEC-01] (o1={1/4}:qlt) T (o1={3/4}:qlt) — ψ at every step") {
 		auto vals = run_qlt_no_input(
-		    "(o1[t]:qlt = {1/4}:qlt) trigger (o1[t]:qlt = {3/4}:qlt).", 4);
+		    "always ((o1[t]:qlt = {1/4}:qlt) trigger (o1[t]:qlt = {3/4}:qlt)).", 4);
 		REQUIRE(vals.size() == 4);
 		for (auto& v : vals) CHECK(v == "3/4");
 		std::vector<bool> phi, psi;
@@ -653,7 +653,7 @@ TEST_SUITE("LTL correctness: Trigger (T) semantics") {
 	// Expected trace:  3/4, 3/4, 3/4, 3/4   (first value load-bearing)
 	TEST_CASE("[TRG-EXEC-02] (o1>{1/2}:qlt) T (o1={3/4}:qlt) — ψ at t=0") {
 		auto vals = run_qlt_no_input(
-		    "(o1[t]:qlt > {1/2}:qlt) trigger (o1[t]:qlt = {3/4}:qlt).", 4);
+		    "always ((o1[t]:qlt > {1/2}:qlt) trigger (o1[t]:qlt = {3/4}:qlt)).", 4);
 		REQUIRE(vals.size() == 4);
 		CHECK(vals[0] == "3/4");   // t = 0 edge: inverted encoding forces ≠ 3/4
 		for (auto& v : vals) CHECK(v == "3/4");
@@ -668,7 +668,7 @@ TEST_SUITE("LTL correctness: Trigger (T) semantics") {
 	TEST_CASE("[TRG-EXEC-03] (i1={1/4}:qlt) T (o1={3/4}:qlt) — env cannot excuse ψ") {
 		const strings i1_vals = {"1/4", "1/2", "1/4", "1/2"};
 		auto vals = run_qlt_with_i1(
-		    "(i1[t]:qlt = {1/4}:qlt) trigger (o1[t]:qlt = {3/4}:qlt).", i1_vals, 4);
+		    "always ((i1[t]:qlt = {1/4}:qlt) trigger (o1[t]:qlt = {3/4}:qlt)).", i1_vals, 4);
 		REQUIRE(vals.size() == 4);
 		for (auto& v : vals) CHECK(v == "3/4");
 		std::vector<bool> phi, psi;
@@ -773,8 +773,8 @@ TEST_SUITE("LTL correctness: S under negation / disjunction (LT-2)") {
 	TEST_CASE("[LT2-EXEC-02] ((i1={3/4}) S (i1={3/4})) || ((o1={1/2}) S (o1={1/2}))") {
 		const strings i1_vals = {"1/4", "1/4", "1/4", "1/4"};
 		auto vals = run_qlt_with_i1(
-		    "((i1[t]:qlt = {3/4}:qlt) since (i1[t]:qlt = {3/4}:qlt)) "
-		    "|| ((o1[t]:qlt = {1/2}:qlt) since (o1[t]:qlt = {1/2}:qlt)).",
+		    "always (((i1[t]:qlt = {3/4}:qlt) since (i1[t]:qlt = {3/4}:qlt)) "
+		    "|| ((o1[t]:qlt = {1/2}:qlt) since (o1[t]:qlt = {1/2}:qlt))).",
 		    i1_vals, 4);
 		REQUIRE(vals.size() == 4);
 		for (auto& v : vals) CHECK(v == "1/2");
