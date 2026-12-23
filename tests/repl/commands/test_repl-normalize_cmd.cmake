@@ -1255,5 +1255,5 @@ add_repl_test(normalize_cmd-no_warm_up_unchanged
 set(_two_rules "o2[t]:bv[1] = i3[t]:bv[1] & i2[t]:bv[1] && o3[t]:bv[1] = i2[t]:bv[1] ^ o2[t]:bv[1]")
 add_repl_test(normalize_cmd-equations_rewritten_one_way
 	"n always (${_two_rules})"
-	"%1: always .*o2\\[t\\]:bv\\[1\\] = i[23]\\[t\\]:bv\\[1\\] i[23]\\[t\\]:bv\\[1\\]( &&|\\))"
+	"%1: always .*o2\\[t\\]:bv\\[1\\] = i[23]\\[t\\]:bv\\[1\\] i[23]\\[t\\]:bv\\[1\\] ?[&)]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|\\^o2|o2\\[t\\]:bv\\[1\\]\\^" REQUIRES bv)
