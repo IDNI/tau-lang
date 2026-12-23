@@ -1076,6 +1076,10 @@ struct compiler {
 	// every always part of the compiled specification starts there. 0 when
 	// all start at one step anyway (compile_program_set, one_start).
 	int_t start = 0;
+	// The deepest lookback among the positive literals. A clause can start
+	// there where `start` does not count it, as a lookback under `||`: a hidden
+	// choice is one from before step 0 on up to there (constancy).
+	int_t deepest = 0;
 	size_t next = 0;
 	// When the literals read back: each always statement of the negation of
 	// a complemented literal as a clause of its own (complemented). Over
@@ -1168,13 +1172,15 @@ struct compiler {
 	}
 
 	// The constancy of the hidden stream @p b of type @p type: a statement
-	// of the always part, so it is written back to `start` like a literal.
+	// of the always part, so it is written back to the deepest step a clause
+	// can start at. A lag on a hidden stream moves no start
+	// (body_max_lookback).
 	tref constancy(const std::string& b, size_t type) {
 		tref bname = tau::build_var_name(b);
 		tref constant = tau::build_bf_eq(
 			build_out_var_at_t<node>(bname, type),
 			build_out_var_at_t_minus<node>(b, 1, type));
-		for (int_t j = 1; j <= start; ++j)
+		for (int_t j = 1; j <= deepest; ++j)
 			constant = tau::build_wff_and(constant, tau::build_bf_eq(
 				build_out_var_at_t_minus<node>(b, (size_t)j, type),
 				build_out_var_at_t_minus<node>(b, (size_t)j + 1, type)));
@@ -1182,8 +1188,7 @@ struct compiler {
 	}
 
 	// The clauses of a union: a selector constant from before step 0
-	// chooses the operand whose clauses hold. Its constancy is a statement
-	// of the always part, so it is written back to `start` like a literal.
+	// chooses the operand whose clauses hold (constancy).
 	tref set_union(const expr& e) {
 		const std::string b = fresh() + "_b";
 		const size_t type = get_ba_type_id<node>(bool_carrier_type<node>());
@@ -1507,6 +1512,18 @@ int_t positive_literals_start(const program_set_expr<node>& e) {
 	return k;
 }
 
+// The deepest lookback among the positive literals of the NNF @p e.
+template <NodeType node>
+int_t positive_literals_lookback(const program_set_expr<node>& e) {
+	using kind = typename program_set_expr<node>::kind;
+	if (e.op == kind::literal) return body_max_lookback<node>(e.spec);
+	if (e.op == kind::complement) return 0;
+	int_t k = 0;
+	for (const auto& a : e.args)
+		k = std::max(k, positive_literals_lookback<node>(a));
+	return k;
+}
+
 } // namespace program_set_detail
 
 /** @internal @copydoc program_set_parameters @endinternal */
@@ -1696,15 +1713,16 @@ result<program_set_compiled<node>> compile_program_set(
 		std::vector<program_set_detail::literal_use<node>> uses;
 		program_set_detail::collect_literal_uses<node>(prepared, true,
 			false, uses);
-		int_t start = 0;
-		for (const auto& u : uses) {
-			if (u.pos) start = std::max(start,
+		int_t start = 0, deepest = 0;
+		for (const auto& u : uses) if (u.pos) {
+			start = std::max(start,
 				program_set_detail::always_part_lookback<node>(u.spec));
+			deepest = std::max(deepest, body_max_lookback<node>(u.spec));
 		}
-		program_set_detail::compiler<node> c{ out, start };
+		program_set_detail::compiler<node> c{ out, start, deepest };
 		c.own_complements =
 			program_set_detail::literals_read_back<node>(prepared);
-		if (one_start) c.start = 0;
+		if (one_start) c.start = c.deepest = 0;
 		if (out.inputs.empty()) {
 			out.input_free = true;
 			out.formula = c.plain_pair(prepared).pos;
@@ -1718,9 +1736,10 @@ result<program_set_compiled<node>> compile_program_set(
 	}
 	const auto nnf = nnf_program_set<node>(prepared);
 	program_set_detail::compiler<node> c{ out,
-		program_set_detail::positive_literals_start<node>(nnf) };
+		program_set_detail::positive_literals_start<node>(nnf),
+		program_set_detail::positive_literals_lookback<node>(nnf) };
 	c.own_complements = program_set_detail::literals_read_back<node>(nnf);
-	if (one_start) c.start = 0;
+	if (one_start) c.start = c.deepest = 0;
 	if (out.inputs.empty()) {
 		out.input_free = true;
 		out.formula = c.plain(nnf);

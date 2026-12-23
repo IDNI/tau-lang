@@ -876,6 +876,30 @@ same_statement_test(common_start_alone_in_xor
 	"valid (${_alone} ^ ${_o5_starts_1}) & ${_or_ahead} & {o1[0]:bv[1] = 1 && o5[0]:bv[1] = 0 && o3[-1]:bv[1] = 1}:tau = 0" T F)
 same_statement_test(common_start_alone_in_xor_allowed
 	"valid (${_alone} ^ ${_o5_starts_1}) & ${_or_ahead} & {o1[0]:bv[1] = 1 && o5[0]:bv[1] = 1 && o3[-1]:bv[1] = 1}:tau = 0" F T)
+# The same compiled as one specification, where a hidden choice says which side of
+# the union or of `^` holds. It is one choice from before step 0 on, also where the
+# clause starts later: with one more at step 0 neither side was asked there.
+function(compiled_whole_test name cmd verdict wrong)
+	add_repl_test(tau_constant_reads_before_start-compiled_whole_${name} "${cmd}"
+		"%1: ${verdict}[\r\n]" NO_TRACE
+		ENV TAU_LTL_SELF_CHECK_STEPS=0 TAU_PROGRAM_SET_MAX_DISJUNCTS=1
+		FAIL_REGEX "${_before_start_fail}|%1: ${wrong}[\r\n]"
+		REQUIRES ltlsynt bv)
+endfunction()
+set(_or_12 "{(always o1[t]:bv[1] = 0) || (always o2[t]:bv[1] = 0)}:tau")
+set(_or_ahead_plain "{(always o3[t+1]:bv[1] = o1[t]:bv[1]) || (always o3[t]:bv[1] = 1)}:tau")
+compiled_whole_test(union
+	"realizable (${_alone} | {always o2[t]:bv[1] = 0}:tau) & ${_or_ahead} & {o1[0]:bv[1] = 1 && o2[0]:bv[1] = 1 && o3[-1]:bv[1] = 1}:tau" F T)
+compiled_whole_test(union_allowed
+	"realizable (${_alone} | {always o2[t]:bv[1] = 0}:tau) & ${_or_ahead} & {o1[0]:bv[1] = 0 && o2[0]:bv[1] = 1 && o3[-1]:bv[1] = 1}:tau" T F)
+compiled_whole_test(or_in_a_union
+	"realizable (${_or_12} | {o4[0]:bv[1] = 1}:tau) & ${_or_ahead} & {o1[0]:bv[1] = 1 && o2[0]:bv[1] = 1 && o4[0]:bv[1] = 0 && o3[-1]:bv[1] = 1}:tau" F T)
+compiled_whole_test(or_in_a_union_allowed
+	"realizable (${_or_12} | {o4[0]:bv[1] = 1}:tau) & ${_or_ahead} & {o1[0]:bv[1] = 1 && o2[0]:bv[1] = 1 && o4[0]:bv[1] = 1 && o3[-1]:bv[1] = 1}:tau" T F)
+compiled_whole_test(xor
+	"realizable (${_alone} ^ ${_o5_starts_1}) & ${_or_ahead_plain} & {o1[0]:bv[1] = 1 && o5[0]:bv[1] = 0 && o3[-1]:bv[1] = 1}:tau" F T)
+compiled_whole_test(xor_allowed
+	"realizable (${_alone} ^ ${_o5_starts_1}) & ${_or_ahead_plain} & {o1[0]:bv[1] = 1 && o5[0]:bv[1] = 1 && o3[-1]:bv[1] = 1}:tau" T F)
 # The update of a run made of several values is asked at the step being played, each
 # rule from there on. Read later, the rule about o1 would speak of a step played
 # before, and the running o1 = 1 would be gone for good. It gives way at the steps
