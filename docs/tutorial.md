@@ -164,23 +164,17 @@ always (
 A condition on the time stands in square brackets. Step 0 has no step before it, so a rule that looks back is written `[t > 0] -> ...`.
 If something must hold at step 0, too, as here, say it with `[t = 0] -> ...`. Inputs can be read back in the same way: `button[t-1]`.
 
-A rule that looks back cannot have a name like `ana()` yet, and a rule with a name cannot stand beside one that looks back: write all of
-them out. But Tau stores what you type and numbers it, and the number serves as a
-name. Leave Tau with `quit`, start it again, and type the declarations, then the whole program on one line:
+Give the program a name, all on one line:
 
 ```
-tau> button : bv[1] := in console
-tau> window : bv[1] := in console
-tau> heat   : bv[1] := out console
-tau> wait   : bv[1] := out console
-tau> always (([t = 0] -> (heat[t] = 1 <-> button[t] = 1 && window[t] = 0) && (wait[t] = 1 <-> button[t] = 1 && window[t] = 1)) && ([t > 0] -> (heat[t] = 1 <-> window[t] = 0 && (button[t] = 1 || wait[t-1] = 1)) && (wait[t] = 1 <-> window[t] = 1 && (button[t] = 1 || wait[t-1] = 1))))
+tau> wait : bv[1] := out console
+tau> memory() := always (([t = 0] -> (heat[t] = 1 <-> button[t] = 1 && window[t] = 0) && (wait[t] = 1 <-> button[t] = 1 && window[t] = 1)) && ([t > 0] -> (heat[t] = 1 <-> window[t] = 0 && (button[t] = 1 || wait[t-1] = 1)) && (wait[t] = 1 <-> window[t] = 1 && (button[t] = 1 || wait[t-1] = 1))))
 ```
 
-Tau answers `%1: always ...`, and from now on `%1` is this program. (If another number stands there, take that one.) Press once with
-the window open, and close it two steps later:
+Press once with the window open, and close it two steps later:
 
 ```
-tau> run 4 steps %1
+tau> run 4 steps memory()
 ```
 
 | step | button | window | heat | wait |
@@ -196,7 +190,7 @@ difference.** Keep this in mind when the inputs come from a file or a script: a 
 What must also be true? *Every press is answered some day.* The word for "now or at some later step" is `sometimes`:
 
 ```
-tau> valid %1 -> always (button[t] = 1 -> sometimes heat[t] = 1)
+tau> valid memory() -> always (button[t] = 1 -> sometimes heat[t] = 1)
 F
 ```
 
@@ -204,7 +198,7 @@ The window may stay open for ever, and then the press waits for ever. That is no
 condition. *If the window is closed again and again:*
 
 ```
-tau> valid %1 && (always sometimes window[t] = 0) -> always (button[t] = 1 -> sometimes heat[t] = 1)
+tau> valid memory() && (always sometimes window[t] = 0) -> always (button[t] = 1 -> sometimes heat[t] = 1)
 T
 ```
 
@@ -400,7 +394,6 @@ door. Declare them as in part 1; you may choose other names.
 | `a, e, l, n ... are free variables` | Tau read a word letter by letter, for example `eventually` or `true`. It writes `sometimes` and `T` |
 | a syntax error at a second `=` | Tau writes `=` and not `==`, `&&` and not `and`, `\|\|` and not `or` |
 | the values you type go to the wrong stream | inputs are asked in alphabetical order, and only those that can still make a difference (part 4) |
-| "write the calls out" | a rule with a name looks back, or stands beside a rule that does. Write the rules out, without names, and use the number `%1` (part 4) |
 | "too open", or `t` is refused | the rule has no `always` or `sometimes` in front |
 | `realizable` says `F` | whatever a program does, some inputs make it break a rule. `explain` in place of `realizable` shows the rules that conflict |
 | `valid` says `F` | the claim does not follow. Look for a rule that everybody meant and nobody wrote |
