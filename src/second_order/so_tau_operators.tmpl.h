@@ -141,7 +141,8 @@ struct operator_translation {
 			if (!h || !r) continue;
 			for (tref v : { h, r })
 				if (const size_t type = tau::get(v).get_ba_type();
-					!is_algebra(type)) return type;
+					!is_algebra(type) || !pack_ends_order<node>(type))
+						return type;
 			const std::string kind = tau::get(tau::get(a)[0].first())[0]
 				.get_string();
 			r = tau::trim_right_sibling(r);
@@ -487,8 +488,9 @@ result<tref> eliminate_operators_in(tref n, size_t& names) {
 	operator_translation<node> tr(names, written);
 	if (auto type = tr.read_operators(n); type) {
 		r.error(code::type_error, "an operator is a map between Boolean "
-			"algebras: " + ba_types<node>::name_or_invalid(*type)
-			+ " is none");
+			"algebras: " + ba_types<node>::name_or_invalid(*type) + " is "
+			+ (operator_translation<node>::is_algebra(*type)
+				? "a type of numbers, take bv[n] for their bits" : "none"));
 		return r;
 	}
 	operator_eliminator e(tr.g, tr.C);

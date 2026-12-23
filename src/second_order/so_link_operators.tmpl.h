@@ -173,6 +173,12 @@ struct operator_syntax {
 		s.functions = kind == "bf" || s.bits;
 		if (is_operator_type(type)) fail("the operator " + name + " maps "
 			"operators, which is not supported yet");
+		for (tref a : { type, inner }) if (a)
+			if (const std::string of = tau::get(a).get_string();
+				of == "int" || of == "float")
+					fail("an operator is a map between Boolean algebras, and "
+						"the values of " + of + " in the type of the operator "
+						+ name + " are numbers: take bv[n] for their bits");
 		if (!s.functions) { s.n = 0; return s; }
 		if (!s.n) fail("the type of the operator " + name + " says a function "
 			"without its number of arguments: write it, as in bf[1]<sbf>");

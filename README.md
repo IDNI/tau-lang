@@ -3630,7 +3630,8 @@ the two equations alone is that a larger argument has a larger value.
 A and C can be `sbf`, `tau`, `bv[n]`, `qint` and the function types `bf[k]<..>` and
 `sbf[k]`. They can differ, as in `hemi<bv[4],sbf>`. They may be left out where the
 formula tells them, as in `ex h:hemi h(x:sbf) = y:bv[4]`; an operator whose algebras
-nothing tells is refused. The only thing one does with an operator is to apply it to
+nothing tells is refused. The values of `int[n]` and `float[e,p]` are numbers: take
+`bv[n]` for their bits. The only thing one does with an operator is to apply it to
 one argument, and `h(g(x))` is what two do one after the other. The parenthesis
 follows without a space.
 
