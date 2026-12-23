@@ -1955,15 +1955,22 @@ unequal until `y := a` turns `f` into `a`.
   stays for what the order cannot settle: a pin that shows only once its
   conjunct is rewritten, and a cycle. Then REWRITE
   every conjunct under the environment the match ended with: the equations
-  at the conjunction — a pinning one under the environment RE-DERIVED
-  WITHOUT IT, the match rerun over the other candidates with its variable
-  barred from being pinned, so it stays and keeps constraining its variable
-  while every other pin reaches it (its own entry merely removed from the
-  final environment would not do: a later admission can fold that pin into
-  another's range, and the conjunct would meet its own equation and fold to
-  `T`) — and the rest as the traversal meets them. So the
-  result does not depend on the order of the equations, and the example
-  above folds whichever conjunct sorts first. Not a fixpoint: nothing is
+  at the conjunction — a pinning one by BACK SUBSTITUTION: in the form it
+  was matched in, under the pins admitted AFTER its own — and the rest as
+  the traversal meets them. The example above folds whichever conjunct sorts
+  first.
+  WHY this keeps the conjunction's meaning: the match solves the pinning
+  conjuncts into a triangle. A matched form holds no variable pinned before
+  it, and the final range of a later pin holds no pinned variable, so the
+  conjunct keeps the variable it pins; and every pin used is what its own
+  conjunct says IN THE RESULT. Neither of two other rules will do. Its own
+  entry merely removed from the final environment: a later admission can
+  fold that pin into another's range, and the conjunct, as it was written,
+  would meet its own equation and fold to `T`. An environment derived again
+  without it: the other conjuncts, read as they were written, may pin what
+  they no longer pin once this one has rewritten them. In
+  `a = b c ∧ d = c ^ a` the second alone gives `c ↦ d ^ a`, and
+  `a = b (d ^ a) ∧ d = c ^ b c` leaves `a` free. Not a fixpoint: nothing is
   re-matched after the rewrite, and a pin that only surfaces once the sweep
   has folded something waits for the next construction site that
   `SIMPLIFY`s it. The substitution descends through a
@@ -2026,7 +2033,7 @@ unequal until `y := a` turns `f` into `a`.
   stays the equation `k = k′`, two value equations stay as they are, and
   the value in force stays.
   A constant entry states a fact of the algebra, not of the conjunction:
-  it is in every environment of its conjunction, the re-derived ones
+  it is in every environment of its conjunction, the back substitution's
   included, is never suspended under a binder, meets no cap and no width
   guard — it substitutes nothing for a variable
   and replaces a constant by one of its type. WHY the question is asked:

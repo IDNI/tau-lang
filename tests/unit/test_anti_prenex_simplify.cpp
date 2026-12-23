@@ -18,6 +18,10 @@
 // the content order decides which pins exist, never which members they reach,
 // and a pinning conjunct comes back rewritten by every pin but its own.
 
+#include <algorithm>
+#include <string>
+#include <vector>
+
 #include "test_init.h"
 #include "test_tau_helpers.h"
 #include "anti_prenex/normalisers/simplify.h"
@@ -412,15 +416,12 @@ TEST_CASE("S8c: a pinning conjunct IS rewritten by every other pin") {
 	CHECK(!holds_var(other_member(got, p1), "y"));
 }
 
-TEST_CASE("S8d: an admission that re-normalises a range denies the shortcut") {
+TEST_CASE("S8d: a chained pin comes out resolved whichever is matched first") {
 	tref w = bvar("w"), z = bvar("z"), a = bvar("a"), b = bvar("b"),
 		g = bvar("g");
-	// The corner stage 2's shortcut has to watch for. The first match
-	// admits `z ↦ w·g`, a range that mentions `w`; the second admits
-	// `w ↦ a·b` and so REWRITES that range to `(a·b)·g`. Nothing joins
-	// after the second leaf, so only the other half of the shortcut's
-	// condition — that its own admission rewrote no range — keeps its
-	// stage-1 form out of the result. The names put the chained equation
+	// Two pins one of which mentions the other's variable: the result has
+	// `z ↦ (a·b)·g` whether the match admits `z ↦ w·g` first and rewrites
+	// that range, or `w ↦ a·b` first. The names put the chained equation
 	// first in the content order, which is a function of content alone
 	// (§1), so the REQUIRE below is a fact about these two atoms.
 	tref first_eq = eq(z, land(w, g));
@@ -751,21 +752,21 @@ TEST_CASE("S12d: a pin that reaches a reference argument re-simplifies it") {
 	CHECK(tau::get(got).find_top(is_or) == nullptr);
 }
 
-// --- the exclusion of a leaf's own pin ---------------------------------------------------
+// --- the back substitution into a pinning conjunct ---------------------------------------
 
 TEST_CASE("S12b: two mutually pinning equations both survive") {
 	tref p = bvar("p"), q = bvar("q"), r = bvar("r");
 	// `r = q` is matched first and admits `q ← r`; `q = p` becomes `r = p`
 	// and admits `r ← p`, which rewrites the range to `q ← p`. Masking only
-	// its own entry would fold `q = p` to `T`; §3 re-derives without it.
+	// its own entry would fold `q = p` to `T`; §3 keeps its stage-1 form.
 	const tref in = conj(eq(q, p), eq(r, q));
 	REQUIRE(tau::subtree_less(fvar("q"), fvar("r")));
 	REQUIRE(tau::subtree_less(fvar("r"), fvar("p")));
 	REQUIRE(tau::subtree_less(eq(r, q), eq(q, p)));
 	tref got = simp(in);
 	INFO("got: ", tau::get(got).to_str());
-	// `r = q` stays (re-derived env `p ← q`), `q = p` takes `q ← r`.
-	CHECK(matches_tree_mod_and_or(got, conj(eq(r, q), eq(r, p))));
+	// `r = q` takes the later `r ← p`; `q = p` took `q ← r` when matched.
+	CHECK(matches_tree_mod_and_or(got, conj(eq(q, p), eq(r, p))));
 	const trefs ms = members(got);
 	CHECK(ms.size() == 2);
 	for (tref m : ms) {
@@ -774,18 +775,55 @@ TEST_CASE("S12b: two mutually pinning equations both survive") {
 	}
 	// `r` is still constrained.
 	CHECK(holds_var(got, "r"));
-	// One pass is no fixpoint (§3 promises none): `r = q` meets `r ← p`
-	// on the second, and the third changes nothing.
-	const tref again = simp(got);
-	CHECK(matches_tree_mod_and_or(again, conj(eq(q, p), eq(r, p))));
-	CHECK(members(again).size() == 2);
-	CHECK(simp(again) == again);
+	CHECK(simp(got) == got);
+}
+
+TEST_CASE("S12e: the equations rewritten say what the input said") {
+	// Which variable an equation pins hangs on the content order of the
+	// names, so every order of four names is taken, and both formulas are
+	// read at every choice of 0 and 1. With `d = c ^ a` rewritten by
+	// `a ↦ b c`, the first equation may not take `c ↦ d ^ a` from what the
+	// second was: `a = b (d ^ a)` leaves `a` free.
+	std::vector<std::string> names{ "a", "b", "c", "d" };
+	const size_t type = tau_type_id<node_t>();
+	auto at = [&names, type](tref phi, size_t choice) {
+		for (size_t i = 0; i < names.size(); ++i)
+			phi = ap::subst_var<node_t>(phi, fvar(names[i].c_str()),
+				(choice >> i) & 1 ? tau::_1(type) : tau::_0(type));
+		return simp(phi);
+	};
+	do {
+		const tref a = bvar(names[0].c_str()), b = bvar(names[1].c_str()),
+			c = bvar(names[2].c_str()), d = bvar(names[3].c_str());
+		for (const tref in : {
+			conj(eq(a, land(b, c)), eq(d, lxor(c, a))),
+			// Three equations in a ring.
+			conj(eq(a, lor(lneg(b), lxor(c, d))),
+				conj(eq(d, b), eq(c, lor(d, a)))),
+			conj(eq(a, lxor(b, d)), conj(eq(b, land(c, lneg(a))),
+				eq(c, lxor(a, lxor(b, d))))),
+			conj(eq(a, lxor(b, c)), conj(eq(b, lxor(c, d)),
+				eq(c, lxor(d, a)))) })
+		{
+			const tref got = simp(in);
+			INFO("in: ", tau::get(in).to_str(), "  got: ",
+				tau::get(got).to_str());
+			bool same_values = true;
+			for (size_t i = 0; i < 16; ++i) {
+				const tref l = at(in, i), r = at(got, i);
+				REQUIRE((tau::get(l).equals_T()
+					|| tau::get(l).equals_F()));
+				same_values = same_values && l == r;
+			}
+			CHECK(same_values);
+		}
+	} while (std::next_permutation(names.begin(), names.end()));
 }
 
 TEST_CASE("S12c: a chain of three pins keeps all three conjuncts") {
 	tref x = bvar("x"), y = bvar("y"), z = bvar("z"), a = bvar("a");
-	// `x = y ∧ y = z ∧ z = a`: each admission rewrites the ranges in
-	// force, so every leaf but the first needs the re-derivation.
+	// `x = y ∧ y = z ∧ z = a`: no conjunct loses the variable it pins,
+	// whatever is admitted after it.
 	const tref in = conj(eq(x, y), conj(eq(y, z), eq(z, a)));
 	// The pins are `y ← z`, `x ← y` and `a ← z`, each its conjunct's first
 	// variable in content order: only `x = y` meets another pin's variable.
