@@ -508,3 +508,19 @@ same_statement_test(control_two_streams "valid ${_holds} = ${_other}" F T)
 same_statement_test(control_complement "valid (${_holds}' ^ ${_other}) = 1" F T)
 same_statement_test(control_always_sometimes
 	"valid ${_holds} = {sometimes o1[t]:sbf = o1[t-1]:sbf}:tau" F T)
+
+# A read before step 0 below a temporal operator inside an always statement
+# leaves step 0 of the statements beside it: a meet is below each of its parts.
+before_start_verdict_test(meet_beside_a_recurring_read_is_below_its_part
+	"valid { always o1[t]:bv[1] = 0 }:tau & { always sometimes o2[t-1]:bv[1] = 1 }:tau <= { always o1[t]:bv[1] = 0 }:tau"
+	T F)
+before_start_verdict_test(meet_beside_a_recurring_read_asks_step_0
+	"sat ({ always o1[t]:bv[1] = 0 }:tau & { always sometimes o2[t-1]:bv[1] = 1 }:tau & { o1[0]:bv[1] = 1 }:tau) != 0"
+	F T)
+before_start_verdict_test(conjunction_with_an_answered_request_asks_step_0
+	"sat ({ (always (o1[t]:bv[1] = 1 || [t > 0])) && (always (o3[t]:bv[1] = 1 -> sometimes o2[t-1]:bv[1] = 1)) }:tau & { o1[0]:bv[1] = 0 }:tau) != 0"
+	F T)
+# control: the meet has a program
+before_start_verdict_test(meet_beside_a_recurring_read_is_not_empty
+	"sat ({ always o1[t]:bv[1] = 0 }:tau & { always sometimes o2[t-1]:bv[1] = 1 }:tau) != 0"
+	T F)
