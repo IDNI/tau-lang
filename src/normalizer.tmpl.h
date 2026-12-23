@@ -735,6 +735,9 @@ result<tref> normalize_temporal_quantifiers(tref fm) {
 		fm = norm(fm);
 		if (r.has_error()) return r;
 		if (tau::get(fm).find_top(is_ltl_op_node)) {
+			// what another member of its chain implies goes all the same
+			if (streams_read_step_t_only<node>(fm))
+				fm = absorb_temporal_layer<node>(fm);
 			LOG_DEBUG << "Formula has LTL operators, which keep"
 				" their own temporal scope: temporal layer left as is";
 			LOG_TRACE << "normalize_temporal_quantifiers/res: "

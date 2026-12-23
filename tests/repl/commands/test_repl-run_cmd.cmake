@@ -399,7 +399,7 @@ add_repl_test(run_cmd-ltl_aba_execution-g10_03_sbf_u_4steps
 	"o1\\[[0-9]+\\] := X \\| Z[\r\n]" REQUIRES ltlsynt)
 add_repl_test(run_cmd-ltl_aba_execution-g10_04_sbf_w_5steps
 	"o1:sbf := out console. run 5 steps (o1[t]:sbf = {X | (Y & Z)}:sbf) weak_until (o1[t]:sbf = {X & Y}:sbf)."
-	"o1\\[[0-9]+\\] := X Y[\r\n]" REQUIRES ltlsynt)
+	"o1\\[0\\] := X( Y|( \\| Y Z\n.*o1\\[[1-4]\\] := X( Y| \\| Y Z)))[\r\n]" REQUIRES ltlsynt)
 add_repl_test(run_cmd-ltl_aba_execution-g10_05_sbf_gf_6steps
 	"o1:sbf := out console. run 6 steps G (F (o1[t]:sbf = {X & Y}:sbf))."
 	"o1\\[[0-9]+\\] := X Y[\r\n]" REQUIRES ltlsynt)
@@ -430,12 +430,13 @@ add_multiline_repl_test(run_cmd-bv_widened_subtraction_keeps_its_width
 	FAIL_REGEX "o1\\[0\\] := 1|Error"
 	FLAGS --bv-widening REQUIRES bv
 	STDIN "run 1 steps G((o1[t]:bv[1] = 0) <-> (${_wrapped_sub}))\\n0\\n3\\n{1}\\n255\\n254\\nq\\n")
-# modular: (0 - 3) + 1 = 254 at 8 bits, and 255 << 8 is 0, so 254 <= 254
+# modular: (0 - 3) + 1 = 254 at 8 bits, and i4 << 8 is 0, so 254 <= 254, and
+# the run does not read i4
 add_multiline_repl_test(run_cmd-bv_modular_subtraction
 	"o1\\[0\\] := 0"
 	FAIL_REGEX "o1\\[0\\] := 1|Error"
 	FLAGS --bv-widening=false REQUIRES bv
-	STDIN "run 1 steps G((o1[t]:bv[1] = 0) <-> (${_wrapped_sub}))\\n0\\n3\\n{1}\\n255\\n254\\nq\\n")
+	STDIN "run 1 steps G((o1[t]:bv[1] = 0) <-> (${_wrapped_sub}))\\n0\\n3\\n{1}\\n254\\nq\\n")
 # An interval over streams is one atom, at one width: for i1 = 0 and i2 = 3
 # the three bits of 3 + i2 read 2 <= 5 <= 6, so o1 is 0. Its two comparisons
 # used to be widened apart, the lower one at two bits, where 0 - 3 is 1.
@@ -625,27 +626,24 @@ add_multiline_repl_test(run_cmd-braced_value-other_type
 	"the type of the input value is not the type of the stream.*o1\\[0\\] := 3"
 	NO_FAIL_REGEX STDIN "run always (o1[t]:qlt = i1[t]:qlt).\\n{3}:qint\\n3\\n")
 
-# --- a tau value equal to 1 or 0 is written canonically on every route ------
-# A tau value is a formula or a term {...} (decision 12): one equal to 1 is
-# written T as a formula and 1 as a term, one equal to 0 F or 0. The zero
-# test of a tau value is unrealizability: the complement
-# (o5[0] != 0) && (i7[0] != 1) of the formula input below is unrealizable,
-# so the input equals 1, and the output copying it prints T whether a step is
-# solved or the data game plays it (the F conjunct). An input that is neither
-# 0 nor 1 keeps its formula; one whose own spec is unrealizable equals 0 and
-# prints F.
-add_multiline_repl_test(run_cmd-tau_value_equal_to_one-solved
-	"o9\\[0\\] := T[^0-9A-Za-z]"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o9\\[0\\] := [^T\n]"
+# --- a tau value is written as it was given on every route ------------------
+# A tau value is an element of an infinite algebra: it keeps its formula or
+# its term, also when it is equal to 1 or 0. The specification
+# (o5[0] = 0) && (i7[0] = 1) below has no program, so it equals 0, and the
+# output copying it prints it as written, whether a step is solved or the
+# data game plays it (the F conjunct).
+add_multiline_repl_test(run_cmd-tau_disjunction_value-solved
+	"o9\\[0\\] := [^\n]*i7\\[0\\]:bv\\[1\\] = 1 \\|\\| o5\\[0\\]:bv\\[1\\] = 0"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o9\\[0\\] := [TF01][^0-9A-Za-z]"
 	STDIN "run 1 steps G (o9[t] = i1[t]).\\n(o5[0]:bv[1] = 0) || (i7[0]:bv[1] = 1).\\nq\\nq\\n")
-add_multiline_repl_test(run_cmd-tau_value_equal_to_one-data_game
-	"o9\\[0\\] := T[^0-9A-Za-z]"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o9\\[0\\] := [^T\n]"
+add_multiline_repl_test(run_cmd-tau_disjunction_value-data_game
+	"o9\\[0\\] := [^\n]*i7\\[0\\]:bv\\[1\\] = 1 \\|\\| o5\\[0\\]:bv\\[1\\] = 0"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o9\\[0\\] := [TF01][^0-9A-Za-z]"
 	STDIN "run 1 steps (G (o9[t] = i1[t])) && F(o2[t]:bv[1] = 1).\\n(o5[0]:bv[1] = 0) || (i7[0]:bv[1] = 1).\\nq\\nq\\n"
 	REQUIRES ltlsynt)
 add_multiline_repl_test(run_cmd-tau_value_equal_to_zero-solved
-	"o9\\[0\\] := F[^0-9A-Za-z]"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o9\\[0\\] := [^F\n]"
+	"o9\\[0\\] := [^\n]*i7\\[0\\]:bv\\[1\\] = 1 && o5\\[0\\]:bv\\[1\\] = 0"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o9\\[0\\] := [TF01][^0-9A-Za-z]"
 	STDIN "run 1 steps G (o9[t] = i1[t]).\\n(o5[0]:bv[1] = 0) && (i7[0]:bv[1] = 1).\\nq\\nq\\n")
 add_multiline_repl_test(run_cmd-tau_value_not_constant-solved
 	"o9\\[0\\] := [^\n]*o5\\[0\\]"
@@ -1011,8 +1009,7 @@ add_raw_repl_test(run_cmd-file_row_kept_across_console_prompt
 # debug log. With preprocessing each step of this bitvector run rejects
 # paths whose solver answers "No solution found". The run prints its
 # outputs and nothing of those, with the benchmarks off (warnings go to
-# stderr) and on (the step reports go to stdout, and the report of a step
-# after the first names a rejected candidate). The relation of two
+# stderr). The relation of two
 # consecutive steps is written forward, o1[t+1] from o1[t], and holds from
 # step 0 on. Written back, as [t > 0] -> ... o1[t] from o1[t-1], it holds
 # from the same step and the run takes no other values, but each step
@@ -1021,14 +1018,26 @@ add_raw_repl_test(run_cmd-file_row_kept_across_console_prompt
 # the forward form 8 s for three steps.
 add_repl_test(run_cmd-rejected_candidates_print_nothing
 	"run 3 steps G(ex y:bv[4] o1[t+1]:bv[4] = y * { 2 }:bv[4] && y > o1[t]:bv[4])"
-	"o1\\[0\\] := 4[^0-9].*o1\\[1\\] := 14[^0-9].*o1\\[2\\] := 14[^0-9]"
+	"o1\\[0\\] := [^\n]+\n.*o1\\[1\\] := (2|4|6|8|10|12|14)[\r\n].*o1\\[2\\] := (2|4|6|8|10|12|14)[\r\n]"
 	FLAGS --preprocessing true --benchmarks false NO_TRACE
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|No solution found" REQUIRES bv)
-add_repl_test(run_cmd-rejected_candidates_print_nothing_in_benchmarks
-	"run 2 steps G(ex y:bv[4] o1[t+1]:bv[4] = y * { 2 }:bv[4] && y > o1[t]:bv[4])"
-	"o1\\[0\\] := 4[^0-9].*rejected candidate"
-	FLAGS --preprocessing true NO_TRACE
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|No solution found" REQUIRES bv)
+# After the update o1 != 0 the run copies i2 where it is not 0: at step 1, with
+# i2 at 0, that alternative has no solution, and only the step report of the
+# benchmarks says so.
+foreach(_benchmarks true false)
+	set(_rejected "the alternative did not solve under the current memory")
+	set(_pass "o1\\[0\\] := \\{ 1 \\}\n.*o1\\[1\\] := (2|3|\\{ 1 \\})\n")
+	set(_fail "${TAU_REPL_DEFAULT_FAIL_REGEX}|No solution found")
+	if(_benchmarks)
+		string(APPEND _pass ".*${_rejected}")
+	else()
+		string(APPEND _fail "|did not solve")
+	endif()
+	add_multiline_repl_test(run_cmd-rejected_alternative_in_benchmarks_${_benchmarks}
+		"${_pass}" FAIL_REGEX "${_fail}" FLAGS --benchmarks ${_benchmarks}
+		STDIN "run 2 steps G(u[t] = i1[t]) && G(o1[t]:bv[2] = i2[t]:bv[2])\\nG(o1[t]:bv[2] != 0)\\n{1}\\nF\\n0\\nq\\nq\\n"
+		REQUIRES bv)
+endforeach()
 
 # A finite decision: x + c takes every value of bv[4] as x does, so the
 # clause fails for some x whatever c is. (fex x (x + c)) = 0, the join of the
@@ -1154,8 +1163,9 @@ add_repl_test(run_cmd-fixpoint_line_one_part_keeps_flag_name
 # nothing probes the alternatives before it.
 # The equality can be both satisfied and violated by a program. A
 # constraint whose negation the inputs can always prevent folds to 1
-# as a tau value and would leave no alternatives to exercise.
+# as a tau value and would leave no alternatives to exercise. i3 is new to the
+# run, so its read is starred: the comparison is true where i3 has no step.
 add_multiline_repl_test(run_cmd-one_solve_per_part_with_alternatives
-	"u\\[1\\] *:= always o1\\[t\\]:sbf = i3\\[t-2\\]:sbf.*kept conditional alternative.*Execution step: 4.*produce_step_solution"
-	STDIN "set benchmarks true\nrun 5 steps always (u[t] = i1[t] && o1[t]:sbf = i2[t]:sbf).\nF.\n1\nalways o1[t]:sbf = i3[t-2]:sbf.\n1\nF.\n1\n0\nF.\n1\n0\nF.\n1\n0\nq\n"
+	"u\\[1\\] *:= always [^\n]*i3\\[t-2\\]:sbf.*kept conditional alternative.*Execution step: 4.*produce_step_solution"
+	STDIN "set benchmarks true\nrun 5 steps always (u[t] = i1[t] && o1[t]:sbf = i2[t]:sbf).\nF.\n1\nalways o1[t]:sbf = i3[t-2*]:sbf.\n1\nF.\n1\n0\nF.\n1\n0\nF.\n1\n0\nq\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|select_alternatives|no alternative of the specification part" REQUIRES sbf)

@@ -317,12 +317,13 @@ add_raw_repl_test(program_set-trace_reading_flag_is_unknown
 program_set_verdict(copier_outside_zero_realizable
 	"realizable ${_copy} & ${_zero}'" T)
 
-# ltl and unrealizable_core read the compiled expression
+# ltl reads the compiled expression; the core names the values themselves
 add_repl_test(program_set-ltl_of_a_term
 	"ltl ${_copy} & ${_zero}'" "w_ps0_d_i1" NO_TRACE REQUIRES ltlsynt sbf)
 add_repl_test(program_set-unrealizable_core_of_a_term
-	"unrealizable_core ${_copy} & ${_copy}'" "w_ps0_d_i1" NO_TRACE
-	FAIL_REGEX "^realizable" REQUIRES ltlsynt sbf)
+	"unrealizable_core ${_copy} & ${_copy}'"
+	"\\{ always o1\\[t\\]:sbf = i1\\[t\\]:sbf \\}:tau\n\\{ always o1\\[t\\]:sbf = i1\\[t\\]:sbf \\}:tau'" NO_TRACE
+	FAIL_REGEX "^realizable|w_ps" REQUIRES ltlsynt sbf)
 
 # A run of a term plays the compiled expression; the hidden streams are
 # solved and never printed. The input goes through printf in single quotes,
@@ -643,7 +644,7 @@ add_repl_test(program_set-normalize_of_an_empty_complement_over_no_input
 # (it names the variable), and gives no verdict.
 add_repl_test(program_set-variable_is_refused
 	"realizable x:tau | ${_copy_tau}'"
-	"[Vv]ariable|free"
+	"Boolean combination of tau constants \\(value=x\\)|[Vv]ariable|free"
 	NO_TRACE FAIL_REGEX "%[0-9]+: [TF]|: [TF]\n|ssert|Segmentation|Aborted" REQUIRES sbf)
 # A literal that compares a stream with a constant of type tau, a
 # quotation inside the quotation, reads the constant as a closed value, as
@@ -1039,4 +1040,17 @@ add_repl_test(program_set-record_stream_complements_meet
 add_repl_test(program_set-record_stream_under_a_semantic_operator
 	"${_ps_point} realizable -(o[0].a = 1)"
 	"%1: T\n" FAIL_REGEX "Incompatible type|Type inference failed" NO_TRACE
+	REQUIRES ltlsynt sbf)
+
+# Each operand of an intersection keeps its own start, also one whose
+# lookback stands in a definition it holds: the first operand asks o1 = 0 at
+# step 0, the third one 1 there. Without the third a program meets both.
+set(_ps_lookback_in_a_rule "{ G o1[t]:sbf = 0 }:tau & { q(x) := o2[t-1]:sbf = x. G q(0) }:tau")
+add_repl_test(program_set-lookback_in_a_definition_keeps_the_other_start
+	"sat (${_ps_lookback_in_a_rule} & { o1[0]:sbf = 1 }:tau) != 0"
+	"%1: F\n" FAIL_REGEX "%1: T|${TAU_REPL_DEFAULT_FAIL_REGEX}" NO_TRACE
+	REQUIRES ltlsynt sbf)
+add_repl_test(program_set-lookback_in_a_definition_meets_the_other
+	"sat (${_ps_lookback_in_a_rule}) != 0"
+	"%1: T\n" FAIL_REGEX "%1: F|${TAU_REPL_DEFAULT_FAIL_REGEX}" NO_TRACE
 	REQUIRES ltlsynt sbf)

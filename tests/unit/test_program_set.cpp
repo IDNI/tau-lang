@@ -188,7 +188,10 @@ TEST_SUITE("program_set symmetric difference") {
 		CHECK( c.memberships.size() == 3 );
 		CHECK( c.negatives.size() == 3 );
 		CHECK( c.selectors.empty() );
-		CHECK( c.hidden.size() == 6 );
+		// a prediction set holds i1 and the two inputs that tell the
+		// paths of three complements apart
+		CHECK( c.universe_inputs.size() == 2 );
+		CHECK( c.hidden.size() == 3 + 3 * 3 );
 	}
 
 	TEST_CASE("the inputs of the universe are inputs, not outputs") {

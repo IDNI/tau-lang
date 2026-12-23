@@ -488,10 +488,15 @@ add_repl_test(ltl_features-forward_reference_since_beside_future_defined
 add_repl_test(ltl_features-forward_reference_sometimes_once_beside_since
 	"sat ((o1[t+1]:bv[1] = 1) S (o3[t]:bv[1] = 1)) && (sometimes o4[t]:bv[1] = 1) && (always (o4[t]:bv[1] = 1 -> o5[t-1]:bv[1] = 0)) && (always (o5[t-1]:bv[1] = 1 -> o5[t]:bv[1] = 1)) && (always (o4[t]:bv[1] = 1 -> o5[t]:bv[1] = 1))"
 	"reads? before step 0" FAIL_REGEX "%1: [TF]|UNKNOWN|Assertion|Segmentation fault" REQUIRES ltlsynt TIMEOUT 60)
-# over finite traces it reads past the end at the last step, and the refusal
-# of the LTL pipeline names that conjunct as written
+# over finite traces it is asked at step 0 too, and a trace of two steps with
+# o2[1] = 1 has it. Under G it is asked at the last step, where both reads are
+# past the end. The refusal of the LTL pipeline names that conjunct as written
 add_repl_test(ltl_features-forward_reference_bare_since_beside_now_finite_direct
 	"sat ((o1[t+1]:bv[1] = 1) S (o2[t+1]:bv[1] = 1)) && G (o3[t]:bv[1] = 1)"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|not supported|rror"
+	ENV TAU_LTL_SEMANTICS=finite REQUIRES bv)
+add_repl_test(ltl_features-forward_reference_since_under_always_finite_direct
+	"sat G ((o1[t+1]:bv[1] = 1) S (o2[t+1]:bv[1] = 1)) && G (o3[t]:bv[1] = 1)"
 	"%1: F[\r\n]" FAIL_REGEX "%1: T|not supported|rror"
 	ENV TAU_LTL_SEMANTICS=finite REQUIRES bv)
 add_repl_test(ltl_features-forward_reference_bare_since_beside_now_finite
@@ -594,7 +599,7 @@ add_multiline_repl_test(ltl_features-cap_does_not_reach_next_decision
 	"realizable (G(o1[t]:bv[1] = 1 -> F(o1[t]:bv[1] = 0))) && (G(o1[t]:bv[1] = 0 -> F(o1[t]:bv[1] = 1)))"
 	"set ltl-strategy-max-states 0"
 	"realizable F(i1[t]:bv[1] = 1)"
-	REQUIRES ltlsynt NO_FAIL_REGEX)
+	ENV TAU_LTL_FIXPOINT_ROUTE=off REQUIRES ltlsynt NO_FAIL_REGEX)
 
 # a recurrence relation only looks back
 add_repl_test(ltl_features-forward_offset_in_recurrence_refused
@@ -774,19 +779,18 @@ add_repl_test(ltl_features-qint-once_tracks_an_input_realizable
 add_repl_test(ltl_features-qint-historically_against_always_unsat
 	"sat (G(o1[t]:qint = ${_q})) && (F(historically o1[t]:qint != ${_q}))"
 	": F" REQUIRES ltlsynt)
-# o1 kept in the interval satisfies the weak until whatever the input is:
-# the run's strategy may read no input (a step reads only the inputs its
-# move depends on)
+# i1 stays 0, so o1 is kept in the interval
 add_multiline_repl_test(ltl_features-qint-weak_until_run
-	"o1\\[0\\] := \\[0, 1\\)\n.*o1\\[2\\] := "
-	STDIN "run 3 steps (o1[t]:qint = ${_q}) W (i1[t]:qint = ${_q}).\\nq\\nq\\n"
+	"o1\\[0\\] := \\[0, 1\\)\n.*o1\\[1\\] := \\[0, 1\\)\n.*o1\\[2\\] := \\[0, 1\\)\n"
+	STDIN "run 3 steps (o1[t]:qint = ${_q}) W (i1[t]:qint = ${_q}).\\n0\\n0\\n0\\nq\\nq\\n"
 	FAIL_REGEX "unsat|Error" REQUIRES ltlsynt)
 
 # The time limit bounds the game tau solves as it bounds the ltlsynt child.
 # Every statement starts at step 0: the time constraint covers the read.
 add_repl_test(ltl_features-data_game_within_time_limit
 	"set time-limit 1. realizable F([t > 799] && o1[t-800]:bv[1] = 1)"
-	"time limit reached" REQUIRES ltlsynt bv NO_FAIL_REGEX)
+	"time limit reached" REQUIRES ltlsynt bv NO_FAIL_REGEX
+	ENV TAU_LTL_FIXPOINT_ROUTE=off)
 
 # The run of the check also returns the uninterpreted constants a step
 # solved; read as stream values they crashed the check.

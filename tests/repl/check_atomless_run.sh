@@ -41,10 +41,24 @@ while IFS= read -r line; do
 	fi
 done <<< "${OUT}"
 
+# Whether a printed value of type tau is a term over constants
+# (`{ A }:tau'`, `({ A }:tau & { B }:tau)`): nothing but operators and
+# parentheses is left without its constants, innermost first. Braces around a
+# term are a syntax error, and it is read as it is printed.
+is_term() {
+	local v="$1" w
+	[[ ${v} == *"}:tau"* ]] || return 1
+	while w="$(sed -E 's/\{[^{}]*\}:[a-z]+(\[[0-9]+\])?//' <<< "${v}")" \
+		&& [[ ${w} != "${v}" ]]; do v="${w}"; done
+	[[ ${v} =~ ^[]\[()\&|^\'\ ]*$ ]]
+}
+
 # the constant of a printed value; empty when the value was not printed
 c() {
 	local v="${VAL[$1,$2]-}"
-	[[ -n ${v} ]] && printf '{ %s }:%s' "${v}" "${TYPE}"
+	[[ -n ${v} ]] || return
+	if [[ ${TYPE} == tau ]] && is_term "${v}"; then printf '(%s)' "${v}"
+	else printf '{ %s }:%s' "${v}" "${TYPE}"; fi
 }
 
 FAILED=0

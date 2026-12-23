@@ -500,7 +500,8 @@ directory of other files.
 controller for the spec instead, to `<spec>.aag` (`a.aag` for stdin, the `-o`
 path when given). The spec must be LTL over `bv[1]` streams whose atoms
 compare bits (`=`, `!=`, `<`, `<=`, `>`, `>=` of terms with `'`, `&`, `|`, `^`,
-`+`, `-`, `0` and `1`), (a circuit is one linear-time
+the one-bit arithmetic, which is Boolean (`+` and `-` are `^`, `*` is `&`), `0` and
+`1`), (a circuit is one linear-time
 controller) and no update stream `u`, under `ltl-semantics infinite` (a
 circuit follows a strategy over infinite traces). A fixed position `x[k]` is
 read when the run reaches step k, as by `realizable`, and kept in a latch from
@@ -2673,9 +2674,10 @@ when each of them is. So `(A ||| B) &&& C` is decided as `A &&& C`, then
 and none has a program, or the union has more than
 `program-set-max-disjuncts` of them (64 by default), or an operand reads an
 uninterpreted constant, the whole compiled specification decides. An
-expression none of whose operands reads an input, with no input declared,
-is decided as the plain combination of the specifications: there `-` is the
-negation and `|||` the disjunction.
+expression none of whose operands reads an input, with no input declared
+and no two complements in one intersection, is decided as the plain
+combination of the specifications: there `-` is
+the negation and `|||` the disjunction.
 
 An intersection, alone or one of those parts, is decided per group of
 output streams when its operands allow it: at most one is complemented,
@@ -5914,10 +5916,11 @@ before the current step, `x[t-k]` with `k > 0`: in its main formula, in a
 definition that formula calls, or in a `{ }` constant inside them. Today
 such a specification starts at its deepest read, so `{ o1[t-1] = 0 }:tau
 != 0` is `T` today and `F` under the early-time rule. A covered read counts
-too, since it moves the start of the rest of the specification and of what
-the constant is combined with: `({ G o1[t] = 0 }:tau & { G ([t > 0] ->
-o2[t-1] = 0) }:tau & { F ([t = 0] && o1[t] = 1) }:tau) != 0` is `T` today
-and `F` under the early-time rule. The index of a recurrence
+too, since it moves the start of the rest of the specification:
+`{ G o1[t] = 0 && G ([t > 0] -> o2[t-1] = 0) && F ([t = 0] && o1[t] = 1)
+}:tau != 0` is `T` today and `F` under the early-time rule. Written as an
+intersection of three constants it is `F` today, since each keeps its own
+start. The index of a recurrence
 (`f[n](x) := f[n-1](x)`), a definition in the constant that its formula
 never calls, a comment and the text of a constant of another algebra (such
 as `{ o1[t-1] = 0 }:nlang`) read no stream, and that text holds no
@@ -6142,7 +6145,10 @@ denote the `G` part of `update` and, for each alternative `A_i` of a part, let `
 The clauses of `update` are tried in order, and the first one that yields a revision is taken:
    - If the clause is not satisfiable from the current step on, the next clause is tried.
    - If the `G` parts of the alternatives already imply the clause, the part stays unchanged.
-   - Each body becomes `b_i && aw_update`.
+   - Each body becomes `b_i && aw_update`. Where `aw_update` names steps, by a fixed position or a
+     time constraint, `b_i` is asked at every step where it holds with `aw_update` and at no other:
+     with `o1[t]:bv[1] = 1` running, the update `o1[0]:bv[1] = 0` written at step 0 plays `o1[1] = 0`
+     and `o1 = 1` again from step 2 on.
    - An alternative whose new body is `F`, or that no input sequence lets hold over time, is dropped.
    - Each alternative is played through its executable form, which answers every input from every
      step it reaches. An alternative that holds only for some input sequences has none; it is played

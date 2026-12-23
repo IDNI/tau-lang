@@ -2934,6 +2934,7 @@ static result<tref> constants_condition_of_part(tref part,
 {
 	using tau = tree<node>;
 	result<tref> r;
+	part = scope_bare_conjuncts_of_clause<node>(part);
 	tref executable = nullptr;
 	if (tref body = clock_read_body<node>(part, aw_warm_up)) {
 		TAU_TRY([[maybe_unused]] tref resolved,
@@ -5715,6 +5716,10 @@ interpreter<node>::step_attempt_(const assignment<node>& values,
 			if (!packed)
 				return r.with_error(code::internal_error,
 					"could not pack the executed spec for `this`");
+			// one element, as an input of type tau is read: a written
+			// form over several terms is their intersection or union,
+			// and the comparisons of the step take its value
+			packed = fuse_constants<node>(packed);
 			tref current_this_stream = build_in_var_at_n<node>(
 				"this", time_point,
 				get_ba_type_id<node>(tau_type<node>()));
@@ -8029,6 +8034,7 @@ result<tref> interpreter<node>::get_executable_spec(
 	// solved below
 	if (chosen && !chosen->empty())
 		clause = read_chosen_constants<node>(clause, *chosen);
+	clause = scope_bare_conjuncts_of_clause<node>(clause);
 	LOG_TRACE << "get_executable_spec/clause: " << LOG_FM(clause);
 	LOG_TRACE << "get_executable_spec/start_time: " << start_time;
 	LOG_TRACE << "get_executable_spec/aw_warm_up: " << aw_warm_up;
@@ -9105,6 +9111,23 @@ trefs interpreter<node>::input_texts_of(tref fm) const {
 					<< LOG_FM(it->first->get());
 				return { it->second->get() };
 			}
+	// A comparison the solver wrote through another one (`<:e> != <:d>`
+	// beside `o3[t] = <:d>` as `o3[t] != <:e>`) matches no input: the update
+	// then came from the rules offered on the inputs u read at its step.
+	const auto reads = update_carrying_reads<node>(current_spec_fm(),
+		time_point - 1);
+	trefs carried;
+	for (const offered_rule& o : offered_rules) {
+		if (!reads.contains({ o.stream, o.step })) continue;
+		tref m = unpack_tau_constant<node>(o.value->get());
+		if (!m) continue;
+		for (const auto& [read, text] : run_input_texts_)
+			if (tau::subtree_equals(read->get(), m)) {
+				carried.push_back(text->get());
+				break;
+			}
+	}
+	if (!carried.empty()) return carried;
 	LOG_DEBUG << "No input has the comparisons of the update "
 		<< LOG_FM(fm) << "; its constants take the order of the inputs "
 		"that name them";
@@ -11749,8 +11772,10 @@ result<typename interpreter<node>::update_plan>
 				"revision is the temporal procedure's";
 			return r.with_value(std::move(chis));
 		}
-		auto chi_r = semantic_revise_atoms<node>(
-			build_wff_and<node>(pb), build_wff_and<node>(ub));
+		tref u_body = build_wff_and<node>(ub);
+		TAU_TRY(tref p_body, pwr_free_where_named<node>(
+			build_wff_and<node>(pb), u_body, time_point));
+		auto chi_r = semantic_revise_atoms<node>(p_body, u_body);
 		tref chi_body = nullptr;
 		if (chi_r.has_value()) {
 			auto body_r = normalize_non_temp<node>(chi_r.value());
@@ -12791,6 +12816,8 @@ result<bool> interpreter<node>::update(tref update) {
 		}
 	} pending{ *this };
 	run_session_scope<node> session(ctx);
+	// read before the plan changes the specification the update came from
+	trefs update_texts = input_texts_of(update);
 	auto plan = r.merge_take(plan_update(update));
 	if (!plan) {
 		// plan_update's report already carries the reason: an error (a
@@ -13049,7 +13076,6 @@ result<bool> interpreter<node>::update(tref update) {
 	}
 	// the constants the update brought, printed in the order of its text
 	// (the texts its values were chosen from, plan_update)
-	trefs update_texts = input_texts_of(update);
 	update_texts.push_back(update);
 	for (const std::string& name
 		: constants_in_text_order<node>(update_texts))
@@ -13600,9 +13626,14 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 				}
 				// the update repeats the clauses it shares with
 				// the spec: each is kept once
-				if (u_body) bodies[i] = drop_repeated_conjuncts<
-					node>(build_wff_and<node>(bodies[i],
-						u_body));
+				// (at the steps the update names, only where the
+				// body holds with it: pwr_free_where_named)
+				if (u_body) {
+					TAU_TRY(tref kept, pwr_free_where_named<node>(
+						bodies[i], u_body, start_time));
+					bodies[i] = drop_repeated_conjuncts<node>(
+						build_wff_and<node>(kept, u_body));
+				}
 				// Pointwise (non-temporal) simplification
 				// only; see the note on the alternative
 				// flattening above.
@@ -13854,7 +13885,22 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 				new_alts.push_back(alt_kept);
 			}
 			is_guard.resize(new_alts.size(), false);
-			if (n > 0) {
+			// The one alternative the gate found satisfiable, which reads
+			// no step played before the update, has a solution at every
+			// step: no step reaches a guard after it.
+			auto reads_no_played_step = [&](tref body) {
+				for (tref v : tau::get(body).select_top(
+					is_child<node, tau::io_var>))
+						if (is_io_initial<node>(v)
+							? get_io_time_point<node>(v) < start_time
+							: get_io_var_shift<node>(v) != 0)
+								return false;
+				return true;
+			};
+			const bool always_solves = plain_ok && n == 1
+				&& new_alts.size() == 1 && bodies[0]
+				&& reads_no_played_step(bodies[0]);
+			if (n > 0 && !always_solves) {
 				auto pushed = push_guard(alt_group[n - 1]);
 				if (!pushed.has_value()) {
 					r.append(std::move(pushed).report());
@@ -15332,11 +15378,23 @@ static tref shift_written_term(tref term, int_t by) {
 	else {
 		const size_t tau_id = get_ba_type_id<node>(tau_type<node>());
 		subtree_map<node, tref> moved;
+		// (the type is that of the constant: a literal inside a term has
+		// an untyped node around it)
 		for (tref b : tau::get(term).select_top([&](tref n) {
 			const auto& t = tau::get(n);
-			return t.is(tau::bf) && t.get_ba_type() == tau_id
-				&& tau::get(tau::trim(n)).is_ba_constant(); }))
+			return t.is(tau::bf) && t.has_child()
+				&& t[0].is_ba_constant()
+				&& t[0].get_ba_type() == tau_id; }))
 		{
+			// an expression is moved literal by literal: the formula
+			// unpacked from it is the one of its literals combined,
+			// another set (tau_expression_term)
+			if (tref inner = tau_expression_term<node>(b)) {
+				tref shifted = shift_written_term<node>(inner, by);
+				if (!shifted) return nullptr;
+				moved.emplace(b, shifted);
+				continue;
+			}
 			tref spec = unpack_tau_constant<node>(b);
 			if (!spec) continue;
 			trefs io_vars = tau::get(spec).select_top(

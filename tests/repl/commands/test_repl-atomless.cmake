@@ -156,3 +156,18 @@ tau_atomless_run(sbf_meet_of_the_inputs sbf meet 6
 	"run 6 steps G ([t > 0] -> (o1[t-1]:sbf & i1[t]:sbf != 0 -> o1[t]:sbf = o1[t-1]:sbf & i1[t]:sbf && 0 < o2[t]:sbf && o2[t]:sbf < o1[t]:sbf)) && o1[0]:sbf = 1.\\nx\\nx & y\\ny\\nx & y & z\\n1\\n")
 tau_atomless_run(qint_meet_of_the_inputs qint meet 6
 	"run 6 steps G ([t > 0] -> (o1[t-1]:qint & i1[t]:qint != 0 -> o1[t]:qint = o1[t-1]:qint & i1[t]:qint && 0 < o2[t]:qint && o2[t]:qint < o1[t]:qint)) && o1[0]:qint = 1.\\n[0, 10)\\n[2, 20)\\n[3, 4)\\ntop\\n[3, 7/2)\\n")
+# A value strictly below a set of programs: an expression such as A & A' keeps
+# its form where it is empty, and the solver took it for a nonzero part of A,
+# so that it gave A itself.
+foreach(_case
+		"a_set|{ always o3[t]:bv[1] = 0 }:tau"
+		"a_complement|{ always o3[t]:bv[1] = 0 }:tau'"
+		"a_union|({ always o3[t]:bv[1] = 0 }:tau | { always o4[t]:bv[1] = i1[t]:bv[1] }:tau)")
+	string(REGEX MATCH "^([a-z_]+)[|](.*)$" _case "${_case}")
+	set(_name ${CMAKE_MATCH_1})
+	set(_set "${CMAKE_MATCH_2}")
+	add_repl_test(atomless-tau_strictly_below_${_name}
+		"solve x:tau != 0 && x < ${_set}" "x := "
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|not satisfy|no solution|UNKNOWN"
+		REQUIRES ltlsynt bv)
+endforeach()

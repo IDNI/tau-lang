@@ -9,13 +9,14 @@
 include(add_repl_test)
 
 # Two alternatives: copy i2 while it is not 0, else any nonzero value; the
-# second update forbids 3 from then on and 2 at the step before. Copying
-# is played as a preference, and at step 3 its always body allows o1 = 2,
-# which no alternative answers at step 4. The executable form of the
-# update keeps o1 at 1. Before, step 3 played 2 and step 4 found no
-# solvable alternative.
+# second update forbids 3 from then on and 2 at the step before. With i2 at
+# 3 the running specification plays the copy, which has no solution with the
+# second update, so that update alone is played (README, Pointwise revision
+# details). Its always body allows o1 = 2 at step 3, which nothing answers at
+# step 4; its executable form keeps o1 at 0 or 1. Before, step 3 played 2 and
+# step 4 found no solvable alternative.
 add_multiline_repl_test(revision_alternatives-preference_keeps_the_update_answerable
-	"Execution step: 3\n.*o1\\[3\\] *:= (\\{ 1 \\}|1)\n.*Execution step: 5\n.*o1\\[5\\] *:= "
+	"Execution step: 3\n.*o1\\[3\\] *:= (\\{ 1 \\}|0|1)\n.*Execution step: 5\n.*o1\\[5\\] *:= "
 	STDIN "run 6 steps G (u[t] = i1[t] && o1[t]:bv[2] = i2[t]:bv[2]) .\\nG (o1[t]:bv[2] != {0}:bv[2])\\n{3}:bv[2]\\nG (o1[t]:bv[2] != {3}:bv[2] && o1[t-1]:bv[2] != {2}:bv[2])\\n{3}:bv[2]\\nF\\n{3}:bv[2]\\nF\\n{3}:bv[2]\\nF\\n{3}:bv[2]\\nF\\n{3}:bv[2]\\nq\\nq\\n"
 	FAIL_REGEX "no solvable alternative|o1\\[3\\] *:= 2|Error|Assertion|Aborted"
 	REQUIRES bv)

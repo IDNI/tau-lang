@@ -36,10 +36,9 @@ past_over_future_run(always_implies_once_eventually
 past_over_future_run(always_or_historically_eventually
 	"G ((o1[t]:bv[1] = 1) || H (F (i1[t]:bv[1] = 1)))" "0\\n0\\n0\\n"
 	"o1\\[0\\] := 1\n.*o1\\[1\\] := 1\n.*o1\\[2\\] := 1")
-# `F χ || F (G !χ)` holds on every input, so the run reads no input and has
-# no output
+# `F χ || F (G !χ)` holds on every input, and the run has no output
 past_over_future_run(historically_eventually_or_persistence
-	"H (F (i1[t]:bv[1] = 1)) || F (G (i1[t]:bv[1] = 0))" ""
+	"H (F (i1[t]:bv[1] = 1)) || F (G (i1[t]:bv[1] = 0))" "0\\n1\\n0\\n"
 	"Execution step: 0\n.*Execution step: 1\n.*Execution step: 2")
 
 # Every statement starts at step 0 (README "Lookback initialization"). A

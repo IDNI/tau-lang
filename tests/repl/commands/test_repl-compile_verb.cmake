@@ -352,8 +352,8 @@ add_raw_repl_test(compile_verb-aiger_refuses_wide_streams
 add_raw_repl_test(compile_verb-aiger_refuses_update_stream
 	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = u[t]:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --aiger \"$d/s.tau\"; r=$?; rm -rf \"$d\"; exit $r"
 	"does not take the update stream u" NO_FAIL_REGEX REQUIRES hostfs)
-add_raw_repl_test(compile_verb-aiger_refuses_product
-	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = i1[t]:bv[1] * i2[t]:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --aiger \"$d/s.tau\"; r=$?; rm -rf \"$d\"; exit $r"
+add_raw_repl_test(compile_verb-aiger_refuses_a_constant
+	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = i1[t]:bv[1] & <:c>:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --aiger \"$d/s.tau\"; r=$?; rm -rf \"$d\"; exit $r"
 	"takes atoms over bits only" NO_FAIL_REGEX REQUIRES hostfs ltlsynt)
 # -o names the circuit, and a spec from stdin writes a.aag
 add_raw_repl_test(compile_verb-aiger_output_path

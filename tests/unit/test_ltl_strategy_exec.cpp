@@ -835,6 +835,12 @@ TEST_SUITE("EXEC-SC: the self-check plays the strategy of the verdict") {
 		"changes no verdict" * doctest::skip(!ltlsynt_available()))
 	{
 		exec_sc_options restore;
+		// the direct fixpoint route decides on no codes
+		struct route_off {
+			bool direct = ltl_fixpoint_route_param;
+			route_off() { ltl_fixpoint_route_param = false; }
+			~route_off() { ltl_fixpoint_route_param = direct; }
+		} data_game_route;
 		auto fm = api<node_t>::get_formula(counter);
 		REQUIRE(fm.has_value());
 		auto target = api<node_t>::realizability_target(fm.value());

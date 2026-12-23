@@ -175,6 +175,44 @@ synthesize_ltl_aba(ltl_aba_solution<node> sol,
 	return r.with_value(std::move(sol));
 }
 
+// @p fm with each comparison of the hidden stream of the guards of reads past
+// the end (guard_reads_past_end) written over `= 1`. Over a one-bit carrier the
+// normalizer writes the guard `!(o__ltl_alive[t+1] = 1)` as
+// `o__ltl_alive[t+1] = 0`, an atomic comparison, which the skeleton reads as
+// false past the end of the trace, where the guard holds.
+template <NodeType node>
+tref guards_over_one(tref fm) {
+	using tau = tree<node>;
+	use_hooks_guard<node> hooks_off(false);
+	subtree_map<node, tref> m;
+	for (tref c : tau::get(fm).select_all(is_atomic_fm<node>)) {
+		const auto& op = tau::get(c)[0];
+		if (!op.is(tau::bf_eq) && !op.is(tau::bf_neq)) continue;
+		tref guard = nullptr;
+		std::optional<bool> value;
+		// the comparison is `guard = 1` when positive, else `guard = 0`
+		bool positive = op.is(tau::bf_eq);
+		for (tref side : { op.first(), op.second() }) {
+			while (tau::get(side).child_is(tau::bf_neg)) {
+				side = tau::get(side)[0].first();
+				positive = !positive;
+			}
+			const auto& s = tau::get(side);
+			if (s.equals_1()) value = true;
+			else if (s.equals_0()) value = false;
+			else if (s.child_is(tau::variable)
+				&& s[0].child_is(tau::io_var)
+				&& is_ltl_guard_stream(get_var_name<node>(s.first())))
+					guard = side;
+		}
+		if (!guard || !value) continue;
+		tref holds = tau::build_bf_eq(guard, build_bf_t_type<node>(
+			tau::get(guard).get_ba_type()));
+		m[c] = *value == positive ? holds : tau::build_wff_neg(holds);
+	}
+	return m.empty() ? fm : rewriter::replace<node>(fm, m);
+}
+
 // @p fm with each negated comparison that can read outside a finite trace
 // written as the negation of the atomic one (`a != b` as `!(a = b)`), true
 // where the atomic one is false for a missing value: every comparison that can
@@ -270,7 +308,8 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out, bool* deferred)
 	}
 	// every comparison the skeleton and the latches read is atomic, and they
 	// read it strongly
-	if (ltl_finite_decision) fm = atomic_comparisons_outside_trace<node>(fm);
+	if (ltl_finite_decision) fm = atomic_comparisons_outside_trace<node>(
+		guards_over_one<node>(fm));
 	TAU_TRY(fm, hold_fixed_steps_beside_relative<node>(fm));
 	TAU_TRY(fm, merge_complementary_atoms<node>(fm));
 	sol.atoms = extract_data_atoms<node>(fm);
