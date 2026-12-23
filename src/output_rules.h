@@ -147,10 +147,11 @@ struct output_rules_reader {
 	/// @param satisfiable The question about two conditions.
 	/// @param reserved Whether a stream of this name is Tau's own: a body that
 	/// names one is no rule.
+	/// @param from The first step the rules are asked at.
 	output_rules_reader(question satisfiable,
-		std::function<bool(const std::string&)> reserved)
+		std::function<bool(const std::string&)> reserved, int_t from)
 		: satisfiable_(std::move(satisfiable)),
-		  reserved_(std::move(reserved)) {}
+		  reserved_(std::move(reserved)), from_(from) {}
 
 	/// @brief Reads @p body.
 	/// @return Whether all of @p body is such rules; when not, `read` is of no
@@ -194,7 +195,7 @@ struct output_rules_reader {
 		for (auto& [names, cs] : groups) {
 			const tref fm = cs.size() == 1 ? cs.front()
 				: tau::build_wff_and(cs);
-			output_rules_reader of(satisfiable_, reserved_);
+			output_rules_reader of(satisfiable_, reserved_, from_);
 			TAU_TRY(bool rules, of(fm));
 			if (!rules) {
 				TAU_TRY(rules, of.two_valued_group(names, cs));
@@ -262,6 +263,7 @@ struct output_rules_reader {
 private:
 	question satisfiable_;
 	std::function<bool(const std::string&)> reserved_;
+	int_t from_;
 
 	// Whether @p body reads streams of the program at its step and before it,
 	// and nothing else: no fixed or later step, no constant without a value,
@@ -353,26 +355,42 @@ private:
 				return outs.contains(n); }) ? about : others)
 					.push_back(c);
 		if (about.empty()) return r.with_value(false);
+		// A clause that reads a step before 0 asks nothing there. A rule made
+		// of several clauses would be silent where one of them still speaks.
+		std::set<int_t> back;
+		for (tref c : about) back.insert(get_max_shift<node>(
+			tau::get(c).select_top(is_child<node, tau::io_var>)));
+		if (back.size() > 1 && *back.rbegin() > from_)
+			return r.with_value(false);
 		const tref all = about.size() == 1 ? about.front()
 			: tau::build_wff_and(about);
 		tref asked = tau::_T();
 		read.clear();
 		for (const auto& [name, v] : outs) {
 			const size_t type = tau::get(v).get_ba_type();
-			// where o has each value for some values of the others
+			// where o has each value for some values of the others, each of
+			// which is taken out of the clauses that name it alone
 			tref with[2];
 			for (size_t bit : { size_t{ 0 }, size_t{ 1 } }) {
-				with[bit] = put_in(all, name, bit ? tau::_1(type)
-					: tau::_0(type));
+				trefs left;
+				for (tref c : about) left.push_back(put_in(c, name,
+					bit ? tau::_1(type) : tau::_0(type)));
 				for (const auto& [other, w] : outs) {
-					if (other == name
-						|| !outputs_of_step(with[bit]).contains(other))
-							continue;
+					tref names_it = tau::_T();
+					trefs rest;
+					for (tref c : left)
+						if (outputs_of_step(c).contains(other))
+							names_it = both(names_it, c);
+						else rest.push_back(c);
+					if (rest.size() == left.size()) continue;
 					const size_t of = tau::get(w).get_ba_type();
-					with[bit] = tau::build_wff_or(
-						put_in(with[bit], other, tau::_0(of)),
-						put_in(with[bit], other, tau::_1(of)));
+					rest.push_back(tau::build_wff_or(
+						put_in(names_it, other, tau::_0(of)),
+						put_in(names_it, other, tau::_1(of))));
+					left = std::move(rest);
 				}
+				with[bit] = tau::_T();
+				for (tref c : left) with[bit] = both(with[bit], c);
 			}
 			TAU_TRY(const bool free, together(with[0], with[1]));
 			for (size_t bit : { size_t{ 0 }, size_t{ 1 } }) {

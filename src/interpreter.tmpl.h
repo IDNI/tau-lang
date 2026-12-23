@@ -10941,7 +10941,7 @@ result<std::optional<typename interpreter<node>::update_plan>>
 		if (!fm) return r.with_value(std::nullopt);
 		const trefs bodies = always_bodies_of<node>(fm);
 		if (bodies.empty()) return r.with_value(std::nullopt);
-		reader rules(satisfiable, reserved);
+		reader rules(satisfiable, reserved, time_point);
 		TAU_TRY(const bool made_of_rules, rules.with_choices(bodies.size() == 1
 			? bodies.front() : tau::build_wff_and(bodies)));
 		if (!made_of_rules) return r.with_value(std::nullopt);
@@ -11173,7 +11173,7 @@ result<std::optional<typename interpreter<node>::update_plan>>
 	// the program chooses there can decide whether a rule of the run is kept,
 	// unless the rules that read outputs are kept whatever they read.
 	bool reads_choice = false;
-	reader ask(satisfiable, reserved);
+	reader ask(satisfiable, reserved, time_point);
 	for (const auto& [_, reads] : now)
 		for (const std::string& name : reads.outputs_read) {
 			auto it = now.find(name);

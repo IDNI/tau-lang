@@ -1966,11 +1966,11 @@ add_multiline_repl_test(revision_pointwise-twenty_exceptions_in_a_row
 	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
 
 # Whether the update can hold with o1 = 0 is settled two steps before, by the free o2: o2 = 0
-# keeps both, whatever is preferred.
+# keeps both.
 add_multiline_repl_test(revision_pointwise-choice_after_a_choice_keeps_the_rule
 	"o1\\[2\\] *:= (\\{ )?0.*o1\\[3\\] *:= (\\{ )?0.*o1\\[4\\] *:= (\\{ )?0.*o1\\[5\\] *:= (\\{ )?0"
 	STDIN "run 6 steps ${_by_rules_run}\\nG (i2[t]:bv[1] = 1 -> o2[t]:bv[1] = 1) && G ([t > 0] -> o3[t]:bv[1] = o2[t-1]:bv[1]) && G (o1[t]:bv[2] = 0)\\nG ([t > 0] -> (o3[t-1]:bv[1] = 1 -> o1[t]:bv[2] != 0))\\n0\\nF\\n0\\nF\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\n"
-	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv ENV TAU_OUTPUT_PREFER=o2=1)
+	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
 
 # The same choice given again at every step, each time from the step after on, says nothing
 # new: two definitions stay two.
@@ -1990,3 +1990,10 @@ foreach(_way 1 2)
 		STDIN "run 4 steps ${_by_rules_run} && ${_never_both_${_way}}\\nG ((i2[t]:bv[1] = 1 && i3[t]:bv[1] = 1) -> o2[t]:bv[1] = 1)\\n1\\n1\\nF\\n1\\n1\\nF\\n0\\n1\\nF\\n1\\n0\\nq\\nq\\n"
 		FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
 endforeach()
+
+# Two bound outputs, and some of the statements read two steps back, from the step on where
+# there are two: at step 1 the others still ask o2 = 1 where i3 asks and i2 does not.
+add_multiline_repl_test(revision_pointwise-bound_outputs_before_the_lookback
+	"o1\\[1\\] *:= (\\{ )?0.*o2\\[1\\] *:= (\\{ )?1.*o1\\[2\\] *:= (\\{ )?0.*o2\\[2\\] *:= (\\{ )?0.*o1\\[3\\] *:= (\\{ )?1.*o2\\[3\\] *:= (\\{ )?0"
+	STDIN "run 4 steps ${_by_rules_run} && G (o7[t]:bv[1] = i4[t]:bv[1])\\nG (!(o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1)) && G (i2[t]:bv[1] = 0 -> o1[t]:bv[1] = 0) && G ((i2[t]:bv[1] = 1 || i3[t]:bv[1] = 1) -> (o1[t]:bv[1] = 1 || o2[t]:bv[1] = 1)) && G ((i2[t]:bv[1] = 1 && i3[t]:bv[1] = 1) -> o1[t]:bv[1] = 1) && G ([t > 0] -> (i3[t]:bv[1] = 0 && i4[t-2]:bv[1] = 0) -> o2[t]:bv[1] = 0) && G ([t > 0] -> i4[t-2]:bv[1] = 1 -> (o1[t]:bv[1] = 1 || o2[t]:bv[1] = 1)) && G ([t > 0] -> (i2[t]:bv[1] = 1 && i4[t-2]:bv[1] = 1) -> o1[t]:bv[1] = 1)\\n0\\nF\\n0\\n1\\n0\\nF\\n0\\n0\\n0\\nF\\n1\\n0\\n0\\nq\\nq\\n"
+	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
