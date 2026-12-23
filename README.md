@@ -466,11 +466,14 @@ program to the requested path. The program makes the moves `run` makes. When
 carries that machine if it has at most `--compile-max-table-edges` edges (400
 by default) and every constant of its atoms can be written into it (`sbf`,
 `bv`, `int`, `float`, `qlt` and `qint` constants can); otherwise the program executes the embedded
-specification as `run` does, and a warning says why. When `run` builds no
+specification as `run` does, and a warning says why. A program that carries the machine of `run` holds the uninterpreted
+constants with the values `run` chooses before its first step, and prints them as `run`
+does. When `run` builds no
 program for the spec, the program carries the machine of the strategy of the
 game that decides it, at any size (`--compile-max-table-edges 0` refuses it),
 with a warning: a specification with semantic operators (`-`, `&&&`, `|||`) is compiled as `run` compiles it, and
-uninterpreted constants take the values `run` chooses before its first step;
+the values of its uninterpreted constants are chosen in the same way and named in a warning of `gen`,
+not by the program;
 with no such machine, `gen` answers as `realizable` does: an
 unrealizable spec is UNREALIZABLE, a decision without a verdict gives its own
 error, which names its cause, and a realizable one gets an error that names

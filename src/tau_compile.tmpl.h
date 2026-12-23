@@ -500,7 +500,7 @@ inline void emit_main(const program_desc& d, std::ostream& f) {
 	std::map<std::string, size_t> atom_index;
 	std::map<std::pair<std::string, std::string>, size_t> value_index;
 	f << "\nstatic void terms(program::term_table& t) {\n";
-	if (d.atoms.empty()) f << "\t(void) t;\n";
+	if (d.atoms.empty() && d.constants.empty()) f << "\t(void) t;\n";
 	for (const auto& a : d.atoms) {
 		atom_index.emplace(a.prop, atom_index.size());
 		f << "\tt.atom(" << quoted(a.prop) << ", " << a.ground_expr
@@ -514,6 +514,9 @@ inline void emit_main(const program_desc& d, std::ostream& f) {
 						<< w.second << ");\n";
 	if (d.data_game) for (const auto& h : d.history)
 		f << "\tt.history(" << h << ");\n";
+	for (const auto& c : d.constants)
+		f << "\tt.constant(" << quoted(c.name) << ", " << c.ba_type << ", "
+			<< c.value << ");\n";
 	f << "}\n\n";
 
 	const size_t guard_size = d.inputs.size() + d.step_guard_ks.size()
@@ -956,6 +959,36 @@ inline std::string find_sdk_box(const std::filesystem::path& exe_dir,
 	return {};
 }
 
+// The uninterpreted constants of the specification @p written with the values
+// @p run chose, in the order of the text. An unsupported_operation error for
+// one that has no value, which the run gives it when an input names it, and
+// for a value its algebra does not write.
+template <NodeType Node>
+result<std::vector<program_desc::chosen_constant>> constants_of_run(
+	const interpreter<Node>& run, tref written)
+{
+	result<std::vector<program_desc::chosen_constant>> r;
+	std::vector<program_desc::chosen_constant> out;
+	const assignment<Node> chosen = run.chosen_constants();
+	for (const std::string& name
+		: constants_in_text_order<Node>(trefs{ written }))
+	{
+		const size_t before = out.size();
+		for (const auto& [c, v] : chosen) {
+			const auto [of, type] = uconst_name_and_type<Node>(c);
+			if (of != name) continue;
+			TAU_TRY(std::string value,
+				codegen_detail::build_atom_term_expr<Node>(v, type));
+			out.push_back({ name, type, std::move(value) });
+		}
+		if (out.size() == before)
+			return r.with_error(code::unsupported_operation,
+				"the run chose no value for a constant of the "
+				"specification", {{label::name, name}});
+	}
+	return r.with_value(std::move(out));
+}
+
 } // namespace compile_detail
 
 /** @internal @copydoc resolve_sdk_dir @endinternal */
@@ -1113,6 +1146,9 @@ result<codegen_result> gen_spec(
 	bool run_builds_none = false;
 	// the output streams `run` prints, with their types
 	std::vector<std::pair<std::string, size_t>> run_outputs;
+	// the uninterpreted constants at the values `run` chose
+	result<std::vector<program_desc::chosen_constant>> constants(
+		std::vector<program_desc::chosen_constant>{});
 	if (machine) {
 		auto played = compile_detail::bit_machine<Node>(spec_src);
 		if (played.has_value()) sol = std::move(played.value());
@@ -1148,8 +1184,11 @@ result<codegen_result> gen_spec(
 			const size_t max_edges = compile_max_table_edges;
 			if (run.plays_data_game() && run.cached_solution && !revises
 				&& max_edges > 0 && edges <= max_edges)
-					sol = *run.cached_solution;
-			else {
+			{
+				sol = *run.cached_solution;
+				constants = compile_detail::constants_of_run<Node>(
+					run, written);
+			} else {
 				solves_each_step = true;
 				// `run` plays a machine the program does not carry: the
 				// program solves as `run` does, and the user is told why.
@@ -1244,7 +1283,12 @@ result<codegen_result> gen_spec(
 		auto table = build_program_desc<Node>(*sol, class_name,
 			/*revisable=*/false,
 			definitions<Node>::instance().get_io_context());
-		if (table.has_value()) d = r.merge_take(std::move(table)).value();
+		if (table.has_value() && !constants.has_value()) table
+			= result<program_desc>(std::move(constants).report());
+		if (table.has_value()) {
+			d = r.merge_take(std::move(table)).value();
+			d.constants = std::move(constants.value());
+		}
 		else if (run_builds_none) {
 			r.merge(std::move(table));
 			return r.with_error(code::unsupported_operation, verb + ": "

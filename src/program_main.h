@@ -102,6 +102,9 @@ public:
 	void value(const char* name, tref constant);
 	/// @brief A condition on the steps before 0 a strategy starts from.
 	void history(tref formula);
+	/// @brief The value of the uninterpreted constant `<@p name>`, as `run`
+	/// chose it; added in the order the specification names them.
+	void constant(const char* name, std::size_t type, tref value);
 private:
 	friend struct term_table_access;
 	explicit term_table(void* content) : content_(content) {}

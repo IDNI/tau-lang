@@ -209,6 +209,13 @@ struct program_desc {
 	// the values the strategy starts from.
 	bool data_game = false;
 	std::vector<std::string> history;
+	/// An uninterpreted constant and the value `run` chose for it.
+	struct chosen_constant {
+		std::string name;  ///< as in `<name>`
+		size_t ba_type = 0;
+		std::string value; ///< an expression of type tref
+	};
+	std::vector<chosen_constant> constants; ///< in the order of the text
 };
 
 /**
