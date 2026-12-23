@@ -75,6 +75,13 @@ accept only that answer.
 **Constants of type `tau` keep floating.** `{ ... }:tau` may be used at any step, as an
 update for example, so a read before its start is not a missing sample: it is a
 value of the past, which the program chooses when the constant is asked "is it 0?".
+Its other statements are asked from its first step on all the same. `{ A && B }` has
+to be `{ A } & { B }`, and one person's lookback inside a quotation moves nobody
+else's start either. So the decisions of a constant run the start pass too
+(`constant_at_step_zero`), with one difference: a conjunct of an `always` that reads
+a step before the start says nothing at that step, where a specification is refused.
+The pass runs when a constant is decided or compiled. The value itself, and what is
+printed, stay as they were written.
 See [tau_algebra.md](tau_algebra.md) and [revision.md](revision.md).
 
 ## What must stay true
