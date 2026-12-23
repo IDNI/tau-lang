@@ -6137,6 +6137,8 @@ o1[t]:tau = 0
 
 Updated specification (46 chars): always (u[t]:tau = i1[t]:tau && o1[t]:tau = 0)
 
+The new rule takes the place of the old rule of o1.
+The rule of u holds at every step.
 
 Execution step: 3
 
@@ -6154,6 +6156,18 @@ u[4]  := F
 Note, in order to interpret the output, that `1` of type `tau` is represented as `T` and `0` as `F` (every program, and no program).
 Furthermore, Tau specifications are always displayed normalized during execution.
 The REPL informs the user whenever an update was done successfully by printing the new, updated specification.
+When rules of the running specification give way to the update, the lines after it say at which steps, and
+which outputs no rule speaks of there; when none does, nothing more is printed.
+
+The rules that share outputs give way together, so an update can leave an output free that it does not name.
+With `always (o1[t]:sbf = i2[t]:sbf && ([t > 0] -> o2[t]:sbf = (o2[t-1]:sbf | o1[t]:sbf)))` running,
+where `o2` remembers whether `o1` was ever 1, the update `always (i3[t]:sbf = 1 -> o1[t]:sbf = 0)` prints
+```
+Where i2[t] != 0 && i3[t] = 1, the old rules of o1 and o2 give way to the new one: o2 is free there.
+```
+(or the same condition written otherwise): at such a step `o2` can forget what it remembered. An update that
+also says what `o2` is keeps it, such as the same with `&& ([t > 0] -> o2[t]:sbf = (o2[t-1]:sbf | o1[t]:sbf))`.
+The condition is left out when it is long, and for specifications with arithmetic.
 If Tau finds a way to perform the update but cannot open an input or output file it needs,
 the run stops and reports the file error. It does not continue under the old specification.
 For a program that uses Tau as a library, the step that carried the update is then not taken, and

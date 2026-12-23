@@ -25,6 +25,7 @@
 #include "test_init.h"
 #include "test_tau_helpers.h"
 #include "pointwise_revision.h"
+#include "revision_rules.h"
 
 using namespace idni::tau_lang;
 
@@ -1500,4 +1501,85 @@ TEST_SUITE("[LS-1: and_distribute below conjunction roots]") {
 		CHECK(and_distribute<node_t>(fm) == fm);
 	}
 
+}
+
+// ============================================================================
+// What an update costs: the steps at which rules give way (revision_rules.h)
+// ============================================================================
+
+TEST_SUITE("[rules that give way to an update]") {
+
+	using names = std::set<std::string>;
+
+	static tref body(const char* spec) {
+		tref fm = spec_main(spec);
+		REQUIRE( fm != nullptr );
+		REQUIRE( tau::get(fm).child_is(tau::wff_always) );
+		return tau::trim2(fm);
+	}
+
+	static rules_given_way cost(const trefs& bodies, const char* update,
+		int_t start = 3)
+	{
+		auto g = rules_given_way_to<node_t>(bodies, body(update), start);
+		REQUIRE( g.has_value() );
+		return g.value();
+	}
+
+	static bool same(tref a, const char* b) {
+		tref fm = body(b);
+		auto ab = is_nso_impl<node_t>(a, fm), ba = is_nso_impl<node_t>(fm, a);
+		REQUIRE( ab.has_value() );
+		REQUIRE( ba.has_value() );
+		return ab.value() && ba.value();
+	}
+
+	TEST_CASE("an output the update does not name goes with its part") {
+		const trefs running{ body("always (o1[t]:sbf = i2[t]:sbf && "
+			"([t > 0] -> o2[t]:sbf = (o2[t-1]:sbf | o1[t]:sbf))).") };
+		auto g = cost(running, "always (i3[t]:sbf = 1 -> o1[t]:sbf = 0).");
+		CHECK( g.rules == names{ "o1", "o2" } );
+		CHECK( g.free == names{ "o2" } );
+		REQUIRE( g.where != nullptr );
+		CHECK( same(g.where, "always (i3[t]:sbf = 1 && i2[t]:sbf != 0).") );
+	}
+
+	TEST_CASE("nothing gives way to an update that holds with the rules") {
+		const trefs running{ body("always o1[t]:sbf = 0.") };
+		CHECK( cost(running, "always (i3[t]:sbf = 1 -> o1[t]:sbf != 1).")
+			.rules.empty() );
+	}
+
+	TEST_CASE("the step a rule was settled at is no condition") {
+		const trefs running{ body("always (o1[0]:sbf = 1 && "
+			"([t > 0] -> o1[t]:sbf = o1[t-1]:sbf)).") };
+		auto g = cost(running, "always o1[t]:sbf = 0.");
+		CHECK( g.free.empty() );
+		REQUIRE( g.where != nullptr );
+		CHECK( same(g.where, "always o1[t-1]:sbf != 0.") );
+	}
+
+	// The part plays its first alternative that solves: the second gives way
+	// only where the first has no solution.
+	TEST_CASE("the alternative a step would play gives way") {
+		const trefs running{ body("always (i2[t]:sbf = 0 && o1[t]:sbf = 0)."),
+			body("always o1[t]:sbf = 1.") };
+		auto g = cost(running, "always o1[t]:sbf = 0.");
+		REQUIRE( g.where != nullptr );
+		CHECK( same(g.where, "always i2[t]:sbf != 0.") );
+	}
+
+	TEST_CASE("the text") {
+		CHECK( without_types("i2[t]:bv[3] = { 3 }:bv[3] && [t > 4] && "
+			"o3[t-1]:sbf' = 0") == "i2[t] = { 3 } && [t > 4] && o3[t-1] = 1" );
+		CHECK( without_types("a : b") == "a : b" );
+		CHECK( list_of_names({ "o3", "o1", "o2" }) == "o1, o2 and o3" );
+		CHECK( given_way_text({}, "", false).empty() );
+		CHECK( given_way_text({ nullptr, { "o1" }, {} }, "i2[t] = 1", false)
+			== "Where i2[t] = 1, the old rule of o1 gives way to the "
+				"new one." );
+		CHECK( given_way_text({ nullptr, { "o1", "o2" }, { "o2" } }, "", true)
+			== "The new rule takes the place of the old rules of o1 and "
+				"o2: o2 is left without a rule." );
+	}
 }
