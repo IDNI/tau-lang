@@ -1260,6 +1260,46 @@ foreach(_case "sbf|{x}:sbf|x|x" "bv[1]|1|1|1")
 			REQUIRES ${_ba})
 	endforeach()
 endforeach()
+# A rule that gave way at one step stays when an update of another output is planned
+# by the game. The rule has two alternatives then, with the step and without the
+# rule, and the second is met once the step is played: o7 is 0 at steps 0 and 1 and
+# i2 a step later from there on, i2 = 1 1 0 1 1.
+set(_rule "G ([t > 0] -> o7[t]:bv[1] = i2[t-1]:bv[1])")
+set(_other_time "G ([t > 0] -> o8[t]:bv[1] = 1)")
+set(_other_back "G (o8[t]:bv[1] = i2[t-1]:bv[1])")
+set(_other_union "{ G (o8[t]:bv[1] = 1) }:tau | { G (o8[t]:bv[1] = 0) }:tau")
+set(_other_complement "{ G (o8[t]:bv[1] = 1) }:tau'")
+foreach(_other time back union complement)
+	add_multiline_repl_test(revision_pointwise-rule_beside_alternatives_${_other}
+		"o7\\[1\\] := 0\n.*o7\\[2\\] := 1\n.*o7\\[3\\] := 0\n.*o7\\[4\\] := 1\n"
+		STDIN "run 5 steps G (u[t]:tau = i0[t]:tau) && ${_rule}\\no7[0]:bv[1] = 0\\n1\\n${_other_${_other}}\\n1\\nF\\n0\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+		FAIL_REGEX "o7\\[2\\] := 0|Error|no update was performed|Assertion|Aborted"
+		REQUIRES bv)
+endforeach()
+# two such rules
+add_multiline_repl_test(revision_pointwise-rule_beside_alternatives_two
+	"o6\\[2\\] := 1\no7\\[2\\] := 1\n.*o6\\[3\\] := 0\no7\\[3\\] := 0\n.*o6\\[4\\] := 1\no7\\[4\\] := 1\n"
+	STDIN "run 5 steps G (u[t]:tau = i0[t]:tau) && ${_rule} && G ([t > 0] -> o6[t]:bv[1] = i2[t-1]:bv[1])\\no7[0]:bv[1] = 0 && o6[0]:bv[1] = 0\\n1\\n${_other_time}\\n1\\nF\\n0\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+	FAIL_REGEX "o[67]\\[2\\] := 0|Error|no update was performed|Assertion|Aborted"
+	REQUIRES bv)
+# a rule that names a step still to come: o7[4] = i2[3] says what the rule says
+add_multiline_repl_test(revision_pointwise-rule_beside_alternatives_step_to_come
+	"o7\\[1\\] := 0\n.*o7\\[2\\] := 1\n.*o7\\[3\\] := 0\n.*o7\\[4\\] := 1\n"
+	STDIN "run 5 steps G (u[t]:tau = i0[t]:tau) && ${_rule} && o7[4]:bv[1] = i2[3]:bv[1]\\no7[0]:bv[1] = 0\\n1\\n${_other_time}\\n1\\nF\\n0\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+	FAIL_REGEX "o7\\[2\\] := 0|Error|no update was performed|Assertion|Aborted"
+	REQUIRES bv)
+# a rule with a constant the run chooses, which has to be 1
+add_multiline_repl_test(revision_pointwise-rule_beside_alternatives_constant
+	"o7\\[1\\] := 0\n.*o7\\[2\\] := 1\n.*o7\\[3\\] := 0\n.*o7\\[4\\] := 1\n"
+	STDIN "run 5 steps G (u[t]:tau = i0[t]:tau) && G ([t > 0] -> o7[t]:bv[1] = i2[t-1]:bv[1] && <:c>:bv[1] = 1)\\no7[0]:bv[1] = 0\\n1\\n${_other_time}\\n1\\nF\\n0\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+	FAIL_REGEX "o7\\[2\\] := 0|Error|no update was performed|Assertion|Aborted"
+	REQUIRES bv)
+add_multiline_repl_test(revision_pointwise-rule_beside_alternatives_sbf
+	"o7\\[1\\] := 0\n.*o7\\[2\\] := x\n.*o7\\[3\\] := 0\n.*o7\\[4\\] := y\n"
+	STDIN "run 5 steps G (u[t]:tau = i0[t]:tau) && G ([t > 0] -> o7[t]:sbf = i2[t-1]:sbf)\\no7[0]:sbf = 0\\nx\\nG ([t > 0] -> o8[t]:sbf = 1)\\nx\\nF\\n0\\nF\\ny\\nF\\ny\\nq\\nq\\n"
+	FAIL_REGEX "o7\\[2\\] := 0|Error|no update was performed|Assertion|Aborted"
+	REQUIRES sbf)
+
 # An update that relates two fixed steps asks nothing at the first of them: the
 # later output is still to be chosen. Where the rule `o5 = i9` agrees with it, the
 # rule is kept at every step; elsewhere it gives way at the later step only.
