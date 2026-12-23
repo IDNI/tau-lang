@@ -6281,7 +6281,9 @@ weaker.
      the two have a solution. Otherwise it is played at the steps where it has one: with
      `o1[t]:bv[1] = i1[t-1]:bv[1]` and the update `o1 = 1` in force, the update
      `i1[t] != 0 -> o1[t] = 0` leaves `o1 = 1` wherever `i1[t]` is 0, also after a step where
-     `i1` was 1, although the three can hold together at no two steps in a row.
+     `i1` was 1, although the three can hold together at no two steps in a row. With
+     `o1[t]:bv[1] = 1` running, the update `o1[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 0` plays 0 after a 1
+     and 1 after a 0.
    - Each alternative is played through its executable form, which answers every input from every
      step it reaches. An alternative that holds only for some input sequences has none; it is played
      at the steps where it has a solution that also keeps one of the executable alternatives after

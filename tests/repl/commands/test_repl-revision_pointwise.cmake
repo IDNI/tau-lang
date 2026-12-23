@@ -1443,6 +1443,14 @@ foreach(_first "waits@G ([t > 0] -> o7[t]:bv[1] = 1)" "at_once@G (o7[t]:bv[1] = 
 		REQUIRES bv hostfs)
 endforeach()
 
+# The rule o1 = 1 cannot hold at every step beside "never 1 twice in a row". It comes
+# back at every step where it can: 0 after a 1, and 1 after a 0.
+add_raw_repl_test(revision_pointwise-rule_comes_back_beside_never_twice_in_a_row
+	"printf 'run 7 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = 1)\\nF\\nG (o1[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 0)\\nF\\nF\\nF\\nF\\nF\\nq\\nq\\n' | ${TAU_RUN}"
+	"o1\\[1\\] := 1\n.*o1\\[2\\] := 0\n.*o1\\[3\\] := 1\n.*o1\\[4\\] := 0\n.*o1\\[5\\] := 1\n.*o1\\[6\\] := 0\n"
+	FAIL_REGEX "Error|no update was performed|Assertion|Aborted"
+	REQUIRES bv)
+
 # An update that relates two fixed steps asks nothing at the first of them: the
 # later output is still to be chosen. Where the rule `o5 = i9` agrees with it, the
 # rule is kept at every step; elsewhere it gives way at the later step only.
