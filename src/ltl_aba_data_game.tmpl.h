@@ -845,6 +845,11 @@ struct code_window {
 		const size_t layer = highest_first ? max_width - 1 - b : b;
 		return (uint32_t)(layer * block() + s * (depth + 1) + k);
 	}
+	// The stream and the step back of a code bit variable.
+	std::pair<size_t, size_t> slot(uint32_t x) const {
+		const size_t at = x % block();
+		return { at / (depth + 1), at % (depth + 1) };
+	}
 	// The number of code bit variables; the relation variables follow.
 	uint32_t code_vars() const { return (uint32_t)(max_width * block()); }
 	// The variable of condition i; the conditions follow the relations.
@@ -1851,12 +1856,26 @@ inline data_bdd::id order_consistent(const code_window& w, data_bdd& bdd,
 struct data_game_bdd_size {
 	size_t nodes, memo;
 	bool memory_bound, memory_capped;
+	// whether a full memo gives the codes up instead (data_game_work_scope)
+	bool memo_bound = false;
+};
+// While alive, the codes of a game on this thread are given up past so many
+// memo entries: a game asked for its winner only where that is quickly known.
+inline thread_local size_t data_game_most_work = 0;
+struct data_game_work_scope {
+	size_t outer = data_game_most_work;
+	explicit data_game_work_scope(size_t most) { data_game_most_work = most; }
+	~data_game_work_scope() { data_game_most_work = outer; }
+	data_game_work_scope(const data_game_work_scope&) = delete;
+	data_game_work_scope& operator=(const data_game_work_scope&) = delete;
 };
 inline data_game_bdd_size data_game_bdd_caps(bool route) {
 	constexpr size_t default_nodes = size_t{1} << 23;
 	constexpr size_t default_memo = size_t{1} << 25;
 	if (data_game_test_max_nodes)
 		return { data_game_test_max_nodes, default_memo, false, false };
+	if (data_game_most_work)
+		return { default_nodes, data_game_most_work, false, false, true };
 	if (!limits_memory())
 		return { route ? default_nodes : 0, default_memo, false, false };
 	// what the command may still add
@@ -1918,10 +1937,11 @@ struct code_regions {
 	// data_game_tabulate_max value combinations is left to them, and so is
 	// a product or a quotient that grows past a quarter of the table.
 	code_regions(const arena& ar, const code_window& win, size_t max_nodes,
-		size_t max_memo, bool on_route)
+		size_t max_memo, bool on_route, bool memo_bound = false)
 		: a(ar), w(win), bdd(max_nodes && max_nodes < data_bdd::max_ids
 			? max_nodes : data_bdd::max_ids, max_memo,
-			data_bdd::memo_policy::clear),
+			memo_bound ? data_bdd::memo_policy::give_up
+				: data_bdd::memo_policy::clear),
 		route(on_route),
 		tabulate_max(route ? data_game_tabulate_max : SIZE_MAX) {}
 
@@ -4286,8 +4306,7 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 	auto slots_of = [&](uint32_t x) {
 		std::vector<std::pair<size_t, size_t>> out;
 		if (x < w.code_vars()) {
-			const size_t at = x % w.block();
-			out.emplace_back(at / (d + 1), at % (d + 1));
+			out.push_back(w.slot(x));
 		} else if (x < w.cond_var(0)) {
 			// a condition on the constants reads no slot
 			auto [p, q] = w.rel_points[(x - w.code_vars()) / 2];
@@ -5939,7 +5958,8 @@ result<data_game_verdict> solve_data_game_once(
 			return {};
 		}
 		codes_unbounded = codes_unbounded || !route;
-		code_regions<node> codes(arena, win, size.nodes, size.memo, route);
+		code_regions<node> codes(arena, win, size.nodes, size.memo, route,
+			size.memo_bound);
 		codes.formulas_next = route && formulas;
 		bool decided = false;
 		if (codes.init()) {

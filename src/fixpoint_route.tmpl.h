@@ -253,6 +253,17 @@ public:
 			: equiv(a, clocked(s.b, last));
 		return clocked_[{ l, last }] = x;
 	}
+	// bit i of a game that remembers what is asked in bits, @p back steps
+	// before
+	tref bit(int i, size_t back) const {
+		const size_t type = get_ba_type_id<node>(bool_carrier_type<node>());
+		const std::string name = "o__bit" + std::to_string(i);
+		return tau::build_bf_eq(back
+			? tau::build_out_var_at_t_minus(name, back, type)
+			: tau::build_out_var_at_t(build_var_name<node>(name), type),
+			build_bf_t_type<node>(type));
+	}
+	int remembered(int i) { return number(bit(i, 1)); }
 	int last_fixed(int l, int t) {
 		return last_fixed_in(constraints_at<node>(formula(l), from_ + t));
 	}
@@ -620,6 +631,15 @@ game<node> game_on_formulas(const reduced_arena& a, letters<node>& l) {
 				"p" + std::to_string(out.atoms.size()));
 		}
 	};
+	auto formula = [&](int label) {
+		return shift_io_vars<node>(l.formula(label), 0);
+	};
+	// each bit comes right after what sets it
+	std::map<int, int> bits;
+	for (const auto& x : a.v) for (const auto& [i, set] : x.bits)
+		if (int& known = bits[i]; known <= 1) known = set;
+	for (const auto& [i, set] : bits)
+		atoms_in(formula(set)), atoms_in(l.bit(i, 0));
 	std::map<int, tref> labels;
 	for (const auto& x : a.v) {
 		const size_t id = out.arena.v.size();
@@ -631,11 +651,20 @@ game<node> game_on_formulas(const reduced_arena& a, letters<node>& l) {
 		for (const auto& e : x.edges) {
 			auto [it, fresh] = labels.try_emplace(e.label, nullptr);
 			if (fresh) {
-				it->second = shift_io_vars<node>(l.formula(e.label), 0);
+				it->second = formula(e.label);
 				atoms_in(it->second);
 			}
 			y.edges.push_back({ it->second, e.dst, x.system });
 		}
+		if (x.bits.empty()) continue;
+		trefs sets;
+		for (const auto& [i, set] : x.bits) {
+			tref f = formula(set);
+			atoms_in(f);
+			sets.push_back(tau::build_wff_equiv(l.bit(i, 0), f));
+		}
+		tref all = tau::build_wff_and(sets);
+		for (auto& e : y.edges) e.label = tau::build_wff_and(e.label, all);
 	}
 	out.arena.init = a.init;
 	for (const auto& [steps, plays] : a.layers)
@@ -797,12 +826,14 @@ subtree_map<node, tref> values_played(tref fm, bool outputs, bool finite, R& r) 
 // own, as a machine needs it. With @p won, which says who wins a game, a game
 // that takes long to make is left for one with the same winner, where every
 // winning strategy wins @p fm too; such a one is asked for sooner when no
-// @p program is to be read off. With @p asks_only the game is empty: there is
+// @p program is to be read off, and before those the game that remembers what
+// is asked in bits, which is played with at most the work given. With @p asks_only the game is empty: there is
 // one.
 template <NodeType node>
 result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 	int_t warm_up, bool step_vertices = false,
-	const std::function<std::optional<bool>(const game<node>&)>& won = {},
+	const std::function<std::optional<bool>(const game<node>&, size_t)>&
+		won = {},
 	bool asks_only = false, bool program = false)
 {
 	using tau = tree<node>;
@@ -939,9 +970,12 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 		// the search reads infinite traces; finite ones have small games
 		auto a = !won || finite ? f.game(*clauses) : f.game(*clauses,
 			[&](const reduced_arena& x) {
-				return won(game_on_formulas<node>(x, l)); }, game_of_worst,
+				return won(game_on_formulas<node>(x, l), 0); }, game_of_worst,
 			// a program follows the formula's own game where there is one
-			program ? reduction::no_limit : reduction::small_game);
+			program ? reduction::no_limit : reduction::small_game,
+			[&](const reduced_arena& x, size_t work) {
+				return program ? std::nullopt
+					: won(game_on_formulas<node>(x, l), work); });
 		if (a) {
 			if (step_vertices)
 				a = step_by_step(*a, [] { check_limits(); });
@@ -990,7 +1024,9 @@ result<fixpoint_verdict> play(tref fm, int_t start_time, int_t warm_up,
 	// none, and codes without bounds can take minutes where the strategy of
 	// the abstraction is a machine already.
 	auto made = game_of<node>(fm, start_time, warm_up, needs_machine,
-		[&](const game<node>& g) -> std::optional<bool> {
+		[&](const game<node>& g, size_t work) -> std::optional<bool> {
+			// each step of the reduction is worth some of the play
+			const data_game_work_scope most(work * 8);
 			const infinite_traces_scope infinite;
 			ltl_verdict_scope verdict_scope;
 			ltl_undecided_checks_scope undecided_checks;
