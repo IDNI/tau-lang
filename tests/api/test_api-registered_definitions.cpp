@@ -675,6 +675,27 @@ TEST_SUITE("Tau API - registered definitions") {
 		tau_api::reset_definitions();
 	}
 
+	// The steps of rd_fp are T, F, F, T, T, ..., whatever its argument, so
+	// its fixed point is T. One that folds, as {a|a'} to 1, names the same
+	// value: the enumeration must not take the folding for a step.
+	TEST_CASE("a fixed point call at an argument that folds") {
+		tau_api::reset_definitions();
+		for (const char* rule : { "rd_fp[0](x:sbf) := T",
+			"rd_fp[1](x:sbf) := F",
+			"rd_fp[n](x:sbf) := rd_fp[n-1](x) || !rd_fp[n-2](x)" })
+				REQUIRE( tau_api::get_definition(rule).has_value() );
+		for (const char* call : { "rd_fp({a}:sbf)", "rd_fp({a|a'}:sbf)",
+			"rd_fp({a&a'}:sbf)", "all x:sbf rd_fp(x | x')" })
+		{
+			CAPTURE( call );
+			auto v = tau_api::valid(call);
+			INFO( printed(v.report()) );
+			REQUIRE( v.has_value() );
+			CHECK( v.value() );
+		}
+		tau_api::reset_definitions();
+	}
+
 	// A recursive definition expands a level a round, each level's call
 	// typed against the head again: no count of the definitions bounds
 	// the rounds, and f[10](z:sbf) is expanded to z = 0, as the REPL
