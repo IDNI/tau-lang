@@ -164,6 +164,11 @@ def instance(f, arg):
 		if ch == '<': d += 1
 		elif ch == '>' and h[i - 1] != '-': d -= 1
 		elif ch == '(' and d <= 0: break
+	if f.name.lstrip('~') == f.cls:   # a constructor: without its initializers
+		e = 0
+		for z in range(i, len(h)):
+			e += (h[z] == '(') - (h[z] == ')')
+			if e == 0: h = h[:z + 1]; break
 	return 'template ' + (put(h) if f.cls else put(h[:i].rstrip()) + f'<{arg}>' + put(h[i:])) + ';'
 
 WRITTEN = set()
@@ -305,8 +310,8 @@ def include_order(files, pack_header):
 		if p in files: visit(p)
 	shared = set(order)
 	for p in sorted(files): visit(p)
-	def includable(p):   # a part without an include guard comes with the header that includes it
-		while by[p] and not any(e[0] == 'p' and re.match(r'#\s*(ifndef|pragma once)', e[1]) for e in files[p][:2]): p = by[p]
+	def includable(p):   # a .tmpl.h, or a part without an include guard, comes with the header that includes it
+		while by[p] and (p.endswith('.tmpl.h') or not any(e[0] == 'p' and re.match(r'#\s*(ifndef|pragma once)', e[1]) for e in files[p][:2])): p = by[p]
 		return p
 	return order, shared, includable
 
