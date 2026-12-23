@@ -4081,16 +4081,21 @@ comparison, an interval), the mode computes, bottom-up, the minimum width
 
 `W` is the largest of these over the whole atom. Every leaf is upcast once
 to `bv[W]` by zero-extension and every operator is retyped `bv[W]`; there is
-no interior truncation anywhere. A quotient by 0 is clamped to the largest
-value of its dividend's width rather than taking all ones of `W`, so
+no interior truncation anywhere. A quotient by 0 is the largest
+value of its dividend's width rather than all ones of `W`, so
 `x:bv[3] / y` is 7 for `y = 0` in every atom, as `x / {0}:bv[3]` is, and the
-`+` in `(x / y) + {1}` never wraps. The only place a result is ever cut back
+`+` in `(x / y) + {1}` never wraps. Every other quotient is exact, also where
+the dividend takes its value at `W`: `x' / {1}` is `x'`. The only place a result is ever cut back
 down is an equality or a disequality with exactly one bare variable/stream
 side (an "assignment"): there, the *other* side is computed at `W` and then cast
 down, truncating, to the variable's own declared width — so
 `o1[t] = i1[t] + i2[t]` still stores the same wrapped sum as in the default
 mode, while `o1[t] = min(i1[t] + i2[t], K)` lets `min` see the exact,
-unwrapped sum before it clamps. A comparison, an interval, or an equality
+unwrapped sum before it clamps. A side that the laws of the algebra make a bare
+variable when the formula is read is one too: `y | y`, `y''`, `y & 1`,
+`min(y, y)` and `y << 0` are `y`, so `x * {2} = (y | y)` is cut as
+`x * {2} = y` is, while `y + {0}` and `y * {1}` are a sum and a product,
+compared exactly. A comparison, an interval, or an equality
 between two compound expressions is instead extended on both sides and
 compared or equated exactly, with no truncation at all — this is where the
 mode is most visible: `i1*i2 <= c` stops wrapping.

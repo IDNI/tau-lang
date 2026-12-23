@@ -22,8 +22,8 @@
  *  - `bf_mul`: `l + r` (the product of an l-bit and an r-bit value fits in
  *    `l + r` bits).
  *  - `bf_div`, `bf_mod`: `l` (the left/dividend operand's width; the result
- *    magnitude is bounded by the dividend, and `widen_term` clamps a
- *    quotient by 0 to `2^l - 1`).
+ *    magnitude is bounded by the dividend, and `widen_term` makes a
+ *    quotient by 0 `2^l - 1`).
  *  - `bf_min`, `bf_max`, `bf_and`, `bf_or`, `bf_xor`, `bf_nand`, `bf_nor`,
  *    `bf_xnor`: `max(l, r)` (bitwise/selection ops never grow beyond the
  *    wider operand).

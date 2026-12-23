@@ -271,6 +271,15 @@ std::vector<term> shaped_terms() {
 		out.push_back(bin(op::add, bin(o, x, y), one));
 	}
 	out.push_back(bin(op::add, bin(op::div, x, zero), one));
+	// dividends whose value, taken at W, passes their width
+	for (const auto& t : { un(op::neg, x), bin(op::sub, x, y),
+		bin(op::shl, x, y), bin(op::bnand, x, y),
+		bin(op::add, un(op::neg, x), one) })
+		for (const auto& d : { y, zero, one, top })
+			out.push_back(bin(op::div, t, d));
+	out.push_back(bin(op::div, bin(op::div, x, y), zero));
+	out.push_back(bin(op::div, bin(op::div, un(op::neg, x), one), y));
+	out.push_back(bin(op::div, bin(op::band, un(op::neg, x), y), zero));
 	out.push_back(bin(op::add, bin(op::sub, x, y), one));
 	out.push_back(bin(op::add, un(op::neg, x), one));
 	out.push_back(bin(op::shl, x, bin(op::add, one, one)));
