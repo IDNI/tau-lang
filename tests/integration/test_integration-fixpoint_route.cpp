@@ -34,9 +34,14 @@ bool answer(result<bool> r) {
 	return r.value();
 }
 
+// The verdicts of the route, also those that ltlsynt gave first beside it.
 size_t routed() {
-	auto it = ltl_route_tally.find("direct fixpoints");
-	return it == ltl_route_tally.end() ? 0 : it->second;
+	size_t n = 0;
+	for (const char* by : { "direct fixpoints",
+		"ltlsynt beside the direct fixpoints" })
+		if (auto it = ltl_route_tally.find(by);
+			it != ltl_route_tally.end()) n += it->second;
+	return n;
 }
 
 // The four commands on @p formula. A specification is satisfiable when some
