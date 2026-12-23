@@ -695,3 +695,18 @@ foreach(_type "bv[1]" "sbf")
 		STDIN "run 4 steps G(u[t] = i0[t]) && G([t > 0] -> o1[t]:${_type} = i1[t-1]:${_type})\\nG([t = 2] -> o2[t]:${_type} = 1)\\n0\\nG(o1[t]:${_type} = i2[t]:${_type})\\n0\\n{ G(o1[t]:${_type} = i2[t]:${_type}) }:tau | { G([t = 0] -> o1[t]:${_type} = 1) }:tau\\n0\\nT\\n1\\n1\\nq\\nq\\n"
 		FAIL_REGEX "o1\\[2\\] *:= [1T]|could not be decided|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
 endforeach()
+
+# After a union, an update that goes against the rule of o1 alone. The rules of the
+# other outputs stay. In the first case o3 keeps the side it is on: 1 from step 1 on,
+# or 0 up to step 2; at step 3 the update asks 1. In the second o2 = 1 stays.
+foreach(_type "bv[1]" "sbf")
+	string(REPLACE "[1]" "" _name "${_type}")
+	_union_in_both_orders(revision_goals-a_clash_about_o1_leaves_the_side_of_o3_${_name}
+		"o3\\[1\\] *:= [1T]\n.*o3\\[2\\] *:= [1T]\n.*o3\\[3\\] *:= [1T]\n|o3\\[1\\] *:= [0F]\n.*o3\\[2\\] *:= [0F]\n.*o3\\[3\\] *:= [1T]\n"
+		STDIN "run 4 steps G(u[t] = i0[t]) && G([t > 0] -> o3[t]:${_type} = 0) && G([t > 0] -> o1[t]:${_type} = i1[t]:${_type}') && G(o8[t]:${_type} = i1[t]:${_type}) && G(o9[t]:${_type} = i2[t]:${_type})\\n{ G([t > 0] -> o3[t]:${_type} = i2[t]:${_type}') }:tau | { G(o3[t]:${_type} = 1) }:tau\\n1\\n1\\n(o3[1]:${_type} = 1) && (G([t <= 2] -> o1[t]:${_type} = 1))\\n1\\n1\\nT\\n1\\n1\\nT\\n1\\n1\\nq\\nq\\n"
+		FAIL_REGEX "could not be decided|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
+	_union_in_both_orders(revision_goals-a_clash_about_o1_leaves_the_rule_of_o2_${_name}
+		"o2\\[1\\] *:= [1T]\n.*o2\\[2\\] *:= [1T]\n.*o2\\[3\\] *:= [1T]\n"
+		STDIN "run 4 steps G(u[t] = i0[t]) && G(o2[t+1]:${_type} = 1) && G(o1[t+1]:${_type} = 1) && G(o3[t+1]:${_type} = 0) && G(o8[t]:${_type} = i1[t]:${_type}) && G(o9[t]:${_type} = i2[t]:${_type})\\n{ o3[0]:${_type} = 0 }:tau | { G([t > 0] -> o3[t]:${_type} = i1[t]:${_type}) }:tau\\n0\\n0\\n(G(o1[t]:${_type} = i2[t]:${_type}')) && (G([t > 1] -> (o2[t-1]:${_type} = 0 -> o3[t]:${_type} != i1[t-1]:${_type})))\\n0\\n0\\nF\\n0\\n0\\nF\\n0\\n1\\nq\\nq\\n"
+		FAIL_REGEX "could not be decided|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
+endforeach()
