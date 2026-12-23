@@ -13,5 +13,5 @@ always (heat[t] = 1 <-> button[t] = 1 && window[t] = 0).
 # What must stay, kept as a value.
 always ok[t] = { always (ok[t] = ok[-1] && (say[t] <= ok[-1] ? u[t] = say[t] : u[t] = 0) && (window[t] = 1 -> heat[t] = 0)) }:tau.
 
-# An order is taken exactly if it implies what must stay.
+# An order is written to u exactly if it implies what must stay, and 0 if not.
 always (say[t] <= ok[t] ? u[t] = say[t] : u[t] = 0).

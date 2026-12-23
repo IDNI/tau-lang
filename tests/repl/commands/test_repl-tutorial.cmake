@@ -30,9 +30,9 @@ tutorial_demo_test(0.2-memory_and_promises
 	"${_F}" "${_T}")
 
 # The rule said at step 0 heats at step 1 with the window open, the first rule still
-# holds at step 2, and the rule said at step 2 wins at step 3.
+# holds at step 2, the rule said at step 2 wins at step 3, and at step 4 all fit together.
 tutorial_demo_test(0.3-rules_that_change
-	"heat\\[0\\] *:= 0" "heat\\[1\\] *:= 1" "heat\\[2\\] *:= 0" "heat\\[3\\] *:= 0")
+	"heat\\[0\\] *:= 0" "heat\\[1\\] *:= 1" "heat\\[2\\] *:= 0" "heat\\[3\\] *:= 0" "heat\\[4\\] *:= 1")
 
 # The first program heats at step 3 with the window open. The second one heats at
 # no step with the window open, takes the order of step 3 and then that of step 4.

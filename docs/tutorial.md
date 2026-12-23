@@ -13,8 +13,8 @@ reference; look there when you want all the details of something.
 
 **How to follow.** Install Tau ([README](../README.md#installing-the-tau-language-framework)), type `tau -b false` (without `-b false`
 every answer comes with a list of timings), and type the lines after `tau>`. Below them stands the answer, shortened: Tau also numbers
-it (`%1: T`), repeats each declaration and each rule with a name, and prints the rules of a run before it starts. Each part is also a
-script in `demos/`, tested with every version:
+it (`%1: T`), repeats each declaration and each rule with a name, and prints the rules of a run before it starts. The questions and the
+runs of parts 1 to 7 are also scripts in `demos/`, which the tests of the repository play:
 
 ```sh
 cd demos
@@ -85,7 +85,8 @@ stand against each other, type `explain ana() && ben()`.)
 ## 3. What must also be true
 
 You have rules. Do they say what you mean? Write down something that **must also be true**, and ask whether it follows.
-`valid A -> B` answers whether everything that keeps `A` also keeps `B`.
+`valid A -> B` answers whether everything that keeps `A` also keeps `B`. (`&&` binds more closely than `->` and `<->`, so
+`valid A && B -> C` asks whether `C` follows from both.)
 
 *The heating is never on with the window open:*
 
@@ -143,7 +144,7 @@ always (window[t] = 1 -> heat[t] = 0).
 always (heat[t] = 1 -> button[t] = 1).
 ```
 
-`tau house.tau` runs it, and an empty line in place of a value ends it. (Inside `tau`, `q` ends a run.) Type with care here: a value
+In that folder, `tau -b false house.tau` runs it, and an empty line in place of a value ends it. (Inside `tau`, `q` ends a run.) Type with care here: a value
 that Tau cannot read ends the run of a file with an error, while inside `tau` you are asked again.
 
 ## 4. Memory, and promises
@@ -233,7 +234,7 @@ F
 For `bv[1]` both are the same, so `= 1` is right for yes and no. For anything wider write `{ 1 }:bv[8]`. What you *type
 as an input* is always a number: there `1` is one.
 
-A second trap: `+` and `-` start again at 0 after the largest value, so 250 + 10 is 4 in `bv[8]`.
+A second trap: past the last value `+` and `-` go on at the other end, so 250 + 10 is 4 in `bv[8]`, and 3 - 5 is 254.
 With [typed widths](../README.md#typed-widths-overflow-off) the sum gets a bit more, and nothing is lost.
 
 ## 6. Rules that change while the program runs
@@ -244,7 +245,7 @@ declaration.
 
 ```
 tau> say : tau := in console
-tau> run 4 steps always (u[t] = say[t] && (heat[t] = 1 <-> button[t] = 1 && window[t] = 0))
+tau> run 5 steps always (u[t] = say[t] && (heat[t] = 1 <-> button[t] = 1 && window[t] = 0))
 ```
 
 The first half reads: *whatever is said becomes a rule.* The second half is the heating of part 3. A rule is typed as it stands,
@@ -256,33 +257,38 @@ without quotes; `T` says nothing new. Tau asks for `button`, `say`, `window`, in
 | 1 | 1 | `always (heat[t] = 1 && heat[t] = 0)` | 1 | **1** | Ana's rule is newer and wins; what is said now has no program, and is not taken |
 | 2 | 0 | `always (window[t] = 1 -> heat[t] = 0)` | 0 | 0 | nobody pressed: Ana's rule leaves this open, and the first rule still holds |
 | 3 | 1 | `T` | 1 | 0 | Ben's rule was said last and wins |
+| 4 | 1 | `T` | 0 | 1 | the first rule, Ana's and Ben's fit together |
 
 Nobody stopped the program, edited it, or started it again. And Tau did not simply throw the old rules away. At each step it looks
 for an output that keeps **the old and the new** rules. Only where there is none does the newer rule win.
 
-**What exactly gives way?** Rules that name a common output form a group. Above there are two groups: the rule for `heat`, and the rule for
-`u`. An order concerns only the groups whose outputs it names. The rules of Ana and Ben do not name `u`, so the program goes on listening. At a
-step where the order and a group cannot both be kept, **the whole group** gives way for that step, and there the order alone holds.
+A rule that is said to a running program we call an **order**.
 
-**And several orders?** An order that was taken is a rule like the others from then on. The next one is weighed against everything that held
-before it, earlier orders included, and what fits with it stays. After step 3, press with the window closed: the first rule, Ana's and
-Ben's all fit together, and it heats.
+**What exactly gives way?** Rules that name a common output form a group. Above there are two groups: the rule for `heat`, and the rule for
+`u`. An order concerns only the groups whose outputs it names. The orders of Ana and Ben do not name `u`, so the program goes on listening. At a
+step where an order and its group cannot both be kept, **the whole group** gives way for that step, and there the order alone holds. (If an
+order is several rules joined with `&&`, each of them meets only its own group. One rule that names outputs of two groups makes them one.)
+
+**And several orders?** An order that was taken belongs to its group from then on. The next order meets what holds in the group at that step,
+earlier orders included: either all of it stays, or the new order holds alone. At step 3 Ana's order was in force, and Ben's cannot be
+kept beside it. At step 4 all fit together, and all are kept.
 
 **An order can do more than it says**, because the whole group gives way. Two examples:
 
 - Give the house a lamp that shows whether it heats: `lamp[t] = 1 <-> heat[t] = 1`. Now `heat` and `lamp` are one group. Somebody says
-  `always lamp[t] = 1`, and not a word about heating. At a step with the window open the lamp should be off, so the group gives way, and
-  **no rule forbids heating any more**.
-- In part 4, `heat` and `wait` are one group. Say `always heat[t] = 0` to that program: at a step where it would have heated, no rule speaks
-  about `wait`, and the press can be forgotten. An order to a program with memory should also say what becomes of the memory.
+  `always lamp[t] = 1`, and not a word about heating. At a step with the window open the lamp should be off, so the group gives way, and at
+  that step **no rule forbids heating**.
+- In part 4, `heat` and `wait` are one group. Let that program take orders, too, and say `always heat[t] = 0`. At a step where it would have
+  heated, no rule speaks about `wait`, and the press can be forgotten. An order to a program with memory should also say what becomes of the
+  memory.
 
 So a rule that must hold whatever is said needs protection.
 
 ## 7. A rule nobody can remove
 
 The program of part 6 takes every order that has a program, whoever gives it: at step 1 it heated with the window open. We want a rule that
-no order can break: *never heat with the window open*. (The two runs below leave out the rule for the button, to keep the lines short. The
-file at the end has it.)
+no order can break: *never heat with the window open*. (In the two runs below this is the only rule for the heating, to keep the lines short.
+Both are in `demo_0.4-a_rule_nobody_can_remove.tau`, ready to run. The file further down has the rule for the button, too.)
 
 **What you need to read the programs.** An order is a value, so rules are compared and joined as values here:
 
@@ -317,7 +323,7 @@ replaces the test. **The test protected the rule, and nothing protected the test
 **Second try: the test is part of what it protects.** What must stay is kept as a value in an output, `ok`. It has three demands:
 
 1. `ok` stays as it is;
-2. an order is taken exactly if it implies `ok`;
+2. an order is written to `u` exactly if it implies `ok`, and `0` is written if it does not;
 3. never heat with the window open.
 
 Written as a rule, the three demands are:
@@ -331,8 +337,9 @@ New is `ok[-1]`. **In an order, `-1` is the step at which the order was given.**
 order that implies `ok` says: from now on `ok` is what it was when I spoke, and orders are tested against it as before. An order comes in only
 through this door, and it has to leave the door as it is.
 
-The whole program, with the rule for the button, is [`examples/house/orders.tau`](../examples/house/orders.tau), here without its comments. In the braces the demands are not yet
-in force; they are a value that orders are compared with. The last line puts the test in force from the start:
+The whole program, with the rule for the button, is [`examples/house/orders.tau`](../examples/house/orders.tau), here without its
+comments. In the braces the demands are not yet in force; they are a value that orders are compared with. In force from the start are the
+first line, which never heats with the window open, and the last line, the test:
 
 ```
 button : bv[1] := in console.
@@ -346,8 +353,8 @@ always ok[t] = { always (ok[t] = ok[-1] && (say[t] <= ok[-1] ? u[t] = say[t] : u
 always (say[t] <= ok[t] ? u[t] = say[t] : u[t] = 0).
 ```
 
-Now the same three orders, and two more, to the program without its first rule, the one for the button. `DEMANDS` stands for the line with
-the three demands.
+Now the same three orders, and two more. In this run the first line is only the third demand, `always (window[t] = 1 -> heat[t] = 0)`, without
+the button. `DEMANDS` stands for the line with the three demands.
 
 | step | window | somebody says | taken? | heat |
 |---|---|---|---|---|
@@ -369,8 +376,8 @@ Three things to keep in mind:
 - Only what stands in `ok` is protected. The rule for the button can be changed by anybody who repeats the demands. Put into `ok` whatever must never
   change.
 
-Both programs are played in `demo_0.4-a_rule_nobody_can_remove.tau`. Put "agent" for "heating" and "command" for "order": the agent is told
-what to do in the same language it is written in, and no command removes its safety rule.
+Put "agent" for "heating" and "command" for "order": the agent is told what to do in the same language it is written in, and no command
+removes its safety rule.
 
 ## 8. Now you
 
@@ -389,7 +396,7 @@ door. Declare them as in part 1; you may choose other names.
 |---|---|
 | a syntax error at a number | numbers in rules stand in braces: `{ 18 }:bv[8]` |
 | `a, e, l, n ... are free variables` | Tau read a word letter by letter, for example `eventually` or `true`. It writes `sometimes` and `T` |
-| a syntax error at a second `=`, or near `and`, `or` | Tau writes `=`, `&&`, `\|\|` |
+| a syntax error at a second `=` | Tau writes `=` and not `==`, `&&` and not `and`, `\|\|` and not `or` |
 | the values you type go to the wrong stream | inputs are asked in alphabetical order, and only those that can still make a difference (part 4) |
 | "write the calls out" | a rule with a name looks back, or stands beside a rule that does. Write the rules out, without names, and use the number `%1` (part 4) |
 | "too open", or `t` is refused | the rule has no `always` or `sometimes` in front |

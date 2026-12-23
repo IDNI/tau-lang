@@ -19,8 +19,9 @@ say : tau := in console
 # Step 2: nobody presses, and it does not heat: here the old rule still holds.
 #         Ben's rule of part 2 is said.
 # Step 3: a press with the window open does not heat, the newest rule wins.
+# Step 4: a press with the window closed heats. Here all the rules fit together.
 
-run 4 steps always (u[t] = say[t] && (heat[t] = 1 <-> button[t] = 1 && window[t] = 0))
+run 5 steps always (u[t] = say[t] && (heat[t] = 1 <-> button[t] = 1 && window[t] = 0))
 1
 always (button[t] = 1 -> heat[t] = 1)
 1
@@ -33,5 +34,8 @@ always (window[t] = 1 -> heat[t] = 0)
 1
 T
 1
+1
+T
+0
 
 quit

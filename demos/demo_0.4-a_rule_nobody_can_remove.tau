@@ -29,9 +29,9 @@ T
 1
 
 # The test protected the rule and not itself. This program keeps what must stay
-# as a value in an output, `ok`: ok stays as it is, an order is taken exactly if
-# it implies ok, and never heat with the window open. In an order, `ok[-1]` is
-# the value ok had at the step when the order was given.
+# as a value in an output, `ok`: ok stays as it is, an order is written to `u`
+# exactly if it implies ok, and never heat with the window open. In an order,
+# `ok[-1]` is the value ok had at the step when the order was given.
 
 ok : tau := out console
 
