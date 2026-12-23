@@ -17,7 +17,7 @@
 # &, | or ' between values (order_written_out, every_element_splits,
 # decreasing_below_the_inputs, meet_of_the_inputs_and_a_value_below) left
 # tau out until that meaning was fixed; they include it again, with the
-# answers of an atomless algebra (written 21 Dec 2026, not yet run).
+# answers of an atomless algebra.
 
 set(TAU_ATOMLESS_CHECKER "${CMAKE_SOURCE_DIR}/tests/repl/check_atomless_run.sh")
 

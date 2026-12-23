@@ -2,7 +2,9 @@
 # Reads the output of a run on stdin, passes it through, and checks with tau
 # itself, step by step, what the run's specification asks of the values it
 # printed. Each printed value is read back as the constant { v }:<type>, so
-# the check holds for any value of an atomless algebra, not only 0 and 1.
+# the check holds for any value of an atomless algebra, not only 0 and 1. A
+# value of type tau that a run computed can print as an expression over
+# constants, `({ A }:tau & { B }:tau')`, which is read as it stands.
 #
 # <property> is one of
 #   decreasing   o1[t] != 0 at every step, and o1[t] < o1[t-1] from step 1 on

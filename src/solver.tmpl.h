@@ -35,10 +35,20 @@ namespace idni::tau_lang {
  * C = {G o1[t-1]:sbf = 1}:tau was a nonzero value to it, so that it built
  * C for a value asked to be below C, and a value of 0 for one asked to be
  * nonzero. Every other value keeps its mark.
+ *
+ * A tau value that is an expression keeps its term through the reduction,
+ * also when it is empty, and holds every operand it was computed from. It
+ * is replaced by its shorter form (base_ba_dispatcher::computed_value): 0
+ * when it is, for the same reason, and otherwise the expression with fewer
+ * literals, as the values of a system are computed from each other and
+ * would grow with every step.
+ *
+ * @param computed False for a value written in the system that a variable
+ * takes as it is (solved_value), which is not replaced.
  * @endinternal
  */
 template <NodeType node>
-result<tref> solver_reduce(tref t) {
+result<tref> solver_reduce(tref t, bool computed = true) {
 	result<tref> r;
 	TAU_TRY(tref reduced, bf_reduce_canonical<node>()(t));
 	if constexpr (!pack_has_tau_ba_v<node>) return r.with_value(reduced);
@@ -51,17 +61,37 @@ result<tref> solver_reduce(tref t) {
 		{
 			if (!tau::get(b).is(tau::bf)) continue;
 			const auto& leaf = tau::get(b)[0];
-			auto value = node::ba::marked_syntactic_value(
-				leaf.get_ba_constant());
-			if (!value) continue;
 			const size_t type = leaf.get_ba_type();
-			folded.emplace(b, *value ? tau::_1(type) : tau::_0(type));
+			const auto constant = leaf.get_ba_constant();
+			auto shorter = computed ? node::ba::computed_value(constant)
+				: std::nullopt;
+			auto value = node::ba::marked_syntactic_value(
+				shorter ? *shorter : constant);
+			if (value) folded.emplace(b,
+				*value ? tau::_1(type) : tau::_0(type));
+			else if (shorter) folded.emplace(b, tau::get(tau::bf,
+				tau::get_ba_constant(*shorter, type)));
 		}
 		if (folded.empty()) return r.with_value(reduced);
 		TAU_TRY(tref refolded, bf_reduce_canonical<node>()(
 			rewriter::replace<node>(reduced, folded)));
 		return r.with_value(refolded);
 	}
+}
+
+/**
+ * @internal
+ * @brief The value @p t reduced (solver_reduce) for a variable to take. A
+ * constant of the system alone is taken as written: a stream that copies a
+ * tau value holds that value, also one that is 0 or 1 by a law of Boolean
+ * algebras or by a decision.
+ * @endinternal
+ */
+template <NodeType node>
+result<tref> solved_value(tref t) {
+	const auto& v = tree<node>::get(t);
+	return solver_reduce<node>(t, !(v.is(tree<node>::bf)
+		&& v.child_is(tree<node>::ba_constant)));
 }
 
 /**
@@ -132,7 +162,7 @@ result<std::optional<solution<node>>> find_solution(equality eq,
 			}
 			else {
 				TAU_TRY(substitution[vars[0]],
-					solver_reduce<node>(mode
+					solved_value<node>(mode
 						== solver_mode::maximum
 					? rewriter::replace<node>(
 						(~tau::get(g)).get(),
@@ -152,7 +182,7 @@ result<std::optional<solution<node>>> find_solution(equality eq,
 		if (restricted) {
 			//solution.insert(restricted.value().begin(), restricted.value().end());
 			TAU_TRY(substitution[vars[0]],
-				solver_reduce<node>(
+				solved_value<node>(
 				mode == solver_mode::maximum
 					? rewriter::replace<node>(
 						(~tau::get(g)).get(),

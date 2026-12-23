@@ -2665,7 +2665,7 @@ clause a warm-up, since the system chose those values before the step. Two
 values are equal when the same programs are in both, whatever hidden
 streams their compilations add: equality holds up to the hidden streams.
 
-A union over inputs in an expression with no `^` is decided part by part.
+A union in an expression with no `^` is decided part by part.
 The expression is brought to a union of intersections, with its
 complements at the literals, each read over the inputs of the whole
 expression. The set is nonempty when one of the intersections is, and empty
@@ -2675,11 +2675,18 @@ and none has a program, or the union has more than
 `program-set-max-disjuncts` of them (64 by default), or an operand reads an
 uninterpreted constant, the whole compiled specification decides. An
 expression none of whose operands reads an input, with no input declared
-and no two complements in one intersection, is decided as the plain
+and no two complements in one intersection, is then decided as the plain
 combination of the specifications: there `-` is
 the negation and `|||` the disjunction.
 
-An intersection, alone or one of those parts, is decided per group of
+An intersection, alone or one of those parts, whose operands fall into
+parts that share no output stream is decided part by part: it is nonempty
+when each part is. So
+`-(always o1[t] = 0) &&& -(always o2[t] = 0)` asks two small questions.
+Operands that share a variable or a stream read before step 0 stay
+together.
+
+An intersection that stays together is decided per group of
 output streams when its operands allow it: at most one is complemented,
 none reads an uninterpreted constant, each is a conjunction of `always`
 statements with no temporal operator in their bodies, and every stream of
@@ -2801,14 +2808,18 @@ of it outside the guard:
 ```
 tau> solve x:tau != 0 && x < { always o1[t]:sbf = 0 }:tau
 solution: {
-	x := { always o1[t]:sbf = 0 && F (o1[t]:sbf != 0 || o__split1[t]:tau != 0) }:tau
+	x := ({ always o1[t]:sbf = 0 }:tau & { always (o1[t]:sbf = 0 && o__split1[t]:tau = 0) }:tau')
 }
 ```
 
 These are the programs that keep `o1` at 0 and make `o__split1` nonzero at
-some step. Over finite traces the same command gives
-`{ always (o1[t]:sbf = 0 && (o__split1[t]:tau != 0 || [t > 0] || [t < 0])) }:tau`,
-where `o__split1` is nonzero at step 0. A run of a decreasing sequence
+some step, for some inputs. Over finite traces the guard in the second
+constant asks for step 0 alone. A value that `solve` or `run` computes is
+written as an expression over the constants it was computed from, each
+written as few times as the laws of a Boolean algebra allow: `x & (x & y)'`
+is written `x & y'`. No constant is replaced by another one, and none is
+left out because a decision said that it changes nothing. A run of a
+decreasing sequence
 takes a new stream at each step:
 
 ```
@@ -2821,19 +2832,20 @@ Execution step: 0
 o1[0] := T
 
 Execution step: 1
-o1[1] := F o__split1[t]:tau != 0
+o1[1] := { always o__split1[t]:tau = 0 }:tau'
 
 Execution step: 2
-o1[2] := F o__split1[t]:tau != 0 && F o__split2[t]:tau != 0
+o1[2] := ({ always o__split1[t]:tau = 0 }:tau' & { always o__split1[t]:tau = 1 }:tau')
 
 continue? [Enter]/[q]:
 ```
 
 Step 0 is every program. Step 1 is the programs that make `o__split1`
-nonzero at some step. Step 2 is those that make `o__split2` nonzero as
-well. Each value is a nonempty proper part of the one before. Each step
-needs a new stream, because the value before already reads `o__split1`.
-The sequence never reaches 0.
+nonzero at some step, for some inputs. Step 2 is those of them that also
+make it other than 1 at some step. Each value is a nonempty proper part of
+the one before. Step 3 takes a new stream, `o__split2`, since the value
+before it is split no further by keeping `o__split1` at 0 or at 1. The
+sequence never reaches 0.
 
 ### Parameters
 

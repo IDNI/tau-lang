@@ -4,6 +4,7 @@
 #define __IDNI__TAU__PROGRAM_SET_TMPL_H__
 
 #include "program_set.h"
+#include "backends/bdds/boolean_expr.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "program_set"
@@ -379,6 +380,65 @@ std::optional<program_set_expr<node>> cancel_repeated_literals(
 			fixed.emplace(x.args[0].spec, false);
 	}
 	return reduce_parity<node>(e, fixed);
+}
+
+// The set @p e written with fewer literals, by the laws of Boolean algebras
+// alone (boolean_shortener): `a & (a & b)'` is `a & b'`. Nullopt when e
+// writes each literal once, or none with fewer is found. The compilation
+// adds hidden streams for every literal written, so a literal written twice
+// costs a decision twice, and can also cancel.
+template <NodeType node>
+std::optional<program_set_expr<node>> with_fewer_literals(
+	const program_set_expr<node>& e)
+{
+	using expr = program_set_expr<node>;
+	using kind = typename expr::kind;
+	boolean_shortener s;
+	trefs literals;
+	subtree_unordered_map<node, uint32_t> atoms;
+	size_t occurrences = 0;
+	auto read = [&](const auto& self, const expr& x) -> data_bdd::id {
+		if (s.bdd.full) return data_bdd::F;
+		switch (x.op) {
+		case kind::literal: {
+			if (tree<node>::get(x.spec).equals_T()) return data_bdd::T;
+			if (tree<node>::get(x.spec).equals_F()) return data_bdd::F;
+			++occurrences;
+			auto [it, met] = atoms.emplace(x.spec,
+				(uint32_t)literals.size());
+			if (met) literals.push_back(x.spec);
+			return s.bdd.var(it->second);
+		}
+		case kind::complement: return s.bdd.neg(self(self, x.args[0]));
+		default: break;
+		}
+		const auto a = self(self, x.args[0]), b = self(self, x.args[1]);
+		return x.op == kind::intersection ? s.bdd.conj(a, b)
+			: x.op == kind::set_union ? s.bdd.disj(a, b)
+			: s.bdd.exor(a, b);
+	};
+	const auto f = read(read, e);
+	if (occurrences <= literals.size()) return std::nullopt;
+	auto fewer = s.shorter(f, occurrences);
+	if (!fewer) return std::nullopt;
+	auto write = [&](const auto& self, const boolean_expr& x) -> expr {
+		switch (x.op) {
+		case boolean_expr::kind::zero:
+			return expr::literal(tree<node>::_F());
+		case boolean_expr::kind::one:
+			return expr::literal(tree<node>::_T());
+		case boolean_expr::kind::atom:
+			return expr::literal(literals[x.atom]);
+		case boolean_expr::kind::negation:
+			return expr::complement(self(self, x.args[0]));
+		case boolean_expr::kind::conjunction:
+			return expr::intersection(self(self, x.args[0]),
+				self(self, x.args[1]));
+		default: return expr::set_union(self(self, x.args[0]),
+				self(self, x.args[1]));
+		}
+	};
+	return write(write, *fewer);
 }
 
 // The most complemented literals one intersection holds, with the
@@ -1464,6 +1524,9 @@ result<program_set_compiled<node>> compile_program_set(
 		for (size_t j = 0; j < bits; ++j) {
 			std::string name = "w_ps_u" + std::to_string(j);
 			out.universe_inputs.push_back(name);
+			// given with the inputs of a whole this is a part of
+			if (std::ranges::any_of(out.inputs, [&](const auto& p) {
+				return p.first == name; })) continue;
 			out.inputs.emplace_back(std::move(name), carrier);
 		}
 	}
