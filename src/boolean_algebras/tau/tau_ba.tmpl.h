@@ -3887,10 +3887,10 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 // One namespace of streams: a stream a constant of type tau names is the
 // stream of that name of its command and of the session, at any depth of
 // nested constants, with one type. A constant of a command is read with the
-// types the command's typing gives its streams (tau_stream_typing): once,
-// its value kept for the rest of that typing, and not at all while that
-// typing runs, which types its body as a tree of its own. A constant read
-// on its own, a stream value or a constant of an API call, is typed so by
+// types the command's typing gives its streams (tau_stream_typing): once
+// in each mode it stands in, its value kept for the rest of that typing, and
+// not at all while that typing runs, which types its body as a tree of its
+// own. A constant read on its own, a stream value or a constant of an API call, is typed so by
 // itself first, its text first and then the session (command_stream_types,
 // text_first), for the run to check its types against its own. A constant
 // that does not type with those types is a type error, never read with
@@ -3907,7 +3907,8 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 	if (typing && typing->typing)
 		return r.with_value(value_t{ std::variant<tau_ba<BAs...>, BAs...>(
 			tau_ba<BAs...>::term_constant(true)), tau_type<node>() });
-	const std::pair<std::string, bool> key{ src, as_value };
+	const tau_stream_typing::read_key key{ src, as_value,
+		arith_overflow_off, static_cast<int>(rounding_mode) };
 	if (typing)
 		if (auto it = typing->read.find(key); it != typing->read.end())
 			return r.with_value(

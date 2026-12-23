@@ -25,6 +25,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -663,16 +664,19 @@ inline thread_local bool semantic_operators_allowed = true;
 /// ba_types_inference.tmpl.h); `types` is what that typing gives each
 /// stream, by name, tau for a stream nothing types. While it runs
 /// (`typing`), a constant of type tau is not read: its body takes part as a
-/// tree of its own. Then each constant is read once, with `types`
-/// (parse_tau), and its value kept in `read` for the rest of the command's
-/// typing. A proof that runs meanwhile has a session of its own and none of
-/// this (private_session_scope).
+/// tree of its own. Then each constant is read with `types`, once in each
+/// mode it stands in (parse_tau), and its value kept in `read` for the rest
+/// of the command's typing. A proof that runs meanwhile has a session of its
+/// own and none of this (private_session_scope).
 struct tau_stream_typing {
 	bool typing = false;
 	std::map<std::string, size_t> types;
-	/// the value of each constant read, by its source text and whether it
-	/// is read as a stream value (of the reader's node type)
-	std::map<std::pair<std::string, bool>, std::shared_ptr<const void>> read;
+	/// the value of each constant read (of the reader's node type), by its
+	/// source text, whether it is read as a stream value, and the modes it
+	/// is read in, `overflow off` and the rounding: one command can hold one
+	/// text in two modes, and `x + {1}` means another element in each
+	using read_key = std::tuple<std::string, bool, bool, int>;
+	std::map<read_key, std::shared_ptr<const void>> read;
 };
 
 /// The typing of the command being typed, or nullptr.
