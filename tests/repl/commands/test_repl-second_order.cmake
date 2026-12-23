@@ -11,6 +11,20 @@ add_repl_test(second_order-values_agree
 	"valid all a ((ex f (f(a:sbf) = 0 && f(1) = 1)) <-> a:sbf = 0)" ": T" NO_TRACE)
 add_repl_test(second_order-first_order_left
 	"n ex f (f(a:sbf) = 0 && f(1) = 1)" "a(:sbf)? = 0" NO_TRACE)
+# one subformula in two scopes has a witness in each: f(x) = x is not 0 at a and
+# not at a', and only 0 lies below both
+add_repl_test(second_order-two_scopes
+	"sat ex f:bf[1]<sbf> (f(0) = 0 && (ex z:sbf (z & {a}:sbf' = 0 && ex y:sbf (y & z' = 0 && ex x:sbf (x & y' = 0 && f(x) != 0)))) && (ex z:sbf (z & {a}:sbf = 0 && ex y:sbf (y & z' = 0 && ex x:sbf (x & y' = 0 && f(x) != 0)))))"
+	": T" NO_TRACE)
+add_repl_test(second_order-two_scopes_valid
+	"valid all f:bf[1]<sbf> !(f(0) = 0 && (ex z:sbf (z & {a}:sbf' = 0 && ex y:sbf (y & z' = 0 && ex x:sbf (x & y' = 0 && f(x) != 0)))) && (ex z:sbf (z & {a}:sbf = 0 && ex y:sbf (y & z' = 0 && ex x:sbf (x & y' = 0 && f(x) != 0)))))"
+	": F" NO_TRACE)
+add_repl_test(second_order-two_scopes_other_names
+	"sat ex f:bf[1]<sbf> (f(0) = 0 && (ex z:sbf (z & {a}:sbf' = 0 && ex y:sbf (y & z' = 0 && ex x:sbf (x & y' = 0 && f(x) != 0)))) && (ex u:sbf (u & {a}:sbf = 0 && ex v:sbf (v & u' = 0 && ex w:sbf (w & v' = 0 && f(w) != 0)))))"
+	": T" NO_TRACE)
+add_repl_test(second_order-two_scopes_bv
+	"sat ex f:bf[1]<bv[2]> (f(0) = 0 && (ex z:bv[2] (z & {#b10}:bv[2] = 0 && ex y:bv[2] (y & z' = 0 && ex x:bv[2] (x & y' = 0 && f(x) != 0)))) && (ex z:bv[2] (z & {#b01}:bv[2] = 0 && ex y:bv[2] (y & z' = 0 && ex x:bv[2] (x & y' = 0 && f(x) != 0)))))"
+	": T" NO_TRACE)
 # it is no table of arbitrary entries: over bv[2] the second bit of f(1) and
 # f(0) is asked at the same point and has two values
 add_repl_test(second_order-no_lookup
