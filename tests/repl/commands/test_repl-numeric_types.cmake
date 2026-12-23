@@ -93,6 +93,22 @@ add_repl_test(numeric_types-control-comparison_that_holds
 	"%[0-9]+: T[\r\n][^%]*%[0-9]+: F[\r\n][^%]*%[0-9]+: y:int[[]4[]] = 0[\r\n]"
 	FAIL_REGEX "Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN|of type bv[^[]|not those of" REQUIRES bv)
 
+# fex and fall over signed numbers: a result reads back, as text and as %1. The
+# binder was signed there and the body unsigned. The values are counted over all
+# 16 numbers: 6 & 7 = 6, and the sums x + y take every value, which join to -1.
+add_repl_test(numeric_types-fall_reads_back
+	"n (fall x:int[4] max(x, {6}:int[4])) = <:z>:int[4]. valid %1 <-> <:z>:int[4] = {6}"
+	"%1: [^\r\n]*fall b1:int[[]4[]] max[(]b1[^\r\n]*[\r\n][^%]*%[0-9]+: T[\r\n]"
+	FAIL_REGEX "Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN|Incompatible|[(]bv[[]4[]][)]" REQUIRES bv)
+add_repl_test(numeric_types-fex_reads_back
+	"n (fex x:int[4] (x + <:y>:int[4])) = <:z>:int[4]. valid %1 <-> <:z>:int[4] = {-1}. sat %1 && <:z>:int[4] = 0"
+	"%1: [^\r\n]*fex b1:int[[]4[]] [^\r\n]*[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: F[\r\n]"
+	FAIL_REGEX "Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN|Incompatible|[(]bv[[]4[]][)]" REQUIRES bv)
+add_repl_test(numeric_types-fall_below_a_number_reads_back
+	"n (fall x:int[4] max(x, <:y>:int[4])) < <:z>:int[4]. valid %1 <-> (fall x:int[4] max(x, <:y>:int[4])) < <:z>:int[4]"
+	"%1: [^\r\n]*fall b1:int[[]4[]] max[(][^\r\n]* < [^\r\n]*[\r\n][^%]*%[0-9]+: T[\r\n]"
+	FAIL_REGEX "Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN|Incompatible|[(]bv[[]4[]][)]" REQUIRES bv)
+
 # bits(x) has the width of x where no other term gives it.
 add_repl_test(numeric_types-bits_there_and_back
 	"valid all x:float[3,3] (frombits(bits(x)):float[3,3] = x). valid all b:bv[6] (bits(frombits(b):float[3,3]) = b). sat frombits(bits({1.5}:f32)):f32 = {1.5}:f32. sat frombits(bits({1.5}:f32)):f32 = {2.5}:f32"

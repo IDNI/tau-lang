@@ -544,6 +544,16 @@ tref bv_written_view(tref fm, const subtree_map<node, tref>& written) {
 	// @p t: the Boolean operators give the same bits there, the ring operators
 	// those of int[n], and any other term is one under a cast. False when no
 	// variable of the type is met on the way.
+	// fex and fall join and meet the bits of the values of their body, and
+	// have the type of the variable they bind: so the body is read in that
+	// type together with its binder. With the binder alone changed,
+	// `fex b1:int[8] (bv[8]) b1+(bv[8]) y` was of two types and no reading of
+	// the result, not even as `%1`, was accepted.
+	auto binds_written = [&](const tau& o) -> size_t {
+		if (!is_functional_quantifier<node>(o.get())) return 0;
+		auto it = written.find(tau::trim_right_sibling(o.first()));
+		return it == written.end() ? 0
+			: tau::get(it->second).get_ba_type(); };
 	std::function<std::pair<tref, bool>(tref, size_t)> as_read =
 		[&](tref t, size_t type) -> std::pair<tref, bool>
 	{
@@ -555,6 +565,12 @@ tref bv_written_view(tref fm, const subtree_map<node, tref>& written) {
 			if (auto it = written.find(o.get()); it != written.end()
 				&& tau::get(it->second).get_ba_type() == type)
 				return { tau::get_typed(tau::bf, it->second, type), true };
+		if (binds_written(o) == type) {
+			const trefs ch{ written.find(tau::trim_right_sibling(
+				o.first()))->second, as_read(o.second(), type).first };
+			return { tau::get_typed(tau::bf, tau::get(
+				o.value.ba_retype(type), ch), type), true };
+		}
 		switch (o.value.nt) {
 		case tau::bf_and: case tau::bf_or: case tau::bf_xor:
 		case tau::bf_neg: case tau::bf_add: case tau::bf_sub:
@@ -593,6 +609,13 @@ tref bv_written_view(tref fm, const subtree_map<node, tref>& written) {
 					ts::type_of(x)));
 			return true;
 		}
+		if (t.is(tau::bf) && t.children_size() == 1)
+			if (const size_t type = binds_written(t[0]); type) {
+				changes.insert_or_assign(x, ts::cast(
+					bv_written_view<node>(as_read(x, type).first,
+						written), ts::type_of(x)));
+				return true;
+			}
 		if (t.is(tau::wff) && (t.child_is(tau::bf_eq)
 			|| t.child_is(tau::bf_neq))
 			&& is_bv_type_family<node>(ts::type_of(t[0].first()))
