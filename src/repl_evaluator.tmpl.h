@@ -2452,6 +2452,9 @@ tref repl_evaluator<BAs...>::verdict_cmd(const tt& n, F&& decide, bool spec) {
 	if (only && res.value() != only.value()) {
 		// every read the formula left open: any of them may decide it
 		std::string reads;
+		long long deepest = 0;
+		for (const auto& m : open_reads)
+			deepest = std::max(deepest, m.lookback);
 		for (size_t i = 0; i < open_reads.size(); ++i)
 			reads += (i == 0 ? ""
 				: i + 1 == open_reads.size() ? " and " : ", ")
@@ -2463,8 +2466,9 @@ tref repl_evaluator<BAs...>::verdict_cmd(const tt& n, F&& decide, bool spec) {
 			+ ", and the formula can depend on "
 			+ (open_reads.size() == 1 ? "it" : "them") + " there: every "
 			"statement starts at step 0, and such a specification is "
-			"not decided yet. Cover the read with a time constraint, "
-			"as in [t > k-1] -> ..., k its lookback");
+			"not decided yet. "
+			+ cover_read_advice<node>(cmd_before_shift_
+				? cmd_before_shift_ : cmd_as_written_, deepest));
 		return nullptr;
 	}
 	print_warnings(res.report());
@@ -4643,6 +4647,9 @@ int repl_evaluator<BAs...>::run_commands(const std::string& src,
 			cmd_before_shift_ = bs.size() == commands.size()
 				? bs[i] : nullptr;
 			cmd_text_ = texts.size() == commands.size() ? texts[i] : "";
+			// for a message that is understood beside the text alone
+			const typed_text_scope typed(cmd_text_,
+				&is_declared_stream<node>);
 			cmd_line_ = &line;
 			cmd_begin_ = at && begins.size() == commands.size()
 				? std::optional<size_t>(*at + begins[i]) : std::nullopt;

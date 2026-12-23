@@ -438,6 +438,7 @@ result<bool> api<node>::realizable(const std::string& expr) {
 template <NodeType node>
 result<tref> api<node>::bit_spec(const std::string& expr) {
 	result<tref> r;
+	const typed_text_scope typed(expr, &is_declared_stream<node>);
 	// a spec file: its definitions, then the main formula
 	TAU_TRY(tref spec, get_spec_as_written(expr));
 	// with its definitions, which are applied below
@@ -656,6 +657,8 @@ result<interpreter<node>> api<node>::get_interpreter(
 		definitions_scope<node> session;
 		TAU_LOG_TRACE << "get_interpreter/specification: "
 			<< LOG_VAL(specification);
+		const typed_text_scope typed(specification,
+			&is_declared_stream<node>);
 		// Parse the specification string into a tau_spec, reporting any
 		// parse errors, then delegate to the tau_spec overload.
 		tau_spec<node> spec;
@@ -665,7 +668,7 @@ result<interpreter<node>> api<node>::get_interpreter(
 				r.error(code::parse_error, error);
 			}
 			if (!r.has_error()) r.error(code::parse_error, messages::failed_to_parse_spec);
-			add_parse_hint<node>(r, specification);
+			add_parse_hint<node>(r, specification, spec.failed_at());
 			TAU_LOG_DEBUG << "Specification failed to parse: "
 				<< LOG_VAL(spec.errors());
 			DBG(assert(r.is_well_formed());)

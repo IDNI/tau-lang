@@ -46,6 +46,13 @@ struct tau_spec {
 	/** @brief Return all parse errors collected so far. */
 	const std::vector<std::string>& errors() const;
 	/**
+	 * @brief Where the parser gave up in the text given to parse(), for the
+	 * hint to a syntax error (classify_parse_error): the offset in all the
+	 * lines read so far, each with the newline after it, of the first
+	 * syntax error; npos when there was none.
+	 */
+	size_t failed_at() const;
+	/**
 	 * @brief Build the spec tree from every part parsed and every formula
 	 * added so far.
 	 *
@@ -196,6 +203,9 @@ private:
 	// GR-R4: set when get() recorded eof_msg_ in errors_; a later
 	// continuation parse() removes that entry again (non-sticky).
 	bool eof_error_reported_ = false;
+	size_t failed_at_ = std::string::npos; // failed_at()
+	// where the last parse_() that failed gave up in its input
+	size_t last_stop_ = 0;
 	std::vector<std::string> errors_{};
 	trefs defs_{};
 	tref main_ = nullptr;

@@ -12,6 +12,7 @@ include(test_repl-clear_cmd.cmake)
 include(test_repl-help_cmd.cmake)
 include(test_repl-help_extended_cmd.cmake)
 include(test_repl-help_examples.cmake)
+include(test_repl-first_program.cmake)
 
 # options commands
 

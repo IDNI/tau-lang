@@ -1203,6 +1203,7 @@ result<codegen_result> gen_spec(
 			if (auto w = early_time_warning<Node>(checked.as_written());
 				!w.empty()) r.warning(w);
 	}
+	const typed_text_scope typed(spec_src, &is_declared_stream<Node>);
 	TAU_TRY(tref spec_tree, tau_api::get_spec_as_written(spec_src));
 	if (!spec_tree) return r.with_error(code::parse_error,
 		verb + ": failed to parse spec");

@@ -190,6 +190,42 @@ inline const std::vector<std::pair<std::string, option_surface>> tau_surfaces{
 	{ "ba-decision-pins", { "", 'N' } },
 };
 
+/**
+ * @brief The help text @p help with the retired options taken out of its
+ * list and named together after it. They are accepted, so that a command line
+ * written for an older version still runs, but they were nearly half of
+ * the list, where a reader looks for a setting that changes something. The
+ * options of a defunct algebra are among them, though its code still reads them.
+ * @param help What `help()` prints: a line for each option, a tab before its
+ * name and after it. A retired option says so in its description: that it has
+ * no effect, is deprecated, or belongs to an algebra that is defunct.
+ */
+inline std::string retired_options_apart(const std::string& help) {
+	std::string kept, names;
+	size_t width = 0, after = std::string::npos;
+	for (size_t b = 0; b < help.size(); ) {
+		size_t e = help.find('\n', b);
+		e = e == std::string::npos ? help.size() : e + 1;
+		const std::string_view line(help.data() + b, e - b);
+		b = e;
+		const bool option = line.starts_with("\t--");
+		if (option && (line.find("no effect") != line.npos
+			|| line.find("\tdefunct: ") != line.npos
+			|| line.find("\tDEPRECATED") != line.npos))
+		{
+			const std::string name(line.substr(1, line.find('\t', 1) - 1));
+			if (width + name.size() > 72) names += "\n", width = 0;
+			names += (width ? " " : "\t") + name;
+			width += name.size() + 1;
+		} else kept += line;
+		if (option) after = kept.size();
+	}
+	if (!names.empty()) kept.insert(after, "\nRetired options, accepted for "
+		"older command lines (`get NAME` in the REPL shows one):\n"
+		+ names + "\n");
+	return kept;
+}
+
 /// The program data of the tau executable for `parse_args()` and `help()`.
 inline const args_config tau_args_config{
 	// The help prints the header, then `[ options ] <command> ...`: a file

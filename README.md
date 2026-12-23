@@ -401,6 +401,9 @@ Tau-lang offers two ways to execute a specification:
 Both use the same spec language.  You can start with the interpreter while
 authoring a spec and switch to the compiler for production.
 
+[`docs/first_hour.md`](docs/first_hour.md) goes through four small programs in
+the REPL: what they are allowed to do, what must also be true of them, and a run.
+
 ## Run a spec with the interpreter (`tau`)
 
 ```sh
@@ -2335,10 +2338,15 @@ this section).
    on the value chosen for `o1[t-1]`, and `realizable ([t > 0] && o1[t-1] =
    1) until (o2[t] = 1)` is `T`. Over `always sometimes` and `sometimes
    always` with any formula in them, 3 applies.
-9. **Refused as not supported yet** beside a read back: a quantifier with a
-   temporal operator in its scope, and a call of a definition whose body
-   reads back, or whose body reads a stream at a relative step or holds a
-   time constraint in a formula that reads back. Write such calls out.
+9. **A call of a definition** is short for its body, and starts as the body
+   does: with `rules() := always ([t > 0] -> o1[t] = o1[t-1])`, the answer to
+   `valid rules() -> (always o1[t] = o1[0])` is the one of the formula with
+   the body in place of `rules()`.
+10. **Refused as not supported yet** beside a read back: a quantifier with a
+   temporal operator in its scope, and a call of a recurrence, or of a
+   definition at other types than it was defined with, whose body reads a
+   stream at a relative step or holds a time constraint. Write such calls
+   out.
 
 A forward read does not change the start. The `always` statements of a
 formula are read later together, by the furthest forward read among them,
@@ -2375,7 +2383,7 @@ constants, and `{ A && B }:tau` is `{ A }:tau & { B }:tau`. A constant that read
 back beside a quantifier around a temporal operator is refused, as a
 specification is, unless its normal form is without that quantifier, as it is
 for a type of finitely many values. A formula that
-calls a definition with a read back is refused (9 above), and the first steps of an
+calls a definition with a read back is refused where 10 above says so, and the first steps of an
 update are described in [Pointwise revision](#pointwise-revision).
 A formula with the older start keeps the older grouping of its always statements
 by the forward shift too. `run` follows infinite traces only: under
@@ -5085,7 +5093,13 @@ input file takes its first row, and each step after it has a row of its own,
 skipped when the step does not read the stream. A step reads a stream only when
 its value can matter at that step or at a later one, so a file needs rows only
 up to the last step that reads it; the run ends at a step that reads a stream
-whose file has ended. A run refuses an output on the file of an input. For example,
+whose file has ended. A run refuses an output on the file of an input.
+
+The console inputs a step reads are asked one after the other in the order of their
+names, compared character by character (`A`, `b`, `i10`, `i2`), not in the order of
+their declarations, and an input the step does not read is not asked. So values that
+come from a pipe stand in that order, with none for such an input; the run prints each
+after the name and the step of the stream that took it. For example,
 ```
 i1 : tau := in console
 ```
@@ -5132,6 +5146,10 @@ an arbitrary sequence of numbers.
 
 If `charvar` is disabled, a variable can be any sequence of letters, numbers and `_`,
 must however be started by a letter other than `T` and `F`.
+
+The constants of type `sbf` are read the same way: with `charvar` enabled
+`{ trade }:sbf` is the product `t & r & a & d & e`, the same element as
+`{ rated }:sbf`, and Tau warns about a word of four letters or more there.
 
 With either setting, where a formula can start, a `G`, `H` or `O`
 written right before a letter or a digit is read as that operator whenever
