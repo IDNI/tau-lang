@@ -433,14 +433,14 @@ add_raw_repl_test(compile_verb-gen_machine_of_a_clause_that_keeps_its_later_star
 	"\nTABLE\n" FAIL_REGEX "contradicts itself|reserved internal prefix"
 	REQUIRES hostfs bv ltlsynt)
 
-# A machine whose atom holds a constant its algebra cannot write in C++ (a
-# qint interval) has no table: gen writes the program that solves each
+# A machine whose atom holds a constant its algebra has no text for (a set of
+# half-spaces) has no table: gen writes the program that solves each
 # step, with a warning that says why. (Two atoms of one stream: the data
 # game plays it, not an ltlsynt strategy over an exact abstraction.)
 add_raw_repl_test(compile_verb-gen_table_with_an_unwritable_constant_follows_run
-	"d=$(mktemp -d) && printf '(sometimes o1[t]:qint = { [1,2) }:qint) && (sometimes o1[t]:qint = { [3,4) }:qint).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/out\" && grep -q program::run_spec \"$d/out/main.cpp\" && echo SOLVING; r=$?; rm -rf \"$d\"; exit $r"
+	"d=$(mktemp -d) && printf '(sometimes o1[t]:hsb = { x[0] < 0 }:hsb) && (sometimes o1[t]:hsb = { x[1] < 0 }:hsb).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/out\" && grep -q program::run_spec \"$d/out/main.cpp\" && echo SOLVING; r=$?; rm -rf \"$d\"; exit $r"
 	"has no table the program can carry.*SOLVING"
-	REQUIRES hostfs qint ltlsynt)
+	REQUIRES hostfs hsb ltlsynt)
 
 # `tau gen --machine` writes the table main, not the solving one,
 add_raw_repl_test(compile_verb-machine_gen_table

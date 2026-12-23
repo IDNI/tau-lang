@@ -107,6 +107,25 @@ struct ba_descriptor<qint, node<PackBAs...>>
 	static bool literal_incomplete(const std::string& src) {
 		return literal_incomplete_with<qint_parser>(src);
 	}
+
+	/// @brief @p x as the text a generated program holds: its literal, which
+	/// is exact at any size and which no option changes.
+	static result<std::optional<std::string>> codegen_constant_text(
+		const qint& x)
+	{
+		return result<std::optional<std::string>>(
+			std::optional<std::string>(x.to_string()));
+	}
+
+	/// @brief The element codegen_constant_text wrote.
+	static std::optional<qint> codegen_constant(tref,
+		const std::string& text)
+	{
+		auto x = parse_qint_grammar<PackBAs...>(text);
+		if (!x.has_value() || x.value().to_string() != text)
+			return std::nullopt;
+		return x.value();
+	}
 };
 
 } // namespace idni::tau_lang

@@ -1575,20 +1575,41 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		CHECK(has(e, constant_call("bv", 8, "5")));
 	}
 
-	// Owner-without-capability refusal: qint's output classifies as a
-	// witness template but its atom carries a ground constant qint cannot
+#ifdef TAU_PACK_HAS_BA_QINT
+	// constant_text checks that each reads back as the same constant.
+	TEST_CASE("codegen_constant_text: a qint is held as its literal") {
+		for (const char* text : { "top", "bot", "[0, 1)",
+			"[-inf, -1/3) | [0.25, 9223372036854775809)", "[7, +inf)" })
+		{
+			CAPTURE(text);
+			auto x = ba_descriptor<qint, node_t>::parse(text, nullptr);
+			REQUIRE(x.has_value());
+			CHECK(constant_text(tree<node_t>::get_ba_constant(
+				x.value().first, qint_type<node_t>())) == text);
+		}
+		// no element, and an element in another notation
+		for (const char* text : { "", "[1, 0)", "[0,1)", "0", "x" }) {
+			CAPTURE(text);
+			CHECK_FALSE(ba_descriptor<qint, node_t>::codegen_constant(
+				qint_type<node_t>(), text).has_value());
+		}
+	}
+#endif // TAU_PACK_HAS_BA_QINT
+
+	// Owner-without-capability refusal: hsb's output classifies as a
+	// witness template but its atom carries a ground constant hsb cannot
 	// spell into the atoms table -- a hard build-time error, never a
 	// silently-dropped atom. Goes through build_atom_term_expr's non-carrier
-	// refusal, naming qint, not the carrier's is_one/is_zero marker.
+	// refusal, naming hsb, not the carrier's is_one/is_zero marker.
 	TEST_CASE("build_program_desc: a data atom over a BA without "
 	          "codegen_constant_text is a hard emission error") {
-		tref fm = parse_wff_or_fail("o1[t]:qint = {[0, 1)}:qint");
+		tref fm = parse_wff_or_fail("o1[t]:hsb = {x[0] < 0}:hsb");
 		REQUIRE(fm != nullptr);
 		auto r = solve_ltl_aba<node_t>(fm);
 		REQUIRE(r.has_value());
 		auto sol = r.value();
 		REQUIRE(sol.has_value());
-		auto d = build_program_desc<node_t>(*sol, "qint_refused");
+		auto d = build_program_desc<node_t>(*sol, "hsb_refused");
 		CHECK_FALSE(d.has_value());
 		CHECK(d.has_error());
 		CHECK(report_has_code(d.report(), code::unsupported_operation));
@@ -1602,7 +1623,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 				found_summary = true;
 			if (auto tn = node_attr_text(d.report(), n, tau_lang::label::type_name)) {
 				found_type_attr = true;
-				CHECK(*tn == ":qint");
+				CHECK(*tn == ":hsb");
 			}
 		}
 		CHECK(found_summary);

@@ -67,9 +67,14 @@ options, and it is short where that is long: the parity of 20 variables has 40 n
 half a million clauses. The generator reads every text back and compares, so a mistake
 of an algebra is an error of `tau gen` and never a wrong value of a program.
 
+Where the notation is exact and no option changes its reading, it can be the text, as for
+qint.
+
 **An algebra may decline.** Without the two functions, or for a constant they do not
 write, the machine cannot be written and the program solves each step. It is slower to
-start and needs what `run` needs, and it is right.
+start and needs what `run` needs, and it is right. So does hsb: its elements are formulas
+that are equal when they are the same tree, and options decide how a formula folds, so a
+text could read back as another tree of the same set.
 
 ## What has to stay true
 

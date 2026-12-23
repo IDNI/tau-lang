@@ -455,7 +455,7 @@ program to the requested path. The program makes the moves `run` makes. When
 `run` plays the finite machine of the data game's strategy, the program
 carries that machine if it has at most `--compile-max-table-edges` edges (400
 by default) and every constant of its atoms can be written into it (`sbf`,
-`bv`, `int`, `float` and `qlt` constants can); otherwise the program executes the embedded
+`bv`, `int`, `float`, `qlt` and `qint` constants can); otherwise the program executes the embedded
 specification as `run` does, and a warning says why. When `run` builds no
 program for the spec, the program carries the machine of the strategy of the
 game that decides it, at any size (`--compile-max-table-edges 0` refuses it),

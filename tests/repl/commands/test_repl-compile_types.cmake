@@ -150,6 +150,10 @@ add_compile_same_test(compile_types-constants_sometimes
 	"(always o1[t]:bv[1] = i1[t]:bv[1]) && (sometimes (o2[t]:int[8] = {-128}:int[8] && o3[t]:float[5,11] = {-0.0}:float[5,11] && o4[t]:bv[128] = {340282366920938463463374607431768211454}:bv[128] && o5[t]:qlt = {-1/9223372036854775809}:qlt && o6[t]:sbf = {X & Y' | Z}:sbf && o7[t]:float[5,11] = {nan}:float[5,11]))."
 	INPUT "0~1~0" EXPECT "o1[0] := 0~o1[1] := 1~o1[2] := 0"
 	KIND TABLE)
+add_compile_same_test(compile_types-qint_constants_sometimes
+	"(always o1[t]:bv[1] = i1[t]:bv[1]) && (sometimes o2[t]:qint = {[-inf, -1/3) | [0.25, 9223372036854775809)}:qint) && (sometimes o2[t]:qint = {[1, 2)}:qint)."
+	INPUT "0~1~0" EXPECT "o1[0] := 0~o1[1] := 1~o1[2] := 0"
+	KIND TABLE)
 # The values of a float that no number names, read and printed by a table.
 add_compile_same_test(compile_types-float_special_sometimes
 	"(always o1[t]:float[5,11] = i1[t]:float[5,11]) && (sometimes o2[t]:bv[1] = 1)."
