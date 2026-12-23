@@ -794,6 +794,20 @@ same_statement_test(common_start_middle_right
 	"valid ${_either_12} & ${_middle} & ${_either_45} & {o4[0]:bv[1] = 1 && o5[0]:bv[1] = 1 && ${_past_is}}:tau = 0" T F)
 same_statement_test(common_start_middle_allowed
 	"valid ${_either_12} & ${_middle} & ${_either_45} & {o1[0]:bv[1] = 1 && o4[0]:bv[1] = 1 && ${_past_is}}:tau = 0" F T)
+# three such values beside one that looks back three steps: the first steps of each
+# written out took half a minute
+set(_either_56 "{(always o5[t]:bv[1] = 0) || (always o6[t]:bv[1] = 0)}:tau")
+set(_either_34 "{(always o3[t]:bv[1] = 0) || (always o4[t]:bv[1] = 0)}:tau")
+set(_deep "{always ([t > 2] -> o7[t]:bv[1] = (i1[t-3]:bv[1] & o1[t-3]:bv[1] & o3[t-3]:bv[1] & o5[t-3]:bv[1]))}:tau")
+function(common_start_three_deep name first verdict wrong)
+	add_repl_test(tau_constant_reads_before_start-same_statement_common_start_three_deep_${name}
+		"valid ${_either_12} & ${_either_34} & ${_either_56} & ${_deep} & {o5[0]:bv[1] = ${first} && o6[0]:bv[1] = 1 && i1[-1]:bv[1] = 1}:tau = 0"
+		"%1: ${verdict}[\r\n]" NO_TRACE ENV TAU_LTL_SELF_CHECK_STEPS=0
+		FAIL_REGEX "${_before_start_fail}|%1: ${wrong}[\r\n]"
+		TIMEOUT 20 REQUIRES ltlsynt bv)
+endfunction()
+common_start_three_deep(refused 1 T F)
+common_start_three_deep(allowed 0 F T)
 
 # A value is 1 when each of its parts is: o1 can start with 1, also beside a part
 # that always holds and looks back.

@@ -1399,12 +1399,16 @@ static bool start_is_shared(tref fm) {
 	return false;
 }
 
-// The prepared expression @p e with the first steps of its sets written out up to
-// the deepest lookback among its literals where a set could lose them
+// The prepared expression @p e with the statements of its sets read as far back as
+// the deepest lookback among its literals where a set could lose its first steps
 // (start_is_shared). Each literal was started by itself, and one that does not
 // look back was left as written: beside one that does, `(always p) || (always q)`
-// was asked from the later start on. A complement keeps the start of each
-// statement (compiler::complemented).
+// was asked from the later start on. Beside one that looks back k steps `always p`
+// is `always ([t < k] || p')`, p' read k steps later. Its first steps written out
+// are k more comparisons for each of p, and with them the normal form of three such
+// sets beside a lookback of 3 took half a minute. A set with a past operator at its
+// root has them written out. A complement keeps the start of each statement
+// (compiler::complemented).
 template <NodeType node>
 void start_literals_together(program_set_expr<node>& e) {
 	using expr = program_set_expr<node>;
@@ -1421,9 +1425,14 @@ void start_literals_together(program_set_expr<node>& e) {
 	auto start = [&](auto& self, expr& x, bool positive) -> void {
 		if (x.op == kind::symmetric_difference) return;
 		if (x.op == kind::literal) {
-			if (positive && zero_lookback<node>(x.spec) < deepest
-				&& start_is_shared<node>(x.spec))
-					x.spec = constant_at_step_zero<node>(x.spec);
+			if (!positive || zero_lookback<node>(x.spec) >= deepest
+				|| !start_is_shared<node>(x.spec)) return;
+			tref later = statements_looking_back<node>(x.spec, deepest);
+			if (!later) x.spec = constant_at_step_zero<node>(x.spec);
+			else {
+				use_hooks_guard<node> hooks_on(true);
+				x.spec = tree<node>::reget(later);
+			}
 			return;
 		}
 		for (auto& a : x.args) self(self, a,

@@ -4755,13 +4755,73 @@ tref delay_plain_always_alone(tref fm) {
 	return all;
 }
 
+// Whether @p fm holds a past operator.
+template <NodeType node>
+static bool holds_past_operator(tref fm) {
+	using tau = tree<node>;
+	return tau::get(fm).find_top([](tref n) {
+		const auto& t = tau::get(n);
+		return t.child_is(tau::wff_since) || t.child_is(tau::wff_trigger)
+			|| t.child_is(tau::wff_once)
+			|| t.child_is(tau::wff_historically); }) != nullptr;
+}
+
+// The temporal statement @p s read @p k steps later and asked from the step on that
+// was its step 0: `G p` as `G ([t < k] || p')`, `F p` as `F (p' && [t >= k])` and
+// `a U b` as `([t < k] || a') U (b' && [t >= k])`. It says what @p s says from step 0
+// on, whichever of the steps up to k it is asked from. nullptr where it holds a past
+// operator, which would range over the steps the delay adds.
+template <NodeType node>
+static tref statement_later(tref s, int_t k) {
+	using tau = tree<node>;
+	if (holds_past_operator<node>(s)) return nullptr;
+	tref v = tau::get(tau::ctnvar, relative_time_variable<node>(s));
+	tref before = tau::build_wff_ctn_lt(v,
+		tau::get_num(static_cast<size_t>(k)));
+	auto kept = [&](tref x) { return tau::build_wff_or(before,
+		delay_part<node>(x, k)); };
+	auto met = [&](tref x) { return tau::build_wff_and(
+		tau::build_wff_neg(before), delay_part<node>(x, k)); };
+	const auto& t = tau::get(s);
+	if (t.child_is(tau::wff_always))
+		return tau::build_wff_always(kept(t[0].first()));
+	if (t.child_is(tau::wff_sometimes))
+		return tau::build_wff_sometimes(met(t[0].first()));
+	if (t.child_is(tau::wff_until))
+		return tau::build_wff_until(kept(t[0].first()), met(t[0].second()));
+	if (t.child_is(tau::wff_weak_until))
+		return tau::build_wff_weak_until(kept(t[0].first()),
+			met(t[0].second()));
+	if (t.child_is(tau::wff_release))
+		return tau::build_wff_release(met(t[0].first()), kept(t[0].second()));
+	return nullptr;
+}
+
+// The formula @p fm with each of its outermost temporal statements that looks back
+// less than @p depth steps read later (statement_later), so that all of them look
+// back as far: a clause that starts there asks each what it asks from step 0 on.
+// nullptr with a past operator, which is asked at the start of its clause.
+template <NodeType node>
+tref statements_looking_back(tref fm, int_t depth) {
+	using tau = tree<node>;
+	if (holds_past_operator<node>(fm)) return nullptr;
+	use_hooks_guard<node> hooks_off(false);
+	subtree_map<node, tref> later;
+	for (tref s : tau::get(fm).select_top(is_child_temporal_quantifier<node>)) {
+		const int_t k = depth - zero_lookback<node>(s);
+		if (k <= 0) continue;
+		tref x = statement_later<node>(s, k);
+		if (!x) return nullptr;
+		later.emplace(s, x);
+	}
+	return later.empty() ? fm : rewriter::replace<node>(fm, later);
+}
+
 // The clause @p c with each of its outermost temporal statements that reads ahead
-// read later by as many steps as it does itself, and asked from the step on that
-// was its step 0: `G (p[t] -> F q[t+1])` as `G ([t < 1] || (p[t-1] -> F q[t]))`, and
-// `a U b` as `([t < k] || a') U (b' && [t >= k])`. Each says what it said, so it can
-// stand under any connective. nullptr where a statement that reads ahead holds a
-// past operator, which would range over the steps the delay adds, or where
-// something outside the statements reads ahead.
+// read later by as many steps as it does itself: `G (p[t] -> F q[t+1])` as
+// `G ([t < 1] || (p[t-1] -> F q[t]))` (statement_later). Each says what it said, so
+// it can stand under any connective. nullptr where a statement that reads ahead
+// holds a past operator, or where something outside the statements reads ahead.
 template <NodeType node>
 static tref delay_statements_alone(tref c) {
 	using tau = tree<node>;
@@ -4772,34 +4832,9 @@ static tref delay_statements_alone(tref c) {
 		gone.emplace(s, tau::_T());
 		const int_t k = max_forward_offset<node>(s);
 		if (k == 0) continue;
-		if (tau::get(s).find_top([](tref n) {
-			const auto& t = tau::get(n);
-			return t.child_is(tau::wff_since)
-				|| t.child_is(tau::wff_trigger)
-				|| t.child_is(tau::wff_once)
-				|| t.child_is(tau::wff_historically); })) return nullptr;
-		tref v = tau::get(tau::ctnvar, relative_time_variable<node>(s));
-		tref before = tau::build_wff_ctn_lt(v,
-			tau::get_num(static_cast<size_t>(k)));
-		auto kept = [&](tref x) { return tau::build_wff_or(before,
-			delay_part<node>(x, k)); };
-		auto met = [&](tref x) { return tau::build_wff_and(
-			tau::build_wff_neg(before), delay_part<node>(x, k)); };
-		const auto& t = tau::get(s);
-		if (t.child_is(tau::wff_always))
-			later.emplace(s, tau::build_wff_always(kept(t[0].first())));
-		else if (t.child_is(tau::wff_sometimes))
-			later.emplace(s, tau::build_wff_sometimes(met(t[0].first())));
-		else if (t.child_is(tau::wff_until))
-			later.emplace(s, tau::build_wff_until(
-				kept(t[0].first()), met(t[0].second())));
-		else if (t.child_is(tau::wff_weak_until))
-			later.emplace(s, tau::build_wff_weak_until(
-				kept(t[0].first()), met(t[0].second())));
-		else if (t.child_is(tau::wff_release))
-			later.emplace(s, tau::build_wff_release(
-				met(t[0].first()), kept(t[0].second())));
-		else return nullptr;
+		tref x = statement_later<node>(s, k);
+		if (!x) return nullptr;
+		later.emplace(s, x);
 	}
 	if (max_forward_offset<node>(rewriter::replace<node>(c, gone)) > 0)
 		return nullptr;
