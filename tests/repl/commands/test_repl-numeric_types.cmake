@@ -93,6 +93,23 @@ add_repl_test(numeric_types-control-comparison_that_holds
 	"%[0-9]+: T[\r\n][^%]*%[0-9]+: F[\r\n][^%]*%[0-9]+: y:int[[]4[]] = 0[\r\n]"
 	FAIL_REGEX "Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN|of type bv[^[]|not those of" REQUIRES bv)
 
+# A term that is one number for every value of w is a term of w still: 0 % w is 0,
+# also for w = 0, and no number lies below the least one or above the greatest.
+add_repl_test(numeric_types-minimum_below_a_remainder_of_zero
+	"solve --min ({0}:int[2] % w:int[2] = 0)" "w := [{] -2 [}]:int\\[2\\]"
+	FAIL_REGEX "Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN|of type bv[^[]|not those of" REQUIRES bv)
+add_repl_test(numeric_types-minimum_below_the_least_number
+	"solve --min (min(w:int[4], {-8}) = {-8} && max(v:int[4], {7}) = {7})"
+	"solution: [^}]*v := [{] -8 [}]:int\\[4\\][\r\n\t ]+w := [{] -8 [}]:int\\[4\\]|solution: [^}]*w := [{] -8 [}]:int\\[4\\][\r\n\t ]+v := [{] -8 [}]:int\\[4\\]"
+	FAIL_REGEX "Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN|of type bv[^[]|not those of" REQUIRES bv)
+add_repl_test(numeric_types-free_variable_of_a_remainder_of_zero
+	"sat {0}:int[4] % w:int[4] = 0" "w is a free variable"
+	FAIL_REGEX "%[0-9]+:|Assertion" REQUIRES bv)
+add_repl_test(numeric_types-control-terms_of_one_value
+	"valid all w:int[4] {0}:int[4] % w = 0 && min(w, {-8}) = {-8}. sat ex w:int[4] max(w, {7}) != {7}. n {0}:int[4] % w:int[4] = v. valid {-7}:int[4] % {3} = {-1}"
+	"%[0-9]+: T[\r\n][^%]*%[0-9]+: F[\r\n][^%]*%[0-9]+: (v:int[[]4[]] = 0|0 = v:int[[]4[]])[\r\n][^%]*%[0-9]+: T[\r\n]"
+	FAIL_REGEX "Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN|of type bv[^[]|not those of" REQUIRES bv)
+
 # fex and fall over signed numbers: a result reads back, as text and as %1. The
 # binder was signed there and the body unsigned. The values are counted over all
 # 16 numbers: 6 & 7 = 6, and the sums x + y take every value, which join to -1.
@@ -126,3 +143,31 @@ add_repl_test(numeric_types-bits_prints_and_reads_back
 	"n frombits(bits(<:x>:f32) & {#x7fffffff}:bv[32]):f32 = {1.0}:f32. valid %1 <-> abs(<:x>:f32) = {1.0}:f32"
 	"%2: T[\r\n]"
 	FAIL_REGEX "Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN|of type bv[^[]|not those of" REQUIRES bv)
+
+# A test of floating-point values that is the whole body of a definition, its
+# fallback, or all a command is given: a formula there as in any other place.
+add_repl_test(numeric_types-float_definition_that_is_a_test
+	"a(w:float[3,2]) := isnan(w). valid all w:float[3,2] (a(w) <-> isnan(w)). sat a({1.0}:float[3,2])"
+	"%[0-9]+: T[\r\n][^%]*%[0-9]+: F[\r\n]"
+	FAIL_REGEX "unresolved|Error|Assertion|Segmentation|UNKNOWN" REQUIRES bv)
+add_repl_test(numeric_types-float_definition_that_is_a_test_of_two
+	"c(w:float[3,2], v:float[3,2]) := flt(w, v). sat c({1.0}:float[3,2], {2.0}:float[3,2]). sat c({2.0}:float[3,2], {1.0}:float[3,2])"
+	"%[0-9]+: T[\r\n][^%]*%[0-9]+: F[\r\n]"
+	FAIL_REGEX "unresolved|Error|Assertion|Segmentation|UNKNOWN" REQUIRES bv)
+add_repl_test(numeric_types-float_definition_inside_a_command_that_is_a_test
+	"sat a(w:float[3,2]) := isnan(w). a({nan}:float[3,2])"
+	"%[0-9]+: T[\r\n]"
+	FAIL_REGEX "unresolved|Error|Assertion|Segmentation|UNKNOWN" REQUIRES bv)
+add_repl_test(numeric_types-float_recurrence_that_starts_with_a_test
+	"p[0](w:float[3,2]) := isnan(w). p[n](w:float[3,2]) := !p[n-1](w). sat p[2]({nan}:float[3,2]). sat p[1]({nan}:float[3,2])"
+	"%[0-9]+: T[\r\n][^%]*%[0-9]+: F[\r\n]"
+	FAIL_REGEX "unresolved|Error|Assertion|Segmentation|UNKNOWN" REQUIRES bv)
+# p has no fixed point at 1.0: its value there is the fallback.
+add_repl_test(numeric_types-float_fallback_that_is_a_test
+	"p[0](x:float[3,2]) := x = 0. p[n](x:float[3,2]) := !p[n-1](x). sat p({1.0}:float[3,2]) fallback isnan({nan}:float[3,2])"
+	"%[0-9]+: T[\r\n]"
+	FAIL_REGEX "unresolved|Error|Assertion|Segmentation|UNKNOWN" REQUIRES bv)
+add_repl_test(numeric_types-float_stored_test_is_read_again
+	"isnan({nan}:float[3,2]). n %1 && T. sat %1"
+	"%1: (T|isnan[^\r\n]*)[\r\n][^%]*%[0-9]+: T[\r\n]"
+	FAIL_REGEX "unresolved|Error|Assertion|Segmentation|UNKNOWN" REQUIRES bv)

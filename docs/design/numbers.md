@@ -56,6 +56,13 @@ at the end of its typing. A comparison that folds to `T` or `F` there is built o
 without folding, also where the hooks are on: it keeps the streams and variables that the
 checks of a specification and `solve` look for, and folds later, in the normal form.
 
+**A signed atom keeps its variables.** `x <= {127}` over `int[8]` holds for every value,
+and `{0} % w` is 0 for every `w`. Folded as they are built, they would take `x` and `w`
+out of the formula before a command reads it: `sat` would not refuse the free `x`, and
+`solve --max` would give it no value. `lower_bv_readings` builds such an atom or term
+once more without folding, and it folds later, in the normal form, as one over `bv[n]`
+does.
+
 **Rounding is toward zero** for `/` and `%`, as in C, C++, Rust, Java and in the
 operators of SMT solvers. Python rounds down. `>>` copies the sign and rounds down.
 
