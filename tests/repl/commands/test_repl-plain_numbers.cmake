@@ -102,6 +102,11 @@ add_multiline_repl_test(plain_numbers-word_in_a_term "%1: x = HO2&y[\r\n]"
 add_multiline_repl_test(plain_numbers-word_in_a_product "%1: \\(HO2\\)&x = 1[\r\n]"
 	"set charvar off" "n x HO2 = 1")
 add_repl_test(plain_numbers-operator_over_a_marked_name "n GG2 = x" "%1: G2 = x[\r\n]")
+# A letter that stands between two formulas is a name with its number too.
+add_repl_test(plain_numbers-name_after_since "n y = G3 S U2:bv[8] = x"
+	"%1: y = G3 S x:bv\\[8\\] = U2[\r\n]")
+add_repl_test(plain_numbers-until_over_a_number "n x:bv[8] = y U 2:bv[8] = y"
+	"%1: y:bv\\[8\\] = x U y = \\{ 2 \\}:bv\\[8\\][\r\n]")
 # The formula and the pattern read the name alike.
 add_repl_test(plain_numbers-name_in_a_pattern
 	"s G2:bv[8] = x && y = 0 [G2:bv[8] = x / T]" "%1: y = 0[\r\n]")

@@ -244,13 +244,6 @@ inline void mark_type_colons(const std::string& written, std::string& out,
 
 namespace declared_names_detail {
 
-/// Whether @p word is an operator that stands before its one operand.
-inline bool is_prefix_operator(std::string_view word) {
-	constexpr std::array<std::string_view, 8> words{ "sometimes", "always",
-		"historically", "once", "F", "G", "H", "O" };
-	return std::ranges::find(words, word) != words.end();
-}
-
 /// Whether @p s is a number that stands without braces: 0 and 1 alone are the
 /// bottom and the top of an algebra, which an operator took before as well.
 inline bool is_bare_number(std::string_view s) {
@@ -374,7 +367,6 @@ inline void mark_variables(const std::string& written, std::string& out) {
 			if (!length) break; // the grammar reads it as a name
 			if (starts_variable(name[0]) && length < name.size()
 				&& (bound.contains(name) || (compared
-					&& is_prefix_operator(name.substr(0, length))
 					&& is_bare_number(name.substr(length)))))
 			{
 				if (out[at] == text[at])

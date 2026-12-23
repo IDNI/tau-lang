@@ -219,6 +219,10 @@ TEST_CASE("a variable that starts like an operator") {
 	CHECK( variables("historically12:bv[8] < x") == "^historically12:bv[8] < x" );
 	CHECK( variables("GG2 = 1") == "G^G2 = 1" );
 	CHECK( variables("alwaysG2' = 1") == "always^G2' = 1" );
+	// an operator between two formulas as well: `(y = z S) U (2 = x)` is meant by
+	// nobody who writes this
+	CHECK( variables("y = z S U2 = x") == "y = z S ^U2 = x" );
+	CHECK( variables("since2 = 1") == "^since2 = 1" );
 	CHECK( variables("G2 # text\n = 1") == "^G2 # text\n = 1" );
 	CHECK( variables("x & G2 = 0") == "x & ^G2 = 0" );
 	CHECK( variables("a = 0 ? b = 0 : G2 = 1") == "a = 0 ? b = 0 : ^G2 = 1" );
@@ -234,7 +238,7 @@ TEST_CASE("a variable that starts like an operator") {
 	CHECK( variables("fex Gun:sbf (Gun x)") == "fex ^Gun:sbf (^Gun x)" );
 	CHECK( variables("ex G1 G1 = 0") == "ex ^G1 ^G1 = 0" );
 	// neither, or a name of another kind
-	for (const char* s : { "G 2 = x", "G1 = 0", "G0 = 0", "F2 = 1", "since2 = 1",
+	for (const char* s : { "G 2 = x", "G1 = 0", "G0 = 0", "F2 = 1", "since 2 = 1",
 		"G2x = 1", "G2 x = 1", "Go2 = 1", "Gun = 1", "ex Foo Foo = 1",
 		"x:G2 = 1", "x :G2 = 1", "<:G2> = 1", "type G2 = x", "[G2 > 0]",
 		"G2[t] = 1", "G2(0) = 1", "x.G2 = 1", "a := in file(\"G2=1\")",
