@@ -6135,14 +6135,15 @@ weaker alternative. Let `aw_update`
 denote the `G` part of `update` and, for each alternative `A_i` of a part, let `b_i` denote its `G` body.
 The clauses of `update` are tried in order, and the first one that yields a revision is taken:
    - If the clause is not satisfiable from the current step on, the next clause is tried.
-   - If every run of the alternatives from the step `update` takes effect at meets the clause,
+   - If each step of the alternatives from the step `update` takes effect at meets the clause,
      whatever was played before, the part stays unchanged. An implication between the formulas is
      not enough: the part may play another alternative at each step, the steps before may have been
-     played under another specification, and a rule that looks back starts later than a clause of
-     `update`, which does not wait. So with `G o1 = 0` running since the last step,
-     `G (o1[t-2] = 0 || o2[t] = 1)` is not implied: two steps ago `o1` may have been 1. Nor is an `F`
-     statement that only the first steps of the run met. A clause that is implied and not seen to be
-     is conjoined like any other: the part is longer and means the same.
+     played under another specification, a rule that looks back starts later than a clause of
+     `update`, which does not wait, and a run can end where the formulas speak of endless ones. So
+     with `G o1 = 0` running since the last step, `G (o1[t-2] = 0 || o2[t] = 1)` is not implied: two
+     steps ago `o1` may have been 1. Nor is an `F` statement that only the first steps of the run
+     met. A clause that is implied and not seen to be is conjoined like any other: the part is longer
+     and means the same.
    - Each body becomes `b_i && aw_update`.
    - An alternative whose new body is `F`, or that no input sequence lets hold over time, is dropped.
    - Each alternative is played through its executable form, which answers every input from every

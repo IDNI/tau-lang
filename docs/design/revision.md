@@ -124,13 +124,16 @@ leaves the revision number alone.
 - An implication that keeps a part as it was must hold on every trace. Inputs are read
   as outputs there; under "for all inputs" an update that matters for some inputs
   only would count as implied.
-- That implication is asked of runs: every run of the alternatives from the step the
-  update takes effect at must meet it, after any past. An implication between the two
-  formulas is not enough. `G (i = 0 && o = 0)` and `G (i != 0 && o = 1)` each imply
-  `G (i[t] = 0 || o[t] = o[t-1])`, but a run that plays now the one and now the other
-  breaks it. `G o = 0`, new at this step, implies `G (o[t-2] = 0 || p[t] = 1)`, but `o`
-  may have been 1 two steps ago. And `G ([t > 1] -> o[t] = 1 && p[t] = o[t-2])` implies
-  `G o = 1` only from step 2 on, while an update at step 0 asks `o = 1` at step 1.
+- That implication is asked of one step: where an alternative holds at a step, and one at
+  each step before it that the clause reads, back to where the update takes effect, the
+  clause holds there, whatever was played before (`pwr_each_step_meets`). An implication
+  between the two formulas is not enough. `G (i = 0 && o = 0)` and `G (i != 0 && o = 1)`
+  each imply `G (i[t] = 0 || o[t] = o[t-1])`, but a run that plays now the one and now the
+  other breaks it. `G o = 0`, new at this step, implies `G (o[t-2] = 0 || p[t] = 1)`, but
+  `o` may have been 1 two steps ago. `G ([t > 1] -> o[t] = 1 && p[t] = o[t-2])` implies
+  `G o = 1` only from step 2 on, while an update at step 0 asks `o = 1` at step 1. And the
+  formulas speak of endless runs: `G ([t > 0] -> p[t] = o[t-1] && p[t] = 1)` implies
+  `G o = 1`, but a run of it can play `o = 0` and find no next step.
 - New data of a run goes into one of the groups of `interpreter.h`. A copy of a run,
   and the way back from a failed step, would miss it otherwise.
 

@@ -761,9 +761,10 @@ foreach(_type sbf "bv[1]")
 		STDIN "run 4 steps (always u[t] = i1[t]) && (always o1[t]:${_type} = 1).\\nalways o1[t]:${_type} = 0.\\nalways (o1[t-2]:${_type} = 0 || o2[t]:${_type} = 1).\\nF.\\nF.\\nq\\nq\\n"
 		FAIL_REGEX "o2\\[2\\] *:= 0|no update was performed|no solvable alternative|Error|Assertion|Aborted")
 	# The steps 0 and 1 met the goal before it was asked. Asked at step 2, it
-	# is due from step 3 on.
+	# is due from step 3 on, so the specification has to hold it. When it is met
+	# is open: a goal has no last step.
 	add_multiline_repl_test(revision_pointwise-goal_met_before_it_is_asked_${_name}
-		"Updated specification[^\n]* F [^\n]*\n.*o1\\[[3-6]\\] *:= 1\n"
+		"Updated specification[^\n]* F [^\n]*\n.*Execution step: 6"
 		STDIN "run 7 steps (always u[t] = i1[t]) && (always ([t <= 1] -> o1[t]:${_type} = 1)).\\nF.\\nF.\\nsometimes o1[t]:${_type} = 1.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
 		FAIL_REGEX "no update was performed|no solvable alternative|Error|Assertion|Aborted")
 	# The rules ask o1 = 1 from step 2 on, where their lookback ends, and the
@@ -792,6 +793,13 @@ add_multiline_repl_test(revision_pointwise-implied_by_the_steps_after_the_update
 	"o1\\[4\\] *:= 0\n"
 	STDIN "run 5 steps (always u[t] = i1[t]) && (always o1[t]:sbf = 0).\\nalways ([t = 1] -> o1[t]:sbf = o1[t-1]:sbf).\\nalways ([t = 1] -> o1[t]:sbf = o1[t-1]:sbf).\\nalways ([t = 1] -> o1[t]:sbf = o1[t-1]:sbf).\\nalways ([t = 1] -> o1[t]:sbf = o1[t-1]:sbf).\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "Updated specification[^\n]*o1\\[(t-1|[0-9]+)\\]|no update was performed|Error|Assertion|Aborted")
+# The third update asks o3 = 1 one step before each step, and with it over all
+# endless runs. So the fourth, "o3 = 1 at every step", is implied by the
+# formulas, but a run that plays o3 = 0 has no next step and is not endless.
+add_multiline_repl_test(revision_pointwise-implied_only_while_the_run_goes_on
+	"o3\\[4\\] *:= 1\n.*o3\\[5\\] *:= 1\n.*o3\\[6\\] *:= 1\n.*o3\\[7\\] *:= 1\n"
+	STDIN "run 8 steps (always u[t] = i1[t]) && (always o4[t]:sbf = i2[t]:sbf) && (always ((i2[t]:sbf = 0 && o1[t]:sbf = 1) || (i2[t]:sbf != 0 && o1[t]:sbf = 0))).\\nalways o1[t]:sbf = 0.\\n0\\nalways ((i2[t]:sbf = 0 && o1[t]:sbf = 0) || (i2[t]:sbf != 0 && o1[t]:sbf = 1 && o3[t]:sbf = 1)).\\n0\\nalways ([t > 0] -> (o5[t]:sbf = o3[t-1]:sbf && o5[t]:sbf = 1)).\\n1\\nalways o3[t]:sbf = 1.\\n1\\nF.\\n1\\nF.\\n0\\nF.\\n0\\nF.\\n1\\nq\\nq\\n"
+	FAIL_REGEX "No solution|o3\\[[4-7]\\] *:= 0|no update was performed|Error|Assertion|Aborted")
 # Implied by two rules together, and by no rule alone.
 add_multiline_repl_test(revision_pointwise-implied_by_two_rules
 	"o1\\[2\\] *:= 0\n"
