@@ -1902,6 +1902,10 @@ struct code_regions {
 
 	// whether formula regions follow (below)
 	bool route;
+	// whether they follow in the same call of solve_data_game_once, which
+	// builds the codes again without bounds, or has its caller do so, when
+	// they leave the game open
+	bool formulas_next = false;
 	// the most value combinations `tabulate` substitutes for a comparison
 	size_t tabulate_max;
 	// a bound of the route gave the codes up: a comparison of more value
@@ -1926,6 +1930,16 @@ struct code_regions {
 	// BDD exponentially; else the table alone bounds it.
 	size_t product_cap() const {
 		return route ? bdd.size() + bdd.max_nodes / 4 : SIZE_MAX;
+	}
+	// The same for x * y (`product`), x / y or x % y. Formula regions ask
+	// cvc5 about two wide values at once, in less time than it takes to fill
+	// a quarter of the table. A call that asks for the codes alone, for a
+	// machine say, has no formulas to turn to and keeps the quarter.
+	size_t product_cap(const bit_circuits::bits& x,
+		const bit_circuits::bits& y, bool product) const
+	{
+		return formulas_next ? bdd.size() + bit_circuits::worthwhile_nodes(
+			x, y, product, bdd.max_nodes / 4) : product_cap();
 	}
 
 	// The region operations data_game_solver calls, as in formula_regions.
@@ -2307,7 +2321,9 @@ struct code_regions {
 		case tau::bf_sub: return bit_circuits::sub(bdd, *x, *y);
 		case tau::bf_mul: {
 			// a product may grow the BDD exponentially (product_cap)
-			if (!bit_circuits::mul(bdd, *x, *y, product_cap(), out)) {
+			if (!bit_circuits::mul(bdd, *x, *y,
+				product_cap(*x, *y, true), out))
+			{
 				if (!bdd.full) bounded_out = true;
 				return std::nullopt;
 			}
@@ -2317,8 +2333,8 @@ struct code_regions {
 		case tau::bf_mod: {
 			// so may a quotient
 			bits rest;
-			if (!bit_circuits::divide(bdd, *x, *y, product_cap(), out,
-				rest))
+			if (!bit_circuits::divide(bdd, *x, *y,
+				product_cap(*x, *y, false), out, rest))
 			{
 				if (!bdd.full) bounded_out = true;
 				return std::nullopt;
@@ -5923,6 +5939,7 @@ result<data_game_verdict> solve_data_game_once(
 		}
 		codes_unbounded = codes_unbounded || !route;
 		code_regions<node> codes(arena, win, size.nodes, size.memo, route);
+		codes.formulas_next = route && formulas;
 		bool decided = false;
 		if (codes.init()) {
 			// a class code that reads a constant gives no strategy: its

@@ -557,6 +557,26 @@ inline bits shifted(data_bdd& bdd, const bits& x, const bits& y, bool left) {
 	return r;
 }
 
+// The nodes worth spending on x * y (`product`), x / y or x % y where another
+// method follows: `room`, but at most 2^16 when two values wider than 8 bits
+// meet, of which neither is a constant and which are not the same factor
+// twice. The BDD of those grows about threefold with every bit, whatever the
+// order of its variables: with the bits of the operands side by side a product
+// has 11 thousand nodes at 8 bits, 85 thousand at 10, 600 thousand at 12, and a
+// quotient five times as many. One that fits is then quantified and renamed
+// in every round of a game, which costs more than building it. By a constant,
+// and where the operands hold few variables, it stays small and fits.
+inline size_t worthwhile_nodes(const bits& x, const bits& y, bool product,
+	size_t room)
+{
+	auto constant = [](const bits& v) {
+		return std::all_of(v.begin(), v.end(), [](data_bdd::id b) {
+			return b == data_bdd::F || b == data_bdd::T; }); };
+	if (x.size() <= 8 || constant(x) || constant(y) || (product && x == y))
+		return room;
+	return std::min(room, size_t{1} << 16);
+}
+
 // x * y modulo 2^n by shift and add; false when more than `cap` nodes are
 // live on the way, since a product may grow the table exponentially.
 inline bool mul(data_bdd& bdd, const bits& x, const bits& y, size_t cap,

@@ -77,6 +77,15 @@ one step before those of the next they multiply: "each of 20 outputs keeps its v
 step alone (exactly one output is 1, and so it was a step ago) are a little larger side by
 side, by a factor and not by a power.
 
+Not every rule belongs in the diagram. A product, a quotient or a remainder of two
+streams grows about threefold with every bit, in any order of the variables: a quotient
+has 55 thousand nodes at 8 bits and 3.6 million at 12. Above 8 bits such a term
+gets room for 65 thousand nodes and no more when formulas are asked next, where
+cvc5 answers about two 16-bit values at once. A game that must give a machine asks no
+formulas and keeps the larger room. When the formulas leave the game open, the
+diagram is built again with no such bound, so the bound chooses a method and never costs an
+answer.
+
 ## Why it is done this way
 
 **One formula, one game: a formula is not taken apart into clauses.** Realizability
