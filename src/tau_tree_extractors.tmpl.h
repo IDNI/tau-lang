@@ -4496,6 +4496,8 @@ template <NodeType node>
 static bool zero_has_temporal(tref n);
 template <NodeType node>
 static tref zero_op(tref w);
+template <NodeType node>
+tref ex_subs_based_elimination(tref var, tref ex_clause);
 
 // Whether `c` is `always B` with no temporal operator, call or capture in B.
 template <NodeType node>
@@ -4510,14 +4512,97 @@ static bool is_plain_always(tref c) {
 		});
 }
 
+// The conjunction of @p fs, at least one, without a `T` in front.
+template <NodeType node>
+static tref all_of_them(const trefs& fs) {
+	tref all = fs[0];
+	for (size_t i = 1; i < fs.size(); ++i)
+		all = tree<node>::build_wff_and(all, fs[i]);
+	return all;
+}
+
+// The formula @p f without temporal operators with each local value that an
+// equation gives written where it is used, and what does not speak of it beside
+// its quantifier: `ex x (o1[t] = x && x = i1[t] && o2[t+1] = x)` as `o1[t] = i1[t] &&
+// o2[t+1] = i1[t]`. Of several equations the one that reads no output counts,
+// then one that reads no later step: with x = o1[t] the two rules would be
+// joined by o1. The equation stays, as `c = c`, where c looks back or reads a
+// fixed step, which a start may not have. @p f itself where there is nothing to
+// write.
+template <NodeType node>
+static tref local_values_written(tref f) {
+	using tau = tree<node>;
+	tref o = zero_op<node>(f);
+	if (!o) return f;
+	const auto& t = tau::get(o);
+	if (t.is(tau::wff_and)) {
+		tref a = local_values_written<node>(t.first());
+		tref b = local_values_written<node>(t.second());
+		return a == t.first() && b == t.second() ? f
+			: tau::build_wff_and(a, b);
+	}
+	if (!t.is(tau::wff_ex)) return f;
+	tref x = t.first();
+	tref scope = local_values_written<node>(t.second());
+	trefs beside, of_x;
+	for (tref c : get_cnf_wff_clauses<node>(scope))
+		(contains<node>(c, x) ? of_x : beside).push_back(c);
+	// how well the conjunct @p c gives x, 3 for not at all
+	auto gives = [&](tref c) {
+		const auto& eq = tau::get(c)[0];
+		if (!eq.is(tau::bf_eq)) return 3;
+		for (int side = 0; side < 2; ++side) {
+			tref v = side ? eq.second() : eq.first();
+			tref value = side ? eq.first() : eq.second();
+			if (!tau::subtree_equals(tau::get(v).first(), x)
+				|| contains<node>(value, x)) continue;
+			if (max_forward_offset<node>(value) > 0) return 2;
+			return tau::get(value).find_top([](tref n) {
+				return is_child<node, tau::io_var>(n)
+					&& tau::get(n).is_output_variable(); }) ? 1 : 0;
+		}
+		return 3;
+	};
+	bool written = false;
+	if (!of_x.empty()) {
+		auto best = std::ranges::min_element(of_x, {}, gives);
+		if (gives(*best) < 3) {
+			// the first equation is the one replaced
+			std::rotate(of_x.begin(), best, std::next(best));
+			tref all = all_of_them<node>(of_x);
+			tref at_value = ex_subs_based_elimination<node>(x, all);
+			written = at_value != all;
+			// `c = c` where c is there at every step
+			auto says_nothing = [](tref c) {
+				const auto& eq = tau::get(c)[0];
+				return eq.is(tau::bf_eq)
+					&& tau::subtree_equals(eq.first(), eq.second())
+					&& zero_lookback<node>(c) == 0
+					&& !tau::get(c).find_top([](tref n) {
+						return is_child<node, tau::io_var>(n)
+							&& is_io_initial<node>(n); });
+			};
+			if (written)
+				for (tref c : get_cnf_wff_clauses<node>(at_value))
+					if (!says_nothing(c)) beside.push_back(c);
+			if (beside.empty()) return tau::_T();
+		}
+	}
+	if (!written && beside.empty() && scope == t.second()) return f;
+	if (!written && !of_x.empty()) beside.push_back(tau::build_wff_ex(x,
+		all_of_them<node>(of_x), false));
+	return all_of_them<node>(beside);
+}
+
 // The formula @p m without temporal operators, or its negation with @p negate,
 // as the conjunction of parts that read ahead by different steps, or as it is
 // where there is no such part. A condition over two rules is the condition over
 // each: `c -> (a && b)` is `(c -> a) && (c -> b)`, and a choice `c ? a : b` is
 // `(c -> a) && (!c -> b)`. Under one condition a rule would move with the one
-// beside it that reads ahead. Of a disjunction with a conjunction on both sides
-// one side is split, so each step copies the other side once for each part and
-// the text does not double with every operand.
+// beside it that reads ahead. Rules that share a local value are split once it is
+// written out (local_values_written). Of a disjunction with a conjunction on both
+// sides one side is split, so each step copies the other side once for each part
+// and the text does not double with every operand.
 template <NodeType node>
 static trefs parts_by_reads_ahead(tref m, bool negate = false) {
 	using tau = tree<node>;
@@ -4571,6 +4656,13 @@ static trefs parts_by_reads_ahead(tref m, bool negate = false) {
 				negated(t.child(1), negate)),
 			tau::build_wff_or(c, negated(t.child(2), negate)), false);
 	}
+	if (t.is(tau::wff_ex) && !negate) {
+		tref written = local_values_written<node>(m);
+		tref top = zero_op<node>(written);
+		if (!top || tau::get(top).is(tau::wff_ex)) return whole;
+		trefs parts = parts_by_reads_ahead<node>(written);
+		return parts.size() > 1 ? parts : whole;
+	}
 	if (t.is(negate ? tau::wff_ex : tau::wff_all)) {
 		trefs parts = parts_by_reads_ahead<node>(t.second(), negate);
 		if (parts.size() > 1) for (tref& p : parts)
@@ -4578,6 +4670,30 @@ static trefs parts_by_reads_ahead(tref m, bool negate = false) {
 		return parts.size() > 1 ? parts : whole;
 	}
 	return whole;
+}
+
+// The clause @p c into @p out, `always (a && F b)` as `always a` and `always F b`:
+// a rule beside an operator is a plain always statement of its own, and each
+// other conjunct of the body one that holds the operator.
+template <NodeType node>
+static void rules_beside_operators(tref c, trefs& out) {
+	using tau = tree<node>;
+	if (!tau::get(c).child_is(tau::wff_always) || is_plain_always<node>(c)) {
+		out.push_back(c);
+		return;
+	}
+	trefs plain, others;
+	for (tref m : get_cnf_wff_clauses<node>(tau::get(c)[0].first())) {
+		tref alone = tau::build_wff_always(m);
+		if (is_plain_always<node>(alone)) plain.push_back(m);
+		else others.push_back(alone);
+	}
+	if (plain.empty()) {
+		out.push_back(c);
+		return;
+	}
+	out.insert(out.end(), others.begin(), others.end());
+	out.push_back(tau::build_wff_always(all_of_them<node>(plain)));
 }
 
 // The top-level statements `always B` of `fm` (is_plain_always), each member
@@ -4593,9 +4709,11 @@ tref delay_plain_always_alone(tref fm) {
 	using tau = tree<node>;
 	if (max_forward_offset<node>(fm) == 0) return fm;
 	use_hooks_guard<node> hooks_off(false);
-	trefs out;
-	bool changed = false;
-	for (tref c : get_cnf_wff_clauses<node>(fm)) {
+	trefs out, clauses;
+	const trefs as_written = get_cnf_wff_clauses<node>(fm);
+	for (tref c : as_written) rules_beside_operators<node>(c, clauses);
+	bool changed = clauses.size() != as_written.size();
+	for (tref c : clauses) {
 		if (!is_plain_always<node>(c)
 			|| max_forward_offset<node>(c) == 0)
 		{
@@ -4621,15 +4739,10 @@ tref delay_plain_always_alone(tref fm) {
 				delay_part<node>(m, k))));
 		}
 		if (now.empty()) continue;
-		tref body = now[0];
-		for (size_t i = 1; i < now.size(); ++i)
-			body = tau::build_wff_and(body, now[i]);
-		out.push_back(tau::build_wff_always(body));
+		out.push_back(tau::build_wff_always(all_of_them<node>(now)));
 	}
 	if (!changed) return fm;
-	tref all = out[0];
-	for (size_t i = 1; i < out.size(); ++i)
-		all = tau::build_wff_and(all, out[i]);
+	tref all = all_of_them<node>(out);
 	return all;
 }
 
@@ -4709,7 +4822,9 @@ tref delay_alone_for_updates(tref fm) {
 		updates = updates || get_var_name<node>(v) == "u";
 	if (!updates) return fm;
 	use_hooks_guard<node> hooks_off(false);
-	trefs clauses = get_cnf_wff_clauses<node>(fm);
+	trefs clauses;
+	for (tref c : get_cnf_wff_clauses<node>(fm))
+		rules_beside_operators<node>(c, clauses);
 	bool moved = false;
 	for (tref& c : clauses) {
 		if (is_plain_always<node>(c)) continue;
@@ -4734,10 +4849,7 @@ tref delay_alone_for_updates(tref fm) {
 		moved = true;
 	}
 	if (!moved) return delay_plain_always_alone<node>(fm);
-	tref all = clauses[0];
-	for (size_t i = 1; i < clauses.size(); ++i)
-		all = tau::build_wff_and(all, clauses[i]);
-	return delay_plain_always_alone<node>(all);
+	return delay_plain_always_alone<node>(all_of_them<node>(clauses));
 }
 
 // shift_forward_references on one outermost formula. In a formula with a

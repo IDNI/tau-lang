@@ -124,8 +124,14 @@ See [tau_algebra.md](tau_algebra.md) and [revision.md](revision.md).
   and also below a condition, a choice, a negation or an `all`
   (`parts_by_reads_ahead`): `c -> (a && b)` is `(c -> a) && (c -> b)`. The start at step
   0 puts such a condition, `[t > K-1]`, over a whole statement, and people write one
-  over several rules. Two rules under `ex`, or in a disjunction whose two sides both
-  read ahead, stay one rule and share its delay.
+  over several rules. A local value is written where it is used first
+  (`local_values_written`): `ex x (x = i[t] && a[t] = x && b[t+1] = x)` is two rules,
+  however the equations are ordered. A rule beside an operator in one `always` is a
+  statement of its own (`rules_beside_operators`). What cannot be split, such as
+  `i[t] = 1 <-> (a[t] = 0 && b[t+1] = 0)`, one term over both outputs, or a disjunction
+  whose two sides both read ahead, stays one rule with its delay. It speaks of a step
+  already played when it is asked, so it can give way there after an update that said
+  nothing of that step.
 - The start can be written over a formula that was started already, when a call or a
   stored formula is asked only later. So what the first start writes must cover its own
   reads before step 0. A trigger whose left side looks back carries `[t > K-1]` there,

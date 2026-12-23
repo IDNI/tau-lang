@@ -1691,6 +1691,67 @@ foreach(_case "a_condition_in_an_update|[t >= 0] -> (${_o5_o7})"
 		REQUIRES bv)
 endforeach()
 
+# A rule beside a response in one statement is a statement of its own, in the
+# specification and in an update, which is in force from step 1 on: the rule of o5
+# is kept as when it is typed alone, with a response at the step and one ahead.
+set(_o8_is_1 "G (o8[t]:bv[1] = 1)")
+foreach(_case
+	"in_one_statement|${_o8_is_1} && G (${_o5_o7} && (o8[t]:bv[1] = 1 -> F o4[t]:bv[1] = 1))|${_o5_kept}"
+	"in_an_update|${_o8_is_1} && G (o3[t]:bv[1] = i2[t]:bv[1])|G (o5[t]:bv[1] = i2[t]:bv[1] && (o8[t]:bv[1] = 1 -> F o4[t+1]:bv[1] = 1))\\n1\\n${_o5_kept}")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _rules)
+	list(GET _case 2 _inputs)
+	add_multiline_repl_test(revision_pointwise-split_rule_beside_a_response_${_name}
+		"o5\\[1\\] := 1\n.*o5\\[2\\] := 1\n.*o5\\[3\\] := 1\n.*o5\\[4\\] := 1\n"
+		STDIN "run 5 steps ${_u_takes} && ${_rules}\\n${_inputs}"
+		FAIL_REGEX "o5\\[[1-4]\\] := 0|no update was performed|not supported|Error|Assertion|Aborted"
+		REQUIRES bv)
+endforeach()
+# CONTROL: a rule about two steps that is not split asks o7 at the step after one at
+# which the update left it its o5. i2 is 0 0 1 1 1, o7[1] and o7[2] are its opposite
+# a step later.
+set(_o5_stays "G ([t > 0] -> o5[t]:bv[1] = o5[t-1]:bv[1])")
+add_multiline_repl_test(revision_pointwise-rule_about_the_step_before_is_asked
+	"o7\\[1\\] := 1\n.*o7\\[2\\] := 1\n"
+	STDIN "run 5 steps ${_u_takes} && G (i9[t]:bv[1] = 1 <-> (o5[t]:bv[1] = i2[t]:bv[1] && o7[t+1]:bv[1] != i2[t]:bv[1]))\\n${_o5_stays}\\n0\\n1\\nF\\n0\\n1\\nF\\n1\\n1\\nF\\n1\\n1\\nF\\n1\\n1\\nq\\nq\\n"
+	FAIL_REGEX "o7\\[[12]\\] := 0|o5\\[[0-4]\\] := 1|no update was performed|not supported|Error|Assertion|Aborted"
+	REQUIRES bv)
+# A rule that can be split keeps its other half too, where the update overrules the
+# rule of o5: o7 follows i2 = 0 0 1 1 a step later, o5 stays 0. Under a condition
+# (i9 is 1), and with a local value, however its equations are written.
+set(_x_is "x:bv[1] = i2[t]:bv[1]")
+set(_i2_only "0\\nF\\n0\\nF\\n1\\nF\\n1\\nF\\n1")
+foreach(_case
+	"under_a_condition|G (i9[t]:bv[1] = 1 -> (${_o5_o7}))|0\\n1\\nF\\n0\\n1\\nF\\n1\\n1\\nF\\n1\\n1\\nF\\n1\\n1"
+	"with_a_local_value|G (ex x (${_x_is} && o5[t]:bv[1] = x && o7[t+1]:bv[1] = x))|${_i2_only}"
+	"with_a_local_value_after_its_use|G (ex x (o5[t]:bv[1] = x && ${_x_is} && o7[t+1]:bv[1] = x))|${_i2_only}"
+	"with_a_local_value_last|G (ex x (o7[t+1]:bv[1] = x && o5[t]:bv[1] = x && ${_x_is}))|${_i2_only}"
+	"with_two_local_values|G (ex x ex y (${_x_is} && y:bv[1] = i2[t]:bv[1] && o5[t]:bv[1] = x && o7[t+1]:bv[1] = y))|${_i2_only}"
+	"with_a_local_value_of_one_rule|G (ex x (o5[t]:bv[1] = i2[t]:bv[1] && x:bv[1] != i2[t]:bv[1] && o7[t+1]:bv[1] != x))|${_i2_only}")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _rules)
+	list(GET _case 2 _inputs)
+	add_multiline_repl_test(revision_pointwise-split_rule_${_name}
+		"o5\\[2\\] := 0\n.*o7\\[3\\] := 1\n.*o7\\[4\\] := 1\n"
+		STDIN "run 5 steps ${_u_takes} && ${_rules}\\n${_o5_stays}\\n${_inputs}\\nq\\nq\\n"
+		FAIL_REGEX "o7\\[[34]\\] := 0|o5\\[[0-4]\\] := 1|no update was performed|not supported|Error|Assertion|Aborted"
+		REQUIRES bv)
+endforeach()
+# A constant reads the condition over two rules as the condition over each: the read
+# of o1 before step 0 says nothing, and the rule of o2 beside it is asked.
+set(_o3_then "o3[t]:bv[1] = 1 ->")
+add_repl_test(revision_pointwise-split_rule_in_a_constant
+	"valid { G (${_o3_then} (o1[t]:bv[1] = o1[t-1]:bv[1] && o2[t+1]:bv[1] = 1)) }:tau = { G (${_o3_then} o1[t]:bv[1] = o1[t-1]:bv[1]) && G (${_o3_then} o2[t+1]:bv[1] = 1) }:tau"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|not supported|rror" REQUIRES bv)
+# A trigger that reads ahead beside a rule that reads further ahead runs.
+set(_o9_t_o8 "G ((o9[t]:bv[1] = 1) T (o8[t+1]:bv[1] = 1))")
+add_multiline_repl_test(revision_pointwise-trigger_ahead_beside_a_rule
+	"o8\\[1\\] := 1\n.*o8\\[2\\] := 1\n"
+	STDIN "run 3 steps ${_u_takes} && G (o7[t+2]:bv[1] = i2[t]:bv[1]) && ${_o9_t_o8}\\nF\\n1\\nF\\n1\\nF\\n0\\nq\\nq\\n"
+	FAIL_REGEX "before step 0|not supported|Error|Assertion|Aborted" REQUIRES bv)
+
 # A trigger whose left side looks back, beside a rule that reads two steps ahead:
 # o9 is asked from step 1 on only, so nothing is read before step 0, also when the
 # formula was stored and started at step 0 before its rules are delayed.
