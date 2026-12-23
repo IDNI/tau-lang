@@ -554,10 +554,13 @@ foreach(_shard RANGE 7)
 	list(APPEND _test_pack_sources
 		${PROJECT_SOURCE_DIR}/src/instantiate_test_pack_${_shard}.cpp)
 endforeach()
+set(_test_fixture_sources "")
 if(TAU_SPLIT)
+	# the suites with a pack of their own read the headers of src, and need what
+	# those declare extern for the test packs: once more, over these headers
+	set(_test_fixture_sources ${_test_pack_sources})
 	tau_split_sources(_test_pack_sources)
 endif()
-set(_test_fixture_sources "")
 # In a layered build, the engine over the fixture packs of tests/fixture_packs.h,
 # each compiled once in TAU_FIXTURE_SHARDS units.
 set(TAU_FIXTURE_SHARDS 4)
@@ -626,9 +629,10 @@ endif()
 # (cmake/tau-pack-shards.cmake) a shard compiles its own entries only and takes
 # 1 GB, but a unit of a fixture pack 1.6 GB.
 tau_heavy_pool(TAU_test_pack)
-# In a split build the fixture packs need the headers of src themselves, so they
-# are a library of their own beside the suites that use them.
-if(TAU_SPLIT AND _test_fixture_sources)
+# In a split build the suites with a pack of their own link this library in the
+# place of TAU_test_pack: the test packs and the fixture packs over the headers of
+# src themselves.
+if(TAU_SPLIT)
 	add_library(TAU_test_fixtures STATIC ${_test_fixture_sources})
 	target_include_directories(TAU_test_fixtures PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 	target_setup(TAU_test_fixtures)
@@ -672,14 +676,13 @@ function(_tau_add_test_target N src work_dir)
 				-include ${PROJECT_SOURCE_DIR}/src/extern_template_test_pack.h)
 		endif()
 	endif()
+	set(_pack TAU_test_pack)
 	if(TAU_SPLIT AND "${N}" IN_LIST TAU_SPLIT_OWN_PACK_TESTS)
-		if(TARGET TAU_test_fixtures)
-			target_link_libraries(${N} TAU_test_fixtures)
-		endif()
+		set(_pack TAU_test_fixtures)
 	elseif(TAU_SPLIT)
 		tau_split_target(${N})
 	endif()
-	target_link_libraries(${N} TAU_test_main TAU_test_pack ${TAU_STATIC_LIB_NAME} doctest ${TAU_BA_LINK_LIBS})
+	target_link_libraries(${N} TAU_test_main ${_pack} ${TAU_STATIC_LIB_NAME} doctest ${TAU_BA_LINK_LIBS})
 	if("${N}" IN_LIST TAU_HEAVY_TESTS)
 		tau_heavy_pool(${N})
 	endif()

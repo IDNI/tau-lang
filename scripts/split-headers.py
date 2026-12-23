@@ -254,6 +254,24 @@ def listed_inner(line):
 	k = LISTED_KINDS.get(m[2].replace(' ', '')) if m else None
 	return (m[1] + ('::' + m[3] if m[3] else ''), k) if k else None
 
+def parameters(h, name):
+	"how many parameters the function `name` has in the head or list line h"
+	h = norm(h); m = re.search(r'\b' + re.escape(name) + r'\b', h); d, at = 0, None
+	while m:   # the name's own parameter list: after its template arguments, if any
+		at = m.end(); d = 0
+		if h[at:at + 1] == '<':
+			for z in range(at, len(h)):
+				d += (h[z] == '<') - (h[z] == '>' and h[z - 1] != '-')
+				if d == 0: at = z + 1; break
+		if h[at:at + 1] == '(': break
+		m = re.compile(r'\b' + re.escape(name) + r'\b').search(h, m.end())
+	if not m: return None
+	n, d = 1, 0
+	for z in range(at, len(h)):
+		d += (h[z] in '(<[{') - (h[z] in ')]}' or h[z] == '>' and h[z - 1] != '-')
+		if h[z] == ',' and d == 1: n += 1
+		if d == 0: return 0 if h[at + 1:z] in ('', 'void') else n
+
 def add_inner(path, found):
 	"writes found into the file path, whose comment lines stay"
 	old = open(path).read().split('\n') if os.path.exists(path) else []
@@ -276,7 +294,7 @@ def listed(h):
 	m = re.search(r'\w+$', q)
 	return m[0] if m else ''
 
-OWN_PACK = re.compile(r'^\s*#\s*define\s+bas_pack\s+(?!TAU_PACK_FULL_BAS\b)|"fixture_packs\.h"', re.M)   # test_helpers.h makes node<bas_pack> of it
+OWN_PACK = re.compile(r'^\s*#\s*define\s+bas_pack\s+(?!TAU_PACK_FULL_BAS\b)|"fixture_packs\.h"|\b(?!tau_ba\b|repl_evaluator\b)\w+\s*<\s*TAU_PACK_BASE_BAS\s*>', re.M)   # test_helpers.h makes node<bas_pack> of it
 OWN_NODE = re.compile(r'\bnode<\s*(?!bas_pack\b|PackBAs\b|BAs\b)[\w:]')
 
 def own_pack_tests(src, tests):
@@ -290,7 +308,8 @@ def own_pack_tests(src, tests):
 	def own(x, seen):
 		if x in seen or x not in text: return False
 		seen.add(x)
-		if OWN_PACK.search(text[x]) or OWN_NODE.search(re.sub(r'//[^\n]*', '', text[x])): return True
+		code = re.sub(r'//[^\n]*', '', text[x])
+		if OWN_PACK.search(code) or OWN_NODE.search(code): return True
 		return any(own(os.path.basename(i), seen) for i in re.findall(r'#include "([^"]+)"', text[x]))
 	return sorted(x[:-4] for x in text if x.startswith('test_') and x.endswith('.cpp') and own(x, set()))
 
@@ -328,8 +347,8 @@ def include_order(files, pack_header):
 	return order, shared, includable
 
 def finish(a, src, out, found, shared, includable, moved, files, headers, context, insts, kind):
-	"""compiles the functions of found over whole headers, one object for each kind, into the archive, and leaves their
-	names for the units of the next build. What they call in turn comes with them, since no body is missing there."""
+	"""compiles the functions of found over whole headers, one object for each kind, into the archive; the units of the
+	next build hold them. What they call in turn comes with them, since no body is missing there."""
 	whole = out + '/whole'; headers(whole + '/src', True)
 	for q in os.listdir(src):
 		if q.endswith('.def'):   # without the lines for inner packs: a function they declare extern would not come with its caller
@@ -343,7 +362,7 @@ def finish(a, src, out, found, shared, includable, moved, files, headers, contex
 		if w[i] not in (c['file'], '-MD'): r.append(w[i].replace(out + '/include', whole + '/include').replace(out + '/src', whole + '/src'))
 		i += 1
 	print(f'split-headers: {len(found)} functions for inner packs have no unit yet; compiling them now', flush=True)
-	runs = []
+	add_inner(a.out + '/inner_found.txt', found); objects = []   # noted first: a build that is interrupted here has them in their units the next time
 	for k in sorted({k for _, k in found}):
 		names = {n: {k} for n, x in found if x == k}; at = {}
 		for p, i in moved:
@@ -353,9 +372,10 @@ def finish(a, src, out, found, shared, includable, moved, files, headers, contex
 		for p in files:
 			if p in at: o += context(p, at[p], insts(names))
 		unit = f'{whole}/split_found_{k}'; write(unit + '.cpp', '\n'.join(o) + '\n')
-		runs.append((unit + '.o', subprocess.Popen([*r, '-c', unit + '.cpp', '-o', unit + '.o'], cwd=c['directory'])))
-	if any([p.wait() for _, p in runs]): sys.exit('split-headers: the instances above do not compile')
-	subprocess.run([a.ar, 'rs', a.finish, *(o for o, _ in runs)], check=True, stderr=subprocess.DEVNULL); add_inner(a.out + '/inner_found.txt', found)
+		# one after the other: the build does not count these compiles among its jobs, and each takes 2 to 3 GB
+		e = subprocess.run([*r, '-c', unit + '.cpp', '-o', unit + '.o'], cwd=c['directory']).returncode; objects.append(unit + '.o')
+		if e: sys.exit(f'split-headers: {unit}.cpp does not compile (exit {e}); without a message above it was ended, as for lack of memory: start the build again')
+	subprocess.run([a.ar, 'rs', a.finish, *objects], check=True, stderr=subprocess.DEVNULL)
 	left = missing([a.finish], a.nm)
 	if left: sys.exit('split-headers: still not defined: ' + ', '.join(f'{n} {k}' for n, k in sorted(left)[:20]))
 
@@ -404,6 +424,7 @@ def main():
 		if len(seen[(tuple(f.scope), f.cls, re.sub(r'\bstatic ', '', f.plain))]) > 1: return False
 		return f.kind == 'node' or f.cls == 'tau_ba' or 'tau_ba<' + f.par + '...>' in f.plain or any('tau_ba_detail' in s for s in f.scope)
 	mv = {id(f) for p, f in F if moved(p, f)}
+	listed_names = {listed(m[1]) for m in re.finditer(r'^TAU_PACK_INST[A-Z_]*\(\d+, \d+, (.*)\)\s*(?://.*)?$', open(src + '/pack_instances.def').read(), re.M)}
 	# helpers that no shared text names: words are counted by the items that hold them, and a private helper takes its own with it
 	word = re.compile(r'[A-Za-z_]\w+'); count = {}; own = {}; items = {}
 	def item(ws, name=None, ref=None):
@@ -476,10 +497,12 @@ def main():
 	def insts(kinds):
 		"the explicit instantiations of a moved function for the inner kinds, and for the pack itself where it is asked for"
 		def put(i, e):
-			f = e[1]; ks = [instance(f, KINDS[k]) for k in sorted(kinds.get(kind(f), ()))] if f.kind == 'node' else []
-			if kinds is not inner: return ks
+			f = e[1]; own_kinds = beside_kinds.get(id(f)) if kinds is inner else None
+			ks = [instance(f, KINDS[k]) for k in sorted(kinds.get(kind(f), ()) if own_kinds is None else own_kinds - {''})] if f.kind == 'node' else []
+			if kinds is not inner or own_kinds is not None and '' not in own_kinds: return ks
 			return [instance(f, a.pack if f.kind == 'pack' else NODE)] + ks
 		return put
+	beside_kinds = {}   # filled below, before the units are written
 	if a.finish: return finish(a, src, out, found, shared, includable, [(p, i) for p, i in where.values() if id(files[p][i][1]) in mv], files, headers, context, insts, kind)
 	wrote = headers(out + '/src', False)
 	if not os.path.exists(out + '/inner_found.txt'): write(out + '/inner_found.txt', '# Written by scripts/split-headers.py --finish\n')
@@ -499,6 +522,18 @@ def main():
 		if not m or listed(m[1]) not in gone: keep.append(l)
 	wrote += write(f'{out}/src/test_pack_instances.def', '\n'.join(keep))
 	wrote += write(f'{out}/tests.cmake', '# Written by scripts/split-headers.py\nset(TAU_SPLIT_OWN_PACK_TESTS ' + ' '.join(own_pack_tests(src, a.tests)) + ')\n')
+	# a listed name can have a version that stays in the headers. Its line is gone with that of the other, so a unit
+	# instantiates it too: for the packs of the lines that name as many parameters
+	lines = {}
+	for m in re.finditer(r'^(TAU_PACK_INST[A-Z_]*\(\d+, \d+, (.*)\))\s*(?://.*)?$', open(src + '/pack_instances.def').read(), re.M):
+		n = listed(m[2])
+		if n: lines.setdefault(n, set()).add(((listed_inner(m[1]) or ('', ''))[1], parameters(m[2], n)))
+	beside = {}; before = None
+	for p, f in F:
+		if id(f) in mv: before = (p, f)
+		elif f.name in lines and f.name in gone and f.cls not in HOT and (f.cls or f.name not in private) and (f.kind == 'node' or f.cls == 'tau_ba' or 'tau_ba<' + f.par + '...>' in f.plain):
+			ks = {k for k, n in lines[f.name] if n == parameters(f.plain, f.name)}
+			if ks: beside.setdefault(id(before[1]) if before else None, []).append((p, f)); beside_kinds[id(f)] = ks
 	# units: who was in a unit stays there; a new function joins the one before it
 	q = out + '/plan.json'; old = json.load(open(q)) if os.path.exists(q) else {}; old = old if old.get('n') == [a.units, a.rest] else {}
 	key = lambda p, f: f'{p}|{f.cls}|{f.plain[:300]}'; plan, last = {}, 0; M = [(p, f) for p, f in F if id(f) in mv]
@@ -535,6 +570,7 @@ def main():
 			if p in here: o += context(p, here[p], lambda i, e: here[p][i])
 			if p in sm: o += context(p, sm[p], lambda i, e: [without_static_defaults(e[1].head) + ' ' + e[1].body])
 			if p in at: o.append(f'// {p}'); o += context(p, at[p], lambda i, e: [re.sub(r'\bstatic\s+', '', template_line(e[1].head)[0] + without_defaults(template_line(e[1].head)[1]), count=1) + ' ' + e[1].body])
+		for p, f in [b for _, g in mine for b in beside.get(id(g), ())] + (beside.get(None, []) if u == 0 else []): at.setdefault(p, set()).add(where[id(f)][1])
 		for p in files:
 			if p in at: o += context(p, at[p], insts(inner))
 		wrote += write(f'{out}/units/split_{u:02d}.cpp', '\n'.join(o) + '\n')
