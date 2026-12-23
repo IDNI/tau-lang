@@ -204,9 +204,6 @@ private:
 		std::string update;
 		/// The prompt it was given at, asked again after the answer.
 		pending_request asked;
-		/// The values of the step so far, by the name of the stream; the one
-		/// of the prompt carries no update.
-		std::map<std::string, std::string> inputs;
 	};
 	/// @brief State for one resumable `run` session: the interpreter and
 	/// its benchmarking survive across multiple eval() calls. `rep`
@@ -223,6 +220,10 @@ private:
 		size_t steps_done   = 0;
 		/// The preview that waits for the values of its step.
 		std::optional<held_preview> preview;
+		/// The values given at the prompts of one step, by the name of the
+		/// stream, and that step.
+		std::map<std::string, std::string> values;
+		size_t values_at = 0;
 		/// Take ownership of the interpreter @p i.
 		run_session(interpreter<node> i) : interp(std::move(i)) {}
 	};
@@ -377,9 +378,8 @@ private:
 	pending_request request_for(tref var,
 		const std::shared_ptr<repl_pending_input_stream>& stream, size_t step);
 	/// @brief Answer the preview of the running session, or ask for a value of
-	/// its step first; @p last is the request just answered, asked again when
-	/// its value is refused.
-	void continue_preview(const pending_request& last);
+	/// its step first.
+	void continue_preview();
 	/// @brief Print what @p told says of an update.
 	void print_preview(const typename api<node>::update_preview& told) const;
 	/// @brief Print benchmarks and clear the current `run` session.

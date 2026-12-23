@@ -229,6 +229,9 @@ struct given_statement {
 	htref written;
 	/// The step it holds from.
 	int_t step;
+	/// The last step at which it asks anything, for one about steps with a
+	/// number; -1 when it has none.
+	int_t last = -1;
 };
 
 /// A statement an update would take something from (interpreter::preview).
@@ -240,7 +243,7 @@ struct lost_statement {
 	bool held;
 	/// Where a run can break the statement after the update and cannot today: a
 	/// condition on the inputs of a step and on what was played before it.
-	/// nullptr for a statement, or a specification, that names a goal.
+	/// nullptr for a statement that no single step breaks, as a goal.
 	htref where;
 };
 
@@ -2026,6 +2029,11 @@ private:
 	void record_fulfilled_goals(int_t completed_time_point);
 	/// @brief Whether the goal @p st counting from @p start is met.
 	bool goal_fulfilled(tref st, int_t start) const;
+	/// The statements given so far once @p update is applied (preview()):
+	/// @p changes says whether it changes the specification, and @p term is the
+	/// term of type tau it was compiled from, if any.
+	std::vector<given_statement<node>> given_after_(tref update, bool changes,
+		const htref& term);
 	/// @brief @p alt without its top-level `sometimes` statements that
 	/// are met, counting from @p start, and without the disjunctions one
 	/// of whose `sometimes` statements is.

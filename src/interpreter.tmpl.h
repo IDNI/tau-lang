@@ -15630,6 +15630,9 @@ result<bool> interpreter<node>::update(tref update) {
 			<< plan->spec_str.size() << " chars exceeds the "
 			"spec-size-warn threshold "
 			<< spec_size_warn_threshold << "\n";
+	const bool changes = term_added || plan_changes_run(*plan);
+	auto given = std::make_shared<const std::vector<given_statement<node>>>(
+		given_after_(update, changes, term_added ? pending_term_ : htref{}));
 	// The files of new outputs are held open, and only then emptied,
 	// before anything changes (build_outputs defers them): a file that
 	// cannot be opened leaves the interpreter and every file as they were,
@@ -15640,19 +15643,8 @@ result<bool> interpreter<node>::update(tref update) {
 		r.merge(std::move(opened));
 		return r;
 	}
-	// what preview() asks about later, read before the specification changes
-	auto given = std::make_shared<std::vector<given_statement<node>>>(given_
-		? *given_ : statements_of_(current_spec_fm(), 0));
-	for (auto& s : statements_of_update_(update)) {
-		if (term_added) s.written = pending_term_;
-		std::erase_if(*given, [&](const given_statement<node>& g) {
-			return tree<node>::subtree_equals(g.formula->get(),
-				s.formula->get()); });
-		given->push_back(std::move(s));
-	}
 	// Commit: every component was validated by plan_update, so nothing
 	// below can fail and leave the interpreter half-updated.
-	const bool changes = term_added || plan_changes_run(*plan);
 	if (plan->ctx) ctx = std::move(*plan->ctx);
 	// the hidden streams of a compiled update stay registered
 	pending.committed = true;
@@ -15891,12 +15883,29 @@ std::vector<given_statement<node>> interpreter<node>::statements_of_(tref fm,
 {
 	using tau = tree<node>;
 	std::vector<given_statement<node>> found;
+	auto last_step = [](tref s) -> int_t {
+		int_t last = -1;
+		for (tref v : tau::get(s).select_top(is_child<node, tau::io_var>))
+			if (is_io_initial<node>(v))
+				last = std::max(last, get_io_time_point<node>(v));
+		if (is_fact_of_steps<node>(s)) return last;
+		if (!tau::get(s).child_is(tau::wff_always)
+			|| goal_body_nests_temporal<node>(tau::trim2(s))) return -1;
+		for (tref c : tau::get(s).select_top(is<node, tau::constraint>)) {
+			const auto& ctn = tau::get(c);
+			last = std::max(last, get_payload_int<node>(
+				ctn[0][0].is(tau::num) ? ctn[0][0] : ctn[0][1]));
+		}
+		// every step past the numbers is the same
+		return last >= 0 && tau::get(asked_at_step<node>(tau::trim2(s),
+			last + 1)).equals_T() ? last : -1;
+	};
 	auto add = [&](tref s) {
 		if (tau::get(s).equals_T() || std::ranges::any_of(found,
 			[&](const given_statement<node>& g) {
 				return tau::subtree_equals(g.formula->get(), s); })) return;
 		const htref kept = tau::geth(s);
-		found.push_back({ kept, kept, step });
+		found.push_back({ kept, kept, step, last_step(s) });
 	};
 	trefs conjuncts;
 	::idni::tau_lang::gather_top_conjuncts<node>(fm, conjuncts);
@@ -15926,6 +15935,72 @@ std::vector<given_statement<node>> interpreter<node>::statements_of_update_(
 		update, reads, time_point)), time_point);
 }
 
+// The output that the statement @p s gives a value under a condition, and the
+// conditions, as `!(i1[t] = 1)` and o1 of `always (i1[t] = 1 -> o1[t] = 0)`; no name
+// for any other statement.
+template <NodeType node>
+static std::pair<std::string, trefs> value_under_condition(tref s) {
+	using tau = tree<node>;
+	if (!tau::get(s).child_is(tau::wff_always)
+		|| goal_body_nests_temporal<node>(tau::trim2(s))) return {};
+	std::pair<std::string, trefs> found;
+	for (tref d : get_dnf_wff_clauses<node>(tau::trim2(s))) {
+		const trefs outs = select_output_vars<node>(d);
+		if (outs.empty()) { found.second.push_back(d); continue; }
+		if (!found.first.empty() || outs.size() != 1
+			|| is_io_initial<node>(outs.front())
+			|| !tau::get(d).child_is(tau::bf_eq)) return {};
+		// the output by itself on one side
+		const auto& equation = tau::get(d)[0];
+		if (std::ranges::none_of(std::array{ equation.first(),
+			equation.second() }, [](tref side) {
+				return is_child<node, tau::io_var>(tau::trim(side)); }))
+					return {};
+		found.first = get_var_name<node>(outs.front());
+	}
+	return found;
+}
+
+/** @internal @copydoc interpreter::given_after_ @endinternal */
+template <NodeType node>
+std::vector<given_statement<node>> interpreter<node>::given_after_(
+	tref update, const bool changes, const htref& term)
+{
+	using tau = tree<node>;
+	auto given = given_ ? *given_ : statements_of_(current_spec_fm(), 0);
+	// one about steps that are over asks nothing any more
+	std::erase_if(given, [&](const given_statement<node>& g) {
+		return g.last >= 0 && g.last < time_point; });
+	auto brought = statements_of_update_(update);
+	if (term && !brought.empty()) {
+		trefs clauses;
+		for (const auto& s : brought) clauses.push_back(s.formula->get());
+		brought = { { tau::geth(tau::build_wff_and(clauses)), term,
+			static_cast<int_t>(time_point) } };
+	}
+	for (auto& s : brought) {
+		const auto same = [&](const given_statement<node>& g) {
+			return tau::subtree_equals(g.formula->get(), s.formula->get());
+		};
+		if (!changes && std::ranges::any_of(given, same)) continue;
+		std::erase_if(given, same);
+		// and one that gives the output another value under the same
+		// condition takes the place of the older one
+		const auto value = value_under_condition<node>(s.formula->get());
+		if (!value.first.empty()) std::erase_if(given, [&](const auto& g) {
+			if (g.step >= time_point) return false;
+			const auto old = value_under_condition<node>(g.formula->get());
+			return old.first == value.first
+				&& old.second.size() == value.second.size()
+				&& std::ranges::all_of(value.second, [&](tref c) {
+					return std::ranges::any_of(old.second, [&](tref d) {
+						return tau::subtree_equals(c, d); }); });
+		});
+		given.push_back(std::move(s));
+	}
+	return given;
+}
+
 /** @internal @copydoc interpreter::lost_statements_ @endinternal */
 template <NodeType node>
 result<std::vector<lost_statement<node>>> interpreter<node>::lost_statements_(
@@ -15946,26 +16021,46 @@ result<std::vector<lost_statement<node>>> interpreter<node>::lost_statements_(
 		return std::ranges::any_of(a, [&](const std::string& n) {
 			return b.contains(n); });
 	};
-	// A specification by its parts, with the outputs of each, and what a step of
-	// some of them plays, by which they are.
+	// the goals that are met: nothing takes them back
+	trefs met;
+	for (const auto& [goal, start] : running_goals())
+		if (goal_fulfilled(goal, start)) met.push_back(goal);
+	auto still_asked = [&](tref fm) {
+		if (met.empty()) return fm;
+		trefs conjuncts;
+		::idni::tau_lang::gather_top_conjuncts<node>(fm, conjuncts);
+		std::erase_if(conjuncts, [&](tref c) {
+			return std::ranges::any_of(met, [&](tref g) {
+				return tau::subtree_equals(c, g); }); });
+		return conjuncts.empty() ? tau::_T() : tau::build_wff_and(conjuncts);
+	};
+	// A specification by its parts, with the outputs of each, whether it has a
+	// goal, and what a step of some of them plays, by which they are.
 	struct parts_played {
 		std::vector<part> parts;
 		std::vector<names> outs;
+		std::vector<bool> goals;
 		std::map<std::vector<size_t>, tref> steps;
 	};
 	auto by_parts = [&](const std::vector<part>& spec,
 		const std::shared_ptr<step_provider<node>>& provider)
 	{
-		parts_played p{ spec, {}, {} };
+		parts_played p{ spec, {}, {}, {} };
 		// the data game keeps its specification in one piece
 		if (spec.empty())
 			if (tref fm = provider_spec_fm<node>(provider))
 				p.parts.push_back({ htrefs{ tau::geth(fm) }, nullptr });
-		for (const part& alternatives : p.parts) {
+		for (part& alternatives : p.parts) {
 			names outs;
-			for (const htref& a : alternatives.first)
+			bool goal = false;
+			for (htref& a : alternatives.first) {
+				a = tau::geth(still_asked(a->get()));
 				outs.merge(outputs_of(a->get()));
+				goal = goal || (!tau::get(a->get()).equals_T()
+					&& !is_always_only<node>(a->get()));
+			}
 			p.outs.push_back(std::move(outs));
+			p.goals.push_back(goal);
 		}
 		return p;
 	};
@@ -15989,10 +16084,22 @@ result<std::vector<lost_statement<node>>> interpreter<node>::lost_statements_(
 			if (meet(p.outs[i], outs)) about.push_back(i);
 		return about;
 	};
-	// What the always statements @p fm ask at a step; nullptr when they have a
-	// goal, or name a fixed step that stays one.
+	auto has_goal = [](const parts_played& p, const std::vector<size_t>& about) {
+		return std::ranges::any_of(about, [&](const size_t i) {
+			return bool{ p.goals[i] }; }); };
+	// What @p fm asks at a step, a goal that stands beside its always statements
+	// left out; nullptr when that is no matter of one step, or names a fixed
+	// step that stays one.
 	auto asked_of = [&](tref fm) -> tref {
 		if (tau::get(fm).equals_T()) return fm;
+		if (!is_always_only<node>(fm)) {
+			trefs statements;
+			::idni::tau_lang::gather_top_conjuncts<node>(fm, statements);
+			std::erase_if(statements, [](tref c) {
+				return tau::get(c).child_is(tau::wff_sometimes); });
+			if (statements.empty()) return tau::_T();
+			fm = tau::build_wff_and(statements);
+		}
 		tref asked = from_here_(fm);
 		if (!asked) return nullptr;
 		tref body = tau::trim2(asked);
@@ -16042,7 +16149,8 @@ result<std::vector<lost_statement<node>>> interpreter<node>::lost_statements_(
 		{
 			use_hooks_guard<node> hooks_off(false);
 			implied = inputs_as_outputs<node>(tau::build_wff_imply(
-				spec_partition_fm(those), s));
+				with_played_values(with_choices_written(
+					spec_partition_fm(those))), s));
 		}
 		return is_tau_impl<node>(tau::_T(), implied);
 	};
@@ -16056,9 +16164,15 @@ result<std::vector<lost_statement<node>>> interpreter<node>::lost_statements_(
 		if (!meet(outs, changed)) continue;
 		const auto before = parts_about(today, outs),
 			then = parts_about(after, outs);
-		TAU_TRY(tref step_today, step_of(today, before));
-		TAU_TRY(tref step_after, step_of(after, then));
-		tref asked = asked_of(s);
+		// A goal is broken by no single step, and a term by none of its
+		// clauses alone: such a statement is asked about along whole traces.
+		const bool is_term = given.written != given.formula;
+		tref asked = is_term || !is_always_only<node>(s) ? nullptr
+			: asked_of(s), step_today = nullptr, step_after = nullptr;
+		if (asked) {
+			TAU_TRY(step_today, step_of(today, before));
+			TAU_TRY(step_after, step_of(after, then));
+		}
 		if (!asked || !step_today || !step_after) {
 			TAU_TRY(const bool holds, follows(today, before, s));
 			if (!holds) continue;
@@ -16070,9 +16184,18 @@ result<std::vector<lost_statement<node>>> interpreter<node>::lost_statements_(
 		tref lost = tau::build_wff_and(step_after, broken);
 		TAU_TRY(const bool loses, can_hold_from_here_(lost));
 		if (!loses) continue;
+		// the goals beside the always statements can keep it all the same
+		if (has_goal(after, then)) {
+			TAU_TRY(const bool stays, follows(after, then, s));
+			if (stays) continue;
+		}
 		TAU_TRY(tref where, pwr_exists_current_outputs<node>(lost));
 		tref already = tau::build_wff_and(step_today, broken);
-		TAU_TRY(const bool lost_some, can_hold_from_here_(already));
+		TAU_TRY(bool lost_some, can_hold_from_here_(already));
+		if (lost_some && has_goal(today, before)) {
+			TAU_TRY(const bool holds, follows(today, before, s));
+			lost_some = !holds;
+		}
 		if (lost_some) {
 			TAU_TRY(tref there, pwr_exists_current_outputs<node>(already));
 			TAU_TRY(where, normalize_non_temp<node>(tau::build_wff_and(
@@ -16084,14 +16207,7 @@ result<std::vector<lost_statement<node>>> interpreter<node>::lost_statements_(
 			tau::geth(where) });
 	}
 	for (auto& m : more) whole.push_back(std::move(m));
-	// the clauses compiled from one term are one statement
-	std::vector<lost_statement<node>> found;
-	for (auto& l : whole)
-		if (l.given.written == l.given.formula
-			|| std::ranges::none_of(found, [&](const auto& f) {
-				return f.given.written == l.given.written; }))
-					found.push_back(std::move(l));
-	return r.with_value(std::move(found));
+	return r.with_value(std::move(whole));
 }
 
 /** @internal @copydoc interpreter::plan_changes_run @endinternal */
@@ -17219,6 +17335,8 @@ result<void> interpreter<node>::reset() {
 		memory.clear();
 		history_.clear();
 		past_carry_.clear();
+		// the revised specification is the one the run starts with
+		given_.reset();
 		time_point = 0;
 		formula_time_point = 0;
 		revision_start_ = -1;

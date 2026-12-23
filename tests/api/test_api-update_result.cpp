@@ -396,6 +396,20 @@ TEST_SUITE("the result of an update") {
 		REQUIRE_MESSAGE(built.has_value(), text_of(built.report()));
 		check_preview(built.value(), "always o1[t]:sbf = 0", applied(0),
 			{ { 0, true, "sometimes", "" } });
+		// a statement beside the goal is broken at a step
+		check_preview(built.value(), "always o1[t]:sbf = 1", applied(0),
+			{ { 0, true, "always", "i1[t]:sbf = 0" } });
+	}
+
+	TEST_CASE("preview does not list a goal that is met") {
+		tau_api::reset_definitions();
+		auto built = tau_api::get_interpreter("(always (i1[t]:sbf = 0 -> "
+			"o1[t]:sbf = 1)) && (sometimes o1[t]:sbf = 1).");
+		REQUIRE_MESSAGE(built.has_value(), text_of(built.report()));
+		auto& i = built.value();
+		REQUIRE(tau_api::take_step(i, { { "i1", "0" } }).has_value());
+		check_preview(i, "always o1[t]:sbf = 0", applied(0),
+			{ { 0, true, "always", "i1[t]:sbf = 0" } });
 	}
 
 	TEST_CASE("a refused update leaves no stream type behind") {

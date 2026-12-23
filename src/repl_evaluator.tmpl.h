@@ -1804,7 +1804,7 @@ void repl_evaluator<BAs...>::print_preview(
 			: "Has given up steps before, and would give up more:\n";
 		if (kind != heading) out << (heading = kind);
 		out << "  " << l.statement << "\n    ";
-		if (l.where.empty()) out << "its goal need no longer be met\n";
+		if (l.where.empty()) out << "a run need not keep it any more\n";
 		else if (l.where == "T") out << "at any step\n";
 		else out << "where " << l.where << "\n";
 	}
@@ -1815,8 +1815,8 @@ void repl_evaluator<BAs...>::print_preview(
 /** @internal @copydoc repl_evaluator::continue_preview @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-void repl_evaluator<BAs...>::continue_preview(const pending_request& last) {
-	auto& held = *running->preview;
+void repl_evaluator<BAs...>::continue_preview() {
+	const held_preview& held = *running->preview;
 	auto answered = [&] {
 		pending = held.asked;
 		running->preview.reset();
@@ -1826,15 +1826,15 @@ void repl_evaluator<BAs...>::continue_preview(const pending_request& last) {
 	// the step without it, and is asked then.
 	auto copy = tau_api::clone(running->interp);
 	if (!copy.has_value()) return fail(copy), answered();
-	auto step = tau_api::take_step(copy.value(), held.inputs);
+	auto inputs = running->values;
+	inputs[held.asked.name] = "F";
+	auto step = tau_api::take_step(copy.value(), inputs);
 	if (!step.has_value()) {
+		// The step itself asks again for a value it cannot take; another
+		// preview asks for all of them.
 		fail(step);
-		// a value that was refused is asked again
-		if (last.name == held.asked.name) return answered();
-		held.inputs.erase(last.name);
-		pending = last;
-		reprompt();
-		return;
+		running->values.clear();
+		return answered();
 	}
 	if (!step.value().missing.empty()) {
 		const stream_at& need = step.value().missing.front();
@@ -4504,18 +4504,22 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 				reprompt();
 				return idni::diagnostics::result<int>(0);
 			}
-			if (running && running->preview) {
-				running->preview->inputs[req.name] = *value;
+			if (running && running->values_at != req.time_point) {
+				running->values.clear();
+				running->values_at = req.time_point;
+			}
+			// a preview given while another waits takes its place
+			if (running && update)
+				running->preview = held_preview{ *value, req };
+			else {
+				if (running) running->values[req.name] = *value;
 				req.stream->set(*value);
-			} else if (running && update)
-				running->preview = held_preview{ *value, req,
-					{ { req.name, "F" } } };
-			else req.stream->set(*value);
+			}
 		}
 		run_abort_ = false;
 		if (stop) finish_running();
 		else {
-			if (running && running->preview) continue_preview(req);
+			if (running && running->preview) continue_preview();
 			else if (req.kind == pending_request::stream_value)
 				continue_running(req);
 			else continue_running();

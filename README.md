@@ -6182,7 +6182,9 @@ step where a run can break it after the update and cannot today, after whatever 
 statement stays and is not listed. After that update, a preview of `always (i2[t] = 0 -> o1[t] = 1)`
 lists `always o1[t] = 0` again, now as one that has given up steps before, with the steps it would
 lose beside those: `i2[t] = 0 && i1[t] != 0`. A statement with a goal, as `sometimes o1[t] = 1`, is
-listed without a condition, since no single step breaks it. The run stays as it is.
+listed without a condition, since no single step breaks it, and one that is met is not listed. A
+statement that gave an output its value under a condition is no longer asked about once a later
+one has given that output a value under the same condition. The run stays as it is.
 
 At a prompt of the REPL the same question is `preview` and the update, in place of the update:
 
@@ -6197,7 +6199,9 @@ i0[1] : tau :=
 ```
 
 An update takes effect after the step it is given at. So the other inputs of the step are asked
-for first, and are then not asked for again; the answer is the one for the run after this step.
+for first, and are then not asked for again; the answer is the one for the run after this step,
+which is taken with no update (`F`) at this prompt. Whether the specification passes the input on to
+`u` is not looked at: `u[t] = 0` where `i1[t] = 0` still refuses an update that `preview` finds good.
 
 A rule on an input stream that `u` reads is an update given at that step, also when `u` is then 0. The
 type of a rule on an input is checked when the step reads it: a conflict is an error of that step, which is
