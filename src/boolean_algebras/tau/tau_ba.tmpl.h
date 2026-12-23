@@ -744,8 +744,7 @@ std::optional<tau_ba<BAs...>> with_own_lookbacks(
 	using tau = tree<node>;
 	if (x.term || x.nso_rr.rec_relations.empty() || !x.nso_rr.main)
 		return std::nullopt;
-	use_hooks_guard<node> hooks_on(true);
-	auto applied = nso_rr_apply<node>(x.nso_rr);
+	auto applied = apply_defs_to_constant<node>(x.nso_rr, x.run_update);
 	if (!applied.has_value()) {
 		note_pending_failure(std::move(applied));
 		return std::nullopt;
@@ -1288,7 +1287,8 @@ static result<bool> cached_tau_ba_predicate(const tau_ba<BAs...>& fm,
 	if (!fm.nso_rr.rec_relations.empty()
 		|| tau_ba_detail::reads_definitions<node>(fm.nso_rr.main->get()))
 	{
-		auto normalized = r.merge_take(normalizer<node>(fm.nso_rr));
+		auto normalized = r.merge_take(
+			normalized_constant<node>(fm.nso_rr, fm.run_update));
 		if (!normalized) return r;
 		auto res = r.merge_take(compute(*normalized));
 		if (!res) return r;
@@ -1297,7 +1297,8 @@ static result<bool> cached_tau_ba_predicate(const tau_ba<BAs...>& fm,
 	tref key = fm.nso_rr.main->get();
 	if (auto it = cache.find(key); it != cache.end())
 		return r.with_value(it->second);
-	auto normalized = r.merge_take(normalizer<node>(fm.nso_rr));
+	auto normalized = r.merge_take(
+		normalized_constant<node>(fm.nso_rr, fm.run_update));
 	if (!normalized) return r;
 	// compute() before emplace: it can create new trees, and a rehash of
 	// `cache` must not happen with a half-built entry in it.
@@ -1953,19 +1954,12 @@ static tref expanded_main(const tau_ba<BAs...>& x) {
 	tref m = element_main(x);
 	if (!m || (x.nso_rr.rec_relations.empty()
 		&& !tau::get(m).find_top(is<node, tau::ref>))) return m;
-	use_hooks_guard<node> hooks_on(true);
-	auto applied = nso_rr_apply<node>(x.nso_rr);
+	auto applied = apply_defs_to_constant<node>(x.nso_rr, x.run_update);
 	if (!applied.has_value()) {
 		note_pending_failure(std::move(applied));
 		return m;
 	}
-	tref a = applied.value();
-	auto simp = apply_defs_to_spec<node>(a);
-	if (!simp.has_value()) {
-		note_pending_failure(std::move(simp));
-		return a;
-	}
-	return simp.value();
+	return applied.value();
 }
 
 template <typename... BAs>
@@ -2648,7 +2642,7 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 	// exactly when none meets them.
 	if (has_input_term(x) || omcat_in_time) rest.push_back(nullptr);
 	else {
-		TAU_TRY(tref phi, normalizer<node>(x.nso_rr));
+		TAU_TRY(tref phi, normalized_constant<node>(x.nso_rr, x.run_update));
 		trefs units;
 		time_conjuncts<node>(phi, units);
 		for (tref u : units)
@@ -2882,7 +2876,7 @@ result<std::optional<tref>> tau_one_condition(const tau_ba<BAs...>& x) {
 	}
 	if (omcat_constant_in_time<node>(key))
 		return r.with_value(std::nullopt);
-	TAU_TRY(tref phi, normalizer<node>(x.nso_rr));
+	TAU_TRY(tref phi, normalized_constant<node>(x.nso_rr, x.run_update));
 	trefs units;
 	time_conjuncts<node>(phi, units);
 	tref cond = nullptr;
@@ -2962,7 +2956,7 @@ bool operator!=(const bool& b, const tau_ba<BAs...>& other) {
 }
 
 /// Normalizes a tau_ba constant: applies its rec relations to the main
-/// formula (nso_rr_apply) and simplifies its unrealizable and valid
+/// formula (apply_defs_to_constant) and simplifies its unrealizable and valid
 /// subformulas (simp_tau_unsat_valid). The
 /// result carries the normalized main only — the rec relations, already
 /// applied, are not copied into the returned tau_ba — or the report of a
@@ -2991,7 +2985,8 @@ result<tau_ba<BAs...>> normalize_tau(const tau_ba<BAs...>& fm) {
 	// `{A || B}:tau`.
 	if (tau_ba_detail::read_with_run(fm)) {
 		result<tau_ba<BAs...>> r;
-		TAU_TRY(tref applied, nso_rr_apply<node>(fm.nso_rr));
+		TAU_TRY(tref applied, apply_defs_to_constant<node>(fm.nso_rr,
+			fm.run_update));
 		TAU_TRY(tref normalized, normalizer_keeping_parts<node>(applied));
 		if (tref t = tau_ba_detail::element_term_tree(fm))
 			return r.with_value(tau_ba<BAs...>(
@@ -3033,7 +3028,8 @@ result<tau_ba<BAs...>> normalize_tau(const tau_ba<BAs...>& fm) {
 	}
 	result<tau_ba<BAs...>> r;
 	const bool may_be_valid = !negates_realizable(fm);
-	TAU_TRY(tref applied, nso_rr_apply<node>(fm.nso_rr));
+	TAU_TRY(tref applied, apply_defs_to_constant<node>(fm.nso_rr,
+		fm.run_update));
 	LOG_DEBUG << "Constant to normalize: " << LOG_FM(applied);
 	TAU_TRY(tref simplified, simp_tau_unsat_valid<node>(applied, 0, false,
 		may_be_valid));
@@ -3054,8 +3050,8 @@ result<tau_ba<BAs...>> normalize_tau(const tau_ba<BAs...>& fm) {
 	return r.with_value(with_term(simplified));
 }
 
-/// Memoized normalizer<node>(nso_rr) for the splitter's normalized-formula
-/// precondition (ba_descriptor<tau_ba<...>>::splitter), called once per
+/// Memoized normalized_constant<node>(nso_rr) for the splitter's
+/// normalized-formula precondition (ba_descriptor<tau_ba<...>>::splitter), called once per
 /// candidate inside atomless_choose_value's splitter ladder. Deliberately a
 /// separate cache from normalize_memo: normalizer() only normalizes, unlike
 /// normalize_tau's own simp_tau_unsat_valid pass, so the two aren't
@@ -3075,7 +3071,7 @@ result<tref> normalize_for_splitter(const rr<node>& nso_rr) {
 			return result<tref>{it->second};
 	}
 	result<tref> r;
-	TAU_TRY(tref normalized, normalizer<node>(nso_rr));
+	TAU_TRY(tref normalized, normalized_constant<node>(nso_rr));
 	// The normalizer never succeeds with a null formula; a null here is
 	// the normalizer breaking its contract.
 	if (!normalized)
