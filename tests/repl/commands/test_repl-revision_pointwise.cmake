@@ -3158,3 +3158,34 @@ add_multiline_repl_test(revision_pointwise-kept_for_good_by_an_output_without_a_
 	"o1\\[1\\] *:= 0.*o1\\[2\\] *:= 0.*o3\\[2\\] *:= 1.*o1\\[3\\] *:= 0.*o3\\[3\\] *:= 1"
 	STDIN "run 4 steps ${_by_rules_run} && G ([t > 0] -> o1[t]:bv[1] = o3[t-1]:bv[1])\\nG (o1[t]:bv[1] = 0)\\nG (o3[t]:bv[1] = 1)\\nF\\nF\\nq\\nq\\n"
 	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
+# A rule update stays newer than an older update that brought a goal, when a later
+# one with a goal ties their outputs.
+add_multiline_repl_test(revision_pointwise-newer_not_broken_for_an_older_text_written_down_first
+	"o1\\[3\\] := 1.*o3\\[3\\] := 1.*o1\\[4\\] := 1.*o3\\[4\\] := 1.*o1\\[5\\] := 1.*o3\\[5\\] := 1.*o1\\[6\\] := 1.*o3\\[6\\] := 1"
+	STDIN "run 7 steps ${_u_takes} && G (o3[t]:bv[1] = 0)\\nG (o1[t]:bv[1] = 0) && F (o9[t]:bv[1] = 1)\\nG (o3[t]:bv[1] = 1)\\nG (o1[t]:bv[1] = o3[t]:bv[1]) && G ([t > 0] -> o4[t]:bv[1] = o1[t-1]:bv[1]) && F (o8[t]:bv[1] = 1)\\nF\\nF\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "no update was performed|not supported|Error|Assertion|Aborted"
+	REQUIRES bv)
+# the same with 0 and 1 changed for each other
+add_multiline_repl_test(revision_pointwise-newer_not_broken_for_an_older_text_with_the_values_turned
+	"o1\\[3\\] := 0.*o3\\[3\\] := 0.*o1\\[4\\] := 0.*o3\\[4\\] := 0.*o1\\[5\\] := 0.*o3\\[5\\] := 0.*o1\\[6\\] := 0.*o3\\[6\\] := 0"
+	STDIN "run 7 steps ${_u_takes} && G (o3[t]:bv[1] = 1)\\nG (o1[t]:bv[1] = 1) && F (o9[t]:bv[1] = 1)\\nG (o3[t]:bv[1] = 0)\\nG (o1[t]:bv[1] = o3[t]:bv[1]) && G ([t > 0] -> o4[t]:bv[1] = o1[t-1]:bv[1]) && F (o8[t]:bv[1] = 1)\\nF\\nF\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "no update was performed|not supported|Error|Assertion|Aborted"
+	REQUIRES bv)
+# both outputs were set by updates, o3 last, and are tied at step 5
+add_multiline_repl_test(revision_pointwise-newer_not_broken_for_the_other_of_two_rules
+	"o1\\[5\\] := 0.*o3\\[5\\] := 0.*o1\\[6\\] := 0.*o3\\[6\\] := 0"
+	STDIN "run 7 steps ${_u_takes} && G (o1[t]:bv[1] = 0) && G (o3[t]:bv[1] = 0)\\nG (o3[t]:bv[1] = 1)\\nG (o1[t]:bv[1] = 0) && G (o5[t]:bv[1] = 0)\\nG (o1[t]:bv[1] = 1)\\nG (o3[t]:bv[1] = 0)\\nG (o1[t]:bv[1] = o3[t]:bv[1]) && G ([t > 0] -> o4[t]:bv[1] = o1[t-1]:bv[1]) && F (o8[t]:bv[1] = 1)\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "no update was performed|not supported|Error|Assertion|Aborted"
+	REQUIRES bv)
+# the same with o1 last
+add_multiline_repl_test(revision_pointwise-newer_not_broken_for_the_first_of_two_rules
+	"o1\\[5\\] := 0.*o3\\[5\\] := 0.*o1\\[6\\] := 0.*o3\\[6\\] := 0"
+	STDIN "run 7 steps ${_u_takes} && G (o1[t]:bv[1] = 0) && G (o3[t]:bv[1] = 0)\\nG (o1[t]:bv[1] = 1)\\nG (o5[t]:bv[1] = 0)\\nG (o3[t]:bv[1] = 1)\\nG (o1[t]:bv[1] = 0)\\nG (o1[t]:bv[1] = o3[t]:bv[1]) && G ([t > 0] -> o4[t]:bv[1] = o1[t-1]:bv[1]) && F (o8[t]:bv[1] = 1)\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "no update was performed|not supported|Error|Assertion|Aborted"
+	REQUIRES bv)
+# the third update says o1 = 0 again, so it is newer than o3 = 1
+add_multiline_repl_test(revision_pointwise-newer_not_broken_for_a_text_older_than_what_was_said_again
+	"o1\\[4\\] := 0.*o3\\[4\\] := 0.*o1\\[5\\] := 0.*o3\\[5\\] := 0.*o1\\[6\\] := 0.*o3\\[6\\] := 0"
+	STDIN "run 7 steps ${_u_takes} && G (o3[t]:bv[1] = 0)\\nG (o1[t]:bv[1] = 0) && G (o2[t]:bv[1] = 0) && F (o9[t]:bv[1] = 1)\\nG (o3[t]:bv[1] = 1)\\nG (o1[t]:bv[1] = 0) && G (o5[t]:bv[1] = 1)\\nG (o1[t]:bv[1] = o3[t]:bv[1]) && G ([t > 0] -> o4[t]:bv[1] = o1[t-1]:bv[1]) && F (o8[t]:bv[1] = 1)\\nF\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "no update was performed|not supported|Error|Assertion|Aborted"
+	REQUIRES bv)

@@ -322,9 +322,12 @@ does not get there: its executable form leaves an answer to every later step. Af
 update that is no longer so. A rule the update can overrule is written as free where it has
 no answer (below), and any a[t] satisfies that; where the update alone plays, because the
 rule was broken a step before, nothing speaks of the rule at all.
-So a run keeps its rules as they were written, the newest update first and the first
+So a run keeps its rules as they were written, those said last first and the first
 specification last (`written_rules_`), without those of a part that is played as a list
-of rules or choices (above), which looks at no later step. A step asks for each of them that
+of rules or choices (above), which looks at no later step. Once an update makes another
+part of such a list, its statements go in too, one text for each update that said some of
+them, at the place its number gives it (`pwr_put_by_age`): they can be newer than a text
+that was written down before. A step asks for each of them that
 there are later values with which it holds at the next steps (`pwr_rules_asked_later`,
 `newest_first_`): here `i[t] = 1 -> a[t] = c[t]`. A question that has no answer beside what
 is kept already is dropped, and the others are kept. Five things follow from this form.

@@ -446,6 +446,9 @@ struct pwr_written_rules {
 	std::set<std::string> others;
 	/// Whether an update gave them.
 	bool update = false;
+	/// The number of the update that said them last, 0 for the first
+	/// specification (output_rule::said_at).
+	int_t said_at = 0;
 	/// Whether they are one of several alternatives the run began with.
 	bool one_of_several = false;
 	/// The rules that share outputs as one form, as a step is asked that they
@@ -464,6 +467,16 @@ struct pwr_written_rules {
 	/// at on; made when an older text can first take a step from them.
 	std::map<std::set<std::string>, std::vector<whole>> as_one;
 };
+
+/// @brief Puts @p text into @p written, the newest text first, after those that are
+/// newer or as new.
+inline void pwr_put_by_age(std::vector<pwr_written_rules>& written,
+	pwr_written_rules text)
+{
+	const auto at = std::ranges::find_if(written, [&](const auto& w) {
+		return w.said_at < text.said_at; });
+	written.insert(at, std::move(text));
+}
 
 /// @brief What the rules of a run ask of the outputs of step t by their reads of
 /// it at later steps (pwr_rules_asked_later).

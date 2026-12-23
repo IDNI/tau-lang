@@ -961,8 +961,8 @@ struct run_revision {
 	/// the parts anew.
 	std::unordered_set<tref> own_step_ctns_;
 	/// The rules of the run as they were written, once an update changed
-	/// it: those of the updates, the newest first, then those of the
-	/// specification the first of them found. A rule goes with the last
+	/// it: those said last first (pwr_written_rules::said_at), those of the
+	/// first specification last. A rule goes with the last
 	/// alternative that holds it, where an update replaces a part as a
 	/// whole. A part that rules or choices play (rule_parts_, choice_parts_)
 	/// has none here. Empty before the first update, and for a run the data
@@ -2391,6 +2391,10 @@ private:
 	/// @brief The updates of the part with the continuations @p part, if a
 	/// revision made it of choices.
 	const output_choices<node>* choices_of_(const htrefs& part) const;
+	/// @brief Puts what the part with the continuations @p part asks, one made of
+	/// rules or choices (kept_parts_ included), into @p said by the number of the
+	/// update that said it last (output_rule::said_at): clauses of an always body.
+	void said_by_(const htrefs& part, std::map<int_t, trefs>& said) const;
 	/// @brief Whether a step looks up what the part with the continuations
 	/// @p part asks (rules_of_, choices_of_).
 	bool by_lookup_(const htrefs& part) const {

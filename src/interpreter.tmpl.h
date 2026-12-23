@@ -11726,6 +11726,28 @@ const typename interpreter<node>::kept_together* interpreter<node>::kept_of_(
 	return it == kept_parts_.end() ? nullptr : it->second.get();
 }
 
+/** @internal @copydoc interpreter::said_by_ @endinternal */
+template <NodeType node>
+void interpreter<node>::said_by_(const htrefs& part,
+	std::map<int_t, trefs>& said) const
+{
+	auto of_rules = [&](const output_rules<node>& of) {
+		for (const auto& rule : of.rules)
+			said[rule.said_at].push_back(rule.clause());
+	};
+	auto of_choices = [&](const output_choices<node>& of) {
+		for (size_t k = 0; k < of.updates.size(); ++k)
+			for (const htref& c : of.updates[k])
+				said[of.said_at[k]].push_back(c->get());
+	};
+	if (const auto* of = rules_of_(part)) of_rules(*of);
+	else if (const auto* of = choices_of_(part)) of_choices(*of);
+	else if (const auto* of = kept_of_(part)) {
+		for (const auto& rules : of->rules) of_rules(rules);
+		for (const auto& g : of->choices) of_choices(g);
+	}
+}
+
 /** @internal @copydoc interpreter::choices_at_step_ @endinternal */
 template <NodeType node>
 result<tref> interpreter<node>::choices_at_step_(
@@ -13073,15 +13095,32 @@ result<std::optional<typename interpreter<node>::update_plan>>
 	// A part made of rules is played by them, with no look at later steps. What
 	// the texts of the other parts ask of those goes on.
 	plan.written_rules = written_rules_;
+	pwr_written_rules again;
+	again.update = true;
+	again.said_at = said_now;
+	trefs said;
+	if (changed.empty()) for (tref body : always_bodies_of<node>(asked))
+		for (tref c : get_cnf_wff_clauses<node>(body)) said.push_back(c);
 	for (pwr_written_rules& w : plan.written_rules) {
 		const size_t gone = std::erase_if(w.rules, [&](const htref& rule) {
-			return std::ranges::any_of(output_names_of<node>(rule->get()),
+			const auto names = output_names_of<node>(rule->get());
+			if (!changed.empty()) return std::ranges::any_of(names,
 				[&](const std::string& n) {
-					return now.contains(n) || in_group.contains(n); }); });
+					return now.contains(n) || in_group.contains(n); });
+			// Every part stays as it was, and what the update says of it
+			// again is as new as the update.
+			if (w.one_of_several || std::ranges::none_of(said, [&](tref c) {
+				return tau::subtree_equals(c, rule->get()); })) return false;
+			again.outputs.insert(names.begin(), names.end());
+			again.rules.push_back(rule);
+			return true;
+		});
 		if (gone) w.as_one.clear();
 	}
 	std::erase_if(plan.written_rules, [](const auto& w) {
 		return w.rules.empty() && w.others.empty(); });
+	if (!again.rules.empty())
+		pwr_put_by_age(plan.written_rules, std::move(again));
 	plan.warm_up = back;
 	for (const auto& [k, v] : before)
 		plan.values_before.emplace_back(tau::geth(k), tau::geth(v));
@@ -13323,6 +13362,10 @@ result<typename interpreter<node>::update_plan>
 	// statements need to be removed. This working copy does not depend on
 	// the update clause, so compute it once for the whole clause loop.
 	auto memory_spec = original_spec;
+	auto with_memory = [&](tref fm, int_t start) {
+		return read_chosen_constants<node>(rewriter::replace<node>(
+			drop_fulfilled_goals(fm, start), memory), bound);
+	};
 	for (size_t i = 0; i < memory_spec.size(); ++i) {
 		auto& alts = memory_spec[i].first;
 		// the step the goals of this part count from
@@ -13337,12 +13380,8 @@ result<typename interpreter<node>::update_plan>
 		// no obligation of the revised spec, and testing it against the
 		// update would drop the goals still pending with it. Matched
 		// before the memory is put in, which can change the statement.
-		for (htref& alt : alts) {
-			alt = tree<node>::geth(read_chosen_constants<node>(
-				rewriter::replace<node>(
-					drop_fulfilled_goals(alt->get(), start), memory),
-				bound));
-		}
+		for (htref& alt : alts)
+			alt = tree<node>::geth(with_memory(alt->get(), start));
 		LOG_DEBUG << "Running spec part with memory substituted: "
 			<< LOG_VAL(alts);
 	}
@@ -13912,22 +13951,43 @@ result<typename interpreter<node>::update_plan>
 		plan.revised = std::move(revised_parts);
 		plan.written_rules = written_rules_;
 		{
-			// before the first text every part is written down, but one that
-			// is made of rules or choices (plan_by_rules_); such a part
-			// once this update makes another one of it
+			// Before the first text every part is written down, but one that
+			// is made of rules or choices (plan_by_rules_); such a part once
+			// this update makes another one of it. What it asks can be newer
+			// than texts that are here already, and one part can hold what
+			// several updates said.
 			const bool first = plan.written_rules.empty();
+			std::map<int_t, trefs> said;
 			for (size_t i = 0; i < memory_spec.size(); ++i) {
-				const bool looked_up = i < ubt_ctn.size()
-					&& (by_lookup_(ubt_ctn[i])
-						|| kept_of_(ubt_ctn[i]));
-				if (looked_up ? std::ranges::any_of(plan.ubt_ctn,
-					[&](const htrefs& part) { return part.size() == 1
-						&& part[0]->get() == ubt_ctn[i][0]->get(); })
-					: !first) continue;
+				if (i < ubt_ctn.size() && (by_lookup_(ubt_ctn[i])
+					|| kept_of_(ubt_ctn[i])))
+				{
+					if (std::ranges::none_of(plan.ubt_ctn,
+						[&](const htrefs& part) { return part.size() == 1
+							&& part[0]->get() == ubt_ctn[i][0]->get(); }))
+								said_by_(ubt_ctn[i], said);
+					continue;
+				}
+				if (!first) continue;
 				const auto& part_alts = memory_spec[i].first;
-				for (const htref& alt : part_alts)
-					plan.written_rules.push_back(rules_as_written<node>(
-						alt->get(), part_alts.size() > 1, false));
+				for (const htref& alt : part_alts) {
+					pwr_written_rules text = rules_as_written<node>(
+						alt->get(), part_alts.size() > 1, false);
+					if (i < part_ages_.size())
+						text.said_at = part_ages_[i].said_at;
+					pwr_put_by_age(plan.written_rules, std::move(text));
+				}
+				if (i < part_ages_.size() && part_alts.size() == 1)
+					for (const auto& [asked, at] : part_ages_[i].said_again)
+						for (const htref& c : asked)
+							said[at].push_back(c->get());
+			}
+			for (const auto& [at, clauses] : said) {
+				pwr_written_rules text = rules_as_written<node>(
+					with_memory(tau::build_wff_always(
+						build_wff_and<node>(clauses)), 0), false, at > 0);
+				text.said_at = at;
+				pwr_put_by_age(plan.written_rules, std::move(text));
 			}
 		}
 		{
@@ -13935,6 +13995,7 @@ result<typename interpreter<node>::update_plan>
 			pwr_written_rules newest = rules_as_written<node>(
 				read_chosen_constants<node>(clause, plan.constants),
 				false, true);
+			newest.said_at = updates_taken_ + 1;
 			// the same update once more keeps what was made of it
 			if (!plan.written_rules.empty() && std::ranges::equal(
 				plan.written_rules.front().rules, newest.rules, {},
@@ -13977,8 +14038,7 @@ result<typename interpreter<node>::update_plan>
 				}
 			std::erase_if(plan.written_rules, [](const auto& w) {
 				return w.update && w.rules.empty(); });
-			plan.written_rules.insert(plan.written_rules.begin(),
-				std::move(newest));
+			pwr_put_by_age(plan.written_rules, std::move(newest));
 		}
 		plan.keeps_run = !rebuilds;
 		plan.warm_up = aw_warm_up;
@@ -17833,7 +17893,8 @@ result<bool> interpreter<node>::update(tref update) {
 	// Rules that change no part are the newest text all the same: a rule that
 	// implies them can say more than they do, and give way as a whole where they
 	// need not. A plan of the data game has no texts.
-	if (!plan->keeps_run || (plan->by_parts && !plan->written_rules.empty()
+	if (!plan->keeps_run || (!plan->written_rules.empty()
+		&& plan->written_rules.front().said_at == updates_taken_
 		&& !plan->written_rules.front().rules.empty()))
 			written_rules_ = std::move(plan->written_rules);
 	later_rules_.reset();
