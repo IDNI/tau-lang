@@ -10605,34 +10605,63 @@ static tref named_steps_as_own(tref body, const int_t from) {
 	return asked.empty() ? tau::_T() : build_wff_and<node>(asked);
 }
 
+// Whether no step from @p from on can keep @p f, a step formula. Its time
+// constraints are the same at every step past their numerals: where the normal
+// form does not see it, they are decided at each step up to there, if those are
+// not many.
+template <NodeType node>
+static bool holds_at_no_step_from(tref f, const int_t from) {
+	using tau = tree<node>;
+	auto never = [](tref g) {
+		auto n = normalize_non_temp<node>(g);
+		return n.has_value() && tau::get(n.value()).equals_F();
+	};
+	if (never(f)) return true;
+	const trefs constraints = tau::get(f).select_top(
+		is<node, tau::constraint>);
+	if (constraints.empty()) return false;
+	int_t last = from;
+	for (tref c : constraints) {
+		const auto& ctn = tau::get(c);
+		const int_t k = ctn[0][0].is(tau::num)
+			? get_payload_int<node>(ctn[0][0])
+			: get_payload_int<node>(ctn[0][1]);
+		last = std::max(last, k + 1);
+	}
+	if (last - from > 32) return false;
+	for (int_t u = from; u <= last; ++u)
+		if (!never(asked_at_step<node>(f, u))) return false;
+	return true;
+}
+
 // The alternatives @p given of a part, of which a step plays the first that
 // solves there, as one always statement asked from step @p from on, whose body
 // says which plays: `b0 || (!s0 && b1) || ...`, s the inputs and the values
 // played `ex o. b` a body has a solution for, o the outputs of the step
 // (pwr_exists_current_outputs). As `(G b0) || (G b1)`, the formula of the part
-// (part_alts_fm), a game could keep to b1 where the run plays b0. Alternatives
-// that look back are written so where one of them has a solution at every step,
-// whatever was played: else a step the statement allows could be one with no way
-// on, which only a plan of the whole sees. A step from @p from on that an
-// alternative names, as after an update about the next step alone, is asked as the
-// step of its own it is (named_steps_as_own). nullptr then, and when an
-// alternative is no conjunction of always statements about steps, reads such a
-// step at another one, or holds hidden streams or an uninterpreted constant, or
-// when an s keeps a quantifier.
+// (part_alts_fm), a game could keep to b1 where the run plays b0. An alternative
+// that is never played is left out: one an earlier one follows from, or one after
+// those of which one has a solution at every step. What an alternative asks of a
+// fixed step from @p from on, as after an update about the next step alone, it
+// asks at that step (fixed_steps_asked_until_played, and named_steps_as_own where
+// a conjunct reads its own step too). Several alternatives that look back are
+// written so where one of them has a solution at every step, whatever was played:
+// else a step the statement allows could be one with no way on, which only a plan
+// of the whole sees. nullptr then, and when an alternative is no conjunction of
+// always statements about steps, reads such a step at another one, or holds hidden
+// streams or an uninterpreted constant, or when an s keeps a quantifier.
 template <NodeType node>
 static tref alternatives_as_one(const htrefs& given, const int_t from) {
 	using tau = tree<node>;
 	tref one = nullptr, none = nullptr;
-	bool looks_back = false;
-	htrefs alts;
-	for (const htref& alt : given)
-		if (std::ranges::none_of(alts, [&](const htref& a) {
-			return tau::subtree_equals(a->get(), alt->get()); }))
-				alts.push_back(alt);
-	for (size_t k = 0; k < alts.size(); ++k) {
+	bool looks_back = false, one_solves = false;
+	trefs played;
+	for (size_t k = 0; k < given.size() && !one_solves; ++k) {
 		trefs cs, bodies;
 		::idni::tau_lang::gather_top_conjuncts<node>(
-			with_constraints_decided_from<node>(alts[k]->get(), from), cs);
+			with_constraints_decided_from<node>(
+				fixed_steps_asked_until_played<node>(given[k]->get(),
+					from, false), from), cs);
 		for (tref c : cs) {
 			if (tau::get(c).equals_T()) continue;
 			if (!tau::get(c).child_is(tau::wff_always)) return nullptr;
@@ -10650,10 +10679,14 @@ static tref alternatives_as_one(const htrefs& given, const int_t from) {
 			.select_top(is_child<node, tau::io_var>), [](tref v) {
 				return is_io_initial<node>(v)
 					|| get_io_var_shift<node>(v) != 0; });
+		if (std::ranges::any_of(played, [&](tref before) {
+			return tau::subtree_equals(before, body)
+				|| holds_at_no_step_from<node>(tau::build_wff_and(body,
+					build_wff_neg<node>(before)), from); })) continue;
+		played.push_back(body);
 		one = one ? tau::build_wff_or(one, tau::build_wff_and(none, body))
 			: body;
-		const bool last = k + 1 == alts.size();
-		if (last && !looks_back) break;
+		if (k + 1 == given.size() && !looks_back) break;
 		auto solves = pwr_exists_current_outputs<node>(body);
 		if (!solves.has_value()) return nullptr;
 		auto s = normalize_non_temp<node>(solves.value());
@@ -10662,13 +10695,10 @@ static tref alternatives_as_one(const htrefs& given, const int_t from) {
 				return nullptr;
 		tref not_s = build_wff_neg<node>(s.value());
 		none = none ? tau::build_wff_and(none, not_s) : not_s;
+		one_solves = holds_at_no_step_from<node>(none, from);
 	}
-	if (!one) return nullptr;
-	if (looks_back) {
-		auto stuck = normalize_non_temp<node>(none);
-		if (!stuck.has_value() || !tau::get(stuck.value()).equals_F())
-			return nullptr;
-	}
+	if (!one || (looks_back && !one_solves && played.size() > 1))
+		return nullptr;
 	if (auto n = normalize_non_temp<node>(one); n.has_value()) one = n.value();
 	return tau::build_wff_always(one);
 }
@@ -15458,75 +15488,119 @@ result<typename interpreter<node>::update_plan>
 	// update where the running part solves", decided as a whole, is the
 	// update alone or one the inputs must keep, never a revision played
 	// before the operator.
+	// Where the running part holds a choice between statements, as a union leaves
+	// one, the choice is asked like the goals: with them, or given up with them.
+	// Before it is given up, each side of it is revised as a rule of its own, since
+	// a program of the revised choice keeps to one side: one that the update goes
+	// against at one step gives way there alone. Not the alternatives left of a
+	// part, of which a step plays the first that solves.
 	auto operator_candidates = [&](tref clause)
 		-> result<std::vector<candidate>>
 	{
 		result<std::vector<candidate>> r;
 		std::vector<candidate> chis;
-		trefs p_alws, p_sts, u_alws, u_sts;
-		// a choice of the running part is asked like its goals: with
-		// them, or given up with them
+		trefs p_alws, p_sts, p_choices, u_alws, u_sts;
 		const bool of_statements = clause
-			&& statements(revised_part, p_alws, p_sts, &p_sts)
+			&& statements(revised_part, p_alws, p_sts, &p_choices)
 			&& statements(clause, u_alws, u_sts)
-			&& !p_alws.empty() && !u_alws.empty();
+			&& !(p_alws.empty() && p_choices.empty()) && !u_alws.empty();
 		if (!of_statements) {
 			LOG_DEBUG << "The running part or the update clause is no "
 				"conjunction of always and sometimes statements: the "
 				"revision is the temporal procedure's";
 			return r.with_value(std::move(chis));
 		}
-		trefs pb, ub;
-		for (tref a : p_alws) pb.push_back(tau::trim2(a));
+		trefs ub;
 		for (tref a : u_alws) ub.push_back(tau::trim2(a));
-		// the operator binds the outputs of one step: a body that
-		// nests a temporal operator reads other steps through it
-		if (std::ranges::any_of(pb, goal_body_nests_temporal<node>)
-			|| std::ranges::any_of(ub, goal_body_nests_temporal<node>))
+		const tref u_body = build_wff_and<node>(ub);
+		// The operator of the always statements @p alws, its goals the
+		// update's, with the running goals @p goals the update does not
+		// issue itself and, as the next candidate, without them.
+		using revised_t = std::pair<tref, tref>;
+		auto revise = [&](const trefs& alws, const trefs& goals)
+			-> result<revised_t>
 		{
-			LOG_DEBUG << "An always body nests a temporal operator: the "
-				"revision is the temporal procedure's";
-			return r.with_value(std::move(chis));
+			result<revised_t> r;
+			const revised_t no_operator{ nullptr, nullptr };
+			trefs pb;
+			for (tref a : alws) pb.push_back(tau::trim2(a));
+			// the operator binds the outputs of one step: a body that
+			// nests a temporal operator reads other steps through it
+			if (pb.empty()
+				|| std::ranges::any_of(pb, goal_body_nests_temporal<node>)
+				|| std::ranges::any_of(ub, goal_body_nests_temporal<node>))
+			{
+				LOG_DEBUG << "No always body, or one that nests a temporal "
+					"operator: the revision is the temporal procedure's";
+				return r.with_value(no_operator);
+			}
+			auto chi_r = pwr_revise_bodies<node>(build_wff_and<node>(pb),
+				u_body, time_point);
+			tref chi_body = nullptr;
+			if (chi_r.has_value()) {
+				auto body_r = normalize_non_temp<node>(chi_r.value());
+				if (body_r.has_value()) chi_body = body_r.value();
+				r.append(std::move(body_r).report());
+			}
+			r.append(std::move(chi_r).report());
+			if (!chi_body) {
+				demote_errors_with_code(r.report(), code::unsat);
+				if (r.has_error()) return r;
+				return r.with_error(code::solver_error,
+					"the revision of the running specification by the "
+					"update could not be built",
+					{{label::value, truncate_for_message(
+						hidden_free_text<node>(clause))}});
+			}
+			if (tau::get(chi_body).equals_F())
+				return r.with_value(no_operator);
+			trefs running_goals;
+			for (tref st : goals)
+				if (std::ranges::find(u_sts, st) == u_sts.end())
+					running_goals.push_back(st);
+			tref with_update_goals = build_wff_and<node>(
+				build_wff_always<node>(chi_body),
+				build_wff_and<node>(u_sts));
+			return r.with_value(revised_t{ running_goals.empty() ? nullptr
+				: with_kept(build_wff_and<node>(with_update_goals,
+					build_wff_and<node>(running_goals))),
+				with_kept(with_update_goals) });
+		};
+		auto add = [&](tref fm) {
+			if (fm && seen.insert(fm).second)
+				chis.push_back({ fm, nullptr, false, {}, {}, true });
+		};
+		trefs goals = p_sts;
+		goals.insert(goals.end(), p_choices.begin(), p_choices.end());
+		TAU_TRY(const revised_t rules, revise(p_alws, goals));
+		add(rules.first);
+		if (!alternatives_left && !p_choices.empty()) {
+			// the running part with a side of each choice, the first
+			// sides first
+			std::vector<std::pair<trefs, trefs>> parts{ { p_alws, p_sts } };
+			for (tref choice : p_choices) {
+				std::vector<std::pair<trefs, trefs>> next;
+				for (const auto& [alws, sts] : parts)
+					for (tref side : expression_paths<node>(choice)) {
+						auto with = std::make_pair(alws, sts);
+						if (next.size() < 8 && statements(side,
+							with.first, with.second))
+								next.push_back(std::move(with));
+					}
+				parts = std::move(next);
+			}
+			for (const auto& [alws, sts] : parts) {
+				auto side = revise(alws, sts);
+				if (side.has_value()) {
+					add(side.value().first);
+					add(side.value().second);
+				}
+				report rep = std::move(side).report();
+				rep.demote_errors_to_warnings();
+				r.append(std::move(rep));
+			}
 		}
-		tref u_body = build_wff_and<node>(ub);
-		auto chi_r = pwr_revise_bodies<node>(build_wff_and<node>(pb), u_body,
-			time_point);
-		tref chi_body = nullptr;
-		if (chi_r.has_value()) {
-			auto body_r = normalize_non_temp<node>(chi_r.value());
-			if (body_r.has_value()) chi_body = body_r.value();
-			r.append(std::move(body_r).report());
-		}
-		r.append(std::move(chi_r).report());
-		if (!chi_body) {
-			demote_errors_with_code(r.report(), code::unsat);
-			if (r.has_error()) return r;
-			return r.with_error(code::solver_error,
-				"the revision of the running specification by the "
-				"update could not be built",
-				{{label::value, truncate_for_message(
-					hidden_free_text<node>(clause))}});
-		}
-		if (tau::get(chi_body).equals_F())
-			return r.with_value(std::move(chis));
-		// the update's goals, and the running goals the update does
-		// not issue itself
-		trefs running_goals;
-		for (tref st : p_sts)
-			if (std::ranges::find(u_sts, st) == u_sts.end())
-				running_goals.push_back(st);
-		tref with_update_goals = build_wff_and<node>(
-			build_wff_always<node>(chi_body),
-			build_wff_and<node>(u_sts));
-		if (!running_goals.empty()) {
-			tref all = with_kept(build_wff_and<node>(with_update_goals,
-				build_wff_and<node>(running_goals)));
-			if (seen.insert(all).second)
-				chis.push_back({ all, nullptr, false, {}, {}, true });
-		}
-		tref own = with_kept(with_update_goals);
-		if (seen.insert(own).second)
-			chis.push_back({ own, nullptr, false, {}, {}, true });
+		add(rules.second);
 		return r.with_value(std::move(chis));
 	};
 	// Puts @p chis, the operator candidates of the update clause @p clause,

@@ -379,7 +379,8 @@ An update written at step s holds from step s+1, which is its own step 0.
 - `always [t = 0] -> o1[t] = o2[t-1]` asks o1 at step s+1. As a specification it is
   met by every program, since a clause starts at its deepest lookback, so the value
   of `u` would be T. A value that flows into the update stream and is T only for
-  that reason is kept as its normal form (`asks_before_its_lookback`). A definition it
+  that reason is kept as its normal form (`asks_before_its_lookback`), not one that asks
+  nothing at the first steps of the update either. A definition it
   calls is read with its body: `p()` is the update its body is. A union, a complement or
   a symmetric difference is kept so when one of its operands is. Its normal form is about one
   trace. Where two complements meet, each may ask for inputs of its own, and that normal form
