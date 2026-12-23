@@ -2402,9 +2402,10 @@ private:
 	/// model into both the clause and the result. A clause whose always
 	/// body names a time constraint and reads, like the clause, no step
 	/// before its own gets that body as written instead of its unbounded
-	/// continuation, beside the frame the continuation asks at its first
-	/// step (clock_read_body): the flags of the continuation read one step
-	/// back, which would start the run a step late.
+	/// continuation, beside what it asks of fixed steps (clock_read_body):
+	/// the flags of the continuation read one step back, which would start
+	/// the run a step late. No continuation is built when a few steps
+	/// decide whether the body can be kept (steps_that_decide).
 	/// @param clause The clause; rewritten in place with that model.
 	/// @param start_time Time point the clause starts at.
 	/// @param chosen When not null, the constants chosen so far with their

@@ -30,6 +30,48 @@ add_repl_test(far_fixed_step-this_stream_run
 	FAIL_REGEX "no solution|unsat|${_far_crash}"
 	TIMEOUT 120 REQUIRES bv)
 
+# A body that reads its own step alone starts at once, however far its time
+# constraint: the steps next to the numeral decide whether it can be kept. A
+# time limit of a run that writes out every step up to the numeral is reached.
+function(far_run _name _spec _regex)
+	add_repl_test(far_fixed_step-run_${_name} "run ${_spec}" "${_regex}"
+		NO_TRACE FLAGS --time-limit 20
+		FAIL_REGEX "time limit|${_far_crash}" TIMEOUT 120 ${ARGN})
+endfunction()
+far_run(own_step "2 steps G([t > 100000] -> o1[t]:bv[1] = 1)"
+	"o1\\[1\\] := 0" REQUIRES bv)
+far_run(own_step_input
+	"2 steps G(([t > 100000] -> o1[t]:sbf = i1[t]:sbf) && ([t <= 100000] -> o1[t]:sbf = 1))"
+	"o1\\[1\\] := 1")
+far_run(own_step_two_guards
+	"6 steps G(([t > 2] -> o1[t]:bv[1] = 1) && ([t <= 2] -> o1[t]:bv[1] = 0))"
+	"o1\\[2\\] := 0.*o1\\[3\\] := (1|{ 1 }).*o1\\[5\\] := (1|{ 1 })" REQUIRES bv)
+# Refuted at the numeral, at the step after it, and only there.
+far_run(own_step_refuted_at
+	"2 steps G(([t >= 100000] -> o1[t]:bv[1] = 1) && ([t = 100000] -> o1[t]:bv[1] = 0))"
+	"unsat" REQUIRES bv)
+far_run(own_step_refuted_after
+	"2 steps G(([t > 100000] -> o1[t]:bv[1] = 1) && ([t = 100001] -> o1[t]:bv[1] = 0))"
+	"unsat" REQUIRES bv)
+far_run(own_step_kept_before
+	"2 steps G(([t > 100000] -> o1[t]:bv[1] = 1) && ([t = 100000] -> o1[t]:bv[1] = 0))"
+	"o1\\[1\\] := 0" REQUIRES bv)
+# The input at step 100000 can be 0.
+far_run(own_step_input_refuted "2 steps G([t = 100000] -> i1[t]:bv[1] = 1)"
+	"unsat|unrealizable" REQUIRES bv)
+# A constant that only the far step fixes.
+far_run(own_step_constant
+	"2 steps G(([t < 2] -> o1[t]:bv[2] = <:c>) && ([t = 100000] -> <:c>:bv[2] = {2}:bv[2]))"
+	"<:c> := 2.*o1\\[1\\] := 2" REQUIRES bv)
+# A fixed position binds its own step only: 0 at step 0 is kept, and at a
+# step after the numeral it is not.
+far_run(own_step_fixed
+	"2 steps G(o1[0]:bv[1] = 0 && ([t > 100000] -> o1[t]:bv[1] = 1))"
+	"o1\\[1\\] := 0" REQUIRES bv)
+far_run(own_step_fixed_refuted
+	"2 steps G(o1[100005]:bv[1] = 0 && ([t > 100000] -> o1[t]:bv[1] = 1))"
+	"unsat" REQUIRES bv)
+
 # o1 alternates from o1[0] = 0, so it is 1 at every odd step: the spec is
 # unsat for an odd fixed step and sat for an even one. A shortened gap would
 # lose the parity. The far cases below are decided by the backward walk of

@@ -2953,13 +2953,20 @@ steps that the walk found, not a program.
 
 `run` builds such a part quickly too when the part is an `always` body over
 output streams alone, with no input (not even `this`), no uninterpreted
-constant, no arithmetic, cast or quantifier, no time constraint read on the
-run's clock, and no fixed position read by its relation (`o1[t] = o1[0]`).
+constant, no arithmetic, cast or quantifier, and no fixed position read by
+its relation (`o1[t] = o1[0]`).
 Each step of the run then solves a formula of the size of the part's window
 with the same solutions as the step-by-step program under the values played,
 so memory, the steps the run pauses at and the inputs it reads are the same;
 which value a free output takes may differ. Where that formula gives up, the
 part takes the step-by-step program back and the step is solved again.
+
+An `always` body that reads its own step alone, such as
+`G([t > 100000] -> o1[t] = i1[t])`, starts quickly whatever else it holds,
+inputs, arithmetic and uninterpreted constants included, also beside fixed
+positions (`o1[0] = 0`). No step bears on another there, so the fixed positions
+and one step of each stretch between the numerals of the time constraints tell
+whether it can be kept. It is slow only together with a `sometimes`.
 
 A decision answers T or F, or an error that names why it gives no verdict: a
 refusal with its reason, the user's error, an internal error (an `ltlsynt`
