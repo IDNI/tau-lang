@@ -1198,11 +1198,6 @@ foreach(_name neg abs sqrt floor ceil trunc round rint bits frombits
 		"o1\\[0\\] := 1.*o1\\[1\\] := 1" FAIL_REGEX "Error|takes|no arithmetic"
 		NO_TRACE)
 endforeach()
-foreach(_name neg abs sqrt floor ceil trunc round rint bits frombits)
-	add_repl_test(definitions-own_function_named_${_name}_alone
-		"n ${_name}(x:bv[8]):bv[8] := x + {3}:bv[8]. ${_name}({2}:bv[8])"
-		"%1: [{] 5 [}]:bv\\[8\\]" FAIL_REGEX "rror|failed|takes" NO_TRACE)
-endforeach()
 # the names of tests are read as predicates, too
 foreach(_name isnan iszero signbit)
 	add_repl_test(definitions-own_predicate_named_${_name}
@@ -1210,19 +1205,64 @@ foreach(_name isnan iszero signbit)
 		"o1\\[0\\] := 1.*o2\\[0\\] := 0" FAIL_REGEX "Error|takes|must be scoped"
 		NO_TRACE REQUIRES ltlsynt)
 endforeach()
-# where no definition has the name the builtin is meant, alone too
-foreach(_case "neg|n neg({2}:bv[8])|{ 254 }:bv" "neg_int|n neg({2}:int[8])|{ -2 }:int"
-	"abs|n abs({-3}:int[8])|{ 3 }:int" "sqrt|n sqrt({4.0}:f32)|{ 2.0 }:f32"
-	"floor|n floor({2.5}:f32)|{ 2.0 }:f32" "isnan|n isnan({1.5}:f32)|F"
-	"neg_in_parentheses|n (neg({2}:bv[8]))|{ 254 }:bv"
-	"neg_of_neg|n neg(neg({2}:bv[8]))|{ 2 }:bv")
-	string(REGEX MATCH "^([a-z_]+)[|](.*)[|](.*)$" _parts "${_case}")
-	set(_name "${CMAKE_MATCH_1}")
-	set(_line "${CMAKE_MATCH_2}")
-	string(REPLACE "{" "[{]" _value "${CMAKE_MATCH_3}")
-	string(REPLACE "}" "[}]" _value "${_value}")
+# Where no definition has the name the builtin is meant: alone, in parentheses,
+# in solve and as the last command of a line. The value is what floating point
+# and int[n] say (README).
+foreach(_case "neg|neg({2}:bv[8])|bv[8]|254" "neg_int|neg({2}:int[8])|int[8]|-2"
+	"neg_float|neg({2.5}:f32)|f32|-2.5" "abs|abs({-3}:int[8])|int[8]|3"
+	"sqrt|sqrt({4.0}:f32)|f32|2.0" "floor|floor({2.5}:f32)|f32|2.0"
+	"ceil|ceil({2.5}:f32)|f32|3.0" "trunc|trunc({-2.5}:f32)|f32|-2.0"
+	"round|round({2.5}:f32)|f32|3.0" "rint|rint({2.5}:f32)|f32|2.0"
+	"rem|rem({5.0}:f32, {3.0}:f32)|f32|-1.0"
+	"copysign|copysign({1.0}:f32, {-2.0}:f32)|f32|-1.0"
+	"fma|fma({2.0}:f32, {3.0}:f32, {1.0}:f32)|f32|7.0"
+	"bits|bits({1.0}:f16):bv[16]|bv[16]|15360"
+	"frombits|frombits({15360}:bv[16]):f16|f16|1.0"
+	"neg_of_neg|neg(neg({2}:bv[8]))|bv[8]|2")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _call)
+	list(GET _case 2 _type)
+	list(GET _case 3 _value)
+	string(REPLACE "[" "\\[" _type_re "${_type}")
+	string(REPLACE "]" "\\]" _type_re "${_type_re}")
+	set(_value_re "[{] ${_value} [}]:${_type_re}")
 	add_repl_test(definitions-builtin_alone_${_name}
-		"${_line}" "%1: ${_value}" FAIL_REGEX "rror|failed|Invalid" NO_TRACE)
+		"n ${_call}" "%1: ${_value_re}" FAIL_REGEX "rror|failed|Invalid" NO_TRACE)
+	add_repl_test(definitions-builtin_alone_${_name}_in_parentheses
+		"n (${_call})" "%1: ${_value_re}" FAIL_REGEX "rror|failed|Invalid" NO_TRACE)
+	add_repl_test(definitions-builtin_alone_${_name}_last_on_a_line
+		"valid T. n ${_call}" "%1: T[\r\n].*%2: ${_value_re}"
+		FAIL_REGEX "rror|failed|Invalid" NO_TRACE)
+	add_repl_test(definitions-builtin_alone_${_name}_solved
+		"solve x:${_type} = ${_call}" "x := ${_value_re}"
+		FAIL_REGEX "rror|failed|Invalid|no solution" NO_TRACE)
+endforeach()
+# and a user's own of each name and number of arguments is, in the same places
+foreach(_case "neg|x|x|{2}" "abs|x|x|{2}" "sqrt|x|x|{2}" "floor|x|x|{2}" "ceil|x|x|{2}"
+	"trunc|x|x|{2}" "round|x|x|{2}" "rint|x|x|{2}" "bits|x|x|{2}" "frombits|x|x|{2}"
+	"rem|x,y|x + y|{1}:bv[8], {1}" "copysign|x,y|x + y|{1}:bv[8], {1}"
+	"fma|x,y,z|x + y + z|{1}:bv[8], {1}:bv[8], {0}")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _parameters)
+	list(GET _case 2 _body)
+	list(GET _case 3 _arguments)
+	string(REPLACE "," ":bv[8], " _parameters "${_parameters}")
+	set(_def "${_name}(${_parameters}:bv[8]):bv[8] := ${_body} + {3}:bv[8].")
+	set(_call "${_name}(${_arguments}:bv[8])")
+	add_repl_test(definitions-own_function_alone_${_name}
+		"n ${_def} ${_call}" "%1: [{] 5 [}]:bv" FAIL_REGEX "rror|failed|takes" NO_TRACE)
+	add_multiline_repl_test(definitions-own_function_alone_${_name}_solved
+		"x := [{] 5 [}]:bv"
+		STDIN "${_def}\\nsolve x:bv[8] = ${_call}\\nq\\n"
+		FAIL_REGEX "rror|failed|takes|no solution")
+	add_repl_test(definitions-own_function_alone_${_name}_last_on_a_line
+		"${_def} valid T. n ${_call}" "%1: T[\r\n].*%2: [{] 5 [}]:bv"
+		FAIL_REGEX "rror|failed|takes" NO_TRACE)
+	add_repl_test(definitions-own_function_alone_${_name}_in_another_body
+		"n ${_def} f() := ${_call}. f() = {5}:bv[8]" "%1: T[\r\n]"
+		FAIL_REGEX "%1: F|rror|failed|takes" NO_TRACE)
 endforeach()
 foreach(_name rem copysign feq flt fge)
 	add_repl_test(definitions-own_function_named_${_name}
