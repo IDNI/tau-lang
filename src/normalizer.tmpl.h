@@ -48,7 +48,7 @@ inline size_t max_probe_steps = 0;
  *
  * The first element identifies the offset kind (one of `tau_parser::nonterminal`
  * values: `num`, `capture`, `shift`, or `variable`). The second element holds
- * the numeric value for `num`, the `rr_dict` identifier for `capture`, or 0 for
+ * the numeric value for `num`, the number of the capture for `capture`, or 0 for
  * `shift` and `variable`.
  * @endinternal
  */

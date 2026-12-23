@@ -1825,7 +1825,7 @@ specialized_definitions definitions_specialized(tref expr,
 			typed.emplace_back(tau::geth(t.first()),
 				tau::geth(t.second()));
 		}
-		const std::string from = rr_dict_name(key.first.first);
+		const std::string from = dict(key.first.first);
 		std::string name = from + "#";
 		for (size_t k = 0; k < key.second.size(); ++k)
 			name += (k ? "_" : "") + std::to_string(key.second[k]);
@@ -1885,7 +1885,7 @@ tref copies_renamed_back(tref fm,
 	auto rename = [&](tref n) {
 		if (!tau::get(n).is(tau::ref)) return n;
 		auto it = copied_from.find(
-			rr_dict_name(get_rr_sig<node>(n).name));
+			dict(get_rr_sig<node>(n).name));
 		return it == copied_from.end()
 			? n : ref_named<node>(n, it->second);
 	};

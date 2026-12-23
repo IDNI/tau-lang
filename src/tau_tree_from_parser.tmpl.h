@@ -747,7 +747,7 @@ definition_names definitions_in_reach(
 	if (heads) for (const htref& h : *heads)
 		if (tref head = unwrap_to_ref<node>(h->get()); head) {
 			const auto sig = get_rr_sig<node>(head);
-			out.emplace(rr_dict_name(sig.name), sig.arg_arity);
+			out.emplace(dict(sig.name), sig.arg_arity);
 		}
 	return out;
 }
@@ -763,7 +763,7 @@ std::string with_names_marked(const std::string& text,
 	if (heads) for (const htref& h : *heads)
 		if (tref head = unwrap_to_ref<node>(h->get()); head) {
 			const auto sig = get_rr_sig<node>(head);
-			before.definitions.emplace(rr_dict_name(sig.name),
+			before.definitions.emplace(dict(sig.name),
 				sig.arg_arity);
 		}
 	for (const auto n : node::ba::type_names()) before.types.emplace_back(n);

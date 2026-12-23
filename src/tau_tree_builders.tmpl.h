@@ -1256,6 +1256,19 @@ tref build_ref(const std::string& sym_name, const trefs& args) {
 }
 
 template<NodeType node>
+tref build_wff_ref(tref ref) {
+	using tau = tree<node>;
+	return tau::get(tau::wff, tau::get(tau::wff_ref, ref));
+}
+
+template<NodeType node>
+tref build_bf_ref(tref ref, size_t type) {
+	using tau = tree<node>;
+	return tau::get_typed(tau::bf,
+		tau::get_typed(tau::bf_ref, ref, type), type);
+}
+
+template<NodeType node>
 tref build_rr_ref(tref sym, const trefs& offsets, const trefs& args) {
 	using tau = tree<node>;
 

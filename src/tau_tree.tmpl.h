@@ -32,9 +32,9 @@ tref apply_xor_def(tref fm);
 
 /**
  * @brief Extract the signature of the recurrence-relation reference @p n:
- * its name interned via `rr_dict`, offset arity and argument arity.
- * @param n A `ref` node, a `bf_ref`/`wff_ref` wrapping one, or a `bf`/`wff`
- * wrapping one of those, as a definition head is.
+ * its name, offset arity and argument arity.
+ * @param n A `ref` node, or one in the wrappers a definition head or a call
+ * can have (unwrap_to_ref). The signature of any other tree is empty.
  */
 template <NodeType node>
 rr_sig get_rr_sig(tref n);

@@ -32,13 +32,10 @@ template <NodeType node>
 rr_sig get_rr_sig(tref n) {
 	using tau = tree<node>;
 	using tt = tau::traverser;
-	// traverse to ref if n is a head wrapped as wff > wff_ref or bf > bf_ref,
-	// or if n is wff_ref or bf_ref
-	auto r = tt(n);
-	if (auto wrapped = r | tau::wff_ref; wrapped) r = wrapped;
-	else if (auto wrapped = r | tau::bf_ref; wrapped) r = wrapped;
-	if (auto r_as_child = r | tau::ref; r_as_child) r = r_as_child;
-	return { rr_dict(r | tau::sym | tt::string),
+	const tref ref = unwrap_to_ref<node>(n);
+	if (!ref) return {};
+	const auto r = tt(ref);
+	return { tau::get(ref).first_tree().get_string_id(),
 		(r | tau::offsets || tau::offset).size(),
 		(r | tau::ref_args || tau::ref_arg).size() };
 }
@@ -317,21 +314,8 @@ result<bool> validate_rr_call_types_in(const rewriter::rules& rules,
 	{
 		if (!root) return true;
 		for (tref call : tau::get(root).select_all(is<node, tau::ref>)) {
-			rr_sig sig = get_rr_sig<node>(call);
-			auto it = families.find(sig);
-			// An offset-free call to an indexed family is that
-			// family's fixpoint-call syntax (same lookup rule as
-			// is_functional_ref/find_fpcalls): check it against the
-			// family's argument types too.
-			if (it == families.end() && sig.offset_arity == 0)
-				for (auto jt = families.begin();
-						jt != families.end(); ++jt)
-					if (jt->first.name == sig.name
-						&& jt->first.arg_arity == sig.arg_arity
-						&& jt->first.offset_arity > 0) {
-						it = jt;
-						break;
-					}
+			const auto it = find_called(families,
+				get_rr_sig<node>(call));
 			if (it == families.end()) continue; // uninterpreted
 			auto args = collect_immediate_ref_arg_types<node>(call);
 			const auto& fs = it->second;
@@ -8262,9 +8246,7 @@ static result<tref> write_calls_out(tref fm,
 		const bool formula = tau::get(body).is(tau::wff);
 		const size_t type = tau::get(body).get_ba_type();
 		const tref head = formula
-			? tau::get(tau::wff, tau::get(tau::wff_ref, ref))
-			: tau::get_typed(tau::bf,
-				tau::get_typed(tau::bf_ref, ref, type), type);
+			? build_wff_ref<node>(ref) : build_bf_ref<node>(ref, type);
 		// the arguments typed as those of the calls, which the matcher
 		// compares
 		rules.emplace_back(tau::geth(type_call_arguments<node>(head)),
@@ -8704,7 +8686,7 @@ static tref lone_calls_as_formulas(tref fm) {
 			if (std::ranges::none_of(called, [&s](const auto& d) {
 				return get_rr_sig<node>(d.first) == s
 					&& tau::get(d.second).is(tau::wff); })) continue;
-			a = tau::get(tau::wff, tau::get(tau::wff_ref, a));
+			a = build_wff_ref<node>(a);
 			changed = true;
 		}
 		if (changed) changes[cmd] = tau::get(tau::get(cmd).value, args);
@@ -8996,8 +8978,7 @@ result<tref> shift_forward_references(tref fm) {
 		for (const auto& [a, fin, bounds] : args) {
 			if (fin) continue;
 			if (tau::get(a).is(tau::ref)) {
-				if (calls) calls->push_back(tau::get(tau::wff,
-					tau::get(tau::wff_ref, a)));
+				if (calls) calls->push_back(build_wff_ref<node>(a));
 				continue;
 			}
 			for (tref w : formulas_of(a)) {

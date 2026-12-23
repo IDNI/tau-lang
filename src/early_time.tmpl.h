@@ -1112,11 +1112,7 @@ bool spec_reads_back(tref m, const std::vector<std::pair<tref, tref>>& defs)
 				tref h = tau::get(defs[j].first).find_top(
 					is<node, tau::ref>);
 				if (joined[j] || !h) continue;
-				const rr_sig head = get_rr_sig<node>(h);
-				if (head.name != call.name
-					|| head.arg_arity != call.arg_arity
-					|| (head.offset_arity != call.offset_arity
-						&& call.offset_arity != 0)) continue;
+				if (!defines_call(get_rr_sig<node>(h), call)) continue;
 				joined[j] = true;
 				todo.push_back(defs[j].second);
 			}

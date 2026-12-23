@@ -553,7 +553,7 @@ tref repl_evaluator<BAs...>::history_started_at_zero(tref arg) const {
 	tref read = as_read_now(history_as_typed(pos));
 	// a stored call alone, as a formula
 	if (tau::get(read).is(tau::ref))
-		read = tau::get(tau::wff, tau::get(tau::wff_ref, read));
+		read = build_wff_ref<node>(read);
 	// an entry refused here (H_relative)
 	if (history_relative(pos)) {
 		refuse_relative_entry(tau::get(arg).to_str());
@@ -3289,7 +3289,7 @@ void repl_evaluator<BAs...>::read_again_for(size_t defined) {
 		tau::get(rr_defs[defined]->get())[0].get());
 	if (!head) return;
 	const auto sig = get_rr_sig<node>(head);
-	const std::string name = rr_dict_name(sig.name);
+	const std::string name = dict(sig.name);
 	// a call of any other name was left as a call, which finds the definition
 	if (!needs_definition_first(name)) return;
 	bool changed = false;
@@ -3970,7 +3970,7 @@ bool repl_evaluator<BAs...>::history_arg_unscoped(tref cmd) const {
 						formula = true;
 			}
 			if (!formula) continue;
-			e = tau::get(tau::wff, tau::get(tau::wff_ref, e));
+			e = build_wff_ref<node>(e);
 		} else if (!tau::get(e).is(tau::wff)) continue;
 		if (!tau::get(e).find_top(is<node, tau::wff_ref>)) {
 			entries.emplace(h, e);

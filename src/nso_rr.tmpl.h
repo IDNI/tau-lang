@@ -1283,7 +1283,7 @@ std::string called_definition_names(tref fm) {
 	using tau = tree<node>;
 	std::vector<std::string> names;
 	for (tref ref : tau::get(fm).select_all(is<node, tau::ref>)) {
-		const std::string& name = rr_dict_name(
+		const std::string& name = dict(
 			get_rr_sig<node>(ref).name);
 		if (std::ranges::find(names, name) == names.end())
 			names.push_back(name);
