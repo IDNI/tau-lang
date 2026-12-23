@@ -1107,6 +1107,18 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 					if (!joined) break;
 					ch = std::move(*joined);
 				}
+				// A call that stands alone, as the body of a definition,
+				// its fallback or what a command is given, is a bare ref
+				// (expr_ref), since its definition says whether it is a
+				// formula. A test of floating-point values has none and
+				// is a formula. The head of a definition is no call.
+				if (nt != bf_ref && nt != wff_ref)
+					for (size_t i = nt == rec_relation; i < ch.size(); ++i)
+						if (tree<node>::get(ch[i]).is(tree<node>::ref))
+							if (tref c = float_call_of(ch[i], false);
+								c && c != ch[i])
+									ch[i] = tree<node>::get(
+										tree<node>::wff, c);
 				x = getx(ch);
 				// a call of a floating-point operation
 				if ((nt == bf_ref || nt == wff_ref) && ch.size() == 1
