@@ -11,10 +11,12 @@
  * tau_tree_extractors.tmpl.h; the reasons are in docs/design/time.md). Before
  * that, a clause started at its deepest lookback, and a rule was tried by
  * which a comparison that reads back k steps is false at every step t < k.
- * Nothing in this file takes part in a decision: it finds the reads that
- * such a start leaves open, for `explicit` and for the warning of
- * early_time_warnings_on, and rewrites a specification into one that means
- * the same with either start.
+ * This file finds the reads that such a start leaves open, for `explicit` and
+ * for the warning of early_time_warnings_on, and rewrites a specification into
+ * one that means the same with either start. No verdict of `sat` or
+ * `realizable` uses it. The revision of a run does: it takes from here the
+ * steps at which a part of an update is asked (decide_missing_reads_,
+ * pwr_free_where_named).
  *
  * A read `x[t-k]` with k > 0 is *covered* when, on the path from the root
  * to the read, the formula guarantees t >= k, so that the value its atom
