@@ -5774,7 +5774,9 @@ Anywhere a type annotation is accepted, `byte` means `bv[8]`, so
 the alias to its underlying type in their output.
 
 A declared type is a new name: a type declared with the name of a base type,
-such as `type sbf = bv[8]`, is refused.
+such as `type sbf = bv[8]` or `type int = bv[8]`, is refused, and the message names
+it. The names taken are `tau`, `sbf`, `bv`, `int`, `float`, `f16`, `f32`, `f64`,
+`f128`, `qint`, `qlt`, `hsb`, `nlang`, `nat` and `untyped`.
 
 ### Tuples
 
