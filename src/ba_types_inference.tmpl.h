@@ -3671,6 +3671,57 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	// The arguments of applications of functions: unlike those of a call they
 	// have the type of the term around them and are typed with it.
 	std::unordered_set<tref> application_args;
+	// The type @p family, which names only its family and never a pack default,
+	// with the parameter of the first operand of @p casts, the casts of a scope,
+	// that carries one; @p family where none does.
+	auto completed_by_a_cast = [](const auto& casts, size_t family) -> size_t {
+		size_t completed = family;
+		for (const auto& [cast, cast_type] : casts) {
+			if (!type_needs_param<node>(cast_type)) continue;
+			size_t operand_type = find_effective_ba_type<node>(
+				tau::get(cast).first());
+			if (!operand_type) continue;
+			// `(int) x:bv[4]`: the width of an operand read otherwise,
+			// whose bits the cast keeps
+			if (pack_owner_index<node>(completed)
+					== pack_owner_index<node>(operand_type)
+				&& pack_ends_order<node>(completed)
+					!= pack_ends_order<node>(operand_type))
+			{
+				tref tt = ba_types<node>::type_tree_or_null(operand_type);
+				const auto w = tt ? pack_type_width<node>(operand_type, tt)
+					: std::nullopt;
+				if (w) completed = pack_type_with_width<node>(completed, *w)
+					.value_or(completed);
+				if (!type_needs_param<node>(completed)) break;
+				continue;
+			}
+			auto unified = unify<node>(completed, operand_type);
+			// a cast that does not unify is not the one; an invalid id's
+			// report waits for the next boundary
+			if (!unified.has_value()) {
+				note_pending_failure(std::move(unified));
+				continue;
+			}
+			completed = unified.value();
+			if (!type_needs_param<node>(completed)) break;
+		}
+		return completed;
+	};
+	// Gives all @p typeables of the innermost scope the type @p type.
+	auto type_scope = [&resolver](const typeables_type_id_map<node>& typeables,
+		size_t type)
+	{
+		trefs all;
+		for (const auto& [_, of_kind] : typeables)
+			for (const auto& [t, __] : of_kind) all.push_back(t);
+		std::variant<size_t, inference_error> assigned = type;
+		for (tref t : all) {
+			assigned = resolver.assign(t, type);
+			if (!std::holds_alternative<size_t>(assigned)) break;
+		}
+		return assigned;
+	};
 	auto top_level_bf = [&application_args](tref parent) {
 		return is_top_level_bf<node>(parent)
 			&& !application_args.contains(parent);
@@ -4107,6 +4158,18 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 						typeables_map[tau::variable] }))) break;
 				auto merged_type = merge<node>(resolver, typeables_map);
 				if (take_error(error, merged_type)) break;
+				// `bits({1.0}:f16)` alone has the type it has in an atom;
+				// a term whose casts give none is left as it is written
+				if (const size_t resolved = std::get<size_t>(merged_type);
+					type_needs_param<node>(resolved))
+				{
+					const size_t completed = completed_by_a_cast(
+						typeables_map[tau::bf_cast], resolved);
+					if (!type_needs_param<node>(completed)) {
+						merged_type = type_scope(typeables_map, completed);
+						if (take_error(error, merged_type)) break;
+					}
+				}
 				// Take type definition due to function symbols into account
 				take_error(error, type_by_function_symbol(resolver, available_function_symbols,
 						std::get<size_t>(merged_type), typeables_map[tau::ref]));
@@ -4276,57 +4339,17 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 						}))) break;
 				auto merged_type = merge<node>(resolver, typeables_map);
 				if (take_error(error, merged_type)) break;
-				// A merged type naming only its family, never a pack
-				// default, gets one chance to inherit a parameter: from a
-				// cast in this atom whose own operand carries one.
+				// A merged type naming only its family needs a parameter
 				size_t resolved = std::get<size_t>(merged_type);
 				if (type_needs_param<node>(resolved)) {
-					size_t completed = resolved;
-					for (auto& [cast, cast_type] : typeables_map[tau::bf_cast]) {
-						if (!type_needs_param<node>(cast_type)) continue;
-						size_t operand_type = find_effective_ba_type<node>(
-							tau::get(cast).first());
-						if (!operand_type) continue;
-						// `(int) x:bv[4]`: the width of an operand read
-						// otherwise, whose bits the cast keeps
-						if (pack_owner_index<node>(completed)
-								== pack_owner_index<node>(operand_type)
-							&& pack_ends_order<node>(completed)
-								!= pack_ends_order<node>(operand_type))
-						{
-							tref tt = ba_types<node>::type_tree_or_null(
-								operand_type);
-							const auto w = tt ? pack_type_width<node>(
-								operand_type, tt) : std::nullopt;
-							if (w) completed = pack_type_with_width<node>(
-								completed, *w).value_or(completed);
-							if (!type_needs_param<node>(completed)) break;
-							continue;
-						}
-						auto unified = unify<node>(completed, operand_type);
-						// a cast that does not unify is not the one; an
-						// invalid id's report waits for the next boundary
-						if (!unified.has_value()) {
-							note_pending_failure(std::move(unified));
-							continue;
-						}
-						completed = unified.value();
-						if (!type_needs_param<node>(completed)) break;
-					}
+					const size_t completed = completed_by_a_cast(
+						typeables_map[tau::bf_cast], resolved);
 					if (type_needs_param<node>(completed)) {
 						error = incomplete_type_error{n, resolved};
 						break;
 					}
-					trefs mergeables;
-					for (auto& [_, typeables] : typeables_map)
-						for (auto& [t, __] : typeables)
-							mergeables.push_back(t);
-					for (tref t : mergeables) {
-						auto assigned = resolver.assign(t, completed);
-						if (take_error(error, assigned)) break;
-						merged_type = std::get<size_t>(assigned);
-					}
-					if (error) break;
+					merged_type = type_scope(typeables_map, completed);
+					if (take_error(error, merged_type)) break;
 				}
 				// Take type definition due to function symbols into account
 				take_error(error, type_by_function_symbol(resolver, available_function_symbols,
