@@ -3033,7 +3033,7 @@ steps that the walk found, not a program.
 stream of type `tau` (not even `this`), no uninterpreted constant, no
 arithmetic, cast or quantifier, and no fixed position read by its relation
 (`o1[t] = o1[0]`), and the specification has a stream of a finite type, such as a
-bitvector: one over `sbf` alone is still built step by step.
+bitvector: one over `sbf` alone is built step by step.
 Each step of the run then solves a formula of the size of the part's window
 with the same solutions as the step-by-step program under the values played,
 so memory, the steps the run pauses at and the inputs it reads are the same;
@@ -3046,6 +3046,14 @@ inputs, arithmetic and uninterpreted constants included, also beside fixed
 positions (`o1[0] = 0`). No step bears on another there, so the fixed positions
 and one step of each stretch between the numerals of the time constraints tell
 whether it can be kept.
+
+A guard costs nothing where every step has a solution whatever was played before
+it and whatever its inputs are, as in a specification or an update that defines its
+outputs one by one: `[t > 19] -> o3[t] = o9[t-20]` beside `o9[t] = i2[t]`, over any type
+but `tau`, with any look back and any numeral. Each step is then asked by itself, with
+the guard read off the clock. Where a choice can leave a later step without a
+solution, as in `o1[t] = o1[t-1] && ([t > 50] -> o1[t] = 1)`, the program has to look
+ahead, and `run` builds it as said above.
 
 A decision answers T or F, or an error that names why it gives no verdict: a
 refusal with its reason, the user's error, an internal error (an `ltlsynt`
