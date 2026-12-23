@@ -41,13 +41,13 @@ add_repl_test(decision_cost-valid_no_growth_past_a_far_step
 	FAIL_REGEX "${_cost_fail}" TIMEOUT 20)
 
 # A rule that starts at a far step and reads back. Its negation is one event, a
-# change at step 200 or later, which many streams have; followed step by step, it
-# carried a flag through each of the 200 steps.
+# change at step 400 or later, which many streams have; followed step by step, it
+# carried a flag through each of the 400 steps.
 add_repl_test(decision_cost-valid_not_constant_from_a_far_step
-	"valid G ([t >= 200] -> o1[t]:sbf = o1[t-1]:sbf)" ": F"
+	"valid G ([t >= 400] -> o1[t]:sbf = o1[t-1]:sbf)" ": F"
 	FAIL_REGEX "${_cost_fail}" TIMEOUT 20)
 add_repl_test(decision_cost-solve_below_constant_from_a_far_step
-	"solve x:tau != 0 && x < {G ([t >= 200] -> o1[t]:sbf = o1[t-1]:sbf)}:tau"
+	"solve x:tau != 0 && x < {G ([t >= 400] -> o1[t]:sbf = o1[t-1]:sbf)}:tau"
 	"x := " FAIL_REGEX "${_cost_fail}|no solution" TIMEOUT 20)
 
 # Every step takes a nonzero part of the value before, which a set of programs
@@ -103,6 +103,13 @@ add_repl_test(decision_cost-complements_beside_a_rule_that_reads_back
 add_repl_test(decision_cost-complements_of_a_free_constant
 	"valid { {c}:qlt < {0}:qlt }:tau' & { {c}:qlt >= {0}:qlt }:tau' = 0" ": T"
 	FAIL_REGEX "${_cost_fail}" TIMEOUT 20)
+
+# Seven sets that no program has to be in. As one game the
+# seven ran out of 2 GB of memory.
+add_repl_test(decision_cost-seven_complements
+	"valid {always o2[t]:tau = 1}:tau' & {always o2[t]:tau = 0}:tau' & {sometimes o2[t]:tau = 0}:tau' & {sometimes o2[t]:tau = 1}:tau' & {always o1[t]:sbf = 1}:tau' & {sometimes o1[t]:sbf = 1}:tau' & {always (o1[t]:sbf = 0 && o2[t]:tau = 0)}:tau' = 0"
+	": F" FAIL_REGEX "${_cost_fail}|out of memory" TIMEOUT 20
+	FLAGS --memory-limit 1000)
 
 # A value compared with the one 80 steps before. The game holds 81 values, and
 # whether a type has so many different ones is read off its size.
