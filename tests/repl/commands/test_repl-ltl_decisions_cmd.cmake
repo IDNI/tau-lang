@@ -103,7 +103,22 @@ add_repl_test(ltl_decisions-positional_under_F_with_input_latched
 add_repl_test(ltl_decisions-ltl_positional_under_F_latched
 	"ltl F (o1[0] = 1)"
 	"LTL skeleton: \\(F\\(o__ltl_ctr_latch0__\\)\\).*\nREALIZABLE"
-	REQUIRES ltlsynt)
+	ENV TAU_LTL_FIXPOINT_ROUTE=off REQUIRES ltlsynt)
+# the game of the direct fixpoint route reads the step itself
+add_repl_test(ltl_decisions-ltl_positional_under_F_game
+	"ltl F (o1[0] = 1)"
+	"Data atoms \\(1\\):\n.*\nGame: .*\nStrategy: .*\nREALIZABLE"
+	NO_TRACE FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNREALIZABLE|__ltl_")
+# the environment never plays the request, and no part has a strategy then
+add_repl_test(ltl_decisions-ltl_game_the_environment_wins
+	"ltl G (F (o1[t]:bv[1] = 1 && i1[t]:bv[1] = 0))"
+	"\nGame: .*: the environment has won\n.*\nThe environment wins\n.*\nUNREALIZABLE"
+	NO_TRACE FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|Strategy:" REQUIRES bv)
+# a game for each of the parts that share no output
+add_repl_test(ltl_decisions-ltl_game_of_each_part
+	"ltl (G (F (o1[t]:bv[1] = 1))) && (G ((i1[t]:bv[1] = 1) -> F (o2[t]:bv[1] = 1)))"
+	"\nGame: .*\nStrategy: .*\nREALIZABLE"
+	NO_TRACE FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNREALIZABLE" REQUIRES bv)
 
 # input facts the environment cannot violate are assumed: tautologies over
 # three input atoms, and a valid single input atom
@@ -196,7 +211,8 @@ set(_ltl_w_o_g_props
 add_repl_test(ltl_decisions-ltl_past_over_future_rewritten
 	"${_ltl_w_o_g}"
 	"${_ltl_w_o_g_props}Output propositions: p0\n.*\nLTL skeleton: \\(\\(p0 W G\\(p1\\)\\)\\)\n.*\n\nREALIZABLE\n"
-	FAIL_REGEX "__past|Error|UNREALIZABLE" REQUIRES ltlsynt bv)
+	FAIL_REGEX "__past|Error|UNREALIZABLE"
+	ENV TAU_LTL_FIXPOINT_ROUTE=off REQUIRES ltlsynt bv)
 # `φ S ψ ≡ ψ` for a persistent ψ drops φ: when φ reads further back than ψ,
 # it keeps the operator. Every statement starts at step 0, where G([t > 0])
 # fails, F (it started at step 1 before, T)
@@ -212,7 +228,7 @@ add_repl_test(ltl_decisions-ltl_past_over_future_rewritten_finite
 	"${_ltl_w_o_g}"
 	"${_ltl_w_o_g_props}Output propositions: p0, __alive\n.*\nLTL skeleton: __alive & \\(\\(!__alive \\| p0\\) W G\\(!__alive \\| p1\\)\\) & F!__alive & \\(__alive W G!__alive\\)\n.*\n\nREALIZABLE\n"
 	FAIL_REGEX "__past|Error|UNREALIZABLE"
-	ENV TAU_LTL_SEMANTICS=finite REQUIRES ltlsynt bv)
+	ENV TAU_LTL_SEMANTICS=finite TAU_LTL_FIXPOINT_ROUTE=off REQUIRES ltlsynt bv)
 # ltl explains a formula over a constant as realizable decides it: the
 # constant stays in its atoms, a free symbol, with no stream of its own
 add_repl_test(ltl_decisions-ltl_constant_stays_free

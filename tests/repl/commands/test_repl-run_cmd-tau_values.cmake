@@ -46,10 +46,30 @@ add_repl_test(run_cmd-tau_union_with_a_chosen_constant_at_every_step
 # As an update it is in force from step 1 on: o1 is 1 or 2 there, of the four
 # values of its type.
 add_repl_test(run_cmd-tau_union_with_a_chosen_constant_as_an_update
-	"run 2 steps u[0] = ({ o1[t]:bv[2] = <:c>:bv[2] }:tau | { o1[t]:bv[2] = 2 }:tau) && <:c>:bv[2] = 1"
+	"run 2 steps u[0] = ({ o1[t]:bv[2] = <:c>:bv[2] }:tau | { o1[t]:bv[2] = {2} }:tau) && <:c>:bv[2] = {1}"
 	"o1\\[1\\] := [12][\r\n]"
 	FAIL_REGEX "${_tau_no_value}" REQUIRES bv)
 add_repl_test(run_cmd-tau_complement_with_a_chosen_constant_as_an_update
 	"run 2 steps u[0] = ${_tau_reads_c}' && <:c>:bv[1] = 0"
 	"o1\\[1\\] := [01][\r\n]"
 	FAIL_REGEX "${_tau_no_value}" REQUIRES bv)
+# A rule that keeps an output below a set reads the complement of that set: with
+# <:d> chosen, with its value given, below a union, and below a set that the value
+# leaves without a condition. The last case has no constant and is the control.
+foreach(_case
+	"chosen|{ G(o2[t]:sbf & <:d>:sbf != 0) }:tau|T"
+	"given|{ G(o2[t]:sbf & <:d>:sbf != 0) }:tau|<:d>:sbf = 1"
+	"union|({ G(o2[t]:sbf = <:d>:sbf) }:tau \\| { G o3[t]:sbf = 0 }:tau)|T"
+	"everything|{ G(i1[t]:sbf & <:d>:sbf = 0) }:tau|<:d>:sbf = 0"
+	"control|{ G(o2[t]:sbf != 0) }:tau|T")
+	string(REPLACE "\\|" "OR" _case "${_case}")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _set)
+	list(GET _case 2 _value)
+	string(REPLACE "OR" "|" _set "${_set}")
+	add_repl_test(run_cmd-tau_output_below_a_set_with_a_constant_${_name}
+		"run 3 steps G(o1[t]:tau != 0 && o1[t]:tau <= ${_set}) && ${_value}"
+		"o1\\[0\\] := [^F\r\n][^\r\n]*[\r\n].*o1\\[2\\] := [^F\r\n]"
+		FAIL_REGEX "${_tau_no_value}|no value" REQUIRES sbf ltlsynt)
+endforeach()

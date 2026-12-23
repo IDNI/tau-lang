@@ -507,12 +507,21 @@ bool is_finite_quantifier_over_time(tref n);
  * `all x G φ` is `G all x φ` and `ex x F φ` is `F ex x φ`; `all` distributes
  * over `&&` and `ex` over `||`; an operand of `&&` or `||` without x leaves
  * the scope; a quantifier whose variable does not occur in its scope is
- * dropped. `all x F φ` and `ex x G φ` are not exchanges: they stay. A
- * quantifier whose scope has no temporal operator left is left to
- * quantifier elimination. @p fm itself when nothing moves.
+ * dropped; `all` goes to the left of U, W and S and to the right of R and T,
+ * `ex` to the other side, when the other operand does not read x. `all x F φ`
+ * and `ex x G φ` are not exchanges.
+ *
+ * A quantifier goes away when its scope says what the value is: with `x = s`
+ * beside the rest, where s does not change in time or the rest reads x at the
+ * current step only, and with @p keep also with `G (x = v && φ)`, which says
+ * that x is v now and that v keeps its value (`G (v[t+1*] = v[t] && φ)` with v
+ * for x). `all` is the dual. Only the pass that reads a formula first keeps
+ * values, as the start of a statement and the end of a trace are settled there.
+ * A quantifier that none of this removes stays. One whose scope has no temporal
+ * operator left is left to quantifier elimination. @p fm itself when nothing moves.
  */
 template <NodeType node>
-tref commute_quantifiers_over_time(tref fm);
+tref commute_quantifiers_over_time(tref fm, bool keep = false);
 
 /**
  * @brief True when @p fm has a temporal quantifier and some part of it,

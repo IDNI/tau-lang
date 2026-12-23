@@ -441,8 +441,8 @@ is followed by a space or a new line. **On a line of the REPL a `.` ends the
 command**, so there `run A. B.` runs `A`, and then reads `B` as a command of its
 own: write `run A && B`. A definition has the types its own text gives it, not those
 of its calls: without `: sbf`, `flip` would be a function of type `tau`, and the call
-`flip(i1[t])` a type error. A number over `bv[8]` stands in braces, `{ 1 }:bv[8]`: a bare
-`1` is the top of the type, all bits set, which is 255 there (see
+`flip(i1[t])` a type error. The number one over `bv[8]` stands in braces, `{ 1 }:bv[8]`: a
+bare `1` is the top of the type, all bits set, which is 255 there (see
 [`0` and `1` in bitvectors](#0-and-1-in-bitvectors)).
 
 ## Generate and compile a spec (`tau gen`, `tau codegen`, `tau compile`)
@@ -502,31 +502,43 @@ directory of other files.
 
 `tau gen --aiger <spec.tau>` writes the AIGER circuit (ASCII `aag`) of a
 controller for the spec instead, to `<spec>.aag` (`a.aag` for stdin, the `-o`
-path when given). The spec must be LTL over `bv[1]` streams whose atoms
-compare bits (`=`, `!=`, `<`, `<=`, `>`, `>=` of terms with `'`, `&`, `|`, `^`,
-the one-bit arithmetic, which is Boolean (`+` and `-` are `^`, `*` is `&`), `0` and
-`1`), (a circuit is one linear-time
-controller) and no update stream `u`, under `ltl-semantics infinite` (a
-circuit follows a strategy over infinite traces). A fixed position `x[k]` is
-read when the run reaches step k, as by `realizable`, and kept in a latch from
-then on.
-Each atom becomes a Boolean formula over the bits of its streams, a past read
-`x[t-k]` a history latch, and `ltlsynt --aiger --verify` synthesizes and
-checks the circuit; the circuit's inputs and outputs are the input and output
-streams by name. It is a correct controller, not necessarily the one `run`
-executes: where the strategy leaves an output free, `run` picks it per step
-and the circuit fixes it. When ltlsynt's verdict on the circuit's formula and
-the verdict of `realizable` differ, nothing is written, and an unrealizable
-spec has no circuit.
+path when given). The spec must be LTL over `bv[1]` streams (a circuit is one
+linear-time controller), with no uninterpreted constant and no update stream `u`,
+under `ltl-semantics infinite` (a circuit follows a strategy over infinite traces).
+The circuit is the strategy of the [direct fixpoint route](#direct-fixpoint-route):
+a latch for each bit of the number of its state and for each earlier value it
+reads, and a gate for each node of the decision diagrams of its functions. Its
+inputs and outputs are the input and output streams by name. For example, the
+circuit of `G(o1[t]:bv[1] = i1[t]:bv[1] * i2[t]:bv[1])` is one gate:
+
+```
+aag 3 2 0 1 1
+2
+4
+6
+6 4 2
+i0 i1
+i1 i2
+o0 o1
+```
+
+It is a correct controller, not necessarily the one `run` executes: where the
+strategy leaves an output free, `run` picks it per step, and the circuit makes it
+0 where it can. An unrealizable spec has no circuit. With `ltl-fixpoint-route
+off`, `ltlsynt --aiger --verify` synthesizes and checks the circuit instead, from a
+formula in which each atom is a Boolean formula over the bits of its streams;
+the spec's atoms must then compare bits (`=`, `!=`, `<`, `<=`, `>`, `>=` of terms with
+`'`, `&`, `|`, `^`, the one-bit arithmetic, which is Boolean (`+` and `-` are `^`, `*` is
+`&`), `0` and `1`), and when its verdict and the one of `realizable` differ, nothing is
+written. A fixed position `x[k]` is read when the run reaches step k, as by `realizable`.
 `--machine` beside `--aiger` builds no program: the circuit is written and a
 warning says the option is ignored.
 
 `tau gen --machine <spec.tau>` (also `tau compile --machine`) builds the
-program from the same bit game: `ltlsynt --verify` synthesizes and checks a
-Mealy machine over the stream bits, and the program plays it as a table, with
-the history copies and the bookkeeping as the machine's own state. The program
-neither synthesizes nor solves when it runs, so it needs no Spot and no
-solver at start. Like the circuit, it is a controller of the spec, not
+program from the same strategy, which it plays as a table (with
+`ltl-fixpoint-route off`, `ltlsynt --verify` synthesizes and checks the machine).
+The program neither synthesizes nor solves when it runs, so it needs no Spot and
+no solver at start. Like the circuit, it is a controller of the spec, not
 necessarily the one `run` executes: an output the machine leaves free is 0.
 A spec the `--aiger` export refuses, a pack whose bit type is not `bv[1]`,
 or a machine with more edges than `--compile-max-table-edges` gets the program
@@ -1122,8 +1134,23 @@ moves under the temporal operator of its own kind, on every trace and for
 every type:
 `all x G φ` is `G all x φ` and `ex x F φ` is `F ex x φ`, where quantifier
 elimination then decides it as any other. `all x F φ` and `ex x G φ` do not
-exchange, since the value would then depend on the step. Over a type with
-finitely many values (`bv[n]`), such a quantifier is its expansion, the
+exchange, since the value would then depend on the step. In the same way
+`all` moves to the left of `U`, `W` and `S` and to the right of `R` and `T`,
+and `ex` to the other side, when the operand it does not move to has no `x`:
+`all x (φ U ψ)` is `(all x φ) U ψ`, and `ex x (φ U ψ)` is `φ U (ex x ψ)`.
+
+No quantifier is left, for any type, when the formula says what the value is
+at the step that chooses it. `ex x (x = {3}:bv[8] && G φ)` is `G φ` with 3 for
+`x`, and so for every term that does not change in time, such as `o1[0]`. A
+stream changes, so it cannot be put under the `G`; but where the `G` asks `x`
+of a stream at every step, that stream keeps the value:
+`G(ex x:sbf (x = o1[t]:sbf && G(o2[t]:sbf = x)))` is
+`G(o1[t]:sbf = o2[t]:sbf && G(o2[t+1*]:sbf = o2[t]:sbf))`, so `o1` and `o2` are
+one constant stream. `ex x:sbf G(o1[t]:sbf = x)`, a constant output, is
+`G(o1[t+1*]:sbf = o1[t]:sbf)`, and `all x:sbf F(o1[t]:sbf != x)` is its negation.
+
+Any other quantifier over a type with
+finitely many values (`bv[n]`) is its expansion, the
 conjunction (`all`) or disjunction (`ex`) of its scope at each value:
 `all x:bv[1] F(o1[t]:bv[1] = x)` is
 `F(o1[t]:bv[1] = 0) && F(o1[t]:bv[1] = 1)`, realizable, and
@@ -1135,7 +1162,7 @@ so the formula is realizable. The expansion holds one instance per value,
 2^n for `bv[n]`, built one value at a time under the user's limits (see
 [Time and memory limits](#time-and-memory-limits)), so a wide type can reach
 a limit the user set. A quantifier over a type with infinitely many values
-that no exchange moves stays (see
+that none of this removes stays (see
 [Known LTL limitations](#known-ltl-limitations)).
 
 ### Examples
@@ -1196,7 +1223,9 @@ part is: each strategy reads the inputs and writes only its own outputs.
 
 Without the setting, `realizable` and `sat` still decide part by part first a
 formula that reads more than 8 stream positions and splits this way: one game
-over all the parts grows exponentially with their number. `run` plays the parts too, each with its own
+over all the parts grows exponentially with their number. A formula that reads a
+stream of type `qlt` is decided so whatever its size, since points that are never
+compared can stand in very many orders. `run` plays the parts too, each with its own
 data-game strategy (with a part that has none it plays the whole), and the
 check of a realizable verdict runs that same program. Parts that share an
 uninterpreted constant, a free variable or a named constant of a dense order
@@ -1262,6 +1291,11 @@ realizable G (o1[t] = i1[t+1]).
 ```
 
 Naming convention: `oN` (N = 1, 2, …) are output stream names; `iN` are input stream names.  The declaration of a stream decides whether it is system-controlled (output) or environment-controlled (input), whatever its name; a stream with no declaration takes its direction from its name: `this` and a name starting with a lower-case `i` are inputs, `u` and a name starting with a lower-case `o` are outputs, and any other undeclared name, such as `x1` or `O1`, is refused (see [Streams](#streams)).
+
+Any other name can be used once it is declared, as `lamp:sbf := out console`. It
+may start like an operator: where `Hot` is declared, `G Hot[t] = 1`, and `GHot[t] = 1`
+too, reads the stream `Hot`, and `G H ot[t] = 1`, with a space after the `H`, is the
+operator `H` over the stream `ot`.
 
 #### Finite traces (LTLf)
 
@@ -1399,8 +1433,8 @@ answers that limit. The report counts rejected strategies as
 `ltlsynt_rejected_strategies`, and the further launches of ltlsynt as
 `ltlsynt_relaunches`. The check is made once, when a strategy is
 built, never while a specification runs; it costs about 20 ms per strategy
-on small formulas. The counter-strategy that `ltl-witness` prints is not
-checked.
+on small formulas. The counter-strategy of ltlsynt that `ltl-witness` prints
+is not checked.
 
 #### Strategy size
 
@@ -1467,18 +1501,42 @@ as the game allows, not put off.
 Over [finite traces](#finite-traces-ltlf) the game has one more choice of the
 system, the step at which the trace ends.
 
+The strategy of the winner is printed when you ask for it, as an automaton in the [HOA format](https://adl.github.io/hoaf/).
+`ltl-export-strategy` prints a program of a realizable formula, with what each
+proposition stands for in its `tau-atom:` headers. `ltl-witness` and
+`explain` print the strategy with which the environment defeats every program of
+an unrealizable one. The environment picks the inputs of a step before it sees
+the outputs of that step, so its strategy reads `o1[t-1]` and earlier:
+
+```tau
+# the environment keeps i1 at 7, which no o1 exceeds
+explain G (F (o1[t]:bv[3] > i1[t]:bv[3])).
+# the environment lets i1 = 1 come exactly when o1[0] = 0 said that it does not
+explain (o1[0]:bv[1] = 1) <-> F (i1[t+1]:bv[1] = 1).
+```
+
+At step 0 a read of the step before it can have any value. Over finite traces
+the system also picks the end of the trace, with a hidden output `o__ltl_alive`
+that is 1 at each step of the trace and 0 after it. A strategy has no
+such automaton when it needs more than finitely many values or states; the line
+printed in its place says so, and the verdict stands.
+
 The parts of a formula that share no output are played as games of their own
-when `ltl-compositional` is on, or when the formula reads more than 8 stream
-positions (over infinite traces).
+when `ltl-compositional` is on, when the formula reads more than 8 stream
+positions, or when it reads a stream of type `qlt` (over infinite traces).
 
 The size of the game follows the formula, and deciding a temporal formula is
 hard in the worst case. Where the game of a formula nested deep grows large,
 Tau also tries simpler formulas, over infinite traces: a stronger one, such as
 `G q` for `p R q`, that the system can win, or a weaker one, such as `F q` for
 `p U q`, that it cannot. Each settles the answer, and a program for the
-stronger one is a program for the formula: `run` and `gen` may then use one that
+stronger one is a program for the formula. So is a program for the formula with an
+input kept at the value that is the worst for the system, where there is one:
+`G (i1[t] = 1 -> F (o1[t] = 1))` is won as `G F (o1[t] = 1)` is, whatever `i1` does.
+`run` and `gen` may then use one that
 does more than the formula asks, the same one every time unless a limit you set
-(`memory-limit`, `bv-solve-timeout`) cuts a way of finding it short. No size
+(`memory-limit`, `bv-solve-timeout`) cuts a way of finding it short. They look for a
+program that follows the inputs first, and say so when they take one that does not. No size
 makes Tau give up. Only the `time-limit` and `memory-limit` you set stop a
 command.
 
@@ -1488,9 +1546,7 @@ These go to the LTL pipeline of the next section, which runs `ltlsynt`:
 - a formula asked at the step of an update that reads an earlier step, by a
   fixed position or a past operator, whose value the run no longer gives;
 - over finite traces, a comparison of constants of type `tau` under no temporal
-  operator: they are sets of programs over finite traces there;
-- a command that asks for an output of `ltlsynt`: `ltl-export-strategy`,
-  `ltl-export-strategy-file`, `ltl-witness` or `explain`.
+  operator: they are sets of programs over finite traces there.
 
 `set ltl-fixpoint-route off` (`--ltl-fixpoint-route off`,
 `TAU_LTL_FIXPOINT_ROUTE=off`) sends every formula there. The answers are the
@@ -1507,7 +1563,7 @@ step 6 runs before steps 4 and 5, which run only when it is undecided or has
 no arena. When each atom compares a stream of its own with a constant and
 takes both truth values, `ltlsynt` on the skeleton alone decides; when
 `ltl-export-strategy`, `ltl-export-strategy-file`, `ltl-witness` or `explain`
-asks for an output of its `ltlsynt` call, that call is made before the data
+asks for a strategy of its `ltlsynt` call, that call is made before the data
 game too, and the verdict stays the data game's. Each verdict that steps 4
 and 5 give adds 1 to the count `ltl_abstraction_decided` of the report.
 Under a `time-limit` or a `memory-limit`, the data game plays on half of what
@@ -1552,7 +1608,8 @@ uninterpreted constants from that strategy, adds 1 to the count
    pure-propositional LTL skeleton φ*(d₀, …, d_{K-1}). The atoms of one type
    over the same streams that equal or complement one another share one
    variable, each read as it or its negation: over `bv[1]`, `x = 0` and
-   `x != 1` are `¬d_i` for the `d_i` of `x = 1`. The trace of the `ltl`
+   `x != 1` are `¬d_i` for the `d_i` of `x = 1`. With the direct fixpoint
+   route off, the trace of the `ltl`
    command names these variables `p0`, `p1`, …, over `qlt` as over every
    other type.
 3. `qlt` takes the same steps as every other algebra: its data game decides
@@ -1614,7 +1671,10 @@ uninterpreted constants from that strategy, adds 1 to the count
    `o1[t]:tau & { G(i1[t]:sbf & <:c>:sbf = 0) }:tau != 0`, and a class then
    exists under a condition on the constants, here `<:c>:sbf = 0`, which
    holds or fails for the whole play, as a comparison of constants alone
-   does), a region is a BDD over codes of those
+   does), or has an atomless type (`sbf`, `qint`, `hsb`, `tau`) read through
+   comparisons of terms (`o1[t] = o1[t-1] | i1[t]`, `o1[t] & i1[t] != 0`),
+   where at most 8 values are read together (a code then says which cells of
+   the Venn diagram of those values are empty), a region is a BDD over codes of those
    values; otherwise, or when the codes take more than 1024 BDD variables,
    or when the nodes the regions still need outgrow its node limit (nodes
    no region needs any more are freed as the table fills), a region is a
@@ -1625,7 +1685,7 @@ uninterpreted constants from that strategy, adds 1 to the count
    without them after (4) and (5), and for the game of a program (`tau gen`
    and `tau compile`) at once, in a table only the limits bound: a
    bitvector of up to 64 bits takes its bits, a constant of any width is
-   read bit by bit, a class code tells apart any number of comparisons,
+   read bit by bit, up to 16 sets are read together, a class code tells apart any number of comparisons,
    and every comparison is tabulated or blasted however many values it
    reads.
 
@@ -1848,7 +1908,7 @@ tau --time-limit 120 -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-alg` | `auto` (the default abstraction and the data game) | Deprecated. `A`, `B` and `D` print a one-time warning, have no effect and route as `auto`. Any other word is an error. |
 | `ltl-refinement-rounds` | 0 | No effect: the ABA-oracle refinement rounds of one realizability check are not capped; only the time or memory limit stops them. |
 | `ltl-self-check-steps` | 0 (off) | Steps of the run that checks a realizable verdict, whichever procedure gave it (off by default: it runs when asked for, with `--ltl-self-check-steps N`, `set ltl-self-check-steps N` or `TAU_LTL_SELF_CHECK_STEPS`, and in the tests, whose harness sets 64): `realizable` on every route, `sat` (the satisfiability of a specification is its realizability), and the folding of `-ψ`. The program `run` makes of the specification is run on generated inputs (`0` or `1` of each input type and, for the atomless input types (`sbf`, `qint`, `hsb`, `tau`), also values strictly between 0 and 1, chosen deterministically from the same fixed seed). A top-level clause the run violates, a run that stops before its last step (a step with no solution, say), or a program the check cannot build makes the answer an internal error: Tau contradicts itself, since the program the verdict promises does not keep the specification, and the error asks for a bug report. One program that cannot be built is no finding: that of a verdict decided part by part, on the parts of a conjunction that share no output, which `run` refuses (an unsupported operation): as a program it cannot express, or as a game whose strategy fails `ltl-verify-strategy` with every construction of ltlsynt. The program of each part is then run instead; with no finding in any, the verdict stands, and a warning says that `run` refuses the program of the whole. A time or memory limit met during the check (`nlang-http-timeout` among them) gives that limit's own error. A program or setting the run needs that is missing or not set up here (`ltlsynt`, the key of the nlang oracle) is no finding either: the verdict stands, and a warning says that it was not checked, or on which steps it was, and what was missing. The run plays the strategy of the verdict's data game, without solving that game again. The game builds that strategy after its verdict, so building it changes no verdict: a strategy that does not fit (the node table of the codes, the budget of a bitvector question) leaves the verdict as it is, the check does not run, and a warning says what stopped it. A game won on formulas that keep their quantifiers gives its strategy over bitvectors, played online. A T that is the satisfiability of a specification that reads no input, taken when the LTL pipeline gives no verdict (`realizable F(o1[t]:bv[1] = 1 && all x:bv[8] (x * <:c>:bv[8] = {0}:bv[8]))`, whose quantifier reads an uninterpreted constant), rests on no strategy: `run` may have no program for it, and a program that cannot be built is no contradiction of a right T, so the verdict stands, the check does not run, and a warning says so. `sat` of such a formula answers the same way; a T of `sat` that the LTL pipeline gives is checked as `realizable` checks it. A program `run` does not build because it refutes the specification (it is unsat, or unrealizable) still makes the answer the internal error. Any other strategy is synthesized again by the interpreter of the run. A formula that looks back as many steps as the check runs, or more, is not checked: the clause that reads that far starts after the last step. The check then builds no program, and a warning names the lookback, the steps and this option (`sat F(o1[t-800]:bv[1] = 1)` looks 800 steps back; `set ltl-self-check-steps 801` checks it). Nor is a formula that reads a stream at a fixed step before step 0, which `run` refuses and only the zero test of a constant of type tau decides: the check builds no program, and a warning says so. 0 = no check. |
-| `ltl-compositional` | off | Decide and run the parts of a conjunction that share no output each for itself (see [Compositional synthesis](#compositional-synthesis)). Without it, `realizable` and `sat` still decide part by part first a conjunction that reads more than 8 stream positions. |
+| `ltl-compositional` | off | Decide and run the parts of a conjunction that share no output each for itself (see [Compositional synthesis](#compositional-synthesis)). Without it, `realizable` and `sat` still decide part by part first a conjunction that reads more than 8 stream positions or a stream of type `qlt`. |
 | `overflow-warnings` | on | Warn after a realizability check where a run reaches an operation without an exact value (see [Overflow warnings](#overflow-warnings)). |
 | `ltl-window-max-paths` | 0 | No effect: the strategy paths the multi-step window oracle examines per check are not capped; only the time or memory limit stops it. |
 | `program-set-max-disjuncts` | 64 | Intersections a specification with `|||` (or a term of type tau with `\|`) is decided as, one by one: `(A \|\|\| B) &&& C` is nonempty when `A &&& C` or `B &&& C` is. An expression with more intersections is decided as one specification (0 = never split). |
@@ -1857,8 +1917,8 @@ tau --time-limit 120 -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-max-observations` | 0 | No effect: the observation props whose impossible joint values the synthesis skeleton assumes away are not capped, however many there are; only the time or memory limit stops the feasibility checks. |
 | `ltl-mealy-max-states` | 0 | No effect: the Mealy view of a program's strategy (`tau gen` / `tau compile`) is not bounded; only the time or memory limit stops it. |
 | `ltl-mealy-max-edges` | 0 | No effect, as `ltl-mealy-max-states`. |
-| `ltl-witness` | off | On UNREALIZABLE, print an environment counter-strategy (HOA) to stderr. This works only when the UNREAL verdict comes from `ltlsynt`, not from an earlier rejection in tau. When ltlsynt does not solve the counter-strategy game, a `none:` line gives the reason instead. ltlsynt finds it on the propositional abstraction, so it prints only once the verdict is UNREALIZABLE; an UNKNOWN verdict whose abstraction had one prints a single `none:` line. |
-| `ltl-export-strategy` | _empty_ | `hoa` prints the winning-strategy HOA to stderr. `dot` prints Graphviz dot, or HOA when `autfilt` is not available. Any other word is an error. |
+| `ltl-witness` | off | On UNREALIZABLE, print a strategy of the environment that defeats every program (HOA) to stderr, after what each of its propositions stands for. A specification with no model prints `any inputs`. When the environment's strategy is no finite automaton, a `none:` line gives the reason instead. The [LTL pipeline](#realizability-algorithm) prints one only when the verdict comes from `ltlsynt`, on the propositional abstraction, and only once the verdict is UNREALIZABLE; an UNKNOWN verdict whose abstraction had one prints a single `none:` line. |
+| `ltl-export-strategy` | _empty_ | `hoa` prints the winning-strategy HOA to stderr. `dot` prints it in Graphviz dot. Any other word is an error. |
 | `ltl-export-strategy-file` | _empty_ | A path. tau also writes the HOA strategy to that file on success, after the self-check of the verdict. A verdict that rests on several strategies (the parts of a conjunction decided part by part) writes them all, as one HOA stream. |
 | `spot-bin` | _empty_ | A directory searched for `ltlsynt`, `autfilt`, `ltlfilt` and `ltl2tgba` before the Spot folder of an installed package and the `PATH`. On a REPL line a path that contains a dot must be quoted: `set spot-bin "/path/.tau/x"`; unquoted, the `.` ends the command and the rest runs as a new statement. |
 | `ltl-simplification` | _ltlsynt default_ | Given to `ltlsynt --simplify=`: `no`, `bisim`, `bwoa`, `sat`, `bisim-sat` or `bwoa-sat` (`none` is read as `no`). Any other word is an error. The SAT levels minimise the strategy ltlsynt found; they do not search for the smallest strategy. Spot 2.16 ends every SAT level with exit code 2 after a warning about unused internal options; tau then reads the verdict ltlsynt printed before it. |
@@ -2052,12 +2112,15 @@ read one, and `TAU_CHARVAR=false` changes nothing. A bad value in a variable is
 an error, and tau exits with 1. A count above the largest value it holds is an
 error too, never a wrapped value. Zero is a value, not an absence. For every
 cap here it means unlimited, and for a timeout it means no limit, unless the
-text or the table says otherwise. Two variables belong to no option, both
+text or the table says otherwise. Three variables belong to no option, all
 hooks of the tests: `TAU_TEST_DATA_GAME_MAX_NODES` caps the node table of
 the data game (0, the default, leaves the table its own caps), and a value
 that is no count is an error too; `TAU_TEST_DATA_GAME_NO_FORMULAS=1` plays
 the data game on codes alone, so a game they leave undecided goes to the
-abstraction, and a value other than `0` or `1` is an error.
+abstraction, and a value other than `0` or `1` is an error;
+`TAU_TEST_DATA_GAME_TURNS=NODES,WORK,GROWTH` sets the first turns in which the
+data game tries codes and formulas and how the turns grow, and `0` plays none:
+it changes the time of an answer, never the answer.
 
 An algebra declares its own options, named `<ba>-<option>`. They exist when
 that algebra is in the pack. `qlt` declares the retired `qlt-t3-cap`
@@ -2320,9 +2383,12 @@ this section).
    1) until (o2[t] = 1)` is `T`. Over `always sometimes` and `sometimes
    always` with any formula in them, 3 applies.
 9. **Refused as not supported yet** beside a read back: a quantifier with a
-   temporal operator in its scope, and a call of a definition whose body
-   reads back, or whose body reads a stream at a relative step or holds a
-   time constraint in a formula that reads back. Write such calls out.
+   temporal operator in its scope, and a call without its index that asks for
+   the fixpoint of a recurrence whose body reads back, or whose body reads a
+   stream at a relative step or holds a time constraint in a formula that
+   reads back. Any other call of such a definition is written out first, so
+   `p(x) := o1[t-1] = x. sat (G ([t > 0] -> p(0))) && o1[0] = 1` is `F`, as
+   the formula typed without the call is.
 
 A forward read does not change the start. The `always` statements of a
 formula are read later together, by the furthest forward read among them,
@@ -2395,10 +2461,11 @@ statement is asked from step 1 on.
   [Realizability algorithm](#realizability-algorithm)):
   `realizable F(all x:bv[8] (o1[t]:bv[8] * x = i1[t]:bv[8] * x))` is T, as
   `o1[t] = i1[t]` meets it. One with a temporal operator in its scope is
-  moved under that operator or expanded over the values of a `bv[n]`
+  moved under that operator, replaced by the value the formula names, or
+  expanded over the values of a `bv[n]`
   variable (see [Semantics](#semantics)), and is then decided. Over any other
   type (`qlt`, `sbf`, `tau`, ...), with a temporal operator in its scope
-  that no exchange moves it under (`G(all x:sbf F(i1[t]:sbf = x))`), or
+  where none of this applies (`G(all x:sbf F(i1[t]:sbf = x))`), or
   reading a fixed step or an uninterpreted constant, it has no proposition,
   and no verdict is given: the command reports that the skeleton has no
   proposition for it and that realizability could not be decided, or, for one
@@ -3526,19 +3593,30 @@ o1[2] := 255
 
 An input takes every form a formula takes, `{ 300 }`, `{ #x12c }`, each with
 or without its type, `{ 300 }:bv[24]`, and the bare `300`, `#x12c` and `#b101`
-besides. A formula takes a number in braces only: a bare `300` there is a syntax
-error that names the braced form. A type needs the braces in both, so
-`300:bv[24]` is refused. A value too wide for its stream is refused, never cut.
+besides. A formula takes a bare `300` too, but bits in braces only, `{ #x12c }`. An
+input with a type needs the braces, so `300:bv[24]` is refused there. A value too
+wide for its stream is refused, never cut.
 
 A bare `1` in the formula is still all ones: `G((i1[t]:bv[8] = 1) ?
 (o1[t]:bv[8] = {1}:bv[8]) : (o1[t]:bv[8] = {0}:bv[8]))` writes `{ 1 }` for the
 input `255` and `0` for the input `1`.
 
-Prefer braced constants (`{ #x01 }`, `{1}:bv[8]`) whenever a number is
-intended, and read a bare `1` in a printed formula as "all ones". Any other
-bare numeral is a syntax error: write `{255}:bv[8]`, not `255`. The
-saturating idioms below rely on this: `i1'` is `2^w - 1 - i1` because the
-complement is taken against the all-ones top.
+Tau warns about a bare `1` at `bv[n]`, `n > 1`, that stands where a number is
+likely meant: beside `+ - * / % << >> & | ^`, `min` or `max`, in an order, in a
+call, and in an equation with a term that is no Boolean combination, as in
+`x:bv[3] = 1` or `x >> 1`, a shift by 7. In `x | x' = 1` the top is meant and
+nothing is said. `0'` and `1:bv[3]` write all ones without the warning.
+
+Every other number needs no braces: `x + 5`, `255:bv[8]` and `10` are
+`x + {5}`, `{255}:bv[8]` and `{10}`. **Only the number one does**: `x + 2` adds two and
+`x + 1` adds `2^n - 1`, so write `x + {1}`, and read a bare `1` in a printed
+formula as "all ones". A number takes its type from what stands beside it, or as the
+argument of a call from the parameter, `f(2)` with `f(x:bv[8]) := x < 5`, as a constant
+in braces does, and is refused where nothing gives one: `n x = 5` asks for
+`5:bv[8]` or `x:bv[8]`. A product with a number needs its sign: `x y` is `x & y`, but
+`x 5` and `5x` are syntax errors, write `x & 5`, and `x5` is a variable. The
+saturating idioms below rely on the top: `i1'` is `2^w - 1 - i1` because the
+complement is taken against all ones.
 
 `min` and `max` are call-style builtins, defined for `bv[n]`, `int[n]` and
 `float[e,p]` only: using them on operands of any other type is a type-resolution
@@ -3582,7 +3660,8 @@ in two's complement. Its values are the bit vectors of `bv[n]`, read otherwise:
 the bits `1001` are 9 in `bv[4]` and -7 in `int[4]`.
 
 **Constants.** A decimal is the number, with a minus sign when it is negative,
-and must be in the range of the type: `{-8}:int[4]` to `{7}:int[4]`. Binary
+and must be in the range of the type: `{-8}:int[4]` to `{7}:int[4]`. From 2 on it
+needs no braces, `x:int[4] < 7`; a negative one does, as a term has no sign. Binary
 and hexadecimal digits are the bits: `{#b1111}:int[4]` is -1. `0` is the
 number 0. A bare `1` would be the top of the algebra, all ones, which is the
 number -1 here, so it is refused: write `{1}` for the number one and `{-1}`,
@@ -3663,7 +3742,8 @@ in force (below). `{inf}`, `{-inf}` and `{nan}` are the infinities and the NaN
 ("not a number") that the operations give. `{0x1.8p1}:f32` is a number in C's
 hexadecimal notation, here 3.0, and is refused when the type does not hold it
 exactly. `{#x3fc00000}:f32` gives the bits, here those of 1.5: every pattern can
-be written so. A decimal beyond the largest value is refused: write `{inf}`. `0`
+be written so. A decimal without sign and exponent needs no braces, `1.5:f32` or
+`x + 0.25`. A decimal beyond the largest value is refused: write `{inf}`. `0`
 is `+0.0`. A bare `1` would be all ones, a NaN, and is refused: write `{1.0}`. A
 value prints as the shortest decimal that reads back as itself, and a NaN other
 than `{nan}` as its bits.
@@ -5226,9 +5306,10 @@ not a Boolean algebra: its quantifiers are decided by qlt's own elimination
 (`qlt_omcat_qe`), not by the Boolean-algebra pipeline.
 
 A `qlt` value is one rational number.  A constant is a rational, for
-example `{1/2}:qlt`, or a name in braces.  A number is written in braces;
-only `0` and `1` are written bare, as the rationals 0 and 1 (`x:qlt < 1/2`
-is a syntax error):
+example `{1/2}:qlt`, or a name in braces.  A number, and a quotient of two,
+needs no braces: `x:qlt < 1/2`, `x = 5` and `x = 0.45`, and here `0` and `1` are
+the rationals 0 and 1.  A negative one and an exponent do, and under `overflow
+off` a quotient does too:
 
 ```
 { 1/3 }:qlt            # the rational 1/3
@@ -6666,19 +6747,19 @@ builtin bitvector operations (see [Bitvectors](#bitvectors)): a two-argument
 call `min(x, y)` or `max(x, y)` always denotes the builtin, never a
 user-defined function of the same name. The names of the other builtin
 operations on numbers, `neg` and `abs`, and `sqrt`, `floor`, `isnan` and the others of
-[Floating point](#floating-point), are not reserved: a function you define with
-such a name and as many arguments as the call has is what the call means, as in
-`neg(x:sbf):sbf := x'`, and the builtin is meant where there is none. A
-predicate of such a name, as in `neg(x) := x = 0`, is not found by a call yet;
-give it another name.
+[Floating point](#floating-point), are not reserved: a function or a predicate you
+define with such a name and as many arguments as the call has is what the call
+means, as in `neg(x:sbf):sbf := x'`, and the builtin is meant where there is none.
+As for any name, it may be defined after the definitions that call it, if the
+builtin takes the types they give it; otherwise they are refused until it is.
 The prefix temporal operator words `G`, `F`, `O`, `H`, `always`,
 `sometimes`, `once` and `historically` are reserved too: `G(p(x))` is the
 operator `G` over the formula `p(x)`, the same as `G (p(x))`, and a
 definition named by one of these words is refused. Only these exact words are
 reserved: a name that merely starts with one, such as `Ok`, `Above` or
-`alwaysOn`, is an ordinary name, and `Ok(1)` calls it. A stream is the
-exception: `Ok[t]` is read as the operator `O` over `k[t]`, so give a stream a
-name that starts with none of these words.
+`alwaysOn`, is an ordinary name, and `Ok(1)` calls it, in a term too, as
+`Ok(1) = 0`, where a function `Ok` is defined. In the same way `Ok[t]` is the
+stream `Ok` where that is declared, and else the operator `O` over `k[t]`.
 
 Tau keeps some stream names for its own outputs, and `run` and a stream
 definition refuse a specification that uses one: names starting with `w_`, `o__ltl_s`, `o__ltl_ms`, `o__ltl_ctr`, `o__zero_`, `_e` or `_f`,
@@ -7566,7 +7647,10 @@ replaced since no longer counts) and an ADT type. A stored formula (`%1`)
 keeps the types written in it. After `sat G o[t]:bv[1] = 0`,
 `sat G (o[t] != 0 && o[t] != 1)` reads `o` with the default type, as in a
 fresh session; after `o : bv[1] := out console` it reads `o` as `bv[1]`. A
-declaration without a type (`o := out console`) gives the stream none.
+declaration without a type (`o := out console`) gives the stream none. A
+stream read without a type by a later line is of the default type then, and Tau
+says so once when an earlier line had it with another one: `o1 is read as tau
+here; in an earlier command it was sbf`.
 
 ## **Memory related commands**
 
@@ -7828,28 +7912,28 @@ prints the error.
 
 * `explain <repl_memory|tau|term>`: says why a specification is unrealizable. It
   prints the unrealizable core, then the environment's counter-strategy
-  against the core: the Moore machine ltlsynt finds for the negated core, over
-  props it names with their atoms (`p0 := i1[t]:bv[1] = 0`). A core with no
-  model loses for the system whatever the inputs: its counter-strategy is
-  `any inputs`. A core the data game or the
-  safety pipeline decides otherwise has no counter-strategy to print, as the
-  data game builds a strategy for the system only and the fixpoints of the
-  safety pipeline build none; `no counter-strategy:` says which of them
-  decided it. When ltlsynt decides the core but gives no strategy for the
-  negated game, it prints `no counter-strategy:` and why: ltlsynt found that
-  game unrealizable, or did not solve it. A time limit met there ends the
-  command with that limit's error.
+  against the core: an automaton over props it names with their atoms
+  (`p0 := i1[t]:bv[1] = 0`), which picks the inputs of a step from the outputs
+  before that step. A core with no model loses for the system whatever the
+  inputs: its counter-strategy is `any inputs`. When there is none to print,
+  `no counter-strategy:` says why: the environment's strategy is no finite
+  automaton, or the core went to the [LTL pipeline](#realizability-algorithm),
+  whose data game and safety fixpoints build none, and ltlsynt gave none. A
+  time limit met there ends the command with that limit's error.
 
-* `ltl <repl_memory|tau|term>`: prints the full LTL(ABA) translation pipeline for a
-  formula containing LTL operators (`F`, `G`, `U`, `R`, `W`, `S`, `T`).  Shows
-  the data atom extraction, propositional skeleton (with the temporal testers
-  of `S` and `T`), the first ltlsynt round, its HOA strategy automaton and the
-  ABA oracle feasibility checks of its edges, and how `run` executes the
+* `ltl <repl_memory|tau|term>`: prints how a formula with temporal operators is
+  decided, and the verdict `realizable` gives. Where the
+  [direct fixpoint route](#direct-fixpoint-route) decides it, that is the
+  comparisons the formula reads (`p0`, `p1`, ...), the game (its positions, who
+  moves at each and with which priority, and the condition of each move) and
+  the finite machine of the strategy that wins it, or that the environment
+  wins. The parts of a conjunction that share no output have a game each. For
+  what goes to the [LTL pipeline](#realizability-algorithm) it prints the data
+  atoms, the propositional skeleton (with the temporal testers of `S` and
+  `T`), the first ltlsynt round, its strategy automaton and the feasibility
+  checks of its edges; the trace says so when the verdict differs from the
+  first round's. The last lines before the verdict say how `run` executes the
   formula: the synthesized safety formula, or the strategy of the data game.
-  It explains the formula `realizable` decides, with the same always part and
-  warm-ups, and prints the verdict `realizable` gives. That verdict may come
-  from the data game or from later refinement rounds; the trace says so when
-  it differs from the first round's.
 
 # **Web IDE**
 

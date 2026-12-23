@@ -103,11 +103,62 @@ much, until one is done.
 **When a game is large, a neighbour may answer.** If a *stronger* formula is won, so
 is the formula, by the same program; if a *weaker* one is lost, so is the formula.
 `G q` for `p R q` is stronger, `F q` for `p U q` is weaker, and such a formula often
-has a tiny game. The search spends a fixed share of the work on neighbours and the
+has a tiny game. Two neighbours are asked first, also when the formula's own game is
+made but has more than 64 vertices and theirs is at most half as large: every goal met
+at once (`q` for `p U q`), and every wait allowed to last for ever (`p W q`). Neither
+has a state for what is still waited for. After them the search changes one operator at
+a time. It spends a fixed share of the work on neighbours and the
 rest on the formula itself, so it costs at most a constant factor and every answer
 is exact. A program found this way may do more than was asked. For a program the
 formula's own game therefore gets 64 times more work before a neighbour is tried
-than for a verdict.
+than for a verdict, and is played whatever its size once it is made.
+
+**What is still asked can be bits instead of vertices.** A game with a vertex for
+each set of open requests has 2^n of them for n requests, and most of those vertices
+have the same moves. The flags of step 2 can also be hidden outputs `o__bit<n>`, each
+fixed by its own equation and read one step back. The game then has only the vertices
+of the goals, and the data game holds the sets of requests in its decision diagrams,
+where the sets that behave alike share nodes. A formula whose explicit game has at
+most 64 vertices keeps it, since a small game is faster without the extra variables.
+Above that the game with bits is tried within a fixed amount of work, before the
+neighbours. A run plays it too; its strategy keeps the bits to itself, so they are in
+no output and no memory of the run. A machine (`gen`, `compile`, an exported circuit)
+is built from the explicit game, since it would have a state for each value of the
+bits, and so is the plan of an update.
+
+**The order of the variables is the order of the formula.** The data game's diagrams
+can be small in one order and huge in another. What one rule of a specification reads
+stands together in its text, so the streams are ordered as the formula reads them,
+and a bit `o__bit<n>` comes as soon as the streams that set it are there. In a gate of
+nine rules under one `allow[t] <-> (rule 1 && ... && rule 9)` this took a sixth of
+the memory of an order with `allow` and all the rules' outputs first.
+
+**Points of an order are related only where something compares them.** A value of
+type `qlt` is known by how it stands to the other values and constants of the window.
+That all these relations together are an order is a condition on every three points,
+and over ten points it no longer fits in memory. Forgetting a value only needs the
+points it is compared with, which are then related to each other. Orders that agree on
+the points they share are parts of one order, so nothing else can go wrong
+(`order_extends`). A program picks its move by a walk of the region that keeps the order
+found so far and leaves a branch that contradicts it (`pick_move`). It places the values
+nothing compares after that. The walk makes no nodes, so a long run does not grow the table.
+
+**A step tests the goals it meets one after the other.** Of n goals a step can meet
+any set, and an edge for each set would be 2^n of them. What the game needs is only
+which goal the play waits for next (the leaf of the Zielonka tree), so each vertex
+asks for the goals in the order its leaf does and has one edge for each outcome.
+
+**A stream that one value decides is played at that value.** In `G (i1[t] = 1 ->
+F (o1[t] = 1))` the environment loses nothing by playing `i1[t] = 1` at every step,
+so the same player wins `G F (o1[t] = 1)`, which has no state for a pending
+request; with n requests that is a state for each set of them. The rule asks for an
+input (for a verdict also an output) with one value that is the worst (the best) in
+*all* the comparisons that read it, each of them of this stream alone. `ltlsynt`
+does the same with propositions; here two comparisons of one stream depend on each
+other, so a solver is asked whether the value exists. The comparisons are decided
+when the formula is lowered, not in its text: a clause starts at its deepest
+lookback, and a read that is gone would move that start. A program found so
+answers requests that were not made, so its own game is tried first here too.
 
 **Work is counted, never timed.** The choice between descriptions, neighbours and
 orders depends on the formula alone, so the same specification gives the same
@@ -120,11 +171,37 @@ made only when a letter needs it.
 
 **Finite traces are infinite traces with an end.** A hidden output `alive` holds up
 to the last step. Reading this into the formula once was simpler than a second game,
-and the system chooses the end, as LTLf wants.
+and the system chooses the end, as LTLf wants. What a formula asks of its end is asked
+of one step, so all of it is one event there: `F p`, `G q` and their Boolean
+combinations do not wait for the end each on its own. The only game beside the
+formula's own is the one with bits. A stronger or weaker neighbour is not asked, since
+it could ask something after the end.
+
+**A set of programs is a formula like any other.** Its compiled form
+([tau_algebra.md](tau_algebra.md)) has hidden outputs, some with a value chosen before
+step 0. The game picks the values before step 0 like the outputs of a step, so nothing
+more is needed.
+
+**The strategy of the environment is a program of another formula.** The data game
+builds the strategy of the system only. Where the system loses, the environment
+wins, and what it plays is a program for the negated formula with inputs and outputs
+swapped (`environment_specification`). The environment picks the inputs of a step
+before it sees the outputs of that step, while a program reads the inputs first. So
+in the swapped formula each output comes one step later, all it says of step t is
+asked at step t + 1, and each clause starts one step later than in the original:
+a clause that started where its reads allow would read the output of a step that
+never was. One solver and one kind of machine then serve both players, and a game
+that neither player wins would show at once as an internal error. Over finite traces
+the formula is first read over infinite ones, and `alive` is an input for the
+environment.
 
 **Parts that share no output are games of their own** when the formula reads more than
 8 stream positions (`o1[t]` and `o1[t-1]` are two) or `ltl-compositional` is on. One
-game over all parts is their product. The route plays the parts only when it has a
+game over all parts is their product. Plain `always` parts need no strategy and are
+one game together, unless a part reads points of a dense order (`qlt`): the data game
+tells apart every order its points can stand in, and points of two parts, which are
+never compared, would stand in all of them. Such parts are always games of their own:
+five outputs that each copy an input took a gigabyte as one game. The route plays the parts only when it has a
 game for each of them. Otherwise the pipeline decides part by part, and asks the
 route again for each.
 
@@ -146,15 +223,15 @@ route again for each.
 
 What the route leaves to the pipeline of [temporal_decisions.md](temporal_decisions.md):
 
-- a temporal operator under a quantifier over infinitely many values. `ex x G(o1[t] =
-  x)` may choose `x` after seeing the whole trace, and a constant is chosen before it,
-  so no game of this kind is known for it;
+- a temporal operator under a quantifier over infinitely many values, unless the
+  formula names the value at the step that chooses it, as `ex x G(o1[t] = x)` does
+  (then `x` is `o1[t]` there, and `o1` keeps it). In general `x` may be chosen after
+  seeing the whole trace, and whether a formula of this kind is realizable is
+  undecidable;
 - a decision that reads a step before its start whose value is not known, and a
   finite trace asked from a later step;
 - over finite traces, a comparison of `tau` constants under no temporal operator;
-- free variables and calls that are not expanded;
-- the outputs that only `ltlsynt` gives (`ltl-witness`, `explain`, the exported
-  strategy).
+- calls that cannot be written out (a recursion that does not end).
 
 For very deep nestings (eleven temporal operators and more, most of them untils in
 untils) `ltlsynt` can still be faster: it makes one small automaton of the whole

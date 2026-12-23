@@ -14,7 +14,7 @@
 // Every formula of these operators has such a game, a past operator over a
 // future one included. The formula over finite traces is read as one over
 // infinite traces first (fixpoint_reading.h). What goes whole to the LTL(ABA)
-// pipeline are calls, free variables and the outputs only ltlsynt gives.
+// pipeline are calls and free variables.
 
 #ifndef __IDNI__TAU__FIXPOINT_ROUTE_H__
 #define __IDNI__TAU__FIXPOINT_ROUTE_H__

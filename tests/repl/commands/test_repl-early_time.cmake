@@ -509,15 +509,11 @@ add_repl_test(early_time-explicit_refuses_unused_lookback_argument
 	"explicit h(x):=[t=0]. F h(o2[t-1])"
 	"${_calls}h\\(o2\\[t-1\\]\\)${_calls_end}"
 	FAIL_REGEX "${_after_refusal}" NO_TRACE)
-# the control: the verdict today. Every statement starts at step 0, and a
-# call whose body holds a time constraint beside a read before the current
-# step is not decided yet: the calls are to be written out. Written out,
-# the formula is F [t = 0] (the argument is unused), which holds (T on
-# 953b123fa too).
+# the control: the verdict today. The call is written out before the start
+# at step 0, which leaves F [t = 0] (the argument is unused).
 add_repl_test(early_time-unused_lookback_argument_verdict_today
 	"sat h(x):=[t=0]. F h(o2[t-1])"
-	"not supported yet when the formula or the body reads before the current step[^\n]*write the calls out"
-	NO_TRACE FAIL_REGEX "%[0-9]+: ")
+	"%1: T[\r\n]" NO_TRACE)
 add_repl_test(early_time-unused_lookback_argument_written_out_verdict_today
 	"sat F [t=0]" "%1: T[\r\n]" NO_TRACE)
 # eighth review, each with today's verdict and that of 953b123fa's print:

@@ -557,7 +557,7 @@ option_name            => (alnum | '-')+.
 # `set nlang-endpoint "https://api.anthropic.com/v1"`. Empty quotes give
 # the empty text. A quoted value holds no '"', so it ends at its closing
 # quote, before the next command of the line.
-option_value           => (alnum | '.' | '-' | '_' | ':' | '/')+
+option_value           => (alnum | '.' | '\x1c' | '-' | '_' | ':' | '/')+
                         | '"' (printable & ~'"')* '"'.
 
 # command arguments
@@ -637,7 +637,8 @@ fm_or_term     => wff | bf.
 # remove all terminals except those we need after parsing
 @trim all terminals except children of
         sym, digits, integer, type_name, new_type_name, type_ref_name,
-        source, capture, var_name, io_var_name, uconst_name, file_name,
+        source, bare_number, capture, var_name, io_var_name, uconst_name,
+        file_name,
         ctnvar, option_name, option_value, type_name, member_name.
 
 # inline intermediate nodes and eliminate parenthesis
@@ -742,3 +743,61 @@ help_arg               => rounding_sym.
 # text spells it like a call of a definition, `f(x)`; the tree holds it as a node
 # of its own below bf_ref, so that nothing takes it for one.
 unreachable            => application.
+
+# Names that the text or the session gives to its own things and the grammar
+# reads otherwise: a declared stream that starts like an operator, `Hot` in
+# `G Hot[t] = 1`, and a definition with the name of a builtin operation on
+# numbers, `neg(x) := x = 0`. The first letter of such a name is replaced by a mark
+# before the parse, so that it is read as the name only (src/declared_names.h,
+# which lists the letters in the order of these marks). They stand in the two
+# rules themselves, since the characters of any other nonterminal are trimmed. No
+# text holds them.
+io_var_name            => ('\x01' | '\x02' | '\x03' | '\x04' | '\x05' | '\x06'
+                           | '\x07' | '\x08' | '\x0e' | '\x0f' | '\x10' | '\x11'
+                           | '\x12' | '\x13' | '\x14' | '\x15' | '\x16' | '\x17'
+                           | '\x18' | '\x19' | '\x1a')
+                          (alnum | '_')*.
+sym                    => ('\x01' | '\x02' | '\x03' | '\x04' | '\x05' | '\x06'
+                           | '\x07' | '\x08' | '\x0e' | '\x0f' | '\x10' | '\x11'
+                           | '\x12' | '\x13' | '\x14' | '\x15' | '\x16' | '\x17'
+                           | '\x18' | '\x19' | '\x1a')
+                          (alnum | '_')*.
+
+# A number needs no braces: 5, 255:bv[8] and 0.5 are the constants {5}, {255}:bv[8]
+# and {0.5}. A bare 0 or 1 is no number but the bottom or the top of its algebra,
+# bf_f or bf_t. The '.' in a number is marked before the parse, as the names above
+# are, so that no '.' that ends a definition or a command is taken for it.
+#
+# A number is an operand of every operator but of a product without a sign: x5 is a
+# variable, and `x 5` and `5 x` are syntax errors, or `x = 5 6` would be x = 5 & 6
+# and a misspelled `runn 2 steps o1[t] = 0` a formula. So it is no bf_factor, and
+# bf_and_level, the right side of a product, has none in front: a product that
+# starts with a number is a bare_and. The tree holds bare_factor and bare_level as
+# bf, and the others as what they are with braces (tau_tree_from_parser).
+bare_number            => digit digit+ | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9'
+                        | digit+ '\x1c' digit+.
+bare_constant          => bare_number [ typed ].
+bare_neg               => bare_factor _ "'".
+bare_factor            => bare_constant | bare_neg.
+bare_level             => bare_term.
+bare_and               => bare_factor _ '&' _ (bf_and_level | bare_level).
+bare_term              => bare_constant | bare_neg | bare_and.
+@inline bare_term.
+bf_and                 => bf_factor _ '&' _ bare_level.
+bf[general]            => bare_term.
+bf_add_level           => bare_term.
+bf_mul_level           => bare_term.
+bf_nor_level           => bare_term.
+bf_xnor_level          => bare_term.
+bf_nand_level          => bare_term.
+bf_or_level            => bare_term.
+bf_xor_level           => bare_term.
+bf_xor_first           => bare_term.
+bf_and_first           => bare_term.
+bf_cast_oprnd          => bare_constant | bare_neg.
+bf_text_operand        => bare_factor.
+bf_open_first          => bare_factor _ ('|' | '^' | '&') _ bf_open_first.
+
+# The ':' of a type in a text with a conditional, marked before the parse: in
+# `a ? r = {2}:bv[2] : r = {3}` it is not the ':' of the conditional.
+typed                  => _ '\x1d' _ type_ref.

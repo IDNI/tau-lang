@@ -2109,7 +2109,9 @@ static tref tau_constant_with_main(tref b, tref main) {
 				BA(x.nso_rr.rec_relations, main));
 	}, cst);
 	if (!out) return nullptr;
-	return build_bf_ba_constant<node>(*out, tau::get(b).get_ba_type());
+	// the `bf` around a literal of an expression has no type of its own
+	return build_bf_ba_constant<node>(*out,
+		get_ba_type_id<node>(tau_type<node>()));
 }
 
 // The term of the tau constant @p b when its value is an expression over
@@ -5267,7 +5269,8 @@ struct data_game_step_provider : step_provider<node> {
 				// output no solution names: a point of a dense order, whose
 				// typed 0 has no place among the others. No comparison of
 				// the update depends on it (decide_missing_reads_)
-				if (!v && (!known || unread(x.name, at)))
+				if (x.own) v = build_bf_f_type<node>(x.tid);
+				else if (!v && (!known || unread(x.name, at)))
 					v = input_before_start<node>(x.tid,
 						pack_type_is_dense_order<node>(x.tid));
 				if (!v) return std::nullopt;
@@ -14770,7 +14773,8 @@ result<typename interpreter<node>::update_plan>
 						: build_out_var_at_n<node>(x.name, at, x.tid));
 					if (it != played.end()) v = it->second;
 				}
-				if (!v && (!known || unread(x.name, at)))
+				if (x.own) v = build_bf_f_type<node>(x.tid);
+				else if (!v && (!known || unread(x.name, at)))
 					v = input_before_start<node>(x.tid,
 						pack_type_is_dense_order<node>(x.tid));
 				if (!v) return std::nullopt;
@@ -18845,50 +18849,7 @@ result<std::string> interpreter<node>::accumulator_state(const std::string& name
 template <NodeType node>
 std::string interpreter<node>::visualise_mealy_dot() const {
 	if (!cached_solution.has_value() || cached_solution_stale_) return "";
-	const auto& aut = cached_solution->aut;
-
-	auto escape = [](const std::string& s) {
-		std::string out;
-		out.reserve(s.size() + 8);
-		for (char c : s) {
-			if (c == '"' || c == '\\') out.push_back('\\');
-			out.push_back(c);
-		}
-		return out;
-	};
-
-	std::stringstream ss;
-	ss << "digraph mealy {\n";
-	ss << "  rankdir=LR;\n";
-	ss << "  node [shape=circle];\n";
-	// Invisible initial-state pointer.
-	ss << "  __init [shape=none, label=\"\"];\n";
-	ss << "  __init -> " << aut.initial_state << ";\n";
-	for (size_t s = 0; s < aut.num_states; ++s) {
-		ss << "  " << s << " [label=\"q" << s;
-		if (s < aut.state_accepting.size()
-		    && aut.state_accepting[s])
-			ss << " (acc)";
-		ss << "\"];\n";
-	}
-	// AP legend as a comment so consumers know what the guard tokens
-	// "0", "1", "2" reference.
-	if (!aut.aps.empty()) {
-		ss << "  // APs:";
-		for (size_t i = 0; i < aut.aps.size(); ++i)
-			ss << " " << i << "=" << aut.aps[i];
-		ss << "\n";
-	}
-	for (size_t s = 0; s < aut.edges.size(); ++s) {
-		for (const auto& e : aut.edges[s]) {
-			ss << "  " << s << " -> " << e.dst << " [label=\""
-			   << escape(e.guard_label);
-			if (e.accepting) ss << " (acc)";
-			ss << "\"];\n";
-		}
-	}
-	ss << "}\n";
-	return ss.str();
+	return mealy_dot(cached_solution->aut);
 }
 
 // ── determinise ───────────────────────────────────────────────────────────────

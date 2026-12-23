@@ -5431,14 +5431,34 @@ TEST_SUITE("ltl_explain diagnostics") {
 		std::string out = oss.str();
 		REQUIRE(ok_r.has_value());
 		CHECK_FALSE(ok_r.value());
-		CHECK((out.find("Data atoms") != std::string::npos
-			|| out.find("Data subformulas") != std::string::npos));
-		CHECK(out.find("LTL skeleton:") != std::string::npos);
+		CHECK(out.find("Data atoms") != std::string::npos);
+		CHECK(out.find("Game:") != std::string::npos);
+		CHECK(out.find("The environment wins") != std::string::npos);
+		CHECK(out.find("Strategy:") == std::string::npos);
 		CHECK(out.find("UNREALIZABLE") != std::string::npos);
 		MESSAGE(out);
 	}
 
-	TEST_CASE("a positional spec is realizable and shows the counter encoding") {
+	TEST_CASE("without the direct fixpoint route the trace is the pipeline's") {
+		struct route_off {
+			bool before = ltl_fixpoint_route_param;
+			route_off() { ltl_fixpoint_route_param = false; }
+			~route_off() { ltl_fixpoint_route_param = before; }
+		} off;
+		tref fm = parse_wff_or_fail("F (i1[t] = 0)");
+		REQUIRE(fm != nullptr);
+		std::ostringstream oss;
+		auto ok_r = ltl_explain<node_t>(fm, oss);
+		std::string out = oss.str();
+		REQUIRE(ok_r.has_value());
+		CHECK_FALSE(ok_r.value());
+		CHECK((out.find("Data atoms") != std::string::npos
+			|| out.find("Data subformulas") != std::string::npos));
+		CHECK(out.find("LTL skeleton:") != std::string::npos);
+		CHECK(out.find("UNREALIZABLE") != std::string::npos);
+	}
+
+	TEST_CASE("a positional spec is realizable and shows its game") {
 		tref p0 = parse_wff_or_fail("o2[0] = 1");
 		tref f_atom = parse_wff_or_fail("F (o1[t] = 1)");
 		REQUIRE(p0 != nullptr);
@@ -5450,14 +5470,13 @@ TEST_SUITE("ltl_explain diagnostics") {
 		std::string out = oss.str();
 		REQUIRE(ok_r.has_value());
 		CHECK(ok_r.value());
-		CHECK(out.find("o__ltl_ctr") != std::string::npos);
+		CHECK(out.find("o__ltl_ctr") == std::string::npos);
+		CHECK(out.find("Strategy:") != std::string::npos);
 		CHECK(out.find("REALIZABLE") != std::string::npos);
 		MESSAGE(out);
 	}
 
-	// the refusal ends the trace, not the decision: the verdict is still
-	// realizability's, here undecided as well
-	TEST_CASE("a positional atom under F is explained with its latch") {
+	TEST_CASE("a positional atom under F is explained by its game") {
 		tref fm = parse_wff_or_fail("F (o1[0] = 1)");
 		REQUIRE(fm != nullptr);
 		std::ostringstream oss;
@@ -5465,11 +5484,13 @@ TEST_SUITE("ltl_explain diagnostics") {
 		std::string out = oss.str();
 		REQUIRE(ok_r.has_value());
 		CHECK(ok_r.value());
-		CHECK(out.find("o__ltl_ctr_latch0__") != std::string::npos);
+		CHECK(out.find("Game:") != std::string::npos);
 		CHECK(out.find("REFUSED:") == std::string::npos);
 		MESSAGE(out);
 	}
 
+	// the refusal ends the trace, not the decision: the verdict is still
+	// realizability's, here undecided as well
 	TEST_CASE("a shape the skeleton has no proposition for is refused, not thrown") {
 		tref fm = parse_wff_or_fail("G (all x (F (o1[t] = x)))");
 		REQUIRE(fm != nullptr);

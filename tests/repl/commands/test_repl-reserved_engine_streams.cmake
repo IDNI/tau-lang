@@ -1,8 +1,8 @@
 # The hidden streams Tau makes for itself are reserved (src/engine_streams.h):
 # the hidden streams `w_ps...` of a compiled value of type tau (the universe
 # inputs `w_ps_u<j>`, predictions, selectors and memberships among them),
-# `o__ltl_alive`, and the data game's `o__code<n>`, `o__class` and
-# `o__dg_before...`. The parse refuses a text that declares one or reads
+# `o__ltl_alive`, the data game's `o__code<n>`, `o__class` and
+# `o__dg_before...`, and the direct route's `o__bit<n>`. The parse refuses a text that declares one or reads
 # one, in a specification or in the body of a constant, before the types
 # are inferred. A `w_ps` stream read in a specification is refused by `run`
 # and the verdicts as before (test_repl-refuses_like_run.cmake).
@@ -34,6 +34,7 @@ reserved_case(declare_selector_output "w_ps0_b:sbf := out console." w_ps0_b REQU
 reserved_case(declare_update_selector_output "w_psup1_0_b:sbf := out console." w_psup1_0_b REQUIRES sbf)
 reserved_case(declare_alive_output "o__ltl_alive:sbf := out console." o__ltl_alive REQUIRES sbf)
 reserved_case(declare_code_output "o__code2:sbf := out console." o__code2 REQUIRES sbf)
+reserved_case(declare_bit_output "o__bit0:bv[1] := out console." o__bit0 REQUIRES bv)
 # a refused declaration declares nothing
 add_multiline_repl_test(reserved_engine_streams-refused_declaration_leaves_no_stream
 	"${_res_words}[^\n]*name=o__code3"
@@ -51,6 +52,7 @@ add_repl_test(reserved_engine_streams-declare_self_check_input_accepted
 # --- reads in a specification ------------------------------------------------
 reserved_case(data_game_stream_in_spec "realizable G o__code0[t]:sbf = i1[t]:sbf" o__code0 REQUIRES sbf)
 reserved_case(class_stream_in_spec "sat G o__class[t]:sbf = 1" o__class REQUIRES sbf)
+reserved_case(bit_stream_in_spec "sat G o__bit3[t]:bv[1] = 1" o__bit3 REQUIRES bv)
 reserved_case(alive_stream_in_spec "sat G o__ltl_alive[t]:sbf = 1" o__ltl_alive REQUIRES sbf)
 # an output nothing else constrains: realizable, sat
 add_repl_test(reserved_engine_streams-split_stream_in_spec_accepted

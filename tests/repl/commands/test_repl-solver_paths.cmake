@@ -317,11 +317,9 @@ add_repl_test(solver_paths-onf_keeps_arithmetic_atom
 add_repl_test(solver_paths-negative_fixed_position_refused
 	"sat o1[-1]:bv[1] = 1"
 	"the stream position o1\\[-1\\]:bv\\[1\\] is before step 0" NO_TRACE NO_FAIL_REGEX)
-# A bare bv numeral other than 0 and 1 gets the typed spelling as its hint.
-add_repl_test(solver_paths-bare_bv_numeral_hint
-	"sat o1[t]:bv[8] = 255"
-	"hint: a bitvector constant other than 0 and 1 is written with its type: \\{ 255 \\}:bv\\[8\\]"
-	NO_TRACE NO_FAIL_REGEX)
+# A number needs no braces.
+add_repl_test(solver_paths-bare_bv_numeral
+	"sat o1[0]:bv[8] = 255" "%1: T[\r\n]" NO_TRACE FAIL_REGEX "%1: F|rror")
 # An unclosed bracket and a trailing operator are named; the '.' is optional
 # at the end of a command and is not what is missing.
 add_repl_test(solver_paths-unclosed_bracket_hint

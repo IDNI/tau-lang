@@ -195,11 +195,6 @@ result<std::string> synthesize_game(const std::string& formula,
 	const std::string& algo = {},
 	const std::vector<std::string>& unobservable_ins = {});
 
-/// Run `autfilt --dot` on HOA text (written to a temporary file) and return
-/// the rendered dot text; an error when autfilt is missing, times out
-/// (`timeout_sec <= 0` disables the watchdog) or exits non-zero.
-result<std::string> to_dot(const std::string& hoa_text, int timeout_sec);
-
 /// Run `ltlfilt -r -F` on a formula (written to a temporary file) and report
 /// whether it printed "1": the simplifications of -r reduce `q | !q` across
 /// clauses, which the basic rewriting alone leaves. A caller using this as an

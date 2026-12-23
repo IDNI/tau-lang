@@ -288,6 +288,7 @@ def _build_production_docs(info: GrammarInfo):
     info.bf_productions = [
         {"syntax": "(bf)", "label": "bf_parenthesis", "doc": "Parenthesized expression"},
         {"syntax": "{source}", "label": "ba_constant", "doc": "BA constant"},
+        {"syntax": "5, 0.5 [: type]", "label": "ba_constant", "doc": "Number, a constant without braces (not 0 or 1)"},
         {"syntax": "variable", "label": "variable", "doc": "Variable reference"},
         {"syntax": "fall vars bf", "label": "bf_fall", "doc": "Boolean universal quantifier"},
         {"syntax": "fex vars bf", "label": "bf_fex", "doc": "Boolean existential quantifier"},

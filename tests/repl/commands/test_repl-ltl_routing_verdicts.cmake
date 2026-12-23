@@ -67,10 +67,12 @@ add_repl_test(ltl_routing-negation_binds_tighter_than_until
 	": F" REQUIRES ltlsynt)
 
 # The counter-strategy of an unrealizable spec is the environment's, and
-# names the atom each prop stands for
+# names the atom each prop stands for. The environment picks an input before
+# it sees the output of that step, so it reads the outputs one step back.
 add_repl_test(ltl_routing-witness_names_atoms
 	"set ltl-witness on. realizable (G (o1[t]:bv[1] = 1 -> i1[t]:bv[1] = 0)) && (F (o1[t]:bv[1] = 1))"
-	"ENV COUNTER-STRATEGY.*\n.*p[0-9] := [^\n]*i1\\[t\\]" REQUIRES ltlsynt)
+	"ENV COUNTER-STRATEGY.*\n  p[0-9]+ := i1\\[t\\]:bv\\[1\\] = [01]\n.*HOA: v1\n.*--END--"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|:= [^\n]*o1\\[t\\]|%1: T")
 
 # The `ltl` trace prints each atom as written, not in its normal form
 # `o1[t]:bv[1]' = 0`
@@ -83,7 +85,8 @@ add_repl_test(ltl_routing-ltl_atoms_as_written
 add_repl_test(ltl_routing-witness_atoms_without_complement
 	"set ltl-witness on. realizable (G (o1[t]:bv[1] = 1 -> i1[t]:bv[1] = 0)) && (F (o1[t]:bv[1] = 1))"
 	"p[0-9] := o1\\[t\\]:bv\\[1\\] = 0\n"
-	FAIL_REGEX "Error|p[0-9] := [^\n]*'" NO_TRACE REQUIRES ltlsynt)
+	FAIL_REGEX "Error|p[0-9] := [^\n]*'" NO_TRACE
+	ENV TAU_LTL_FIXPOINT_ROUTE=off REQUIRES ltlsynt)
 # The counter-strategy shows only with an UNREALIZABLE verdict: ltlsynt
 # finds one on the abstraction of F i[t+1] <= i[t] (the byte rising for
 # ever, which no byte can do), and the data game answers T. Every statement
@@ -92,13 +95,13 @@ add_repl_test(ltl_routing-witness_none_for_a_realizable_verdict
 	"set ltl-witness on. realizable F i[t+1]:bv[8] <= i[t]"
 	"(^|\n)%1: T(\r?\n|$)"
 	FAIL_REGEX "Error|UNKNOWN|ENV COUNTER-STRATEGY|HOA: v1|Segmentation|core dumped|Assertion"
-	NO_TRACE REQUIRES ltlsynt bv)
+	NO_TRACE REQUIRES bv)
 # CONTROL: an unrealizable formula still prints its counter-strategy.
 add_repl_test(ltl_routing-witness_printed_for_an_unrealizable_verdict
 	"set ltl-witness on. realizable F(i1[t]:bv[1] = 0 && o1[t]:bv[1] = 1)"
 	"ENV COUNTER-STRATEGY \\(UNREAL witness\\) ===\n.*%1: F|%1: F.*ENV COUNTER-STRATEGY \\(UNREAL witness\\) ===\n"
 	FAIL_REGEX "Error|UNKNOWN|%1: T|Segmentation|core dumped|Assertion"
-	NO_TRACE REQUIRES ltlsynt bv)
+	NO_TRACE REQUIRES bv)
 
 # Over finite traces a negated conjunction of temporal clauses stays whole,
 # and its value past the end of the trace is read through the conjunction.
@@ -123,7 +126,8 @@ string(APPEND _qlt_constant_output
 add_repl_test(ltl_routing-qlt_constant_output_beside_ten_propositions
 	"ltl ${_qlt_constant_output}"
 	"p10  :=  i1\\[t\\]:qlt < o1\\[t\\]:qlt\n.*[\r\n]REALIZABLE"
-	FAIL_REGEX "UNREALIZABLE|Error" NO_TRACE REQUIRES ltlsynt qlt)
+	FAIL_REGEX "UNREALIZABLE|Error" NO_TRACE ENV TAU_LTL_FIXPOINT_ROUTE=off
+	REQUIRES ltlsynt qlt)
 
 # pwr-semantic is deprecated and has no effect: with it on, a clause the
 # update contradicts is revised by the default fast-mode revision, and the

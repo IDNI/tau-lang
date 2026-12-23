@@ -150,10 +150,10 @@ See [tau_algebra.md](tau_algebra.md) and [revision.md](revision.md).
 ## What is missing
 
 - Finite traces (`ltl-semantics finite`) keep the old start, in constants too.
-- Refused as not supported yet: a call of a definition whose body reads back; and
-  beside a read back, a call whose body reads a stream at a relative step or holds a
-  time constraint or a temporal operator, a quantifier around a temporal operator, and
-  a capture.
+- Refused as not supported yet, beside a read back: a call that cannot be written out
+  (a recursion that does not end, a fixpoint call) whose body reads a stream at a
+  relative step or holds a time constraint or a temporal operator; a quantifier around
+  a temporal operator whose value no step names; and a capture.
 - The pass writes K steps out. The [direct route](fixpoint_route.md) could be asked at
   step 0 itself and decide an early literal there, with nothing written out.
 
