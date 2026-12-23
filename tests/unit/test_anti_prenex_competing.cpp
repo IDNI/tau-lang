@@ -91,7 +91,7 @@ TEST_CASE("P1: the partitions of a set") {
 
 TEST_CASE("C1: two inequations that want both values of a variable") {
 	// `a` and `b` nonzero is not enough: they need two bits together.
-	for (size_t width : { 1, 2, 3, 8 })
+	for (size_t width : { 1u, 2u, 3u, 8u })
 		check_result("ex x (!((x & a) = 0) && !((x' & b) = 0)).",
 			width, 0);
 	// The answer the atomless rule would give is wrong.
@@ -101,7 +101,7 @@ TEST_CASE("C1: two inequations that want both values of a variable") {
 }
 
 TEST_CASE("C2: an equation bounds the values that compete") {
-	for (size_t width : { 1, 2, 3 }) {
+	for (size_t width : { 1u, 2u, 3u }) {
 		check_result("ex x ((x & c) = 0 && !((x & a) = 0) "
 			"&& !((x' & b) = 0)).", width, 0);
 		check_result("ex x ((x & c) = 0 && (x' & d) = 0 "
@@ -113,7 +113,7 @@ TEST_CASE("C2: an equation bounds the values that compete") {
 }
 
 TEST_CASE("C3: three inequations") {
-	for (size_t width : { 1, 2, 3, 4 }) {
+	for (size_t width : { 1u, 2u, 3u, 4u }) {
 		check_result("ex x (!((x & a) = 0) && !((x & b) = 0) "
 			"&& !((x' & c) = 0)).", width, 0);
 		check_result("ex x ((x & d) = 0 && !((x & a) = 0) "
@@ -122,13 +122,13 @@ TEST_CASE("C3: three inequations") {
 }
 
 TEST_CASE("C4: a run of two variables is one block") {
-	for (size_t width : { 1, 2, 3 })
+	for (size_t width : { 1u, 2u, 3u })
 		check_result("ex x ex y ((x & y) = 0 && !((x & a) = 0) "
 			"&& !((y & b) = 0) && !((x' & y' & c) = 0)).", width, 0);
 }
 
 TEST_CASE("C5: a universal run is the dual, equations competing") {
-	for (size_t width : { 1, 2, 3 }) {
+	for (size_t width : { 1u, 2u, 3u }) {
 		check_result("all x ((x & a) = 0 || (x' & b) = 0).", width, 0);
 		check_result("all x (!((x & c) = 0) || (x & a) = 0 "
 			"|| (x' & b) = 0).", width, 0);
@@ -136,7 +136,7 @@ TEST_CASE("C5: a universal run is the dual, equations competing") {
 }
 
 TEST_CASE("C6: a disjunction is distributed over") {
-	for (size_t width : { 1, 2, 3 })
+	for (size_t width : { 1u, 2u, 3u })
 		check_result("ex x (!((x & a) = 0) && (!((x' & b) = 0) "
 			"|| !((x' & c) = 0) && (x & d) = 0)).", width, 0);
 }
