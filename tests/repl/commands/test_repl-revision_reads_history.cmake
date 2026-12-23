@@ -397,3 +397,8 @@ add_multiline_repl_test(revision_reads_history-typed_update_equals_the_one_befor
 	"o7\\[1\\] := 1\n.*o7\\[2\\] := 0\n"
 	STDIN "run 3 steps always (u[t]:tau = i1[t]:tau && ([t < 1] && o7[t]:bv[1] = 0 || [t >= 1] && (o7[t]:bv[1] = 1 <-> u[t-1]:tau = i2[t]:tau)))\\nalways (o9[t]:bv[1] = 1 || once ([t >= 1] && o9[t-1]:bv[1] = 1))\\nF\\nalways (o9[t]:bv[1] = 1 || once ([t >= 1] && o9[t-1]:bv[1] = 1))\\nF\\nalways o9[t]:bv[1] = 1\\nq\\nq\\n"
 	FAIL_REGEX "Error|No valid witness" REQUIRES bv)
+# and 0 where they are two different ones: o9 = 1 may be met later, or o9 = 0
+add_multiline_repl_test(revision_reads_history-typed_update_is_another_than_the_one_before
+	"o7\\[1\\] := 0\n.*o7\\[2\\] := 1\n"
+	STDIN "run 3 steps always (u[t]:tau = i1[t]:tau && ([t < 1] && o7[t]:bv[1] = 0 || [t >= 1] && (o7[t]:bv[1] = 1 <-> u[t-1]:tau = i2[t]:tau)))\\nalways (o9[t]:bv[1] = 1 || once ([t >= 1] && o9[t-1]:bv[1] = 1))\\nF\\nalways (o9[t]:bv[1] = 0 || once ([t >= 1] && o9[t-1]:bv[1] = 1))\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "Error|No valid witness" REQUIRES bv)
