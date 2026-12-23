@@ -1250,3 +1250,20 @@ add_repl_test(normalize_cmd-merged_eventualities_fixed_point
 add_repl_test(normalize_cmd-no_warm_up_unchanged
 	"n G([t >= 1] && o1[t] = 0)"
 	"%1: always \\(o1\\[t\\]:tau = 0 && \\[t >= 1\\]\\)" TIMEOUT 60)
+
+# Whether the expansion of a call ends is asked at symbolic indexes too, when
+# a call is stored or stands in the body of a definition. From g[n,n] the rule
+# lowers the first index and never the second: no call of that walk is another
+# one lowered as a whole, but no rule here tells them apart, and the walk ends
+# at the second. It went on for thousands of steps, and the definition of h
+# did not come back.
+add_repl_test(normalize_cmd-symbolic_call_that_lowers_one_index
+	"g[0,m](x:sbf) := x = 0. g[n,m](x:sbf) := !g[n-1,m](x). h[n](x:sbf) := g[n,n](x). n h[3](x:sbf)"
+	"%1: (x:sbf|x) != 0" TIMEOUT 120)
+add_repl_test(normalize_cmd-symbolic_call_that_lowers_the_other_index
+	"g[n,0](x:sbf) := x = 0. g[n,m](x:sbf) := g[n,m-1](x). h[n](x:sbf) := g[n,n](x). n h[3](x:sbf)"
+	"%1: x:sbf = 0" TIMEOUT 120)
+# A head that repeats an index tells the calls apart by their differences.
+add_repl_test(normalize_cmd-head_that_repeats_an_index
+	"g[n,n](x:sbf) := x = 0. g[n,m](x:sbf) := g[n,m-1](x). n g[2,5](x:sbf)"
+	"%1: x:sbf = 0")

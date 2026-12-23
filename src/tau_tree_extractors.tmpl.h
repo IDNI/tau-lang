@@ -1967,7 +1967,8 @@ tref expansion_state(tref fm);
 // apply_rules_until_repeat compares the states it reaches) repeats without
 // end, and so does a call at variable indexes, or those variables less
 // numbers, that is on the path but for those indexes, each variable
-// lowered by a number of its own (lowered_key), which sets no @p grows,
+// lowered by a number of its own, or by any numbers where no rule can tell
+// (lowered_key), which sets no @p grows,
 // and so does a call of a relation that calls itself again whatever its
 // arguments, on the path with any arguments (repeat_key), whose cycle
 // sets @p grows as below. A recursion that unrolls statically
@@ -2057,7 +2058,29 @@ bool calls_end_statically(tref e, const rewriter::rules& rules,
 	// (`ro[n](y) := ra0[n-1](y)` after `ra0[n](y) := !ra0[n-1](y)` ran past
 	// the test timeout): the shifts are read down to their variable, less
 	// the sum of their numbers.
-	auto lowered_key = [](tref c) -> tref {
+	//
+	// Lowered together, the indexes keep their differences, which a rule
+	// reads only through a head that repeats an index variable
+	// (`g[n,n](x) := ...`). Where no head does, a rule matches a call by the
+	// places of its numbers alone, and the key keeps no more: every other
+	// index stands as one and the same variable. `g[n,m](x) := g[n-1,m](x)`
+	// lowers the first index of `g[n,n](x)` and never the second, so no
+	// call of that walk is another one lowered, and it went on to its bound,
+	// each step over a longer shift.
+	bool head_repeats_index = false;
+	for (const auto& [head, _] : rules) {
+		const tref h = unwrap_to_ref<node>(head->get());
+		const tref ofs = h ? tt(h) | tau::offsets | tt::ref : nullptr;
+		if (!ofs) continue;
+		subtree_set<node> seen;
+		for (tref o : tau::get(ofs).get_children())
+			if (const auto& t = tau::get(o); t.has_child()
+				&& !t[0].is(tau::num) && !t[0].is(tau::integer)
+				&& !seen.insert(t.first()).second)
+					head_repeats_index = true;
+	}
+	tref some_index = nullptr; // the variable that stands for every index
+	auto lowered_key = [&](tref c) -> tref {
 		tref ofs = tt(tau::get(c).first()) | tau::ref | tau::offsets
 			| tt::ref;
 		if (!ofs) return nullptr;
@@ -2096,6 +2119,15 @@ bool calls_end_statically(tref e, const rewriter::rules& rules,
 				below[k].second);
 		}
 		if (least.empty()) return nullptr;
+		if (!head_repeats_index) {
+			for (size_t k = 0; k != ch.size(); ++k) {
+				if (!below[k].first) continue;
+				if (!some_index) some_index = below[k].first;
+				ch[k] = tau::get(tau::offset, some_index);
+			}
+			return rewriter::replace<node>(c, ofs,
+				tau::get(tau::offsets, ch));
+		}
 		bool lowered = false;
 		for (size_t k = 0; k != ch.size(); ++k) {
 			const auto& [var, n] = below[k];
