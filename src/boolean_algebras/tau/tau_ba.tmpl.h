@@ -1508,6 +1508,48 @@ namespace tau_ba_detail {
 // defined below, with the function of a term it reads
 template <typename... BAs>
 std::optional<bool> emptiness_of_independent_literals(tref key);
+
+// While a set of programs is decided, a stream has in the session the type its
+// literals give it. The decision types the literals against the session
+// (api::infer), which in a step of a run holds the types of the run, and a
+// value given to the run can hold one of its streams at another type: an update
+// is refused for that after it was compared (check_stream_types). The first
+// literal that reads a stream gives its type. When the scope ends, also on
+// unwinding, the session is as it was; where the types agree nothing is done.
+template <typename node>
+struct literal_stream_types_scope {
+	explicit literal_stream_types_scope(const program_set_expr<node>& expr) {
+		std::map<std::string, size_t> types;
+		collect(expr, types);
+		auto& defs = definitions<node>::instance();
+		subtree_map<node, size_t>& scope = *defs.get_global_scope();
+		for (const auto& [name, type] : types) {
+			tref stream = build_canonized_io_var<node>(name);
+			auto it = scope.find(stream);
+			if (it == scope.end() || it->second == type) continue;
+			if (!session) session.emplace();
+			defs.get_types().insert_or_assign(
+				tree<node>::geth(stream), type);
+			scope.insert_or_assign(stream, type);
+		}
+	}
+	literal_stream_types_scope(const literal_stream_types_scope&) = delete;
+	literal_stream_types_scope& operator=(
+		const literal_stream_types_scope&) = delete;
+private:
+	std::optional<definitions_scope<node>> session;
+
+	static void collect(const program_set_expr<node>& expr,
+		std::map<std::string, size_t>& types)
+	{
+		using tau = tree<node>;
+		if (expr.spec) for (tref v : tau::get(expr.spec).select_all(
+			is_child<node, tau::io_var>))
+				if (const size_t type = tau::get(v).get_ba_type(); type)
+					types.try_emplace(get_var_name<node>(v), type);
+		for (const auto& arg : expr.args) collect(arg, types);
+	}
+};
 } // namespace tau_ba_detail
 
 // Whether the set of programs of the term @p key is empty: read off the
@@ -1539,6 +1581,7 @@ result<bool> term_is_zero(tref key) {
 			cache.insert_or_assign(key, *empty).first->second);
 	}
 	TAU_TRY(auto expr, program_set_of_term<node>(key));
+	const tau_ba_detail::literal_stream_types_scope<node> own_types(expr);
 	tau_ba_detail::floating_literals_scope floating;
 	// A run that takes a part of its last value at every step asks about a
 	// term with one literal more each time. The memo above has never seen
@@ -3173,6 +3216,7 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 			return n.starts_with("w_ps"); });
 		auto expr = program_set_of_term<node>(element_term(*re));
 		if (!expr.has_value()) return r.with_value(std::nullopt);
+		const literal_stream_types_scope<node> own_types(expr.value());
 		TAU_TRY(auto empty_at, empty_at_values<node>(expr.value(),
 			rigid_rest));
 		if (!empty_at) return r.with_value(std::nullopt);
@@ -3214,6 +3258,7 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 		// type but a dense order's.
 		if (program_set_route_param == "runs" && !omcat) {
 			TAU_TRY(auto expr, program_set_of_term<node>(element_term(*re)));
+			const literal_stream_types_scope<node> own_types(expr);
 			const auto w = tau_ba_detail::values_by_runs<node>(expr, r);
 			if (w) return r.with_value(done(empty_outside(*w)));
 		}
@@ -3247,6 +3292,7 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 		private_session_scope<node> private_session([](const std::string& n) {
 			return n.starts_with("w_ps"); });
 		TAU_TRY(auto expr, program_set_of_term<node>(element_term(*re)));
+		const literal_stream_types_scope<node> own_types(expr);
 		TAU_TRY(bool v, nonempty_for_every_value<node>(expr));
 		return r.with_value(v);
 	};
@@ -3274,6 +3320,7 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 		private_session_scope<node> private_session([](const std::string& n) {
 			return n.starts_with("w_ps"); });
 		TAU_TRY(auto expr, program_set_of_term<node>(element_term(*re)));
+		const literal_stream_types_scope<node> own_types(expr);
 		TAU_TRY(auto compiled, compile_program_set_to_decide<node>(expr));
 		// the formula decide_realizable decides for R
 		TAU_TRY(tref target,
