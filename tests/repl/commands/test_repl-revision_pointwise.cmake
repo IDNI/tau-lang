@@ -692,6 +692,20 @@ add_multiline_repl_test(revision_pointwise-weak_read_of_a_played_step
 	STDIN "run 3 steps G(u[t] = i1[t] && o2[t]:bv[1] = 1)\\nalways o1[t]:bv[1] = o2[t-1*]:bv[1]\\nF\\nF\\nq\\nq\\nq\\n"
 	FAIL_REGEX "no update|Error|Assertion|Aborted"
 	REQUIRES bv)
+# The same beside a rule of the run that looks back, for which the run writes its first
+# steps out: o5 is free at step 1 and i5 of the step before after it, and o4 of the step
+# before from step 1 on.
+set(_looks_back "run 4 steps G(u[t]:tau = i1[t]:tau) && G (o4[t]:bv[1] = i2[t]:bv[1]) && G ([t > 0] -> o3[t]:bv[1] = o4[t-1]:bv[1])")
+add_multiline_repl_test(revision_pointwise-weak_read_of_a_new_stream_beside_a_look_back
+	"Updated specification.*o5\\[2\\] := 1\n.*o5\\[3\\] := 0\n"
+	STDIN "${_looks_back}\\nalways o5[t]:bv[1] = i5[t-1*]:bv[1]\\n0\\nF\\n0\\n1\\nF\\n0\\n0\\nF\\n0\\n1\\nq\\nq\\nq\\n"
+	FAIL_REGEX "no update|weak read|Error|Assertion|Aborted"
+	REQUIRES bv)
+add_multiline_repl_test(revision_pointwise-weak_read_of_a_played_step_beside_a_look_back
+	"Updated specification.*o5\\[1\\] := 1\n.*o5\\[2\\] := 0\n.*o5\\[3\\] := 1\n"
+	STDIN "${_looks_back}\\nalways o5[t]:bv[1] = o4[t-1*]:bv[1]\\n1\\nF\\n0\\nF\\n1\\nF\\n0\\nq\\nq\\nq\\n"
+	FAIL_REGEX "no update|weak read|Error|Assertion|Aborted"
+	REQUIRES bv)
 # Written at step 0, the read of o2[-1] at step 1 is no reason to refuse:
 # o1[2] = o2[0] = 1.
 add_multiline_repl_test(revision_pointwise-weak_read_before_step_0
