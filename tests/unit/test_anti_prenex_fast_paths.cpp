@@ -522,6 +522,19 @@ TEST_CASE("P3: a union with no zero is dropped, and none left is F") {
 	CHECK(ap::project_positives<node_t>(f.clause, f.P, f.c).empty());
 }
 
+#ifdef TAU_PACK_HAS_BA_QLT
+TEST_CASE("P5: 2b declines a type of points, which has no union") {
+	// `w = x ∨ w = y` over an order: `w + x` is no element of it.
+	fixture f = make("ex w (w:qlt = x:qlt || w:qlt = y:qlt).");
+	REQUIRE(ap::sign_census<node_t>(f.clause, f.P, 0).pos == 2);
+	CHECK(!ap::try_fast_paths<node_t>(f.clause, f.P, f.c).has_value());
+	CHECK(tau::get(ap::push_block<node_t>(f.clause, f.P, f.c)).equals_T());
+	// 2a is `∃` over `∨` alone here, any type.
+	fixture g = make("ex w (!(w:qlt = x:qlt) || !(w:qlt = y:qlt)).");
+	CHECK(tau::get(ap::push_block<node_t>(g.clause, g.P, g.c)).equals_T());
+}
+#endif // TAU_PACK_HAS_BA_QLT
+
 #ifdef TAU_PACK_HAS_BA_BV
 TEST_CASE("P4: the projected disjuncts are the block") {
 	fixture f = make("ex x ex y ex w ("

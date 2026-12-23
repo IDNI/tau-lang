@@ -25,6 +25,10 @@
 
 namespace idni::tau_lang {
 
+// Declared here as well: this header is read ahead of the normal-form
+// headers that define it.
+template <NodeType node> tref fuse_constants(tref fm);
+
 // A ba_constant whose source text could not be parsed under the type id
 // that inference assigned to it, or an element annotated with a type the
 // pack does not own.
@@ -1753,6 +1757,23 @@ void inference_error_message(
 	auto element_of = [](tref element) {
 		return truncate_for_message(TAU_TO_STR(element));
 	};
+	// The annotation of @p element names the type @p type_name, which is none.
+	auto unknown_type_message = [](const std::string& element,
+		std::string type_name)
+	{
+		if (type_name.starts_with(":")) type_name.erase(0, 1);
+		// `progs` named the braces around a term of type tau, which are
+		// no longer part of the language: say what to write instead
+		const std::string removed_hint = type_name == "progs"
+			? ". " + std::string(tau_term_in_braces_hint) : std::string();
+		// an unknown name is most often a type of the user's own that
+		// is declared after its use, or in the same command
+		return element + ": the type " + type_name + " is not one of "
+			+ std::string(node::ba::types_joined())
+			+ ", and no type declaration names it: declare it "
+			"first, in a command of its own (type " + type_name
+			+ " = ...)" + removed_hint;
+	};
 	auto emit = [&](code c, const std::string& msg) {
 		if (diagnostics) diagnostics->error(c, msg);
 		else LOG_ERROR << msg << "\n";
@@ -1777,18 +1798,8 @@ void inference_error_message(
 		std::string type_name = nm.has_value() ? nm.value() : std::string();
 		if (!type_name.empty() && type_name.front() == ':')
 			type_name.erase(0, 1);
-		// `progs` named the braces around a term of type tau, which are
-		// no longer part of the language: say what to write instead
-		const std::string removed_hint = type_name == "progs"
-			? ". " + std::string(tau_term_in_braces_hint) : std::string();
-		// an unknown name is most often a type of the user's own that
-		// is declared after its use, or in the same command
 		const std::string msg = parse_err.unknown_type
-			? element + ": the type " + type_name + " is not one of "
-				+ std::string(node::ba::types_joined())
-				+ ", and no type declaration names it: declare it "
-				"first, in a command of its own (type " + type_name
-				+ " = ...)" + removed_hint
+			? unknown_type_message(element, type_name)
 			: type_name.empty()
 			? "Unable to parse " + element + ": its type is not one of "
 				+ std::string(node::ba::types_joined())
@@ -1858,6 +1869,16 @@ void inference_error_message(
 		auto inference_err = std::get<inference_error>(error);
 		const std::string expected = type_name_of(inference_err.expected);
 		const std::string found = type_name_of(inference_err.found);
+		// a name that is no type agrees with nothing: that is the error,
+		// and not the type it met
+		auto unknown = [](size_t type) {
+			return type && !is_untyped<node>(type)
+				&& !pack_owns_ba_type<node>(type); };
+		if (unknown(inference_err.found)) return emit(code::type_error,
+			unknown_type_message(element_of(inference_err.element), found));
+		if (inference_err.other && unknown(inference_err.expected))
+			return emit(code::type_error, unknown_type_message(
+				element_of(inference_err.other), expected));
 		// the element that gave the expected type, when one did
 		const std::string source = inference_err.other
 			? " (" + element_of(inference_err.other) + " has "
@@ -2835,13 +2856,17 @@ trefs tau_constant_bodies(tref n, std::vector<std::string> sources,
 		body_scope(const body_scope&) = delete;
 		body_scope& operator=(const body_scope&) = delete;
 	} top_level;
+	tau_constant_body_scope constant_body;
 	trefs bodies;
 	std::set<std::string> seen;
 	// (a bound, against a body that names itself through its leaves)
 	for (size_t i = 0; i < sources.size() && bodies.size() < 4096; ++i) {
 		if (seen.contains(sources[i])) continue;
+		// (a stream declared with a record type is flattened as the
+		// reading of the constant flattens it, each member of its type)
 		typename tau::get_options opts{ .parse = { .start = tau::spec },
-			.infer_ba_types = false, .reget_with_hooks = false };
+			.infer_ba_types = false, .reget_with_hooks = false,
+			.context = definitions<node>::instance().get_io_context() };
 		auto parsed = tau::get(sources[i], opts);
 		if (!parsed.has_value() || !parsed.value()) continue;
 		tref body = parsed.value();
@@ -3146,6 +3171,13 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		const subtree_map<node, size_t>* global_scope,
 		const std::vector<htref>* definition_heads,
 		const type_inference_options& options) {
+	// the application of a function is typed as a call is
+	if (second_order::has_application<node>(n)) {
+		auto r = infer_ba_types<node>(second_order::as_calls<node>(n),
+			global_scope, definition_heads, options);
+		if (r.first) r.first = second_order::as_applications<node>(r.first);
+		return r;
+	}
 	auto r = infer_ba_types_unlowered<node>(n, global_scope,
 		definition_heads, options);
 	return lower_inferred<node>(std::move(r), options);
@@ -3528,7 +3560,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	std::optional<std::variant<inference_error, parse_error,
 		incomplete_type_error, scope_error, width_error>> error = std::nullopt;
 	// most formulas have no function to look for where a scope closes
-	const bool has_functions = second_order::has_application<node>(n);
+	const bool has_functions = tau::get(n).find_top(
+		second_order::is_application<node>) != nullptr;
 	// Under `overflow off` its width rule types the operand of a cast
 	// (ba_types_inference_off.tmpl.h), and the operand keeps its own width.
 	if (!options.off_state)
@@ -3540,6 +3573,13 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	// The top level terms whose scope is open, innermost last: the bf case
 	// of enter_node opens one and that of leave_node closes it.
 	trefs open_terms;
+	// The arguments of applications of functions: unlike those of a call they
+	// have the type of the term around them and are typed with it.
+	std::unordered_set<tref> application_args;
+	auto top_level_bf = [&application_args](tref parent) {
+		return is_top_level_bf<node>(parent)
+			&& !application_args.contains(parent);
+	};
 
 	// ---- `overflow off` (ba_types_inference_off.tmpl.h) ----------------
 	auto* off = static_cast<overflow_off_state<node>*>(options.off_state);
@@ -3627,10 +3667,12 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				}
 				if (zero) continue;
 				// the hooks fold the constant operators and the
-				// comparison; a condition they leave open is taken
+				// comparison, once the constants of the Boolean ones
+				// are merged; a condition they leave open is taken
 				// as one that can be false
 				use_hooks_guard<node> hooks_on(true);
-				const auto& v = tau::get(tau::reget(g));
+				const auto& v = tau::get(tau::reget(
+					fuse_constants<node>(tau::reget(g))));
 				if (v.equals_F()) zero = true;
 				else if (!v.equals_T()) open = true;
 			}
@@ -3916,7 +3958,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				// (`((bv[16]) x:bv[8]) * y`), not only directly under this bf,
 				// and skipping here would leave its operand untyped for the
 				// enclosing equation's update to trip over.
-				if (!is_top_level_bf<node>(parent)) {
+				if (!top_level_bf(parent)) {
 					bool has_cast = tau::get(n).find_top(
 						[](tref c){ return tau::get(c).is(tau::bf_cast); })
 						!= nullptr;
@@ -3976,6 +4018,12 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				break;
 			}
 			case tau::ref: {
+				if (has_functions && second_order::is_application<node>(n)) {
+					if (tref args = tt(n) | tau::ref_args | tt::ref; args)
+						for (tref a : tau::get(args).children())
+							application_args.insert(a);
+					break;
+				}
 				// We skip the traversal if the parent is not a wff_ref or
 				// is a functional ref as are treated elsewhere.
 				if (parent && is_functional_relation<node>(parent, available_function_symbols)) {
@@ -4083,6 +4131,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				break;
 			}
 			case tau::ref_arg:
+				if (application_args.contains(n)) break;
+				[[fallthrough]];
 				// This case only happens when we are processing a wff_ref in
 				// a formula.
 			case tau::bf_eq: case tau::bf_neq: case tau::bf_lteq: case tau::bf_nlteq:
@@ -4407,6 +4457,12 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				break;
 			}
 			case tau::ref_arg:
+				if (application_args.contains(n)) {
+					if (tref u = update_default<node>(n, transformed); u != n)
+						transformed.insert_or_assign(n, u);
+					break;
+				}
+				[[fallthrough]];
 				// This case only happens when we are processing a wff_ref in
 				// a formula.
 			case tau::bf_eq: case tau::bf_neq: case tau::bf_lteq: case tau::bf_nlteq:
@@ -4453,7 +4509,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			}
 			case tau::bf: {
 				tref new_n = update_default<node>(n, transformed);
-				if (is_top_level_bf<node>(parent)) {
+				if (top_level_bf(parent)) {
 					if (parent && tau::get(parent).is(tau::bf_cast)) {
 						// bf_cast operand: type directly from annotations,
 						// not via the resolver, to avoid conflicts with the

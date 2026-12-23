@@ -163,6 +163,22 @@ struct ba_descriptor<tau_ba<BaseBAs...>, node<PackBAs...>> {
 		return std::nullopt;
 	}
 
+	/// The value @p x a computation built, when it has a shorter form: an
+	/// expression that is decided empty is the literal F, and one that
+	/// writes a literal more than once the expression with fewer literals
+	/// the laws of Boolean algebras give
+	/// (tau_ba_detail::with_fewer_literals). Nullopt for any other value,
+	/// and for one whose emptiness is undecided.
+	static std::optional<ba_t> computed_value(const ba_t& x) {
+		if (!tau_ba_detail::is_expression(x)) return std::nullopt;
+		auto fewer = tau_ba_detail::with_fewer_literals<BaseBAs...>(x);
+		const ba_t& v = fewer ? *fewer : x;
+		if (tau_ba_detail::is_expression(v))
+			if (auto zero = v.is_zero(); zero.has_value() && zero.value())
+				return ba_t(tau::_F());
+		return fewer;
+	}
+
 	/// @p sym unchanged: tau has no symbol simplification.
 	static tref simplify_symbol(tref sym) { return sym; }
 

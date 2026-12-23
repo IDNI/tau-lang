@@ -68,7 +68,8 @@ const NOT_BOUND = [
 ];
 
 function verdictsIntact(tau, label) {
-	check(tau.sat('x = 0') === true && tau.sat('x = 0 && x = 1') === false,
+	check(tau.sat('ex x x = 0') === true
+		&& tau.sat('ex x (x = 0 && x = 1)') === false,
 		`sat still correct after ${label}`);
 }
 
@@ -89,7 +90,8 @@ function runEverySetter(tau) {
 		check(typeof tau[getter] === 'function', `${getter} is bound`);
 		tau[name](!dflt);
 		check(tau[getter]() === !dflt, `${getter}() reads ${!dflt}`);
-		check(tau.sat('x = 0') === true, `sat("x = 0") with ${name}(${!dflt})`);
+		check(tau.sat('ex x x = 0') === true,
+			`sat("ex x x = 0") with ${name}(${!dflt})`);
 		tau[name](dflt);
 		check(tau[getter]() === dflt, `${getter}() reads ${dflt} again`);
 	}
@@ -152,7 +154,7 @@ function runTrefBudget(tau) {
 			&& tau.set_option(option, '1') === null
 			&& tau.get_option(option) === null,
 			`${option} is no option`);
-	check(tau.sat('x = 0') === true, 'sat answers with no node budget');
+	check(tau.sat('ex x x = 0') === true, 'sat answers with no node budget');
 }
 
 // set_colors decides whether a diagnostic carries ANSI escapes.

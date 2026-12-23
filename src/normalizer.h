@@ -252,6 +252,23 @@ template <NodeType node>
 tref eliminate_functional_quantifiers(tref fm);
 
 /**
+ * @brief @p fm with each closed part of it that holds a functional quantifier
+ * (`fex x t`, `fall x t`) replaced by its truth value, where the algebra that
+ * owns its types decides it.
+ *
+ * The elimination of quantifiers reads a functional quantifier only over a
+ * Boolean body, and leaves a scope that holds one over arithmetic
+ * (`ex b (fex x (x + b)) = 0` over bitvectors) as it is, closed or not. The
+ * algebra decides a closed one whole (pack_decide_closed). A part that it
+ * leaves undecided stays.
+ * @tparam node Tree node type.
+ * @param fm Formula the elimination gave.
+ * @return The formula with the decided parts replaced.
+ */
+template <NodeType node>
+tref decide_closed_functional_parts(tref fm);
+
+/**
  * @brief @p fm without a data quantifier over time whose variable has
  * finitely many values (is_finite_quantifier_over_time: bool, bv[n]).
  *

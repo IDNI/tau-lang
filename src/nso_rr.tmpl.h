@@ -610,7 +610,8 @@ struct fixed_point_transformer {
 			return it->second;
 		tref ref = t.first();
 		bool is_ref = (t.is(tau::wff) && is<node, tau::wff_ref>(ref))
-			|| (t.is(tau::bf) && is<node, tau::bf_ref>(ref));
+			|| (t.is(tau::bf) && is<node, tau::bf_ref>(ref)
+				&& !tau::get(ref).child_is(tau::application));
 		if (!is_ref) return n;
 		auto sig = get_rr_sig<node>(ref);
 		if (auto fpopt = fpcall(sig); fpopt) { // is fp call
@@ -1344,10 +1345,7 @@ result<tref> refuse_unresolved_calls(tref fm, const rewriter::rules& rules) {
 			+ arity_note(ref),
 			{{ label::value, truncate_for_message(TAU_TO_STR(ref)) }});
 	};
-	// the application of a function variable calls no definition
-	tref first = fm ? tau::get(fm).find_top([](tref n) {
-		return is<node, tau::ref>(n)
-			&& !second_order::is_application<node>(n); }) : nullptr;
+	tref first = fm ? tau::get(fm).find_top(is<node, tau::ref>) : nullptr;
 	if (!first) return r.with_value(fm);
 	if (rules.empty()) return refuse(first);
 	// the rules and the calls as nso_rr_apply matches them
@@ -1360,7 +1358,7 @@ result<tref> refuse_unresolved_calls(tref fm, const rewriter::rules& rules) {
 	};
 	for (tref call : tau::get(captured.main->get()).select_all(is_call)) {
 		tref ref = unwrap_to_ref<node>(call);
-		if (!ref || second_order::is_application<node>(ref)) continue;
+		if (!ref) continue;
 		const rr_sig sig = get_rr_sig<node>(ref);
 		// a rule of the call's head rewrites it (an offset-free call of an
 		// indexed family is its fixpoint call)

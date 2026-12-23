@@ -16,6 +16,7 @@
 #include "engine_streams.h"
 #include "boolean_algebras/ba_pack_traits.h"
 #include "backends/bdds/babdd.h"
+#include "backends/bdds/boolean_expr.h"
 
 #include <algorithm>
 #include <cctype>
@@ -165,6 +166,21 @@ static bool is_expression(const tau_ba<BAs...>& x) {
 	return element_term_tree(x) && !has_term_constant(x);
 }
 
+// The constant 1 (true) or 0 (false) that @p x is written as, `{ T }:tau`,
+// `{ F }:tau` or the bare constant of a term; nullopt for any other
+// element, whatever a decision would say of it. The operations apply the
+// laws of 1 and 0 to it: `x & 1` is x, `x & 0` is 0, `x'` of 1 is 0.
+template <typename... BAs>
+std::optional<bool> written_constant(const tau_ba<BAs...>& x) {
+	using tau = tree<typename tau_ba<BAs...>::node>;
+	tref m = element_main(x);
+	if (!m || is_expression(x) || !x.nso_rr.rec_relations.empty())
+		return std::nullopt;
+	if (tau::get(m).equals_T()) return true;
+	if (tau::get(m).equals_F()) return false;
+	return std::nullopt;
+}
+
 // Whether @p t calls a definition, also inside the tau constants it holds.
 // Its meaning then depends on the session's definitions, and a memo keyed
 // by the tree would outlive a redefinition: the same query would answer
@@ -193,6 +209,14 @@ requires BAsPack<BAs...>
 static result<tau_ba<BAs...>> value_of_term(tref t,
 	const std::type_identity_t<std::function<
 		result<tau_ba<BAs...>>(const tau_ba<BAs...>&)>>& leaf = nullptr);
+
+template <typename... BAs>
+tref term_with_fewer_literals(tref t);
+
+template <typename... BAs>
+requires BAsPack<BAs...>
+std::optional<tau_ba<BAs...>> with_fewer_literals(
+	const tau_ba<BAs...>& x);
 
 // Whether a literal of the term or formula @p t reads an input stream; a
 // literal is read with its definitions applied, since a definition can
@@ -703,6 +727,38 @@ static bool reads_relative_offset(tref m) {
 
 /**
  * @internal
+ * @brief @p x with the definitions it holds applied, when they read a stream
+ * at a relative offset and leave no call in its formula; nothing otherwise.
+ *
+ * The start of an always part is read from its formula, and
+ * `{ q(x) := o2[t-1] = x. always q(0) }:tau` shows no lookback behind the
+ * call. Met as written with `{ always o1[t] = 0 }:tau`, its always part joined
+ * the other one, which then started at step 1 and left o1[0] free.
+ * @endinternal
+ */
+template <typename... BAs>
+std::optional<tau_ba<BAs...>> with_own_lookbacks(
+	const tau_ba<BAs...>& x)
+{
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	if (x.term || x.nso_rr.rec_relations.empty() || !x.nso_rr.main)
+		return std::nullopt;
+	use_hooks_guard<node> hooks_on(true);
+	auto applied = nso_rr_apply<node>(x.nso_rr);
+	if (!applied.has_value()) {
+		note_pending_failure(std::move(applied));
+		return std::nullopt;
+	}
+	tref m = applied.value();
+	if (!reads_relative_offset<node>(m)
+		|| tau::get(m).find_top(is<node, tau::ref>)) return std::nullopt;
+	return marked_written_relative(tau_ba<BAs...>(tau::geth(m)),
+		x.written_relative);
+}
+
+/**
+ * @internal
  * @brief The negation @p nnf of the main of a formula constant, in
  * negation normal form, with each always statement outside every temporal
  * operator written as a clause of its own, `φ W F`
@@ -765,6 +821,11 @@ tau_ba<BAs...> tau_ba<BAs...>::operator~() const {
 	// programs gives it more than one trace per intersection or a literal
 	// reads an input (program_set.h, has_input_term). A double complement
 	// is the element.
+	if (auto c = tau_ba_detail::written_constant(*this))
+		return tau_ba_detail::marked_written_relative(
+			term ? term_constant(!*c)
+				: tau_ba<BAs...>(*c ? tau::_F() : tau::_T()),
+			written_relative);
 	tref t = tau_ba_detail::complement_term(*this);
 	if (auto c = tau_ba_detail::constant_of_term<BAs...>(t)) return *c;
 	// Beside it, the negation, pushed in at the end in order to keep
@@ -977,6 +1038,18 @@ tau_ba<BAs...> tau_ba<BAs...>::operator&(const tau_ba<BAs...>& other) const {
 	if (run_update || other.run_update)
 		return tau_ba<BAs...>(tau_ba<BAs...>(*this, false)
 			& tau_ba<BAs...>(other, false), true);
+	const bool written = written_relative || other.written_relative;
+	if (auto c = tau_ba_detail::written_constant(*this))
+		return tau_ba_detail::marked_written_relative(
+			*c ? other : *this, written);
+	if (auto c = tau_ba_detail::written_constant(other))
+		return tau_ba_detail::marked_written_relative(
+			*c ? *this : other, written);
+	// each operand keeps its start, also behind a definition it holds
+	if (auto x = tau_ba_detail::with_own_lookbacks(*this))
+		return *x & other;
+	if (auto y = tau_ba_detail::with_own_lookbacks(other))
+		return *this & *y;
 	auto lhs = tau_ba_detail::normalized_main_or_own(*this);
 	auto rhs = tau_ba_detail::normalized_main_or_own(other);
 	// The intersection of two sets of programs is the set of the
@@ -989,7 +1062,6 @@ tau_ba<BAs...> tau_ba<BAs...>::operator&(const tau_ba<BAs...>& other) const {
 	// is refused, the element keeps the expression and the conjunction, and
 	// its decision gives the refusal (own_starts_refusal).
 	using tau_ba_detail::expanded_main, tau_ba_detail::reads_input;
-	const bool written = written_relative || other.written_relative;
 	{
 		tref t;
 		{
@@ -1047,6 +1119,13 @@ tau_ba<BAs...> tau_ba<BAs...>::operator|(const tau_ba<BAs...>& other) const {
 	if (run_update || other.run_update)
 		return tau_ba<BAs...>(tau_ba<BAs...>(*this, false)
 			| tau_ba<BAs...>(other, false), true);
+	const bool written = written_relative || other.written_relative;
+	if (auto c = tau_ba_detail::written_constant(*this))
+		return tau_ba_detail::marked_written_relative(
+			*c ? *this : other, written);
+	if (auto c = tau_ba_detail::written_constant(other))
+		return tau_ba_detail::marked_written_relative(
+			*c ? other : *this, written);
 	auto lhs = tau_ba_detail::normalized_main_or_own(*this);
 	auto rhs = tau_ba_detail::normalized_main_or_own(other);
 	// A program of a union of sets is in one operand for every input, which
@@ -1060,8 +1139,7 @@ tau_ba<BAs...> tau_ba<BAs...>::operator|(const tau_ba<BAs...>& other) const {
 	return tau_ba_detail::marked_written_relative(
 		tau_ba<BAs...>(rules, tau::build_wff_or(lhs, rhs),
 			tau::build_bf_or(tau_ba_detail::element_term(*this),
-				tau_ba_detail::element_term(other))),
-		written_relative || other.written_relative);
+				tau_ba_detail::element_term(other))), written);
 }
 
 template <typename... BAs>
@@ -1071,9 +1149,15 @@ tau_ba<BAs...> tau_ba<BAs...>::operator+(const tau_ba<BAs...>& other) const {
 	if (run_update || other.run_update)
 		return tau_ba<BAs...>(tau_ba<BAs...>(*this, false)
 			+ tau_ba<BAs...>(other, false), true);
+	const bool written = written_relative || other.written_relative;
+	if (auto c = tau_ba_detail::written_constant(*this))
+		return tau_ba_detail::marked_written_relative(
+			*c ? ~other : other, written);
+	if (auto c = tau_ba_detail::written_constant(other))
+		return tau_ba_detail::marked_written_relative(
+			*c ? ~*this : *this, written);
 	auto lhs = tau_ba_detail::normalized_main_or_own(*this);
 	auto rhs = tau_ba_detail::normalized_main_or_own(other);
-	const bool written = written_relative || other.written_relative;
 	tref t;
 	{
 		use_hooks_guard<node> hooks_off(false);
@@ -1452,24 +1536,7 @@ result<int> factored_tau_valid(tref fm) {
 
 namespace tau_ba_detail {
 
-// The extent of a decision of a value of type tau, whose literals are read
-// as a constant of type tau is under its zero test: a stream read at a
-// fixed step before step 0 is a value of the past the system chooses once
-// (decision 43: values of type tau float, specifications are anchored at
-// step 0), not a read the compilation refuses (zero_test_literal,
-// prepare_literal). A specification decided at the top level, `A ||| B`
-// included, keeps the anchored reading.
-struct floating_literals_scope {
-	bool saved;
-	explicit floating_literals_scope(bool on = true) : saved(std::exchange(
-		program_set_detail::zero_test_literal, on)) {}
-	~floating_literals_scope() {
-		program_set_detail::zero_test_literal = saved;
-	}
-	floating_literals_scope(const floating_literals_scope&) = delete;
-	floating_literals_scope& operator=(
-		const floating_literals_scope&) = delete;
-};
+using program_set_detail::floating_literals_scope;
 
 } // namespace tau_ba_detail
 
@@ -1587,14 +1654,37 @@ result<bool> run_normalizes_to(const tau_ba<BAs...>& x, bool one) {
 		});
 }
 
+namespace tau_ba_detail {
+
+// Whether the term of @p x is @p one (1) or 0 whatever sets its literals
+// are, as `A & A'` is 0, by the laws of Boolean algebras alone. No literal
+// is decided or compiled, so it answers also where a decision is refused,
+// and before the run's steps are known (read_with_run). False says nothing.
+template <typename... BAs>
+bool constant_by_its_form(const tau_ba<BAs...>& x, bool one) {
+	using tau = tree<typename tau_ba<BAs...>::node>;
+	if (!is_expression(x)) return false;
+	const auto& t = tau::get(term_with_fewer_literals<BAs...>(
+		element_term_tree(x)));
+	return one ? t.equals_1() : t.equals_0();
+}
+
+} // namespace tau_ba_detail
+
 template <typename... BAs>
 requires BAsPack<BAs...>
 result<bool> tau_ba<BAs...>::is_zero() const {
 	if (!nso_rr.main) return result<bool>{}.with_value(true);
+	if (tau_ba_detail::constant_by_its_form(*this, false))
+		return result<bool>{}.with_value(true);
 	// An update the run carries is read by its normalization alone, before
 	// any reading below: each of them decides the element or its parts.
 	if (tau_ba_detail::read_with_run(*this))
 		return run_normalizes_to(*this, false);
+	// A literal written more than once can cancel, and the decisions below
+	// take time and memory in the literals written, not in the function.
+	if (auto fewer = tau_ba_detail::with_fewer_literals<BAs...>(*this))
+		return fewer->is_zero();
 	if (result<bool> r;
 		!r.merge_ok(tau_ba_detail::own_starts_refusal(*this))) return r;
 	// An element that reads an uninterpreted constant is empty or not
@@ -1665,8 +1755,8 @@ result<bool> tau_ba<BAs...>::is_zero() const {
 			}
 			LOG_DEBUG << "Realizability of the whole constant: "
 				<< LOG_FM(normalized);
-			auto realizable = r.merge_take(
-				is_tau_formula_sat<node>(normalized));
+			auto realizable = r.merge_take(is_tau_formula_sat<node>(
+				constant_at_step_zero<node>(normalized)));
 			if (!realizable) return r;
 			return r.with_value(!*realizable);
 		});
@@ -1691,8 +1781,12 @@ requires BAsPack<BAs...>
 result<bool> tau_ba<BAs...>::is_one() const {
 	if (!nso_rr.main) return result<bool>{}.with_value(false);
 	// as in is_zero
+	if (tau_ba_detail::constant_by_its_form(*this, true))
+		return result<bool>{}.with_value(true);
 	if (tau_ba_detail::read_with_run(*this))
 		return run_normalizes_to(*this, true);
+	if (auto fewer = tau_ba_detail::with_fewer_literals<BAs...>(*this))
+		return fewer->is_one();
 	if (result<bool> r;
 		!r.merge_ok(tau_ba_detail::own_starts_refusal(*this))) return r;
 	// An element that reads an uninterpreted constant is every program or
@@ -1750,8 +1844,8 @@ result<bool> tau_ba<BAs...>::is_one() const {
 			}
 			LOG_DEBUG << "Validity of the whole constant: "
 				<< LOG_FM(normalized);
-			auto valid = r.merge_take(
-				is_tau_impl<node>(tau::_T(), normalized));
+			auto valid = r.merge_take(is_tau_impl<node>(tau::_T(),
+				constant_at_step_zero<node>(normalized)));
 			if (!valid) return r;
 			return r.with_value(*valid);
 		});
@@ -2397,6 +2491,8 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 	if (!x.nso_rr.main
 		|| run_values_depth > 0 || !element_reads_uconst<BAs...>(x))
 		return r.with_value(std::nullopt);
+	if (auto fewer = with_fewer_literals<BAs...>(x))
+		return tau_zero_condition<BAs...>(*fewer);
 	// the decisions below are those of the parts, read plainly
 	++zero_condition_depth;
 	struct depth_guard { ~depth_guard() { --zero_condition_depth; } } dg;
@@ -2466,9 +2562,9 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 	trefs p, rest;
 	// Otherwise the main decides: a literal is its main, and an expression
 	// that has_input_term leaves to it reads no input and holds at most one
-	// complement per intersection, so it is empty exactly when its main is
-	// unsatisfiable, and the literal R of the main's conjuncts with streams
-	// is empty exactly when they are.
+	// complement per intersection, so it is empty exactly when no trace
+	// meets its main, and the literal R of the main's conjuncts with streams
+	// exactly when none meets them.
 	if (has_input_term(x) || omcat_in_time) rest.push_back(nullptr);
 	else {
 		TAU_TRY(tref phi, normalizer<node>(x.nso_rr));
@@ -2663,8 +2759,8 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
  * constants is realized by every program where P holds and by none
  * elsewhere. An expression reaches the main only when has_input_term is
  * false: it reads no input, and it and its complement hold at most one
- * complement per intersection, so its emptiness and its fullness are the
- * unsatisfiability and the validity of its main, and a main that normalizes to P makes the
+ * complement per intersection, so it is empty when no trace meets its main
+ * and full when every trace does, and a main that normalizes to P makes the
  * expression 1 where P holds and 0 elsewhere. Any other expression gives
  * nullopt (`{ always o1[t] = 0 }:tau | { sometimes o1[t] != 0 }:tau` has the
  * main T, and is not 1: a program may write o1 by an input no literal
@@ -3282,6 +3378,129 @@ static result<tau_ba<BAs...>> value_of_term(tref t,
 		else acc.emplace(*acc + next);
 	}
 	return r.with_value(std::move(*acc));
+}
+
+// The function a term of type tau is of its literals, atom i the i-th
+// literal met from the left, and how often it writes a literal. A subterm
+// is read once, however often the term holds it: the operations share
+// their operands, and written out a term can be far longer than it is.
+template <typename... BAs>
+struct term_function {
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	struct part { data_bdd::id f; size_t occurrences; };
+
+	boolean_shortener s;
+	trefs literals; // atom -> the `bf` of its constant
+	subtree_unordered_map<node, part> parts;
+	bool unread = false; // the term holds something else
+
+	part atom(tref t) {
+		literals.push_back(t);
+		return { s.bdd.var((uint32_t)literals.size() - 1), 1 };
+	}
+	part read(tref t) {
+		if (unread || s.bdd.full) return { data_bdd::F, 0 };
+		if (auto it = parts.find(t); it != parts.end()) return it->second;
+		const auto& n = tau::get(t);
+		if (!n.is(tau::bf) || !n.has_child())
+			return unread = true, part{ data_bdd::F, 0 };
+		const auto& c = n[0];
+		part p{ data_bdd::F, 0 };
+		if (c.is(tau::bf_t)) p.f = data_bdd::T;
+		else if (c.is(tau::bf_f)) p.f = data_bdd::F;
+		else if (c.is_ba_constant()) {
+			// a constant that is an expression is what it holds
+			auto e = constant_of_term<BAs...>(t);
+			if (e && is_expression(*e)) p = read(element_term_tree(*e));
+			else p = atom(t);
+		} else if (c.is(tau::bf_neg)) {
+			p = read(c.first());
+			p.f = s.bdd.neg(p.f);
+		} else if (c.is(tau::bf_and) || c.is(tau::bf_or)
+			|| c.is(tau::bf_xor))
+		{
+			p = read(c.first());
+			for (size_t i = 1; i < c.children_size(); ++i) {
+				const part q = read(c.child(i));
+				p.f = c.is(tau::bf_and) ? s.bdd.conj(p.f, q.f)
+					: c.is(tau::bf_or) ? s.bdd.disj(p.f, q.f)
+					: s.bdd.exor(p.f, q.f);
+				// a count past the sizes that matter stays there
+				p.occurrences = std::min(size_t{1} << 20,
+					p.occurrences + q.occurrences);
+			}
+		} else return unread = true, p;
+		parts.emplace(t, p);
+		return p;
+	}
+	tref term(const boolean_expr& e) const {
+		using kind = boolean_expr::kind;
+		switch (e.op) {
+		case kind::zero: return tau::_0(tau_type_id<node>());
+		case kind::one: return tau::_1(tau_type_id<node>());
+		case kind::atom: return literals[e.atom];
+		case kind::negation: return tau::build_bf_neg(term(e.args[0]));
+		case kind::conjunction: return tau::build_bf_and(
+			term(e.args[0]), term(e.args[1]));
+		case kind::disjunction: return tau::build_bf_or(
+			term(e.args[0]), term(e.args[1]));
+		}
+		return nullptr;
+	}
+};
+
+// The term @p t by the laws of Boolean algebras alone, with fewer literals:
+// `c & (c & s)'` is `c & s'`, and `c & c' | (c' | c) & c` is `c`; 1 or 0 when
+// it is that whatever its literals are. @p t itself when it writes each
+// literal once, or none with fewer is found.
+//
+// The operations of tau_ba keep every operand they are given, so a value
+// computed in many steps, as the solver's, is a term that writes a few
+// literals hundreds of times. A decision compiles one hidden stream per
+// input and complement it finds, so such a value was undecidable in
+// practice where the set it denotes is one of its literals. No decision is
+// made here: sets of programs obey these laws whatever the literals are, so
+// the result is the same element and is no other value a test calls equal.
+template <typename... BAs>
+tref term_with_fewer_literals(tref t) {
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	// the term -> the shorter one, or itself
+	using cache_t = subtree_unordered_map<node, tref>;
+	static cache_t& memo = tau::template create_cache<cache_t>();
+	if (auto it = memo.find(t); it != memo.end()) return it->second;
+	term_function<BAs...> fn;
+	const auto p = fn.read(t);
+	tref fewer = t;
+	if (!fn.unread && (p.occurrences > fn.literals.size()
+		|| p.f == data_bdd::F || p.f == data_bdd::T))
+		if (auto e = fn.s.shorter(p.f, p.occurrences)) {
+			use_hooks_guard<node> hooks_off(false);
+			fewer = fn.term(*e);
+		}
+	memo.insert_or_assign(t, fewer);
+	if (fewer != t) LOG_DEBUG << "Expression of " << p.occurrences << " literals, "
+		<< fn.literals.size() << " of them distinct, written as "
+		<< LOG_FM(fewer);
+	return fewer;
+}
+
+// The expression @p x with the literals of term_with_fewer_literals; nullopt
+// when that is its own term. An update the run carries is left as it is: its
+// main is read as written (read_with_run).
+template <typename... BAs>
+requires BAsPack<BAs...>
+std::optional<tau_ba<BAs...>> with_fewer_literals(
+	const tau_ba<BAs...>& x)
+{
+	if (!is_expression(x) || read_with_run(x)) return std::nullopt;
+	tref t = element_term_tree(x);
+	tref fewer = term_with_fewer_literals<BAs...>(t);
+	if (fewer == t) return std::nullopt;
+	auto v = value_of_term<BAs...>(fewer);
+	if (!v.has_value()) return std::nullopt;
+	return tau_ba<BAs...>(v.value(), x.run_update, x.written_relative);
 }
 
 // Prints the set expression @p t: each leaf as the constant it is,

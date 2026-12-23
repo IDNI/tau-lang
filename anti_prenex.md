@@ -1028,6 +1028,19 @@ TRY_CASE_WITNESS(x, ψ, ctx) → (branches, R) | ⊥:      // ψ a conjunction; 
     // Cost: one linear scan per x, only on the expansion-bound path.
 ```
 
+THE STEP GUARD, at every pin site of a bound variable. A binder's variable has
+one value in the whole of its scope, but a witness may not: a stream read at a
+relative time (`o1[t]`, `o1[t−1]`) names another step below a temporal operator,
+which binds the time anew, and a reference stands for a definition that may read
+one. A witness holding either rewrites no occurrence of `x` below a temporal
+operator, NOR IN THE ARGUMENTS OF A PREDICATE CALL: a call left in the formula
+has no definition yet, and `k(y) := G(o₁[t] = y)` given later reads its argument
+at every step. `∃x.(x = o₁[t] ∧ k(x))` is not `k(o₁[t])`; the pin is refused and
+the binder stays. A function call `h(x) = 0` is no such place, its body being a
+term read at the step of the call, and a witness of constants, variables and
+reads at fixed steps (`o₁[0]`) goes everywhere. The equality propagation needs no
+guard: temporal operators and references are opaque to it.
+
 THE WIDTH GUARD, at every pin site, on an ARITHMETIC pin — one whose witness
 `t` holds an arithmetic operator or a cast, inside a leaf included; every
 other pin passes it. The witness is AFFINE when every operator in it is
@@ -2458,11 +2471,20 @@ TRY_FAST_PATHS(φ, X, ctx) → formula | ⊥:
                               //   this is the consistency check's key
                               //   (below): one elim_memo entry serves both
 
-    if c.free = 0 and c.neg = 0 and c.pos > 0:                         // 2b
+    if c.free = 0 and c.neg = 0 and c.pos > 0
+            and no type of X is a type of points:                      // 2b
         // f₁=0 ∧ f₂=0 ≡ f₁∪f₂=0 (prop:squeeze-pos) + distributing ∧ over ∨, on
         // TERMS of one value type, any BA. c.free = 0 is required: the
         // term-level squeeze cannot carry a formula-level X-free part
-        // through the cross product.
+        // through the cross product. A TYPE OF POINTS (an ω-categorical
+        // order, §7's omcat row) is no BA: x = y is no x + y = 0 there.
+        // What a step only DERIVES holds for points too — they embed into a
+        // BA as distinct elements, so an implication between equations
+        // carries over: TERM_OF as a key, the joins, SIMPLIFY, FOLD_DECIDED,
+        // the pins. A step that claims a value EXISTS does not carry over, a
+        // BA having more elements: those go by the type table (§7), the
+        // common choice asks for a BA row, and 2b asks here. 2a stays: with
+        // one literal a clause it is ∃ over ∨, any type.
         S ← PROJECT_POSITIVES(φ, X, ctx)  // [E₁..E_k] with ∃X.φ ≡ ⋁ ∃X.Eⱼ,
                                           //   each Eⱼ one t = 0 per value type
         return SIMPLIFIED_OR_JOIN(ELIMINATE_BLOCK(E, X, ctx) : E ∈ S)

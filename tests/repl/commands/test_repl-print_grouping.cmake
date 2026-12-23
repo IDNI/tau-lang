@@ -32,7 +32,7 @@ add_repl_test(print_grouping-conditional_as_else_keeps_none
 	"a = 0 ? b = 0 : (c = 0 ? d = 0 : e = 0)"
 	"%1: a = 0 [?] b = 0 : c = 0 [?] d = 0 : e = 0")
 add_repl_test(print_grouping-history_reads_the_conditional
-	"(x = 0 ? T : F) ? F : T. valid (%1) <-> ((x = 0 ? T : F) ? F : T)" "%2: T")
+	"(x = 0 ? T : F) ? F : T. valid all x ((%1) <-> ((x = 0 ? T : F) ? F : T))" "%2: T")
 # the parser groups `<->` to the right: a left-nested one keeps its
 # parentheses, a right-nested one is written without them
 add_repl_test(print_grouping-equivalence_left_nested

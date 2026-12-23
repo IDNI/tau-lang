@@ -260,9 +260,14 @@ add_repl_test(ltl_finite_strong_reads-starred_lookback_refused
 	"sat G(o2[t]:bv[1] = 1 && o1[t]:bv[1] = o1[t-1*]:bv[1])"
 	"would move that start" NO_FAIL_REGEX NO_TRACE
 	ENV TAU_LTL_SEMANTICS=finite REQUIRES bv)
-add_repl_test(ltl_finite_strong_reads-starred_lookback_in_past_refused
-	"sat G(o2[t-1]:bv[1] = 1 && H(o1[t]:bv[1] = o1[t-1*]:bv[1]))"
-	"not supported yet" NO_FAIL_REGEX NO_TRACE REQUIRES bv)
+# Inside a past operator the starred comparison is true at step 0 as well, and
+# holds o1 at one value from there on.
+add_repl_test(ltl_finite_strong_reads-starred_lookback_in_past
+	"sat G(([t > 0] -> o2[t-1]:bv[1] = 1) && H(o1[t]:bv[1] = o1[t-1*]:bv[1]))"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|rror" NO_TRACE REQUIRES bv)
+add_repl_test(ltl_finite_strong_reads-starred_lookback_in_past_holds_the_value
+	"sat G(([t > 0] -> o2[t-1]:bv[1] = 1) && H(o1[t]:bv[1] = o1[t-1*]:bv[1])) && o1[0]:bv[1] = 0 && o1[2]:bv[1] = 1"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|rror" NO_TRACE REQUIRES bv)
 add_repl_test(ltl_finite_strong_reads-starred_negative_position_refused
 	"sat G(o1[t]:bv[1] = o1[-1*]:bv[1])"
 	"weak read of a negative position" NO_FAIL_REGEX NO_TRACE REQUIRES bv)

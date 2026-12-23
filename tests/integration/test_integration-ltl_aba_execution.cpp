@@ -1158,9 +1158,10 @@ TEST_SUITE("LTL Execution: data game strategy without a Mealy view") {
 		auto v1 = o1->get_values(), v2 = o2->get_values();
 		REQUIRE(v1.size() == 4);
 		REQUIRE(v2.size() == 4);
-		// o1[t] = i1[t-2]'
-		CHECK(v1[2] == "<:x> != 0");
-		CHECK(v1[3] == "<:y> != 0");
+		// o1[t] = i1[t-2]': the complement of the set of programs, kept
+		// as written
+		CHECK(v1[2] == "{ <:x> = 0 }:tau'");
+		CHECK(v1[3] == "{ <:y> = 0 }:tau'");
 		// o2[0] = 0, and o1[1] = 1 forces o2[2] = 1
 		CHECK(v2[0] == "F");
 		if (v1[1] == "T") CHECK(v2[2] == "T");

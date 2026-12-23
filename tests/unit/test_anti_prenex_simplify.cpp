@@ -967,15 +967,15 @@ TEST_CASE("S15d: a conjunct outside the conjunction keeps the second constant") 
 
 #ifdef TAU_PACK_HAS_BA_QLT
 TEST_CASE("S15e: a comparison left standing changes nothing") {
-	// Two differently named points: whether `{a} = {b}` holds depends on
+	// Two differently named constants: whether `<:a> = <:b>` holds depends on
 	// what the names denote, so the comparison stays an atom.
-	const tref a = parse_bf_or_fail("{a}:qlt"), b = parse_bf_or_fail("{b}:qlt");
+	const tref a = parse_bf_or_fail("<:a>:sbf"), b = parse_bf_or_fail("<:b>:sbf");
 	REQUIRE(!same(a, b));
 	const tref cmp = ap::simplify_atom<node_t>(eq(a, b));
 	REQUIRE(!tau::get(cmp).equals_T());
 	REQUIRE(!tau::get(cmp).equals_F());
-	const tref phi = parse_wff_or_fail("x:qlt & y:qlt = {a}:qlt "
-		"&& x:qlt & y:qlt = {b}:qlt");
+	const tref phi = parse_wff_or_fail("x:sbf & y:sbf = <:a>:sbf "
+		"&& x:sbf & y:sbf = <:b>:sbf");
 	const tref got = simp(phi);
 	INFO("got: ", tau::get(got).to_str());
 	CHECK(matches_tree_mod_and_or(got, phi));

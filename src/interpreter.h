@@ -2616,6 +2616,11 @@ result<bool> has_free_vars(tref fm);
 template <NodeType node>
 std::vector<std::string> spec_free_variables(tref spec);
 
+/// Does @p fm read a stream or have a temporal operator? A quantifier in front
+/// of one is decided only for a type with finitely many values.
+template <NodeType node>
+bool is_over_time(tref fm);
+
 /**
  * @brief Update formula @p f to reflect time point @p t.
  *

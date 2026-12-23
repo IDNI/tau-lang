@@ -654,17 +654,14 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 	// A term printed as the whole text (a term of the history, `%1: x^y`,
 	// or its normal form) is a typing scope of its own, as an atom is:
 	// read back alone, `x^y` over bv[8] is tau. It takes the type of its
-	// first free variable the same way (atom_needs_type). A variable
-	// printed alone is left as it is: that is also the name of a solution,
-	// whose typed value follows it.
+	// first free variable the same way (atom_needs_type), also when it is
+	// that variable alone: `x` for the sbf term `x | x` is tau. The name of
+	// a solution is printed outside this mode; its typed value follows it.
 	const tref scalar_root = [&]() -> tref {
 		if (!pretty_printer_read_back_types || pretty_printer_all_types)
 			return nullptr;
 		const tref r = this->get();
-		const auto& n = get(r);
-		if (!n.is(bf) || (n.children_size() == 1
-			&& get(n.first()).is(variable))) return nullptr;
-		return r;
+		return get(r).is(bf) ? r : nullptr;
 	}();
 	// inside the arguments of a call (in_call > 0), which the definition
 	// types
@@ -1250,6 +1247,11 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 			bound.resize(scope);
 			if (n.is(ba_constant) || n.is(typed) || n.is(bf_cast))
 				return true;
+			// the binder of a function prints its type (function_binders)
+			if (n.is(application)) if (tref f
+				= second_order::applied_variable<node>(m); f
+				&& get(f).has_child() && get(f)[0].is(var_name)
+				&& in_scope(bound, get(f)[0].get_string())) return true;
 			if (n.is(ref_args)) continue;
 			if (n.is(variable) && n.has_child()) {
 				const auto& c = n[0];
@@ -1601,6 +1603,11 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 
 	// The argument lists being printed that belong to an application.
 	std::unordered_set<tref> applications;
+	// The variables that quantifiers bind to functions, with the types that
+	// their applications give: the node has the type of the algebra only.
+	const bool has_functions = second_order::has_application<node>(this->get());
+	std::unordered_map<tref, std::string> function_binders;
+	std::unordered_set<tref> not_printed;
 	auto on_enter = [&](tref ref, tref parent) {
 		DBG(assert(ref != nullptr);)
 		const auto& t = get(ref);
@@ -1620,6 +1627,17 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 			&& !atom_gives_type(ref));
 		if (const std::string* nm = quant_binder(t))
 			scope_binders.push_back(*nm);
+		if (has_functions && (nt == wff_ex || nt == wff_all)) {
+			std::string type = second_order::function_type<node>(t.first(),
+				t.second());
+			if (type.empty()) function_binders.erase(t.first());
+			else {
+				function_binders[t.first()] = std::move(type);
+				// before the types are inferred, that of the algebra
+				for (tref c : get(t.first()).children())
+					if (get(c).is(typed)) not_printed.insert(c);
+			}
+		}
 		// The head is a reference: bare as written, or wrapped in
 		// wff > wff_ref or bf > bf_ref once type inference has run
 		// (definitions::head_key); its arguments are those of the ref.
@@ -1768,7 +1786,13 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 				break;
 			case wff:
 			case bf:
-				if (parent && (is_to_wrap(t.first_tree().get_type(),
+				// an operator of the width rule that prints under a
+				// cast to its own width stands there as that cast
+				if (parent && (is_to_wrap(off_text && nt == bf
+						&& arith_frames.back().how
+							== arith_print::op_cast
+						? size_t{ bf_cast }
+						: t.first_tree().get_type(),
 					pnt, get(parent).children_size() == 2
 						&& get(parent)[1].get() == ref)
 					|| reads_as_prefix(ref, nt)
@@ -1946,8 +1970,9 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 				break;
 			case tau_parser::type:
 				// a type of two numbers prints whole, by its short name
-				// when it has one: `f32`, `float[4,4]`
-				if (t.children_size() == 2) {
+				// when it has one: `f32`, `float[4,4]`. The second child
+				// of a function type is its base type, no number.
+				if (t.children_size() == 2 && t[1].is(tau_parser::subtype)) {
 					const uint64_t e = t[0][0].get_num(),
 						p = t[1][0].get_num();
 					out(t.get_string() == "float"
@@ -2453,6 +2478,13 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 				break;
 			}
 			case variable: {
+				if ((pnt == wff_ex || pnt == wff_all)
+					&& function_binders.contains(ref))
+				{
+					out(":" + function_binders.at(ref));
+					type_printed = true;
+					break;
+				}
 				// pretty_printer_all_types: the type of a variable that is
 				// not a stream, which inference keeps in the node and not in
 				// a `typed` child. The default type, tau, needs none.
@@ -2477,7 +2509,8 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 				// (`x.a` from `x:K`, one name with a dot) and for the same
 				// member read back from printed text (`x` and the member
 				// path `.a`). A member printed alone, the name of a
-				// solution, needs none.
+				// solution, needs none (one shown as a term prints it as
+				// any variable alone does, scalar_root).
 				const tref root = this->get();
 				const bool alone = ref == root || (get(root).is(bf)
 					&& get(root).children_size() == 1
@@ -2572,8 +2605,8 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 			&& indented.find(ref) != indented.end())
 				depth--, indented.erase(ref);
 	};
-	auto visit_all = [](tref) { return true; };
-	pre_order<node>(this->get()).visit(on_enter, visit_all,
+	auto is_printed = [&](tref n) { return !not_printed.contains(n); };
+	pre_order<node>(this->get()).visit(on_enter, is_printed,
 						on_leave, on_between);
 	return os;
 }

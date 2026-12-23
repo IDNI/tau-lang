@@ -105,7 +105,7 @@ struct table_full_guard {
 };
 
 /// `∃x (∀_y (x·y) = 0)` over bv[@p width], built with the library's chain
-/// constructor: the solver has no case for a chain, the sweep reads it.
+/// constructor; the solver and the sweep both read it.
 tref chain_query(size_t width = 2) {
 	const size_t type = bv_type_id<node_t>(width);
 	const tref x = tau::build_variable("x", type);
@@ -116,6 +116,13 @@ tref chain_query(size_t width = 2) {
 		{ { y, tb::all } }, xy);
 	REQUIRE(tau::get(chain).child_is(tau::bf_fall));
 	return tau::build_wff_ex(x, build_bf_eq_0<node_t>(chain), false);
+}
+
+/// Record that the solver gave up on @p k, as `ask` does when the algebra gives
+/// no verdict: `decide_finite` then leaves @p k to the sweep.
+void solver_gave_up_on(tref k) {
+	REQUIRE(!ap::lookup<node_t, ap::table::solver_memo>(k).has_value());
+	ap::store<node_t, ap::table::solver_memo>(k, ap::answer::unknown);
 }
 
 /// `x ≠ 0` for every variable named in @p names and `x·y = 0` for every pair
@@ -143,15 +150,15 @@ TEST_SUITE("anti_prenex/eliminate/blast") {
 
 // --- ASK ------------------------------------------------------------------------
 
-TEST_CASE("A1: ASK answers sat and unsat, and unknown on a query it cannot read") {
+TEST_CASE("A1: ASK answers sat and unsat, and reads a chain") {
 	CHECK(ap::ask<node_t>(parse("ex x (x:bv[2] = { 0 }:bv[2])."))
 		== ap::answer::sat);
 	// R13 as the solver reads it, `≠` and all.
 	CHECK(ap::ask<node_t>(parse("ex x (x:bv[1] != { 0 }:bv[1] "
 		"&& x:bv[1] != { 1 }:bv[1]).")) == ap::answer::unsat);
-	// A chain does not translate, which is `unknown`, never an error. A
-	// free variable in the query trips ask's Debug assertion.
-	CHECK(ap::ask<node_t>(chain_query()) == ap::answer::unknown);
+	// A chain translates bit by bit: `x ← 0` satisfies this one. A free
+	// variable in the query trips ask's Debug assertion.
+	CHECK(ap::ask<node_t>(chain_query()) == ap::answer::sat);
 }
 
 TEST_CASE("A2: ASK asks the one algebra owning every type of the query") {
@@ -186,14 +193,17 @@ TEST_CASE("B7: a spent budget hands the query to the solver, which decides it") 
 	ap::flush_solver_dependent<node_t>();
 }
 
-TEST_CASE("B8: a spent budget and a solver that cannot read the query taint") {
-	const tref q = chain_query();
+#ifdef TAU_CACHE
+TEST_CASE("B8: a spent budget and a solver that gave up on the query taint") {
+	const tref q = chain_query(5);
+	solver_gave_up_on(q);
 	qbf_node_max_guard g(0);
 	auto c = ctx_of(q);
 	const size_t before = ap::taint_count<node_t>();
 	CHECK(!ap::decide_finite<node_t>(q, c).has_value());
 	CHECK(ap::taint_count<node_t>() == before + 1);
 }
+#endif
 
 TEST_CASE("B14: a capped sweep is nothing, and the same query sweeps "
 	"uncapped") {
@@ -1293,22 +1303,19 @@ TEST_CASE("U3: a turn the sweep's hook poses answers, and stops the sweep") {
 #endif
 }
 
-TEST_CASE("U4: a solver that cannot read the question gives up, and the sweep "
-	"decides alone") {
-	const tref k = ap::canonicalise_binder_ids<node_t>(chain_query(3));
 #ifdef TAU_CACHE
-	REQUIRE(!ap::lookup<node_t, ap::table::solver_memo>(k).has_value());
-#endif
+TEST_CASE("U4: a question the solver gave up on is the sweep's alone") {
+	const tref k = ap::canonicalise_binder_ids<node_t>(chain_query(3));
+	solver_gave_up_on(k);
 	auto c = ctx_of(k);
 	const size_t before = ap::taint_count<node_t>();
 	CHECK(ap::decide_finite<node_t>(k, c) == true);
 	CHECK(ap::taint_count<node_t>() == before);
-#ifdef TAU_CACHE
 	CHECK(ap::lookup<node_t, ap::table::solver_memo>(k)
 		== ap::answer::unknown);
 	CHECK(ap::lookup<node_t, ap::table::qbf_memo>(k) == true);
-#endif
 }
+#endif
 
 TEST_CASE("U5: a sweep past its budget leaves the solver, still in play after "
 	"a turn out of time, to decide alone") {
@@ -1330,9 +1337,11 @@ TEST_CASE("U5: a sweep past its budget leaves the solver, still in play after "
 TEST_CASE("U6: when both give up the answer is unknown and one taint, with "
 	"the algebra's message when its own bound ended the solver's last turn") {
 	qbf_node_max_guard g(0);
+#ifdef TAU_CACHE
 	{
-		// The solver cannot read the question: no message.
+		// The solver gave up on the question before: no message.
 		const tref k = ap::canonicalise_binder_ids<node_t>(chain_query(4));
+		solver_gave_up_on(k);
 		auto c = ctx_of(k);
 		const ap::call_scope call(std::chrono::steady_clock::duration::max());
 		const size_t before = ap::taint_count<node_t>();
@@ -1340,6 +1349,7 @@ TEST_CASE("U6: when both give up the answer is unknown and one taint, with "
 		CHECK(ap::taint_count<node_t>() == before + 1);
 		CHECK(ap::call_cut_off().empty());
 	}
+#endif
 	{
 		// A turn longer than bv-solve-timeout, which ends it: the solver's
 		// last. cvc5 does not decide this alternation in a second.
