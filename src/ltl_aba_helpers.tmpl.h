@@ -69,7 +69,7 @@ static bool reads_constant(tref n) {
 // see the constants it reads, and a closure over the variables of @p n does
 // not bind them.
 template <NodeType node>
-static bool reads_constant_in_block(tref n) {
+bool reads_constant_in_block(tref n) {
 	using tau = tree<node>;
 	for (tref c : tau::get(n).select_all([](tref m) {
 		return tau::get(m).is_ba_constant(); }))
@@ -210,7 +210,7 @@ bool realizability_has_game_operators(tref fm) {
 // The names the value of @p f depends on: its streams, its other free
 // variables and its uninterpreted constants.
 template <NodeType node>
-static std::set<std::string> formula_value_names(tref f) {
+std::set<std::string> formula_value_names(tref f) {
 	using tau = tree<node>;
 	std::set<std::string> names;
 	for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>))
@@ -292,7 +292,7 @@ static bool reads_one_fixed_step(tref n) {
 // it. A body holding a node the skeleton keeps, a call, a fixed step or a
 // read the finite held copy delays is no step formula.
 template <NodeType node>
-static bool is_closed_quantified_proposition(tref n) {
+bool is_closed_quantified_proposition(tref n) {
 	using tau = tree<node>;
 	const auto& t = tau::get(n);
 	if (!is_child_quantifier<node>(n) || !has_io_var<node>(n)
@@ -415,7 +415,7 @@ static tref join_operands(tref n, const trefs& ops) {
 // none, of its own). The skeleton walker and the extraction both ask this,
 // so they agree on the tree.
 template <NodeType node>
-static tref data_operand_group(tref n) {
+tref data_operand_group(tref n) {
 	using tau = tree<node>;
 	if (!ltl_subformula_propositions()) return nullptr;
 	const auto& t = tau::get(n);
@@ -440,7 +440,7 @@ static tref data_operand_group(tref n) {
 // a quantifier, a definition call or a node the skeleton keeps is not one,
 // as no proposition holds them (is_data_proposition).
 template <NodeType node>
-static bool is_streamless_operand(tref n) {
+bool is_streamless_operand(tref n) {
 	using tau = tree<node>;
 	const auto& t = tau::get(n);
 	return t.has_child() && !has_io_var<node>(n)
@@ -462,7 +462,7 @@ static bool is_streamless_operand(tref n) {
 // `atoms` does (independence_classes). A type with no operand reading a
 // stream gets no group.
 template <NodeType node>
-static std::vector<trefs> streamless_operand_groups(tref n) {
+std::vector<trefs> streamless_operand_groups(tref n) {
 	using tau = tree<node>;
 	std::vector<trefs> groups;
 	const auto& t = tau::get(n);
@@ -512,7 +512,7 @@ static void record_proposition(tref n,
 // operands of a conjunction or a disjunction join one proposition
 // (data_operand_group), as the skeleton walker reads them.
 template <NodeType node>
-static void collect_atoms(
+void collect_atoms(
     tref n,
     std::vector<std::pair<tref, std::string>>& atoms,
     bool inside_temporal)
@@ -570,7 +570,7 @@ static void collect_atoms(
 
 // Defined in ltl_aba_normalization.tmpl.h.
 template <NodeType node>
-static result<std::optional<bool>> aba_existential_feasibility(tref fm);
+result<std::optional<bool>> aba_existential_feasibility(tref fm);
 
 // The operand of the equation or disequation @p c that holds a variable or a
 // stream when the other operand holds neither, else nullptr. The comparison
@@ -824,7 +824,7 @@ static tref lookback_anchor(tref fm, int_t k) {
 // must be found (see skel_ctx). Each such k under a temporal operator gets
 // a step guard.
 template <NodeType node>
-static std::set<int_t> collect_step_guards(tref fm) {
+std::set<int_t> collect_step_guards(tref fm) {
 	using tau = tree<node>;
 	std::set<int_t> ks;
 	for (tref op : tau::get(fm).select_all(is_child_temporal_quantifier<node>))
@@ -874,7 +874,7 @@ group_shift_families(const std::vector<std::pair<tref, std::string>>& atoms)
 // each gets a latch (apply_step_counter_encoding).
 // Returns the conjuncts to hoist, in discovery order.
 template <NodeType node>
-static std::vector<tref> collect_hoist_conjuncts(
+std::vector<tref> collect_hoist_conjuncts(
     tref fm,
     const std::vector<std::pair<tref, std::string>>& atoms,
     trefs& latched)
@@ -1214,7 +1214,7 @@ static bool latched_atoms_exclusive(tref a, tref b) {
 // negations, its complement under an odd one. nullptr for a node the
 // replacement does not cross.
 template <NodeType node>
-static tref inactive_variant(tref n, int_t L, bool value) {
+tref inactive_variant(tref n, int_t L, bool value) {
 	using tau = tree<node>;
 	auto inactive = [L](tref m) {
 		return is_aba_comparison<node>(m) && has_io_var<node>(m)
@@ -1290,7 +1290,7 @@ static tref inactive_variant(tref n, int_t L, bool value) {
 // when no proposition of @p atoms or of the added ones is equal to it; ""
 // when it has to be added and no walk collects added propositions.
 template <NodeType node>
-static std::string proposition_for(tref f,
+std::string proposition_for(tref f,
 	const std::vector<std::pair<tref, std::string>>& atoms)
 {
 	using props = std::vector<std::pair<tref, std::string>>;
@@ -1321,7 +1321,7 @@ static std::string proposition_for(tref f,
 // reading Lj or more inactive (inactive_variant): each such variant is a
 // proposition of its own, or a constant, under the guard of its step.
 template <NodeType node>
-static result<std::string> guarded_proposition(tref n, const std::string& p,
+result<std::string> guarded_proposition(tref n, const std::string& p,
 	const skel_ctx& c,
 	const std::vector<std::pair<tref, std::string>>& atoms)
 {
@@ -1403,7 +1403,7 @@ static int_t read_bv_width(tref v) {
 // since or trigger, such a comparison is split into the values of its fixed
 // steps (hold_fixed_steps_beside_relative), and reads no stream ahead.
 template <NodeType node>
-static bool fixed_steps_split_into_values(tref c) {
+bool fixed_steps_split_into_values(tref c) {
 	using tau = tree<node>;
 	for (tref v : tau::get(c).select_top(is_child<node, tau::io_var>)) {
 		if (!is_io_initial<node>(v)) continue;
@@ -1425,7 +1425,7 @@ static bool fixed_steps_split_into_values(tref c) {
 // over a future operator. Asked before a decision starts, the semantics are
 // the ones the decision will take (ltl_finite_reading).
 template <NodeType node>
-static bool past_operands_read_ahead(const tree<node>& op) {
+bool past_operands_read_ahead(const tree<node>& op) {
 	using tau = tree<node>;
 	if (past_operands_read_future<node>(op)) return true;
 	if (!ltl_finite_reading()) return false;
@@ -1444,7 +1444,7 @@ static bool past_operands_read_ahead(const tree<node>& op) {
 // and an obligation asks nothing there. A plain literal needs none of this:
 // step_guarded reads its polarity.
 template <NodeType node>
-static std::string guarded_past_operand(tref operand, const std::string& p,
+std::string guarded_past_operand(tref operand, const std::string& p,
 	bool witness)
 {
 	using tau = tree<node>;
@@ -1461,7 +1461,7 @@ static std::string guarded_past_operand(tref operand, const std::string& p,
 // the clauses' own warm-ups do: `[t > k]` is "step >= k + 1", and so on.
 // Adds each guard it reads to @p ks when given.
 template <NodeType node>
-static std::string time_constraint_skeleton(tref ctn, std::set<int_t>* ks) {
+std::string time_constraint_skeleton(tref ctn, std::set<int_t>* ks) {
 	using tau = tree<node>;
 	const auto& c = tau::get(ctn);
 	const bool num_left = c[0][0].is(tau::num);
@@ -1564,7 +1564,7 @@ std::string skeleton_kind_word(uint64_t nt) {
 // the state variable name (or its negation for T) instead of the
 // unsupported S/T operator string.
 template <NodeType node>
-static result<std::string> skeleton_wff_with_testers(
+result<std::string> skeleton_wff_with_testers(
     tref n,
     const std::vector<std::pair<tref, std::string>>& atoms,
     std::vector<past_temporal_tester>& testers, skel_ctx c);
@@ -1588,7 +1588,7 @@ static result<std::string> skeleton_str_with_testers(
 }
 
 template <NodeType node>
-static result<std::string> skeleton_wff_with_testers(
+result<std::string> skeleton_wff_with_testers(
     tref n,
     const std::vector<std::pair<tref, std::string>>& atoms,
     std::vector<past_temporal_tester>& testers, skel_ctx c)
@@ -2043,7 +2043,7 @@ static std::set<int_t> fixed_literal_steps(tref c) {
 // whose streams are the constant's own. It has one value at every step,
 // as a literal at fixed steps has on the whole trace.
 template <NodeType node>
-static bool reads_no_stream_or_time(tref c) {
+bool reads_no_stream_or_time(tref c) {
 	using tau = tree<node>;
 	const auto& t = tau::get(c);
 	return !t.find_top(is_child<node, tau::io_var>)

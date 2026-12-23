@@ -33,7 +33,7 @@ tref get_hook<node>::unary_cte(const tref* ch, bool keeps) {
 // ordinary variable or a capture is not: a substitution or a rule can put
 // a stream in its place (`i (T U (x:sbf = 1)) [x:sbf/o1[t]:sbf]`).
 template <NodeType node>
-static bool is_rigid_wff(tref f) {
+bool is_rigid_wff(tref f) {
 	using tau = tree<node>;
 	return !tau::get(f).find_top([](tref n) {
 		const auto& t = tau::get(n);

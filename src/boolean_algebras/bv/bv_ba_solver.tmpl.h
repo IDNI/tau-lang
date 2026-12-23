@@ -1858,7 +1858,7 @@ std::optional<subtree_map<node, bv>> bv_model(const bv& expr,
  * @endinternal
  */
 template <NodeType node>
-static bool bv_tighten_model_in_order(bv expr,
+bool bv_tighten_model_in_order(bv expr,
 	const subtree_map<node, bv>& free_vars, bool alternating, bool maximum,
 	subtree_map<node, bv>& model, const trefs& order)
 {
@@ -1944,7 +1944,7 @@ bool bv_tighten_model(bv expr, const subtree_map<node, bv>& free_vars,
  * @endinternal
  */
 template <NodeType node>
-static result<std::optional<solution<node>>> solve_bv_model(const tref form,
+result<std::optional<solution<node>>> solve_bv_model(const tref form,
 	std::optional<bool> maximum, const trefs& order = {})
 {
 	using tau = tree<node>;

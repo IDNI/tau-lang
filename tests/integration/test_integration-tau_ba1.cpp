@@ -3,6 +3,8 @@
 #include "test_init.h"
 #include "tau_pack.h"
 #include "test_tau_helpers.h"
+#define TAU_FIXTURE_TAU_BV_SBF
+#include "fixture_packs.h"
 
 namespace {
 // tau_ba<bv, sbf_ba> is a different (smaller) node type than the ambient
