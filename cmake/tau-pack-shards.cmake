@@ -19,7 +19,8 @@
 # instantiate_pack.cpp and instantiate_artifact_pack.cpp in libTAU.
 #
 # The list holds the spellings one compiler gives one pack, so the layered
-# build needs clang on 64-bit Linux and the pack the list was generated for;
+# build needs clang on 64-bit Linux, an optimized build type, in which alone it
+# has been checked, and the pack the list was generated for;
 # elsewhere the option falls back to 0.
 #
 # When a listed function is renamed or removed, or its parameters change, the
@@ -61,6 +62,8 @@ if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR MSVC OR EMSCRIPTEN)
 	set(_why "it is generated for clang")
 elseif(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
 	set(_why "it is generated for 64-bit Linux")
+elseif(NOT CMAKE_BUILD_TYPE MATCHES "^(Release|RelWithDebInfo)$")
+	set(_why "it is checked in optimized builds only")
 else()
 	file(STRINGS "${_tau_pack_def}" _list_pack
 		REGEX "^// TAU_PACK_INSTANCES_PACK ")
