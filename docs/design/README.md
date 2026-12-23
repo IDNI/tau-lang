@@ -14,6 +14,7 @@ is known to be missing.
 | [revision.md](revision.md) | updating a running specification | `src/interpreter.*`, `src/pointwise_revision.h` |
 | [function_quantifiers.md](function_quantifiers.md) | `ex f`, `all f` over Boolean functions | `src/second_order` |
 | [operators.md](operators.md) | hemimorphisms, homomorphisms and other operators between algebras, bound or constant | `src/second_order` |
+| [tables.md](tables.md) | a function that changes from step to step, stored by its keys | `src/tables` |
 | [numbers.md](numbers.md) | `int[n]`, `float[e,p]`, `overflow` | `src/boolean_algebras/bv`, `src/floating_point` |
 | [strings.md](strings.md) | the type `str`: strings compared for equality only | `src/boolean_algebras/str` |
 | [library.md](library.md) | the engine inside another program: clone, query, limits, determinism | `src/api.h`, `bindings/` |

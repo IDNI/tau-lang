@@ -502,6 +502,7 @@ same commit.**
 | revision of a running specification | [`revision.md`](docs/design/revision.md) | `src/interpreter.*`, `src/pointwise_revision.h` |
 | quantifiers over Boolean functions | [`function_quantifiers.md`](docs/design/function_quantifiers.md) | `src/second_order` |
 | operators between Boolean algebras | [`operators.md`](docs/design/operators.md) | `src/second_order` |
+| tables: a function that changes from step to step | [`tables.md`](docs/design/tables.md) | `src/tables` |
 | `int[n]`, `float[e,p]`, overflow | [`numbers.md`](docs/design/numbers.md) | `src/boolean_algebras/bv`, `src/floating_point` |
 | the type `str`, equality only | [`strings.md`](docs/design/strings.md) | `src/boolean_algebras/str` |
 | the engine inside another program | [`library.md`](docs/design/library.md) | `src/api.h`, `bindings/` |
