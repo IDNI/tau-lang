@@ -876,14 +876,20 @@ namespace tau_ba_detail {
 
 /**
  * @internal
- * @brief The main of the input-free intersection term @p t written so that
- * each of its positive literals keeps the start of its own always part, or
- * nullptr when they all start at one step: the conjunction of the mains of
- * its operands is then that main.
+ * @brief The main over finite traces of the input-free intersection term @p t
+ * written so that each of its positive literals keeps the start of its own
+ * always part, or nullptr when they all start at one step: the conjunction of
+ * the mains of its operands is then that main.
  *
- * A decision merges the always parts of a conjunction into one clause that
- * starts at the deepest lookback among them, so the steps before it go
- * unasked for an operand that starts earlier:
+ * Over infinite traces it is that main always: every decision of a constant
+ * starts each statement of it at step 0 (constant_at_step_zero), so `{A} & {B}`
+ * is decided as `{A && B}`. A main written with the starts would be started
+ * once more: the copy of a since at the step before (delay_always_part), false
+ * at step 0, made the intersection empty.
+ *
+ * Over finite traces a decision merges the always parts of a conjunction
+ * into one clause that starts at the deepest lookback among them, so the
+ * steps before it go unasked for an operand that starts earlier:
  * `{ always o1[t] = 0 }:tau & { always o2[t-1] = 0 }:tau` would admit
  * o1[0] = 1 and would not be below its first operand. The compilation of
  * the term writes each positive literal back to its own start
@@ -892,7 +898,7 @@ namespace tau_ba_detail {
  * are now, and so is a term that is no plain program-set expression (a
  * nested tau constant, rec relations).
  *
- * Over finite traces a complement keeps its starts as well: the negation
+ * A complement keeps its starts as well: the negation
  * of a sometimes statement of a complemented literal is an always
  * statement, which the conjunction would start with the always part of
  * the other operands, so that `{F(o1[t] = 0 && [t = 0]) && G o2[t-1] =
@@ -911,20 +917,20 @@ result<tref> main_with_own_starts(tref t) {
 	using node = typename tau_ba<BAs...>::node;
 	using expr = program_set_expr<node>;
 	result<tref> r;
+	if (!ltl_finite_routing()) return r.with_value(nullptr);
 	if (reads_input<BAs...>(t) || reads_definitions<node>(t))
 		return r.with_value(nullptr);
 	auto e = program_set_of_term<node>(t);
 	if (!e.has_value()) return r.with_value(nullptr);
 	auto prepared = program_set_detail::prepare_literals<node>(e.value());
 	if (!prepared.has_value()) return r.with_value(nullptr);
-	// the starts of the always parts of the positive literals, and over
-	// finite traces those of the always statements of the complements
-	// (complement_always_starts), which the compilation keeps there
+	// the starts of the always parts of the positive literals, and those of
+	// the always statements of the complements (complement_always_starts),
+	// which the compilation keeps
 	std::set<int_t> starts;
-	const bool finite = ltl_finite_routing();
 	auto collect = [&](const auto& self, const expr& x) -> void {
 		if (x.op == expr::kind::complement) {
-			if (finite && !x.args.empty() && x.args[0].op
+			if (!x.args.empty() && x.args[0].op
 				== expr::kind::literal)
 				program_set_detail::complement_always_starts<node>(
 					x.args[0].spec, starts);
@@ -975,14 +981,16 @@ result<tref> main_with_own_starts(tref t) {
  * the two operands start at different steps, whether or not both operands
  * have one, each operand's always part is written as a clause of its own
  * (program_set_detail::always_parts_as_own_clauses), which starts at its
- * own lookback, as in the operand: over infinite traces `φ W F` is
- * `always φ` from there. An operand with a conjunct whose start depends on
- * the clause it ends up in keeps the conjunction as it was. Mains that
- * read no stream at a relative offset are left as they are.
+ * own lookback, as in the operand. An operand with a conjunct whose start
+ * depends on the clause it ends up in keeps the conjunction as it was. Mains
+ * that read no stream at a relative offset are left as they are, and over
+ * infinite traces every main is: a decision starts each statement of the
+ * conjunction at step 0 (constant_at_step_zero).
  * @endinternal
  */
 template <typename node>
 void meet_own_starts(tref& lhs, tref& rhs) {
+	if (!ltl_finite_routing()) return;
 	if (!lhs || !rhs
 		|| !(reads_relative_offset<node>(lhs)
 			|| reads_relative_offset<node>(rhs))) return;
@@ -1056,8 +1064,8 @@ tau_ba<BAs...> tau_ba<BAs...>::operator&(const tau_ba<BAs...>& other) const {
 	// conjunction of the specifications, but each operand keeps its own
 	// warm-up, which the one always part of the conjunction does not: an
 	// operand that is an expression or reads an input keeps the expression
-	// (program_set.h), and an input-free one whose always parts start at
-	// different steps is written with each start kept
+	// (program_set.h), and over finite traces an input-free one whose always
+	// parts start at different steps is written with each start kept
 	// (main_with_own_starts), beside the expression. When that compilation
 	// is refused, the element keeps the expression and the conjunction, and
 	// its decision gives the refusal (own_starts_refusal).
