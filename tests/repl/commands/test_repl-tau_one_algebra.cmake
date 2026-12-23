@@ -522,3 +522,40 @@ add_multiline_repl_test(tau_one_algebra-refused_line_keeps_no_type
 	"Incompatible type information[^~]*%2: T[\r\n]"
 	STDIN "normalize { always o5[t]:bv[1] = 0 }:tau. sat always o6[t]:sbf = o6[t]:bv[1]\\nsat always o5[t]:sbf = 0\\nq\\n"
 	FAIL_REGEX "%2: F|Incompatible type information[^\n]*o5|ssert|Segmentation|Aborted|time limit" REQUIRES ltlsynt sbf bv)
+
+# A constant that begins with a directive gives the streams of the command the
+# types it writes on them, as every constant does, in either order. Its formula is
+# typed on its own, in the mode the directive sets.
+foreach(_case "overflow_off|overflow off." "overflow_on|overflow on." "rounding|rounding up."
+	"two|overflow off. rounding down." "definition|overflow off. p() := T."
+	"comment|# a mode\\n overflow off.")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _directive)
+	set(_a "{ ${_directive} G(o1[t]:bv[8] = 0) }:tau")
+	set(_b "{ G(o1[t] = 0) }:tau")
+	set(_t "tau_one_algebra-constant_with_a_directive_${_name}")
+	if(_name STREQUAL "comment")
+		add_multiline_repl_test(${_t}_met "%1: T[\r\n]"
+			STDIN "sat ({ overflow off. # a mode\\n G(o1[t]:bv[8] = 0) }:tau & ${_b}) != 0\\nq\\n"
+			FAIL_REGEX "%1: F|Incompatible|failed")
+		continue()
+	endif()
+	add_repl_test(${_t}_met "sat (${_a} & ${_b}) != 0"
+		"%1: T[\r\n]" FAIL_REGEX "%1: F|Incompatible|failed" NO_TRACE)
+	add_repl_test(${_t}_met_other_order "sat (${_b} & ${_a}) != 0"
+		"%1: T[\r\n]" FAIL_REGEX "%1: F|Incompatible|failed" NO_TRACE)
+	add_repl_test(${_t}_joined "sat (${_a} | ${_b}) != 0"
+		"%1: T[\r\n]" FAIL_REGEX "%1: F|Incompatible|failed" NO_TRACE)
+	add_repl_test(${_t}_equal "valid ${_a} = ${_b}"
+		"%1: T[\r\n]" FAIL_REGEX "%1: F|Incompatible|failed" NO_TRACE)
+	add_repl_test(${_t}_untyped_itself
+		"sat ({ ${_directive} G(o1[t] = 0) }:tau & { G(o1[t]:bv[8] = 0) }:tau) != 0"
+		"%1: T[\r\n]" FAIL_REGEX "%1: F|Incompatible|failed" NO_TRACE)
+	add_repl_test(${_t}_no_program_of_both
+		"sat (${_a} & { F(o1[t] = {1}) }:tau) != 0"
+		"%1: F[\r\n]" FAIL_REGEX "%1: T|Incompatible|failed" NO_TRACE)
+	add_repl_test(${_t}_two_types_written
+		"sat (${_a} & { G(o1[t]:sbf = 0) }:tau) != 0"
+		"Incompatible|failed" FAIL_REGEX "%1: [TF]" NO_TRACE)
+endforeach()
