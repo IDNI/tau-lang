@@ -507,6 +507,14 @@ leaves the revision number alone.
 - A rule is asked at the step it speaks of. One that is written about a step before the
   one being played (a rule delayed with a neighbour that reads ahead, [time.md](time.md))
   has its values played already, and is lost to an update that says nothing of it.
+- Beside a goal the normal form leaves a statement about fixed steps bare, `o1[3] = 1 && F (o1[t] = 0)`,
+  with no `always` around it. It belongs to the always part of its clause (`pwr_always_part`):
+  a revision rebuilds a clause from that part and the goals, and what is in neither is lost.
+  In an update such a condition gets its `always` before the normal form
+  (`conditions_as_statements`), and stays whole: `i3[1] = 1 -> o2[1] = 0` would be two clauses to try
+  one by one, and no program can promise the first, i3[1] = 0. When the rules of a part are lost to an
+  update of fixed steps and goals, the run says so in a warning, as such an update puts no other rule in
+  their place.
 - A statement about fixed steps (`o1[3] = 0`) is asked at the last step it names
   (`pwr_fixed_at_their_step`), and at an earlier named step the outputs of the later ones
   are still open (`pwr_free_where_named`). Read as given at a step before their own, they

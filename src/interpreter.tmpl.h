@@ -13635,10 +13635,14 @@ result<typename interpreter<node>::update_plan>
 // as `G A && G <:c> = 1`. A constant has one value for the whole run, so the two say
 // the same. The revision of a running rule reads the always and the sometimes
 // statements of an update only, and gave the constant the value that keeps the rule.
+// So is a condition on fixed steps beside a goal, and it stays whole: the sides of
+// `(i3[4] = 1 -> o2[4] = 0) && F A` would be two updates to try one by one, and no
+// program can promise the first, i3[4] = 0.
 // Not for a choice Tau adds for a union, nor for an update of no such statement.
 template <NodeType node>
-static tref constant_conditions_as_statements(tref fm) {
+static tref conditions_as_statements(tref fm) {
 	using tau = tree<node>;
+	const bool has_goal = !is_always_only<node>(fm);
 	auto temporal = [](tref n) {
 		return tau::get(n).find_top([](tref m) {
 			const auto& t = tau::get(m);
@@ -13662,7 +13666,9 @@ static tref constant_conditions_as_statements(tref fm) {
 			&& !has_hidden_choice_constant<node>(n)
 			&& !t.find_top(is_child<node, tau::io_var>)
 			&& !t.find_top(is<node, tau::constraint>);
-		return of_constants ? tau::build_wff_always(n) : n;
+		const bool of_steps = has_goal && is_fact_of_steps<node>(n)
+			&& !has_hidden_choice_constant<node>(n);
+		return of_constants || of_steps ? tau::build_wff_always(n) : n;
 	};
 	return temporal(fm) ? walk(walk, fm) : fm;
 }
@@ -13759,7 +13765,7 @@ result<tref> interpreter<node>::prepare_update_at_time_point(tref update) {
 		return r.with_value(nullptr);
 	}
 	TAU_TRY(tref prepared, normalizer_keeping_parts<node>(
-		constant_conditions_as_statements<node>(
+		conditions_as_statements<node>(
 			rewriter::replace<node>(shifted, memory))));
 	// The values played settled the past operators of the update, for whose
 	// sake the steps the run dropped were not asked for yet (plan_update).
@@ -15334,7 +15340,8 @@ result<typename interpreter<node>::update_plan>
 	// (the conjunctions nested in any way); false when a conjunct is of
 	// another kind, such as a disjunction or an until, whose statements
 	// are not the formula's own. With @p choices a disjunction of such
-	// statements goes there.
+	// statements goes there. Any other conjunct about fixed steps or constants
+	// only is an always statement (pwr_always_part).
 	auto statements = [&](tref f, trefs& alws, trefs& sts,
 		trefs* choices = nullptr)
 	{
@@ -15348,8 +15355,12 @@ result<typename interpreter<node>::update_plan>
 				alws.push_back(n);
 			else if (t.child_is(tau::wff_sometimes))
 				sts.push_back(n);
+			else if (t.equals_T()) return;
+			else if (t.equals_F()) only = false;
 			else if (choices && is_choice(n)) choices->push_back(n);
-			else if (!t.equals_T()) only = false;
+			else if (!goal_body_nests_temporal<node>(n))
+				alws.push_back(build_wff_always<node>(n));
+			else only = false;
 		};
 		walk(f);
 		return only;
@@ -18070,16 +18081,26 @@ static trefs pwr_statements(tref clause, size_t nt) {
 // statement, or, when the clause conjoins several (`G A && G B`, which the
 // normalizer keeps apart when a body nests a temporal operator, as in
 // `(G F A) && G B`), one always over the conjunction of their bodies, as
-// sat and realizable read them. nullptr without one. The revision rebuilds
-// each clause from this one always part and the sometimes clauses, so
-// reading only the first statement dropped the others.
+// sat and realizable read them. A conjunct with no temporal operator speaks of
+// fixed steps or constants only, so it is asked at every step as well as once:
+// `o1[3] = 1`, which the normalizer leaves bare beside a goal. nullptr when the
+// clause has neither. The revision rebuilds each clause from this one always part
+// and the sometimes clauses, so what is not in either is dropped.
 template <NodeType node>
 static tref pwr_always_part(tref clause) {
 	using tau = tree<node>;
-	trefs alws = pwr_statements<node>(clause, tau::wff_always);
-	if (alws.size() < 2) return alws.empty() ? nullptr : alws.front();
-	trefs bodies;
-	for (tref a : alws) bodies.push_back(tau::trim2(a));
+	trefs conjuncts, bodies;
+	::idni::tau_lang::gather_top_conjuncts<node>(clause, conjuncts);
+	tref always = nullptr;
+	for (tref c : conjuncts) {
+		if (tau::get(c).child_is(tau::wff_always)) {
+			always = c;
+			bodies.push_back(tau::trim2(c));
+		} else if (!tau::get(c).equals_T()
+			&& !goal_body_nests_temporal<node>(c)) bodies.push_back(c);
+	}
+	if (bodies.empty()) return nullptr;
+	if (bodies.size() == 1 && always) return always;
 	return build_wff_always<node>(build_wff_and<node>(bodies));
 }
 
@@ -19124,6 +19145,24 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 		if (!final_alts) return r;
 		if (final_alts->empty()) continue;
 		LOG_DEBUG << "Revised alternatives: " << LOG_VAL(*final_alts);
+		// An update that names steps only says nothing about the steps after
+		// them, so a part that is left with it alone has lost its rules. The data
+		// game (no step_guards) may still take another candidate.
+		if (step_guards && any_always && upd_always
+			&& final_alts->size() == 1
+			&& tau::subtree_equals(final_alts->front()->get(), clause))
+		{
+			trefs asked;
+			::idni::tau_lang::gather_top_conjuncts<node>(
+				tau::trim2(upd_always), asked);
+			if (std::ranges::all_of(asked, [](tref c) {
+				return is_fact_of_steps<node>(c) || !tau::get(c)
+					.find_top(is_child<node, tau::io_var>); }))
+				r.warning("the update contradicts the running "
+					"specification and speaks of single steps "
+					"and goals only: it replaces the "
+					"specification");
+		}
 		revised_by(clause);
 		return r.with_assert_check_value(
 			std::optional<htrefs>(std::move(*final_alts)));
