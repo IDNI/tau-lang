@@ -69,6 +69,14 @@ atomless algebra has any number of values, an algebra of `m` atoms has `2^m`. As
 formula it compares every pair of streams, and with a hundred outputs the comparisons
 took more time and memory than the game.
 
+In the diagram the steps of one stream stand side by side, bit by bit. The usual rule of a
+program relates a stream to itself: a register keeps its value, a counter goes up by
+one, a light changes. Such relations of `n` streams then add up. With all streams of
+one step before those of the next they multiply: "each of 20 outputs keeps its value" has
+60 nodes in the first order and more than a million in the second. Conditions on one
+step alone (exactly one output is 1, and so it was a step ago) are a little larger side by
+side, by a factor and not by a power.
+
 ## Why it is done this way
 
 **One formula, one game: a formula is not taken apart into clauses.** Realizability

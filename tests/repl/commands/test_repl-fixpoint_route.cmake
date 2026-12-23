@@ -332,6 +332,27 @@ add_raw_repl_test(fixpoint_route-same_artifact_each_time
 	"d=$(mktemp -d) && mkdir \"$d/a\" \"$d/b\" && for k in a b; do cd \"$d/$k\" && printf '${_deep}.\\n' > s.tau && ${TAU_RUN} gen s.tau -o g; done; cd \"$d\" && ls a/g && diff -r a b && echo same; cd / && rm -rf \"$d\""
 	"main.cpp.*same" REQUIRES hostfs bv)
 
+# Forty outputs that each keep their value, a bank of registers: the game relates
+# each output to itself one step back, forty small conditions. A relation that
+# doubled with each output would not end within the limit. With o0 = 0 each keeps
+# its value, else each is free, so the conjunction has a program; with o7 = 0
+# at step 0 and 1 at step 3, and o0 = 0 between, it has none.
+set(_registers "")
+foreach(_i RANGE 1 40)
+	string(APPEND _registers
+		" && (G ([t > 0] && o0[t]:bv[1] = 0 -> o${_i}[t]:TYPE = o${_i}[t-1]:TYPE))")
+endforeach()
+foreach(_type "bv[1]" "bv[8]" "sbf" "tau")
+	string(REPLACE "TYPE" "${_type}" _bank "${_registers}")
+	string(REGEX REPLACE "[][]" "" _name "${_type}")
+	add_repl_test(fixpoint_route-forty_registers_${_name}
+		"sat (G (o0[t]:bv[1] = 0))${_bank}" ": T[\r\n]"
+		ENV TAU_TIME_LIMIT=60 REQUIRES bv)
+	add_repl_test(fixpoint_route-forty_registers_${_name}_one_changes
+		"sat (G (o0[t]:bv[1] = 0))${_bank} && o7[0]:${_type} = 0 && o7[3]:${_type} = 1"
+		": F[\r\n]" ENV TAU_TIME_LIMIT=60 REQUIRES bv)
+endforeach()
+
 # A revision asks its formulas at the step of the update, step 1 here, and the
 # time constraints and the fixed steps of the run stay where they are: a step
 # already played is no step where a goal can still be met.
