@@ -166,7 +166,10 @@ def instance(f, arg):
 		elif ch == '(' and d <= 0: break
 	return 'template ' + (put(h) if f.cls else put(h[:i].rstrip()) + f'<{arg}>' + put(h[i:])) + ';'
 
+WRITTEN = set()
+
 def write(path, text):
+	WRITTEN.add(path)
 	if os.path.exists(path):
 		with open(path) as q:
 			if q.read() == text: return 0
@@ -509,6 +512,10 @@ def main():
 	for u in range(a.rest):
 		wrote += write(f'{out}/units/split_rest_{u}.cpp', ''.join(f'#define TAU_PACK_IS_{i} ~, 1\n' for i, _ in rest if rp[i] == u) + '#include "instantiate_pack_shard.h"\n')
 	write(q, json.dumps({'n': [a.units, a.rest], 'plan': plan, 'rest': rp}))
+	for d in ('src', 'units'):   # what no header or source of src stands behind any more
+		for g, _, l in os.walk(f'{out}/{d}'):
+			for x in l:
+				if os.path.join(g, x) not in WRITTEN: os.remove(os.path.join(g, x))
 	print(f'split-headers: {len(files)} headers, {read} read; {len(M)} functions in {a.units} units, {len(private)} private helpers, {len(rest)} other instances; {wrote} files written, {time.time() - t0:.1f} s')
 
 def without_static_defaults(h):
