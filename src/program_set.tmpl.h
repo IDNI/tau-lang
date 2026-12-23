@@ -1511,7 +1511,7 @@ result<std::vector<program_set_part>> program_set_parts(
 			else part.realized.push_back(y.spec);
 		};
 		collect(collect, x);
-		if (part.realized.empty()) part.realized.push_back(tree<node>::_T());
+		if (part.realized.empty()) part.realized.push_back(tau::_T());
 		out.push_back(std::move(part));
 	}
 	return r.with_value(std::move(out));

@@ -3498,9 +3498,32 @@ result<std::vector<program_set_part>> api<node>::prepared_parts(
 		return r.with_value(inputs_before_start_as_outputs<node>(
 			flatten_always_conjuncts<node>(fm)));
 	};
-	for (auto& part : parts)
+	for (auto& part : parts) {
+		// A stream Tau adds to a formula is right for the formula as it
+		// stands: a complement would be broken by the values of that stream.
+		// The marker of a warm-up (pin_written_warm_ups) is held at the 0 it
+		// asks for, and there the formula says what its literal does; a
+		// literal with another such stream is left to the compiled
+		// specification.
+		std::set<size_t> markers;
 		for (trefs* of : { &part.realized, &part.broken })
-			for (tref& f : *of) { TAU_TRY(f, prepare(f)); }
+			for (tref& f : *of) {
+				TAU_TRY(f, prepare(f));
+				for (tref v : tau::get(f).select_top(
+					is_child<node, tau::io_var>))
+				{
+					const std::string& name = get_var_name<node>(v);
+					if (name == "o__warmup")
+						markers.insert(tau::get(v).get_ba_type());
+					else if (is_reserved_stream_name(name)
+						|| is_engine_hidden_stream_name(name))
+							return r.with_value({});
+				}
+			}
+		for (size_t type : markers) part.realized.push_back(
+			tau::build_wff_always(tau::build_bf_eq_0(build_out_var_at_t<node>(
+				tau::build_var_name("o__warmup"), type))));
+	}
 	return r.with_value(std::move(parts));
 }
 
