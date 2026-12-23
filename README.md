@@ -5051,8 +5051,10 @@ fixed step before the update (`o1[-3*]`) is read too.
 
 Elsewhere (a formula read over finite traces, a `{ }` constant, a
 specification with semantic operators, a definition, a formula stored in the
-history) a clause starts at its deepest lookback, starred or not, and the star
-is read only where its clause starts at step `k` or later all the same: where
+history) a clause starts at its deepest lookback, starred or not (in a
+constant over infinite traces it starts at step 0 and reads the past, see
+[Lookback initialization](#lookback-initialization)), and the star
+is read only where the step it reads is there all the same: where
 its comparison, or the body of the `always` statement that holds it (with no
 temporal operator in that body, and not inside `S`, `T`, `O`, `H` or a
 definition), reads `k` or more steps back with a plain read. There it reads as

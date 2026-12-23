@@ -4968,7 +4968,8 @@ result<tref> shift_forward_references_of_wff(tref fm,
 // starred or not (README "Lookback initialization"), so a star cannot keep
 // the steps before k in its clause. It is read where its clause starts at
 // k or later all the same: there it never falls before step 0, and it is
-// the plain read. A formula that starts at step 0 and an update have their
+// the plain read. In a constant of type tau over infinite traces it can fall
+// there, and reads the past as the plain read beside it does. A formula that starts at step 0 and an update have their
 // starred lookbacks decided before (decide_weak_lookbacks). That holds where
 // its comparison reads k or more steps back with a plain read, or where the
 // body of the always statement that holds it does, the body having no
