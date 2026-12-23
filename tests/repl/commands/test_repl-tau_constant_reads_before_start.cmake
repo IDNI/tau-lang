@@ -615,3 +615,16 @@ same_statement_test(first_step_behind_an_input_three
 	"sat ({${_follow}}:tau & {o2[0]:sbf = 0}:tau & {o1[0]:sbf = 1}:tau) != 0" F T)
 same_statement_test(first_step_behind_an_input_allowed
 	"sat {${_follow} && o2[0]:sbf = 1 && o1[0]:sbf = 1}:tau != 0" T F)
+
+# The same rules, each in a statement of its own
+same_statement_test(first_step_behind_an_input_statements
+	"sat {(always o1[t]:sbf = i1[t-1]:sbf) && (always o2[t]:sbf = o1[t]:sbf) && ${_starts_apart}}:tau != 0" F T)
+
+# A look-back of two steps: steps 0 and 1 are both asked as written
+set(_two_back "(always o1[t]:sbf = o1[t-2]:sbf)")
+same_statement_test(first_step_two_back
+	"sat {${_two_back} && (always (o1[t]:sbf = 1 || [t > 1])) && (always (o1[t]:sbf = 0 || [t > 1]))}:tau != 0" F T)
+same_statement_test(first_step_two_back_at_1
+	"sat {${_two_back} && (always (o1[t]:sbf = 1 || [t != 1])) && (always (o1[t]:sbf = 0 || [t != 1]))}:tau != 0" F T)
+same_statement_test(first_step_two_back_allowed
+	"sat {${_two_back} && (always (o1[t]:sbf = 1 || [t != 1])) && (always (o1[t]:sbf = 0 || [t != 0]))}:tau != 0" T F)
