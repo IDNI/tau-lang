@@ -503,12 +503,25 @@ static tref complement_term(const tau_ba<BAs...>& x) {
 	return tau::build_bf_neg(t);
 }
 
+// Whether the formula of @p x holds a call of a definition, the constants in
+// it aside.
+template <typename... BAs>
+static bool holds_call(const tau_ba<BAs...>& x) {
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	return x.nso_rr.main && tau::get(x.nso_rr.main->get()).find_top(
+		is<node, tau::ref>) != nullptr;
+}
+
 // The normalized main of @p x for a Boolean operator, which is total: a
 // main that does not normalize is used as it is, and the report of the
-// failure waits for the next boundary.
+// failure waits for the next boundary. One with a call is used as it is too:
+// a call shows no stream, and `sometimes p()` would lose its operator as a
+// formula without time.
 template <typename... BAs>
 requires BAsPack<BAs...>
 static tref normalized_main_or_own(const tau_ba<BAs...>& x) {
+	if (holds_call(x)) return x.nso_rr.main->get();
 	auto normalized = normalized_tau_ba_main(x);
 	if (normalized.has_value()) return normalized.value();
 	note_pending_failure(std::move(normalized));
@@ -1066,12 +1079,13 @@ tau_ba<BAs...> tau_ba<BAs...>::operator&(const tau_ba<BAs...>& other) const {
 	// The intersection of two sets of programs is the set of the
 	// conjunction of the specifications, but each operand keeps its own
 	// warm-up, which the one always part of the conjunction does not: an
-	// operand that is an expression or reads an input keeps the expression
-	// (program_set.h), and over finite traces an input-free one whose always
-	// parts start at different steps is written with each start kept
-	// (main_with_own_starts), beside the expression. When that compilation
-	// is refused, the element keeps the expression and the conjunction, and
-	// its decision gives the refusal (own_starts_refusal).
+	// operand that is an expression, reads an input or calls a definition
+	// keeps the expression (program_set.h, with_calls_expanded), and over
+	// finite traces an input-free one whose always parts start at different
+	// steps is written with each start kept (main_with_own_starts), beside
+	// the expression. When that compilation is refused, the element keeps
+	// the expression and the conjunction, and its decision gives the
+	// refusal (own_starts_refusal).
 	using tau_ba_detail::expanded_main, tau_ba_detail::reads_input;
 	{
 		tref t;
@@ -1095,6 +1109,8 @@ tau_ba<BAs...> tau_ba<BAs...>::operator&(const tau_ba<BAs...>& other) const {
 				.insert_or_assign(t, refused);
 		}
 		if (own || refused || term || other.term
+			|| tau_ba_detail::holds_call(*this)
+			|| tau_ba_detail::holds_call(other)
 			|| reads_input<BAs...>(expanded_main(*this))
 			|| reads_input<BAs...>(expanded_main(other)))
 		{
@@ -1724,6 +1740,47 @@ static result<void> intersection_parts(tref t, std::vector<tau_ba<BAs...>>& part
 	return r;
 }
 
+// Whether a literal of the expression @p x calls a definition.
+template <typename... BAs>
+bool expression_calls(const tau_ba<BAs...>& x) {
+	using tau = tree<typename tau_ba<BAs...>::node>;
+	if (!is_expression(x)) return false;
+	for (tref c : tau::get(element_term_tree(x)).select_all([](tref n) {
+		return tau::get(n).is_ba_constant(); }))
+	{
+		auto cst = tau::get(c).get_ba_constant();
+		if (auto* e = std::get_if<tau_ba<BAs...>>(&cst);
+			e && holds_call(*e)) return true;
+	}
+	return false;
+}
+
+// The expression @p x with the calls of its literals expanded, joined again by
+// the operations. They read the formula of a literal: whether it has a
+// temporal operator, where its always parts start, and which streams it reads.
+// A call shows none of it.
+template <typename... BAs>
+requires BAsPack<BAs...>
+result<tau_ba<BAs...>> with_calls_expanded(const tau_ba<BAs...>& x) {
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	return value_of_term<BAs...>(element_term_tree(x),
+		[&x](const tau_ba<BAs...>& literal) -> result<tau_ba<BAs...>> {
+			result<tau_ba<BAs...>> r;
+			if (!holds_call(literal)) return r.with_value(literal);
+			TAU_TRY(tref fm, apply_defs_to_constant<node>(
+				literal.nso_rr, x.run_update));
+			if (tref call = tau::get(fm).find_top(
+				is<node, tau::ref>))
+				return r.with_error(code::not_found, "unresolved "
+					"function or predicate symbol: no definition "
+					"applies to it", {{label::value,
+						truncate_for_message(
+							tau::get(call).to_str())}});
+			return r.with_value(tau_ba<BAs...>(tau::geth(fm)));
+		});
+}
+
 // Adds to @p sides the elements whose union the expression @p x is, none when
 // it is no union. A symmetric difference is `(a & b') | (a' & b)`, and under a
 // complement `(a & b)'` is `a' | b'` and `(a ^ b)'` is `a' ^ b`. So is an
@@ -1803,6 +1860,12 @@ result<bool> tau_ba<BAs...>::is_zero() const {
 	// any reading below: each of them decides the element or its parts.
 	if (tau_ba_detail::read_with_run(*this))
 		return run_normalizes_to(*this, false);
+	if (tau_ba_detail::expression_calls(*this)) {
+		result<bool> r;
+		TAU_TRY(auto x, tau_ba_detail::with_calls_expanded(*this));
+		TAU_TRY(const bool zero, x.is_zero());
+		return r.with_value(zero);
+	}
 	// A literal written more than once can cancel, and the decisions below
 	// take time and memory in the literals written, not in the function.
 	if (auto fewer = tau_ba_detail::with_fewer_literals<BAs...>(*this))
@@ -1930,6 +1993,12 @@ result<bool> tau_ba<BAs...>::is_one() const {
 		return result<bool>{}.with_value(true);
 	if (tau_ba_detail::read_with_run(*this))
 		return run_normalizes_to(*this, true);
+	if (tau_ba_detail::expression_calls(*this)) {
+		result<bool> r;
+		TAU_TRY(auto x, tau_ba_detail::with_calls_expanded(*this));
+		TAU_TRY(const bool one, x.is_one());
+		return r.with_value(one);
+	}
 	if (auto fewer = tau_ba_detail::with_fewer_literals<BAs...>(*this))
 		return fewer->is_one();
 	if (result<bool> r;
@@ -2642,6 +2711,11 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 	if (!x.nso_rr.main
 		|| run_values_depth > 0 || !element_reads_uconst<BAs...>(x))
 		return r.with_value(std::nullopt);
+	if (expression_calls(x)) {
+		TAU_TRY(auto expanded, with_calls_expanded(x));
+		TAU_TRY(auto cond, tau_zero_condition<BAs...>(expanded));
+		return r.with_value(cond);
+	}
 	if (auto fewer = with_fewer_literals<BAs...>(x))
 		return tau_zero_condition<BAs...>(*fewer);
 	// a union is empty where each side is (tau_ba::is_zero)
@@ -2942,6 +3016,11 @@ result<std::optional<tref>> tau_one_condition(const tau_ba<BAs...>& x) {
 	using tau = tree<node>;
 	using namespace tau_ba_detail;
 	result<std::optional<tref>> r;
+	if (x.nso_rr.main && run_values_depth == 0 && expression_calls(x)) {
+		TAU_TRY(auto expanded, with_calls_expanded(x));
+		TAU_TRY(auto cond, tau_one_condition<BAs...>(expanded));
+		return r.with_value(cond);
+	}
 	if (!x.nso_rr.main
 		|| run_values_depth > 0 || has_input_term(x)
 		|| !element_reads_uconst<BAs...>(x))
