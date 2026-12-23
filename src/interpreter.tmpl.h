@@ -3299,10 +3299,22 @@ static tref own_step_body(tref clause, const int_t start_time,
 	trefs cs, fixed;
 	tref body = nullptr;
 	::idni::tau_lang::gather_top_conjuncts<node>(clause, cs);
+	// a conjunct over fixed positions alone says the same at every step, so it
+	// is one beside the always statement, also where a normal form has put it
+	// inside
+	auto over_fixed = [](tref c) {
+		const trefs vs = tau::get(c).select_top(is_child<node, tau::io_var>);
+		return !vs.empty() && std::ranges::all_of(vs, is_io_initial<node>)
+			&& !tau::get(c).find_top(is<node, tau::constraint>);
+	};
 	for (tref c : cs)
 		if (tau::get(c).child_is(tau::wff_always)) {
-			tref b = tau::trim2(c);
-			body = body ? tau::build_wff_and(body, b) : b;
+			trefs parts;
+			::idni::tau_lang::gather_top_conjuncts<node>(
+				tau::trim2(c), parts);
+			for (tref p : parts)
+				if (over_fixed(p)) fixed.push_back(p);
+				else body = body ? tau::build_wff_and(body, p) : p;
 		} else if (!tau::get(c).equals_T()) fixed.push_back(c);
 	if (!body) return nullptr;
 	// what is asked otherwise: a temporal operator inside, a quantifier, an
@@ -9842,8 +9854,8 @@ result<tref> interpreter<node>::get_executable_spec(
 	// solved below
 	if (chosen && !chosen->empty())
 		clause = read_chosen_constants<node>(clause, *chosen);
-	// own_step_body reads the conjuncts over fixed steps beside the always
-	// statement, and takes none inside it
+	// own_step_body sorts the conjuncts over fixed steps from the body by
+	// itself, wherever they stand
 	const tref unscoped = clause;
 	clause = scope_bare_conjuncts_of_clause<node>(clause);
 	LOG_TRACE << "get_executable_spec/clause: " << LOG_FM(clause);

@@ -152,6 +152,14 @@ add_raw_repl_test(aiger_export-clause_that_keeps_its_later_start
 	FAIL_REGEX "contradicts itself|reserved internal prefix|\no[0-9]+ o__warmup|Error"
 	REQUIRES hostfs bv ltlsynt)
 
+# The later start is kept beside a statement about step 0 as well: o1 is 0 there
+# and 1 from step 1 on.
+add_raw_repl_test(aiger_export-a_later_start_beside_step_0
+	"d=$(mktemp -d) && printf '(o1[0]:bv[1] = 0) && (G (o1[t+1]:bv[1] = 1))\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --aiger \"$d/s.tau\" && cat \"$d/s.aag\"; r=$?; rm -rf \"$d\"; exit $r"
+	"\naag [0-9]+ 0 [0-9]+ 1 [0-9]+\n.*\no0 o1\n"
+	FAIL_REGEX "unrealizable|disagree|\no[0-9]+ o__warmup|Error"
+	REQUIRES hostfs bv ltlsynt)
+
 # An ltlsynt in the case's own folder, named as TAU_SPOT_BIN: for `--aiger`
 # it prints REALIZABLE, the circuit `body` and Spot's verification line, and
 # it passes every other call on to the ltlsynt of the build. The case runs

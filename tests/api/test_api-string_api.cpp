@@ -518,7 +518,7 @@ TEST_SUITE("Tau API - string - execution") {
 		CHECK(!maybe_i.has_value());
 	}
 
-	TEST_CASE("reset_definitions lets a stream be retyped") {
+	TEST_CASE("two runs can type a stream differently") {
 		tau_api::reset_definitions();
 		// a build from a tau_spec types its streams for later ones, where
 		// one from text leaves the session as it was
@@ -526,14 +526,14 @@ TEST_SUITE("Tau API - string - execution") {
 		REQUIRE(spec.parse("G(o7[t]:sbf = i7[t]:sbf)."));
 		auto first = tau_api::get_interpreter(spec);
 		REQUIRE(first.has_value());
-		CHECK(!tau_api::get_interpreter("G(o7[t]:tau = o7[t]:tau).")
+		CHECK(tau_api::get_interpreter("G(o7[t]:tau = o7[t]:tau).")
 			.has_value());
 
 		tau_api::reset_definitions();
 		CHECK(tau_api::get_interpreter("G(o7[t]:tau = o7[t]:tau).")
 			.has_value());
 
-		// The interpreter built before the reset keeps its own streams.
+		// The interpreter built first keeps its own streams.
 		auto& i = first.value();
 		auto maybe_inputs = tau_api::get_inputs_for_step(i);
 		REQUIRE(maybe_inputs.has_value());

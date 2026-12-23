@@ -451,9 +451,19 @@ result<tref> api<node>::bit_spec(const std::string& expr) {
 	// simplification below could fold a refused name away.
 	TAU_TRY([[maybe_unused]] bool accepted, run_accepts(spec, true));
 	TAU_TRY(auto defs, get_nso_rr(spec));
-	// The arguments of a call as written have no type, those of a head do.
-	TAU_TRY(tref fm, nso_rr_apply<node>(
-		tau_lang::own_call_arguments_typed<node>(defs)));
+	using tt = typename tau::traverser;
+	tref fm = tau::get(spec).is(tau::spec)
+		? (tt(spec) | tau::main | tau::wff | tt::ref) : spec;
+	// Applying definitions builds the formula again, which can fold away
+	// the comparison that carries the start of a statement before
+	// prepare_realizability keeps it (pin_written_warm_ups): without
+	// definitions the formula is taken as written.
+	if (!fm || !defs.rec_relations.empty()) {
+		// The arguments of a call as written have no type, those of a
+		// head do.
+		TAU_TRY(fm, nso_rr_apply<node>(
+			tau_lang::own_call_arguments_typed<node>(defs)));
+	}
 	// The formula realizable decides (realizability_target, whose checks
 	// of the spec as written are made above), so that the circuit and the
 	// machine read it as realizable and run do, normalized, not merely

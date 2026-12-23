@@ -3866,7 +3866,7 @@
 - i1 : tau := in file("input.in") | reads a file
 - i0[1] : tau := preview G (i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1) | a prompt of a run, typed under "Pointwise revision details"
 - aag 3 2 0 1 1 | the file that `tau gen --aiger` writes
-- r1(o1:bv[2]) := (o1 = i2[t]). r2(o1:bv[2]) := (o1 != 0) && (r1(o1) || !(ex y1:bv[2] (r1(y1) && (y1 != 0)))). always r2(o1[t]:bv[2]) | a specification a run prints
+- r1(o1:bv[2]) := (o1 != 0). r2(o1:bv[2]) := r1(o1) && ((o1 = i2[t]) || !(ex y1:bv[2] (r1(y1) && (y1 = i2[t])))). always r2(o1[t]:bv[2]) | a specification a run prints
 - (G local_spec1) && (F local_spec2) | a shape, not a formula
 - !, F, G, O, H | the order of precedence
 - all i1[t-2] ex o2[t-1] all i1[t] ex o1[t] o1[t] = i1[t] && ( i1[t-2] = 1 -> o2[t-1] = 1 ) | says what the program knows at a step; streams cannot be bound
