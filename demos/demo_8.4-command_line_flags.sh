@@ -55,7 +55,7 @@ printf 'i1:bv[1] := in file("%s").\no1:bv[1] := out console.\nalways o1[t]:bv[1]
 # builds it (demo_8.1). With two spec files it writes two projects:
 cd "$work" || exit 1
 echo 'G(o1[t]:bv[1] = i1[t]:bv[1]).' > mirror.tau
-echo 'G(o1[t]:bv[1] = i1[t-1]:bv[1]).' > delay.tau
+echo 'G([t > 0] -> o1[t]:bv[1] = i1[t-1]:bv[1]).' > delay.tau
 "$TAU" codegen mirror.tau delay.tau | grep -E '^(tau codegen|generated):'
 
 # A project holds main.cpp, the program that runs the spec, a CMakeLists.txt
