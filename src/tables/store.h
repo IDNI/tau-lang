@@ -23,9 +23,9 @@
 // is the composition of the functions i*2^L .. (i+1)*2^L - 1 and is built when
 // its last function arrives, if both its halves are there. So a bulk step
 // costs one composition on average, and the functions after any stamp are
-// covered by at most 2*log2(E) + 2 blocks, E being their number. A block is
-// kept only while a stored row can still be brought up to date through it:
-// at most one block of each size for each stamp in use, and one more.
+// covered by at most 2*log2(E) + 2 blocks, E being their number. The blocks
+// kept are those through which the stored rows would be brought up to date
+// now, and no others.
 //
 // Nothing in the engine includes this header yet.
 
@@ -190,7 +190,8 @@ struct store {
 	/// The number of bulk steps so far.
 	uint64_t bulk_steps() const { return now_; }
 
-	/// The blocks of bulk functions kept (0 when no stored row is behind).
+	/// The blocks of bulk functions kept: those that bringing every stored
+	/// row up to date now would apply (0 when no stored row is behind).
 	size_t blocks_kept() const {
 		size_t n = 0;
 		for (const auto& l : blocks_) n += l.size();
@@ -261,16 +262,15 @@ private:
 		blocks_[level].insert_or_assign(i, std::move(s));
 	}
 
-	/// Drops the blocks that end at or before the oldest stamp among the
-	/// stored rows: no row needs them again, since every later write
-	/// carries a later stamp.
+	/// Drops the blocks that start before the oldest stamp among the stored
+	/// rows: a row takes only blocks that start at or after its stamp, and
+	/// every later write carries a later stamp.
 	void trim() {
 		const uint64_t oldest = live_.empty() ? now_ : live_.begin()->first;
 		for (size_t level = 0; level < blocks_.size(); ++level) {
 			auto& l = blocks_[level];
-			while (!l.empty()
-				&& ((l.begin()->first + 1) << level) <= oldest)
-					l.erase(l.begin());
+			while (!l.empty() && (l.begin()->first << level) < oldest)
+				l.erase(l.begin());
 		}
 	}
 

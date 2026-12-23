@@ -2,7 +2,9 @@
 
 // tables::store against the table it stands for. The oracle is the definition:
 // one row for every key, and a bulk function applied to every row at once. It
-// computes s(p) by its own two lines, not by the family's apply.
+// computes s(p) by its own two lines, not by the family's apply. It also keeps
+// which keys the store holds and since which bulk step, and from that alone
+// says how many functions a read applies and how many the store keeps.
 
 #include "test_init.h"
 #include "tables/store.h"
@@ -11,6 +13,8 @@
 #include <cstdint>
 #include <map>
 #include <random>
+#include <set>
+#include <utility>
 #include <vector>
 
 using namespace idni::tau_lang::tables;
@@ -45,6 +49,33 @@ struct affine_side {
 // The most blocks a row needs after e bulk steps: 2*floor(log2(e)) + 2.
 size_t most_blocks(uint64_t e) {
 	return e ? 2 * size_t(std::bit_width(e) - 1) + 2 : 0;
+}
+
+// The blocks through which a row written after `stamp` bulk steps is brought
+// up to date after `now` of them, as (L, i) for the functions
+// i*2^L .. (i+1)*2^L - 1: each is the largest that starts where the one
+// before ended, at a multiple of its size, and ends by `now`.
+using block_list = std::vector<std::pair<unsigned, uint64_t>>;
+block_list blocks_of(uint64_t stamp, uint64_t now) {
+	block_list r;
+	while (stamp < now) {
+		unsigned level = 0;
+		while (stamp % (uint64_t(2) << level) == 0
+			&& stamp + (uint64_t(2) << level) <= now) ++level;
+		r.emplace_back(level, stamp >> level);
+		stamp += uint64_t(1) << level;
+	}
+	return r;
+}
+
+// How many different blocks the rows with these stamps call for.
+size_t blocks_called_for(const std::map<uint64_t, uint64_t>& stamps,
+	uint64_t now)
+{
+	std::set<std::pair<unsigned, uint64_t>> all;
+	for (const auto& [key, stamp] : stamps)
+		for (const auto& b : blocks_of(stamp, now)) all.insert(b);
+	return all.size();
 }
 
 // The most blocks a table keeps: for each size one for every stored row and
@@ -92,9 +123,10 @@ bool run(uint64_t seed, uint64_t keys, bool listed, size_t steps, size_t m,
 		return it == oracle.end() ? oracle_default : it->second;
 	};
 	size_t bulks = 0, eager_work = 0;
-	// the number of bulk steps when a key was last read or written; no key
-	// is behind after a constant function
-	std::map<uint64_t, size_t> touched;
+	// the keys the store holds, each with the number of bulk steps when its
+	// row was last read or written: a row equal to the default row is not
+	// held, and a constant function leaves none
+	std::map<uint64_t, uint64_t> stamps;
 	for (size_t step = 0; step < steps; ++step) {
 		std::vector<uint64_t> named;
 		for (size_t i = 0; i < m; ++i) named.push_back(pick());
@@ -104,18 +136,23 @@ bool run(uint64_t seed, uint64_t keys, bool listed, size_t steps, size_t m,
 		for (uint64_t a : named) {
 			const size_t applied = st.counts().applications;
 			if (st.get(a) != expected(a)) return false;
-			const auto t = touched.find(a);
-			const uint64_t behind = t == touched.end() ? 0
-				: bulks - t->second;
-			if (st.counts().applications - applied > most_blocks(behind))
-				return false;
-			touched[a] = bulks;
+			const auto t = stamps.find(a);
+			const size_t blocks = t == stamps.end() ? 0
+				: blocks_of(t->second, bulks).size();
+			if (st.counts().applications - applied != blocks) return false;
+			if (t != stamps.end()) {
+				if (blocks > most_blocks(bulks - t->second)) return false;
+				if (expected(a) == oracle_default) stamps.erase(t);
+				else t->second = bulks;
+			}
 		}
 		if (kind < 5) { // the named rows change, every other key keeps its row
 			for (uint64_t a : named) {
 				const word v = rng() % 3 ? static_cast<word>(rng())
 					: expected(a);
-				st.set(a, v); oracle[a] = v; touched[a] = bulks;
+				st.set(a, v); oracle[a] = v;
+				if (v == oracle_default) stamps.erase(a);
+				else stamps[a] = bulks;
 			}
 			const auto after = st.counts();
 			if (after.lookups - before.lookups != m) return false;
@@ -130,14 +167,20 @@ bool run(uint64_t seed, uint64_t keys, bool listed, size_t steps, size_t m,
 			if (Side::value(s, 0) == Side::value(s, 0xff)) {
 				// a constant: no row and no function is left
 				if (st.size() != 0 || st.blocks_kept() != 0) return false;
-				touched.clear();
+				stamps.clear();
 			}
 			for (uint64_t a : named) {
 				const word v = static_cast<word>(rng());
-				st.set(a, v); oracle[a] = v; touched[a] = bulks;
+				st.set(a, v); oracle[a] = v;
+				if (v == oracle_default) stamps.erase(a);
+				else stamps[a] = bulks;
 			}
 		}
 		if (st.default_row() != oracle_default) return false;
+		// the store holds the keys and keeps the blocks that follow from
+		// the reads and writes so far, no more and no fewer
+		if (st.size() != stamps.size()) return false;
+		if (st.blocks_kept() != blocks_called_for(stamps, bulks)) return false;
 		if (!few_blocks(st)) return false;
 		if (copy_each_step && listed) {
 			// a copy answers for every key and leaves the table as it is
@@ -172,6 +215,29 @@ bool run(uint64_t seed, uint64_t keys, bool listed, size_t steps, size_t m,
 } // namespace
 
 TEST_SUITE("tables::store") {
+
+	TEST_CASE("the blocks between a stamp and now, as the test counts them") {
+		bool right = true;
+		for (uint64_t now = 0; now <= 300; ++now)
+			for (uint64_t stamp = 0; stamp <= now; ++stamp)
+		{
+			const auto blocks = blocks_of(stamp, now);
+			uint64_t at = stamp;
+			for (const auto& [level, i] : blocks) {
+				const uint64_t size = uint64_t(1) << level;
+				// it starts where the one before ended
+				if (i * size != at) right = false;
+				// the block of twice the size around it does not fit
+				const uint64_t around = (i / 2) * 2 * size;
+				if (around >= stamp && around + 2 * size <= now)
+					right = false;
+				at += size;
+			}
+			if (at != now) right = false;
+			if (blocks.size() > most_blocks(now - stamp)) right = false;
+		}
+		CHECK( right );
+	}
 
 	TEST_CASE("rows are those of the table listed key by key: Boolean functions") {
 		for (uint64_t seed = 1; seed <= 200; ++seed) {
@@ -252,12 +318,16 @@ TEST_SUITE("tables::store") {
 			CHECK( few_blocks(st) );
 			const size_t applied = st.counts().applications;
 			CHECK( st.get(gap) == 5 + gap );
+			CHECK( st.counts().applications - applied
+				== blocks_of(steps - gap, steps).size() );
 			CHECK( st.counts().applications - applied <= most_blocks(gap) );
 			CHECK( few_blocks(st) );
 		}
 		CHECK( st.size() == 10 );
 		const size_t applied = st.counts().applications;
 		CHECK( st.get(0) == 7 + steps );
+		CHECK( st.counts().applications - applied
+			== blocks_of(0, steps).size() );
 		CHECK( st.counts().applications - applied <= most_blocks(steps) );
 		// the other rows were read at different steps and are behind
 		for (uint64_t gap : { 1, 2, 3, 7, 100, 1000, 2625, 7212 })

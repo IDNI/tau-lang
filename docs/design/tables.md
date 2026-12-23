@@ -52,10 +52,10 @@ not the 2^k keys there are:
   and its right half only by a row written after the start of the larger
   block and not after the start of that half. Every other block is dropped:
   when the larger block is built, when the last row with such a stamp is
-  read or written, and when a block ends at or before the oldest stamp. What
-  stays is at most one block of each size for each stamp in use and one
-  more, so a table of R stored rows keeps at most `(R + 1) * (log2(N) + 1)`
-  functions after N bulk steps, however long ago its rows were written.
+  read or written, and when a block starts before the oldest stamp. What
+  stays is exactly the blocks that bringing the stored rows up to date now
+  would apply: at most `2*log2(E) + 2` for each stamp in use, however long
+  ago the rows were written.
 - A constant function ("clear") makes every row the new default row: the map
   and all blocks are dropped.
 
@@ -82,8 +82,7 @@ therefore does more work than this method would.
 
 **Keeping every block from the oldest stamp on.** Simpler. One row that is
 never read again then holds about two functions for every bulk step since it
-was written, without bound. The rule above keeps what a read needs and
-nothing else.
+was written, without bound.
 
 **A balanced tree or a list of the functions without composition.** A list
 makes a read cost the number of bulk steps since the row was written. It is
@@ -96,10 +95,11 @@ what a family that is not closed under composition would need; none is in use.
 - The value of a stored row `(r, e)` after E bulk steps is
   `s_E . ... . s_(e+1) (r)`. Reading replaces the pair by (that value, E) and
   changes no value.
-- For the stamp e of every stored row, the largest blocks that fit between e
-  and now, each starting where the one before ended, are all kept. `get` and
-  `for_each` take exactly these. `bulk` may skip a function, and `trim` may
-  drop a block, only when no stored row is older than it; `bulk` and `leave`
+- After every call the blocks kept are these and no others: for the stamp e
+  of every stored row, the largest blocks that fit between e and now, each
+  starting where the one before ended. `get` and `for_each` take exactly
+  these. `bulk` may skip a function only when no row is stored, and `trim`
+  may drop a block only when it starts before every stamp; `bulk` and `leave`
   may drop a half of a finished larger block only when no stamp lies after
   the start of the larger block and at or before the start of that half.
 - A copy of a store shares nothing with the original: the interpreter copies a
@@ -128,5 +128,6 @@ what a family that is not closed under composition would need; none is in use.
 `tests/unit/test_tables_store.cpp` compares the store with the table listed key
 by key, every bulk function applied to every row at once, on keys listed
 (4 to 16) and on keys of 64 bits. It counts the operations: the blocks a read
-applies against `2*log2(E) + 2` for the E of that row, also after thousands
-of bulk steps, and the blocks kept against the bound above.
+applies and the blocks kept against the blocks that the stamps of the
+stored rows call for, computed by the test itself, also after thousands of
+bulk steps.
