@@ -171,6 +171,10 @@ leaves the revision number alone.
 - A rule is asked at the step it speaks of. One that is written about a step before the
   one being played (a rule delayed with a neighbour that reads ahead, [time.md](time.md))
   has its values played already, and is lost to an update that says nothing of it.
+- A statement about fixed steps (`o1[3] = 0`) is asked at the last step it names
+  (`pwr_fixed_at_their_step`), and at an earlier named step the outputs of the later ones
+  are still open (`pwr_free_where_named`). Read as given at a step before their own, they
+  let the run off a rule by a value it has yet to choose.
 - New data of a run goes into one of the groups of `interpreter.h`. A copy of a run,
   and the way back from a failed step, would miss it otherwise.
 

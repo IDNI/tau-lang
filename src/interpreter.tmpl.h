@@ -12525,7 +12525,8 @@ result<typename interpreter<node>::update_plan>
 		tref u_body = build_wff_and<node>(ub);
 		TAU_TRY(tref p_body, pwr_free_where_named<node>(
 			build_wff_and<node>(pb), u_body, time_point));
-		auto chi_r = semantic_revise_atoms<node>(p_body, u_body);
+		auto chi_r = semantic_revise_atoms<node>(
+			pwr_fixed_at_their_step<node>(p_body, time_point), u_body);
 		tref chi_body = nullptr;
 		if (chi_r.has_value()) {
 			auto body_r = normalize_non_temp<node>(chi_r.value());

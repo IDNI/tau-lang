@@ -1228,3 +1228,49 @@ foreach(_case "always|G (o5[t]:bv[1] = 1)" "one_step|o5[0]:bv[1] = 1"
 		FAIL_REGEX "Error|cannot decide|no update was performed|Assertion|Aborted"
 		REQUIRES qlt)
 endforeach()
+
+# --- a rule beside a statement about fixed steps -----------------------------
+# `o8[3] = 0`, kept from the first update, is a matter of step 3 only. A run that
+# broke it was let off the rule `o8 = i5` at the steps before as well: o8[2] was 0.
+# At step 3 the first side of the union asks x and the second 0.
+add_multiline_repl_test(revision_pointwise-fixed_step_of_a_union_beside_a_rule
+	"o8\\[1\\] := x\n.*o8\\[2\\] := x\n.*o8\\[3\\] := (x|0)\n.*o8\\[4\\] := 0\n"
+	STDIN "run 5 steps G (([t = 0] -> u[t] = ({ G (o8[t]:sbf = {x}:sbf) }:tau | { o8[2]:sbf = 0 }:tau)) && ([t = 1] -> u[t] = { G ([t >= 2] -> o8[t]:sbf = 0) }:tau) && ([t > 1] -> u[t] = 0)) && G (o8[t]:sbf = i5[t]:sbf) && G (o9[t]:sbf = i5[t]:sbf)\\nx\\nx\\nx\\nx\\nx\\nq\\nq\\n"
+	FAIL_REGEX "o8\\[2\\] := 0|Error|no update was performed|Assertion|Aborted"
+	REQUIRES sbf)
+# An update that relates two fixed steps asks nothing at the first of them: the
+# later output is still to be chosen. Where the rule `o5 = i9` agrees with it, the
+# rule is kept at every step; elsewhere it gives way at the later step only.
+# The update is part of the specification and o9 repeats i9, so that i9 is the one
+# input and is asked for at every step, also where the rule gives way.
+# steps_related(<name> <type> <update> <i9> <o5>), values of steps 0 to 4
+function(steps_related name type update i9 o5)
+	set(_ba ${type})
+	if(type STREQUAL "bv[1]")
+		set(_ba bv)
+	endif()
+	string(REPLACE "@" ":${type}" update "${update}")
+	set(_in "")
+	set(_out "")
+	foreach(_k RANGE 4)
+		list(GET i9 ${_k} _i)
+		list(GET o5 ${_k} _o)
+		string(APPEND _in "${_i}\\n")
+		string(APPEND _out "o5\\[${_k}\\] := ${_o}\n.*")
+	endforeach()
+	add_multiline_repl_test(revision_pointwise-steps_related_${name}_${_ba}
+		"${_out}"
+		STDIN "run 5 steps G (([t = 0] -> u[t] = { ${update} }:tau) && ([t > 0] -> u[t] = 0)) && G (o5[t]:${type} = i9[t]:${type}) && G (o9[t]:${type} = i9[t]:${type})\\n${_in}q\\nq\\n"
+		FAIL_REGEX "Error|no update was performed|Assertion|Aborted"
+		REQUIRES ${_ba})
+endfunction()
+foreach(_type "bv[1]" sbf)
+	steps_related(next_agrees "${_type}" "o5[1]@ = o5[0]@" "1;1;1;1;0" "1;1;1;1;0")
+	steps_related(next_differs "${_type}" "o5[1]@ = o5[0]@" "0;1;0;1;0" "0;1;1;1;0")
+	steps_related(two_apart_agrees "${_type}" "o5[2]@ = o5[0]@" "1;1;1;1;0" "1;1;1;1;0")
+	steps_related(two_apart_differs "${_type}" "o5[2]@ = o5[0]@" "0;1;0;0;1" "0;1;0;1;1")
+	steps_related(chain_agrees "${_type}" "o5[1]@ = o5[0]@ && o5[2]@ = o5[1]@"
+		"1;1;1;1;0" "1;1;1;1;0")
+	steps_related(chain_differs "${_type}" "o5[1]@ = o5[0]@ && o5[2]@ = o5[1]@"
+		"0;1;0;0;1" "0;1;1;1;1")
+endforeach()
