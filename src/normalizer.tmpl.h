@@ -2412,12 +2412,12 @@ void add_definitions_as_called(tref spec, rewriter::rules& rules) {
 	auto& defs = definitions<node>::instance();
 	const rewriter::rules stated = rules;
 	trefs todo = tau::get(spec).select_all(is_typed_call);
+	std::set<tref> seen;
 	for (size_t i = 0; i < todo.size(); ++i) {
 		const tref call = todo[i];
 		const auto sig = get_rr_sig<node>(unwrap_to_ref<node>(call));
-		if (sig.arg_arity || sig.offset_arity
-			|| std::ranges::find(todo.begin(), todo.begin() + i, call)
-				!= todo.begin() + i) continue;
+		if (sig.arg_arity || sig.offset_arity || !seen.insert(call).second)
+			continue;
 		for (const auto& [head, body] : stated) {
 			const tref h = unwrap_to_ref<node>(head->get());
 			if (!h || get_rr_sig<node>(h) != sig
