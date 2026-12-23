@@ -44,6 +44,14 @@ add_repl_test(ltl_env-witness
 	"=== ENV COUNTER-STRATEGY \\(UNREAL witness\\) ===\n(  p[0-9]+ := [^\n]+\n)*HOA: v1\nStates: 1\nStart: 0\n[^\n]+\n[^\n]+\n[^\n]+\n[^\n]+\ncontrollable-AP: 0\n--BODY--\nState: 0\n\\[!0\\] 0\n--END--"
 	NO_FAIL_REGEX NO_TRACE ENV TAU_LTL_WITNESS=1 REQUIRES ltlsynt)
 
+# The environment wins against a system that reads the input of step 1 at step 0:
+# in the game it plays there, i1 is a stream it chooses, also where the
+# comparison reads i1 through a copy held from step 1 on.
+add_repl_test(ltl_env-explain_fixed_input_ahead
+	"explain always o1[t]:sbf = i1[1]:sbf"
+	"unrealizable core:.*environment counter-strategy:"
+	FAIL_REGEX "internal error|no counter-strategy" REQUIRES sbf)
+
 # An ltlsynt that decides the verdict but refuses the --semantics=Moore of
 # the counter-strategy game: ltl-witness and explain say why there is no
 # counter-strategy instead of printing nothing. The probes tau makes before
