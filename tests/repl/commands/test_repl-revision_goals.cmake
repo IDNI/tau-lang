@@ -471,3 +471,22 @@ add_multiline_repl_test(revision_goals-a_counter_goes_on_after_a_condition
 	"o2\\[1\\] *:= 1\n.*o2\\[2\\] *:= 0\n.*o2\\[3\\] *:= 1\n.*o2\\[4\\] *:= 2\n.*o2\\[5\\] *:= 3\n.*o2\\[6\\] *:= 0\n"
 	STDIN "run 7 steps G(u[t] = i1[t]) && G([t > 0] -> o2[t]:bv[3] = o2[t-1]:bv[3] + {1}:bv[3]) && o2[0]:bv[3] = 0 && G(o1[t]:bv[1] = i2[t]:bv[1])\\nG(i2[t-1]:bv[1] = 0 -> o2[t]:bv[3] = 0)\\n1\\nF\\n0\\nF\\n1\\nF\\n1\\nF\\n1\\nF\\n0\\nF\\n1\\nq\\nq\\n"
 	FAIL_REGEX "could not be decided|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
+
+# An update after a union that has the running rule as a side: o1 alternates all the
+# way. The second update speaks of o2: a choice between two statements that look back,
+# one between two that do not, or one statement.
+foreach(_type "bv[1]" "sbf")
+	string(REPLACE "[1]" "" _name "${_type}")
+	foreach(_case
+		"a_choice_that_looks_back;{ G([t > 0] -> o2[t]:${_type} != o2[t-1]:${_type}) }:tau | { G([t = 1] -> ([t > 0] -> o2[t]:${_type} = o2[t-1]:${_type})) }:tau"
+		"a_choice;{ G(o2[t]:${_type} = 1) }:tau | { G(o2[t]:${_type} = 0) }:tau"
+		"a_constant;{ G(o2[t]:${_type} = 1) }:tau")
+		list(GET _case 0 _form)
+		list(GET _case 1 _update)
+		add_multiline_repl_test(revision_goals-a_side_of_a_union_stays_through_${_form}_${_name}
+			"o1\\[2\\] *:= [0F]\n.*o1\\[3\\] *:= [1T]\n.*o1\\[4\\] *:= [0F]\n.*o1\\[5\\] *:= [1T]\n"
+			STDIN "run 6 steps G(u[t] = i1[t]) && G([t > 0] -> o1[t]:${_type} = o1[t-1]:${_type}') && o1[0]:${_type} = 0\\nF\\n{ G([t = 0] -> (i2[t]:${_type} = 1 -> o1[t]:${_type} = 0)) }:tau | { G([t > 0] -> o1[t]:${_type} = o1[t-1]:${_type}') }:tau\\n${_update}\\n0\\n0\\n0\\n0\\n0\\n0\\n0\\n0\\nq\\nq\\n"
+			FAIL_REGEX "could not be decided|Error|Assertion|Aborted"
+			TIMEOUT 60 REQUIRES bv)
+	endforeach()
+endforeach()

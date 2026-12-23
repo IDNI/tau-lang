@@ -6852,8 +6852,9 @@ static tref bind_steps_from(tref fm, const int_t from);
 // @p unknown. With @p for_every_value a conjunct that reads one is asked for every
 // value of it, those of @p update first, as long as the outputs have an answer to
 // all that is asked; the others are not asked at that step, and @p left_out holds
-// them. nullptr when nothing looks back, a goal does, a statement nests a temporal
-// operator, the value of an output is missing, or a first step cannot hold.
+// them. In a choice between statements each side is written out by itself. nullptr
+// when nothing looks back, a goal does, a statement nests a temporal operator, the
+// value of an output is missing, or a first step cannot hold.
 template <NodeType node>
 static tref first_steps_written_out(tref fm, tref update, const int_t from,
 	const auto& played, const bool for_every_value, bool& unknown,
@@ -6880,13 +6881,27 @@ static tref first_steps_written_out(tref fm, tref update, const int_t from,
 	trefs statements = conjuncts_of(fm), asked;
 	std::vector<trefs> bodies(statements.size());
 	bool changed = false;
-	for (size_t i = 0; i < statements.size(); ++i) {
-		tref st = statements[i];
-		if (lookback(st) == 0) continue;
-		if (!tau::get(st).child_is(tau::wff_always)) return nullptr;
-		tref body = tau::trim2(st);
+	// the statement @p st written out: a conjunct of the whole goes to
+	// bodies[i], a part of a choice comes back
+	auto write = [&](auto&& self, tref st, const size_t i, const bool whole)
+		-> tref
+	{
+		if (lookback(st) == 0) return st;
+		const auto& t = tau::get(st);
+		if (t.child_is(tau::wff_and) || t.child_is(tau::wff_or)) {
+			tref l = self(self, t[0].first(), i, false);
+			tref r = l ? self(self, t[0].second(), i, false) : nullptr;
+			if (!r) return nullptr;
+			return t.child_is(tau::wff_and) ? tau::build_wff_and(l, r)
+				: tau::build_wff_or(l, r);
+		}
+		if (!t.child_is(tau::wff_always)) return nullptr;
+		// the guards an earlier update left in a side of a choice are over:
+		// they do not add up from update to update
+		tref body = tau::trim2(whole ? st
+			: with_constraints_decided_from<node>(st, from));
 		if (goal_body_nests_temporal<node>(body)) return nullptr;
-		trefs& out = bodies[i];
+		trefs out;
 		for (tref c : conjuncts_of(body)) {
 			const int_t k = lookback(c);
 			// one its time constraints leave out there says nothing then
@@ -6902,7 +6917,8 @@ static tref first_steps_written_out(tref fm, tref update, const int_t from,
 				if (!at.has_value()) return nullptr;
 				tref step = played(at.value());
 				if (tau::get(step).equals_T()) continue;
-				if (tau::get(step).equals_F()) return nullptr;
+				if (tau::get(step).equals_F())
+					return whole ? nullptr : tau::_F();
 				bool missing = false;
 				for (tref v : tau::get(step).select_top(
 					is_child<node, tau::io_var>))
@@ -6918,17 +6934,31 @@ static tref first_steps_written_out(tref fm, tref update, const int_t from,
 					if (!n.has_value() || tau::get(n.value()).find_top(
 						is_quantifier<node>)) return nullptr;
 					unknown = true;
-					if (!tau::get(n.value()).equals_T())
-						unknown_steps.push_back({ n.value(), c, i });
-					continue;
+					step = n.value();
+					if (tau::get(step).equals_T()) continue;
+					if (whole) {
+						unknown_steps.push_back({ step, c, i });
+						continue;
+					}
+					if (!for_every_value || tau::get(step).equals_F()) {
+						left_out.push_back(c);
+						continue;
+					}
 				}
 				out.push_back(step);
-				asked.push_back(step);
+				if (whole) asked.push_back(step);
 			}
 			out.push_back(tau::build_wff_or(c, tau::build_wff_ctn_lt(
 				tau::get(tau::ctnvar, relative_time_variable<node>(body)),
 				tau::get_num(static_cast<size_t>(from + k)))));
 		}
+		if (!whole) return tau::build_wff_always(build_wff_and<node>(out));
+		bodies[i] = std::move(out);
+		return st;
+	};
+	for (size_t i = 0; i < statements.size(); ++i) {
+		statements[i] = write(write, statements[i], i, true);
+		if (!statements[i]) return nullptr;
 	}
 	if (!changed) return nullptr;
 	// whether the outputs can answer every input at the steps asked
@@ -12869,17 +12899,21 @@ result<typename interpreter<node>::update_plan>
 		}
 		auto io_vars_of = [](tref n) { return tau::get(n).select_all(
 			is_child<node, tau::io_var>); };
-		trefs statements_of_fm;
-		::idni::tau_lang::gather_top_conjuncts<node>(fm, statements_of_fm);
-		for (tref st : statements_of_fm) {
-			if (!tau::get(st).child_is(tau::wff_always)
+		auto reads_of = [&](auto&& self, tref st) -> void {
+			const auto& t = tau::get(st);
+			if (t.child_is(tau::wff_and) || t.child_is(tau::wff_or)) {
+				self(self, t[0].first());
+				self(self, t[0].second());
+				return;
+			}
+			if (!t.child_is(tau::wff_always)
 				|| goal_body_nests_temporal<node>(tau::trim2(st)))
 			{
 				for (tref v : io_vars_of(st))
 					for (int_t k = 1; k <= get_io_var_shift<node>(v); ++k)
 						read.emplace(get_var_name<node>(v),
 							(int_t)time_point - k);
-				continue;
+				return;
 			}
 			trefs cs;
 			::idni::tau_lang::gather_top_conjuncts<node>(
@@ -12893,7 +12927,8 @@ result<typename interpreter<node>::update_plan>
 									read.emplace(get_var_name<node>(v),
 										(int_t)time_point + u
 										- get_io_var_shift<node>(v));
-		}
+		};
+		reads_of(reads_of, fm);
 		const unread_step unread = [&](const std::string& name, int_t at) {
 			if (at < 0 && zero_before_start) return true;
 			return !ahead && names.contains(name)
@@ -13030,6 +13065,9 @@ result<typename interpreter<node>::update_plan>
 	const tref update_asked = played(shifted_update);
 	// the candidates first_steps_written_out gave
 	std::unordered_set<tref> written_out;
+	// the candidates such a form comes right after, and those of them that
+	// come again after it
+	std::unordered_set<tref> written_next, once_more;
 	// what each of them does not ask at a first step
 	std::unordered_map<tref, trefs> not_asked;
 	for (size_t ci = 0;; ++ci) {
@@ -13071,6 +13109,7 @@ result<typename interpreter<node>::update_plan>
 					played, for_every_value, unknown, left_out);
 				if (!written || !seen.insert(written).second) return;
 				written_out.insert(written);
+				if (!unknown) written_next.insert(looks_back);
 				if (!left_out.empty())
 					not_asked.emplace(written, std::move(left_out));
 				candidate c = candidates[ci];
@@ -13575,6 +13614,19 @@ result<typename interpreter<node>::update_plan>
 						"is skipped",
 						{{label::value, truncate_for_message(
 							hidden_free_text<node>(alt))}});
+					continue;
+				} else if (written_next.contains(given)
+					&& once_more.insert(given).second)
+				{
+					// The form with the first steps written out asks
+					// them in both games. It is next; this one, whose
+					// other game asks nothing at them, comes after it.
+					candidate again_later = cand;
+					again_later.base.clear();
+					again_later.running.clear();
+					candidates.insert(candidates.begin()
+						+ static_cast<std::ptrdiff_t>(std::min(ci + 2,
+							candidates.size())), std::move(again_later));
 					continue;
 				} else {
 					// A strategy of that game too large to execute
