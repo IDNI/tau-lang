@@ -448,6 +448,101 @@ for n in range(1, 7):
             case('closure', f'{n}_{name}_{cmd}', None, typed(f'{cmd} {f}', k))
 
 
+def repeated(seed, n):
+    """C1(ex/all z (z below a constant, B(z))) and C2(..) with one text B that has quantifiers of its own."""
+    r, i = random.Random(seed), 0
+    while i < n:
+        s, consts = r.choice([('sbf', ['{a}:sbf', "{a'}:sbf", '{a b}:sbf']), ('bv[2]', ['{#b01}:bv[2]', '{#b10}:bv[2]', '{#b11}:bv[2]'])])
+        kind = r.choice(['hemi', 'hom', 'xhemi'])
+        want = r.choice(['h(x) != 0', "(h(x) != 0 && h(x) != 1)", 'h(x) = 1', "(h(x) & x) != 0", "(h(x) & x') != 0"])
+        low = CHAIN.format(S=s, z='z').replace('h(x) != 0', want) if s != 'sbf' else f"ex x:sbf (x & z' = 0 && {want})"
+        c1, c2 = r.sample(consts, 2)
+        parts = [f"(ex z:{s} (z & {c}' = 0 && {low}))" for c in (c1, c2)]
+        extra = r.choice(['', f' && h({c1}) != 1', f' && (h({c1}) & h({c2})) = 0'])
+        yes = f"ex h:{kind}<{s},{s}> ({parts[0]} {r.choice(['&&', '&&', '||'])} {parts[1]}{extra})"
+        command = 'sat ' + yes if r.random() < .6 else f'valid !({yes})'
+        try: oracle.decide(command)
+        except oracle.Unsupported: continue        # too many sets of types
+        i += 1
+        case('repeated', str(i), '', command)
+
+
+repeated(11, 24)
+
+
+# --- values of type tau ---------------------------------------------------------------------------------------------------
+# sbf and tau are countable Boolean algebras without atoms, so they are isomorphic, and an isomorphism can take the letters
+# of a command to any elements whose combinations are all different from 0. "The output number i is 0 at step 0" is such
+# an element: some program does it for any choice of the i, and not for the others. So a command keeps its answer.
+ZERO = '{{o{}[0]:sbf = 0}}:tau'
+
+
+def over_tau(command):
+    """The command with tau in place of sbf, or None when it holds what is no element of sbf."""
+    if re.search(r'bv\[|bf\[|qint|:=|[lg]h<|\bG\b|always|\[t|\d:sbf|hemi\(|:sbf\(', command): return None
+    letters = sorted({l for body in re.findall(r'\{([^}]*)\}', command) for l in re.findall(r'[a-z]\d*', body)})
+    if len(letters) > 3 or 'sbf' not in command: return None
+
+    def element(m):
+        body = re.sub(r'(?<=[a-z0-9\'])\s+(?=[a-z])', ' & ', m[1])
+        return '(' + re.sub(r'[a-z]\d*', lambda l: f'@{letters.index(l[0]) + 1}@', body) + ')'
+    out = re.sub(r'\{([^}]*)\}:sbf', element, command).replace('sbf', 'tau')
+    return re.sub(r'@(\d)@', lambda m: ZERO.format(m[1]), out)
+
+
+V, seen = 'tau', {}
+for g, name, note, command, ans, _ in list(cases):
+    carried = ans and over_tau(command)
+    if not carried: continue
+    seen[g] = seen.get(g, 0) + 1
+    if g in ('examples', 'constants', 'names') or seen[g] % 4 == 1:
+        cases.append((V, f'{g}_{name}', None, carried, ans, None))
+
+P, Q = ZERO.format(1), ZERO.format(2)
+NOT_P = '{o1[0]:sbf != 0}:tau'
+by_reason(V, 'negation', "a program that starts o1 with 0 on some inputs only is outside P and outside the negation; a hom can "
+          "tell the two by it", f"valid all h:hom<tau,tau> h({P})' = h({NOT_P})", 'F')
+by_reason(V, 'negation_below', 'the negation is below the complement: it asks to break P on every input',
+          f"valid all h:hemi<tau,tau> h({NOT_P}) <= h({P}')", 'T')
+by_reason(V, 'zero', 'no program chooses an input: this is the element 0',
+          'valid all h:hemi<tau,tau> h({i1[0]:sbf = 0}:tau) = 0', 'T')
+by_reason(V, 'one', 'every program has this property', 'valid all h:hom<tau,sbf> h({i1[0]:sbf = 0 || i1[0] != 0}:tau) = 1', 'T')
+by_reason(V, 'one_of_two_zeros', 'each part is 0, their disjunction inside the braces is 1',
+          'valid all h:hom<tau,sbf> h({i1[0]:sbf = 0 || i1[0] != 0}:tau) = (h({i1[0]:sbf = 0}:tau) | h({i1[0]:sbf != 0}:tau))', 'F')
+by_reason(V, 'union_in_braces', '||| in the braces is the union of the sets',
+          f'valid all h:hemi<tau,tau> h({{o1[0]:sbf = 0 ||| o2[0]:sbf = 0}}:tau) = (h({P}) | h({Q}))', 'T')
+by_reason(V, 'or_in_braces', 'with || a program may choose by the input which of the two it keeps, and is in no single one',
+          f'valid all h:hemi<tau,tau> h({{o1[0]:sbf = 0 || o2[0]:sbf = 0}}:tau) = (h({P}) | h({Q}))', 'F')
+by_reason(V, 'to_sbf', 'union is kept from tau to sbf', f'valid all h:hemi<tau,sbf> h({P} | {Q}) = (h({P}) | h({Q}))', 'T')
+by_reason(V, 'to_sbf_meet', 'P and Q can have the same value, and their meet a smaller one',
+          f'valid all h:hemi<tau,sbf> h({P} & {Q}) = (h({P}) & h({Q}))', 'F')
+by_reason(V, 'from_sbf', 'p and q are different from 0 and neither is below the other, so their values are free',
+          f'sat ex h:hemi<sbf,tau> (h({{p}}:sbf) = {P} && h({{q}}:sbf) = {Q})', 'T')
+by_reason(V, 'from_sbf_hom', "a hom gives p' the complement of P, and Q is another element",
+          f"sat ex h:hom<sbf,tau> (h({{p}}:sbf) = {P} && h({{p'}}:sbf) = {Q})", 'F')
+by_reason(V, 'step_zero', 'the input 0 forces the output 0',
+          'realizable always (ex h:hemi<tau,tau> (h(i1[t]:tau) = o1[t]:tau && o1[t] != 0))', 'F')
+# a specification with an operator is an element as any other
+A, B = 'ex h:hemi<sbf,sbf> h(0) = o1[0]:sbf', 'ex h:hemi<sbf,sbf> h({p}:sbf) = o1[0]:sbf'
+by_reason(V, 'braces_zero', 'every hemi has the value 0 at 0, so this says that o1 starts with 0', f'valid {{{A}}}:tau = {P}', 'T')
+by_reason(V, 'braces_always', 'the same at every step',
+          'valid {always (ex h:hemi<sbf,sbf> h(0) = o1[t]:sbf)}:tau = {always o1[t]:sbf = 0}:tau', 'T')
+by_reason(V, 'braces_one', 'a hemi can have any value at p, so this says nothing', f'valid {{{B}}}:tau = 1', 'T')
+by_reason(V, 'braces_join', 'an element and its complement', f"valid ({{{A}}}:tau | {{{A}}}:tau') = 1", 'T')
+by_reason(V, 'braces_meet', 'an element and its complement', f"sat ({{{A}}}:tau & {{{A}}}:tau') != 0", 'F')
+by_reason(V, 'braces_negation', 'a program can start o1 with 0 on some inputs only',
+          f"valid ({{{A}}}:tau | {{!({A})}}:tau) = 1", 'F')
+by_reason(V, 'connectives_join', 'the programs of a specification and all others', f'valid ({A}) ||| -({A})', 'T')
+by_reason(V, 'connectives_meet', 'no program is in a set and outside', f'realizable ({A}) &&& -({A})', 'F')
+by_reason(V, 'connectives_other', 'some program does not start o1 with 0', f'realizable -({A})', 'T')
+# one constant operator on both sides of a connective
+C = '<:r>:hemi<sbf,sbf>({p}:sbf) = '
+by_reason(V, 'constant_and', '<:r>(p) is one element', f'sat ({C}0) &&& ({C}1)', 'F')
+by_reason(V, 'constant_or', 'and it can be 0', f'sat ({C}0) ||| ({C}1)', 'T')
+by_reason(V, 'constant_one_or_other', 'or neither 0 nor 1', f'valid ({C}0) ||| ({C}1)', 'F')
+by_reason(V, 'constant_complement', 'it is 0 or it is not', f'valid ({C}0) ||| -({C}0)', 'T')
+
+
 # --- the file ----------------------------------------------------------------------------------------------------------------
 HEADER = """#
 # Operators between Boolean algebras: hemi, hom, xhemi, gh, lh (docs/design/operators.md)
@@ -476,28 +571,6 @@ function(operators_refused name regex cmd)
 		FAIL_REGEX "%[0-9]+: [TF][\\r\\n]|Syntax Error|Assertion|terminate called|Aborted" ${ARGN})
 endfunction()
 """
-
-
-def repeated(seed, n):
-    """C1(ex/all z (z below a constant, B(z))) and C2(..) with one text B that has quantifiers of its own."""
-    r, i = random.Random(seed), 0
-    while i < n:
-        s, consts = r.choice([('sbf', ['{a}:sbf', "{a'}:sbf", '{a b}:sbf']), ('bv[2]', ['{#b01}:bv[2]', '{#b10}:bv[2]', '{#b11}:bv[2]'])])
-        kind = r.choice(['hemi', 'hom', 'xhemi'])
-        want = r.choice(['h(x) != 0', "(h(x) != 0 && h(x) != 1)", 'h(x) = 1', "(h(x) & x) != 0", "(h(x) & x') != 0"])
-        low = CHAIN.format(S=s, z='z').replace('h(x) != 0', want) if s != 'sbf' else f"ex x:sbf (x & z' = 0 && {want})"
-        c1, c2 = r.sample(consts, 2)
-        parts = [f"(ex z:{s} (z & {c}' = 0 && {low}))" for c in (c1, c2)]
-        extra = r.choice(['', f' && h({c1}) != 1', f' && (h({c1}) & h({c2})) = 0'])
-        yes = f"ex h:{kind}<{s},{s}> ({parts[0]} {r.choice(['&&', '&&', '||'])} {parts[1]}{extra})"
-        command = 'sat ' + yes if r.random() < .6 else f'valid !({yes})'
-        try: oracle.decide(command)
-        except oracle.Unsupported: continue        # too many sets of types
-        i += 1
-        case('repeated', str(i), '', command)
-
-
-repeated(11, 24)
 
 
 def text():
