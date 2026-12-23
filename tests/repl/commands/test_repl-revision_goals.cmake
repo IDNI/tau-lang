@@ -220,3 +220,11 @@ add_multiline_repl_test(revision_goals-a_plain_update_after_alternatives_that_lo
 	"o3\\[2\\] *:= 1\n.*o1\\[3\\] *:= 1\n.*o2\\[3\\] *:= 1\n.*o3\\[3\\] *:= 1\n"
 	STDIN "run 4 steps G(u[t] = i1[t]) && G(o1[t]:bv[1] = i2[t]:bv[1]) && G(o2[t]:bv[1] = i2[t]:bv[1])\\nG([t > 0] -> (i2[t]:bv[1] = 1 || o2[t]:bv[1] = o2[t-1]:bv[1]))\\n1\\nG(o3[t]:bv[1] = 1)\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
 	FAIL_REGEX "o[12]\\[[0-9]\\] *:= 0|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
+
+# A program that keeps o2 at 1 is outside {G o2 = i2'}: it breaks it where i2 is 1. So
+# the update by the complement holds together with the rule of o2, which stays, though
+# not with each half of the complement alone.
+add_multiline_repl_test(revision_goals-a_complement_that_fits_the_rule_keeps_it
+	"o2\\[1\\] *:= 1\n.*o2\\[2\\] *:= 1\n"
+	STDIN "run 3 steps G(u[t] = i1[t]) && G(o1[t]:bv[1] = i2[t]:bv[1]) && G([t > 0] -> o2[t]:bv[1] = o2[t-1]:bv[1]) && o2[0]:bv[1] = 1\\n{ G(o2[t]:bv[1] = i2[t]:bv[1]') }:tau'\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+	FAIL_REGEX "o[12]\\[[0-9]\\] *:= 0|Error|Assertion|Aborted|no update was performed" REQUIRES bv)

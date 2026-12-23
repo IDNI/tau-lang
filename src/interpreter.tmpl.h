@@ -12035,6 +12035,34 @@ result<typename interpreter<node>::update_plan>
 					candidate{ all, nullptr, false });
 		}
 	}
+	// The complement of a set compiles to a choice, "the inputs leave the path
+	// the program predicts, or the set is broken on it". Its clauses revise one
+	// by one, and a rule can hold with the whole of it and with no clause
+	// alone: `o2[t] = o2[t-1]` from o2 = 1 is outside {G o2[t] = i2[t]'}, as it
+	// breaks it where i2 is 1, but not on every input. So the running part with
+	// the whole update comes first. The clauses of a disjunction the user wrote
+	// keep their order, and the sides of a union their constant.
+	auto has_side = [](tref n) {
+		if (!is_uconst<node>(n)) return false;
+		const auto name = tau::get(n).get_string();
+		return is_hidden_choice_constant_name(name)
+			&& !is_hidden_prediction_constant_name(name);
+	};
+	if (!nothing_to_revise && !tau::get(shifted_update).find_top(has_side)) {
+		trefs cs;
+		::idni::tau_lang::gather_top_conjuncts<node>(shifted_update, cs);
+		if (std::ranges::any_of(cs, [&](tref c) {
+			return tau::get(c).child_is(tau::wff_or)
+				&& !hidden_prefixes<node>(c).empty(); }))
+		{
+			tref all = with_kept(drop_repeated_conjuncts<node>(
+				unsqueeze_always(tau::build_wff_and(revised_part,
+					shifted_update))));
+			if (seen.insert(all).second)
+				candidates.insert(candidates.begin(),
+					candidate{ all, nullptr, false });
+		}
+	}
 	// Last, the update with the parts it does not touch: when the data
 	// game refutes every alternative of the revision by every update
 	// clause, a realizable update is still applied.
