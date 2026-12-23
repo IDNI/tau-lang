@@ -3615,26 +3615,32 @@ result<std::vector<program_set_part>> api<node>::prepared_parts(
 		return r.with_value(inputs_before_start_as_outputs<node>(
 			flatten_always_conjuncts<node>(fm)));
 	};
+	// the streams of a formula that bear a name Tau keeps for its own
+	auto own_streams = [](tref fm) {
+		return tau::get(fm).select_top([](tref v) {
+			if (!is_child<node, tau::io_var>(v)) return false;
+			const std::string& name = get_var_name<node>(v);
+			return is_reserved_stream_name(name)
+				|| is_engine_hidden_stream_name(name);
+		});
+	};
 	for (auto& part : parts) {
 		// A stream Tau adds to a formula is right for the formula as it
 		// stands: a complement would be broken by the values of that stream.
 		// The marker of a warm-up (pin_written_warm_ups) is held at the 0 it
-		// asks for, and there the formula says what its literal does; a
+		// asks for, and there the formula says what its literal does. A
 		// literal with another such stream is left to the compiled
-		// specification.
+		// specification, and so is one that was written with such a name: the
+		// body of a constant may name the marker and ask another value of it.
 		std::set<size_t> markers;
 		for (trefs* of : { &part.realized, &part.broken })
 			for (tref& f : *of) {
+				if (!own_streams(f).empty()) return r.with_value({});
 				TAU_TRY(f, prepare(f));
-				for (tref v : tau::get(f).select_top(
-					is_child<node, tau::io_var>))
-				{
-					const std::string& name = get_var_name<node>(v);
-					if (name == "o__warmup")
-						markers.insert(tau::get(v).get_ba_type());
-					else if (is_reserved_stream_name(name)
-						|| is_engine_hidden_stream_name(name))
-							return r.with_value({});
+				for (tref v : own_streams(f)) {
+					if (get_var_name<node>(v) != "o__warmup")
+						return r.with_value({});
+					markers.insert(tau::get(v).get_ba_type());
 				}
 			}
 		for (size_t type : markers) part.realized.push_back(
