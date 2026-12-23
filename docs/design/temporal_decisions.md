@@ -42,6 +42,17 @@ route 1 with the formula as written, before they normalize it for the others.
 values of type `tau`; `api::realizable` goes from route 1 to the pipeline of route 3
 (`is_ltl_aba_realizable`), which takes route 2 for plain `always` formulas.
 
+Route 2 is asked last wherever only a verdict is wanted, also for one clause of a
+normalized formula: a check of validity, an implication, a constant of type `tau`
+(`clause_verdict_without_continuation`). It goes through the values one step at a time.
+`valid F ([t > 0] && o1[t]:bv[16] <= o1[t-1]:bv[16])` says that a stream of 16 bits
+cannot grow for ever. Route 2 takes a step for each of the 65536 values, and route 1 a
+few rounds over the 16 bits. In one case a part of route 2 comes first: a fixed step more
+than 32 steps away. It walks backward from the last fixed step and jumps the steps
+between two of them, where route 1 has a position for each. What comes after the last
+fixed step is a search through the values again, so it gets a few steps there and then
+leaves the clause to route 1.
+
 `run` of a specification made of plain `always` statements needs no game: there is
 no goal that could be put off, so each step takes any values from which the rest
 can go on. Any other specification is run by the strategy of the game that decided

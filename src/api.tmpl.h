@@ -3369,6 +3369,85 @@ std::optional<std::vector<program_set_output_group<node>>>
 	return groups;
 }
 
+// The literals and the complemented literals the intersection @p e consists
+// of, in the order written; empty when it holds anything else.
+template <NodeType node>
+std::vector<program_set_expr<node>> program_set_intersected_literals(
+	const program_set_expr<node>& e)
+{
+	using expr = program_set_expr<node>;
+	using kind = typename expr::kind;
+	std::vector<expr> literals;
+	bool flat = true;
+	std::function<void(const expr&)> walk = [&](const expr& x) {
+		if (!flat) return;
+		if (x.op == kind::intersection) for (const auto& a : x.args) walk(a);
+		else if (x.op == kind::literal || (x.op == kind::complement
+			&& x.args[0].op == kind::literal)) literals.push_back(x);
+		else flat = false;
+	};
+	walk(nnf_program_set<node>(e));
+	if (!flat) literals.clear();
+	return literals;
+}
+
+// The intersections X & Y_j' of an intersection X & Y_1' & .. & Y_k' of a set
+// X, the meet of its plain literals, with k >= 2 complemented ones: @p e is
+// nonempty exactly when each of them is. Empty when @p e is no such
+// intersection, or is kept whole.
+//
+// This rests on the fixed universe of programs (compile_program_set, the
+// universe inputs).
+//
+// Together the k complements are one game, with a prediction of every input
+// for each of them, whose size is the product of theirs. Alone, each is one
+// that also other values ask about (set_verdict_memo): the values that
+// `solve x < y && y < z && ..` tries hold the same few literals again and
+// again.
+//
+// A read back, `o1[t-1]`, is none before step 0: a statement speaks from its
+// lookback on (constant_at_step_zero, prepare_literal).
+//
+// Kept whole: what a program holds before it reads an input. That is a stream
+// read at a fixed step before step 0, whose
+// value it chooses once ({o1[-1] = 0}:tau' & {o1[-1] != 0}:tau' is empty, and
+// neither complement is); a free constant, which type inference writes as
+// `<:c>` also where it was written `{c}:qlt`; and the end of finite traces. So
+// is a literal in which a walk does not see them: one that calls a
+// definition, or holds a capture, a value of type tau or `this`.
+template <NodeType node>
+std::vector<program_set_expr<node>> program_set_single_complements(
+	const program_set_expr<node>& e)
+{
+	using tau = tree<node>;
+	using expr = program_set_expr<node>;
+	if (ltl_finite_routing()) return {};
+	std::optional<expr> plain;
+	std::vector<expr> complements;
+	for (expr& x : program_set_intersected_literals<node>(e)) {
+		const bool positive = x.op == expr::kind::literal;
+		const tref spec = positive ? x.spec : x.args[0].spec;
+		if (tau::get(spec).find_top([](tref n) {
+			const auto& t = tau::get(n);
+			if (t.is(tau::ref) || t.is(tau::capture)
+				|| t.is(tau::uconst_name) || (t.is_ba_constant()
+					&& is_spec_type<node>(t.get_ba_type())))
+						return true;
+			return t.is(tau::variable) && t.child_is(tau::io_var)
+				&& (get_var_name<node>(n) == "this"
+					|| (is_io_initial<node>(n)
+						&& get_io_time_point<node>(n) < 0));
+		})) return {};
+		if (!positive) complements.push_back(std::move(x));
+		else plain = plain ? expr::intersection(std::move(*plain),
+			std::move(x)) : std::move(x);
+	}
+	if (complements.size() < 2) return {};
+	if (plain) for (expr& c : complements)
+		c = expr::intersection(*plain, std::move(c));
+	return complements;
+}
+
 // The parts of the intersection @p e of literals and complemented literals
 // that share no output stream, as intersections of their own, in the order
 // first met; empty when there are fewer than two, or @p e is kept whole.
@@ -3392,17 +3471,8 @@ std::vector<program_set_expr<node>> program_set_independent_parts(
 	using expr = program_set_expr<node>;
 	using kind = typename expr::kind;
 	if (ltl_finite_routing()) return {};
-	std::vector<expr> literals;
-	bool flat = true;
-	std::function<void(const expr&)> walk = [&](const expr& x) {
-		if (!flat) return;
-		if (x.op == kind::intersection) for (const auto& a : x.args) walk(a);
-		else if (x.op == kind::literal || (x.op == kind::complement
-			&& x.args[0].op == kind::literal)) literals.push_back(x);
-		else flat = false;
-	};
-	walk(nnf_program_set<node>(e));
-	if (!flat || literals.size() < 2) return {};
+	std::vector<expr> literals = program_set_intersected_literals<node>(e);
+	if (literals.size() < 2) return {};
 	std::vector<size_t> up(literals.size());
 	for (size_t i = 0; i < up.size(); ++i) up[i] = i;
 	auto root = [&up](size_t i) {
@@ -3512,22 +3582,44 @@ result<bool> api<node>::program_set_realizable(
 		// selector. The whole expression is compiled first, so that a
 		// literal it refuses is refused whichever part would decide.
 		// A part is compiled over the inputs of the whole: its programs
-		// read them all, and a complement predicts each of them. A
+		// read them all, and a complement predicts each of them. The
+		// universe inputs (compile_program_set) are not among them: they
+		// tell the input paths of the k complements of an intersection
+		// apart, and a part has its own k. The verdict of a part does not
+		// depend on them. A
 		// symmetric difference over inputs, compiled to membership bits
 		// that put both polarities of every literal into one game, is
 		// split the same way, as `(a & b') | (a' & b)`, while its parts
 		// are few (program-set-max-disjuncts). A parameter is one value
 		// the system chooses for the whole set: a value that gives the
 		// union a program gives one of its intersections one.
+		auto inputs = compiled.inputs;
+		std::erase_if(inputs, [&](const auto& in) {
+			return std::ranges::find(compiled.universe_inputs, in.first)
+				!= compiled.universe_inputs.end(); });
 		auto decide_compiled = [&](const program_set_expr<node>& part)
 			-> result<bool>
 		{
 			result<bool> pr;
-			auto c = pr.merge_take(compile_program_set<node>(part,
-				compiled.inputs));
+			auto c = pr.merge_take(compile_program_set<node>(part, inputs));
 			if (!c) return pr;
+			// The compiled formula names every hidden stream of the
+			// question, counted from 0 in each compilation, and every
+			// input a complement predicts, so two parts with one
+			// formula are one question; an input it does not name (a
+			// part of plain literals predicts none) changes no
+			// verdict. A verdict found so brings no strategy: none is
+			// looked up where one is asked for. The end of the traces
+			// is a matter of the decision around, not of the formula.
+			const auto* memo = ltl_finite_routing()
+				|| ltlsynt_outputs_asked() ? nullptr
+				: program_set_detail::set_verdicts;
+			if (memo) if (auto known = memo->find(c->formula))
+				return pr.with_assert_check_value(*known);
+			++program_set_detail::set_parts_decided;
 			auto v = pr.merge_take(decide_realizable(c->formula));
 			if (!v) return pr;
+			if (memo) memo->store(c->formula, *v);
 			return pr.with_assert_check_value(*v);
 		};
 		// An intersection whose statements fall into two or more groups
@@ -3672,23 +3764,59 @@ result<bool> api<node>::program_set_realizable(
 		// output stream (program_set_independent_parts) is nonempty when
 		// each part is. The strategies of the parts are those of the
 		// verdict when it is T.
-		auto decide_part = [&](const program_set_expr<node>& part)
+		using set_expr = program_set_expr<node>;
+		auto by_outputs = [&](const set_expr& part, const auto& decide)
 			-> result<bool>
 		{
 			auto independent =
 				api_detail::program_set_independent_parts<node>(part);
-			if (independent.empty()) return decide_dependent(part);
+			if (independent.empty()) return decide(part);
 			LOG_DEBUG << "Program-set intersection split into parts that "
 				"share no output: " << independent.size();
 			strategy_export_scope exports;
 			result<bool> pr;
 			for (const auto& p : independent) {
-				auto v = decide_dependent(p);
+				auto v = decide(p);
 				if (!v.has_value() || !v.value()) return v;
 				pr.append(std::move(v).report());
 			}
 			exports.commit(pr.report());
 			return pr.with_assert_check_value(true);
+		};
+		// One with several complements is nonempty when it is with each of
+		// them alone (program_set_single_complements), and then its other
+		// literals may share no output with that one. No program of the
+		// whole is built here: where a strategy is
+		// asked for, the intersection is decided whole.
+		auto single_complements = [](const set_expr& part) {
+			return ltlsynt_outputs_asked() ? std::vector<set_expr>{}
+				: api_detail::program_set_single_complements<node>(part);
+		};
+		auto by_complements = [&](const set_expr& part) -> result<bool> {
+			const auto single = single_complements(part);
+			if (single.empty()) return decide_dependent(part);
+			LOG_DEBUG << "Program-set intersection split into one for each "
+				"complement: " << single.size();
+			result<bool> pr;
+			bool undecided = false;
+			for (const auto& p : single) {
+				auto v = by_outputs(p, decide_dependent);
+				if (v.has_value() && !v.value()) return v;
+				if (v.has_value()) pr.append(std::move(v).report());
+				else {
+					undecided = true;
+					append_rejected_candidate(pr, "the intersection with "
+						"one of the complements was not decided", "",
+						std::move(v).report());
+				}
+			}
+			if (!undecided) return pr.with_assert_check_value(true);
+			auto v = pr.merge_take(decide_dependent(part));
+			if (!v) return pr;
+			return pr.with_assert_check_value(*v);
+		};
+		auto decide_part = [&](const set_expr& part) {
+			return by_outputs(part, by_complements);
 		};
 		// A union is nonempty when one of its intersections is. One that
 		// reads no input has no selector: compiled, it is a disjunction of
@@ -3767,9 +3895,10 @@ result<bool> api<node>::program_set_realizable(
 			}
 		}
 		// An expression that is one intersection is decided over its
-		// independent parts, or its output groups, as a part of a union
-		// is.
-		if (!api_detail::program_set_independent_parts<node>(expr).empty())
+		// independent parts, its single complements or its output groups,
+		// as a part of a union is.
+		if (!api_detail::program_set_independent_parts<node>(expr).empty()
+			|| !single_complements(expr).empty())
 		{
 			auto v = r.merge_take(decide_part(expr));
 			if (!v) return r;

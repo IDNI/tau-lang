@@ -223,6 +223,115 @@ TEST_SUITE("program_set symmetric difference") {
 			set_of("always o2[t]:sbf = <:d>:sbf."))) == 2 );
 	}
 
+	// The value of a run that takes a part of its last value at every step
+	// gets one literal more each time: only that one is a new question, also
+	// where the number of complements passes a power of two and the whole
+	// reads one universe input more.
+	TEST_CASE("a part decided before is not decided again") {
+		std::map<tref, bool> known;
+		const program_set_detail::set_verdict_memo memo{
+			[&](tref fm) -> std::optional<bool> {
+				auto it = known.find(fm);
+				if (it == known.end()) return std::nullopt;
+				return it->second;
+			},
+			[&](tref fm, bool nonempty) { known[fm] = nonempty; } };
+		auto part = [](size_t i) {
+			const std::string o = "o" + std::to_string(i + 1);
+			return expr::complement(set_of(("always " + o
+				+ "[t]:sbf = " + (i % 2 ? "i1[t]:sbf." : "0."))
+				.c_str()));
+		};
+		auto nonempty = [](const expr& e) {
+			auto v = api<node_t>::program_set_realizable(e);
+			REQUIRE( v.has_value() );
+			return v.value();
+		};
+		expr e = part(0);
+		for (size_t n = 2; n <= 6; ++n) {
+			e = expr::intersection(std::move(e), part(n - 1));
+			const size_t before = program_set_detail::set_parts_decided;
+			{
+				program_set_detail::set_verdict_memo_scope scope(&memo);
+				CHECK( nonempty(e) );
+			}
+			CHECK( program_set_detail::set_parts_decided - before
+				== (n == 2 ? 2 : 1) );
+		}
+		// an empty part empties the intersection, remembered or not
+		e = expr::intersection(std::move(e), set_of(
+			"(always o9[t]:sbf = 0) && (sometimes o9[t]:sbf = 1)."));
+		{
+			program_set_detail::set_verdict_memo_scope scope(&memo);
+			CHECK_FALSE( nonempty(e) );
+			CHECK_FALSE( nonempty(e) );
+		}
+		// without a memo every part is decided
+		const size_t before = program_set_detail::set_parts_decided;
+		CHECK_FALSE( nonempty(e) );
+		CHECK( program_set_detail::set_parts_decided - before >= 1 );
+	}
+
+	// A program breaks each complement on an input path of its own, so an
+	// intersection is nonempty when it is with each complement alone.
+	TEST_CASE("complements that share an output are decided one by one") {
+		auto outside = [](const char* spec) {
+			return expr::complement(set_of(spec)); };
+		auto split = [](const expr& e) {
+			return api_detail::program_set_single_complements<node_t>(e)
+				.size(); };
+		// the answer of the parts, and of the whole as one game
+		auto nonempty = [](const expr& e) {
+			program_set_detail::floating_literals_scope floating;
+			auto v = api<node_t>::program_set_realizable(e);
+			REQUIRE( v.has_value() );
+			auto whole = api<node_t>::program_set_compile(e);
+			REQUIRE( whole.has_value() );
+			auto w = api<node_t>::decide_realizable(whole.value().formula);
+			REQUIRE( w.has_value() );
+			CHECK( v.value() == w.value() );
+			return v.value();
+		};
+		// every trace is in one of the two, and a program that writes
+		// 0 on one input path and 1 on another is in neither
+		expr e = expr::intersection(outside("always o1[t]:sbf = 0."),
+			outside("sometimes o1[t]:sbf != 0."));
+		CHECK( split(e) == 2 );
+		CHECK( nonempty(e) );
+		// it has to keep the plain literal on both of them
+		CHECK( nonempty(expr::intersection(
+			set_of("always o1[t]:sbf = 0 || o1[t]:sbf = 1."), e)) );
+		expr f = expr::intersection(set_of("always o1[t]:sbf = 0."), e);
+		CHECK( split(f) == 2 );
+		CHECK_FALSE( nonempty(f) );
+		// a copy of the input breaks both
+		CHECK( nonempty(expr::intersection(
+			set_of("always o1[t]:sbf = i1[t]:sbf."), expr::intersection(
+				outside("o1[0]:sbf = 0."),
+				outside("sometimes i1[t]:sbf != 0.")))) );
+		// one complement, a union: nothing to split
+		CHECK( split(outside("always o1[t]:sbf = 0.")) == 0 );
+		CHECK( split(expr::complement(e)) == 0 );
+		// a value before step 0 is chosen before any input is read
+		e = expr::intersection(outside("o1[-1]:sbf = 0."),
+			outside("o1[-1]:sbf != 0."));
+		CHECK( split(e) == 0 );
+		CHECK_FALSE( nonempty(e) );
+		// so is a constant
+		CHECK( split(expr::intersection(
+			outside("always o1[t]:sbf = <:c>:sbf."),
+			outside("always o1[t]:sbf = 0."))) == 0 );
+		{
+			const std::string saved = ltl_semantics_param;
+			struct restore { const std::string& s; ~restore() {
+				ltl_semantics_param = s; } } r{ saved };
+			ltl_semantics_param = "finite";
+			CHECK( split(expr::intersection(
+				outside("always o1[t]:sbf = 0."),
+				outside("sometimes o1[t]:sbf != 0."))) == 0 );
+		}
+	}
+
 	TEST_CASE("an expression is decided with each literal written once") {
 		const expr a = set_of("always o1[t]:sbf = i1[t]:sbf."),
 			b = set_of("always o2[t]:sbf = 0.");

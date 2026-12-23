@@ -1568,6 +1568,27 @@ result<bool> term_is_zero(tref key) {
 			return r.with_value(it->second);
 	TAU_TRY(auto expr, program_set_of_term<node>(key));
 	tau_ba_detail::floating_literals_scope floating;
+	// A run that takes a part of its last value at every step asks about a
+	// term with one literal more each time. The memo above has never seen
+	// it, but every part of it except the new one was decided before
+	// (program_set_independent_parts, program_set_single_complements): the
+	// verdicts of the parts are kept too, and as long.
+	static cache_t& parts = tree<node>::template create_cache<cache_t>();
+	static uint64_t parts_budget = verdict_budget_fingerprint<node>();
+	if (const uint64_t fp = verdict_budget_fingerprint<node>();
+		fp != parts_budget) { parts.clear(); parts_budget = fp; }
+	const program_set_detail::set_verdict_memo memo{
+		[](tref fm) -> std::optional<bool> {
+			auto it = parts.find(fm);
+			if (it == parts.end()) return std::nullopt;
+			return it->second;
+		},
+		[](tref fm, bool nonempty) {
+			pin_decided_key<node>(fm);
+			parts.insert_or_assign(fm, nonempty);
+		} };
+	program_set_detail::set_verdict_memo_scope parts_remembered(
+		memoize ? &memo : nullptr);
 	auto nonempty = r.merge_take(api<node>::program_set_realizable(expr));
 	if (!nonempty) return r;
 	if (!memoize) return r.with_value(!*nonempty);

@@ -517,6 +517,33 @@ struct floating_literals_scope {
 		const floating_literals_scope&) = delete;
 };
 
+// The verdicts of compiled formulas that a decision of a set of programs may
+// reuse and leaves behind, for a reader of the verdict alone. The reader keeps
+// them: it knows how long its questions come back.
+struct set_verdict_memo {
+	std::function<std::optional<bool>(tref)> find;
+	std::function<void(tref, bool)> store;
+};
+
+// The memo of the decision in progress on this thread, null for a decision
+// whose strategies or reports are read too.
+inline thread_local const set_verdict_memo* set_verdicts = nullptr;
+
+// The extent of a decision with the memo @p memo, null for none.
+struct set_verdict_memo_scope {
+	const set_verdict_memo* saved;
+	explicit set_verdict_memo_scope(const set_verdict_memo* memo)
+		: saved(std::exchange(set_verdicts, memo)) {}
+	~set_verdict_memo_scope() { set_verdicts = saved; }
+	set_verdict_memo_scope(const set_verdict_memo_scope&) = delete;
+	set_verdict_memo_scope& operator=(
+		const set_verdict_memo_scope&) = delete;
+};
+
+// Debug counter: the parts of set expressions whose compiled formula was
+// decided, not found in a memo.
+inline size_t set_parts_decided = 0;
+
 // The literal @p spec with its calls of the session's definitions expanded
 // (apply_defs_to_spec), or the error of a call no definition applies to.
 // Its own definitions were applied when it was read (spec_of_constant).
