@@ -88,6 +88,12 @@ struct data_arena {
 	std::vector<layer> layers;
 	// with layers: the vertices no layer matters to any more
 	std::vector<bool> steady;
+	// Whether a play can stay at vertex `i` with no step taken, as at the two
+	// vertices where a player has lost.
+	bool rests(size_t i) const {
+		return std::ranges::any_of(v[i].edges, [i](const auto& e) {
+			return e.dst == i && !e.shift; });
+	}
 };
 
 // The start of the message of the internal error build_data_arena gives.
@@ -508,7 +514,7 @@ trefs falling_comparisons(const trefs& labels) {
 		const bool in = is_input_stream<node>(v);
 		tref now = in ? tau::build_in_var_at_t(build_var_name<node>(name), type)
 			: tau::build_out_var_at_t(build_var_name<node>(name), type);
-		tref before = shift_io_vars<node>(now, 1);
+		tref before = shift_io_vars<node>(now, -1);
 		out.push_back(tau::build_bf_lt(now, before));
 		out.push_back(tau::build_bf_gt(now, before));
 	}
@@ -854,7 +860,9 @@ struct formula_regions {
 	tref falling_into(const auto& e, const std::vector<region>& C,
 		const region& falls, tref region::* text)
 	{
-		return !e.shift ? C[e.dst].*text : tau::build_wff_and(falls.*text,
+		// no quantity falls where no step is taken any more
+		if (!e.shift) return a.rests(e.dst) ? tau::_F() : C[e.dst].*text;
+		return tau::build_wff_and(falls.*text,
 			shift_io_vars<node>(C[e.dst].*text, 1));
 	}
 	// What a step may meet that no play meets for ever (falling_comparisons).
@@ -2473,8 +2481,8 @@ struct data_game_bdd_size {
 	// whether a full memo gives the codes up instead (data_game_work_scope)
 	bool memo_bound = false;
 };
-// While alive, the codes of a game on this thread are given up past so many
-// memo entries: a game asked for its winner only where that is quickly known.
+// While alive, a game on this thread is given up past so much work, memo entries
+// of the codes or nodes of the formula regions: a game asked for its winner only where that is quickly known.
 inline thread_local size_t data_game_most_work = 0;
 struct data_game_work_scope {
 	size_t outer = data_game_most_work;
@@ -3386,7 +3394,7 @@ struct code_regions {
 	region falling_into(const auto& e, const std::vector<region>& C,
 		region falls)
 	{
-		if (!e.shift) return C[e.dst];
+		if (!e.shift) return a.rests(e.dst) ? data_bdd::F : C[e.dst];
 		bool ok = true;
 		const region to = shifted(C[e.dst], ok);
 		if (!ok) failed = declined = true;
@@ -3678,10 +3686,15 @@ struct data_game_solver {
 		bool stable = true;
 		for (size_t i = 0; i < n; ++i) {
 			if (r.empty(f.C[i])) continue;
-			const region x = roomy([&] { return r.conj(f.C[i], r.disj(Y[i],
-				r.pre(p, i, Y, G, &f.C, (*falling)[k]))); });
+			region x;
+			const region gone = roomy([&] {
+				x = r.conj(f.C[i], r.disj(Y[i],
+					r.pre(p, i, Y, G, &f.C, (*falling)[k])));
+				return r.minus(f.C[i], x);
+			});
+			const bool same = r.empty(gone);
 			if (r.failed) return too_large();
-			if (r.empty(r.minus(f.C[i], x))) continue;
+			if (same) continue;
 			f.C[i] = x, stable = false;
 		}
 		if (!stable) return false;
@@ -3692,7 +3705,10 @@ struct data_game_solver {
 		for (size_t i = 0; i < n; ++i) {
 			after[i] = roomy([&] { return r.disj(Y[i], f.C[i]); });
 			if (r.failed) return too_large();
-			if (r.empty(r.minus(after[i], Y[i]))) continue;
+			const bool same = r.empty(roomy([&] {
+				return r.minus(after[i], Y[i]); }));
+			if (r.failed) return too_large();
+			if (same) continue;
 			grew = true;
 			if (moves && owner[i] == 1) for (size_t j = 0; j < edges[i]; ++j)
 				taken[i][j] = roomy([&] { return r.disj(taken[i][j],
@@ -7214,6 +7230,9 @@ result<data_game_verdict> solve_data_game_once(
 	// closed regions decided group by group give no moves
 	const bool one_group = atoms_in_one_closed_group<node>(atoms);
 	for (auto mode : modes) {
+		// a quick game (data_game_work_scope) keeps to its bound here too, and
+		// regions that keep their quantifiers count no work
+		if (mode && data_game_most_work) break;
 		// a game won whose strategy did not fit the codes, or could not be
 		// read on the normalized formulas, is solved again for its moves
 		// alone: on the normalized formulas, then on regions that keep
@@ -7237,6 +7256,7 @@ result<data_game_verdict> solve_data_game_once(
 		// The questions of closed regions are bounded as all others: by
 		// the limits of the command.
 		formula_regions<node> regions(arena, mode);
+		if (data_game_most_work) regions.resume(data_game_most_work);
 		if (!moves_only) {
 			data_game_solver solver(regions, arena, false, deadline,
 				!atoms_read_constants);
@@ -7314,7 +7334,9 @@ result<data_game_verdict> solve_data_game_once(
 	// the codes alone (`formulas` and `codes_only` unset) has the formula
 	// regions to come, and they come first; one that unsets `codes_again`
 	// builds the codes again later itself.
-	if (!wins && ((formulas && codes_again) || codes_only) && again) {
+	if (!wins && ((formulas && codes_again) || codes_only) && again
+		&& !data_game_most_work)
+	{
 		if (!window) make_wide();
 		if (const code_window* win = window ? &*window
 			: wide ? &*wide : nullptr)
