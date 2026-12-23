@@ -244,6 +244,11 @@ decides nothing except in that last case.
   The values of `<:c>` at which a constant is 0 over finite traces come from the game
   that gives the verdict there (`fixpoint_route_constants`), never from one over
   infinite traces; where it gives none, the condition is refused.
+- A stream of a constant has the type the constant gives it, also where the session has
+  another. During a step the session is the run, and the specification typed for an update
+  may hold a stream of the run at another type; the update is compared before it is
+  refused for that. So a decision of a set gives the session the types of the literals
+  while it lasts (`literal_stream_types_scope`).
 - Over finite traces a statement of a constant starts at step 0 as one of a formula
   does, and a comparison says itself whether the step it reads exists
   ([time.md](time.md#finite-traces)), so an operation combines the formulas as they are.
