@@ -63,6 +63,12 @@ has a code (a small type, a bitvector up to 16 bits, a dense order, values read 
 through equalities), else a formula. When the formulas leave a game open, codes are
 tried once more with wider bounds.
 
+Codes for values read only through equalities need a type with enough values for all
+streams of a window to differ. That is a count, not a question for the solver: an
+atomless algebra has any number of values, an algebra of `m` atoms has `2^m`. As a
+formula it compares every pair of streams, and with a hundred outputs the comparisons
+took more time and memory than the game.
+
 ## Why it is done this way
 
 **One formula, one game: a formula is not taken apart into clauses.** Realizability

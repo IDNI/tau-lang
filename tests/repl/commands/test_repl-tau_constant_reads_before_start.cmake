@@ -485,6 +485,25 @@ same_statement_test(beside_a_look_back
 	"valid (${_x} & {always o1[t]:bv[1] = o1[t-1]:bv[1]}:tau) <= ${_w}" T F)
 same_statement_test(beside_not_the_same
 	"valid (${_x} & {always o3[t]:bv[1] = 1}:tau) <= {sometimes (${_s} && o2[t-1]:bv[1] = 0)}:tau" F T)
+# A union of statements inside a constant is compared side by side, in any
+# order and as the normal form distributes it.
+set(_f "o1[t]:bv[1] = o1[t-1]:bv[1]")
+set(_f2 "((${_f} || o1[t]:bv[1] = o2[t-1]:bv[1]) && (${_f} || !(o1[t]:bv[1] = o2[t-1]:bv[1])))")
+set(_g "(o1[t-1]:bv[1] = 1 || o2[t]:bv[1] = 1)")
+set(_g2 "((${_g} || o1[t]:bv[1] = o2[t-1]:bv[1]) && (${_g} || !(o1[t]:bv[1] = o2[t-1]:bv[1])))")
+set(_a "{((always ${_g}) || (sometimes ${_f})) && (always ${_v})}:tau")
+set(_b "{((sometimes ${_f2}) || (always ${_g2})) && (always ${_u})}:tau")
+set(_c "{((always ${_g}) && (always ${_u})) || ((sometimes ${_f2}) && (always ${_v}))}:tau")
+same_statement_test(union_rewritten "valid ${_a} = ${_b}" T F)
+same_statement_test(union_rewritten_below "valid ${_a} <= ${_b}" T F)
+same_statement_test(union_rewritten_above "valid ${_b} <= ${_a}" T F)
+same_statement_test(union_distributed_below "valid ${_a} <= ${_c}" T F)
+same_statement_test(union_distributed_above "valid ${_c} <= ${_a}" T F)
+# without a temporal operator `a || b` is asked at every step as one
+same_statement_test(union_at_every_step
+	"valid {o1[t]:bv[1] = o1[t-1]:bv[1] || o2[t]:bv[1] = 1}:tau <= {(always o1[t]:bv[1] = o1[t-1]:bv[1]) || (always o2[t]:bv[1] = 1)}:tau" F T)
+same_statement_test(union_at_every_step_back
+	"valid {(always o1[t]:bv[1] = o1[t-1]:bv[1]) || (always o2[t]:bv[1] = 1)}:tau <= {o1[t]:bv[1] = o1[t-1]:bv[1] || o2[t]:bv[1] = 1}:tau" T F)
 # controls: statements that differ stay two literals
 set(_holds "{always o1[t]:sbf = o1[t-1]:sbf}:tau")
 set(_other "{always o1[t]:sbf = o2[t-1]:sbf}:tau")

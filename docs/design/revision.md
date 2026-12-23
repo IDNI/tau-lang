@@ -168,6 +168,9 @@ leaves the revision number alone.
 - An implication that keeps a part as it was must hold on every trace. Inputs are read
   as outputs there; under "for all inputs" an update that matters for some inputs
   only would count as implied.
+- A rule is asked at the step it speaks of. One that is written about a step before the
+  one being played (a rule delayed with a neighbour that reads ahead, [time.md](time.md))
+  has its values played already, and is lost to an update that says nothing of it.
 - New data of a run goes into one of the groups of `interpreter.h`. A copy of a run,
   and the way back from a failed step, would miss it otherwise.
 

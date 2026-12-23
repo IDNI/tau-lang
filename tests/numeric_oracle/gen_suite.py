@@ -402,9 +402,10 @@ def g_read_back(g):
             ('quotient_of_a_quotient', 'nnf x:int[4] / y / z = 0', 'x:int\\[4\\]/y/z = 0'),
             ('exact_quotient_of_a_constant', 'overflow off. nnf {3}:int[3] / y:int[3] = z:int[4]',
              '[{] 3 [}]:int\\[3\\]/y:int\\[3\\] = z'),
-            ('exact_opposite', 'overflow off. nnf neg(x:int[3]) = z:int[4]', ' neg[(]x:int\\[3\\][)] = z'),
+            ('exact_opposite', 'overflow off. nnf neg(x:int[3]) = z:int[4]',
+             '[(]int\\[4\\][)] neg[(][(]int\\[4\\][)] x:int\\[3\\][)] = z'),
             ('exact_magnitude', 'overflow off. nnf abs(x:int[3]) = z:int[4]',
-             'max[(][(]?x:int\\[3\\][)]?, [(]?neg[(]x(:int\\[3\\])?[)][)]?[)] = z')):
+             'max[(][(]?x:int\\[3\\][)]?, [(]?[(]int\\[4\\][)] neg[(][(]int\\[4\\][)] x:int\\[3\\][)][)]?[)] = z')):
         g.add('shape_' + slug, c, '%%1: [^\\n]*(%s)' % r)
 
 

@@ -349,3 +349,60 @@ add_multiline_repl_test(fixpoint_route-update_at_a_fixed_step
 	STDIN "run 4 steps (always u[t] = i1[t]) && o1[1]:bv[1] = 0 && o2[1]:bv[1] = 0 && (always (o1[t]:bv[1] = 1 -> ((o3[t]:bv[1] = 1) U (o1[t]:bv[1] = 0)))).\\n(o1[t]:bv[1] = 1) U (o2[t]:bv[1] = 1).\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "o1\\[1\\] := 0[\r\n]+o2\\[1\\] := 0"
 	REQUIRES tau bv)
+
+# Values read only through equalities get codes when the type has enough of
+# them for all streams of a window to differ. A hundred outputs are a hundred
+# independent facts: the verdict takes no longer than reading them.
+foreach(_case "sbf|sbf" "bv8|bv[8]" "tau|tau")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _type)
+	set(_facts "")
+	foreach(_i RANGE 1 100)
+		list(APPEND _facts "o${_i}[0]:${_type} = 0")
+	endforeach()
+	list(JOIN _facts " && " _facts)
+	set(_requires "")
+	if(_type MATCHES "^bv")
+		set(_requires REQUIRES bv)
+	endif()
+	add_repl_test(fixpoint_route-hundred_outputs_${_name}
+		"sat ${_facts}" ": T(\r|\n|$)" NO_TRACE
+		FAIL_REGEX ": F(\r|\n|$)|limit reached|out of memory|UNKNOWN|Error"
+		FLAGS --memory-limit 1500 --time-limit 60 --ltl-self-check-steps 0
+		${_requires})
+endforeach()
+# The count at its bound: `n` outputs that differ from 0, from 1 and from one
+# another need n + 2 values; when they differ from each other's complements
+# too, 2 n + 2, since a value and its complement are two. bv[3] has 8. (The
+# self-check is off: these cases ask for the verdict, not for a run.)
+function(fixpoint_route_different_outputs name type n complements answer other)
+	set(_parts "")
+	foreach(_i RANGE 1 ${n})
+		list(APPEND _parts "o${_i}[t]:${type} != 0" "o${_i}[t] != 1")
+		foreach(_j RANGE 1 ${_i})
+			if(_j LESS _i)
+				list(APPEND _parts "o${_i}[t] != o${_j}[t]")
+				if(complements)
+					list(APPEND _parts "o${_i}[t] != o${_j}[t]'")
+				endif()
+			endif()
+		endforeach()
+	endforeach()
+	list(JOIN _parts " && " _parts)
+	set(_requires "")
+	if(type MATCHES "^bv")
+		set(_requires REQUIRES bv)
+	endif()
+	add_repl_test(fixpoint_route-different_outputs_${name}
+		"sat G (${_parts})" ": ${answer}(\r|\n|$)" NO_TRACE
+		FAIL_REGEX ": ${other}(\r|\n|$)|UNKNOWN|Error"
+		FLAGS --ltl-self-check-steps 0 ${_requires})
+endfunction()
+fixpoint_route_different_outputs(bv3_six bv[3] 6 OFF T F)
+fixpoint_route_different_outputs(bv3_seven bv[3] 7 OFF F T)
+fixpoint_route_different_outputs(bv3_three_and_complements bv[3] 3 ON T F)
+fixpoint_route_different_outputs(bv3_four_and_complements bv[3] 4 ON F T)
+fixpoint_route_different_outputs(bv2_three bv[2] 3 OFF F T)
+fixpoint_route_different_outputs(sbf_five_and_complements sbf 5 ON T F)
+fixpoint_route_different_outputs(tau_five_and_complements tau 5 ON T F)
