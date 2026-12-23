@@ -242,6 +242,16 @@ def read_inner(*paths):
 				if l.strip() and not l.startswith('#'): n, k = l.split(); r.setdefault(n, set()).add(k)
 	return r
 
+LISTED = re.compile(r'\b(\w+)<idni::tau_lang::node<([^<>]*)>>(?:::(~?\w+|operator[^\w\s(]+))?\(')
+LISTED_KINDS = {'idni::tau_lang::Bool': 'Bool', 'cvc5::Term,idni::tau_lang::sbf_ba': 'bv_sbf', 'cvc5::Term,idni::tau_lang::Bool': 'bv_Bool',
+	'idni::tau_lang::sbf_ba,idni::tau_lang::Bool': 'sbf_Bool'}
+
+def listed_inner(line):
+	"(name, kind) of the function a line of pack_instances.def lists for a pack of KINDS, or None"
+	m = LISTED.search(line) if line.startswith('TAU_PACK_INST') else None
+	k = LISTED_KINDS.get(m[2].replace(' ', '')) if m else None
+	return (m[1] + ('::' + m[3] if m[3] else ''), k) if k else None
+
 def add_inner(path, found):
 	"writes found into the file path, whose comment lines stay"
 	old = open(path).read().split('\n') if os.path.exists(path) else []
@@ -320,7 +330,8 @@ def finish(a, src, out, found, shared, includable, moved, files, headers, contex
 	names for the units of the next build. What they call in turn comes with them, since no body is missing there."""
 	whole = out + '/whole'; headers(whole + '/src', True)
 	for q in os.listdir(src):
-		if q.endswith('.def'): write(f'{whole}/src/{q}', open(f'{src}/{q}').read())
+		if q.endswith('.def'):   # without the lines for inner packs: a function they declare extern would not come with its caller
+			write(f'{whole}/src/{q}', '\n'.join(l for l in open(f'{src}/{q}').read().split('\n') if not any(f'node<{x}>' in l.replace(', ', ',') for x in LISTED_KINDS)) + '\n')
 	core = [os.path.relpath(h, src) if h.startswith(src + '/') else h for h in a.core.split(',') if h]
 	write(whole + '/include/tau.h', open(src + '/tau.h.in').read().replace('@TAU_HEADER_CONTENT@', '\n'.join(f'#include "{h}"' for h in core)))
 	c = next(c for c in json.load(open(a.commands)) if c['file'].endswith('/units/split_rest_0.cpp')); w = shlex.split(c['command']); r = []; i = 0
@@ -368,6 +379,7 @@ def main():
 	files = {os.path.relpath(p, src): g[0] for p, g in zip(heads, got)}; read = sum(g[1] for g in got)
 	order, shared, includable = include_order(files, a.pack_header); files = {p: files[p] for p in order}
 	inner = read_inner(a.inner, a.out + '/inner_found.txt')
+	for n, k in filter(None, map(listed_inner, open(src + '/pack_instances.def'))): inner.setdefault(n, set()).add(k)
 	# a header included inside a namespace of another one stands in that namespace
 	outer = {}
 	for p, ev in files.items():
