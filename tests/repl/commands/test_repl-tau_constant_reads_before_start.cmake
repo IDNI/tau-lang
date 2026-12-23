@@ -877,8 +877,10 @@ same_statement_test(common_start_alone_in_xor
 same_statement_test(common_start_alone_in_xor_allowed
 	"valid (${_alone} ^ ${_o5_starts_1}) & ${_or_ahead} & {o1[0]:bv[1] = 1 && o5[0]:bv[1] = 1 && o3[-1]:bv[1] = 1}:tau = 0" F T)
 # The same compiled as one specification, where a hidden choice says which side of
-# the union or of `^` holds. It is one choice from before step 0 on, also where the
-# clause starts later: with one more at step 0 neither side was asked there.
+# the union holds. It is one choice from before step 0 on, also where the clause
+# starts later: with one more at step 0 neither side was asked there. The two with
+# `^` read no input, so nothing hidden is chosen: they hold the start of the values
+# below `^` in one specification.
 function(compiled_whole_test name cmd verdict wrong)
 	add_repl_test(tau_constant_reads_before_start-compiled_whole_${name} "${cmd}"
 		"%1: ${verdict}[\r\n]" NO_TRACE

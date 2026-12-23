@@ -7054,8 +7054,8 @@ struct nnf_through_until_scope {
 // with `!` where it has to be; so is a statement under a negation that is
 // neither G nor F (U, R, W, since, trigger, a quantifier). With
 // nnf_through_until the negation goes through U, R and W as well: `!(a U b)` is
-// `!a R !b`, `!(a R b)` is `!a U !b` and `!(a W b)` is `!b U (!a && !b)`. Only
-// start_reads_at_zero calls it, on a formula read over infinite traces.
+// `!a R !b`, `!(a R b)` is `!a U !b` and `!(a W b)` is `!b U (!a && !b)`, as
+// they are over infinite traces.
 template <NodeType node>
 tref zero_nnf(tref fm, bool negate) {
 	using tau = tree<node>;

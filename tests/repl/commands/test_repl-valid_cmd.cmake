@@ -244,7 +244,7 @@ foreach(_ty "sbf" "bv[1]")
 			string(REPLACE "TY" "${_ty}" _q "${_${_form}}")
 			add_repl_test(valid_cmd-step_0_beside_a_read_back_${_first}_${_form}_${_n}
 				"${_q}" "%1: ${_right}[\r\n]" FAIL_REGEX "%1: ${_wrong}"
-				TIMEOUT 60 REQUIRES ltlsynt bv)
+				TIMEOUT 60 REQUIRES ltlsynt sbf bv)
 		endforeach()
 	endforeach()
 endforeach()
