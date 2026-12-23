@@ -4220,6 +4220,17 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 	});
 }
 
+// Whether a statement of @p fm, a formula or a spec root, reads another step.
+// One that reads ahead is delayed, and only a read back of its clause says that
+// it starts later (pin_written_warm_ups).
+template <NodeType node>
+bool statement_reads_other_step(tref fm) {
+	using tau = tree<node>;
+	return tau::get(fm).find_top(is_temporal_quantifier<node>)
+		&& (get_deepest_lookback<node>(fm) > 0
+			|| tau::get(fm).find_top(is<node, tau::fwd_shift>));
+}
+
 template <NodeType node>
 result<bool> api<node>::valid(tref fm) {
 	return with_budget<node>([&] {
@@ -4302,7 +4313,15 @@ result<bool> api<node>::decide_valid(tref fm) {
 		// is "some trace satisfies". This keeps valid φ implying sat φ, which
 		// unsat(¬φ) alone would not (¬φ unrealizable does not make φ
 		// realizable).
-		if (sat_has_ltl_operators<node>(fm)) {
+		// A formula with a statement that reads another step is decided so as
+		// well. The normal form below is one of φ, not of ¬φ, and can lose the
+		// start of a statement that reads ahead: `always (a || b)` and
+		// `always (a || !b)`, with a about the next step and b about this one,
+		// are joined to `always a`, and the read of b, which said that a is
+		// asked from step 1 on, is gone. Over finite traces every clause keeps
+		// the older start.
+		if (sat_has_ltl_operators<node>(fm) || (!ltl_finite_semantics()
+			&& statement_reads_other_step<node>(fm))) {
 			counterexample_scope scope;
 			// The formula sat decides of f: a spec root is unwrapped, with
 			// its definitions applied, before it is negated (sat takes a
@@ -4696,7 +4715,7 @@ result<tref> run_normal_form(const rr<node>& nso_rr,
 	bool every_definition = false)
 {
 	result<tref> r;
-	TAU_TRY_OR(tref applied, nso_rr_apply<node>(nso_rr),
+	TAU_TRY_OR(tref applied, nso_rr_apply_to_run<node>(nso_rr),
 		code::internal_error, "Failed to apply definitions");
 	// The callers check the specification as written; this is the check
 	// of what is run.

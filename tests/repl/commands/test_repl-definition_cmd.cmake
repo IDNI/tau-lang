@@ -1209,3 +1209,471 @@ add_repl_test(definitions-digits_in_a_name_no_numeral_hint
 	"h(a:bv[8], b:bv[8]) := a < b. normalize h(1, 2x)"
 	"Unexpected '2'"
 	FAIL_REGEX "only 0 and 1 are written bare")
+
+# A call means what its body means written in its place. A recurrence has no
+# finite text to write out, and its call needs a temporal operator of its own
+# exactly when a body of it reads the step t outside every temporal operator.
+# h(0) is the body at x = 0 here, as h[0](0) is T, alone and beside a G; at
+# x = 1 it is F, as h[0](1) is.
+foreach(_case "historically|H (o7[t]:sbf = x)"
+	"since|((o7[t]:sbf = x) S (o8[t]:sbf = 1))"
+	"always|(G (o7[t]:sbf = x))"
+	"fixed_step|o7[0]:sbf = x"
+	"no_stream|x = 0")
+	string(FIND "${_case}" "|" _at)
+	string(SUBSTRING "${_case}" 0 ${_at} _name)
+	math(EXPR _at "${_at} + 1")
+	string(SUBSTRING "${_case}" ${_at} -1 _body)
+	set(_h "h[0](x:sbf) := x = 0. h[n](x:sbf) := ${_body} && h[n-1](x).")
+	add_repl_test(definitions-recurrence_means_its_body_${_name}
+		"sat ${_h} h(0:sbf)" "%1: T"
+		FAIL_REGEX "must be scoped|too open|%1: F|UNKNOWN|Error" NO_TRACE REQUIRES ltlsynt)
+	add_repl_test(definitions-recurrence_means_its_body_${_name}_beside_always
+		"sat ${_h} h(0:sbf) && (G o9[t]:sbf = 0)" "%1: T"
+		FAIL_REGEX "must be scoped|too open|%1: F|UNKNOWN|Error" NO_TRACE REQUIRES ltlsynt)
+	add_repl_test(definitions-recurrence_means_its_body_${_name}_false_start
+		"sat ${_h} h(1:sbf) && (G o9[t]:sbf = 0)" "%1: F"
+		FAIL_REGEX "must be scoped|too open|%1: T|UNKNOWN|Error" NO_TRACE REQUIRES ltlsynt)
+endforeach()
+# It is played, too, as the specification of a run and as its update.
+set(_h "h[0](x:sbf) := x = 0. h[n](x:sbf) := o7[0]:sbf = x && h[n-1](x).")
+add_repl_test(definitions-recurrence_beside_always_is_played
+	"run 3 steps ${_h} h(0:sbf) && (G o9[t]:sbf = 0)"
+	"o7\\[0\\] := 0.*o9\\[0\\] := 0.*o9\\[1\\] := 0.*o9\\[2\\] := 0"
+	FAIL_REGEX "must be scoped|too open|Error" NO_TRACE REQUIRES ltlsynt)
+add_multiline_repl_test(definitions-recurrence_beside_always_updates_a_run
+	"Updated specification[^\n]*\n.*o7\\[1\\] := 0.*o9\\[1\\] := 0.*o9\\[2\\] := 0.*o9\\[3\\] := 0"
+	STDIN "run 4 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 0)\\n${_h} h(0:sbf) && (G o9[t]:sbf = 0)\\nF\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "must be scoped|too open|no update was performed|Error"
+	REQUIRES ltlsynt)
+# read at step 0, as `H (o7[t] = 0)` is: o7 may be 1 from step 1 on, not at 0
+add_repl_test(definitions-recurrence_is_read_at_step_0
+	"sat h[0](x:sbf) := x = 0. h[n](x:sbf) := H (o7[t]:sbf = x) && h[n-1](x). h(0:sbf) && o7[1]:sbf = 1"
+	"%1: T" FAIL_REGEX "must be scoped|%1: F|UNKNOWN" NO_TRACE REQUIRES ltlsynt)
+add_repl_test(definitions-recurrence_is_read_at_step_0_there
+	"sat h[0](x:sbf) := x = 0. h[n](x:sbf) := H (o7[t]:sbf = x) && h[n-1](x). h(0:sbf) && o7[0]:sbf = 1"
+	"%1: F" FAIL_REGEX "must be scoped|%1: T|UNKNOWN" NO_TRACE REQUIRES ltlsynt)
+# A call of a function is a value at the step it is read at. In a comparison at
+# a fixed step it needs no temporal operator, beside a G either: with or without
+# recursion, with a fixed index or as a fixpoint.
+foreach(_case "plain|k(x:sbf):sbf := x'.|k(0:sbf)"
+	"fixed_index|k[0](x:sbf):sbf := x. k[n](x:sbf):sbf := k[n-1](x)'.|k[2](1:sbf)"
+	"fixpoint|k[0](x:sbf):sbf := x. k[n](x:sbf):sbf := k[n-1](x).|k(1:sbf)"
+	"rotate|k[0](x,y,z):sbf := x & y \\| z. k[n](x,y,z):sbf := k[n-1](y,z,x).|k[1](0,1,1)")
+	string(REGEX MATCH "^([a-z_]+)[|](.*)[|]([^|]*)$" _parts "${_case}")
+	set(_name "${CMAKE_MATCH_1}")
+	set(_call "${CMAKE_MATCH_3}")
+	string(REPLACE "\\|" "|" _def "${CMAKE_MATCH_2}")
+	add_repl_test(definitions-function_value_beside_always_${_name}
+		"run 2 steps ${_def} o7[0]:sbf = ${_call} && (G o9[t]:sbf = 0)"
+		"o7\\[0\\] := 1.*o9\\[0\\] := 0.*o9\\[1\\] := 0"
+		FAIL_REGEX "must be scoped|too open|Error" NO_TRACE REQUIRES ltlsynt)
+	add_repl_test(definitions-function_value_beside_always_${_name}_other_value
+		"sat ${_def} o7[0]:sbf = ${_call} && o7[0]:sbf = 0 && (G o9[t]:sbf = 0)"
+		"%1: F" FAIL_REGEX "must be scoped|too open|%1: T|UNKNOWN|Error"
+		NO_TRACE REQUIRES ltlsynt)
+endforeach()
+# A start value given by a function, as a program states it: with types and
+# without, with the always first, through a predicate, as the start of a counter
+# that reads ahead or back, from an input, and in the definition's fallback.
+set(_start "start(x:bv[4]):bv[4] := x + {1}:bv[4].")
+foreach(_case
+	"bv|${_start} o1[0]:bv[4] = start({4}:bv[4]) && (G o9[t]:bv[4] = {0}:bv[4])|5"
+	"identity|k(x:bv[4]):bv[4] := x. o1[0]:bv[4] = k({4}:bv[4]) && (G o9[t]:bv[4] = {0}:bv[4])|4"
+	"untyped|k(x) := x'. o1[0] = k(0) && (G o9[t] = 0)|T"
+	"always_first|${_start} (always o9[t]:bv[4] = {0}:bv[4]) && o1[0]:bv[4] = start({4}:bv[4])|5"
+	"through_a_predicate|${_start} p(x:bv[4]) := o1[0]:bv[4] = start(x). p({4}:bv[4]) && (G o9[t]:bv[4] = {0}:bv[4])|5"
+	"beside_a_look_back|${_start} o1[0]:bv[4] = start({4}:bv[4]) && (G ([t > 0] -> o9[t]:bv[4] = o9[t-1]:bv[4]))|5"
+	"fallback|k[0](x:sbf):sbf := x. k[n](x:sbf):sbf := k[n-1](x). o1[0]:sbf = (k(1:sbf) fallback 0) && (G o9[t]:sbf = 0)|1"
+	"at_step_0_of_an_always|${_start} (G ([t = 0] -> o1[t]:bv[4] = start({4}:bv[4]))) && (G o9[t]:bv[4] = {0}:bv[4])|5")
+	string(REGEX MATCH "^([a-z_0-9]+)[|](.*)[|]([0-9T]+)$" _parts "${_case}")
+	set(_name "${CMAKE_MATCH_1}")
+	set(_spec "${CMAKE_MATCH_2}")
+	add_repl_test(definitions-start_value_by_a_function_${_name}
+		"run 2 steps ${_spec}" "o1\\[0\\] := ${CMAKE_MATCH_3}[\r\n]"
+		FAIL_REGEX "must be scoped|too open|Error" NO_TRACE REQUIRES ltlsynt)
+	add_repl_test(definitions-start_value_by_a_function_${_name}_sat
+		"sat ${_spec}" "%1: T"
+		FAIL_REGEX "must be scoped|too open|%1: F|UNKNOWN|Error" NO_TRACE REQUIRES ltlsynt)
+endforeach()
+add_repl_test(definitions-start_value_by_a_function_counter_that_reads_ahead
+	"run 3 steps ${_start} o1[0]:bv[4] = start({4}:bv[4]) && (G o1[t+1]:bv[4] = start(o1[t]:bv[4]))"
+	"o1\\[0\\] := 5.*o1\\[1\\] := 6.*o1\\[2\\] := 7"
+	FAIL_REGEX "must be scoped|too open|Error" NO_TRACE REQUIRES ltlsynt)
+add_repl_test(definitions-start_value_by_a_function_of_an_input
+	"sat ${_start} o1[0]:bv[4] = start(i1[0]:bv[4]) && (G o9[t]:bv[4] = {0}:bv[4])"
+	"%1: T" FAIL_REGEX "must be scoped|too open|%1: F|UNKNOWN|Error" NO_TRACE REQUIRES ltlsynt)
+# README, Functions, predicates: f over the values of a recurrence g
+add_repl_test(definitions-start_value_by_a_function_over_a_recurrence
+	"run 2 steps g[0](x:sbf):sbf := x. g[n](x:sbf):sbf := g[n-1](x). f[0](x:sbf):sbf := 0. f[n](x:sbf):sbf := g[n](1) & g[n](0)'. o1[0]:sbf = f(1:sbf)' && (G o9[t]:sbf = 0)"
+	"o1\\[0\\] := [01].*o9\\[0\\] := 0.*o9\\[1\\] := 0"
+	FAIL_REGEX "must be scoped|too open" NO_TRACE REQUIRES ltlsynt)
+# What reads a bare t stays refused, alone and beside a G: the function that
+# reads it, one that calls it, its recurrence at a fixed index and as a fixpoint,
+# one step back, a predicate, a time constraint, and a t in an argument.
+set(_q "q(x:sbf):sbf := o7[t]:sbf. r(x:sbf):sbf := q(x)'.")
+set(_qn "q[0](x:sbf):sbf := o7[t]:sbf. q[n](x:sbf):sbf := q[n-1](x).")
+foreach(_case "read|${_q} o8[0]:sbf = q(0:sbf)" "read_through_another|${_q} o8[0]:sbf = r(0:sbf)"
+	"fixed_index|${_qn} o8[0]:sbf = q[2](0:sbf)" "fixpoint|${_qn} o8[0]:sbf = q(0:sbf)"
+	"one_step_back|q(x:sbf):sbf := o7[t-1]:sbf. o8[0]:sbf = q(0:sbf)"
+	"argument|k(x:sbf):sbf := x'. o8[0]:sbf = k(o7[t]:sbf)"
+	"predicate|p(x:sbf) := o7[t]:sbf = x. p(0:sbf)"
+	"time_constraint|p(x:sbf) := [t = 0] && x = 0. p(0:sbf)")
+	string(FIND "${_case}" "|" _at)
+	string(SUBSTRING "${_case}" 0 ${_at} _name)
+	math(EXPR _at "${_at} + 1")
+	string(SUBSTRING "${_case}" ${_at} -1 _spec)
+	add_repl_test(definitions-call_of_a_bare_step_is_refused_${_name}
+		"sat ${_spec}" "too open|must be scoped" FAIL_REGEX "%1: [TF]" NO_TRACE)
+	add_repl_test(definitions-call_of_a_bare_step_is_refused_${_name}_beside_always
+		"sat ${_spec} && (G o9[t]:sbf = 0)" "too open|must be scoped"
+		FAIL_REGEX "%1: [TF]" NO_TRACE)
+	add_repl_test(definitions-call_of_a_bare_step_is_refused_${_name}_in_a_run
+		"run 2 steps ${_spec} && (G o9[t]:sbf = 0)" "too open|must be scoped"
+		FAIL_REGEX "o9\\[0\\] := " NO_TRACE)
+endforeach()
+# a function that reads a bare t is a bare t where it is called, in the
+# argument of another call, too
+foreach(_case "compared|o8[0]:sbf = q(0:sbf)" "in_an_argument|h(q(0:sbf))"
+	"in_a_function|k(q(0:sbf)) = 0")
+	string(FIND "${_case}" "|" _at)
+	string(SUBSTRING "${_case}" 0 ${_at} _name)
+	math(EXPR _at "${_at} + 1")
+	string(SUBSTRING "${_case}" ${_at} -1 _body)
+	add_repl_test(definitions-function_of_a_bare_step_is_refused_${_name}
+		"sat q(x:sbf):sbf := o7[t]:sbf. k(x:sbf):sbf := x'. h[0](x:sbf) := x = 0. h[n](x:sbf) := x = 0 && h[n-1](x). ${_body} && (G o9[t]:sbf = 0)"
+		"too open|must be scoped" FAIL_REGEX "%1: [TF]" NO_TRACE)
+endforeach()
+# a bare t in the body, also through another definition, stays refused
+add_repl_test(definitions-recurrence_with_a_bare_step_is_refused
+	"sat h[0](x:sbf) := x = 0. h[n](x:sbf) := o7[t]:sbf = x && h[n-1](x). h(0:sbf) && (G o9[t]:sbf = 0)"
+	"too open|must be scoped" FAIL_REGEX "%1: [TF]" NO_TRACE)
+add_repl_test(definitions-recurrence_that_calls_a_bare_step_is_refused
+	"sat q(x:sbf) := o7[t]:sbf = x. h[0](x:sbf) := x = 0. h[n](x:sbf) := q(x) && h[n-1](x). h(0:sbf) && (G o9[t]:sbf = 0)"
+	"too open|must be scoped" FAIL_REGEX "%1: [TF]" NO_TRACE)
+add_repl_test(definitions-recurrence_with_a_step_in_its_argument_is_refused
+	"sat h[0](x:sbf) := x = 0. h[n](x:sbf) := x = 0 && h[n-1](x). h(o7[t]:sbf) && (G o9[t]:sbf = 0)"
+	"too open|must be scoped" FAIL_REGEX "%1: [TF]" NO_TRACE)
+# A definition without an index that calls itself again under a temporal
+# operator, directly or through another one, grows without end written out: its
+# call beside a G is refused, not followed.
+foreach(_case "itself|p(x:sbf) := (H (o1[t]:sbf = x)) && G (p(x))."
+	"in_a_disjunction|p(x:sbf) := (G (o1[t]:sbf = x)) || G (p(x))."
+	"through_another|q(x:sbf) := G (p(x)). p(x:sbf) := (F (o1[t]:sbf = x)) && q(x).")
+	string(FIND "${_case}" "|" _at)
+	string(SUBSTRING "${_case}" 0 ${_at} _name)
+	math(EXPR _at "${_at} + 1")
+	string(SUBSTRING "${_case}" ${_at} -1 _def)
+	add_repl_test(definitions-recursion_under_time_is_refused_${_name}
+		"${_def} sat p(0:sbf) && G (o3[t]:sbf = 0)"
+		"must be scoped|unresolved|Error" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
+endforeach()
+# one with an index counts down to its first rule, and is followed
+add_repl_test(definitions-recurrence_under_time_is_followed
+	"sat h[0](x:sbf) := x = 0. h[n](x:sbf) := G (h[n-1](x) && o1[t]:sbf = 0). h(0:sbf) && G (o3[t]:sbf = 0)"
+	"%1: T" FAIL_REGEX "must be scoped|%1: F|UNKNOWN|Error" NO_TRACE REQUIRES ltlsynt)
+
+# The names of the builtin operations on numbers are not reserved: a definition
+# with the name and the number of arguments of a call is what the call means, in
+# a command and in a run, compared and standing alone.
+foreach(_name neg abs sqrt floor ceil trunc round rint bits frombits
+	isnan iszero signbit)
+	add_repl_test(definitions-own_function_named_${_name}
+		"n ${_name}(x:bv[8]):bv[8] := x + {3}:bv[8]. ${_name}({2}:bv[8]) = {5}:bv[8]"
+		"%1: T[\r\n]" FAIL_REGEX "%1: F|Error|takes|no arithmetic" NO_TRACE)
+	add_repl_test(definitions-own_function_named_${_name}_in_a_run
+		"run 2 steps ${_name}(x:sbf):sbf := x'. G o1[t]:sbf = ${_name}(0:sbf)"
+		"o1\\[0\\] := 1.*o1\\[1\\] := 1" FAIL_REGEX "Error|takes|no arithmetic"
+		NO_TRACE)
+endforeach()
+# the names of tests are read as predicates, too
+foreach(_name isnan iszero signbit)
+	add_repl_test(definitions-own_predicate_named_${_name}
+		"run 2 steps ${_name}(x:sbf) := o1[0]:sbf = x. ${_name}(1:sbf) && (G o2[t]:sbf = 0)"
+		"o1\\[0\\] := 1.*o2\\[0\\] := 0" FAIL_REGEX "Error|takes|must be scoped"
+		NO_TRACE REQUIRES ltlsynt)
+endforeach()
+# Where no definition has the name the builtin is meant: alone, in parentheses,
+# in solve and as the last command of a line. The value is what floating point
+# and int[n] say (README).
+foreach(_case "neg|neg({2}:bv[8])|bv[8]|254" "neg_int|neg({2}:int[8])|int[8]|-2"
+	"neg_float|neg({2.5}:f32)|f32|-2.5" "abs|abs({-3}:int[8])|int[8]|3"
+	"sqrt|sqrt({4.0}:f32)|f32|2.0" "floor|floor({2.5}:f32)|f32|2.0"
+	"ceil|ceil({2.5}:f32)|f32|3.0" "trunc|trunc({-2.5}:f32)|f32|-2.0"
+	"round|round({2.5}:f32)|f32|3.0" "rint|rint({2.5}:f32)|f32|2.0"
+	"rem|rem({5.0}:f32, {3.0}:f32)|f32|-1.0"
+	"copysign|copysign({1.0}:f32, {-2.0}:f32)|f32|-1.0"
+	"fma|fma({2.0}:f32, {3.0}:f32, {1.0}:f32)|f32|7.0"
+	"bits|bits({1.0}:f16):bv[16]|bv[16]|15360"
+	"frombits|frombits({15360}:bv[16]):f16|f16|1.0"
+	"neg_of_neg|neg(neg({2}:bv[8]))|bv[8]|2")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _call)
+	list(GET _case 2 _type)
+	list(GET _case 3 _value)
+	string(REPLACE "[" "\\[" _type_re "${_type}")
+	string(REPLACE "]" "\\]" _type_re "${_type_re}")
+	set(_value_re "[{] ${_value} [}]:${_type_re}")
+	add_repl_test(definitions-builtin_alone_${_name}
+		"n ${_call}" "%1: ${_value_re}" FAIL_REGEX "rror|failed|Invalid" NO_TRACE)
+	add_repl_test(definitions-builtin_alone_${_name}_in_parentheses
+		"n (${_call})" "%1: ${_value_re}" FAIL_REGEX "rror|failed|Invalid" NO_TRACE)
+	add_repl_test(definitions-builtin_alone_${_name}_last_on_a_line
+		"valid T. n ${_call}" "%1: T[\r\n].*%2: ${_value_re}"
+		FAIL_REGEX "rror|failed|Invalid" NO_TRACE)
+	add_repl_test(definitions-builtin_alone_${_name}_solved
+		"solve x:${_type} = ${_call}" "x := ${_value_re}"
+		FAIL_REGEX "rror|failed|Invalid|no solution" NO_TRACE)
+endforeach()
+# and a user's own of each name and number of arguments is, in the same places
+foreach(_case "neg|x|x|{2}" "abs|x|x|{2}" "sqrt|x|x|{2}" "floor|x|x|{2}" "ceil|x|x|{2}"
+	"trunc|x|x|{2}" "round|x|x|{2}" "rint|x|x|{2}" "bits|x|x|{2}" "frombits|x|x|{2}"
+	"rem|x,y|x + y|{1}:bv[8], {1}" "copysign|x,y|x + y|{1}:bv[8], {1}"
+	"fma|x,y,z|x + y + z|{1}:bv[8], {1}:bv[8], {0}")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _parameters)
+	list(GET _case 2 _body)
+	list(GET _case 3 _arguments)
+	string(REPLACE "," ":bv[8], " _parameters "${_parameters}")
+	set(_def "${_name}(${_parameters}:bv[8]):bv[8] := ${_body} + {3}:bv[8].")
+	set(_call "${_name}(${_arguments}:bv[8])")
+	add_repl_test(definitions-own_function_alone_${_name}
+		"n ${_def} ${_call}" "%1: [{] 5 [}]:bv" FAIL_REGEX "rror|failed|takes" NO_TRACE)
+	add_multiline_repl_test(definitions-own_function_alone_${_name}_solved
+		"x := [{] 5 [}]:bv"
+		STDIN "${_def}\\nsolve x:bv[8] = ${_call}\\nq\\n"
+		FAIL_REGEX "rror|failed|takes|no solution")
+	add_repl_test(definitions-own_function_alone_${_name}_last_on_a_line
+		"${_def} valid T. n ${_call}" "%1: T[\r\n].*%2: [{] 5 [}]:bv"
+		FAIL_REGEX "rror|failed|takes" NO_TRACE)
+	add_repl_test(definitions-own_function_alone_${_name}_in_another_body
+		"n ${_def} f() := ${_call}. f() = {5}:bv[8]" "%1: T[\r\n]"
+		FAIL_REGEX "%1: F|rror|failed|takes" NO_TRACE)
+endforeach()
+foreach(_name rem copysign feq flt fge)
+	add_repl_test(definitions-own_function_named_${_name}
+		"n ${_name}(x:bv[8],y:bv[8]):bv[8] := x + y. ${_name}({2}:bv[8], {9}:bv[8]) = {11}:bv[8]"
+		"%1: T[\r\n]" FAIL_REGEX "%1: F|Error|takes" NO_TRACE)
+endforeach()
+foreach(_name feq flt fge)
+	add_repl_test(definitions-own_predicate_named_${_name}
+		"n ${_name}(x:bv[8],y:bv[8]) := x < y. ${_name}({2}:bv[8], {9}:bv[8])"
+		"%1: T[\r\n]" FAIL_REGEX "%1: F|Error|takes" NO_TRACE)
+endforeach()
+add_repl_test(definitions-own_function_named_fma
+	"n fma(x:bv[8],y:bv[8],z:bv[8]):bv[8] := x + y + z. fma({2}:bv[8], {9}:bv[8], {1}:bv[8]) = {12}:bv[8]"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error|takes" NO_TRACE)
+# called in a product, under a complement, in an argument, by another definition
+# and with its type written
+add_repl_test(definitions-own_function_named_neg_in_terms
+	"n neg(x:sbf):sbf := x'. f(x:sbf):sbf := neg(x). (neg(1:sbf) | neg(neg(1))' & neg(0):sbf) = 0 && f(0:sbf) = 1"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error|no arithmetic" NO_TRACE)
+# stated on a line of its own, for the commands after it
+add_multiline_repl_test(definitions-own_function_named_neg_on_its_own_line
+	"%1: T[\r\n]"
+	STDIN "neg(x:bv[8]):bv[8] := x + {3}:bv[8]\\nn neg({2}:bv[8]) = {5}:bv[8]\\nq\\n"
+	FAIL_REGEX "%1: F|Error")
+# a definition with another number of arguments leaves the builtin as it is
+add_repl_test(definitions-own_function_named_neg_of_two_arguments
+	"n neg(x:bv[8],y:bv[8]):bv[8] := x + y. neg({2}:bv[8]) = {254}:bv[8] && neg({2}:bv[8], {3}:bv[8]) = {5}:bv[8]"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error" NO_TRACE)
+# a builtin call that is the whole body of a definition is one, too
+add_repl_test(definitions-body_is_a_builtin_test
+	"n f(x:f32) := isnan(x). f({1.5}:f32)"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|isnan[(].*%|Error" NO_TRACE)
+add_repl_test(definitions-body_is_a_builtin_value
+	"n f(x:bv[8]):bv[8] := neg(x). f({2}:bv[8]) = {254}:bv[8]"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error" NO_TRACE)
+
+# In a constant of type tau a call means the definition as well, wherever that
+# stands: in the same file, in the command, earlier on the line or in the session.
+# The constant is read from its own text. dim is the control.
+foreach(_name dim neg abs sqrt round bits frombits)
+	set(_f "${_name}(x:bv[8]):bv[8] := x + {3}:bv[8]")
+	set(_t "definitions-own_function_in_a_constant_${_name}")
+	set(_other "{ G o1[t]:bv[8] = ${_name}({2}:bv[8]) && F o1[t]:bv[8] != {5}:bv[8] }:tau != 0")
+	add_repl_test(${_t}_in_the_command
+		"sat ${_f}. ${_other}" "%1: F[\r\n]" FAIL_REGEX "%1: T|rror|failed|Incompatible" NO_TRACE)
+	add_repl_test(${_t}_same_line
+		"${_f}. sat ${_other}" "%1: F[\r\n]" FAIL_REGEX "%1: T|rror|failed|Incompatible" NO_TRACE)
+	add_multiline_repl_test(${_t}_earlier_line
+		"%1: F[\r\n]" STDIN "${_f}\\nsat ${_other}\\nq\\n"
+		FAIL_REGEX "%1: T|rror|failed|Incompatible")
+	add_raw_repl_test(${_t}_in_a_file
+		"d=$(mktemp -d) && printf '${_f}.\\nG o1[t]:tau = { G o2[t]:bv[8] = ${_name}({2}:bv[8]) }:tau.\\n' > $d/s.tau && ${TAU_RUN} --quit $d/s.tau < /dev/null; r=$?; rm -rf $d; exit $r"
+		"o1\\[0\\] := .*o2\\[t\\]:bv\\[8\\] = [{] 5 [}]" FAIL_REGEX "rror|failed|254" REQUIRES hostfs ltlsynt)
+	add_multiline_repl_test(${_t}_in_an_update
+		"o2\\[1\\] +:= 5[\r\n]"
+		STDIN "${_f}\\nrun 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 0)\\nG o2[t]:bv[8] = ${_name}({2}:bv[8])\\nF\\nq\\nq\\n"
+		FAIL_REGEX "failed to parse|Incompatible|no update was performed" REQUIRES ltlsynt)
+endforeach()
+# asked before the definition too: the same text means the builtin then
+add_multiline_repl_test(definitions-own_function_in_a_constant_asked_before_it
+	"%1: F[\r\n].*%2: T[\r\n]"
+	STDIN "sat { G o1[t]:bv[8] = neg({2}:bv[8]) && F o1[t]:bv[8] = {5}:bv[8] }:tau != 0\\nneg(x:bv[8]):bv[8] := x + {3}:bv[8]\\nsat { G o1[t]:bv[8] = neg({2}:bv[8]) && F o1[t]:bv[8] = {5}:bv[8] }:tau != 0\\nq\\n"
+	FAIL_REGEX "rror|failed")
+
+# A call in a constant beside a temporal operator is scoped by what its body says,
+# wherever the definition stands: in the command, in a file, on the line or before.
+foreach(_case
+	"predicate|dim(x:sbf) := G o1[t]:sbf = x|dim(1:sbf) && F o1[t]:sbf = 1|dim(1:sbf) && F o1[t]:sbf = 0"
+	"predicate_fixed_step|dim(x:sbf) := o1[0]:sbf = x|dim(1:sbf) && G o1[t]:sbf = 1|dim(1:sbf) && G o1[t]:sbf = 0"
+	"function|dim(x:sbf):sbf := x'|o1[0]:sbf = dim(0:sbf) && G o1[t]:sbf = 1|o1[0]:sbf = dim(0:sbf) && G o1[t]:sbf = 0"
+	"recurrence|dim[0](x:sbf) := G o1[t]:sbf = x. dim[n](x:sbf) := dim[n-1](x)|dim[2](1:sbf) && F o1[t]:sbf = 1|dim[2](1:sbf) && F o1[t]:sbf = 0"
+	"fixpoint|dim[0](x:sbf) := x = 0. dim[n](x:sbf) := dim[n-1](x)|dim(0:sbf) && G o1[t]:sbf = 1|dim(1:sbf) && G o1[t]:sbf = 1"
+	"recurrence_function|dim[0](x:sbf):sbf := x. dim[n](x:sbf):sbf := dim[n-1](x)'|o1[0]:sbf = dim[1](0:sbf) && G o1[t]:sbf = 1|o1[0]:sbf = dim[1](0:sbf) && G o1[t]:sbf = 0")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _def)
+	list(GET _case 2 _some)
+	list(GET _case 3 _none)
+	set(_t "definitions-call_in_a_constant_beside_a_temporal_operator_${_name}")
+	add_repl_test(${_t}_in_the_command
+		"sat ${_def}. { ${_some} }:tau != 0" "%1: T[\r\n]" FAIL_REGEX "%1: F|rror|failed" NO_TRACE)
+	add_repl_test(${_t}_in_the_command_without_a_program
+		"sat ${_def}. { ${_none} }:tau != 0" "%1: F[\r\n]" FAIL_REGEX "%1: T|rror|failed" NO_TRACE)
+	add_repl_test(${_t}_same_line
+		"${_def}. sat { ${_some} }:tau != 0" "%1: T[\r\n]" FAIL_REGEX "%1: F|rror|failed" NO_TRACE)
+	add_raw_repl_test(${_t}_in_a_file
+		"d=$(mktemp -d) && printf '%s' \"${_def}. (G o2[t]:sbf = 1) && { ${_some} }:tau != 0.\" > $d/s.tau && ${TAU_RUN} --quit $d/s.tau < /dev/null; r=$?; rm -rf $d; exit $r"
+		"o2\\[0\\] := 1[\r\n]" FAIL_REGEX "rror|failed" REQUIRES hostfs ltlsynt)
+endforeach()
+# in an update: the constant is the value of a stream, or the update itself, or the
+# specification sets u
+add_multiline_repl_test(definitions-call_in_a_constant_value_of_an_update
+	"Updated specification.*o1\\[1\\] +:= 0"
+	STDIN "run 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 0)\\ndim(x:sbf) := G o2[t]:sbf = x. G o3[t]:tau = { dim(1:sbf) && F o2[t]:sbf = 1 }:tau\\nF\\nq\\nq\\n"
+	FAIL_REGEX "failed|must be scoped" REQUIRES ltlsynt)
+add_multiline_repl_test(definitions-call_in_a_constant_that_is_an_update
+	"Updated specification.*o2\\[1\\] +:= 1"
+	STDIN "dim(x:sbf) := G o2[t]:sbf = x\\nrun 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 0)\\n{ dim(1:sbf) && F o2[t]:sbf = 1 }:tau\\nF\\nq\\nq\\n"
+	FAIL_REGEX "failed|must be scoped" REQUIRES ltlsynt)
+add_repl_test(definitions-call_in_a_constant_set_as_the_update
+	"run 3 steps dim(x:sbf) := G o2[t]:sbf = x. u[0] = { dim(1:sbf) && F o2[t]:sbf = 1 }:tau && G o1[t]:sbf = 0"
+	"Updated specification.*o2\\[1\\] +:= 1" FAIL_REGEX "failed|must be scoped" NO_TRACE REQUIRES ltlsynt)
+# nested once: a constant in the formula of another
+add_repl_test(definitions-call_in_a_constant_two_deep_same_line
+	"dim(x:sbf) := G o1[t]:sbf = x. sat { G o3[t]:tau = { dim(1:sbf) && F o1[t]:sbf = 1 }:tau && F o3[t]:tau != 0 }:tau != 0"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|rror|failed" NO_TRACE)
+# a call that brings a bare step has none, there as elsewhere, and an unknown one
+add_repl_test(definitions-call_in_a_constant_of_a_bare_step_is_refused
+	"sat q(x:sbf) := o1[t]:sbf = x. { q(1:sbf) && F o1[t]:sbf = 0 }:tau != 0"
+	"rror|failed|too open|must be scoped" FAIL_REGEX "%1: [TF]" NO_TRACE)
+add_repl_test(definitions-call_in_a_constant_of_no_definition_is_refused
+	"sat { zz(1:sbf) && F o1[t]:sbf = 0 }:tau != 0"
+	"rror|failed|must be scoped" FAIL_REGEX "%1: [TF]" NO_TRACE)
+
+# A definition that states no types is kept without them. A constant that calls it
+# is the constant with the body written out: its streams are those of the command.
+foreach(_case "alone|G o1[t] = 0|p()|G o1[t] = 0"
+	"beside_true|G o1[t] = 0|p() && T|G o1[t] = 0"
+	"two_streams|G o1[t] = o2[t]|p()|G o1[t] = o2[t]"
+	"typed_beside_it|G o1[t] = 0|p()|G o1[t]:tau = 0"
+	"another_type_beside_it|G o1[t] = 0|p()|G o1[t]:sbf = 0"
+	"types_stated|G o1[t]:sbf = 0|p()|G o1[t]:sbf = 0"
+	"sometimes|F o1[t] = 0|p() && G o2[t] = 1|(F o1[t] = 0) && G o2[t] = 1")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _body)
+	list(GET _case 2 _call)
+	list(GET _case 3 _written)
+	set(_t "definitions-untyped_body_in_a_constant_${_name}")
+	add_repl_test(${_t}
+		"p() := ${_body}. valid { ${_call} }:tau = { ${_written} }:tau"
+		"%1: T[\r\n]" FAIL_REGEX "%1: F|rror|failed" NO_TRACE)
+	add_repl_test(${_t}_other_order
+		"p() := ${_body}. valid { ${_written} }:tau = { ${_call} }:tau"
+		"%1: T[\r\n]" FAIL_REGEX "%1: F|rror|failed" NO_TRACE)
+	add_repl_test(${_t}_contained
+		"p() := ${_body}. valid { ${_call} && G o3[t]:sbf = 1 }:tau <= { ${_written} }:tau"
+		"%1: T[\r\n]" FAIL_REGEX "%1: F|rror|failed" NO_TRACE)
+	add_repl_test(${_t}_not_the_complement
+		"p() := ${_body}. sat ({ ${_call} }:tau & { ${_written} }:tau') != 0"
+		"%1: F[\r\n]" FAIL_REGEX "%1: T|rror|failed" NO_TRACE)
+	add_multiline_repl_test(${_t}_earlier_line
+		"%1: T[\r\n]"
+		STDIN "p() := ${_body}\\nvalid { ${_call} }:tau = { ${_written} }:tau\\nq\\n"
+		FAIL_REGEX "%1: F|rror|failed")
+endforeach()
+# So where a part of the body states a type, with an input, and with a look-back.
+foreach(_case
+	"half_typed|(G o1[t]:tau = 0) && (G o2[t] = 1)|(G o1[t]:tau = 0) && (G o2[t]:tau = 1)"
+	"half_typed_sbf|(G o1[t]:sbf = 0) && (G o2[t] = 1)|(G o1[t]:sbf = 0) && (G o2[t]:tau = 1)"
+	"input|G o1[t] = i1[t]|G o1[t]:tau = i1[t]:tau"
+	"look_back|G ([t > 0] -> o1[t] = o1[t-1])|G ([t > 0] -> o1[t]:tau = o1[t-1]:tau)"
+	"look_ahead|G o1[t+1] = o1[t]|G o1[t+1]:tau = o1[t]:tau"
+	"fixed_step|o1[0] = 1 && (G o2[t]:sbf = 0)|o1[0]:tau = 1 && (G o2[t]:sbf = 0)")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _body)
+	list(GET _case 2 _written)
+	set(_t "definitions-untyped_part_in_a_constant_${_name}")
+	add_repl_test(${_t}
+		"p() := ${_body}. sat { p() }:tau = { ${_written} }:tau"
+		"%1: T[\r\n]" FAIL_REGEX "%1: F|rror|failed" NO_TRACE)
+	add_repl_test(${_t}_other_order
+		"p() := ${_body}. sat { ${_written} }:tau = { p() }:tau"
+		"%1: T[\r\n]" FAIL_REGEX "%1: F|rror|failed" NO_TRACE)
+	add_repl_test(${_t}_not_unequal
+		"p() := ${_body}. sat { p() }:tau != { ${_written} }:tau"
+		"%1: F[\r\n]" FAIL_REGEX "%1: T|rror|failed" NO_TRACE)
+endforeach()
+# A run compares the value of a stream with the text written out.
+foreach(_case "predicate|p() := G o1[t] = 0|p()|G o1[t]:tau = 0"
+	"function|k() := 1|G o1[t] = k()|G o1[t]:tau = 1")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _def)
+	list(GET _case 2 _call)
+	list(GET _case 3 _written)
+	add_repl_test(definitions-untyped_body_compared_in_a_run_${_name}
+		"${_def}. run 1 step G (o5[t]:tau = { ${_call} }:tau) && G ((o5[t]:tau = { ${_written} }:tau) -> o6[t]:sbf = 1) && G ((o5[t]:tau != { ${_written} }:tau) -> o6[t]:sbf = 0)"
+		"o6\\[0\\] := 1[\r\n]" FAIL_REGEX "o6\\[0\\] := 0|rror|failed|closed" NO_TRACE REQUIRES ltlsynt)
+endforeach()
+# a body that is another formula is another constant
+add_repl_test(definitions-untyped_body_in_a_constant_differs
+	"p() := G o1[t] = 0. valid { p() }:tau = { G o1[t] = 1 }:tau"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|rror|failed" NO_TRACE)
+add_repl_test(definitions-untyped_body_in_a_constant_through_another
+	"q() := G o1[t] = 0. p() := q(). valid { p() }:tau = { G o1[t] = 0 }:tau"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|rror|failed" NO_TRACE)
+add_repl_test(definitions-untyped_body_in_a_constant_through_another_step
+	"q() := o1[t] = 0. p() := G q(). valid { p() }:tau = { G o1[t] = 0 }:tau"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|rror|failed" NO_TRACE)
+add_multiline_repl_test(definitions-untyped_body_in_a_constant_of_an_update
+	"Updated specification.*o1\\[1\\] +:= F"
+	STDIN "p() := G o1[t] = 0\\nrun 3 steps G(u[t] = i1[t]) && G(o4[t]:sbf = 0)\\n{ p() }:tau & { G o1[t] = 0 }:tau\\nF\\nq\\nq\\n"
+	FAIL_REGEX "failed|no update was performed" REQUIRES ltlsynt)
+# a function without arguments that states no type has that of its call
+foreach(_name k neg_k dim)
+	foreach(_case "default|o1[t]" "sbf|o1[t]:sbf" "tau|o1[t]:tau")
+		string(REPLACE "|" ";" _case "${_case}")
+		list(GET _case 0 _type)
+		list(GET _case 1 _stream)
+		set(_t "definitions-untyped_function_in_a_constant_${_name}_${_type}")
+		add_repl_test(${_t}
+			"${_name}() := 1. sat { G ${_stream} = ${_name}() }:tau != 0"
+			"%1: T[\r\n]" FAIL_REGEX "%1: F|rror|failed|closed" NO_TRACE)
+		add_repl_test(${_t}_means_its_body
+			"${_name}() := 1. valid { G ${_stream} = ${_name}() }:tau = { G ${_stream} = 1 }:tau"
+			"%1: T[\r\n]" FAIL_REGEX "%1: F|rror|failed|closed" NO_TRACE)
+		add_repl_test(${_t}_and_no_other
+			"${_name}() := 1. sat { G ${_stream} = ${_name}() && F ${_stream} = 0 }:tau != 0"
+			"%1: F[\r\n]" FAIL_REGEX "%1: T|rror|failed|closed" NO_TRACE)
+	endforeach()
+	add_repl_test(definitions-untyped_function_in_a_constant_${_name}_at_step_0_beside_always
+		"${_name}() := 1. sat { o1[0] = ${_name}() && (G o2[t]:sbf = 1) }:tau != 0"
+		"%1: T[\r\n]" FAIL_REGEX "%1: F|rror|failed|closed" NO_TRACE)
+	add_repl_test(definitions-untyped_function_in_a_constant_${_name}_at_step_0
+		"${_name}() := 1. sat { o1[0] = ${_name}() }:tau != 0"
+		"%1: T[\r\n]" FAIL_REGEX "%1: F|rror|failed|closed" NO_TRACE)
+endforeach()
+# at two types in one constant, and through another function
+add_repl_test(definitions-untyped_function_in_a_constant_at_two_types
+	"k() := 1. valid { G (o1[t]:sbf = k() && o2[t]:tau = k()) }:tau = { G (o1[t]:sbf = 1 && o2[t]:tau = 1) }:tau"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|rror|failed|closed" NO_TRACE)
+add_repl_test(definitions-untyped_function_in_a_constant_through_another
+	"k() := 1. h() := k()'. valid { G o1[t]:sbf = h() }:tau = { G o1[t]:sbf = 0 }:tau"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|rror|failed|closed" NO_TRACE)

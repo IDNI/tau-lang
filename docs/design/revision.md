@@ -50,6 +50,20 @@ imply `psi` and have an answer wherever `psi` has one, none keeps `phi` on more 
 **The specification is a list of parts.** Clauses that share an output form a part.
 An update touches only the parts it shares an output with; the others play on as
 if there had been no update, goals and clocks included.
+A run that the game plays has one specification for all its parts, so its revision
+makes the groups again, from the clauses of both sides (`pwr_revise_bodies`): an
+update of two outputs that has no answer beside the rule of one would else let the
+run off the rule of the other at that step as well.
+
+A candidate whose first steps read an input the run did not read is decided by the
+forms with those steps written out. Its own game would start from values of its own
+and ask nothing there, so it is not played once the form that leaves the unread
+input out is refuted: it asks more.
+
+Within a group the running rules and the earlier updates are one body. Where it
+conflicts with the update, only the update plays, not an earlier update with it:
+with `o1 = 0` running, `o1 = 0 || o1 = 2` and then `o1 != 0` leave 1, 2 and 3
+(README, "Pointwise revision details").
 
 The parts are those of the text. Which rule belongs to which output is something the
 author wrote, and a normal form does not decide it: `o8 = i2` and `o1 = i2` have the
@@ -69,9 +83,20 @@ one that has an answer. The operator is this list: "phi and psi", then "psi wher
 alone had an answer", then "psi". The formula with the guard is never built. Written
 out, the operator holds `phi` twice, so k updates in a row would hold the first
 specification 2^k times inside one formula, and every step would solve it. Repeated and
-unreachable entries of the list are dropped (`prune_revision`). When all entries read
+unreachable entries of the list are dropped (`prune_revision`). An entry that can
+hold at single steps but at no run of them is no unreachable one: without it the entry
+after it, "psi where phi alone had an answer", plays there too, and what an earlier update
+asked is lost at a step where all three fit. When all entries read
 only their own step the list then grows by one entry an update; with lookbacks it can
 still grow faster.
+
+A run that hands a part to the game has to give one formula for its list. The list as
+a disjunction would not do: "phi and psi" beside "psi" lets the game keep to the second,
+and when psi was about a step that is played by now it is true, so is the disjunction,
+and phi is gone. The values played are put in first, then the list is written as one
+statement that says which alternative plays (`alternatives_as_one`); where that cannot
+be written, the alternatives up to the first one that is met are tried in order. A part
+that still asks something and does not reach the game makes the update refused.
 
 **An update that names a step** (`o1[2] = 3`, `[t = 2] -> o1[t] = 3`) can refute a rule with
 memory for good, although it speaks of one step: `o1[t] = o1[t-1] + 1` and the update have
@@ -82,6 +107,10 @@ knows of, and with `o2[t] = o1[t-1]` running it keeps the rule through `o2[2] = 
 playing `o1 = 1` before. So the rule stays whole when it has a program with the update from
 the values played (`alternative_plays_`), and gives way only else. Always freeing it is
 simpler and breaks rules without need; always asking it whole loses them.
+The running rules can name a later step too, as an earlier update leaves it: with
+`o5[2] = 1` and `o8 = i5` in force, `o5 = o8` holds with both at step 2 where i5 is 1, and
+the old rule of o5 may hold with it nowhere else. Those steps are cut in the same way, or
+the conflict at the others would take what was asked of step 2 along.
 
 **Two ways to play it.**
 
@@ -122,8 +151,11 @@ An update written at step s holds from step s+1, which is its own step 0.
 **Expressions as updates.** `u` may hold a union or a complement of specifications.
 Such a value has no formula of its own, so it is compiled as in
 [tau_algebra.md](tau_algebra.md). The hidden choice is made once, by the revision, and
-kept as a constant, so that a later step cannot change its mind. It falls on an operand
-that holds together with the running specification where there is one: which operand the
+kept as a constant, so that a later step cannot change its mind. Every operand holds
+from the first step of the update, however far back it reads: the common start that a
+decision gives the operands (`delay_always_part`) would ask one of them for the steps
+before the update, where its output has no value, or one of another rule. The choice
+falls on an operand that holds together with the running specification where there is one: which operand the
 normal form writes first says nothing about them. The choice is made from the game of
 the revision, before the values already played are put in, so it can fall on an operand
 that these rule out: the same candidate is then asked with the operands left, and only
@@ -168,6 +200,17 @@ leaves the revision number alone.
 - An implication that keeps a part as it was must hold on every trace. Inputs are read
   as outputs there; under "for all inputs" an update that matters for some inputs
   only would count as implied.
+- A clause of an alternative that reads only steps before the revision is a condition on
+  that alternative: nobody asked it when those steps were played. `o1[t] = i1[t-1] &&
+  (i1[t-1] = 1 || [t != 2])`, the rule beside an update of step 2 that asks o1 = 1, plays
+  at step 2 only where i1 was 1 at step 1.
+- A rule is asked at the step it speaks of. One that is written about a step before the
+  one being played (a rule delayed with a neighbour that reads ahead, [time.md](time.md))
+  has its values played already, and is lost to an update that says nothing of it.
+- A statement about fixed steps (`o1[3] = 0`) is asked at the last step it names
+  (`pwr_fixed_at_their_step`), and at an earlier named step the outputs of the later ones
+  are still open (`pwr_free_where_named`). Read as given at a step before their own, they
+  let the run off a rule by a value it has yet to choose.
 - New data of a run goes into one of the groups of `interpreter.h`. A copy of a run,
   and the way back from a failed step, would miss it otherwise.
 
@@ -178,6 +221,9 @@ leaves the revision number alone.
   although the two agree at three steps of four.
 - Whether the rule stays whole is asked once for all steps an update names. Where one of
   them cannot be kept, the run does not prepare for the others.
+- The steps the running rules name are cut as well, which gives a form with more cases. Where
+  that form cannot be decided, the clause is planned again without those steps
+  (`plan_update`), so a rule can give way at more steps than it has to.
 - A body is kept or dropped whole. With `o1 = i2 && o2 = o1` running, the update
   `o1 = 0` also frees `o2` at the steps with `i2 = 1`, although `o2 = o1` would still fit.
 - A lookback in an update that reaches a step the run no longer keeps, or an input the

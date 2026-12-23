@@ -260,8 +260,8 @@ TEST_SUITE("interpreter") {
 #ifdef TAU_PACK_HAS_BA_SBF
 	TEST_CASE("a run over sbf keeps its hidden streams in sbf, whatever the "
 		"pack's carrier") {
-		// The time constraints are played through the flag streams _f<k>,
-		// which take the carrier the spec's own types name
+		// A clause that looks back under a time constraint is played through
+		// the flag streams _f<k>, which take the carrier the spec's own types name
 		// (bool_carrier_scope), sbf here, so a pack whose carrier is bv[1]
 		// builds no bitvector term for the run.
 		const size_t sbf = sbf_type_id<node_t>();
@@ -270,12 +270,12 @@ TEST_SUITE("interpreter") {
 		ctx.add_output("o1", sbf, o);
 		tau::get_options opts;
 		opts.parse.start = tau::wff;
-		tref fm = tau::get("always ((o1[t]:sbf = 1 && [t > 1]) || "
-			"(o1[t]:sbf = 0 && [t <= 1]))", opts).value_or(nullptr);
+		tref fm = tau::get("o1[0]:sbf = 0 && always ([t > 0] -> "
+			"o1[t]:sbf = o1[t-1]:sbf')", opts).value_or(nullptr);
 		REQUIRE(fm != nullptr);
 		auto ran = run<node_t>(fm, ctx, 3);
 		REQUIRE(ran.has_value());
-		CHECK(o->get_values() == strings{ "0", "0", "1" });
+		CHECK(o->get_values() == strings{ "0", "1", "0" });
 		// the run wrote the flags, and every stream it wrote is sbf
 		size_t flags = 0;
 		for (const auto& [var, val] : ran.value().memory) {

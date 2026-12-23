@@ -2391,6 +2391,78 @@ result<bool> is_bf_same_to_any_of(tref n, trefs& previous) {
 	return r.with_value(false);
 }
 
+// Whether @p n is a term that has no type.
+template <NodeType node>
+bool is_untyped_term(tref n) {
+	const auto& t = tree<node>::get(n);
+	return t.is(tree<node>::bf) && (!t.get_ba_type()
+		|| is_untyped<node>(t.get_ba_type()));
+}
+
+// Adds to @p rules, for each call in @p spec of a function without arguments that
+// has a type where the definition states none, the definition as it is called:
+// with `k() := 1`, the call in `{ G o1[t] = k() }:tau` was typed with its constant
+// and matches no head without a type. So for the calls in the bodies added.
+template <NodeType node>
+void add_definitions_as_called(tref spec, rewriter::rules& rules) {
+	using tau = tree<node>;
+	auto is_typed_call = [](tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::bf) && t.child_is(tau::bf_ref)
+			&& !is_untyped_term<node>(n); };
+	auto& defs = definitions<node>::instance();
+	const rewriter::rules stated = rules;
+	trefs todo = tau::get(spec).select_all(is_typed_call);
+	for (size_t i = 0; i < todo.size(); ++i) {
+		const tref call = todo[i];
+		const auto sig = get_rr_sig<node>(unwrap_to_ref<node>(call));
+		if (sig.arg_arity || sig.offset_arity
+			|| std::ranges::find(todo.begin(), todo.begin() + i, call)
+				!= todo.begin() + i) continue;
+		for (const auto& [head, body] : stated) {
+			const tref h = unwrap_to_ref<node>(head->get());
+			if (!h || get_rr_sig<node>(h) != sig
+				|| !tau::get(body->get()).is(tau::bf)
+				|| !is_untyped_term<node>(body->get())) continue;
+			// typed as the side of an equation with the call's type
+			use_hooks_guard<node> hooks_off(false);
+			const tref typed = infer_ba_types<node>(
+				tau::build_bf_eq(body->get(), build_bf_f_type<node>(
+					tau::get(call).get_ba_type())),
+				defs.get_global_scope(), defs.get_definition_heads(),
+				{ .use_defaults = false }).first;
+			if (!typed) continue;
+			const tref as_called = tau::trim_right_sibling(
+				tau::get(typed)[0].first());
+			rules.emplace_back(tau::geth(call), tau::geth(as_called));
+			for (tref c : tau::get(as_called).select_all(is_typed_call))
+				todo.push_back(c);
+		}
+	}
+}
+
+// @p fm, the formula of a constant of type tau with its calls expanded, typed
+// where a body brought in terms without a type. A definition of the session is
+// kept as it was read, and one that states no types has none. In a command it is
+// typed with the command; a constant was typed when it was read, its calls still
+// calls, and `o1[t]` from a body would be another stream than the `o1[t]:tau`
+// beside it. A stream has the type the command gives it, else the default type.
+template <NodeType node>
+result<tref> applied_bodies_typed(tref fm) {
+	using tau = tree<node>;
+	result<tref> r;
+	if (!tau::get(fm).find_top(is_untyped_term<node>)
+		|| tau::get(fm).find_top(is<node, tau::ref>)) return r.with_value(fm);
+	auto& defs = definitions<node>::instance();
+	const tref typed = infer_ba_types<node>(fm, defs.get_global_scope(),
+		defs.get_definition_heads(), { .diagnostics = &r.report() }).first;
+	if (typed) return r.with_value(typed);
+	if (!r.has_error()) r.error(code::type_error, "a constant of type tau does "
+		"not type with the definitions it calls",
+		{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
+	return r;
+}
+
 /**
  * @internal
  * @brief Applies registered function and predicate definitions to @p spec.
@@ -2430,6 +2502,7 @@ result<tref> apply_defs_to_spec (tref spec) {
 		for (const auto& [head, body] : registry.get_sym_defs())
 			spec_with_defs.rec_relations.emplace_back(head,
 				tau::geth(resolve_io_vars<node>(ctx, body->get())));
+		add_definitions_as_called<node>(spec, spec_with_defs.rec_relations);
 		auto applied = r.merge_take(nso_rr_apply<node>(spec_with_defs));
 		if (!applied) {
 			r.error(code::internal_error,
@@ -2444,6 +2517,42 @@ result<tref> apply_defs_to_spec (tref spec) {
 		return r.with_value(*applied);
 	}
 	return r.with_value(spec);
+}
+
+/**
+ * @internal
+ * @brief The main formula of a constant of type tau with its own definitions
+ * and the session's applied.
+ *
+ * A call stays in the constant as written, so the reads ahead of the body it
+ * brings in are moved back here and not when the constant is read. The
+ * delayed statement keeps its start with a time constraint, as one written in
+ * the constant does (tau_constant_shift): the literal `x[t-k] = x[t-k]`, which
+ * keeps it elsewhere, reads before step 0, and the normalization of a constant
+ * drops it.
+ * @tparam node Tree node type.
+ * @param nso_rr The definitions of the constant and its main formula.
+ * @param as_value Whether the constant is a stream value (tau_value_shift).
+ * @return The formula with every call that a definition applies to expanded.
+ * @endinternal
+ */
+template <NodeType node>
+result<tref> apply_defs_to_constant(const rr<node>& nso_rr,
+	bool as_value = false)
+{
+	const bool calls = tree<node>::get(nso_rr.main->get())
+		.find_top(is<node, tree<node>::ref>) != nullptr;
+	result<tref> r;
+	// an indexed definition reaches its base case only when the hooks fold
+	// the offset of each call
+	use_hooks_guard<node> hooks_on(true);
+	tau_constant_shift_scope constant_shift(!as_value);
+	TAU_TRY(tref applied, nso_rr_apply<node>(nso_rr));
+	TAU_TRY(applied, apply_defs_to_spec<node>(applied));
+	if (calls) {
+		TAU_TRY(applied, applied_bodies_typed<node>(applied));
+	}
+	return r.with_value(applied);
 }
 
 /**
@@ -5100,6 +5209,26 @@ result<tref> normalizer(const rr<node>& nso_rr) {
 	if (rule_counting) flush_rule_counts<node>(r.report());
 	DBG(assert(r.is_well_formed());)
 	return r;
+}
+
+/**
+ * @internal
+ * @brief The normalized main formula of a constant of type tau, its own
+ * definitions and the session's applied first (apply_defs_to_constant).
+ * @tparam node Tree node type.
+ * @param nso_rr The definitions of the constant and its main formula.
+ * @param as_value Whether the constant is a stream value.
+ * @return The normalized formula.
+ * @endinternal
+ */
+template <NodeType node>
+result<tref> normalized_constant(const rr<node>& nso_rr,
+	bool as_value = false)
+{
+	result<tref> r;
+	TAU_TRY_OR(tref fm, apply_defs_to_constant<node>(nso_rr, as_value),
+		code::internal_error, "Failed to apply recurrence relations");
+	return normalizer<node>(fm);
 }
 
 /** @internal @copydoc normalizer(tref) @endinternal */

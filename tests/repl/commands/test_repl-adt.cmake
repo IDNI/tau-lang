@@ -121,6 +121,13 @@ add_repl_test(adt-type_named_after_a_base_type-tau
 add_repl_test(adt-type_named_after_a_base_type-tuple
 	"type bv = {a: sbf}. sat ex x x:bv[8] = {3}:bv[8]"
 	"a type cannot be declared with the name of a base type" NO_FAIL_REGEX)
+# The message names the type, for each name the README lists.
+foreach(_name tau sbf bv int float f16 f32 f64 f128 qint qlt hsb nlang nat untyped)
+	add_repl_test(adt-type_named_after_a_base_type-names_${_name}
+		"type ${_name} = bv[8]"
+		"a type cannot be declared with the name of a base type [(](name=)?${_name}[)]"
+		FAIL_REGEX "type ${_name} = bv" NO_TRACE)
+endforeach()
 # nat and untyped are core's own type names, no pack lists them, and they are
 # refused as well; a type that is only named like them stays a new name.
 add_repl_test(adt-type_named_after_nat
@@ -367,8 +374,8 @@ endforeach()
 add_multiline_repl_test(adt-unused_deep_tuple_types
 	"%1: T[\r\n]"
 	${_types}
-	"sat x:T1 = 0"
-	"sat x:T1 = 0"
+	"sat ex x:T1 x = 0"
+	"sat ex x:T1 x = 0"
 	TIMEOUT 10
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
 

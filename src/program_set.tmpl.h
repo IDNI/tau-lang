@@ -85,8 +85,10 @@ result<tref> spec_of_constant(const typename node::constant& c) {
 		if constexpr (holds_spec<T>) {
 			is_spec = true;
 			if (v.term && v.term->get()) main = v.term->get();
-			else if (!v.nso_rr.rec_relations.empty())
+			else if (!v.nso_rr.rec_relations.empty()) {
+				tau_constant_shift_scope constant_shift(true);
 				applied = nso_rr_apply<node>(v.nso_rr);
+			}
 			else main = v.nso_rr.main ? v.nso_rr.main->get() : nullptr;
 		}
 	}, c);
@@ -538,12 +540,14 @@ result<tref> expand_literal(tref spec) {
 	// An indexed definition reaches its base case only when the hooks fold
 	// the offset of each call (is_tau_closed).
 	use_hooks_guard<node> hooks_on(true);
+	// the bodies read ahead as the constant does (apply_defs_to_constant)
+	tau_constant_shift_scope constant_shift(true);
 	TAU_TRY(spec, apply_defs_to_spec<node>(spec));
 	if (tref ref = tau::get(spec).find_top(is<node, tau::ref>))
 		return r.with_error(code::not_found, "unresolved function or "
 			"predicate symbol: no definition applies to it",
 			{{label::value, truncate_for_message(TAU_TO_STR(ref))}});
-	return r.with_value(spec);
+	return applied_bodies_typed<node>(spec);
 }
 
 // The literal @p spec prepared as a specification is for a decision, or
@@ -595,7 +599,8 @@ result<tref> prepare_literal(tref spec) {
 	if (!ltl_finite_reading()
 		&& !start_at_step_zero<node>(prepared).has_value())
 	{
-		TAU_TRY(prepared, normalizer<node>(prepared));
+		TAU_TRY(tref normalized, normalizer<node>(prepared));
+		prepared = with_first_steps<node>(prepared, normalized);
 	}
 	prepared = constant_at_step_zero<node>(prepared);
 	TAU_TRY(prepared, shift_forward_references<node>(prepared));
@@ -1074,7 +1079,8 @@ struct compiler {
 
 	program_set_compiled<node>& out;
 	// The deepest start of an always part among the positive literals:
-	// every always part of the compiled specification starts there.
+	// every always part of the compiled specification starts there. 0 when
+	// all start at one step anyway (compile_program_set, one_start).
 	int_t start = 0;
 	size_t next = 0;
 	// Over finite traces, when the literals read back: each literal keeps
@@ -1375,6 +1381,66 @@ result<program_set_expr<node>> map_literals(const program_set_expr<node>& e,
 	return r.with_value(std::move(out));
 }
 
+// Whether a clause of @p fm can lose its start to a deeper one beside it: a
+// temporal statement under `||`, `<->` or another connective, whose always
+// parts the normal form gives the start of their clause, or one with a past
+// operator at its root, which is asked at that start. Any other statement keeps
+// its own.
+template <NodeType node>
+static bool start_is_shared(tref fm) {
+	using tau = tree<node>;
+	for (tref c : get_cnf_wff_clauses<node>(fm)) {
+		if (!zero_has_temporal<node>(c)) continue;
+		const auto& t = tau::get(zero_op<node>(c));
+		if (!t.is(tau::wff_always) && !t.is(tau::wff_sometimes)
+			&& !t.is(tau::wff_until) && !t.is(tau::wff_weak_until)
+			&& !t.is(tau::wff_release)) return true;
+	}
+	return false;
+}
+
+// The prepared expression @p e with the statements of its sets read as far back as
+// the deepest lookback among its literals where a set could lose its first steps
+// (start_is_shared). Each literal was started by itself, and one that does not
+// look back was left as written: beside one that does, `(always p) || (always q)`
+// was asked from the later start on. Beside one that looks back k steps `always p`
+// is `always ([t < k] || p')`, p' read k steps later. Its first steps written out
+// are k more comparisons for each of p, and with them the normal form of three such
+// sets beside a lookback of 3 took half a minute. A set with a past operator at its
+// root has them written out. A complement keeps the start of each statement
+// (compiler::complemented).
+template <NodeType node>
+void start_literals_together(program_set_expr<node>& e) {
+	using expr = program_set_expr<node>;
+	using kind = typename expr::kind;
+	int_t deepest = 0;
+	auto look = [&](auto& self, const expr& x) -> void {
+		if (x.op == kind::literal) deepest = std::max(deepest,
+			zero_lookback<node>(x.spec));
+		for (const auto& a : x.args) self(self, a);
+	};
+	look(look, e);
+	if (deepest == 0 || ltl_finite_reading()) return;
+	start_lookback_beside_scope beside(deepest);
+	auto start = [&](auto& self, expr& x, bool positive) -> void {
+		if (x.op == kind::symmetric_difference) return;
+		if (x.op == kind::literal) {
+			if (!positive || zero_lookback<node>(x.spec) >= deepest
+				|| !start_is_shared<node>(x.spec)) return;
+			tref later = statements_looking_back<node>(x.spec, deepest);
+			if (!later) x.spec = constant_at_step_zero<node>(x.spec);
+			else {
+				use_hooks_guard<node> hooks_on(true);
+				x.spec = tree<node>::reget(later);
+			}
+			return;
+		}
+		for (auto& a : x.args) self(self, a,
+			(x.op == kind::complement) != positive);
+	};
+	start(start, e, true);
+}
+
 // @p e with every literal prepared, or the error of a refused one.
 // A literal met again is prepared once: its preparation depends on the
 // literal alone, and a symmetric difference may hold the same one at many
@@ -1383,7 +1449,7 @@ template <NodeType node>
 result<program_set_expr<node>> prepare_literals(const program_set_expr<node>& e)
 {
 	std::map<tref, tref> prepared;
-	return map_literals<node>(e, [&](tref spec) -> result<tref> {
+	auto mapped = map_literals<node>(e, [&](tref spec) -> result<tref> {
 		result<tref> r;
 		if (auto it = prepared.find(spec); it != prepared.end())
 			return r.with_value(it->second);
@@ -1391,6 +1457,10 @@ result<program_set_expr<node>> prepare_literals(const program_set_expr<node>& e)
 		if (r.has_value()) prepared.emplace(spec, r.value());
 		return r;
 	});
+	result<program_set_expr<node>> r;
+	TAU_TRY(auto out, std::move(mapped));
+	start_literals_together<node>(out);
+	return r.with_value(std::move(out));
 }
 
 // Appends to @p inputs the input streams the literals of @p e read, each
@@ -1520,7 +1590,8 @@ std::vector<std::pair<std::string, size_t>> program_set_declared_inputs(
 template <NodeType node>
 result<program_set_compiled<node>> compile_program_set(
 	const program_set_expr<node>& e,
-	const std::vector<std::pair<std::string, size_t>>& inputs)
+	const std::vector<std::pair<std::string, size_t>>& inputs,
+	const bool one_start)
 {
 	result<program_set_compiled<node>> r;
 	TAU_TRY(auto prepared, program_set_detail::prepare_literals<node>(e));
@@ -1609,7 +1680,7 @@ result<program_set_compiled<node>> compile_program_set(
 		// each literal keeps its start: nothing is written back to the
 		// deepest one, not the constancy of a hidden bit either, which a
 		// trace that ends before that start would leave free
-		if (c.own_clauses) c.start = 0;
+		if (c.own_clauses || one_start) c.start = 0;
 		if (out.inputs.empty()) {
 			out.input_free = true;
 			out.formula = c.plain_pair(prepared).pos;
@@ -1624,7 +1695,7 @@ result<program_set_compiled<node>> compile_program_set(
 		program_set_detail::positive_literals_start<node>(nnf) };
 	c.own_complements = program_set_detail::literals_read_back<node>(nnf);
 	c.own_clauses = own_clauses(nnf);
-	if (c.own_clauses) c.start = 0; // as above
+	if (c.own_clauses || one_start) c.start = 0; // as above
 	if (out.inputs.empty()) {
 		out.input_free = true;
 		out.formula = c.plain(nnf);

@@ -849,8 +849,6 @@ TEST_SUITE("shift_forward_references") {
 			"(G (o1[t] = 0)) && ((o2[t+1] = 1) T (o3[t] = 1)).",
 			"(G (o1[t] = 0)) && ((O (o3[t] = 1 && o2[t+1] = 1)) || "
 				"(F (o4[t] = 1))).",
-			"(G (o1[t] = 0)) && ((F (o4[t] = 1)) -> "
-				"(O (o3[t] = 1 && o2[t+1] = 1))).",
 			"(G (o1[t] = 0)) && !((o2[t+1] = 1) S (o3[t] = 1))." })
 		{
 			CAPTURE( text );
@@ -860,6 +858,16 @@ TEST_SUITE("shift_forward_references") {
 			CHECK( lookback(fm, "o2") == 0 );
 			CHECK( lookback(fm, "o3") == 1 );
 		}
+		// `F a` under a negation is an always statement, `G !a`: it is delayed
+		// with the since beside it, and the always statements share one start,
+		// so the other one is delayed by as much
+		fm = shifted("(G (o1[t] = 0)) && ((F (o4[t] = 1)) -> "
+			"(O (o3[t] = 1 && o2[t+1] = 1))).");
+		CHECK( terms_typed(fm) );
+		CHECK( lookback(fm, "o1") == 1 );
+		CHECK( lookback(fm, "o4") == 1 );
+		CHECK( lookback(fm, "o2") == 0 );
+		CHECK( lookback(fm, "o3") == 1 );
 		fm = shifted("(G (o1[t+1] = 0)) && (O (o3[t] = 1)).");
 		CHECK( lookback(fm, "o3") == 0 );
 	}
@@ -869,7 +877,8 @@ TEST_SUITE("shift_forward_references") {
 		// as the body of a constant is read before the types are inferred
 		tau::get_options opts{ .parse = { .start = tau::spec },
 			.infer_ba_types = false, .reget_with_hooks = false };
-		auto r = tau::get("G (o1[t+1]:sbf = o2[t]:sbf).", opts);
+		// (of two types: equal ones are one node)
+		auto r = tau::get("G (o1[t+1]:sbf = 0 && o2[t]:tau = 0).", opts);
 		REQUIRE( r.has_value() );
 		auto count = [&](auto what) {
 			return tau::get(r.value()).select_all(what).size(); };
@@ -906,9 +915,15 @@ TEST_SUITE("semantic-error predicates") {
 	}
 
 	TEST_CASE("missing_temp_quants flags a part of the formula outside any temporal quantifier") {
-		tref mixed = tau::build_wff_and(
-			tau::build_wff_always(x_eq_0("x")), x_eq_0("y"));
-		CHECK(missing_temp_quants<node_t>(mixed).value());
+		// a stream read at the step t, which nothing gives
+		const tref o1 = build_out_var_at_t<node_t>(
+			tau::build_var_name("o1"), tau_type_id<node_t>());
+		CHECK(missing_temp_quants<node_t>(tau::build_wff_and(
+			tau::build_wff_always(x_eq_0("x")),
+			tau::build_bf_eq_0(o1))).value());
+		// a part that reads no stream says the same at every step
+		CHECK(!missing_temp_quants<node_t>(tau::build_wff_and(
+			tau::build_wff_always(x_eq_0("x")), x_eq_0("y"))).value());
 		CHECK(!missing_temp_quants<node_t>(
 			tau::build_wff_always(x_eq_0("x"))).value());
 	}

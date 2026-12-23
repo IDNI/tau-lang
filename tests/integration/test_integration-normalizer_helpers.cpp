@@ -1118,16 +1118,17 @@ TEST_SUITE("normalize_parts") {
 		CHECK( matches_wff_mod_and_or(ms[1], "always o1[t] = 0") );
 	}
 
-	// The front end rejects this shape, an internal builder can make it.
-	TEST_CASE("a binder free in a temporal member is an error") {
+	// The front end rejects this shape, an internal builder can make it. The
+	// binder is not scoped onto `x = 0` alone, which would free the other x.
+	TEST_CASE("a binder free in a temporal member keeps its scope") {
 		tref body = parse_wff_or_fail("x = 0 && always o1[t] = x");
 		tref x = var_in(body, "x");
 		REQUIRE( x != nullptr );
 		tref fm = build_wff_ex<node_t>(x, body, false);
 		part_recorder rec;
 		auto r = normalize_parts<node_t>(fm, rec);
-		CHECK( r.has_error() );
-		CHECK( rec.parts.empty() );
+		REQUIRE( r.has_value() );
+		CHECK( matches_tree_mod_and_or(r.value(), fm) );
 	}
 
 	// There is no implicit always: a conjunct that reads `t` beside a call
@@ -1255,13 +1256,14 @@ TEST_SUITE("scope_temporal_layer") {
 			"(x = 0) && ((y = 0) U (z = 0))") );
 	}
 
-	TEST_CASE("a binder free in a temporal member is an error") {
+	TEST_CASE("a binder free in a temporal member keeps its scope") {
 		tref body = parse_wff_or_fail("x = 0 && sometimes o1[t] = x");
 		tref x = var_in(body, "x");
 		REQUIRE( x != nullptr );
-		auto r = scope_temporal_layer<node_t>(
-			build_wff_ex<node_t>(x, body, false));
-		CHECK( r.has_error() );
+		tref fm = build_wff_ex<node_t>(x, body, false);
+		auto r = scope_temporal_layer<node_t>(fm);
+		REQUIRE( r.has_value() );
+		CHECK( matches_tree_mod_and_or(r.value(), fm) );
 	}
 }
 
@@ -1431,6 +1433,9 @@ TEST_SUITE("normalize_temporal_quantifiers") {
 	// collector; the interpreter's next revision then hashed the freed node.
 	// Last in the file: the sweep reaches every cache.
 	TEST_CASE("the key of a sometimes unit outlives a garbage collection") {
+		// An earlier case can have left an entry under an equal unit that
+		// nothing holds: the sweep drops that one, and rightly so.
+		tau::clear_caches();
 		const htref unit = tau::geth(
 			parse_wff_or_fail("sometimes o1[t] = 0"));
 		const auto k = temporal_unit_key<node_t>(unit->get());

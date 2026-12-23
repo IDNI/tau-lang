@@ -152,8 +152,7 @@ What the route leaves to the pipeline of [temporal_decisions.md](temporal_decisi
 - a decision that reads a step before its start whose value is not known, and a
   finite trace asked from a later step;
 - over finite traces, a comparison of `tau` constants under no temporal operator;
-- free variables, calls that are not expanded, the hidden streams of compiled sets
-  of programs;
+- free variables and calls that are not expanded;
 - the outputs that only `ltlsynt` gives (`ltl-witness`, `explain`, the exported
   strategy).
 

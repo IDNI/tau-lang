@@ -748,14 +748,22 @@ TEST_SUITE("program_set complete-type cross-check") {
 			{ "R1'", "{ (always o1[t]:sbf = o1[t-1]:sbf)"
 				" && (always (i1[t]:sbf = 1 -> o1[t]:sbf = 1)) }:tau", T },
 		};
+		// The verdict of these is held against the expected one alone.
+		// Two complements meet through an input that tells their paths
+		// apart, and the compiled form of T8, T9 and T10 holds it at several
+		// lags: 4 lagged coordinates, over the route's budget of 2. That of
+		// R1 and R1' names the first input and output, since each statement
+		// is asked at step 0 as written, and the route reads no fixed step.
+		const std::set<std::string> declined{ "T8", "T9", "T10", "R1", "R1'" };
 		tally tl;
 		for (const auto& c : cases) {
 			INFO( "case: " << c.name );
+			const size_t before = tl.route_declined;
 			cross_check(c.term, tl, c.expected);
+			CHECK( (tl.route_declined != before)
+				== declined.contains(c.name) );
 		}
 		report_tally("fixed corpus", tl);
-		// every formula of the fixed corpus is inside the route's fragment
-		CHECK( tl.route_declined == 0 );
 		CHECK( tl.disagree == 0 );
 	}
 

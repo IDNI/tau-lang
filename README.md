@@ -1081,7 +1081,9 @@ and a definition is read under the semantics of the command that calls it.
 A formula stored in the history keeps the reading of the line that stored
 it. A formula that calls a
 definition is read with the call expanded, so the clause and the
-definition move together, and is read as the same formula written in place:
+definition move together, and is read as the same formula written in place
+(a call of a recurrence, which has no finite text, as its bodies would be: with
+`h[n](x) := H (o1[t] = x) && h[n-1](x)`, `h(0)` speaks of step 0 as `H` does):
 a future operator that the call brings in leaves the conjuncts beside it
 as written, statements of their own. In a specification read whole, such
 as a file or a string given to the API, too.
@@ -1311,7 +1313,7 @@ specification it complements: `{ F o1[t] = 0 || F o2[t-1] = 0 }:tau'` holds
 the programs that, on some input sequence, keep `o1[t] != 0` from step 0 and
 `o2[t-1] != 0` from step 1, and it is disjoint from `{ F o1[t] = 0 }:tau`. The symmetric difference `x ^ y` (and so
 `x = y`) is `(x & y') | (x' & y)` for such constants, and `x = 1` is
-`x' = 0`. A constant as written keeps one start for the always
+`x' = 0`. Over finite traces a constant as written keeps one start for the always
 statements of each of its clauses, and a formula keeps the older start of
 its clauses (see
 [Reads before step 0](#reads-before-step-0-and-the-explicit-command)).
@@ -1481,9 +1483,6 @@ makes Tau give up. Only the `time-limit` and `memory-limit` you set stop a
 command.
 
 These go to the LTL pipeline of the next section, which runs `ltlsynt`:
-- a specification with `-` or `|||`, or a comparison of values of type `tau`, that
-  needs hidden streams to be decided (see [Semantic operators](#semantic-operators)):
-  one over inputs, as a rule;
 - a formula with a temporal operator under a quantifier over data that Tau does
   not eliminate;
 - a formula asked at the step of an update that reads an earlier step, by a
@@ -1533,6 +1532,10 @@ uninterpreted constants from that strategy, adds 1 to the count
      `bv[1]`, `o1[t] = 0` is the negation of `o1[t] = 1` too.
    - `subformulas`: every data subformula, never split.
    - `atoms`: every comparison over a stream.
+
+   A comparison that reads fixed steps only, such as `o1[2] = 0`, is a proposition
+   of its own; the rules beside it in an `always` are one data subformula together,
+   in whatever way parentheses group them.
 
    One proposition per data subformula leaves the data to the data game and
    the oracle, and gives `ltlsynt` fewer propositions; splitting keeps the
@@ -2335,16 +2338,25 @@ statements of a `{ }` constant start at step 0 too, so `{ A && B }:tau` and
 `always ([t > 0] -> o1[t] = o1[t-1])` as `A` and `always o3[t] = 1` as `B`
 both ask `o3[0] = 1`. Where a constant reads a step before step 0 and no time
 constraint covers the read, it is not refused: the conjunct of an `always`
-that holds the read says nothing at that step, and a statement of another
-shape keeps the older start with the rest of the constant. A read that the
+that holds the read says nothing at that step (behind a guard that holds there,
+as in `[t > 0] -> (p && q)`, p and q are conjuncts of their own), and a statement of another
+shape that holds such a read, as `always (O (o1[t-1] = 0))`, starts at its deepest lookback, it alone:
+every other statement of the constant is asked from step 0. The first steps are asked of the constant
+as written and of its normal form, which can write a read before step 0 into a
+statement that had none: `always (o1[t] = o1[t-1] && o3[t] = o1[t])` asks
+`o3[0] = o1[0]`. A read that the
 normal form of the constant drops does not count, whether the constant stands
 alone or in an expression: `(o1[t] = 1 && o1[t-1] = 1) || o1[t] = 1` asks
 `o1[0] = 1` whatever `o1[-1]` is, so `{ always ((o1[t] = 1 && o1[t-1] = 1) ||
 o1[t] = 1) }:tau = { always o1[t] = 1 }:tau` is valid. In an expression over
-infinite traces, two constants of one `always` or `sometimes` statement each,
-without a time constraint in it, are the same value when the bodies are equivalent
-formulas, however each is written, and a constant of several statements is the
-intersection of the constants of each. Where one body implies the other, the one
+infinite traces, two constants of one `always` or `sometimes` statement each
+are the same value when the bodies are equivalent
+formulas, however each is written, also when one keeps a rule that reads ahead together
+with others and the other states it apart, and a constant of several statements is the
+intersection of the constants of each. A union of statements inside one constant is
+compared side by side, in a limited number of steps. Constants of many unions can use
+them up; they are then decided as any other expression is, which can take long or end
+without a verdict, and is never answered wrongly for that reason. Where one body implies the other, the one
 constant is `<=` the other. A formula that
 calls a definition with a read back is refused (9 above), and the first steps of an
 update are described in [Pointwise revision](#pointwise-revision).
@@ -2761,7 +2773,9 @@ programs. Every complement of
 a set over inputs adds one atom per input stream to the formula `ltlsynt`
 decides, and a union adds one, so the game grows with each of them: a union
 of eight complements of a copier already takes `ltlsynt` more than a
-minute. No option changes the meaning of the operations. The former option
+minute. Whether a value is `0` or `1` needs no such formula when no two of its
+`{ }` constants share an output stream or an uninterpreted constant: it then
+follows from the constants one by one, however many complements there are. No option changes the meaning of the operations. The former option
 `ba-complement` is an unknown option.
 
 `realizable`, `unrealizable`, `ltl`, `unrealizable_core` and `explain`
@@ -3676,7 +3690,8 @@ own.
 | `isnan(x)`, `isinf`, `isfinite`, `iszero`, `isnormal`, `issubnormal`, `signbit` | the class of `x`: formulas |
 | `bits(x)`, `frombits(b)`, `frombits(b):f32`      | the bits of `x` as a `bv[e+p]`, and the value of given bits |
 
-The names are reserved with these numbers of operands. An operation whose result
+A function you define with one of these names and as many operands wins over
+the operation (see [Reserved symbols](#reserved-symbols)). An operation whose result
 is no number gives the one NaN `{nan}`, on every machine; there are no flags and
 no traps. `x / 0` is an infinity or `{nan}`, never an error. There is no `%`
 (write `rem`) and no shift.
@@ -5772,7 +5787,9 @@ Anywhere a type annotation is accepted, `byte` means `bv[8]`, so
 the alias to its underlying type in their output.
 
 A declared type is a new name: a type declared with the name of a base type,
-such as `type sbf = bv[8]`, is refused.
+such as `type sbf = bv[8]` or `type int = bv[8]`, is refused, and the message names
+it. The names taken are `tau`, `sbf`, `bv`, `int`, `float`, `f16`, `f32`, `f64`,
+`f128`, `qint`, `qlt`, `hsb`, `nlang`, `nat` and `untyped`.
 
 ### Tuples
 
@@ -6181,7 +6198,10 @@ not taken, and the run goes on with the next value.
 
 The streams of an update are the streams of the run: one namespace, one type per stream. A stream an
 update names without a type takes the type the session gives it (the run's type), and one the session
-has no type for is of type `tau`. A stream of the running specification keeps its type, so an update that
+has no type for is of type `tau`, also one declared without a type (`temp := in console`): the first
+update that names it gives it its type. A stream that only a constant of type tau names, as `o1` in
+`run u[2] = { always o1[t] = 1 }:tau`, has its type from the start of the run, before the update is
+played. A stream of the running specification keeps its type, so an update that
 annotates it with another type is refused with a type error that names the stream and both types. In
 `run always (u[t] = i1[t] && o1[t]:sbf = 0)`, the input `always o1[t] = 1` for `i1[0]` is applied, its
 `o1` being the run's `sbf` stream; `always o1[t]:tau = 1` is refused with `o1:tau in the input, o1:sbf
@@ -6284,7 +6304,14 @@ weaker.
      only step 4 breaks the rule. Where a program from the values played keeps `b_i` at every step,
      the named ones included, `b_i` gives way at none: with `o2[t]:bv[2] = o1[t-1]:bv[2]` running,
      the update `o2[2]:bv[2] = {1}:bv[2]` plays `o1 = 1` at the step before the one it names.
-   - An alternative whose new body is `F`, or that no input sequence lets hold over time, is dropped.
+   - An alternative whose new body is `F` is dropped. One that no input sequence lets hold at every
+     step is dropped when it carries `F` statements, or when the update alone asks as much wherever
+     the two have a solution. Otherwise it is played at the steps where it has one: with
+     `o1[t]:bv[1] = i1[t-1]:bv[1]` and the update `o1 = 1` in force, the update
+     `i1[t] != 0 -> o1[t] = 0` leaves `o1 = 1` wherever `i1[t]` is 0, also after a step where
+     `i1` was 1, although the three can hold together at no two steps in a row. With
+     `o1[t]:bv[1] = 1` running, the update `o1[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 0` plays 0 after a 1
+     and 1 after a 0.
    - Each alternative is played through its executable form, which answers every input from every
      step it reaches. An alternative that holds only for some input sequences has none; it is played
      at the steps where it has a solution that also keeps one of the executable alternatives after
@@ -6559,18 +6586,24 @@ Tau Language has a set of reserved symbols that cannot be used as identifiers.
 In particular, we require that `T` and `F` are reserved for truth values in Tau specifications
 (no variable name starts with one of them; a function or a predicate may be named `T`, and a type `T` or `F`)
 and `0` and `1` stand for the corresponding Boolean
-algebra elements. The names `min`, `max`, `neg` and `abs` are reserved for the
+algebra elements. The names `min` and `max` are reserved for the
 builtin bitvector operations (see [Bitvectors](#bitvectors)): a two-argument
-call `min(x, y)` or `max(x, y)` and a one-argument call `neg(x)` or `abs(x)`
-always denote the builtin, never a user-defined function of the same name. So are the
-names of the operations on floating-point numbers, `sqrt`, `floor`, `isnan` and the others
-of [Floating point](#floating-point), with their numbers of arguments.
+call `min(x, y)` or `max(x, y)` always denotes the builtin, never a
+user-defined function of the same name. The names of the other builtin
+operations on numbers, `neg` and `abs`, and `sqrt`, `floor`, `isnan` and the others of
+[Floating point](#floating-point), are not reserved: a function you define with
+such a name and as many arguments as the call has is what the call means, as in
+`neg(x:sbf):sbf := x'`, and the builtin is meant where there is none. A
+predicate of such a name, as in `neg(x) := x = 0`, is not found by a call yet;
+give it another name.
 The prefix temporal operator words `G`, `F`, `O`, `H`, `always`,
 `sometimes`, `once` and `historically` are reserved too: `G(p(x))` is the
 operator `G` over the formula `p(x)`, the same as `G (p(x))`, and a
 definition named by one of these words is refused. Only these exact words are
 reserved: a name that merely starts with one, such as `Ok`, `Above` or
-`alwaysOn`, is an ordinary name, and `Ok(1)` calls it.
+`alwaysOn`, is an ordinary name, and `Ok(1)` calls it. A stream is the
+exception: `Ok[t]` is read as the operator `O` over `k[t]`, so give a stream a
+name that starts with none of these words.
 
 Tau keeps some stream names for its own outputs, and `run` and a stream
 definition refuse a specification that uses one: names starting with `w_`, `o__ltl_s`, `o__ltl_ms`, `o__ltl_ctr`, `o__zero_`, `_e` or `_f`,
