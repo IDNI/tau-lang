@@ -10,7 +10,8 @@ specifications](../../README.md#program-level-combination-of-specifications).
 A value `{ S }:tau` is the set of all programs that realize `S`. The operations are
 those of sets, written `|`, `&`, `'` between values and `|||`, `&&&`, `-` between
 specifications. Zero is the empty set: `S` is unrealizable. One is every program: `S`
-is valid. `x = y` when the same programs are in both.
+is valid. `x = y` when the same programs are in both. A specification that reads steps
+before step 0 has one such set for each past (below).
 
 The operations of formulas, `||`, `&&`, `!`, belong inside the braces, and they are
 different ones. They act on one trace at a time:
@@ -94,7 +95,41 @@ body counts as a top: `{ A ||| B }:tau` is `{ A }:tau | { B }:tau`.
 its complement and its union with another one must be decidable too, or `tau` stops
 being an algebra. A fragment that is decidable alone but not when two are joined is
 therefore not supported, and what is refused never depends on a negation or on how
-often a feature occurs.
+often a feature occurs. One gap is left. A constant whose first steps cannot be written
+out is refused: a rule that reads back beside a quantifier around a temporal operator
+that the normal form keeps, `{ A && B }`. The two as constants of their own can be
+decided, `{ A } & { B }`. It is a refusal and never another answer.
+
+**The past is part of the value.** A constant can read steps before its first one:
+`{ always o1[t] = o1[t-1] }` as an update after `o1 = 1` asks for 1, after `o1 = 0` for 0.
+So a value is one set of programs *for each past*, a past being the values of the
+streams, inputs too, before step 0. The operations work past by past, and all the
+constants of a question share the past. A value is 0 when it has no program whatever the
+past is; `=` and `<=` compare the sets for every past.
+
+This is a choice, and updates decide it. An update reads the steps the run has played, and
+any past can have been played. So values that differ after one past play differently in
+some run, and must not be called equal; values that agree after every past ask the same as an
+update at any step of a run that has the steps they read. (A step the run does not have, of
+a stream it never named, makes an update refused, and an equal value that does not read
+it is accepted.) The laws of a Boolean algebra need no care of their own
+then: they hold past by past, because they hold for sets. The laws alone would not
+decide it. With one fixed past, every stream 0 before step 0 say, they hold as well,
+but then `{ always o1[t] = o1[t-1] }` and `{ always o1[t] = 0 }` are equal, and after
+`o1 = 1` they ask for different things.
+
+A past operator (`O`, `H`, `S`, `T`) is outside of this. In a value it starts at step 0. In an
+update it reads the steps played before, all of them. A value could be given that
+reading only by a decision that plays the past as well, for as many steps as the
+program likes: writing the first steps out needs a bound on how far back is read. So
+`{ always O (o1[t] = 1) }` and `{ o1[0] = 1 }` are equal, and after `o1 = 1` they ask for
+different things as updates (README, [Pointwise revision
+details](../../README.md#pointwise-revision-details)).
+
+`run { S }:tau` plays S from a past of the program's choice, made once before the
+first input. The compilation gives it as hidden uninterpreted constants
+(`past_as_constants`). A decision keeps the reads as they are, and an update finds
+there what the run has played.
 
 ## How a decision runs
 
@@ -117,7 +152,12 @@ decides nothing except in that last case.
   depend on the run alone: two nodes that take the same steps must name them alike,
   since names enter hashes and hashes decide orders.
 - A specification is anchored at step 0; a value floats (see [time.md](time.md)). A read
-  at a fixed step before step 0 inside braces is a value the program chooses.
+  before step 0 inside braces, `o1[-1]` or `o1[t-1]` at step 0, is a value the program
+  chooses, once for all the constants of an expression. So a route that takes an
+  expression apart must keep together the constants that read one stream before step
+  0, an input too (`program_set_independent_parts`).
+- Comparing the bodies of two constants before any game (`term_with_fewer_literals`)
+  saves time and decides nothing the game would decide otherwise.
 - `tests/repl/commands/test_repl-atomless.cmake` guards that no `tau`, `sbf`, `qint`
   or `hsb` value is reasoned about as 0 or 1.
 
@@ -134,8 +174,8 @@ decides nothing except in that last case.
 
 ## Where it is checked
 
-`test_repl-program_set.cmake`, `test_repl-program_set_note_table.cmake` (the algebra's
-laws), `test_repl-atomless.cmake`, `tests/unit/test_program_set.cpp`,
+`test_repl-program_set.cmake`, `test_repl-program_set_note_table.cmake` and
+`test_repl-tau_value_laws_at_the_start.cmake` (the algebra's laws), `test_repl-atomless.cmake`, `tests/unit/test_program_set.cpp`,
 `tests/integration/test_integration-program_set*.cpp`; `..._crosscheck.cpp` decides the
 compiled specification a second time, over the possible patterns of nonzero parts of
 the streams instead of Tau's own letters.

@@ -822,7 +822,9 @@ add_repl_test(normalize_cmd-issue185_fallback_max
 # from step 0 on: `always o2[t] = 1` asks o2[0] = 1 beside a read of o1[t-2],
 # and `[t < 2] -> i1[t] = 0` asks an input to be 0. The test for one is
 # validity (every program realizes it; one Boolean algebra, 21 Dec 2026).
-add_repl_test(normalize_cmd-tau_absolute_time_zero "set charvar off. normalize { (always o2[t] = 1) && (always o1[t-2] = 0) && (sometimes o2[t-1] = 0) }:tau = 0" ": T")
+add_repl_test(normalize_cmd-tau_absolute_time_zero "set charvar off. normalize { (always o2[t] = 1) && (always o1[t-2] = 0) && (sometimes ([t > 0] && o2[t-1] = 0)) }:tau = 0" ": T")
+# without the constraint a past with o2[-1] = 0 meets the sometimes at step 0
+add_repl_test(normalize_cmd-tau_absolute_time_past_nonzero "set charvar off. normalize { (always o2[t] = 1) && (always o1[t-2] = 0) && (sometimes o2[t-1] = 0) }:tau = 0" ": F")
 add_repl_test(normalize_cmd-tau_absolute_time_one "set charvar off. normalize { sometimes ((o1[t-2] != 0 && [t < 2]) || (o3[t] = o3[1] && i1[t] = o3[t-1]) || (o4[1] = 0 && [t >= 3])) }:tau = 1" ": F" REQUIRES ltlsynt)
 add_repl_test(normalize_cmd-tau_absolute_time_fixed_point_zero "set charvar off. normalize { (always (o2[0] = 0 && o2[t] = 1)) && (always o1[t-2] = 0) }:tau = 0" ": T")
 add_repl_test(normalize_cmd-tau_absolute_time_constraint_zero "set charvar off. normalize { (always ([t < 2] -> i1[t] = 0)) && (always ((o4[t-2] = 1 && o1[t] = o4[t-2]) -> o1[t] = 1)) }:tau = 0" ": T")

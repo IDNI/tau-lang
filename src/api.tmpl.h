@@ -3374,7 +3374,9 @@ std::optional<std::vector<program_set_output_group<node>>>
 //
 // What a program holds once for all the literals joins them as an output
 // does: a stream, an input too, read at a fixed step before step 0, whose
-// value the program chooses, and a variable or an uninterpreted constant.
+// value the program chooses, and a variable or an uninterpreted constant. The
+// literals are looked at as they start at step 0 (constant_at_step_zero), where
+// `i1[t-1]` reads `i1[-1]`; one with no such form keeps the expression whole.
 // Kept whole: an expression over finite traces, whose end is chosen once; and
 // a literal that calls a definition or reads `this`, a stream of no known
 // direction, a hidden stream, a capture or a value of type tau.
@@ -3418,7 +3420,11 @@ std::vector<program_set_expr<node>> program_set_independent_parts(
 			return t.is(tau::ref) || t.is(tau::capture)
 				|| (t.is_ba_constant()
 					&& is_spec_type<node>(t.get_ba_type())); })) return {};
-		for (tref v : tau::get(spec).select_top(is<node, tau::variable>)) {
+		const auto started = constant_at_step_zero<node>(spec);
+		if (!started.has_value() || !started.value()) return {};
+		for (tref v : tau::get(started.value()).select_top(
+			is<node, tau::variable>))
+		{
 			const std::string& name = get_var_name<node>(v);
 			if (name.empty()) return {};
 			if (!tau::get(v).child_is(tau::io_var)) {

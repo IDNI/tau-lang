@@ -732,7 +732,11 @@ program_set_verdict(sat_two_complements_grouped_last
 program_set_verdict(sat_two_complements_without_input
 	"sat (${_not_zero} & ${_not_one}) != 0" T)
 program_set_verdict(sat_two_complements_kept_first_input
-	"sat ({ always (o3[t]:sbf = o3[t-1]:sbf && o3[0]:sbf = i1[0]:sbf) }:tau & { always o3[t]:sbf != 0 }:tau' & { always o3[t]:sbf != 1 }:tau') != 0" T)
+	"sat ({ always (([t > 0] -> o3[t]:sbf = o3[t-1]:sbf) && o3[0]:sbf = i1[0]:sbf) }:tau & { always o3[t]:sbf != 0 }:tau' & { always o3[t]:sbf != 1 }:tau') != 0" T)
+# Without the constraint o3[0] is also o3[-1], which is chosen before the
+# first input: no program makes it equal to that input as well.
+program_set_verdict(sat_two_complements_first_input_known_before_it
+	"sat ({ always (o3[t]:sbf = o3[t-1]:sbf && o3[0]:sbf = i1[0]:sbf) }:tau & { always o3[t]:sbf != 0 }:tau' & { always o3[t]:sbf != 1 }:tau') != 0" F)
 
 # Meet distributes over join, and join over meet, when one operand reads an
 # input: (A | B) & C is (A & C) | (B & C). An audit once found the first law

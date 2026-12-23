@@ -5224,7 +5224,8 @@ static int_t zero_lookback(tref n) {
 }
 
 // The comparison @p w at the fixed step @p u: each relative read `x[t+j]`
-// read at `u+j`, open when that step is before 0. With @p mark an open
+// read at `u+j`, open when that step is before 0, unless the formula is that
+// of a constant (reads_before_start_are_past). With @p mark an open
 // comparison becomes a mark instead (zero_open_mark), read with the
 // polarity @p positive: `o__zero_<n>[0] = 1` on a fresh output of the type
 // of the read. With @p missing, which says the steps that do not exist in
@@ -5257,7 +5258,8 @@ zero_value zero_atom(tref w, int_t u, bool mark, bool positive,
 			return { zero_value::formula_v, tau::get(tau::wff,
 				tau::get(tau::bf_eq, b, tau::_1(type))), nullptr };
 		}
-		if (u + j < 0) return { zero_value::open_v, nullptr, v, u };
+		if (u + j < 0 && !reads_before_start_are_past)
+			return { zero_value::open_v, nullptr, v, u };
 		m[v] = io_var_read_at<node>(v, tau::get_integer(u + j));
 	}
 	return { zero_value::formula_v,
@@ -5899,7 +5901,7 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 	// parts of an intersection or a complement keep their starts
 	// (program_set_detail::always_as_own_clause)
 	const bool always = is_op(o, tau::wff_always)
-		|| (open_reads_say_nothing && is_op(o, tau::wff_weak_until)
+		|| (reads_before_start_are_past && is_op(o, tau::wff_weak_until)
 			&& tau::get(tau::get(o).second()).equals_F());
 	const bool sometimes = is_op(o, tau::wff_sometimes);
 	tref b = always || sometimes ? temporal_free_body(o) : nullptr;
@@ -5928,7 +5930,7 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 	// F`, which starts at step 0 whatever stands beside it. Written out over
 	// the steps before K, each copy of a since in it would be one more for the
 	// game to follow.
-	if (open_reads_say_nothing && !under_or && is_op(o, tau::wff_always)
+	if (reads_before_start_are_past && !under_or && is_op(o, tau::wff_always)
 		&& !b && zero_lookback<node>(c) == 0)
 	{
 		++early_steps_written;
@@ -5943,14 +5945,10 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 		// member. G a && G b is G (a && b).
 		trefs instances;
 		bool none = false;
-		const trefs members = open_reads_say_nothing
-			? get_cnf_wff_clauses<node>(b) : trefs{ b };
-		for (int_t u = 0; u < K; ++u) for (tref m : members) {
-			const zero_value x = zero_at<node>(m, u, mark);
-			if (x.kind == zero_value::open_v) {
-				if (open_reads_say_nothing) continue;
+		for (int_t u = 0; u < K; ++u) {
+			const zero_value x = zero_at<node>(b, u, mark);
+			if (x.kind == zero_value::open_v)
 				return zero_open_read<node>(c, x);
-			}
 			if (x.kind == zero_value::f_v) none = true;
 			else if (x.kind == zero_value::formula_v)
 				instances.push_back(x.fm);
@@ -5967,14 +5965,10 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 	if (sometimes && b) {
 		const int_t k = under_or ? K : zero_lookback<node>(b);
 		trefs instances;
-		const trefs members = open_reads_say_nothing
-			? get_dnf_wff_clauses<node>(b) : trefs{ b };
-		for (int_t u = 0; u < k; ++u) for (tref m : members) {
-			const zero_value x = zero_at<node>(m, u, mark);
-			if (x.kind == zero_value::open_v) {
-				if (open_reads_say_nothing) continue;
+		for (int_t u = 0; u < k; ++u) {
+			const zero_value x = zero_at<node>(b, u, mark);
+			if (x.kind == zero_value::open_v)
 				return zero_open_read<node>(c, x);
-			}
 			if (x.kind == zero_value::t_v) {
 				++early_steps_written;
 				return r.with_value(tau::_T());
@@ -6174,25 +6168,27 @@ result<tref> start_at_step_zero(tref fm) {
 
 /** @internal @copydoc constant_at_step_zero @endinternal */
 template <NodeType node>
-tref constant_at_step_zero(tref fm) {
+result<tref> constant_at_step_zero(tref fm) {
 	using tau = tree<node>;
-	if (!fm || ltl_finite_reading()) return fm;
-	struct open_reads_scope {
-		const bool saved = std::exchange(open_reads_say_nothing, true);
-		~open_reads_scope() { open_reads_say_nothing = saved; }
+	result<tref> r;
+	if (!fm || ltl_finite_reading()) return r.with_value(fm);
+	struct past_reads_scope {
+		const bool saved = std::exchange(reads_before_start_are_past, true);
+		~past_reads_scope() { reads_before_start_are_past = saved; }
 	};
 	const size_t written = early_steps_written;
 	auto started = [&] {
-		open_reads_scope says_nothing;
+		past_reads_scope past;
 		return start_at_step_zero<node>(fm);
 	}();
-	if (!started.has_value() || !started.value()
-		|| early_steps_written == written) return fm;
+	if (!started.has_value()) return started;
+	if (!started.value() || early_steps_written == written)
+		return r.with_value(fm);
 	use_hooks_guard<node> hooks_on(true);
 	tref s = tau::reget(started.value());
 	LOG_DEBUG << "Constant with every statement started at step 0: "
 		<< LOG_FM(s);
-	return s;
+	return r.with_value(s);
 }
 
 /** @internal @copydoc shift_forward_references @endinternal */

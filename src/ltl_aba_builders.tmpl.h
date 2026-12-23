@@ -2013,7 +2013,7 @@ result<tref> ltl_constants_condition(tref fm) {
 	const bool hidden = tau::get(fm).find_top([](tref n) {
 		if (is_uconst<node>(n)) {
 			const std::string& c = tau::get(n).get_string();
-			return c.starts_with(":_w_psup") || c.starts_with("_w_psup");
+			return c.starts_with(":_w_ps") || c.starts_with("_w_ps");
 		}
 		return tau::get(n).is(tau::variable)
 			&& tau::get(n).child_is(tau::io_var)

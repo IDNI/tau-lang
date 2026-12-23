@@ -314,8 +314,7 @@ add_multiline_repl_test(tau_constant_reads_before_start-word_replay_step5
 # A read before step 0 that makes no difference to its statement: whatever
 # `o1[-1]` is, `(o1[0] = 1 && o1[-1] = 1) || o1[0] = 1` asks o1[0] = 1. The
 # constant is its normal form, and an equality of the two agrees with `<=`
-# taken both ways. As written it started at step 1 inside an expression, so
-# the equality was F and a constant differed from its own normal form.
+# taken both ways.
 foreach(_type "sbf" "bv[1]")
 	string(REGEX REPLACE "[^a-z]" "" _name "${_type}")
 	set(_plain "{always o1[t]:${_type} = 1}:tau")
@@ -374,10 +373,8 @@ add_multiline_repl_test(tau_constant_reads_before_start-absorbed_read_update
 	TIMEOUT 60 REQUIRES bv)
 
 # Two literals that say the same at every step, whatever was before step 0, are
-# one literal of a term, however each is written. What such a literal asks at
-# step 0 is read conjunct by conjunct, so two ways to write it were two values
-# inside an expression: `=` and `<=` were F for a constant and itself written
-# otherwise. Without the self-check, as a user has it.
+# one literal of a term, however each is written: `=` and `<=` hold both ways for a
+# constant and itself written otherwise. Without the self-check, as a user has it.
 # same_statement_test(<name> <cmd> <verdict> <wrong>)
 function(same_statement_test name cmd verdict wrong)
 	add_repl_test(tau_constant_reads_before_start-same_statement_${name} "${cmd}"
@@ -511,3 +508,19 @@ same_statement_test(control_two_streams "valid ${_holds} = ${_other}" F T)
 same_statement_test(control_complement "valid (${_holds}' ^ ${_other}) = 1" F T)
 same_statement_test(control_always_sometimes
 	"valid ${_holds} = {sometimes o1[t]:sbf = o1[t-1]:sbf}:tau" F T)
+
+# A read before step 0 below a temporal operator inside an always statement
+# leaves step 0 of the statements beside it: a meet is below each of its parts.
+before_start_verdict_test(meet_beside_a_recurring_read_is_below_its_part
+	"valid { always o1[t]:bv[1] = 0 }:tau & { always sometimes o2[t-1]:bv[1] = 1 }:tau <= { always o1[t]:bv[1] = 0 }:tau"
+	T F)
+before_start_verdict_test(meet_beside_a_recurring_read_asks_step_0
+	"sat ({ always o1[t]:bv[1] = 0 }:tau & { always sometimes o2[t-1]:bv[1] = 1 }:tau & { o1[0]:bv[1] = 1 }:tau) != 0"
+	F T)
+before_start_verdict_test(conjunction_with_an_answered_request_asks_step_0
+	"sat ({ (always (o1[t]:bv[1] = 1 || [t > 0])) && (always (o3[t]:bv[1] = 1 -> sometimes o2[t-1]:bv[1] = 1)) }:tau & { o1[0]:bv[1] = 0 }:tau) != 0"
+	F T)
+# control: the meet has a program
+before_start_verdict_test(meet_beside_a_recurring_read_is_not_empty
+	"sat ({ always o1[t]:bv[1] = 0 }:tau & { always sometimes o2[t-1]:bv[1] = 1 }:tau) != 0"
+	T F)
