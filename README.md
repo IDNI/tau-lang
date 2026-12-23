@@ -1313,7 +1313,7 @@ specification it complements: `{ F o1[t] = 0 || F o2[t-1] = 0 }:tau'` holds
 the programs that, on some input sequence, keep `o1[t] != 0` from step 0 and
 `o2[t-1] != 0` from step 1, and it is disjoint from `{ F o1[t] = 0 }:tau`. The symmetric difference `x ^ y` (and so
 `x = y`) is `(x & y') | (x' & y)` for such constants, and `x = 1` is
-`x' = 0`. A constant as written keeps one start for the always
+`x' = 0`. Over finite traces a constant as written keeps one start for the always
 statements of each of its clauses, and a formula keeps the older start of
 its clauses (see
 [Reads before step 0](#reads-before-step-0-and-the-explicit-command)).
