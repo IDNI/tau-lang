@@ -575,3 +575,35 @@ add_repl_test(constant_solve-control_comparison_of_a_constant_beside_a_temporal_
 	"%1: T\n"
 	FAIL_REGEX "%1: F|rror|could not be decided|UNKNOWN|Assertion|Segmentation fault|terminate called"
 	NO_TRACE REQUIRES ltlsynt bv)
+
+# A condition on a constant written beside the always statement, as the
+# normal form keeps it: `(always A) && <:c> = {2}`. The step formula of that
+# clause kept the always inside, its condition on c was one no elimination
+# decides, and a run realizable answers T for was refused (UNKNOWN).
+set(_undecided "UNKNOWN|rror|could not be decided|Assertion|Segmentation fault|terminate called")
+add_repl_test(constant_solve-condition_beside_always_runs
+	"run 2 steps (always o1[t]:bv[2] = <:c>:bv[2]) && <:c>:bv[2] = {2}:bv[2]"
+	"o1\\[0\\] := 2.*o1\\[1\\] := 2" FAIL_REGEX "${_undecided}" REQUIRES bv)
+# the least value that meets the condition, whatever the input
+add_raw_repl_test(constant_solve-condition_beside_always_with_an_input
+	"printf 'run 2 steps (always (i1[t]:bv[1] = 1 -> o1[t]:bv[2] = <:c>:bv[2])) && <:c>:bv[2] > {1}:bv[2]\\n1\\n1\\n' | ${TAU_RUN}"
+	"<:c>:bv\\[2\\] := { 2 }.*o1\\[0\\] := 2.*o1\\[1\\] := 2"
+	FAIL_REGEX "${_undecided}" REQUIRES bv)
+# a type with no order of its values: some value other than 0
+add_repl_test(constant_solve-condition_beside_always_sbf
+	"run 2 steps (always o1[t]:sbf = <:c>:sbf) && <:c>:sbf != 0"
+	"o1\\[0\\] := .*o1\\[1\\] := " FAIL_REGEX "${_undecided}|o1\\[[01]\\] := 0" REQUIRES sbf)
+# beside a fixed step it ran, after the same UNKNOWN lines
+add_repl_test(constant_solve-condition_beside_always_and_a_fixed_step
+	"run 2 steps (always o1[t]:bv[2] = <:c>:bv[2]) && o2[1]:bv[1] = 1 && <:c>:bv[2] = {2}:bv[2]"
+	"o1\\[0\\] := 2.*o1\\[1\\] := 2" FAIL_REGEX "${_undecided}" REQUIRES bv)
+# In an update it ended the running program, whose streams the update does
+# not name. The program goes on, and o2 takes the constant's value.
+add_raw_repl_test(constant_solve-condition_beside_always_in_an_update
+	"printf 'run 3 steps (always u[t]:tau = i0[t]:tau) && (always o1[t]:bv[2] = {3}:bv[2])\\n(always o2[t]:bv[2] = <:d>:bv[2]) && <:d>:bv[2] > {1}:bv[2]\\nF\\nF\\n' | ${TAU_RUN}"
+	"o1\\[2\\] := 3.*o2\\[2\\] := 2"
+	FAIL_REGEX "${_undecided}" REQUIRES bv tau)
+# CONTROL: no value of c meets both.
+add_repl_test(constant_solve-control_condition_beside_always_contradicts
+	"realizable (always (o1[t]:bv[2] = <:c>:bv[2] && o1[t]:bv[2] != {2}:bv[2])) && <:c>:bv[2] = {2}:bv[2]"
+	"%1: F\n" FAIL_REGEX "%1: T|${_undecided}" NO_TRACE REQUIRES bv)

@@ -518,7 +518,8 @@ under `ltl-semantics infinite` (a circuit follows a strategy over infinite trace
 The circuit is the strategy of the [direct fixpoint route](#direct-fixpoint-route):
 a latch for each bit of the number of its state and for each earlier value it
 reads, and a gate for each node of the decision diagrams of its functions. Its
-inputs and outputs are the input and output streams by name. For example, the
+inputs and outputs are the input and output streams by name; an output whose
+constraint holds for every value is 0. For example, the
 circuit of `G(o1[t]:bv[1] = i1[t]:bv[1] * i2[t]:bv[1])` is one gate:
 
 ```
@@ -5241,8 +5242,11 @@ where `stream_name` is the name of the stream, `type` is a supported type (`tau`
 an output stream, and `stream` is either `console` (meaning that the stream
 reads/outputs values from/to the console) or `file(file_name)` which denotes the
 file from/into which to read/write (always in double quotes, as in `file("log.tau")`; a file name
-holds no `"`, so several file stream definitions fit on one line). The first read of an
-input file takes its first row, and each step after it has a row of its own,
+holds no `"`, so several file stream definitions fit on one line). The first row of an
+input file is that of the first step at which the specification (or the update that brings
+the stream) can read the stream, also when the values of this run leave it unread there:
+in `G ([t >= 3] -> (i1[t-1] = 1 -> o1[t] = i2[t]))`, step 2 for `i1` and step 3 for `i2`.
+Each step after it has a row of its own,
 skipped when the step does not read the stream. A step reads a stream only when
 its value can matter at that step or at a later one, so a file needs rows only
 up to the last step that reads it; the run ends at a step that reads a stream

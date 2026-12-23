@@ -2048,6 +2048,16 @@ public:
 	/// rules as written (rules_written_).
 	void keep_written_rules(tref applied);
 
+	/// @brief Tell every input stream of the run the first step from @p from
+	/// on at which @p fm reads it, so that the rows of an input file belong
+	/// to the same steps whatever the run plays (first_step_read). A stream
+	/// that has a first step already keeps it. Members of a tuple share
+	/// their rows, which begin at the earliest step that reads one of them.
+	/// @param fm The specification the run is made from, or an update on
+	/// the clock of the run.
+	/// @param from The step @p fm is asked from.
+	void begin_input_rows(tref fm, int_t from);
+
 private:
 	/// Prepare the execution state of one safety clause at step zero.
 	/// The caller owns the streams. A rejected clause lets the caller try
