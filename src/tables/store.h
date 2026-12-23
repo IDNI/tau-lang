@@ -21,9 +21,11 @@
 // The functions of one table come from a family that is closed under
 // composition. They are kept as a tree of partial compositions: block (L, i)
 // is the composition of the functions i*2^L .. (i+1)*2^L - 1 and is built when
-// its last function arrives, so a bulk step costs one composition on average,
-// and the functions after any stamp are covered by at most 2*log2(E) + 2
-// blocks, E being their number.
+// its last function arrives, if both its halves are there. So a bulk step
+// costs one composition on average, and the functions after any stamp are
+// covered by at most 2*log2(E) + 2 blocks, E being their number. A block is
+// kept only while a stored row can still be brought up to date through it:
+// at most one block of each size for each stamp in use, and one more.
 //
 // Nothing in the engine includes this header yet.
 
@@ -93,9 +95,8 @@ struct store_counts {
  * @brief A table: a default row, the keys that differ from it, and the bulk
  * steps not yet applied to the stored rows.
  *
- * A copy shares nothing with the original (a step of one changes nothing in
- * the other); it copies the stored rows, which a representation that is never
- * changed in place would avoid.
+ * A copy shares nothing with the original: a step of one changes nothing in
+ * the other.
  *
  * @tparam Key    A key of the table (the k bits as a number).
  * @tparam Row    The value of one key.
@@ -159,15 +160,21 @@ struct store {
 		size_t level = 0;
 		uint64_t i = now_;
 		put(level, i, s);
-		// two finished neighbours of a level make one block of the next; a
-		// left neighbour that was dropped is older than every stored row,
-		// and then so is the larger block
+		// two finished neighbours of a level make one block of the next. A
+		// left neighbour that is not there (dropped, or never made because
+		// no row was stored) starts before every stored row was written,
+		// and then so does the larger block.
 		while (i % 2 == 1) {
 			const fn* right = block(level, i);
 			const fn* left = block(level, i - 1);
 			if (!left) break;
 			fn both = fam_.compose(*right, *left);
 			++counts_.compositions;
+			// a row that could take the left half takes the larger block
+			// from now on; the right half stays for a row written inside
+			// the larger block
+			blocks_[level].erase(i - 1);
+			if (!needed(level, i)) blocks_[level].erase(i);
 			++level; i /= 2;
 			put(level, i, std::move(both));
 		}
@@ -193,7 +200,8 @@ struct store {
 	const store_counts& counts() const { return counts_; }
 
 	/// Calls @p f(key, row) for every stored key whose row differs from the
-	/// default row, each row up to date. The table is not changed.
+	/// default row, each row up to date. The table is not changed, and @p f
+	/// must not call get, set or bulk of this table.
 	template <typename F>
 	void for_each(F&& f) const {
 		for (const auto& [key, e] : rows_) {
@@ -203,8 +211,7 @@ struct store {
 	}
 
 private:
-	// The stamp must stay with each row. One pending function for the whole
-	// table cannot replace it: see docs/design/tables.md.
+	// The stamp stays with each row (docs/design/tables.md).
 	struct entry { Row row; uint64_t stamp; };
 
 	Family fam_;
@@ -220,9 +227,28 @@ private:
 	store_counts counts_;
 
 	void enter(uint64_t stamp) { ++live_[stamp]; }
+	/// One stored row less carries @p stamp. With the last one go the right
+	/// halves that were kept for this stamp alone.
 	void leave(uint64_t stamp) {
 		auto it = live_.find(stamp);
-		if (it != live_.end() && --it->second == 0) live_.erase(it);
+		if (it == live_.end() || --it->second > 0) return;
+		live_.erase(it);
+		for (size_t level = 0; level < blocks_.size(); ++level) {
+			// the right half, at this level, of the block of the next
+			// level that holds the stamp
+			const uint64_t i = (stamp >> level) | 1;
+			if (((i + 1) << level) <= now_ && !needed(level, i))
+				blocks_[level].erase(i);
+		}
+	}
+
+	/// Whether a stored row takes the block (level, i), i odd, although the
+	/// block of the next level around it is finished: a row written after
+	/// the start of that larger block and not after the start of this one.
+	/// A row written earlier takes the larger block or one around it.
+	bool needed(size_t level, uint64_t i) const {
+		auto it = live_.upper_bound((i - 1) << level);
+		return it != live_.end() && it->first <= (i << level);
 	}
 
 	const fn* block(size_t level, uint64_t i) const {
@@ -249,17 +275,16 @@ private:
 	}
 
 	/// @p row as it is after the bulk functions stamp .. now - 1, taken in
-	/// the largest finished blocks that start where the last one ended.
+	/// the largest blocks that start where the last one ended and end by
+	/// now.
 	template <typename Count>
 	Row walk(Row row, uint64_t stamp, Count&& count) const {
 		while (stamp < now_) {
 			size_t level = 0;
 			while (stamp % (uint64_t(2) << level) == 0
-				&& stamp + (uint64_t(2) << level) <= now_
-				&& block(level + 1, stamp >> (level + 1))) ++level;
-			// a stored row is never older than a function that was
-			// dropped: trim() and bulk() keep every block that starts
-			// at or after the oldest stamp
+				&& stamp + (uint64_t(2) << level) <= now_) ++level;
+			// these are the blocks that bulk(), leave() and trim() keep
+			// for the stamp of a stored row
 			const fn* b = block(level, stamp >> level);
 			assert(b);
 			row = fam_.apply(*b, row);

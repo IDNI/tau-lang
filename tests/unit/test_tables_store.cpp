@@ -42,6 +42,19 @@ struct affine_side {
 	}
 };
 
+// The most blocks a row needs after e bulk steps: 2*floor(log2(e)) + 2.
+size_t most_blocks(uint64_t e) {
+	return e ? 2 * size_t(std::bit_width(e) - 1) + 2 : 0;
+}
+
+// The most blocks a table keeps: for each size one for every stored row and
+// one more.
+template <typename Store>
+bool few_blocks(const Store& st) {
+	return st.blocks_kept()
+		<= (st.size() + 1) * size_t(std::bit_width(st.bulk_steps()));
+}
+
 // A bulk function of the run: now and then a constant ("clear"), and for the
 // affine maps often a small multiplier, so that information is lost.
 template <typename Side>
@@ -79,6 +92,9 @@ bool run(uint64_t seed, uint64_t keys, bool listed, size_t steps, size_t m,
 		return it == oracle.end() ? oracle_default : it->second;
 	};
 	size_t bulks = 0, eager_work = 0;
+	// the number of bulk steps when a key was last read or written; no key
+	// is behind after a constant function
+	std::map<uint64_t, size_t> touched;
 	for (size_t step = 0; step < steps; ++step) {
 		std::vector<uint64_t> named;
 		for (size_t i = 0; i < m; ++i) named.push_back(pick());
@@ -88,16 +104,18 @@ bool run(uint64_t seed, uint64_t keys, bool listed, size_t steps, size_t m,
 		for (uint64_t a : named) {
 			const size_t applied = st.counts().applications;
 			if (st.get(a) != expected(a)) return false;
-			// the functions since a row was written are covered by at
-			// most 2*log2(E)+2 blocks
-			if (st.counts().applications - applied
-				> 2 * size_t(std::bit_width(st.bulk_steps()))) return false;
+			const auto t = touched.find(a);
+			const uint64_t behind = t == touched.end() ? 0
+				: bulks - t->second;
+			if (st.counts().applications - applied > most_blocks(behind))
+				return false;
+			touched[a] = bulks;
 		}
 		if (kind < 5) { // the named rows change, every other key keeps its row
 			for (uint64_t a : named) {
 				const word v = rng() % 3 ? static_cast<word>(rng())
 					: expected(a);
-				st.set(a, v); oracle[a] = v;
+				st.set(a, v); oracle[a] = v; touched[a] = bulks;
 			}
 			const auto after = st.counts();
 			if (after.lookups - before.lookups != m) return false;
@@ -109,12 +127,18 @@ bool run(uint64_t seed, uint64_t keys, bool listed, size_t steps, size_t m,
 			st.bulk(s); ++bulks;
 			for (auto& [a, v] : oracle) v = Side::value(s, v);
 			oracle_default = Side::value(s, oracle_default);
+			if (Side::value(s, 0) == Side::value(s, 0xff)) {
+				// a constant: no row and no function is left
+				if (st.size() != 0 || st.blocks_kept() != 0) return false;
+				touched.clear();
+			}
 			for (uint64_t a : named) {
 				const word v = static_cast<word>(rng());
-				st.set(a, v); oracle[a] = v;
+				st.set(a, v); oracle[a] = v; touched[a] = bulks;
 			}
 		}
 		if (st.default_row() != oracle_default) return false;
+		if (!few_blocks(st)) return false;
 		if (copy_each_step && listed) {
 			// a copy answers for every key and leaves the table as it is
 			auto copy = st;
@@ -131,12 +155,18 @@ bool run(uint64_t seed, uint64_t keys, bool listed, size_t steps, size_t m,
 	// the stored keys, without changing the table
 	std::map<uint64_t, word> seen;
 	st.for_each([&](uint64_t a, word v) { seen[a] = v; });
-	for (const auto& [a, v] : seen) if (v != expected(a)) return false;
-	for (const auto& [a, v] : oracle)
-		if (v != oracle_default && !seen.contains(a)) return false;
+	size_t differ = 0;
+	for (const auto& [a, v] : seen)
+		if (v != expected(a) || v == oracle_default) return false;
+	for (const auto& [a, v] : oracle) if (v != oracle_default) {
+		++differ;
+		if (!seen.contains(a)) return false;
+	}
+	if (seen.size() != differ) return false;
 	for (const auto& [a, v] : oracle) if (st.get(a) != v) return false;
-	// every stored row is up to date now: no bulk function is kept
-	return st.blocks_kept() == 0;
+	// every row has been read: the keys stored are those that differ from
+	// the default row, and no bulk function is kept
+	return st.size() == differ && st.blocks_kept() == 0;
 }
 
 } // namespace
@@ -208,6 +238,82 @@ TEST_SUITE("tables::store") {
 		CHECK( st.get(1) == 0xf0 );
 		CHECK( st.counts().applications - applied <= 2 * 7 + 2 );
 		CHECK( st.blocks_kept() == 0 );
+	}
+
+	TEST_CASE("a row read after many bulk steps") {
+		// p + 1 at every bulk step; key 0 is written first and read last
+		store<uint64_t, uint64_t, affine_maps<uint64_t>> st(0);
+		uint64_t steps = 0;
+		st.set(0, 7);
+		for (uint64_t gap : { 1, 2, 3, 7, 100, 1000, 2625, 7212, 20000 }) {
+			st.set(gap, 5);
+			for (uint64_t i = 0; i < gap; ++i) st.bulk({ 1, 1 });
+			steps += gap;
+			CHECK( few_blocks(st) );
+			const size_t applied = st.counts().applications;
+			CHECK( st.get(gap) == 5 + gap );
+			CHECK( st.counts().applications - applied <= most_blocks(gap) );
+			CHECK( few_blocks(st) );
+		}
+		CHECK( st.size() == 10 );
+		const size_t applied = st.counts().applications;
+		CHECK( st.get(0) == 7 + steps );
+		CHECK( st.counts().applications - applied <= most_blocks(steps) );
+		// the other rows were read at different steps and are behind
+		for (uint64_t gap : { 1, 2, 3, 7, 100, 1000, 2625, 7212 })
+			CHECK( st.get(gap) != st.default_row() );
+		CHECK( st.blocks_kept() == 0 );
+	}
+
+	TEST_CASE("a row that is never read keeps few bulk functions") {
+		store<uint64_t, word, boolean_functions<word>> st(0);
+		st.set(1, 0xf0);
+		for (int i = 0; i < 1 << 16; ++i) st.bulk({ 0x01, 0xfe }); // p ^ 1
+		CHECK( st.blocks_kept() == 1 );     // one block of all 2^16
+		for (int i = 0; i < 34465; ++i) st.bulk({ 0x01, 0xfe });
+		// a row written before the first bulk step: one block for each 1
+		// in the number of bulk steps
+		CHECK( st.bulk_steps() == 100001 );
+		CHECK( st.blocks_kept() == size_t(std::popcount(st.bulk_steps())) );
+		st.set(2, 0x0f);                    // written after an odd number
+		for (int i = 0; i < 4321; ++i) st.bulk({ 0x01, 0xfe });
+		CHECK( few_blocks(st) );
+		size_t applied = st.counts().applications;
+		CHECK( st.get(1) == 0xf0 );
+		CHECK( st.counts().applications - applied
+			== size_t(std::popcount(st.bulk_steps())) );
+		applied = st.counts().applications;
+		CHECK( st.get(2) == 0x0e );
+		CHECK( st.counts().applications - applied <= most_blocks(4321) );
+		CHECK( st.blocks_kept() == 0 );
+	}
+
+	TEST_CASE("rows that are read often beside one that is never read") {
+		// p + 1 at every bulk step. Key 0 is written first and read last;
+		// the keys 1 .. 3 are read and written again every few steps, so
+		// their stamps come and go.
+		store<uint64_t, uint64_t, affine_maps<uint64_t>> st(0);
+		const uint64_t base = 1000000;
+		st.set(0, base);
+		uint64_t steps = 0;
+		uint64_t value[4] = { 0, 0, 0, 0 }, since[4] = { 0, 0, 0, 0 };
+		bool right = true, few = true;
+		for (uint64_t round = 0; round < 4000; ++round) {
+			const uint64_t k = 1 + round % 3;
+			if (value[k] && st.get(k) != value[k] + (steps - since[k]))
+				right = false;
+			value[k] = base + round; since[k] = steps;
+			st.set(k, value[k]);
+			for (uint64_t i = 0; i < 1 + round % 5; ++i) st.bulk({ 1, 1 });
+			steps += 1 + round % 5;
+			if (!few_blocks(st)) few = false;
+		}
+		CHECK( right );
+		CHECK( few );
+		CHECK( st.size() == 4 );
+		const size_t applied = st.counts().applications;
+		CHECK( st.get(0) == base + steps );
+		CHECK( st.counts().applications - applied <= most_blocks(steps) );
 	}
 
 	TEST_CASE("a copy shares nothing with the original") {
