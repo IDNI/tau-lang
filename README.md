@@ -2968,7 +2968,8 @@ An `always` body that reads its own step alone, such as
 inputs, arithmetic and uninterpreted constants included, also beside fixed
 positions (`o1[0] = 0`). No step bears on another there, so the fixed positions
 and one step of each stretch between the numerals of the time constraints tell
-whether it can be kept. It is slow only together with a `sometimes`.
+whether it can be kept. A body that reads both an earlier step and an input is
+still built step by step up to its last numeral, so a far one starts slowly.
 
 A decision answers T or F, or an error that names why it gives no verdict: a
 refusal with its reason, the user's error, an internal error (an `ltlsynt`
