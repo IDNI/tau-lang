@@ -326,6 +326,12 @@ foreach(_at "back|t-1" "ahead|t+1")
 		TAU_LTL_SEMANTICS=finite)
 endforeach()
 
+# a time constraint in the body is a truth value where two rounds are compared
+foreach(_sem finite infinite)
+	add_repl_test(ltl_finite_kept_reads-recurrence_with_a_time_constraint_${_sem}
+		"set ltl-semantics ${_sem}. r[n](x:sbf) := r[n-1](x) && ([t < 1] || o1[t]:sbf = x). r[0](x:sbf) := T. sat (G r(1)) && o1[0]:sbf = 0. sat (G r(1)) && o1[1]:sbf = 0"
+		"%1: T[\r\n].*%2: F[\r\n]" REQUIRES ltlsynt)
+endforeach()
 kept_read_test(recurrence_argument_of_a_function_now
 	"f(y:sbf) := o3[t]:sbf & y. r[n](x:sbf) := r[n-1](x) && x = x. r[0](x:sbf) := T. sat G r(f(1))" T)
 
