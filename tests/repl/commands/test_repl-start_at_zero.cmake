@@ -234,6 +234,15 @@ _zero_nested(three_deep_unmet
 # an equivalence of two of them
 _zero_nested(equivalence
 	"valid (G (([t > 0] && o1[t-1]:bv[1] = 1) -> F (o2[t]:bv[1] = 1))) <-> !(F (([t > 0] && o1[t-1]:bv[1] = 1) && G (o2[t]:bv[1] = 0)))" T F)
+# a statement that reads ahead only keeps its start under an equivalence and a
+# choice: o1 is 0 at step 0 and 1 from step 1 on, so neither side holds
+set(_zero_once_0 "o1[0]:bv[1] = 0 && (always ([t > 0] -> o1[t]:bv[1] = 1))")
+_zero_nested(equivalence_reads_ahead
+	"sat ((always o1[t]:bv[1] = 1) <-> (sometimes o1[t+1]:bv[1] = 0)) && ${_zero_once_0}" T F)
+_zero_nested(choice_reads_ahead
+	"sat ((always o1[t]:bv[1] = 1) ? (sometimes o1[t+1]:bv[1] = 0) : (sometimes o1[t+1]:bv[1] = 0)) && ${_zero_once_0}" F T)
+_zero_nested(choice_reads_ahead_negated
+	"sat ((always o1[t]:bv[1] = 1) ? (sometimes o1[t+1]:bv[1] = 0) : !(sometimes o1[t+1]:bv[1] = 0)) && ${_zero_once_0}" T F)
 # sat and valid give the verdict every value of the missing sample gives
 _zero_nested(valid_for_every_value
 	"valid (G (o1[t]:bv[1] = 1 && F (o2[t-1]:bv[1] = 1))) -> (G (o1[t]:bv[1] = 1))" T F)

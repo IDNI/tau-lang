@@ -5972,7 +5972,19 @@ result<tref> start_reads_at_zero(tref fm,
 			"calls out",
 			{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
 	}
-	if (K == 0) return r.with_value(fm);
+	if (K == 0) {
+		// A statement delayed by a forward reference keeps its start by a
+		// literal, which holds only where `&&`, `||` and `!` join the
+		// statements (pin_written_warm_ups).
+		const bool apart = max_forward_offset<node>(fm) > 0
+			&& tau::get(fm).find_top([](tref n) {
+				const auto& t = tau::get(n);
+				return (t.child_is(tau::wff_equiv)
+						|| t.child_is(tau::wff_xor)
+						|| t.child_is(tau::wff_conditional))
+					&& zero_has_temporal<node>(n); });
+		return r.with_value(apart ? zero_nnf<node>(fm, false) : fm);
+	}
 	// The instances below are written out at each of the K steps before
 	// the lookback, and read up to the step K-1 plus the furthest forward
 	// reference: a lookback past zero_start_max_lookback, or a step past
