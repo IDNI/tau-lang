@@ -367,6 +367,15 @@ result<tref> eliminate_quantifiers_over_time(tref fm) {
 		const tref scope = tau::get(n)[0].second();
 		const bool all = tau::get(n).child_is(tau::wff_all);
 		const size_t type = tau::get(var).get_ba_type();
+		// A scope that names the one value it can hold at needs no other
+		// instance: `ex x (x = t && S)` is S at t, and dually for `all`.
+		// Not where t would be read at another step than the quantifier
+		// (moves_witness_out_of_context).
+		const tref body = all
+			? to_nnf<node>(tau::build_wff_neg(scope)) : scope;
+		if (const tref one = ex_subs_based_elimination<node>(var, body);
+			one != body) return all
+				? to_nnf<node>(tau::build_wff_neg(one)) : one;
 		trefs instances;
 		for (tref v = pack_first_value<node>(type); v; ) {
 			// a value is a bf around the constant, which takes the
@@ -399,8 +408,8 @@ result<tref> normalize(tref form) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 	}
 	LOG_TRACE << "normalize/form: " << LOG_FM(form);
-	// Widening reads only a bare constant, so complements go into the
-	// constants first.
+	// Widening reads a constant as one, so the constants are merged first;
+	// a complement whose bits depend on the width waits for the pass.
 	form = fuse_constants<node>(form);
 	// Callers outside normalize_with_temp_simp pass formulas nobody widened
 	// (is_tau_impl's arguments, a fixed point step). The pass is
@@ -735,6 +744,9 @@ result<tref> normalize_temporal_quantifiers(tref fm) {
 		fm = norm(fm);
 		if (r.has_error()) return r;
 		if (tau::get(fm).find_top(is_ltl_op_node)) {
+			// what another member of its chain implies goes all the same
+			if (streams_read_step_t_only<node>(fm))
+				fm = absorb_temporal_layer<node>(fm);
 			LOG_DEBUG << "Formula has LTL operators, which keep"
 				" their own temporal scope: temporal layer left as is";
 			LOG_TRACE << "normalize_temporal_quantifiers/res: "
@@ -864,6 +876,8 @@ tref eliminate_functional_quantifiers(tref fm) {
 		return tau::build_variable(name, tau::get(var).get_ba_type());
 	};
 	auto is_non_boolean = [](tref n) {
+		// a Boolean function of terms is as Boolean as they are
+		if (tau::get(n).child_is(tau::application)) return false;
 		switch (tau::get(n).get_type()) {
 		case tau::bf_ref: case tau::bf_add: case tau::bf_sub:
 		case tau::bf_mul: case tau::bf_div: case tau::bf_mod:
@@ -918,6 +932,40 @@ tref eliminate_functional_quantifiers(tref fm) {
 	return res;
 }
 
+/** @internal @copydoc decide_closed_functional_parts @endinternal */
+template <NodeType node>
+tref decide_closed_functional_parts(tref fm) {
+	using tau = tree<node>;
+	if (!tau::get(fm).find_top(is_functional_quantifier<node>)) return fm;
+	// the widest closed parts: a closed scope is asked whole, not the
+	// atoms in it
+	auto closed_part = [](tref n) {
+		return (is_child_quantifier<node>(n) || is_atomic_fm<node>(n))
+			&& get_free_vars<node>(n).empty()
+			&& tau::get(n).find_top(is_functional_quantifier<node>)
+			&& !tau::get(n).find_top([](tref m) {
+				return is_temporal_quantifier<node>(m)
+					|| tau::get(m).is(tau::capture); });
+	};
+	subtree_map<node, tref> decided;
+	for (tref part : tau::get(fm).select_top(closed_part)) {
+		auto answer = pack_decide_closed<node>(
+			anti_prenexing::ask_detail::owning_type<node>(part), part);
+		// The normal form is asked for, not a verdict: a part its owner
+		// cannot read stays as it is, and a decision that needs the
+		// verdict reports the cause.
+		if (answer.has_error()) {
+			LOG_DEBUG << "A closed part over a functional quantifier "
+				"is left: " << answer.report();
+			continue;
+		}
+		if (const std::optional<bool> v = std::move(answer)
+			.value_or(std::nullopt))
+				decided.emplace(part, *v ? tau::_T() : tau::_F());
+	}
+	return decided.empty() ? fm : rewriter::replace<node>(fm, decided);
+}
+
 // Assumes that the formula passed does not have temporal quantifiers
 /// The UNKNOWN message recorded when a normalization passes its
 /// `normalize-timeout` budget.
@@ -941,8 +989,8 @@ result<tref> normalize_non_temp(tref fm) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 	}
 	LOG_TRACE << "normalize_non_temp/fm: " << LOG_FM(fm);
-	// Widening reads only a bare constant, so complements go into the
-	// constants first.
+	// Widening reads a constant as one, so the constants are merged first;
+	// a complement whose bits depend on the width waits for the pass.
 	fm = fuse_constants<node>(fm);
 	// Widen before the cache lookup, so a cached result is keyed on the
 	// widened formula; a BA's own width-cap violation returns nullptr
@@ -969,6 +1017,9 @@ result<tref> normalize_non_temp(tref fm) {
 	std::string cut_off;
 	{
 		auto sg = r.open("anti_prenex");
+		// The atoms are widened: from here on they are computed at the
+		// width of their types.
+		[[maybe_unused]] pack_own_width_scopes<node> own_widths;
 		auto pushed = pack_ask_over_carriers<node>(fm, [](tref asked) {
 			return anti_prenexing::anti_prenex<node>(asked); });
 		for (const auto& n : pushed.report().nodes()) {
@@ -983,7 +1034,11 @@ result<tref> normalize_non_temp(tref fm) {
 			}
 		}
 		TAU_TRY(result, std::move(pushed));
+		result = decide_closed_functional_parts<node>(result);
 	}
+	result = off_marked_as<node>(fm, result);
+	// ... and keep that width for the passes that read them again
+	TAU_TRY(result, pack_pin_atom_widths<node>(result));
 	LOG_DEBUG << "Quantifiers pushed and eliminated: " << LOG_FM(result);
 	// NOTE: Do NOT add `tau::reget` here. It strips the explicit bitwidth
 	// subtype from BV-typed nodes (io_vars and BV constants), causing
@@ -1649,7 +1704,8 @@ unresolved_call_readings<node> read_unresolved_calls(tref n1, tref n2) {
 	auto is_call = [](tref n) {
 		const auto& t = tau::get(n);
 		return (t.is(tau::bf) || t.is(tau::wff)) && t.children_size() == 1
-			&& (t[0].is(tau::bf_ref) || t[0].is(tau::wff_ref));
+			&& (t[0].is(tau::bf_ref) || t[0].is(tau::wff_ref))
+			&& !t[0].child_is(tau::application);
 	};
 	trefs calls;
 	{
@@ -2794,8 +2850,8 @@ result<tref> normalize_with_temp_simp(tref fm) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 	}
 	LOG_TRACE << "normalize_with_temp_simp/fm: " << LOG_FM(fm);
-	// Widening reads only a bare constant, so complements go into the
-	// constants first.
+	// Widening reads a constant as one, so the constants are merged first;
+	// a complement whose bits depend on the width waits for the pass.
 	fm = fuse_constants<node>(fm);
 	// Widen right after, before anything else runs; a BA's own width-cap
 	// violation returns nullptr and must propagate rather than crash
@@ -3955,7 +4011,8 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 		const auto& t = tau::get(n);
 		return t.has_child()
 			&& ((t.is(tau::wff) && t[0].is(tau::wff_ref))
-				|| (t.is(tau::bf) && t[0].is(tau::bf_ref)));
+				|| (t.is(tau::bf) && t[0].is(tau::bf_ref)
+					&& !t[0].child_is(tau::application)));
 	};
 	// A rule head whose parameters are distinct variables (`g[n](x)`, not
 	// `g[n](0)`)
@@ -4904,7 +4961,9 @@ result<tref> bf_normalizer_without_rec_relation(tref bf) {
 
 	// The passes below read a fex or fall as an atom and replace it through
 	// binders; an unfolding can bring in a new one.
-	bf = eliminate_functional_quantifiers<node>(bf);
+	// The constants of a Boolean operator below an arithmetic one are merged
+	// first, so that the arithmetic folds: `{4} / ({1} ^ {2})` is `{1}`.
+	bf = fuse_constants<node>(eliminate_functional_quantifiers<node>(bf));
 	bf = syntactic_path_simplification<node>(bf);
 	TAU_TRY(tref reduced, bf_reduced_dnf<node>(bf));
 	LOG_DEBUG << "Reduced DNF of the Boolean function: " << LOG_FM(reduced);
@@ -4914,8 +4973,8 @@ result<tref> bf_normalizer_without_rec_relation(tref bf) {
 			return result<tref>(syntactic_path_simplification<node>(n));
 		},
 		[](tref n) -> result<tref> {
-			return bf_reduced_dnf<node>(
-				eliminate_functional_quantifiers<node>(n));
+			return bf_reduced_dnf<node>(fuse_constants<node>(
+				eliminate_functional_quantifiers<node>(n)));
 		}));
 
 	LOG_TRACE << "bf_normalizer_without_rec_relation/expanded: "
@@ -4978,6 +5037,135 @@ result<tref> normalizer(tref fm) {
 	if (rule_counting) flush_rule_counts<node>(r.report());
 	DBG(assert(r.is_well_formed());)
 	return r;
+}
+
+// The names of the output streams and of the uninterpreted constants in @p fm.
+template <NodeType node>
+static trefs outputs_and_constants_of(tref fm) {
+	using tau = tree<node>;
+	trefs found;
+	auto f = [&found](tref n) {
+		if (tau::get(n).is(tau::io_var) && is_output_var<node>(n)) {
+			found.push_back(tau::trim(n));
+			return false;
+		} else if (is_uconst<node>(n)) {
+			found.push_back(n);
+			return false;
+		}
+		return true;
+	};
+	pre_order<node>(fm).visit_unique(f);
+	return found;
+}
+
+/** @internal @copydoc parts_by_outputs @endinternal */
+template <NodeType node>
+std::vector<trefs> parts_by_outputs(const trefs& clauses) {
+	// The part of a clause is the first clause it is connected with.
+	std::vector<size_t> part(clauses.size());
+	auto find = [&part](size_t i) {
+		while (part[i] != i) i = part[i] = part[part[i]];
+		return i;
+	};
+	subtree_unordered_map<node, size_t> named_in;
+	std::vector<bool> names_none(clauses.size(), false);
+	size_t first_naming = clauses.size();
+	for (size_t i = 0; i < clauses.size(); ++i) {
+		part[i] = i;
+		const trefs names = outputs_and_constants_of<node>(clauses[i]);
+		names_none[i] = names.empty();
+		if (!names.empty()) first_naming = std::min(first_naming, i);
+		for (tref name : names) {
+			const auto [it, fresh] = named_in.emplace(name, i);
+			if (fresh) continue;
+			const size_t a = find(i), b = find(it->second);
+			part[std::max(a, b)] = std::min(a, b);
+		}
+	}
+	std::vector<trefs> parts;
+	std::vector<size_t> index(clauses.size(), clauses.size());
+	for (size_t i = 0; i < clauses.size(); ++i) {
+		size_t p = names_none[i] ? first_naming : find(i);
+		if (p == clauses.size()) p = 0; // no clause names any
+		if (index[p] == clauses.size()) {
+			index[p] = parts.size();
+			parts.emplace_back();
+		}
+		parts[index[p]].push_back(clauses[i]);
+	}
+	return parts;
+}
+
+/** @internal @copydoc clauses_behind_guard @endinternal */
+template <NodeType node>
+trefs clauses_behind_guard(tref body) {
+	using tau = tree<node>;
+	trefs guards, guarded;
+	for (tref d : get_dnf_wff_clauses<node>(body)) {
+		const bool guard = !tau::get(d).find_top(is<node, tau::io_var>)
+			&& !tau::get(d).find_top(is_uconst<node>);
+		(guard ? guards : guarded).push_back(d);
+	}
+	if (guards.empty() || guarded.size() != 1) return { body };
+	const auto parts = parts_by_outputs<node>(
+		get_cnf_wff_clauses<node>(guarded.front()));
+	if (parts.size() < 2) return { body };
+	const tref guard = tau::build_wff_or(guards);
+	trefs clauses;
+	for (const trefs& part : parts)
+		clauses.push_back(tau::build_wff_or(guard,
+			tau::build_wff_and(part)));
+	return clauses;
+}
+
+/** @internal @copydoc normalizer_keeping_parts @endinternal */
+template <NodeType node>
+result<tref> normalizer_keeping_parts(tref fm) {
+	using tau = tree<node>;
+	result<tref> r;
+	TAU_TRY(tref whole, normalizer<node>(fm));
+	trefs statements, clauses;
+	collect_top_and_conjuncts<node>(fm, statements);
+	for (tref s : statements) {
+		if (!tau::get(s).child_is(tau::wff_always)) {
+			clauses.push_back(s);
+			continue;
+		}
+		for (tref c : get_cnf_wff_clauses<node>(tau::trim2(s)))
+			for (tref guarded : clauses_behind_guard<node>(c))
+				clauses.push_back(tau::build_wff_always(guarded));
+	}
+	const auto parts = parts_by_outputs<node>(clauses);
+	if (parts.size() < 2) return r.with_value(whole);
+	subtree_unordered_map<node, size_t> part_of;
+	for (size_t i = 0; i < parts.size(); ++i)
+		for (tref c : parts[i])
+			for (tref name : outputs_and_constants_of<node>(c))
+				part_of.emplace(name, i);
+	bool joined = false;
+	auto joins = [&](tref n) {
+		if (joined) return false;
+		if (!is_atomic_fm<node>(n)) return true;
+		std::optional<size_t> part;
+		for (tref name : outputs_and_constants_of<node>(n)) {
+			const auto it = part_of.find(name);
+			if (it == part_of.end()) continue;
+			if (part && *part != it->second) joined = true;
+			part = it->second;
+		}
+		return false;
+	};
+	pre_order<node>(whole).visit_unique(joins);
+	if (!joined) return r.with_value(whole);
+	LOG_DEBUG << "The normal form names an output of one part in another, "
+		"so each part is normalized on its own: " << LOG_FM(whole);
+	trefs normalized;
+	for (const trefs& part : parts) {
+		TAU_TRY(tref n, normalizer<node>(tau::build_wff_and(part)));
+		normalized.push_back(n);
+	}
+	return r.with_value(flatten_always_conjuncts<node>(
+		tau::build_wff_and(normalized)));
 }
 
 /** @internal @copydoc normalize_or_keep @endinternal */

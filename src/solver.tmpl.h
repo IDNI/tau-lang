@@ -35,10 +35,20 @@ namespace idni::tau_lang {
  * C = {G o1[t-1]:sbf = 1}:tau was a nonzero value to it, so that it built
  * C for a value asked to be below C, and a value of 0 for one asked to be
  * nonzero. Every other value keeps its mark.
+ *
+ * A tau value that is an expression keeps its term through the reduction,
+ * also when it is empty, and holds every operand it was computed from. It
+ * is replaced by its shorter form (base_ba_dispatcher::computed_value): 0
+ * when it is, for the same reason, and otherwise the expression with fewer
+ * literals, as the values of a system are computed from each other and
+ * would grow with every step.
+ *
+ * @param computed False for a value written in the system that a variable
+ * takes as it is (solved_value), which is not replaced.
  * @endinternal
  */
 template <NodeType node>
-result<tref> solver_reduce(tref t) {
+result<tref> solver_reduce(tref t, bool computed = true) {
 	result<tref> r;
 	TAU_TRY(tref reduced, bf_reduce_canonical<node>()(t));
 	if constexpr (!pack_has_tau_ba_v<node>) return r.with_value(reduced);
@@ -51,11 +61,16 @@ result<tref> solver_reduce(tref t) {
 		{
 			if (!tau::get(b).is(tau::bf)) continue;
 			const auto& leaf = tau::get(b)[0];
-			auto value = node::ba::marked_syntactic_value(
-				leaf.get_ba_constant());
-			if (!value) continue;
 			const size_t type = leaf.get_ba_type();
-			folded.emplace(b, *value ? tau::_1(type) : tau::_0(type));
+			const auto constant = leaf.get_ba_constant();
+			auto shorter = computed ? node::ba::computed_value(constant)
+				: std::nullopt;
+			auto value = node::ba::marked_syntactic_value(
+				shorter ? *shorter : constant);
+			if (value) folded.emplace(b,
+				*value ? tau::_1(type) : tau::_0(type));
+			else if (shorter) folded.emplace(b, tau::get(tau::bf,
+				tau::get_ba_constant(*shorter, type)));
 		}
 		if (folded.empty()) return r.with_value(reduced);
 		TAU_TRY(tref refolded, bf_reduce_canonical<node>()(
@@ -90,6 +105,21 @@ result<bool> reduced_is_zero(tref t) {
 		|| term.find_top(is_child<node, tau::variable>))
 			return r.with_value(false);
 	return minterm_is_zero<node>(term);
+}
+
+/**
+ * @internal
+ * @brief The value @p t reduced (solver_reduce) for a variable to take. A
+ * constant of the system alone is taken as written: a stream that copies a
+ * tau value holds that value, also one that is 0 or 1 by a law of Boolean
+ * algebras or by a decision.
+ * @endinternal
+ */
+template <NodeType node>
+result<tref> solved_value(tref t) {
+	const auto& v = tree<node>::get(t);
+	return solver_reduce<node>(t, !(v.is(tree<node>::bf)
+		&& v.child_is(tree<node>::ba_constant)));
 }
 
 /**
@@ -161,7 +191,7 @@ result<std::optional<solution<node>>> find_solution(equality eq,
 			}
 			else {
 				TAU_TRY(substitution[vars[0]],
-					solver_reduce<node>(mode
+					solved_value<node>(mode
 						== solver_mode::maximum
 					? rewriter::replace<node>(
 						(~tau::get(g)).get(),
@@ -181,7 +211,7 @@ result<std::optional<solution<node>>> find_solution(equality eq,
 		if (restricted) {
 			//solution.insert(restricted.value().begin(), restricted.value().end());
 			TAU_TRY(substitution[vars[0]],
-				solver_reduce<node>(
+				solved_value<node>(
 				mode == solver_mode::maximum
 					? rewriter::replace<node>(
 						(~tau::get(g)).get(),
@@ -1447,8 +1477,9 @@ result<std::optional<tref>> atomless_choose_value_ledger(
 		TAU_TRY(tref not_v, red_not(v));
 		TAU_TRY(region, red_and(region, not_v));
 	}
-	if (tau::get(region).equals_0())
-		return r.with_value(std::nullopt); // real check
+	// (an empty expression over tau constants keeps its form, decide_zero)
+	TAU_TRY(bool no_region, decide_zero(tau::get(region)));
+	if (no_region) return r.with_value(std::nullopt); // real check
 
 	// atomless_bad_splitter needs a ba_constant child, which the literal-1
 	// sentinel (region on this run's very first mint) lacks; use
@@ -1457,16 +1488,19 @@ result<std::optional<tref>> atomless_choose_value_ledger(
 	tref x = nullptr;
 	if (tau::get(region).equals_1()) x = options.splitter_one;
 	else { TAU_TRY(x, atomless_bad_splitter<node>(region)); }
-	if (!x || tau::get(x).equals_0())
-		return r.with_value(std::nullopt); // real check
+	if (!x) return r.with_value(std::nullopt);
+	TAU_TRY(bool no_value, decide_zero(tau::get(x)));
+	if (no_value) return r.with_value(std::nullopt); // real check
 	TAU_TRY(tref not_x, red_not(x));
 	TAU_TRY(tref rest, red_and(region, not_x));
-	if (tau::get(rest).equals_0())
+	TAU_TRY(bool no_rest, decide_zero(tau::get(rest)));
+	if (no_rest)
 		return r.with_value(std::nullopt); // not a proper split (see atomless_bad_splitter)
 
 	for (tref v : external) { // real checks, category (b) only
 		TAU_TRY(tref common, red_and(x, v));
-		if (!tau::get(common).equals_0())
+		TAU_TRY(bool apart, decide_zero(tau::get(common)));
+		if (!apart)
 			return r.with_value(std::nullopt);
 	}
 
@@ -1740,8 +1774,17 @@ result<std::optional<tref>> atomless_choose_value(
 	auto red_not = [&](tref a) {
 		return reduce((~tau::get(a)).get());
 	};
+	// Whether a ground value is 0. An expression over tau constants keeps
+	// its form when it is empty (`A & A'`, tau_ba::term), so the form of
+	// the reduced value does not say it is nonzero: its own zero test does.
+	auto is_zero = [&](tref t) -> bool {
+		if (failed) return false;
+		auto z = r.merge_take(decide_zero(tau::get(t)));
+		if (!z) return failed = true, false;
+		return *z;
+	};
 
-	// Per-call memo for red_and(a,b)==0 (containment/overlap): equals_0() is
+	// Per-call memo for red_and(a,b)==0 (containment/overlap): is_zero is
 	// a fresh Tau-SAT call unless already in the global cache, and
 	// logically-related pairs here reduce to distinct trefs so that cache
 	// misses for them. Keyed on the unordered tref pair, scoped to this
@@ -1776,12 +1819,12 @@ result<std::optional<tref>> atomless_choose_value(
 			z = *d;
 			if (check_overlap_bdd) {
 				++overlap_intersections_built;
-				if (tau::get(red_and(a, b)).equals_0() != z)
+				if (is_zero(red_and(a, b)) != z)
 					++overlap_bdd_disagreements;
 			}
 		} else {
 			++overlap_intersections_built;
-			z = tau::get(red_and(a, b)).equals_0();
+			z = is_zero(red_and(a, b));
 		}
 		and_zero_memo.emplace(key, z);
 		return z;
@@ -1817,9 +1860,9 @@ result<std::optional<tref>> atomless_choose_value(
 
 	for (const auto& [c0, c1] : cofactors) {
 		if (failed) return r;
-		bool c1_side = !tau::get(c1).equals_0();
+		bool c1_side = !is_zero(c1);
 		tref b = c1_side ? c1 : c0;
-		if (tau::get(b).equals_0()) {
+		if (!c1_side && is_zero(b)) {
 			LOG_DEBUG << "Cofactor pair (0, 0), no value of " << LOG_FM(var)
 				<< " satisfies the row";
 			return r.with_value(std::nullopt); // (0,0) row: not satisfiable
@@ -1875,7 +1918,7 @@ result<std::optional<tref>> atomless_choose_value(
 			tref c = red_and(b, reps[j]);
 
 			auto try_split = [&](tref s) {
-				if (!s || tau::get(s).equals_0()) return false;
+				if (!s || is_zero(s)) return false;
 				if (is_and_zero(c, red_not(s))) return false;
 				// s <= c <= reps[j], so reps_union is unchanged.
 				DBG(ledger_gen_of.erase(reinterpret_cast<uintptr_t>(reps[j]));)

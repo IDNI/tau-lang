@@ -51,6 +51,16 @@ imply `psi` and have an answer wherever `psi` has one, none keeps `phi` on more 
 An update touches only the parts it shares an output with; the others play on as
 if there had been no update, goals and clocks included.
 
+The parts are those of the text. Which rule belongs to which output is something the
+author wrote, and a normal form does not decide it: `o8 = i2` and `o1 = i2` have the
+normal form `o1 = o8 && o8 = i2`, which is one part, and an update of `o1` would then
+take the rule of `o8` with it. So where the normal form names outputs of two parts in
+one atom, each part is normalized on its own (`normalizer_keeping_parts`). Making the
+normal form name the input instead was the other way. It is a rule about spelling that
+every later rewrite would have to keep, and it does not help where the common term is
+no input. A guard of time constraints around several rules (`[t <= 0] || (A && B)`, as
+the start at step 0 writes it) is given to each of them (`clauses_behind_guard`).
+
 **A part is a list of alternatives, strongest first**, and each step plays the first
 one that has an answer. The operator is this list: "phi and psi", then "psi where phi
 alone had an answer", then "psi". The formula with the guard is never built. Written
@@ -89,7 +99,8 @@ An update written at step s holds from step s+1, which is its own step 0.
 - A read of a step that does not exist (before step 0, or of a stream the run did not
   have) follows the rule of [time.md](time.md): refused when the update depends on it.
 - The run keeps 32 past steps (`revision-history-steps`), so memory stays bounded. An
-  update that reads further back is refused and says so. Past operators of the
+  update that names an older step, `o1[-40]`, is refused and says so (what a lookback
+  such as `o1[t-40]` does is under "What is missing"). Past operators of the
   running specification are carried along as values and need no old steps, except
   those over a future operator.
 
@@ -117,6 +128,18 @@ leaves the revision number alone.
 
 - `phi * psi` implies `psi` at every step, the first ones included.
 - A part the update does not touch is not rebuilt: rebuilding restarts goals.
+- Every normal form a run or an update is read from keeps the parts of its text. A new
+  call of `normalizer` on that way joins them again.
+- No rule of the run pauses because the update looks back. A game keeps every stream for
+  as many steps as the deepest read of any, so an update that looks back past step 0, or
+  past the revision before it, makes the game name steps that no statement asks for. The
+  first are 0 (nothing depends on them, [time.md](time.md)), the second are the values
+  the run played. Starting the game without them instead means its first steps ask no
+  statement at all: every rule is off and no input is read for as long as the update
+  looks back. That is left for a step the run played and no longer keeps.
+- The start of a specification that reads ahead (`always o1[t+2] = 1` runs as
+  `always o1[t] = 1` from step 2 on) stands beside its text. A revision planned before
+  that step writes it into the text, since the game it plays starts at once.
 - `ubt_ctn` (what is played) and `original_spec` (what was written) stay parallel, part
   by part and alternative by alternative.
 - An undecided check is not a refusal. When one candidate is undecided, no weaker one is
@@ -129,8 +152,14 @@ leaves the revision number alone.
 
 ## What is missing
 
-- A body is kept or dropped whole. With `o1 = 1 && o2 = o1` running, the update
-  `o1 = 0` also frees `o2`, although `o2 = o1` would still fit.
+- A body is kept or dropped whole. With `o1 = i2 && o2 = o1` running, the update
+  `o1 = 0` also frees `o2` at the steps with `i2 = 1`, although `o2 = o1` would still fit.
+- A lookback in an update that reaches a step the run no longer keeps, or an input the
+  run did not read, is not refused: the update is applied, and its clause is not kept at
+  the steps that read such a value.
+- In a past operator of an update, a comparison that reads a value the run does not have
+  is taken as false, and a negated one as true, so equivalent spellings can differ. It
+  should be refused when the update depends on it, as everywhere else.
 - A run of a disjunction of `always` statements plays the first one it can keep up and
   forgets the others, so an update cannot fall back to them.
 - The two ways above do not always keep the same amount: the game compares whole

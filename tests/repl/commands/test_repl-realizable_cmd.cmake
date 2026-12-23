@@ -118,11 +118,12 @@ add_repl_test(realizable_cmd-independent_props-nlang_assumed_not_proven
 	REQUIRES ltlsynt)
 # The warning that an nlang output atom is taken as feasible belongs to each
 # query, not to the process: a second query in the same session says it too.
-# Before, it was printed for the first query only.
+# Before, it was printed for the first query only. (The direct fixpoint route
+# decides these without the assumption.)
 add_multiline_repl_test(realizable_cmd-nlang_assumption_warned_in_every_query
 	"taken as feasible.*: T[\r\n].*taken as feasible.*: T[\r\n]"
 	STDIN "realizable G (F (o1[t]:nlang = {the sun is shining}:nlang))\\nrealizable G (F (o2[t]:nlang = {it rains}:nlang))\\nq\\n"
-	ENV TAU_NLANG_PROVIDER= TAU_NLANG_ENDPOINT= TAU_NLANG_MODEL=
+	ENV TAU_LTL_FIXPOINT_ROUTE=off TAU_NLANG_PROVIDER= TAU_NLANG_ENDPOINT= TAU_NLANG_MODEL=
 		TAU_NLANG_API_KEY= OPENAI_API_KEY= ANTHROPIC_API_KEY= TAU_NLANG_EFFORT=
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|: F[\r\n]|Assert|Abort"
 	REQUIRES ltlsynt)
@@ -130,7 +131,7 @@ add_multiline_repl_test(realizable_cmd-nlang_assumption_warned_in_every_query
 add_multiline_repl_test(realizable_cmd-nlang_assumption_warned_single_query
 	"taken as feasible.*: T[\r\n]"
 	STDIN "realizable G (F (o1[t]:nlang = {the sun is shining}:nlang))\\nq\\n"
-	ENV TAU_NLANG_PROVIDER= TAU_NLANG_ENDPOINT= TAU_NLANG_MODEL=
+	ENV TAU_LTL_FIXPOINT_ROUTE=off TAU_NLANG_PROVIDER= TAU_NLANG_ENDPOINT= TAU_NLANG_MODEL=
 		TAU_NLANG_API_KEY= OPENAI_API_KEY= ANTHROPIC_API_KEY= TAU_NLANG_EFFORT=
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|: F[\r\n]|Assert|Abort"
 	REQUIRES ltlsynt)
@@ -285,7 +286,8 @@ add_repl_test(realizable_cmd-fixed_step_under_f-g_agrees
 # construction asked for with ltl-synth-algo chooses how the verdict is
 # found, not the verdict: it is replaced the same way, with a warning. The
 # data game decides this formula, and takes from ltlsynt only the game
-# arena (synthesize_game), so the warning says the game is that of acd.
+# arena (synthesize_game), so the warning says the game is that of acd. (The
+# direct fixpoint route decides it without ltlsynt.)
 set(_overflow "((T U (G (o1[t]:bv[1] = {0}:bv[1]))) || ((G (T U (o1[t]:bv[1] = {1}:bv[1]))) <-> ((T U (o2[t]:bv[1] = {0}:bv[1])) <-> (G (o2[t]:bv[1] = o1[t]:bv[1])))))")
 add_repl_test(realizable_cmd-default_construction_overflow
 	"realizable ${_overflow}" ": T" FAIL_REGEX "UNKNOWN|Error" REQUIRES ltlsynt)
@@ -294,7 +296,8 @@ add_repl_test(realizable_cmd-default_construction_overflow-sat
 add_repl_test(realizable_cmd-default_construction_overflow-lar_falls_back
 	"set ltl-synth-algo lar. realizable ${_overflow}"
 	"with the construction --algo=lar \\(Too many acceptance sets used[^)]*\\), so the game is that of --algo=acd.*%[0-9]+: T"
-	FAIL_REGEX "UNKNOWN|internal error|Error" REQUIRES ltlsynt)
+	FAIL_REGEX "UNKNOWN|internal error|Error"
+	ENV TAU_LTL_FIXPOINT_ROUTE=off REQUIRES ltlsynt)
 # Under a SAT level of ltl-simplification, ltlsynt exits 2 also after a
 # verdict, so the exit code does not tell a construction that gave up; what
 # ltlsynt wrote on stderr does, as above.
@@ -304,7 +307,8 @@ add_repl_test(realizable_cmd-default_construction_overflow-sat_simplification
 add_repl_test(realizable_cmd-default_construction_overflow-lar_falls_back-sat_simplification
 	"set ltl-simplification bwoa-sat. set ltl-synth-algo lar. realizable ${_overflow}"
 	"with the construction --algo=lar \\(Too many acceptance sets used[^)]*\\), so the game is that of --algo=acd.*%[0-9]+: T"
-	FAIL_REGEX "UNKNOWN|internal error|Error" REQUIRES ltlsynt)
+	FAIL_REGEX "UNKNOWN|internal error|Error"
+	ENV TAU_LTL_FIXPOINT_ROUTE=off REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-mixed-simple_sometimes_no_loopback "realizable (sometimes (o1[t]:bv[4] = { 0 } || o2[t] = 0))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-mixed-simple_sometimes_loopback_in_tau "realizable (sometimes ([t > 1] && (o1[t]:bv[4] = { 0 } || o2[t-2] = o2[t])))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-mixed-simple_sometimes_loopback_in_bv "realizable (sometimes ([t > 1] && (o1[t]:bv[4] = o1[t-2] || o2[t] = 0)))." ": T" REQUIRES ltlsynt)

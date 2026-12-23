@@ -565,7 +565,8 @@ typename tree<node>::get_options tau_spec<node>::get_options() const {
 		.context = defs.get_io_context(),
 		.session_type_defs = &type_defs_,
 		.warn_implicit_always = warn_implicit_always_,
-		.check_spec_time = check_time_
+		.check_spec_time = check_time_,
+		.like_applications = &like_applications_
 	};
 }
 template <NodeType node>
@@ -596,6 +597,8 @@ std::pair<bool, std::string> tau_spec<node>::parse_(
 		if (!shaped)
 			return { false, parse_tree_too_deep_message(max_depth) };
 		parsed_[part] = *shaped;
+		like_applications_.merge(
+			products_like_applications(*shaped, input));
 		if (!parsed_[part]) { // this should not happen
 			DBG(assert(parsed_[part] != nullptr);)
 			return { false, "Invalid parse tree" };

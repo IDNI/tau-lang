@@ -18,15 +18,14 @@ get bv-widening
 get bv-max-width
 
 # The zero-divisor query from the end of demo_2.3, modular first. A nonzero
-# 8-bit value can square to zero, since 16 * 16 = 256 wraps to 0 (sat reads the
-# free x as an uninterpreted constant, existentially quantified, and says so):
+# 8-bit value can square to zero, since 16 * 16 = 256 wraps to 0:
 
-sat x:bv[8] * x:bv[8] = {0}:bv[8] && x:bv[8] != {0}:bv[8]
+sat ex x (x:bv[8] * x:bv[8] = {0}:bv[8] && x:bv[8] != {0}:bv[8])
 
 # With widening on, the product is the exact 256, never 0, so no such x:
 
 set bv-widening on
-sat x:bv[8] * x:bv[8] = {0}:bv[8] && x:bv[8] != {0}:bv[8]
+sat ex x (x:bv[8] * x:bv[8] = {0}:bv[8] && x:bv[8] != {0}:bv[8])
 
 # n shows what the option does to a formula. Each operand is zero-extended
 # to the width the product needs (8 + 8 = 16 bits), the multiplication is
@@ -87,8 +86,8 @@ n {16}:bv[8] * {16}:bv[8] + {10}:bv[8] <= {20}:bv[8]
 # an answer. The product here needs 16 bits, and is decided; a product of
 # two bv[40000] values needs 80000:
 
-sat o:bv[8] = x:bv[8] * y:bv[8]
-sat o:bv[40000] = x:bv[40000] * y:bv[40000]
+sat ex o, x, y (o:bv[8] = x:bv[8] * y:bv[8])
+sat ex o, x, y (o:bv[40000] = x:bv[40000] * y:bv[40000])
 
 # The mode reaches executed specifications too (demo_3.4 runs the modular
 # versions of these). A saturating accumulator needs no complement trick
@@ -106,6 +105,6 @@ q
 # which also apply when a specification file is run directly.
 
 set bv-widening off
-sat x:bv[8] * x:bv[8] = {0}:bv[8] && x:bv[8] != {0}:bv[8]
+sat ex x (x:bv[8] * x:bv[8] = {0}:bv[8] && x:bv[8] != {0}:bv[8])
 
 quit

@@ -22,14 +22,14 @@ set(_onf_fail "${TAU_REPL_DEFAULT_FAIL_REGEX}|[Aa]ssert|Aborted|Segmentation|cor
 
 # --- bv: the result has the meaning of the input (F before the fix).
 add_repl_test(onf_inclusion-bv_equation
-	"onf x xy:bv[2]=0. valid (xy:bv[2]=0) <-> %1" "%2: T[\r\n]"
+	"onf x xy:bv[2]=0. n (xy:bv[2]=0) <-> %1" "%2: T[\r\n]"
 	FAIL_REGEX "${_onf_fail}")
 add_repl_test(onf_inclusion-bv_disequation
-	"onf x x:bv[2] & {1}:bv[2] != 0. valid (x:bv[2] & {1}:bv[2] != 0) <-> %1"
+	"onf x x:bv[2] & {1}:bv[2] != 0. n (x:bv[2] & {1}:bv[2] != 0) <-> %1"
 	"%2: T[\r\n]" FAIL_REGEX "${_onf_fail}")
 # both bounds, with a variable on either side.
 add_repl_test(onf_inclusion-bv_both_bounds
-	"onf x x:bv[4] | y = z. valid (x:bv[4] | y = z) <-> %1"
+	"onf x x:bv[4] | y = z. valid all x, y, z ((x:bv[4] | y = z) <-> ((y:bv[4] z' | y' z)x' = 0 && x:bv[4] z' = 0))"
 	"%2: T[\r\n]" FAIL_REGEX "${_onf_fail}")
 # x = y = {1}:bv[2]: 1 & 1 is not 0, and 1 <= 2 as numbers.
 add_repl_test(onf_inclusion-bv_equation_false_instance
@@ -54,11 +54,11 @@ add_repl_test(onf_inclusion-bv_disequation_instance
 # --- controls: the same command where `<=` is inclusion or the two coincide.
 # In bv[1] the order and inclusion are the same relation.
 add_repl_test(onf_inclusion-control_bv1
-	"onf x xy:bv[1]=0. valid (xy:bv[1]=0) <-> %1" "%2: T[\r\n]"
+	"onf x xy:bv[1]=0. n (xy:bv[1]=0) <-> %1" "%2: T[\r\n]"
 	FAIL_REGEX "${_onf_fail}")
 add_repl_test(onf_inclusion-control_sbf
-	"onf x x:sbf | y = z. valid (x:sbf | y = z) <-> %1"
+	"onf x x:sbf | y = z. valid all x, y, z ((x:sbf | y = z) <-> ((y:sbf z' | y' z)x' = 0 && x:sbf z' = 0))"
 	"%2: T[\r\n]" FAIL_REGEX "${_onf_fail}")
 add_repl_test(onf_inclusion-control_sbf_disequation
-	"onf x x:sbf != y. valid (x:sbf != y) <-> %1"
+	"onf x x:sbf != y. n (x:sbf != y) <-> %1"
 	"%2: T[\r\n]" FAIL_REGEX "${_onf_fail}")

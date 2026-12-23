@@ -107,5 +107,5 @@ session_stream_types_case(session_stream_types-internal_streams_of_a_value_fresh
 # as P had become a type name). The first answer is the control.
 session_stream_types_case(stream_direction-refused_type_registers_no_name
 	EXPECT =T "duplicate member in type \\(name=P value=a\\)" =T
-	LINES "sat (P)=0" "type P={a:sbf,a:sbf}" "sat (P)=0"
+	LINES "sat ex P (P)=0" "type P={a:sbf,a:sbf}" "sat ex P (P)=0"
 	FAIL "Unexpected" NO_ERROR_CHECK REQUIRES sbf)

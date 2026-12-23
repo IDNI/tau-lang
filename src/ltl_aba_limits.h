@@ -157,7 +157,7 @@ inline size_t ltl_window_max_paths_param = 0;
 /**
  * @brief Most intersections a program-set expression with a union is
  * decided as, one by one (program_set_intersections); an expression with
- * more, or one with a parameter, is decided as one compiled specification.
+ * more is decided as one compiled specification.
  * A choice of method, not a limit: either way the verdict is the same.
  *
  * Runtime parameter by policy (`--program-set-max-disjuncts`, REPL
@@ -598,6 +598,20 @@ inline bool ltl_finite_reading() {
 	return ltl_finite_decision || ltl_finite_routing();
 }
 
+/// The decisions of compiled sets of programs running on this thread, each one
+/// a program_set_decision_scope.
+inline thread_local size_t program_set_decision_depth = 0;
+
+/// The extent of the decision of a set of programs (program_set.h), whose
+/// formulas are compiled from its operands and are no text of the user.
+struct program_set_decision_scope {
+	program_set_decision_scope() { ++program_set_decision_depth; }
+	~program_set_decision_scope() { --program_set_decision_depth; }
+	program_set_decision_scope(const program_set_decision_scope&) = delete;
+	program_set_decision_scope& operator=(const program_set_decision_scope&)
+		= delete;
+};
+
 /// True while the forward references of a parsed command line are shifted
 /// (get_options::defer_past_forward_shift). shift_forward_references then
 /// leaves as written a formula whose clause with since or trigger reads
@@ -741,6 +755,19 @@ inline thread_local bool start_reads_at_zero_on = false;
 /// past the last one Tau represents is refused (satisfiability's
 /// no_time_point). README "Lookback initialization".
 inline constexpr size_t zero_start_max_lookback = size_t{1} << 14;
+
+/// True while the formula of a constant of type tau is started at step 0
+/// (constant_at_step_zero): a member of a statement that reads a step before
+/// step 0 there, which no time constraint covers, says nothing at that step,
+/// as under the older start of such a constant, and the members beside it are
+/// asked. In a specification such a read refuses the formula.
+inline thread_local bool open_reads_say_nothing = false;
+
+/// How often a start at step 0 (start_reads_at_zero) wrote a statement about a
+/// step before the lookback out. constant_at_step_zero keeps the formula of a
+/// constant as it is when none was: its statements then say all they say from
+/// their deepest lookback on.
+inline thread_local size_t early_steps_written = 0;
 
 /// The extent of a shift that sets start_reads_at_zero_on.
 struct start_reads_at_zero_scope {

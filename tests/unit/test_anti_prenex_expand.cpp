@@ -391,7 +391,7 @@ TEST_CASE("X4: a member proven T makes D T") {
 	check_against_source(got, f);
 	check_resolved(got, f);
 	CHECK(ap::is_negated_equation<node_t>(got));
-	CHECK(matches_wff_mod_and_or(finished(got), "!(z = 0)"));
+	CHECK(matches_wff_mod_and_or(finished(got), "!(z:sbf = 0)"));
 }
 
 TEST_CASE("X5: a case that decides T leaves the later cases unbuilt") {
@@ -577,8 +577,9 @@ TEST_CASE("X12: an atomless case that keeps a binder does not stop the "
 	// the unit's case is its component re-wrapped; the other squeezes
 	// `x·(u ∪ v)`, against which each negative absorbs
 	CHECK(matches_wff_mod_and_or(finished(got),
-		"(ex x ((ex z (x z = 0 && !(z w = 0))) && !(x a = 0))) "
-		"|| (!(u' v' w = 0) && !(a u' v' = 0))"));
+		"(ex x ((ex z (x:sbf & z:sbf = 0 && !(z:sbf & w:sbf = 0))) "
+		"&& !(x:sbf & a:sbf = 0))) || (!(u:sbf' & v:sbf' & w:sbf = 0) "
+		"&& !(a:sbf & u:sbf' & v:sbf' = 0))"));
 }
 
 // --- the case budget ------------------------------------------------------------------

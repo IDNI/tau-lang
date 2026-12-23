@@ -6,13 +6,13 @@ include(add_repl_test)
 
 # qlt: satisfiability verdicts; a qlt value is one rational, so an interval
 # is refused with a hint to qint
-add_repl_test(ba_qlt-sat_neq "sat x : qlt != {0}:qlt" ": T")
-add_repl_test(ba_qlt-unsat "sat x : qlt = {0}:qlt && x : qlt != {0}:qlt" ": F")
+add_repl_test(ba_qlt-sat_neq "sat ex x x : qlt != {0}:qlt" ": T")
+add_repl_test(ba_qlt-unsat "sat ex x (x : qlt = {0}:qlt && x : qlt != {0}:qlt)" ": F")
 add_repl_test(ba_qlt-interval_is_refused "n {(0, 1)}:qlt = x:qlt"
 	"A qlt constant holds one rational. Use qint for sets" FAIL_REGEX "%[0-9]+:" NO_TRACE)
 
 # qint
-add_repl_test(ba_qint-sat "sat x : qint != {0}:qint" ": T")
+add_repl_test(ba_qint-sat "sat ex x (x : qint != {0}:qint)" ": T")
 # GitHub #186: endpoints are exact rationals, so 1/3 and its 16-digit
 # decimal rounding are distinct.
 add_repl_test(ba_qint-exact_endpoints_differ
@@ -85,14 +85,14 @@ add_repl_test(ba_qlt-join_is_refused "n (x:qlt | {1}:qlt) <= {0}:qlt"
 # A bare 0 or 1 in a qlt term is the rational, the value of {0}:qlt and
 # {1}:qlt (it was the empty set and all of Q before, so `x:qlt != 0` was
 # always true).
-add_repl_test(ba_qlt-bare_zero_is_the_rational "sat x:qlt = 0 && x = {0}:qlt" ": T")
-add_repl_test(ba_qlt-bare_zero_is_no_other_rational "sat x:qlt = 0 && x != {0}:qlt" ": F")
+add_repl_test(ba_qlt-bare_zero_is_the_rational "sat ex x (x:qlt = 0 && x = {0}:qlt)" ": T")
+add_repl_test(ba_qlt-bare_zero_is_no_other_rational "sat ex x (x:qlt = 0 && x != {0}:qlt)" ": F")
 add_repl_test(ba_qlt-bare_ends_are_ordered "valid 0:qlt < 1:qlt" ": T")
 add_repl_test(ba_qlt-bare_one_is_the_rational "valid {1}:qlt = 1:qlt" ": T")
-add_repl_test(ba_qlt-neq_zero_is_satisfiable "sat x:qlt != 0" ": T")
+add_repl_test(ba_qlt-neq_zero_is_satisfiable "sat ex x x:qlt != 0" ": T")
 add_repl_test(ba_qlt-neq_zero_has_a_nonzero_witness "solve x:qlt != 0"
 	"x := \\{ [^0 ][^}]* \\}:qlt" FAIL_REGEX "x := \\{ 0 \\}:qlt|Error")
-add_repl_test(ba_qlt-zero_and_not_zero "sat x:qlt = 0 && x:qlt != 0" ": F")
+add_repl_test(ba_qlt-zero_and_not_zero "sat ex x (x:qlt = 0 && x:qlt != 0)" ": F")
 add_repl_test(ba_qlt-neq_zero_stays_a_comparison "n x:qlt != 0"
 	"%[0-9]+: x != \\{ 0 \\}:qlt" FAIL_REGEX "%[0-9]+: [TF]|Error" NO_TRACE)
 add_repl_test(ba_qlt-braced_zero_is_the_rational "n x:qlt != {0}:qlt && x = {0}:qlt"
@@ -567,13 +567,12 @@ add_repl_test(ba_qlt-no_operation_with_qint "n x:qlt < y:qint"
 	NO_FAIL_REGEX NO_TRACE)
 
 # The same input gives the same answer in every session: two constants whose
-# hashes collide are ordered by value, not by which was interned first.
-add_repl_test(ba_qlt-deterministic_after_12
-	"n {12}:qlt. solve x:qlt < {12}:qlt || x < {7018744543/2}:qlt"
-	"x := \\{ 11 \\}:qlt" NO_TRACE)
-add_repl_test(ba_qlt-deterministic_after_7018744543_2
-	"n {7018744543/2}:qlt. solve x:qlt < {12}:qlt || x < {7018744543/2}:qlt"
-	"x := \\{ 11 \\}:qlt" NO_TRACE)
+# hashes collide are ordered by value, not by which was interned first. Any
+# point below the greater bound is a solution; both sessions give one.
+set(_qlt_two_bounds "solve x:qlt < {12}:qlt || x < {7018744543/2}:qlt")
+add_raw_repl_test(ba_qlt-deterministic_whichever_constant_is_first
+	"for c in 12 7018744543/2; do ${TAU_RUN} -c false -e \"n {$c}:qlt. ${_qlt_two_bounds}\" 2>&1 | grep 'x := '; done | sort | uniq -c; echo end"
+	"^ *2 [ \t]*x := \\{ -?[0-9]+(/[0-9]+)? \\}:qlt *\nend" NO_FAIL_REGEX)
 # A one-point interval of a name `top` is no value: refused, so no `top`
 # can be written to an output file.
 add_repl_test(ba_qlt-run_refuses_an_interval_output "run 1 step G (o[t]={[top,top]}:qlt)."
@@ -694,14 +693,14 @@ add_repl_test(ba_qlt-named_below_typed_one_stays
 	NO_TRACE)
 # History keeps the types of its variables.
 add_repl_test(ba_qlt-history_keeps_variable_types
-	"x:qlt <= y:qlt || y <= x. valid %1. valid %1 && T"
+	"<:x>:qlt <= <:y>:qlt || <:y> <= <:x>. valid %1. valid %1 && T"
 	"%2: T[^%]*%[23]: T" NO_TRACE FAIL_REGEX ": F[\r\n]")
 # Named points: one-sided bounds always leave a point, and a single closed
 # bound with an excluded point has its exact residual.
 add_repl_test(ba_qlt-qelim_three_named_lower_bounds
 	"qelim ex x:qlt (x > {a}:qlt && x > {b}:qlt && x > {c}:qlt)" "%[0-9]+: T[\r\n]" NO_TRACE)
 add_repl_test(ba_qlt-qelim_weak_bounds_with_an_exclusion
-	"valid (ex x:qlt (a:qlt <= x && b:qlt <= x && x <= c:qlt && x != d:qlt)) <-> (a <= c && b <= c && (c != d || (a < c && b < c)))"
+	"valid all a, b, c, d ((ex x:qlt (a:qlt <= x && b:qlt <= x && x <= c:qlt && x != d:qlt)) <-> (a <= c && b <= c && (c != d || (a < c && b < c))))"
 	"%[0-9]+: T" NO_TRACE)
 # The fail pattern reads the line of the answer only: the browser REPL suite
 # matches the whole terminal, where the command, with its `ex `, is echoed.
@@ -717,7 +716,7 @@ add_repl_test(ba_qlt-solve_a_path_over_a_named_point
 	NO_TRACE FAIL_REGEX "UNKNOWN|no solution|Assertion")
 # A residual over a named point is equivalent to the quantified formula.
 add_repl_test(ba_qlt-qelim_residual_is_equivalent
-	"valid (ex x:qlt (x > y:qlt && x < {c}:qlt)) <-> y < {c}:qlt" "%[0-9]+: T" NO_TRACE)
+	"valid all y ((ex x:qlt (x > y:qlt && x < {c}:qlt)) <-> y < {c}:qlt)" "%[0-9]+: T" NO_TRACE)
 
 # Two shapes that gave a wrong T with an interval under :qlt (devel): the
 # interval is refused now, and with a point the default routing decides.
@@ -798,7 +797,7 @@ add_repl_test(ba_qlt-identity_point_G_F_split
 	"realizable G(F(i1[t]:qlt <= {0}:qlt) || F(i1[t]:qlt >= {0}:qlt))" "%[0-9]+: T" NO_TRACE REQUIRES ltlsynt)
 
 # hsb
-add_repl_test(ba_hsb-sat "sat x : hsb != 0" ": T")
+add_repl_test(ba_hsb-sat "sat ex x (x : hsb != 0)" ": T")
 # The negation of a normalized constant is a product of its cells.
 add_repl_test(ba_hsb-fold_of_two_constants
 	"n { ((2*x[0] + 2*x[1] - 1/2 < 0 & -2*x[0] + 2*x[1] <= 0) | (-x[1] + 3/2 <= 0 | x[0] - x[1] + 1 < 0)) }:hsb & { ((-2*x[0] - x[1] - 1 <= 0 & x[0] + 1/2 < 0) & (-x[1] + 3 <= 0 | x[1] - 2 < 0)) }:hsb"

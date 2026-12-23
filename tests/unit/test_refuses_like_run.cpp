@@ -225,19 +225,17 @@ TEST_SUITE("verdicts refuse what run refuses") {
 		refused(r, free_y());
 	}
 
-	// sat decides open formulas, and `run` refuses one: a T of sat has no
-	// program to be checked on, so it stands with a warning, and is no
-	// internal error. Before: the internal error of the check.
-	TEST_CASE("sat answers on a free variable, unchecked") {
+	// sat refuses an open formula, as `run` does. Before: a T that no
+	// program could check.
+	TEST_CASE("sat refuses a free variable") {
 		auto fm = api<node_t>::get_formula("G(o166[t]:sbf = x)");
 		REQUIRE(fm.has_value());
 		auto r = api<node_t>::sat(fm.value());
 		const std::string printed = report_of(r.report());
 		INFO(printed);
-		REQUIRE(r.has_value());
-		CHECK(r.value());
-		CHECK_FALSE(report_has_code(r.report(), code::internal_error));
-		CHECK(printed.find("not checked on a run of its program")
+		CHECK_FALSE(r.has_value());
+		CHECK(report_has_code(r.report(), code::invalid_argument));
+		CHECK(printed.find("x is a free variable: write <:x>")
 			!= std::string::npos);
 	}
 

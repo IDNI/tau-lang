@@ -421,7 +421,7 @@ A spec file may hold several statements, each ended by a `.`:
 
 ```
 # spec.tau
-flip(x) := x'.
+flip(x) : sbf := x'.
 always o1[t]:sbf = flip(i1[t]).
 always (i2[t]:bv[8] > { 100 }:bv[8] ? o2[t]:sbf = 1 : o2[t]:sbf = 0).
 ```
@@ -439,7 +439,11 @@ a specification given to the API, for an update, for a rule on an input stream
 `{ always o1[t] = 0. always o2[t] = 1. }:tau`; there a `.` between two statements
 is followed by a space or a new line. **On a line of the REPL a `.` ends the
 command**, so there `run A. B.` runs `A`, and then reads `B` as a command of its
-own: write `run A && B`.
+own: write `run A && B`. A definition has the types its own text gives it, not those
+of its calls: without `: sbf`, `flip` would be a function of type `tau`, and the call
+`flip(i1[t])` a type error. A number over `bv[8]` stands in braces, `{ 1 }:bv[8]`: a bare
+`1` is the top of the type, all bits set, which is 255 there (see
+[`0` and `1` in bitvectors](#0-and-1-in-bitvectors)).
 
 ## Generate and compile a spec (`tau gen`, `tau codegen`, `tau compile`)
 
@@ -500,7 +504,8 @@ directory of other files.
 controller for the spec instead, to `<spec>.aag` (`a.aag` for stdin, the `-o`
 path when given). The spec must be LTL over `bv[1]` streams whose atoms
 compare bits (`=`, `!=`, `<`, `<=`, `>`, `>=` of terms with `'`, `&`, `|`, `^`,
-`+`, `-`, `0` and `1`), (a circuit is one linear-time
+the one-bit arithmetic, which is Boolean (`+` and `-` are `^`, `*` is `&`), `0` and
+`1`), (a circuit is one linear-time
 controller) and no update stream `u`, under `ltl-semantics infinite` (a
 circuit follows a strategy over infinite traces). A fixed position `x[k]` is
 read when the run reaches step k, as by `realizable`, and kept in a latch from
@@ -802,8 +807,10 @@ An undeclared one is an input when it is `this` or starts with a lower-case
 `i`, an output when it is `u` or starts with a lower-case `o`, and any other
 undeclared name is refused; the names `i1`, `o1`, ... used throughout this
 document follow that rule (see section [Streams](#streams)). In a REPL
-session the first command that reads an undeclared stream fixes its type for
-the rest of the session. Each stream in the specification
+session a declaration of a stream, or a definition that reads it, fixes its
+type for the rest of the session. The type that a command finds for an
+undeclared stream lasts for the commands of its line only, so an earlier
+question does not change the meaning of a later one. Each stream in the specification
 is associated with a relative or constant point in time.
 For example the output stream variable `o1[t-2]` means
 "the value in output stream number 1 two time-steps ago". So `o1[t]` would mean
@@ -830,13 +837,19 @@ is refused as too open, before anything is decided, run or generated: write
 the `G` that was meant, as in `G(o1[t] = 0)`. A `G` over one conjunct does not
 bind another, so `o2[t] = 1 && (sometimes o1[t] = 1)` is refused and
 `(always o2[t] = 1) && (sometimes o1[t] = 1)` is accepted. Fixed steps such as
-`o1[0] = 1` need no temporal operator, and a definition whose body reads a
+`o1[0] = 1` need no temporal operator, nor does a part that reads no stream
+(`<:c> = 0 && (sometimes o1[t] = <:c>)`), and a definition whose body reads a
 stream at a relative step is accepted where it is called under one.
 
 Formally, a specification is a (possibly empty) list of definitions followed by
-a single formula, its *main* formula, or by a term:
+its *main* part, a formula or a term. Several formulas, each ended by a `.`, are read
+as their conjunction, with definitions also between and after them (see
+[Run a spec with the interpreter](#run-a-spec-with-the-interpreter-tau)):
 ```
 spec        => [ definitions ] (semantic_spec | term) [ "." ]
+             | [ definitions ] semantic_spec
+               ("." (semantic_spec | function_def | predicate_def
+                     | stream_def | type_def))+ [ "." ]
 definitions => ( (function_def | predicate_def | stream_def | type_def) "." )+
 semantic_spec => local_spec | "-" semantic_spec | "(" semantic_spec ")"
                | semantic_spec "&&&" semantic_spec
@@ -935,7 +948,10 @@ The symbols used have the following meaning, where a formula is a `local_spec`:
 | `... <= ... <= ...` | interval: the middle term lies between the outer two    |
 
 On the numbers of a type the order is that of the type: unsigned on `bv[n]`,
-signed on `int[n]`, that of the rationals on `qlt`.
+signed on `int[n]`, the total order of IEEE 754 on `float[e,p]`, that of the
+rationals on `qlt`. In a Boolean algebra such as `sbf`, `x <= y` is inclusion,
+`x & y' = 0`, and two elements need not be ordered: `!(x < y)` does not give
+`y <= x` there.
 
 A quantifier can bind several variables at once, so `all x, y, z ...` is
 shorthand for `all x all y all z ...`, and likewise for `ex`.
@@ -1018,13 +1034,10 @@ true once true (`G χ`, `F χ` with such a χ, and their Boolean combinations),
 every step; at the root of the formula, where time starts, `φ S ψ`, `φ T ψ`,
 `O ψ` and `H ψ` are ψ; and under a root-level `always`, `G(α -> O ψ)` is
 `(!α) W ψ` and `G(α -> H ψ)` is `G((F α) -> ψ)`, when the always part reads
-no lookback: one that does starts its always statements at that lookback
-(see [Lookback initialization](#lookback-initialization)), while `O ψ` there
-still sees the steps before it, so the testers decide it. A top-level
-conjunct `O ψ` (or `H ψ`, `φ S ψ`, `φ T ψ`) is then asked at that lookback
-too: `realizable always (o1[t] = i1[t-1]) && o2[0] = 0 && o3[0] = 0 &&
-O((o3[t] = 1) U (o2[t] = 1))` is `T`, since at step 1 the system can set
-`o2[1] = 1`.
+no lookback. A top-level conjunct `O ψ` (or `H ψ`, `φ S ψ`, `φ T ψ`) is a
+statement about step 0, whatever stands beside it: `realizable always ([t > 0]
+-> o1[t] = i1[t-1]) && o2[0] = 0 && o3[0] = 0 && O((o3[t] = 1) U (o2[t] =
+1))` is `F`, since `O ψ` at step 0 is `ψ` there, and `o2` and `o3` are 0.
 `run` executes a pure past formula with a lookback of its own as a safety
 formula, with each `S` compiled to an auxiliary output stream.
 
@@ -1078,8 +1091,8 @@ relation is refused.
 
 Past LTL via lookback indices on io_vars (`i1[t-k]`, `o1[t-k]`) is the
 preferred way to express history constraints.  The `S` and `T` operators provide
-an alternative surface syntax. A decision reads each `S` through a tester whose
-state at a step is `ψ ∨ (φ ∧ state one step back)`, and `T` as the dual
+an alternative surface syntax. A decision remembers one bit for each `S`,
+`ψ ∨ (φ ∧ the bit one step back)`, and reads `T` as the dual
 `¬(¬φ S ¬ψ)`. On the `run` path of a pure past formula, each `S` is an
 auxiliary output stream with that definition instead.
 
@@ -1087,8 +1100,8 @@ auxiliary output stream with that definition instead.
 
 | Operator | Meaning |
 |----------|---------|
-| `F φ`   | φ holds at some future time step (eventually) |
-| `G φ`   | φ holds at all future time steps (globally / always) |
+| `F φ`   | φ holds now or at some later time step (eventually) |
+| `G φ`   | φ holds now and at all later time steps (globally / always) |
 | `φ U ψ` | φ holds continuously until ψ first holds (until) |
 | `φ R ψ` | ψ holds until and including the first time φ holds, or forever if φ never holds (release) |
 | `φ W ψ` | like `U` but ψ need never hold (weak until) |
@@ -1292,8 +1305,8 @@ always statements, those of a complement included: the meet of
 on every trace, and the meet of two constants keeps the start of
 each operand's always part. A trace may end before a delayed start, so each such always
 part is written as a clause of its own, `(φ) W F`, which starts at its
-own lookback. Over infinite traces the operations do the same, and there
-`(φ) W F` is `always φ` from that lookback. A complement keeps the starts of the
+own lookback. Over infinite traces every statement of a constant starts at step 0
+(see [Lookback initialization](#lookback-initialization)). A complement keeps the starts of the
 specification it complements: `{ F o1[t] = 0 || F o2[t-1] = 0 }:tau'` holds
 the programs that, on some input sequence, keep `o1[t] != 0` from step 0 and
 `o2[t-1] != 0` from step 1, and it is disjoint from `{ F o1[t] = 0 }:tau`. The symmetric difference `x ^ y` (and so
@@ -1468,7 +1481,9 @@ makes Tau give up. Only the `time-limit` and `memory-limit` you set stop a
 command.
 
 These go to the LTL pipeline of the next section, which runs `ltlsynt`:
-- a formula with a program-set stream or a free variable;
+- a specification with `-` or `|||`, or a comparison of values of type `tau`, that
+  needs hidden streams to be decided (see [Semantic operators](#semantic-operators)):
+  one over inputs, as a rule;
 - a formula with a temporal operator under a quantifier over data that Tau does
   not eliminate;
 - a formula asked at the step of an update that reads an earlier step, by a
@@ -1714,7 +1729,9 @@ the revision step: the warm-up asks no clause at a step whose lookback
 reaches before the revision, so a pending `sometimes` goal that reads a
 played step has no witness there, while the values already played can
 give it one. An update that can depend on a step before step 0, or on a
-step before the revision of a stream the run did not have, is refused.
+step before the revision of a stream the run did not have, is refused (but
+for some reads in past operators, see
+[Pointwise revision details](#pointwise-revision-details)).
 The game does not start from the played values when a goal could then
 read a step before its own start: a goal counts from the step it took
 effect at, so a witness of it reads no step before that one. The revision is then decided from the
@@ -1726,7 +1743,10 @@ values already played if it is won from them. In an LTL revision, a
 proved loss from those values rules out the candidate. A loss in a game
 that requires predicting future inputs does not prove this. When a required
 lookback has no recorded value, the game restarts with its own initial
-values (see [Pointwise revision](#pointwise-revision)).
+values (see [Pointwise revision](#pointwise-revision)). A step before step 0
+is no such lookback: no statement depends on what it held, so an update that
+looks back further than the run has played leaves every other statement in
+force from the next step on.
 When the game shows that the running `sometimes` goals cannot be met along
 the update, they give way to it one at a time: in the order of the running
 specification, each goal is kept when the revision with it and the goals
@@ -1735,7 +1755,9 @@ the values already played (or, when the run has no value of a step it
 reads, its game is won from the revision step and it restarts). So a goal
 the update rules out,
 alone or with the values already played, does not take the others with it.
-A goal whose game is not won, or not decided, gives way. A revised specification whose strategy
+A goal whose game is not won, or not decided, gives way. A choice between goals,
+`(F a) || (F b)`, is one statement: it is kept as it is where the revision with it is
+won, and met when one of its goals is. A revised specification whose strategy
 another procedure gives as a safety formula (a `qlt` update such as
 `always o1[t]:qlt = {5}:qlt`, which the algebra's own synthesis decides),
 and which the game does not decide, runs as that formula from the revision
@@ -1824,7 +1846,7 @@ tau --time-limit 120 -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-compositional` | off | Decide and run the parts of a conjunction that share no output each for itself (see [Compositional synthesis](#compositional-synthesis)). Without it, `realizable` and `sat` still decide part by part first a conjunction that reads more than 8 stream positions. |
 | `overflow-warnings` | on | Warn after a realizability check where a run reaches an operation without an exact value (see [Overflow warnings](#overflow-warnings)). |
 | `ltl-window-max-paths` | 0 | No effect: the strategy paths the multi-step window oracle examines per check are not capped; only the time or memory limit stops it. |
-| `program-set-max-disjuncts` | 64 | Intersections a specification with `|||` (or a term of type tau with `\|`) is decided as, one by one: `(A \|\|\| B) &&& C` is nonempty when `A &&& C` or `B &&& C` is. An expression with more intersections, or with an uninterpreted constant, is decided as one specification (0 = never split). |
+| `program-set-max-disjuncts` | 64 | Intersections a specification with `|||` (or a term of type tau with `\|`) is decided as, one by one: `(A \|\|\| B) &&& C` is nonempty when `A &&& C` or `B &&& C` is. An expression with more intersections is decided as one specification (0 = never split). |
 | `max-consistency-subsets` | 0 | No effect: the k-ary consistency subset checks per proposition group in LTL(ABA) synthesis are not capped; only the time or memory limit stops them. |
 | `max-cover-products` | 0 | No effect: the ABA oracle's mixed-type coverage expansion is not capped; only the time or memory limit stops it. |
 | `ltl-max-observations` | 0 | No effect: the observation props whose impossible joint values the synthesis skeleton assumes away are not capped, however many there are; only the time or memory limit stops the feasibility checks. |
@@ -2132,7 +2154,8 @@ output variables (`o__ltl_ms0__`, `o__ltl_ms1__`, …) that hold the state in
 binary, ⌈log₂ k⌉ of them for k states.  An encoding deeper than 2048 tree
 nodes, or with a conjunction or disjunction of more than 1024 operands, is
 refused with an error that names its size rather than risk the stack; the
-self-check of a realizable verdict then says that it did not run.
+self-check of a realizable verdict then says that it did not run. It says so too for a
+set of programs that reads `this`, whose program has no text of its own to give for it.
 
 ### Operator precedence
 
@@ -2143,6 +2166,9 @@ connectives bind loosest:
 ```
 !, F, G, O, H  >  U, R, W, S, T  >  &&  >  ^^  >  ||  >  <->  >  <-  >  ->  >  ex  >  all  >  ?:
 ```
+
+The [semantic operators](#semantic-operators) stand above all of these and bind
+loosest, `-` before `&&&` before `|||`: `-a && b` is `-(a && b)`.
 
 So `G a && b` is `(G a) && b`, `G a -> b` is `(G a) -> b`, `!a U b` is
 `(!a) U b`, `G a U b` is `(G a) U b`, and `a U b && c` is `(a U b) && c`.
@@ -2244,9 +2270,11 @@ this section).
 5. **A formula with `t` outside every temporal operator** is not read at
    all: such a command refuses it as too open ("Time t occurs outside a
    temporal operator"), before the start at step 0 reads it, with or
-   without a read back. So `o1[t] = o1[t-1] + 1 && o1[0] = 0` and
-   `([t > 0] -> o1[t] = o1[t-1] + 1) && o1[0] = 0` are both refused; write
-   `(always ([t > 0] -> o1[t] = o1[t-1] + 1)) && o1[0] = 0`.
+   without a read back. So `o1[t]:bv[8] = o1[t-1] + {1} && o1[0] = 0` and
+   `([t > 0] -> o1[t]:bv[8] = o1[t-1] + {1}) && o1[0] = 0` are both refused; write
+   `(always ([t > 0] -> o1[t]:bv[8] = o1[t-1] + {1})) && o1[0] = 0`. (A bare `1`
+   over a bit vector is all ones, so `o1[t-1] + 1` would count down, see
+   [`0` and `1` in bitvectors](#0-and-1-in-bitvectors).)
 6. **Negation, implication and equivalence around statements.** Before
    the shapes above are read, the Boolean structure above the temporal
    statements is put in negation normal form: `!always B` is
@@ -2300,9 +2328,15 @@ is unsatisfiable.
 What the rule does not cover yet keeps the older start, each clause at its
 deepest lookback, with the verdicts it gave before: a formula read over
 finite traces (`ltl-semantics finite`, also when a `set ltl-semantics
-finite` comes earlier on the same command line) and
-`{ }` constants, as `explicit` writes it (see
-[Reads before step 0](#reads-before-step-0-and-the-explicit-command)). A formula that
+finite` comes earlier on the same command line), as `explicit` writes it (see
+[Reads before step 0](#reads-before-step-0-and-the-explicit-command)). The
+statements of a `{ }` constant start at step 0 too, so `{ A && B }:tau` and
+`{ A }:tau & { B }:tau` are one set of programs: with
+`always ([t > 0] -> o1[t] = o1[t-1])` as `A` and `always o3[t] = 1` as `B`
+both ask `o3[0] = 1`. Where a constant reads a step before step 0 and no time
+constraint covers the read, it is not refused: the conjunct of an `always`
+that holds the read says nothing at that step, and a statement of another
+shape keeps the older start with the rest of the constant. A formula that
 calls a definition with a read back is refused (9 above), and the first steps of an
 update are described in [Pointwise revision](#pointwise-revision).
 A formula with the older start keeps the older grouping of its always statements
@@ -2324,6 +2358,11 @@ A specification with semantic operators, like a term of type tau, keeps the star
 [Program-level combination of
 specifications](#program-level-combination-of-specifications)).
 
+A warning names a time constraint that holds at no step its statement is
+asked at, since it then has no effect: `[t < 0]` anywhere, and, over finite
+traces, a constraint such as `[t = 0]` beside a read `o1[t-1]`, whose
+statement is asked from step 1 on.
+
 ### Known LTL limitations
 
 - **Data quantifiers under temporal operators**: an `ex` or `all` over streams
@@ -2339,7 +2378,9 @@ specifications](#program-level-combination-of-specifications)).
   that no exchange moves it under (`G(all x:sbf F(i1[t]:sbf = x))`), or
   reading a fixed step or an uninterpreted constant, it has no proposition,
   and no verdict is given: the command reports that the skeleton has no
-  proposition for it and that realizability could not be decided. This is
+  proposition for it and that realizability could not be decided, or, for one
+  in front of the whole formula (`ex x:sbf always (o1[t]:sbf = x)`), that the
+  formula must be scoped by a temporal quantifier. This is
   a gap in Tau, not an error in the formula: such a quantifier keeps its
   meaning (under an `always` it may pick a fresh value at each step), but
   no procedure decides it yet, and the report stands in for a verdict
@@ -2354,14 +2395,8 @@ specifications](#program-level-combination-of-specifications)).
   starts at step 0 (see
   [Lookback initialization](#lookback-initialization)). With a lookback in
   the formula the steps before it are written out and the rest is read from
-  the lookback on, where these identities do not apply. Where the older
-  start stays (an update of a run, a `{ }` constant; `run` refuses a
-  specification under `ltl-semantics finite`), a lookback in the always
-  part, such as `i2[t-1]` in an always statement, starts it later, so the
-  formula keeps those operators, and a lookback in a top-level sometimes,
-  until, release or weak until starts only its own clause. A revision made
-  after step 0 gets only the identities that hold at every step, as its
-  decision does. For a past operator over a future operand that remains,
+  the lookback on, where these identities do not apply. For a past operator
+  over a future operand that remains,
   `run` plays the game `realizable` decides with (see
   [Full LTL operators](#full-ltl-operators)). On the direct fixpoint route
   its flags remember what the past operator still asks, and nothing has to be
@@ -2379,10 +2414,8 @@ specifications](#program-level-combination-of-specifications)).
   it, so the strategy reads only the streams. This is the game that decides
   where the formula reads the operator both ways, under `<->`, `^` or a
   condition, or where a future operator outside it settles what that side
-  leaves open, as in `G(!O((i2[t-1] = 1) && G(i3[t] = 0)) || G(i3[t] = 0))`
-  read with the older start (from step 0 it is refused for now), which
-  holds on every run: `run` takes every step of it, and the program of its
-  verdict passes the self-check (`ltl-self-check-steps`). A loss of the
+  leaves open, as in `G(!O([t > 0] && i2[t-1] = 1 && G(i3[t] = 0)) ||
+  G(i3[t] = 0))`, which holds on every run. A loss of the
   hidden-tester game is exact: `realizable` answers F, and `run` has no
   strategy to play.
 - **Fixed steps beside relative time**: a fixed step (`i1[0]`, `o1[0]`) reads
@@ -2508,10 +2541,11 @@ program is not in `{ sometimes o1[t]:sbf != i1[t]:sbf }:tau`, because on
 the input that stays 0 it never mismatches.
 
 For `&` the two readings agree: a program realizes `S1 && S2` exactly when
-it realizes `S1` and realizes `S2`. Each operand keeps its own start,
-though (see [Lookback initialization](#lookback-initialization)), so
-`{ S1 }:tau & { S2 }:tau` is `{ S1 && S2 }:tau` when the always parts of the
-two start at the same step. `{ always o1[t]:sbf = 0 }:tau &
+it realizes `S1` and realizes `S2`, so `{ S1 }:tau & { S2 }:tau` is
+`{ S1 && S2 }:tau`. Over finite traces each operand keeps its own start,
+though (see [Lookback initialization](#lookback-initialization)), and the two
+are the same when the always parts of the operands start at the same step.
+`{ always o1[t]:sbf = 0 }:tau &
 { always o1[t]:sbf = 1 }:tau = 0` is `T`.
 
 The zero of type tau is unrealizability: `{ S }:tau = 0` says that no
@@ -2664,20 +2698,29 @@ clause a warm-up, since the system chose those values before the step. Two
 values are equal when the same programs are in both, whatever hidden
 streams their compilations add: equality holds up to the hidden streams.
 
-A union over inputs in an expression with no `^` is decided part by part.
+A union in an expression with no `^` is decided part by part.
 The expression is brought to a union of intersections, with its
 complements at the literals, each read over the inputs of the whole
 expression. The set is nonempty when one of the intersections is, and empty
 when each of them is. So `(A ||| B) &&& C` is decided as `A &&& C`, then
 `B &&& C`, each a game with no selector. When one of them gives no verdict
 and none has a program, or the union has more than
-`program-set-max-disjuncts` of them (64 by default), or an operand reads an
-uninterpreted constant, the whole compiled specification decides. An
-expression none of whose operands reads an input, with no input declared,
-is decided as the plain combination of the specifications: there `-` is the
-negation and `|||` the disjunction.
+`program-set-max-disjuncts` of them (64 by default), the whole compiled
+specification decides. An uninterpreted constant has one value for the whole
+set, which the system chooses: a value that gives the union a program gives
+one of the intersections one. An expression none of whose operands reads an input, with no input declared
+and no two complements in one intersection, is then decided as the plain
+combination of the specifications: there `-` is
+the negation and `|||` the disjunction.
 
-An intersection, alone or one of those parts, is decided per group of
+An intersection, alone or one of those parts, whose operands fall into
+parts that share no output stream is decided part by part: it is nonempty
+when each part is. So
+`-(always o1[t] = 0) &&& -(always o2[t] = 0)` asks two small questions.
+Operands that share an uninterpreted constant, or a stream read before
+step 0, stay together: its one value is the same for all of them.
+
+An intersection that stays together is decided per group of
 output streams when its operands allow it: at most one is complemented,
 none reads an uninterpreted constant, each is a conjunction of `always`
 statements with no temporal operator in their bodies, and every stream of
@@ -2799,14 +2842,18 @@ of it outside the guard:
 ```
 tau> solve x:tau != 0 && x < { always o1[t]:sbf = 0 }:tau
 solution: {
-	x := { always o1[t]:sbf = 0 && F (o1[t]:sbf != 0 || o__split1[t]:tau != 0) }:tau
+	x := ({ always o1[t]:sbf = 0 }:tau & { always (o1[t]:sbf = 0 && o__split1[t]:tau = 0) }:tau')
 }
 ```
 
 These are the programs that keep `o1` at 0 and make `o__split1` nonzero at
-some step. Over finite traces the same command gives
-`{ always (o1[t]:sbf = 0 && (o__split1[t]:tau != 0 || [t > 0] || [t < 0])) }:tau`,
-where `o__split1` is nonzero at step 0. A run of a decreasing sequence
+some step, for some inputs. Over finite traces the guard in the second
+constant asks for step 0 alone. A value that `solve` or `run` computes is
+written as an expression over the constants it was computed from, each
+written as few times as the laws of a Boolean algebra allow: `x & (x & y)'`
+is written `x & y'`. No constant is replaced by another one, and none is
+left out because a decision said that it changes nothing. A run of a
+decreasing sequence
 takes a new stream at each step:
 
 ```
@@ -2819,19 +2866,20 @@ Execution step: 0
 o1[0] := T
 
 Execution step: 1
-o1[1] := F o__split1[t]:tau != 0
+o1[1] := { always o__split1[t]:tau = 0 }:tau'
 
 Execution step: 2
-o1[2] := F o__split1[t]:tau != 0 && F o__split2[t]:tau != 0
+o1[2] := ({ always o__split1[t]:tau = 0 }:tau' & { always o__split1[t]:tau = 1 }:tau')
 
 continue? [Enter]/[q]:
 ```
 
 Step 0 is every program. Step 1 is the programs that make `o__split1`
-nonzero at some step. Step 2 is those that make `o__split2` nonzero as
-well. Each value is a nonempty proper part of the one before. Each step
-needs a new stream, because the value before already reads `o__split1`.
-The sequence never reaches 0.
+nonzero at some step, for some inputs. Step 2 is those of them that also
+make it other than 1 at some step. Each value is a nonempty proper part of
+the one before. Step 3 takes a new stream, `o__split2`, since the value
+before it is split no further by keeping `o__split1` at 0 or at 1. The
+sequence never reaches 0.
 
 ### Parameters
 
@@ -2922,14 +2970,19 @@ under `F`, say), the verdict of `sat` is taken. A T taken from any of
 these is self-checked as any other (`ltl-self-check-steps`).
 
 For full LTL (`U`, `R`, `W`, `S`, `T`, nested temporal operators) the same
-notion is realizability: `sat` and `realizable` decide it through the LTL(ABA)
-synthesis pipeline and agree in both directions. So does a Boolean combination
+notion is realizability: `sat` and `realizable` decide it by one game, that of the
+[direct fixpoint route](#direct-fixpoint-route) or, where the route leaves the
+formula, of the [LTL pipeline](#realizability-algorithm), and agree in both
+directions. So do they for a Boolean combination
 of `always` and `sometimes` clauses that reads an input, such as
 `(G i1[t] = 1) -> (G o1[t] = 1)`: a strategy may wait for the inputs before it
 picks the disjunct it fulfils, so the disjuncts are not decided one by one.
 
 Validity is not quantified over an environment but over traces: `valid φ`
-holds when no trace violates φ. It is `unsat ! φ` with every input stream read
+holds when no trace violates φ. So whether *some* history of inputs and outputs
+satisfies φ, which `sat φ` does not ask, is asked by `valid !φ`, whose `F` says that
+one does: `sat always i1[t] = 0` is `F`, since no program keeps an input at 0, and
+`valid !(always i1[t] = 0)` is `F` too, since the input can stay 0. `valid φ` is `unsat ! φ` with every input stream read
 as an output, for `always`/`sometimes` specifications as well as for full LTL,
 so that `valid φ` implies `sat φ`. For example `valid sometimes i1[t] = 1` is
 F, since the input can stay 0 at every step, and `G (F i1[t] = 1)` is neither
@@ -2971,7 +3024,8 @@ or F answer) only in the cases this README names as not decided yet: a data quan
 temporal operator that no procedure decides yet (see [Known LTL
 limitations](#known-ltl-limitations)); and a `{ }` constant whose condition
 on an uninterpreted constant is not computed (see [Uninterpreted
-constants](#uninterpreted-constants)). A call of a function or predicate
+constants](#uninterpreted-constants)). With `normalize-timeout` set, a command that needs
+an elimination stopped by it answers UNKNOWN too, naming that limit. A call of a function or predicate
 that no definition applies to is not undecided but the user's error, which
 every decision gives before it decides anything (see [Functions and
 predicates](#functions-and-predicates)).
@@ -3070,8 +3124,8 @@ and with `charvar` on (the default) `xy`, is the same as `x & y`,
 * `constant` stands for an element from an available Boolean algebra. The type of the constant
 determines the type of the Boolean function (see subsection [Constants](#constants) for details).
 * `uninterpreted_constant` stands for an uninterpreted constant from the fixed Boolean
-algebra, which can be thought of as a variable being existentially quantified from the outside of
-the formula. Its syntax is as follows:
+algebra: a symbol for one element, the same wherever its name stands, which nothing
+quantifies (see [Uninterpreted constants](#uninterpreted-constants)). Its syntax is as follows:
 
 ```
 uninterpreted_constant => "<" [name] ":" name ">"
@@ -3158,6 +3212,7 @@ written:
 | `bf<sbf>`, `bf[2]<bv[8]>` | with arguments and values in the algebra named |
 | `bf[1]<bf[1]<sbf>>` | whose arguments and values are functions themselves |
 | `sbf[2]` | of two arguments in `sbf`, with the values 0 and 1 at the arguments 0 and 1 |
+| `bf[1]<sbf[1]>` | over the finite algebra `sbf[1]`, whose four elements are 0, 1, `{x1}` and `{x1'}` |
 | `sbf` | an element of `sbf` with any letters, see below |
 
 `bf` and `sbf` differ in the values at 0 and 1: `f(0)` is any element for
@@ -3165,8 +3220,15 @@ written:
 to be written, as in `f:bf[2]<sbf>`: a command is refused when nothing gives the
 number of arguments of a function or its algebra. A function has no default
 algebra, unlike an element, which is of type `tau` when nothing types it. Refused
-as well is a function that is applied to different numbers of arguments, or
-compared with an element.
+as well is a function that is applied to different numbers of arguments, compared
+with an element, or written with a type other than the one it is bound with. A
+declared type stands for its definition here as well: with `type A = sbf`,
+`ex f:bf[1]<A>` is `ex f:bf[1]<sbf>`. A function takes elements of one algebra, no
+tuples: a tuple as an argument counts as its members.
+
+Within the scope of a quantifier a name is what the quantifier binds. `f(0)` below
+`ex f` applies this f, also when there is a definition of the same name, and is
+refused where f is an element, as below `ex f:bv[2]`.
 
 ### Applying a function
 
@@ -3177,6 +3239,15 @@ with functions in it, as in `f(f(x))`. In a constant of type `sbf` the letters
 ```
 valid all f:sbf[2] (f = {x1 x2'}:sbf -> (all x, y f(x,y) = x & y'))
 ```
+
+A definition that gives a constant stands for this constant: with
+`h() := {x1}:sbf`, the formula `f = h()` says the same as `f = {x1}:sbf`.
+
+The parenthesis follows without a space. A term that is a function can be applied
+to one argument in the same way: `(f | g)(x)` is `f(x) | g(x)`, `f'(x)` and `(f)(x)'`
+are `(f(x))'`, and `f(g)(0)` is the value of the function `f(g)` at 0. For elements
+this is the product, as everywhere in Tau: `(x)(y)` is `x & y`. With a space, as in
+`f (0)`, a function in front is refused.
 
 A variable of type `sbf` without a number can be applied as well. It is an element
 of `sbf`, which may have any letters. Applied to k arguments, its letters `x1`,
@@ -3246,32 +3317,31 @@ the function:
 ### `solve`
 
 `solve` gives a value for each function that `ex` binds at the front of its
-argument. It is printed as a term in `x1`, `x2`, ..., the first, second, ...
-argument. For example, `solve ex f:bf[1]<sbf> (f(0) = 1 && f(1) = 0)` prints
+argument. It is printed like a definition, with the arguments `x1`, `x2`, .... For
+example, `solve ex f:bf[1]<sbf> (f(0) = 1 && f(1) = 0)` prints
 
 ```
 solution: {
-	f := x1'
+	f(x1) := x1'
 }
 ```
 
 | Command | Value |
 |---|---|
-| `solve ex f:bf[2]<sbf> all x, y f(x,y) = x & y'` | `f := x1 x2'` |
-| `solve ex f:bf[1]<bv[2]> f({1}:bv[2]) = {2}:bv[2]` | `f := { 2 }:bv[2] x1'` |
+| `solve ex f:bf[2]<sbf> all x, y f(x,y) = x & y'` | `f(x1, x2) := x1 x2'` |
+| `solve ex f:bf[1]<bv[2]> f({1}:bv[2]) = {2}:bv[2]` | `f(x1) := { 2 }:bv[2] x1'` |
 | `solve ex f:bf[1]<sbf> (f(0) = 1 && (all x f(x) = 0))` | no solution |
 | `solve ex f:sbf (f(0) = {p}:sbf && f(1) = 0)` | `f := { p x1' }:sbf` |
 
-An argument that the function does not depend on is not printed. When the values
-of a function are functions, their arguments are numbered after its own. Each
-value is put back into the formula and checked before it is printed.
+When the values of a function are functions, their arguments are numbered after its
+own. Each value is put back into the formula and checked before it is printed.
 
-In the value of a function, what stands in braces is an element of the algebra. An
-applied variable of type `sbf` without a number is an element itself, so its value
-is one constant, in which `x1`, `x2`, ... are the arguments. Letters that `solve`
-makes up are named `y1`, `y2`, ..., so `f := { y1 }:sbf` is the function whose value
-is that element everywhere. A letter `x1` stands in the braces of a function's
-value only when a constant of the formula has it.
+In the value of a function, what stands in braces is an element of the algebra:
+`f(x1) := { p }:sbf x1'` is the element `p` at 0. Letters that `solve` makes up are
+named `y1`, `y2`, ...; a letter `x1` stands in braces only when a constant of the
+formula has it, and it is that letter and not the argument. An applied variable of
+type `sbf` without a number is an element itself, so its value is one constant, in
+which `x1`, `x2`, ... are the arguments.
 
 The options `--min` and `--max` are not available with functions.
 
@@ -3321,6 +3391,7 @@ term => (term _ '+' _ term) | (term _ '-' _ term) | (term _ '*' _ term)
       | (term _ "!|" _ term) | (term _ "!^" _ term) | (term _ "<<" _ term)
       | (term _ ">>" _ term) | ("(" "bv" [ "[" bit_width "]" ] ")" _ term)
       | ("(" "int" [ "[" bit_width "]" ] ")" _ term)
+      | ("(" float_type ")" _ term)     -- float[e,p] or f16, f32, f64, f128
       | ("min" _ "(" _ term _ "," _ term _ ")")
       | ("max" _ "(" _ term _ "," _ term _ ")")
       | ("neg" _ "(" _ term _ ")") | ("abs" _ "(" _ term _ ")")
@@ -3433,15 +3504,11 @@ bare numeral is a syntax error: write `{255}:bv[8]`, not `255`. The
 saturating idioms below rely on this: `i1'` is `2^w - 1 - i1` because the
 complement is taken against the all-ones top.
 
-`min` and `max` are call-style builtins, defined only for bitvectors: using
-them on operands of any other Boolean algebra is a type-resolution error. Like
-the comparison operators they compare unsigned, so e.g.
-`max({200}:bv[8], {100}:bv[8])` is `{200}:bv[8]` even though 200 is negative
-as a signed 8-bit value. For satisfiability they are handed to CVC5 as
-`ite(bvule(x, y), ...)`; under predicate blasting (`-B`) they blast through a
-fresh result variable `r` constrained by
-`((x < y) -> r = x) && ((x >= y) -> r = y)` (the dual for `max`), with no
-constant-operand precondition. Being self-delimiting they take no part in
+`min` and `max` are call-style builtins, defined for `bv[n]`, `int[n]` and
+`float[e,p]` only: using them on operands of any other type is a type-resolution
+error. They compare as the comparison operators of the type do, unsigned on `bv[n]`:
+`max({200}:bv[8], {100}:bv[8])` is `{200}:bv[8]`, although its bits are the
+negative number -56 in `int[8]`. Being self-delimiting they take no part in
 operator precedence, and the names `min` and `max` are reserved: a user
 function of that name cannot be called with exactly two arguments.
 
@@ -3463,10 +3530,11 @@ typed on its own: a bare `0` with nothing else to type it takes the width of
 the cast (`(bv[8]) 0` is `0:bv[8]`), while a bare `1`, the top of its width,
 must give one (`(bv[8]) 1:bv[4]` is `{ 15 }:bv[8]`).
 
-A cast converts between bitvector widths, and between `bv` and `int`, only. Its
-operand must itself be a
-bitvector term, and its result is a bitvector of the target width that takes
-part in the surrounding formula like any other term: casting an `sbf` or
+A cast converts among the types `bv[n]`, `int[n]` and `float[e,p]` only (what it does
+with a sign and with a floating-point number is told in
+[Signed integers](#signed-integers) and [Floating point](#floating-point)). Its
+operand must be a term of one of them, and its result takes
+part in the surrounding formula like any other term of its type: casting an `sbf` or
 `tau` term, or mixing a cast with a non-bitvector sibling as in
 `((bv[8]) x:bv[4]) & y:sbf = 0`, is a type error reported during type
 inference.
@@ -3814,7 +3882,7 @@ always o1[t]:int[8] = (int[8]) max(min((int[9]) i1[t]:int[8] + (int[9]) i2[t]:in
 
 The directive `overflow off` makes the width of a bitvector term part of
 its type. `overflow on` is the wrap-around arithmetic described above
-(`1 + 3 = 0` in `bv[2]`). `overflow on` is the default. The directive is
+(`{1} + {3} = 0` in `bv[2]`). `overflow on` is the default. The directive is
 part of the program, not an option of the tool:
 
 * in the REPL and in `-e`, it holds from where it stands until the next
@@ -3888,11 +3956,11 @@ of one family.
 
 A result (`n`, `qelim`, `dnf`, a history entry) prints so that it reads back
 under `overflow off` to the same widths: the casts the rule adds are left
-out, `x:bv[8]+y:bv[8] = (bv[9]) z:bv[8]`, a constant operand prints at the
+out, `(bv[9]) z:bv[8] = x:bv[8]+y:bv[8]`, a constant operand prints at the
 width that gives its operator its width when its value fits there,
-`x:bv[4]*{ 3 }:bv[4] = (bv[8]) z:bv[4]`, and an operator that the result
+`{ 3 }:bv[4]*x:bv[4] = (bv[8]) z:bv[4]`, and an operator that the result
 computes at another width than its text gives prints under a cast to its
-own width, `(bv[9]) ({ 300 }:bv[9]+y:bv[8])`. `n` of that text returns it
+own width, `z = (bv[9]) (y:bv[8]+{ 300 }:bv[9])`. `n` of that text returns it
 unchanged.
 
 A function is a Boolean function: one type for its result and all its
@@ -4040,7 +4108,7 @@ valid all x:bv[8] (x:bv[8] + x:bv[8] >= x:bv[8]).
 n x:bv[4] << {4}:bv[4] = {0}:bv[4]
 
   modular                        ->  T
-  widened (--bv-widening)        ->  (bv[8]) x:bv[4]<<{ 4 }:bv[8] = 0
+  widened (--bv-widening)        ->  { 16 }:bv[8]*(bv[8]) x:bv[4] = 0
 ```
 
 Neither answer is wrong; they answer different questions. The modular
@@ -4118,10 +4186,15 @@ form are worth knowing:
   are both `F`, the subtraction wrapping at `W = 9` in both. A bare term,
   which has no atom to widen, keeps such arithmetic as written:
   `n x:bv[8] + 0` prints `x+0`.
+* An atom that needs no bit more than its type has is computed modulo `2^w`.
+  Where the result writes it with other operators, its sides keep that width
+  under a cast: `n y:bv[2] < x:bv[2] - {3}:bv[2]` prints
+  `y < (bv[2]) (x:bv[2]+{ 1 }:bv[2])`, since `x+{ 1 }` alone would be read as
+  the exact sum.
 * Definitions are expanded first and widened afterwards, so a call whose
   body carries the arithmetic is widened like inline arithmetic: with
   `fn(a:bv[8]) := a * a.`, `n fn(x) <= { 200 }:bv[8]` prints
-  `{ 200 }:bv[16] !< (bv[16]) x:bv[8]*(bv[16]) x:bv[8]`. A call that is *not* expanded
+  `(bv[16]) x:bv[8]*(bv[16]) x:bv[8] < { 201 }:bv[16]`. A call that is *not* expanded
   is an opaque subterm and leaves its atom modular, see below.
 
 **Execution.** The interpreter normalizes the current specification at
@@ -4281,8 +4354,9 @@ no effect. A shift by a written amount is not held to the cap when no side
 of its atom depends on the width it runs at (no `-`, `/`, complement or
 shift by a variable outside a cast): the amount moves down to a gap past
 every other bit of the atom, which keeps what the atom says, so with
-`bv-widening` on `sat x:bv[64] << {18446744073709551615}:bv[64] != 0` is
-`T` (off, the shift wraps at 64 bits and it is `F`). Otherwise a
+`bv-widening` on
+`sat ex x x:bv[64] << {18446744073709551615}:bv[64] != 0` is `T` (off, the shift
+wraps at 64 bits and it is `F`). Otherwise a
 shift whose exact width does not fit in 64 bits is past the cap, and its
 error gives no width.
 
@@ -4314,7 +4388,7 @@ following (from higher precedence to lower):
 ' > (bv[n]) > & > ^ > | > !& > !^ > !| > { %, *, / } > { -, + } > { <<, >> } > fex > fall
 ```
 
-The three groups in braces are shared precedence levels: `%`, `*` and `/` sit
+`(bv[n])` stands for every cast, `(int[n])` and `(f32)` too. The three groups in braces are shared precedence levels: `%`, `*` and `/` sit
 together at one level, `-` and `+` at the next, and `<<` and `>>` at the last.
 Operators of one level chain left to right, so `a + b - c` parses as
 `(a + b) - c` and `a * b / c` as `(a * b) / c`. Parenthesize whenever the
@@ -4438,8 +4512,8 @@ f[n](w,x,y,z) := f[n-1](x,y,z,w)
 h[0](w,x,y,z) := f[0](w,x,y,z)
 h[n](w,x,y,z) := h[n-1](w,x,y,z) && f[n](w,x,y,z)
 ```
-As a result, calling `h[3](w,x,y,z)` checks that none of the arguments `w, x, y, z`
-assumes `F o1[t] != 0`.
+As a result, calling `h[3](w,x,y,z)` checks that each of the arguments `w, x, y, z`,
+read as a set of programs, has a program that keeps `o1` at 0.
 
 As can be seen, recurrence relations can also refer to other recurrence relations.
 The rule one must follow is that the `index` at the right-hand side of `:=` is not bigger
@@ -4578,7 +4652,8 @@ no `bv`, `hsb` or `nlang`.  Most are Boolean algebras; `qlt` is ω-categorical
 and decidable, and is supported for that reason:
 1. the Boolean algebra of Tau specifications (also referred to as Tau Boolean algebra)
 2. the Boolean algebra of simple Boolean functions (`sbf`)
-3. the Boolean algebra of bitvectors of fixed bit width (`bv`)
+3. the Boolean algebra of bitvectors of fixed bit width (`bv`), with two more readings of
+   the same bits as numbers, signed integers (`int`) and floating-point numbers (`float`)
 4. the ω-categorical theory of dense linear order without endpoints (`qlt`) — rationals under `<`; ω-categorical and decidable, hence supported
 5. the Boolean algebra of rational intervals `[x, y)` (`qint`) — left-closed, right-open; accepts both rational (`1/4`) and decimal (`0.25`) constants
 6. the Natural Language Boolean Algebra (`nlang`)
@@ -4599,7 +4674,10 @@ where `base_boolean_algebra_type` is given by:
 
 ```
 base_boolean_algebra_type => "tau" | "sbf" | "bv" '[' bit_width ']'
+                           | "int" '[' bit_width ']' | float_type
                            | "qlt" | "qint" | "nlang" | "hsb"
+float_type                => "float" '[' exponent_bits ',' precision ']'
+                           | "f16" | "f32" | "f64" | "f128"
 ```
 
 Note that the bit width of a bitvector type is mandatory: `bv[8]` is a type, while
@@ -4648,7 +4726,9 @@ The prefix `#x` is written in lower case. The prefixes `0x`/`0X` and
 `0b`/`0B` are read like `#x` and `#b`: `{0x1f}:bv[8]` and
 `{0b00011111}:bv[8]` are `{ 31 }:bv[8]`. A value must fit in its width:
 `{256}:bv[8]` is refused with "the value does not fit in the width
-(width=8)".
+(width=8)". The constants of `int[n]` may have a minus sign, and those of
+`float[e,p]` are decimals too (see [Signed integers](#signed-integers) and
+[Floating point](#floating-point)).
 
 For example, the following are valid bitvector constants of width 8:
 
@@ -4745,9 +4825,10 @@ which the stream is used. The inference is performed by the general type system
 described in section [Type system](#type-system), so constants, variables and
 other streams occurring in the same atomic formula all contribute to the inferred
 type. A stream that remains untyped after inference is assigned the default type
-`tau`. In the REPL a stream keeps the type it first gets, from its definition or
-from the first command that types it, until `reset`: after `sat always o1[t] = 0`,
-`o1` is a `tau` stream, and `sat always o1[t]:sbf = 0` is refused.
+`tau`. In the REPL a type given by a declaration of the stream, or by a definition that
+reads it, lasts until `reset`: after `o1 : sbf := out console`, `sat always o1[t]:tau = 0`
+is refused. A type that a command finds lasts for the commands of its line only: after
+`sat always o1[t]:sbf = 0`, a line `sat always o1[t] = 0` reads `o1` as a `tau` stream.
 
 In case a type mismatch is detected, the specification is rejected and execution
 does not start.
@@ -4757,7 +4838,7 @@ The syntax of a stream definition is
 stream_definition => stream_name [":" type] ":=" ("in" | "out") stream
 ```
 where `stream_name` is the name of the stream, `type` is a supported type (`tau`,
-`sbf`, `bv[8]`, `qlt`, `qint`, `nlang`, `hsb`, ..., or a user-defined type — see
+`sbf`, `bv[8]`, `int[8]`, `f32`, `qlt`, `qint`, `nlang`, `hsb`, ..., or a user-defined type — see
 [Abstract data types](#abstract-data-types)), `in` marks an input stream and `out`
 an output stream, and `stream` is either `console` (meaning that the stream
 reads/outputs values from/to the console) or `file(file_name)` which denotes the
@@ -4833,29 +4914,32 @@ a Tau specification has to be a closed formula, in order to be executable, varia
 in this context must appear under the scope of a quantifier.
 In the Tau REPL, however, you can also work with
 open formulas (i.e. when variables are not quantified).
-`run` refuses a specification in which a variable is left free, and so do
-`realizable`, `unrealizable`, `unrealizable_core`, `explain`, `ltl` and
-`gen --aiger`, with the same error, before any verdict. `sat`, `unsat` and
-`valid` decide open formulas. A T of `sat` on one cannot be checked on a run
-of its program, since `run` refuses it: where the check would run
-(`ltl-self-check-steps` above 0, infinite traces, and a formula that reads a
-stream), the T stands unchecked and a warning says so; elsewhere no check
-runs on any T.
+A command that decides or runs a formula refuses a free variable and names it:
+`sat`, `unsat`, `valid`, `realizable`, `unrealizable`, `unrealizable_core`,
+`explain`, `ltl`, `run`, a spec file, `gen` and `compile`. Bind the variable with a
+quantifier, or write `<:x>` for an uninterpreted constant. In a formula over time
+`<:x>` is one value for the whole trace, and `always (ex x ...)` a value for each step.
+In front of a temporal operator, `all x always ...` and `ex x sometimes ...` mean the
+same as with the quantifier inside (see [Semantics](#semantics)), while `ex x always ...`
+and `all x sometimes ...`, one value for all steps, are decided only for a type with
+finitely many values, such as `bv[2]`.
 
-A command that treats its formula as a specification (`realizable`,
-`unrealizable`, `unrealizable_core`, `explain`, `ltl`, `run`, a spec file,
-`gen` and `compile`) refuses a free variable and names it: write `<:x>` for
-an uninterpreted constant, or bind `x` with a quantifier. The check reads
-the specification as written, with the definitions it calls, so a variable
-that simplification would drop (`x = x`) still counts. A `{ }` constant of
-type `tau` is folded when it is parsed: a variable that folding removes
-there is not reported, as it cannot change the answer. `sat`, `unsat` and
-`valid` read a free variable `x` as the uninterpreted constant `<:x>`, one
-value for the whole trace: existentially quantified from the outside for
-`sat` and `unsat`, universally for `valid`; each says so in a warning, which
-names the variables of the formula decided (a variable that simplification
-removes is not named). When the formula already has `<:x>`, the free `x` is
-read as another constant, `<:x_1>`, and the warning names it.
+| Command | Answer |
+|---|---|
+| `sat x:sbf = 0` | an error: `x` is a free variable |
+| `sat ex x x:sbf = 0` | `T` |
+| `valid all x x:sbf = 0` | `F` |
+| `sat always o1[t]:sbf = <:x>` | `T`, one value for all steps, chosen before step 0 |
+| `sat always (ex x o1[t]:sbf = x)` | `T`, a value for each step |
+| `sat ex x:bv[2] always o1[t]:bv[2] = x` | `T`, one value for all steps |
+| `sat ex x:sbf always o1[t]:sbf = x` | an error: write `<:x>` for `x` |
+
+The check reads the formula as written, with the definitions it calls, so a
+variable that simplification would drop (`x = x`) still counts. A `{ }` constant of
+type `tau` is folded when it is parsed: a variable that folding removes there is
+not reported, as it cannot change the answer. The other commands take open
+formulas: `solve` finds values for the free variables, and `n` and the other normal
+forms keep them.
 
 ### Uninterpreted constants
 
@@ -4912,7 +4996,7 @@ streams, and
 for a block whose part with streams is nonempty for every value of the
 constant or for none. A block that reads the constant together with
 streams and is nonempty for some values only gets its condition too: over
-a type with finitely many values (`bool`, a bitvector narrower than 64
+a type with finitely many values (a bitvector narrower than 64
 bits while `bv-widening` is off) the part with streams is decided at each
 value; over `qlt`, at one value of each order type the constant takes over
 the other constants of the block and 0 (`{ always (o1[t]:qlt > <:c>:qlt &&
@@ -5004,7 +5088,10 @@ WebAssembly build has no `bv`, `hsb` or `nlang` (see [Constants](#constants)):
 1. `tau`: the type of Tau specifications,
 2. `sbf`: the type of simple Boolean functions,
 3. `bv[n]`: the type of bitvectors of bit width `n`, a number from 1 to
-   65535 (another width is refused where it is written),
+   65535 (another width is refused where it is written); with the same bits,
+   `int[n]`, signed integers (see [Signed integers](#signed-integers)), and
+   `float[e,p]`, floating-point numbers, `f32` among them (see
+   [Floating point](#floating-point)),
 4. `qlt`: the ω-categorical theory of the rationals under `<` (dense linear order, no endpoints) — ω-categorical and decidable, hence supported,
 5. `qint`: the Boolean algebra of left-closed, right-open rational intervals `[x, y)`; accepts both rational (`1/4`) and decimal (`0.25`) endpoint constants,
 6. `nlang`: the Natural Language Boolean Algebra (its oracle needs an API key: `nlang-api-key`, `TAU_NLANG_API_KEY`, or `OPENAI_API_KEY` / `ANTHROPIC_API_KEY`, see [nlang](#nlang--natural-language-boolean-algebra-experimental)), and
@@ -5048,7 +5135,8 @@ p(x : tau) := ...
 q[n](x : sbf, y : tau) := ...
 ```
 
-In general, if no type information is present, the default type `tau` is assumed.
+In general, if no type information is present, the default type `tau` is assumed. A
+function bound by `ex` or `all` has no default (see [Types](#types)).
 
 A call of a predicate takes no type from its definition: an argument that its
 context leaves untyped is `tau`. After `p(x : sbf) := x = 0`, `p(a)` is refused
@@ -5089,8 +5177,9 @@ are each 0, while the constant of their disjunction is not. An untyped
 Boolean term has type `tau` (see [Constants](#constants)).
 
 `tau` is atomless: every nonzero value has a nonzero proper part. The
-splitter takes it with a new output stream `o__split<n>`, so a value that
-`solve` or `run` prints may mention one (see
+splitter takes it by a condition on an output stream that the value reads or, when none
+serves, on a new one, `o__split<n>`, so a value that `solve` or `run` prints may mention
+such a stream (see
 [Atomlessness and split streams](#atomlessness-and-split-streams)).
 
 #### `qlt` — ω-categorical dense linear order
@@ -5685,7 +5774,7 @@ ex l:Line (l.tag = 0 && l.p.a = 0)
 
 An annotation types a variable in the scope that binds it. The annotation of a
 free variable types it in the whole formula, even when it is written inside a
-quantifier that does not bind it: `sat (x != 0) && (ex y (x:Point = 0))` is
+quantifier that does not bind it: `n (x != 0) && (ex y (x:Point = 0))` is
 `F`. Two different tuple types for one free variable are a conflict, and so
 are a tuple type and a scalar type (`x:Point = 0 && x:sbf = 0`). A stream and
 a variable of one name are two names: the tuple type of a stream `o[t]` does
@@ -5701,10 +5790,10 @@ An uninterpreted constant may have a tuple type: `<:c>:Point` is one constant
 per member, printed `<:c>.a` and `<:c>.b`, and that printed text reads back as
 the same constants.
 
-A member of a tuple prints with its type in a formula, `x.a:bv[1] != 0` for
-`x:K != 0` with `type K = {a:bv[1]}`, since the annotation `x:K` that typed
+A member of a tuple prints with its type in a formula, `x.a:bv[1] = 1` for
+`n x:K != 0` with `type K = {a:bv[1]}`, since the annotation `x:K` that typed
 it is not in the printed text. A member path at the top level of a command
-must be in parentheses, `sat (x.a:bv[1] != 0)`: a `.` there ends the command.
+must be in parentheses, `n (x.a:bv[1] != 0)`: a `.` there ends the command.
 
 `solve` reports one value per flattened member, not a single tuple value.
 
@@ -5728,14 +5817,15 @@ such as `type E of (Tagged) = bv[8]`, is refused.
 A type definition is rejected with an error when it declares a duplicate member (including one introduced
 via inheritance), a cycle (through members, aliases or parents), or when it
 inherits from something that is not a tuple type or is not declared. An
-undeclared name in a *member* position is not an error — it is treated as a
-base (non-ADT) type and passed through unchanged. A stream definition is
+undeclared name in a *member* position is no error of the declaration, since the
+name may be declared later, but a formula that uses the type is refused as long as it
+names none. A stream definition is
 another matter: its type must be a base type or a type declared in the same
 specification or earlier in the session, so in the REPL `i:K := in console`
 is refused when `K` names no type yet; declare the type first. A definition
-is refused the same way: in the REPL `f(x:K) := ...` is refused with
-"Definition names a type that is neither declared nor one of ..." when `K`
-names no type yet; declare the type before the definitions that use it.
+is refused the same way: in the REPL `f(x:K) := ...` is refused when `K`
+names no type yet, with an error that lists the types there are; declare the type
+before the definitions that use it.
 `defs <n>` with a position that holds no definition gives the error
 "Definition does not exist". A declared
 type takes no parameter: with `type Byte = bv[8]`, the annotation `x:Byte[16]`, the alias
@@ -5744,8 +5834,8 @@ type takes no parameter: with `type Byte = bv[8]`, the annotation `x:Byte[16]`, 
 Re-declaring a type name, within one specification or in a later REPL command,
 replaces the earlier definition after the warning `type 'Dup' redeclared,
 replacing the earlier definition`: the last definition wins. The same holds for repeated stream
-definitions (tuple-typed ones included) — note, however, that a stream name
-keeps the type it first had for the rest of a REPL session (see
+definitions (tuple-typed ones included). Note, however, that a declared
+stream keeps its type for the rest of a REPL session (see
 [Streams](#streams)), so a definition with another type is refused.
 A stream and a definition keep the members a tuple type had when they were
 declared: a later declaration of the type does not change the member streams
@@ -5915,13 +6005,15 @@ guard would drop the conjunct that the warm-up asks.
 
 A `{ }` constant reads back when the specification it holds reads a stream
 before the current step, `x[t-k]` with `k > 0`: in its main formula, in a
-definition that formula calls, or in a `{ }` constant inside them. Today
-such a specification starts at its deepest read, so `{ o1[t-1] = 0 }:tau
-!= 0` is `T` today and `F` under the early-time rule. A covered read counts
-too, since it moves the start of the rest of the specification and of what
-the constant is combined with: `({ G o1[t] = 0 }:tau & { G ([t > 0] ->
-o2[t-1] = 0) }:tau & { F ([t = 0] && o1[t] = 1) }:tau) != 0` is `T` today
-and `F` under the early-time rule. The index of a recurrence
+definition that formula calls, or in a `{ }` constant inside them. Such a
+specification has no older start to write out over infinite traces: its
+statements start at step 0, and a read before step 0 that no time constraint
+covers says nothing there (see [Lookback
+initialization](#lookback-initialization)), so `{ o1[t-1] = 0 }:tau != 0` is
+`T`, and it is `F` under the early-time rule. A covered read moves the start
+of no other statement: `{ G o1[t] = 0 && G ([t > 0] -> o2[t-1] = 0) && F ([t =
+0] && o1[t] = 1) }:tau != 0` is `F`, as it is written as an intersection of
+three constants. The index of a recurrence
 (`f[n](x) := f[n-1](x)`), a definition in the constant that its formula
 never calls, a comment and the text of a constant of another algebra (such
 as `{ o1[t-1] = 0 }:nlang`) read no stream, and that text holds no
@@ -5949,10 +6041,9 @@ run always u[t] = i1[t]
 `u[t]` is the special output stream, while `i1[t]` is an ordinary input stream.
 Hence, the specification says that the input into `i1` is written into `u` in each step of execution.
 We now input `always o1[t] = 1` for `i1[0]`. This will yield the following output,
-where the update is printed in its normal form (`o1[t] = 1` is
-`o1[t]' = 0`):
+where the update is printed in its normal form:
 ```
-u[0] := always o1[t]:tau' = 0
+u[0] := always o1[t]:tau = 1
 ```
 Since `always o1[t] = 1` is a satisfiable specification, the update is accepted and in
 the following step 1, the running Tau specification is
@@ -5979,12 +6070,12 @@ u[t]:tau = i1[t]:tau
 Execution step: 0
 
 i1[0] : tau := always o1[t] = 1
-u[0] := always o1[t]:tau' = 0
+u[0] := always o1[t]:tau = 1
 
 Temporal normalization of G specification reached fixpoint after 0 steps, yielding the result:
-o1[t]:tau' = 0
+o1[t]:tau = 1
 
-Updated specification (47 chars): always (u[t]:tau = i1[t]:tau && o1[t]:tau' = 0)
+Updated specification (46 chars): always (u[t]:tau = i1[t]:tau && o1[t]:tau = 1)
 
 
 Execution step: 1
@@ -5999,6 +6090,10 @@ Execution step: 2
 i1[2] : tau := always o1[t] = 0
 o1[2] := T
 u[2]  := always o1[t]:tau = 0
+
+Temporal normalization of G specification reached fixpoint after 0 steps, yielding the result:
+o1[t]:tau = 0
+
 Updated specification (46 chars): always (u[t]:tau = i1[t]:tau && o1[t]:tau = 0)
 
 
@@ -6077,8 +6172,8 @@ them. A type the session gives a stream binds, as in any command, also a declara
 line: the text of the command (its formula or any constant, at any depth) types only the streams the
 session leaves untyped, and a stream nothing types is of type `tau`. Each constant is then read once,
 with those types. Each command of an input line is typed so against the session as the commands before
-it left it, as if they stood on lines of their own, and the session keeps a line's types only once the
-whole line is typed: a refused line changes no type. In
+it left it. The types that inference finds last for the rest of the line: a question on one line does not
+type the streams of the next line. A declaration of a stream and a definition that reads it keep theirs. In
 `run always (o1[t]:sbf = 0 && u[t] = { always o1[t] = 1 }:tau)`, also in a fresh session, after
 `o1 : sbf := out console`, or once a run of `o1[t]:sbf` is going, the `o1` of `{ always o1[t] = 1 }:tau`
 is that `sbf` stream, and the update it carries is applied; in
@@ -6086,9 +6181,9 @@ is that `sbf` stream, and the update it carries is applied; in
 `{ always o1[t] = 0 }:tau = { always o1[t]:bv[1] = 0 }:tau` is `T`. A stream given two types is a type
 error: by the text, as in `always (o1[t]:sbf = 0 && u[t] = { always o1[t]:tau = 1 }:tau)`, or by the
 session and the text, as `sat always (o1[t] = o3[t] && u[t] = { always o3[t]:bv[1] = 0 }:tau)` after
-`sat always o3[t]:sbf = 0`, exactly as `sat always o3[t]:bv[1] = 0` is there; and after `o1[t]:bv[1]` and
-`o2[t]:sbf`, the value `{ always o1[t] = o2[t] }:tau` is refused, and as an input it is refused and asked
-for again. A value read on its own, as an input, keeps the types its text gives the run's streams, and
+`o3 : sbf := out console`, exactly as `sat always o3[t]:bv[1] = 0` is there; and with `o1` declared `bv[1]`
+and `o2` declared `sbf`, the value `{ always o1[t] = o2[t] }:tau` is refused, and as an input it is refused
+and asked for again. A value read on its own, as an input, keeps the types its text gives the run's streams, and
 one that annotates a stream of the run with another type is refused by the run with
 `o1:tau in the input, o1:sbf in the run`. A stream reached only through a call of a definition, not
 written in the constant, is not seen by this typing.
@@ -6136,7 +6231,8 @@ them alike. After replacing all such streams with
 the respective value, it is checked again if `update` is satisfiable given these memory references.
 If it is unsatisfiable, no update is performed. Otherwise, we move to the next step:
 2) The running specification is stored as **parts**: the clauses that share an output stream
-form one part. Only the parts that share an output with `update` are revised; the others, among them
+form one part, as the text writes them: `o8[t] = i2[t] && o1[t] = i2[t]` is two parts, although
+the two outputs are equal, and an update of `o1` leaves the rule of `o8`. Only the parts that share an output with `update` are revised; the others, among them
 the definition of `u`, are kept unchanged. When `update` joins several parts, they are merged first.
 3) A part is an ordered list of **alternatives**, strongest first. At each execution step the
 first alternative that has a solution for the current inputs and memory is executed. When Tau cannot
@@ -6146,7 +6242,10 @@ denote the `G` part of `update` and, for each alternative `A_i` of a part, let `
 The clauses of `update` are tried in order, and the first one that yields a revision is taken:
    - If the clause is not satisfiable from the current step on, the next clause is tried.
    - If the `G` parts of the alternatives already imply the clause, the part stays unchanged.
-   - Each body becomes `b_i && aw_update`.
+   - Each body becomes `b_i && aw_update`. Where `aw_update` names steps, by a fixed position or a
+     time constraint, `b_i` is asked at every step where it holds with `aw_update` and at no other:
+     with `o1[t]:bv[1] = 1` running, the update `o1[0]:bv[1] = 0` written at step 0 plays `o1[1] = 0`
+     and `o1 = 1` again from step 2 on.
    - An alternative whose new body is `F`, or that no input sequence lets hold over time, is dropped.
    - Each alternative is played through its executable form, which answers every input from every
      step it reaches. An alternative that holds only for some input sequences has none; it is played
@@ -6212,11 +6311,12 @@ kept only when the result stays satisfiable; with none kept, `update` alone is t
 
 The pointwise procedure has a known limit: it keeps or drops the `G` body of an alternative whole.
 A body that is `F` with `update` is dropped as one, even when only some of its conjuncts conflict,
-and the conjuncts that `update` admits go with it. In `run always (u[t] = i1[t] && o1[t]:bv[1] = 1 &&
-o2[t]:bv[1] = o1[t]:bv[1])`, the update `always o1[t]:bv[1] = 0` leaves `o2` free: `o1` and `o2` form
-one part, its body conflicts with the update, and the update replaces it, so `o2[t] = o1[t]` is no
-longer asked although the update admits it. Keeping the conjuncts of a body that the update admits is
-not done yet: the revision operator keeps the running body at a step exactly where it has a solution
+and the conjuncts that `update` admits go with it. In `run always (u[t] = i1[t] && o1[t]:bv[1] =
+i2[t]:bv[1] && o2[t]:bv[1] = o1[t]:bv[1])`, the update `always o1[t]:bv[1] = 0` leaves `o2` free at
+every step with `i2[t] = 1`: `o1` and `o2` form one part, its body has no solution with the update
+there, and the update alone is played, so `o2[t] = o1[t]` is not asked at that step although the
+update admits it. Keeping the conjuncts of a body that the update admits is
+not done yet: the operator keeps the running body at a step exactly where it has a solution
 with the update, and drops it whole elsewhere. The temporal procedure does the same with the
 `always` clauses (it joins them into one body), and splits the invariant sides of `U`, `W`, `S`
 (left) and `R`, `T` (right) at their top-level conjunctions, so it keeps or revises each of those
@@ -6232,8 +6332,9 @@ specification: where it holds together with the update, each clause of it is ask
 `s+1` on, one that looks back included. `t = 0` in the update is step `s+1`, so
 `always ([t > 0] -> o1[t]:bv[2] != o1[t-1]:bv[2])` leaves `o1[s+1]` free. An update that starts a
 sequence of its own needs that guard, as a specification does:
-`always (([t > 0] -> o1[t]:bv[4] = o1[t-1]:bv[4] + 1) && o1[0]:bv[4] = 5)` counts from `o1[s+1] = 5`,
-while without the guard it also asks `o1[s+1] = o1[s] + 1`, and is refused unless `o1[s] = 4`.
+`always (([t > 0] -> o1[t]:bv[4] = o1[t-1]:bv[4] + {1}) && o1[0]:bv[4] = {5})` counts from
+`o1[s+1] = {5}`, while without the guard it also asks `o1[s+1] = o1[s] + {1}`, and is refused unless
+`o1[s] = {4}`.
 A specification, unlike an update, cannot read a stream at a
 fixed position before step 0: `sat`, `run` and the other formula commands refuse `o1[-1]`
 with "the stream position o1[-1]:tau is before step 0, which no run plays".
@@ -6269,7 +6370,8 @@ What a step before the update reads:
 - a value the run played, while the run still keeps the step (see `revision-history-steps`);
 - a step before step 0 does not exist, nor does a step before the update of a stream the run did not
   have, input or output. An update that can depend on a comparison that reads one is refused, as a
-  specification is (see [Lookback initialization](#lookback-initialization)). So the update
+  specification is (see [Lookback initialization](#lookback-initialization); not yet so for some
+  reads in past operators, see the end of this section). So the update
   `always o5[t]:bv[1] = i5[t-1]:bv[1]` with a new `i5` is refused, also written with `!=` or beside
   an alternative (`always (o5[t]:bv[1] = 1 || i5[t-1]:bv[1] = 0)`), and so is
   `always o1[t]:bv[1] = o2[t-2]:bv[1]` written at step 0, which reads `o2[-1]` at step 1. A
@@ -6285,8 +6387,13 @@ What a step before the update reads:
   free, whether the run has `i5` or not, and `(o1[t+1]:bv[1] = 1) U (o2[t]:bv[1] = 1)` takes no `o2 = 1`
   played before the update as its witness. A past operator reads the steps the run played, also beside
   a read ahead: `G((o2[t+1]:bv[1] = 1) <-> O(i2[t]:bv[1] = 1))` counts an `i2 = 1` before the update;
-- an input at a step the run did not read it, and a step the run no longer keeps, have no value: the
-  clause that reads one is not asked at that step.
+- an input at a step the run did not read it, and a step older than those the run keeps, have no
+  value. An update that names such a step by a fixed position (`o9[-40]`) is refused, and the message
+  names the step. One that reads it by a lookback (`o9[t-40]`) is applied without a message, and its
+  clause is not kept at the steps that read one: with the 32 steps a run keeps by default,
+  `always o3[t]:bv[1] = o9[t-40]:bv[1]` is not kept at the first 8 steps of the update. To avoid this,
+  let the run keep at least as many steps as the update looks back, before the steps are played:
+  `set revision-history-steps 40`, or 0 for every step.
 
 Each alternative of a part the revision builds is asked at the first steps with its clauses at each
 step up to the end of its deepest lookback, together with its executable form at that step, so
@@ -6299,8 +6406,10 @@ same way.
 A part the revision keeps plays on as if there had been no update: its clauses, its time constraints
 and its goals read the clock and the values of the run as before. An update that every part it
 touches already implies, and that adds no part, leaves the specification as it is, so
-`u[t] = this[t]`, which writes the running specification back at every step, leaves a counter of it
-counting. In `run always ([t > 0] -> (u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1]))`, an update
+`[t > 0] -> u[t] = this[t]`, which writes the running specification back at every step from step 1 on,
+leaves a counter of it counting. (Without the guard, `this[0]` still holds a start such as
+`o1[0]:bv[4] = 0`. As an update this is a demand on its own first step, `o1[1] = 0`, and the counter
+starts again.) In `run always ([t > 0] -> (u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1]))`, an update
 `always o4[t]:bv[1] = 1` written to `u` at step 2 asks `o4[3] = 1` and `o1[3] != o1[2]`.
 A time constraint of the running specification keeps its step in a part the revision builds as well:
 in `run always (u[t] = i1[t] && ([t = 10] -> o3[t]:bv[1] = 1))`, an update
@@ -6324,7 +6433,7 @@ data game. When the game refutes every alternative of the revision, it plays `up
 with the parts it does not touch.
 As the game decides a candidate as a whole, it does not take the alternatives of the revision
 step by step: after the conjunction of the running part with the update (played when its game is
-won, a program of the revision), it plays the revision as one formula, the revision operator
+won, a program of the revision), it plays the revision as one formula, the operator above,
 `always (u && ((ex [outputs] b && u) -> b))` with the goals of `update` (first with the running
 goals), `b` and `u` the `always` bodies of the revised part and of the update; only when that game
 is refuted does the update alone follow, with a warning that the revision is unrealizable. The
@@ -6352,10 +6461,15 @@ steps into the formula: after `i2[0] = 1`, the update `G((o2[t] = 1) <-> O(i2[t]
 written to `u` at step 1 asks `o2 = 1` from step 2 on, and a running clause
 `G((o2[t] = 1) || !O(i2[t] = 1))` asks the same once a revision keeps it. An equation or order
 comparison that reads a step before step 0, or a value the run did not keep (the input of a
-step whose strategy did not ask for it, or a stream new to the run), is false there, and its
-negation true: at step 0, `i2[t-1] = 1`, `i2[t-1] < i3[t]` and `i2[t-1] > i3[t]` are false, and
-`i2[t-1] != 1` is true, as are `<=` and `>=` on bit vectors and rationals, which negate `>`
-and `<` (in a Boolean algebra `x <= y` is the equation `x & y' = 0`). A time constraint reads
+step whose strategy did not ask for it, or a stream new to the run), is taken as false in these
+steps, and its negation as true: at step 0, `i2[t-1] = 1`, `i2[t-1] < i3[t]` and `i2[t-1] > i3[t]`
+as false, and `i2[t-1] != 1` as true, as are `<=` and `>=` on bit vectors and rationals, which negate
+`>` and `<` (in a Boolean algebra `x <= y` is the equation `x & y' = 0`). So two spellings of one
+condition can give different answers there: over `bv[2]`, `i2[t-1] != {1}` and
+`i2[t-1] = 0 || i2[t-1] = {2} || i2[t-1] = {3}` differ at step 0. Do not rely on it, and cover such a
+read with a guard inside the past operator, `O([t > 0] && i2[t-1]:bv[2] != {1})` or
+`H([t > 0] -> i2[t-1]:bv[2] = {1})`; the guard counts from the first step of the update, so it leaves
+out the steps played before the update too. A time constraint reads
 the clock of its formula: an update's clock counts the step it takes effect at as 0, so
 `[t < 1]` in an update that takes effect at step 2 holds at steps 0 to 2 (the revised specification
 states it as `[t < 3]`), and a running specification keeps its own clock, so its `[t > 3]` holds from
@@ -6404,7 +6518,9 @@ and `0` and `1` stand for the corresponding Boolean
 algebra elements. The names `min`, `max`, `neg` and `abs` are reserved for the
 builtin bitvector operations (see [Bitvectors](#bitvectors)): a two-argument
 call `min(x, y)` or `max(x, y)` and a one-argument call `neg(x)` or `abs(x)`
-always denote the builtin, never a user-defined function of the same name.
+always denote the builtin, never a user-defined function of the same name. So are the
+names of the operations on floating-point numbers, `sqrt`, `floor`, `isnan` and the others
+of [Floating point](#floating-point), with their numbers of arguments.
 The prefix temporal operator words `G`, `F`, `O`, `H`, `always`,
 `sometimes`, `once` and `historically` are reserved too: `G(p(x))` is the
 operator `G` over the formula `p(x)`, the same as `G (p(x))`, and a
@@ -6508,7 +6624,7 @@ over the variable:
 | Option                        | Description                                                                            |
 |-------------------------------|----------------------------------------------------------------------------------------|
 | -w, --spec-size-warn          | warn when an updated specification exceeds this many characters (default 0; 0 = off) |
-|     --revision-history-steps  | played steps a run keeps for its revisions; an update that reads an older step performs no update (default 32; 0 = every step) |
+|     --revision-history-steps  | played steps a run keeps for its revisions; an update that names an older step performs no update, and one that looks back further than this is not kept at its first steps (default 32; 0 = every step) |
 | -Z, --pwr-semantic            | DEPRECATED, no effect: the default fast-mode pointwise revision revises (off by default) |
 | -t, --step-definitional-propagation | propagate the constants a step formula determines before its paths are enumerated, one path instead of 2^k for k guards reading them (on by default) |
 | -p, --block-max-splits        | cap per-block Boole-decomposition splits in anti-prenexing (default 0; 0 = unlimited). Has no effect. |
@@ -6536,7 +6652,7 @@ over the variable:
 |     --ltl-max-game-aps        | no effect: the product game it capped is removed (default 30; at most 30, 0 = 30) |
 |     --ltl-fixed-step-split-max-bits | over finite traces only: widest bitvector whose later fixed step, compared with step t inside since or trigger, is split into its values; a wider one, and any other type, reads a held copy there, as every fixed step does over infinite traces (default 2; 0 = never split, at most 16) |
 |     --ltl-compositional       | decide and run the parts of a conjunction that share no output each for itself (default off) |
-|     --overflow-warnings       | warn after a realizability check where a run reaches an operation without an exact value: a division by 0, and with bv-widening a subtraction below 0 or a shift that loses bits (default on) |
+|     --overflow-warnings       | warn after a realizability check where a run reaches an operation without an exact value: a division by 0, the least `int[n]` divided by -1, and with bv-widening a subtraction below 0 or a shift that loses bits (default on) |
 | -O, --ltl-window-max-paths    | no effect: the strategy paths the multi-step window oracle examines per check are not capped (default 0) |
 |     --program-set-max-disjuncts | most intersections a specification with `|||` is decided as, one by one; past it the expression is decided as one specification (default 64; 0 = never split) |
 |     --ltl-max-observations    | no effect: the observation props whose impossible joint values the synthesis skeleton assumes away are not capped (default 0) |
@@ -6603,8 +6719,7 @@ the command asking it gives none and reports the limit,
 sets no limit), `--bv-widening` (exact, widened bitvector arithmetic
 instead of modular wraparound, off by default) and the retired
 `--bv-max-width` (no effect: widening computes up to the widest bitvector
-type, `bv[65535]`); bv blasts only when both `--preprocessing`/`-B`
-and `--bv-blasting` are on. Each option `--bv-<option>` reads
+type, `bv[65535]`). Each option `--bv-<option>` reads
 `TAU_BV_<OPTION>` at start. In a build without bv, `--bv-blasting`,
 `--bv-blastdepth`, `--bv-case-split`, `--bv-case-split-max-tests`,
 `--bv-case-split-max-growth`,
@@ -6785,8 +6900,8 @@ algebras of its pack, as `tau --version` does.
 
 * `whatis <tau|term|repl_history>`: shows the inferred type of an expression.
 * `explicit <tau|repl_history>`: prints the specification with the start
-  each of its statements has today written into it, and refuses one that
-  calls a definition; `explicit_valid` reads
+  that each of its statements had before every statement started at step 0
+  written into it, and refuses one that calls a definition; `explicit_valid` reads
   it as `valid` does (see
   [Reads before step 0](#reads-before-step-0-and-the-explicit-command)).
 
@@ -6979,8 +7094,9 @@ printed characters. 0 (off) by default.
 
 * `revision-history-steps`: the played steps a run keeps for its revisions
 (see [Pointwise revision details](#pointwise-revision-details)). An update
-that reads an older step, or whose past operators need one, performs no
-update; the past operators of the running specification are carried with the
+that names an older step by a fixed position, or whose past operators need one,
+performs no update, and one that looks back further than this is not kept at its
+first steps, so keep at least as many steps as an update looks back; the past operators of the running specification are carried with the
 run and need none. 32 by default; 0 keeps every step. A run drops a step once it is older than the last steps the option
 names, so raising it during a run brings back no step already dropped.
 
@@ -7075,7 +7191,6 @@ quantifiers gives its strategy over bitvectors, played online. Nor does it run f
 that looks back as many steps as the check runs, or more: the clause that
 reads that far starts after the last step. A warning names the lookback and
 the steps.
-64 by default. 0 = no check.
 
 * `ltl-strategy-max-states`: the most states a strategy of `ltlsynt` should
 keep, after `ltl-minimize-strategy`. A larger strategy is asked again with
@@ -7095,8 +7210,8 @@ conjunction that share no output each for itself (see
 [Compositional synthesis](#compositional-synthesis)). Off by default.
 
 * `overflow-warnings`: Can be on/off. Warns after a realizability check where
-a run reaches an operation without an exact value: a division by 0, and with
-`bv-widening` a subtraction below 0 or a shift that loses bits. On by default.
+a run reaches an operation without an exact value: a division by 0, the least number of
+an `int[n]` divided by -1, and with `bv-widening` a subtraction below 0 or a shift that loses bits. On by default.
 
 * `ltl-window-max-paths`: no effect. The multi-step window oracle walks every
 strategy path of its depth, and only the `time-limit` or `memory-limit` stops
@@ -7109,8 +7224,7 @@ stops it. 0 by default.
 
 * `program-set-max-disjuncts`: the most intersections a specification
 with `|||` is decided as, one by one. 64 by default. An
-expression with more, or with an uninterpreted constant, is decided as one
-specification. 0 = never split.
+expression with more is decided as one specification. 0 = never split.
 
 * `ltl-mealy-max-states`, `ltl-mealy-max-edges`: no effect. The Mealy view of
 the strategy `tau gen` / `tau compile` build a program from is not bounded, and
@@ -7273,7 +7387,7 @@ stream's type or its family.
 stream variable. The output variable can write values to the console or into a
 file.
 
-In both cases `<name>` is any stream name and `<type>` is a type of the pack (`tau`, `sbf`, `bv[n]`, `qint`, `qlt`, `hsb`, `nlang`) or an abstract data type
+In both cases `<name>` is any stream name and `<type>` is a type of the pack (`tau`, `sbf`, `bv[n]`, `int[n]`, `float[e,p]`, `qint`, `qlt`, `hsb`, `nlang`) or an abstract data type
 (see [Streams](#streams) and [Type system](#type-system)). If the type is omitted
 the stream is left untyped and its type is inferred on use. For example:
 
@@ -7388,9 +7502,14 @@ The syntax of the commands is the following:
 is, whether no trace violates it, with every input stream read as an output
 (see [Satisfiability](#satisfiability)).
 
-* `sat <repl_memory|tau>`: checks if the given specification is satisfiable.
+* `sat <repl_memory|tau>`: checks if the given specification is satisfiable, that is,
+whether some program meets it whatever the inputs are. It does not ask whether some
+history of inputs and outputs meets it: `sat always i1[t] = 0` is `F`, although an input
+can stay 0, since no program can see to it. Ask `valid !(...)` for that: `F` says that
+some history meets the formula in the parentheses (see [Satisfiability](#satisfiability)).
 
-* `unsat <repl_memory|tau>`: checks if the given specification is unsatisfiable.
+* `unsat <repl_memory|tau>`: checks if the given specification is unsatisfiable: no
+program meets it for all inputs.
 
 `sat`, `unsat` and `valid` print `T` or `F`, or an error that names why there
 is no verdict: a refusal with its reason, the user's error, an internal or
@@ -7516,8 +7635,8 @@ A selection is an expression like any other, so every command works on it,
 and `substitute` puts a result back. With `x = 0 && ex y (y = 0 && x = 1)` at
 `%1` (printed with its bound variable named `b1`), `select 5 %1` stores the
 quantified part at `%2`, `qelim %` stores
-`x' = 0` at `%3`, and `s %1 [%2 / %]` replaces the quantified part of the
-original by it: `x = 0 && x' = 0`.
+`x = 1` at `%3`, and `s %1 [%2 / %]` replaces the quantified part of the
+original by it: `x = 0 && x = 1`.
 
 ## **Specification execution**
 
@@ -8154,8 +8273,9 @@ This is a short list of known issues that will be fixed in a subsequent release:
   of recurrence relations has no cap of its own either: a recurrence whose
   steps keep changing without reaching a fixpoint or a loop runs until the
   `time-limit` or the `memory-limit` of the command is reached.
-* Fixpoint calculation is not supported for recurrence relations with more than
-  one offset index.
+* A fixpoint call of a recurrence relation with several offset indexes follows its
+  first index only, the others at 0 (see
+  [Functions and predicates](#functions-and-predicates)).
 * `pnf` gives no prenex normal form for a formula with both a quantifier and
   `always`, `sometimes` or another temporal operator: it refuses it with an
   `unsupported_operation` error. There is no algebraic normal form (`anf`).
@@ -8178,9 +8298,10 @@ This is a short list of known issues that will be fixed in a subsequent release:
   specifications, including the normalization of Boolean functions and of
   Boolean equations, and complete procedures where the fixpoint enumeration of
   recurrence relations and the satisfiability fixpoint search are bounded today.
-* **General Boolean functions**: a Boolean algebra of Boolean functions over an
-  arbitrary base Boolean algebra; today only simple Boolean functions (`sbf`,
-  functions over {0,1}) are supported.
+* **General Boolean functions**: streams, constants and definitions with Boolean
+  functions over an arbitrary base Boolean algebra as values. Today only variables bound
+  by `ex` and `all` range over them (see [Functions as variables](#functions-as-variables)),
+  and the values of streams are simple Boolean functions (`sbf`, functions over {0,1}).
 * **Term algebras**: support for term algebras (theory of trees) as a concrete
   domain — decidable ω-categorical theories admitting quantifier elimination.
 * **`qint`**: extend the reactive-synthesis oracle over `qint`.
