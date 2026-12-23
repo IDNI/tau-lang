@@ -22,7 +22,7 @@ set(_no_other_jobs "always (i2[t]:bv[3] = {3}:bv[3] -> o1[t]:bv[1] = 0)")
 # a second build is refused at step 4, and after the end of the first (step 5)
 # a new one is allowed (step 6).
 add_multiline_repl_test(revision_by_rule-a_program_keeps_its_memory
-	"Where [^\n]*, the new rule takes the place of the rule of o1\\.\r?\nThe rules of o2, o3 and u hold at every step\\..*o1\\[3\\] := 0\r?\n.*o2\\[3\\] := 1\r?\n.*o3\\[3\\] := 0\r?\nu\\[3\\] *:= T.*o1\\[4\\] := 0\r?\n.*o2\\[4\\] := 1\r?\n.*o2\\[5\\] := 0\r?\n.*o1\\[6\\] := 1\r?\n.*o2\\[6\\] := 1"
+	"Where [^\n]*, the new rule takes the place of the rule of o1\\.\r?\nThe rules of u, o2 and o3 hold at every step\\..*o1\\[3\\] := 0\r?\n.*o2\\[3\\] := 1\r?\n.*o3\\[3\\] := 0\r?\nu\\[3\\] *:= T.*o1\\[4\\] := 0\r?\n.*o2\\[4\\] := 1\r?\n.*o2\\[5\\] := 0\r?\n.*o1\\[6\\] := 1\r?\n.*o2\\[6\\] := 1"
 	STDIN "${_on}run 7 steps ${_machine}\\nT\\nT\\n1\\n${_no_other_jobs}\\n0\\nT\\n3\\nT\\n1\\nT\\n2\\nT\\n1\\nq\\nq\\n"
 	FAIL_REGEX "${_fail}" REQUIRES bv)
 # CONTROL, without the option: the rules give way together at step 3, the build
