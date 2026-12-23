@@ -316,19 +316,13 @@ def include_order(files, pack_header):
 	return order, shared, includable
 
 def finish(a, src, out, found, shared, includable, moved, files, headers, context, insts, kind):
-	"compiles the functions of found into one object of the archive, over whole headers, and leaves their names for the units of the next build"
-	whole = out + '/whole'; headers(whole + '/src', True); kinds = {}; at = {}
-	for n, k in found: kinds.setdefault(n, set()).add(k)
+	"""compiles the functions of found over whole headers, one object for each kind, into the archive, and leaves their
+	names for the units of the next build. What they call in turn comes with them, since no body is missing there."""
+	whole = out + '/whole'; headers(whole + '/src', True)
 	for q in os.listdir(src):
 		if q.endswith('.def'): write(f'{whole}/src/{q}', open(f'{src}/{q}').read())
-	write(whole + '/include/tau.h', open(out + '/include/tau.h').read().replace(out + '/src/', whole + '/src/'))
-	for p, i in moved:
-		if kind(files[p][i][1]) in kinds: at.setdefault(p, set()).add(i)
-	o = ['// Written by scripts/split-headers.py: instances for the packs inside the configured one that no unit holds yet', '#include "pack_pch.h"']
-	o += [f'#include "{q}"' for q in dict.fromkeys(includable(p) for p in files if p in at and p not in shared)]
-	for p in files:
-		if p in at: o += context(p, at[p], insts(kinds))
-	unit = whole + '/split_found.cpp'; write(unit, '\n'.join(o) + '\n')
+	core = [os.path.relpath(h, src) if h.startswith(src + '/') else h for h in a.core.split(',') if h]
+	write(whole + '/include/tau.h', open(src + '/tau.h.in').read().replace('@TAU_HEADER_CONTENT@', '\n'.join(f'#include "{h}"' for h in core)))
 	c = next(c for c in json.load(open(a.commands)) if c['file'].endswith('/units/split_rest_0.cpp')); w = shlex.split(c['command']); r = []; i = 0
 	while i < len(w):   # the same command without the precompiled header, over the whole headers
 		if w[i] == '-Xclang' and w[i + 1] in ('-include-pch', '-include'): i += 4; continue
@@ -336,8 +330,19 @@ def finish(a, src, out, found, shared, includable, moved, files, headers, contex
 		if w[i] not in (c['file'], '-MD'): r.append(w[i].replace(out + '/include', whole + '/include').replace(out + '/src', whole + '/src'))
 		i += 1
 	print(f'split-headers: {len(found)} functions for inner packs have no unit yet; compiling them now', flush=True)
-	if subprocess.run([*r, '-c', unit, '-o', whole + '/split_found.o'], cwd=c['directory']).returncode: sys.exit('split-headers: the instances above do not compile: ' + ', '.join(f'{n} {k}' for n, k in sorted(found)[:20]))
-	subprocess.run([a.ar, 'rs', a.finish, whole + '/split_found.o'], check=True, stderr=subprocess.DEVNULL); add_inner(a.out + '/inner_found.txt', found)
+	runs = []
+	for k in sorted({k for _, k in found}):
+		names = {n: {k} for n, x in found if x == k}; at = {}
+		for p, i in moved:
+			if kind(files[p][i][1]) in names: at.setdefault(p, set()).add(i)
+		o = ['// Written by scripts/split-headers.py: instances for the inner pack ' + k + ' that no unit holds yet', '#include "pack_pch.h"']
+		o += [f'#include "{q}"' for q in dict.fromkeys(includable(p) for p in files if p in at and p not in shared)]
+		for p in files:
+			if p in at: o += context(p, at[p], insts(names))
+		unit = f'{whole}/split_found_{k}'; write(unit + '.cpp', '\n'.join(o) + '\n')
+		runs.append((unit + '.o', subprocess.Popen([*r, '-c', unit + '.cpp', '-o', unit + '.o'], cwd=c['directory'])))
+	if any([p.wait() for _, p in runs]): sys.exit('split-headers: the instances above do not compile')
+	subprocess.run([a.ar, 'rs', a.finish, *(o for o, _ in runs)], check=True, stderr=subprocess.DEVNULL); add_inner(a.out + '/inner_found.txt', found)
 	left = missing([a.finish], a.nm)
 	if left: sys.exit('split-headers: still not defined: ' + ', '.join(f'{n} {k}' for n, k in sorted(left)[:20]))
 
@@ -348,6 +353,7 @@ def main():
 	ap.add_argument('--pack-header', help='the generated tau_pack.h, which names the headers of the algebras')
 	ap.add_argument('--units', type=int, default=40); ap.add_argument('--rest', type=int, default=8)
 	ap.add_argument('--finish', help='an archive of the units: adds the instances it refers to and does not hold'); ap.add_argument('--nm', default='nm'); ap.add_argument('--ar', default='ar'); ap.add_argument('--commands', help='compile_commands.json, for --finish')
+	ap.add_argument('--core', default='', help='the headers tau.h consists of, with commas, for --finish')
 	a = ap.parse_args(); t0 = time.time(); found = set()
 	if a.finish:
 		found = missing([a.finish], a.nm)

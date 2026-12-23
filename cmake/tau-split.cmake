@@ -114,10 +114,12 @@ endfunction()
 # function needs no entry anywhere; src/pack_inner_instances.txt only saves a
 # fresh build that step.
 function(tau_split_finish t)
+	string(REPLACE ";" "," _core "${TAU_CORE_HEADERS}")
 	add_custom_command(TARGET ${t} POST_BUILD
 		COMMAND ${TAU_SPLIT_COMMAND} --finish "$<TARGET_FILE:${t}>"
 			--nm "${CMAKE_NM}" --ar "${CMAKE_AR}"
 			--commands "${CMAKE_BINARY_DIR}/compile_commands.json"
+			--core "${_core}"
 		VERBATIM)
 endfunction()
 
