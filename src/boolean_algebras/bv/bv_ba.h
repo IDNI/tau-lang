@@ -43,9 +43,9 @@
 #include "backends/cvc5/cvc5_options.h"
 #include "backends/cvc5/cvc5_bitblast.h"
 #include "bounded_call.h"
+#include "tau_tree.h"   // before the traits of the pack, which name tree<node>
 #include "boolean_algebras/ba_pack_traits.h"
 #include "floating_point/float_core.h"
-#include "tau_tree.h"
 #include "tau_diagnostics.h"
 #include "splitter_types.h"
 
