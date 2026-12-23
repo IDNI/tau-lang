@@ -787,6 +787,7 @@ result<tref> tau_spec<node>::build_parse_tree() {
 	// The directive that sets the mode in force where the text starts.
 	auto mode_directive = [&](const mode_track& m) -> tref {
 		const std::string& src = m.initial;
+		tau_guards::use_configured();
 		auto parsed = tau_parser::instance().parse(src.c_str(),
 			src.size(), { .start = tau_parser::spec_multiline,
 				.dynamic_ctx = &names_ });

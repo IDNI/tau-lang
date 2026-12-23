@@ -31,6 +31,7 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -210,6 +211,48 @@ inline bool try_chain_grammar(std::string_view s, bool cli) {
 }
 
 /**
+ * @brief The guards of the Tau grammar (parser/tau.tgf): the configured ones,
+ * and the ones that the last parse needed.
+ *
+ * A change of the guards rebuilds the productions and the character classes of
+ * the whole grammar, which costs as much as the parse of a short line. So the
+ * guards of a parse stay in force, and a run of REPL lines of one kind changes
+ * them once. The configured guards are therefore read here, not in the
+ * grammar, and code that calls the parser itself calls use_configured() first.
+ */
+struct tau_guards {
+	using guard_set = std::set<std::string>;
+
+	/// The guards that configure() set, else the defaults of the grammar.
+	static const guard_set& configured() {
+		return kept_ ? *kept_ : in_force();
+	}
+	/// Configures @p guards for every text from now on.
+	static void configure(const guard_set& guards) {
+		if (guards != in_force()) tau_parser::instance().get_grammar()
+			.set_enabled_productions(guards);
+		// last, since @p guards can be configured()
+		kept_.reset();
+	}
+	/// Puts @p guards in force for the next parse.
+	static void use(const guard_set& guards) {
+		if (guards == in_force()) return;
+		if (!kept_) kept_ = in_force();
+		tau_parser::instance().get_grammar()
+			.set_enabled_productions(guards);
+		if (*kept_ == guards) kept_.reset();
+	}
+	static void use_configured() { if (kept_) use(*kept_); }
+	static const guard_set& in_force() {
+		return tau_parser::instance().get_grammar().opt().enabled_guards;
+	}
+
+private:
+	/// The configured guards while others are in force.
+	inline static std::optional<guard_set> kept_ = {};
+};
+
+/**
  * @brief Parses the text of @p text with the Tau parser, leaving out the
  * alternatives that cannot take part in an accepted parse of it.
  *
@@ -235,7 +278,8 @@ inline bool try_chain_grammar(std::string_view s, bool cli) {
  * selects. A text the narrowed grammar rejects is parsed again with those
  * three guards as configured (and a REPL line still with its '.' read
  * strictly), so that its error report (expected tokens, a line that ends
- * too early) is the full one. The guards are restored before returning.
+ * too early) is the full one. The guards of the last parse stay in force
+ * (tau_guards).
  */
 inline tau_parser::result parse_tau_text(limited_reading& text,
 	tau_parser::parse_options options)
@@ -245,24 +289,12 @@ inline tau_parser::result parse_tau_text(limited_reading& text,
 	const std::string& source = text.text();
 	const size_t start = options.start == SIZE_MAX
 		? grammar.start_literal().n() : options.start;
-	const std::set<std::string> configured = grammar.opt().enabled_guards;
 	// the guards of every parse below: a REPL line reads a '.' strictly
-	std::set<std::string> base = configured;
+	std::set<std::string> base = tau_guards::configured();
 	if (start == tau_parser::cli) {
 		base.erase("loosedot");
 		base.insert("strictdot");
 	}
-	struct restore {
-		decltype(grammar) g;
-		const std::set<std::string>& guards;
-		bool changed = false;
-		void use(const std::set<std::string>& gs) {
-			if (gs == g.opt().enabled_guards) return;
-			g.set_enabled_productions(gs);
-			changed = true;
-		}
-		~restore() { if (changed) g.set_enabled_productions(guards); }
-	} restored{ grammar, configured };
 	const bool whole_text = !options.max_length
 		&& options.eof == std::char_traits<char>::eof();
 	if (whole_text && start == tau_parser::cli && base.contains("general")
@@ -274,14 +306,14 @@ inline tau_parser::result parse_tau_text(limited_reading& text,
 		auto command = base;
 		for (auto guard : { "general", "nosep", "has_call", "has_index" })
 			command.erase(guard);
-		restored.use(command);
+		tau_guards::use(command);
 		auto r = text.parse(p, options);
 		if (r.found || text.stopped()) return r;
 		// A variable can have the spelling of a command. Retry with
 		// the full grammar for that reading and for error positions.
 		text.restart();
 	}
-	restored.use(base);
+	tau_guards::use(base);
 	const bool ordinary_start = start == tau_parser::start
 		|| start == tau_parser::cli || start == tau_parser::fm_or_term
 		|| start == tau_parser::spec || start == tau_parser::spec_multiline;
@@ -296,11 +328,11 @@ inline tau_parser::result parse_tau_text(limited_reading& text,
 		chains.erase("general");
 		chains.erase("nosep");
 		chains.insert("chains");
-		restored.use(chains);
+		tau_guards::use(chains);
 		auto r = text.parse(p, options);
 		if (r.found || text.stopped()) return r;
 		text.restart();
-		restored.use(base);
+		tau_guards::use(base);
 	}
 	if (!has_long_ascii_word(source)) return text.parse(p, options);
 	if (!ordinary_start || !base.contains("has_call")
@@ -329,12 +361,12 @@ inline tau_parser::result parse_tau_text(limited_reading& text,
 	if (skip_ref) narrowed.erase("has_call");
 	if (skip_io) narrowed.erase("has_index");
 	if (skip_product) narrowed.erase("nosep");
-	restored.use(narrowed);
+	tau_guards::use(narrowed);
 	auto r = text.parse(p, options);
 	// a reading cut short by a limit is answered by the caller
 	if (r.found || text.stopped()) return r;
 	text.restart();
-	restored.use(base);
+	tau_guards::use(base);
 	return text.parse(p, options);
 }
 
