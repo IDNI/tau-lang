@@ -263,3 +263,6 @@ add_repl_test(enable_cmd-step_definitional_propagation           "enable step-de
 add_repl_test(disable_cmd-step_definitional_propagation          "enable step-definitional-propagation. disable step-definitional-propagation. get step-definitional-propagation" "step-definitional-propagation: *false")
 add_repl_test(toggle_cmd-step_definitional_propagation           "toggle step-definitional-propagation. get step-definitional-propagation" "step-definitional-propagation: *false")
 add_repl_test(help_set_lists_step_definitional_propagation       "help set"               "step-definitional-propagation")
+# Whether updates made of rules are kept as rules is a Boolean option, on by default.
+add_repl_test(get_cmd-revision_by_rules       "get revision-by-rules"      "revision-by-rules: *true")
+add_repl_test(set_cmd-revision_by_rules_off   "set revision-by-rules off"  "revision-by-rules: *false")

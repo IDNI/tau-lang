@@ -245,6 +245,8 @@ result<void> bind_core_options(options_repository& repo) {
 		output_prefer_codec{}, hook));
 	TAU_TRY_VOID(repo.bind("revision-history-steps",
 		interp::revision_history_steps, hook));
+	TAU_TRY_VOID(repo.bind("revision-by-rules",
+		interp::revision_by_rules, hook));
 	TAU_TRY_VOID(repo.bind("cache-bound", cache_bound, hook));
 	TAU_TRY_VOID(repo.bind("compile-max-table-edges", compile_max_table_edges,
 		hook));

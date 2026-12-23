@@ -1,7 +1,8 @@
 # Revising a running specification
 
 Code: `interpreter::update`, `plan_update`, `pointwise_revision`,
-`plan_data_game_update` in `src/interpreter.tmpl.h`; `src/pointwise_revision.h` for
+`plan_data_game_update` in `src/interpreter.tmpl.h`; `src/output_rules.h` for updates
+made of rules; `src/pointwise_revision.h` for
 nested temporal operators; the data of a run in `src/interpreter.h`
 (`run_revision`). The user's view, with every case, is in the README, [Pointwise
 revision](../../README.md#pointwise-revision).
@@ -89,6 +90,43 @@ after it, "psi where phi alone had an answer", plays there too, and what an earl
 asked is lost at a step where all three fit. When all entries read
 only their own step the list then grows by one entry an update; with lookbacks it can
 still grow faster.
+
+**Rules that give outputs their values are kept as rules** (`plan_by_rules_`,
+`output_rules.h`). Let the body `B` of a part have an answer after every past and for every
+input, and let the update `U` say, where a condition `c` on the inputs and the past holds,
+which value each output of the part has. Then the operator is
+
+    c ? U : B
+
+Where `c` holds, `U` leaves one answer: `B` agrees with it, or gives way. Where it does
+not hold `U` asks nothing and `B` has an answer. The result has an answer after every past
+again, so the next update meets the same case, and nothing has to be eliminated or looked
+ahead for. Written out for a list of updates it is the newest rule whose condition holds,
+else the next older one, and each rule is in the formula once: a thousand updates are a
+formula of a thousand rules. The way of the alternatives writes for the same updates which
+of them hold together, which doubles with each.
+
+A run keeps the list beside the formula (`rule_parts_`), and a step looks the rule up
+instead of solving the formula. The formula stays where every other part has its own, in
+`original_spec` and `ubt_ctn`: the printed specification, `this`, a later update of
+another form and the game read it there and know nothing of the list. The list is found by
+the formula, so a part that is rebuilt in another way has none.
+
+The rules are read from the meaning of the clauses and not from their text: a disjunction
+is read as conditions and what is asked under them, and a clause about two outputs as a
+rule for each. So each output is a part of its own, and an update takes away nothing it does
+not speak of. The alternatives lose the rule of `o7` in `c -> (o5 = 1 && o7 = 1)` to an update
+of `o5`, and keep it when the clause is written as two.
+
+A rule the running ones ask already is left out (`rules_ask_already_`), so an update that
+says nothing new leaves the revision number alone and the list as long as it was. A rule
+that reads a step before step 0 asks nothing there, as when a run is reset: a rule before
+it that is still in the list gives the value, and else the output is free.
+
+What does not have this form goes the way of the alternatives, inside the same run. One
+case only looks as if it had: a rule that reads the earlier values of an output that is
+free at some step. What the program chooses there can decide whether a rule of the run
+holds with the update later, and the operator asks for the choice that keeps it.
 
 A run that hands a part to the game has to give one formula for its list. The list as
 a disjunction would not do: "phi and psi" beside "psi" lets the game keep to the second,
@@ -195,6 +233,8 @@ leaves the revision number alone.
   that step writes it into the text, since the game it plays starts at once.
 - `ubt_ctn` (what is played) and `original_spec` (what was written) stay parallel, part
   by part and alternative by alternative.
+- The list of rules of a part and its formula say the same. A step that plays the list and a
+  reader of the formula would else follow two specifications.
 - An undecided check is not a refusal. When one candidate is undecided, no weaker one is
   played in its place, and the run says that it could not decide.
 - An implication that keeps a part as it was must hold on every trace. Inputs are read

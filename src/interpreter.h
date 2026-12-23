@@ -19,6 +19,7 @@
 #include "output_preferences.h"
 #include "tau_memory_budget.h"
 #include "early_time.h"
+#include "output_rules.h"
 
 #include <deque>
 #include <exception>
@@ -802,6 +803,13 @@ struct run_revision {
 	using far_registry = std::unordered_map<tref,
 		std::shared_ptr<const far_entry>>;
 	far_registry far_runs_;
+	/// The parts a revision made of rules that give one output its value
+	/// (plan_by_rules_), by their single continuation (the tree, held by
+	/// ubt_ctn): the always body the rules stand for. A step looks up the
+	/// newest rule that speaks (rules_at_step_) in place of that body.
+	using rules_registry = std::unordered_map<tref,
+		std::shared_ptr<const output_rules<node>>>;
+	rules_registry rule_parts_;
 	/// Set when the step-by-step build of a registered part failed: the run
 	/// stops there, every later step returns it. With far_timed_out_ the
 	/// failure is a bitvector time budget that ran out in that build.
@@ -1101,6 +1109,8 @@ private:
 	using typename run_revision<node>::far_entry;
 	using typename run_revision<node>::far_registry;
 	using run_revision<node>::far_runs_;
+	using typename run_revision<node>::rules_registry;
+	using run_revision<node>::rule_parts_;
 	using run_revision<node>::demote_failure_;
 	using run_revision<node>::far_timed_out_;
 	using run_revision<node>::far_fold_memory_;
@@ -1174,6 +1184,16 @@ public:
 	 * `TAU_REVISION_HISTORY_STEPS`) or `api::set_revision_history_steps`.
 	 */
 	static inline size_t revision_history_steps = 32;
+
+	/**
+	 * @brief Whether an update made of rules that give outputs their values
+	 * revises such rules by keeping them, the newest that speaks first
+	 * (plan_by_rules_). The programs are those of the revision operator;
+	 * off, that operator writes them out.
+	 * Set via the option `revision-by-rules` (`--revision-by-rules`,
+	 * `set revision-by-rules`, `TAU_REVISION_BY_RULES`).
+	 */
+	static inline bool revision_by_rules = true;
 
 	/**
 	 * @brief Definitional propagation before a step's paths are enumerated.
@@ -2001,6 +2021,8 @@ private:
 		/// alternative by its always body, each with the continuations
 		/// after it it is conjoined with (body_played_).
 		std::unordered_map<tref, tref> body_played;
+		/// The parts of ubt_ctn the plan made of rules (rule_parts_).
+		rules_registry rule_parts;
 		// The union-find's move constructor is explicit, so the members
 		// are direct-initialized here rather than brace-aggregated.
 		update_plan(std::vector<htrefs>&& c,
@@ -2032,6 +2054,39 @@ private:
 	/// a revision. Leaves the interpreter, `ctx` included, unchanged.
 	/// @return The streams, or the report of the first that fails.
 	result<candidate_streams> open_candidate_streams(const trefs& fms);
+	/// @brief The revision by @p update, prepared at time_point, where it and
+	/// what the run holds for its outputs are rules that give outputs their
+	/// values (output_rules_reader): each output keeps its rules, those of
+	/// the update last, and is a part of its own. No quantifier is
+	/// eliminated and no continuation is computed: such rules have an
+	/// answer after every past.
+	/// @param given The update as it was given, for its streams.
+	/// An update that says nothing new leaves every part as it is.
+	/// @return The plan, or nullopt where the revision operator has to make
+	/// it: another form, a value before the update the run does not have, or a
+	/// rule that reads the past of an output that is free at some step, whose
+	/// choice can decide whether a rule that ran is kept.
+	result<std::optional<update_plan>> plan_by_rules_(tref update,
+		tref given);
+	/// @brief The rules of the part with the continuations @p part, if a
+	/// revision made it of rules.
+	const output_rules<node>* rules_of_(const htrefs& part) const;
+	/// @brief What the newest of the rules @p of that speaks at step @p t
+	/// says there; T where none speaks. A rule whose condition is not decided
+	/// stays a case, and one that reads a step before step 0 asks nothing.
+	/// @param values What the conditions read; none for the formula of all
+	/// the rules at @p t.
+	result<tref> rules_at_step_(const output_rules<node>& of, int_t t,
+		const assignment<node>* values);
+	/// @brief Whether the rules @p of already give the output of @p rule its
+	/// value wherever @p rule speaks, at every step from time_point on and
+	/// after every past.
+	result<bool> rules_ask_already_(const output_rules<node>& of,
+		const output_rule<node>& rule);
+	/// @brief Whether the rules @p of read the input @p v, one of step
+	/// @p t, at that step or later.
+	bool rules_read_input_(const output_rules<node>& of, tref v,
+		int_t t) const;
 	/// @brief The plan made of @p cs and the other parts of an update.
 	update_plan make_update_plan(std::vector<htrefs>&& ubt,
 		std::vector<std::pair<htrefs, htref>>&& spec,

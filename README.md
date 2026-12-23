@@ -6264,6 +6264,22 @@ form one part, as the text writes them: `o8[t] = i2[t] && o1[t] = i2[t]` is two 
 the two outputs are equal, and an update of `o1` leaves the rule of `o8`. So is `o8[t] = i2[t]`
 beside `i2[t] != 0 -> o1[t] = 1`. Only the parts that share an output with `update` are revised; the others, among them
 the definition of `u`, are kept unchanged. When `update` joins several parts, they are merged first.
+
+   **Rules that give outputs their values** need no alternatives. A rule is `condition -> output =
+   term`, where the condition and the term read inputs, earlier steps and time constraints, however it
+   is written: `G (i2[t] = 1 -> o1[t] = i3[t])`, `G (i2[t] != 1 || o1[t] = i3[t])` and two outputs in
+   one clause, `G (i2[t] = 1 -> (o1[t] = 0 && o2[t] = 1))`, which is a rule for each. When `update` is
+   made of such rules and so are the parts it shares an output with, each output is a part of its own
+   that keeps its rules in order. At a step the newest rule whose condition holds gives the output its
+   value, and where the condition of none holds the output is free. With `o1 = 0` running, the updates
+   `i2 = 1 -> o1 = 1`, `i2 = 2 -> o1 = 2` and `i2 = 1 -> o1 = 3` play 3 where `i2` is 1, 2 where it is 2
+   and 0 elsewhere. An update of `o1` leaves the rules of every other output, those of the same clause
+   and those that read earlier values of `o1` included. The revised specification writes each rule once.
+   The steps below revise everything else: an update or a part that leaves an output a choice
+   (`o1[t] != 0`), has `F` statements, asks something of the inputs alone, names a fixed step or an
+   uninterpreted constant, or has streams of type `tau`; and rules that read the earlier values of an
+   output that is free at some step, since what the program chooses there can decide whether a rule
+   is kept. The option `revision-by-rules` turns this off.
 3) A part is an ordered list of **alternatives**, strongest first. At each execution step the
 first alternative that has a solution for the current inputs and memory is executed. When Tau cannot
 decide whether an alternative has a solution, the step stops with the reason instead of executing a
@@ -6684,6 +6700,7 @@ over the variable:
 | -w, --spec-size-warn          | warn when an updated specification exceeds this many characters (default 0; 0 = off) |
 |     --revision-history-steps  | played steps a run keeps for its revisions; an update that names an older step performs no update, and one that looks back further than this is not kept at its first steps (default 32; 0 = every step) |
 | -Z, --pwr-semantic            | DEPRECATED, no effect: the default fast-mode pointwise revision revises (off by default) |
+|     --revision-by-rules       | keep an update made of rules that give outputs their values as rules, the newest that speaks first (on by default) |
 | -t, --step-definitional-propagation | propagate the constants a step formula determines before its paths are enumerated, one path instead of 2^k for k guards reading them (on by default) |
 | -p, --block-max-splits        | cap per-block Boole-decomposition splits in anti-prenexing (default 0; 0 = unlimited). Has no effect. |
 | -r, --block-max-rounds        | cap anti-prenexing quantifier-block driver rounds (default 0; 0 = unlimited). Has no effect. |
@@ -7065,6 +7082,12 @@ decision kept across steps, instead of as a whole. It is on by default.
 semantic revision it enabled is removed, and the default fast-mode pointwise
 revision revises. Setting it on prints a one-time warning. It is off by
 default.
+
+* `revision-by-rules`: Can be on/off. An update made of rules that give outputs
+their values, over such rules, is kept as rules, the newest that speaks first (see
+[Pointwise revision details](#pointwise-revision-details)), so the specification
+grows by the text of the update. Off, the alternatives of the revision are written
+out for every update. It is on by default.
 
 * `step-definitional-propagation`: Can be on/off. Before the paths of a step
 are enumerated, normalizes the step formula once, substitutes every top-level

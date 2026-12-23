@@ -1780,3 +1780,82 @@ foreach(_case "sat|T|F" "realizable|T|F" "valid|F|T")
 		"%[0-9]+: ${_right}[\r\n]"
 		FAIL_REGEX "%[0-9]+: ${_not}|before step 0|not supported|rror" REQUIRES bv)
 endforeach()
+
+# Updates made of rules that give outputs their values, in a row. The newest rule
+# that speaks at a step gives the output its value, and where none speaks an older one
+# does; what no update speaks of stays. A run plays the same whichever way its rules
+# are written, and with the option revision-by-rules off where the revision operator
+# joins no two outputs.
+set(_by_rules_run "G (u[t]:tau = i1[t]:tau)")
+set(_by_rules_bad "no update was performed|not supported|rror|Assertion|Aborted")
+# o5 is 0; 1 where i2 is 1, then 2 where i2 is 2, then 3 where i2 is 1.
+set(_o5_chain "o5\\[0\\] *:= (\\{ )?0.*o5\\[1\\] *:= (\\{ )?1.*o5\\[2\\] *:= (\\{ )?2.*o5\\[3\\] *:= (\\{ )?3.*o5\\[4\\] *:= (\\{ )?2.*o5\\[5\\] *:= (\\{ )?0")
+set(_i2_is_1 "i2[t]:bv[2] = {1}:bv[2]")
+set(_i2_is_2 "i2[t]:bv[2] = {2}:bv[2]")
+set(_o5_is "o5[t]:bv[2] =")
+foreach(_case
+	"as_conditions/G (${_i2_is_1} -> ${_o5_is} {1}:bv[2])/G (${_i2_is_2} -> ${_o5_is} {2}:bv[2])/G (${_i2_is_1} -> ${_o5_is} {3}:bv[2])"
+	"as_cases/G (i2[t]:bv[2] != {1}:bv[2] || ${_o5_is} {1}:bv[2])/G ((${_i2_is_2} && ${_o5_is} {2}:bv[2]) || i2[t]:bv[2] != {2}:bv[2])/G (!(${_i2_is_1} && o5[t]:bv[2] != {3}:bv[2]))")
+	string(REPLACE "/" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _first)
+	list(GET _case 2 _second)
+	list(GET _case 3 _third)
+	foreach(_way "on" "off")
+		add_multiline_repl_test(revision_pointwise-rules_in_a_row_${_name}_${_way}
+			"${_o5_chain}"
+			STDIN "set revision-by-rules ${_way}\\nrun 6 steps ${_by_rules_run} && G (${_o5_is} 0)\\n${_first}\\n${_second}\\n1\\n${_third}\\n2\\nF\\n1\\nF\\n2\\nF\\n0\\nq\\nq\\n"
+			FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
+	endforeach()
+endforeach()
+# A rule for two outputs, as one clause and as two: an update of o5 leaves the rule of o7.
+set(_i2_on "i2[t]:bv[1] = 1")
+foreach(_case
+	"one_clause/G (${_i2_on} -> (o5[t]:bv[1] = 1 && o7[t]:bv[1] = 1))"
+	"two_clauses/G (${_i2_on} -> o5[t]:bv[1] = 1) && G (${_i2_on} -> o7[t]:bv[1] = 1)")
+	string(REPLACE "/" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _rules)
+	add_multiline_repl_test(revision_pointwise-rule_of_two_outputs_as_${_name}
+		"o5\\[0\\] *:= 1.*o7\\[0\\] *:= 1.*o5\\[1\\] *:= 0.*o7\\[1\\] *:= 1.*o5\\[2\\] *:= 0.*o7\\[2\\] *:= 1"
+		STDIN "run 3 steps ${_by_rules_run} && ${_rules}\\nG (o5[t]:bv[1] = 0)\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+		FAIL_REGEX "o7\\[[0-2]\\] *:= 0|${_by_rules_bad}" REQUIRES bv)
+endforeach()
+# A rule that keeps the value of the step before, over o5 = i3: i2 = 1 0 1 from step 1 on,
+# i3 = 2 3 3 0, so o5 = 2 2 3 3.
+add_multiline_repl_test(revision_pointwise-rule_that_looks_back
+	"o5\\[0\\] *:= (\\{ )?2.*o5\\[1\\] *:= (\\{ )?2.*o5\\[2\\] *:= (\\{ )?3.*o5\\[3\\] *:= (\\{ )?3"
+	STDIN "run 4 steps ${_by_rules_run} && G (${_o5_is} i3[t]:bv[2])\\nG (${_i2_on} -> ${_o5_is} o5[t-1]:bv[2])\\n2\\nF\\n1\\n3\\nF\\n0\\n3\\nF\\n1\\n0\\nq\\nq\\n"
+	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
+# o7 is o5 of the step before. An update of o5 changes the values o7 follows and not its
+# rule: i2 = 1 0 0 and i3 = 2 3 3 1 give o5 = 2 0 3 1 and o7 = 2 0 3 from step 1 on.
+add_multiline_repl_test(revision_pointwise-rule_that_reads_an_updated_output
+	"o5\\[0\\] *:= (\\{ )?2.*o5\\[1\\] *:= (\\{ )?0.*o7\\[1\\] *:= (\\{ )?2.*o5\\[2\\] *:= (\\{ )?3.*o7\\[2\\] *:= (\\{ )?0.*o5\\[3\\] *:= (\\{ )?1.*o7\\[3\\] *:= (\\{ )?3"
+	STDIN "run 4 steps ${_by_rules_run} && G (${_o5_is} i3[t]:bv[2]) && G ([t > 0] -> o7[t]:bv[2] = o5[t-1]:bv[2])\\nG (${_i2_on} -> ${_o5_is} 0)\\n2\\nF\\n1\\n3\\nF\\n0\\n3\\nF\\n0\\n1\\nq\\nq\\n"
+	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
+# 40 updates about one output, each for another value of i2: the specification grows by one
+# rule an update. At step 40 i2 is 3, for which the third update asks 13.
+set(_updates "run 41 steps ${_by_rules_run} && G (o5[t]:bv[8] = 0)\\nG (i2[t]:bv[8] = {1}:bv[8] -> o5[t]:bv[8] = {11}:bv[8])\\n")
+foreach(_n RANGE 2 40)
+	math(EXPR _value "${_n} + 10")
+	string(APPEND _updates "G (i2[t]:bv[8] = {${_n}}:bv[8] -> o5[t]:bv[8] = {${_value}}:bv[8])\\n1\\n")
+endforeach()
+add_multiline_repl_test(revision_pointwise-forty_rules_in_a_row
+	"o5\\[39\\] *:= (\\{ )?11.*o5\\[40\\] *:= (\\{ )?13"
+	STDIN "${_updates}F\\n3\\nq\\nq\\n"
+	FAIL_REGEX "\\([0-9][0-9][0-9][0-9][0-9]+ chars\\)|${_by_rules_bad}" REQUIRES bv)
+# The same rule given at each step, asked from the second or the third step of the
+# update on: from its second time on it says nothing new, and the specification stays as
+# short as it was. 12 steps; a rule more for each update would be over 400 characters.
+foreach(_from "0" "1")
+	math(EXPR _still_0 "${_from} + 1")
+	math(EXPR _then_1 "${_from} + 2")
+	set(_given_again "")
+	foreach(_n RANGE 1 11)
+		string(APPEND _given_again "G ([t > ${_from}] -> o5[t]:bv[1] = 1)\\n")
+	endforeach()
+	add_multiline_repl_test(revision_pointwise-rule_given_at_each_step_after_${_from}
+		"o5\\[${_still_0}\\] *:= 0.*o5\\[${_then_1}\\] *:= 1.*o5\\[11\\] *:= 1"
+		STDIN "run 12 steps ${_by_rules_run} && G (o5[t]:bv[1] = 0)\\n${_given_again}F\\nq\\nq\\n"
+		FAIL_REGEX "\\([3-9][0-9][0-9]+ chars\\)|${_by_rules_bad}" REQUIRES bv)
+endforeach()
