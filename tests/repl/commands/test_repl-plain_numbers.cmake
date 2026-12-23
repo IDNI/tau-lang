@@ -105,6 +105,14 @@ add_repl_test(plain_numbers-operator_over_a_marked_name "n GG2 = x" "%1: G2 = x[
 # A letter that stands between two formulas is a name with its number too.
 add_repl_test(plain_numbers-name_after_since "n y = G3 S U2:bv[8] = x"
 	"%1: y = G3 S x:bv\\[8\\] = U2[\r\n]")
+add_repl_test(plain_numbers-name_after_a_letter "n x = z S aU2:bv[8] = y"
+	"%1: x = z S y:bv\\[8\\] = aU2[\r\n]")
+# A type and a constant with such a name, beside a conditional.
+add_repl_test(plain_numbers-type_beside_a_conditional
+	"type H2 = { a: bv[8], b: bv[8] }. p : H2 := in console. n a = 0 ? b = 0 : b = 0"
+	"%1: b = 0[\r\n]")
+add_repl_test(plain_numbers-constant_beside_a_conditional
+	"sat (<: G2>:sbf = 0) ? 1 = 1 : 1 = 1" "%1: T[\r\n]")
 add_repl_test(plain_numbers-until_over_a_number "n x:bv[8] = y U 2:bv[8] = y"
 	"%1: y:bv\\[8\\] = x U y = \\{ 2 \\}:bv\\[8\\][\r\n]")
 # The formula and the pattern read the name alike.
