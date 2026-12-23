@@ -3079,6 +3079,16 @@ result<std::optional<tref>> tau_one_condition(const tau_ba<BAs...>& x) {
 	return r.with_value(cond ? std::optional<tref>(cond) : std::nullopt);
 }
 
+/** @internal @copydoc tau_with_term @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+result<tau_ba<BAs...>> tau_with_term(const tau_ba<BAs...>& x, tref term) {
+	result<tau_ba<BAs...>> r;
+	TAU_TRY(auto v, tau_ba_detail::value_of_term<BAs...>(term));
+	return r.with_value(tau_ba<BAs...>(v, x.run_update,
+		x.written_relative));
+}
+
 // The scoped parameters of a block occur in its expanded specification and
 // in the term of an expression.
 template <typename... BAs, typename Transform>

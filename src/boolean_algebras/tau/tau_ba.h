@@ -383,6 +383,22 @@ requires BAsPack<BAs...>
 bool operator!=(const bool& b, const tau_ba<BAs...>& other);
 
 /**
+ * @brief The element the closed term @p term over tau constants denotes, its
+ * operators read as the operations of type tau, with the marks of @p x
+ * (tau_ba::run_update, tau_ba::written_relative).
+ *
+ * @tparam BAs Variadic template parameters.
+ * @param x The element @p term stands for, as the term of @p x with another
+ * value of a constant in its literals.
+ * @param term The term.
+ * @return The element, or the report of a term that is none over constants of
+ * type tau.
+ */
+template <typename... BAs>
+requires BAsPack<BAs...>
+result<tau_ba<BAs...>> tau_with_term(const tau_ba<BAs...>& x, tref term);
+
+/**
  * @brief Splits the given tau_ba based on splitter type.
  *
  * Normalizes the spec (memoized when it has no recurrence relations) and

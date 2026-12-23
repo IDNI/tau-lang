@@ -2138,6 +2138,28 @@ static tref tau_expression_term(tref b) {
 	return term;
 }
 
+// The tau constant @p b, an expression (tau_expression_term), with @p term
+// over literals in place of its own: one constant again, as every value of a
+// run is, and not the term. nullptr when @p term is no such term.
+template <NodeType node>
+static tref tau_constant_with_term(tref b, tref term) {
+	using tau = tree<node>;
+	auto cst = tau::get(tau::trim(b)).get_ba_constant();
+	std::optional<decltype(cst)> out;
+	std::visit([&](const auto& x) {
+		using BA = std::decay_t<decltype(x)>;
+		if constexpr (is_tau_ba_v<BA>) {
+			auto v = tau_with_term(x, term);
+			if (v.has_value())
+				out.emplace(std::in_place_type<BA>, v.value());
+			else note_pending_failure(std::move(v));
+		}
+	}, cst);
+	if (!out) return nullptr;
+	return build_bf_ba_constant<node>(*out,
+		get_ba_type_id<node>(tau_type<node>()));
+}
+
 // @p fm with each constant of @p chosen at its value, inside the tau
 // constants (`{ }` blocks) it holds too: a block is a value of the run,
 // and the run has one value of each constant. A block keeps its local
@@ -2163,7 +2185,9 @@ tref read_chosen_constants_deep(tref fm,
 			// constant with that main would be a literal.
 			if (tref term = tau_expression_term<node>(b)) {
 				tref inner = read_chosen_constants_deep<node>(term, chosen);
-				if (inner != term) changes.emplace(b, inner);
+				if (inner == term) continue;
+				if (tref with = tau_constant_with_term<node>(b, inner))
+					changes.emplace(b, with);
 				continue;
 			}
 			tref inner = read_chosen_constants_deep<node>(main, chosen);
