@@ -176,7 +176,7 @@ set(TAU_TEST_SHARDS_test_integration-splitter
 # in its last shard, 1,360 s of a release build against a timeout of 1,500 s.
 # A pattern that names no case fails its test (_tau_no_case_ran).
 # test_ltl_aba: "smaller tables never change the verdict" at 2^11 to 2^15
-# nodes, up to 360 s each.
+# nodes, whose solvers run to their time bound.
 set(TAU_TEST_OWN_CASES_test_ltl_aba
 	"smaller tables never change the verdict: 2^11 nodes"
 	"smaller tables never change the verdict: 2^12 nodes"
