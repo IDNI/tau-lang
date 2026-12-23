@@ -220,6 +220,40 @@ struct update_result {
 	bool operator==(const update_result&) const = default;
 };
 
+/// A statement as it was given, by the first specification of a run or by an update.
+template <NodeType node>
+struct given_statement {
+	/// The statement on the clock of the run, the values played before it put in.
+	htref formula;
+	/// How it shows: the same, or the term of type tau it was compiled from.
+	htref written;
+	/// The step it holds from.
+	int_t step;
+};
+
+/// A statement an update would take something from (interpreter::preview).
+template <NodeType node>
+struct lost_statement {
+	given_statement<node> given;
+	/// Whether every run from here on keeps the statement today. Otherwise an
+	/// earlier update has taken some of its steps, and this one takes more.
+	bool held;
+	/// Where a run can break the statement after the update and cannot today: a
+	/// condition on the inputs of a step and on what was played before it.
+	/// nullptr for a statement, or a specification, that names a goal.
+	htref where;
+};
+
+/// What an update would do to a run (interpreter::preview).
+template <NodeType node>
+struct update_preview {
+	/// What update() would answer.
+	update_result update;
+	/// The statements it takes something from: those that hold as a whole today
+	/// first, each kind in the order it was given.
+	std::vector<lost_statement<node>> lost;
+};
+
 /** @brief Map from variables to their assigned tree values (solution map). */
 template <NodeType node>
 using assignment = subtree_map<node, tref>;
@@ -819,6 +853,10 @@ struct run_revision {
 	using choices_registry = std::unordered_map<tref,
 		std::shared_ptr<const output_choices<node>>>;
 	choices_registry choice_parts_;
+	/// The statements given so far, those of the first specification included,
+	/// for preview(); null until the first update. Shared by the copies of a run,
+	/// and replaced as a whole by an update.
+	std::shared_ptr<const std::vector<given_statement<node>>> given_;
 	/// Set when the step-by-step build of a registered part failed: the run
 	/// stops there, every later step returns it. With far_timed_out_ the
 	/// failure is a bitvector time budget that ran out in that build.
@@ -1130,6 +1168,7 @@ private:
 	using typename run_revision<node>::rules_registry;
 	using run_revision<node>::rule_parts_;
 	using run_revision<node>::choice_parts_;
+	using run_revision<node>::given_;
 	using typename run_revision<node>::choices_registry;
 	using run_revision<node>::demote_failure_;
 	using run_revision<node>::far_timed_out_;
@@ -1620,6 +1659,19 @@ public:
 	/// @return The verdict; the report carries the rejection reason, and
 	/// no value means a type error or a broken invariant, as in update().
 	result<bool> can_extend(tref psi);
+
+	/// @brief What update(@p psi) would do, and which statements given so far
+	/// would lose steps by it, without changing the interpreter (can_extend()).
+	///
+	/// A statement is one the first specification or an update gave. It loses a
+	/// step where a run can break it after the update, and cannot today. As in the
+	/// comparison of an update with the running rules, a step is asked after every
+	/// past, also one this run does not reach. So the answer depends on what the
+	/// specification says, and not on how its parts are kept.
+	/// @param psi Normalized update formula; null is trivially accepted.
+	/// @return The answer; no value where can_extend() has none, or where a
+	/// question could not be decided.
+	result<update_preview<node>> preview(tref psi);
 
 	/// @brief Enumerate output assignments admissible at the current step
 	/// without advancing time.
@@ -2156,6 +2208,24 @@ private:
 	/// @return The plan, or a structured error/warning report when no
 	///         clause does.
 	result<update_plan> plan_update(tref update);
+	/// @p update with each stream it leaves without a type at the one the run
+	/// gives it.
+	result<tref> typed_in_the_run_(tref update);
+	/// What the specification @p fm asks from here on as one always statement that
+	/// names no fixed step, where that can be said; nullptr when it has a goal.
+	tref from_here_(tref fm) const;
+	/// Whether the step formula @p fm can hold at a step from here on, after some
+	/// past.
+	result<bool> can_hold_from_here_(tref fm) const;
+	/// The statements of @p fm, a specification on the clock of the run, given at
+	/// @p step.
+	static std::vector<given_statement<node>> statements_of_(tref fm,
+		int_t step);
+	/// The statements of @p update, which takes effect at the current step.
+	std::vector<given_statement<node>> statements_of_update_(tref update);
+	/// The statements given so far that lose a step by @p plan (preview()).
+	result<std::vector<lost_statement<node>>> lost_statements_(
+		const update_plan& plan);
 
 	/// @brief Whether the accepted @p plan changes the run: false only for
 	/// an update the running specification was found to imply, which brings

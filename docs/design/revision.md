@@ -238,6 +238,17 @@ candidate there: taken alone it would be the update, played at every step.
 An update is applied only when it has a program *from the values the run played*, not
 only from a start of its own.
 
+**What an update would break** (`preview`). A run keeps the statements it was given as they were
+given, beside what it plays (`given_`). The question compares formulas: for each statement
+about an output of a part the update changes, "the step formula of the revised parts, and not the
+statement". Where that can hold, and "today's parts, and not the statement" cannot, the
+statement loses the step, and the outputs are projected away to say where. Asked this way the
+answer does not depend on whether a part is kept as rules, as choices or as alternatives, and the
+steps and the updates pay nothing for it but the kept texts. To record at each update which rule
+hides which would be cheaper to read, and would answer for rules only. A statement or a part with a
+goal is compared along whole traces instead, and gets no condition. A warning at every update was
+left out: an update that replaces an older one is the normal case.
+
 ## Time in an update
 
 An update written at step s holds from step s+1, which is its own step 0.
