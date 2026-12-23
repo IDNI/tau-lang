@@ -246,11 +246,13 @@ struct output_rules_reader {
 			[&](const auto& c) { return c.first.contains(name); });
 	}
 
-	/// @brief Whether no two rules of @p of ever give different values where both
-	/// speak. Told by the rules as they are written where that is enough, and
-	/// else by one question for all of them: whether a step can be played as the
-	/// list says, by the newest that speaks, and break one of its rules.
-	/// @param first Of the rules before this place it is known.
+	/// @brief Whether the rules of @p of from @p first on, each where it speaks,
+	/// give the value that the ones before them give there: that of the newest
+	/// that speaks. Told by the rules as they are written where that is enough,
+	/// and else by one question for all of them: whether a step can be played as
+	/// the list says and break one of them or what the first ones say together.
+	/// @param first With one, whether no two rules of @p of ever give different
+	/// values where both speak.
 	result<bool> all_agree(const output_rules<node>& of, size_t first = 1) {
 		result<bool> r;
 		auto told = [&](const output_rule<node>& a,
@@ -269,11 +271,15 @@ struct output_rules_reader {
 				for (size_t i = 0; !ask && i < j; ++i)
 					ask = !told(of.rules[i], of.rules[j]);
 		if (!ask) return r.with_value(true);
-		tref kept = tau::_T();
-		for (const auto& rule : of.rules) kept = both(kept,
-			tau::get(rule.when->get()).equals_T() ? rule.says->get()
+		const auto from = of.rules.begin() + std::max(first, size_t{ 1 });
+		output_rules<node> before;
+		before.stream = of.stream;
+		before.rules.assign(of.rules.begin(), from);
+		tref kept = before.body();
+		for (auto it = from; it != of.rules.end(); ++it) kept = both(kept,
+			tau::get(it->when->get()).equals_T() ? it->says->get()
 				: tau::build_wff_or(tau::build_wff_neg(
-					rule.when->get()), rule.says->get()));
+					it->when->get()), it->says->get()));
 		TAU_TRY(const bool clash, together(of.body(),
 			tau::build_wff_neg(kept)));
 		return r.with_value(!clash);

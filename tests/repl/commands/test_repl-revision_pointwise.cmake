@@ -956,12 +956,13 @@ add_multiline_repl_test(revision_pointwise-implied_goal_stays_unsaid
 	STDIN "run 3 steps (always u[t] = i1[t]) && (always o1[t]:sbf = 1).\\nF.\\nsometimes o1[t]:sbf = 1.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "Updated specification[^\n]* F |no update was performed|Error|Assertion|Aborted")
 # Each update speaks of the step after the next one alone, "o1 keeps its value
-# there". Both steps it reads are played under o1 = 0, so it stays unsaid, and
-# the specification does not grow by a rule at each step.
+# there". That is a new rule: two programs are the same only when they agree after every
+# past, and after o1 = 1 this one says 1. It leaves the specification with its step, so
+# that does not grow by a rule at each step.
 add_multiline_repl_test(revision_pointwise-implied_by_the_steps_after_the_update
 	"o1\\[4\\] *:= 0\n"
 	STDIN "run 5 steps (always u[t] = i1[t]) && (always o1[t]:sbf = 0).\\nalways ([t = 1] -> o1[t]:sbf = o1[t-1]:sbf).\\nalways ([t = 1] -> o1[t]:sbf = o1[t-1]:sbf).\\nalways ([t = 1] -> o1[t]:sbf = o1[t-1]:sbf).\\nalways ([t = 1] -> o1[t]:sbf = o1[t-1]:sbf).\\nF.\\nq\\nq\\n"
-	FAIL_REGEX "Updated specification[^\n]*o1\\[(t-1|[0-9]+)\\]|no update was performed|Error|Assertion|Aborted")
+	FAIL_REGEX "Updated specification \\(([3-9][0-9][0-9]|[0-9][0-9][0-9][0-9]+) chars|no update was performed|Error|Assertion|Aborted")
 # The third update asks o3 = 1 one step before each step, and with it over all
 # endless runs. So the fourth, "o3 = 1 at every step", is implied by the
 # formulas, but a run that plays o3 = 0 has no next step and is not endless.
@@ -2965,6 +2966,28 @@ add_multiline_repl_test(revision_pointwise-ranges_as_conditions
 	STDIN "run 3 steps ${_by_rules_run} && G (${_ranges})\\nG (i2[t]:bv[16] = {15}:bv[16] -> o1[t]:bv[16] = {99}:bv[16])\\n15\\n7\\nF\\n15\\n7\\nF\\n25\\n7\\nq\\nq\\n"
 	FAIL_REGEX "${_by_rules_bad}" TIMEOUT 20 REQUIRES bv)
 
+# The second update takes nothing from any rule, so whether a program keeps them all
+# for good is no question, although an older rule of o1 has given way before. The third
+# gives way about o1 alone: o2 keeps its rules, also where o1 = 0 does not fit.
+add_multiline_repl_test(revision_pointwise-update_that_takes_nothing
+	"o1\\[3\\] *:= 1.*o2\\[3\\] *:= 1.*o1\\[4\\] *:= 0.*o2\\[4\\] *:= 1.*o1\\[5\\] *:= 1.*o2\\[5\\] *:= 1"
+	STDIN "run 6 steps ${_by_rules_run} && G (i2[t]:bv[1] = 1 -> o1[t]:bv[1] = 1) && G (i3[t]:bv[1] = 1 -> o2[t]:bv[1] = 1) && G (o3[t]:bv[1] = i2[t]:bv[1]) && G (o4[t]:bv[1] = i3[t]:bv[1])\\nG (o2[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 0)\\n0\\n0\\nG ((i3[t]:bv[1] = 0 && i2[t]:bv[1] = 1) -> o2[t]:bv[1] = 1)\\n0\\n1\\nG (i3[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)\\n0\\n1\\nF\\n0\\n1\\nF\\n1\\n0\\nF\\n0\\n1\\nq\\nq\\n"
+	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
+
+# A program that lets o2 be 1 at every step keeps both the new rule of o1 and the old one
+# for good, so it runs. The next update ends that. Then each output has its newest rule
+# that speaks: o2 is 1 again at step 6, though the old rule of o1 does not fit there.
+add_multiline_repl_test(revision_pointwise-kept_for_good_until_an_update_ends_it
+	"o1\\[1\\] *:= 1.*o1\\[2\\] *:= 1.*o2\\[3\\] *:= 0.*o1\\[4\\] *:= 1.*o2\\[4\\] *:= 0.*o1\\[5\\] *:= 0.*o1\\[6\\] *:= 1.*o2\\[6\\] *:= 1"
+	STDIN "run 7 steps ${_by_rules_run} && G ([t > 0] -> o1[t]:bv[1] = o2[t-1]:bv[1]) && G ((i2[t]:bv[1] = 1 && i3[t]:bv[1] = 0) -> o2[t]:bv[1] = 1)\\nG (i2[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)\\n1\\n0\\nF\\n0\\n0\\nG (i3[t]:bv[1] = 1 -> o2[t]:bv[1] = 0)\\n1\\n0\\nF\\n0\\n1\\nF\\n1\\n1\\nF\\n0\\n1\\nF\\n1\\n0\\nq\\nq\\n"
+	FAIL_REGEX "\\|\\| always|${_by_rules_bad}" REQUIRES bv)
+# Two updates in a row that a program keeps for good, with one about another output
+# between them: o2 is still 1 at every step, whatever i2 and i3 are.
+add_multiline_repl_test(revision_pointwise-kept_for_good_by_two_updates
+	"o1\\[4\\] *:= 1.*o2\\[4\\] *:= 1.*o3\\[4\\] *:= 0.*o1\\[5\\] *:= 1.*o2\\[5\\] *:= 1.*o3\\[5\\] *:= 1"
+	STDIN "run 6 steps ${_by_rules_run} && G ([t > 0] -> o1[t]:bv[1] = o2[t-1]:bv[1]) && G ((i2[t]:bv[1] = 1 && i3[t]:bv[1] = 0) -> o2[t]:bv[1] = 1) && G (o3[t]:bv[1] = 0)\\nG (i2[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)\\n1\\n0\\nG (i3[t]:bv[1] = 1 -> o3[t]:bv[1] = 1)\\n0\\n0\\nG (i3[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)\\n0\\n1\\nF\\n0\\n1\\nF\\n1\\n0\\nF\\n1\\n1\\nq\\nq\\n"
+	FAIL_REGEX "o1\\[[1-5]\\] *:= 0|o2\\[[1-4]\\] *:= 0|\\|\\| always|${_by_rules_bad}" REQUIRES bv)
+
 # To keep the value is not to be 3: the two agree after a 3 only. The update of step 0 is the
 # newest rule after the exception, and keeps its 0.
 foreach(_type "bv[2]" "sbf")
@@ -3121,3 +3144,17 @@ add_multiline_repl_test(revision_pointwise-newer_not_broken_for_a_rule_that_says
 	STDIN "run 6 steps ${_u_takes} && G ([t > 0] -> o2[t-1]:bv[1] = 1 && o2[t]:bv[1] = o3[t-1]:bv[1])\\nG (o2[t-1]:bv[1] = 1)\\nG ([t = 0] -> o3[t]:bv[1] = 0)\\nF\\nF\\nF\\nF\\nq\\nq\\n"
 	FAIL_REGEX "no update was performed|not supported|Error|Assertion|Aborted"
 	REQUIRES bv)
+
+# The program with o1 = 3 keeps the first two updates and the rule of o4 for good. The third
+# update ends that, and takes nothing from `o1 != 0`: 1 is what is left for o1.
+add_multiline_repl_test(revision_pointwise-kept_for_good_until_the_choice_is_taken
+	"o1\\[2\\] := (\\{ )?3.*o1\\[3\\] := (\\{ )?1.*o4\\[3\\] := (\\{ )?3.*o1\\[4\\] := (\\{ )?1.*o4\\[4\\] := (\\{ )?1.*o1\\[5\\] := (\\{ )?1.*o4\\[5\\] := (\\{ )?1"
+	STDIN "run 6 steps ${_u_takes} && G (o4[t]:bv[2] = {3}:bv[2])\\nG (o1[t]:bv[2] != 0)\\nG ([t > 0] -> o4[t]:bv[2] = o1[t-1]:bv[2])\\nG (o1[t]:bv[2] != {3}:bv[2] && o1[t]:bv[2] != {2}:bv[2])\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "no update was performed|not supported|Error|Assertion|Aborted"
+	REQUIRES bv)
+# A program that never plays 1 in o3 keeps both, though no rule but the old one of o1 names o3.
+# An update of o3 ends that.
+add_multiline_repl_test(revision_pointwise-kept_for_good_by_an_output_without_a_rule
+	"o1\\[1\\] *:= 0.*o1\\[2\\] *:= 0.*o3\\[2\\] *:= 1.*o1\\[3\\] *:= 0.*o3\\[3\\] *:= 1"
+	STDIN "run 4 steps ${_by_rules_run} && G ([t > 0] -> o1[t]:bv[1] = o3[t-1]:bv[1])\\nG (o1[t]:bv[1] = 0)\\nG (o3[t]:bv[1] = 1)\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
