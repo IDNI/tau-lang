@@ -563,6 +563,36 @@ add_repl_test(definitions-fixed_point_call_over_bitvectors
 add_repl_test(definitions-fixed_point_call_reads_the_fixed_point_in_its_argument
 	"${_fp_value}. valid all x:bv[2] s(h(x))"
 	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|rror|unresolved" TIMEOUT 60 REQUIRES bv)
+# The same call made by a rule, where the steps hold it: s[n-1](h(x)) alternates
+# at an unknown h(x) and holds at x + x. The second line loops at the value too,
+# for h(1) is 3 there: s is T and F in turns at 3.
+set(_fp_made "w[0](v:bv[2]) := T. w[n](v:bv[2]) := s[n-1](h(v)). s[0](v:bv[2]) := v != { 1 }. s[n](v:bv[2]) := s[n-1](v * { 3 }).")
+add_repl_test(definitions-fixed_point_of_steps_that_hold_a_fixed_point
+	"${_fp_made} h[0](v:bv[2]) := v + v. h[n](v:bv[2]) := h[n-1](v). valid all x:bv[2] w(x)"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|rror|unresolved|limit" TIMEOUT 60 REQUIRES bv)
+add_repl_test(definitions-fixed_point_of_steps_that_loop_at_a_fixed_point
+	"${_fp_made} h[0](v:bv[2]) := v * { 3 }. h[n](v:bv[2]) := h[n-1](v). sat w({1}:bv[2])"
+	"%[0-9]+: F[\r\n]" FAIL_REGEX "%[0-9]+: T|rror|unresolved|limit" TIMEOUT 60 REQUIRES bv)
+# A recurrence that hands its value at the step before to another one: the steps
+# of h(x) are q(x), q(q(x)), ..., each of them x, or x' in turns when q
+# complements.
+add_repl_test(definitions-fixed_point_of_steps_nested_in_a_fixed_point
+	"q[0](v:sbf) := v. q[n](v:sbf) := q[n-1](v). h[0](x:sbf) := x. h[n](x:sbf) := q(h[n-1](x)). valid all x:sbf (h(x) = x && q(h(x)) = x)"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|rror|limit" TIMEOUT 60)
+add_repl_test(definitions-fixed_point_of_steps_nested_in_a_fixed_point_loops
+	"q[0](v:sbf) := v'. q[n](v:sbf) := q[n-1](v). h[0](x:sbf) := x. h[n](x:sbf) := q(h[n-1](x)). valid all x:sbf h(x) = 0"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|rror|limit" TIMEOUT 60)
+# A name without a definition in the argument: nothing is known of its value, so
+# the loop has none, and the call is refused by a decision and kept by n.
+add_repl_test(definitions-fixed_point_loop_at_an_undefined_name
+	"${_fp_value}. sat s(u({1}:bv[2]))"
+	"no definition applies" FAIL_REGEX "%[0-9]+: " TIMEOUT 60 REQUIRES bv)
+add_repl_test(definitions-fixed_point_loop_at_an_undefined_name_under_a_quantifier
+	"${_fp_value}. valid all x:bv[2] s(u(x))"
+	"no definition applies" FAIL_REGEX "%[0-9]+: " TIMEOUT 60 REQUIRES bv)
+add_repl_test(definitions-fixed_point_loop_at_an_undefined_name_normalized
+	"${_fp_value}. n s(u({1}:bv[2]))"
+	"%[0-9]+: s[(]u[(]" FAIL_REGEX "%[0-9]+: [TF]|rror" TIMEOUT 60 REQUIRES bv)
 # a control: a call without a definition is refused
 add_repl_test(definitions-fixed_point_call_undefined_in_its_argument
 	"${_fp_grow}. sat ex x:sbf q(u(x))"
