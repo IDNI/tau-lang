@@ -1792,6 +1792,9 @@ asks_for_a_change(until "((o2[t]:bv[1] = 0) U (${_changes})) && ${_o2_0}" REQUIR
 asks_for_a_change(beside_the_past "(F (${_changes})) && ${_o2_0} && G (O (i3[t]:bv[1] = 1))" REQUIRES bv ltlsynt)
 asks_for_a_change(in_a_union
 	"{ (F (${_changes})) && ${_o2_0} }:tau | { (F (${_changes})) && ${_o2_0} && G (o6[t]:bv[1] = 1) }:tau" REQUIRES bv ltlsynt)
+# beside a rule for an input, so that the complement predicts that input
+asks_for_a_change(by_a_complement_beside_an_input
+	"{ G (o2[t]:bv[1] = o2[t-1]:bv[1]) }:tau' & { ${_o2_0} && G (o6[t]:bv[1] = i3[t]:bv[1]) }:tau" REQUIRES bv ltlsynt)
 asks_for_a_change(by_a_complement "{ G (o2[t]:bv[1] = o2[t-1]:bv[1]) }:tau' & { ${_o2_0} }:tau" REQUIRES bv ltlsynt)
 # CONTROL: with a rule that asks nothing at step 0 the update has a program from there,
 # too, and is played as above.
@@ -1799,6 +1802,20 @@ asks_for_a_change(with_a_program_from_step_0
 	"(F (${_changes})) && G (o2[t]:bv[1] = 0 || i3[t-1]:bv[1] = 0)" REQUIRES bv)
 asks_for_a_change(until_with_a_program_from_step_0
 	"((o2[t]:bv[1] = 0) U (${_changes})) && G (o2[t]:bv[1] = 0 || i3[t-1]:bv[1] = 0)" REQUIRES bv ltlsynt)
+
+# Such an update is still 0 when no run gives it a program, as nobody makes the input i2
+# 1, and 1 when every program meets it. o7 and o9 ask that of it.
+foreach(_value "0|7|(F (o1[t]:bv[1] != o1[t-1]:bv[1])) && G (i2[t]:bv[1] = 1)"
+	"1|9|(F (o1[t]:bv[1] != o1[t-1]:bv[1])) <or> G (o1[t]:bv[1] = o1[t-1]:bv[1])")
+	string(REGEX REPLACE "^([01])\\|([79])\\|(.*)$" "\\1" _is "${_value}")
+	string(REGEX REPLACE "^([01])\\|([79])\\|(.*)$" "\\2" _out "${_value}")
+	string(REGEX REPLACE "^([01])\\|([79])\\|(.*)$" "\\3" _update "${_value}")
+	string(REPLACE "<or>" "||" _update "${_update}")
+	add_multiline_repl_test(revision_pointwise-asks_for_a_change_and_is_${_is}
+		"o${_out}\\[0\\] := 1\n"
+		STDIN "run 1 steps G (u[t]:tau = i0[t]:tau) && G (o7[t]:bv[1] = 1 <-> i0[t]:tau = 0) && G (o9[t]:bv[1] = 1 <-> i0[t]:tau = 1) && G (o6[t]:bv[1] = i2[t]:bv[1])\\n${_update}\\n1\\nq\\nq\\n"
+		FAIL_REGEX "Error|Assertion|Aborted" REQUIRES bv)
+endforeach()
 
 # --- a rule with a name beside one that reads ahead --------------------------
 # o5 follows i2, which is 1 at the steps 0 and 1, and the update, accepted at step

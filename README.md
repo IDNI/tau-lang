@@ -6604,8 +6604,8 @@ written at step 2 asks `o2 = 1` from step 3 on; with `i3 = 0` at steps 0 to 2 in
 step 3 would have to tell whether `i3` is ever 1, and the revision is refused as unsat. So a tau
 value with a past operator that a step reads on a stream whose values flow into `u` (it shares
 an equation with `u`, directly or through other tau streams) is an update the run carries, and so is one
-that asks for something once where a step before can meet it, as `F (o1[t] != o1[t-1])` does: the
-step reads it by rewriting alone, with no step decided, so it is 0 or 1 only when rewriting makes
+that asks for something once where a step before can meet it, as `F (o1[t] != o1[t-1])` does,
+unless it is 0 or 1 whatever the run played: the step reads it by rewriting alone, with no step decided, so it is 0 or 1 only when rewriting makes
 it `F` or `T`, as it makes `x & x'`, and two such values are equal only when their difference
 rewrites to `F`. Any other tau value is data and is decided as a specification is, from step 0:
 with `G((i1[t]:tau = 0) <-> (o1[t] = 1))` and no `u`, the value `G((o2[t] = 1) && O(i2[t] = 1))`

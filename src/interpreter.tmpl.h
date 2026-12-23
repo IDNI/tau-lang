@@ -6983,15 +6983,17 @@ static tref bind_steps_from(tref fm, const int_t from);
 // @p unknown. With @p for_every_value a conjunct that reads one is asked for every
 // value of it, those of @p update first, as long as the outputs have an answer to
 // all that is asked; the others are not asked at that step, and @p left_out holds
-// them. In a choice between statements each side is written out by itself. nullptr
-// when nothing looks back, a goal does, a statement nests a temporal operator, the
-// value of an output is missing, or a first step cannot hold with the values
-// played, which sets @p cannot_hold. A goal that reads no step before @p from stays
-// as it is.
+// them. In a choice between statements each side is written out by itself. With
+// @p goals so is a goal of @p update: `F (o1[t] != o1[t-1])` from step 2 on, after
+// o1[1] = 1, is `o1[2] != 1 || F (o1[t] != o1[t-1])`, whose first step the game would
+// not count. nullptr when nothing looks back, any other goal does, a statement nests a
+// temporal operator, the value of an output is missing, or a first step cannot hold
+// with the values played, which sets @p cannot_hold. A goal that reads no step before
+// @p from stays as it is.
 template <NodeType node>
 static tref first_steps_written_out(tref fm, tref update, const int_t from,
-	const auto& played, const bool for_every_value, bool& unknown,
-	trefs& left_out, bool& cannot_hold)
+	const auto& played, const bool for_every_value, const bool goals,
+	bool& unknown, trefs& left_out, bool& cannot_hold)
 {
 	using tau = tree<node>;
 	auto lookback = [](tref n) {
@@ -7033,12 +7035,48 @@ static tref first_steps_written_out(tref fm, tref update, const int_t from,
 		if (t.child_is(tau::wff_sometimes)) {
 			tref body = tau::trim2(st);
 			if (goal_body_nests_temporal<node>(body)) return nullptr;
-			for (int_t u = from, k = lookback(st); u < from + k; ++u)
+			const int_t k = lookback(st);
+			bool reads_before = false;
+			for (int_t u = from; u < from + k; ++u)
 				for (tref v : tau::get(asked_at_step<node>(body, u))
 					.select_top(is_child<node, tau::io_var>))
-						if (get_io_var_shift<node>(v) > u - from)
-							return nullptr;
-			return st;
+						reads_before = reads_before
+							|| get_io_var_shift<node>(v) > u - from;
+			if (!reads_before) return st;
+			// a running goal counts from its own start and reads no step
+			// before it, so only one of the update is written out
+			if (!goals || !tau::get(update).find_top([&](tref n) {
+				return tau::subtree_equals(n, st); })) return nullptr;
+			changed = true;
+			trefs met;
+			for (int_t u = from; u < from + k; ++u) {
+				auto at = tau_lang::update_to_time_point<node>(
+					asked_at_step<node>(body, u), u);
+				if (!at.has_value()) return nullptr;
+				tref step = played(at.value());
+				bool missing = false;
+				for (tref v : tau::get(step).select_top(
+					is_child<node, tau::io_var>))
+				{
+					if (!is_io_initial<node>(v)
+						|| get_io_time_point<node>(v) >= from) continue;
+					if (!tau::get(v).is_input_variable()) return nullptr;
+					// met there only when it is for every value of an
+					// input nobody knows
+					step = build_wff_all<node>(v, step, false);
+					missing = true;
+				}
+				if (missing) {
+					auto n = normalize_non_temp<node>(step);
+					if (!n.has_value() || tau::get(n.value()).find_top(
+						is_quantifier<node>)) return nullptr;
+					step = n.value();
+				}
+				if (tau::get(step).equals_T()) return step;
+				if (!tau::get(step).equals_F()) met.push_back(step);
+			}
+			met.push_back(st);
+			return tau::build_wff_or(met);
 		}
 		if (!t.child_is(tau::wff_always)) return nullptr;
 		// the guards an earlier update left in a side of a choice are over:
@@ -14989,10 +15027,17 @@ result<typename interpreter<node>::update_plan>
 			bool unknown = false, cannot_hold = false;
 			auto write_out = [&](bool for_every_value) {
 				trefs left_out;
+				const tref asked = played(looks_back);
+				// The values of the constants a candidate brings are
+				// chosen for its game from this step, which does not
+				// count a goal met by a step played before: there it is
+				// written out. Without one that game is asked again from
+				// the values played.
 				tref written = first_steps_written_out<node>(
-					played(looks_back), update_asked, (int_t)time_point,
-					played, for_every_value, unknown, left_out,
-					cannot_hold);
+					asked, update_asked, (int_t)time_point,
+					played, for_every_value,
+					!constants_of<node>(asked).empty(), unknown,
+					left_out, cannot_hold);
 				if (written && unknown && !for_every_value)
 					asks_less.emplace(looks_back, written);
 				if (!written || !seen.insert(written).second) return;
