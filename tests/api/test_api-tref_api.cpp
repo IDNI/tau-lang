@@ -1447,6 +1447,8 @@ TEST_SUITE("Tau API - tref - solving") {
 	// A solver takes the read as a value; a time constraint of the user has
 	// none, and its formula is refused, not solved without it.
 	TEST_CASE_FIXTURE(api_fixture, "solve a tree read over finite traces") {
+		// the cases before leave o1 of type tau in the session
+		tau_api::reset_definitions();
 		option_text_guard semantics("ltl-semantics", "finite");
 		auto solved = [](const std::string& text) {
 			auto fm = tau_api::get_formula(text);
@@ -1459,7 +1461,7 @@ TEST_SUITE("Tau API - tref - solving") {
 		{
 			auto s = solved(text);
 			CAPTURE(text);
-			REQUIRE(s.has_value());
+			REQUIRE_MESSAGE(s.has_value(), report_text_of(s));
 			CHECK(!s.value().empty());
 		}
 		for (const std::string text : { "[t < 1] && o1[t-1]:sbf = 1",
