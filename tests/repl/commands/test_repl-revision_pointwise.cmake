@@ -2152,6 +2152,36 @@ add_multiline_repl_test(revision_pointwise-choice_that_can_keep_its_rule
 	STDIN "i0:tau := in console\\nrun 4 steps G (u[t]:tau = i0[t]:tau) && G ([t > 0] -> (o1[t-1]:bv[2] = {1}:bv[2] -> o1[t]:bv[2] = {2}:bv[2]))\\nG (o1[t]:bv[2] != 0 && o1[t]:bv[2] != {2}:bv[2])\\nF\\nF\\nF\\nq\\nq\\n"
 	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
 
+# What an update does not speak of stays as it is, whatever reads it or is read by it.
+# only_the_reader: o1 follows o2 and is then 0; o2 stays 1.
+# equal_to_its_opposite: o3 is the opposite of o2, which alternates. The update asks o2 = 0. At
+#   steps 2 and 3 the rules say o2 = 1, o3 = 0, and one output changes: o3 stays 0.
+# one_of_two_gives_way: at step 4 the three rules cannot all hold, and o2 or o3 changes. At
+#   step 5 they ask o2 = 1.
+# rule_before_a_new_output: o2 keeps its 1 after an update of o1 only.
+set(_stays_u "i0:tau := in console\\nrun")
+set(_stays_g "G (u[t]:tau = i0[t]:tau) &&")
+add_multiline_repl_test(revision_pointwise-stays_only_the_reader
+	"o2\\[0\\] := 1.*o2\\[1\\] := 1.*o2\\[2\\] := 1.*o2\\[3\\] := 1.*o2\\[4\\] := 1"
+	STDIN "${_stays_u} 5 steps ${_stays_g} G (o2[t]:bv[1] = 1)\\nG ([t > 0] -> o1[t]:bv[1] = o2[t-1]:bv[1])\\nG (o1[t]:bv[1] = 0)\\nF\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
+add_multiline_repl_test(revision_pointwise-stays_equal_to_its_opposite
+	"o3\\[0\\] := 0.*o3\\[1\\] := 1.*o3\\[2\\] := 0.*o3\\[3\\] := 0"
+	STDIN "${_stays_u} 4 steps ${_stays_g} o2[0]:bv[1] = 1 && G ([t > 0] -> o2[t]:bv[1] = o2[t-1]:bv[1]') && G (o3[t]:bv[1] = o2[t]:bv[1]')\\nG (o2[t]:bv[1] = 0)\\nF\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
+add_multiline_repl_test(revision_pointwise-stays_one_of_two_gives_way
+	"o2\\[1\\] := 0.*o2\\[2\\] := 1.*o2\\[3\\] := 1.*o2\\[5\\] := 1"
+	STDIN "${_stays_u} 7 steps ${_stays_g} G (o3[t]:bv[1] = i1[t]:bv[1]) && G (o2[t]:bv[1] = 0)\\nF\\n0\\nG (o2[t]:bv[1] = 1 || i1[t-1]:bv[1] = 0)\\n1\\nG (o3[t]:bv[1] = 0 || o2[t]:bv[1] = 1)\\n1\\nF\\n0\\nF\\n1\\nF\\n0\\nF\\n0\\nq\\nq\\n"
+	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
+add_multiline_repl_test(revision_pointwise-stays_after_an_exception
+	"o2\\[1\\] := 1.*o2\\[2\\] := 1.*o2\\[3\\] := 1.*o2\\[4\\] := 1.*o2\\[5\\] := 1"
+	STDIN "${_stays_u} 6 steps ${_stays_g} G ([t > 0] -> o2[t]:sbf = i1[t-1]:sbf)\\nG (o2[t]:sbf = i1[t]:sbf)\\n1\\no2[1]:sbf = 1\\n1\\nG ([t > 0] -> o5[t]:sbf = 1)\\n1\\nF\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
+add_multiline_repl_test(revision_pointwise-stays_rule_before_a_new_output
+	"o2\\[1\\] := 1.*o2\\[2\\] := 1.*o2\\[3\\] := 1.*o2\\[4\\] := 1.*o2\\[5\\] := 1"
+	STDIN "${_stays_u} 6 steps ${_stays_g} o2[0]:bv[1] = 1 && G ([t > 0] -> o8[t]:bv[1] = i1[t]:bv[1]) && G (o2[t]:bv[1] = o8[t]:bv[1])\\nG (o2[t]:bv[1] = o2[t-1]:bv[1])\\no2[1]:bv[1] = 1\\n1\\nG ([t > 0] -> o1[t]:bv[1] = 1)\\n1\\nF\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
+
 # Two updates that take turns: the specification printed stays as long as after the first four.
 set(_not_1 "G (o1[t]:bv[2] != {1}:bv[2])")
 set(_not_2 "G (o1[t]:bv[2] != {2}:bv[2])")
