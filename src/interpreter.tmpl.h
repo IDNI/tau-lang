@@ -12291,6 +12291,10 @@ result<typename interpreter<node>::update_plan>
 		trefs running = {};
 		// the revision operator as one formula (below)
 		bool operator_fm = false;
+		// the running part with the whole of an update that is a choice,
+		// asked before the revision by its clauses: one that is not
+		// decided leaves those as they are
+		bool whole_choice = false;
 	};
 	std::unordered_set<tref> refuted;
 	// Whether some candidate was skipped without being refuted: no update
@@ -12436,8 +12440,8 @@ result<typename interpreter<node>::update_plan>
 				unsqueeze_always(tau::build_wff_and(revised_part,
 					shifted_update))));
 			if (seen.insert(all).second)
-				candidates.insert(candidates.begin(),
-					candidate{ all, nullptr, false });
+				candidates.insert(candidates.begin(), candidate{ all,
+					nullptr, false, {}, {}, false, true });
 		}
 	}
 	// Last, the update with the parts it does not touch: when the data
@@ -13280,6 +13284,16 @@ result<typename interpreter<node>::update_plan>
 				"could not be decided because ") + why,
 				{{label::value, hidden_free_message<node>(given)}});
 		};
+		// Whether a candidate that is not decided, for the reason @p why, is
+		// passed over: the whole of a choice, asked before the revision
+		// by its clauses, which would end the update without it as well.
+		auto passed_over = [&](const char* why) {
+			if (cand.whole_choice) r.info(std::string("the running "
+				"specification with the whole update is not decided, ")
+				+ why + "; the revision by the parts of the update follows",
+				{{label::value, hidden_free_message<node>(given)}});
+			return cand.whole_choice;
+		};
 		tref rebased = rebase(alt);
 		if (!rebased) {
 			// a step the run no longer keeps (revision_history_steps)
@@ -13299,8 +13313,10 @@ result<typename interpreter<node>::update_plan>
 							hidden_free_message<node>(alt)}});
 				}
 			}
-			return fail_candidate("the revised specification "
-				"reads a fixed step already played");
+			const char* const why = "the revised specification reads a "
+				"fixed step already played";
+			if (passed_over(why)) continue;
+			return fail_candidate(why);
 		}
 		// The game plays the formula its decision decided: from this
 		// step, as a specification from step 0, with the past operators
@@ -13343,9 +13359,11 @@ result<typename interpreter<node>::update_plan>
 			}
 			if (!cond) {
 				failures.emplace_back(alt, std::move(cond_r).report());
-				return fail_candidate("neither the data game nor the "
+				const char* const why = "neither the data game nor the "
 					"strategy of the abstraction gives the values of the "
-					"uninterpreted constants the revision brings");
+					"uninterpreted constants the revision brings";
+				if (passed_over(why)) continue;
+				return fail_candidate(why);
 			}
 			{
 				report rep = std::move(cond_r).report();
@@ -13361,6 +13379,7 @@ result<typename interpreter<node>::update_plan>
 				&& !std::ranges::all_of(fresh, is_choice_bit))
 			{
 				failures.emplace_back(alt, std::move(values_r).report());
+				if (passed_over(lost_with_chosen)) continue;
 				return fail_candidate(lost_with_chosen);
 			}
 			if (!values_r.has_value()) {
@@ -13369,9 +13388,13 @@ result<typename interpreter<node>::update_plan>
 				const bool none = last_error_code(values_r.report())
 					== std::optional<code>(code::unsat);
 				failures.emplace_back(alt, std::move(values_r).report());
-				if (!none) return fail_candidate("the values of the "
-					"uninterpreted constants the revision brings could "
-					"not be chosen");
+				if (!none) {
+					const char* const why = "the values of the "
+						"uninterpreted constants the revision brings "
+						"could not be chosen";
+					if (passed_over(why)) continue;
+					return fail_candidate(why);
+				}
 				refuted.insert(given);
 				r.info("no values of the uninterpreted constants the "
 					"revision brings meet the condition its game is won "
@@ -13502,9 +13525,10 @@ result<typename interpreter<node>::update_plan>
 					? std::string{}
 					: encoding_too_large_message(failures.back().second);
 				failures.emplace_back(alt, std::move(full_rep));
-				return fail_candidate(too_large.empty()
-					? "the safety formula cannot run from the revision "
-						"step" : too_large.c_str());
+				const std::string why = !too_large.empty() ? too_large
+					: "the safety formula cannot run from the revision step";
+				if (passed_over(why.c_str())) continue;
+				return fail_candidate(why.c_str());
 			}
 		}
 		// A game lost from the revision step is decided again from the
@@ -13562,10 +13586,15 @@ result<typename interpreter<node>::update_plan>
 			failures.emplace_back(alt, std::move(full).report());
 			if (unrealizable && !brought.empty()) {
 				if (ask_with_another_choice()) continue;
+				if (passed_over(lost_with_chosen)) continue;
 				return fail_candidate(lost_with_chosen);
 			}
-			if (!unrealizable) return fail_candidate(
-				too_large.empty() ? reason : too_large.c_str());
+			if (!unrealizable) {
+				const std::string why = too_large.empty()
+					? std::string(reason) : too_large;
+				if (passed_over(why.c_str())) continue;
+				return fail_candidate(why.c_str());
+			}
 			if (unrealizable) refuted.insert(given);
 			else undecided = true;
 			r.info(unrealizable
@@ -13644,6 +13673,7 @@ result<typename interpreter<node>::update_plan>
 					failures.emplace_back(alt, std::move(again).report());
 					if (!brought.empty()) {
 						if (ask_with_another_choice()) continue;
+						if (passed_over(lost_with_chosen)) continue;
 						return fail_candidate(lost_with_chosen);
 					}
 					refuted.insert(given);
@@ -13679,11 +13709,15 @@ result<typename interpreter<node>::update_plan>
 						std::move(again).report());
 					TAU_TRY(started, next->start_from(*prior));
 					if (!started) {
-						if (predictive_loss())
-							return fail_candidate("a tester would have "
-								"to predict future inputs");
+						if (predictive_loss()) {
+							const char* const why = "a tester would have to "
+								"predict future inputs";
+							if (passed_over(why)) continue;
+							return fail_candidate(why);
+						}
 						if (!brought.empty()) {
 							if (ask_with_another_choice()) continue;
+							if (passed_over(lost_with_chosen)) continue;
 							return fail_candidate(lost_with_chosen);
 						}
 						refuted.insert(given);

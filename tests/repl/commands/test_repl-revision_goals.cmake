@@ -545,3 +545,14 @@ foreach(_type "bv[1]" "sbf")
 			FAIL_REGEX "could not be decided|Error|Assertion|Aborted" REQUIRES bv)
 	endforeach()
 endforeach()
+
+# A complement that no program keeps with the running rule of o8: that rule gives way
+# to it, the run goes on, and o5 keeps its last value.
+foreach(_case "a_step;{ o8[0]:bv[1] = 1 }:tau'" "all_steps;{ G(o8[t]:bv[1] = 1) }:tau'")
+	list(GET _case 0 _form)
+	list(GET _case 1 _update)
+	add_multiline_repl_test(revision_goals-a_complement_the_rule_never_fits_${_form}
+		"o8\\[2\\] *:= 1\n.*o5\\[3\\] *:= (\\{ )?2.*o5\\[4\\] *:= (\\{ )?2"
+		STDIN "run 5 steps G(u[t] = i0[t]) && G([t > 0] -> o5[t]:bv[2] = o5[t-1]:bv[2]) && o5[0]:bv[2] = { 2 }:bv[2]\\nG(o8[t]:bv[1] = 1)\\nF\\n${_update}\\nF\\nF\\nq\\nq\\n"
+		FAIL_REGEX "o5\\[[0-4]\\] *:= (\\{ )?[013]|Error|Assertion|Aborted" REQUIRES bv)
+endforeach()
