@@ -13,8 +13,8 @@ reference; look there when you want all the details of something.
 
 **How to follow.** Install Tau ([README](../README.md#installing-the-tau-language-framework)), type `tau -b false` (without `-b false`
 every answer comes with a list of timings), and type the lines after `tau>`. Below them stands the answer, shortened: Tau also numbers
-it (`%1: T`), repeats each declaration and each rule with a name, and prints the rules of a run before it starts. The questions and the
-runs of parts 1 to 7 are also scripts in `demos/`, which the tests of the repository play:
+it (`%1: T`), repeats each declaration and each rule with a name, and prints the rules of a run before it starts and whenever they change.
+The questions and the runs of parts 1 to 7 are also scripts in `demos/`, which the tests of the repository play:
 
 ```sh
 cd demos
@@ -368,13 +368,15 @@ the button. `DEMANDS` stands for the line with the three demands.
 The program still learns: the order of step 3 is in force at step 4, and the order of step 4 replaces it. But every order that is taken carries
 the demands with it.
 
-Three things to keep in mind:
+Four things to keep in mind:
 
 - An order must also have a program, as in part 6. `always (DEMANDS && heat[t] = 1)` has none, because the window can be open. It passes the
   test, since a rule that nobody can keep implies everything, and still it is not taken.
 - "No order is ever taken again" has no program either, since the second demand takes every good order. So nobody can lock the others out.
 - Only what stands in `ok` is protected. The rule for the button can be changed by anybody who repeats the demands. Put into `ok` whatever must never
   change.
+- The rules are protected, not the run. An order that Tau cannot read ends the run of a file, and a hard one can keep Tau busy for a long time. If
+  strangers give the orders, let another program look at them first and watch the time.
 
 Put "agent" for "heating" and "command" for "order": the agent is told what to do in the same language it is written in, and no command
 removes its safety rule.
