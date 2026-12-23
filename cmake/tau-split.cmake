@@ -106,7 +106,8 @@ function(tau_split_rules)
 endfunction()
 
 # tau_split_sources(<variable>): the sources of src in the list, by their
-# written copies, which find the written headers beside them.
+# written copies, which find the written headers beside them. A source's settings
+# have to be set before.
 function(tau_split_sources var)
 	set(_o "")
 	foreach(_s IN LISTS ${var})
@@ -117,6 +118,14 @@ function(tau_split_sources var)
 		endif()
 		if(NOT _r MATCHES "^\\.\\." AND EXISTS "${PROJECT_SOURCE_DIR}/src/${_r}")
 			list(APPEND _o "${TAU_SPLIT_DIR}/src/${_r}")
+			# a source's own settings hold for its copy too
+			foreach(_p IN ITEMS COMPILE_DEFINITIONS COMPILE_OPTIONS SKIP_PRECOMPILE_HEADERS)
+				get_property(_set SOURCE "${_s}" PROPERTY ${_p} SET)
+				if(_set)
+					get_property(_v SOURCE "${_s}" PROPERTY ${_p})
+					set_property(SOURCE "${TAU_SPLIT_DIR}/src/${_r}" PROPERTY ${_p} "${_v}")
+				endif()
+			endforeach()
 		else()
 			list(APPEND _o "${_s}")
 		endif()
