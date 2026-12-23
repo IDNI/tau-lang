@@ -12406,7 +12406,9 @@ result<std::optional<typename interpreter<node>::update_plan>>
 			reads(of->outputs_read);
 			taken[i] = true;
 			in_place[i].push_back(name);
-			now.emplace(name, *of);
+			// What the run has is the newest rule that speaks, at every
+			// step: only the update can take something from it.
+			now.emplace(name, *of).first->second.agree = true;
 			continue;
 		}
 		if (const auto* of = choices_of_(ubt_ctn[i])) {
@@ -12719,8 +12721,8 @@ result<std::optional<typename interpreter<node>::update_plan>>
 	// look at later steps. The one exception: where a program keeps the update
 	// and every rule for good, it is that program that runs. What it takes is a
 	// choice at one step that decides whether a rule fits at a later one, so it
-	// is asked only where a rule that can give way reads, through however many
-	// others, an output that is free at some step.
+	// is asked only where a rule that this update can make give way reads, through
+	// however many others, an output that is free at some step.
 	reader ask(satisfiable, reserved, time_point);
 	bool reads_choice = false;
 	std::set<std::string> asked_about, looked_at;
@@ -12753,9 +12755,10 @@ result<std::optional<typename interpreter<node>::update_plan>>
 			if (!now.contains(read) && !in_group.contains(read))
 				return other_way("a choice reads an output that nothing "
 					"else speaks of");
-		if (!g.outputs_read.empty() && g.updates.size() > 1)
-			for (const htref& o : g.outputs)
-				look_at(g.name_of(o->get()), g.outputs_read);
+		if (!g.outputs_read.empty() && g.updates.size() > 1
+			&& changed.contains(g.name_of(g.outputs.front()->get())))
+				for (const htref& o : g.outputs)
+					look_at(g.name_of(o->get()), g.outputs_read);
 	}
 	while (!open.empty()) {
 		const std::string name = open.back();

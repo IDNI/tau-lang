@@ -2965,6 +2965,14 @@ add_multiline_repl_test(revision_pointwise-ranges_as_conditions
 	STDIN "run 3 steps ${_by_rules_run} && G (${_ranges})\\nG (i2[t]:bv[16] = {15}:bv[16] -> o1[t]:bv[16] = {99}:bv[16])\\n15\\n7\\nF\\n15\\n7\\nF\\n25\\n7\\nq\\nq\\n"
 	FAIL_REGEX "${_by_rules_bad}" TIMEOUT 20 REQUIRES bv)
 
+# The second update takes nothing from any rule, so whether a program keeps them all
+# for good is no question, although an older rule of o1 has given way before. The third
+# gives way about o1 alone: o2 keeps its rules, also where o1 = 0 does not fit.
+add_multiline_repl_test(revision_pointwise-update_that_takes_nothing
+	"o1\\[3\\] *:= 1.*o2\\[3\\] *:= 1.*o1\\[4\\] *:= 0.*o2\\[4\\] *:= 1.*o1\\[5\\] *:= 1.*o2\\[5\\] *:= 1"
+	STDIN "run 6 steps ${_by_rules_run} && G (i2[t]:bv[1] = 1 -> o1[t]:bv[1] = 1) && G (i3[t]:bv[1] = 1 -> o2[t]:bv[1] = 1) && G (o3[t]:bv[1] = i2[t]:bv[1]) && G (o4[t]:bv[1] = i3[t]:bv[1])\\nG (o2[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 0)\\n0\\n0\\nG ((i3[t]:bv[1] = 0 && i2[t]:bv[1] = 1) -> o2[t]:bv[1] = 1)\\n0\\n1\\nG (i3[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)\\n0\\n1\\nF\\n0\\n1\\nF\\n1\\n0\\nF\\n0\\n1\\nq\\nq\\n"
+	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
+
 # To keep the value is not to be 3: the two agree after a 3 only. The update of step 0 is the
 # newest rule after the exception, and keeps its 0.
 foreach(_type "bv[2]" "sbf")

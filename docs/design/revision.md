@@ -232,11 +232,16 @@ one, when that rule reads the output. The operator does not look for it: a rule 
 played at each step where it fits, and given up where it does not. Only when a program
 keeps the update and every rule for good is it that program that has to run, since then
 nothing gives way at all. `plan_by_rules_` asks this once for an update
-(`alternative_plays_`), and only when a rule that can give way reads, through however
-many others, an output of which a program that keeps everything has a choice at some
-step (`two_values`). A counter beside a value it must not take is none: asked for good,
+(`alternative_plays_`), and only when a rule that this update can make give way reads,
+through however many others, an output of which a program that keeps everything has a
+choice at some step (`two_values`). A counter beside a value it must not take is none: asked for good,
 the question would count up to that value. With the answer yes the update goes the way
 of the alternatives, which looks ahead.
+A rule can give way only where the update says another thing than the run would play there. What
+gave way to an earlier update is no part of the question: the run has the newest rule that speaks
+at every step, and an update that fits this takes nothing. Asked for it all the same, the
+answer was yes, and on the way of the alternatives the outputs became one part, so that a later
+update of `o1` took the rule of `o2` with it.
 
 A step stops as soon as every output of the group has one answer left. Until then it asks one
 small question for each older update that is not told by the values already given. The answers are
