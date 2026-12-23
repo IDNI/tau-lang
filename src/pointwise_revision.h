@@ -381,13 +381,16 @@ bool pwr_reads_its_step_only(tref body) {
  * @param next_plays True for an alternative of a rule with another one after
  * it, which plays where @p body has no solution by itself. There @p body does
  * not give way: it is asked, and is not the one that plays.
+ * @param waits Set to true, when given, where @p next_plays made that
+ * difference at a step: the result then has no solution at some steps by
+ * intent, and need not hold at every step.
  * @return `body`, or `body || c` with c the steps where it is not asked; an
  * error when a normalization fails.
  */
 template <NodeType node>
 result<tref> pwr_free_where_named(tref body, tref update,
 	const int_t start_time, const bool by_played = false,
-	const bool next_plays = false)
+	const bool next_plays = false, bool* waits = nullptr)
 {
 	using tau = tree<node>;
 	namespace et = early_time_detail;
@@ -504,6 +507,7 @@ result<tref> pwr_free_where_named(tref body, tref update,
 			TAU_TRY(alone, normalize_non_temp<node>(alone));
 			TAU_TRY(tref gives_way, normalize_non_temp<node>(
 				build_wff_and<node>(alone, refuted)));
+			if (waits && !tau::get(alone).equals_T()) *waits = true;
 			if (tau::get(gives_way).equals_F()) continue;
 			if (!tau::get(alone).equals_T())
 				where = build_wff_and<node>(where, alone);

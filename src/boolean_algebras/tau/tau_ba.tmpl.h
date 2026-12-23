@@ -3462,12 +3462,6 @@ static result<tau_ba<BAs...>> value_of_term(tref t,
 	return r.with_value(std::move(*acc));
 }
 
-// The statement a literal is over infinite traces, `always b` or `sometimes
-// b`, where b holds no temporal operator, no time constraint and no call; no
-// body for any other literal. @p open when it reads a value before step 0 that
-// decides what it asks there.
-struct literal_statement { tref body = nullptr; bool always = true, open = false; };
-
 // Whether the body @p b of a statement is compared with others: it holds no
 // temporal operator, no time constraint and no call.
 template <NodeType node>
@@ -3480,31 +3474,125 @@ static bool is_plain_body(tref b) {
 			|| t.is(tau::ref); });
 }
 
+// Whether every infinite trace of the formula @p x is one of @p y, whatever was
+// before step 0, as their shape shows it: `G p` is below `G q` and `F q`, and
+// `F p` below `F q`, where p implies q (plain bodies, is_plain_body); a union
+// is below what its sides are, an intersection what one of its sides is, and
+// the other way for y. Any other statement is below itself. False says
+// nothing.
+struct statement_comparison {
+	bool undecided = false; // an implication was not decided
+	size_t steps = 256; // left for this pair: distributing can double them
+};
+template <NodeType node>
+static bool is_statement_below(tref x, tref y, statement_comparison& state) {
+	using tau = tree<node>;
+	if (tau::subtree_equals(x, y)) return true;
+	if (!state.steps || !--state.steps) return false;
+	auto below = [&state](tref a, tref b) {
+		return is_statement_below<node>(a, b, state); };
+	auto is = [](tref s, const auto& op) { return tau::get(s).child_is(op); };
+	auto body = [](tref s) { return tau::get(s)[0].first(); };
+	// statements are put together as they are, the implications decided
+	// with the hooks
+	auto always = [](tref a) {
+		use_hooks_guard<node> hooks_off(false);
+		return tau::build_wff_always(a); };
+	auto sometimes = [](tref a) {
+		use_hooks_guard<node> hooks_off(false);
+		return tau::build_wff_sometimes(a); };
+	// A formula without a temporal operator is asked at every step, a union
+	// as one: `a || b` is `G (a || b)` and not `G a || G b`. So a side of a
+	// union with a temporal one beside it is compared only as it is.
+	auto bare = [](tref s) {
+		return !tau::get(s).find_top(is_temporal_quantifier<node>); };
+	if (bare(x)) return below(always(x), y);
+	if (bare(y)) return below(x, always(y));
+	if (is(x, tau::wff_or)) return std::ranges::all_of(
+		get_dnf_wff_clauses<node>(x),
+		[&](tref a) { return !bare(a) && below(a, y); });
+	if (is(y, tau::wff_and)) return std::ranges::all_of(
+		get_cnf_wff_clauses<node>(y),
+		[&](tref b) { return below(x, b); });
+	auto join = [](tref a, tref b, bool all) {
+		use_hooks_guard<node> hooks_off(false);
+		return !a ? b : all ? tau::build_wff_and(a, b)
+			: tau::build_wff_or(a, b); };
+	// `(a || b) && s` is `(a && s) || (b && s)` on the left, and `(a && b) ||
+	// s` is `(a || s) && (b || s)` on the right, as the normal form writes them
+	for (const bool all : { true, false }) {
+		const trefs of = all ? get_cnf_wff_clauses<node>(x)
+			: get_dnf_wff_clauses<node>(y);
+		auto it = std::ranges::find_if(of, [&](tref s) {
+			return is(s, all ? tau::wff_or : tau::wff_and); });
+		if (it == of.end()) continue;
+		tref rest = nullptr;
+		for (tref s : of) if (s != *it) rest = join(rest, s, all);
+		return std::ranges::all_of(all ? get_dnf_wff_clauses<node>(*it)
+			: get_cnf_wff_clauses<node>(*it), [&](tref s) {
+				return all ? !bare(s) && below(join(rest, s, true), y)
+					: below(x, join(rest, s, false)); });
+	}
+	// The statements x is the intersection of and y the union of, with the
+	// plain bodies of `G` in x as one and those of `F` in y: `G a && G b` is
+	// `G (a && b)`, `F a || F b` is `F (a || b)`.
+	auto global = [&](tref s) { return is(s, tau::wff_always) || bare(s); };
+	auto global_body = [&](tref s) {
+		return is(s, tau::wff_always) ? body(s) : s; };
+	trefs left, right;
+	tref p = nullptr, q = nullptr;
+	for (tref a : get_cnf_wff_clauses<node>(x)) {
+		if (!global(a)) left.push_back(a);
+		else for (tref c : get_cnf_wff_clauses<node>(global_body(a))) {
+			if (!is_plain_body<node>(c)) left.push_back(always(c));
+			else p = join(p, c, true);
+		}
+	}
+	for (tref b : get_dnf_wff_clauses<node>(y)) {
+		if (!is(b, tau::wff_sometimes)) right.push_back(b);
+		else for (tref c : get_dnf_wff_clauses<node>(body(b))) {
+			if (!is_plain_body<node>(c)) right.push_back(sometimes(c));
+			else q = join(q, c, false);
+		}
+	}
+	if (p) left.push_back(always(p));
+	if (q) right.push_back(sometimes(q));
+	auto one_below = [&](tref a, tref b) {
+		if (tau::subtree_equals(a, b)) return true;
+		if (global(b)) {
+			// `G (c && d)` with a conjunct that is not compared
+			const trefs cs = get_cnf_wff_clauses<node>(global_body(b));
+			if (cs.size() > 1 && !is_plain_body<node>(global_body(b)))
+				return std::ranges::all_of(cs, [&](tref c) {
+					return below(x, always(c)); });
+			if (!global(a)) return false;
+		} else if (!is(b, tau::wff_sometimes)) return false;
+		if (!global(a) && !is(a, tau::wff_sometimes)) return false;
+		tref from = global(a) ? global_body(a) : body(a);
+		tref to = global(b) ? global_body(b) : body(b);
+		if (!is_plain_body<node>(from) || !is_plain_body<node>(to))
+			return false;
+		auto implied = is_nso_impl<node>(from, to);
+		if (!implied.has_value()) return state.undecided = true, false;
+		return bool(implied.value());
+	};
+	return std::ranges::any_of(left, [&](tref a) {
+		return std::ranges::any_of(right, [&](tref b) {
+			return one_below(a, b); }); });
+}
+
+// The formula a literal is compared by over infinite traces, none for one with
+// definitions. @p open when it reads a value before step 0 that decides what
+// it asks there.
+struct literal_statement { tref fm = nullptr; bool open = false; };
+
 template <typename... BAs>
 static literal_statement statement_of_literal(const tau_ba<BAs...>& x) {
 	using node = typename tau_ba<BAs...>::node;
-	using tau = tree<node>;
 	tref m = element_main(x);
 	if (!m || is_expression(x) || !x.nso_rr.rec_relations.empty()
-		|| ltl_finite_reading()) return {};
-	use_hooks_guard<node> hooks_off(false);
-	literal_statement s;
-	// `F a || F b` is `F (a || b)`, and `G a && G b` is `G (a && b)`
-	const trefs either = get_dnf_wff_clauses<node>(m);
-	s.always = !std::ranges::all_of(either, [](tref c) {
-		return tau::get(c).child_is(tau::wff_sometimes); });
-	if (!s.always) for (tref c : either) {
-		tref b = tau::get(c)[0].first();
-		s.body = s.body ? tau::build_wff_or(s.body, b) : b;
-	}
-	else for (tref c : get_cnf_wff_clauses<node>(m)) {
-		tref b = tau::get(c).child_is(tau::wff_always)
-			? tau::get(c)[0].first() : c;
-		s.body = s.body ? tau::build_wff_and(s.body, b) : b;
-	}
-	if (!is_plain_body<node>(s.body)) return {};
-	s.open = !start_at_step_zero<node>(m).has_value();
-	return s;
+		|| ltl_finite_reading() || reads_definitions<node>(m)) return {};
+	return { m, !start_at_step_zero<node>(m).has_value() };
 }
 
 // The statements over infinite traces a literal is the intersection of, as `{ A
@@ -3568,7 +3656,7 @@ struct term_function {
 	std::vector<literal_statement> statements; // of the literals
 	subtree_unordered_map<node, part> parts;
 	bool unread = false; // the term holds something else
-	bool undecided = false; // whether a body implies another
+	bool undecided = false; // whether a statement implies another
 	// what holds of the literals: `x' | y` for each x below a y
 	data_bdd::id related = data_bdd::T;
 	bool apart = false, several = false, open = false;
@@ -3591,21 +3679,15 @@ struct term_function {
 	part atom(tref t, const std::optional<tau_ba<BAs...>>& e) {
 		const auto a = e ? statement_of_literal(*e) : literal_statement{};
 		open = open || a.open;
-		// an `always` can be below a `sometimes`, and not the other way
-		auto below = [&](const literal_statement& x,
-			const literal_statement& y)
-		{
-			if (!x.always && y.always) return false;
-			auto implied = is_nso_impl<node>(x.body, y.body);
-			if (!implied.has_value()) return undecided = true, false;
-			return implied.value();
-		};
 		std::vector<std::pair<size_t, size_t>> pairs;
 		const size_t n = literals.size();
-		if (a.body) for (size_t i = 0; i < n; ++i) {
+		if (a.fm) for (size_t i = 0; i < n; ++i) {
 			const auto& b = statements[i];
-			if (!b.body || !(a.open || b.open)) continue;
-			const bool up = below(b, a), down = below(a, b);
+			if (!b.fm || !(a.open || b.open)) continue;
+			statement_comparison above, under;
+			const bool up = is_statement_below<node>(b.fm, a.fm, above);
+			const bool down = is_statement_below<node>(a.fm, b.fm, under);
+			undecided = undecided || above.undecided || under.undecided;
 			if (up && down) return { s.bdd.var((uint32_t)i), 1 };
 			if (up) pairs.emplace_back(i, n);
 			if (down) pairs.emplace_back(n, i);
