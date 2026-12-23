@@ -1300,6 +1300,20 @@ add_multiline_repl_test(revision_pointwise-rule_beside_alternatives_sbf
 	FAIL_REGEX "o7\\[2\\] := 0|Error|no update was performed|Assertion|Aborted"
 	REQUIRES sbf)
 
+# A revision that reads an input no step read. After the union takes the side that
+# reads ahead, o1[3] = 1 is asked and i2[2] matters to nothing, so the run does not
+# read it; the last update asks for o1 = 1 from step 3 on, whatever i2[2] was. All
+# inputs are 1.
+foreach(_type "bv[1]" sbf)
+	string(REGEX REPLACE "\\[.*" "" _ba "${_type}")
+	set(_first "{ G (o1[t]:${_type} = i2[t]:${_type}') }:tau | { G (o1[t+1]:${_type} = i2[t]:${_type}) }:tau")
+	add_multiline_repl_test(revision_pointwise-input_no_step_read_${_ba}
+		"o1\\[3\\] := 1\n.*o1\\[4\\] := 1\n.*o1\\[5\\] := 1\n"
+		STDIN "run 6 steps G (([t = 0] -> u[t]:tau = (${_first})) && ([t = 1] -> u[t]:tau = {o1[1]:${_type} = 1}:tau) && ([t = 2] -> u[t]:tau = {G (o1[t]:${_type} = 1)}:tau) && ([t > 2] -> u[t]:tau = 0)) && G (i9[t]:${_type} != 1 -> o1[t]:${_type} = i2[t]:${_type})\\n1\\n1\\n1\\n1\\n1\\n1\\n1\\n1\\n1\\n1\\n1\\n1\\nq\\nq\\n"
+		FAIL_REGEX "could not be decided|Error|no update was performed|Assertion|Aborted"
+		REQUIRES ${_ba})
+endforeach()
+
 # An update that relates two fixed steps asks nothing at the first of them: the
 # later output is still to be chosen. Where the rule `o5 = i9` agrees with it, the
 # rule is kept at every step; elsewhere it gives way at the later step only.

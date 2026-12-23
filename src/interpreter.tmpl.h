@@ -7008,6 +7008,53 @@ static tref first_steps_written_out(tref fm, tref update, const int_t from,
 	return build_wff_and<node>(statements);
 }
 
+// @p fm, a specification revised at step @p from, with its always statements asked
+// for every value of each input at a step before @p from from @p oldest on that they
+// still read: the run did not read it when nothing depended on it, and nobody
+// knows it now. Where it no longer matters, it is gone: `o1[t] = i1[t-1] || i1[2] = 0
+// && [t < 4]` is `o1[t] = i1[t-1]`. A statement that nests a temporal operator, or
+// where a quantifier would stay, is left as it is.
+template <NodeType node>
+static tref for_every_unread_input(tref fm, const int_t from,
+	const int_t oldest)
+{
+	using tau = tree<node>;
+	subtree_map<node, tref> statements;
+	for (tref aw : tau::get(fm).select_top(is_child<node, tau::wff_always>)) {
+		tref body = tau::trim2(aw);
+		if (goal_body_nests_temporal<node>(body)) continue;
+		trefs cs;
+		::idni::tau_lang::gather_top_conjuncts<node>(body, cs);
+		bool changed = false;
+		for (tref& c : cs) {
+			trefs unread;
+			for (tref v : tau::get(c).select_top(
+				is_child<node, tau::io_var>))
+			{
+				if (!is_io_initial<node>(v)
+					|| !tau::get(v).is_input_variable()) continue;
+				const int_t at = get_io_time_point<node>(v);
+				if (at >= oldest && at < from
+					&& std::ranges::find(unread, v) == unread.end())
+						unread.push_back(v);
+			}
+			if (unread.empty()) continue;
+			tref all = c;
+			for (tref v : unread) all = build_wff_all<node>(v, all, false);
+			auto n = normalize_non_temp<node>(all);
+			if (!n.has_value()
+				|| tau::get(n.value()).find_top(is_quantifier<node>))
+					continue;
+			c = n.value();
+			changed = true;
+		}
+		if (changed) statements.emplace(aw, tau::build_wff_always(
+			build_wff_and<node>(cs)));
+	}
+	return statements.empty() ? fm
+		: rewriter::replace<node>(fm, statements);
+}
+
 // @p fm, a conjunction of statements, without the always statements every step
 // keeps, whatever is played: T when no other statement is left, F when no step can
 // keep one of them.
@@ -13514,6 +13561,15 @@ result<typename interpreter<node>::update_plan>
 			return cand.whole_choice;
 		};
 		tref rebased = rebase(alt);
+		if (!rebased) {
+			// an input no step read as nothing depended on it
+			if (tref known = for_every_unread_input<node>(alt,
+				(int_t)time_point, oldest_kept_step()); known != alt)
+			{
+				alt = known;
+				rebased = rebase(alt);
+			}
+		}
 		if (!rebased) {
 			// a step the run no longer keeps (revision_history_steps)
 			// is named, as read_history names it
