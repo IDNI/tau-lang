@@ -37,6 +37,13 @@ add_raw_repl_test(aiger_export-two_step_history
 	"\naag [0-9]+ 1 (1[0-9]+|[2-9][0-9]*) 1 [0-9]+\n.*\ni0 i1\no0 o1\n"
 	REQUIRES hostfs bv ltlsynt)
 
+# The definitions of the spec are applied, one with a parameter too, for a
+# formula and for a term.
+add_raw_repl_test(aiger_export-definition_with_a_parameter
+	"d=$(mktemp -d) && printf 'ok(x:bv[1]) := x = 1.\\nf(x:bv[1], y:bv[1]):bv[1] := x & y.\\nalways (o1[t]:bv[1] = f(i1[t]:bv[1], i2[t]:bv[1]):bv[1] && ok(o2[t]:bv[1])).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --aiger \"$d/s.tau\" && cat \"$d/s.aag\"; r=$?; rm -rf \"$d\"; exit $r"
+	"\naag [0-9]+ 2 [0-9]+ 2 [0-9]+\n"
+	REQUIRES hostfs bv ltlsynt)
+
 # A read far back is valid, and building its history chain and step guards
 # is linear work the time limit must be able to end: `tau gen --aiger` of a
 # lookback of 100000 steps, or of a million, with a limit of 2 s answers that
