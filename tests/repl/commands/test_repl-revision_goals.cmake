@@ -827,3 +827,18 @@ foreach(_type "bv[1]" "sbf")
 		STDIN "run 6 steps G(u[t] = i1[t]) && G(o2[t]:${_type} = 1) && G(o9[t]:${_type} = i2[t]:${_type})\\n${_union}\\n1\\nF\\n1\\n{ G([t = 1] -> o3[t]:${_type} = 0) }:tau | { G(o2[t]:${_type} = i2[t]:${_type}) }:tau\\n1\\nF\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
 		FAIL_REGEX "could not be decided|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
 endforeach()
+
+# An update that looks back and asks nothing at any step, as its time constraints leave
+# none, not even the first step of the update. It changes nothing: o1 alternates on.
+foreach(_form "no_step" "a_step_before_it" "every_step_left_out")
+	set(_update "G([t = 0] -> ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]))")
+	if(_form STREQUAL "a_step_before_it")
+		set(_update "G([t < 0] -> o1[t]:bv[1] = o1[t-1]:bv[1])")
+	elseif(_form STREQUAL "every_step_left_out")
+		set(_update "G([t > 0] || [t = 0] || o1[t]:bv[1] = o1[t-1]:bv[1])")
+	endif()
+	add_multiline_repl_test(revision_goals-an_update_that_asks_nothing_${_form}
+		"o1\\[1\\] *:= 1\n.*o1\\[2\\] *:= 0\n.*o1\\[3\\] *:= 1\n"
+		STDIN "run 4 steps G(u[t] = i1[t]) && G([t > 0] -> o1[t]:bv[1] != o1[t-1]:bv[1]) && o1[0]:bv[1] = 0\\nF\\n${_update}\\nF\\nF\\nq\\nq\\n"
+		FAIL_REGEX "No solution found|could not be decided|Error|Assertion|Aborted" REQUIRES bv)
+endforeach()
