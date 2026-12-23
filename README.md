@@ -3021,7 +3021,8 @@ or F answer) only in the cases this README names as not decided yet: a data quan
 temporal operator that no procedure decides yet (see [Known LTL
 limitations](#known-ltl-limitations)); and a `{ }` constant whose condition
 on an uninterpreted constant is not computed (see [Uninterpreted
-constants](#uninterpreted-constants)). A call of a function or predicate
+constants](#uninterpreted-constants)). With `normalize-timeout` set, a command that needs
+an elimination stopped by it answers UNKNOWN too, naming that limit. A call of a function or predicate
 that no definition applies to is not undecided but the user's error, which
 every decision gives before it decides anything (see [Functions and
 predicates](#functions-and-predicates)).

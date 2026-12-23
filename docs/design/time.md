@@ -106,7 +106,7 @@ See [tau_algebra.md](tau_algebra.md) and [revision.md](revision.md).
 
 ## What is missing
 
-- Finite traces (`ltl-semantics finite`) keep the old start.
+- Finite traces (`ltl-semantics finite`) keep the old start, in constants too.
 - Refused as not supported yet: a call of a definition whose body reads back; and
   beside a read back, a call whose body reads a stream at a relative step or holds a
   time constraint or a temporal operator, a quantifier around a temporal operator, and
