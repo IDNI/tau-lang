@@ -459,6 +459,20 @@ same_statement_test(joined_3_above "valid ${_b} <= ${_a}" T F)
 same_statement_test(joined_3_equal "valid ${_a} = ${_b}" T F)
 same_statement_test(joined_other_sometimes
 	"valid {(sometimes o1[t]:sbf = o1[t-1]:sbf) && (always o2[t]:sbf = o2[t-1]:sbf)}:tau = {(sometimes o1[t]:sbf = o3[t-1]:sbf) && (always o2[t]:sbf = o2[t-1]:sbf)}:tau" F T)
+# A conjunct with a time constraint or a past operator is not compared, and
+# stands beside those that are.
+set(_v "(o1[t]:bv[1] = 0 && (o2[t]:bv[1] = 1 || o1[t-1]:bv[1] = 0))")
+set(_u "((${_v} || o1[t]:bv[1] = o2[t-1]:bv[1]) && (${_v} || !(o1[t]:bv[1] = o2[t-1]:bv[1])))")
+set(_guard "([t > 0] -> o3[t]:bv[1] = o3[t-1]:bv[1])")
+set(_past "(o3[t]:bv[1] = 1 || (o3[t]:bv[1] = 0) S (o4[t]:bv[1] = 1))")
+same_statement_test(beside_a_guard
+	"valid ({always ${_u}}:tau & {always ${_guard}}:tau) = ({always ${_v}}:tau & {always ${_guard}}:tau)" T F)
+same_statement_test(with_a_guard
+	"valid {always (${_u} && ${_guard})}:tau = {always (${_v} && ${_guard})}:tau" T F)
+same_statement_test(beside_a_past_operator
+	"valid ({always ${_u}}:tau & {always ${_past}}:tau) = ({always ${_v}}:tau & {always ${_past}}:tau)" T F)
+same_statement_test(beside_another_guard
+	"valid ({always ${_u}}:tau & {always ${_guard}}:tau) = ({always ${_v}}:tau & {always ([t > 0] -> o3[t]:bv[1] = o4[t-1]:bv[1])}:tau)" F T)
 # controls: statements that differ stay two literals
 set(_holds "{always o1[t]:sbf = o1[t-1]:sbf}:tau")
 set(_other "{always o1[t]:sbf = o2[t-1]:sbf}:tau")

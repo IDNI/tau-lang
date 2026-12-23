@@ -3468,6 +3468,18 @@ static result<tau_ba<BAs...>> value_of_term(tref t,
 // decides what it asks there.
 struct literal_statement { tref body = nullptr; bool always = true, open = false; };
 
+// Whether the body @p b of a statement is compared with others: it holds no
+// temporal operator, no time constraint and no call.
+template <NodeType node>
+static bool is_plain_body(tref b) {
+	using tau = tree<node>;
+	return !tau::get(b).find_top([](tref n) {
+		const auto& t = tau::get(n);
+		return is_temporal_quantifier<node>(n) || t.is(tau::wff_once)
+			|| t.is(tau::wff_historically) || t.is(tau::constraint)
+			|| t.is(tau::ref); });
+}
+
 template <typename... BAs>
 static literal_statement statement_of_literal(const tau_ba<BAs...>& x) {
 	using node = typename tau_ba<BAs...>::node;
@@ -3490,18 +3502,16 @@ static literal_statement statement_of_literal(const tau_ba<BAs...>& x) {
 			? tau::get(c)[0].first() : c;
 		s.body = s.body ? tau::build_wff_and(s.body, b) : b;
 	}
-	if (tau::get(s.body).find_top([](tref n) {
-		const auto& t = tau::get(n);
-		return is_temporal_quantifier<node>(n) || t.is(tau::wff_once)
-			|| t.is(tau::wff_historically) || t.is(tau::constraint)
-			|| t.is(tau::ref); })) return {};
+	if (!is_plain_body<node>(s.body)) return {};
 	s.open = !start_at_step_zero<node>(m).has_value();
 	return s;
 }
 
 // The statements over infinite traces a literal is the intersection of, as `{ A
-// && B }` is `{ A } & { B }`: its `always` statements as one, and each other
-// statement. None when it is read as it is.
+// && B }` is `{ A } & { B }` and `G (a && b)` is `G a && G b`: one `always` of
+// all the plain conjuncts of its `always` statements (is_plain_body), an
+// `always` of each other conjunct, as one with a time constraint, and each
+// other statement. None when it is read as it is.
 template <typename... BAs>
 static trefs statements_of_literal(const tau_ba<BAs...>& x) {
 	using node = typename tau_ba<BAs...>::node;
@@ -3513,12 +3523,21 @@ static trefs statements_of_literal(const tau_ba<BAs...>& x) {
 	trefs statements;
 	tref always = nullptr;
 	for (tref c : get_cnf_wff_clauses<node>(m)) {
-		if (tau::get(c).child_is(tau::wff_always)
-			|| !tau::get(c).find_top(is_temporal_quantifier<node>))
-			always = always ? tau::build_wff_and(always, c) : c;
-		else statements.push_back(c);
+		const bool globally = tau::get(c).child_is(tau::wff_always);
+		if (!globally && tau::get(c).find_top(is_temporal_quantifier<node>))
+		{
+			statements.push_back(c);
+			continue;
+		}
+		for (tref b : get_cnf_wff_clauses<node>(globally
+			? tau::get(c)[0].first() : c))
+		{
+			if (!is_plain_body<node>(b))
+				statements.push_back(tau::build_wff_always(b));
+			else always = always ? tau::build_wff_and(always, b) : b;
+		}
 	}
-	if (always) statements.push_back(always);
+	if (always) statements.push_back(tau::build_wff_always(always));
 	return statements;
 }
 
