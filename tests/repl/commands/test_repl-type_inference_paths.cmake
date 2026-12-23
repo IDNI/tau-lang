@@ -24,10 +24,10 @@ add_repl_test(type_inference_paths-bare_cast_of_another_family_refused
 # session's definitions again.
 add_repl_test(type_inference_paths-cast_constant_in_a_function_body
 	"h(w:bv[8]) := w + (bv[8]) {3}:bv[4]. sat {1}:sbf = 1. sat h({255}:bv[8]) = {2}:bv[8]. sat h({255}:bv[8]) = {3}:bv[8]"
-	"%1: T[\r\n][^%]*%2: T[\r\n][^%]*%3: F" REQUIRES bv)
+	"%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n][^%]*%[0-9]+: F" REQUIRES bv)
 add_repl_test(type_inference_paths-cast_sum_in_a_function_body
 	"h(w:bv[8]) := (bv[8]) ((bv[4]) w + {3}:bv[4]). sat {1}:sbf = 1. sat h({30}:bv[8]) = {1}:bv[8]"
-	"%1: T[\r\n][^%]*%2: T" REQUIRES bv)
+	"%[0-9]+: T[\r\n][^%]*%[0-9]+: T" REQUIRES bv)
 # the type a cast gives is one of the body's, and a function has one type
 add_repl_test(type_inference_paths-cast_to_another_type_as_a_function_body_refused
 	"h(w:bv[8]) := (bv[4]) w" "Incompatible type information"

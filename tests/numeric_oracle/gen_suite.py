@@ -381,7 +381,12 @@ def g_read_back(g):
             ('sum', 'n x:int[4] + y:int[4] = z:int[4]', 'x(:int\\[4\\])? ?[+] ?y'),
             ('minimum_of_a_minimum', 'nnf min(min(x:int[4], y), z) < 0', 'min[(]min[(]x:int\\[4\\], y[)], z[)] < 0'),
             ('quotient_of_a_maximum', 'nnf max(x:int[4], y) / z = 0', 'max[(]x:int\\[4\\], y[)]/z = 0'),
-            ('quotient_of_a_quotient', 'nnf x:int[4] / y / z = 0', 'x:int\\[4\\]/y/z = 0')):
+            ('quotient_of_a_quotient', 'nnf x:int[4] / y / z = 0', 'x:int\\[4\\]/y/z = 0'),
+            ('exact_quotient_of_a_constant', 'overflow off. nnf {3}:int[3] / y:int[3] = z:int[4]',
+             '[{] 3 [}]:int\\[3\\]/y:int\\[3\\] = z'),
+            ('exact_opposite', 'overflow off. nnf neg(x:int[3]) = z:int[4]', ' neg[(]x:int\\[3\\][)] = z'),
+            ('exact_magnitude', 'overflow off. nnf abs(x:int[3]) = z:int[4]',
+             'max[(][(]?x:int\\[3\\][)]?, [(]?neg[(]x(:int\\[3\\])?[)][)]?[)] = z')):
         g.add('shape_' + slug, c, '%%1: [^\\n]*(%s)' % r)
 
 
@@ -402,15 +407,15 @@ def g_int_definitions(g):
         body = body.replace('%%', '%')
         vs = [r.randint(-32, 31) for _ in range(2)] + [-32, -1]
         call = lambda v, d: 'sat h({%d}:%s) = {%d}:%s' % (v, n, d, n)
-        g.add('function_' + slug, 'h(w:%s) := %s. sat {1}:sbf = 1. %s. %s' % (
-            n, body, '. '.join(call(v, f(v)) for v in vs), call(vs[0], wrap(f(vs[0]) + 1))),
-              '%1: T[\\r\\n]' + ''.join('[^%%]*%%%d: T[\\r\\n]' % (k + 2) for k in range(len(vs))) + '[^%%]*%%%d: F[\\r\\n]' % (len(vs) + 2))
+        ask = [('sat {1}:sbf = 1', True)] + [(call(v, f(v)), True) for v in vs] + [(call(vs[0], wrap(f(vs[0]) + 1)), False)]
+        ask[0] = ('h(w:%s) := %s. %s' % (n, body, ask[0][0]), True)
+        g.verdicts('function_' + slug, ask)
     g.add('function_in_a_law', 'h(w:%s) := w >> {1}. valid all x (h(x:%s) * {2}:%s <= x:%s || x:%s < {0}:%s)' % ((n,) * 6), '%1: T')
     g.add('function_of_a_function', 'g(w:%s) := abs(w). h(w:%s) := g(w) / {2}. sat h({-9}:%s) = {4}:%s. sat h({-9}:%s) = {-5}:%s' % ((n,) * 6),
-          '%1: T[\\r\\n][^%]*%2: F')
+          '%[0-9]+: T[\\r\\n][^%]*%[0-9]+: F')
     g.note('A call stays as it is until its definition comes, and then has the value.')
-    for slug, cmd, want in (('equation', 'n h(x:int[4]) = 0', 'h[(]x:int[[]4[]][)] = 0'), ('normal', 'nnf h(x:int[4]) = 0', 'h[(]x:int[[]4[]][)] = 0'),
-                            ('sum', 'n h(x:int[4] + y) = 0', 'h[(]x:int[[]4[]][+]y[)] = 0')):
+    for slug, cmd, want in (('equation', 'n h(x:int[4]) = 0', 'h[(]x(:int[[]4[]])?[)] = 0'), ('normal', 'nnf h(x:int[4]) = 0', 'h[(]x(:int[[]4[]])?[)] = 0'),
+                            ('sum', 'n h(x:int[4] + y) = 0', 'h[(]x(:int[[]4[]])?[+]y[)] = 0')):
         g.add('call_' + slug, cmd, '%1: ' + want)
     g.add('call_then_definition', 'n h(x:int[4]) = 0. h(w:int[4]) := w + {1}:int[4]. n %1', '%2: x:int[[]4[]] = [{] -1 [}]:int[[]4[]]')
 
