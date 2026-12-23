@@ -223,6 +223,14 @@ TEST_CASE("a variable that starts like an operator") {
 	// nobody who writes this
 	CHECK( variables("y = z S U2 = x") == "y = z S ^U2 = x" );
 	CHECK( variables("since2 = 1") == "^since2 = 1" );
+	// behind another variable of one letter
+	CHECK( variables("y = z S aU2 = x") == "y = z S a^U2 = x" );
+	CHECK( variables("a12b3G4 = x") == "a12b3^G4 = x" );
+	// types and constants beside a conditional
+	for (const char* s : { "p: H2 := in console. a = 0 ? b = 0 : c = 0",
+		"p : H2 := in console. a = 0 ? b = 0 : c = 0",
+		"(<: G2> = 0) ? x = 0 : y = 0", "(<a : G2> = 0) ? x = 0 : y = 0" })
+			CHECK( variables(s) == s );
 	CHECK( variables("G2 # text\n = 1") == "^G2 # text\n = 1" );
 	CHECK( variables("x & G2 = 0") == "x & ^G2 = 0" );
 	CHECK( variables("a = 0 ? b = 0 : G2 = 1") == "a = 0 ? b = 0 : ^G2 = 1" );

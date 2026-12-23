@@ -5359,7 +5359,8 @@ the rest is a formula: `Gx = 0` and `G1 = 0` are `G (x = 0)` and
 `G (1 = 0)` with `charvar` enabled, `Goo = 0` is `G (oo = 0)` with it
 disabled, and `Go1[t] = 0` is `G (o1[t] = 0)` with either. Any other number right behind the
 letter belongs to the name: `G2 = x` speaks of the variable `G2`, and `G 2 = x` is `G (2 = x)`.
-So it is behind each operator, also one between two formulas: `y = z U U2 = x` is `(y = z) U (U2 = x)`.
+So it is behind `U`, `S`, `W`, `R` and the operators that are words: `y = z U U2 = x` is
+`(y = z) U (U2 = x)`. No variable starts with `F` or `T`.
 Inside a term the same text is read as variables
 are: `x & G1 = 0` reads the variable `G1` with `charvar` enabled, and
 `x & Goo = 0` the variable `Goo` with it disabled. A name that a quantifier of the text binds is

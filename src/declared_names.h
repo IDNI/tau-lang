@@ -313,6 +313,17 @@ inline bool opens_replacement(const std::string& text, size_t open) {
 	return false;
 }
 
+/// Whether the ':' at @p colon stands in an uninterpreted constant whose name
+/// ends at @p right, `<: G2>` or `<a : G2>`.
+inline bool in_constant_name(const std::string& text, size_t colon, size_t right) {
+	if (right >= text.size() || text[right] != '>') return false;
+	size_t at = colon;
+	while (at > 0 && is_space(text[at - 1])) --at;
+	while (at > 0 && in_word(text[at - 1])) --at;
+	while (at > 0 && is_space(text[at - 1])) --at;
+	return at > 0 && text[at - 1] == '<';
+}
+
 } // namespace declared_names_detail
 
 /// Puts a mark into @p out, a copy of @p written with other marks, for the first
@@ -359,12 +370,21 @@ inline void mark_variables(const std::string& written, std::string& out) {
 		size_t right = end; // past a comment too
 		while (right < text.size()
 			&& (is_space(text[right]) || text[right] == '~')) ++right;
+		// the type of a declaration, `p : H2 := in console`, beside a conditional
+		if (text.compare(right, 2, ":=") == 0
+			|| (ahead == ':' && in_constant_name(text, left - 1, right)))
+				continue;
 		const bool compared = right < text.size()
 			&& std::string_view("'=!<>+-*/%|^&:").contains(text[right]);
 		for (size_t at = from; at < end; ) {
 			const std::string_view name(text.data() + at, end - at);
 			const size_t length = operator_prefix(name);
-			if (!length) break; // the grammar reads it as a name
+			if (!length) {
+				// a variable of one letter and its number: `aG2` is `a G2`
+				for (++at; at < end && std::isdigit(
+					static_cast<unsigned char>(text[at])); ) ++at;
+				continue;
+			}
 			if (starts_variable(name[0]) && length < name.size()
 				&& (bound.contains(name) || (compared
 					&& is_bare_number(name.substr(length)))))
