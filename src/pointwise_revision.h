@@ -967,6 +967,38 @@ result<tref> pwr_go_on_beside(tref go_on, tref form, int_t steps,
 }
 
 /**
+ * @brief Whether no values of the streams satisfy @p fm, asked to shorten a
+ * revision: by its normal form, and by the solver where that is neither T nor
+ * F, as for two comparisons of a bitvector with different constants. False
+ * when it is not decided; the question then leaves nothing behind.
+ * @tparam node Tree node type.
+ * @param fm A non-temporal formula.
+ * @return True only when @p fm is shown to have no solution.
+ */
+template <NodeType node>
+bool pwr_has_no_solution(tref fm) {
+	using tau = tree<node>;
+	far_attempt_budget aside;
+	bool none = false;
+	if (auto n = normalize_non_temp<node>(fm); n.has_value()) {
+		const auto& t = tau::get(n.value());
+		if (t.equals_F()) none = true;
+		else if (!t.equals_T()) {
+			auto sat = is_non_temp_nso_satisfiable<node>(n.value());
+			none = sat.has_value() && !sat.value();
+		}
+	}
+	if (aside.ran_out()) {
+		aside.drop_budget();
+		none = false;
+		// what the question cached may hold a missing answer
+		tau::clear_caches();
+	}
+	aside.drop_pending();
+	return none;
+}
+
+/**
  * @brief Whether @p body reads every stream at its own step only: no
  * lookback, no fixed position and no time constraint. Such a body has a
  * solution at a step exactly when `ex o. body` holds for the inputs of the

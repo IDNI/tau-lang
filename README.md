@@ -6377,7 +6377,10 @@ weaker.
    - Duplicate alternatives are removed, and so is an alternative no step reaches: a guard
      after the last conjunction with the update when the update alone is last, every
      alternative after a guard that is the update alone, and, when every alternative reads its
-     own step only, an alternative whose `ex [outputs]` implies that of an earlier one. Every
+     own step only, an alternative whose `ex [outputs]` implies that of an earlier one, and one
+     that the next alternative contains and does not go beyond where it has a solution. So a rule
+     that says what an output is for every input takes the place of the rule before it, and the
+     specification does not grow when a rule is replaced many times. Every
      other alternative is kept: no option drops a preference tier, since a run without it
      plays another program.
 
