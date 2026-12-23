@@ -473,3 +473,42 @@ add_multiline_repl_test(refusal_advice-quantified_variables_with_a_full_stop
 	"follows its variables without a `.`, as in `ex x, y [(][.][.][.][)]`.*%1: T[\r\n]"
 	"sat ex x, y. x = y" "sat ex x, y (x = y)"
 	NO_FAIL_REGEX)
+# Taken, with a line that says what a read of it will be.
+add_multiline_repl_test(refusal_advice-stream_named_as_an_operator_and_more
+	"`Hot[[]t[]]` is read as `H ot[[]t[]]`, since an operator takes no space after it: give the stream a name.*%1: T[\r\n]"
+	"Hot : sbf := out console" "heat : sbf := out console" "sat G heat[t] = 1"
+	NO_FAIL_REGEX)
+add_multiline_repl_test(refusal_advice-stream_named_as_an_operator_alone
+	"%1: T[\r\n]"
+	"Stop : sbf := out console" "G : sbf := out console" "sat Stop[0] = 1 && G[0] = 1"
+	FAIL_REGEX "takes no space")
+foreach(_head "neg(x)" "bits(x)" "round(x, y)" "min(x, y)")
+	string(REGEX REPLACE "[(].*" "" _name "${_head}")
+	string(REPLACE "(" "[(]" _shown "${_head}")
+	string(REPLACE ")" "[)]" _shown "${_shown}")
+	set(_read "a value, not a formula")
+	if(_name STREQUAL "min")
+		set(_read "the builtin operation")
+	endif()
+	add_multiline_repl_test(refusal_advice-predicate_named_as_the_operation_${_name}
+		"`${_shown}` is read as ${_read}, so no call finds this definition: give it another name.*%1: T[\r\n]"
+		"${_head} := x = 0" "is_zero(x) := x = 0" "sat is_zero(0)"
+		NO_FAIL_REGEX)
+endforeach()
+add_multiline_repl_test(refusal_advice-function_named_as_an_operation
+	"%1: T[\r\n]"
+	"neg(x:sbf):sbf := x" "rem(x:bv[8], y:bv[8]):bv[8] := x" "min(x) := x = 0"
+	"sat neg(0:sbf) = 0 && min(0) && rem({5}:bv[8], {2}:bv[8]) = {5}:bv[8]"
+	FAIL_REGEX "no call finds")
+add_multiline_repl_test(refusal_advice-function_named_as_max_of_two
+	"`max[(]x[^`]*` is read as the builtin operation, so no call finds this definition.*%1: T[\r\n]"
+	"max(x:bv[8], y:bv[8]):bv[8] := x" "left(x:bv[8], y:bv[8]):bv[8] := x"
+	"sat left({1}:bv[8], {2}:bv[8]) = {1}:bv[8]"
+	NO_FAIL_REGEX)
+# Other arguments or an index: the calls find these, and nothing is said.
+add_multiline_repl_test(refusal_advice-predicate_named_as_an_operation_and_found
+	"%1: T[\r\n]"
+	"neg(x:sbf, y:sbf) := x = y" "abs() := 1 = 1" "max[0](x:sbf, y:sbf) := x = y"
+	"round[0](x:sbf) := x = 0"
+	"sat neg(0:sbf, 0:sbf) && abs() && max[0](1:sbf, 1:sbf) && round[0](0:sbf)"
+	FAIL_REGEX "no call finds")

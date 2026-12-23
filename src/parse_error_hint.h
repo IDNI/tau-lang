@@ -673,13 +673,34 @@ inline bool declares_stream(std::string_view t, std::string_view name) {
 	return false;
 }
 
-/// Whether @p name starts with an operator, which takes no space after it: the
-/// grammar reads `HotTap[t]` as `H otTap[t]`.
-inline bool starts_with_operator(std::string_view name) {
+/// The stream @p name as the grammar reads it before an index when it starts
+/// with an operator, which takes no space after it: `H ot` for `Hot`, `always O
+/// n` for `alwaysOn`. "" for a name read whole, as `Stop`, `G` alone and `F1` are:
+/// what follows the operator starts a name of its own, with a letter.
+inline std::string read_behind_operators(std::string_view name) {
 	static constexpr auto operators = std::to_array<std::string_view>({
 		"sometimes", "always", "historically", "once", "F", "G", "H", "O" });
-	return std::ranges::any_of(operators, [name](std::string_view w) {
-		return name.starts_with(w); });
+	std::string out;
+	while (true) {
+		const auto op = std::ranges::find_if(operators,
+			[name](std::string_view w) {
+				return name.size() > w.size() && name.starts_with(w)
+					&& std::isalpha(static_cast<unsigned char>(
+						name[w.size()])); });
+		if (op == operators.end()) break;
+		out += std::string(*op) + " ";
+		name.remove_prefix(op->size());
+	}
+	return out.empty() ? out : out + std::string(name);
+}
+
+/// What to say where a stream @p name is declared whose reads are read
+/// otherwise (read_behind_operators), or "".
+inline std::string stream_name_note(const std::string& name) {
+	const std::string apart = read_behind_operators(name);
+	return apart.empty() ? apart : "`" + name + "[t]` is read as `" + apart
+		+ "[t]`, since an operator takes no space after it: give the stream a "
+			"name that does not start with one";
 }
 
 /**
@@ -688,7 +709,7 @@ inline bool starts_with_operator(std::string_view name) {
  * reads the T as the true formula. "" for a word that is no stream of the text
  * @p t (live_text::text) or of the session (typed_text_now), that a quantifier
  * binds, that is being declared, as in `Total sbf := out console`, or that
- * cannot be read at a step either (starts_with_operator).
+ * cannot be read at a step either (read_behind_operators).
  */
 inline std::string stream_without_step_hint(const std::string& t, size_t stop) {
 	auto name_char = [](char c) {
@@ -701,7 +722,7 @@ inline std::string stream_without_step_hint(const std::string& t, size_t stop) {
 	const std::string w = t.substr(b, e - b);
 	if (w.size() < 2 || w.find_first_of("TF") == std::string::npos
 		|| (e < t.size() && (t[e] == '[' || t[e] == '('))
-		|| starts_with_operator(w)
+		|| !read_behind_operators(w).empty()
 		|| !(declares_stream(t, w) || (typed_text_now
 			&& typed_text_now->is_stream && typed_text_now->is_stream(w)))
 		|| std::ranges::any_of(bindings(t),

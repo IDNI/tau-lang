@@ -6601,8 +6601,8 @@ operations on numbers, `neg` and `abs`, and `sqrt`, `floor`, `isnan` and the oth
 [Floating point](#floating-point), are not reserved: a function you define with
 such a name and as many arguments as the call has is what the call means, as in
 `neg(x:sbf):sbf := x'`, and the builtin is meant where there is none. A
-predicate of such a name, as in `neg(x) := x = 0`, is not found by a call yet;
-give it another name.
+predicate with the name of an operation that gives a number, as in
+`neg(x) := x = 0`, is not found by a call yet; give it another name.
 The prefix temporal operator words `G`, `F`, `O`, `H`, `always`,
 `sometimes`, `once` and `historically` are reserved too: `G(p(x))` is the
 operator `G` over the formula `p(x)`, the same as `G (p(x))`, and a
@@ -6610,7 +6610,8 @@ definition named by one of these words is refused. Only these exact words are
 reserved: a name that merely starts with one, such as `Ok`, `Above` or
 `alwaysOn`, is an ordinary name, and `Ok(1)` calls it. A stream is the
 exception: `Ok[t]` is read as the operator `O` over `k[t]`, so give a stream a
-name that starts with none of these words.
+name that starts with none of these words. Tau warns where such a stream, such
+a predicate, or a `min` or `max` of two arguments is defined.
 
 Tau keeps some stream names for its own outputs, and `run` and a stream
 definition refuse a specification that uses one: names starting with `w_`, `o__ltl_s`, `o__ltl_ms`, `o__ltl_ctr`, `o__zero_`, `_e` or `_f`,

@@ -657,6 +657,21 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 				CHECK(hint_at(line) != total);
 	}
 
+	TEST_CASE("NEG-HINT-19: the name of a stream that starts with an operator") {
+		const std::string tail = "[t]`, since an operator takes no space after "
+			"it: give the stream a name that does not start with one";
+		CHECK(stream_name_note("Hot") == "`Hot[t]` is read as `H ot" + tail);
+		CHECK(stream_name_note("alwaysOn")
+			== "`alwaysOn[t]` is read as `always O n" + tail);
+		CHECK(stream_name_note("GO") == "`GO[t]` is read as `G O" + tail);
+		CHECK(stream_name_note("GF1") == "`GF1[t]` is read as `G F1" + tail);
+		for (const char* name : { "", "x", "o1", "F", "G", "always", "once",
+			"F1", "G_x", "H2o", "once2",
+			"Stop", "Total", "Until", "While", "Role", "Above", "Even",
+			"sinceNoon", "untilNoon", "heat", "xG", "onc" })
+				CHECK(stream_name_note(name).empty());
+	}
+
 	TEST_CASE("NEG-HINT-19: a minus before a value") {
 		const std::string minus = "the opposite of a value is written "
 			"`neg(x)`, and a negative number of a signed type `{-5}`";

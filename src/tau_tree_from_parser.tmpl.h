@@ -201,6 +201,46 @@ std::string temporal_word_definition(tref root) {
 	return {};
 }
 
+// The head of a definition that no call finds and how the call is read, or null.
+// `min(x, y)` and `max(x, y)` are the builtin operations whatever is defined.
+// A definition by a formula is not found where the grammar reads the call as a
+// value: `neg(x)`, `abs(x)` and the names of float_term_name with any arguments.
+// An indexed definition, `neg[0](x) := x = 0`, is found by its calls.
+template <NodeType node>
+std::pair<tref, const char*> definition_no_call_finds(tref root) {
+	using tau = tree<node>;
+	auto float_term_name = [](std::string_view name) {
+		return name == "bits" || name == "frombits" || std::ranges::any_of(
+			float_core::named_operations, [name](const auto& o) {
+				return o.name == name && !o.is_test; });
+	};
+	for (tref d : tau::get(root).select_all(is<node, tau::rec_relation>)) {
+		const auto& t = tau::get(d);
+		if (t.children_size() != 2) continue;
+		tref ref = tau::get(t.first()).is(tau::ref) ? t.first()
+			: tau::get(t.first()).find_top(is<node, tau::ref>);
+		if (!ref || !tau::get(ref).child_is(tau::sym)) continue;
+		bool indexed = false;
+		size_t arguments = 0;
+		for (tref c : tau::get(ref).children())
+			if (tau::get(c).is(tau::offsets)) indexed = true;
+			else if (tau::get(c).is(tau::ref_args))
+				arguments = tau::get(c).children_size();
+		if (indexed) continue;
+		const std::string name = tau::get(ref).first_tree().get_string();
+		if (name == "min" || name == "max") {
+			if (arguments == 2) return { ref, "the builtin operation" };
+			continue;
+		}
+		// `neg(x) := p(x)` may be a term or a formula
+		const auto& body = tau::get(t.second());
+		if (!body.is(tau::wff) || body.child_is(tau::wff_ref)) continue;
+		if (name == "neg" || name == "abs" ? arguments == 1
+			: float_term_name(name)) return { ref, "a value, not a formula" };
+	}
+	return { nullptr, nullptr };
+}
+
 // The error for the constant @p c that bound_uconst found bound @p where.
 template <NodeType node>
 std::string bound_uconst_message(tref c, const char* where) {
@@ -1325,6 +1365,9 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 							{{label::name, name}});
 						break;
 					}
+					if (nt != io_var)
+						if (std::string note = stream_name_note(name);
+							!note.empty()) r.warning(note);
 				}
 
 				// update io_context by stream's input_def or output_def
@@ -1369,6 +1412,10 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				"definition.", {{label::name, name}});
 			return r;
 		}
+		if (auto [head, read] = definition_no_call_finds<node>(transformed);
+			head) r.warning("`" + truncate_for_message(TAU_TO_STR(head))
+				+ "` is read as " + read + ", so no call finds this "
+				"definition: give it another name");
 		if (tref ref = indexed_call_with_fallback<node>(transformed); ref) {
 			r.error(code::invalid_argument, "A fallback applies only to "
 				"a fixed-point call, which is written without an index",
