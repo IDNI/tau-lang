@@ -400,6 +400,7 @@ door. Declare them as in part 1; you may choose other names.
 
 ## Where to go next
 
+- [Your first hour](first_hour.md): four finished programs to start your own from, each with its questions: a door, a budget, a purchase, and a club that votes on its rules.
 - [Tau specifications](../README.md#the-tau-language) for the whole language, and [Full LTL operators](../README.md#full-ltl-operators) for `until` and its family.
 - [Pointwise revision](../README.md#pointwise-revision) for what exactly happens to the old rules in part 6.
 - [Generate and compile a spec](../README.md#quick-start): `tau compile` makes a program of its own from a file.
