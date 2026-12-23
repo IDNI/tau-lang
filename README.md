@@ -2345,9 +2345,18 @@ statements of a `{ }` constant start at step 0 too, so `{ A && B }:tau` and
 both ask `o3[0] = 1`. Where a constant reads a step before step 0 and no time
 constraint covers the read, it is not refused: the conjunct of an `always`
 that holds the read says nothing at that step, and a statement of another
-shape keeps the older start with the rest of the constant. A call that has
-no text to stand in its place is refused beside a read back (10 above), and the
-first steps of an update are described in [Pointwise revision](#pointwise-revision).
+shape keeps the older start with the rest of the constant. A read that the
+normal form of the constant drops does not count, whether the constant stands
+alone or in an expression: `(o1[t] = 1 && o1[t-1] = 1) || o1[t] = 1` asks
+`o1[0] = 1` whatever `o1[-1]` is, so `{ always ((o1[t] = 1 && o1[t-1] = 1) ||
+o1[t] = 1) }:tau = { always o1[t] = 1 }:tau` is valid. In an expression over
+infinite traces, two constants of one `always` or `sometimes` statement each,
+without a time constraint in it, are the same value when the bodies are equivalent
+formulas, however each is written, and a constant of several statements is the
+intersection of the constants of each. Where one body implies the other, the one
+constant is `<=` the other. A call that has no text to stand in its place is refused
+beside a read back (10 above), and the first steps of an update are described in
+[Pointwise revision](#pointwise-revision).
 A formula with the older start keeps the older grouping of its always statements
 by the forward shift too. `run` follows infinite traces only: under
 `ltl-semantics finite` it refuses the specification (see
@@ -3279,9 +3288,10 @@ of `sbf`, which may have any letters. Applied to k arguments, its letters `x1`,
 This needs a formula without free variables. `ex f:sbf f(0) = a` says of `a` that
 it does not have the letter `x1`, and no formula without `f` says that, so Tau
 could not give the result. `solve` gives values and no formula, so there free
-variables are allowed. With streams, `sat` answers where each step can be decided
-by itself, and other formulas are refused. `sbf[n]` and `bf[n]<sbf>` have no such
-restrictions.
+variables are allowed. With streams, `sat` answers when the formula reads output
+streams only, all at the current step: `sat always ex f:sbf f(0) = o1[t]` is `T`.
+Most other formulas with streams are refused, such as those that read `o1[t-1]`.
+`sbf[n]` and `bf[n]<sbf>` have no such restrictions.
 
 ### `ex` and `all` beside `fex` and `fall`
 
@@ -3372,8 +3382,9 @@ at each step, as in `always ex f:bf[1]<sbf> f(o1[t]) = 1`,
 * more than 16 arguments, those of the values included when these are functions: a
 function is given by its values at the 2^n tuples of 0 and 1,
 * functions over a type that is no Boolean algebra, such as `qlt`,
-* an applied variable of type `sbf` without a number in a formula with streams, or
-with free variables outside of `solve`.
+* an applied variable of type `sbf` without a number in a formula with free
+variables outside of `solve`, or with streams, except in `sat` when only output
+streams are read, all at the current step.
 
 What is refused depends on these features alone. When formulas are accepted, so
 are their negation, conjunction and disjunction. A hard formula is not refused,
@@ -6260,7 +6271,9 @@ weaker alternative. Let `aw_update`
 denote the `G` part of `update` and, for each alternative `A_i` of a part, let `b_i` denote its `G` body.
 The clauses of `update` are tried in order, and the first one that yields a revision is taken.
 The operands of a union (`u[t] = {A}:tau | {B}:tau`) have no order: one that holds together with the
-running specification is taken before one that makes a part of it give way.
+running specification is taken before one that makes a part of it give way. When the operand
+chosen has no program from the values already played, the other operands are asked before anything
+weaker.
    - If the clause is not satisfiable from the current step on, the next clause is tried.
    - If the `G` parts of the alternatives already imply the clause, the part stays unchanged.
    - Each body becomes `b_i && aw_update`. Where `aw_update` names steps, by a fixed position or a
@@ -6392,6 +6405,11 @@ the part and plays at the steps where none of them has a solution. With
 `o1[t]:bv[1] = o1[t-1]:bv[1]` running and `o1[s] = 0`, the update `always o1[t]:bv[1] = 1` gives
 `o1[s+1] = 1`, where the running clause has no solution with it, and both hold from step `s+2` on.
 
+An update is a value of type `tau`, so it can be made of several. With
+`run always u[t] = i1[t] & i2[t]` two people say what is to hold, and the update is what both say:
+`{ A }:tau & { B }:tau` is the update `A && B`, each statement as if it came alone, whatever the
+other looks back to. When the two contradict each other the value is 0, and there is no update.
+
 What a step before the update reads:
 - a value the run played, while the run still keeps the step (see `revision-history-steps`);
 - a step before step 0 does not exist, nor does a step before the update of a stream the run did not
@@ -6414,7 +6432,8 @@ What a step before the update reads:
   played before the update as its witness. A past operator reads the steps the run played, also beside
   a read ahead: `G((o2[t+1]:bv[1] = 1) <-> O(i2[t]:bv[1] = 1))` counts an `i2 = 1` before the update;
 - an input at a step the run did not read it, and a step older than those the run keeps, have no
-  value. An update that names such a step by a fixed position (`o9[-40]`) is refused, and the message
+  value. Which value a condition has there is not said, but equal conditions have equal ones: over
+  one bit, `i2[t-1] != 1` and `i2[t-1] = 0` give the same run. An update that names such a step by a fixed position (`o9[-40]`) is refused, and the message
   names the step. One that reads it by a lookback (`o9[t-40]`) is applied without a message, and its
   clause is not kept at the steps that read one: with the 32 steps a run keeps by default,
   `always o3[t]:bv[1] = o9[t-40]:bv[1]` is not kept at the first 8 steps of the update. To avoid this,

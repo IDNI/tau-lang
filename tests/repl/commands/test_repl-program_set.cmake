@@ -1113,6 +1113,9 @@ set(_ps_one "(always o3[t]:bv[1] = 1)")
 # o1 is 0 at step 0 only, so neither `always o1 = 1` nor a later 0 holds
 set(_ps_once_0 "o1[0]:bv[1] = 0 && (always ([t > 0] -> o1[t]:bv[1] = 1))")
 set(_ps_later_0 "(sometimes o1[t+1]:bv[1] = 0)")
+# an always over a past operator that reads no earlier step, met with a set that does
+set(_ps_always_since "(always ((o3[t]:bv[1] = 1) S (o4[t]:bv[1] = 1)))")
+set(_ps_back "(always ([t < 1] @OR@ o2[t-1]:bv[1] = 1))")
 foreach(_case
 	"below_its_conjunct|{ ${_ps_keep} && ${_ps_one} }:tau <= { ${_ps_one} }:tau|T"
 	"misses_step_0|{ ${_ps_keep} && ${_ps_one} }:tau & { o3[0]:bv[1] = 0 }:tau != 0|F"
@@ -1133,6 +1136,12 @@ foreach(_case
 	"choice_reads_ahead_negated|{ ((always o1[t]:bv[1] = 1) ? ${_ps_later_0} : !${_ps_later_0}) && ${_ps_once_0} }:tau != 0|T"
 	"always_a_since|{ ${_ps_keep} && (always ((o3[t]:bv[1] = 1) S (o4[t]:bv[1] = 1))) && (o4[0]:bv[1] = 0) }:tau != 0|F"
 	"always_a_since_control|{ ${_ps_keep} && (always ((o3[t]:bv[1] = 1) S (o4[t]:bv[1] = 1))) && (o4[1]:bv[1] = 0) }:tau != 0|T"
+	"meet_of_a_since|{ ${_ps_always_since} }:tau & { ${_ps_back} }:tau != 0|T"
+	"meet_of_a_since_is_the_conjunction|{ ${_ps_always_since} }:tau & { ${_ps_back} }:tau = { ${_ps_always_since} && ${_ps_back} }:tau|T"
+	"meet_of_a_since_keeps_step_0|{ ${_ps_always_since} }:tau & { ${_ps_back} }:tau & { o4[0]:bv[1] = 0 }:tau = 0|T"
+	"meet_of_a_once|{ always O (o4[t]:bv[1] = 1) }:tau & { ${_ps_back} }:tau != 0|T"
+	"meet_of_a_historically|{ always H (o4[t]:bv[1] = 1) }:tau & { ${_ps_back} }:tau & { o4[1]:bv[1] = 0 }:tau = 0|T"
+	"meet_of_a_trigger|{ always ((o3[t]:bv[1] = 1) T (o4[t]:bv[1] = 1)) }:tau & { ${_ps_back} }:tau != 0|T"
 	"until|{ ${_ps_keep} && ((o3[t]:bv[1] = 1) U (o4[t]:bv[1] = 1)) && (o3[0]:bv[1] = 0) && (o4[0]:bv[1] = 0) }:tau = 0|T")
 	string(REPLACE "|" ";" _parts "${_case}")
 	list(GET _parts 0 _name)

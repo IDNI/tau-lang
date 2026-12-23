@@ -310,3 +310,185 @@ add_multiline_repl_test(tau_constant_reads_before_start-word_replay_step5
 	FAIL_REGEX "${_before_start_fail}|not executable|no update was performed"
 	TIMEOUT 120 ENV TAU_LTL_SELF_CHECK_STEPS=0
 	REQUIRES ltlsynt bv)
+
+# A read before step 0 that makes no difference to its statement: whatever
+# `o1[-1]` is, `(o1[0] = 1 && o1[-1] = 1) || o1[0] = 1` asks o1[0] = 1. The
+# constant is its normal form, and an equality of the two agrees with `<=`
+# taken both ways. As written it started at step 1 inside an expression, so
+# the equality was F and a constant differed from its own normal form.
+foreach(_type "sbf" "bv[1]")
+	string(REGEX REPLACE "[^a-z]" "" _name "${_type}")
+	set(_plain "{always o1[t]:${_type} = 1}:tau")
+	set(_absorbed "{always ((o1[t]:${_type} = 1 && o1[t-1]:${_type} = 1) || o1[t]:${_type} = 1)}:tau")
+	before_start_verdict_test(absorbed_read_equal_${_name}
+		"valid ${_absorbed} = ${_plain}" T F)
+	before_start_verdict_test(absorbed_read_below_${_name}
+		"valid ${_absorbed} <= ${_plain}" T F)
+	before_start_verdict_test(absorbed_read_above_${_name}
+		"valid ${_plain} <= ${_absorbed}" T F)
+endforeach()
+set(_plain "{always o1[t]:sbf = 1}:tau")
+set(_absorbed "{always ((o1[t]:sbf = 1 && o1[t-1]:sbf = 1) || o1[t]:sbf = 1)}:tau")
+before_start_verdict_test(absorbed_read_difference
+	"realizable ${_absorbed} & ${_plain}'" F T)
+before_start_verdict_test(absorbed_read_first_step
+	"realizable ${_absorbed} & {o1[0]:sbf = 0}:tau" F T)
+before_start_verdict_test(absorbed_read_union
+	"valid ${_absorbed} | {F}:tau = ${_plain}" T F)
+before_start_verdict_test(absorbed_read_two_back
+	"valid {always ((o1[t]:sbf = 1 && o1[t-2]:sbf = 1) || o1[t]:sbf = 1)}:tau = ${_absorbed}"
+	T F)
+before_start_verdict_test(absorbed_read_sometimes
+	"valid {sometimes ((o1[t]:sbf = 1 || o1[t-1]:sbf = 1) && o1[t]:sbf = 1)}:tau = {sometimes o1[t]:sbf = 1}:tau"
+	T F)
+before_start_verdict_test(distributed_read
+	"valid {always ((o1[t]:sbf = 1 && o1[t-1]:sbf = 1) || o2[t]:sbf = 1)}:tau = {always ((o1[t]:sbf = 1 || o2[t]:sbf = 1) && (o1[t-1]:sbf = 1 || o2[t]:sbf = 1))}:tau"
+	T F)
+# `=` is decided as the two `<=`, side by side, and so is an empty union. A meet of
+# two complements is not taken apart: a program can leave the two sets on two
+# different inputs.
+before_start_verdict_test(union_in_the_other_order
+	"valid ({always o1[t]:sbf = 1}:tau | {always o2[t]:sbf = 1}:tau) = ({always o2[t]:sbf = 1}:tau | {always o1[t]:sbf = 1}:tau)"
+	T F)
+before_start_verdict_test(union_and_one_side_differ
+	"valid ({always o1[t]:sbf = 1}:tau | {always o2[t]:sbf = 1}:tau) = {always o1[t]:sbf = 1}:tau"
+	F T)
+before_start_verdict_test(two_complements_are_not_empty
+	"valid ({o1[0]:sbf = 1}:tau' & {o1[0]:sbf != 1}:tau') = 0" F T)
+# it does not start a step later
+before_start_verdict_test(absorbed_read_no_later_start
+	"valid ${_absorbed} = {always ([t < 1] || o1[t]:sbf = 1)}:tau" F T)
+# controls: a read that makes a difference, and one a constraint covers
+before_start_verdict_test(absorbed_read_control_differs
+	"valid {always (o1[t]:sbf = 1 || o1[t-1]:sbf = 1)}:tau = ${_plain}" F T)
+before_start_verdict_test(absorbed_read_control_covered
+	"valid {always ([t < 1] || o1[t-1]:sbf = 1)}:tau = ${_plain}" T F)
+
+# The update stream holds the normal form of the update, and the check of the
+# step compares it with the input as written. Calling the two different, the
+# run ended at step 0 with "No solution found".
+add_multiline_repl_test(tau_constant_reads_before_start-absorbed_read_update
+	"o2\\[0\\] := 1.*o2\\[1\\] := 1.*o2\\[2\\] := 1"
+	STDIN "run 3 steps (always u[t] = i1[t]) && (always (i2[t]:sbf = 0 -> o1[t]:sbf = 1)) && (always o2[t]:sbf = i2[t]:sbf)\\nalways (o2[t]:sbf = 1 || (o2[t]:sbf = 1 && o2[t-1]:sbf = 0))\\n1\\nF\\n1\\nF\\n1\\nq\\n"
+	FAIL_REGEX "${_before_start_fail}|No solution|not executable|no update was performed"
+	TIMEOUT 60 REQUIRES bv)
+
+# Two literals that say the same at every step, whatever was before step 0, are
+# one literal of a term, however each is written. What such a literal asks at
+# step 0 is read conjunct by conjunct, so two ways to write it were two values
+# inside an expression: `=` and `<=` were F for a constant and itself written
+# otherwise. Without the self-check, as a user has it.
+# same_statement_test(<name> <cmd> <verdict> <wrong>)
+function(same_statement_test name cmd verdict wrong)
+	add_repl_test(tau_constant_reads_before_start-same_statement_${name} "${cmd}"
+		"%1: ${verdict}[\r\n]" NO_TRACE ENV TAU_LTL_SELF_CHECK_STEPS=0
+		FAIL_REGEX "${_before_start_fail}|%1: ${wrong}[\r\n]"
+		REQUIRES ltlsynt bv)
+endfunction()
+set(_d "((o1[t]:sbf = 1 && o1[t-1]:sbf = 1) || o2[t]:sbf = 1)")
+set(_c "((o1[t]:sbf = 1 || o2[t]:sbf = 1) && (o1[t-1]:sbf = 1 || o2[t]:sbf = 1))")
+set(_D "{always ${_d}}:tau")
+set(_C "{always ${_c}}:tau")
+same_statement_test(equal "valid ${_D} = ${_C}" T F)
+same_statement_test(difference_of_a_complement "valid (${_D}' ^ ${_C}) = 1" T F)
+same_statement_test(complement_of_a_meet
+	"valid ((${_D} & ${_C}')' & (${_D}' & ${_C})')' = 0" T F)
+same_statement_test(both_or_neither
+	"valid ((${_D} & ${_C}) | (${_D}' & ${_C}')) = 1" T F)
+# with an uninterpreted constant, for all its values or for none
+foreach(_u "c" "d")
+	set(_D_${_u} "{always (${_d} && o3[t]:sbf = <:${_u}>:sbf)}:tau")
+	set(_C_${_u} "{always (${_c} && o3[t]:sbf = <:${_u}>:sbf)}:tau")
+endforeach()
+same_statement_test(constant_equal "valid ${_D_c} = ${_C_c}" T F)
+same_statement_test(constant_below "valid ${_D_c} <= ${_C_c}" T F)
+same_statement_test(constant_above "valid ${_C_c} <= ${_D_c}" T F)
+same_statement_test(constant_difference_of_a_complement
+	"valid (${_D_c}' ^ ${_C_c}) = 1" T F)
+same_statement_test(other_constant_differs "valid ${_D_c} = ${_C_d}" F T)
+# unions and a complement, each side written otherwise
+set(_a "({always (o1[t-2]:bv[1] = 1)}:tau | {always ((o1[t]:bv[1] = 0) && ((o2[t]:bv[1] = 1) || (o1[t-1]:bv[1] = 0)))}:tau)")
+set(_b "({always ((((o1[t]:bv[1] = 0) && ((o2[t]:bv[1] = 1) || (o1[t-1]:bv[1] = 0))) || (o1[t]:bv[1] = o2[t-1]:bv[1])) && (((o1[t]:bv[1] = 0) && ((o2[t]:bv[1] = 1) || (o1[t-1]:bv[1] = 0))) || (!(o1[t]:bv[1] = o2[t-1]:bv[1]))))}:tau | {always ((o1[t-2]:bv[1] = 1) && ((o1[t-2]:bv[1] = 1) || ((o1[t-1]:bv[1] = 0) || (o1[t-1]:bv[1] = o2[t-1]:bv[1]))))}:tau)")
+same_statement_test(union_always_below "valid ${_a} <= ${_b}" T F)
+same_statement_test(union_always_above "valid ${_b} <= ${_a}" T F)
+same_statement_test(union_always_equal "valid ${_a} = ${_b}" T F)
+set(_a "({sometimes ((o1[t]:bv[1] = o1[t-1]:bv[1]) || (o1[t]:bv[1] = o1[t-1]:bv[1]))}:tau | {sometimes (((o1[t-1]:bv[1] = 0) || (o1[t-1]:bv[1] = 1)) && ((o1[t]:bv[1] = 0) && (o1[t]:bv[1] = 0)))}:tau)")
+set(_b "({sometimes (((((o1[t-1]:bv[1] = 0) || (o1[t-1]:bv[1] = 1)) && ((o1[t]:bv[1] = 0) && (o1[t]:bv[1] = 0))) && ((o2[t-1]:bv[1] = o3[t]:bv[1]) && (o2[t-1]:bv[1] = o3[t-1]:bv[1]))) || ((((o1[t-1]:bv[1] = 0) || (o1[t-1]:bv[1] = 1)) && ((o1[t]:bv[1] = 0) && (o1[t]:bv[1] = 0))) && (!((o2[t-1]:bv[1] = o3[t]:bv[1]) && (o3[t]:bv[1] = o3[t-1]:bv[1])))))}:tau | {sometimes (((o1[t]:bv[1] = o1[t-1]:bv[1]) || (o1[t]:bv[1] = o1[t-1]:bv[1])) || (((o1[t]:bv[1] = o1[t-1]:bv[1]) || (o1[t]:bv[1] = o1[t-1]:bv[1])) && ((o1[t-1]:bv[1] = 0) || (o1[t]:bv[1] = o3[t-1]:bv[1]))))}:tau)")
+same_statement_test(union_sometimes_below "valid ${_a} <= ${_b}" T F)
+same_statement_test(union_sometimes_above "valid ${_b} <= ${_a}" T F)
+same_statement_test(union_sometimes_equal "valid ${_a} = ${_b}" T F)
+set(_a "({sometimes (o2[t]:bv[1] = 1)}:tau)'")
+set(_b "({sometimes (((o2[t]:bv[1] = 1) && (o1[t-2]:bv[1] = 0)) || ((o2[t]:bv[1] = 1) && (!(o1[t-2]:bv[1] = 0))))}:tau)'")
+same_statement_test(complement_sometimes_below "valid ${_a} <= ${_b}" T F)
+same_statement_test(complement_sometimes_above "valid ${_b} <= ${_a}" T F)
+same_statement_test(complement_sometimes_equal "valid ${_a} = ${_b}" T F)
+# A meet is below another one written otherwise when it is below each side, and
+# there the one statement only implies the other.
+set(_a "({always (o1[t-1]:sbf = 1)}:tau & {always ((o2[t]:sbf = o1[t-2]:sbf) && ((o2[t]:sbf = o2[t-2]:sbf) || (o1[t]:sbf = o3[t-1]:sbf)))}:tau)")
+set(_b "({always ((((o2[t]:sbf = o2[t-2]:sbf) || (o1[t]:sbf = o3[t-1]:sbf)) && (((o2[t]:sbf = o2[t-2]:sbf) || (o1[t]:sbf = o3[t-1]:sbf)) || ((o2[t-1]:sbf = o2[t-1]:sbf) && (o1[t]:sbf = o3[t-1]:sbf)))) && ((o2[t]:sbf = o1[t-2]:sbf) || ((o2[t]:sbf = o1[t-2]:sbf) && (o1[t-1]:sbf = 1))))}:tau & {always (((o1[t-1]:sbf = 1) || (o2[t]:sbf = 0)) && ((o1[t-1]:sbf = 1) || (!(o2[t]:sbf = 0))))}:tau)")
+same_statement_test(meet_below "valid ${_a} <= ${_b}" T F)
+same_statement_test(meet_above "valid ${_b} <= ${_a}" T F)
+same_statement_test(meet_equal "valid ${_a} = ${_b}" T F)
+set(_a "({always (o2[t-1]:sbf = o2[t-2]:sbf)}:tau & {always ((o2[t-1]:sbf = 0) || ((o1[t]:sbf = 1) || (o1[t-1]:sbf = 0)))}:tau)")
+set(_b "({always (((o2[t-1]:sbf = 0) && ((o2[t-1]:sbf = 0) || (o2[t]:sbf = o2[t-1]:sbf))) || ((((o1[t]:sbf = 1) || (o1[t-1]:sbf = 0)) && ((o1[t-1]:sbf = o2[t-1]:sbf) && (o1[t-1]:sbf = o1[t-2]:sbf))) || (((o1[t]:sbf = 1) || (o1[t-1]:sbf = 0)) && (!((o1[t-1]:sbf = o2[t-1]:sbf) && (o2[t-1]:sbf = o1[t-2]:sbf))))))}:tau & {always ((o2[t-1]:sbf = o2[t-2]:sbf) || ((o2[t-1]:sbf = o2[t-2]:sbf) && (o2[t-2]:sbf = o3[t-2]:sbf)))}:tau)")
+same_statement_test(meet_guarded_below "valid ${_a} <= ${_b}" T F)
+same_statement_test(meet_guarded_above "valid ${_b} <= ${_a}" T F)
+same_statement_test(meet_guarded_equal "valid ${_a} = ${_b}" T F)
+set(_follows "{always (o1[t]:sbf = o1[t-1]:sbf && (o2[t]:sbf = 1 || o1[t]:sbf = o1[t-1]:sbf'))}:tau")
+set(_keeps "{always (o1[t]:sbf = o1[t-1]:sbf || o3[t]:sbf = 1)}:tau")
+same_statement_test(implied "valid ${_follows} <= ${_keeps}" T F)
+same_statement_test(implied_not_back "valid ${_keeps} <= ${_follows}" F T)
+same_statement_test(implied_sometimes
+	"valid ${_follows} <= {sometimes (o1[t]:sbf = o1[t-1]:sbf || o3[t]:sbf = 1)}:tau" T F)
+# A constant that joins a `sometimes` and an `always` is compared statement by
+# statement.
+set(_a "({sometimes (((o2[t-1]:bv[1] = 0) || (o2[t]:bv[1] = 1)) && ((o2[t]:bv[1] = 0) || (o1[t-1]:bv[1] = o1[t-2]:bv[1])))}:tau & {always (((o1[t-1]:bv[1] = o1[t-2]:bv[1]) || (o1[t]:bv[1] = 0)) && ((o1[t-1]:bv[1] = o1[t]:bv[1]) && (o1[t]:bv[1] = o3[t]:bv[1])))}:tau)")
+set(_b "({sometimes (((o2[t-1]:bv[1] = 0) || (o2[t]:bv[1] = 1)) && ((o1[t-1]:bv[1] = o1[t-2]:bv[1]) || (o2[t]:bv[1] = 0)))}:tau & {always (((((o1[t-1]:bv[1] = o1[t-2]:bv[1]) || (o1[t]:bv[1] = 0)) && ((o1[t-1]:bv[1] = o1[t]:bv[1]) && (o1[t]:bv[1] = o3[t]:bv[1]))) && (o2[t-1]:bv[1] = 0)) || ((((o1[t-1]:bv[1] = o1[t-2]:bv[1]) || (o1[t]:bv[1] = 0)) && ((o1[t-1]:bv[1] = o1[t]:bv[1]) && (o1[t]:bv[1] = o3[t]:bv[1]))) && (!(o2[t-1]:bv[1] = 0))))}:tau)")
+same_statement_test(joined_1_below "valid ${_a} <= ${_b}" T F)
+same_statement_test(joined_1_above "valid ${_b} <= ${_a}" T F)
+same_statement_test(joined_1_equal "valid ${_a} = ${_b}" T F)
+set(_a "({sometimes (((o1[t-2]:bv[1] = 0) && (o2[t]:bv[1] = 0)) || (o1[t-2]:bv[1] = o3[t-1]:bv[1]))}:tau & {always ((o1[t-1]:bv[1] = 1) || ((o2[t-2]:bv[1] = 1) && (o1[t-1]:bv[1] = o3[t-1]:bv[1])))}:tau)")
+set(_b "({sometimes ((((o1[t-2]:bv[1] = 0) && (o2[t]:bv[1] = 0)) || (o1[t-2]:bv[1] = o3[t-1]:bv[1])) && ((((o1[t-2]:bv[1] = 0) && (o2[t]:bv[1] = 0)) || (o1[t-2]:bv[1] = o3[t-1]:bv[1])) || ((o2[t]:bv[1] = 0) || (o1[t]:bv[1] = o2[t-1]:bv[1]))))}:tau & {always (((o1[t-1]:bv[1] = 1) || (o2[t-2]:bv[1] = 1)) && ((o1[t-1]:bv[1] = 1) || (o1[t-1]:bv[1] = o3[t-1]:bv[1])))}:tau)")
+same_statement_test(joined_2_below "valid ${_a} <= ${_b}" T F)
+same_statement_test(joined_2_above "valid ${_b} <= ${_a}" T F)
+same_statement_test(joined_2_equal "valid ${_a} = ${_b}" T F)
+set(_a "({sometimes (((o1[t]:sbf = 1) || (o2[t]:sbf = 1)) && ((o1[t-1]:sbf = o2[t-2]:sbf) || (o1[t]:sbf = 1)))}:tau & {always ((o1[t-2]:sbf = 1) && ((o2[t]:sbf = 0) && (o1[t-1]:sbf = 1)))}:tau)")
+set(_b "({sometimes (((((o1[t]:sbf = 1) || (o2[t]:sbf = 1)) && ((o1[t-1]:sbf = o2[t-2]:sbf) || (o1[t]:sbf = 1))) && ((o2[t-1]:sbf = o2[t]:sbf) && (o2[t-1]:sbf = 1))) || ((((o1[t]:sbf = 1) || (o2[t]:sbf = 1)) && ((o1[t-1]:sbf = o2[t-2]:sbf) || (o1[t]:sbf = 1))) && (!((o2[t-1]:sbf = o2[t]:sbf) && (o2[t]:sbf = 1)))))}:tau & {always (((((o2[t]:sbf = 0) && (o1[t-1]:sbf = 1)) || (o1[t]:sbf = 0)) && (((o2[t]:sbf = 0) && (o1[t-1]:sbf = 1)) || (!(o1[t]:sbf = 0)))) && ((o1[t-2]:sbf = 1) && ((o1[t-2]:sbf = 1) || ((o2[t]:sbf = 1) && (o1[t-2]:sbf = o1[t-1]:sbf)))))}:tau)")
+same_statement_test(joined_3_below "valid ${_a} <= ${_b}" T F)
+same_statement_test(joined_3_above "valid ${_b} <= ${_a}" T F)
+same_statement_test(joined_3_equal "valid ${_a} = ${_b}" T F)
+same_statement_test(joined_other_sometimes
+	"valid {(sometimes o1[t]:sbf = o1[t-1]:sbf) && (always o2[t]:sbf = o2[t-1]:sbf)}:tau = {(sometimes o1[t]:sbf = o3[t-1]:sbf) && (always o2[t]:sbf = o2[t-1]:sbf)}:tau" F T)
+# A conjunct with a time constraint or a past operator is not compared, and
+# stands beside those that are.
+set(_v "(o1[t]:bv[1] = 0 && (o2[t]:bv[1] = 1 || o1[t-1]:bv[1] = 0))")
+set(_u "((${_v} || o1[t]:bv[1] = o2[t-1]:bv[1]) && (${_v} || !(o1[t]:bv[1] = o2[t-1]:bv[1])))")
+set(_guard "([t > 0] -> o3[t]:bv[1] = o3[t-1]:bv[1])")
+set(_past "(o3[t]:bv[1] = 1 || (o3[t]:bv[1] = 0) S (o4[t]:bv[1] = 1))")
+same_statement_test(beside_a_guard
+	"valid ({always ${_u}}:tau & {always ${_guard}}:tau) = ({always ${_v}}:tau & {always ${_guard}}:tau)" T F)
+same_statement_test(with_a_guard
+	"valid {always (${_u} && ${_guard})}:tau = {always (${_v} && ${_guard})}:tau" T F)
+same_statement_test(beside_a_past_operator
+	"valid ({always ${_u}}:tau & {always ${_past}}:tau) = ({always ${_v}}:tau & {always ${_past}}:tau)" T F)
+same_statement_test(beside_another_guard
+	"valid ({always ${_u}}:tau & {always ${_guard}}:tau) = ({always ${_v}}:tau & {always ([t > 0] -> o3[t]:bv[1] = o4[t-1]:bv[1])}:tau)" F T)
+# x below b stays so beside any c: the meet of x and c is one constant of two
+# statements, and x was not seen in it.
+set(_s "(o1[t-1]:bv[1] = 1 || o2[t]:bv[1] = 1)")
+set(_x "{sometimes ${_s}}:tau")
+set(_w "{sometimes ((${_s} && o2[t-1]:bv[1] = 0) || (${_s} && o2[t-1]:bv[1] != 0))}:tau")
+same_statement_test(alone "valid ${_x} <= ${_w}" T F)
+same_statement_test(beside_a_constant_output
+	"valid (${_x} & {always o3[t]:bv[1] = 1}:tau) <= ${_w}" T F)
+same_statement_test(beside_a_look_back
+	"valid (${_x} & {always o1[t]:bv[1] = o1[t-1]:bv[1]}:tau) <= ${_w}" T F)
+same_statement_test(beside_not_the_same
+	"valid (${_x} & {always o3[t]:bv[1] = 1}:tau) <= {sometimes (${_s} && o2[t-1]:bv[1] = 0)}:tau" F T)
+# controls: statements that differ stay two literals
+set(_holds "{always o1[t]:sbf = o1[t-1]:sbf}:tau")
+set(_other "{always o1[t]:sbf = o2[t-1]:sbf}:tau")
+same_statement_test(control_two_streams "valid ${_holds} = ${_other}" F T)
+same_statement_test(control_complement "valid (${_holds}' ^ ${_other}) = 1" F T)
+same_statement_test(control_always_sometimes
+	"valid ${_holds} = {sometimes o1[t]:sbf = o1[t-1]:sbf}:tau" F T)

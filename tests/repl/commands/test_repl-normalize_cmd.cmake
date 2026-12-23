@@ -1250,3 +1250,10 @@ add_repl_test(normalize_cmd-merged_eventualities_fixed_point
 add_repl_test(normalize_cmd-no_warm_up_unchanged
 	"n G([t >= 1] && o1[t] = 0)"
 	"%1: always \\(o1\\[t\\]:tau = 0 && \\[t >= 1\\]\\)" TIMEOUT 60)
+# Two equations that could each name i2 by the other: only the second is
+# rewritten, so the first still says what o2 is.
+set(_two_rules "o2[t]:bv[1] = i3[t]:bv[1] & i2[t]:bv[1] && o3[t]:bv[1] = i2[t]:bv[1] ^ o2[t]:bv[1]")
+add_repl_test(normalize_cmd-equations_rewritten_one_way
+	"n always (${_two_rules})"
+	"%1: always .*o2\\[t\\]:bv\\[1\\] = i[23]\\[t\\]:bv\\[1\\] i[23]\\[t\\]:bv\\[1\\] ?[&)]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|\\^o2|o2\\[t\\]:bv\\[1\\]\\^" REQUIRES bv)

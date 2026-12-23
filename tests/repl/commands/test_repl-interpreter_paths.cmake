@@ -631,11 +631,12 @@ add_multiline_repl_test(interpreter_paths-this_stream_after_conditional_update
 # and the run goes on. i2 and i3 are 0 for the first four values a step
 # reads, so o2 is 0 when the second update takes effect at step 4, and 1
 # after. The printed update ends with the third alternative, an always over
-# one comparison, printed without parentheses.
+# one comparison, printed without parentheses; the rule of u stands apart, and
+# the alternatives in parentheses.
 set(_middle_alt_ones "${CMAKE_CURRENT_BINARY_DIR}/middle_alternative_ones.in")
 file(WRITE "${_middle_alt_ones}" "F.\nF.\nF.\nF.\nT.\nT.\nT.\nT.\nT.\nT.\nT.\nT.\n")
 add_multiline_repl_test(interpreter_paths-middle_alternative_keeps_last_playable
-	"Updated specification[^\n]*\\|\\| always o2\\[t-1\\]:tau = 0\n.*o2\\[8\\] := F\n.*o2\\[9\\] := F\n"
+	"Updated specification[^\n]*\\|\\| always o2\\[t-1\\]:tau = 0[)]?\n.*o2\\[8\\] := F\n.*o2\\[9\\] := F\n"
 	STDIN "i2:tau := in file(\"${_middle_alt_ones}\").\\ni3:tau := in file(\"${_middle_alt_ones}\").\\nrun 10 steps G([t > 0] -> (u[t] = i1[t] && (o2[t] & i3[t]) = 0 && (o2[t-1] & o2[t]) = o2[t-1])).\\nalways ((i2[t] & o2[t]) = i2[t] && (o2[t-1] & o2[t]) = o2[t-1]).\\nF.\\nalways o2[t-1] = 0.\\nF.\\nF.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "o2\\[[4-9]\\] := T|no solvable alternative|No solution found|no update was performed" REQUIRES hostfs)
 
@@ -758,17 +759,19 @@ add_multiline_repl_test(interpreter_paths-update_guarded_by_a_time_constraint
 # A fixed step of an update is counted from the step the update takes effect
 # at, and its always clauses hold there too: written at step 0, o3[0] = 1 asks
 # o3[1] = 1, which o3[t] = 0 contradicts, so the update is refused, beside a
-# clause that looks back or not.
+# clause that looks back or not, and the run goes on by its old rule.
 foreach(_case new_output running_output)
 	if(_case STREQUAL "new_output")
 		set(_running "always u[t] = i1[t]")
+		set(_goes_on "Execution step: 1.*Execution step: 2")
 	else()
 		set(_running "always (u[t] = i1[t] && o3[t]:bv[1] = 0)")
+		set(_goes_on "o3\\[1\\] := 0\n.*o3\\[2\\] := 0\n")
 	endif()
 	add_multiline_repl_test(interpreter_paths-update_against_its_own_fixed_step_is_refused_${_case}
-		"no update was performed.*Execution step: 2"
+		"(no update was performed|the rule was not applied).*${_goes_on}"
 		STDIN "run 3 steps ${_running}.\\nalways (o3[0]:bv[1] = 1 && o3[t]:bv[1] = 0 && ([t > 0] -> o4[t-1]:bv[1] = 0)).\\nF.\\nF.\\nq\\nq\\n"
-		FAIL_REGEX "Updated specification|Assertion|Aborted")
+		FAIL_REGEX "Updated specification|o3\\[[12]\\] := 1|Assertion|Aborted")
 endforeach()
 # Under a time constraint that leaves its first step out, the same clauses
 # hold together: o3[1] = 1, and o3 = 0 from step 2.

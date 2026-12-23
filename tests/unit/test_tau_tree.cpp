@@ -219,6 +219,42 @@ TEST_SUITE("canonize_quantifier_ids") {
 		CHECK(canonize_quantifier_ids<node_t>(raw) == expected);
 	}
 
+	// A part of a formula holds the numbered variables of the binders around
+	// it free. The ids of its own binders keep clear of them.
+	TEST_CASE("no binder takes the number of a free variable") {
+		using names = std::vector<std::string>;
+		auto var = [](const char* n) {
+			return tau::build_variable(std::string(n),
+				tau_type_id<node_t>());
+		};
+		auto ex = [&](const char* n, tref f) {
+			return tau::build_wff_ex(var(n), f, false);
+		};
+		// the variable the outermost binder of f binds, then the free ones
+		auto bound_and_free = [](tref f) {
+			names r{ get_var_name<node_t>(tau::trim2(f)) };
+			for (tref v : get_free_vars<node_t>(f))
+				r.push_back(get_var_name<node_t>(v));
+			return r;
+		};
+		auto both = [](const char* a, const char* b) {
+			return tau::build_wff_and(x_eq_0(a), x_eq_0(b));
+		};
+		// ex a (a = 0 && 1 = 0): a may not become 1
+		tref one = canonize_quantifier_ids<node_t>(ex("a", both("a", "1")));
+		CHECK(bound_and_free(one) == names{ "2", "1" });
+		CHECK(canonize_quantifier_ids<node_t>(one) == one);
+		// two binders take two numbers in a row: 1 is not taken, 2 is
+		CHECK(bound_and_free(canonize_quantifier_ids<node_t>(
+				ex("a", ex("b", tau::build_wff_and(
+					both("a", "b"), x_eq_0("2"))))))
+			== names{ "4", "2" });
+		// a number above every id is in no one's way
+		CHECK(bound_and_free(canonize_quantifier_ids<node_t>(
+				ex("a", both("a", "2"))))
+			== names{ "1", "2" });
+	}
+
 	TEST_CASE("a functional quantifier lowers an enclosing binder's id") {
 		// The depth count spans the two kinds, so the formula binder over
 		// a functional one is 2, not the 1 a formula-only count gives.

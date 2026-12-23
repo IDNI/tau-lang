@@ -589,6 +589,18 @@ result<tref> prepare_literal(tref spec) {
 					tau::get(spec).to_str())}});
 	tref prepared = unnest_nested_always<node>(spec);
 	TAU_TRY(prepared, scope_temporal_layer<node>(prepared));
+	// A statement whose read before step 0 no constraint covers says
+	// nothing at that step (constant_at_step_zero), also where the read
+	// makes no difference: `(a && o1[t-1] = 1) || a` is `a`. Its
+	// normalization drops such a read, and the decision of the constant
+	// alone reads it so (tau_ba::is_zero). As written, the same constant in
+	// an expression would start a step later and differ from its own
+	// normal form.
+	if (!ltl_finite_reading()
+		&& !start_at_step_zero<node>(prepared).has_value())
+	{
+		TAU_TRY(prepared, normalizer<node>(prepared));
+	}
 	prepared = constant_at_step_zero<node>(prepared);
 	TAU_TRY(prepared, shift_forward_references<node>(prepared));
 	return r.with_value(prepared);

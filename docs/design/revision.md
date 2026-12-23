@@ -57,7 +57,8 @@ normal form `o1 = o8 && o8 = i2`, which is one part, and an update of `o1` would
 take the rule of `o8` with it. So can `o8 = i2` beside `i2 = 0 || o1 = 1`, written as
 `o8 = i2 && (o8 = 0 || o1 = 1)`, where no atom names both outputs but a clause does,
 and parts are made of clauses. So where a clause of the normal form names outputs of
-two parts, each part is normalized on its own (`normalizer_keeping_parts`). Making the
+two parts, each part is normalized on its own (`normalizer_keeping_parts`), in the
+value of `u` too. Making the
 normal form name the input instead was the other way. It is a rule about spelling that
 every later rewrite would have to keep, and it does not help where the common term is
 no input. A guard of time constraints around several rules (`[t <= 0] || (A && B)`, as
@@ -123,7 +124,10 @@ Such a value has no formula of its own, so it is compiled as in
 [tau_algebra.md](tau_algebra.md). The hidden choice is made once, by the revision, and
 kept as a constant, so that a later step cannot change its mind. It falls on an operand
 that holds together with the running specification where there is one: which operand the
-normal form writes first says nothing about them. (The clauses of an `||` are tried in
+normal form writes first says nothing about them. The choice is made from the game of
+the revision, before the values already played are put in, so it can fall on an operand
+that these rule out: the same candidate is then asked with the operands left, and only
+when none is left is it refuted. (The clauses of an `||` are tried in
 the order written.) After that the running specification is a disjunction, one part of
 which a later update revises by itself, beside the parts it does not touch. `this` and the
 printed specification show the expression as written, or say why they cannot.
