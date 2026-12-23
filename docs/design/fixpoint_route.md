@@ -113,6 +113,17 @@ is exact. A program found this way may do more than was asked. For a program the
 formula's own game therefore gets 64 times more work before a neighbour is tried
 than for a verdict, and is played whatever its size once it is made.
 
+**What is still asked can be bits instead of vertices.** A game with a vertex for
+each set of open requests has 2^n of them for n requests, and most of those vertices
+have the same moves. The flags of step 2 can also be hidden outputs `o__bit<n>`, each
+fixed by its own equation and read one step back. The game then has only the vertices
+of the goals, and the data game holds the sets of requests in its decision diagrams,
+where the sets that behave alike share nodes. A formula whose explicit game has at
+most 64 vertices keeps it, since a small game is faster without the extra variables.
+Above that the game with bits is tried within a fixed amount of work, before the
+neighbours. It gives verdicts only: a program would carry the hidden outputs along,
+so it is built from the explicit game.
+
 **A step tests the goals it meets one after the other.** Of n goals a step can meet
 any set, and an edge for each set would be 2^n of them. What the game needs is only
 which goal the play waits for next (the leaf of the Zielonka tree), so each vertex

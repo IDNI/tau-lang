@@ -60,7 +60,7 @@ with Zielonka's algorithm for parity games. One step back is
 which is two quantifiers over data, and Tau's own elimination removes them. A
 region is held in one of two forms: a decision diagram over codes when each stream
 has a code (a small type, a bitvector up to 16 bits, a dense order, values read only
-through equalities), else a formula. When the formulas leave a game open, codes are
+through equalities, sets read through the cells of their Venn diagram), else a formula. When the formulas leave a game open, codes are
 tried once more with wider bounds.
 
 Codes for values read only through equalities need a type with enough values for all
@@ -87,6 +87,26 @@ diagram is built again with no such bound, so the bound chooses a method and nev
 answer.
 
 ## Why it is done this way
+
+**Sets are played through the cells of their Venn diagram.** `o1[t] = o1[t-1] | i1[t]`
+over `sbf` compares terms, not values, so equality patterns do not describe it. But
+every such comparison says that some cells of the Venn diagram of the values are empty
+or not. In an atomless algebra a new value can split each nonempty cell into any
+nonempty parts, so one bit for each cell tells exactly which moves there are, and no
+quantifier over the algebra has to be eliminated (`src/set_cells.h`). The cells double
+with each value a step reads together, so this holds for at most 8 values at first and
+16 when the codes are built again. Beyond that the regions are formulas as before.
+A run plays the same cells: it finds which cells of the values it has are empty, picks
+the parts the outputs take, and builds outputs with those parts. Two cases stay on
+formulas: a program that is generated, which needs a finite machine, and values of type
+`tau`, which are played as the specification names them and not as another value with
+the same cells.
+
+**A quantity that can only fall is won at once.** With `o1[t] < o1[t-1]` over 32 bits an
+attractor grows by one value at each round, 2^32 rounds in all. So it also asks for a
+set of positions where the player can make every step either enter the region won so
+far or stay in the set with a smaller value of one stream (or always with a larger
+one). No play stays there for ever, so the whole set is won in one step.
 
 **One formula, one game: a formula is not taken apart into clauses.** Realizability
 does not distribute over `||`:

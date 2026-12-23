@@ -475,21 +475,6 @@ static std::optional<bool> decide_closed_by_groups(tref q, report& rep) {
 	return s.eval(f);
 }
 
-// Regions as formulas over the io_vars of the window.
-//
-// With `closed_type`, a type whose owner decides closed formulas over it
-// whatever their quantifier prefix (pack_decide_closed)
-// (closed_decision_type), a region keeps its quantifiers and is never
-// normalized: its emptiness is the truth of its existential closure, and
-// the steps before step 0 are decided the same way. Every question such
-// regions ask is one such decision, whose missing answer fails the
-// regions: by that owner whole when the question reads its group alone,
-// and group by group (closed_group_split) when it reads others. An
-// uninterpreted constant the atoms read stays free in every such region,
-// as a stream whose value is chosen before step 0 and that no step moves
-// or quantifies: a position is a window and a value of the constants, and
-// those closures close over the constants too. The steps before step 0
-// then reach the initial region for the values of `won_for`.
 // The comparisons `v[t] < v[t-1]` and `v[t] > v[t-1]` of the streams v of a
 // wide modular type that an atom of @p labels reads at two steps: a quantity
 // that a play may only lower or only raise, and so not for ever
@@ -530,6 +515,21 @@ trefs falling_comparisons(const trefs& labels) {
 	return out;
 }
 
+// Regions as formulas over the io_vars of the window.
+//
+// With `closed_type`, a type whose owner decides closed formulas over it
+// whatever their quantifier prefix (pack_decide_closed)
+// (closed_decision_type), a region keeps its quantifiers and is never
+// normalized: its emptiness is the truth of its existential closure, and
+// the steps before step 0 are decided the same way. Every question such
+// regions ask is one such decision, whose missing answer fails the
+// regions: by that owner whole when the question reads its group alone,
+// and group by group (closed_group_split) when it reads others. An
+// uninterpreted constant the atoms read stays free in every such region,
+// as a stream whose value is chosen before step 0 and that no step moves
+// or quantifies: a position is a window and a value of the constants, and
+// those closures close over the constants too. The steps before step 0
+// then reach the initial region for the values of `won_for`.
 template <NodeType node>
 struct formula_regions {
 	using tau = tree<node>;

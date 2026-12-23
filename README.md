@@ -1664,7 +1664,10 @@ uninterpreted constants from that strategy, adds 1 to the count
    `o1[t]:tau & { G(i1[t]:sbf & <:c>:sbf = 0) }:tau != 0`, and a class then
    exists under a condition on the constants, here `<:c>:sbf = 0`, which
    holds or fails for the whole play, as a comparison of constants alone
-   does), a region is a BDD over codes of those
+   does), or has an atomless type (`sbf`, `qint`, `hsb`, `tau`) read through
+   comparisons of terms (`o1[t] = o1[t-1] | i1[t]`, `o1[t] & i1[t] != 0`),
+   where at most 8 values are read together (a code then says which cells of
+   the Venn diagram of those values are empty), a region is a BDD over codes of those
    values; otherwise, or when the codes take more than 1024 BDD variables,
    or when the nodes the regions still need outgrow its node limit (nodes
    no region needs any more are freed as the table fills), a region is a
@@ -1675,7 +1678,7 @@ uninterpreted constants from that strategy, adds 1 to the count
    without them after (4) and (5), and for the game of a program (`tau gen`
    and `tau compile`) at once, in a table only the limits bound: a
    bitvector of up to 64 bits takes its bits, a constant of any width is
-   read bit by bit, a class code tells apart any number of comparisons,
+   read bit by bit, up to 16 sets are read together, a class code tells apart any number of comparisons,
    and every comparison is tabulated or blasted however many values it
    reads.
 
