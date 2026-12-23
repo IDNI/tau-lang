@@ -2353,9 +2353,9 @@ infinite traces, two constants of one `always` or `sometimes` statement each,
 without a time constraint in it, are the same value when the bodies are equivalent
 formulas, however each is written, and a constant of several statements is the
 intersection of the constants of each. Where one body implies the other, the one
-constant is `<=` the other. A call that has no text to stand in its place is refused
-beside a read back (10 above), and the first steps of an update are described in
-[Pointwise revision](#pointwise-revision).
+constant is `<=` the other. A formula that
+calls a definition with a read back is refused where 10 above says so, and the first steps of an
+update are described in [Pointwise revision](#pointwise-revision).
 A formula with the older start keeps the older grouping of its always statements
 by the forward shift too. `run` follows infinite traces only: under
 `ltl-semantics finite` it refuses the specification (see
