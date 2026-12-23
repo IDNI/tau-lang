@@ -10374,7 +10374,9 @@ result<typename node::constant_with_type>
 		if (called.empty()) return r.with_value(std::move(c));
 		// Joined to the value as its definitions, an untyped registered
 		// head is typed with the calls, as a spec types its own
-		// definitions (join_registered_definitions).
+		// definitions (join_registered_definitions). The bodies read ahead
+		// as the value does (parse_tau).
+		tau_constant_shift_scope value_shift(false);
 		tau_spec<node> with_called;
 		with_called.no_implicit_always_warning();
 		if (!with_called.parse(text)) return r.with_value(std::move(c));
@@ -10422,6 +10424,8 @@ tref interpreter<node>::input_definitions_at_the_values(tref as_written,
 		const bool in_session = constant_through_a_definition<node>(
 			as_written, nullptr, names) != nullptr;
 		if (!in_definition && !in_block && !in_session) return nullptr;
+		// it reads ahead as a value does (parse_tau)
+		tau_constant_shift_scope value_shift(false);
 		tau_spec<node> at_values;
 		if (!at_values.add(read_chosen_constants_deep<node>(as_written,
 			chosen))) return nullptr;
