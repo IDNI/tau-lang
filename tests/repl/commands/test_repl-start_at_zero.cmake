@@ -172,10 +172,10 @@ add_repl_test(start_at_zero-nested_lookback_beside_forward_control
 # o3[0] = 0, split or joined.
 add_repl_test(start_at_zero-since_missing_sample_split
 	"sat (G ((o1[t] = 1) S (o2[t-1] = 1))) && (G o3[t] = 0) && o3[0] = 1 && (G F o4[t] = 1)"
-	"%1: F[\r\n]" FAIL_REGEX ": T|not supported|Assertion|Segmentation fault" REQUIRES ltlsynt)
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|not supported|Assertion|Segmentation fault" REQUIRES ltlsynt)
 add_repl_test(start_at_zero-since_missing_sample_joined
 	"sat (G (((o1[t] = 1) S (o2[t-1] = 1)) && o3[t] = 0 && F o4[t] = 1)) && o3[0] = 1"
-	"%1: F[\r\n]" FAIL_REGEX ": T|not supported|Assertion|Segmentation fault" REQUIRES ltlsynt)
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|not supported|Assertion|Segmentation fault" REQUIRES ltlsynt)
 
 # ── nested temporal operators beside a read back ───────────────────────────
 
@@ -368,7 +368,7 @@ add_repl_test(start_at_zero-uncalled_definition_not_read
 add_repl_test(start_at_zero-called_time_constraint
 	"p(x) := [t = 0]. sat (G (p(0) -> o3[t] = 1)) && (G ([t > 0] -> o2[t] = o2[t-1])) && o3[0] = 0"
 	"time constraint is not supported|%[0-9]+: F[\r\n]"
-	FAIL_REGEX ": T|Assertion|Segmentation fault")
+	FAIL_REGEX "%[0-9]+: T|Assertion|Segmentation fault")
 # A specification read whole whose definition q reads ahead: the main
 # formula, which calls p, is delayed once its calls are expanded, and starts
 # at step 0 first. G o1[t] = 0 asks o1[0] = 0 against o1[0] = 1.
@@ -537,13 +537,13 @@ add_repl_test(start_at_zero-history_folded_in_definition_beside_t_refused
 # reads back (the rule gives F for the first), never read from step 1 (T).
 add_repl_test(start_at_zero-call_argument_reads_back
 	"p() := (G o1[t] = 0) && (G ([t > 0] -> o2[t] = o2[t-1])) && o1[0] = 1. sat p()"
-	"not supported|%[0-9]+: F[\r\n]" FAIL_REGEX ": T|Assertion|Segmentation fault")
+	"not supported|%[0-9]+: F[\r\n]" FAIL_REGEX "%[0-9]+: T|Assertion|Segmentation fault")
 add_repl_test(start_at_zero-call_argument_uncovered_read
 	"p() := G o5[t-1] = 0. sat p()"
 	"not supported" FAIL_REGEX "${_zero_verdict}")
 add_repl_test(start_at_zero-call_argument_no_read_back
 	"p() := (G o1[t] = 0) && o1[0] = 1. sat p()"
-	"%[0-9]+: F[\r\n]" FAIL_REGEX ": T|not supported|rror")
+	"%[0-9]+: F[\r\n]" FAIL_REGEX "%[0-9]+: T|not supported|rror")
 
 # ── finite traces: the processing of before the start at step 0 ────────────
 

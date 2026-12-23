@@ -616,9 +616,9 @@ add_multiline_repl_test(revision_pointwise-weak_read_of_a_missing_fixed_step
 	FAIL_REGEX "no update|Error|Assertion|Aborted"
 	REQUIRES bv)
 # A negated comparison is false where the starred one is true: G !(o5 = i5[t-1])
-# has no program at its first step.
+# has no program at its first step, so the value of u is the empty set.
 add_multiline_repl_test(revision_pointwise-weak_read_negated
-	"no update|[Uu]nrealizable|[Rr]efused|not performed"
+	"no update|[Uu]nrealizable|[Rr]efused|not performed|the rule was not applied"
 	STDIN "run 3 steps G(u[t] = i1[t] && o1[t]:bv[1] = 0)\\nalways !(o5[t]:bv[1] = i5[t-1*]:bv[1])\\nF\\nF\\nq\\nq\\nq\\n"
 	FAIL_REGEX "Updated specification|Assertion|Aborted"
 	REQUIRES bv)
