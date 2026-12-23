@@ -986,6 +986,12 @@ TEST_SUITE("satisfiability helpers") {
 	}
 
 	TEST_CASE("is_tau_formula_sat: a time point past the last is a refusal") {
+		// the direct fixpoint route writes no time point, and answers
+		auto direct = is_tau_formula_sat<node_t>(
+			spec_or_fail("always o1[t] = o1[t-1]'."), 2147483647);
+		REQUIRE( direct.has_value() );
+		CHECK( direct.value() );
+		option_text_guard route("ltl-fixpoint-route", "false");
 		auto res = is_tau_formula_sat<node_t>(
 			spec_or_fail("always o1[t] = o1[t-1]'."), 2147483647);
 		REQUIRE( !res.has_value() );
@@ -1720,7 +1726,7 @@ TEST_SUITE("solver entry points") {
 	}
 
 	TEST_CASE("solve reads through a sometimes") {
-		tref fm = spec_or_fail("sometimes x = 0 && y = 0.");
+		tref fm = spec_or_fail("sometimes (x = 0 && y = 0).");
 		REQUIRE( fm != nullptr );
 		auto s = solve<node_t>(fm, { .mode = solver_mode::general });
 		REQUIRE( s.has_value() );

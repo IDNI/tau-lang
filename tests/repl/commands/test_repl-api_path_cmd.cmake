@@ -132,9 +132,11 @@ add_raw_repl_test(sat-self_check_without_spot_says_so
 	"self-check did not run" FAIL_REGEX "contradicts itself|Aborted|core dumped")
 
 # A REALIZABLE line followed by a garbled HOA must not become a REALIZABLE
-# verdict with the oracle skipped; it is an internal error.
-add_raw_repl_test(sat-garbled_hoa_is_an_internal_error
-	"TAU_LTL_FIXPOINT_ROUTE=off TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/garbled:$PATH ${TAU_RUN} -e \"sat F o1[t] = 1\""
+# verdict with the oracle skipped; it is an internal error. The formula reads
+# an input: without one its satisfiability, which needs no ltlsynt, decides
+# it.
+add_raw_repl_test(realizable-garbled_hoa_is_an_internal_error
+	"TAU_LTL_FIXPOINT_ROUTE=off TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/garbled:$PATH ${TAU_RUN} -e \"realizable G F o1[t] = i1[t]\""
 	"the HOA strategy is not a HOA automaton[^\n]*\ninternal error: the strategy ltlsynt printed is not one tau reads"
 	FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN|synthesis backend failed|Aborted|core dumped" REQUIRES shstub)
 
