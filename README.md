@@ -6184,7 +6184,7 @@ lists `always o1[t] = 0` again, now as one that has given up steps before, with 
 lose beside those: `i2[t] = 0 && i1[t] != 0`. A statement with a goal, as `sometimes o1[t] = 1`, is
 listed without a condition, since no single step breaks it, and one that is met is not listed. A
 statement that gave an output its value under a condition is no longer asked about once a later
-one has given that output a value under the same condition. The run stays as it is.
+one has given that output a value under the same condition or a wider one. The run stays as it is.
 
 At a prompt of the REPL the same question is `preview` and the update, in place of the update:
 

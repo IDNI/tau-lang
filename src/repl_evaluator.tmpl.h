@@ -1830,8 +1830,8 @@ void repl_evaluator<BAs...>::continue_preview() {
 	inputs[held.asked.name] = "F";
 	auto step = tau_api::take_step(copy.value(), inputs);
 	if (!step.has_value()) {
-		// The step itself asks again for a value it cannot take; another
-		// preview asks for all of them.
+		// The step itself asks again for a value it cannot take
+		// (continue_running); another preview asks for all of them.
 		fail(step);
 		running->values.clear();
 		return answered();
@@ -1970,6 +1970,20 @@ void repl_evaluator<BAs...>::continue_running(
 				if (opt.print_benchmarks) st.print(err);
 				else st.report().print(idni::diagnostics::sinks{
 					.error = &err, .warning = &err, .info = {} });
+				// the value that failed is an earlier one when a preview
+				// asked for the values of the step
+				const std::string& failed =
+					running->interp.failed_read_stream;
+				if (!failed.empty() && failed != retry->name)
+					for (auto& [var, stream] : running->interp.inputs)
+						if (get_var_name<node>(var) == failed)
+							if (auto rp = find_repl_pending_input<node>(
+								stream))
+							{
+								retry = request_for(var, rp,
+									retry->time_point);
+								break;
+							}
 				pending = *retry;
 				reprompt();
 				return; // suspend: wait for the answer
@@ -4512,7 +4526,9 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 			if (running && update)
 				running->preview = held_preview{ *value, req };
 			else {
-				if (running) running->values[req.name] = *value;
+				// the literal of a tuple is no value of one member
+				if (running && req.type_tree)
+					running->values[req.name] = *value;
 				req.stream->set(*value);
 			}
 		}

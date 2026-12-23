@@ -2190,10 +2190,10 @@ add_multiline_repl_test(revision_pointwise-preview_at_a_prompt
 	FAIL_REGEX "Updated specification" REQUIRES bv)
 
 # The other prompts come first by name here, and i0 has its value when the preview at i1 is asked.
-# A value that cannot be read ends the question; the next one asks for the values anew.
+# A value that cannot be read ends the question, and the step asks for it again.
 add_multiline_repl_test(revision_pointwise-preview_after_another_prompt
-	"The update would be taken.*o2\\[0\\] := 1.*rror.*The update would be taken.*o2\\[1\\] := 1"
-	STDIN "i1:tau := in console\\nrun 2 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:bv[1] = 0) && G (o2[t]:bv[1] = i0[t]:bv[1] && o3[t]:bv[1] = i2[t]:bv[1])\\n1\\npreview G (o1[t]:bv[1] = 1)\\n0\\nF\\n1\\npreview G (o1[t]:bv[1] = 1)\\nabc\\npreview G (o1[t]:bv[1] = 1)\\n1\\n0\\nF\\nq\\nq\\n"
+	"The update would be taken.*o2\\[0\\] := 1.*rror.*i2\\[1\\] : bv\\[1\\] := .*o3\\[1\\] := 0"
+	STDIN "i1:tau := in console\\nrun 2 steps G (u[t]:tau = i1[t]:tau) && G (o1[t]:bv[1] = 0) && G (o2[t]:bv[1] = i0[t]:bv[1] && o3[t]:bv[1] = i2[t]:bv[1])\\n1\\npreview G (o1[t]:bv[1] = 1)\\n0\\nF\\n1\\npreview G (o1[t]:bv[1] = 1)\\nabc\\nF\\n0\\nq\\nq\\n"
 	FAIL_REGEX "Updated specification" REQUIRES bv)
 
 # Two updates that take turns: the specification printed stays as long as after the first four.

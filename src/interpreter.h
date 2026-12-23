@@ -232,6 +232,8 @@ struct given_statement {
 	/// The last step at which it asks anything, for one about steps with a
 	/// number; -1 when it has none.
 	int_t last = -1;
+	/// Whether it was compiled from a term of type tau.
+	bool of_term = false;
 };
 
 /// A statement an update would take something from (interpreter::preview).
