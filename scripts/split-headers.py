@@ -452,8 +452,14 @@ def main():
 		return n_wrote
 	def context(p, chosen, emit):
 		"the preprocessor lines and namespaces of header p around emit(i, event) of the chosen events"
-		ev = files[p]; pp = [i for i, e in enumerate(ev) if e[0] == 'p']; guard = set()
-		if len(pp) > 2 and ev[pp[0]][1].startswith('#ifndef') and ev[pp[1]][1].split()[:2] == ['#define', ev[pp[0]][1].split()[1]]: guard = {pp[0], pp[1], pp[-1]}
+		ev = files[p]; pp = [i for i, e in enumerate(ev) if e[0] == 'p']; guard, opened = set(), []
+		for i, k in zip(pp, pp[1:] + [None]):   # an include guard, wherever it stands: #ifndef X, #define X and its #endif
+			w = ev[i][1].lstrip('#').split()
+			if w[0] in ('if', 'ifdef', 'ifndef'):
+				g = w[0] == 'ifndef' and k is not None and ev[k][1].lstrip('#').split() == ['define', w[1]]
+				opened.append(g)
+				if g: guard |= {i, k}
+			elif w[0] == 'endif' and opened and opened.pop(): guard.add(i)
 		o = []
 		for i, e in enumerate(ev):
 			if e[0] == 'p' and i not in guard and not re.match(r'#\s*(include|pragma)', e[1]): o.append(e[1])
