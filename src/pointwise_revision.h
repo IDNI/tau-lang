@@ -446,6 +446,9 @@ struct pwr_written_rules {
 	std::set<std::string> others;
 	/// Whether an update gave them.
 	bool update = false;
+	/// The number of the update that said them last, 0 for the first
+	/// specification (output_rule::said_at).
+	int_t said_at = 0;
 	/// Whether they are one of several alternatives the run began with.
 	bool one_of_several = false;
 	/// The rules that share outputs as one form, as a step is asked that they
@@ -464,6 +467,16 @@ struct pwr_written_rules {
 	/// at on; made when an older text can first take a step from them.
 	std::map<std::set<std::string>, std::vector<whole>> as_one;
 };
+
+/// @brief Puts @p text into @p written, the newest text first, after those that are
+/// newer or as new.
+inline void pwr_put_by_age(std::vector<pwr_written_rules>& written,
+	pwr_written_rules text)
+{
+	const auto at = std::ranges::find_if(written, [&](const auto& w) {
+		return w.said_at < text.said_at; });
+	written.insert(at, std::move(text));
+}
 
 /// @brief What the rules of a run ask of the outputs of step t by their reads of
 /// it at later steps (pwr_rules_asked_later).
@@ -1022,6 +1035,42 @@ tref pwr_asked_from(tref fm, int_t start) {
 	}
 	return over.empty() ? fm
 		: tau::reget(rewriter::replace<node>(fm, over));
+}
+
+/**
+ * @brief Leaves a rule that two texts of @p written ask alike from step @p start on
+ * with the newer of them only.
+ *
+ * An update writes a time constraint with the step it began at, so `[t > 0] ->
+ * o1[t] = o2[t-1]` sent at every step is another rule each time. The rule keeps the
+ * words of the oldest text, which ask the most of the steps before: a run that
+ * starts again plays them. One that asks nothing any more stays where it is.
+ * @tparam node Tree node type.
+ * @param written The rules by the text that gave them, the newest first.
+ * @param start The next step of the run.
+ */
+template <NodeType node>
+void pwr_said_once(std::vector<pwr_written_rules>& written, int_t start) {
+	using tau = tree<node>;
+	// a rule as it is asked from now on, its text and its place there
+	subtree_map<node, std::pair<size_t, size_t>> newer;
+	for (size_t i = 0; i < written.size(); ++i) {
+		pwr_written_rules& w = written[i];
+		if (w.one_of_several) continue;
+		const size_t gone = std::erase_if(w.rules, [&](const htref& rule) {
+			const auto it = newer.find(
+				pwr_asked_from<node>(rule->get(), start));
+			if (it == newer.end()) return false;
+			const auto [text, place] = it->second;
+			written[text].rules[place] = rule;
+			return true;
+		});
+		if (gone) w.as_one.clear();
+		for (size_t j = 0; j < w.rules.size(); ++j)
+			if (tref now = pwr_asked_from<node>(w.rules[j]->get(), start);
+				!tau::get(now).equals_T()) newer.emplace(now,
+					std::pair{ i, j });
+	}
 }
 
 /**
