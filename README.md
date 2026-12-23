@@ -6372,6 +6372,11 @@ the part and plays at the steps where none of them has a solution. With
 `o1[t]:bv[1] = o1[t-1]:bv[1]` running and `o1[s] = 0`, the update `always o1[t]:bv[1] = 1` gives
 `o1[s+1] = 1`, where the running clause has no solution with it, and both hold from step `s+2` on.
 
+An update is a value of type `tau`, so it can be made of several. With
+`run always u[t] = i1[t] & i2[t]` two people say what is to hold, and the update is what both say:
+`{ A }:tau & { B }:tau` is the update `A && B`, each statement as if it came alone, whatever the
+other looks back to. When the two contradict each other the value is 0, and there is no update.
+
 What a step before the update reads:
 - a value the run played, while the run still keeps the step (see `revision-history-steps`);
 - a step before step 0 does not exist, nor does a step before the update of a stream the run did not

@@ -15762,6 +15762,24 @@ static tref shift_written_term(tref term, int_t by) {
 	}
 }
 
+// The specification of the program-set expression @p e when it is a literal or
+// a meet of literals, none complemented: `{A} & {B}` holds the programs that
+// keep A and B, which is the specification `A && B`, each statement as it
+// stands in its own literal. nullptr for any other expression.
+template <NodeType node>
+static tref meet_of_literals(const program_set_expr<node>& e) {
+	using kind = typename program_set_expr<node>::kind;
+	if (e.op == kind::literal) return e.spec;
+	if (e.op != kind::intersection) return nullptr;
+	trefs specs;
+	for (const auto& operand : e.args) {
+		tref spec = meet_of_literals<node>(operand);
+		if (!spec) return nullptr;
+		specs.push_back(spec);
+	}
+	return drop_repeated_conjuncts<node>(build_wff_and<node>(specs));
+}
+
 /** @internal @copydoc interpreter::update_specification @endinternal */
 template <NodeType node>
 result<tref> interpreter<node>::update_specification(tref value) {
@@ -15774,11 +15792,17 @@ result<tref> interpreter<node>::update_specification(tref value) {
 	// of a term is the literal T or F.
 	if (!tau_expression_term<node>(value))
 		return r.with_value(unpack_tau_constant<node>(value));
+	TAU_TRY(auto expr, program_set_of_term<node>(value));
+	// A meet of specifications, as `u[t] = i1[t] & i2[t]` makes of what two
+	// say, is one, with nothing to compile. The compilation starts every
+	// operand at the deepest lookback of any: `always o1[t] = 2` beside an
+	// operand that looks back read `o1[t-1]`, a step before the run had o1.
+	if (tref meet = meet_of_literals<node>(nnf_program_set<node>(expr)))
+		return r.with_value(meet);
 	// A union, a complement or a symmetric difference of specifications:
 	// its programs are those of its compiled specification, over the
 	// inputs of the running specification, the inputs a program of the
 	// revised specification reads (`this`, which Tau writes, aside).
-	TAU_TRY(auto expr, program_set_of_term<node>(value));
 	std::vector<std::pair<std::string, size_t>> inputs;
 	auto is_in_var = [](tref n) {
 		const auto& tn = tau::get(n);

@@ -1009,3 +1009,41 @@ update_keeps_rule(of_the_updates_beside_a_counter
 	5 "F\\nalways o1[t]:bv[2] = 0\\nF\\nF\\nF\\n"
 	"o1\\[1\\] := { 1 }[^~]*i1\\[2\\][^~]*o1\\[2\\] := 0[^~]*i1\\[3\\][^~]*o1\\[3\\] := 0[^~]*i1\\[4\\][^~]*o1\\[4\\] := 0"
 	"o1\\[[234]\\] := [{123]")
+
+# --- an update made of several specifications --------------------------------
+# `{A} & {B}` is the update `A && B`, and so is what two people say in a block
+# with `u[t] = i1[t] & i2[t]`. A starts at the first step of the update, though B
+# looks back: it was delayed with B, read o1 at a step before the run had it,
+# and the update was refused. The updated specification shows A as written.
+set(_meet_a "always o1[t]:bv[2] = {2}:bv[2]")
+set(_meet_b "always ([t > 0] -> o3[t]:bv[1] = o3[t-1]:bv[1])")
+set(_meet_c "always ([t > 1] -> o4[t]:bv[2] = o1[t-2]:bv[2])")
+set(_meet_all "T\\nT\\nT\\nT\\nT\\nT\\nT\\nT\\n")
+# update_of_several(<name> <value of u> <inputs> <pass> [<fail>])
+function(update_of_several name u inputs pass)
+	add_multiline_repl_test(revision_pointwise-update_of_several_${name}
+		"${pass}"
+		STDIN "run 5 steps G(u[t] = ${u}) && G(o3[t]:bv[1] = 1)\\n${inputs}q\\nq\\nq\\n"
+		FAIL_REGEX "Error|w_ps|Assertion|Aborted|${ARGN}" REQUIRES ltlsynt bv)
+endfunction()
+set(_meet_o1 "Updated specification[^\n]*o1\\[t\\]:bv\\[2\\] = { 2 }:bv\\[2\\][^\n]*\n.*o1\\[1\\] := 2\n.*o1\\[2\\] := 2\n.*o1\\[3\\] := 2\n")
+set(_meet_no "no update was performed|Updated specification[^\n]*o1\\[t-1\\]")
+update_of_several(literals "i1[t]"
+	"{ ${_meet_a} }:tau & { ${_meet_b} }:tau\\nF\\nF\\nF\\nF\\n"
+	"${_meet_o1}.*o3\\[4\\] := 1" "${_meet_no}|o3\\[[0-9]\\] := 0")
+update_of_several(a_block "i1[t] & i2[t]"
+	"${_meet_a}\\n${_meet_b}\\n${_meet_all}"
+	"${_meet_o1}.*o3\\[4\\] := 1" "${_meet_no}|o3\\[[0-9]\\] := 0")
+# three, one of them a meet itself; o4 is o1 two steps before
+update_of_several(three "i1[t] & i2[t]"
+	"{ ${_meet_a} }:tau & { ${_meet_c} }:tau\\n${_meet_b}\\n${_meet_all}"
+	"${_meet_o1}.*o4\\[3\\] := 2\n.*o4\\[4\\] := 2" "${_meet_no}")
+# One says how o3 changes: the rule of o3 gives way at every step.
+update_of_several(one_changes_a_rule "i1[t] & i2[t]"
+	"always o3[t]:bv[1] = 0\\n${_meet_b}\\n${_meet_all}"
+	"o3\\[0\\] := 1\n.*Updated specification.*o3\\[1\\] := 0\n.*o3\\[2\\] := 0\n.*o3\\[3\\] := 0\n"
+	"no update was performed")
+# Two that contradict each other are no update, and the run goes on.
+update_of_several(contradiction "i1[t]"
+	"{ ${_meet_a} }:tau & { always ([t > 0] -> o1[t]:bv[2] = 0) }:tau\\nF\\nF\\nF\\nF\\n"
+	"o3\\[4\\] := 1" "Updated specification|o1\\[[0-9]\\] :=")
