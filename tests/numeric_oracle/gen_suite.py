@@ -391,6 +391,17 @@ def g_read_back(g):
             g.add('normal_form_%s_%02d' % ('off' if off else 'on', i + 1),
                   '%s%s. n %s. overflow on. valid %%1 <-> %%' % (head, s, s),
                   '%[0-9]+: T[\\r\\n][^%]*$')
+    g.note('A normal form writes the operators, not the circuit they are computed by.')
+    circuit = '%1:[^\\n]*(>>[{] [0-9]+ [}]:bv|[\\\\^][(]|bv\\\\[)'
+    for slug, c, r in (
+            ('quotient', 'x:int[4] / y = 0', 'x(:int\\[4\\])?/y(:int\\[4\\])? = 0'),
+            ('quotient_by_a_number', 'x:int[4] / {3} = y', '/[{] 3 [}]'), ('remainder', 'x:int[4] % y = z', 'x(:int\\[4\\])?%y'),
+            ('magnitude', 'abs(x:int[4]) = y', 'max[(]'), ('extension', '(int[6]) x:int[4] = z', '[(]int\\[6\\][)] x:int\\[4\\]'),
+            ('shift', 'x:int[4] >> {1} = y', 'x(:int\\[4\\])?>>[{] 1 [}]'), ('least_of_a_quotient', 'min(x:int[4] / y, z) < 0', 'min[(]'),
+            ('quotient_of_a_greatest', 'max(x:int[4], y) / z = 0', 'max[(]')):
+        g.out.append('add_repl_test(numeric_%s-writes_%s\n\t"n %s"\n\t"%%1: [^\\n]*%s"\n\tFAIL_REGEX "%s" REQUIRES bv)'
+                     % (g.name, slug, c, quote(r), circuit))
+        g.n += 1
     g.note('The common shapes print as they are written.')
     for slug, c, r in (
             ('less', 'n x:int[4] < y:int[4]', 'x(:int\\[4\\])? < y|y > x|y(:int\\[4\\])? > x'),
@@ -402,10 +413,12 @@ def g_read_back(g):
             ('quotient_of_a_quotient', 'nnf x:int[4] / y / z = 0', 'x:int\\[4\\]/y/z = 0'),
             ('exact_quotient_of_a_constant', 'overflow off. nnf {3}:int[3] / y:int[3] = z:int[4]',
              '[{] 3 [}]:int\\[3\\]/y:int\\[3\\] = z'),
+            ('opposite_beside_no_type', 'nnf neg(x:int[4]) < 0', 'neg[(]x:int\\[4\\][)] < 0'),
+            # the operand as written, or widened as it is computed: both read back
             ('exact_opposite', 'overflow off. nnf neg(x:int[3]) = z:int[4]',
-             '[(]int\\[4\\][)] neg[(][(]int\\[4\\][)] x:int\\[3\\][)] = z'),
+             '(neg[(]x:int\\[3\\][)]|[(]int\\[4\\][)] neg[(][(]int\\[4\\][)] x:int\\[3\\][)]) = z'),
             ('exact_magnitude', 'overflow off. nnf abs(x:int[3]) = z:int[4]',
-             'max[(][(]?x:int\\[3\\][)]?, [(]?[(]int\\[4\\][)] neg[(][(]int\\[4\\][)] x:int\\[3\\][)][)]?[)] = z')):
+             'max[(][(]?x:int\\[3\\][)]?, [(]?(neg[(]x(:int\\[3\\])?[)]|[(]int\\[4\\][)] neg[(][(]int\\[4\\][)] x:int\\[3\\][)])[)]?[)] = z')):
         g.add('shape_' + slug, c, '%%1: [^\\n]*(%s)' % r)
 
 

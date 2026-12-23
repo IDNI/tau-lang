@@ -6,13 +6,16 @@
 #include "boolean_algebras/bv/bv_ba.h" // Only for IDE resolution, not really needed.
 #include "bv_lowering.h"               // Only for IDE resolution, not really needed.
 #include "float_lowering.h"
+#include "overflow_mode.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <functional>
 #include <optional>
 #include <set>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace idni::tau_lang {
 
@@ -627,9 +630,14 @@ namespace bv_lowering_detail {
  * @brief Reads the terms the lowering builds back as the terms over `int[n]`
  * they came from.
  *
- * Each shape gives a candidate, which is taken only when lowering it gives
- * the term that was read: what is printed says what the tree says. The
- * candidates are built with the hooks off, so they stay as written.
+ * A normal form moves the parts of what the lowering builds: it merges the
+ * numbers of a sum, takes a term to the other side of an equation, and orders
+ * the operands of `^`. So a term over `bv[n]` is read as a sum modulo 2^n:
+ * terms, each with a sign, and one number. Each term gives candidates, signed
+ * operators whose lowering holds it. The lowering of a candidate is such a sum
+ * too, and the candidate is taken only when that sum is a part of the one
+ * read, which then goes on without it. What is printed says what the tree
+ * says. The candidates are built with the hooks off, so they stay as written.
  */
 template <NodeType node>
 struct raiser {
@@ -640,51 +648,6 @@ struct raiser {
 		use_hooks_guard<node> hooks_off(false);
 		return ts::op(nt, ch, type, exact);
 	}
-	/// @p t with no node marked exact. An engine can give the arithmetic of
-	/// the lowering back without its marks, and it computes the same at its
-	/// own width: terms are compared without them.
-	static tref plain(tref t) {
-		auto it = plains.find(t);
-		if (it != plains.end()) return it->second;
-		auto f = [](tref x) {
-			const auto& n = tau::get(x);
-			trefs ch;
-			bool changed = n.value.ext != 0;
-			for (tref c : n.children()) {
-				auto c_it = plains.find(c);
-				ch.push_back(c_it == plains.end() ? c : c_it->second);
-				changed = changed || ch.back() != c;
-			}
-			const node v(n.value.nt, n.value.data, n.value.term,
-				n.value.ba_type, 0);
-			plains.insert_or_assign(x, changed
-				? tau::get_raw(v, ch.data(), ch.size()) : x);
-			return true;
-		};
-		post_order<node>(t).search(f);
-		return tau::trim_right_sibling(plains.at(t));
-	}
-	/// What plain gave, for one use of raise_bv_readings.
-	static inline subtree_map<node, tref> plains;
-
-	/// The candidate @p c lowered, with the operands raised for it: one of
-	/// them may be a cast to a wider type, or another operator.
-	static tref lowered(tref c) {
-		auto l = lower_bv_readings<node>(c);
-		return l.has_value() && l.value() ? l.value() : c;
-	}
-
-	/// Whether the order code of the term @p a is @p u.
-	static bool codes(tref a, tref u) {
-		return plain(ts::order_code(a)) == plain(u); }
-
-	/// @p t + @p c, where a constant @p t already adds is taken in.
-	static tref plus(tref t, const bv& c) {
-		if (binary(t, tau::bf_add))
-			if (const auto k = ts::value(arg(t, 1)))
-				return ts::plus(arg(t, 0), ts::sum(*k, c));
-		return ts::plus(t, c);
-	}
 
 	/// The operand @p i of the operator of the term @p t.
 	static tref arg(tref t, size_t i) {
@@ -693,80 +656,218 @@ struct raiser {
 	static bool binary(tref t, size_t nt) {
 		return ts::is_op(t, nt) && ts::op_of(t).children_size() == 2;
 	}
-
-	/// The term of type `int[n]` with the bits of the unsigned term @p u,
-	/// or nullptr when no shape of the lowering is met.
-	static tref bits(tref u) {
-		const size_t type = ts::type_of(u), n = ts::width(type);
-		if (!n || is_int_type_family<node>(type)) return nullptr;
-		if (const auto v = ts::value(u))
-			return ts::constant(*v, int_type_id<node>(n));
-		if (ts::is_op(u, tau::bf_cast)
-			&& is_int_type_family<node>(ts::type_of(arg(u, 0)))
-			&& ts::width(ts::type_of(arg(u, 0))) == n)
-				return arg(u, 0);
-		return coded(plus(u, ts::power(n, n - 1)), u);
+	/// Whether the values of the type @p type are read as the digits they are.
+	static bool is_unsigned(size_t type) {
+		return ts::width(type) && !is_read_apart<node>(type);
 	}
-
-	/// The term of type `int[n]` whose order_code is @p u; @p why the term
-	/// it is asked for, not asked again.
-	static tref coded(tref u, tref why = nullptr) {
-		const size_t type = ts::type_of(u), n = ts::width(type);
-		if (!n || is_int_type_family<node>(type)) return nullptr;
-		const size_t t = int_type_id<node>(n);
-		const bv m = ts::power(n, n - 1);
-		auto taken = [&](tref lowered_from, tref a) {
-			return a && codes(lowered_from, u) ? a : nullptr;
-		};
-		if (const auto v = ts::value(u))
-			return ts::constant(ts::sum(*v, m), t);
-		// min and max of two codes
-		for (size_t nt : { size_t{ tau::bf_min }, size_t{ tau::bf_max } })
-			if (binary(u, nt)) {
-				tref a = coded(arg(u, 0)), b = coded(arg(u, 1));
-				if (!a || !b) return nullptr;
-				const bool exact = ts::op_of(u).value.ext != 0;
-				tref c = raw(nt, { a, b }, t, exact);
-				return taken(lowered(c), c);
-			}
-		tref base = u;
-		std::optional<bv> k;
-		if (binary(u, tau::bf_add)) {
-			k = ts::value(arg(u, 1));
-			if (k) base = arg(u, 0);
-		}
-		// a cast to a wider type
-		if (ts::is_op(base, tau::bf_cast) && k) {
-			tref s = arg(base, 0);
-			if (ts::width(ts::type_of(s)) < n)
-				if (tref a = coded(s)) {
-					const bool exact = ts::op_of(base).value.ext != 0;
-					tref c = raw(tau::bf_cast, { a }, t, exact);
-					return taken(lowered(c), c);
-				}
-		}
-		// a shift by a written amount
-		if (binary(base, tau::bf_shr) && k)
-			if (tref a = coded(arg(base, 0)); a && ts::value(arg(base, 1))) {
-				tref c = raw(tau::bf_shr, { a, ts::constant(
-					*ts::value(arg(base, 1)), t) }, t,
-					ts::op_of(base).value.ext != 0);
-				if (tref x = taken(lowered(c), c)) return x;
-			}
-		// a quotient or a remainder, and a shift by an unsigned amount
-		if (k)
-			if (tref a = signed_op(base, t, u)) return a;
-		if (base != u && base != why)
-			if (tref a = bits(base); a && codes(a, u)) return a;
-		return nullptr;
-	}
-
-	/// The absolute value written by with_sign(x, sign(x)): x.
-	static tref magnitude_of(tref u) {
-		if (const auto v = ts::value(u)) return u;
-		if (!binary(u, tau::bf_sub) || !binary(arg(u, 0), tau::bf_xor))
+	static bool is_ring(tref t) {
+		return binary(t, tau::bf_add) || binary(t, tau::bf_sub); }
+	/// Whether @p t is a sum or a difference over `bv[n]`.
+	static bool is_sum(tref t) {
+		return is_ring(t) && is_unsigned(ts::type_of(t)); }
+	/// The operand of the unsigned term @p t that is a cast of the bits of a
+	/// term of type `int[n]`, or nullptr.
+	static tref signed_bits(tref t) {
+		if (!ts::is_op(t, tau::bf_cast) || !is_unsigned(ts::type_of(t)))
 			return nullptr;
-		return arg(arg(u, 0), 0);
+		tref a = arg(t, 0);
+		const size_t from = ts::type_of(a);
+		return is_int_type_family<node>(from)
+			&& ts::width(from) == ts::width(ts::type_of(t)) ? a : nullptr;
+	}
+	/// The bits of the term @p a of type `int[n]`.
+	static tref bits_of(tref a) {
+		const size_t n = ts::width(ts::type_of(a));
+		if (const auto v = ts::value(a))
+			return ts::constant(*v, bv_type_id<node>(n));
+		if (ts::is_op(a, tau::bf_cast)
+			&& ts::type_of(arg(a, 0)) == bv_type_id<node>(n))
+				return arg(a, 0);
+		return raw(tau::bf_cast, { a }, bv_type_id<node>(n), false);
+	}
+	/// The operands of @p t, a sum over `bv[n]` or the bits of one over
+	/// `int[n]`, as terms over `bv[n]`; none when it is neither.
+	static trefs summands(tref t) {
+		if (is_sum(t)) return { arg(t, 0), arg(t, 1) };
+		tref a = signed_bits(t);
+		if (!a || !is_ring(a)) return {};
+		return { bits_of(arg(a, 0)), bits_of(arg(a, 1)) };
+	}
+	static bool is_xor(tref t) {
+		return binary(t, tau::bf_xor) && is_unsigned(ts::type_of(t));
+	}
+	/// Whether an operator is computed under the width rule: the marks of a
+	/// tree say so, and the text is read in the mode in force.
+	static bool is_exact(tref t) {
+		return arith_overflow_off || ts::op_of(t).value.ext != 0;
+	}
+
+	/// The operands of a tree of the operator that @p of finds, in order.
+	template <typename Of>
+	static trefs flat(tref t, Of&& of) {
+		trefs out, todo{ t };
+		while (!todo.empty()) {
+			tref x = todo.back();
+			todo.pop_back();
+			if (of(x)) todo.push_back(arg(x, 1)), todo.push_back(arg(x, 0));
+			else out.push_back(x);
+		}
+		return out;
+	}
+
+	/// A sum modulo 2^n: the terms, by their plain form, with how often each
+	/// is added, or taken away when that is negative, and a number.
+	struct sum {
+		struct part { tref key, as; long count; };
+		std::vector<part> parts;
+		subtree_map<node, size_t> at;
+		bv number;
+
+		explicit sum(size_t n) : number(make_bitvector_bottom_elem(n)) {}
+		void add(tref key, tref as, long count) {
+			auto [it, fresh] = at.emplace(key, parts.size());
+			if (fresh) parts.push_back({ key, as, count });
+			else parts[it->second].count += count;
+		}
+		long count(tref key) const {
+			auto it = at.find(key);
+			return it == at.end() ? 0 : parts[it->second].count;
+		}
+		void add_number(const bv& v, bool away) {
+			number = ts::sum(number, away ? ts::negative(v) : v); }
+		bool is_number() const {
+			return std::ranges::all_of(parts, [](const part& p) {
+				return p.count == 0; });
+		}
+	};
+
+	/// The terms of the sum @p t with whether each is taken away. A sum over
+	/// `int[n]` in it is a term of its own, but for a comparison (@p deep).
+	static std::vector<std::pair<tref, bool>> terms_of(tref t, bool away,
+		bool deep)
+	{
+		std::vector<std::pair<tref, bool>> out, todo{ { t, away } };
+		while (!todo.empty()) {
+			const auto [x, minus] = todo.back();
+			todo.pop_back();
+			const trefs ch = deep || is_sum(x) ? summands(x) : trefs{};
+			if (ch.empty()) { out.push_back({ x, minus }); continue; }
+			tref a = signed_bits(x);
+			todo.push_back({ ch[1],
+				minus != ts::is_op(a ? a : x, tau::bf_sub) });
+			todo.push_back({ ch[0], minus });
+		}
+		return out;
+	}
+	/// Adds the term @p t to @p s, or takes it away.
+	static void add_to(sum& s, tref t, bool away = false, bool deep = false) {
+		for (const auto& [x, minus] : terms_of(t, away, deep))
+			if (const auto v = ts::value(x)) s.add_number(*v, minus);
+			else s.add(plain(x), x, minus ? -1 : 1);
+	}
+	static sum sum_of(tref t, bool deep = false) {
+		sum s(ts::width(ts::type_of(t)));
+		return add_to(s, t, false, deep), s;
+	}
+
+	/// @p t in a form that two terms have which differ in the marks of the
+	/// width rule, in the order and the grouping of a sum, of `^`, min and
+	/// max, and in where the numbers of a sum stand. It is compared, never
+	/// printed. With a stack of its own: a term is as deep as the input.
+	static tref plain(tref t) {
+		trefs todo{ t };
+		while (!todo.empty()) {
+			tref x = todo.back();
+			if (plains.contains(x)) { todo.pop_back(); continue; }
+			const size_t before = todo.size();
+			auto need = [&](tref c) {
+				if (!plains.contains(c)) todo.push_back(c); };
+			if (!summands(x).empty()) {
+				for (const auto& [c, _] : terms_of(x, false, true))
+					if (!ts::value(c)) need(c);
+			} else if (is_xor(x)) for (tref c : flat(x, is_xor)) need(c);
+			else for (tref c : tau::get(x).children()) need(c);
+			if (todo.size() != before) continue;
+			todo.pop_back();
+			plains.insert_or_assign(x, ordered(x));
+		}
+		return tau::trim_right_sibling(plains.at(t));
+	}
+	/// What plain gave, for one use of raise_bv_readings.
+	static inline subtree_map<node, tref> plains;
+
+	/// The plain form of @p x, whose parts have theirs.
+	static tref ordered(tref x) {
+		const auto& t = tau::get(x);
+		if (!summands(x).empty()) {
+			const size_t type = ts::type_of(x);
+			const sum s = sum_of(x, true);
+			tref out = nullptr;
+			if (s.is_number() || !ts::is_zero(s.number))
+				out = ts::constant(s.number, type);
+			for (const auto& [key, i] : s.at) {
+				const long n = s.parts[i].count;
+				for (long k = 0; k < std::abs(n); ++k) {
+					if (!out && n > 0) { out = key; continue; }
+					if (!out) out = ts::constant(
+						make_bitvector_bottom_elem(ts::width(type)), type);
+					out = raw(n > 0 ? tau::bf_add : tau::bf_sub,
+						{ out, key }, type, false);
+				}
+			}
+			return out;
+		}
+		trefs ch;
+		const bool is_x = is_xor(x);
+		if (is_x) for (tref c : flat(x, is_xor)) ch.push_back(plain(c));
+		else for (tref c : t.children())
+			ch.push_back(tau::trim_right_sibling(plains.at(c)));
+		if (is_x || t.is(tau::bf_min) || t.is(tau::bf_max))
+			std::ranges::stable_sort(ch, [](tref a, tref b) {
+				return tau::subtree_less(a, b); });
+		if (is_x) {
+			tref out = ch[0];
+			for (size_t i = 1; i < ch.size(); ++i)
+				out = raw(tau::bf_xor, { out, ch[i] }, ts::type_of(x), false);
+			return out;
+		}
+		if (ch.empty() && t.value.ext == 0) return tau::trim_right_sibling(x);
+		const node v(t.value.nt, t.value.data, t.value.term, t.value.ba_type,
+			0);
+		return tau::get_raw(v, ch.data(), ch.size());
+	}
+
+	/// The candidate @p c lowered, with the operands raised for it: one of
+	/// them may be a cast to a wider type, or another operator.
+	static tref lowered(tref c) {
+		auto l = lower_bv_readings<node>(c);
+		return l.has_value() && l.value() ? l.value() : c;
+	}
+
+	/// The signed terms a sum is read as.
+	struct reading {
+		// each with whether it is taken away
+		std::vector<std::pair<tref, bool>> terms;
+		// one of them is computed, not a variable or its cast alone
+		bool computed = false;
+	};
+
+	/// Takes the bits of the signed term @p c, added or taken away as the
+	/// term @p key is in @p rest, out of @p rest, when all of them are in it.
+	static bool take(sum& rest, tref key, tref c) {
+		const size_t n = ts::width(ts::type_of(c));
+		sum of = sum_of(ts::order_code(lowered(c)));
+		of.add_number(ts::power(n, n - 1), true);
+		const long sign = rest.count(key) > 0 ? 1 : -1;
+		if (of.count(key) != 1) return false;
+		for (const auto& p : of.parts) {
+			const long have = rest.count(p.key) * sign;
+			if (p.count > 0 ? have < p.count : have > p.count) return false;
+		}
+		for (const auto& p : of.parts)
+			if (p.count) rest.add(p.key, p.as, -sign * p.count);
+		rest.add_number(of.number, sign > 0);
+		return true;
 	}
 
 	/// The dividend @p a of a quotient of the type @p t under the width rule,
@@ -782,47 +883,276 @@ struct raiser {
 			bits.substr(1), 2), int_type_id<node>(n - 1)) }, t, true);
 	}
 
-	/// `a / b`, `a % b` and `a >> k` from the bits @p u of their lowering,
-	/// at the type @p t, whose order code is @p code.
-	static tref signed_op(tref u, size_t t, tref code) {
-		tref x = nullptr;
-		if (binary(u, tau::bf_sub) && binary(arg(u, 0), tau::bf_xor))
-			x = arg(arg(u, 0), 0);
-		else if (binary(u, tau::bf_xor)) x = arg(u, 0);
-		if (!x) return nullptr;
-		const size_t nt = ts::op_of(x).value.nt;
-		if (!binary(x, nt) || (nt != tau::bf_div && nt != tau::bf_mod
-			&& nt != tau::bf_shr)) return nullptr;
-		const bool exact = ts::op_of(x).value.ext != 0;
-		auto as_int = [&](tref v) -> tref {
-			if (!v) return nullptr;
-			if (const auto c = ts::value(v)) return ts::constant(*c, t);
-			return bits(v);
-		};
-		auto check = [&](tref a, tref b) -> tref {
-			if (!a || !b) return nullptr;
-			tref c = raw(nt, { a, b }, t, exact);
-			if (!codes(lowered(c), code)) return nullptr;
-			tref d = nt == tau::bf_div && exact ? dividend(a, t) : a;
-			return d == a ? c : raw(nt, { d, b }, t, exact);
-		};
-		if (nt == tau::bf_shr) {
-			if (!binary(arg(x, 0), tau::bf_xor)) return nullptr;
-			// the amount is printed as the unsigned value it is
-			tref k = arg(x, 1), a = as_int(arg(arg(x, 0), 0));
-			return check(a, raw(tau::bf_cast, { k }, t, false))
-				? raw(nt, { a, k }, t, exact) : nullptr;
+	/// Whether @p t is all ones or 0 by the top bit of a term.
+	static bool is_sign(tref t) {
+		const sum s = sum_of(t);
+		return s.parts.size() == 1 && s.parts[0].count == -1
+			&& ts::is_zero(s.number)
+			&& binary(s.parts[0].as, tau::bf_shr)
+			&& ts::value(arg(s.parts[0].as, 1));
+	}
+	/// The operands of the `^` term @p t, those that are no sign first.
+	static trefs unsigned_first(tref t) {
+		trefs ch = flat(t, is_xor);
+		std::ranges::stable_partition(ch, [](tref x) {
+			return ts::value(x) || !is_sign(x); });
+		return ch;
+	}
+	/// The signed terms whose absolute value @p u can be.
+	static trefs of_magnitude(tref u, size_t t) {
+		trefs out;
+		if (const auto v = ts::value(u)) {
+			out.push_back(ts::constant(*v, t));
+			out.push_back(ts::constant(ts::negative(*v), t));
+			return out;
 		}
-		tref a = as_int(magnitude_of(arg(x, 0)));
-		tref b = as_int(magnitude_of(arg(x, 1)));
-		if (tref c = check(a, b)) return c;
-		// a constant operand is read by its magnitude: try its negative
-		auto negated = [&](tref c) -> tref {
-			const auto v = c ? ts::value(c) : std::nullopt;
-			return v ? ts::constant(ts::negative(*v), t) : nullptr;
+		const sum s = sum_of(u);
+		for (const auto& p : s.parts) if (is_xor(p.as))
+			if (tref a = bits(unsigned_first(p.as)[0], true))
+				out.push_back(a);
+		return out;
+	}
+
+	/// Takes the signed operator of type @p t whose lowering holds the term
+	/// @p x of @p rest, with the plain form @p key; nullptr when there is
+	/// none.
+	static tref operator_of(sum& rest, tref key, tref x, size_t t) {
+		const trefs parts = is_xor(x) ? flat(x, is_xor) : trefs{ x };
+		for (tref q : parts) {
+			if (ts::value(q)) continue;
+			const size_t nt = ts::op_of(q).value.nt;
+			if (!binary(q, nt)) continue;
+			const bool exact = is_exact(q);
+			if (nt == tau::bf_div || nt == tau::bf_mod) {
+				const trefs bs = of_magnitude(arg(q, 1), t);
+				for (tref a : of_magnitude(arg(q, 0), t)) for (tref b : bs)
+					if (take(rest, key, raw(nt, { a, b }, t, exact)))
+						return raw(nt, { nt == tau::bf_div && exact
+							? dividend(a, t) : a, b }, t, exact);
+			}
+			// a shift by an unsigned amount, printed as the value it is
+			if (nt == tau::bf_shr && is_xor(x) && is_xor(arg(q, 0))) {
+				tref k = arg(q, 1);
+				tref a = bits(unsigned_first(arg(q, 0))[0], true);
+				if (a && take(rest, key, raw(nt, { a,
+					raw(tau::bf_cast, { k }, t, false) }, t, exact)))
+						return raw(nt, { a, k }, t, exact);
+			}
+			if (is_xor(x)) continue;
+			// a shift by a written amount
+			if (nt == tau::bf_shr) if (const auto k = ts::value(arg(q, 1)))
+				if (tref a = coded(arg(q, 0))) {
+					tref c = raw(nt, { a, ts::constant(*k, t) }, t, exact);
+					if (take(rest, key, c)) return c;
+				}
+			if (nt == tau::bf_min || nt == tau::bf_max) {
+				tref a = coded(arg(q, 0)), b = a ? coded(arg(q, 1)) : nullptr;
+				tref c = b ? raw(nt, { a, b }, t, exact) : nullptr;
+				if (c && take(rest, key, c)) return c;
+			}
+		}
+		return nullptr;
+	}
+
+	/// The terms of @p rest read as terms of type @p t, and taken out of it.
+	static reading take_all(sum& rest, size_t t) {
+		reading out;
+		// The operators that hold other terms of the sum first. The parts
+		// can grow meanwhile, by none that is left.
+		for (int round = 0; round < 3; ++round)
+			for (size_t i = 0; i < rest.parts.size(); ++i)
+				while (rest.parts[i].count != 0) {
+					const auto [key, x, count] = rest.parts[i];
+					const bool away = count < 0;
+					const bool cast = ts::is_op(x, tau::bf_cast);
+					tref c = nullptr;
+					bool computed = false;
+					if (round < 2 && !cast && is_xor(x) == (round == 0)) {
+						c = operator_of(rest, key, x, t);
+						computed = c != nullptr;
+					} else if (round == 2 && cast) {
+						tref s = arg(x, 0);
+						if (ts::type_of(s) == t) {
+							c = s;
+							rest.add(key, x, away ? 1 : -1);
+						} else if (is_unsigned(ts::type_of(s))
+							&& ts::width(ts::type_of(s)) < ts::width(t))
+						{
+							if (tref a = coded(s)) {
+								tref wide = raw(tau::bf_cast, { a }, t,
+									is_exact(x));
+								if (take(rest, key, wide)) c = wide;
+							}
+						}
+					}
+					if (!c) break;
+					out.terms.push_back({ c, away });
+					out.computed = out.computed || computed;
+				}
+		return out;
+	}
+
+	/// `neg(a)` of type @p type. Under the width rule neg gives one bit more
+	/// than its operand: the cast that the rule gives the operand is left to
+	/// it, and past that the result is cut.
+	static tref opposite(tref a, size_t type, bool exact) {
+		size_t own = type;
+		// a cast of the bits of a signed term is that term
+		if (ts::is_op(a, tau::bf_cast) && is_unsigned(ts::type_of(arg(a, 0)))
+			&& ts::width(ts::type_of(arg(a, 0))) == ts::width(type))
+				if (tref b = bits(arg(a, 0))) a = b;
+		if (exact) {
+			// (the cast may have lost its mark on the way: it keeps the
+			// value either way)
+			if (ts::is_op(a, tau::bf_cast) && is_int_type_family<node>(
+					ts::type_of(ts::op_of(a).first()))
+				&& ts::width(ts::type_of(ts::op_of(a).first())) + 1
+					== ts::width(type)) a = arg(a, 0);
+			else own = int_type_id<node>(std::min<size_t>(
+				ts::width(type) + 1, 0xffff));
+		}
+		tref call = tau::get_typed(tau::bf, tau::get_typed(tau::bf_ref,
+			tau::get(tau::ref, trefs{ tau::get(tau::sym, "neg"),
+				tau::get(tau::ref_args, tau::get(tau::ref_arg, a)) }),
+			own), own);
+		return own == type ? call : ts::cast(call, type);
+	}
+
+	/// The size of @p v read as a signed number, comparable at one width.
+	static std::string magnitude(const bv& v) {
+		std::string s = v.getBitVectorValue(2);
+		return s.front() == '1' ? ts::negative(v).getBitVectorValue(2) : s;
+	}
+
+	/// The sum of @p terms and the number @p k at the type @p t.
+	static tref add_up(const std::vector<std::pair<tref, bool>>& terms,
+		const bv& k, size_t t)
+	{
+		const bool exact = arith_overflow_off;
+		tref out = nullptr;
+		for (const bool away : { false, true })
+			for (const auto& [x, minus] : terms) if (minus == away) {
+				// (an operator, not the call: a candidate is lowered)
+				if (!out) out = away ? raw(tau::bf_sub, { tau::get_typed(
+						tau::bf, tau::get(node::ba_typed(tau::bf_f, t)),
+						t), x }, t, exact) : x;
+				else out = raw(away ? tau::bf_sub : tau::bf_add,
+					{ out, x }, t, exact);
+			}
+		if (!out) return ts::constant(k, t);
+		if (ts::is_zero(k)) return out;
+		// -2^(n-1) is its own opposite
+		const bv opposite_k = ts::negative(k);
+		const bool minus = k.getBitVectorValue(2).front() == '1'
+			&& opposite_k != k;
+		return raw(minus ? tau::bf_sub : tau::bf_add,
+			{ out, ts::constant(minus ? opposite_k : k, t) }, t, exact);
+	}
+
+	/// The term of type `int[n]` with the bits of the unsigned term @p u, or
+	/// of @p u plus 2^(n-1) when @p code. An operand (@p inner) is always
+	/// read, what is no signed term under a cast. Any other term is read
+	/// when it holds a signed operator, or when its number is one the
+	/// lowering adds: nullptr when it is as well as it is written.
+	static tref read(tref u, bool code, bool inner) {
+		const size_t type = ts::type_of(u), n = ts::width(type);
+		if (!is_unsigned(type)) return nullptr;
+		if (tref a = code ? nullptr : signed_bits(u)) return a;
+		auto& known = readings[code ? 2 : inner ? 1 : 0];
+		if (auto it = known.find(u); it != known.end()) return it->second;
+		const size_t t = int_type_id<node>(n);
+		sum rest = sum_of(u);
+		const std::string given = magnitude(rest.number);
+		if (code) rest.add_number(ts::power(n, n - 1), false);
+		tref out = nullptr;
+		if (rest.is_number()) out = ts::constant(rest.number, t);
+		else {
+			reading r = take_all(rest, t);
+			const bool all = rest.is_number();
+			if (all && (inner || r.computed
+				|| magnitude(rest.number) < given))
+					out = add_up(r.terms, rest.number, t);
+			else if (inner && r.terms.empty())
+				out = raw(tau::bf_cast, { u }, t, false);
+			else if (inner && !all) {
+				for (const auto& p : rest.parts)
+					for (long k = 0; k < std::abs(p.count); ++k)
+						r.terms.push_back({ raw(tau::bf_cast, { p.as }, t,
+							false), p.count < 0 });
+				out = add_up(r.terms, rest.number, t);
+			}
+		}
+		known.insert_or_assign(u, out);
+		return out;
+	}
+	/// What read gave, for one use of raise_bv_readings: the bits, those of
+	/// an operand, the codes.
+	static inline subtree_map<node, tref> readings[3];
+
+	static tref bits(tref u, bool inner = false) {
+		return read(u, false, inner); }
+	/// The term of type `int[n]` whose order_code is @p u.
+	static tref coded(tref u) { return read(u, true, false); }
+
+	/// The sides of `l = r` over `bv[n]` as an equation over `int[n]`, when
+	/// it holds a signed operator and nothing that is no signed term.
+	static std::optional<std::pair<tref, tref>> equation(tref l, tref r) {
+		const size_t type = ts::type_of(l);
+		if (!is_unsigned(type) || ts::type_of(r) != type)
+			return std::nullopt;
+		const size_t t = int_type_id<node>(ts::width(type));
+		sum rest = sum_of(l);
+		add_to(rest, r, true);
+		if (rest.is_number()) return std::nullopt;
+		const reading found = take_all(rest, t);
+		if (!found.computed || !rest.is_number()) return std::nullopt;
+		std::vector<std::pair<tref, bool>> sides[2];
+		for (const auto& [x, away] : found.terms)
+			sides[away].push_back({ x, false });
+		bv k = ts::negative(rest.number);
+		if (sides[0].empty())
+			std::swap(sides[0], sides[1]), k = rest.number;
+		return std::pair{ add_up(sides[0],
+				make_bitvector_bottom_elem(ts::width(type)), t),
+			add_up(sides[1], k, t) };
+	}
+
+	/// @p fm with no arithmetic marked as that of the width rule: a text of
+	/// `overflow on`.
+	static tref unmarked(tref fm) {
+		subtree_map<node, tref> changes;
+		auto f = [&](tref x) {
+			const auto& t = tau::get(x);
+			bool changed = false;
+			switch (t.value.nt) {
+			case tau::bf_add: case tau::bf_sub: case tau::bf_mul:
+			case tau::bf_min: case tau::bf_max: case tau::bf_div:
+			case tau::bf_mod: case tau::bf_shl: case tau::bf_shr:
+			case tau::bf_cast: changed = t.value.ext != 0; break;
+			default: break;
+			}
+			const bool mark = changed;
+			trefs ch;
+			for (tref c : t.children()) {
+				auto it = changes.find(c);
+				changed = changed || it != changes.end();
+				ch.push_back(it != changes.end() ? it->second : c);
+			}
+			if (!changed) return true;
+			const node v(t.value.nt, t.value.data, t.value.term,
+				t.value.ba_type, mark ? 0 : t.value.ext);
+			changes.insert_or_assign(x,
+				tau::get_raw(v, ch.data(), ch.size()));
+			return true;
 		};
-		if (tref c = check(a, negated(b))) return c;
-		return check(negated(a), b);
+		post_order<node>(fm).search(f);
+		auto it = changes.find(fm);
+		return it == changes.end() ? fm : it->second;
+	}
+
+	static void forget() {
+		plains.clear();
+		for (auto& r : readings) r.clear();
 	}
 };
 
@@ -859,7 +1189,7 @@ tref raise_bv_readings(tref fm) {
 	if (!fm || (!any_float && !tau::get(fm).find_top(is_reading_cast)))
 		return fm;
 	use_hooks_guard<node> hooks_off(false);
-	raiser::plains.clear();
+	raiser::forget();
 	// From the root down: a shape is read whole, and the operands it gives
 	// are read in turn.
 	auto f = [&](tref x) -> tref {
@@ -880,44 +1210,37 @@ tref raise_bv_readings(tref fm) {
 				tref atom = tau::get_raw(o.value, sides.data(), 2);
 				return tau::get_raw(t.value, &atom, 1);
 			}
+			case tau::bf_eq: case tau::bf_neq: {
+				const auto sides = raiser::equation(
+					tau::trim_right_sibling(o.first()),
+					tau::trim_right_sibling(o.second()));
+				if (!sides) return x;
+				const trefs ch{ sides->first, sides->second };
+				tref atom = tau::get_raw(o.value, ch.data(), 2);
+				return tau::get_raw(t.value, &atom, 1);
+			}
 			default: return x;
 			}
 		}
 		if (!t.is(tau::bf) || t.children_size() != 1) return x;
 		const auto& o = t.first_tree();
 		const size_t type = ts::type_of(x);
-		if (is_opposite(o)) {
-			tref a = o.second();
-			size_t own = type;
-			// under the width rule neg gives one bit more than its operand
-			if (o.value.ext) {
-				// (the cast of the operand to that type may have lost its
-				// mark on the way: it keeps the value either way)
-				if (ts::is_op(a, tau::bf_cast)
-					&& is_int_type_family<node>(
-						ts::type_of(ts::op_of(a).first()))
-					&& ts::width(ts::type_of(ts::op_of(a).first())) + 1
-						== ts::width(type)) a = ts::op_of(a).first();
-				else own = int_type_id<node>(std::min<size_t>(
-					ts::width(type) + 1, 0xffff));
-			}
-			tref call = tau::get_typed(tau::bf, tau::get_typed(tau::bf_ref,
-				tau::get(tau::ref, trefs{ tau::get(tau::sym, "neg"),
-					tau::get(tau::ref_args, tau::get(tau::ref_arg, a)) }),
-				own), own);
-			return own == type ? call : ts::cast(call, type);
-		}
+		if (is_opposite(o)) return raiser::opposite(
+			tau::trim_right_sibling(o.second()), type, o.value.ext != 0);
 		// the bits of an unsigned term read as a signed one
 		if (o.is(tau::bf_cast) && is_int_type_family<node>(type)) {
 			tref u = tau::trim_right_sibling(o.first());
 			if (ts::type_of(u) != bv_type_id<node>(ts::width(type)))
 				return x;
 			tref a = raiser::bits(u);
-			return a ? a : x;
+			if (!a) return x;
+			const auto& read = ts::op_of(a);
+			return is_opposite(read) ? raiser::opposite(
+				tau::trim_right_sibling(read.second()), type,
+				read.value.ext != 0) : a;
 		}
 		// a signed value extended to a wider unsigned type
-		if (o.is(tau::bf_add) && ts::width(type)
-			&& !is_int_type_family<node>(type))
+		if (raiser::is_sum(x))
 			if (tref a = raiser::bits(tau::trim_right_sibling(x));
 				a && ts::is_op(a, tau::bf_cast)) {
 				const auto& c = ts::op_of(a);
@@ -930,8 +1253,10 @@ tref raise_bv_readings(tref fm) {
 		return x;
 	};
 	tref raised = pre_order<node>(fm).apply_unique(f);
-	raiser::plains.clear();
-	return raised;
+	raiser::forget();
+	// The lowering marks its own arithmetic as computed at its own width,
+	// which a text of `overflow on` says without any mark.
+	return arith_overflow_off ? raised : raiser::unmarked(raised);
 }
 
 } // namespace idni::tau_lang

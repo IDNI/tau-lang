@@ -3,6 +3,7 @@
 #ifndef __IDNI__TAU__TAU_TREE_PRINTERS_TMPL_H__
 #define __IDNI__TAU__TAU_TREE_PRINTERS_TMPL_H__
 
+#include "overflow_mode.h"
 #include "tau_tree.h"
 #include "utils.h"
 #include "natural_bits.h"
@@ -784,10 +785,26 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 			default: return false;
 		}
 	};
+	// Whether the reference @p r is a signed operator written as a call,
+	// `neg(x)` or `abs(x)`. No definition types its operand, which is a term
+	// of the atom, as those of `-` are.
+	auto is_operator_call = [](tref r) {
+		if (!r || !get(r).is(tau::ref)) return false;
+		const auto& c = get(r);
+		if (c.children_size() != 2 || !c[0].is(sym) || !c[1].is(ref_args)
+			|| c[1].children_size() != 1) return false;
+		const std::string name = c[0].get_string();
+		return name == "neg" || name == "abs";
+	};
+	// the arguments (ref_arg) of such calls, entered so far
+	std::unordered_set<tref> operator_args;
 	// whether @p ref, a child of @p parent, is an operand that the width rule
 	// gives a width of its own: not the amount of a shift, which is a number
 	auto is_exact_operand = [&](tref ref, tref parent) {
-		if (!off_text || !parent || !get(ref).is(bf)) return false;
+		if (!parent || !get(ref).is(bf)) return false;
+		if (arith_overflow_off && operator_args.contains(parent))
+			return true;
+		if (!off_text) return false;
 		const auto& p = get(parent);
 		return is_exact_op(p) && !((p.is(bf_shl) || p.is(bf_shr))
 			&& p.children_size() == 2 && p[1].get() == ref);
@@ -1281,6 +1298,12 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 				= second_order::applied_variable<node>(m); f
 				&& get(f).has_child() && get(f)[0].is(var_name)
 				&& in_scope(bound, get(f)[0].get_string())) return true;
+			if (is_operator_call(m)) {
+				if (arith_overflow_off) return true;
+				for (tref c : n[1][0].children())
+					todo.push_back({ c, bound.size() });
+				continue;
+			}
 			if (n.is(ref_args)) continue;
 			if (n.is(variable) && n.has_child()) {
 				const auto& c = n[0];
@@ -1651,6 +1674,8 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 		if (inc_indent(nt)) indented.insert(ref);
 		if (pretty_printer_all_types && is_atom(nt))
 			atom_typed.push_back(carries_type(ref));
+		if (is_operator_call(ref))
+			operator_args.insert(t[1].first());
 		if (const bool operand = is_exact_operand(ref, parent);
 			operand || is_atom(nt) || ref == scalar_root)
 		{
@@ -1728,7 +1753,7 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 						if (parent && parent == def_head
 							&& !def_head_done)
 							++in_def_head;
-						else ++in_call;
+						else if (!is_operator_call(parent)) ++in_call;
 						break;
 			case constraint:
 			case subtype:
@@ -2407,7 +2432,8 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 				}
 				// (an operand of the width rule is a scope as the operand
 				// of a cast is)
-				const bool exact = off_text && is_exact_op(d);
+				const bool exact = (off_text && is_exact_op(d))
+					|| (arith_overflow_off && is_operator_call(m));
 				if (!in_cast && (d.is(ba_constant) || d.is(typed)
 					|| d.is(bf_cast) || exact || (d.is(variable)
 						&& d.has_child() && d[0].is(io_var))))
@@ -2484,7 +2510,7 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 							--in_def_head;
 							def_head_done = true;
 						}
-						else --in_call;
+						else if (!is_operator_call(parent)) --in_call;
 						break;
 			case bf_min:
 			case bf_float_op: {
