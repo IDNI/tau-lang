@@ -103,11 +103,32 @@ much, until one is done.
 **When a game is large, a neighbour may answer.** If a *stronger* formula is won, so
 is the formula, by the same program; if a *weaker* one is lost, so is the formula.
 `G q` for `p R q` is stronger, `F q` for `p U q` is weaker, and such a formula often
-has a tiny game. The search spends a fixed share of the work on neighbours and the
+has a tiny game. Two neighbours are asked first, also when the formula's own game is
+made but has more than 64 vertices and theirs is at most half as large: every goal met
+at once (`q` for `p U q`), and every wait allowed to last for ever (`p W q`). Neither
+has a state for what is still waited for. After them the search changes one operator at
+a time. It spends a fixed share of the work on neighbours and the
 rest on the formula itself, so it costs at most a constant factor and every answer
 is exact. A program found this way may do more than was asked. For a program the
 formula's own game therefore gets 64 times more work before a neighbour is tried
-than for a verdict.
+than for a verdict, and is played whatever its size once it is made.
+
+**A step tests the goals it meets one after the other.** Of n goals a step can meet
+any set, and an edge for each set would be 2^n of them. What the game needs is only
+which goal the play waits for next (the leaf of the Zielonka tree), so each vertex
+asks for the goals in the order its leaf does and has one edge for each outcome.
+
+**A stream that one value decides is played at that value.** In `G (i1[t] = 1 ->
+F (o1[t] = 1))` the environment loses nothing by playing `i1[t] = 1` at every step,
+so the same player wins `G F (o1[t] = 1)`, which has no state for a pending
+request; with n requests that is a state for each set of them. The rule asks for an
+input (for a verdict also an output) with one value that is the worst (the best) in
+*all* the comparisons that read it, each of them of this stream alone. `ltlsynt`
+does the same with propositions; here two comparisons of one stream depend on each
+other, so a solver is asked whether the value exists. The comparisons are decided
+when the formula is lowered, not in its text: a clause starts at its deepest
+lookback, and a read that is gone would move that start. A program found so
+answers requests that were not made, so its own game is tried first here too.
 
 **Work is counted, never timed.** The choice between descriptions, neighbours and
 orders depends on the formula alone, so the same specification gives the same

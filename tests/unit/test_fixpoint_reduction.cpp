@@ -395,11 +395,13 @@ struct game {
 		solve(clauses(s));
 	}
 	// where the game takes more than so much work, one with the same winner
-	game(const spec& s, int longest, size_t work) : r(l, longest, work) {
+	game(const spec& s, int longest, size_t work, size_t small = 64)
+		: r(l, longest, work)
+	{
 		arena = r.game(clauses(s), [&](const reduced_arena& a) {
 			arena = a;
 			return std::optional<bool>(realizable(*this));
-		});
+		}, [](size_t) { return std::optional<reduced_arena>(); }, small);
 		if (l.before_start) arena.reset();
 	}
 	// the operands of the conjunctions and disjunctions on top, each asked at
@@ -1397,6 +1399,32 @@ TEST_SUITE("the size of the game") {
 			" (! (T (F p) (R (! p) (! p))))) (S (-> (G (O p))"
 			" (T (O (! p)) (F i))) (S (R (O i) (H (! i)))"
 			" (F (S q (! i))))))") < 10);
+	}
+	// a step of n goals has n ways to go on, not one for each set of them
+	TEST_CASE("goals that recur do not multiply") {
+		std::string goals = "p";
+		for (int k = 0; k < 6; ++k)
+			goals = "(& (G (F (& p i@" + std::to_string(k + 1)
+				+ "))) (& (G (F (& (! p) q@" + std::to_string(k + 1)
+				+ "))) " + goals + "))";
+		const game g(goals);
+		REQUIRE(g.arena);
+		size_t edges = 0;
+		for (const auto& v : g.arena->v)
+			edges = std::max(edges, v.edges.size());
+		CHECK(edges < 40);
+	}
+	// goals the system can meet at once need no state for what is pending
+	TEST_CASE("goals met at once need no memory of the requests") {
+		const std::string requests = "(& (G (-> i (F q)))"
+			" (& (G (-> (& i@1 (! i)) (F (& q p))))"
+			" (& (G (-> (& i@2 i) (F p)))"
+			" (G (-> (& i@3 (! i@1)) (F (& q (| p i@1))))))))";
+		CHECK(vertices(requests) > 64);
+		const game g(conjuncts(parse(requests)), 64, reduction::verdict_work);
+		REQUIRE(g.arena);
+		CHECK(g.arena->v.size() <= 12);
+		CHECK(realizable(g));
 	}
 	TEST_CASE("weak untils and their negations do not multiply") {
 		CHECK(vertices("(F (! (| (| (U (| p (! p)) i) (W (! p) (! p)))"

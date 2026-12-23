@@ -1523,9 +1523,13 @@ hard in the worst case. Where the game of a formula nested deep grows large,
 Tau also tries simpler formulas, over infinite traces: a stronger one, such as
 `G q` for `p R q`, that the system can win, or a weaker one, such as `F q` for
 `p U q`, that it cannot. Each settles the answer, and a program for the
-stronger one is a program for the formula: `run` and `gen` may then use one that
+stronger one is a program for the formula. So is a program for the formula with an
+input kept at the value that is the worst for the system, where there is one:
+`G (i1[t] = 1 -> F (o1[t] = 1))` is won as `G F (o1[t] = 1)` is, whatever `i1` does.
+`run` and `gen` may then use one that
 does more than the formula asks, the same one every time unless a limit you set
-(`memory-limit`, `bv-solve-timeout`) cuts a way of finding it short. No size
+(`memory-limit`, `bv-solve-timeout`) cuts a way of finding it short. They look for a
+program that follows the inputs first, and say so when they take one that does not. No size
 makes Tau give up. Only the `time-limit` and `memory-limit` you set stop a
 command.
 

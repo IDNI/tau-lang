@@ -4,6 +4,25 @@
 # the same as ltlsynt's on the propositional formula (noted beside each case).
 #
 
+# a game has no vertex for each set of requests: ten of them, one grant a step
+set(_requests "")
+foreach(k RANGE 1 10)
+	string(APPEND _requests " && G ((i${k}[t]:bv[1] = 1) -> F (o${k}[t]:bv[1] = 1))")
+	foreach(j RANGE 1 ${k})
+		if(j LESS k)
+			string(APPEND _requests " && G (o${k}[t] & o${j}[t] = 0)")
+		endif()
+	endforeach()
+endforeach()
+string(SUBSTRING "${_requests}" 4 -1 _requests)
+add_repl_test(fixpoint_route-ten_requests
+	"realizable ${_requests}" ": T")
+# the same input asks for the second grant and forbids it
+add_repl_test(fixpoint_route-ten_requests_and_a_ban
+	"realizable ${_requests} && G ((i2[t]:bv[1] = 1) -> (o2[t]:bv[1] = 0))"
+	": F")
+unset(_requests)
+
 # the arbiter of the README: the assumption makes it realizable
 add_repl_test(fixpoint_route-arbiter
 	"realizable (((G !(i1[t]:bv[1] = 1 && i2[t]:bv[1] = 1))) -> ((G (i1[t] = 1 -> o1[t]:bv[1] = 1)) && (G (i2[t] = 1 -> o1[t] = 0))))"

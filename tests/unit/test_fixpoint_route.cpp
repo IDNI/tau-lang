@@ -829,6 +829,19 @@ TEST_SUITE("fixpoint route: runs") {
 		CHECK(met);
 	}
 
+	// a program that answers each request by itself has a state for each set
+	// of them
+	TEST_CASE_FIXTURE(own_session, "one output for many requests") {
+		std::string s = "(always sometimes o1[t]:tau = 0)";
+		for (int k = 1; k <= 8; ++k)
+			s += " && (always (i" + std::to_string(k) + "[t]:sbf = 1 ->"
+				" sometimes o1[t] = 1))";
+		std::shared_ptr<data_game_strategy<node_t>> strategy;
+		CHECK(strategy_of((s + ".").c_str(), strategy)
+			== fixpoint_verdict::realizable);
+		CHECK(strategy);
+	}
+
 	// the guarantee holds up to the step that breaks the assumption
 	TEST_CASE_FIXTURE(own_session, "an assumption the inputs break") {
 		auto o1 = run_o1("(always i1[t]:tau = 1) -> (always"
