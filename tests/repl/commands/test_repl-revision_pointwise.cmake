@@ -1806,16 +1806,38 @@ asks_for_a_change(until_with_a_program_from_step_0
 
 # Such an update is still 0 when no run gives it a program, as nobody makes the input i2
 # 1, and 1 when every program meets it. o7 and o9 ask that of it.
-foreach(_value "0|7|(F (o1[t]:bv[1] != o1[t-1]:bv[1])) && G (i2[t]:bv[1] = 1)"
-	"1|9|(F (o1[t]:bv[1] != o1[t-1]:bv[1])) <or> G (o1[t]:bv[1] = o1[t-1]:bv[1])")
-	string(REGEX REPLACE "^([01])\\|([79])\\|(.*)$" "\\1" _is "${_value}")
-	string(REGEX REPLACE "^([01])\\|([79])\\|(.*)$" "\\2" _out "${_value}")
-	string(REGEX REPLACE "^([01])\\|([79])\\|(.*)$" "\\3" _update "${_value}")
+# No run gives a program to one that wants a change again and again, or a change after
+# its first step, where o1 is to be 0, nor to one that wants a change and none.
+set(_o1_differs "o1[t]:bv[1] != o1[t-1]:bv[1]")
+foreach(_value "0|7|(F (${_o1_differs})) && G (i2[t]:bv[1] = 1)"
+	"1|9|(F (${_o1_differs})) <or> G (o1[t]:bv[1] = o1[t-1]:bv[1])"
+	"0_for_ever|7|(G (F (${_o1_differs}))) && G (o1[t]:bv[1] = 0)"
+	"0_after_its_first_step|7|(F ([t > 0] && ${_o1_differs})) && G (o1[t]:bv[1] = 0)"
+	"0_and_for_none|7|(F (${_o1_differs})) && G (o1[t]:bv[1] = o1[t-1]:bv[1])")
+	string(REGEX REPLACE "^([01a-z_]+)\\|([79])\\|(.*)$" "\\1" _is "${_value}")
+	string(REGEX REPLACE "^([01a-z_]+)\\|([79])\\|(.*)$" "\\2" _out "${_value}")
+	string(REGEX REPLACE "^([01a-z_]+)\\|([79])\\|(.*)$" "\\3" _update "${_value}")
 	string(REPLACE "<or>" "||" _update "${_update}")
 	add_multiline_repl_test(revision_pointwise-asks_for_a_change_and_is_${_is}
 		"o${_out}\\[0\\] := 1\n"
 		STDIN "run 1 steps G (u[t]:tau = i0[t]:tau) && G (o7[t]:bv[1] = 1 <-> i0[t]:tau = 0) && G (o9[t]:bv[1] = 1 <-> i0[t]:tau = 1) && G (o6[t]:bv[1] = i2[t]:bv[1])\\n${_update}\\n1\\nq\\nq\\n"
 		FAIL_REGEX "Error|Assertion|Aborted" REQUIRES bv)
+endforeach()
+
+# A choice between that change and a side which has a program from step 0 but none after
+# o4 = 0: o4 is to be 1 and as before. Only the change is left, so o2 = 1 1 0 0 0. The
+# side with the change was dropped, as it has no program from step 0, and nothing changed.
+set(_o4_stays "G (o4[t]:bv[1] = 1 && o4[t]:bv[1] = o4[t-1]:bv[1])")
+foreach(_choice "formula|((F (${_changes})) && ${_o2_0}) <or> ${_o4_stays}"
+	"union|{ (F (${_changes})) && ${_o2_0} }:tau <one> { ${_o4_stays} }:tau")
+	string(REGEX REPLACE "^([a-z]+)\\|(.*)$" "\\1" _form "${_choice}")
+	string(REGEX REPLACE "^([a-z]+)\\|(.*)$" "\\2" _update "${_choice}")
+	string(REPLACE "<or>" "||" _update "${_update}")
+	string(REPLACE "<one>" "|" _update "${_update}")
+	add_multiline_repl_test(revision_pointwise-asks_for_a_change_or_what_cannot_start_${_form}
+		"o2\\[1\\] := 1\n.*o2\\[2\\] := 0\n.*o2\\[3\\] := 0\n.*o2\\[4\\] := 0\n"
+		STDIN "run 5 steps G (u[t]:tau = i1[t]:tau) && G (o2[t]:bv[1] = 1) && G (o4[t]:bv[1] = 0) && G (o3[t]:bv[1] = i3[t]:bv[1])\\nF\\n1\\n${_update}\\n1\\nF\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+		FAIL_REGEX "o4\\[[0-4]\\] := 1|no update was performed|not applied|Error|Assertion|Aborted" REQUIRES bv ltlsynt)
 endforeach()
 
 # --- a rule with a name beside one that reads ahead --------------------------

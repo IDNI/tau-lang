@@ -2006,26 +2006,89 @@ static tref formula_after_any_run(tref fm, bool more) {
 	return once ? fm : tau::_F();
 }
 
-// The same for an expression over specifications: its value over their bounds, a
-// complement over the opposite one.
+// The set the expression @p e writes, with each specification S in it replaced by
+// @p leaf(S, m). m says whether a larger S makes the set larger (@p more: whether the
+// set is to be larger itself), as below no complement or below two. nullopt when
+// @p leaf gives none for one of them.
 template <typename... BAs>
-static tau_ba<BAs...> set_after_any_run(
-	const program_set_expr<typename tau_ba<BAs...>::node>& e, bool more)
+static std::optional<tau_ba<BAs...>> set_with_leaves(
+	const program_set_expr<typename tau_ba<BAs...>::node>& e, bool more,
+	const std::function<tref(tref, bool)>& leaf)
 {
 	using node = typename tau_ba<BAs...>::node;
 	using kind = typename program_set_expr<node>::kind;
-	auto bound = [&](size_t i, bool m) {
-		return set_after_any_run<BAs...>(e.args[i], m); };
-	switch (e.op) {
-	case kind::complement: return ~bound(0, !more);
-	case kind::intersection: return bound(0, more) & bound(1, more);
-	case kind::set_union: return bound(0, more) | bound(1, more);
-	case kind::symmetric_difference:
-		return (bound(0, more) & ~bound(1, !more))
-			| (bound(1, more) & ~bound(0, !more));
-	default: return tau_ba<BAs...>(
-		formula_after_any_run<node>(e.spec, more));
+	if (e.op != kind::complement && e.op != kind::intersection
+		&& e.op != kind::set_union && e.op != kind::symmetric_difference)
+	{
+		tref fm = leaf(e.spec, more);
+		if (!fm) return std::nullopt;
+		return tau_ba<BAs...>(fm);
 	}
+	auto a = set_with_leaves<BAs...>(e.args[0],
+		e.op == kind::complement ? !more : more, leaf);
+	if (!a) return std::nullopt;
+	if (e.op == kind::complement) return ~*a;
+	auto b = set_with_leaves<BAs...>(e.args[1], more, leaf);
+	if (!b) return std::nullopt;
+	if (e.op == kind::intersection) return *a & *b;
+	if (e.op == kind::set_union) return *a | *b;
+	auto less_a = set_with_leaves<BAs...>(e.args[0], !more, leaf);
+	auto less_b = set_with_leaves<BAs...>(e.args[1], !more, leaf);
+	if (!less_a || !less_b) return std::nullopt;
+	return (*a & ~*less_b) | (*b & ~*less_a);
+}
+
+// Whether @p x, which is 0 (1 with @p one) from step 0, is 0 (1) as an update too,
+// whatever the run played before. It is when it is so with free steps before it
+// (after_free_steps), as many as it looks back: a program that has an update after some
+// outputs can play these outputs first. An input played before is no choice of a
+// program, so where one is read back only the bounds of formula_after_any_run say it,
+// except that a specification every trace meets is met after every run. False too
+// when neither decides it.
+template <typename... BAs>
+static bool same_after_any_run(const tau_ba<BAs...>& x, bool one) {
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	const bool expression = is_expression(x);
+	std::optional<program_set_expr<node>> written;
+	if (expression) {
+		auto spelled = with_calls_expanded(x);
+		if (!spelled.has_value() || !is_expression(spelled.value()))
+			return false;
+		auto e = program_set_of_term<node>(
+			element_term_tree(spelled.value()));
+		if (!e.has_value()) return false;
+		written.emplace(std::move(e.value()));
+	}
+	const tref main = expanded_main(x);
+	auto holds = [&](const std::function<tref(tref, bool)>& leaf) {
+		std::optional<tau_ba<BAs...>> set;
+		if (expression) {
+			if (auto v = set_with_leaves<BAs...>(*written, !one, leaf); v)
+				set.emplace(*v);
+		} else if (tref fm = leaf(main, !one)) set.emplace(fm);
+		if (!set) return false;
+		auto v = one ? set->is_one() : set->is_zero();
+		return v.has_value() && v.value();
+	};
+	int_t back = 0;
+	bool reads_input_back = false;
+	for (tref v : tau::get(resolve_io_vars<node>(
+		*definitions<node>::instance().get_io_context(), main))
+			.select_top(is_child<node, tau::io_var>))
+	{
+		const int_t k = is_io_initial<node>(v)
+			? -get_io_time_point<node>(v) : get_io_var_shift<node>(v);
+		if (k <= 0) continue;
+		back = std::max(back, k);
+		reads_input_back = reads_input_back
+			|| io_var_direction<node>(tau::trim(v)) != 2;
+	}
+	if ((!reads_input_back || (one && !expression))
+		&& holds([&](tref spec, bool) {
+			return after_free_steps<node>(spec, back); })) return true;
+	return holds([](tref spec, bool more) {
+		return formula_after_any_run<node>(spec, more); });
 }
 
 // Whether @p x is 0 or 1 from step 0 only because something it asks for once can be
@@ -2036,14 +2099,19 @@ static tau_ba<BAs...> set_after_any_run(
 // `(F (o1[t] != o1[t-1])) && G (o1[t] = 0)` is met at once, and from step 0 it has no
 // program. So such a value is read by its normalization alone too (read_with_run), or
 // the update would be 0 and be dropped. A value that is 0 or 1 whatever the run played
-// (formula_after_any_run) is not: a program that asks whether an update is 0 is told
-// so. A decision that fails here is made again, and reported, by the step that reads
-// the value.
+// (same_after_any_run) is not: a program that asks whether an update is 0 is told so.
+// Of any other value, normalize_tau drops the paths that are 0 from step 0, so it is
+// read by its normalization alone too when one of them is not 0 after every run. A
+// path that reads an input is never dropped. A decision that fails here is made again,
+// and reported, by the step that reads the value.
 template <typename... BAs>
 static bool goal_looks_back(const tau_ba<BAs...>& x) {
 	using node = typename tau_ba<BAs...>::node;
 	using tau = tree<node>;
 	if (!x.nso_rr.main) return false;
+	auto can_be_met_before = [](tref fm) {
+		return get_max_shift<node>(tau::get(fm).select_top(
+			is_child<node, tau::io_var>)) > 0 && holds_goal<node>(fm); };
 	const tref main = expanded_main(x);
 	if (get_max_shift<node>(tau::get(main).select_top(
 		is_child<node, tau::io_var>)) <= 0) return false;
@@ -2055,21 +2123,34 @@ static bool goal_looks_back(const tau_ba<BAs...>& x) {
 				|| tau::get(n).is(tau::bf_xor); }))) return false;
 	for (const bool one : { false, true }) {
 		auto from_step_zero = one ? x.is_one() : x.is_zero();
-		if (!from_step_zero.has_value() || !from_step_zero.value()) continue;
-		std::optional<tau_ba<BAs...>> bound;
-		if (expression) {
-			auto spelled = with_calls_expanded(x);
-			if (!spelled.has_value() || !is_expression(spelled.value()))
-				return true;
-			auto e = program_set_of_term<node>(
-				element_term_tree(spelled.value()));
-			if (!e.has_value()) return true;
-			bound.emplace(set_after_any_run<BAs...>(e.value(), !one));
-		} else bound.emplace(formula_after_any_run<node>(main, !one));
-		auto always = one ? bound->is_one() : bound->is_zero();
-		return !always.has_value() || !always.value();
+		if (from_step_zero.has_value() && from_step_zero.value())
+			return !same_after_any_run(x, one);
 	}
-	return false;
+	if (expression) {
+		for (tref c : tau::get(element_term_tree(x)).select_all(
+			[](tref n) { return tau::get(n).is_ba_constant(); }))
+		{
+			const auto& tc = tau::get(c);
+			if (!is_spec_type<node>(tc.get_ba_type())) continue;
+			auto cst = tc.get_ba_constant();
+			if (auto* e = std::get_if<tau_ba<BAs...>>(&cst);
+				e && goal_looks_back(*e)) return true;
+		}
+		return false;
+	}
+	auto normal = normalizer_keeping_parts<node>(main);
+	if (!normal.has_value()) return false;
+	trefs paths;
+	for (tref path : expression_paths<node>(normal.value()))
+		paths.push_back(path);
+	return paths.size() > 1 && std::ranges::any_of(paths, [&](tref path) {
+		if (!can_be_met_before(path) || atom_has_any_input<node>(path))
+			return false;
+		const tau_ba<BAs...> side(path);
+		auto from_step_zero = side.is_zero();
+		return from_step_zero.has_value() && from_step_zero.value()
+			&& !same_after_any_run(side, false);
+	});
 }
 
 // Adds to @p sides the elements whose union the expression @p x is, none when
