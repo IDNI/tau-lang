@@ -6833,15 +6833,26 @@ static tref fixed_steps_asked_until_played(tref fm, const int_t from,
 		: rewriter::replace<node>(fm, statements);
 }
 
+// What the conjunct @p c of an always statement asks at step @p u: its time
+// constraints decided there, and what they leave out gone.
+template <NodeType node>
+static tref asked_at_step(tref c, const int_t u) {
+	use_hooks_guard<node> hooks_on(true);
+	return tree<node>::reget(decide_time_constraints<node>(c, u));
+}
+
 // @p fm, a specification asked from step @p from on, with the first steps of each
 // conjunct of its always statements that looks back written out at the values the
 // run played (@p played puts them in): `o1[t] = i2[t-1]` from step 2 on, after i2[1] =
 // 1, as `o1[2] = 1 && (o1[t] = i2[t-1] || [t < 3])`. The two say the same after that
-// history. nullptr when nothing looks back, a goal does, a statement nests a
-// temporal operator, a value is missing, or a first step cannot hold.
+// history. An input the run did not read then, as nothing depended on it, sets
+// @p unknown: the conjunct is asked for every value of it, where an output can
+// answer them all, and not at that step otherwise, which @p left_out says. nullptr
+// when nothing looks back, a goal does, a statement nests a temporal operator, the
+// value of an output is missing, or a first step cannot hold.
 template <NodeType node>
 static tref first_steps_written_out(tref fm, const int_t from,
-	const auto& played)
+	const auto& played, bool& unknown, trefs& left_out)
 {
 	using tau = tree<node>;
 	auto lookback = [](tref n) {
@@ -6860,19 +6871,44 @@ static tref first_steps_written_out(tref fm, const int_t from,
 		::idni::tau_lang::gather_top_conjuncts<node>(body, cs);
 		for (tref c : cs) {
 			const int_t k = lookback(c);
-			if (k == 0) { out.push_back(c); continue; }
+			// one its time constraints leave out there says nothing then
+			bool asked = false;
+			for (int_t u = from; !asked && u < from + k; ++u)
+				asked = !tau::get(asked_at_step<node>(c, u)).equals_T();
+			if (!asked) { out.push_back(c); continue; }
+			changed = true;
 			for (int_t u = from; u < from + k; ++u) {
-				auto at = tau_lang::update_to_time_point<node>(
-					decide_time_constraints<node>(c, u), u);
+				const tref here = asked_at_step<node>(c, u);
+				if (tau::get(here).equals_T()) continue;
+				auto at = tau_lang::update_to_time_point<node>(here, u);
 				if (!at.has_value()) return nullptr;
 				tref step = played(at.value());
 				if (tau::get(step).equals_T()) continue;
 				if (tau::get(step).equals_F()) return nullptr;
+				bool missing = false;
 				for (tref v : tau::get(step).select_top(
 					is_child<node, tau::io_var>))
-						if (is_io_initial<node>(v)
-							&& get_io_time_point<node>(v) < from)
-								return nullptr;
+				{
+					if (!is_io_initial<node>(v)
+						|| get_io_time_point<node>(v) >= from) continue;
+					if (!tau::get(v).is_input_variable()) return nullptr;
+					step = build_wff_all<node>(v, step, false);
+					missing = true;
+				}
+				if (missing) {
+					auto n = normalize_non_temp<node>(step);
+					if (!n.has_value() || tau::get(n.value()).find_top(
+						is_quantifier<node>)) return nullptr;
+					step = n.value();
+					unknown = true;
+					// F: no output answers every value, so the step is
+					// not asked of this conjunct
+					if (tau::get(step).equals_F()) {
+						left_out.push_back(c);
+						continue;
+					}
+					if (tau::get(step).equals_T()) continue;
+				}
 				out.push_back(step);
 			}
 			out.push_back(tau::build_wff_or(c, tau::build_wff_ctn_lt(
@@ -6880,7 +6916,6 @@ static tref first_steps_written_out(tref fm, const int_t from,
 				tau::get_num(static_cast<size_t>(from + k)))));
 		}
 		st = tau::build_wff_always(build_wff_and<node>(out));
-		changed = true;
 	}
 	return changed ? build_wff_and<node>(statements) : nullptr;
 }
@@ -12754,23 +12789,51 @@ result<typename interpreter<node>::update_plan>
 		const assignment<node> played = played_before(g);
 		const bool zero_before_start = (int_t)g.depth > (int_t)time_point
 			&& !decide_missing_reads_(fm).second;
-		// how far back @p fm reads each stream; a read ahead moves the
-		// statement that holds it, so nothing is known of its reads then
-		std::map<std::string, int_t> reads;
+		// the steps before this one @p fm reads each stream at: those a
+		// conjunct of an always statement reads where its time constraints
+		// ask it, else each as far back as the statement reads. A read ahead
+		// moves the statement that holds it, so nothing is known then.
+		std::set<std::string> names;
+		std::set<std::pair<std::string, int_t>> read;
 		bool ahead = false;
 		for (tref v : tau::get(fm).select_all(
 			is_child<node, tau::io_var>))
 		{
 			if (tau::get(v).find_top(is<node, tau::fwd_shift>))
 				ahead = true;
-			int_t& back = reads[get_var_name<node>(v)];
-			back = std::max(back, get_io_var_shift<node>(v));
+			names.insert(get_var_name<node>(v));
+		}
+		auto io_vars_of = [](tref n) { return tau::get(n).select_all(
+			is_child<node, tau::io_var>); };
+		trefs statements_of_fm;
+		::idni::tau_lang::gather_top_conjuncts<node>(fm, statements_of_fm);
+		for (tref st : statements_of_fm) {
+			if (!tau::get(st).child_is(tau::wff_always)
+				|| goal_body_nests_temporal<node>(tau::trim2(st)))
+			{
+				for (tref v : io_vars_of(st))
+					for (int_t k = 1; k <= get_io_var_shift<node>(v); ++k)
+						read.emplace(get_var_name<node>(v),
+							(int_t)time_point - k);
+				continue;
+			}
+			trefs cs;
+			::idni::tau_lang::gather_top_conjuncts<node>(
+				tau::trim2(st), cs);
+			for (tref c : cs)
+				for (int_t u = 0; u < get_max_shift<node>(io_vars_of(c));
+					++u)
+						for (tref v : io_vars_of(
+							asked_at_step<node>(c, u)))
+								if (get_io_var_shift<node>(v) > u)
+									read.emplace(get_var_name<node>(v),
+										(int_t)time_point + u
+										- get_io_var_shift<node>(v));
 		}
 		const unread_step unread = [&](const std::string& name, int_t at) {
 			if (at < 0 && zero_before_start) return true;
-			auto it = reads.find(name);
-			return !ahead && it != reads.end()
-				&& (int_t)time_point - at > it->second;
+			return !ahead && names.contains(name)
+				&& !read.contains({ name, at });
 		};
 		return comp ? comp->prior_values(g, played, (int_t)time_point,
 				unread)
@@ -12899,6 +12962,10 @@ result<typename interpreter<node>::update_plan>
 	// Per candidate, the choices left of the bits it brings (the side of a
 	// union, a membership): not those its game was lost with.
 	subtree_map<node, tref> choices_left;
+	// the candidates first_steps_written_out gave
+	std::unordered_set<tref> written_out;
+	// what each of them does not ask at a first step
+	std::unordered_map<tref, trefs> not_asked;
 	for (size_t ci = 0;; ++ci) {
 		// every candidate so far is refuted: the revision by the next
 		// update clause comes before the update alone (an undecided
@@ -12920,26 +12987,41 @@ result<typename interpreter<node>::update_plan>
 					+ static_cast<std::ptrdiff_t>(ci), std::move(c));
 			}
 		}
-		// a copy: a candidate may be inserted after this one
-		const candidate cand = candidates[ci];
 		// A candidate that looks back is asked again with its first steps
 		// written out at the values played, right after it, so only when it
 		// was refused: the game from the values already played is called
-		// lost where some other history loses it.
-		if (tref written = time_point == 0 ? nullptr
-				: first_steps_written_out<node>(played(cand.fm),
-					(int_t)time_point, played);
-			written && seen.insert(written).second)
-		{
-			candidate c = cand;
-			c.fm = written;
-			c.base.clear();
-			c.running.clear();
-			if (update_alone.contains(cand.fm)) update_alone.insert(written);
-			candidates.insert(candidates.begin()
-				+ static_cast<std::ptrdiff_t>(ci + 1), std::move(c));
+		// lost where some other history loses it. Where the run has no value
+		// of an input it reads, that comes first: the candidate itself would
+		// restart, and ask nothing at its first steps.
+		if (time_point > 0 && !written_out.contains(candidates[ci].fm)) {
+			const tref looks_back = candidates[ci].fm;
+			bool unknown = false;
+			trefs left_out;
+			tref written = first_steps_written_out<node>(played(looks_back),
+				(int_t)time_point, played, unknown, left_out);
+			if (written && seen.insert(written).second) {
+				written_out.insert(written);
+				if (!left_out.empty())
+					not_asked.emplace(written, std::move(left_out));
+				candidate c = candidates[ci];
+				c.fm = written;
+				c.base.clear();
+				c.running.clear();
+				if (update_alone.contains(looks_back))
+					update_alone.insert(written);
+				candidates.insert(candidates.begin()
+					+ static_cast<std::ptrdiff_t>(unknown ? ci : ci + 1),
+					std::move(c));
+			}
 		}
+		// a copy: a candidate may be inserted after this one
+		const candidate cand = candidates[ci];
 		tref given = cand.fm;
+		if (auto it = not_asked.find(given); it != not_asked.end())
+			r.info("a statement of the revised specification reads a step "
+				"the run has no value of; it asks nothing at that step",
+				{{label::value, truncate_for_message(hidden_free_text<node>(
+					build_wff_and<node>(it->second)))}});
 		// The revision operator as one formula, refuted: a
 		// weaker candidate is no revision of the running part, and the
 		// run says so. Only when no operator is left to try: none after

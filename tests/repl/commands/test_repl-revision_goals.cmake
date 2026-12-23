@@ -393,3 +393,23 @@ foreach(_type bv[1] sbf)
 		STDIN "run 5 steps G(u[t] = i1[t]) && G([t > 0] -> o1[t]:${_type} = i2[t-1]:${_type}) && G(o9[t]:${_type} = i2[t]:${_type})\\nG([t = 0] -> o1[t]:${_type} = 0)\\n1\\nG([t = 0] -> o2[t]:${_type} = 1)\\n1\\nF\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
 		FAIL_REGEX "could not be decided|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
 endforeach()
+
+# o1 is the input of the step before, then i2, then an update that a data game plays.
+# An earlier update speaks of o2 at step 3, so a plan of the whole is made there.
+# Nothing depended on i1[2], so the run has no value of it, and step 3 is asked all the
+# same: o1 = i2. i2 is 0 at step 2 and 1 from there on, and i1 is 1.
+foreach(_type "bv[1]" "sbf")
+	string(REPLACE "[1]" "" _name "${_type}")
+	foreach(_case "a_union|{ G(o1[t]:${_type} = i2[t]:${_type}) }:tau @OR@ { G([t = 0] -> o1[t]:${_type} = 1) }:tau"
+		"a_constant|{ G(o1[t]:${_type} = i2[t]:${_type}) }:tau"
+		"a_union_about_o3|{ G(o3[t]:${_type} = 1) }:tau @OR@ { G(o3[t]:${_type} = 0) }:tau")
+		string(REPLACE "|" ";" _case "${_case}")
+		list(GET _case 0 _form)
+		list(GET _case 1 _update)
+		string(REPLACE "@OR@" "|" _update "${_update}")
+		add_multiline_repl_test(revision_goals-an_input_nothing_read_before_${_form}_${_name}
+			"o1\\[3\\] *:= [1T]\n.*o1\\[4\\] *:= [1T]\n.*o1\\[5\\] *:= [1T]\n"
+			STDIN "run 6 steps G(u[t] = i0[t]) && G([t > 0] -> o1[t]:${_type} = i1[t-1]:${_type})\\nG([t = 2] -> o2[t]:${_type} != i2[t]:${_type})\\n1\\nG(o1[t]:${_type} = i2[t]:${_type})\\n1\\n${_update}\\n0\\n1\\n1\\n1\\n1\\n1\\n1\\n1\\n1\\nq\\nq\\n"
+			FAIL_REGEX "o1\\[[3-5]\\] *:= [0F]|could not be decided|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
+	endforeach()
+endforeach()
