@@ -4120,7 +4120,8 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 			const tref v = *sat ? tau::_T() : tau::_F();
 			LOG_DEBUG << "Decided without a continuation: " << LOG_FM(v);
 #ifdef TAU_CACHE
-			// no continuation, so no reader of `head` may find it
+			// a T is no continuation, so no reader of `head` may find
+			// it (an F is one for both)
 			cache.emplace(cache_key(fm, continuation_use::verdict), v);
 #endif // TAU_CACHE
 			return r.with_value(v);
