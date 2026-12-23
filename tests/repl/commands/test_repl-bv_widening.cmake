@@ -94,6 +94,41 @@ add_repl_test(bv_widening-quotient_by_a_zero_variable_modular
 	"valid all x all y ((x:bv[3] / y:bv[3]) + {1}:bv[3] >= {1}:bv[3])" ": F"
 	REQUIRES bv)
 
+# Only a quotient by 0 is that value. A complement, a difference below 0 and a
+# shift by a variable take their value at the width of the atom, and a quotient
+# of one is exact.
+add_repl_test(bv_widening-quotient_of_a_complement_by_one
+	"valid all x:bv[8] (x' / {1}:bv[8] = x' + {0}:bv[8])" ": T"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-quotient_of_a_difference_by_one
+	"valid all x:bv[3] all y:bv[3] ((x - y) / {1}:bv[3] = (x - y) + {0}:bv[3])" ": T"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-quotient_of_a_shift_by_one
+	"valid all x:bv[3] all y:bv[3] ((x << y) / {1}:bv[3] = (x << y) + {0}:bv[3])" ": T"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-quotient_of_a_complement_by_a_variable
+	"valid all x:bv[3] all y:bv[3] (y != {1}:bv[3] || x' / y = x' + {0}:bv[3])" ": T"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-quotient_of_a_complement_by_zero
+	"valid all x:bv[3] all y:bv[3] (y != 0 || x' / y + {0}:bv[3] = {7}:bv[3] + {0}:bv[3])" ": T"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-quotient_of_a_quotient_by_zero
+	"valid all x:bv[3] all y:bv[3] ((x / y) / {0}:bv[3] = {7}:bv[3] + {0}:bv[3])" ": T"
+	FLAGS --bv-widening REQUIRES bv)
+
+# A side that is a variable by the laws of the algebra is stored to as that
+# variable is, and cuts the other side: 2 * 2 is 0 in y. A sum with 0 is
+# compared exactly: 4 is not 0.
+foreach(_same "y" "y | y" "y''" "y & 1" "min(y, y)" "y << 0")
+	string(MAKE_C_IDENTIFIER "${_same}" _id)
+	add_repl_test(bv_widening-side_that_is_a_variable-${_id}
+		"sat ex x:bv[2] ex y:bv[2] (x = {2}:bv[2] && y = 0 && x * {2}:bv[2] = (${_same}))"
+		": T" FLAGS --bv-widening REQUIRES bv)
+endforeach()
+add_repl_test(bv_widening-side_that_is_a_sum_with_0
+	"sat ex x:bv[2] ex y:bv[2] (x = {2}:bv[2] && y = 0 && x * {2}:bv[2] = y + {0}:bv[2])"
+	": F" FLAGS --bv-widening REQUIRES bv)
+
 # A shift amount of constants is read as its value: 1 << (1 + 1) is 4, and
 # x << (1 + 2) is 0 only for x = 0.
 add_repl_test(bv_widening-shift_by_a_constant_sum

@@ -719,6 +719,13 @@ add_repl_test(adt-stream_redeclaration-untyped-run
 	"type Point = {a: sbf, b: sbf}. p4:Point := in console. p4 := out console. run 1 step always p4[t] = 0"
 	"p4\\[0\\] := \\{ a: \"0\", b: \"0\" \\}"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|unsat|p4\\[0\\] := 0")
+# The same for a stream of a simple type: over bv[1] no value but 0 and 1 is
+# left. Declared without a type only, the stream has the default type.
+add_repl_test(adt-stream_redeclaration-untyped-keeps_bv
+	"o : bv[1] := out console. o := out console. sat G (o[t] != 0 && o[t] != 1)"
+	": F" REQUIRES bv)
+add_repl_test(adt-stream_declaration-untyped-default_type
+	"o := out console. sat G (o[t] != 0 && o[t] != 1)" ": T")
 add_multiline_repl_test(adt-stream_redeclaration-untyped-defs
 	"p5[.]a:untyped := out console"
 	"type Point = {a: sbf}"

@@ -25,6 +25,11 @@ uconst_bound(fex "sat (fex <:c>:sbf <:c>:sbf) = 1" "${_q}")
 uconst_bound(second_of_two "sat ex x:sbf, <:c>:sbf x = <:c>" "${_q}")
 uconst_bound(function_parameter "f(<:c>:sbf) := <:c>'." "${_d}")
 uconst_bound(definition_untyped "p(<:c>) := <:c> = 0." "${_d}")
+# without a type as well: `all <:c>` is no product of the letters a, l, l and <:c>
+uconst_bound(all_untyped "sat all <:c> <:c> = 0" "${_q}")
+uconst_bound(ex_untyped "sat ex <:c> <:c> = 0" "${_q}")
+uconst_bound(fex_untyped "n fex <:c> <:c>" "${_q}")
+uconst_bound(second_of_two_untyped "sat ex x, <:c> x = <:c>" "${_q}")
 uconst_bound(in_tau_constant "sat { ex <:c>:sbf <:c> != 0 }:tau != 0" "${_q}")
 uconst_bound(definition_in_tau_constant
 	"sat { p(<:c>:sbf) := <:c> = 0. p(0:sbf) }:tau != 0" "${_d}")
@@ -82,10 +87,10 @@ add_repl_test(uconst_bound-actual_argument
 	"p(x:sbf) := x = 0. sat p(<:c>:sbf) && <:c>:sbf != 0" ": F")
 add_repl_test(uconst_bound-subst_structural
 	"subst <:c>:sbf = 0 [<:c>:sbf / 1:sbf]" ": F")
-# An untyped <:c> after a quantifier keyword is no binder: the grammar keeps
-# constants out of quantified variables, so this is a product of variables.
-add_repl_test(uconst_bound-untyped_is_a_product
-	"nnf all <:c> x = 0" "all&<:c>&x = 0" FLAGS --charvar false)
+# Also where a word is a name of its own (charvar off): `all <:c> x` is no
+# product of `all`, <:c> and x.
+add_repl_test(uconst_bound-untyped_is_no_product
+	"nnf all <:c> x = 0" "${_q}" NO_FAIL_REGEX FLAGS --charvar false)
 
 # A constant under a compound argument of a head is refused with it: the
 # head p(<:c>') matched only the calls p(<:c>'), case by case. The refusal

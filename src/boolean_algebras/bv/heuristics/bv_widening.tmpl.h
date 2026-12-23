@@ -351,6 +351,58 @@ tref rebuild_bf_op(typename node::type nt, tref l, tref r, size_t wide_tid) {
 	return tau::get(tau::bf, tau::get_typed(nt, l, r, wide_tid));
 }
 
+/**
+ * @internal
+ * @brief Whether the value of a term, computed at the atom's width, can pass
+ * the largest value of the width `needed_width` gives it.
+ *
+ * A complement and a subtraction below 0 fill the atom's width, and a shift by
+ * a variable amount grows up to it. A quotient, a remainder and a right shift
+ * are no larger than their first operand, a minimum and a conjunction no
+ * larger than either operand. A cast is a boundary.
+ *
+ * @tparam node Tree node type.
+ * @param bf_node A term `needed_width` gives a width other than 0.
+ * @return `true` also where the amount of a shift cannot be read.
+ * @endinternal
+ */
+template <NodeType node>
+bool bv_value_can_pass_width(tref bf_node) {
+	using tau = tree<node>;
+	const tau& op = tau::get(bf_node)[0];
+	auto operand = [&op](size_t i) {
+		return bv_value_can_pass_width<node>(op.child(i));
+	};
+	switch (op.value.nt) {
+	case tau::variable:
+	case tau::ba_constant:
+	case tau::bf_t:
+	case tau::bf_f:
+	case tau::bf_cast:
+		return false;
+	case tau::bf_sub:
+	case tau::bf_neg:
+	case tau::bf_nand:
+	case tau::bf_nor:
+	case tau::bf_xnor:
+		return true;
+	case tau::bf_shl: {
+		auto known = bf_shl_amount_is_literal<node>(op);
+		return !known.has_value() || !known.value() || operand(0);
+	}
+	case tau::bf_parenthesis:
+	case tau::bf_div:
+	case tau::bf_mod:
+	case tau::bf_shr:
+		return operand(0);
+	case tau::bf_min:
+	case tau::bf_and:
+		return operand(0) && operand(1);
+	default:
+		return operand(0) || operand(1);
+	}
+}
+
 template <NodeType node>
 tref widen_term(tref bf_node, size_t base_w, size_t W) {
 	using tau = tree<node>;
@@ -389,8 +441,7 @@ tref widen_term(tref bf_node, size_t base_w, size_t W) {
 		if (!op.is(tau::bf_div)) return rebuilt;
 		// A quotient by 0 is the largest value of the dividend's width
 		// (needed_width gives `a / b` that width): at W it would be all
-		// ones of W. So the quotient is clamped to that value, which no
-		// quotient by another divisor exceeds.
+		// ones of W. Every other quotient is exact.
 		size_t widest = 0;
 		auto dividend = needed_width<node>(op.child(0), base_w, widest);
 		if (!dividend.has_value() || dividend.value() == 0
@@ -400,8 +451,18 @@ tref widen_term(tref bf_node, size_t base_w, size_t W) {
 		typename node::constant top = { normalize_bv(
 			make_bitvector_zero_extend(make_bitvector_top_elem(width),
 				W - width)) };
-		return rebuild_bf_op<node>(tau::bf_min, rebuilt,
-			tau::build_bf_ba_constant(top, wide_tid), wide_tid);
+		tref largest = tau::build_bf_ba_constant(top, wide_tid);
+		if (!bv_value_can_pass_width<node>(op.child(0)))
+			return rebuild_bf_op<node>(tau::bf_min, rebuilt, largest,
+				wide_tid);
+		// Here a quotient by another divisor can be larger, as `x' / {1}`
+		// is. `b / b` is 1, and all ones for b = 0, so the mask
+		// `largest | (b / b)'` is all ones, and `largest` for b = 0.
+		tref by_itself = rebuild_bf_op<node>(tau::bf_div, r, r, wide_tid);
+		return rebuild_bf_op<node>(tau::bf_and, rebuilt,
+			rebuild_bf_op<node>(tau::bf_or, largest,
+				rebuild_bf_op<node>(tau::bf_neg, by_itself, nullptr,
+					wide_tid), wide_tid), wide_tid);
 	}
 	}
 }

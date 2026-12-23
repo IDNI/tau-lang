@@ -739,9 +739,14 @@ struct formula_regions {
 // (code_regions::quantify_step), so the positions that are none form a
 // part of the game no play from a window enters.
 //
-// Bit b of stream s at step t-k is variable b * block() + k * S + s, S the
-// number of streams: the same bit of every value sits in one layer, so an
-// equality of two values stays small in the BDD. The relations follow the
+// Bit b of stream s at step t-k is variable b * block() + s * (depth + 1) + k:
+// the same bit of every value sits in one layer, so an equality of two values
+// stays small in the BDD, and the steps of one stream sit side by side in it.
+// "Every output keeps its value", o_i[t] = o_i[t-1] for n outputs, then has
+// about 3 n nodes; with all streams of one step before those of the next it has
+// 2^n. The unknown bits of a move are those of step t alone, in the order of the
+// streams, so the values a move takes (pick) do not depend on where the steps
+// before stand. The relations follow the
 // bits, ordered by the step of their more recent point first. Reading a
 // region of the next step at the current one renames each variable to the
 // same bit, or the same relation, one step closer (shift).
@@ -893,7 +898,7 @@ struct code_window {
 	// The variable of bit b of stream s at step t-k.
 	uint32_t var(size_t s, size_t k, size_t b) const {
 		const size_t layer = highest_first ? max_width - 1 - b : b;
-		return (uint32_t)(layer * block() + k * streams.size() + s);
+		return (uint32_t)(layer * block() + s * (depth + 1) + k);
 	}
 	// The number of code bit variables; the relation variables follow.
 	uint32_t code_vars() const { return (uint32_t)(max_width * block()); }
@@ -4510,7 +4515,7 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 		std::vector<std::pair<size_t, size_t>> out;
 		if (x < w.code_vars()) {
 			const size_t at = x % w.block();
-			out.emplace_back(at % S, at / S);
+			out.emplace_back(at / (d + 1), at % (d + 1));
 		} else if (x < w.cond_var(0)) {
 			// a condition on the constants reads no slot
 			auto [p, q] = w.rel_points[(x - w.code_vars()) / 2];

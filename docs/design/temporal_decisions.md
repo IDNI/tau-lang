@@ -85,6 +85,14 @@ is read once for a whole game. Reading a comparison may ask one normalization fo
 value, and a game with one grant a step has hundreds of labels over the same few
 comparisons: reading each label by itself took longer than building the temporal game.
 
+In the diagram the steps of one stream stand side by side, bit by bit. The usual rule of a
+program relates a stream to itself: a register keeps its value, a counter goes up by
+one, a light changes. Such relations of `n` streams then add up. With all streams of
+one step before those of the next they multiply: "each of 20 outputs keeps its value" has
+60 nodes in the first order and more than a million in the second. Conditions on one
+step alone (exactly one output is 1, and so it was a step ago) are a little larger side by
+side, by a factor and not by a power.
+
 ## Why it is done this way
 
 **One formula, one game: a formula is not taken apart into clauses.** Realizability
