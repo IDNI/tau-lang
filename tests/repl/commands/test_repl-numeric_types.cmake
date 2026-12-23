@@ -93,6 +93,23 @@ add_repl_test(numeric_types-control-comparison_that_holds
 	"%[0-9]+: T[\r\n][^%]*%[0-9]+: F[\r\n][^%]*%[0-9]+: y:int[[]4[]] = 0[\r\n]"
 	FAIL_REGEX "Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN|of type bv[^[]|not those of" REQUIRES bv)
 
+# A term that is one number for every value of w is a term of w still: 0 % w is 0,
+# also for w = 0, and no number lies below the least one or above the greatest.
+add_repl_test(numeric_types-minimum_below_a_remainder_of_zero
+	"solve --min ({0}:int[2] % w:int[2] = 0)" "w := [{] -2 [}]:int\\[2\\]"
+	FAIL_REGEX "Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN|of type bv[^[]|not those of" REQUIRES bv)
+add_repl_test(numeric_types-minimum_below_the_least_number
+	"solve --min (min(w:int[4], {-8}) = {-8} && max(v:int[4], {7}) = {7})"
+	"solution: [^}]*v := [{] -8 [}]:int\\[4\\][\r\n\t ]+w := [{] -8 [}]:int\\[4\\]|solution: [^}]*w := [{] -8 [}]:int\\[4\\][\r\n\t ]+v := [{] -8 [}]:int\\[4\\]"
+	FAIL_REGEX "Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN|of type bv[^[]|not those of" REQUIRES bv)
+add_repl_test(numeric_types-free_variable_of_a_remainder_of_zero
+	"sat {0}:int[4] % w:int[4] = 0" "w is a free variable"
+	FAIL_REGEX "%[0-9]+:|Assertion" REQUIRES bv)
+add_repl_test(numeric_types-control-terms_of_one_value
+	"valid all w:int[4] {0}:int[4] % w = 0 && min(w, {-8}) = {-8}. sat ex w:int[4] max(w, {7}) != {7}. n {0}:int[4] % w:int[4] = v. valid {-7}:int[4] % {3} = {-1}"
+	"%[0-9]+: T[\r\n][^%]*%[0-9]+: F[\r\n][^%]*%[0-9]+: (v:int[[]4[]] = 0|0 = v:int[[]4[]])[\r\n][^%]*%[0-9]+: T[\r\n]"
+	FAIL_REGEX "Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN|of type bv[^[]|not those of" REQUIRES bv)
+
 # fex and fall over signed numbers: a result reads back, as text and as %1. The
 # binder was signed there and the body unsigned. The values are counted over all
 # 16 numbers: 6 & 7 = 6, and the sums x + y take every value, which join to -1.

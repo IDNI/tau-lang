@@ -280,14 +280,16 @@ tref lower_int_extension(tref t, size_t target, bool exact) {
 	return target == wide ? u : ts::cast(u, target);
 }
 
-/** @internal @copydoc lower_int_symbol @endinternal */
+namespace bv_lowering_detail {
+
+/// lower_int_symbol, folded as it is built when @p fold, or left as it is.
 template <NodeType node>
-tref lower_int_symbol(tref symbol) {
+tref int_symbol(tref symbol, bool fold) {
 	using tau = tree<node>;
-	using ts = bv_lowering_detail::terms<node>;
+	using ts = terms<node>;
 	const auto& o = ts::op_of(symbol);
-	if (!bv_lowering_detail::reads_sign<node>(o)) return symbol;
-	use_hooks_guard<node> hooks_on(true);
+	if (!reads_sign<node>(o)) return symbol;
+	use_hooks_guard<node> hooks(fold);
 	// the operands without their siblings
 	tref a = tau::trim_right_sibling(o.first());
 	const size_t type = ts::type_of(a), n = ts::width(type);
@@ -334,6 +336,14 @@ tref lower_int_symbol(tref symbol) {
 	}
 	default: return symbol;
 	}
+}
+
+} // namespace bv_lowering_detail
+
+/** @internal @copydoc lower_int_symbol @endinternal */
+template <NodeType node>
+tref lower_int_symbol(tref symbol) {
+	return bv_lowering_detail::int_symbol<node>(symbol, true);
 }
 
 /** @internal @copydoc lower_bv_readings @endinternal */
@@ -411,13 +421,24 @@ result<tref> lower_bv_readings(tref fm) {
 		return tau::get(tau::wff, tau::get(
 			static_cast<typename node::type>(nt), codes[0], codes[1]));
 	};
+	// The same for a term that is one number whatever its variables are, as
+	// `{0} % w` is, or `min(w, {-128})` over int[8]: `{0} % w = 0` was T,
+	// and `solve --min` gave w no value.
+	auto evaluated = [](tref x) -> tref {
+		tref c = int_symbol<node>(x, true);
+		if (!ts::value(c)) return c;
+		for (tref k : ts::op_of(x).children())
+			if (tau::get(k).is(tau::bf) && !ts::value(k))
+				return int_symbol<node>(x, false);
+		return c;
+	};
 	auto f = [&](tref x) {
 		tref n = rebuild(x);
 		const auto& t = tau::get(n);
 		if (t.is(tau::bf) && t.children_size() == 1) {
 			const auto& o = t.first_tree();
 			if (reads_float<node>(o)) n = lower_float_symbol<node>(n);
-			else if (reads_sign<node>(o)) n = lower_int_symbol<node>(n);
+			else if (reads_sign<node>(o)) n = evaluated(n);
 			else if (is_written_call<node>(o) || is_marked(o)) {
 				trefs ch = o.get_children();
 				tref plain = tau::get_raw(o.value.replace_data(0),
