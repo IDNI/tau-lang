@@ -406,9 +406,9 @@ result<tref> lower_bv_readings(tref fm) {
 			ch.size()) : x;
 	};
 	// A comparison that holds for every value, `x <= {127}` over int[8], or
-	// for none, folds to T or F as it is built, and its variables are gone
-	// before anyone reads the formula: `solve --max` gave x no value and
-	// `sat` did not refuse it as free. An atom over bv folds later, in the
+	// for none, folds to T or F as it is built. Its variables would be gone
+	// before anyone reads the formula: `solve --max` would give x no value
+	// and `sat` would not refuse it as free. An atom over bv folds later, in the
 	// normal form, and so does this one: it is built once more as it is.
 	auto compared = [](size_t nt, tref l, tref r) -> tref {
 		tref c = lower_int_comparison<node>(nt, l, r);
@@ -422,8 +422,8 @@ result<tref> lower_bv_readings(tref fm) {
 			static_cast<typename node::type>(nt), codes[0], codes[1]));
 	};
 	// The same for a term that is one number whatever its variables are, as
-	// `{0} % w` is, or `min(w, {-128})` over int[8]: `{0} % w = 0` was T,
-	// and `solve --min` gave w no value.
+	// `{0} % w` is, or `min(w, {-128})` over int[8]: with `{0} % w = 0` read
+	// as T, `solve --min` would give w no value.
 	auto evaluated = [](tref x) -> tref {
 		tref c = int_symbol<node>(x, true);
 		if (!ts::value(c)) return c;
@@ -568,8 +568,8 @@ tref bv_written_view(tref fm, const subtree_map<node, tref>& written) {
 	// fex and fall join and meet the bits of the values of their body, and
 	// have the type of the variable they bind: so the body is read in that
 	// type together with its binder. With the binder alone changed,
-	// `fex b1:int[8] (bv[8]) b1+(bv[8]) y` was of two types and no reading of
-	// the result, not even as `%1`, was accepted.
+	// `fex b1:int[8] (bv[8]) b1+(bv[8]) y` would be of two types, which no
+	// reading of the result accepts, not even as `%1`.
 	auto binds_written = [&](const tau& o) -> size_t {
 		if (!is_functional_quantifier<node>(o.get())) return 0;
 		auto it = written.find(tau::trim_right_sibling(o.first()));

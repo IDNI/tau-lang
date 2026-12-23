@@ -2029,8 +2029,8 @@ bool calls_end_statically(tref e, const rewriter::rules& rules,
 	// places of its numbers alone, and the key keeps no more: every other
 	// index stands as one and the same variable. `g[n,m](x) := g[n-1,m](x)`
 	// lowers the first index of `g[n,n](x)` and never the second, so no
-	// call of that walk is another one lowered, and it went on to its bound,
-	// each step over a longer shift.
+	// call of that walk is another one lowered, and it would go on to its
+	// bound, each step over a longer shift.
 	bool head_repeats_index = false;
 	for (const auto& [head, _] : rules) {
 		const tref h = unwrap_to_ref<node>(head->get());

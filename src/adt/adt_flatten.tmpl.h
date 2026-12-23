@@ -867,7 +867,7 @@ result<std::pair<trefs, bool>> adt_flatten_rewrite_ref_args(
 	// With a tuple among the arguments, tuples stand exactly where the
 	// definition has tuple parameters. Else the members would be bound
 	// across the parameters: with `k(x:sbf, y:P)`, `k(u:P, v:sbf)` has the
-	// right number of members and gave `u.b` and `v` for `y`. A call with no
+	// right number of members, and `y` would be `u.b` and `v`. A call with no
 	// tuple in it is the printed form of a call, one argument per member.
 	auto takes_tuples = [&](size_t i, bool is_tuple) {
 		return !pinned || i >= pinned->size()

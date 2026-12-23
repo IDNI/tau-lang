@@ -637,12 +637,12 @@ bool constant_may_call(tref n) {
 // - None that the command gives itself: one of the same head, whatever its
 //   types, and a plain `k(x)` when the command gives a recurrence `k[n](x)`,
 //   whose fixed point `k(x)` then is. The command's own is the nearer one;
-//   both kept were taken for two cases of one recurrence, and refused when
-//   their types differ.
+//   both kept would be two cases of one recurrence, refused when their types
+//   differ.
 // - None that the command does not call, directly or through another
 //   definition: the types of all that are joined are checked together, so
 //   one that no longer fits a definition it calls (`g(z:bv[2]) := h(z)`,
-//   once h is defined again over sbf) refused every later command, those
+//   once h is defined again over sbf) would refuse every later command, those
 //   that call neither included.
 // When a constant of type tau may call a definition, which one is not looked
 // for: all are given but the ones of the first kind.

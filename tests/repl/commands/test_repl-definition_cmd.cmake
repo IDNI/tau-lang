@@ -593,6 +593,10 @@ add_repl_test(definitions-fixed_point_loop_at_an_undefined_name_under_a_quantifi
 add_repl_test(definitions-fixed_point_loop_at_an_undefined_name_normalized
 	"${_fp_value}. n s(u({1}:bv[2]))"
 	"%[0-9]+: s[(]u[(]" FAIL_REGEX "%[0-9]+: [TF]|rror" TIMEOUT 60 REQUIRES bv)
+# a control: f is a variable here, and the loop at its value has the default F
+add_repl_test(definitions-fixed_point_loop_at_an_application
+	"s[0](v:sbf) := v = 0. s[n](v:sbf) := s[n-1](v'). valid all f s(f(1:sbf))"
+	"%[0-9]+: F[\r\n]" FAIL_REGEX "%[0-9]+: T|rror|no definition" TIMEOUT 60)
 # a control: a call without a definition is refused
 add_repl_test(definitions-fixed_point_call_undefined_in_its_argument
 	"${_fp_grow}. sat ex x:sbf q(u(x))"

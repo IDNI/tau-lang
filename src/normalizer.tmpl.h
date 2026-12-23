@@ -5018,10 +5018,13 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	};
 	// Whether a step of the classes @p looped of the fixed point call holds a
 	// call of a name without a definition. Nothing is known of its value,
-	// so that a loop of steps that differ at it has no default.
+	// so that a loop of steps that differ at it has no default. An
+	// application `f(x)` of a quantified function is no such call: f is a
+	// variable, and a loop at the value of a variable has its default.
 	auto undefined_in_loop = [&](const std::set<size_t>& looped) {
 		auto undefined = [&](tref rf) {
-			return std::ranges::none_of(defs.rec_relations,
+			return !second_order::is_application<node>(rf)
+				&& std::ranges::none_of(defs.rec_relations,
 				[&](const rewriter::rule& rule) {
 					tref h = unwrap_to_ref<node>(rule.first->get());
 					return h && defines_call(get_rr_sig<node>(h),

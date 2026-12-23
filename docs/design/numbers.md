@@ -53,6 +53,13 @@ is signed too. The printer goes the other way (`raise_bv_readings`) and shows th
 operators where it knows the shape. A shape it does not know stays under its casts and
 reads back to the same formula.
 
+**A signed atom keeps its variables.** `x <= {127}` over `int[8]` holds for every value,
+and `{0} % w` is 0 for every `w`. Folded as they are built, they would take `x` and `w`
+out of the formula before a command reads it: `sat` would not refuse the free `x`, and
+`solve --max` would give it no value. `lower_bv_readings` builds such an atom or term
+once more without folding, and it folds later, in the normal form, as one over `bv[n]`
+does.
+
 **Rounding is toward zero** for `/` and `%`, as in C, C++, Rust, Java and in the
 operators of SMT solvers. Python rounds down. `>>` copies the sign and rounds down.
 
