@@ -200,8 +200,16 @@ leaves the revision number alone.
 - An implication that keeps a part as it was must hold on every trace. Inputs are read
   as outputs there; under "for all inputs" an update that matters for some inputs
   only would count as implied.
-- That question, and the one whether the revised part is the same as before, are about the
-  steps from the update on (`compared_from_step`). A part keeps the clocks of earlier
+- It must also hold after every past, and so must the one whether the revised part is the
+  same as before (`compared_after_every_past`). Two rules are the same only when they ask
+  the same after each past, also one the run does not reach: a later update can make it
+  reach one. `o1[t] = o1[t-1]` follows from `o1[t] = 1` along each trace, yet with it in
+  force a later `o1 = 0` for one step stays, and without it o1 is 1 again. Both texts are
+  therefore asked from a step on that an output of the question chooses; the steps before
+  it are any past. That is one decision, for all types of values alike. Asking each step
+  by itself with the steps before it open is cheaper, but it takes a rule that asks the
+  same one step later (`o1[t-1] = 1`) for another one, and past operators read all steps.
+- Both questions are about the steps from the update on. A part keeps the clocks of earlier
   revisions: `o8[t] = 0 && ([t >= 3] || [t = 2])` holds on no trace from step 0, so asked from
   there it implied every update, and the next one was lost. Both sides are moved to a
   clock that starts at the update. Written as a guard, `[t < 4000] ||`, the late start is the

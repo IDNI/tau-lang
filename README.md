@@ -6152,7 +6152,7 @@ What became of an update has four answers. A program that uses Tau as a library 
 |---|---|
 | `none` | no update was given |
 | `applied` | the running specification changed; its revision number is one higher |
-| `unchanged` | the running specification already implied the update; the revision number stays |
+| `unchanged` | the running specification already implied the update, after every past; the revision number stays |
 | `refused` | the update is not in force, and nothing changed; the reason says why |
 
 An update given twice is `applied` the first time and `unchanged` the second. `unchanged` is
@@ -6275,7 +6275,10 @@ running specification is taken before one that makes a part of it give way. When
 chosen has no program from the values already played, the other operands are asked before anything
 weaker.
    - If the clause is not satisfiable from the current step on, the next clause is tried.
-   - If the `G` parts of the alternatives already imply the clause, the part stays unchanged.
+   - If the `G` parts of the alternatives already imply the clause after every past, the part stays
+     unchanged. A past counts also when this run has not reached it: with `o1[t]:sbf = 1` running,
+     `o1[t]:sbf = o1[t-1]:sbf` is no repetition, since after a step with `o1 = 0` it asks for 0. It is
+     the newer rule from then on, so an update that sets `o1` to 0 for one step leaves it at 0.
    - Each body becomes `b_i && aw_update`. Where `aw_update` names steps, by a fixed position or a
      time constraint, `b_i` is asked at every step where it holds with `aw_update` and at no other:
      with `o1[t]:bv[1] = 1` running, the update `o1[0]:bv[1] = 0` written at step 0 plays `o1[1] = 0`
@@ -6457,7 +6460,7 @@ same way.
 
 A part the revision keeps plays on as if there had been no update: its clauses, its time constraints
 and its goals read the clock and the values of the run as before. An update that every part it
-touches already implies, and that adds no part, leaves the specification as it is, so
+touches already implies after every past, and that adds no part, leaves the specification as it is, so
 `[t > 0] -> u[t] = this[t]`, which writes the running specification back at every step from step 1 on,
 leaves a counter of it counting. (Without the guard, `this[0]` still holds a start such as
 `o1[0]:bv[4] = 0`. As an update this is a demand on its own first step, `o1[1] = 0`, and the counter

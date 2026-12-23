@@ -1842,6 +1842,35 @@ foreach(_type "sbf" "bv[1]")
 		REQUIRES bv)
 endforeach()
 
+# A rule says already what an update asks only if it does after every past. o8 = 1
+# and "o8 keeps its value" agree as long as o8 is 1. The second is the newer rule,
+# so 0 for one step stays, for every type of values. In the last case the update asks
+# less than the rule after every past, and 1 is back after the step.
+set(_bad "no update was performed|not supported|Error|Assertion|Aborted|No solution")
+foreach(_values "sbf 1 0" "qint top bot" "bv[1] 1 0")
+	string(REPLACE " " ";" _values "${_values}")
+	list(GET _values 0 _type)
+	list(GET _values 1 _one)
+	list(GET _values 2 _zero)
+	string(REGEX REPLACE "[^a-z0-9]" "" _name "${_type}")
+	string(REGEX REPLACE "[^a-z].*" "" _pack "${_type}")
+	set(_o8_one "run 6 steps ${_u_takes} && G (o8[t]:${_type} = 1)")
+	set(_o8_keeps "o8[t]:${_type} = o8[t-1]:${_type}")
+	set(_o8_zero "F\\no8[0]:${_type} = 0\\nF\\nF\\nF\\nq\\nq\\n")
+	add_multiline_repl_test(revision_pointwise-new_after_some_past_${_name}
+		"o8\\[2\\] := ${_one}\n.*o8\\[3\\] := ${_zero}\n.*o8\\[4\\] := ${_zero}\n.*o8\\[5\\] := ${_zero}\n"
+		STDIN "${_o8_one}\\nG ([t > 0] -> ${_o8_keeps})\\n${_o8_zero}"
+		FAIL_REGEX "${_bad}" REQUIRES ${_pack})
+	add_multiline_repl_test(revision_pointwise-new_after_some_past_no_clock_${_name}
+		"o8\\[2\\] := ${_one}\n.*o8\\[3\\] := ${_zero}\n.*o8\\[4\\] := ${_zero}\n.*o8\\[5\\] := ${_zero}\n"
+		STDIN "${_o8_one}\\nG (${_o8_keeps})\\n${_o8_zero}"
+		FAIL_REGEX "${_bad}" REQUIRES ${_pack})
+	add_multiline_repl_test(revision_pointwise-nothing_new_after_every_past_${_name}
+		"o8\\[2\\] := ${_one}\n.*o8\\[3\\] := ${_zero}\n.*o8\\[4\\] := ${_one}\n.*o8\\[5\\] := ${_one}\n"
+		STDIN "${_o8_one}\\nG ([t > 0] -> (o8[t]:${_type} = 1 || ${_o8_keeps}))\\n${_o8_zero}"
+		FAIL_REGEX "${_bad}" REQUIRES ${_pack})
+endforeach()
+
 # A trigger whose left side looks back, beside a rule that reads two steps ahead:
 # o9 is asked from step 1 on only, so nothing is read before step 0, also when the
 # formula was stored and started at step 0 before its rules are delayed.
