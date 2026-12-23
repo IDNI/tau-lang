@@ -547,7 +547,7 @@ result<tref> expand_literal(tref spec) {
 		return r.with_error(code::not_found, "unresolved function or "
 			"predicate symbol: no definition applies to it",
 			{{label::value, truncate_for_message(TAU_TO_STR(ref))}});
-	return r.with_value(spec);
+	return applied_bodies_typed<node>(spec);
 }
 
 // The literal @p spec prepared as a specification is for a decision, or
