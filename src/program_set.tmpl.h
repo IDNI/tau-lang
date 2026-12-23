@@ -544,6 +544,32 @@ struct set_verdict_memo_scope {
 // decided, not found in a memo.
 inline size_t set_parts_decided = 0;
 
+// @p fm, the compilation of an expression that a program plays from step 0,
+// with each read of a stream before step 0 as a hidden uninterpreted constant
+// `<:_w_ps_d_<k>_<x>>` (is_hidden_prediction_constant_name), x read k steps
+// before step 0. No run plays such a step: the value is the program's, chosen
+// once, before the first input, as that of a constant is, and one for all the
+// literals. As it is while the literals float (zero_test_literal): a decision
+// reads the fixed steps themselves, and an update finds there the values the
+// run played.
+template <NodeType node>
+tref past_as_constants(tref fm) {
+	using tau = tree<node>;
+	if (!fm || zero_test_literal) return fm;
+	subtree_map<node, tref> constants;
+	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
+		if (!is_io_initial<node>(v) || get_io_time_point<node>(v) >= 0
+			|| constants.contains(v)) continue;
+		// the variable of the constant takes the place of the variable of
+		// the stream, inside the bf around it
+		constants.emplace(v, tau::get(tau::build_bf_uconst("", "_w_ps_d_"
+			+ std::to_string(-int64_t{ get_io_time_point<node>(v) })
+			+ "_" + get_var_name<node>(v),
+			tau::get(v).get_ba_type())).first());
+	}
+	return constants.empty() ? fm : rewriter::replace<node>(fm, constants);
+}
+
 // The literal @p spec with its calls of the session's definitions expanded
 // (apply_defs_to_spec), or the error of a call no definition applies to.
 // Its own definitions were applied when it was read (spec_of_constant).
@@ -612,19 +638,19 @@ result<tref> prepare_literal(tref spec) {
 					tau::get(spec).to_str())}});
 	tref prepared = unnest_nested_always<node>(spec);
 	TAU_TRY(prepared, scope_temporal_layer<node>(prepared));
-	// A statement whose read before step 0 no constraint covers says
-	// nothing at that step (constant_at_step_zero), also where the read
-	// makes no difference: `(a && o1[t-1] = 1) || a` is `a`. Its
-	// normalization drops such a read, and the decision of the constant
-	// alone reads it so (tau_ba::is_zero). As written, the same constant in
-	// an expression would start a step later and differ from its own
-	// normal form.
-	if (!ltl_finite_reading()
-		&& !start_at_step_zero<node>(prepared).has_value())
+	// A quantifier around a temporal operator has no value at one step, and
+	// a literal that reads back has its first steps written out one by one.
+	// The normal form is without the quantifier where the type has finitely
+	// many values or the quantifier moves inward; tau_ba::is_zero reads the
+	// constant alone by its normal form too.
+	if (!ltl_finite_reading() && body_max_lookback<node>(prepared) > 0
+		&& tau::get(prepared).find_top(is_quantifier_over_time<node>))
 	{
 		TAU_TRY(prepared, normalizer<node>(prepared));
 	}
-	prepared = constant_at_step_zero<node>(prepared);
+	// A read before step 0 is the value of the past there, one for all the
+	// literals of the expression (constant_at_step_zero).
+	TAU_TRY(prepared, constant_at_step_zero<node>(prepared));
 	TAU_TRY(prepared, shift_forward_references<node>(prepared));
 	return r.with_value(prepared);
 }
@@ -1644,6 +1670,8 @@ result<program_set_compiled<node>> compile_program_set(
 			out.formula = c.plain_pair(prepared).pos;
 		} else out.formula = c.emit_memberships(prepared, uses);
 		if (c.refused) return refuse(c.refused);
+		out.formula = program_set_detail::past_as_constants<node>(
+			out.formula);
 		LOG_DEBUG << "Program-set expression compiled: "
 			<< LOG_FM(out.formula);
 		return r.with_value(std::move(out));
@@ -1659,6 +1687,7 @@ result<program_set_compiled<node>> compile_program_set(
 		out.formula = c.plain(nnf);
 	} else out.formula = c.emit(nnf);
 	if (c.refused) return refuse(c.refused);
+	out.formula = program_set_detail::past_as_constants<node>(out.formula);
 	LOG_DEBUG << "Program-set expression compiled: " << LOG_FM(out.formula);
 	return r.with_value(std::move(out));
 }

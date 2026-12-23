@@ -1723,7 +1723,8 @@ static bool reads_hidden_stream(tref fm, const std::string& prefix = {}) {
 
 // The written term whose hidden name @p name is: `w_psup<n>_` for the
 // streams of an update's compilation and its hidden constants
-// (`<:_w_psup<n>_...>`), `w_ps` for those of the run's own term.
+// (`<:_w_psup<n>_...>`), `w_ps` for those of the run's own term
+// (`<:_w_ps_d_...>` among them).
 inline std::string hidden_prefix_of(std::string name) {
 	if (name.starts_with(":")) name.erase(0, 1);
 	if (name.starts_with("_")) name.erase(0, 1);
@@ -2305,11 +2306,11 @@ result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 		return u ? tau::get(u).get_string() : TAU_TO_STR(c);
 	};
 	// the name of @p c in a message: a hidden choice constant of a compiled
-	// union or complement is described, never named
+	// value of type tau is described, never named
 	auto shown_name = [&](tref c) -> std::string {
 		if (has_hidden_choice_constant<node>(c))
-			return "(a value Tau chooses to decide a union or complement "
-				"value, not shown)";
+			return "(a value Tau chooses to decide a value of type tau, "
+				"not shown)";
 		return name_of(c);
 	};
 	trefs order;
@@ -16573,6 +16574,11 @@ result<tref> interpreter<node>::update_specification(tref value) {
 				return p.first == name; })) continue;
 			inputs.emplace_back(name, type);
 		}
+	// An operand reads the steps before the update as the rule alone does,
+	// `o1[t-1]` at its first step and `o1[-1]` alike: the compilation keeps
+	// both as reads of a fixed step before step 0, which
+	// prepare_update_at_time_point gives the values the run played.
+	program_set_detail::floating_literals_scope floating;
 	TAU_TRY(auto compiled, compile_program_set<node>(expr, inputs, true));
 	// The hidden streams of this compilation get names of their own: the
 	// running specification can hold those of another one (a value of

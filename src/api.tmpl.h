@@ -7,6 +7,7 @@
 #include <cctype>
 #include <functional>
 #include <limits>
+#include <set>
 
 #include "api.h"
 #include "parse_error_hint.h"
@@ -3405,16 +3406,18 @@ std::vector<program_set_expr<node>> program_set_intersected_literals(
 // `solve x < y && y < z && ..` tries hold the same few literals again and
 // again.
 //
-// A read back, `o1[t-1]`, is none before step 0: a statement speaks from its
-// lookback on (constant_at_step_zero, prepare_literal).
-//
-// Kept whole: what a program holds before it reads an input. That is a stream
-// read at a fixed step before step 0, whose
-// value it chooses once ({o1[-1] = 0}:tau' & {o1[-1] != 0}:tau' is empty, and
-// neither complement is); a free constant, which type inference writes as
-// `<:c>` also where it was written `{c}:qlt`; and the end of finite traces. So
-// is a literal in which a walk does not see them: one that calls a
-// definition, or holds a capture, a value of type tau or `this`.
+// Kept whole: what a program holds before it reads an input. That is the value
+// of a stream before step 0, which it
+// chooses once ({o1[-1] = 0}:tau' & {o1[-1] != 0}:tau' is empty, and neither
+// complement is). A read back is such a read, too: `o1[t-1]` at step 0 is
+// `o1[-1]`, so the literals are looked at as they start at step 0
+// (constant_at_step_zero). The intersection is split unless two of the
+// complements read the same value of the past, or X reads one. Kept whole are
+// also a free constant, which
+// type inference writes as `<:c>` also where it was written `{c}:qlt`, the end
+// of finite traces, and a literal in which a walk does not see them: one that
+// calls a definition, or holds a capture, a value of type tau or `this`, or
+// has no form started at step 0.
 template <NodeType node>
 std::vector<program_set_expr<node>> program_set_single_complements(
 	const program_set_expr<node>& e)
@@ -3422,9 +3425,14 @@ std::vector<program_set_expr<node>> program_set_single_complements(
 	using tau = tree<node>;
 	using expr = program_set_expr<node>;
 	if (ltl_finite_routing()) return {};
+	std::vector<expr> literals = program_set_intersected_literals<node>(e);
+	if (std::ranges::count_if(literals, [](const expr& x) {
+		return x.op == expr::kind::complement; }) < 2) return {};
 	std::optional<expr> plain;
 	std::vector<expr> complements;
-	for (expr& x : program_set_intersected_literals<node>(e)) {
+	// the values of the past the complements read, by stream and step
+	std::set<std::pair<std::string, int_t>> past;
+	for (expr& x : literals) {
 		const bool positive = x.op == expr::kind::literal;
 		const tref spec = positive ? x.spec : x.args[0].spec;
 		if (tau::get(spec).find_top([](tref n) {
@@ -3434,15 +3442,24 @@ std::vector<program_set_expr<node>> program_set_single_complements(
 					&& is_spec_type<node>(t.get_ba_type())))
 						return true;
 			return t.is(tau::variable) && t.child_is(tau::io_var)
-				&& (get_var_name<node>(n) == "this"
-					|| (is_io_initial<node>(n)
-						&& get_io_time_point<node>(n) < 0));
+				&& get_var_name<node>(n) == "this";
 		})) return {};
+		const auto started = constant_at_step_zero<node>(spec);
+		if (!started.has_value() || !started.value()) return {};
+		std::set<std::pair<std::string, int_t>> read;
+		for (tref v : tau::get(started.value()).select_top(
+			is_child<node, tau::io_var>))
+				if (is_io_initial<node>(v)
+					&& get_io_time_point<node>(v) < 0)
+						read.emplace(get_var_name<node>(v),
+							get_io_time_point<node>(v));
+		if (positive && !read.empty()) return {};
+		for (const auto& value : read)
+			if (!past.insert(value).second) return {};
 		if (!positive) complements.push_back(std::move(x));
 		else plain = plain ? expr::intersection(std::move(*plain),
 			std::move(x)) : std::move(x);
 	}
-	if (complements.size() < 2) return {};
 	if (plain) for (expr& c : complements)
 		c = expr::intersection(*plain, std::move(c));
 	return complements;
@@ -3459,7 +3476,9 @@ std::vector<program_set_expr<node>> program_set_single_complements(
 //
 // What a program holds once for all the literals joins them as an output
 // does: a stream, an input too, read at a fixed step before step 0, whose
-// value the program chooses, and a variable or an uninterpreted constant.
+// value the program chooses, and a variable or an uninterpreted constant. The
+// literals are looked at as they start at step 0 (constant_at_step_zero), where
+// `i1[t-1]` reads `i1[-1]`; one with no such form keeps the expression whole.
 // Kept whole: an expression over finite traces, whose end is chosen once; and
 // a literal that calls a definition or reads `this`, a stream of no known
 // direction, a hidden stream, a capture or a value of type tau.
@@ -3494,7 +3513,11 @@ std::vector<program_set_expr<node>> program_set_independent_parts(
 			return t.is(tau::ref) || t.is(tau::capture)
 				|| (t.is_ba_constant()
 					&& is_spec_type<node>(t.get_ba_type())); })) return {};
-		for (tref v : tau::get(spec).select_top(is<node, tau::variable>)) {
+		const auto started = constant_at_step_zero<node>(spec);
+		if (!started.has_value() || !started.value()) return {};
+		for (tref v : tau::get(started.value()).select_top(
+			is<node, tau::variable>))
+		{
 			const std::string& name = get_var_name<node>(v);
 			if (name.empty()) return {};
 			if (!tau::get(v).child_is(tau::io_var)) {

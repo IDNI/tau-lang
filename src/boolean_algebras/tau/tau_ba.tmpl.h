@@ -1842,8 +1842,10 @@ result<bool> tau_ba<BAs...>::is_zero() const {
 			}
 			LOG_DEBUG << "Realizability of the whole constant: "
 				<< LOG_FM(normalized);
-			auto realizable = r.merge_take(is_tau_formula_sat<node>(
-				constant_at_step_zero<node>(normalized)));
+			TAU_TRY(tref started,
+				constant_at_step_zero<node>(normalized));
+			auto realizable = r.merge_take(
+				is_tau_formula_sat<node>(started));
 			if (!realizable) return r;
 			return r.with_value(!*realizable);
 		});
@@ -1931,8 +1933,10 @@ result<bool> tau_ba<BAs...>::is_one() const {
 			}
 			LOG_DEBUG << "Validity of the whole constant: "
 				<< LOG_FM(normalized);
+			TAU_TRY(tref started,
+				constant_at_step_zero<node>(normalized));
 			auto valid = r.merge_take(is_tau_impl<node>(tau::_T(),
-				constant_at_step_zero<node>(normalized)));
+				started));
 			if (!valid) return r;
 			return r.with_value(*valid);
 		});
@@ -3657,11 +3661,13 @@ static trefs statements_of_literal(const tau_ba<BAs...>& x) {
 //
 // Two literals whose statements have equivalent bodies are one: they ask the
 // same at every step, whatever was before step 0. Where one body implies the
-// other, the one literal is below the other (@p related). It is asked only where
-// one of them reads a value before step 0 (literal_statement::open). What such a
-// literal asks at step 0 is read conjunct by conjunct, so its decision there
-// can depend on how it is written, and it was another value than itself
-// written otherwise.
+// other, the one literal is below the other (@p related). This saves a game
+// over both and has to say what that game would: a literal is one set of
+// programs however it is written, so "below" may be said only where every
+// trace of the one is a trace of the other, whatever the past
+// (is_statement_below). It is asked only where one of them reads a value
+// before step 0 (literal_statement::open), whose first steps are written out
+// for the game, once per literal.
 //
 // A literal of several statements is read as the intersection of them when
 // @p apart is set. A term is read so when one literal holds several and one

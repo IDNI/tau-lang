@@ -645,14 +645,14 @@ void hide_scope_messages(const report& rep, std::string_view scope, F&& each) {
 /// @brief The text of a rendered candidate for a message: the candidate,
 /// unless it names a stream or a choice constant that Tau adds to decide a
 /// union or complement value (a program-set stream, `w_ps...`, or a hidden
-/// choice constant, `_w_psup...`). Those names only decide realizability
+/// choice constant, `_w_ps...`). Those names only decide realizability
 /// and are never shown, so a description stands in its place.
 inline std::string hidden_free_candidate(std::string_view candidate) {
 	auto ident = [](char c) {
 		return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
 			|| (c >= '0' && c <= '9') || c == '_';
 	};
-	bool hidden = candidate.find("_w_psup") != std::string_view::npos;
+	bool hidden = candidate.find("_w_ps") != std::string_view::npos;
 	for (size_t p = candidate.find("w_ps"); !hidden
 		&& p != std::string_view::npos; p = candidate.find("w_ps", p + 1))
 			hidden = (p == 0 || !ident(candidate[p - 1]))

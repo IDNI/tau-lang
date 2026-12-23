@@ -91,8 +91,12 @@ sem_verdict(P1_recurrence_realizable
 # operators: each answers as its spelling with braces does (B3, B4, S1, R1
 # and R1' in test_integration-program_set.cpp). Each operand keeps its own
 # warm-up, as a literal of a set does.
-sem_verdict(B3_constant_one_keeps_the_last_value
-	"G(o1[t]:sbf = 1) &&& -(G(o1[t]:sbf = o1[t-1]:sbf))" F)
+# At step 0 the last value is one of the past, as it is in braces: after a 0,
+# constant one does not keep it.
+sem_verdict(B3_constant_one_does_not_keep_a_past_zero
+	"G(o1[t]:sbf = 1) &&& -(G(o1[t]:sbf = o1[t-1]:sbf))" T)
+sem_verdict(B3_constant_one_keeps_the_last_value_from_step_1
+	"G(o1[t]:sbf = 1) &&& -(G([t > 0] -> o1[t]:sbf = o1[t-1]:sbf))" F)
 sem_verdict(B4_a_change_after_step_0_leaves_the_last_value
 	"G(o1[t]:sbf = 1 || [t > 0]) &&& -(G(o1[t]:sbf = o1[t-1]:sbf))" T)
 sem_verdict(S1_double_complement_of_an_empty_set

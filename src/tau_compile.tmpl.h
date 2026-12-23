@@ -897,6 +897,10 @@ result<ltl_aba_solution<Node>> verdict_machine(tref fm,
 		std::string chosen;
 		for (const auto& [c, v] : *values) {
 			put.emplace(c->get(), v->get());
+			// a choice of a compiled value of type tau is never shown
+			if (tref u = tau::get(c->get()).find_top(is_uconst<Node>);
+				u && is_hidden_choice_constant_name(
+					tau::get(u).get_string())) continue;
 			chosen += (chosen.empty() ? "" : ", ")
 				+ tau::get(c->get()).to_str() + " := "
 				+ tau::get(v->get()).to_str();
@@ -907,7 +911,8 @@ result<ltl_aba_solution<Node>> verdict_machine(tref fm,
 		if (reads_constants(fm))
 			return r.with_error(code::internal_error, "an uninterpreted "
 				"constant of the spec got no value before the first step");
-		r.warning("the table plays the spec with the values chosen for "
+		if (!chosen.empty()) r.warning(
+			"the table plays the spec with the values chosen for "
 			"its uninterpreted constants before the first step",
 			{{label::value, chosen}});
 	}

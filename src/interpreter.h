@@ -106,24 +106,27 @@ void register_compiled_streams(io_context<node>& ctx, const C& compiled) {
 
 /**
  * @brief True for the name (as a `uconst_name` holds it, `:` first) of an
- * uninterpreted constant the run makes for a choice of an update value
- * compiled from an expression (interpreter::update_specification): the
- * selector of a union, the membership of a literal of a symmetric
- * difference. Its name starts with `_`, which no constant a user writes
+ * uninterpreted constant Tau makes for a choice of a compiled value of type
+ * tau: in an update (interpreter::update_specification) the selector of a
+ * union and the membership of a literal of a symmetric difference, and in a
+ * value a program plays from step 0 what a stream was before it
+ * (compile_program_set). Its name starts with `_`, which no constant a user writes
  * can (the grammar's `chars` starts with a letter), so it is fresh against
- * every text. It is chosen once by the revision, never printed
+ * every text. It is chosen once, by the revision or before the first step
+ * of the run, never printed
  * (print_chosen_constants), and a revision that reads one is planned by
  * the data game (plan_update).
  */
 inline bool is_hidden_choice_constant_name(const std::string& name) {
-	return name.starts_with(":_w_psup") || name.starts_with("_w_psup");
+	return name.starts_with(":_w_ps") || name.starts_with("_w_ps");
 }
 
 /**
  * @brief True for a hidden choice constant (is_hidden_choice_constant_name)
- * that is the first value of the input path a complemented literal of an
- * update predicts (`<:_w_psup<n>_<k>_d_<x>>`, interpreter::
- * update_specification); the others (a union's selector `_b`, a
+ * that is a value of a stream: the first value of the input path a
+ * complemented literal of an update predicts (`<:_w_psup<n>_<k>_d_<x>>`,
+ * interpreter::update_specification), or the value of a stream k steps
+ * before step 0 (`<:_w_ps_d_<k>_<x>>`, compile_program_set); the others (a union's selector `_b`, a
  * membership bit `_m`) are bits.
  */
 inline bool is_hidden_prediction_constant_name(const std::string& name) {

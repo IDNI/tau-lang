@@ -317,6 +317,23 @@ TEST_SUITE("program_set symmetric difference") {
 			outside("o1[-1]:sbf != 0."));
 		CHECK( split(e) == 0 );
 		CHECK_FALSE( nonempty(e) );
+		// and so is the one a read back asks for at step 0
+		e = expr::intersection(
+			outside("always [t < 1] -> o1[t-1]:sbf = 0."),
+			outside("always [t < 1] -> o1[t-1]:sbf != 0."));
+		CHECK( split(e) == 0 );
+		CHECK_FALSE( nonempty(e) );
+		// but one that a single complement reads is free for the other
+		e = expr::intersection(
+			outside("always [t < 1] -> o1[t-1]:sbf = 0."),
+			outside("always [t < 1] -> o2[t-1]:sbf = 0."));
+		CHECK( split(e) == 2 );
+		CHECK( nonempty(e) );
+		// a plain literal belongs to every part
+		CHECK( split(expr::intersection(set_of(
+			"always [t < 1] -> o1[t]:sbf = o1[t-1]:sbf."),
+			expr::intersection(outside("o1[0]:sbf = 0."),
+				outside("o1[0]:sbf != 0.")))) == 0 );
 		// so is a constant
 		CHECK( split(expr::intersection(
 			outside("always o1[t]:sbf = <:c>:sbf."),
@@ -588,13 +605,15 @@ TEST_SUITE("program_set warm-up") {
 	}
 
 	// The clause is the disjunction of the guard's failure and the
-	// literal's, each shifted by the literal's lookback of 1.
+	// literal's, each shifted by the literal's lookback of 1. What the
+	// literal asks at step 0 is a comparison at a fixed step, whose step
+	// counter has an X of its own.
 	TEST_CASE("the warm-up of a complemented literal is the literal's own") {
 		auto c = compiled_or_fail(expr::complement(
 			set_of("always o1[t]:sbf = i1[t-1]:sbf.")));
 		CHECK( body_max_lookback<node_t>(c.formula) == 1 );
 		const std::string skel = skeleton_of(c.formula);
-		CHECK( count(skel, "X(") == 2 );
+		CHECK( count(skel, "X(F(") == 2 );
 		CHECK_FALSE( contains(skel, "X(X(") );
 		CHECK_FALSE( contains(skel, "__step_ge2") );
 	}

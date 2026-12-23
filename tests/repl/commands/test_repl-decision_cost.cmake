@@ -85,6 +85,20 @@ add_repl_test(decision_cost-complements_on_two_paths
 add_repl_test(decision_cost-complements_before_the_start
 	"valid {o1[-1]:sbf = 0}:tau' & {o1[-1]:sbf != 0}:tau' = 0" ": T"
 	FAIL_REGEX "${_cost_fail}" TIMEOUT 20)
+# `o1[t-1]` at step 0 is that value, so whatever it is, a program is in one of the
+# two sets
+add_repl_test(decision_cost-complements_that_read_one_past_value
+	"valid {G ([t < 1] -> o1[t-1]:sbf = 0)}:tau' & {G ([t < 1] -> o1[t-1]:sbf != 0)}:tau' = 0"
+	": T" FAIL_REGEX "${_cost_fail}" TIMEOUT 20)
+# the values before step 0 of two streams are chosen apart
+add_repl_test(decision_cost-complements_that_read_two_past_values
+	"valid {G ([t < 1] -> o1[t-1]:sbf = 0)}:tau' & {G ([t < 1] -> o2[t-1]:sbf = 0)}:tau' = 0"
+	": F" FAIL_REGEX "${_cost_fail}" TIMEOUT 20)
+# a first output that repeats the value before step 0 cannot follow an input, so it
+# is 0 on every input path or on none
+add_repl_test(decision_cost-complements_beside_a_rule_that_reads_back
+	"valid {G ([t < 1] -> o1[t]:sbf = o1[t-1]:sbf)}:tau & {o1[0]:sbf = 0}:tau' & {o1[0]:sbf != 0}:tau' = 0"
+	": T" FAIL_REGEX "${_cost_fail}" TIMEOUT 20)
 # so is a free constant, also one in braces: it is below 0 or it is not
 add_repl_test(decision_cost-complements_of_a_free_constant
 	"valid { {c}:qlt < {0}:qlt }:tau' & { {c}:qlt >= {0}:qlt }:tau' = 0" ": T"
