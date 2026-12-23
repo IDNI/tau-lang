@@ -58,3 +58,18 @@ add_multiline_repl_test(refused_inputs-an_undecided_union_ends_no_run
 	STDIN "run 6 steps G(u[t] = i1[t]) && G([t > 0] -> o1[t]:bv[1] = i2[t-1]:bv[1])\\nF\\n1\\n{ G(o1[t]:bv[1] = 1) }:tau | { G([t = 0] -> o1[t]:bv[1] = 1) }:tau\\n1\\nF\\n1\\nF\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
 	FAIL_REGEX "o1\\[[1-5]\\] := 0|Assertion|Aborted"
 	REQUIRES ltlsynt bv)
+
+# An update that takes too long holds nobody up: a product of two streams of 40
+# bits that is to equal a square and 7 more for every input. With
+# update-time-limit it is refused after that time, and under a time-limit when
+# half of what is left of it is gone; the run goes on and takes the next
+# update. The first stood still for ever, and the second ended the run.
+set(_hard "always (o2[t]:bv[40] * o3[t]:bv[40] = i3[t]:bv[40] * i3[t]:bv[40] + {7}:bv[40] && o2[t]:bv[40] > {1}:bv[40] && o3[t]:bv[40] > {1}:bv[40])")
+foreach(_limit "update-time-limit 2" "time-limit 30")
+	string(REGEX REPLACE " .*" "" _name "${_limit}")
+	string(REPLACE "-" "_" _name "${_name}")
+	add_multiline_repl_test(refused_inputs-a_hard_update_under_${_name}
+		"the update was not decided and is refused.*Execution step: 3.*o4\\[4\\] := 1"
+		STDIN "set ${_limit}\\nrun 5 steps G(u[t] = i1[t]) && G(o1[t]:bv[1] = 1)\\nF\\n${_hard}\\nF\\nG(o4[t]:bv[1] = 1)\\nF\\nq\\nq\\n"
+		FAIL_REGEX "o1\\[[0-9]\\] := 0|${_stopped}" TIMEOUT 120 REQUIRES bv)
+endforeach()

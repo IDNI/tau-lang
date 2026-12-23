@@ -281,6 +281,13 @@ struct api {
 	 */
 	static void set_time_limit(size_t seconds);
 	/**
+	 * @brief The time an update of a run may take, in seconds; 0 sets none,
+	 * the default (`update_time_limit_param`, global_limits.h). One that
+	 * takes longer is refused (`update_refusal::failed`), and the step it
+	 * came with is taken. Values above a year clamp.
+	 */
+	static void set_update_time_limit(size_t seconds);
+	/**
 	 * @brief The memory limit of a command, in MB; 0 sets none, the
 	 * default (`memory_limit_param`, global_limits.h). It bounds what
 	 * the command adds to the memory of the process, the interned tree
@@ -533,6 +540,8 @@ struct api {
 	static double get_gc_growth_factor();
 	/// The time limit of a command in seconds (default 0 = none).
 	static size_t get_time_limit();
+	/// Seconds an update of a run may take (`update-time-limit`).
+	static size_t get_update_time_limit();
 	/// The memory limit of a command in MB (default 0 = none).
 	static size_t get_memory_limit();
 	/// The effective updated-spec size warning threshold

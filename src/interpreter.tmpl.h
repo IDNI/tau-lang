@@ -1384,10 +1384,10 @@ interpreter<node>::interpreter(const interpreter& run, for_putting_back)
 
 /** @internal @copydoc interpreter::whole_or_nothing @endinternal */
 template <NodeType node>
-interpreter<node>::whole_or_nothing::whole_or_nothing(interpreter& run)
-	: run(run)
+interpreter<node>::whole_or_nothing::whole_or_nothing(interpreter& run,
+	bool apart) : run(run), inside(run.unfinished_)
 {
-	if (run.unfinished_) return;
+	if (inside && !apart) return;
 	keeps_every_step = !revision_history_steps;
 	ledger_reach = run.ledger_.reach();
 	provider = run.provider_;
@@ -1420,7 +1420,7 @@ interpreter<node>::whole_or_nothing::whole_or_nothing(interpreter& run)
 template <NodeType node>
 interpreter<node>::whole_or_nothing::~whole_or_nothing() {
 	if (!before) return;
-	if (kept) { run.unfinished_ = false; return; }
+	if (kept) { run.unfinished_ = inside; return; }
 	// Everything is moved from here on: this also runs after a failed
 	// allocation, where another one would end the process.
 	// what the failed work says of itself
@@ -1446,8 +1446,19 @@ interpreter<node>::whole_or_nothing::~whole_or_nothing() {
 	static_cast<run_computed<node>&>(run) = std::move(*before);
 	static_cast<run_call<node>&>(run) = std::move(*before);
 	static_cast<run_streams<node>&>(run) = std::move(*before);
+	run.unfinished_ = inside;
 	run.provider_ = std::move(provider);
 	if (put_strategy_back) put_strategy_back();
+}
+
+/** @internal @copydoc work_on_update @endinternal */
+template <NodeType node, typename F>
+std::invoke_result_t<F> work_on_update(interpreter<node>& run,
+	limits_state::clock::time_point began, F&& work)
+{
+	typename interpreter<node>::whole_or_nothing apart(run, true);
+	return apart.keep_with(limited_update<node>(began,
+		std::forward<F>(work)));
 }
 
 // The streams @p given by name, with the hidden ones of @p run, which a value
@@ -18586,10 +18597,16 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 			// u is 0 by the zero test of its value, kept as written
 			// (is_update_value_zero); a union or a complement is
 			// compiled into one specification (update_specification)
-			auto spec_r = it != output.value().end()
-				&& !is_update_value_zero<node>(it->second)
-				? intrprtr.update_specification(it->second)
-				: result<tref>{};
+			const auto began = limits_state::clock::now();
+			const bool given = it != output.value().end() && it->second
+				&& !tree<node>::get(it->second).equals_0()
+				&& !tree<node>::get(it->second).equals_F();
+			auto spec_r = !given ? result<tref>{}.with_value(nullptr)
+				: work_on_update(intrprtr, began, [&]() -> result<tref> {
+					if (is_update_value_zero<node>(it->second))
+						return result<tref>{}.with_value(nullptr);
+					return intrprtr.update_specification(it->second);
+				});
 			// An update can come from anybody who gives the run an input:
 			// one that is not decided, for whatever reason, is refused
 			// with its errors as warnings, and the run goes on.
@@ -18614,7 +18631,7 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 					// api::update: it is not performed, and,
 					// as in api::step, the refusal is a
 					// warning of the step and the run goes on.
-					auto refused = limited_step<node>([&] {
+					auto refused = work_on_update(intrprtr, began, [&] {
 						return update_time_refusal<node>(
 							intrprtr,
 							intrprtr.current_spec_fm());
@@ -18632,7 +18649,8 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 							implicit_always_update_warnings(
 								intrprtr,
 								intrprtr.current_spec_fm());
-						auto updated = limited_step<node>([&] {
+						auto updated = work_on_update(intrprtr, began,
+							[&] {
 							return intrprtr.update(update);
 						});
 						for (const auto& w : written)

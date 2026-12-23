@@ -289,6 +289,90 @@ std::invoke_result_t<F> with_budget(F&& f, bool limited = true) {
 }
 
 /**
+ * @brief Runs @p f, work on an update of a run that anybody who gives the run
+ * an input can have written, so that nothing it meets ends the run.
+ *
+ * Inside a command, a run of the REPL or a step of the api, it works on half
+ * of what is left of the limits, and the command has the rest; else it is a
+ * command of its own. Work that began at @p began stops update_time_limit_param
+ * seconds later as well. Stopped there, or by a bdd node table that filled or a
+ * time budget that ran out in it, it gives the error of what stopped it, and no
+ * value; what it wrote in the caches is dropped. A limit of the command
+ * itself, or its cancellation, ends the command, as anywhere in it.
+ * @tparam F A nullary callable returning `result<T>`.
+ */
+template <NodeType node, typename F>
+std::invoke_result_t<F> limited_update(limits_state::clock::time_point began,
+	F&& f)
+{
+	using R = std::invoke_result_t<F>;
+	count_tree_store<node>();
+	limits_scope here;
+	const bool own = limits().depth == 1;
+	if (own) {
+		limits().boundary_clears = true;
+		if (!clear_left_after_limit<node>())
+			return limit_result<R>(limit_kind::memory);
+		if (const auto k = limits_scope::reached(); k != limit_kind::none)
+			return limit_result<R>(k);
+	} else check_limits();
+	// what the work before the update left is that work's own
+	const bool clean = time_budget_exhausted().empty()
+		&& !bdd_node_table_exhausted;
+	std::optional<limits_state::clock::time_point> until;
+	if (update_time_limit_param) until = began + std::chrono::seconds(
+		static_cast<std::chrono::seconds::rep>(
+			std::min(update_time_limit_param, time_limit_max)));
+	limit_kind caught = limit_kind::none;
+	std::optional<R> done;
+	bool stopped = false;
+	{
+		limits_share share(own ? 100 : 50, until);
+		try {
+			done.emplace(f());
+			check_limits();
+		} catch (const limit_reached& e) { caught = e.kind; }
+		catch (const std::bad_alloc&) { caught = limit_kind::memory; }
+		catch (...) {
+			if (!handling_sat_solver_out_of_memory()) throw;
+			caught = limit_kind::memory;
+		}
+		stopped = share.end();
+	}
+	// a limit of the command itself, and whoever called it off
+	if (!own) {
+		if (caught == limit_kind::cancelled)
+			reach_limit(limit_kind::cancelled);
+		check_limits();
+	}
+	if (caught != limit_kind::none || stopped || !done) {
+		done.reset();
+		if (own) here.close();
+		clear_after_limit<node>();
+		return limit_result<R>(caught != limit_kind::none ? caught
+			: limit_kind::time);
+	}
+	if (!clean || (time_budget_exhausted().empty()
+		&& !bdd_node_table_exhausted)) return std::move(*done);
+	// an answer is missing in what it computed, as in with_budget
+	R failed;
+	report why = std::move(*done).report();
+	if (!time_budget_exhausted().empty()) {
+		hide_superseded_unknowns(why);
+		failed.append(std::move(why));
+		failed.append(take_time_budget_report());
+		failed.error(code::solver_error, take_time_budget_exhausted());
+		tree<node>::clear_caches();
+	} else {
+		failed.append(std::move(why));
+		failed.error(code::runtime_error,
+			messages::bdd_node_table_exhausted);
+	}
+	take_bdd_node_table_exhausted<node>();
+	return failed;
+}
+
+/**
  * @brief Runs @p f, a step of a run, as a command of its own under the time
  * and memory limits (global_limits.h), unless it runs inside a command,
  * whose limits it then shares.

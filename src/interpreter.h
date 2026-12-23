@@ -1292,10 +1292,12 @@ public:
 	 * that would fail again (demote_failure_).
 	 *
 	 * One opened while another is open does nothing: the outer one decides
-	 * for all of the work.
+	 * for all of the work. With @p apart it stands for its own part of that
+	 * work, which is taken back alone while the rest goes on
+	 * (work_on_update).
 	 */
 	struct whole_or_nothing {
-		explicit whole_or_nothing(interpreter& run);
+		explicit whole_or_nothing(interpreter& run, bool apart = false);
 		whole_or_nothing(const whole_or_nothing&) = delete;
 		whole_or_nothing& operator=(const whole_or_nothing&) = delete;
 		~whole_or_nothing();
@@ -1308,8 +1310,10 @@ public:
 		}
 	private:
 		interpreter& run;
+		/// whether another one is open around it
+		const bool inside;
 		bool kept = false;
-		/// The state to put back; none inside another one.
+		/// The state to put back; none inside another one, unless apart.
 		std::optional<interpreter> before{};
 		std::shared_ptr<step_provider<node>> provider{};
 		std::function<void()> put_strategy_back{};
@@ -2736,6 +2740,20 @@ tref unpack_tau_constant(tref constant);
  */
 template <NodeType node>
 bool is_update_value_zero(tref value);
+
+/**
+ * @brief Runs @p work, work on an update of @p run, so that it ends neither the
+ * run nor the step the update came with: on its share of the limits
+ * (limited_update), and taken back by itself when it fails or is stopped.
+ * @tparam node Tree node type.
+ * @tparam F A nullary callable returning `result<T>`.
+ * @param run The run, inside the step that gave the update.
+ * @param began When the work on this update began (update-time-limit).
+ * @return What @p work returned, or the error of what stopped it.
+ */
+template <NodeType node, typename F>
+std::invoke_result_t<F> work_on_update(interpreter<node>& run,
+	limits_state::clock::time_point began, F&& work);
 
 /**
  * @brief Return `true` if @p fm contains a variable that must be quantified

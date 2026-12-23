@@ -894,6 +894,7 @@ result<std::map<stream_at, std::string>> api<node>::finish_step(
 	// Run update if update stream is present and unequal to 0. step()'s own
 	// value is the outputs map: the verdict of the update is in
 	// api::last_update, and its report is merged in here.
+	const auto began = limits_state::clock::now();
 	auto update_r = get_update<node>(i, output.value());
 	// An update can come from anybody who gives the run an input. One that
 	// is not decided, for whatever reason, is refused with its errors as
@@ -916,7 +917,8 @@ result<std::map<stream_at, std::string>> api<node>::finish_step(
 	// open, as update() refuses it: it is not performed, the step is taken
 	// and the refusal is a warning beside its outputs.
 	auto refused = update
-		? update_time_refusal<node>(i, i.current_spec_fm())
+		? work_on_update(i, began, [&] {
+			return update_time_refusal<node>(i, i.current_spec_fm()); })
 		: result<bool>{};
 	if (update && refused.has_error()) {
 		i.last_update = update_result::refused(i.spec_revision(),
@@ -929,7 +931,8 @@ result<std::map<stream_at, std::string>> api<node>::finish_step(
 	else if (update) {
 		auto written = implicit_always_update_warnings<node>(i,
 			i.current_spec_fm());
-		auto updated = i.update(update);
+		auto updated = work_on_update(i, began, [&] {
+			return i.update(update); });
 		// An update that gives a stream of the run another type is
 		// declined, as an input of another type is: the step is taken, its
 		// outputs are returned, and the type error is a warning beside them.

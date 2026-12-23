@@ -619,6 +619,10 @@ NB_MODULE(tau, m) {
 		{ "set_time_limit", &tau_api::set_time_limit,
 			"Seconds one call may take (--time-limit); past them it "
 			"answers that its time limit is reached. 0 = none." },
+		{ "set_update_time_limit", &tau_api::set_update_time_limit,
+			"Seconds an update of a run may take (--update-time-limit); "
+			"one that takes longer is refused, and the run goes on. "
+			"0 = none." },
 		{ "set_memory_limit", &tau_api::set_memory_limit,
 			"Megabytes one call may add to what tau holds, the "
 			"processes it runs counted whole (--memory-limit); past "

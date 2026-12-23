@@ -13,6 +13,9 @@ const option_set tau_core_option_set{ {
 	{ "time-limit", "limits", std::size_t{ time_limit_param },
 		"seconds a command may take; past them it answers that its time "
 		"limit is reached (0 = none)" },
+	{ "update-time-limit", "limits", std::size_t{ update_time_limit_param },
+		"seconds an update of a run may take; one that takes longer is "
+		"refused, and the run goes on (0 = none)" },
 	{ "memory-limit", "limits", std::size_t{ memory_limit_param },
 		"megabytes a command may add to what tau holds, the processes "
 		"it runs counted whole; past them it answers that its memory "

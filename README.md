@@ -1882,6 +1882,7 @@ time and memory:
 | Option | Default | Meaning |
 |--------|---------|---------|
 | `time-limit` | 0 | Seconds a command may take (0 = no limit; at most 31622400, a year of 366 days). |
+| `update-time-limit` | 0 | Seconds an update of a run may take; one that takes longer is refused (0 = no limit). |
 | `memory-limit` | 0 | Megabytes a command may add to what tau holds when it starts, the programs it starts counted whole (0 = no limit; at most 1073741824). |
 
 A command that reaches a limit stops and answers `time limit reached` or
@@ -6218,9 +6219,11 @@ type of a rule on an input is checked when the step reads it: a conflict is an e
 not taken, and the run goes on with the next value. A row of a file cannot be given again: there a rule that
 is no formula, or conflicts, is refused, and the step reads 0 on the stream (see [Streams](#streams)).
 
-No update ends a run, whoever wrote it: one that is not decided, that meets the time or memory limit or that
+No update ends a run, whoever wrote it: one that is not decided, that takes too long or that
 Tau cannot compile is `failed`, its errors are printed as warnings, and the run goes on under its rules. Set
-`time-limit` where others can send updates: without one, an update that is hard to decide holds the run up.
+`update-time-limit` where others can send updates, to the seconds one may take: without a limit, an update that
+is hard to decide holds the run up. Under a `time-limit` or a `memory-limit` an update gets at most half
+of what is left of it, so that the run can go on after it.
 The one exception is an update that was accepted and names an output whose file cannot be opened (above).
 
 The streams of an update are the streams of the run: one namespace, one type per stream. A stream an
@@ -6778,6 +6781,7 @@ over the variable:
 |     --normalize-timeout       | seconds one quantifier elimination may take, whoever asks for it (a normalization, `qelim`, the API); a quantifier a normalization is left with then makes the command answer UNKNOWN, naming the limit (default 0; 0 = no limit) |
 | -A, --cache-bound             | bound the synthesis caches and the verdict memos keyed on a start time, FIFO eviction (default 4096; 0 = unbounded) |
 |     --time-limit              | seconds a command may take; past them it answers `time limit reached` (default 0 = no limit) |
+|     --update-time-limit       | seconds an update of a run may take; one that takes longer is refused, and the run goes on (default 0 = no limit) |
 |     --memory-limit            | megabytes a command may add to what tau holds, the programs it starts counted whole; past them it answers `memory limit reached` (default 0 = no limit) |
 | -L, --ltl-alg                 | DEPRECATED, to be removed: `auto` is the default routing; `A`, `B` and `D` have no effect (default `auto`) |
 | -D, --ltl-refinement-rounds   | no effect: the ABA-oracle refinement of a realizability check is not capped (default 0) |
@@ -7278,6 +7282,10 @@ limit.
 * `time-limit`: seconds a command may take; past them it answers `time limit
 reached` (see [Time and memory limits](#time-and-memory-limits)). 0 by
 default, no limit.
+
+* `update-time-limit`: seconds an update of a run may take; one that takes
+longer is refused, and the run goes on under its rules (see [Pointwise
+revision](#pointwise-revision)). 0 by default, no limit.
 
 * `memory-limit`: megabytes a command may add to what tau holds, the
 programs it starts counted whole, the interned tree store included; past
