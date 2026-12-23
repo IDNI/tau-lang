@@ -5158,7 +5158,7 @@ result<tref> run_normal_form(const rr<node>& nso_rr,
 			nso_rr.rec_relations));
 	}
 	if (fixpoint_route_plays<node>(applied)) return r.with_value(applied);
-	TAU_TRY_OR(tref normalized, normalizer_keeping_parts<node>(applied),
+	TAU_TRY_OR(tref normalized, normalizer_keeping_parts<node>(applied, true),
 		code::internal_error, "Normalization failed");
 	return r.with_value(normalized);
 }

@@ -5059,17 +5059,9 @@ trefs simplify_dnf_clauses(const trefs& clauses) {
 	return out;
 }
 
-// @p fm with each always statement among its top-level conjuncts asked from
-// step @p warm_up on, when its body reads less far back: the body gets the
-// marker `o__warmup[t-warm_up] = 0` of pin_written_warm_ups, a fresh output
-// that holds at every step. The game starts a clause at the deepest lookback
-// it reads (skeleton_clause_start), so the marker starts the statement where
-// the safety route starts it with the same warm-up (transform_to_execution);
-// unlike a tautology on a stream of the body, no normalization folds it. An
-// always statement under a disjunction or a negation keeps its own lookback.
-// @p fm itself when nothing changes.
+/** @internal @copydoc always_statements_from_warm_up @endinternal */
 template <NodeType node>
-static tref always_statements_from_warm_up(tref fm, const int_t warm_up) {
+tref always_statements_from_warm_up(tref fm, const int_t warm_up) {
 	using tau = tree<node>;
 	if (warm_up <= 0) return fm;
 	auto peel = [](tref n) {

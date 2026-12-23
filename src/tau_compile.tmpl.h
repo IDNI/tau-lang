@@ -1115,7 +1115,7 @@ result<codegen_result> gen_spec(
 	// the form `run` builds its program from (run_normal_form)
 	tref fm = applied;
 	if (!fixpoint_route_plays<Node>(applied)) {
-		TAU_TRY(fm, normalizer_keeping_parts<Node>(applied));
+		TAU_TRY(fm, normalizer_keeping_parts<Node>(applied, true));
 	}
 	// fm is checked before make_interpreter runs, so it is never a bare-reparsed atom.
 	TAU_TRY(bool has_free, has_free_vars<Node>(fm));

@@ -81,6 +81,20 @@ the start at step 0 writes it) is given to each of them (`clauses_behind_guard`)
 is a guard within that guard: with one rule that reads a step back anywhere, the start
 writes its own around a guard of the author.
 
+Parts normalized on their own still start together. The `always` statements of a
+specification start at the deepest step back that any of them reads, and one literal of
+the text can hold that start for all. In `(o1[0] = 0 || i1[0] = 1) && G (o1[t+1] = 1)`
+the rule is read as `o1[t] = 1` from step 1 on; the literal that says "from step 1 on"
+names no output of the author and is a part of its own. `always` statements that stand
+beside each other are joined again. But the part of `o1` has a disjunction as its normal
+form, `(G (o1[0] = 0 && o1[t] = 1)) || (G (i1[0] = 1 && o1[t] = 1))`, whose disjuncts
+start where they read: at step 0, where the first asks `o1[0]` to be 0 and 1. So such a
+part gets the literal too. An update gets none: at its first step the past is there.
+Neither does a specification that takes updates: a literal shared by two choices would
+let an update of one take the other away. Its rules are delayed one by one, each with its
+first steps written out (`delay_alone_for_updates` in [time.md](time.md)). Where they are
+not, as with a quantifier over a temporal operator, such a choice is still refused.
+
 **A part is a list of alternatives, strongest first**, and each step plays the first
 one that has an answer. The operator is this list: "phi and psi", then "psi where phi
 alone had an answer", then "psi". The formula with the guard is never built. Written
