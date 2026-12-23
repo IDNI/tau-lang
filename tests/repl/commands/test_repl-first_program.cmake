@@ -148,6 +148,43 @@ add_repl_test(first_program-named_value_reads_back
 add_repl_test(first_program-named_eventuality
 	"soon() := sometimes o1[t]:bv[1] = 1. sat (always ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1])) && o1[0]:bv[1] = 0 && soon()"
 	"%[0-9]+: F[\r\n]" FAIL_REGEX "%[0-9]+: T|not supported|rror" REQUIRES bv)
+# the example of the README on a call of a definition, as two commands and
+# without a type: a value that never changes is the first one
+add_multiline_repl_test(first_program-untyped_rules_defined_a_command_before
+	"%[0-9]+: T[\r\n]"
+	STDIN "rules() := always ([t > 0] -> o1[t] = o1[t-1])\\nvalid rules() -> (always o1[t] = o1[0])\\nq\\n"
+	FAIL_REGEX "%[0-9]+: F|not supported|rror")
+# The variable a definition binds is its own, whatever the call around it binds:
+# q says that another value than x exists, which holds for every value of sbf.
+# With the `w` of the argument read as the `w` of its `ex`, q would say `w != w`.
+set(_another "q(x:sbf) := ex w (w:sbf != x). still() := always ([t > 0] -> o1[t]:sbf = o1[t-1]).")
+add_repl_test(first_program-argument_named_as_a_bound_variable
+	"sat ${_another} (always all w q(w:sbf)) && still()"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|not supported|rror")
+add_repl_test(first_program-argument_named_as_a_bound_variable_negated
+	"sat ${_another} (always ex w !q(w:sbf)) && still()"
+	"%[0-9]+: F[\r\n]" FAIL_REGEX "%[0-9]+: T|not supported|rror")
+# two definitions that bind the same letter, and no variable in the formula
+add_repl_test(first_program-definitions_that_bind_one_letter
+	"sat ${_another} p() := ex w q(w:sbf). (always p()) && still()"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|not supported|rror")
+# a parameter whose name the body binds again: 1 is not 0, and 0 exists
+add_repl_test(first_program-parameter_named_as_a_bound_variable
+	"sat z(w:sbf) := w != 0 && ex w (w:sbf = 0). still() := always ([t > 0] -> o1[t]:sbf = o1[t-1]). (always z(1:sbf)) && still()"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|not supported|rror")
+# the same in a file, which would be refused as one no program can keep
+add_raw_repl_test(first_program-file_argument_named_as_a_bound_variable
+	"d=$(mktemp -d) && printf 'q(x:sbf) := ex w (w:sbf != x).\\nheld() := [t > 0] -> o1[t]:sbf = o1[t-1].\\nalways ((all w q(w:sbf)) && held() && ([t = 0] -> o1[t]:sbf = 0)).\\n' > $d/s.tau && printf '\\n\\nq\\n' | ${TAU_RUN} --quit $d/s.tau; rm -rf $d"
+	"o1\\[0\\] := 0[\r\n].*o1\\[1\\] := 0"
+	FAIL_REGEX "nrealizable|not supported|rror|Assertion" REQUIRES hostfs)
+# A rule keeps its step under an update when it has a name, as it does when it
+# is typed in place: o5 follows i2, which is 1 at the steps 0 and 1, and the
+# update keeps it from its second step on. Beside a rule that reads ahead o5 was
+# moved one step back, and the update found it broken at a step already played.
+add_multiline_repl_test(first_program-named_rule_beside_one_ahead_keeps_its_step
+	"o5\\[0\\] := 1\n.*o5\\[1\\] := 1\n.*o5\\[2\\] := 1\n.*o5\\[3\\] := 1\n.*o5\\[4\\] := 1\n"
+	STDIN "r() := G (o5[t]:bv[1] = i2[t]:bv[1]) && G ([t > 0] -> o9[t]:bv[1] = o9[t-1]:bv[1])\\nrun 5 steps G (u[t]:tau = i0[t]:tau) && r() && G (o7[t+1]:bv[1] = i2[t]:bv[1])\\nG ([t > 0] -> o5[t]:bv[1] = o5[t-1]:bv[1])\\n1\\nF\\n1\\nF\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\n"
+	FAIL_REGEX "o5\\[[0-4]\\] := 0|no update was performed|not supported|Error|Assertion|Aborted" REQUIRES bv)
 # a recurrence is no text: its calls stay refused beside a read back
 add_repl_test(first_program-recurrence_beside_read_back
 	"w[n](x) := [t = 0] || w[n-1](x). w[0](x) := x = 0. sat (always ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf)) && (always w[2](o1[t]:sbf))"

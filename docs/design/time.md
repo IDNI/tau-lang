@@ -118,9 +118,10 @@ both together.
   the stream `u` (`delay_plain_always_alone`). There a shared delay is wrong, though it
   has the same runs: `always o1[t] = i1[t]` beside `always o2[t+1] = i1[t]` became
   `always o1[t-1] = i1[t-1]`, a rule about a step already played, and an update at that
-  step took the rule of `o1` away without speaking of it. A specification that states
-  definitions, or holds a statement that nests operators or stands under `||`, keeps the
-  shared delay.
+  step took the rule of `o1` away without speaking of it. The question is asked of the
+  text with the calls written out that the start writes out, so a rule keeps its step
+  whether it has a name or not. A specification with a call the start leaves in place,
+  or with a statement that nests operators or stands under `||`, keeps the shared delay.
 - A command warns once. The checks that ask about parts of a specification that was
   warned about run under `quiet_implicit_always`.
 

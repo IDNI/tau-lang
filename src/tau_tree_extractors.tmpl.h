@@ -6127,7 +6127,12 @@ static bool calls_read_their_step(const call_definitions<node>& called,
 // evaluation replaces it (nso_rr_apply(rules), the most specific head
 // first), and the text is read as the parse reads a formula typed so. A call
 // is short for its body, so the text means what @p fm means, and it can be
-// started at step 0. nullptr when a call has no such text here:
+// started at step 0. The binders of @p fm and of each body are numbered first
+// (canonize_quantifier_ids): the evaluation tells a binder from an argument
+// and from a parameter by its number, and what is read here, with the
+// definitions of the same text, still has the names it was written with.
+// `q(x) := ex w w != x` called in `all w q(w)` would read `ex w w != w`.
+// nullptr when a call has no such text here:
 // - its definition is a recurrence or reaches itself again;
 // - the types of its arguments, or of a stream its body reads, are not those
 //   the definition was read with: the evaluation infers the types of both
@@ -6159,6 +6164,9 @@ static result<tref> write_calls_out(tref fm,
 				return left.contains(c); }); });
 		if (left.size() == before) return r.with_value(no_text);
 	}
+	auto numbered = [](tref n) {
+		return canonize_quantifier_ids<node>(type_call_arguments<node>(n));
+	};
 	rewriter::rules rules;
 	for (const auto& [ref, body] : called) {
 		const bool formula = tau::get(body).is(tau::wff);
@@ -6170,9 +6178,9 @@ static result<tref> write_calls_out(tref fm,
 		// the arguments typed as those of the calls, which the matcher
 		// compares
 		rules.emplace_back(tau::geth(type_call_arguments<node>(head)),
-			tau::geth(type_call_arguments<node>(body)));
+			tau::geth(numbered(body)));
 	}
-	tref e = type_call_arguments<node>(fm);
+	tref e = numbered(fm);
 	rules = order_rules_most_specific_first<node>(
 		transform_ref_args_to_captures<node>(
 			rr<node>(rules, tau::geth(e))).rec_relations);
@@ -6200,6 +6208,35 @@ static result<tref> write_calls_out(tref fm,
 		canonize_quantifier_ids<node>(e)));
 }
 
+// The text the start at step 0 reads for the formula @p fm: @p fm itself when
+// each of its calls says the same at every step (calls_read_their_step), and
+// otherwise @p fm with its calls replaced by their bodies (write_calls_out),
+// which the start then moves with the rest. An error when a call that has to
+// be replaced has no text to stand in its place.
+template <NodeType node>
+static result<tref> calls_written_for_start(tref fm,
+	const call_definitions<node>& stated)
+{
+	using tau = tree<node>;
+	result<tref> r;
+	use_hooks_guard<node> hooks_off(false);
+	const auto called = definitions_read_by_calls<node>(fm, stated);
+	if (!calls_read_their_step<node>(called, zero_lookback<node>(fm)))
+		return r.with_value(fm);
+	TAU_TRY(tref written, write_calls_out<node>(fm, called));
+	if (!written) return r.with_error(code::unsupported_operation,
+		"a formula that calls a definition whose body reads a "
+		"stream at a relative step or holds a time constraint is not "
+		"supported yet when the formula or the body reads before the "
+		"current step, as every statement starts at step 0, and the "
+		"definition is recursive or is called at other types than it "
+		"was defined with: write the calls out",
+		{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
+	LOG_DEBUG << "Calls written out for the start at step 0: "
+		<< LOG_FM(written);
+	return r.with_value(written);
+}
+
 template <NodeType node>
 result<tref> start_reads_at_zero(tref fm,
 	const call_definitions<node>& stated, bool mark = false)
@@ -6207,31 +6244,12 @@ result<tref> start_reads_at_zero(tref fm,
 	using tau = tree<node>;
 	result<tref> r;
 	use_hooks_guard<node> hooks_off(false);
+	TAU_TRY(fm, calls_written_for_start<node>(fm, stated));
 	// K counts the reads of streams only. The offsets of a call, as in
 	// `p[t-1](x)`, index a recurrence, which the normalizer unrolls to
 	// fixed indices: they read no stream and name no step, so they do not
-	// count (the streams the body reads do, below).
-	int_t K = zero_lookback<node>(fm);
-	// A call is kept as it is when it says the same at every step. Another
-	// one is replaced by its body, which the instances below then move with
-	// the rest of the formula.
-	if (const auto called = definitions_read_by_calls<node>(fm, stated);
-		calls_read_their_step<node>(called, K))
-	{
-		TAU_TRY(tref written, write_calls_out<node>(fm, called));
-		if (!written) return r.with_error(code::unsupported_operation,
-			"a formula that calls a definition whose body reads a "
-			"stream at a relative step or holds a time constraint is not "
-			"supported yet when the formula or the body reads before the "
-			"current step, as every statement starts at step 0, and the "
-			"definition is recursive or is called at other types than it "
-			"was defined with: write the calls out",
-			{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
-		LOG_DEBUG << "Calls written out for the start at step 0: "
-			<< LOG_FM(written);
-		fm = written;
-		K = zero_lookback<node>(fm);
-	}
+	// count (the streams the body reads do, once it stands in the text).
+	const int_t K = zero_lookback<node>(fm);
 	if (K == 0) {
 		// A statement delayed by a forward reference keeps its start by a
 		// literal, which holds only where `&&`, `||` and `!` join the
@@ -6632,13 +6650,19 @@ result<tref> shift_forward_references(tref fm) {
 		if (zero.contains(w)) {
 			TAU_TRY(z, start_reads_at_zero<node>(w, stated,
 				marked.contains(w)));
-			if (!marked.contains(w))
-				if (tref alone = delay_alone_for_updates<node>(w);
-					alone != w)
+			if (!marked.contains(w)) {
+				// asked of the text with the calls written out, as
+				// the start reads it: a rule keeps its step under
+				// an update whether it has a name or not
+				TAU_TRY(tref text,
+					calls_written_for_start<node>(w, stated));
+				if (tref alone = delay_alone_for_updates<node>(text);
+					alone != text)
 				{
 					TAU_TRY(z, start_reads_at_zero<node>(
 						alone, stated));
 				}
+			}
 		}
 		// A command line leaves a definition as written: the command
 		// that calls it shifts it with the formula it is expanded in.
