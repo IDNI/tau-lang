@@ -890,15 +890,35 @@ bool is_own_clause(tref fm) {
 	return true;
 }
 
+// A since or a trigger at the root of a clause that reads no earlier step is
+// asked at step 0 alone. The conjunct @p c, when it is one, as a clause of its
+// own that says so, `([t != 0] || c) W F`, whose start is no other statement's;
+// else nullptr.
+template <NodeType node>
+tref past_as_own_clause(tref c) {
+	using tau = tree<node>;
+	while (tau::get(c).child_is(tau::wff_parenthesis))
+		c = tau::get(c)[0].first();
+	const auto& t = tau::get(c);
+	if ((!t.child_is(tau::wff_since) && !t.child_is(tau::wff_trigger))
+		|| body_max_lookback<node>(c) > 0) return nullptr;
+	return tau::build_wff_weak_until(tau::build_wff_or(
+		tau::build_wff_ctn_neq(tau::get(tau::ctnvar,
+			relative_time_variable<node>(c)),
+			tau::get_num(size_t{0})), c), tau::_F());
+}
+
 // The formula @p fm of a constant of type tau, in negation normal form,
 // with the always part of each of its clauses, the always statements and
 // the conjuncts without a temporal operator, written as one weak until
 // `(φ1 && … && φn) W F` (always_as_own_clause): each part keeps the start
 // it has in @p fm, its deepest lookback, beside the statements of another
 // operand of a conjunction over finite traces. A disjunction is read by
-// its operands, each a clause. nullptr when a conjunct is of another kind
-// (a past operator at the root, a disjunction of always statements, a
-// quantifier over one), whose start depends on the clause it ends up in.
+// its operands, each a clause. A past operator at the root of one that reads
+// no earlier step is one too (past_as_own_clause). nullptr when a conjunct is
+// of another kind (another past operator at the root, a disjunction of always
+// statements, a quantifier over one), whose start depends on the clause it
+// ends up in.
 template <NodeType node>
 tref always_parts_as_own_clauses(tref fm) {
 	using tau = tree<node>;
@@ -922,7 +942,12 @@ tref always_parts_as_own_clauses(tref fm) {
 	trefs clauses;
 	split_clauses<node>(fm, clauses);
 	tref part = nullptr, rest = nullptr;
+	bool past = false;
 	for (tref c : clauses) {
+		if (tref own = past_as_own_clause<node>(c)) {
+			c = own;
+			past = true;
+		}
 		tref b = always_clause_body<node>(c);
 		if (!b && !tau::get(c).find_top(is_temporal_quantifier<node>))
 			b = c;
@@ -933,7 +958,7 @@ tref always_parts_as_own_clauses(tref fm) {
 		if (!is_own_clause<node>(c)) return nullptr;
 		rest = rest ? tau::build_wff_and(rest, c) : c;
 	}
-	if (!part) return fm;
+	if (!part) return past ? rest : fm;
 	tref w = tau::build_wff_weak_until(part, tau::_F());
 	return rest ? tau::build_wff_and(rest, w) : w;
 }
@@ -950,8 +975,8 @@ tref always_parts_as_own_clauses(tref fm) {
 // `a` alone, so `{o1[t] = 0 && o2[t] = o2[t-1]}' & {o1[t] = 0 && o2[t] =
 // o2[t-1]}` would hold a program that outputs 1 at step 0. nullptr when the
 // normal form fails or a clause holds a conjunct of another kind (a past
-// operator at its root, a quantifier, a disjunct without a temporal
-// operator).
+// operator at its root that reads an earlier step, a quantifier, a disjunct
+// without a temporal operator).
 template <NodeType node>
 tref clauses_as_own_clauses(tref spec) {
 	auto d = temporal_layer_to_dnf<node>(spec, true);

@@ -1082,6 +1082,28 @@ foreach(_case
 		REQUIRES ltlsynt bv)
 endforeach()
 
+# A since outside every other operator is asked at step 0 only, also in a
+# complement beside a constant that reads back: with o2 = 1 and o4 = 1 at step 0
+# it holds, so no program is outside of it, and with o4 = 0 there one is, where
+# o5 stays 0. Before, such a complement was refused, or asked at every step.
+set(_ps_since "((o2[t]:bv[1] = 1) S (o4[t]:bv[1] = 1))")
+set(_ps_some_o5 "(sometimes o5[t]:bv[1] = 1)")
+set(_ps_reads_back "{ always ([t > 0] -> o6[t-1]:bv[1] = 0) }:tau")
+foreach(_case
+	"alone|{ ${_ps_since} }:tau' & { o4[0]:bv[1] = 1 }:tau & ${_ps_reads_back} = 0"
+	"beside_a_goal|{ ${_ps_since} && ${_ps_some_o5} }:tau' & { o4[0]:bv[1] = 1 && ${_ps_some_o5} }:tau & ${_ps_reads_back} = 0"
+	"or_a_goal|{ (${_ps_some_o5} @OR@ ${_ps_since}) && (o2[0]:bv[1] = 1) }:tau' & { o2[0]:bv[1] = 1 && o4[0]:bv[1] = 1 }:tau & ${_ps_reads_back} = 0"
+	"or_a_goal_broken|{ (${_ps_some_o5} @OR@ ${_ps_since}) && (o2[0]:bv[1] = 1) }:tau' & { o2[0]:bv[1] = 1 && o4[0]:bv[1] = 0 }:tau & ${_ps_reads_back} != 0")
+	string(REPLACE "|" ";" _parts "${_case}")
+	list(GET _parts 0 _name)
+	list(GET _parts 1 _question)
+	string(REPLACE "@OR@" "||" _question "${_question}")
+	add_repl_test(program_set-complement_of_a_since_${_name}
+		"sat ${_question}" "%1: T\n"
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|refused" NO_TRACE
+		REQUIRES ltlsynt bv)
+endforeach()
+
 # Every statement of a constant is asked from step 0 on, whatever the one
 # beside it reads: `{ A && B }` is `{ A } & { B }`. A keeps o1 as it was at the
 # step before, B asks o3 = 1 at every step.
