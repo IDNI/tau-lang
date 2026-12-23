@@ -120,6 +120,13 @@ add_compile_same_test(compile_types-tau_update
 	INPUT "{always o3[t]:sbf = 1.}~{T.}~{T.}"
 	EXPECT "o2[0] := 0~o3[1] := 1~o3[2] := 1")
 
+# a stream that a value names without a type is the stream of the program
+add_compile_same_test(compile_types-tau_untyped_stream_sometimes
+	"(always o1[t]:tau = i1[t]:tau) && (sometimes o2[t]:bv[8] = 1)."
+	INPUT "{o2[t] = 0.}~{o2[t] = 1.}"
+	EXPECT "o1[0] := always o2[t]:bv[8] = 0~o1[1] := always o2[t]:bv[8] = 1"
+	KIND TABLE)
+
 # functions, definitions, tuples, two types at once
 # f(1) = 1 makes f(x) at least x, so f(x) = 0 only for x = 0
 add_compile_same_test(compile_types-function_quantifier
