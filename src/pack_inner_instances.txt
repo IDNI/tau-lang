@@ -47,6 +47,10 @@ ba_types::type_tree_to_idx bv_Bool
 ba_types::type_tree_to_idx bv_sbf
 ba_types::type_tree_to_idx sbf_Bool
 backed_sum Bool
+bits_widths_written Bool
+bits_widths_written bv_Bool
+bits_widths_written bv_sbf
+bits_widths_written sbf_Bool
 bound_uconst Bool
 bound_uconst bv_Bool
 bound_uconst bv_sbf
@@ -76,6 +80,7 @@ contains sbf_Bool
 decide_closed_finite_unit Bool
 decide_finite Bool
 decide_finite_open Bool
+define_steps Bool
 definition_head_non_parameter Bool
 definition_head_non_parameter bv_Bool
 definition_head_non_parameter bv_sbf
@@ -115,6 +120,10 @@ free_functions Bool
 free_functions bv_Bool
 free_functions bv_sbf
 free_functions sbf_Bool
+free_operators Bool
+free_operators bv_Bool
+free_operators bv_sbf
+free_operators sbf_Bool
 function_type Bool
 function_type bv_Bool
 function_type bv_sbf
@@ -187,6 +196,7 @@ no_boolean_algebra Bool
 no_boolean_algebra bv_Bool
 no_boolean_algebra bv_sbf
 no_boolean_algebra sbf_Bool
+no_formula_message Bool
 node_test Bool
 normalize_existential_closure Bool
 off_has_directive_parts Bool
@@ -194,6 +204,7 @@ off_has_directive_parts bv_Bool
 off_has_directive_parts bv_sbf
 off_has_directive_parts sbf_Bool
 off_marked_as Bool
+operators_apart Bool
 owning_type Bool
 point_type_misuse Bool
 point_type_misuse bv_Bool
@@ -213,6 +224,9 @@ record_uconst_types Bool
 record_uconst_types bv_Bool
 record_uconst_types bv_sbf
 record_uconst_types sbf_Bool
+refuse_undecided_calls bv_Bool
+refuse_undecided_calls bv_sbf
+refuse_undecided_calls sbf_Bool
 resimplify_rewritten Bool
 resolve_plain_chains Bool
 same_definition_head Bool
@@ -231,6 +245,10 @@ simplify_bv_symbol bv_Bool
 simplify_bv_symbol bv_sbf
 simplify_term Bool
 simplify_using_equality_term_comp Bool
+sized_type_name Bool
+sized_type_name bv_Bool
+sized_type_name bv_sbf
+sized_type_name sbf_Bool
 split_on_two_valued_constant Bool
 split_on_two_valued_constant bv_Bool
 split_on_two_valued_constant bv_sbf
@@ -337,6 +355,10 @@ update_predicate_rr Bool
 update_predicate_rr bv_Bool
 update_predicate_rr bv_sbf
 update_predicate_rr sbf_Bool
+with_written_sign_calls Bool
+with_written_sign_calls bv_Bool
+with_written_sign_calls bv_sbf
+with_written_sign_calls sbf_Bool
 without_double_negations Bool
 without_double_negations bv_Bool
 without_double_negations bv_sbf
