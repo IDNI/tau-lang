@@ -3807,9 +3807,17 @@ result<bool> api<node>::program_set_realizable(
 			// verdict. A verdict found so brings no strategy: none is
 			// looked up where one is asked for. The end of the traces
 			// is a matter of the decision around, not of the formula.
+			// Decided each time is also what says more than its
+			// verdict: inside a self-check, where no verdict is
+			// checked, and over a type whose outputs are taken as
+			// satisfiable, which each decision warns about.
 			const auto* memo = ltl_finite_routing()
-				|| ltlsynt_outputs_asked() ? nullptr
-				: program_set_detail::set_verdicts;
+				|| ltlsynt_outputs_asked()
+				|| self_check_scope::running()
+				|| tau::get(c->formula).find_top([](tref n) {
+					return pack_type_output_always_satisfiable<node>(
+						tau::get(n).get_ba_type()); })
+				? nullptr : program_set_detail::set_verdicts;
 			if (memo) if (auto known = memo->find(c->formula))
 				return pr.with_assert_check_value(*known);
 			++program_set_detail::set_parts_decided;
@@ -3995,20 +4003,33 @@ result<bool> api<node>::program_set_realizable(
 			LOG_DEBUG << "Program-set intersection split into one for each "
 				"complement: " << single.size();
 			result<bool> pr;
-			bool undecided = false;
+			// one that is not decided leaves the others: an empty one
+			// among them still decides
+			report undecided;
+			bool all_decided = true;
 			for (const auto& p : single) {
 				auto v = by_outputs(p, decide_dependent);
 				if (v.has_value() && !v.value()) return v;
 				if (v.has_value()) pr.append(std::move(v).report());
 				else {
-					undecided = true;
-					append_rejected_candidate(pr, "the intersection with "
-						"one of the complements was not decided", "",
+					all_decided = false;
+					append_rejected_candidate(undecided,
+						"the intersection with one of the "
+						"complements was not decided", "",
 						std::move(v).report());
 				}
 			}
-			if (!undecided) return pr.with_assert_check_value(true);
-			auto v = pr.merge_take(decide_dependent(part));
+			if (all_decided) return pr.with_assert_check_value(true);
+			auto whole = decide_dependent(part);
+			// the reasons are the user's only where the whole gives no
+			// verdict either
+			if (whole.has_value()) hide_rejected_candidates(undecided,
+				[](const std::string& m) {
+					LOG_DEBUG << "Intersection with one complement "
+						"that gave no verdict: " << m;
+				});
+			pr.append(std::move(undecided));
+			auto v = pr.merge_take(std::move(whole));
 			if (!v) return pr;
 			return pr.with_assert_check_value(*v);
 		};

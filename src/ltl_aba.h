@@ -102,6 +102,8 @@ inline uint64_t ltl_verdict_budget_fingerprint(uint64_t seed = 0) {
 	mix(ltl_fixpoint_route_param ? 1 : 0);
 	mix(ltl_minimize_strategy_param ? 1 : 0);
 	mix(ltl_verify_strategy_param ? 1 : 0);
+	// a verdict found without the check stands for no checked one
+	mix(ltl_self_check_steps());
 	mix(ltl_strategy_max_states());
 	mix(ltl_fixed_step_split_max_bits());
 	// the routing, not the option: a check inside a decision over finite

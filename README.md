@@ -2849,8 +2849,14 @@ decides, and a union adds one, so the game grows with each of them: a union
 of eight complements of a copier already takes `ltlsynt` more than a
 minute. Whether a value is `0` or `1` needs no such formula when no two of its
 `{ }` constants share an output stream or an uninterpreted constant: it then
-follows from the constants one by one, however many complements there are. No option changes the meaning of the operations. The former option
-`ba-complement` is an unknown option.
+follows from the constants one by one, however many complements there are. A
+verdict on an intersection with several complements, `X &&& -Y &&& -Z`, needs no
+such game either: it is nonempty exactly when `X &&& -Y` and `X &&& -Z`
+are, and each is asked alone. A value before step 0 and an uninterpreted
+constant are chosen before any input is read, so an intersection that reads one
+is decided whole, as is one whose program `explain` shows. No option changes
+the meaning of the operations. The former option `ba-complement` is an unknown
+option.
 
 `realizable`, `unrealizable`, `ltl`, `unrealizable_core` and `explain`
 accept a specification with semantic operators. So do `run`, a

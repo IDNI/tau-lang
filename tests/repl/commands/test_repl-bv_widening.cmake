@@ -303,3 +303,14 @@ add_repl_test(bv_widening-mask_of_a_complement
 add_repl_test(bv_widening-mask_of_a_subtraction
 	"n all x:bv[2] (({0}:bv[2] - x) & {3}:bv[2] < {1}:bv[2] + {3}:bv[2])"
 	"%1: T[\r\n]" FLAGS --bv-widening REQUIRES bv)
+
+# A constant of type tau is a question of its own. No number of 2 bits plus 1 is
+# 0 when the sum is exact, so the first set is empty, also after a question whose
+# elimination of `x` computed at the width of the type, where 3 + 1 = 0.
+add_multiline_repl_test(bv_widening-set_after_an_elimination
+	"%2: F"
+	"sat ex x:tau (x != 0 && x <= { always o1[t]:bv[2] + {1}:bv[2] = {0}:bv[2] }:tau && (x & { always o2[t]:sbf = i1[t]:sbf }:tau) = 0)"
+	"sat { always o1[t]:bv[2] + {1}:bv[2] = {0}:bv[2] }:tau & { always o2[t]:sbf = i1[t]:sbf }:tau' != 0"
+	FLAGS --bv-widening
+	FAIL_REGEX "%2: T|UNKNOWN|rror"
+	REQUIRES tau bv)

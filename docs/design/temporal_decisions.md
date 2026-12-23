@@ -46,8 +46,12 @@ Route 2 is asked last wherever only a verdict is wanted, also for one clause of 
 normalized formula: a check of validity, an implication, a constant of type `tau`
 (`clause_verdict_without_continuation`). It goes through the values one step at a time.
 `valid F ([t > 0] && o1[t]:bv[16] <= o1[t-1]:bv[16])` says that a stream of 16 bits
-cannot grow for ever. Route 2 takes a step for each of the 65536 values, and route 1 a
-few rounds over the 16 bits. In one case a part of route 2 comes first: a fixed step more
+cannot grow for ever. Route 2 takes a step for each of the 65536 values, and each step
+normalizes a formula and proves an implication. Route 1 goes over the values too, but
+its step is a few operations on a decision diagram: a second for all of them. From 18
+bits on that is too long as well. A product or a quotient of two values stays with route
+2 there: its diagram grows exponentially with the width, and the solver behind route 2
+often closes such a clause in one step. In one case a part of route 2 comes first: a fixed step more
 than 32 steps away. It walks backward from the last fixed step and jumps the steps
 between two of them, where route 1 has a position for each. What comes after the last
 fixed step is a search through the values again, so it gets a few steps there and then

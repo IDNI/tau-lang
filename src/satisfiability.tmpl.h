@@ -218,6 +218,9 @@ private:
 /// tests and diagnostics.
 inline size_t trace_check_decisions = 0;
 inline size_t trace_check_decided_nodes = 0;
+// Debug counter: the clauses whose verdict was asked of the direct fixpoint
+// route (clause_verdict_without_continuation).
+inline size_t clause_verdict_route_asked = 0;
 
 /**
  * @brief Fingerprint of every runtime parameter that can change a
@@ -1889,8 +1892,8 @@ std::optional<tref> verdict_by_schedule(
 	using reason = continuation_schedule_fallback_reason;
 	auto give_back = [](reason why) -> std::optional<tref> {
 		++continuation_schedule_fallback[static_cast<size_t>(why)];
-		LOG_DEBUG << "The backward walk gives the decision back to the "
-			"step-by-step computation (reason "
+		LOG_DEBUG << "The backward walk gives the decision back "
+			"(reason "
 			<< static_cast<size_t>(why) << ")";
 		return std::nullopt;
 	};
@@ -3999,6 +4002,25 @@ std::optional<bool> clause_verdict_without_continuation(report& rep, tref fm,
 			}
 		}
 	}
+	// The decision diagram of a product or a quotient of two values grows
+	// exponentially with their width: over 16 bits the route took 290 and 530
+	// MB for a comparison that the step-by-step computation hands to the
+	// solver and closes in its first step. It keeps such a clause.
+	auto varies = [](const auto& x) {
+		return x.find_top(is<node, tau::variable>) != nullptr; };
+	if (tau::get(fm).find_top([&](tref n) {
+		const auto& t = tau::get(n);
+		return (t.is(tau::bf_mul) || t.is(tau::bf_div) || t.is(tau::bf_mod))
+			&& varies(t[0]) && varies(t[1]);
+	})) return std::nullopt;
+	// A revision plays its own game without a warm-up. A constant decided
+	// inside it is a question of its own, asked from its lookback on as the
+	// step-by-step computation asks it.
+	const struct own_warm_up {
+		const bool saved = std::exchange(ltl_skeleton_without_warm_up, false);
+		~own_warm_up() { ltl_skeleton_without_warm_up = saved; }
+	} warm_up;
+	++clause_verdict_route_asked;
 	// the hidden 0/1 streams of the game, in the carrier its types name
 	bool_carrier_scope<node> carrier(fm);
 	auto fv = fixpoint_route_realizable<node>(fm, start_time,
@@ -4072,8 +4094,9 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 	// The use is part of the key: a value a backward walk answered (a
 	// condition on the first steps, continuation_use) is kept under
 	// `verdict` alone and never reaches a reader that executes the value.
-	// Every other value is the step-by-step computation, the same for
-	// both uses: it is kept under `head`, where a verdict request also
+	// So is the T or F of the direct fixpoint route, which is no
+	// continuation. Every other value is the step-by-step computation, the
+	// same for both uses: it is kept under `head`, where a verdict request also
 	// looks, so an ordinary spec computes its continuation once for both.
 	using memo_key_t = std::tuple<int_t, int_t, int>;
 	using cache_t = bounded_cache<std::pair<tref, memo_key_t>, tref,
@@ -4151,7 +4174,9 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 	{
 		tref aw = tau::get(fm).find_top(is_child<node, tau::wff_always>);
 		for (tref st : sts) {
-			// the route left the whole clause open just now
+			// A verdict on the whole clause was sought before, by the
+			// route too where it takes such a clause; the parts are
+			// asked of the search only.
 			auto single = transform_to_execution<node>(
 				aw ? tau::build_wff_and(aw, st) : st,
 				start_time, false, clause_aw_warm_up,
