@@ -458,6 +458,15 @@ inline std::string ltl_safety_route_param = "fixpoints";
 /// be compared; both decide realizability.
 inline bool ltl_fixpoint_route_param = true;
 
+/// `program-set-route`: how a set of programs, an expression over values of
+/// type tau, is found empty or not. `streams` (or empty): it is compiled to one
+/// specification with hidden streams that predict the inputs a complement is
+/// broken on (compile_program_set), and that is decided; `runs`: by one game
+/// on the runs of the literals (fixpoint_route_nonempty), which adds no
+/// stream, the other way deciding what it leaves open; `both`: each way, and a
+/// difference is an error.
+inline std::string program_set_route_param = "streams";
+
 /// `phi-delta-crosscheck`: no effect. The closed form of Φ_Δ it compared
 /// against the solver is gone (the solver always decided); the option stays
 /// settable so that a script naming it still parses.

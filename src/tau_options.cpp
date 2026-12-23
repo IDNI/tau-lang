@@ -173,6 +173,11 @@ const option_set tau_core_option_set{ {
 		"decide and run a temporal formula by the game of its direct "
 		"fixpoint reduction where it has one, without ltlsynt "
 		"(on by default)" },
+	{ "program-set-route", "ltl", std::string("streams"),
+		"how an expression over values of type tau is found empty or not: by "
+		"one specification with hidden streams, by a game on the runs of its "
+		"specifications, or by both, a difference being an error: streams, "
+		"runs or both" },
 	// gc
 	{ "gc-min-size", "gc", std::size_t{ 256 },
 		"tree-node count floor before gc may trigger" },

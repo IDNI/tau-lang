@@ -1366,6 +1366,42 @@ result<void> tau_term_as_specification(tref term) {
 		{{label::value, truncate_for_message(tau::get(term).to_str())}});
 }
 
+/** @internal @copydoc program_set_parts @endinternal */
+template <NodeType node>
+result<std::vector<program_set_part>> program_set_parts(
+	const program_set_expr<node>& e, size_t max)
+{
+	using expr = program_set_expr<node>;
+	using kind = typename expr::kind;
+	using tau = tree<node>;
+	result<std::vector<program_set_part>> r;
+	TAU_TRY(auto prepared, program_set_detail::prepare_literals<node>(e));
+	std::vector<program_set_part> out;
+	for (const expr& x : program_set_intersections<node>(prepared, max)) {
+		program_set_compiled<node> none;
+		program_set_detail::compiler<node> c{ none,
+			program_set_detail::positive_literals_start<node>(x) };
+		c.own_complements = program_set_detail::literals_read_back<node>(x);
+		program_set_part part{ nullptr, {} };
+		auto collect = [&](const auto& self, const expr& y) -> void {
+			if (y.op == kind::intersection)
+				for (const auto& a : y.args) self(self, a);
+			else if (y.op == kind::complement)
+				part.broken.push_back(c.complemented(y.args[0].spec));
+			else {
+				tref own = c.positive(y.spec);
+				part.realized = part.realized
+					? tau::build_wff_and(part.realized, own) : own;
+			}
+		};
+		collect(collect, x);
+		if (c.refused) return r.with_value({});
+		if (!part.realized) part.realized = tau::_T();
+		out.push_back(std::move(part));
+	}
+	return r.with_value(std::move(out));
+}
+
 template <NodeType node>
 result<program_set_compiled<node>> compile_program_set(
 	const program_set_expr<node>& e)

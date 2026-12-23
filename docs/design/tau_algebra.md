@@ -67,6 +67,25 @@ program that starts with 1 on some input and with something else on another, whi
 needs an input to tell them apart. When several complements meet, the compilation
 adds as many hidden inputs as it takes to give each its own sequence.
 
+**The hidden streams can be left out of a verdict.** With `program-set-route runs`
+no stream is added. The *core* of `A` holds the runs some program of `A` makes. `A &
+C1' & ... & Cn'` holds a program exactly when `A` is realizable and, for each `j`
+alone, some run of the core breaks `Cj`. This rests on the fixed universe above.
+
+This is one game (`src/run_product.h`). The [direct route](fixpoint_route.md) gives
+a deterministic automaton of `A` and of each `!Cj`. The system plays alone in the
+product of the two, inputs and outputs, and has to be accepted by both; at each step
+the environment may stop it and ask for the game of `A` from there, which holds the
+search in the core. The environment first chooses which `j` to ask for, and before
+that the system chooses which intersection of a union to show. The constants of the
+expression are the same everywhere in that game, so the values it is won for are the
+values for which the set is not empty.
+
+The alternative was to solve the game of `A` first and to search in the positions it
+is won from. That is the same work, but it needs its own driver for every way the
+data game reads values (codes, formulas, closed formulas, conditions on constants).
+As one game, it is one more arena.
+
 **Streams are one namespace.** The `o1` in `{ always o1[t] = 0 }:tau` is the `o1` of the
 specification around it and of every other value. An update has to talk about the
 streams of the run it revises, and `A & B` has to mean programs that meet both. So
@@ -126,7 +145,12 @@ decides nothing except in that last case.
 - Every complement over inputs adds a prediction for each input, and every union a
   bit, so the games grow. A union of eight complements over `sbf` takes about a minute.
 - A compiled set goes to `ltlsynt` and not to the [direct route](fixpoint_route.md).
-  Comparing two values that read inputs therefore needs Spot.
+  Comparing two values that read inputs therefore needs Spot, unless
+  `program-set-route` is `runs`. That way gives a verdict and no program: a run,
+  `explain` and `tau gen` compile the set, and the check of a verdict on a run
+  (`ltl-self-check-steps`) has nothing to run. It leaves finite traces, a fixed step beside
+  a moving one, and a set of more than `program-set-max-disjuncts` intersections to
+  the compiled specification.
 - The splitter and the revision compare specifications by traces, which is quick: when
   every trace of one satisfies the other, the sets are included. The converse fails, so
   an update that adds nothing for programs can still be applied as if it did. `=` and
@@ -136,6 +160,9 @@ decides nothing except in that last case.
 
 `test_repl-program_set.cmake`, `test_repl-program_set_note_table.cmake` (the algebra's
 laws), `test_repl-atomless.cmake`, `tests/unit/test_program_set.cpp`,
-`tests/integration/test_integration-program_set*.cpp`; `..._crosscheck.cpp` decides the
+`tests/integration/test_integration-program_set*.cpp`; `test_fixpoint_reduction.cpp`
+compares the game on runs with a search on the two automata that shares no code with
+it, and the runs found with the meaning of the formulas; the laws are asked both ways
+(`test_repl-tau_boolean_laws.cmake`); `..._crosscheck.cpp` decides the
 compiled specification a second time, over the possible patterns of nonzero parts of
 the streams instead of Tau's own letters.

@@ -433,6 +433,44 @@ template <NodeType node>
 result<fixpoint_verdict> fixpoint_route_realizable(tref fm,
 	int_t start_time, int_t warm_up = 0);
 
+/// One intersection of literals of type tau (program_set_parts): the programs
+/// that realize `realized` and, for each formula of `broken`, make on some
+/// inputs a trace that holds it, the negation of a complemented literal.
+struct program_set_part {
+	tref realized;
+	trefs broken;
+};
+
+/**
+ * @brief Whether some program is in one of the intersections @p parts, by one
+ * game on the runs of their formulas (run_product.h): no stream is added to
+ * them and ltlsynt is not asked.
+ *
+ * Of the complemented literals each is searched for alone.
+ * @tparam node Tree node type.
+ * @param parts The intersections, their formulas prepared for a decision.
+ * @return `realizable` when some intersection holds a program, `unrealizable`
+ * when none does, `not_taken` when a formula has no game of the route
+ * (fixpoint_route_realizable), over finite traces, or when the data game
+ * leaves the game undecided.
+ */
+template <NodeType node>
+result<fixpoint_verdict> fixpoint_route_nonempty(
+	const std::vector<program_set_part>& parts);
+
+/**
+ * @brief The values of the uninterpreted constants of @p parts for which some
+ * program is in one of them: one value of a constant for all the parts, each
+ * of which may be the one that holds a program at some of the values.
+ * @tparam node Tree node type.
+ * @param parts The intersections, as fixpoint_route_nonempty takes them.
+ * @return Exactly that set of values as a formula over the constants, `F` when
+ * there is none, or nullopt when this game does not give it.
+ */
+template <NodeType node>
+result<std::optional<tref>> fixpoint_route_nonempty_for(
+	const std::vector<program_set_part>& parts);
+
 /**
  * @brief The strategy of the game of the direct fixpoint route for @p fm
  * asked from step 0, for a run or a program. A game won with no strategy to

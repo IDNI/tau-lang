@@ -15,8 +15,19 @@ using namespace idni::tau_lang;
 
 namespace {
 
+// The verdict of @p t by the runs of its literals, nullopt when that way leaves
+// it to the compiled specification.
+std::optional<bool> by_runs(tref t) {
+	auto expr = program_set_of_term<node_t>(t);
+	REQUIRE( expr.has_value() );
+	auto r = api<node_t>::program_set_by_runs(expr.value());
+	REQUIRE( r.has_value() );
+	return r.value();
+}
+
 // The nonemptiness verdict of the program-set expression @p term spells,
-// parsed with the hooks off, so it is compiled as written.
+// parsed with the hooks off, so it is compiled as written. The runs of its
+// literals, where they decide it, give the same one.
 std::optional<bool> nonempty(const char* term) {
 	tref t = nullptr;
 	{
@@ -35,6 +46,7 @@ std::optional<bool> nonempty(const char* term) {
 		MESSAGE( why.str() );
 		return std::nullopt;
 	}
+	if (auto runs = by_runs(t)) CHECK( *runs == r.value() );
 	return r.value();
 }
 
@@ -143,6 +155,77 @@ TEST_SUITE("program_set Boolean operations") {
 	PS_CASE("T15 the complement of everything is empty") {
 		CHECK( nonempty("({ always o1[t]:sbf = 1 }:tau | { always o1[t]:sbf = 1 }:tau')'")
 			== F );
+	}
+}
+
+// The same without ltlsynt, and each decided by the runs: the expected values
+// are those of the sets.
+TEST_SUITE("program_set by the runs of the literals") {
+	std::optional<bool> runs(const char* term) { return by_runs(term_of(term)); }
+
+	TEST_CASE("one complement") {
+		CHECK( runs("{ always o1[t]:sbf = i1[t]:sbf }:tau'") == T );
+		CHECK( runs("{ always o1[t]:sbf = i1[t]:sbf }:tau"
+			" & { always o1[t]:sbf = i1[t]:sbf }:tau'") == F );
+		CHECK( runs("{ always o1[t]:sbf = i1[t]:sbf }:tau"
+			" & { always (i1[t]:sbf = 1 -> o1[t]:sbf = 1) }:tau'") == F );
+	}
+	// some run satisfies both, but the environment ends every program of the
+	// first literal that starts it: such a run is not in the core
+	TEST_CASE("a run no program can make does not count") {
+		CHECK( runs("{ always (o1[t]:sbf = 1 -> i1[t]:sbf = 1)"
+			" && always (o1[t]:sbf = i1[t]:sbf || o1[t]:sbf = 0) }:tau"
+			" & { sometimes i1[t]:sbf = 0 }:tau'") == T );
+		CHECK( runs("{ (always (o1[t]:sbf = 1 || o1[t]:sbf = 0))"
+			" && (o1[0]:sbf = 0 -> always i1[t]:sbf = 1) }:tau"
+			" & { o1[0]:sbf = 1 }:tau'") == F );
+	}
+	TEST_CASE("two complements, each broken by a run of its own") {
+		CHECK( runs("{ always (o1[t]:sbf = 1 || [t > 0]) }:tau'"
+			" & { always (o1[t]:sbf != 1 || [t > 0]) }:tau'") == T );
+		CHECK( runs("{ always o1[t]:sbf = 0 }:tau'"
+			" & { sometimes o1[t]:sbf != 0 }:tau'") == T );
+	}
+	// the copier meets each side of the union on some inputs, on no side it
+	// stays for all
+	TEST_CASE("a union, one of its sets at a time") {
+		CHECK( runs("({ always o1[t]:sbf = 1 }:tau | { always o1[t]:sbf = 0 }:tau)"
+			" & { always ((i1[t]:sbf = 1) <-> (o1[t]:sbf = 1)) }:tau") == F );
+		CHECK( runs("({ always o1[t]:sbf = 1 }:tau | { always o1[t]:sbf = 0 }:tau)"
+			" & { always o1[t]:sbf = o1[t-1]:sbf }:tau") == T );
+	}
+	TEST_CASE("two conditions on what recurs") {
+		CHECK( runs("{ always sometimes o1[t]:sbf = 1 }:tau"
+			" & { sometimes always o1[t]:sbf = 1 }:tau'") == T );
+		CHECK( runs("{ always sometimes o1[t]:sbf = 1 }:tau"
+			" & { sometimes o1[t]:sbf = 1 }:tau'") == F );
+		CHECK( runs("{ (always sometimes i1[t]:sbf = 1)"
+			" -> always sometimes o1[t]:sbf = 1 }:tau"
+			" & { always sometimes o1[t]:sbf = 1 }:tau'") == T );
+	}
+	// an atomless type has a value strictly between 0 and any other
+	TEST_CASE("a part of the input that is neither 0 nor the input") {
+		CHECK( runs("{ always (o1[t]:sbf & i1[t]:sbf') = 0 }:tau"
+			" & { always (o1[t]:sbf = 0 || o1[t]:sbf = i1[t]:sbf) }:tau'")
+			== T );
+		CHECK( runs("{ always (o1[t]:bv[1] & i1[t]:bv[1]') = 0 }:tau"
+			" & { always (o1[t]:bv[1] = 0 || o1[t]:bv[1] = i1[t]:bv[1])"
+			" }:tau'") == F );
+	}
+	// each literal is asked from its own first step on
+	TEST_CASE("literals that look back by different amounts") {
+		CHECK( runs("{ always o1[t]:sbf = 0 }:tau'"
+			" & { always o1[t]:sbf = 0 }:tau"
+			" & { always o2[t]:sbf = i1[t-2]:sbf }:tau") == F );
+		CHECK( runs("{ (always o1[t]:sbf = 0)"
+			" && (always o2[t]:sbf = i1[t-1]:sbf) }:tau & { always o1[t]:sbf = 0 }:tau'") == T );
+	}
+	TEST_CASE("a very large union is left to the compiled specification") {
+		const size_t most = program_set_max_disjuncts_param;
+		program_set_max_disjuncts_param = 1;
+		CHECK_FALSE( runs("{ always o1[t]:sbf = 1 }:tau"
+			" | { always o1[t]:sbf = i1[t]:sbf }:tau") );
+		program_set_max_disjuncts_param = most;
 	}
 }
 

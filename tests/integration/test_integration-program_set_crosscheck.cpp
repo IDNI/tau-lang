@@ -91,12 +91,18 @@ tref parse_term(const char* term) {
 }
 
 // The compiler's verdict: the nonemptiness api::program_set_realizable
-// decides, nullopt (with @p why) when it refuses the expression.
+// decides, nullopt (with @p why) when it refuses the expression. Where the runs
+// of the literals decide it (api::program_set_by_runs), they agree.
 std::optional<bool> by_compiler(const char* term, std::string& why) {
 	tref t = parse_term(term);
 	REQUIRE( t );
 	auto r = api<node_t>::program_set_realizable(t);
 	if (!r.has_value()) { why = first_error(r.report()); return std::nullopt; }
+	auto expr = program_set_of_term<node_t>(t);
+	REQUIRE( expr.has_value() );
+	auto runs = api<node_t>::program_set_by_runs(expr.value());
+	REQUIRE( runs.has_value() );
+	if (runs.value()) CHECK_MESSAGE( *runs.value() == r.value(), term );
 	return r.value();
 }
 
