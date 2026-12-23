@@ -4899,6 +4899,8 @@ one bare line for each input and step is a line off after the first step that re
 can name its stream and step instead, as the run prints them: `i2[0] := {3}`, or with the type,
 `i2[0] : bv[3] := {3}`. It is the value of that read alone, whatever the run asks for when it comes,
 in any order and ahead of its step, and it is left unused when the step does not read the stream.
+Such a line ends a value above it that is not finished, one that misses a bracket: that value is
+refused and asked for again, and the lines after it keep their steps.
 A program that uses Tau as a library gives the inputs by name already (`take_step`).
 
 A row that is no value of the stream's type, a blank one before the last value included, does not

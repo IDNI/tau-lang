@@ -852,6 +852,10 @@ private:
 	// The text of the command the last eval() found incomplete, which the
 	// next line continues; end_input() evaluates it when none comes.
 	std::string incomplete_;
+	// The front of the text a run waits to have finished that is answered
+	// already: the unfinished value a line with a name ended. The next line
+	// comes with all of it again.
+	std::string answered_;
 	/// The command line as written (before forward references are
 	/// shifted), from the last make_cli(); and the command of it that
 	/// eval_cmd() is evaluating.

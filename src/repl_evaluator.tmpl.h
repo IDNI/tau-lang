@@ -1955,6 +1955,8 @@ requires BAsPack<BAs...>
 bool repl_evaluator<BAs...>::stream_value_incomplete(
 	const std::string& src, tref type_tree) const
 {
+	// no line follows: the value is what there is (eval_whole)
+	if (whole_input_) return false;
 	// The BA owning the type answers for its own literals. Also covers a
 	// tuple-typed (ADT) stream's prompt, whose type_tree is null
 	// (continue_running leaves it null: see its own comment) -- a wire
@@ -4357,6 +4359,34 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 	clear_left_after_limit<node>();
 	// while a `run` session is pending, src is its answer, not a new command
 	if (pending) {
+		// Such a line begins a value of its own, also below a value that is
+		// not finished. That one is read as it stands, refused and asked
+		// again: missing a bracket, it would take every line after it, and
+		// those can come from others.
+		const std::string answered = std::exchange(answered_, {});
+		if (!run_abort_ && !answered.empty() && src.starts_with(answered)) {
+			auto r = eval(src.substr(answered.size()));
+			if (r.has_value() && r.value() == 2)
+				answered_ = answered + answered_;
+			return r;
+		}
+		if (const size_t end = run_abort_ ? std::string::npos
+			: src.rfind('\n'); end != std::string::npos)
+		{
+			const std::string last = src.substr(end + 1);
+			if (auto line = read_named_input_line(last);
+				line && console_input_type(line->stream))
+			{
+				auto r = eval_whole(src.substr(0, end));
+				if (!pending || !r.has_value() || r.value() != 0)
+					return r;
+				r = eval(last);
+				// the next line comes with all the text so far
+				if (r.has_value() && r.value() == 2)
+					answered_ = src.substr(0, end + 1);
+				return r;
+			}
+		}
 		// A line that names an input of the run and a step is the value of
 		// that read, whatever is asked for now: a script then gives each
 		// step its values without knowing which of them the step reads.
