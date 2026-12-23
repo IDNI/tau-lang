@@ -462,3 +462,14 @@ _data_game_sets(name_collected
 	"(always ([t > 0] -> o1[t]:sbf = (o1[t-1]:sbf | {a}:sbf & i1[t]:sbf))) && o1[0]:sbf = 0 && ((sometimes ([t > 0] && i1[t]:sbf = 1)) -> (sometimes o1[t]:sbf = {a}:sbf))" T F)
 _data_game_sets(name_not_collected
 	"(always ([t > 0] -> o1[t]:sbf = (o1[t-1]:sbf | {a}:sbf & i1[t]:sbf))) && o1[0]:sbf = 0 && (sometimes o1[t]:sbf = {a}:sbf)" F T)
+# A run changes its sets as the formula says: a, then a | b, then without b,
+# then all but b (o3 says whether b is in).
+add_repl_test(ltl_data_game-sets_run_added_and_removed
+	STDIN "run 5 steps (always (([t = 0] -> o1[t]:sbf = 0) && ([t > 0] -> o1[t]:sbf = (o1[t-1]:sbf | i1[t]:sbf) & i2[t]:sbf') && (o3[t]:bv[1] = 1 <-> o1[t]:sbf & {b}:sbf = {b}:sbf))) && (always sometimes o4[t]:bv[1] = 1)\\na\\n0\\nb\\n0\\n0\\nb\\n1\\nb\\nq\\n"
+	"o1\\[1\\] := a[\r\n].*o3\\[1\\] := 0.*o3\\[2\\] := 1.*o1\\[3\\] := a b'[\r\n].*o3\\[3\\] := 0.*o1\\[4\\] := b'[\r\n].*o3\\[4\\] := 0"
+	FAIL_REGEX "no strategy|unrealizable|rror" REQUIRES sbf bv)
+# and splits whatever the input gives into two parts, not as the step before
+add_repl_test(ltl_data_game-sets_run_split
+	STDIN "run 4 steps (always (o3[t]:bv[1] = 1 <-> (o1[t]:sbf & i1[t]:sbf != 0 && o1[t]:sbf' & i1[t]:sbf != 0 && ([t > 0] -> o1[t]:sbf != o1[t-1]:sbf)))) && (always (i1[t]:sbf != 0 -> o3[t]:bv[1] = 1)) && (always sometimes o4[t]:bv[1] = 1)\\na\\nb\\n1\\n0\\nq\\n"
+	"o3\\[0\\] := 1.*o3\\[1\\] := 1.*o3\\[2\\] := 1.*o3\\[3\\] := 0"
+	FAIL_REGEX "no strategy|unrealizable|rror" REQUIRES sbf bv)

@@ -4347,6 +4347,114 @@ protected:
 		return normalize_ba<node>(tau::build_bf_neg(x));
 	}
 
+	// The cells of group `g` at stage `st` in `win`: the value of each that
+	// is not empty, nullptr for the others. Without a value when `win` lacks
+	// one of the values or a cell is not decided empty or not.
+	result<std::optional<trefs>> cell_values(const code_window::set_group& g,
+		set_cells::stage st, const window& win)
+	{
+		result<std::optional<trefs>> r;
+		const size_t n = g.constants.size();
+		trefs cells(g.cells.cells(st), nullptr);
+		cells[0] = build_bf_t_type<node>(streams[g.slots[0].first].tid);
+		for (size_t i = 0; i < g.cells.values[st]; ++i) {
+			tref x = i < n ? g.constants[i]->get() : nullptr;
+			if (i >= n) {
+				auto [s, k] = g.slots[i - n];
+				x = k < win[s].size() ? win[s][k] : nullptr;
+			}
+			if (!x) return r.with_value(std::nullopt);
+			for (size_t c = 0; c < size_t{ 1 } << i; ++c) {
+				tref whole = cells[c];
+				if (!whole) continue;
+				for (bool in : { true, false }) {
+					TAU_TRY(tref part, normalize_ba<node>(
+						tau::build_bf_and(whole,
+							in ? x : tau::build_bf_neg(x))));
+					auto none = same(part, build_bf_f_type<node>(
+						streams[g.slots[0].first].tid));
+					if (!none) {
+						r.append(std::move(rep)), rep.clear();
+						return r.with_value(std::nullopt);
+					}
+					cells[c | size_t{ in } << i] = *none ? nullptr : part;
+				}
+			}
+		}
+		return r.with_value(std::move(cells));
+	}
+
+	// The formula giving the outputs of group `g` at the step played the
+	// cells `bits` leaves not empty, next to the known values of `win`.
+	result<tref> set_moves(const code_window::set_group& g,
+		const std::vector<int>& bits, const window& win,
+		const std::vector<std::tuple<size_t, size_t, tref>>& slots)
+	{
+		result<tref> r;
+		const size_t from = g.cells.values[set_cells::inputs];
+		const size_t to = g.cells.values[set_cells::outputs];
+		TAU_TRY(auto known, cell_values(g, set_cells::inputs, win));
+		if (!known) return r.with_error(code::solver_error,
+			"the data game strategy cannot compare the values");
+		trefs outs;
+		for (size_t i = from; i < to; ++i)
+			for (const auto& [s, k, x] : slots)
+				if (g.slots[i - g.constants.size()] == std::pair{ s, k })
+					outs.push_back(x);
+		DBG(assert(outs.size() == to - from);)
+		// a cell that no output parts goes to each of them whole
+		trefs whole(outs.size(), build_bf_f_type<node>(
+			streams[g.slots[0].first].tid));
+		tref parted = tau::_T();
+		bool any = false;
+		for (size_t c = 0; c < known->size(); ++c) {
+			if (!(*known)[c]) continue;
+			std::vector<size_t> full;
+			for (size_t q = 0; q < size_t{ 1 } << outs.size(); ++q)
+				if (bits[g.cells.var(set_cells::outputs, c | q << from)] > 0)
+					full.push_back(q);
+			if (full.size() == 1) {
+				for (size_t i = 0; i < outs.size(); ++i)
+					if (full[0] >> i & 1) whole[i] = tau::build_bf_or(
+						whole[i], (*known)[c]);
+				continue;
+			}
+			any = true;
+			for (size_t q = 0; q < size_t{ 1 } << outs.size(); ++q) {
+				tref part = (*known)[c];
+				for (size_t i = 0; i < outs.size(); ++i)
+					part = tau::build_bf_and(part, q >> i & 1 ? outs[i]
+						: tau::build_bf_neg(outs[i]));
+				const bool some = std::ranges::find(full, q) != full.end();
+				parted = tau::build_wff_and(parted, some
+					? tau::build_bf_neq_0(part) : tau::build_bf_eq_0(part));
+			}
+		}
+		if (!any) {
+			tref f = tau::_T();
+			for (size_t i = 0; i < outs.size(); ++i) {
+				TAU_TRY(tref v, normalize_ba<node>(whole[i]));
+				f = tau::build_wff_and(f, tau::build_bf_eq(outs[i], v));
+			}
+			return r.with_value(f);
+		}
+		// beside a cell in parts, the other cells are asked one by one
+		for (size_t c = 0; c < known->size(); ++c) {
+			if (!(*known)[c]) continue;
+			for (size_t i = 0; i < outs.size(); ++i) {
+				size_t full = 0;
+				bool in = false;
+				for (size_t q = 0; q < size_t{ 1 } << outs.size(); ++q)
+					if (bits[g.cells.var(set_cells::outputs, c | q << from)] > 0)
+						++full, in = q >> i & 1;
+				if (full == 1) parted = tau::build_wff_and(parted,
+					tau::build_bf_eq_0(tau::build_bf_and((*known)[c],
+						in ? tau::build_bf_neg(outs[i]) : outs[i])));
+			}
+		}
+		return r.with_value(parted);
+	}
+
 	// The value of point p of the order relations in `win`, nullptr when
 	// unknown.
 	tref point_value(size_t p, const window& win) const {
@@ -4374,7 +4482,7 @@ protected:
 				const size_t tid = streams[s].tid;
 				const auto& ws = w.streams[s];
 				size_t c;
-				if (ws.order) continue;
+				if (ws.order || ws.set != SIZE_MAX) continue;
 				if (ws.modular) {
 					auto digits = pack_modular_bits<node>(tid, x);
 					if (!digits || digits->size() > 64)
@@ -4461,6 +4569,23 @@ protected:
 			bits[w.code_vars() + 2 * i] = *c < 0;
 			bits[w.code_vars() + 2 * i + 1] = *c == 0;
 		}
+		for (const auto& g : w.sets)
+			for (auto st : { set_cells::kept, set_cells::inputs,
+				set_cells::outputs })
+			{
+				bool known = true;
+				for (size_t i = g.constants.size();
+					i < g.cells.values[st]; ++i)
+				{
+					auto [s, k] = g.slots[i - g.constants.size()];
+					known = known && k < win[s].size() && win[s][k];
+				}
+				if (!known) break;
+				TAU_TRY(auto cells, cell_values(g, st, win));
+				if (!cells) return r.with_value(std::nullopt);
+				for (size_t c = 0; c < cells->size(); ++c)
+					bits[g.cells.var(st, c)] = (*cells)[c] != nullptr;
+			}
 		return r.with_value(std::move(bits));
 	}
 
@@ -4545,6 +4670,12 @@ protected:
 		return c;
 	}
 
+	// Whether stream s has codes that name values of type `tid`.
+	bool coded_beside(size_t s, size_t tid) const {
+		return streams[s].tid == tid && !w.streams[s].two
+			&& w.streams[s].set == SIZE_MAX;
+	}
+
 	// The formula giving each of `slots` (stream, step back, variable) the
 	// value its code in `bits` stands for, next to the known values of
 	// `win`.
@@ -4559,6 +4690,7 @@ protected:
 			auto [s, k, x] = slots[i];
 			const size_t tid = streams[s].tid;
 			const auto& ws = w.streams[s];
+			if (ws.set != SIZE_MAX) continue;
 			const size_t c = code_of(bits, s, k);
 			// an orbit code: the pair and the value in it
 			const size_t side = ws.orbit ? c >> (ws.width - 1) : 0;
@@ -4635,7 +4767,7 @@ protected:
 				if (!ws.two && is_tau_type<node>(tid)) {
 					tref first = nullptr, named = nullptr;
 					for (size_t s2 = 0; s2 < streams.size() && !named; ++s2)
-						if (streams[s2].tid == tid && !w.streams[s2].two)
+						if (coded_beside(s2, tid))
 							for (size_t k2 = 0; k2 < win[s2].size(); ++k2)
 								if (win[s2][k2]
 									&& code_of(bits, s2, k2) == c)
@@ -4669,7 +4801,7 @@ protected:
 			tref known = nullptr;
 			for (bool any : { false, true }) {
 				for (size_t s2 = 0; s2 < streams.size() && !known; ++s2)
-					if (streams[s2].tid == tid && !w.streams[s2].two)
+					if (coded_beside(s2, tid))
 						for (size_t k2 = 0; k2 < win[s2].size(); ++k2)
 							if (win[s2][k2]
 								&& (any || this->names(s, k, s2, k2))
@@ -4683,7 +4815,7 @@ protected:
 				if (known || any) break;
 				for (size_t i2 = 0; i2 < i && !known; ++i2) {
 					auto [s2, k2, y] = slots[i2];
-					if (streams[s2].tid != tid || w.streams[s2].two
+					if (!coded_beside(s2, tid)
 						|| !this->names(s, k, s2, k2)) continue;
 					const size_t c2 = code_of(bits, s2, k2);
 					if (same_pair(c2)) known = side_of(c2) == side ? y
@@ -4699,7 +4831,7 @@ protected:
 				tau::build_bf_neq(x, build_bf_f_type<node>(tid)),
 				tau::build_bf_neq(x, build_bf_t_type<node>(tid))));
 			for (size_t s2 = 0; s2 < streams.size(); ++s2)
-				if (streams[s2].tid == tid)
+				if (coded_beside(s2, tid))
 					for (tref y : win[s2]) if (y) {
 						f = tau::build_wff_and(f, tau::build_bf_neq(x, y));
 						if (ws.orbit) {
@@ -4710,7 +4842,7 @@ protected:
 					}
 			for (size_t i2 = 0; i2 < i; ++i2) {
 				auto [s2, k2, y] = slots[i2];
-				if (streams[s2].tid != tid || w.streams[s2].two) continue;
+				if (!coded_beside(s2, tid)) continue;
 				const size_t c2 = code_of(bits, s2, k2);
 				if (same_pair(c2))
 					f = tau::build_wff_and(f, tau::build_bf_eq(x,
@@ -4756,10 +4888,18 @@ protected:
 		data_bdd::id any = data_bdd::F;
 		for (auto m : moves[i]) any = bdd.disj(any, m);
 		any = bdd.conj(any, order_extensions(*bits, win, slots));
+		for (const auto& g : w.sets)
+			any = bdd.conj(any, g.cells.parts(bdd, set_cells::outputs));
 		if (bdd.full || !pick(any, *bits))
 			return r.with_error(code::internal_error,
 				"the data game strategy has no move from the history");
 		TAU_TRY(tref d, decode(*bits, win, slots));
+		for (const auto& g : w.sets) {
+			if (g.cells.values[set_cells::outputs]
+				== g.cells.values[set_cells::inputs]) continue;
+			TAU_TRY(tref m, set_moves(g, *bits, win, slots));
+			d = tau::build_wff_and(d, m);
+		}
 		return r.with_value(d);
 	}
 
@@ -4775,10 +4915,14 @@ protected:
 				if (streams[s].input)
 					win[s][k] = input_before_start<node>(streams[s].tid,
 						w.streams[s].order);
+				// the start does not tell the sets before it apart
+				// (code_regions::before_start)
+				else if (w.streams[s].set != SIZE_MAX)
+					win[s][k] = build_bf_f_type<node>(streams[s].tid);
 		std::vector<std::tuple<size_t, size_t, tref>> slots;
 		for (size_t s = 0; s < n; ++s)
 			for (size_t k = 1; k <= d; ++k)
-				if (!streams[s].input)
+				if (!win[s][k])
 					slots.emplace_back(s, k,
 						this->before_var(s, k, streams[s].tid));
 		TAU_TRY(auto known, encode(win));
@@ -4797,7 +4941,7 @@ protected:
 		before.assign(n, {});
 		for (size_t s = 0; s < n; ++s)
 			for (size_t k = 1; k <= d; ++k)
-				before[s].push_back(tau::geth(streams[s].input
+				before[s].push_back(tau::geth(win[s][k]
 					? win[s][k] : this->value_of(sol, this->before_var(
 						s, k, streams[s].tid), streams[s].tid)));
 		return r.with_value(true);
@@ -6362,8 +6506,8 @@ result<data_game_verdict> solve_data_game_once(
 	// Reports of the deciders this call tries; a caller that decides demotes
 	// the rest to warnings.
 	report drops;
-	// A program is built from the moves over the codes alone, and the cells
-	// of sets give no moves.
+	// A program is built from the machine of the codes, and the cells of
+	// sets give none (code_strategy::build_mealy).
 	const auto window = make_code_window<node>(atoms, drops, true,
 		!codes_only);
 	// The window of the codes built again (above) when the first one
@@ -6523,8 +6667,12 @@ result<data_game_verdict> solve_data_game_once(
 			// a class code that reads a constant gives no strategy: its
 			// classes and moves are played with the constants' values in
 			// them, a game of its own (ltl_constants_condition)
+			// A value of type tau is played as the specification names it,
+			// never as another value with the same cells.
 			const bool keep_codes = keep && !win.constants
-				&& win.sets.empty();
+				&& std::ranges::none_of(win.sets, [&](const auto& g) {
+					return is_tau_type<node>(
+						win.streams[g.slots[0].first].tid); });
 			data_game_solver solver(codes, arena, false, deadline,
 				!win.constants);
 			auto w = solver.solve_all();
@@ -6595,7 +6743,7 @@ result<data_game_verdict> solve_data_game_once(
 				// but by the room of the table and the limits
 				st->unbounded_view = codes_only;
 				// the view would hold every step of the layers
-				if (arena.layers.empty()) st->build_mealy(
+				if (arena.layers.empty() && win.sets.empty()) st->build_mealy(
 					st->view_max_states(), st->view_max_edges());
 				*strategy = st;
 				have_strategy = true;
