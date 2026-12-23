@@ -3095,6 +3095,13 @@ add_multiline_repl_test(revision_pointwise-older_statement_kept_beside_value_of_
 	FAIL_REGEX "no update was performed|not supported|Error|Assertion|Aborted"
 	REQUIRES bv)
 
+# The program with o1 = 3 keeps the first two updates and the rule of o4 for good. The third
+# update ends that, and takes nothing from `o1 != 0`: 1 is what is left for o1.
+add_multiline_repl_test(revision_pointwise-kept_for_good_until_the_choice_is_taken
+	"o1\\[2\\] := (\\{ )?3.*o1\\[3\\] := (\\{ )?1.*o4\\[3\\] := (\\{ )?3.*o1\\[4\\] := (\\{ )?1.*o4\\[4\\] := (\\{ )?1.*o1\\[5\\] := (\\{ )?1.*o4\\[5\\] := (\\{ )?1"
+	STDIN "run 6 steps ${_u_takes} && G (o4[t]:bv[2] = {3}:bv[2])\\nG (o1[t]:bv[2] != 0)\\nG ([t > 0] -> o4[t]:bv[2] = o1[t-1]:bv[2])\\nG (o1[t]:bv[2] != {3}:bv[2] && o1[t]:bv[2] != {2}:bv[2])\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "no update was performed|not supported|Error|Assertion|Aborted"
+	REQUIRES bv)
 # A program that never plays 1 in o3 keeps both, though no rule but the old one of o1 names o3.
 # An update of o3 ends that.
 add_multiline_repl_test(revision_pointwise-kept_for_good_by_an_output_without_a_rule
