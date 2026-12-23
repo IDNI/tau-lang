@@ -1162,8 +1162,9 @@ add_repl_test(run_cmd-fixpoint_line_one_part_keeps_flag_name
 # nothing probes the alternatives before it.
 # The equality can be both satisfied and violated by a program. A
 # constraint whose negation the inputs can always prevent folds to 1
-# as a tau value and would leave no alternatives to exercise.
+# as a tau value and would leave no alternatives to exercise. i3 is new to the
+# run, so its read is starred: the comparison is true where i3 has no step.
 add_multiline_repl_test(run_cmd-one_solve_per_part_with_alternatives
-	"u\\[1\\] *:= always o1\\[t\\]:sbf = i3\\[t-2\\]:sbf.*kept conditional alternative.*Execution step: 4.*produce_step_solution"
-	STDIN "set benchmarks true\nrun 5 steps always (u[t] = i1[t] && o1[t]:sbf = i2[t]:sbf).\nF.\n1\nalways o1[t]:sbf = i3[t-2]:sbf.\n1\nF.\n1\n0\nF.\n1\n0\nF.\n1\n0\nq\n"
+	"u\\[1\\] *:= always [^\n]*i3\\[t-2\\]:sbf.*kept conditional alternative.*Execution step: 4.*produce_step_solution"
+	STDIN "set benchmarks true\nrun 5 steps always (u[t] = i1[t] && o1[t]:sbf = i2[t]:sbf).\nF.\n1\nalways o1[t]:sbf = i3[t-2*]:sbf.\n1\nF.\n1\n0\nF.\n1\n0\nF.\n1\n0\nq\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|select_alternatives|no alternative of the specification part" REQUIRES sbf)
