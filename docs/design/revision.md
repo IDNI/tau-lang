@@ -208,6 +208,9 @@ leaves the revision number alone.
   same question, but it takes a flag at each step up to it, too many at a late step. A
   fixed step the run has played becomes a free value: moved along, `o8[2] = 0` would speak
   of a step to come.
+- An alternative plays no step at which its time constraints are false. A list can hold one
+  that is over (`o1[t] = o1[t-1] && [t <= 0]`). What it asks is left out only where an
+  input it reads was never read, not where it is false.
 - A clause of an alternative that reads only steps before the revision is a condition on
   that alternative: nobody asked it when those steps were played. `o1[t] = i1[t-1] &&
   (i1[t-1] = 1 || [t != 2])`, the rule beside an update of step 2 that asks o1 = 1, plays

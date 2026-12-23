@@ -1807,3 +1807,20 @@ foreach(_case
 		STDIN "run ${_steps} steps ${_u_takes} && ${_o8_is_1}\\n${_updates}\\nF\\nF\\nF\\nF\\nq\\nq\\n"
 		FAIL_REGEX "no update was performed|not supported|Error|Assertion|Aborted")
 endforeach()
+
+# An alternative whose time constraint is over does not play. o1 changes at each step,
+# is held from step 1 on, changes again from step 3 on, and is 0 from the second step
+# of the last update on. The first alternative, o1 held at step 0 only, was played.
+set(_o1_changes "G ([t > 0] -> o1[t]:bv[1] != o1[t-1]:bv[1])")
+set(_o1_held "G (o1[t]:bv[1] = o1[t-1]:bv[1])")
+set(_o1_then_0 "G ([t > 0] -> o1[t]:bv[1] = 0)")
+foreach(_case "at_once|${_o1_then_0}\\nF" "a_step_later|F\\n${_o1_then_0}")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _updates)
+	add_multiline_repl_test(revision_pointwise-alternative_over_with_its_clock_${_name}
+		"o1\\[2\\] := 0\n.*o1\\[3\\] := 1\n.*o1\\[4\\] := 0\n.*o1\\[5\\] := 0\n.*o1\\[6\\] := 0\n"
+		STDIN "run 7 steps ${_u_takes} && ${_o1_changes}\\n${_o1_held}\\n${_o1_changes}\\n${_updates}\\nF\\nF\\nF\\nq\\nq\\n"
+		FAIL_REGEX "no update was performed|not supported|Error|Assertion|Aborted"
+		REQUIRES bv)
+endforeach()

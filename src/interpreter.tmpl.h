@@ -7388,7 +7388,8 @@ static tref for_every_missing_value(tref f, const int_t t,
 // before @p t is read at its value in @p values. A conjunct that reads there a
 // value the run does not have (an input no step read, a step the run no longer
 // keeps) is asked for every such value (for_every_missing_value), and left out at
-// that step when no output fits them all.
+// that step when no output fits them all. One that is false there whatever the
+// values are is asked: the body does not play a step its time constraint leaves out.
 template <NodeType node>
 static result<trefs> first_steps_of_body(tref body, const int_t t,
 	const int_t ut, const int_t start, const assignment<node>& values,
@@ -7425,7 +7426,8 @@ static result<trefs> first_steps_of_body(tref body, const int_t t,
 				decide_reads_before_zero<node>(c, u), u));
 			if (tau::get(at_u).equals_T()) continue;
 			tref for_all = for_every_missing_value<node>(at_u, t, values);
-			if (!for_all || tau::get(for_all).equals_F()) continue;
+			if (!for_all || (for_all != at_u
+				&& tau::get(for_all).equals_F())) continue;
 			asked.push_back(for_all);
 		}
 	}
