@@ -9,7 +9,7 @@
 // `sometimes always`, the until family and the past operators, under any
 // Boolean combination. The data game plays it on the data, as it plays the
 // games ltlsynt gives. The parts of a conjunction that share no output are games
-// of their own where the pipeline decides them first (ltl_parts_first).
+// of their own in a verdict, and in a run where ltl_parts_first says so.
 //
 // Every formula of these operators has such a game, a past operator over a
 // future one included. The formula over finite traces is read as one over

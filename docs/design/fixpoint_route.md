@@ -122,10 +122,14 @@ made only when a letter needs it.
 to the last step. Reading this into the formula once was simpler than a second game,
 and the system chooses the end, as LTLf wants.
 
-**Parts that share no output are games of their own** when the formula reads more than
-8 stream positions (`o1[t]` and `o1[t-1]` are two) or `ltl-compositional` is on. One
-game over all parts is their product. The route plays the parts only when it has a
-game for each of them. Otherwise the pipeline decides part by part, and asks the
+**Parts that share no output are games of their own.** One game over all parts is their
+product. A verdict was split only above 8 stream positions (`o1[t]` and `o1[t-1]` are
+two) once. That saved no time on small formulas, and a formula at the bound was slower
+than a larger one: `(G F i_k) <-> (G F o_k)` for k = 1..4 took more than 3 s, for
+k = 1..5 it took 0.2 s. A run still splits only above the bound or with
+`ltl-compositional`, since the program of the parts may print other values than the
+program of the whole. The route plays the parts only when it has a game for each of
+them. Otherwise the pipeline decides part by part, and asks the
 route again for each.
 
 ## What must stay true

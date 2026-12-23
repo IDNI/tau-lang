@@ -929,14 +929,15 @@ result<std::optional<tref>> won_for(tref fm, bool exact) {
 	return r.with_value(values);
 }
 
-// The parts of @p fm that play a game each, one after the other, where the
-// LTL pipeline takes them before the whole formula: one game over all of them
-// grows exponentially with the parts. @p fm alone otherwise, and over finite
-// traces, whose end the parts share.
+// The parts of @p fm that play a game each, one after the other: one game over
+// all of them grows exponentially with the parts. @p fm alone where it has no
+// such parts, and over finite traces, whose end the parts share. With
+// @p program, for what a run plays or prints, a formula of few stream
+// positions stays whole too (ltl_parts_first), as its run plays it.
 template <NodeType node>
-trefs games_of(tref fm) {
+trefs games_of(tref fm, bool program) {
 	if (fm && !ltl_compositional_part && !ltl_finite_routing()
-		&& ltl_parts_first<node>(fm))
+		&& (!program || ltl_parts_first<node>(fm)))
 		if (trefs parts = ltl_played_parts<node>(fm); !parts.empty())
 			return parts;
 	return { fm };
@@ -970,7 +971,7 @@ bool fixpoint_route_plays(tref fm) {
 		return false;
 	namespace fr = fixpoint_route_detail;
 	const trefs games = fr::games_of<node>(inputs_before_start_as_outputs<node>(
-		flatten_always_conjuncts<node>(fm)));
+		flatten_always_conjuncts<node>(fm)), true);
 	const ltl_part_scope parts(games.size() > 1);
 	return fr::every_game_made<node>(games);
 }
@@ -983,7 +984,7 @@ result<fixpoint_verdict> fixpoint_route_realizable(tref fm,
 	result<fixpoint_verdict> r;
 	LOG_TRACE << "fixpoint_route_realizable/fm: " << LOG_FM(fm);
 	namespace fr = fixpoint_route_detail;
-	const trefs games = fr::games_of<node>(fm);
+	const trefs games = fr::games_of<node>(fm, false);
 	const ltl_part_scope parts(games.size() > 1);
 	fixpoint_verdict v = fixpoint_verdict::realizable;
 	if (games.size() > 1) {
@@ -1030,7 +1031,7 @@ result<std::optional<tref>> fixpoint_route_constants(tref fm, bool exact) {
 	LOG_TRACE << "fixpoint_route_constants/fm: " << LOG_FM(fm);
 	if (ltl_finite_routing()) return r.with_value(std::nullopt);
 	namespace fr = fixpoint_route_detail;
-	const trefs games = fr::games_of<node>(fm);
+	const trefs games = fr::games_of<node>(fm, true);
 	const ltl_part_scope parts(games.size() > 1);
 	std::optional<tref> values;
 	// a value wins the conjunction exactly when it wins every part

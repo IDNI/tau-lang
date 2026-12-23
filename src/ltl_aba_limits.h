@@ -977,12 +977,14 @@ struct ltl_part_scope {
 	ltl_part_scope& operator=(const ltl_part_scope&) = delete;
 };
 
-/// A formula reading more than this many stream positions has its verdict
-/// decided part by part first where it splits, also without
-/// `ltl-compositional`: one game over all of them grows exponentially with
-/// the parts. Not a limit: when the parts leave the verdict open the whole
-/// formula is tried, and the other way round, so it orders the two ways and
-/// changes no verdict.
+/// Where a formula reads more than this many stream positions and splits, a
+/// run plays each part by itself, also without `ltl-compositional`, and the
+/// LTL pipeline decides the parts first: one game over all of them grows
+/// exponentially with the parts. A smaller formula runs as one game, so its
+/// outputs are those of that game. The direct fixpoint route decides a verdict
+/// part by part at any size. Not a limit: when the parts leave the verdict open
+/// the whole formula is tried, and the other way round, so it orders the two
+/// ways and changes no verdict.
 inline constexpr size_t ltl_split_verdict_above = 8;
 
 } // namespace idni::tau_lang

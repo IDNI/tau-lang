@@ -30,7 +30,7 @@ add_repl_test(ltl_compositional-many_responses_without_setting
 # The parts and the whole formula reach the same verdict, with or without
 # the setting and below or above 8 stream positions. With the setting, and
 # above 8 positions without it, the parts go first and decide the
-# conjunction.
+# conjunction; on the direct fixpoint route they always do.
 set(_flip1 "(G (F (o1[t]:bv[1] = i1[t-1]:bv[1] && o1[t-1]:bv[1] != i1[t-2]:bv[1])))")
 set(_flip2 "(G (F (o2[t]:bv[1] = i2[t-1]:bv[1] && o2[t-1]:bv[1] != i2[t-2]:bv[1])))")
 set(_flip3 "(G (F (o3[t]:bv[1] = i3[t-1]:bv[1])))")
@@ -42,12 +42,12 @@ add_repl_test(ltl_compositional-parts_first_above_8_positions
 	"realizable ${_flip1} && ${_flip2} && ${_flip3}"
 	"ltl_compositional_parts:[^\n]*[^0-9]3[^0-9].*%[0-9]+: T"
 	FAIL_REGEX "%[0-9]+: F|Error" REQUIRES ltlsynt bv TIMEOUT 120)
-# Below 8 positions without the setting the whole formula goes first and
-# decides it: no parts.
+# Below 8 positions without the setting the whole formula goes first in the
+# LTL pipeline and decides it: no parts.
 add_repl_test(ltl_compositional-whole_first_below_8_positions
 	"realizable ${_flip1} && ${_flip2}"
 	"%1: T[\r\n]" FAIL_REGEX "ltl_compositional_parts" "%1: F" "UNKNOWN"
-	"Error" REQUIRES ltlsynt bv TIMEOUT 120)
+	"Error" ENV TAU_LTL_FIXPOINT_ROUTE=off REQUIRES ltlsynt bv TIMEOUT 120)
 # A node table of 48 nodes (TAU_TEST_DATA_GAME_MAX_NODES, a hook of the
 # tests) is too small for the codes of the whole formula. Below 8 positions
 # the whole still goes first and decides the conjunction, since no data
@@ -241,10 +241,11 @@ add_repl_test(ltl_compositional-finite_parts_share_the_end
 	ENV TAU_LTL_COMPOSITIONAL=on TAU_LTL_SEMANTICS=finite
 	REQUIRES ltlsynt bv)
 
-# off by default: the conjunction is decided whole
+# off by default: the LTL pipeline decides the conjunction whole
 add_repl_test(ltl_compositional-off_by_default
 	"realizable (G (i1[t]:bv[1] = 1 -> F o1[t]:bv[1] = 1)) && (G (F (o2[t]:bv[1] = 1 && o3[t]:bv[1] = 0)))"
-	": T" FAIL_REGEX "ltl_compositional_parts" REQUIRES ltlsynt)
+	": T" FAIL_REGEX "ltl_compositional_parts"
+	ENV TAU_LTL_FIXPOINT_ROUTE=off REQUIRES ltlsynt)
 
 add_multiline_repl_test(ltl_compositional-set_and_get
 	"ltl-compositional: true\n.*ltl-compositional: false"
