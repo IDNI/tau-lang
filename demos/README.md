@@ -38,13 +38,20 @@ Windows, adjust those paths.
 
 ## The demos
 
+New to Tau? Begin with the [tutorial](../docs/tutorial.md). These are its scripts:
+
+| Demo | Tutorial | Topic |
+|------|----------|-------|
+| `demo_0.1-rules_of_two_people.tau` | parts 1 to 3 | a rule, a second author whose rule conflicts with it, and `valid`, which finds a rule nobody wrote |
+| `demo_0.2-memory_and_promises.tau` | part 4 | a press that is remembered (`wait[t-1]`), and a promise about the future (`sometimes`) |
+| `demo_0.5-numbers.tau` | part 5 | numbers in braces, and why a bare `1` is the largest value |
+| `demo_0.3-rules_that_change.tau` | part 6 | rules given to the running program through `u` |
+| `demo_0.4-a_rule_nobody_can_remove.tau` | part 7 | orders that remove the rule meant to stop them, and a program that keeps it |
+
+The others show one subject each:
+
 | Demo | Topic |
 |------|-------|
-| `demo_0.1-rules_of_two_people.tau` | [Tutorial](../docs/tutorial.md), parts 1 to 3: a rule, a second author whose rule conflicts with it, and `valid`, which finds a rule nobody wrote |
-| `demo_0.2-memory_and_promises.tau` | Tutorial, part 4: a press that is remembered (`wait[t-1]`), and a promise about the future (`sometimes`) |
-| `demo_0.3-rules_that_change.tau` | Tutorial, part 6: rules given to the running program through `u` |
-| `demo_0.4-a_rule_nobody_can_remove.tau` | Tutorial, part 7: orders that remove the rule meant to stop them, and a program that keeps it |
-| `demo_0.5-numbers.tau` | Tutorial, part 5: numbers in braces, and why a bare `1` is the largest value |
 | `demo_1.1-basic_syntax_and_history.tau` | Terms, formulas, quantifiers, constants, stream variables, a formula with no temporal operator read as `always`, the history store |
 | `demo_1.2-commands_and_history.tau` | Normal forms (`dnf`, `cnf`, `nnf`, `mnf`, `onf`), `subst` (including multiple simultaneous pairs, and the warning for a pattern that matches nothing), `inst`, and history references as arguments, `subformulas` and `select` to work on one part of an expression, `help` and `help <command>` |
 | `demo_1.3-recurrence_relations.tau` | Defining functions and predicates by recurrence relations, fixpoint calls and `fallback`, and the two errors of a definition: a relative offset the head does not bind, and an expansion that never settles |
