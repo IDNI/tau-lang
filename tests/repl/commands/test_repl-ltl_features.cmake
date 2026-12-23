@@ -314,9 +314,9 @@ add_raw_repl_test(ltl_features-forward_reference_in_spec_file_predicate_definiti
 	FAIL_REGEX "not supported|UNKNOWN|ssert|Segmentation" REQUIRES ltlsynt hostfs)
 # A forward-reading definition called inside a since or a trigger makes,
 # expanded, a clause with since or trigger beside a forward reference. It is
-# delayed with the always part it joins, as the formula written in place is,
-# so `always o1[t] = 0` keeps step 0 and meets `o1[0] = 1`: unsat, never
-# run with o1[0] := 1, nor refused.
+# delayed as a clause of its own, as in the formula written in place, so
+# `always o1[t] = 0` keeps step 0 and meets `o1[0] = 1`: unsat, never run
+# with o1[0] := 1, nor refused.
 add_raw_repl_test(ltl_features-forward_reference_in_spec_file_definition_called_in_since
 	"d=$(mktemp -d) && printf 'q(x) := o2[t+1]:bv[1] = x.\\n(always o1[t]:bv[1] = 0) && (q({1}:bv[1]) S (o3[t]:bv[1] = 1)) && (o1[0]:bv[1] = 1).\\n' > $d/s.tau && out=$(printf '' | ${TAU_RUN} --color=false $d/s.tau -q 2>&1); r=$?; rm -rf $d; echo \"exit=$r $out\""
 	"exit=1 .*(unsat|nrealizable)"

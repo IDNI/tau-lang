@@ -4493,11 +4493,17 @@ result<tref> shift_forward_references_of_wff(tref fm,
 	// The since or trigger `st`, outside every statement, asked at step 0.
 	// It starts at its own lookback, which the delay moves only by a read at
 	// `t` or before, and such a read may simplify away later; the bound moves
-	// with the clause (delay_part).
+	// with the clause (delay_part). `φ W F` is `always φ` as a clause of its
+	// own (program_set_detail::always_as_own_clause): an always statement
+	// would join the always part of its clause, which starts at the deepest
+	// lookback among its members, and the ones delayed less would lose their
+	// first steps: `always o1[t] = 0` beside `(o2[t+1] = 1) S (o3[t] = 1)`
+	// left o1[0] free, and one of two such sinces that read ahead by
+	// different steps was not asked at all.
 	auto past_at_start = [](tref st, const std::string& tvar) -> tref {
-		return tau::build_wff_always(tau::build_wff_or(
+		return tau::build_wff_weak_until(tau::build_wff_or(
 			tau::build_wff_ctn_neq(tau::get(tau::ctnvar, tvar),
-				tau::get_num(size_t{0})), st));
+				tau::get_num(size_t{0})), st), tau::_F());
 	};
 	// Whether a conjunct of `d` without a temporal operator reads a relative
 	// stream.
@@ -4564,8 +4570,8 @@ result<tref> shift_forward_references_of_wff(tref fm,
 	// `a U b` becomes `([t < k] || a') U ([t >= k] && b')`, `a W b` the same,
 	// and `a R b` `([t >= k] && a') R ([t < k] || b')`: true where the
 	// statement is at step k. A since or a trigger outside every statement
-	// becomes `always ([t != k] || a')` (past_at_start), in a constant it
-	// keeps its start by a read (past_of_constant).
+	// becomes `([t != k] || a') W F` (past_at_start), in a constant it keeps
+	// its start by a read (past_of_constant).
 	// One that reads at `t` or before gets it too: in a constant it would
 	// start there by its own lookback once delayed, but an update asks its
 	// statements from its first step on. One that reads no relative stream

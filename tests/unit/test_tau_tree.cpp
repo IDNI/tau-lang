@@ -772,8 +772,9 @@ TEST_SUITE("shift_forward_references") {
 	}
 
 	TEST_CASE("shift_forward_references: a since that reads only ahead is asked at step 0") {
-		// delayed by one step, it is `always ([t != 1] || ...)`, with no
-		// time outside a temporal operator
+		// delayed by one step, it is `([t != 1] || ...) W F`, a clause of its
+		// own beside the always statements, with no time outside a temporal
+		// operator
 		for (const char* text : { "O (o1[t+1] = 1).",
 			"H (o1[t+1] = 1).", "!(O (o1[t+1] = 1)).",
 			"(o2[t+1] = 1) S (o1[t+1] = 1).",
@@ -786,11 +787,27 @@ TEST_SUITE("shift_forward_references") {
 			CHECK( terms_typed(fm) );
 			CHECK( lookback(fm, "o1") == 0 );
 			CHECK( tau::get(fm).find_top(
-				is_child<node_t, tau::wff_always>) != nullptr );
+				is_child<node_t, tau::wff_weak_until>) != nullptr );
 			CHECK( !tau::get(fm).find_top_until(
 				is_child<node_t, tau::io_var>,
 				is_temporal_quantifier<node_t>) );
 		}
+	}
+
+	TEST_CASE("shift_forward_references: a since outside every statement moves no other statement") {
+		tref fm = shifted("(G (o1[t] = 0)) && "
+			"((o2[t+1] = 1) S (o3[t] = 1)).");
+		CHECK( lookback(fm, "o1") == 0 );
+		CHECK( lookback(fm, "o2") == 0 );
+		CHECK( lookback(fm, "o3") == 1 );
+		// nor does another one, which reads ahead by more steps
+		fm = shifted("((o2[t+1] = 1) T (o3[t] = 1)) && "
+			"((o5[t+2] = 1) T (o4[t] = 1)).");
+		CHECK( lookback(fm, "o3") == 1 );
+		CHECK( lookback(fm, "o4") == 2 );
+		// the always statement of each would share one start
+		CHECK( tau::get(fm).find_top(
+			is_child<node_t, tau::wff_always>) == nullptr );
 	}
 
 	TEST_CASE("shift_forward_references: a delayed read keeps the type written on it") {

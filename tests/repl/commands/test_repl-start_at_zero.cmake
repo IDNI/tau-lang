@@ -40,6 +40,55 @@ add_repl_test(start_at_zero-forward_since_keeps_step_0_ltl
 	"\nUNREALIZABLE" FAIL_REGEX "\nREALIZABLE|UNKNOWN|not supported"
 	REQUIRES ltlsynt)
 
+# A since or a trigger that no `always` holds is asked at step 0 only. Read
+# ahead by k it is delayed alone, and the statements beside it keep their
+# first steps, whatever they are: an invariant, another such operator that
+# reads ahead by another number of steps, a disjunct.
+set(_ahead_1 "(o2[t+1]:bv[1] = 1)")
+set(_ahead_2 "(o2[t+2]:bv[1] = 1)")
+set(_seen "(o3[t]:bv[1] = 1)")
+foreach(_case
+	"since|sat|(always o1[t]:bv[1] = 0) && (${_ahead_1} S ${_seen})|(o1[0]:bv[1] = 1)"
+	"since_realizable|realizable|(always o1[t]:bv[1] = 0) && (${_ahead_1} S ${_seen})|(o1[0]:bv[1] = 1)"
+	"since_input|realizable|(always o1[t]:bv[1] = i1[t]:bv[1]) && (${_ahead_1} S ${_seen})|(o1[0]:bv[1] = 1)"
+	"since_two_ahead|sat|(always o1[t]:bv[1] = 0) && (${_ahead_2} S ${_seen})|(o1[1]:bv[1] = 1)"
+	"since_right_operand|sat|(always o1[t]:bv[1] = 0) && ((o3[t]:bv[1] = 0) S ((o3[t]:bv[1] = 1) && ${_ahead_1}))|(o1[0]:bv[1] = 1)"
+	"trigger|sat|(always o1[t]:bv[1] = 0) && (${_ahead_1} T ${_seen})|(o1[0]:bv[1] = 1)"
+	"once|sat|(always o1[t]:bv[1] = 0) && (O (${_seen} && ${_ahead_1}))|(o1[0]:bv[1] = 1)"
+	"historically|sat|(always o1[t]:bv[1] = 0) && (H (${_seen} -> ${_ahead_1}))|(o1[0]:bv[1] = 1)"
+	"negated_sometimes|sat|(!(sometimes o1[t]:bv[1] = 1)) && (${_ahead_1} S ${_seen})|(o1[0]:bv[1] = 1)"
+	"disjunct|sat|(always o1[t]:bv[1] = 0) && ((${_ahead_1} S ${_seen}) || (o4[0]:bv[1] = 1)) && (o4[0]:bv[1] = 0)|(o1[0]:bv[1] = 1)"
+	"other_since|sat|(${_ahead_1} S ${_seen}) && ((o5[t+2]:bv[1] = 1) S (o4[t]:bv[1] = 1))|(o3[0]:bv[1] = 0)"
+	"invariant_ahead|sat|(always o1[t+2]:bv[1] = 0) && ((o4[t]:bv[1] = 1) T (o4[t+1]:bv[1] = 1))|(o4[1]:bv[1] = 0)")
+	string(REPLACE "||" "@OR@" _case "${_case}")
+	string(REPLACE "|" ";" _parts "${_case}")
+	list(GET _parts 0 _name)
+	list(GET _parts 1 _command)
+	list(GET _parts 2 _formula)
+	list(GET _parts 3 _clash)
+	string(REPLACE "@OR@" "||" _formula "${_formula}")
+	add_repl_test(start_at_zero-ahead_${_name}_keeps_the_first_steps
+		"${_command} ${_formula} && ${_clash}"
+		"%1: F[\r\n]" FAIL_REGEX ": T|not supported|rror"
+		REQUIRES ltlsynt bv)
+	if(NOT _name STREQUAL "since_input")
+		add_repl_test(start_at_zero-ahead_${_name}_control
+			"${_command} ${_formula}"
+			"%1: T[\r\n]" FAIL_REGEX ": F|not supported|rror"
+			REQUIRES ltlsynt bv)
+	endif()
+endforeach()
+# the run copies the input from step 0 on
+add_multiline_repl_test(start_at_zero-ahead_since_run_keeps_the_first_step
+	"o1\\[0\\] := (\\{ )?1.*o1\\[1\\] := 0.*o1\\[2\\] := (\\{ )?1"
+	STDIN "run 3 steps (always o1[t]:bv[1] = i1[t]:bv[1]) && (${_ahead_1} S ${_seen})\\n1\\n0\\n1\\nq\\nq\\n"
+	FAIL_REGEX "o1\\[0\\] := 0|not supported|rror" REQUIRES ltlsynt bv)
+# and a value that a run reads is the same set of programs: empty here
+add_multiline_repl_test(start_at_zero-ahead_since_in_a_value_keeps_the_first_step
+	"o5\\[0\\] := (\\{ )?1"
+	STDIN "run 1 steps G (i1[t]:tau = 0 <-> o5[t]:bv[1] = 1)\\n(always o1[t]:bv[1] = 0) && (${_ahead_1} S ${_seen}) && (o1[0]:bv[1] = 1)\\nq\\nq\\n"
+	FAIL_REGEX "o5\\[0\\] := 0|not supported|rror" REQUIRES ltlsynt bv)
+
 # ── a read before step 0 ────────────────────────────────────────────────────
 
 # at step 0 the truth of G depends on the value chosen for o5[t-1]
