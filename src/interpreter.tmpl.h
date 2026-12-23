@@ -7684,21 +7684,25 @@ step_missing interpreter<node>::missing_in_update_at(int_t start,
 		if (at < 0) return true;
 		if (!update_lookback_reads_run && !is_io_initial<node>(v))
 			return true;
-		// one before the run had the stream
-		if (auto since = stream_since_.find(name);
-			since != stream_since_.end() && at < since->second) return true;
+		// Before the step an update brought the stream at there is a value
+		// only where the run had it earlier and an update in between took it
+		// away: the history has that one. (Memory can hold a 0 for it that
+		// no step played, update().)
+		const auto since = stream_since_.find(name);
+		const bool before = since != stream_since_.end()
+			&& at < since->second;
 		// (a fixed step the run dropped is refused by its number,
 		// prepare_update_at_time_point)
-		if (had.contains(name) && (at >= oldest || is_io_initial<node>(v)))
-			return false;
+		if (!before && had.contains(name)
+			&& (at >= oldest || is_io_initial<node>(v))) return false;
 		// a stream the run had before, or a step it no longer keeps: a value
 		// it has all the same, as one the running specification looks back to
 		size_t tid = tau::get(v).get_ba_type();
 		if (!tid) tid = ctx.type_of(v);
 		for (const bool input : { true, false })
-			if (memory.contains(input
+			if ((!before && memory.contains(input
 					? build_in_var_at_n<node>(name, at, tid)
-					: build_out_var_at_n<node>(name, at, tid))
+					: build_out_var_at_n<node>(name, at, tid)))
 				|| history_.value(name, tid, input, at)) return false;
 		return true;
 	};
@@ -11198,6 +11202,7 @@ static tref constant_conditions_as_statements(tref fm) {
 template <NodeType node>
 result<tref> interpreter<node>::prepare_update_at_time_point(tref update) {
 	result<tref> r;
+	const bool reads_past = holds_past_operator<node>(update);
 	// an update that reduced to F
 	if (tau::get(update).equals_F()) {
 		r.warning("the update reduces to F; no update was performed");
@@ -11284,9 +11289,25 @@ result<tref> interpreter<node>::prepare_update_at_time_point(tref update) {
 			"no update was performed");
 		return r.with_value(nullptr);
 	}
-	return normalizer_keeping_parts<node>(
+	TAU_TRY(tref prepared, normalizer_keeping_parts<node>(
 		constant_conditions_as_statements<node>(
-			rewriter::replace<node>(shifted, memory)));
+			rewriter::replace<node>(shifted, memory))));
+	// The values played settled the past operators of the update, for whose
+	// sake the steps the run dropped were not asked for yet (plan_update).
+	if (reads_past && oldest_kept_step() > 0
+		&& !holds_past_operator<node>(prepared))
+	{
+		const int_t start = (int_t)time_point;
+		const tref asked = shift_time_constraints<node>(prepared, -start);
+		auto [read, open] = decide_missing_reads_(asked);
+		if (open) {
+			refuse_missing_read_(r.report(), open);
+			return r.with_value(nullptr);
+		}
+		if (read != asked)
+			prepared = shift_time_constraints<node>(read, start);
+	}
+	return r.with_value(prepared);
 }
 
 // ── The run a revision reads ─────────────────────────────────────────────────
@@ -12668,11 +12689,12 @@ result<typename interpreter<node>::update_plan>
 	// keeps are put into its past operators (plan_update asked every other
 	// update before).
 	if (holds_past_operator<node>(update) && oldest_kept_step() > 0)
-		if (tref from_here = rebase(shifted_update))
-			if (tref open = decide_missing_reads_(from_here).second) {
-				refuse_missing_read_(r.report(), open);
-				return r;
-			}
+		if (tref open = decide_missing_reads_(shift_time_constraints<node>(
+			shifted_update, -(int_t)time_point)).second)
+		{
+			refuse_missing_read_(r.report(), open);
+			return r;
+		}
 	auto fold_failures = [&]() {
 		for (auto& [candidate, rep] : failures) {
 			append_rejected_candidate(r, "the update candidate was "
@@ -14548,7 +14570,8 @@ result<bool> interpreter<node>::update(tref update) {
 	outputs = std::move(plan->outputs);
 	inputs = std::move(plan->inputs);
 	for (const std::string& name : stream_names_())
-		if (!had.contains(name)) stream_since_.emplace(name, time_point);
+		if (!had.contains(name))
+			stream_since_.insert_or_assign(name, (int_t)time_point);
 	output_stream_sources = std::move(plan->output_sources);
 	input_stream_sources = std::move(plan->input_sources);
 	// The systems for solver need to be recomputed at beginning of next step
