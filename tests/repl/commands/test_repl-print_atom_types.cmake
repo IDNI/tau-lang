@@ -82,6 +82,32 @@ add_repl_test(print_atom_types-variable_alone
 	"n x:sbf | x. nnf y:bv[3] & y. o1[t]:qint | 0. n z | z"
 	"%1: x:sbf[\r\n].*%2: y:bv\\[3\\][\r\n].*%3: o1\\[t\\]:qint[^\r\n]*[\r\n].*%4: z[\r\n]"
 	REQUIRES bv)
+# A call that no definition applies to: only its text gives the types back.
+# `p(x, y)` and `h(x) = 0` were printed, which are calls over tau. An argument
+# of a predicate has a type of its own; those of a function have the type of the
+# atom, so one of them is enough.
+add_repl_test(print_atom_types-arguments_of_a_predicate
+	"n p(x:int[4], y:bv[4]). n p(x:bv[4] + y). n p(z, y:sbf)"
+	"%1: p[(]x:int[[]4[]], y:bv[[]4[]][)][\r\n].*%2: p[(]x:bv[[]4[]][+]y[)][\r\n].*%3: p[(]z, y:sbf[)][\r\n]"
+	FAIL_REGEX "Error|Assertion|terminate called" REQUIRES bv)
+add_repl_test(print_atom_types-constant_argument_of_a_predicate
+	"n p(1:bv[2]). n p(0:sbf, x)"
+	"%1: p[(]1:bv[[]2[]][)][\r\n].*%2: p[(]0:sbf, x[)][\r\n]"
+	FAIL_REGEX "Error|Assertion|terminate called" REQUIRES bv)
+add_repl_test(print_atom_types-arguments_of_a_function
+	"n h(x:bv[4]) = 0. n h(x:bv[4], y) != y. h(x:bv[4])"
+	"%1: h[(]x:bv[[]4[]][)] = 0[\r\n].*%2: h[(]x:bv[[]4[]], y[)] != y[\r\n].*%3: h[(]x:bv[[]4[]][)][\r\n]"
+	FAIL_REGEX "Error|Assertion|terminate called" REQUIRES bv)
+# what a binder or the head of a definition types prints no second type, and a
+# call over tau prints none
+add_repl_test(print_atom_types-bound_argument_typed_once
+	"n ex y:bv[4] p(y, x:bv[4])"
+	"%1: ex b1:bv[[]4[]] p[(]b1, x:bv[[]4[]][)][\r\n]"
+	FAIL_REGEX "Error|b1:bv.4. [^p]*b1:bv" REQUIRES bv)
+add_repl_test(print_atom_types-control-call_in_a_definition
+	"r(a:bv[2]) := q(a) && a = {1}. n q(x) && h(y) = 0"
+	"r[(]a:bv[[]2[]][)] := [(]?q[(]a[)] && a = [^\r\n]*[\r\n].*%1: h[(]y[)] = 0 && q[(]x[)][\r\n]"
+	FAIL_REGEX "Error|:tau" REQUIRES bv)
 # the name of a solution has its type at the value
 add_repl_test(print_atom_types-solution_name
 	"solve x:sbf = {a}:sbf" "x := \\{ a \\}:sbf" FAIL_REGEX "x:sbf :=|Error")
