@@ -1350,6 +1350,40 @@ foreach(_first "G ([t = 1] -> o2[t]:bv[2] = 0)" "F")
 		FAIL_REGEX "Error|no update was performed|Assertion|Aborted"
 		REQUIRES bv hostfs)
 endforeach()
+
+# Two updates that name the same later step: the later one is played there, and the
+# rule is back at the step after it. o2 is 3, but 1 at the named step, where the first
+# update asked 0.
+set(_other "G ([t > 0] -> o5[t]:bv[2] = 0)")
+foreach(_first "by_position@o2[2]:bv[2] = {0}:bv[2]"
+	"by_constraint@G ([t = 2] -> o2[t]:bv[2] = {0}:bv[2])")
+	string(REGEX REPLACE "@.*" "" _name "${_first}")
+	string(REGEX REPLACE "^[^@]*@" "" _first "${_first}")
+	add_multiline_repl_test(revision_pointwise-a_later_step_named_twice_${_name}
+		"o2\\[1\\] := 3\n.*o2\\[2\\] := 3\n.*o2\\[3\\] := { 1 }\n.*o2\\[4\\] := 3\n.*o2\\[5\\] := 3\n"
+		STDIN "run 6 steps G (u[t]:tau = i0[t]:tau) && G (o2[t]:bv[2] = {3}:bv[2])\\n${_first}\\nF\\no2[0]:bv[2] = {1}:bv[2]\\nF\\nF\\nF\\nq\\nq\\n"
+		FAIL_REGEX "Error|no update was performed|Assertion|Aborted"
+		REQUIRES bv)
+	add_multiline_repl_test(revision_pointwise-a_later_step_named_twice_${_name}_game
+		"o2\\[2\\] := 3\n.*o2\\[3\\] := 3\n.*o2\\[4\\] := { 1 }\n.*o2\\[5\\] := 3\n.*o2\\[6\\] := 3\n"
+		STDIN "run 7 steps G (u[t]:tau = i0[t]:tau) && G (o2[t]:bv[2] = {3}:bv[2])\\n${_other}\\n${_first}\\nF\\no2[0]:bv[2] = {1}:bv[2]\\nF\\nF\\nF\\nq\\nq\\n"
+		FAIL_REGEX "Error|no update was performed|Assertion|Aborted"
+		REQUIRES bv)
+endforeach()
+# The second update agrees with the rule, which is then kept at every step. The rule
+# copies an input, all 1.
+add_multiline_repl_test(revision_pointwise-a_later_step_given_back_to_the_rule
+	"o2\\[1\\] := 1\n.*o2\\[2\\] := 1\n.*o2\\[3\\] := 1\n.*o2\\[4\\] := 1\n.*o2\\[5\\] := 1\n"
+	STDIN "run 6 steps G (u[t]:tau = i0[t]:tau) && G (o2[t]:bv[1] = 1)\\no2[2]:bv[1] = 0\\nF\\no2[0]:bv[1] = 1\\nF\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "Error|no update was performed|Assertion|Aborted"
+	REQUIRES bv)
+# The update holds for two steps, and the rule after them.
+add_multiline_repl_test(revision_pointwise-a_later_step_named_inside_two_steps
+	"o2\\[3\\] := { 1 }\n.*o2\\[4\\] := { 1 }\n.*o2\\[5\\] := 3\n"
+	STDIN "run 6 steps G (u[t]:tau = i0[t]:tau) && G (o2[t]:bv[2] = {3}:bv[2])\\no2[2]:bv[2] = {0}:bv[2]\\nF\\nG ([t < 2] -> o2[t]:bv[2] = {1}:bv[2])\\nF\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "Error|no update was performed|Assertion|Aborted"
+	REQUIRES bv)
+
 # An update that relates two fixed steps asks nothing at the first of them: the
 # later output is still to be chosen. Where the rule `o5 = i9` agrees with it, the
 # rule is kept at every step; elsewhere it gives way at the later step only.
