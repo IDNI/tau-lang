@@ -334,6 +334,7 @@ include(test_repl-numeric_independent_float_casts.cmake)
 include(test_repl-numeric_independent_float_time.cmake)
 include(test_repl-numeric_independent_float_eventually.cmake)
 include(test_repl-numeric_independent_float_examples.cmake)
+include(test_repl-numeric_types.cmake)
 
 include(tau-cross-test-environment)
 tau_set_cross_test_environment()

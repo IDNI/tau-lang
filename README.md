@@ -3532,7 +3532,9 @@ they can be equal as bits and different as numbers: `{-1}:int[4] < {15}:bv[4]`
 is a type error, and `(int[5])` on both sides compares the numbers. Under
 `overflow off` arithmetic mixes them, see [below](#typed-widths-overflow-off).
 The amount of a shift is a written number or a `bv`, never an `int`:
-`x:int[8] >> y:bv[8]` is fine, `x:int[8] >> y:int[8]` is refused.
+`x:int[8] >> y:bv[8]` is fine, `x:int[8] >> y:int[8]` is refused. The
+amount may have another width than the value, and counts as the number it is:
+by the width of `x` or more, `x << y` is 0 and `x >> y` is 0 or -1.
 
 `solve --min` and `solve --max` give the least and the greatest signed number.
 A specification over `int[n]` streams is decided and run as one over `bv[n]`

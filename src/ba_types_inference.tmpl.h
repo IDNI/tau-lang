@@ -3314,12 +3314,113 @@ tref written_names_restored(tref n, const std::map<size_t, size_t>& written) {
 	return back.empty() ? n : rewriter::replace<node>(n, back);
 }
 
+// `bits(x)` is a cast to `bv` of as many bits as x has, and the text gives no
+// number: only the type of x does. In an atom the other side may give it as
+// well, but `frombits(bits(x))` and `(f32) (bits(x))` have no other side, so
+// the width is written here, before the inference, wherever the type of x is
+// known: from an annotation of the same variable in its scope, or from
+// @p resolver. A `bits(x)` whose x has no known type is left for the atom.
+template <NodeType node>
+tref bits_widths_written(tref n, type_scoped_resolver<node>& resolver) {
+	using tau = tree<node>;
+	auto usable = [](size_t ty) {
+		return ty && !is_untyped<node>(ty) && !type_needs_param<node>(ty); };
+	auto open_bits = [](tref x) {
+		const auto& t = tau::get(x);
+		return t.is(tau::bf_cast) && t.value.data == cast_bits
+			&& pack_ends_order<node>(t.get_ba_type())
+			&& type_needs_param<node>(t.get_ba_type()); };
+	if (!n || !tau::get(n).find_top(open_bits)) return n;
+	// the type written at an occurrence of the variable @p key that no binder
+	// inside @p x binds, 0 for none
+	auto annotated = [&](auto&& self, tref x, tref key) -> size_t {
+		const auto& t = tau::get(x);
+		if (t.is(tau::offset)) return 0;
+		if (t.is(tau::variable)) {
+			const size_t ty = get_effective_ba_type<node>(x);
+			return usable(ty) && binder_key<node>(x) == key ? ty : 0;
+		}
+		if (is_logical_or_functional_quant<node>(x)
+			&& binder_key<node>(t.first()) == key) return 0;
+		for (tref c : t.children())
+			if (const size_t ty = self(self, c, key); ty) return ty;
+		return 0;
+	};
+	// the types of the variables bound around the node visited, and those of
+	// the free ones once they are asked for
+	std::map<tref, size_t> env;
+	auto type_of = [&](tref v) -> size_t {
+		if (const size_t ty = get_effective_ba_type<node>(v); usable(ty))
+			return ty;
+		tref key = binder_key<node>(v);
+		if (!key) return 0;
+		if (auto it = env.find(key); it != env.end()) return it->second;
+		size_t ty = annotated(annotated, n, key);
+		if (!ty) ty = resolver.type_id_of(key);
+		return env[key] = usable(ty) ? ty : 0;
+	};
+	// the type of a term as its first leaf of a known type gives it
+	auto term_type = [&](auto&& self, tref x) -> size_t {
+		const auto& t = tau::get(x);
+		if (t.is(tau::offset) || t.is(tau::bf_ref)) return 0;
+		if (t.is(tau::variable)) return type_of(x);
+		if (t.is(tau::bf_cast) || t.is(tau::ba_constant)
+			|| t.is(tau::bf_t) || t.is(tau::bf_f))
+		{
+			const size_t ty = get_effective_ba_type<node>(x);
+			return usable(ty) ? ty : 0;
+		}
+		for (tref c : t.children())
+			if (const size_t ty = self(self, c); ty) return ty;
+		return 0;
+	};
+	auto written = [&](auto&& self, tref x) -> tref {
+		const auto& t = tau::get(x);
+		if (!t.find_top(open_bits)) return x;
+		tref key = is_logical_or_functional_quant<node>(x)
+			? binder_key<node>(t.first()) : nullptr;
+		std::optional<size_t> outer;
+		if (key) {
+			if (auto it = env.find(key); it != env.end()) outer = it->second;
+			size_t ty = get_effective_ba_type<node>(t.first());
+			for (size_t i = 1; !usable(ty) && i < t.children_size(); ++i)
+				ty = annotated(annotated, t.child(i), key);
+			env[key] = usable(ty) ? ty : 0;
+		}
+		trefs ch = t.get_children();
+		bool changed = false;
+		for (tref& c : ch)
+			if (tref r = self(self, c); r != c) c = r, changed = true;
+		size_t type = t.get_ba_type();
+		if (open_bits(x)) {
+			const size_t own = term_type(term_type, ch[0]);
+			const size_t w = own && !pack_ends_order<node>(own)
+				? pack_modular_width<node>(own) : 0;
+			if (w)
+				if (auto sized = pack_type_with_width<node>(
+						t.get_ba_type(), w); sized)
+					type = *sized, changed = true;
+		}
+		if (key) {
+			if (outer) env[key] = *outer;
+			else env.erase(key);
+		}
+		if (!changed) return x;
+		return tau::get_raw(type == t.get_ba_type() ? t.value
+			: t.value.ba_retype(type), ch.data(), ch.size());
+	};
+	return written(written, n);
+}
+
 // The amount of a shift is a number of its own: a written one, or a value
 // that is not signed. Under `overflow on` an atom is one type scope, and
 // beside a value whose type is signed (int[n]) the amount would have to be
 // signed too. So there an amount of an unsigned type is put under a cast to
 // the type of the value shifted, which keeps its bits, and the bits are what a
-// shift reads; and a written amount that this type does not hold as a number
+// shift reads. A type of fewer bits than the amount would keep the low ones
+// only, and `x:int[4] >> {16}:bv[8]` would shift by 0; so such an amount is
+// first cut down to the width of the value, beyond which every amount shifts
+// all bits out. And a written amount that this type does not hold as a number
 // (`x:int[3] >> {4}`) is spelled by its bits. A signed amount is left as it
 // is, for lower_readings to refuse. @p n is changed in shifts of signed
 // values only.
@@ -3375,8 +3476,20 @@ tref shift_counts_apart(tref n, type_scoped_resolver<node>& resolver) {
 			if (is_signed(own)
 				|| pack_owner_index<node>(own) != pack_owner_index<node>(ty))
 					return k;
+			tref amount = tau::trim_right_sibling(k);
+			const size_t w = pack_modular_width<node>(ty);
+			if (const size_t from = pack_modular_width<node>(own);
+				w && from > w)
+			{
+				std::string bits(from, '0');
+				for (size_t i = 0; i < from && (w >> i); ++i)
+					if ((w >> i) & 1) bits[from - 1 - i] = '1';
+				if (tref most = pack_modular_constant<node>(own, bits); most)
+					amount = tau::get(tau::bf, tau::get(tau::bf_min,
+						amount, most));
+			}
 			return tau::get(tau::bf, tau::get_typed(tau::bf_cast,
-				tau::trim_right_sibling(k), ty));
+				amount, ty));
 		}
 		if (!c.is(tau::ba_constant) || c.data() != 0 || !c.has_child())
 			return k;
@@ -3444,6 +3557,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	std::map<size_t, size_t> written;
 	n = functional_binders_apart<node>(n, written);
 	n = typed_tops_as_constants<node>(n);
+	n = bits_widths_written<node>(n, resolver);
 	// (under `overflow off` an amount is a written number, read as one)
 	if (!options.off_state) n = shift_counts_apart<node>(n, resolver);
 	auto restored = [&written](tref r) {

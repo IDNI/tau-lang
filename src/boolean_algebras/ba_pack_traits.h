@@ -1406,6 +1406,24 @@ bool pack_ends_order(size_t ba_type) {
 }
 
 /**
+ * @brief The least value of the type @p ba_type in its order, or the
+ * @p greatest: 0 and 1, unless its owner says that these are not the ends
+ * of the order and gives them (ba_has_order_end).
+ */
+template <typename Node>
+tref pack_order_end(size_t ba_type, bool greatest) {
+	tref end = pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<tref> {
+			if constexpr (ba_has_order_end<Node, BA>)
+				return ba_descriptor<BA, Node>::order_end(ba_type,
+					greatest);
+			else return std::nullopt;
+		}).value_or(nullptr);
+	if (end) return end;
+	return greatest ? tree<Node>::_1(ba_type) : tree<Node>::_0(ba_type);
+}
+
+/**
  * @brief Whether arithmetic over the type @p ba_type gives a value of that
  * type in both modes of `overflow` (ba_has_keeps_type).
  */
