@@ -415,10 +415,11 @@ TEST_SUITE("far fixed steps: the run side") {
 		auto pinned = build_far_run<node_t>(always_of("always (o1[t]:bv[1] "
 			"= o1[0]:bv[1] && o2[40]:bv[1] = 1)."), 0, 0);
 		CHECK( pinned.executable == nullptr );
-		auto input = build_far_run<node_t>(always_of("always (o1[t]:bv[1] "
-			"= i1[t-1]:bv[1] && o1[40]:bv[1] = 0)."), 0, 0);
-		CHECK( input.executable == nullptr );
-		CHECK( fallbacks(continuation_run_fallback_reason::inputs) == 1 );
+		// the input at 39 can be 1: refuted, which the step-by-step build
+		// says
+		auto refuted = build_far_run<node_t>(always_of("always ([t > 0] -> "
+			"(o1[t]:bv[1] = i1[t-1]:bv[1] && o1[40]:bv[1] = 0))."), 0, 0);
+		CHECK( refuted.executable == nullptr );
 		auto sum = build_far_run<node_t>(always_of("always (o1[t]:bv[8] = "
 			"o1[t-1]:bv[8] + 1 && o1[40]:bv[8] = 0)."), 0, 0);
 		CHECK( sum.executable == nullptr );
@@ -487,6 +488,86 @@ TEST_SUITE("far fixed steps: the run side") {
 				run_hooks h(continuation_schedule_setting::force, k);
 				agree(idx, off, run_of(spec, 8));
 				CHECK( continuation_run_demoted == 1 );
+			}
+		}
+	}
+
+	// A part that reads an input: the run plays what the specification
+	// fixes, asks for an input at the steps something reads it and at no
+	// other, and does the same when a give-up is injected at a step.
+	TEST_CASE("a part that reads an input beside a far guard") {
+		using tau_api = api<node_t>;
+		using values = std::map<std::string, std::vector<int>>;
+		struct subject {
+			const char* spec;
+			int first_asked;
+			// whether the values of a run up to step t keep the spec at t
+			bool (*kept)(const values&, int t);
+		};
+		const subject subjects[] = {
+			{ "always ([t > 8] -> o1[t]:bv[1] = i1[t-1]:bv[1]).", 8,
+				[](const values& v, int t) {
+					return t <= 8 || v.at("o1")[t] == v.at("i1")[t - 1];
+				} },
+			{ "always ([t > 8] -> o1[t]:bv[1] = "
+				"(o1[t-1]:bv[1] | i1[t]:bv[1])).", 9,
+				[](const values& v, int t) {
+					return t <= 8 || v.at("o1")[t]
+						== (v.at("o1")[t - 1] | v.at("i1")[t]);
+				} },
+			{ "always (([t > 0] -> o2[t]:bv[1] = (o2[t-1]:bv[1] | "
+				"i1[t]:bv[1])) && ([t > 8] -> o1[t]:bv[1] = "
+				"o2[t-1]:bv[1])).", 1,
+				[](const values& v, int t) {
+					return (t == 0 || v.at("o2")[t]
+							== (v.at("o2")[t - 1] | v.at("i1")[t]))
+						&& (t <= 8 || v.at("o1")[t]
+							== v.at("o2")[t - 1]);
+				} },
+		};
+		auto check_run = [](const subject& s) {
+			tau_api::reset_definitions();
+			auto made = tau_api::get_interpreter(s.spec);
+			REQUIRE( made.has_value() );
+			auto& i = made.value();
+			values v;
+			for (int t = 0; t < 14; ++t) {
+				CAPTURE(t);
+				// 0 up to step 6, then 1 0 1 1 0 1 1
+				const int given = t > 6 && t % 3 != 2;
+				v["i1"].push_back(given);
+				auto asked = tau_api::get_inputs_for_step(i);
+				REQUIRE( asked.has_value() );
+				CHECK( !asked.value().empty() == (t >= s.first_asked) );
+				std::map<std::string, std::string> in;
+				if (!asked.value().empty())
+					in["i1"] = std::to_string(given);
+				auto done = tau_api::take_step(i, in);
+				REQUIRE( done.has_value() );
+				for (const char* o : { "o1", "o2" }) v[o].push_back(0);
+				for (const auto& [at, value] : done.value().outputs)
+					if (v.contains(at.name))
+						v[at.name][t] = value.text != "0";
+				CHECK( s.kept(v, t) );
+			}
+		};
+		for (const subject& s : subjects) {
+			CAPTURE(s.spec);
+			{
+				run_hooks h(continuation_schedule_setting::off);
+				check_run(s);
+			}
+			{
+				run_hooks h(continuation_schedule_setting::force);
+				check_run(s);
+				CHECK( continuation_run_engaged > 0 );
+				CHECK( continuation_run_served > 0 );
+				CHECK( continuation_run_demoted == 0 );
+			}
+			for (int k : { 0, 4, 9 }) {
+				CAPTURE(k);
+				run_hooks h(continuation_schedule_setting::force, k);
+				check_run(s);
 			}
 		}
 	}

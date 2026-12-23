@@ -3027,10 +3027,10 @@ by step, so for a far spec a T of `sat` is fast while the self-check is off (the
 that reports the fixpoint of such a spec prints the condition on its first
 steps that the walk found, not a program.
 
-`run` builds such a part quickly too when the part is an `always` body over
-output streams alone, with no input (not even `this`), no uninterpreted
-constant, no arithmetic, cast or quantifier, and no fixed position read by
-its relation (`o1[t] = o1[0]`).
+`run` builds such a part quickly too when the part is an `always` body with no
+stream of type `tau` (not even `this`), no uninterpreted constant, no
+arithmetic, cast or quantifier, and no fixed position read by its relation
+(`o1[t] = o1[0]`).
 Each step of the run then solves a formula of the size of the part's window
 with the same solutions as the step-by-step program under the values played,
 so memory, the steps the run pauses at and the inputs it reads are the same;
@@ -3042,8 +3042,7 @@ An `always` body that reads its own step alone, such as
 inputs, arithmetic and uninterpreted constants included, also beside fixed
 positions (`o1[0] = 0`). No step bears on another there, so the fixed positions
 and one step of each stretch between the numerals of the time constraints tell
-whether it can be kept. A body that reads both an earlier step and an input is
-still built step by step up to its last numeral, so a far one starts slowly.
+whether it can be kept.
 
 A decision answers T or F, or an error that names why it gives no verdict: a
 refusal with its reason, the user's error, an internal error (an `ltlsynt`

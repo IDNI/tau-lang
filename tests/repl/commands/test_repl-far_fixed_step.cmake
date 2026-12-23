@@ -72,6 +72,17 @@ far_run(own_step_fixed_refuted
 	"2 steps G(o1[100005]:bv[1] = 0 && ([t > 100000] -> o1[t]:bv[1] = 1))"
 	"unsat" REQUIRES bv)
 
+# So does one that reads the step before, with an input too: its steps are
+# walked backward from the numeral, and a stretch that repeats is jumped.
+far_run(read_back "2 steps G([t > 100000] -> o1[t]:bv[1] = o1[t-1]:bv[1])"
+	"o1\\[1\\] := " REQUIRES bv)
+far_run(read_back_input
+	"2 steps G([t > 100000] -> o1[t]:bv[1] = i1[t-1]:bv[1])"
+	"o1\\[1\\] := " REQUIRES bv)
+far_run(read_back_state_and_input
+	"2 steps G([t > 100000] -> o1[t]:sbf = (o1[t-1]:sbf | i1[t]:sbf))"
+	"o1\\[1\\] := ")
+
 # o1 alternates from o1[0] = 0, so it is 1 at every odd step: the spec is
 # unsat for an odd fixed step and sat for an even one. A shortened gap would
 # lose the parity. The far cases below are decided by the backward walk of

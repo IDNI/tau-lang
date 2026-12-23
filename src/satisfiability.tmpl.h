@@ -2257,7 +2257,7 @@ result<tref> always_to_unbounded_continuation(tref fm,
 // Far fixed steps, the run side (far_run, build_far_run).
 //
 // For a part whose always body is plain (no other temporal operator, no
-// arithmetic, cast, reference or quantifier, no input, no constant), whose
+// arithmetic, cast, reference or quantifier, no constant), whose
 // relation reads no fixed position, and whose run of the step-by-step
 // computation reaches a far fixed step, the executable is built as
 //   X = U && Init && Fx && AND_{s <= u < run_end} U@u
@@ -2452,10 +2452,9 @@ far_build<node> build_far_run_with_walk(tref clause, int_t start_time,
 	};
 	if (!clause || !tau::get(clause).child_is(tau::wff_always)) return none;
 	const tref fm = tau::trim2(clause);
-	// a plain body, read as x[t], x[t-k] or x[k], outputs only
+	// a plain body, read as x[t], x[t-k] or x[k]
 	if (!far_plain_body<node>(fm)) return fallback(why::qe_fragment);
 	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
-		if (tau::get(v).is_input_variable()) return fallback(why::inputs);
 		const size_t ty = tau::get(v).get_ba_type();
 		if (pack_type_is_non_aba_omcat<node>(ty)
 			|| pack_type_is_dense_order<node>(ty))
@@ -2590,6 +2589,7 @@ far_build<node> build_far_run_with_walk(tref clause, int_t start_time,
 		std::set<std::string> tried;
 		for (tref v : pc_io) {
 			if (!is_io_initial<node>(v) || get_io_time_point<node>(v) != ss
+				|| tau::get(v).is_input_variable()
 				|| !tried.insert(get_var_name<node>(v)).second) continue;
 			if (auto d = far_determined<node>(psi_c, v, ss); d && *d) {
 				hip_ok = true;

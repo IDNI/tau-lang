@@ -793,6 +793,7 @@ struct run_revision {
 		int_t w = 0;
 		std::map<std::string, std::string> renames;
 		std::set<std::string> streams;
+		bool reads_input = false;
 		int_t P = 0;
 		uint64_t options = 0;
 	};

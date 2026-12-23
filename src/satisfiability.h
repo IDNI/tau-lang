@@ -234,7 +234,7 @@ inline size_t continuation_run_injected_notes = 0;
 /// Why a part takes the step-by-step executable; indexes
 /// `continuation_run_fallback`.
 enum class continuation_run_fallback_reason : size_t {
-	shape, pinned, inputs, uconst, ltl_state, qe_fragment, tail, walk,
+	shape, pinned, uconst, ltl_state, qe_fragment, tail, walk,
 	size, cert_anchor, cert_lookback, cert_hip, cert_decode,
 	attempt_budget, bv_timeout, count_
 };

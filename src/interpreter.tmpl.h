@@ -3266,7 +3266,11 @@ result<interpreter<node>> interpreter<node>::prepare_safety_clause(
 			tref key = ubt_ctn.back()[0]->get();
 			for (tref v : tau::get(key).select_top(
 				is_child<node, tau::io_var>))
+			{
 				entry->streams.insert(get_var_name<node>(v));
+				entry->reads_input = entry->reads_input
+					|| tau::get(v).is_input_variable();
+			}
 			entry->P = entry->run->P;
 			entry->options = verdict_budget_fingerprint<node>();
 			registry[key] = std::move(entry);
@@ -16787,9 +16791,20 @@ result<trefs> interpreter<node>::appear_within_lookback(const trefs& vars){
 		} else {
 			for (size_t i = 0; i < ubt_ctn.size(); ++i) {
 				const htrefs& part = ubt_ctn[i];
-				// A registered part names no input (build_far_run):
-				// check would return at its first test.
-				if (far_of_(part)) continue;
+				// A registered part is asked at a step before its last
+				// fixed position on its window-sized formula, which tells
+				// what the step will read (part_at_).
+				if (const far_entry* far = far_of_(part)) {
+					if (!far->reads_input) continue;
+					tref z = t < highest_initial_pos
+						? far->run->surrogate(t) : nullptr;
+					if (z) {
+						if (!r.merge_take(check(rename_flag_streams<
+							node>(z, far->renames), t, ut, false))
+								.value_or(false)) return r;
+						continue;
+					}
+				}
 				// the step part_at_ asks the part at
 				const part_steps steps = part_steps_of(i);
 				const int_t at = std::min(ut,
