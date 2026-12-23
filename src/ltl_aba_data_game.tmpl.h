@@ -490,10 +490,25 @@ static std::optional<bool> decide_closed_by_groups(tref q, report& rep) {
 // or quantifies: a position is a window and a value of the constants, and
 // those closures close over the constants too. The steps before step 0
 // then reach the initial region for the values of `won_for`.
+//
+// A region is written twice. A step whose edges fix the next value of a
+// stream, as `o1[t] = o1[t-1] * {0.5}:f32` does, asks `ex v (v = e && R(v))`:
+// that is R(e), and `all v (v = e -> R(v))` is too. With e put in (`asked`)
+// the solver of the type computes the value; with v bound (`shown`) it
+// searches for it, through one more multiplier with each pass. The questions
+// of the game read `asked`. The moves of a run read `shown`: a step may leave
+// an output free, the value the solver then gives depends on the text it
+// reads, and that text does not depend on what the game asks. The two are one
+// formula where no edge fixes a value.
 template <NodeType node>
 struct formula_regions {
 	using tau = tree<node>;
-	using region = tref;
+	struct region {
+		tref asked = nullptr, shown = nullptr;
+		bool one() const { return asked == shown; }
+		bool operator==(const region& x) const {
+			return asked == x.asked; }
+	};
 	using arena = data_arena<node>;
 	const arena& a;
 	bool failed = false;
@@ -501,7 +516,13 @@ struct formula_regions {
 	// Reports of the checks that answer through `failed`; merged by the caller.
 	report rep;
 	std::map<tref, tref> normal;
+	// the closed regions known to hold no position, or some
+	std::map<tref, bool> no_position;
 	std::optional<size_t> closed_type;
+	// The nodes the largest term of an edge may have with the values put in,
+	// each use of a shared term counted: a value read twice doubles with each
+	// pass. Past it the next value is bound.
+	static constexpr size_t most_term_nodes = 4096;
 	// With `closed_type`, once reached() has read a region that reads
 	// uninterpreted constants: the condition on them under which the steps
 	// before step 0 reach it, a formula over the constants alone.
@@ -597,38 +618,56 @@ struct formula_regions {
 		}
 		return decide_closed_by_groups<node>(q, rep);
 	}
+	// `op` on both texts of its regions, once where they are one.
+	template <typename Op>
+	region both(const region& x, const region& y, Op&& op) {
+		tref asked = op(x.asked, y.asked);
+		return { asked, x.one() && y.one() ? asked : op(x.shown, y.shown) };
+	}
+
 	// The region operations data_game_solver calls: every position, none,
 	// intersection, union and difference, each result normalized.
-	tref top() { return tau::_T(); }
-	tref bottom() { return tau::_F(); }
-	tref conj(tref x, tref y) {
-		if (tau::get(x).equals_T() || tau::subtree_equals(x, y)) return y;
-		if (tau::get(y).equals_T()) return x;
-		return norm(tau::build_wff_and(x, y));
+	region top() { return { tau::_T(), tau::_T() }; }
+	region bottom() { return { tau::_F(), tau::_F() }; }
+	region conj(const region& a, const region& b) {
+		return both(a, b, [this](tref x, tref y) -> tref {
+			if (tau::get(x).equals_T() || tau::subtree_equals(x, y))
+				return y;
+			if (tau::get(y).equals_T()) return x;
+			return norm(tau::build_wff_and(x, y));
+		});
 	}
-	tref disj(tref x, tref y) {
-		if (tau::get(x).equals_F() || tau::subtree_equals(x, y)) return y;
-		if (tau::get(y).equals_F()) return x;
-		return norm(tau::build_wff_or(x, y));
+	region disj(const region& a, const region& b) {
+		return both(a, b, [this](tref x, tref y) -> tref {
+			if (tau::get(x).equals_F() || tau::subtree_equals(x, y))
+				return y;
+			if (tau::get(y).equals_F()) return x;
+			return norm(tau::build_wff_or(x, y));
+		});
 	}
-	tref minus(tref x, tref y) {
-		return norm(tau::build_wff_and(x, tau::build_wff_neg(y)));
+	region minus(const region& a, const region& b) {
+		return both(a, b, [this](tref x, tref y) {
+			return norm(tau::build_wff_and(x, tau::build_wff_neg(y))); });
 	}
 
 	// Whether region `f` holds no position. An undecided check fails the
 	// regions and answers true.
-	bool empty(tref f) {
+	bool empty(const region& x) {
+		const tref f = x.asked;
 		const auto& t = tau::get(f);
 		if (t.equals_F()) return true;
 		if (t.equals_T()) return false;
 		check_limits();
 		if (closed_type) {
+			if (auto it = no_position.find(f); it != no_position.end())
+				return it->second;
 			tref q = reads_constant<node>(f)
 				? close_over_constants<node>(f, true) : f;
 			for (tref v : tau::get(q).get_free_vars())
 				q = tau::build_wff_ex(v, q, false);
 			auto sat = decide(q);
 			if (!sat) { failed = true; return true; }
+			no_position.emplace(f, !*sat);
 			return !*sat;
 		}
 		if (qlt_order_conj_unsat<node>(f)) return true;
@@ -645,10 +684,12 @@ struct formula_regions {
 		rep.append(std::move(sat).report());
 		return empty;
 	}
-	// Whether the steps before step 0 can reach region `f` of the initial
+	// Whether the steps before step 0 can reach region `x` of the initial
 	// vertex (data_quantifier::reached_before_start); nullopt when
 	// undecided.
-	std::optional<bool> reached(tref f) {
+	std::optional<bool> reached(const region& x) {
+		// the condition won_for is shown
+		const tref f = reads_constant<node>(x.asked) ? x.shown : x.asked;
 		if (!closed_type) {
 			auto v = dq.reached_before_start(f);
 			rep.append(std::move(dq.rep));
@@ -671,39 +712,132 @@ struct formula_regions {
 	}
 	// The positions from which the chooser of vertex `i` takes edge `j`
 	// into `Y`.
-	tref move(size_t i, size_t j, const std::vector<tref>& Y) {
+	region move(size_t i, size_t j, const std::vector<region>& Y) {
 		const auto& e = a.v[i].edges[j];
-		tref tgt = e.shift ? shift_io_vars<node>(Y[e.dst], 1) : Y[e.dst];
-		return norm(tau::build_wff_and(e.label, tgt));
+		const region& to = Y[e.dst];
+		return both(to, to, [&](tref x, tref) {
+			return norm(tau::build_wff_and(e.label,
+				e.shift ? shift_io_vars<node>(x, 1) : x)); });
+	}
+
+	// The nodes of the largest term of `f`, each use of a shared one counted,
+	// or more than `most_term_nodes`.
+	static size_t largest_term(tref f) {
+		subtree_map<node, size_t> size;
+		size_t largest = 0;
+		auto count = [&](tref x) {
+			const auto& t = tau::get(x);
+			size_t s = 1;
+			for (tref c : t.children()) {
+				auto it = size.find(c);
+				s = std::min(most_term_nodes + 1,
+					s + (it == size.end() ? 1 : it->second));
+			}
+			size.insert_or_assign(x, s);
+			if (t.is(tau::bf)) largest = std::max(largest, s);
+			return true;
+		};
+		post_order<node>(f).search(count);
+		return largest;
+	}
+
+	// The condition of an edge with `label` on the next region `to`: `label
+	// && to`, or `label -> to` where the other player picks. A stream of
+	// `picked`, read at the current step, that the label gives a value, as in
+	// `o1[t] = e` with no o1[t] in e, is that value in both, and is no longer
+	// read.
+	tref along(tref label, tref to, const trefs& picked, bool mine) {
+		auto edge = [mine](tref l, tref r) {
+			return mine ? tau::build_wff_and(l, r)
+				: tau::build_wff_or(tau::build_wff_neg(l), r); };
+		tref f = edge(label, to);
+		if (!closed_type || picked.empty()) return f;
+		auto is_picked = [&](tref v) {
+			return std::ranges::any_of(picked, [&](tref w) {
+				return tau::subtree_equals(w, v); }); };
+		// the variable a side of an equation is, alone
+		auto alone = [&](tref side) -> tref {
+			const auto& t = tau::get(side);
+			return t.is(tau::bf) && t.child_is(tau::variable)
+				&& is_picked(t.first()) ? t.first() : nullptr;
+		};
+		for (bool put = true; put; ) {
+			put = false;
+			trefs parts, todo{ label };
+			while (!todo.empty()) {
+				const auto& t = tau::get(todo.back());
+				tref x = todo.back();
+				todo.pop_back();
+				if (t.is(tau::wff) && t.child_is(tau::wff_and)) {
+					todo.push_back(t[0].second());
+					todo.push_back(t[0].first());
+				} else parts.push_back(tau::trim_right_sibling(x));
+			}
+			for (size_t k = 0; k < parts.size() && !put; ++k) {
+				const auto& t = tau::get(parts[k]);
+				if (!t.is(tau::wff) || !t.child_is(tau::bf_eq)) continue;
+				for (size_t s = 0; s < 2 && !put; ++s) {
+					tref v = alone(t[0].child(s));
+					tref e = tau::trim_right_sibling(t[0].child(1 - s));
+					if (!v || tau::get(e).find_top([&](tref x) {
+						return tau::subtree_equals(x, v); })) continue;
+					const subtree_map<node, tref> value{
+						{ v, tau::trim(e) } };
+					tref rest = tau::_T();
+					for (size_t m = 0; m < parts.size(); ++m)
+						if (m != k) rest = tau::build_wff_and(rest,
+							parts[m]);
+					rest = rewriter::replace<node>(rest, value);
+					tref next = rewriter::replace<node>(to, value);
+					tref g = edge(rest, next);
+					if (largest_term(g) > most_term_nodes) continue;
+					label = rest, to = next, f = g, put = true;
+				}
+			}
+		}
+		return f;
 	}
 
 	// The controllable predecessor of `Y` at vertex `i` for player `p`:
 	// the positions from which some edge (at p's vertex) or every edge (at
 	// the other player's) leads into `Y`, a move of the other player out of
 	// the subgame `G` not counting. The values the vertex picks are
-	// quantified: ex at p's vertex, all at the other's.
-	tref pre(int p, size_t i, const std::vector<tref>& Y,
-		const std::vector<tref>& G)
+	// quantified: ex at p's vertex, all at the other's. With `fixed`, the
+	// values the edges fix are put in first (along).
+	tref pre_text(int p, size_t i, const std::vector<region>& Y,
+		const std::vector<region>& G, tref region::* text, bool fixed)
 	{
 		const auto& x = a.v[i];
 		const bool mine = x.owner == p;
+		auto picks = [&](tref f) -> trefs {
+			if (x.picks == arena::chooser::none) return {};
+			auto [ins, outs] = data_quantifier<node>::current_vars(f);
+			return x.picks == arena::chooser::inputs ? ins : outs;
+		};
 		tref body = mine ? tau::_F() : tau::_T();
 		for (const auto& e : x.edges) {
-			tref tgt = mine ? Y[e.dst]
-				: tau::build_wff_or(Y[e.dst], tau::build_wff_neg(G[e.dst]));
+			tref tgt = mine ? Y[e.dst].*text : tau::build_wff_or(
+				Y[e.dst].*text, tau::build_wff_neg(G[e.dst].*text));
 			if (e.shift) tgt = shift_io_vars<node>(tgt, 1);
-			body = mine
-				? tau::build_wff_or(body, tau::build_wff_and(e.label, tgt))
-				: tau::build_wff_and(body,
-					tau::build_wff_or(tau::build_wff_neg(e.label), tgt));
+			tref step = along(e.label, tgt,
+				fixed ? picks(e.label) : trefs{}, mine);
+			body = mine ? tau::build_wff_or(body, step)
+				: tau::build_wff_and(body, step);
 		}
-		if (x.picks != arena::chooser::none) {
-			auto [ins, outs] = data_quantifier<node>::current_vars(body);
-			for (tref var : x.picks == arena::chooser::inputs ? ins : outs)
-				body = closed_type ? bind(var, body, mine)
-					: dq.quantify(var, body, mine);
-		}
+		for (tref var : picks(body))
+			body = closed_type ? bind(var, body, mine)
+				: dq.quantify(var, body, mine);
 		return norm(body);
+	}
+	region pre(int p, size_t i, const std::vector<region>& Y,
+		const std::vector<region>& G)
+	{
+		if (!closed_type) {
+			tref f = pre_text(p, i, Y, G, &region::shown, false);
+			return { f, f };
+		}
+		return { pre_text(p, i, Y, G, &region::asked, true),
+			pre_text(p, i, Y, G, &region::shown, false) };
 	}
 };
 
@@ -2694,7 +2828,13 @@ struct code_regions {
 // position, the farthest 2^32 steps away, and an attractor adds one step a
 // pass. So after 8, 16, 32, ... passes of an attractor of the whole game the
 // start is asked for among the positions found so far (settles), and the game
-// ends there when that settles it.
+// ends there when that settles it. Where the solver of the type answers every
+// question of a pass (formula_regions::closed_type), a pass asks for a
+// position from which some play of so many steps gets there, which is harder
+// with each pass, and the start asks for one play: 0.4 s against 18 s after 8
+// steps that halve a float. A verdict there asks after 1, 2 and 4 passes too.
+// A strategy does not: it holds the moves of the passes made, and with fewer
+// of them the solver may give another value to an output a step leaves free.
 template <typename R>
 struct data_game_solver {
 	using region = typename R::region;
@@ -2716,8 +2856,9 @@ struct data_game_solver {
 	// the positions of the whole game known to be won by the environment and
 	// by the system, before the attractor under way
 	std::vector<region> sure[2];
-	// how often settles() may still look for a smaller set of goals
-	size_t trims = 4;
+	// how often settles() may still look for a smaller set of goals, and how
+	// often when asked before the eighth pass
+	size_t trims = 4, first_trims = 4;
 	// the deadline of the command: past it the command reaches its time
 	// limit
 	std::optional<std::chrono::steady_clock::time_point> deadline;
@@ -2832,6 +2973,13 @@ struct data_game_solver {
 		return true;
 	}
 
+	// The passes after which an attractor is first asked for the start.
+	size_t first_ask() const {
+		if constexpr (requires { r.closed_type; })
+			if (r.closed_type && !record) return 1;
+		return 8;
+	}
+
 	// The attractor of `Y` for player `p` in the subgame `G`; with `moves`,
 	// the system's moves of each position it adds into the part added
 	// before it. Between the steps of a vertex, the nodes nothing needs
@@ -2842,7 +2990,8 @@ struct data_game_solver {
 	// grow as sets and cannot cycle, and there are finitely many (see the
 	// top of this file). The limits of the command bound them. `ask` is
 	// called with the regions after 8, 16, 32, ... passes over the vertices
-	// and ends the rounds when it holds, and `most` passes end them as well.
+	// (first_ask) and ends the rounds when it holds, and `most` passes end
+	// them as well.
 	std::vector<region> attractor(int p, std::vector<region> Y,
 		const std::vector<region>& G, moves_t* moves = nullptr,
 		const std::function<bool(const std::vector<region>&, size_t)>& ask
@@ -2850,7 +2999,9 @@ struct data_game_solver {
 		size_t most = SIZE_MAX)
 	{
 		std::vector<bool> dirty(n, true);
-		for (size_t pass = 0, next = 8; !r.failed && pass < most; ++pass) {
+		for (size_t pass = 0, next = first_ask(); !r.failed && pass < most;
+			++pass)
+		{
 			if (ask && pass == next) {
 				if (ask(Y, pass)) break;
 				next *= 2;
@@ -3013,9 +3164,10 @@ struct data_game_solver {
 				goals[i] = stay;
 				whole = false;
 			}
-			if (r.failed || (!whole && (record || !trims))) return false;
+			size_t& left = passes < 8 ? first_trims : trims;
+			if (r.failed || (!whole && (record || !left))) return false;
 			if (whole) break;
-			--trims;
+			--left;
 			Y = attractor(p, goals, G, nullptr, {}, passes);
 			if (r.failed || !with(Y) || start_won(sys) != (p == 1))
 				return false;
@@ -6160,7 +6312,7 @@ result<data_game_verdict> solve_data_game_once(
 		regions.resume(bound);
 		data_game_solver solver(regions, arena, false, deadline, true);
 		if (auto w = solver.solve_all();
-			w && regions.charge(w->sys[arena.init]))
+			w && regions.charge(w->sys[arena.init].asked))
 				wins = regions.reached(w->sys[arena.init]);
 		if (budget.ran_out()) wins.reset();
 		count_solve(false, regions.work);
@@ -6284,12 +6436,12 @@ result<data_game_verdict> solve_data_game_once(
 				for (const auto& e : arena.v[i].edges)
 					st->labels.back().push_back(tau::geth(e.label));
 				st->moves.emplace_back();
-				for (tref m : b->moves[i])
-					st->moves.back().push_back(tau::geth(m));
+				for (const auto& m : b->moves[i])
+					st->moves.back().push_back(tau::geth(m.shown));
 			}
 			describe_layers(*st, arena, *b,
-				[](tref m) { return tau::geth(m); });
-			st->won_init = tau::geth(b->sys[arena.init]);
+				[](const auto& m) { return tau::geth(m.shown); });
+			st->won_init = tau::geth(b->sys[arena.init].shown);
 			*strategy = st;
 			have_strategy = true;
 		}

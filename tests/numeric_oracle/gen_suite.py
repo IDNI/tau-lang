@@ -869,6 +869,9 @@ def g_int_eventually(g):
         for slug, inc, v in (('may_stay', '(i1[t]:%s & {3}:%s) + {0}:%s', False),):
             g.add('input_%s%d_%s' % (t[0], t[1], slug), 'realizable (o1[0]:%s = {0}:%s) && (G (o1[t+1]:%s = o1[t]:%s + (%s))) && '
                   '(F (o1[t]:%s > {6}:%s))' % (n, n, n, n, inc % (n, n, n), n, n), '%%1: %s' % ('T' if v else 'F'), ' REQUIRES ltlsynt')
+        # it grows by 1 to 4 a step, so 7 steps are past 6 and far from the largest number
+        g.add('input_%s%d_must_grow' % t, 'realizable (o1[0]:%s = {0}:%s) && (G (o1[t+1]:%s = o1[t]:%s + (i1[t]:%s & {3}:%s) + {1}:%s)) '
+              '&& (F (o1[t]:%s > {6}:%s))' % ((n,) * 9), '%1: T', ' REQUIRES ltlsynt')
 
 
 def g_float_eventually(g):
@@ -915,6 +918,21 @@ def g_float_eventually(g):
         i += 1
         g.add('orbit_%02d' % i, 'realizable ' + spec(f, first, op, c, goal),
               '%%1: %s[\\r\\n]' % ('T' if goal in path else 'F'), ' REQUIRES ltlsynt')
+    g.note('The formats that programs use: the value is a few steps from the start.')
+    for f, first, op, c, k in ((Fmt(8, 24), '2', '*', '0.5', 4), (Fmt(8, 24), '1', '+', '0.1', 5), (Fmt(8, 24), '1', '/', '3', 3),
+                               (Fmt(11, 53), '2', '*', '0.5', 3), (Fmt(11, 53), '0.5', '+', '0.1', 3), (Fmt(11, 53), '9', '/', '3', 3)):
+        a, b = (f.round(FO.Fraction(x), 'RNE') for x in (first, c))
+        path = orbit(f, a, op, b, k)[:k + 1]
+        slug = 'f%d_%s' % (f.n, {'+': 'plus', '*': 'times', '/': 'divided'}[op])
+        s = spec(f, a, op, b, path[k])
+        g.add('reached_' + slug, 'realizable ' + s, '%1: T[\\r\\n]', ' REQUIRES ltlsynt TIMEOUT 120')
+        t = FO.tname(f)
+        g.add('avoided_' + slug, 'realizable ' + s[:s.rindex(' && (F')] + ' && (G (o1[t]:%s != %s))' % (t, FO.literal(f, path[k])),
+              '%1: F[\\r\\n]', ' REQUIRES ltlsynt TIMEOUT 120')
+        want = '.*'.join('o1\\[%d\\] := %s[^0-9]' % (j, rx(FO.shortest_decimal(f, v))) for j, v in enumerate(path))
+        g.out.append('add_multiline_repl_test(numeric_%s-run_%s\n\t"%s"\n\tSTDIN "run %d steps %s\\n%s\\nq\\n"'
+                     ' REQUIRES bv ltlsynt TIMEOUT 120)' % (g.name, slug, quote(want), k + 1, quote(s), '\\n' * k))
+        g.n += 1
     g.note('A rule of two values, the other one an input or an output: the answers by trying every value of the\n'
            'format, the last one also at more bits, where the same argument holds.')
     f = Fmt(4, 4)
