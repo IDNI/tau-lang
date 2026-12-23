@@ -119,6 +119,11 @@ uint64_t semantic_options_fingerprint() {
 	mix((size_t) cvc5_options);
 	mix(interpreter<node>::definitional_propagation);
 	mix(pack_ba_component_factoring_enabled<node>());
+	// A set of programs asked again by another way has to be decided by that
+	// way. Outside the verdict fingerprint, which memos compare at each
+	// lookup: a decision that asks both ways would empty them each time.
+	mix(std::hash<std::string>{}(program_set_route_param));
+	mix(program_set_max_disjuncts_param);
 	return seed;
 }
 

@@ -270,6 +270,19 @@ TEST_SUITE("program_set by the runs of the literals") {
 		CHECK( runs((zero + either).c_str()) == T );
 		CHECK( runs((zero + either + "'").c_str()) == F );
 	}
+	// what Tau remembers is emptied when this value changes: a question asked
+	// again by another way is decided by that way
+	TEST_CASE("a change of the way is seen") {
+		const auto before =
+			api_detail::semantic_options_fingerprint<node_t>();
+		const auto saved = std::exchange(program_set_route_param,
+			std::string("runs"));
+		CHECK( api_detail::semantic_options_fingerprint<node_t>()
+			!= before );
+		program_set_route_param = saved;
+		CHECK( api_detail::semantic_options_fingerprint<node_t>()
+			== before );
+	}
 	// the body of a constant may bear the name of that stream
 	TEST_CASE("a stream named as the note of a start") {
 		CHECK( runs("{ always o__warmup[t]:bv[1] = 1 }:tau") != F );
