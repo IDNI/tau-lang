@@ -4590,8 +4590,9 @@ The calls in the arguments of a fixpoint call are expanded first: after
 `c(z) := z'`, `normalize h(c(x),y,z,w)` is `normalize h(x',y,z,w)`. A fixpoint
 call that a rule brings in, as `w[n](x) := s[n-1](h(x))` does, counts with its
 value as well when the steps are compared. When the steps loop at a call of a
-name that has no definition, the fixpoint call is kept as written, and a command
-that decides refuses it.
+name that has no definition, the fixpoint call is kept as written, a `fallback`
+value included, and a command that decides refuses it: a fallback stands for a
+loop, not for a name that means nothing.
 The call of a relation with several indexes follows its first index, its other
 indexes at 0: after `g[0, 0](Y) := Y = 0` and `g[n, 0](Y) := g[n-1, 0](Y)`,
 `normalize g(Y)` gives `Y = 0`, the value of `g[i, 0](Y)` at every `i`.
