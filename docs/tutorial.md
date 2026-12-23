@@ -339,7 +339,7 @@ through this door, and it has to leave the door as it is.
 
 The whole program, with the rule for the button, is [`examples/house/orders.tau`](../examples/house/orders.tau), here without its
 comments. In the braces the demands are not yet in force; they are a value that orders are compared with. In force from the start are the
-first line, which never heats with the window open, and the last line, the test:
+three rules: the first never heats with the window open, the second keeps `ok` the same, and the third is the test.
 
 ```
 button : bv[1] := in console.
@@ -353,7 +353,7 @@ always ok[t] = { always (ok[t] = ok[-1] && (say[t] <= ok[-1] ? u[t] = say[t] : u
 always (say[t] <= ok[t] ? u[t] = say[t] : u[t] = 0).
 ```
 
-Now the same three orders, and two more. In this run the first line is only the third demand, `always (window[t] = 1 -> heat[t] = 0)`, without
+Now the same three orders, and two more. In this run the first rule is only the third demand, `always (window[t] = 1 -> heat[t] = 0)`, without
 the button. `DEMANDS` stands for the line with the three demands.
 
 | step | window | somebody says | taken? | heat |
