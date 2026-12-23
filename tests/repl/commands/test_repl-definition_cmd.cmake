@@ -1298,3 +1298,31 @@ add_repl_test(definitions-body_is_a_builtin_test
 add_repl_test(definitions-body_is_a_builtin_value
 	"n f(x:bv[8]):bv[8] := neg(x). f({2}:bv[8]) = {254}:bv[8]"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error" NO_TRACE)
+
+# In a constant of type tau a call means the definition as well, wherever that
+# stands: in the same file, in the command, earlier on the line or in the session.
+# The constant is read from its own text. dim is the control.
+foreach(_name dim neg abs sqrt round bits frombits)
+	set(_f "${_name}(x:bv[8]):bv[8] := x + {3}:bv[8]")
+	set(_t "definitions-own_function_in_a_constant_${_name}")
+	set(_other "{ G o1[t]:bv[8] = ${_name}({2}:bv[8]) && F o1[t]:bv[8] != {5}:bv[8] }:tau != 0")
+	add_repl_test(${_t}_in_the_command
+		"sat ${_f}. ${_other}" "%1: F[\r\n]" FAIL_REGEX "%1: T|rror|failed|Incompatible" NO_TRACE)
+	add_repl_test(${_t}_same_line
+		"${_f}. sat ${_other}" "%1: F[\r\n]" FAIL_REGEX "%1: T|rror|failed|Incompatible" NO_TRACE)
+	add_multiline_repl_test(${_t}_earlier_line
+		"%1: F[\r\n]" STDIN "${_f}\\nsat ${_other}\\nq\\n"
+		FAIL_REGEX "%1: T|rror|failed|Incompatible")
+	add_raw_repl_test(${_t}_in_a_file
+		"d=$(mktemp -d) && printf '${_f}.\\nG o1[t]:tau = { G o2[t]:bv[8] = ${_name}({2}:bv[8]) }:tau.\\n' > $d/s.tau && ${TAU_RUN} --quit $d/s.tau < /dev/null; r=$?; rm -rf $d; exit $r"
+		"o1\\[0\\] := .*o2\\[t\\]:bv\\[8\\] = [{] 5 [}]" FAIL_REGEX "rror|failed|254" REQUIRES hostfs ltlsynt)
+	add_multiline_repl_test(${_t}_in_an_update
+		"o2\\[1\\] +:= 5[\r\n]"
+		STDIN "${_f}\\nrun 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 0)\\nG o2[t]:bv[8] = ${_name}({2}:bv[8])\\nF\\nq\\nq\\n"
+		FAIL_REGEX "failed to parse|Incompatible|no update was performed" REQUIRES ltlsynt)
+endforeach()
+# asked before the definition too: the same text means the builtin then
+add_multiline_repl_test(definitions-own_function_in_a_constant_asked_before_it
+	"%1: F[\r\n].*%2: T[\r\n]"
+	STDIN "sat { G o1[t]:bv[8] = neg({2}:bv[8]) && F o1[t]:bv[8] = {5}:bv[8] }:tau != 0\\nneg(x:bv[8]):bv[8] := x + {3}:bv[8]\\nsat { G o1[t]:bv[8] = neg({2}:bv[8]) && F o1[t]:bv[8] = {5}:bv[8] }:tau != 0\\nq\\n"
+	FAIL_REGEX "rror|failed")
