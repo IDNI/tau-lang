@@ -1076,6 +1076,10 @@ struct compiler {
 	// every always part of the compiled specification starts there. 0 when
 	// all start at one step anyway (compile_program_set, one_start).
 	int_t start = 0;
+	// The deepest lookback among the positive literals. A clause can start
+	// there where `start` does not count it, as a lookback under `||`: a hidden
+	// choice is one from before step 0 on up to there (constancy).
+	int_t deepest = 0;
 	size_t next = 0;
 	// When the literals read back: each always statement of the negation of
 	// a complemented literal as a clause of its own (complemented). Over
@@ -1168,13 +1172,15 @@ struct compiler {
 	}
 
 	// The constancy of the hidden stream @p b of type @p type: a statement
-	// of the always part, so it is written back to `start` like a literal.
+	// of the always part, so it is written back to the deepest step a clause
+	// can start at. A lag on a hidden stream moves no start
+	// (body_max_lookback).
 	tref constancy(const std::string& b, size_t type) {
 		tref bname = tau::build_var_name(b);
 		tref constant = tau::build_bf_eq(
 			build_out_var_at_t<node>(bname, type),
 			build_out_var_at_t_minus<node>(b, 1, type));
-		for (int_t j = 1; j <= start; ++j)
+		for (int_t j = 1; j <= deepest; ++j)
 			constant = tau::build_wff_and(constant, tau::build_bf_eq(
 				build_out_var_at_t_minus<node>(b, (size_t)j, type),
 				build_out_var_at_t_minus<node>(b, (size_t)j + 1, type)));
@@ -1182,8 +1188,7 @@ struct compiler {
 	}
 
 	// The clauses of a union: a selector constant from before step 0
-	// chooses the operand whose clauses hold. Its constancy is a statement
-	// of the always part, so it is written back to `start` like a literal.
+	// chooses the operand whose clauses hold (constancy).
 	tref set_union(const expr& e) {
 		const std::string b = fresh() + "_b";
 		const size_t type = get_ba_type_id<node>(bool_carrier_type<node>());
@@ -1358,7 +1363,8 @@ result<program_set_expr<node>> map_literals(const program_set_expr<node>& e,
 // temporal statement under `||`, `<->` or another connective, whose always
 // parts the normal form gives the start of their clause, or one with a past
 // operator at its root, which is asked at that start. Any other statement keeps
-// its own.
+// its own, an always statement where it is delayed to the start of the others
+// (delay_always_part).
 template <NodeType node>
 static bool start_is_shared(tref fm) {
 	using tau = tree<node>;
@@ -1372,6 +1378,11 @@ static bool start_is_shared(tref fm) {
 	return false;
 }
 
+// The deepest start of an always part among the positive literals of the
+// NNF @p e.
+template <NodeType node>
+int_t positive_literals_start(const program_set_expr<node>& e);
+
 // The prepared expression @p e with the statements of its sets read as far back as
 // the deepest lookback among its literals where a set could lose its first steps
 // (start_is_shared). Each literal was started by itself, and one that does not
@@ -1382,27 +1393,52 @@ static bool start_is_shared(tref fm) {
 // sets beside a lookback of 3 took half a minute. A set with a past operator at its
 // root has them written out. A complement keeps the start of each statement
 // (compiler::complemented).
+//
+// The normal form joins an always statement that stands alone with the always parts
+// of such a set too: `always p` beside `(always q) || (always r)` read as far back was
+// asked from that step on. The delay of the always parts (delay_always_part) sees no
+// lookback under `||`, so where @p e reads further back than the start it aims at,
+// every set is started for that step. One without such a clause has its first steps
+// written out and keeps its statements: an update of the run @p e starts overrules
+// `always p` at one step alone, which it cannot do with p' read k steps later.
+//
+// Below `^` a set is asked as it is and as its complement, so it counts and is
+// started for that step in any case. The update of a run is not for this function: it
+// is asked at the step being played, where a statement read later would speak of steps
+// played before it and could no longer give way to one of them alone
+// (prepare_literals, in_run).
 template <NodeType node>
 result<void> start_literals_together(program_set_expr<node>& e) {
-	result<void> r;
 	using expr = program_set_expr<node>;
 	using kind = typename expr::kind;
+	result<void> r;
 	int_t deepest = 0;
-	auto look = [&](auto& self, const expr& x) -> void {
-		if (x.op == kind::literal) deepest = std::max(deepest,
-			zero_lookback<node>(x.spec));
-		for (const auto& a : x.args) self(self, a);
-	};
-	look(look, e);
-	if (deepest == 0 || ltl_finite_reading()) return r;
-	start_lookback_beside_scope beside(deepest);
-	auto start = [&](auto& self, expr& x, bool positive) -> result<void> {
-		result<void> r;
-		if (x.op == kind::symmetric_difference) return r;
+	bool shared = false; // whether a set that is not only complemented can lose steps
+	auto look = [&](auto& self, const expr& x, bool positive, bool both) -> void {
 		if (x.op == kind::literal) {
-			if (!positive || zero_lookback<node>(x.spec) >= deepest
-				|| !start_is_shared<node>(x.spec)) return r;
-			tref later = statements_looking_back<node>(x.spec, deepest);
+			deepest = std::max(deepest, zero_lookback<node>(x.spec));
+			shared = shared || ((positive || both)
+				&& start_is_shared<node>(x.spec));
+		}
+		for (const auto& a : x.args) self(self, a,
+			(x.op == kind::complement) != positive,
+			both || x.op == kind::symmetric_difference);
+	};
+	look(look, e, true, false);
+	if (!shared || deepest == 0 || ltl_finite_reading()) return r;
+	const bool all = deepest > positive_literals_start<node>(e);
+	start_lookback_beside_scope beside(deepest);
+	auto start = [&](auto& self, expr& x, bool positive, bool both)
+		-> result<void>
+	{
+		result<void> r;
+		if (x.op == kind::literal) {
+			if (!(positive || both) || !zero_has_temporal<node>(x.spec)
+				|| zero_lookback<node>(x.spec) >= deepest
+				|| !(all || start_is_shared<node>(x.spec))) return r;
+			tref later = start_is_shared<node>(x.spec)
+				? statements_looking_back<node>(x.spec, deepest)
+				: nullptr;
 			if (!later) {
 				TAU_TRY(x.spec, constant_at_step_zero<node>(x.spec));
 			} else {
@@ -1413,15 +1449,17 @@ result<void> start_literals_together(program_set_expr<node>& e) {
 		}
 		for (auto& a : x.args) {
 			TAU_TRY_VOID(self(self, a,
-				(x.op == kind::complement) != positive));
+				(x.op == kind::complement) != positive,
+				both || x.op == kind::symmetric_difference));
 		}
 		return r;
 	};
-	TAU_TRY_VOID(start(start, e, true));
+	TAU_TRY_VOID(start(start, e, true, false));
 	return r;
 }
 
-// @p e with every literal prepared, or the error of a refused one.
+// @p e with every literal prepared, or the error of a refused one, and all started
+// together but for the update of a run (@p in_run).
 // A literal met again is prepared once: its preparation depends on the
 // literal alone, and a symmetric difference may hold the same one at many
 // places. With @p in_run they are the operands of a run's update
@@ -1471,6 +1509,18 @@ int_t positive_literals_start(const program_set_expr<node>& e) {
 	int_t k = 0;
 	for (const auto& a : e.args)
 		k = std::max(k, positive_literals_start<node>(a));
+	return k;
+}
+
+// The deepest lookback among the positive literals of the NNF @p e.
+template <NodeType node>
+int_t positive_literals_lookback(const program_set_expr<node>& e) {
+	using kind = typename program_set_expr<node>::kind;
+	if (e.op == kind::literal) return body_max_lookback<node>(e.spec);
+	if (e.op == kind::complement) return 0;
+	int_t k = 0;
+	for (const auto& a : e.args)
+		k = std::max(k, positive_literals_lookback<node>(a));
 	return k;
 }
 
@@ -1663,15 +1713,16 @@ result<program_set_compiled<node>> compile_program_set(
 		std::vector<program_set_detail::literal_use<node>> uses;
 		program_set_detail::collect_literal_uses<node>(prepared, true,
 			false, uses);
-		int_t start = 0;
-		for (const auto& u : uses) {
-			if (u.pos) start = std::max(start,
+		int_t start = 0, deepest = 0;
+		for (const auto& u : uses) if (u.pos) {
+			start = std::max(start,
 				program_set_detail::always_part_lookback<node>(u.spec));
+			deepest = std::max(deepest, body_max_lookback<node>(u.spec));
 		}
-		program_set_detail::compiler<node> c{ out, start };
+		program_set_detail::compiler<node> c{ out, start, deepest };
 		c.own_complements =
 			program_set_detail::literals_read_back<node>(prepared);
-		if (one_start) c.start = 0;
+		if (one_start) c.start = c.deepest = 0;
 		if (out.inputs.empty()) {
 			out.input_free = true;
 			out.formula = c.plain_pair(prepared).pos;
@@ -1685,9 +1736,10 @@ result<program_set_compiled<node>> compile_program_set(
 	}
 	const auto nnf = nnf_program_set<node>(prepared);
 	program_set_detail::compiler<node> c{ out,
-		program_set_detail::positive_literals_start<node>(nnf) };
+		program_set_detail::positive_literals_start<node>(nnf),
+		program_set_detail::positive_literals_lookback<node>(nnf) };
 	c.own_complements = program_set_detail::literals_read_back<node>(nnf);
-	if (one_start) c.start = 0;
+	if (one_start) c.start = c.deepest = 0;
 	if (out.inputs.empty()) {
 		out.input_free = true;
 		out.formula = c.plain(nnf);

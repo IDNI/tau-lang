@@ -108,7 +108,7 @@ std::optional<bool> by_compiler(const char* term, std::string& why) {
 	auto expr = program_set_of_term<node_t>(t);
 	REQUIRE( expr.has_value() );
 	auto runs = api<node_t>::program_set_by_runs(expr.value());
-	REQUIRE( runs.has_value() );
+	REQUIRE_MESSAGE( runs.has_value(), first_error(runs.report()) );
 	if (runs.value()) CHECK_MESSAGE( *runs.value() == r.value(), term );
 	return r.value();
 }
@@ -687,6 +687,12 @@ void report_tally(const char* corpus, const tally& tl) {
 	MESSAGE( s.str() );
 }
 
+// The last expression the route declined, with its reason.
+std::string last_declined(const tally& tl) {
+	return tl.declined.empty() ? "nothing declined"
+		: "last declined: " + tl.declined.back();
+}
+
 // ── the random corpus ──────────────────────────────────────────────────
 
 struct atom_shape {
@@ -916,6 +922,7 @@ TEST_SUITE("program_set complete-type cross-check") {
 			INFO( "case: " << c.name );
 			const size_t before = tl.route_declined;
 			cross_check(c.term, tl, c.expected);
+			INFO( last_declined(tl) );
 			CHECK( (tl.route_declined != before)
 				== declined.contains(c.name) );
 		}
@@ -939,6 +946,7 @@ TEST_SUITE("program_set complete-type cross-check") {
 		// one expression by a delayed always part, one more by the two
 		// coordinates of a selector, and three by the input that tells the
 		// paths of two complements apart
+		INFO( last_declined(tl) );
 		CHECK( tl.compiler_undecided == 0 );
 		CHECK( tl.route_declined <= 5 );
 		CHECK( tl.disagree == 0 );
@@ -961,6 +969,7 @@ TEST_SUITE("program_set complete-type cross-check") {
 		cross_check("{ always o1[t]:sbf != 0 }:tau"
 			" & { always o1[t]:sbf != 1 }:tau", tl, T);
 		report_tally("no environment's part", tl);
+		INFO( last_declined(tl) );
 		CHECK( tl.route_declined == 0 );
 		CHECK( tl.disagree == 0 );
 	}
@@ -989,13 +998,13 @@ TEST_SUITE("program_set complete-type cross-check") {
 
 	// Found by the random corpus while the route guarded literals one by
 	// one, which let a trigger at step 0 start the obligation before its
-	// witness could fire. The early-time rule is per clause: a clause
-	// starts at its deepest lookback as a whole, so the triggered clause
-	// starts at step 1, and a program that never outputs 1 and repeats its
+	// witness could fire. A program that never outputs 1 and repeats its
 	// previous output on a trigger step (that output differs from the input
-	// 1) is in both triggered sets. The untriggered control is empty: the
-	// environment plays `i1[t] = o1[t-1]` from step 1 on, so the output can
-	// repeat itself only by equalling the input.
+	// 1) is in both triggered sets, at step 0 too, with a past where the
+	// output before it was not 1. The untriggered control is empty: the
+	// environment plays `i1[t] = o1[t-1]` from step 0 on, as the past is
+	// chosen before the first input, so the output can repeat itself only by
+	// equalling the input.
 	PS_CASE("an obligation an input triggers beside an inequality") {
 		tally tl;
 		cross_check("{ always (i1[t]:sbf = 1 -> sometimes o1[t]:sbf = o1[t-1]:sbf) }:tau"

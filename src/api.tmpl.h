@@ -4762,7 +4762,7 @@ result<bool> api<node>::decide_valid(tref fm) {
 							code::invalid_argument, no_formula_message<node>(f));
 				}
 				return r.with_assert_check_value(inputs_as_outputs<node>(
-					tau::build_wff_neg(main),
+					negation_decided<node>(main),
 					definitions<node>::instance().get_io_context()));
 			};
 			TAU_TRY(tref negation, negation_of(fm));
@@ -5668,7 +5668,7 @@ result<tref> api<node>::pin_main(tref expr, bool negate) {
 		tref decided = main;
 		if (negate) {
 			use_hooks_guard<node> hooks_off(false);
-			decided = tau::build_wff_neg(main);
+			decided = negation_decided<node>(main);
 		}
 		TAU_TRY(tref pinned, pin_written_warm_ups<node>(decided));
 		if (pinned == decided) return r.with_assert_check_value(expr);

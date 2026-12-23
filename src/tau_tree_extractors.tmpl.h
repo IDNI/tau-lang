@@ -7031,6 +7031,15 @@ result<tref> zero_open_read(tref statement, const zero_value& open) {
 // Whether zero_nnf moves a negation through U, R and W too.
 inline thread_local bool nnf_through_until = false;
 
+// Sets nnf_through_until for its lifetime.
+struct nnf_through_until_scope {
+	const bool saved = std::exchange(nnf_through_until, true);
+	nnf_through_until_scope() = default;
+	~nnf_through_until_scope() { nnf_through_until = saved; }
+	nnf_through_until_scope(const nnf_through_until_scope&) = delete;
+	nnf_through_until_scope& operator=(const nnf_through_until_scope&) = delete;
+};
+
 // The Boolean structure of @p fm above its temporal statements in negation
 // normal form, of the negation of @p fm with @p negate: `!` is pushed down
 // to the temporal statements and through them, `!G B` to `F !B` and `!F B`
@@ -7045,8 +7054,8 @@ inline thread_local bool nnf_through_until = false;
 // with `!` where it has to be; so is a statement under a negation that is
 // neither G nor F (U, R, W, since, trigger, a quantifier). With
 // nnf_through_until the negation goes through U, R and W as well: `!(a U b)` is
-// `!a R !b`, `!(a R b)` is `!a U !b` and `!(a W b)` is `!b U (!a && !b)`. Only
-// start_reads_at_zero calls it, on a formula read over infinite traces.
+// `!a R !b`, `!(a R b)` is `!a U !b` and `!(a W b)` is `!b U (!a && !b)`, as
+// they are over infinite traces.
 template <NodeType node>
 tref zero_nnf(tref fm, bool negate) {
 	using tau = tree<node>;
@@ -7096,6 +7105,14 @@ tref zero_nnf(tref fm, bool negate) {
 				tau::build_wff_and(at(0, true), at(1, true)));
 	}
 	return as_is();
+}
+
+// The negation of @p fm in negation normal form (zero_nnf), moved through U, R and
+// W too.
+template <NodeType node>
+static tref negated_nnf(tref fm) {
+	const nnf_through_until_scope through_until;
+	return zero_nnf<node>(fm, true);
 }
 
 
@@ -7501,12 +7518,23 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 	// reads no earlier step is written as the clause of its own it is, `φ W
 	// F`, which starts at step 0 whatever stands beside it. Written out over
 	// the steps before K, each copy of a since in it would be one more for the
-	// game to follow.
+	// game to follow. The p of `always (p && q)` without such an operator stays
+	// an always statement: an update of a run overrules it at one step alone,
+	// where `(p && q) W F` would end for good.
 	if (reads_before_start_are_past && !under_or && is_op(o, tau::wff_always)
 		&& !b && zero_lookback<node>(c) == 0)
 	{
 		++early_steps_written;
-		out.push_back(tau::build_wff_weak_until(tau::get(o).first(),
+		trefs plain, nested;
+		for (tref m : get_cnf_wff_clauses<node>(tau::get(o).first()))
+			(zero_has_temporal<node>(m) ? nested : plain).push_back(m);
+		if (!plain.empty()) {
+			TAU_TRY([[maybe_unused]] tref kept, zero_start_leaf<node>(
+				tau::build_wff_always(zero_balanced<node>(plain, 0,
+					plain.size(), false)), K, under_or, mark, out));
+		}
+		if (!nested.empty()) out.push_back(tau::build_wff_weak_until(
+			zero_balanced<node>(nested, 0, nested.size(), false),
 			tau::_F()));
 		return r.with_value(tau::_T());
 	}
@@ -7888,13 +7916,21 @@ tref negations_moved_in(tref fm, bool negation) {
 					&& zero_has_temporal<node>(n); }));
 	if (!apart) return fm;
 	use_hooks_guard<node> hooks_off(false);
+	if (negation) return tau::build_wff_neg(negated_nnf<node>(fm));
 	// an until or a release under the negation reads ahead as well
-	struct through_until_scope {
-		const bool saved = std::exchange(nnf_through_until, true);
-		~through_until_scope() { nnf_through_until = saved; }
-	} through_until;
-	return negation ? tau::build_wff_neg(zero_nnf<node>(fm, true))
-		: zero_nnf<node>(fm, false);
+	const nnf_through_until_scope through_until;
+	return zero_nnf<node>(fm, false);
+}
+
+// The negation of the formula @p fm; of `!g`, the form the start at step 0 gives a
+// formula whose negation is decided, it is g as it stands, whether the hooks run or
+// not.
+template <NodeType node>
+tref negation_decided(tref fm) {
+	using tau = tree<node>;
+	const tref o = zero_op<node>(fm);
+	return o && tau::get(o).is(tau::wff_neg) ? tau::get(o).first()
+		: tau::build_wff_neg(fm);
 }
 
 // Whether the start at step 0 has to move the calls of @p fm
@@ -8096,6 +8132,27 @@ result<tref> start_reads_at_zero(tref fm,
 	// so that a negation, an implication or an equivalence around one is
 	// started like a conjunction: `!G B` is `F !B`, and the instances and
 	// guards below are those of the statement in negation normal form.
+	//
+	// Where the negation of the formula is what is decided, it is written as the
+	// negation of that one, whose statements occur positively, as in
+	// negations_moved_in: `!(p && q)` is `!p || !q`, each asked from step 0 on, and
+	// one that a forward reference delays keeps its start, which it has under no
+	// negation. A constant in the formula is no part of the question. Where a
+	// statement of the negation cannot be started, the formula is started as it
+	// stands: a refusal then names the statement as written.
+	if (decided_by_negation && !reads_before_start_are_past) {
+		const size_t marks = zero_open_marks.size();
+		auto refuted = zero_start_statements<node>(
+			negated_nnf<node>(fm), K, false, mark);
+		if (refuted.has_value()) {
+			// the marks are read under the negation in front
+			for (size_t i = marks; i < zero_open_marks.size(); ++i)
+				zero_open_marks[i].positive = !zero_open_marks[i].positive;
+			return r.with_value(tau::build_wff_neg(refuted.value()));
+		}
+		zero_open_marks.erase(zero_open_marks.begin()
+			+ static_cast<std::ptrdiff_t>(marks), zero_open_marks.end());
+	}
 	fm = zero_nnf<node>(fm, false);
 	return zero_start_statements<node>(fm, K, false, mark);
 }

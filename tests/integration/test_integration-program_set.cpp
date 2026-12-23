@@ -21,7 +21,7 @@ std::optional<bool> by_runs(tref t) {
 	auto expr = program_set_of_term<node_t>(t);
 	REQUIRE( expr.has_value() );
 	auto r = api<node_t>::program_set_by_runs(expr.value());
-	REQUIRE( r.has_value() );
+	REQUIRE_MESSAGE( r.has_value(), report_text_of(r) );
 	return r.value();
 }
 
@@ -212,13 +212,15 @@ TEST_SUITE("program_set by the runs of the literals") {
 			" & { always (o1[t]:bv[1] = 0 || o1[t]:bv[1] = i1[t]:bv[1])"
 			" }:tau'") == F );
 	}
-	// each literal is asked from its own first step on
+	// Each statement of a literal is asked from step 0 on, whatever the
+	// statement beside it reads: `o1 = 0` holds at step 0 in the first literal
+	// of the second question, too, so none of its programs is outside the other.
 	TEST_CASE("literals that look back by different amounts") {
 		CHECK( runs("{ always o1[t]:sbf = 0 }:tau'"
 			" & { always o1[t]:sbf = 0 }:tau"
 			" & { always o2[t]:sbf = i1[t-2]:sbf }:tau") == F );
 		CHECK( runs("{ (always o1[t]:sbf = 0)"
-			" && (always o2[t]:sbf = i1[t-1]:sbf) }:tau & { always o1[t]:sbf = 0 }:tau'") == T );
+			" && (always o2[t]:sbf = i1[t-1]:sbf) }:tau & { always o1[t]:sbf = 0 }:tau'") == F );
 	}
 	// `o1 = 0 until o2 = 1` is asked at step 0, whatever the literal beside
 	// it reads

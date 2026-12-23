@@ -748,7 +748,7 @@ add_multiline_repl_test(tau_constant_reads_before_start-saves_itself
 	TIMEOUT 60 ENV TAU_LTL_SELF_CHECK_STEPS=0 REQUIRES ltlsynt bv)
 
 # A statement that looks back beside others in one meet. The normal form puts
-# the always statements into one, and with a nested operator in it none was
+# the always statements into one, also with a nested operator in it, and each is
 # asked at step 0. A rule about streams of its own changes nothing beside it.
 set(_back "{ always o3[t]:bv[1] = o3[t-1]:bv[1] }:tau")
 set(_one "{ o2[0]:bv[1] = 1 }:tau")
@@ -838,6 +838,98 @@ same_statement_test(common_start_middle_right
 	"valid ${_either_12} & ${_middle} & ${_either_45} & {o4[0]:bv[1] = 1 && o5[0]:bv[1] = 1 && ${_past_is}}:tau = 0" T F)
 same_statement_test(common_start_middle_allowed
 	"valid ${_either_12} & ${_middle} & ${_either_45} & {o1[0]:bv[1] = 1 && o4[0]:bv[1] = 1 && ${_past_is}}:tau = 0" F T)
+# a value of one always statement, which keeps its first step beside a lookback
+# that stands under `||` in another one, read ahead or back
+set(_alone "{always o1[t]:bv[1] = 0}:tau")
+set(_or_ahead "{(always o3[t+1]:bv[1] = (o1[t]:bv[1] & i1[t]:bv[1])) || (always o3[t]:bv[1] = 1)}:tau")
+set(_or_two_back "{(always ([t > 1] -> o3[t]:bv[1] = (o1[t-2]:bv[1] & i1[t]:bv[1]))) || (always o3[t]:bv[1] = 1)}:tau")
+foreach(_beside "ahead" "two_back")
+	same_statement_test(common_start_alone_beside_${_beside}_1
+		"valid ${_alone} & ${_or_${_beside}} & {o1[0]:bv[1] = 1 && o3[-1]:bv[1] = 1}:tau = 0" T F)
+	same_statement_test(common_start_alone_beside_${_beside}_2
+		"valid {o1[0]:bv[1] = 1 && o3[-1]:bv[1] = 1}:tau & ${_or_${_beside}} & ${_alone} = 0" T F)
+	same_statement_test(common_start_alone_beside_${_beside}_allowed
+		"valid ${_alone} & ${_or_${_beside}} & {o1[0]:bv[1] = 0 && o3[-1]:bv[1] = 1}:tau = 0" F T)
+endforeach()
+same_statement_test(common_start_alone_second_step
+	"valid ${_alone} & ${_or_two_back} & {o1[1]:bv[1] = 1 && o3[-1]:bv[1] = 1}:tau = 0" T F)
+# the deepest lookback in a value that keeps its own start, and the value with the
+# `||` looks nowhere back or less far
+set(_or_now "{(always o3[t]:bv[1] = (o1[t]:bv[1] & i1[t]:bv[1])) || (always o3[t]:bv[1] = 1)}:tau")
+set(_not_kept "{sometimes ([t > 0] && o3[t]:bv[1] != o1[t-1]:bv[1])}:tau")
+set(_not_kept_ever "{always ([t > 0] -> o3[t]:bv[1] = o1[t-1]:bv[1])}:tau'")
+foreach(_beside "not_kept" "not_kept_ever")
+	same_statement_test(common_start_alone_${_beside}
+		"valid ${_alone} & ${_or_now} & ${_${_beside}} & {o1[0]:bv[1] = 1 && o3[-1]:bv[1] = 1}:tau = 0" T F)
+	same_statement_test(common_start_alone_${_beside}_allowed
+		"valid ${_alone} & ${_or_now} & ${_${_beside}} & {o1[0]:bv[1] = 0 && o3[-1]:bv[1] = 1}:tau = 0" F T)
+endforeach()
+same_statement_test(common_start_alone_three_depths
+	"valid ${_alone} & ${_or_ahead} & {always ([t > 0] -> o4[t]:bv[1] = o1[t-1]:bv[1])}:tau & {sometimes ([t > 1] && o3[t]:bv[1] != o1[t-2]:bv[1])}:tau & {o1[0]:bv[1] = 1 && o3[-1]:bv[1] = 1}:tau = 0" T F)
+# below `^` a value is asked as it is and as its complement
+set(_o5_starts_1 "{o5[0]:bv[1] = 1}:tau")
+same_statement_test(common_start_alone_beside_xor
+	"valid ${_alone} & (${_or_ahead}' ^ ${_o5_starts_1}) & {o1[0]:bv[1] = 1 && o5[0]:bv[1] = 1 && o3[-1]:bv[1] = 1}:tau = 0" T F)
+same_statement_test(common_start_alone_beside_xor_allowed
+	"valid ${_alone} & (${_or_ahead}' ^ ${_o5_starts_1}) & {o1[0]:bv[1] = 0 && o5[0]:bv[1] = 1 && o3[-1]:bv[1] = 1}:tau = 0" F T)
+same_statement_test(common_start_alone_in_xor
+	"valid (${_alone} ^ ${_o5_starts_1}) & ${_or_ahead} & {o1[0]:bv[1] = 1 && o5[0]:bv[1] = 0 && o3[-1]:bv[1] = 1}:tau = 0" T F)
+same_statement_test(common_start_alone_in_xor_allowed
+	"valid (${_alone} ^ ${_o5_starts_1}) & ${_or_ahead} & {o1[0]:bv[1] = 1 && o5[0]:bv[1] = 1 && o3[-1]:bv[1] = 1}:tau = 0" F T)
+# The same compiled as one specification, where a hidden choice says which side of
+# the union holds. It is one choice from before step 0 on, also where the clause
+# starts later: with one more at step 0 neither side was asked there. The two with
+# `^` read no input, so nothing hidden is chosen: they hold the start of the values
+# below `^` in one specification.
+function(compiled_whole_test name cmd verdict wrong)
+	add_repl_test(tau_constant_reads_before_start-compiled_whole_${name} "${cmd}"
+		"%1: ${verdict}[\r\n]" NO_TRACE
+		ENV TAU_LTL_SELF_CHECK_STEPS=0 TAU_PROGRAM_SET_MAX_DISJUNCTS=1
+		FAIL_REGEX "${_before_start_fail}|%1: ${wrong}[\r\n]"
+		REQUIRES ltlsynt bv)
+endfunction()
+set(_or_12 "{(always o1[t]:bv[1] = 0) || (always o2[t]:bv[1] = 0)}:tau")
+set(_or_ahead_plain "{(always o3[t+1]:bv[1] = o1[t]:bv[1]) || (always o3[t]:bv[1] = 1)}:tau")
+compiled_whole_test(union
+	"realizable (${_alone} | {always o2[t]:bv[1] = 0}:tau) & ${_or_ahead} & {o1[0]:bv[1] = 1 && o2[0]:bv[1] = 1 && o3[-1]:bv[1] = 1}:tau" F T)
+compiled_whole_test(union_allowed
+	"realizable (${_alone} | {always o2[t]:bv[1] = 0}:tau) & ${_or_ahead} & {o1[0]:bv[1] = 0 && o2[0]:bv[1] = 1 && o3[-1]:bv[1] = 1}:tau" T F)
+compiled_whole_test(or_in_a_union
+	"realizable (${_or_12} | {o4[0]:bv[1] = 1}:tau) & ${_or_ahead} & {o1[0]:bv[1] = 1 && o2[0]:bv[1] = 1 && o4[0]:bv[1] = 0 && o3[-1]:bv[1] = 1}:tau" F T)
+compiled_whole_test(or_in_a_union_allowed
+	"realizable (${_or_12} | {o4[0]:bv[1] = 1}:tau) & ${_or_ahead} & {o1[0]:bv[1] = 1 && o2[0]:bv[1] = 1 && o4[0]:bv[1] = 1 && o3[-1]:bv[1] = 1}:tau" T F)
+compiled_whole_test(xor
+	"realizable (${_alone} ^ ${_o5_starts_1}) & ${_or_ahead_plain} & {o1[0]:bv[1] = 1 && o5[0]:bv[1] = 0 && o3[-1]:bv[1] = 1}:tau" F T)
+compiled_whole_test(xor_allowed
+	"realizable (${_alone} ^ ${_o5_starts_1}) & ${_or_ahead_plain} & {o1[0]:bv[1] = 1 && o5[0]:bv[1] = 1 && o3[-1]:bv[1] = 1}:tau" T F)
+# The update of a run made of several values is asked at the step being played, each
+# rule from there on. Read later, the rule about o1 would speak of a step played
+# before, and the running o1 = 1 would be gone for good. It gives way at the steps
+# with i5 = 1 alone, and so do o1 = 1 and o6 = 1 where the update leaves a choice.
+set(_steps_after_the_update "\\n1\\nF\\nF\\nF\\n0\\nF\\nF\\nF\\n1\\nF\\nF\\nF\\n0\\nq\\nq\\n")
+add_multiline_repl_test(tau_constant_reads_before_start-update_beside_a_choice_gives_way_step_by_step
+	"o1\\[1\\] := 0.*o1\\[2\\] := 1.*o1\\[3\\] := 0.*o1\\[4\\] := 1"
+	STDIN "run 5 steps always (u[t] = i1[t] & i2[t] & i3[t]') && (always o1[t]:bv[1] = 1) && (always o2[t]:bv[1] = i5[t]:bv[1])\\nalways (i5[t]:bv[1] = 1 -> o1[t]:bv[1] = 0)\\n(always ([t > 0] -> o3[t]:bv[1] = o1[t-1]:bv[1])) || (always o3[t]:bv[1] = 1)\\nalways o4[t]:bv[1] = 0\\n0\\nF\\nF\\nF${_steps_after_the_update}"
+	FAIL_REGEX "o1\\[[24]\\] := 0|no update was performed|No solution|Assertion|Aborted"
+	TIMEOUT 120 REQUIRES ltlsynt bv)
+add_multiline_repl_test(tau_constant_reads_before_start-update_with_a_choice_gives_way_step_by_step
+	"o1\\[2\\] := 1.*o1\\[4\\] := 1"
+	STDIN "run 5 steps always (u[t] = i1[t] & i2[t] & i3[t]') && (always o1[t]:bv[1] = 1) && (always o2[t]:bv[1] = i5[t]:bv[1]) && (always o6[t]:bv[1] = 1)\\n(always (i5[t]:bv[1] = 1 -> o1[t]:bv[1] = 0)) || (always (i5[t]:bv[1] = 1 -> o6[t]:bv[1] = 0))\\nalways ([t > 0] -> o3[t]:bv[1] = o1[t-1]:bv[1])\\nalways o4[t]:bv[1] = 0\\n0\\nF\\nF\\nF${_steps_after_the_update}"
+	FAIL_REGEX "o[16]\\[[24]\\] := 0|no update was performed|No solution|Assertion|Aborted"
+	TIMEOUT 120 REQUIRES ltlsynt bv)
+# The same for the rules of the value that is run: o1 = 1 beside a lookback under `||`
+# in another value gives way at the steps with i5 = 1 alone.
+add_multiline_repl_test(tau_constant_reads_before_start-run_of_values_gives_way_step_by_step
+	"o1\\[0\\] := 1.*o1\\[1\\] := 0.*o1\\[2\\] := 1.*o1\\[3\\] := 0.*o1\\[4\\] := 1"
+	STDIN "run 5 steps {(always u[t] = i1[t]) && (always o1[t]:bv[1] = 1) && (always o2[t]:bv[1] = i5[t]:bv[1])}:tau & {(always ([t > 0] -> o3[t]:bv[1] = i5[t-1]:bv[1])) || (always o3[t]:bv[1] = 1)}:tau\\nalways (i5[t]:bv[1] = 1 -> o1[t]:bv[1] = 0)\\n0\\nF\\n1\\nF\\n0\\nF\\n1\\nF\\n0\\nq\\nq\\n"
+	FAIL_REGEX "o1\\[[24]\\] := 0|no update was performed|No solution|Assertion|Aborted"
+	TIMEOUT 120 REQUIRES ltlsynt bv)
+# and where o1 = 1 shares its always statement with a temporal operator
+add_multiline_repl_test(tau_constant_reads_before_start-run_of_values_gives_way_beside_an_operator
+	"o1\\[0\\] := 1.*o1\\[1\\] := 0.*o1\\[2\\] := 1.*o1\\[3\\] := 0.*o1\\[4\\] := 1"
+	STDIN "run 5 steps {(always u[t] = i1[t]) && (always (o1[t]:bv[1] = 1 && (sometimes o4[t]:bv[1] = 1))) && (always o2[t]:bv[1] = i5[t]:bv[1])}:tau & {(always ([t > 0] -> o3[t]:bv[1] = i5[t-1]:bv[1])) || (always o3[t]:bv[1] = 1)}:tau\\nalways (i5[t]:bv[1] = 1 -> o1[t]:bv[1] = 0)\\n0\\nF\\n1\\nF\\n0\\nF\\n1\\nF\\n0\\nq\\nq\\n"
+	FAIL_REGEX "o1\\[[24]\\] := 0|no update was performed|No solution|Assertion|Aborted"
+	TIMEOUT 120 REQUIRES ltlsynt bv)
 # three such values beside one that looks back three steps: the first steps of each
 # written out took half a minute
 set(_either_56 "{(always o5[t]:bv[1] = 0) || (always o6[t]:bv[1] = 0)}:tau")

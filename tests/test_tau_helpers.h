@@ -49,7 +49,7 @@ inline std::pair<tref, tref> get_nso_rr_tau_splitter(const char *sample,
 // The main formula of spec @p s; a spec that does not parse fails the test.
 inline tref spec_or_fail(const char* s) {
 	auto nso = get_nso_rr<node_t>(tau::get(s).value_or(nullptr));
-	REQUIRE( nso.has_value() );
+	REQUIRE_MESSAGE( nso.has_value(), s );
 	tref fm = nso.value().main->get();
 	REQUIRE( fm );
 	return fm;
