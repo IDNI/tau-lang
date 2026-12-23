@@ -435,16 +435,18 @@ TEST_SUITE("fixpoint route: a later start") {
 			" && (always sometimes o1[t] = 1).", 3));
 	}
 
-	// the statement starts at step 6, though no step from 4 on satisfies
-	// the constraint beside the lookback
-	TEST_CASE_FIXTURE(own_session, "a lookback beside a constraint that is over") {
-		// the rules of a run, not read from its first step on: a text writes
-		// out the steps before the lookback, which are played by step 4
-		auto v = fixpoint_route_realizable<node_t>(spec_main(
-			"(always (([t > 1] && [t < 3] && o2[t-2]:sbf = 1)"
-			" || o1[t]:sbf = 0)) && (sometimes o1[t] = 1)."), 4);
-		REQUIRE(v.has_value());
-		CHECK(v.value() == fixpoint_verdict::realizable);
+	// A formula read for a decision starts at step 0 (README "Lookback
+	// initialization"): its always statement, which looks two steps back, is
+	// written out at the fixed steps 0 and 1, here as o1[0] = 0 and
+	// o1[1] = 0. Asked from step 4, these lie before the start, and the route
+	// leaves a formula that reads a fixed step before its start to the
+	// pipeline. No run asks this: a revision reads an update without the
+	// start at step 0. Without a lookback nothing is written out, the route
+	// plays, and no step from 4 on satisfies the constraint.
+	TEST_CASE_FIXTURE(own_session, "a lookback written out at step 0, asked from a later step") {
+		const char* spec = "(always (([t > 1] && [t < 3]"
+			" && o2[t-2]:sbf = 1) || o1[t]:sbf = 0)) && (sometimes o1[t] = 1).";
+		CHECK(verdict(spec, 4) == fixpoint_verdict::not_taken);
 		CHECK(!wins("(always (([t < 3] && o2[t]:sbf = 1)"
 			" || o1[t]:sbf = 0)) && (sometimes o1[t] = 1).", 4));
 	}
