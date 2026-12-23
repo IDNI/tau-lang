@@ -567,3 +567,11 @@ endfunction()
 ltl_data_game_reads_both_inputs(a_value sbf "i2[t]:bv[8] = {3}:bv[8]" "1\\n3\\n1\\n4\\n0\\n3\\n")
 ltl_data_game_reads_both_inputs(a_value_bit "bv[1]" "i2[t]:bv[8] = {3}:bv[8]" "1\\n3\\n1\\n4\\n0\\n3\\n")
 ltl_data_game_reads_both_inputs(one_bit sbf "i2[t]:bv[8] < {128}:bv[8]" "1\\n{ 1 }\\n1\\n200\\n0\\n{ 1 }\\n")
+# The goal reads o5 at one step only, and the look-backs of the other streams keep steps of it
+# further back, which no comparison names. Such a slot is related to nothing; asking for its
+# relations read past the points of the window, and the run ended with a crash at step 0.
+add_multiline_repl_test(ltl_data_game-qlt_goal_beside_look_backs_of_other_streams
+	"o1\\[2\\] := 0\n.*o1\\[3\\] := 1\n.*o1\\[4\\] := 1\n"
+	STDIN "run 5 steps (G (i2[t]:sbf != 1:sbf -> F o5[t]:qlt = {3}:qlt)) && (G ([t > 1] -> ((i2[t-2]:sbf <= 0:sbf -> o1[t]:sbf = (o1[t-1]:sbf' | i2[t-1]:sbf)) && (!(i2[t-2]:sbf <= 0:sbf) -> o1[t]:sbf = i2[t]:sbf))))\\n1\\n0\\n0\\n1\\n0\\nq\\nq\\n"
+	FAIL_REGEX "Error|Assertion|Aborted"
+	REQUIRES ltlsynt qlt)

@@ -6938,6 +6938,8 @@ weaker alternative. Let `aw_update`
 denote the `G` part of `update`, what it says about fixed steps and constants included, and, for each
 alternative `A_i` of a part, let `b_i` denote its `G` body.
 The clauses of `update` are tried in order, and the first one that yields a revision is taken.
+Clauses that differ only in what they say about fixed steps are one clause: `(o1[4] = 0 && F A) || (o1[4] = 1 && F A)`
+leaves `o1[4]` open, and a running rule that asks `o1[4] = 1` stays.
 The operands of a union have no order: one that holds together with the running specification is taken
 before one that makes a part of it give way. (Not yet so for a union that the specification itself writes
 out in constants, as `u[t] = {A}:tau | {B}:tau`: there the first operand that yields a revision is taken.) When the
