@@ -338,3 +338,22 @@ _alternatives_that_look_back(a_counter 6
 	"G(i2[t]:bv[1] = 0 -> o1[t]:bv[3] = 0)" "G([t = 0] -> o3[t]:bv[1] = 1)"
 	"o1\\[2\\] *:= 2\n.*o1\\[3\\] *:= 3\n.*o1\\[4\\] *:= 4\n.*o1\\[5\\] *:= 5\n"
 	"o1\\[[1-5]\\] *:= 0\n")
+
+# The first update names step 2 for o2, and the second overrules it there, as i3 is 0.
+# From step 3 on neither asks anything, so the rule holds again. o8 and o9 read both
+# inputs at every step.
+foreach(_case "beside_a_rule|G(i2[t]:bv[1] != 0 -> o1[t]:bv[1] = 0) && G(o2[t]:bv[1] = o1[t]:bv[1]')"
+	"alone|G(o2[t]:bv[1] = 1)")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _rule)
+	foreach(_first "step|o2[1]:bv[1] = 0" "clock|G([t = 1] -> o2[t]:bv[1] = 0)")
+		string(REPLACE "|" ";" _first "${_first}")
+		list(GET _first 0 _form)
+		list(GET _first 1 _update)
+		add_multiline_repl_test(revision_goals-an_overruled_${_form}_is_over_${_name}
+			"o2\\[2\\] *:= 1\n.*o2\\[3\\] *:= 1\n.*o2\\[4\\] *:= 1\n"
+			STDIN "run 5 steps G(u[t] = i1[t]) && ${_rule} && G(o9[t]:bv[1] = i2[t]:bv[1]) && G(o8[t]:bv[1] = i3[t]:bv[1])\\n${_update}\\n1\\n1\\nG(i3[t]:bv[1] = 0 -> o2[t]:bv[1] = i3[t]:bv[1]')\\n1\\n1\\nF\\n1\\n0\\nF\\n1\\n1\\nF\\n1\\n1\\nq\\nq\\n"
+			FAIL_REGEX "o2\\[[1-4]\\] *:= 0|could not be decided|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
+	endforeach()
+endforeach()

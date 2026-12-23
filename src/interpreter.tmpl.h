@@ -6734,6 +6734,9 @@ static tref decide_time_constraints(tref f, const int_t t) {
 	return values.empty() ? f : rewriter::replace<node>(f, values);
 }
 
+template <NodeType node>
+static bool goal_body_nests_temporal(tref body);
+
 // @p fm, a specification asked from step @p from on, with each time constraint
 // of its always statements that is the same at every step from there on decided:
 // `o1[t] = i2[t] || (i2[2] = 0 && [t = 2])` is `o1[t] = i2[t]` from step 3 on. What
@@ -6771,6 +6774,55 @@ static tref with_constraints_decided_from(tref fm, const int_t from) {
 			bodies.emplace(aw, tau::build_wff_always(decided));
 	}
 	return bodies.empty() ? fm : rewriter::replace<node>(fm, bodies);
+}
+
+// @p fm, a running specification about to be revised at step @p from, with each
+// conjunct of an always statement that reads one fixed step only, not yet
+// played, asked up to that step: `o1[4] = 0` as `o1[4] = 0 || [t > 4]`. It says the
+// same as long as it holds. Where a later update overrules it at its step, it is
+// over with that step; as written it would be false at every step after it, and
+// the rules beside it would never hold again. With @p own_step a statement that
+// reads an earlier step stays as it is: its time constraints are kept by flags,
+// which another alternative of the part does not carry.
+template <NodeType node>
+static tref fixed_steps_asked_until_played(tref fm, const int_t from,
+	const bool own_step)
+{
+	using tau = tree<node>;
+	subtree_map<node, tref> statements;
+	for (tref aw : tau::get(fm).select_top(is_child<node, tau::wff_always>)) {
+		tref body = tau::trim2(aw);
+		const trefs reads = tau::get(body).select_top(
+			is_child<node, tau::io_var>);
+		if (own_step && std::ranges::any_of(reads, [](tref v) {
+			return !is_io_initial<node>(v)
+				&& get_io_var_shift<node>(v) != 0; })) continue;
+		trefs cs;
+		::idni::tau_lang::gather_top_conjuncts<node>(body, cs);
+		bool changed = false;
+		for (tref& c : cs) {
+			std::set<int_t> steps;
+			bool fixed = !goal_body_nests_temporal<node>(c)
+				&& !tau::get(c).find_top(is<node, tau::constraint>);
+			for (tref v : tau::get(c).select_top(
+				is_child<node, tau::io_var>))
+			{
+				if (is_io_initial<node>(v))
+					steps.insert(get_io_time_point<node>(v));
+				else fixed = false;
+			}
+			if (!fixed || steps.size() != 1 || *steps.begin() < from)
+				continue;
+			c = tau::build_wff_or(c, tau::build_wff_ctn_gt(
+				tau::get(tau::ctnvar, relative_time_variable<node>(body)),
+				tau::get_num(static_cast<size_t>(*steps.begin()))));
+			changed = true;
+		}
+		if (changed) statements.emplace(aw, tau::build_wff_always(
+			build_wff_and<node>(cs)));
+	}
+	return statements.empty() ? fm
+		: rewriter::replace<node>(fm, statements);
 }
 
 // The step @p t of @p f, a continuation that holds its time constraints as
@@ -10266,6 +10318,10 @@ result<typename interpreter<node>::update_plan>
 				LOG_DEBUG << "Pointwise revision of the part "
 					<< LOG_FM(part_alts_fm<node>(current_spec[i].first))
 					<< " by " << LOG_FM(collected_updates[i]);
+				for (htref& alt : current_spec[i].first)
+					alt = tree<node>::geth(
+						fixed_steps_asked_until_played<node>(
+							alt->get(), (int_t)time_point, true));
 				auto revision_r = pointwise_revision(
 					current_spec[i].first,
 					collected_updates[i], time_point, true,
@@ -11852,7 +11908,8 @@ result<typename interpreter<node>::update_plan>
 		}
 		return rewriter::replace<node>(fm, values);
 	};
-	tref running = played(running_spec);
+	tref running = fixed_steps_asked_until_played<node>(
+		played(running_spec), (int_t)time_point, false);
 	// As in plan_update, only the parts of the running spec that share an
 	// output with the update are revised; the others, the definition of
 	// the update stream among them, are kept as they run.
