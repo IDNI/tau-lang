@@ -10811,7 +10811,8 @@ std::string interpreter<node>::text_with_choices_(
 	}
 	if (others.empty()) return definitions + calls.substr(4);
 	// several alternatives are an `||`, which binds weaker than the `&&` here
-	auto [shared, text] = shared_to_str<node>(shown(spec_partition_fm(others)));
+	auto [shared, text] = shared_to_str<node>(shown(spec_partition_fm(others)),
+		back);
 	return definitions + shared + "(" + text + ")" + calls;
 }
 
@@ -11358,8 +11359,12 @@ result<std::optional<typename interpreter<node>::update_plan>>
 		const std::string name = open.back();
 		open.pop_back();
 		if (auto g = in_group.find(name); g != in_group.end()) {
-			reads_choice = true;
-			look_at(name, groups[g->second].outputs_read);
+			// a counter is none, whatever it must not reach: with all
+			// of it kept, its value is that of the steps before
+			const auto& of = groups[g->second];
+			TAU_TRY(const bool chosen, satisfiable(of.two_values(name)));
+			reads_choice = reads_choice || chosen;
+			look_at(name, of.outputs_read);
 			continue;
 		}
 		auto& of = now.at(name);

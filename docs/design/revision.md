@@ -166,8 +166,9 @@ when that rule reads the output. The operator does not look for it: a rule is pl
 step where it fits, and given up where it does not. Only when a program keeps the update
 and every rule for good is it that program that has to run, since then nothing gives way at
 all. `plan_by_rules_` asks this once for an update (`alternative_plays_`), and only when a
-rule that can give way reads, through however many others, an output that is free at some
-step. With the answer yes the update goes the way of the alternatives, which looks ahead.
+rule that can give way reads, through however many others, an output of which a program that
+keeps everything has a choice at some step (`two_values`). A counter beside a value it must not
+take is none: asked for good, the question would count up to that value. With the answer yes the update goes the way of the alternatives, which looks ahead.
 
 A step asks one small question for each update from the last one that leaves a single answer
 on. The answers are kept for one step (`choice_answers_`), so a step with the inputs of the

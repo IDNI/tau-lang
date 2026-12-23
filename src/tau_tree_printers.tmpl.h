@@ -466,9 +466,10 @@ std::ostream& tree<node>::print_tree(std::ostream& os, size_t s) const {
 // that occur in it more than once, each over its variables: `part1(arg1:bv[1]) :=
 // (...). ... `. It reads back as @p fm, unless @p fm reads earlier steps and a
 // definition holds a time constraint. A formula is a tree whose equal parts are
-// one, and written out in place they can double its text with every level.
+// one, and written out in place they can double its text with every level. With
+// @p back, @p fm stands beside a formula that reads an earlier step.
 template <NodeType node>
-std::pair<std::string, std::string> shared_to_str(tref fm) {
+std::pair<std::string, std::string> shared_to_str(tref fm, bool back = false) {
 	using tau = tree<node>;
 	// past this size the parts a formula repeats make its text
 	constexpr size_t repeats = 200000;
@@ -508,7 +509,7 @@ std::pair<std::string, std::string> shared_to_str(tref fm) {
 	// itself: its value is an argument there.
 	auto is_stream = [](tref n) {
 		return is_child<node, tau::io_var>(n) && !is_io_initial<node>(n); };
-	const bool back = tau::get(fm).find_top([&](tref n) {
+	back = back || tau::get(fm).find_top([&](tref n) {
 		return is_stream(n) && get_io_var_shift<node>(n) != 0; }) != nullptr;
 	subtree_map<node, tref> named;
 	std::stringstream ss;

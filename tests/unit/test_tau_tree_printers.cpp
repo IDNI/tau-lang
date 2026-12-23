@@ -209,5 +209,15 @@ TEST_SUITE("pretty printer") {
 		CHECK( text.find("o1[t]") != std::string::npos );
 		CHECK( text.find("o1[arg") == std::string::npos );
 		CHECK( tau::get(text + ".", opts).value_or(nullptr) != nullptr );
+		// beside a read of an earlier step a definition reads no stream
+		const std::string back = tau::get(tau::build_wff_and(fm,
+			tau::build_bf_eq_0(tau::build_out_var_at_t_minus(
+				build_var_name<node_t>("o1"), 1,
+				sbf_type_id<node_t>())))).to_str();
+		CHECK( back.starts_with("part1(") );
+		CHECK( back.find("o1[t-1]") != std::string::npos );
+		CHECK( back.substr(0, back.find("). ")).find("o1[t")
+			== std::string::npos );
+		CHECK( tau::get(back + ".", opts).value_or(nullptr) != nullptr );
 	}
 }

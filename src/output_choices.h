@@ -303,6 +303,27 @@ struct output_choices {
 		return r.with_value(std::move(text));
 	}
 
+	/// @brief That all the updates together leave the output @p name two values:
+	/// satisfiable where a program that keeps them all has a choice of it.
+	tref two_values(const std::string& name) const {
+		trefs asks, outs, others;
+		for (const htrefs& u : updates) asks.push_back(all_of(u));
+		tref differ = tau::_F();
+		for (size_t i = 0; i < outputs.size(); ++i) {
+			outs.push_back(outputs[i]->get());
+			others.push_back(tau::get(tau::bf, build_variable<node>(
+				std::to_string(i + 1),
+				tau::get(outs[i]).get_ba_type())));
+			if (name_of(outs[i]) == name)
+				differ = tau::build_bf_neq(outs[i], others[i]);
+		}
+		if (asks.empty()) return tau::_T();
+		const tref all = asks.size() == 1 ? asks.front()
+			: tau::build_wff_and(asks);
+		return tau::build_wff_and(all, some(others,
+			tau::build_wff_and(put(all, outs, others), differ)));
+	}
+
 	/// @brief Whether @p fm reads a step before the one it is asked at.
 	static bool looks_back(tref fm) {
 		return tau::get(fm).find_top([](tref n) {

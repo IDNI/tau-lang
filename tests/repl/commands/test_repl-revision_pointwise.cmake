@@ -2109,10 +2109,12 @@ add_multiline_repl_test(revision_pointwise-bound_outputs_before_the_lookback
 
 # A rule is played at each step where it fits the update, also when it cannot for ever: the
 # count goes on to 4, and only the 5 the update forbids is another value.
-add_multiline_repl_test(revision_pointwise-count_beside_a_value_left_out
-	"o1\\[2\\] *:= 2.*o1\\[3\\] *:= 3.*o1\\[4\\] *:= 4.*o1\\[5\\] *:= (\\{ )?[0-46-7]"
-	STDIN "i0:tau := in console\\nrun 6 steps G (u[t]:tau = i0[t]:tau) && o1[0]:bv[3] = 0 && G ([t > 0] -> o1[t]:bv[3] = o1[t-1]:bv[3] + {1}:bv[3])\\nF\\nG (o1[t]:bv[3] != {5}:bv[3])\\nF\\nF\\nF\\nF\\nq\\nq\\n"
-	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
+foreach(_width 3 32)
+	add_multiline_repl_test(revision_pointwise-count_beside_a_value_left_out_${_width}
+		"o1\\[2\\] *:= 2.*o1\\[3\\] *:= 3.*o1\\[4\\] *:= 4.*o1\\[5\\] *:= [{0-9]"
+		STDIN "i0:tau := in console\\nrun 6 steps G (u[t]:tau = i0[t]:tau) && o1[0]:bv[${_width}] = 0 && G ([t > 0] -> o1[t]:bv[${_width}] = o1[t-1]:bv[${_width}] + {1}:bv[${_width}])\\nF\\nG (o1[t]:bv[${_width}] != {5}:bv[${_width}])\\nF\\nF\\nF\\nF\\nq\\nq\\n"
+		FAIL_REGEX "${_by_rules_bad}|o1\\[5\\] *:= (\\{ )?5( |\n)" REQUIRES bv)
+endforeach()
 
 # A value of an earlier step is an argument of the definitions printed, which read back.
 add_multiline_repl_test(revision_pointwise-definitions_that_look_back
