@@ -3209,6 +3209,20 @@ add_multiline_repl_test(revision_pointwise-older_kept_where_a_named_step_meets_a
 	STDIN "run 8 steps ${_u_takes} && G (o2[t]:bv[1] = 0)\\nG ([t > 2] -> o2[t]:bv[1] = o1[t-1]:bv[1])\\nG ([t > 0] -> o1[t]:bv[1] = o2[t-1]:bv[1]')\\nF\\nG ([t = 2] -> o1[t]:bv[1] = 1)\\nF\\nF\\nF\\nF\\nq\\nq\\n"
 	FAIL_REGEX "no update was performed|not supported|Error|Assertion|Aborted"
 	REQUIRES bv)
+# What an update needs only because of a newer one is not its own need: with o1 = o2 one step
+# later the first update would need o2 = 1 beside o3 = 0. The rule about o2 is older and stays.
+add_multiline_repl_test(revision_pointwise-older_kept_where_an_update_needs_more_beside_a_newer_one
+	"o1\\[2\\] := 1.*o2\\[2\\] := 0.*o3\\[2\\] := 0.*o1\\[3\\] := 0.*o2\\[3\\] := 0.*o3\\[3\\] := 0.*o1\\[4\\] := 0.*o2\\[4\\] := 0.*o3\\[4\\] := 0.*o1\\[5\\] := 0.*o2\\[5\\] := 0.*o3\\[5\\] := 0"
+	STDIN "run 6 steps ${_u_takes} && G (o2[t]:bv[1] = i2[t]:bv[1]) && G (o3[t]:bv[1] = i3[t]:bv[1]) && G (o4[t]:bv[1] = i1[t]:bv[1])\\nG ([t > 0] -> o3[t-1]:bv[1] = 0 || i1[t]:bv[1] = 0) && G ([t > 0] -> o1[t]:bv[1] = o3[t-1]:bv[1]')\\n1\\n0\\n0\\nG ([t > 0] -> o1[t]:bv[1] = o2[t-1]:bv[1])\\n1\\n0\\n0\\nF\\n1\\n0\\n0\\nF\\n1\\n0\\n0\\nF\\n1\\n0\\n0\\nF\\n1\\n0\\n0\\nq\\nq\\n"
+	FAIL_REGEX "no update was performed|not supported|Error|Assertion|Aborted"
+	REQUIRES bv)
+# The second update asks for o1 = 1 at step 5, which breaks the first one at step 6. Step 4 can
+# still go with both: o1 = 0 there is what the first one needs for step 5, and o1 = 1 is older.
+add_multiline_repl_test(revision_pointwise-newer_not_broken_before_the_step_that_breaks_it
+	"o1\\[0\\] := 1.*o1\\[1\\] := 0.*o1\\[2\\] := 0.*o1\\[3\\] := 0.*o1\\[4\\] := 0.*o1\\[5\\] := 1.*o1\\[6\\] := 0.*o1\\[7\\] := 0"
+	STDIN "run 8 steps ${_u_takes} && G ([t > 0] -> o1[t-1]:bv[1] = 1) && G (o3[t]:bv[1] = i3[t]:bv[1]) && G (o4[t]:bv[1] = i1[t]:bv[1])\\nG ([t > 0] -> o1[t-1]:bv[1] = 0 || i1[t]:bv[1] = 0)\\n1\\n0\\nG ([t > 1] -> (o3[t-2]:bv[1] = 1 -> o1[t]:bv[1] = 1))\\n1\\n0\\nF\\n1\\n0\\nF\\n1\\n1\\nF\\n1\\n0\\nF\\n1\\n0\\nF\\n1\\n0\\nF\\n1\\n0\\nq\\nq\\n"
+	FAIL_REGEX "no update was performed|not supported|Error|Assertion|Aborted"
+	REQUIRES bv)
 # The same for the program itself: i2 can be 1 at the next step, so o3 = 0 is left where the
 # update does not speak, and o1 = 1, although o3 = 1 is preferred.
 add_multiline_repl_test(revision_pointwise-older_kept_with_what_the_program_needs_itself

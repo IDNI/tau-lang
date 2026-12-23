@@ -493,6 +493,14 @@ struct pwr_later_rules {
 		/// The first and the last step it is asked at.
 		int_t from = 0;
 		int_t to = std::numeric_limits<int_t>::max();
+		/// Where set, a stronger formula: a step is asked for the rule only
+		/// if it has an answer to this one beside what it is asked for
+		/// already. Without one the text is broken later whatever the step
+		/// plays, and the rule would take it from older ones for nothing.
+		htref where = nullptr;
+		/// Whether it says what the text needs beside newer ones, in a part
+		/// that goes by the age of the texts: asked after all rules.
+		bool beside_newer = false;
 	};
 	/// The newer rules first, and of one text those asked nearer to t.
 	std::vector<rule> rules;
@@ -955,7 +963,8 @@ result<tref> pwr_part_holds(const pwr_rules_part& part,
  * give way for nothing.
  * @tparam node Tree node type.
  * @param go_on The formula of pwr_go_on_after for that many steps.
- * @param form The executable form of the update alone.
+ * @param form The executable form of the update alone. Or its rules: then where they
+ * can hold at that step, whatever becomes of the update after it.
  * @param steps The number of steps, at least 1.
  * @param held The newer parts that meet the update (pwr_parts_that_meet) among
  * those that hold for certain at some t (pwr_part_holds). Each counts at these.

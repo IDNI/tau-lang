@@ -110,8 +110,12 @@ should keep:
    text asks, whatever the older ones say: `o5[t] = 1` in place of `o5[t] = i2[t]` would take the
    step as well, though it says nothing of a later one. So does the first specification, whose
    rules can leave a value open that ends them one step later. Without its question 4 of 1,000
-   random steps left `R`.
-2. Then come the questions that several texts ask only together.
+   random steps left `R`. A question is asked only where the step can still play so that the text's
+   rules hold later beside the newer ones, and beside what the step has kept. Where a newer update
+   breaks the text at the next step in any case, an older rule would give way without any use. This
+   is a condition and no part of the question: what only the newer text needs is not asked here.
+2. Then come the questions that several texts ask only together. What an update needs beside newer
+   ones is of this kind too, where that is more than what it needs by itself.
 3. The first entry that holds all of this plays. So of the answers that keep as much of the
    newer texts, the one that changes the fewest outputs is played, as before.
 
@@ -121,9 +125,10 @@ With o5 = 1 the two have no answer together at the next step, and there the olde
 All three have an answer at this step, so `R` holds `o5 = i2`, and an o5 = 0 that keeps the first
 update going would lie outside. The same holds for a preference for the entry that keeps the most
 of the newest texts for good: it would take the step from the older rule in the same way. Among
-the answers that all of the rules leave, the questions still choose. In 50,000 steps of random
-runs of three bits the order above never left `R`. With the joint questions beside their texts it
-left `R` in 2 of 1,000 steps, and with the entry kept for good first in 4 of 1,000.
+the answers that all of the rules leave, the questions still choose. A model of this order, by
+enumeration over three bits and without the condition of step 1, never left `R` in 50,000 steps of
+random runs. With the joint questions beside their texts it left `R` in 2 of 1,000 steps, and with
+the entry kept for good first in 4 of 1,000.
 
 An order of the entries cannot do this. Which of two texts an entry gives up is different from
 step to step, and the entries of a list revised again are made from entries, not from texts. A
