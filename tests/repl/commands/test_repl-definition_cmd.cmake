@@ -1576,3 +1576,19 @@ add_repl_test(definitions-untyped_order_in_a_constant_beside_a_complement
 add_repl_test(definitions-untyped_order_in_a_constant_not_outside_it
 	"p() := G o1[t] <= o2[t]. sat ({ p() && ${_1_2} }:tau & { (G o1[t]:bv[2] <= o2[t]:bv[2]) && ${_1_2} }:tau') != 0"
 	"%1: F[\r\n]" FAIL_REGEX "%1: T|rror|failed|closed" NO_TRACE REQUIRES bv)
+# A definition that reads ahead, called in an update, asks its statement from the
+# step the update is given at, as the update with the body written out does.
+foreach(_case "called|p() := always o2[t]:bv[2] <= o3[t+1]:bv[2]|p()"
+	"called_without_types|p() := always o2[t] <= o3[t+1]|p()"
+	"beside_a_call|p() := always o4[t]:bv[2] = 0|(always o2[t]:bv[2] <= o3[t+1]:bv[2]) && p()"
+	"written|q() := T|(always o2[t]:bv[2] <= o3[t+1]:bv[2])")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _def)
+	list(GET _case 2 _body)
+	add_multiline_repl_test(definitions-body_ahead_in_an_update_${_name}
+		"Updated specification.*o3\\[1\\] *:= (\\{ )?2( \\})?\n"
+		STDIN "${_def}\\nrun 3 steps G(u[t] = i1[t] && o2[t]:bv[2] = {1}:bv[2] && o3[t]:bv[2] != 0)\\n(always o3[t]:bv[2] = {2}:bv[2]) && ${_body}\\nF\\nF\\nq\\nq\\nq\\n"
+		FAIL_REGEX "no update was performed|no program|rror|Assertion|Aborted"
+		REQUIRES bv)
+endforeach()

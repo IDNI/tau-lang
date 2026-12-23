@@ -10140,6 +10140,9 @@ result<typename node::constant_with_type>
 		// with it: a text that does not read again is kept as it was.
 		auto braced = split_braced_constant(line);
 		const std::string text = braced ? braced->first : line;
+		// What reads ahead, in the text or in a body it calls, is delayed
+		// as the text of a value is.
+		tau_constant_shift_scope value_shift(false);
 		tau_spec<node> spec;
 		spec.no_implicit_always_warning();
 		if (!spec.parse(text)) return r.with_value(std::move(c));
@@ -10203,6 +10206,8 @@ tref interpreter<node>::input_definitions_at_the_values(tref as_written,
 		const bool in_session = constant_through_a_definition<node>(
 			as_written, nullptr, names) != nullptr;
 		if (!in_definition && !in_block && !in_session) return nullptr;
+		// delayed as the text of the value is (input_with_definitions)
+		tau_constant_shift_scope value_shift(false);
 		tau_spec<node> at_values;
 		if (!at_values.add(read_chosen_constants_deep<node>(as_written,
 			chosen))) return nullptr;
