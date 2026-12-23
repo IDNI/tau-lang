@@ -18,6 +18,7 @@
 #include "atomless_decode.h"
 #include "ba_types.h"
 #include "pointwise_revision.h"
+#include "revision_rules.h"
 #include "tau_bdd.h"
 #include "utility/term.h"
 
@@ -9929,6 +9930,8 @@ result<typename interpreter<node>::update_plan>
 		// the continuations that play an alternative by its always body
 		// (update_plan::body_played)
 		std::unordered_map<tref, tref> body_played;
+		// the parts the clause revises (update_plan::revised)
+		std::vector<typename update_plan::revised_part> revised_parts;
 		// the values of the steps before the revision that the first
 		// steps of the parts it builds read (update_plan::values_before)
 		assignment<node> values_before;
@@ -10070,6 +10073,11 @@ result<typename interpreter<node>::update_plan>
 					}
 				}
 				if (!unchanged) {
+					if (revised_by) revised_parts.push_back({
+						current_spec[i].first, tau::geth(revised_by),
+						revision.size() == 1 && tau::subtree_equals(
+							revision[0]->get(), revised_by),
+						revision.size() != previous.size() });
 					current_spec[i].first =
 						std::move(revision);
 					need_recompute = true;
@@ -10226,6 +10234,7 @@ result<typename interpreter<node>::update_plan>
 		plan.constants = std::move(chosen);
 		plan.kept_far = std::move(kept_far);
 		plan.body_played = std::move(body_played);
+		plan.revised = std::move(revised_parts);
 		plan.keeps_run = !rebuilds;
 		plan.warm_up = aw_warm_up;
 		for (const auto& [k, v] : values_before)
@@ -12773,6 +12782,12 @@ result<typename interpreter<node>::update_plan>
 			plan.written_choices = tree<node>::geth(alt_written);
 		}
 		plan.prepared_update = tree<node>::geth(shifted_update);
+		if (const bool alone = last_resort || update_alone.contains(given);
+			revised_clause && !nothing_to_revise
+			&& (alone || cand.operator_fm))
+				plan.revised.push_back({
+					htrefs{ tree<node>::geth(revised_part) },
+					tree<node>::geth(revised_clause), alone });
 		if (comp) {
 			auto parts = kept_parts;
 			parts.push_back(std::move(provider));
@@ -12789,6 +12804,74 @@ result<typename interpreter<node>::update_plan>
 	else r.warning("the updated specification is unsat; no update was "
 		"performed");
 	return r;
+}
+
+/** @internal @copydoc interpreter::update_cost_text @endinternal */
+template <NodeType node>
+std::string interpreter<node>::update_cost_text(const update_plan& plan) const
+{
+	using tau = tree<node>;
+	// a condition longer than this is not read at a glance
+	static constexpr size_t longest_condition = 240;
+	auto shown_name = [](const std::string& n) {
+		return !is_reserved_stream_name(n) && !is_program_set_stream(n); };
+	auto shown_names = [&](std::set<std::string> names) {
+		std::erase_if(names, [&](const std::string& n) {
+			return !shown_name(n); });
+		return names;
+	};
+	auto body_of = [](tref clause) {
+		tref aw = pwr_always_part<node>(clause);
+		return aw ? tau::trim2(aw) : nullptr;
+	};
+	std::string text;
+	std::set<std::string> given_way;
+	for (const auto& part : plan.revised) {
+		trefs bodies;
+		for (const htref& alt : part.before) {
+			tref body = body_of(alt->get());
+			bodies.push_back(body ? body : tau::_T());
+		}
+		tref by = body_of(part.by->get());
+		if (!by) continue;
+		rules_given_way g;
+		if (part.replaced) {
+			g.where = tau::_T();
+			for (tref b : bodies) for (tref o : pwr_step_outputs<node>(b))
+				g.rules.insert(get_var_name<node>(o));
+			g.free = g.rules;
+			for (tref o : pwr_step_outputs<node>(by))
+				g.free.erase(get_var_name<node>(o));
+		} else {
+			// the update stands whatever becomes of its report
+			auto found = rules_given_way_to<node>(bodies, by, time_point);
+			if (!found.has_value()) continue;
+			g = std::move(found.value());
+			if (!g.where && !part.can_give_way) continue;
+		}
+		g.rules = shown_names(std::move(g.rules));
+		g.free = shown_names(std::move(g.free));
+		std::string where;
+		const bool every_step = g.where && tau::get(g.where).equals_T();
+		if (g.where && !every_step && !reads_hidden<node>(g.where))
+			where = without_types(TAU_TO_STR(g.where));
+		if (where.size() > longest_condition) where.clear();
+		const std::string line = given_way_text(g, where, every_step);
+		if (line.empty()) continue;
+		text += (text.empty() ? "" : "\n") + line;
+		given_way.insert(g.rules.begin(), g.rules.end());
+	}
+	if (text.empty()) return text;
+	std::set<std::string> kept;
+	if (tref running = current_spec_fm())
+		for (tref o : pwr_step_outputs<node>(running))
+			if (const std::string& n = get_var_name<node>(o);
+				!given_way.contains(n)) kept.insert(n);
+	kept = shown_names(std::move(kept));
+	if (!kept.empty()) text += std::string("\nThe rule")
+		+ (kept.size() == 1 ? "" : "s") + " of " + list_of_names(kept)
+		+ (kept.size() == 1 ? " holds" : " hold") + " at every step.";
+	return text;
 }
 
 /** @internal @copydoc interpreter::update @endinternal */
@@ -12993,6 +13076,9 @@ result<bool> interpreter<node>::update(tref update) {
 	// slower interpreter.
 	LOG_INFO << "Updated specification (" << shown.size()
 		<< " chars): " << shown << "\n\n";
+	if (logging::level() <= boost::log::trivial::info)
+		if (const std::string cost = update_cost_text(*plan); !cost.empty())
+			LOG_INFO << cost << "\n\n";
 	if (spec_size_warn_threshold
 		&& plan->spec_str.size() > spec_size_warn_threshold)
 		LOG_WARNING << "Updated specification size "

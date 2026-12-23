@@ -2000,6 +2000,20 @@ private:
 		/// alternative by its always body, each with the continuations
 		/// after it it is conjoined with (body_played_).
 		std::unordered_map<tref, tref> body_played;
+		/// A part of the running specification the plan revised, as it
+		/// was, and the update clause it is revised by.
+		struct revised_part {
+			htrefs before;
+			htref by;
+			/// Whether the clause alone took the place of the part.
+			bool replaced = false;
+			/// Whether a step of the revision can play the clause alone
+			/// where the part would have played.
+			bool can_give_way = true;
+		};
+		/// What the lines about the cost of the update are read from
+		/// (update_cost_text).
+		std::vector<revised_part> revised;
 		// The union-find's move constructor is explicit, so the members
 		// are direct-initialized here rather than brace-aggregated.
 		update_plan(std::vector<htrefs>&& c,
@@ -2032,6 +2046,12 @@ private:
 	/// @return The streams, or the report of the first that fails.
 	result<candidate_streams> open_candidate_streams(const trefs& fms);
 	/// @brief The plan made of @p cs and the other parts of an update.
+	/// @brief What the update of @p plan costs, for the lines under
+	/// "Updated specification": the steps at which old rules give way to
+	/// the new one, the outputs without a rule there, and the outputs whose
+	/// rules hold at every step. Empty when no rule gives way. Read before
+	/// the plan is committed.
+	std::string update_cost_text(const update_plan& plan) const;
 	update_plan make_update_plan(std::vector<htrefs>&& ubt,
 		std::vector<std::pair<htrefs, htref>>&& spec,
 		union_find_with_sets<decltype(stream_comp), node>&& partition,
