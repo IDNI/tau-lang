@@ -400,6 +400,8 @@ Tau-lang offers two ways to execute a specification:
 Both use the same spec language.  You can start with the interpreter while
 authoring a spec and switch to the compiler for production.
 
+New to Tau? [`docs/tutorial.md`](docs/tutorial.md) takes you in an afternoon from a
+single rule to a program whose rules change while it runs.
 [`docs/first_hour.md`](docs/first_hour.md) goes through four small programs in
 the REPL: what they are allowed to do, what must also be true of them, and a run.
 
