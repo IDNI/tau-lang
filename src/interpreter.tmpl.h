@@ -11383,6 +11383,9 @@ result<typename node::constant_with_type>
 		// with it: a text that does not read again is kept as it was.
 		auto braced = split_braced_constant(line);
 		const std::string text = braced ? braced->first : line;
+		// What reads ahead, in the text or in a body it calls, is delayed
+		// as the text of a value is.
+		tau_constant_shift_scope value_shift(false);
 		tau_spec<node> spec;
 		spec.no_implicit_always_warning();
 		if (!spec.parse(text)) return r.with_value(std::move(c));
@@ -11448,30 +11451,33 @@ tref interpreter<node>::input_definitions_at_the_values(tref as_written,
 		const bool in_session = constant_through_a_definition<node>(
 			as_written, nullptr, names) != nullptr;
 		if (!in_definition && !in_block && !in_session) return nullptr;
-		// it reads ahead as a value does (parse_tau)
+		// delayed as the text of the value is (input_with_definitions)
 		tau_constant_shift_scope value_shift(false);
 		tau_spec<node> at_values;
 		if (!at_values.add(read_chosen_constants_deep<node>(as_written,
 			chosen))) return nullptr;
-		auto own = at_values.get_nso_rr();
-		if (!own.has_value()) return nullptr;
-		rr<node> with_session = own.value();
-		// The definitions of the session follow the input's own, as
-		// apply_all_defs adds them, each body at the run's values: a call
-		// reads the constant at its value.
+		// The definitions of the session the input calls, each body at the
+		// run's values, are typed and classified with it, as those of an
+		// input that reads no constant are (input_with_definitions).
 		if (in_session)
-			for (const auto& [head, body] : definitions<node>::instance()
-				.get_sym_defs())
-			{
-				tref b = read_chosen_constants_deep<node>(body->get(),
-					chosen);
-				with_session.rec_relations.emplace_back(head,
-					tau::geth(b));
-			}
-		auto applied = nso_rr_apply<node>(with_session);
+			for (const auto& [head, body] : registered_definitions_called<
+				node>(as_written,
+					definitions<node>::instance().get_sym_defs()))
+				if (!at_values.add(tau::get(tau::rec_relation,
+					head->get(), read_chosen_constants_deep<node>(
+						body->get(), chosen)))) return nullptr;
+		auto joined = at_values.get_nso_rr();
+		if (!joined.has_value()) return nullptr;
+		auto applied = nso_rr_apply<node>(joined.value());
 		if (!applied.has_value() || !applied.value()) return nullptr;
-		auto packed = node::ba::pack_tau_ba(
-			read_chosen_constants_deep<node>(applied.value(), chosen));
+		const tref value = read_chosen_constants_deep<node>(
+			applied.value(), chosen);
+		// A call left would be expanded later with the constant free: one
+		// inside a `{ }` block, or of an indexed definition of the session
+		// when the input defines another index of it. The caller refuses it.
+		if (in_session && constant_through_a_definition<node>(value,
+			nullptr, names)) return nullptr;
+		auto packed = node::ba::pack_tau_ba(value);
 		if (!packed) return nullptr;
 		return build_bf_ba_constant<node>(*packed, type);
 	}

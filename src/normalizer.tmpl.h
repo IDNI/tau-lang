@@ -2378,6 +2378,20 @@ bool is_untyped_term(tref n) {
 		|| is_untyped<node>(t.get_ba_type()));
 }
 
+// Whether @p n compares terms that have no type by an order.
+template <NodeType node>
+bool orders_untyped_terms(tref n) {
+	using tau = tree<node>;
+	const auto& t = tau::get(n);
+	if (!t.is(tau::wff) || !t.has_child()) return false;
+	switch (t[0].value.nt) {
+	case tau::bf_lt: case tau::bf_nlt: case tau::bf_lteq: case tau::bf_nlteq:
+	case tau::bf_gt: case tau::bf_ngt: case tau::bf_gteq: case tau::bf_ngteq:
+	case tau::bf_interval: return compares_untyped_terms<node>(t[0].get());
+	default: return false;
+	}
+}
+
 // Adds to @p rules, for each call in @p spec of a function without arguments that
 // has a type where the definition states none, the definition as it is called:
 // with `k() := 1`, the call in `{ G o1[t] = k() }:tau` was typed with its constant
@@ -2431,7 +2445,7 @@ result<tref> applied_bodies_typed(tref fm) {
 	using tau = tree<node>;
 	result<tref> r;
 	if (!tau::get(fm).find_top(is_untyped_term<node>)
-		|| tau::get(fm).find_top(is<node, tau::ref>)) return r.with_value(fm);
+		|| calls_definition<node>(fm)) return r.with_value(fm);
 	auto& defs = definitions<node>::instance();
 	const tref typed = infer_ba_types<node>(fm, defs.get_global_scope(),
 		defs.get_definition_heads(), { .diagnostics = &r.report() }).first;
@@ -2498,6 +2512,29 @@ result<tref> apply_defs_to_spec (tref spec) {
 	return r.with_value(spec);
 }
 
+// The formula @p fm of a constant of type tau with the definitions of the session
+// applied, typed. An order in a body without types waits for the typing
+// (orders_wait_for_types) and is built again after it.
+template <NodeType node>
+result<tref> apply_session_defs_to_constant(tref fm) {
+	using tau = tree<node>;
+	result<tref> r;
+	// an indexed definition reaches its base case only when the hooks fold
+	// the offset of each call
+	use_hooks_guard<node> hooks_on(true);
+	bool waited = false;
+	{
+		orders_wait_for_types_scope wait(true);
+		TAU_TRY(fm, apply_defs_to_spec<node>(fm));
+		waited = tau::get(fm).find_top(orders_untyped_terms<node>)
+			!= nullptr;
+		TAU_TRY(fm, applied_bodies_typed<node>(fm));
+	}
+	if (!waited) return r.with_value(fm);
+	orders_wait_for_types_scope typed(false);
+	return r.with_value(tau::reget(fm));
+}
+
 /**
  * @internal
  * @brief The main formula of a constant of type tau with its own definitions
@@ -2527,9 +2564,8 @@ result<tref> apply_defs_to_constant(const rr<node>& nso_rr,
 	use_hooks_guard<node> hooks_on(true);
 	tau_constant_shift_scope constant_shift(!as_value);
 	TAU_TRY(tref applied, nso_rr_apply<node>(nso_rr));
-	TAU_TRY(applied, apply_defs_to_spec<node>(applied));
 	if (calls) {
-		TAU_TRY(applied, applied_bodies_typed<node>(applied));
+		TAU_TRY(applied, apply_session_defs_to_constant<node>(applied));
 	}
 	return r.with_value(applied);
 }
