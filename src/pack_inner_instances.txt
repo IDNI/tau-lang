@@ -4,6 +4,10 @@
 # itself (scripts/split-headers.py --finish) and lists it in its folder under
 # generated/split/inner_found.txt; this file only saves a fresh build that step.
 absorb_temporal_layer Bool
+adt_flatten_close_quantifier Bool
+adt_flatten_close_quantifier bv_Bool
+adt_flatten_close_quantifier bv_sbf
+adt_flatten_close_quantifier sbf_Bool
 adt_registry::build Bool
 adt_registry::build bv_Bool
 adt_registry::build bv_sbf
@@ -85,6 +89,7 @@ delay_alone_for_updates bv_Bool
 delay_alone_for_updates bv_sbf
 delay_alone_for_updates sbf_Bool
 eliminate_by_substitution Bool
+enumerate Bool
 evaluates_true Bool
 ex_subs_based_elimination Bool
 ex_subs_based_elimination bv_Bool
@@ -151,6 +156,7 @@ is_negated_comparison Bool
 is_negated_comparison bv_Bool
 is_negated_comparison bv_sbf
 is_negated_comparison sbf_Bool
+is_negative_tree Bool
 is_point_term Bool
 is_point_term bv_Bool
 is_point_term bv_sbf
@@ -172,13 +178,17 @@ may_read_open_step bv_sbf
 may_read_open_step sbf_Bool
 mem_size Bool
 method Bool
+mixed_readings_hint Bool
 mixed_readings_hint bv_Bool
 mixed_readings_hint bv_sbf
+mixed_readings_hint sbf_Bool
 nnf_down Bool
 no_boolean_algebra Bool
 no_boolean_algebra bv_Bool
 no_boolean_algebra bv_sbf
 no_boolean_algebra sbf_Bool
+node_test Bool
+normalize_existential_closure Bool
 off_has_directive_parts Bool
 off_has_directive_parts bv_Bool
 off_has_directive_parts bv_sbf
@@ -302,6 +312,7 @@ tau_term_bdd_handle::get_free_tau_vars bv_sbf
 tau_term_bdd_handle::get_free_tau_vars sbf_Bool
 temporal_layer_to_dnf Bool
 term_of Bool
+tree_condition Bool
 type_annotated_operands Bool
 type_annotated_operands bv_Bool
 type_annotated_operands bv_sbf
