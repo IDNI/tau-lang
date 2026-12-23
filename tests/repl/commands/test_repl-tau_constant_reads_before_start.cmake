@@ -473,6 +473,18 @@ same_statement_test(beside_a_past_operator
 	"valid ({always ${_u}}:tau & {always ${_past}}:tau) = ({always ${_v}}:tau & {always ${_past}}:tau)" T F)
 same_statement_test(beside_another_guard
 	"valid ({always ${_u}}:tau & {always ${_guard}}:tau) = ({always ${_v}}:tau & {always ([t > 0] -> o3[t]:bv[1] = o4[t-1]:bv[1])}:tau)" F T)
+# x below b stays so beside any c: the meet of x and c is one constant of two
+# statements, and x was not seen in it.
+set(_s "(o1[t-1]:bv[1] = 1 || o2[t]:bv[1] = 1)")
+set(_x "{sometimes ${_s}}:tau")
+set(_w "{sometimes ((${_s} && o2[t-1]:bv[1] = 0) || (${_s} && o2[t-1]:bv[1] != 0))}:tau")
+same_statement_test(alone "valid ${_x} <= ${_w}" T F)
+same_statement_test(beside_a_constant_output
+	"valid (${_x} & {always o3[t]:bv[1] = 1}:tau) <= ${_w}" T F)
+same_statement_test(beside_a_look_back
+	"valid (${_x} & {always o1[t]:bv[1] = o1[t-1]:bv[1]}:tau) <= ${_w}" T F)
+same_statement_test(beside_not_the_same
+	"valid (${_x} & {always o3[t]:bv[1] = 1}:tau) <= {sometimes (${_s} && o2[t-1]:bv[1] = 0)}:tau" F T)
 # controls: statements that differ stay two literals
 set(_holds "{always o1[t]:sbf = o1[t-1]:sbf}:tau")
 set(_other "{always o1[t]:sbf = o2[t-1]:sbf}:tau")
