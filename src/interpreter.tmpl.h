@@ -13742,6 +13742,13 @@ result<typename interpreter<node>::update_plan>
 			pwr_written_rules newest = rules_as_written<node>(
 				read_chosen_constants<node>(clause, plan.constants),
 				false, true);
+			// the same update once more keeps what was made of it
+			if (!plan.written_rules.empty() && std::ranges::equal(
+				plan.written_rules.front().rules, newest.rules, {},
+				[](const htref& h) { return h->get(); },
+				[](const htref& h) { return h->get(); }))
+					newest.as_one = std::move(
+						plan.written_rules.front().as_one);
 			// A rule goes with its part, and one the update repeats is
 			// asked with the update.
 			// The rules of a part say what its text says: a run that starts
@@ -17629,7 +17636,12 @@ result<bool> interpreter<node>::update(tref update) {
 			if (own_step_ctns_.contains(h->get())) kept.insert(h->get());
 		own_step_ctns_ = std::move(kept);
 	}
-	if (!plan->keeps_run) written_rules_ = std::move(plan->written_rules);
+	// Rules that change no part are the newest text all the same: a rule that
+	// implies them can say more than they do, and give way as a whole where they
+	// need not. A plan of the data game has no texts.
+	if (!plan->keeps_run || (plan->by_parts && !plan->written_rules.empty()
+		&& !plan->written_rules.front().rules.empty()))
+			written_rules_ = std::move(plan->written_rules);
 	later_rules_.reset();
 	newest_kept_.clear();
 	// the constants the update brought, printed in the order of its text

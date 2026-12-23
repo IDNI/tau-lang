@@ -3115,3 +3115,9 @@ add_multiline_repl_test(revision_pointwise-newer_not_broken_for_the_rule_the_pro
 	STDIN "run 9 steps ${_u_takes} && G ([t > 0] -> o2[t-1]:bv[1] = o1[t]:bv[1])\\nF\\nF\\nG ([t > 0] -> o1[t-1]:bv[1] = 0)\\nF\\nG ([t = 0] -> o2[t]:bv[1] = 1)\\nF\\nF\\nF\\nF\\nq\\nq\\n"
 	FAIL_REGEX "no update was performed|not supported|Error|Assertion|Aborted"
 	REQUIRES bv)
+# the rule says what the first update says and more, and gives way as a whole at step 3
+add_multiline_repl_test(revision_pointwise-newer_not_broken_for_a_rule_that_says_more_than_the_update
+	"o2\\[0\\] := 1.*o2\\[1\\] := 1.*o2\\[2\\] := 1.*o2\\[3\\] := 1.*o2\\[4\\] := 1.*o2\\[5\\] := 1"
+	STDIN "run 6 steps ${_u_takes} && G ([t > 0] -> o2[t-1]:bv[1] = 1 && o2[t]:bv[1] = o3[t-1]:bv[1])\\nG (o2[t-1]:bv[1] = 1)\\nG ([t = 0] -> o3[t]:bv[1] = 0)\\nF\\nF\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "no update was performed|not supported|Error|Assertion|Aborted"
+	REQUIRES bv)

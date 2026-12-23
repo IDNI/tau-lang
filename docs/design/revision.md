@@ -114,7 +114,9 @@ should keep:
    newer texts, the one that changes the fewest outputs is played, as before.
 
 An order of the entries cannot do this. Which of two texts an entry gives up is different from
-step to step, and the entries of a list revised again are made from entries, not from texts.
+step to step, and the entries of a list revised again are made from entries, not from texts. A
+text the update repeats, or that the rules implied when it came, is the newest one as well: a
+rule can say more than it does and give way as a whole later.
 
 Three kinds of parts play the first entry that has an answer: one whose rules read no earlier
 output, where no choice at a step costs a later one; one with a goal, as how much of the old is
