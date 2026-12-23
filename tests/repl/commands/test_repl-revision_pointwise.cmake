@@ -1082,6 +1082,24 @@ foreach(_case "one_input:i2[t]" "two_inputs:i3[t]")
 		"o1\\[2\\] := 1[^~]*o8\\[2\\] := 1[^~]*o9\\[2\\] := 1[^~]*o1\\[3\\] := 1[^~]*o8\\[3\\] := 1[^~]*o9\\[3\\] := 1"
 		"o[189]\\[[23]\\] := 0")
 endforeach()
+# A condition on the step before, "after a 1, o1 = i2", beside the rule o1 = i2'. Rule
+# and update together ask `o1[t-1] = 0`, which is where the update asks nothing, and
+# no reason to answer 0: the rule holds after every 0. By hand, i2 = 1 1 0 0 0 0 0:
+# 0 0 1 0 1 0 1. The other way round, "after o1 = 0, o2 = 1" with o1 = 1 asked at the
+# steps 0 and 1 and the update o2 = 0: only o1 = 1 at every step meets both at the next.
+foreach(_type "bv[1]" "sbf")
+	string(REGEX REPLACE "[^a-z0-9]" "" _name "${_type}")
+	add_multiline_repl_test(revision_pointwise-condition_on_the_step_before_keeps_the_rule_${_name}
+		"o1\\[1\\] := 0\n.*o1\\[2\\] := 1\n.*o1\\[3\\] := 0\n.*o1\\[4\\] := 1\n.*o1\\[5\\] := 0\n.*o1\\[6\\] := 1"
+		STDIN "run 7 steps always (u[t] = i1[t] && o1[t]:${_type} = i2[t]:${_type}')\\nF\\n1\\nalways (o1[t-1]:${_type} = 1 -> o1[t]:${_type} = i2[t]:${_type})\\n1\\nF\\n0\\nF\\n0\\nF\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\n"
+		FAIL_REGEX "Assertion|Aborted|Syntax Error"
+		REQUIRES bv)
+	add_multiline_repl_test(revision_pointwise-demand_on_the_step_before_is_met_in_time_${_name}
+		"o1\\[2\\] := 1\n.*o1\\[6\\] := 1"
+		STDIN "run 7 steps always (u[t] = i1[t] && ([t > 0] -> (o1[t-1]:${_type} = 0 -> o2[t]:${_type} = 1)) && ([t < 2] -> o1[t]:${_type} = 1))\\nF\\nalways o2[t]:${_type} = 0\\nF\\nF\\nF\\nF\\nF\\nq\\nq\\n"
+		FAIL_REGEX "o1\\[[0-6]\\] := 0|Assertion|Aborted|Syntax Error"
+		REQUIRES bv)
+endforeach()
 # The rule of o1 holds at every step and that of o2 from step 2 on: the guard
 # of the second stands around both, and an update of o2 leaves the first.
 update_keeps_rule(under_the_guard_of_a_read_back

@@ -8634,6 +8634,23 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 		return rewriter::replace<node>(alt, aw,
 			at_last_steps_read<node>(tau::trim2(aw)));
 	};
+	// The entries of the alternative @p alt played by its always statement
+	// @p aw. A clause of the body that reads earlier steps only can also be
+	// a condition: `o1[t-1] = 0` beside `o1[t] = i2[t]'` is where a clause
+	// of the update, `o1[t-1] = 1 -> o1[t] = i2[t]`, asks nothing. Read
+	// later, as `o1[t] = 0`, it asks an output the alternative does not. So
+	// where played_body has no solution at a step, the body as it is written
+	// is asked next, before any weaker alternative.
+	auto push_played = [&](const htref& alt, tref aw,
+		std::optional<report> undecided)
+	{
+		tref later = played_body(alt->get(), aw);
+		tref written = rewriter::replace<node>(alt->get(), aw,
+			tau::trim2(aw));
+		entries.push_back({ alt, later, true, std::move(undecided) });
+		if (!tau::subtree_equals(later, written))
+			entries.push_back({ alt, written, true, {} });
+	};
 	// The sometimes statements conjoined at the top of @p alt.
 	auto goals_of = [](tref alt) {
 		trefs found;
@@ -8716,6 +8733,11 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 	};
 	for (size_t idx = 0; idx < alts.size(); ++idx) {
 		const htref& alt = alts[idx];
+		// one written twice, as the two entries of push_played leave it,
+		// plays nothing the first does not
+		if (std::any_of(alts.begin(), alts.begin()
+				+ static_cast<std::ptrdiff_t>(idx), [&](const htref& a) {
+			return tau::subtree_equals(a->get(), alt->get()); })) continue;
 		const bool middle = idx != 0 && idx + 1 != alts.size();
 		tref clause_t = alt->get();
 		// With @p chosen a constant solved in an earlier alternative is
@@ -8733,9 +8755,7 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 					LOG_DEBUG << "Middle alternative undecided by the "
 						"transform, its always body is its step formula: "
 						<< LOG_FM(alt->get());
-					entries.push_back({ alt, played_body(
-						alt->get(), aw), true,
-						std::move(ctn_r).report() });
+					push_played(alt, aw, std::move(ctn_r).report());
 					continue;
 				}
 			}
@@ -8766,8 +8786,7 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 			if (tref aw = body_playable(alt->get()); aw) {
 				LOG_DEBUG << "Alternative kept as a preference, its always "
 					"body is its step formula: " << LOG_FM(alt->get());
-				entries.push_back({ alt, played_body(
-					alt->get(), aw), true, {} });
+				push_played(alt, aw, {});
 				conditional.emplace_back(alt->get(),
 					std::move(ctn_r).report());
 				continue;
@@ -8805,8 +8824,7 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 					"always body is its step formula: "
 					<< LOG_FM(alt->get());
 				r.merge(std::move(ctn_r));
-				entries.push_back({ alt, played_body(
-					alt->get(), aw), true, {} });
+				push_played(alt, aw, {});
 				continue;
 			}
 		r.merge(std::move(ctn_r));
