@@ -2576,6 +2576,30 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 	o.off_state = &st;
 	auto r = infer_ba_types<node>(cur, symbols, resolver, o);
 	params = st.params;
+	// This round does not enter an operator that an earlier one typed
+	// (i_typed), so its types leave out a stream that stands below such
+	// operators only. The run reads the types of its streams from here. A
+	// stream that a quantifier binds is a variable of its own and types no
+	// stream of the run.
+	if (r.first) {
+		subtree_set<node> bound;
+		for (tref q : tau::get(r.first).select_all(
+			is_logical_or_functional_quant<node>))
+				if (tref v = tau::get(q).first(); is_io_var<node>(v))
+					bound.insert(canonize<node>(v));
+		for (tref v : tau::get(r.first).select_all([](tref x) {
+			return tau::get(x).is(tau::variable) && is_io_var<node>(x); }))
+		{
+			const size_t type = get_effective_ba_type<node>(v);
+			if (type == 0 || is_untyped<node>(type)
+				|| type_needs_param<node>(type)) continue;
+			tref stream = canonize<node>(v);
+			if (bound.contains(stream)) continue;
+			auto [it, added] = r.second.emplace(stream, type);
+			if (!added && (it->second == 0
+				|| is_untyped<node>(it->second))) it->second = type;
+		}
+	}
 	return r;
 }
 
