@@ -2137,6 +2137,14 @@ add_multiline_repl_test(revision_pointwise-choice_that_can_keep_its_rule
 	STDIN "i0:tau := in console\\nrun 4 steps G (u[t]:tau = i0[t]:tau) && G ([t > 0] -> (o1[t-1]:bv[2] = {1}:bv[2] -> o1[t]:bv[2] = {2}:bv[2]))\\nG (o1[t]:bv[2] != 0 && o1[t]:bv[2] != {2}:bv[2])\\nF\\nF\\nF\\nq\\nq\\n"
 	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
 
+# Two updates that take turns: the specification printed stays as long as after the first four.
+set(_not_1 "G (o1[t]:bv[2] != {1}:bv[2])")
+set(_not_2 "G (o1[t]:bv[2] != {2}:bv[2])")
+add_multiline_repl_test(revision_pointwise-choices_that_take_turns
+	"r4\\(.*o1\\[8\\] *:= 0"
+	STDIN "i0:tau := in console\\nrun 9 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[2] = i2[t]:bv[2])\\n${_not_1}\\n0\\n${_not_2}\\n0\\n${_not_1}\\n0\\n${_not_2}\\n0\\n${_not_1}\\n0\\n${_not_2}\\n0\\n${_not_1}\\n0\\n${_not_2}\\n0\\nF\\n0\\nq\\nq\\n"
+	FAIL_REGEX "${_by_rules_bad}|r5\\(" REQUIRES bv)
+
 # To keep the value is not to be 3: the two agree after a 3 only. The update of step 0 is the
 # newest rule after the exception, and keeps its 0.
 foreach(_type "bv[2]" "sbf")

@@ -71,10 +71,14 @@ struct output_choices {
 	/// the last says nothing new.
 	/// @return Whether they were added.
 	bool add(const htrefs& clauses) {
-		if (!updates.empty() && std::ranges::equal(clauses, updates.back(),
-			[](const htref& a, const htref& b) {
-				return tau::subtree_equals(a->get(), b->get()); }))
-					return false;
+		auto same = [](const htrefs& u, const htrefs& v) {
+			return std::ranges::equal(u, v,
+				[](const htref& a, const htref& b) {
+					return tau::subtree_equals(a->get(),
+						b->get()); });
+		};
+		if (!updates.empty() && same(clauses, updates.back()))
+			return false;
 		for (const htref& c : clauses)
 			for (tref v : tau::get(c->get()).select_top(
 				is_child<node, tau::io_var>))
@@ -91,6 +95,12 @@ struct output_choices {
 						tau::get(tau::bf, v)));
 			}
 		updates.push_back(named(clauses));
+		// Two updates of one output that take turns: A, B, A, B leaves what
+		// B, A, B does, whatever was before.
+		if (const size_t n = updates.size(); outputs.size() == 1 && n > 4
+			&& same(updates[n - 4], updates[n - 2])
+			&& same(updates[n - 3], updates[n - 1]))
+				updates.erase(updates.end() - 4);
 		return true;
 	}
 

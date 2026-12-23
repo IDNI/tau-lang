@@ -170,6 +170,10 @@ rule that can give way reads, through however many others, an output of which a 
 keeps everything has a choice at some step (`two_values`). A counter beside a value it must not
 take is none: asked for good, the question would count up to that value. With the answer yes the update goes the way of the alternatives, which looks ahead.
 
+Two updates of one output that take turns do not make the list longer: A, B, A, B leaves what
+B, A, B does. Longer turns, or two outputs, have no
+such short form: which older update still counts depends on all of them.
+
 A step asks one small question for each update from the last one that leaves a single answer
 on. The answers are kept for one step (`choice_answers_`), so a step with the inputs of the
 step before asks nothing.
