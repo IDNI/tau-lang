@@ -1414,6 +1414,12 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			desugar_semantic_operators<node>(transformed));
 
 		if (options.infer_ba_types) {
+			// the constants of the text are read while it is typed
+			struct text_scope {
+				explicit text_scope(tref text) {
+					texts_around.push_back(text); }
+				~text_scope() { texts_around.pop_back(); }
+			} text(transformed);
 			auto inferred = infer_ba_types<node>(transformed,
 				options.global_scope, options.definition_heads,
 				{ .use_defaults = options.use_default_types,

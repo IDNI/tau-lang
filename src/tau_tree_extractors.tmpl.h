@@ -2685,6 +2685,11 @@ result<bool> missing_temp_quants(tref fm) {
 	return missing_temp_quants_written_out<node>(expanded ? expanded : fm);
 }
 
+/// While a text is typed, its tree, after those of the texts it stands in. A
+/// constant of type tau in it is read and checked on its own meanwhile, and calls
+/// the definitions they state (expand_enclosing_definitions).
+inline thread_local trefs texts_around{};
+
 // The calls that bring no time t of their own: no definition such a call can
 // reach, by name, reads a stream at a relative step or holds a time constraint
 // outside every temporal operator. The check writes out the calls of formulas
@@ -2692,8 +2697,8 @@ result<bool> missing_temp_quants(tref fm) {
 // bodies all the same: that of a function, as `o1[0] = k(1)` with `k(x) := x'`,
 // and that of a fixpoint, which has no finite text: with `h[n](x) := H (o1[t] =
 // x) && h[n-1](x)`, h(0) needs no more scope than H (o1[t] = 0) does. Every
-// definition of a name counts, those fm states and those of the session,
-// whichever is in force. A definition without an index that calls itself again
+// definition of a name counts, those fm states, those of the texts around it and
+// those of the session, whichever is in force. A definition without an index that calls itself again
 // under a temporal operator, `p() := F (o1[t] = 1) && G (p())`, has no such
 // meaning: written out it grows without end, so its call is none of these.
 template <NodeType node>
@@ -2703,9 +2708,13 @@ struct timeless_calls {
 		auto add = [&](tref head, tref body) {
 			if (tref h = unwrap_to_ref<node>(head); h)
 				bodies[get_rr_sig<node>(h).name].push_back(body); };
-		for (tref d : tau::get(fm).select_all(is<node, tau::rec_relation>))
-			for (const auto& [head, body] : get_rec_relations<node>(d))
-				add(head->get(), body->get());
+		trefs texts = texts_around;
+		texts.push_back(fm);
+		for (tref text : texts) for (tref d : tau::get(text).select_all(
+			is<node, tau::rec_relation>))
+				for (const auto& [head, body]
+					: get_rec_relations<node>(d))
+						add(head->get(), body->get());
 		for (const auto& [head, body]
 			: definitions<node>::instance().get_sym_defs())
 				add(head->get(), body->get());

@@ -1326,3 +1326,53 @@ add_multiline_repl_test(definitions-own_function_in_a_constant_asked_before_it
 	"%1: F[\r\n].*%2: T[\r\n]"
 	STDIN "sat { G o1[t]:bv[8] = neg({2}:bv[8]) && F o1[t]:bv[8] = {5}:bv[8] }:tau != 0\\nneg(x:bv[8]):bv[8] := x + {3}:bv[8]\\nsat { G o1[t]:bv[8] = neg({2}:bv[8]) && F o1[t]:bv[8] = {5}:bv[8] }:tau != 0\\nq\\n"
 	FAIL_REGEX "rror|failed")
+
+# A call in a constant beside a temporal operator is scoped by what its body says,
+# wherever the definition stands: in the command, in a file, on the line or before.
+foreach(_case
+	"predicate|dim(x:sbf) := G o1[t]:sbf = x|dim(1:sbf) && F o1[t]:sbf = 1|dim(1:sbf) && F o1[t]:sbf = 0"
+	"predicate_fixed_step|dim(x:sbf) := o1[0]:sbf = x|dim(1:sbf) && G o1[t]:sbf = 1|dim(1:sbf) && G o1[t]:sbf = 0"
+	"function|dim(x:sbf):sbf := x'|o1[0]:sbf = dim(0:sbf) && G o1[t]:sbf = 1|o1[0]:sbf = dim(0:sbf) && G o1[t]:sbf = 0"
+	"recurrence|dim[0](x:sbf) := G o1[t]:sbf = x. dim[n](x:sbf) := dim[n-1](x)|dim[2](1:sbf) && F o1[t]:sbf = 1|dim[2](1:sbf) && F o1[t]:sbf = 0"
+	"fixpoint|dim[0](x:sbf) := x = 0. dim[n](x:sbf) := dim[n-1](x)|dim(0:sbf) && G o1[t]:sbf = 1|dim(1:sbf) && G o1[t]:sbf = 1"
+	"recurrence_function|dim[0](x:sbf):sbf := x. dim[n](x:sbf):sbf := dim[n-1](x)'|o1[0]:sbf = dim[1](0:sbf) && G o1[t]:sbf = 1|o1[0]:sbf = dim[1](0:sbf) && G o1[t]:sbf = 0")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _def)
+	list(GET _case 2 _some)
+	list(GET _case 3 _none)
+	set(_t "definitions-call_in_a_constant_beside_a_temporal_operator_${_name}")
+	add_repl_test(${_t}_in_the_command
+		"sat ${_def}. { ${_some} }:tau != 0" "%1: T[\r\n]" FAIL_REGEX "%1: F|rror|failed" NO_TRACE)
+	add_repl_test(${_t}_in_the_command_without_a_program
+		"sat ${_def}. { ${_none} }:tau != 0" "%1: F[\r\n]" FAIL_REGEX "%1: T|rror|failed" NO_TRACE)
+	add_repl_test(${_t}_same_line
+		"${_def}. sat { ${_some} }:tau != 0" "%1: T[\r\n]" FAIL_REGEX "%1: F|rror|failed" NO_TRACE)
+	add_raw_repl_test(${_t}_in_a_file
+		"d=$(mktemp -d) && printf '%s' \"${_def}. (G o2[t]:sbf = 1) && { ${_some} }:tau != 0.\" > $d/s.tau && ${TAU_RUN} --quit $d/s.tau < /dev/null; r=$?; rm -rf $d; exit $r"
+		"o2\\[0\\] := 1[\r\n]" FAIL_REGEX "rror|failed" REQUIRES hostfs ltlsynt)
+endforeach()
+# in an update: the constant is the value of a stream, or the update itself, or the
+# specification sets u
+add_multiline_repl_test(definitions-call_in_a_constant_value_of_an_update
+	"Updated specification.*o1\\[1\\] +:= 0"
+	STDIN "run 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 0)\\ndim(x:sbf) := G o2[t]:sbf = x. G o3[t]:tau = { dim(1:sbf) && F o2[t]:sbf = 1 }:tau\\nF\\nq\\nq\\n"
+	FAIL_REGEX "failed|must be scoped" REQUIRES ltlsynt)
+add_multiline_repl_test(definitions-call_in_a_constant_that_is_an_update
+	"Updated specification.*o2\\[1\\] +:= 1"
+	STDIN "dim(x:sbf) := G o2[t]:sbf = x\\nrun 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 0)\\n{ dim(1:sbf) && F o2[t]:sbf = 1 }:tau\\nF\\nq\\nq\\n"
+	FAIL_REGEX "failed|must be scoped" REQUIRES ltlsynt)
+add_repl_test(definitions-call_in_a_constant_set_as_the_update
+	"run 3 steps dim(x:sbf) := G o2[t]:sbf = x. u[0] = { dim(1:sbf) && F o2[t]:sbf = 1 }:tau && G o1[t]:sbf = 0"
+	"Updated specification.*o2\\[1\\] +:= 1" FAIL_REGEX "failed|must be scoped" NO_TRACE REQUIRES ltlsynt)
+# nested once: a constant in the formula of another
+add_repl_test(definitions-call_in_a_constant_two_deep_same_line
+	"dim(x:sbf) := G o1[t]:sbf = x. sat { G o3[t]:tau = { dim(1:sbf) && F o1[t]:sbf = 1 }:tau && F o3[t]:tau != 0 }:tau != 0"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|rror|failed" NO_TRACE)
+# a call that brings a bare step has none, there as elsewhere, and an unknown one
+add_repl_test(definitions-call_in_a_constant_of_a_bare_step_is_refused
+	"sat q(x:sbf) := o1[t]:sbf = x. { q(1:sbf) && F o1[t]:sbf = 0 }:tau != 0"
+	"rror|failed|too open|must be scoped" FAIL_REGEX "%1: [TF]" NO_TRACE)
+add_repl_test(definitions-call_in_a_constant_of_no_definition_is_refused
+	"sat { zz(1:sbf) && F o1[t]:sbf = 0 }:tau != 0"
+	"rror|failed|must be scoped" FAIL_REGEX "%1: [TF]" NO_TRACE)
