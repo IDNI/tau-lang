@@ -235,13 +235,19 @@ nothing gives way at all. `plan_by_rules_` asks this once for an update
 (`alternative_plays_`), and only when a rule that this update can make give way reads,
 through however many others, an output of which a program that keeps everything has a
 choice at some step (`two_values`). A counter beside a value it must not take is none: asked for good,
-the question would count up to that value. With the answer yes the update goes the way
-of the alternatives, which looks ahead.
+the question would count up to that value. With the answer yes the outputs that
+were asked about become one part, `always` all of their rules, played by its continuation,
+which looks ahead (`kept_parts_`). The part keeps the lists of the rules beside it. An
+update that changes one of them asks again. Where no program keeps all of them any more, the
+lists are parts of their own again, each with its newest rule that speaks. The formula alone does
+not say which of two rules is the newer one, and revised as a formula it gives way as a
+whole: a conflict about `o1` then takes the rules of `o2` too, at that step and with each
+later update.
+
 A rule can give way only where the update says another thing than the run would play there. What
 gave way to an earlier update is no part of the question: the run has the newest rule that speaks
 at every step, and an update that fits this takes nothing. Asked for it all the same, the
-answer was yes, and on the way of the alternatives the outputs became one part, so that a later
-update of `o1` took the rule of `o2` with it.
+answer would be yes, and the outputs would become one part for nothing.
 
 A step stops as soon as every output of the group has one answer left. Until then it asks one
 small question for each older update that is not told by the values already given. The answers are

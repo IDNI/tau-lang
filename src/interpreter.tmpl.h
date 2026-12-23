@@ -8867,7 +8867,7 @@ result<bool> interpreter<node>::plays_from_here_(const htrefs& alts,
 /** @internal @copydoc interpreter::alternative_plays_ @endinternal */
 template <NodeType node>
 result<bool> interpreter<node>::alternative_plays_(tref alt, tref update,
-	int_t aw_warm_up) const
+	int_t aw_warm_up, htrefs* continuations) const
 {
 	result<bool> r;
 	if (tau::get(alt).equals_F()) return r.with_value(false);
@@ -8913,6 +8913,7 @@ result<bool> interpreter<node>::alternative_plays_(tref alt, tref update,
 	TAU_TRY(bool kept, std::move(plays));
 	LOG_DEBUG << "A program from the values the run played keeps the running "
 		"rule at every step the update names: " << text;
+	if (kept && continuations) *continuations = form;
 	return r.with_value(kept);
 }
 
@@ -11708,6 +11709,16 @@ const output_choices<node>* interpreter<node>::choices_of_(
 	return it == choice_parts_.end() ? nullptr : it->second.get();
 }
 
+/** @internal @copydoc interpreter::kept_of_ @endinternal */
+template <NodeType node>
+const typename interpreter<node>::kept_together* interpreter<node>::kept_of_(
+	const htrefs& part) const
+{
+	if (part.size() != 1) return nullptr;
+	auto it = kept_parts_.find(part[0]->get());
+	return it == kept_parts_.end() ? nullptr : it->second.get();
+}
+
 /** @internal @copydoc interpreter::choices_at_step_ @endinternal */
 template <NodeType node>
 result<tref> interpreter<node>::choices_at_step_(
@@ -12301,6 +12312,25 @@ result<void> interpreter<node>::renew_ages_(
 						std::move(renewed)));
 			continue;
 		}
+		if (const auto* of = kept_of_(part)) {
+			auto renewed = *of;
+			bool again = false;
+			for (auto& rules : renewed.rules)
+				for (auto& rule : rules.rules)
+					if (said_again(get_var_name<node>(
+						rules.stream->get()), rule))
+							rule.said_at = said_now, again = true;
+			for (auto& g : renewed.choices) {
+				std::set<std::string> names;
+				for (const htref& o : g.outputs)
+					names.insert(g.name_of(o->get()));
+				again = g.again(asks_of(names), said_now) || again;
+			}
+			if (again) plan.kept_parts.emplace(part.front()->get(),
+				std::make_shared<const kept_together>(
+					std::move(renewed)));
+			continue;
+		}
 		// A part played by its text: its rules are read when an update
 		// revises them (plan_by_rules_), and the numbers wait until then.
 		const htrefs& alts = original_spec[*k].first;
@@ -12411,6 +12441,27 @@ result<std::optional<typename interpreter<node>::update_plan>>
 			now.emplace(name, *of).first->second.agree = true;
 			continue;
 		}
+		if (const auto* of = kept_of_(ubt_ctn[i])) {
+			std::vector<std::string> names;
+			for (const auto& rules : of->rules)
+				names.push_back(get_var_name<node>(rules.stream->get()));
+			for (const auto& g : of->choices)
+				for (const htref& o : g.outputs)
+					names.push_back(g.name_of(o->get()));
+			if (std::ranges::none_of(names, wanted)) continue;
+			for (const auto& rules : of->rules) {
+				reads(rules.outputs_read);
+				now.emplace(get_var_name<node>(rules.stream->get()),
+					rules).first->second.agree = true;
+			}
+			for (const auto& g : of->choices) {
+				reads(g.outputs_read);
+				groups.push_back(g);
+			}
+			taken[i] = true;
+			in_place[i] = std::move(names);
+			continue;
+		}
 		if (const auto* of = choices_of_(ubt_ctn[i])) {
 			std::vector<std::string> names;
 			for (const htref& o : of->outputs)
@@ -12518,7 +12569,8 @@ result<std::optional<typename interpreter<node>::update_plan>>
 	// The rules before and after for the lines about the cost of the update.
 	// More rules than these are not eliminated for a line that would be too
 	// long to print.
-	std::vector<typename update_plan::revised_part> revised;
+	std::vector<std::pair<std::set<std::string>,
+		typename update_plan::revised_part>> revised;
 	static constexpr size_t most_rules_told = 8;
 	auto give_way = [&](const std::set<std::string>& names, size_t rules,
 		tref before, tref by, bool one_output)
@@ -12531,13 +12583,15 @@ result<std::optional<typename interpreter<node>::update_plan>>
 			part.by = tau::geth(tau::build_wff_always(by));
 			part.keeps_the_rest = !one_output;
 		}
-		revised.push_back(std::move(part));
+		revised.emplace_back(names, std::move(part));
 	};
 
 	// The outputs that a choice joins, each set with the updates about them, the
 	// new one last. Which outputs stand together decides nothing: revising
 	// two groups that share nothing as one gives the same.
 	std::map<std::string, size_t> in_group;
+	auto as_clause = [](const output_rule<node>& rule) {
+		return tau::geth(rule.clause()); };
 	{
 		std::vector<std::set<std::string>> joined;
 		auto join = [&](std::set<std::string> names) {
@@ -12556,8 +12610,6 @@ result<std::optional<typename interpreter<node>::update_plan>>
 			join(std::move(names));
 		}
 		for (const auto& [names, _] : brought->choices) join(names);
-		auto as_clause = [](const output_rule<node>& rule) {
-			return tau::geth(rule.clause()); };
 		std::vector<output_choices<node>> next;
 		for (const auto& names : joined) {
 			output_choices<node> all;
@@ -12731,6 +12783,21 @@ result<std::optional<typename interpreter<node>::update_plan>>
 		for (const std::string& read : its_reads)
 			if (looked_at.insert(read).second) open.push_back(read);
 	};
+	// Rules that were kept for good together may not be so with a change to one
+	// of them, or no longer where they stay as they are.
+	for (size_t i = 0; i < ubt_ctn.size(); ++i) {
+		if (!taken[i] || !kept_of_(ubt_ctn[i])
+			|| std::ranges::none_of(in_place[i], [&](const auto& n) {
+				return changed.contains(n); })) continue;
+		for (const std::string& name : in_place[i])
+			if (auto g = in_group.find(name); g != in_group.end())
+				look_at(name, groups[g->second].outputs_read);
+			else {
+				auto& of = now.at(name);
+				of.agree = false;
+				look_at(name, of.outputs_read);
+			}
+	}
 	for (const auto& [name, of] : now) {
 		for (const std::string& read : of.outputs_read)
 			if (!now.contains(read) && !in_group.contains(read))
@@ -12783,11 +12850,41 @@ result<std::optional<typename interpreter<node>::update_plan>>
 		reads_choice = reads_choice || !of.never_free;
 		look_at(name, of.outputs_read);
 	}
+	// The outputs whose rules and choices a program keeps for good together, what
+	// they ask, and its continuation.
+	std::set<std::string> kept_names;
+	htref kept_rules;
+	htrefs kept_form;
 	if (reads_choice && !changed.empty()) {
-		trefs all = always_bodies_of<node>(asked);
+		// with an output goes all that shares a part or a choice with it
+		std::set<std::string> together = asked_about;
+		for (size_t before = 0; before != together.size(); ) {
+			before = together.size();
+			auto with_all = [&](const auto& names) {
+				if (std::ranges::any_of(names, [&](const auto& n) {
+					return together.contains(n); }))
+						together.insert(names.begin(), names.end()); };
+			for (size_t i = 0; i < original_spec.size(); ++i)
+				if (taken[i]) with_all(in_place[i]);
+			for (const auto& g : groups) {
+				std::vector<std::string> names;
+				for (const htref& o : g.outputs)
+					names.push_back(g.name_of(o->get()));
+				with_all(names);
+			}
+		}
+		trefs all;
+		for (const auto& [name, of] : brought->read) {
+			if (!together.contains(name)) continue;
+			for (const auto& rule : of.rules)
+				all.push_back(as_clause(rule)->get());
+		}
+		for (const auto& [names, cs] : brought->choices)
+			if (together.contains(*names.begin()))
+				all.insert(all.end(), cs.begin(), cs.end());
 		for (size_t i = 0; i < original_spec.size(); ++i) {
 			if (!taken[i] || std::ranges::none_of(in_place[i],
-				[&](const auto& n) { return asked_about.contains(n); }))
+				[&](const auto& n) { return together.contains(n); }))
 					continue;
 			if (original_spec[i].first.size() != 1) continue;
 			// with what it asks of fixed steps
@@ -12796,12 +12893,12 @@ result<std::optional<typename interpreter<node>::update_plan>>
 			const trefs of_part = always_bodies_of<node>(part);
 			all.insert(all.end(), of_part.begin(), of_part.end());
 		}
+		const htref asks = tau::geth(tau::build_wff_and(all));
 		auto kept = [&]() -> result<bool> {
 			result<bool> r;
-			TAU_TRY(tref body, normalize_non_temp<node>(
-				tau::build_wff_and(all)));
+			TAU_TRY(tref body, normalize_non_temp<node>(asks->get()));
 			return alternative_plays_(build_wff_always<node>(body), asked,
-				always_lookback_of_clause<node>(asked));
+				always_lookback_of_clause<node>(asked), &kept_form);
 		}();
 		if (!kept.has_value()) {
 			append_rejected_candidate(r, "whether a program keeps the update "
@@ -12812,7 +12909,20 @@ result<std::optional<typename interpreter<node>::update_plan>>
 		}
 		const bool plays = kept.value();
 		r.merge(std::move(kept));
-		if (plays) return other_way("a program keeps every rule for good");
+		if (plays && kept_form.size() != 1)
+			return other_way("a program keeps every rule for good");
+		if (plays) {
+			LOG_DEBUG << "Outputs whose rules a program keeps for good "
+				"together: " << together.size();
+			kept_names = std::move(together);
+			kept_rules = tau::geth(build_wff_always<node>(asks->get()));
+			read_anew.push_back(kept_rules);
+			// nothing gives way there
+			std::erase_if(revised, [&](const auto& part) {
+				return std::ranges::any_of(part.first,
+					[&](const std::string& n) {
+						return kept_names.contains(n); }); });
+		}
 	}
 
 	// The values the first steps read before the update: a rule that reads one
@@ -12852,8 +12962,32 @@ result<std::optional<typename interpreter<node>::update_plan>>
 	std::vector<std::pair<htrefs, htref>> spec;
 	rules_registry rule_parts;
 	choices_registry choice_parts;
+	kept_registry kept_parts;
+	if (kept_rules) create_spec_partition(kept_rules->get(), uf);
 	std::set<size_t> placed;
 	auto put = [&](const std::string& name) {
+		if (kept_names.contains(name)) {
+			if (!kept_parts.empty()) return;
+			auto of = std::make_shared<kept_together>();
+			std::set<size_t> of_groups;
+			tref stream = nullptr;
+			for (const std::string& n : kept_names)
+				if (auto g = in_group.find(n); g != in_group.end()) {
+					if (of_groups.insert(g->second).second)
+						of->choices.push_back(groups[g->second]);
+					stream = tau::trim2(tau::trim(groups[g->second]
+						.outputs.front()->get()));
+				} else {
+					// also one without a rule left: the part speaks of it
+					of->rules.push_back(now.at(n));
+					stream = now.at(n).stream->get();
+				}
+			parts.push_back(kept_form);
+			spec.emplace_back(htrefs{ kept_rules },
+				tau::geth(uf.find(stream)));
+			kept_parts.emplace(kept_form[0]->get(), std::move(of));
+			return;
+		}
 		if (auto g = in_group.find(name); g != in_group.end()) {
 			if (!placed.insert(g->second).second) return;
 			auto& of = groups[g->second];
@@ -12877,9 +13011,11 @@ result<std::optional<typename interpreter<node>::update_plan>>
 			const output_rules<node>>(of));
 	};
 	for (size_t i = 0; i < original_spec.size(); ++i) {
-		if (changed.empty() || !taken[i] || (by_lookup_(ubt_ctn[i])
+		if (changed.empty() || !taken[i] || ((by_lookup_(ubt_ctn[i])
+			|| kept_of_(ubt_ctn[i]))
 			&& std::ranges::none_of(in_place[i], [&](const auto& name) {
-				return changed.contains(name); })))
+				return changed.contains(name)
+					|| kept_names.contains(name); })))
 		{
 			parts.push_back(ubt_ctn[i]);
 			spec.push_back(original_spec[i]);
@@ -12906,9 +13042,10 @@ result<std::optional<typename interpreter<node>::update_plan>>
 				plan.kept_far.insert(key);
 	plan.rule_parts = std::move(rule_parts);
 	plan.choice_parts = std::move(choice_parts);
+	plan.kept_parts = std::move(kept_parts);
 	plan.spec_str = spec_text_(plan, revised_spec);
 	plan.keeps_run = changed.empty();
-	plan.revised = std::move(revised);
+	for (auto& [_, part] : revised) plan.revised.push_back(std::move(part));
 	// A part made of rules is played by them, with no look at later steps. What
 	// the texts of the other parts ask of those goes on.
 	plan.written_rules = written_rules_;
@@ -13707,12 +13844,13 @@ result<typename interpreter<node>::update_plan>
 		plan.written_rules = written_rules_;
 		{
 			// before the first text every part is written down, but one that
-			// rules or choices play on (plan_by_rules_); such a part once
-			// this update makes another one of it
+			// is made of rules or choices (plan_by_rules_); such a part
+			// once this update makes another one of it
 			const bool first = plan.written_rules.empty();
 			for (size_t i = 0; i < memory_spec.size(); ++i) {
 				const bool looked_up = i < ubt_ctn.size()
-					&& by_lookup_(ubt_ctn[i]);
+					&& (by_lookup_(ubt_ctn[i])
+						|| kept_of_(ubt_ctn[i]));
 				if (looked_up ? std::ranges::any_of(plan.ubt_ctn,
 					[&](const htrefs& part) { return part.size() == 1
 						&& part[0]->get() == ubt_ctn[i][0]->get(); })
@@ -17577,6 +17715,7 @@ result<bool> interpreter<node>::update(tref update) {
 	};
 	keep(rule_parts_, plan->rule_parts);
 	keep(choice_parts_, plan->choice_parts);
+	keep(kept_parts_, plan->kept_parts);
 	++updates_taken_;
 	given_ = std::move(given);
 	ubt_ctn = std::move(plan->ubt_ctn);

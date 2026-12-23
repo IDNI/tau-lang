@@ -884,6 +884,17 @@ struct run_revision {
 	/// How many updates the run has taken, those that asked nothing new included
 	/// (output_rule::said_at).
 	int_t updates_taken_ = 0;
+	/// Rules and choices that a program keeps for good together, which takes a
+	/// look at later steps: a part of several outputs, played by its
+	/// continuation. A later update that changes one of them finds here which
+	/// of them is the newer one.
+	struct kept_together {
+		std::vector<output_rules<node>> rules;
+		std::vector<output_choices<node>> choices;
+	};
+	using kept_registry = std::unordered_map<tref,
+		std::shared_ptr<const kept_together>>;
+	kept_registry kept_parts_;
 	/// The statements given so far, those of the first specification included,
 	/// for preview(); null until the first update. Shared by the copies of a run,
 	/// and replaced as a whole by an update.
@@ -932,8 +943,8 @@ struct run_revision {
 		std::vector<std::pair<htrefs, int_t>> said_again = {};
 	};
 	/// Per part of ubt_ctn, set by update(); none before the first one. A part
-	/// that rules or choices play (rule_parts_, choice_parts_) has the numbers
-	/// in them.
+	/// made of rules or choices (rule_parts_, choice_parts_, kept_parts_) has
+	/// the numbers in them.
 	std::vector<part_age> part_ages_;
 	/// The continuations of ubt_ctn that play an alternative the transform
 	/// refuted, one that holds for some inputs only, by its always body
@@ -1264,6 +1275,9 @@ private:
 	using run_revision<node>::rule_parts_;
 	using run_revision<node>::choice_parts_;
 	using run_revision<node>::updates_taken_;
+	using run_revision<node>::kept_parts_;
+	using typename run_revision<node>::kept_together;
+	using typename run_revision<node>::kept_registry;
 	using run_revision<node>::given_;
 	using typename run_revision<node>::choices_registry;
 	using run_revision<node>::demote_failure_;
@@ -2297,6 +2311,9 @@ private:
 		/// the update says something of again, by their place in the run
 		/// (renew_ages_).
 		std::map<size_t, part_age> said_again;
+		/// The parts of ubt_ctn whose rules a program keeps for good
+		/// together (kept_parts_).
+		kept_registry kept_parts;
 		/// The rules of the revised run as they were written
 		/// (written_rules_); empty for a plan of the data game.
 		std::vector<pwr_written_rules> written_rules;
@@ -2365,6 +2382,9 @@ private:
 	/// @p part asks (rules_of_, choices_of_).
 	bool by_lookup_(const htrefs& part) const {
 		return rules_of_(part) || choices_of_(part); }
+	/// @brief The rules and choices that the part with the continuations @p part
+	/// keeps together; null where a revision made no such part of it.
+	const kept_together* kept_of_(const htrefs& part) const;
 	/// @brief What the updates @p of leave to the outputs at step @p t: from
 	/// the newest to the oldest each is kept as far as it can be. A clause that
 	/// reads a step before step 0 asks nothing.
@@ -2769,8 +2789,9 @@ private:
 	/// at every step from time_point on, whatever the inputs. False for one
 	/// that holds for some inputs only.
 	/// @param aw_warm_up As in pointwise_revision.
+	/// @param continuations Set to those of @p alt where the answer is yes.
 	result<bool> alternative_plays_(tref alt, tref update,
-		int_t aw_warm_up) const;
+		int_t aw_warm_up, htrefs* continuations = nullptr) const;
 
 	/// @brief The registered entry of @p part in @p reg, when it has one
 	/// alternative that is a key; nullptr otherwise.
