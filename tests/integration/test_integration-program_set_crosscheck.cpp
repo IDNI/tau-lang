@@ -156,7 +156,8 @@ struct type_game {
 	struct stream_read { std::string stream; int_t lag; int_t step; };
 
 	// The read a variable stands for, nullopt for one that is no stream and
-	// no value of the past.
+	// no value of the past. The `t` of `o1[t]` is a variable below that of the
+	// stream, so the reads of an equation are its topmost variables.
 	static std::optional<stream_read> read_of(tref v) {
 		if (is_child<node_t, tau::io_var>(v)) {
 			const std::string& name = get_var_name<node_t>(v);
@@ -189,7 +190,7 @@ struct type_game {
 	static std::optional<int_t> step_of(tref n) {
 		int_t step = no_step;
 		bool current = false;
-		for (tref v : tau::get(n).select_all(is<node_t, tau::variable>)) {
+		for (tref v : tau::get(n).select_top(is<node_t, tau::variable>)) {
 			const auto x = read_of(v);
 			if (!x) continue;
 			if (x->step == no_step) current = true;
@@ -219,7 +220,7 @@ struct type_game {
 			const auto step = step_of(n);
 			if (!step) return decline("a fixed step beside the current one: "
 				+ tau::get(n).to_str());
-			for (tref v : tau::get(n).select_all(is<node_t, tau::variable>)) {
+			for (tref v : tau::get(n).select_top(is<node_t, tau::variable>)) {
 				const auto x = read_of(v);
 				if (!x) return decline("a variable that is no stream: "
 					+ tau::get(v).to_str());
