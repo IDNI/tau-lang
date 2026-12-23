@@ -566,3 +566,15 @@ foreach(_type "bv[1]" "sbf")
 		STDIN "run 8 steps G(u[t] = i1[t]) && G(o9[t]:${_type} = i2[t]:${_type}) && G(o1[t]:${_type} = i2[t]:${_type} && o2[t]:${_type} = i2[t]:${_type}')\\nG([t = 1] -> (i2[t]:${_type} = 0 -> o1[t]:${_type} = 1))\\n0\\n{ G([t = 0] -> o3[t]:${_type} = i2[t]:${_type}') }:tau | { G([t = 1] -> ([t > 0] -> o3[t]:${_type} = o3[t-1]:${_type}')) }:tau\\n1\\nG([t > 0] -> o2[t]:${_type} = o2[t-1]:${_type}')\\n0\\nG([t = 0] -> o1[t]:${_type} = 0)\\n0\\nF\\n0\\nF\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
 		FAIL_REGEX "could not be decided|Error|Assertion|Aborted" REQUIRES bv)
 endforeach()
+
+# A union, and then one that goes against the rule it left for some inputs only. i2 is
+# 1 1 0 0 0 0. With the first side, o3 != i2 of the step before, o3 is 0 at step 1, or 1
+# there with the second one, which asks no more. The later union asks nothing where i2
+# is 0, so that rule holds on.
+foreach(_type "bv[1]" "sbf")
+	string(REPLACE "[1]" "" _name "${_type}")
+	add_multiline_repl_test(revision_goals-the_side_of_a_union_outlives_a_union_${_name}
+		"o3\\[1\\] *:= [0F]\n.*o3\\[2\\] *:= [0F]\n.*o3\\[3\\] *:= [1T]\n.*o3\\[4\\] *:= [1T]\n.*o3\\[5\\] *:= [1T]\n|o3\\[1\\] *:= [1T]\n.*o3\\[5\\]"
+		STDIN "run 6 steps G(u[t] = i1[t]) && G(o9[t]:${_type} = i2[t]:${_type})\\n{ G([t > 0] -> o3[t]:${_type} = i2[t-1]:${_type}') }:tau | { G([t = 0] -> o3[t]:${_type} = 1) }:tau\\n1\\nF\\n1\\n{ G(i2[t]:${_type} = 1 -> o3[t]:${_type} = 0) }:tau | { G([t = 0] -> (i2[t]:${_type} = 1 -> o3[t]:${_type} = 0)) }:tau\\n0\\nF\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\n"
+		FAIL_REGEX "could not be decided|Error|Assertion|Aborted" REQUIRES bv)
+endforeach()

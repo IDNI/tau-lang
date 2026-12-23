@@ -6742,21 +6742,30 @@ static bool goal_body_nests_temporal(tref body);
 // `o1[t] = i2[t] || (i2[2] = 0 && [t = 2])` is `o1[t] = i2[t]` from step 3 on. What
 // such a constraint guards is gone with it, a fixed step the run never read
 // among it. A body that holds a past operator, which reads the steps before,
-// stays, and so does one that would become F. So does a disjunction of always
-// statements, the alternatives of a rule: where the last one asks nothing any
-// more, `(G a) || T` would be T, and the rule a gone.
+// stays, and so does one that would become F. So does, in a disjunction of
+// statements, the alternatives of a rule or the sides of a choice, one that asks
+// nothing any more: `(G a) || T` would be T, and the rule a gone. Its other
+// statements are decided, so two that say the same from there on are one.
 template <NodeType node>
 static tref with_constraints_decided_from(tref fm, const int_t from) {
 	using tau = tree<node>;
-	subtree_map<node, tref> bodies;
-	trefs statements;
-	::idni::tau_lang::gather_top_conjuncts<node>(fm, statements);
-	for (tref aw : statements) {
-		if (!tau::get(aw).child_is(tau::wff_always)) continue;
-		tref body = tau::trim2(aw);
+	auto decide = [&](auto&& self, tref st, const bool whole) -> tref {
+		const auto& t = tau::get(st);
+		if ((t.child_is(tau::wff_or) || t.child_is(tau::wff_and))
+			&& t.find_top(is_child<node, tau::wff_always>))
+		{
+			tref l = self(self, t[0].first(), false);
+			tref r = self(self, t[0].second(), false);
+			if (l == t[0].first() && r == t[0].second()) return st;
+			if (tau::subtree_equals(l, r)) return l;
+			return t.child_is(tau::wff_or) ? tau::build_wff_or(l, r)
+				: tau::build_wff_and(l, r);
+		}
+		if (!t.child_is(tau::wff_always)) return st;
+		tref body = tau::trim2(st);
 		if (tau::get(body).find_top([](tref n) {
 			return is_child<node>(n, tau::wff_since)
-				|| is_child<node>(n, tau::wff_trigger); })) continue;
+				|| is_child<node>(n, tau::wff_trigger); })) return st;
 		subtree_map<node, tref> values;
 		for (tref c : tau::get(body).select_top(
 			is<node, tau::constraint>))
@@ -6772,16 +6781,20 @@ static tref with_constraints_decided_from(tref fm, const int_t from) {
 					continue;
 			values.emplace(c, tau::trim(holds ? tau::_T() : tau::_F()));
 		}
-		if (values.empty()) continue;
+		if (values.empty()) return st;
 		use_hooks_guard<node> hooks_on(true);
 		tref decided = tau::reget(rewriter::replace<node>(body, values));
-		if (!tau::get(decided).equals_F())
-			bodies.emplace(aw, tau::build_wff_always(decided));
-	}
-	if (bodies.empty()) return fm;
+		if (tau::get(decided).equals_F()
+			|| (!whole && tau::get(decided).equals_T())) return st;
+		return tau::build_wff_always(decided);
+	};
+	trefs statements;
+	::idni::tau_lang::gather_top_conjuncts<node>(fm, statements);
+	bool changed = false;
 	for (tref& st : statements)
-		if (auto it = bodies.find(st); it != bodies.end()) st = it->second;
-	return build_wff_and<node>(statements);
+		if (tref d = decide(decide, st, true); d != st)
+			st = d, changed = true;
+	return changed ? build_wff_and<node>(statements) : fm;
 }
 
 // @p fm, a running specification about to be revised at step @p from, with each
