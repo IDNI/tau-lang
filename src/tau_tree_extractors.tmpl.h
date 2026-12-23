@@ -4399,6 +4399,106 @@ tref anchor_at_now(tref part, size_t i, bool statement,
 	return tau::get(tau::wff, tau::get(tau::get(part)[0].value, ch));
 }
 
+template <NodeType node>
+static int_t zero_lookback(tref n);
+template <NodeType node>
+static bool zero_has_temporal(tref n);
+
+// Whether `c` is `always B` with no temporal operator, call or capture in B.
+template <NodeType node>
+static bool is_plain_always(tref c) {
+	using tau = tree<node>;
+	return tau::get(c).child_is(tau::wff_always)
+		&& !tau::get(tau::get(c)[0].first()).find_top([](tref n) {
+			const auto& t = tau::get(n);
+			return is_temporal_quantifier<node>(n)
+				|| t.is(tau::wff_once) || t.is(tau::wff_historically)
+				|| t.is(tau::ref) || t.is(tau::capture);
+		});
+}
+
+// The top-level statements `always B` of `fm` (is_plain_always), each member
+// of B that reads k steps ahead as a statement of its own, read k steps later
+// and with its start written: `always ([t < k] || B')`. The members that read
+// nothing ahead keep the step they are written at, which a revision needs: it
+// asks a rule at the step being played, and a rule moved with its neighbour
+// speaks of a step whose values are played. Any other conjunct stays as it is.
+template <NodeType node>
+tref delay_plain_always_alone(tref fm) {
+	using tau = tree<node>;
+	if (max_forward_offset<node>(fm) == 0) return fm;
+	use_hooks_guard<node> hooks_off(false);
+	trefs out;
+	bool changed = false;
+	for (tref c : get_cnf_wff_clauses<node>(fm)) {
+		if (!is_plain_always<node>(c)
+			|| max_forward_offset<node>(c) == 0)
+		{
+			out.push_back(c);
+			continue;
+		}
+		changed = true;
+		trefs now;
+		for (tref m : get_cnf_wff_clauses<node>(tau::get(c)[0].first())) {
+			const int_t k = max_forward_offset<node>(m);
+			if (k == 0) {
+				now.push_back(m);
+				continue;
+			}
+			tref v = tau::get(tau::ctnvar,
+				relative_time_variable<node>(m));
+			out.push_back(tau::build_wff_always(tau::build_wff_or(
+				tau::build_wff_ctn_lt(v, tau::get_num(
+					static_cast<size_t>(k))),
+				delay_part<node>(m, k))));
+		}
+		if (now.empty()) continue;
+		tref body = now[0];
+		for (size_t i = 1; i < now.size(); ++i)
+			body = tau::build_wff_and(body, now[i]);
+		out.push_back(tau::build_wff_always(body));
+	}
+	if (!changed) return fm;
+	tref all = out[0];
+	for (size_t i = 1; i < out.size(); ++i)
+		all = tau::build_wff_and(all, out[i]);
+	return all;
+}
+
+// The formula @p fm of a run that takes updates (it has the stream `u`), with
+// its statements delayed one by one (delay_plain_always_alone); @p fm itself
+// where that does not hold for all of them. What it yields reads back, so it
+// has to be started at step 0 (start_reads_at_zero): that pass leaves the
+// other statements let through here as they are.
+template <NodeType node>
+tref delay_alone_for_updates(tref fm) {
+	using tau = tree<node>;
+	const int_t ahead = max_forward_offset<node>(fm);
+	if (ahead == 0 || static_cast<size_t>(ahead) > zero_start_max_lookback
+		|| tau::get(fm).find_top(is<node, tau::ref>)
+		|| tau::get(fm).find_top(is<node, tau::capture>)) return fm;
+	bool updates = false;
+	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
+		updates = updates || get_var_name<node>(v) == "u";
+	if (!updates) return fm;
+	for (tref c : get_cnf_wff_clauses<node>(fm)) {
+		if (is_plain_always<node>(c)) continue;
+		const auto& t = tau::get(c);
+		tref goal = t.child_is(tau::wff_always) ? t[0].first() : nullptr;
+		const bool starts_alone = (goal
+				&& tau::get(goal).child_is(tau::wff_sometimes)
+				&& !zero_has_temporal<node>(
+					tau::get(goal)[0].first()))
+			|| t.child_is(tau::wff_sometimes)
+			|| t.child_is(tau::wff_until)
+			|| t.child_is(tau::wff_release)
+			|| t.child_is(tau::wff_weak_until);
+		if (!starts_alone || max_forward_offset<node>(c) > 0
+			|| zero_lookback<node>(c) > 0) return fm;
+	}
+	return delay_plain_always_alone<node>(fm);
+}
+
 // shift_forward_references on one outermost formula. In a formula with a
 // future operator the top-level `always` clauses, whatever their bodies,
 // are one always part (README "Lookback initialization"): they share one
@@ -4423,6 +4523,11 @@ result<tref> shift_forward_references_of_wff(tref fm,
 	result<tref> r;
 	// the written literals must reach the decision procedures unfolded
 	use_hooks_guard<node> hooks_off(false);
+	// The statements of a constant and of an update keep their starts by time
+	// constraints, so they need no shared delay.
+	const bool constrained = tau_constant_shift || tau_value_shift
+		|| missing_in_update;
+	if (constrained) fm = delay_plain_always_alone<node>(fm);
 	if (max_forward_offset<node>(fm) == 0) return r.with_value(fm);
 	// A command line leaves a formula that calls a definition as written:
 	// its command shifts it with the calls expanded, so that a clause moves
@@ -4613,6 +4718,7 @@ result<tref> shift_forward_references_of_wff(tref fm,
 		always_ahead = std::max(always_ahead,
 			max_forward_offset<node>(c));
 	auto delay_of = [&](tref c) {
+		if (constrained && is_plain_always<node>(c)) return int_t{0};
 		return is_always(c) || joins_always_part(c) ? always_ahead
 			: max_forward_offset<node>(c);
 	};
@@ -4740,8 +4846,6 @@ result<tref> shift_forward_references_of_wff(tref fm,
 		// `G o2[t+1] = 1` is delayed to `[t < 1]`, which must not hold at
 		// step 0. With fixed steps only, it says the same at every step
 		// and needs none.
-		const bool constrained = tau_constant_shift || tau_value_shift
-			|| missing_in_update;
 		const char* refused = nullptr;
 		tref started = constrained ? constant_start(c, aw, refused) : c;
 		if (refused && tau_constant_shift)
@@ -6023,7 +6127,12 @@ static bool calls_read_their_step(const call_definitions<node>& called,
 // evaluation replaces it (nso_rr_apply(rules), the most specific head
 // first), and the text is read as the parse reads a formula typed so. A call
 // is short for its body, so the text means what @p fm means, and it can be
-// started at step 0. nullptr when a call has no such text here:
+// started at step 0. The binders of @p fm and of each body are numbered first
+// (canonize_quantifier_ids): the evaluation tells a binder from an argument
+// and from a parameter by its number, and what is read here, with the
+// definitions of the same text, still has the names it was written with.
+// `q(x) := ex w w != x` called in `all w q(w)` would read `ex w w != w`.
+// nullptr when a call has no such text here:
 // - its definition is a recurrence or reaches itself again;
 // - the types of its arguments, or of a stream its body reads, are not those
 //   the definition was read with: the evaluation infers the types of both
@@ -6055,6 +6164,9 @@ static result<tref> write_calls_out(tref fm,
 				return left.contains(c); }); });
 		if (left.size() == before) return r.with_value(no_text);
 	}
+	auto numbered = [](tref n) {
+		return canonize_quantifier_ids<node>(type_call_arguments<node>(n));
+	};
 	rewriter::rules rules;
 	for (const auto& [ref, body] : called) {
 		const bool formula = tau::get(body).is(tau::wff);
@@ -6066,9 +6178,9 @@ static result<tref> write_calls_out(tref fm,
 		// the arguments typed as those of the calls, which the matcher
 		// compares
 		rules.emplace_back(tau::geth(type_call_arguments<node>(head)),
-			tau::geth(type_call_arguments<node>(body)));
+			tau::geth(numbered(body)));
 	}
-	tref e = type_call_arguments<node>(fm);
+	tref e = numbered(fm);
 	rules = order_rules_most_specific_first<node>(
 		transform_ref_args_to_captures<node>(
 			rr<node>(rules, tau::geth(e))).rec_relations);
@@ -6096,6 +6208,35 @@ static result<tref> write_calls_out(tref fm,
 		canonize_quantifier_ids<node>(e)));
 }
 
+// The text the start at step 0 reads for the formula @p fm: @p fm itself when
+// each of its calls says the same at every step (calls_read_their_step), and
+// otherwise @p fm with its calls replaced by their bodies (write_calls_out),
+// which the start then moves with the rest. An error when a call that has to
+// be replaced has no text to stand in its place.
+template <NodeType node>
+static result<tref> calls_written_for_start(tref fm,
+	const call_definitions<node>& stated)
+{
+	using tau = tree<node>;
+	result<tref> r;
+	use_hooks_guard<node> hooks_off(false);
+	const auto called = definitions_read_by_calls<node>(fm, stated);
+	if (!calls_read_their_step<node>(called, zero_lookback<node>(fm)))
+		return r.with_value(fm);
+	TAU_TRY(tref written, write_calls_out<node>(fm, called));
+	if (!written) return r.with_error(code::unsupported_operation,
+		"a formula that calls a definition whose body reads a "
+		"stream at a relative step or holds a time constraint is not "
+		"supported yet when the formula or the body reads before the "
+		"current step, as every statement starts at step 0, and the "
+		"definition is recursive or is called at other types than it "
+		"was defined with: write the calls out",
+		{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
+	LOG_DEBUG << "Calls written out for the start at step 0: "
+		<< LOG_FM(written);
+	return r.with_value(written);
+}
+
 template <NodeType node>
 result<tref> start_reads_at_zero(tref fm,
 	const call_definitions<node>& stated, bool mark = false)
@@ -6103,31 +6244,12 @@ result<tref> start_reads_at_zero(tref fm,
 	using tau = tree<node>;
 	result<tref> r;
 	use_hooks_guard<node> hooks_off(false);
+	TAU_TRY(fm, calls_written_for_start<node>(fm, stated));
 	// K counts the reads of streams only. The offsets of a call, as in
 	// `p[t-1](x)`, index a recurrence, which the normalizer unrolls to
 	// fixed indices: they read no stream and name no step, so they do not
-	// count (the streams the body reads do, below).
-	int_t K = zero_lookback<node>(fm);
-	// A call is kept as it is when it says the same at every step. Another
-	// one is replaced by its body, which the instances below then move with
-	// the rest of the formula.
-	if (const auto called = definitions_read_by_calls<node>(fm, stated);
-		calls_read_their_step<node>(called, K))
-	{
-		TAU_TRY(tref written, write_calls_out<node>(fm, called));
-		if (!written) return r.with_error(code::unsupported_operation,
-			"a formula that calls a definition whose body reads a "
-			"stream at a relative step or holds a time constraint is not "
-			"supported yet when the formula or the body reads before the "
-			"current step, as every statement starts at step 0, and the "
-			"definition is recursive or is called at other types than it "
-			"was defined with: write the calls out",
-			{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
-		LOG_DEBUG << "Calls written out for the start at step 0: "
-			<< LOG_FM(written);
-		fm = written;
-		K = zero_lookback<node>(fm);
-	}
+	// count (the streams the body reads do, once it stands in the text).
+	const int_t K = zero_lookback<node>(fm);
 	if (K == 0) {
 		// A statement delayed by a forward reference keeps its start by a
 		// literal, which holds only where `&&`, `||` and `!` join the
@@ -6528,6 +6650,19 @@ result<tref> shift_forward_references(tref fm) {
 		if (zero.contains(w)) {
 			TAU_TRY(z, start_reads_at_zero<node>(w, stated,
 				marked.contains(w)));
+			if (!marked.contains(w)) {
+				// asked of the text with the calls written out, as
+				// the start reads it: a rule keeps its step under
+				// an update whether it has a name or not
+				TAU_TRY(tref text,
+					calls_written_for_start<node>(w, stated));
+				if (tref alone = delay_alone_for_updates<node>(text);
+					alone != text)
+				{
+					TAU_TRY(z, start_reads_at_zero<node>(
+						alone, stated));
+				}
+			}
 		}
 		// A command line leaves a definition as written: the command
 		// that calls it shifts it with the formula it is expanded in.

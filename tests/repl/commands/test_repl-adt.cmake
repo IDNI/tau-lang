@@ -367,8 +367,8 @@ endforeach()
 add_multiline_repl_test(adt-unused_deep_tuple_types
 	"%1: T[\r\n]"
 	${_types}
-	"sat x:T1 = 0"
-	"sat x:T1 = 0"
+	"sat ex x:T1 x = 0"
+	"sat ex x:T1 x = 0"
 	TIMEOUT 10
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
 

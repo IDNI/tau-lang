@@ -1608,7 +1608,7 @@ foreach(_c
 	"shift|x:bv[4] >> {1} = z:bv[4]|x:bv\\[4\\]>>[{] 1 [}]:bv\\[4\\] = z"
 	"quotient|x:bv[4] / {3}:bv[2] = z:bv[4]|x:bv\\[4\\]/[{] 3 [}]:bv\\[[24]\\] = z"
 	"remainder|x:bv[3] % y:bv[4] = z:bv[4]|x:bv\\[3\\]%y:bv\\[4\\] = z"
-	"and_in_min|min(x:bv[4] & w, y:bv[3]) < z:bv[4]|x:bv\\[4\\] ?[&]? ?w"
+	"and_in_min|min(x:bv[4] & w, y:bv[3]) < z:bv[4]|min[(][(]x:bv\\[4\\] ?[&]? ?w[)], [(]y:bv\\[3\\][)][)] < z"
 	"binder|ex y min(x:bv[3], y:bv[4]) < z:bv[4]|ex b1:bv\\[4\\] min[(][(]x:bv\\[3\\][)], b1[)] < z"
 	"signed_min|min(x:int[3], y:int[4]) < z:int[4]|min[(][(]x:int\\[3\\][)], y:int\\[4\\][)] < z")
 	string(REPLACE "|" ";" _c "${_c}")

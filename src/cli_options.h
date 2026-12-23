@@ -193,8 +193,9 @@ inline const std::vector<std::pair<std::string, option_surface>> tau_surfaces{
 /**
  * @brief The help text @p help with the retired options taken out of its
  * list and named together after it. They are accepted, so that a command line
- * written for an older version still runs, but half of the list described
- * settings that change nothing, and a reader looks for one that does.
+ * written for an older version still runs, but they were nearly half of
+ * the list, where a reader looks for a setting that changes something. The
+ * options of a defunct algebra are among them, though its code still reads them.
  * @param help What `help()` prints: a line for each option, a tab before its
  * name and after it. A retired option says so in its description: that it has
  * no effect, is deprecated, or belongs to an algebra that is defunct.
