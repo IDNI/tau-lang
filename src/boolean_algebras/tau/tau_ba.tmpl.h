@@ -2104,10 +2104,22 @@ result<bool> tau_ba<BAs...>::is_one() const {
 				<< LOG_FM(normalized);
 			TAU_TRY(tref started,
 				constant_at_step_zero<node>(normalized));
-			auto valid = r.merge_take(is_tau_impl<node>(tau::_T(),
-				started));
-			if (!valid) return r;
-			return r.with_value(*valid);
+			// A conjunction holds on every trace exactly when each of its
+			// parts does. Asked as one, its negation is one disjunction,
+			// whose clauses can start later than the parts do.
+			std::optional<report> undecided;
+			for (tref part : get_cnf_wff_clauses<node>(started))
+			{
+				auto valid = is_tau_impl<node>(tau::_T(), part);
+				if (!valid.has_value()) {
+					if (!undecided) undecided =
+						std::move(valid).report();
+				} else if (!valid.value())
+					return r.with_value(false);
+			}
+			if (!undecided) return r.with_value(true);
+			r.append(std::move(*undecided));
+			return r;
 		});
 }
 
@@ -3167,6 +3179,16 @@ result<std::optional<tref>> tau_one_condition(const tau_ba<BAs...>& x) {
 		else other.insert_or_assign(key, true);
 	}
 	return r.with_value(cond ? std::optional<tref>(cond) : std::nullopt);
+}
+
+/** @internal @copydoc tau_with_term @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+result<tau_ba<BAs...>> tau_with_term(const tau_ba<BAs...>& x, tref term) {
+	result<tau_ba<BAs...>> r;
+	TAU_TRY(auto v, tau_ba_detail::value_of_term<BAs...>(term));
+	return r.with_value(tau_ba<BAs...>(v, x.run_update,
+		x.written_relative));
 }
 
 // The scoped parameters of a block occur in its expanded specification and

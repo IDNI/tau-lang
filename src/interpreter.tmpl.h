@@ -2086,6 +2086,28 @@ static tref tau_expression_term(tref b) {
 	return term;
 }
 
+// The tau constant @p b, an expression (tau_expression_term), with @p term
+// over literals in place of its own: one constant again, as every value of a
+// run is, and not the term. nullptr when @p term is no such term.
+template <NodeType node>
+static tref tau_constant_with_term(tref b, tref term) {
+	using tau = tree<node>;
+	auto cst = tau::get(tau::trim(b)).get_ba_constant();
+	std::optional<decltype(cst)> out;
+	std::visit([&](const auto& x) {
+		using BA = std::decay_t<decltype(x)>;
+		if constexpr (is_tau_ba_v<BA>) {
+			auto v = tau_with_term(x, term);
+			if (v.has_value())
+				out.emplace(std::in_place_type<BA>, v.value());
+			else note_pending_failure(std::move(v));
+		}
+	}, cst);
+	if (!out) return nullptr;
+	return build_bf_ba_constant<node>(*out,
+		get_ba_type_id<node>(tau_type<node>()));
+}
+
 // @p fm with each constant of @p chosen at its value, inside the tau
 // constants (`{ }` blocks) it holds too: a block is a value of the run,
 // and the run has one value of each constant. A block keeps its local
@@ -2111,7 +2133,9 @@ tref read_chosen_constants_deep(tref fm,
 			// constant with that main would be a literal.
 			if (tref term = tau_expression_term<node>(b)) {
 				tref inner = read_chosen_constants_deep<node>(term, chosen);
-				if (inner != term) changes.emplace(b, inner);
+				if (inner == term) continue;
+				if (tref with = tau_constant_with_term<node>(b, inner))
+					changes.emplace(b, with);
 				continue;
 			}
 			tref inner = read_chosen_constants_deep<node>(main, chosen);
@@ -10932,8 +10956,21 @@ result<typename interpreter<node>::update_plan>
 				"not accepted", TAU_TO_STR(candidate), std::move(rep));
 		}
 	};
-	// For each clause of update, check if we can do pointwise revision
-	for (tref clause : expression_paths<node>(shifted_update)) {
+	// For each clause of update, check if we can do pointwise revision.
+	// The revision gives way at the steps the running rules name as well
+	// (pwr_free_where_named). Where that form cannot be decided, the clause is
+	// planned again without those steps: the update holds as before, and the
+	// run goes on.
+	tref again = nullptr;
+	const expression_paths<node> update_clauses(shifted_update);
+	for (auto path = update_clauses.begin();
+		again || path != update_clauses.end(); )
+	{
+		const bool cut_at_own_steps = !again;
+		tref clause = again ? again : *path;
+		if (cut_at_own_steps) ++path;
+		again = nullptr;
+		bool gives_way_at_own_steps = false;
 		LOG_DEBUG << "Update clause to apply: " << LOG_FM(clause);
 		auto current_spec = memory_spec;
 		auto current_ubd_ctn = ubt_ctn;
@@ -11108,10 +11145,13 @@ result<typename interpreter<node>::update_plan>
 						fixed_steps_asked_until_played<node>(
 							alt->get(), (int_t)time_point, true));
 				std::optional<std::vector<rules_given_way>> by_rule;
+				bool own_steps = cut_at_own_steps;
 				auto revision_r = pointwise_revision(
 					current_spec[i].first,
 					collected_updates[i], time_point, true,
-					&revised_by, aw_warm_up, true, &by_rule);
+					&revised_by, aw_warm_up, true, &own_steps,
+					&by_rule);
+				if (own_steps) gives_way_at_own_steps = true;
 				// An empty optional is a decided rejection. A missing
 				// result or a failure report carries no such verdict.
 				tref part = part_alts_fm<node>(current_spec[i].first);
@@ -11322,6 +11362,15 @@ result<typename interpreter<node>::update_plan>
 				update_valid = false;
 				break;
 			}
+		}
+		if (undecided && gives_way_at_own_steps) {
+			LOG_DEBUG << "The revision that gives way at the steps the "
+				"running rules name is not decided: once more without them";
+			hide_superseded_unknowns(undecided->second);
+			update_failures.push_back(std::move(*undecided));
+			undecided.reset();
+			again = clause;
+			continue;
 		}
 		if (undecided) break;
 		if (!update_valid) continue;
@@ -15441,8 +15490,11 @@ template <NodeType node>
 result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 	const htrefs& alts_in, tref update, const int_t start_time,
 	bool check_goals, tref* revised_clause, const int_t aw_warm_up,
-	bool step_guards, std::optional<std::vector<rules_given_way>>* by_rule)
+	bool step_guards, bool* own_steps,
+	std::optional<std::vector<rules_given_way>>* by_rule)
 {
+	const bool cut_at_own_steps = !own_steps || *own_steps;
+	if (own_steps) *own_steps = false;
 	// the update clause the returned alternatives are revised by
 	auto revised_by = [&](tref c) {
 		if (revised_clause) *revised_clause = c;
@@ -15738,10 +15790,12 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 				// step when a program keeps it so, as a run can play
 				// for a step ahead)
 				if (u_body) {
-					bool waits = false;
-					TAU_TRY(tref kept, pwr_free_where_named<node>(
+					bool waits = false, own = cut_at_own_steps;
+					auto freed = pwr_free_where_named<node>(
 						bodies[i], u_body, start_time, step_guards,
-						step_guards && i + 1 < n, &waits));
+						step_guards && i + 1 < n, &waits, &own);
+					if (own && own_steps) *own_steps = true;
+					TAU_TRY(tref kept, std::move(freed));
 					leaves_steps[i] = waits;
 					if (!tau::subtree_equals(kept, bodies[i])) {
 						TAU_TRY(tref all, normalize_non_temp<node>(

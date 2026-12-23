@@ -649,14 +649,22 @@ inline std::unordered_set<tref> products_like_applications(tref shaped,
 	return out;
 }
 
+/// Definitions by name and number of arguments.
+using definition_names = std::set<std::pair<std::string, size_t>>;
+
+/// While a text is read, the definitions it can call. A constant of type tau in it
+/// is read from its own text meanwhile, which calls them as well (its calls are
+/// expanded by them, expand_enclosing_definitions).
+inline thread_local const definition_names* definitions_around = nullptr;
+
 // The definitions a text can call, by name and number of arguments: those the
 // text @p shaped states, anywhere in it, and those of @p heads, if any.
 template <NodeType node>
-std::set<std::pair<std::string, size_t>> definitions_in_reach(
+definition_names definitions_in_reach(
 	const tau_parser::tree& shaped, const std::vector<htref>* heads)
 {
 	using parse_tree = tau_parser::tree;
-	std::set<std::pair<std::string, size_t>> out;
+	definition_names out;
 	auto look = [&out](tref t) {
 		const auto& p = parse_tree::get(t);
 		if (p.is_t() || !p.is(tau_parser::rec_relation)) return true;
@@ -800,10 +808,21 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 	};
 
 	// The definitions the text can call, by name and number of arguments:
-	// those it states and those of the session. A call of one of them is no
-	// builtin operation, whatever its name.
-	const std::set<std::pair<std::string, size_t>> own
-		= definitions_in_reach<node>(ptr, options.definition_heads);
+	// those it states, those of the session, also where the caller passes
+	// none, and those of the text it stands in (definitions_around). A call
+	// of one of them is no builtin operation, whatever its name.
+	definition_names own = definitions_in_reach<node>(ptr,
+		options.definition_heads ? options.definition_heads
+			: idni::tau_lang::definitions<node>::instance()
+				.get_definition_heads());
+	if (definitions_around)
+		own.insert(definitions_around->begin(), definitions_around->end());
+	struct around_scope {
+		const definition_names* before;
+		explicit around_scope(const definition_names& names)
+			: before(std::exchange(definitions_around, &names)) {}
+		~around_scope() { definitions_around = before; }
+	} around(own);
 
 	// neg(a) is 0 - a and abs(a) is max(a, 0 - a). The data of the operator
 	// marks it as such a call until the tree is typed: abs of an unsigned
@@ -1509,6 +1528,12 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			desugar_semantic_operators<node>(transformed));
 
 		if (options.infer_ba_types) {
+			// the constants of the text are read while it is typed
+			struct text_scope {
+				explicit text_scope(tref text) {
+					texts_around.push_back(text); }
+				~text_scope() { texts_around.pop_back(); }
+			} text(transformed);
 			auto inferred = infer_ba_types<node>(transformed,
 				options.global_scope, options.definition_heads,
 				{ .use_defaults = options.use_default_types,

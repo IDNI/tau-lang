@@ -1531,6 +1531,16 @@ add_raw_repl_test(revision_pointwise-rule_comes_back_beside_never_twice_in_a_row
 	FAIL_REGEX "Error|no update was performed|Assertion|Aborted"
 	REQUIRES bv)
 
+# Rules that name many steps, as the updates before leave them, and an update that
+# names none: where the form cut at those steps cannot be decided, the update is
+# performed without the cuts. It holds from step 4 on, o8 stays 0, and i2 is 0 at
+# step 3.
+add_raw_repl_test(revision_pointwise-a_step_of_the_run_that_is_not_decided_is_not_cut
+	"printf 'F\\n(G ([t > 0] -> o8[t]:bv[2] = i2[t]:bv[2])) && (G (i5[t]:sbf = 0 -> o5[t]:bv[2] = {2}:bv[2]))\\n(G (o5[t]:bv[2] = i2[t-1]:bv[2])) && (G ([t = 2] -> o8[t]:bv[2] = {2}:bv[2]))\\nG (o8[t]:bv[2] = o8[t-1]:bv[2])\\nF\\nF\\n' > a_step_undecided_i0.txt; printf '{2}\\n{2}\\n{1}\\n0\\n{1}\\n{3}\\n' > a_step_undecided_i2.txt; printf 'x\\nx\\n0\\n0\\n0\\n0\\n' > a_step_undecided_i5.txt; printf 'i0 : tau := in file(\"a_step_undecided_i0.txt\")\\ni2 : bv[2] := in file(\"a_step_undecided_i2.txt\")\\ni5 : sbf := in file(\"a_step_undecided_i5.txt\")\\nrun 6 steps G (u[t]:tau = i0[t]:tau) && G ([t > 0] -> o5[t]:bv[2] = (o5[t-1]:bv[2] + {1}:bv[2])) && G (o8[t]:bv[2] = o5[t]:bv[2]) && G (o92[t]:bv[2] = i2[t]:bv[2])\\nq\\n' | ${TAU_RUN}; r=$?; rm -f a_step_undecided_i0.txt a_step_undecided_i2.txt a_step_undecided_i5.txt; exit $r"
+	"o8\\[3\\] +:= 0\n.*o5\\[4\\] +:= 0\n.*o8\\[4\\] +:= 0\n.*o8\\[5\\] +:= 0\n"
+	FAIL_REGEX "Error|no update was performed|could not be decided \\(|Assertion|Aborted"
+	REQUIRES bv hostfs)
+
 # An update that relates two fixed steps asks nothing at the first of them: the
 # later output is still to be chosen. Where the rule `o5 = i9` agrees with it, the
 # rule is kept at every step; elsewhere it gives way at the later step only.

@@ -606,7 +606,7 @@ result<tref> expand_literal(tref spec) {
 		return r.with_error(code::not_found, "unresolved function or "
 			"predicate symbol: no definition applies to it",
 			{{label::value, truncate_for_message(TAU_TO_STR(ref))}});
-	return r.with_value(spec);
+	return applied_bodies_typed<node>(spec);
 }
 
 // The literal @p spec prepared as a specification is for a decision, or
@@ -1439,6 +1439,73 @@ result<program_set_expr<node>> map_literals(const program_set_expr<node>& e,
 	return r.with_value(std::move(out));
 }
 
+// Whether a clause of @p fm can lose its start to a deeper one beside it: a
+// temporal statement under `||`, `<->` or another connective, whose always
+// parts the normal form gives the start of their clause, or one with a past
+// operator at its root, which is asked at that start. Any other statement keeps
+// its own.
+template <NodeType node>
+static bool start_is_shared(tref fm) {
+	using tau = tree<node>;
+	for (tref c : get_cnf_wff_clauses<node>(fm)) {
+		if (!zero_has_temporal<node>(c)) continue;
+		const auto& t = tau::get(zero_op<node>(c));
+		if (!t.is(tau::wff_always) && !t.is(tau::wff_sometimes)
+			&& !t.is(tau::wff_until) && !t.is(tau::wff_weak_until)
+			&& !t.is(tau::wff_release)) return true;
+	}
+	return false;
+}
+
+// The prepared expression @p e with the statements of its sets read as far back as
+// the deepest lookback among its literals where a set could lose its first steps
+// (start_is_shared). Each literal was started by itself, and one that does not
+// look back was left as written: beside one that does, `(always p) || (always q)`
+// was asked from the later start on. Beside one that looks back k steps `always p`
+// is `always ([t < k] || p')`, p' read k steps later. Its first steps written out
+// are k more comparisons for each of p, and with them the normal form of three such
+// sets beside a lookback of 3 took half a minute. A set with a past operator at its
+// root has them written out. A complement keeps the start of each statement
+// (compiler::complemented).
+template <NodeType node>
+result<void> start_literals_together(program_set_expr<node>& e) {
+	result<void> r;
+	using expr = program_set_expr<node>;
+	using kind = typename expr::kind;
+	int_t deepest = 0;
+	auto look = [&](auto& self, const expr& x) -> void {
+		if (x.op == kind::literal) deepest = std::max(deepest,
+			zero_lookback<node>(x.spec));
+		for (const auto& a : x.args) self(self, a);
+	};
+	look(look, e);
+	if (deepest == 0 || ltl_finite_reading()) return r;
+	start_lookback_beside_scope beside(deepest);
+	auto start = [&](auto& self, expr& x, bool positive) -> result<void> {
+		result<void> r;
+		if (x.op == kind::symmetric_difference) return r;
+		if (x.op == kind::literal) {
+			if (!positive || zero_lookback<node>(x.spec) >= deepest
+				|| !start_is_shared<node>(x.spec)) return r;
+			tref later = statements_looking_back<node>(x.spec, deepest);
+			if (!later) {
+				TAU_TRY(x.spec, constant_at_step_zero<node>(x.spec));
+			} else {
+				use_hooks_guard<node> hooks_on(true);
+				x.spec = tree<node>::reget(later);
+			}
+			return r;
+		}
+		for (auto& a : x.args) {
+			TAU_TRY_VOID(self(self, a,
+				(x.op == kind::complement) != positive));
+		}
+		return r;
+	};
+	TAU_TRY_VOID(start(start, e, true));
+	return r;
+}
+
 // @p e with every literal prepared, or the error of a refused one.
 // A literal met again is prepared once: its preparation depends on the
 // literal alone, and a symmetric difference may hold the same one at many
@@ -1447,7 +1514,7 @@ template <NodeType node>
 result<program_set_expr<node>> prepare_literals(const program_set_expr<node>& e)
 {
 	std::map<tref, tref> prepared;
-	return map_literals<node>(e, [&](tref spec) -> result<tref> {
+	auto mapped = map_literals<node>(e, [&](tref spec) -> result<tref> {
 		result<tref> r;
 		if (auto it = prepared.find(spec); it != prepared.end())
 			return r.with_value(it->second);
@@ -1455,6 +1522,10 @@ result<program_set_expr<node>> prepare_literals(const program_set_expr<node>& e)
 		if (r.has_value()) prepared.emplace(spec, r.value());
 		return r;
 	});
+	result<program_set_expr<node>> r;
+	TAU_TRY(auto out, std::move(mapped));
+	TAU_TRY_VOID(start_literals_together<node>(out));
+	return r.with_value(std::move(out));
 }
 
 // Appends to @p inputs the input streams the literals of @p e read, each

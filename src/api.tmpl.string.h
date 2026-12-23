@@ -740,7 +740,8 @@ const update_result& api<node>::last_update(const interpreter<node>& i) {
 }
 
 // Whether a statement of @p rule constrains input streams alone: no program
-// chooses them, so none keeps the rule.
+// chooses them, so none keeps the rule. An output counts at whatever step it is
+// read: `o5[t] = i7[t+1]` is delayed to `o5[t-1] = i7[t]`, which speaks of o5.
 template <NodeType node>
 bool constrains_inputs_alone(tref rule) {
 	using tau = tree<node>;
@@ -750,7 +751,9 @@ bool constrains_inputs_alone(tref rule) {
 		return !tau::get(c).equals_T()
 			&& tau::get(c).find_top(is_child<node, tau::io_var>)
 			&& !tau::get(c).find_top(is_uconst<node>)
-			&& select_output_vars<node>(c).empty();
+			&& !tau::get(c).find_top([](tref n) {
+				return is_child<node, tau::io_var>(n)
+					&& tau::get(n).is_output_variable(); });
 	};
 	for (tref s : statements) {
 		trefs parts;
