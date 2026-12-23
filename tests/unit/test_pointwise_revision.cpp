@@ -1745,11 +1745,22 @@ TEST_SUITE("[revision rule by rule]") {
 		CHECK( revised("always (o1[t]:sbf = i1[t]:sbf && "
 			"o2[t]:sbf = o1[t]:sbf).", "always o1[t]:sbf & o2[t]:sbf = 1.")
 				.body == nullptr );
-		// a step to come
-		CHECK( revised("always o1[t]:sbf = i1[t]:sbf.",
-			"always (o1[7]:sbf = 1 && o1[t]:sbf != 0).").body == nullptr );
 		CHECK( revised("always o1[t]:sbf < o2[t]:sbf.",
 			"always o1[t]:sbf = 0.").body == nullptr );
+	}
+
+	// what the update says of step 7 is a rule for that step alone
+	TEST_CASE("an update that names a step to come") {
+		auto r = revised("always o1[t]:sbf = i1[t]:sbf.",
+			"always (o1[7]:sbf = 1 && o1[t]:sbf != 0).");
+		REQUIRE( r.body != nullptr );
+		for (int_t at : { 3, 6, 7, 8 }) {
+			CAPTURE(at);
+			CHECK( same(body_in_stretch<node_t>(r.body, at, 3), at == 7
+				? "always o1[t]:sbf = 1."
+				: "always (o1[t]:sbf != 0 && "
+					"(i1[t]:sbf = 0 || o1[t]:sbf = i1[t]:sbf)).") );
+		}
 	}
 
 	TEST_CASE("each stretch of a time constraint has its own rules") {
