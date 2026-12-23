@@ -92,6 +92,9 @@ add_repl_test(plain_numbers-bound_name_with_a_1 "sat ex G1:sbf G1 = 0" "%1: T[\r
 	FAIL_REGEX "%1: F|rror" NO_TRACE)
 # A name that a quantifier binds is that variable, whatever it starts with. Without
 # a quantifier `Gun = 1` stays `G (un = 1)`.
+# the message quotes the point that was typed, not the mark the parser is given
+add_repl_test(plain_numbers-stray_point_is_quoted "x = 0 0.5"
+	"Unexpected '\\.' at 1:8 \\(8\\): x = 0 0\\.[\r\n]")
 foreach(_name Gun Hash Op alwaysOn sometimesUp onceMore historicallyOn untilNow Sink)
 	add_multiline_repl_test(bound_name-${_name} "%1: T[\r\n]"
 		"set charvar off" "sat ex ${_name}:sbf (${_name} = 1 && ${_name} != 0)"

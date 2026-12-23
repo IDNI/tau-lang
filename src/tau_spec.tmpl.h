@@ -617,8 +617,9 @@ std::pair<bool, std::string> tau_spec<node>::parse_(
 		}
 		return { true, "" };
 	} else {
-		auto error_msg = unmarked(result.parse_error.to_str(
-				tau_parser::error::info_lvl::INFO_BASIC));
+		auto error_msg = unmarked_error(result.parse_error.to_str(
+				tau_parser::error::info_lvl::INFO_BASIC),
+			input, result.parse_error.loc);
 		last_stop_ = result.parse_error.at_eof() ? input.size()
 			: std::min(result.parse_error.loc, input.size());
 		TAU_LOG_DEBUG << "Part " << part << " failed to parse: "

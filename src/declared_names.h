@@ -534,6 +534,41 @@ inline std::string unmarked(std::string text) {
 	return text;
 }
 
+/// @p msg, the parser's report of an error at byte @p loc of a marked text, as it
+/// is for @p written, the text without the marks. The parser quotes the character
+/// it stopped at, escaped when it does not print, and ends its excerpt with it. A
+/// mark there is the letter it stands for, and what stands for a character that is
+/// a mark is that character again: a Ctrl-V typed is reported as '\x16'.
+inline std::string unmarked_error(const std::string& msg,
+	const std::string& written, size_t loc)
+{
+	using namespace declared_names_detail;
+	std::string out = unmarked(msg);
+	if (loc >= written.size()) return out;
+	auto quoted = [](char c) -> std::string {
+		if (c == '\a') return "'\\a'";
+		if (c == '\b') return "'\\b'";
+		const unsigned char u = static_cast<unsigned char>(c);
+		if (u >= 0x20 && u != 0x7f) return { '\'', c, '\'' };
+		constexpr std::string_view hex = "0123456789abcdef";
+		return { '\'', '\\', 'x', hex[u >> 4], hex[u & 15], '\'' };
+	};
+	const std::string lead = "Unexpected ";
+	const size_t at = msg.find(lead);
+	if (at == msg.npos) return out;
+	std::string put(marks);
+	put += { decimal_point, type_colon, foreign };
+	for (char m : put) {
+		// before the quote no character changes its place
+		const std::string mark = quoted(m);
+		if (out.compare(at + lead.size(), mark.size(), mark) != 0) continue;
+		out.replace(at + lead.size(), mark.size(), quoted(written[loc]));
+		break;
+	}
+	if (out.back() == foreign) out.back() = written[loc];
+	return out;
+}
+
 } // namespace idni::tau_lang
 
 #endif // __IDNI__TAU__DECLARED_NAMES_H__

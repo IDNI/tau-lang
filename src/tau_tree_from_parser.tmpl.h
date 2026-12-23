@@ -1819,8 +1819,10 @@ result<tref> tree<node>::get(const tau_parser::tree& t, get_options&& options) {
 template <NodeType node>
 result<tref> tree<node>::get(tau_parser::result& presult, get_options& options) {
 	if (!presult.found) {
-		auto msg = unmarked(presult.parse_error
-			.to_str(tau_parser::error::info_lvl::INFO_BASIC));
+		const std::string marked = presult.parse_error
+			.to_str(tau_parser::error::info_lvl::INFO_BASIC);
+		auto msg = options.source ? unmarked_error(marked,
+			*options.source, presult.parse_error.loc) : unmarked(marked);
 		result<tref> r;
 		r.error(code::parse_error, msg);
 		return r;

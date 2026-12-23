@@ -116,6 +116,26 @@ TEST_CASE("a character that is a mark is none in the text itself") {
 	CHECK( unmarked(m).find("Hot") == std::string::npos );
 }
 
+TEST_CASE("a syntax error quotes what was typed, not its mark") {
+	// as the parser reports the marked text
+	CHECK( unmarked_error("Syntax Error: Unexpected '\\x7f' at 1:2 (2): X\x7f",
+		"X\x16 = 0", 1)
+		== "Syntax Error: Unexpected '\\x16' at 1:2 (2): X\x16" );
+	CHECK( unmarked_error("Syntax Error: Unexpected '\\x7f' at 1:2 (2): X\x7f",
+		"X\x07 = 0", 1)
+		== "Syntax Error: Unexpected '\\a' at 1:2 (2): X\x07" );
+	CHECK( unmarked_error("Syntax Error: Unexpected '\\x1c' at 1:8 (8): x = 0 0\x1c",
+		"x = 0 0.5", 7)
+		== "Syntax Error: Unexpected '.' at 1:8 (8): x = 0 0." );
+	CHECK( unmarked_error("Syntax Error: Unexpected '\\a' at 1:1 (1): \x07",
+		"U1[t] = 0", 0) == "Syntax Error: Unexpected 'U' at 1:1 (1): U" );
+	// what no mark is about stays
+	CHECK( unmarked_error("Syntax Error: Unexpected '=' at 1:3 (3): x =",
+		"x == 0", 2) == "Syntax Error: Unexpected '=' at 1:3 (3): x =" );
+	CHECK( unmarked_error("Syntax Error: Unexpected end of file at 1:3 (3): x =",
+		"x =", 3) == "Syntax Error: Unexpected end of file at 1:3 (3): x =" );
+}
+
 TEST_CASE("a definition whose name starts like an operator") {
 	CHECK( called("Fun(x) := x'. Fun(1) = 0") == "^Fun(x) := x'. ^Fun(1) = 0" );
 	CHECK( called("alwaysOn[0](x) := x. alwaysOn[n](x) := alwaysOn[n-1](x)")
