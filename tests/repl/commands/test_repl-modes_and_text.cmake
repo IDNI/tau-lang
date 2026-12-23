@@ -43,3 +43,57 @@ set(_two_roundings "{ {16777216.0}:f32 + {1.0} = {16777218.0} }:tau")
 add_repl_test(modes_and_text-constant_in_two_roundings
 	"sat ${_two_roundings} = 0 && { rounding up. ${_two_roundings} = 1 }:tau = 1"
 	"%1: T[\r\n]" REQUIRES bv)
+
+# A side of `&&&`, `|||` and `-` is read again from its text, and S &&& G(T)
+# is S. neg turns the sign bit and abs clears it: neg(0.0) is -0.0, which is
+# another value than 0.0, and abs keeps the payload of a NaN. `0 - x` does
+# neither.
+add_repl_test(modes_and_text-side_with_neg
+	"realizable G(o1[t]:f32 = neg({0.0}:f32) && o1[t] = {-0.0}:f32) &&& G(T)"
+	"%1: T[\r\n]" REQUIRES bv ltlsynt)
+add_repl_test(modes_and_text-side_with_neg_is_not_zero_minus
+	"realizable G(o1[t]:f32 = neg({0.0}:f32) && o1[t] = {0.0}:f32) &&& G(T)"
+	"%1: F[\r\n]" REQUIRES bv ltlsynt)
+add_repl_test(modes_and_text-side_with_abs
+	"realizable G(o1[t]:f32 = abs({#xffc00001}:f32) && o1[t] = {#x7fc00001}:f32) &&& G(T)"
+	"%1: T[\r\n]" REQUIRES bv ltlsynt)
+# an entry as one side, its streams typed, beside a side that writes the types
+add_multiline_repl_test(modes_and_text-entry_beside_written_types
+	"%2: T[\r\n]"
+	"G(o1[t]:bv[8] = i1[t]:bv[8])"
+	"realizable %1 &&& G(o1[t]:bv[8] = i1[t]:bv[8])"
+	FAIL_REGEX "%2: F|is not one of" REQUIRES bv ltlsynt)
+# An entry keeps a comparison of signed values over the bits, with sums that
+# wrap around; without overflow they would be read again as sums that do not.
+# The output is below 1 and equal to an input that can be 1.
+add_multiline_repl_test(modes_and_text-signed_entry_without_overflow
+	"%2: F[\r\n]"
+	"overflow off"
+	"G(o1[t]:int[2] < {1}:int[2])"
+	"realizable %1 &&& G(o1[t] = i1[t])"
+	FAIL_REGEX "%2: T" REQUIRES bv ltlsynt)
+# -1 stays -1 in the wider type
+add_multiline_repl_test(modes_and_text-signed_cast_in_an_entry
+	"%2: T[\r\n].*%3: F[\r\n]"
+	"overflow off"
+	"G(o1[t]:int[4] = (int[4]) i1[t]:int[3])"
+	"realizable %1 &&& G(i1[t] = {-1}:int[3] -> o1[t] = {-1}:int[4])"
+	"realizable %1 &&& G(i1[t] = {-1}:int[3] -> o1[t] = {7}:int[4])"
+	FAIL_REGEX "%2: F|%3: T" REQUIRES bv ltlsynt)
+# a sum of an entry has its type, one bit more than its terms
+add_multiline_repl_test(modes_and_text-sum_in_an_entry_without_overflow
+	"%2: T[\r\n]"
+	"overflow off"
+	"G(o1[t]:bv[5] = i1[t]:bv[4] + {1}:bv[4])"
+	"realizable %1 &&& G(T)"
+	FAIL_REGEX "%2: F|widths" REQUIRES bv ltlsynt)
+
+# a definition is shown with the operators it is written with
+add_repl_test(modes_and_text-definition_shows_signed_order
+	"p(x:int[4]) := x < {3}:int[4]. definitions"
+	"\\[1\\] p[^\r\n]* := \\(x(:int.4.)? < { 3 }:int.4.\\).*\\[1\\] p[^\r\n]* := \\(x(:int.4.)? < { 3 }:int.4.\\)"
+	REQUIRES bv)
+add_repl_test(modes_and_text-definition_shows_neg
+	"h(x:f32) := neg(x). definitions 1"
+	"\\[1\\] h[^\r\n]* := neg\\(x(:f32)?\\).*h[^\r\n]* := neg\\(x(:f32)?\\)"
+	REQUIRES bv)

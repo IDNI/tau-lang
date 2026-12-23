@@ -143,6 +143,10 @@ extend.
   does not widen them a second time.
 - No machine floating point in anything a specification can observe, reading and
   printing included.
+- Text that the engine reads again is printed with every type (`print_all_types_scope`),
+  which raises the operators: a side of `&&&`, `|||` or `-`, an entry pasted into a
+  constant. An entry keeps `o1 < 1` over `int[2]` as `o1 + 2 < 3` over `bv[2]`, and
+  `overflow off` would read that sum with three bits.
 - `anti_prenex` treats a cast as something it cannot look into. An `int` variable is
   therefore shown to it as a `bv` variable for the length of a question
   (`bv_carrier_view`, `bv_written_view`).

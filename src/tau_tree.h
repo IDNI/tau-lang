@@ -1748,6 +1748,17 @@ bool is_uconst(tref n);
 template <NodeType node>
 bool is_io_var(tref n);
 
+/**
+ * @brief @p n with each `neg(a)` and `abs(a)` as the call it is written as.
+ *
+ * They are read as a marked `0 - a` and `max(a, 0 - a)` until the tree is
+ * typed. The mark is not in the text of those, and without it they mean
+ * another number where `a` is a floating-point value: `0.0 - 0.0` is `0.0`,
+ * `neg(0.0)` is `-0.0`. A text that is read again needs the calls.
+ */
+template <NodeType node>
+tref with_written_sign_calls(tref n);
+
 /** @brief Return `true` if @p n is an input I/O variable. */
 template <NodeType node>
 bool is_input_var(tref n);
