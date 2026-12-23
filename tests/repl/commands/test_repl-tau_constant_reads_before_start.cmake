@@ -655,3 +655,25 @@ same_statement_test(ahead_a_part_is_less
 	"valid {always (!(${_c}) || ${_a})}:tau <= {${_whole}}:tau" F T)
 same_statement_test(ahead_not_at_once
 	"valid {${_whole}}:tau <= {always (!(${_c}) || o3[t]:sbf = 1)}:tau" F T)
+
+# A constant of three rules and a value of type tau at a fixed step, where that
+# value holds an order comparison or looks back. Whether it is below another was
+# undecided: the rules left once the fixed step is taken out were not found.
+set(_three "(i1[t]:sbf = 1 -> o1[t]:sbf = 1) && (i1[t]:sbf = 0 -> o1[t]:sbf = 0) && o3[t]:sbf = 0")
+set(_k 0)
+foreach(_held "o7[t]:bv[3] >= {4}:bv[3]" "[t > 0] -> o7[t]:sbf = o7[t-1]:sbf")
+	math(EXPR _k "${_k} + 1")
+	set(_holds_value "{ always (${_three} && o8[2]:tau = { always (${_held}) }:tau) }:tau")
+	same_statement_test(three_rules_and_a_value_${_k}
+		"valid ${_holds_value} <= { always o3[t]:sbf = 0 }:tau" T F)
+	same_statement_test(three_rules_and_a_value_not_${_k}
+		"valid ${_holds_value} <= { always o1[t]:sbf = 1 }:tau" F T)
+endforeach()
+
+# A program with a command that saves the program itself: at the step after,
+# with no command and u free, it stopped.
+add_multiline_repl_test(tau_constant_reads_before_start-saves_itself
+	"Execution step: 7.*o3\\[7\\] := always"
+	STDIN "run 8 steps G(i1[t]:bv[3] = {2}:bv[3] -> u[t] = { o2[0]:tau = this[-1]:tau }:tau) && G(i1[t]:bv[3] = {3}:bv[3] -> u[t] = o2[t]:tau) && G(i1[t]:bv[3] >= {4}:bv[3] -> u[t] = 0) && G(o3[t]:tau = this[t]:tau)\\n7\\n2\\n0\\n0\\n3\\n7\\n0\\n0\\nq\\n"
+	FAIL_REGEX "UNKNOWN|could not be decided|no update was performed|Assertion|Aborted"
+	TIMEOUT 60 ENV TAU_LTL_SELF_CHECK_STEPS=0 REQUIRES ltlsynt bv)

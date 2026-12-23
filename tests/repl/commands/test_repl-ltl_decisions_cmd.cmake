@@ -543,3 +543,17 @@ add_repl_test(ltl_decisions-qlt_negated_order_both_sides
 add_repl_test(ltl_decisions-qlt_negated_point_order_still_contradicts
 	"realizable G F (o1[t]:qlt !<= {1}:qlt && {1}:qlt !<= o1[t]:qlt)"
 	": F" REQUIRES ltlsynt)
+
+# Three rules beside a comparison at a fixed step. The step counter takes that
+# comparison out, and the rules left are the one proposition they were recorded
+# as, however the formula nested them: `ltl` refused the formula.
+set(_fixed_rules "(i1[t]:sbf = 1 -> o1[t]:sbf = 1) && (i1[t]:sbf = 0 -> o1[t]:sbf = 0)")
+foreach(_rules "o3[t]:sbf = 0" "o3[t]:sbf = 0 && o4[t]:sbf = 0")
+	string(LENGTH "${_rules}" _n)
+	add_repl_test(ltl_decisions-fixed_step_beside_rules_${_n}
+		"ltl (always (${_fixed_rules} && ${_rules} && o8[2]:sbf = 0)) && (sometimes o5[t]:sbf = 1)"
+		"[^N]REALIZABLE" FAIL_REGEX "REFUSED|UNREALIZABLE|no proposition" REQUIRES ltlsynt)
+	add_repl_test(ltl_decisions-fixed_step_against_rules_${_n}
+		"ltl (always (${_fixed_rules} && ${_rules} && o3[2]:sbf = 1)) && (sometimes o5[t]:sbf = 1)"
+		"UNREALIZABLE" FAIL_REGEX "REFUSED|no proposition" REQUIRES ltlsynt)
+endforeach()

@@ -1533,6 +1533,10 @@ uninterpreted constants from that strategy, adds 1 to the count
    - `subformulas`: every data subformula, never split.
    - `atoms`: every comparison over a stream.
 
+   A comparison that reads fixed steps only, such as `o1[2] = 0`, is a proposition
+   of its own; the rules beside it in an `always` are one data subformula together,
+   in whatever way parentheses group them.
+
    One proposition per data subformula leaves the data to the data game and
    the oracle, and gives `ltlsynt` fewer propositions; splitting keeps the
    formula from hiding a comparison another part of it reads.

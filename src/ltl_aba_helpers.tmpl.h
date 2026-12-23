@@ -1638,6 +1638,19 @@ result<std::string> skeleton_wff_with_testers(
 	auto prop = find_prop<node>(n, atoms);
 	if (!prop.empty())
 		return guarded_proposition<node>(n, prop, c, atoms);
+	// The step counter erases a comparison at a fixed step from the
+	// conjunction it stands in. The operands beside it are recorded as one
+	// proposition, joined from the left (data_operand_group), and are all
+	// that is left here, nested as the formula was: `a && (b && c)` for `(a &&
+	// b) && c`. They are the same proposition.
+	if (c.temporal && (nt == tau::wff_and || nt == tau::wff_or)
+		&& is_data_proposition<node>(n))
+	{
+		tref joined = join_operands<node>(n,
+			same_operator_operands<node>(n));
+		if (auto name = proposition_for<node>(joined, atoms); !name.empty())
+			return guarded_proposition<node>(joined, name, c, atoms);
+	}
 
 	auto sk = [&](tref x, skel_ctx cx) {
 		return skeleton_str_with_testers<node>(x, atoms, testers, cx);
