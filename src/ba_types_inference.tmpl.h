@@ -1888,8 +1888,8 @@ std::variant<typeables_type_id_map<node>, inference_error> get_scope_typeables(t
 
 // Opens the scope of the function definition, or of the functional call
 // with a fallback, @p n: its arguments @p arguments_map unified with
-// @p header_type, then one scope holding every typeable of @p n under that
-// type, merged and typed by the definitions of the functions it calls. A
+// @p header_type, then one scope holding every typeable of @p n outside its
+// casts under that type, merged and typed by the definitions of the functions it calls. A
 // call whose signature is @p own_signature, the definition's own head,
 // does not take part in that last step. The caller closes the scope.
 template <NodeType node>
@@ -1902,9 +1902,10 @@ std::optional<inference_error> open_function_scope(
 
 	auto unified = unify<node>(arguments_map, header_type);
 	if (auto e = std::get_if<inference_error>(&unified)) return *e;
-	// We gather all the data about the body typeables
-	auto rec_type_ids = get_typeable_type_ids_by_type<node>(n, {
-		tau::ref, tau::variable, tau::ba_constant, tau::bf_t, tau::bf_f });
+	// We gather all the data about the body typeables. A cast is one of them
+	// by the type it gives; what it stands over is typed on its own, as in
+	// every other scope.
+	auto rec_type_ids = get_scope_typeables<node>(n);
 	if (auto e = std::get_if<inference_error>(&rec_type_ids)) return *e;
 	auto& rec_type_ids_map = std::get<typeables_type_id_map<node>>(rec_type_ids);
 	// We create a new scope with all the inferable typeables

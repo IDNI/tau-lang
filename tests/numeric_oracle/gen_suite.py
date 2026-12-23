@@ -378,8 +378,41 @@ def g_read_back(g):
             ('less', 'n x:int[4] < y:int[4]', 'x(:int\\[4\\])? < y|y > x|y(:int\\[4\\])? > x'),
             ('less_constant', 'n x:int[4] < {-3}:int[4]', 'x(:int\\[4\\])? < [{] -3 [}]'),
             ('minimum', 'n min(x:int[4], y:int[4]) = z:int[4]', 'min[(]x(:int\\[4\\])?, ?y'),
-            ('sum', 'n x:int[4] + y:int[4] = z:int[4]', 'x(:int\\[4\\])? ?[+] ?y')):
+            ('sum', 'n x:int[4] + y:int[4] = z:int[4]', 'x(:int\\[4\\])? ?[+] ?y'),
+            ('minimum_of_a_minimum', 'nnf min(min(x:int[4], y), z) < 0', 'min[(]min[(]x:int\\[4\\], y[)], z[)] < 0'),
+            ('quotient_of_a_maximum', 'nnf max(x:int[4], y) / z = 0', 'max[(]x:int\\[4\\], y[)]/z = 0'),
+            ('quotient_of_a_quotient', 'nnf x:int[4] / y / z = 0', 'x:int\\[4\\]/y/z = 0')):
         g.add('shape_' + slug, c, '%%1: [^\\n]*(%s)' % r)
+
+
+def g_int_definitions(g):
+    g.note('A function over a signed type: its definition stays in the session, where the commands after it are read\n'
+           'with it, and a call gives the value computed on Python integers.')
+    t = (INT, 6)
+    n = tname(t)
+    wrap = lambda x: (x + 32) % 64 - 32
+    quot = lambda x, y: abs(x) // abs(y) * (1 if (x < 0) == (y < 0) else -1)
+    fns = [('shift', 'w >> {1}', lambda w: w >> 1), ('quotient', 'w / {-3}', lambda w: quot(w, -3)),
+           ('remainder', 'w %% {5}', lambda w: w - quot(w, 5) * 5), ('least', 'min(w, {4})', lambda w: min(w, 4)),
+           ('greatest', 'max(w, {-4})', lambda w: max(w, -4)), ('magnitude', 'abs(w)', lambda w: wrap(abs(w))),
+           ('opposite', 'neg(w)', lambda w: wrap(-w)), ('sum', 'w + {7}', lambda w: wrap(w + 7)),
+           ('nested', 'max(w / {2}, {-3}) - w %% {4}', lambda w: wrap(max(quot(w, 2), -3) - (w - quot(w, 4) * 4)))]
+    r = random.Random(3)
+    for slug, body, f in fns:
+        body = body.replace('%%', '%')
+        vs = [r.randint(-32, 31) for _ in range(2)] + [-32, -1]
+        call = lambda v, d: 'sat h({%d}:%s) = {%d}:%s' % (v, n, d, n)
+        g.add('function_' + slug, 'h(w:%s) := %s. sat {1}:sbf = 1. %s. %s' % (
+            n, body, '. '.join(call(v, f(v)) for v in vs), call(vs[0], wrap(f(vs[0]) + 1))),
+              '%1: T[\\r\\n]' + ''.join('[^%%]*%%%d: T[\\r\\n]' % (k + 2) for k in range(len(vs))) + '[^%%]*%%%d: F[\\r\\n]' % (len(vs) + 2))
+    g.add('function_in_a_law', 'h(w:%s) := w >> {1}. valid all x (h(x:%s) * {2}:%s <= x:%s || x:%s < {0}:%s)' % ((n,) * 6), '%1: T')
+    g.add('function_of_a_function', 'g(w:%s) := abs(w). h(w:%s) := g(w) / {2}. sat h({-9}:%s) = {4}:%s. sat h({-9}:%s) = {-5}:%s' % ((n,) * 6),
+          '%1: T[\\r\\n][^%]*%2: F')
+    g.note('A call stays as it is until its definition comes, and then has the value.')
+    for slug, cmd, want in (('equation', 'n h(x:int[4]) = 0', 'h[(]x:int[[]4[]][)] = 0'), ('normal', 'nnf h(x:int[4]) = 0', 'h[(]x:int[[]4[]][)] = 0'),
+                            ('sum', 'n h(x:int[4] + y) = 0', 'h[(]x:int[[]4[]][+]y[)] = 0')):
+        g.add('call_' + slug, cmd, '%1: ' + want)
+    g.add('call_then_definition', 'n h(x:int[4]) = 0. h(w:int[4]) := w + {1}:int[4]. n %1', '%2: x:int[[]4[]] = [{] -1 [}]:int[[]4[]]')
 
 
 def g_solve(g):
@@ -908,6 +941,7 @@ GROUPS = [
     ('int_widths', g_widths, 'Signed integers, independent suite: the width table of `overflow off`'),
     ('int_on', random_group(False, 101, 160), 'Signed integers, independent suite: random formulas, `overflow on`'),
     ('int_off', random_group(True, 202, 160), 'Signed integers, independent suite: random formulas, `overflow off`'),
+    ('int_definitions', g_int_definitions, 'Signed integers, independent suite: functions, and calls that wait for one'),
     ('int_read_back', g_read_back, 'Signed integers, independent suite: results read back as the formula they came from'),
     ('int_solve', g_solve, 'Signed integers, independent suite: solve and its extremes'),
     ('int_time', g_time, 'Signed integers, independent suite: realizability and runs'),

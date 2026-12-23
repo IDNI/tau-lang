@@ -205,3 +205,12 @@ add_repl_test(numeric_int_read_back-shape_minimum
 add_repl_test(numeric_int_read_back-shape_sum
 	"n x:int[4] + y:int[4] = z:int[4]"
 	"%1: [^\n]*(x(:int\\[4\\])? ?[+] ?y)" REQUIRES bv)
+add_repl_test(numeric_int_read_back-shape_minimum_of_a_minimum
+	"nnf min(min(x:int[4], y), z) < 0"
+	"%1: [^\n]*(min[(]min[(]x:int\\[4\\], y[)], z[)] < 0)" REQUIRES bv)
+add_repl_test(numeric_int_read_back-shape_quotient_of_a_maximum
+	"nnf max(x:int[4], y) / z = 0"
+	"%1: [^\n]*(max[(]x:int\\[4\\], y[)]/z = 0)" REQUIRES bv)
+add_repl_test(numeric_int_read_back-shape_quotient_of_a_quotient
+	"nnf x:int[4] / y / z = 0"
+	"%1: [^\n]*(x:int\\[4\\]/y/z = 0)" REQUIRES bv)

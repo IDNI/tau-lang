@@ -442,6 +442,9 @@ tref bv_carrier_view(tref fm, subtree_map<node, tref>& written) {
 	if (!fm || !tau::get(fm).find_top(signed_node)) return fm;
 	// a term kept as a BDD is not walked here
 	if (tau::get(fm).find_top(is<node, tau::BDD_ID>)) return fm;
+	// a call that is not expanded keeps its arguments and its type: the
+	// definition that may still come has them
+	if (tau::get(fm).find_top(is<node, tau::ref>)) return fm;
 	auto lowered = lower_bv_readings<node>(fm);
 	if (!lowered.has_value()) return fm; // the caller's own reading reports
 	auto unsigned_type = [](size_t type) {
@@ -659,6 +662,13 @@ struct raiser {
 	/// What plain gave, for one use of raise_bv_readings.
 	static inline subtree_map<node, tref> plains;
 
+	/// The candidate @p c lowered, with the operands raised for it: one of
+	/// them may be a cast to a wider type, or another operator.
+	static tref lowered(tref c) {
+		auto l = lower_bv_readings<node>(c);
+		return l.has_value() && l.value() ? l.value() : c;
+	}
+
 	/// Whether the order code of the term @p a is @p u.
 	static bool codes(tref a, tref u) {
 		return plain(ts::order_code(a)) == plain(u); }
@@ -712,7 +722,7 @@ struct raiser {
 				if (!a || !b) return nullptr;
 				const bool exact = ts::op_of(u).value.ext != 0;
 				tref c = raw(nt, { a, b }, t, exact);
-				return taken(lower_int_symbol<node>(c), c);
+				return taken(lowered(c), c);
 			}
 		tref base = u;
 		std::optional<bv> k;
@@ -726,8 +736,8 @@ struct raiser {
 			if (ts::width(ts::type_of(s)) < n)
 				if (tref a = coded(s)) {
 					const bool exact = ts::op_of(base).value.ext != 0;
-					return taken(lower_int_extension<node>(a, t, exact),
-						raw(tau::bf_cast, { a }, t, exact));
+					tref c = raw(tau::bf_cast, { a }, t, exact);
+					return taken(lowered(c), c);
 				}
 		}
 		// a shift by a written amount
@@ -736,7 +746,7 @@ struct raiser {
 				tref c = raw(tau::bf_shr, { a, ts::constant(
 					*ts::value(arg(base, 1)), t) }, t,
 					ts::op_of(base).value.ext != 0);
-				if (tref x = taken(lower_int_symbol<node>(c), c)) return x;
+				if (tref x = taken(lowered(c), c)) return x;
 			}
 		// a quotient or a remainder, and a shift by an unsigned amount
 		if (k)
@@ -774,7 +784,7 @@ struct raiser {
 		auto check = [&](tref a, tref b) -> tref {
 			if (!a || !b) return nullptr;
 			tref c = raw(nt, { a, b }, t, exact);
-			return codes(lower_int_symbol<node>(c), code) ? c : nullptr;
+			return codes(lowered(c), code) ? c : nullptr;
 		};
 		if (nt == tau::bf_shr) {
 			if (!binary(arg(x, 0), tau::bf_xor)) return nullptr;
