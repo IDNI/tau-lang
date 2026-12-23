@@ -69,6 +69,19 @@ if(NOT WIN32 AND NOT EMSCRIPTEN)
 		"aag 3 2 0 1 1\n2\n4\n6\n6 4 2\ni0 i1\ni1 i2\no0 o1\n")
 endif()
 
+# The circuit has every output the specification names. The constraint of o1
+# holds for every value, so the game does not name o1, and the circuit had o2
+# alone: o1 is 0, the value `run` gives it.
+add_raw_repl_test(aiger_export-output_of_a_tautology
+	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] <= 1) && G(o2[t]:bv[1] = i1[t]:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --aiger \"$d/s.tau\" && cat \"$d/s.aag\"; r=$?; rm -rf \"$d\"; exit $r"
+	"\naag 1 1 0 2 0\n2\n2\n0\ni0 i1\no0 o2\no1 o1\n"
+	REQUIRES hostfs bv ltlsynt)
+# a stream of another type is refused there as in any constraint
+add_raw_repl_test(aiger_export-refuses_a_wider_output_of_a_tautology
+	"d=$(mktemp -d) && printf 'G(o1[t]:bv[2] = o1[t]:bv[2]) && G(o2[t]:bv[1] = i1[t]:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --aiger \"$d/s.tau\"; r=$?; ls \"$d\"; rm -rf \"$d\"; exit $r"
+	"takes bv\\[1\\] streams only"
+	FAIL_REGEX "s\\.aag|Aborted|core dumped" REQUIRES hostfs bv ltlsynt)
+
 # A read two steps back is a chain of two history outputs, each the one
 # before it a step later: the circuit keeps at least two latches. Every
 # statement starts at step 0, so the read is written forward.

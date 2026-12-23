@@ -531,10 +531,11 @@ i1 i2
 o0 o1
 ```
 
-It is a correct controller, not necessarily the one `run` executes: where the
-strategy leaves an output free, `run` picks it per step, and the circuit makes it
-0 where it can. An unrealizable spec has no circuit. With `ltl-fixpoint-route
-off`, `ltlsynt --aiger --verify` synthesizes and checks the circuit instead, from a
+An output whose constraint holds for every value is 0, and an input nothing
+depends on is no input of the circuit. It is a correct controller, not necessarily
+the one `run` executes: where the strategy leaves an output free, `run` picks it
+per step, and the circuit makes it 0 where it can. An unrealizable spec has no
+circuit. With `ltl-fixpoint-route off`, `ltlsynt --aiger --verify` synthesizes and checks the circuit instead, from a
 formula in which each atom is a Boolean formula over the bits of its streams;
 the spec's atoms must then compare bits (`=`, `!=`, `<`, `<=`, `>`, `>=` of terms with
 `'`, `&`, `|`, `^`, the one-bit arithmetic, which is Boolean (`+` and `-` are `^`, `*` is
@@ -5240,8 +5241,11 @@ where `stream_name` is the name of the stream, `type` is a supported type (`tau`
 an output stream, and `stream` is either `console` (meaning that the stream
 reads/outputs values from/to the console) or `file(file_name)` which denotes the
 file from/into which to read/write (always in double quotes, as in `file("log.tau")`; a file name
-holds no `"`, so several file stream definitions fit on one line). The first read of an
-input file takes its first row, and each step after it has a row of its own,
+holds no `"`, so several file stream definitions fit on one line). The first row of an
+input file is that of the first step at which the specification (or the update that brings
+the stream) can read the stream, also when the values of this run leave it unread there:
+in `G ([t >= 3] -> (i1[t-1] = 1 -> o1[t] = i2[t]))`, step 2 for `i1` and step 3 for `i2`.
+Each step after it has a row of its own,
 skipped when the step does not read the stream. A step reads a stream only when
 its value can matter at that step or at a later one, so a file needs rows only
 up to the last step that reads it; the run ends at a step that reads a stream

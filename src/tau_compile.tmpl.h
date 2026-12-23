@@ -818,23 +818,12 @@ void add_written_outputs(std::vector<std::pair<std::string, size_t>>& outs,
 	tref written)
 {
 	using tau = tree<Node>;
-	using tt = typename tau::traverser;
-	if (written && tau::get(written).is(tau::spec))
-		written = tt(written) | tau::main | tt::ref;
-	if (!written) return;
-	auto is_out_var = [](tref n) {
-		const auto& tn = tau::get(n);
-		return tn.is(tau::variable) && tn.child_is(tau::io_var)
-			&& !tn.is_input_variable()
-			&& !interpreter<Node>::is_excluded_output(n);
-	};
 	auto& ctx = *definitions<Node>::instance().get_io_context();
 	// a stream is an output by its declaration, by its name only without
 	// one: `o5 := in console` is an input, as `run` reads it
-	written = resolve_io_vars<Node>(ctx, written);
-	for (tref v : tau::get(written).select_all_until(is_out_var,
-		is<Node, tau::ba_constant>))
-	{
+	for (tref v : streams_as_written<Node>(ctx, written)) {
+		if (tau::get(v).is_input_variable()
+			|| interpreter<Node>::is_excluded_output(v)) continue;
 		std::string name = get_var_name<Node>(v);
 		if (std::ranges::any_of(outs,
 			[&](const auto& o) { return o.first == name; })) continue;

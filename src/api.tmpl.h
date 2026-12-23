@@ -5280,6 +5280,7 @@ result<interpreter<node>> interpreter_of(const rr<node>& nso_rr,
 	// for the program that runs, which reads each rule at the same step.
 	if (auto applied = nso_rr_apply_to_run<node>(nso_rr); applied.has_value())
 		r.value().keep_written_rules(applied.value());
+	r.value().begin_input_rows(normalized, 0);
 	r.value().registered_definitions =
 		definitions<node>::instance().get_sym_defs();
 	ctx.input_remaps = std::move(candidate.input_remaps);

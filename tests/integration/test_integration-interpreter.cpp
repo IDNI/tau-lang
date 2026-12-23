@@ -93,6 +93,41 @@ TEST_SUITE("Execution: revision stream continuity") {
 		CHECK( lines == 3 );
 	}
 
+	// i1 is read at the steps after i2 was 1 only, here at step 3 alone; its
+	// rows are those of steps 1, 2 and 3 all the same, since the specification
+	// can read it from step 1 on.
+	TEST_CASE("the rows of an input file do not depend on another input") {
+		std::string file_1 = random_file(".in");
+		std::string file_2 = random_file(".in");
+		{
+			std::ofstream f(file_1);
+			f << "0\n" << "0\n" << "1\n";
+		}
+		{
+			std::ofstream f(file_2);
+			f << "0\n" << "0\n" << "1\n" << "1\n";
+		}
+		io_context<node_t> ctx;
+		auto o1 = std::make_shared<vector_output_stream>();
+		ctx.add_output("o1", sbf_type_id<node_t>(), o1);
+		std::string sample = "i1 : sbf := in file(\"" + file_1 + "\").\n"
+			"i2 : sbf := in file(\"" + file_2 + "\").\n"
+			"always ([t >= 1] -> (i2[t-1]:sbf = 1 -> o1[t]:sbf = i1[t]:sbf)"
+			" && (i2[t-1]:sbf = 0 -> o1[t]:sbf = 0)).";
+		tref parsed = tau::get(sample, { .context = &ctx }).value_or(nullptr);
+		REQUIRE( parsed != nullptr );
+		tref spec = get_nso_rr<node_t>(ctx, parsed).value().main->get();
+		auto maybe_i = run<node_t>(spec, ctx, 4);
+		REQUIRE( maybe_i.has_value() );
+		auto values = o1->get_values();
+		maybe_i = result<interpreter<node_t>>{};
+		ctx = io_context<node_t>{};
+		remove_temp(file_1);
+		remove_temp(file_2);
+		REQUIRE( values.size() == 4 );
+		CHECK( values[3] == "1" );
+	}
+
 	// can_extend is a dry run of plan_update: it must decide realizability
 	// without touching the interpreter. build_inputs/build_outputs used to
 	// write their continuity bookkeeping (input_stream_sources /
