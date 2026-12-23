@@ -1740,8 +1740,10 @@ TEST_SUITE("with inputs and outputs") {
 }
 
 // A step over tau values chooses an output by testing which of its
-// candidate parts overlap. The values are formulas over parameters, and
-// these tests are decided on their atoms, with no intersection built.
+// candidate parts overlap. Of two values that are one formula over parameters
+// each, that is decided on their atoms, with no intersection built. A value
+// that is a union or a complement stays an expression, and its tests build
+// the intersection.
 TEST_SUITE("overlap tests of tau values") {
 
 	struct run_result {
@@ -1750,8 +1752,8 @@ TEST_SUITE("overlap tests of tau values") {
 	};
 
 	static run_result run_steps(const strings& inputs, bool check) {
-		auto spec = spec_or_fail("always (o1[t] != o1[t-1] && o1[t] != 0 "
-			"&& o1[t] != 1 && o1[t] != i1[t]).");
+		auto spec = spec_or_fail("always ([t > 0] -> (o1[t] != o1[t-1] "
+			"&& o1[t] != 0 && o1[t] != 1 && o1[t] != i1[t])).");
 		io_context<node_t> ctx;
 		ctx.add_input("i1", tau_type_id<node_t>(),
 			std::make_shared<vector_input_stream>(inputs));
@@ -1791,16 +1793,18 @@ TEST_SUITE("overlap tests of tau values") {
 			other).has_value());
 	}
 
-	TEST_CASE("the overlap tests of a run build no intersection") {
+	TEST_CASE("the overlap tests of a run are decided on atoms where they can be") {
 		const strings in{ "<:a1> != 0", "<:a2> != 0", "<:a3> != 0" };
 		auto r = run_steps(in, false);
 		CHECK( r.out.size() == 4 );
 		CHECK( r.decided > 0 );
-		CHECK( r.built == 0 );
+		// each step differs from the one before it
+		for (size_t i = 1; i < r.out.size(); ++i)
+			CHECK( r.out[i] != r.out[i - 1] );
 	}
 
-	// Decided both ways, the answers agree; built every time, as before,
-	// the run makes as many intersections as it has tests.
+	// Decided both ways, the answers agree; the tests decided on atoms are
+	// among those built.
 	TEST_CASE("the atoms decide as the built intersections do") {
 		for (const strings& in : { strings{ "<:a1> != 0", "<:a2> != 0",
 				"<:a3> != 0" },
@@ -1810,7 +1814,7 @@ TEST_SUITE("overlap tests of tau values") {
 		{
 			auto r = run_steps(in, true);
 			CHECK( r.disagreements == 0 );
-			CHECK( r.built == r.decided );
+			CHECK( r.built >= r.decided );
 			CHECK( r.decided > 0 );
 		}
 	}

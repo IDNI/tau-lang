@@ -73,6 +73,14 @@ unreachable entries of the list are dropped (`prune_revision`). When all entries
 only their own step the list then grows by one entry an update; with lookbacks it can
 still grow faster.
 
+A run that hands a part to the game has to give one formula for its list. The list as
+a disjunction would not do: "phi and psi" beside "psi" lets the game keep to the second,
+and when psi was about a step that is played by now it is true, so is the disjunction,
+and phi is gone. The values played are put in first, then the list is written as one
+statement that says which alternative plays (`alternatives_as_one`); where that cannot
+be written, the alternatives up to the first one that is met are tried in order. A part
+that still asks something and does not reach the game makes the update refused.
+
 **An update that names a step** (`o1[2] = 3`, `[t = 2] -> o1[t] = 3`) can refute a rule with
 memory for good, although it speaks of one step: `o1[t] = o1[t-1] + 1` and the update have
 no common run, so "phi and psi" is no alternative, and the rule would be lost. The rule is
@@ -122,8 +130,11 @@ An update written at step s holds from step s+1, which is its own step 0.
 **Expressions as updates.** `u` may hold a union or a complement of specifications.
 Such a value has no formula of its own, so it is compiled as in
 [tau_algebra.md](tau_algebra.md). The hidden choice is made once, by the revision, and
-kept as a constant, so that a later step cannot change its mind. It falls on an operand
-that holds together with the running specification where there is one: which operand the
+kept as a constant, so that a later step cannot change its mind. Every operand holds
+from the first step of the update, however far back it reads: the common start that a
+decision gives the operands (`delay_always_part`) would ask one of them for the steps
+before the update, where its output has no value, or one of another rule. The choice
+falls on an operand that holds together with the running specification where there is one: which operand the
 normal form writes first says nothing about them. The choice is made from the game of
 the revision, before the values already played are put in, so it can fall on an operand
 that these rule out: the same candidate is then asked with the operands left, and only
@@ -171,6 +182,10 @@ leaves the revision number alone.
 - A rule is asked at the step it speaks of. One that is written about a step before the
   one being played (a rule delayed with a neighbour that reads ahead, [time.md](time.md))
   has its values played already, and is lost to an update that says nothing of it.
+- A statement about fixed steps (`o1[3] = 0`) is asked at the last step it names
+  (`pwr_fixed_at_their_step`), and at an earlier named step the outputs of the later ones
+  are still open (`pwr_free_where_named`). Read as given at a step before their own, they
+  let the run off a rule by a value it has yet to choose.
 - New data of a run goes into one of the groups of `interpreter.h`. A copy of a run,
   and the way back from a failed step, would miss it otherwise.
 

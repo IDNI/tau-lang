@@ -1537,10 +1537,12 @@ TEST_CASE("J75: RESOLUTION's prover within guard_size_max") {
 TEST_CASE("J76: an order atom whose constant sets no RANGE shrinks by its "
 	"exact key") {
 	// The hooks spell `<` over sbf and tau as lattice equations, so the
-	// case takes a named point, whose value is open.
+	// case takes a named point. Its value is open, so it is no constant the
+	// atom could file its term under: the atom's handle is its exact key.
 	tref lt = wff("x76:qlt < <:a76>:qlt");
 	REQUIRE(is_child<node_t>(lt, tau::bf_lt));
-	REQUIRE(tau::get(formula_literal_handle<node_t>(lt)).is(tau::bf));
+	REQUIRE(tau::subtree_equals(formula_literal_handle<node_t>(lt),
+		formula_literal_key<node_t>(lt).key));
 	CHECK(ap::env_of<node_t>(lt).ranges.empty());
 	tref A = atom("z76A");
 	joins_to({ land({ neg(lt), A }), lt }, chain({ A, lt }));

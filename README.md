@@ -1081,7 +1081,9 @@ and a definition is read under the semantics of the command that calls it.
 A formula stored in the history keeps the reading of the line that stored
 it. A formula that calls a
 definition is read with the call expanded, so the clause and the
-definition move together, and is read as the same formula written in place:
+definition move together, and is read as the same formula written in place
+(a call of a recurrence, which has no finite text, as its bodies would be: with
+`h[n](x) := H (o1[t] = x) && h[n-1](x)`, `h(0)` speaks of step 0 as `H` does):
 a future operator that the call brings in leaves the conjuncts beside it
 as written, statements of their own. In a specification read whole, such
 as a file or a string given to the API, too.
@@ -2336,14 +2338,18 @@ statements of a `{ }` constant start at step 0 too, so `{ A && B }:tau` and
 `always ([t > 0] -> o1[t] = o1[t-1])` as `A` and `always o3[t] = 1` as `B`
 both ask `o3[0] = 1`. Where a constant reads a step before step 0 and no time
 constraint covers the read, it is not refused: the conjunct of an `always`
-that holds the read says nothing at that step, and a statement of another
-shape keeps the older start with the rest of the constant. A read that the
+that holds the read says nothing at that step (behind a guard that holds there,
+as in `[t > 0] -> (p && q)`, p and q are conjuncts of their own), and a statement of another
+shape keeps the older start with the rest of the constant. The first steps are asked of the constant
+as written and of its normal form, which can write a read before step 0 into a
+statement that had none: `always (o1[t] = o1[t-1] && o3[t] = o1[t])` asks
+`o3[0] = o1[0]`. A read that the
 normal form of the constant drops does not count, whether the constant stands
 alone or in an expression: `(o1[t] = 1 && o1[t-1] = 1) || o1[t] = 1` asks
 `o1[0] = 1` whatever `o1[-1]` is, so `{ always ((o1[t] = 1 && o1[t-1] = 1) ||
 o1[t] = 1) }:tau = { always o1[t] = 1 }:tau` is valid. In an expression over
-infinite traces, two constants of one `always` or `sometimes` statement each,
-without a time constraint in it, are the same value when the bodies are equivalent
+infinite traces, two constants of one `always` or `sometimes` statement each
+are the same value when the bodies are equivalent
 formulas, however each is written, and a constant of several statements is the
 intersection of the constants of each. A union of statements inside one constant is
 compared side by side. Where one body implies the other, the one

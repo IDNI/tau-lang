@@ -511,3 +511,120 @@ same_statement_test(control_two_streams "valid ${_holds} = ${_other}" F T)
 same_statement_test(control_complement "valid (${_holds}' ^ ${_other}) = 1" F T)
 same_statement_test(control_always_sometimes
 	"valid ${_holds} = {sometimes o1[t]:sbf = o1[t-1]:sbf}:tau" F T)
+
+# One guard over two conjuncts is a guard on each: at step 1 the read of o1[-1]
+# says nothing, and o3[1] = 1 is asked beside it. Behind the guard the two were
+# one conjunct and o3[1] was free.
+set(_ahead "{always (o1[t-1]:sbf = 1 && o3[t+1]:sbf = 1)}:tau")
+set(_behind "{always ([t > 0] -> (o1[t-2]:sbf = 1 && o3[t]:sbf = 1))}:tau")
+set(_behind_each "{always (([t > 0] -> o1[t-2]:sbf = 1) && ([t > 0] -> o3[t]:sbf = 1))}:tau")
+same_statement_test(guard_over_two "valid ${_ahead} = ${_behind}" T F)
+same_statement_test(guard_on_each "valid ${_behind_each} = ${_behind}" T F)
+same_statement_test(guard_over_two_asks
+	"valid (${_behind} & {o3[1]:sbf = 0}:tau) = 0" T F)
+same_statement_test(guard_over_two_nested
+	"valid ({always ([t > 0] -> ([t > 1] -> (o1[t-3]:sbf = 1 && o3[t]:sbf = 1)))}:tau & {o3[2]:sbf = 0}:tau) = 0" T F)
+# the step before is not asked, and another output is free
+same_statement_test(guard_over_two_before
+	"valid (${_behind} & {o3[0]:sbf = 0}:tau) = 0" F T)
+same_statement_test(guard_over_two_other
+	"valid (${_behind} & {o5[1]:sbf = 0}:tau) = 0" F T)
+# the same of a sometimes: a guard over two alternatives
+same_statement_test(guard_over_two_sometimes
+	"valid {sometimes (o1[t-1]:sbf = 1 || o3[t+1]:sbf = 1)}:tau = {sometimes ([t > 0] && (o1[t-2]:sbf = 1 || o3[t]:sbf = 1))}:tau" T F)
+
+# A read ahead is moved back as the constant is read, and its start stands in
+# the statement as a time constraint. In a comparison a time constraint is a truth
+# value, one for each step it speaks of: with one in it no statement was compared.
+set(_next "o2[t+1]:sbf = o2[t]:sbf")
+set(_next_split "((${_next} || o3[t-1]:sbf = 1) && (${_next} || !(o3[t-1]:sbf = 1)))")
+same_statement_test(ahead "valid {always ${_next}}:tau = {always ${_next_split}}:tau" T F)
+same_statement_test(ahead_differs
+	"valid {always ${_next}}:tau = {always (${_next_split} || o1[t]:sbf = 1)}:tau" F T)
+set(_a "{(always ((o3[t]:bv[1] = o2[t-1]:bv[1]) && (o3[t+1]:bv[1] = 0))) && (always ((o2[t+1]:bv[1] = o2[t]:bv[1]) && (o1[t+1]:bv[1] = o1[t]:bv[1])))}:tau ")
+set(_b "{(always ((o3[t]:bv[1] = o2[t-1]:bv[1]) && (o3[t+1]:bv[1] = 0))) && (always ((((o2[t+1]:bv[1] = o2[t]:bv[1]) && (o1[t+1]:bv[1] = o1[t]:bv[1])) || (o3[t-1]:bv[1] = 1)) && (((o2[t+1]:bv[1] = o2[t]:bv[1]) && (o1[t+1]:bv[1] = o1[t]:bv[1])) || !(o3[t-1]:bv[1] = 1))))}:tau")
+same_statement_test(ahead_two_below "valid ${_a} <= ${_b}" T F)
+same_statement_test(ahead_two_above "valid ${_b} <= ${_a}" T F)
+same_statement_test(ahead_two_equal "valid ${_a} = ${_b}" T F)
+set(_split "((o1[t]:sbf = o1[t-1]:sbf || o3[t-2]:sbf = 1) && (o1[t]:sbf = o1[t-1]:sbf || !(o3[t-2]:sbf = 1)))")
+same_statement_test(guard_written_otherwise
+	"valid {always ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf)}:tau = {always ([t >= 1] -> ${_split})}:tau" T F)
+same_statement_test(guard_one_step_later
+	"valid {always ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf)}:tau = {always ([t > 1] -> ${_split})}:tau" F T)
+
+# A normal form replaces equals by equals. Beside o1[t] = o1[t-1] it wrote
+# o1[t-1] for o1[t] into the other statements, which then said nothing at step
+# 0, in one constant and in a meet. What they ask there as written stays.
+set(_holds "always o1[t]:sbf = o1[t-1]:sbf")
+set(_one_at_0 "always (o1[t]:sbf = 1 || [t > 0])")
+set(_zero_at_0 "always (o1[t]:sbf = 0 || [t > 0])")
+same_statement_test(first_step_of_a_meet
+	"valid ({${_holds}}:tau & {${_one_at_0}}:tau & {${_zero_at_0}}:tau) = 0" T F)
+same_statement_test(first_step_of_one_constant
+	"valid {(${_holds}) && (${_one_at_0}) && (${_zero_at_0})}:tau = 0" T F)
+same_statement_test(first_step_of_a_meet_realizable
+	"realizable {${_holds}}:tau & {${_one_at_0}}:tau & {${_zero_at_0}}:tau" F T)
+set(_same "{always (o1[t]:sbf = o1[t-1]:sbf && o3[t]:sbf = o1[t]:sbf)}:tau")
+same_statement_test(first_step_below "valid ${_same} <= {o3[0]:sbf = o1[0]:sbf}:tau" T F)
+same_statement_test(first_step_differs
+	"realizable ${_same} & {o3[0]:sbf = 1 && o1[0]:sbf = 0}:tau" F T)
+# controls: a start that is allowed stays allowed
+same_statement_test(first_step_allowed
+	"valid ({${_holds}}:tau & {${_one_at_0}}:tau) = 0" F T)
+same_statement_test(first_step_allowed_zero
+	"valid (${_same} & {o3[0]:sbf = 0 && o1[0]:sbf = 0}:tau) = 0" F T)
+same_statement_test(first_step_later_output
+	"valid (${_same} & {o3[0]:sbf = o1[0]:sbf && o5[0]:sbf = 1}:tau) = 0" F T)
+
+# over bv[1], and a look-back rule beside a rule for step 0 in either order
+foreach(_ty "sbf" "bv[1]")
+	string(REGEX REPLACE "[^a-z]" "" _n "${_ty}")
+	foreach(_k "_holds" "_one_at_0" "_zero_at_0")
+		string(REPLACE ":sbf" ":${_ty}" ${_k}_ "${${_k}}")
+	endforeach()
+	if(_n STREQUAL "bv")
+		same_statement_test(first_step_of_a_meet_bv
+			"valid ({${_holds_}}:tau & {${_one_at_0_}}:tau & {${_zero_at_0_}}:tau) = 0" T F)
+		same_statement_test(first_step_of_one_constant_bv
+			"valid {(${_holds_}) && (${_one_at_0_}) && (${_zero_at_0_})}:tau = 0" T F)
+	endif()
+	set(_starts_0 "{o1[0]:${_ty} = 0}:tau")
+	same_statement_test(first_step_order_${_n}
+		"valid ({${_holds_}}:tau & {${_one_at_0_}}:tau & ${_starts_0}) = 0" T F)
+	same_statement_test(first_step_other_order_${_n}
+		"valid ({${_one_at_0_}}:tau & {${_holds_}}:tau & ${_starts_0}) = 0" T F)
+endforeach()
+
+# As an update given in two parts: from step 1 on o3 keeps the value it starts
+# with, 1. The meet was refused once as each part was started by itself.
+add_multiline_repl_test(tau_constant_reads_before_start-first_step_update_of_two_parts
+	"Updated specification.*o3\\[1\\] := 1.*o3\\[2\\] := 1.*o3\\[3\\] := 1"
+	STDIN "run 4 steps G(u[t] = i1[t] & i2[t]) && G(o1[t]:bv[1] = 1)\\nalways ([t > 0] -> o3[t]:bv[1] = o3[t-1]:bv[1])\\nalways (o3[t]:bv[1] = 1 || [t > 0])\\nF\\nF\\nF\\nF\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "o3\\[[1-3]\\] := 0|no update was performed|No solution|Assertion|Aborted"
+	TIMEOUT 60 REQUIRES bv)
+
+# A rule that follows an input of the step before and one that follows it at once:
+# o2[0] = o1[0] is asked at step 0, whatever i1[-1] was.
+set(_follow "always (o1[t]:sbf = i1[t-1]:sbf && o2[t]:sbf = o1[t]:sbf)")
+set(_starts_apart "o2[0]:sbf = 0 && o1[0]:sbf = 1")
+same_statement_test(first_step_behind_an_input
+	"sat {${_follow} && ${_starts_apart}}:tau != 0" F T)
+same_statement_test(first_step_behind_an_input_meet
+	"sat ({${_follow}}:tau & {${_starts_apart}}:tau) != 0" F T)
+same_statement_test(first_step_behind_an_input_three
+	"sat ({${_follow}}:tau & {o2[0]:sbf = 0}:tau & {o1[0]:sbf = 1}:tau) != 0" F T)
+same_statement_test(first_step_behind_an_input_allowed
+	"sat {${_follow} && o2[0]:sbf = 1 && o1[0]:sbf = 1}:tau != 0" T F)
+
+# The same rules, each in a statement of its own
+same_statement_test(first_step_behind_an_input_statements
+	"sat {(always o1[t]:sbf = i1[t-1]:sbf) && (always o2[t]:sbf = o1[t]:sbf) && ${_starts_apart}}:tau != 0" F T)
+
+# A look-back of two steps: steps 0 and 1 are both asked as written
+set(_two_back "(always o1[t]:sbf = o1[t-2]:sbf)")
+same_statement_test(first_step_two_back
+	"sat {${_two_back} && (always (o1[t]:sbf = 1 || [t > 1])) && (always (o1[t]:sbf = 0 || [t > 1]))}:tau != 0" F T)
+same_statement_test(first_step_two_back_at_1
+	"sat {${_two_back} && (always (o1[t]:sbf = 1 || [t != 1])) && (always (o1[t]:sbf = 0 || [t != 1]))}:tau != 0" F T)
+same_statement_test(first_step_two_back_allowed
+	"sat {${_two_back} && (always (o1[t]:sbf = 1 || [t != 1])) && (always (o1[t]:sbf = 0 || [t != 0]))}:tau != 0" T F)
