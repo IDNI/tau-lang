@@ -263,3 +263,8 @@ add_repl_test(enable_cmd-step_definitional_propagation           "enable step-de
 add_repl_test(disable_cmd-step_definitional_propagation          "enable step-definitional-propagation. disable step-definitional-propagation. get step-definitional-propagation" "step-definitional-propagation: *false")
 add_repl_test(toggle_cmd-step_definitional_propagation           "toggle step-definitional-propagation. get step-definitional-propagation" "step-definitional-propagation: *false")
 add_repl_test(help_set_lists_step_definitional_propagation       "help set"               "step-definitional-propagation")
+# A revision that keeps the rules of a specification one by one is an option, off
+# by default.
+add_repl_test(get_cmd-revision_by_rule "get revision-by-rule" "revision-by-rule: *false")
+add_repl_test(set_cmd-revision_by_rule_on "set revision-by-rule on" "revision-by-rule: *true")
+add_repl_test(help_set_lists_revision_by_rule "help set" "revision-by-rule")

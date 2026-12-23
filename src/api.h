@@ -470,6 +470,11 @@ struct api {
 	 * by default.
 	 */
 	static void set_step_definitional_propagation(bool on);
+	/**
+	 * @brief Revise a specification that defines its outputs one after the
+	 * other rule by rule (`interpreter::revision_by_rule`); OFF by default.
+	 */
+	static void set_revision_by_rule(bool on);
 	/// Enable or disable indented pretty-printing of tree output.
 	static void set_indenting(bool state);
 	/// Enable or disable support-component factoring of the Tau-BA
@@ -663,6 +668,8 @@ struct api {
 	/// Definitional propagation in a step
 	/// (`step-definitional-propagation`).
 	static bool get_step_definitional_propagation();
+	/// Revision rule by rule (`revision-by-rule`).
+	static bool get_revision_by_rule();
 	/// Indented pretty-printing (`indenting`).
 	static bool get_indenting();
 	/// Tau-BA component factoring (`ba-component-factoring`); false in a
