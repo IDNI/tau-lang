@@ -790,59 +790,68 @@ TEST_SUITE("satisfiability helpers") {
 		CHECK( !has_temporary_io_var<node_t>(without) );
 	}
 
-	// Closes: SO-7. `transform_ctn_to_streams`
-	// (src/satisfiability.tmpl.h:794) numbers its generated flag streams from a
-	// function-local *static* counter (line 816), so results depend on call
-	// history unless `reset_ctn_id` is passed. Nothing pinned that before.
-	TEST_CASE("transform_ctn_to_streams: static flag counter and reset") {
+	// `transform_ctn_to_streams` numbers the flags it introduces from the
+	// number its caller gives, and hands back the first one not taken.
+	TEST_CASE("transform_ctn_to_streams: the caller numbers the flags") {
 		tref fm = parse_wff_or_fail("[t <= 3] && o1[t] = 0");
 		REQUIRE( fm != nullptr );
 		REQUIRE( tau::get(fm).find_top(is<node_t, tau::constraint>) != nullptr );
-
-		// reset first, so the test does not depend on earlier test cases
-		tref inits = tau::_T(), rules = tau::_T();
-		tref r0 = transform_ctn_to_streams<node_t>(fm, inits, rules, 0, 0, true).value();
-		REQUIRE( r0 != nullptr );
-		std::string s0 = tau::get(r0).to_str();
-		CHECK( str_has(s0, "_f0") );
-		// the constraint is gone, replaced by the flag stream
-		CHECK( tau::get(r0).find_top(is<node_t, tau::constraint>) == nullptr );
-		// `t <= 3` with start_time 0 is in its initial phase for t in {0..4},
-		// so initial conditions and a recurrence rule were produced
-		CHECK( inits != tau::_T() );
-		CHECK( rules != tau::_T() );
-
-		// no reset: the static counter keeps counting up
-		tref inits1 = tau::_T(), rules1 = tau::_T();
-		tref r1 = transform_ctn_to_streams<node_t>(fm, inits1, rules1, 0, 0,
-									false).value();
-		std::string s1 = tau::get(r1).to_str();
+		auto from = [&](size_t& next) {
+			tref inits = tau::_T(), rules = tau::_T();
+			tref r = transform_ctn_to_streams<node_t>(fm, inits, rules,
+				0, 0, next).value();
+			REQUIRE( r != nullptr );
+			// the constraint is gone, replaced by the flag stream
+			CHECK( tau::get(r).find_top(is<node_t, tau::constraint>)
+				== nullptr );
+			// `t <= 3` with start_time 0 is in its initial phase for t
+			// in {0..4}, so initial conditions and a recurrence rule
+			// were produced
+			CHECK( inits != tau::_T() );
+			CHECK( rules != tau::_T() );
+			return r;
+		};
+		size_t next = 0;
+		tref r0 = from(next);
+		CHECK( str_has(tau::get(r0).to_str(), "_f0") );
+		CHECK( next == 1 );
+		// a second part of the same formula takes a flag of its own
+		std::string s1 = tau::get(from(next)).to_str();
 		CHECK( str_has(s1, "_f1") );
 		CHECK( !str_has(s1, "_f0") );
+		CHECK( next == 2 );
+		// another formula starts anew, whatever was transformed before
+		size_t anew = 0;
+		CHECK( from(anew) == r0 );
+	}
 
-		tref inits2 = tau::_T(), rules2 = tau::_T();
-		tref r2 = transform_ctn_to_streams<node_t>(fm, inits2, rules2, 0, 0,
-									false).value();
-		CHECK( str_has(tau::get(r2).to_str(), "_f2") );
-
-		// reset again: numbering restarts at _f0 and the very first result is
-		// reproduced exactly
-		tref inits3 = tau::_T(), rules3 = tau::_T();
-		tref r3 = transform_ctn_to_streams<node_t>(fm, inits3, rules3, 0, 0,
-									true).value();
-		CHECK( str_has(tau::get(r3).to_str(), "_f0") );
-		CHECK( r3 == r0 );
+	// The always part has a flag for its time constraint, and the constraint
+	// of the sometimes part takes the next one.
+	TEST_CASE("transform_to_eventual_variables: flags past those of the always part") {
+		tref fm = parse_wff_or_fail(
+			"(always o1[t] = 0) && (sometimes ([t > 5] && o2[t] = 0))");
+		auto from = [&](size_t next) {
+			auto res = transform_to_eventual_variables<node_t>(fm, next, 0);
+			REQUIRE( res.has_value() );
+			return tau::get(res.value().first).to_str();
+		};
+		const std::string first = from(0);
+		CHECK( str_has(first, "_f0") );
+		CHECK( str_has(from(1), "_f1") );
+		CHECK( !str_has(from(1), "_f0") );
+		CHECK( from(0) == first );
 	}
 
 	TEST_CASE("transform_ctn_to_streams: formula without constraints is returned as is") {
 		tref fm = parse_wff_or_fail("o1[t] = 0");
 		tref inits = tau::_T(), rules = tau::_T();
+		size_t next = 0;
 		tref res = transform_ctn_to_streams<node_t>(fm, inits, rules, 0, 0,
-									true).value();
+									next).value();
 		CHECK( res == fm );
-		// flag_initials is unconditionally (re)set to T at line 812
 		CHECK( inits == tau::_T() );
 		CHECK( rules == tau::_T() );
+		CHECK( next == 0 );
 	}
 
 	// Closes: `transform_back_non_initials` (src/satisfiability.tmpl.h:700)
@@ -938,7 +947,7 @@ TEST_SUITE("satisfiability helpers") {
 	// `transform_to_execution` relies on to detect non-temporal formulas.
 	TEST_CASE("transform_to_eventual_variables: identity without a sometimes") {
 		tref fm = spec_or_fail("always o1[t] = 1.");
-		auto res = transform_to_eventual_variables<node_t>(fm, true, 0).value();
+		auto res = transform_to_eventual_variables<node_t>(fm, 0, 0).value();
 		CHECK( res.first == fm );
 		CHECK( res.second == 0 );
 	}
@@ -947,7 +956,7 @@ TEST_SUITE("satisfiability helpers") {
 	// step by the fixpoint searches: no constant stands in for them.
 	TEST_CASE("transform_to_eventual_variables: the inputs of a sometimes stay streams") {
 		tref fm = spec_or_fail("sometimes o1[t] = i1[t].");
-		auto res = transform_to_eventual_variables<node_t>(fm, true, 0);
+		auto res = transform_to_eventual_variables<node_t>(fm, 0, 0);
 		REQUIRE( res.has_value() );
 		REQUIRE( res.value().first != nullptr );
 		CHECK( tau::get(res.value().first).find_top(
@@ -959,7 +968,7 @@ TEST_SUITE("satisfiability helpers") {
 	TEST_CASE("transform_to_eventual_variables: introduces an _eN flag stream") {
 		tref fm = spec_or_fail(
 			"(always o1[t] = 1) && (sometimes o2[t-2] = 0).");
-		auto res = transform_to_eventual_variables<node_t>(fm, true, 0).value();
+		auto res = transform_to_eventual_variables<node_t>(fm, 0, 0).value();
 		REQUIRE( res.first != nullptr );
 		CHECK( res.first != fm );
 		// max_st_lookback is the greatest lookback among the `sometimes`

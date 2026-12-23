@@ -16,9 +16,9 @@
  * Threading contract: the tree layer keeps process-wide state without
  * synchronization: the `use_hooks` flag (`use_hooks_guard`), the string
  * pool of `dict`, the cache of nonterminal name hashes, the pool of
- * interned free-variable sets and the counter of the fresh names of
- * `build_variable(type_id)`. One thread at a time builds or reads trees,
- * as `api.h` asks of the whole library.
+ * interned free-variable sets and the `fresh_name_scope` in force. One
+ * thread at a time builds or reads trees, as `api.h` asks of the whole
+ * library.
  */
 
 #ifndef __IDNI__TAU__TAU_TREE_H__
@@ -1471,8 +1471,8 @@ struct
 	/** @brief Build a canonised I/O variable from @p name. */
 	static tref build_canonized_io_var(const std::string& name);
 	/**
-	 * @brief Build a typed variable with a fresh name `_X<n>`, from a
-	 * global counter (not thread-safe).
+	 * @brief Build a typed variable with a fresh name `_X<n>`, the next of
+	 * the innermost `fresh_name_scope`.
 	 */
 	static tref build_variable(size_t type_id);
 	/** @brief Build a typed variable with name node @p var_name_node. */

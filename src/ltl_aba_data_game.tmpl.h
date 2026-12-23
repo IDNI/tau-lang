@@ -670,16 +670,13 @@ struct formula_regions {
 		return charge(n) ? n : tau::_F();
 	}
 
-	// `var`, a stream read at the current step, bound in `body` under a
-	// fresh name: a region that keeps its quantifiers is read one step
-	// later by the predecessor, which moves every stream it names, and a
-	// bound one must stay where it is.
+	// `var`, a stream read at the current step, bound in `body` under the
+	// number of its binder: a region that keeps its quantifiers is read one
+	// step later by the predecessor, which moves every stream it names, and
+	// a bound one must stay where it is.
 	tref bind(tref var, tref body, bool exists) {
-		tref fresh = tau::build_variable(find_ba_type<node>(var));
-		body = rewriter::replace<node>(body,
-			subtree_map<node, tref>{ { var, fresh } });
-		return exists ? tau::build_wff_ex(fresh, body, false)
-			: tau::build_wff_all(fresh, body, false);
+		return exists ? tau::build_wff_ex(var, body)
+			: tau::build_wff_all(var, body);
 	}
 
 	// The truth of the closed formula `q`, when decided: by the owner of
@@ -791,6 +788,7 @@ struct formula_regions {
 			return decide(q);
 		// The streams before step 0 are bound in q; under fresh names the
 		// condition reads no stream.
+		const fresh_name_scope<node> names({ q });
 		subtree_map<node, tref> fresh;
 		for (tref v : tau::get(q).select_top(is_child<node, tau::io_var>))
 			if (!fresh.contains(v)) fresh.emplace(v,

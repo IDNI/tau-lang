@@ -1733,9 +1733,9 @@ std::set<std::string> hidden_prefixes(tref fm) {
 // right sibling, so that a clause is one node wherever the conjunction has it:
 // the callers look the clauses of one formula up among those of another.
 template <NodeType node>
-static std::set<tref> hidden_cut_clauses(tref fm) {
+static subtree_set<node> hidden_cut_clauses(tref fm) {
 	using tau = tree<node>;
-	std::set<tref> out;
+	subtree_set<node> out;
 	if (!fm) return out;
 	trefs cs;
 	::idni::tau_lang::gather_top_conjuncts<node>(fm, cs);
@@ -1759,9 +1759,9 @@ static std::set<tref> hidden_cut_clauses(tref fm) {
 // always conjunct, so that the always clauses a revision joins into one
 // body or splits are found one by one. Each stands alone, as above.
 template <NodeType node>
-static std::set<tref> visible_cut_clauses(tref fm) {
+static subtree_set<node> visible_cut_clauses(tref fm) {
 	using tau = tree<node>;
-	std::set<tref> out;
+	subtree_set<node> out;
 	if (!fm) return out;
 	trefs cs;
 	::idni::tau_lang::gather_top_conjuncts<node>(fm, cs);
@@ -3900,7 +3900,8 @@ result<tref> computed_step_value(tref value) {
 	value = fuse_constants<node>(value);
 	if (is_step_value<node>(value)) return r.with_value(value);
 	const size_t tid = find_ba_type<node>(value);
-	tref var = tau::get(tau::bf, tau::build_variable(tid));
+	// value names no variable
+	tref var = tau::build_bf_variable("x", tid);
 	auto solved = solve<node>(tau::build_bf_eq(var, value), solver_options{
 		.splitter_one = node::ba::splitter_one(get_ba_type_tree<node>(tid)),
 		.mode = solver_mode::general });

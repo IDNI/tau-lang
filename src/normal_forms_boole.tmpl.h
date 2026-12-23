@@ -219,9 +219,7 @@ result<tref> term_boole_decomposition(tref term) {
 		LOG_TRACE << "term_boole_decomposition/res: " << LOG_FM(res);
 		// Cache this branch too: it is the bv/tau-constant path, i.e. the
 		// expensive one (simplify_term + normalize_ba), and callers hit it
-		// repeatedly through apply_unique_until_change. Only orig is keyed:
-		// res is not Boole-decomposed here, so it is not a fixed point, and a
-		// res -> res entry would shadow the decomposition of an equal term.
+		// repeatedly through apply_unique_until_change.
 #ifdef TAU_CACHE
 		return r.with_assert_check_value(
 			cache.emplace(orig, res).first->second);
@@ -248,7 +246,6 @@ result<tref> term_boole_decomposition(tref term) {
 		bd = dec;
 		LOG_TRACE << "term_boole_decomposition/bd: " << LOG_FM(bd);
 #ifdef TAU_CACHE
-		cache.emplace(bd, bd);
 		return r.with_assert_check_value(
 			cache.emplace(term, bd).first->second);
 #endif // TAU_CACHE
@@ -261,7 +258,6 @@ result<tref> term_boole_decomposition(tref term) {
 	bd = dec;
 	LOG_TRACE << "term_boole_decomposition/bd: " << LOG_FM(bd);
 #ifdef TAU_CACHE
-	cache.emplace(bd, bd);
 	return r.with_assert_check_value(
 		cache.emplace(term, bd).first->second);
 #endif // TAU_CACHE
@@ -477,8 +473,6 @@ result<tref> boole_normal_form(tref formula) {
 			" to decompose on";
 		LOG_TRACE << "boole_normal_form/bnf: " << LOG_FM(bnf);
 #ifdef TAU_CACHE
-		cache.emplace(bnf, bnf);
-		keep_messages_for_hits(report_cache, bnf, r.report());
 		cache.emplace(formula, bnf);
 		keep_messages_for_hits(report_cache, formula, r.report());
 #endif // TAU_CACHE
@@ -496,8 +490,6 @@ result<tref> boole_normal_form(tref formula) {
 	LOG_DEBUG << "Boole normal form: " << LOG_FM(eq_bnf);
 	LOG_TRACE << "boole_normal_form/eq_bnf: " << LOG_FM(eq_bnf);
 #ifdef TAU_CACHE
-	cache.emplace(eq_bnf, eq_bnf);
-	keep_messages_for_hits(report_cache, eq_bnf, r.report());
 	cache.emplace(formula, eq_bnf);
 	keep_messages_for_hits(report_cache, formula, r.report());
 #endif // TAU_CACHE

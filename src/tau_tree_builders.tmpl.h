@@ -4,6 +4,7 @@
 #define __IDNI__TAU__TAU_TREE_BUILDERS_TMPL_H__
 
 #include <algorithm>
+#include <charconv>
 #include <map>
 #include <numeric>
 #include <set>
@@ -347,30 +348,19 @@ tref build_wff_conditional(tref x, tref y, tref z) {
 		build_wff_and<node>(build_wff_neg<node>(x), z));
 }
 
-// Largest purely numeric variable name in fm, bound or free (0 when there is
-// none). The bound ones are the quantifier ids -- formula binders and
-// functional quantifiers alike, one shared space -- and the free ones are
-// the ids of binders enclosing fm when fm is a fragment. A fresh binder over
-// fm takes id + 1: above every binder inside fm (ids strictly decrease along
-// a path) and on no free variable of it. Every variable node is visited -- a
-// free numeric name can sit below a numeric quantifier. Names too big for
-// int_t saturate to one below the int_t maximum, as callers compute id + 1.
+// Calls f(name) for the name of every variable of fm, bound and free, below
+// quantifiers too.
 //
-// A BDD_ID is no black box here: its ids count too. A term backed by a BDD
+// A BDD_ID is no black box here: its names count too. A term backed by a BDD
 // holds its variables in the store, not as tree nodes -- a decision variable
 // has no node at all -- so the stored BDD is read through U, as get_free_vars
-// does (tau_tree_extractors.tmpl.h): its decision variables, and every id in
-// its leaves, bound ones included. Without that a fresh id could land on a
+// does (tau_tree_extractors.tmpl.h): its decision variables, and every name in
+// its leaves, bound ones included. Without that a fresh name could land on a
 // variable that only occurs inside a backed term, and the collision would
 // surface when the BDD is spelled out again.
-template <NodeType node>
-int_t find_biggest_var_id(tref fm) {
+template <NodeType node, typename F>
+void for_each_variable_name(tref fm, const F& f) {
 	using tau = tree<node>;
-	int_t id = 0;
-	auto consider_name = [&](const std::string& name) {
-		if (auto v = bound_var_id(name)) id = std::max(id,
-			std::min(*v, std::numeric_limits<int_t>::max() - 1));
-	};
 	// A numeric id sits on a `variable` holding its `var_name` as its
 	// child, which is the shape `build_binder` mints, so it is read there
 	// directly. Any other spelling -- an io variable keeps its name a
@@ -380,19 +370,19 @@ int_t find_biggest_var_id(tref fm) {
 		const tau& t = tau::get(v);
 		if (t.is(tau::variable) && t.first() != nullptr
 			&& tau::get(t.first()).is(tau::var_name))
-			consider_name(tau::get(t.first()).get_string());
-		else consider_name(get_var_name<node>(v));
+			f(tau::get(t.first()).get_string());
+		else f(get_var_name<node>(v));
 	};
 	using tbdd = tau_term_bdd<node>;
-	auto f = [&](tref n) {
+	auto visit = [&](tref n) {
 		if (is<node, tau::variable>(n)) consider(n);
 		else if (tau::get(n).is(tau::BDD_ID)) {
 			// `U` is keyed by the id the `BDD_ID` node carries (tau_bdd.h).
 			const auto& bdd_u = tau_term_bdd_handle<node>::U;
 			auto in_bdd = [&](typename tbdd::ref x, bool is_leaf) {
 				if (!is_leaf) consider(tbdd::get_var(x));
-				else id = std::max(id, find_biggest_var_id<node>(
-					tbdd::get_var_term(x)));
+				else for_each_variable_name<node>(
+					tbdd::get_var_term(x), f);
 				return true;
 			};
 			if (auto jt = bdd_u.find(
@@ -402,7 +392,24 @@ int_t find_biggest_var_id(tref fm) {
 		}
 		return true;
 	};
-	pre_order<node>(fm).visit_unique(f);
+	pre_order<node>(fm).visit_unique(visit);
+}
+
+// Largest purely numeric variable name in fm, bound or free (0 when there is
+// none). The bound ones are the quantifier ids -- formula binders and
+// functional quantifiers alike, one shared space -- and the free ones are
+// the ids of binders enclosing fm when fm is a fragment. A fresh binder over
+// fm takes id + 1: above every binder inside fm (ids strictly decrease along
+// a path) and on no free variable of it. Every variable node is visited -- a
+// free numeric name can sit below a numeric quantifier. Names too big for
+// int_t saturate to one below the int_t maximum, as callers compute id + 1.
+template <NodeType node>
+int_t find_biggest_var_id(tref fm) {
+	int_t id = 0;
+	for_each_variable_name<node>(fm, [&](const std::string& name) {
+		if (auto v = bound_var_id(name)) id = std::max(id,
+			std::min(*v, std::numeric_limits<int_t>::max() - 1));
+	});
 	return id;
 }
 
@@ -980,12 +987,45 @@ tref build_variable(const std::string& name, size_t type_id) {
 }
 
 template <NodeType node>
+fresh_name_scope<node>::fresh_name_scope(const trefs& fms) : outer(next()) {
+	constexpr std::string_view family = "_X";
+	uint64_t first = 0;
+	auto above = [&](const std::string& name) {
+		if (!name.starts_with(family)) return;
+		uint64_t n = 0;
+		const char* end = name.data() + name.size();
+		if (auto [p, ec] = std::from_chars(
+				name.data() + family.size(), end, n);
+			ec == std::errc{} && p == end) first = std::max(first, n + 1);
+	};
+	for (tref fm : fms) if (fm) for_each_variable_name<node>(fm, above);
+	next() = first;
+}
+
+template <NodeType node>
+fresh_name_scope<node>::~fresh_name_scope() { next() = outer; }
+
+template <NodeType node>
+std::string fresh_name_scope<node>::next_name() {
+	DBG(assert(next().has_value());)
+	// Outside of every scope, where no name may be asked, names still differ.
+	static uint64_t outside = 0;
+	auto& n = next();
+	return n ? "_X" + std::to_string((*n)++)
+		: "_X_" + std::to_string(outside++);
+}
+
+template <NodeType node>
+std::optional<uint64_t>& fresh_name_scope<node>::next() {
+	static std::optional<uint64_t> n;
+	return n;
+}
+
+template <NodeType node>
 tref build_variable(size_t type_id) {
 	using tau = tree<node>;
-
-	static size_t counter = 0;
-	auto name = "_X" + std::to_string(counter++);
-	return tau::get_typed(tau::variable, build_var_name<node>(name), type_id);
+	return tau::get_typed(tau::variable, build_var_name<node>(
+		fresh_name_scope<node>::next_name()), type_id);
 }
 
 template <NodeType node>

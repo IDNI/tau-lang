@@ -2723,6 +2723,7 @@ TEST_SUITE("tree builder wrappers") {
 			== tau::build_variable(std::string("v"), ty) );
 		CHECK( tau::build_bf_variable(vn, ty)
 			== tau::build_bf_variable(std::string("v"), ty) );
+		const fresh_name_scope<node_t> names;
 		tref f1 = tau::build_variable(ty);
 		tref f2 = tau::build_variable(ty);
 		CHECK( f1 != f2 );
@@ -2736,6 +2737,42 @@ TEST_SUITE("tree builder wrappers") {
 		CHECK( tau::get(io).is(tau::variable) );
 		CHECK( tau::get(io)[0].is(tau::io_var) );
 		CHECK( get_var_name<node_t>(io) == "i3" );
+	}
+
+	// The names follow from the formulas of the scope alone, not from what
+	// was named before.
+	TEST_CASE("fresh_name_scope") {
+		const size_t ty = tau_type_id<node_t>();
+		auto next = [&] {
+			return get_var_name<node_t>(tau::build_variable(ty)); };
+		{
+			const fresh_name_scope<node_t> names;
+			CHECK( next() == "_X0" );
+			CHECK( next() == "_X1" );
+			{
+				const fresh_name_scope<node_t> inner;
+				CHECK( next() == "_X0" );
+			}
+			CHECK( next() == "_X2" );
+		}
+		const fresh_name_scope<node_t> names;
+		CHECK( next() == "_X0" );
+	}
+
+	TEST_CASE("fresh_name_scope: past the names of its formulas") {
+		const size_t ty = tau_type_id<node_t>();
+		auto eq0 = [&](const std::string& name) {
+			return tau::build_bf_eq_0(tau::build_bf_variable(name, ty)); };
+		auto first = [&](const trefs& fms) {
+			const fresh_name_scope<node_t> names(fms);
+			return get_var_name<node_t>(tau::build_variable(ty));
+		};
+		CHECK( first({ eq0("_X7") }) == "_X8" );
+		CHECK( first({ eq0("_X7"), nullptr, eq0("_X11"), eq0("_X3") })
+			== "_X12" );
+		// names of other families
+		CHECK( first({ eq0("X7"), eq0("_X"), eq0("_X7a"), eq0("7") })
+			== "_X0" );
 	}
 
 	TEST_CASE("stream builders") {

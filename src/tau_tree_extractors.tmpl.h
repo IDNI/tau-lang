@@ -7676,8 +7676,11 @@ result<tref> shift_forward_references(tref fm) {
 				TAU_TRY([[maybe_unused]] tref z,
 					start_reads_at_zero<node>(c, stated));
 			}
+			// in the order of their text, which the messages follow
+			trefs in_order(zero.begin(), zero.end());
+			std::ranges::sort(in_order, tau::subtree_less);
 			subtree_map<node, tref> m;
-			for (tref w : zero) {
+			for (tref w : in_order) {
 				const marking_scope by(played.contains(w) ? marking::run : marked_for);
 				TAU_TRY(tref z, start_reads_at_zero<node>(w, stated,
 					marked.contains(w)));

@@ -985,8 +985,6 @@ result<tref> bf_reduced_dnf(tref fm, bool make_paths_disjoint) {
 	}
 #ifdef TAU_CACHE
 	cache.emplace(std::make_pair(fm, make_paths_disjoint), reduced_dnf);
-	cache.emplace(std::make_pair(reduced_dnf, make_paths_disjoint),
-								reduced_dnf);
 #endif //TAU_CACHE
 	return r.with_value(trace(reduced_dnf));
 }

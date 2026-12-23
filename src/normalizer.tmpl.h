@@ -380,8 +380,6 @@ result<tref> normalize(tref form) {
 #ifdef TAU_CACHE
 	cache.emplace(cache_key, result);
 	keep_messages_for_hits(report_cache, cache_key, r.report());
-	cache.emplace(form, result); // the intermediate is a valid key too
-	keep_messages_for_hits(report_cache, form, r.report());
 #endif // TAU_CACHE
 	LOG_TRACE << "normalize/result: " << LOG_FM(result);
 	return r.with_assert_check_value(result);
@@ -1006,7 +1004,6 @@ result<tref> normalize_non_temp(tref fm) {
 	if (!undecided) {
 		cache.emplace(fm, result);
 		keep_messages_for_hits(report_cache, fm, r.report());
-		cache.emplace(result, result);
 	}
 #endif // TAU_CACHE
 	LOG_TRACE << "normalize_non_temp/result: " << LOG_FM(result);
@@ -1320,7 +1317,8 @@ tref existential_closure(tref n, bool close_constants = true) {
 				return tau::get(m).is(tau::bf)
 					&& tau::subtree_equals(tau::trim(m), v); }))
 				type = tau::get(b).get_ba_type();
-		tref var = tau::build_variable(type);
+		// a name no source can write
+		tref var = tau::build_variable("_" + tau::get(v).get_string(), type);
 		fresh.emplace(v, var);
 		vars.push_back(var);
 	}
@@ -4665,6 +4663,11 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	// the value the decision reads.
 	use_hooks_guard<node> hooks_on(true);
 	form = tau::reget(form);
+	// the arguments of the templates (with_fresh_args) are named apart
+	trefs named{ form, fallback };
+	for (const auto& [head, body] : defs.rec_relations)
+		named.insert(named.end(), { head->get(), body->get() });
+	const fresh_name_scope<node> names(named);
 	// Only the rules the call reaches decide it: another relation's rule
 	// would move the first index the search takes.
 	const rr<node> nso_rr = call_sig

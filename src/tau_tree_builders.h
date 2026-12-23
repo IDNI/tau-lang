@@ -304,8 +304,33 @@ template <NodeType node> tref build_variable(tref var_name_node, size_t type_id)
 /** @brief Build a typed variable from @p name. */
 template <NodeType node> tref build_variable(const std::string& name, size_t type_id);
 /**
- * @brief Build a typed variable with a fresh name `_X<n>`, from a global
- * counter (not thread-safe).
+ * @brief The place where `build_variable(type_id)` takes its fresh names from.
+ *
+ * While the innermost scope lives, the names are `_X<n>` with n counted from
+ * the first number no `_X<n>` of @p fms, the formulas the names are put into,
+ * reaches. The name of a node decides its hash and with it the order of the
+ * formulas that hold it, so a name must follow from those formulas alone, not
+ * from what the process has named before (docs/design/same_answer.md). No
+ * variable can be written with such a name. A scope covers all the work whose
+ * names meet in one formula; a scope inside it counts from its own formulas,
+ * so what is made there must not keep its names free. Not thread-safe.
+ */
+template <NodeType node>
+class fresh_name_scope {
+public:
+	explicit fresh_name_scope(const trefs& fms = {});
+	~fresh_name_scope();
+	fresh_name_scope(const fresh_name_scope&) = delete;
+	fresh_name_scope& operator=(const fresh_name_scope&) = delete;
+	/// The next name; a scope must live (asserted).
+	static std::string next_name();
+private:
+	static std::optional<uint64_t>& next();
+	std::optional<uint64_t> outer;
+};
+/**
+ * @brief Build a typed variable with a fresh name `_X<n>`, the next of the
+ * innermost `fresh_name_scope`.
  */
 template <NodeType node> tref build_variable(size_t type_id);
 /** @brief Build a bf-level variable with name node. */

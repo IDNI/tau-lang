@@ -1190,25 +1190,6 @@ tref build_prev_flag_on_lookback(tref io_var_node,
 
 /**
  * @internal
- * @brief The flag-stream numbering counter used by `transform_ctn_to_streams`.
- *
- * Held in one place, per node type, instead of as a function-local `static`
- * inside `transform_ctn_to_streams`: callers reset it explicitly via that
- * function's `reset_ctn_id` argument, and tests can inspect or reset it
- * directly. Process-global, and therefore single-thread only, like the rest
- * of this subsystem.
- * @tparam node Tree node type.
- * @return Reference to the counter for @p node.
- * @endinternal
- */
-template <NodeType node>
-size_t& ctn_flag_counter() {
-	static size_t ctn_id = 0;
-	return ctn_id;
-}
-
-/**
- * @internal
  * @brief Replace every constant-time constraint (e.g. `t <= 3`) in @p fm
  * with a fresh Boolean flag output stream, plus the recurrence rules and
  * initial conditions needed for that flag to track the constraint over
@@ -1224,8 +1205,10 @@ size_t& ctn_flag_counter() {
  * reach at least `start_time + lookback`.
  * @param start_time Time step at which the run begins (used to seed
  * initial conditions).
- * @param reset_ctn_id When `true`, resets the flag-numbering counter
- * (`ctn_flag_counter`) back to `0` before processing @p fm.
+ * @param next_flag The number of the first flag introduced here, and on
+ * return the first one not taken. The caller counts through the parts of one
+ * formula, so that two of them share no flag and the names follow from the
+ * formula alone.
  * @return A result carrying `fm` with each constraint replaced by
  * `_fK[t] = 1` for a fresh flag stream `_fK` (time variable as in the
  * constraint), or `fm` unchanged if it contains no constraints. A failed
@@ -1246,7 +1229,7 @@ size_t& ctn_flag_counter() {
 template <NodeType node>
 result<tref> transform_ctn_to_streams(tref fm, tref& flag_initials,
 	tref& flag_rules, const int_t lookback, const int_t start_time,
-	const bool reset_ctn_id)
+	size_t& next_flag)
 {
 	using tau = tree<node>;
 	result<tref> r;
@@ -1265,15 +1248,11 @@ result<tref> transform_ctn_to_streams(tref fm, tref& flag_initials,
 	};
 	flag_initials = tau::_T();
 	subtree_map<node, tref> changes;
-	// The flag counter is owned by the caller (see ctn_flag_counter) so that
-	// different parts of one formula can be transformed independently.
-	size_t& ctn_id = ctn_flag_counter<node>();
-	if (reset_ctn_id) ctn_id = 0;
 	for (tref ctn : tau::get(fm).select_top(is<node, tau::constraint>)) {
 		const auto& ct = tau::get(ctn);
 		std::string ctnvar = tau::get(
 			ct.find_top(is<node, tau::ctnvar>)).get_string();
-		std::stringstream ss; ss << "_f" << ctn_id++;
+		std::stringstream ss; ss << "_f" << next_flag++;
 		tref var = tau::build_var_name(ss.str());
 		size_t flag_type = get_ba_type_id<node>(bool_carrier_type<node>());
 		tref flag_iovar = tau::trim(
@@ -1802,10 +1781,11 @@ int_t last_fixed_input(tref fm) {
 // back, and there the constraint is a flag stream, as those of the body are
 // (transform_ctn_to_streams): the rule of the flag reads the step before too. A part
 // that looks no step back keeps the constraint, since with a lookback of one it
-// would first be asked at step 1, and with it each part beside it.
+// would first be asked at step 1, and with it each part beside it. The flag has the
+// number @p next_flag, past those of the body.
 template <NodeType node>
 result<tref> asked_from_time_point(tref fm, const int_t from,
-	const int_t lookback, const int_t start_time)
+	const int_t lookback, const int_t start_time, size_t next_flag)
 {
 	using tau = tree<node>;
 	result<tref> r;
@@ -1814,7 +1794,7 @@ result<tref> asked_from_time_point(tref fm, const int_t from,
 	if (lookback == 0) return r.with_value(fm);
 	tref initials = tau::_T(), rules = tau::_T();
 	TAU_TRY(fm, transform_ctn_to_streams<node>(fm, initials, rules, lookback,
-		start_time, false));
+		start_time, next_flag));
 	return r.with_value(tau::build_wff_and(fm,
 		tau::build_wff_and(rules, initials)));
 }
@@ -1920,8 +1900,9 @@ result<tref> always_to_unbounded_continuation(tref fm,
 	trefs io_vars = tau::get(fm).select_top(is_child<node, tau::io_var>);
 	int_t lookback = std::max(get_max_shift<node>(io_vars), warm_up);
 	tref flag_initials = tau::_T(), flag_rules = tau::_T();
+	size_t next_flag = 0;
 	TAU_TRY(tref transformed_fm, transform_ctn_to_streams<node>(
-		fm, flag_initials, flag_rules, lookback, start_time, true));
+		fm, flag_initials, flag_rules, lookback, start_time, next_flag));
 	if (lookback == 0 && fm != transformed_fm)
 		transformed_fm = shift_io_vars_in_fm<node>(transformed_fm,
 			tau::get(transformed_fm).select_top(
@@ -2027,7 +2008,7 @@ result<tref> always_to_unbounded_continuation(tref fm,
 	// the run holds.
 	if (exact_from > s) {
 		TAU_TRY(ubd_ctn, asked_from_time_point<node>(ubd_ctn, exact_from,
-			lookback, start_time));
+			lookback, start_time, next_flag));
 	}
 	TAU_TRY(auto normed_result, normalize_non_temp<node>(
 		conjunct_with_run ? tau::build_wff_and(ubd_ctn, run) : ubd_ctn));
@@ -2252,8 +2233,9 @@ result<tref> early_instances_of_sometimes(tref smt, const int_t st_lookback,
  * @tparam node Tree node type.
  * @param fm Normalized Tau DNF clause, possibly containing `always` and/or
  * `sometimes` sub-formulas.
- * @param reset_ctn_stream Forwarded to `transform_ctn_to_streams` for each
- * `sometimes` clause, to reset the flag-numbering counter.
+ * @param next_flag The number of the first flag of a time constraint
+ * introduced here (`transform_ctn_to_streams`): past those the always part of
+ * @p fm holds already.
  * @param start_time Time step at which execution begins.
  * @param aw_warm_up Lookback of the always part as written, when @p fm
  * carries its unbounded continuation instead, whose lookback can be
@@ -2285,7 +2267,7 @@ result<tref> early_instances_of_sometimes(tref smt, const int_t st_lookback,
 // Assumes single normalized Tau DNF clause
 template <NodeType node>
 result<std::pair<tref, int_t>> transform_to_eventual_variables(tref fm,
-	bool reset_ctn_stream, const int_t start_time,
+	size_t next_flag, const int_t start_time,
 	const int_t aw_warm_up = 0)
 {
 	using tau = tree<node>;
@@ -2335,8 +2317,7 @@ result<std::pair<tref, int_t>> transform_to_eventual_variables(tref fm,
 		tref ctn_initials = tau::_T(), ctn_assm = tau::_T();
 		TAU_TRY(tref transformed_smt, transform_ctn_to_streams<node>(
 			smt_fms[n], ctn_initials, ctn_assm,
-			flag_lookback, start_time,
-			reset_ctn_stream && n == 0));
+			flag_lookback, start_time, next_flag));
 		smt_fms[n] = transformed_smt;
 		st_io_vars = tau::get(smt_fms[n])
 				.select_top(is_child<node, tau::io_var>);
@@ -3430,8 +3411,12 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 				"continuation: " << LOG_FM(ubd_aw_fm);
 			auto ubd_fm = rewriter::replace<node>(fm, aw_fm,
 						tau::build_wff_always(ubd_aw_fm));
+			// the continuation holds a flag for each time constraint of
+			// the always part and at most one more (asked_from_time_point)
+			const size_t flags = tau::get(aw_fm).select_top(
+				is<node, tau::constraint>).size() + 1;
 			TAU_TRY(ev_t, transform_to_eventual_variables<node>(ubd_fm,
-					false, start_time, aw_warm_up));
+					flags, start_time, aw_warm_up));
 			// Check if there is a sometimes present
 			if (ev_t.first == ubd_fm) {
 				tref res = elim_aw(ubd_fm);
@@ -3440,12 +3425,6 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 				LOG_TRACE << "transform_to_execution/res: "
 					<< LOG_FM(res);
 #ifdef TAU_CACHE
-				// a later executable request for the continuation
-				// finds it; a value a walk answered is never keyed
-				// as a formula of its own
-				if (store_use() == continuation_use::head)
-					cache.emplace(cache_key(elim_aw(ubd_fm),
-						continuation_use::head), res);
 				r = remember(fm, res);
 #else
 				r = res;
@@ -3455,7 +3434,7 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 			}
 		} else {
 			TAU_TRY(ev_t, transform_to_eventual_variables<node>(
-							fm, true, start_time));
+							fm, 0, start_time));
 			// Check if there is a sometimes present
 			if (ev_t.first == fm) {
 				// A clause that reads no stream: one that does has an
@@ -3537,8 +3516,6 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 	res = elim_aw(res);
 	LOG_TRACE << "transform_to_execution/res: " << LOG_FM(res);
 #ifdef TAU_CACHE
-	if (store_use() == continuation_use::head)
-		cache.emplace(cache_key(res, continuation_use::head), res);
 	r = remember(fm, res);
 #else
 	r = res;

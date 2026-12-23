@@ -1557,6 +1557,7 @@ static result<tref> some_values_before_start(tref w, const trefs& before) {
 	if (!w || tau::get(w).equals_T() || tau::get(w).equals_F())
 		return r.with_value(w);
 	data_quantifier<node> dq;
+	const fresh_name_scope<node> names({ w });
 	tref q = w;
 	for (tref c : before) {
 		if (!tau::get(q).find_top([&](tref n) {

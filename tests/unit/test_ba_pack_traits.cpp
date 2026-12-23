@@ -372,7 +372,7 @@ TEST_SUITE("owner-gated folds answer for the owner and empty otherwise") {
 		// What is no constant of the type has no bits.
 		CHECK_FALSE(bits_of(type(16), pack_value_constant<node_t>(bv8, 6))
 			.has_value());
-		CHECK_FALSE(bits_of(bv8, tau::build_bf_variable(bv8)).has_value());
+		CHECK_FALSE(bits_of(bv8, tau::build_bf_variable("x", bv8)).has_value());
 		// A bare bv is finite yet has no width, so no constant has digits.
 		const size_t bare = tid(tau::get(tau::typed,
 			tau::get(node_t(tau::type, dict("bv")))));
@@ -552,7 +552,7 @@ TEST_SUITE("owner-gated folds answer for the owner and empty otherwise") {
 		CHECK(pack_order_compare<node_t>(bv8, build_bf_f_type<node_t>(bv8),
 			value(1)) == order{ -1 });
 		CHECK_FALSE(pack_order_compare<node_t>(bv8, value(3),
-			tau::build_bf_variable(bv8)).has_value());
+			tau::build_bf_variable("x", bv8)).has_value());
 		const size_t bv1 = ba_descriptor<bv, node_t>::type_id_for(1);
 		CHECK(pack_order_compare<node_t>(bv1,
 			pack_value_constant<node_t>(bv1, 1),
