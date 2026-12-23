@@ -49,7 +49,21 @@ fixpoint_verdict verdict(const char* spec, int_t start_time = 0,
 bool wins(const char* spec, int_t start_time = 0, int_t warm_up = 0) {
 	const fixpoint_verdict v = verdict(spec, start_time, warm_up);
 	CHECK_MESSAGE(v != fixpoint_verdict::not_taken, spec);
-	return v == fixpoint_verdict::realizable;
+	const bool won = v == fixpoint_verdict::realizable;
+	// exactly one of the system and the environment wins
+	if (start_time == 0 && warm_up == 0) {
+		namespace fr = fixpoint_route_detail;
+		const tref fm = prepared(spec);
+		const tref opposite = ltl_finite_routing()
+			? fr::environment_specification_over_finite_traces<node_t>(fm)
+			: fr::environment_specification<node_t>(fm);
+		const fr::infinite_traces_scope infinite;
+		const auto other = fr::play<node_t>(opposite, 0, 0, nullptr, false);
+		REQUIRE(other.has_value());
+		CHECK_MESSAGE(other.value() == (won ? fixpoint_verdict::unrealizable
+			: fixpoint_verdict::realizable), spec);
+	}
+	return won;
 }
 
 // The verdict of the strategy of @p spec, which goes to @p strategy.
@@ -174,6 +188,55 @@ TEST_SUITE("fixpoint route: verdicts") {
 		CHECK(wins("(o1[t]:sbf = 0) weak_until (i1[t]:sbf = 1)."));
 		CHECK(wins("(o1[t]:sbf = 1) release (o2[t]:sbf = i1[t]:sbf)."));
 		CHECK(!wins("(o1[t]:sbf = 1) release (i1[t]:sbf = 0)."));
+	}
+
+	// one value of a stream may be the worst, or the best, in all of its
+	// comparisons
+	TEST_CASE_FIXTURE(own_session, "a stream one value decides") {
+		CHECK(wins("always (i1[t]:sbf = 1 -> sometimes o1[t]:sbf = 1)."));
+		CHECK(wins("(always (i1[t]:sbf = 1 -> sometimes o1[t]:sbf = 1))"
+			" && (always (i1[t] != 0 -> sometimes o1[t] = 0))."));
+		CHECK(!wins("(always (i1[t]:sbf = 1 -> sometimes always"
+			" o1[t]:sbf = 1)) && (always (i1[t] != 0 -> sometimes"
+			" o1[t] = 0))."));
+		// no input is 1 and 0 at once
+		CHECK(wins("always ((i1[t]:sbf = 1 -> o1[t]:sbf = 1)"
+			" && (i1[t] = 0 -> o1[t] = 0))."));
+		CHECK(!wins("(always o1[t]:sbf = 1) && (sometimes o1[t] = 0)."));
+		// an input compared both ways
+		CHECK(wins("(always sometimes i1[t]:sbf = 1) -> (always sometimes"
+			" (i1[t] = 1 && o1[t]:sbf = 1))."));
+		CHECK(!wins("(always sometimes i1[t]:sbf = 1) && (always"
+			" (i1[t] = 1 -> sometimes o1[t]:sbf = 1))."));
+		// an input compared with an output
+		CHECK(!wins("(always (i1[t]:sbf = 1 -> sometimes o1[t]:sbf = 1))"
+			" && (always o1[t] = i1[t]')."));
+	}
+
+	// what is asked from step 1 on is not asked at step 0
+	TEST_CASE_FIXTURE(own_session, "a decided read keeps its first step") {
+		CHECK(wins("o1[0]:sbf = 1 && (always ([t > 0] ->"
+			" (i1[t-1]:sbf = 1 -> o1[t]:sbf = 0)))."));
+		CHECK(wins("(always ([t > 0] -> (i1[t-1]:sbf = 1 ->"
+			" o1[t]:sbf = 0))) && o1[0] = 1 && (always sometimes"
+			" o2[t]:sbf = 1)."));
+		CHECK(!wins("o1[1]:sbf = 1 && (always ([t > 0] ->"
+			" (i1[t-1]:sbf = 1 -> o1[t]:sbf = 0)))."));
+	}
+
+	// a game has no vertex or edge for each set of requests or goals
+	TEST_CASE_FIXTURE(own_session, "many requests and goals") {
+		std::string requests, goals;
+		for (int k = 1; k <= 8; ++k) {
+			const std::string n = std::to_string(k), join = k > 1 ? " && " : "";
+			requests += join + "(always (i" + n + "[t]:sbf = 1 -> sometimes"
+				" o1[t]:sbf = 1))";
+			goals += join + "(always sometimes o" + n + "[t]:sbf = 1)"
+				" && (always sometimes o" + n + "[t] = 0)";
+		}
+		CHECK(wins((requests + ".").c_str()));
+		CHECK(!wins((requests + " && (sometimes always o1[t] = 0).").c_str()));
+		CHECK(wins((goals + ".").c_str()));
 	}
 
 	TEST_CASE_FIXTURE(own_session, "an until that holds from some step on") {
@@ -643,6 +706,25 @@ TEST_SUITE("fixpoint route: strategies") {
 
 	// `run` takes these as written, not in the normal form of their Boolean
 	// structure
+	// The environment reads the outputs of the steps before, and each clause
+	// starts where it does in the specification: a read of the output before
+	// step 0 would let it win `G ([t > 0] -> o1[t-1] = 1)`.
+	TEST_CASE_FIXTURE(own_session, "the specification of the environment") {
+		CHECK(wins("G ([t > 0] -> o1[t-1]:bv[1] = 1)."));
+		CHECK(wins("(o1[0]:bv[1] = 0) && (G (o1[t+1]:bv[1] = 1))."));
+		CHECK(wins("G ([t > 1] -> o1[t]:bv[1] = i1[t-2]:bv[1])."));
+		CHECK(!wins("G (o1[t]:bv[1] = i1[t+1]:bv[1])."));
+		CHECK(!wins("F (o1[t]:bv[3] > i1[t]:bv[3])."));
+		CHECK(!wins("(o1[0]:bv[1] = 1) <-> (F (i1[t+1]:bv[1] = 1))."));
+		CHECK(wins("(i1[0]:bv[1] = 1) <-> (F (o1[t]:bv[1] = 1))."));
+		CHECK(!wins("G (H (i1[t]:bv[1] = 0))."));
+		CHECK(wins("G ((o1[t]:bv[1] = 1) <-> (O (i1[t]:bv[1] = 1)))."));
+		CHECK(!wins("G ([t > 0] -> ((o1[t]:bv[1] = 1)"
+			" <-> (O (F (i1[t]:bv[1] = 1)))))."));
+		CHECK(!wins("(o1[3]:bv[1] = 1) <-> (i1[4]:bv[1] = 1)."));
+		CHECK(wins("(o1[4]:bv[1] = 1) <-> (i1[4]:bv[1] = 1)."));
+	}
+
 	TEST_CASE_FIXTURE(own_session, "the formulas a run takes as written") {
 		CHECK(fixpoint_route_plays<node_t>(prepared(
 			"(always sometimes i1[t]:sbf = 1)"

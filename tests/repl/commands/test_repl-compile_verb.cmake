@@ -410,7 +410,7 @@ add_raw_repl_test(compile_verb-aiger_refuses_unrealizable
 	"d=$(mktemp -d) && printf '(G(o1[t]:bv[1] = 1)) && (F(o1[t]:bv[1] = 0))\\n' > \"$d/u.tau\" && ${TAU_RUN} gen --aiger \"$d/u.tau\"; r=$?; rm -rf \"$d\"; exit $r"
 	"unrealizable: there is no circuit" NO_FAIL_REGEX REQUIRES hostfs ltlsynt)
 
-# `--machine`: the program plays ltlsynt's verified machine of the bit game
+# `--machine`: the program plays the machine of the strategy over the bits
 # as a table and runs with no ltlsynt reachable. A delay keeps its history
 # in the machine's state,
 add_compile_machine_test(compile_verb-machine_delay

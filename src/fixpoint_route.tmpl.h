@@ -434,12 +434,13 @@ tref ready_for_finite_traces(tref fm, const size_t type) {
 	return atomic_comparisons_outside_trace<node>(fm);
 }
 
-// The type of the hidden stream in @p fm, nullopt when it does not read it.
+// The type of the hidden stream in @p fm, nullopt when the system of @p fm has
+// none.
 template <NodeType node>
 std::optional<size_t> alive_type(tref fm) {
 	using tau = tree<node>;
 	tref v = tau::get(fm).find_top([](tref n) {
-		return is_child<node, tau::io_var>(n)
+		return is_child<node, tau::io_var>(n) && !is_input_stream<node>(n)
 			&& is_ltl_guard_stream(get_var_name<node>(n)); });
 	return v ? std::optional<size_t>(find_ba_type<node>(v)) : std::nullopt;
 }
@@ -685,9 +686,8 @@ tref always_statements_from(tref fm, int_t from) {
 }
 
 // The game of @p fm as asked from @p start_time, its always statements from
-// @p warm_up steps later at the earliest, when the route takes it. An output
-// of ltlsynt asked for beside the verdict needs its call. Over finite traces
-// the game has the hidden stream that says where the trace ends. With
+// @p warm_up steps later at the earliest, when the route takes it. Over finite
+// traces the game has the hidden stream that says where the trace ends. With
 // @p step_vertices each step of a stretch that reads alike is a vertex of its
 // own, as a machine needs it. With @p won, which says who wins a game, a game
 // that takes long to make is left for one with the same winner, where every
@@ -707,7 +707,7 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 		return std::move(r).with_value(std::nullopt);
 	};
 	if (!ltl_fixpoint_route_param || start_time < 0
-		|| !fm || !tau::get(fm).is(tau::wff) || ltlsynt_outputs_asked())
+		|| !fm || !tau::get(fm).is(tau::wff))
 			return r.with_value(std::nullopt);
 	const bool finite = ltl_finite_routing();
 	if (finite && start_time > 0)
@@ -839,10 +839,11 @@ void reject_game(result<T>& r, const char* why, tref fm, report&& tried) {
 
 // Plays the game of @p fm. With @p strategy, a verdict of realizable comes
 // with the strategy there; with @p needs_machine too, with one that has a
-// machine.
+// machine. @p played receives the game.
 template <NodeType node>
 result<fixpoint_verdict> play(tref fm, int_t start_time, int_t warm_up,
-	std::shared_ptr<data_game_strategy<node>>* strategy, bool needs_machine)
+	std::shared_ptr<data_game_strategy<node>>* strategy, bool needs_machine,
+	std::optional<game<node>>* played = nullptr)
 {
 	result<fixpoint_verdict> r;
 	std::optional<report> undecided;
@@ -877,6 +878,7 @@ result<fixpoint_verdict> play(tref fm, int_t start_time, int_t warm_up,
 	}
 	const auto g = r.merge_take(std::move(made)).value();
 	if (!g) return r.with_value(fixpoint_verdict::not_taken);
+	if (played) *played = g;
 	const infinite_traces_scope infinite;
 	auto _s = r.open("fixpoint_route");
 	ltl_verdict_scope verdict_scope;
@@ -896,9 +898,9 @@ result<fixpoint_verdict> play(tref fm, int_t start_time, int_t warm_up,
 		count_ltl_route("direct fixpoints");
 		return r.with_value(fixpoint_verdict::unrealizable);
 	}
-	const bool played = !strategy
+	const bool playable = !strategy
 		|| (*strategy && (!needs_machine || (*strategy)->view));
-	if (v == data_game_verdict::realizable && played) {
+	if (v == data_game_verdict::realizable && playable) {
 		count_ltl_route("direct fixpoints");
 		return r.with_value(fixpoint_verdict::realizable);
 	}
@@ -972,6 +974,337 @@ bool every_game_made(const trefs& games, int_t start_time = 0,
 	});
 }
 
+// The io variable @p v read @p later steps later (`x[t-k]` as `x[t-k+later]`,
+// `x[n]` as `x[n+later]`), as a stream of the other player.
+template <NodeType node>
+tref read_by_other_player(tref v, int_t later) {
+	using tau = tree<node>;
+	const auto& at = tau::get(io_var_node<node>(v))[1][0];
+	tref offset;
+	if (is_io_initial<node>(v))
+		offset = tau::get_integer(get_io_time_point<node>(v) + later);
+	else {
+		const bool shifted = at.is(tau::shift) || at.is(tau::fwd_shift);
+		const tref t = shifted ? at.first() : at.get();
+		const int_t k = forward_offset<node>(v)
+			- get_io_var_shift<node>(v) + later;
+		offset = k == 0 ? t : tau::get(k > 0 ? tau::fwd_shift
+			: tau::shift, t, tau::get_num(
+				static_cast<size_t>(k > 0 ? k : -k)));
+	}
+	return tau::trim(build_io_var_at<node>(is_input_stream<node>(v)
+			? node::output_variable() : node::input_variable(),
+		build_var_name<node>(get_var_name<node>(v)), offset,
+		find_ba_type<node>(v)));
+}
+
+// @p fm with the inputs and the outputs swapped, each input read
+// @p inputs_later steps later and each output @p outputs_later.
+template <NodeType node>
+tref swap_players(tref fm, int_t inputs_later, int_t outputs_later) {
+	using tau = tree<node>;
+	use_hooks_guard<node> hooks_off(false);
+	subtree_map<node, tref> m;
+	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
+		m[v] = read_by_other_player<node>(v, is_input_stream<node>(v)
+			? inputs_later : outputs_later);
+	return m.empty() ? fm : rewriter::replace<node>(fm, m);
+}
+
+// The specification of the environment against a clause @p fm asked at step
+// @p from: the negation of @p fm with the players swapped. The environment
+// picks the inputs of a step before it sees the outputs of that step, and a
+// system reads the inputs of a step before it picks its outputs, so the outputs
+// of @p fm come one step later: `o1[n]` is the input `o1[n+1]` here, and
+// `i1[n]` the output `i1[n]`. What @p fm says of step t is asked at step t+1,
+// where all it reads is known.
+template <NodeType node>
+tref environment_clause(tref fm, int_t from) {
+	using tau = tree<node>;
+	const auto& t = tau::get(fm);
+	const bool always = t.child_is(tau::wff_always);
+	const bool statement = always || t.child_is(tau::wff_sometimes);
+	auto later = [](tref x) {
+		return swap_players<node>(keep_past_ranges<node>(
+			delay_part<node>(x, 1), 1, "t"), 0, 1);
+	};
+	tref no = tau::build_wff_neg(later(statement ? t[0].first() : fm));
+	tref time = tau::get(tau::ctnvar, "t");
+	tref start = tau::get_num(static_cast<uint64_t>(from) + 1);
+	if (t.child_is(tau::wff_sometimes)) return tau::build_wff_always(
+		tau::build_wff_or(tau::build_wff_ctn_lt(time, start), no));
+	return tau::build_wff_sometimes(tau::build_wff_and(always
+		? tau::build_wff_ctn_gteq(time, start)
+		: tau::build_wff_ctn_eq(time, start), no));
+}
+
+// The specification of the environment against @p fm, asked from step 0, each
+// clause at its own start (environment_clause). Over finite traces the clauses
+// are those of the @p reading.
+template <NodeType node>
+tref environment_specification(tref fm,
+	fixpoint_reading<written_formulas<node>>* reading = nullptr)
+{
+	using tau = tree<node>;
+	const auto& t = tau::get(fm);
+	if (t.child_is(tau::wff_parenthesis))
+		return environment_specification<node>(t[0].first(), reading);
+	trefs of;
+	if (t.child_is(tau::wff_and) || t.child_is(tau::wff_or)) {
+		for (tref c : t[0].get_children())
+			of.push_back(environment_specification<node>(c, reading));
+		return t.child_is(tau::wff_and) ? tau::build_wff_or(of)
+			: tau::build_wff_and(of);
+	}
+	if (!reading) return environment_clause<node>(fm,
+		skeleton_clause_start<node>(fm));
+	for (const auto& c : reading->clauses(fm))
+		of.push_back(environment_clause<node>(c.formula, c.start));
+	return tau::build_wff_or(of);
+}
+
+// The same over finite traces, as a specification over infinite ones. The
+// system of @p fm also says where the trace ends, with the hidden stream, an
+// input here; one that does not end it has lost.
+template <NodeType node>
+tref environment_specification_over_finite_traces(tref fm) {
+	using tau = tree<node>;
+	const bool_carrier_scope<node> carrier(fm);
+	const auto guards = alive_type<node>(fm);
+	const size_t type = guards ? *guards
+		: get_ba_type_id<node>(bool_carrier_type<node>());
+	fm = ready_for_finite_traces<node>(fm, type);
+	written_formulas<node> formulas(0, type);
+	fixpoint_reading<written_formulas<node>> reading(formulas, true);
+	const auto trace = reading.trace();
+	return tau::build_wff_or(
+		environment_clause<node>(trace.formula, trace.start),
+		environment_specification<node>(fm, &reading));
+}
+
+// What each proposition of the machine @p m stands for and what @p m takes
+// the values before step 0 to be, as text, each formula through @p written.
+template <NodeType node>
+std::pair<ltlsynt_legend, std::vector<std::string>> machine_legend(
+	const ltl_aba_solution<node>& m, const std::function<tref(tref)>& written)
+{
+	std::pair<ltlsynt_legend, std::vector<std::string>> out;
+	for (const auto& [atom, prop] : m.atoms)
+		out.first.emplace_back(prop, atom_text<node>(written(atom)));
+	for (tref h : m.history)
+		out.second.push_back(atom_text<node>(written(h)));
+	return out;
+}
+
+// The machine @p m in HOA, spelled as ltlsynt spells a strategy, with the
+// lines @p headers among its headers.
+template <NodeType node>
+std::string machine_hoa(const ltl_aba_solution<node>& m,
+	const std::string& headers = {})
+{
+	const auto& a = m.aut;
+	std::ostringstream out;
+	out << "HOA: v1\nStates: " << a.num_states << "\nStart: "
+		<< a.initial_state << "\nAP: " << a.aps.size();
+	for (const auto& p : a.aps) out << " \"" << p << "\"";
+	out << "\nacc-name: all\nAcceptance: 0 t\n"
+		"properties: trans-labels explicit-labels state-acc\n"
+		"controllable-AP:";
+	// the propositions of the inputs come first
+	for (size_t i = m.input_props.size(); i < a.aps.size(); ++i)
+		out << " " << i;
+	out << "\n" << headers << "--BODY--\n";
+	for (size_t q = 0; q < a.edges.size(); ++q) {
+		out << "State: " << q << "\n";
+		for (const auto& e : a.edges[q])
+			out << "[" << e.guard_label << "] " << e.dst << "\n";
+	}
+	out << "--END--\n";
+	return out.str();
+}
+
+// A strategy to export: its machine in HOA. A header `tau-atom:` gives the
+// comparison each proposition stands for, and `tau-before-start:` a value the
+// machine takes for a step before step 0; HOA leaves headers that start with
+// a small letter to the tool that writes them.
+template <NodeType node>
+std::string exported_strategy(const ltl_aba_solution<node>& m) {
+	auto quoted = [](const std::string& s) {
+		std::string q = "\"";
+		for (char c : s) {
+			if (c == '"' || c == '\\') q += '\\';
+			q += c;
+		}
+		return q + "\"";
+	};
+	const auto [atoms, before] = machine_legend<node>(m,
+		[](tref x) { return x; });
+	std::string headers;
+	for (const auto& [prop, text] : atoms)
+		headers += "tau-atom: " + quoted(prop) + " " + quoted(text) + "\n";
+	for (const auto& text : before)
+		headers += "tau-before-start: " + quoted(text) + "\n";
+	return machine_hoa<node>(m, headers);
+}
+
+// Shows the environment's strategy against @p fm, which is unrealizable: by
+// determinacy it is a winning strategy for the specification of the
+// environment, and the route plays that game. Where it gives none the reason
+// takes its place, so that `ltl-witness` and `explain` never go silent.
+template <NodeType node>
+result<void> tell_counter_strategy(tref fm, int_t start_time, int_t warm_up) {
+	using tau = tree<node>;
+	result<void> r;
+	static const std::string head =
+		"=== ENV COUNTER-STRATEGY (UNREAL witness) ===\n";
+	auto none = [&](const std::string& why) {
+		env_counter_strategy_print(head + "none: " + why + "\n", false);
+		report_env_counter_strategy(r.report(), false, why);
+		return std::move(r).with_value();
+	};
+	const use_hooks_guard<node> hooks_off(false);
+	TAU_TRY(fm, eliminate_quantifiers_over_time<node>(fm));
+	const trefs streams = tau::get(fm).select_top(
+		is_child<node, tau::io_var>);
+	if (std::ranges::none_of(streams, is_input_stream<node>)) {
+		env_counter_strategy_print(head + "any inputs: the specification "
+			"is unsatisfiable\n", true);
+		report_counter_strategy_of_no_model(r.report());
+		return r.with_value();
+	}
+	if (start_time > 0 || warm_up > 0 || ltl_played_from_later_step)
+		return none("the specification is asked from a later step than 0");
+	if (!ltl_finite_routing() && alive_type<node>(fm))
+		return none("the specification was read over finite traces");
+	if (tau::get(fm).find_top(is_uconst<node>))
+		return none("the system chooses the uninterpreted constants of the "
+			"specification, and what the environment plays depends on them");
+	if (has_program_set_stream<node>(fm))
+		return none("the specification is a set of programs, whose hidden "
+			"streams have values the system chooses before step 0");
+	if (last_fixed_step<node>(fm) >= std::numeric_limits<int_t>::max() - 1)
+		return none("the game needs a step past the last one");
+	tref other = ltl_finite_routing()
+		? environment_specification_over_finite_traces<node>(fm)
+		: environment_specification<node>(fm);
+	const infinite_traces_scope infinite;
+	LOG_DEBUG << "Specification of the environment: " << LOG_FM(other);
+	std::shared_ptr<data_game_strategy<node>> strategy;
+	TAU_TRY(const fixpoint_verdict v,
+		play<node>(other, 0, 0, &strategy, true));
+	if (v == fixpoint_verdict::unrealizable)
+		return r.with_error(code::internal_error, "internal error: the "
+			"system wins neither the game of the specification nor the "
+			"environment the game against it",
+			{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
+	if (v != fixpoint_verdict::realizable || !strategy || !strategy->view)
+		return none("the data game gives no finite machine that plays the "
+			"environment against this specification");
+	// an input of the environment's game is an output one step later
+	const auto [atoms, before] = machine_legend<node>(*strategy->view,
+		[](tref x) { return swap_players<node>(x, -1, 0); });
+	std::string text;
+	for (const auto& [prop, atom] : atoms)
+		text += "  " + prop + " := " + atom + "\n";
+	for (const auto& b : before) text += "  before step 0: " + b + "\n";
+	text += machine_hoa<node>(*strategy->view);
+	env_counter_strategy_print(head + text + "\n", true);
+	report_env_counter_strategy(r.report(), true, text);
+	return r.with_value();
+}
+
+// Exports the strategies @p machines of a verdict realizable: at once, or
+// with the decision around it (strategy_export_scope).
+inline void export_machines(report& rep, std::vector<std::string>&& machines) {
+	if (ltl_strategy_export_depth == 0) {
+		export_strategies(rep, machines);
+		return;
+	}
+	for (auto& m : machines)
+		ltl_pending_strategy_exports.push_back(std::move(m));
+}
+
+// What a report says of a realizable part whose strategy has no machine.
+inline constexpr std::string_view strategy_without_machine =
+	"the strategy is not exported: it has no finite machine";
+
+// The label @p n of an edge, its atoms by the names @p name_of gives them.
+template <NodeType node>
+std::string label_text(tref n, const subtree_map<node, std::string>& name_of,
+	bool inside = false)
+{
+	using tau = tree<node>;
+	const auto& t = tau::get(n);
+	if (t.equals_T()) return "T";
+	if (t.equals_F()) return "F";
+	if (auto it = name_of.find(n); it != name_of.end()) return it->second;
+	if (t.child_is(tau::wff_parenthesis))
+		return label_text<node>(t[0].first(), name_of, inside);
+	if (t.child_is(tau::wff_neg))
+		return "!" + label_text<node>(t[0].first(), name_of, true);
+	const char* between = t.child_is(tau::wff_and) ? " && "
+		: t.child_is(tau::wff_or) ? " || " : " <-> ";
+	std::string out;
+	for (tref c : t[0].get_children())
+		out += (out.empty() ? "" : between)
+			+ label_text<node>(c, name_of, true);
+	return inside ? "(" + out + ")" : out;
+}
+
+// Prints the game @p g.
+template <NodeType node>
+void print_game(const game<node>& g, std::ostream& out) {
+	subtree_map<node, std::string> name_of;
+	out << "\nData atoms (" << g.atoms.size() << "):\n";
+	for (const auto& [atom, name] : g.atoms) {
+		name_of.emplace(atom, name);
+		out << "  " << name << "  :=  " << atom_text<node>(atom) << "\n";
+	}
+	const auto& v = g.arena.v;
+	out << "\nGame: " << v.size() << " positions, the play starts at "
+		<< g.arena.init << "\nThe environment moves by the inputs, the system "
+		"by the outputs. The system wins a\nplay when the highest priority "
+		"met again and again is odd.\n";
+	for (size_t i = 0; i < v.size(); ++i) {
+		out << "  position " << i;
+		if (i == reduced_arena::system_wins) {
+			out << ": the system has won\n";
+			continue;
+		}
+		if (i == reduced_arena::environment_wins) {
+			out << ": the environment has won\n";
+			continue;
+		}
+		out << (v[i].owner == 1 ? ", system" : ", environment")
+			<< ", priority " << v[i].priority << ":\n";
+		for (const auto& e : v[i].edges)
+			out << "    --[" << label_text<node>(e.label, name_of)
+				<< "]--> " << e.dst << "\n";
+	}
+}
+
+// Prints the machine @p m of a winning strategy.
+template <NodeType node>
+void print_machine(const ltl_aba_solution<node>& m, std::ostream& out) {
+	const auto [atoms, before] = machine_legend<node>(m,
+		[](tref x) { return x; });
+	out << "\nStrategy: " << m.aut.num_states << " state(s), initial state "
+		<< m.aut.initial_state << "\n";
+	for (const auto& [prop, text] : atoms)
+		out << "  " << prop << "  :=  " << text << "\n";
+	for (const auto& text : before)
+		out << "  before step 0: " << text << "\n";
+	for (size_t i = 0; i < m.aut.aps.size(); ++i)
+		out << (i ? ", " : "  the guards number them: ") << i << " is "
+			<< m.aut.aps[i];
+	if (!m.aut.aps.empty()) out << "\n";
+	for (size_t q = 0; q < m.aut.edges.size(); ++q) {
+		out << "  state " << q << ":\n";
+		for (const auto& e : m.aut.edges[q])
+			out << "    --[" << e.guard_label << "]--> " << e.dst << "\n";
+	}
+}
+
 inline const char* verdict_text(fixpoint_verdict v) {
 	return v == fixpoint_verdict::realizable ? "T"
 		: v == fixpoint_verdict::unrealizable ? "F" : "not taken";
@@ -995,7 +1328,7 @@ bool fixpoint_route_plays(tref fm) {
 /** @internal @copydoc fixpoint_route_realizable @endinternal */
 template <NodeType node>
 result<fixpoint_verdict> fixpoint_route_realizable(tref fm,
-	int_t start_time, int_t warm_up)
+	int_t start_time, int_t warm_up, bool output)
 {
 	result<fixpoint_verdict> r;
 	LOG_TRACE << "fixpoint_route_realizable/fm: " << LOG_FM(fm);
@@ -1010,12 +1343,35 @@ result<fixpoint_verdict> fixpoint_route_realizable(tref fm,
 		if (!fr::every_game_made<node>(games, start_time, warm_up))
 			v = fixpoint_verdict::not_taken;
 	}
+	// a decision around this one keeps them until it has its verdict
+	const bool exported = strategy_export_asked()
+		&& (output || ltl_strategy_export_depth > 0);
+	const bool told = counter_strategy_asked()
+		&& (output || ltl_witness_held);
+	std::vector<std::string> machines;
 	// the conjunction is realizable exactly when every part is
 	for (tref part : games) {
 		if (v != fixpoint_verdict::realizable) break;
-		TAU_TRY(v, fr::play<node>(part, start_time, warm_up, nullptr,
-			false));
+		std::shared_ptr<data_game_strategy<node>> strategy;
+		TAU_TRY(v, fr::play<node>(part, start_time, warm_up,
+			exported ? &strategy : nullptr, exported));
+		// the verdict does not need the machine asked for beside it
+		if (exported && v == fixpoint_verdict::not_taken) {
+			strategy = nullptr;
+			TAU_TRY(v, fr::play<node>(part, start_time, warm_up, nullptr,
+				false));
+			if (v == fixpoint_verdict::realizable)
+				r.warning(fr::strategy_without_machine);
+		}
+		if (strategy && strategy->view)
+			machines.push_back(fr::exported_strategy<node>(
+				*strategy->view));
+		if (v == fixpoint_verdict::unrealizable && told)
+			TAU_TRY_VOID(fr::tell_counter_strategy<node>(part, start_time,
+				warm_up));
 	}
+	if (v == fixpoint_verdict::realizable)
+		fr::export_machines(r.report(), std::move(machines));
 	if (games.size() > 1 && v != fixpoint_verdict::not_taken)
 		r.report().count("ltl_compositional_parts", games.size());
 	LOG_TRACE << "fixpoint_route_realizable/result: "
@@ -1032,11 +1388,57 @@ result<fixpoint_verdict> fixpoint_route_strategy(tref fm,
 	LOG_TRACE << "fixpoint_route_strategy/fm: " << LOG_FM(fm);
 	strategy = nullptr;
 	if (ltl_finite_routing()) return r.with_value(fixpoint_verdict::not_taken);
-	TAU_TRY(const fixpoint_verdict v, fixpoint_route_detail::play<node>(fm,
+	namespace fr = fixpoint_route_detail;
+	TAU_TRY(const fixpoint_verdict v, fr::play<node>(fm,
 		0, 0, &strategy, needs_machine));
+	if (v == fixpoint_verdict::unrealizable && counter_strategy_asked())
+		TAU_TRY_VOID(fr::tell_counter_strategy<node>(fm, 0, 0));
+	if (v == fixpoint_verdict::realizable && strategy_export_asked()) {
+		if (strategy->view) fr::export_machines(r.report(),
+			{ fr::exported_strategy<node>(*strategy->view) });
+		else r.warning(fr::strategy_without_machine);
+	}
 	LOG_TRACE << "fixpoint_route_strategy/result: "
 		<< fixpoint_route_detail::verdict_text(v);
 	return r.with_value(v);
+}
+
+/** @internal @copydoc fixpoint_route_trace @endinternal */
+template <NodeType node>
+result<bool> fixpoint_route_trace(tref fm, std::ostream& out) {
+	result<bool> r;
+	LOG_TRACE << "fixpoint_route_trace/fm: " << LOG_FM(fm);
+	namespace fr = fixpoint_route_detail;
+	const trefs games = fr::games_of<node>(fm);
+	const ltl_part_scope parts(games.size() > 1);
+	bool traced = games.size() == 1 || fr::every_game_made<node>(games);
+	std::ostringstream text;
+	for (size_t i = 0; traced && i < games.size(); ++i) {
+		if (games.size() > 1)
+			text << (i ? "\n" : "") << "Part " << i + 1 << " of "
+				<< games.size() << ", which share no output: "
+				<< tree<node>::get(games[i]).to_str() << "\n";
+		std::optional<fr::game<node>> played;
+		std::shared_ptr<data_game_strategy<node>> strategy;
+		TAU_TRY(fixpoint_verdict v, fr::play<node>(games[i], 0, 0,
+			&strategy, true, &played));
+		if (played && v == fixpoint_verdict::not_taken) {
+			strategy = nullptr;
+			TAU_TRY(v, fr::play<node>(games[i], 0, 0, nullptr, false));
+		}
+		traced = played && v != fixpoint_verdict::not_taken;
+		if (!traced) break;
+		fr::print_game<node>(*played, text);
+		if (v == fixpoint_verdict::unrealizable)
+			text << "\nThe environment wins\n";
+		else if (strategy && strategy->view)
+			fr::print_machine<node>(*strategy->view, text);
+		else text << "\nThe system wins, by a strategy that is no finite "
+			"machine\n";
+	}
+	if (traced) out << text.str();
+	LOG_TRACE << "fixpoint_route_trace/result: " << LOG_VAL(traced);
+	return r.with_value(traced);
 }
 
 /** @internal @copydoc fixpoint_route_constants @endinternal */

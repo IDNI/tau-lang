@@ -973,7 +973,7 @@ result<bool> decide_ltl_aba_parts(const trefs& parts,
 	for (tref part : parts) {
 		// a part may have a direct fixpoint reduction where the whole has none
 		TAU_TRY(const fixpoint_verdict fv,
-			fixpoint_route_realizable<node>(part, start_time));
+			fixpoint_route_realizable<node>(part, start_time, 0, output));
 		if (fv != fixpoint_verdict::not_taken) {
 			unrealizable = fv == fixpoint_verdict::unrealizable;
 			if (unrealizable) break;
@@ -3065,6 +3065,7 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 	// The always statements form one always part with one warm-up, as in
 	// every other decision procedure.
 	fm = flatten_always_conjuncts<node>(fm);
+	const tref written = fm;
 	// the explanation goes on with the unnormalized formula when this
 	// fails
 	fm = normalize_or_keep<node>(r, fm, "the formula could not be normalized");
@@ -3158,6 +3159,11 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 			<< "\n";
 		return r.with_value(realizable);
 	};
+
+	// the route reads the formula before normalization, as the decision does
+	TAU_TRY(const bool traced, fixpoint_route_trace<node>(
+		inputs_before_start_as_outputs<node>(written), out));
+	if (traced) return verdict();
 
 	// sol stays populated even when solve_ltl_aba returns std::nullopt.
 	ltl_aba_solution<node> sol;

@@ -356,15 +356,26 @@ inline std::string ltl_export_strategy_file_param;
 /// what prints is what the decision decided.
 inline thread_local bool ltl_decision_output_on = true;
 
+/// Whether the winning strategy is asked for beside the verdict
+/// (`ltl-export-strategy`, `ltl-export-strategy-file`).
+inline bool strategy_export_asked() {
+	return ltl_decision_output_on && (!ltl_export_strategy_param.empty()
+		|| !ltl_export_strategy_file_param.empty());
+}
+
+/// Whether the environment's strategy is asked for beside the verdict
+/// UNREALIZABLE (`ltl-witness`, `explain`).
+inline bool counter_strategy_asked() {
+	return !ltl_witness_suppressed
+		&& (ltl_witness_param || ltl_witness_into_report);
+}
+
 /// Whether an ltlsynt call of a decision has an output asked of it besides
 /// its verdict: the strategy export, or the environment's counter-strategy
 /// (`ltl-witness`, `explain`). The abstraction then makes its call before
 /// the data game, which decides without it.
 inline bool ltlsynt_outputs_asked() {
-	return (ltl_decision_output_on && (!ltl_export_strategy_param.empty()
-			|| !ltl_export_strategy_file_param.empty()))
-		|| (!ltl_witness_suppressed
-			&& (ltl_witness_param || ltl_witness_into_report));
+	return strategy_export_asked() || counter_strategy_asked();
 }
 
 /// `ltl-simplification`: the level of `ltlsynt --simplify=`. Empty keeps

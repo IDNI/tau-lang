@@ -175,7 +175,7 @@ string(REPLACE " || " ") || F(" _k_ary_walk_goals "F(${_k_ary_walk_atoms})")
 add_repl_test(ltl_normalization-k_ary_walk_forbids_a_triple
 	"ltl ${_k_ary_walk_goals}"
 	"\n  G\\(!\\(p[0-9]+ && p[0-9]+ && p[0-9]+\\)\\)\n.*\nREALIZABLE"
-	NO_TRACE REQUIRES ltlsynt ENV "TAU_LTL_PROPOSITIONS=atoms")
+	NO_TRACE REQUIRES ltlsynt ENV TAU_LTL_FIXPOINT_ROUTE=off "TAU_LTL_PROPOSITIONS=atoms")
 # max-consistency-subsets is retired: with 3, which stopped the walk after 3
 # subset checks ("k-ary consistency walk capped after 3 subset checks"), the
 # walk runs on and the verdict is the same.
@@ -217,7 +217,7 @@ endforeach()
 add_repl_test(ltl_normalization-globally_false_atom_skips_other_types
 	"ltl (G(o1[t]:bv[8] != {3}:bv[8])) && ((o1[t]:bv[8] = {3}:bv[8]) U (o2[t]:sbf = 0))"
 	"LTL skeleton: \\(G\\(!p0\\)\\) & \\(\\(p0 U p1\\)\\).*\nREALIZABLE"
-	NO_TRACE REQUIRES ltlsynt)
+	NO_TRACE REQUIRES ltlsynt ENV TAU_LTL_FIXPOINT_ROUTE=off)
 
 # An ltlsynt whose circuit or machine `tau gen` cannot take
 # (tests/repl/stubs/odd_ltlsynt): no circuit, a truncated one, one ltlsynt
@@ -229,7 +229,8 @@ if(NOT WIN32)
 		add_raw_repl_test(aiger-${name}
 			"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] >= i1[t]:bv[1])\\n' > \"$d/s.tau\" && TAU_STUB_LTLSYNT=${name} ${_odd_ltlsynt} ${TAU_RUN} gen --aiger \"$d/s.tau\"; r=$?; ls \"$d\"; rm -rf \"$d\"; exit $r"
 			"${expected}" FAIL_REGEX "s\\.aag|Aborted|core dumped"
-			REQUIRES hostfs bv ltlsynt)
+			REQUIRES hostfs bv ltlsynt
+			ENV TAU_LTL_FIXPOINT_ROUTE=off)
 	endfunction()
 	add_odd_aiger_test(aiger_no_circuit "ltlsynt printed no AIGER circuit")
 	add_odd_aiger_test(aiger_truncated "the AIGER circuit of ltlsynt is truncated")
@@ -241,16 +242,18 @@ if(NOT WIN32)
 	# breaks the specification at, and nothing is written.
 	add_raw_repl_test(aiger-aiger_copies_input
 		"d=$(mktemp -d) && printf 'always ([t > 0] -> o1[t]:bv[1] = i1[t-1]:bv[1]).\\n' > \"$d/s.tau\" && TAU_STUB_LTLSYNT=aiger_copies_input ${_odd_ltlsynt} ${TAU_RUN} gen --aiger \"$d/s.tau\"; r=$?; ls \"$d\"; rm -rf \"$d\"; exit $r"
-		"the AIGER circuit of ltlsynt violates the specification at step [1-9][0-9]*; nothing is written"
+		"the AIGER circuit violates the specification at step [1-9][0-9]*; nothing is written"
 		FAIL_REGEX "s\\.aag|Aborted|core dumped"
-		REQUIRES hostfs bv ltlsynt)
+		REQUIRES hostfs bv ltlsynt
+		ENV TAU_LTL_FIXPOINT_ROUTE=off)
 	# A circuit that leaves an output of the formula out is not written: the
 	# output would have no value, and its clauses could not be read.
 	add_raw_repl_test(aiger-aiger_drops_output
 		"d=$(mktemp -d) && printf 'always o1[t]:bv[1] = i1[t]:bv[1].\\n' > \"$d/s.tau\" && TAU_STUB_LTLSYNT=aiger_drops_output ${_odd_ltlsynt} ${TAU_RUN} gen --aiger \"$d/s.tau\"; r=$?; ls \"$d\"; rm -rf \"$d\"; exit $r"
-		"the AIGER circuit of ltlsynt gives no value to the output o1; nothing is written"
+		"the AIGER circuit gives no value to the output o1; nothing is written"
 		FAIL_REGEX "s\\.aag|Aborted|core dumped"
-		REQUIRES hostfs bv ltlsynt)
+		REQUIRES hostfs bv ltlsynt
+		ENV TAU_LTL_FIXPOINT_ROUTE=off)
 	add_raw_repl_test(aiger-machine_unverified_follows_run
 		"d=$(mktemp -d) && printf 'G(o1[t+1]:bv[1] = i1[t]:bv[1])\\n' > \"$d/s.tau\" && TAU_STUB_LTLSYNT=machine_unverified ${_odd_ltlsynt} ${TAU_RUN} gen --machine \"$d/s.tau\" -o \"$d/out\" && grep -q get_interpreter \"$d/out/main.cpp\" && echo SOLVING; r=$?; rm -rf \"$d\"; exit $r"
 		"--machine: the spec has no bit machine to play[^\n]*\n[^\n]*ltlsynt did not verify the strategy.*SOLVING|SOLVING.*--machine: the spec has no bit machine to play[^\n]*\n[^\n]*ltlsynt did not verify the strategy"

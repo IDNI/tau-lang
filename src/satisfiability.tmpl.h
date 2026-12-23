@@ -5217,7 +5217,7 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 	// formula, and the data game plays it, without ltlsynt
 	// (fixpoint_route.h).
 	TAU_TRY(const fixpoint_verdict fv, fixpoint_route_realizable<node>(fm,
-		start_time, clause_aw_warm_up));
+		start_time, clause_aw_warm_up, output));
 	if (fv != fixpoint_verdict::not_taken) {
 		const bool value = fv == fixpoint_verdict::realizable;
 		LOG_DEBUG << "Decided by the direct fixpoint route: "

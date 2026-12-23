@@ -415,10 +415,12 @@ bool fixpoint_route_plays(tref fm);
  * @brief The realizability of @p fm by the direct fixpoint route
  * (fixpoint_route.h), or `not_taken` when the route does not answer: the
  * reduction refuses @p fm, @p fm asked from a later step than 0 reads a step
- * before that one, one of its streams is neither an input nor an output, the
- * data game fails or leaves the game undecided, or an output of ltlsynt is
- * asked for (ltlsynt_outputs_asked). The LTL(ABA) pipeline then decides; the
- * report of a game that failed is kept as a rejected candidate. Where the pipeline
+ * before that one, one of its streams is neither an input nor an output, or the
+ * data game fails or leaves the game undecided. The LTL(ABA) pipeline then
+ * decides; the report of a game that failed is kept as a rejected candidate.
+ * The route tells the strategy of the winner too when it is asked for: the
+ * winning strategy (strategy_export_asked), or the one of the environment
+ * against @p fm (counter_strategy_asked). Where the pipeline
  * decides the parts of @p fm first (ltl_parts_first), each part has a game of
  * its own, and the route answers only when it has one for every part.
  * @tparam node Tree node type.
@@ -427,11 +429,13 @@ bool fixpoint_route_plays(tref fm);
  * and fixed steps count from step 0 all the same.
  * @param warm_up Steps after @p start_time from which the always statements
  * among the top-level conjuncts are asked, when they read less far back.
+ * @param output Whether the verdict is one the user asked for, which tells
+ * the strategies asked for beside it (`ltl-export-strategy`, `ltl-witness`).
  * @return The verdict, or `not_taken`.
  */
 template <NodeType node>
 result<fixpoint_verdict> fixpoint_route_realizable(tref fm,
-	int_t start_time, int_t warm_up = 0);
+	int_t start_time, int_t warm_up = 0, bool output = true);
 
 /**
  * @brief The strategy of the game of the direct fixpoint route for @p fm
@@ -449,6 +453,18 @@ template <NodeType node>
 result<fixpoint_verdict> fixpoint_route_strategy(tref fm,
 	std::shared_ptr<data_game_strategy<node>>& strategy,
 	bool needs_machine = false);
+
+/**
+ * @brief Print the game of the direct fixpoint route for @p fm asked from
+ * step 0 and the machine of its winning strategy, one after the other for the
+ * parts of @p fm that play a game each.
+ * @tparam node Tree node type.
+ * @param fm The formula, as written.
+ * @param out Stream receiving the trace; nothing when the value is false.
+ * @return Whether the route decides @p fm.
+ */
+template <NodeType node>
+result<bool> fixpoint_route_trace(tref fm, std::ostream& out);
 
 /**
  * @brief The values of the uninterpreted constants of @p fm for which the
@@ -508,7 +524,9 @@ result<tref> ltl_data_game_constants_condition(tref fm);
 // ── Explain pipeline ─────────────────────────────────────────────────────────
 
 /**
- * @brief Print a human-readable trace of the LTL(ABA) translation pipeline.
+ * @brief Print a human-readable trace of the decision of a formula: the game of
+ * the direct fixpoint route and its strategy (fixpoint_route_trace), and where
+ * the route does not decide it the LTL(ABA) translation pipeline.
  *
  * The value is true if realizable, false if unrealizable; an error means
  * the verdict is undecided (backend failure or timeout) -- the caller must check

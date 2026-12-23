@@ -122,6 +122,24 @@ made only when a letter needs it.
 to the last step. Reading this into the formula once was simpler than a second game,
 and the system chooses the end, as LTLf wants.
 
+**A set of programs is a formula like any other.** Its compiled form
+([tau_algebra.md](tau_algebra.md)) has hidden outputs, some with a value chosen before
+step 0. The game picks the values before step 0 like the outputs of a step, so nothing
+more is needed.
+
+**The strategy of the environment is a program of another formula.** The data game
+builds the strategy of the system only. Where the system loses, the environment
+wins, and what it plays is a program for the negated formula with inputs and outputs
+swapped (`environment_specification`). The environment picks the inputs of a step
+before it sees the outputs of that step, while a program reads the inputs first. So
+in the swapped formula each output comes one step later, all it says of step t is
+asked at step t + 1, and each clause starts one step later than in the original:
+a clause that started where its reads allow would read the output of a step that
+never was. One solver and one kind of machine then serve both players, and a game
+that neither player wins would show at once as an internal error. Over finite traces
+the formula is first read over infinite ones, and `alive` is an input for the
+environment.
+
 **Parts that share no output are games of their own** when the formula reads more than
 8 stream positions (`o1[t]` and `o1[t-1]` are two) or `ltl-compositional` is on. One
 game over all parts is their product. The route plays the parts only when it has a

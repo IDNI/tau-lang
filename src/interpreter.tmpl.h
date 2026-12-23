@@ -16247,50 +16247,7 @@ result<std::string> interpreter<node>::accumulator_state(const std::string& name
 template <NodeType node>
 std::string interpreter<node>::visualise_mealy_dot() const {
 	if (!cached_solution.has_value() || cached_solution_stale_) return "";
-	const auto& aut = cached_solution->aut;
-
-	auto escape = [](const std::string& s) {
-		std::string out;
-		out.reserve(s.size() + 8);
-		for (char c : s) {
-			if (c == '"' || c == '\\') out.push_back('\\');
-			out.push_back(c);
-		}
-		return out;
-	};
-
-	std::stringstream ss;
-	ss << "digraph mealy {\n";
-	ss << "  rankdir=LR;\n";
-	ss << "  node [shape=circle];\n";
-	// Invisible initial-state pointer.
-	ss << "  __init [shape=none, label=\"\"];\n";
-	ss << "  __init -> " << aut.initial_state << ";\n";
-	for (size_t s = 0; s < aut.num_states; ++s) {
-		ss << "  " << s << " [label=\"q" << s;
-		if (s < aut.state_accepting.size()
-		    && aut.state_accepting[s])
-			ss << " (acc)";
-		ss << "\"];\n";
-	}
-	// AP legend as a comment so consumers know what the guard tokens
-	// "0", "1", "2" reference.
-	if (!aut.aps.empty()) {
-		ss << "  // APs:";
-		for (size_t i = 0; i < aut.aps.size(); ++i)
-			ss << " " << i << "=" << aut.aps[i];
-		ss << "\n";
-	}
-	for (size_t s = 0; s < aut.edges.size(); ++s) {
-		for (const auto& e : aut.edges[s]) {
-			ss << "  " << s << " -> " << e.dst << " [label=\""
-			   << escape(e.guard_label);
-			if (e.accepting) ss << " (acc)";
-			ss << "\"];\n";
-		}
-	}
-	ss << "}\n";
-	return ss.str();
+	return mealy_dot(cached_solution->aut);
 }
 
 // ── determinise ───────────────────────────────────────────────────────────────

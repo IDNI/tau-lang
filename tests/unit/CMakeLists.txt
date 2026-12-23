@@ -67,6 +67,7 @@ set(TESTS
 	hash_order
 	temporal_connectives
 	fixpoint_reduction
+	machine_circuit
 	fixpoint_route
 	eliminability
 	execution

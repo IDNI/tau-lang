@@ -22,11 +22,10 @@ add_repl_test(ltl_env-export_hoa
 	"=== STRATEGY HOA ===" NO_FAIL_REGEX NO_TRACE
 	ENV TAU_LTL_EXPORT_STRATEGY=hoa REQUIRES ltlsynt)
 
-# TAU_LTL_EXPORT_STRATEGY=dot prints dot (or falls back to HOA when autfilt
-# is missing) -- either way a STRATEGY banner appears.
+# TAU_LTL_EXPORT_STRATEGY=dot prints dot.
 add_repl_test(ltl_env-export_dot
 	"ltl F (o1[t] = 1)"
-	"=== STRATEGY (DOT|HOA \\(dot unavailable\\)) ===" NO_FAIL_REGEX NO_TRACE
+	"=== STRATEGY DOT ===\ndigraph mealy" NO_FAIL_REGEX NO_TRACE
 	ENV TAU_LTL_EXPORT_STRATEGY=dot REQUIRES ltlsynt)
 
 # Without the variable nothing is exported.

@@ -502,31 +502,43 @@ directory of other files.
 
 `tau gen --aiger <spec.tau>` writes the AIGER circuit (ASCII `aag`) of a
 controller for the spec instead, to `<spec>.aag` (`a.aag` for stdin, the `-o`
-path when given). The spec must be LTL over `bv[1]` streams whose atoms
-compare bits (`=`, `!=`, `<`, `<=`, `>`, `>=` of terms with `'`, `&`, `|`, `^`,
-the one-bit arithmetic, which is Boolean (`+` and `-` are `^`, `*` is `&`), `0` and
-`1`), (a circuit is one linear-time
-controller) and no update stream `u`, under `ltl-semantics infinite` (a
-circuit follows a strategy over infinite traces). A fixed position `x[k]` is
-read when the run reaches step k, as by `realizable`, and kept in a latch from
-then on.
-Each atom becomes a Boolean formula over the bits of its streams, a past read
-`x[t-k]` a history latch, and `ltlsynt --aiger --verify` synthesizes and
-checks the circuit; the circuit's inputs and outputs are the input and output
-streams by name. It is a correct controller, not necessarily the one `run`
-executes: where the strategy leaves an output free, `run` picks it per step
-and the circuit fixes it. When ltlsynt's verdict on the circuit's formula and
-the verdict of `realizable` differ, nothing is written, and an unrealizable
-spec has no circuit.
+path when given). The spec must be LTL over `bv[1]` streams (a circuit is one
+linear-time controller), with no uninterpreted constant and no update stream `u`,
+under `ltl-semantics infinite` (a circuit follows a strategy over infinite traces).
+The circuit is the strategy of the [direct fixpoint route](#direct-fixpoint-route):
+a latch for each bit of the number of its state and for each earlier value it
+reads, and a gate for each node of the decision diagrams of its functions. Its
+inputs and outputs are the input and output streams by name. For example, the
+circuit of `G(o1[t]:bv[1] = i1[t]:bv[1] * i2[t]:bv[1])` is one gate:
+
+```
+aag 3 2 0 1 1
+2
+4
+6
+6 4 2
+i0 i1
+i1 i2
+o0 o1
+```
+
+It is a correct controller, not necessarily the one `run` executes: where the
+strategy leaves an output free, `run` picks it per step, and the circuit makes it
+0 where it can. An unrealizable spec has no circuit. With `ltl-fixpoint-route
+off`, `ltlsynt --aiger --verify` synthesizes and checks the circuit instead, from a
+formula in which each atom is a Boolean formula over the bits of its streams;
+the spec's atoms must then compare bits (`=`, `!=`, `<`, `<=`, `>`, `>=` of terms with
+`'`, `&`, `|`, `^`, the one-bit arithmetic, which is Boolean (`+` and `-` are `^`, `*` is
+`&`), `0` and `1`), and when its verdict and the one of `realizable` differ, nothing is
+written. A fixed position `x[k]` is read when the run reaches step k, as by `realizable`.
 `--machine` beside `--aiger` builds no program: the circuit is written and a
 warning says the option is ignored.
 
 `tau gen --machine <spec.tau>` (also `tau compile --machine`) builds the
-program from the same bit game: `ltlsynt --verify` synthesizes and checks a
-Mealy machine over the stream bits, and the program plays it as a table, with
-the history copies and the bookkeeping as the machine's own state. The program
-neither synthesizes nor solves when it runs, so it needs no Spot and no
-solver at start. Like the circuit, it is a controller of the spec, not
+program from the same strategy, which it plays as a table (with
+`ltl-fixpoint-route off`, `ltlsynt --verify` synthesizes and checks the machine).
+The program neither synthesizes nor solves when it runs, so it needs no Spot and
+no solver at start. Like the circuit, it is a controller of the spec, not
 necessarily the one `run` executes: an output the machine leaves free is 0.
 A spec the `--aiger` export refuses, a pack whose bit type is not `bv[1]`,
 or a machine with more edges than `--compile-max-table-edges` gets the program
@@ -1414,8 +1426,8 @@ answers that limit. The report counts rejected strategies as
 `ltlsynt_rejected_strategies`, and the further launches of ltlsynt as
 `ltlsynt_relaunches`. The check is made once, when a strategy is
 built, never while a specification runs; it costs about 20 ms per strategy
-on small formulas. The counter-strategy that `ltl-witness` prints is not
-checked.
+on small formulas. The counter-strategy of ltlsynt that `ltl-witness` prints
+is not checked.
 
 #### Strategy size
 
@@ -1482,6 +1494,26 @@ as the game allows, not put off.
 Over [finite traces](#finite-traces-ltlf) the game has one more choice of the
 system, the step at which the trace ends.
 
+The strategy of the winner is printed when you ask for it, as an automaton in the [HOA format](https://adl.github.io/hoaf/).
+`ltl-export-strategy` prints a program of a realizable formula, with what each
+proposition stands for in its `tau-atom:` headers. `ltl-witness` and
+`explain` print the strategy with which the environment defeats every program of
+an unrealizable one. The environment picks the inputs of a step before it sees
+the outputs of that step, so its strategy reads `o1[t-1]` and earlier:
+
+```tau
+# the environment keeps i1 at 7, which no o1 exceeds
+explain G (F (o1[t]:bv[3] > i1[t]:bv[3])).
+# the environment lets i1 = 1 come exactly when o1[0] = 0 said that it does not
+explain (o1[0]:bv[1] = 1) <-> F (i1[t+1]:bv[1] = 1).
+```
+
+At step 0 a read of the step before it can have any value. Over finite traces
+the system also picks the end of the trace, with a hidden output `o__ltl_alive`
+that is 1 at each step of the trace and 0 after it. A strategy has no
+such automaton when it needs more than finitely many values or states; the line
+printed in its place says so, and the verdict stands.
+
 The parts of a formula that share no output are played as games of their own
 when `ltl-compositional` is on, or when the formula reads more than 8 stream
 positions (over infinite traces).
@@ -1503,9 +1535,7 @@ These go to the LTL pipeline of the next section, which runs `ltlsynt`:
 - a formula asked at the step of an update that reads an earlier step, by a
   fixed position or a past operator, whose value the run no longer gives;
 - over finite traces, a comparison of constants of type `tau` under no temporal
-  operator: they are sets of programs over finite traces there;
-- a command that asks for an output of `ltlsynt`: `ltl-export-strategy`,
-  `ltl-export-strategy-file`, `ltl-witness` or `explain`.
+  operator: they are sets of programs over finite traces there.
 
 `set ltl-fixpoint-route off` (`--ltl-fixpoint-route off`,
 `TAU_LTL_FIXPOINT_ROUTE=off`) sends every formula there. The answers are the
@@ -1522,7 +1552,7 @@ step 6 runs before steps 4 and 5, which run only when it is undecided or has
 no arena. When each atom compares a stream of its own with a constant and
 takes both truth values, `ltlsynt` on the skeleton alone decides; when
 `ltl-export-strategy`, `ltl-export-strategy-file`, `ltl-witness` or `explain`
-asks for an output of its `ltlsynt` call, that call is made before the data
+asks for a strategy of its `ltlsynt` call, that call is made before the data
 game too, and the verdict stays the data game's. Each verdict that steps 4
 and 5 give adds 1 to the count `ltl_abstraction_decided` of the report.
 Under a `time-limit` or a `memory-limit`, the data game plays on half of what
@@ -1567,7 +1597,8 @@ uninterpreted constants from that strategy, adds 1 to the count
    pure-propositional LTL skeleton φ*(d₀, …, d_{K-1}). The atoms of one type
    over the same streams that equal or complement one another share one
    variable, each read as it or its negation: over `bv[1]`, `x = 0` and
-   `x != 1` are `¬d_i` for the `d_i` of `x = 1`. The trace of the `ltl`
+   `x != 1` are `¬d_i` for the `d_i` of `x = 1`. With the direct fixpoint
+   route off, the trace of the `ltl`
    command names these variables `p0`, `p1`, …, over `qlt` as over every
    other type.
 3. `qlt` takes the same steps as every other algebra: its data game decides
@@ -1870,8 +1901,8 @@ tau --time-limit 120 -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-max-observations` | 0 | No effect: the observation props whose impossible joint values the synthesis skeleton assumes away are not capped, however many there are; only the time or memory limit stops the feasibility checks. |
 | `ltl-mealy-max-states` | 0 | No effect: the Mealy view of a program's strategy (`tau gen` / `tau compile`) is not bounded; only the time or memory limit stops it. |
 | `ltl-mealy-max-edges` | 0 | No effect, as `ltl-mealy-max-states`. |
-| `ltl-witness` | off | On UNREALIZABLE, print an environment counter-strategy (HOA) to stderr. This works only when the UNREAL verdict comes from `ltlsynt`, not from an earlier rejection in tau. When ltlsynt does not solve the counter-strategy game, a `none:` line gives the reason instead. ltlsynt finds it on the propositional abstraction, so it prints only once the verdict is UNREALIZABLE; an UNKNOWN verdict whose abstraction had one prints a single `none:` line. |
-| `ltl-export-strategy` | _empty_ | `hoa` prints the winning-strategy HOA to stderr. `dot` prints Graphviz dot, or HOA when `autfilt` is not available. Any other word is an error. |
+| `ltl-witness` | off | On UNREALIZABLE, print a strategy of the environment that defeats every program (HOA) to stderr, after what each of its propositions stands for. A specification with no model prints `any inputs`. When the environment's strategy is no finite automaton, a `none:` line gives the reason instead. The [LTL pipeline](#realizability-algorithm) prints one only when the verdict comes from `ltlsynt`, on the propositional abstraction, and only once the verdict is UNREALIZABLE; an UNKNOWN verdict whose abstraction had one prints a single `none:` line. |
+| `ltl-export-strategy` | _empty_ | `hoa` prints the winning-strategy HOA to stderr. `dot` prints it in Graphviz dot. Any other word is an error. |
 | `ltl-export-strategy-file` | _empty_ | A path. tau also writes the HOA strategy to that file on success, after the self-check of the verdict. A verdict that rests on several strategies (the parts of a conjunction decided part by part) writes them all, as one HOA stream. |
 | `spot-bin` | _empty_ | A directory searched for `ltlsynt`, `autfilt`, `ltlfilt` and `ltl2tgba` before the Spot folder of an installed package and the `PATH`. On a REPL line a path that contains a dot must be quoted: `set spot-bin "/path/.tau/x"`; unquoted, the `.` ends the command and the rest runs as a new statement. |
 | `ltl-simplification` | _ltlsynt default_ | Given to `ltlsynt --simplify=`: `no`, `bisim`, `bwoa`, `sat`, `bisim-sat` or `bwoa-sat` (`none` is read as `no`). Any other word is an error. The SAT levels minimise the strategy ltlsynt found; they do not search for the smallest strategy. Spot 2.16 ends every SAT level with exit code 2 after a warning about unused internal options; tau then reads the verdict ltlsynt printed before it. |
@@ -7740,28 +7771,28 @@ prints the error.
 
 * `explain <repl_memory|tau|term>`: says why a specification is unrealizable. It
   prints the unrealizable core, then the environment's counter-strategy
-  against the core: the Moore machine ltlsynt finds for the negated core, over
-  props it names with their atoms (`p0 := i1[t]:bv[1] = 0`). A core with no
-  model loses for the system whatever the inputs: its counter-strategy is
-  `any inputs`. A core the data game or the
-  safety pipeline decides otherwise has no counter-strategy to print, as the
-  data game builds a strategy for the system only and the fixpoints of the
-  safety pipeline build none; `no counter-strategy:` says which of them
-  decided it. When ltlsynt decides the core but gives no strategy for the
-  negated game, it prints `no counter-strategy:` and why: ltlsynt found that
-  game unrealizable, or did not solve it. A time limit met there ends the
-  command with that limit's error.
+  against the core: an automaton over props it names with their atoms
+  (`p0 := i1[t]:bv[1] = 0`), which picks the inputs of a step from the outputs
+  before that step. A core with no model loses for the system whatever the
+  inputs: its counter-strategy is `any inputs`. When there is none to print,
+  `no counter-strategy:` says why: the environment's strategy is no finite
+  automaton, or the core went to the [LTL pipeline](#realizability-algorithm),
+  whose data game and safety fixpoints build none, and ltlsynt gave none. A
+  time limit met there ends the command with that limit's error.
 
-* `ltl <repl_memory|tau|term>`: prints the full LTL(ABA) translation pipeline for a
-  formula containing LTL operators (`F`, `G`, `U`, `R`, `W`, `S`, `T`).  Shows
-  the data atom extraction, propositional skeleton (with the temporal testers
-  of `S` and `T`), the first ltlsynt round, its HOA strategy automaton and the
-  ABA oracle feasibility checks of its edges, and how `run` executes the
+* `ltl <repl_memory|tau|term>`: prints how a formula with temporal operators is
+  decided, and the verdict `realizable` gives. Where the
+  [direct fixpoint route](#direct-fixpoint-route) decides it, that is the
+  comparisons the formula reads (`p0`, `p1`, ...), the game (its positions, who
+  moves at each and with which priority, and the condition of each move) and
+  the finite machine of the strategy that wins it, or that the environment
+  wins. The parts of a conjunction that share no output have a game each. For
+  what goes to the [LTL pipeline](#realizability-algorithm) it prints the data
+  atoms, the propositional skeleton (with the temporal testers of `S` and
+  `T`), the first ltlsynt round, its strategy automaton and the feasibility
+  checks of its edges; the trace says so when the verdict differs from the
+  first round's. The last lines before the verdict say how `run` executes the
   formula: the synthesized safety formula, or the strategy of the data game.
-  It explains the formula `realizable` decides, with the same always part and
-  warm-ups, and prints the verdict `realizable` gives. That verdict may come
-  from the data game or from later refinement rounds; the trace says so when
-  it differs from the first round's.
 
 # **Web IDE**
 
