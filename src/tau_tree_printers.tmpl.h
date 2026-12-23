@@ -654,17 +654,14 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 	// A term printed as the whole text (a term of the history, `%1: x^y`,
 	// or its normal form) is a typing scope of its own, as an atom is:
 	// read back alone, `x^y` over bv[8] is tau. It takes the type of its
-	// first free variable the same way (atom_needs_type). A variable
-	// printed alone is left as it is: that is also the name of a solution,
-	// whose typed value follows it.
+	// first free variable the same way (atom_needs_type), also when it is
+	// that variable alone: `x` for the sbf term `x | x` is tau. The name of
+	// a solution is printed outside this mode; its typed value follows it.
 	const tref scalar_root = [&]() -> tref {
 		if (!pretty_printer_read_back_types || pretty_printer_all_types)
 			return nullptr;
 		const tref r = this->get();
-		const auto& n = get(r);
-		if (!n.is(bf) || (n.children_size() == 1
-			&& get(n.first()).is(variable))) return nullptr;
-		return r;
+		return get(r).is(bf) ? r : nullptr;
 	}();
 	// inside the arguments of a call (in_call > 0), which the definition
 	// types
@@ -2483,7 +2480,8 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 				// (`x.a` from `x:K`, one name with a dot) and for the same
 				// member read back from printed text (`x` and the member
 				// path `.a`). A member printed alone, the name of a
-				// solution, needs none.
+				// solution, needs none (one shown as a term prints it as
+				// any variable alone does, scalar_root).
 				const tref root = this->get();
 				const bool alone = ref == root || (get(root).is(bf)
 					&& get(root).children_size() == 1

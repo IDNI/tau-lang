@@ -64,3 +64,11 @@ add_repl_test(print_atom_types-free_variable_named_like_fall_binder
 add_repl_test(print_atom_types-fex_bound_variable_typed_once
 	"(fex x:sbf x) != 0" "%1: fex b1:sbf b1 != 0(\r|\n|$)"
 	FAIL_REGEX "Error|b1:sbf b1:sbf")
+# a term that is one variable is a text of its own as well: `x` alone is tau
+add_repl_test(print_atom_types-variable_alone
+	"n x:sbf | x. nnf y:bv[3] & y. o1[t]:qint | 0. n z | z"
+	"%1: x:sbf[\r\n].*%2: y:bv\\[3\\][\r\n].*%3: o1\\[t\\]:qint[^\r\n]*[\r\n].*%4: z[\r\n]"
+	REQUIRES bv)
+# the name of a solution has its type at the value
+add_repl_test(print_atom_types-solution_name
+	"solve x:sbf = {a}:sbf" "x := \\{ a \\}:sbf" FAIL_REGEX "x:sbf :=|Error")
