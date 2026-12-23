@@ -1244,8 +1244,11 @@ struct code_window {
 	// the cells, then the conditions.
 	uint32_t vars() const { return cond_var(conditions.size()); }
 	// Whether some group relates points p and q: two slots of one group, or
-	// a slot and a constant its group is compared with.
+	// a slot and a constant its group is compared with. A slot further back
+	// than its stream is read has no point (slot_point gives SIZE_MAX), so
+	// nothing is related to it, and it takes any value.
 	bool in_one_group(size_t p, size_t q) const {
+		if (p >= points.size() || q >= points.size()) return false;
 		if (!points[p].slot()) std::swap(p, q);
 		if (p == q || !points[p].slot()) return false;
 		const size_t g = streams[points[p].s].group;
