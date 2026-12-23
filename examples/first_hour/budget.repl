@@ -1,0 +1,25 @@
+# Two departments share a budget of 100. Each may ask for an amount in each month.
+askA : bv[8] := in console
+askB : bv[8] := in console
+giveA : bv[8] := out console
+giveB : bv[8] := out console
+left : bv[8] := out console
+
+# an amount is given whole or not at all
+whole() := always ((giveA[t] = 0 || giveA[t] = askA[t]) && (giveB[t] = 0 || giveB[t] = askB[t]))
+# what is left and what was given make up what was left the month before
+start() := always ([t = 0] -> left[t] + giveA[t] + giveB[t] = { 100 })
+books() := always ([t > 0] -> left[t] + giveA[t] + giveB[t] = left[t-1])
+rules() := whole() && start() && books()
+
+# what must be true of a budget: does it follow from the rules?
+valid rules() -> (always giveA[t] <= { 100 })
+# no: numbers of 8 bits wrap around at 256, so 200 + 156 is 100
+
+# with overflow off a sum takes the bits it needs, and each side says its width
+overflow off
+start() := always ([t = 0] -> left[t] + giveA[t] + giveB[t] = { 100 })
+books() := always ([t > 0] -> left[t] + giveA[t] + giveB[t] = (bv[10]) left[t-1])
+valid rules() -> (always giveA[t] <= { 100 })
+valid rules() -> (always ([t > 0] -> left[t] <= left[t-1]))
+realizable rules()
