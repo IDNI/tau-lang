@@ -16,6 +16,7 @@
 #include "ltl_synth_game.h"
 #include "satisfiability.h"
 #include "backends/bdds/data_bdd.h"
+#include "set_cells.h"
 #include "floating_point/float_circuits.h"
 #include "reset_hooks.h"
 

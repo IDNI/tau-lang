@@ -63,6 +63,7 @@ set(TESTS
 	spawn_capture
 	data_bdd
 	boolean_expr
+	set_cells
 	canonicalize_tref
 	hash_order
 	temporal_connectives

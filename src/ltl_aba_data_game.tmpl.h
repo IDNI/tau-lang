@@ -35,8 +35,8 @@ namespace idni::tau_lang {
 //
 // When every stream takes a code (a two-element type, a type read only
 // through equalities or complements, one with few elements, a modular
-// type, a dense order, or the classes of the constants it is read against,
-// see code_window and class_code), a region is a BDD over the codes
+// type, a dense order, the classes of the constants it is read against, or
+// sets, see code_window, class_code and set_codes), a region is a BDD over the codes
 // of the window's values (code_regions); otherwise it is a formula whose
 // quantifiers
 // the normalizer eliminates (formula_regions), and one it leaves standing
@@ -812,6 +812,12 @@ struct formula_regions {
 // relations, and the shift leaves each as it is. A comparison that reads
 // a constant together with another stream or another step of its stream
 // gives no class code: such a game is left to the formula regions.
+//
+// Streams of an atomless Boolean algebra that some comparison reads through
+// `&`, `|`, `'` or a constant beside other values (`o1[t] = o1[t-1] | i1[t]`)
+// take no bits of their own either: with the streams that comparisons relate
+// them to they are one group of sets, read through the cells of their Venn
+// diagram, one variable a cell (set_cells). The groups follow the relations.
 struct code_window {
 	struct stream {
 		std::string name;
@@ -835,6 +841,7 @@ struct code_window {
 		size_t width = 1;
 		size_t tid = 0;
 		size_t reach = 0;       // the deepest step back it is read at
+		size_t set = SIZE_MAX;  // its group in code_window::sets
 		// whether the stream's values are the codes themselves
 		bool finite() const {
 			return two || !values.empty() || modular || !classes.empty();
@@ -868,7 +875,21 @@ struct code_window {
 		htref constant;
 		bool slot() const { return s != SIZE_MAX; }
 	};
+	// A group of sets: the values `cells` numbers are its constants, bf nodes,
+	// and then its slots (stream, step back).
+	struct set_group {
+		std::vector<htref> constants;
+		std::vector<std::pair<size_t, size_t>> slots;
+		set_cells cells;
+		// the number of the value of a slot
+		size_t value(size_t s, size_t k) const {
+			return constants.size() + static_cast<size_t>(
+				std::ranges::find(slots, std::pair{ s, k })
+				- slots.begin());
+		}
+	};
 	std::vector<stream> streams;
+	std::vector<set_group> sets;
 	std::map<std::string, size_t> index;
 	size_t depth = 0, max_width = 0;
 	// Whether the bit layers go from the highest bit to the lowest: the sum
@@ -910,12 +931,22 @@ struct code_window {
 	}
 	// The number of code bit variables; the relation variables follow.
 	uint32_t code_vars() const { return (uint32_t)(max_width * block()); }
-	// The variable of condition i; the conditions follow the relations.
+	// The first variable of the cells of the sets; they follow the
+	// relations.
+	uint32_t cell_vars() const {
+		return code_vars() + (uint32_t)(2 * rel_points.size());
+	}
+	uint64_t cell_count() const {
+		uint64_t n = 0;
+		for (const auto& g : sets) n += g.cells.size();
+		return n;
+	}
+	// The variable of condition i; the conditions follow the cells.
 	uint32_t cond_var(size_t i) const {
-		return code_vars() + (uint32_t)(2 * rel_points.size() + i);
+		return cell_vars() + (uint32_t)(cell_count() + i);
 	}
 	// All variables: the code bits, then `lt` and `eq` per relation, then
-	// the conditions.
+	// the cells, then the conditions.
 	uint32_t vars() const { return cond_var(conditions.size()); }
 	// The number vars() has once layout() has placed the relations, counted
 	// before it on 64 bits: one relation per two slots of one type, and per
@@ -929,7 +960,7 @@ struct code_window {
 			relations += (n.first ? n.first * (n.first - 1) / 2 : 0)
 				+ n.first * n.second;
 		return uint64_t{ max_width } * (depth + 1) * streams.size()
-			+ 2 * relations + conditions.size();
+			+ 2 * relations + cell_count() + conditions.size();
 	}
 	// Whether the window codes any order relation.
 	bool has_order() const { return !rel_points.empty(); }
@@ -984,6 +1015,12 @@ struct code_window {
 			rel.emplace(pq, code_vars() + 2 * (uint32_t)rel_points.size());
 			rel_points.push_back(pq);
 		}
+		uint32_t next = cell_vars();
+		for (auto& g : sets) {
+			g.cells.layout(next);
+			next += (uint32_t)g.cells.size();
+		}
+		// a cell is no cell of the step before it (code_regions::shifted)
 		shift.assign(vars(), data_bdd::leaf);
 		for (size_t s = 0; s < streams.size(); ++s)
 			for (size_t k = 1; k <= depth; ++k)
@@ -1056,6 +1093,176 @@ static std::optional<std::array<code_side<node>, 2>> code_equality(tref cmp,
 	for (size_t i = 0; i < 2; ++i)
 		if (complement[i]) sides[1 - i].constant = 1 - sides[1 - i].constant;
 	return sides;
+}
+
+// The cells of a Venn diagram, `n` of them, that lie inside the set the term
+// `t` stands for. `leaf` gives those inside a stream or a constant, a bf node;
+// nullopt when it gives none or `t` has another operator.
+template <NodeType node>
+static std::optional<std::vector<bool>> set_term(tref t, size_t n,
+	const std::function<std::optional<std::vector<bool>>(tref)>& leaf)
+{
+	using tau = tree<node>;
+	const auto& b = tau::get(t);
+	if (!b.is(tau::bf) || b.children_size() != 1) return std::nullopt;
+	if (b.equals_0()) return std::vector<bool>(n, false);
+	if (b.equals_1()) return std::vector<bool>(n, true);
+	const auto& op = tau::get(b.first());
+	if (is_child<node, tau::io_var>(b.first()) || op.is_ba_constant())
+		return leaf(t);
+	const auto nt = op.value.nt;
+	if (op.children_size() == 1 && nt == tau::bf_parenthesis)
+		return set_term<node>(op.child(0), n, leaf);
+	if (op.children_size() == 1 && nt == tau::bf_neg) {
+		auto x = set_term<node>(op.child(0), n, leaf);
+		if (x) x->flip();
+		return x;
+	}
+	if (op.children_size() != 2) return std::nullopt;
+	auto x = set_term<node>(op.child(0), n, leaf);
+	if (!x) return std::nullopt;
+	auto y = set_term<node>(op.child(1), n, leaf);
+	if (!y) return std::nullopt;
+	for (size_t i = 0; i < n; ++i) {
+		const bool p = (*x)[i], q = (*y)[i];
+		switch (nt) {
+		case tau::bf_and: (*x)[i] = p && q; break;
+		case tau::bf_or: (*x)[i] = p || q; break;
+		case tau::bf_xor: (*x)[i] = p != q; break;
+		case tau::bf_nand: (*x)[i] = !(p && q); break;
+		case tau::bf_nor: (*x)[i] = !(p || q); break;
+		case tau::bf_xnor: (*x)[i] = p == q; break;
+		default: return std::nullopt;
+		}
+	}
+	return x;
+}
+
+// The comparison `cmp` as a statement on cells: `differ` is set to the cells,
+// of `n`, whose emptiness it asks, and `none` to whether they must all be
+// empty or some must not. False when it is no such comparison.
+template <NodeType node>
+static bool set_comparison(tref cmp, size_t n,
+	const std::function<std::optional<std::vector<bool>>(tref)>& leaf,
+	std::vector<bool>& differ, bool& none)
+{
+	using tau = tree<node>;
+	const auto& t = tau::get(cmp);
+	if (!t.has_child() || t[0].children_size() != 2) return false;
+	const auto nt = t[0].value.nt;
+	const bool equal = nt == tau::bf_eq || nt == tau::bf_neq;
+	if (!equal && nt != tau::bf_lteq && nt != tau::bf_nlteq) return false;
+	none = nt == tau::bf_eq || nt == tau::bf_lteq;
+	auto x = set_term<node>(t[0].child(0), n, leaf);
+	auto y = x ? set_term<node>(t[0].child(1), n, leaf) : std::nullopt;
+	if (!y) return false;
+	differ.assign(n, false);
+	for (size_t i = 0; i < n; ++i)
+		differ[i] = equal ? (*x)[i] != (*y)[i] : (*x)[i] && !(*y)[i];
+	return true;
+}
+
+// The most values of one group of sets, in the first window and in the one
+// built again: a group has a variable for each cell of its values, and their
+// number doubles with each value.
+inline constexpr size_t max_set_values = 8, max_set_values_again = 16;
+
+// Gives the streams of type `tid` that comparisons read as sets their groups
+// (code_window::sets), each with the streams comparisons relate it to. The
+// streams only equalities relate keep the codes of values. False when some
+// comparison is none on cells, or a group has too many values.
+template <NodeType node>
+static bool set_codes(code_window& w, size_t tid,
+	const std::vector<std::pair<tref, std::string>>& atoms, report& rep,
+	bool preferred)
+{
+	using tau = tree<node>;
+	if (!pack_type_is_atomless<node>(tid)) return false;
+	std::vector<size_t> group(w.streams.size());
+	std::iota(group.begin(), group.end(), size_t{ 0 });
+	auto root = [&](size_t s) {
+		while (group[s] != s) s = group[s];
+		return s;
+	};
+	auto stream_of = [&](tref v) {
+		return w.index.at(get_var_name<node>(v)); };
+	std::vector<std::pair<size_t, tref>> read;   // a stream, a comparison
+	std::set<size_t> as_sets;
+	for (auto& [atom, _] : atoms)
+		for (tref c : tau::get(atom).select_all(is_aba_comparison<node>)) {
+			auto vars = tau::get(c).select_top(is_child<node, tau::io_var>);
+			if (vars.empty() || w.streams[stream_of(vars[0])].tid != tid)
+				continue;
+			const size_t s = stream_of(vars[0]);
+			for (tref v : vars) group[root(stream_of(v))] = root(s);
+			read.emplace_back(s, c);
+			bool equal, flip, none;
+			std::vector<bool> differ;
+			if (code_equality<node>(c, equal, flip)) continue;
+			if (!set_comparison<node>(c, 1, [](tref) {
+				return std::optional(std::vector<bool>(1)); }, differ, none))
+					return false;
+			as_sets.insert(s);
+		}
+	std::set<size_t> roots;
+	for (size_t s : as_sets) roots.insert(root(s));
+	for (size_t at : roots) {
+		code_window::set_group g;
+		for (auto& [s, c] : read) if (root(s) == at)
+			for (tref b : tau::get(c).select_top([](tref n) {
+				const auto& t = tau::get(n);
+				return t.is(tau::bf) && t.children_size() == 1
+					&& tau::get(t.first()).is_ba_constant()
+					&& !t.equals_0() && !t.equals_1(); }))
+				if (std::ranges::none_of(g.constants, [&](const htref& x) {
+					return tau::subtree_equals(x->get(), b); }))
+						g.constants.push_back(tau::geth(b));
+		auto& n = g.cells.values;
+		auto count = [&] { return g.constants.size() + g.slots.size(); };
+		auto add = [&](bool now, bool input) {
+			for (size_t s = 0; s < w.streams.size(); ++s) {
+				const auto& x = w.streams[s];
+				if (x.tid != tid || root(s) != at) continue;
+				if (!now) for (size_t k = 1; k <= x.reach; ++k)
+					g.slots.emplace_back(s, k);
+				else if (x.input == input) g.slots.emplace_back(s, 0);
+			}
+			return count();
+		};
+		n[set_cells::kept] = add(false, false);
+		n[set_cells::inputs] = add(true, true);
+		n[set_cells::outputs] = add(true, false);
+		if (count() > (preferred ? max_set_values : max_set_values_again))
+			return false;
+		// which cells of the constants are empty
+		trefs inside{ build_bf_t_type<node>(tid) };
+		for (const auto& c : g.constants)
+			for (size_t i = 0, m = inside.size(); i < m; ++i) {
+				check_limits();
+				tref whole = inside[i];
+				tref in = tau::build_bf_and(whole, c->get());
+				tref out = tau::build_bf_and(whole,
+					tau::build_bf_neg(c->get()));
+				inside.push_back(in);
+				inside[i] = out;
+			}
+		g.cells.empty.assign(inside.size(), false);
+		for (size_t i = 0; i < inside.size() && !g.constants.empty(); ++i) {
+			auto x = normalize_non_temp<node>(tau::build_bf_eq_0(inside[i]));
+			if (!x.has_value() || !x.value()) {
+				rep.append(std::move(x).report());
+				return false;
+			}
+			const bool yes = tau::get(x.value()).equals_T();
+			const bool no = tau::get(x.value()).equals_F();
+			rep.append(std::move(x).report());
+			if (!yes && !no) return false;
+			g.cells.empty[i] = yes;
+		}
+		for (auto& [s, k] : g.slots) w.streams[s].set = w.sets.size();
+		w.sets.push_back(std::move(g));
+	}
+	return !roots.empty();
 }
 
 // Whether a window of `n` values of type `tid` realizes every pattern its
@@ -1498,17 +1705,17 @@ static size_t order_point(const code_window& w, tref operand) {
 // The code window of `atoms`, when every stream has a two-element type, is
 // read only through equalities and complements, has few elements, a
 // modular type of at most max_blasted_width bits, a dense order read
-// through order comparisons, or is read alone against constants (a class
-// code). The first window (`preferred`) also keeps to the other bounds
+// through order comparisons, is read alone against constants (a class
+// code), or belongs to a group of sets (set_codes), unless `sets` is unset. The first window (`preferred`) also keeps to the other bounds
 // above, at most max_window_vars variables among them. The window built
-// again keeps to none of them: it reads every comparison a class code
+// again keeps to none of them: it takes groups of more sets, reads every comparison a class code
 // reads, every constant bit by bit, and gives a modular type of at most
 // max_code_width bits whose streams take no class code their bits. Either
 // has fewer variables than the ids of the BDD name (data_bdd::freed).
 template <NodeType node>
 std::optional<code_window> make_code_window(
 	const std::vector<std::pair<tref, std::string>>& atoms, report& rep,
-	bool preferred)
+	bool preferred, bool sets = true)
 {
 	using tau = tree<node>;
 	data_quantifier<node> dq;
@@ -1617,7 +1824,11 @@ std::optional<code_window> make_code_window(
 	for (size_t tid : value_types) {
 		auto els = finite_elements<node>(tid, 16, rep);
 		if (!els) {
-			if (!class_codes(tid)) return fail();
+			code_window before = w;
+			if (class_codes(tid)) continue;
+			w = std::move(before);
+			if (!sets || !set_codes<node>(w, tid, atoms, rep, preferred))
+				return fail();
 			continue;
 		}
 		for (auto& s : w.streams)
@@ -1665,7 +1876,8 @@ std::optional<code_window> make_code_window(
 	// codes, as when a comparison other than an equality reads it.
 	std::map<size_t, size_t> slots;
 	for (auto& s : w.streams)
-		if (!s.finite() && !s.order) slots[s.tid] += w.depth + 1;
+		if (!s.finite() && !s.order && s.set == SIZE_MAX)
+			slots[s.tid] += w.depth + 1;
 	std::map<size_t, size_t> width;
 	for (auto& [tid, n] : slots) {
 		const bool orbits = orbit_types.contains(tid);
@@ -1700,8 +1912,9 @@ std::optional<code_window> make_code_window(
 				for (tref e : *els) s.values.push_back(tau::geth(e));
 	}
 	for (auto& x : w.streams) {
-		x.orbit = !x.finite() && !x.order && orbit_types.contains(x.tid);
-		if (x.order) x.width = 0;
+		const bool bare = x.order || x.set != SIZE_MAX;
+		x.orbit = !x.finite() && !bare && orbit_types.contains(x.tid);
+		if (bare) x.width = 0;
 		else if (x.modular) x.width = x.modular;
 		else if (!x.classes.empty())
 			for (x.width = 0; (size_t{1} << x.width) < x.classes.size();)
@@ -1976,6 +2189,13 @@ struct code_regions {
 	std::map<std::tuple<size_t, bool, bool>,
 		std::pair<std::vector<bool>, uint32_t>> step_ops;
 	std::optional<uint32_t> shift_op;
+	// of the sets: per group and stage, its cells as parts of those of the
+	// stage before; per variable of a cell of the values kept, what says at
+	// this step that it is not empty at the next one; and the regions
+	// shifted() has moved since the last collect()
+	std::map<std::pair<size_t, int>, region> set_parts;
+	std::map<uint32_t, region> next_cells;
+	std::unordered_map<region, region> moved;
 
 	// whether formula regions follow (below)
 	bool route;
@@ -2049,12 +2269,17 @@ struct code_regions {
 		if (bdd.full) {
 			consistent.clear();
 			available.clear();
+			set_parts.clear();
+			next_cells.clear();
 			failed = declined;
 		}
+		moved.clear();
 		bdd.collect([&](auto&& mark) {
 			for (region l : labels) mark(l);
 			for (const auto& [_, c] : consistent) mark(c);
 			for (const auto& [_, c] : available) mark(c);
+			for (const auto& [_, c] : set_parts) mark(c);
+			for (const auto& [_, c] : next_cells) mark(c);
 			each_root(mark);
 		});
 	}
@@ -2098,7 +2323,19 @@ struct code_regions {
 			if (!chosen(p, k, inputs) && !chosen(q, k, inputs)) continue;
 			qs[w.code_vars() + 2 * i] = qs[w.code_vars() + 2 * i + 1] = true;
 		}
+		const auto st = inputs ? set_cells::inputs : set_cells::outputs;
+		for (const auto& g : w.sets)
+			if (!k && adds_values(g, st))
+				for (size_t c = 0; c < g.cells.cells(st); ++c)
+					qs[g.cells.var(st, c)] = true;
 		return qs;
+	}
+
+	// Whether the chooser of stage `st` chooses a set of group `g`.
+	static bool adds_values(const code_window::set_group& g,
+		set_cells::stage st)
+	{
+		return g.cells.values[st] != g.cells.values[st - 1];
 	}
 
 	// `body` with the chooser's values at step t-k quantified: over the
@@ -2108,8 +2345,27 @@ struct code_regions {
 	// with conditions is quantified over the codes whose class exists:
 	// ex code (exists && body), all code (exists -> body). A slot `body`
 	// does not read needs none, since for every value of the constants
-	// some class exists.
+	// some class exists. The sets of a step are quantified over the ways to
+	// part the cells of the values known before them.
 	region quantify_step(region body, size_t k, bool inputs, bool exists) {
+		const auto st = inputs ? set_cells::inputs : set_cells::outputs;
+		if (!w.sets.empty() && !k) {
+			const auto used = bdd.support(body);
+			for (size_t i = 0; i < w.sets.size(); ++i) {
+				const auto& g = w.sets[i];
+				bool read = false;
+				for (size_t c = 0; adds_values(g, st) && !read
+					&& c < g.cells.cells(st); ++c)
+						read = used.contains(g.cells.var(st, c));
+				if (!read) continue;
+				auto it = set_parts.find({ i, st });
+				if (it == set_parts.end()) it = set_parts.emplace(
+					std::pair{ i, static_cast<int>(st) },
+					g.cells.parts(bdd, st)).first;
+				body = exists ? bdd.conj(body, it->second)
+					: bdd.disj(bdd.neg(it->second), body);
+			}
+		}
 		if (!w.conditions.empty()) {
 			const auto used = bdd.support(body);
 			for (size_t s = 0; s < w.streams.size(); ++s) {
@@ -2127,9 +2383,9 @@ struct code_regions {
 		if (w.has_order()) {
 			std::set<size_t> used;
 			for (uint32_t v : bdd.support(body)) {
-				// the relation variables only: the conditions on the
-				// constants come after them and read no point
-				if (v < w.code_vars() || v >= w.cond_var(0)) continue;
+				// the relation variables only: the cells and the conditions
+				// on the constants come after them and read no point
+				if (v < w.code_vars() || v >= w.cell_vars()) continue;
 				auto [p, q] = w.rel_points[(v - w.code_vars()) / 2];
 				if (chosen(p, k, inputs) || chosen(q, k, inputs))
 					used.insert(p), used.insert(q);
@@ -2161,10 +2417,89 @@ struct code_regions {
 			it->second.second);
 	}
 
-	// `r` with every variable moved by w.shift, as data_bdd::rename_kept.
+	// `r` with every variable moved by w.shift, as data_bdd::rename_kept. A
+	// cell of the values a step keeps is a union of cells of the step before.
 	region shifted(region r, bool& ok) {
+		if (!w.sets.empty()) return shifted_sets(r, ok);
 		if (!shift_op) shift_op = bdd.rename_op(w.shift);
 		return bdd.rename_kept(r, w.shift, ok, *shift_op);
+	}
+
+	region shifted_sets(region r, bool& ok) {
+		if (next_cells.empty()) for (const auto& g : w.sets) {
+			// the values kept, by the numbers they have a step earlier
+			std::vector<size_t> from;
+			for (size_t i = 0; i < g.cells.values[set_cells::kept]; ++i) {
+				if (i < g.constants.size()) { from.push_back(i); continue; }
+				auto [s, k] = g.slots[i - g.constants.size()];
+				from.push_back(g.value(s, k - 1));
+			}
+			for (size_t c = 0; c < g.cells.cells(set_cells::kept); ++c)
+				next_cells[g.cells.var(set_cells::kept, c)] = g.cells.some(
+					bdd, set_cells::outputs, [&](size_t p) {
+						for (size_t i = 0; i < from.size(); ++i)
+							if ((p >> from[i] & 1) != (c >> i & 1))
+								return false;
+						return true; });
+		}
+		std::function<region(region)> go = [&](region x) -> region {
+			if (x <= data_bdd::T || bdd.full) return x;
+			if (auto it = moved.find(x); it != moved.end())
+				return it->second;
+			const auto n = bdd.nodes[x];
+			region at = data_bdd::F;
+			if (auto it = next_cells.find(n.var); it != next_cells.end())
+				at = it->second;
+			else if (w.shift[n.var] != data_bdd::leaf)
+				at = bdd.var(w.shift[n.var]);
+			else ok = false;
+			if (!ok) return data_bdd::F;
+			const region lo = go(n.lo), hi = go(n.hi);
+			const region out = bdd.ite(at, hi, lo);
+			if (ok && !bdd.full) moved.emplace(x, out);
+			return out;
+		};
+		return go(r);
+	}
+
+	// A comparison of the sets of group `g`.
+	std::optional<region> compare_sets(tref cmp,
+		const code_window::set_group& g)
+	{
+		auto value_of = [&](tref b) -> size_t {
+			tref v = tau::get(b).first();
+			if (is_child<node, tau::io_var>(v)) {
+				const size_t s = w.index.at(get_var_name<node>(v));
+				return g.value(s, (size_t)get_io_var_shift<node>(v));
+			}
+			size_t i = 0;
+			while (i < g.constants.size()
+				&& !tau::subtree_equals(g.constants[i]->get(), b)) ++i;
+			return i < g.constants.size() ? i : SIZE_MAX;
+		};
+		auto at = set_cells::kept;
+		size_t n = 0;
+		auto leaf = [&](tref b) -> std::optional<std::vector<bool>> {
+			const size_t i = value_of(b);
+			if (i >= g.cells.values[set_cells::outputs])
+				return std::nullopt;
+			while (g.cells.values[at] <= i)
+				at = static_cast<set_cells::stage>(at + 1);
+			std::vector<bool> in(n);
+			for (size_t c = 0; c < n; ++c) in[c] = c >> i & 1;
+			return in;
+		};
+		std::vector<bool> differ;
+		bool none;
+		// first the stage that knows every value it reads, then its cells
+		if (!set_comparison<node>(cmp, 0, leaf, differ, none))
+			return std::nullopt;
+		n = g.cells.cells(at);
+		if (!set_comparison<node>(cmp, n, leaf, differ, none))
+			return std::nullopt;
+		const region r = g.cells.some(bdd, at,
+			[&](size_t c) { return differ[c]; });
+		return none ? bdd.neg(r) : r;
 	}
 
 	// The value of io_var `v` equals the constant `c`, or the value of io_var
@@ -2574,6 +2909,10 @@ struct code_regions {
 				return pred(w.streams[w.index.at(get_var_name<node>(v))]);
 			});
 		};
+		for (tref v : vars)
+			if (const size_t g = w.streams[w.index.at(
+				get_var_name<node>(v))].set; g != SIZE_MAX)
+					return compare_sets(f, w.sets[g]);
 		if (all([](const auto& s) { return s.finite(); })) {
 			const bool bounded = bounded_out;
 			if (all([](const auto& s) { return s.modular > 0; }))
@@ -2602,6 +2941,7 @@ struct code_regions {
 	// Evaluates the label of every edge; false when one is not a Boolean
 	// combination of comparisons the window reads.
 	bool init() {
+		if (!w.sets.empty() && !in_stages()) return false;
 		for (const auto& x : a.v) {
 			edge_base.push_back(labels.size());
 			for (const auto& e : x.edges) {
@@ -2623,6 +2963,39 @@ struct code_regions {
 			}
 		}
 		return true;
+	}
+
+	// Whether every play chooses the inputs of a step, then its outputs, then
+	// goes to the next step, as the stages of the sets do.
+	bool in_stages() const {
+		using chooser = typename arena::chooser;
+		std::vector<int> known(a.v.size(), -1);
+		std::vector<size_t> todo;
+		auto reach = [&](size_t x, int stage) {
+			if (known[x] < 0) known[x] = stage, todo.push_back(x);
+			return known[x] == stage;
+		};
+		bool ok = reach(a.init, set_cells::kept);
+		for (const auto& l : a.layers)
+			for (const auto& [x, y] : l.plays)
+				ok = ok && reach(y, set_cells::kept);
+		while (ok && !todo.empty()) {
+			const auto& x = a.v[todo.back()];
+			int at = known[todo.back()];
+			todo.pop_back();
+			if (x.picks != chooser::none
+				&& ++at != (x.picks == chooser::inputs ? set_cells::inputs
+					: set_cells::outputs)) return false;
+			for (const auto& e : x.edges) {
+				// a sink, which a play never leaves, stands for every stage
+				const auto& to = a.v[e.dst].edges;
+				if (to.size() == 1 && to[0].dst == e.dst && !to[0].shift)
+					continue;
+				if (e.shift && at != set_cells::outputs) return false;
+				ok = ok && reach(e.dst, e.shift ? set_cells::kept : at);
+			}
+		}
+		return ok;
 	}
 
 	// The controllable predecessor, as formula_regions::pre. A shift the
@@ -2695,6 +3068,24 @@ struct code_regions {
 	// before step 0 and whatever its inputs, some outputs reach region `r`:
 	// a region over the conditions alone; nullopt when the table fills.
 	std::optional<region> before_start(region r) {
+		// The values the sets have before step 0 decide nothing unless the
+		// formula reads them there: a region that tells them apart is left
+		// to the formula regions.
+		for (const auto& g : w.sets) {
+			std::vector<bool> qs(w.vars(), false);
+			for (size_t c = 0; c < g.cells.cells(set_cells::kept); ++c)
+				qs[g.cells.var(set_cells::kept, c)] = true;
+			const region p = g.cells.possible(bdd);
+			const region some = bdd.quantify(bdd.conj(p, r), qs, true);
+			const region every = bdd.quantify(
+				bdd.disj(bdd.neg(p), r), qs, false);
+			if (bdd.full) {
+				ran_out = !declined;
+				return std::nullopt;
+			}
+			if (some != every) return std::nullopt;
+			r = some;
+		}
 		for (size_t k = 1; k <= w.depth; ++k) {
 			r = quantify_step(r, k, false, true);
 			r = quantify_step(r, k, true, false);
@@ -5971,14 +6362,18 @@ result<data_game_verdict> solve_data_game_once(
 	// Reports of the deciders this call tries; a caller that decides demotes
 	// the rest to warnings.
 	report drops;
-	const auto window = make_code_window<node>(atoms, drops, true);
+	// A program is built from the moves over the codes alone, and the cells
+	// of sets give no moves.
+	const auto window = make_code_window<node>(atoms, drops, true,
+		!codes_only);
 	// The window of the codes built again (above) when the first one
 	// declines, without its bounds; built when it is needed, which with no
 	// route but the codes is at once.
 	std::optional<code_window> wide;
 	bool wide_made = false;
 	auto make_wide = [&] {
-		if (!wide_made) wide = make_code_window<node>(atoms, drops, false);
+		if (!wide_made) wide = make_code_window<node>(atoms, drops, false,
+			!codes_only);
 		wide_made = true;
 	};
 	if (!window && codes_only) make_wide();
@@ -6128,7 +6523,8 @@ result<data_game_verdict> solve_data_game_once(
 			// a class code that reads a constant gives no strategy: its
 			// classes and moves are played with the constants' values in
 			// them, a game of its own (ltl_constants_condition)
-			const bool keep_codes = keep && !win.constants;
+			const bool keep_codes = keep && !win.constants
+				&& win.sets.empty();
 			data_game_solver solver(codes, arena, false, deadline,
 				!win.constants);
 			auto w = solver.solve_all();

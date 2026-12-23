@@ -3,7 +3,7 @@
 # and the runs of its strategy. The cases pick the code each stream takes
 # (the values of a type with few elements, the classes of a type read only
 # against constants, the bits of a modular type, the order of a dense one,
-# or formula regions when no code fits), the caps that move a game off its
+# the cells of sets, or formula regions when no code fits), the caps that move a game off its
 # codes or its Mealy view, and the revisions that start a new game from the
 # values already played, and the games of an ltlsynt stub the data game
 # cannot read. Every case needs ltlsynt on PATH.
@@ -218,8 +218,8 @@ add_data_game_run_test(two_order_inputs
 	"i2\\[0\\][^\n]*\n.*o1\\[0\\] := 2\n"
 	"unrealizable|no strategy|not executable|:= bot|:= top")
 
-# Comparisons between two sbf streams take no code: the game is played on
-# formula regions. Over atoms: with a subformula per proposition the
+# Comparisons between two sbf streams read them as sets, whose cells are
+# played, and the moves are read on formula regions. Over atoms: with a subformula per proposition the
 # abstraction decides it without the game.
 add_repl_test(ltl_data_game-formula_regions_decide
 	"realizable ${DG_FORMULA_SPEC}."
@@ -427,3 +427,38 @@ add_repl_test(ltl_data_game-bv_quotient_chain_unrealizable
 	"realizable G([t > 0] -> o1[t]:bv[8] / { 3 }:bv[8] > o1[t-1]:bv[8] / { 3 }:bv[8]) && G F(o1[t] != 0)."
 	"\\[ltl_aba\\] UNREALIZABLE \\(data game\\)" NO_TRACE
 	FAIL_REGEX "UNKNOWN|\\] REALIZABLE" REQUIRES ltlsynt)
+
+# Sets that a specification keeps and changes with `|`, `&` and `'` are read
+# through the cells of their Venn diagram.
+macro(_data_game_sets name spec want other)
+	add_repl_test(ltl_data_game-sets_${name} "realizable ${spec}"
+		"%1: ${want}[\r\n]" FAIL_REGEX "%1: ${other}|UNKNOWN|rror" REQUIRES sbf)
+endmacro()
+# what the inputs add is never taken out again
+_data_game_sets(only_added
+	"always (([t = 0] -> o1[t]:sbf = 0) && ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf | i1[t]:sbf)) && (always sometimes o1[t]:sbf = 0)" F T)
+# and is taken out when i2 names all of it at a step that adds nothing
+_data_game_sets(added_and_removed
+	"always (([t = 0] -> o1[t]:sbf = 0) && ([t > 0] -> o1[t]:sbf = (o1[t-1]:sbf | i1[t]:sbf) & i2[t]:sbf')) && ((always sometimes (i1[t]:sbf = 0 && i2[t]:sbf = 1)) -> (always sometimes o1[t]:sbf = 0))" T F)
+_data_game_sets(added_and_seldom_removed
+	"always (([t = 0] -> o1[t]:sbf = 0) && ([t > 0] -> o1[t]:sbf = (o1[t-1]:sbf | i1[t]:sbf) & i2[t]:sbf')) && ((always sometimes i2[t]:sbf = 1) -> (always sometimes o1[t]:sbf = 0))" T F)
+_data_game_sets(added_and_partly_removed
+	"always (([t = 0] -> o1[t]:sbf = 0) && ([t > 0] -> o1[t]:sbf = (o1[t-1]:sbf | i1[t]:sbf) & i2[t]:sbf')) && ((always sometimes i2[t]:sbf != 0) -> (always sometimes o1[t]:sbf = 0))" F T)
+# a nonempty set has a part that is neither empty nor all of it, for ever
+_data_game_sets(split
+	"always (i1[t]:sbf != 0 -> o1[t]:sbf & i1[t]:sbf != 0 && o1[t]:sbf' & i1[t]:sbf != 0)" T F)
+_data_game_sets(ever_smaller
+	"(always ([t > 0] -> o1[t]:sbf != 0 && o1[t]:sbf & o1[t-1]:sbf' = 0 && o1[t]:sbf != o1[t-1]:sbf)) && o1[0]:sbf = 1" T F)
+_data_game_sets(ever_larger_and_all
+	"(always ([t > 0] -> o1[t]:sbf != o1[t-1]:sbf && o1[t]:sbf & o1[t-1]:sbf = o1[t-1]:sbf)) && (always sometimes o1[t]:sbf = 1)" F T)
+# sets beside a named one
+_data_game_sets(name_kept_out
+	"always (o1[t]:sbf & i1[t]:sbf = 0 && (i1[t]:sbf & {a}:sbf = 0 -> o1[t]:sbf & {a}:sbf = {a}:sbf))" T F)
+_data_game_sets(name_taken
+	"always (o1[t]:sbf & i1[t]:sbf = 0 && o1[t]:sbf & {a}:sbf = {a}:sbf)" F T)
+_data_game_sets(names_without_a_common_part
+	"always (o1[t]:sbf & {a}:sbf != 0 && o1[t]:sbf & {a'}:sbf != 0 && o1[t]:sbf & i1[t]:sbf = 0 || i1[t]:sbf | {a}:sbf = 1 || i1[t]:sbf | {a'}:sbf = 1)" T F)
+_data_game_sets(name_collected
+	"(always ([t > 0] -> o1[t]:sbf = (o1[t-1]:sbf | {a}:sbf & i1[t]:sbf))) && o1[0]:sbf = 0 && ((sometimes ([t > 0] && i1[t]:sbf = 1)) -> (sometimes o1[t]:sbf = {a}:sbf))" T F)
+_data_game_sets(name_not_collected
+	"(always ([t > 0] -> o1[t]:sbf = (o1[t-1]:sbf | {a}:sbf & i1[t]:sbf))) && o1[0]:sbf = 0 && (sometimes o1[t]:sbf = {a}:sbf)" F T)
