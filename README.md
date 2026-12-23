@@ -3271,9 +3271,10 @@ of `sbf`, which may have any letters. Applied to k arguments, its letters `x1`,
 This needs a formula without free variables. `ex f:sbf f(0) = a` says of `a` that
 it does not have the letter `x1`, and no formula without `f` says that, so Tau
 could not give the result. `solve` gives values and no formula, so there free
-variables are allowed. With streams, `sat` answers where each step can be decided
-by itself, and other formulas are refused. `sbf[n]` and `bf[n]<sbf>` have no such
-restrictions.
+variables are allowed. With streams, `sat` answers when the formula reads output
+streams only, all at the current step: `sat always ex f:sbf f(0) = o1[t]` is `T`.
+Most other formulas with streams are refused, such as those that read `o1[t-1]`.
+`sbf[n]` and `bf[n]<sbf>` have no such restrictions.
 
 ### `ex` and `all` beside `fex` and `fall`
 
@@ -3364,8 +3365,9 @@ at each step, as in `always ex f:bf[1]<sbf> f(o1[t]) = 1`,
 * more than 16 arguments, those of the values included when these are functions: a
 function is given by its values at the 2^n tuples of 0 and 1,
 * functions over a type that is no Boolean algebra, such as `qlt`,
-* an applied variable of type `sbf` without a number in a formula with streams, or
-with free variables outside of `solve`.
+* an applied variable of type `sbf` without a number in a formula with free
+variables outside of `solve`, or with streams, except in `sat` when only output
+streams are read, all at the current step.
 
 What is refused depends on these features alone. When formulas are accepted, so
 are their negation, conjunction and disjunction. A hard formula is not refused,
