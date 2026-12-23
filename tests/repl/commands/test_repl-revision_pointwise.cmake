@@ -1847,6 +1847,7 @@ endforeach()
 # so 0 for one step stays, for every type of values. In the last case the update asks
 # less than the rule after every past, and 1 is back after the step.
 set(_bad "no update was performed|not supported|Error|Assertion|Aborted|No solution")
+# 1 and 0 of qint are printed as top and bot.
 foreach(_values "sbf 1 0" "qint top bot" "bv[1] 1 0")
 	string(REPLACE " " ";" _values "${_values}")
 	list(GET _values 0 _type)
@@ -1869,6 +1870,20 @@ foreach(_values "sbf 1 0" "qint top bot" "bv[1] 1 0")
 		"o8\\[2\\] := ${_one}\n.*o8\\[3\\] := ${_zero}\n.*o8\\[4\\] := ${_one}\n.*o8\\[5\\] := ${_one}\n"
 		STDIN "${_o8_one}\\nG ([t > 0] -> (o8[t]:${_type} = 1 || ${_o8_keeps}))\\n${_o8_zero}"
 		FAIL_REGEX "${_bad}" REQUIRES ${_pack})
+endforeach()
+
+# The same question where the run is younger than the steps the rule looks back to. The
+# update repeats the rule and asks for 1 at its first step, typed as a step or as a
+# time constraint: it says something new, and 1 comes back every second step.
+set(_o1_second "G ([t > 1] -> o1[t]:sbf = o1[t-2]:sbf)")
+foreach(_first "step|o1[0]:sbf = 1" "clock|G ([t = 0] -> o1[t]:sbf = 1)")
+	string(REPLACE "|" ";" _first "${_first}")
+	list(GET _first 0 _name)
+	list(GET _first 1 _asks)
+	add_multiline_repl_test(revision_pointwise-new_at_its_first_step_in_a_young_run_${_name}
+		"o1\\[0\\] := 0\n.*o1\\[1\\] := 1\n.*o1\\[2\\] := 0\n.*o1\\[3\\] := 1\n.*o1\\[4\\] := 0\n.*o1\\[5\\] := 1\n"
+		STDIN "run 6 steps ${_u_takes} && ${_o1_second}\\n(${_asks}) && (${_o1_second})\\nF\\nF\\nF\\nF\\nF\\nq\\nq\\n"
+		FAIL_REGEX "${_bad}")
 endforeach()
 
 # A trigger whose left side looks back, beside a rule that reads two steps ahead:

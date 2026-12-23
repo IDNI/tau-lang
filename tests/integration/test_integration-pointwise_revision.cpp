@@ -991,6 +991,22 @@ TEST_CASE("pwr/compared: from the step of the update on, after every past") {
 	// fixed steps: to come, and played
 	CHECK( says_already(one, "always o1[7]:sbf = 1.", 5) );
 	CHECK_FALSE( says_already("always o1[7]:sbf = 1.", one, 5) );
+	// the first step itself
+	CHECK( says_already(one, "always o1[5]:sbf = 1.", 5) );
+	CHECK_FALSE( says_already(one, "always o1[5]:sbf = 0.", 5) );
+	CHECK( says_already("always ([t < 5] || o1[t]:sbf = 1).", one, 5) );
+	CHECK_FALSE( says_already("always ([t < 6] || o1[t]:sbf = 1).", one, 5) );
+	// a run younger than the steps that are read
+	const char* every_second =
+		"always ([t < 2] || o1[t]:sbf = o1[t-2]:sbf).";
+	CHECK( says_already(every_second, every_second, 1) );
+	CHECK_FALSE( says_already(every_second, "always (o1[1]:sbf = 1 && "
+		"([t < 2] || o1[t]:sbf = o1[t-2]:sbf)).", 1) );
+	CHECK_FALSE( says_already(every_second, "always (([t != 1] || "
+		"o1[t]:sbf = 1) && ([t < 2] || o1[t]:sbf = o1[t-2]:sbf)).", 1) );
+	// a step before the clock was played: whatever it was, o1 is 0 from here on
+	CHECK_FALSE( says_already(
+		"always (o1[t]:sbf = 0 && o1[2]:sbf = 1).", one, 5) );
 	const tref fixed = spec_or_fail("always (o1[t]:sbf = 0 && o1[2]:sbf = 1 "
 		"&& o1[5]:sbf = 0 && o1[7]:sbf = 0).");
 	CHECK_FALSE( realizable(fixed) );
