@@ -16,6 +16,10 @@
 // the search at every step and ask for the game of A from there: the search
 // wins only through positions A is won from, which is what the core is.
 //
+// An uninterpreted constant in the labels has its value before the first move,
+// also before the environment says which Cj it asks for: with one value per
+// search, `<:c> = 0` and `<:c> != 0` would both be broken.
+//
 // Nothing here knows a Tau type: the labels are the letters of the reduction.
 
 #ifndef __IDNI__TAU__RUN_PRODUCT_H__
@@ -34,7 +38,9 @@ namespace idni::tau_lang {
 
 /// A game where who moves and what the move chooses are independent: in a
 /// search for a run the system chooses the inputs. A move after the choice of
-/// outputs ends the step.
+/// outputs ends the step. The system loses where it has no move, at a vertex
+/// without edges as at one where no label holds: such a vertex has an even
+/// priority.
 struct run_game {
 	enum class chooses { nothing, inputs, outputs };
 	struct vertex {
