@@ -50,3 +50,15 @@ add_multiline_repl_test(revision_by_rule-a_relation_is_revised_as_a_whole
 	"the old rules of o1 and o2 give way|takes the place of the old rules of o1 and o2"
 	STDIN "${_on}run 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf < o2[t]:sbf)\\nG(o1[t]:sbf = 1)\\nF\\nF\\nq\\nq\\n"
 	FAIL_REGEX "${_fail}" REQUIRES sbf)
+
+# Rules are read as they were written. The normal form of the first one defines
+# o1 by o2, and that of the second drops that o2 reads o1; an update about o2
+# leaves o1 as it is, and one about o1 is followed by o2.
+add_multiline_repl_test(revision_by_rule-an_output_with_the_same_value_stays
+	"o1\\[1\\] := 0\r?\n.*o2\\[1\\] := 1\r?\n"
+	STDIN "${_on}run 2 steps G(u[t] = i1[t]) && G(o1[t]:sbf = i2[t]:sbf && o2[t]:sbf = i2[t]:sbf)\\nG(o2[t]:sbf = 1)\\n0\\nF\\n0\\nq\\nq\\n"
+	FAIL_REGEX "${_fail}" REQUIRES sbf)
+add_multiline_repl_test(revision_by_rule-definitions_are_applied
+	"o1\\[1\\] := 1\r?\n.*o2\\[1\\] := 1\r?\n"
+	STDIN "${_on}ever(x:sbf, y:sbf) := x | y\\nrun 2 steps G(u[t] = i1[t]) && G(o1[t]:sbf = i2[t]:sbf && ([t > 0] -> o2[t]:sbf = ever(o2[t-1]:sbf, o1[t]:sbf)))\\nG(i3[t]:sbf = 1 -> o1[t]:sbf = 1)\\n0\\nF\\n0\\n1\\nq\\nq\\n"
+	FAIL_REGEX "${_fail}" REQUIRES sbf)

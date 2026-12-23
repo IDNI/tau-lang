@@ -1606,7 +1606,9 @@ TEST_SUITE("[revision rule by rule]") {
 	}
 
 	static rule_revision revised(const char* running, const char* update) {
-		auto r = revise_rule_by_rule<node_t>(body(running), body(update), 3);
+		// the rules as written are the running body here
+		auto r = revise_rule_by_rule<node_t>(body(running), body(update), 3,
+			body(running));
 		REQUIRE( r.has_value() );
 		return std::move(r.value());
 	}
@@ -1668,6 +1670,30 @@ TEST_SUITE("[revision rule by rule]") {
 			"always (o1[t]:sbf = 1 && o2[t]:sbf = 1).") );
 		CHECK( same(by_value.body,
 			"always (o1[t]:sbf = 1 && o2[t]:sbf = i1[t]:sbf).") );
+	}
+
+	// The normal form of a specification can define an output by another one
+	// than its author did, or drop that it does.
+	TEST_CASE("which output is defined from which is read as written") {
+		tref played = body("always (o1[t]:sbf = o2[t]:sbf && "
+			"o2[t]:sbf = i1[t]:sbf).");
+		tref update = body("always o2[t]:sbf = 1.");
+		auto r = revise_rule_by_rule<node_t>(played, update, 3,
+			body("always (o1[t]:sbf = i1[t]:sbf && o2[t]:sbf = i1[t]:sbf)."));
+		REQUIRE( r.has_value() );
+		REQUIRE( r.value().body != nullptr );
+		CHECK( same(r.value().body,
+			"always (o1[t]:sbf = i1[t]:sbf && o2[t]:sbf = 1).") );
+		// rules that say something else are not used, nor is a part
+		// without any
+		auto other = revise_rule_by_rule<node_t>(played, update, 3,
+			body("always (o1[t]:sbf = i1[t]:sbf && o2[t]:sbf = 0)."));
+		REQUIRE( other.has_value() );
+		CHECK( other.value().body == nullptr );
+		auto unknown = revise_rule_by_rule<node_t>(played, update, 3,
+			nullptr);
+		REQUIRE( unknown.has_value() );
+		CHECK( unknown.value().body == nullptr );
 	}
 
 	TEST_CASE("nothing gives way where all can hold") {

@@ -10236,6 +10236,7 @@ result<typename interpreter<node>::update_plan>
 		plan.constants = std::move(chosen);
 		plan.kept_far = std::move(kept_far);
 		plan.body_played = std::move(body_played);
+		plan.by_parts = true;
 		plan.revised = std::move(revised_parts);
 		plan.keeps_run = !rebuilds;
 		plan.warm_up = aw_warm_up;
@@ -12808,6 +12809,99 @@ result<typename interpreter<node>::update_plan>
 	return r;
 }
 
+/** @internal @copydoc interpreter::keep_written_rules @endinternal */
+template <NodeType node>
+void interpreter<node>::keep_written_rules(tref applied) {
+	rules_written_.clear();
+	trefs statements;
+	::idni::tau_lang::gather_top_conjuncts<node>(applied, statements);
+	for (tref s : statements) {
+		const auto& t = tau::get(s);
+		tref body = t.child_is(tau::wff_always) ? tau::trim2(s) : s;
+		// a goal, or a statement that nests a temporal operator, is no
+		// rule of a step
+		if (t.equals_T() || tau::get(body).find_top(
+			is_temporal_quantifier<node>)) continue;
+		rules_written_.push_back({ tau::geth(body) });
+	}
+}
+
+/** @internal @copydoc interpreter::rules_as_written @endinternal */
+template <NodeType node>
+tref interpreter<node>::rules_as_written() const {
+	trefs bodies;
+	for (const written_rule& rule : rules_written_) {
+		tref body = rule.body->get();
+		if (!rule.replaced.empty()) {
+			// at the steps to come: those before are played
+			const std::set<int_t> stretches = constraint_stretches<node>(
+				trefs{ body }, time_point);
+			tref tv = tau::get(tau::ctnvar, relative_time_var<node>(body));
+			trefs kept;
+			for (auto it = stretches.begin(); it != stretches.end(); ++it) {
+				trefs own;
+				for (tref c : get_cnf_wff_clauses<node>(
+					body_in_stretch<node>(body, *it, time_point)))
+						if (std::ranges::none_of(pwr_step_outputs<node>(c),
+							[&](tref o) { return rule.replaced.contains(
+								get_var_name<node>(o)); })) own.push_back(c);
+				const auto next = std::next(it);
+				kept.push_back(stretches.size() == 1
+					? build_wff_and<node>(own) : build_wff_or<node>(
+						build_wff_neg<node>(steps_condition<node>(tv, *it,
+							next == stretches.end() ? nullptr : &*next)),
+						build_wff_and<node>(own)));
+			}
+			body = build_wff_and<node>(kept);
+		}
+		bodies.push_back(body);
+	}
+	if (bodies.empty()) return nullptr;
+	return rewriter::replace<node>(read_chosen_constants<node>(
+		build_wff_and<node>(bodies), constants_), memory);
+}
+
+/** @internal @copydoc interpreter::revise_written_rules @endinternal */
+template <NodeType node>
+void interpreter<node>::revise_written_rules(const update_plan& plan) {
+	// a plan of the data game does not say what it did to which part
+	if (!plan.by_parts) { rules_written_.clear(); return; }
+	auto names_of = [](tref fm, std::set<std::string>& names) {
+		for (tref o : pwr_step_outputs<node>(fm))
+			names.insert(get_var_name<node>(o)); };
+	std::set<std::string> running, changed;
+	if (tref fm = current_spec_fm()) names_of(fm, running);
+	for (const auto& part : plan.revised) {
+		for (const htref& alt : part.before) names_of(alt->get(), changed);
+		names_of(part.by->get(), changed);
+	}
+	std::vector<written_rule> added;
+	for (const auto& [alts, _] : plan.spec) {
+		std::set<std::string> names;
+		for (const htref& alt : alts) names_of(alt->get(), names);
+		if (std::ranges::all_of(names, [&](const std::string& n) {
+			return running.contains(n) && !changed.contains(n); }))
+				continue;
+		for (written_rule& rule : rules_written_)
+			rule.replaced.insert(names.begin(), names.end());
+		// A part revised rule by rule is made of rules as written. Any
+		// other one is in its normal form, which defines a single output
+		// by nothing else.
+		const bool ruled = std::ranges::any_of(plan.revised,
+			[&](const auto& part) {
+				std::set<std::string> of_part;
+				names_of(part.by->get(), of_part);
+				return part.by_rule && std::ranges::any_of(of_part,
+					[&](const std::string& n) {
+						return names.contains(n); }); });
+		if (alts.size() != 1 || (!ruled && names.size() > 1)) continue;
+		if (tref aw = pwr_always_part<node>(alts[0]->get()))
+			added.push_back({ tree<node>::geth(tau::trim2(aw)) });
+	}
+	for (written_rule& rule : added)
+		rules_written_.push_back(std::move(rule));
+}
+
 /** @internal @copydoc interpreter::update_cost_text @endinternal */
 template <NodeType node>
 std::string interpreter<node>::update_cost_text(const update_plan& plan) const
@@ -13159,6 +13253,7 @@ result<bool> interpreter<node>::update(tref update) {
 	}
 	far_fold_memory_.clear();
 	ubt_ctn = std::move(plan->ubt_ctn);
+	revise_written_rules(*plan);
 	original_spec = std::move(plan->spec);
 	// The continuations played by an always body: those the plan built,
 	// and those of the parts it kept as they were.
@@ -13728,7 +13823,7 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 				&& alt_sometimes[0].empty() && upd_sometime.empty())
 			{
 				TAU_TRY(auto ruled, revise_rule_by_rule<node>(bodies[0],
-					u_body, start_time));
+					u_body, start_time, rules_as_written()));
 				tref all = ruled.body
 					? build_wff_always<node>(ruled.body) : nullptr;
 				bool plays = false;

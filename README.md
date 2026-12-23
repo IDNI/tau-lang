@@ -6225,7 +6225,8 @@ written so (a relation such as `o1[t] < o2[t]`, which has no solution for either
 of the other, a condition on inputs alone, a goal), and the updates that bind an output through another one, name a fixed step to
 come or have a goal, are revised as above. This depends on how the specification is written, not only
 on its programs: with the rule of `o1` put in the place of `o1` in the rule of `o2`, `o2` no longer
-follows `o1`.
+follows `o1`. The rules are read as they were written, with definitions applied, and a part whose
+written rules are not shown to say what it plays is revised as above.
 
 A part that the revision leaves as it was keeps playing as it did, and its `F` statements keep
 counting from the step they did. This is not so when `update` issues again an `F` statement the part
