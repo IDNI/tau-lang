@@ -1883,3 +1883,61 @@ foreach(_bits 4 32)
 		STDIN "run 6 steps G (u[t]:tau = i0[t]:tau) && G (o5[t]:bv[1] = 1)\\nG ([t = 0] -> o3[t]:bv[${_bits}] = { 0 }) && G ([t > 0] -> o3[t]:bv[${_bits}] = o3[t-1]:bv[${_bits}] + { 1 }) && G (o3[t]:bv[${_bits}] = { 3 } -> o5[t]:bv[1] = 0)\\nF\\nF\\nF\\nF\\nF\\nq\\nq\\n"
 		FAIL_REGEX "Error|out of memory" REQUIRES bv)
 endforeach()
+
+# Updates that leave the output a choice. The running rule o1 = i2 stays wherever it is
+# allowed. i2 = 1 0 2 3 0: at step 1 the rule asks 0 and gives way to o1 != 0, at step 4 the
+# second update forbids 1 as well.
+add_multiline_repl_test(revision_pointwise-choice_keeps_the_rule_where_it_can
+	"o1\\[0\\] *:= (\\{ )?1.*o1\\[1\\] *:= (\\{ )?[1-3].*o1\\[2\\] *:= (\\{ )?2.*o1\\[3\\] *:= (\\{ )?3.*o1\\[4\\] *:= (\\{ )?[23]"
+	STDIN "run 5 steps ${_by_rules_run} && G (o1[t]:bv[2] = i2[t]:bv[2])\\nG (o1[t]:bv[2] != 0)\\n1\\nG (i2[t]:bv[2] = 0 -> o1[t]:bv[2] != {1}:bv[2])\\n0\\nF\\n2\\nF\\n3\\nF\\n0\\nq\\nq\\n"
+	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
+
+# The revised specification of such an update is printed as definitions that speak of each
+# other, and reads back: the same program plays the same.
+add_multiline_repl_test(revision_pointwise-choice_is_printed_as_definitions
+	"r1\\(o1:bv\\[2\\]\\) := .*r2\\(o1:bv\\[2\\]\\) := .*r1\\(o1\\) \\|\\| !\\(ex y1:bv\\[2\\] \\(r1\\(y1\\).*always r2\\(o1\\[t\\]"
+	STDIN "run 2 steps ${_by_rules_run} && G (o1[t]:bv[2] = i2[t]:bv[2])\\nG (o1[t]:bv[2] != 0)\\n1\\n1\\n0\\nq\\nq\\n"
+	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
+add_multiline_repl_test(revision_pointwise-definitions_of_a_choice_read_back
+	"o1\\[0\\] *:= (\\{ )?1.*o1\\[1\\] *:= (\\{ )?[1-3].*o1\\[2\\] *:= (\\{ )?2"
+	STDIN "run 3 steps r1(o1:bv[2]) := (o1:bv[2] = i2[t]:bv[2]). r2(o1:bv[2]) := (o1:bv[2] != 0) && (r1(o1) || !(ex y1:bv[2] (r1(y1) && (y1:bv[2] != 0)))). always r2(o1[t]:bv[2])\\n1\\n0\\n2\\nq\\nq\\n"
+	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
+
+# As few outputs as possible change. After the first two updates only o1 = 0, o4 = 1 is left;
+# o1 = 1 contradicts it, and o4, of which it does not speak, keeps its 1.
+foreach(_way on off)
+	set(_o4_after "1")
+	if(_way STREQUAL "off")
+		set(_o4_after "[01]")
+	endif()
+	add_multiline_repl_test(revision_pointwise-choice_of_two_outputs_changes_one_${_way}
+		"o1\\[2\\] *:= 0.*o4\\[2\\] *:= 1.*o1\\[3\\] *:= 1.*o4\\[3\\] *:= ${_o4_after}"
+		STDIN "set revision-by-rules ${_way}\\nrun 4 steps ${_by_rules_run} && G (o1[t]:bv[1] & o4[t]:bv[1] = 0)\\nF\\nG (o4[t]:bv[1] = 1)\\nG (o1[t]:bv[1] = 1)\\nF\\nq\\nq\\n"
+		FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
+endforeach()
+
+# An update that gives both outputs a value ends the choice, and one that contradicts
+# only one of them later leaves the other.
+add_multiline_repl_test(revision_pointwise-choice_that_is_settled
+	"o1\\[1\\] *:= 1.*o4\\[1\\] *:= 1.*o1\\[2\\] *:= 0.*o4\\[2\\] *:= 1"
+	STDIN "run 3 steps ${_by_rules_run} && G (o1[t]:bv[1] & o4[t]:bv[1] = 0)\\nG (o1[t]:bv[1] = 1 && o4[t]:bv[1] = 1)\\nG (o1[t]:bv[1] = 0)\\nF\\nq\\nq\\n"
+	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
+
+# A choice that reads the last input asks nothing at the first step.
+add_multiline_repl_test(revision_pointwise-choice_that_looks_back
+	"o1\\[2\\] *:= (\\{ )?[1-3].*o1\\[3\\] *:= (\\{ )?0.*o1\\[4\\] *:= (\\{ )?[1-3]"
+	STDIN "run 5 steps ${_by_rules_run} && G (o1[t]:bv[2] = 0) && G (o6[t]:bv[1] = i2[t]:bv[1])\\nG ([t > 0] -> (i2[t-1]:bv[1] = 1 -> o1[t]:bv[2] != 0))\\n1\\nF\\n1\\nF\\n0\\nF\\n1\\nF\\n0\\nq\\nq\\n"
+	FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
+
+# 40 updates about one output that each leave it two values: the specification grows by
+# two lines an update. At step 40 i2 is 3, for which the third update asks 13 or 14.
+set(_updates "run 41 steps ${_by_rules_run} && G (o5[t]:bv[8] = 0)\\nG (i2[t]:bv[8] = {1}:bv[8] -> (o5[t]:bv[8] = {11}:bv[8] || o5[t]:bv[8] = {12}:bv[8]))\\n")
+foreach(_n RANGE 2 40)
+	math(EXPR _value "${_n} + 10")
+	math(EXPR _next "${_n} + 11")
+	string(APPEND _updates "G (i2[t]:bv[8] = {${_n}}:bv[8] -> (o5[t]:bv[8] = {${_value}}:bv[8] || o5[t]:bv[8] = {${_next}}:bv[8]))\\n1\\n")
+endforeach()
+add_multiline_repl_test(revision_pointwise-forty_choices_in_a_row
+	"o5\\[39\\] *:= (\\{ )?1[12].*o5\\[40\\] *:= (\\{ )?1[34]"
+	STDIN "${_updates}F\\n3\\nq\\nq\\n"
+	FAIL_REGEX "\\([0-9][0-9][0-9][0-9][0-9]+ chars\\)|${_by_rules_bad}" REQUIRES bv)

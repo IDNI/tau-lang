@@ -19,8 +19,10 @@
 #include "output_preferences.h"
 #include "tau_memory_budget.h"
 #include "early_time.h"
+#include "output_choices.h"
 #include "output_rules.h"
 
+#include <array>
 #include <deque>
 #include <exception>
 #include <functional>
@@ -810,6 +812,13 @@ struct run_revision {
 	using rules_registry = std::unordered_map<tref,
 		std::shared_ptr<const output_rules<node>>>;
 	rules_registry rule_parts_;
+	/// The parts a revision made of updates that leave their outputs a choice
+	/// (plan_by_rules_), by their single continuation: the always body the
+	/// updates stand for (output_choices::body). A step revises one update by
+	/// the next (choices_at_step_) in place of that body.
+	using choices_registry = std::unordered_map<tref,
+		std::shared_ptr<const output_choices<node>>>;
+	choices_registry choice_parts_;
 	/// Set when the step-by-step build of a registered part failed: the run
 	/// stops there, every later step returns it. With far_timed_out_ the
 	/// failure is a bitvector time budget that ran out in that build.
@@ -895,6 +904,14 @@ struct run_step {
 		int_t step;
 		htref value;
 	};
+	/// What revise_choice_ found at the last two steps, by its two formulas:
+	/// a step that brings the inputs of the step before asks nothing again.
+	struct choice_answers {
+		using by_question = std::map<std::pair<tref, tref>,
+			std::array<htref, 3>>;
+		int_t step = -1;
+		by_question now, before;
+	} choice_answers_;
 	/// The rules offered at the steps the specification still reads.
 	std::vector<offered_rule> offered_rules;
 	/// Every such input of the run so far, by the formula the run read
@@ -1088,6 +1105,7 @@ struct interpreter : live_registry<interpreter<node>>, private run_fixed<node>,
 	using run_step<node>::history_;
 	using run_step<node>::past_carry_;
 	using run_step<node>::time_point;
+	using run_step<node>::choice_answers_;
 	using run_call<node>::inputs_from_text_;
 	using run_call<node>::inputs_texts_;
 	using run_call<node>::inputs_as_written_;
@@ -1111,6 +1129,8 @@ private:
 	using run_revision<node>::far_runs_;
 	using typename run_revision<node>::rules_registry;
 	using run_revision<node>::rule_parts_;
+	using run_revision<node>::choice_parts_;
+	using typename run_revision<node>::choices_registry;
 	using run_revision<node>::demote_failure_;
 	using run_revision<node>::far_timed_out_;
 	using run_revision<node>::far_fold_memory_;
@@ -1884,6 +1904,9 @@ public:
 	/// choice constant of a compiled union or complement: then it is
 	/// printed only as current_spec() prints it (spec_as_shown).
 	bool spec_reads_hidden() const;
+	/// @brief Whether a part of the specification is kept as choices: its
+	/// text is then the one of current_spec().
+	bool spec_has_choices() const { return !choice_parts_.empty(); }
 	/// @p fm, a specification the run plays (with_choices_written applied
 	/// first), as a value of type tau that names nothing hidden: the set
 	/// of programs it admits, its hidden streams projected away.
@@ -2023,6 +2046,8 @@ private:
 		std::unordered_map<tref, tref> body_played;
 		/// The parts of ubt_ctn the plan made of rules (rule_parts_).
 		rules_registry rule_parts;
+		/// The parts of ubt_ctn the plan made of choices (choice_parts_).
+		choices_registry choice_parts;
 		// The union-find's move constructor is explicit, so the members
 		// are direct-initialized here rather than brace-aggregated.
 		update_plan(std::vector<htrefs>&& c,
@@ -2071,6 +2096,33 @@ private:
 	/// @brief The rules of the part with the continuations @p part, if a
 	/// revision made it of rules.
 	const output_rules<node>* rules_of_(const htrefs& part) const;
+	/// @brief The updates of the part with the continuations @p part, if a
+	/// revision made it of choices.
+	const output_choices<node>* choices_of_(const htrefs& part) const;
+	/// @brief Whether a step looks up what the part with the continuations
+	/// @p part asks (rules_of_, choices_of_).
+	bool by_lookup_(const htrefs& part) const {
+		return rules_of_(part) || choices_of_(part); }
+	/// @brief What the updates @p of leave to the outputs at step @p t: each
+	/// is revised by the next one. A clause that reads a step before step 0
+	/// asks nothing.
+	/// @param values What the clauses read; without one of them, or with none
+	/// at all, the formula for every value.
+	result<tref> choices_at_step_(const output_choices<node>& of, int_t t,
+		const assignment<node>* values);
+	/// @brief The answers of @p asks that change as few of the outputs @p outs
+	/// as possible against @p left: those of both where there are any. The
+	/// two name no other stream.
+	result<tref> revise_choice_(tref left, tref asks, const trefs& outs);
+	/// @brief The text of the revised specification @p fm of @p plan.
+	std::string spec_text_(const update_plan& plan, tref fm) const;
+	/// @brief The text of the parts @p spec, those in @p made or in
+	/// choice_parts_ as definitions (output_choices::definitions), which come
+	/// first. @p shown maps the formula of the others before it is printed.
+	std::string text_with_choices_(
+		std::vector<std::pair<htrefs, htref>> spec,
+		const std::vector<htrefs>& ubt, const choices_registry& made,
+		const std::function<tref(tref)>& shown) const;
 	/// @brief What the newest of the rules @p of that speaks at step @p t
 	/// says there; T where none speaks. A rule whose condition is not decided
 	/// stays a case, and one that reads a step before step 0 asks nothing.

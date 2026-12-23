@@ -6275,11 +6275,27 @@ the definition of `u`, are kept unchanged. When `update` joins several parts, th
    `i2 = 1 -> o1 = 1`, `i2 = 2 -> o1 = 2` and `i2 = 1 -> o1 = 3` play 3 where `i2` is 1, 2 where it is 2
    and 0 elsewhere. An update of `o1` leaves the rules of every other output, those of the same clause
    and those that read earlier values of `o1` included. The revised specification writes each rule once.
-   The steps below revise everything else: an update or a part that leaves an output a choice
-   (`o1[t] != 0`), has `F` statements, asks something of the inputs alone, names a fixed step or an
-   uninterpreted constant, or has streams of type `tau`; and rules that read the earlier values of an
-   output that is free at some step, since what the program chooses there can decide whether a rule
-   is kept. The option `revision-by-rules` turns this off.
+
+   **Updates that leave an output a choice**, such as `o1[t] != 0` or `o1[t] = i1[t] || o4[t] = 0`, are kept
+   in order in the same way where they read inputs, and earlier steps only of outputs that rules give
+   their value. At a step each is revised by the next one: both hold where they can hold together;
+   where they cannot, the newer holds and as few outputs as possible change against what the older
+   allowed. With `o1[t] & o4[t] = 0` running, `o4 = 1` leaves `o1 = 0, o4 = 1`, and `o1 = 1` after it plays
+   `o1 = 1, o4 = 1`: `o4`, of which the last update does not speak, stays. The revised specification is
+   printed as definitions, one or two for each update, that speak of each other and read back:
+
+   ```
+   r1(o1:bv[2]) := (o1 = i2[t]). r2(o1:bv[2]) := (o1 != 0) && (r1(o1) || !(ex y1:bv[2] (r1(y1) && (y1 != 0)))). always r2(o1[t]:bv[2])
+   ```
+
+   `r2` says: not 0, and what `r1` asks unless nothing meets both. An update that gives every output of
+   the choice its value at every step ends it.
+
+   The steps below revise everything else: an update or a part that has `F` statements, asks something
+   of the inputs alone, names a fixed step or an uninterpreted constant, or has streams of type `tau`;
+   and rules that read the earlier values of an output that is free at some step, since what the
+   program chooses there can decide whether a rule is kept. The option `revision-by-rules` turns all
+   of this off.
 3) A part is an ordered list of **alternatives**, strongest first. At each execution step the
 first alternative that has a solution for the current inputs and memory is executed. When Tau cannot
 decide whether an alternative has a solution, the step stops with the reason instead of executing a
@@ -6700,7 +6716,7 @@ over the variable:
 | -w, --spec-size-warn          | warn when an updated specification exceeds this many characters (default 0; 0 = off) |
 |     --revision-history-steps  | played steps a run keeps for its revisions; an update that names an older step performs no update, and one that looks back further than this is not kept at its first steps (default 32; 0 = every step) |
 | -Z, --pwr-semantic            | DEPRECATED, no effect: the default fast-mode pointwise revision revises (off by default) |
-|     --revision-by-rules       | keep an update made of rules that give outputs their values as rules, the newest that speaks first (on by default) |
+|     --revision-by-rules       | keep updates that look at no later step in order and revise one by the next at each step (on by default) |
 | -t, --step-definitional-propagation | propagate the constants a step formula determines before its paths are enumerated, one path instead of 2^k for k guards reading them (on by default) |
 | -p, --block-max-splits        | cap per-block Boole-decomposition splits in anti-prenexing (default 0; 0 = unlimited). Has no effect. |
 | -r, --block-max-rounds        | cap anti-prenexing quantifier-block driver rounds (default 0; 0 = unlimited). Has no effect. |
@@ -7084,7 +7100,8 @@ revision revises. Setting it on prints a one-time warning. It is off by
 default.
 
 * `revision-by-rules`: Can be on/off. An update made of rules that give outputs
-their values, over such rules, is kept as rules, the newest that speaks first (see
+their values, over such rules, is kept as rules, the newest that speaks first, and
+one that leaves an output a choice is revised by the next one at each step (see
 [Pointwise revision details](#pointwise-revision-details)), so the specification
 grows by the text of the update. Off, the alternatives of the revision are written
 out for every update. It is on by default.

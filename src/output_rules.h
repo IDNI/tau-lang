@@ -138,6 +138,9 @@ struct output_rules_reader {
 	/// The rules read, by the name of their output, each output's in the order
 	/// they were read. No two of one output give it different values at a step.
 	std::map<std::string, output_rules<node>> read;
+	/// The clauses that leave outputs a choice (with_choices), by the outputs
+	/// of the step they name: two entries share none, nor one with `read`.
+	std::vector<std::pair<std::set<std::string>, trefs>> choices;
 
 	/// @param satisfiable The question about two conditions.
 	/// @param reserved Whether a stream of this name is Tau's own: a body that
@@ -182,6 +185,69 @@ struct output_rules_reader {
 			of.agree = true;
 		}
 		return r.with_value(true);
+	}
+
+	/// @brief Reads @p body as rules, and its clauses that are none as choices,
+	/// for outputs that no rule speaks of.
+	/// @return Whether all of it was read: every clause that asks something
+	/// names an output of the step, and the clauses of each choice have an
+	/// answer for every input after every past.
+	result<bool> with_choices(tref body) {
+		result<bool> r;
+		TAU_TRY(const bool all_rules, (*this)(body));
+		if (all_rules) return r.with_value(true);
+		read.clear();
+		if (!plain(body)) return r.with_value(false);
+		std::vector<std::pair<std::set<std::string>, trefs>> groups;
+		for (tref c : conjuncts(body)) {
+			auto names = outputs_of_step(c);
+			if (names.empty()) {
+				TAU_TRY(const bool asks, together(tau::_T(),
+					tau::build_wff_neg(c)));
+				if (asks) return r.with_value(false);
+				continue;
+			}
+			trefs cs{ c };
+			std::erase_if(groups, [&](auto& g) {
+				if (std::ranges::none_of(g.first, [&](const auto& n) {
+					return names.contains(n); })) return false;
+				names.insert(g.first.begin(), g.first.end());
+				cs.insert(cs.begin(), g.second.begin(), g.second.end());
+				return true;
+			});
+			groups.emplace_back(std::move(names), std::move(cs));
+		}
+		for (auto& [names, cs] : groups) {
+			const tref fm = cs.size() == 1 ? cs.front()
+				: tau::build_wff_and(cs);
+			output_rules_reader of(satisfiable_, reserved_);
+			TAU_TRY(const bool rules, of(fm));
+			if (rules) {
+				read.merge(of.read);
+				continue;
+			}
+			tref answered = fm;
+			for (const std::string& name : names)
+				for (tref v : tau::get(answered).select_top(
+					is_child<node, tau::io_var>))
+						if (names_output(v)
+							&& get_var_name<node>(v) == name) {
+								answered = tau::build_wff_ex(v,
+									answered);
+								break;
+							}
+			TAU_TRY(const bool stuck, together(tau::_T(),
+				tau::build_wff_neg(answered)));
+			if (stuck) return r.with_value(false);
+			choices.emplace_back(std::move(names), std::move(cs));
+		}
+		return r.with_value(true);
+	}
+
+	/// @brief Whether @p name is an output the specification read speaks of.
+	bool speaks_of(const std::string& name) const {
+		return read.contains(name) || std::ranges::any_of(choices,
+			[&](const auto& c) { return c.first.contains(name); });
 	}
 
 	/// @brief Whether @p a and @p b never give different values where both

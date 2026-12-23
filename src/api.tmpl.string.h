@@ -673,7 +673,9 @@ std::string api<node>::current_spec(const interpreter<node>& i) {
 	// a hidden stream or a hidden choice of a compiled union or
 	// complement is reported as interpreter::current_spec reports it, as
 	// written: never a hidden name.
-	if (i.spec_reads_hidden()) return i.current_spec();
+	// So is one that keeps updates as choices: their definitions.
+	if (i.spec_reads_hidden() || i.spec_has_choices())
+		return i.current_spec();
 	const tref fm = i.with_played_values(i.current_spec_fm());
 	print_read_back_types_scope read_back;
 	return TAU_TO_STR(fm);

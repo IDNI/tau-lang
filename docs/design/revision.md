@@ -2,7 +2,7 @@
 
 Code: `interpreter::update`, `plan_update`, `pointwise_revision`,
 `plan_data_game_update` in `src/interpreter.tmpl.h`; `src/output_rules.h` for updates
-made of rules; `src/pointwise_revision.h` for
+made of rules, `src/output_choices.h` for those that leave a choice; `src/pointwise_revision.h` for
 nested temporal operators; the data of a run in `src/interpreter.h`
 (`run_revision`). The user's view, with every case, is in the README, [Pointwise
 revision](../../README.md#pointwise-revision).
@@ -132,6 +132,38 @@ says nothing new leaves the revision number alone and the list as long as it was
 that reads a step before step 0 asks nothing there, as when a run is reset: a rule before
 it that is still in the list gives the value, and else the output is free.
 
+**Updates that leave a choice are revised at the step** (`output_choices.h`,
+`choices_at_step_`). `o1[t] != 0` gives no value, so there is no rule to look up. But where no
+clause reads what a choice was at an earlier step, a step decides nothing about later
+ones, and the operator can be applied when the inputs are known. A group of outputs keeps
+its updates in order, and a step folds them, oldest first: with `T` what is left so far and
+`U` the next update, the answers are those of both where there are any, and else
+
+    the answers of U that differ from some answer of T in as few outputs as possible
+
+where few is meant by inclusion (`revise_choice_`). For a group of one output that is `U` alone,
+as for the alternatives. For more it keeps what the alternatives lose: they drop all that
+the group had, this only the outputs that have to change, so an output an update does not speak
+of stays. It also makes the grouping harmless: revising two groups that share nothing as
+one gives the same as each by itself, so a clause that joins two groups puts their lists one
+after the other, and how the clauses are worded has no influence.
+
+A step asks one small question for each update from the last one that leaves a single answer
+on. The answers are kept for one step (`choice_answers_`), so a step with the inputs of the
+step before asks nothing.
+
+The part has one formula here too (`output_choices::written_out`), for `this`, the game and
+an update of another form. It names what was allowed before twice for each update. As a tree
+that is shared and has a bounded number of nodes for each update; as text it would double,
+so the text is written as definitions that speak of each other
+(`output_choices::definitions`), which read back. Each place that prints the specification of a
+run asks `text_with_choices_`.
+
+Alternatives considered: the formula of the group simplified after each update. It is as
+short as the function in force, but finding it asks for every value of the inputs, which a
+step does not need. And a whole group that gives way: cheaper by the search for the outputs
+to change, but then `o4` is lost in the README's example.
+
 What does not have this form goes the way of the alternatives, inside the same run. One
 case only looks as if it had: a rule that reads the earlier values of an output that is
 free at some step. What the program chooses there can decide whether a rule of the run
@@ -244,6 +276,10 @@ leaves the revision number alone.
   that step writes it into the text, since the game it plays starts at once.
 - `ubt_ctn` (what is played) and `original_spec` (what was written) stay parallel, part
   by part and alternative by alternative.
+- No clause of a choice reads an earlier step of an output that is free at some step, one
+  of its own group least of all: the choice of a step would then decide whether a later
+  step can keep a rule, and folding at the step would be wrong. The same for a rule that
+  can give way.
 - The list of rules of a part and its formula say the same. A step that plays the list and a
   reader of the formula would else follow two specifications.
 - An undecided check is not a refusal. When one candidate is undecided, no weaker one is
