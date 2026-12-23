@@ -1,5 +1,5 @@
-# Revision by an update psi of the running specification phi is the pointwise revision
-# operator (TABA, "Pointwise Revision"), at every step:
+# Revision by an update psi of the running specification phi is the
+# pointwise revision operator (TABA, "Pointwise Revision"), at every step:
 #   chi = psi && ((ex o. phi && psi) -> phi),   o the outputs of the step.
 # Where the inputs let phi and psi hold together, both hold; elsewhere psi
 # alone does. Updates in a row apply the operator to the running

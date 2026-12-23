@@ -924,7 +924,7 @@ result<tref> pointwise_revision_temporal(
 	std::vector<tref> update_clauses;
 	gather_top_conjuncts<node>(update_d, update_clauses);
 	// The always clauses with a non-temporal body are one body again, on
-	// either side. The revision operator keeps the running always part at a step
+	// either side. The operator keeps the running always part at a step
 	// exactly where `ex o. phi && psi` holds, phi its whole body; and_distribute
 	// split G(a && b) into G a && G b, and keeping each conjunct the update
 	// admits on its own kept a where the update admits a and b, but not both

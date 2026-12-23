@@ -12084,7 +12084,7 @@ result<typename interpreter<node>::update_plan>
 		bool last_resort;
 		trefs base = {};
 		trefs running = {};
-		// the revision as one formula, the revision operator (below)
+		// the revision operator as one formula (below)
 		bool operator_fm = false;
 	};
 	std::unordered_set<tref> refuted;
@@ -12245,8 +12245,8 @@ result<typename interpreter<node>::update_plan>
 	// update, refuted for one input sequence, gave way to the update alone
 	// at every step, and the running part was lost where it holds with the
 	// update (the conjunction, when its game is won, is played: it is a
-	// program of the revision). The revision as one formula, the revision
-	// operator at every step,
+	// program of the revision). The revision as one formula, the
+	// revision operator at every step,
 	//   phi * psi = G(psi && ((ex o. phi && psi) -> phi)) && goals,
 	// o the outputs of the step (semantic_revise_atoms), comes after the
 	// conjunctions with the update and before the update alone. phi is the
@@ -12443,7 +12443,7 @@ result<typename interpreter<node>::update_plan>
 			r.append(std::move(next_r).report());
 			auto more = revision_candidates(next_revision, by ? by : c);
 			update_alone.insert(with_kept(by ? by : c));
-			// The revision operator by this clause, as by the first one. One
+			// The operator by this clause, as by the first one. One
 			// that cannot be built is no candidate; the clause's other
 			// candidates still are. Not refuted, it leaves the revision
 			// undecided, as above: no later clause is tried, and the
@@ -12901,7 +12901,7 @@ result<typename interpreter<node>::update_plan>
 				+ static_cast<std::ptrdiff_t>(ci + 1), std::move(c));
 		}
 		tref given = cand.fm;
-		// The revision operator, the revision as one formula, refuted: a
+		// The revision operator as one formula, refuted: a
 		// weaker candidate is no revision of the running part, and the
 		// run says so. Only when no operator is left to try: none after
 		// this candidate, and no later update clause to revise by, whose
@@ -14362,7 +14362,7 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 				return r.with_assert_check_value(
 					std::optional<htrefs>(to_htrefs({ normalized })));
 			}
-			// Iterated revision, the revision operator at every step:
+			// Iterated revision, the operator at every step:
 			// phi * psi = psi && ((ex o. phi && psi) -> phi). The
 			// part plays its first alternative that solves, so at a
 			// step the spec phi that the update psi revises is that
