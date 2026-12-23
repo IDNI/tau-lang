@@ -1583,6 +1583,43 @@ add_repl_test(overflow_cmd-readme_written_cast_takes_other_width
 	"overflow off. n (bv[4]) y:bv[8] = x:bv[4]"
 	"%1: x = \\(bv\\[4\\]\\) y:bv\\[8\\][\r\n]" FAIL_REGEX "Incompatible|Error" REQUIRES bv)
 
+# min and max with an operand whose width nothing gives: the operator took the
+# type of its left operand and passed as typed, the other operand stayed
+# without one, so sat had no verdict; over int[n] tau ended with an exception
+foreach(_t bv int)
+	foreach(_op min max)
+		add_repl_test(overflow_cmd-${_op}_of_${_t}_open_operand
+			"overflow off. nnf ${_op}(x:${_t}[3], y) < z"
+			"the width of `[yz]` in .* is not determined"
+			FAIL_REGEX "%1:|what[(][)]" REQUIRES bv)
+	endforeach()
+	add_repl_test(overflow_cmd-min_of_${_t}_open_constant
+		"overflow off. nnf min(x:${_t}[3], {2}) < z"
+		"is not determined" FAIL_REGEX "%1:|what[(][)]" REQUIRES bv)
+	# another atom gives it
+	add_repl_test(overflow_cmd-min_of_${_t}_width_from_another_atom
+		"overflow off. sat ex x:${_t}[3] ex y (min(x, y) = {0}:${_t}[5] && y = {9}:${_t}[5]). sat ex x:${_t}[3] ex y (min(x, y) = {8}:${_t}[5] && y = {9}:${_t}[5])"
+		"%1: T[\r\n][^%]*%2: F[\r\n]" FAIL_REGEX "${_bad}" REQUIRES bv)
+endforeach()
+# Each operand of an operator of the width rule has a width of its own, so the
+# text gives its type where no cast or constant in it does
+foreach(_c
+	"min|min(x:bv[3], y:bv[4]) < z:bv[4]|min[(][(]x:bv\\[3\\][)], y:bv\\[4\\][)] < z"
+	"shift|x:bv[4] >> {1} = z:bv[4]|x:bv\\[4\\]>>[{] 1 [}]:bv\\[4\\] = z"
+	"quotient|x:bv[4] / {3}:bv[2] = z:bv[4]|x:bv\\[4\\]/[{] 3 [}]:bv\\[[24]\\] = z"
+	"remainder|x:bv[3] % y:bv[4] = z:bv[4]|x:bv\\[3\\]%y:bv\\[4\\] = z"
+	"and_in_min|min(x:bv[4] & w, y:bv[3]) < z:bv[4]|x:bv\\[4\\] ?[&]? ?w"
+	"binder|ex y min(x:bv[3], y:bv[4]) < z:bv[4]|ex b1:bv\\[4\\] min[(][(]x:bv\\[3\\][)], b1[)] < z"
+	"signed_min|min(x:int[3], y:int[4]) < z:int[4]|min[(][(]x:int\\[3\\][)], y:int\\[4\\][)] < z")
+	string(REPLACE "|" ";" _c "${_c}")
+	list(GET _c 0 _name)
+	list(GET _c 1 _text)
+	list(GET _c 2 _print)
+	add_repl_test(overflow_cmd-operand_type_${_name}
+		"overflow off. nnf ${_text}" "%1: ${_print}"
+		FAIL_REGEX "Error" REQUIRES bv)
+endforeach()
+
 # A result the elimination writes in another way than the input reads back at
 # the widths it is computed at: a difference as a sum on the other side, a
 # written shift as a product.
