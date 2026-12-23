@@ -803,8 +803,10 @@ An undeclared one is an input when it is `this` or starts with a lower-case
 `i`, an output when it is `u` or starts with a lower-case `o`, and any other
 undeclared name is refused; the names `i1`, `o1`, ... used throughout this
 document follow that rule (see section [Streams](#streams)). In a REPL
-session the first command that reads an undeclared stream fixes its type for
-the rest of the session. Each stream in the specification
+session a declaration of a stream, or a definition that reads it, fixes its
+type for the rest of the session. The type that a command finds for an
+undeclared stream lasts for the commands of its line only, so an earlier
+question does not change the meaning of a later one. Each stream in the specification
 is associated with a relative or constant point in time.
 For example the output stream variable `o1[t-2]` means
 "the value in output stream number 1 two time-steps ago". So `o1[t]` would mean
@@ -5756,8 +5758,8 @@ type takes no parameter: with `type Byte = bv[8]`, the annotation `x:Byte[16]`, 
 Re-declaring a type name, within one specification or in a later REPL command,
 replaces the earlier definition after the warning `type 'Dup' redeclared,
 replacing the earlier definition`: the last definition wins. The same holds for repeated stream
-definitions (tuple-typed ones included) — note, however, that a stream name
-keeps the type it first had for the rest of a REPL session (see
+definitions (tuple-typed ones included) — note, however, that a declared
+stream keeps its type for the rest of a REPL session (see
 [Streams](#streams)), so a definition with another type is refused.
 A stream and a definition keep the members a tuple type had when they were
 declared: a later declaration of the type does not change the member streams
@@ -6081,8 +6083,8 @@ them. A type the session gives a stream binds, as in any command, also a declara
 line: the text of the command (its formula or any constant, at any depth) types only the streams the
 session leaves untyped, and a stream nothing types is of type `tau`. Each constant is then read once,
 with those types. Each command of an input line is typed so against the session as the commands before
-it left it, as if they stood on lines of their own, and the session keeps a line's types only once the
-whole line is typed: a refused line changes no type. In
+it left it. The types that inference finds last for the rest of the line: a question on one line does not
+type the streams of the next line. A declaration of a stream and a definition that reads it keep theirs. In
 `run always (o1[t]:sbf = 0 && u[t] = { always o1[t] = 1 }:tau)`, also in a fresh session, after
 `o1 : sbf := out console`, or once a run of `o1[t]:sbf` is going, the `o1` of `{ always o1[t] = 1 }:tau`
 is that `sbf` stream, and the update it carries is applied; in
@@ -6090,9 +6092,9 @@ is that `sbf` stream, and the update it carries is applied; in
 `{ always o1[t] = 0 }:tau = { always o1[t]:bv[1] = 0 }:tau` is `T`. A stream given two types is a type
 error: by the text, as in `always (o1[t]:sbf = 0 && u[t] = { always o1[t]:tau = 1 }:tau)`, or by the
 session and the text, as `sat always (o1[t] = o3[t] && u[t] = { always o3[t]:bv[1] = 0 }:tau)` after
-`sat always o3[t]:sbf = 0`, exactly as `sat always o3[t]:bv[1] = 0` is there; and after `o1[t]:bv[1]` and
-`o2[t]:sbf`, the value `{ always o1[t] = o2[t] }:tau` is refused, and as an input it is refused and asked
-for again. A value read on its own, as an input, keeps the types its text gives the run's streams, and
+`o3 : sbf := out console`, exactly as `sat always o3[t]:bv[1] = 0` is there; and with `o1` declared `bv[1]`
+and `o2` declared `sbf`, the value `{ always o1[t] = o2[t] }:tau` is refused, and as an input it is refused
+and asked for again. A value read on its own, as an input, keeps the types its text gives the run's streams, and
 one that annotates a stream of the run with another type is refused by the run with
 `o1:tau in the input, o1:sbf in the run`. A stream reached only through a call of a definition, not
 written in the constant, is not seen by this typing.
