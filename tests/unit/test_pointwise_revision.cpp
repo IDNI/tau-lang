@@ -1618,11 +1618,13 @@ TEST_SUITE("[revision rule by rule]") {
 		return std::move(r.value());
 	}
 
-	// The outputs of @p spec, in the order of their rules.
+	// The outputs of @p spec, in the order of their rules for @p update.
 	static std::string order(const char* spec,
-		const std::set<std::string>& named = {})
+		const std::set<std::string>& named = {},
+		const char* update = nullptr)
 	{
-		auto rules = rules_of_outputs<node_t>(body(spec), named);
+		auto rules = rules_of_outputs<node_t>(body(spec),
+			update ? body(update) : tau::_T(), named);
 		REQUIRE( rules.has_value() );
 		std::string names;
 		for (const auto& rule : rules.value())
@@ -1638,6 +1640,24 @@ TEST_SUITE("[revision rule by rule]") {
 		// o1 is free: the update speaks of it, so o2 follows it
 		CHECK( order("always o1[t]:sbf = o2[t]:sbf.", { "o1" }) == "o1 o2 " );
 		CHECK( order("always o1[t]:sbf = o2[t]:sbf.", { "o2" }) == "o2 o1 " );
+	}
+
+	// The update defines the one by the other: the one it defines comes after
+	// the one it reads, whatever their names are.
+	TEST_CASE("an output the update defines comes after those it reads") {
+		const char* apart =
+			"always (o1[t]:sbf = i1[t]:sbf && o2[t]:sbf = i2[t]:sbf).";
+		const char* first = "always o1[t]:sbf = (i1[t]:sbf | o2[t]:sbf').";
+		CHECK( order(apart, { "o1", "o2" }, first) == "o2 o1 " );
+		CHECK( order(apart, { "o1", "o2" },
+			"always o2[t]:sbf = (i2[t]:sbf | o1[t]:sbf').") == "o1 o2 " );
+		auto r = revised(apart, first);
+		REQUIRE( r.body != nullptr );
+		CHECK( same(r.body, "always (o1[t]:sbf = (i1[t]:sbf | o2[t]:sbf') && "
+			"o2[t]:sbf = i2[t]:sbf).") );
+		// the rule of o2 reads o1: no order fits the update
+		CHECK( revised("always (o1[t]:sbf = i1[t]:sbf && "
+			"o2[t]:sbf = (o1[t]:sbf | i2[t]:sbf)).", first).body == nullptr );
 	}
 
 	TEST_CASE("what defines no output has no rules") {

@@ -72,3 +72,58 @@ add_multiline_repl_test(revision_by_rule-a_counter_goes_on_after_an_exception
 	"o1\\[2\\] := 3\r?\n.*o1\\[3\\] := { 1 }\r?\n.*o1\\[4\\] := 2\r?\n.*o1\\[5\\] := 3\r?\n.*o1\\[6\\] := { 1 }\r?\n.*o1\\[7\\] := 2"
 	STDIN "${_on}i1:tau := in console\\n${_counter}\\nT\\n${_one_after_three}\\nT\\nT\\nT\\nT\\nT\\nT\\nq\\nq\\n"
 	FAIL_REGEX "${_fail}" REQUIRES bv)
+
+# An exception for one step, written as a fixed step (`o1[0] = 0`, "not
+# tomorrow"): it is about o1 alone, and o2, which remembers whether o1 was ever
+# 1, keeps its memory at that step. A later rule about o1, which meets the old
+# one at step 4, is made rule by rule as well: o2 is 1 at every step. Step 2 does
+# not ask for i2: no rule depends on it there.
+set(_remembers "run 6 steps G(u[t] = i1[t]) && G(o1[t]:sbf = i2[t]:sbf && ([t = 0] -> o2[t]:sbf = i2[t]:sbf) && ([t > 0] -> o2[t]:sbf = (o2[t-1]:sbf | o1[t]:sbf)))")
+set(_after_the_exception "1\\nF\\nG(i3[t]:sbf = 1 -> o1[t]:sbf = 0)\\n1\\nF\\n1\\n1\\nF\\n0\\n0\\nq\\nq\\n")
+set(_memory_stays "o1\\[2\\] := 0\r?\n.*o2\\[2\\] := 1\r?\n.*o1\\[3\\] := 1\r?\n.*o2\\[3\\] := 1\r?\n.*o1\\[4\\] := 0\r?\n.*o2\\[4\\] := 1\r?\n.*o2\\[5\\] := 1\r?\n")
+add_multiline_repl_test(revision_by_rule-an_exception_for_one_step
+	"${_memory_stays}"
+	STDIN "${_on}${_remembers}\\nF\\n1\\no1[0]:sbf = 0\\n${_after_the_exception}"
+	FAIL_REGEX "${_fail}" REQUIRES sbf)
+# The same exception as a time constraint: the two are one update.
+add_multiline_repl_test(revision_by_rule-an_exception_as_a_time_constraint
+	"${_memory_stays}"
+	STDIN "${_on}${_remembers}\\nF\\n1\\nG([t = 0] -> o1[t]:sbf = 0)\\n${_after_the_exception}"
+	FAIL_REGEX "${_fail}" REQUIRES sbf)
+
+# The rule of o1 is written as two restrictions: "a 1 opens" and "it is never
+# open at 0". That they always leave a value for o1 is seen only from i2 not
+# being 0 and 1 at once. The update opens at i3 = 1; o2 copies o1, also at step
+# 1, where the update breaks the second restriction.
+add_multiline_repl_test(revision_by_rule-a_rule_in_several_restrictions
+	"the new rule takes the place of the rule of o1\\.\r?\nThe rules of u and o2 hold at every step\\..*o1\\[1\\] := 1\r?\n.*o2\\[1\\] := 1\r?\n.*o1\\[2\\] := 0\r?\n.*o2\\[2\\] := 0\r?\n"
+	STDIN "${_on}run 3 steps G(u[t] = i1[t]) && G((i2[t]:bv[2] = {1}:bv[2] -> o1[t]:bv[1] = 1) && (o1[t]:bv[1] = 1 -> i2[t]:bv[2] != 0)) && G(o2[t]:bv[1] = o1[t]:bv[1])\\nG(i3[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)\\n1\\nF\\n0\\n1\\nF\\n0\\n0\\nq\\nq\\n"
+	FAIL_REGEX "${_fail}" REQUIRES bv)
+# A sum that is cut off at 5 and then at 4. After the first update the rule of
+# o1 says where the old one gave way to it, by comparing the sum with its cut
+# value; the second update is made rule by rule as well, and o2 copies o1: 3, 5
+# and 4.
+add_multiline_repl_test(revision_by_rule-two_updates_with_arithmetic
+	"o1\\[1\\] := 5\r?\n.*o2\\[1\\] := 5\r?\n.*o1\\[2\\] := 4\r?\n.*o2\\[2\\] := 4\r?\n"
+	STDIN "${_on}run 3 steps G(u[t] = i1[t]) && G([t = 0] -> o1[t]:bv[3] = i2[t]:bv[3]) && G([t > 0] -> o1[t]:bv[3] = o1[t-1]:bv[3] + i2[t]:bv[3]) && G(o2[t]:bv[3] = o1[t]:bv[3])\\nG(o1[t]:bv[3] = min(o1[t-1]:bv[3] + i2[t]:bv[3], {5}:bv[3]))\\n{3}\\nG(o1[t]:bv[3] = min(o1[t-1]:bv[3] + i2[t]:bv[3], {4}:bv[3]))\\n{4}\\nF\\n{2}\\nq\\nq\\n"
+	FAIL_REGEX "${_fail}" REQUIRES bv)
+
+# The update says what o1 is, and reads o2 for it: "o1 also where o2 is off".
+# It is about o1, although o1 and o2 are defined without each other: o2 keeps its
+# rule at every step.
+add_multiline_repl_test(revision_by_rule-an_update_that_reads_another_output
+	"the new rule takes the place of the rule of o1\\.\r?\nThe rules of u and o2 hold at every step\\..*o1\\[1\\] := 1\r?\n.*o2\\[1\\] := 0\r?\n.*o1\\[2\\] := 0\r?\n.*o2\\[2\\] := 1\r?\n"
+	STDIN "${_on}run 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf = i2[t]:sbf && o2[t]:sbf = i3[t]:sbf)\\nG(o1[t]:sbf = (i2[t]:sbf | o2[t]:sbf'))\\n0\\n0\\nF\\n0\\n0\\nF\\n0\\n1\\nq\\nq\\n"
+	FAIL_REGEX "${_fail}" REQUIRES sbf)
+
+# "Never 2" does not say what the counter is after 1, and the line on the update
+# says so; "3 after 1" does.
+set(_count_up "run 2 steps G(u[t] = i1[t]) && G([t > 0] -> o1[t]:bv[2] = o1[t-1]:bv[2] + {1}:bv[2]) && o1[0]:bv[2] = {1}:bv[2]")
+add_multiline_repl_test(revision_by_rule-an_update_that_leaves_several_values
+	"the new rule takes the place of the rule of o1, and leaves it more than one value\\."
+	STDIN "${_on}${_count_up}\\nG(o1[t]:bv[2] != {2}:bv[2])\\nT\\nq\\nq\\n"
+	FAIL_REGEX "${_fail}" REQUIRES bv)
+add_multiline_repl_test(revision_by_rule-an_update_that_settles_the_value
+	"the new rule takes the place of the rule of o1\\..*o1\\[1\\] := 3"
+	STDIN "${_on}${_count_up}\\nG(o1[t-1]:bv[2] = {1}:bv[2] -> o1[t]:bv[2] = {3}:bv[2])\\nT\\nq\\nq\\n"
+	FAIL_REGEX "${_fail}" REQUIRES bv)

@@ -186,12 +186,28 @@ struct output_rule {
 	trefs clauses;
 };
 
-/// The formula @p x can be solved for: whether every value of the others
-/// leaves @p out one, `ex out x` normalized to T.
+/**
+ * @brief Where @p x can be solved for @p out, given the others: `ex out x`,
+ * T when it can everywhere.
+ *
+ * The normal form alone does not always show the T: from `role != 2 ||
+ * role != 0`, a clause that rules written as separate restrictions leave
+ * behind, it takes nothing, as it does not compare one stream with two
+ * constants. Whether the others can be such that there is no solution is
+ * therefore asked of the solver. A miss would be silent: the part would be
+ * revised as a whole, and lose the rules the update does not speak of.
+ */
 template <NodeType node>
 result<tref> solvable_for(tref x, tref out) {
 	using tau = tree<node>;
-	return normalize_non_temp<node>(tau::build_wff_ex_many(trefs{ out }, x));
+	result<tref> r;
+	TAU_TRY(tref where, normalize_non_temp<node>(
+		tau::build_wff_ex_many(trefs{ out }, x)));
+	if (tau::get(where).equals_T() || tau::get(where).equals_F())
+		return r.with_value(where);
+	TAU_TRY(bool misses, is_non_temp_nso_satisfiable<node>(
+		build_wff_neg<node>(where)));
+	return r.with_value(misses ? where : tau::_T());
 }
 
 /// Whether @p x leaves @p out one value at most, given the others.
@@ -219,53 +235,131 @@ result<bool> fixes_value(tref x, tref out) {
  * whatever the others are; without them, the rest is read the same way. So
  * `o1 = i1 && o2 = o1 | i2` gives o1 its rule and then o2 the one that reads
  * it, and no rule can keep another one from holding. Where more than one
- * output can come last, one the update does not name does.
+ * output can come last, one does for which what the update says of it has a
+ * solution whatever the others are too, and of these one the update does not
+ * name. So with `o1 = i1 && o2 = i2`, the update `o1 = i1 & o2'` gives o2 its
+ * rule first, and is about o1: read the other way round, it would bind o1
+ * through o2.
  * @tparam node Tree node type.
  * @param body An always body with no time constraint.
+ * @param update The always body of the update, with no time constraint.
  * @param named The outputs the update names.
  * @return The rules, each output after those its rule reads; none when the
  * body is not of this form: a conjunct that reads no output of its step, or
  * outputs that are only bound to each other.
  */
 template <NodeType node>
-result<std::vector<output_rule>> rules_of_outputs(tref body,
+result<std::vector<output_rule>> rules_of_outputs(tref body, tref update,
 	const std::set<std::string>& named)
 {
 	using tau = tree<node>;
 	result<std::vector<output_rule>> r;
 	std::vector<output_rule> rules;
-	trefs rest, outs = pwr_step_outputs<node>(body);
+	trefs rest, asked, outs = pwr_step_outputs<node>(body);
 	for (tref c : get_cnf_wff_clauses<node>(body)) {
 		if (tau::get(c).equals_T()) continue;
 		if (pwr_step_outputs<node>(c).empty())
 			return r.with_value(std::vector<output_rule>{});
 		rest.push_back(c);
 	}
+	// what the update says of an output the body has none of is about that one
+	for (tref c : get_cnf_wff_clauses<node>(update))
+		if (std::ranges::all_of(pwr_step_outputs<node>(c), [&](tref o) {
+			return std::ranges::find(outs, o) != outs.end(); }))
+				asked.push_back(c);
 	auto is_named = [&](tref o) {
 		return named.contains(get_var_name<node>(o)); };
 	std::ranges::sort(outs, [&](tref a, tref b) {
 		return is_named(a) != is_named(b) ? !is_named(a)
 			: get_var_name<node>(a) > get_var_name<node>(b); });
+	auto of = [](const trefs& cs, tref out) {
+		trefs found;
+		for (tref c : cs) if (contains<node>(c, out)) found.push_back(c);
+		return found;
+	};
 	while (!outs.empty()) {
-		bool found = false;
-		for (size_t k = 0; k < outs.size() && !found; ++k) {
-			output_rule rule{ outs[k], {} };
-			trefs others;
-			for (tref c : rest)
-				(contains<node>(c, rule.out) ? rule.clauses : others)
-					.push_back(c);
+		size_t last = outs.size();
+		for (size_t k = 0; k < outs.size(); ++k) {
 			TAU_TRY(tref solved, solvable_for<node>(
-				build_wff_and<node>(rule.clauses), rule.out));
+				build_wff_and<node>(of(rest, outs[k])), outs[k]));
 			if (!tau::get(solved).equals_T()) continue;
-			rest = std::move(others);
-			outs.erase(outs.begin() + static_cast<std::ptrdiff_t>(k));
-			rules.push_back(std::move(rule));
-			found = true;
+			if (last == outs.size()) last = k;
+			TAU_TRY(solved, solvable_for<node>(
+				build_wff_and<node>(of(asked, outs[k])), outs[k]));
+			if (!tau::get(solved).equals_T()) continue;
+			last = k;
+			break;
 		}
-		if (!found) return r.with_value(std::vector<output_rule>{});
+		if (last == outs.size())
+			return r.with_value(std::vector<output_rule>{});
+		tref out = outs[last];
+		rules.push_back({ out, of(rest, out) });
+		auto reads_out = [&](tref c) { return contains<node>(c, out); };
+		std::erase_if(rest, reads_out);
+		std::erase_if(asked, reads_out);
+		outs.erase(outs.begin() + static_cast<std::ptrdiff_t>(last));
 	}
 	std::ranges::reverse(rules);
 	return r.with_value(std::move(rules));
+}
+
+/**
+ * @brief @p body with each conjunct that reads fixed steps alone, one of them
+ * still to come, stated at the last step it reads on the clock of the run.
+ *
+ * `o1[7] = 0` asks nothing but of step 7, so it is `[t = 7] -> o1[t] = 0`, and
+ * `o1[7] = o2[6]` is `[t = 7] -> o1[t] = o2[t-1]`. The revision rule by rule
+ * reads what a rule says of the outputs of its own step (@ref
+ * rules_of_outputs), and an exception for one step is as often written the
+ * first way as the second: `open[0] = 0`, "closed tomorrow". Left as it is, it
+ * would send the part to the revision as a whole, which gives up every rule
+ * the exception is connected with at that step, a counter among them, and
+ * leaves two alternatives behind, so that no later update could be made rule
+ * by rule either.
+ * @tparam node Tree node type.
+ * @param body An always body.
+ * @param start The first step to come. A conjunct that reads steps before it
+ * alone is settled, and kept as it is (body_in_stretch leaves it out).
+ * @param t The name of the time variable.
+ * @return The body; a conjunct that reads `t` or holds a time constraint is
+ * kept as it is.
+ */
+template <NodeType node>
+tref fixed_steps_on_clock(tref body, const int_t start, const std::string& t) {
+	using tau = tree<node>;
+	trefs stated;
+	bool changed = false;
+	for (tref c : get_cnf_wff_clauses<node>(body)) {
+		stated.push_back(c);
+		const trefs reads = tau::get(c).select_top(
+			is_child<node, tau::io_var>);
+		if (!std::ranges::all_of(reads, is_io_initial<node>)
+			|| tau::get(c).find_top(is<node, tau::constraint>)) continue;
+		int_t last = -1;
+		for (tref v : reads)
+			last = std::max(last, get_io_time_point<node>(v));
+		if (last < start) continue;
+		subtree_map<node, tref> on_clock;
+		for (tref v : reads) {
+			const size_t back = static_cast<size_t>(
+				last - get_io_time_point<node>(v));
+			const size_t type = tau::get(v).get_ba_type();
+			tref name = get_var_name_node<node>(v);
+			const bool input = tau::get(v).is_input_variable();
+			on_clock.emplace(v, tau::trim(back == 0
+				? input ? build_in_var_at_t<node>(name, type, t)
+					: build_out_var_at_t<node>(name, type, t)
+				: input ? build_in_var_at_t_minus<node>(name, back, type, t)
+					: build_out_var_at_t_minus<node>(name, back, type, t)));
+		}
+		tref at_last = tau::build_wff_ctn_eq(
+			tau::get(tau::ctnvar, t),
+			tau::get_num(static_cast<uint64_t>(last)));
+		stated.back() = build_wff_or<node>(build_wff_neg<node>(at_last),
+			rewriter::replace<node>(c, on_clock));
+		changed = true;
+	}
+	return changed ? build_wff_and<node>(stated) : body;
 }
 
 /// An always body revised rule by rule (revise_rule_by_rule).
@@ -301,7 +395,8 @@ struct rule_revision {
  * can define one by another one than the author did.
  * @return The revision; its body is null when the written rules or the update
  * are not of this form, the written rules are not shown to say what @p body
- * does, or a rule or the update reads a later step or a fixed one to come.
+ * does, or a rule or the update reads a later step. A statement about fixed
+ * steps to come is read on the clock of the run (fixed_steps_on_clock).
  */
 template <NodeType node>
 result<rule_revision> revise_rule_by_rule(tref body, tref update,
@@ -312,6 +407,13 @@ result<rule_revision> revise_rule_by_rule(tref body, tref update,
 	const rule_revision none;
 	if (!written) return r.with_value(none);
 	rule_revision done;
+	{
+		const std::string t = relative_time_var<node>(
+			build_wff_and<node>(body, update));
+		body = fixed_steps_on_clock<node>(body, start, t);
+		update = fixed_steps_on_clock<node>(update, start, t);
+		written = fixed_steps_on_clock<node>(written, start, t);
+	}
 	const std::set<int_t> stretches = constraint_stretches<node>(
 		trefs{ body, update, written }, start);
 	auto implies = [](tref a, tref b) {
@@ -356,7 +458,7 @@ result<rule_revision> revise_rule_by_rule(tref body, tref update,
 			std::set<std::string> named;
 			for (tref o : pwr_step_outputs<node>(psi))
 				named.insert(get_var_name<node>(o));
-			TAU_TRY(auto rules, rules_of_outputs<node>(phi, named));
+			TAU_TRY(auto rules, rules_of_outputs<node>(phi, psi, named));
 			if (rules.empty() && !tau::get(phi).equals_T())
 				return r.with_value(none);
 			// the outputs only the update speaks of come after them
@@ -420,6 +522,11 @@ result<rule_revision> revise_rule_by_rule(tref body, tref update,
 				if (!reads_fixed) done.whole_first = true;
 				auto& g = given[get_var_name<node>(out)];
 				g.rules = { get_var_name<node>(out) };
+				// "never 2" says what o1 is not, and nothing says what
+				// it is where its rule would have it be 2
+				TAU_TRY(bool settled, fixes_value<node>(
+					build_wff_and<node>(by, gives_way), out));
+				if (!settled) g.free = g.rules;
 				tref here = build_wff_and<node>(in_stretch, gives_way);
 				g.where = g.where ? build_wff_or<node>(g.where, here) : here;
 			}
@@ -484,11 +591,13 @@ inline std::string list_of_names(const std::set<std::string>& names) {
 }
 
 /// The line for a rule that alone gives way, the others holding at every step.
+/// The output is in `free` when the update leaves it more than one value there.
 inline std::string rule_replaced_text(const rules_given_way& g,
 	const std::string& where, bool every_step)
 {
 	const std::string rule = "the new rule takes the place of the rule of "
-		+ list_of_names(g.rules) + ".";
+		+ list_of_names(g.rules) + (g.free.empty() ? "."
+			: ", and leaves it more than one value.");
 	return every_step ? "T" + rule.substr(1)
 		: (where.empty() ? "At a step where they contradict each other, "
 			: "Where " + where + ", ") + rule;
