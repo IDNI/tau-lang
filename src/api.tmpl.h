@@ -2286,11 +2286,28 @@ void type_then_fold(result<tref>& r) {
 		return t.is(tau::variable) && (t.get_ba_type() == 0
 			|| t.get_ba_type() == untyped_type_id<node>());
 	})) { r = typed; return; }
-	// The hooks keep the constants of a Boolean combination apart
-	// (`{1}:bv[2] & {2}:bv[2]'`): merged, the comparison they stand in folds.
+	// The hooks keep the constants of a Boolean combination apart. One of
+	// constants alone (`{1}:bv[2] & {2}:bv[2]'`) becomes its value, so that
+	// the comparison it stands in folds; the rest stays as substituted.
+	auto value_of_constants = [](tref n) -> tref {
+		const auto& t = tau::get(n);
+		if (!t.is(tau::bf) || !t.has_child()
+			|| is_tau_type<node>(t.get_ba_type())
+			|| (!t.child_is(tau::bf_and) && !t.child_is(tau::bf_or)
+				&& !t.child_is(tau::bf_xor) && !t.child_is(tau::bf_neg))
+			|| t.find_top([](tref m) {
+				const auto& c = tau::get(m);
+				return !c.is(tau::bf) && !c.is(tau::ba_constant)
+					&& !c.is(tau::bf_and) && !c.is(tau::bf_or)
+					&& !c.is(tau::bf_xor) && !c.is(tau::bf_neg)
+					&& !c.is(tau::bf_t) && !c.is(tau::bf_f);
+			})) return n;
+		return fuse_constants<node>(n);
+	};
 	const tref folded = tau::reget(typed);
-	const tref merged = fuse_constants<node>(folded);
-	r = merged == folded ? folded : tau::reget(merged);
+	const tref valued = pre_order<node>(folded)
+		.apply_unique(value_of_constants);
+	r = valued == folded ? folded : tau::reget(valued);
 }
 
 template <NodeType node>
