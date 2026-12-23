@@ -5118,12 +5118,12 @@ trefs clauses_behind_guard(tref body) {
 	return clauses;
 }
 
-/** @internal @copydoc normalizer_keeping_parts @endinternal */
+// The clauses of a specification as a run makes its parts of them: the
+// statements of the conjunction @p fm, and of each `always` the clauses of its
+// body, taken out of a guard that stands around several.
 template <NodeType node>
-result<tref> normalizer_keeping_parts(tref fm) {
+static trefs clauses_of_specification(tref fm) {
 	using tau = tree<node>;
-	result<tref> r;
-	TAU_TRY(tref whole, normalizer<node>(fm));
 	trefs statements, clauses;
 	collect_top_and_conjuncts<node>(fm, statements);
 	for (tref s : statements) {
@@ -5135,28 +5135,39 @@ result<tref> normalizer_keeping_parts(tref fm) {
 			for (tref guarded : clauses_behind_guard<node>(c))
 				clauses.push_back(tau::build_wff_always(guarded));
 	}
-	const auto parts = parts_by_outputs<node>(clauses);
+	return clauses;
+}
+
+/** @internal @copydoc normalizer_keeping_parts @endinternal */
+template <NodeType node>
+result<tref> normalizer_keeping_parts(tref fm) {
+	using tau = tree<node>;
+	result<tref> r;
+	TAU_TRY(tref whole, normalizer<node>(fm));
+	const auto parts = parts_by_outputs<node>(
+		clauses_of_specification<node>(fm));
 	if (parts.size() < 2) return r.with_value(whole);
 	subtree_unordered_map<node, size_t> part_of;
 	for (size_t i = 0; i < parts.size(); ++i)
 		for (tref c : parts[i])
 			for (tref name : outputs_and_constants_of<node>(c))
 				part_of.emplace(name, i);
-	bool joined = false;
-	auto joins = [&](tref n) {
-		if (joined) return false;
-		if (!is_atomic_fm<node>(n)) return true;
+	// Asked of clauses and not of atoms, since a clause is what a part is
+	// made of: `o8 = i && (i = 0 || o1 = 1)` becomes
+	// `o8 = i && (o8 = 0 || o1 = 1)`, where no atom names both outputs.
+	auto joins = [&](tref clause) {
 		std::optional<size_t> part;
-		for (tref name : outputs_and_constants_of<node>(n)) {
+		for (tref name : outputs_and_constants_of<node>(clause)) {
 			const auto it = part_of.find(name);
 			if (it == part_of.end()) continue;
-			if (part && *part != it->second) joined = true;
+			if (part && *part != it->second) return true;
 			part = it->second;
 		}
 		return false;
 	};
-	pre_order<node>(whole).visit_unique(joins);
-	if (!joined) return r.with_value(whole);
+	const trefs of_whole = clauses_of_specification<node>(whole);
+	if (std::none_of(of_whole.begin(), of_whole.end(), joins))
+		return r.with_value(whole);
 	LOG_DEBUG << "The normal form names an output of one part in another, "
 		"so each part is normalized on its own: " << LOG_FM(whole);
 	trefs normalized;

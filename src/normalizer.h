@@ -707,8 +707,9 @@ trefs clauses_behind_guard(tref body);
  * Which clause speaks of which output is decided by the text. The normal form
  * names equal terms by one of them, so `o8 = i && o1 = i` can become
  * `o1 = o8 && o8 = i`: the clause of o8 then belongs to the part of o1, and an
- * update of o1 would revise it. Where an atom of the normal form names outputs
- * of two parts of @p fm, each part is normalized on its own.
+ * update of o1 would revise it. So can `o8 = i && (i = 0 || o1 = 1)`, as
+ * `o8 = i && (o8 = 0 || o1 = 1)`. Where a clause of the normal form names
+ * outputs of two parts of @p fm, each part is normalized on its own.
  * @tparam node Tree node type.
  * @param fm Formula to normalize; must not be null.
  * @return As `normalizer(tref)`.

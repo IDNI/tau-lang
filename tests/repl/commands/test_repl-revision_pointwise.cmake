@@ -911,6 +911,25 @@ update_keeps_rule(of_the_same_input_beside_a_goal
 update_keeps_rule(of_the_same_simple_input
 	"G(u[t] = i1[t]) && G(o8[t]:sbf = i2[t]:sbf) && G(o1[t]:sbf = i2[t]:sbf)"
 	4 "F\\n1\\nG (o1[t]:sbf = 0)\\n1\\nF\\n1\\nF\\n1\\n" "${_kept}" "${_lost}")
+# A rule with the input as its condition: the normal form can write
+# o8 = i2 && (o8 = 0 || o1 = 1). No atom names both outputs there, a clause does.
+update_keeps_rule(of_the_input_of_a_condition
+	"G(u[t] = i1[t]) && G(o8[t]:bv[1] = i2[t]:bv[1]) && G(i2[t]:bv[1] != 0 -> o1[t]:bv[1] = 1)"
+	4 "${_zero}" "${_kept}" "${_lost}")
+update_keeps_rule(of_the_simple_input_of_a_condition
+	"G(u[t] = i1[t]) && G(o8[t]:sbf = i2[t]:sbf) && G(i2[t]:sbf != 0 -> o1[t]:sbf = 1)"
+	4 "F\\n1\\nG (o1[t]:sbf = 0)\\n1\\nF\\n1\\nF\\n1\\n" "${_kept}" "${_lost}")
+update_keeps_rule(of_the_input_of_a_choice_by_cases
+	"G(u[t] = i1[t]) && G(o8[t]:bv[1] = i2[t]:bv[1]) && G((i2[t]:bv[1] = 0 && o1[t]:bv[1] = 0) || (i2[t]:bv[1] != 0 && o1[t]:bv[1] = 1))"
+	4 "${_zero}" "${_kept}" "${_lost}")
+# With the rule of o4 inside the part of o1, no alternative of that part knew
+# how the run goes on: it played o3[4] = 0, and step 5 had no solution. The
+# last update asks o3 = 1 one step before each step, so from step 3 on.
+update_keeps_rule(and_the_run_goes_on
+	"G(u[t] = i1[t]) && G(o4[t]:sbf = i2[t]:sbf) && G((i2[t]:sbf = 0 && o1[t]:sbf = 1) || (i2[t]:sbf != 0 && o1[t]:sbf = 0))"
+	7 "G (o1[t]:sbf = 0)\\n0\\nG ((i2[t]:sbf = 0 && o1[t]:sbf = 0) || (i2[t]:sbf != 0 && o1[t]:sbf = 1 && o3[t]:sbf = 1))\\n0\\nG ([t > 0] -> (o5[t]:sbf = o3[t-1]:sbf && o5[t]:sbf = 1))\\n1\\nF\\n1\\nF\\n0\\nF\\n0\\nF\\n1\\n"
+	"o3\\[3\\] := 1[^~]*o3\\[4\\] := 1[^~]*o3\\[5\\] := 1[^~]*o4\\[6\\] := 1"
+	"No solution|o3\\[[3-6]\\] := 0|o5\\[[456]\\] := 0")
 # The update has two rules for one input: only that of o1 contradicts the run,
 # and the rule that o9 is 1 where o8 is not 0 stays.
 update_keeps_rule(beside_two_rules_of_the_same_input
