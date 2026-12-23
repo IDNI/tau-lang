@@ -10555,13 +10555,33 @@ result<std::optional<typename interpreter<node>::update_plan>>
 		LOG_DEBUG << "The update is not kept as rules: " << why;
 		return r.with_value(std::nullopt);
 	};
-	auto satisfiable = [](tref fm) -> result<bool> {
+	// Whether @p fm can hold at a step from here on, after some past. Two steps
+	// differ in the time constraints only, each the same past its numeral.
+	auto satisfiable = [this](tref fm) -> result<bool> {
 		result<bool> r;
-		const int_t at = get_max_shift<node>(tau::get(fm).select_top(
-			is_child<node, tau::io_var>));
-		TAU_TRY(tref grounded, tau_lang::update_to_time_point<node>(fm, at));
-		TAU_TRY(const bool yes, is_non_temp_nso_satisfiable<node>(grounded));
-		return r.with_value(yes);
+		std::set<int_t> steps{ static_cast<int_t>(time_point) };
+		for (tref c : tau::get(fm).select_top(is<node, tau::constraint>)) {
+			const auto& ctn = tau::get(c);
+			const int_t n = get_payload_int<node>(ctn[0][0].is(tau::num)
+				? ctn[0][0] : ctn[0][1]);
+			if (n >= time_point) steps.insert({ n, n + 1 });
+		}
+		trefs asked;
+		for (const int_t u : steps) {
+			tref there = asked_at_step<node>(fm, u);
+			if (tau::get(there).equals_F()
+				|| std::ranges::any_of(asked, [&](tref a) {
+					return tau::subtree_equals(a, there); })) continue;
+			asked.push_back(there);
+			const int_t at = get_max_shift<node>(tau::get(there)
+				.select_top(is_child<node, tau::io_var>));
+			TAU_TRY(tref grounded, tau_lang::update_to_time_point<node>(
+				there, at));
+			TAU_TRY(const bool yes,
+				is_non_temp_nso_satisfiable<node>(grounded));
+			if (yes) return r.with_value(true);
+		}
+		return r.with_value(false);
 	};
 	auto reserved = [](const std::string& name) {
 		return is_reserved_stream_name(name)
@@ -10638,37 +10658,43 @@ result<std::optional<typename interpreter<node>::update_plan>>
 		}
 		// a rule the running ones hold already would only make the list longer
 		const output_rules<node> running = it->second;
+		if (fresh) it->second.agree = true;
+		// asked for where the answer is of use only (reads_choice below)
+		bool agree = it->second.agree && std::ranges::any_of(brought->read,
+			[](const auto& p) { return !p.second.outputs_read.empty(); });
 		for (const auto& rule : of.rules) {
 			TAU_TRY(const bool held, rules_ask_already_(running, rule));
 			if (held) continue;
+			for (const auto& older : running.rules) {
+				if (!agree) break;
+				TAU_TRY(agree, brought->agree_(older, rule));
+			}
 			it->second.add(rule);
 			changed.insert(name);
 		}
+		if (changed.contains(name)) it->second.agree = agree || fresh;
 	}
 	LOG_DEBUG << "Outputs whose rules the update changes: "
 		<< changed.size();
 
 	// A rule that reads the past of an output that is free at some step: what
-	// the program chooses there can decide whether a rule of the run is kept.
+	// the program chooses there can decide whether a rule of the run is kept,
+	// unless the rules that read outputs are kept whatever they read.
+	bool reads_choice = false;
+	reader ask(satisfiable, reserved);
 	for (const auto& [_, reads] : now)
 		for (const std::string& name : reads.outputs_read) {
 			auto it = now.find(name);
 			if (it == now.end()) return other_way("a rule reads an output "
 				"that no rule gives its value");
 			auto& of = it->second;
-			if (of.never_free) continue;
-			trefs silent;
-			for (const auto& rule : of.rules)
-				silent.push_back(tau::build_wff_neg(rule.when->get()));
-			const tref none = tau::build_wff_and(silent);
-			if (tau::get(none).find_top(is<node, tau::constraint>))
-				return other_way("a rule reads an output that a time "
-					"constraint leaves free");
-			TAU_TRY(const bool is_free, satisfiable(none));
-			if (is_free) return other_way("a rule reads an output that is "
-				"free at some step");
-			of.never_free = true;
+			TAU_TRY(of.never_free, ask.speaks_always(of));
+			reads_choice = reads_choice || !of.never_free;
 		}
+	if (reads_choice && std::ranges::any_of(now, [](const auto& p) {
+		return !p.second.outputs_read.empty() && !p.second.agree; }))
+			return other_way("a rule that can give way reads an output that "
+				"is free at some step");
 
 	// The values the first steps read before the update: a rule that reads one
 	// the run does not have is asked for every such value, which the revision

@@ -118,6 +118,15 @@ rule for each. So each output is a part of its own, and an update takes away not
 not speak of. The alternatives lose the rule of `o7` in `c -> (o5 = 1 && o7 = 1)` to an update
 of `o5`, and keep it when the clause is written as two.
 
+A clause that reads an output of the step beside the one it is about is read with the value
+that output has by the other clauses in its place: `o3[t] = 3 -> o5[t] = 0` beside
+`o3[t] = o3[t-1] + 1` is the rule `o3[t-1] + 1 = 3 -> o5[t] = 0`. The two texts have the same programs,
+so an update must do the same to both. A later update of `o3` therefore leaves the rule of
+`o5` as it is, with the counter it was written about.
+
+A statement that asks nothing any more, as one about steps that are over, is left out when
+the rules are read, and conditions are compared at the steps that are still to come.
+
 A rule the running ones ask already is left out (`rules_ask_already_`), so an update that
 says nothing new leaves the revision number alone and the list as long as it was. A rule
 that reads a step before step 0 asks nothing there, as when a run is reset: a rule before
@@ -126,7 +135,9 @@ it that is still in the list gives the value, and else the output is free.
 What does not have this form goes the way of the alternatives, inside the same run. One
 case only looks as if it had: a rule that reads the earlier values of an output that is
 free at some step. What the program chooses there can decide whether a rule of the run
-holds with the update later, and the operator asks for the choice that keeps it.
+holds with the update later, and the operator asks for the choice that keeps it. Where
+the rules that read outputs never disagree (`output_rules::agree`) nothing gives way, and
+the rules stay rules.
 
 A run that hands a part to the game has to give one formula for its list. The list as
 a disjunction would not do: "phi and psi" beside "psi" lets the game keep to the second,

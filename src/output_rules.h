@@ -58,6 +58,9 @@ struct output_rules {
 	std::set<std::string> inputs_read;
 	/// Whether a rule holds a time constraint.
 	bool timed = false;
+	/// Whether no two rules ever give different values where both speak, as far
+	/// as is known: all of them are then kept at every step.
+	bool agree = false;
 
 	/// @brief Puts @p rule after the ones before it, and drops those that
 	/// speak only where it does, as far as their conditions tell by themselves.
@@ -119,14 +122,17 @@ struct output_rules {
  * A conjunction is read clause by clause. In a disjunction the operands that name
  * no output of the step are the cases in which the others are not asked. A
  * disjunction of several operands that name one is a choice between them: it is
- * read where their conditions exclude each other and leave no case out.
+ * read where no two that say different things hold together and no case is left
+ * out. A clause that reads an output of the step beside the one it is about, such
+ * as `o3[t] = 3 -> o5[t] = 0`, is read with the value the other clauses give that
+ * output at every step in its place.
  * @tparam node Tree node type.
  */
 template <NodeType node>
 struct output_rules_reader {
 	using tau = tree<node>;
-	/// Whether a formula of the step is satisfiable; it holds no time
-	/// constraint.
+	/// Whether a formula of a step is satisfiable at a step the rules are asked
+	/// at, after some past. It can hold time constraints.
 	using question = std::function<result<bool>(tref)>;
 
 	/// The rules read, by the name of their output, each output's in the order
@@ -147,16 +153,59 @@ struct output_rules_reader {
 	result<bool> operator()(tref body) {
 		result<bool> r;
 		if (!plain(body)) return r.with_value(false);
-		TAU_TRY(const bool rules, clauses(body, tau::_T()));
-		if (!rules) return r.with_value(false);
-		for (const auto& [_, of] : read)
+		// a clause that needs the value of another output waits for its rules
+		trefs open = conjuncts(body), later;
+		for (bool put_in = false; !open.empty(); put_in = true) {
+			for (tref c : open) {
+				auto before = read;
+				TAU_TRY(bool rules, clauses(c, tau::_T()));
+				if (!rules && put_in) {
+					read = before;
+					TAU_TRY(rules, with_values_put_in(c));
+				}
+				if (rules) continue;
+				read = std::move(before);
+				later.push_back(c);
+			}
+			if (put_in && later.size() == open.size())
+				return r.with_value(false);
+			open = std::move(later);
+			later.clear();
+		}
+		for (auto& [_, of] : read) {
 			for (size_t i = 0; i < of.rules.size(); ++i)
 				for (size_t j = i + 1; j < of.rules.size(); ++j) {
 					TAU_TRY(const bool agree, agree_(of.rules[i],
 						of.rules[j]));
 					if (!agree) return r.with_value(false);
 				}
+			of.agree = true;
+		}
 		return r.with_value(true);
+	}
+
+	/// @brief Whether @p a and @p b never give different values where both
+	/// speak.
+	result<bool> agree_(const output_rule<node>& a,
+		const output_rule<node>& b)
+	{
+		result<bool> r;
+		const tref v = a.value->get(), w = b.value->get();
+		if (tau::subtree_equals(v, w)) return r.with_value(true);
+		TAU_TRY(const bool clash, together(both(a.when->get(),
+			b.when->get()), tau::build_bf_neq(v, w)));
+		return r.with_value(!clash);
+	}
+
+	/// @brief Whether at every step some rule of @p of speaks.
+	result<bool> speaks_always(const output_rules<node>& of) {
+		result<bool> r;
+		if (of.never_free) return r.with_value(true);
+		tref none = tau::_T();
+		for (const auto& rule : of.rules)
+			none = both(none, tau::build_wff_neg(rule.when->get()));
+		TAU_TRY(const bool is_free, together(none, tau::_T()));
+		return r.with_value(!is_free);
 	}
 
 	/// @brief Whether @p n names an output of the step itself.
@@ -196,10 +245,6 @@ private:
 		}) == nullptr;
 	}
 
-	static bool timed(tref n) {
-		return tau::get(n).find_top(is<node, tau::constraint>) != nullptr;
-	}
-
 	static tref both(tref a, tref b) {
 		if (tau::get(a).equals_T()) return b;
 		if (tau::get(b).equals_T()) return a;
@@ -208,16 +253,37 @@ private:
 
 	static trefs conjuncts(tref n) { return get_cnf_wff_clauses<node>(n); }
 
-	// Whether @p a and @p b can hold together, as far as Tau can tell: a time
-	// constraint is left out, and a question that fails is answered by yes.
+	// Whether @p c and @p d give one term two values, as i2[t] = 1 and i2[t] = 2 do:
+	// the conditions of most rules differ in this way, and need no solver.
+	static bool two_values(tref c, tref d) {
+		if (!tau::get(c).child_is(tau::bf_eq)
+			|| !tau::get(d).child_is(tau::bf_eq)) return false;
+		auto fixed = [](tref n) {
+			return !tau::get(n).find_top(is<node, tau::variable>); };
+		for (size_t i : { size_t{ 0 }, size_t{ 1 } })
+			for (size_t j : { size_t{ 0 }, size_t{ 1 } }) {
+				const tref v = tau::get(c)[0].child(1 - i),
+					w = tau::get(d)[0].child(1 - j);
+				if (!fixed(v) || !fixed(w) || !tau::subtree_equals(
+					tau::get(c)[0].child(i), tau::get(d)[0].child(j)))
+						continue;
+				use_hooks_guard<node> hooks_on(true);
+				return tau::get(tau::build_bf_eq(v, w)).equals_F();
+			}
+		return false;
+	}
+
+	// Whether @p a and @p b can hold together, as far as Tau can tell: a question
+	// that fails is answered by yes.
 	result<bool> together(tref a, tref b) {
 		result<bool> r;
 		trefs cs;
 		for (tref side : { a, b }) for (tref c : conjuncts(side)) {
-			if (timed(c)) continue;
+			if (tau::get(c).equals_T()) continue;
+			if (tau::get(c).equals_F()) return r.with_value(false);
 			const tref not_c = tau::build_wff_neg(c);
-			for (tref d : cs) if (tau::subtree_equals(d, not_c))
-				return r.with_value(false);
+			for (tref d : cs) if (tau::subtree_equals(d, not_c)
+				|| two_values(c, d)) return r.with_value(false);
 			cs.push_back(c);
 		}
 		if (cs.empty()) return r.with_value(true);
@@ -233,17 +299,6 @@ private:
 		const bool yes = asked.value();
 		r.merge(std::move(asked));
 		return r.with_value(yes);
-	}
-
-	result<bool> agree_(const output_rule<node>& a,
-		const output_rule<node>& b)
-	{
-		result<bool> r;
-		const tref v = a.value->get(), w = b.value->get();
-		if (tau::subtree_equals(v, w)) return r.with_value(true);
-		TAU_TRY(const bool clash, together(both(a.when->get(),
-			b.when->get()), tau::build_bf_neq(v, w)));
-		return r.with_value(!clash);
 	}
 
 	// An equation of an output of the step with a term that names none.
@@ -274,8 +329,14 @@ private:
 		if (tau::get(when).equals_F()) return r.with_value(false);
 		for (tref c : conjuncts(fm)) {
 			if (tau::get(c).equals_T()) continue;
-			// a statement about the inputs is no rule for an output
-			if (!names_output(c)) return r.with_value(false);
+			// A statement about the inputs is no rule for an output, unless it
+			// asks nothing any more, as one about steps that are over.
+			if (!names_output(c)) {
+				TAU_TRY(const bool asks, together(when,
+					tau::build_wff_neg(c)));
+				if (asks) return r.with_value(false);
+				continue;
+			}
 			if (!tau::get(c).child_is(tau::wff_or)) {
 				if (!equation(c, when)) return r.with_value(false);
 				continue;
@@ -284,6 +345,63 @@ private:
 			if (!rules) return r.with_value(false);
 		}
 		return r.with_value(true);
+	}
+
+	// The names of the outputs of the step in @p fm.
+	static std::set<std::string> outputs_of_step(tref fm) {
+		std::set<std::string> names;
+		for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
+			if (names_output(v)) names.insert(get_var_name<node>(v));
+		return names;
+	}
+
+	// Reads the clause @p c about one output with the values of the others it
+	// names put in: `o3[t] = 3 -> o5[t] = 0` beside `o3[t] = o3[t-1] + 1` is a rule of o5
+	// that reads o3[t-1]. An update of o3 that comes later changes the values o3 has
+	// and not this rule, as when the two had been written with o3[t-1].
+	result<bool> with_values_put_in(tref c) {
+		result<bool> r;
+		const auto names = outputs_of_step(c);
+		for (const std::string& about : names) {
+			// the clause with its conditions so far, one for each choice
+			// of a rule for every other output
+			std::vector<std::pair<tref, tref>> cases{ { tau::_T(), c } };
+			bool known = names.size() > 1;
+			for (const std::string& name : names) {
+				if (name == about) continue;
+				auto of = read.find(name);
+				if (of == read.end()) known = false;
+				else { TAU_TRY(known, speaks_always(of->second)); }
+				if (!known) break;
+				std::vector<std::pair<tref, tref>> next;
+				for (const auto& [when, fm] : cases)
+					for (const auto& rule : of->second.rules)
+						next.emplace_back(both(when, rule.when->get()),
+							put_in(fm, name, rule.value->get()));
+				cases = std::move(next);
+			}
+			if (!known) continue;
+			const auto before = read;
+			bool rules = true;
+			for (const auto& [when, fm] : cases) {
+				if (tau::get(when).equals_F()) continue;
+				TAU_TRY(rules, clauses(fm, when));
+				if (!rules) break;
+			}
+			if (rules) return r.with_value(true);
+			read = before;
+		}
+		return r.with_value(false);
+	}
+
+	// @p fm with @p value for the output @p name at the step.
+	static tref put_in(tref fm, const std::string& name, tref value) {
+		use_hooks_guard<node> hooks_on(true);
+		subtree_map<node, tref> values;
+		for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
+			if (names_output(v) && get_var_name<node>(v) == name)
+				values.emplace(tau::get(tau::bf, v), value);
+		return tau::reget(rewriter::replace<node>(fm, values));
 	}
 
 	result<bool> choice(tref fm, tref when) {
@@ -304,7 +422,8 @@ private:
 				(names_output(c) ? says : on) =
 					both(names_output(c) ? says : on, c);
 			if (tau::get(on).equals_T()) return r.with_value(false);
-			for (const auto& [other, _] : cases) {
+			for (const auto& [other, says_there] : cases) {
+				if (tau::subtree_equals(says, says_there)) continue;
 				TAU_TRY(const bool overlap, together(both(when, on),
 					other));
 				if (overlap) return r.with_value(false);

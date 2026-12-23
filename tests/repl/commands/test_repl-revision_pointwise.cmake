@@ -1859,3 +1859,27 @@ foreach(_from "0" "1")
 		STDIN "run 12 steps ${_by_rules_run} && G (o5[t]:bv[1] = 0)\\n${_given_again}F\\nq\\nq\\n"
 		FAIL_REGEX "\\([3-9][0-9][0-9]+ chars\\)|${_by_rules_bad}" REQUIRES bv)
 endforeach()
+
+# An exception for one step, a rule that agrees with it, and the next rule: what the
+# exception leaves in the specification is a statement about steps that are over, and the
+# last rule holds from its first step on.
+add_multiline_repl_test(revision_pointwise-rule_after_an_exception_of_one_step
+	"o8\\[2\\] *:= 0.*o8\\[3\\] *:= 1.*o8\\[4\\] *:= 1.*o8\\[5\\] *:= 1"
+	STDIN "run 6 steps G (u[t]:tau = i0[t]:tau) && G (o8[t]:sbf = 1)\\no8[1]:sbf = 0\\nG (o8[t]:sbf = 0)\\nG (o8[t]:sbf = 1)\\nF\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "Error")
+
+# The last rule asks nothing of its first step, 3: the rule before it still gives the
+# opposite of the 0 of step 2 there.
+add_multiline_repl_test(revision_pointwise-rule_before_plays_the_step_left_out
+	"o1\\[2\\] *:= 0.*o1\\[3\\] *:= 1.*o1\\[4\\] *:= 0.*o1\\[5\\] *:= 0.*o1\\[6\\] *:= 0"
+	STDIN "run 7 steps G (u[t]:tau = i0[t]:tau) && G ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]')\\nG (o1[t]:bv[1] = o1[t-1]:bv[1])\\nG ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]')\\nG ([t > 0] -> o1[t]:bv[1] = 0)\\nF\\nF\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "Error" REQUIRES bv)
+
+# Three steps later, once: the update counts in an output of its own and names that count
+# in its other rule. The values of the counter are not looked at one by one.
+foreach(_bits 4 32)
+	add_multiline_repl_test(revision_pointwise-update_that_counts_in_${_bits}_bits
+		"o5\\[1\\] *:= 1.*o5\\[2\\] *:= 1.*o5\\[3\\] *:= 1.*o5\\[4\\] *:= 0.*o5\\[5\\] *:= 1"
+		STDIN "run 6 steps G (u[t]:tau = i0[t]:tau) && G (o5[t]:bv[1] = 1)\\nG ([t = 0] -> o3[t]:bv[${_bits}] = { 0 }) && G ([t > 0] -> o3[t]:bv[${_bits}] = o3[t-1]:bv[${_bits}] + { 1 }) && G (o3[t]:bv[${_bits}] = { 3 } -> o5[t]:bv[1] = 0)\\nF\\nF\\nF\\nF\\nF\\nq\\nq\\n"
+		FAIL_REGEX "Error|out of memory" REQUIRES bv)
+endforeach()
