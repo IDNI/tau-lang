@@ -1153,3 +1153,26 @@ foreach(_case
 		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}" NO_TRACE
 		REQUIRES ltlsynt bv)
 endforeach()
+
+# A call shows neither the operators nor the streams of its definition, and an
+# operation on `{ p() }:tau` is the one on the body written out. The outputs
+# 1, 0, 0, ... and 0, 1, 1, ... tell the sets apart.
+foreach(_case IN ITEMS
+	"always_eventually|valid { G F p() }:tau <= { always p() }:tau|F"
+	"eventually_always|valid { F G p() }:tau <= { always p() }:tau|F"
+	"always_eventually_meets|realizable { G F p() }:tau & { o1[0]:sbf = 1 }:tau|T"
+	"no_operator_is_always|valid { p() }:tau = { always p() }:tau|T"
+	"no_operator_meets|realizable { p() }:tau & { sometimes o1[t]:sbf = 1 }:tau|F"
+	"sometimes|valid { sometimes p() }:tau <= { always p() }:tau|F"
+	"sometimes_meets|realizable { sometimes p() }:tau & { o1[0]:sbf = 1 }:tau|T"
+	"complement_meets|realizable { always p() }:tau' & { o1[0]:sbf = 0 }:tau|T"
+	"union|valid { sometimes p() }:tau @OR@ { always p() }:tau = { sometimes p() }:tau|T"
+	"symmetric_difference|valid { sometimes p() }:tau ^ { sometimes o1[t]:sbf = 0 }:tau = 0|T")
+	string(REPLACE "|" ";" _parts "${_case}")
+	list(GET _parts 0 _name)
+	list(GET _parts 1 _question)
+	list(GET _parts 2 _verdict)
+	string(REPLACE "@OR@" "|" _question "${_question}")
+	program_set_verdict(definition_${_name}
+		"p() := o1[t]:sbf = 0. ${_question}" ${_verdict})
+endforeach()
