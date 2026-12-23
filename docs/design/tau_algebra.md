@@ -107,6 +107,13 @@ complement in each intersection, is a plain combination of formulas. With two
 complements it is not: see the fixed universe
 above (`decision_awaits_inputs`).
 
+An intersection whose operands share no output is nonempty when each of them is, so
+each is asked alone, and the zero test remembers the verdicts. A run of
+`o1[t] != 0 && o1[t] < o1[t-1]` is the reason: its value at step `n` is an intersection
+of about `n` sets, a new question each time, with one new part. For the parts to be the
+same question at every step, a part is asked with the inputs of the fixed universe that
+it needs itself, not with those of the whole, whose number grows with the complements.
+
 `main` beside an expression is only the Boolean combination of the formulas. It
 decides nothing except in that last case.
 

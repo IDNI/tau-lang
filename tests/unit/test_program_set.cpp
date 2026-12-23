@@ -223,6 +223,55 @@ TEST_SUITE("program_set symmetric difference") {
 			set_of("always o2[t]:sbf = <:d>:sbf."))) == 2 );
 	}
 
+	// The value of a run that takes a part of its last value at every step
+	// gets one literal more each time: only that one is a new question, also
+	// where the number of complements passes a power of two and the whole
+	// reads one universe input more.
+	TEST_CASE("a part decided before is not decided again") {
+		std::map<tref, bool> known;
+		const program_set_detail::set_verdict_memo memo{
+			[&](tref fm) -> std::optional<bool> {
+				auto it = known.find(fm);
+				if (it == known.end()) return std::nullopt;
+				return it->second;
+			},
+			[&](tref fm, bool nonempty) { known[fm] = nonempty; } };
+		auto part = [](size_t i) {
+			const std::string o = "o" + std::to_string(i + 1);
+			return expr::complement(set_of(("always " + o
+				+ "[t]:sbf = " + (i % 2 ? "i1[t]:sbf." : "0."))
+				.c_str()));
+		};
+		auto nonempty = [](const expr& e) {
+			auto v = api<node_t>::program_set_realizable(e);
+			REQUIRE( v.has_value() );
+			return v.value();
+		};
+		expr e = part(0);
+		for (size_t n = 2; n <= 6; ++n) {
+			e = expr::intersection(std::move(e), part(n - 1));
+			const size_t before = program_set_detail::set_parts_decided;
+			{
+				program_set_detail::set_verdict_memo_scope scope(&memo);
+				CHECK( nonempty(e) );
+			}
+			CHECK( program_set_detail::set_parts_decided - before
+				== (n == 2 ? 2 : 1) );
+		}
+		// an empty part empties the intersection, remembered or not
+		e = expr::intersection(std::move(e), set_of(
+			"(always o9[t]:sbf = 0) && (sometimes o9[t]:sbf = 1)."));
+		{
+			program_set_detail::set_verdict_memo_scope scope(&memo);
+			CHECK_FALSE( nonempty(e) );
+			CHECK_FALSE( nonempty(e) );
+		}
+		// without a memo every part is decided
+		const size_t before = program_set_detail::set_parts_decided;
+		CHECK_FALSE( nonempty(e) );
+		CHECK( program_set_detail::set_parts_decided - before >= 1 );
+	}
+
 	TEST_CASE("an expression is decided with each literal written once") {
 		const expr a = set_of("always o1[t]:sbf = i1[t]:sbf."),
 			b = set_of("always o2[t]:sbf = 0.");

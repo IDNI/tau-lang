@@ -3506,22 +3506,42 @@ result<bool> api<node>::program_set_realizable(
 		// selector. The whole expression is compiled first, so that a
 		// literal it refuses is refused whichever part would decide.
 		// A part is compiled over the inputs of the whole: its programs
-		// read them all, and a complement predicts each of them. A
+		// read them all, and a complement predicts each of them. The
+		// universe inputs (compile_program_set) are not among them: they
+		// tell the input paths of the k complements of an intersection
+		// apart, and a part has its own k. The verdict of a part does not
+		// depend on them. A
 		// symmetric difference over inputs, compiled to membership bits
 		// that put both polarities of every literal into one game, is
 		// split the same way, as `(a & b') | (a' & b)`, while its parts
 		// are few (program-set-max-disjuncts). A parameter is one value
 		// the system chooses for the whole set: a value that gives the
 		// union a program gives one of its intersections one.
+		auto inputs = compiled.inputs;
+		std::erase_if(inputs, [&](const auto& in) {
+			return std::ranges::find(compiled.universe_inputs, in.first)
+				!= compiled.universe_inputs.end(); });
 		auto decide_compiled = [&](const program_set_expr<node>& part)
 			-> result<bool>
 		{
 			result<bool> pr;
-			auto c = pr.merge_take(compile_program_set<node>(part,
-				compiled.inputs));
+			auto c = pr.merge_take(compile_program_set<node>(part, inputs));
 			if (!c) return pr;
+			// The compiled formula names every input and hidden stream
+			// of the question, the hidden ones counted from 0 in each
+			// compilation, so two parts with one formula are one
+			// question. A verdict found so brings no strategy: none is
+			// looked up where one is asked for. The end of the traces
+			// is a matter of the decision around, not of the formula.
+			const auto* memo = ltl_finite_routing()
+				|| ltlsynt_outputs_asked() ? nullptr
+				: program_set_detail::set_verdicts;
+			if (memo) if (auto known = memo->find(c->formula))
+				return pr.with_assert_check_value(*known);
+			++program_set_detail::set_parts_decided;
 			auto v = pr.merge_take(decide_realizable(c->formula));
 			if (!v) return pr;
+			if (memo) memo->store(c->formula, *v);
 			return pr.with_assert_check_value(*v);
 		};
 		// An intersection whose statements fall into two or more groups

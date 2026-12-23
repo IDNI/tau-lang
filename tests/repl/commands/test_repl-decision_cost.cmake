@@ -38,3 +38,11 @@ add_repl_test(decision_cost-solve_below_a_stream_that_never_falls
 add_repl_test(decision_cost-valid_no_growth_past_a_far_step
 	"valid F (([t > 0] && ${_stops}) || o2[300]:sbf = 0)" ": T"
 	FAIL_REGEX "${_cost_fail}" TIMEOUT 20)
+
+# Every step takes a nonzero part of the value before, which a set of programs
+# always has (the algebra is atomless). The value of step n is an intersection
+# of about n sets that share no output, all but one known from the step before.
+add_repl_test(decision_cost-run_shrinking_tau_value
+	"run 48 steps G (o1[t]:tau != 0 && ([t > 0] -> o1[t]:tau < o1[t-1]:tau))"
+	"o1\\[47\\] := " FAIL_REGEX "${_cost_fail}|not executable"
+	TIMEOUT 60 ENV TAU_LTL_SELF_CHECK_STEPS=0)
