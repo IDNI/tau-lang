@@ -125,7 +125,9 @@ struct output_rules {
  * read where no two that say different things hold together and no case is left
  * out. A clause that reads an output of the step beside the one it is about, such
  * as `o3[t] = 3 -> o5[t] = 0`, is read with the value the other clauses give that
- * output at every step in its place.
+ * output at every step in its place. Outputs with two values that
+ * several clauses bind together are read by what the clauses mean
+ * (two_valued_group).
  * @tparam node Tree node type.
  */
 template <NodeType node>
@@ -156,35 +158,7 @@ struct output_rules_reader {
 	result<bool> operator()(tref body) {
 		result<bool> r;
 		if (!plain(body)) return r.with_value(false);
-		// a clause that needs the value of another output waits for its rules
-		trefs open = conjuncts(body), later;
-		for (bool put_in = false; !open.empty(); put_in = true) {
-			for (tref c : open) {
-				auto before = read;
-				TAU_TRY(bool rules, clauses(c, tau::_T()));
-				if (!rules && put_in) {
-					read = before;
-					TAU_TRY(rules, with_values_put_in(c));
-				}
-				if (rules) continue;
-				read = std::move(before);
-				later.push_back(c);
-			}
-			if (put_in && later.size() == open.size())
-				return r.with_value(false);
-			open = std::move(later);
-			later.clear();
-		}
-		for (auto& [_, of] : read) {
-			for (size_t i = 0; i < of.rules.size(); ++i)
-				for (size_t j = i + 1; j < of.rules.size(); ++j) {
-					TAU_TRY(const bool agree, agree_(of.rules[i],
-						of.rules[j]));
-					if (!agree) return r.with_value(false);
-				}
-			of.agree = true;
-		}
-		return r.with_value(true);
+		return all_as_rules(conjuncts(body));
 	}
 
 	/// @brief Reads @p body as rules, and its clauses that are none as choices,
@@ -221,7 +195,10 @@ struct output_rules_reader {
 			const tref fm = cs.size() == 1 ? cs.front()
 				: tau::build_wff_and(cs);
 			output_rules_reader of(satisfiable_, reserved_);
-			TAU_TRY(const bool rules, of(fm));
+			TAU_TRY(bool rules, of(fm));
+			if (!rules) {
+				TAU_TRY(rules, of.two_valued_group(names, cs));
+			}
 			if (rules) {
 				read.merge(of.read);
 				continue;
@@ -311,6 +288,111 @@ private:
 		}) == nullptr;
 	}
 
+	// Whether the clauses @p open are rules too, beside those read. A clause that
+	// needs the value of another output waits for its rules.
+	result<bool> all_as_rules(trefs open) {
+		result<bool> r;
+		trefs later;
+		for (bool put_in = false; !open.empty(); put_in = true) {
+			for (tref c : open) {
+				auto before = read;
+				TAU_TRY(bool rules, clauses(c, tau::_T()));
+				if (!rules && put_in) {
+					read = before;
+					TAU_TRY(rules, with_values_put_in(c));
+				}
+				if (rules) continue;
+				read = std::move(before);
+				later.push_back(c);
+			}
+			if (put_in && later.size() == open.size())
+				return r.with_value(false);
+			open = std::move(later);
+			later.clear();
+		}
+		for (auto& [_, of] : read) {
+			for (size_t i = 0; i < of.rules.size(); ++i)
+				for (size_t j = i + 1; j < of.rules.size(); ++j) {
+					TAU_TRY(const bool agree, agree_(of.rules[i],
+						of.rules[j]));
+					if (!agree) return r.with_value(false);
+				}
+			of.agree = true;
+		}
+		return r.with_value(true);
+	}
+
+	// Whether the type @p id has the values 0 and 1 only.
+	static bool two_valued(size_t id) {
+		return pack_type_is_two_element<node>(id)
+			|| pack_modular_width<node>(id) == 1;
+	}
+
+	// Reads the clauses @p cs, whose outputs @p names are one group, by what they
+	// mean where an output has two values only: with C1 where some values of the
+	// others go with o = 1, and C0 where some go with o = 0, the clauses ask o = 1
+	// where C1 holds without C0, and o = 0 where C0 holds without C1. These are all
+	// they ask unless they bind two outputs together that are both free. The clauses
+	// that name an output with more values are read beside these rules.
+	result<bool> two_valued_group(const std::set<std::string>& names,
+		const trefs& cs)
+	{
+		result<bool> r;
+		std::map<std::string, tref> outs;
+		for (tref c : cs)
+			for (tref v : tau::get(c).select_top(
+				is_child<node, tau::io_var>))
+					if (names_output(v)
+						&& names.contains(get_var_name<node>(v))
+						&& two_valued(tau::get(v).get_ba_type()))
+							outs.emplace(get_var_name<node>(v), v);
+		if (outs.empty()) return r.with_value(false);
+		trefs about, others;
+		for (tref c : cs)
+			(std::ranges::all_of(outputs_of_step(c), [&](const auto& n) {
+				return outs.contains(n); }) ? about : others)
+					.push_back(c);
+		if (about.empty()) return r.with_value(false);
+		const tref all = about.size() == 1 ? about.front()
+			: tau::build_wff_and(about);
+		tref asked = tau::_T();
+		read.clear();
+		for (const auto& [name, v] : outs) {
+			const size_t type = tau::get(v).get_ba_type();
+			// where o has each value for some values of the others
+			tref with[2];
+			for (size_t bit : { size_t{ 0 }, size_t{ 1 } }) {
+				with[bit] = put_in(all, name, bit ? tau::_1(type)
+					: tau::_0(type));
+				for (const auto& [other, w] : outs) {
+					if (other == name
+						|| !outputs_of_step(with[bit]).contains(other))
+							continue;
+					const size_t of = tau::get(w).get_ba_type();
+					with[bit] = tau::build_wff_or(
+						put_in(with[bit], other, tau::_0(of)),
+						put_in(with[bit], other, tau::_1(of)));
+				}
+			}
+			TAU_TRY(const bool free, together(with[0], with[1]));
+			for (size_t bit : { size_t{ 0 }, size_t{ 1 } }) {
+				const tref when = !free ? with[bit] : both(with[bit],
+					tau::build_wff_neg(with[1 - bit]));
+				TAU_TRY(const bool ever, together(when, tau::_T()));
+				if (!ever) continue;
+				const tref says = tau::build_bf_eq(tau::get(tau::bf, v),
+					bit ? tau::_1(type) : tau::_0(type));
+				if (!equation(says, when)) return r.with_value(false);
+				asked = both(asked, tau::build_wff_or(
+					tau::build_wff_neg(when), says));
+			}
+		}
+		TAU_TRY(const bool more, together(asked, tau::build_wff_neg(all)));
+		if (more) return r.with_value(false);
+		for (auto& [_, of] : read) of.agree = true;
+		return all_as_rules(std::move(others));
+	}
+
 	static tref both(tref a, tref b) {
 		if (tau::get(a).equals_T()) return b;
 		if (tau::get(b).equals_T()) return a;
@@ -367,12 +449,19 @@ private:
 		return r.with_value(yes);
 	}
 
-	// An equation of an output of the step with a term that names none.
+	// An equation of an output of the step, or of its complement, with a term that
+	// names none.
 	bool equation(tref fm, tref when) {
 		const auto& f = tau::get(fm);
 		if (!f.child_is(tau::bf_eq)) return false;
 		for (size_t side : { size_t{ 0 }, size_t{ 1 } }) {
-			const tref o = f[0].child(side), v = f[0].child(1 - side);
+			tref o = f[0].child(side), v = f[0].child(1 - side);
+			// the complement of an output has the value the output is
+			// the complement of
+			if (tau::get(o).child_is(tau::bf_neg)) {
+				o = tau::get(o)[0].first();
+				v = tau::build_bf_neg(v);
+			}
 			const auto& ot = tau::get(o);
 			if (!ot.child_is(tau::variable)
 				|| !ot[0].child_is(tau::io_var)

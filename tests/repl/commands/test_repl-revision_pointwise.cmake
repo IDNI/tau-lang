@@ -1978,3 +1978,15 @@ add_multiline_repl_test(revision_pointwise-choice_given_at_each_step
 	"o1\\[1\\] *:= (\\{ )?0.*o1\\[2\\] *:= (\\{ )?[1-3].*o1\\[4\\] *:= (\\{ )?[1-3]"
 	STDIN "run 5 steps ${_by_rules_run} && G (o1[t]:bv[2] = 0)\\nG ([t > 0] -> o1[t]:bv[2] != 0)\\nG ([t > 0] -> o1[t]:bv[2] != 0)\\nG ([t > 0] -> o1[t]:bv[2] != 0)\\nG ([t > 0] -> o1[t]:bv[2] != 0)\\nF\\nq\\nq\\n"
 	FAIL_REGEX "r3\\(" REQUIRES bv)
+
+# Two outputs that are never 1 together: o1 where i2 asks, else o2 where i3 asks. In two
+# wordings. An update that gives o2 the steps where both ask leaves o1, of which it does not
+# speak, as it was, and o2 has its rule at the other steps.
+set(_never_both_1 "G (!(o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1)) && G (i2[t]:bv[1] = 0 -> o1[t]:bv[1] = 0) && G (i3[t]:bv[1] = 0 -> o2[t]:bv[1] = 0) && G ((i2[t]:bv[1] = 1 || i3[t]:bv[1] = 1) -> (o1[t]:bv[1] = 1 || o2[t]:bv[1] = 1)) && G ((i2[t]:bv[1] = 1 && i3[t]:bv[1] = 1) -> o1[t]:bv[1] = 1)")
+set(_never_both_2 "G (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 0 && i2[t]:bv[1] = 1 || o1[t]:bv[1] = 0 && o2[t]:bv[1] = 1 && i2[t]:bv[1] = 0 && i3[t]:bv[1] = 1 || o1[t]:bv[1] = 0 && o2[t]:bv[1] = 0 && i2[t]:bv[1] = 0 && i3[t]:bv[1] = 0)")
+foreach(_way 1 2)
+	add_multiline_repl_test(revision_pointwise-update_of_one_of_two_bound_outputs_${_way}
+		"o1\\[1\\] *:= (\\{ )?1.*o2\\[1\\] *:= (\\{ )?1.*o1\\[2\\] *:= (\\{ )?0.*o2\\[2\\] *:= (\\{ )?1.*o1\\[3\\] *:= (\\{ )?1.*o2\\[3\\] *:= (\\{ )?0"
+		STDIN "run 4 steps ${_by_rules_run} && ${_never_both_${_way}}\\nG ((i2[t]:bv[1] = 1 && i3[t]:bv[1] = 1) -> o2[t]:bv[1] = 1)\\n1\\n1\\nF\\n1\\n1\\nF\\n0\\n1\\nF\\n1\\n0\\nq\\nq\\n"
+		FAIL_REGEX "${_by_rules_bad}" REQUIRES bv)
+endforeach()

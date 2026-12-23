@@ -124,6 +124,11 @@ that output has by the other clauses in its place: `o3[t] = 3 -> o5[t] = 0` besi
 so an update must do the same to both. A later update of `o3` therefore leaves the rule of
 `o5` as it is, with the counter it was written about.
 
+Outputs of two values that several statements bind together, such as "not both, and one of
+them when somebody asks", are read by meaning (`two_valued_group`): an output is 1 where
+some values of the others go with 1 and none with 0. That is kept when it says all the
+statements say, which one question decides; otherwise they stay a choice.
+
 A statement about fixed steps is asked at the last of them (`fixed_steps_as_lookback`):
 `o1[4] = i1[2]` is `[t = 4] -> o1[t] = i1[t-2]`. Steps that are played are read from the run. So an
 exception for one step is one more rule, and an initial value is over once it is played.
