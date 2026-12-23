@@ -1066,8 +1066,7 @@ tref pack_constant_at_letters(size_t ba_type, tref c,
 {
 	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
 		-> std::optional<tref> {
-			if constexpr (requires {
-				ba_descriptor<BA, Node>::constant_at_letters(c, bits); })
+			if constexpr (ba_has_letters<Node, BA>)
 				return ba_descriptor<BA, Node>::constant_at_letters(c, bits);
 			return std::nullopt;
 		}).value_or(nullptr);
@@ -1083,8 +1082,7 @@ std::optional<std::set<std::string>> pack_constant_letters(size_t ba_type,
 {
 	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
 		-> std::optional<std::set<std::string>> {
-			if constexpr (requires {
-				ba_descriptor<BA, Node>::constant_letters(c); })
+			if constexpr (ba_has_letters<Node, BA>)
 				return ba_descriptor<BA, Node>::constant_letters(c);
 			return std::nullopt;
 		});
@@ -1096,8 +1094,7 @@ template <typename Node>
 tref pack_letter_constant(size_t ba_type, const std::string& name) {
 	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
 		-> std::optional<tref> {
-			if constexpr (requires {
-				ba_descriptor<BA, Node>::letter_constant(name); })
+			if constexpr (ba_has_letters<Node, BA>)
 				return ba_descriptor<BA, Node>::letter_constant(name);
 			return std::nullopt;
 		}).value_or(nullptr);
@@ -1111,8 +1108,7 @@ tref pack_constant_with_letters(size_t ba_type, tref c,
 {
 	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
 		-> std::optional<tref> {
-			if constexpr (requires {
-				ba_descriptor<BA, Node>::constant_with_letters(c, to); })
+			if constexpr (ba_has_letters<Node, BA>)
 				return ba_descriptor<BA, Node>::constant_with_letters(c, to);
 			return std::nullopt;
 		}).value_or(c);

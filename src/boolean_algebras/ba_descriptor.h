@@ -17,8 +17,10 @@
 #include <concepts>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <optional>
 #include <ostream>
+#include <set>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -410,6 +412,27 @@ concept ba_has_constant_atoms = ba_has_descriptor_v<Node, BA>
 	&& requires(tref c) {
 		{ ba_descriptor<BA, Node>::constant_atoms(c) }
 			-> std::convertible_to<std::optional<std::vector<tref>>>; };
+
+/// The type's constants are Boolean functions of named letters, as sbf's of
+/// its variables: constant_letters gives the names a constant depends on,
+/// letter_constant the constant that is one letter, constant_at_letters a
+/// constant with its letters x1 .. xk at 0 or 1, and constant_with_letters
+/// one with its letters renamed.
+template <typename Node, typename BA>
+concept ba_has_letters = ba_has_descriptor_v<Node, BA>
+	&& requires(tref c, const std::vector<bool>& bits,
+		const std::string& name,
+		const std::map<std::string, std::string>& to)
+	{
+		{ ba_descriptor<BA, Node>::constant_letters(c) }
+			-> std::convertible_to<std::set<std::string>>;
+		{ ba_descriptor<BA, Node>::letter_constant(name) }
+			-> std::convertible_to<tref>;
+		{ ba_descriptor<BA, Node>::constant_at_letters(c, bits) }
+			-> std::convertible_to<tref>;
+		{ ba_descriptor<BA, Node>::constant_with_letters(c, to) }
+			-> std::convertible_to<tref>;
+	};
 
 /// A constant of the type can be a constant symbol rather than a value, as
 /// a qlt named point `{c}`: constant_symbol gives the name of the
