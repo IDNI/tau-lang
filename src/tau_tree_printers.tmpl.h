@@ -1949,8 +1949,9 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 				break;
 			case tau_parser::type:
 				// a type of two numbers prints whole, by its short name
-				// when it has one: `f32`, `float[4,4]`
-				if (t.children_size() == 2) {
+				// when it has one: `f32`, `float[4,4]`. The second child
+				// of a function type is its base type, no number.
+				if (t.children_size() == 2 && t[1].is(tau_parser::subtype)) {
 					const uint64_t e = t[0][0].get_num(),
 						p = t[1][0].get_num();
 					out(t.get_string() == "float"

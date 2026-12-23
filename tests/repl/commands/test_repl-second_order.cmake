@@ -310,3 +310,13 @@ add_repl_test(second_order-element_and_function
 add_repl_test(second_order-solve_undefined_call
 	"solve f(0) = 1:sbf" "unresolved function or predicate symbol"
 	NO_FAIL_REGEX NO_TRACE)
+
+# A function type has two parts, the number of arguments and the base type.
+# It is printed in the answers and messages that name it, as here for a
+# variable that no quantifier binds.
+add_repl_test(second_order-type_of_a_free_function_is_printed
+	"n f:bf[1]<sbf>(0) = 0" "f.*bf\\[1\\]" NO_TRACE
+	FAIL_REGEX "Segmentation fault")
+add_repl_test(second_order-type_of_a_free_function_over_bv_is_printed
+	"n f:bf[2]<bv[2]> = 0" "f.*bf\\[2\\]" NO_TRACE
+	FAIL_REGEX "Segmentation fault")
