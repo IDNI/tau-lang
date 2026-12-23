@@ -20,24 +20,24 @@ set(_F ": F[\r\n]")
 # the claim that the rules now decide every case; then the run, where only a press with the window closed heats.
 tutorial_demo_test(0.1-rules_of_two_people
 	"${_T}" "${_T}" "${_F}" "${_T}" "${_T}" "${_F}" "${_T}" "${_T}"
-	"heat\\[0\\] := 1" "heat\\[1\\] := 0" "heat\\[2\\] := 0" "heat\\[3\\] := 1")
+	"heat\\[0\\] *:= 1" "heat\\[1\\] *:= 0" "heat\\[2\\] *:= 0" "heat\\[3\\] *:= 1")
 
 # The press of step 0 waits for two steps with the window open and is answered
 # at step 2; the promise needs the window closed again and again.
 tutorial_demo_test(0.2-memory_and_promises
-	"heat\\[0\\] := 0" "wait\\[0\\] := 1" "heat\\[1\\] := 0" "wait\\[1\\] := 1"
-	"heat\\[2\\] := 1" "wait\\[2\\] := 0" "heat\\[3\\] := 0" "wait\\[3\\] := 0"
+	"heat\\[0\\] *:= 0" "wait\\[0\\] *:= 1" "heat\\[1\\] *:= 0" "wait\\[1\\] *:= 1"
+	"heat\\[2\\] *:= 1" "wait\\[2\\] *:= 0" "heat\\[3\\] *:= 0" "wait\\[3\\] *:= 0"
 	"${_F}" "${_T}")
 
 # Off by the order of step 0, on again by the order of step 2.
 tutorial_demo_test(0.3-rules_that_change
-	"heat\\[0\\] := 1" "heat\\[1\\] := 0" "heat\\[2\\] := 0" "heat\\[3\\] := 1")
+	"heat\\[0\\] *:= 1" "heat\\[1\\] *:= 0" "heat\\[2\\] *:= 0" "heat\\[3\\] *:= 1")
 
 # The first program heats at step 3 with the window open; the second one heats
 # at no step with the window open and takes the order of step 3.
 tutorial_demo_test(0.4-a_rule_nobody_can_remove
-	"heat\\[0\\] := 0" "heat\\[1\\] := 0" "heat\\[2\\] := 0" "heat\\[3\\] := 1"
-	"heat\\[0\\] := 0" "heat\\[1\\] := 0" "heat\\[2\\] := 0" "heat\\[3\\] := 0" "heat\\[4\\] := 1")
+	"heat\\[0\\] *:= 0" "heat\\[1\\] *:= 0" "heat\\[2\\] *:= 0" "heat\\[3\\] *:= 1"
+	"heat\\[0\\] *:= 0" "heat\\[1\\] *:= 0" "heat\\[2\\] *:= 0" "heat\\[3\\] *:= 0" "heat\\[4\\] *:= 1")
 
 # Two rules that leave 18 to 22 free, and the bare 1 that is 255.
 tutorial_demo_test(0.5-numbers "${_T}" "${_F}" "${_F}" "${_T}" "${_F}")
@@ -45,5 +45,5 @@ tutorial_demo_test(0.5-numbers "${_T}" "${_F}" "${_F}" "${_T}" "${_F}")
 # The finished program as a file: a press heats, a press with the window open does not.
 add_raw_repl_test(tutorial-house_file
 	"printf '1\\n0\\n1\\n1\\nq\\n' | ${TAU_RUN} \"${CMAKE_SOURCE_DIR}/examples/house/house.tau\""
-	"heat\\[0\\] := 1.*heat\\[1\\] := 0" SPEC "${CMAKE_SOURCE_DIR}/examples/house/house.tau"
+	"heat\\[0\\] *:= 1.*heat\\[1\\] *:= 0" SPEC "${CMAKE_SOURCE_DIR}/examples/house/house.tau"
 	TIMEOUT 60 REQUIRES bv hostfs)

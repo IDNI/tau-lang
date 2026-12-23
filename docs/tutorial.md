@@ -303,7 +303,8 @@ always (ok[t] = ok[-1] && u[t] <= ok[-1] && (window[t] = 1 -> heat[t] = 0) && (w
 ```
 
 Two things to keep in mind. An order that implies `ok` must also have a program, as in part 6; `F` implies everything and is still not taken.
-And only what stands in `ok` is protected: an order that is taken may change all the rest, so put into `ok` whatever must never change.
+And only what stands in `ok` is protected: an order that is taken may change all the rest. It may even say "no order is ever taken again"
+(`u[t] = 0` beside the three demands). So put into `ok` whatever must never change, and if people must always be able to give orders, that too.
 
 Both programs are in `demo_0.4-a_rule_nobody_can_remove.tau`. Put "agent" for "heating" and "command" for "order": the agent is told
 what to do in the same language it is written in, and no command removes its safety rule.
