@@ -1694,19 +1694,14 @@ result<tref> decided_condition(tref cond) {
 
 } // namespace tau_ba_detail
 
-// The reading of an update the run carries (read_with_run): whether its
-// normalization is T (@p one) or F. Nothing else is decided, so an
-// expression of such values is 0 only when it is a contradiction of its
-// parts as written, like `x & x'`. Its normalization is one formula about one
-// trace, and says nothing where the parts can ask for two: `A' & B'` holds the
-// programs that break A for some inputs and B for others, also where `!A && !B` is F
-// (decision_awaits_inputs). One memo per routing, as for the decisions below.
+namespace tau_ba_detail {
+
+// Whether the normalization of @p x is T (@p one) or F. One memo per
+// routing, as for the decisions below.
 template <typename... BAs>
-result<bool> run_normalizes_to(const tau_ba<BAs...>& x, bool one) {
+static result<bool> normal_form_is(const tau_ba<BAs...>& x, bool one) {
 	using node = typename tau_ba<BAs...>::node;
 	using tau = tree<node>;
-	if (tau_ba_detail::decision_awaits_inputs(x, one))
-		return result<bool>{}.with_value(false);
 	using cache_t = subtree_unordered_map<node, bool>;
 	static cache_t& zero_inf = tau::template create_cache<cache_t>();
 	static cache_t& zero_fin = tau::template create_cache<cache_t>();
@@ -1721,6 +1716,102 @@ result<bool> run_normalizes_to(const tau_ba<BAs...>& x, bool one) {
 			return result<bool>{}.with_value(
 				one ? n.equals_T() : n.equals_F());
 		});
+}
+
+// Whether the programs of @p meet that are in every element of @p outside
+// (complements) and in every expression of @p open, each in NNF, are none
+// by one trace: in each intersection of them, one complement `B'` alone
+// normalizes to F with the operands that are no complement. A program of
+// those breaks B on one trace, which meets them, too. Two complements may
+// be broken on two traces, so `A' & B'` is not none where `!A && !B` is F.
+// False says nothing.
+template <typename... BAs>
+static result<bool> none_by_one_trace(
+	std::vector<program_set_expr<typename tau_ba<BAs...>::node>> open,
+	std::optional<tau_ba<BAs...>> meet,
+	std::vector<tau_ba<BAs...>> outside)
+{
+	using node = typename tau_ba<BAs...>::node;
+	using expr = program_set_expr<node>;
+	using kind = typename expr::kind;
+	result<bool> r;
+	check_limits();
+	auto literal = [](const expr& e) {
+		return tau_ba<BAs...>(tau_ba<BAs...>(e.spec), true);
+	};
+	std::vector<expr> choices;
+	while (!open.empty()) {
+		expr e = std::move(open.back());
+		open.pop_back();
+		switch (e.op) {
+		case kind::literal:
+			meet.emplace(meet ? *meet & literal(e) : literal(e));
+			break;
+		case kind::complement:
+			outside.push_back(~literal(e.args[0]));
+			break;
+		case kind::intersection:
+			for (expr& a : e.args) open.push_back(std::move(a));
+			break;
+		case kind::set_union:
+		case kind::symmetric_difference:
+			choices.push_back(std::move(e));
+			break;
+		}
+	}
+	if (outside.empty() && meet) {
+		TAU_TRY(const bool none, normal_form_is(*meet, false));
+		if (none) return r.with_value(true);
+	}
+	for (const auto& b : outside) {
+		TAU_TRY(const bool none, normal_form_is(
+			meet ? *meet & b : b, false));
+		if (none) return r.with_value(true);
+	}
+	if (choices.empty()) return r.with_value(false);
+	const expr choice = std::move(choices.back());
+	choices.pop_back();
+	const expr& a = choice.args[0];
+	const expr& b = choice.args[1];
+	auto none_with = [&](std::vector<expr> taken) {
+		taken.insert(taken.end(), choices.begin(), choices.end());
+		return none_by_one_trace<BAs...>(std::move(taken), meet, outside);
+	};
+	if (choice.op == kind::set_union) {
+		TAU_TRY(const bool none, none_with({ a }));
+		if (!none) return r.with_value(false);
+		TAU_TRY(const bool other, none_with({ b }));
+		return r.with_value(other);
+	}
+	TAU_TRY(const bool none, none_with({ a,
+		nnf_program_set<node>(expr::complement(b)) }));
+	if (!none) return r.with_value(false);
+	TAU_TRY(const bool other, none_with({
+		nnf_program_set<node>(expr::complement(a)), b }));
+	return r.with_value(other);
+}
+
+} // namespace tau_ba_detail
+
+// The reading of an update the run carries (read_with_run): whether its
+// normalization is T (@p one) or F. Nothing else is decided, so an
+// expression of such values is 0 only when it is a contradiction of its
+// parts as written, like `x & x'`. Its normalization is one formula about one
+// trace, and where the parts can ask for two (decision_awaits_inputs) each
+// is asked for alone (none_by_one_trace).
+template <typename... BAs>
+result<bool> run_normalizes_to(const tau_ba<BAs...>& x, bool one) {
+	using node = typename tau_ba<BAs...>::node;
+	using expr = program_set_expr<node>;
+	if (!tau_ba_detail::decision_awaits_inputs(x, one))
+		return tau_ba_detail::normal_form_is(x, one);
+	result<bool> r;
+	TAU_TRY(expr e, program_set_of_term<node>(
+		tau_ba_detail::element_term_tree(x)));
+	if (one) e = expr::complement(std::move(e));
+	TAU_TRY(const bool none, tau_ba_detail::none_by_one_trace<BAs...>(
+		{ nnf_program_set<node>(e) }, std::nullopt, {}));
+	return r.with_value(none);
 }
 
 namespace tau_ba_detail {
