@@ -369,6 +369,23 @@ atom_field_info classify_atom_field(
 	return m;
 }
 
+// Whether the output atom @p atom_ref of kind @p kind leaves its output one
+// value: a flag, whose bit it decides, or `output = constant`.
+template <NodeType node>
+bool atom_fixes_output(tref atom_ref, field_kind kind) {
+	using tau = tree<node>;
+	if (kind == field_kind::flag) return true;
+	const auto& atom = tau::get(atom_ref);
+	if (kind != field_kind::witness || !atom[0].is(tau::bf_eq)) return false;
+	auto variable = [](const auto& t) {
+		return t.has_child() && t.child_is(tau::variable); };
+	auto constant = [](const auto& t) {
+		return t.has_child() && (t.child_is(tau::ba_constant)
+			|| t.child_is(tau::bf_f) || t.child_is(tau::bf_t)); };
+	const auto &l = atom[0][0], &r = atom[0][1];
+	return (variable(l) && constant(r)) || (constant(l) && variable(r));
+}
+
 // Snapshot the emitting process's full ba-type registry, in id order, as
 // replayable recipes: a reserved builder, a pack family (+param), or a bare
 // syntactic type tree. The program replays every entry and checks its
@@ -944,19 +961,30 @@ result<program_desc> build_program_desc(
 	std::set<std::string> input_set(sol.input_props.begin(), sol.input_props.end());
 	std::map<std::string, atom_field_info> ameta;
 	std::vector<atom_desc> atoms;
-	for (auto& [atom_ref, prop] : sol.atoms) {
-		bool is_out = !input_set.count(prop);
-		ameta[prop] = classify_atom_field<node>(atom_ref, is_out, revisable);
-		// The data game's Mealy view solves its outputs each step, as the
-		// run does: for an order comparison a constant baked now may be
-		// another point than the one the run takes.
-		if (auto& m = ameta[prop]; sol.data_game
-			&& m.kind == field_kind::witness
-			&& tau::get(atom_ref)[0].value.nt != tau::bf_eq)
-		{
-			m.template_vars.emplace_back(m.var_name, m.io_var_ref);
-			m.kind = field_kind::witness_template;
+	for (auto& [atom_ref, prop] : sol.atoms)
+		ameta[prop] = classify_atom_field<node>(atom_ref,
+			!input_set.count(prop), revisable);
+	// A run solves all the output atoms of an edge of the data game's Mealy
+	// view together. What they leave open depends on all of them and on
+	// `output-prefer`, so the program holds values, and reads bits off a
+	// guard, only when every output atom leaves its output one value.
+	if (sol.data_game && !std::ranges::all_of(sol.atoms, [&](const auto& a) {
+		return input_set.count(a.second)
+			|| atom_fixes_output<node>(a.first, ameta.at(a.second).kind); }))
+	{
+		for (auto& [atom_ref, prop] : sol.atoms) {
+			auto& m = ameta.at(prop);
+			if (input_set.count(prop)
+				|| m.kind == field_kind::witness_template) continue;
+			for (tref v : get_free_vars<node>(atom_ref)) {
+				if (get_io_var_shift<node>(v) != 0) continue;
+				m.template_vars.emplace_back(get_var_name<node>(v), v);
+				m.kind = field_kind::witness_template;
+				break;
+			}
 		}
+	}
+	for (auto& [atom_ref, prop] : sol.atoms) {
 		if (atom_is_data_typed<node>(atom_ref, revisable)) {
 			TAU_TRY(auto ge, build_atom_ground_expr<node>(atom_ref));
 			atoms.push_back({prop, std::move(ge)});
@@ -1148,16 +1176,14 @@ result<program_desc> build_program_desc(
 			ad.type = dict(layout.type_sid);
 			ad.is_input = layout.is_input;
 			if (layout.stream_id != 0) ad.filename = dict(layout.stream_id);
-			bool read = false;
 			for (const auto& c : layout.components) {
 				adt_stream_desc::member m;
 				for (size_t sid : c.path) m.path.push_back(dict(sid));
 				m.name = get_var_name<node>(c.io_var->get());
 				m.ba_type = get_ba_type_id<node>(c.base_type);
-				read = read || seen_streams.contains(m.name);
 				ad.members.push_back(std::move(m));
 			}
-			if (read) d.adt_streams.push_back(std::move(ad));
+			d.adt_streams.push_back(std::move(ad));
 		}
 	}
 	TAU_TRY(d.ba_type_table, snapshot_ba_type_registry<node>());
@@ -1291,6 +1317,36 @@ result<program_desc> build_program_desc(
 		d.edges[s].push_back(std::move(ed));
 		return er.with_value();
 	}));
+	// A run solves the atoms of an edge in the order its label names them,
+	// and a solver can choose otherwise for another order; a cube is sorted.
+	if (sol.data_game) for (size_t s = 0; s < d.edges.size(); ++s) {
+		const auto& labels = sol.aut.edges[s];
+		// the label of a Mealy view's edge is one conjunction
+		if (labels.size() != d.edges[s].size()) return r.with_error(
+			code::internal_error, "an edge of the data game's Mealy view "
+			"is no single conjunction");
+		for (size_t k = 0; k < labels.size(); ++k) {
+			auto& props = d.edges[s][k].witness_template_props;
+			if (props.size() < 2) continue;
+			auto read = hoa_label::read(labels[k].guard_label);
+			auto products = read
+				? hoa_label::sum_of_products(*read) : std::nullopt;
+			if (!products || products->size() != 1) return r.with_error(
+				code::internal_error, "the label of an edge of the data "
+				"game's Mealy view is no conjunction",
+				{{label::value, labels[k].guard_label}});
+			std::map<std::string, size_t> place;
+			for (const auto& l : products->front())
+				if (l.k == hoa_label::kind::ap && l.ap < sol.aut.aps.size())
+					place.emplace(sol.aut.aps[l.ap], place.size());
+			// every output atom of such a label is positive and none is
+			// relative to the step counter: the other two lists stay
+			std::ranges::stable_sort(props, {}, [&](const std::string& p) {
+				auto it = place.find(p);
+				return it == place.end() ? place.size() : it->second;
+			});
+		}
+	}
 	// An edge solves a witness atom of a template variable jointly with
 	// the templates, so the artifact needs that atom too.
 	{
