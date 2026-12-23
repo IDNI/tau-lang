@@ -191,25 +191,39 @@ def declaration(x):
 	if not at or hs[m.end():][:at[0]].endswith('::') or re.search(r'\bfriend\b', hs): return None
 	return hs[m.end():][at[0]:at[1]]
 
-SYMBOLS = {'Bool': 'idni::tau_lang::node<idni::tau_lang::Bool>',
-	'bv_sbf': 'idni::tau_lang::node<cvc5::Term, idni::tau_lang::sbf_ba>',
-	'bv_Bool': 'idni::tau_lang::node<cvc5::Term, idni::tau_lang::Bool>',
-	'sbf_Bool': 'idni::tau_lang::node<idni::tau_lang::sbf_ba, idni::tau_lang::Bool>'}
+# The packs of KINDS as a symbol spells them: in idni::tau_lang, where S0_ stands for that namespace.
+_BOOL, _BV, _SBF = 'NS0_4BoolE', 'N4cvc54TermE', r'St10shared_ptrINS0_10bdd_handleINS0_4BoolEXtlNS0_11bdd_optionsI[A-Za-z0-9]*?ELh\d+EEEEEE'
+SYMBOLS = {'Bool': _BOOL, 'bv_sbf': _BV + _SBF, 'bv_Bool': _BV + _BOOL, 'sbf_Bool': _SBF + rf'(?:{_BOOL}|S[0-9A-Z]*_)'}
+
+OPERATORS = dict(x.split(':') for x in 'eq:== ne:!= lt:< gt:> le:<= ge:>= an:& or:| eo:^ co:~ nt:! cl:() ix:[] aS:= pl:+ mi:- ls:<< rs:>>'.split())
+
+def inner_function(symbol):
+	"""(name, kind) of a function for a pack of KINDS, `class::name` for a member, or None. The symbol is read as it
+	is: the demanglers of the systems tau builds on do not all know a constraint on a template parameter."""
+	m = re.match(r'_ZNK?4idni8tau_lang', symbol); name = None
+	if not m: return None
+	at = m.end()
+	def word(at):
+		n = re.compile(r'\d+').match(symbol, at)
+		return (symbol[n.end():n.end() + int(n[0])], n.end() + int(n[0])) if n else (None, at)
+	while True:
+		w, to = word(at)
+		if w is None: break
+		name, at = w, to
+	m = re.compile(r'I(?:TkNS0_8NodeTypeE)?NS0_4nodeIJ').match(symbol, at)
+	if not name or not m: return None
+	for k, args in SYMBOLS.items():
+		e = re.compile(args + 'EEE').match(symbol, m.end())
+		if not e or symbol[e.end():e.end() + 1] != 'E': continue   # a further parameter: such a function is not moved
+		w, to = word(e.end() + 1); c = symbol[to:to + 2]
+		if not w and re.match(r'[CD]\d', c): w = '~' * (c[0] == 'D') + name
+		elif not w and c in OPERATORS: w = 'operator' + OPERATORS[c]
+		return (name + '::' + w if w else name), k
 
 def missing(objects, nm):
-	"the functions for the packs of KINDS that objects refer to and none of them defines, as (name, kind), and the other undefined symbols of the engine"
-	def names(*f): return set(subprocess.run([nm, *f, *objects], capture_output=True, text=True, check=True).stdout.split('\n'))
-	def symbols(ls): return {l.split()[-1] for l in ls if l.strip() and not l.endswith(':')}
-	left = {x for x in symbols(names('--undefined-only')) - symbols(names('--defined-only')) if '4idni' in x}; found, other = set(), set()
-	if not left: return found, other
-	for l in subprocess.run([nm[:-2] + 'c++filt' if nm.endswith('nm') and os.path.exists(nm[:-2] + 'c++filt') else 'c++filt'], input='\n'.join(sorted(left)), capture_output=True, text=True, check=True).stdout.split('\n'):
-		l = l.replace('> >', '>>').replace('> >', '>>')
-		for k, t in SYMBOLS.items():
-			q = re.escape(t); m = re.search(rf'(\w+)<{q}>::(~?\w+|operator\W+)\(', l) or re.search(rf'(\w+)<{q}>\(', l)
-			if m: found.add(('::'.join(m.groups()), k)); break
-		else:
-			if l: other.add(l)
-	return found, other
+	"the functions for the packs of KINDS that objects refer to and none of them defines, as (name, kind)"
+	def symbols(f): return {l.split()[-1] for l in subprocess.run([nm, f, *objects], capture_output=True, text=True, check=True).stdout.split('\n') if '4idni' in l}
+	return {f for f in map(inner_function, symbols('--undefined-only') - symbols('--defined-only')) if f}
 
 def read_inner(*paths):
 	"the functions the files of inner instances name, each with its kinds"
@@ -285,7 +299,7 @@ def include_order(files):
 		if p in files: visit(p)
 	return order
 
-def finish(a, src, out, found, other, moved, files, headers, context, insts, kind):
+def finish(a, src, out, found, moved, files, headers, context, insts, kind):
 	"compiles the functions of found into one object of the archive, over whole headers, and leaves their names for the units of the next build"
 	whole = out + '/whole'; headers(whole + '/src', True); kinds = {}; at = {}
 	for n, k in found: kinds.setdefault(n, set()).add(k)
@@ -307,7 +321,7 @@ def finish(a, src, out, found, other, moved, files, headers, context, insts, kin
 	print(f'split-headers: {len(found)} functions for inner packs have no unit yet; compiling them now', flush=True)
 	if subprocess.run([*r, '-c', unit, '-o', whole + '/split_found.o'], cwd=c['directory']).returncode: sys.exit('split-headers: the instances above do not compile: ' + ', '.join(f'{n} {k}' for n, k in sorted(found)[:20]))
 	subprocess.run([a.ar, 'rs', a.finish, whole + '/split_found.o'], check=True, stderr=subprocess.DEVNULL); add_inner(a.out + '/inner_found.txt', found)
-	left, _ = missing([a.finish], a.nm)
+	left = missing([a.finish], a.nm)
 	if left: sys.exit('split-headers: still not defined: ' + ', '.join(f'{n} {k}' for n, k in sorted(left)[:20]))
 
 def main():
@@ -318,7 +332,7 @@ def main():
 	ap.add_argument('--finish', help='an archive of the units: adds the instances it refers to and does not hold'); ap.add_argument('--nm', default='nm'); ap.add_argument('--ar', default='ar'); ap.add_argument('--commands', help='compile_commands.json, for --finish')
 	a = ap.parse_args(); t0 = time.time(); found = set()
 	if a.finish:
-		found, other = missing([a.finish], a.nm)
+		found = missing([a.finish], a.nm)
 		if not found: return
 	src, out = os.path.abspath(a.src), os.path.abspath(a.out)
 	def walk(r, ends): return sorted(os.path.join(d, x) for d, _, l in os.walk(r) for x in l if x.endswith(ends))
@@ -421,7 +435,7 @@ def main():
 			if kinds is not inner: return ks
 			return [instance(f, a.pack if f.kind == 'pack' else NODE)] + ks
 		return put
-	if a.finish: return finish(a, src, out, found, other, [(p, i) for p, i in where.values() if id(files[p][i][1]) in mv], files, headers, context, insts, kind)
+	if a.finish: return finish(a, src, out, found, [(p, i) for p, i in where.values() if id(files[p][i][1]) in mv], files, headers, context, insts, kind)
 	wrote = headers(out + '/src', False)
 	if not os.path.exists(out + '/inner_found.txt'): write(out + '/inner_found.txt', '# Written by scripts/split-headers.py --finish\n')
 	for q in walk(src, '.cpp'):   # a source finds the headers beside it first, so it is copied beside the written ones
