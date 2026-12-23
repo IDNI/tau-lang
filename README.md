@@ -2349,7 +2349,8 @@ alone or in an expression: `(o1[t] = 1 && o1[t-1] = 1) || o1[t] = 1` asks
 o1[t] = 1) }:tau = { always o1[t] = 1 }:tau` is valid. In an expression over
 infinite traces, two constants of one `always` or `sometimes` statement each
 are the same value when the bodies are equivalent
-formulas, however each is written, and a constant of several statements is the
+formulas, however each is written, also when one keeps a rule that reads ahead together
+with others and the other states it apart, and a constant of several statements is the
 intersection of the constants of each. A union of statements inside one constant is
 compared side by side. Where one body implies the other, the one
 constant is `<=` the other. A formula that

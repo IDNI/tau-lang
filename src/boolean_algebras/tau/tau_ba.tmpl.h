@@ -3510,6 +3510,88 @@ static tref constraints_as_values(tref b) {
 	return values.empty() ? b : rewriter::replace<node>(b, values);
 }
 
+// The body @p b with the time constraints that say the same at every step from
+// @p from on as truth values.
+template <NodeType node>
+static tref constraints_from_step(tref b, int_t from) {
+	using tau = tree<node>;
+	subtree_map<node, tref> values;
+	for (tref w : tau::get(b).select_top(is_child<node, tau::constraint>)) {
+		tref c = tau::get(w)[0].get();
+		const auto& op = tau::get(c)[0];
+		const int_t n = get_payload_int<node>(
+			op[0].is(tau::num) ? op[0] : op[1]);
+		// a constraint changes its value next to its number only
+		if (n > from) continue;
+		const bool at = zero_constraint_holds<node>(c, from);
+		if (at == zero_constraint_holds<node>(c, from + 1))
+			values.emplace(w, at ? tau::_T() : tau::_F());
+	}
+	return values.empty() ? b : rewriter::replace<node>(b, values);
+}
+
+// Whether `G p` is below `G q` for the plain bodies @p p and @p q, where q at a
+// step follows from p at several. A constant writes a rule that reads k steps
+// ahead k steps later, `[t < k] || ...`, each rule by its own k, so one rule
+// and its parts are asked at different steps. The conjuncts of q are asked one
+// by one, each beside the conjuncts of p it shares a stream with, also through
+// others: at a step s from which the guards of both are over, q at s - m follows
+// from p at the steps up to s.
+template <NodeType node>
+static bool is_always_below_over_steps(tref p, tref q, bool& undecided) {
+	using tau = tree<node>;
+	constexpr int_t most = 4; // steps, each a copy of p
+	auto streams = [](tref c) {
+		std::set<std::string> names;
+		for (tref v : tau::get(c).select_top(is_child<node, tau::io_var>))
+			names.insert(get_var_name<node>(v));
+		return names;
+	};
+	// the steps before the first one at which c asks anything
+	auto silent = [](tref c) {
+		int_t k = 0;
+		while (k <= most && zero_at<node>(c, k).kind == zero_value::t_v) ++k;
+		return k;
+	};
+	struct rule { tref fm; std::set<std::string> names; int_t silent, ahead; };
+	auto rule_of = [&](tref c) -> rule {
+		return { c, streams(c), silent(c), max_forward_offset<node>(c) }; };
+	std::vector<rule> rules;
+	for (tref c : get_cnf_wff_clauses<node>(p)) rules.push_back(rule_of(c));
+	for (tref c : get_cnf_wff_clauses<node>(q)) {
+		rule asked = rule_of(c);
+		std::vector<bool> beside(rules.size(), false);
+		int_t m = 0, ahead = asked.ahead;
+		for (bool more = true; more;) {
+			more = false;
+			for (size_t i = 0; i < rules.size(); ++i) {
+				if (beside[i] || std::ranges::none_of(rules[i].names,
+					[&](const std::string& s) {
+						return asked.names.contains(s); })) continue;
+				beside[i] = more = true;
+				asked.names.insert(rules[i].names.begin(),
+					rules[i].names.end());
+				m = std::max(m, rules[i].silent);
+				ahead = std::max(ahead, rules[i].ahead);
+			}
+		}
+		const int_t last = m + asked.silent;
+		if (last > most) return false;
+		use_hooks_guard<node> hooks_on(true);
+		auto at = [&](tref f, int_t back) {
+			return constraints_as_values<node>(constraints_from_step<node>(
+				delay_part<node>(f, back + ahead), last + ahead)); };
+		tref from = tau::_T();
+		for (size_t i = 0; i < rules.size(); ++i) if (beside[i])
+			for (int_t j = 0; j <= last; ++j)
+				from = tau::build_wff_and(from, at(rules[i].fm, j));
+		auto implied = is_nso_impl<node>(from, at(c, m));
+		if (!implied.has_value()) return undecided = true, false;
+		if (!implied.value()) return false;
+	}
+	return true;
+}
+
 // Whether every infinite trace of the formula @p x is one of @p y, whatever was
 // before step 0, as their shape shows it: `G p` is below `G q` and `F q`, and
 // `F p` below `F q`, where p implies q (plain bodies, is_plain_body); a union
@@ -3611,7 +3693,12 @@ static bool is_statement_below(tref x, tref y, statement_comparison& state) {
 		auto implied = is_nso_impl<node>(constraints_as_values<node>(from),
 			constraints_as_values<node>(to));
 		if (!implied.has_value()) return state.undecided = true, false;
-		return bool(implied.value());
+		if (implied.value() || !global(a) || !global(b)) return bool(implied.value());
+		// the same rule can be written at another step
+		auto constrained = [](tref f) { return tau::get(f).find_top(
+			tau_lang::is<node, tau::constraint>) != nullptr; };
+		return (constrained(from) || constrained(to))
+			&& is_always_below_over_steps<node>(from, to, state.undecided);
 	};
 	return std::ranges::any_of(left, [&](tref a) {
 		return std::ranges::any_of(right, [&](tref b) {

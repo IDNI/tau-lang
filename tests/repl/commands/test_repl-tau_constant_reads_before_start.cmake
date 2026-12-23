@@ -628,3 +628,30 @@ same_statement_test(first_step_two_back_at_1
 	"sat {${_two_back} && (always (o1[t]:sbf = 1 || [t != 1])) && (always (o1[t]:sbf = 0 || [t != 1]))}:tau != 0" F T)
 same_statement_test(first_step_two_back_allowed
 	"sat {${_two_back} && (always (o1[t]:sbf = 1 || [t != 1])) && (always (o1[t]:sbf = 0 || [t != 0]))}:tau != 0" T F)
+
+# One rule, `c -> (a && b)` where b reads ahead and a looks back, and its parts
+# `c -> a` and `c -> b`. A constant writes what reads ahead one step later, so
+# the parts are asked at another step than the whole.
+set(_c "o1[t]:sbf = 1")
+set(_a "o2[t-1]:sbf = 1")
+set(_b "o3[t+1]:sbf = 1")
+set(_d "o4[t+1]:sbf = 1")
+set(_whole "(always (!(${_c}) || ((${_a}) && (${_b}))))")
+same_statement_test(ahead_in_parts
+	"valid {${_whole}}:tau = {always ((!(${_c}) || ${_a}) && (!(${_c}) || ${_b}))}:tau" T F)
+same_statement_test(ahead_in_two_statements
+	"valid {${_whole}}:tau = {(always (!(${_c}) || ${_a})) && (always (!(${_c}) || ${_b}))}:tau" T F)
+same_statement_test(ahead_one_step_later
+	"valid {${_whole}}:tau = {always ([t > 0] -> (!(o1[t-1]:sbf = 1) || (o2[t-2]:sbf = 1 && o3[t]:sbf = 1)))}:tau" T F)
+# a choice whose two sides both read ahead
+set(_choice "(always (((${_a}) && (${_b})) || ((${_c}) && (${_d}))))")
+set(_choice_parts "(always (((${_a}) || (${_c})) && ((${_a}) || (${_d})) && ((${_b}) || (${_c})) && ((${_b}) || (${_d}))))")
+same_statement_test(ahead_in_a_choice
+	"valid {${_choice}}:tau = {${_choice_parts}}:tau" T F)
+same_statement_test(ahead_in_a_choice_beside_another
+	"valid {${_choice} && (always o5[t]:sbf = o1[t]:sbf)}:tau = {(always o1[t]:sbf = o5[t]:sbf) && ${_choice_parts}}:tau" T F)
+# controls: one part alone asks less, and the same step is another one
+same_statement_test(ahead_a_part_is_less
+	"valid {always (!(${_c}) || ${_a})}:tau <= {${_whole}}:tau" F T)
+same_statement_test(ahead_not_at_once
+	"valid {${_whole}}:tau <= {always (!(${_c}) || o3[t]:sbf = 1)}:tau" F T)
