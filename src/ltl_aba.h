@@ -88,6 +88,7 @@ inline uint64_t ltl_verdict_budget_fingerprint(uint64_t seed = 0) {
 		seed ^= v + grcprime + (seed << 6) + (seed >> 2);
 	};
 	mix(data_game_test_max_nodes);
+	mix(data_game_test_whole_game ? 1 : 0);
 	mix(data_game_test_no_formulas ? 1 : 0);
 	mix(std::hash<std::string>{}(ltl_synth_algo_param));
 	mix(std::hash<std::string>{}(ltl_decompose_param));

@@ -806,6 +806,52 @@ def g_float_time(g):
             RandomCast.convert('RNE', False, dec(f32, a), f32, (INT, 8)) for a in whole)])
 
 
+def g_int_eventually(g):
+    g.note('A stream of a wide type that takes a value at some step, a few steps from the start: the rule has one\n'
+           'next value, so the values the stream takes are its orbit, computed on Python integers. How far the other\n'
+           'values of the type are from the goal does not matter: 2^n of them reach it, too many to list.')
+    step = {'+': lambda x, c: x + c, '-': lambda x, c: x - c, '*': lambda x, c: x * c, '^': lambda x, c: x ^ c}
+    wrap = lambda t, x: x % (1 << t[1]) if t[0] == BV else (x + (1 << t[1] - 1)) % (1 << t[1]) - (1 << t[1] - 1)
+
+    def orbit(t, first, op, c, n):
+        seen = [first]
+        while len(seen) <= n:
+            seen.append(wrap(t, step[op](seen[-1], c)))
+        return seen
+
+    def rule(t, first, op, c):
+        n = tname(t)
+        return '(o1[0]:%s = {%d}:%s) && (G (o1[t+1]:%s = o1[t]:%s %s {%d}:%s))' % (n, first, n, n, n, op, c, n)
+    for t, first, op, c, k in (((BV, 17), 2, '+', 3, 4), ((BV, 24), 7, '*', 5, 3), ((BV, 32), 2, '+', 3, 4),
+                               ((BV, 32), 1, '*', 3, 9), ((BV, 64), 100, '-', 7, 6), ((INT, 20), 5, '-', 4, 5),
+                               ((INT, 32), 2, '+', 3, 12), ((INT, 32), -3, '*', -2, 6), ((INT, 64), -1, '-', 1, 3)):
+        path = orbit(t, first, op, c, k)
+        n, slug = tname(t), '%s%d_%s' % (t[0], t[1], {'+': 'plus', '-': 'minus', '*': 'times', '^': 'xor'}[op])
+        g.add('reached_' + slug + '_%d' % k, 'realizable %s && (F (o1[t]:%s = {%d}:%s))' % (rule(t, first, op, c), n, path[k], n),
+              '%1: T', ' REQUIRES ltlsynt')
+        g.add('avoided_' + slug + '_%d' % k, 'realizable %s && (G (o1[t]:%s != {%d}:%s))' % (rule(t, first, op, c), n, path[k], n),
+              '%1: F', ' REQUIRES ltlsynt')
+        want = '.*'.join('o1\\[%d\\] := %s[^0-9]' % (j, '({ 1 }|1)' if v == 1 else rx(str(v))) for j, v in enumerate(path))
+        g.out.append('add_multiline_repl_test(numeric_%s-run_%s_%d\n\t"%s"\n\tSTDIN "run %d steps %s\\n%s\\nq\\n"'
+                     ' REQUIRES bv ltlsynt)' % (g.name, slug, k, quote(want), k + 1, quote('%s && (F (o1[t]:%s = {%d}:%s))' % (
+                         rule(t, first, op, c), n, path[k], n)), '\\n' * k))
+        g.n += 1
+    g.note('A stream that comes back to a value again and again, and one that does so beside a value it never takes.')
+    for t in ((BV, 20), (INT, 32)):
+        n = tname(t)
+        a, b = 5, wrap(t, 5 ^ 9)
+        for slug, goals in (('both', (a, b)), ('other', (a, b + 1))):
+            g.add('again_%s%d_%s' % (t[0], t[1], slug), 'realizable %s && %s' % (rule(t, a, '^', 9), ' && '.join(
+                '(G F (o1[t]:%s = {%d}:%s))' % (n, v, n) for v in goals)), '%%1: %s' % ('T' if slug == 'both' else 'F'),
+                  ' REQUIRES ltlsynt')
+    g.note('The input chooses whether the stream grows.')
+    for t in ((BV, 24), (INT, 32)):
+        n = tname(t)
+        for slug, inc, v in (('may_stay', '(i1[t]:%s & {3}:%s) + {0}:%s', False),):
+            g.add('input_%s%d_%s' % (t[0], t[1], slug), 'realizable (o1[0]:%s = {0}:%s) && (G (o1[t+1]:%s = o1[t]:%s + (%s))) && '
+                  '(F (o1[t]:%s > {6}:%s))' % (n, n, n, n, inc % (n, n, n), n, n), '%%1: %s' % ('T' if v else 'F'), ' REQUIRES ltlsynt')
+
+
 def g_float_eventually(g):
     g.note('A stream that follows a rule must take a value at some step. The rule has one next value, so\n'
            'the values the stream takes are those of its orbit, computed with the exact reference.')
@@ -813,13 +859,14 @@ def g_float_eventually(g):
     small, half = Fmt(3, 3), Fmt(5, 11)
     ops = {'+': Fmt.add, '-': Fmt.sub, '*': Fmt.mul, '/': Fmt.div}
 
-    def orbit(f, first, op, c):
+    def orbit(f, first, op, c, most=1 << 16):
         seen = [first]
-        while True:
+        while len(seen) <= most:
             v = ops[op](f, 'RNE', seen[-1], c)
             if v in seen:
-                return seen
+                break
             seen.append(v)
+        return seen
 
     def spec(f, first, op, c, goal):
         t = FO.tname(f)
@@ -884,8 +931,9 @@ def g_float_eventually(g):
     g.note('The same for a run, whose values are the orbit.')
     for i, (f, first, op, c, k) in enumerate((
             (small, '0.5', '+', '0.5', 2), (half, '2.0', '*', '0.5', 4), (half, '1.0', '/', '3.0', 3))):
-        path = orbit(f, f.round(FO.Fraction(first), 'RNE'), op, f.round(FO.Fraction(c), 'RNE'))
-        want = '.*'.join('o1\\[%d\\] := %s[^0-9.e]' % (n, rx(FO.shortest_decimal(f, v)))
+        path = orbit(f, f.round(FO.Fraction(first), 'RNE'), op, f.round(FO.Fraction(c), 'RNE'), k)
+        # the value whose bits are all 0 prints as 0, in every type
+        want = '.*'.join('o1\\[%d\\] := %s[^0-9.e]' % (n, rx(FO.shortest_decimal(f, v)) if v else '0')
                          for n, v in enumerate(path[:k + 1]))
         g.out.append('add_multiline_repl_test(numeric_%s-run_%d\n\t"%s"\n\tSTDIN "run %d steps %s\\n%s\\nq\\n"'
                      ' REQUIRES bv ltlsynt)' % (g.name, i + 1, quote(want), k + 1, quote(spec(f, path[0], op,
@@ -952,6 +1000,7 @@ GROUPS = [
     ('int_time', g_time, 'Signed integers, independent suite: realizability and runs'),
     ('int_warnings', g_warnings, 'Signed integers, independent suite: the overflow warnings'),
     ('int_examples', g_examples, 'Signed integers, independent suite: the examples of the README'),
+    ('int_eventually', g_int_eventually, 'Integers, independent suite: a value of a wide type taken at some step'),
     ('float_constants', g_float_constants, 'Floating point, independent suite: constants, read and printed'),
     ('float_errors', g_float_errors, 'Floating point, independent suite: what is refused'),
     ('float_order', float_group(False, ['RNE'], 11, 120),
