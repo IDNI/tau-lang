@@ -13,7 +13,7 @@ ROUTER = ("always ((!(i0[t] = 0)) ? (u[t] = i0[t] && o0[t] = 0)"
 REFUSED = {
 	"always (o5[t]:sbf = 0 && o5[t]:sbf = 1)": "unsat",
 	"always i7[t]:sbf = 0": "restricts-inputs",
-	"always o5[t-1]:sbf = i7[t]:sbf": "unrealizable",
+	"always o5[t]:sbf = i7[t+1]:sbf": "unrealizable",
 }
 
 

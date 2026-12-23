@@ -8,10 +8,9 @@
 # `W` asked at step 1 lost the witness of step 0. The answers below are the
 # same whether a clause starts at step 0 or at its lookback: each read
 # before step 0 is guarded or cannot matter.
-# Every statement starts at step 0 now, and a past operator over a future
-# operand beside a read back is refused for now (README, Lookback
-# initialization, rule 8, and Known LTL limitations): the cases with a
-# lookback accept that refusal or the verdict, never the other verdict.
+# Every statement starts at step 0 now (README, Lookback initialization),
+# and only a read before step 0 that no constraint covers and that can matter
+# is refused.
 #
 
 include(add_repl_test)
@@ -28,31 +27,32 @@ function(once_start_test name cmd verdict)
 endfunction()
 function(once_start_refused_test name cmd verdict other)
 	add_repl_test(ltl_once_rewrite_clause_start-${name} "${cmd}"
-		"beside a read before the current step is not supported yet|%1: ${verdict}" NO_TRACE
+		"reads? before step 0|%1: ${verdict}" NO_TRACE
 		FAIL_REGEX "${_once_start_fail}|%1: ${other}" REQUIRES ltlsynt bv)
 endfunction()
 
 # Wrong before the fix.
-once_start_refused_test(covered_input_realizable
-	"realizable G(([t >= 1] && i1[t-1]:bv[1] = 1) || O(F [t = 0]))" T F)
-once_start_refused_test(input_realizable
-	"realizable G((i1[t-1]:bv[1] = 1) || O(F [t = 0]))" T F)
-once_start_refused_test(covered_input_sat
-	"sat G(([t >= 1] && i1[t-1]:bv[1] = 1) || O(F [t = 0]))" T F)
-once_start_refused_test(covered_output_sat
-	"sat G(([t >= 1] && o1[t-1]:bv[1] = 1) || O(F [t = 0])) && G(o1[t]:bv[1] = 0)" T F)
-once_start_refused_test(covered_historically_sat
-	"sat G(([t >= 1] && o1[t-1]:bv[1] = 1) || H(G [t >= 1])) && G(o1[t]:bv[1] = 0)" F T)
+once_start_test(covered_input_realizable
+	"realizable G(([t >= 1] && i1[t-1]:bv[1] = 1) || O(F [t = 0]))" T)
+once_start_test(input_realizable
+	"realizable G((i1[t-1]:bv[1] = 1) || O(F [t = 0]))" T)
+once_start_test(covered_input_sat
+	"sat G(([t >= 1] && i1[t-1]:bv[1] = 1) || O(F [t = 0]))" T)
+once_start_test(covered_output_sat
+	"sat G(([t >= 1] && o1[t-1]:bv[1] = 1) || O(F [t = 0])) && G(o1[t]:bv[1] = 0)" T)
+once_start_test(covered_historically_sat
+	"sat G(([t >= 1] && o1[t-1]:bv[1] = 1) || H(G [t >= 1])) && G(o1[t]:bv[1] = 0)" F)
 
 # the lookback that moves the start sits in another always statement
-once_start_refused_test(lookback_in_another_always
-	"realizable G(([t >= 1] && i1[t-1]:bv[1] = 1) || O(F [t = 0])) && G(o1[t]:bv[1] = i1[t]:bv[1])" T F)
+once_start_test(lookback_in_another_always
+	"realizable G(([t >= 1] && i1[t-1]:bv[1] = 1) || O(F [t = 0])) && G(o1[t]:bv[1] = i1[t]:bv[1])" T)
 
 # Controls: read from step 0, the identities still apply.
 # A sometimes clause is a clause of its own, so its lookback leaves the
 # always part at step 0: the identity still applies (without it the past
 # testers bound the verdict from two sides and answer UNKNOWN here). From
-# step 0 the lookback is beside the past operator, refused for now.
+# step 0 the sometimes reads o2[-1], which realizable refuses; T is right
+# too, since a later step meets it.
 once_start_refused_test(lookback_only_in_sometimes
 	"realizable G((o1[t]:bv[1] = 1) || O(F(i1[t]:bv[1] = 1))) && F(o2[t-1]:bv[1] = 1)" T F)
 once_start_test(at_zero_input_realizable

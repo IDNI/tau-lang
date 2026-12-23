@@ -49,7 +49,7 @@ add_repl_test(ltl_temporal-hoisted_time_constraint_before_clause_start
 	"o2\\[t-1\\][^ ]* at step 0 is a read before step 0" FAIL_REGEX "${_ltl_zero_verdict}" REQUIRES ltlsynt)
 add_repl_test(ltl_temporal-hoisted_time_constraint_beside_eventually_lookback
 	"realizable G(([t >= 1] || i1[0] = 0) && F(o1[t-1] = 1))"
-	"not supported|is a read before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault" REQUIRES ltlsynt)
+	"reads? before step 0|%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault" REQUIRES ltlsynt)
 # the instance of the step the clause starts at is asked (every statement
 # starts at step 0, so the clause is written with the forward read, whose
 # shift must not move the time constraint off step 0)
@@ -95,13 +95,13 @@ add_repl_test(ltl_temporal-trigger_lookback_witness_realizable
 # its clause enforces, not at an absolute step 0 that would name o2[-1].
 add_repl_test(ltl_temporal-run_top_level_since_lookback_in_psi
 	"run 4 steps (o1[t]:bv[1] = 1) S (o2[t-1]:bv[1] = 1)"
-	"not supported yet" FAIL_REGEX "Execution step|:= |Assertion|Segmentation fault")
+	"reads? before step 0" FAIL_REGEX "Execution step|:= |Assertion|Segmentation fault")
 add_repl_test(ltl_temporal-run_top_level_trigger_lookback_in_psi
 	"run 4 steps (o2[t]:bv[1] = 1) T (o1[t-1]:bv[1] = 1)"
-	"not supported yet" FAIL_REGEX "Execution step|:= |Assertion|Segmentation fault")
+	"reads? before step 0" FAIL_REGEX "Execution step|:= |Assertion|Segmentation fault")
 add_repl_test(ltl_temporal-run_since_beside_always_lookback_in_psi
 	"run 4 steps (always (o3[t]:bv[1] = 1)) && ((o1[t]:bv[1] = 1) S (o2[t-1]:bv[1] = 1))"
-	"not supported yet" FAIL_REGEX "Execution step|:= |Assertion|Segmentation fault")
+	"reads? before step 0" FAIL_REGEX "Execution step|:= |Assertion|Segmentation fault")
 
 # No implicit always: a top-level conjunct without a future operator is read
 # at step 0 only, beside temporal conjuncts as alone. For a past formula
@@ -191,25 +191,25 @@ add_repl_test(ltl_temporal-false_until_does_not_imply_always
 
 # A past operator inside a clause that reads t-1: the clause starts at step 1,
 # so these agree with the same clause without `historically`.
-# Every statement starts at step 0, and a past operator over a read back is
-# refused for now (README, Lookback initialization, rule 8). The first is F
-# whatever o1[t-1] reads at step 0, so it is refused or F, never T.
+# Every statement starts at step 0, where no constraint covers the read back.
+# The first is F whatever o1[t-1] reads at step 0, so it is refused or F,
+# never T.
 add_repl_test(ltl_temporal-historically_in_lookback_clause_two_goals
 	"realizable (always (historically (o1[t]:bv[1] = o1[t-1]:bv[1]))) && (sometimes o1[t]:bv[1] = 1) && (sometimes o1[t]:bv[1] = 0)"
-	"not supported yet|: F" FAIL_REGEX ": T|Assertion|Segmentation fault|terminate called" REQUIRES ltlsynt bv)
+	"reads? before step 0|: F" FAIL_REGEX ": T|Assertion|Segmentation fault|terminate called" REQUIRES ltlsynt bv)
 add_repl_test(ltl_temporal-historically_in_lookback_clause_warm_up_goal
 	"realizable (always (historically (o1[t]:bv[1] = i1[t-1]:bv[1]))) && (sometimes o1[t]:bv[1] = 1)"
-	"not supported yet" FAIL_REGEX "${_ltl_zero_verdict}" REQUIRES ltlsynt bv)
+	"reads? before step 0" FAIL_REGEX "${_ltl_zero_verdict}" REQUIRES ltlsynt bv)
 # `once` of an input inside a clause reading t-1 sees the warm-up step: i1[0]
 # is 1, so o1 is 1 from step 1 on
 add_multiline_repl_test(ltl_temporal-once_in_lookback_clause_run
-	"not supported yet"
+	"reads? before step 0"
 	STDIN "run 4 steps always (o2[t]:bv[1] = o2[t-1]:bv[1] && ((once (i1[t]:bv[1] = 1)) -> o1[t]:bv[1] = 1) && ((!(once (i1[t]:bv[1] = 1))) -> o1[t]:bv[1] = 0)).\\n1\\n0\\n0\\nq\\nq\\n"
 	FAIL_REGEX "Execution step|:= |Assertion|Segmentation fault" REQUIRES ltlsynt bv)
 # `once` holds through the warm-up step o3[0] = 1 that the lookback leaves
 # free: realizable says so, and the run plays it.
 add_multiline_repl_test(ltl_temporal-once_through_warm_up_step_runs
-	"not supported|is a read before step 0|unsat"
+	"reads? before step 0|unsat"
 	STDIN "run 3 steps always (o2[t]:bv[1] = o2[t-1]:bv[1] && o3[t]:bv[1] = 0 && (once (o3[t]:bv[1] = 1))).\\nq\\nq\\n"
 	FAIL_REGEX "o3\\[0\\] :=|Assertion|Segmentation fault" REQUIRES ltlsynt bv)
 
@@ -254,6 +254,101 @@ add_repl_test(ltl_temporal-sat_past_step_0_split_conjunction
 # Under `always` the input i1[1] = 0 asks o1[1] = 1.
 add_repl_test(ltl_temporal-realizable_past_step_0_fixed_step
 	"realizable (H(i1[t]:bv[1] = 1 || o1[t]:bv[1] = 1)) && o1[1]:bv[1] = 0" "%1: T[\r\n]"
+	REQUIRES ltlsynt bv)
+# A since or a trigger that reads only ahead has its times under itself: it is
+# not too open. At step 0 each of `O (o1[t+1] = 1)` and `H (o1[t+1] = 1)` says
+# o1[1] = 1, and nothing of o1[0] and o1[2].
+add_repl_test(ltl_temporal-past_only_ahead_once
+	"sat O (o1[t+1]:bv[1] = 1)" "%1: T[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_only_ahead_once_valid
+	"valid O (o1[t+1]:bv[1] = 1)" "%1: F[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_only_ahead_once_step_1
+	"sat (O (o1[t+1]:bv[1] = 1)) && o1[1]:bv[1] = 0" "%1: F[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_only_ahead_once_other_steps
+	"sat (O (o1[t+1]:bv[1] = 1)) && o1[0]:bv[1] = 0 && o1[2]:bv[1] = 0" "%1: T[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_only_ahead_once_says_step_1
+	"valid (O (o1[t+1]:bv[1] = 1)) || o1[1]:bv[1] = 0" "%1: T[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_only_ahead_once_input
+	"realizable O (i1[t+1]:bv[1] = 1)" "%1: F[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_only_ahead_once_follows_input
+	"realizable O (o1[t+1]:bv[1] = i1[t+1]:bv[1])" "%1: T[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_only_ahead_historically_step_1
+	"sat (H (o1[t+1]:bv[1] = 1)) && o1[1]:bv[1] = 0" "%1: F[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_only_ahead_historically_other_steps
+	"sat (H (o1[t+1]:bv[1] = 1)) && o1[0]:bv[1] = 0 && o1[2]:bv[1] = 0" "%1: T[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_only_ahead_negated
+	"sat !(O (o1[t+1]:bv[1] = 1)) && o1[1]:bv[1] = 1" "%1: F[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_only_ahead_nested
+	"sat (O (O (o1[t+2]:bv[1] = 1))) && o1[2]:bv[1] = 0" "%1: F[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_only_ahead_since
+	"sat ((o2[t+1]:bv[1] = 1) S (o1[t+1]:bv[1] = 1)) && o1[1]:bv[1] = 0" "%1: F[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_only_ahead_beside_always
+	"sat (O (o1[t+1]:bv[1] = 1)) && (G (o2[t]:bv[1] = 1)) && o1[1]:bv[1] = 0" "%1: F[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_only_ahead_beside_always_other_steps
+	"sat (O (o1[t+1]:bv[1] = 1)) && (G (o2[t]:bv[1] = 1)) && o1[0]:bv[1] = 0" "%1: T[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_only_ahead_under_or
+	"sat ((O (o1[t+1]:bv[1] = 1)) || (G (o1[t]:bv[1] = 0))) && o1[1]:bv[1] = 0 && o1[2]:bv[1] = 1" "%1: F[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_only_ahead_run
+	"run 3 steps (O (o1[t+1]:bv[1] = 1)) && o1[0]:bv[1] = 0" "o1\\[0\\] := 0.*o1\\[1\\] := 1"
+	REQUIRES ltlsynt bv)
+# The same with a statement in its operand, or beside it under a connective.
+# `H (G (o1[t+1] = 1))` says that o1 is 1 from step 1 on.
+add_repl_test(ltl_temporal-past_only_ahead_historically_always
+	"sat (H (G (o1[t+1]:bv[1] = 1))) && o1[1]:bv[1] = 0" "%1: F[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_only_ahead_historically_always_later
+	"sat (H (G (o1[t+1]:bv[1] = 1))) && o1[2]:bv[1] = 0" "%1: F[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_only_ahead_historically_always_step_0
+	"sat (H (G (o1[t+1]:bv[1] = 1))) && o1[0]:bv[1] = 0" "%1: T[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_only_ahead_historically_always_valid
+	"valid (H (G (o1[t+1]:bv[1] = 1))) -> !(o1[1]:bv[1] = 0)" "%1: T[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_only_ahead_implied
+	"sat ((i1[1]:bv[1] = 1) || (G (o1[t]:bv[1] = 1))) -> (O (o1[t+1]:bv[1] = 1))" "%1: T[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_only_ahead_implied_by_always
+	"sat ((G (o2[t]:bv[1] = 1)) -> (O (o1[t+1]:bv[1] = 1))) && (G (o2[t]:bv[1] = 1)) && o1[1]:bv[1] = 0" "%1: F[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_only_ahead_historically_always_run
+	"run 3 steps H (G (o1[t+1]:bv[1] = 1))" "o1\\[1\\] := 1.*o1\\[2\\] := 1"
+	REQUIRES ltlsynt bv)
+# One that reads fixed steps or the clock only, beside a read ahead.
+add_repl_test(ltl_temporal-past_fixed_step_beside_read_ahead
+	"sat ((O (o1[0]:bv[1] = 1)) -> (G (o2[t+1]:bv[1] = 1))) && o1[0]:bv[1] = 1 && o2[1]:bv[1] = 0" "%1: F[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_fixed_step_negated_beside_read_ahead
+	"sat (!(O (o1[0]:bv[1] = 1)) -> (G (o2[t+1]:bv[1] = 1))) && o1[0]:bv[1] = 1 && o2[1]:bv[1] = 0" "%1: T[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_fixed_step_historically_beside_read_ahead
+	"sat ((H (o1[0]:bv[1] = 1)) || (G (o2[t+1]:bv[1] = 1))) && o1[0]:bv[1] = 0 && o2[1]:bv[1] = 0" "%1: F[\r\n]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_clock_beside_read_ahead
+	"sat ((O [t = 0]) -> (G (o2[t+1]:bv[1] = 1))) && o2[1]:bv[1] = 0" "%1: F[\r\n]"
+	REQUIRES ltlsynt bv)
+# A read at t that simplifies away does not take the start with it.
+add_repl_test(ltl_temporal-past_read_now_simplifies_away
+	"sat (H ((o2[t]:bv[1] = 1 && !(o2[t]:bv[1] = 1)) || o1[t+1]:bv[1] = 1)) && o1[1]:bv[1] = 0" "%1: F[\r\n]"
+	REQUIRES ltlsynt bv)
+# A time beside it, under no temporal operator, is still refused.
+add_repl_test(ltl_temporal-past_only_ahead_beside_open_time
+	"sat (O (o1[t+1]:bv[1] = 1)) || o2[t+1]:bv[1] = 1" "Specification is too open"
 	REQUIRES ltlsynt bv)
 add_repl_test(ltl_temporal-sat_past_always_fixed_step
 	"sat (G H(o1[t]:bv[1] = 1)) && o1[1]:bv[1] = 0" ": F"
@@ -365,16 +460,16 @@ add_repl_test(ltl_temporal-unscoped_call_beside_inline_always_refused
 # An operand of a past operator that holds a past operator reads lookback k as
 # a whole: it cannot witness, or be asked, before step k.
 add_repl_test(ltl_temporal-nested_past_witness_once_historically
-	"realizable O(H(i1[t-1]:bv[2] != {0}:bv[2]))" "not supported yet" FAIL_REGEX "${_ltl_zero_verdict}"
+	"realizable O(H(i1[t-1]:bv[2] != {0}:bv[2]))" "reads? before step 0" FAIL_REGEX "${_ltl_zero_verdict}"
 	REQUIRES ltlsynt bv)
 add_repl_test(ltl_temporal-nested_past_witness_always
-	"realizable G(O(H(i1[t-1]:bv[2] != {0}:bv[2]))) && G(o1[t]:bv[2] = i1[t]:bv[2])" "not supported yet" FAIL_REGEX "${_ltl_zero_verdict}"
+	"realizable G(O(H(i1[t-1]:bv[2] != {0}:bv[2]))) && G(o1[t]:bv[2] = i1[t]:bv[2])" "reads? before step 0" FAIL_REGEX "${_ltl_zero_verdict}"
 	REQUIRES ltlsynt bv)
 add_repl_test(ltl_temporal-nested_past_witness_negated_once
-	"realizable G(O(!(O(i1[t-1]:bv[2] = {0}:bv[2]))))" "not supported yet" FAIL_REGEX "${_ltl_zero_verdict}"
+	"realizable G(O(!(O(i1[t-1]:bv[2] = {0}:bv[2]))))" "reads? before step 0" FAIL_REGEX "${_ltl_zero_verdict}"
 	REQUIRES ltlsynt bv)
 add_repl_test(ltl_temporal-nested_past_obligation_warm_up
-	"realizable H(O(o1[t-1]:bv[1] = 1))" "not supported yet" FAIL_REGEX "${_ltl_zero_verdict}"
+	"realizable H(O(o1[t-1]:bv[1] = 1))" "reads? before step 0" FAIL_REGEX "${_ltl_zero_verdict}"
 	REQUIRES ltlsynt bv)
 
 
@@ -497,9 +592,9 @@ past_over_future_case(finite_hidden_tester
 # operator as it is, and the system's tester, which may stay at or below it,
 # wins it: uncovered_weak_until.) Every statement starts at step 0, where
 # i2[t-1] reads a missing sample under O: the rule gives T, as the formula
-# holds on every run whatever the value of that sample, but a past operator
-# over a future operand beside a read back is refused for now. The cases
-# of `_hidden_win` accept that refusal or the rule's verdict, never F.
+# holds on every run whatever the value of that sample, but no constraint
+# covers the read. The cases of `_hidden_win` accept that refusal or the
+# rule's verdict, never F.
 set(_hidden_win "G(!O((i2[t-1]:bv[1] = 1) && G(i3[t]:bv[1] = 0)) || G(i3[t]:bv[1] = 0))")
 # The system's testers are tried first, and a loss of theirs decides
 # nothing: no counter-strategy of that game is shown, on stderr
@@ -509,7 +604,7 @@ set(_hidden_win "G(!O((i2[t-1]:bv[1] = 1) && G(i3[t]:bv[1] = 0)) || G(i3[t]:bv[1
 # none.
 add_repl_test(ltl_temporal-past_over_future_witness_of_a_win
 	"set ltl-witness on. realizable ${_hidden_win}"
-	"not supported|%1: T(\r|\n|$)" NO_TRACE
+	"reads? before step 0|%1: T(\r|\n|$)" NO_TRACE
 	FAIL_REGEX "COUNTER-STRATEGY|UNKNOWN|%1: F|Assertion|Segmentation fault"
 	REQUIRES ltlsynt bv)
 add_repl_test(ltl_temporal-past_over_future_witness_of_the_exact_game
@@ -531,7 +626,7 @@ add_repl_test(ltl_temporal-past_over_future_explain_the_exact_game
 # lookback leaves i3 unread, and for i2 and i3 at each later step. Before:
 # "not executable: no strategy was synthesised".
 add_multiline_repl_test(ltl_temporal-past_over_future_run_hidden_testers
-	"not supported|Execution step: 0\n.*Execution step: 1\n.*Execution step: 2"
+	"reads? before step 0|Execution step: 0\n.*Execution step: 1\n.*Execution step: 2"
 	STDIN "run 3 steps ${_hidden_win}.\\n1\\n0\\n1\\n0\\n1\\nq\\nq\\n"
 	FAIL_REGEX "unrealizable|unsat|not executable|UNKNOWN|Assertion|Segmentation fault"
 	REQUIRES ltlsynt bv)
@@ -543,17 +638,17 @@ add_multiline_repl_test(ltl_temporal-past_over_future_run_hidden_testers
 # too. Before: "not executable: no strategy was synthesised", and with the
 # default self-check, `realizable` gave the internal error. Every statement
 # starts at step 0, where i2[t-1] reads a missing sample under O: the rule
-# gives T (the clause holds on every run), but a past operator over a future
-# operand beside a read back is refused for now, by realizable and run
-# alike; never F, and the run takes no step.
+# gives T (the clause holds on every run), but no constraint covers the read,
+# which is refused, by realizable and run alike; never F, and the run takes no
+# step.
 set(_hidden_win_copy "G((!O((i2[t-1]:bv[1] = 1) && G(i3[t]:bv[1] = 0)) || G(i3[t]:bv[1] = 0)) && o1[t]:bv[1] = i2[t]:bv[1])")
 add_repl_test(ltl_temporal-past_over_future_hidden_win_with_output
 	"realizable ${_hidden_win_copy}"
-	"not supported|%1: T(\r|\n|$)" NO_TRACE
+	"reads? before step 0|%1: T(\r|\n|$)" NO_TRACE
 	FAIL_REGEX "contradicts itself|UNKNOWN|%1: F|Assertion|Segmentation fault"
 	REQUIRES ltlsynt bv)
 add_multiline_repl_test(ltl_temporal-past_over_future_run_hidden_testers_output
-	"not supported"
+	"reads? before step 0"
 	STDIN "run 3 steps ${_hidden_win_copy}.\\n1\\n0\\n1\\n1\\n0\\nq\\nq\\n"
 	FAIL_REGEX "unrealizable|unsat|UNKNOWN|o1\\[[0-9]+\\] := |Assertion|Segmentation fault"
 	REQUIRES ltlsynt bv)
@@ -562,10 +657,10 @@ add_multiline_repl_test(ltl_temporal-past_over_future_run_hidden_testers_output
 # the testers hidden from the system, which is won for every value, while
 # the system's testers lose. o1 has the one value at steps 1 and 2. Before:
 # "UNKNOWN: the values of the uninterpreted constants ... could not be
-# computed". From step 0 it is refused for now, as the clause above.
+# computed". From step 0 it is refused, as the clause above.
 set(_hidden_win_constant "G((!O((i2[t-1]:bv[1] = 1) && G(i3[t]:bv[1] = 0)) || G(i3[t]:bv[1] = 0)) && o1[t]:bv[1] = <:c>:bv[1])")
 add_multiline_repl_test(ltl_temporal-past_over_future_run_hidden_testers_constant
-	"not supported"
+	"reads? before step 0"
 	STDIN "run 3 steps ${_hidden_win_constant}.\\n1\\n0\\n1\\n1\\n0\\nq\\nq\\n"
 	FAIL_REGEX "unrealizable|unsat|UNKNOWN|o1\\[[0-9]+\\] := |Assertion|Segmentation fault"
 	REQUIRES ltlsynt bv)
@@ -585,7 +680,7 @@ add_multiline_repl_test(ltl_temporal-past_over_future_run_system_testers
 	REQUIRES ltlsynt bv)
 add_repl_test(ltl_temporal-past_over_future_strategy_of_a_hidden_win
 	"set ltl-export-strategy hoa. realizable ${_hidden_win}"
-	"not supported|%1: T(\r|\n|$)" NO_TRACE
+	"reads? before step 0|%1: T(\r|\n|$)" NO_TRACE
 	FAIL_REGEX "__hidden|__past|UNKNOWN|%1: F|Assertion|Segmentation fault"
 	REQUIRES ltlsynt bv)
 
@@ -596,10 +691,9 @@ add_repl_test(ltl_temporal-past_over_future_strategy_of_a_hidden_win
 # to predict i3. The second formula is the same clause as a revision at
 # step 1 decides it, after i2 = 1 and i3 = 0 at step 0: either i3 is 1 at
 # some step, or it stays 0 and o2 is 1 at every step.
-# Every statement starts at step 0 now, and a past operator over a future
-# operand beside a read back is refused for now (README, Known LTL
-# limitations): each case is refused or T (o2 = 1 at every step meets it
-# whatever i2[t-1] reads at step 0), and the run is refused or plays o2 = 1.
+# Every statement starts at step 0 now, where no constraint covers i2[t-1]:
+# each case is refused or T (o2 = 1 at every step meets it whatever i2[t-1]
+# reads at step 0), and the run is refused or plays o2 = 1.
 set(_pof_psi "(i2[t-1]:bv[1] = 1) && G(i3[t]:bv[1] = 0)")
 set(_pof_clause "G((o2[t]:bv[1] = 1) || !O(${_pof_psi}))")
 set(_pof_lookback "realizable ${_pof_clause}")
@@ -607,7 +701,7 @@ set(_pof_revision "realizable (G (u[t]:tau = i1[t]:tau && o4[t]:bv[1] = i3[t]:bv
 foreach(_case lookback revision)
 	foreach(_mode atoms subformulas hybrid)
 		add_repl_test(ltl_temporal-past_over_future_negated_${_case}_${_mode}
-			"${_pof_${_case}}" "not supported yet|%1: T(\r|\n|$)"
+			"${_pof_${_case}}" "reads? before step 0|%1: T(\r|\n|$)"
 			FLAGS --ltl-propositions ${_mode} NO_TRACE
 			FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|%1: F"
 			REQUIRES ltlsynt bv)
@@ -617,7 +711,7 @@ endforeach()
 # `O psi` holds while i3 stays 0, and o2 is 1.
 foreach(_mode atoms subformulas hybrid)
 	add_multiline_repl_test(ltl_temporal-past_over_future_negated_run_${_mode}
-		"not supported yet|o2\\[1\\] := 1\n.*o2\\[2\\] := 1"
+		"reads? before step 0|o2\\[1\\] := 1\n.*o2\\[2\\] := 1"
 		STDIN "run 3 steps ${_pof_clause}.\\n1\\n0\\n0\\n0\\n0\\nq\\n"
 		FLAGS --ltl-propositions ${_mode}
 		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|not executable|o2\\[[12]\\] := 0"

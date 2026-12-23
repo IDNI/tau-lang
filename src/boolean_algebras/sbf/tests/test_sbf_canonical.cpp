@@ -11,6 +11,8 @@
 #include "test_init.h"
 #include "test_Bool_helpers.h"
 #include "boolean_algebras/sbf/sbf_ba.h"
+#define TAU_FIXTURE_TAU_BV_SBF
+#include "fixture_packs.h"
 
 using namespace idni::tau_lang;
 

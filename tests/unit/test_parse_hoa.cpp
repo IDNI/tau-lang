@@ -10,6 +10,7 @@
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
+#include "backends/spot/spot_detail.h"
 
 #include <algorithm>
 #include <atomic>

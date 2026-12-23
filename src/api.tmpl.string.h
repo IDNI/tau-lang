@@ -1039,6 +1039,8 @@ result<std::map<stream_at, std::string>> api<node>::step(
 			const std::string& input_value =
 						inputs[step_input_map[step_input]];
 			size_t type_id = i.ctx.type_of(canonize<node>(step_input));
+			missing_in_update_scope update_text(i.missing_in_update_from(
+				step_input, input_value, i.time_point + 1));
 			auto cnst = r.merge_take(ba_constants<node>::get_input(input_value,
 						get_ba_type_tree<node>(type_id)));
 			if (!cnst) {
@@ -1281,6 +1283,8 @@ result<bool> api<node>::can_extend(interpreter<node>& i,
 		const std::string psi = without_end(given);
 		definitions_scope<node> session;
 		run_session_scope<node> of_run(i.ctx);
+		missing_in_update_scope update_text(
+			i.missing_in_update_at(i.time_point));
 		// a parse error first, as the contract says, or a time t outside
 		// every temporal operator, as update() refuses it; then the free
 		// variables of the revision as written. The revision is read as
@@ -1311,6 +1315,8 @@ result<bool> api<node>::update(interpreter<node>& i, const std::string& given) {
 		// session is left as it was
 		definitions_scope<node> session;
 		run_session_scope<node> of_run(i.ctx);
+		missing_in_update_scope update_text(
+			i.missing_in_update_at(i.time_point));
 		// a parse error first, as the contract says, or a time t outside
 		// every temporal operator: a revision is a specification, and no
 		// implicit always is read into one; then the free variables of

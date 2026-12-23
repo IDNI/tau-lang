@@ -770,6 +770,42 @@ TEST_SUITE("shift_forward_references") {
 		CHECK( lookback(fm, "o2") == 1 );
 		CHECK( lookback(fm, "o3") == 0 );
 	}
+
+	TEST_CASE("shift_forward_references: a since that reads only ahead is asked at step 0") {
+		// delayed by one step, it is `always ([t != 1] || ...)`, with no
+		// time outside a temporal operator
+		for (const char* text : { "O (o1[t+1] = 1).",
+			"H (o1[t+1] = 1).", "!(O (o1[t+1] = 1)).",
+			"(o2[t+1] = 1) S (o1[t+1] = 1).",
+			"(O (o1[t+1] = 1)) && (G (o2[t] = 1)).",
+			"(O (o1[t+1] = 1)) || (G (o2[t] = 1)).",
+			"H (G (o1[t+1] = 1))." })
+		{
+			CAPTURE( text );
+			tref fm = shifted(text);
+			CHECK( terms_typed(fm) );
+			CHECK( lookback(fm, "o1") == 0 );
+			CHECK( tau::get(fm).find_top(
+				is_child<node_t, tau::wff_always>) != nullptr );
+			CHECK( !tau::get(fm).find_top_until(
+				is_child<node_t, tau::io_var>,
+				is_temporal_quantifier<node_t>) );
+		}
+	}
+
+	TEST_CASE("shift_forward_references: a delayed read keeps the type written on it") {
+		use_hooks_guard<node_t> hooks_off(false);
+		// as the body of a constant is read before the types are inferred
+		tau::get_options opts{ .parse = { .start = tau::spec },
+			.infer_ba_types = false, .reget_with_hooks = false };
+		auto r = tau::get("G (o1[t+1]:sbf = o2[t]:sbf).", opts);
+		REQUIRE( r.has_value() );
+		auto count = [&](auto what) {
+			return tau::get(r.value()).select_all(what).size(); };
+		CHECK( count(is_child<node_t, tau::io_var>) > 0 );
+		CHECK( count(is<node_t, tau::typed>)
+			== count(is_child<node_t, tau::io_var>) );
+	}
 }
 
 TEST_SUITE("semantic-error predicates") {

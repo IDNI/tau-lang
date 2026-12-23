@@ -103,6 +103,29 @@ TEST_SUITE("a step that fails is not taken") {
 		}
 	}
 
+	// The first steps after an update read the steps before it: a step, or
+	// another update, stopped there leaves them to the step taken again.
+	TEST_CASE("a stop right after an update") {
+		tau_api::reset_definitions();
+		run_t i = just_revised();
+		for (size_t t = 4; t < 9; ++t) {
+			CAPTURE(t);
+			const std::string before = shown(i);
+			// on a clone, since the last call of each is not stopped
+			run_t twin = clone_of(i);
+			CHECK(stopped_everywhere([&] {
+				give(twin, { {}, "always o3[t]:bv[8] = o2[t-1]:bv[8]" });
+				return true;
+			}, [&] { CHECK(shown(twin) == before); }) > 0);
+			std::string got;
+			CHECK(stopped_everywhere([&] {
+				got = give(i, revised_input(t));
+				return true;
+			}, [&] { CHECK(shown(i) == before); }) > 0);
+			CHECK_MESSAGE(got.starts_with(revised_answer(t)), got);
+		}
+	}
+
 	TEST_CASE("a question about an update that is stopped") {
 		tau_api::reset_definitions();
 		const std::string update = "always o2[t]:bv[8] = i1[t]:bv[8]";

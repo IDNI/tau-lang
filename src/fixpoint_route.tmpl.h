@@ -753,6 +753,11 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 	if (ltl_past_over_future_rewrite && !finite)
 		fm = rewrite_past_over_future<node>(fm,
 			start_time > 0 || !ltl_played_from_later_step);
+	// The steps after the last fixed one that still look back at it.
+	if (const int64_t last = last_fixed_step<node>(fm); last >= 0
+		&& last + body_max_lookback<node>(fm) + 1
+			> std::numeric_limits<int_t>::max())
+				return left("a step past the last one Tau represents");
 	// The second round reads the fixed steps compared with a moving one
 	// through held copies.
 	for (bool held : { false, true }) {
