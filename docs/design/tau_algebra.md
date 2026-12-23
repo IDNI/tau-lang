@@ -255,6 +255,8 @@ decides nothing except in that last case.
   always part is delayed (`delay_always_part`). A plain statement is not read later: an
   update of a run overrules `always o1[t] = 1` at one step alone, and could not do that
   with `always o1[t-1] = 1`. For the same reason the update itself is left as written.
+  Nor can it end `(p && q) W F` at one step alone: of `always (p && q)`, q with a
+  temporal operator, p stays an always statement and q alone becomes `q W F`.
 - The hidden bit of a union or of `^` is one bit from before step 0 on. A clause can
   start as late as the deepest lookback of the sets asked, also one under `||`, so the
   bit is held equal back to there (`constancy`). A step it is not tied at is a step at

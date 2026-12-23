@@ -922,6 +922,12 @@ add_multiline_repl_test(tau_constant_reads_before_start-run_of_values_gives_way_
 	STDIN "run 5 steps {(always u[t] = i1[t]) && (always o1[t]:bv[1] = 1) && (always o2[t]:bv[1] = i5[t]:bv[1])}:tau & {(always ([t > 0] -> o3[t]:bv[1] = i5[t-1]:bv[1])) || (always o3[t]:bv[1] = 1)}:tau\\nalways (i5[t]:bv[1] = 1 -> o1[t]:bv[1] = 0)\\n0\\nF\\n1\\nF\\n0\\nF\\n1\\nF\\n0\\nq\\nq\\n"
 	FAIL_REGEX "o1\\[[24]\\] := 0|no update was performed|No solution|Assertion|Aborted"
 	TIMEOUT 120 REQUIRES ltlsynt bv)
+# and where o1 = 1 shares its always statement with a temporal operator
+add_multiline_repl_test(tau_constant_reads_before_start-run_of_values_gives_way_beside_an_operator
+	"o1\\[0\\] := 1.*o1\\[1\\] := 0.*o1\\[2\\] := 1.*o1\\[3\\] := 0.*o1\\[4\\] := 1"
+	STDIN "run 5 steps {(always u[t] = i1[t]) && (always (o1[t]:bv[1] = 1 && (sometimes o4[t]:bv[1] = 1))) && (always o2[t]:bv[1] = i5[t]:bv[1])}:tau & {(always ([t > 0] -> o3[t]:bv[1] = i5[t-1]:bv[1])) || (always o3[t]:bv[1] = 1)}:tau\\nalways (i5[t]:bv[1] = 1 -> o1[t]:bv[1] = 0)\\n0\\nF\\n1\\nF\\n0\\nF\\n1\\nF\\n0\\nq\\nq\\n"
+	FAIL_REGEX "o1\\[[24]\\] := 0|no update was performed|No solution|Assertion|Aborted"
+	TIMEOUT 120 REQUIRES ltlsynt bv)
 # three such values beside one that looks back three steps: the first steps of each
 # written out took half a minute
 set(_either_56 "{(always o5[t]:bv[1] = 0) || (always o6[t]:bv[1] = 0)}:tau")

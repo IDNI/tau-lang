@@ -7501,12 +7501,23 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 	// reads no earlier step is written as the clause of its own it is, `φ W
 	// F`, which starts at step 0 whatever stands beside it. Written out over
 	// the steps before K, each copy of a since in it would be one more for the
-	// game to follow.
+	// game to follow. The p of `always (p && q)` without such an operator stays
+	// an always statement: an update of a run overrules it at one step alone,
+	// where `(p && q) W F` would end for good.
 	if (reads_before_start_are_past && !under_or && is_op(o, tau::wff_always)
 		&& !b && zero_lookback<node>(c) == 0)
 	{
 		++early_steps_written;
-		out.push_back(tau::build_wff_weak_until(tau::get(o).first(),
+		trefs plain, nested;
+		for (tref m : get_cnf_wff_clauses<node>(tau::get(o).first()))
+			(zero_has_temporal<node>(m) ? nested : plain).push_back(m);
+		if (!plain.empty()) {
+			TAU_TRY([[maybe_unused]] tref kept, zero_start_leaf<node>(
+				tau::build_wff_always(zero_balanced<node>(plain, 0,
+					plain.size(), false)), K, under_or, mark, out));
+		}
+		if (!nested.empty()) out.push_back(tau::build_wff_weak_until(
+			zero_balanced<node>(nested, 0, nested.size(), false),
 			tau::_F()));
 		return r.with_value(tau::_T());
 	}
