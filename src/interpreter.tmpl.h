@@ -10845,7 +10845,8 @@ std::string interpreter<node>::spec_text_(const update_plan& plan,
 /** @internal @copydoc interpreter::rules_at_step_ @endinternal */
 template <NodeType node>
 result<tref> interpreter<node>::rules_at_step_(const output_rules<node>& of,
-	int_t t, const assignment<node>* values)
+	int_t t, const assignment<node>* values,
+	std::vector<std::pair<tref, tref>>* cases)
 {
 	result<tref> r;
 	auto before_zero = [&](tref fm) {
@@ -10876,6 +10877,7 @@ result<tref> interpreter<node>::rules_at_step_(const output_rules<node>& of,
 			if (tau::get(when).equals_F()) continue;
 		}
 		TAU_TRY(tref there, update_to_time_point(it->says->get(), t));
+		if (cases) cases->emplace_back(when, there);
 		if (tau::get(when).equals_T()) {
 			says = there;
 			break;
@@ -10944,7 +10946,29 @@ result<bool> interpreter<node>::rules_ask_already_(
 				}
 			}
 		}
-		TAU_TRY(tref there, rules_at_step_(of, u, &given));
+		std::vector<std::pair<tref, tref>> cases;
+		TAU_TRY(tref there, rules_at_step_(of, u, &given, &cases));
+		// The newest rule that says another thing is asked about first: that
+		// question does not grow with the list.
+		{
+			tref first = where;
+			for (const auto& [when, other] : cases) {
+				if (tau::subtree_equals(other, says)) {
+					first = tau::build_wff_and(first,
+						tau::build_wff_neg(when));
+					continue;
+				}
+				first = tau::build_wff_and(tau::build_wff_and(first, when),
+					tau::build_wff_and(other, tau::build_wff_neg(says)));
+				auto differs = is_non_temp_nso_satisfiable<node>(first);
+				// where it fails, the whole question decides
+				if (differs.has_value() && differs.value()) {
+					r.merge(std::move(differs));
+					return r.with_value(false);
+				}
+				break;
+			}
+		}
 		const tref differs = tau::build_wff_and(where,
 			tau::build_wff_and(there, tau::build_wff_neg(says)));
 		auto asked = is_non_temp_nso_satisfiable<node>(differs);
