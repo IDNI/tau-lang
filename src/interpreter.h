@@ -1695,6 +1695,12 @@ public:
 	/// no value means a type error or a broken invariant, as in update().
 	result<bool> can_extend(tref psi);
 
+	/// @brief Makes a run that has taken no step one that has played the values
+	/// @p played, and takes step @p next as its next one.
+	/// @param played Values by the variable of a stream at a fixed step before
+	/// @p next. A step can lack values.
+	void begin_after(const assignment<node>& played, int_t next);
+
 	/// @brief What update(@p psi) would do, and which statements given so far
 	/// would lose steps by it, without changing the interpreter (can_extend()).
 	///

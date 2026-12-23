@@ -15739,10 +15739,11 @@ result<typename interpreter<node>::update_plan>
 		return r.with_assert_check_value(std::move(plan));
 	}
 	fold_failures();
-	if (undecided)
+	if (undecided) {
 		r.warning("the updated specification could not be decided; "
 			"no update was performed");
-	else r.warning("the updated specification is unsat; no update was "
+		last_update.reason = update_refusal::failed;
+	} else r.warning("the updated specification is unsat; no update was "
 		"performed");
 	return r;
 }
@@ -16179,6 +16180,24 @@ result<bool> interpreter<node>::can_extend(tref psi) {
 	last_update = update_result::accepted(spec_revision_,
 		plan_changes_run(*plan));
 	return r.with_assert_check_value(true);
+}
+
+/** @internal @copydoc interpreter::begin_after @endinternal */
+template <NodeType node>
+void interpreter<node>::begin_after(const assignment<node>& played,
+	const int_t next)
+{
+	using tau = tree<node>;
+	DBG(assert(time_point == 0 && memory.empty());)
+	for (const auto& [key, value] : played) {
+		const tref v = tau::trim(key);
+		memory.insert_or_assign(key, value);
+		history_.record(get_var_name<node>(v), tau::get(v).get_ba_type(),
+			tau::get(v).is_input_variable(), get_io_time_point<node>(v),
+			value);
+	}
+	formula_time_point += next - time_point;
+	time_point = next;
 }
 
 /** @internal @copydoc interpreter::preview @endinternal */

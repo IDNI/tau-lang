@@ -335,6 +335,15 @@ candidate there: taken alone it would be the update, played at every step.
 An update is applied only when it has a program *from the values the run played*, not
 only from a start of its own.
 
+**A question after given steps** (`realizable U after H`). The question is the one a run
+asks of an update, so it is asked there: a run that asks nothing is given the values of `H` as
+the steps it has played (`begin_after`), and `can_extend` answers. A second way was to write one
+formula, `inputs of H -> (outputs of H && U shifted)`, for `realizable`. It has the same
+answers and serves to check them, but it needs its own reading of time constraints, fixed steps
+and values that are missing, and the two would come apart. The tests hold answers found that way.
+What an update was refused for tells the verdict: no program is `F`, and a value that was not
+given is an error, since the answer could be either.
+
 **What an update would break** (`preview`). A run keeps the statements it was given as they were
 given, beside what it plays (`given_`). The question compares formulas: for each statement
 about an output of a part the update changes, "the step formula of the revised parts, and not the

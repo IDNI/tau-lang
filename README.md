@@ -7836,6 +7836,28 @@ specifications](#program-level-combination-of-specifications)) is `T` when
 some program is in its set. A term of type tau is a value: `realizable x`
 asks `x != 0`, whether some program is in it.
 
+* `realizable <tau> after <values>`: checks whether the formula has a program that
+starts later, after the steps whose values are given. The values are equations of a
+stream at a fixed step with a constant, joined by `&&`; the last step they name is the
+last one played, and the formula starts at the next. It is read as an update that
+takes effect there (see [Pointwise revision](#pointwise-revision)): `o1[t-1]` reads
+the last value played at its first step, and `[t = 0]` is that first step. An output
+follows from what was played, so the same formula can have a program after one play
+and none after another:
+
+```
+tau> realizable G (o1[t]:bv[4] = o1[t-1]:bv[4] + {1}:bv[4]) && G ([t < 3] -> o1[t]:bv[4] != {5}:bv[4]) after o1[0]:bv[4] = {2}:bv[4]
+%1: F
+tau> realizable G (o1[t]:bv[4] = o1[t-1]:bv[4] + {1}:bv[4]) && G ([t < 3] -> o1[t]:bv[4] != {5}:bv[4]) after o1[0]:bv[4] = {5}:bv[4]
+%2: T
+```
+
+A formula that can depend on an earlier value that is not given is an error that says
+so. Both formulas are written out: `%N` does not stand for one of them. The library
+has the same question as `realizable_after`.
+
+* `unrealizable <tau> after <values>`: the complement of it.
+
 * `unrealizable <repl_memory|tau|rr|term>`: the complement of `realizable`; an
 error of `realizable`, an UNKNOWN among them, is its error too.
 
@@ -8379,7 +8401,9 @@ An `int` given to a bitvector stream is the number it is, `1` among them. `True`
 number given to such a type is a `TypeError`. The decision procedures `sat`, `unsat`,
 `valid`, `realizable` (alias `is_realizable`) and `unrealizable` take a full
 specification and return a `tau.result` whose value is the verdict, or `None`
-when the spec does not parse or gets no verdict. `unsat_core(spec,
+when the spec does not parse or gets no verdict. `realizable_after(spec, played)` asks
+whether the spec is realizable after the steps whose values `played` gives, as
+`"i1[0] = 1 && o1[0] = 0"`. `unsat_core(spec,
 realizability=True)` returns a `tau.result` whose value is a subset-minimal
 list of the parts the start at step 0 writes (the top-level conjuncts
 when nothing reads before step 0)

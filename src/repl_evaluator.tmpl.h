@@ -3024,6 +3024,36 @@ inline void collect_cli_command_spans(tref n,
 	for (tref c : t.get_children()) collect_cli_command_spans(c, out);
 }
 
+/// The question of the command `realizable U after H` or `unrealizable U after
+/// H` in the parse tree @p n of @p text.
+inline std::optional<after_question> after_question_of(tref n,
+	const std::string& text)
+{
+	const auto& t = tau_parser::tree::get(n);
+	if (!t.is_nt()) return std::nullopt;
+	if (t.get_nt() != tau_parser::after_cmd) {
+		for (tref c : t.get_children())
+			if (auto q = after_question_of(c, text)) return q;
+		return std::nullopt;
+	}
+	after_question q;
+	std::vector<std::string> args;
+	for (tref c : t.get_children()) {
+		const auto& ct = tau_parser::tree::get(c);
+		if (!ct.is_nt() || ct.get_nt() == tau_parser::realizable_sym) continue;
+		if (ct.get_nt() == tau_parser::unrealizable_sym) {
+			q.negated = true;
+			continue;
+		}
+		const auto loc = ct.get_location();
+		if (loc[0] > loc[1] || loc[1] > text.size()) return std::nullopt;
+		args.push_back(text.substr(loc[0], loc[1] - loc[0]));
+	}
+	if (args.size() != 2) return std::nullopt;
+	q.formula = std::move(args[0]), q.played = std::move(args[1]);
+	return q;
+}
+
 /// The parse-tree nodes of the commands of @p n, in order.
 inline void collect_cli_commands(tref n, std::vector<tref>& out) {
 	const auto& t = tau_parser::tree::get(n);
@@ -4223,15 +4253,18 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 	case tau::unsat_cmd: result = verdict_cmd(command,
 		[](tref v) { return tau_api::unsat(v); }); break;
 	case tau::realizable_cmd: result = verdict_cmd(command,
-		[](tref v) {
+		[this](tref v) {
+			if (after_) return tau_api::realizable_after(after_->formula,
+				after_->played);
 			auto r = tau_api::realizable(v);
 			tau_api::add_overflow_warnings(v, r);
 			return r;
 		}, true); break;
 	case tau::unrealizable_cmd: result = verdict_cmd(command,
-		[](tref v) {
-			auto r = tau_api::realizable(v);
-			tau_api::add_overflow_warnings(v, r);
+		[this](tref v) {
+			auto r = after_ ? tau_api::realizable_after(after_->formula,
+				after_->played) : tau_api::realizable(v);
+			if (!after_) tau_api::add_overflow_warnings(v, r);
 			if (r.has_value()) r = !r.value();
 			return r;
 		}, true); break;
@@ -4745,12 +4778,39 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 	return idni::diagnostics::result<int>(quit);
 }
 
+/** @internal @copydoc repl_evaluator::question_after_steps @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+std::optional<after_question> repl_evaluator<BAs...>::question_after_steps(
+	const std::string& src)
+{
+	if (src.find("after") == std::string::npos) return std::nullopt;
+	const std::string marked = names_marked(src);
+	limited_reading text(marked, deadline_due(reading_deadline_));
+	auto parsed = parse_tau_text(text,
+		{ .start = tau::cli, .dynamic_ctx = &names });
+	if (!parsed.found || text.stopped()) return std::nullopt;
+	const std::optional<tref> t = shaped_tree_within_depth<tau_parser>(parsed,
+		parse_tree_max_depth());
+	return t ? after_question_of(*t, src) : std::nullopt;
+}
+
 /** @internal @copydoc repl_evaluator::run_commands @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-int repl_evaluator<BAs...>::run_commands(const std::string& src,
+int repl_evaluator<BAs...>::run_commands(const std::string& given,
 	const std::string& line, std::optional<size_t> at)
 {
+	// The formula of `realizable U after H` starts after the steps H names, and
+	// a line is read as starting at step 0: the command is run as a question
+	// about T that is answered from the two texts (after_).
+	std::string src = given;
+	struct after_scope {
+		std::optional<after_question>& asked;
+		~after_scope() { asked.reset(); }
+	} after_ends{ after_ };
+	after_ = question_after_steps(given);
+	if (after_) src = after_->negated ? "unrealizable T" : "realizable T";
 	// The parser reads the whole line before any of its commands runs:
 	// each command counts its share of the reading in its time limit
 	// (reading_share), with its share of what eval() read before.
@@ -5563,7 +5623,9 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "  realizable <tau>             checks the given tau formula for realizability\n"
 		<< "  realizable <term>            checks whether the set of programs of a term of type tau is nonempty, as E != 0: {S}:tau is the set of\n"
 		<< "                               programs of S, ' its complement, & the intersection, | the union\n"
-		<< "  realizable <repl_history>    checks the Tau formula stored at the specified repl history position for realizability\n";
+		<< "  realizable <repl_history>    checks the Tau formula stored at the specified repl history position for realizability\n"
+		<< "  realizable <tau> after <values>  checks whether the formula has a program that starts after the steps whose\n"
+		<< "                               values are given, as in realizable G (o1[t] = o1[t-1]) after o1[0] = 1\n";
 		break;
 	case tau::unrealizable_sym: out
 		<< "the unrealizable command checks if a Tau specification is unrealizable and if so prints T and else F\n\n"

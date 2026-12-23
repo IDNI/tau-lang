@@ -1457,6 +1457,18 @@ NB_MODULE(tau, m) {
 			return engine_call(limits,
 				[&] { return tau_api::unrealizable(spec); });
 		}, "spec"_a, nb::kw_only(), "limits"_a.none() = nb::none(), "Negation of realizable." TAU_VERDICT_DOC);
+	m.def("realizable_after", [](const std::string& spec,
+			const std::string& played, const py_limits* limits)
+		{
+			raise_if_init_failed();
+			return engine_call(limits,
+				[&] { return tau_api::realizable_after(spec, played); });
+		}, "spec"_a, "played"_a, nb::kw_only(), "limits"_a.none() = nb::none(),
+		"Is the spec realizable from the step after those whose values "
+		"`played` gives, as in \"i1[0] = 1 && o1[0] = 0\"? The spec is read "
+		"as an update that takes effect there: its o1[t-1] and o1[-1] read "
+		"the given values. An error when it can depend on a value that is "
+		"not given." TAU_VERDICT_DOC);
 	// The historical name of realizable.
 	m.def("is_realizable", [](const std::string& spec, const py_limits* limits) {
 			raise_if_init_failed();
