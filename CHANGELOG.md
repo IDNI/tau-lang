@@ -92,6 +92,7 @@ Changes up to f9f8c711 on `review/ohad-prs`, 2026-12-15.
 
 ### Fixed
 
+- A run stopped with "the data game strategy has no outputs in its move" when an input of type `tau` was typed as `1` or `0` and a rule needed its complement beside a `^`, as `o2[t]:tau = (o3[t]:tau ^ i1[t]:tau) && o2[t]:tau' = i2[t]:tau` with both inputs 1. With `T` or `F` it went on.
 - `valid` of an `until` or a `release` that reads ahead could be T for a formula with a trace that breaks it: `valid (o1[0]:bv[1] = 1) -> (((o1[t+1]:bv[1] = 0) until (o1[t+1]:bv[1] = 1)) || o2[0]:bv[1] = 1)`.
 - `A & B & C & D & E <= A` between constants of type `tau`, where all but one read no input, could take very long: the constants without an input are kept as one, and that it lies below each of them was decided as a game. It is read off their statements now.
 - An `until`, `release` or `weak_until` that reads ahead was asked one step too early under `!` or on the left of `->`: `realizable (((o3[t+1]:bv[1] = 1) until (o2[t+1]:bv[1] = 1)) -> (o1[0]:bv[1] = 1)) && o2[0]:bv[1] = 1 && o1[0]:bv[1] = 0` was F and is T.
