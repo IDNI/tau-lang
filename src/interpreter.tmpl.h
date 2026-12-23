@@ -13103,6 +13103,7 @@ result<typename interpreter<node>::update_plan>
 						revision.size() == 1 && tau::subtree_equals(
 							revision[0]->get(), revised_by),
 						revision.size() != previous.size(),
+						/* keeps_the_rest */ false,
 						std::move(by_rule) });
 					current_spec[i].first =
 						std::move(revision);
