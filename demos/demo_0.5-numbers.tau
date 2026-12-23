@@ -1,0 +1,26 @@
+# The tutorial, part 5: numbers.
+#
+# See docs/tutorial.md for the story and demos/README.md for how to run this script.
+
+# bv[8] holds the numbers 0 to 255. In a rule a number is written in braces.
+
+temp : bv[8] := in console
+heat : bv[1] := out console
+
+cold() := always (temp[t] < { 18 }:bv[8] -> heat[t] = 1)
+warm() := always (temp[t] > { 22 }:bv[8] -> heat[t] = 0)
+realizable cold() && warm()
+
+# Between 18 and 22 no rule speaks. So "at 20 it heats" does not follow, and
+# "at 20 it does not heat" does not follow either: F and F.
+
+valid cold() && warm() -> always (temp[t] = { 20 }:bv[8] -> heat[t] = 1)
+valid cold() && warm() -> always (temp[t] = { 20 }:bv[8] -> heat[t] = 0)
+
+# A bare 1 in a rule is not the number one. It is the largest value, all bits
+# set: 255 here. So the first line below is always true, and the second is not.
+
+valid always (temp[t] <= 1)
+valid always (temp[t] <= { 1 }:bv[8])
+
+quit

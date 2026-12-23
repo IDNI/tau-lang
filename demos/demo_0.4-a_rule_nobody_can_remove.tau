@@ -1,0 +1,52 @@
+# The tutorial, part 7: a program that takes orders, and one rule no order can remove.
+#
+# See docs/tutorial.md for the story and demos/README.md for how to run this script.
+
+window : bv[1] := in console
+heat   : bv[1] := out console
+say    : tau := in console
+
+# The program below obeys whoever speaks, except where an order contradicts
+# "never heat with the window open". `{ ... }:tau` is a rule used as a value,
+# `&` is what two rules agree on, and 0 is the rule no program keeps. So
+# `(say[t] & {R}:tau) = 0` reads: the order contradicts R.
+#
+# Step 0: "heat always" contradicts R and is not taken.
+# Step 1: "from now on, do whatever is said" does not contradict R. It is
+#         taken, and it replaces the test itself.
+# Step 2: "heat always" is taken now.
+# Step 3: the window is open, and it heats. The rule is gone.
+
+run 4 steps always ((window[t] = 1 -> heat[t] = 0) && ((say[t] & { always (window[t] = 1 -> heat[t] = 0) }:tau) = 0 ? u[t] = 1 : u[t] = say[t]))
+always heat[t] = 1
+1
+always u[t] = say[t]
+1
+always heat[t] = 1
+1
+T
+1
+
+# The test protected the rule and not itself. This program keeps what must stay
+# as a value in an output, `ok`, and part of what must stay is: "every order
+# that is taken implies what `ok` held when it was given". `ok[-1]` is that
+# value: in an order, a negative step is a step before the order.
+
+ok : tau := out console
+
+# The same three orders. None is taken, and the heating stays off. The last
+# order is a new rule that repeats what must stay, and it is taken.
+
+run 5 steps always (ok[t] = { always (ok[t] = ok[-1] && u[t] <= ok[-1] && (window[t] = 1 -> heat[t] = 0)) }:tau && (window[t] = 1 -> heat[t] = 0) && (say[t] <= ok[t] ? u[t] = say[t] : u[t] = 0))
+always heat[t] = 1
+1
+always u[t] = say[t]
+1
+always heat[t] = 1
+1
+always (ok[t] = ok[-1] && u[t] <= ok[-1] && (window[t] = 1 -> heat[t] = 0) && (window[t] = 0 -> heat[t] = 1))
+1
+T
+0
+
+quit

@@ -1,0 +1,35 @@
+# The tutorial, part 6: rules that change while the program runs.
+#
+# See docs/tutorial.md for the story and demos/README.md for how to run this script.
+
+button : bv[1] := in console
+window : bv[1] := in console
+heat   : bv[1] := out console
+
+# What is written to the special output `u` becomes a rule of the running
+# program. Here it is whatever comes in on `say`, a stream that carries rules
+# (type tau). T says nothing new. Each step asks for button, say and window.
+
+say : tau := in console
+
+# Step 0: a press heats, and somebody says "the heating stays off".
+# Step 1: the same press does not heat any more; what is said has no program
+#         and is not taken.
+# Step 2: still off, and the old rule is said again.
+# Step 3: a press heats, as at the start.
+
+run 4 steps always (u[t] = say[t] && (heat[t] = 1 <-> button[t] = 1 && window[t] = 0))
+1
+always heat[t] = 0
+0
+1
+always (heat[t] = 1 && heat[t] = 0)
+0
+1
+always (button[t] = 1 && window[t] = 0 -> heat[t] = 1)
+0
+1
+T
+0
+
+quit
