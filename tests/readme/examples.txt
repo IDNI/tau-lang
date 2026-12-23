@@ -3668,7 +3668,7 @@
 ~ <:c>:bv[8] := { 1 }:bv[8]
 
 + valid always ([t = 0] -> o1[t]:sbf != o1[t-1*]:sbf)
-= T
+= F
 
 + sat always ([t = 0] -> !(o1[t]:sbf = o1[t-1*]:sbf))
 = F

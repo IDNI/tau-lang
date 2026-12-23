@@ -7191,8 +7191,8 @@ decides nothing, as `O` holds from step 1 on, and the update is made; after `i2[
 - `O([t >= 0] && i2[t-1] = 1)` counts the steps from the update on, as `t = 0` is the step it takes
   effect at. So `O([t >= 0] && i9[t] = 1)` is the way to read a new stream `i9`;
 - the star makes a comparison true where its read does not exist, at the steps before the update
-  too: `O(i2[t-1*] = 1)` holds from step 0 on, and `O(!(i2[t-1*] != 1))` holds once an `i2 = 1`
-  was played.
+  too, and one that is a negation false: `O(i2[t-1*] = 1)` holds from step 0 on, and
+  `O(i2[t-1*] != 1)`, like `O(!(i2[t-1*] = 1))`, holds once an `i2` other than 1 was played.
 
 A time constraint reads the clock of its formula: an update's clock counts the step it takes effect at as 0, so
 `[t < 1]` in an update that takes effect at step 2 holds at steps 0 to 2 (the revised specification
