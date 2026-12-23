@@ -74,6 +74,36 @@ revision_history_steps(default_beyond "" 34 33
 revision_history_steps(default_unlimited "set revision-history-steps 0\\n" 34 33
 	"${_kept}2 \\}" "no update was performed")
 
+# A relative read further back than the steps kept, `o1[t-5]` with 3 kept, in
+# an update written at step 6: at steps 7 and 8 it reads steps 2 and 3, which
+# are gone, so the update is refused as one with a fixed step is, and the
+# warning says from which step on the read can be asked. It was accepted, with
+# a value nothing gave at step 8. Guarded so, it reads o1[4] = 4 at step 9.
+# With 3 back, or with every step kept, nothing is missing; nor is it when the
+# running specification itself looks as far back.
+function(revision_history_relative name prefix also update pass fail)
+	add_multiline_repl_test(revision_history_steps-relative_${name} "${pass}"
+		STDIN "${prefix}run 11 steps ${_spec}${also}.\\nF.\\nF.\\nF.\\nF.\\nF.\\n${update}.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
+		FAIL_REGEX "${fail}|Error" REQUIRES bv)
+endfunction()
+set(_keep_3 "set revision-history-steps 3\\n")
+set(_five_back "G(o2[t]:bv[8] = o1[t-5]:bv[8])")
+revision_history_relative(beyond "${_keep_3}" "" "${_five_back}"
+	"the update reads step 2, before step 4, the oldest the run keeps \\(stream o1, revision-history-steps 3\\)[^\n]*as in \\[t > 1\\] -> [^\n]*no update was performed.*Execution step: 10"
+	"Updated specification|o2\\[[0-9]+\\] :=")
+revision_history_relative(guarded "${_keep_3}" ""
+	"G([t > 1] -> o2[t]:bv[8] = o1[t-5]:bv[8])"
+	"o2\\[9\\] := 4\n.*o2\\[10\\] := 5" "no update was performed")
+revision_history_relative(within "${_keep_3}" ""
+	"G(o2[t]:bv[8] = o1[t-3]:bv[8])"
+	"o2\\[7\\] := 4\n.*o2\\[8\\] := 5" "no update was performed")
+revision_history_relative(unlimited "set revision-history-steps 0\\n" ""
+	"${_five_back}" "o2\\[7\\] := 2\n.*o2\\[8\\] := 3"
+	"no update was performed")
+revision_history_relative(kept_for_the_running_spec "${_keep_3}"
+	" && (G ([t > 4] -> o3[t]:bv[8] = o1[t-5]:bv[8]))" "${_five_back}"
+	"o2\\[7\\] := 2\n.*o2\\[8\\] := 3" "no update was performed")
+
 # A value the run does not have, whatever the steps it keeps, is named: the
 # stream and the step, not a generic memory access. o9 is no stream of the
 # run, so the update written at step 2, effective at step 3, reads o9 at step

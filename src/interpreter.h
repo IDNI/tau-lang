@@ -2357,8 +2357,15 @@ private:
 	/// specification (start_reads_at_zero), an update that can depend on such
 	/// a read is refused: no formula, and the read to name. A comparison
 	/// nothing depends on at that step is left out there by a time
-	/// constraint.
-	std::pair<tref, tref> decide_missing_reads_(tref update) const;
+	/// constraint. So is an update that can depend on a step the run played
+	/// and no longer keeps (revision_history_steps), nor its memory.
+	struct decided_reads {
+		tref update = nullptr;
+		tref read = nullptr;  // of the refusal; update is null then
+		int_t step = 0;       // the step of the update that reads it
+		bool dropped = false; // a step the run played and no longer keeps
+	};
+	decided_reads decide_missing_reads_(tref update) const;
 
 	/// @brief The values of the steps before time_point that the always
 	/// statements of @p alts read at the steps from time_point to @p ut - 1
@@ -2504,9 +2511,11 @@ private:
 	/// run played since step @p anchor read into its past operators
 	/// (fold_run_history, from the values past_carry_ holds and the steps
 	/// the run keeps), its time constraints counting from step 0;
-	/// nullptr for a read beyond retained history. A failed LTL
-	/// history computation returns its error instead.
-	result<tref> read_history(tref fm, int_t anchor);
+	/// nullptr for a read beyond retained history, and, where @p fm is an
+	/// update (@p update), when a past operator of it depends on a step that
+	/// does not exist or that the run has no value of: the warning names the
+	/// read. A failed LTL history computation returns its error instead.
+	result<tref> read_history(tref fm, int_t anchor, bool update = false);
 
 	/// @brief The executable form (unbounded continuation) of a spec clause.
 	/// Solves the clause's uninterpreted constants and substitutes their

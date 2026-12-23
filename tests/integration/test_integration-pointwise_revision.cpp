@@ -615,6 +615,36 @@ TEST_CASE("pwr/history: a value the budget kept from being carried") {
 	CHECK_FALSE( fold.dropped );
 }
 
+// In an update a comparison that reads a sample the run does not have is
+// unknown (fold_run_history::guess_fn), and the reading names it. The run has
+// i2 at step 1 alone: 1 there settles `O (i2 = 1)`, and 0 leaves it to step
+// 0. A truth guessed for the comparison is read as its value there.
+TEST_CASE("pwr/history: a comparison without a value is unknown") {
+	tref one = tau::get("{ 1 }:bv[1]", parse_bf()).value_or(nullptr);
+	tref zero = tau::get("{ 0 }:bv[1]", parse_bf()).value_or(nullptr);
+	REQUIRE( one );
+	REQUIRE( zero );
+	tref fm = spec_or_fail("G((o2[t]:bv[1] = 1) <-> O(i2[t]:bv[1] = 1)).");
+	auto read = [&](tref at_1, std::optional<bool> guess) {
+		return fold_run_history<node_t>(0, 2, [=](tref, int_t pos) -> tref {
+				return pos == 1 ? tau::trim(at_1) : nullptr; }, 0, {},
+			[=](tref, int_t) { return guess; });
+	};
+	auto settled = read(one, std::nullopt);
+	CHECK( settled(fm) );
+	auto open = read(zero, std::nullopt);
+	CHECK_FALSE( open(fm) );
+	REQUIRE( open.missing_read );
+	CHECK( get_var_name<node_t>(open.missing_read) == "i2" );
+	CHECK( open.missing_step == 0 );
+	CHECK_FALSE( open.dropped );
+	auto yes = read(zero, true), no = read(zero, false);
+	tref if_yes = yes(fm), if_no = no(fm);
+	REQUIRE( if_yes );
+	REQUIRE( if_no );
+	CHECK( if_yes != if_no );
+}
+
 // Such a value does not stick: the steps since it are read from it, and one
 // that decides the operator whatever it was decides the reading. The carry
 // is of step 0 and i2 has no sample at step 1, where `i2 != 0` holds (its

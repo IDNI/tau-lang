@@ -4429,8 +4429,19 @@ static std::string relative_time_variable(tref part) {
 }
 
 // Whether the read @p v (a variable), at step @p j of the formula it stands
-// in, reads a step that does not exist.
-using step_missing = std::function<bool(tref v, int_t j)>;
+// in, reads a step that does not exist. For an update, `start` is the step
+// of the run its step 0 is, and @p j can be negative: a past operator of an
+// update reads the steps of the run before it.
+struct step_missing {
+	std::function<bool(tref v, int_t j)> at;
+	int_t start = 0;
+	step_missing() = default;
+	template <typename F>
+	requires std::is_invocable_r_v<bool, const F&, tref, int_t>
+	step_missing(F f, int_t first = 0) : at(std::move(f)), start(first) {}
+	bool operator()(tref v, int_t j) const { return at(v, j); }
+	explicit operator bool() const { return static_cast<bool>(at); }
+};
 
 // While the text of an update is read, which of its reads fall on a step
 // that does not exist: its step 0 is a step of the run. Null otherwise.
@@ -5789,7 +5800,10 @@ static tref zero_balanced(const trefs& fs, size_t lo, size_t hi, bool any) {
 // does not exist (@p missing) and no plain read of it does: `[t < n] || a`
 // for the comparison a without its stars, where these are the steps up to
 // n-1. In an update (@p update) so is one with the starred negative position
-// `x[-k*]`, at every step. Read on the comparisons as written, before the
+// `x[-k*]`, at every step. Inside a past operator of an update the steps
+// before the update count too: the steps up to k-1 of the run for a stream it
+// has, and every step before the update as well for one it does not have.
+// Read on the comparisons as written, before the
 // hooks write one as the negation of another. Left as they are, for
 // strip_covered_weak_lookbacks to refuse: a negative position outside an
 // update, or beside a plain read of a missing step; a read of an update
@@ -5805,11 +5819,34 @@ static tref decide_weak_lookbacks(tref fm, const step_missing& missing,
 			{ tau::get(tau::ctnvar, v),
 				tau::get_num(static_cast<size_t>(n)) })));
 	};
-	subtree_map<node, tref> m;
-	for (tref a : tau::get(fm).select_top([](tref n) {
+	auto is_comparison = [](tref n) {
 		return is_atomic_fm<node>(n)
-			|| tau::get(n).child_is(tau::bf_interval); }))
+			|| tau::get(n).child_is(tau::bf_interval); };
+	// the comparisons inside a past operator of an update
+	subtree_set<node> in_past;
+	if (update) for (tref p : tau::get(fm).select_top([](tref n) {
+		const auto& t = tau::get(n);
+		return t.child_is(tau::wff_since) || t.child_is(tau::wff_trigger)
+			|| t.child_is(tau::wff_once)
+			|| t.child_is(tau::wff_historically); }))
+				for (tref a : tau::get(p).select_top(is_comparison))
+					in_past.insert(a);
+	// The bound of the steps at which the read @p v of such a comparison
+	// does not exist, with the clock it counts on: its lookback k on the
+	// run's clock (run_time_variable) for a stream the run has, and on the
+	// update's, which every step before the update is below, for one it does
+	// not have; no clock for one the run had at some of those steps only.
+	auto missing_below = [&](tref v, const std::string& own)
+		-> std::pair<std::string, int_t>
 	{
+		const int_t k = get_io_shift<node>(v);
+		if (!missing(v, k - 1)) return { std::string(run_time_variable), k };
+		for (int_t s = 0; s < missing.start; ++s)
+			if (!missing(v, s - missing.start + k)) return { {}, k };
+		return { own, k };
+	};
+	subtree_map<node, tref> m;
+	for (tref a : tau::get(fm).select_top(is_comparison)) {
 		// the reads that can fall on a missing step
 		trefs strong, weak;
 		bool starred = false, position = false;
@@ -5832,6 +5869,30 @@ static tref decide_weak_lookbacks(tref fm, const step_missing& missing,
 			// a formula from step 0 is refused for its depth
 			if (!update) m.emplace(a, strip_weak_marks<node>(a));
 			continue;
+		}
+		if (starred && !position && in_past.contains(a)) {
+			// true where a starred read does not exist and every plain
+			// one does, at the steps from the update on too
+			const std::string own = relative_time_variable<node>(a);
+			tref below = nullptr, exist = nullptr;
+			bool known = true;
+			for (const bool star : { true, false })
+				for (tref v : star ? weak : strong) {
+					if (is_io_initial<node>(v)) continue;
+					const auto [clock, n] = missing_below(v, own);
+					if (clock.empty()) { known = false; continue; }
+					tref& all = star ? below : exist;
+					tref c = star ? at(tau::ctn_lt, clock, n)
+						: at(tau::ctn_gteq, clock, n);
+					all = !all ? c : star ? tau::build_wff_or(all, c)
+						: tau::build_wff_and(all, c);
+				}
+			if (known) {
+				if (exist) below = tau::build_wff_and(below, exist);
+				m.emplace(a, tau::build_wff_or(below,
+					strip_weak_marks<node>(a)));
+				continue;
+			}
 		}
 		trefs steps;
 		bool prefix = true, decided = false, kept = false;

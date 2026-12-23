@@ -7694,7 +7694,7 @@ std::set<std::string> interpreter<node>::stream_names_() const {
 template <NodeType node>
 step_missing interpreter<node>::missing_in_update_at(int_t start) const {
 	using tau = tree<node>;
-	return [this, start, had = stream_names_()](tref v, int_t j) {
+	return { [this, start, had = stream_names_()](tref v, int_t j) {
 		const std::string& name = get_var_name<node>(v);
 		const int_t at = is_io_initial<node>(v)
 			? start + get_io_time_point<node>(v)
@@ -7713,23 +7713,41 @@ step_missing interpreter<node>::missing_in_update_at(int_t start) const {
 					: build_out_var_at_n<node>(name, at, tid))
 				|| history_.value(name, tid, input, at)) return false;
 		return true;
-	};
+	}, start };
 }
 
 /** @internal @copydoc interpreter::decide_missing_reads_ @endinternal */
 template <NodeType node>
-std::pair<tref, tref> interpreter<node>::decide_missing_reads_(tref update)
-	const
+typename interpreter<node>::decided_reads
+	interpreter<node>::decide_missing_reads_(tref update) const
 {
 	using tau = tree<node>;
-	const step_missing missing = missing_in_update_at(time_point);
+	// a step older than the ones the run keeps, whether or not its history
+	// still holds it (prepare_update_at_time_point), which the memory does
+	// not keep for the running specification either
+	auto dropped = [&, oldest = oldest_kept_step()](tref v, int_t j) {
+		if (is_io_initial<node>(v)) return false;
+		const int_t at = time_point + j - get_io_var_shift<node>(v);
+		const std::string& name = get_var_name<node>(v);
+		if (at < 0 || at >= oldest || is_reserved_stream_name(name))
+			return false;
+		size_t tid = tau::get(v).get_ba_type();
+		if (!tid) tid = ctx.type_of(v);
+		const bool input = tau::get(v).is_input_variable();
+		return !memory.contains(input
+			? build_in_var_at_n<node>(name, at, tid)
+			: build_out_var_at_n<node>(name, at, tid));
+	};
+	const step_missing missing([&dropped,
+		none = missing_in_update_at(time_point)](tref v, int_t j)
+	{ return none(v, j) || dropped(v, j); }, time_point);
 	auto temporal = [](tref n) {
 		const auto& x = tau::get(n);
 		return is_child_temporal_quantifier<node>(n)
 			|| (x.has_child() && sat_needs_ltl_pipeline(x[0].value.nt));
 	};
-	// whether the comparison @p a reads a step that does not exist at step
-	// @p j of the update; no part of the update depends on it there (below),
+	// whether the comparison @p a reads a step that does not exist, or one
+	// the run no longer keeps, at step @p j of the update; no part of the update depends on it there (below),
 	// and it is written as false
 	auto false_at = [&](tref a, const int_t j) {
 		return std::ranges::any_of(
@@ -7807,9 +7825,9 @@ std::pair<tref, tref> interpreter<node>::decide_missing_reads_(tref update)
 	// below it too (early_time_detail::walk).
 	{
 		using early_time_detail::step_set;
-		tref open = nullptr;
+		decided_reads open;
 		auto part = [&](tref n, const step_set& asked) {
-			if (open || tail_only(n)) return false;
+			if (open.read || tail_only(n)) return false;
 			if (zero_has_temporal<node>(n)) return true;
 			for (int_t j = 0, k = zero_lookback<node>(n); j < k; ++j) {
 				if (!early_time_detail::has_step(asked,
@@ -7817,7 +7835,9 @@ std::pair<tref, tref> interpreter<node>::decide_missing_reads_(tref update)
 				if (const auto x = zero_at<node>(n, j, false, true,
 					&missing); x.kind == zero_value::open_v)
 				{
-					open = x.read;
+					open.read = x.read;
+					open.step = static_cast<int_t>(x.step);
+					open.dropped = dropped(x.read, open.step);
 					break;
 				}
 			}
@@ -7826,7 +7846,7 @@ std::pair<tref, tref> interpreter<node>::decide_missing_reads_(tref update)
 		auto read = [](tref, size_t) {};
 		early_time_detail::walk<node>(update, step_set::all(), false, read,
 			part, true);
-		if (open) return { nullptr, open };
+		if (open.read) return open;
 	}
 	// An always statement of the update that its time constraints make false
 	// at a step before its lookback, as `always ([t >= 2] && o[t-2] = 1)` at
@@ -7840,7 +7860,7 @@ std::pair<tref, tref> interpreter<node>::decide_missing_reads_(tref update)
 		if (zero_has_temporal<node>(body)) continue;
 		for (int_t j = 0, k = zero_lookback<node>(body); j < k; ++j)
 			if (zero_at<node>(body, j, false, true, &missing).kind
-				== zero_value::f_v) return { tau::_F(), nullptr };
+				== zero_value::f_v) return { .update = tau::_F() };
 	}
 	subtree_map<node, tref> m;
 	for (tref st : tau::get(update).select_top([&](tref n) {
@@ -7859,8 +7879,8 @@ std::pair<tref, tref> interpreter<node>::decide_missing_reads_(tref update)
 		}
 		if (out != st) m.emplace(st, out);
 	}
-	return { m.empty() ? update : rewriter::replace<node>(update, m),
-		nullptr };
+	return { .update = m.empty() ? update
+		: rewriter::replace<node>(update, m) };
 }
 
 /** @internal @copydoc interpreter::values_before_ @endinternal */
@@ -10439,8 +10459,29 @@ result<typename interpreter<node>::update_plan>
 	// an update that depends on a step that does not exist is refused, for
 	// each of the ways an update is played
 	{
-		auto [read, open] = decide_missing_reads_(update);
-		if (open) {
+		const decided_reads reads = decide_missing_reads_(update);
+		if (reads.dropped) {
+			// the first step of the update from which the read falls on
+			// steps the run keeps
+			const int_t back = get_io_var_shift<node>(reads.read),
+				oldest = oldest_kept_step(),
+				from = oldest + back - time_point;
+			r.warning("the update reads step " + std::to_string(time_point
+				+ reads.step - back) + ", before step "
+				+ std::to_string(oldest) + ", the oldest the run keeps "
+				"(stream " + get_var_name<node>(reads.read)
+				+ ", revision-history-steps "
+				+ std::to_string(revision_history_steps) + "), and can "
+				"depend on it: keep more steps from the start of the run, "
+				"or guard the read, as in [t > " + std::to_string(from - 1)
+				+ "] -> ..., where t = 0 is the first step of the update; "
+				"no update was performed",
+				{{label::value,
+					truncate_for_message(TAU_TO_STR(reads.read))}});
+			last_update.reason = update_refusal::history;
+			return r;
+		}
+		if (reads.read) {
 			r.warning("the update reads a step that does not exist, one "
 				"before step 0 or one before the run had the stream, and "
 				"can depend on it there. Guard the read, as in "
@@ -10448,13 +10489,13 @@ result<typename interpreter<node>::update_plan>
 				"update, or star it, as in x[t-1*], which makes its "
 				"comparison true there; no update was performed",
 				{{label::value,
-					truncate_for_message(TAU_TO_STR(open))}});
+					truncate_for_message(TAU_TO_STR(reads.read))}});
 			last_update.reason = update_refusal::history;
 			return r;
 		}
-		if (read != update) LOG_DEBUG << "Update with its reads of steps "
-			"that do not exist decided: " << LOG_FM(read);
-		update = read;
+		if (reads.update != update) LOG_DEBUG << "Update with its reads "
+			"of steps that do not exist decided: " << LOG_FM(reads.update);
+		update = reads.update;
 	}
 	// A constant is one value for the whole run, chosen once: the update
 	// reads each constant the run has chosen at its value. An update that
@@ -11312,9 +11353,12 @@ result<tref> interpreter<node>::prepare_update_at_time_point(tref update) {
 //   φ S ψ  =  (φ S ψ from k)  ||  (h && (H φ from k))
 //   φ T ψ  =  (φ T ψ from k)  &&  (h || (O φ from k))
 // where an operator "from k" reads no step before k, as the game plays it.
-// An atom that reads a sample the run does not have, a step before 0 or one
-// the run did not keep, is false when it is `=`, `<`, `>` or an equation,
-// and true when it negates one (`!=`, and `<=`, `>=` of an ordered type);
+// An atom of the update that reads a sample the run does not have, a step
+// before 0 or one the run did not keep, is unknown, as one that reads a step
+// the run dropped: where the update depends on it, it is
+// refused (read_history). In a running part it is false when it is `=`, `<`,
+// `>` or an equation, and true when it negates one (`!=`, and `<=`, `>=` of
+// an ordered type), and so is one over a hidden stream;
 // a time constraint is read on the formula's own clock. The steps before k
 // settle h unless an operand has a future operator (`O (i1 = 1 && G (i2 =
 // 0))`): h is then a formula over the steps from k on, and the formula is
@@ -11341,17 +11385,23 @@ struct fold_run_history {
 	// The value a past operator was carried to (carry_past_operators),
 	// read from `anchor`; nullopt when it was not.
 	using carry_fn = std::function<std::optional<carried_past>(tref fm)>;
+	// The truth of an atom that reads a sample the run does not have, at the
+	// step it is read at; nullopt when it is unknown.
+	using guess_fn = std::function<std::optional<bool>(tref atom, int_t j)>;
 
 	// @p from: the first step the past operators read; @p first_step: the
 	// step the formula is read from, its time constraints counting from
 	// step 0; @p oldest_kept: the oldest step the run
 	// keeps, a step from 0 to it being one it dropped; @p carried: the
-	// values the run carried its past operators to.
+	// values the run carried its past operators to; @p guessed: the truth
+	// of the atoms that read a sample the run does not have (an update);
+	// without it such an atom takes its edge_value.
 	fold_run_history(int_t from, int_t first_step,
-		sample_fn read, int_t oldest_kept = 0, carry_fn carried = {})
+		sample_fn read, int_t oldest_kept = 0, carry_fn carried = {},
+		guess_fn guessed = {})
 		: anchor(from), start(first_step),
 		  oldest(oldest_kept), sample(std::move(read)),
-		  carry(std::move(carried)) {}
+		  carry(std::move(carried)), guess(std::move(guessed)) {}
 
 	// @p fm, read from `start` on, with the steps from `anchor` to `start`
 	// read into its past operators; nullptr when those steps leave a value
@@ -11390,6 +11440,10 @@ struct fold_run_history {
 	// read at that step, for the warning that the revision is not made.
 	std::optional<int_t> dropped;
 	std::string dropped_stream;
+	// The first read of a sample the run does not have that left a value
+	// unknown, and the step it falls on; null when none did.
+	tref missing_read = nullptr;
+	int_t missing_step = 0;
 	std::string failure;
 	// When the reading is undecided because of a value the fold read from
 	// a carry the tree node budget kept unknown (carried_past::
@@ -11402,6 +11456,7 @@ private:
 	const int_t anchor, start, oldest;
 	const sample_fn sample;
 	const carry_fn carry;
+	const guess_fn guess;
 	bool exhausted = false;
 
 	// Whether the fold has stopped; it checks before each case of its
@@ -11602,15 +11657,20 @@ private:
 			return std::ranges::any_of(xs, [&](tref x) {
 				return lost(x, j); });
 		};
+		// a time constraint first: where it settles the value no other
+		// operand is read, and none is named as the one left unknown
+		if (nt == tau::wff_and || nt == tau::wff_or)
+			std::ranges::stable_partition(kids, [](tref c) {
+				return tau::get(c).child_is(tau::constraint); });
 		switch (nt) {
 		case tau::wff_and:
 			v = tau::_T();
-			for (tref c : kids) v = and3(v, at(c, j));
+			for (tref c : kids) if (!is_F(v)) v = and3(v, at(c, j));
 			by_loss = any_lost(kids);
 			break;
 		case tau::wff_or:
 			v = tau::_F();
-			for (tref c : kids) v = or3(v, at(c, j));
+			for (tref c : kids) if (!is_T(v)) v = or3(v, at(c, j));
 			by_loss = any_lost(kids);
 			break;
 		case tau::wff_neg:
@@ -11698,7 +11758,8 @@ private:
 	}
 
 	// The value of an atom that reads a sample the run does not have, a
-	// step before 0 or one the run did not keep: `=`, `<` and `>` are
+	// step before 0 or one the run did not keep, where none is guessed:
+	// `=`, `<` and `>` are
 	// false there, and `!=`, `!<` and `!>`, which negate them, true. An
 	// order comparison that is still one in a formula belongs to a type
 	// that orders its values itself (bv, qlt): one of a Boolean algebra is
@@ -11715,8 +11776,9 @@ private:
 
 	// A formula with no temporal operator at step j < start: a time
 	// constraint is read at step j, an atom that reads a
-	// sample the run does not have takes its edge_value, and the other
-	// atoms read the samples.
+	// sample the run does not have takes its edge_value, or the truth
+	// guessed for it, unknown without one, and the other atoms read the
+	// samples.
 	tref state_at(tref fm, int_t j) {
 		auto pos_of = [&](tref v) {
 			return is_io_initial<node>(v) ? get_io_time_point<node>(v)
@@ -11727,18 +11789,37 @@ private:
 			return pos < start && (pos < 0 || !sample(v, pos));
 		};
 		// a step the run dropped holds a value the fold does not know:
-		// the formula is unknown there, whatever the steps kept say
-		bool reads_dropped = false;
+		// the formula is unknown there, whatever the steps kept say; so
+		// is one that reads a sample the run does not have, of a stream
+		// of the user, where the truth of such an atom is guessed and no
+		// guess is given. An atom under a quantifier has none: its truth
+		// can differ with the variable.
+		bool unknown = false, guessed = false;
 		for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
 			const int_t pos = pos_of(v);
-			if (pos < 0 || pos >= start || pos >= oldest) continue;
-			if (!dropped || pos < *dropped) {
-				dropped = pos;
-				dropped_stream = get_var_name<node>(v);
+			if (pos >= start) continue;
+			if (pos >= 0 && pos < oldest) {
+				if (!dropped || pos < *dropped) {
+					dropped = pos;
+					dropped_stream = get_var_name<node>(v);
+				}
+				unknown = true;
+			} else if (guess && missing(v)
+				&& !is_reserved_stream_name(get_var_name<node>(v)))
+			{
+				if (!missing_read) {
+					missing_read = v;
+					missing_step = pos;
+				}
+				guessed = true;
 			}
-			reads_dropped = true;
 		}
-		if (reads_dropped) return nullptr;
+		if (unknown) return nullptr;
+		if (guessed) {
+			const auto truth = is_atomic_fm<node>(fm) ? guess(fm, j)
+				: std::nullopt;
+			return !truth ? nullptr : *truth ? tau::_T() : tau::_F();
+		}
 		subtree_map<node, tref> edges;
 		for (tref c : tau::get(fm).select_top([](tref n) {
 			return tau::get(n).is(tau::wff)
@@ -12192,22 +12273,28 @@ void interpreter<node>::carry_past_operators(int_t step) {
 
 /** @internal @copydoc interpreter::read_history @endinternal */
 template <NodeType node>
-result<tref> interpreter<node>::read_history(tref fm, int_t anchor) {
+result<tref> interpreter<node>::read_history(tref fm, int_t anchor,
+	bool update)
+{
 	result<tref> r;
 	const int_t start = (int_t)time_point;
 	if (!fm || start <= anchor || !has_past_operators<node>(fm))
 		return r.with_value(fm);
 	// a sample the run did not keep, of a stream it did not have yet or
-	// an input a step did not read, is none: an atom reading it takes its
-	// value at the edge of the run (fold_run_history::edge_value). A step
+	// an input a step did not read, is none, as one of a step before 0: an
+	// atom of the update reading it is unknown, and one of a running part
+	// takes its value at the edge of the run (fold_run_history::edge_value).
+	// The update is refused when the value the revision reads is unknown
+	// because of such a sample. A step
 	// older than the ones the run keeps (revision_history_steps) is one
 	// the run dropped: a value that reads it is unknown, unless the run
 	// carried the past operator over it (carry_past_operators). When the
 	// value the revision reads is unknown because of such a step, the
 	// revision is not made.
 	const int_t oldest = oldest_kept_step();
-	fold_run_history<node> fold(anchor, start,
-		[&](tref v, int_t pos) -> tref {
+	using fold_t = fold_run_history<node>;
+	auto reader = [&](typename fold_t::guess_fn guess) {
+		return fold_t(anchor, start, [&](tref v, int_t pos) -> tref {
 			tref x = history_.value(get_var_name<node>(v),
 				tau::get(v).get_ba_type(),
 				tau::get(v).is_input_variable(), pos);
@@ -12216,20 +12303,79 @@ result<tref> interpreter<node>::read_history(tref fm, int_t anchor) {
 			auto it = past_carry_.find({ op, anchor });
 			if (it == past_carry_.end()) return std::nullopt;
 			return it->second.second;
-		});
+		}, std::move(guess));
+	};
+	// The atoms of the update that read a sample the run does not have,
+	// each with the step it is read at, and the truth tried for each: bit i
+	// of `tried` for the first `known` of them, the others unknown.
+	std::vector<std::pair<tref, int_t>> atoms;
+	size_t known = 0, tried = 0;
+	auto guess = [&](tref a, int_t j) -> std::optional<bool> {
+		const auto it = std::ranges::find(atoms, std::make_pair(a, j));
+		const size_t i = static_cast<size_t>(it - atoms.begin());
+		if (it == atoms.end()) atoms.emplace_back(a, j);
+		if (i >= known) return std::nullopt;
+		return (tried >> i & 1) != 0;
+	};
+	auto fold = update ? reader(guess) : reader({});
 	tref out = fold(fm);
+	// The update depends on such atoms when it reads differently with other
+	// truth values of them: `(a && X) || X` is X whatever a is, though X is
+	// open. More than max_tried atoms are taken to matter.
+	static constexpr size_t max_tried = 4;
+	while (!out && fold.missing_read && !fold.dropped && !fold.ran_out()
+		&& fold.budget_loss.empty() && known < atoms.size()
+		&& atoms.size() <= max_tried)
+	{
+		known = atoms.size();
+		tref same = nullptr;
+		bool agree = true;
+		for (tried = 0; agree && tried < (size_t{ 1 } << known)
+			&& atoms.size() == known; ++tried)
+		{
+			auto f = reader(guess);
+			tref x = f(fm);
+			agree = x && (!same || x == same);
+			same = x;
+		}
+		// a truth value led to another such atom: tried with it as well
+		if (atoms.size() > known) continue;
+		if (agree) out = same;
+	}
 	// the tree node budget stopped the fold, or kept unknown a value
 	// carried before (carry_past_operators) that leaves the reading
 	// undecided: not one the steps since decide, so a reading undecided
 	// for a step the run dropped alone reports that step
 	const bool budget = fold.ran_out() || !fold.budget_loss.empty();
+	// what a past operator of an update can say to read fewer steps
+	static constexpr const char* guard = "guard the read inside the past "
+		"operator, as in O([t >= 0] && ...), where t = 0 is the first step "
+		"of the update";
+	if (!out && fold.missing_read && !budget) {
+		const std::string name = get_var_name<node>(fold.missing_read);
+		const bool lookback = fold.missing_step < 0
+			&& !is_io_initial<node>(fold.missing_read);
+		r.warning("a past operator of the update depends on " + name
+			+ " at step " + std::to_string(fold.missing_step)
+			+ (fold.missing_step < 0 ? ", which does not exist: "
+				: ", a value the run does not have: ") + guard
+			+ (lookback ? ", or star it, as in " + name + "[t-"
+				+ std::to_string(get_io_var_shift<node>(fold.missing_read))
+				+ "*], which makes its comparison true there" : ""),
+			{{label::value, TAU_TO_STR(fold.missing_read)}});
+		last_update.reason = update_refusal::history;
+		return r.with_value(nullptr);
+	}
 	if (!out && fold.dropped && !budget) {
 		r.warning("the revision reads step "
 			+ std::to_string(*fold.dropped) + ", before step "
 			+ std::to_string(oldest) + ", the oldest the run keeps "
 			"(stream " + fold.dropped_stream + ", revision-history-steps "
-			+ std::to_string(revision_history_steps) + ")",
+			+ std::to_string(revision_history_steps) + ")"
+			+ (update ? std::string(": keep more steps from the start of "
+				"the run, or ") + guard : std::string()),
 			{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
+		if (update) last_update.reason = update_refusal::history;
 		return r.with_value(nullptr);
 	}
 	if (!out) {
@@ -12475,8 +12621,8 @@ result<typename interpreter<node>::update_plan>
 			&& (revision_history_steps || history_.kept_from() > 0))
 				carry_past_operators((int_t)time_point - 1);
 		bool unread = false;
-		auto read = [&](tref fm, int_t anchor) {
-			auto got = read_history(fm, anchor);
+		auto read = [&](tref fm, int_t anchor, bool of_update = false) {
+			auto got = read_history(fm, anchor, of_update);
 			tref out = got.has_value() ? got.value() : nullptr;
 			r.append(std::move(got).report());
 			if (!out) unread = true;
@@ -12485,7 +12631,7 @@ result<typename interpreter<node>::update_plan>
 		trefs parts;
 		for (const auto& [fm, anchor] : started)
 			if (tref p = read(fm, anchor)) parts.push_back(p);
-		tref read_update = read(shifted_update, 0);
+		tref read_update = read(shifted_update, 0, true);
 		if (r.has_error()) return r;
 		if (unread) {
 			r.warning("the revision cannot read the steps of the run "
