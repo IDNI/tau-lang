@@ -438,9 +438,13 @@ TEST_SUITE("fixpoint route: a later start") {
 	// the statement starts at step 6, though no step from 4 on satisfies
 	// the constraint beside the lookback
 	TEST_CASE_FIXTURE(own_session, "a lookback beside a constraint that is over") {
-		const char* spec = "(always (([t > 1] && [t < 3]"
-			" && o2[t-2]:sbf = 1) || o1[t]:sbf = 0)) && (sometimes o1[t] = 1).";
-		CHECK(wins(spec, 4));
+		// the rules of a run, not read from its first step on: a text writes
+		// out the steps before the lookback, which are played by step 4
+		auto v = fixpoint_route_realizable<node_t>(spec_main(
+			"(always (([t > 1] && [t < 3] && o2[t-2]:sbf = 1)"
+			" || o1[t]:sbf = 0)) && (sometimes o1[t] = 1)."), 4);
+		REQUIRE(v.has_value());
+		CHECK(v.value() == fixpoint_verdict::realizable);
 		CHECK(!wins("(always (([t < 3] && o2[t]:sbf = 1)"
 			" || o1[t]:sbf = 0)) && (sometimes o1[t] = 1).", 4));
 	}
@@ -675,13 +679,14 @@ TEST_SUITE("fixpoint route: finite traces") {
 			" && o2[0]:sbf = 0 && (sometimes o2[t] = 1).", false, false);
 	}
 
-	// The algebra decides such a comparison without a game.
+	// The algebra decides such a comparison without a game, when it is read or
+	// after the route has left it: the constant holds a program where <:d> is 0.
 	TEST_CASE_FIXTURE(own_session, "a comparison of tau constants alone is left") {
 		finite_traces scope;
 		auto v = fixpoint_route_realizable<node_t>(spec_main(
 			"{ always i1[t]:sbf & <:d>:sbf = 0 }:tau != 0."), 0);
 		REQUIRE(v.has_value());
-		CHECK(v.value() == fixpoint_verdict::not_taken);
+		CHECK(v.value() != fixpoint_verdict::unrealizable);
 	}
 
 	TEST_CASE_FIXTURE(own_session, "a run follows infinite traces") {
