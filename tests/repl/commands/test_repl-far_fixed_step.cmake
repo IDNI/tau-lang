@@ -62,7 +62,7 @@ far_run(own_step_input_refuted "2 steps G([t = 100000] -> i1[t]:bv[1] = 1)"
 # A constant that only the far step fixes.
 far_run(own_step_constant
 	"2 steps G(([t < 2] -> o1[t]:bv[2] = <:c>) && ([t = 100000] -> <:c>:bv[2] = {2}:bv[2]))"
-	"<:c> := 2.*o1\\[1\\] := 2" REQUIRES bv)
+	"<:c>:bv\\[2\\] := { 2 }:bv\\[2\\].*o1\\[1\\] := 2" REQUIRES bv)
 # A fixed position binds its own step only: 0 at step 0 is kept, and at a
 # step after the numeral it is not.
 far_run(own_step_fixed
