@@ -175,3 +175,38 @@ add_repl_test(ltl_run_past_over_future-once_until_starts_at_zero
 add_repl_test(ltl_run_past_over_future-once_until_under_always_kept
 	"realizable always ((o1[t]:bv[1] = i1[t]:bv[1]) && (T since ((o3[t]:bv[1] = 1) until (o2[t]:bv[1] = 1)))) && o2[0]:bv[1] = 1 && o2[1]:bv[1] = 0"
 	": T" NO_TRACE FAIL_REGEX ": F|Error" REQUIRES ltlsynt bv)
+
+# An identity that turns an operand into the other side of a connective folds
+# that connective, and with it the operator above: `O (G a)` is `G a`, so
+# `G ((O (G a)) -> G a)` is `G T`, that is T. The rewrite goes on with what
+# was built, not with the operator it read.
+function(past_over_future_folds name command answer other)
+	add_repl_test(ltl_run_past_over_future-folds_${name}
+		"${command}" ": ${answer}(\r|\n|$)" NO_TRACE
+		FAIL_REGEX ": ${other}(\r|\n|$)|Error|Segmentation fault"
+		REQUIRES bv)
+endfunction()
+past_over_future_folds(once_always_implied
+	"sat G ((O (G (o1[t]:bv[1] = 1))) -> G (o1[t]:bv[1] = 1))" T F)
+past_over_future_folds(once_always_same
+	"valid G ((O (G (o1[t]:bv[1] = 1))) <-> G (o1[t]:bv[1] = 1))" T F)
+past_over_future_folds(once_always_negated
+	"sat G ((O (G (o1[t]:bv[1] = 1))) <-> !(G (o1[t]:bv[1] = 1)))" F T)
+past_over_future_folds(historically_eventually_same
+	"valid G ((H (F (o1[t]:bv[1] = 1))) <-> F (o1[t]:bv[1] = 1))" T F)
+past_over_future_folds(historically_eventually_of_an_input
+	"realizable G ((H (F (i1[t]:bv[1] = 1))) -> F (i1[t]:bv[1] = 1))" T F)
+# `φ S ψ` is ψ for ψ = G b, and `φ T ψ` is ψ for ψ = F b
+past_over_future_folds(since_always_same
+	"valid G (((o1[t]:bv[1] = 1) S (G (o2[t]:bv[1] = 1))) <-> G (o2[t]:bv[1] = 1))"
+	T F)
+past_over_future_folds(trigger_eventually_same
+	"valid G (((o1[t]:bv[1] = 1) T (F (o2[t]:bv[1] = 1))) <-> F (o2[t]:bv[1] = 1))"
+	T F)
+# control: two different operands leave the operator in place
+past_over_future_folds(once_always_of_another_stream
+	"valid G ((O (G (o1[t]:bv[1] = 1))) -> G (o2[t]:bv[1] = 1))" F T)
+add_multiline_repl_test(ltl_run_past_over_future-folds_run
+	"Execution step: 1"
+	STDIN "run 2 steps G ((O (G (o1[t]:bv[1] = 1))) -> G (o1[t]:bv[1] = 1)) && G (o2[t]:bv[1] = 1).\\n\\n\\nq\\n"
+	FAIL_REGEX "o2\\[[01]\\] := 0|unrealizable|Error|Segmentation fault" REQUIRES bv)
