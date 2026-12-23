@@ -203,8 +203,10 @@ private:
 // implications all stay undecided.
 //
 // The number of steps can still be large: a bv[N] counter takes one step
-// per value. nlang decides its atoms by a language model, whose answers
-// need not form a theory, so for nlang the limits are the bound.
+// per value. A reader of the verdict alone asks the direct fixpoint route
+// first (clause_verdict_without_continuation). nlang decides its atoms by a
+// language model, whose answers need not form a theory, so for nlang the
+// limits are the bound.
 
 /// Implication and equivalence checks decided over traces
 /// (`trace_check_sat`) and the nodes of the formulas they decided, for
@@ -995,14 +997,16 @@ bool fixpoint_implies(auto& r, tref a, tref b, bool* undecided = nullptr) {
  * existentially/universally quantifying).
  * @param time_point Time step at which the state is anchored; the initial
  * conditions must all lie before @p time_point minus the lookback.
+ * @param max_steps The most steps before the search fails, for a caller
+ * that has another way to decide; 0, the default, for no such bound.
  * @return A result carrying the pair `(phi, steps)`: `phi` is the
  * formula at the fixpoint, normalized unless an iterate kept a quantifier,
  * and `steps` is the number of steps taken to reach it. A failed result
  * means the time budget ran out (`time_budget_exhausted`), a fixpoint
- * implication went undecided, a step could not be built or normalized, or
- * the steps need a time point past the last one an int_t holds. The search
- * has no step cap: it polls the user's limits (see the note at the top of
- * this file).
+ * implication went undecided, a step could not be built or normalized,
+ * @p max_steps was reached, or the steps need a time point past the last
+ * one an int_t holds. Without @p max_steps the search has no step cap: it
+ * polls the user's limits (see the note at the top of this file).
  * @endinternal
  *
  * @par Example
@@ -1022,7 +1026,7 @@ bool fixpoint_implies(auto& r, tref a, tref b, bool* undecided = nullptr) {
 template <NodeType node>
 result<std::pair<tref, int_t>> find_fixpoint_phi(tref base_fm,
 	tref ctn_initials, const trefs& io_vars, const auto& initials,
-	int_t time_point)
+	int_t time_point, const int_t max_steps = 0)
 {
 	using tau = tree<node>;
 	result<std::pair<tref, int_t>> r;
@@ -1096,7 +1100,10 @@ result<std::pair<tref, int_t>> find_fixpoint_phi(tref base_fm,
 			return r.with_error(code::solver_error,
 				"the search stopped once a fixpoint implication "
 				"went undecided: no fixpoint can be confirmed");
-		// the user's time and memory limits are the only bounds
+		if (max_steps && step_num >= max_steps)
+			return r.with_error(code::solver_error,
+				"no fixpoint within the steps the caller allows");
+		// beside them the user's time and memory limits are the only bounds
 		check_limits();
 		if (past_the_last_time_point(int64_t{ step_num } + 1))
 			return r.with_error(code::unsupported_operation,
@@ -1855,10 +1862,12 @@ continuation_schedule_plan<node> plan_continuation_schedule(tref fm,
 // The verdict of the always part of @p p by the backward walk: F, or the
 // condition on the first steps under which it holds (non-F), or nullopt
 // when the walk gives the decision back to the step-by-step computation.
-// Prints one fixpoint line when it answers.
+// @p max_tail_steps bounds the search for the fixpoint of the tail, 0 for
+// no bound. Prints one fixpoint line when it answers.
 template <NodeType node>
 std::optional<tref> verdict_by_schedule(
-	const continuation_schedule_plan<node>& p, const bool output)
+	const continuation_schedule_plan<node>& p, const bool output,
+	const int_t max_tail_steps = 0)
 {
 	using tau = tree<node>;
 	using reason = continuation_schedule_fallback_reason;
@@ -1880,7 +1889,7 @@ std::optional<tref> verdict_by_schedule(
 	const trefs tail_io = tau::get(tail_body)
 		.select_top(is_child<node, tau::io_var>);
 	auto tail = find_fixpoint_phi<node>(tail_body, tau::_T(), tail_io,
-		p.pinned, p.T);
+		p.pinned, p.T, max_tail_steps);
 	if (!tail.has_value()) return give_back(reason::tail);
 	const tref phi_inf = tail.value().first;
 	const int_t steps = tail.value().second;
@@ -3932,14 +3941,74 @@ tref scope_bare_conjuncts_of_clause(tref fm) {
 		tau::build_wff_and(conjuncts)) : fm;
 }
 
+// The verdict on the clause @p fm of always and sometimes statements, for a
+// reader of the verdict alone, by the two ways that build no continuation;
+// nullopt when neither gives one.
+//
+// The step-by-step computation follows the values of the streams: for
+// `always o1[t]:bv[8] > o1[t-1]:bv[8]` it takes one step for each of the 256
+// values, and each step normalizes a formula and proves an implication. The
+// direct fixpoint route reads the same clause as a game over the bits, where a
+// round costs a few operations on a decision diagram. So the route is asked
+// before it, wherever a clause is decided: a check of validity or of an
+// implication and the constants of type tau, not `sat` alone.
+//
+// The backward walk goes first where it applies (a far fixed step): it jumps
+// the steps between two fixed steps, and the route has a position for each of
+// them. The tail after the last fixed step is a step-by-step search again, so
+// here it gets the steps an ordinary recurrence settles in, which grow with
+// its lookback only; one that still moves then follows the values, and the
+// route decides it.
+template <NodeType node>
+std::optional<bool> clause_verdict_without_continuation(report& rep, tref fm,
+	const int_t start_time, const bool output, const int_t clause_aw_warm_up)
+{
+	using tau = tree<node>;
+	// over finite traces a clause belongs to the LTL pipeline
+	if (ltl_finite_routing()) return std::nullopt;
+	const tref aw = tau::get(fm).find_top(is_child<node, tau::wff_always>);
+	if (aw && continuation_schedule_mode != continuation_schedule_setting::off
+		&& !tau::get(fm).find_top(is_child<node, tau::wff_sometimes>))
+	{
+		const auto plan = plan_continuation_schedule<node>(tau::trim2(aw),
+			start_time, std::max(get_deepest_lookback<node>(aw),
+				clause_aw_warm_up));
+		if (plan.engaged) {
+			++continuation_schedule_engaged;
+			if (auto v = verdict_by_schedule<node>(plan, output,
+				2 * plan.L + 8))
+			{
+				++continuation_schedule_answered;
+				return !tau::get(*v).equals_F();
+			}
+		}
+	}
+	// the hidden 0/1 streams of the game, in the carrier its types name
+	bool_carrier_scope<node> carrier(fm);
+	auto fv = fixpoint_route_realizable<node>(fm, start_time,
+		clause_aw_warm_up);
+	if (!fv.has_value()) {
+		append_rejected_candidate(rep, "the direct fixpoint route gave no "
+			"verdict on the clause", TAU_TO_STR(fm),
+			std::move(fv).report());
+		return std::nullopt;
+	}
+	const fixpoint_verdict v = fv.value();
+	rep.append(std::move(fv).report());
+	if (v == fixpoint_verdict::not_taken) return std::nullopt;
+	return v == fixpoint_verdict::realizable;
+}
+
 /** @internal @copydoc transform_to_execution @endinternal */
 template <NodeType node>
 result<tref> transform_to_execution(tref fm, const int_t start_time,
 	const bool output, const int_t clause_aw_warm_up,
-	const continuation_use use)
+	const continuation_use asked_use)
 {
 	result<tref> r;
 	using tau = tree<node>;
+	const continuation_use use = asked_use == continuation_use::head
+		? continuation_use::head : continuation_use::verdict;
 	if (!fm) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 	}
@@ -4044,6 +4113,19 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 		if (fixed_output_witnesses_event<node>(fm))
 			return r.with_value(tau::_T());
 	}
+	if (asked_use == continuation_use::verdict) {
+		if (auto sat = clause_verdict_without_continuation<node>(r.report(),
+			fm, start_time, output, clause_aw_warm_up))
+		{
+			const tref v = *sat ? tau::_T() : tau::_F();
+			LOG_DEBUG << "Decided without a continuation: " << LOG_FM(v);
+#ifdef TAU_CACHE
+			// no continuation, so no reader of `head` may find it
+			cache.emplace(cache_key(fm, continuation_use::verdict), v);
+#endif // TAU_CACHE
+			return r.with_value(v);
+		}
+	}
 
 	// Several sometimes clauses are decided together, with one flag each,
 	// and that joint search grows quickly with their number. Each clause
@@ -4055,9 +4137,12 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 	{
 		tref aw = tau::get(fm).find_top(is_child<node, tau::wff_always>);
 		for (tref st : sts) {
+			// the route left the whole clause open just now
 			auto single = transform_to_execution<node>(
 				aw ? tau::build_wff_and(aw, st) : st,
-				start_time, false, clause_aw_warm_up, use);
+				start_time, false, clause_aw_warm_up,
+				use == continuation_use::head ? use
+					: continuation_use::verdict_route_asked);
 			if (!single.has_value()
 				|| !tau::get(single.value()).equals_F())
 			{
@@ -5259,7 +5344,7 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 			auto by_path = some_path_sat<node>(paths, [&](tref clause) {
 				return transform_to_execution<node>(clause,
 					start_time, output, clause_aw_warm_up,
-					continuation_use::verdict);
+					continuation_use::verdict_route_asked);
 			});
 			if (by_path.has_value() && by_path.value()) {
 				append_rejected_candidate(r, "the game gave no verdict; "
@@ -5338,7 +5423,7 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 				return transform_to_execution<node>(
 					clause, start_time, output,
 					clause_aw_warm_up,
-					continuation_use::verdict);
+					continuation_use::verdict_route_asked);
 			}));
 		if (sat) {
 			LOG_TRACE << "is_tau_formula_sat/result: " << LOG_VAL(true);

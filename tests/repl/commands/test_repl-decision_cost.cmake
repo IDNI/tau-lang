@@ -1,0 +1,40 @@
+#
+# Questions whose answer is short to see and whose decision must not follow
+# the values of the streams, the steps of the run or the pairs of the values
+# compared. Each of them ran for minutes, or did not end, while one decision
+# did so. TIMEOUT guards the time of an optimized build.
+#
+
+include(add_repl_test)
+
+set(_cost_fail "UNKNOWN|rror|limit reached")
+
+# A stream of n bits cannot grow for ever: it passes its 2^n values at most
+# once. Decided step by step, that is one normalization and one implication for
+# each of the 65536 values.
+set(_grows "o1[t]:bv[16] > o1[t-1]:bv[16]")
+set(_stops "o1[t]:bv[16] <= o1[t-1]:bv[16]")
+add_repl_test(decision_cost-valid_no_endless_growth
+	"valid F ([t > 0] && ${_stops})" ": T"
+	FAIL_REGEX "${_cost_fail}" TIMEOUT 20)
+# a stream that stays where it is never falls
+add_repl_test(decision_cost-valid_not_every_stream_falls
+	"valid F ([t > 0] && o1[t]:bv[16] < o1[t-1]:bv[16])" ": F"
+	FAIL_REGEX "${_cost_fail}" TIMEOUT 20)
+# The same as a constant of type tau. No program keeps o1 growing, so the
+# constant is 0 and nothing is below it; every program stops growing, so the
+# other one is 1 and nothing is above it.
+add_repl_test(decision_cost-solve_below_endless_growth
+	"solve x:tau != 0 && x < {G ([t > 0] -> ${_grows})}:tau" "no solution"
+	FAIL_REGEX "${_cost_fail}" TIMEOUT 20)
+add_repl_test(decision_cost-solve_above_its_complement
+	"solve x:tau != 1 && x > {F ([t > 0] && ${_stops})}:tau" "no solution"
+	FAIL_REGEX "${_cost_fail}" TIMEOUT 20)
+# a stream may stay where it is, and one that always does is a smaller set
+add_repl_test(decision_cost-solve_below_a_stream_that_never_falls
+	"solve x:tau != 0 && x < {G ([t > 0] -> o1[t]:bv[16] >= o1[t-1]:bv[16])}:tau"
+	"x := " FAIL_REGEX "${_cost_fail}|no solution" TIMEOUT 20)
+# a far fixed step beside growth: the steps before it do not help
+add_repl_test(decision_cost-valid_no_growth_past_a_far_step
+	"valid F (([t > 0] && ${_stops}) || o2[300]:sbf = 0)" ": T"
+	FAIL_REGEX "${_cost_fail}" TIMEOUT 20)

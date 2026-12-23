@@ -109,8 +109,14 @@ result<tref> get_uninterpreted_constants_constraints(tref fm, trefs& io_vars, in
  * of `transform_to_execution` keeps a value a walk answered under `verdict`
  * alone). Where that walk is not proven exact, `verdict` runs the step-by-step
  * computation, whose value is the `head` one and is memoized as such.
+ *
+ * `transform_to_execution` asks for a `verdict` the backward walk and then the
+ * direct fixpoint route (clause_verdict_without_continuation) before it builds
+ * a continuation; its value is then T or F. `verdict_route_asked` is `verdict`
+ * for a caller that asked the route already, about the formula the clause is a
+ * path of: a game the route left open is not built once more for every path.
  */
-enum class continuation_use : int { head, verdict };
+enum class continuation_use : int { head, verdict, verdict_route_asked };
 
 /// Settings of the backward walk of `continuation_use::verdict`: `automatic`
 /// takes it for a far fixed step (`continuation_schedule_min_run`), `off`
@@ -437,9 +443,9 @@ far_build<node> build_far_run_with_walk(tref clause, int_t start_time,
  * searched. With two or more `sometimes` clauses each is first decided
  * alone with the always part, and one refuted alone refutes @p fm. With
  * `TAU_CACHE` the result is memoized per (formula, start time,
- * @p clause_aw_warm_up, @p use): a value a backward walk answered under
- * `verdict` alone, every other value under `head`, where a `verdict` request
- * also looks; the memo is dropped when
+ * @p clause_aw_warm_up, @p use): a value a backward walk or the direct
+ * fixpoint route answered under `verdict` alone, every other value under
+ * `head`, where a `verdict` request also looks; the memo is dropped when
  * `verdict_budget_fingerprint` changes. Its searches have no step cap: the
  * user's time and memory limits bound them.
  * @tparam node Tree node type.
@@ -452,9 +458,9 @@ far_build<node> build_far_run_with_walk(tref clause, int_t start_time,
  * always statement of a clause starts at the deepest lookback of any (README
  * "Lookback initialization"); the interpreter decides a clause one part at a
  * time.
- * @param use Who reads the result (`continuation_use`); with `verdict` a
- * non-F result is only a witness that @p fm is satisfiable, not a formula to
- * execute. A walk's value is memoized under `verdict` alone.
+ * @param use Who reads the result (`continuation_use`); with `verdict` or
+ * `verdict_route_asked` a non-F result is only a witness that @p fm is
+ * satisfiable, not a formula to execute.
  * @return Formula ready for step-by-step execution (`F` when @p fm has no
  * satisfiable continuation); an error when @p fm is null, still holds a
  * function or predicate reference, nests a temporal operator inside an
