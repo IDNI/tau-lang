@@ -1640,6 +1640,80 @@ foreach(_type "bv[1]" sbf)
 		"0;1;0;0;1" "0;1;1;1;1")
 endforeach()
 
+# --- a fixed step beside a goal ------------------------------------------------
+# `o2[0] = 1 && F (o2[t] = 0)` asks for o2 = 1 at the step the update takes effect at, step 3.
+# The goal is met anyway. The fixed step was lost beside it without a word, and so was one
+# still to come of the running specification, o2[5] = 1, with the next update of o2.
+# fixed_step_beside_a_goal(<name> <specification> <update of step 2> <the values of o2>)
+function(fixed_step_beside_a_goal NAME RULES UPDATE)
+	set(_expect "")
+	set(_step 0)
+	foreach(_value ${ARGN})
+		string(APPEND _expect "o2\\[${_step}\\] := ${_value}\n.*")
+		math(EXPR _step "${_step} + 1")
+	endforeach()
+	add_multiline_repl_test(revision_pointwise-fixed_step_beside_a_goal_${NAME} "${_expect}"
+		STDIN "run 7 steps G (u[t]:tau = i1[t]:tau) && ${RULES} && G (o3[t]:bv[1] = i3[t]:bv[1])\\nF\\n1\\nF\\n1\\n${UPDATE}\\n1\\nF\\n1\\nF\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+		FAIL_REGEX "no update was performed|pointwise revision failed|Error|Assertion|Aborted"
+		REQUIRES bv)
+endfunction()
+set(_o2_is_0 "G (o2[t]:bv[1] = 0)")
+set(_o2_is_1_at_5 "G ([t != 5] -> o2[t]:bv[1] = 0) && o2[5]:bv[1] = 1")
+set(_a_game "((o6[t]:bv[1] = 0) U (o6[t]:bv[1] = 1))")
+fixed_step_beside_a_goal(first_step "${_o2_is_0}"
+	"o2[0]:bv[1] = 1 && F (o2[t]:bv[1] = 0)" 0 0 0 1 0 0 0)
+fixed_step_beside_a_goal(second_step "${_o2_is_0}"
+	"o2[1]:bv[1] = 1 && F (o2[t]:bv[1] = 0)" 0 0 0 0 1 0 0)
+fixed_step_beside_a_goal(that_it_meets "${_o2_is_0}"
+	"o2[1]:bv[1] = 1 && F (o2[t]:bv[1] = 1)" 0 0 0 0 1 0 0)
+fixed_step_beside_a_goal(as_an_input_has_it "${_o2_is_0}"
+	"o2[0]:bv[1] = i3[0]:bv[1] && F (o2[t]:bv[1] = 0)" 0 0 0 1 0 0 0)
+fixed_step_beside_a_goal(by_a_constant "${_o2_is_0}"
+	"<:c>:bv[1] = 1 && o2[0]:bv[1] = <:c>:bv[1] && F (o2[t]:bv[1] = 0)" 0 0 0 1 0 0 0)
+fixed_step_beside_a_goal(in_the_program "o2[5]:bv[1] = 1 && F (o2[t]:bv[1] = 0)"
+	"F (o2[t]:bv[1] = 0)" 0 0 0 0 0 1 0)
+fixed_step_beside_a_goal(in_the_program_and_another "o2[5]:bv[1] = 1 && F (o2[t]:bv[1] = 0)"
+	"o2[1]:bv[1] = 1" 0 0 0 0 1 1 0)
+fixed_step_beside_a_goal(in_a_game "${_o2_is_0} && ${_a_game}"
+	"o2[0]:bv[1] = 1 && F (o2[t]:bv[1] = 0)" 0 0 0 1 0 0 0)
+fixed_step_beside_a_goal(in_the_program_of_a_game "${_o2_is_1_at_5} && ${_a_game}"
+	"F (o2[t]:bv[1] = 0)" 0 0 0 0 0 1 0)
+fixed_step_beside_a_goal(in_the_program_of_a_game_and_another "${_o2_is_1_at_5} && ${_a_game}"
+	"o2[0]:bv[1] = 1" 0 0 0 1 0 1 0)
+# With a rule that is not what a free output plays: it holds again after the step
+set(_o2_is_1 "G (o2[t]:bv[1] = 1)")
+fixed_step_beside_a_goal(and_the_rule_after_it "${_o2_is_1}"
+	"o2[0]:bv[1] = 0 && F (o2[t]:bv[1] = 1)" 1 1 1 0 1 1 1)
+fixed_step_beside_a_goal(and_the_rule_around_it "${_o2_is_1}"
+	"o2[1]:bv[1] = 0 && F (o2[t]:bv[1] = 1)" 1 1 1 1 0 1 1)
+fixed_step_beside_a_goal(and_the_rule_and_a_step_to_come
+	"G ([t != 5] -> o2[t]:bv[1] = 1) && o2[5]:bv[1] = 0 && F (o2[t]:bv[1] = 1)"
+	"o2[0]:bv[1] = 0 && F (o2[t]:bv[1] = 1)" 1 1 1 0 1 0 1)
+# A condition stays whole: the rule gives way where i3 = 1 asks for it, and for one with two
+# sides the same.
+fixed_step_beside_a_goal(on_a_condition "${_o2_is_1}"
+	"(i3[1]:bv[1] = 1 -> o2[1]:bv[1] = 0) && F (o2[t]:bv[1] = 1)" 1 1 1 1 0 1 1)
+fixed_step_beside_a_goal(on_a_condition_that_is_not_met "${_o2_is_1}"
+	"(i3[1]:bv[1] = 0 -> o2[1]:bv[1] = 0) && F (o2[t]:bv[1] = 1)" 1 1 1 1 1 1 1)
+fixed_step_beside_a_goal(on_two_conditions "${_o2_is_1}"
+	"(i3[1]:bv[1] = 1 -> o2[1]:bv[1] = 0) && (i3[1]:bv[1] = 0 -> o2[1]:bv[1] = 1) && F (o2[t]:bv[1] = 1)"
+	1 1 1 1 0 1 1)
+# o4 can do what is asked, and then no rule gives way
+fixed_step_beside_a_goal(of_a_choice "${_o2_is_0} && G (o4[t]:bv[1] = o2[t]:bv[1] || o4[t]:bv[1] = i3[t]:bv[1])"
+	"(o2[1]:bv[1] = 1 || o4[1]:bv[1] = 1) && F (o2[t]:bv[1] = 0)" 0 0 0 0 "0\n.*o4\\[4\\] := 1" 0 0)
+# The rule cannot stay beside this goal, and the run says so
+add_multiline_repl_test(revision_pointwise-fixed_step_beside_a_goal_that_ends_the_rule
+	"replaces the accumulated specification"
+	STDIN "run 5 steps G (u[t]:tau = i1[t]:tau) && ${_o2_is_1}\\nF\\no2[0]:bv[1] = 1 && F (o2[t]:bv[1] = 0)\\nF\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "Error|Assertion|Aborted" REQUIRES bv)
+# CONTROLS: with an `always` around it, and with no goal, it was kept
+fixed_step_beside_a_goal(always_written "${_o2_is_0}"
+	"G (o2[0]:bv[1] = 1) && F (o2[t]:bv[1] = 0)" 0 0 0 1 0 0 0)
+fixed_step_beside_a_goal(always_written_in_the_program_of_a_game
+	"G ([t != 5] -> o2[t]:bv[1] = 0) && G (o2[5]:bv[1] = 1) && ${_a_game}"
+	"G (o2[0]:bv[1] = 1)" 0 0 0 1 0 1 0)
+fixed_step_beside_a_goal(without_a_goal "${_o2_is_1_at_5}" "o2[0]:bv[1] = 1" 0 0 0 1 0 1 0)
+
 # --- a union whose operands read back differently ----------------------------
 # No program keeps the operand that reads back, so the other one is played from
 # the first step of the update. It asks nothing of the step before, where o1 has

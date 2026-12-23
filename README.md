@@ -6314,7 +6314,8 @@ the definition of `u`, are kept unchanged. When `update` joins several parts, th
 first alternative that has a solution for the current inputs and memory is executed. When Tau cannot
 decide whether an alternative has a solution, the step stops with the reason instead of executing a
 weaker alternative. Let `aw_update`
-denote the `G` part of `update` and, for each alternative `A_i` of a part, let `b_i` denote its `G` body.
+denote the `G` part of `update`, what it says about fixed steps and constants included, and, for each
+alternative `A_i` of a part, let `b_i` denote its `G` body.
 The clauses of `update` are tried in order, and the first one that yields a revision is taken.
 The operands of a union (`u[t] = {A}:tau | {B}:tau`) have no order: one that holds together with the
 running specification is taken before one that makes a part of it give way. When the operand
