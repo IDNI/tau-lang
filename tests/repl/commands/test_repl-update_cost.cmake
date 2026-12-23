@@ -29,10 +29,10 @@ add_multiline_repl_test(update_cost-nothing_left_free
 	STDIN "run 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 0) && G(o2[t]:sbf = i2[t]:sbf)\\nG(i2[t]:sbf = 1 -> o1[t]:sbf = 1)\\n0\\nF\\n1\\nF\\n0\\nq\\nq\\n"
 	FAIL_REGEX "Error|Assertion|Aborted" REQUIRES sbf)
 
-# The update wins at every step: o2, which was defined with o1, has no rule.
+# The update wins at every step: no o2 is above o1 = 1, and o2 has no rule.
 add_multiline_repl_test(update_cost-every_step
 	"The new rule takes the place of the old rules of o1 and o2: o2 is left without a rule\\.\r?\nThe rule of u holds at every step\\."
-	STDIN "run 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 0 && o2[t]:sbf = o1[t]:sbf)\\nG(o1[t]:sbf = 1)\\nF\\nF\\nq\\nq\\n"
+	STDIN "run 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf < o2[t]:sbf)\\nG(o1[t]:sbf = 1)\\nF\\nF\\nq\\nq\\n"
 	FAIL_REGEX "Error|Assertion|Aborted" REQUIRES sbf)
 
 # From step 4 of the run on: the constraint of an update counts from the step
