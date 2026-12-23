@@ -270,12 +270,26 @@ add_repl_test(bv_widening-mask_of_a_subtraction
 	"%1: T[\r\n]" FLAGS --bv-widening REQUIRES bv)
 
 # A constant of type tau is a question of its own. No number of 2 bits plus 1 is
-# 0 when the sum is exact, so the first set is empty, also after a question whose
-# elimination of `x` computed at the width of the type, where 3 + 1 = 0.
-add_multiline_repl_test(bv_widening-set_after_an_elimination
-	"%2: F"
+# 0 when the sum is exact, so the first set below is empty: nothing but 0 is
+# below it. The elimination of `x` computes the formula at the width of the
+# types, where 3 + 1 = 0. The set asked about in there was not empty, and stayed
+# so for every later question.
+add_multiline_repl_test(bv_widening-set_in_an_elimination
+	"%1: F.*%2: T.*%3: F.*%4: T"
 	"sat ex x:tau (x != 0 && x <= { always o1[t]:bv[2] + {1}:bv[2] = {0}:bv[2] }:tau && (x & { always o2[t]:sbf = i1[t]:sbf }:tau) = 0)"
+	"valid { always o1[t]:bv[2] + {1}:bv[2] = {0}:bv[2] }:tau = 0"
 	"sat { always o1[t]:bv[2] + {1}:bv[2] = {0}:bv[2] }:tau & { always o2[t]:sbf = i1[t]:sbf }:tau' != 0"
+	"valid { always o1[t]:bv[2] + {1}:bv[2] = {0}:bv[2] }:tau' = 1"
 	FLAGS --bv-widening
-	FAIL_REGEX "%2: T|UNKNOWN|rror"
+	FAIL_REGEX "%1: T|%2: F|%3: T|%4: F|UNKNOWN|rror"
+	REQUIRES tau bv)
+
+# The same set at the width of the type, 3 + 1 = 0: it holds the program that
+# writes 3 for ever.
+add_multiline_repl_test(bv_widening-set_in_an_elimination_modular
+	"%1: T.*%2: F.*%3: T"
+	"sat ex x:tau (x != 0 && x <= { always o1[t]:bv[2] + {1}:bv[2] = {0}:bv[2] }:tau && (x & { always o2[t]:sbf = i1[t]:sbf }:tau) = 0)"
+	"valid { always o1[t]:bv[2] + {1}:bv[2] = {0}:bv[2] }:tau = 0"
+	"sat { always o1[t]:bv[2] + {1}:bv[2] = {0}:bv[2] }:tau & { always o2[t]:sbf = i1[t]:sbf }:tau' != 0"
+	FAIL_REGEX "%1: F|%2: T|%3: F|UNKNOWN|rror"
 	REQUIRES tau bv)

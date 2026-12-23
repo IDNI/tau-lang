@@ -211,6 +211,13 @@ template <typename Node, typename BA>
 concept ba_has_own_width_scope = ba_has_descriptor_v<Node, BA>
 	&& requires() { typename ba_descriptor<BA, Node>::own_width_scope; };
 
+/// @brief @p BA computes formulas as if no `own_width_scope` lived while an
+/// object of `outside_own_width_scope` does.
+template <typename Node, typename BA>
+concept ba_has_outside_own_width_scope = ba_has_descriptor_v<Node, BA>
+	&& requires() {
+		typename ba_descriptor<BA, Node>::outside_own_width_scope; };
+
 /// @brief @p BA gives atoms computed at the width of their types a shape that
 /// its widening leaves as it is: `pin_atom_widths(f)`.
 template <typename Node, typename BA>
