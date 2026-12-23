@@ -136,7 +136,7 @@ struct eliminability {
 		// analysed node recorded `eliminable` stays eliminable even if its
 		// type declares arith_ops. This is the whole mechanism behind
 		// "arith-typed variables that appear only in atoms that are purely
-		// BA are also eliminable" (user directive 2026-08-14):
+		// BA are also eliminable":
 		// `detail::atom_arith_verdict` seeds such an atom `eliminable` and
 		// the analysis records it -- and its variables -- explicitly, while
 		// every arith-typed node the analysis never keyed still floors to

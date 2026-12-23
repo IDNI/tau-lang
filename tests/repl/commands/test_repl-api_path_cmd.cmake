@@ -66,7 +66,7 @@ add_raw_repl_test(ltl_cmd-backend_failure_keeps_the_trace
 
 # ── Batch 3: error ≠ verdict ───────────────────────────────────────────────
 
-# IN-N1: no Spot on PATH is a configuration error, not "UNREALIZABLE
+# No Spot on PATH is a configuration error, not "UNREALIZABLE
 # (propositional)" and not UNKNOWN
 # tau-run starts wine from PATH. tau.exe under wine cannot start a host
 # ltlsynt, so the directory of wine hides no Spot from the case.

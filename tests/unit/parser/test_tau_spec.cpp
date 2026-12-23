@@ -559,7 +559,7 @@ TEST_SUITE("TauSpecGet") {
 		CHECK( spec.errors().size() == n_errors );
 	}
 
-	// review c02-tree-io-15: as_written() is the tree of the last get(),
+	// as_written() is the tree of the last get(),
 	// and none when a part came from add(), which has no tree as written
 	TEST_CASE("as_written() is the tree of the last get()") {
 		tau_spec<node_t> spec;

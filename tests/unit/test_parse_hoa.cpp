@@ -1383,7 +1383,7 @@ TEST_SUITE("spawn_capture") {
 		CHECK(report_has_code(r.report(), code::not_found));
 	}
 
-	// IN-N1 / Batch 3: a missing backend is no verdict -- call_ltlsynt
+	// A missing backend is no verdict -- call_ltlsynt
 	// returns a result<T> error instead of answering {false, ""} (= UNREALIZABLE).
 	TEST_CASE("[SPAWN-03] call_ltlsynt without Spot returns an error result") {
 		EnvGuard g_path("PATH", "C:\\nonexistent_tau_spot_path");

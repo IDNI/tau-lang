@@ -9,11 +9,11 @@ include(add_repl_test)
 
 set(_early ENV TAU_EARLY_TIME_WARNINGS_TEMPORARY=1)
 # A refusal must stand alone: a rewrite printed after it (a line ending in
-# `.` right after the refusal, such as `T.`) fails the case (fifth review),
+# `.` right after the refusal, such as `T.`) fails the case,
 # and so does a crash
 set(_after_refusal "not rewritten[^\r\n]*[\r\n]+[^\r\n]*\\.(\r|\n|$)|Assertion|Segmentation fault|terminate called|core dumped")
 set(_warn "o1\\[t-1\\] is read at step 0, where it does not exist; the atom is false there")
-# the refusal of a formula with a definition call (ninth review), around
+# the refusal of a formula with a definition call, around
 # the call it names
 set(_calls "not rewritten: explicit does not rewrite a formula with definition calls \\(")
 set(_calls_end "\\): expand them by hand, or write the formula without them")
@@ -64,7 +64,6 @@ add_repl_test(early_time-no_warning_by_default
 	"sat G F o1[t-1] = 0" ": T" FAIL_REGEX "does not exist|Error" NO_TRACE REQUIRES ltlsynt)
 
 # a value of the switch other than 1 or 0 is reported, not silently off
-# (review c14-03, c16-08)
 add_repl_test(early_time-switch_bad_value_reported
 	"sat G F o1[t-1] = 0"
 	"TAU_EARLY_TIME_WARNINGS_TEMPORARY=true is neither 1 nor 0" NO_TRACE
@@ -89,8 +88,8 @@ add_repl_test(early_time-past_operator_needs_its_own_guard
 	"o1\\[t-1\\] is read at step 0" NO_TRACE ${_early})
 
 # the left operand of S is never asked at step 0, so one step back is
-# covered there: no warning (review c14-02)
-# an S asked only at step 0 asks only its right operand (second review)
+# covered there: no warning
+# an S asked only at step 0 asks only its right operand
 # Every statement starts at step 0, where the constraints decide both: T,
 # without the warning
 add_repl_test(early_time-since_asked_at_step_0_no_warning
@@ -111,12 +110,10 @@ add_repl_test(early_time-normalize_warns
 add_repl_test(early_time-run_warns
 	"run 1 steps G F o1[t-1] = 0" "${_warn}" NO_TRACE ${_early})
 
-# A call of a definition is refused (ninth review), whether the definition
-# is stored in the session or written in the command, whatever it reads.
-# These cases were rewritten, or refused for another reason, by earlier
-# rounds: a call of a stored definition (review c16-16), a local g/2 beside
-# a stored g/1 (second review), a stored g[0](y) (third review), a
-# term-valued body (fifth review)
+# A call of a definition is refused, whether the definition is stored in the
+# session or written in the command, whatever it reads: a call of a stored
+# definition, a local g/2 beside a stored g/1, a stored g[0](y), a term-valued
+# body
 add_multiline_repl_test(early_time-explicit_reads_session_definitions
 	"${_calls}g\\(o1\\[t-1\\]\\)${_calls_end}"
 	"g(y) := y = 0" "explicit G g(o1[t-1])"
@@ -141,7 +138,7 @@ add_multiline_repl_test(early_time-explicit_head_is_no_call
 	"g(y) := o1[t-1] = y" "explicit g(x, z) := x = z. T"
 	FAIL_REGEX "not rewritten")
 # a head of the same name and number of arguments as the stored g(y) is
-# still no call (fifth review)
+# still no call
 add_multiline_repl_test(early_time-explicit_head_of_same_arity_is_no_call
 	"g\\(x\\) := \\(x = 0\\)\\. T\\.[\r\n]"
 	"g(y) := o1[t-1] = y" "explicit g(x) := x = 0. T"
@@ -170,7 +167,7 @@ add_multiline_repl_test(early_time-update_with_until_warns
 
 add_repl_test(early_time-help
 	"help explicit" "the explicit command prints a specification" NO_TRACE)
-# the overview lists both commands (review c16-20)
+# the overview lists both commands
 add_repl_test(early_time-help_overview_lists_explicit_valid
 	"help" "explicit_valid +the same, reading the specification as valid does"
 	NO_TRACE)
@@ -238,7 +235,7 @@ add_repl_test(early_time-explicit_refuses_a_statement_under_equiv
 # beside U, R, W or a past operator the engine does not start a negated
 # sometimes with the always part: `G o3` starts at step 0 and the verdict is
 # F today. A rewrite that guarded `G o3` from step 2 made it T, so the shape
-# is refused (review c14-04)
+# is refused
 # Every statement starts at step 0: G o3 asks o3[0] = 0 against o3[0] = 1,
 # F whatever o1[t-2] reads before step 0.
 add_repl_test(early_time-negated_sometimes_beside_until_verdict_today
@@ -263,8 +260,8 @@ add_repl_test(early_time-negated_sometimes_alone_rewrite_verdict
 
 # a negated until asked at its own lookback is written `!always ([t = 2] ->
 # ...)`, a sometimes again, so a second rewrite keeps it and the verdict F of
-# today (review c14-05: `!F ([t = 2] && ...)` was taken into the always part
-# by the second rewrite, which guarded `G o3` and gave T)
+# today (`!F ([t = 2] && ...)` would be taken into the always part by the
+# second rewrite, which would guard `G o3` and give T)
 # Every statement starts at step 0, so both are F whatever o1[t-2] reads
 # before step 0.
 add_repl_test(early_time-negated_until_verdict_today
@@ -371,7 +368,7 @@ add_repl_test(early_time-semantic_negation_rewrite_verdict_refused
 	"sat always (o3[t] = 0 && -(always ([t > 0] -> o2[t] = 0 && o1[t-1] = 0) && F ([t = 0] && o2[t] = 1)))"
 	"allowed only at the top level of a specification" NO_TRACE NO_FAIL_REGEX)
 
-# The verdicts of explicit over a corpus (review c14-13): today's verdict of
+# The verdicts of explicit over a corpus: today's verdict of
 # each formula, and either a refusal or a rewrite with the same verdict that
 # a second rewrite keeps (tests/repl/check_explicit_verdicts.cmake)
 add_test(NAME test_repl-early_time-explicit_corpus

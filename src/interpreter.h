@@ -708,7 +708,7 @@ struct run_revision {
 	/// For a registered far part the walk supplies the prefix before P.
 	/// Parallel to `original_spec` (same size, same part order) -- the
 	/// multi-state Mealy initial-output part pushed by make_interpreter
-	/// has a representative-less entry in `original_spec` too (IN-N11).
+	/// has a representative-less entry in `original_spec` too.
 	std::vector<htrefs> ubt_ctn;
 	/// Partition of spec: per part the ordered alternative formulas with a
 	/// representative for its set of output streams.
@@ -1513,7 +1513,7 @@ public:
 	std::string current_spec() const;
 
 	/// @brief True once a pointwise-revision update has been committed after
-	/// the Mealy strategy in `cached_solution` was synthesised (IN-N3).
+	/// the Mealy strategy in `cached_solution` was synthesised.
 	///
 	/// The automaton then no longer describes the running spec, and the
 	/// strategy introspection below (visualise_mealy_dot, determinise,

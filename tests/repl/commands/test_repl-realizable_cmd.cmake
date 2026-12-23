@@ -13,9 +13,8 @@ include(add_repl_test)
 # "independent"), and match the numbered verdict at the end of its line.
 # Each part must be decided by its own success line: eight and seven lines
 # "REALIZABLE (independent propositions)", so that one such line beside
-# bare refinement lines "[ltl_aba] REALIZABLE" fails (fifth review). The
-# T is the last numbered answer: a later one, such as `%1: F`, fails (sixth
-# review).
+# bare refinement lines "[ltl_aba] REALIZABLE" fails. The
+# T is the last numbered answer: a later one, such as `%1: F`, fails.
 add_repl_test(realizable_cmd-independent_props-eight_responses_sat
 	"sat ((((((((G ((o1[t]:bv[1] = {1}:bv[1]) -> (F (o2[t]:bv[1] = {1}:bv[1])))) && (G ((o3[t]:bv[1] = {1}:bv[1]) -> (F (o4[t]:bv[1] = {1}:bv[1]))))) && (G ((o5[t]:bv[1] = {1}:bv[1]) -> (F (o6[t]:bv[1] = {1}:bv[1]))))) && (G ((o7[t]:bv[1] = {1}:bv[1]) -> (F (o8[t]:bv[1] = {1}:bv[1]))))) && (G ((o9[t]:bv[1] = {1}:bv[1]) -> (F (o10[t]:bv[1] = {1}:bv[1]))))) && (G ((o11[t]:bv[1] = {1}:bv[1]) -> (F (o12[t]:bv[1] = {1}:bv[1]))))) && (G ((o13[t]:bv[1] = {1}:bv[1]) -> (F (o14[t]:bv[1] = {1}:bv[1]))))) && (G ((o15[t]:bv[1] = {1}:bv[1]) -> (F (o16[t]:bv[1] = {1}:bv[1])))))"
 	"\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*%1: T[\r\n]"
@@ -1939,7 +1938,7 @@ add_multiline_repl_test(realizable_cmd-chosen_constants_print_in_text_order_game
 	STDIN "run 1 steps (G o1[t]:bv[2] = <:z>) && (G o2[t]:bv[2] = <:a>) && (F o1[t]:bv[2] != o2[t]:bv[2]).\\nq\\n"
 	FAIL_REGEX "<:a>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:z>(:[a-z]+(\\[[0-9]+\\])?)? := |rror|UNKNOWN" REQUIRES ltlsynt)
 
-# (run-inputs branch, second review) In the live zero-indicator with its
+# In the live zero-indicator with its
 # requirement written as a block, the block folded away, the input named the
 # constant first, and the run wrote 1 where 0 was required. The block is now
 # the condition c != 0, from which the run chooses c (the least, 1, of

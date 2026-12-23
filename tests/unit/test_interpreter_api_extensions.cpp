@@ -213,7 +213,7 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 	// are pre-populated into memory by make_interpreter; reset() must
 	// re-seed them (it used to just clear memory, so "back to t=0" was
 	// not the real t=0 state), and current_state()'s aux-bit scan must
-	// survive stepping (IN-N12 guard). A strategy that outputs 0 at one
+	// survive stepping. A strategy that outputs 0 at one
 	// step and 1 at another needs two states.
 	TEST_CASE("[IAX-MEALY-06] reset re-seeds multi-state initial memory"
 		* doctest::skip(!ltlsynt_available())) {
@@ -237,7 +237,7 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 		CHECK(s2_r.value() == s1);
 	}
 
-	// IN-N2: the LTL aux state bits (o__ltl_ms*) are encoding artefacts;
+	// The LTL aux state bits (o__ltl_ms*) are encoding artefacts;
 	// they must not be registered as console output streams nor appear in
 	// a step's output map. Taking 0 and 1 in turn forever needs two states.
 	TEST_CASE("[IAX-MEALY-07] aux state bits are not output streams"
@@ -657,7 +657,7 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 		REQUIRE(results_3_r.value().size() <= 3);
 	}
 
-	// IN-N11: make_interpreter pushed the multi-state Mealy initial-output
+	// make_interpreter pushed the multi-state Mealy initial-output
 	// part onto ubt_ctn with no matching original_spec entry, so the first
 	// update() on such an interpreter tripped the partition-size assert
 	// (Debug SIGABRT) and, in Release, paired parts with the wrong
@@ -690,7 +690,7 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 			auto [out, _] = sr.value();
 			CHECK(out.has_value());
 		} else if (accepted) {
-			// IN-N3: the synthesised automaton no longer describes
+			// The synthesised automaton no longer describes
 			// the running spec; introspection says so instead of
 			// showing a stale machine (reset() still re-seeds).
 			CHECK(i->strategy_stale());

@@ -2,9 +2,9 @@
 # as `cmake -P explicit_mock_tau.cmake <tau arguments>`): it answers a
 # `sat` with `%1: F`, and an `explicit` with a refusal on standard error and
 # a rewrite on standard output, which the checker must not take for a
-# refusal (sixth review). For a formula with o9 it answers `sat` twice,
-# which the checker must not take for one verdict (seventh review); with
-# o8 a verdict and another numbered line (eighth review).
+# refusal. For a formula with o9 it answers `sat` twice,
+# which the checker must not take for one verdict; with
+# o8 a verdict and another numbered line.
 set(_cmd "")
 math(EXPR _last "${CMAKE_ARGC} - 1")
 foreach(_i RANGE ${_last})

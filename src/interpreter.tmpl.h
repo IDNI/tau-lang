@@ -3220,7 +3220,7 @@ result<interpreter<node>> interpreter<node>::prepare_safety_clause(
 			sv_names, i.formula_time_point));
 		if (warmup)
 		{
-			// IN-N11: every ubt_ctn part needs its original_spec
+			// Every ubt_ctn part needs its original_spec
 			// entry; the warm-up part is never revised, so it has
 			// no representative.
 			i.ubt_ctn.push_back(htrefs{
@@ -10335,7 +10335,7 @@ result<typename interpreter<node>::update_plan>
 		// run, and the ones the clause brings, each solved in the first
 		// part and alternative that reads it.
 		std::vector<std::pair<htref, htref>> chosen = constants_;
-		// IN-N11: the two partitions are parallel by construction
+		// The two partitions are parallel by construction
 		// (make_interpreter pairs every ubt_ctn entry, including the
 		// Mealy initial-output part). Keep the check loud in both
 		// builds -- a mismatch would silently pair parts with the
@@ -10367,7 +10367,7 @@ result<typename interpreter<node>::update_plan>
 			// A part with no representative has no output stream
 			// (or uninterpreted constant) to revise: it is an
 			// input-only constraint, or the Mealy initial-output
-			// part make_interpreter adds (IN-N11); it never merges
+			// part make_interpreter adds; it never merges
 			// and never receives an update.
 			if (!current_spec[i].second) continue;
 			for (size_t j = i+1; j < current_spec.size(); ++j) {
@@ -14035,7 +14035,7 @@ result<bool> interpreter<node>::update(tref update) {
 	else for (const part_steps& p : part_steps_)
 		formula_time_point = std::max(formula_time_point, p.whole_from);
 	sync_goal_records();
-	// IN-N3: the synthesised strategy (if any) described the spec
+	// The synthesised strategy (if any) described the spec
 	// before this revision; keep it for reset()'s re-seeding, but mark
 	// it stale for the introspection API.
 	if (cached_solution) cached_solution_stale_ = true;
@@ -15444,7 +15444,7 @@ result<size_t> interpreter<node>::current_state() const {
 		const std::string& name = get_var_name<node>(trimmed);
 		auto it = std::ranges::find(bits, name);
 		if (it == bits.end()) continue;
-		// IN-N12: not every memory entry matching the aux-name
+		// Not every memory entry matching the aux-name
 		// pattern is a position-carrying io_var -- get_io_time_point
 		// indexes [1][0] unguarded and aborts on any other shape, so
 		// verify it first.

@@ -49,7 +49,7 @@
 namespace idni::tau_lang {
 
 // Measurement matrix behind the defaults below (devel 254996f6, release
-// build, hephaestus, 2026-11-13; ctest -j 1, median of three rounds; a
+// build, 2026-11-13; ctest -j 1, median of three rounds; a
 // cell that hit a cap in its first round ran once). W1 = the satisfiability
 // suites: test_integration-satisfiability-bv, test_integration-satisfiability6
 // and test_integration-wff_normalization (the correctness canary). W2 =

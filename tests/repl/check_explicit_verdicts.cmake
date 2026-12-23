@@ -59,10 +59,10 @@ function(tau_rewrite out cmd)
 		endif()
 	endforeach()
 	# a refusal stands alone: a rewrite printed after it (the last line
-	# is then not the refusal) is no refusal (fifth review)
+	# is then not the refusal) is no refusal
 	# The two streams are read apart: a refusal on standard error and a
 	# rewrite on standard output are a refusal followed by a rewrite,
-	# whatever order they arrive in (sixth review).
+	# whatever order they arrive in.
 	set(_printed "")
 	string(REPLACE ";" "\;" _so "${_so}")
 	string(REPLACE "\n" ";" _solines "${_so}")

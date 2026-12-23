@@ -2268,11 +2268,9 @@ TEST_SUITE("hsb — joint LTL(hsb, bv) specs") {
 
 	// --- Input hsb, output bv: the constrained-decoding pattern ---
 
-	// Was skipped 2026-08-20 (ap-pwr merge) as a Release-only false negative
-	// (a bound variable leaked as free out of the sat check's normalization,
-	// traced to structurally identical quantifier scopes colliding in
-	// canonize_quantifier_ids). Re-enabled 2026-09-17: the whole suite passes
-	// in Release on devel; kept as the regression guard for that shape.
+	// Guards a shape in which a bound variable leaked as free out of the sat
+	// check's normalization: structurally identical quantifier scopes collided
+	// in canonize_quantifier_ids.
 TEST_CASE("G(i_embed:hsb!=bot -> o_tok:bv[8]!=0) constrained decoding REALIZABLE") {
 		gc_fixture gc;
 		CHECK(sat_or_fail(
@@ -3663,11 +3661,9 @@ TEST_SUITE("hsb — spec composition LTL(hsb) specs") {
 
 	// --- Mode A (joint LLM+spec): embed + token + admit ---
 
-	// Was skipped 2026-08-20 (ap-pwr merge) as a Release-only false negative
-	// (a bound variable leaked as free out of the sat check's normalization,
-	// traced to structurally identical quantifier scopes colliding in
-	// canonize_quantifier_ids). Re-enabled 2026-09-17: the whole suite passes
-	// in Release on devel; kept as the regression guard for that shape.
+	// Guards a shape in which a bound variable leaked as free out of the sat
+	// check's normalization: structurally identical quantifier scopes collided
+	// in canonize_quantifier_ids.
 TEST_CASE("Multi-clause joint: G(embed -> token!=0) && G(admit:hsb!=bot) REALIZABLE") {
 		gc_fixture gc;
 		CHECK(sat_or_fail(
