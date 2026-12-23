@@ -631,6 +631,22 @@ TEST_SUITE("cpp_codegen_program_desc") {
 
 	// ── a strategy whose atoms read earlier outputs ───────────────────────
 
+	// The solution of spec, whose reads before step 0 the solver chooses
+	// the values of. The entries of the api refuse such a statement, so
+	// it is read without them.
+	std::optional<ltl_aba_solution<node_t>> solved_from_history(
+		const std::string& spec)
+	{
+		io_context<node_t> ctx;
+		auto nso = get_nso_rr<node_t>(ctx, tau::get(spec).value_or(nullptr));
+		REQUIRE(nso.has_value());
+		auto fm = normalizer<node_t>(nso.value().main->get());
+		REQUIRE(fm.has_value());
+		auto sol = solve_ltl_aba<node_t>(fm.value());
+		REQUIRE(sol.has_value());
+		return sol.value();
+	}
+
 	TEST_CASE("build_program_desc: atoms over earlier outputs play the data game's Mealy view") {
 		// the abstraction's table chose o1[0] = 1 and broke the spec at
 		// step 2
@@ -640,13 +656,10 @@ TEST_SUITE("cpp_codegen_program_desc") {
 			"(always o2[t] = o1[t-1]) && (sometimes o1[t-2] = 1)." };
 		for (const char* spec : specs) {
 			CAPTURE(spec);
-			tref fm = parse_like_compile_spec(spec);
-			REQUIRE(fm != nullptr);
-			auto sol = solve_ltl_aba<node_t>(fm);
-			REQUIRE(sol.has_value());
-			REQUIRE(sol.value());
-			CHECK_FALSE(sol.value()->data_game);
-			auto d = build_program_desc<node_t>(*sol.value(), "earlier_output");
+			auto sol = solved_from_history(spec);
+			REQUIRE(sol);
+			CHECK_FALSE(sol->data_game);
+			auto d = build_program_desc<node_t>(*sol, "earlier_output");
 			REQUIRE(d.has_value());
 			CHECK(d->data_game);
 			std::ostringstream os;
@@ -659,19 +672,16 @@ TEST_SUITE("cpp_codegen_program_desc") {
 	}
 
 	TEST_CASE("build_program_desc: atoms over earlier outputs get a Mealy view whatever the retired bound") {
-		tref fm = parse_like_compile_spec(
+		auto sol = solved_from_history(
 			"always (o2[t]:bv[1] = o1[t-1]:bv[1] "
 			"&& o3[t]:bv[1] = o2[t-1]:bv[1] && o3[t-1]:bv[1] = 0).");
-		REQUIRE(fm != nullptr);
-		auto sol = solve_ltl_aba<node_t>(fm);
-		REQUIRE(sol.has_value());
-		REQUIRE(sol.value());
+		REQUIRE(sol);
 		// the retired option is 0 and has no effect: the codes-only game
 		// builds the view all the same
 		const size_t saved = data_game_mealy_max_states;
 		data_game_mealy_max_states = 0;
-		auto d = build_program_desc<node_t>(*sol.value(), "view_earlier");
-		auto played = playable_table_solution<node_t>(*sol.value());
+		auto d = build_program_desc<node_t>(*sol, "view_earlier");
+		auto played = playable_table_solution<node_t>(*sol);
 		data_game_mealy_max_states = saved;
 		REQUIRE(d.has_value());
 		CHECK(d->data_game);
@@ -726,6 +736,14 @@ TEST_SUITE("cpp_codegen_program_desc") {
 			"safety_pipeline");
 		CHECK(has(m, "program::run_spec("));
 		CHECK_FALSE(has(m, "program::run_table("));
+	}
+
+	TEST_CASE("compile_spec: atoms over earlier outputs are carried as a table") {
+		const std::string m = emitted_main(
+			"(always ([t > 0] -> o2[t] = o1[t-1])) "
+			"&& (sometimes o1[t] = 1).", "earlier_outputs");
+		CHECK(has(m, "t.from_start = true;"));
+		CHECK_FALSE(has(m, "program::run_spec("));
 	}
 
 	TEST_CASE("compile_spec: the data game's Mealy view is carried as a table") {
