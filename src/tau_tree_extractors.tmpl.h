@@ -2685,6 +2685,59 @@ result<bool> missing_temp_quants(tref fm) {
 	return missing_temp_quants_written_out<node>(expanded ? expanded : fm);
 }
 
+// The calls that bring no time t of their own: no definition such a call can
+// reach, by name, reads a stream at a relative step or holds a time constraint
+// outside every temporal operator. The check writes out the calls of formulas
+// whose expansion ends (expand_calls_for_check). The calls left mean their
+// bodies all the same: that of a function, as `o1[0] = k(1)` with `k(x) := x'`,
+// and that of a fixpoint, which has no finite text: with `h[n](x) := H (o1[t] =
+// x) && h[n-1](x)`, h(0) needs no more scope than H (o1[t] = 0) does. Every
+// definition of a name counts, those fm states and those of the session,
+// whichever is in force.
+template <NodeType node>
+struct timeless_calls {
+	using tau = tree<node>;
+	explicit timeless_calls(tref fm) {
+		auto add = [&](tref head, tref body) {
+			if (tref h = unwrap_to_ref<node>(head); h)
+				bodies[get_rr_sig<node>(h).name].push_back(body); };
+		for (tref d : tau::get(fm).select_all(is<node, tau::rec_relation>))
+			for (const auto& [head, body] : get_rec_relations<node>(d))
+				add(head->get(), body->get());
+		for (const auto& [head, body]
+			: definitions<node>::instance().get_sym_defs())
+				add(head->get(), body->get());
+	}
+	// Whether the call @p ref brings none, its arguments aside.
+	bool contains(tref ref) const {
+		std::set<size_t> seen;
+		std::vector<size_t> todo{ get_rr_sig<node>(ref).name };
+		while (!todo.empty()) {
+			const size_t name = todo.back();
+			todo.pop_back();
+			if (!seen.insert(name).second) continue;
+			auto it = bodies.find(name);
+			if (it == bodies.end()) return false;
+			for (tref body : it->second) {
+				bool open = false;
+				tau::get(body).find_top_until([&](tref n) {
+					const tau& t = tau::get(n);
+					if (t.is(tau::ref))
+						todo.push_back(get_rr_sig<node>(n).name);
+					open = t.is(tau::constraint)
+						|| (t.is(tau::variable)
+							&& reads_stream_at_relative_time<node>(n));
+					return open;
+				}, is_temporal_quantifier<node>);
+				if (open) return false;
+			}
+		}
+		return true;
+	}
+private:
+	std::map<size_t, trefs> bodies;
+};
+
 template <NodeType node>
 result<bool> missing_temp_quants_written_out(tref fm) {
 	result<bool> r;
@@ -2722,16 +2775,18 @@ result<bool> missing_temp_quants_written_out(tref fm) {
 	// all (`x = 0`, `all x (x = x)`), has the same value at every step, so it
 	// needs no scope of its own: it stands beside a temporal operator as it
 	// is. A data variable, free or bound, is one value and no function of the
-	// step. A part that reads a stream at a relative step, a time constraint,
-	// a call or a capture still needs a scope: a call can bring a relative
-	// read even into a fixed comparison.
-	auto fixed = [](tref n) {
+	// step. A part that reads a stream at a relative step, a time constraint
+	// or a capture still needs a scope, and so does a call that can bring a
+	// relative read, even into a fixed comparison (timeless_calls).
+	const timeless_calls<node> timeless(fm);
+	auto fixed = [&timeless](tref n) {
 		return !reads_stream_at_relative_time<node>(n)
-			&& !tau::get(n).find_top([](tref m) {
+			&& !tau::get(n).find_top([&timeless](tref m) {
 				const tau& m_t = tau::get(m);
+				// the calls in its arguments are asked, too
 				return is_temporal_quantifier<node>(m)
-					|| m_t.is(tau::constraint) || m_t.is(tau::ref)
-					|| m_t.is(tau::capture);
+					|| m_t.is(tau::constraint) || m_t.is(tau::capture)
+					|| (m_t.is(tau::ref) && !timeless.contains(m));
 			});
 	};
 	// asked of atoms only, so that each part is read once
