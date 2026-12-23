@@ -3,7 +3,8 @@
 // Spot subprocess backend: everything that shells out to ltlsynt, autfilt,
 // ltlfilt or ltl2tgba lives here. A generic LTL API over strings -- no tau tree
 // type crosses into this file, so it needs nothing from normalizer.h or
-// the pack, and an out-of-tree consumer can use it standalone.
+// the pack, and an out-of-tree consumer can use it with libTAU alone. The
+// implementation is spot.cpp.
 //
 // The exit-code convention of each tool is decided once, inside
 // `spawn_capture`, at the moment the exit code exists: no caller of the
@@ -230,7 +231,5 @@ result<std::vector<bool>> are_tautologies(
 bool available(int timeout_sec);
 
 } // namespace idni::tau_lang
-
-#include "backends/spot/spot.tmpl.h"
 
 #endif // __IDNI__TAU__BACKENDS__SPOT_H__

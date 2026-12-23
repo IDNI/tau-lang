@@ -1396,7 +1396,7 @@ tref existential_closure(tref n, bool close_constants = true) {
 // variables first. The two groups of outer existentials commute. Written
 // quantifiers remain inside both groups.
 template <NodeType node>
-static result<tref> normalize_existential_closure(tref fm) {
+result<tref> normalize_existential_closure(tref fm) {
 	using tau = tree<node>;
 	auto tau_constant = [](tref n) {
 		const auto& t = tau::get(n);
@@ -1449,7 +1449,7 @@ static result<tref> normalize_existential_closure(tref fm) {
 // outer universals commute. Otherwise, or where the projection keeps
 // anything else, the original question takes the ordinary path.
 template <NodeType node>
-static result<tref> normalize_universal_closure(tref fm) {
+result<tref> normalize_universal_closure(tref fm) {
 	using tau = tree<node>;
 	auto tau_constant = [](tref n) {
 		const auto& t = tau::get(n);

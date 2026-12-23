@@ -15,9 +15,9 @@
  * configured pack.
  *
  * They are split into their own dependency-free header so that they can be
- * read and written without the tau tree behind them: `tests/test_init.h`
- * defines every test binary's `main()` and is included before any tau header,
- * so it cannot pull in `boolean_algebras/bv/heuristics/bv_predicate_blasting.h`
+ * read and written without the tau tree behind them: `tests/test_main.cpp`
+ * defines every test binary's `main()` and includes no engine header, so it
+ * cannot pull in `boolean_algebras/bv/heuristics/bv_predicate_blasting.h`
  * -- it includes this file instead and applies the `TAU_*` environment
  * overrides before the first test runs. `bv_predicate_blasting.h` includes
  * this file too, so bv's own pass reads the same knobs core writes.
