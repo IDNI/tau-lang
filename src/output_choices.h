@@ -103,8 +103,8 @@ struct output_choices {
 		}
 		for (size_t k = updates.size(); k-- > 0; )
 			if (same(asks, updates[k])) {
-				updates.erase(updates.begin() + k);
-				said_at.erase(said_at.begin() + k);
+				erase_at(updates, k);
+				erase_at(said_at, k);
 			}
 		updates.push_back(std::move(asks));
 		said_at.push_back(at);
@@ -126,17 +126,33 @@ struct output_choices {
 		}
 	}
 
+	/// @brief Those of @p clauses that an update asks in the same words.
+	htrefs repeated(const htrefs& clauses) const {
+		htrefs asks = named(clauses);
+		std::erase_if(asks, [&](const htref& c) {
+			return std::ranges::none_of(updates, [&](const htrefs& u) {
+				return std::ranges::any_of(u, [&](const htref& d) {
+					return tau::subtree_equals(c->get(), d->get());
+				}); }); });
+		return asks;
+	}
+
 	/// @brief Notes that the update number @p at said @p clauses again, which
-	/// asked nothing new.
-	/// @return Whether an update asks just that.
+	/// asks nothing new of the outputs: those in the same words are as new as
+	/// it. What it says of a part of an older update stands beside that one, and
+	/// before the last, which goes on to hold all that was asked last.
+	/// @return Whether any of @p clauses was said before.
 	bool again(const htrefs& clauses, int_t at) {
-		const htrefs asks = named(clauses);
+		htrefs asks = repeated(clauses);
+		if (asks.empty()) return false;
 		for (size_t k = 0; k < updates.size(); ++k)
 			if (same(asks, updates[k])) {
 				said_at[k] = at;
 				return true;
 			}
-		return false;
+		updates.insert(updates.end() - 1, std::move(asks));
+		said_at.insert(said_at.end() - 1, at);
+		return true;
 	}
 
 	/// @brief The always body the updates stand for.

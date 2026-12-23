@@ -43,6 +43,14 @@ struct output_rule {
 	/// specification: the age of a rule where it meets those of other outputs.
 	int_t said_at = 0;
 
+	/// @brief The rule as a clause: `says` where `when` holds.
+	tref clause() const {
+		using tau = tree<node>;
+		return tau::get(when->get()).equals_T() ? says->get()
+			: tau::build_wff_or(tau::build_wff_neg(when->get()),
+				says->get());
+	}
+
 	/// @brief Whether @p other says the same, as it is written.
 	bool same_as(const output_rule& other) const {
 		return tree<node>::subtree_equals(when->get(), other.when->get())

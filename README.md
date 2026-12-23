@@ -6812,19 +6812,26 @@ there are outputs at every step that keep it. If there are none, no update is ap
 
 **What is played after updates.** Take a step with its inputs and its past, and the outputs that the
 statements tie together. The first specification allows some answers for them. Each update leaves
-those that it allows too, or, where there are none, all that it allows itself. Where several answers
-are left, an output stays as the older statements had it if it can.
+those that it allows too, or, where there are none, all that it allows itself. Where this leaves a
+choice, the run prefers the answer that keeps the older rules, the newer of them first.
 
 | the specification and the updates | what is played |
 |---|---|
-| `always` statements that leave every later step an answer, whatever was played before | exactly this, however the statements are worded |
+| `always` statements that leave every later step an answer, whatever was played before | exactly this, but for the two cases below |
 | `always` statements that can lead to a step without an answer | this among the answers after which the run can go on; the update looks ahead, which can take long |
 | `F` and other goals | the goals of the update are met, and older goals stay, one at a time in the order written, when they can still be met; the `always` statements are revised as above. This says nothing about how much of the old is kept, and may change |
-| outputs of type `tau`, statements about inputs alone, the option `revision-by-rules` off | this while an update ties no outputs that were apart: then the older of two statements can win. Outputs of a rule that gives way are all free, those the update does not name included |
+| outputs of type `tau`, statements about inputs alone, the option `revision-by-rules` off | mostly this: a statement that still fits can be lost, and the older of two can win. Outputs of a rule that gives way are all free, those the update does not name included |
 
-One exception to the first row: an update that asks nothing new, in other words than before, is not
-noted as newer. Where a later update ties outputs that had nothing to do with each other, an older
-statement can then win over it. Said in the same words it counts as new.
+The first row has two exceptions:
+
+- What an update says again counts as new when it is said in the same words. In other words it does
+  not. Where a later update ties outputs that had nothing to do with each other, an older statement
+  can then win over it.
+- A rule can read an earlier step of an output that has a choice. Then the run looks for a program
+  that keeps the update and every rule for good, and plays it if there is one. When a later update
+  ends that, a rule can be lost that nothing contradicts. With `o4[t]:bv[2] = 3` running, take the
+  updates `o1[t] != 0`, then `o4[t] = o1[t-1]`, which the program with `o1 = 3` keeps, then
+  `o1[t] != 3 && o1[t] != 2`: `o1` should be 1 from there on, and is 0 at some steps.
 
 The following steps are performed:
 

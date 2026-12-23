@@ -12226,6 +12226,119 @@ tref interpreter<node>::from_here_(tref fm) const {
 		});
 }
 
+/** @internal @copydoc interpreter::read_rules_ @endinternal */
+template <NodeType node>
+result<std::optional<output_rules_reader<node>>>
+	interpreter<node>::read_rules_(tref fm) const
+{
+	using tau = tree<node>;
+	result<std::optional<output_rules_reader<node>>> r;
+	if (!fm) return r.with_value(std::nullopt);
+	const trefs bodies = always_bodies_of<node>(fm);
+	if (bodies.empty()) return r.with_value(std::nullopt);
+	output_rules_reader<node> rules(
+		[this](tref asked) { return can_hold_from_here_(asked); },
+		[](const std::string& name) { return is_reserved_stream_name(name)
+			|| is_program_set_stream(name); }, time_point);
+	TAU_TRY(const bool made_of_rules, rules.with_choices(bodies.size() == 1
+		? bodies.front() : tau::build_wff_and(bodies)));
+	if (!made_of_rules) return r.with_value(std::nullopt);
+	return r.with_value(std::move(rules));
+}
+
+/** @internal @copydoc interpreter::renew_ages_ @endinternal */
+template <NodeType node>
+result<void> interpreter<node>::renew_ages_(
+	const output_rules_reader<node>& said, update_plan& plan) const
+{
+	using tau = tree<node>;
+	result<void> r;
+	const int_t said_now = updates_taken_ + 1;
+	auto said_again = [&](const std::string& name,
+		const output_rule<node>& rule)
+	{
+		const auto of = said.read.find(name);
+		return of != said.read.end() && std::ranges::any_of(
+			of->second.rules, [&](const auto& now) {
+				return now.same_as(rule); });
+	};
+	// what the update asks of a group of outputs, in the order in which
+	// plan_by_rules_ writes it down
+	auto asks_of = [&](const std::set<std::string>& names) {
+		htrefs asks;
+		for (const std::string& name : names)
+			if (auto of = said.read.find(name); of != said.read.end())
+				for (const auto& rule : of->second.rules)
+					asks.push_back(tau::geth(rule.clause()));
+		for (const auto& [about, cs] : said.choices)
+			if (names.contains(*about.begin()))
+				for (tref c : cs) asks.push_back(tau::geth(c));
+		return asks;
+	};
+	if (original_spec.size() != ubt_ctn.size()) return r.with_value();
+	for (const htrefs& part : plan.ubt_ctn) {
+		const auto k = running_part_of(part);
+		if (!k) continue;
+		if (const auto* of = rules_of_(part)) {
+			auto renewed = *of;
+			const std::string& name = get_var_name<node>(
+				of->stream->get());
+			bool again = false;
+			for (auto& rule : renewed.rules)
+				if (said_again(name, rule))
+					rule.said_at = said_now, again = true;
+			// a list the plan made has its numbers
+			if (again) plan.rule_parts.emplace(part.front()->get(),
+				std::make_shared<const output_rules<node>>(
+					std::move(renewed)));
+			continue;
+		}
+		if (const auto* of = choices_of_(part)) {
+			std::set<std::string> names;
+			for (const htref& o : of->outputs)
+				names.insert(of->name_of(o->get()));
+			auto renewed = *of;
+			if (renewed.again(asks_of(names), said_now))
+				plan.choice_parts.emplace(part.front()->get(),
+					std::make_shared<const output_choices<node>>(
+						std::move(renewed)));
+			continue;
+		}
+		// A part played by its text: its rules are read when an update
+		// revises them (plan_by_rules_), and the numbers wait until then.
+		const htrefs& alts = original_spec[*k].first;
+		if (alts.size() != 1 || std::ranges::none_of(output_names_of<node>(
+			alts.front()->get()), [&](const std::string& name) {
+				return said.speaks_of(name); })) continue;
+		TAU_TRY(const auto runs, read_rules_(from_here_(
+			alts.front()->get())));
+		if (!runs) continue;
+		part_age age = *k < part_ages_.size() ? part_ages_[*k] : part_age{};
+		auto renew = [&](htrefs clauses) {
+			if (clauses.empty()) return;
+			for (auto& [asked, at] : age.said_again)
+				if (output_choices<node>::same(asked, clauses)) {
+					at = said_now;
+					return;
+				}
+			age.said_again.emplace_back(std::move(clauses), said_now);
+		};
+		for (const auto& [name, of] : runs->read)
+			for (const auto& rule : of.rules)
+				if (said_again(name, rule))
+					renew({ tau::geth(rule.clause()) });
+		for (const auto& [names, cs] : runs->choices) {
+			htrefs clauses;
+			for (tref c : cs) clauses.push_back(tau::geth(c));
+			output_choices<node> of;
+			of.add(clauses, age.said_at);
+			renew(of.repeated(asks_of(names)));
+		}
+		plan.said_again.emplace(*k, std::move(age));
+	}
+	return r.with_value();
+}
+
 /** @internal @copydoc interpreter::plan_by_rules_ @endinternal */
 template <NodeType node>
 result<std::optional<typename interpreter<node>::update_plan>>
@@ -12242,23 +12355,10 @@ result<std::optional<typename interpreter<node>::update_plan>>
 			|| is_program_set_stream(name); };
 	using reader = output_rules_reader<node>;
 	auto from_here = [this](tref fm) { return from_here_(fm); };
-	// The rules of a specification of always statements; nullopt when it is
-	// not made of rules.
-	auto read = [&](tref fm) -> result<std::optional<reader>> {
-		result<std::optional<reader>> r;
-		if (!fm) return r.with_value(std::nullopt);
-		const trefs bodies = always_bodies_of<node>(fm);
-		if (bodies.empty()) return r.with_value(std::nullopt);
-		reader rules(satisfiable, reserved, time_point);
-		TAU_TRY(const bool made_of_rules, rules.with_choices(bodies.size() == 1
-			? bodies.front() : tau::build_wff_and(bodies)));
-		if (!made_of_rules) return r.with_value(std::nullopt);
-		return r.with_value(std::move(rules));
-	};
 	if (original_spec.size() != ubt_ctn.size())
 		return other_way("the parts are not those of the continuations");
 	const tref asked = from_here(update);
-	TAU_TRY(auto brought, read(asked));
+	TAU_TRY(auto brought, read_rules_(asked));
 	if (!brought) return other_way("it is not made of rules");
 	if (brought->read.empty() && brought->choices.empty())
 		return other_way("it speaks of no output");
@@ -12338,7 +12438,7 @@ result<std::optional<typename interpreter<node>::update_plan>>
 		tref runs_from_here = nullptr;
 		if (alts.size() == 1) {
 			runs_from_here = from_here(alts.front()->get());
-			TAU_TRY(runs, read(runs_from_here));
+			TAU_TRY(runs, read_rules_(runs_from_here));
 		}
 		// whatever a part that is not made of rules asks is over where the
 		// update gives each output it names a value at every step
@@ -12386,10 +12486,17 @@ result<std::optional<typename interpreter<node>::update_plan>>
 		taken[i] = true;
 		read_anew.push_back(tau::geth(runs_from_here));
 		// one that a revision made holds what several updates said: it is as
-		// new as the last of them can be
-		const int_t said = part_steps_of(i).revised ? updates_taken_ : 0;
+		// new as the last of them
+		const part_age age = i < part_ages_.size() ? part_ages_[i]
+			: part_age{};
+		auto said_at = [&](tref clause) {
+			for (const auto& [again, at] : age.said_again)
+				if (again.size() == 1 && tau::subtree_equals(
+					again.front()->get(), clause)) return at;
+			return age.said_at;
+		};
 		for (auto& [name, of] : runs->read) {
-			for (auto& rule : of.rules) rule.said_at = said;
+			for (auto& rule : of.rules) rule.said_at = said_at(rule.clause());
 			in_place[i].push_back(name);
 			reads(of.outputs_read);
 			if (!now.emplace(name, std::move(of)).second)
@@ -12400,7 +12507,9 @@ result<std::optional<typename interpreter<node>::update_plan>>
 				names.end());
 			htrefs clauses;
 			for (tref c : cs) clauses.push_back(tau::geth(c));
-			groups.emplace_back().add(clauses, said);
+			groups.emplace_back().add(clauses, age.said_at);
+			for (const auto& [again, at] : age.said_again)
+				groups.back().again(again, at);
 			reads(groups.back().outputs_read);
 		}
 	}
@@ -12430,8 +12539,6 @@ result<std::optional<typename interpreter<node>::update_plan>>
 	// new one last. Which outputs stand together decides nothing: revising
 	// two groups that share nothing as one gives the same.
 	std::map<std::string, size_t> in_group;
-	// What the update says again of a group, by the place of the group.
-	std::map<size_t, htrefs> said_again;
 	{
 		std::vector<std::set<std::string>> joined;
 		auto join = [&](std::set<std::string> names) {
@@ -12451,11 +12558,7 @@ result<std::optional<typename interpreter<node>::update_plan>>
 		}
 		for (const auto& [names, _] : brought->choices) join(names);
 		auto as_clause = [](const output_rule<node>& rule) {
-			return tau::geth(tau::get(rule.when->get()).equals_T()
-				? rule.says->get() : tau::build_wff_or(
-					tau::build_wff_neg(rule.when->get()),
-					rule.says->get()));
-		};
+			return tau::geth(rule.clause()); };
 		std::vector<output_choices<node>> next;
 		for (const auto& names : joined) {
 			output_choices<node> all;
@@ -12527,20 +12630,25 @@ result<std::optional<typename interpreter<node>::update_plan>>
 			for (const auto& [about, cs] : brought->choices)
 				if (names.contains(*about.begin()))
 					for (tref c : cs) asks.push_back(tau::geth(c));
-			// what is left always holds the last update, so one that this
-			// implies says nothing new, unless it brings an output
+			// what is left always holds the last update, also that of each
+			// group joined here, so one that these imply says nothing new,
+			// unless it brings an output
 			bool news = !asks.empty();
 			if (news && !new_output && !all.updates.empty()) {
-				TAU_TRY(news, satisfiable(tau::build_wff_and(
-					all.all_of(all.updates.back()),
+				tref held = all.all_of(all.updates.back());
+				for (const auto& g : groups)
+					if (names.contains(g.name_of(
+						g.outputs.front()->get())))
+							held = tau::build_wff_and(held, all.all_of(
+								all.named(g.updates.back())));
+				TAU_TRY(news, satisfiable(tau::build_wff_and(held,
 					tau::build_wff_neg(all.all_of(all.named(asks))))));
 			}
 			if (news && all.add(asks, said_now)) {
 				changed.insert(names.begin(), names.end());
 				if (before) give_way(names, before, asked_before,
 					all.all_of(all.updates.back()), false);
-			} else if (!asks.empty())
-				said_again.emplace(next.size(), std::move(asks));
+			} else if (!asks.empty()) all.again(asks, said_now);
 			for (const std::string& name : names)
 				in_group.emplace(name, next.size());
 			next.push_back(std::move(all));
@@ -12779,31 +12887,6 @@ result<std::optional<typename interpreter<node>::update_plan>>
 		{
 			parts.push_back(ubt_ctn[i]);
 			spec.push_back(original_spec[i]);
-			// what the update says again is as new as the update
-			const tref key = ubt_ctn[i].size() == 1
-				? ubt_ctn[i].front()->get() : nullptr;
-			if (const auto* of = rules_of_(ubt_ctn[i])) {
-				const auto said = brought->read.find(
-					get_var_name<node>(of->stream->get()));
-				if (said == brought->read.end()) continue;
-				auto renewed = *of;
-				for (auto& rule : renewed.rules)
-					if (std::ranges::any_of(said->second.rules,
-						[&](const auto& k) { return k.same_as(rule); }))
-							rule.said_at = said_now;
-				rule_parts.emplace(key, std::make_shared<
-					const output_rules<node>>(std::move(renewed)));
-			} else if (const auto* choice = choices_of_(ubt_ctn[i])) {
-				const auto g = in_group.find(choice->name_of(
-					choice->outputs.front()->get()));
-				if (g == in_group.end()) continue;
-				const auto asks = said_again.find(g->second);
-				if (asks == said_again.end()) continue;
-				auto renewed = *choice;
-				if (renewed.again(asks->second, said_now))
-					choice_parts.emplace(key, std::make_shared<
-						const output_choices<node>>(std::move(renewed)));
-			}
 			continue;
 		}
 		for (const std::string& name : in_place[i]) put(name);
@@ -12844,6 +12927,7 @@ result<std::optional<typename interpreter<node>::update_plan>>
 	plan.warm_up = back;
 	for (const auto& [k, v] : before)
 		plan.values_before.emplace_back(tau::geth(k), tau::geth(v));
+	TAU_TRY_VOID(renew_ages_(*brought, plan));
 	return r.with_value(std::optional<update_plan>(std::move(plan)));
 }
 
@@ -13679,6 +13763,16 @@ result<typename interpreter<node>::update_plan>
 		plan.warm_up = aw_warm_up;
 		for (const auto& [k, v] : values_before)
 			plan.values_before.emplace_back(tau::geth(k), tau::geth(v));
+		trefs at_every_step;
+		for (tref body : always_bodies_of<node>(clause))
+			at_every_step.push_back(build_wff_always<node>(body));
+		if (!at_every_step.empty()) {
+			TAU_TRY(const auto said, read_rules_(from_here_(
+				tau::build_wff_and(at_every_step))));
+			if (said) {
+				TAU_TRY_VOID(renew_ages_(*said, plan));
+			}
+		}
 		return r.with_assert_check_value(std::move(plan));
 	}
 	// An update whose disjuncts no single clause of the safety pipeline
@@ -17433,14 +17527,21 @@ result<bool> interpreter<node>::update(tref update) {
 	{
 		std::vector<int_t> starts;
 		std::vector<part_steps> steps;
+		std::vector<part_age> ages;
 		for (const htrefs& part : plan->ubt_ctn) {
 			const auto k = running_part_of(part);
+			auto& age = ages.emplace_back();
+			if (!k) age.said_at = updates_taken_ + 1;
+			else if (auto it = plan->said_again.find(*k);
+				it != plan->said_again.end()) age = std::move(it->second);
+			else if (*k < part_ages_.size()) age = part_ages_[*k];
 			starts.push_back(k ? part_goal_start(*k) : time_point);
 			steps.push_back(k ? part_steps_of(*k) : part_steps{
 				whole_from_of(part, plan->warm_up), true });
 		}
 		part_goal_start_ = std::move(starts);
 		part_steps_ = std::move(steps);
+		part_ages_ = std::move(ages);
 	}
 	// The registered parts the plan keeps stay registered; any other is
 	// taken back to its step-by-step executable where the plan holds its
@@ -20151,6 +20252,7 @@ result<void> interpreter<node>::reset() {
 				ubt_ctn = std::move(state.ubt_ctn);
 				// its parts are built anew, none played by a body
 				body_played_.clear();
+				part_ages_.clear();
 				written_rules_.clear();
 				later_rules_.reset();
 				far_runs_ = std::move(state.far_runs_);
