@@ -1984,7 +1984,7 @@ tref expansion_state(tref fm);
 // double negations and repeated operands of a chain, which the expansion
 // refuses as a cycle (apply_rules_until_repeat).
 template <NodeType node, typename defined_t>
-static bool calls_end_statically(tref e, const rewriter::rules& rules,
+bool calls_end_statically(tref e, const rewriter::rules& rules,
 	const defined_t& defined, bool& grows)
 {
 	using tau = tree<node>;
@@ -2268,7 +2268,7 @@ static tref expand_calls_statically(tref e, const rewriter::rules& rules,
 // the hooks off (the REPL's parse) keeps its arguments untyped, and no head
 // with an argument would match it.
 template <NodeType node>
-static tref type_call_arguments(tref n) {
+tref type_call_arguments(tref n) {
 	using tau = tree<node>;
 	if (!n || !tau::get(n).find_top(is<node, tau::ref_arg>)) return n;
 	auto type_argument = [](tref m) {
@@ -2286,7 +2286,7 @@ static tref type_call_arguments(tref n) {
 // @p nso_rr in a way that grows (calls_end_statically): with nothing folded
 // the expansion of such a recursion runs without end.
 template <NodeType node>
-static bool calls_recur_growing(const rr<node>& nso_rr) {
+bool calls_recur_growing(const rr<node>& nso_rr) {
 	using tau = tree<node>;
 	if (!nso_rr.main || nso_rr.rec_relations.empty()) return false;
 	std::set<size_t> names;
@@ -2379,7 +2379,7 @@ static void put_definition(rewriter::rules& rules, const rewriter::rule& rule,
 // set when such a definition command has a command after it, which the
 // caller then checks under both readings.
 template <NodeType node>
-static std::vector<rewriter::rules> definitions_in_force(
+std::vector<rewriter::rules> definitions_in_force(
 	const trefs& commands, bool line, bool refused, bool& replaces)
 {
 	using tau = tree<node>;
@@ -2454,7 +2454,7 @@ static std::vector<rewriter::rules> definitions_in_force(
 // set when two copies there would read differently, and fm or a text
 // written out has a temporal quantifier (the caller then refuses fm).
 template <NodeType node>
-static tref expand_calls_for_check(tref fm, bool& differ,
+tref expand_calls_for_check(tref fm, bool& differ,
 	[[maybe_unused]] bool scope, bool refused = false,
 	bool* replaces = nullptr)
 {
@@ -2665,11 +2665,11 @@ static tref scope_bare_conjuncts_for_check(tref fm);
 
 // missing_temp_quants of fm with its calls written out
 template <NodeType node>
-static result<bool> missing_temp_quants_written_out(tref fm);
+result<bool> missing_temp_quants_written_out(tref fm);
 
 // Whether @p n reads the hidden stream of the finite-trace guards.
 template <NodeType node>
-static bool reads_ltl_guard_stream(tref n) {
+bool reads_ltl_guard_stream(tref n) {
 	using tau = tree<node>;
 	return tau::get(n).find_top([](tref v) {
 		const auto& t = tau::get(v);
@@ -2684,7 +2684,7 @@ static bool reads_ltl_guard_stream(tref n) {
 // is T here, so a message names the user's comparison and not the guard.
 // No hook folds the T away with the operands beside it.
 template <NodeType node>
-static tref without_ltl_guards_for_message(tref fm) {
+tref without_ltl_guards_for_message(tref fm) {
 	using tau = tree<node>;
 	use_hooks_guard<node> hooks_off(false);
 	subtree_map<node, tref> m;
@@ -2723,7 +2723,7 @@ result<bool> missing_temp_quants(tref fm) {
 }
 
 template <NodeType node>
-static result<bool> missing_temp_quants_written_out(tref fm) {
+result<bool> missing_temp_quants_written_out(tref fm) {
 	result<bool> r;
 	using tau = tree<node>;
 	if (!tau::get(fm).find_top(is_temporal_quantifier<node>))
@@ -3007,7 +3007,7 @@ using call_definitions = std::vector<std::pair<tref, tref>>;
 // of a definition @p fm states counts as a caller (a command that defines
 // one).
 template <NodeType node>
-static call_definitions<node> called_definitions(tref fm,
+call_definitions<node> called_definitions(tref fm,
 	const call_definitions<node>& all)
 {
 	using tau = tree<node>;
@@ -3038,7 +3038,7 @@ static call_definitions<node> called_definitions(tref fm,
 
 // The definitions @p fm states (a specification) and the registered ones.
 template <NodeType node>
-static call_definitions<node> stated_and_registered_definitions(tref fm) {
+call_definitions<node> stated_and_registered_definitions(tref fm) {
 	using tau = tree<node>;
 	call_definitions<node> out;
 	for (tref d : tau::get(fm).select_all(is<node, tau::rec_relation>))
@@ -3434,7 +3434,7 @@ static tref with_definitions_in_force(tref s, const rewriter::rules& in_force)
 // (with_definitions_in_force). A definition command that may be refused is
 // read both run and refused (definitions_in_force).
 template <NodeType node>
-static result<bool> check_spec_time_written_out(tref fm,
+result<bool> check_spec_time_written_out(tref fm,
 	result<bool> (*check)(tref))
 {
 	using tau = tree<node>;
@@ -3704,7 +3704,7 @@ static tref past_reads_ahead(tref fm) {
 // operator (`o1[1] + 1 - 1 = o1[1]`) can still lose a fixed read there.
 // Comparisons inside a constant are data, not reads of the trace.
 template <NodeType node>
-static tref guard_reads_past_end(tref fm) {
+tref guard_reads_past_end(tref fm) {
 	using tau = tree<node>;
 	if (!fm) return fm;
 	use_hooks_guard<node> hooks_off(false);
@@ -3954,7 +3954,7 @@ inline std::set<std::string>& finite_trace_warned() {
 // guards: `[t >= k] && ...`, `[t > 0] -> ...` or `[t < k] || ...`
 // (the start-at-zero rule).
 template <NodeType node, typename R>
-static void warn_reads_outside_trace(tref fm, R& r, bool past_end,
+void warn_reads_outside_trace(tref fm, R& r, bool past_end,
 	bool lookbacks)
 {
 	using tau = tree<node>;
@@ -4118,7 +4118,7 @@ static std::pair<int_t, int_t> forward_reach(tref part) {
 // the end of a finite trace) keeps it, and so stays the variable that its
 // definition reads.
 template <NodeType node>
-static tref delay_part(tref part, int_t delta) {
+tref delay_part(tref part, int_t delta) {
 	using tau = tree<node>;
 	subtree_map<node, tref> m;
 	for (tref v : tau::get(part).select_top(is_child<node, tau::io_var>)) {
@@ -4163,7 +4163,7 @@ inline constexpr std::string_view run_time_variable = "t__run";
 // (run_time_variable), and the left operands get them as well, since the
 // reads there of the steps left out need not exist.
 template <NodeType node>
-static tref keep_past_ranges(tref part, int_t delta, const std::string& tvar,
+tref keep_past_ranges(tref part, int_t delta, const std::string& tvar,
 	bool of_run = false)
 {
 	using tau = tree<node>;
@@ -4264,7 +4264,7 @@ static tref first_relative_read(tref n) {
 // no relative stream, such as `F [t < 0]`, has its time constraints delayed
 // all the same.
 template <NodeType node>
-static tref anchor_at_now(tref part, size_t i, bool statement,
+tref anchor_at_now(tref part, size_t i, bool statement,
 	tref clause = nullptr)
 {
 	using tau = tree<node>;
@@ -4337,7 +4337,7 @@ static tref past_of_constant(tref past, tref clause) {
 // 0: the caller clears @p joint_always for a formula a command takes over
 // finite traces and one no decision takes on the line it is read on.
 template <NodeType node>
-static result<tref> shift_forward_references_of_wff(tref fm,
+result<tref> shift_forward_references_of_wff(tref fm,
 	bool joint_always = true)
 {
 	using tau = tree<node>;
@@ -5047,7 +5047,7 @@ static int_t zero_lookback(tref n) {
 // place of those before 0, it is open when it reads one, and else @p w as it
 // is.
 template <NodeType node>
-static zero_value zero_atom(tref w, int_t u, bool mark, bool positive,
+zero_value zero_atom(tref w, int_t u, bool mark, bool positive,
 	const step_missing* missing = nullptr)
 {
 	using tau = tree<node>;
@@ -5107,7 +5107,7 @@ static bool zero_constraint_holds(tref c, int_t u) {
 // `<-`, the branches of `?:` and a quantifier. Under `<->`, `^` and the
 // condition of `?:` it stays open. @p missing as in zero_atom.
 template <NodeType node>
-static zero_value zero_at(tref w, int_t u, bool mark = false,
+zero_value zero_at(tref w, int_t u, bool mark = false,
 	bool positive = true, const step_missing* missing = nullptr)
 {
 	using tau = tree<node>;
@@ -5282,7 +5282,7 @@ static tref decide_weak_lookbacks(tref fm, const step_missing& missing,
 
 // The refusal of the read before step 0 @p open, which decides @p statement.
 template <NodeType node>
-static result<tref> zero_open_read(tref statement, const zero_value& open) {
+result<tref> zero_open_read(tref statement, const zero_value& open) {
 	result<tref> r;
 	const tref read = open.read;
 	const int_t k = get_io_shift<node>(read);
@@ -5310,7 +5310,7 @@ static result<tref> zero_open_read(tref statement, const zero_value& open) {
 // neither G nor F (U, R, W, since, trigger, a quantifier). Only
 // start_reads_at_zero calls it, on a formula read over infinite traces.
 template <NodeType node>
-static tref zero_nnf(tref fm, bool negate) {
+tref zero_nnf(tref fm, bool negate) {
 	using tau = tree<node>;
 	auto as_is = [&]() { return negate ? tau::build_wff_neg(fm) : fm; };
 	if (!zero_has_temporal<node>(fm)) return as_is();
@@ -5799,7 +5799,7 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 // started at step 0 (start_reads_at_zero): its conjunctions and
 // disjunctions as they are, each other statement by zero_start_leaf.
 template <NodeType node>
-static result<tref> zero_start_statements(tref fm, int_t K, bool under_or,
+result<tref> zero_start_statements(tref fm, int_t K, bool under_or,
 	bool mark)
 {
 	using tau = tree<node>;
@@ -5837,7 +5837,7 @@ static result<tref> zero_start_statements(tref fm, int_t K, bool under_or,
 }
 
 template <NodeType node>
-static result<tref> start_reads_at_zero(tref fm,
+result<tref> start_reads_at_zero(tref fm,
 	const call_definitions<node>& stated, bool mark = false)
 {
 	using tau = tree<node>;

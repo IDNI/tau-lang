@@ -44,6 +44,12 @@ def strip_comments(s):
             while j < n and s[j] != '"':
                 j += 2 if s[j] == "\\" else 1
             out.append('""'); i = j + 1
+        elif c == "'" and not (out and out[-1][-1:].isalnum()):
+            # a character, such as '"'; after a digit it separates thousands
+            j = i + 1
+            while j < n and s[j] != "'":
+                j += 2 if s[j] == "\\" else 1
+            out.append("' '"); i = j + 1
         else:
             out.append(c); i += 1
     return "".join(out)
@@ -51,6 +57,7 @@ def strip_comments(s):
 def norm(sig):
     s = re.sub(r"\s+", " ", sig).strip()
     s = s.replace("test_node_t", "tau_pack::node_t")
+    s = s.replace("TAU_PACK_NODE", "idni::tau_lang::tau_pack::node_t")
     s = re.sub(r"\b(idni::)?tau_lang::", "", s)
     s = re.sub(r"\bidni::", "", s)
     s = re.sub(r"\bstruct ", "", s)
@@ -253,7 +260,7 @@ def check_lists(root):
               for m in [re.search(r"_(\d+)\.cpp$", f)] if m}
     libsig = {}
     if os.path.exists(lib):
-        rows = def_rows(lib, r"TAU_PACK_INST_CG|TAU_PACK_INST")
+        rows = def_rows(lib, r"TAU_PACK_INST_(?:HOT_ONE|HOT|CG|ONE|FULL)|TAU_PACK_INST")
         ids = []
         seen = {}
         for ln, mac, a in rows:

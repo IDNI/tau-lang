@@ -4409,7 +4409,7 @@ result<tref> formula_to_solve(tref fm) {
 // Derive coordinates before simplification, using the same types as the
 // command. In particular a free b in b=b still has a type when b=b folds.
 template <NodeType node>
-static result<subtree_map<node, tref>> solve_as_written(tref fm,
+result<subtree_map<node, tref>> solve_as_written(tref fm,
 	solver_mode mode, tref written, std::optional<size_t> default_type = {})
 {
 	return with_budget<node>([&] {

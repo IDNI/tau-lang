@@ -1,0 +1,185 @@
+# Quantifiers over Boolean functions
+
+Code: [`src/second_order/`](../../src/second_order). What the user writes is in
+the README, [Functions as variables](../../README.md#functions-as-variables).
+
+## What it does
+
+`ex` and `all` range over functions, not only over elements:
+
+```
+sat ex f all x f(x):sbf = x'        T    (f is the complement)
+n   ex f:bf[1]<sbf> (f(a) = 0 && f(b) = 1)      a^b' = 0, that is b = a'
+```
+
+A quantifier over functions is always eliminated: what is left is a formula
+about elements, and the rest of Tau goes on with it. Nothing is approximated.
+
+A *Boolean function* of k arguments over an algebra B is fixed by its 2^k values
+at the arguments 0 and 1, its **coefficients**:
+`f(x) = f(1) & x | f(0) & x'`. That one equation carries the whole method. It
+says that `ex f` is `ex` over 2^k elements, so it can always be eliminated, and
+the work is to do better than writing out 2^k elements.
+
+## How it is put together
+
+| file | job |
+|---|---|
+| `so_link` | brings a parsed formula into the form below, before types are inferred |
+| `so_tau` | translates a Tau tree into the small representation of `so_ir` and back; the values of `solve` |
+| `so_ir`, `so_ops` | terms and formulas over one algebra, substitution, the test "is this term 0" |
+| `so_eliminate` | the loop and the rules that remove a block of functions |
+| `so_prefix` | the rule for one equation under any order of `ex` and `all` |
+| `so_horn` | removes element variables where one step is exact in every algebra |
+| `so_letters` | an `sbf` variable that is applied (`f:sbf`, no number of arguments) |
+| `so_cegar` | what is left over a finite algebra, by a SAT solver |
+
+The way of a formula: `link_functions` when the text is read, type inference,
+then `eliminate_functions` inside `anti_prenex` after the operators are
+normalized and before any quantifier is pushed.
+
+The loop of `so_eliminate` first narrows the scope of `ex f`: it goes over `||`,
+leaves out the conjuncts without `f`, and splits conjuncts that share no
+function. Then it tries the rules, cheapest first, and starts again after each
+one that applies. The file header lists them. The central one is **naming**: each
+value `f(t)` becomes a new element `y`, and two values are tied by "where the
+arguments agree, the values agree". That needs one element for each application
+that occurs, not 2^k. When no rule applies, one bound variable is **opened** out
+of the arguments, `f(t(v)) = v & f(t(1)) | v' & f(t(0))`, and the rules are tried
+again. There are finitely many bound variables, and once none sits in an argument
+naming applies, so the loop ends.
+
+## Why it is done this way
+
+**Functions are Boolean functions, not arbitrary tables.** Over `bv[8]`,
+`f(0) = 0` makes `f({5}) = {7}` impossible, which surprises a reader who thinks of
+a lookup table. With arbitrary functions there would be no elimination: a formula
+that says "some function on an infinite algebra" is undecidable in general. With
+Boolean functions every formula is equivalent to one about elements.
+
+**The type of `f` in the tree is its base algebra B, and an application is a call
+`@bf(f, x, y)` of a reserved name.** `f` is the first argument, so renaming,
+substitution, free variables and type inference treat it as any variable and no
+pass had to learn about functions. The alternative was a Boolean algebra `bf` of
+its own in the pack. It does not fit: whether an algebra is atomless is a constant
+of its C++ type here, and `bf[2]<B>` is atomless exactly when B is; and
+`bf[1]<bf[1]<B>>` would need a C++ type for each depth of nesting. A nested
+function is flattened instead: `F(g)(z)` is a function of the arguments of both.
+
+**It runs before the push of anti-prenexing, not as a row of its table of
+types.** Anti-prenexing hands a method one clause, after it has split the formula.
+A function block split into clauses has its applications multiplied, and the rules
+that see one equation under its whole prefix would never see it. So the method
+gets the matrix whole, with its inner quantifiers.
+
+**The coefficients are written out last, not first.** 2^k new variables for one
+function is the general method and also the worst case. Most formulas that people
+write need none: in `ex f all x, y f(x,y) = x & y'` the function leaves without a
+single coefficient.
+
+**Rules that look right and are not.** Whoever adds a rule should know these.
+
+- "`ex f all x` is `all x ex y`" holds for one equation, and for a general formula
+  it is false. Over `bv[2]`, `all x ex y ((x = 0 || (y & x' = 0 && y != 0)) &&
+  (x != 1 || y != 1))` is true, and with `f(x)` for `y` and `ex f` in front it is
+  false: the choices of `y` for the four `x` do not form a Boolean function. With
+  equations and inequations mixed, the rule `inequations` states what is exact.
+- Naming a value *inside* a prefix is exact for a formula with one atom. With
+  more
+  atoms only values named in front of the whole prefix are right.
+- Building a function out of values is wrong for `sbf[k]`, whose coefficients are 0
+  or 1 only. Those functions go to their coefficients right after the first two
+  rules.
+- "This term is not identically 0" is not "this term is not 0". The zero test
+  answers yes, no or *open*, and no rule relies on an open answer.
+
+**One step works in every algebra when at most one inequation meets the variable.**
+`ex x (f = 0 && g != 0)` is `f(0) & f(1) = 0` and `f'(0) & g(0) | f'(1) & g(1) !=
+0`. Over an atomless algebra the same holds for any number of inequations, taken
+one by one. Over a finite one it does not: `x != 0 && x' != 0` has no solution
+over one bit, while each half has one. Formulas of the first kind are the *Horn*
+ones, and they are common, so `so_horn` looks for them at every step, also behind
+a spelling that hides them (one inequation that follows from another is dropped).
+A finite algebra then needs no solver for them.
+
+**What is left of a closed sentence over a finite algebra goes to a SAT solver, one bit
+at a time in the terms but not in the questions.** Over `bv[m]` every operation of a term acts on
+each bit alone, so a function is m tables of 2^k bits. The formula itself is not
+m independent questions: one quantifier chooses all bits of its variable at once,
+and `t != 0` joins them. So the sentence is played as one game: guess the
+functions, look for a counterexample, learn from it, guess again. The solver is the
+CaDiCaL that cvc5 already contains (MIT licence). A solver for quantified Boolean
+formulas would have been one more dependency, with a licence to check, for the
+same loop.
+
+**The solver has a budget and the answer does not.** The budget counts work and
+not time, so the same formula takes the same way on every machine. When it is
+spent, the coefficients are written out and the formula goes on. The budgets in
+`elimination_options` choose a method and never refuse a formula.
+
+**What is refused depends on the features of a formula, never on how hard it
+is.** At most 16 arguments, no streams of functions, no function given to a
+definition, no function shared by all steps (`ex f always ...`), only over Boolean
+algebras. None of these looks at a
+negation, at `ex` against `all`, or at what stands beside the quantifier. So
+whatever Tau accepts, it accepts under `!`, `&&` and `||` as well, and
+specifications with function quantifiers still form a Boolean algebra as values
+of type `tau`. A limit on the size of the coefficients once broke this: a formula
+could be accepted alone and refused in a conjunction.
+
+**A function is asked for with `ex` or `all`.** A free function variable is refused:
+`sat f(0) = 0` would mean "some f" and `valid f(0) = 0` "every f", and the text says
+neither.
+
+**`f < g` means less at every argument.** `f <= g` is `all x f(x) <= g(x)`, and
+`<` is read the same way, so it says more than `f <= g && f != g`. Functions with
+bitvector values are compared as unsigned numbers, as single values are.
+
+**`f:sbf` without a number is an element that can be applied.** Its letters `x1`,
+`x2`, ... are the arguments and other letters stay, which is what applying a
+written value `{x1 y}:sbf` does. So `f(0)` never holds the letter `x1`, and
+`ex f:sbf f(0) = a` says of `a` that it does not hold it. No formula without `f`
+says that, so this case is refused where a formula has to come back (free
+variables, streams) and accepted in closed formulas and in `solve`.
+
+## What must stay true
+
+- Every rule is an equivalence, in every algebra unless the header of
+  `so_eliminate.h` says otherwise. Each rule listed there has a flag in
+  `elimination_options`, so that a test can run it alone against the oracle.
+- Every binder of the representation introduces variables that no other binder
+  has. Substitution never captures because of this, and only this.
+- A function variable is never read as an element. It may hide in a term or an atom
+  the translation does not read (arithmetic, a cast, a call); such a block is left
+  to `expand_functions`, which writes the coefficients into the tree and is exact
+  in any context.
+- Passes that ask "is there a call left?" must exempt applications
+  (`is_application`), which are calls in the tree.
+- `solve` puts the functions it found back into the formula as written, reports an
+  internal error when that is false, and warns when it could not check it. Keep the check: it covers the
+  translation, which the tests of the engine never see.
+
+## What is missing
+
+- Past the first two rules `sbf[k]` always costs 2^k variables. From about eight
+  arguments on it is slow even for a question about two points, where `bf[k]` is fast.
+- Over a finite algebra the solver is asked first when a plan would name more than
+  16 values. That number is an estimate, not a measurement.
+- One function for all steps, streams whose values are functions, and functions given
+  to definitions.
+- Constraints that fall into the easy classes of propositional logic (two literals
+  per clause, parity) are not recognized. They go the general way.
+- The solver needs cvc5 and runs in builds for Linux. Other builds write the
+  coefficients out.
+
+## Where it is checked
+
+- `tests/unit/test_second_order.cpp`, `test_second_order_horn.cpp`,
+  `test_so_cegar.cpp`: each rule and the solver against a brute-force oracle over
+  algebras with one to a few atoms (`tests/unit/second_order_oracle.h`).
+- `tests/second_order_oracle/`: a second oracle, written apart from the code in
+  Python, that generates the `test_repl-second_order_independent_*` cases.
+- `test_repl-second_order.cmake`: the commands as a user types them.
+
+A rule that is wrong only over two atoms, or only with two functions, passes
+hand-made examples. Add a rule together with a random family for the oracle.

@@ -101,7 +101,7 @@ std::vector<std::string> read_lines(const std::string& path) {
 }
 
 // The answers of a correct ltlsynt to the probes tau makes before it trusts
-// one (ltlsynt_probes in src/backends/spot/spot.tmpl.h; only they pass -f).
+// one (ltlsynt_probes in src/backends/spot/spot.cpp; only they pass -f).
 const char* probe_answers =
 	"if [ \"$1\" = -f ]; then\n"
 	"  case \"$*\" in\n"

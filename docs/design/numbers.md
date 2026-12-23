@@ -1,0 +1,168 @@
+# Numbers: signed integers, floating point, and overflow
+
+Code: `src/boolean_algebras/bv/heuristics/bv_lowering.*` and `float_lowering.*`,
+`src/floating_point/`, `src/boolean_algebras/bv/float/`, `src/overflow_mode.h`,
+`src/rounding_mode.h`, `src/ba_types_inference_off.tmpl.h`. The user's view is in the
+README, [Bitvectors](../../README.md#bitvectors) with the sections after it.
+
+## One idea: three readings of the same bits
+
+`bv[n]`, `int[n]` and `float[e,p]` (with `e + p = n`) have the same values, the
+patterns of n bits, and they are the same Boolean algebra. They differ in how a
+pattern is *read* as a number:
+
+```
+sat {9}:bv[4] < {3}:bv[4]          F      1001 read as 9
+sat {-7}:int[4] < {3}:int[4]       T      1001 read as -7
+sat bits({1.0}:f32) = {#x3f800000}:bv[32]     T
+```
+
+`&`, `|`, `'` and `=` act on the bits in all three. The reading decides the arithmetic,
+the order, constants and printing, and casts.
+
+**Why not types of their own?** A float as a *value*, with one NaN, is the other
+possible design. Such a type has `2^n - 2^p + 3` values, which is no power of two, so it
+is no Boolean algebra of bits. It would need its own quantifier elimination, its own
+codes in the data game and conversions that are relations. With the bits as values
+all of that exists already. The price: the many NaN patterns are different elements,
+which `=` and `<` tell apart. Arithmetic treats them alike.
+
+## Signed integers
+
+**A signed operator is written with the unsigned ones when it is built.** Two's
+complement gives the same bits for `+`, `-`, `*`, `<<` and `=`. For the order, with
+`m = 2^(n-1)` and sums modulo `2^n`,
+
+    a < b (signed)   is   a + m < b + m (unsigned)
+
+and `min`, `max`, `>>`, wider casts, `/` and `%` are written out in a similar way
+(`bv_lowering.h` lists them). The other way was to teach a signed order to every
+engine: the bit blaster, predicate blasting, the finite sweep and the linear
+arithmetic of anti-prenexing, the data game, code generation. This way none of them
+has changed, and what they can do for unsigned numbers they do for signed ones.
+
+**What a node means is told by the types of its operands.** `<` over `int` operands is
+signed, over `bv` operands unsigned. A lowered node reaches its operands through casts
+to `bv[n]`, so it reads as unsigned, and lowering it again changes nothing. A pass that
+changed the meaning of `<` in place, and relied on having run once, would add `m`
+twice when a typed tree is typed again (a definition, a history entry, an update),
+and answer wrongly without a message.
+
+**It happens in the construction hooks**, so a comparison that an engine builds itself
+is signed too. The printer goes the other way (`raise_bv_readings`) and shows the signed
+operators where it knows the shape. A shape it does not know stays under its casts and
+reads back to the same formula.
+
+**Rounding is toward zero** for `/` and `%`, as in C, C++, Rust, Java and in the
+operators of SMT solvers. Python rounds down. `>>` copies the sign and rounds down.
+
+**A bare `1` is refused at `int` and `float`.** In a Boolean algebra `1` is the top, all
+bits one: 255 in `bv[8]`, -1 in `int[8]`, a NaN in a float. At `bv` this is an old trap.
+At the new types it cannot be written. On an *input stream* every decimal is the number
+it names, `1` included, since programs send decimals.
+
+## Floating point
+
+**One implementation of the operations, used three times.** `float_core.h` computes IEEE
+754 operations for every format, over a type of words it gets as a parameter:
+
+| words | used by |
+|---|---|
+| numbers (`float_words.h`) | constants, `run`, generated programs |
+| bits of a decision diagram (`float_circuits.h`) | the data game |
+| terms of the solver (`float_terms.h`) | questions to cvc5, as plain bitvector formulas |
+
+So the three cannot disagree, and the small formats, where every pair of values can be
+tried, test the code that also runs for `f32` and `f64`.
+
+*Why not cvc5's floating point?* By default it takes `f32` and `f64` only. Its option for
+other formats is marked experimental, and in a comparison with an exact reference it
+converted wrongly between some small formats (`float[4,4]` to `float[5,3]` turned 1.0 into
+0). *Why not the machine's?* Processors differ in the NaN they give, compilers may fuse
+`a*b + c`, and C leaves several cases undefined. A specification must have one answer
+on every machine.
+
+**Arithmetic gives one NaN.** IEEE 754 leaves the pattern open. An operation of Tau that
+computes a new number gives sign 0 and fraction `10...0`. There are no flags and no traps,
+since a specification has no place to look at them. `neg`, `abs` and `copysign` act on the
+sign bit, of a NaN too, and `min` and `max` return one of their operands as it is.
+
+**`=` is identity of the bits**, so `{0.0} = {-0.0}` is false and a NaN equals itself.
+Replacing equals by equals has to be sound; every normal form rests on it. C's `==` is
+`feq`.
+
+**`<` is the total order of IEEE 754**, and C's comparisons have names (`flt`, `fle`, ...).
+With C's `<`, `x >= y` would not be `!(x < y)` when a NaN is involved, and every rewriting
+of an order would need an exception. The total order is an unsigned order of the bits
+after a simple change, so comparisons, classes (`isnan`) and signs never need a float
+circuit.
+
+**An operation that rounds is a call that no engine looks into.** It stands in the tree as
+`bf_float_op` under a cast. A float `+` left as `+` would be read by the bitvector
+engines as a sum modulo `2^n`, and be wrong without a message. The node holds the
+operation, the formats and the rounding mode, so a tree means the same wherever it is
+used.
+
+**Rounding is a directive** (`rounding up`), as `overflow` is, and is fixed when a formula is
+typed. A decimal constant is always rounded to nearest, so that a printed value reads back
+as itself under every mode.
+
+**Formats** have 3 to 15 exponent bits and a precision of 2 to 113, at most
+`2^(e-1) - 1`. Outside that bound a format is degenerate: the square root of a number can
+be subnormal, and solvers were found to be wrong there. `exp`, `sin` and the like are left
+out: libraries round them differently, so there is no one answer.
+
+## Overflow
+
+`overflow on` wraps at the declared width. `overflow off` makes the width part of the
+type: a sum is one bit wider than its widest operand, and bits are dropped only by a cast
+that is written.
+
+**The question behind every rule is: when does the formula have a model over the
+integers?** `x - y` can be negative, so under `overflow off` it is an `int`. `x / 0` has
+no value, so an atom that holds it is false. `x << y` has no fixed width, so a shift
+takes a written number only (`>>` too).
+
+**It is a directive of the text and not an option of the tool**, since it changes what the
+specification means. It must travel with the specification and not with the command
+line. A typed tree holds its widths and no mode.
+
+The older option `bv-widening` computes the arithmetic of an atom at a sufficient width
+and cuts the result once. The two do not combine, and `overflow off` is the one to
+extend.
+
+## What must stay true
+
+- An operator that depends on the reading never reaches an engine over `int` or `float`
+  operands. A new operator needs its lowering, its way back for the printer, and a row
+  in the width table of `overflow off`.
+- Lowering is idempotent.
+- The operators the lowering adds carry the exact mark (`ext`), so that `bv-widening`
+  does not widen them a second time.
+- No machine floating point in anything a specification can observe, reading and
+  printing included.
+- `anti_prenex` treats a cast as something it cannot look into. An `int` variable is
+  therefore shown to it as a `bv` variable for the length of a question
+  (`bv_carrier_view`, `bv_written_view`).
+
+## What is missing
+
+- `overflow on` is still the default. The plan is `overflow off`, and
+  `overflow_on_by_default` marks the one place to change.
+- A function cannot do arithmetic under `overflow off`: its one type would have to hold
+  the result and the arguments. A predicate can.
+- The product, quotient or square root of two unknown floats is a circuit with a
+  multiplier. In the data game that is out of reach from about 16 bits on, so a goal over
+  `f32` streams that needs one may take very long.
+- A quantifier alternation *through* float arithmetic (`all x ex y (y + y = x)`) is hard
+  already at 16 bits. Quantifiers over comparisons alone are quick.
+- A printed result does not say under which rounding its operations stand.
+
+## Where it is checked
+
+- `tests/numeric_oracle/`: `ieee_ref.py` computes every operation on exact fractions, with
+  no floating point. It generates the tables of `test_float_core.cpp` and the
+  `test_repl-numeric_independent_*` cases. **A solver is never the reference**: cvc5 and
+  z3 were each found wrong on some small format.
+- `test_bv_lowering.cpp`, `test_float_lowering.cpp`, `test_float_terms.cpp` in
+  `src/boolean_algebras/bv/tests/`.

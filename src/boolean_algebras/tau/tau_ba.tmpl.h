@@ -170,7 +170,7 @@ static bool is_expression(const tau_ba<BAs...>& x) {
 // by the tree would outlive a redefinition: the same query would answer
 // differently after other commands (determinism).
 template <typename node>
-static bool reads_definitions(tref t) {
+bool reads_definitions(tref t) {
 	using tau = tree<node>;
 	if (!t) return false;
 	if (tau::get(t).find_top(is<node, tau::ref>)) return true;
@@ -198,7 +198,7 @@ static result<tau_ba<BAs...>> value_of_term(tref t,
 // literal is read with its definitions applied, since a definition can
 // read an input (`p(x) := G(i1[t] = x)`).
 template <typename... BAs>
-static bool reads_input(tref t) {
+bool reads_input(tref t) {
 	using node = typename tau_ba<BAs...>::node;
 	using tau = tree<node>;
 	if (!t) return false;
@@ -234,7 +234,7 @@ static tau_ba<BAs...> marked_written_relative(const tau_ba<BAs...>& x,
 }
 
 template <typename... BAs>
-static bool decision_awaits_inputs(const tau_ba<BAs...>& x, bool of_one,
+bool decision_awaits_inputs(const tau_ba<BAs...>& x, bool of_one,
 	bool* failed = nullptr);
 
 // Whether the decisions of @p x go through its compiled set expression
@@ -421,7 +421,7 @@ static std::optional<size_t> complements_per_intersection(
 // waits for the next boundary), the answer is false, and @p failed, when
 // given, is set.
 template <typename... BAs>
-static bool decision_awaits_inputs(const tau_ba<BAs...>& x, bool of_one,
+bool decision_awaits_inputs(const tau_ba<BAs...>& x, bool of_one,
 	bool* failed)
 {
 	using node = typename tau_ba<BAs...>::node;
@@ -556,7 +556,7 @@ static rewriter::rules definitions_of(const tau_ba<BAs...>& x,
 
 // @p t with the name of every call listed in @p names replaced.
 template <typename node>
-static tref rename_calls(tref t, const std::map<call_key, std::string>& names,
+tref rename_calls(tref t, const std::map<call_key, std::string>& names,
 	std::unordered_map<tref, tref>& memo)
 {
 	using tau = tree<node>;
@@ -846,7 +846,7 @@ namespace tau_ba_detail {
  */
 template <typename... BAs>
 requires BAsPack<BAs...>
-static result<tref> main_with_own_starts(tref t) {
+result<tref> main_with_own_starts(tref t) {
 	using node = typename tau_ba<BAs...>::node;
 	using expr = program_set_expr<node>;
 	result<tref> r;
@@ -921,7 +921,7 @@ static result<tref> main_with_own_starts(tref t) {
  * @endinternal
  */
 template <typename node>
-static void meet_own_starts(tref& lhs, tref& rhs) {
+void meet_own_starts(tref& lhs, tref& rhs) {
 	if (!lhs || !rhs
 		|| !(reads_relative_offset<node>(lhs)
 			|| reads_relative_offset<node>(rhs))) return;
@@ -1311,7 +1311,7 @@ static bool refers_to_absolute_time(tref unit) {
 // -1 = not applicable (fall back), 0 = unrealizable, 1 = realizable. A group whose
 // decision fails gives no value and its report; the failure is not cached.
 template <typename node>
-static result<int> factored_tau_realizable(tref fm) {
+result<int> factored_tau_realizable(tref fm) {
 	using tau = tree<node>;
 	result<int> r;
 	trefs units;
@@ -1410,7 +1410,7 @@ static result<int> factored_tau_realizable(tref fm) {
 // -1 = not applicable, 0 = not valid, 1 = valid. A unit whose decision fails
 // gives no value and its report; the failure is not cached.
 template <typename node>
-static result<int> factored_tau_valid(tref fm) {
+result<int> factored_tau_valid(tref fm) {
 	using tau = tree<node>;
 	result<int> r;
 	trefs units;
@@ -1482,7 +1482,7 @@ struct floating_literals_scope {
 // redefinition and would answer from the old body.
 template <typename... BAs>
 requires BAsPack<BAs...>
-static result<bool> term_is_zero(tref key) {
+result<bool> term_is_zero(tref key) {
 	using node = typename tau_ba<BAs...>::node;
 	using cache_t = subtree_unordered_map<node, bool>;
 	static cache_t& cache = tree<node>::template create_cache<cache_t>();
@@ -1528,7 +1528,7 @@ static bool element_reads_uconst(const tau_ba<BAs...>& x);
 /// ask in loops), and it reads no stream, so its answer is the same each
 /// time.
 template <typename node>
-static result<tref> decided_condition(tref cond) {
+result<tref> decided_condition(tref cond) {
 	using tau = tree<node>;
 	result<tref> r;
 	if (tau::get(cond).equals_T() || tau::get(cond).equals_F())
@@ -1568,7 +1568,7 @@ static result<tref> decided_condition(tref cond) {
 // parts as written, like `x & x'`. One memo per routing, as for the
 // decisions below.
 template <typename... BAs>
-static result<bool> run_normalizes_to(const tau_ba<BAs...>& x, bool one) {
+result<bool> run_normalizes_to(const tau_ba<BAs...>& x, bool one) {
 	using node = typename tau_ba<BAs...>::node;
 	using tau = tree<node>;
 	using cache_t = subtree_unordered_map<node, bool>;
@@ -1765,7 +1765,7 @@ static bool element_reads_uconst(const tau_ba<BAs...>& x);
 // Whether the tree @p t reads an uninterpreted constant, also through the
 // tau constants it holds.
 template <typename... BAs>
-static bool reads_uconst(tref t) {
+bool reads_uconst(tref t) {
 	using node = typename tau_ba<BAs...>::node;
 	using tau = tree<node>;
 	if (!t) return false;
@@ -1832,7 +1832,7 @@ static bool without_time(tref f) {
 // time read as that formula, an `always` of a conjunction as a conjunction
 // of `always`.
 template <typename node>
-static void time_conjuncts(tref f, trefs& out) {
+void time_conjuncts(tref f, trefs& out) {
 	using tau = tree<node>;
 	const auto& t = tau::get(f);
 	if (t.child_is(tau::wff_and)) {
@@ -2194,7 +2194,7 @@ static std::optional<std::vector<dense_order_cell<node>>> dense_order_cells(
 // Nullopt where no such condition is given: the traces are finite, which
 // the data game does not play, or the game gives no exact W.
 template <typename node>
-static result<std::optional<tref>> empty_for_rigid_constants(
+result<std::optional<tref>> empty_for_rigid_constants(
 	const program_set_expr<node>& expr, const subtree_map<node, tref>& values)
 {
 	using tau = tree<node>;
@@ -2254,7 +2254,7 @@ static result<std::optional<tref>> empty_for_rigid_constants(
 // condition on those left under which the set is then empty
 // (empty_for_rigid_constants); nullopt where that gives none.
 template <typename node>
-static result<std::optional<tref>> empty_at_values(
+result<std::optional<tref>> empty_at_values(
 	const program_set_expr<node>& expr, bool rigid_rest = false)
 {
 	using tau = tree<node>;
@@ -2940,7 +2940,7 @@ namespace tau_ba_detail {
 // every literal of its term, at any depth. A literal of an expression is a
 // specification of its own, and the guard must be free in each of them.
 template <typename... BAs>
-static void split_avoided(const tau_ba<BAs...>& x, trefs& avoid) {
+void split_avoided(const tau_ba<BAs...>& x, trefs& avoid) {
 	using node = typename tau_ba<BAs...>::node;
 	using tau = tree<node>;
 	if (tref m = expanded_main(x)) avoid.push_back(m);

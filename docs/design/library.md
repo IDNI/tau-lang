@@ -1,0 +1,131 @@
+# The engine inside another program
+
+Code: `src/api.h` (`take_step`, `query`, `clone`, `checkpoint_of`, `restore`,
+`last_update`, `set_console`), `src/interpreter.h` (`run_fixed` ... `run_streams`,
+`whole_or_nothing`), `src/global_limits.h` (`call_limits`, `cancel_token`),
+`bindings/python/`. The user's view is in the README, [The C++ API and language
+bindings](../../README.md#the-c-api-and-language-bindings).
+
+## The case it is built for
+
+A server runs a specification for months, takes rules from people it does not trust,
+and has several copies that must agree on every output. It needs more than "run this
+file":
+
+```python
+i = tau.get_interpreter("always (u[t] = i0[t] && o1[t]:bv[8] = i1[t]:bv[8]).").unwrap()
+i.query({"i0": "F.", "i1": 200})         # what would happen? nothing changes
+r = i.step({"i0": rule, "i1": 1}).unwrap()
+r.update.status, r.update.reason         # 'refused', 'unsat'
+r.missing                                # inputs the step needs; then no step was taken
+```
+
+What such a host cannot do itself is what the engine has to give: go back, ask without
+acting, know what became of a rule, stop a call, and get the same answer everywhere.
+
+## Why it is done this way
+
+**A run is a value.** The data of `interpreter` is sorted into groups by what changes it:
+what it was built with, what an update changes, what a step changes, what is computed
+from these, what lives for one call, and its streams. A clone copies the first five and
+has no streams. A member declared outside the groups does not compile, because the
+mistake to prevent is a new member that a copy forgets. The alternative, writing a run
+out as text and building it again, loses the history: a rule that reads `[t-1]` would
+start without it.
+
+**`query` is a step on a clone that is thrown away.** One code path answers "what would
+happen" and "do it", so the two cannot differ. Large things that never change, such as a
+solved game, are shared between copies. A strategy therefore keeps no position in
+itself: the player of a run holds its place and hands it in.
+
+**A step is taken whole or not at all.** An error, a limit, a cancelled call or a refused
+input leaves the run as it was (`whole_or_nothing`). Before, a failed step undid the
+memory and not the position of the strategy, so a second try could start from the wrong
+place. What a stream took in or gave out stays; a stream gives a repeated step the same
+value again.
+
+**A missing input is named, never filled in.** A default would make a wrong input look
+like a right one.
+
+**An update has a result**: `none`, `applied`, `unchanged`, `refused` with a reason. A host
+had to read `u = F` and guess. `unchanged` is said only when it was proved.
+
+**The library can be quiet.** With the console off the engine writes no message and no
+output to the standard streams of the process: messages go to the handler that the host
+sets, and nowhere without one. A library that writes to a pipe nobody reads stops its
+host. The Python module turns the console off when it is loaded and puts the messages
+into the report of the call; the C++ library starts with the console on, as the `tau`
+program uses it.
+
+**A question leaves nothing behind.** Streams get their types from the first specification
+that names them, and those types are kept for the process. A decision (`sat`,
+`unsat_core`, ...) and a build that fails run in a scope that puts the types back
+(`definitions_scope`). Without it, asking about one rule changed which rules were
+accepted later.
+
+**The bounds are the user's: time and memory.** No hidden bound ends a decision. One that
+turned into "unknown" would make the answer depend on the engine's version. Limits can be
+given per call, with a token that another thread can cancel. A call that is cancelled ends
+as one that reached a limit does.
+
+**A limit is thrown; everything else is returned.** It can be found inside a
+callback of the solver or deep in a tree walk, where a returned error would have to
+pass through code that cannot carry it. It never leaves an entry of `api`. Any other
+failure travels in `result<T>`, with a report.
+
+**A long solver question runs in a child process** when it has to be bounded
+(`bounded_call.h`), since cvc5 offers no way to stop a check that is running. Where no
+child can be started (WebAssembly, a library on Windows), or a model is needed and not a
+verdict, it is asked in the process in slices of growing length, and a cancellation
+waits for the end of a slice.
+
+**One call at a time.** The store of trees is shared by the process. The C++ API does not
+synchronize: a host with several threads has to let one call in at a time. The Python
+module does that itself, so that calls take turns, and releases Python's own lock while it
+waits and works, always in the order "release Python's lock, then take the engine's", or
+two threads could wait for each other.
+
+**The same outputs on every machine and in every session**, but for `nlang`, whose
+answers come from a language model outside.
+
+- Orders come from a hash of names and values that Tau computes itself. `std::hash`
+  differs between standard libraries, and hash order shows in printed output and in the
+  choice of the solver.
+- Budgets inside the engine count work, not time.
+- Names the engine makes for its hidden streams come from the run alone and not from
+  what the process did before.
+- Floating point is computed by Tau (see [numbers.md](numbers.md)).
+
+## What must stay true
+
+- A new member of `interpreter` goes into a group. A new `step_provider` implements
+  `clone()`; it is pure so that none can forget it. One that keeps a state between steps
+  must also override `place()`, and that the compiler does not ask for: without it a
+  failed step leaves the strategy moved.
+- A step works in place and is put back on failure. What it wrote to a stream before that
+  stays written, and a step that is taken again writes it again.
+- An entry of `api` that does work opens a budget (`with_budget`). One that answers a
+  question about a text, and a build that can fail, also open a `definitions_scope`. A
+  caller that uses the functions below `api` has to do both itself (`tau_lang_api.h`).
+- A live interpreter keeps its trees alive during a sweep (`live_registry`). Whoever holds
+  trees elsewhere uses `htref`.
+- A checkpoint belongs to one run and its clones. Any other is refused.
+
+## What is missing
+
+- Types are still shared by the process: a specification that is built types its streams
+  for the ones built after it, until `reset_definitions`.
+- A checkpoint lives in memory and cannot be written to a file.
+- A run that is revised often keeps replaced rules as alternatives that add nothing, so its
+  specification grows (see [revision.md](revision.md)).
+- An identifier that is only compared, such as a key, has to be a wide bitvector. There is
+  no type with nothing but equality.
+- What a copy of a run costs beside a step has not been measured.
+- `api.h` is not stable yet.
+
+## Where it is checked
+
+`tests/api/test_api-clone.cpp`, `-failed_step`, `-update_result`, `-cancel`,
+`-statements`, `-hidden_names`; `tests/bindings/python/test_clone.py`,
+`test_failed_step.py`. The expected answers of a clone or a restored run come from a
+fresh run that replays the same steps.
