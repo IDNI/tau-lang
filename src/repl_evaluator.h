@@ -641,10 +641,12 @@ private:
 	/// declared (adt_flatten_rewrite_io_def), so a spec skips its tree.
 	bool is_adt_io_def(tref d) const;
 
-	/// @brief Add @p main and the session's stored ADT types, recurrence
-	/// relations and streams to @p spec. A tuple-typed stream is left out:
-	/// its members were registered when it was declared. A definition in
-	/// @p main replaces the session's definition of the same head.
+	/// @brief Add @p main, the session's stored ADT types and streams, and
+	/// the stored recurrence relations @p main calls, directly or through
+	/// another, to @p spec. A tuple-typed stream is left out: its members
+	/// were registered when it was declared. A definition in @p main
+	/// replaces the session's definition of the same head, whatever the
+	/// types of the two (definitions_read_with).
 	/// @param gate Refuse a relation or stream that reject_unsupported_spec
 	/// refuses.
 	/// @return False when @p gate refused one, with the error printed.

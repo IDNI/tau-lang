@@ -41,3 +41,31 @@ add_repl_test(numeric_float_examples-closed
 add_repl_test(numeric_float_examples-steps
 	"realizable always (o1[t]:f32 = i1[t]:f32 + i2[t]:f32). realizable always (o1[t]:f32 > i1[t]:f32). realizable always (isfinite(i1[t]:f32) -> fgt(o1[t]:f32, i1[t]))"
 	"%[0-9]+: T[\r\n][^%]*%[0-9]+: F[\r\n][^%]*%[0-9]+: T[\r\n]" REQUIRES bv)
+
+# A test of floating-point values that is the whole body of a definition, its
+# fallback, or all a command is given: a formula there as in any other place.
+add_repl_test(numeric_float_examples-definition_that_is_a_test
+	"a(w:float[3,2]) := isnan(w). valid all w:float[3,2] (a(w) <-> isnan(w)). sat a({1.0}:float[3,2])"
+	"%[0-9]+: T[\r\n][^%]*%[0-9]+: F[\r\n]"
+	FAIL_REGEX "unresolved|Error|Assertion|Segmentation|UNKNOWN" REQUIRES bv)
+add_repl_test(numeric_float_examples-definition_that_is_a_test_of_two
+	"c(w:float[3,2], v:float[3,2]) := flt(w, v). sat c({1.0}:float[3,2], {2.0}:float[3,2]). sat c({2.0}:float[3,2], {1.0}:float[3,2])"
+	"%[0-9]+: T[\r\n][^%]*%[0-9]+: F[\r\n]"
+	FAIL_REGEX "unresolved|Error|Assertion|Segmentation|UNKNOWN" REQUIRES bv)
+add_repl_test(numeric_float_examples-definition_inside_a_command_that_is_a_test
+	"sat a(w:float[3,2]) := isnan(w). a({nan}:float[3,2])"
+	"%[0-9]+: T[\r\n]"
+	FAIL_REGEX "unresolved|Error|Assertion|Segmentation|UNKNOWN" REQUIRES bv)
+add_repl_test(numeric_float_examples-recurrence_that_starts_with_a_test
+	"p[0](w:float[3,2]) := isnan(w). p[n](w:float[3,2]) := !p[n-1](w). sat p[2]({nan}:float[3,2]). sat p[1]({nan}:float[3,2])"
+	"%[0-9]+: T[\r\n][^%]*%[0-9]+: F[\r\n]"
+	FAIL_REGEX "unresolved|Error|Assertion|Segmentation|UNKNOWN" REQUIRES bv)
+# p has no fixed point at 1.0: its value there is the fallback.
+add_repl_test(numeric_float_examples-fallback_that_is_a_test
+	"p[0](x:float[3,2]) := x = 0. p[n](x:float[3,2]) := !p[n-1](x). sat p({1.0}:float[3,2]) fallback isnan({nan}:float[3,2])"
+	"%[0-9]+: T[\r\n]"
+	FAIL_REGEX "unresolved|Error|Assertion|Segmentation|UNKNOWN" REQUIRES bv)
+add_repl_test(numeric_float_examples-stored_test_is_read_again
+	"isnan({nan}:float[3,2]). n %1 && T. sat %1"
+	"%1: (T|isnan[^\r\n]*)[\r\n][^%]*%[0-9]+: T[\r\n]"
+	FAIL_REGEX "unresolved|Error|Assertion|Segmentation|UNKNOWN" REQUIRES bv)

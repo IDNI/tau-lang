@@ -356,6 +356,7 @@ include(test_repl-numeric_independent_float_casts.cmake)
 include(test_repl-numeric_independent_float_time.cmake)
 include(test_repl-numeric_independent_float_eventually.cmake)
 include(test_repl-numeric_independent_float_examples.cmake)
+include(test_repl-numeric_types.cmake)
 
 # answers derived by hand, with the reason of each
 include(test_repl-examples_time.cmake)

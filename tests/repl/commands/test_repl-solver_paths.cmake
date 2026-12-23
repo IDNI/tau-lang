@@ -565,9 +565,20 @@ add_repl_test(solver_paths-bound_variable_not_read_as_assignment-control
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no solution" NO_TRACE REQUIRES bv)
 
 # No program sets its input, so `{i1[0]:bv[1] = 1}:tau` is 0, and nothing in
-# its form says so. With x this constant the inequality has no variable left,
-# and whether it holds is decided, not read off the form: it is false, and x
-# is 1.
+# its form says so. An equation is solvable when what is left without a
+# variable is 0, which is decided and not read off the form. The solution is 0
+# in either form.
+add_repl_test(solver_paths-tau_value_that_is_zero_leaves_a_solution
+	"solve x | {i1[0]:bv[1] = 1}:tau = 0"
+	"x := \\{ (F|always i1\\[0\\]:bv\\[1\\] = 1) \\}:tau"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no solution" NO_TRACE REQUIRES bv)
+# control: some program sets its output to 0
+add_repl_test(solver_paths-tau_value_that_is_not_zero_leaves_none
+	"solve x | {o1[0]:bv[1] = 0}:tau = 0"
+	"no solution"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|:=" NO_TRACE REQUIRES bv)
+# With x the first constant, which is 0, the inequality has no variable left
+# and is false: x is 1.
 add_repl_test(solver_paths-inequality_left_without_a_variable
 	"solve (x = {i1[0]:bv[1] = 1}:tau || x = 1) && x & {o1[0]:bv[1] = 0}:tau != 0"
 	"x := \\{ T \\}:tau"
@@ -587,3 +598,27 @@ add_repl_test(solver_paths-solution_under_a_quantifier
 	"solve ex z:tau (x = {i1[0]:bv[1] = 1}:tau <-> x & {i1[0]:bv[1] = o1[0]:bv[1]}:tau != x)"
 	"x := \\{ always i1\\[0\\]:bv\\[1\\] = o1\\[0\\]:bv\\[1\\] \\}:tau"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|i1\\[0\\]:bv\\[1\\] = 1 \\}|does not satisfy" NO_TRACE REQUIRES bv)
+# The solution is checked in a formula with a quantifier too. A variable
+# bound in it is not the solved one of the same name.
+add_repl_test(solver_paths-solution_checked_beside_a_binder_of_its_name
+	"solve (ex x:tau x = 1) && x = {o1[0]:bv[1] = 0}:tau"
+	"x := \\{ always o1\\[0\\]:bv\\[1\\] = 0 \\}:tau"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|does not satisfy" NO_TRACE REQUIRES bv)
+add_repl_test(solver_paths-solution_checked_beside_a_functional_binder_of_its_name
+	"solve (fex x:tau (x & y)) = {o1[0]:bv[1] = 0}:tau && x = 0:tau"
+	"x := \\{ F \\}:tau"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|does not satisfy" NO_TRACE REQUIRES bv)
+# A quantifier over numbers that stays undecided refutes no solution.
+add_repl_test(solver_paths-solution_checked_beside_arithmetic
+	"solve x = {o1[0]:bv[1] = 0}:tau && (ex z:bv[8] z * z = y:bv[8] && y != 0)"
+	"x := \\{ always o1\\[0\\]:bv\\[1\\] = 0 \\}:tau"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|does not satisfy" NO_TRACE REQUIRES bv)
+# lgrs too: this constant is 0, since no program sets its input, so x = 0 is
+# the solution, and there was none.
+add_repl_test(solver_paths-lgrs_over_a_constant_that_is_zero
+	"lgrs x | {i1[0]:bv[1] = 1}:tau = 0" "solution: \\{[^}]*x := "
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no solution" NO_TRACE REQUIRES bv)
+add_repl_test(solver_paths-control-lgrs_over_a_constant_that_is_not_zero
+	"lgrs x | {o1[0]:bv[1] = 1}:tau = 0" "no solution"
+	FAIL_REGEX "x := " NO_TRACE REQUIRES bv)
+

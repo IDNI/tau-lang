@@ -399,6 +399,18 @@ result<tref> lower_bv_readings(tref fm) {
 		return changed ? tau::get_raw(tau::get(x).value, ch.data(),
 			ch.size()) : x;
 	};
+	// A comparison that holds for every value, `x <= {127}` over int[8], or
+	// for none, folds to T or F as it is built, and its variables are gone
+	// before anyone reads the formula: `solve --max` gave x no value and
+	// `sat` did not refuse it as free. An atom over bv folds later, in the
+	// normal form, and so does this one: it is built once more without
+	// folding, which compares two numbers still.
+	auto compared = [](size_t nt, tref l, tref r) -> tref {
+		tref c = lower_int_comparison<node>(nt, l, r);
+		if (!tau::get(c).equals_T() && !tau::get(c).equals_F()) return c;
+		use_hooks_guard<node> hooks_off(false);
+		return lower_int_comparison<node>(nt, l, r);
+	};
 	auto f = [&](tref x) {
 		tref n = rebuild(x);
 		const auto& t = tau::get(n);
@@ -423,12 +435,9 @@ result<tref> lower_bv_readings(tref fm) {
 				return tau::trim_right_sibling(o.child(i)); };
 			if (o.is(tau::bf_interval))
 				n = tau::build_wff_and(
-					lower_int_comparison<node>(tau::bf_lteq, side(0),
-						side(1)),
-					lower_int_comparison<node>(tau::bf_lteq, side(1),
-						side(2)));
-			else n = lower_int_comparison<node>(o.value.nt, side(0),
-				side(1));
+					compared(tau::bf_lteq, side(0), side(1)),
+					compared(tau::bf_lteq, side(1), side(2)));
+			else n = compared(o.value.nt, side(0), side(1));
 		}
 		if (n != x) changes.insert_or_assign(x, n);
 		return true;
@@ -534,6 +543,16 @@ tref bv_written_view(tref fm, const subtree_map<node, tref>& written) {
 	// @p t: the Boolean operators give the same bits there, the ring operators
 	// those of int[n], and any other term is one under a cast. False when no
 	// variable of the type is met on the way.
+	// fex and fall join and meet the bits of the values of their body, and
+	// have the type of the variable they bind: so the body is read in that
+	// type together with its binder. With the binder alone changed,
+	// `fex b1:int[8] (bv[8]) b1+(bv[8]) y` was of two types and no reading of
+	// the result, not even as `%1`, was accepted.
+	auto binds_written = [&](const tau& o) -> size_t {
+		if (!is_functional_quantifier<node>(o.get())) return 0;
+		auto it = written.find(tau::trim_right_sibling(o.first()));
+		return it == written.end() ? 0
+			: tau::get(it->second).get_ba_type(); };
 	std::function<std::pair<tref, bool>(tref, size_t)> as_read =
 		[&](tref t, size_t type) -> std::pair<tref, bool>
 	{
@@ -545,6 +564,12 @@ tref bv_written_view(tref fm, const subtree_map<node, tref>& written) {
 			if (auto it = written.find(o.get()); it != written.end()
 				&& tau::get(it->second).get_ba_type() == type)
 				return { tau::get_typed(tau::bf, it->second, type), true };
+		if (binds_written(o) == type) {
+			const trefs ch{ written.find(tau::trim_right_sibling(
+				o.first()))->second, as_read(o.second(), type).first };
+			return { tau::get_typed(tau::bf, tau::get(
+				o.value.ba_retype(type), ch), type), true };
+		}
 		switch (o.value.nt) {
 		case tau::bf_and: case tau::bf_or: case tau::bf_xor:
 		case tau::bf_neg: case tau::bf_add: case tau::bf_sub:
@@ -583,6 +608,13 @@ tref bv_written_view(tref fm, const subtree_map<node, tref>& written) {
 					ts::type_of(x)));
 			return true;
 		}
+		if (t.is(tau::bf) && t.children_size() == 1)
+			if (const size_t type = binds_written(t[0]); type) {
+				changes.insert_or_assign(x, ts::cast(
+					bv_written_view<node>(as_read(x, type).first,
+						written), ts::type_of(x)));
+				return true;
+			}
 		if (t.is(tau::wff) && (t.child_is(tau::bf_eq)
 			|| t.child_is(tau::bf_neq))
 			&& is_bv_type_family<node>(ts::type_of(t[0].first()))

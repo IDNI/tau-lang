@@ -85,13 +85,13 @@ result<bool> minterm_is_zero(const tree<node>& product);
 
 /**
  * @internal
- * @brief Whether the reduced term @p t of a disequality `t != 0` is 0. A term
- * with a variable is 0 when it was reduced to 0, and so is a constant of every
- * algebra that has one form for each value. A constant of type tau is the set
- * of programs of a specification, and whether there is one is decided, not seen
- * in the form: `{i1[0]:bv[1] = 1}:tau` is 0, since no program sets its input.
- * Read off the form, a disequality that a value of x had left without a
- * variable was taken to hold.
+ * @brief Whether the reduced term @p t is 0. A term with a variable is 0 when
+ * it was reduced to 0, and so is a constant of every algebra that has one form
+ * for each value. A constant of type tau is the set of programs of a
+ * specification, and whether there is one is decided, not seen in the form:
+ * `{i1[0]:bv[1] = 1}:tau` is 0, since no program sets its input. Read off the
+ * form, `x | {i1[0]:bv[1] = 1}:tau = 0` had no solution, and an inequality
+ * that a value of x had made ground was taken to hold.
  * @return The report of the decision when it fails; never a guess.
  * @endinternal
  */
@@ -183,7 +183,8 @@ result<std::optional<solution<node>>> find_solution(equality eq,
 			<< LOG_FM(h) << ", residual g & h = " << LOG_FM(gh);
 
 		if (has_no_var(gh)) {
-			if (!tau::get(gh).equals_0()) {
+			TAU_TRY(bool consistent, reduced_is_zero<node>(gh));
+			if (!consistent) {
 				LOG_DEBUG << "Variable-free residual g & h is not 0, "
 					<< "the equation is unsat: " << LOG_FM(gh);
 				return r.with_value(std::nullopt);
@@ -2310,7 +2311,8 @@ result<std::optional<solution<node>>> solve_inequality_system(
 			continue;
 		}
 		TAU_TRY(auto g_dnf, bf_reduced_dnf<node>(g));
-		if (tau::get(g_dnf).equals_0()) {
+		TAU_TRY(bool zero, reduced_is_zero<node>(g_dnf));
+		if (zero) {
 			LOG_DEBUG << "Row is identically 0, the system is unsat: "
 				<< LOG_FM(g);
 			return r.with_value(std::nullopt);
@@ -2753,7 +2755,10 @@ result<solution<node>> solve_parameter_form(tref form,
 	for (tref p : parameters) {
 		if (values.contains(p)) continue;
 		const size_t type = find_ba_type<node>(p);
-		tref value = maximum ? tau::_1(type) : pack_zero_constant<node>(type);
+		tref value = options.mode != solver_mode::general
+				&& !pack_ends_order<node>(type)
+			? pack_order_end<node>(type, maximum)
+			: maximum ? tau::_1(type) : pack_zero_constant<node>(type);
 		values.emplace(p, value ? value : tau::_0(type));
 	}
 
@@ -2793,7 +2798,7 @@ result<solution<node>> solve_parameter_form(tref form,
 		tref b = tau::get(tau::bf, v);
 		if (model.contains(b)) continue;
 		size_t type = find_ba_type<node>(b);
-		model.emplace(b, maximum ? tau::_1(type) : tau::_0(type));
+		model.emplace(b, pack_order_end<node>(type, maximum));
 	}
 	trefs bounds;
 	for (const auto& [v, value] : model)
@@ -3368,10 +3373,9 @@ template <NodeType node>
 static tref solution_coordinate(const solution<node>& s, tref var,
 	solver_mode mode)
 {
-	using tau = tree<node>;
 	if (auto it = s.find(var); it != s.end()) return it->second;
 	const size_t type = find_ba_type<node>(var);
-	return mode == solver_mode::minimum ? tau::_0(type) : tau::_1(type);
+	return pack_order_end<node>(type, mode != solver_mode::minimum);
 }
 
 /**
@@ -3380,9 +3384,10 @@ static tref solution_coordinate(const solution<node>& s, tref var,
  * numeric order of a bitvector) for every `v` either assigns.
  *
  * A variable one of the two leaves unassigned is unconstrained there, so it
- * takes the value the mode gives such a variable: 0 in minimum mode, 1 in
- * maximum mode. A comparison the canonical reduction does not settle to T
- * counts as not below; a failed reduction is the error.
+ * takes the value the mode gives such a variable: the least of its type in
+ * minimum mode, the greatest in maximum mode (0 and 1 in a Boolean algebra).
+ * A comparison the canonical reduction does not settle to T counts as not
+ * below; a failed reduction is the error.
  */
 template <NodeType node>
 result<bool> solution_below(const solution<node>& a, const solution<node>& b,
@@ -3693,9 +3698,8 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 	auto with_folded = [&](solution<node> s) {
 		for (tref v : folded) {
 			const size_t t = find_ba_type<node>(v);
-			s.emplace(tau::get(tau::bf, v),
-				options.mode == solver_mode::maximum ? tau::_1(t)
-					: tau::_0(t));
+			s.emplace(tau::get(tau::bf, v), pack_order_end<node>(t,
+				options.mode == solver_mode::maximum));
 		}
 		return s;
 	};
@@ -4081,7 +4085,7 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 				tref b = tau::get(tau::bf, v);
 				if (best->contains(b) || point_coordinate(v)) continue;
 				const size_t t = find_ba_type<node>(v);
-				best->emplace(b, maximum ? tau::_1(t) : tau::_0(t));
+				best->emplace(b, pack_order_end<node>(t, maximum));
 			}
 			// the bounds the candidate sets, by group and in all
 			std::map<std::string, trefs> bounds;
@@ -4645,9 +4649,10 @@ result<solution<node>> solve_paths(tref form, solver_options options,
 						clause_solution.emplace(fv, pt);
 						continue;
 					}
-				if (options.mode == minimum)
-					clause_solution.emplace(fv, tau::_0(
-						find_ba_type<node>(fv)));
+				if (options.mode != solver_mode::general)
+					clause_solution.emplace(fv,
+						pack_order_end<node>(fv_type,
+							options.mode == maximum));
 				else clause_solution.emplace(fv, tau::_1(
 					find_ba_type<node>(fv)));
 			}
@@ -4683,8 +4688,8 @@ result<solution<node>> solve_paths(tref form, solver_options options,
  * @brief The formula that holds of the solutions of @p form strictly beyond
  * @p cand: every variable at least (maximum) or at most (minimum) its value
  * in @p cand, in the order of its type, and one of them different. A
- * variable @p cand leaves out takes the value of the mode: 1 in maximum
- * mode, 0 in minimum mode. Null when @p form has no free variable.
+ * variable @p cand leaves out takes the value of the mode: the greatest of
+ * its type in maximum mode, the least in minimum mode. Null when @p form has no free variable.
  *
  * A free capture is no variable of the answer, and is left free: bounding
  * it by a value of the candidate (the default of the mode) would hide a
@@ -4703,8 +4708,8 @@ tref beyond_solution(tref form, const solution<node>& cand, solver_mode mode) {
 		tref v = tau::get(tau::bf, fv);
 		if (values.contains(v)) continue;
 		const size_t type = find_ba_type<node>(v);
-		values.emplace(v, mode == solver_mode::maximum
-			? tau::_1(type) : tau::_0(type));
+		values.emplace(v, pack_order_end<node>(type,
+			mode == solver_mode::maximum));
 	}
 	if (values.empty()) return nullptr;
 	trefs bounds, differs;

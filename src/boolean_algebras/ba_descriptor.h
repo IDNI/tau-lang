@@ -720,6 +720,17 @@ concept ba_has_ends_order = ba_has_descriptor_v<Node, BA>
 			-> std::convertible_to<bool>; };
 
 /**
+ * @brief The least or the greatest value of a type whose bottom and top are
+ * not the ends of its order (ba_has_ends_order): `order_end(ba_type,
+ * greatest)`, nullptr when it has none. Optional.
+ */
+template <typename Node, typename BA>
+concept ba_has_order_end = ba_has_descriptor_v<Node, BA>
+	&& requires(size_t t, bool greatest) {
+		{ ba_descriptor<BA, Node>::order_end(t, greatest) }
+			-> std::convertible_to<tref>; };
+
+/**
  * @brief Whether arithmetic over a type of @p BA gives a value of that type
  * under `overflow off` too: `keeps_type(ba_type)`. Optional; absent means it
  * does not, and the width rule gives the result its type. A floating-point

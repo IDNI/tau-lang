@@ -42,6 +42,33 @@ add_repl_test(print_history-indenting "<:x>=0 && <:y>=0. sat !%" ": T"
 add_repl_test(print_history-free_variable_not_captured
 	"x:sbf = 1. n ex x:sbf (x = 0 && %1)" "%1: x:sbf = 1[\r\n].*%1: x:sbf = 1[\r\n]"
 	FAIL_REGEX "%2: F|%3:|rror")
+# Wherever the reference stands: at the left of a connective, in the middle,
+# or as the whole body of the quantifier. The binder took the variable of
+# the entry there, though not at the right of a connective, so that the
+# answer changed with the order of the operands.
+add_repl_test(print_history-not_captured_at_the_left
+	"x:sbf = 1. n ex x:sbf (%1 && x = 0)" "%2: x:sbf = 1[\r\n]")
+add_repl_test(print_history-not_captured_in_the_middle
+	"x:sbf = 1. n ex x:sbf (y:sbf = 0 && %1 && x = 0)"
+	"%2: (x:sbf = 1 && y:sbf = 0|y:sbf = 0 && x:sbf = 1)[\r\n]")
+add_repl_test(print_history-not_captured_as_the_whole_body
+	"x:sbf = 1. n all x:sbf (%1)" "%2: x:sbf = 1[\r\n]")
+# all x all y (%1) and all y all x (%1) both leave x and y free: only the
+# inner of the two quantifiers bound its variable
+add_repl_test(print_history-not_captured_by_nested_quantifiers
+	"x:sbf = 0 || y:sbf != 0. n (all x:sbf all y:sbf (%1)) <-> (%1)"
+	"%2: T[\r\n]" FAIL_REGEX "%2: F|%3:|rror")
+add_repl_test(print_history-not_captured_by_a_quantifier_of_two
+	"x:sbf = 0 || y:sbf != 0. n (all x:sbf, y:sbf (%1)) <-> (%1)"
+	"%2: T[\r\n]" FAIL_REGEX "%2: F|%3:|rror")
+# The command writes the same formula as the entry: the binder binds the
+# written one and leaves the entry free.
+add_repl_test(print_history-binder_beside_an_equal_formula
+	"x = 0. n ex x (x = 0 && !%1)" "%2: x != 0[\r\n]")
+# the entry's own quantifier over the same name is its own
+add_repl_test(print_history-entry_with_a_quantifier
+	"(ex x:sbf x = y:sbf) && x:sbf = 1. n ex x:sbf (%1 && x = 0)"
+	"%2: x:sbf = 1[\r\n]")
 # control: the binder still binds its own occurrences
 add_repl_test(print_history-binder_still_binds
 	"x:sbf = 1. sat ex x:sbf (x = 0 && x = 1)" "%2: F"

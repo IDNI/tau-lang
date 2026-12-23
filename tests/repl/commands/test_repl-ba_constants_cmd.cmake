@@ -535,10 +535,26 @@ add_repl_test(ba_qlt-minf_is_no_named_point
 add_repl_test(ba_qlt-one_point_interval_of_minf_advises_no_point
 	"n {[minf,minf]}:qlt = x:qlt" "A qlt constant holds one rational"
 	NO_TRACE FAIL_REGEX "write the point|%[0-9]+:|Assertion")
+# infinity is the infinity too, as in qint: `{infinity}:qlt` was a named point,
+# so the first line was T and the second `x = <:infinity>:qlt`.
+add_repl_test(ba_qlt-infinity_is_no_named_point
+	"sat {infinity}:qlt < {0}:qlt"
+	"An infinity is not a qlt singleton [(]value=infinity[)]"
+	NO_TRACE FAIL_REGEX "%[0-9]+:|Assertion")
+add_repl_test(ba_qlt-infinity_with_a_sign_is_no_point
+	"n {-infinity}:qlt = x:qlt"
+	"An infinity is not a qlt singleton [(]value=-infinity[)]"
+	NO_TRACE FAIL_REGEX "%[0-9]+:|Assertion")
+# Controls: a longer name is a named point, and between < and > every name is.
+add_repl_test(ba_qlt-control-a_name_that_begins_as_infinity_is_a_point
+	"sat {infinity1}:qlt < {0}:qlt" "%1: T")
+add_repl_test(ba_qlt-control-a_constant_called_infinity_is_a_point
+	"n x:qlt = <:infinity>:qlt" "%1: x = <:infinity>:qlt")
 # An interval or a union with an infinite end or part advised comparing the
 # point with the ends, but a comparison with `{inf}:qlt` is refused: the
 # refusal now says that an infinity is no rational, with the qint hint.
-foreach(_s "[inf,inf]" "[-inf,-inf]" "[0,+inf)" "(-inf,0]" "(0, inf) | 5" "[minf,0)")
+foreach(_s "[inf,inf]" "[-inf,-inf]" "[0,+inf)" "(-inf,0]" "(0, inf) | 5" "[minf,0)"
+		"[0,infinity)" "(-infinity,0]" "[infinity,infinity]")
 	string(MD5 _h "${_s}")
 	string(SUBSTRING "${_h}" 0 6 _h)
 	add_repl_test(ba_qlt-infinite_end_advises_no_comparison_${_h}
