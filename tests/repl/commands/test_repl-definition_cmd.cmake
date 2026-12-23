@@ -1163,6 +1163,65 @@ foreach(_case "plain|k(x:sbf):sbf := x'.|k(0:sbf)"
 		"%1: F" FAIL_REGEX "must be scoped|too open|%1: T|UNKNOWN|Error"
 		NO_TRACE REQUIRES ltlsynt)
 endforeach()
+# A start value given by a function, as a program states it: with types and
+# without, with the always first, through a predicate, as the start of a counter
+# that reads ahead or back, from an input, and in the definition's fallback.
+set(_start "start(x:bv[4]):bv[4] := x + {1}:bv[4].")
+foreach(_case
+	"bv|${_start} o1[0]:bv[4] = start({4}:bv[4]) && (G o9[t]:bv[4] = {0}:bv[4])|5"
+	"identity|k(x:bv[4]):bv[4] := x. o1[0]:bv[4] = k({4}:bv[4]) && (G o9[t]:bv[4] = {0}:bv[4])|4"
+	"untyped|k(x) := x'. o1[0] = k(0) && (G o9[t] = 0)|T"
+	"always_first|${_start} (always o9[t]:bv[4] = {0}:bv[4]) && o1[0]:bv[4] = start({4}:bv[4])|5"
+	"through_a_predicate|${_start} p(x:bv[4]) := o1[0]:bv[4] = start(x). p({4}:bv[4]) && (G o9[t]:bv[4] = {0}:bv[4])|5"
+	"beside_a_look_back|${_start} o1[0]:bv[4] = start({4}:bv[4]) && (G ([t > 0] -> o9[t]:bv[4] = o9[t-1]:bv[4]))|5"
+	"fallback|k[0](x:sbf):sbf := x. k[n](x:sbf):sbf := k[n-1](x). o1[0]:sbf = (k(1:sbf) fallback 0) && (G o9[t]:sbf = 0)|1"
+	"at_step_0_of_an_always|${_start} (G ([t = 0] -> o1[t]:bv[4] = start({4}:bv[4]))) && (G o9[t]:bv[4] = {0}:bv[4])|5")
+	string(REGEX MATCH "^([a-z_0-9]+)[|](.*)[|]([0-9T]+)$" _parts "${_case}")
+	set(_name "${CMAKE_MATCH_1}")
+	set(_spec "${CMAKE_MATCH_2}")
+	add_repl_test(definitions-start_value_by_a_function_${_name}
+		"run 2 steps ${_spec}" "o1\\[0\\] := ${CMAKE_MATCH_3}[\r\n]"
+		FAIL_REGEX "must be scoped|too open|Error" NO_TRACE REQUIRES ltlsynt)
+	add_repl_test(definitions-start_value_by_a_function_${_name}_sat
+		"sat ${_spec}" "%1: T"
+		FAIL_REGEX "must be scoped|too open|%1: F|UNKNOWN|Error" NO_TRACE REQUIRES ltlsynt)
+endforeach()
+add_repl_test(definitions-start_value_by_a_function_counter_that_reads_ahead
+	"run 3 steps ${_start} o1[0]:bv[4] = start({4}:bv[4]) && (G o1[t+1]:bv[4] = start(o1[t]:bv[4]))"
+	"o1\\[0\\] := 5.*o1\\[1\\] := 6.*o1\\[2\\] := 7"
+	FAIL_REGEX "must be scoped|too open|Error" NO_TRACE REQUIRES ltlsynt)
+add_repl_test(definitions-start_value_by_a_function_of_an_input
+	"sat ${_start} o1[0]:bv[4] = start(i1[0]:bv[4]) && (G o9[t]:bv[4] = {0}:bv[4])"
+	"%1: T" FAIL_REGEX "must be scoped|too open|%1: F|UNKNOWN|Error" NO_TRACE REQUIRES ltlsynt)
+# README, Functions, predicates: f over the values of a recurrence g
+add_repl_test(definitions-start_value_by_a_function_over_a_recurrence
+	"run 2 steps g[0](x:sbf):sbf := x. g[n](x:sbf):sbf := g[n-1](x). f[0](x:sbf):sbf := 0. f[n](x:sbf):sbf := g[n](1) & g[n](0)'. o1[0]:sbf = f(1:sbf)' && (G o9[t]:sbf = 0)"
+	"o1\\[0\\] := [01].*o9\\[0\\] := 0.*o9\\[1\\] := 0"
+	FAIL_REGEX "must be scoped|too open" NO_TRACE REQUIRES ltlsynt)
+# What reads a bare t stays refused, alone and beside a G: the function that
+# reads it, one that calls it, its recurrence at a fixed index and as a fixpoint,
+# one step back, a predicate, a time constraint, and a t in an argument.
+set(_q "q(x:sbf):sbf := o7[t]:sbf. r(x:sbf):sbf := q(x)'.")
+set(_qn "q[0](x:sbf):sbf := o7[t]:sbf. q[n](x:sbf):sbf := q[n-1](x).")
+foreach(_case "read|${_q} o8[0]:sbf = q(0:sbf)" "read_through_another|${_q} o8[0]:sbf = r(0:sbf)"
+	"fixed_index|${_qn} o8[0]:sbf = q[2](0:sbf)" "fixpoint|${_qn} o8[0]:sbf = q(0:sbf)"
+	"one_step_back|q(x:sbf):sbf := o7[t-1]:sbf. o8[0]:sbf = q(0:sbf)"
+	"argument|k(x:sbf):sbf := x'. o8[0]:sbf = k(o7[t]:sbf)"
+	"predicate|p(x:sbf) := o7[t]:sbf = x. p(0:sbf)"
+	"time_constraint|p(x:sbf) := [t = 0] && x = 0. p(0:sbf)")
+	string(FIND "${_case}" "|" _at)
+	string(SUBSTRING "${_case}" 0 ${_at} _name)
+	math(EXPR _at "${_at} + 1")
+	string(SUBSTRING "${_case}" ${_at} -1 _spec)
+	add_repl_test(definitions-call_of_a_bare_step_is_refused_${_name}
+		"sat ${_spec}" "too open|must be scoped" FAIL_REGEX "%1: [TF]" NO_TRACE)
+	add_repl_test(definitions-call_of_a_bare_step_is_refused_${_name}_beside_always
+		"sat ${_spec} && (G o9[t]:sbf = 0)" "too open|must be scoped"
+		FAIL_REGEX "%1: [TF]" NO_TRACE)
+	add_repl_test(definitions-call_of_a_bare_step_is_refused_${_name}_in_a_run
+		"run 2 steps ${_spec} && (G o9[t]:sbf = 0)" "too open|must be scoped"
+		FAIL_REGEX "o9\\[0\\] := " NO_TRACE)
+endforeach()
 # a function that reads a bare t is a bare t where it is called, in the
 # argument of another call, too
 foreach(_case "compared|o8[0]:sbf = q(0:sbf)" "in_an_argument|h(q(0:sbf))"
@@ -1185,3 +1244,135 @@ add_repl_test(definitions-recurrence_that_calls_a_bare_step_is_refused
 add_repl_test(definitions-recurrence_with_a_step_in_its_argument_is_refused
 	"sat h[0](x:sbf) := x = 0. h[n](x:sbf) := x = 0 && h[n-1](x). h(o7[t]:sbf) && (G o9[t]:sbf = 0)"
 	"too open|must be scoped" FAIL_REGEX "%1: [TF]" NO_TRACE)
+# A definition without an index that calls itself again under a temporal
+# operator, directly or through another one, grows without end written out: its
+# call beside a G is refused, not followed.
+foreach(_case "itself|p(x:sbf) := (H (o1[t]:sbf = x)) && G (p(x))."
+	"in_a_disjunction|p(x:sbf) := (G (o1[t]:sbf = x)) || G (p(x))."
+	"through_another|q(x:sbf) := G (p(x)). p(x:sbf) := (F (o1[t]:sbf = x)) && q(x).")
+	string(FIND "${_case}" "|" _at)
+	string(SUBSTRING "${_case}" 0 ${_at} _name)
+	math(EXPR _at "${_at} + 1")
+	string(SUBSTRING "${_case}" ${_at} -1 _def)
+	add_repl_test(definitions-recursion_under_time_is_refused_${_name}
+		"${_def} sat p(0:sbf) && G (o3[t]:sbf = 0)"
+		"must be scoped|unresolved|Error" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
+endforeach()
+# one with an index counts down to its first rule, and is followed
+add_repl_test(definitions-recurrence_under_time_is_followed
+	"sat h[0](x:sbf) := x = 0. h[n](x:sbf) := G (h[n-1](x) && o1[t]:sbf = 0). h(0:sbf) && G (o3[t]:sbf = 0)"
+	"%1: T" FAIL_REGEX "must be scoped|%1: F|UNKNOWN|Error" NO_TRACE REQUIRES ltlsynt)
+
+# The names of the builtin operations on numbers are not reserved: a definition
+# with the name and the number of arguments of a call is what the call means, in
+# a command and in a run, compared and standing alone.
+foreach(_name neg abs sqrt floor ceil trunc round rint bits frombits
+	isnan iszero signbit)
+	add_repl_test(definitions-own_function_named_${_name}
+		"n ${_name}(x:bv[8]):bv[8] := x + {3}:bv[8]. ${_name}({2}:bv[8]) = {5}:bv[8]"
+		"%1: T[\r\n]" FAIL_REGEX "%1: F|Error|takes|no arithmetic" NO_TRACE)
+	add_repl_test(definitions-own_function_named_${_name}_in_a_run
+		"run 2 steps ${_name}(x:sbf):sbf := x'. G o1[t]:sbf = ${_name}(0:sbf)"
+		"o1\\[0\\] := 1.*o1\\[1\\] := 1" FAIL_REGEX "Error|takes|no arithmetic"
+		NO_TRACE)
+endforeach()
+# the names of tests are read as predicates, too
+foreach(_name isnan iszero signbit)
+	add_repl_test(definitions-own_predicate_named_${_name}
+		"run 2 steps ${_name}(x:sbf) := o1[0]:sbf = x. ${_name}(1:sbf) && (G o2[t]:sbf = 0)"
+		"o1\\[0\\] := 1.*o2\\[0\\] := 0" FAIL_REGEX "Error|takes|must be scoped"
+		NO_TRACE REQUIRES ltlsynt)
+endforeach()
+# Where no definition has the name the builtin is meant: alone, in parentheses,
+# in solve and as the last command of a line. The value is what floating point
+# and int[n] say (README).
+foreach(_case "neg|neg({2}:bv[8])|bv[8]|254" "neg_int|neg({2}:int[8])|int[8]|-2"
+	"neg_float|neg({2.5}:f32)|f32|-2.5" "abs|abs({-3}:int[8])|int[8]|3"
+	"sqrt|sqrt({4.0}:f32)|f32|2.0" "floor|floor({2.5}:f32)|f32|2.0"
+	"ceil|ceil({2.5}:f32)|f32|3.0" "trunc|trunc({-2.5}:f32)|f32|-2.0"
+	"round|round({2.5}:f32)|f32|3.0" "rint|rint({2.5}:f32)|f32|2.0"
+	"rem|rem({5.0}:f32, {3.0}:f32)|f32|-1.0"
+	"copysign|copysign({1.0}:f32, {-2.0}:f32)|f32|-1.0"
+	"fma|fma({2.0}:f32, {3.0}:f32, {1.0}:f32)|f32|7.0"
+	"bits|bits({1.0}:f16):bv[16]|bv[16]|15360"
+	"frombits|frombits({15360}:bv[16]):f16|f16|1.0"
+	"neg_of_neg|neg(neg({2}:bv[8]))|bv[8]|2")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _call)
+	list(GET _case 2 _type)
+	list(GET _case 3 _value)
+	string(REPLACE "[" "\\[" _type_re "${_type}")
+	string(REPLACE "]" "\\]" _type_re "${_type_re}")
+	set(_value_re "[{] ${_value} [}]:${_type_re}")
+	add_repl_test(definitions-builtin_alone_${_name}
+		"n ${_call}" "%1: ${_value_re}" FAIL_REGEX "rror|failed|Invalid" NO_TRACE)
+	add_repl_test(definitions-builtin_alone_${_name}_in_parentheses
+		"n (${_call})" "%1: ${_value_re}" FAIL_REGEX "rror|failed|Invalid" NO_TRACE)
+	add_repl_test(definitions-builtin_alone_${_name}_last_on_a_line
+		"valid T. n ${_call}" "%1: T[\r\n].*%2: ${_value_re}"
+		FAIL_REGEX "rror|failed|Invalid" NO_TRACE)
+	add_repl_test(definitions-builtin_alone_${_name}_solved
+		"solve x:${_type} = ${_call}" "x := ${_value_re}"
+		FAIL_REGEX "rror|failed|Invalid|no solution" NO_TRACE)
+endforeach()
+# and a user's own of each name and number of arguments is, in the same places
+foreach(_case "neg|x|x|{2}" "abs|x|x|{2}" "sqrt|x|x|{2}" "floor|x|x|{2}" "ceil|x|x|{2}"
+	"trunc|x|x|{2}" "round|x|x|{2}" "rint|x|x|{2}" "bits|x|x|{2}" "frombits|x|x|{2}"
+	"rem|x,y|x + y|{1}:bv[8], {1}" "copysign|x,y|x + y|{1}:bv[8], {1}"
+	"fma|x,y,z|x + y + z|{1}:bv[8], {1}:bv[8], {0}")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _parameters)
+	list(GET _case 2 _body)
+	list(GET _case 3 _arguments)
+	string(REPLACE "," ":bv[8], " _parameters "${_parameters}")
+	set(_def "${_name}(${_parameters}:bv[8]):bv[8] := ${_body} + {3}:bv[8].")
+	set(_call "${_name}(${_arguments}:bv[8])")
+	add_repl_test(definitions-own_function_alone_${_name}
+		"n ${_def} ${_call}" "%1: [{] 5 [}]:bv" FAIL_REGEX "rror|failed|takes" NO_TRACE)
+	add_multiline_repl_test(definitions-own_function_alone_${_name}_solved
+		"x := [{] 5 [}]:bv"
+		STDIN "${_def}\\nsolve x:bv[8] = ${_call}\\nq\\n"
+		FAIL_REGEX "rror|failed|takes|no solution")
+	add_repl_test(definitions-own_function_alone_${_name}_last_on_a_line
+		"${_def} valid T. n ${_call}" "%1: T[\r\n].*%2: [{] 5 [}]:bv"
+		FAIL_REGEX "rror|failed|takes" NO_TRACE)
+	add_repl_test(definitions-own_function_alone_${_name}_in_another_body
+		"n ${_def} f() := ${_call}. f() = {5}:bv[8]" "%1: T[\r\n]"
+		FAIL_REGEX "%1: F|rror|failed|takes" NO_TRACE)
+endforeach()
+foreach(_name rem copysign feq flt fge)
+	add_repl_test(definitions-own_function_named_${_name}
+		"n ${_name}(x:bv[8],y:bv[8]):bv[8] := x + y. ${_name}({2}:bv[8], {9}:bv[8]) = {11}:bv[8]"
+		"%1: T[\r\n]" FAIL_REGEX "%1: F|Error|takes" NO_TRACE)
+endforeach()
+foreach(_name feq flt fge)
+	add_repl_test(definitions-own_predicate_named_${_name}
+		"n ${_name}(x:bv[8],y:bv[8]) := x < y. ${_name}({2}:bv[8], {9}:bv[8])"
+		"%1: T[\r\n]" FAIL_REGEX "%1: F|Error|takes" NO_TRACE)
+endforeach()
+add_repl_test(definitions-own_function_named_fma
+	"n fma(x:bv[8],y:bv[8],z:bv[8]):bv[8] := x + y + z. fma({2}:bv[8], {9}:bv[8], {1}:bv[8]) = {12}:bv[8]"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error|takes" NO_TRACE)
+# called in a product, under a complement, in an argument, by another definition
+# and with its type written
+add_repl_test(definitions-own_function_named_neg_in_terms
+	"n neg(x:sbf):sbf := x'. f(x:sbf):sbf := neg(x). (neg(1:sbf) | neg(neg(1))' & neg(0):sbf) = 0 && f(0:sbf) = 1"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error|no arithmetic" NO_TRACE)
+# stated on a line of its own, for the commands after it
+add_multiline_repl_test(definitions-own_function_named_neg_on_its_own_line
+	"%1: T[\r\n]"
+	STDIN "neg(x:bv[8]):bv[8] := x + {3}:bv[8]\\nn neg({2}:bv[8]) = {5}:bv[8]\\nq\\n"
+	FAIL_REGEX "%1: F|Error")
+# a definition with another number of arguments leaves the builtin as it is
+add_repl_test(definitions-own_function_named_neg_of_two_arguments
+	"n neg(x:bv[8],y:bv[8]):bv[8] := x + y. neg({2}:bv[8]) = {254}:bv[8] && neg({2}:bv[8], {3}:bv[8]) = {5}:bv[8]"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error" NO_TRACE)
+# a builtin call that is the whole body of a definition is one, too
+add_repl_test(definitions-body_is_a_builtin_test
+	"n f(x:f32) := isnan(x). f({1.5}:f32)"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|isnan[(].*%|Error" NO_TRACE)
+add_repl_test(definitions-body_is_a_builtin_value
+	"n f(x:bv[8]):bv[8] := neg(x). f({2}:bv[8]) = {254}:bv[8]"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error" NO_TRACE)

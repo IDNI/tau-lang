@@ -544,3 +544,32 @@ add_repl_test(ltl_decisions-qlt_negated_order_both_sides
 add_repl_test(ltl_decisions-qlt_negated_point_order_still_contradicts
 	"realizable G F (o1[t]:qlt !<= {1}:qlt && {1}:qlt !<= o1[t]:qlt)"
 	": F" REQUIRES ltlsynt)
+
+# Three rules beside a comparison at a fixed step. The step counter takes that
+# comparison out, and the rules left are the one proposition they were recorded
+# as, however the formula nested them: `ltl` refused the formula.
+set(_fixed_rules "(i1[t]:sbf = 1 -> o1[t]:sbf = 1) && (i1[t]:sbf = 0 -> o1[t]:sbf = 0)")
+foreach(_rules "o3[t]:sbf = 0" "o3[t]:sbf = 0 && o4[t]:sbf = 0")
+	string(LENGTH "${_rules}" _n)
+	add_repl_test(ltl_decisions-fixed_step_beside_rules_${_n}
+		"ltl (always (${_fixed_rules} && ${_rules} && o8[2]:sbf = 0)) && (sometimes o5[t]:sbf = 1)"
+		"[^N]REALIZABLE" FAIL_REGEX "REFUSED|UNREALIZABLE|no proposition" REQUIRES ltlsynt)
+	add_repl_test(ltl_decisions-fixed_step_against_rules_${_n}
+		"ltl (always (${_fixed_rules} && ${_rules} && o3[2]:sbf = 1)) && (sometimes o5[t]:sbf = 1)"
+		"UNREALIZABLE" FAIL_REGEX "REFUSED|no proposition" REQUIRES ltlsynt)
+endforeach()
+
+# Two values of type tau are compared while the comparisons of a formula are
+# sorted, a decision of its own with comparisons of its own. It left them to the
+# formula around it, which then stayed undecided when a value reads a stream the
+# formula reads too (o1), and was decided when it reads another one (o17).
+foreach(_o "o1" "o17")
+	set(_value "{ (always (i1[t]:sbf = 1 -> ${_o}[t]:sbf = 1)) && (always sometimes ${_o}[t]:sbf = 1) && (always (all x:sbf (sometimes (i2[t]:sbf = x)))) }:tau")
+	set(_set "{ (always ((i1[t]:sbf = 1 -> o1[t]:sbf = 1) && o4[t]:sbf = 0 && (o9[t]:tau = ${_value} || o3[t]:sbf = 0))) && (always sometimes o6[t]:sbf = 1) && (always sometimes (o9[t]:tau = { always o7[t]:sbf = 0 }:tau || o5[t]:sbf = 0)) && o8[2]:tau = 0 }:tau")
+	add_repl_test(ltl_decisions-value_reads_${_o}
+		"valid ${_set} <= { always sometimes o6[t]:sbf = 1 }:tau"
+		"%1: T[\r\n]" NO_TRACE FAIL_REGEX "%1: F|UNKNOWN|could not" REQUIRES ltlsynt)
+	add_repl_test(ltl_decisions-value_reads_${_o}_not_below
+		"valid ${_set} <= { always o5[t]:sbf = 0 }:tau"
+		"%1: F[\r\n]" NO_TRACE FAIL_REGEX "%1: T|UNKNOWN|could not" REQUIRES ltlsynt)
+endforeach()

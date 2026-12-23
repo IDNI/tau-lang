@@ -260,6 +260,7 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out, bool* deferred)
 {
 	using tau = tree<node>;
 	result<std::optional<ltl_aba_solution<node>>> r;
+	shared_comparisons_scope<node> own_comparisons;
 	LOG_TRACE << "solve_ltl_aba/fm: " << LOG_FM(fm);
 	// Its atoms and skeleton read no data quantifier over time of finitely
 	// many values: such a quantifier is its expansion

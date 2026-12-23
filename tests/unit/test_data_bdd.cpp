@@ -335,6 +335,47 @@ TEST_SUITE("data_bdd memo cap") {
 		}
 		CHECK( !bit_circuits::divide(bdd, x, y, bdd.size(), q, r) );
 	}
+
+	// Two values of n bits, the same bit of both side by side, as the data
+	// game has them.
+	TEST_CASE("two wide values get little room for a product or a quotient") {
+		constexpr size_t room = size_t{1} << 21, little = size_t{1} << 16;
+		auto two = [](data_bdd& bdd, uint32_t n) {
+			std::pair<bit_circuits::bits, bit_circuits::bits> v;
+			for (uint32_t i = 0; i < n; ++i) {
+				v.first.push_back(bdd.var(3 * i));
+				v.second.push_back(bdd.var(3 * i + 1));
+			}
+			return v;
+		};
+		for (bool product : { true, false }) {
+			data_bdd bdd(data_bdd::max_ids);
+			const auto [x8, y8] = two(bdd, 8);
+			const auto [x9, y9] = two(bdd, 9);
+			const bit_circuits::bits three{ data_bdd::T, data_bdd::T,
+				data_bdd::F, data_bdd::F, data_bdd::F, data_bdd::F,
+				data_bdd::F, data_bdd::F, data_bdd::F };
+			auto nodes = [&](const auto& x, const auto& y, size_t r) {
+				return bit_circuits::worthwhile_nodes(x, y, product, r); };
+			CHECK( nodes(x8, y8, room) == room );
+			CHECK( nodes(x9, y9, room) == little );
+			CHECK( nodes(x9, y9, 1000) == 1000 );
+			CHECK( nodes(x9, three, room) == room );
+			CHECK( nodes(three, y9, room) == room );
+			CHECK( nodes(x9, x9, room) == (product ? room : little) );
+		}
+		// at 8 bits both fit; at 16 neither does, and the table stays small
+		for (uint32_t n : { 8u, 16u }) for (bool product : { true, false }) {
+			data_bdd bdd(data_bdd::max_ids);
+			const auto [x, y] = two(bdd, n);
+			bit_circuits::bits q, r;
+			const size_t cap = bdd.size()
+				+ bit_circuits::worthwhile_nodes(x, y, product, room);
+			CHECK( (product ? bit_circuits::mul(bdd, x, y, cap, q)
+				: bit_circuits::divide(bdd, x, y, cap, q, r)) == (n == 8) );
+			CHECK( bdd.size() < 4 * little );
+		}
+	}
 }
 
 TEST_SUITE("data_bdd quantifications and renamings kept in the memo") {

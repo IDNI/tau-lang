@@ -230,6 +230,22 @@ std::set<std::string> formula_value_names(tref f) {
 template <NodeType node>
 inline thread_local subtree_set<node> shared_comparisons;
 
+// The extent of one decision that builds a skeleton. Finding the comparisons,
+// and the walk, can ask the algebra whether two values of type tau differ, a
+// decision with a skeleton of its own: the comparisons of the outer decision
+// are back when it ends, whatever streams the values read.
+template <NodeType node>
+struct shared_comparisons_scope {
+	subtree_set<node> outer = std::exchange(shared_comparisons<node>, {});
+	shared_comparisons_scope() = default;
+	~shared_comparisons_scope() {
+		shared_comparisons<node> = std::move(outer);
+	}
+	shared_comparisons_scope(const shared_comparisons_scope&) = delete;
+	shared_comparisons_scope& operator=(
+		const shared_comparisons_scope&) = delete;
+};
+
 // Whether @p n is a comparison the hybrid propositions keep apart.
 template <NodeType node>
 static bool is_shared_comparison(tref n) {
@@ -1636,6 +1652,19 @@ result<std::string> skeleton_wff_with_testers(
 	auto prop = find_prop<node>(n, atoms);
 	if (!prop.empty())
 		return guarded_proposition<node>(n, prop, c, atoms);
+	// The step counter erases a comparison at a fixed step from the
+	// conjunction it stands in. The operands beside it are recorded as one
+	// proposition, joined from the left (data_operand_group), and are all
+	// that is left here, nested as the formula was: `a && (b && c)` for `(a &&
+	// b) && c`. They are the same proposition.
+	if (c.temporal && (nt == tau::wff_and || nt == tau::wff_or)
+		&& is_data_proposition<node>(n))
+	{
+		tref joined = join_operands<node>(n,
+			same_operator_operands<node>(n));
+		if (auto name = proposition_for<node>(joined, atoms); !name.empty())
+			return guarded_proposition<node>(joined, name, c, atoms);
+	}
 
 	auto sk = [&](tref x, skel_ctx cx) {
 		return skeleton_str_with_testers<node>(x, atoms, testers, cx);

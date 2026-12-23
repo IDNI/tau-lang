@@ -649,6 +649,40 @@ inline std::unordered_set<tref> products_like_applications(tref shaped,
 	return out;
 }
 
+// The definitions a text can call, by name and number of arguments: those the
+// text @p shaped states, anywhere in it, and those of @p heads, if any.
+template <NodeType node>
+std::set<std::pair<std::string, size_t>> definitions_in_reach(
+	const tau_parser::tree& shaped, const std::vector<htref>* heads)
+{
+	using parse_tree = tau_parser::tree;
+	std::set<std::pair<std::string, size_t>> out;
+	auto look = [&out](tref t) {
+		const auto& p = parse_tree::get(t);
+		if (p.is_t() || !p.is(tau_parser::rec_relation)) return true;
+		const auto& head = p.first_tree();
+		std::string name;
+		size_t arguments = 0;
+		for (tref c : head.children()) {
+			const auto& ct = parse_tree::get(c);
+			if (ct.is_t()) continue;
+			if (ct.is(tau_parser::sym)) name = ct.get_terminals();
+			else if (ct.is(tau_parser::ref_args)) for (tref a : ct.children())
+				arguments += parse_tree::get(a).is_nt()
+					&& parse_tree::get(a).is(tau_parser::ref_arg);
+		}
+		out.emplace(std::move(name), arguments);
+		return true;
+	};
+	post_order<tau_parser::pnode>(shaped.get()).search(look);
+	if (heads) for (const htref& h : *heads)
+		if (tref head = unwrap_to_ref<node>(h->get()); head) {
+			const auto sig = get_rr_sig<node>(head);
+			out.emplace(rr_dict_name(sig.name), sig.arg_arity);
+		}
+	return out;
+}
+
 // Transformer from tau_parser::tree
 //
 // Converts parser tree nodes to tau tree nodes
@@ -765,13 +799,32 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		return 0;
 	};
 
-	// The call @p ref, standing as a term when @p as_term, of an operation
-	// on floating-point values: a node bf_float_op or bf_float_test, or a
-	// marked cast for bits(x) and frombits(b). nullptr when it is a call of
-	// another name.
-	auto float_call_of = [&r](tref ref, bool as_term) -> tref {
+	// The definitions the text can call, by name and number of arguments:
+	// those it states and those of the session. A call of one of them is no
+	// builtin operation, whatever its name.
+	const std::set<std::pair<std::string, size_t>> own
+		= definitions_in_reach<node>(ptr, options.definition_heads);
+
+	// neg(a) is 0 - a and abs(a) is max(a, 0 - a). The data of the operator
+	// marks it as such a call until the tree is typed: abs of an unsigned
+	// value is refused then.
+	auto sign_operation = [](tref a, bool magnitude) -> tref {
+		tref zero = get(bf, get(node(bf_f, 0, false, 0)));
+		tref opposite = get(node(bf_sub, 1, false, 0), trefs{ zero, a });
+		return magnitude ? get(node(bf_max, 1, false, 0),
+			trefs{ a, get(bf, opposite) }) : opposite;
+	};
+
+	// The call @p ref of a builtin operation on numbers: neg or abs, or an
+	// operation on floating-point values, a node bf_float_op or
+	// bf_float_test, or a marked cast for bits(x) and frombits(b). It stands
+	// as a term or as a formula as @p as_term says, or alone where either
+	// can (nullopt). nullptr when it is a call of another name, or of a
+	// definition (own).
+	auto builtin_call_of = [&r, &own, &sign_operation](tref ref,
+		std::optional<bool> as_term) -> tref
+	{
 		using tau = tree<node>;
-		if (!pack_owns_ba_type_name<node>("float")) return nullptr;
 		const auto& t = tau::get(ref);
 		if (!t.has_child() || !t.first_tree().is(tau::sym)) return nullptr;
 		const std::string name = t.first_tree().get_string();
@@ -785,12 +838,24 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			else if (ct.is(tau::typed)) typed = tau::trim_right_sibling(c);
 			else if (!ct.is(tau::sym)) return nullptr;
 		}
+		if (own.contains({ name, args.size() })) return nullptr;
 		auto refuse = [&](const std::string& why) {
 			r.error(code::type_error, why, {{label::value,
 				truncate_for_message(TAU_TO_STR(ref))}});
 			return ref;
 		};
+		const std::string has_type = "a call of " + name + " has the type of "
+			"its operands: write the type on one of them";
+		const std::string is_value
+			= name + " gives a value: a term, not a formula";
+		if (args.size() == 1 && (name == "neg" || name == "abs")) {
+			if (typed) return refuse(has_type);
+			if (as_term == false) return refuse(is_value);
+			return sign_operation(args[0], name == "abs");
+		}
+		if (!pack_owns_ba_type_name<node>("float")) return nullptr;
 		if (args.size() == 1 && (name == "bits" || name == "frombits")) {
+			if (as_term == false) return refuse(is_value);
 			// the type is that of the value, or taken from the position
 			tref type = typed ? typed : tau::get(tau::typed, tau::get(
 				node(tau::type, dict(name == "bits" ? "bv" : "float"))));
@@ -799,11 +864,9 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		}
 		const auto* op = float_core::find_operation(name, args.size());
 		if (!op) return nullptr;
-		if (typed) return refuse("a call of " + name + " has the type of its "
-			"operands: write the type on one of them");
-		if (op->is_test == as_term) return refuse(op->is_test
-			? name + " is true or false: a formula, not a term"
-			: name + " gives a value: a term, not a formula");
+		if (typed) return refuse(has_type);
+		if (as_term == op->is_test) return refuse(op->is_test
+			? name + " is true or false: a formula, not a term" : is_value);
 		float_core::call c;
 		c.op = op->op;
 		return tau::get(node(op->is_test ? tau::bf_float_test
@@ -1192,18 +1255,18 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				break;
 			}
 
-			// neg(a) is 0 - a and abs(a) is max(a, 0 - a). The data of the
-			// operator marks it as such a call until the tree is typed:
-			// abs of an unsigned value is refused then.
+			// neg(a) and abs(a) in a term: the builtin, or the call of a
+			// definition of that name
 			case tau_parser::bf_opposite:
 			case tau_parser::bf_abs: {
 				tref a = m_ref(ptr.only_child());
-				tref zero = get(bf, get(node(bf_f, 0, is_term, ba_type)));
-				tref opposite = get(node(bf_sub, 1, is_term, ba_type),
-					trefs{ zero, a });
-				x = nt == tau_parser::bf_opposite ? opposite
-					: get(node(bf_max, 1, is_term, ba_type),
-						trefs{ a, get(bf, opposite) });
+				const bool magnitude = nt == tau_parser::bf_abs;
+				const std::string name = magnitude ? "abs" : "neg";
+				x = own.contains({ name, 1 })
+					? get(bf_ref, get(ref, trefs{
+						get(node(sym, dict(name))),
+						get(ref_args, get(ref_arg, a)) }))
+					: sign_operation(a, magnitude);
 				break;
 			}
 
@@ -1252,6 +1315,17 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 						r.warning(note);
 					}
 				}
+				// a builtin call that stands alone, as an argument of a
+				// command or as the body of a definition: a term or a
+				// formula. The head of a definition is none.
+				if (nt != bf_ref && nt != wff_ref)
+					for (size_t i = nt == rec_relation; i < ch.size(); ++i)
+						if (tree<node>::get(ch[i]).is(tree<node>::ref))
+							if (tref c = builtin_call_of(ch[i], std::nullopt);
+								c && c != ch[i])
+									ch[i] = get(tree<node>::get(c).is(
+										tree<node>::bf_float_test)
+										? wff : bf, c);
 				if (nt == spec) {
 					auto joined = r.merge_take(
 						join_statements<node>(ch));
@@ -1275,10 +1349,10 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 					x = get(node(nt, how, is_term, ba_type), ch);
 					written_like_applications = true;
 				}
-				// a call of a floating-point operation
+				// a call of a builtin operation
 				if ((nt == bf_ref || nt == wff_ref) && ch.size() == 1
 					&& tree<node>::get(ch[0]).is(tree<node>::ref))
-						if (tref c = float_call_of(ch[0], nt == bf_ref))
+						if (tref c = builtin_call_of(ch[0], nt == bf_ref))
 							x = c;
 				// a history reference standing as a formula: the stored
 				// tree, as it is typed

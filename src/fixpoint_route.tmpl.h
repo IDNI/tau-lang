@@ -674,10 +674,13 @@ game<node> game_on_formulas(const run_game& g, letters<node>& l) {
 // Why no game of the data game reads the streams of @p fm as the route
 // gives them from step @p start_time on, nullptr when one does. Over a
 // @p finite trace the reading waits for a step read ahead.
+// The hidden streams of a compiled value of type tau are streams like others:
+// each has its direction, and the system chooses the values its outputs have
+// before step 0, as a complement needs for the first input it predicts. A lag
+// on one starts no statement later (body_max_lookback).
 template <NodeType node>
 const char* unplayable(tref fm, int_t start_time, bool finite) {
 	using tau = tree<node>;
-	if (has_program_set_stream<node>(fm)) return "a program-set stream";
 	// a call hides what its definition reads
 	if (tau::get(fm).find_top(is<node, tau::ref>)) return "a call";
 	// nobody plays a free variable that is no stream

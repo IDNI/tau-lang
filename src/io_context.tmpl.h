@@ -576,6 +576,12 @@ size_t io_context<node>::type_of(tref var) const {
 }
 
 template <NodeType node>
+void io_context<node>::take_type(tref var, size_t type_id) {
+	if (type_of(var)) return;
+	types.insert_or_assign(tree<node>::geth(canonize<node>(var)), type_id);
+}
+
+template <NodeType node>
 result<void> io_context<node>::update_types(
 	const subtree_map<node, size_t>& update)
 {
@@ -652,7 +658,7 @@ template <NodeType node>
 tref io_context<node>::add_input_console(const std::string& name, size_t type_id) {
 	tref var = build_canonized_io_var<node>(name);
 	htref hvar = tree<node>::geth(var);
-	types.emplace(hvar, type_id);
+	take_type(var, type_id);
 	inputs.emplace(hvar, 0);
 	return var;
 }
@@ -661,7 +667,7 @@ template <NodeType node>
 tref io_context<node>::add_input_file(const std::string& name, size_t type_id, const std::string& filename) {
 	tref var = build_canonized_io_var<node>(name);
 	htref hvar = tree<node>::geth(var);
-	types.emplace(hvar, type_id);
+	take_type(var, type_id);
 	inputs.emplace(hvar, dict(filename));
 	return var;
 }
@@ -670,7 +676,7 @@ template <NodeType node>
 tref io_context<node>::add_output_console(const std::string& name, size_t type_id) {
 	tref var = build_canonized_io_var<node>(name);
 	htref hvar = tree<node>::geth(var);
-	types.emplace(hvar, type_id);
+	take_type(var, type_id);
 	outputs.emplace(hvar, 0);
 	return var;
 }
@@ -679,7 +685,7 @@ template <NodeType node>
 tref io_context<node>::add_output_file(const std::string& name, size_t type_id, const std::string& filename) {
 	tref var = build_canonized_io_var<node>(name);
 	htref hvar = tree<node>::geth(var);
-	types.emplace(hvar, type_id);
+	take_type(var, type_id);
 	outputs.emplace(hvar, dict(filename));
 	return var;
 }

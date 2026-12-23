@@ -195,10 +195,31 @@ add_multiline_repl_test(revision_goals-alternatives_are_no_choice_a_step_later
 	"o1\\[1\\] *:= 0\n.*o1\\[2\\] *:= 1\n.*o1\\[3\\] *:= 1\n.*o1\\[4\\] *:= 1\n"
 	STDIN "run 5 steps G(u[t] = i1[t]) && G(o1[t]:bv[1] = i2[t]:bv[1])\\nG([t = 0] -> o1[t]:bv[1] = 0)\\n1\\nF\\n1\\nG([t = 0] -> o2[t]:bv[1] = 1)\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
 	FAIL_REGEX "Error|Assertion|Aborted|no update was performed" REQUIRES bv)
+# The sides of a union have no order, so a test with one is a pair: as it is written,
+# and with the sides of each union in its text exchanged.
+function(_union_in_both_orders name expected)
+	cmake_parse_arguments(PARSE_ARGV 2 _pair ""
+		"STDIN;FAIL_REGEX;TIMEOUT;REQUIRES" "")
+	set(_timeout "")
+	if(_pair_TIMEOUT)
+		set(_timeout TIMEOUT ${_pair_TIMEOUT})
+	endif()
+	string(REGEX REPLACE "({[^{}|]*}:tau) [|] ({[^{}|]*}:tau)" "\\2 | \\1"
+		_exchanged "${_pair_STDIN}")
+	add_multiline_repl_test(${name} "${expected}" STDIN "${_pair_STDIN}"
+		FAIL_REGEX "${_pair_FAIL_REGEX}" ${_timeout}
+		REQUIRES ${_pair_REQUIRES})
+	if(NOT _exchanged STREQUAL _pair_STDIN)
+		add_multiline_repl_test(${name}_sides_exchanged "${expected}"
+			STDIN "${_exchanged}"
+			FAIL_REGEX "${_pair_FAIL_REGEX}" ${_timeout}
+			REQUIRES ${_pair_REQUIRES})
+	endif()
+endfunction()
 # A union leaves a disjunction too, by the user's own will. An update that
 # contradicts one operand revises it alone: o2 = 1 and u = i1 stay, so the update
 # after it is read.
-add_multiline_repl_test(revision_goals-an_update_after_a_union_is_read
+_union_in_both_orders(revision_goals-an_update_after_a_union_is_read
 	"o3\\[2\\] *:= 0\n.*o3\\[3\\] *:= 0\n.*o5\\[3\\] *:= 1\n"
 	STDIN "run 4 steps G(u[t] = i1[t]) && G(o2[t]:bv[1] = 1)\\n{ always o3[t]:bv[1] = 1 }:tau | { always o4[t]:bv[1] = 1 }:tau\\nalways o3[t]:bv[1] = 0\\nalways o5[t]:bv[1] = 1\\nF\\nq\\nq\\n"
 	FAIL_REGEX "o2\\[[123]\\] *:= 0|w_ps[^\\n]*:=|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
@@ -252,7 +273,7 @@ endforeach()
 # second update names one step, and the rule o1[t] = i2[t-1] reads a step already
 # played there: it is read at its value. Every input is 1, so o1 is 1 from step 1 on.
 function(_a_named_step_after name rule first second expected)
-	add_multiline_repl_test(revision_goals-a_named_step_after_${name}
+	_union_in_both_orders(revision_goals-a_named_step_after_${name}
 		"${expected}"
 		STDIN "run 4 steps G(u[t] = i1[t]) && ${rule}\\n${first}\\n1\\n${second}\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
 		FAIL_REGEX "o1\\[[123]\\] *:= 0|could not be decided|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
@@ -378,7 +399,7 @@ foreach(_case "a_complement|{ G(o1[t]:bv[1] = i2[t]:bv[1]') }:tau'"
 	list(GET _case 0 _name)
 	list(GET _case 1 _first)
 	string(REPLACE "@OR@" "|" _first "${_first}")
-	add_multiline_repl_test(revision_goals-the_rule_outlives_a_named_step_after_${_name}
+	_union_in_both_orders(revision_goals-the_rule_outlives_a_named_step_after_${_name}
 		"o1\\[2\\] *:= 1\n.*o1\\[3\\] *:= 1\n.*o1\\[4\\] *:= 1\n"
 		STDIN "run 5 steps G(u[t] = i1[t]) && ${_copy_before} && G(o9[t]:bv[1] = i2[t]:bv[1])\\n${_first}\\n1\\no1[0]:bv[1] = 1\\n1\\nF\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
 		FAIL_REGEX "o1\\[[1-4]\\] *:= 0|could not be decided|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
@@ -407,7 +428,7 @@ foreach(_type "bv[1]" "sbf")
 		list(GET _case 0 _form)
 		list(GET _case 1 _update)
 		string(REPLACE "@OR@" "|" _update "${_update}")
-		add_multiline_repl_test(revision_goals-an_input_nothing_read_before_${_form}_${_name}
+		_union_in_both_orders(revision_goals-an_input_nothing_read_before_${_form}_${_name}
 			"o1\\[3\\] *:= [1T]\n.*o1\\[4\\] *:= [1T]\n.*o1\\[5\\] *:= [1T]\n"
 			STDIN "run 6 steps G(u[t] = i0[t]) && G([t > 0] -> o1[t]:${_type} = i1[t-1]:${_type})\\nG([t = 2] -> o2[t]:${_type} != i2[t]:${_type})\\n1\\nG(o1[t]:${_type} = i2[t]:${_type})\\n1\\n${_update}\\n0\\n1\\n1\\n1\\n1\\n1\\n1\\n1\\n1\\nq\\nq\\n"
 			FAIL_REGEX "o1\\[[3-5]\\] *:= [0F]|could not be decided|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
@@ -435,7 +456,7 @@ foreach(_type "bv[1]" "sbf")
 endforeach()
 # The same where the run has no value of i1[2], and the rule is a side of the union:
 # every input is 0, and so is o1.
-add_multiline_repl_test(revision_goals-a_refused_union_ends_after_an_input_nothing_read
+_union_in_both_orders(revision_goals-a_refused_union_ends_after_an_input_nothing_read
 	"o1\\[3\\] *:= 0\n.*o1\\[4\\] *:= 0\n.*o1\\[5\\] *:= 0\n"
 	STDIN "run 6 steps G(u[t] = i0[t]) && G([t > 0] -> o1[t]:bv[1] = i1[t-1]:bv[1])\\nG([t = 2] -> o2[t]:bv[1] = 1)\\n0\\nG(o1[t]:bv[1] = i2[t]:bv[1])\\n0\\n{ G(o1[t]:bv[1] = i2[t]:bv[1]) }:tau | { G([t = 0] -> o1[t]:bv[1] = 1) }:tau\\n0\\n0\\n0\\n0\\n0\\n0\\n0\\n0\\n0\\nq\\nq\\n"
 	FAIL_REGEX "o1\\[[0-5]\\] *:= 1|could not be decided|Error|Assertion|Aborted|no update was performed"
@@ -483,7 +504,7 @@ foreach(_type "bv[1]" "sbf")
 		"a_constant;{ G(o2[t]:${_type} = 1) }:tau")
 		list(GET _case 0 _form)
 		list(GET _case 1 _update)
-		add_multiline_repl_test(revision_goals-a_side_of_a_union_stays_through_${_form}_${_name}
+		_union_in_both_orders(revision_goals-a_side_of_a_union_stays_through_${_form}_${_name}
 			"o1\\[2\\] *:= [0F]\n.*o1\\[3\\] *:= [1T]\n.*o1\\[4\\] *:= [0F]\n.*o1\\[5\\] *:= [1T]\n"
 			STDIN "run 6 steps G(u[t] = i1[t]) && G([t > 0] -> o1[t]:${_type} = o1[t-1]:${_type}') && o1[0]:${_type} = 0\\nF\\n{ G([t = 0] -> (i2[t]:${_type} = 1 -> o1[t]:${_type} = 0)) }:tau | { G([t > 0] -> o1[t]:${_type} = o1[t-1]:${_type}') }:tau\\n${_update}\\n0\\n0\\n0\\n0\\n0\\n0\\n0\\n0\\nq\\nq\\n"
 			FAIL_REGEX "could not be decided|Error|Assertion|Aborted"
@@ -561,7 +582,7 @@ endforeach()
 # comes. o1 is i2, 0 1 0 0 0 1 1 1, but for step 2, where the first update asks 1.
 foreach(_type "bv[1]" "sbf")
 	string(REPLACE "[1]" "" _name "${_type}")
-	add_multiline_repl_test(revision_goals-sides_of_a_union_that_are_over_${_name}
+	_union_in_both_orders(revision_goals-sides_of_a_union_that_are_over_${_name}
 		"o1\\[3\\] *:= [0F]\n.*o1\\[4\\] *:= [0F]\n.*o1\\[5\\] *:= [1T]\n.*o1\\[6\\] *:= [1T]\n.*o1\\[7\\] *:= [1T]\n"
 		STDIN "run 8 steps G(u[t] = i1[t]) && G(o9[t]:${_type} = i2[t]:${_type}) && G(o1[t]:${_type} = i2[t]:${_type} && o2[t]:${_type} = i2[t]:${_type}')\\nG([t = 1] -> (i2[t]:${_type} = 0 -> o1[t]:${_type} = 1))\\n0\\n{ G([t = 0] -> o3[t]:${_type} = i2[t]:${_type}') }:tau | { G([t = 1] -> ([t > 0] -> o3[t]:${_type} = o3[t-1]:${_type}')) }:tau\\n1\\nG([t > 0] -> o2[t]:${_type} = o2[t-1]:${_type}')\\n0\\nG([t = 0] -> o1[t]:${_type} = 0)\\n0\\nF\\n0\\nF\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
 		FAIL_REGEX "could not be decided|Error|Assertion|Aborted" REQUIRES bv)
@@ -573,7 +594,7 @@ endforeach()
 # is 0, so that rule holds on.
 foreach(_type "bv[1]" "sbf")
 	string(REPLACE "[1]" "" _name "${_type}")
-	add_multiline_repl_test(revision_goals-the_side_of_a_union_outlives_a_union_${_name}
+	_union_in_both_orders(revision_goals-the_side_of_a_union_outlives_a_union_${_name}
 		"o3\\[1\\] *:= [0F]\n.*o3\\[2\\] *:= [0F]\n.*o3\\[3\\] *:= [1T]\n.*o3\\[4\\] *:= [1T]\n.*o3\\[5\\] *:= [1T]\n|o3\\[1\\] *:= [1T]\n.*o3\\[5\\]"
 		STDIN "run 6 steps G(u[t] = i1[t]) && G(o9[t]:${_type} = i2[t]:${_type})\\n{ G([t > 0] -> o3[t]:${_type} = i2[t-1]:${_type}') }:tau | { G([t = 0] -> o3[t]:${_type} = 1) }:tau\\n1\\nF\\n1\\n{ G(i2[t]:${_type} = 1 -> o3[t]:${_type} = 0) }:tau | { G([t = 0] -> (i2[t]:${_type} = 1 -> o3[t]:${_type} = 0)) }:tau\\n0\\nF\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\n"
 		FAIL_REGEX "could not be decided|Error|Assertion|Aborted" REQUIRES bv)
@@ -612,7 +633,7 @@ endforeach()
 # 0, then free, then all 1 or all 0. The last update names step 4: there o7 = i1 = 0.
 foreach(_type "bv[1]" "sbf")
 	string(REPLACE "[1]" "" _name "${_type}")
-	add_multiline_repl_test(revision_goals-a_union_stays_until_a_named_step_${_name}
+	_union_in_both_orders(revision_goals-a_union_stays_until_a_named_step_${_name}
 		"o7\\[2\\] *:= [1T]\n.*o7\\[3\\] *:= [1T]\n.*o7\\[4\\] *:= [0F]\n|o7\\[2\\] *:= [0F]\n.*o7\\[3\\] *:= [0F]\n.*o7\\[4\\] *:= [0F]\n"
 		STDIN "run 5 steps G(u[t] = i0[t]) && G(o7[t]:${_type} = i1[t]:${_type}) && G(o9[t]:${_type} = i1[t]:${_type})\\n{ G(o7[t]:${_type} = i1[t]:${_type}) }:tau'\\n0\\n{ G(o7[t]:${_type} = 1) }:tau | { G(o7[t]:${_type} = 0) }:tau\\n0\\nG([t = 1] -> o7[t]:${_type} = i1[t]:${_type})\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\n"
 		FAIL_REGEX "could not be decided|Error|Assertion|Aborted" REQUIRES bv)
@@ -662,3 +683,112 @@ foreach(_type "bv[1]" "sbf")
 		STDIN "run 5 steps G(u[t] = i0[t]) && G([t > 0] -> o2[t]:${_type} = i1[t-1]:${_type})\\nF\\n1\\nG([t > 0] -> o2[t]:${_type} = o2[t-1]:${_type}')\\n0\\nG([t > 0] -> o2[t]:${_type} = i1[t-1]:${_type})\\n0\\n0\\n0\\n0\\n0\\n0\\nq\\nq\\n"
 		FAIL_REGEX "could not be decided|Error|Assertion|Aborted" REQUIRES bv)
 endforeach()
+
+# A union of one step beside every step, after two updates that leave Tau an input it
+# never read. o1 = 1 at step 3 breaks o1 = i2 when i2 is 0 there, so that side can not
+# be kept with the rule. The other side is the rule itself: o1 is i2, 1 at step 3, and
+# o2 is 1 there by the first update.
+foreach(_type "bv[1]" "sbf")
+	string(REPLACE "[1]" "" _name "${_type}")
+	_union_in_both_orders(revision_goals-the_side_that_is_the_rule_is_kept_${_name}
+		"o1\\[3\\] *:= [1T]\n.*o2\\[3\\] *:= [1T]\n"
+		STDIN "run 4 steps G(u[t] = i0[t]) && G([t > 0] -> o1[t]:${_type} = i1[t-1]:${_type})\\nG([t = 2] -> o2[t]:${_type} = 1)\\n0\\nG(o1[t]:${_type} = i2[t]:${_type})\\n0\\n{ G(o1[t]:${_type} = i2[t]:${_type}) }:tau | { G([t = 0] -> o1[t]:${_type} = 1) }:tau\\n0\\nT\\n1\\n1\\nq\\nq\\n"
+		FAIL_REGEX "o1\\[2\\] *:= [1T]|could not be decided|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
+endforeach()
+
+# After a union, an update that goes against the rule of o1 alone. The rules of the
+# other outputs stay. In the first case o3 keeps the side it is on: 1 from step 1 on,
+# or 0 up to step 2; at step 3 the update asks 1. In the second o2 = 1 stays.
+foreach(_type "bv[1]" "sbf")
+	string(REPLACE "[1]" "" _name "${_type}")
+	_union_in_both_orders(revision_goals-a_clash_about_o1_leaves_the_side_of_o3_${_name}
+		"o3\\[1\\] *:= [1T]\n.*o3\\[2\\] *:= [1T]\n.*o3\\[3\\] *:= [1T]\n|o3\\[1\\] *:= [0F]\n.*o3\\[2\\] *:= [0F]\n.*o3\\[3\\] *:= [1T]\n"
+		STDIN "run 4 steps G(u[t] = i0[t]) && G([t > 0] -> o3[t]:${_type} = 0) && G([t > 0] -> o1[t]:${_type} = i1[t]:${_type}') && G(o8[t]:${_type} = i1[t]:${_type}) && G(o9[t]:${_type} = i2[t]:${_type})\\n{ G([t > 0] -> o3[t]:${_type} = i2[t]:${_type}') }:tau | { G(o3[t]:${_type} = 1) }:tau\\n1\\n1\\n(o3[1]:${_type} = 1) && (G([t <= 2] -> o1[t]:${_type} = 1))\\n1\\n1\\nT\\n1\\n1\\nT\\n1\\n1\\nq\\nq\\n"
+		FAIL_REGEX "could not be decided|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
+	_union_in_both_orders(revision_goals-a_clash_about_o1_leaves_the_rule_of_o2_${_name}
+		"o2\\[1\\] *:= [1T]\n.*o2\\[2\\] *:= [1T]\n.*o2\\[3\\] *:= [1T]\n"
+		STDIN "run 4 steps G(u[t] = i0[t]) && G(o2[t+1]:${_type} = 1) && G(o1[t+1]:${_type} = 1) && G(o3[t+1]:${_type} = 0) && G(o8[t]:${_type} = i1[t]:${_type}) && G(o9[t]:${_type} = i2[t]:${_type})\\n{ o3[0]:${_type} = 0 }:tau | { G([t > 0] -> o3[t]:${_type} = i1[t]:${_type}) }:tau\\n0\\n0\\n(G(o1[t]:${_type} = i2[t]:${_type}')) && (G([t > 1] -> (o2[t-1]:${_type} = 0 -> o3[t]:${_type} != i1[t-1]:${_type})))\\n0\\n0\\nF\\n0\\n0\\nF\\n0\\n1\\nq\\nq\\n"
+		FAIL_REGEX "could not be decided|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
+endforeach()
+
+# One namespace of streams, one type per stream: a stream that nothing types is of type
+# tau, whether the program, a constant, a declaration or an update names it first, and
+# a run plays it as if that type were written. i1 is T F T from the step the rule on it
+# is in force.
+set(_echo "{ G o1[t] = i1[t] }:tau")
+set(_no_type "untyped|o1\\[[0-9]\\] *:= [01]|unsolved|could not be decided|Error|Assertion|Aborted")
+foreach(_form "step_0" "under_a_condition" "every_step" "meet" "union" "with_a_type_for_u" "one_line")
+	set(_run "u[0] = ${_echo}")
+	set(_after "")
+	if(_form STREQUAL "under_a_condition")
+		set(_run "G ([t = 0] -> u[t] = ${_echo})")
+	elseif(_form STREQUAL "every_step")
+		set(_run "G (u[t] = ${_echo})")
+	elseif(_form STREQUAL "meet")
+		set(_run "u[0] = ${_echo} & { G o2[t] = 1 }:tau")
+	elseif(_form STREQUAL "union")
+		set(_run "u[0] = { G (o1[t] = i1[t] && o2[t] = 0) }:tau | { G (o1[t] = i1[t] && o2[t] = 1) }:tau")
+	elseif(_form STREQUAL "with_a_type_for_u")
+		set(_run "u[0]:tau = ${_echo}")
+	elseif(_form STREQUAL "one_line")
+		set(_after ". n o1[t] = i1[t]")
+	endif()
+	add_multiline_repl_test(revision_goals-streams_without_a_type_in_a_constant_${_form}
+		"o1\\[1\\] *:= T\n.*o1\\[2\\] *:= F\n.*o1\\[3\\] *:= T\n"
+		STDIN "run 4 steps ${_run}${_after}\\nT\\nF\\nT\\nq\\nq\\n" FAIL_REGEX "${_no_type}")
+endforeach()
+add_multiline_repl_test(revision_goals-streams_without_a_type_in_a_nested_constant
+	"o1\\[2\\] *:= T\n.*o1\\[3\\] *:= F\n"
+	STDIN "run 4 steps u[0] = { u[0] = ${_echo} }:tau\\nT\\nF\\nq\\nq\\n" FAIL_REGEX "${_no_type}")
+add_multiline_repl_test(revision_goals-streams_without_a_type_in_a_constant_that_looks_back
+	"o1\\[2\\] *:= T\n.*o1\\[3\\] *:= F\n"
+	STDIN "run 4 steps u[0] = { G ([t > 0] -> o1[t] = i1[t-1]) }:tau\\nT\\nF\\nT\\nq\\nq\\n" FAIL_REGEX "${_no_type}")
+add_multiline_repl_test(revision_goals-an_output_without_a_type_in_a_constant
+	"o1\\[1\\] *:= T\n.*o1\\[2\\] *:= T\n"
+	STDIN "run 3 steps u[0] = { G o1[t] = 1 }:tau\\nq\\nq\\n" FAIL_REGEX "${_no_type}")
+# A rule that the game plays, which asked for i1 as an input of no type and took no value:
+# from the first step where i1 is 1, o1 is 1.
+add_multiline_repl_test(revision_goals-streams_without_a_type_in_a_constant_with_once
+	"i1\\[1\\] : tau := .*i1\\[2\\] : tau := .*o1\\[2\\] *:= T\n.*o1\\[3\\] *:= T\n"
+	STDIN "run 4 steps u[0]:tau = { G (O i1[t] = 1 -> o1[t] = 1) }:tau && (G ([t > 0] -> u[t]:tau = 0))\\nF\\nT\\nq\\nq\\nq\\nq\\n" FAIL_REGEX "${_no_type}")
+# a set of programs is played over the same streams
+add_multiline_repl_test(revision_goals-streams_without_a_type_in_a_set_of_programs
+	"o1\\[0\\] *:= T\n.*o1\\[1\\] *:= F\n"
+	STDIN "run 2 steps { G (o1[t] = i1[t] && o2[t] = 0) }:tau | { G (o1[t] = i1[t] && o2[t] = 1) }:tau\\nT\\nF\\nq\\nq\\n" FAIL_REGEX "${_no_type}")
+# The constant's update is played after step 1, and its o1 is of type tau before that: an
+# update that gives o1 another type is refused, and the step asks for another.
+add_multiline_repl_test(revision_goals-a_stream_of_a_constant_has_its_type_before_the_update
+	"o1:sbf in the input, o1:tau in the run.*o1\\[1\\] *:= F\n.*o1\\[2\\] *:= T\n.*o1\\[3\\] *:= T\n"
+	STDIN "run 4 steps u[0] = i2[0] && u[1] = { G o1[t] = 1 }:tau\\nG o1[t]:sbf = 1\\nG o1[t] = 0\\nq\\nq\\n"
+	FAIL_REGEX "untyped|o1\\[[0-9]\\] *:= [01]|unsolved|could not be decided|Assertion|Aborted")
+# A declaration that gives no type: the first update that names the stream does.
+foreach(_type "none" "tau" "sbf")
+	if(_type STREQUAL "none")
+		set(_of "")
+	else()
+		set(_of ":${_type}")
+	endif()
+	set(_values "T;F")
+	if(_type STREQUAL "sbf")
+		set(_values "1;0")
+	endif()
+	list(GET _values 0 _one)
+	list(GET _values 1 _zero)
+	add_multiline_repl_test(revision_goals-an_input_declared_without_a_type_${_type}
+		"o1\\[1\\] *:= ${_one}\n.*o1\\[2\\] *:= ${_zero}\n"
+		STDIN "temp := in console\\nrun 3 steps G(u[t] = i0[t]) && G(o3[t] = 0)\\nG o1[t] = temp[t]${_of}\\nF\\n${_one}\\nF\\n${_zero}\\nq\\nq\\n"
+		FAIL_REGEX ": untyped :=|unsolved|could not be decided|Error|Assertion|Aborted")
+	add_multiline_repl_test(revision_goals-an_output_declared_without_a_type_${_type}
+		"o1\\[1\\] *:= ${_one}\n.*o1\\[2\\] *:= ${_one}\n"
+		STDIN "o1 := out console\\nrun 3 steps G(u[t] = i0[t]) && G(o3[t] = 0)\\nG o1[t]${_of} = 1\\nF\\nF\\nq\\nq\\n"
+		FAIL_REGEX "o1\\[[0-9]\\] *:= ${_zero}|unsolved|could not be decided|Error|Assertion|Aborted")
+endforeach()
+add_multiline_repl_test(revision_goals-an_input_declared_without_a_type_under_once
+	"temp\\[1\\] : tau := .*temp\\[2\\] : tau := .*o1\\[2\\] *:= T\n.*o1\\[3\\] *:= T\n"
+	STDIN "temp := in console\\nrun 4 steps G(u[t] = i0[t]) && G(o3[t] = 0)\\nG (O temp[t] = 1 -> o1[t] = 1)\\nF\\nF\\nF\\nT\\nF\\nq\\nq\\nq\\nq\\n"
+	FAIL_REGEX ": untyped :=|unsolved|could not be decided|Error|Assertion|Aborted")
+# From then on the stream has that type, and an update that gives it another is refused.
+add_multiline_repl_test(revision_goals-an_output_declared_without_a_type_keeps_the_one_it_gets
+	"o1\\[1\\] *:= 1\n.*(o1:tau in the input, o1:sbf in the run|in o1, expected :sbf, found :tau).*o1\\[2\\] *:= 1\n.*o1\\[3\\] *:= 0\n"
+	STDIN "o1 := out console\\nrun 4 steps G(u[t] = i0[t]) && G(o3[t] = 0)\\nG o1[t]:sbf = 1\\nF\\nG o1[t]:tau = 0\\nG o1[t] = 0\\nF\\nq\\nq\\n"
+	FAIL_REGEX "unsolved|could not be decided|Assertion|Aborted")
