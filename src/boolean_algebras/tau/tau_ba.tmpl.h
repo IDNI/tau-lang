@@ -3640,12 +3640,13 @@ static trefs statements_of_literal(const tau_ba<BAs...>& x) {
 //
 // Two literals whose statements have equivalent bodies are one: they ask the
 // same at every step, whatever was before step 0. Where one body implies the
-// other, the one literal is below the other (@p related). This saves work and
-// carries no verdict: a literal is the same set of programs however it is
-// written, and the decision finds the two equal by itself, by a game over
-// both. Bodies are compared at one step, without a game. It is asked only
-// where one of them reads a value before step 0 (literal_statement::open),
-// whose first steps are written out for the game, once per literal.
+// other, the one literal is below the other (@p related). This saves a game
+// over both and has to say what that game would: a literal is one set of
+// programs however it is written, so "below" may be said only where every
+// trace of the one is a trace of the other, whatever the past
+// (is_statement_below). It is asked only where one of them reads a value
+// before step 0 (literal_statement::open), whose first steps are written out
+// for the game, once per literal.
 //
 // A literal of several statements is read as the intersection of them when
 // @p apart is set. A term is read so when one literal holds several and one
