@@ -8862,8 +8862,9 @@ interpreter gives the stream, or `tau`. Building an interpreter from text, updat
 it and a question on text (`sat`, `unsat`, `valid`, `realizable`, `unrealizable`,
 `unsat_core`, `solve`, `can_extend`) leave no type behind, so nothing needs a reset
 between them. What does stay is what is registered on purpose, the definitions and
-stream declarations of `get_definition`, and the types that reading a formula on its
-own (`get_formula`, `infer`, ...) gives its streams; `reset_definitions` drops them.
+stream declarations of `get_definition`, and the types that reading a specification
+into a tree and rewriting a formula (`get_spec`, `infer`, the normal forms, ...) give
+the streams; `reset_definitions` drops them.
 `last_update` tells what became of the update the last `step`, `update` or
 `can_extend` was given: `none`, `applied`, `unchanged` or `refused`, the reason
 of a refusal, and the revision before and after it (the tables are in

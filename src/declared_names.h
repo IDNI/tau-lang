@@ -308,6 +308,18 @@ inline declared_name_set bound_names_in(const std::string& text) {
 	return out;
 }
 
+/// Whether the bracket that opens at @p open holds a replacement, as in
+/// `subst G2 = x [G2 = x / T]`, and no step and no time constraint.
+inline bool opens_replacement(const std::string& text, size_t open) {
+	size_t depth = 0;
+	for (size_t i = open; i < text.size(); ++i) {
+		if (text[i] == '[') ++depth;
+		else if (text[i] == ']') { if (--depth == 0) return false; }
+		else if (text[i] == '/' && depth == 1) return true;
+	}
+	return false;
+}
+
 } // namespace declared_names_detail
 
 /// Puts a mark into @p out, a copy of @p written with other marks, for the first
@@ -316,6 +328,8 @@ inline declared_name_set bound_names_in(const std::string& text) {
 /// behind it where the number would start a comparison, `G2 = x` and
 /// `historically12:bv[8] < x`. As in mark_declared_names, a word that is no such
 /// name is read as operators and one where it can be, `GG2 = 1` as `G G2 = 1`.
+/// With whole words for names the grammar takes a mark inside a word for a letter
+/// where a term stands, so `x = HO2` has the one variable HO2.
 /// A name of another kind has no mark: one of a stream or a call, which `[` or
 /// `(` follows, of a type, of a constant `<:G2>`, of a member or of a step.
 inline void mark_variables(const std::string& written, std::string& out) {
@@ -340,10 +354,12 @@ inline void mark_variables(const std::string& written, std::string& out) {
 		size_t left = from;
 		while (left > 0 && is_space(text[left - 1])) --left;
 		const char ahead = left ? text[left - 1] : '\0';
-		// `x:G2` and `<:G2>`, but the last part of a conditional in `a ? b : G2 = 1`
+		// `x:G2` and `<:G2>`, but the last part of a conditional in
+		// `a ? b : G2 = 1` and `a ? b: G2 = 1`
 		const bool names_type = ahead == ':' && (!conditional
-			|| (left > 1 && !is_space(text[left - 2])));
-		if (names_type || ahead == '<' || ahead == '['
+			|| (left == from && left > 1 && !is_space(text[left - 2])));
+		if (names_type || ahead == '<'
+			|| (ahead == '[' && !opens_replacement(text, left - 1))
 			|| (left == from && (ahead == '.' || ahead == '$'))) continue;
 		if (end < text.size() && (text[end] == '[' || text[end] == '('))
 			continue;

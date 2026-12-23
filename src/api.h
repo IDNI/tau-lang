@@ -816,10 +816,11 @@ struct api {
 	static result<size_t> add_definition(tref head, tref body);
 	/// Drop every registered definition, stream declaration and stream
 	/// type. A decision on text and an interpreter built from text leave
-	/// no stream type behind; a formula read on its own and an interpreter
-	/// built from a tree or a tau_spec do, so a host that then types the
-	/// same stream differently (o5:bv[16], then o5:bv[24]) must reset in
-	/// between. Interpreters already built keep their own I/O context.
+	/// no stream type behind. Reading a specification (get_spec, tau_spec),
+	/// infer, simplify and the normal forms do, and so does an interpreter
+	/// built from a tau_spec, also when it fails: a host that then types
+	/// the same stream differently (o5:bv[16], then o5:bv[24]) must reset
+	/// in between. Interpreters already built keep their own I/O context.
 	static void reset_definitions();
 	/**
 	 * @brief Return the process to a fresh state: drop the definitions (as
@@ -1535,8 +1536,8 @@ struct api {
 	/// never holds once its clause applies adds a warning. The streams of
 	/// the specification, their types and the remaps of the options are the
 	/// interpreter's own: the global io_context stays as it was. The
-	/// overloads for a tree and a tau_spec write them there on success, and
-	/// leave it unchanged when they fail. Every overload
+	/// overloads for a tree and a tau_spec write the remaps there, on
+	/// success only. Every overload
 	/// applies the registered definitions (get_definition) the
 	/// specification calls, keeping its own for a head it defines, and
 	/// the interpreter keeps the registered definitions as they are now:

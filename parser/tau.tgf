@@ -581,8 +581,13 @@ option_name            => (alnum | '-')+.
 # whose tail reads as a command of its own (a host name) needs the quotes:
 # `set nlang-endpoint "https://api.anthropic.com/v1"`. Empty quotes give
 # the empty text. A quoted value holds no '"', so it ends at its closing
-# quote, before the next command of the line.
-option_value           => (alnum | '.' | '\x1c' | '-' | '_' | ':' | '/')+
+# quote, before the next command of the line. A letter may have a mark (var_name,
+# at the end): `O3-mini` begins as a variable O3 would.
+option_value           => (alnum | '.' | '\x1c' | '-' | '_' | ':' | '/'
+                           | '\x02' | '\x03' | '\x04' | '\x05' | '\x07' | '\x08'
+                           | '\x0e' | '\x0f' | '\x10' | '\x11' | '\x12' | '\x13'
+                           | '\x14' | '\x15' | '\x16' | '\x17' | '\x18' | '\x19'
+                           | '\x1a')+
                         | '"' (printable & ~'"')* '"'.
 
 # command arguments
@@ -860,13 +865,19 @@ cli_command            =>
 # A variable whose name starts like an operator, marked before the parse as a
 # declared stream is (above): `G2` in `G2 = x`, which is not `G (2 = x)`, and a
 # name that a quantifier binds, `ex Gun Gun = 1`. No variable starts with F or T.
+# With whole words for names a mark inside the word may belong to a longer name:
+# `HO2` in `x = HO2` is one variable, where `GG2 = x` is `G G2 = x`.
 var_name[charvar]      => ('\x02' | '\x03' | '\x04' | '\x05' | '\x07' | '\x08'
                            | '\x0e' | '\x0f' | '\x10' | '\x11' | '\x12' | '\x13'
                            | '\x14' | '\x15' | '\x16' | '\x17' | '\x18' | '\x19'
                            | '\x1a')
                           digit*.
-var_name[var]          => ('\x02' | '\x03' | '\x04' | '\x05' | '\x07' | '\x08'
+var_name[var]          => [ (alpha & ~'T' & ~'F') (alnum | '_')* ]
+                          ('\x02' | '\x03' | '\x04' | '\x05' | '\x07' | '\x08'
                            | '\x0e' | '\x0f' | '\x10' | '\x11' | '\x12' | '\x13'
                            | '\x14' | '\x15' | '\x16' | '\x17' | '\x18' | '\x19'
                            | '\x1a')
-                          (alnum | '_')*.
+                          (alnum | '_' | '\x02' | '\x03' | '\x04' | '\x05' | '\x07' | '\x08'
+                           | '\x0e' | '\x0f' | '\x10' | '\x11' | '\x12' | '\x13'
+                           | '\x14' | '\x15' | '\x16' | '\x17' | '\x18' | '\x19'
+                           | '\x1a')*.

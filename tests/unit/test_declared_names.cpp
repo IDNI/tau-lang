@@ -222,6 +222,11 @@ TEST_CASE("a variable that starts like an operator") {
 	CHECK( variables("G2 # text\n = 1") == "^G2 # text\n = 1" );
 	CHECK( variables("x & G2 = 0") == "x & ^G2 = 0" );
 	CHECK( variables("a = 0 ? b = 0 : G2 = 1") == "a = 0 ? b = 0 : ^G2 = 1" );
+	CHECK( variables("a = 0 ? b = 0: G2 = 1") == "a = 0 ? b = 0: ^G2 = 1" );
+	// the grammar takes the mark for a letter of HO2
+	CHECK( variables("x = HO2 & y") == "x = H^O2 & y" );
+	// the pattern of a replacement, not a step or a time constraint
+	CHECK( variables("G2 = x [G2 = x / T]") == "^G2 = x [^G2 = x / T]" );
 	// a name that a quantifier binds
 	CHECK( variables("ex Gun Gun = 1") == "ex ^Gun ^Gun = 1" );
 	CHECK( variables("ex x:bv[8], Hash:bf[2]<sbf>, Op GHash = x && Op = 1 && G un = 0")
