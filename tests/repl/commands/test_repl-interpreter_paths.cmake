@@ -791,3 +791,11 @@ add_multiline_repl_test(interpreter_paths-growing_values_have_no_size_cap
 	STDIN "run 4 steps always ([t > 0] -> (o1[t]:sbf != o1[t-1]:sbf && o1[t]:sbf != 0 && o1[t]:sbf != 1 && o1[t]:sbf != {a}:sbf)).\\nq\\n"
 	FAIL_REGEX "found no solution for the current step|has no solvable alternative|No valid witness|Assertion|Segmentation fault|terminate called"
 	REQUIRES sbf)
+# An update of a fixed step beside a goal plays both: written at step 0, it asks
+# o2 = 0 at step 1 and o2 = 1 at some step from there on. The fixed step was
+# dropped from the executed formula, and step 1 played 1.
+add_multiline_repl_test(interpreter_paths-update_of_a_fixed_step_beside_a_goal
+	"o2\\[1\\] := 0\n.*o2\\[[234]\\] := 1\n"
+	STDIN "run 5 steps G(u[t] = i1[t])\\no2[0]:sbf = 0 && F(o2[t]:sbf = 1)\\nF\\nF\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "o2\\[1\\] := 1|no update was performed|Error|Assertion|Aborted"
+	REQUIRES sbf)
