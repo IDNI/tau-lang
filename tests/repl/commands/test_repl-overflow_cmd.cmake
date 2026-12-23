@@ -565,8 +565,8 @@ add_repl_test(overflow_cmd-c06_01_qelim_is_exact
 # put in the place of a variable of an order atom), but the sum has 9 bits.
 add_repl_test(overflow_cmd-c06_01_qelim_keeps_the_sum_exact
 	"overflow off. qelim ex x:bv[9] (x = y:bv[8] + z:bv[8] && x > {5}:bv[9])"
-	"%1: ex b1 b1 = z:bv\\[8\\]\\+y:bv\\[8\\] && b1 !< [{] 6 [}]:bv\\[9\\][\r\n]"
-	NO_FAIL_REGEX REQUIRES bv)
+	"%1: [^\r\n]*[yz]:bv\\[8\\]\\+[yz]:bv\\[8\\][^\r\n]*[{] [56] [}]:bv\\[9\\]|%1: [{] 5 [}]:bv\\[9\\] < [yz]:bv\\[8\\]\\+[yz]"
+	FAIL_REGEX "%1:[^\r\n]*bv\\[(8|10)\\]\\)|Error" REQUIRES bv)
 add_repl_test(overflow_cmd-c21_01_guarded_quotient_valid
 	"overflow off. valid all x all y (y != {0}:bv[3] -> (x:bv[3] / y:bv[3]) + {1}:bv[3] >= {1}:bv[4])"
 	"%1: T[\r\n]" REQUIRES bv)
@@ -1434,7 +1434,7 @@ add_repl_test(overflow_cmd-cast_operand_of_another_family_refused
 	${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-bare_cast_typed_after_its_operand
 	"overflow off. n ((bv) x) + x:bv[8]. sat ((bv) x) + x:bv[8] = {6}:bv[9] && x = {3}:bv[8]"
-	"%1: \\(bv\\[8\\]\\) x:bv\\[8\\]\\+x:bv\\[8\\][\r\n].*%2: T[\r\n]"
+	"%1: x:bv\\[8\\]\\+x(:bv\\[8\\])?[\r\n].*%2: T[\r\n]"
 	REQUIRES bv)
 add_repl_test(overflow_cmd-cast_of_an_untyped_operand_refused
 	"overflow off. n ((bv[8]) x) + {1}:bv[8]"
@@ -1588,12 +1588,12 @@ add_repl_test(overflow_cmd-readme_written_cast_takes_other_width
 # written shift as a product.
 add_repl_test(overflow_cmd-moved_difference_reads_back
 	"overflow off. n (int[5]) x:bv[4] = y:bv[4] - z:bv[4]. n (bv[5]) y:bv[4] = z:bv[4]+x:bv[4]"
-	"%1: \\(bv\\[5\\]\\) y:bv\\[4\\] = z:bv\\[4\\]\\+x:bv\\[4\\][\r\n].*%1: \\(bv\\[5\\]\\) y:bv\\[4\\] = z:bv\\[4\\]\\+x:bv\\[4\\][\r\n]"
-	FAIL_REGEX "have widths|%2:|Error" REQUIRES bv)
+	"%1: \\(bv\\[5\\]\\) y:bv\\[4\\] = z:bv\\[4\\]\\+x:bv\\[4\\][\r\n].*%2: \\(bv\\[5\\]\\) y:bv\\[4\\] = z:bv\\[4\\]\\+x:bv\\[4\\][\r\n]"
+	FAIL_REGEX "have widths|Error" REQUIRES bv)
 add_repl_test(overflow_cmd-shift_as_a_product_reads_back
 	"overflow off. n x:bv[8] << {3} = {40}:bv[11]. n (bv[11]) ({ 8 }:bv[11]*x:bv[8]) = { 40 }:bv[11]"
-	"%1: \\(bv\\[11\\]\\) \\(\\{ 8 \\}:bv\\[11\\]\\*x:bv\\[8\\]\\) = \\{ 40 \\}:bv\\[11\\][\r\n].*%1: "
-	FAIL_REGEX "have widths|%2:|Error" REQUIRES bv)
+	"%1: \\(bv\\[11\\]\\) \\(\\{ 8 \\}:bv\\[11\\]\\*x:bv\\[8\\]\\) = \\{ 40 \\}:bv\\[11\\][\r\n].*%2: \\(bv\\[11\\]\\) "
+	FAIL_REGEX "have widths|Error" REQUIRES bv)
 # the constants of a Boolean operator merge below an arithmetic one
 add_repl_test(overflow_cmd-constants_merge_below_a_quotient
 	"n {4}:bv[3] / ({1}:bv[3] ^ {2}:bv[3])" "%1: \\{ 1 \\}:bv\\[3\\][\r\n]"

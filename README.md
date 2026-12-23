@@ -4909,7 +4909,7 @@ streams, and
 for a block whose part with streams is nonempty for every value of the
 constant or for none. A block that reads the constant together with
 streams and is nonempty for some values only gets its condition too: over
-a type with finitely many values (`bool`, a bitvector narrower than 64
+a type with finitely many values (a bitvector narrower than 64
 bits while `bv-widening` is off) the part with streams is decided at each
 value; over `qlt`, at one value of each order type the constant takes over
 the other constants of the block and 0 (`{ always (o1[t]:qlt > <:c>:qlt &&
