@@ -21,7 +21,8 @@
 
 set(TAU_ATOMLESS_CHECKER "${CMAKE_SOURCE_DIR}/tests/repl/check_atomless_run.sh")
 
-# tau_atomless_case(<name> <command> T|F): the command answers %1: <verdict>.
+# tau_atomless_case(<name> <command> T|F [args]): the command answers %1:
+# <verdict>; what follows goes to add_repl_test.
 function(tau_atomless_case name cmd verdict)
 	if(verdict STREQUAL "T")
 		set(_other "F")
@@ -30,7 +31,7 @@ function(tau_atomless_case name cmd verdict)
 	endif()
 	add_repl_test(atomless-${name} "${cmd}" "%1: ${verdict}[\r\n]"
 		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: ${_other}|time limit"
-		NO_TRACE)
+		NO_TRACE ${ARGN})
 endfunction()
 
 # --- the defining property -----------------------------------------------
@@ -107,9 +108,15 @@ foreach(_t sbf qint tau bv[2])
 		set(_v T)
 		set(_n ${_t})
 	endif()
+	# a value of type tau is kept as written and grows with every step it is
+	# split, so the check of the verdict on a run takes 6 steps, not 64
+	set(_check)
+	if(_t STREQUAL "tau")
+		set(_check ENV TAU_LTL_SELF_CHECK_STEPS=6)
+	endif()
 	tau_atomless_case(${_n}_decreasing_below_the_inputs
 		"realizable G (o1[t]:${_t} != 0 && ([t > 0] -> (o1[t]:${_t} < o1[t-1]:${_t} && ((o1[t-1]:${_t} & i1[t]:${_t}) = 0 || o1[t]:${_t} < (o1[t-1]:${_t} & i1[t]:${_t}))))) && (i1[0]:${_t} = 0 || o1[0]:${_t} < i1[0]:${_t})"
-		${_v})
+		${_v} ${_check})
 endforeach()
 # o1 is the meet of the inputs while it stays nonzero, starting at 1, and
 # o2 lies strictly between 0 and o1. The inputs can drive the meet down to
