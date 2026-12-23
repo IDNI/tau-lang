@@ -764,6 +764,18 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 			return is_io_var<node>(n)
 				&& is_program_set_stream(get_var_name<node>(n));
 		}) != nullptr;
+	// Where a set reads `this`, its program quotes the specification it plays.
+	// The compiled one has no text to quote here, as `run` has it from the set
+	// it is given: the run would stop at its first step, which shows nothing
+	// against the verdict.
+	if (compiled_program_set && tau::get(written).find_top([](tref n) {
+		return is_io_var<node>(n) && get_var_name<node>(n) == "this"; }))
+	{
+		r.warning("the self-check did not run, so the verdict is not "
+			"checked: the set of programs reads `this`, and the program "
+			"of the verdict has no text of its own to give for it");
+		return r.with_value(std::nullopt);
+	}
 	auto interp = compiled_program_set
 		? api<node>::get_interpreter(fm, memory_only.options)
 		: api<node>::get_interpreter(run_spec, memory_only.options);
