@@ -12719,10 +12719,11 @@ result<typename interpreter<node>::update_plan>
 	// program of the revision). The revision as one formula, the
 	// revision operator at every step,
 	//   phi * psi = G(psi && ((ex o. phi && psi) -> phi)) && goals,
-	// o the outputs of the step (semantic_revise_atoms), comes after the
+	// o the outputs of the step (pwr_revise_bodies), comes after the
 	// conjunctions with the update and before the update alone. phi is the
 	// always part of the revised running part and psi that of the update
-	// clause, each the conjunction of its always statements, lookbacks
+	// clause, each the conjunction of its always statements, taken by the
+	// groups that share an output as a run without a game has them, lookbacks
 	// included (they read the values played); the goals are the update's,
 	// first with the running ones, then without them (as for the other
 	// candidates). Built for every update clause a revision is made by
@@ -12765,10 +12766,8 @@ result<typename interpreter<node>::update_plan>
 			return r.with_value(std::move(chis));
 		}
 		tref u_body = build_wff_and<node>(ub);
-		TAU_TRY(tref p_body, pwr_free_where_named<node>(
-			build_wff_and<node>(pb), u_body, time_point));
-		auto chi_r = semantic_revise_atoms<node>(
-			pwr_fixed_at_their_step<node>(p_body, time_point), u_body);
+		auto chi_r = pwr_revise_bodies<node>(build_wff_and<node>(pb), u_body,
+			time_point);
 		tref chi_body = nullptr;
 		if (chi_r.has_value()) {
 			auto body_r = normalize_non_temp<node>(chi_r.value());

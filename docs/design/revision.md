@@ -50,6 +50,10 @@ imply `psi` and have an answer wherever `psi` has one, none keeps `phi` on more 
 **The specification is a list of parts.** Clauses that share an output form a part.
 An update touches only the parts it shares an output with; the others play on as
 if there had been no update, goals and clocks included.
+A run that the game plays has one specification for all its parts, so its revision
+makes the groups again, from the clauses of both sides (`pwr_revise_bodies`): an
+update of two outputs that has no answer beside the rule of one would else let the
+run off the rule of the other at that step as well.
 
 The parts are those of the text. Which rule belongs to which output is something the
 author wrote, and a normal form does not decide it: `o8 = i2` and `o1 = i2` have the

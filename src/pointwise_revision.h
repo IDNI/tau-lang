@@ -632,6 +632,72 @@ result<tref> semantic_revise_atoms(tref alpha, tref beta) {
 }
 
 /**
+ * @brief The operator (semantic_revise_atoms) at every step for the always body
+ * @p written of a running specification and the body @p update.
+ *
+ * It is applied to each group of clauses that share an output or a constant
+ * (parts_by_outputs), of both bodies together, by itself. On the whole bodies
+ * a clause that has no answer beside the update would let the run off the
+ * clauses about other outputs at that step too, although each group has its
+ * own outputs to answer with.
+ * @tparam node Tree node type.
+ * @param written The running body, non-temporal.
+ * @param update The update body, non-temporal.
+ * @param start_time The step the revision takes effect at.
+ * @return The revised body; an error when a normalization fails.
+ */
+template <NodeType node>
+result<tref> pwr_revise_bodies(tref written, tref update,
+	const int_t start_time)
+{
+	using tau = tree<node>;
+	result<tref> r;
+	auto operate = [start_time](tref phi, tref psi) -> result<tref> {
+		result<tref> r;
+		TAU_TRY(tref body, pwr_free_where_named<node>(phi, psi, start_time));
+		TAU_TRY(tref chi, semantic_revise_atoms<node>(
+			pwr_fixed_at_their_step<node>(body, start_time), psi));
+		return r.with_value(chi);
+	};
+	auto clauses_of = [](tref body) {
+		trefs out;
+		for (tref c : get_cnf_wff_clauses<node>(body))
+			for (tref guarded : clauses_behind_guard<node>(c))
+				out.push_back(guarded);
+		return out;
+	};
+	auto holds = [](const trefs& cs, tref c) {
+		return std::ranges::any_of(cs, [c](tref x) {
+			return tau::subtree_equals(x, c); });
+	};
+	const trefs of_written = clauses_of(written), of_update = clauses_of(update);
+	trefs clauses = of_written;
+	for (tref c : of_update)
+		if (!holds(of_written, c)) clauses.push_back(c);
+	const auto groups = parts_by_outputs<node>(clauses);
+	if (groups.size() < 2) {
+		TAU_TRY(tref chi, operate(written, update));
+		return r.with_value(chi);
+	}
+	trefs revised;
+	for (const trefs& group : groups) {
+		trefs phi, psi;
+		for (tref c : group) {
+			if (holds(of_written, c)) phi.push_back(c);
+			if (holds(of_update, c)) psi.push_back(c);
+		}
+		if (phi.empty() || psi.empty()) {
+			revised.push_back(build_wff_and<node>(group));
+			continue;
+		}
+		TAU_TRY(tref chi, operate(build_wff_and<node>(phi),
+			build_wff_and<node>(psi)));
+		revised.push_back(chi);
+	}
+	return r.with_value(build_wff_and<node>(revised));
+}
+
+/**
  * @brief Per-revision satisfiability memo.
  *
  * One revision asks is_tau_formula_sat for the same (formula, start_time)

@@ -1314,6 +1314,27 @@ foreach(_type "bv[1]" sbf)
 		REQUIRES ${_ba})
 endforeach()
 
+# An update of two outputs that conflicts with the rule of one leaves the rule of
+# the other, whether the run is played by the game or not. The first update makes
+# it one that is; i1 is 1 1 1 2 1 and o2 follows it from step 2 on, o7 stays 3.
+foreach(_first "F" "G ([t > 0] -> o5[t]:bv[2] = 0)")
+	set(_road game)
+	if(_first STREQUAL "F")
+		set(_road no_game)
+	endif()
+	foreach(_order o8_first o2_first)
+		set(_two "G (o8[t]:bv[2] = {2}:bv[2]) && G (o2[t]:bv[2] = i1[t]:bv[2])")
+		if(_order STREQUAL "o2_first")
+			set(_two "G (o2[t]:bv[2] = i1[t]:bv[2] && o8[t]:bv[2] = {2}:bv[2])")
+		endif()
+		add_multiline_repl_test(revision_pointwise-rule_beside_another_that_conflicts_${_road}_${_order}
+			"o2\\[2\\] := { 1 }\n(o5[^\n]*\n)?o7\\[2\\] := 3\n.*o2\\[3\\] := 2\n(o5[^\n]*\n)?o7\\[3\\] := 3\n.*o2\\[4\\] := { 1 }\n(o5[^\n]*\n)?o7\\[4\\] := 3\n"
+			STDIN "run 5 steps G (u[t]:tau = i0[t]:tau) && G (o9[t]:bv[2] = i1[t]:bv[2]) && G ([t > 0] -> o7[t]:bv[2] = o7[t-1]:bv[2]) && o7[0]:bv[2] = {3}:bv[2] && G (o8[t]:bv[2] = 0 -> o7[t]:bv[2] = {3}:bv[2]) && G ([t > 0] -> o2[t]:bv[2] = o2[t-1]:bv[2]) && o2[0]:bv[2] = 0\\n${_first}\\n{1}\\n${_two}\\n{1}\\nF\\n{1}\\nF\\n{2}\\nF\\n{1}\\nq\\nq\\n"
+			FAIL_REGEX "o7\\[[2-4]\\] := 0|Error|no update was performed|Assertion|Aborted"
+			REQUIRES bv)
+	endforeach()
+endforeach()
+
 # An update that relates two fixed steps asks nothing at the first of them: the
 # later output is still to be chosen. Where the rule `o5 = i9` agrees with it, the
 # rule is kept at every step; elsewhere it gives way at the later step only.
