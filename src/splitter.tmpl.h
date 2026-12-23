@@ -343,12 +343,8 @@ tref temporal_split_guard_on(tref atom) {
 // The guard of a split, over the output `o__split<n>` of fresh_split_atom
 // for the formulas @p avoid (n the least name none of them reads). Over
 // finite traces: `sometimes (o__split<n>[t]:tau = 0 && [t = 0])`, an
-// obligation at step 0 of its own. An always guard would share the warm-up
-// of an always part it is conjoined with: over finite traces a formula can
-// end before that part starts (`G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])`
-// ends at step 0), and the guarded set would be the formula's again.
-// Over infinite traces an always part is enforced from its start on, so
-// `always o__split<n>[t]:tau = 0` is the guard there: cheaper to decide than
+// obligation at step 0 alone. Over infinite traces
+// `always o__split<n>[t]:tau = 0`: cheaper to decide than
 // an eventuality in every later value a run builds from it.
 // Either guard is a specification of its own that a program meets by
 // writing 0 on o__split<n> at step 0 (and on), and breaks by writing

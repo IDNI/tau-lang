@@ -462,7 +462,8 @@ tref repl_evaluator<BAs...>::get_spec_as_written(tref arg,
 template <typename... BAs>
 requires BAsPack<BAs...>
 tref repl_evaluator<BAs...>::history_started_at_zero(tref arg) const {
-	// over finite traces a formula keeps the old start
+	// over finite traces the entry says itself which of its reads exist
+	// (guard_reads_outside_trace)
 	if (ltl_finite_routing()) return arg;
 	auto h = history_retrieve(tt(arg), true);
 	if (!h) return arg;
@@ -1525,7 +1526,7 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 			result<bool> r;
 			if (reject_free_variables(fc | tt::ref))
 				return r.with_value(false);
-			// over finite traces a formula keeps the old start
+			// over finite traces a formula is taken as it is guarded
 			value = get_spec_as_written(fc | tt::ref, true,
 				!ltl_finite_routing());
 			by_reference = tau::get(fc | tt::ref).is(tau::history);

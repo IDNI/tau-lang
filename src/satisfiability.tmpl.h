@@ -4248,6 +4248,8 @@ result<tref> pin_written_warm_ups(tref fm) {
 		return r.with_assert_check_error(code::invalid_argument,
 			messages::invalid_arguments);
 	}
+	// over finite traces every clause starts at step 0
+	if (ltl_finite_routing()) return r.with_value(fm);
 	// New nodes are built raw: a construction hook could fold a literal
 	// of a clause that is still to be read.
 	auto raw = [](auto&& build) {
@@ -4294,35 +4296,6 @@ result<tref> pin_written_warm_ups(tref fm) {
 				shifted_vars(*nf)));
 		}
 		return kept;
-	};
-	// Over finite traces a clause whose body normalizes to a constant still
-	// starts at its written lookback, and the trace may end before it
-	// (README "Finite traces"): `always F` from step k holds on a trace
-	// that ends before k, `sometimes T` from step k needs a step k. The
-	// construction hooks fold a marker beside a constant, so such a
-	// clause is written with the time constraint of its start instead:
-	// `always [t < k]` and `sometimes [t >= k]`. A formula without
-	// temporal operator (one clause body, read at every step; it reads
-	// fixed steps only when it comes from the user, check_spec_time) is
-	// left as before.
-	const bool finite = ltl_finite_routing();
-	bool implicit_always = false;
-	auto normalizes_to = [&](tref n, bool value) -> bool {
-		if (!finite || implicit_always || is_temporal(n)) return false;
-		auto nf = r.merge_take(normalize_non_temp<node>(tau::reget(n)));
-		if (!nf) { failed = true; return false; }
-		return *nf && (value ? tau::get(*nf).equals_T()
-			: tau::get(*nf).equals_F());
-	};
-	auto clock = [&](bool before, int_t k) {
-		return raw([&] {
-			tref t = tau::get(tau::ctnvar, "t");
-			tref num = tau::get_num(static_cast<uint64_t>(k));
-			return before ? tau::build_wff_always(
-					tau::build_wff_ctn_lt(t, num))
-				: tau::build_wff_sometimes(
-					tau::build_wff_ctn_gteq(t, num));
-		});
 	};
 	// The deepest io variable of @p n and its shift.
 	auto written = [&](tref n) -> std::pair<tref, int_t> {
@@ -4396,14 +4369,6 @@ result<tref> pin_written_warm_ups(tref fm) {
 		if (has_ref(s)) return s;
 		auto [deepest, k] = written(s);
 		if (k == 0 || kept_lookback(s) >= k) return s;
-		if (i == 0) {
-			const auto nt = tau::get(s)[0].value.nt;
-			tref body = tau::get(s)[0].child(0);
-			if (nt == tau::wff_always && normalizes_to(body, false))
-				return clock(true, k);
-			if (nt == tau::wff_sometimes && normalizes_to(body, true))
-				return clock(false, k);
-		}
 		return with_body(s, i, pin_body(tau::get(s)[0].child(i),
 			deepest, positive));
 	};
@@ -4529,26 +4494,9 @@ result<tref> pin_written_warm_ups(tref fm) {
 			if (!refs && k > 0) {
 				if (positive) {
 					const bool one_statement = n == whole;
-					if (one_statement && kept_lookback(merged) >= k) {
-						// its warm-up is kept as written
-					} else if (normalizes_to(merged, false)) {
-						// A constant conjunct holds even on a trace
-						// ending before k. Only the other conjuncts
-						// can be discharged by ending the trace early.
-						trefs fixed;
-						leaves.clear();
-						collect(merged);
-						for (tref c : leaves)
-							if (reads_no_stream_or_time<node>(c))
-								fixed.push_back(c);
-						tref end = clock(true, k);
-						repl[aw[0]] = fixed.empty() ? end : raw([&] {
-							return tau::build_wff_and(end,
-								tau::build_wff_always(tau::build_wff_and(fixed)));
-						});
-						for (size_t i = 1; i < aw.size(); ++i)
-							repl[aw[i]] = tau::_T();
-					} else for (size_t i = 0; i < aw.size(); ++i) {
+					// a warm-up kept as written needs no marker
+					if (!one_statement || kept_lookback(merged) < k)
+					for (size_t i = 0; i < aw.size(); ++i) {
 						if (!one_statement
 							&& kept_lookback(bodies[i]) >= k) continue;
 						repl[aw[i]] = with_body(aw[i], 0,
@@ -4560,10 +4508,8 @@ result<tref> pin_written_warm_ups(tref fm) {
 				// part's warm-up.
 				} else for (size_t i = 0; i < aw.size(); ++i) {
 					if (kept_lookback(bodies[i]) >= k) continue;
-					repl[aw[i]] = normalizes_to(bodies[i], false)
-						? clock(true, k)
-						: with_body(aw[i], 0, pin_body(
-							bodies[i], deepest, false));
+					repl[aw[i]] = with_body(aw[i], 0, pin_body(
+						bodies[i], deepest, false));
 				}
 			}
 		}
@@ -4628,7 +4574,6 @@ result<tref> pin_written_warm_ups(tref fm) {
 	// every step: from the user it reads streams at fixed steps only (a
 	// time t outside every temporal operator is refused, check_spec_time),
 	// which says the same at every step.
-	implicit_always = !is_temporal(fm);
 	tref pfm = pin_past(fm, true);
 	if (failed) return r;
 	core = pfm;

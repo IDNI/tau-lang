@@ -1540,6 +1540,13 @@ static result<tref> expand_and_delay(const rr<node>& nso_rr, bool run) {
 		}
 		TAU_TRY(new_main, shift_forward_references<node>(new_main));
 	}
+	// Over finite traces a read before step 0 is decided by its comparison
+	// (guard_reads_outside_trace). The expansion can make one, `p(o1[t-1])` with
+	// `p(x) := x = 0`, and a constant of type tau can have been read under
+	// infinite traces, which leave it as written. A comparison that has its
+	// time constraint, as each of a formula read over finite traces, is left.
+	if (!defer_past_forward_shift && ltl_finite_routing())
+		new_main = guard_reads_outside_trace<node>(new_main, false);
 	LOG_DEBUG << "Main formula with every definition expanded: "
 		<< LOG_FM(new_main);
 	LOG_TRACE << "nso_rr_apply/new_main: " << LOG_FM(new_main);

@@ -799,10 +799,13 @@ static std::optional<int_t> atom_uniform_shift(tref atom) {
 // operators included -- see step_guard_prop. A lag on a program-set stream
 // does not count: the system chose that value before the step, so a clause
 // `always i1[t] = w_ps0_d_i1[t-1]` starts at step 0 and reads the value
-// chosen before it (is_program_set_stream).
+// chosen before it (is_program_set_stream). Over finite traces no lookback
+// counts: every clause starts at step 0, and each comparison carries the time
+// constraint of the steps it reads (guard_reads_outside_trace).
 template <NodeType node>
 static int_t body_max_lookback(tref body) {
 	using tau = tree<node>;
+	if (ltl_finite_reading()) return 0;
 	trefs io_vars;
 	for (tref v : tau::get(body).select_top(is_child<node, tau::io_var>))
 		if (!is_program_set_stream(get_var_name<node>(v)))
@@ -1533,10 +1536,10 @@ static std::set<int_t> skeleton_step_guards(tref fm) {
 
 // The step from which the skeleton asks the clause @p fm: its deepest
 // lookback, the warm-up of README "Lookback initialization", or step 0
-// under ltl_skeleton_without_warm_up. A clause with no temporal operator
-// has no step guard but reads its lookback all the same. The parts of a split conjunction take their start
-// from it too (ltl_output_groups), so that they start where the whole
-// formula does.
+// under ltl_skeleton_without_warm_up and over finite traces. A clause with
+// no temporal operator has no step guard but reads its lookback all the same.
+// The parts of a split conjunction take their start from it too
+// (ltl_output_groups), so that they start where the whole formula does.
 template <NodeType node>
 static int_t skeleton_clause_start(tref fm) {
 	if (ltl_skeleton_without_warm_up) return 0;
@@ -1629,7 +1632,7 @@ result<std::string> skeleton_wff_with_testers(
 			"the LTL skeleton has no proposition for a delayed comparison");
 		// A plain read past the end of the trace is strong (false there),
 		// a starred one weak (true there). The front end guards every
-		// such comparison (guard_reads_past_end), so this only decides a
+		// such comparison (guard_reads_outside_trace), so this only decides a
 		// comparison the guard already settles; held copies read plainly.
 		// In an operand of S or T (c.alive) the read is also a transition
 		// of its tester, which holds on every step and is not relativised
@@ -1990,42 +1993,10 @@ result<std::string> skeleton_wff_with_testers(
 	}
 }
 
-// The value of @p fm at a step after the end of a finite trace: an `always`
-// holds there, a witness is missing, and a literal has no value.
-template <NodeType node>
-static std::optional<bool> value_past_trace_end(tref fm) {
-	using tau = tree<node>;
-	using tv = std::optional<bool>;
-	const auto& t = tau::get(fm);
-	if (!t.has_child()) return std::nullopt;
-	const auto& op = t[0];
-	auto sub = [&](size_t i) { return value_past_trace_end<node>(op.child(i)); };
-	auto neg = [](tv a) { return a ? tv(!*a) : a; };
-	auto both = [](tv a, tv b) {
-		if ((a && !*a) || (b && !*b)) return tv(false);
-		return a && b ? tv(true) : tv();
-	};
-	auto either = [&](tv a, tv b) { return neg(both(neg(a), neg(b))); };
-	auto same = [](tv a, tv b) { return a && b ? tv(*a == *b) : tv(); };
-	switch (op.get_type()) {
-	case tau::wff_always: case tau::wff_weak_until: case tau::wff_release:
-		return true;
-	case tau::wff_sometimes: case tau::wff_until: return false;
-	case tau::wff_neg: return neg(sub(0));
-	case tau::wff_and: return both(sub(0), sub(1));
-	case tau::wff_or: return either(sub(0), sub(1));
-	case tau::wff_imply: return either(neg(sub(0)), sub(1));
-	case tau::wff_rimply: return either(sub(0), neg(sub(1)));
-	case tau::wff_equiv: return same(sub(0), sub(1));
-	case tau::wff_xor: return neg(same(sub(0), sub(1)));
-	default: return std::nullopt;
-	}
-}
-
 // The steps @p c reads when it is a literal at fixed steps (rule 5 of
 // "Lookback initialization"): every stream it reads at a fixed step
 // (`x[k]`), and no temporal operator or time constraint besides the guards
-// guard_reads_past_end gives a fixed read over finite traces (`F([t >= k])`
+// guard_reads_outside_trace gives a fixed read over finite traces (`F([t >= k])`
 // and its negation). Such a literal has one value on the whole trace: each
 // of its comparisons reads one value of it, or is false (negated: true)
 // where the trace ends before that value. Empty for anything else.
@@ -2130,53 +2101,8 @@ ltl_skeleton_with_testers(
 			return r.with_value(top && conj ? out : "(" + out + ")");
 		}
 		const int_t k = skeleton_clause_start<node>(n);
-		// A literal at fixed steps in the always part holds at the steps it
-		// names, warm-up included (rule 5 of "Lookback initialization"),
-		// and is asked on a finite trace that ends before them, where a
-		// read past the end makes its comparison false. A finite trace may
-		// end within the warm-up, so the literal keeps an always of its own
-		// from step 0 instead of the shift: it has one value on the whole
-		// trace (fixed_literal_steps). So does a conjunct that reads no
-		// stream and no time, a comparison of constants only: it has one
-		// value at every step, and under the shift a trace that ends within
-		// the warm-up never asked it (G ({ o1[t] = 0 }:tau = 0 && o3[t] =
-		// o3[t-1]) was T, its conjunct F). Infinite traces reach every step,
-		// and the shift asks it there.
-		trefs fixed, rest;
-		if (k > 0 && ltl_finite_decision && t.child_is(tau::wff_always)) {
-			std::function<void(tref)> split = [&](tref c) {
-				const auto& ct = tau::get(c);
-				if (ct.child_is(tau::wff_parenthesis))
-					return split(ct[0].first());
-				if (ct.child_is(tau::wff_and)) {
-					for (size_t i = 0; i < ct[0].children_size(); ++i)
-						split(ct[0].child(i));
-					return;
-				}
-				(fixed_literal_steps<node>(c).empty()
-					&& !reads_no_stream_or_time<node>(c) ? rest : fixed)
-					.push_back(c);
-			};
-			split(t[0].first());
-		}
-		std::string held;
-		tref shifted = n;
-		if (!fixed.empty()) {
-			TAU_TRY(held, skeleton_str_with_testers<node>(
-				tau::build_wff_always(tau::build_wff_and(fixed)),
-				atoms, testers));
-			if (rest.empty()) return r.with_value("(" + held + ")");
-			shifted = tau::build_wff_always(tau::build_wff_and(rest));
-			held += " & ";
-		}
-		TAU_TRY(auto cs, skeleton_str_with_testers<node>(shifted, atoms,
-			testers));
-		// Spot's `X` is the weak next of LTLf: a trace may end before it. A
-		// clause that cannot hold past the end needs its witness inside the
-		// trace, so it takes the strong one.
-		const std::string_view next = ltl_finite_decision
-			&& value_past_trace_end<node>(shifted) == false ? "X[!](" : "X(";
-		return r.with_value("(" + held + nested_next(cs, k, next) + ")");
+		TAU_TRY(auto cs, skeleton_str_with_testers<node>(n, atoms, testers));
+		return r.with_value("(" + nested_next(cs, k) + ")");
 	};
 	TAU_TRY(std::string skel, clauses(fm, true));
 	return r.with_value(std::make_pair(std::move(skel), std::move(testers)));

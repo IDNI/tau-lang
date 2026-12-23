@@ -361,12 +361,11 @@ add_repl_test(sat_cmd-first_step_beside_a_forward_read_quiet
 add_repl_test(sat_cmd-time_constraint_not_first_step_quiet
 	"sat always (([t != 0] -> o1[t]:sbf = 0) && ([t = 0] -> o1[t]:sbf = 1))"
 	"%1[^%]*: T" FAIL_REGEX "never holds")
-# Over finite traces a clause that reads one step back is asked from step 1 on,
-# where [t = 0] has no effect.
-add_repl_test(sat_cmd-dead_time_constraint_finite_warns
+# Over finite traces a statement that reads one step back is asked at step 0
+# too, where [t = 0] holds.
+add_repl_test(sat_cmd-first_step_beside_a_lookback_finite_quiet
 	"sat always (([t = 0] -> o1[t]:sbf = 0) && ([t >= 1] -> o1[t]:sbf = o1[t-1]:sbf)) && o1[0]:sbf = 1"
-	"never holds.*over finite traces.*\\[t = 0\\].*%1[^%]*: T"
-	ENV TAU_LTL_SEMANTICS=finite)
+	"%1[^%]*: F" FAIL_REGEX "never holds" ENV TAU_LTL_SEMANTICS=finite)
 # An operand of a semantic operator is checked as it is typed, and starts at
 # step 0 as well.
 add_repl_test(sat_cmd-dead_time_constraint_operand_warns
@@ -929,11 +928,13 @@ add_multiline_repl_test(sat_cmd-block_condition_after_a_redefinition
 	"%[0-9]+: T.*%[0-9]+: T"
 	STDIN "p(x:sbf) := x != 0.\\nsat <:c>:sbf = 1 && {p(<:c>:sbf)}:tau != 0\\np(x:sbf) := x = 0.\\nsat <:c>:sbf = 0 && {p(<:c>:sbf)}:tau != 0\\nq\\n"
 	FAIL_REGEX "%[0-9]+: F|rror" REQUIRES sbf)
-# Over finite traces the program may end the trace before an always part
-# that reads one step back starts, for every value of c: the block is never
-# empty, and c != 0 is no condition taken out of it.
-add_repl_test(sat_cmd-block_condition_finite_keeps_the_start
-	"sat { G (o1[t-1]:sbf != o1[t]:sbf && <:c>:sbf != 0) }:tau = 0" ": F"
+# Over finite traces every trace has step 0, where `o1[t-1] != o1[t]` is true
+# and c != 0 is asked: the block is empty exactly at c = 0.
+add_repl_test(sat_cmd-block_condition_finite_asked_at_step_0
+	"sat { G (o1[t-1]:sbf != o1[t]:sbf && <:c>:sbf != 0) }:tau = 0" ": T"
+	FLAGS --ltl-semantics finite REQUIRES ltlsynt sbf)
+add_repl_test(sat_cmd-block_condition_finite_away_from_it
+	"sat { G (o1[t-1]:sbf != o1[t]:sbf && <:c>:sbf != 0) }:tau = 0 && <:c>:sbf = 1" ": F"
 	FLAGS --ltl-semantics finite REQUIRES ltlsynt sbf)
 add_repl_test(sat_cmd-block_condition_qlt_game_unknown
 	"sat <:c>:qlt = {2}:qlt && { T U (<:c>:qlt = {2}:qlt) }:tau = 0"

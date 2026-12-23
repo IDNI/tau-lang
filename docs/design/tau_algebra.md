@@ -141,6 +141,9 @@ decides nothing except in that last case.
   The values of `<:c>` at which a constant is 0 over finite traces come from the game
   that gives the verdict there (`fixpoint_route_constants`), never from one over
   infinite traces; where it gives none, the condition is refused.
+- Over finite traces a statement of a constant starts at step 0 as one of a formula
+  does, and a comparison says itself whether the step it reads exists
+  ([time.md](time.md#finite-traces)), so an operation combines the formulas as they are.
 - `tests/repl/commands/test_repl-atomless.cmake` guards that no `tau`, `sbf`, `qint`
   or `hsb` value is reasoned about as 0 or 1.
 

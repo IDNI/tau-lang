@@ -272,7 +272,7 @@ public:
 
 // The formulas as nodes of the reading (fixpoint_reading.h). The steps count
 // from the step @p from of the formulas; `alive` is the hidden output of the
-// guards of reads past the end (guard_reads_past_end), of the type @p type.
+// guards of reads past the end (guard_reads_outside_trace), of the type @p type.
 template <NodeType tau_node>
 class written_formulas {
 	using tau = tree<tau_node>;
@@ -568,15 +568,8 @@ public:
 			}
 			return out;
 		}
-		clause_expr out{ kind::all };
-		for (const auto& c : read.clauses(n,
-			t.child_is(tau::wff_always) ? warm_up : 0))
-		{
-			auto x = clause(c, n);
-			if (!x) return std::nullopt;
-			out.of.push_back(std::move(*x));
-		}
-		return out.of.size() == 1 ? out.of[0] : out;
+		return clause(read.asked(n,
+			t.child_is(tau::wff_always) ? warm_up : 0), n);
 	}
 };
 
@@ -710,7 +703,7 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 		|| !fm || !tau::get(fm).is(tau::wff) || ltlsynt_outputs_asked())
 			return r.with_value(std::nullopt);
 	const bool finite = ltl_finite_routing();
-	if (finite && start_time > 0)
+	if (finite && (start_time > 0 || warm_up > 0))
 		return left("a finite trace asked from a later step");
 	// The atoms are widened while the streams stand in them, as the
 	// normalizer widens them for the pipeline: an equation with one bare

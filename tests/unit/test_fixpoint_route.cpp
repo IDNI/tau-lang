@@ -551,6 +551,41 @@ TEST_SUITE("fixpoint route: finite traces") {
 			false, false);
 	}
 
+	// A read x[t-k] says that there is a step t-k: false at step 0, its
+	// negation and a starred read true there.
+	TEST_CASE_FIXTURE(own_session, "a read before step 0") {
+		finite_traces scope;
+		auto lost = [](const char* spec) {
+			CAPTURE(spec); CHECK(!wins(spec)); };
+		auto won = [](const char* spec) {
+			CAPTURE(spec); CHECK(wins(spec)); };
+		lost("always o1[t-1]:sbf = 1.");
+		won("always o1[t-1]:sbf != 1.");
+		won("always o1[t-1*]:sbf = 1.");
+		lost("always o1[t-1*]:sbf != 1.");
+		won("!(always o1[t-1]:sbf = 1).");
+		won("sometimes o1[t-1]:sbf = 1.");
+		lost("sometimes i1[t-1]:sbf = 1.");
+		won("sometimes i1[t-1*]:sbf = 1.");
+		won("(o1[t]:sbf = 0) until (o1[t-1]:sbf = 0).");
+		won("(always o1[t]:sbf = 0) && (always !(o1[t-1] = 0)).");
+		lost("(always o1[t]:sbf = 0) && (always !(o1[t-1] = 0))"
+			" && (sometimes [t = 1]).");
+		// no statement beside such a read starts later for it
+		lost("(always o1[t]:sbf = 0) && (always o2[t-1*]:sbf = 0)"
+			" && o1[0] = 1.");
+		lost("((always o1[t]:sbf = 0) || (always o2[t]:sbf = 0))"
+			" && (always o3[t-1*]:sbf = 0) && o1[0] = 1 && o2[0] = 1.");
+		// each operator, the read below it
+		won("always (o1[t]:sbf = 1 <-> (once o2[t-1]:sbf = 1)).");
+		lost("(historically o1[t-1]:sbf = 1).");
+		won("(historically o1[t-1*]:sbf = 1).");
+		won("(o1[t-1]:sbf = 0) release (o1[t]:sbf = 0).");
+		lost("always ((o1[t-1]:sbf = 1) since (o2[t-1]:sbf = 1)).");
+		won("always ((o1[t-1]:sbf = 1) since (o2[t]:sbf = 1)).");
+		won("always ((o1[t-1]:sbf = 1) trigger (o2[t]:sbf = 1)).");
+	}
+
 	TEST_CASE_FIXTURE(own_session, "a moving step beside a fixed one") {
 		check_both("(sometimes ([t = 1] && o1[t]:sbf = o2[1]:sbf))"
 			" && (always [t <= 1]).", false, true);

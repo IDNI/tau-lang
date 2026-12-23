@@ -17,6 +17,8 @@ sat o1[t]:bv[1] = 1                             refused: t is under no temporal 
 sat o1[t]:bv[1] = 1 S o2[t]:bv[1] = 1           T, with a warning: said of step 0 only
 ```
 
+Over finite traces the first one is `F`: see [below](#finite-traces).
+
 Three rules:
 
 1. Steps are absolute and start at 0. `[t = 3]`, `o1[3]` and an `always` beside them
@@ -84,6 +86,41 @@ The pass runs when a constant is decided or compiled. The value itself, and what
 printed, stay as they were written.
 See [tau_algebra.md](tau_algebra.md) and [revision.md](revision.md).
 
+### Finite traces
+
+Under `ltl-semantics finite` a read says itself whether the step it reads exists, and
+nothing is refused:
+
+```
+o1[t-1] = 1     there is a step t-1, and o1 is 1 there       [t >= 1] && o1[t-1] = 1
+o1[t-1] != 1    the negation                                 [t < 1] || o1[t-1] != 1
+o1[t-1*] = 1    if there is a step t-1, o1 is 1 there        [t < 1] || o1[t-1] = 1
+```
+
+So a shifted read is a bounded quantifier over the steps that exist, `ex s (s = t-1 &&
+...)`, or `all s (s = t-1 -> ...)` with a star, around the comparison and inside every
+negation. A read past the end has the same rule, so the two ends of a trace are alike.
+Every statement is asked from step 0 on, and of a formula and its negation exactly one
+holds on each trace.
+
+- *Start a clause at its lookback* does not keep that: on a trace that ends before the
+  start, `always (o1[t-1] = 1 && p)` and its negation both hold nothing, a rule beside a
+  read back loses its first steps, and `{ A } & { B }` is not `{ A && B }`.
+- *The comparison is false*, the first candidate above, fails for infinite traces
+  because `!=` was a comparison too. Here `!=`, and `<=` and `>=` of an ordered type, are
+  written as negations first.
+
+`guard_reads_outside_trace` writes the time constraints into the formula when it is
+parsed, before anything folds or merges comparisons, and again when a definition has
+been expanded (`p(o1[t-1])`). A read that a time constraint beside it covers already is
+left as written, so a formula read twice gets one constraint. An interval `a <= b <= c`
+is two comparisons first: each is asked by its own reads. The value a read has before
+step 0 then decides nothing, and the engines below start every clause at step 0
+(`body_max_lookback` is 0).
+
+A fixed step before step 0 inside a constant (`i1[-1]`) is still a value the program
+chooses, over finite traces as over infinite ones.
+
 ## What must stay true
 
 - The result of the pass has the same meaning from every start 0 to K. A new form of
@@ -147,7 +184,6 @@ See [tau_algebra.md](tau_algebra.md) and [revision.md](revision.md).
 
 ## What is missing
 
-- Finite traces (`ltl-semantics finite`) keep the old start, in constants too.
 - Refused as not supported yet: a call of a definition whose body reads back; and
   beside a read back, a call whose body reads a stream at a relative step or holds a
   time constraint or a temporal operator, a quantifier around a temporal operator, and
@@ -163,4 +199,6 @@ carrying older specifications over, not part of a decision.
 `tests/repl/commands/test_repl-start_at_zero.cmake`, `test_repl-early_time.cmake`,
 `test_repl-implicit_always_warning.cmake`, `tests/unit/test_early_time.cpp`, and
 `test_repl-temporal_independent_step0.cmake` and `..._lookback.cmake`, whose answers
-come from the solver in `tests/temporal_oracle/`.
+come from the solver in `tests/temporal_oracle/`. `finite_traces.py` there answers a
+question over finite traces by trying every trace or every strategy up to a length,
+and compares the finite REPL tests of a build with its own answers.

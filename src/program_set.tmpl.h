@@ -794,10 +794,7 @@ bool has_always_outside_temporal(tref fm) {
 // @p fm with each `always φ` outside every temporal operator written as
 // `φ W F`. A decision merges the always statements of a clause into one
 // always part that starts at the deepest lookback among them, while a
-// weak until is a clause of its own and starts at its own lookback: over
-// finite traces that is the only way to keep a statement's start, since a
-// trace may end before the start of the part, where the part asks
-// nothing (README "Finite traces (LTLf)").
+// weak until is a clause of its own and starts at its own lookback.
 template <NodeType node>
 tref always_as_own_clause(tref fm) {
 	using tau = tree<node>;
@@ -818,71 +815,6 @@ tref always_as_own_clause(tref fm) {
 	}
 	if (!changed) return fm;
 	return tau::get(tau::wff, tau::get(op, ch));
-}
-
-// The prepared literal @p spec in negation normal form, where a negated
-// sometimes is the always statement it means, with its always part, the
-// conjunction of the bodies of its top-level always statements, written
-// as one weak until `(φ1 && … && φn) W F` (always_as_own_clause): the
-// part keeps the start of the literal, its deepest lookback, whatever the
-// starts of the statements beside it in the expression. nullptr when
-// another top-level conjunct holds an always statement outside every
-// temporal operator (a disjunction of always statements): the start of
-// such a statement depends on the clause of the normal form it ends up
-// in, which no rewrite of the literal keeps.
-template <NodeType node>
-tref always_part_as_own_clause(tref spec) {
-	using tau = tree<node>;
-	tref nnf = to_nnf<node>(spec);
-	trefs clauses;
-	split_clauses<node>(nnf, clauses);
-	tref part = nullptr, rest = nullptr;
-	for (tref c : clauses) {
-		if (tref b = always_clause_body<node>(c)) {
-			part = part ? tau::build_wff_and(part, b) : b;
-			continue;
-		}
-		if (has_always_outside_temporal<node>(c)) return nullptr;
-		rest = rest ? tau::build_wff_and(rest, c) : c;
-	}
-	if (!part) return nnf;
-	tref w = tau::build_wff_weak_until(part, tau::_F());
-	return rest ? tau::build_wff_and(rest, w) : w;
-}
-
-// Adds to @p out the starts of the always statements of the complement of
-// the prepared literal @p spec over finite traces (compiler::complemented):
-// the lookback of each of its top-level conjuncts that is no always
-// statement, whose negation is one or holds one.
-template <NodeType node>
-void complement_always_starts(tref spec, std::set<int_t>& out) {
-	trefs clauses;
-	split_clauses<node>(spec, clauses);
-	for (tref c : clauses)
-		if (!is_always_clause<node>(c))
-			out.insert(body_max_lookback<node>(c));
-}
-
-// Adds to @p out the lookback of each statement of @p fm, in negation
-// normal form, that a decision puts in the always part of its clause: an
-// always statement, or a conjunct without a temporal operator, outside
-// every temporal operator.
-template <NodeType node>
-void always_part_lookbacks(tref fm, std::set<int_t>& out) {
-	using tau = tree<node>;
-	const auto& t = tau::get(fm);
-	if (!t.is(tau::wff) || !t.has_child()) return;
-	if (!t.find_top(is_temporal_quantifier<node>)) {
-		out.insert(body_max_lookback<node>(fm));
-		return;
-	}
-	if (t.child_is(tau::wff_always)) {
-		out.insert(body_max_lookback<node>(t[0].first()));
-		return;
-	}
-	if (is_child_temporal_quantifier<node>(fm)) return;
-	for (tref c : t[0].get_children())
-		always_part_lookbacks<node>(c, out);
 }
 
 // Whether @p fm, in negation normal form, is a clause of its own for a
@@ -926,8 +858,7 @@ tref past_as_own_clause(tref c) {
 // with the always part of each of its clauses, the always statements and
 // the conjuncts without a temporal operator, written as one weak until
 // `(φ1 && … && φn) W F` (always_as_own_clause): each part keeps the start
-// it has in @p fm, its deepest lookback, beside the statements of another
-// operand of a conjunction over finite traces. A disjunction is read by
+// it has in @p fm, its deepest lookback. A disjunction is read by
 // its operands, each a clause. A past operator at the root of one that reads
 // no earlier step is one too (past_as_own_clause). nullptr when a conjunct is
 // of another kind (another past operator at the root, a disjunction of always
@@ -1080,14 +1011,9 @@ struct compiler {
 	// all start at one step anyway (compile_program_set, one_start).
 	int_t start = 0;
 	size_t next = 0;
-	// Over finite traces, when the literals read back: each literal keeps
-	// its start as a clause of its own (always_part_as_own_clause), and so
-	// does each always statement of a complement (complemented), where
-	// the delay to `start` would leave a trace that ends before it free.
-	bool own_clauses = false;
-	// When the literals read back, over infinite traces as well: each
-	// always statement of the negation of a complemented literal as a
-	// clause of its own (complemented). The negation holds an always
+	// When the literals read back: each always statement of the negation of
+	// a complemented literal as a clause of its own (complemented). Over
+	// finite traces none does (body_max_lookback). The negation holds an always
 	// statement for each sometimes statement of the literal, which the
 	// delay of the positive literals (delay_always_part) does not reach:
 	// merged into the always part of its clause, it would start at
@@ -1095,56 +1021,40 @@ struct compiler {
 	// it free (`{sometimes o = 0}' & {sometimes o = 0}` beside a literal
 	// that reads back was nonempty).
 	bool own_complements = false;
-	// A literal whose starts the compilation cannot keep (complemented,
-	// positive under own_clauses): the compilation is refused, naming it.
+	// A literal whose starts the compilation cannot keep (complemented): the
+	// compilation is refused, naming it.
 	tref refused = nullptr;
 
 	std::string fresh() { return "w_ps" + std::to_string(next++); }
 
 	// The positive literal @p spec, its always part started at `start`.
 	tref positive(tref spec) {
-		if (own_clauses) {
-			tref own = always_part_as_own_clause<node>(spec);
-			if (!own) refused = spec;
-			return own ? own : spec;
-		}
 		return delay_always_part<node>(spec,
 			start - always_part_lookback<node>(spec));
 	}
 
 	// The negation of the literal @p spec: the input-free complement, and
 	// what a complement asks on the input path its predictions name
-	// (negative). With own_clauses or own_complements it is put in
+	// (negative). With own_complements it is put in
 	// negation normal form, where the negation of each sometimes statement
 	// of the literal is an always statement, written as a clause of its
 	// own: it starts where that sometimes started, as the complement of
 	// the set asks, and not with the always part of the statements beside
-	// it. The always part of the literal is a clause of its own first, so
-	// that its negation starts where the part did: over finite traces its
-	// one always part (always_part_as_own_clause), over infinite ones the
-	// always part of each clause of its normal form, as the decision
-	// merges them (clauses_as_own_clauses). A literal over infinite traces
+	// it. The always part of each clause of its normal form is a clause of
+	// its own first, as the decision merges them, so that its negation
+	// starts where the part did (clauses_as_own_clauses). A literal
 	// of another form is negated as it is, which the decision reads right
 	// while the negation holds no always statement outside a temporal
 	// operator; one that holds one is refused.
 	tref complemented(tref spec) {
-		if (!own_clauses) {
-			tref neg = tau::build_wff_neg(spec);
-			if (!own_complements) return neg;
-			if (tref own = clauses_as_own_clauses<node>(spec))
-				return always_as_own_clause<node>(
-					to_nnf<node>(tau::build_wff_neg(own)));
-			if (has_always_outside_temporal<node>(to_nnf<node>(neg)))
-				refused = spec;
-			return neg;
-		}
-		tref own = always_part_as_own_clause<node>(spec);
-		if (!own) {
+		tref neg = tau::build_wff_neg(spec);
+		if (!own_complements) return neg;
+		if (tref own = clauses_as_own_clauses<node>(spec))
+			return always_as_own_clause<node>(
+				to_nnf<node>(tau::build_wff_neg(own)));
+		if (has_always_outside_temporal<node>(to_nnf<node>(neg)))
 			refused = spec;
-			return tau::build_wff_neg(spec);
-		}
-		return always_as_own_clause<node>(
-			to_nnf<node>(tau::build_wff_neg(own)));
+		return neg;
 	}
 
 	// The plain Boolean combination of the literals: the input-free case.
@@ -1637,19 +1547,9 @@ result<program_set_compiled<node>> compile_program_set(
 		}
 	}
 	out.parameters = program_set_parameters<node>(prepared);
-	// Over finite traces an expression whose literals read back keeps the
-	// start of each statement as a clause of its own (compiler::own_clauses),
-	// with inputs or without: the delay to the deepest start would leave a
-	// trace that ends before it free ({always o = 0} & {always o = 0}' &
-	// {always i[t-1] = 1} was nonempty).
-	auto own_clauses = [](const program_set_expr<node>& x) {
-		return ltl_finite_routing()
-			&& program_set_detail::literals_read_back<node>(x);
-	};
-	// The literal named is one whose statements stand in a disjunction of
-	// always statements over finite traces, or, complemented, one with a
-	// sometimes statement beside a past operator or a quantifier at the
-	// root of a clause (compiler::complemented, compiler::positive).
+	// The literal named is a complemented one with a sometimes statement
+	// beside a past operator or a quantifier at the root of a clause
+	// (compiler::complemented).
 	static constexpr std::string_view starts_refused = "a program-set "
 		"literal of this form does not keep the start of each of its "
 		"statements in an expression whose literals read back";
@@ -1673,11 +1573,7 @@ result<program_set_compiled<node>> compile_program_set(
 		program_set_detail::compiler<node> c{ out, start };
 		c.own_complements =
 			program_set_detail::literals_read_back<node>(prepared);
-		c.own_clauses = own_clauses(prepared);
-		// each literal keeps its start: nothing is written back to the
-		// deepest one, not the constancy of a hidden bit either, which a
-		// trace that ends before that start would leave free
-		if (c.own_clauses || one_start) c.start = 0;
+		if (one_start) c.start = 0;
 		if (out.inputs.empty()) {
 			out.input_free = true;
 			out.formula = c.plain_pair(prepared).pos;
@@ -1691,8 +1587,7 @@ result<program_set_compiled<node>> compile_program_set(
 	program_set_detail::compiler<node> c{ out,
 		program_set_detail::positive_literals_start<node>(nnf) };
 	c.own_complements = program_set_detail::literals_read_back<node>(nnf);
-	c.own_clauses = own_clauses(nnf);
-	if (c.own_clauses || one_start) c.start = 0; // as above
+	if (one_start) c.start = 0;
 	if (out.inputs.empty()) {
 		out.input_free = true;
 		out.formula = c.plain(nnf);

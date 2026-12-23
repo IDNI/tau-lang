@@ -620,6 +620,8 @@ tref inputs_before_start_as_outputs(tref fm);
  * operator; there each always statement of the always part keeps the always
  * part's lookback. Clauses under `<->`, `^` or `?:`, full-LTL clauses under
  * a negation and clauses that call a definition are left as they are.
+ * Over finite traces every clause starts at step 0, so @p fm is returned as it
+ * is.
  *
  * Run it on the formula that is decided, as written: after any negation the
  * decision applies and before the construction hooks fold it (`tau::reget`,

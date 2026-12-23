@@ -4134,8 +4134,9 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 		// with an anchor at k, so dropping the conjunct that reads k does
 		// not start the others earlier: without the anchors a subset could
 		// conflict at a step its statements do not hold at, and deletion
-		// would not be monotone. Over finite traces and with A, E or `-`
-		// the old start stays, and the anchors keep it alike. The core
+		// would not be monotone. With A, E or `-` the old start stays, and
+		// the anchors keep it alike. Over finite traces every conjunct
+		// starts at step 0 and needs none (body_max_lookback). The core
 		// prints the conjuncts of the formula as it was given.
 		auto always_body = [](tref c) -> tref {
 			const auto& t = tau::get(c);

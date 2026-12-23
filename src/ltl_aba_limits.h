@@ -762,7 +762,9 @@ struct tau_constant_shift_scope {
 /// refuses it (start_reads_at_zero). Only a formula its command reads over
 /// infinite traces is rewritten, by the trace semantics in force when the
 /// command runs (a `set ltl-semantics` before it on the same line counts):
-/// over finite traces, and with A, E or `-`, the old start stays. A definition
+/// over finite traces each comparison says itself whether the step it reads
+/// exists (guard_reads_outside_trace), and with A, E or `-` the old start
+/// stays. A definition
 /// is read where it is called, and a formula the engine builds is not
 /// rewritten. While it is set, the always statements of a formula that
 /// starts at step 0 are delayed as one group, and those of any other formula
@@ -857,7 +859,7 @@ inline constexpr const char* ltl_alive_prop = "__alive";
 
 /// The hidden output stream that is 1 at every step of a finite trace. A
 /// comparison that can read past the end is guarded by a read of it at the
-/// same distance (guard_reads_past_end), so that a step past the end makes
+/// same distance (guard_reads_outside_trace), so that a step past the end makes
 /// the comparison false (a plain read) or true (a starred read) whatever
 /// the normalizer later does to the comparison itself.
 inline constexpr const char* ltl_alive_stream = "o__ltl_alive";

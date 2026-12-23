@@ -658,8 +658,10 @@ result<tref> start_at_step_zero(tref fm);
  * `{ A }:tau & { B }:tau`. A conjunct of an `always`, or a disjunct of a
  * `sometimes`, that reads a step before step 0 which no constraint covers says
  * nothing at that step. A formula of a shape the start does not decide with such
- * a read is returned as it is, and so is every formula read over finite traces:
- * they keep the older start (README "Lookback initialization").
+ * a read is returned as it is and keeps the older start (README "Lookback
+ * initialization"). So is every formula read over finite traces, where each
+ * comparison says itself whether the step it reads exists
+ * (guard_reads_outside_trace).
  */
 template <NodeType node>
 tref constant_at_step_zero(tref fm);

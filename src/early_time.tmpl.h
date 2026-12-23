@@ -379,17 +379,6 @@ void conjuncts(tref w, trefs& out) {
 	} else out.push_back(w);
 }
 
-// The disjuncts of w, through `||` and parentheses.
-template <NodeType node>
-void disjuncts(tref w, trefs& out) {
-	using tau = tree<node>;
-	if (op_is<node>(w, tau::wff_or)) {
-		const auto& o = tau::get(op_of<node>(w));
-		disjuncts<node>(o.child(0), out);
-		disjuncts<node>(o.child(1), out);
-	} else out.push_back(w);
-}
-
 // The deepest lookback read under n (walk): the lookback that starts n
 // today.
 template <NodeType node>
@@ -640,7 +629,6 @@ enum class start_kind {
 
 template <NodeType node>
 struct plan {
-	bool finite = false;
 	bool rebuild = false;   // the second pass: build the result
 	size_t K = 0;           // the start of the always part
 	bool all_shift = true;  // every member of the always part shifts
@@ -668,31 +656,6 @@ struct plan {
 	void refuse(const std::string& why) { if (refused.empty()) refused = why; }
 };
 
-// Under finite semantics a trace can end before the guard of a statement
-// opens, and the guard then drops its fixed initializers (`o1[0] = 0`),
-// which rule 5 of "Lookback initialization" asks during the warm-up too.
-// A top-level always keeps them in an always of its own (always_from with
-// split). r is the guarded form of s, another always statement, or a
-// sometimes read negatively (negated): it is refused when s holds one.
-template <NodeType node>
-tref without_initializers(tref s, tref r, bool negated, plan<node>& p) {
-	using tau = tree<node>;
-	if (!p.finite || r == s) return r;
-	// the conjuncts of the body; of a negated sometimes, the disjuncts
-	// of its operand, which are the conjuncts of its negation
-	trefs cs;
-	if (negated) disjuncts<node>(tau::get(op_of<node>(s)).first(), cs);
-	else conjuncts<node>(always_body<node>(s), cs);
-	for (tref c : cs)
-		if (step_free<node>(c) && tau::get(c).find_top(is<node, tau::io_var>))
-		{
-			p.refuse("a fixed initializer in an always statement that is"
-				" not a top-level always under finite semantics");
-			break;
-		}
-	return r;
-}
-
 // s started as today; pos is the polarity s is read with.
 template <NodeType node>
 tref start_as_today(tref s, start_kind kind, bool top, bool pos,
@@ -706,30 +669,19 @@ tref start_as_today(tref s, start_kind kind, bool top, bool pos,
 	if (kind == start_kind::always) {
 		if (p.K == 0) return s;
 		if (p.all_shift) return shift_forward<node>(s, p.K);
-		if (is_f) return without_initializers<node>(s,
-			sometimes_from<node>(s, p.K), true, p);
-		if (top) return always_from<node>(s, p.K, true);
-		return without_initializers<node>(s, always_from<node>(s, p.K),
-			false, p);
+		if (is_f) return sometimes_from<node>(s, p.K);
+		return always_from<node>(s, p.K, top);
 	}
 	const size_t k = deepest_lookback<node>(s);
 	if (k == 0) return s;
 	// a top-level conjunct of its own is delayed alone by the forward
 	// shift; inside a disjunction the shift would delay the alternatives
-	// together, and on a finite trace it moves the end
-	if (kind == start_kind::own && top && !p.finite && !p.no_shift
+	// together
+	if (kind == start_kind::own && top && !p.no_shift
 		&& shiftable<node>(s))
 		return shift_forward<node>(s, k);
-	// a G read positively, or an F read negatively, in an alternative
-	if (is_g) return pos ? without_initializers<node>(s,
-		always_from<node>(s, k), false, p) : always_from<node>(s, k);
-	if (is_f) return pos ? sometimes_from<node>(s, k)
-		: without_initializers<node>(s, sometimes_from<node>(s, k), true, p);
-	if (p.finite) {
-		p.refuse("an until, release or weak_until statement that reads back"
-			" under finite semantics");
-		return s;
-	}
+	if (is_g) return always_from<node>(s, k);
+	if (is_f) return sometimes_from<node>(s, k);
 	// S asked at step k. Read with negative polarity it is written
 	// `G ([t = k] -> S)`, so that the negation around it gives a sometimes
 	// (`!G ...`), as the U it replaces is: `!F ([t = k] && S)` would be a
@@ -857,8 +809,11 @@ std::pair<tref, std::string> rewrite_main(tref fm, bool as_valid,
 	bool game_route, bool guard_only = false)
 {
 	using tau = tree<node>;
+	// over finite traces every statement is asked from step 0 on, and each
+	// comparison says itself whether the steps it reads back exist
+	if (ltl_finite_semantics())
+		return { guard_reads_outside_trace<node>(fm, false), {} };
 	plan<node> p;
-	p.finite = ltl_finite_semantics();
 	std::vector<std::pair<tref, bool>> members;
 	const bool pos = !as_valid;
 	visit<node>(fm, pos, false, pos, as_valid, p, members);
@@ -960,7 +915,6 @@ std::pair<tref, std::string> rewrite_main(tref fm, bool as_valid,
 	// make a second rewrite refuse: guard, do not shift
 	if (!p.alternatives.empty() || guard_only)
 		p.all_shift = false, p.no_shift = true;
-	p.all_shift = p.all_shift && !p.finite;
 	p.rebuild = true;
 	tref r = visit<node>(fm, pos, false, pos, as_valid, p, members);
 	if (!p.refused.empty()) return { fm, p.refused };

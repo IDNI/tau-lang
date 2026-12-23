@@ -176,7 +176,7 @@ synthesize_ltl_aba(ltl_aba_solution<node> sol,
 }
 
 // @p fm with each comparison of the hidden stream of the guards of reads past
-// the end (guard_reads_past_end) written over `= 1`. Over a one-bit carrier the
+// the end (guard_reads_outside_trace) written over `= 1`. Over a one-bit carrier the
 // normalizer writes the guard `!(o__ltl_alive[t+1] = 1)` as
 // `o__ltl_alive[t+1] = 0`, an atomic comparison, which the skeleton reads as
 // false past the end of the trace, where the guard holds.
@@ -289,7 +289,7 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out, bool* deferred)
 	// DFA state variables + constraints instead.
 	ltl_aba_solution<node> sol;
 	// The guards of reads past the end of a finite trace read the hidden
-	// stream that is 1 at every step of the trace (guard_reads_past_end).
+	// stream that is 1 at every step of the trace (guard_reads_outside_trace).
 	// Its definition is conjoined here, past any negation of the formula
 	// a decision made, and the LTLf reading relativises it to the trace.
 	// A formula read under finite semantics and decided over infinite
