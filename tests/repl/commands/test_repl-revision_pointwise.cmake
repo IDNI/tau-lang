@@ -1238,6 +1238,28 @@ add_multiline_repl_test(revision_pointwise-fixed_step_of_a_union_beside_a_rule
 	STDIN "run 5 steps G (([t = 0] -> u[t] = ({ G (o8[t]:sbf = {x}:sbf) }:tau | { o8[2]:sbf = 0 }:tau)) && ([t = 1] -> u[t] = { G ([t >= 2] -> o8[t]:sbf = 0) }:tau) && ([t > 1] -> u[t] = 0)) && G (o8[t]:sbf = i5[t]:sbf) && G (o9[t]:sbf = i5[t]:sbf)\\nx\\nx\\nx\\nx\\nx\\nq\\nq\\n"
 	FAIL_REGEX "o8\\[2\\] := 0|Error|no update was performed|Assertion|Aborted"
 	REQUIRES sbf)
+# The same with updates that are typed. The run asks the kept statement up to its
+# step only, `o8[3] = 0 || [t > 3]`, and that was taken for a statement about every
+# step.
+foreach(_case "sbf|{x}:sbf|x|x" "bv[1]|1|1|1")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _type)
+	list(GET _case 1 _one)
+	list(GET _case 2 _in)
+	list(GET _case 3 _out)
+	string(REGEX REPLACE "\\[.*" "" _ba "${_type}")
+	foreach(_order first second)
+		set(_union "{ G (o8[t]:${_type} = ${_one}) }:tau | { o8[2]:${_type} = 0 }:tau")
+		if(_order STREQUAL "second")
+			set(_union "{ o8[2]:${_type} = 0 }:tau | { G (o8[t]:${_type} = ${_one}) }:tau")
+		endif()
+		add_multiline_repl_test(revision_pointwise-fixed_step_of_a_typed_union_${_order}_${_ba}
+			"o8\\[1\\] := ${_out}\n.*o8\\[2\\] := ${_out}\n.*o8\\[4\\] := 0\n"
+			STDIN "run 5 steps G (u[t]:tau = i0[t]:tau) && G (o8[t]:${_type} = i5[t]:${_type})\\n${_union}\\n${_in}\\nG ([t >= 2] -> o8[t]:${_type} = 0)\\n${_in}\\nF\\n${_in}\\nF\\n${_in}\\nF\\n${_in}\\nq\\nq\\n"
+			FAIL_REGEX "o8\\[2\\] := 0|Error|no update was performed|Assertion|Aborted"
+			REQUIRES ${_ba})
+	endforeach()
+endforeach()
 # An update that relates two fixed steps asks nothing at the first of them: the
 # later output is still to be chosen. Where the rule `o5 = i9` agrees with it, the
 # rule is kept at every step; elsewhere it gives way at the later step only.
