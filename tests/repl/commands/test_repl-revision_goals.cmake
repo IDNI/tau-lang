@@ -440,3 +440,34 @@ add_multiline_repl_test(revision_goals-a_refused_union_ends_after_an_input_nothi
 	STDIN "run 6 steps G(u[t] = i0[t]) && G([t > 0] -> o1[t]:bv[1] = i1[t-1]:bv[1])\\nG([t = 2] -> o2[t]:bv[1] = 1)\\n0\\nG(o1[t]:bv[1] = i2[t]:bv[1])\\n0\\n{ G(o1[t]:bv[1] = i2[t]:bv[1]) }:tau | { G([t = 0] -> o1[t]:bv[1] = 1) }:tau\\n0\\n0\\n0\\n0\\n0\\n0\\n0\\n0\\n0\\nq\\nq\\n"
 	FAIL_REGEX "o1\\[[0-5]\\] *:= 1|could not be decided|Error|Assertion|Aborted|no update was performed"
 	TIMEOUT 60 REQUIRES bv)
+# The same without a union: two updates with a condition on the input of the step
+# before. i1 is 1 and i2 is 0, so o1 is 1 up to step 1 and 0 from step 2 on.
+add_multiline_repl_test(revision_goals-refused_conditions_on_the_step_before_end
+	"o1\\[1\\] *:= 1\n.*o1\\[2\\] *:= 0\n.*o1\\[3\\] *:= 0\n"
+	STDIN "run 4 steps G(u[t] = i0[t]) && G(o1[t]:bv[1] = i1[t]:bv[1]) && G(o2[t]:bv[1] = 1) && G(o9[t]:bv[1] = i2[t]:bv[1])\\nG(i1[t-1]:bv[1] = 1 -> o3[t]:bv[1] = i2[t]:bv[1])\\n1\\n0\\nG(i2[t-1]:bv[1] != 1 -> o1[t]:bv[1] = 0)\\n1\\n0\\nF\\n1\\n0\\nF\\n1\\n0\\nq\\nq\\n"
+	FAIL_REGEX "o2\\[[0-3]\\] *:= 0|could not be decided|Error|Assertion|Aborted|no update was performed"
+	TIMEOUT 60 REQUIRES bv)
+
+# Two rules read inputs of the step before, and the run has no value of i2 there: no
+# o1 fits both for each value. The update comes first, and the rule of o2 is asked in
+# any case. Every input is 0.
+add_multiline_repl_test(revision_goals-an_input_nothing_read_leaves_the_other_rules
+	"o1\\[2\\] *:= 1\n.*o1\\[3\\] *:= 1\n.*o1\\[4\\] *:= 1\n"
+	STDIN "run 5 steps G(u[t] = i0[t]) && G([t > 0] -> o1[t]:bv[1] = i1[t-1]:bv[1]) && G(o2[t]:bv[1] = 1)\\nG(i1[t-1]:bv[1] = 1 -> o3[t]:bv[1] = i2[t]:bv[1])\\n0\\nG(i2[t-1]:bv[1] = 0 -> o1[t]:bv[1] = 1)\\n0\\n0\\n0\\n0\\n0\\n0\\n0\\n0\\n0\\n0\\n0\\nq\\nq\\n"
+	FAIL_REGEX "o2\\[[0-4]\\] *:= 0|could not be decided|Error|Assertion|Aborted|no update was performed"
+	REQUIRES bv)
+
+# A rule that looks back plays on after a step at which the update overruled it. i2 is
+# 1 0 1 1 1: the update sets o2 to 1 at step 2, and o2 keeps its last value.
+foreach(_type "bv[1]" "sbf")
+	string(REPLACE "[1]" "" _name "${_type}")
+	add_multiline_repl_test(revision_goals-the_last_value_is_kept_after_a_condition_${_name}
+		"o2\\[1\\] *:= [0F]\n.*o2\\[2\\] *:= [1T]\n.*o2\\[3\\] *:= [1T]\n.*o2\\[4\\] *:= [1T]\n"
+		STDIN "run 5 steps G(u[t] = i1[t]) && G([t > 0] -> o2[t]:${_type} = o2[t-1]:${_type}) && o2[0]:${_type} = 0 && G(o1[t]:${_type} = i2[t]:${_type})\\nG(i2[t-1]:${_type} = 0 -> o2[t]:${_type} = 1)\\n1\\nF\\n0\\nF\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+		FAIL_REGEX "could not be decided|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
+endforeach()
+# A counter that the update sets back to 0 after each 0 of i2: 1 0 1 1 1 0 1.
+add_multiline_repl_test(revision_goals-a_counter_goes_on_after_a_condition
+	"o2\\[1\\] *:= 1\n.*o2\\[2\\] *:= 0\n.*o2\\[3\\] *:= 1\n.*o2\\[4\\] *:= 2\n.*o2\\[5\\] *:= 3\n.*o2\\[6\\] *:= 0\n"
+	STDIN "run 7 steps G(u[t] = i1[t]) && G([t > 0] -> o2[t]:bv[3] = o2[t-1]:bv[3] + {1}:bv[3]) && o2[0]:bv[3] = 0 && G(o1[t]:bv[1] = i2[t]:bv[1])\\nG(i2[t-1]:bv[1] = 0 -> o2[t]:bv[3] = 0)\\n1\\nF\\n0\\nF\\n1\\nF\\n1\\nF\\n1\\nF\\n0\\nF\\n1\\nq\\nq\\n"
+	FAIL_REGEX "could not be decided|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
