@@ -999,6 +999,38 @@ bool pwr_has_no_solution(tref fm) {
 }
 
 /**
+ * @brief @p clause with each comparison of the clock with a number that has
+ * one value at every step from @p start on replaced by that value, inside its
+ * always statements. They are asked at no earlier step, so nothing changes in
+ * what they say. A rule for one step so leaves the specification once the step
+ * is over: `[t = 3] -> o1[t] = 1` is T from step 4 on.
+ * @tparam node Tree node type.
+ * @param clause A formula whose always statements nest no temporal operator.
+ * @param start The step from which on the statements are asked.
+ * @return The formula, @p clause itself when no comparison is over.
+ */
+template <NodeType node>
+tref pwr_without_past_constraints(tref clause, int_t start) {
+	using tau = tree<node>;
+	subtree_map<node, tref> values;
+	for (tref aw : tau::get(clause).select_top(is_child<node, tau::wff_always>)) {
+		subtree_map<node, tref> over;
+		for (tref c : tau::get(aw).select_top(is<node, tau::constraint>)) {
+			const auto& ctn = tau::get(c);
+			const int_t n = get_payload_int<node>(
+				ctn[0][0].is(tau::num) ? ctn[0][0] : ctn[0][1]);
+			if (n < start) over[c] = tau::get(
+				ctn_holds_at<node>(c, start)
+					? tau::_T() : tau::_F()).first();
+		}
+		if (!over.empty()) values[aw] = tau::reget(
+			rewriter::replace<node>(aw, over));
+	}
+	return values.empty() ? clause
+		: tau::reget(rewriter::replace<node>(clause, values));
+}
+
+/**
  * @brief Whether @p body reads every stream at its own step only: no
  * lookback, no fixed position and no time constraint. Such a body has a
  * solution at a step exactly when `ex o. body` holds for the inputs of the

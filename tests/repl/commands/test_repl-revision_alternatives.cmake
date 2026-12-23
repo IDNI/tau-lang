@@ -76,3 +76,12 @@ add_multiline_repl_test(revision_alternatives-a_rule_in_force_stays
 	"o5\\[3\\] := 3.*o5\\[4\\] := 2"
 	STDIN "run 5 steps always u[t] = i1[t]\\nalways (i12[t]:bv[16] = {5}:bv[16] -> o5[t]:bv[24] = {2}:bv[24])\\nalways (i13[t]:bv[16] = {5}:bv[16] -> o5[t]:bv[24] = {3}:bv[24])\\n0\\nF\\n0\\n0\\nF\\n5\\n5\\nF\\n5\\n0\\nq\\nq\\n"
 	FAIL_REGEX "Error|Assertion|Aborted" REQUIRES bv)
+
+# A rule for the next step only, sent at every step. Once its step is over it says
+# nothing, and o1 = i2 is the rule again: i2 is 1 at each even step and 0 at each odd
+# one, the updates ask the opposite at steps 1 to 6, and step 7 follows i2.
+add_multiline_repl_test(revision_alternatives-a_rule_for_one_step_leaves
+	"o1\\[1\\] := 1.*o1\\[2\\] := 0.*o1\\[3\\] := 1.*o1\\[4\\] := 0.*o1\\[5\\] := 1.*o1\\[6\\] := 0.*o1\\[7\\] := 0"
+	STDIN "run 8 steps always (u[t] = i1[t] && o1[t]:bv[1] = i2[t]:bv[1])\\nalways ([t = 0] -> o1[t]:bv[1] = 1)\\n1\\nalways ([t = 0] -> o1[t]:bv[1] = 0)\\n0\\nalways ([t = 0] -> o1[t]:bv[1] = 1)\\n1\\nalways ([t = 0] -> o1[t]:bv[1] = 0)\\n0\\nalways ([t = 0] -> o1[t]:bv[1] = 1)\\n1\\nalways ([t = 0] -> o1[t]:bv[1] = 0)\\n0\\nF\\n1\\nF\\n0\\nq\\nq\\n"
+	FAIL_REGEX "Updated specification \\(([4-9][0-9][0-9]|[0-9][0-9][0-9][0-9]+) chars\\)|Error|Assertion|Aborted"
+	REQUIRES bv)

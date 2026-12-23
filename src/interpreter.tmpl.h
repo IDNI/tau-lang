@@ -16309,13 +16309,22 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 	}
 
 	trefs alts;
+	// the paths of alts_in as they are, for an update that changes nothing
+	trefs unchanged;
 	// Per path, the alternative of alts_in it is a path of: the part plays
 	// its first alternative that solves, by any of its paths
 	// (first_solvable_alternative).
 	std::vector<size_t> alt_group;
 	for (size_t g = 0; g < alts_in.size(); ++g)
 		for (tref c : expression_paths<node>(alts_in[g]->get())) {
-			if (tau::get(c).equals_F()) continue;
+			if (!tau::get(c).equals_F()) unchanged.push_back(c);
+			// a rule for a step that is over asks nothing more, and
+			// alternatives that differ in such rules only are one
+			c = pwr_without_past_constraints<node>(c, start_time);
+			if (tau::get(c).equals_F() || std::any_of(
+				alts.begin(), alts.end(), [&](tref e) {
+					return tau::subtree_equals(e, c); }))
+						continue;
 			alts.push_back(c);
 			alt_group.push_back(g);
 		}
@@ -16331,7 +16340,7 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 	if (tau::get(update).equals_T()) {
 		LOG_DEBUG << "The update is T: the alternatives stay unchanged";
 		revised_by(update);
-		return r.with_assert_check_value(std::optional<htrefs>(to_htrefs(alts)));
+		return r.with_assert_check_value(std::optional<htrefs>(to_htrefs(unchanged)));
 	}
 	// One satisfiability memo per factored revision — the clause,
 	// sometimes-conjunction and gate checks repeat identical hash-consed
@@ -16402,7 +16411,7 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 				"clause: the alternatives stay unchanged";
 			revised_by(clause);
 			return r.with_assert_check_value(
-				std::optional<htrefs>(to_htrefs(alts)));
+				std::optional<htrefs>(to_htrefs(unchanged)));
 		}
 
 		// TODO: call type inference algorithm in order to unify
@@ -16838,11 +16847,10 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 						{
 							TAU_TRY(tref fits,
 								pwr_exists_current_outputs<node>(body));
-							TAU_TRY(tref lost, normalize_non_temp<node>(
+							keeps_steps = !pwr_has_no_solution<node>(
 								build_wff_and<node>(u_body,
 									build_wff_and<node>(fits,
-										build_wff_neg<node>(body)))));
-							keeps_steps = !tau::get(lost).equals_F();
+										build_wff_neg<node>(body))));
 						}
 						if (!alive && !keeps_steps) {
 							LOG_DEBUG << "Alternative with no execution "
