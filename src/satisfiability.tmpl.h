@@ -4031,6 +4031,30 @@ static bool constant_input_prevents_event(tref fm) {
 	return false;
 }
 
+// The clause @p fm of always and sometimes statements with each conjunct
+// beside them that has no temporal operator (`o1[0] = 0`, which is written
+// without an always) in its always part. Such a conjunct reads fixed steps, so
+// it says the same at every step. The unrolling reads the statements of a
+// clause only, and a conjunct left beside them went unasked:
+// `o1[0] = 0 && F(o1[0] = 1)` had a program.
+template <NodeType node>
+tref scope_bare_conjuncts_of_clause(tref fm) {
+	using tau = tree<node>;
+	if (!tau::get(fm).child_is(tau::wff_and)
+		|| !tau::get(fm).find_top(is_temporal_quantifier<node>)) return fm;
+	trefs conjuncts = get_cnf_wff_clauses<node>(fm);
+	bool changed = false;
+	for (tref& c : conjuncts) {
+		const auto& t = tau::get(c);
+		if (t.equals_T() || t.equals_F()
+			|| t.find_top(is_temporal_quantifier<node>)) continue;
+		c = tau::build_wff_always(c);
+		changed = true;
+	}
+	return changed ? flatten_always_conjuncts<node>(
+		tau::build_wff_and(conjuncts)) : fm;
+}
+
 /** @internal @copydoc transform_to_execution @endinternal */
 template <NodeType node>
 result<tref> transform_to_execution(tref fm, const int_t start_time,
@@ -4080,6 +4104,7 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 					{{ label::value, truncate_for_message(
 						TAU_TO_STR(t)) }});
 	}
+	fm = scope_bare_conjuncts_of_clause<node>(fm);
 #ifdef TAU_CACHE
 	// bounded: a running specification's updates ask at new start times.
 	// The use is part of the key: a value a backward walk answered (a

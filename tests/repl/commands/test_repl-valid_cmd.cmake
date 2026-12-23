@@ -210,3 +210,13 @@ add_repl_test(valid_cmd-iff_of_unequal_lookbacks_keeps_the_starts
 add_repl_test(valid_cmd-iff_of_unequal_lookbacks_differs_from_equal_ones
 	"sat ((G (o1[t]:bv[1] = 1)) <-> (G (o2[t]:bv[1] = o2[t-1]:bv[1]))) && (F (o1[t]:bv[1] = 0)) && (G (o2[t]:bv[1] = o2[t-1]:bv[1]))"
 	"before step 0" FAIL_REGEX "${_unequal_open}" TIMEOUT 60)
+
+# A bare conjunct at a fixed step beside a sometimes statement holds at that
+# step: o2[0] is not both 0 and 1. The conjunct was dropped, and the negated
+# implication satisfiable. The control asks for 1 at another step.
+add_repl_test(valid_cmd-fixed_step_beside_a_goal_at_it
+	"valid (o2[0]:sbf = 0) -> !(F(o2[0]:sbf = 1))"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F" REQUIRES sbf)
+add_repl_test(valid_cmd-fixed_step_beside_a_goal_after_it
+	"valid (o2[0]:sbf = 0) -> !(F(o2[1]:sbf = 1))"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T" REQUIRES sbf)
