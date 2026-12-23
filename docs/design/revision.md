@@ -59,6 +59,12 @@ A candidate whose first steps read an input the run did not read is decided by t
 forms with those steps written out. Its own game would start from values of its own
 and ask nothing there, so it is not played once the form that leaves the unread
 input out is refuted: it asks more.
+
+Within a group the running rules and the earlier updates are one body. Where it
+conflicts with the update, only the update plays, not an earlier update with it:
+with `o1 = 0` running, `o1 = 0 || o1 = 2` and then `o1 != 0` leave 1, 2 and 3
+(README, "Pointwise revision details").
+
 The parts are those of the text. Which rule belongs to which output is something the
 author wrote, and a normal form does not decide it: `o8 = i2` and `o1 = i2` have the
 normal form `o1 = o8 && o8 = i2`, which is one part, and an update of `o1` would then
