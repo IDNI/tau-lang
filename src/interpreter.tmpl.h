@@ -971,14 +971,27 @@ result<bool> interpreter<node>::keep_written_outputs(tref written,
 		dropped.emplace(var, it->second);
 	}
 	if (dropped.empty()) return r.with_value(true);
+	// The members of a tuple share one writer, which writes a tuple only
+	// when it was built with all of them: one that gets a member here is
+	// built again with the members the run already has.
+	for (auto& [_, layout] : ctx.adt_streams) {
+		if (layout.is_input || std::ranges::none_of(layout.components,
+			[&](const auto& c) {
+				return dropped.contains(c.io_var->get());
+			})) continue;
+		for (const auto& c : layout.components)
+			if (outputs.contains(c.io_var->get()))
+				dropped.emplace(c.io_var->get(), layout.stream_id);
+	}
 	output_streams<node> added;
 	subtree_map<node, size_t> added_sources;
 	TAU_TRY([[maybe_unused]] bool built, build_outputs(dropped, outputs,
 		output_stream_sources, added, added_sources));
 	TAU_TRY([[maybe_unused]] bool opened, open_deferred_outputs(added));
-	for (auto& [var, stream] : added) outputs.emplace(var, stream);
+	for (auto& [var, stream] : added)
+		outputs.insert_or_assign(var, stream);
 	for (auto& [var, sid] : added_sources)
-		output_stream_sources.emplace(var, sid);
+		output_stream_sources.insert_or_assign(var, sid);
 	return r.with_value(true);
 }
 

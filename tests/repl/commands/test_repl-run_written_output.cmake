@@ -57,3 +57,16 @@ add_raw_repl_test(run_written_output-tautology_in_a_file_to_a_file
 	"d=$(mktemp -d) && printf 'o1 : bv[2] := out file(\"%s/o1.out\").\\nalways (o1[t] = o1[t] && o2[t]:bv[1] = i1[t]:bv[1]).\\n' \"$d\" > \"$d/s.tau\" && printf '1\\n0\\n' | ${TAU_RUN} \"$d/s.tau\" -q; echo \"written: $(tr '\\n' ' ' < \"$d/o1.out\")\"; rm -rf \"$d\""
 	"written: 0 0 "
 	FAIL_REGEX "Error|No such file" REQUIRES bv hostfs)
+
+# A tuple is written when all its members have a value, a member whose
+# constraint the normalization drops included: o.b is free and gets 0.
+# Without it no line of the tuple was printed, o.a neither.
+add_multiline_repl_test(run_written_output-tautology_of_a_tuple_member
+	"o\\[0\\] := \\{ a: \"[^\"]*1[^\"]*\", b: \"0\" \\}.*o\\[1\\] := \\{ a: \"3\", b: \"0\" \\}"
+	FAIL_REGEX "Error" REQUIRES bv
+	STDIN "type P = {a: bv[2], b: bv[1]}.\\no : P := out console.\\nrun 2 steps G (([t = 0] -> o[t].a = {1}) && ([t = 1] -> o[t].a = {3}) && o[t].b <= 1)\\nq\\n")
+# the same into a file: one line for each step
+add_raw_repl_test(run_written_output-tautology_of_a_tuple_member_to_a_file
+	"d=$(mktemp -d) && printf 'type P = {a: bv[2], b: bv[1]}.\\no : P := out file(\"%s/o.out\").\\nrun 2 steps G (o[t].a = {2} && o[t].b <= 1)\\nq\\n' \"$d\" | ${TAU_RUN} && cat \"$d/o.out\"; r=$?; rm -rf \"$d\"; exit $r"
+	"\\{ a: \"2\", b: \"0\" \\}[^{]*\\{ a: \"2\", b: \"0\" \\}"
+	FAIL_REGEX "Error" REQUIRES bv hostfs)
