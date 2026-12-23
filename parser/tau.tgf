@@ -74,7 +74,6 @@ ref_args               => '(' [ (_ bf:ref_arg) (_ ',' _ ref_arg)* ] _ ')'.
 # names are reserved, and no definition takes a temporal operator word as its
 # name. A name that only starts with such a word (`Ok`, `Above`, `alwaysOn`)
 # is an ordinary name: its call is never read as the operator over the rest.
-# A call of neg or abs is one, too: see "Builtin names" at the end.
 expr_ref               => ref & ~bf_min & ~bf_max & ~bf_opposite & ~bf_abs & ~temporal_call.
 temporal_call          => temporal_word_ref & temporal_prefix.
 temporal_word_ref      => temporal_word [offsets] ref_args [typed]
@@ -709,13 +708,15 @@ spec[loosedot]         => [ definitions ] _ main (_ '.' __ (main | rec_relation)
 # Floating point. Its rules stand last, those that add to a rule above too, for
 # the same reason: no other nonterminal changes its number.
 
-# The operations written as calls are calls like any other here. The tree holds
-# them as bf_float_op and bf_float_test (tau_tree_from_parser), which no text
-# spells.
+# The operations written as calls. One that gives a term is never read as a
+# formula: temporal_call is what expr_ref leaves out. One that gives a truth
+# value is a call like any other here. The tree holds them as bf_float_op and
+# bf_float_test (tau_tree_from_parser), which no text spells.
 float_term_call        => float_term_name ref_args [typed].
 float_term_name        => "rem" | "fma" | "sqrt" | "rint" | "floor" | "ceil"
                         | "trunc" | "round" | "copysign" | "bits" | "frombits".
-unreachable            => float_term_call | bf_float_op | bf_float_test
+temporal_call          => float_term_call.
+unreachable            => bf_float_op | bf_float_test
                         | rounding_directive | rounding_cmd.
 
 # `float[e,p]`, a type of two numbers
@@ -741,10 +742,3 @@ help_arg               => rounding_sym.
 # text spells it like a call of a definition, `f(x)`; the tree holds it as a node
 # of its own below bf_ref, so that nothing takes it for one.
 unreachable            => application.
-
-# Builtin names. neg, abs, sqrt and the other names of operations on numbers are
-# ordinary names: where a definition has the name and the number of arguments of
-# a call, the call means it, and the builtin where none has
-# (tau_tree_from_parser, builtin_call_of). So such a call can stand for a formula.
-expr_ref               => ref & bf_opposite.
-expr_ref               => ref & bf_abs.

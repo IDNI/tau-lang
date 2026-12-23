@@ -6571,9 +6571,9 @@ builtin bitvector operations (see [Bitvectors](#bitvectors)): a two-argument
 call `min(x, y)` or `max(x, y)` always denotes the builtin, never a
 user-defined function of the same name. The names of the other builtin
 operations on numbers, `neg` and `abs`, and `sqrt`, `floor`, `isnan` and the others of
-[Floating point](#floating-point), are not reserved: a function or a predicate you
-define with such a name and as many arguments as the call has is what the call
-means, as in `neg(x:sbf):sbf := x'`, and the builtin is meant where there is none.
+[Floating point](#floating-point), are not reserved: a function you define with
+such a name and as many arguments as the call has is what the call means, as in
+`neg(x:sbf):sbf := x'`, and the builtin is meant where there is none.
 The prefix temporal operator words `G`, `F`, `O`, `H`, `always`,
 `sometimes`, `once` and `historically` are reserved too: `G(p(x))` is the
 operator `G` over the formula `p(x)`, the same as `G (p(x))`, and a

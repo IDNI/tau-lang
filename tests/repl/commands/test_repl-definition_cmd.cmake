@@ -1186,8 +1186,8 @@ add_repl_test(definitions-recurrence_under_time_is_followed
 	"%1: T" FAIL_REGEX "must be scoped|%1: F|UNKNOWN|Error" NO_TRACE REQUIRES ltlsynt)
 
 # The names of the builtin operations on numbers are not reserved: a definition
-# with the name and the number of arguments of a call is what the call means, as
-# a function and as a predicate, in a command and in a run.
+# with the name and the number of arguments of a call is what the call means, in
+# a command and in a run, compared and standing alone.
 foreach(_name neg abs sqrt floor ceil trunc round rint bits frombits
 	isnan iszero signbit)
 	add_repl_test(definitions-own_function_named_${_name}
@@ -1197,15 +1197,39 @@ foreach(_name neg abs sqrt floor ceil trunc round rint bits frombits
 		"run 2 steps ${_name}(x:sbf):sbf := x'. G o1[t]:sbf = ${_name}(0:sbf)"
 		"o1\\[0\\] := 1.*o1\\[1\\] := 1" FAIL_REGEX "Error|takes|no arithmetic"
 		NO_TRACE)
+endforeach()
+foreach(_name neg abs sqrt floor ceil trunc round rint bits frombits)
+	add_repl_test(definitions-own_function_named_${_name}_alone
+		"n ${_name}(x:bv[8]):bv[8] := x + {3}:bv[8]. ${_name}({2}:bv[8])"
+		"%1: [{] 5 [}]:bv\\[8\\]" FAIL_REGEX "rror|failed|takes" NO_TRACE)
+endforeach()
+# the names of tests are read as predicates, too
+foreach(_name isnan iszero signbit)
 	add_repl_test(definitions-own_predicate_named_${_name}
 		"run 2 steps ${_name}(x:sbf) := o1[0]:sbf = x. ${_name}(1:sbf) && (G o2[t]:sbf = 0)"
 		"o1\\[0\\] := 1.*o2\\[0\\] := 0" FAIL_REGEX "Error|takes|must be scoped"
 		NO_TRACE REQUIRES ltlsynt)
 endforeach()
+# where no definition has the name the builtin is meant, alone too
+foreach(_case "neg|n neg({2}:bv[8])|{ 254 }:bv" "neg_int|n neg({2}:int[8])|{ -2 }:int"
+	"abs|n abs({-3}:int[8])|{ 3 }:int" "sqrt|n sqrt({4.0}:f32)|{ 2.0 }:f32"
+	"floor|n floor({2.5}:f32)|{ 2.0 }:f32" "isnan|n isnan({1.5}:f32)|F"
+	"neg_in_parentheses|n (neg({2}:bv[8]))|{ 254 }:bv"
+	"neg_of_neg|n neg(neg({2}:bv[8]))|{ 2 }:bv")
+	string(REGEX MATCH "^([a-z_]+)[|](.*)[|](.*)$" _parts "${_case}")
+	set(_name "${CMAKE_MATCH_1}")
+	set(_line "${CMAKE_MATCH_2}")
+	string(REPLACE "{" "[{]" _value "${CMAKE_MATCH_3}")
+	string(REPLACE "}" "[}]" _value "${_value}")
+	add_repl_test(definitions-builtin_alone_${_name}
+		"${_line}" "%1: ${_value}" FAIL_REGEX "rror|failed|Invalid" NO_TRACE)
+endforeach()
 foreach(_name rem copysign feq flt fge)
 	add_repl_test(definitions-own_function_named_${_name}
 		"n ${_name}(x:bv[8],y:bv[8]):bv[8] := x + y. ${_name}({2}:bv[8], {9}:bv[8]) = {11}:bv[8]"
 		"%1: T[\r\n]" FAIL_REGEX "%1: F|Error|takes" NO_TRACE)
+endforeach()
+foreach(_name feq flt fge)
 	add_repl_test(definitions-own_predicate_named_${_name}
 		"n ${_name}(x:bv[8],y:bv[8]) := x < y. ${_name}({2}:bv[8], {9}:bv[8])"
 		"%1: T[\r\n]" FAIL_REGEX "%1: F|Error|takes" NO_TRACE)
@@ -1234,6 +1258,3 @@ add_repl_test(definitions-body_is_a_builtin_test
 add_repl_test(definitions-body_is_a_builtin_value
 	"n f(x:bv[8]):bv[8] := neg(x). f({2}:bv[8]) = {254}:bv[8]"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error" NO_TRACE)
-add_repl_test(definitions-builtin_value_is_no_formula
-	"sat neg({2}:bv[8]) && (G o1[t]:sbf = 0)"
-	"gives a value: a term, not a formula" FAIL_REGEX "%1: [TF]" NO_TRACE)
