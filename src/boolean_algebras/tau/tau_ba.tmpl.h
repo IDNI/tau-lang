@@ -1943,7 +1943,8 @@ result<bool> run_normalizes_to(const tau_ba<BAs...>& x, bool one) {
 		tau_ba_detail::element_term_tree(x)));
 	if (one) e = expr::complement(std::move(e));
 	TAU_TRY(const bool none, tau_ba_detail::none_by_one_trace<BAs...>(
-		{ nnf_program_set<node>(e) }, std::nullopt, {}));
+		{ nnf_program_set<node>(e) }, std::optional<tau_ba<BAs...>>{},
+		std::vector<tau_ba<BAs...>>{}));
 	return r.with_value(none);
 }
 
