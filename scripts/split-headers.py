@@ -303,6 +303,20 @@ def main():
 	got = got or [load(x) for x in todo]
 	files = {os.path.relpath(p, src): g[0] for p, g in zip(heads, got)}; read = sum(g[1] for g in got)
 	inner = read_inner(a.inner, a.out + '/inner_found.txt')
+	# a header included inside a namespace of another one stands in that namespace
+	outer = {}
+	for p, ev in files.items():
+		sc = []
+		for e in ev:
+			if e[0] == 'open': sc.append(e[1])
+			elif e[0] == 'close' and sc: sc.pop()
+			elif e[0] == 'p' and sc:
+				m = re.match(r'#\s*include\s*"([^"]+)"', e[1])
+				for q in (os.path.normpath(os.path.join(os.path.dirname(p), m[1])), os.path.normpath(m[1])) if m else ():
+					if q in files: outer[q] = list(sc); break
+	for p, sc in outer.items():
+		for e in files[p]:
+			if e[0] == 'f': e[1].scope = sc + list(e[1].scope)
 	# what is compiled in a unit of its own
 	F = [(p, f) for p, ev in files.items() for f in (e[1] for e in ev if e[0] == 'f')]
 	seen = {}
@@ -372,7 +386,7 @@ def main():
 				if o and o[-1].endswith(' {') and 'namespace' in o[-1] and '(' not in o[-1]: o.pop()
 				else: o.append('}')
 			elif i in chosen: o += emit(i, e)
-		return o
+		return [x + ' {' for x in outer.get(p, ())] + o + ['}'] * len(outer.get(p, ()))
 	where = {id(e[1]): (p, i) for p, ev in files.items() for i, e in enumerate(ev) if e[0] == 'f'}
 	kind = lambda f: (f.cls + '::' if f.cls else '') + f.name
 	def insts(kinds):
