@@ -254,6 +254,24 @@ def listed_inner(line):
 	k = LISTED_KINDS.get(m[2].replace(' ', '')) if m else None
 	return (m[1] + ('::' + m[3] if m[3] else ''), k) if k else None
 
+def parameters(h, name):
+	"how many parameters the function `name` has in the head or list line h"
+	h = norm(h); m = re.search(r'\b' + re.escape(name) + r'\b', h); d, at = 0, None
+	while m:   # the name's own parameter list: after its template arguments, if any
+		at = m.end(); d = 0
+		if h[at:at + 1] == '<':
+			for z in range(at, len(h)):
+				d += (h[z] == '<') - (h[z] == '>' and h[z - 1] != '-')
+				if d == 0: at = z + 1; break
+		if h[at:at + 1] == '(': break
+		m = re.compile(r'\b' + re.escape(name) + r'\b').search(h, m.end())
+	if not m: return None
+	n, d = 1, 0
+	for z in range(at, len(h)):
+		d += (h[z] in '(<[{') - (h[z] in ')]}' or h[z] == '>' and h[z - 1] != '-')
+		if h[z] == ',' and d == 1: n += 1
+		if d == 0: return 0 if h[at + 1:z] in ('', 'void') else n
+
 def add_inner(path, found):
 	"writes found into the file path, whose comment lines stay"
 	old = open(path).read().split('\n') if os.path.exists(path) else []
@@ -479,10 +497,12 @@ def main():
 	def insts(kinds):
 		"the explicit instantiations of a moved function for the inner kinds, and for the pack itself where it is asked for"
 		def put(i, e):
-			f = e[1]; ks = [instance(f, KINDS[k]) for k in sorted(kinds.get(kind(f), ()))] if f.kind == 'node' else []
-			if kinds is not inner: return ks
+			f = e[1]; own_kinds = beside_kinds.get(id(f)) if kinds is inner else None
+			ks = [instance(f, KINDS[k]) for k in sorted(kinds.get(kind(f), ()) if own_kinds is None else own_kinds - {''})] if f.kind == 'node' else []
+			if kinds is not inner or own_kinds is not None and '' not in own_kinds: return ks
 			return [instance(f, a.pack if f.kind == 'pack' else NODE)] + ks
 		return put
+	beside_kinds = {}   # filled below, before the units are written
 	if a.finish: return finish(a, src, out, found, shared, includable, [(p, i) for p, i in where.values() if id(files[p][i][1]) in mv], files, headers, context, insts, kind)
 	wrote = headers(out + '/src', False)
 	if not os.path.exists(out + '/inner_found.txt'): write(out + '/inner_found.txt', '# Written by scripts/split-headers.py --finish\n')
@@ -502,11 +522,18 @@ def main():
 		if not m or listed(m[1]) not in gone: keep.append(l)
 	wrote += write(f'{out}/src/test_pack_instances.def', '\n'.join(keep))
 	wrote += write(f'{out}/tests.cmake', '# Written by scripts/split-headers.py\nset(TAU_SPLIT_OWN_PACK_TESTS ' + ' '.join(own_pack_tests(src, a.tests)) + ')\n')
-	# a listed name can have a version that stays in the headers: its line is gone with the other, so a unit instantiates it too
+	# a listed name can have a version that stays in the headers. Its line is gone with that of the other, so a unit
+	# instantiates it too: for the packs of the lines that name as many parameters
+	lines = {}
+	for m in re.finditer(r'^(TAU_PACK_INST[A-Z_]*\(\d+, \d+, (.*)\))\s*(?://.*)?$', open(src + '/pack_instances.def').read(), re.M):
+		n = listed(m[2])
+		if n: lines.setdefault(n, set()).add(((listed_inner(m[1]) or ('', ''))[1], parameters(m[2], n)))
 	beside = {}; before = None
 	for p, f in F:
 		if id(f) in mv: before = (p, f)
-		elif f.name in listed_names and f.name in gone and f.cls not in HOT and (f.cls or f.name not in private) and (f.kind == 'node' or f.cls == 'tau_ba' or 'tau_ba<' + f.par + '...>' in f.plain): beside.setdefault(id(before[1]) if before else None, []).append((p, f))
+		elif f.name in lines and f.name in gone and f.cls not in HOT and (f.cls or f.name not in private) and (f.kind == 'node' or f.cls == 'tau_ba' or 'tau_ba<' + f.par + '...>' in f.plain):
+			ks = {k for k, n in lines[f.name] if n == parameters(f.plain, f.name)}
+			if ks: beside.setdefault(id(before[1]) if before else None, []).append((p, f)); beside_kinds[id(f)] = ks
 	# units: who was in a unit stays there; a new function joins the one before it
 	q = out + '/plan.json'; old = json.load(open(q)) if os.path.exists(q) else {}; old = old if old.get('n') == [a.units, a.rest] else {}
 	key = lambda p, f: f'{p}|{f.cls}|{f.plain[:300]}'; plan, last = {}, 0; M = [(p, f) for p, f in F if id(f) in mv]

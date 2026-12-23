@@ -57,9 +57,6 @@ build_binder bv_sbf
 build_binder sbf_Bool
 bv_widening_exceeds_type bv_Bool
 bv_widening_exceeds_type bv_sbf
-calculate_fixed_point bv_Bool
-calculate_fixed_point bv_sbf
-calculate_fixed_point sbf_Bool
 check_spec_time_written_out Bool
 check_spec_time_written_out bv_Bool
 check_spec_time_written_out bv_sbf
@@ -169,9 +166,6 @@ is_top_level_bf Bool
 is_top_level_bf bv_Bool
 is_top_level_bf bv_sbf
 is_top_level_bf sbf_Bool
-is_valid bv_Bool
-is_valid bv_sbf
-is_valid sbf_Bool
 key_env::bind Bool
 keys_reached Bool
 lower_float_atom bv_Bool
