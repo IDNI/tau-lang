@@ -26,6 +26,9 @@ struct own_session { definitions_scope<node_t> session; };
 // written, its warm-ups kept, its definitions applied and its top-level
 // always statements merged.
 tref prepared(const char* spec) {
+	// a stream keeps its type for the session, and a case may read two texts
+	// that give one stream different types
+	const definitions_scope<node_t> session;
 	auto written = api<node_t>::get_spec_as_written(spec);
 	REQUIRE(written.has_value());
 	auto kept = api<node_t>::simplify_keeping_warm_ups(written.value());
