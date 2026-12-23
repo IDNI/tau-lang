@@ -79,6 +79,34 @@ result<tref> solver_reduce(tref t, bool computed = true) {
 	}
 }
 
+// defined below, with the minterms it was written for
+template <NodeType node>
+result<bool> minterm_is_zero(const tree<node>& product);
+
+/**
+ * @internal
+ * @brief Whether the reduced term @p t of a disequality `t != 0` is 0. A term
+ * with a variable is 0 when it was reduced to 0, and so is a constant of every
+ * algebra that has one form for each value. A constant of type tau is the set
+ * of programs of a specification, and whether there is one is decided, not seen
+ * in the form: `{i1[0]:bv[1] = 1}:tau` is 0, since no program sets its input.
+ * Read off the form, a disequality that a value of x had left without a
+ * variable was taken to hold.
+ * @return The report of the decision when it fails; never a guess.
+ * @endinternal
+ */
+template <NodeType node>
+result<bool> reduced_is_zero(tref t) {
+	using tau = tree<node>;
+	result<bool> r;
+	const auto& term = tau::get(t);
+	if (term.equals_0()) return r.with_value(true);
+	if (term.equals_1() || !is_spec_type<node>(find_ba_type<node>(t))
+		|| term.find_top(is_child<node, tau::variable>))
+			return r.with_value(false);
+	return minterm_is_zero<node>(term);
+}
+
 /**
  * @internal
  * @brief The value @p t reduced (solver_reduce) for a variable to take. A
@@ -2229,7 +2257,8 @@ result<std::optional<solution<node>>> solve_inequality_system_atomless(
 
 	for (tref g : gs) {
 		TAU_TRY(auto g_dnf, bf_reduced_dnf<node>(g));
-		if (tau::get(g_dnf).equals_0()) {
+		TAU_TRY(bool zero, reduced_is_zero<node>(g_dnf));
+		if (zero) {
 			LOG_DEBUG << "Row is identically 0, the system is unsat: "
 				<< LOG_FM(g);
 			return r.with_value(std::nullopt);
