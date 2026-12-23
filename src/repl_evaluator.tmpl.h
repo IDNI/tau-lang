@@ -3025,9 +3025,11 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 					tau::get(rr_defs[it->second]->get())[0].get()),
 				new_head))
 			idx = it->second;
+	const typed_definition typed{ cmd_text_, arith_overflow_off,
+		rounding_mode, opt.charvar };
 	if (idx == rr_defs.size()) {
 		rr_defs.push_back(tau::geth(def));
-		rr_texts_.push_back(cmd_text_);
+		rr_texts_.push_back(typed);
 		// hashed as a stored head is read back, so equal heads meet
 		rr_def_index.emplace(definition_head_hash<node>(
 			tau::get(def)[0].get()), idx);
@@ -3049,7 +3051,7 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 					{{label::value, truncate_for_message(
 						tau::get(old_head).to_str())}});
 		rr_defs[idx] = tau::geth(def);
-		rr_texts_[idx] = cmd_text_;
+		rr_texts_[idx] = typed;
 	}
 	formals_guard.stored = true;
 	out << "[" << idx + 1 << "] "
@@ -3075,9 +3077,20 @@ void repl_evaluator<BAs...>::read_again_for(size_t defined) {
 	if (!needs_definition_first(name)) return;
 	bool changed = false;
 	for (size_t i = 0; i < rr_defs.size(); ++i) {
-		if (i == defined || !definition_calls(rr_texts_[i], name,
+		const typed_definition& typed = rr_texts_[i];
+		if (i == defined || !definition_calls(typed.text, name,
 			sig.arg_arity)) continue;
-		auto again = tau_api::get_definition(rr_texts_[i]);
+		// in the modes it was typed in, whatever is in force now
+		overflow_mode_scope keep_overflow(typed.overflow_off);
+		rounding_mode_scope keep_rounding(typed.rounding);
+		struct charvar_scope {
+			bool now, typed;
+			charvar_scope(bool now, bool typed) : now(now), typed(typed) {
+				if (now != typed) tau_api::set_charvar(typed); }
+			~charvar_scope() {
+				if (now != typed) tau_api::set_charvar(now); }
+		} keep_charvar(opt.charvar, typed.charvar);
+		auto again = tau_api::get_definition(typed.text);
 		if (again.has_value() && again.value()) {
 			rr_defs[i] = tau::geth(again.value());
 			changed = true;

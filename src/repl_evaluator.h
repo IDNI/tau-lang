@@ -838,8 +838,17 @@ private:
 	// definitions this session keeps reading afterwards.
 	/// Stored recurrence relations, in definition order.
 	htrefs rr_defs;
-	/// What the user typed for each of rr_defs, empty where it is not known.
-	std::vector<std::string> rr_texts_;
+	/// A definition as the user typed it, with what decided how it was read:
+	/// it means the same when it is read again (read_again_for).
+	struct typed_definition {
+		std::string text;
+		bool overflow_off;
+		float_core::rounding rounding;
+		bool charvar;
+	};
+	/// What the user typed for each of rr_defs, the text empty where it is
+	/// not known.
+	std::vector<typed_definition> rr_texts_;
 	/// The position in rr_defs of each stored head, by its
 	/// definition_head_hash: a new definition compares only with heads of
 	/// its own hash instead of rehashing every stored one. Kept wherever
