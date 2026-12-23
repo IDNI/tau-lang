@@ -14545,6 +14545,9 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 			// outputs are the ones the step chooses
 			// (pwr_exists_current_outputs)
 			const trefs own_bodies = bodies;
+			// the alternatives that leave some steps to the next one
+			// (pwr_free_where_named)
+			std::vector<bool> leaves_steps(n, false);
 			for (size_t i = 0; i < n; ++i) {
 				if (!bodies[i]) {
 					bodies[i] = u_body;
@@ -14557,9 +14560,11 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 				// step when a program keeps it so, as a run can play
 				// for a step ahead)
 				if (u_body) {
+					bool waits = false;
 					TAU_TRY(tref kept, pwr_free_where_named<node>(
 						bodies[i], u_body, start_time, step_guards,
-						step_guards && i + 1 < n));
+						step_guards && i + 1 < n, &waits));
+					leaves_steps[i] = waits;
 					if (!tau::subtree_equals(kept, bodies[i])) {
 						TAU_TRY(tref all, normalize_non_temp<node>(
 							drop_repeated_conjuncts<node>(
@@ -14799,7 +14804,13 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 					// step and then switch, satisfying neither it
 					// nor the update. One that needs the inputs'
 					// cooperation stays, as the preferred choice at
-					// the steps where they cooperate.
+					// the steps where they cooperate. So does one that
+					// leaves some steps to the next alternative, which
+					// holds the update there: it need not hold at each
+					// step. With a goal the next one could put off, it is
+					// asked.
+					if (!leaves_steps[i] || !upd_sometime.empty()
+						|| !alt_sometimes[i].empty())
 					{
 						auto live = is_tau_formula_sat<node>(
 							inputs_as_outputs<node>(alt), start_time,

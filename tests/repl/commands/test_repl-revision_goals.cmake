@@ -490,3 +490,26 @@ foreach(_type "bv[1]" "sbf")
 			TIMEOUT 60 REQUIRES bv)
 	endforeach()
 endforeach()
+
+# Two rules stand together up to the step the last update names: there o2 = 1, as o3
+# was 0, and the rule o2 = 0 gives way. o3 = 0 is in force before that step and after it.
+foreach(_type "bv[1]" "sbf")
+	string(REPLACE "[1]" "" _name "${_type}")
+	# the name, the step k of [t = k], the step it is, the one before and the one after;
+	# `later` has no update at step 0
+	foreach(_case "1;1;4;3;5" "2;2;5;4;6" "3;3;6;5;7" "later;2;6;5;7")
+		list(GET _case 0 _form)
+		list(GET _case 1 _k)
+		list(GET _case 2 _named)
+		list(GET _case 3 _before)
+		list(GET _case 4 _after)
+		set(_first "")
+		if(_form STREQUAL "later")
+			set(_first "F\\n")
+		endif()
+		add_multiline_repl_test(revision_goals-two_rules_hold_up_to_a_named_step_${_form}_${_name}
+			"o3\\[${_before}\\] *:= [0F]\n.*o2\\[${_named}\\] *:= [1T]\n.*o3\\[${_after}\\] *:= [0F]\n"
+			STDIN "run 8 steps G(u[t] = i1[t]) && G(o2[t]:${_type} = 0)\\n${_first}G([t > 0] -> o3[t]:${_type} = o2[t-1]:${_type})\\nG(o3[t]:${_type} = 0)\\nG([t = ${_k}] -> o2[t]:${_type} = o3[t-1]:${_type}')\\nF\\nF\\nF\\nF\\nF\\nq\\nq\\n"
+			FAIL_REGEX "o2\\[[0-${_before}]\\] *:= [1T]|o3\\[[3-${_before}]\\] *:= [1T]|could not be decided|Error|Assertion|Aborted" REQUIRES bv)
+	endforeach()
+endforeach()
