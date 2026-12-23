@@ -184,13 +184,18 @@ struct terms {
 };
 
 /// Whether the operands of the operator node @p o, the child of a `bf` or of
-/// a `wff`, are of a type `int[n]`.
+/// a `wff`, are of a type `int[n]`. An operand that inference has not typed
+/// yet has no width: the operator is read once it has one.
 template <NodeType node>
 bool over_int(const tree<node>& o) {
+	using ts = terms<node>;
 	if (!o.has_child() || !o.first_tree().is(tree<node>::bf)) return false;
-	const size_t type = terms<node>::type_of(o.first());
-	return type && is_int_type_family<node>(type)
-		&& terms<node>::width(type);
+	const size_t type = ts::type_of(o.first());
+	if (!type || !is_int_type_family<node>(type)) return false;
+	for (tref c : o.children())
+		if (tree<node>::get(c).is(tree<node>::bf)
+			&& !ts::width(ts::type_of(c))) return false;
+	return true;
 }
 
 /// Whether the meaning of the operator node @p o over `int[n]` operands

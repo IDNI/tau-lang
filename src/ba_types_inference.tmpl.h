@@ -665,6 +665,19 @@ tref update_ba_symbol(tref n) {
 	return new_n;
 }
 
+// Whether an operand of the operator @p n has no type yet, or only the family
+// of one.
+template<NodeType node>
+bool has_open_operand(tref n) {
+	using tau = tree<node>;
+	for (tref c : tau::get(n).children()) {
+		const size_t type = tau::get(c).get_ba_type();
+		if (!type || is_untyped<node>(type) || type_needs_param<node>(type))
+			return true;
+	}
+	return false;
+}
+
 // Retypes an arithmetic operator (add/sub/..., shifts, nand/nor/xnor) from
 // its children like update_ba_symbol, but only when the first child's
 // type declares arith_ops. Otherwise: returns @p n unchanged when
@@ -1564,8 +1577,13 @@ std::variant<tref, inference_error, parse_error> update(
 					if (nn != n) changes.insert_or_assign(n, nn);
 				} else if (options.off_state && nt != tau::bf_nand
 					&& nt != tau::bf_nor && nt != tau::bf_xnor
-					&& nt != tau::bf_min && nt != tau::bf_max
-					&& nt != tau::bf_float_op)
+					&& nt != tau::bf_float_op
+					// min and max may stand in a function, whose terms have
+					// one type. Of the type of its left operand while the
+					// other has none, the operator would pass as typed, and
+					// the other operand would stay without a type.
+					&& ((nt != tau::bf_min && nt != tau::bf_max)
+						|| has_open_operand<node>(nn)))
 				{
 					// Under `overflow off` only the width rule types an
 					// arithmetic operator (off_typer): a typed one keeps
