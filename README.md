@@ -2342,8 +2342,8 @@ normal form of the constant drops does not count, whether the constant stands
 alone or in an expression: `(o1[t] = 1 && o1[t-1] = 1) || o1[t] = 1` asks
 `o1[0] = 1` whatever `o1[-1]` is, so `{ always ((o1[t] = 1 && o1[t-1] = 1) ||
 o1[t] = 1) }:tau = { always o1[t] = 1 }:tau` is valid. In an expression over
-infinite traces, two constants of one `always` or `sometimes` statement each,
-without a time constraint in it, are the same value when the bodies are equivalent
+infinite traces, two constants of one `always` or `sometimes` statement each
+are the same value when the bodies are equivalent
 formulas, however each is written, and a constant of several statements is the
 intersection of the constants of each. A union of statements inside one constant is
 compared side by side. Where one body implies the other, the one

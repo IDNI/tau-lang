@@ -532,3 +532,22 @@ same_statement_test(guard_over_two_other
 # the same of a sometimes: a guard over two alternatives
 same_statement_test(guard_over_two_sometimes
 	"valid {sometimes (o1[t-1]:sbf = 1 || o3[t+1]:sbf = 1)}:tau = {sometimes ([t > 0] && (o1[t-2]:sbf = 1 || o3[t]:sbf = 1))}:tau" T F)
+
+# A read ahead is moved back as the constant is read, and its start stands in
+# the statement as a time constraint. In a comparison a time constraint is a truth
+# value, one for each step it speaks of: with one in it no statement was compared.
+set(_next "o2[t+1]:sbf = o2[t]:sbf")
+set(_next_split "((${_next} || o3[t-1]:sbf = 1) && (${_next} || !(o3[t-1]:sbf = 1)))")
+same_statement_test(ahead "valid {always ${_next}}:tau = {always ${_next_split}}:tau" T F)
+same_statement_test(ahead_differs
+	"valid {always ${_next}}:tau = {always (${_next_split} || o1[t]:sbf = 1)}:tau" F T)
+set(_a "{(always ((o3[t]:bv[1] = o2[t-1]:bv[1]) && (o3[t+1]:bv[1] = 0))) && (always ((o2[t+1]:bv[1] = o2[t]:bv[1]) && (o1[t+1]:bv[1] = o1[t]:bv[1])))}:tau ")
+set(_b "{(always ((o3[t]:bv[1] = o2[t-1]:bv[1]) && (o3[t+1]:bv[1] = 0))) && (always ((((o2[t+1]:bv[1] = o2[t]:bv[1]) && (o1[t+1]:bv[1] = o1[t]:bv[1])) || (o3[t-1]:bv[1] = 1)) && (((o2[t+1]:bv[1] = o2[t]:bv[1]) && (o1[t+1]:bv[1] = o1[t]:bv[1])) || !(o3[t-1]:bv[1] = 1))))}:tau")
+same_statement_test(ahead_two_below "valid ${_a} <= ${_b}" T F)
+same_statement_test(ahead_two_above "valid ${_b} <= ${_a}" T F)
+same_statement_test(ahead_two_equal "valid ${_a} = ${_b}" T F)
+set(_split "((o1[t]:sbf = o1[t-1]:sbf || o3[t-2]:sbf = 1) && (o1[t]:sbf = o1[t-1]:sbf || !(o3[t-2]:sbf = 1)))")
+same_statement_test(guard_written_otherwise
+	"valid {always ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf)}:tau = {always ([t >= 1] -> ${_split})}:tau" T F)
+same_statement_test(guard_one_step_later
+	"valid {always ([t > 0] -> o1[t]:sbf = o1[t-1]:sbf)}:tau = {always ([t > 1] -> ${_split})}:tau" F T)
