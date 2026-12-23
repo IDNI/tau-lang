@@ -15423,6 +15423,10 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 					solves.push_back(s);
 				}
 				if (solves.empty()) return r.with_value(nullptr);
+				// at every step, also where only the solver sees it: the
+				// guard is the update alone then
+				if (pwr_has_no_solution<node>(build_wff_neg<node>(
+					tau::build_wff_or(solves)))) solves = { tau::_T() };
 				TAU_TRY(tref body, normalize_non_temp<node>(
 					drop_repeated_conjuncts<node>(build_wff_and<node>(
 						tau::build_wff_or(solves), u_body))));
@@ -15473,7 +15477,17 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 			//   step only (pwr_reads_its_step_only), an entry is played
 			//   exactly where `ex o.` of its body holds and no earlier
 			//   one's does, so one whose `ex o.` implies the
-			//   disjunction of the earlier ones' is never played.
+			//   disjunction of the earlier ones' is never played;
+			// - in such a list, an entry adds nothing when the next one
+			//   contains it and allows nothing more where the entry
+			//   solves: the next one is then played there with the same
+			//   solutions. What a list plays at a step is all that a
+			//   later update reads of it, so nothing is lost after one
+			//   either. A rule that says what an output is for every input
+			//   so takes the place of the one before it, whose list would
+			//   grow with each replacement. (An entry that looks back is
+			//   played by its continuation, which keeps to the states it
+			//   can go on from: there the entry can add something.)
 			auto prune_revision = [&](const trefs& in,
 				const std::vector<bool>& guard, bool alone_last)
 				-> result<trefs>
@@ -15519,11 +15533,10 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 						if (!e.has_value()) break;
 						tref ek = e.value();
 						if (reach) {
-							auto beyond = normalize_non_temp<node>(
+							if (pwr_has_no_solution<node>(
 								build_wff_and<node>(ek,
-									build_wff_neg<node>(reach)));
-							if (!beyond.has_value()) break;
-							if (tau::get(beyond.value()).equals_F()) {
+									build_wff_neg<node>(reach))))
+							{
 								LOG_DEBUG << "Revised alternative "
 									"never reached, an earlier one "
 									"solves wherever it does: "
@@ -15536,6 +15549,31 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 							if (!joined.has_value()) break;
 							reach = joined.value();
 						} else reach = ek;
+					}
+					tref next = nullptr;
+					for (size_t k = in.size(); k-- > 0;) {
+						if (!keep[k]) continue;
+						tref body = tau::trim2(
+							pwr_always_part<node>(in[k]));
+						if (next && pwr_has_no_solution<node>(
+							build_wff_and<node>(body,
+								build_wff_neg<node>(next))))
+						{
+							TAU_TRY(tref solves,
+								pwr_exists_current_outputs<node>(body));
+							if (pwr_has_no_solution<node>(
+								build_wff_and<node>(solves,
+									build_wff_and<node>(next,
+										build_wff_neg<node>(body)))))
+							{
+								LOG_DEBUG << "Revised alternative that "
+									"adds nothing to the next one: "
+									<< LOG_FM(in[k]);
+								keep[k] = false;
+								continue;
+							}
+						}
+						next = body;
 					}
 				}
 				trefs out;
