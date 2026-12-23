@@ -69,3 +69,31 @@ foreach(_t bv sbf)
 	valid_read_ahead(three_rules_implied-${_t} T
 		"${_all} -> (${_on} && (always (i1[t]${_y} != 1 && i2[t]${_y} = 1 -> o1[t+1]${_y} = 0)) && (always (i1[t]${_y} != 1 && i2[t]${_y} != 1 -> o1[t+1]${_y} = 0)))" ${_t})
 endforeach()
+
+# valid decides the negation of its formula, where an until that is not negated
+# stands under one: it says nothing of o1[0], and a trace with 1, 1 breaks it.
+valid_read_ahead(until_right_of_implication F
+	"(o1[0]:bv[1] = 1) -> (((o1[t+1]:bv[1] = 0) until (o1[t+1]:bv[1] = 1)) || o2[0]:bv[1] = 1)" bv)
+valid_read_ahead(until_that_is_no_release F
+	"((o1[t+1]:bv[1] = 0) until (o2[t+1]:bv[1] = 1)) || (o2[0]:bv[1] = 0)" bv)
+# The same formula under another command of the line, or alone on it, is read as
+# that command reads it, and valid as alone.
+function(valid_read_ahead_twice name regex wrong line)
+	add_repl_test(valid_read_ahead-${name} "${line}" "${regex}" NO_TRACE
+		FAIL_REGEX "${wrong}|UNKNOWN|rror|ssert|Segmentation|Aborted"
+		REQUIRES ltlsynt bv)
+endfunction()
+set(_until_x "(o1[0]:bv[1] = 1) -> (((o1[t+1]:bv[1] = 0) until (o1[t+1]:bv[1] = 1)) || o2[0]:bv[1] = 1)")
+set(_release_x "((o1[t+1]:bv[1] != 0) release (o1[t+1]:bv[1] != 1)) && o1[0]:bv[1] = 1")
+valid_read_ahead_twice(before_sat "%1: F[\r\n].*%2: T[\r\n]" "%1: T|%2: F"
+	"valid ${_until_x}. sat ${_until_x}")
+valid_read_ahead_twice(after_sat "%1: T[\r\n].*%2: F[\r\n]" "%1: F|%2: T"
+	"sat ${_until_x}. valid ${_until_x}")
+valid_read_ahead_twice(after_the_formula "%2: F[\r\n]" "%2: T"
+	"${_until_x}. valid ${_until_x}")
+valid_read_ahead_twice(before_sat_of_a_release "%1: F[\r\n].*%2: T[\r\n]" "%1: T|%2: F"
+	"valid ${_release_x}. sat ${_release_x}")
+valid_read_ahead(until_or_its_negation T
+	"((o1[t+1]:bv[1] = 0) until (o2[t+1]:bv[1] = 1)) || ((o1[t+1]:bv[1] != 0) release (o2[t+1]:bv[1] != 1))" bv)
+valid_read_ahead(until_reaches_its_goal T
+	"((o1[t+1]:bv[1] = 0) until (o2[t+1]:bv[1] = 1)) -> (sometimes o2[t+1]:bv[1] = 1)" bv)

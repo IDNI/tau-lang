@@ -92,6 +92,7 @@ Changes up to f9f8c711 on `review/ohad-prs`, 2026-12-15.
 
 ### Fixed
 
+- `valid` of an `until` or a `release` that reads ahead could be T for a formula with a trace that breaks it: `valid (o1[0]:bv[1] = 1) -> (((o1[t+1]:bv[1] = 0) until (o1[t+1]:bv[1] = 1)) || o2[0]:bv[1] = 1)`.
 - `A & B & C & D & E <= A` between constants of type `tau`, where all but one read no input, could take very long: the constants without an input are kept as one, and that it lies below each of them was decided as a game. It is read off their statements now.
 - An `until`, `release` or `weak_until` that reads ahead was asked one step too early under `!` or on the left of `->`: `realizable (((o3[t+1]:bv[1] = 1) until (o2[t+1]:bv[1] = 1)) -> (o1[0]:bv[1] = 1)) && o2[0]:bv[1] = 1 && o1[0]:bv[1] = 0` was F and is T.
 - A run of a negated rule that reads ahead could break it: `run !(always (o1[t+1]:bv[1] ^ o1[t]:bv[1]) = o1[t]:bv[1]) && o1[0]:bv[1] = 1` asks for a 1 at a step from 1 on and played 1, 0, 0, ... for ever, and so did a run with such a rule on the left of `->`. `realizable !(sometimes (o1[t+1]:bv[1] = 1 && (always (sometimes o2[t+1]:bv[1] = 1)))) && o1[0]:bv[1] = 1 && (always (sometimes o2[t]:bv[1] = 1))` was F and is T. A negation is moved into the statements that read ahead before they are read later, as it was under `<->`.
