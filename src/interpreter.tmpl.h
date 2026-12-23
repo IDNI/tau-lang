@@ -7763,9 +7763,17 @@ std::set<std::string> interpreter<node>::stream_names_() const {
 
 /** @internal @copydoc interpreter::missing_in_update_at @endinternal */
 template <NodeType node>
-step_missing interpreter<node>::missing_in_update_at(int_t start) const {
+step_missing interpreter<node>::missing_in_update_at(int_t start,
+	bool dropped) const
+{
 	using tau = tree<node>;
-	return [this, start, had = stream_names_()](tref v, int_t j) {
+	// the oldest step the run keeps when it takes the update (record_history)
+	int_t oldest = history_.kept_from();
+	if (const size_t keep = revision_history_steps;
+		keep && start > 0 && (size_t)start > keep)
+			oldest = std::max(oldest, start - (int_t)keep);
+	if (!dropped) oldest = 0;
+	return [this, start, oldest, had = stream_names_()](tref v, int_t j) {
 		const std::string& name = get_var_name<node>(v);
 		const int_t at = is_io_initial<node>(v)
 			? start + get_io_time_point<node>(v)
@@ -7774,8 +7782,15 @@ step_missing interpreter<node>::missing_in_update_at(int_t start) const {
 		if (at < 0) return true;
 		if (!update_lookback_reads_run && !is_io_initial<node>(v))
 			return true;
-		if (had.contains(name)) return false;
-		// a stream the run had before: a value it kept
+		// one before the run had the stream
+		if (auto since = stream_since_.find(name);
+			since != stream_since_.end() && at < since->second) return true;
+		// (a fixed step the run dropped is refused by its number,
+		// prepare_update_at_time_point)
+		if (had.contains(name) && (at >= oldest || is_io_initial<node>(v)))
+			return false;
+		// a stream the run had before, or a step it no longer keeps: a value
+		// it has all the same, as one the running specification looks back to
 		size_t tid = tau::get(v).get_ba_type();
 		if (!tid) tid = ctx.type_of(v);
 		for (const bool input : { true, false })
@@ -7787,13 +7802,31 @@ step_missing interpreter<node>::missing_in_update_at(int_t start) const {
 	};
 }
 
+/** @internal @copydoc interpreter::refuse_missing_read_ @endinternal */
+template <NodeType node>
+void interpreter<node>::refuse_missing_read_(report& to, tref open) {
+	const int_t oldest = oldest_kept_step();
+	to.warning("the update reads a step that does not exist, one "
+		"before step 0 or one before the run had the stream, "
+		+ (oldest > 0 ? "or one before step " + std::to_string(oldest)
+			+ ", the oldest the run keeps (revision-history-steps "
+			+ std::to_string(revision_history_steps) + "), "
+			: std::string()) + "and "
+		"can depend on it there. Guard the read, as in "
+		"[t > 0] -> ..., where t = 0 is the first step of the "
+		"update, or star it, as in x[t-1*], which makes its "
+		"comparison true there; no update was performed",
+		{{label::value, truncate_for_message(TAU_TO_STR(open))}});
+	last_update.reason = update_refusal::history;
+}
+
 /** @internal @copydoc interpreter::decide_missing_reads_ @endinternal */
 template <NodeType node>
-std::pair<tref, tref> interpreter<node>::decide_missing_reads_(tref update)
-	const
+std::pair<tref, tref> interpreter<node>::decide_missing_reads_(tref update,
+	bool dropped) const
 {
 	using tau = tree<node>;
-	const step_missing missing = missing_in_update_at(time_point);
+	const step_missing missing = missing_in_update_at(time_point, dropped);
 	auto temporal = [](tref n) {
 		const auto& x = tau::get(n);
 		return is_child_temporal_quantifier<node>(n)
@@ -11724,17 +11757,12 @@ result<typename interpreter<node>::update_plan>
 	// an update that depends on a step that does not exist is refused, for
 	// each of the ways an update is played
 	{
-		auto [read, open] = decide_missing_reads_(update);
+		// beside a past operator the kept steps can settle what a dropped one
+		// would say: asked once they are put in (plan_data_game_update)
+		auto [read, open] = decide_missing_reads_(update,
+			!holds_past_operator<node>(update));
 		if (open) {
-			r.warning("the update reads a step that does not exist, one "
-				"before step 0 or one before the run had the stream, and "
-				"can depend on it there. Guard the read, as in "
-				"[t > 0] -> ..., where t = 0 is the first step of the "
-				"update, or star it, as in x[t-1*], which makes its "
-				"comparison true there; no update was performed",
-				{{label::value,
-					truncate_for_message(TAU_TO_STR(open))}});
-			last_update.reason = update_refusal::history;
+			refuse_missing_read_(r.report(), open);
 			return r;
 		}
 		if (read != update) LOG_DEBUG << "Update with its reads of steps "
@@ -13997,6 +14025,15 @@ result<typename interpreter<node>::update_plan>
 		return shift_time_constraints<node>(
 			rewriter::replace<node>(fm, changes), -(int_t)time_point);
 	};
+	// A step the run dropped that the update still reads once the steps the run
+	// keeps are put into its past operators (plan_update asked every other
+	// update before).
+	if (holds_past_operator<node>(update) && oldest_kept_step() > 0)
+		if (tref from_here = rebase(shifted_update))
+			if (tref open = decide_missing_reads_(from_here).second) {
+				refuse_missing_read_(r.report(), open);
+				return r;
+			}
 	auto fold_failures = [&]() {
 		for (auto& [candidate, rep] : failures) {
 			append_rejected_candidate(r, "the update candidate was "
@@ -15889,6 +15926,8 @@ result<bool> interpreter<node>::update(tref update) {
 	output_partition = std::move(plan->partition);
 	outputs = std::move(plan->outputs);
 	inputs = std::move(plan->inputs);
+	for (const std::string& name : stream_names_())
+		if (!had.contains(name)) stream_since_.emplace(name, time_point);
 	output_stream_sources = std::move(plan->output_sources);
 	input_stream_sources = std::move(plan->input_sources);
 	// The systems for solver need to be recomputed at beginning of next step
@@ -17568,6 +17607,7 @@ result<void> interpreter<node>::reset() {
 		goal_records_.clear();
 		part_goal_start_.clear();
 		part_steps_.clear();
+		stream_since_.clear();
 		far_fold_memory_.clear();
 		// what an attempt a limit unwound left of its own
 		far_only_notes_ = report{};

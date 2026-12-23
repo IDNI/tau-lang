@@ -6471,7 +6471,8 @@ keeps the value `o2` has when the update comes, or sets `o3`.
 What a step before the update reads:
 - a value the run played, while the run still keeps the step (see `revision-history-steps`);
 - a step before step 0 does not exist, nor does a step before the update of a stream the run did not
-  have, input or output. An update that can depend on a comparison that reads one is refused, as a
+  have, input or output, nor one before an earlier update brought the stream, nor one the run no
+  longer keeps. An update that can depend on a comparison that reads one is refused, as a
   specification is (see [Lookback initialization](#lookback-initialization); not yet so for some
   reads in past operators, see the end of this section). So the update
   `always o5[t]:bv[1] = i5[t-1]:bv[1]` with a new `i5` is refused, also written with `!=` or beside
@@ -6491,11 +6492,13 @@ What a step before the update reads:
   a read ahead: `G((o2[t+1]:bv[1] = 1) <-> O(i2[t]:bv[1] = 1))` counts an `i2 = 1` before the update;
 - an input at a step the run did not read it, and a step older than those the run keeps, have no
   value. Which value a condition has there is not said, but equal conditions have equal ones: over
-  one bit, `i2[t-1] != 1` and `i2[t-1] = 0` give the same run. An update that names such a step by a fixed position (`o9[-40]`) is refused, and the message
-  names the step. One that reads it by a lookback (`o9[t-40]`) is applied without a message, and its
-  clause is not kept at the steps that read one: with the 32 steps a run keeps by default,
-  `always o3[t]:bv[1] = o9[t-40]:bv[1]` is not kept at the first 8 steps of the update. To avoid this,
-  let the run keep at least as many steps as the update looks back, before the steps are played:
+  one bit, `i2[t-1] != 1` and `i2[t-1] = 0` give the same run. An update that names a step
+  the run no longer keeps by a fixed position (`o9[-40]`) is refused, and the message
+  names the step. So is one that can depend on such a step through a lookback, but for a value the
+  running specification itself still looks back to: with the 32 steps a run keeps by default,
+  `always o3[t]:bv[1] = o9[t-40]:bv[1]` is refused, and
+  `always ([t >= 8] -> o3[t]:bv[1] = o9[t-40]:bv[1])`, which leaves `o3` free at its first 8 steps, is
+  not. Or let the run keep at least as many steps as the update looks back, before the steps are played:
   `set revision-history-steps 40`, or 0 for every step.
 
 Each alternative of a part the revision builds is asked at the first steps with its clauses at each
@@ -6730,7 +6733,7 @@ over the variable:
 | Option                        | Description                                                                            |
 |-------------------------------|----------------------------------------------------------------------------------------|
 | -w, --spec-size-warn          | warn when an updated specification exceeds this many characters (default 0; 0 = off) |
-|     --revision-history-steps  | played steps a run keeps for its revisions; an update that names an older step performs no update, and one that looks back further than this is not kept at its first steps (default 32; 0 = every step) |
+|     --revision-history-steps  | played steps a run keeps for its revisions; an update that names an older step, or can depend on one it looks back to, performs no update (default 32; 0 = every step) |
 | -Z, --pwr-semantic            | DEPRECATED, no effect: the default fast-mode pointwise revision revises (off by default) |
 |     --revision-by-rules       | keep updates that look at no later step in order and revise one by the next at each step (on by default) |
 | -t, --step-definitional-propagation | propagate the constants a step formula determines before its paths are enumerated, one path instead of 2^k for k guards reading them (on by default) |
@@ -7209,8 +7212,8 @@ printed characters. 0 (off) by default.
 * `revision-history-steps`: the played steps a run keeps for its revisions
 (see [Pointwise revision details](#pointwise-revision-details)). An update
 that names an older step by a fixed position, or whose past operators need one,
-performs no update, and one that looks back further than this is not kept at its
-first steps, so keep at least as many steps as an update looks back; the past operators of the running specification are carried with the
+performs no update, nor does one that can depend on an older step it looks back
+to, so keep at least as many steps as an update looks back; the past operators of the running specification are carried with the
 run and need none. 32 by default; 0 keeps every step. A run drops a step once it is older than the last steps the option
 names, so raising it during a run brings back no step already dropped.
 

@@ -900,6 +900,9 @@ struct run_revision {
 	/// Per part of original_spec, the step its goals count from (0 when
 	/// missing); set by update() and reset().
 	std::vector<int_t> part_goal_start_;
+	/// Per stream an update brought, the first step the run has it at; set by
+	/// update() and reset().
+	std::map<std::string, int_t> stream_since_;
 };
 
 /// @brief Where a run is: what every step changes.
@@ -1168,6 +1171,7 @@ private:
 	using run_revision<node>::constants_;
 	using run_revision<node>::constant_order_;
 	using run_revision<node>::part_goal_start_;
+	using run_revision<node>::stream_since_;
 	using run_step<node>::formula_time_point;
 	using run_step<node>::announced_step_;
 	using run_step<node>::dropped_preferences_;
@@ -1214,7 +1218,10 @@ public:
 	 * `revision_history_steps` steps (record_history) and drops the
 	 * older ones, so its memory stays bounded on a long run. An update's
 	 * negative position that reads an older step reads a value the run
-	 * does not have, and no update is performed. The past operators of
+	 * does not have, and no update is performed; nor is one that can
+	 * depend on an older step it looks back to (missing_in_update_at),
+	 * but for a value the running specification keeps in memory. The past
+	 * operators of
 	 * the running specification are carried forward step by step
 	 * (carry_past_operators), so a revision reads them without the
 	 * dropped steps; a past operator a revision reads otherwise (one of
@@ -1727,10 +1734,11 @@ public:
 		size_t type) const;
 
 	/// @brief Whether a read of an update whose step 0 is the step @p start
-	/// falls on a step that does not exist: one before step 0 of the run, or
-	/// one before @p start of a stream the run does not have; without
+	/// falls on a step that does not exist: one before step 0 of the run,
+	/// one before the run had the stream, or, with @p dropped, one the run no
+	/// longer keeps (revision_history_steps); without
 	/// update_lookback_reads_run any `x[t-k]` before @p start.
-	step_missing missing_in_update_at(int_t start) const;
+	step_missing missing_in_update_at(int_t start, bool dropped = true) const;
 
 	/// @brief Whether `x[t-k]` in an update reads the steps the run played
 	/// before the update. When false only a fixed step `x[-k]` reads them.
@@ -2444,13 +2452,18 @@ private:
 	std::set<std::string> stream_names_() const;
 
 	/// @brief @p update, whose step 0 is time_point, with its reads of steps
-	/// that do not exist decided: a step before step 0 of the run, or one
-	/// before time_point of a stream the run does not have. As in a
-	/// specification (start_reads_at_zero), an update that can depend on such
-	/// a read is refused: no formula, and the read to name. A comparison
-	/// nothing depends on at that step is left out there by a time
+	/// that do not exist decided (missing_in_update_at, @p dropped as there).
+	/// As in a specification (start_reads_at_zero), an update that can depend
+	/// on such a read is refused: no formula, and the read to name. A
+	/// comparison nothing depends on at that step is left out there by a time
 	/// constraint.
-	std::pair<tref, tref> decide_missing_reads_(tref update) const;
+	std::pair<tref, tref> decide_missing_reads_(tref update,
+		bool dropped = true) const;
+
+	/// @brief Says in @p to that no update was performed since the update can
+	/// depend on the step @p open reads, one that does not exist
+	/// (decide_missing_reads_).
+	void refuse_missing_read_(report& to, tref open);
 
 	/// @brief The values of the steps before time_point that the always
 	/// statements of @p alts read at the steps from time_point to @p ut - 1

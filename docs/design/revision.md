@@ -449,9 +449,11 @@ leaves the revision number alone.
   (`plan_update`), so a rule can give way at more steps than it has to.
 - A body is kept or dropped whole. With `o1 = i2 && o2 = o1` running, the update
   `o1 = 0` also frees `o2` at the steps with `i2 = 1`, although `o2 = o1` would still fit.
-- A lookback in an update that reaches a step the run no longer keeps, or an input the
-  run did not read, is not refused: the update is applied, and its clause is not kept at
-  the steps that read such a value.
+- An update that looks back to an input the run did not read is applied. Its clause is asked
+  for every value of it, and not kept at a step where no output fits them all. (A step the run
+  no longer keeps is no such value: an update that can depend on one is refused. Its clause was
+  left out there too, and with it all that stood beside the read, a rule that is to hold
+  against every later update among it.)
 - In a past operator of an update, a comparison that reads a value the run does not have
   is taken as false, and a negated one as true, so equivalent spellings can differ. It
   should be refused when the update depends on it, as everywhere else.
