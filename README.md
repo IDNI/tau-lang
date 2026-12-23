@@ -4117,6 +4117,11 @@ form are worth knowing:
   are both `F`, the subtraction wrapping at `W = 9` in both. A bare term,
   which has no atom to widen, keeps such arithmetic as written:
   `n x:bv[8] + 0` prints `x+0`.
+* An atom that needs no bit more than its type has is computed modulo `2^w`.
+  Where the result writes it with other operators, its sides keep that width
+  under a cast: `n y:bv[2] < x:bv[2] - {3}:bv[2]` prints
+  `y < (bv[2]) (x:bv[2]+{ 1 }:bv[2])`, since `x+{ 1 }` alone would be read as
+  the exact sum.
 * Definitions are expanded first and widened afterwards, so a call whose
   body carries the arithmetic is widened like inline arithmetic: with
   `fn(a:bv[8]) := a * a.`, `n fn(x) <= { 200 }:bv[8]` prints
