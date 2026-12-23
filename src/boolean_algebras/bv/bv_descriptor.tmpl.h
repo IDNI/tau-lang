@@ -29,11 +29,11 @@ namespace idni::tau_lang {
 // Defined in bv_codegen.tmpl.h, included at this file's end; declared here so
 // the descriptor's own definition context can name it.
 template <NodeType node>
-static std::optional<std::string> bv_codegen_witness(tref var, tref conj);
-
-/// C++ spelling of a bv constant; defined in bv_codegen.tmpl.h.
+static std::optional<tref> bv_codegen_witness(tref var, tref conj);
+inline std::string bv_codegen_constant_text(const bv& value);
 template <NodeType node>
-static result<std::optional<std::string>> bv_codegen_constant_expr(tref cst);
+static std::optional<bv> bv_codegen_constant(tref type_tree,
+	const std::string& text);
 
 /**
  * @brief The descriptor of bv in any pack that holds it: the mandatory
@@ -773,14 +773,24 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 			ba_type) });
 	}
 
-	/** @brief A bitvector witness for @p var, spelled for generated C++. */
-	static std::optional<std::string> codegen_witness(tref var, tref conj) {
+	/** @brief A constant satisfying @p conj as the value of @p var. */
+	static std::optional<tref> codegen_witness(tref var, tref conj) {
 		return bv_codegen_witness<node_t>(var, conj);
 	}
 
-	/** @brief @p cst's own bitvector value, spelled for generated C++. */
-	static result<std::optional<std::string>> codegen_constant_expr(tref cst) {
-		return bv_codegen_constant_expr<node_t>(cst);
+	/** @brief @p value as the text a generated program holds. */
+	static result<std::optional<std::string>> codegen_constant_text(
+		const bv& value)
+	{
+		return result<std::optional<std::string>>(
+			std::optional<std::string>(bv_codegen_constant_text(value)));
+	}
+
+	/** @brief The value codegen_constant_text wrote, of @p type_tree. */
+	static std::optional<bv> codegen_constant(tref type_tree,
+		const std::string& text)
+	{
+		return bv_codegen_constant<node_t>(type_tree, text);
 	}
 };
 

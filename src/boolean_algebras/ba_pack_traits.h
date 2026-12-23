@@ -1786,17 +1786,15 @@ tref pack_omcat_qe_residual(size_t ba_type_id, tref var, tref body) {
 }
 
 /**
- * @brief A C++ literal satisfying @p conj, from the BA owning @p ba_type_id.
- *
- * The literal's spelling and its type are the owner's, so the emitter places a
- * value it never has to name; nullopt means no owner contributes one.
+ * @brief A constant satisfying @p conj as the value of @p var, from the BA
+ * owning @p ba_type_id; nullopt when no owner gives one.
  */
 template <typename Node>
-std::optional<std::string> pack_codegen_witness(size_t ba_type_id, tref var,
+std::optional<tref> pack_codegen_witness(size_t ba_type_id, tref var,
 	tref conj)
 {
 	return pack_owner_apply<Node>(ba_type_id, [&]<typename BA>()
-		-> std::optional<std::string> {
+		-> std::optional<tref> {
 			if constexpr (ba_has_codegen_witness<Node, BA>)
 				return ba_descriptor<BA, Node>
 					::codegen_witness(var, conj);
@@ -1820,21 +1818,44 @@ bool pack_type_has_codegen_witness(size_t ba_type_id) {
 		}).value_or(false);
 }
 
-/** @brief A self-contained C++ expression of type `tref` rebuilding the already-trimmed constant @p cst, from the BA owning @p ba_type_id; `nullopt` means no owner contributes one (a build-time error, never a lossy re-parsed fallback). An error is the owner's report of a spelling it could not build. */
+/**
+ * @brief The constant @p c as the text a generated program holds, from the BA
+ * it belongs to; nullopt when that BA writes none for it, and its error when
+ * writing one failed. @ref pack_codegen_constant reads it back.
+ */
 template <typename Node>
-result<std::optional<std::string>> pack_codegen_constant_expr(
-	size_t ba_type_id, tref cst)
+result<std::optional<std::string>> pack_codegen_constant_text(
+	const typename Node::constant& c)
 {
-	using answer_t = result<std::optional<std::string>>;
-	auto out = pack_owner_apply<Node>(ba_type_id, [&]<typename BA>()
-		-> std::optional<answer_t> {
-			if constexpr (ba_has_codegen_constant_expr<Node, BA>)
-				return ba_descriptor<BA, Node>
-					::codegen_constant_expr(cst);
-			return std::nullopt;
-		});
-	if (!out) return answer_t{ std::optional<std::string>{} };
-	return std::move(*out);
+	return std::visit([](const auto& x) -> result<std::optional<std::string>> {
+		using BA = std::decay_t<decltype(x)>;
+		if constexpr (ba_has_codegen_constant<Node, BA>)
+			return ba_descriptor<BA, Node>::codegen_constant_text(x);
+		else return result<std::optional<std::string>>(
+			std::optional<std::string>{});
+	}, c);
+}
+
+/**
+ * @brief The constant of the type @p type_tree that @ref
+ * pack_codegen_constant_text wrote as @p text; nullopt when the type's owner
+ * writes none, or not this text.
+ */
+template <typename Node>
+std::optional<typename Node::constant> pack_codegen_constant(tref type_tree,
+	const std::string& text)
+{
+	std::optional<typename Node::constant> out;
+	pack_visit_all<Node>([&]<typename BA>() {
+		if constexpr (ba_has_codegen_constant<Node, BA>) {
+			if (out || !ba_descriptor<BA, Node>::matches_type(type_tree))
+				return;
+			if (auto x = ba_descriptor<BA, Node>
+				::codegen_constant(type_tree, text))
+					out.emplace(std::move(*x));
+		}
+	});
+	return out;
 }
 
 /**
@@ -1855,14 +1876,16 @@ tref pack_type_tree(const std::string& family,
 		if constexpr (ba_has_descriptor_v<Node, BA>) {
 			if (out) return;
 			if constexpr (ba_has_other_families<Node, BA>)
-				for (std::string_view name
-					: ba_descriptor<BA, Node>::other_type_names)
-						if (family == name && param)
-				{
-					out = ba_descriptor<BA, Node>
-						::family_type_tree(family, *param);
-					return;
-				}
+				if (param && family != ba_descriptor<BA, Node>::type_name)
+			{
+				// Asked by writing the type back, since a name may
+				// hold numbers (`float[8,8]`) and no list has them all.
+				tref t = ba_descriptor<BA, Node>
+					::family_type_tree(family, *param);
+				if (ba_descriptor<BA, Node>::family_name(t) == family)
+					out = t;
+				return;
+			}
 			if (family != ba_descriptor<BA, Node>::type_name) return;
 			if constexpr (ba_has_type_tree_for<Node, BA>)
 				out = param

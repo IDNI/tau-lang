@@ -128,7 +128,7 @@ struct table_step_provider : step_provider<node> {
 	 * The input guards (input_atoms_, evaluated every step to route edges;
 	 * in the from_start mode only those the state's guards compare) plus
 	 * every edge's witness-template atoms across every state. Callers
-	 * building a table interpreter (emit_main's emitted code,
+	 * building a table interpreter (program::run_table,
 	 * make_table_provider's in-process callers) pass this to
 	 * make_table_interpreter's live_probe_atoms parameter so step()'s input
 	 * filter can tell, per step, which declared inputs the strategy actually

@@ -2,7 +2,7 @@
 
 // Explicit template instantiations for the BA pack used by every
 // test binary and by the production CLI binary, and -- through
-// pack_core.def -- by an emitted `tau compile` artifact's main.cpp too.
+// pack_core.def -- by program_main.cpp too.
 //
 // The dominant node pack is the configured one, tau_pack::node_t (the
 // node over bas_pack of tests/test_tau_helpers.h, used by most unit tests,
@@ -16,13 +16,12 @@
 //
 // With the matching `extern template` declarations in
 // src/extern_template_test_pack.h (force-included into every test
-// TU by tests/CMakeLists.txt's `_tau_add_test_target()`) and src/artifact_pack_extern.h
-// (included by an emitted artifact's main.cpp), the linker resolves
+// TU by tests/CMakeLists.txt's `_tau_add_test_target()`) and in
+// src/program_main.cpp, the linker resolves
 // these symbols against libTAU.a's pre-instantiated copy.
 //
-// Recipe to add a function shared with the artifact pack: append it to
-// pack_core.def and mirror it in both extern_template_test_pack.h and
-// artifact_pack_extern.h. Recipe to add a test-only function: append
+// Recipe to add a function program_main.cpp uses too: append it to
+// pack_core.def. Recipe to add a test-only function: append
 // `template <ret> fn<test_node_t>(...);` below and mirror it with
 // `extern template ...` in extern_template_test_pack.h.
 
@@ -53,9 +52,9 @@ static_assert(sizeof(test_node_t) == 24);
 #undef TAU_PACK_CLASS
 #undef TAU_PACK_TAU_BA
 
-// The engine classes the test suites drive. A test TU otherwise compiles and
-// optimizes its own copy of each, most of its compile time. Test-only, like
-// the fixtures below: an artifact's main.cpp does not use them.
+// The engine classes the test suites drive, the first two of them used by the
+// driver of generated programs (program_main.cpp) as well. A unit that uses one
+// otherwise compiles and optimizes its own copy, most of its compile time.
 template struct interpreter     <test_node_t>;
 template struct api             <test_node_t>;
 template struct tau_spec        <test_node_t>;

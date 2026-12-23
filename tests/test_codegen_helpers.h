@@ -39,22 +39,47 @@ inline bool run_sdk_link_test() {
 	return v.value() && !v.value()->empty() && *v.value() != "0";
 }
 
-// The (p, q) integer components of the LAST `qlt_rational(p, q)` factory
-// expression of @p s. Earlier occurrences belong to program_desc::atoms'
+// The call that builds the constant @p text of the type @p family, of
+// parameter @p param unless -1, in a generated program (program_main.h).
+inline std::string constant_call(const std::string& family, int param,
+	const std::string& text)
+{
+	return "::idni::tau_lang::program::constant(\"" + family + "\", "
+		+ std::to_string(param) + ", \"" + text + "\")";
+}
+
+// The constant @p cst as the text a generated program holds; it must have one
+// that reads back as the same constant.
+inline std::string constant_text(tref cst) {
+	using tau = tree<node_t>;
+	auto text = pack_codegen_constant_text<node_t>(
+		tau::get(cst).get_ba_constant());
+	REQUIRE(text.has_value());
+	REQUIRE(text.value().has_value());
+	auto type = tau::get(cst).get_ba_type_tree();
+	REQUIRE(type.has_value());
+	auto read = pack_codegen_constant<node_t>(type.value(), *text.value());
+	REQUIRE(read.has_value());
+	CHECK(tau::get_ba_constant(*read, type.value()) == cst);
+	return *text.value();
+}
+
+// The (p, q) integer components of the LAST qlt constant `p/q` of the
+// generated text @p s. Earlier occurrences belong to program_desc::atoms'
 // ground-constant rendering (emitted ahead of step()); the witness's own is
 // emitted inside step().
 inline bool extract_qlt_rational(const std::string& s, long long& p, long long& q) {
-	static const std::string tag = "qlt_rational(";
+	static const std::string tag = "constant(\"qlt\", -1, \"";
 	auto pos = s.rfind(tag);
 	if (pos == std::string::npos) return false;
 	pos += tag.size();
-	auto comma = s.find(',', pos);
-	if (comma == std::string::npos) return false;
-	auto close = s.find(')', comma);
+	auto slash = s.find('/', pos);
+	if (slash == std::string::npos) return false;
+	auto close = s.find('"', slash);
 	if (close == std::string::npos) return false;
 	try {
-		p = std::stoll(s.substr(pos, comma - pos));
-		q = std::stoll(s.substr(comma + 1, close - comma - 1));
+		p = std::stoll(s.substr(pos, slash - pos));
+		q = std::stoll(s.substr(slash + 1, close - slash - 1));
 	} catch (...) { return false; }
 	return q != 0;
 }

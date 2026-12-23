@@ -118,26 +118,28 @@ inline bool str_is_text(std::string_view s) {
 	return true;
 }
 
-/// @p s as a literal: `"text"` with a quote doubled, or `#x` and its bytes in
-/// hexadecimal when it is no text. str_read reads both back.
-inline std::string str_literal(std::string_view s) {
-	std::string out;
-	if (str_is_text(s)) {
-		out = "\"";
-		for (char c : s) {
-			if (c == '"') out += '"';
-			out += c;
-		}
-		return out + '"';
-	}
+/// @p s as `#x` and its bytes in hexadecimal.
+inline std::string str_hex_literal(std::string_view s) {
 	static constexpr char digits[] = "0123456789abcdef";
-	out = "#x";
+	std::string out = "#x";
 	for (char c : s) {
 		const auto b = static_cast<unsigned char>(c);
 		out += digits[b >> 4];
 		out += digits[b & 15];
 	}
 	return out;
+}
+
+/// @p s as a literal: `"text"` with a quote doubled, or its bytes when it is no
+/// text. str_read reads both back.
+inline std::string str_literal(std::string_view s) {
+	if (!str_is_text(s)) return str_hex_literal(s);
+	std::string out = "\"";
+	for (char c : s) {
+		if (c == '"') out += '"';
+		out += c;
+	}
+	return out + '"';
 }
 
 /// What str_read found.

@@ -174,9 +174,9 @@ TEST_SUITE("capability concepts name what each descriptor declares") {
 		static_assert(!ba_has_omcat_qe<N, bv>);
 		static_assert(ba_has_codegen_witness<N, bv> && ba_has_codegen_witness<N, qlt>);
 		static_assert(!ba_has_codegen_witness<N, sbf_ba>);
-		static_assert(ba_has_codegen_constant_expr<N, sbf_ba>);
-		static_assert(ba_has_codegen_constant_expr<N, bv> && ba_has_codegen_constant_expr<N, qlt>);
-		static_assert(!ba_has_codegen_constant_expr<N, hsb>);
+		static_assert(ba_has_codegen_constant<N, sbf_ba>);
+		static_assert(ba_has_codegen_constant<N, bv> && ba_has_codegen_constant<N, qlt>);
+		static_assert(ba_has_codegen_constant<N, qint> && !ba_has_codegen_constant<N, hsb>);
 		static_assert(ba_has_literal_incomplete<N, bv> && ba_has_literal_incomplete<N, sbf_ba>);
 		static_assert(ba_has_literal_incomplete<N, qint> && ba_has_literal_incomplete<N, hsb>);
 		static_assert(ba_has_literal_incomplete<N, qlt> && ba_has_literal_incomplete<N, nlang_ba>);
@@ -211,7 +211,7 @@ TEST_SUITE("capability concepts name what each descriptor declares") {
 		static_assert(ba_has_term_is_domain_element<N, str_ba>);
 		static_assert(ba_has_zero_constant<N, str_ba>);
 		static_assert(ba_has_codegen_witness<N, str_ba>
-			&& ba_has_codegen_constant_expr<N, str_ba>);
+			&& ba_has_codegen_constant<N, str_ba>);
 		static_assert(!ba_can_host_bool_v<N, str_ba>);
 		const size_t str = ba_type_id<str_ba, N>();
 		const size_t order = ba_type_id<qlt, N>();

@@ -109,6 +109,24 @@ TEST_SUITE("literals") {
 	}
 }
 
+TEST_SUITE("strings in a generated program") {
+	TEST_CASE("the text of a string is printable ASCII and reads back") {
+		for (const std::string& x : { std::string(), std::string("a \"b\" \\ ?\?/"),
+			std::string("\xc3\xa9"), std::string("a\n"), bytes({ 0, 255 }) })
+		{
+			const auto text = str_codegen_constant_text(str_ba::of(x));
+			REQUIRE( text.has_value() );
+			CHECK( std::ranges::all_of(*text,
+				[](char c) { return c >= ' ' && c <= '~'; }) );
+			const auto back = str_codegen_constant(*text);
+			REQUIRE( back.has_value() );
+			CHECK( *back == str_ba::of(x) );
+		}
+		CHECK_FALSE( str_codegen_constant_text(str_ba::constant(true)).has_value() );
+		CHECK_FALSE( str_codegen_constant("a").has_value() );
+	}
+}
+
 TEST_SUITE("invented strings") {
 	TEST_CASE("shorter strings first, then byte by byte") {
 		CHECK( str_order("", "a") < 0 );

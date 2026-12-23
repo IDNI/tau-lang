@@ -21,8 +21,9 @@ namespace idni::tau_lang {
 
 // Defined in sbf_codegen.tmpl.h, included at this file's end; declared here
 // so the descriptor's own definition context can name it.
-template <NodeType node>
-static result<std::optional<std::string>> sbf_codegen_constant_expr(tref cst);
+inline result<std::optional<std::string>> sbf_codegen_constant_text(
+	const sbf_ba& v);
+inline std::optional<sbf_ba> sbf_codegen_constant(const std::string& text);
 
 /// The descriptor of the BDD-backed simple Boolean formula algebra (`sbf`).
 template <typename... PackBAs>
@@ -207,9 +208,18 @@ struct ba_descriptor<sbf_ba, node<PackBAs...>>
 		return "0, 1, or an expression over names such as a & b'";
 	}
 
-	/** @brief @p cst's own sbf BDD value, spelled for generated C++. */
-	static result<std::optional<std::string>> codegen_constant_expr(tref cst) {
-		return sbf_codegen_constant_expr<node_t>(cst);
+	/** @brief @p v as the text a generated program holds. */
+	static result<std::optional<std::string>> codegen_constant_text(
+		const sbf_ba& v)
+	{
+		return sbf_codegen_constant_text(v);
+	}
+
+	/** @brief The element codegen_constant_text wrote. */
+	static std::optional<sbf_ba> codegen_constant(tref,
+		const std::string& text)
+	{
+		return sbf_codegen_constant(text);
 	}
 };
 

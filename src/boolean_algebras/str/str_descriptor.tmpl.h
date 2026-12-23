@@ -136,11 +136,19 @@ struct ba_descriptor<str_ba, node<PackBAs...>>
 	{
 		return str_solve<node_t>(sys, options);
 	}
-	static std::optional<std::string> codegen_witness(tref var, tref conj) {
+	static std::optional<tref> codegen_witness(tref var, tref conj) {
 		return str_codegen_witness<node_t>(var, conj);
 	}
-	static result<std::optional<std::string>> codegen_constant_expr(tref cst) {
-		return str_codegen_constant_expr<node_t>(cst);
+	static result<std::optional<std::string>> codegen_constant_text(
+		const str_ba& x)
+	{
+		return result<std::optional<std::string>>(
+			str_codegen_constant_text(x));
+	}
+	static std::optional<str_ba> codegen_constant(tref,
+		const std::string& text)
+	{
+		return str_codegen_constant(text);
 	}
 };
 

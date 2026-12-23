@@ -1,0 +1,103 @@
+# Generated programs
+
+Code: `src/program_main.h`, `src/program_main.cpp`, `src/own_stack.h`, `src/tau_compile.*`,
+`src/cpp_codegen.*`, `src/codegen_strategy.h`, `src/table_step_provider.*`,
+`src/boolean_algebras/<id>/<id>_codegen.tmpl.h`. The user's view is in the README,
+[Generate and compile a spec](../../README.md#generate-and-compile-a-spec-tau-gen-tau-codegen-tau-compile).
+
+## What it does
+
+`tau gen` writes a specification as a C++ program and `tau compile` builds it. The
+program does what `run` does with the specification, for every type and every
+construct `run` accepts. `always o1[t]:bv[8] = i1[t]:bv[8]` becomes
+
+```cpp
+#include "program_main.h"
+...
+int main(int argc, char** argv) {
+	return program::run_spec(argc, argv, spec());
+}
+```
+
+There are two programs:
+
+- `run_spec` holds the text of the specification and executes it as `run` does, solving
+  each step.
+- `run_table` holds the finite machine of the strategy, when `run` plays one of at most
+  `compile-max-table-edges` edges: states, edges, the atoms the edges test and the
+  values they give. The program decides nothing again and needs no `ltlsynt`. An output
+  that a step has to solve for is still solved at the step.
+
+`compile_spec` chooses the second wherever it applies, and falls back to the first.
+
+## Why it is done this way
+
+**A program is data.** Everything a program does is a function of the library,
+compiled once with it; `main.cpp` holds what differs between two programs, and
+`program_main.h` declares only plain structures and functions. The C++ compiler needs
+a tenth of a second and 24 MB for it. A `main.cpp` that includes `tau.h` makes the
+compiler read the engine's 284 headers and instantiate its templates again for each
+program: more than a minute, and more than 2 GB of memory. Declaring those templates
+`extern` does not help enough, because most of the time goes into reading them.
+
+So `program_main.h` must include no other header of tau. The case
+`gen_verb-program_includes_no_engine` checks the program, and a program that needs a new
+operation gets a function in `program_main.h`, not a header.
+
+**The program is linked without link time optimization.** An archive built with gcc
+carries the data for it, and gcc's linker uses them unasked: it would compile the engine
+again for each program. The project that `tau gen` writes says `-fno-lto`. An archive
+that holds nothing but such data (AppleClang under `TAU_LTO`, which refuses
+`-ffat-lto-objects`) leaves no choice, and there the link compiles the engine.
+
+**Edges are numbers in one array.** A machine has up to `compile-max-table-edges` edges.
+A compiler reads an array of any length at once, but optimizes a function with a
+statement per edge for a time that grows faster than its length.
+
+**A term is built, not parsed.** An atom reaches the program as calls of the tree
+builders. Its text could read differently there: the types were inferred over the whole
+specification, and definitions and options change what a text means.
+
+**A constant travels as a text of its own algebra.** The algebra that owns a type writes
+a constant (`codegen_constant_text`) and reads it back (`codegen_constant`): the bits of
+a bitvector as a number, a rational as `p/q`, an sbf element as the variables of its BDD,
+by name and in its order, and its nodes. (In another order the same element can take
+exponentially more nodes, and a new process orders variables as it meets them.) This is not the language's notation, whose reading depends on
+options, and it is short where that is long: the parity of 20 variables has 40 nodes and
+half a million clauses. The generator reads every text back and compares, so a mistake
+of an algebra is an error of `tau gen` and never a wrong value of a program.
+
+Where the notation is exact and no option changes its reading, it can be the text, as for
+qint.
+
+**An algebra may decline.** Without the two functions, or for a constant they do not
+write, the machine cannot be written and the program solves each step. It is slower to
+start and needs what `run` needs, and it is right. So does hsb: its elements are formulas
+that are equal when they are the same tree, and options decide how a formula folds, so a
+text could read back as another tree of the same set.
+
+## What has to stay true
+
+- A generated program and `run` ask for the same inputs, print the same outputs and end
+  with the same exit code. Code 2 is the program's own: it does not fit the library.
+- Both run on the same stack (`own_stack.h`, and on Windows the size the link gives), since
+  the stack bounds how deeply nested a specification can be read.
+- Both build their program from the same normal form (`normalizer_keeping_parts`). Two
+  normal forms of a specification are equivalent, but what it leaves open could be played
+  in two ways.
+- The type ids in a program are those of the process that generated it.
+  `table::types` lists the registry in order, and the program registers the types in that
+  order before it builds a term. A library that gives a type another id is refused at the
+  start.
+- A program leaves without running static destructors: the caches of the pack have no safe
+  order of destruction across units.
+
+## What is missing
+
+- hsb, tau and nlang write no constants, and qint none whose literal is thousands of
+  characters long, so a specification with one of them in an atom is solved at each step.
+- The variables of sbf get their order from the first constant that names them. A later
+  constant that suits another order can take many more nodes in the program than in the
+  process that wrote it.
+- A step runs through the interpreter also where every type fits a machine word and the
+  step could be a few instructions.

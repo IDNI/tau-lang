@@ -17,6 +17,7 @@ is known to be missing.
 | [tables.md](tables.md) | a function that changes from step to step, stored by its keys | `src/tables` |
 | [numbers.md](numbers.md) | `int[n]`, `float[e,p]`, `overflow` | `src/boolean_algebras/bv`, `src/floating_point` |
 | [strings.md](strings.md) | the type `str`: strings compared for equality only | `src/boolean_algebras/str` |
+| [generated_programs.md](generated_programs.md) | `tau gen` and `tau compile`: a program is data for the library | `src/program_main.*`, `src/tau_compile.*`, `src/cpp_codegen.*` |
 | [library.md](library.md) | the engine inside another program: clone, query, limits, determinism | `src/api.h`, `bindings/` |
 | [messages.md](messages.md) | errors, warnings and hints: what each one owes its reader | `src/tau_diagnostics.h`, `src/parse_error_hint.h`, `src/typed_line_note.h` |
 | [anti_prenex.md](../../anti_prenex.md) | elimination of quantifiers over elements, a full specification of the algorithm | `src/anti_prenex` |

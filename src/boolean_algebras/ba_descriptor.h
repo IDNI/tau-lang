@@ -509,23 +509,27 @@ concept ba_has_omcat_qe_residual = ba_has_descriptor_v<Node, BA>
 		{ ba_descriptor<BA, Node>::omcat_qe_residual(v, b) }
 			-> std::convertible_to<tref>; };
 
-/// @brief @p BA spells a witness of a variable in generated C++, nullopt when
-/// it cannot: `codegen_witness(var, conj)`.
+/// @brief @p BA finds a constant that satisfies a condition on a variable, for
+/// a generated program to hold; nullopt when it cannot:
+/// `codegen_witness(var, conj)`.
 template <typename Node, typename BA>
 concept ba_has_codegen_witness = ba_has_descriptor_v<Node, BA>
 	&& requires(tref v, tref c) {
 		{ ba_descriptor<BA, Node>::codegen_witness(v, c) }
-			-> std::convertible_to<std::optional<std::string>>; };
+			-> std::convertible_to<std::optional<tref>>; };
 
-/// @brief @p BA spells a constant in generated C++, nullopt when it has no
-/// spelling for it and an error when building one failed:
-/// `codegen_constant_expr(c)`.
+/// @brief @p BA writes a constant into a generated program and reads it back
+/// there: `codegen_constant_text(x)`, nullopt when it has no text for @p x and
+/// an error when writing one failed, and `codegen_constant(type_tree, text)`,
+/// nullopt for a text it did not write.
 template <typename Node, typename BA>
-concept ba_has_codegen_constant_expr = ba_has_descriptor_v<Node, BA>
-	&& requires(tref c) {
-		{ ba_descriptor<BA, Node>::codegen_constant_expr(c) }
+concept ba_has_codegen_constant = ba_has_descriptor_v<Node, BA>
+	&& requires(const BA& x, tref t, const std::string& s) {
+		{ ba_descriptor<BA, Node>::codegen_constant_text(x) }
 			-> std::convertible_to<
-				result<std::optional<std::string>>>; };
+				result<std::optional<std::string>>>;
+		{ ba_descriptor<BA, Node>::codegen_constant(t, s) }
+			-> std::convertible_to<std::optional<BA>>; };
 
 /// @brief @p BA tells whether a partly typed literal is truncated rather
 /// than malformed, so the REPL keeps reading: `literal_incomplete(src)`.
@@ -666,7 +670,8 @@ concept ba_has_type_tree_for = ba_has_descriptor_v<Node, BA>
  * @brief @p BA answers to more family names than `type_name`, its values
  * read differently under each: `other_type_names`, an array of names,
  * `family_name(t)`, the name the type tree @p t is written with,
- * `family_type_tree(name, p)`, the type tree of a name and a parameter,
+ * `family_type_tree(name, p)`, the type tree of a name and a parameter (also
+ * of a name with numbers inside, `float[8,8]`, that the array cannot list),
  * `type_id_like(ba_type, p)`, the type of parameter @p p in the family of
  * @p ba_type, and `signed_type_id(p)` and `unsigned_type_id(p)`, the types
  * of parameter @p p that read their bits as signed and as unsigned numbers.

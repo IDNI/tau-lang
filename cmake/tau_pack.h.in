@@ -11,11 +11,6 @@
 
 @TAU_PACK_BA_DEFINES@
 
-// Set when this build's libTAU.a pre-instantiates the artifact pack
-// templates (src/artifact_pack.def), so tau_compile.tmpl.h's emit_main can
-// extern-declare them instead of an emitted artifact instantiating its own.
-@TAU_CODEGEN_ARTIFACT_PREINST_DEFINE@
-
 #include <string_view>
 
 #include "tau_tree.h"

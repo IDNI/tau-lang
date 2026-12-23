@@ -112,7 +112,7 @@ struct atom_desc {
  * @brief One entry of the emitting process's ba-type registry snapshot, in
  * id order.
  *
- * The emitted main replays every entry through its recipe and asserts
+ * The program replays every entry through its recipe and checks
  * the resulting id, so each baked numeric type id in the artifact resolves
  * to the same type it named at emission -- regardless of what either
  * process's static initialization registered first.
@@ -246,13 +246,13 @@ result<ltl_aba_solution<node>> playable_table_solution(
  *
  * Builds a program_desc from a solved LTL(ABA) strategy via
  * classify_output_field(); witness values come from codegen_witness,
- * atom templates from codegen_constant_expr (real, non-carrier BAs only).
+ * atom templates from codegen_constant_text (real, non-carrier BAs only).
  * The strategy described is `playable_table_solution(sol)`.
  *
  * The report carries an error when `playable_table_solution` refuses the
  * solution, when `revisable` combines with a witness-kind
  * output, a witness owner declines codegen_witness for a feasible edge, an
- * atom's operand is an unsupported shape or declines codegen_constant_expr,
+ * atom's operand is an unsupported shape or declines codegen_constant_text,
  * or an io variable is untyped.
  *
  * `stream_ctx`, when given, is the io_context the spec was parsed against

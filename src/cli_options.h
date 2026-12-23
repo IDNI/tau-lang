@@ -6,9 +6,9 @@
  * main.
  *
  * The tau executable declares @ref tau_cli_option_set and @ref tau_surfaces
- * with @ref declare_program_options. The main that `tau gen` emits
- * (tau_compile.tmpl.h) declares @ref tau_artifact_option_set and
- * @ref tau_artifact_surfaces the same way. Both parse their command line with
+ * with @ref declare_program_options. A generated program (program_main.cpp)
+ * declares @ref tau_artifact_option_set and @ref tau_artifact_surfaces the
+ * same way. Both parse their command line with
  * `options().parse_args()`.
  */
 

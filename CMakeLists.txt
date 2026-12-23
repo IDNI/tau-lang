@@ -337,13 +337,6 @@ if(NOT TAU_BUILD_STATIC_LIBRARY AND NOT TAU_BUILD_EXECUTABLE
 		set(TAU_BUILD_EXECUTABLE ON)
 endif()
 
-# Whether libTAU.a pre-instantiates the artifact pack templates so `tau
-# compile` links them instead of recompiling per artifact. Defaults to the
-# effective TAU_BUILD_EXECUTABLE above, but is its own cache entry: once set,
-# it stays put across reconfigures even if TAU_BUILD_EXECUTABLE later changes.
-set(TAU_ARTIFACT_PREINST "${TAU_BUILD_EXECUTABLE}" CACHE BOOL
-	"Pre-instantiate the artifact pack in libTAU.a for faster `tau compile`")
-
 if(TAU_WINDOWS_PACKAGE AND TAU_WINDOWS_ZIP_PACKAGE)
 	message(FATAL_ERROR "Cannot build both Windows and Windows zip packages at the same time")
 endif()
@@ -494,7 +487,6 @@ message(STATUS "TAU_LOG_CHANNELS: ${TAU_LOG_CHANNELS}")
 message(STATUS "TAU_LOG_TRACE_TESTS: ${TAU_LOG_TRACE_TESTS}")
 message(STATUS "TAU_BUILD_STATIC_LIBRARY: ${TAU_BUILD_STATIC_LIBRARY}")
 message(STATUS "TAU_BUILD_EXECUTABLE: ${TAU_BUILD_EXECUTABLE}")
-message(STATUS "TAU_ARTIFACT_PREINST: ${TAU_ARTIFACT_PREINST}")
 message(STATUS "TAU_BUILD_TESTS: ${TAU_BUILD_TESTS}")
 message(STATUS "TAU_BUILD_UNIT_TESTS: ${TAU_BUILD_UNIT_TESTS}")
 message(STATUS "TAU_BUILD_INTEGRATION: ${TAU_BUILD_INTEGRATION}")

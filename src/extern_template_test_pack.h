@@ -10,8 +10,7 @@
 // (main.cpp) does not include it and instantiates per TU.
 //
 // Recipe: mirror the list at the top of src/instantiate_pack.cpp; the six
-// entities shared with an emitted artifact's main.cpp live in
-// pack_core.def instead (see artifact_pack_extern.h for its other user).
+// entities shared with program_main.cpp live in pack_core.def instead.
 
 #ifndef __IDNI__TAU__EXTERN_TEMPLATE_TEST_PACK_H__
 #define __IDNI__TAU__EXTERN_TEMPLATE_TEST_PACK_H__

@@ -10,9 +10,9 @@
 # together hold the whole template closure; in one that is not layered
 # (TAU_PACK_SHARDS=0) the two instantiation units do:
 #
-#   src/instantiate_pack.cpp           -> entries every core header declares
-#   src/instantiate_artifact_pack.cpp  -> entries only the codegen headers
-#                                         (table_step_provider.h) reach
+#   src/instantiate_pack.cpp  -> entries every core header declares
+#   src/program_main.cpp      -> entries only the codegen headers
+#                                (table_step_provider.h) reach
 #
 # Each line is TAU_PACK_INST(id, weight, signature), or TAU_PACK_INST_CG(...)
 # for a codegen entry, TAU_PACK_INST_HOT(...) for a class of small members,
@@ -26,7 +26,8 @@
 #
 # Entries:
 # - the class templates the hand-written lists instantiate (pack_core.def,
-#   artifact_pack.def, the engine classes and fixtures of instantiate_pack.cpp),
+#   the engine classes and fixtures of instantiate_pack.cpp) and the classes a
+#   generated program runs (PROGRAM_CLASSES),
 #   weighted by the code of their members;
 # - every function template specialization over a tau node that one of the two
 #   objects emits out of line (a weak symbol), unless it names a local entity
@@ -35,7 +36,7 @@
 #   not find), is a template outside idni::, or its body is smaller than
 #   --min-bytes (it then stays inline wherever it is used). The functions of
 #   the hand-written lists are kept whatever their size, since the test suites
-#   and `tau compile` artifacts declare them extern. A lambda's code counts
+#   declare them extern. A lambda's code counts
 #   toward the weight of the function that encloses it.
 #
 # Then it runs scripts/mark-test-pack-owners.py on the same build, which marks
@@ -70,7 +71,7 @@ out_path = a.out or os.path.join(src, "pack_instances.def")
 
 objdir = os.path.join(a.build, "src", "CMakeFiles", "TAU_static.dir")
 LIB = [os.path.join(objdir, "instantiate_pack.cpp.o")]
-CG = [os.path.join(objdir, "instantiate_artifact_pack.cpp.o")]
+CG = [os.path.join(objdir, "program_main.cpp.o")]
 LAYERED = not os.path.exists(LIB[0])
 if LAYERED:
 	# the shards hold the same closure: a function without a line is in each
@@ -280,12 +281,14 @@ for c, arg in re.findall(r"^template struct (\w+)\s*<(.+)>;", inst, re.M):
 forced_fn = set()    # (function name, node spelled)
 for fn, node in re.findall(r"^template [^;]*?\b(\w+)\s*<(\w+_node_t)>\s*\(", inst, re.M):
 	forced_fn.add((fn, FIX[node]))
-for f in ("pack_core.def", "artifact_pack.def"):
+PROGRAM_CLASSES = ("table_step_provider", "interpreter", "io_context")
+classes += [(c, PACK) for c in PROGRAM_CLASSES]
+for f in ("pack_core.def",):
 	t = open(os.path.join(src, f)).read()
 	t = re.sub(r"//.*", "", t)
-	for c in re.findall(r"TAU_(?:ARTIFACT_)?PACK_CLASS\((\w+)\)", t):
+	for c in re.findall(r"TAU_PACK_CLASS\((\w+)\)", t):
 		classes.append((c, PACK))
-	for fn in re.findall(r"TAU_(?:ARTIFACT_)?PACK_FN\([^,]+,\s*(\w+)\s*,", t):
+	for fn in re.findall(r"TAU_PACK_FN\([^,]+,\s*(\w+)\s*,", t):
 		forced_fn.add((fn, PACK))
 	if "TAU_PACK_TAU_BA()" in t:
 		tb = re.match(r"idni::tau_lang::node<(idni::tau_lang::tau_ba<.*?>), ", pack_node)

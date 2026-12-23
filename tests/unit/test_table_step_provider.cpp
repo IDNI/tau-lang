@@ -57,7 +57,7 @@ strings run_table_o1(std::shared_ptr<table_step_provider<node_t>> provider,
 	io_context<node_t>& ctx, std::shared_ptr<vector_output_stream> o1,
 	size_t steps, int_t lookback, int_t highest_initial_pos)
 {
-	// Captured before the move below -- same as emit_main's emitted code.
+	// Captured before the move below, as program::run_table does.
 	trefs live_probe_atoms = provider->live_probe_atoms();
 	auto interp = interpreter<node_t>::make_table_interpreter(
 		ctx, std::move(provider), lookback, highest_initial_pos,
@@ -217,7 +217,7 @@ TEST_SUITE("table_step_provider") {
 
 	// A table program keeps a stream it does not print (its warm-up,
 	// o__warmup, or a program-set stream) in a vector beside its console
-	// outputs (tau_compile.tmpl.h's emit_main): such a stream prints no
+	// outputs (streams_of in program_main.cpp): such a stream prints no
 	// label, so its longer name does not widen the label column, as in
 	// `run`, which writes `o1[0] := 0`. Here the stream kept in a vector is
 	// an output the specification writes, so the table plays it.

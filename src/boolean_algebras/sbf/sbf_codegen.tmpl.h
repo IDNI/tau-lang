@@ -2,19 +2,17 @@
 
 /**
  * @file sbf_codegen.tmpl.h
- * @brief The concrete constant sbf contributes to generated C++.
+ * @brief The text of sbf's constants in a generated program.
  *
- * Included from sbf_descriptor.tmpl.h and nowhere else. sbf owns no
- * codegen_witness -- every sbf atom lands on witness_template, solved at
- * runtime -- so this file supplies codegen_constant_expr alone: rebuilding a
- * ground sbf constant's BDD as a self-contained C++ expression rather than
- * ever round-tripping it through sbf's own parser at artifact startup.
+ * Included from sbf_descriptor.tmpl.h and nowhere else. sbf declares no
+ * codegen_witness: a program solves its atoms at the step.
  */
 
 #ifndef __IDNI__TAU__BOOLEAN_ALGEBRAS__SBF__SBF_CODEGEN_TMPL_H__
 #define __IDNI__TAU__BOOLEAN_ALGEBRAS__SBF__SBF_CODEGEN_TMPL_H__
 
-#include <algorithm>
+#include <charconv>
+#include <map>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -25,137 +23,90 @@
 
 namespace idni::tau_lang {
 
-// One DNF literal, named rather than numbered: the artifact's BDD tables
-// start empty, so a variable's numeric id in *this* process's var_dict is
-// never portable across processes -- only its name is. The emitted call
-// interns the name through the artifact's own var_dict at startup and builds
-// the literal from it, mirroring sbf_eval_node's `type::variable` case
-// (sbf_ba.tmpl.h) rather than baking the id this process happened to assign.
-inline std::string sbf_literal_expr(const std::string& name, bool negated) {
-	std::ostringstream ss;
-	ss << "::idni::tau_lang::bdd_handle<::idni::tau_lang::Bool>::bit("
-	   << (negated ? "false" : "true")
-	   << ", static_cast<::idni::tau_lang::uint_t>("
-	      "::idni::tau_lang::var_dict(std::string(\"" << name << "\"))))";
-	return ss.str();
-}
-
-// A self-contained C++ expression of type sbf_ba rebuilding @p v. A constant
-// of at most bdd_print_dnf_clauses DNF clauses is a disjunction of
-// conjunctions of named literals, combined with the BDD's own &/| exactly as
-// sbf_eval_node combines a parsed conjunction/disjunction; clause and literal
-// order are sorted by variable name, so the text does not depend on the
-// numeric ids this process assigned, though the clauses themselves are the
-// paths of the BDD and follow its variable order. A larger constant is a
-// table of its BDD's nodes, children first, each `x & high | x' & low`: its
-// size follows the BDD's, where the DNF of the parity of n variables has
-// 2^(n-1) clauses. Errors when a variable id has no name in var_dict.
-template <NodeType node>
-inline result<std::string> sbf_value_expr(const sbf_ba& v) {
-	result<std::string> r;
-	if (v->is_zero())
-		return r.with_value("::idni::tau_lang::bdd_handle<::idni::tau_lang::Bool>::hfalse");
-	if (v->is_one())
-		return r.with_value("::idni::tau_lang::bdd_handle<::idni::tau_lang::Bool>::htrue");
-	if (v->dnf_clauses(bdd_print_dnf_clauses + 1) > bdd_print_dnf_clauses) {
-		auto entry = [](long id) {
-			if (id == -1) return std::string("h::hfalse");
-			if (id == -2) return std::string("h::htrue");
-			return "n[" + std::to_string(id) + "]";
-		};
-		std::ostringstream table;
-		result<std::string> unnamed;
-		const long root = v->number_nodes(
-			[&](uint_t var, long high, long low) {
-				auto name = var_dict(static_cast<sym_t>(var));
-				if (!name.has_value()) {
-					if (!unnamed.has_error())
-						unnamed.merge(std::move(name));
-					return;
-				}
-				table << "\t\t\t\tn.push_back(("
-					<< sbf_literal_expr(name.value(), false) << " & "
-					<< entry(high) << ") | ("
-					<< sbf_literal_expr(name.value(), true) << " & "
-					<< entry(low) << "));\n";
-			});
-		if (unnamed.has_error()) return unnamed;
-		std::ostringstream ss;
-		ss << "[]() -> ::idni::tau_lang::sbf_ba {\n"
-		   << "\t\t\t\tusing h = ::idni::tau_lang::bdd_handle<"
-		      "::idni::tau_lang::Bool>;\n"
-		   << "\t\t\t\tstd::vector<::idni::tau_lang::sbf_ba> n;\n"
-		   << table.str()
-		   << "\t\t\t\treturn " << entry(root) << ";\n"
-		   << "\t\t\t}()";
-		return r.with_value(ss.str());
-	}
-	std::vector<std::pair<std::string, std::string>> clauses; // sort key, expr
-	for (const auto& clause : v->dnf()) {
-		std::vector<std::pair<std::string, bool>> lits; // name, negated
-		for (int_t lit : clause.second) {
-			TAU_TRY(std::string name, var_dict(lit < 0 ? -lit : lit));
-			lits.emplace_back(name, lit < 0);
-		}
-		std::sort(lits.begin(), lits.end());
-		std::ostringstream expr, key;
-		expr << "(";
-		bool first = true;
-		for (const auto& [name, negated] : lits) {
-			if (!first) expr << " & "; else first = false;
-			expr << sbf_literal_expr(name, negated);
-			key << (negated ? "!" : "") << name << ",";
-		}
-		expr << ")";
-		clauses.emplace_back(key.str(), expr.str());
-	}
-	std::sort(clauses.begin(), clauses.end());
-	std::ostringstream ss;
-	ss << "(";
-	bool first = true;
-	for (const auto& [key, expr] : clauses) {
-		if (!first) ss << " | "; else first = false;
-		ss << expr;
-	}
-	ss << ")";
-	return r.with_value(ss.str());
-}
-
-// A self-contained C++ expression of type tref: an IIFE that rebuilds the
-// exact sbf BDD via sbf_value_expr and registers it through the BA's own
-// constant pool, mirroring qlt_witness_expr / bv_witness_expr. Carries the
-// error of sbf_value_expr.
-template <NodeType node>
-inline result<std::string> sbf_constant_expr(const sbf_ba& v) {
-	result<std::string> r;
-	TAU_TRY(std::string value_expr, sbf_value_expr<node>(v));
-	std::ostringstream ss;
-	ss << "[]() -> ::idni::tref {\n"
-	   << "\t\t\t\tusing node_t = ::idni::tau_lang::tau_pack::node_t;\n"
-	   << "\t\t\t\t::idni::tau_lang::sbf_ba v = "
-	   << value_expr << ";\n"
-	   << "\t\t\t\t::idni::tau_lang::tree<node_t>::constant c = v;\n"
-	   << "\t\t\t\t::idni::tref witness_raw = "
-	   << "::idni::tau_lang::ba_constants<node_t>::get(c, "
-	   << "::idni::tau_lang::ba_descriptor<::idni::tau_lang::sbf_ba, node_t>"
-	   << "::type_tree());\n"
-	   << "\t\t\t\treturn ::idni::tau_lang::tree<node_t>::get("
-	   << "::idni::tau_lang::tree<node_t>::bf, witness_raw);\n"
-	   << "\t\t\t}()";
-	return r.with_value(ss.str());
-}
-
-// The codegen_constant_expr capability: @p cst is already a trimmed, known
-// sbf BDD value, so this only extracts and spells it. Returns nullopt when
-// @p cst is not a BA constant, and the error of sbf_constant_expr.
-template <NodeType node>
-static result<std::optional<std::string>> sbf_codegen_constant_expr(tref cst) {
-	using tau = tree<node>;
+// The codegen_constant_text capability: `F`, `T`, or the BDD of @p v: how many
+// variables it has, their names in its order, and its nodes, children first,
+// each as the place of its variable and its two cofactors: `T`, `F` or the
+// number of an earlier node. `X & Y` is `2 X Y 1 T F 0 0 F` where X is above Y.
+// The names, since the numbers of the variables differ between processes; the
+// order, since a BDD can be exponentially larger in another one. An error when
+// a variable has no name in var_dict.
+inline result<std::optional<std::string>> sbf_codegen_constant_text(
+	const sbf_ba& v)
+{
 	result<std::optional<std::string>> r;
-	if (!tau::get(cst).is_ba_constant()) return r.with_value(std::nullopt);
-	TAU_TRY(std::string expr, sbf_constant_expr<node>(
-		std::get<sbf_ba>(tau::get(cst).get_ba_constant())));
-	return r.with_value(std::move(expr));
+	if (v->is_zero()) return r.with_value("F");
+	if (v->is_one()) return r.with_value("T");
+	struct bdd_node { uint_t var; long high, low; };
+	std::vector<bdd_node> nodes;
+	// the order of a BDD is that of the numbers of its variables
+	std::map<uint_t, size_t> place;
+	v->number_nodes([&](uint_t var, long high, long low) {
+		nodes.push_back({ var, high, low });
+		place.emplace(var, 0);
+	});
+	std::string text = std::to_string(place.size());
+	size_t next = 0;
+	for (auto& [var, at] : place) {
+		TAU_TRY(std::string name, var_dict(static_cast<sym_t>(var)));
+		text += ' ' + name;
+		at = next++;
+	}
+	auto cofactor = [&](long id) {
+		text += id == -1 ? " F" : id == -2 ? " T" : ' ' + std::to_string(id);
+	};
+	for (const auto& n : nodes) {
+		text += ' ' + std::to_string(place.at(n.var));
+		cofactor(n.high), cofactor(n.low);
+	}
+	return r.with_value(std::move(text));
+}
+
+// The codegen_constant capability: the BDD sbf_codegen_constant_text wrote.
+// Its variables are interned in the order written, so that a process that has
+// none of them yet builds the BDD in that order.
+inline std::optional<sbf_ba> sbf_codegen_constant(const std::string& text) {
+	using handle = bdd_handle<Bool>;
+	if (text == "F") return handle::hfalse;
+	if (text == "T") return handle::htrue;
+	std::istringstream in(text);
+	std::string word;
+	// the next word as a number below @p bound
+	auto number = [](const std::string& s, size_t bound)
+		-> std::optional<size_t>
+	{
+		size_t n = 0;
+		auto [end, error] = std::from_chars(s.data(), s.data() + s.size(), n);
+		if (error != std::errc{} || end != s.data() + s.size() || n >= bound)
+			return std::nullopt;
+		return n;
+	};
+	if (!(in >> word)) return std::nullopt;
+	const auto count = number(word, text.size());
+	if (!count) return std::nullopt;
+	std::vector<uint_t> vars;
+	while (vars.size() < *count) {
+		if (!(in >> word)) return std::nullopt;
+		vars.push_back(static_cast<uint_t>(var_dict(word)));
+	}
+	std::vector<sbf_ba> nodes;
+	auto cofactor = [&]() -> std::optional<sbf_ba> {
+		if (!(in >> word)) return std::nullopt;
+		if (word == "F") return handle::hfalse;
+		if (word == "T") return handle::htrue;
+		const auto id = number(word, nodes.size());
+		if (!id) return std::nullopt;
+		return nodes[*id];
+	};
+	while (in >> word) {
+		const auto var = number(word, vars.size());
+		if (!var) return std::nullopt;
+		const auto high = cofactor(), low = cofactor();
+		if (!high || !low) return std::nullopt;
+		nodes.push_back((handle::bit(true, vars[*var]) & *high)
+			| (handle::bit(false, vars[*var]) & *low));
+	}
+	if (nodes.empty()) return std::nullopt;
+	return nodes.back();
 }
 
 } // namespace idni::tau_lang

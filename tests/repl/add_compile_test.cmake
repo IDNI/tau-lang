@@ -4,6 +4,7 @@
 # Resolved at include time (see add_strategy_export_test.cmake for why).
 set(TAU_COMPILE_VERB_CHECKER "${CMAKE_CURRENT_LIST_DIR}/check_compile_verb.cmake")
 set(TAU_COMPILE_RUN_CHECKER "${CMAKE_CURRENT_LIST_DIR}/check_compile_matches_run.cmake")
+set(TAU_COMPILE_SAME_CHECKER "${CMAKE_CURRENT_LIST_DIR}/check_compile_same.cmake")
 set(TAU_COMPILE_MACHINE_CHECKER "${CMAKE_CURRENT_LIST_DIR}/check_compile_machine.cmake")
 
 # The host platform's artifact preset: the build folder name when it is one of
@@ -104,6 +105,34 @@ function(add_compile_run_test test_name steps spec)
 		TIMEOUT 900)
 	tau_test_mark_compile("test_repl-${test_name}")
 	tau_test_mark_slow("test_repl-${test_name}")
+	tau_repl_disable_skipped("test_repl-${test_name}")
+endfunction()
+
+# add_compile_same_test(<name> <spec> [INPUT <line~line...>] [EXPECT <line~line...>]
+#     [DATA <line~line...>] [KIND TABLE|SOLVING] [ERROR <text>]
+#     [REQUIRES <capability>...])
+#
+# `tau compile` against `tau <spec.tau>` over the same input: the program asks
+# and prints what the interpreter does, and each EXPECT line; DATA fills the
+# file data.in, KIND is the program expected (check_compile_same.cmake).
+function(add_compile_same_test test_name spec)
+	cmake_parse_arguments(PARSE_ARGV 2 _tau "" "INPUT;EXPECT;DATA;KIND;ERROR"
+		"REQUIRES")
+	list(APPEND _tau_REQUIRES subprocess)
+	tau_repl_gate_case("test_repl-${test_name}" spec)
+	add_test(NAME "test_repl-${test_name}"
+		COMMAND ${TAU_REPL_EXEC} ${CMAKE_COMMAND}
+			"-DTAU=${TAU_LAUNCHER}" "-DSPEC=${spec}"
+			"-DTMP=${CMAKE_BINARY_DIR}/test_repl-${test_name}.scratch"
+			"-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
+			"-DINPUT=${_tau_INPUT}" "-DEXPECT=${_tau_EXPECT}"
+			"-DDATA=${_tau_DATA}" "-DKIND=${_tau_KIND}"
+			"-DERROR=${_tau_ERROR}"
+			-P "${TAU_COMPILE_SAME_CHECKER}")
+	set_tests_properties("test_repl-${test_name}" PROPERTIES
+		PASS_REGULAR_EXPRESSION "SAME: "
+		TIMEOUT 900)
+	tau_test_mark_compile("test_repl-${test_name}")
 	tau_repl_disable_skipped("test_repl-${test_name}")
 endfunction()
 

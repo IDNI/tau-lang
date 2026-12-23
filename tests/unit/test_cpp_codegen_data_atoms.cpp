@@ -5,9 +5,9 @@
 // When a spec contains qlt (DLO) output atoms, build_program_desc<node_t> +
 // emit_program should:
 //   - Emit `tref varname` in outputs instead of `bool o_pN`
-//   - Embed an exact-rational witness factory expression (qlt_rational(p,q)
-//     via the BA's own ba_constants pool), not a rounded double
-//   - Set needs_tau_link=true, since the factory expression links tau
+//   - Embed the witness as the text of an exact rational, p/q, not a rounded
+//     double
+//   - Set needs_tau_link=true, since the library reads that text
 
 #include "test_init.h"
 #include "test_codegen_helpers.h"
@@ -140,9 +140,7 @@ TEST_SUITE("cpp_codegen_data_atoms") {
 		CHECK_FALSE(has(s, "bool o_p"));
 		CHECK_FALSE(has(s, "double o1"));
 		// The factory expression is baked in, and the assignment reads it back.
-		CHECK(has(s, "qlt_rational("));
-		CHECK(has(s, "ba_constants<"));
-		CHECK(has(s, "ba_descriptor<"));
+		CHECK(has(s, "program::constant(\"qlt\", -1, \""));
 		CHECK(has(s, "o.o1 ="));
 		// State machine structure still present.
 		CHECK(has(s, "outputs step("));

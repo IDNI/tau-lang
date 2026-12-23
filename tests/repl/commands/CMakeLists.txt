@@ -295,6 +295,7 @@ include(test_repl-bdd_capacity.cmake)
 if(TAU_BUILD_CODEGEN_TESTS)
 	# `tau compile` verb
 	include(test_repl-compile_verb.cmake)
+	include(test_repl-compile_types.cmake)
 
 	# `tau gen` verb
 	include(test_repl-gen_verb.cmake)

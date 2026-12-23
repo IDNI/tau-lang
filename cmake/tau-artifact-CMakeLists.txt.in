@@ -38,3 +38,17 @@ set_target_properties(${TAU_ARTIFACT_EXE_NAME} PROPERTIES
 	CXX_STANDARD 23
 	CXX_STANDARD_REQUIRED ON)
 target_link_libraries(${TAU_ARTIFACT_EXE_NAME} PRIVATE TAU::TAU)
+# The library is compiled code. Its archive carries gcc's link time data too, for
+# the tau executable, and gcc's linker would compile the engine from them again,
+# for minutes, although nothing here asks for it.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+	target_link_options(${TAU_ARTIFACT_EXE_NAME} PRIVATE -fno-lto)
+endif()
+# The stack of the tau executable: it bounds how deep a specification the
+# program reads may nest, and the default of Windows is 1 MiB.
+if(MSVC)
+	target_link_options(${TAU_ARTIFACT_EXE_NAME} PRIVATE "/STACK:16777216")
+elseif(EMSCRIPTEN)
+	target_link_options(${TAU_ARTIFACT_EXE_NAME} PRIVATE
+		"SHELL:-s STACK_SIZE=16777216")
+endif()

@@ -127,7 +127,6 @@ TAU_TEST_PACK_LIB(2, idni::diagnostics::result<std::optional<std::map<tref, tref
 TAU_TEST_PACK_LIB(6, idni::diagnostics::result<std::optional<std::map<tref, tref, idni::subtree_less<test_node_t >, std::allocator<std::pair<tref const, tref> > > > > solve_system<test_node_t >(std::pair<std::optional<tref>, std::set<tref, idni::subtree_less<test_node_t >, std::allocator<tref> > > const&, solver_options const&))
 TAU_TEST_PACK_LIB(1, idni::diagnostics::result<std::optional<std::set<tref, idni::subtree_less<test_node_t >, std::allocator<tref> > > > add_minterm_to_disjoint<test_node_t >(std::set<tref, idni::subtree_less<test_node_t >, std::allocator<tref> > const&, tref, solver_options const&))
 TAU_TEST_PACK_LIB(6, idni::diagnostics::result<std::optional<std::set<tref, idni::subtree_less<test_node_t >, std::allocator<tref> > > > make_minterm_system_disjoint<test_node_t >(std::set<tref, idni::subtree_less<test_node_t >, std::allocator<tref> > const&, solver_options const&))
-TAU_TEST_PACK_INST(3, idni::diagnostics::result<std::optional<std::string > > pack_codegen_constant_expr<test_node_t >(size_t, tref))
 TAU_TEST_PACK_LIB(2, idni::diagnostics::result<std::optional<tref> > atomless_choose_value<test_node_t >(std::vector<std::pair<tref, tref>, std::allocator<std::pair<tref, tref> > > const&, tref, solver_options const&))
 TAU_TEST_PACK_LIB(7, idni::diagnostics::result<std::optional<tref> > atomless_choose_value_ledger<test_node_t >(std::vector<std::pair<tref, tref>, std::allocator<std::pair<tref, tref> > > const&, size_t, solver_options const&))
 TAU_TEST_PACK_LIB(0, idni::diagnostics::result<std::pair<std::vector<int, std::allocator<int> >, bool> > clause_to_vector<test_node_t, std::map<tref, size_t, idni::subtree_less<test_node_t >, std::allocator<std::pair<tref const, size_t> > > >(tref, std::map<tref, size_t, idni::subtree_less<test_node_t >, std::allocator<std::pair<tref const, size_t> > > const&, bool, bool))
@@ -536,7 +535,6 @@ TAU_TEST_PACK_INST(4, idni::diagnostics::result<void> bv_bind_options<test_node_
 TAU_TEST_PACK_INST(3, idni::diagnostics::result<void> tau_init<node<bv, Bool> >())
 TAU_TEST_PACK_INST(1, size_t verdict_budget_fingerprint<node<bv, Bool> >())
 TAU_TEST_PACK_LIB(5, std::optional<std::map<tref, bv, idni::subtree_less<test_node_t >, std::allocator<std::pair<tref const, bv> > > > bv_model<test_node_t >(bv const&, std::map<tref, bv, idni::subtree_less<test_node_t >, std::allocator<std::pair<tref const, bv> > > const&, bool, bv_sat_status&))
-TAU_TEST_PACK_INST(0, std::string bv_witness_expr<test_node_t >(bv const&, size_t, size_t))
 TAU_TEST_PACK_INST(4, tref bv_case_split_quantifiers<test_node_t >(tref))
 TAU_TEST_PACK_INST(2, tref bv_definitional_block_elimination<test_node_t >(tref, std::set<tref, idni::subtree_less<test_node_t >, std::allocator<tref> >*))
 TAU_TEST_PACK_INST(4, tref bv_eliminate_definitional_existentials<test_node_t >(tref))
@@ -562,12 +560,6 @@ TAU_TEST_PACK_INST(0, idni::diagnostics::result<void> hsb_bind_options<test_node
 #if defined(TAU_PACK_HAS_BA_QLT)
 TAU_TEST_PACK_INST(6, idni::diagnostics::result<void> qlt_bind_options<test_node_t >(idni::options_repository&))
 TAU_TEST_PACK_INST(1, std::optional<qlt_rational> qlt_pick_witness<test_node_t >(qlt const&))
-TAU_TEST_PACK_INST(7, std::string qlt_witness_expr<test_node_t >(qlt_rational const&))
-#endif
-
-#if defined(TAU_PACK_HAS_BA_SBF)
-TAU_TEST_PACK_INST(1, idni::diagnostics::result<std::string > sbf_value_expr<test_node_t >(sbf_ba const&))
-TAU_TEST_PACK_INST(3, idni::diagnostics::result<std::string> sbf_constant_expr<test_node_t>(sbf_ba const&))
 #endif
 
 #if defined(TAU_PACK_HAS_BA_BV) && defined(TAU_PACK_HAS_BA_SBF)

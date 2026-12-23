@@ -112,6 +112,27 @@ struct ba_descriptor<qint, node<PackBAs...>>
 	static std::string constant_form(tref) {
 		return "an interval of rationals such as [0, 1)";
 	}
+
+	/// @brief @p x as the text a generated program holds: its literal, which
+	/// no option changes. None for a longer one than every stack can read: a
+	/// character of it takes a level of the parse tree.
+	static result<std::optional<std::string>> codegen_constant_text(
+		const qint& x)
+	{
+		std::optional<std::string> text = x.to_string();
+		if (text->size() > parse_tree_min_max_depth / 2) text.reset();
+		return result<std::optional<std::string>>(std::move(text));
+	}
+
+	/// @brief The element codegen_constant_text wrote.
+	static std::optional<qint> codegen_constant(tref,
+		const std::string& text)
+	{
+		auto x = parse_qint_grammar<PackBAs...>(text);
+		if (!x.has_value() || x.value().to_string() != text)
+			return std::nullopt;
+		return x.value();
+	}
 };
 
 } // namespace idni::tau_lang

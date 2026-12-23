@@ -19,6 +19,7 @@
 #
 
 include(add_repl_test)
+include(add_compile_test)
 
 set(_copy "{ always o1[t]:sbf = i1[t]:sbf }:tau")
 set(_zero "{ always o1[t]:sbf = 0 }:tau")
@@ -367,15 +368,19 @@ add_multiline_repl_test(program_set-spec_file_main_term_runs
 	NO_X FLAGS "-" "-q" FAIL_REGEX "${_no_spec}|ssert|Segmentation|Aborted"
 	REQUIRES sbf)
 
-# A generated program solves the hidden streams of a set of programs and
-# never prints them: they get a vector output, no console label. printf
-# spells the complement's quote as \x27, since the command sits in single
-# quotes.
-add_raw_repl_test(program_set-gen_keeps_the_hidden_streams_silent
-	"d=$(mktemp -d) && printf '{ always o1[t]:sbf = i1[t]:sbf }:tau & { always o1[t]:sbf = 0 }:tau\\x27.\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/g\" && grep add_output \"$d/g/main.cpp\"; r=$?; rm -rf \"$d\"; exit $r"
-	"ctx.add_output[(]\"w_ps0_d_i1\", [0-9]+, make_shared<vector_output_stream>[(][)][)]"
-	FAIL_REGEX "add_output_console[(]\"w_ps" REQUIRES hostfs ltlsynt sbf)
-
+# A generated program solves the hidden streams of a set of programs and shows
+# them no more than run does: main.cpp names them, and no line the program
+# prints does. The echo of i1 is one of the programs that do not keep o1 at 0.
+# printf spells the complement's quote as \x27, since the command sits in
+# single quotes.
+add_raw_repl_test(program_set-gen_names_the_hidden_streams
+	"d=$(mktemp -d) && printf '{ always o1[t]:sbf = i1[t]:sbf }:tau & { always o1[t]:sbf = 0 }:tau\\x27.\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/g\" && grep w_ps \"$d/g/main.cpp\"; r=$?; rm -rf \"$d\"; exit $r"
+	"[{] \"w_ps0_d_i1\", [0-9]+, nullptr [}]"
+	REQUIRES hostfs ltlsynt sbf)
+add_compile_same_test(program_set-program_keeps_the_hidden_streams_silent
+	"{ always o1[t]:sbf = i1[t]:sbf }:tau & { always o1[t]:sbf = 0 }:tau'."
+	INPUT "0~1~X" EXPECT "o1[0] := 0~o1[1] := 1~o1[2] := X"
+	KIND TABLE REQUIRES ltlsynt)
 
 # A constant with no temporal operator is its always: the bare spelling
 # combines with a complement or a union as the always spelling does.
