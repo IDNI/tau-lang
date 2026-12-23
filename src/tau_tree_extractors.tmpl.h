@@ -5819,6 +5819,19 @@ static result<tref> zero_start_leaf(tref c, int_t K, bool under_or,
 		out.push_back(c);
 		return r.with_value(tau::_T());
 	}
+	// An always statement of a constant that nests a temporal operator and
+	// reads no earlier step is written as the clause of its own it is, `φ W
+	// F`, which starts at step 0 whatever stands beside it. Written out over
+	// the steps before K, each copy of a since in it would be one more for the
+	// game to follow.
+	if (open_reads_say_nothing && !under_or && is_op(o, tau::wff_always)
+		&& !b && zero_lookback<node>(c) == 0)
+	{
+		++early_steps_written;
+		out.push_back(tau::build_wff_weak_until(tau::get(o).first(),
+			tau::_F()));
+		return r.with_value(tau::_T());
+	}
 	if (always && b) {
 		// The instances are one statement, `always` over their
 		// conjunction: K statements of their own would make an always

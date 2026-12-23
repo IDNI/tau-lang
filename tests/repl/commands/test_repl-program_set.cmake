@@ -1131,6 +1131,8 @@ foreach(_case
 	"exclusive_or_reads_ahead|{ ((always o1[t]:bv[1] = 1) ^^ ${_ps_later_0}) && ${_ps_once_0} }:tau != 0|F"
 	"choice_reads_ahead|{ ((always o1[t]:bv[1] = 1) ? ${_ps_later_0} : ${_ps_later_0}) && ${_ps_once_0} }:tau != 0|F"
 	"choice_reads_ahead_negated|{ ((always o1[t]:bv[1] = 1) ? ${_ps_later_0} : !${_ps_later_0}) && ${_ps_once_0} }:tau != 0|T"
+	"always_a_since|{ ${_ps_keep} && (always ((o3[t]:bv[1] = 1) S (o4[t]:bv[1] = 1))) && (o4[0]:bv[1] = 0) }:tau != 0|F"
+	"always_a_since_control|{ ${_ps_keep} && (always ((o3[t]:bv[1] = 1) S (o4[t]:bv[1] = 1))) && (o4[1]:bv[1] = 0) }:tau != 0|T"
 	"until|{ ${_ps_keep} && ((o3[t]:bv[1] = 1) U (o4[t]:bv[1] = 1)) && (o3[0]:bv[1] = 0) && (o4[0]:bv[1] = 0) }:tau = 0|T")
 	string(REPLACE "|" ";" _parts "${_case}")
 	list(GET _parts 0 _name)
