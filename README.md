@@ -5297,11 +5297,10 @@ Such a line ends a value above it that is not finished, one that misses a bracke
 refused and asked for again, and the lines after it keep their steps.
 A program that uses Tau as a library gives the inputs by name already (`take_step`).
 
-A row that is no value of the stream's type, a blank one before the last value included, does not
-end the run, since its files can come from many. A warning names the stream and the step. On a
-stream of type `tau` the row is no command: the step reads 0 there, and every other row stays with
-its step. A value of another type is not made up: the rows of that step are skipped in every input
-file, and the step reads the next ones. From the console, the value is asked for again.
+A row that is no value of the stream's type, a blank one before the last value included, ends the
+run with an error at its step, and `tau` run on a specification file exits with code 1. No row is
+skipped or read as another value, since each belongs to its step. From the console, the value is
+asked for again.
 
 For example,
 ```
@@ -6747,9 +6746,9 @@ which is taken with no update (`F`) at this prompt. Whether the specification pa
 A rule on an input stream that `u` reads is an update given at that step, also when `u` is then 0. The
 type of a rule on an input is checked when the step reads it: a conflict is an error of that step, which is
 not taken, and the run goes on with the next value. A row of a file cannot be given again: there a rule that
-is no formula, or conflicts, is refused, and the step reads 0 on the stream (see [Streams](#streams)).
+is no formula, or conflicts, ends the run with the error (see [Streams](#streams)).
 
-No update ends a run, whoever wrote it: one that is not decided, that takes too long or that
+No other update ends a run, whoever wrote it: one that is not decided, that takes too long or that
 Tau cannot compile is `failed`, its errors are printed as warnings, and the run goes on under its rules. Set
 `update-time-limit` where others can send updates, to the seconds one may take: without a limit, an update that
 is hard to decide holds the run up. Under a `time-limit` or a `memory-limit` an update gets at most half

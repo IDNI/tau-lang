@@ -144,8 +144,8 @@ always (window[t] = 1 -> heat[t] = 0).
 always (heat[t] = 1 -> button[t] = 1).
 ```
 
-In that folder, `tau -b false house.tau` runs it, and an empty line in place of a value ends it. (Inside `tau`, `q` ends a run.) Type with care here: a value
-that Tau cannot read ends the run of a file with an error, while inside `tau` you are asked again.
+In that folder, `tau -b false house.tau` runs it, and an empty line in place of a value ends it. (Inside `tau`, `q` ends a run.) A value
+that Tau cannot read is refused with an error, and you are asked again.
 
 ## 4. Memory, and promises
 

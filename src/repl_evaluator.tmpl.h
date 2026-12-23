@@ -2242,8 +2242,7 @@ void repl_evaluator<BAs...>::continue_running(
 			// A read that failed on a stream reading a file: no prompt can
 			// ask a file again, and asking the console value again would
 			// read the file's next row in its place.
-			auto file_read_failed = [&](const report& rep) {
-				if (!step_read_failed(rep)) return false;
+			auto file_read_failed = [&] {
 				// the stream read() failed on, not a name another
 				// diagnostic of the step carries (an unknown key of a
 				// console tuple can be named like a file input)
@@ -2257,7 +2256,7 @@ void repl_evaluator<BAs...>::continue_running(
 			};
 			// no awaiting stream: a rejected value is asked again, with or
 			// without a step budget
-			if (first && retry && !file_read_failed(st.report())) {
+			if (first && retry && !file_read_failed()) {
 				// a diagnostic: standard error, as in the file runner,
 				// after the lines the run already wrote; the timings
 				// only with the benchmarks, as fail() prints them
@@ -2293,10 +2292,12 @@ void repl_evaluator<BAs...>::continue_running(
 				return; // suspend: wait for the answer
 			}
 			// A value no prompt can ask again, such as a row of a file that
-			// does not parse, is an error of the run and not the end of its
-			// input: report it and end the run.
+			// does not parse or conflicts with the types of the run, is an
+			// error of the run and not the end of its input: report it and
+			// end the run.
 			if (!running->interp.input_ended
-				&& step_read_failed(st.report()))
+				&& (!running->interp.failed_read_stream.empty()
+					|| step_read_failed(st.report())))
 			{
 				fail(st);
 				s.close();

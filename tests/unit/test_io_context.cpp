@@ -445,54 +445,6 @@ TEST_SUITE("file streams") {
 		CHECK(in.get(3) == std::optional<std::string>(""));
 	}
 
-	// The rows of a step are skipped when one of them is refused: the step
-	// entered again reads the row after its own, and later steps go on from
-	// there, also after steps that read nothing.
-	TEST_CASE("a skipped row moves the rows of the later steps") {
-		temp_path tf("skipped_row");
-		std::ofstream(tf.path) << "a\nb\nc\nd\ne\nf\n";
-		file_input_stream in(tf.str());
-		CHECK(in.has_rows());
-		CHECK(in.get(0) == std::optional<std::string>("a"));
-		CHECK(in.get(1) == std::optional<std::string>("b"));
-		// read already, refused twice under one number: one row
-		in.skip_row(1, 0, true);
-		in.skip_row(1, 0, true);
-		CHECK(in.get(1) == std::optional<std::string>("c"));
-		// step 2 reads nothing, step 3 has the row after its own
-		CHECK(in.get(3) == std::optional<std::string>("e"));
-		// not read yet at step 4: its row is skipped all the same
-		in.skip_row(4, 0, true);
-		CHECK(in.get(4) == std::optional<std::string>(""));
-	}
-
-	TEST_CASE("a file not read so far has no row to skip") {
-		temp_path tf("no_row_to_skip");
-		std::ofstream(tf.path) << "a\nb\n";
-		file_input_stream in(tf.str());
-		in.skip_row(3, 0, false);
-		CHECK(in.get(5) == std::optional<std::string>("a"));
-		file_input_stream read(tf.str());
-		read.skip_row(3, 0, true);
-		CHECK(read.get(3) == std::optional<std::string>("b"));
-	}
-
-	// The first step the specification can read a file at has its first row,
-	// so a refused step before it leaves the file alone, and one from there
-	// on takes its row also from a file it does not read.
-	TEST_CASE("a refused step skips the row a file has for it") {
-		temp_path tf("rows_with_a_first_step");
-		std::ofstream(tf.path) << "a\nb\nc\n";
-		file_input_stream later(tf.str());
-		later.rows_begin_at(3);
-		later.skip_row(1, 0, false);
-		CHECK(later.get(3) == std::optional<std::string>("a"));
-		file_input_stream unread(tf.str());
-		unread.rows_begin_at(0);
-		unread.skip_row(1, 0, false);
-		CHECK(unread.get(1) == std::optional<std::string>("c"));
-	}
-
 	TEST_CASE("each blank row is a row") {
 		temp_path tf("two_blank_rows");
 		std::ofstream(tf.path) << "a\n\n\nd\n";

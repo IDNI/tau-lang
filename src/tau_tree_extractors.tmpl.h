@@ -3204,6 +3204,7 @@ struct timeless_calls {
 	}
 	// Whether the call @p ref brings none, its arguments aside.
 	bool contains(tref ref) const {
+		if (is_reserved(ref)) return true;
 		std::set<size_t> seen;
 		std::vector<size_t> todo{ get_rr_sig<node>(ref).name };
 		while (!todo.empty()) {
@@ -3216,7 +3217,7 @@ struct timeless_calls {
 				bool open = false;
 				tau::get(body).find_top_until([&](tref n) {
 					const tau& t = tau::get(n);
-					if (t.is(tau::ref))
+					if (t.is(tau::ref) && !is_reserved(n))
 						todo.push_back(get_rr_sig<node>(n).name);
 					open = t.is(tau::constraint)
 						|| (t.is(tau::variable)
@@ -3231,6 +3232,12 @@ struct timeless_calls {
 private:
 	std::map<size_t, trefs> bodies;
 
+	// Whether @p ref has a name that no text can hold: the application of a
+	// function or an operator, which is no call of a definition.
+	static bool is_reserved(tref ref) {
+		const auto& t = tau::get(ref);
+		return t.child_is(tau::sym) && t[0].get_string().starts_with('@');
+	}
 	// The names of the calls without an index in n. One with an index counts
 	// down, or is a step of a fixpoint.
 	static std::set<size_t> called(tref n) {

@@ -1,30 +1,44 @@
 #
-# No input ends a run. A row of a file that is no value is refused, and an
-# update that is not decided is, and the run goes on: its inputs can come from
-# many, and one of them must not stop it for the others.
+# What a run does with an input that is refused. An update that is not decided
+# is refused and the run goes on, since its inputs can come from many. A console
+# asks again. A row of a file belongs to its step: one that is no value ends the
+# run with the error, for a script has to notice a mistake.
 #
 
 include(add_repl_test)
 
-set(_stopped "Execution stopped|Assertion|Aborted|terminate")
+set(_stopped "Execution stopped|Assertion|Aborted|terminate called")
 
-# A command that is no formula, one that gives o9 another type, and a blank
-# row count as 0. The rows of i2 stay with their steps, and the command
-# at step 3 is applied.
-add_raw_repl_test(refused_inputs-a_bad_command_is_no_command
-	"printf 'always o3[t]:bv[1] = (.\\nalways o9[t]:sbf = 1.\\n\\nalways o3[t]:bv[1] = 1.\\nF.\\n' > ref_1.in; printf '5\\n6\\n7\\n8\\n9\\n' > ref_2.in; printf 'i1 : tau := in file(\"ref_1.in\").\\ni2 : bv[8] := in file(\"ref_2.in\").\\nalways (u[t] = i1[t] && o9[t]:bv[1] = 0) && always o2[t]:bv[8] = i2[t]:bv[8].\\n' > ref_1.tau; ${TAU_RUN} ref_1.tau; r=$?; rm -f ref_1.in ref_2.in ref_1.tau; echo rc=$r"
-	"o2\\[0\\] := 5[^~]*o2\\[1\\] := 6[^~]*o2\\[2\\] := 7[^~]*o2\\[3\\] := 8[^~]*o2\\[4\\] := 9[^~]*o3\\[4\\] := 1[^~]*rc=0"
-	FAIL_REGEX "${_stopped}" REQUIRES hostfs bv)
-# The same files in the REPL.
-add_raw_repl_test(refused_inputs-a_bad_command_in_the_repl
-	"printf 'always o3[t]:bv[1] = (.\\nalways o3[t]:bv[1] = 1.\\nF.\\n' > ref_3.in; printf 'i1 : tau := in file(\"ref_3.in\").\\nrun 3 steps always (u[t] = i1[t] && o9[t]:bv[1] = 0)\\nq\\n' | ${TAU_RUN} -X; rm -f ref_3.in"
-	"o9\\[0\\] := 0[^~]*o3\\[2\\] := 1" FAIL_REGEX "${_stopped}" REQUIRES hostfs bv)
-# A bad number is not read as another one: the rows of its step are skipped in
-# both files, so 6 and 16 are not used, nor 6 with 17.
-add_raw_repl_test(refused_inputs-a_bad_number_skips_the_rows_of_its_step
+# A command that is no formula, one that gives o9 another type, and a blank row
+# end the run of a file at step 1, where they are read.
+set(_no_formula "always o3[t]:bv[1] = (.")
+set(_no_formula_says "failed to parse the input value")
+set(_other_type "always o9[t]:sbf = 1.")
+set(_other_type_says "a stream has another type")
+set(_blank_row "")
+set(_blank_row_says "blank row before a value")
+foreach(_row no_formula other_type blank_row)
+	add_raw_repl_test(refused_inputs-${_row}_in_a_file_ends_the_run
+		"printf 'F.\\n${_${_row}}\\nF.\\n' > ref_${_row}.in; printf '5\\n6\\n7\\n' > ref_${_row}_2.in; printf 'i1 : tau := in file(\"ref_${_row}.in\").\\ni2 : bv[8] := in file(\"ref_${_row}_2.in\").\\nalways (u[t] = i1[t] && o9[t]:bv[1] = 0) && always o2[t]:bv[8] = i2[t]:bv[8].\\n' > ref_${_row}.tau; ${TAU_RUN} ref_${_row}.tau; r=$?; rm -f ref_${_row}.in ref_${_row}_2.in ref_${_row}.tau; echo rc=$r"
+		"o2\\[0\\] := 5[^~]*${_${_row}_says}[^~]*rc=1"
+		FAIL_REGEX "o2\\[1\\] := |Assertion|Aborted|terminate called" REQUIRES hostfs bv)
+	# The same rows in the REPL.
+	add_raw_repl_test(refused_inputs-${_row}_in_a_file_ends_the_run_of_the_repl
+		"printf 'F.\\n${_${_row}}\\nF.\\n' > ref_${_row}_3.in; printf 'i1 : tau := in file(\"ref_${_row}_3.in\").\\nrun 3 steps always (u[t] = i1[t] && o9[t]:bv[1] = 0)\\nq\\n' | ${TAU_RUN} -X --error-quits; r=$?; rm -f ref_${_row}_3.in; echo rc=$r"
+		"o9\\[0\\] := 0[^~]*${_${_row}_says}[^~]*rc=1"
+		FAIL_REGEX "o9\\[1\\] := |Assertion|Aborted|terminate called" REQUIRES hostfs bv)
+endforeach()
+# Also when a console value was asked in the same step: it is not asked again,
+# since the file's next row would be read in place of the refused one.
+add_raw_repl_test(refused_inputs-other_type_in_a_file_beside_a_console
+	"printf 'F.\\n${_other_type}\\nF.\\n' > ref_7.in; printf 'i1 : tau := in file(\"ref_7.in\").\\nrun 3 steps always (u[t] = i1[t] && o9[t]:bv[1] = 0 && o4[t]:bv[8] = i4[t]:bv[8])\\n5\\n6\\nq\\n' | ${TAU_RUN} -X --error-quits; r=$?; rm -f ref_7.in; echo rc=$r"
+	"o4\\[0\\] := 5[^~]*${_other_type_says}[^~]*rc=1"
+	FAIL_REGEX "o4\\[1\\] := |Assertion|Aborted|terminate called" REQUIRES hostfs bv)
+# A bad number is not read as another one, and no other row takes its place.
+add_raw_repl_test(refused_inputs-a_bad_number_in_a_file_ends_the_run
 	"printf '5\\n6x(\\n7\\n' > ref_4.in; printf '15\\n16\\n17\\n' > ref_5.in; printf 'i1 : bv[8] := in file(\"ref_4.in\").\\ni2 : bv[8] := in file(\"ref_5.in\").\\nalways (o1[t]:bv[8] = i1[t]:bv[8] && o2[t]:bv[8] = i2[t]:bv[8]).\\n' > ref_4.tau; ${TAU_RUN} ref_4.tau; r=$?; rm -f ref_4.in ref_5.in ref_4.tau; echo rc=$r"
-	"o1\\[0\\] := 5[^~]*o2\\[0\\] := 15[^~]*o1\\[1\\] := 7[^~]*o2\\[1\\] := 17[^~]*rc=0"
-	FAIL_REGEX "${_stopped}|o2\\[[0-9]\\] := 16|o1\\[2\\] := " REQUIRES hostfs bv)
+	"o1\\[0\\] := 5[^~]*o2\\[0\\] := 15[^~]*failed to parse the input value[^~]*rc=1"
+	FAIL_REGEX "o[12]\\[1\\] := |Assertion|Aborted|terminate called" REQUIRES hostfs bv)
 # A console of a run from a file asks again, as the REPL does, and does not
 # ask for the value it has.
 add_raw_repl_test(refused_inputs-the_console_of_a_file_asks_again

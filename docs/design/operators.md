@@ -43,7 +43,10 @@ operators. The two must not meet in one rule.
 
 The way of a formula: `constant_operators` and `link_operators` when the text is read,
 before `link_functions` and type inference; `eliminate_operators` when the definitions have
-been applied (`nso_rr_apply`), and again as the first step of `anti_prenex`.
+been applied (`nso_rr_apply`), and again as the first step of `anti_prenex`. A formula without
+definitions passes `nso_rr_apply` for its operators alone, also when a program gives it to the
+library (`simplify_keeping_warm_ups`): what comes after takes a call for one that no definition
+applies to.
 
 **An application becomes an atom.** `h(t)` in an atom is replaced by a name `@vN`, and
 `@hemi(@in(h@d, t), @out(h@r, @vN))` says what it names. The name is bound by `ex` right
@@ -184,6 +187,8 @@ parts is 0 and the value at p is a, so it is additive only on blocks that are at
   one that is asked to be valid. A command says which by its name. A specification file and a text
   given to the library say it by `get_options::operator_facts`; without it a constant operator is
   refused, since the caller could still do either.
+- What is known of a constant stands beside the `always` of a specification. An application reads
+  no step of its own, so that conjunct needs no temporal operator (`timeless_calls`).
 - Values that occur twice get one name. Two names would allow two values.
 - Equal formulas are one node, so one binder can stand in two scopes: `ex x q(x, y)` below two
   quantifiers of `y`. Before a quantifier leaves its place each scope gets a variable of its own,

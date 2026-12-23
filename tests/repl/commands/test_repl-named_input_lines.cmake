@@ -50,3 +50,9 @@ add_multiline_repl_test(named_input_lines-after_an_unfinished_one_over_two_lines
 	"o2\\[0\\] := 1\r?\n.*u\\[0\\] *:= always.*o1\\[1\\] := 1"
 	STDIN "run 2 steps G(u[t] = i1[t]) && G(o2[t]:sbf = i2[t]:sbf).\\ni2[0] := 1\\ni1[0] := always (o3[t]:sbf = 1\\ni1[0] := always (\\no1[t]:sbf\\n = 1).\\ni2[1] := 0\\ni1[1] := F.\\nq\\nq\\n"
 	FAIL_REGEX "o3\\[|Assertion|Aborted" REQUIRES sbf)
+# A run of a file reads its console the same way, and prints a value that was
+# given ahead of its read once.
+add_raw_repl_test(named_input_lines-in_a_run_of_a_file
+	"printf 'always (o1[t]:bv[8] = i1[t]:bv[8] && o2[t]:bv[8] = i2[t]:bv[8]).\\n' > named_1.tau; printf 'i2[0] := 7\\n5\\n' | ${TAU_RUN} named_1.tau; r=$?; rm -f named_1.tau; echo rc=$r"
+	"i2\\[0\\] := 7\r?\n[^~]*o1\\[0\\] := 5[^~]*o2\\[0\\] := 7[^~]*rc=0"
+	FAIL_REGEX "i2\\[0\\] := 7\r?\n7|Assertion|Aborted" REQUIRES hostfs bv)

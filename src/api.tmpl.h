@@ -5882,8 +5882,14 @@ result<tref> api<node>::simplify_keeping_warm_ups(tref expr, bool negate) {
 			// place: the normalizer eliminates the quantifiers before
 			// it expands the registered definitions.
 			TAU_TRY(tref checked, refuse_undecided_calls_with_defs<node>(e));
-			// a formula or a term comes back as such, its calls applied
-			if (joined != expr && !tau::get(expr).is(tau::spec)) {
+			// a formula or a term comes back as such, its calls applied;
+			// the operators between algebras leave with them
+			// (expand_calls), and their applications are no calls that
+			// a definition is missing for
+			if (!tau::get(expr).is(tau::spec) && (joined != expr
+				|| (tau::get(checked).is(tau::wff)
+					&& second_order::has_operator<node>(checked))))
+			{
 				TAU_TRY(checked, apply_defs(subtree_set<node>{}, checked));
 			}
 			// Every definition a formula or a term calls is applied now,
