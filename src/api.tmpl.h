@@ -3469,9 +3469,9 @@ result<bool> api<node>::program_set_realizable(
 		// symmetric difference over inputs, compiled to membership bits
 		// that put both polarities of every literal into one game, is
 		// split the same way, as `(a & b') | (a' & b)`, while its parts
-		// are few (program-set-max-disjuncts). A parameter keeps the
-		// expression whole: the set is nonempty under every value of it
-		// only as a whole, not one intersection for all values.
+		// are few (program-set-max-disjuncts). A parameter is one value
+		// the system chooses for the whole set: a value that gives the
+		// union a program gives one of its intersections one.
 		auto decide_compiled = [&](const program_set_expr<node>& part)
 			-> result<bool>
 		{
@@ -3491,7 +3491,8 @@ result<bool> api<node>::program_set_realizable(
 		// over the inputs of the whole expression: about two decisions
 		// per group, with no joint elimination over the outputs of all
 		// of them, and none on a group where the statements of Y are
-		// among those of X (two spellings of one value). nullopt when
+		// among those of X (two spellings of one value). An expression
+		// with a parameter is not decided so. nullopt when
 		// the intersection does not split; a result with no value when
 		// a group gave none, and the intersection is then decided whole.
 		auto by_output_groups = [&](const program_set_expr<node>& part)
@@ -3609,7 +3610,8 @@ result<bool> api<node>::program_set_realizable(
 			-> result<bool>
 		{
 			result<bool> pr;
-			if (auto g = by_output_groups(part)) {
+			if (!program_set_parameters<node>(part).empty()) {}
+			else if (auto g = by_output_groups(part)) {
 				if (g->has_value()) return std::move(*g);
 				append_rejected_candidate(pr, "an output group of this "
 					"intersection was not decided", "",
@@ -3644,9 +3646,7 @@ result<bool> api<node>::program_set_realizable(
 		// A union is nonempty when one of its intersections is. One that
 		// reads no input has no selector: compiled, it is a disjunction of
 		// formulas, whose game grows with every subset of them.
-		if (program_set_max_disjuncts_param > 1
-			&& program_set_parameters<node>(expr).empty())
-		{
+		if (program_set_max_disjuncts_param > 1) {
 			auto parts = program_set_intersections<node>(expr,
 				program_set_max_disjuncts_param);
 			// A long chain of ^ can exceed the split budget even
@@ -3720,16 +3720,15 @@ result<bool> api<node>::program_set_realizable(
 			}
 		}
 		// An expression that is one intersection is decided over its
-		// output groups as a part of a union is; a parameter keeps it
-		// whole, as it keeps a union whole.
+		// independent parts, or its output groups, as a part of a union
+		// is.
+		if (!api_detail::program_set_independent_parts<node>(expr).empty())
+		{
+			auto v = r.merge_take(decide_part(expr));
+			if (!v) return r;
+			return r.with_assert_check_value(*v);
+		}
 		if (program_set_parameters<node>(expr).empty()) {
-			if (!api_detail::program_set_independent_parts<node>(expr)
-				.empty())
-			{
-				auto v = r.merge_take(decide_part(expr));
-				if (!v) return r;
-				return r.with_assert_check_value(*v);
-			}
 			if (auto g = by_output_groups(expr)) {
 				if (g->has_value()) {
 					auto v = r.merge_take(std::move(*g));

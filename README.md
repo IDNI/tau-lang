@@ -1827,7 +1827,7 @@ tau --time-limit 120 -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-compositional` | off | Decide and run the parts of a conjunction that share no output each for itself (see [Compositional synthesis](#compositional-synthesis)). Without it, `realizable` and `sat` still decide part by part first a conjunction that reads more than 8 stream positions. |
 | `overflow-warnings` | on | Warn after a realizability check where a run reaches an operation without an exact value (see [Overflow warnings](#overflow-warnings)). |
 | `ltl-window-max-paths` | 0 | No effect: the strategy paths the multi-step window oracle examines per check are not capped; only the time or memory limit stops it. |
-| `program-set-max-disjuncts` | 64 | Intersections a specification with `|||` (or a term of type tau with `\|`) is decided as, one by one: `(A \|\|\| B) &&& C` is nonempty when `A &&& C` or `B &&& C` is. An expression with more intersections, or with an uninterpreted constant, is decided as one specification (0 = never split). |
+| `program-set-max-disjuncts` | 64 | Intersections a specification with `|||` (or a term of type tau with `\|`) is decided as, one by one: `(A \|\|\| B) &&& C` is nonempty when `A &&& C` or `B &&& C` is. An expression with more intersections is decided as one specification (0 = never split). |
 | `max-consistency-subsets` | 0 | No effect: the k-ary consistency subset checks per proposition group in LTL(ABA) synthesis are not capped; only the time or memory limit stops them. |
 | `max-cover-products` | 0 | No effect: the ABA oracle's mixed-type coverage expansion is not capped; only the time or memory limit stops it. |
 | `ltl-max-observations` | 0 | No effect: the observation props whose impossible joint values the synthesis skeleton assumes away are not capped, however many there are; only the time or memory limit stops the feasibility checks. |
@@ -2674,9 +2674,10 @@ expression. The set is nonempty when one of the intersections is, and empty
 when each of them is. So `(A ||| B) &&& C` is decided as `A &&& C`, then
 `B &&& C`, each a game with no selector. When one of them gives no verdict
 and none has a program, or the union has more than
-`program-set-max-disjuncts` of them (64 by default), or an operand reads an
-uninterpreted constant, the whole compiled specification decides. An
-expression none of whose operands reads an input, with no input declared
+`program-set-max-disjuncts` of them (64 by default), the whole compiled
+specification decides. An uninterpreted constant has one value for the whole
+set, which the system chooses: a value that gives the union a program gives
+one of the intersections one. An expression none of whose operands reads an input, with no input declared
 and no two complements in one intersection, is then decided as the plain
 combination of the specifications: there `-` is
 the negation and `|||` the disjunction.
@@ -2685,8 +2686,8 @@ An intersection, alone or one of those parts, whose operands fall into
 parts that share no output stream is decided part by part: it is nonempty
 when each part is. So
 `-(always o1[t] = 0) &&& -(always o2[t] = 0)` asks two small questions.
-Operands that share a variable or a stream read before step 0 stay
-together.
+Operands that share an uninterpreted constant, or a stream read before
+step 0, stay together: its one value is the same for all of them.
 
 An intersection that stays together is decided per group of
 output streams when its operands allow it: at most one is complemented,
@@ -7118,8 +7119,7 @@ stops it. 0 by default.
 
 * `program-set-max-disjuncts`: the most intersections a specification
 with `|||` is decided as, one by one. 64 by default. An
-expression with more, or with an uninterpreted constant, is decided as one
-specification. 0 = never split.
+expression with more is decided as one specification. 0 = never split.
 
 * `ltl-mealy-max-states`, `ltl-mealy-max-edges`: no effect. The Mealy view of
 the strategy `tau gen` / `tau compile` build a program from is not bounded, and

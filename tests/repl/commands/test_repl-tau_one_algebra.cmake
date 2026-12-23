@@ -135,6 +135,19 @@ tau_one_case(fixed_universe_with_a_named_input
 	"realizable -(o1[0]:bv[1] = 1) &&& -(o1[0]:bv[1] != 1) &&& (o2[0]:bv[1] = i9[0]:bv[1])" T)
 tau_one_case(fixed_universe_with_an_empty_operand
 	"realizable -(o1[0]:bv[1] = 1) &&& -(o1[0]:bv[1] != 1) &&& (o1[0]:bv[1] = 1 && o1[0]:bv[1] = 0)" F)
+# An uninterpreted constant is one value for the whole set, and the system
+# chooses it. A union has a program when one of its sets has one, for some value;
+# an intersection asks both sets at the same value, unless each reads a
+# constant of its own.
+set(_toa_copy_c0 "{ always o1[t]:sbf = i1[t]:sbf && <:c>:sbf = 0 }:tau")
+tau_one_case(union_with_a_constant_has_the_program_of_one_set
+	"realizable ${_toa_copy_c0} | { always i1[t]:sbf = <:c>:sbf }:tau" T)
+tau_one_case(union_with_a_constant_of_two_empty_sets
+	"realizable { always i1[t]:sbf = <:c>:sbf }:tau | { always i1[t]:sbf & <:c>:sbf != 0 }:tau" F)
+tau_one_case(intersection_reads_one_value_of_a_constant
+	"realizable ${_toa_copy_c0} & { always o2[t]:sbf = i1[t]:sbf && <:c>:sbf != 0 }:tau" F)
+tau_one_case(intersection_reads_two_constants
+	"realizable ${_toa_copy_c0} & { always o2[t]:sbf = i1[t]:sbf && <:d>:sbf != 0 }:tau" T)
 # More intersections with two complements, which are decided over the input
 # Tau adds itself (the laws as equations: test_repl-tau_boolean_laws).
 tau_one_case(nothing_in_the_copier_and_outside_two_values_that_hold_it

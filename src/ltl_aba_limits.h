@@ -157,7 +157,7 @@ inline size_t ltl_window_max_paths_param = 0;
 /**
  * @brief Most intersections a program-set expression with a union is
  * decided as, one by one (program_set_intersections); an expression with
- * more, or one with a parameter, is decided as one compiled specification.
+ * more is decided as one compiled specification.
  * A choice of method, not a limit: either way the verdict is the same.
  *
  * Runtime parameter by policy (`--program-set-max-disjuncts`, REPL
