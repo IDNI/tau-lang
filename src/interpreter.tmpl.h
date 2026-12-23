@@ -14113,6 +14113,69 @@ result<typename interpreter<node>::update_plan>
 	return r;
 }
 
+// The union @p fm with the clauses that differ in a condition on fixed steps only as one
+// clause: `(i3[4] = 0 && F A) || (o2[4] = 0 && F A)` as `G (i3[4] = 0 || o2[4] = 0) &&
+// F A`, and `G (i3[4] = 0 && B) || G (o2[4] = 0 && B)` as `G (i3[4] = 0 || o2[4] = 0) &&
+// G B`. Such a condition says the same at every step, so both sides ask the same. A value
+// of type tau is written in the first form, whatever the text it was typed as.
+// Not where a clause has a choice Tau adds for a union: its sides are sets of programs.
+template <NodeType node>
+static tref with_conditions_whole(tref fm) {
+	using tau = tree<node>;
+	if (!tau::get(fm).child_is(tau::wff_or)
+		|| has_hidden_choice_constant<node>(fm)) return fm;
+	struct clauses { tref first; trefs rest; tref condition; size_t count; };
+	std::vector<clauses> groups;
+	for (tref clause : get_dnf_wff_clauses<node>(fm)) {
+		trefs conjuncts, rest;
+		tref condition = tau::_T();
+		auto add = [&](tref c, bool always) {
+			if (is_fact_of_steps<node>(c)) condition = tau::build_wff_and(
+				condition, c);
+			else rest.push_back(always ? tau::build_wff_always(c) : c);
+		};
+		::idni::tau_lang::gather_top_conjuncts<node>(clause, conjuncts);
+		for (tref c : conjuncts) {
+			if (!tau::get(c).child_is(tau::wff_always)
+				|| goal_body_nests_temporal<node>(tau::trim2(c)))
+			{
+				add(c, false);
+				continue;
+			}
+			trefs bodies;
+			::idni::tau_lang::gather_top_conjuncts<node>(
+				tau::trim2(c), bodies);
+			for (tref b : bodies) add(b, true);
+		}
+		auto holds = [](const trefs& fs, tref f) {
+			return std::ranges::any_of(fs, [&](tref g) {
+				return tau::subtree_equals(f, g); }); };
+		auto it = std::ranges::find_if(groups, [&](const clauses& g) {
+			return std::ranges::all_of(rest, [&](tref f) {
+					return holds(g.rest, f); })
+				&& std::ranges::all_of(g.rest, [&](tref f) {
+					return holds(rest, f); }); });
+		if (it == groups.end()) groups.push_back(
+			{ clause, std::move(rest), condition, 1 });
+		else {
+			it->condition = tau::build_wff_or(it->condition, condition);
+			++it->count;
+		}
+	}
+	if (std::ranges::all_of(groups, [](const clauses& g) {
+		return g.count == 1; })) return fm;
+	tref joined = nullptr;
+	for (const clauses& g : groups) {
+		tref one = g.first;
+		if (g.count > 1) {
+			one = tau::build_wff_always(g.condition);
+			for (tref f : g.rest) one = tau::build_wff_and(one, f);
+		}
+		joined = joined ? tau::build_wff_or(joined, one) : one;
+	}
+	return joined;
+}
+
 // @p fm, an update, with each condition on uninterpreted constants that stands
 // beside its always and sometimes statements in an always statement: `G A && <:c> = 1`
 // as `G A && G <:c> = 1`. A constant has one value for the whole run, so the two say
@@ -14120,7 +14183,8 @@ result<typename interpreter<node>::update_plan>
 // statements of an update only, and gave the constant the value that keeps the rule.
 // So is a condition on fixed steps beside a goal, and it stays whole: the sides of
 // `(i3[4] = 1 -> o2[4] = 0) && F A` would be two updates to try one by one, and no
-// program can promise the first, i3[4] = 0.
+// program can promise the first, i3[4] = 0. A normal form has these sides apart already
+// (with_conditions_whole).
 // Not for a choice Tau adds for a union, nor for an update of no such statement.
 template <NodeType node>
 static tref conditions_as_statements(tref fm) {
@@ -14153,7 +14217,9 @@ static tref conditions_as_statements(tref fm) {
 			&& !has_hidden_choice_constant<node>(n);
 		return of_constants || of_steps ? tau::build_wff_always(n) : n;
 	};
-	return temporal(fm) ? walk(walk, fm) : fm;
+	if (!temporal(fm)) return fm;
+	fm = with_conditions_whole<node>(fm);
+	return walk(walk, fm);
 }
 
 /** @internal @copydoc interpreter::prepare_update_at_time_point @endinternal */
@@ -19065,29 +19131,59 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 					hidden_free_text<node>(clause), std::move(impl).report());
 			}
 		}
-		// Whether some values of the played steps leave each always body of
-		// @p list without a solution at a step where the update has one.
+		// @p body as it is asked at the step the update takes effect at,
+		// after the values played.
+		auto at_first_step = [&](tref body) -> tref {
+			body = decide_time_constraints<node>(body, start_time);
+			subtree_map<node, tref> played;
+			for (tref v : tau::get(body).select_top(
+				is_child<node, tau::io_var>))
+			{
+				if (is_io_initial<node>(v)) continue;
+				const int_t back = get_io_var_shift<node>(v);
+				if (back > 0 && back <= start_time) played.emplace(v,
+					io_var_read_at<node>(v,
+						tau::get_integer(start_time - back)));
+			}
+			if (!played.empty())
+				body = rewriter::replace<node>(body, played);
+			return with_played_values(tau::reget(body));
+		};
+		// Whether some values of the steps before leave each always body of
+		// @p list without a solution at a step where the update has one: at
+		// its first step the values played, at a later one any values.
 		// The run may reach none by itself, but a later update can take it
-		// there, and this one still holds then.
+		// there, and this one still holds then. Its first step is asked for
+		// itself, as a statement sent again is written with a later start,
+		// `[t <= 2] || ...`, and asks nothing there.
 		auto update_outlasts = [&](const trefs& list) -> result<bool> {
 			result<bool> r;
 			if (!step_guards || !upd_always || !upd_sometime.empty())
 				return r.with_value(false);
-			trefs solve;
+			trefs others;
 			for (tref e : list) {
 				tref aw = pwr_always_part<node>(e);
 				if (!aw || tau::subtree_equals(aw, upd_always))
 					return r.with_value(false);
-				TAU_TRY(tref s, pwr_exists_current_outputs<node>(
-					tau::trim2(aw)));
-				solve.push_back(s);
+				others.push_back(tau::trim2(aw));
 			}
-			if (solve.empty()) return r.with_value(false);
-			TAU_TRY(tref mine, pwr_exists_current_outputs<node>(
-				tau::trim2(upd_always)));
-			return r.with_value(!pwr_has_no_solution<node>(
-				build_wff_and<node>(mine, build_wff_neg<node>(
-					tau::build_wff_or(solve)))));
+			if (others.empty()) return r.with_value(false);
+			for (const bool first : { false, true }) {
+				auto asked = [&](tref body) {
+					return pwr_exists_current_outputs<node>(first
+						? at_first_step(body)
+						: pwr_asked_from<node>(body, start_time + 1)); };
+				trefs solve;
+				for (tref body : others) {
+					TAU_TRY(tref s, asked(body));
+					solve.push_back(s);
+				}
+				TAU_TRY(tref mine, asked(tau::trim2(upd_always)));
+				if (!pwr_has_no_solution<node>(build_wff_and<node>(mine,
+					build_wff_neg<node>(tau::build_wff_or(solve)))))
+						return r.with_value(true);
+			}
+			return r.with_value(false);
 		};
 		if (spec_implies_clause) {
 			LOG_DEBUG << "Every step of the alternatives meets the update "
