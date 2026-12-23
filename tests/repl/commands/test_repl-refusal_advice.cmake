@@ -444,3 +444,32 @@ add_multiline_repl_test(refusal_advice-minus_before_a_value
 	"the opposite of a value is written `neg[(]x[)]`, and a negative number `[{]-5[}]`.*%1: T[\r\n]"
 	"sat ex x:int[8], y:int[8] y = -x" "sat ex x:int[8], y:int[8] y = neg(x)"
 	NO_FAIL_REGEX REQUIRES bv)
+add_multiline_repl_test(refusal_advice-complement_written_before_the_value
+	"the complement of a value is written `i1[[]t[]]'`, and `!` negates a formula.*%1: T[\r\n]"
+	"sat G o1[t]:sbf = !i1[t]" "sat G o1[t]:sbf = i1[t]'"
+	NO_FAIL_REGEX)
+add_multiline_repl_test(refusal_advice-values_joined_by_a_double_or
+	"compare it, as in `i2[[]t[]] = 1`, or join values by `[|]`.*%1: T[\r\n]"
+	"sat G (o1[t]:sbf = i1[t] || i2[t])" "sat G (o1[t]:sbf = i1[t] | i2[t])"
+	NO_FAIL_REGEX)
+add_multiline_repl_test(refusal_advice-time_constraint_beside_a_formula
+	"`[[]t = 0[]]` is a formula of its own: what holds then follows `->`, as in `G [(][[]t = 0[]] -> [.][.][.][)]`.*%1: T[\r\n]"
+	"sat G [t = 0] o1[t]:sbf = 0" "sat G ([t = 0] -> o1[t]:sbf = 0)"
+	NO_FAIL_REGEX)
+add_multiline_repl_test(refusal_advice-choice_with_one_branch
+	"`C [?] A : B` has two branches: with one alone it is written `C -> A`.*%1: T[\r\n]"
+	"sat G (i1[t]:sbf = 0 ? o1[t]:sbf = 0)" "sat G (i1[t]:sbf = 0 -> o1[t]:sbf = 0)"
+	NO_FAIL_REGEX)
+add_multiline_repl_test(refusal_advice-choice_between_values
+	"`C [?] A : B` chooses between formulas, not between values: write `[(]C [?] x = a : x = b[)]`.*%1: T[\r\n]"
+	"sat G (i1[t]:sbf = 0 ? 1 : 0) = o1[t]"
+	"sat G (i1[t]:sbf = 0 ? o1[t]:sbf = 1 : o1[t]:sbf = 0)"
+	NO_FAIL_REGEX)
+add_multiline_repl_test(refusal_advice-multiple_of_the_step
+	"a step is a number, or `t` plus or minus a number, as in `x[[]t-1[]]`: no multiple of `t`"
+	"sat G o1[2t]:sbf = 0"
+	NO_FAIL_REGEX)
+add_multiline_repl_test(refusal_advice-quantified_variables_with_a_full_stop
+	"follows its variables without a `.`, as in `ex x, y [(][.][.][.][)]`.*%1: T[\r\n]"
+	"sat ex x, y. x = y" "sat ex x, y (x = y)"
+	NO_FAIL_REGEX)
