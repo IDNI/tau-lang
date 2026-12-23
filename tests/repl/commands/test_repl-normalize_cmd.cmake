@@ -1267,3 +1267,20 @@ add_repl_test(normalize_cmd-symbolic_call_that_lowers_the_other_index
 add_repl_test(normalize_cmd-head_that_repeats_an_index
 	"g[n,n](x:sbf) := x = 0. g[n,m](x:sbf) := g[n,m-1](x). n g[2,5](x:sbf)"
 	"%1: x:sbf = 0")
+
+# A recurrence whose body is only a call of another one is a function when its
+# fixed point is called from a term. The call has no index and the head has
+# one, so the head was taken for a predicate and the call refused.
+add_repl_test(normalize_cmd-fixed_point_of_a_renamed_function
+	"g[0](x:sbf) := x. g[n](x:sbf) := g[n-1](x). h[n](x:sbf) := g[n](x). n h(v:sbf):sbf = w"
+	": (v:sbf = w|w:sbf = v)[\r\n]")
+add_repl_test(normalize_cmd-fixed_point_of_a_function_renamed_twice
+	"g[0](x:sbf) := x. g[n](x:sbf) := g[n-1](x). h[n](x:sbf) := g[n](x). k[n](x:sbf) := h[n](x). n k(v:sbf):sbf = w"
+	": (v:sbf = w|w:sbf = v)[\r\n]")
+add_repl_test(normalize_cmd-fixed_point_of_a_renamed_function_of_two_indexes
+	"g[0, m](x:sbf) := x. g[n, m](x:sbf) := g[n-1,m](x). h[n](x:sbf) := g[n,n](x). n h(v:sbf):sbf = w"
+	": (v:sbf = w|w:sbf = v)[\r\n]")
+# control: renamed predicates stay predicates
+add_repl_test(normalize_cmd-fixed_point_of_a_renamed_predicate
+	"g[0](x:sbf) := x = 0. g[n](x:sbf) := g[n-1](x). h[n](x:sbf) := g[n](x). n h(v:sbf)"
+	": v:sbf = 0[\r\n]")

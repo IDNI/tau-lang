@@ -3592,8 +3592,28 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	{
 		const auto rels = tau::get(n).select_all(
 			is<node, tau::rec_relation>);
+		std::vector<off_signature> heads;
+		for (tref rel : rels)
+			if (tref h = unwrap_to_ref<node>(tau::get(rel)[0].get()); h)
+				heads.push_back(get_function_signature<node>(h));
 		for (bool grew = true; grew; ) {
 			grew = false;
+			// A call without an index of a family that has one, `h(v)`
+			// for `h[n](x) := g[n](x)`, is the fixed point of that
+			// family (is_functional_ref): called from a term, the
+			// family is one of functions, although its own signature
+			// has an index and that of the call has none. Not so when
+			// `h(x)` has a definition of its own: the call is of it.
+			for (const auto& h : heads) {
+				const off_signature called{ std::get<0>(h), 0,
+					std::get<2>(h) };
+				if (std::get<1>(h) > 0
+					&& available_function_symbols.contains(called)
+					&& std::ranges::find(heads, called) == heads.end()
+					&& available_function_symbols.try_emplace(h,
+						untyped_type_id<node>()).second)
+							grew = true;
+			}
 			for (tref rel : rels) {
 				const auto& t = tau::get(rel);
 				tref head = unwrap_to_ref<node>(t[0].get());
