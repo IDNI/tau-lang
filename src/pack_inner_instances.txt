@@ -47,6 +47,10 @@ ba_types::type_tree_to_idx bv_Bool
 ba_types::type_tree_to_idx bv_sbf
 ba_types::type_tree_to_idx sbf_Bool
 backed_sum Bool
+bare_one_notes Bool
+bare_one_notes bv_Bool
+bare_one_notes bv_sbf
+bare_one_notes sbf_Bool
 bits_widths_written Bool
 bits_widths_written bv_Bool
 bits_widths_written bv_sbf
@@ -175,6 +179,10 @@ is_top_level_bf Bool
 is_top_level_bf bv_Bool
 is_top_level_bf bv_sbf
 is_top_level_bf sbf_Bool
+is_untyped_constant_argument Bool
+is_untyped_constant_argument bv_Bool
+is_untyped_constant_argument bv_sbf
+is_untyped_constant_argument sbf_Bool
 key_env::bind Bool
 keys_reached Bool
 lower_float_atom bv_Bool
@@ -335,6 +343,10 @@ type_annotated_operands Bool
 type_annotated_operands bv_Bool
 type_annotated_operands bv_sbf
 type_annotated_operands sbf_Bool
+type_constant_arguments Bool
+type_constant_arguments bv_Bool
+type_constant_arguments bv_sbf
+type_constant_arguments sbf_Bool
 type_needs_param Bool
 type_needs_param bv_Bool
 type_needs_param bv_sbf
