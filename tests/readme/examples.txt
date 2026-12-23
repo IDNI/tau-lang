@@ -2711,9 +2711,827 @@
 ~ i9[0] : bv[4] := 3
 ~ o2[0] := 3
 
+[Updates, claim by claim]
+
+# unsat
++ run 3 steps G(u[t] = i1[t]) && G(o2[t]:bv[1] = 1)
+< always (o2[t] = 0 && o2[t] = 1)
+< F
+< F
+~ o2[1] := 1
+! Updated specification
+
+# restricts-inputs
++ run 3 steps G(u[t] = i1[t]) && G(o2[t]:bv[1] = 1)
+< always i7[t]:sbf = 0
+< F
+< F
+~ o2[1] := 1
+! Updated specification
+
+# unrealizable
++ run 3 steps G(u[t] = i1[t]) && G(o2[t]:bv[1] = 1)
+< always o5[t]:sbf = i7[t+1]:sbf
+< F
+< F
+~ o2[1] := 1
+! Updated specification
+
+# type
++ run 3 steps G(u[t] = i1[t]) && G(o1[t] = 1)
+< always o1[t]:sbf = 1
+< F
+< F
+< F
+~ o1:sbf in the input, o1:tau in the run
+~ o1[1] := T
+
+# free variable
++ run 3 steps G(u[t] = i1[t]) && G(o1[t] = 1)
+< always o1[t] = x
+< F
+< F
+< F
+~ x
+! Updated specification
+
+# history, a fixed step
++ run 5 steps G(u[t] = i1[t]) && G(o1[t] = 1)
+< F
+< F
+< F
+< o1[-9] = 1
+< F
+~ o1[4] := T
+! Updated specification
+
+# history, a new input
++ run 3 steps G(u[t] = i1[t]) && G(o1[t] = 1)
+< always o5[t]:sbf = i7[t-1]:sbf
+< F
+< F
+~ o1[1] := T
+! Updated specification
+
+# not taken
+> run 2 steps always (i1[t]:sbf = 0 ? u[t] = 0 : u[t] = i0[t])
+< always o1[t]:sbf = 1
+< 0
+< F
+< 0
+~ u[0] := F
+! Updated specification
+
+# the types of an update
+> run 3 steps always (u[t] = i1[t] && o1[t]:sbf = 0)
+< always o1[t] = 1
+< always o1[t]:tau = 1
+< F
+< F
+~ Updated specification
+~ o1:tau in the input, o1:sbf in the run
+~ o1[1] := 1
+~ o1[2] := 1
+
+> run 3 steps always (o1[t]:sbf = 0 && u[t] = { always o1[t] = 1 }:tau)
+~ o1[0] := 0
+~ Updated specification
+~ o1[1] := 1
+
+> run 3 steps always (o1[t] = 0 && u[t] = { always o1[t]:sbf = 1 }:tau)
+~ o1[0] := 0
+~ Updated specification
+~ o1[1] := 1
+
+> run 1 steps always (o1[t]:sbf = 0 && u[t] = { always o1[t]:tau = 1 }:tau)
+! Execution step
+
+> o3 : sbf := out console
+> sat always (o1[t] = o3[t] && u[t] = { always o3[t]:bv[1] = 0 }:tau)
+! T
+
+> o3 : sbf := out console
+> sat always o3[t]:bv[1] = 0
+! T
+
+# a time constraint counts from the step the update takes effect at
++ run 8 steps G(u[t] = i1[t])
+< F
+< always ([t > 3] -> o1[t]:bv[1] = 1)
+< F
+< F
+< F
+< F
+< F
+< F
+~ [t <= 5]
+~ o1[5] := 0
+~ o1[6] := 1
+~ o1[7] := 1
+
+# two parts although the outputs are equal
++ run 3 steps G(u[t] = i1[t]) && G(o8[t]:bv[1] = i2[t]:bv[1] && o1[t]:bv[1] = i2[t]:bv[1])
+< always o1[t]:bv[1] = 0
+< 1
+< F
+< 1
+< F
+< 1
+~ o1[1] := 0
+~ o8[1] := 1
+~ o1[2] := 0
+~ o8[2] := 1
+
+# updates in a row
++ run 5 steps G(u[t] = i1[t]) && G(o1[t]:bv[2] = i3[t]:bv[2])
+< always (o1[t]:bv[2] = 0 || o1[t]:bv[2] = {2})
+< 0
+< always o1[t]:bv[2] != 0
+< 0
+< always o1[t]:bv[2] != {2}
+< 0
+< always o1[t]:bv[2] != {3}
+< 0
+< F
+< 0
+~ o1[1] := 0
+~ o1[4] := { 1 }
+! o1[2] := 0
+! o1[3] := 0
+! o1[3] := 2
+
+# an update with a goal
++ run 6 steps G(u[t] = i1[t]) && G(o1[t]:bv[2] = i3[t]:bv[2])
+< (always o1[t]:bv[2] != {3}) && (sometimes o1[t]:bv[2] != 0)
+< 0
+< F
+< 2
+< F
+< 0
+< F
+< 3
+< F
+< 1
+< F
+< 2
+~ o1[1] := 2
+~ o1[2] := 0
+~ o1[4] := { 1 }
+~ o1[5] := 2
+! o1[3] := 3
+
+# a lookback reads the step before the update
++ run 4 steps G(u[t] = i1[t]) && G(o8[t]:bv[2] = i5[t]:bv[2])
+< F
+< 1
+< always o1[t]:bv[2] = i5[t-1]:bv[2]
+< 2
+< F
+< 3
+< F
+< 0
+~ o1[2] := 2
+~ o1[3] := 3
+
++ run 4 steps G(u[t] = i1[t]) && G(o1[t]:bv[1] = i5[t]:bv[1])
+< F
+< 1
+< always o1[t]:bv[1] != o1[t-1]:bv[1]
+< 1
+< F
+< 1
+< F
+< 1
+~ o1[1] := 1
+~ o1[2] := 0
+~ o1[3] := 1
+
+# a counter with a start of its own
++ run 5 steps G(u[t] = i1[t]) && G(o1[t]:bv[4] = 0)
+< F
+< always (([t > 0] -> o1[t]:bv[4] = o1[t-1]:bv[4] + {1}) && o1[0]:bv[4] = {5})
+< F
+< F
+< F
+~ o1[1] := 0
+~ o1[2] := 5
+~ o1[3] := 6
+~ o1[4] := 7
+
+# without the guard
++ run 4 steps G(u[t] = i1[t]) && G(o1[t]:bv[4] = 0)
+< F
+< always (o1[t]:bv[4] = o1[t-1]:bv[4] + {1} && o1[0]:bv[4] = {5})
+< F
+< F
+~ o1[2] := 0
+! Updated specification
+
++ run 4 steps G(u[t] = i1[t]) && G(o1[t]:bv[4] = {4})
+< F
+< always (o1[t]:bv[4] = o1[t-1]:bv[4] + {1} && o1[0]:bv[4] = {5})
+< F
+< F
+~ o1[1] := 4
+~ Updated specification
+~ o1[2] := 5
+~ o1[3] := 6
+
++ run 3 steps G(u[t] = i1[t]) && G(o2[t]:bv[1] = 1)
+< always o1[t]:bv[1] = o2[t-2]:bv[1]
+< F
+< F
+! Updated specification
+
+# and the starred read
++ run 4 steps G(u[t] = i1[t])
+< always ([t > 0] -> o5[t]:bv[2] = i5[t-1]:bv[2])
+< F
+< 2
+< F
+< 3
+< F
+< 1
+~ o5[2] := 2
+~ o5[3] := 3
+
++ run 4 steps G(u[t] = i1[t])
+< always o5[t]:bv[2] = i5[t-1*]:bv[2]
+< F
+< 2
+< F
+< 3
+< F
+< 1
+~ o5[2] := 2
+~ o5[3] := 3
+
++ run 3 steps G(u[t] = i1[t]) && G(o8[t]:bv[2] = i5[t]:bv[2])
+< always o5[t]:bv[2] = i5[t-1*]:bv[2]
+< 2
+< F
+< 3
+< F
+< 1
+~ o5[1] := 2
+~ o5[2] := 3
+
+# a starred lookback in a value that u takes later
++ run 3 steps G([t > 0] -> u[t] = i1[t-1]) && G(o8[t]:bv[2] = i5[t]:bv[2])
+< always o5[t]:bv[2] = i5[t-1*]:bv[2]
+< 2
+< F
+< 3
+< F
+< 1
+! Updated specification
+
+# a read ahead
++ run 4 steps G(u[t] = i1[t])
+< always o5[t+1]:bv[2] = i5[t]:bv[2]
+< F
+< 2
+< F
+< 3
+< F
+< 1
+~ o5[2] := 2
+~ o5[3] := 3
+
++ run 6 steps G(u[t] = i1[t]) && G(o1[t]:bv[2] = i3[t]:bv[2])
+< F
+< 1
+< F
+< 2
+< always o1[t]:bv[2] != o1[t-2]:bv[2]
+< 3
+< F
+< 0
+< F
+< 2
+< F
+< 2
+~ o1[1] := 2
+~ o1[2] := 3
+~ o1[3] := 0
+~ o1[4] := 2
+~ o1[5] := 2
+
++ run 4 steps G(u[t] = i1[t]) && G(o1[t]:bv[2] = i3[t]:bv[2])
+< F
+< 1
+< F
+< 2
+< always o1[t]:bv[2] != o1[t-2]:bv[2]
+< 3
+< F
+< 2
+~ o1[2] := 3
+! o1[3] := 2
+
++ run 5 steps always ([t > 0] -> (u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1])) && o1[0]:bv[1] = 0
+< F
+< always o4[t]:bv[1] = 1
+< F
+< F
+~ o1[1] := 1
+~ o1[2] := 0
+~ Updated specification
+~ o1[3] := 1
+~ o4[3] := 1
+~ o1[4] := 0
+~ o4[4] := 1
+
+> run 12 steps always (u[t] = i1[t] && ([t = 10] -> o3[t]:bv[1] = 1))
+< F
+< F
+< F
+< F
+< F
+< F
+< F
+< F
+< always (o3[t]:bv[1] = 0 || o3[t-1]:bv[1] = 0)
+< F
+< F
+< F
+~ o3[9] := 0
+~ o3[10] := 1
+~ o3[11] := 0
+
+# on a safety run
++ run 3 steps G(u[t] = i1[t]) && G(o2[t]:bv[1] = 1)
+< always ((i3[t]:bv[1] = 1 -> o2[t]:bv[1] = 0) && o6[t]:bv[1] = 1)
+< F
+< 0
+< F
+< 1
+~ o2[1] := 1
+~ o6[1] := 1
+~ o2[2] := 0
+
++ run 4 steps G(u[t] = i1[t]) && G(o9[t]:bv[1] = i2[t]:bv[1])
+< F
+< 1
+< G((o2[t]:bv[1] = 1) <-> O(i2[t]:bv[1] = 1))
+< 0
+< F
+< 0
+< F
+< 0
+~ Updated specification
+~ o2[2] := 1
+~ o2[3] := 1
+
++ run 4 steps G(u[t] = i1[t]) && G(o9[t]:bv[1] = i2[t]:bv[1])
+< F
+< 1
+< G((o2[t]:bv[1] = 1) && O(i2[t]:bv[1] = 1))
+< 0
+< F
+< 0
+< F
+< 0
+~ Updated specification
+~ o2[2] := 1
+
++ run 4 steps G(u[t] = i1[t]) && G(o9[t]:bv[1] = i2[t]:bv[1])
+< F
+< 0
+< G((o2[t]:bv[1] = 1) && O(i2[t]:bv[1] = 1))
+< 0
+< F
+< 0
+< F
+< 0
+~ o9[3] := 0
+! Updated specification
+
++ run 5 steps G(u[t] = i1[t]) && G(o9[t]:bv[1] = i2[t]:bv[1] && o8[t]:bv[1] = i3[t]:bv[1])
+< F
+< 1
+< 0
+< F
+< 0
+< 1
+< G((o2[t]:bv[1] = 1) <-> O((i2[t]:bv[1] = 1) && F(i3[t]:bv[1] = 1)))
+< 0
+< 0
+< F
+< 0
+< 0
+< F
+< 0
+< 0
+~ Updated specification
+~ o2[3] := 1
+~ o2[4] := 1
+
++ run 5 steps G(u[t] = i1[t]) && G(o9[t]:bv[1] = i2[t]:bv[1] && o8[t]:bv[1] = i3[t]:bv[1])
+< F
+< 1
+< 0
+< F
+< 0
+< 0
+< G((o2[t]:bv[1] = 1) <-> O((i2[t]:bv[1] = 1) && F(i3[t]:bv[1] = 1)))
+< 0
+< 0
+< F
+< 0
+< 0
+< F
+< 0
+< 0
+~ o9[4] := 0
+! Updated specification
+
+# a step the run no longer keeps, and one it keeps
++ set revision-history-steps 2
++ run 6 steps G(u[t] = i1[t]) && G(o9[t]:bv[1] = i2[t]:bv[1])
+< F
+< 1
+< F
+< 0
+< F
+< 0
+< F
+< 0
+< G((o2[t]:bv[1] = 1) <-> O(i2[t]:bv[1] = 1))
+< 0
+< F
+< 0
+~ o9[5] := 0
+! Updated specification
+
++ set revision-history-steps 2
++ run 6 steps G(u[t] = i1[t]) && G(o9[t]:bv[1] = i2[t]:bv[1])
+< F
+< 0
+< F
+< 0
+< F
+< 0
+< F
+< 1
+< G((o2[t]:bv[1] = 1) <-> O(i2[t]:bv[1] = 1))
+< 0
+< F
+< 0
+~ Updated specification
+~ o2[5] := 1
+
+# the first steps of an update that looks back further than the run keeps
++ set revision-history-steps 5
++ run 15 steps G(u[t] = i1[t]) && G(o9[t]:bv[1] = 1 && o8[t]:bv[1] = 0)
+< F
+< F
+< F
+< F
+< F
+< F
+< F
+< F
+< F
+< F
+< always o3[t]:bv[1] = o9[t-8]:bv[1]
+< F
+< F
+< F
+< F
+~ o3[11] := 0
+~ o3[13] := 0
+~ o3[14] := 1
+! o9[11] := 0
+! o9[13] := 0
+
+[Examples in sentences]
+
+> sat F o1[t] = 0
+= T
+
++ run 2 steps (G o1[t]:bv[1] = 0) && ((G o2[t+1]:bv[1] = 1) || (G o3[t+1]:bv[1] = 1))
+~ o1[0] := 0
+
+# realizable both
++ realizable (o1[t]:bv[1] = 0) U (o1[t+1]:bv[1] = 1)
+= T
+
+> realizable F(o1[t]:bv[1] = 0) && F(o1[t]:bv[1] = 1)
+= T
+
++ valid ({ always o1[t] = 0 }:tau & { always o2[t-1] = 0 }:tau) <= { o1[0] = 0 }:tau
+= T
+
+> set ltl-semantics finite
++ valid { F o1[t]:sbf = 0 || F o2[t-1]:sbf = 0 }:tau' & { F o1[t]:sbf = 0 }:tau = 0
+= T
+
++ realizable G(o1[t]:sbf != 1 || o2[t]:sbf != 1) && G F(o1[t]:sbf = 1)
+= T
+
+# a class of a constant
++ realizable always (o1[t]:tau & { G(i1[t]:sbf & <:c>:sbf = 0) }:tau != 0)
+= T
+
++ run 4 steps G(u[t] = i1[t]) && G(o1[t]:qlt > {0}:qlt)
+< F
+< always o1[t]:qlt = {5}:qlt
+< F
+< F
+~ o1[2] := 5
+~ o1[3] := 5
+
+> realizable F(o1[t]:bv[1] = 1 && all x:bv[8] (x * <:c>:bv[8] = {0}:bv[8]))
+= T
+
++ valid (G o1[t] = 0 && o2[0] = 0) <-> ((G o1[t] = 0) && o2[0] = 0)
+= T
+
++ valid (G o1[t] = 0 -> o2[0] = 0) <-> ((G o1[t] = 0) -> o2[0] = 0)
+= T
+
++ valid (o1[t] = 0 U o2[t] = 0 && o3[0] = 0) <-> ((o1[t] = 0 U o2[t] = 0) && o3[0] = 0)
+= T
+
++ sat (always o1[t+1] = 1) && o1[0] = 0
+= T
+
++ valid { (always ([t > 0] -> o1[t] = o1[t-1])) && (always o3[t] = 1) }:tau <= { o3[0] = 1 }:tau
+= T
+
++ valid { (always ([t > 0] -> o1[t] = o1[t-1])) && (always o3[t] = 1) }:tau = { always ([t > 0] -> o1[t] = o1[t-1]) }:tau & { always o3[t] = 1 }:tau
+= T
+
+> realizable { always o1[t] = i1[t] }:tau
+= T
+
++ valid G(!O([t > 0] && i2[t-1]:bv[1] = 1 && G(i3[t]:bv[1] = 0)) || G(i3[t]:bv[1] = 0))
+= T
+
+> realizable {always o1[t]:sbf = 0}:tau & {always o1[t]:sbf = 1}:tau
+= F
+
+> unrealizable {always o1[t]:sbf = 0}:tau & {always o1[t]:sbf = 1}:tau
+= T
+
+> unsat {always o1[t]:sbf = 0}:tau & {always o1[t]:sbf = 1}:tau
+= T
+
++ valid {always o1[t]:sbf = 0}:tau | {always o1[t]:sbf = 0}:tau'
+= T
+
++ realizable (always o1[t]:sbf = 0) &&& -(always o2[t]:sbf = 0)
+= T
+
+> sat g(x:sbf) := x = 0. { always g(o1[t]:sbf) }:tau != 0
+= T
+
++ valid g(x:sbf) := x = 0. { always g(o1[t]:sbf) }:tau = { always o1[t]:sbf = 0 }:tau
+= T
+
++ realizable (o1[0]:sbf = 0) &&& (o2[0]:sbf = 0) && (o1[0]:sbf = 1)
+= F
+
++ realizable -(o1[0]:sbf = 0) && (o1[0]:sbf = 0)
+= T
+
++ valid { always (o1[t]:sbf != 0 && o1[t]:sbf = 1) }:tau != 0 && { always o1[t]:sbf != 0 }:tau & { always (o1[t]:sbf != 0 && o1[t]:sbf = 1) }:tau' != 0
+= T
+
+# over finite traces
+> set ltl-semantics finite
++ realizable G([t > 0] -> (o1[t-1]:sbf != o1[t]:sbf && [t = 0]))
+= T
+
++ sat -(always i1[t]:sbf != 1)
+= T
+
++ sat always ([t = 100001] -> o1[t]:bv[1] = 1)
+= T
+
++ realizable always o2[100000]:bv[1] = 1 && always ([t = 100000] -> o2[t]:bv[1] = 0)
+= F
+
++ run 3 steps G([t > 100000] -> o1[t]:bv[8] = i1[t]:bv[8])
+~ o1[2] := 0
+
++ f(x:sbf):sbf := 0
++ g(x:sbf):sbf := x
++ valid all x:sbf f(x) <= g(x)
+= T
+
++ f(x:sbf):sbf := 0
++ g(x:sbf):sbf := x
++ valid all x:sbf f(x) < g(x)
+= F
+
+> n (bv) x:bv[4] = 0
+= x:bv[4] = 0
+
+> n (bv) x:bv[4] = y:bv[8]
+~ y
+
++ sat {0.0}:f32 = {-0.0}:f32
+= F
+
++ valid all x:f16 all y:f16 (x >= y <-> !(x < y))
+= T
+
++ valid all x:f16 all y:f16 (x < y || x = y || x > y)
+= T
+
+> overflow off
++ sat ex x:bv[4] ex y:bv[8] (bv) y:bv[8] = x:bv[4]
+! T
+
+> overflow off
++ sat ex x:bv[4] ex y:bv[8] (bv[4]) y:bv[8] = x:bv[4]
+= T
+
+> overflow off
+> n (bv[9]) z:bv[8] = x:bv[8] + y:bv[8]
+~ (bv[9]) z:bv[8] = x:bv[8]+y:bv[8]
+
+> overflow off
+> n { 3 }:bv[4]*x:bv[4] = (bv[8]) z:bv[4]
+~ { 3 }:bv[4]*x:bv[4] = (bv[8]) z:bv[4]
+
+# a function with arithmetic
+> overflow off
++ f(x):bv[8] := x + {1}
+! [1]
+
+> overflow off
+> f(x):bv[8] := x'
+~ [1]
+
+> overflow off
+> sat x:bv[8] - y:bv[8] = z:bv[8]
+! T
+
+> overflow off
++ sat ex x:bv[8] ex y:bv[8] ex z:bv[8] (bv[8]) (x - y) = z
+= T
+
+> overflow off
++ sat ex x:bv[8] ex y:bv[8] ex z:bv[8] x - y = (int[9]) z
+= T
+
+> set bv-widening on
++ sat ex x:bv[8] ex y:bv[8] x:bv[8] + y:bv[8] > {255}:bv[8]
+= T
+
++ sat ex x:bv[8] ex y:bv[8] x:bv[8] + y:bv[8] > {255}:bv[8]
+= F
+
++ sat ex x:sbf x:sbf = 1:bv[4]
+! T
+
+> p(0) := F
+> p(x) := T
+! [2]
+
+> p(x) := x != 0
++ sat p(0)
+= F
+
++ h(x, 0) := x = 0
+! [1]
+
+> f[n](x) := r[n](x)
+~ [1]
+
++ valid all x:sbf ((x & {a}:sbf) = (0 & {a}:sbf) & x' | (1 & {a}:sbf) & x)
+= T
+
++ sat always o1[t]:sbf = o1[t-1*]:sbf
+= T
+
++ valid always o1[t]:sbf != o1[t-1*]:sbf
+= F
+
++ sat { G(o2[t-1]:sbf = 1 && o1[t]:sbf = o1[t-1*]:sbf) }:tau = { G(o2[t-1]:sbf = 1 && o1[t]:sbf = o1[t-1]:sbf) }:tau
+= T
+
++ set charvar off
+> sat Go1[t] = 0
+= T
+
+> sat Go1[t] = 0
+= T
+
++ set charvar off
+> n x & Goo = 0
+~ Goo
+
++ sat { always (o1[t]:qlt > <:c>:qlt && o1[t]:qlt < {2}:qlt) }:tau != 0 && <:c>:qlt >= {2}:qlt
+= F
+
++ sat { always (o1[t]:qlt > <:c>:qlt && o1[t]:qlt < {2}:qlt) }:tau != 0 && <:c>:qlt < {2}:qlt
+= T
+
++ sat { always (i1[t]:sbf & <:c> = 0) }:tau != 0 && <:c>:sbf != 0
+= F
+
++ sat ex x:qlt (x != 0 && x = {0}:qlt)
+= F
+
++ qelim ex x:qlt (a:qlt < x && x < b:qlt)
+~ a:qlt < b
+
++ set hsb-max-dnf-clauses 3
+~ hsb-max-dnf-clauses
+
++ get hsb-max-dimension
+~ hsb-max-dimension
+
++ valid { 0 <= x[0] }:hsb = { -x[0] <= 0 }:hsb
+= T
+
++ valid { x[0] < 1 }:hsb = { x[0] - 1 < 0 }:hsb
+= T
+
++ valid { x[1] <= x[0] }:hsb = { -x[0] + x[1] <= 0 }:hsb
+= T
+
+> type Point = {a: sbf, b: sbf}
++ valid all x:Point all y:Point (x = y <-> (x.a = y.a && x.b = y.b))
+= T
+
+> sat G ([t > 0] -> o1[t-1] = 0)
+= T
+
++ sat G ([t < 1] || o1[t-1] = 0)
+= T
+
++ sat G ([t > 0] && o1[t-1] = 0)
+= F
+
++ run 3 steps always ([t > 0] -> (o2[t]:bv[1] = o1[t-1]:bv[1] && o3[t]:bv[1] = o2[t-1]:bv[1] && o3[t-1]:bv[1] = 0))
+~ o1[0] := 0
+~ o3[2] := 0
+
+> set output-prefer "o1=1,o2=prev"
+~ output-prefer
+
+> realizable {always o1[t]:sbf = i1[t]:sbf}:tau
+= T
+
++ run 2 step G o1[t]:bv[1] = 0
+~ Execution step: 1
+! Execution step: 2
+
+> realizable G(o1:sbf = i1:sbf)
+~ i1, o1 are free variables
+
++ set output-prefer "o1=1"
+> run 2 steps always (o1[t]:bv[1] = 1 -> i1[t]:bv[1] = 1)
+< 1
+< 1
+~ o1[0] := 0
+~ o1[1] := 0
+
++ set ltl-self-check-steps 64
+> sat F([t >= 800] && o1[t-800]:bv[1] = 1)
+= T
+~ looks 800 steps back
+
+# checked
+> set ltl-self-check-steps 801
+> sat F([t >= 800] && o1[t-800]:bv[1] = 1)
+= T
+! did not run
+
++ run 3 steps (o1[t]:bv[1] = 1) W (O (F (i1[t]:bv[1] = 1)))
+< 0
+< 0
+< 0
+~ o1[0] := 1
+~ o1[1] := 1
+~ o1[2] := 1
+
++ run 1 steps G(o1[t]:sbf = <:c>:sbf) && { <:c>:sbf != 0 && <:c> != {a}:sbf }:tau != 0
+~ <:c>:sbf := { a' }:sbf
+
++ run 1 steps G(o1[t]:sbf = <:c>:sbf) && { <:c>:sbf != {0}:sbf }:tau != 0
+~ <:c>:sbf := 1
+
++ run 1 steps G(o1[t]:sbf = <:c>:sbf) && { <:c>:sbf != 0 && <:c> != 1 }:tau != 0
+~ <:c>:sbf := { x1' }:sbf
+
++ run 1 steps G(o1[t]:bv[8] = <:c>:bv[8]) && { <:c>:bv[8] != {0}:bv[8] }:tau != 0
+~ <:c>:bv[8] := { 1 }:bv[8]
+
++ valid always ([t = 0] -> o1[t]:sbf != o1[t-1*]:sbf)
+= T
+
++ sat always ([t = 0] -> !(o1[t]:sbf = o1[t-1*]:sbf))
+= F
+
 [Blocks that are not typed]
 
-[from the second reading]
+[Types and names on one line]
 # A relation between constants of type tau whose streams have one type
 > sat { always o1[t] = 0 }:tau = { always o1[t]:bv[1] = 0 }:tau
 = T
