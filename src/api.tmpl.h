@@ -3399,10 +3399,14 @@ std::vector<program_set_expr<node>> program_set_intersected_literals(
 // `solve x < y && y < z && ..` tries hold the same few literals again and
 // again.
 //
+// A read back, `o1[t-1]`, is none before step 0: a statement speaks from its
+// lookback on (constant_at_step_zero, prepare_literal).
+//
 // Kept whole: what a program holds before it reads an input. That is a stream
 // read at a fixed step before step 0, whose
 // value it chooses once ({o1[-1] = 0}:tau' & {o1[-1] != 0}:tau' is empty, and
-// neither complement is); a free constant; and the end of finite traces. So
+// neither complement is); a free constant, which type inference writes as
+// `<:c>` also where it was written `{c}:qlt`; and the end of finite traces. So
 // is a literal in which a walk does not see them: one that calls a
 // definition, or holds a capture, a value of type tau or `this`.
 template <NodeType node>
@@ -3593,10 +3597,12 @@ result<bool> api<node>::program_set_realizable(
 			result<bool> pr;
 			auto c = pr.merge_take(compile_program_set<node>(part, inputs));
 			if (!c) return pr;
-			// The compiled formula names every input and hidden stream
-			// of the question, the hidden ones counted from 0 in each
-			// compilation, so two parts with one formula are one
-			// question. A verdict found so brings no strategy: none is
+			// The compiled formula names every hidden stream of the
+			// question, counted from 0 in each compilation, and every
+			// input a complement predicts, so two parts with one
+			// formula are one question; an input it does not name (a
+			// part of plain literals predicts none) changes no
+			// verdict. A verdict found so brings no strategy: none is
 			// looked up where one is asked for. The end of the traces
 			// is a matter of the decision around, not of the formula.
 			const auto* memo = ltl_finite_routing()

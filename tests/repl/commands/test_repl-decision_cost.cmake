@@ -1,8 +1,9 @@
 #
 # Questions whose answer is short to see and whose decision must not follow
 # the values of the streams, the steps of the run or the pairs of the values
-# compared. Each of them ran for minutes, or did not end, while one decision
-# did so. TIMEOUT guards the time of an optimized build.
+# compared. While a decision did so, most of them took from ten seconds to
+# minutes, ran out of memory or did not end. TIMEOUT guards the time of an
+# optimized build.
 #
 
 include(add_repl_test)
@@ -39,6 +40,16 @@ add_repl_test(decision_cost-valid_no_growth_past_a_far_step
 	"valid F (([t > 0] && ${_stops}) || o2[300]:sbf = 0)" ": T"
 	FAIL_REGEX "${_cost_fail}" TIMEOUT 20)
 
+# A rule that starts at a far step and reads back. Its negation is one event, a
+# change at step 200 or later, which many streams have; followed step by step, it
+# carried a flag through each of the 200 steps.
+add_repl_test(decision_cost-valid_not_constant_from_a_far_step
+	"valid G ([t >= 200] -> o1[t]:sbf = o1[t-1]:sbf)" ": F"
+	FAIL_REGEX "${_cost_fail}" TIMEOUT 20)
+add_repl_test(decision_cost-solve_below_constant_from_a_far_step
+	"solve x:tau != 0 && x < {G ([t >= 200] -> o1[t]:sbf = o1[t-1]:sbf)}:tau"
+	"x := " FAIL_REGEX "${_cost_fail}|no solution" TIMEOUT 20)
+
 # Every step takes a nonzero part of the value before, which a set of programs
 # always has (the algebra is atomless). The value of step n is an intersection
 # of about n sets that share no output, all but one known from the step before.
@@ -74,3 +85,17 @@ add_repl_test(decision_cost-complements_on_two_paths
 add_repl_test(decision_cost-complements_before_the_start
 	"valid {o1[-1]:sbf = 0}:tau' & {o1[-1]:sbf != 0}:tau' = 0" ": T"
 	FAIL_REGEX "${_cost_fail}" TIMEOUT 20)
+# so is a free constant, also one in braces: it is below 0 or it is not
+add_repl_test(decision_cost-complements_of_a_free_constant
+	"valid { {c}:qlt < {0}:qlt }:tau' & { {c}:qlt >= {0}:qlt }:tau' = 0" ": T"
+	FAIL_REGEX "${_cost_fail}" TIMEOUT 20)
+
+# A value compared with the one 80 steps before. The game holds 81 values, and
+# whether a type has so many different ones is read off its size.
+foreach(_type sbf bv[8])
+	string(REGEX REPLACE "[^a-z0-9]" "" _name "${_type}")
+	add_repl_test(decision_cost-lookback_80_${_name}
+		"realizable G ([t >= 80] -> o1[t]:${_type} = o1[t-80]:${_type})"
+		": T" FAIL_REGEX "${_cost_fail}" TIMEOUT 20
+		ENV TAU_LTL_SELF_CHECK_STEPS=0)
+endforeach()
