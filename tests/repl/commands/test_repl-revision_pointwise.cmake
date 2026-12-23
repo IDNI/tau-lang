@@ -807,6 +807,41 @@ add_multiline_repl_test(revision_pointwise-body_holds_before_the_step_an_update_
 	"o1\\[0\\] := 1\n.*o1\\[1\\] := 1\n.*o1\\[2\\] := 1\n.*o1\\[3\\] := 0\n.*o1\\[4\\] := 0\n"
 	STDIN "run 5 steps G(u[t] = i1[t]) && G(o1[t]:bv[1] = 1)\\nG ([t > 1] -> o1[t]:bv[1] = 0)\\nF\\nF\\nF\\nF\\nq\\nq\\n"
 	FAIL_REGEX "no update was performed|Error|Assertion|Aborted" REQUIRES bv)
+# A body with memory and an update that refutes it at one step: they have no
+# common run, and the body holds at every other step. The counter plays 1, 2
+# at steps 0, 1, then 3, 0; the update sets step 4 to 3, and the counter goes on
+# from there: 0, 1. The body gives way at the step an update holds from as well:
+# from step 3 on 0 is out, so the counter goes on from another value.
+set(_counter "G(u[t] = i1[t]) && G([t > 0] -> o1[t]:bv[2] = o1[t-1]:bv[2] + {1}:bv[2]) && o1[0]:bv[2] = {1}:bv[2]")
+foreach(_case "fixed_step|o1[2]:bv[2] = {3}:bv[2]" "constraint|G ([t = 2] -> o1[t]:bv[2] = {3}:bv[2])")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _update)
+	add_multiline_repl_test(revision_pointwise-body_with_memory_holds_again_after_a_${_name}
+		"o1\\[0\\] := 1\n.*o1\\[1\\] := 2\n.*o1\\[2\\] := 3\n.*o1\\[3\\] := 0\n.*o1\\[4\\] := 3\n.*o1\\[5\\] := 0\n.*o1\\[6\\] := 1\n"
+		STDIN "run 7 steps ${_counter}\\nT\\n${_update}\\nT\\nT\\nT\\nT\\nT\\nq\\nq\\n"
+		FAIL_REGEX "no update was performed|Error|Assertion|Aborted" REQUIRES bv)
+endforeach()
+add_multiline_repl_test(revision_pointwise-body_with_memory_beside_an_update_from_a_step_on
+	"o1\\[1\\] := 2\n.*o1\\[2\\] := 3\n.*(o1\\[3\\] := 1\n.*o1\\[4\\] := 2\n|o1\\[3\\] := 2\n.*o1\\[4\\] := 3\n|o1\\[3\\] := 3\n.*o1\\[4\\] := [123]\n)"
+	STDIN "run 5 steps ${_counter}\\nG ([t > 1] -> o1[t]:bv[2] != 0)\\nT\\nT\\nT\\nT\\nq\\nq\\n"
+	FAIL_REGEX "no update was performed|Error|Assertion|Aborted" REQUIRES bv)
+# An output that alternates: the update repeats its value at step 3.
+add_multiline_repl_test(revision_pointwise-body_that_alternates_beside_a_constraint
+	"o1\\[0\\] := 1\n.*o1\\[1\\] := 0\n.*o1\\[2\\] := 1\n.*o1\\[3\\] := 1\n.*o1\\[4\\] := 0\n.*o1\\[5\\] := 1\n"
+	STDIN "run 6 steps G(u[t] = i1[t]) && G([t > 0] -> o1[t]:bv[1] != o1[t-1]:bv[1]) && o1[0]:bv[1] = 1\\nT\\nG ([t = 1] -> o1[t]:bv[1] = 1)\\nT\\nT\\nT\\nT\\nq\\nq\\n"
+	FAIL_REGEX "no update was performed|Error|Assertion|Aborted" REQUIRES bv)
+# A run can keep the body through the named step when it plays for it a step
+# ahead: o2 = 1 at step 4 is the value of o1 at step 3.
+foreach(_case "fixed_step|o2[2]:bv[2] = {1}:bv[2]" "constraint|G ([t = 2] -> o2[t]:bv[2] = {1}:bv[2])")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _update)
+	add_multiline_repl_test(revision_pointwise-body_kept_through_a_${_name}_by_the_step_before
+		"o1\\[3\\] := 1\n.*o2\\[4\\] := 1\n"
+		STDIN "run 5 steps G(u[t] = i1[t]) && G([t > 0] -> o2[t]:bv[2] = o1[t-1]:bv[2])\\nT\\n${_update}\\nT\\nT\\nT\\nq\\nq\\n"
+		FAIL_REGEX "no update was performed|Error|Assertion|Aborted" REQUIRES bv)
+endforeach()
 foreach(_case "0|[01]" "1|1")
 	string(REPLACE "|" ";" _case "${_case}")
 	list(GET _case 0 _i)

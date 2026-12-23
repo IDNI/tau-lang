@@ -7327,6 +7327,58 @@ result<bool> interpreter<node>::plays_from_here_(const htrefs& alts,
 	return r.with_value(false);
 }
 
+/** @internal @copydoc interpreter::alternative_plays_ @endinternal */
+template <NodeType node>
+result<bool> interpreter<node>::alternative_plays_(tref alt, tref update,
+	int_t aw_warm_up) const
+{
+	result<bool> r;
+	if (tau::get(alt).equals_F()) return r.with_value(false);
+	const std::string text = hidden_free_text<node>(alt);
+	auto gives_way = [&](report&& why) {
+		append_rejected_candidate(r, "the running rule does not hold with the "
+			"update at every step", text, std::move(why));
+		return r.with_value(false);
+	};
+	htrefs alts{ tau::geth(alt) }, ctns;
+	auto chosen = constants_;
+	std::vector<std::optional<std::pair<tref, tref>>> by_body;
+	// the fixpoint lines a revision prints are those of the alternatives it
+	// returns
+	fixpoint_trace_scope quiet(false);
+	auto built = compute_part_continuations(alts, ctns, time_point, &chosen,
+		aw_warm_up, &by_body);
+	if (!built.has_value()) {
+		if (report_refutes(built.report()))
+			return gives_way(std::move(built).report());
+		r.append(std::move(built).report());
+		demote_errors_with_code(r.report(), code::unsat);
+		if (r.has_error()) return r;
+		return r.with_error(code::internal_error, "the check whether the "
+			"running rule goes on with the update failed without an error of "
+			"its own");
+	}
+	// played by its body, it holds for some inputs only
+	if (std::ranges::any_of(by_body,
+		[](const auto& b) { return b.has_value(); }))
+			return gives_way(std::move(built).report());
+	// the flags of the form are none of those the run holds values of
+	std::vector<htrefs> parts = ubt_ctn;
+	parts.push_back(std::move(ctns));
+	keep_flags_apart<node>(parts, parts.size() - 1);
+	const htrefs& form = parts.back();
+	const int_t ut = whole_from_of(form, aw_warm_up);
+	TAU_TRY(assignment<node> values, values_before_(alts, ut));
+	auto plays = plays_from_here_(alts, form, {}, update, ut, values);
+	if (plays.has_value() && !plays.value())
+		return gives_way(std::move(plays).report());
+	r.merge(std::move(built));
+	TAU_TRY(bool kept, std::move(plays));
+	LOG_DEBUG << "A program from the values the run played keeps the running "
+		"rule at every step the update names: " << text;
+	return r.with_value(kept);
+}
+
 /** @internal @copydoc interpreter::part_at_ @endinternal */
 template <NodeType node>
 result<trefs> interpreter<node>::part_at_(size_t part_idx, int_t t,
@@ -13752,6 +13804,10 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 		const size_t n = alts.size();
 		trefs bodies(n, nullptr);
 		std::vector<trefs> alt_sometimes(n);
+		// The bodies that give way at the steps the update names, as they
+		// are asked at every step: a caller that decides each alternative
+		// as a whole tries them first.
+		trefs whole(n, nullptr);
 		bool any_always = false;
 		for (size_t i = 0; i < n; ++i) {
 			if (tref aw = pwr_always_part<node>(alts[i]); aw)
@@ -13828,10 +13884,25 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 				// the update repeats the clauses it shares with
 				// the spec: each is kept once
 				// (at the steps the update names, only where the
-				// body holds with it: pwr_free_where_named)
+				// body holds with it: pwr_free_where_named; at every
+				// step when a program keeps it so, as a run can play
+				// for a step ahead)
 				if (u_body) {
 					TAU_TRY(tref kept, pwr_free_where_named<node>(
-						bodies[i], u_body, start_time));
+						bodies[i], u_body, start_time, step_guards));
+					if (!tau::subtree_equals(kept, bodies[i])) {
+						TAU_TRY(tref all, normalize_non_temp<node>(
+							drop_repeated_conjuncts<node>(
+								build_wff_and<node>(bodies[i], u_body))));
+						if (step_guards) {
+							TAU_TRY(bool plays, alternative_plays_(
+								build_wff_and<node>(
+									build_wff_always<node>(all),
+									build_wff_and<node>(upd_sometime)),
+								clause, aw_warm_up));
+							if (plays) kept = bodies[i];
+						} else whole[i] = all;
+					}
 					bodies[i] = drop_repeated_conjuncts<node>(
 						build_wff_and<node>(kept, u_body));
 				}
@@ -14045,45 +14116,47 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 					new_alts.push_back(alt);
 					continue;
 				}
-				// Dead alternative: the conjunction with the
-				// update is pointwise unsatisfiable.
-				if (tau::get(bodies[i]).equals_F()) continue;
-				tref alt = build_wff_and<node>(
-					build_wff_always<node>(bodies[i]),
-					build_wff_and<node>(upd_sometime));
-				// Also dead when no input sequence lets it hold
-				// over time (each step solvable, the run not):
-				// step() would pick it while it still solves a
-				// step and then switch, satisfying neither it
-				// nor the update. One that needs the inputs'
-				// cooperation stays, as the preferred choice at
-				// the steps where they cooperate.
-				{
-					auto live = is_tau_formula_sat<node>(
-						inputs_as_outputs<node>(alt), start_time,
-						false, aw_warm_up);
-					if (!live.has_value()) {
-						r.append(std::move(live).report());
-						demote_errors_with_code(r.report(), code::unsat);
-						if (r.has_error()) return r;
-						// a failed check carries the error of its
-						// cause, a nested unsat aside
-						return r.with_error(code::internal_error,
-							"the check whether the alternative has an "
-							"execution failed without an error of its "
-							"own");
+				for (tref body : { whole[i], bodies[i] }) {
+					// Dead alternative: the conjunction with the
+					// update is pointwise unsatisfiable.
+					if (!body || tau::get(body).equals_F()) continue;
+					tref alt = build_wff_and<node>(
+						build_wff_always<node>(body),
+						build_wff_and<node>(upd_sometime));
+					// Also dead when no input sequence lets it hold
+					// over time (each step solvable, the run not):
+					// step() would pick it while it still solves a
+					// step and then switch, satisfying neither it
+					// nor the update. One that needs the inputs'
+					// cooperation stays, as the preferred choice at
+					// the steps where they cooperate.
+					{
+						auto live = is_tau_formula_sat<node>(
+							inputs_as_outputs<node>(alt), start_time,
+							false, aw_warm_up);
+						if (!live.has_value()) {
+							r.append(std::move(live).report());
+							demote_errors_with_code(r.report(), code::unsat);
+							if (r.has_error()) return r;
+							// a failed check carries the error of its
+							// cause, a nested unsat aside
+							return r.with_error(code::internal_error,
+								"the check whether the alternative has an "
+								"execution failed without an error of its "
+								"own");
+						}
+						bool alive = live.value();
+						r.merge(std::move(live));
+						if (!alive) {
+							LOG_DEBUG << "Alternative with no execution "
+								"under any input dropped: " << LOG_FM(alt);
+							continue;
+						}
 					}
-					bool alive = live.value();
-					r.merge(std::move(live));
-					if (!alive) {
-						LOG_DEBUG << "Alternative with no execution "
-							"under any input dropped: " << LOG_FM(alt);
-						continue;
-					}
+					TAU_TRY(tref alt_kept,
+						with_spec_sometimes(alt, alt_sometimes[i]));
+					new_alts.push_back(alt_kept);
 				}
-				TAU_TRY(tref alt_kept,
-					with_spec_sometimes(alt, alt_sometimes[i]));
-				new_alts.push_back(alt_kept);
 			}
 			is_guard.resize(new_alts.size(), false);
 			// The one alternative the gate found satisfiable, which reads

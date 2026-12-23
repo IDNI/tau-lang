@@ -6244,7 +6244,12 @@ The clauses of `update` are tried in order, and the first one that yields a revi
    - Each body becomes `b_i && aw_update`. Where `aw_update` names steps, by a fixed position or a
      time constraint, `b_i` is asked at every step where it holds with `aw_update` and at no other:
      with `o1[t]:bv[1] = 1` running, the update `o1[0]:bv[1] = 0` written at step 0 plays `o1[1] = 0`
-     and `o1 = 1` again from step 2 on.
+     and `o1 = 1` again from step 2 on. A rule that reads the step before goes on from the value the
+     update sets: with `o1[t]:bv[2] = o1[t-1]:bv[2] + {1}:bv[2]` running and `o1[1] = 2`, the update
+     `[t = 2] -> o1[t]:bv[2] = {3}:bv[2]` written at step 1 plays 3, 0, 3, 0, 1 from step 2 on, and
+     only step 4 breaks the rule. Where a program from the values played keeps `b_i` at every step,
+     the named ones included, `b_i` gives way at none: with `o2[t]:bv[2] = o1[t-1]:bv[2]` running,
+     the update `o2[2]:bv[2] = {1}:bv[2]` plays `o1 = 1` at the step before the one it names.
    - An alternative whose new body is `F`, or that no input sequence lets hold over time, is dropped.
    - Each alternative is played through its executable form, which answers every input from every
      step it reaches. An alternative that holds only for some input sequences has none; it is played
