@@ -182,3 +182,7 @@ tau_split(broken_first_beside_a_since
 tau_split(broken_first_beside_an_until
 	"o3[0]:bv[1] = 1 && (always (([t = 0]) || o3[t]:bv[1] = 0)) && (always o1[t]:bv[1] = 0) && (always o4[t]:bv[1] = 0) && (always o5[t]:bv[1] = 1)"
 	"((always o1[t-1]:bv[1] = 0) || (always o2[t-1]:bv[1] = 0)) && (always o3[t]:bv[1] = 0) && ((o4[t-1]:bv[1] = 0) until (o5[t]:bv[1] = 1))" F)
+# whatever o2 was, o1 is 0 from step 1 on: the first is below the second
+tau_split(a_look_back_that_makes_no_difference
+	"always o1[t]:bv[1] = 0"
+	"always ([t = 0] || (o1[t]:bv[1] = 0 && o2[t-1]:bv[1] = 0) || (o1[t]:bv[1] = 0 && o2[t-1]:bv[1] != 0))" T)

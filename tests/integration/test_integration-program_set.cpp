@@ -259,6 +259,17 @@ TEST_SUITE("program_set by the runs of the literals") {
 		CHECK( runs(until.c_str()) == F );
 		CHECK( runs((until + "'").c_str()) == T );
 	}
+	// what o2 was makes no difference, but the statement still starts at step
+	// 1, which Tau notes on a stream of its own: no program breaks the
+	// complement on that stream
+	TEST_CASE("a look-back that makes no difference") {
+		const std::string zero = "{ always o1[t]:bv[1] = 0 }:tau",
+			either = " & { always ([t = 0]"
+			" || (o1[t]:bv[1] = 0 && o2[t-1]:bv[1] = 0)"
+			" || (o1[t]:bv[1] = 0 && o2[t-1]:bv[1] != 0)) }:tau";
+		CHECK( runs((zero + either).c_str()) == T );
+		CHECK( runs((zero + either + "'").c_str()) == F );
+	}
 	TEST_CASE("a very large union is left to the compiled specification") {
 		const size_t most = program_set_max_disjuncts_param;
 		program_set_max_disjuncts_param = 1;
