@@ -16492,9 +16492,7 @@ result<tref> interpreter<node>::update_specification(tref value) {
 		return r.with_value(unpack_tau_constant<node>(value));
 	TAU_TRY(auto expr, program_set_of_term<node>(value));
 	// A meet of specifications, as `u[t] = i1[t] & i2[t]` makes of what two
-	// say, is one, with nothing to compile. The compilation starts every
-	// operand at the deepest lookback of any: `always o1[t] = 2` beside an
-	// operand that looks back read `o1[t-1]`, a step before the run had o1.
+	// say, is one, with nothing to compile.
 	if (tref meet = meet_of_literals<node>(nnf_program_set<node>(expr)))
 		return r.with_value(meet);
 	// A union, a complement or a symmetric difference of specifications:
@@ -16517,7 +16515,7 @@ result<tref> interpreter<node>::update_specification(tref value) {
 				return p.first == name; })) continue;
 			inputs.emplace_back(name, type);
 		}
-	TAU_TRY(auto compiled, compile_program_set<node>(expr, inputs));
+	TAU_TRY(auto compiled, compile_program_set<node>(expr, inputs, true));
 	// The hidden streams of this compilation get names of their own: the
 	// running specification can hold those of another one (a value of
 	// type tau it was compiled from, an earlier update), and the same

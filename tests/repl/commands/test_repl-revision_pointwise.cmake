@@ -1274,3 +1274,30 @@ foreach(_type "bv[1]" sbf)
 	steps_related(chain_differs "${_type}" "o5[1]@ = o5[0]@ && o5[2]@ = o5[1]@"
 		"0;1;0;0;1" "0;1;1;1;1")
 endforeach()
+
+# --- a union whose operands read back differently ----------------------------
+# No program keeps the operand that reads back, so the other one is played from
+# the first step of the update. It asks nothing of the step before, where o1 has
+# no value ("the update reads a step that does not exist") or was 0 by the rule
+# ("the updated specification is unsat").
+# reads_back_differently(<name> <rule about o1> <update>)
+set(_never "G (o3[t]:bv[1] = i1[t-1]:bv[1] && o3[t]:bv[1] = i1[t]:bv[1])")
+function(reads_back_differently name rule update)
+	add_multiline_repl_test(revision_pointwise-reads_back_differently_${name}
+		"o1\\[1\\] := 1\n.*o1\\[2\\] := 1\n.*o1\\[3\\] := 1\n"
+		STDIN "run 4 steps G (([t = 0] -> u[t] = (${update})) && ([t > 0] -> u[t] = 0)) && G (o3[t]:bv[1] = i1[t]:bv[1])${rule}\\n1\\n1\\n0\\n1\\nq\\nq\\n"
+		FAIL_REGEX "Error|no update was performed|Assertion|Aborted"
+		REQUIRES bv)
+endfunction()
+foreach(_o1 new played)
+	set(_rule "")
+	if(_o1 STREQUAL "played")
+		set(_rule " && G (o1[t]:bv[1] = 0)")
+	endif()
+	reads_back_differently(${_o1} "${_rule}"
+		"{ G (o1[t]:bv[1] = 1) }:tau | { ${_never} }:tau")
+	reads_back_differently(${_o1}_turned "${_rule}"
+		"{ ${_never} }:tau | { G (o1[t]:bv[1] = 1) }:tau")
+	reads_back_differently(${_o1}_xor "${_rule}"
+		"{ G (o1[t]:bv[1] = 1) }:tau ^ { ${_never} }:tau")
+endforeach()

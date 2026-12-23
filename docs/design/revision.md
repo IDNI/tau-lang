@@ -122,8 +122,11 @@ An update written at step s holds from step s+1, which is its own step 0.
 **Expressions as updates.** `u` may hold a union or a complement of specifications.
 Such a value has no formula of its own, so it is compiled as in
 [tau_algebra.md](tau_algebra.md). The hidden choice is made once, by the revision, and
-kept as a constant, so that a later step cannot change its mind. It falls on an operand
-that holds together with the running specification where there is one: which operand the
+kept as a constant, so that a later step cannot change its mind. Every operand holds
+from the first step of the update, however far back it reads: the common start that a
+decision gives the operands (`delay_always_part`) would ask one of them for the steps
+before the update, where its output has no value, or one of another rule. The choice
+falls on an operand that holds together with the running specification where there is one: which operand the
 normal form writes first says nothing about them. The choice is made from the game of
 the revision, before the values already played are put in, so it can fall on an operand
 that these rule out: the same candidate is then asked with the operands left, and only
