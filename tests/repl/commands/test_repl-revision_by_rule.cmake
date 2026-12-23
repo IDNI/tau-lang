@@ -1,0 +1,52 @@
+#
+# The option revision-by-rule: an update takes the place of the rules of the
+# outputs it speaks of, where they have no solution with it, and the rules of
+# the other outputs hold at every step (README, "Pointwise revision details").
+# Each expected output is derived by hand from the rules.
+#
+
+include(add_repl_test)
+
+set(_fail "Error|Assertion|Aborted")
+set(_on "set revision-by-rule on\\n")
+
+# A program that decides who may start a job: o1 allows it, o2 remembers that a
+# build runs and o3 that another job does. i2 asks: 1 a build, 3 another job; 2
+# and 4 say that it ended.
+set(_machine "always ( u[t] = i1[t] && ([t = 0] -> o1[t]:bv[1] = 0 && o2[t]:bv[1] = 0 && o3[t]:bv[1] = 0) && ([t > 0] -> ( (i2[t]:bv[3] = {1}:bv[3] -> (o1[t]:bv[1] = 1 <-> (o2[t-1]:bv[1] = 0 && o3[t-1]:bv[1] = 0))) && (i2[t]:bv[3] = {3}:bv[3] -> (o1[t]:bv[1] = 1 <-> o3[t-1]:bv[1] = 0)) && (i2[t]:bv[3] != {1}:bv[3] && i2[t]:bv[3] != {3}:bv[3] -> o1[t]:bv[1] = 0) && (o2[t]:bv[1] = 1 <-> ((i2[t]:bv[3] = {1}:bv[3] && o1[t]:bv[1] = 1) || (o2[t-1]:bv[1] = 1 && i2[t]:bv[3] != {2}:bv[3]))) && (o3[t]:bv[1] = 1 <-> ((i2[t]:bv[3] = {3}:bv[3] && o1[t]:bv[1] = 1) || (o3[t-1]:bv[1] = 1 && i2[t]:bv[3] != {4}:bv[3]))) )) )")
+set(_no_other_jobs "always (i2[t]:bv[3] = {3}:bv[3] -> o1[t]:bv[1] = 0)")
+
+# A build runs from step 1 on, and the rule "no other job" comes at step 2. At
+# step 3 another job is refused: o1 = 0. The program still knows that the build
+# runs (o2 = 1) and that no other job does (o3 = 0), and still reads u. So
+# a second build is refused at step 4, and after the end of the first (step 5)
+# a new one is allowed (step 6).
+add_multiline_repl_test(revision_by_rule-a_program_keeps_its_memory
+	"Where [^\n]*, the new rule takes the place of the rule of o1\\.\r?\nThe rules of o2, o3 and u hold at every step\\..*o1\\[3\\] := 0\r?\n.*o2\\[3\\] := 1\r?\n.*o3\\[3\\] := 0\r?\nu\\[3\\] *:= T.*o1\\[4\\] := 0\r?\n.*o2\\[4\\] := 1\r?\n.*o2\\[5\\] := 0\r?\n.*o1\\[6\\] := 1\r?\n.*o2\\[6\\] := 1"
+	STDIN "${_on}run 7 steps ${_machine}\\nT\\nT\\n1\\n${_no_other_jobs}\\n0\\nT\\n3\\nT\\n1\\nT\\n2\\nT\\n1\\nq\\nq\\n"
+	FAIL_REGEX "${_fail}" REQUIRES bv)
+# CONTROL, without the option: the rules give way together at step 3, the build
+# is forgotten, and the second one is allowed while the first runs.
+add_multiline_repl_test(revision_by_rule-off_the_rules_give_way_together
+	"o2\\[3\\] := 0\r?\n.*o1\\[4\\] := 1"
+	STDIN "run 5 steps ${_machine}\\nT\\nT\\n1\\n${_no_other_jobs}\\n0\\nT\\n3\\nT\\n1\\nq\\nq\\n"
+	FAIL_REGEX "${_fail}" REQUIRES bv)
+# A second rule after the first: both hold, and the memory with them. At step 4
+# a build is refused by the second one, though none runs.
+add_multiline_repl_test(revision_by_rule-two_rules_in_a_row
+	"o1\\[3\\] := 0\r?\n.*o1\\[4\\] := 0\r?\n.*o2\\[4\\] := 0\r?\n.*o3\\[4\\] := 0\r?\n"
+	STDIN "${_on}run 5 steps ${_machine}\\nT\\n${_no_other_jobs}\\n0\\nalways (i2[t]:bv[3] = {1}:bv[3] -> o1[t]:bv[1] = 0)\\n0\\nT\\n3\\nT\\n1\\nq\\nq\\n"
+	FAIL_REGEX "${_fail}" REQUIRES bv)
+
+# o2 remembers whether o1 was ever 1. The update makes o1 = 1 at i3 = 1: o2
+# follows the new o1 by its own rule, and remembers it at step 2.
+add_multiline_repl_test(revision_by_rule-a_rule_follows_the_new_value
+	"o1\\[1\\] := 1\r?\n.*o2\\[1\\] := 1\r?\n.*o1\\[2\\] := 0\r?\n.*o2\\[2\\] := 1\r?\n"
+	STDIN "${_on}run 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 0 && ([t = 0] -> o2[t]:sbf = 0) && ([t > 0] -> o2[t]:sbf = (o2[t-1]:sbf | o1[t]:sbf)))\\nG(i3[t]:sbf = 1 -> o1[t]:sbf = 1)\\nF\\n1\\nF\\n0\\nq\\nq\\n"
+	FAIL_REGEX "${_fail}" REQUIRES sbf)
+
+# A relation over two outputs defines neither: its rules give way together.
+add_multiline_repl_test(revision_by_rule-a_relation_is_revised_as_a_whole
+	"the old rules of o1 and o2 give way|takes the place of the old rules of o1 and o2"
+	STDIN "${_on}run 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf < o2[t]:sbf)\\nG(o1[t]:sbf = 1)\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "${_fail}" REQUIRES sbf)

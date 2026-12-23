@@ -194,6 +194,11 @@ const option_set tau_core_option_set{ {
 	{ "output-prefer", "run", std::string(),
 		"soft output preferences of each step, stream=value or "
 		"stream=prev, comma separated, first strongest (empty = none)" },
+	{ "revision-by-rule", "run", false,
+		"an update takes the place of the rules of the outputs it speaks "
+		"of, and the rules of the others hold on, in a specification that "
+		"defines its outputs one after the other (off: rules that share "
+		"outputs give way together)" },
 	{ "revision-history-steps", "run", std::size_t{ 32 },
 		"played steps a run keeps for its revisions; an update that "
 		"reads an older step performs no update (0 = every step)" },

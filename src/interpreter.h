@@ -35,6 +35,17 @@
 
 namespace idni::tau_lang {
 
+/// Where rules give way to an update, and what is left there.
+struct rules_given_way {
+	/// The condition on a step, T when it is every step; null when the
+	/// condition is not given (arithmetic, a failed normalization).
+	tref where = nullptr;
+	/// The outputs whose rules do not hold at such a step.
+	std::set<std::string> rules;
+	/// Those of them no rule speaks of there.
+	std::set<std::string> free;
+};
+
 /**
  * @brief True for a stream name the interpreter keeps for its own outputs,
  * which it solves every step and never writes: the LTL state bits, the
@@ -1181,6 +1192,22 @@ public:
 	static inline size_t revision_history_steps = 32;
 
 	/**
+	 * @brief Whether a revision keeps the rules of a specification one by one.
+	 *
+	 * The rules that share outputs give way to an update together, at a step
+	 * where they have no solution with it. With this option, a part that
+	 * defines its outputs one after the other, `o2` from `o1` and the steps
+	 * before, is revised rule by rule (revise_rule_by_rule): the update takes
+	 * the place of the rules of the outputs it speaks of, where they have no
+	 * solution with it, and every other rule holds at every step. A part or
+	 * an update of another form is revised as without the option.
+	 * OFF by default. Set via the option `revision-by-rule`
+	 * (`--revision-by-rule`, `set revision-by-rule on`,
+	 * `TAU_REVISION_BY_RULE`) or `api::set_revision_by_rule`.
+	 */
+	static inline bool revision_by_rule = false;
+
+	/**
 	 * @brief Definitional propagation before a step's paths are enumerated.
 	 *
 	 * The step formula keeps the clauses of its conditionals, and a guard
@@ -2023,6 +2050,9 @@ private:
 			/// Whether a step of the revision can play the clause alone
 			/// where the part would have played.
 			bool can_give_way = true;
+			/// Set when the part was revised rule by rule: the rules that
+			/// give way, each alone.
+			std::optional<std::vector<rules_given_way>> by_rule = {};
 		};
 		/// What the lines about the cost of the update are read from
 		/// (update_cost_text).
@@ -2534,13 +2564,17 @@ private:
 	/// a whole (the data game): a guard is no program of the revision
 	/// there, and the caller builds the operator as one formula itself.
 	/// @param own_steps As in pwr_free_where_named, for every alternative.
+	/// @param by_rule When not null, receives the rules that give way when
+	/// the part was revised rule by rule (@ref revision_by_rule); left as
+	/// it is otherwise.
 	/// @return The revised ordered alternatives, or a value of
 	/// `std::nullopt` when no update clause yields a satisfiable
 	/// revision; the report carries the probes tried along the way.
 	result<std::optional<htrefs>> pointwise_revision(const htrefs& alts,
 		tref update, const int_t start_time, bool check_goals = true,
 		tref* revised_clause = nullptr, const int_t aw_warm_up = 0,
-		bool step_guards = true, bool* own_steps = nullptr);
+		bool step_guards = true, bool* own_steps = nullptr,
+		std::optional<std::vector<rules_given_way>>* by_rule = nullptr);
 
 	/// @brief Return those variables in @p vars that still occur, after
 	/// substituting `memory` and simplifying, in a continuation at some time

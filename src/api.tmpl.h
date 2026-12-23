@@ -437,6 +437,12 @@ void api<node>::set_step_definitional_propagation(bool on) {
 }
 
 template <NodeType node>
+void api<node>::set_revision_by_rule(bool on) {
+	// what a revision makes; no normalization or decision reads it
+	interpreter<node>::revision_by_rule = on;
+}
+
+template <NodeType node>
 void api<node>::set_indenting(bool indenting) {
 	pretty_printer_indenting = indenting;
 }
@@ -825,6 +831,11 @@ bool api<node>::get_ltl_verify_strategy() {
 template <NodeType node>
 bool api<node>::get_step_definitional_propagation() {
 	return interpreter<node>::definitional_propagation;
+}
+
+template <NodeType node>
+bool api<node>::get_revision_by_rule() {
+	return interpreter<node>::revision_by_rule;
 }
 
 template <NodeType node>
