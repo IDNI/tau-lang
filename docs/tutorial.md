@@ -11,9 +11,9 @@ program. Three things follow, and this tutorial shows each on one small example,
 You need to know a little logic ("and", "or", "if ... then") and nothing about Tau. The [README](../README.md) is the
 reference; look there when you want all the details of something.
 
-**How to follow.** Install Tau ([README](../README.md#installing-the-tau-language-framework)), type `tau -b false`
-(without `-b false` a run ends with a page of timings), and type the lines after `tau>`. Below them stands the answer, shortened: Tau also prints a number in front of it (`%1: T`), and a
-run prints its rules first, which are left out here. Each part is also a script in `demos/`, tested with
+**How to follow.** Install Tau ([README](../README.md#installing-the-tau-language-framework)), type `tau -b false` (without `-b false` a run
+ends with a page of timings), and type the lines after `tau>`. Below them stands the answer, shortened: Tau also prints a number in
+front of it (`%1: T`), and a run prints its rules first; both are left out here. Each part is also a script in `demos/`, tested with
 every version:
 
 ```sh
