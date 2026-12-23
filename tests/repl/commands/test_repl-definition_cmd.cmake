@@ -1009,18 +1009,17 @@ add_repl_test(definitions-tau_head_parameters_print_no_type
 	"r(a, b) := a = b. defs" "\\[1\\] r\\(a, b\\) := [(]?a = b[)]?\\."
 	FAIL_REGEX "r\\(a:|Error" NO_TRACE)
 
-# A bare numeral other than 0 and 1 as a call's argument, with no bitvector
-# operand beside it to give its type, is refused with how a constant is
-# written.
-add_repl_test(definitions-bare_numeral_argument_hint
-	"h(a:bv[8], b:bv[8]) := a < b. normalize h(1, 2)"
-	"Unexpected '2'.*hint: only 0 and 1 are written bare: another constant is written in braces with its type, as \\{ 2 \\}:bv\\[8\\]"
-	NO_FAIL_REGEX)
-# Digits inside a name are no numeral: no such hint
-add_repl_test(definitions-digits_in_a_name_no_numeral_hint
+# A number is an argument of a call; a bare 1 is all ones there as everywhere
+add_repl_test(definitions-bare_numeral_argument
+	"h(a:bv[8], b:bv[8]) := a < b. normalize h(1, 2:bv[8])"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|rror")
+add_repl_test(definitions-bare_numerals_argument
+	"h(a:bv[8], b:bv[8]) := a < b. normalize h(2:bv[8], 3:bv[8])"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|rror")
+# but not directly before a name
+add_repl_test(definitions-digits_before_a_name_refused
 	"h(a:bv[8], b:bv[8]) := a < b. normalize h(1, 2x)"
-	"Unexpected '2'"
-	FAIL_REGEX "only 0 and 1 are written bare")
+	"Syntax Error: Unexpected 'x'" NO_FAIL_REGEX)
 
 # A call means what its body means written in its place. A recurrence has no
 # finite text to write out, and its call needs a temporal operator of its own
@@ -1198,8 +1197,15 @@ foreach(_name neg abs sqrt floor ceil trunc round rint bits frombits
 		"o1\\[0\\] := 1.*o1\\[1\\] := 1" FAIL_REGEX "Error|takes|no arithmetic"
 		NO_TRACE)
 endforeach()
-# the names of tests are read as predicates, too
-foreach(_name isnan iszero signbit)
+# a predicate, too, beside a temporal operator, under one and in a definition
+foreach(_name neg abs sqrt floor ceil trunc round rint bits frombits isnan iszero
+	signbit)
+	add_repl_test(definitions-own_predicate_named_${_name}_in_formulas
+		"valid ${_name}(x:sbf) := x = 0. p(x:sbf) := ${_name}(x). (${_name}(0:sbf) || F) && !${_name}(1:sbf) && (G ${_name}(0:sbf)) && p(0:sbf)"
+		"%1: T[\r\n]" FAIL_REGEX "%1: F|rror|takes|gives" NO_TRACE)
+	add_repl_test(definitions-own_predicate_named_${_name}_alone
+		"n ${_name}(x:bv[8]) := x < {3}:bv[8]. ${_name}({2}:bv[8])"
+		"%1: T[\r\n]" FAIL_REGEX "%1: F|rror|takes|gives" NO_TRACE)
 	add_repl_test(definitions-own_predicate_named_${_name}
 		"run 2 steps ${_name}(x:sbf) := o1[0]:sbf = x. ${_name}(1:sbf) && (G o2[t]:sbf = 0)"
 		"o1\\[0\\] := 1.*o2\\[0\\] := 0" FAIL_REGEX "Error|takes|must be scoped"
@@ -1269,7 +1275,7 @@ foreach(_name rem copysign feq flt fge)
 		"n ${_name}(x:bv[8],y:bv[8]):bv[8] := x + y. ${_name}({2}:bv[8], {9}:bv[8]) = {11}:bv[8]"
 		"%1: T[\r\n]" FAIL_REGEX "%1: F|Error|takes" NO_TRACE)
 endforeach()
-foreach(_name feq flt fge)
+foreach(_name rem copysign feq flt fge)
 	add_repl_test(definitions-own_predicate_named_${_name}
 		"n ${_name}(x:bv[8],y:bv[8]) := x < y. ${_name}({2}:bv[8], {9}:bv[8])"
 		"%1: T[\r\n]" FAIL_REGEX "%1: F|Error|takes" NO_TRACE)
@@ -1282,6 +1288,13 @@ add_repl_test(definitions-own_function_named_fma
 add_repl_test(definitions-own_function_named_neg_in_terms
 	"n neg(x:sbf):sbf := x'. f(x:sbf):sbf := neg(x). (neg(1:sbf) | neg(neg(1))' & neg(0):sbf) = 0 && f(0:sbf) = 1"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error|no arithmetic" NO_TRACE)
+add_multiline_repl_test(definitions-own_predicate_named_neg_on_its_own_line
+	"%1: T[\r\n].*%2: F[\r\n]"
+	STDIN "neg(x:sbf) := x = 0\\nsat neg(0:sbf) && (G o1[t]:sbf = 0)\\nsat neg(1:sbf) && (G o1[t]:sbf = 0)\\nq\\n"
+	FAIL_REGEX "rror|gives a value" REQUIRES ltlsynt)
+add_raw_repl_test(definitions-own_predicate_named_neg_in_a_file
+	"d=$(mktemp -d) && printf 'neg(x:sbf) := o1[0]:sbf = x.\\nneg(1) && (G o2[t]:sbf = 0).\\n' > $d/s.tau && ${TAU_RUN} --quit $d/s.tau < /dev/null; r=$?; rm -rf $d; exit $r"
+	"o1\\[0\\] := 1" FAIL_REGEX "rror" REQUIRES hostfs ltlsynt)
 # stated on a line of its own, for the commands after it
 add_multiline_repl_test(definitions-own_function_named_neg_on_its_own_line
 	"%1: T[\r\n]"
@@ -1489,3 +1502,103 @@ add_repl_test(definitions-untyped_function_in_a_constant_at_two_types
 add_repl_test(definitions-untyped_function_in_a_constant_through_another
 	"k() := 1. h() := k()'. valid { G o1[t]:sbf = h() }:tau = { G o1[t]:sbf = 0 }:tau"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|rror|failed|closed" NO_TRACE)
+
+# In every place a definition can stand before the call: on the same line, on an
+# earlier one, in the command, in a file; for a function and for a predicate;
+# with the call alone and within a term or a formula. dim is the control.
+foreach(_name dim neg abs sqrt round bits)
+	set(_f "${_name}(x:bv[8]):bv[8] := x + {3}:bv[8]")
+	set(_p "${_name}(x:sbf) := x = 0")
+	set(_t "definitions-own_name_in_every_place_${_name}")
+	add_repl_test(${_t}_function_same_line
+		"${_f}. n ${_name}({2}:bv[8])" "%1: [{] 5 [}]:bv" FAIL_REGEX "rror|failed" NO_TRACE)
+	add_repl_test(${_t}_function_same_line_in_a_term
+		"${_f}. valid T. n ${_name}({2}:bv[8]) + {1}:bv[8]" "%2: [{] 6 [}]:bv" FAIL_REGEX "rror|failed" NO_TRACE)
+	add_repl_test(${_t}_function_in_the_command
+		"n ${_f}. ${_name}({2}:bv[8])" "%1: [{] 5 [}]:bv" FAIL_REGEX "rror|failed" NO_TRACE)
+	add_multiline_repl_test(${_t}_function_earlier_line
+		"[[]1[]] ${_name}[(]x.*%1: [{] 5 [}]:bv.*%2: T[\r\n]"
+		STDIN "${_f}\\nn ${_name}({2}:bv[8])\\nn ${_name}({2}:bv[8]) = {5}:bv[8]\\nq\\n"
+		FAIL_REGEX "rror|failed|%2: F")
+	add_repl_test(${_t}_predicate_same_line
+		"${_p}. n ${_name}(0:sbf)" "%1: T[\r\n]" FAIL_REGEX "%1: F|rror|failed" NO_TRACE)
+	add_repl_test(${_t}_predicate_same_line_in_a_formula
+		"${_p}. sat ${_name}(1:sbf) || (G o1[t]:sbf = 0) && ${_name}(1:sbf)" "%1: F[\r\n]"
+		FAIL_REGEX "%1: T|rror|failed" NO_TRACE REQUIRES ltlsynt)
+	add_repl_test(${_t}_predicate_in_the_command
+		"n ${_p}. ${_name}(0:sbf) && T" "%1: T[\r\n]" FAIL_REGEX "%1: F|rror|failed" NO_TRACE)
+	add_multiline_repl_test(${_t}_predicate_earlier_line
+		"%1: T[\r\n].*%2: F[\r\n]"
+		STDIN "${_p}\\nn ${_name}(0:sbf)\\nn ${_name}(1:sbf) && T\\nq\\n"
+		FAIL_REGEX "rror|failed")
+	add_raw_repl_test(${_t}_in_a_file
+		"d=$(mktemp -d) && printf '${_f}.\\nq(x:bv[8]) := G o1[t]:bv[8] = ${_name}(x).\\nq({2}:bv[8]).\\n' > $d/s.tau && ${TAU_RUN} --quit $d/s.tau < /dev/null; r=$?; rm -rf $d; exit $r"
+		"o1\\[0\\] := 5[\r\n]" FAIL_REGEX "rror" REQUIRES hostfs ltlsynt)
+endforeach()
+
+# A function whose name starts like an operator is called in a term too, where it
+# is defined: `Fun(1) = 0` is no `F un(1) = 0`. dim is the control.
+foreach(_name dim Fun Gun Hash Op False Since Until alwaysOn onceMore)
+	set(_f "${_name}(x:sbf):sbf := x'")
+	set(_t "definitions-name_like_an_operator_${_name}")
+	add_repl_test(${_t}_same_line
+		"${_f}. sat ${_name}(1:sbf) = 0 && !(${_name}(0:sbf) = 0)" "%1: T[\r\n]" FAIL_REGEX "%1: F|rror" NO_TRACE)
+	add_multiline_repl_test(${_t}_earlier_line
+		"%1: T[\r\n].*%2: 1"
+		STDIN "${_f}\\nn ${_name}(1:sbf) = 0\\nn ${_name}(0:sbf)\\nq\\n" FAIL_REGEX "%1: F|rror")
+	add_repl_test(${_t}_in_the_command
+		"sat ${_f}. G o1[t]:sbf = ${_name}(0:sbf) && F o1[t]:sbf = 0" "%1: F[\r\n]" FAIL_REGEX "%1: T|rror" NO_TRACE)
+	add_repl_test(${_t}_recurrence
+		"${_name}[0](x:sbf):sbf := x. ${_name}[n](x:sbf):sbf := ${_name}[n-1](x)'. n ${_name}[1](0:sbf) = 1"
+		"%1: T[\r\n]" FAIL_REGEX "%1: F|rror" NO_TRACE)
+endforeach()
+
+# As a call of any name finds a definition typed later, so does one of a name that
+# a builtin has: the definition that calls it is read again. dim, a name of no
+# builtin, is the control.
+foreach(_case "dim|bv[8]|2|3|5" "neg|bv[8]|2|3|5" "abs|int[8]|-2|3|1"
+	"sqrt|f32|4.0|1.0|5.0" "round|f32|2.5|1.0|3.5")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _name)
+	list(GET _case 1 _t)
+	list(GET _case 2 _at)
+	list(GET _case 3 _plus)
+	list(GET _case 4 _value)
+	add_multiline_repl_test(definitions-call_typed_before_the_definition_${_name}
+		"%1: [{] ${_value} [}]:.*%2: [{] ${_at} [}]:"
+		STDIN "f(x:${_t}):${_t} := ${_name}(x)\\n${_name}(x:${_t}):${_t} := x + {${_plus}}:${_t}\\nn f({${_at}}:${_t})\\n${_name}(x:${_t}):${_t} := x\\nn f({${_at}}:${_t})\\nq\\n"
+		FAIL_REGEX "rror|failed|does not call it")
+endforeach()
+# where the builtin does not take the type the earlier definition is refused, with
+# the reason; typed after the user's own it is accepted
+add_multiline_repl_test(definitions-call_typed_before_that_no_builtin_takes
+	"sqrt takes floating-point values.*%1: [{] 5 [}]:bv\\[8\\]"
+	STDIN "f(x:bv[8]):bv[8] := sqrt(x)\\nsqrt(x:bv[8]):bv[8] := x + {3}:bv[8]\\nf(x:bv[8]):bv[8] := sqrt(x)\\nn f({2}:bv[8])\\nq\\n"
+	NO_FAIL_REGEX)
+# In a constant of the earlier definition too, at depth one and two. (A constant that
+# calls a function no builtin has the name of is refused until that is defined.)
+foreach(_case "one|{ G o1[t]:bv[8] = neg({2}:bv[8]) }:tau|{ G o1[t]:bv[8] = AT }:tau"
+	"two|{ G o2[t] = { G o1[t]:bv[8] = neg({2}:bv[8]) }:tau }:tau|{ G o2[t] = { G o1[t]:bv[8] = AT }:tau }:tau")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _depth)
+	list(GET _case 1 _body)
+	list(GET _case 2 _value)
+	string(REPLACE "AT" "{254}:bv[8]" _builtin "${_value}")
+	string(REPLACE "AT" "{2}:bv[8]" _own "${_value}")
+	add_multiline_repl_test(definitions-call_in_a_constant_typed_before_depth_${_depth}
+		"%1: T[\r\n].*%2: F[\r\n].*%3: T[\r\n]"
+		STDIN "g():tau := ${_body}\\nvalid g() = ${_builtin}\\nneg(x:bv[8]):bv[8] := x\\nvalid g() = ${_builtin}\\nvalid g() = ${_own}\\nq\\n"
+		FAIL_REGEX "rror|failed|does not call it")
+endforeach()
+# and of a name that starts like an operator, which a term reads as that operator
+foreach(_name dim Fun alwaysOn)
+	add_multiline_repl_test(definitions-call_typed_before_like_an_operator_${_name}
+		"%1: T[\r\n].*%2: F[\r\n]"
+		STDIN "p(x:sbf) := ${_name}(x) = 0\\n${_name}(x:sbf):sbf := x\\nn p(0:sbf)\\n${_name}(x:sbf):sbf := x'\\nn p(0:sbf)\\nq\\n"
+		FAIL_REGEX "rror|failed|does not call it")
+endforeach()
+# the builtin is meant until then
+add_multiline_repl_test(definitions-builtin_until_the_name_is_defined
+	"%1: [{] 254 [}]:bv\\[8\\].*%2: [{] 5 [}]:bv\\[8\\]"
+	STDIN "f(x:bv[8]):bv[8] := neg(x)\\nn f({2}:bv[8])\\nneg(x:bv[8]):bv[8] := x + {3}:bv[8]\\nn f({2}:bv[8])\\nq\\n"
+	FAIL_REGEX "rror|failed|does not call it")

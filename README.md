@@ -441,8 +441,8 @@ is followed by a space or a new line. **On a line of the REPL a `.` ends the
 command**, so there `run A. B.` runs `A`, and then reads `B` as a command of its
 own: write `run A && B`. A definition has the types its own text gives it, not those
 of its calls: without `: sbf`, `flip` would be a function of type `tau`, and the call
-`flip(i1[t])` a type error. A number over `bv[8]` stands in braces, `{ 1 }:bv[8]`: a bare
-`1` is the top of the type, all bits set, which is 255 there (see
+`flip(i1[t])` a type error. The number one over `bv[8]` stands in braces, `{ 1 }:bv[8]`: a
+bare `1` is the top of the type, all bits set, which is 255 there (see
 [`0` and `1` in bitvectors](#0-and-1-in-bitvectors)).
 
 ## Generate and compile a spec (`tau gen`, `tau codegen`, `tau compile`)
@@ -1292,6 +1292,11 @@ realizable G (o1[t] = i1[t+1]).
 
 Naming convention: `oN` (N = 1, 2, …) are output stream names; `iN` are input stream names.  The declaration of a stream decides whether it is system-controlled (output) or environment-controlled (input), whatever its name; a stream with no declaration takes its direction from its name: `this` and a name starting with a lower-case `i` are inputs, `u` and a name starting with a lower-case `o` are outputs, and any other undeclared name, such as `x1` or `O1`, is refused (see [Streams](#streams)).
 
+Any other name can be used once it is declared, as `lamp:sbf := out console`. It
+may start like an operator: where `Hot` is declared, `G Hot[t] = 1`, and `GHot[t] = 1`
+too, reads the stream `Hot`, and `G H ot[t] = 1`, with a space after the `H`, is the
+operator `H` over the stream `ot`.
+
 #### Finite traces (LTLf)
 
 `ltl-semantics finite` reads a temporal specification over finite traces, as
@@ -2105,12 +2110,15 @@ read one, and `TAU_CHARVAR=false` changes nothing. A bad value in a variable is
 an error, and tau exits with 1. A count above the largest value it holds is an
 error too, never a wrapped value. Zero is a value, not an absence. For every
 cap here it means unlimited, and for a timeout it means no limit, unless the
-text or the table says otherwise. Two variables belong to no option, both
+text or the table says otherwise. Three variables belong to no option, all
 hooks of the tests: `TAU_TEST_DATA_GAME_MAX_NODES` caps the node table of
 the data game (0, the default, leaves the table its own caps), and a value
 that is no count is an error too; `TAU_TEST_DATA_GAME_NO_FORMULAS=1` plays
 the data game on codes alone, so a game they leave undecided goes to the
-abstraction, and a value other than `0` or `1` is an error.
+abstraction, and a value other than `0` or `1` is an error;
+`TAU_TEST_DATA_GAME_TURNS=NODES,WORK,GROWTH` sets the first turns in which the
+data game tries codes and formulas and how the turns grow, and `0` plays none:
+it changes the time of an answer, never the answer.
 
 An algebra declares its own options, named `<ba>-<option>`. They exist when
 that algebra is in the pack. `qlt` declares the retired `qlt-t3-cap`
@@ -3583,19 +3591,30 @@ o1[2] := 255
 
 An input takes every form a formula takes, `{ 300 }`, `{ #x12c }`, each with
 or without its type, `{ 300 }:bv[24]`, and the bare `300`, `#x12c` and `#b101`
-besides. A formula takes a number in braces only: a bare `300` there is a syntax
-error that names the braced form. A type needs the braces in both, so
-`300:bv[24]` is refused. A value too wide for its stream is refused, never cut.
+besides. A formula takes a bare `300` too, but bits in braces only, `{ #x12c }`. An
+input with a type needs the braces, so `300:bv[24]` is refused there. A value too
+wide for its stream is refused, never cut.
 
 A bare `1` in the formula is still all ones: `G((i1[t]:bv[8] = 1) ?
 (o1[t]:bv[8] = {1}:bv[8]) : (o1[t]:bv[8] = {0}:bv[8]))` writes `{ 1 }` for the
 input `255` and `0` for the input `1`.
 
-Prefer braced constants (`{ #x01 }`, `{1}:bv[8]`) whenever a number is
-intended, and read a bare `1` in a printed formula as "all ones". Any other
-bare numeral is a syntax error: write `{255}:bv[8]`, not `255`. The
-saturating idioms below rely on this: `i1'` is `2^w - 1 - i1` because the
-complement is taken against the all-ones top.
+Tau warns about a bare `1` at `bv[n]`, `n > 1`, that stands where a number is
+likely meant: beside `+ - * / % << >> & | ^`, `min` or `max`, in an order, in a
+call, and in an equation with a term that is no Boolean combination, as in
+`x:bv[3] = 1` or `x >> 1`, a shift by 7. In `x | x' = 1` the top is meant and
+nothing is said. `0'` and `1:bv[3]` write all ones without the warning.
+
+Every other number needs no braces: `x + 5`, `255:bv[8]` and `10` are
+`x + {5}`, `{255}:bv[8]` and `{10}`. **Only the number one does**: `x + 2` adds two and
+`x + 1` adds `2^n - 1`, so write `x + {1}`, and read a bare `1` in a printed
+formula as "all ones". A number takes its type from what stands beside it, or as the
+argument of a call from the parameter, `f(2)` with `f(x:bv[8]) := x < 5`, as a constant
+in braces does, and is refused where nothing gives one: `n x = 5` asks for
+`5:bv[8]` or `x:bv[8]`. A product with a number needs its sign: `x y` is `x & y`, but
+`x 5` and `5x` are syntax errors, write `x & 5`, and `x5` is a variable. The
+saturating idioms below rely on the top: `i1'` is `2^w - 1 - i1` because the
+complement is taken against all ones.
 
 `min` and `max` are call-style builtins, defined for `bv[n]`, `int[n]` and
 `float[e,p]` only: using them on operands of any other type is a type-resolution
@@ -3639,7 +3658,8 @@ in two's complement. Its values are the bit vectors of `bv[n]`, read otherwise:
 the bits `1001` are 9 in `bv[4]` and -7 in `int[4]`.
 
 **Constants.** A decimal is the number, with a minus sign when it is negative,
-and must be in the range of the type: `{-8}:int[4]` to `{7}:int[4]`. Binary
+and must be in the range of the type: `{-8}:int[4]` to `{7}:int[4]`. From 2 on it
+needs no braces, `x:int[4] < 7`; a negative one does, as a term has no sign. Binary
 and hexadecimal digits are the bits: `{#b1111}:int[4]` is -1. `0` is the
 number 0. A bare `1` would be the top of the algebra, all ones, which is the
 number -1 here, so it is refused: write `{1}` for the number one and `{-1}`,
@@ -3720,7 +3740,8 @@ in force (below). `{inf}`, `{-inf}` and `{nan}` are the infinities and the NaN
 ("not a number") that the operations give. `{0x1.8p1}:f32` is a number in C's
 hexadecimal notation, here 3.0, and is refused when the type does not hold it
 exactly. `{#x3fc00000}:f32` gives the bits, here those of 1.5: every pattern can
-be written so. A decimal beyond the largest value is refused: write `{inf}`. `0`
+be written so. A decimal without sign and exponent needs no braces, `1.5:f32` or
+`x + 0.25`. A decimal beyond the largest value is refused: write `{inf}`. `0`
 is `+0.0`. A bare `1` would be all ones, a NaN, and is refused: write `{1.0}`. A
 value prints as the shortest decimal that reads back as itself, and a NaN other
 than `{nan}` as its bits.
@@ -5283,9 +5304,10 @@ not a Boolean algebra: its quantifiers are decided by qlt's own elimination
 (`qlt_omcat_qe`), not by the Boolean-algebra pipeline.
 
 A `qlt` value is one rational number.  A constant is a rational, for
-example `{1/2}:qlt`, or a name in braces.  A number is written in braces;
-only `0` and `1` are written bare, as the rationals 0 and 1 (`x:qlt < 1/2`
-is a syntax error):
+example `{1/2}:qlt`, or a name in braces.  A number, and a quotient of two,
+needs no braces: `x:qlt < 1/2`, `x = 5` and `x = 0.45`, and here `0` and `1` are
+the rationals 0 and 1.  A negative one and an exponent do, and under `overflow
+off` a quotient does too:
 
 ```
 { 1/3 }:qlt            # the rational 1/3
@@ -6679,19 +6701,19 @@ builtin bitvector operations (see [Bitvectors](#bitvectors)): a two-argument
 call `min(x, y)` or `max(x, y)` always denotes the builtin, never a
 user-defined function of the same name. The names of the other builtin
 operations on numbers, `neg` and `abs`, and `sqrt`, `floor`, `isnan` and the others of
-[Floating point](#floating-point), are not reserved: a function you define with
-such a name and as many arguments as the call has is what the call means, as in
-`neg(x:sbf):sbf := x'`, and the builtin is meant where there is none. A
-predicate of such a name, as in `neg(x) := x = 0`, is not found by a call yet;
-give it another name.
+[Floating point](#floating-point), are not reserved: a function or a predicate you
+define with such a name and as many arguments as the call has is what the call
+means, as in `neg(x:sbf):sbf := x'`, and the builtin is meant where there is none.
+As for any name, it may be defined after the definitions that call it, if the
+builtin takes the types they give it; otherwise they are refused until it is.
 The prefix temporal operator words `G`, `F`, `O`, `H`, `always`,
 `sometimes`, `once` and `historically` are reserved too: `G(p(x))` is the
 operator `G` over the formula `p(x)`, the same as `G (p(x))`, and a
 definition named by one of these words is refused. Only these exact words are
 reserved: a name that merely starts with one, such as `Ok`, `Above` or
-`alwaysOn`, is an ordinary name, and `Ok(1)` calls it. A stream is the
-exception: `Ok[t]` is read as the operator `O` over `k[t]`, so give a stream a
-name that starts with none of these words.
+`alwaysOn`, is an ordinary name, and `Ok(1)` calls it, in a term too, as
+`Ok(1) = 0`, where a function `Ok` is defined. In the same way `Ok[t]` is the
+stream `Ok` where that is declared, and else the operator `O` over `k[t]`.
 
 Tau keeps some stream names for its own outputs, and `run` and a stream
 definition refuse a specification that uses one: names starting with `w_`, `o__ltl_s`, `o__ltl_ms`, `o__ltl_ctr`, `o__zero_`, `_e` or `_f`,
@@ -7579,7 +7601,10 @@ replaced since no longer counts) and an ADT type. A stored formula (`%1`)
 keeps the types written in it. After `sat G o[t]:bv[1] = 0`,
 `sat G (o[t] != 0 && o[t] != 1)` reads `o` with the default type, as in a
 fresh session; after `o : bv[1] := out console` it reads `o` as `bv[1]`. A
-declaration without a type (`o := out console`) gives the stream none.
+declaration without a type (`o := out console`) gives the stream none. A
+stream read without a type by a later line is of the default type then, and Tau
+says so once when an earlier line had it with another one: `o1 is read as tau
+here; in an earlier command it was sbf`.
 
 ## **Memory related commands**
 

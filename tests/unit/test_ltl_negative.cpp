@@ -249,17 +249,13 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 		CHECK(hint.empty());
 	}
 
-	TEST_CASE("NEG-HINT-06: a bare bv numeral other than 0 and 1 is shown typed") {
-		auto hint = classify_parse_error<node<bas_pack>>("o1[t]:bv[8] = 255");
-		CHECK(hint == "a bitvector constant other than 0 and 1 is written "
-			"with its type: { 255 }:bv[8]");
-		CHECK(classify_parse_error<node<bas_pack>>("o1[t]:bv[8] = 1").find(
-			"bitvector constant") == std::string::npos);
-		// a legal 1 before it does not hide it
-		CHECK(classify_parse_error<node<bas_pack>>(
-			"sat o1[t]:bv[2] = 1 && o2[t]:bv[2] = 2")
-			== "a bitvector constant other than 0 and 1 is written "
-			"with its type: { 2 }:bv[2]");
+	TEST_CASE("NEG-HINT-06: a negative number is shown in braces") {
+		CHECK(classify_parse_error<node<bas_pack>>("o1[t]:int[8] = -5")
+			== "a negative number is written in braces: { -5 }:int[8]");
+		CHECK(classify_parse_error<node<bas_pack>>("o1[t]:f16 < - 2")
+			== "a negative number is written in braces: { -2.0 }:f16");
+		CHECK(classify_parse_error<node<bas_pack>>("o1[t]:int[8] = 5 5x")
+			.find("number") == std::string::npos);
 	}
 
 	TEST_CASE("NEG-HINT-07: an unclosed bracket is named, not the '.'") {
@@ -437,15 +433,6 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 			== "`sot` is not a command; did you mean `sat`?");
 		CHECK(classify_parse_error<node<bas_pack>>("sot x-y = 0 0")
 			== "`sot` is not a command; did you mean `sat`?");
-		// a bare numeral other than 0 and 1 where the parser stopped says
-		// how a constant is written; the digits that start a name do not
-		CHECK(classify_parse_error<node<bas_pack>>("normalize h(1, 2)",
-			{}, parse_failure{ 15 })
-			== "only 0 and 1 are written bare: another constant is "
-				"written in braces with its type, as { 2 }:bv[8]");
-		CHECK(classify_parse_error<node<bas_pack>>("normalize h(1, 2x)",
-			{}, parse_failure{ 15 }).find("written bare")
-			== std::string::npos);
 		// X or Y before parentheses is taken for an operator Tau lacks
 		CHECK(classify_parse_error<node<bas_pack>>(
 			"realizable G (i1[t]:sbf = 1 -> X (o1[t]:sbf = 1))", {},

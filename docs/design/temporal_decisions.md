@@ -139,6 +139,19 @@ runs only where it leaves a game open. One case keeps the abstraction in front:
 letters that are independent of each other, where it is exact too and much faster
 (a conjunction of `n` requests and answers took minutes from `n = 7` on).
 
+**Codes and formulas take turns.** A game that both forms of a region can hold is
+tried in turns: codes in a small table, formulas with a small budget of work, then
+both with four times as much, up to the table of full size. Each form is minutes
+slower than the other on some games (orders of many values fill any table, arbiters
+make formulas explode), and the formula does not tell beforehand which it is. The
+budgets count table nodes and formula sizes, not seconds, so that every machine
+takes the same way, and no answer depends on them: both forms are exact. Games with
+bitvector arithmetic have no such turns: there the work of a formula is done inside
+a solver, where it cannot be counted. The price is paid by a game that needs a large
+table: the smaller tables before it are begun anew each time, and with the formulas'
+turns between them cost about as much again (a delay of ten steps that the
+environment wins: 8 s in place of 4 s).
+
 **Every fixpoint ends, so there is no limit on rounds.** Over the streams of a
 formula and its constants there are only finitely many sets that formulas can
 define: a bitvector is finite; `sbf`, `tau`, `qint` and `hsb` are atomless Boolean

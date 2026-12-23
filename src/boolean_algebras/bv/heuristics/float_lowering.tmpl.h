@@ -716,6 +716,8 @@ std::string float_refusal(const tree<node>& o) {
 					+ named(type)
 				: "bits takes a floating-point value, and " + operand()
 					+ " is of type " + named(type);
+			if (to_float && !float_format<node>(to)) return "frombits needs "
+				"the format of its value: write it, as in `frombits(x):f32`";
 			if (ts::width(to) != ts::width(type)) return to_float
 				? named(to) + " has " + std::to_string(ts::width(to))
 					+ " bits, and " + operand() + " is of type " + named(type)

@@ -1452,10 +1452,13 @@ void repl_evaluator<BAs...>::reset_cmd() {
 	H_before_shift.clear();
 	H_relative.clear();
 	rr_defs.clear();
+	rr_texts_.clear();
 	rr_def_index.clear();
 	io_defs.clear();
 	type_defs.clear();
 	names = {};
+	earlier_stream_types_.clear();
+	told_stream_types_.clear();
 	opt.overflow_off = !overflow_on_by_default;
 	arith_overflow_off = opt.overflow_off;
 	opt.rounding = float_core::rounding::even;
@@ -2216,7 +2219,8 @@ void repl_evaluator<BAs...>::report_contradicted_type(tref typed) {
 	std::vector<written_type> written;
 	std::string option;
 	if (!cmd_text_.empty()) {
-		limited_reading text(cmd_text_);
+		const std::string marked = names_marked(cmd_text_);
+		limited_reading text(marked);
 		tau_parser::result parsed = parse_tau_text(text,
 			{ .start = tau::cli, .dynamic_ctx = &names });
 		if (parsed.found)
@@ -2691,6 +2695,7 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 			idx = it->second;
 	if (idx == rr_defs.size()) {
 		rr_defs.push_back(tau::geth(def));
+		rr_texts_.push_back(cmd_text_);
 		// hashed as a stored head is read back, so equal heads meet
 		rr_def_index.emplace(definition_head_hash<node>(
 			tau::get(def)[0].get()), idx);
@@ -2700,6 +2705,7 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 		// result kept for it would answer from the old one.
 		if (rr_defs[idx]->get() != def) tau::clear_caches();
 		rr_defs[idx] = tau::geth(def);
+		rr_texts_[idx] = cmd_text_;
 	}
 	formals_guard.stored = true;
 	out << "[" << idx + 1 << "] " << tau::get(rr_defs[idx]->get()).to_str() << "\n";
@@ -2708,6 +2714,32 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 	htref head = rrt | tt::first | tt::handle;
 	htref body = rrt | tt::second | tt::handle;
 	if (head) definitions<node>::instance().add(head, body);
+	read_again_for(idx);
+}
+
+/** @internal @copydoc repl_evaluator::read_again_for @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+void repl_evaluator<BAs...>::read_again_for(size_t defined) {
+	const tref head = unwrap_to_ref<node>(
+		tau::get(rr_defs[defined]->get())[0].get());
+	if (!head) return;
+	const auto sig = get_rr_sig<node>(head);
+	const std::string name = rr_dict_name(sig.name);
+	// a call of any other name was left as a call, which finds the definition
+	if (!needs_definition_first(name)) return;
+	bool changed = false;
+	for (size_t i = 0; i < rr_defs.size(); ++i) {
+		if (i == defined || !definition_calls(rr_texts_[i], name,
+			sig.arg_arity)) continue;
+		auto again = tau_api::get_definition(rr_texts_[i]);
+		if (again.has_value() && again.value()) {
+			rr_defs[i] = tau::geth(again.value());
+			changed = true;
+		} else out << "[" << i + 1 << "] was typed before " << name
+			<< " and does not call it: define it again\n";
+	}
+	if (changed) tau::clear_caches();
 }
 
 /** @internal @copydoc repl_evaluator::def_list_cmd @endinternal */
@@ -3065,7 +3097,8 @@ void repl_evaluator<BAs...>::collect_constant_history_refs(tref n,
 	const auto loc = tau_parser::tree::get(text_of).get_location();
 	const std::string inner = src.substr(loc[0], loc[1] - loc[0]);
 	if (inner.find('%') == std::string::npos) return;
-	limited_reading text(inner);
+	const std::string marked = names_marked(inner);
+	limited_reading text(marked);
 	tau_parser::result parsed = parse_tau_text(text,
 		{ .dynamic_ctx = &names });
 	if (!parsed.found) return; // the constant's parser reports it
@@ -3080,13 +3113,23 @@ void repl_evaluator<BAs...>::collect_constant_history_refs(tref n,
 	collect_constant_history_refs(*shaped, inner, offset + loc[0], out);
 }
 
+/** @internal @copydoc repl_evaluator::names_marked @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+std::string repl_evaluator<BAs...>::names_marked(const std::string& text) {
+	auto& defs = definitions<node>::instance();
+	return with_names_marked<node>(text, defs.get_io_context(),
+		defs.get_definition_heads());
+}
+
 /** @internal @copydoc repl_evaluator::expand_formula_history_refs @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
 std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 	const std::string& src, size_t start)
 {
-	limited_reading text(src);
+	const std::string marked = names_marked(src);
+	limited_reading text(marked);
 	tau_parser::result parsed = parse_tau_text(text,
 		{ .start = start, .dynamic_ctx = &names });
 	if (!parsed.found) return src; // make_cli reports it
@@ -3425,7 +3468,8 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 		explicit planned_scope(bool on) { arith_planned_run = on; }
 		~planned_scope() { arith_planned_run = saved; }
 	} planned(run_mode_.has_value());
-	limited_reading text(filt, deadline_due(reading_deadline_));
+	const std::string marked = names_marked(filt);
+	limited_reading text(marked, deadline_due(reading_deadline_));
 	tau_parser::result result = parse_tau_text(text,
 		{ .start = tau::cli, .dynamic_ctx = &names });
 	// a line read past the time limit runs none of its commands
@@ -3437,8 +3481,8 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 		return r;
 	}
 	if (!result.found) {
-		auto msg = result.parse_error
-			.to_str(tau_parser::error::info_lvl::INFO_BASIC);
+		auto msg = unmarked(result.parse_error
+			.to_str(tau_parser::error::info_lvl::INFO_BASIC));
 		// a command that ends too early waits for its next line, unless
 		// no line follows
 		if (whole_input_ || !result.parse_error.at_eof())
@@ -4454,6 +4498,7 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 				std::min(time_limit_param, time_limit_max))))
 		: std::nullopt;
 	const std::string& filt = src;
+	const std::string marked = names_marked(filt);
 	std::optional<limited_reading> filt_text;
 	std::vector<std::array<size_t, 2>> refs, commands;
 	// A command that is refused, when it is read, typed or run, or that
@@ -4462,7 +4507,7 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 	if (filt.find('%') != std::string::npos
 		|| filt.find('.') < filt.find_last_not_of(" \t\r\n"))
 	{
-		filt_text.emplace(filt, deadline_due(reading_deadline_));
+		filt_text.emplace(marked, deadline_due(reading_deadline_));
 		auto parsed = parse_tau_text(*filt_text,
 			{ .start = tau::cli, .dynamic_ctx = &names });
 		// a line read past the limit is answered by make_cli, whose
@@ -4630,6 +4675,7 @@ int repl_evaluator<BAs...>::run_commands(const std::string& src,
 					add_stream_names((cmd | tt::only_child).value(),
 						before.kept);
 		}
+		note_streams_read_as_default(cli, src, before.kept);
 		// the sum of the lengths, once for the line, not once per command
 		const long double total = reading_total(lengths, commands.size());
 		for (size_t i = 0; i < commands.size(); ++i) {
@@ -4718,6 +4764,85 @@ const std::vector<std::string>& repl_evaluator<BAs...>::stored_stream_names(
 	slot.first = d;
 	slot.second.assign(names.begin(), names.end());
 	return slot.second;
+}
+
+/// The first place of the stream @p name in the text @p src, with its index,
+/// as in `o1[t-1]`; empty when the text writes a type for the stream
+/// somewhere (`o1[0]:sbf`) or does not name it.
+inline std::string stream_written_without_type(const std::string& src,
+	const std::string& name)
+{
+	auto word = [](char c) {
+		return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+	auto space = [](char c) {
+		return std::isspace(static_cast<unsigned char>(c)) != 0; };
+	std::string first;
+	for (size_t at = src.find(name); at != std::string::npos;
+		at = src.find(name, at + 1))
+	{
+		size_t end = at + name.size();
+		if ((at && word(src[at - 1]))
+			|| (end < src.size() && word(src[end]))) continue;
+		if (end < src.size() && src[end] == '[') {
+			end = src.find(']', end);
+			if (end == std::string::npos) break;
+			++end;
+		}
+		size_t next = end;
+		while (next < src.size() && space(src[next])) ++next;
+		if (next < src.size() && src[next] == ':'
+			&& (next + 1 == src.size() || src[next + 1] != '='))
+				return {};
+		if (first.empty()) first = src.substr(at, end - at);
+	}
+	return first;
+}
+
+/** @internal @copydoc repl_evaluator::note_streams_read_as_default @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+void repl_evaluator<BAs...>::note_streams_read_as_default(tref cli,
+	const std::string& src, const std::set<std::string>& kept)
+{
+	if (!cli) return;
+	std::map<std::string, size_t> types;
+	auto collect = [&](tref v) {
+		const auto& t = tau::get(v);
+		if (t.is(tau::variable) && is_io_var<node>(v) && t.get_ba_type()
+			&& !is_untyped<node>(t.get_ba_type()))
+				types.emplace(get_var_name<node>(v), t.get_ba_type());
+		return true;
+	};
+	pre_order<node>(cli).visit(collect);
+	if (types.empty()) return;
+	std::set<std::string> session = kept;
+	for (const auto* defs : { &io_defs, &rr_defs })
+		for (const htref& d : *defs)
+			for (const auto& n : stored_stream_names(d)) session.insert(n);
+	const size_t standard = default_type_id<node>();
+	for (const auto& [name, type] : types) {
+		if (is_reserved_stream_name(name) || session.contains(name)
+			|| session.contains(name.substr(0, name.find('.')))) continue;
+		if (type != standard) {
+			earlier_stream_types_[name] = type;
+			continue;
+		}
+		const auto had = earlier_stream_types_.find(name);
+		if (had == earlier_stream_types_.end()
+			|| told_stream_types_.contains(name)) continue;
+		const std::string written = stream_written_without_type(src, name);
+		if (written.empty()) continue;
+		auto name_of = [](size_t id) {
+			std::string s = ba_types<node>::name_or_invalid(id);
+			if (!s.empty() && s.front() == ':') s.erase(0, 1);
+			return s;
+		};
+		const std::string was = name_of(had->second);
+		told_stream_types_.insert(name);
+		print_warning(name + " is read as " + name_of(standard)
+			+ " here; in an earlier command it was " + was + " (declare it "
+			"once, or write " + written + ":" + was + ")");
+	}
 }
 
 /** @internal @copydoc repl_evaluator::forget_inferred_stream_types @endinternal */

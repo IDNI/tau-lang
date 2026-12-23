@@ -177,7 +177,8 @@ TEST_SUITE("capability concepts name what each descriptor declares") {
 		static_assert(ba_has_print_value<N, bv> && !ba_has_print_value<N, sbf_ba>);
 		static_assert(ba_has_type_tree_for<N, bv>);
 		static_assert(ba_has_other_families<N, bv> && !ba_has_other_families<N, sbf_ba>);
-		static_assert(ba_has_ends_order<N, bv> && ba_has_bare_one_refusal<N, bv>);
+		static_assert(ba_has_ends_order<N, bv> && ba_has_bare_one_refusal<N, bv>
+			&& ba_has_bare_one_note<N, bv>);
 		static_assert(ba_has_print_typed_constant<N, bv> && ba_has_lower_readings<N, bv>);
 		static_assert(ba_arith_ops_v<N, bv> && !ba_arith_ops_v<N, sbf_ba>);
 		static_assert(ba_can_host_bool_v<N, bv> && ba_can_host_bool_v<N, sbf_ba>);

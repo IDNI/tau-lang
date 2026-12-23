@@ -687,6 +687,18 @@ concept ba_has_bare_one_refusal = ba_has_descriptor_v<Node, BA>
 			-> std::convertible_to<std::string>; };
 
 /**
+ * @brief A type of @p BA whose values are read as numbers and whose top, a
+ * bare `1`, is not the number one: `bare_one_note(ba_type)` gives the warning
+ * for a `1` written where a number is meant, empty where the two are one
+ * value. Optional. In `bv[n]` the top is 2^n - 1.
+ */
+template <typename Node, typename BA>
+concept ba_has_bare_one_note = ba_has_descriptor_v<Node, BA>
+	&& requires(size_t t) {
+		{ ba_descriptor<BA, Node>::bare_one_note(t) }
+			-> std::convertible_to<std::string>; };
+
+/**
  * @brief Whether the bottom and the top of a type of @p BA are the ends of
  * its order `<`: `ends_order(ba_type)`. Optional; absent means they are. In
  * `int[n]` the bottom is 0 and the top is -1, and neither is an end.

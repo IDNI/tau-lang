@@ -263,7 +263,7 @@ inline std::string trailing_operator(const std::string& text) {
  * (scan_live_text: comments, quoted strings and `{ constants }` hold no Tau
  * syntax) and, when the parser's report is passed, of the place where the
  * parser gave up; otherwise the result is empty. The checks, in order,
- * first match wins: a bare numeral other than 0 and 1 beside a bitvector
+ * first match wins: a negative number beside a signed or floating-point
  * operand, a first word one edit away from a REPL command and followed by an
  * argument (`sta T.`), a bracket that is not closed (the parser stopped at
  * the end) or closes nothing (the parser stopped at it), input that ends
@@ -293,9 +293,10 @@ inline std::string classify_parse_error(const std::string& formula,
 	using parse_hint_detail::trailing_operator;
 	static const std::regex re_type_ann(R"([\]\}a-zA-Z0-9]:\s*[a-zA-Z]\w*)");
 	static const std::regex re_type_extract(R"(:(\w+))");
-	// a bv operand beside a bare numeral, as in `o1[t]:bv[8] = 255`
-	static const std::regex re_bare_bv_numeral(
-		R"(:\s*bv\s*\[\s*(\d+)\s*\]\s*(?:!?=|!?<=?|!?>=?|[-+*/%])\s*(\d+)\b)");
+	// a negative number beside int[n] or a floating-point type
+	static const std::regex re_negative_number(
+		R"(:\s*(int\s*\[\s*\d+\s*\]|f16|f32|f64|f128|float\s*\[\s*\d+\s*,\s*\d+\s*\]))"
+		R"(\s*(?:!?=|!?<=?|!?>=?|[-+*/%])\s*-\s*(\d+(?:\.\d+)?))");
 
 	// The input as the grammar reads it: the text of comments, strings and
 	// constants is blank, so a `#` or a bracket inside a constant is no
@@ -320,17 +321,16 @@ inline std::string classify_parse_error(const std::string& formula,
 	const bool at_end = !located || stop >= formula.size()
 		|| live.text.find_first_not_of(" \t\r\n", stop) == std::string::npos;
 
-	// Only 0 and 1 are numerals of every algebra; another bv constant is
-	// written with its type.
-	if (regex_ok) for (auto it = std::sregex_iterator(code.begin(),
-		code.end(), re_bare_bv_numeral);
-		it != std::sregex_iterator(); ++it)
-	{
-		const std::string n = (*it)[2].str();
-		if (n != "0" && n != "1")
-			return "a bitvector constant other than 0 and 1 is "
-				"written with its type: { " + n + " }:bv["
-				+ (*it)[1].str() + "]";
+	// a term has no sign: `x -3` is a difference
+	std::smatch negative;
+	if (regex_ok && std::regex_search(code, negative, re_negative_number)) {
+		std::string type = negative[1].str(), n = negative[2].str();
+		std::erase_if(type, [](char c) {
+			return std::isspace(static_cast<unsigned char>(c)); });
+		if (!type.starts_with("int") && n.find('.') == std::string::npos)
+			n += ".0";
+		return "a negative number is written in braces: { -" + n + " }:"
+			+ type;
 	}
 
 	// A misspelled command: the first word is one edit away from a command
@@ -397,29 +397,6 @@ inline std::string classify_parse_error(const std::string& formula,
 				: "Y is not an operator: the value of a stream at the "
 					"previous step is a lookback such as o1[t-1]";
 		}
-	}
-
-	// A bare numeral other than 0 and 1 where the parser stopped (after the
-	// misspelled command: `sot ltl-timeout 30` asks for `set`), with no
-	// bitvector operand beside it to give its type (a call's argument, as
-	// in `h(1, 2)`): only 0 and 1 are numerals of every algebra. Digits
-	// inside a name (`x2`, `2x`) are no numeral.
-	if (located && !at_end && stop < live.text.size()
-		&& std::isdigit(static_cast<unsigned char>(live.text[stop])))
-	{
-		size_t e = stop;
-		while (e < live.text.size() && std::isdigit(
-			static_cast<unsigned char>(live.text[e]))) ++e;
-		auto word_char = [](char c) {
-			return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
-		};
-		const std::string n = live.text.substr(stop, e - stop);
-		if ((stop == 0 || !word_char(live.text[stop - 1]))
-			&& (e >= live.text.size() || !word_char(live.text[e]))
-			&& n != "0" && n != "1")
-				return "only 0 and 1 are written bare: another constant "
-					"is written in braces with its type, as { " + n
-					+ " }:bv[8]";
 	}
 
 	// A bracket that is not closed, or that closes nothing: the parser
