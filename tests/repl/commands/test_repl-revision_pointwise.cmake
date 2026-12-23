@@ -1379,6 +1379,11 @@ add_multiline_repl_test(revision_pointwise-update_of_its_first_step_that_looks_b
 	"${_short_values}"
 	STDIN "${_short_run}\\nF\\np() := ${_short_body}. p()\\nF\\nF\\nF\\nq\\nq\\n"
 	FAIL_REGEX "Error|no update was performed|Assertion|Aborted" REQUIRES bv)
+# in both operands of a union
+add_multiline_repl_test(revision_pointwise-update_of_its_first_step_that_looks_back_in_a_union
+	"${_short_values}"
+	STDIN "${_short_run}\\nF\\n{ ${_short_body} }:tau | { ${_short_body} && G (o7[t]:bv[1] = 1) }:tau\\nF\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "Error|no update was performed|Assertion|Aborted" REQUIRES bv)
 # `once` in the body of a definition that an operand of a union calls: i2 was 1 at
 # step 0 only, which the update, from step 1 on, reads in the run.
 add_multiline_repl_test(revision_pointwise-update_whose_operand_calls_once

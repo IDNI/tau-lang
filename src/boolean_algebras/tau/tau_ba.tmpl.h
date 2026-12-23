@@ -350,12 +350,25 @@ static bool reads_steps_before(const tau_ba<BAs...>& x) {
 // specification it is met by every program, since a clause starts at its deepest
 // lookback. As an update it reads the steps of the run before it, and asks o1 at
 // the step it takes effect at. So such a value is read by its normalization alone
-// too (read_with_run), or the update would be T and do nothing.
+// too (read_with_run), or the update would be T and do nothing. An expression does
+// so when one of its literals does: that operand would be T, and with it a union.
 template <typename... BAs>
 static bool asks_before_its_lookback(const tau_ba<BAs...>& x) {
 	using node = typename tau_ba<BAs...>::node;
 	using tau = tree<node>;
-	if (!x.nso_rr.main || is_expression(x)) return false;
+	if (!x.nso_rr.main) return false;
+	if (is_expression(x)) {
+		for (tref c : tau::get(element_term_tree(x)).select_all(
+			[](tref n) { return tau::get(n).is_ba_constant(); }))
+		{
+			const auto& tc = tau::get(c);
+			if (!is_spec_type<node>(tc.get_ba_type())) continue;
+			auto cst = tc.get_ba_constant();
+			if (auto* e = std::get_if<tau_ba<BAs...>>(&cst);
+				e && asks_before_its_lookback(*e)) return true;
+		}
+		return false;
+	}
 	const auto& main = tau::get(expanded_main(x));
 	if (main.equals_T() || !main.find_top(is<node, tau::constraint>))
 		return false;

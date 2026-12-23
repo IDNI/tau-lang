@@ -142,7 +142,8 @@ An update written at step s holds from step s+1, which is its own step 0.
   met by every program, since a clause starts at its deepest lookback, so the value
   of `u` would be T. A value that flows into the update stream and is T only for
   that reason is kept as its normal form (`asks_before_its_lookback`). A definition it
-  calls is read with its body: `p()` is the update its body is.
+  calls is read with its body: `p()` is the update its body is. A union, a complement or
+  a symmetric difference is kept so when one of its operands is.
 - A read of a step that does not exist (before step 0, or of a stream the run did not
   have) follows the rule of [time.md](time.md): refused when the update depends on it.
 - The run keeps 32 past steps (`revision-history-steps`), so memory stays bounded. An
