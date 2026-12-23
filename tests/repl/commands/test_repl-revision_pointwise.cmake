@@ -1344,3 +1344,72 @@ add_multiline_repl_test(revision_pointwise-reads_back_differently_same_output
 	STDIN "run 4 steps G (([t = 0] -> u[t] = ({ G (o3[t]:bv[1] = 1) }:tau | { G ([t > 0] -> o3[t]:bv[1] = o3[t-1]:bv[1]) }:tau)) && ([t > 0] -> u[t] = 0)) && G (o9[t]:bv[1] = i2[t]:bv[1])\\n1\\n1\\n0\\n1\\nq\\nq\\n"
 	FAIL_REGEX "o3\\[1\\] := 1\n.*o3\\[[23]\\] := 0|o3\\[1\\] := 0\n.*o3\\[[23]\\] := 1|Error|no update was performed|Assertion|Aborted"
 	REQUIRES bv)
+
+# --- a rule with a name beside one that reads ahead --------------------------
+# o5 follows i2, which is 1 at the steps 0 and 1, and the update, accepted at step
+# 0, keeps it from its second step on: o5 is 1 at every step. The rules hide behind
+# a name, a call or a stored entry here, and the question whether each keeps its
+# step is asked once they are written in place. Asked before, o5 was moved one step
+# back, and was 0 from step 1 on, against the rule and the update.
+# behind_a_name(<name> <definitions> <specification>)
+set(_o5_follows "G (o5[t]:bv[1] = i2[t]:bv[1])")
+set(_o7_ahead "G (o7[t+1]:bv[1] = i2[t]:bv[1])")
+set(_o9_keeps "G ([t > 0] -> o9[t]:bv[1] = o9[t-1]:bv[1])")
+set(_u_takes "G (u[t]:tau = i0[t]:tau)")
+set(_o5_kept "G ([t > 0] -> o5[t]:bv[1] = o5[t-1]:bv[1])\\n1\\nF\\n1\\nF\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\n")
+set(_o5_is_1 "o5\\[0\\] := 1\n.*o5\\[1\\] := 1\n.*o5\\[2\\] := 1\n.*o5\\[3\\] := 1\n.*o5\\[4\\] := 1\n")
+function(behind_a_name name definitions specification)
+	add_multiline_repl_test(revision_pointwise-behind_a_name_${name}
+		"${_o5_is_1}"
+		STDIN "${definitions}\\nrun 5 steps ${specification}\\n${_o5_kept}"
+		FAIL_REGEX "o5\\[[0-4]\\] := 0|o3\\[0\\] := 0|no update was performed|not supported|Error|Assertion|Aborted"
+		REQUIRES bv)
+endfunction()
+# CONTROL: the rule typed in place
+behind_a_name(in_place "nothing() := T"
+	"${_u_takes} && ${_o5_follows} && ${_o7_ahead}")
+behind_a_name(a_rule "r() := ${_o5_follows}"
+	"${_u_takes} && r() && ${_o7_ahead}")
+behind_a_name(all_rules
+	"rules() := ${_u_takes} && ${_o5_follows} && ${_o7_ahead}" "rules()")
+behind_a_name(names_in_a_name
+	"r() := ${_o5_follows}\\nahead() := ${_o7_ahead}\\nrules() := r() && ahead() && ${_u_takes}"
+	"rules()")
+behind_a_name(a_helper
+	"same(x:bv[1], y:bv[1]) := x = y"
+	"${_u_takes} && G same(o5[t]:bv[1], i2[t]:bv[1]) && ${_o7_ahead}")
+# a rule named before its streams had a type
+behind_a_name(an_untyped_rule "r() := G (o5[t] = i2[t])"
+	"${_u_takes} && r() && ${_o7_ahead}")
+behind_a_name(an_untyped_rule_in_a_name
+	"r() := G (o5[t] = i2[t])\\nrules() := ${_u_takes} && ${_o7_ahead} && r()"
+	"rules()")
+# a condition on the first step beside the rules, in place and with a name: o3 is 1
+# at step 0
+behind_a_name(a_rule_and_a_start_condition "r() := ${_o5_follows}"
+	"${_u_takes} && r() && ${_o7_ahead} && o3[0]:bv[1] = 1")
+behind_a_name(a_named_start_condition "s() := o3[0]:bv[1] = 1"
+	"${_u_takes} && ${_o5_follows} && ${_o7_ahead} && s()")
+# a call that has nothing to do with the rule of o5: one of a recurrence, also with
+# a third rule that looks back, and one whose head repeats a parameter
+set(_o6_is_0 "w[n](x:bv[1]) := w[n-1](x)\\nw[0](x:bv[1]) := x = 0")
+behind_a_name(a_recurrence "${_o6_is_0}"
+	"${_u_takes} && ${_o5_follows} && G w[2](o6[t]:bv[1]) && ${_o7_ahead}")
+behind_a_name(a_recurrence_and_a_look_back "${_o6_is_0}"
+	"${_u_takes} && ${_o5_follows} && ${_o9_keeps} && G w[2](o6[t]:bv[1]) && ${_o7_ahead}")
+behind_a_name(a_repeated_parameter
+	"h(x:bv[1], x:bv[1]) := T\\nh(x:bv[1], y:bv[1]) := x = y"
+	"${_u_takes} && ${_o5_follows} && G h(o6[t]:bv[1] & o6[t]:bv[1], o6[t]:bv[1]) && ${_o7_ahead}")
+# the recurrence itself is kept: o6 is 0
+add_multiline_repl_test(revision_pointwise-behind_a_name_a_recurrence_is_kept
+	"o6\\[0\\] := 0\n.*o6\\[1\\] := 0\n"
+	STDIN "${_o6_is_0}\\nrun 2 steps ${_u_takes} && G w[2](o6[t]:bv[1]) && ${_o7_ahead}\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+	FAIL_REGEX "o6\\[[0-1]\\] := 1|not supported|Error|Assertion|Aborted" REQUIRES bv)
+# no name at all: the rules are typed first and run as the entry they were stored in
+behind_a_name(a_stored_entry
+	"${_u_takes} && ${_o5_follows} && ${_o7_ahead}" "%1")
+# and in a file: say follows ask
+add_raw_repl_test(revision_pointwise-behind_a_name_in_a_file
+	"d=$(mktemp -d) && printf 'change : tau := in console.\\nask : bv[1] := in console.\\nsay : bv[1] := out console.\\nlate : bv[1] := out console.\\nr() := G (say[t] = ask[t]).\\nG (u[t]:tau = change[t]) && r() && G (late[t+1] = ask[t]).\\n' > $d/s.tau && printf '1\\nG ([t > 0] -> say[t]:bv[1] = say[t-1]:bv[1])\\n1\\nF\\n0\\nF\\n' | ${TAU_RUN} --quit $d/s.tau; rm -rf $d"
+	"say\\[0\\] *:= 1.*say\\[1\\] *:= 1.*say\\[2\\] *:= 1"
+	FAIL_REGEX "say\\[[0-2]\\] *:= 0|no update was performed|not supported|rror|Assertion" REQUIRES hostfs bv)

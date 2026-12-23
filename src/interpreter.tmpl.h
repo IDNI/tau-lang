@@ -17290,7 +17290,7 @@ result<interpreter<node>> run(tref form, const io_context<node>& ctx,
 		&& (tau::get(form).is(tau::wff) || tau::get(form).is(tau::bf))
 		&& tau::get(form).find_top(is<node, tau::ref>))
 	{
-		TAU_TRY_OR(form, nso_rr_apply<node>(rr<node>(registered,
+		TAU_TRY_OR(form, nso_rr_apply_to_run<node>(rr<node>(registered,
 				tau::geth(form))),
 			code::internal_error, "Failed to apply definitions");
 	}

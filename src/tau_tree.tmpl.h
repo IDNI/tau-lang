@@ -625,6 +625,17 @@ template <NodeType node>
 result<tref> shift_forward_references(tref fm);
 
 /**
+ * @brief The formula @p fm of a run, started at step 0, with its always
+ * statements delayed one by one where updates need it, and started again, since
+ * a delayed statement reads back. A shared delay makes a rule beside one that
+ * reads ahead speak of a step already played, and an update at that step takes
+ * it away. @p fm itself when it takes no updates (it has no stream `u`), reads
+ * nothing ahead or still holds a call.
+ */
+template <NodeType node>
+result<tref> keep_rule_steps_for_updates(tref fm);
+
+/**
  * @brief The formula @p fm, which a decision or a run takes over infinite
  * traces, with every statement started at step 0, as
  * shift_forward_references starts a formula a command written on its line

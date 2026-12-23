@@ -6218,6 +6218,18 @@ result<tref> start_reads_at_zero(tref fm,
 	return zero_start_statements<node>(fm, K, false, mark);
 }
 
+/** @internal @copydoc keep_rule_steps_for_updates @endinternal */
+template <NodeType node>
+result<tref> keep_rule_steps_for_updates(tref fm) {
+	using tau = tree<node>;
+	result<tref> r;
+	if (!fm || !tau::get(fm).is(tau::wff)) return r.with_value(fm);
+	tref alone = delay_alone_for_updates<node>(fm);
+	if (alone == fm) return r.with_value(fm);
+	// no call is left in it: with one it would be fm
+	return start_reads_at_zero<node>(alone, {});
+}
+
 /** @internal @copydoc start_at_step_zero @endinternal */
 template <NodeType node>
 result<tref> start_at_step_zero(tref fm) {
@@ -6511,13 +6523,13 @@ result<tref> shift_forward_references(tref fm) {
 		if (zero.contains(w)) {
 			TAU_TRY(z, start_reads_at_zero<node>(w, stated,
 				marked.contains(w)));
-			if (!marked.contains(w))
-				if (tref alone = delay_alone_for_updates<node>(w);
-					alone != w)
-				{
-					TAU_TRY(z, start_reads_at_zero<node>(
-						alone, stated));
-				}
+			if (!marked.contains(w)) {
+				// A formula with a call is asked again once its
+				// calls are expanded (nso_rr_apply_to_run).
+				TAU_TRY(tref alone,
+					keep_rule_steps_for_updates<node>(w));
+				if (alone != w) z = alone;
+			}
 		}
 		// A command line leaves a definition as written: the command
 		// that calls it shifts it with the formula it is expanded in.

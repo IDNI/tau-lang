@@ -4696,7 +4696,7 @@ result<tref> run_normal_form(const rr<node>& nso_rr,
 	bool every_definition = false)
 {
 	result<tref> r;
-	TAU_TRY_OR(tref applied, nso_rr_apply<node>(nso_rr),
+	TAU_TRY_OR(tref applied, nso_rr_apply_to_run<node>(nso_rr),
 		code::internal_error, "Failed to apply definitions");
 	// The callers check the specification as written; this is the check
 	// of what is run.
