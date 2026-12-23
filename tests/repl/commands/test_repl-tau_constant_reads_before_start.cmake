@@ -837,3 +837,17 @@ set(_always_holds "((always o3[t]:bv[1] = o3[t-1]:bv[1]) || (sometimes o3[t]:bv[
 same_statement_test(one_by_parts_1 "valid { ${_starts_zero} && ${_always_holds} }:tau = 1" F T)
 same_statement_test(one_by_parts_2 "valid { ${_always_holds} && ${_starts_zero} }:tau = 1" F T)
 same_statement_test(one_by_parts_holds "valid { ${_always_holds} }:tau = 1" T F)
+
+# Unions and intersections compared by which statement is below which, in either
+# direction, also with a statement that stands on both sides.
+set(_p1 "(always (o1[t-1]:bv[1] = 1 || o2[t]:bv[1] = 1))")
+set(_q1 "(sometimes o1[t]:bv[1] = o1[t-1]:bv[1])")
+set(_p2 "(always (o3[t-1]:bv[1] = 1 || o4[t]:bv[1] = 1))")
+set(_q2 "(sometimes o3[t]:bv[1] = o3[t-1]:bv[1])")
+set(_p1_less "(always (o1[t-1]:bv[1] = 1))")
+same_statement_test(letters_shared
+	"valid {(${_p1_less} || ${_q1}) && ${_p2}}:tau <= {(${_p2} && ${_p1}) || (${_q1} && ${_p2})}:tau" T F)
+same_statement_test(letters_shared_not
+	"valid {(${_p1} || ${_q1}) && ${_p2}}:tau <= {(${_p2} && ${_p1_less}) || (${_q1} && ${_p2})}:tau" F T)
+same_statement_test(letters_a_case_missing
+	"valid {(${_p1} || ${_q1}) && (${_p2} || ${_q2})}:tau <= {(${_p1} && ${_p2}) || (${_p1} && ${_q2}) || (${_q1} && ${_p2})}:tau" F T)

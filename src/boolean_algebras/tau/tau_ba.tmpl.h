@@ -3902,6 +3902,59 @@ static bool is_statement_below(tref x, tref y, statement_comparison& state) {
 			return one_below(a, b); }); });
 }
 
+// Whether @p x is below @p y, as is_statement_below, for unions and
+// intersections of statements: each statement is a letter, and x is below y when
+// that follows from which letter of x is below which letter of y. Distributing
+// asks for every case of the unions of x against every alternative of y, 64 for
+// three unions of two against their eight intersections; here each pair of
+// letters is asked once, 36 of them. What takes two statements of x together to
+// give one of y is left to is_statement_below.
+template <NodeType node>
+static bool is_combination_below(tref x, tref y, statement_comparison& state) {
+	using tau = tree<node>;
+	constexpr size_t most = 12; // letters of a side
+	data_bdd bdd{ size_t{1} << 14 };
+	trefs letters;
+	std::set<size_t> used; // the letters of the side read
+	bool combined = false, bare = false;
+	auto read = [&](auto& self, tref f) -> data_bdd::id {
+		const auto& t = tau::get(f);
+		if (t.child_is(tau::wff_parenthesis)) return self(self, t[0].first());
+		if (t.child_is(tau::wff_and) || t.child_is(tau::wff_or)) {
+			combined = true;
+			const bool all = t.child_is(tau::wff_and);
+			const auto a = self(self, t[0].first());
+			const auto b = self(self, t[0].second());
+			return all ? bdd.conj(a, b) : bdd.disj(a, b);
+		}
+		// asked at every step as a whole, or beside others not so
+		bare = bare || !t.find_top(is_temporal_quantifier<node>);
+		size_t i = 0;
+		while (i < letters.size() && !tau::subtree_equals(letters[i], f)) ++i;
+		if (i == letters.size()) letters.push_back(f);
+		used.insert(i);
+		return bdd.var((uint32_t)i);
+	};
+	const auto a = read(read, x);
+	const auto of_x = std::exchange(used, {});
+	const auto b = read(read, y);
+	if (!combined || bare || of_x.size() > most || used.size() > most
+		|| bdd.full) return false;
+	// both sides grow with their letters, so these relations are enough
+	auto open = bdd.conj(a, bdd.neg(b));
+	for (size_t i : of_x)
+		for (size_t j : used) {
+			if (i == j || open == data_bdd::F) continue;
+			statement_comparison one{ .steps = 4 };
+			if (is_statement_below<node>(letters[i], letters[j], one))
+				open = bdd.conj(open, bdd.disj(
+					bdd.neg(bdd.var((uint32_t)i)),
+					bdd.var((uint32_t)j)));
+			state.undecided = state.undecided || one.undecided;
+		}
+	return !bdd.full && open == data_bdd::F;
+}
+
 // The formula a literal is compared by over infinite traces, none for one with
 // definitions. @p open when it reads a value before step 0 that decides what
 // it asks there.
@@ -4038,8 +4091,10 @@ struct term_function {
 			const auto& b = statements[i];
 			if (!b.fm || !(a.open || b.open)) continue;
 			statement_comparison above, under;
-			const bool up = is_statement_below<node>(b.fm, a.fm, above);
-			const bool down = is_statement_below<node>(a.fm, b.fm, under);
+			const bool up = is_combination_below<node>(b.fm, a.fm, above)
+				|| is_statement_below<node>(b.fm, a.fm, above);
+			const bool down = is_combination_below<node>(a.fm, b.fm, under)
+				|| is_statement_below<node>(a.fm, b.fm, under);
 			undecided = undecided || above.undecided || under.undecided;
 			if (up && down) return { s.bdd.var((uint32_t)i), 1 };
 			if (up) pairs.emplace_back(i, n);
