@@ -1344,6 +1344,50 @@ TEST_SUITE("second order") {
 		eliminator e(g);
 		CHECK(e.eliminate_all(g.all({ f }, g.ex({ h }, g.all({ x, y }, le)))) == g.T());
 	}
+	TEST_CASE("one subformula below two quantifiers has a witness for each") {
+		// ex f (f(0) = 0 && ex z (z <= a && d(z)) && ex z (z <= a' && d(z))),
+		// d(z) = ex y (y <= z && ex x (x <= y && f(x) != 0)): f(x) = x
+		for (bool no_atoms : { false, true }) {
+			mask_constants c(2, false, no_atoms);
+			ir g(c);
+			const vid f = g.new_fn("f", 1);
+			const vid x = g.new_var("x"), y = g.new_var("y");
+			auto below = [&](vid v, tid u, fid b) {
+				return g.ex({ v }, g.conj(g.eq0(g.conj(g.var(v), g.neg(u))), b)); };
+			auto part = [&](const char* z, cid a) {
+				const vid v = g.new_var(z);
+				return below(v, g.cst(a), below(y, g.var(v), below(x, g.var(y),
+					g.ne0(g.app(f, { g.var(x) })))));
+			};
+			const fid phi = g.ex({ f }, g.conj(g.eq0(g.app(f, { g.zero() })),
+				g.conj(part("z", 1), part("w", 2))));
+			std::string why;
+			size_t truths = 0;
+			elimination_stats total;
+			INFO(why);
+			CHECK(check(g, 2, phi, {}, total, &why, &truths) == verdict::same);
+			CHECK(truths == 1);
+		}
+	}
+	TEST_CASE("one subformula below two quantifiers, random formulas") {
+		const tally t = run(1200, 41, {}, [](ir& g, generator& r, unsigned) {
+			const vid f = r.function(1);
+			const vid x = r.element(), y = r.element();
+			auto below = [&](vid v, tid u, fid b) {
+				return g.ex({ v }, g.conj(g.eq0(g.conj(g.var(v), g.neg(u))), b)); };
+			const fid a = r.formula({ x }, { f }, 1, 0);
+			auto part = [&] {
+				const vid v = r.element();
+				return below(v, r.constant(), below(y, g.var(v), below(x, g.var(y), a)));
+			};
+			const fid p = part(), q = part();
+			return g.ex({ f }, g.conj(r.formula({}, { f }, 1, 0),
+				r.chance(80) ? g.conj(p, q) : g.disj(p, q)));
+		});
+		print_tally("shared subformulas", t);
+		CHECK(t.same > 600);
+		CHECK(t.kept == 0);
+	}
 	TEST_CASE("a function hidden in a leaf keeps its quantifier") {
 		mask_constants c(1);
 		ir g(c);
