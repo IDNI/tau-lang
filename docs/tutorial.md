@@ -31,7 +31,7 @@ tau> button : bv[1] := in console
 tau> heat   : bv[1] := out console
 ```
 
-`bv[1]` means one bit: 1 is yes, 0 is no. Ana writes the first rule and gives it a name:
+`bv[1]` means one bit: 1 is yes, 0 is no. Ana writes the first rule and gives it a name (the `()` belongs to the name):
 
 ```
 tau> ana() := always (button[t] = 1 -> heat[t] = 1)
@@ -68,8 +68,7 @@ F
 ```
 
 There is no such program: somebody can press the button while the window is open, and then one of the two rules is
-broken. **Nothing has run yet, and the conflict is found.** In a program of a thousand lines by twenty people this would
-be a fault that somebody meets in winter.
+broken. **Nothing has run yet, and the conflict is found.**
 
 Ana gives way where the window is open:
 
@@ -85,8 +84,8 @@ stand against each other, type `explain ana() && ben()`.)
 ## 3. What must also be true
 
 You have rules. Do they say what you mean? Write down something that **must also be true**, and ask whether it follows.
-`valid A -> B` answers whether everything that keeps `A` also keeps `B`. (`&&` binds more closely than `->` and `<->`, so
-`valid A && B -> C` asks whether `C` follows from both.)
+`valid A -> B` answers whether every run that keeps `A` also keeps `B`. (`valid A && B -> C` asks whether `C`
+follows from both: `!` binds most closely, then `&&`, then `||`, then `<->`, and `->` least. Where you are not sure, write brackets.)
 
 *The heating is never on with the window open:*
 
@@ -102,8 +101,9 @@ tau> valid ana2() && ben() -> always (heat[t] = 1 -> button[t] = 1)
 F
 ```
 
-A surprise. Look at the rules again: they say when to heat, and when not to heat with the window open. No rule forbids
-heating all night with the window closed and nobody at the button. What the rules do not say, the program is free to do.
+A surprise. Tau does not show a case in which the claim fails, so look at the rules again: they say when to heat, and when not
+to heat with the window open. No rule forbids heating all night with the window closed and nobody at the button. What the rules
+do not say, the program is free to do.
 So the question found a rule that everybody meant and nobody wrote. Cara writes it:
 
 ```
@@ -118,7 +118,7 @@ window is closed. Nothing is left open any more.
 **Make this a habit.** Write every program twice: once as rules, once as things that must also be true. The second list
 looks unnecessary, and it is the one that finds the faults.
 
-Now run the three rules. Tau asks for the inputs of each step, in **alphabetical order**: first the button, then the window.
+Now run the three rules. Tau asks for the inputs of each step, in **alphabetical order**: first `button[0] :=`, then `window[0] :=`.
 
 ```
 tau> run 4 steps ana2() && ben() && cara()
@@ -190,8 +190,10 @@ tau> run 4 steps %1
 | 2 | *not asked* | 0 | **1** | 0 |
 | 3 | 0 | 0 | 0 | 0 |
 
-At steps 1 and 2 a press is waiting already, and another one would change nothing. **Tau asks only for the inputs that can still make a
-difference.** Keep this in mind when the inputs come from a file or a script: a line too many, and all later ones go to the wrong place.
+At steps 1 and 2 a press is waiting already, and another one would change nothing. **Before each step, Tau looks at the values of the earlier
+steps, and asks for every input that can still matter at this one.** What you type in the step itself plays no part in this. That is why the run
+of part 3 asked for the window even after a `0` for the button. Keep this in mind when the inputs come from a file or a script: a line too many,
+and all later ones go to the wrong place.
 
 What must also be true? *Every press is answered some day.* The word for "now or at some later step" is `sometimes`:
 
@@ -248,8 +250,9 @@ tau> say : tau := in console
 tau> run 5 steps always (u[t] = say[t] && (heat[t] = 1 <-> button[t] = 1 && window[t] = 0))
 ```
 
-The first half reads: *whatever is said becomes a rule.* The second half is the heating of part 3. A rule is typed as it stands,
-without quotes; `T` says nothing new. Tau asks for `button`, `say`, `window`, in this order. Ana and Ben speak again:
+The first half reads: *whatever is said becomes a rule.* The second half is the heating of part 3. A rule is typed as it stands, without
+quotes. `T` is the rule that always holds, so it changes nothing: type it when nobody wants to say anything. Tau asks for `button`, `say`,
+`window`, in this order. Ana and Ben speak again:
 
 | step | button | somebody says | window | heat | why |
 |---|---|---|---|---|---|
@@ -264,10 +267,15 @@ for an output that keeps **the old and the new** rules. Only where there is none
 
 A rule that is said to a running program we call an **order**.
 
-**What exactly gives way?** Rules that name a common output form a group. Above there are two groups: the rule for `heat`, and the rule for
-`u`. An order concerns only the groups whose outputs it names. The orders of Ana and Ben do not name `u`, so the program goes on listening. At a
-step where an order and its group cannot both be kept, **the whole group** gives way for that step, and there the order alone holds. (If an
-order is several rules joined with `&&`, each of them meets only its own group. One rule that names outputs of two groups makes them one.)
+**When is an order taken?** When, after all that has happened so far, there is a program that keeps it from the next step on, whatever the inputs
+will be. It need not agree with the older rules. If an order is taken, Tau prints `Updated specification` and the rules that hold now. If not,
+Tau says that the rule was not applied, or that no update was performed, and nothing changes.
+
+**What exactly gives way?** Rules joined with `&&` count one by one, also inside one `always ( ... )`. Rules that name a common output form a
+group; so a rule that names two outputs, such as the rule of the lamp below, puts both into one group. Above there are two groups: the rule for
+`heat`, and the rule for `u`. An order concerns only the groups whose outputs it names. The orders of Ana and Ben do not name `u`, so the
+program goes on listening. At a step where an order and its group cannot both be kept, **the whole group** gives way for that step, and there
+the order alone holds. (If an order is several rules, each of them meets only its own group.)
 
 **And several orders?** An order that was taken belongs to its group from then on. The next order meets what holds in the group at that step,
 earlier orders included: either all of it stays, or the new order holds alone. At step 3 Ana's order was in force, and Ben's cannot be
@@ -287,18 +295,19 @@ So a rule that must hold whatever is said needs protection.
 ## 7. A rule nobody can remove
 
 The program of part 6 takes every order that has a program, whoever gives it: at step 1 it heated with the window open. We want a rule that
-no order can break: *never heat with the window open*. (In the two runs below this is the only rule for the heating, to keep the lines short.
-Both are in `demo_0.4-a_rule_nobody_can_remove.tau`, ready to run. The file further down has the rule for the button, too.)
+no order can break: *never heat with the window open*. For an agent that takes commands, it would be its safety rule. (In the two runs below
+this is the only rule for the heating, to keep the lines short. Both are in `demo_0.4-a_rule_nobody_can_remove.tau`, ready to run. The file
+further down has the rule for the button, too.)
 
-**What you need to read the programs.** An order is a value, so rules are compared and joined as values here:
+**What you need to read the programs.** An order is a value, so orders are compared and joined as values here:
 
 | written | means |
 |---|---|
 | `{ always ... }:tau` | the rule in the braces, as a value |
 | `A & B` | both rules; for values, what `&&` is for rules written out |
-| `A = 0` | no program keeps the rule `A`. So `(A & B) = 0` says that `A` contradicts `B` |
-| `A <= B` | `A` implies `B`: whoever keeps `A` keeps `B` |
-| `u[t] = 0` | the program writes `0`, the rule without a program, and nothing is taken: the order is refused |
+| `A = 0` | no program keeps `A`. So `(A & B) = 0` says that `A` contradicts `B` |
+| `A = 1` | every program keeps `A`: nothing is asked, as with `T` |
+| `u[t] = 0` | no order: `0` is the rule without a program, such a rule is never taken, and nothing changes |
 | `C ? X : Y` | if `C` then `X`, else `Y` |
 
 **First try: test every order.** Refuse it if it contradicts the rule, else take it.
@@ -320,26 +329,28 @@ The window is open all the time, and somebody tries:
 The order of step 1 does not speak of heating, so it contradicts nothing. It says "from now on, take whatever is said", and it
 replaces the test. **The test protected the rule, and nothing protected the test.**
 
-**Second try: the test is part of what it protects.** What must stay is kept as a value in an output, `ok`. It has three demands:
+**Second try: no order comes in alone.** Every order is joined with what must stay, and both are taken together or not at all. What must
+stay is kept as a value in an output, `ok`. It has three demands:
 
 1. `ok` stays as it is;
-2. an order is written to `u` exactly if it implies `ok`, and `0` is written if it does not;
+2. what is written to `u` is the order **and** `ok` together, never the order alone (for `T`, no order is written);
 3. never heat with the window open.
 
-Written as a rule, the three demands are:
+As rules, one for each demand:
 
 ```
-ok[t] = ok[-1] && (say[t] <= ok[-1] ? u[t] = say[t] : u[t] = 0) && (window[t] = 1 -> heat[t] = 0)
+ok[t] = ok[-1] &&
+(say[t] = 1 ? u[t] = 0 : u[t] = say[t] & ok[-1]) &&
+(window[t] = 1 -> heat[t] = 0)
 ```
 
-New is `ok[-1]`. **In an order, `-1` is the step at which the order was given.** Take an order given at step 3. It holds from step 4 on, and in it
-`ok[-1]` is `ok[3]`, at step 4 as at step 100. (`ok[t-1]` is something else: the value one step ago, another one at every step.) So whoever gives an
-order that implies `ok` says: from now on `ok` is what it was when I spoke, and orders are tested against it as before. An order comes in only
-through this door, and it has to leave the door as it is.
+New is `ok[-1]`, without a `t`. `ok[t-1]` is the value one step ago, at every step another one. `ok[-1]` is one fixed step: **in an order, `-1`
+is the step at which the order was given.** Say something at step 3: it holds from step 4 on, and in it `ok[-1]` is `ok[3]`, at step 4 as at
+step 100. So the first demand reads: from now on `ok` is what it was when I spoke.
 
 The whole program, with the rule for the button, is [`examples/house/orders.tau`](../examples/house/orders.tau), here without its
-comments. In the braces the demands are not yet in force; they are a value that orders are compared with. In force from the start are the
-three rules: the first never heats with the window open, the second keeps `ok` the same, and the third is the test.
+comments. In the braces the demands are only a value, to be joined with orders. In force from the start are the three `always` rules: the
+button heats, but never with the window open; `ok` is always this value; and every order is joined with `ok`.
 
 ```
 button : bv[1] := in console.
@@ -349,37 +360,37 @@ heat   : bv[1] := out console.
 ok     : tau   := out console.
 
 always (heat[t] = 1 <-> button[t] = 1 && window[t] = 0).
-always ok[t] = { always (ok[t] = ok[-1] && (say[t] <= ok[-1] ? u[t] = say[t] : u[t] = 0) && (window[t] = 1 -> heat[t] = 0)) }:tau.
-always (say[t] <= ok[t] ? u[t] = say[t] : u[t] = 0).
+always ok[t] = { always (ok[t] = ok[-1] && (say[t] = 1 ? u[t] = 0 : u[t] = say[t] & ok[-1]) && (window[t] = 1 -> heat[t] = 0)) }:tau.
+always (say[t] = 1 ? u[t] = 0 : u[t] = say[t] & ok[t]).
 ```
 
-Now the same three orders, and two more. In this run the first rule is only the third demand, `always (window[t] = 1 -> heat[t] = 0)`, without
-the button. `DEMANDS` stands for the line with the three demands.
+**Why does this hold, however many orders come?** At the start the three demands are kept. An order is taken only together with them. So
+afterwards they are kept again, whatever else the order says: even where all older rules give way to it, the demands are part of what
+stays. And the next order meets the same three demands. An order that cannot be kept together with them is not taken. *Whoever heats goes on
+heating*, `always (heat[t-1] = 1 -> heat[t] = 1)`, said while it heats, is such an order: somebody may open the window at the next step.
+
+Now the same three orders, and two more. This run has no rule for the button: `always (window[t] = 1 -> heat[t] = 0)` stands in its place.
 
 | step | window | somebody says | taken? | heat |
 |---|---|---|---|---|
-| 0 | open | `always (window[t] = 1 -> heat[t] = 1)` | no, it does not imply `ok` | 0 |
-| 1 | open | `always u[t] = say[t]` | no, for the same reason | 0 |
+| 0 | open | `always (window[t] = 1 -> heat[t] = 1)` | no, it contradicts the third demand | 0 |
+| 1 | open | `always u[t] = say[t]` | no, it contradicts the second: orders would come in alone | 0 |
 | 2 | open | `always (window[t] = 1 -> heat[t] = 1)` | no | 0 |
-| 3 | open | `always (DEMANDS && (window[t] = 0 -> heat[t] = 1))` | **yes** | 0 |
-| 4 | closed | `always (DEMANDS && (window[t] = 0 -> heat[t] = 0))` | **yes** | 1 |
-| 5 | closed | `T` | no, and it asks for nothing | 0 |
+| 3 | open | `always (window[t] = 0 -> heat[t] = 1)` | **yes** | 0 |
+| 4 | closed | `always (window[t] = 0 -> heat[t] = 0)` | **yes** | 1 |
+| 5 | closed | `T` | nothing is said | 0 |
 
-The program still learns: the order of step 3 is in force at step 4, and the order of step 4 replaces it. But every order that is taken carries
-the demands with it.
+The program still learns: the order of step 3 is in force at step 4, and the order of step 4 replaces it.
 
 Four things to keep in mind:
 
-- An order must also have a program, as in part 6. `always (DEMANDS && heat[t] = 1)` has none, because the window can be open. It passes the
-  test, since a rule that nobody can keep implies everything, and still it is not taken.
-- "No order is ever taken again" has no program either, since the second demand takes every good order. So nobody can lock the others out.
-- Only what stands in `ok` is protected. The rule for the button can be changed by anybody who repeats the demands. Put into `ok` whatever must never
-  change.
-- The rules are protected, not the run. An order that Tau cannot read ends the run of a file, and a hard one can keep Tau busy for a long time. If
-  strangers give the orders, let another program look at them first and watch the time.
-
-Put "agent" for "heating" and "command" for "order": the agent is told what to do in the same language it is written in, and no command
-removes its safety rule.
+- "No order is ever taken again", `always u[t] = 0`, is refused, too: the second demand takes every order that fits the demands. So nobody can
+  lock the others out.
+- Only what stands in `ok` is protected. Anybody can change the rule for the button. Whatever must never change belongs into the braces.
+- `valid` and `realizable` speak about the rules as they stand, not about orders still to come. For those you need an argument like the one above.
+- The rules are protected, not the run. An order that Tau cannot read ends the run of a file, a choice between two orders
+  (`{ always ... }:tau | { always ... }:tau`) can end it, too, and a hard order can keep Tau busy for a long time. If strangers give the
+  orders, let another program look at them first and watch the time.
 
 ## 8. Now you
 
@@ -399,15 +410,16 @@ door. Declare them as in part 1; you may choose other names.
 | a syntax error at a number | numbers in rules stand in braces: `{ 18 }:bv[8]` |
 | `a, e, l, n ... are free variables` | Tau read a word letter by letter, for example `eventually` or `true`. It writes `sometimes` and `T` |
 | a syntax error at a second `=` | Tau writes `=` and not `==`, `&&` and not `and`, `\|\|` and not `or` |
-| the values you type go to the wrong stream | inputs are asked in alphabetical order, and only those that can still make a difference (part 4) |
+| the values you type go to the wrong stream | inputs are asked in alphabetical order, and only those that can still matter after the earlier steps (part 4) |
 | "write the calls out" | a rule with a name looks back, or stands beside a rule that does. Write the rules out, without names, and use the number `%1` (part 4) |
 | "too open", or `t` is refused | the rule has no `always` or `sometimes` in front |
 | `realizable` says `F` | whatever a program does, some inputs make it break a rule. `explain` in place of `realizable` shows the rules that conflict |
-| `valid` says `F` | the claim does not follow. Look for a rule that everybody meant and nobody wrote |
+| `valid` says `F` | the claim does not follow, and Tau shows no example. Look for a rule that everybody meant and nobody wrote |
 
 ## Where to go next
 
 - [Tau specifications](../README.md#the-tau-language) for the whole language, and [Full LTL operators](../README.md#full-ltl-operators) for `until` and its family.
 - [Pointwise revision](../README.md#pointwise-revision) for what exactly happens to the old rules in part 6.
 - [Generate and compile a spec](../README.md#quick-start): `tau compile` makes a program of its own from a file.
+- [The C++ API and language bindings](../README.md#the-c-api-and-language-bindings): ask questions and run rules from your own program, in C++ or Python.
 - [`demos/`](../demos/README.md) for one script on each subject.
