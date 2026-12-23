@@ -669,6 +669,18 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 	// inside the arguments of a call (in_call > 0), which the definition
 	// types
 	size_t in_call = 0;
+	// Whether the reference @p n is neg(a) or abs(a), the text that a signed
+	// or floating-point opposite prints as (bv_lowering): names of the
+	// language with one operand, which no definition types. The operand
+	// belongs to the atom or term around the call and types it, or is typed
+	// by it, as that of `x'` is: `neg(x) != 0` over int[3] printed without
+	// a type reads back over tau, which has no arithmetic.
+	auto builtin_call = [](const tau& n) {
+		if (!n.is(tau::ref) || n.children_size() != 2 || !n[0].is(sym)
+			|| !n[1].is(ref_args) || n[1].children_size() != 1) return false;
+		const std::string& name = n[0].get_string();
+		return name == "neg" || name == "abs";
+	};
 	// The head of the definition being printed (the left side of `:=`)
 	// and whether its parameters are being printed (in_def_head > 0): they
 	// print their type as a binder does, since nothing else in the text
@@ -1250,6 +1262,10 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 			bound.resize(scope);
 			if (n.is(ba_constant) || n.is(typed) || n.is(bf_cast))
 				return true;
+			if (builtin_call(n)) {
+				todo.push_back({ n[1].first(), bound.size() });
+				continue;
+			}
 			if (n.is(ref_args)) continue;
 			if (n.is(variable) && n.has_child()) {
 				const auto& c = n[0];
@@ -1677,7 +1693,8 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 						if (parent && parent == def_head
 							&& !def_head_done)
 							++in_def_head;
-						else ++in_call;
+						else if (!parent || !builtin_call(get(parent)))
+							++in_call;
 						break;
 			case constraint:
 			case subtype:
@@ -2419,7 +2436,8 @@ std::ostream& tree<node>::print(std::ostream& os, bool as_is) const {
 							--in_def_head;
 							def_head_done = true;
 						}
-						else --in_call;
+						else if (!parent || !builtin_call(get(parent)))
+							--in_call;
 						break;
 			case bf_min:
 			case bf_float_op: {
