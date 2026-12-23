@@ -1762,25 +1762,6 @@ add_multiline_repl_test(revision_pointwise-trigger_ahead_beside_a_rule
 	STDIN "run 3 steps ${_u_takes} && G (o7[t+2]:bv[1] = i2[t]:bv[1]) && ${_o9_t_o8}\\nF\\n1\\nF\\n1\\nF\\n0\\nq\\nq\\n"
 	FAIL_REGEX "before step 0|not supported|Error|Assertion|Aborted" REQUIRES bv)
 
-# A trigger whose left side looks back, beside a rule that reads two steps ahead:
-# o9 is asked from step 1 on only, so nothing is read before step 0, also when the
-# formula was stored and started at step 0 before its rules are delayed.
-set(_o9_or_o8 "G (([t > 0] -> o9[t-1]:bv[1] = 1) T (o8[t]:bv[1] = 1))")
-add_multiline_repl_test(revision_pointwise-trigger_looks_back_in_a_stored_run
-	"o8\\[0\\] := 1\n.*o8\\[1\\] := 1\n"
-	STDIN "${_u_takes} && G (o7[t+2]:bv[1] = i2[t]:bv[1]) && ${_o9_or_o8}\\nrun 2 steps %1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
-	FAIL_REGEX "before step 0|not supported|Error|Assertion|Aborted" REQUIRES bv)
-foreach(_case "sat|T|F" "realizable|T|F" "valid|F|T")
-	string(REPLACE "|" ";" _case "${_case}")
-	list(GET _case 0 _cmd)
-	list(GET _case 1 _right)
-	list(GET _case 2 _not)
-	add_repl_test(revision_pointwise-trigger_looks_back_${_cmd}
-		"${_cmd} ${_u_takes} && G (o7[t+2]:bv[1] = i2[t]:bv[1]) && ${_o9_or_o8}"
-		"%[0-9]+: ${_right}[\r\n]"
-		FAIL_REGEX "%[0-9]+: ${_not}|before step 0|not supported|rror" REQUIRES bv)
-endforeach()
-
 # Whether a rule says already what an update asks is a question about the steps from
 # the update on. A rule kept with a clock, `o8[t] = 0 && ([t >= 3] || [t = 2])` after an
 # update of step 2, holds on no trace from step 0, and seemed to say everything.
@@ -1859,4 +1840,23 @@ foreach(_type "sbf" "bv[1]")
 		STDIN "run 8 steps ${_u_takes} && G (o1[t]:${_type} = 1)\\nF\\n${_o1_follows}\\no1[2]:${_type} = 1\\n1\\n${_o1_follows}\\n0\\no1[2]:${_type} = 1\\n0\\nF\\n1\\nF\\n0\\nF\\n0\\nq\\nq\\n"
 		FAIL_REGEX "o1\\[5\\] := 1|o1\\[6\\] := 0|no update was performed|not supported|Error|Assertion|Aborted"
 		REQUIRES bv)
+endforeach()
+
+# A trigger whose left side looks back, beside a rule that reads two steps ahead:
+# o9 is asked from step 1 on only, so nothing is read before step 0, also when the
+# formula was stored and started at step 0 before its rules are delayed.
+set(_o9_or_o8 "G (([t > 0] -> o9[t-1]:bv[1] = 1) T (o8[t]:bv[1] = 1))")
+add_multiline_repl_test(revision_pointwise-trigger_looks_back_in_a_stored_run
+	"o8\\[0\\] := 1\n.*o8\\[1\\] := 1\n"
+	STDIN "${_u_takes} && G (o7[t+2]:bv[1] = i2[t]:bv[1]) && ${_o9_or_o8}\\nrun 2 steps %1\\nF\\n1\\nF\\n1\\nq\\nq\\n"
+	FAIL_REGEX "before step 0|not supported|Error|Assertion|Aborted" REQUIRES bv)
+foreach(_case "sat|T|F" "realizable|T|F" "valid|F|T")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _cmd)
+	list(GET _case 1 _right)
+	list(GET _case 2 _not)
+	add_repl_test(revision_pointwise-trigger_looks_back_${_cmd}
+		"${_cmd} ${_u_takes} && G (o7[t+2]:bv[1] = i2[t]:bv[1]) && ${_o9_or_o8}"
+		"%[0-9]+: ${_right}[\r\n]"
+		FAIL_REGEX "%[0-9]+: ${_not}|before step 0|not supported|rror" REQUIRES bv)
 endforeach()
