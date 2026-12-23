@@ -671,6 +671,52 @@ template <NodeType node>
 result<tref> normalizer(tref fm);
 
 /**
+ * @brief The clauses of a conjunction in groups that share no output stream
+ * and no uninterpreted constant, the parts of a specification.
+ *
+ * The groups come in the order of their first clauses, and so do the clauses
+ * of a group. A clause that names neither an output nor a constant stays with
+ * the first group.
+ * @tparam node Tree node type.
+ * @param clauses Conjuncts to group.
+ */
+template <NodeType node>
+std::vector<trefs> parts_by_outputs(const trefs& clauses);
+
+/**
+ * @brief The body of an `always` statement as clauses that share no output,
+ * where a guard stands around several of them.
+ *
+ * The start at step 0 writes the guard of a read back around the whole body,
+ * so `always (A && B)` arrives as `[t <= 0] || (A && B)`: one clause, although
+ * A and B were written as two. Each part of the conjunction takes the guard
+ * for itself, which says the same at every step. An operand that reads a
+ * stream is a condition of the specification and no guard: the clause under it
+ * stays as it was written.
+ * @tparam node Tree node type.
+ * @param body Body of an `always` statement, or one conjunct of it.
+ * @return The clauses, or @p body alone where there is nothing to split.
+ */
+template <NodeType node>
+trefs clauses_behind_guard(tref body);
+
+/**
+ * @brief The normal form of a specification that a run plays or an update
+ * brings, with the parts that its text has.
+ *
+ * Which clause speaks of which output is decided by the text. The normal form
+ * names equal terms by one of them, so `o8 = i && o1 = i` can become
+ * `o1 = o8 && o8 = i`: the clause of o8 then belongs to the part of o1, and an
+ * update of o1 would revise it. Where an atom of the normal form names outputs
+ * of two parts of @p fm, each part is normalized on its own.
+ * @tparam node Tree node type.
+ * @param fm Formula to normalize; must not be null.
+ * @return As `normalizer(tref)`.
+ */
+template <NodeType node>
+result<tref> normalizer_keeping_parts(tref fm);
+
+/**
  * @brief Normalize temporal quantifiers (`always`/`sometimes`) in a formula.
  *
  * The temporal layer is scoped first (`scope_temporal_layer`). A

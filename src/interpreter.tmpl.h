@@ -3407,7 +3407,7 @@ result<interpreter<node>>
 					"normalized one by one: " << LOG_VAL(g_parts);
 				tref combined = tau::_T();
 				for (tref g : g_parts) {
-					TAU_TRY(tref ng, normalizer<node>(g));
+					TAU_TRY(tref ng, normalizer_keeping_parts<node>(g));
 					combined = tau::build_wff_and(combined, ng);
 				}
 				for (tref o : other_parts) {
@@ -3438,7 +3438,7 @@ result<interpreter<node>>
 	if (!realizability_has_game_operators<node>(spec) && !witness_ltl_route
 		&& !block_route)
 	{
-		TAU_TRY(tref nr, normalizer<node>(spec));
+		TAU_TRY(tref nr, normalizer_keeping_parts<node>(spec));
 		spec = nr;
 		LOG_DEBUG << "Normalized spec: " << LOG_FM(spec);
 		if (disjunction_needs_game<node>(spec_as_given, spec)) {
@@ -4082,8 +4082,11 @@ interpreter<node>::create_spec_partition(tref spec, auto& output_partition) {
 	// Split each always statement into conjuncts again
 	for (size_t i = 0; i < clauses.size(); ++i) {
 		if (tau::get(clauses[i]).child_is(tau::wff_always)) {
-			trefs aw_clauses = get_cnf_wff_clauses<node>(
-				tau::trim2(clauses[i]));
+			trefs aw_clauses;
+			for (tref c : get_cnf_wff_clauses<node>(
+				tau::trim2(clauses[i])))
+				for (tref guarded : clauses_behind_guard<node>(c))
+					aw_clauses.push_back(guarded);
 			DBG(assert(!aw_clauses.empty()));
 			clauses[i] = tau::build_wff_always(aw_clauses[0]);
 			for (size_t j = 1; j < aw_clauses.size(); ++j) {
@@ -4095,19 +4098,7 @@ interpreter<node>::create_spec_partition(tref spec, auto& output_partition) {
 	// Compute sets of output streams
 	std::vector<std::pair<htref, htref>> partition;
 	for (tref c : clauses) {
-		// Get output streams and uninterpreted constants
-		trefs ostreams;
-		auto f = [&ostreams](tref n) {
-			if (tau::get(n).is(tau::io_var) && is_output_var<node>(n)) {
-				ostreams.push_back(tau::trim(n));
-				return false;
-			} else if (is_uconst<node>(n)) {
-				ostreams.push_back(n);
-				return false;
-			}
-			return true;
-		};
-		pre_order<node>(c).visit_unique(f);
+		const trefs ostreams = outputs_and_constants_of<node>(c);
 		// Save collection of output streams into union find
 		if (!ostreams.empty()) output_partition.insert(ostreams.front());
 		for (size_t i = 1; i < ostreams.size(); ++i) {
@@ -10339,7 +10330,8 @@ result<tref> interpreter<node>::prepare_update_at_time_point(tref update) {
 			"no update was performed");
 		return r.with_value(nullptr);
 	}
-	return normalizer<node>(rewriter::replace<node>(shifted, memory));
+	return normalizer_keeping_parts<node>(
+		rewriter::replace<node>(shifted, memory));
 }
 
 // ── The run a revision reads ─────────────────────────────────────────────────
@@ -11485,7 +11477,8 @@ result<typename interpreter<node>::update_plan>
 		}
 		if (!started.empty()) running_spec = build_wff_and<node>(parts);
 		if (read_update != shifted_update) {
-			TAU_TRY(read_update, normalizer<node>(read_update));
+			TAU_TRY(read_update,
+				normalizer_keeping_parts<node>(read_update));
 			LOG_DEBUG << "Update read with the steps before it: "
 				<< LOG_FM(read_update);
 			shifted_update = read_update;
@@ -11886,7 +11879,8 @@ result<typename interpreter<node>::update_plan>
 	// update as a whole.
 	trefs later_clauses;
 	if (revised && revised_clause && !nothing_to_revise) {
-		TAU_TRY(tref normalized, normalizer<node>(shifted_update));
+		TAU_TRY(tref normalized,
+			normalizer_keeping_parts<node>(shifted_update));
 		trefs clauses;
 		for (tref c : expression_paths<node>(normalized))
 			clauses.push_back(c);
@@ -13509,7 +13503,7 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 		for (tref f : v) r.push_back(tree<node>::geth(f));
 		return r;
 	};
-	TAU_TRY(update, normalizer<node>(update));
+	TAU_TRY(update, normalizer_keeping_parts<node>(update));
 	LOG_DEBUG << "Update normalized: " << LOG_FM(update);
 	// If the update is T, nothing changes
 	if (tau::get(update).equals_T()) {

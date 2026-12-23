@@ -51,6 +51,16 @@ imply `psi` and have an answer wherever `psi` has one, none keeps `phi` on more 
 An update touches only the parts it shares an output with; the others play on as
 if there had been no update, goals and clocks included.
 
+The parts are those of the text. Which rule belongs to which output is something the
+author wrote, and a normal form does not decide it: `o8 = i2` and `o1 = i2` have the
+normal form `o1 = o8 && o8 = i2`, which is one part, and an update of `o1` would then
+take the rule of `o8` with it. So where the normal form names outputs of two parts in
+one atom, each part is normalized on its own (`normalizer_keeping_parts`). Making the
+normal form name the input instead was the other way. It is a rule about spelling that
+every later rewrite would have to keep, and it does not help where the common term is
+no input. A guard of time constraints around several rules (`[t <= 0] || (A && B)`, as
+the start at step 0 writes it) is given to each of them (`clauses_behind_guard`).
+
 **A part is a list of alternatives, strongest first**, and each step plays the first
 one that has an answer. The operator is this list: "phi and psi", then "psi where phi
 alone had an answer", then "psi". The formula with the guard is never built. Written
@@ -117,6 +127,8 @@ leaves the revision number alone.
 
 - `phi * psi` implies `psi` at every step, the first ones included.
 - A part the update does not touch is not rebuilt: rebuilding restarts goals.
+- Every normal form a run or an update is read from keeps the parts of its text. A new
+  call of `normalizer` on that way joins them again.
 - No rule of the run pauses because the update looks back. A game keeps every stream for
   as many steps as the deepest read of any, so an update that looks back past step 0, or
   past the revision before it, makes the game name steps that no statement asks for. The

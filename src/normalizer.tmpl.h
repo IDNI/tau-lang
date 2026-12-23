@@ -5039,6 +5039,135 @@ result<tref> normalizer(tref fm) {
 	return r;
 }
 
+// The names of the output streams and of the uninterpreted constants in @p fm.
+template <NodeType node>
+static trefs outputs_and_constants_of(tref fm) {
+	using tau = tree<node>;
+	trefs found;
+	auto f = [&found](tref n) {
+		if (tau::get(n).is(tau::io_var) && is_output_var<node>(n)) {
+			found.push_back(tau::trim(n));
+			return false;
+		} else if (is_uconst<node>(n)) {
+			found.push_back(n);
+			return false;
+		}
+		return true;
+	};
+	pre_order<node>(fm).visit_unique(f);
+	return found;
+}
+
+/** @internal @copydoc parts_by_outputs @endinternal */
+template <NodeType node>
+std::vector<trefs> parts_by_outputs(const trefs& clauses) {
+	// The part of a clause is the first clause it is connected with.
+	std::vector<size_t> part(clauses.size());
+	auto find = [&part](size_t i) {
+		while (part[i] != i) i = part[i] = part[part[i]];
+		return i;
+	};
+	subtree_unordered_map<node, size_t> named_in;
+	std::vector<bool> names_none(clauses.size(), false);
+	size_t first_naming = clauses.size();
+	for (size_t i = 0; i < clauses.size(); ++i) {
+		part[i] = i;
+		const trefs names = outputs_and_constants_of<node>(clauses[i]);
+		names_none[i] = names.empty();
+		if (!names.empty()) first_naming = std::min(first_naming, i);
+		for (tref name : names) {
+			const auto [it, fresh] = named_in.emplace(name, i);
+			if (fresh) continue;
+			const size_t a = find(i), b = find(it->second);
+			part[std::max(a, b)] = std::min(a, b);
+		}
+	}
+	std::vector<trefs> parts;
+	std::vector<size_t> index(clauses.size(), clauses.size());
+	for (size_t i = 0; i < clauses.size(); ++i) {
+		size_t p = names_none[i] ? first_naming : find(i);
+		if (p == clauses.size()) p = 0; // no clause names any
+		if (index[p] == clauses.size()) {
+			index[p] = parts.size();
+			parts.emplace_back();
+		}
+		parts[index[p]].push_back(clauses[i]);
+	}
+	return parts;
+}
+
+/** @internal @copydoc clauses_behind_guard @endinternal */
+template <NodeType node>
+trefs clauses_behind_guard(tref body) {
+	using tau = tree<node>;
+	trefs guards, guarded;
+	for (tref d : get_dnf_wff_clauses<node>(body)) {
+		const bool guard = !tau::get(d).find_top(is<node, tau::io_var>)
+			&& !tau::get(d).find_top(is_uconst<node>);
+		(guard ? guards : guarded).push_back(d);
+	}
+	if (guards.empty() || guarded.size() != 1) return { body };
+	const auto parts = parts_by_outputs<node>(
+		get_cnf_wff_clauses<node>(guarded.front()));
+	if (parts.size() < 2) return { body };
+	const tref guard = tau::build_wff_or(guards);
+	trefs clauses;
+	for (const trefs& part : parts)
+		clauses.push_back(tau::build_wff_or(guard,
+			tau::build_wff_and(part)));
+	return clauses;
+}
+
+/** @internal @copydoc normalizer_keeping_parts @endinternal */
+template <NodeType node>
+result<tref> normalizer_keeping_parts(tref fm) {
+	using tau = tree<node>;
+	result<tref> r;
+	TAU_TRY(tref whole, normalizer<node>(fm));
+	trefs statements, clauses;
+	collect_top_and_conjuncts<node>(fm, statements);
+	for (tref s : statements) {
+		if (!tau::get(s).child_is(tau::wff_always)) {
+			clauses.push_back(s);
+			continue;
+		}
+		for (tref c : get_cnf_wff_clauses<node>(tau::trim2(s)))
+			for (tref guarded : clauses_behind_guard<node>(c))
+				clauses.push_back(tau::build_wff_always(guarded));
+	}
+	const auto parts = parts_by_outputs<node>(clauses);
+	if (parts.size() < 2) return r.with_value(whole);
+	subtree_unordered_map<node, size_t> part_of;
+	for (size_t i = 0; i < parts.size(); ++i)
+		for (tref c : parts[i])
+			for (tref name : outputs_and_constants_of<node>(c))
+				part_of.emplace(name, i);
+	bool joined = false;
+	auto joins = [&](tref n) {
+		if (joined) return false;
+		if (!is_atomic_fm<node>(n)) return true;
+		std::optional<size_t> part;
+		for (tref name : outputs_and_constants_of<node>(n)) {
+			const auto it = part_of.find(name);
+			if (it == part_of.end()) continue;
+			if (part && *part != it->second) joined = true;
+			part = it->second;
+		}
+		return false;
+	};
+	pre_order<node>(whole).visit_unique(joins);
+	if (!joined) return r.with_value(whole);
+	LOG_DEBUG << "The normal form names an output of one part in another, "
+		"so each part is normalized on its own: " << LOG_FM(whole);
+	trefs normalized;
+	for (const trefs& part : parts) {
+		TAU_TRY(tref n, normalizer<node>(tau::build_wff_and(part)));
+		normalized.push_back(n);
+	}
+	return r.with_value(flatten_always_conjuncts<node>(
+		tau::build_wff_and(normalized)));
+}
+
 /** @internal @copydoc normalize_or_keep @endinternal */
 template <NodeType node>
 tref normalize_or_keep(auto& r, tref fm, std::string_view why) {

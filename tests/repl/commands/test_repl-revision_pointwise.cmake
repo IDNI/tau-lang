@@ -872,3 +872,50 @@ add_multiline_repl_test(revision_pointwise-update_before_a_rule_ahead_starts
 	STDIN "run 6 steps G(u[t] = i1[t]) && G(o4[t+3]:bv[1] = 1)\\nF\\nG([t > 0] -> o6[t]:bv[1] = 1)\\nF\\nF\\nF\\nF\\nq\\nq\\n"
 	FAIL_REGEX "o4\\[[345]\\] := 0|o6\\[[345]\\] := 0|no update was performed|Error|Assertion|Aborted"
 	REQUIRES bv)
+
+# A rule belongs to the outputs its text names. Two outputs that follow one
+# input are two rules, although their normal form can name one output in the
+# rule of the other (o1 = o8 && o8 = i2).
+function(update_keeps_rule NAME SPEC STEPS INPUTS SHOWN FAILS)
+	add_multiline_repl_test(revision_pointwise-update_keeps_rule-${NAME}
+		"${SHOWN}"
+		STDIN "run ${STEPS} steps ${SPEC}\\n${INPUTS}q\\nq\\n"
+		FAIL_REGEX "${FAILS}|no update was performed|Error|Assertion|Aborted"
+		REQUIRES bv)
+endfunction()
+set(_kept "o1\\[2\\] := 0[^~]*o8\\[2\\] := 1[^~]*o1\\[3\\] := 0[^~]*o8\\[3\\] := 1")
+set(_lost "o1\\[[01]\\] := 0|o1\\[[23]\\] := 1|o8\\[[0-3]\\] := 0")
+set(_zero "F\\n1\\nG (o1[t]:bv[1] = 0)\\n1\\nF\\n1\\nF\\n1\\n")
+update_keeps_rule(of_the_same_input
+	"G(u[t] = i1[t]) && G(o8[t]:bv[1] = i2[t]:bv[1]) && G(o1[t]:bv[1] = i2[t]:bv[1])"
+	4 "${_zero}" "${_kept}" "${_lost}")
+update_keeps_rule(of_the_same_input_in_one_statement
+	"always (u[t] = i1[t] && o8[t]:bv[1] = i2[t]:bv[1] && o1[t]:bv[1] = i2[t]:bv[1])"
+	4 "${_zero}" "${_kept}" "${_lost}")
+update_keeps_rule(of_the_same_input_beside_a_goal
+	"G(u[t] = i1[t]) && G(o8[t]:bv[1] = i2[t]:bv[1]) && G(o1[t]:bv[1] = i2[t]:bv[1]) && G F (o7[t]:bv[1] = 1)"
+	4 "${_zero}" "${_kept}" "${_lost}")
+update_keeps_rule(of_the_same_simple_input
+	"G(u[t] = i1[t]) && G(o8[t]:sbf = i2[t]:sbf) && G(o1[t]:sbf = i2[t]:sbf)"
+	4 "F\\n1\\nG (o1[t]:sbf = 0)\\n1\\nF\\n1\\nF\\n1\\n" "${_kept}" "${_lost}")
+# The update has two rules for one input: only that of o1 contradicts the run,
+# and the rule that o9 is 1 where o8 is not 0 stays.
+update_keeps_rule(beside_two_rules_of_the_same_input
+	"G(u[t] = i1[t]) && G(o1[t]:bv[2] = {2}:bv[2]) && G(o8[t]:bv[2] = 0 || o9[t]:bv[2] = {1}:bv[2])"
+	4 "F\\nG (o1[t]:bv[2] = i2[t]:bv[2]) && G (o8[t]:bv[2] = i2[t]:bv[2])\\nF\\n1\\nF\\n1\\n"
+	"o1\\[2\\] := { 1 }[^~]*o8\\[2\\] := { 1 }[^~]*o9\\[2\\] := { 1 }[^~]*o1\\[3\\] := { 1 }[^~]*o8\\[3\\] := { 1 }[^~]*o9\\[3\\] := { 1 }"
+	"o[189]\\[[23]\\] := [023]")
+# The rule of o1 holds at every step and that of o2 from step 2 on: the guard
+# of the second stands around both, and an update of o2 leaves the first.
+update_keeps_rule(under_the_guard_of_a_read_back
+	"always (u[t] = i1[t] && o1[t]:bv[1] = 1 && ([t > 1] -> o2[t]:bv[1] = o2[t-2]:bv[1]))"
+	5 "F\\nalways o2[t]:bv[1] = 1\\nF\\nF\\nF\\n"
+	"i1\\[2\\][^~]*o1\\[2\\] := 1[^~]*o2\\[2\\] := 1[^~]*i1\\[3\\][^~]*o1\\[3\\] := 1[^~]*o2\\[3\\] := 1[^~]*i1\\[4\\][^~]*o1\\[4\\] := 1[^~]*o2\\[4\\] := 1"
+	"o1\\[[0-4]\\] := 0|o2\\[[234]\\] := 0")
+# The rule of u itself: the run still asks for updates after one that takes
+# the place of the counter.
+update_keeps_rule(of_the_updates_beside_a_counter
+	"always (u[t] = i1[t] && ([t > 0] -> o1[t]:bv[2] = o1[t-1]:bv[2] + {1}:bv[2])) && o1[0]:bv[2] = 0"
+	5 "F\\nalways o1[t]:bv[2] = 0\\nF\\nF\\nF\\n"
+	"o1\\[1\\] := { 1 }[^~]*i1\\[2\\][^~]*o1\\[2\\] := 0[^~]*i1\\[3\\][^~]*o1\\[3\\] := 0[^~]*i1\\[4\\][^~]*o1\\[4\\] := 0"
+	"o1\\[[234]\\] := [{123]")
