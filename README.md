@@ -4877,8 +4877,11 @@ where `stream_name` is the name of the stream, `type` is a supported type (`tau`
 an output stream, and `stream` is either `console` (meaning that the stream
 reads/outputs values from/to the console) or `file(file_name)` which denotes the
 file from/into which to read/write (always in double quotes, as in `file("log.tau")`; a file name
-holds no `"`, so several file stream definitions fit on one line). The first read of an
-input file takes its first row, and each step after it has a row of its own,
+holds no `"`, so several file stream definitions fit on one line). The first row of an
+input file is that of the first step at which the specification (or the update that brings
+the stream) can read the stream, also when the values of this run leave it unread there:
+in `G ([t >= 3] -> (i1[t-1] = 1 -> o1[t] = i2[t]))`, step 2 for `i1` and step 3 for `i2`.
+Each step after it has a row of its own,
 skipped when the step does not read the stream. A step reads a stream only when
 its value can matter at that step or at a later one, so a file needs rows only
 up to the last step that reads it; the run ends at a step that reads a stream

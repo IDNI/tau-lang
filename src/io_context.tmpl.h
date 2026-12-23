@@ -284,7 +284,9 @@ inline std::optional<std::string> file_input_stream::get(size_t time_point) {
 	// value, and the REPL enters the step again once it has one: the row of
 	// this step was read then, and the next row belongs to the next step
 	if (delivered && delivered_time_point == time_point) return delivered;
-	if (!next_row) next_row = time_point;
+	// a read before the step the rows were said to begin at begins them
+	if (!next_row || (first_row && *next_row > time_point))
+		next_row = time_point;
 	while (*next_row < time_point) {
 		auto skipped = get();
 		if (!skipped || skipped->empty()) return skipped;
@@ -295,6 +297,10 @@ inline std::optional<std::string> file_input_stream::get(size_t time_point) {
 		delivered_time_point = time_point;
 	}
 	return line;
+}
+
+inline void file_input_stream::rows_begin_at(size_t time_point) {
+	if (!next_row) next_row = time_point;
 }
 
 // -- file_output_stream --
@@ -1215,6 +1221,11 @@ std::optional<std::string> adt_member_input_stream<node>::get() {
 template <NodeType node>
 void adt_member_input_stream<node>::reject(size_t time_point) {
 	reader->reject(time_point);
+}
+
+template <NodeType node>
+void adt_member_input_stream<node>::rows_begin_at(size_t time_point) {
+	reader->rows_begin_at(time_point);
 }
 
 // -----------------------------------------------------------------------------

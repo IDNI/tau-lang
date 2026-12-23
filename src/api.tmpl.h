@@ -4874,6 +4874,7 @@ result<interpreter<node>> interpreter_of(const rr<node>& nso_rr,
 		return failed;
 	}
 	r.append(std::move(kept).report());
+	r.value().begin_input_rows(normalized, 0);
 	r.value().registered_definitions =
 		definitions<node>::instance().get_sym_defs();
 	ctx.input_remaps = std::move(candidate.input_remaps);
