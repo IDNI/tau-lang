@@ -483,6 +483,32 @@ add_multiline_repl_test(fixpoint_route-run_many_requests
 	STDIN "run 10 steps (G (i1[t]:bv[1] = 1 -> F (o1[t]:bv[1] = 1))) && (G (i2[t]:bv[1] = 1 -> F (o2[t]:bv[1] = 1))) && (G (i3[t]:bv[1] = 1 -> F (o3[t]:bv[1] = 1))) && (G (i4[t]:bv[1] = 1 -> F (o4[t]:bv[1] = 1))) && (G (i5[t]:bv[1] = 1 -> F (o5[t]:bv[1] = 1))) && (G (i6[t]:bv[1] = 1 -> F (o6[t]:bv[1] = 1))) && (G (i7[t]:bv[1] = 1 -> F (o7[t]:bv[1] = 1))) && (G (i8[t]:bv[1] = 1 -> F (o8[t]:bv[1] = 1))) && (G !(o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1)) && (G !(o1[t]:bv[1] = 1 && o3[t]:bv[1] = 1)) && (G !(o2[t]:bv[1] = 1 && o3[t]:bv[1] = 1)) && (G !(o1[t]:bv[1] = 1 && o4[t]:bv[1] = 1)) && (G !(o2[t]:bv[1] = 1 && o4[t]:bv[1] = 1)) && (G !(o3[t]:bv[1] = 1 && o4[t]:bv[1] = 1)) && (G !(o1[t]:bv[1] = 1 && o5[t]:bv[1] = 1)) && (G !(o2[t]:bv[1] = 1 && o5[t]:bv[1] = 1)) && (G !(o3[t]:bv[1] = 1 && o5[t]:bv[1] = 1)) && (G !(o4[t]:bv[1] = 1 && o5[t]:bv[1] = 1)) && (G !(o1[t]:bv[1] = 1 && o6[t]:bv[1] = 1)) && (G !(o2[t]:bv[1] = 1 && o6[t]:bv[1] = 1)) && (G !(o3[t]:bv[1] = 1 && o6[t]:bv[1] = 1)) && (G !(o4[t]:bv[1] = 1 && o6[t]:bv[1] = 1)) && (G !(o5[t]:bv[1] = 1 && o6[t]:bv[1] = 1)) && (G !(o1[t]:bv[1] = 1 && o7[t]:bv[1] = 1)) && (G !(o2[t]:bv[1] = 1 && o7[t]:bv[1] = 1)) && (G !(o3[t]:bv[1] = 1 && o7[t]:bv[1] = 1)) && (G !(o4[t]:bv[1] = 1 && o7[t]:bv[1] = 1)) && (G !(o5[t]:bv[1] = 1 && o7[t]:bv[1] = 1)) && (G !(o6[t]:bv[1] = 1 && o7[t]:bv[1] = 1)) && (G !(o1[t]:bv[1] = 1 && o8[t]:bv[1] = 1)) && (G !(o2[t]:bv[1] = 1 && o8[t]:bv[1] = 1)) && (G !(o3[t]:bv[1] = 1 && o8[t]:bv[1] = 1)) && (G !(o4[t]:bv[1] = 1 && o8[t]:bv[1] = 1)) && (G !(o5[t]:bv[1] = 1 && o8[t]:bv[1] = 1)) && (G !(o6[t]:bv[1] = 1 && o8[t]:bv[1] = 1)) && (G !(o7[t]:bv[1] = 1 && o8[t]:bv[1] = 1)) && ((o1[t]:bv[1] = 0) W (i1[t]:bv[1] = 1)) && ((o2[t]:bv[1] = 0) W (i2[t]:bv[1] = 1)) && ((o3[t]:bv[1] = 0) W (i3[t]:bv[1] = 1)) && ((o4[t]:bv[1] = 0) W (i4[t]:bv[1] = 1)) && ((o5[t]:bv[1] = 0) W (i5[t]:bv[1] = 1)) && ((o6[t]:bv[1] = 0) W (i6[t]:bv[1] = 1)) && ((o7[t]:bv[1] = 0) W (i7[t]:bv[1] = 1)) && ((o8[t]:bv[1] = 0) W (i8[t]:bv[1] = 1))\n0\n0\n0\n0\n1\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\nq\n"
 	FAIL_REGEX "o[1-46-8]\\[[0-9]\\] := 1|o__bit|rror|nrealizable" REQUIRES bv)
 
+# Outputs that share nothing are games of their own over points of an order:
+# twelve points that are never compared can stand in 28 billion orders.
+set(_copies "")
+set(_points "")
+foreach(_i RANGE 1 6)
+	list(APPEND _copies "o${_i}[t]:qlt = i${_i}[t]:qlt")
+	list(APPEND _points "o${_i}[t]:qlt = {${_i}}:qlt")
+endforeach()
+list(JOIN _copies " && " _copies)
+list(JOIN _points " && " _points)
+foreach(_cmd realizable sat)
+	add_repl_test(fixpoint_route-points_copied-${_cmd}
+		"${_cmd} always (${_copies})" "%1: T" REQUIRES qlt)
+	add_repl_test(fixpoint_route-points_fixed-${_cmd}
+		"${_cmd} always (${_points} && o7[t]:qlt = i7[t]:qlt)" "%1: T"
+		REQUIRES qlt)
+	# one of them would have to know the next input
+	add_repl_test(fixpoint_route-points_copied_one_ahead-${_cmd}
+		"${_cmd} always (${_copies} && o7[t]:qlt = i7[t+1]:qlt)" "%1: F"
+		REQUIRES qlt)
+	# a goal beside them
+	add_repl_test(fixpoint_route-points_copied_and_a_goal-${_cmd}
+		"${_cmd} (always (${_copies})) && (G (F (o7[t]:qlt > i7[t]:qlt)))"
+		"%1: T" REQUIRES qlt)
+endforeach()
+
 # Over finite traces what is asked at the end is asked of one step, and the
 # requests are bits as over infinite ones. At a last step with every request
 # all grants are due at once.

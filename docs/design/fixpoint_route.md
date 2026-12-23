@@ -187,7 +187,11 @@ environment.
 
 **Parts that share no output are games of their own** when the formula reads more than
 8 stream positions (`o1[t]` and `o1[t-1]` are two) or `ltl-compositional` is on. One
-game over all parts is their product. The route plays the parts only when it has a
+game over all parts is their product. Plain `always` parts need no strategy and are
+one game together, unless a part reads points of a dense order (`qlt`): the data game
+tells apart every order its points can stand in, and points of two parts, which are
+never compared, would stand in all of them. Such parts are always games of their own:
+five outputs that each copy an input took a gigabyte as one game. The route plays the parts only when it has a
 game for each of them. Otherwise the pipeline decides part by part, and asks the
 route again for each.
 

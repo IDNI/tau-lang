@@ -637,8 +637,8 @@ trefs ltl_output_groups(tref fm);
 
 /**
  * @brief The parts of ltl_output_groups as a run plays them, each by a
- * strategy of its own: a part without a game operator or without an output
- * joins the first of the others.
+ * strategy of its own: a part without an output joins the first of the others,
+ * and so does one without a game operator unless it reads points of an order.
  * @tparam node Tree node type.
  * @param fm Formula to split.
  * @return The parts, or none when fewer than two are played.
@@ -648,8 +648,8 @@ trefs ltl_played_parts(tref fm);
 
 /**
  * @brief Whether the parts of @p fm that share no output go before the whole
- * formula: with ltl-compositional, or when it reads more than
- * ltl_split_verdict_above stream positions (streams at steps).
+ * formula: with ltl-compositional, when it reads points of an order, or when it
+ * reads more than ltl_split_verdict_above stream positions (streams at steps).
  */
 template <NodeType node>
 bool ltl_parts_first(tref fm);
