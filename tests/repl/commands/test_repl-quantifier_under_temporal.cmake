@@ -94,7 +94,8 @@ add_repl_test(quantifier_under_temporal-unique_zero_sat_not_true
 # substituted.
 add_repl_test(quantifier_under_temporal-control_bv_same_step
 	"normalize G(ex x:bv[8] (o1[t]:bv[8] = x && o2[t]:bv[8] = x))"
-	"%1: always o2\\[t\\]:bv\\[8\\] = o1\\[t\\]:bv\\[8\\][\r\n]" NO_TRACE)
+	"%1: always (o2\\[t\\]:bv\\[8\\] = o1\\[t\\]:bv\\[8\\]|o1\\[t\\]:bv\\[8\\] = o2\\[t\\]:bv\\[8\\])[\r\n]"
+	NO_TRACE)
 add_repl_test(quantifier_under_temporal-control_sbf_same_step
 	"normalize G(ex x:sbf (o1[t]:sbf = x && o2[t]:sbf = x))"
 	"%1: always o1\\[t\\]:sbf = o2\\[t\\]:sbf[\r\n]" NO_TRACE)
@@ -108,7 +109,14 @@ add_repl_test(quantifier_under_temporal-control_constant_witness
 	"%1: always always o2\\[t\\]:bv\\[8\\] = { 3 }:bv\\[8\\]" NO_TRACE)
 add_repl_test(quantifier_under_temporal-control_fixed_step_witness
 	"normalize G(ex x:bv[8] (x = o1[0]:bv[8] && G(o2[t]:bv[8] = x)))"
-	"%1: always always o2\\[t\\]:bv\\[8\\] = o1\\[0\\]:bv\\[8\\]" NO_TRACE)
+	"%1: always always (o2\\[t\\]:bv\\[8\\] = o1\\[0\\]:bv\\[8\\]|o1\\[0\\]:bv\\[8\\] = o2\\[t\\]:bv\\[8\\])[\r\n]"
+	NO_TRACE)
+# The same under `all`, and beside a part that does not name the value: one
+# instance, not one for each of the 256 values.
+add_repl_test(quantifier_under_temporal-control_fixed_step_witness_all
+	"normalize G(all x:bv[8] (x != o1[0]:bv[8] || G(o2[t]:bv[8] = x)))"
+	"%1: always always (o2\\[t\\]:bv\\[8\\] = o1\\[0\\]:bv\\[8\\]|o1\\[0\\]:bv\\[8\\] = o2\\[t\\]:bv\\[8\\])[\r\n]"
+	NO_TRACE)
 
 # These formulas held the old semantic negation `-` (a negated
 # realizability verdict) under ex, all and G, and over the variables those
@@ -160,7 +168,7 @@ add_repl_test(quantifier_under_temporal-semantic_negation_over_constant_control_
 # satisfiable while the formula is not (review of #272).
 add_repl_test(quantifier_under_temporal-reference_witness_stays_off_inner_always
 	"normalize G(ex x:bv[1] (k():bv[1] = x && G(o2[t]:bv[1] = x))) && F(o1[t]:bv[1] = 0) && F(o1[t]:bv[1] != 0)"
-	"%1: always [^\r\n]*always o2\\[t\\]:bv\\[1\\] = [^\r\n]*always o2\\[t\\]:bv\\[1\\] = [^\r\n]* && F o1\\[t\\]:bv\\[1\\] = 0 && F o1\\[t\\]:bv\\[1\\] != 0[\r\n]"
+	"%1: always [^\r\n]*always o2\\[t\\]:bv\\[1\\] = [^\r\n]*always o2\\[t\\]:bv\\[1\\] = [^\r\n]* && F o1\\[t\\]:bv\\[1\\] = 0 && F o1\\[t\\]:bv\\[1\\] (!= 0|= 1)[\r\n]"
 	NO_TRACE FAIL_REGEX "always always o2\\[t\\]:bv\\[1\\] = k\\(\\)|ex b1" "Error")
 
 # A variable inside a predicate call is under the body of that predicate,

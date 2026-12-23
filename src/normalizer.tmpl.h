@@ -367,6 +367,15 @@ result<tref> eliminate_quantifiers_over_time(tref fm) {
 		const tref scope = tau::get(n)[0].second();
 		const bool all = tau::get(n).child_is(tau::wff_all);
 		const size_t type = tau::get(var).get_ba_type();
+		// A scope that names the one value it can hold at needs no other
+		// instance: `ex x (x = t && S)` is S at t, and dually for `all`.
+		// Not where t would be read at another step than the quantifier
+		// (moves_witness_out_of_context).
+		const tref body = all
+			? to_nnf<node>(tau::build_wff_neg(scope)) : scope;
+		if (const tref one = ex_subs_based_elimination<node>(var, body);
+			one != body) return all
+				? to_nnf<node>(tau::build_wff_neg(one)) : one;
 		trefs instances;
 		for (tref v = pack_first_value<node>(type); v; ) {
 			// a value is a bf around the constant, which takes the
