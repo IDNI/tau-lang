@@ -126,6 +126,7 @@ class letters {
 	int clock_ = -1;
 	std::map<std::pair<int, bool>, int> clocked_;
 	subtree_map<node, int> ids_;
+	trefs read_;
 
 	static data_bdd::id id(int l) { return static_cast<data_bdd::id>(l); }
 	int spell(data_bdd::id n, const spelling& s) {
@@ -148,6 +149,7 @@ class letters {
 		if (auto it = ids_.find(no); it != ids_.end())
 			return neg(it->second);
 		const uint32_t v = atoms_++;
+		read_.push_back(f);
 		const int l = spell(functions_.var(v),
 			{ .size = 1, .f = f, .clock = false });
 		spell(functions_.var(v, false),
@@ -190,6 +192,9 @@ class letters {
 	}
 public:
 	explicit letters(int_t from) : from_(from) {}
+
+	// the predicates in the order they were met
+	const trefs& read() const { return read_; }
 
 	int number(tref f) {
 		if (tau::get(f).equals_F()) return 0;
@@ -607,6 +612,57 @@ struct game {
 	std::set<std::string> at_worst = {};
 };
 
+// Sorts and names @p atoms, whose order is the order of the variables of the
+// data game: the streams as the formula reads them, so that what one of its
+// parts reads stays together, and each bit of @p bits (what sets it) as soon as
+// the streams that set it are there. The size of the regions depends on it.
+template <NodeType node>
+void in_reading_order(std::vector<std::pair<tref, std::string>>& atoms,
+	letters<node>& l, const std::map<int, int>& bits)
+{
+	using tau = tree<node>;
+	auto streams = [](tref f) {
+		std::set<std::string> names;
+		for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>))
+			names.insert(get_var_name<node>(v));
+		return names;
+	};
+	std::map<std::string, std::set<std::string>> waiting;
+	for (const auto& [i, set] : bits) {
+		const std::string bit = *streams(l.bit(i, 0)).begin();
+		auto& by = waiting[bit] = streams(l.formula(set));
+		by.erase(bit);
+	}
+	std::map<std::string, size_t> place;
+	auto put = [&](const std::string& name) {
+		if (!place.emplace(name, place.size()).second) return;
+		auto ready = [&](const auto& x) {
+			return std::ranges::all_of(x.second, [&](const auto& by) {
+				return place.contains(by); });
+		};
+		for (auto it = waiting.begin(); it != waiting.end(); )
+			if (ready(*it)) {
+				place.emplace(it->first, place.size());
+				waiting.erase(it), it = waiting.begin();
+			} else ++it;
+	};
+	for (tref f : l.read()) for (const auto& name : streams(f))
+		if (!waiting.contains(name)) put(name);
+	auto last = [&](tref f) -> size_t {
+		size_t at = 0;
+		for (const auto& name : streams(f))
+			if (auto it = place.find(name); it != place.end())
+				at = std::max(at, it->second + 1);
+			else return SIZE_MAX;
+		return at;
+	};
+	std::vector<std::pair<size_t, tref>> sorted;
+	for (const auto& [f, _] : atoms) sorted.emplace_back(last(f), f);
+	std::ranges::stable_sort(sorted, {}, [](const auto& x) { return x.first; });
+	for (size_t i = 0; i < atoms.size(); ++i)
+		atoms[i] = { sorted[i].second, "p" + std::to_string(i) };
+}
+
 // The game of the reduction on the arena of the data game.
 template <NodeType node>
 game<node> game_on_formulas(const reduced_arena& a, letters<node>& l) {
@@ -628,39 +684,17 @@ game<node> game_on_formulas(const reduced_arena& a, letters<node>& l) {
 				|| t.child_is(tau::wff_parenthesis))
 			{
 				for (tref c : t[0].get_children()) todo.push_back(c);
-			} else out.atoms.emplace_back(f,
-				"p" + std::to_string(out.atoms.size()));
+			} else out.atoms.emplace_back(f, "");
 		}
 	};
 	auto formula = [&](int label) {
 		return shift_io_vars<node>(l.formula(label), 0);
 	};
-	// each bit comes right after what sets it
 	std::map<int, int> bits;
 	for (const auto& x : a.v) for (const auto& [i, set] : x.bits)
 		if (int& known = bits[i]; known <= 1) known = set;
-	// and first of all a bit set by streams already listed: the bits that say
-	// something of one request stay together, which the size of the regions
-	// depends on
-	std::set<std::string> listed;
-	while (!bits.empty()) {
-		auto streams = [&](int set) {
-			std::set<std::string> names;
-			for (tref v : tau::get(formula(set)).select_top(
-				is_child<node, tau::io_var>))
-					if (const auto& name = get_var_name<node>(v);
-						!is_remembered_bit_name(name))
-							names.insert(name);
-			return names;
-		};
-		auto it = std::ranges::find_if(bits, [&](const auto& b) {
-			return std::ranges::includes(listed, streams(b.second));
-		});
-		if (it == bits.end()) it = bits.begin();
-		listed.merge(streams(it->second));
-		atoms_in(formula(it->second)), atoms_in(l.bit(it->first, 0));
-		bits.erase(it);
-	}
+	for (const auto& [i, set] : bits)
+		atoms_in(formula(set)), atoms_in(l.bit(i, 0));
 	std::map<int, tref> labels;
 	for (const auto& x : a.v) {
 		const size_t id = out.arena.v.size();
@@ -687,6 +721,7 @@ game<node> game_on_formulas(const reduced_arena& a, letters<node>& l) {
 		tref all = tau::build_wff_and(sets);
 		for (auto& e : y.edges) e.label = tau::build_wff_and(e.label, all);
 	}
+	in_reading_order<node>(out.atoms, l, bits);
 	out.arena.init = a.init;
 	for (const auto& [steps, plays] : a.layers)
 		out.arena.layers.push_back({ steps, plays });

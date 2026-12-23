@@ -124,6 +124,13 @@ Above that the game with bits is tried within a fixed amount of work, before the
 neighbours. It gives verdicts only: a program would carry the hidden outputs along,
 so it is built from the explicit game.
 
+**The order of the variables is the order of the formula.** The data game's diagrams
+can be small in one order and huge in another. What one rule of a specification reads
+stands together in its text, so the streams are ordered as the formula reads them,
+and a bit `o__bit<n>` comes as soon as the streams that set it are there. In a gate of
+nine rules under one `allow[t] <-> (rule 1 && ... && rule 9)` this took a sixth of
+the memory of an order with `allow` and all the rules' outputs first.
+
 **A step tests the goals it meets one after the other.** Of n goals a step can meet
 any set, and an edge for each set would be 2^n of them. What the game needs is only
 which goal the play waits for next (the leaf of the Zielonka tree), so each vertex
