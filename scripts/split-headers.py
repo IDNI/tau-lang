@@ -260,6 +260,31 @@ def own_pack_tests(src, tests):
 		return any(own(os.path.basename(i), seen) for i in re.findall(r'#include "([^"]+)"', text[x]))
 	return sorted(x[:-4] for x in text if x.startswith('test_') and x.endswith('.cpp') and own(x, set()))
 
+def included(p, line, files):
+	"the header of src that the #include line in header p names, or None"
+	m = re.match(r'#\s*include\s*"([^"]+)"', line)
+	for q in (os.path.normpath(os.path.join(os.path.dirname(p), m[1])), os.path.normpath(m[1])) if m else ():
+		if q in files: return q
+
+def include_order(files):
+	"""the headers in the order a compiler reads them: a header after those it includes at its top and before those it
+	includes further down. So a body sees no helper of a later header, as in src: two helpers may share a name."""
+	order, seen = [], set()
+	def visit(p):
+		if p in seen: return
+		seen.add(p); later = []; content = False
+		for e in files[p]:
+			if e[0] in 'tf' or e[0] == 'open': content = True
+			elif e[0] == 'p':
+				q = included(p, e[1], files)
+				if q and content: later.append(q)
+				elif q: visit(q)
+		order.append(p)
+		for q in later: visit(q)
+	for p in ('api.h', 'tau_spec.h', 'table_step_provider.h', 'pack_extern.h', *sorted(files)):
+		if p in files: visit(p)
+	return order
+
 def finish(a, src, out, found, other, moved, files, headers, context, insts, kind):
 	"compiles the functions of found into one object of the archive, over whole headers, and leaves their names for the units of the next build"
 	whole = out + '/whole'; headers(whole + '/src', True); kinds = {}; at = {}
@@ -302,6 +327,7 @@ def main():
 	with multiprocessing.Pool(min(8, os.cpu_count() or 1)) as pool: got = pool.map(load, todo, chunksize=2) if len(todo) > 40 and not os.path.exists(out + '/cache') else None
 	got = got or [load(x) for x in todo]
 	files = {os.path.relpath(p, src): g[0] for p, g in zip(heads, got)}; read = sum(g[1] for g in got)
+	files = {p: files[p] for p in include_order(files)}
 	inner = read_inner(a.inner, a.out + '/inner_found.txt')
 	# a header included inside a namespace of another one stands in that namespace
 	outer = {}
@@ -311,9 +337,8 @@ def main():
 			if e[0] == 'open': sc.append(e[1])
 			elif e[0] == 'close' and sc: sc.pop()
 			elif e[0] == 'p' and sc:
-				m = re.match(r'#\s*include\s*"([^"]+)"', e[1])
-				for q in (os.path.normpath(os.path.join(os.path.dirname(p), m[1])), os.path.normpath(m[1])) if m else ():
-					if q in files: outer[q] = list(sc); break
+				q = included(p, e[1], files)
+				if q: outer[q] = list(sc)
 	for p, sc in outer.items():
 		for e in files[p]:
 			if e[0] == 'f': e[1].scope = sc + list(e[1].scope)
@@ -438,20 +463,17 @@ def main():
 			for p, i in small.get(n, ()): new |= {w for w in files[p][i][1].words if w in private and w not in need}
 			for p, i, x in decls.get(n, ()): new |= {w for w in word.findall(x) if w in private and w not in need}
 		o = ['// Written by scripts/split-headers.py: bodies of ' + ', '.join(sorted({p for p, f in mine})) + '.', '#include "pack_pch.h"']
-		byfile = {}
+		first, here, sm, at = {}, {}, {}, {}   # by header: declarations for all, declarations of a name several headers define, helpers, bodies
 		for n in need:
-			for p, i, x in decls.get(n, ()): byfile.setdefault(p, {})[i] = [x]
-			for p, i in small.get(n, ()): byfile.setdefault(p, {})[i] = [unstatic(files[p][i][1].head, n) + ';']
-		for p in files:
-			if p in byfile: o += context(p, byfile[p], lambda i, e: byfile[p][i])
-		sm = {}
-		for n in need:
-			for p, i in small.get(n, ()): sm.setdefault(p, set()).add(i)
-		for p in files:
-			if p in sm: o += context(p, sm[p], lambda i, e: [without_static_defaults(e[1].head) + ' ' + e[1].body])
-		at = {}
+			d = here if len({p for p, i in items[n] if files[p][i][0] == 'f'}) > 1 else first
+			for p, i, x in decls.get(n, ()): d.setdefault(p, {})[i] = [x]
+			for p, i in small.get(n, ()): d.setdefault(p, {})[i] = [unstatic(files[p][i][1].head, n) + ';']; sm.setdefault(p, set()).add(i)
 		for p, f in mine: at.setdefault(p, set()).add(where[id(f)][1])
 		for p in files:
+			if p in first: o += context(p, first[p], lambda i, e: first[p][i])
+		for p in files:
+			if p in here: o += context(p, here[p], lambda i, e: here[p][i])
+			if p in sm: o += context(p, sm[p], lambda i, e: [without_static_defaults(e[1].head) + ' ' + e[1].body])
 			if p in at: o.append(f'// {p}'); o += context(p, at[p], lambda i, e: [re.sub(r'\bstatic\s+', '', template_line(e[1].head)[0] + without_defaults(template_line(e[1].head)[1]), count=1) + ' ' + e[1].body])
 		for p in files:
 			if p in at: o += context(p, at[p], insts(inner))
