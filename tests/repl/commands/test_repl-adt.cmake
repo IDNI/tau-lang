@@ -413,16 +413,15 @@ add_repl_test(adt-aliases_of_two_types_conflict
 # printed is the same formula.
 add_multiline_repl_test(adt-member_of_a_stored_formula_is_one_variable
 	"%2: F[\r\n]"
-	"type K={a:sbf,b:bv[2]}" "x:K = 0" "n %1 && (x.a:sbf != 0)"
-	NO_TRACE)
+	"type K={a:sbf,b:bv[2]}" "x:K = 0" "n %1 && (x.a:sbf != 0)")
 add_multiline_repl_test(adt-member_of_a_stored_formula_solved_once
 	"%1: x[.]a:sbf = 0 && x[.]b:bv.2. = 0.*no solution"
 	"type K={a:sbf,b:bv[2]}" "x:K = 0" "solve %1 && (x.a:sbf != 0)"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|solution: " NO_TRACE)
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|solution: ")
 add_multiline_repl_test(adt-stored_formula_is_its_printed_text
 	"%2: F[\r\n]"
 	"type K={a:sbf,b:bv[2]}" "x:K = 0" "n (%1 && !(x.a:sbf = 0 && x.b:bv[2] = 0))"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}" NO_TRACE)
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}")
 # a binder with a member path binds the member of the stored formula's text
 add_repl_test(adt-member_binder_binds_the_member
 	"n ex x.a:sbf (x.a = 0 && x.b:sbf = 0)"
@@ -442,38 +441,36 @@ add_repl_test(adt-member_path_is_substituted
 add_multiline_repl_test(adt-listed_tuple_definition_reads_back
 	"%1: y[.]a:sbf = 0[\r\n]"
 	"type K={a:sbf,b:sbf}" "p(y.a:sbf, y.b:sbf) := (y.a:sbf = 0)" "n p(y:K)"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|repeats a parameter" NO_TRACE)
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|repeats a parameter")
 # A tuple stands where the definition has one: `k(x:P, y:sbf)` has as many
 # members as the later k, which would take x.b and y for its tuple.
 add_multiline_repl_test(adt-tuple_argument_for_a_scalar_parameter
 	"the tuple arguments of a call must stand where its definition has tuple parameters [(]name=k value=x"
 	"type P={a:sbf,b:sbf}" "k(x:P, y:sbf) := x.a = y" "k(x:sbf, y:P) := y.a = x" "n k(x:P, y:sbf)"
-	FAIL_REGEX "%1:" NO_TRACE)
+	FAIL_REGEX "%1:")
 add_multiline_repl_test(adt-tuple_argument_for_its_parameter
 	"%1: (y[.]a:sbf = x|x:sbf = y[.]a|y[.]a:sbf = x:sbf|x:sbf = y[.]a:sbf)[\r\n]"
-	"type P={a:sbf,b:sbf}" "k(x:P, y:sbf) := x.a = y" "k(x:sbf, y:P) := y.a = x" "n k(x:sbf, y:P)"
-	NO_TRACE)
+	"type P={a:sbf,b:sbf}" "k(x:P, y:sbf) := x.a = y" "k(x:sbf, y:P) := y.a = x" "n k(x:sbf, y:P)")
 # the printed form of a call has no tuple in it, one argument per member
 add_multiline_repl_test(adt-call_by_members
 	"%1: (u:sbf = w|w:sbf = u)(:sbf)?[\r\n]"
-	"type P={a:sbf,b:sbf}" "k(x:P, y:sbf) := x.a = y" "n k(u:sbf, v:sbf, w:sbf)"
-	NO_TRACE)
+	"type P={a:sbf,b:sbf}" "k(x:P, y:sbf) := x.a = y" "n k(u:sbf, v:sbf, w:sbf)")
 # an indexed definition of the same name and number of parameters is another
 # definition, with parameters of its own
 add_multiline_repl_test(adt-tuple_parameters_of_an_indexed_definition
 	"%1: x[.]a:sbf = 0[\r\n]"
 	"type P={a:sbf,b:sbf}" "k(x:P, y:sbf) := x.a = y" "k[0](x:sbf, y:P) := y.b = x" "k[n](x:sbf, y:P) := k[n-1](x, y)" "n k(x:P, 0)"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|must stand" NO_TRACE)
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|must stand")
 # `g(x:P)` is `g(x.a:sbf, x.b:sbf)`, one head with the `g` before it: the
 # replacement is said
 add_multiline_repl_test(adt-tuple_definition_replaces_one_of_other_arity
 	"this definition replaces one of another number of parameters"
 	"type P={a:sbf,b:sbf}" "g(x:sbf, y:sbf) := x = y" "g(x:P) := x.a = 0"
-	NO_FAIL_REGEX NO_TRACE)
+	NO_FAIL_REGEX)
 add_multiline_repl_test(adt-definition_replaced_by_its_like_is_not_said
 	"[[]1[]] g[(]x[.]a:sbf, x[.]b:sbf[)] := [(]x[.]b:sbf = 0[)]"
 	"type P={a:sbf,b:sbf}" "g(x:P) := x.a = 0" "g(y:P) := y.b = 0" "g(x.a:sbf, x.b:sbf) := x.b = 0"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|replaces one" NO_TRACE)
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|replaces one")
 
 # A 0 or a 1 for a tuple parameter is that constant in every member. `p(0)`
 # stayed a call and `p(0:K)` said that no declaration names K.
