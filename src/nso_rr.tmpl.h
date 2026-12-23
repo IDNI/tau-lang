@@ -1742,7 +1742,14 @@ static result<tref> expand_and_delay(const rr<node>& nso_rr, bool run) {
 	// (shift_forward_references_of_wff), so the formula gets the answer of
 	// the same formula written in place. A command line that defers the
 	// delay to a later command keeps the formula as it is.
-	if (!defer_past_forward_shift && !ltl_finite_reading()
+	// A body without types is typed next (applied_bodies_typed), and only then
+	// are its comparisons constrained and its starred reads decided.
+	const bool typed_next = bodies_typed_next
+		&& !calls_definition<node>(new_main)
+		&& tau::get(new_main).find_top(is_untyped_term<node>);
+	const bool starred_next = typed_next && !reads_as_written
+		&& !ltl_finite_reading() && has_weak_read<node>(new_main);
+	if (!defer_past_forward_shift && !ltl_finite_reading() && !starred_next
 		&& (max_forward_offset<node>(new_main) > 0
 			|| (calls && has_weak_read<node>(new_main))))
 	{
@@ -1757,9 +1764,6 @@ static result<tref> expand_and_delay(const rr<node>& nso_rr, bool run) {
 	// A constant of type tau can have been read over infinite traces, whose
 	// reads before step 0 have no constraint. A call left is of a definition
 	// that is not here: the formula waits for it as typed.
-	const bool typed_next = bodies_typed_next
-		&& !calls_definition<node>(new_main)
-		&& tau::get(new_main).find_top(is_untyped_term<node>);
 	if (finite && !defer_past_forward_shift
 		&& !calls_definition<node>(new_main))
 	{
@@ -1773,7 +1777,6 @@ static result<tref> expand_and_delay(const rr<node>& nso_rr, bool run) {
 						pack_is_lowered_comparison<node>)
 							!= nullptr; });
 		if (typed_next) {
-			// constrained once it is typed (applied_bodies_typed)
 			if (guards.refuse_orders_over_bits && !r.merge_ok(
 				refuse_orders_over_bits<node>(new_main))) return r;
 		} else {
@@ -1782,11 +1785,13 @@ static result<tref> expand_and_delay(const rr<node>& nso_rr, bool run) {
 			if (calls && tau::use_hooks)
 				new_main = tau::reget(new_main);
 		}
-	} else if (!finite && calls && tau::get(new_main).find_top(
-		pack_lowers<node>))
-	{
-		// a definition read over finite traces
-		TAU_TRY(new_main, pack_lower_readings<node>(new_main));
+	} else if (!finite && !starred_next) {
+		// a definition read over finite traces, or a starred read that
+		// nothing shifted
+		if (tau::get(new_main).find_top(pack_lowers<node>)) {
+			TAU_TRY(new_main, pack_lower_readings<node>(new_main));
+		}
+		if (calls) new_main = conditions_unmarked<node>(new_main);
 	}
 	LOG_DEBUG << "Main formula with every definition expanded: "
 		<< LOG_FM(new_main);

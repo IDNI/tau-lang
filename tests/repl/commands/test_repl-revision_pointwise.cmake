@@ -711,6 +711,32 @@ add_multiline_repl_test(revision_pointwise-weak_read_of_a_missing_fixed_step
 	STDIN "run 3 steps G(u[t] = i1[t] && o2[t]:bv[1] = 0)\\nalways (o3[t]:bv[1] = o2[-5*]:bv[1] && o3[t]:bv[1] = 1)\\nF\\nF\\nq\\nq\\nq\\n"
 	FAIL_REGEX "no update|Error|Assertion|Aborted"
 	REQUIRES bv)
+# `!=` is the negation of `=`, so it is false where o2[-5] does not exist: the
+# value of u is the empty set, as that of `always F`, and no update.
+add_multiline_repl_test(revision_pointwise-weak_read_of_a_missing_fixed_step_disequality
+	"u\\[0\\] *:= (\\{ )?(always )?F( \\})?"
+	STDIN "run 3 steps G(u[t] = i1[t] && o2[t]:bv[1] = 0)\\nalways (o3[t]:bv[1] != o2[-5*]:bv[1] && o3[t]:bv[1] = 1)\\nF\\nF\\nq\\nq\\nq\\n"
+	FAIL_REGEX "Updated specification|Assertion|Aborted"
+	REQUIRES bv)
+# A star beside a call of a definition without types: o2[-5] does not exist, so
+# `>` is true and the update holds, and `<=`, its negation, is false.
+set(_run "p() := always o2[t] <= o3[t].\\nrun 3 steps G(u[t] = i1[t] && o2[t]:bv[2] = {1}:bv[2] && o3[t]:bv[2] != 0)")
+add_multiline_repl_test(revision_pointwise-weak_read_beside_a_definition_without_types
+	"Updated specification.*o3\\[1\\] *:= (\\{ )?2( \\})?\n"
+	STDIN "${_run}\\nalways (p() && o3[t]:bv[2] = {2}:bv[2] && o3[t]:bv[2] > o2[-5*]:bv[2])\\nF\\nF\\nq\\nq\\nq\\n"
+	FAIL_REGEX "no update|Error|Assertion|Aborted"
+	REQUIRES bv)
+add_multiline_repl_test(revision_pointwise-weak_read_negated_beside_a_definition_without_types
+	"u\\[0\\] *:= (\\{ )?(always )?F( \\})?"
+	STDIN "${_run}\\nalways (p() && o3[t]:bv[2] = {2}:bv[2] && o3[t]:bv[2] <= o2[-5*]:bv[2])\\nF\\nF\\nq\\nq\\nq\\n"
+	FAIL_REGEX "Updated specification|Assertion|Aborted"
+	REQUIRES bv)
+# a test of floating-point values is one comparison there too
+add_multiline_repl_test(revision_pointwise-weak_read_of_a_missing_fixed_step_float
+	"Updated specification.*o3\\[1\\] *:= (\\{ )?1( \\})?\n"
+	STDIN "run 3 steps G(u[t] = i1[t] && o2[t]:f16 = {1.0}:f16)\\nalways (signbit(o2[-5*]:f16) && o3[t]:bv[1] = 1)\\nF\\nF\\nq\\nq\\nq\\n"
+	FAIL_REGEX "no update|Error|Assertion|Aborted"
+	REQUIRES bv)
 # A negated comparison is false where the starred one is true: G !(o5 = i5[t-1])
 # has no program at its first step, so the value of u is the empty set.
 add_multiline_repl_test(revision_pointwise-weak_read_negated

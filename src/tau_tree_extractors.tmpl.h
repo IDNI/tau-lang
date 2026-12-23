@@ -1091,6 +1091,39 @@ int_t get_io_var_shift(tref io_var) {
 	return 0;
 }
 
+/** @internal @copydoc condition_of_comparison @endinternal */
+template <NodeType node>
+tref condition_of_comparison(tref c, bool mark) {
+	using tau = tree<node>;
+	const auto& t = tau::get(c);
+	if (!t.is(tau::wff) || t.children_size() != 1) return c;
+	const auto& v = t[0].value;
+	if (t[0].children_size() == 0 || (v.ext != 0) == mark) return c;
+	use_hooks_guard<node> hooks_off(false);
+	return tau::get(t.value, tau::get(node(v.nt, v.data, v.term, v.ba_type,
+		mark), t[0].get_children()));
+}
+
+/** @internal @copydoc is_condition_of_comparison @endinternal */
+template <NodeType node>
+bool is_condition_of_comparison(tref c) {
+	const auto& t = tree<node>::get(c);
+	return t.is(tree<node>::wff) && t.children_size() == 1
+		&& t[0].value.ext != 0;
+}
+
+/** @internal @copydoc conditions_unmarked @endinternal */
+template <NodeType node>
+tref conditions_unmarked(tref fm) {
+	subtree_map<node, tref> m;
+	for (tref c : tree<node>::get(fm).select_all(
+		is_condition_of_comparison<node>))
+			m[c] = condition_of_comparison<node>(c, false);
+	if (m.empty()) return fm;
+	use_hooks_guard<node> hooks_off(false);
+	return rewriter::replace<node>(fm, m);
+}
+
 // Whether the io variable @p io_var is read weakly, `x[t+k*]`, `x[t-k*]` or
 // `x[k*]`: a comparison reading it holds where the read falls outside the
 // trace. A plain read is strong: the comparison is false there.
@@ -3948,12 +3981,14 @@ static tref strip_lookback_marks(tref n) {
 // The conjunction `a <= b && b <= c` that the interval @p n, `a <= b <= c`,
 // stands for, or nullptr where the interval stays whole: a BA that widens its
 // arithmetic computes the three sides at one width, so they are widened before
-// they are split (get_hook::wff_interval).
+// they are split, which a call in one of them has to be expanded for
+// (get_hook::wff_interval).
 template <NodeType node>
 static tref comparisons_of_interval(tref n) {
 	using tau = tree<node>;
 	tref op = tau::get(n).first();
 	if (pack_widening_active<node>()) {
+		if (tau::get(op).find_top(is<node, tau::bf_ref>)) return nullptr;
 		auto wide = pack_widen_arithmetic<node>(op);
 		if (!wide.has_value() || !wide.value()) return nullptr;
 		if (tau::get(wide.value()).is(tau::bf_interval)) op = wide.value();
@@ -3961,6 +3996,44 @@ static tref comparisons_of_interval(tref n) {
 	const auto& o = tau::get(op);
 	return tau::build_wff_and(tau::build_bf_lteq(o.first(), o.second()),
 		tau::build_bf_lteq(o.second(), o.third()));
+}
+
+// Whether @p n is `a && c` with the condition c of a comparison that
+// `overflow off` writes beside it (condition_of_comparison): `x / y = z` has no
+// value where y is 0. The condition belongs to the comparison, so it says nothing
+// where the comparison is decided by a step that does not exist.
+template <NodeType node>
+static bool has_condition(tref n) {
+	using tau = tree<node>;
+	const auto& t = tau::get(n);
+	return t.is(tau::wff) && t.child_is(tau::wff_and)
+		&& is_condition_of_comparison<node>(t[0].second());
+}
+
+// The comparisons in @p a that have a value only where @p condition, which stands
+// beside @p a, holds: those that read what it reads. The condition itself where
+// there is none, as beside a call that was expanded to several comparisons.
+template <NodeType node>
+static trefs comparisons_with_condition(tref a, tref condition) {
+	using tau = tree<node>;
+	while (has_condition<node>(a)) a = tau::get(a)[0].first();
+	trefs parts;
+	if (tref both = tau::get(a).child_is(tau::bf_interval)
+		? comparisons_of_interval<node>(a) : nullptr)
+			parts = { tau::get(both)[0].first(),
+				tau::get(both)[0].second() };
+	else if (is_read_comparison<node>(a)) parts = { a };
+	auto reads_of = [](tref n) {
+		return tau::get(n).select_top(is_child<node, tau::io_var>); };
+	const trefs needed = reads_of(condition);
+	std::erase_if(parts, [&](tref p) {
+		const trefs reads = reads_of(p);
+		return !std::ranges::all_of(needed, [&](tref v) {
+			return std::ranges::any_of(reads, [&](tref w) {
+				return tau::subtree_equals(v, w); }); });
+	});
+	if (parts.empty()) parts = { condition };
+	return parts;
 }
 
 // Whether the comparison @p n can read outside a finite trace, at its end or,
@@ -4392,6 +4465,37 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 			|| t.child_is(tau::wff_weak_until)
 			|| t.child_is(tau::wff_release));
 	};
+	// the condition @p c of `overflow off` beside @p a: it is asked where the
+	// steps exist that the comparison it belongs to reads
+	auto condition = [&](tref a, tref c, int ctx, const known_steps& known) {
+		tref asked = condition_of_comparison<node>(
+			strip_weak_marks<node>(c), false), out = nullptr;
+		for (tref p : comparisons_with_condition<node>(a, c)) {
+			known_steps read;
+			std::string tv = "t";
+			for (tref v : tau::get(p).select_top(
+				is_child<node, tau::io_var>))
+			{
+				const auto& off = tau::get(io_var_node<node>(v))[1][0];
+				if (!off.is_integer()) tv = get_var_name<node>(off.first());
+				read.from = std::max(read.from, lookback_of_trace<node>(v));
+				if (!g.past_end) continue;
+				if (off.is(tau::fwd_shift)) read.ahead = std::max(read.ahead,
+					get_payload_int<node>(off[1]));
+				else if (off.is_integer()) read.fixed = std::max(read.fixed,
+					static_cast<int_t>(off.get_integer()));
+			}
+			tref exist = nullptr;
+			if (read.ahead > known.ahead) exist = alive(read.ahead, false, tv);
+			if (read.fixed > known.fixed) exist = join(exist, ctx == 1
+				? has(read.fixed, tv) : alive(read.fixed, true, tv));
+			if (read.from > known.from) exist = join(exist,
+				since(read.from, tv));
+			out = join(out, exist ? tau::build_wff_or(
+				tau::build_wff_neg(exist), asked) : asked);
+		}
+		return out;
+	};
 	std::map<std::tuple<tref, int, known_steps>, tref> done;
 	std::map<std::pair<tref, bool>, known_steps> found;
 	std::function<tref(tref, int, known_steps)> rebuild = [&](tref n,
@@ -4408,6 +4512,13 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 				? n : form(n, ctx, known);
 		if (auto it = done.find({ n, ctx, known }); it != done.end())
 			return it->second;
+		if (has_condition<node>(n)) {
+			tref a = t[0].first(), c = t[0].second();
+			tref x = rebuild(a, ctx, known);
+			return done[{ n, ctx, known }] = g.lowered_only && x == a
+				? n : tau::build_wff_and(x,
+					condition(a, c, ctx, known));
+		}
 		const int p = ctx == 2 || is_past(n) ? 2
 			: ctx == 1 || is_future(n) ? 1 : 0;
 		// a temporal operator asks its operands at other steps, a past one
@@ -5760,10 +5871,7 @@ static result<tref> strip_covered_weak_lookbacks(tref fm, bool finite) {
 			break;
 		}
 	if (!any) return r.with_value(fm);
-	auto is_comparison = [](tref n) {
-		return is_atomic_fm<node>(n)
-			|| tau::get(n).child_is(tau::bf_interval);
-	};
+	auto is_comparison = [](tref n) { return is_read_comparison<node>(n); };
 	// the stream reads of @p n, constants left out: they are data
 	auto reads = [](tref n) {
 		trefs out;
@@ -6208,32 +6316,34 @@ static tref zero_balanced(const trefs& fs, size_t lo, size_t hi, bool any) {
 	return any ? tau::build_wff_or(a, b) : tau::build_wff_and(a, b);
 }
 
-// @p fm with its starred lookbacks decided. A comparison as written with the
-// read `x[t-k*]` is true at each step where that read falls on a step that
-// does not exist (@p missing) and no plain read of it does: `[t < n] || a`
-// for the comparison a without its stars, where these are the steps up to
-// n-1. In an update (@p update) so is one with the starred negative position
-// `x[-k*]`, at every step. Read on the comparisons as written, before the
-// hooks write one as the negation of another. Left as they are, for
-// strip_covered_weak_lookbacks to refuse: a negative position outside an
-// update, or beside a plain read of a missing step; a read of an update
-// past zero_start_max_lookback.
+// @p fm with its starred lookbacks decided. A comparison with the read
+// `x[t-k*]` is true at each step where that read falls on a step that does not
+// exist (@p missing) and no plain read of it does: `[t < n] || a` for the
+// comparison a without its stars, where these are the steps up to n-1. One that
+// is a negation (is_negated_comparison), as `x[t-k*] != 0` is of `x[t-k*] = 0`,
+// is false there: `!([t < n]) && a`. In an update (@p update) the same holds at
+// every step for one with the starred negative position `x[-k*]`. An interval is
+// its two comparisons, and a condition of `overflow off` is asked where its
+// comparison is. Read on the comparisons as typed, before the hooks write one as
+// the negation of another and before an order of `int[n]` or `float[e,p]` is
+// written over the bits. Left as they are, for strip_covered_weak_lookbacks to
+// refuse: a negative position outside an update, or beside a plain read of a
+// missing step; a read of an update past zero_start_max_lookback.
 template <NodeType node>
 static tref decide_weak_lookbacks(tref fm, const step_missing& missing,
 	bool update)
 {
 	using tau = tree<node>;
+	if (!tau::get(fm).find_top(is<node, tau::weak_mark>)) return fm;
 	use_hooks_guard<node> hooks_off(false);
 	auto at = [](auto op, const std::string& v, int_t n) {
 		return tau::get(tau::wff, tau::get(tau::constraint, tau::get(op,
 			{ tau::get(tau::ctnvar, v),
 				tau::get_num(static_cast<size_t>(n)) })));
 	};
-	subtree_map<node, tref> m;
-	for (tref a : tau::get(fm).select_top([](tref n) {
-		return is_atomic_fm<node>(n)
-			|| tau::get(n).child_is(tau::bf_interval); }))
-	{
+	// the steps at which the starred reads of the comparison @p a decide it,
+	// as a formula: F for none, T for all, nullptr where it is left as it is
+	auto decided_at = [&](tref a) -> tref {
 		// the reads that can fall on a missing step
 		trefs strong, weak;
 		bool starred = false, position = false;
@@ -6251,40 +6361,84 @@ static tref decide_weak_lookbacks(tref fm, const step_missing& missing,
 			}
 			(star ? weak : strong).push_back(v);
 		}
-		if ((!starred && !position) || (position && !update)) continue;
-		if (static_cast<size_t>(k) > zero_start_max_lookback) {
-			// a formula from step 0 is refused for its depth
-			if (!update) m.emplace(a, strip_weak_marks<node>(a));
-			continue;
-		}
+		if ((!starred && !position) || (position && !update))
+			return nullptr;
+		// a formula from step 0 is refused for its depth
+		if (static_cast<size_t>(k) > zero_start_max_lookback)
+			return update ? nullptr : tau::_F();
 		trefs steps;
-		bool prefix = true, decided = false, kept = false;
+		bool prefix = true, decided = false;
 		for (int_t j = 0; j < k || (j == 0 && position); ++j) {
 			auto falls = [&](tref v) { return missing(v, j); };
 			const bool plain = std::ranges::any_of(strong, falls);
 			if (std::ranges::any_of(weak, [&](tref v) {
 				return is_io_initial<node>(v) && falls(v); }))
 			{
+				if (plain) return nullptr;
 				decided = true;
-				kept = kept || plain;
 			}
 			if (plain || !std::ranges::any_of(weak, falls)) continue;
 			prefix = prefix && steps.size() == static_cast<size_t>(j);
 			steps.push_back(at(tau::ctn_eq,
 				relative_time_variable<node>(a), j));
 		}
-		if (kept) continue;
-		if (decided) {
-			m.emplace(a, tau::_T());
-			continue;
-		}
-		tref plain = strip_weak_marks<node>(a);
-		m.emplace(a, steps.empty() ? plain : tau::build_wff_or(prefix
-			? at(tau::ctn_lt, relative_time_variable<node>(a),
+		if (decided) return tau::_T();
+		if (steps.empty()) return tau::_F();
+		return prefix ? at(tau::ctn_lt, relative_time_variable<node>(a),
 				static_cast<int_t>(steps.size()))
-			: zero_balanced<node>(steps, 0, steps.size(), true), plain));
-	}
-	return m.empty() ? fm : rewriter::replace<node>(fm, m);
+			: zero_balanced<node>(steps, 0, steps.size(), true);
+	};
+	// @p a at the steps @p outside, where it is @p value, and at the others
+	auto with = [](tref a, tref outside, bool value) {
+		tref plain = strip_weak_marks<node>(a);
+		if (tau::get(outside).equals_F()) return plain;
+		if (tau::get(outside).equals_T())
+			return value ? tau::_T() : tau::_F();
+		return value ? tau::build_wff_or(outside, plain)
+			: tau::build_wff_and(tau::build_wff_neg(outside), plain);
+	};
+	auto condition = [&](tref a, tref c) {
+		tref out = nullptr;
+		for (tref p : comparisons_with_condition<node>(a, c)) {
+			tref outside = decided_at(p);
+			tref asked = outside ? with(condition_of_comparison<node>(c,
+				false), outside, true) : c;
+			out = out ? tau::build_wff_and(out, asked) : asked;
+		}
+		return out;
+	};
+	std::map<tref, tref> done;
+	std::function<tref(tref)> rebuild = [&](tref n) -> tref {
+		const auto& t = tau::get(n);
+		if (t.is(tau::bf) || t.is(tau::ba_constant)) return n;
+		if (is_read_comparison<node>(n)) {
+			if (!t.find_top(is<node, tau::weak_mark>)) return n;
+			if (t.child_is(tau::bf_interval))
+				if (tref both = comparisons_of_interval<node>(n))
+					return rebuild(both);
+			tref outside = decided_at(n);
+			return outside
+				? with(n, outside, !is_negated_comparison<node>(n)) : n;
+		}
+		if (auto it = done.find(n); it != done.end()) return it->second;
+		tref out = n;
+		if (has_condition<node>(n)) {
+			tref a = t[0].first(), c = t[0].second();
+			tref x = rebuild(a), y = condition(a, c);
+			if (x != a || y != c) out = tau::build_wff_and(x, y);
+		} else {
+			trefs ch = t.get_children();
+			bool changed = false;
+			for (tref& c : ch) {
+				tref y = rebuild(c);
+				changed = changed || y != c;
+				c = y;
+			}
+			if (changed) out = tau::get(t.value, ch);
+		}
+		return done[n] = out;
+	};
+	return rebuild(fm);
 }
 
 // The refusal of the read before step 0 @p open, which decides @p statement.
@@ -7063,6 +7217,15 @@ result<tref> start_reads_at_zero(tref fm,
 					&& zero_has_temporal<node>(n); });
 		return r.with_value(apart ? zero_nnf<node>(fm, false) : fm);
 	}
+	// an interval is two comparisons, each with its own reads
+	{
+		subtree_map<node, tref> m;
+		for (tref n : tau::get(fm).select_all([](tref n) {
+			return tau::get(n).child_is(tau::bf_interval)
+				&& zero_lookback<node>(n) > 0; }))
+			if (tref both = comparisons_of_interval<node>(n)) m[n] = both;
+		if (!m.empty()) fm = rewriter::replace<node>(fm, m);
+	}
 	// The instances below are written out at each of the K steps before
 	// the lookback, and read up to the step K-1 plus the furthest forward
 	// reference: a lookback past zero_start_max_lookback, or a step past
@@ -7378,8 +7541,9 @@ result<tref> shift_forward_references(tref fm) {
 	}
 	// On infinite traces no read falls past the end: a starred read means
 	// the same as a plain one.
-	fm = strip_weak_marks<node>(fm);
-	// a definition or an entry kept as it was typed
+	fm = conditions_unmarked<node>(strip_weak_marks<node>(fm));
+	// a comparison that waited for its star, and a definition or an entry kept
+	// as it was typed
 	if (!reads_untyped && tau::get(fm).find_top(pack_lowers<node>)) {
 		TAU_TRY(fm, pack_lower_readings<node>(fm));
 	}

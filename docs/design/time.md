@@ -56,7 +56,11 @@ has none.
 
 So the specification must not depend on it, and one that does gets a message that
 names the read and the step. `always sometimes B` never depends on finitely many
-steps and is accepted with any read.
+steps and is accepted with any read. A starred read leaves nothing open: `o1[t-1*] = 1`
+is true at step 0, and its negation `o1[t-1*] != 1` false, as over finite traces.
+That is decided on the comparisons as typed (`decide_weak_lookbacks`), so with a
+starred read they wait for it in type inference, as over finite traces (below): over
+the bits `signbit(x)` is `x >= m`, a negated comparison.
 
 **The rule is written into the formula once, before anything else sees it.** The
 engine below still starts a clause at its deepest lookback K. The start pass
@@ -151,6 +155,14 @@ calls of definitions expanded, the constraints written, the orders of `int[n]` a
   A definition that states no types brings a body without them into a constant of type
   `tau`, so there the expanded formula is typed first, then constrained
   (`bodies_typed_next`).
+
+`overflow off` writes `x / y = z` as `x / y = z && y != 0`, a comparison and the
+condition under which it has a value. The steps they read decide the two as one: with
+`o1[t-1*]` for `y` the comparison is true at step 0, where `o1[t-1*] != 0` alone is
+false. So inference marks the condition (`condition_of_comparison`), and it is asked
+where the steps exist that its comparison reads. The mark is on the tree as typed. The
+formula that is decided, printed or searched by `subst` has none (`conditions_unmarked`):
+there `y != 0` is the formula the user writes.
 
 A constraint is not written where the formula around the comparison says already that
 the step exists (`steps_known`), so a formula read twice has each of them once.

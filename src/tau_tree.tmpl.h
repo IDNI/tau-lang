@@ -628,6 +628,26 @@ tref scope_bare_clauses(tref fm);
 template <NodeType node>
 result<tref> shift_forward_references(tref fm);
 
+/**
+ * @brief The formula @p c marked as the condition under which the comparison
+ * beside it has a value, or with @p mark false without the mark. `overflow off`
+ * writes `x / y = z` as `x / y = z && y != 0`: the comparison alone is decided by
+ * the steps it reads outside the trace, not `y != 0` for itself. The mark is on
+ * a formula as it is typed. Once its starred reads are decided, and its
+ * constraints written, it has none (conditions_unmarked): the condition is a
+ * formula like the same one written by the user.
+ */
+template <NodeType node>
+tref condition_of_comparison(tref c, bool mark = true);
+
+/// Whether @p c is marked by condition_of_comparison.
+template <NodeType node>
+bool is_condition_of_comparison(tref c);
+
+/// @p fm without the marks of condition_of_comparison.
+template <NodeType node>
+tref conditions_unmarked(tref fm);
+
 /// Which reads guard_reads_outside_trace guards, and what it is told of them.
 template <NodeType node>
 struct trace_guards {

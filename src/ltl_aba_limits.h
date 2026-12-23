@@ -631,9 +631,10 @@ struct reads_untyped_scope {
 };
 
 /// True while the calls of a constant of type tau are expanded, whose bodies are
-/// typed with it afterwards (applied_bodies_typed). Over finite traces an expanded
-/// formula with a term that has no type is constrained there, not before: `a <= b`
-/// is a negation over numbers and none over a Boolean algebra.
+/// typed with it afterwards (applied_bodies_typed). The comparisons of an expanded
+/// formula with a term that has no type are constrained there over finite traces,
+/// and their starred reads decided there over infinite ones, not before: `a <= b` is
+/// a negation over numbers and none over a Boolean algebra.
 inline thread_local bool bodies_typed_next = false;
 
 /// The extent of bodies_typed_next.

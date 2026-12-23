@@ -187,8 +187,8 @@ strong_read_test(next_output_starred_infinite
 strong_read_test(fixed_starred_infinite
 	"sat G(o1[3*]:bv[1] = 1) && F(o1[3]:bv[1] = 0)" F infinite)
 
-# A starred read before the current step makes its comparison, as written,
-# true at the steps before step 0 exists for it: `a` with the read x[t-k*] is
+# A starred read before the current step makes its comparison true at the steps
+# t < k, where the step it reads does not exist: `a` with the read x[t-k*] is
 # `[t >= k] -> a`. Over infinite traces every statement starts at step 0, so
 # `o1[t] = o1[t-1*]` asks nothing at step 0 and o1 is constant from there on.
 strong_read_test(starred_lookback_first_step_free
@@ -208,9 +208,166 @@ strong_read_test(starred_lookback_witness
 	"valid F(o1[t-1*]:bv[1] = 1)" T infinite)
 strong_read_test(starred_lookback_negated
 	"sat !(G(o1[t]:bv[1] = o1[t-1*]:bv[1])) && G(o1[t]:bv[1] = 0)" F infinite)
-# the comparison as written: `!=` with the star is true at step 0
-strong_read_test(starred_lookback_disequality
-	"sat G(o1[t]:bv[1] != o1[t-1*]:bv[1])" T infinite)
+# `!=` is the negation of `=`: with the star it is false at step 0, and so are
+# `<=` and `>=` on ordered values, as negations of `>` and `<`
+foreach(_traces infinite "")
+	set(_on ${_traces})
+	if(NOT _traces)
+		set(_on_name finite)
+	else()
+		set(_on_name infinite)
+	endif()
+	strong_read_test(starred_lookback_disequality_${_on_name}
+		"sat G(o1[t]:bv[1] != o1[t-1*]:bv[1])" F ${_on})
+	strong_read_test(starred_lookback_disequality_from_step_1_${_on_name}
+		"sat G([t < 1] || o1[t]:bv[1] != o1[t-1*]:bv[1])" T ${_on})
+	strong_read_test(starred_lookback_disequality_later_${_on_name}
+		"sat G([t < 1] || o1[t]:bv[1] != o1[t-1*]:bv[1]) && o1[0]:bv[1] = 1 && o1[1]:bv[1] = 1" F ${_on})
+	strong_read_test(starred_lookback_disequality_negated_${_on_name}
+		"sat G(!(o1[t]:bv[1] != o1[t-1*]:bv[1])) && o1[0]:bv[1] = 1" T ${_on})
+	strong_read_test(starred_lookback_disequality_input_${_on_name}
+		"realizable F(o1[t]:bv[1] != i1[t-1*]:bv[1])" T ${_on})
+	strong_read_test(starred_lookback_less_${_on_name}
+		"sat G(o1[t-1*]:bv[2] < {2}:bv[2])" T ${_on})
+	strong_read_test(starred_lookback_greater_or_equal_${_on_name}
+		"sat G(o1[t-1*]:bv[2] >= {2}:bv[2])" F ${_on})
+	strong_read_test(starred_lookback_less_or_equal_${_on_name}
+		"sat G(o1[t-2*]:bv[2] <= {2}:bv[2])" F ${_on})
+	strong_read_test(starred_lookback_interval_${_on_name}
+		"sat G({1}:bv[2] <= o1[t-1*]:bv[2] <= {2}:bv[2])" F ${_on})
+	strong_read_test(starred_lookback_interval_from_step_1_${_on_name}
+		"sat G([t < 1] || {1}:bv[2] <= o1[t-1*]:bv[2] <= {2}:bv[2])" T ${_on})
+	# an interval is its two comparisons: the star decides the second alone
+	strong_read_test(starred_lookback_interval_other_half_${_on_name}
+		"sat (G({1}:sbf <= o1[t]:sbf <= o2[t-1*]:sbf)) && o1[0]:sbf = 0" F ${_on})
+	strong_read_test(starred_lookback_interval_both_halves_${_on_name}
+		"sat (G({1}:sbf <= o1[t]:sbf <= o2[t-1*]:sbf)) && o1[0]:sbf = 1" T ${_on})
+	strong_read_test(starred_lookback_interval_negated_${_on_name}
+		"sat (G(!({1}:sbf <= o1[t]:sbf <= o2[t-1*]:sbf))) && o1[0]:sbf = 0" T ${_on})
+	strong_read_test(starred_lookback_interval_quantified_${_on_name}
+		"sat (G(ex x:sbf ({1}:sbf <= o1[t]:sbf <= (x & o2[t-1*]:sbf)))) && o1[0]:sbf = 0" F ${_on})
+	strong_read_test(lookback_interval_other_half_${_on_name}
+		"sat (G({1}:sbf <= o1[t]:sbf <= o2[t-1]:sbf)) && o1[0]:sbf = 0" F ${_on})
+	strong_read_test(lookback_interval_constant_${_on_name}
+		"sat {G({1}:sbf <= o1[t]:sbf <= o2[t-1]:sbf)}:tau != {G({1}:sbf <= o1[t]:sbf && o1[t]:sbf <= o2[t-1]:sbf)}:tau" F ${_on})
+	# an order of floating-point values is one comparison and a test of them is
+	# atomic, whatever they are over the bits: `signbit(x)` is `x >= m` there
+	strong_read_test(starred_lookback_float_less_${_on_name}
+		"sat G(o1[t-1*]:f16 < {1.0}:f16)" T ${_on})
+	strong_read_test(starred_lookback_float_greater_or_equal_${_on_name}
+		"sat G(o1[t-1*]:f16 >= {1.0}:f16)" F ${_on})
+	strong_read_test(starred_lookback_float_greater_or_equal_from_step_1_${_on_name}
+		"sat G([t < 1] || o1[t-1*]:f16 >= {1.0}:f16)" T ${_on})
+	strong_read_test(starred_lookback_float_test_${_on_name}
+		"sat G(signbit(o1[t-1*]:f16))" T ${_on})
+	strong_read_test(starred_lookback_float_test_negated_${_on_name}
+		"sat G(!signbit(o1[t-1*]:f16))" F ${_on})
+	strong_read_test(starred_lookback_float_comparison_${_on_name}
+		"sat G(flt(o1[t-1*]:f16, {1.0}:f16))" T ${_on})
+	strong_read_test(starred_lookback_float_comparison_negated_${_on_name}
+		"sat G(!flt(o1[t-1*]:f16, {1.0}:f16))" F ${_on})
+	# and an order of signed integers, also against an end of the type
+	strong_read_test(starred_lookback_int_less_${_on_name}
+		"sat F(o1[t-1*]:int[4] < {-8}:int[4])" T ${_on})
+	strong_read_test(starred_lookback_int_less_itself_${_on_name}
+		"sat F(o1[t-1*]:int[4] < o1[t-1*]:int[4])" T ${_on})
+	strong_read_test(starred_lookback_int_less_or_equal_${_on_name}
+		"sat G(o1[t-1*]:int[4] <= {7}:int[4])" F ${_on})
+	strong_read_test(starred_lookback_int_least_${_on_name}
+		"sat G(o1[t-1*]:int[4] <= {-8}:int[4])" F ${_on})
+	# `overflow off` gives `x / y = z` no value where y is 0. That is asked where
+	# the comparison is: the star decides `x / y = z` as a whole.
+	set(_div "o1[t-1*]:bv[4] / o2[t]:bv[4]")
+	strong_read_test(starred_divisor_${_on_name}
+		"overflow off. sat G(o2[t]:bv[4] / o1[t-1*]:bv[4] = {1}:bv[4])" T ${_on})
+	strong_read_test(starred_divisor_negated_${_on_name}
+		"overflow off. sat G(!(o2[t]:bv[4] / o1[t-1*]:bv[4] = {1}:bv[4]))" F ${_on})
+	strong_read_test(starred_divisor_disequality_${_on_name}
+		"overflow off. sat G(o2[t]:bv[4] / o1[t-1*]:bv[4] != {1}:bv[4])" F ${_on})
+	strong_read_test(starred_divisor_condition_written_${_on_name}
+		"overflow off. sat G(o2[t]:bv[4] / o1[t-1*]:bv[4] = {1}:bv[4] && o1[t-1*]:bv[4] != {0}:bv[4])" F ${_on})
+	strong_read_test(starred_dividend_by_zero_${_on_name}
+		"overflow off. sat (G(${_div} = {1}:bv[4])) && o2[0]:bv[4] = {0}:bv[4]" T ${_on})
+	strong_read_test(starred_dividend_by_zero_later_${_on_name}
+		"overflow off. sat (G(${_div} = {1}:bv[4])) && o2[1]:bv[4] = {0}:bv[4]" F ${_on})
+	strong_read_test(starred_dividend_by_zero_interval_${_on_name}
+		"overflow off. sat (G([t < 1] || {1}:bv[4] <= ${_div} <= {2}:bv[4])) && o2[0]:bv[4] = {0}:bv[4]" T ${_on})
+	strong_read_test(starred_interval_overflow_off_${_on_name}
+		"overflow off. sat G({1}:bv[2] <= o1[t-1*]:bv[2] <= o2[t]:bv[2])" F ${_on})
+	strong_read_test(starred_interval_overflow_off_later_${_on_name}
+		"overflow off. sat G([t < 1] || {1}:bv[2] <= o1[t-1*]:bv[2] <= o2[t]:bv[2])" T ${_on})
+	# under bv-widening the three sides have one width, 2 <= 5 <= 6 here
+	strong_read_test(widened_interval_${_on_name}
+		"set bv-widening on. sat (G([t < 1] || ({2}:bv[2] <= {0}:bv[2] - o1[t-1]:bv[2] <= {3}:bv[2] + {3}:bv[2]))) && (G(o1[t]:bv[2] = {3}:bv[2]))" T ${_on})
+	strong_read_test(widened_interval_starred_${_on_name}
+		"set bv-widening on. sat (G([t < 1] || ({2}:bv[2] <= {0}:bv[2] - o1[t-1*]:bv[2] <= {3}:bv[2] + {3}:bv[2]))) && (G(o1[t]:bv[2] = {3}:bv[2]))" T ${_on})
+endforeach()
+# a plain read is false in `=` where its step does not exist, and true in `!=`,
+# whatever the divisor is
+strong_read_test(plain_dividend_by_zero
+	"overflow off. sat (G(o1[t-1]:bv[4] / o2[t]:bv[4] != {1}:bv[4])) && o2[0]:bv[4] = {0}:bv[4]" T)
+strong_read_test(plain_dividend_by_zero_equation
+	"overflow off. sat F(o1[t-1]:bv[4] / o2[t]:bv[4] = {1}:bv[4]) && G [t = 0]" F)
+strong_read_test(starred_divisor_past_the_end
+	"overflow off. sat (G [t = 0]) && (G(o2[t]:bv[4] / o1[t+1*]:bv[4] = {1}:bv[4]))" T)
+strong_read_test(starred_divisor_past_the_end_negated
+	"overflow off. sat (G [t = 0]) && (G(!(o2[t]:bv[4] / o1[t+1*]:bv[4] = {1}:bv[4])))" F)
+strong_read_test(starred_divisor_in_a_call
+	"overflow off. c(x:bv[4]) := {8}:bv[4] / x = {1}:bv[4]. sat (G [t = 0]) && (G c(o1[t+1*]:bv[4]))" T)
+# a definition without types has those of the constant that calls it: `<=` is the
+# negation of `>` over bv[2] and an equation over sbf
+set(_typeless "p() := G o1[t-1*] <= o2[t]. sat { p() &&")
+strong_read_test(starred_typeless_order_of_numbers
+	"${_typeless} o1[0]:bv[2] = {1}:bv[2] && o2[0]:bv[2] = {0}:bv[2] }:tau != 0" F)
+strong_read_test(starred_typeless_order_of_sets
+	"${_typeless} o1[0]:sbf = 1 && o2[0]:sbf = 0 }:tau != 0" T)
+strong_read_test(starred_typeless_strict_order
+	"p() := G o1[t-1*] > o2[t]. sat { p() && o1[0]:bv[2] = {1}:bv[2] && o2[0]:bv[2] = {0}:bv[2] }:tau != 0" T)
+strong_read_test(starred_typeless_function
+	"k() := o2[t-1*]. sat { G o1[t]:bv[2] = k() }:tau != 0" T)
+strong_read_test(starred_typeless_function_unequal
+	"k() := o2[t-1*]. sat { G o1[t]:bv[2] != k() }:tau != 0" F)
+# over infinite traces such a definition may read ahead with a star
+set(_typeless "p() := G o1[t+1*] <= o2[t]. sat { p() && o1[1]:bv[2] = {1}:bv[2] &&")
+strong_read_test(starred_typeless_ahead_infinite
+	"${_typeless} o2[0]:bv[2] = {0}:bv[2] }:tau != 0" F infinite)
+strong_read_test(starred_typeless_ahead_met_infinite
+	"${_typeless} o2[0]:bv[2] = {1}:bv[2] }:tau != 0" T infinite)
+strong_read_test(starred_typeless_ahead_less_infinite
+	"${_typeless} o2[0]:bv[2] = {2}:bv[2] }:tau != 0" T infinite)
+# a directive types the parts of a constant one by one
+strong_read_test(starred_float_test_after_a_directive
+	"sat { rounding up. G(signbit(o1[t-1*]:f16)) }:tau != 0" T)
+# the semantics a line sets hold for its later commands
+strong_read_test(starred_float_test_infinite_on_the_line
+	"set ltl-semantics infinite. sat G(signbit(o1[t-1*]:f16))" T)
+strong_read_test(starred_float_test_infinite_on_the_line_negated
+	"set ltl-semantics infinite. sat G(!signbit(o1[t-1*]:f16))" F)
+strong_read_test(starred_lookback_float_test_later
+	"sat G(signbit(o1[t-1*]:f16)) && !signbit(o1[0]:f16)" F infinite)
+# a line whose parts are typed one by one, with the star in another part
+add_repl_test(ltl_finite_strong_reads-starred_read_in_another_part
+	"sat G(o1[t-1*]:sbf != 1). overflow off. sat (G(o2[t]:int[4] < {0}:int[4])) && o2[0]:int[4] = {-1}:int[4]"
+	"%2: T[\r\n]" NO_TRACE ENV TAU_LTL_SEMANTICS=infinite
+	FAIL_REGEX "${_strong_fail}|%2: F" REQUIRES bv)
+# a stored line has no step 0 of its own: a starred lookback in it is refused,
+# also where the order against the largest value folds
+add_repl_test(ltl_finite_strong_reads-starred_lookback_stored
+	"G(o1[t-1*]:int[4] > {7}:int[4])" "a weak read before the current step"
+	NO_TRACE ENV TAU_LTL_SEMANTICS=infinite FAIL_REGEX "%1:|Assertion"
+	REQUIRES bv)
+# the condition `y != 0` that `overflow off` writes is found as the user writes it
+add_repl_test(ltl_finite_strong_reads-condition_of_a_division_substituted
+	"overflow off. x:bv[2] / y:bv[2] = {1}:bv[2]. subst %1 [y:bv[2] != 0 / T]"
+	"%2: x:bv\\[2\\]/y:bv\\[2\\] = { 1 }:bv\\[2\\][\r\n]" NO_TRACE
+	REQUIRES bv)
+add_repl_test(ltl_finite_strong_reads-condition_of_a_division_replaced
+	"overflow off. x:bv[2] / y:bv[2] = {1}:bv[2]. subst %1 [y:bv[2] != 0 / z:bv[2] = 0]"
+	"%2: .* && z:bv\\[2\\] = 0[\r\n]" NO_TRACE FAIL_REGEX "%2: .*!= 0"
+	REQUIRES bv)
+# an interval with a plain lookback: `1 <= o1[0]` is asked at step 0 by itself
+strong_read_test(plain_lookback_interval
+	"sat (G({1}:bv[2] <= o1[t]:bv[2] <= o2[t-1]:bv[2])) && o1[0]:bv[2] = {0}:bv[2]" F infinite)
 # The same formulas with the plain read: whether they hold depends on a
 # comparison that reads before step 0, and no command answers T.
 set(_plain_open ENV TAU_LTL_SEMANTICS=infinite REQUIRES ltlsynt bv

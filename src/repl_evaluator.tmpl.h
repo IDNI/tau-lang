@@ -566,7 +566,8 @@ tref repl_evaluator<BAs...>::history_as_typed(size_t pos) const {
 template <typename... BAs>
 requires BAsPack<BAs...>
 tref repl_evaluator<BAs...>::as_read_now(tref typed) const {
-	if (!typed || ltl_finite_routing()) return typed;
+	if (!typed || ltl_finite_routing()
+		|| tau::get(typed).find_top(is<node, tau::weak_mark>)) return typed;
 	// the line that gave it was refused for any error of this
 	auto lowered = pack_lower_readings<node>(typed);
 	return lowered.has_value() ? lowered.value() : typed;

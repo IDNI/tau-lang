@@ -2608,14 +2608,18 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 // read. The typing runs with the hooks off, which build them so. A tree
 // lowered already is left as it is. Over finite traces a comparison is
 // constrained first (comparisons_over_finite), here or, with
-// type_inference_options::comparisons_wait, by the caller.
+// type_inference_options::comparisons_wait, by the caller. Over infinite ones
+// the caller decides the starred reads first (shift_forward_references).
 template <NodeType node>
 std::pair<tref, subtree_map<node, size_t>> lower_inferred(
 		std::pair<tref, subtree_map<node, size_t>> r,
 		const type_inference_options& options) {
 	if (!r.first) return r;
 	const bool finite = ltl_finite_routing() && !reads_as_written;
-	const bool wait = finite || options.in_parts;
+	const bool wait = finite || options.in_parts
+		|| (options.comparisons_wait && !reads_as_written
+			&& tree<node>::get(r.first).find_top(
+				is<node, tree<node>::weak_mark>));
 	auto lowered = pack_lower_readings<node>(r.first, !wait);
 	if (options.as_typed && lowered.has_value()) {
 		*options.as_typed = lowered.value();
@@ -2629,7 +2633,8 @@ std::pair<tref, subtree_map<node, size_t>> lower_inferred(
 		guards.lowered_only = true;
 		lowered = comparisons_over_finite<node>(lowered.value(), guards);
 	}
-	if (lowered.has_value()) return r.first = lowered.value(), r;
+	if (lowered.has_value()) return r.first = wait ? lowered.value()
+		: conditions_unmarked<node>(lowered.value()), r;
 	if (options.diagnostics)
 		options.diagnostics->append(std::move(lowered).report());
 	else LOG_ERROR << std::move(lowered).report();
@@ -3757,7 +3762,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			// keyed by the source occurrence: two different atoms that
 			// are typed to one tree do not share their conditions
 			auto& gs = off->guards[tau::trim_right_sibling(n)];
-			gs.insert(gs.end(), ty.guards_out.begin(), ty.guards_out.end());
+			for (tref g : ty.guards_out)
+				gs.push_back(condition_of_comparison<node>(g));
 		}
 	};
 	// The type of the value of the term @p b: its own, or that of the

@@ -2446,8 +2446,9 @@ void add_definitions_as_called(tref spec, rewriter::rules& rules) {
 // typed with the command; a constant was typed when it was read, its calls still
 // calls, and `o1[t]` from a body would be another stream than the `o1[t]:tau`
 // beside it. A stream has the type the command gives it, else the default type.
-// Over finite traces the comparisons are constrained now (bodies_typed_next): the
-// type says which of them are negations.
+// The type says which comparisons are negations, so now they are constrained over
+// finite traces, and their starred reads decided over infinite ones
+// (bodies_typed_next).
 template <NodeType node>
 result<tref> applied_bodies_typed(tref fm) {
 	using tau = tree<node>;
@@ -2455,13 +2456,19 @@ result<tref> applied_bodies_typed(tref fm) {
 	if (!tau::get(fm).find_top(is_untyped_term<node>)
 		|| calls_definition<node>(fm)) return r.with_value(fm);
 	auto& defs = definitions<node>::instance();
-	const tref typed = infer_ba_types<node>(fm, defs.get_global_scope(),
+	tref typed = infer_ba_types<node>(fm, defs.get_global_scope(),
 		defs.get_definition_heads(), { .diagnostics = &r.report(),
 			.comparisons_wait = true }).first;
 	if (typed && ltl_finite_routing() && !reads_as_written) {
 		TAU_TRY(tref constrained, comparisons_over_finite<node>(typed));
 		return r.with_value(tau::use_hooks ? tau::reget(constrained)
 			: constrained);
+	}
+	if (typed && !reads_as_written && has_weak_read<node>(typed)) {
+		if (!defer_past_forward_shift) {
+			TAU_TRY(typed, shift_forward_references<node>(typed));
+		}
+		TAU_TRY(typed, pack_lower_readings<node>(typed));
 	}
 	if (typed) return r.with_value(typed);
 	if (!r.has_error()) r.error(code::type_error, "a constant of type tau does "

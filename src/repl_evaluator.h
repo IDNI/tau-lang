@@ -734,8 +734,9 @@ private:
 	/// @brief @p typed, an entry or a command kept as typed
 	/// (get_options::before_shift), as a line reads it under the trace
 	/// semantics in force: over infinite traces with its operators over the
-	/// types the engines read (pack_lower_readings). Over finite ones it is
-	/// @p typed, whose comparisons get their constraints first.
+	/// types the engines read (pack_lower_readings). Over finite ones, and
+	/// with a starred read, it is @p typed: its comparisons are decided first
+	/// where they read a step that does not exist.
 	tref as_read_now(tref typed) const;
 	/// @brief @p fm with its forward references shifted under the trace
 	/// semantics in force now (shift_forward_references), which a command

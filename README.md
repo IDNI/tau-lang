@@ -4812,16 +4812,22 @@ traces a plain read makes its comparison false there, and a starred one true (se
 [Finite traces (LTLf)](#finite-traces-ltlf)). On infinite traces a read ahead or
 at a fixed step has a value, starred or not.
 
-A starred read before the current step (`o1[t-k*]`) makes its comparison, as
-written, true at the steps `t < k`, where the step it reads does not exist:
+A starred read before the current step (`o1[t-k*]`) makes its comparison
+true at the steps `t < k`, where the step it reads does not exist:
 `G(o1[t] = o1[t-1*])` is `G([t < 1] || o1[t] = o1[t-1])`, so `o1[0]` is free
 and `o1` keeps its value from there on. With the plain read `o1[t-1]` the
 statement depends on a missing sample at step 0, and is refused (see
 [Lookback initialization](#lookback-initialization)). A plain read of a
-missing step decides the comparison whatever its starred reads give. The star
-belongs to the comparison as written: `o1[t] != o1[t-1*]` is true at step 0,
-and `!(o1[t] = o1[t-1*])` false (over finite traces `!=` is the negation of `=`
-with a starred read too, and false). A formula that `sat`, `realizable`, `run` or
+missing step decides the comparison whatever its starred reads give. `!=` is the
+negation of `=`, so `o1[t] != o1[t-1*]` is false at step 0, as `!(o1[t] = o1[t-1*])`
+is, and `G(o1[t] != o1[t-1*])` is `F`; on a type with an order so are `<=` and
+`>=`, the negations of `>` and `<`. An interval is its two comparisons, each with
+its own reads, and a test of floating-point values (`signbit(o1[t-1*])`) is
+true there like `=`. Under `overflow off` the condition that a divisor is not 0
+belongs to its comparison, so `o2[t] / o1[t-1*] = 1` is true at step 0. For a
+comparison that holds at the steps `t < k`, write them:
+`[t < 1] || o1[t] != o1[t-1]`. A formula that `sat`,
+`realizable`, `run` or
 another decision takes over infinite traces reads the star so, and so does an
 update of a run (see
 [Pointwise revision details](#pointwise-revision-details)), where a starred
@@ -6443,7 +6449,7 @@ What a step before the update reads:
   `always o1[t]:bv[1] = o2[t-2]:bv[1]` written at step 0, which reads `o2[-1]` at step 1. A
   time constraint starts the clause where its reads exist:
   `always ([t > 0] -> o5[t]:bv[1] = i5[t-1]:bv[1])` leaves `o5[s+1]` free, and `o5[s+2]` is `i5[s+1]`.
-  The starred read makes the comparison true there instead:
+  The starred read makes the comparison true there instead (and `!=`, its negation, false):
   `always o5[t]:bv[1] = i5[t-1*]:bv[1]` is that same update when `i5` is new, and reads `i5[s]` at step
   `s+1` when the run has it. So does a starred fixed step, `o1[-3*]`. The value is read with the
   steps the run has when it is read, so a starred lookback is refused in a value that `u` takes at a
