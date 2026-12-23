@@ -4265,7 +4265,7 @@ result<tref> propagate_step_definitions(tref part_at_t,
 		tref normed = pn.value();
 		r.merge(std::move(pn));
 		part_at_t = normed;
-		subtree_map<node, tref> consts;
+		subtree_map<node, tref> consts, defined;
 		std::vector<tref> st{part_at_t};
 		while (!st.empty()) {
 			tref x = st.back(); st.pop_back();
@@ -4292,10 +4292,18 @@ result<tref> propagate_step_definitions(tref part_at_t,
 			// The constant may still be an unevaluated term of the
 			// algebra: fold it before it is substituted and reported.
 			TAU_TRY(tref cbf, normalize_ba<node>(lc ? lbf : rbf));
-			if (consts.emplace(vbf, cbf).second) propagated.emplace(vbf, cbf);
+			if (!consts.emplace(vbf, cbf).second) continue;
+			propagated.emplace(vbf, cbf);
+			// The definition holds by itself. Substituted into, it would
+			// compare the constant with its own folded form, and two
+			// spellings of an update that the run reads by its
+			// normalization alone (tau_ba::run_update) are not known to
+			// be equal.
+			defined.emplace(x, tau::_T());
 		}
 		if (consts.empty()) break;
-		tref replaced = rewriter::replace<node>(part_at_t, consts);
+		tref replaced = rewriter::replace<node>(
+			rewriter::replace<node>(part_at_t, defined), consts);
 		if (replaced == part_at_t) break;
 		TAU_TRY(part_at_t,
 			syntactic_formula_simplification<node>(replaced));
