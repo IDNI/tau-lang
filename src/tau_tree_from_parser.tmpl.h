@@ -9,6 +9,7 @@
 
 #include "tau_tree.h"
 #include "ltl_aba_limits.h" // defer_past_forward_shift_scope
+#include "overflow_mode.h"
 #include "engine_streams.h"
 #include "second_order/so_link.h"
 
@@ -385,12 +386,32 @@ inline const std::string& semantic_operator_nested_message() {
 	return m;
 }
 
+/// Whether `overflow off` is in force after the command @p c of a line, where
+/// arith_overflow_off is the mode before it: a directive sets the mode
+/// (`overflow off` is refused while bv-widening is on), `reset` restores the
+/// default.
+template <NodeType node>
+bool off_after_command(tref c);
+
 template <NodeType node>
 result<tref> desugar_semantic_operators(tref root) {
 	using tau = tree<node>;
 	result<tref> r;
 	if (!root || !tau::get(root).find_top(is_semantic_operator<node>))
 		return r.with_value(root);
+	// the text of a side is read in the mode in force where its command stands
+	if (!arith_planned_run && tau::get(root).is(tau::cli)
+		&& tau::get(root).children_size() > 1)
+	{
+		overflow_mode_scope keep_mode(arith_overflow_off);
+		trefs commands;
+		for (tref c : tau::get(root).children()) {
+			arith_overflow_off = off_after_command<node>(c);
+			TAU_TRY(tref written, desugar_semantic_operators<node>(c));
+			commands.push_back(written);
+		}
+		return r.with_value(tau::get(tau::get(root).value, commands));
+	}
 	if constexpr (!pack_has_tau_ba_v<node>) {
 		return r.with_error(code::invalid_argument, "the semantic "
 			"operators -, &&& and ||| need the tau algebra");
@@ -506,7 +527,11 @@ result<tref> desugar_semantic_operators(tref root) {
 					[&](tref x) { return is_stream(tau::get(x)); }))
 				{
 					const auto& t = tau::get(v);
-					if (typed_child(t)) continue;
+					// a stream of a history entry prints
+					// the type its node has
+					if (typed_child(t) || (t.get_ba_type()
+						&& !is_untyped<node>(t.get_ba_type())))
+							continue;
 					const std::string name = get_var_name<node>(v);
 					auto it = types.find(name);
 					if (it == types.end()) continue;
@@ -518,13 +543,25 @@ result<tref> desugar_semantic_operators(tref root) {
 				return add.empty() ? leaf
 					: rewriter::replace<node>(leaf, add);
 			};
+			// A leaf that comes from a history entry is typed: a
+			// comparison of signed or floating-point values stands in it
+			// over the bits, and an operator typed under `overflow off`
+			// over operands cast to its width. Read under `overflow off`,
+			// which gives each operator its width again, the text needs
+			// the operators as they are written, which it has with every
+			// type. Read under `overflow on` it needs the casts.
+			auto leaf_text = [&](tref leaf) {
+				print_all_types_scope all_types(arith_overflow_off);
+				return TAU_TO_STR(with_written_sign_calls<node>(
+					typed_leaf(leaf)));
+			};
 			// the definitions of the specification, as source text
 			std::string defs_text;
 			if (tref sp = spec_of[top]) if (tref ds = tt(sp)
 				| tau::definitions | tt::ref)
 				for (tref d : tau::get(ds).children()) {
 					if (!tau::get(d).is(tau::rec_relation)) continue;
-					std::string def = TAU_TO_STR(typed_leaf(d));
+					std::string def = leaf_text(d);
 					while (!def.empty() && std::isspace(
 						static_cast<unsigned char>(def.back())))
 						def.pop_back();
@@ -557,7 +594,7 @@ result<tref> desugar_semantic_operators(tref root) {
 				// that realize S
 				const std::string src = (tau::get(w).find_top(
 					is<node, tau::ref>) ? defs_text : std::string())
-					+ TAU_TO_STR(typed_leaf(w));
+					+ leaf_text(w);
 				return tau::get(tau::bf, tau::get(tau::ba_constant,
 					tau::get(tau::source, src), tau_type<node>()));
 			};

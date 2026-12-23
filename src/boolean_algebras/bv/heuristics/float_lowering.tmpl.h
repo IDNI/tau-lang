@@ -635,6 +635,8 @@ struct float_raiser {
 		if (o.is(tau::bf_cast)) {
 			tref a = tau::trim_right_sibling(o.first());
 			if (is_float_call<node>(a)) return written(a, type);
+			// a cast of the number, raised already
+			if (o.value.data == cast_written) return nullptr;
 			const size_t from = ts::type_of(a);
 			return from != type && ts::width(from) == ts::width(type)
 				&& (is_float_type_family<node>(from)
