@@ -72,8 +72,9 @@ add_compile_run_test(ba_compile-qint 2 "G (o1[t]:qint = { [1,2) }:qint).")
 add_compile_run_test(ba_compile-str 2 "G (o1[t]:str = { \"a \"\"b\"\" }\" }:str && o2[t]:str = { #x00ff22 }:str).")
 add_compile_run_test(ba_compile-str_invented 4 "G ([t > 0] -> (o1[t]:str != o1[t-1]:str && o1[t]:str != { \"\" }:str)).")
 add_compile_run_test(ba_compile-str_strategy 5 "(G ([t > 0] -> o1[t]:str != o1[t-1]:str)) && (F (o1[t]:str = { \"a\" }:str))")
-# strings made up and copied by one rule, without a game in the run and with one
-# in the program (docs/design/strings.md, "Which string a program gives")
+# strings made up and copied by one rule (docs/design/strings.md, "Which string a
+# program gives"), without a game and, for a goal, with one
 add_compile_run_test(ba_compile-str_choice 4 "G (([t = 0] -> (o1[t]:str != { \"\" }:str && o2[t]:str = o1[t]:str)) && ([t > 0] -> ((o1[t]:str = o1[t-1]:str || o1[t]:str = o2[t-1]:str) && o2[t]:str != o1[t-1]:str && o2[t]:str != o2[t-1]:str))).")
+add_compile_run_test(ba_compile-str_choice_for_a_goal 4 "(always (([t = 0] -> (o1[t]:str != { \"\" }:str && o2[t]:str = o1[t]:str)) && ([t > 0] -> ((o1[t]:str = o1[t-1]:str || o1[t]:str = o2[t-1]:str) && o2[t]:str != o1[t-1]:str && o2[t]:str != o2[t-1]:str)))) && (always sometimes o9[t]:bv[1] = 1:bv[1])")
 # a constant the structure decides: the oracle is not asked
 add_compile_run_test(ba_compile-nlang 2 "G (o1[t]:nlang = {(it rains) or (not (it rains))}:nlang).")

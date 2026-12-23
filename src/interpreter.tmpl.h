@@ -4568,10 +4568,10 @@ bool compares_points(tref n) {
 
 // Reads the specification as it is kept, `parts` with their alternatives, and
 // not its executable form, which also spells out the steps of a warm-up. The
-// kept form spells out a step that a time constraint names: `[t = 1] -> o1[t] =
-// i1[t-1]` is `o1[1] = i1[0]`. A comparison of fixed steps alone counts as asked
-// at the latest of them, so it reads i1 one step back, and what i1 held at step
-// 0 does not stand beside the outputs of every later step.
+// kept form spells out a first step that has rules of its own: `[t = 0] -> o1[t]
+// != i1[t]` beside `[t > 0] -> ...` is `o1[0] != i1[0]`. A comparison of fixed
+// steps alone counts as asked at the latest of them, so what o1 held at step 0
+// does not stand beside the outputs of every later step.
 template <NodeType node>
 compared_points<node> read_compared_points(
 	const std::vector<std::pair<htrefs, htref>>& parts,

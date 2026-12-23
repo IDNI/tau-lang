@@ -77,9 +77,9 @@ A specification can leave a string open: `always o1[t] != i1[t]`. Equality offer
 two things only, to be a string it is compared with or to be none of them. The program takes
 the second where it may. At each step the outputs get their strings one after the other, by
 name, a shorter name first. **Beside an output** stand the strings that the comparisons of
-the specification tie it to, directly or through other streams: the literals, the inputs of
-the step, and what those streams held as many steps back as the specification reads them. A
-constant `<:c>` counts as the literal it was given as its value.
+the specification tie it to, directly or through other streams: the literals, the inputs
+the step asks for, and what those streams held as many steps back as the specification reads
+them. A constant `<:c>` counts as the literal it was given as its value.
 
 1. **It makes a string up, if one that does not stand beside the output is allowed**: the
    first of the empty string, `#x00`, `#x01` and so on, a shorter string before a longer one,
@@ -94,7 +94,8 @@ constant `<:c>` counts as the literal it was given as its value.
 **A copy goes by its place and never by what it says.** For
 `always (o1[t] = i1[t] || o1[t] = i2[t])` the program takes `i1`, also when `i2` is shorter or
 empty. If it took the least of the two, whoever writes a reply could have it chosen by making
-it short. Only literals go by their text, and those the author of the program wrote.
+it short. Only literals go by their text: those the author of the program wrote and, after an
+update, the ones it writes (below).
 
 **A text from outside gets into an output only as such a copy.** The first two strings that
 are made up are the same in every program, and the later ones pass over what the program
@@ -104,19 +105,38 @@ has nothing to do with.
 An output does not avoid the other outputs of its step unless the specification says so:
 `always (o1[t] != i1[t] && o2[t] != i1[t])` gives both the same string. The comparisons are
 those of the specification as Tau keeps it, simplified: after `o1[t] = { "a" }` the condition
-`o2[t] != o1[t]` is kept as `o2[t] != { "a" }`. And where nothing is asked any more, as after
-the step that fulfils `sometimes o1[t] = { "a" }`, nothing stands beside an output, and it is
+`o2[t] != o1[t]` is kept as `o2[t] != { "a" }`. And once a game is decided, as after the step
+that fulfils `sometimes o1[t] = { "a" }`, nothing stands beside an output any more, and it is
 the empty string.
 
 The rule stands in the code twice, because a specification of `always` statements runs
-without a game: `choose_points` in `src/interpreter.tmpl.h` tries the strings on the formula
-of the step, `pick_outputs` in `src/ltl_aba_data_game.tmpl.h` the codes on the moves of the
-game. A game plays every other specification, and every compiled program. Two things follow.
-Where a goal has to be reached (`sometimes`), the game may allow less at a step than the
-formula does, and then a copy is given that the formula alone would not have forced. And a
-compiled program keeps of the steps before only what the moves of its game read, so from the
-third made-up string on it may pass over fewer strings than a run; then the two make up
-different strings, and both meet the specification.
+without a game, and so does the program compiled from it: `choose_points` in
+`src/interpreter.tmpl.h` tries the strings on the formula of the step, `pick_outputs` in
+`src/ltl_aba_data_game.tmpl.h` the codes on the moves of the game, which every other
+specification has. The two can give different strings, both allowed by the specification:
+
+- Where a goal has to be reached (`sometimes`), the game may allow less at a step than the
+  formula does, and then a copy is given that the formula alone would not have forced.
+- More stands beside an output in a game: an input that only a later step needs and that the
+  game asks for now, and what fills a place that has no value yet, a step before the first
+  one, a stream that an update brings, a step named by its number (`i1[2]`) that is still to
+  come. So `#x00` may be made up where a run without a game makes up `""`.
+- A table of moves, which a compiled game is and most runs of a game use, keeps only the
+  earlier values that the moves read. From the third made-up string on it may pass over
+  fewer strings than a game played step by step.
+- Among copies of steps named by their number the game takes the first that the
+  specification names, not the first by name.
+- A specification whose statements share no output is played as several games, and the
+  strings of one do not stand beside the outputs of another.
+- Where the strings have no codes in the game, it is played on formulas, and the first move
+  the solver finds is taken. Then a compared string may be copied that no move forces.
+
+**An accepted update writes what a step named by its number held into the specification.**
+From then on that text is a literal, and literals go by their text: in
+`always (o1[t] = i1[0] || o1[t] = i2[0])` the shorter of the two is given after any update.
+Where the author of a text must not be able to have it chosen, keep it on a stream of the
+program instead, `[t = 0] -> kept[t] = i1[t]` and `[t > 0] -> kept[t] = kept[t-1]`: a value
+one step back stays a value.
 
 In this order every string has finitely many below it, so a least one outside a finite set
 always exists; in the alphabetical order it need not. The choice reads the values present
