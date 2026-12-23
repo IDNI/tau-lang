@@ -183,7 +183,10 @@ TEST_CASE("qlt: top, bot and bottom are refused as qlt is no Boolean algebra") {
 // `{inf}:qlt` is refused itself); `{minf}` was a named point.
 TEST_CASE("qlt: an infinity or minf advises no comparison") {
 	for (std::string src : { "{[inf, inf]}", "{[-inf, -inf]}", "{[0, +inf)}",
-		"{(0, inf) | 5}", "{[minf, minf]}", "{[minf, 0)}", "{minf}" })
+		"{(0, inf) | 5}", "{[minf, minf]}", "{[minf, 0)}", "{minf}",
+		"{infinity}", "{+infinity}", "{-infinity}",
+		"{[infinity, infinity]}", "{[0, infinity)}",
+		"{(-infinity, 0)}" })
 	{
 		CAPTURE(src);
 		auto r = parse_qlt<TAU_PACK_BASE_BAS>(src);

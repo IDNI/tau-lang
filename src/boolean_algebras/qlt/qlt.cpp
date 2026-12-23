@@ -132,8 +132,13 @@ std::string qlt_rational::to_string() const {
 bool qlt_rational::parse(const std::string& s, qlt_rational& out) {
 	std::string t(exact_rational::trim(s));
 
-	if (t == "+inf" || t == "inf") { out = make_pos_inf(); return true; }
-	if (t == "-inf") { out = make_neg_inf(); return true; }
+	// The spellings of qint. A spelling missing here would be read as a name
+	// below: `{infinity}:qlt` was a named point, so that
+	// `sat {infinity}:qlt < {0}:qlt` was T.
+	if (t == "+inf" || t == "inf" || t == "+infinity" || t == "infinity")
+		{ out = make_pos_inf(); return true; }
+	if (t == "-inf" || t == "-infinity")
+		{ out = make_neg_inf(); return true; }
 
 	// Named uninterpreted constant: identifier that is not a number
 	if (!t.empty() && (std::isalpha((unsigned char)t[0]) || t[0] == '_')) {

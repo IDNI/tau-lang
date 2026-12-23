@@ -5230,8 +5230,9 @@ have any number of digits: `{1/3}`, `{0.000000000000000000000000000001}` and
 parse error.  A bare `0` or `1` in a `qlt` term is the rational, the same
 value as `{0}:qlt` and `{1}:qlt`: `x:qlt != 0` says that `x` is not zero.
 
-An interval, a union, `top`, `bot` and the infinities are sets or ends, not
-rationals, and are refused under `:qlt`:
+An interval, a union, `top`, `bot` and the infinities (`inf`, `infinity`, with
+or without a sign, and `minf`) are sets or ends, not rationals, and are refused
+under `:qlt`; a constant of such a name is written `<:infinity>:qlt`:
 
 ```
 tau> n {[0,1)}:qlt = x:qlt
