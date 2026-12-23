@@ -397,9 +397,10 @@ TEST_SUITE("the result of an update") {
 				CHECK(lost[k].where.empty());
 				continue;
 			}
-			auto same = tau_api::valid("always (((" + lost[k].where
+			// where a rule is broken can depend on the step before
+			auto same = tau_api::valid("always ([t > 0] -> (((" + lost[k].where
 				+ ") && (" + losses[k].where + ")) || (!(" + lost[k].where
-				+ ") && !(" + losses[k].where + ")))");
+				+ ") && !(" + losses[k].where + "))))");
 			REQUIRE_MESSAGE(same.has_value(), text_of(same.report()));
 			CHECK(same.value());
 		}
@@ -442,8 +443,10 @@ TEST_SUITE("the result of an update") {
 
 	TEST_CASE("preview tells which goal an update would end") {
 		tau_api::reset_definitions();
+		// o1 can be neither 0 nor 1 where i1 is 0, so the goal can be met
+		// whatever i1 is
 		auto built = tau_api::get_interpreter("(always (i1[t]:sbf = 0 -> "
-			"o1[t]:sbf = 0)) && (sometimes o1[t+1]:sbf = 1).");
+			"o1[t]:sbf != 1)) && (sometimes o1[t+1]:sbf != 0).");
 		REQUIRE_MESSAGE(built.has_value(), text_of(built.report()));
 		check_preview(built.value(), "always o1[t]:sbf = 0", applied(0),
 			{ { 0, true, "sometimes", "" } });
