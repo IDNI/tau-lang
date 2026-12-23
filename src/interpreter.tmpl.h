@@ -8748,9 +8748,10 @@ std::vector<std::pair<tref, int_t>> interpreter<node>::running_goals() const {
 	auto add = [&](tref fm, int_t start) {
 		trefs cs;
 		::idni::tau_lang::gather_top_conjuncts<node>(fm, cs);
-		for (tref c : cs) {
-			if (!tau::get(c).child_is(tau::wff_sometimes)) continue;
-			std::pair<tref, int_t> g{ c, start };
+		// a disjunction is met by a goal it leaves the choice of
+		for (tref c : cs) for (tref goal : get_dnf_wff_clauses<node>(c)) {
+			if (!tau::get(goal).child_is(tau::wff_sometimes)) continue;
+			std::pair<tref, int_t> g{ goal, start };
 			if (std::ranges::find(goals, g) == goals.end())
 				goals.push_back(g);
 		}
@@ -8849,8 +8850,9 @@ tref interpreter<node>::drop_fulfilled_goals(tref alt, int_t start) const {
 	::idni::tau_lang::gather_top_conjuncts<node>(alt, conjuncts);
 	bool dropped = false;
 	for (tref c : conjuncts) {
-		if (tau::get(c).child_is(tau::wff_sometimes)
-			&& goal_fulfilled(c, start))
+		if (std::ranges::any_of(get_dnf_wff_clauses<node>(c), [&](tref g) {
+			return tau::get(g).child_is(tau::wff_sometimes)
+				&& goal_fulfilled(g, start); }))
 		{
 			LOG_DEBUG << "Goal already met, dropped before the "
 				"revision: " << LOG_FM(c);
@@ -11526,12 +11528,13 @@ result<typename interpreter<node>::update_plan>
 	// As in plan_update, only the parts of the running spec that share an
 	// output with the update are revised; the others, the definition of
 	// the update stream among them, are kept as they run.
+	// A choice between statements (`(F a) || (F b)`, as a complement of
+	// type tau compiles to one) is one conjunct with all its outputs: it is
+	// kept, or revised, as a whole, and what stands beside it apart from it.
 	tref revised_part = running, kept = tau::_T();
-	trefs paths;
-	for (tref c : expression_paths<node>(running)) paths.push_back(c);
-	if (paths.size() == 1) {
+	{
 		union_find_with_sets<decltype(stream_comp), node> uf(stream_comp);
-		auto parts = create_spec_partition(paths[0], uf);
+		auto parts = create_spec_partition(running, uf);
 		trefs update_reps;
 		for (tref clause : expression_paths<node>(shifted_update))
 			for (auto& [_, rep] : create_spec_partition(clause, uf))
@@ -11654,11 +11657,28 @@ result<typename interpreter<node>::update_plan>
 	// is then "undecided", not "unsat".
 	bool undecided = false;
 	std::vector<candidate> candidates;
+	// Whether @p f is built with `&&` and `||` alone from step formulas and
+	// from always and sometimes statements of step formulas.
+	auto is_choice = [](tref f) {
+		std::function<bool(tref)> walk = [&](tref n) {
+			const auto& t = tau::get(n);
+			if (t.child_is(tau::wff_and) || t.child_is(tau::wff_or))
+				return walk(t[0].first()) && walk(t[0].second());
+			if (t.child_is(tau::wff_always)
+				|| t.child_is(tau::wff_sometimes))
+					n = tau::trim2(n);
+			return !goal_body_nests_temporal<node>(n);
+		};
+		return tau::get(f).child_is(tau::wff_or) && walk(f);
+	};
 	// The always and the sometimes statements of a conjunction of them
 	// (the conjunctions nested in any way); false when a conjunct is of
 	// another kind, such as a disjunction or an until, whose statements
-	// are not the formula's own.
-	auto statements = [](tref f, trefs& alws, trefs& sts) {
+	// are not the formula's own. With @p choices a disjunction of such
+	// statements goes there.
+	auto statements = [&](tref f, trefs& alws, trefs& sts,
+		trefs* choices = nullptr)
+	{
 		bool only = true;
 		std::function<void(tref)> walk = [&](tref n) {
 			const auto& t = tau::get(n);
@@ -11669,6 +11689,7 @@ result<typename interpreter<node>::update_plan>
 				alws.push_back(n);
 			else if (t.child_is(tau::wff_sometimes))
 				sts.push_back(n);
+			else if (choices && is_choice(n)) choices->push_back(n);
 			else if (!t.equals_T()) only = false;
 		};
 		walk(f);
@@ -11735,6 +11756,22 @@ result<typename interpreter<node>::update_plan>
 		return out;
 	};
 	candidates = revision_candidates(revision, revised_clause);
+	// A running part with a choice between statements is revised path by path
+	// (pointwise_revision). Where it holds with the update as it is, it is
+	// kept so: a path asks more than the choice, and may be lost where the
+	// choice is won.
+	if (revised && !nothing_to_revise && revised_clause) {
+		trefs alws, sts, choices;
+		if (statements(revised_part, alws, sts, &choices)
+			&& !choices.empty())
+		{
+			tref all = with_kept(drop_repeated_conjuncts<node>(
+				build_wff_and<node>(revised_part, revised_clause)));
+			if (seen.insert(all).second)
+				candidates.insert(candidates.begin(),
+					candidate{ all, nullptr, false });
+		}
+	}
 	// Last, the update with the parts it does not touch: when the data
 	// game refutes every alternative of the revision by every update
 	// clause, a realizable update is still applied.
@@ -11769,16 +11806,12 @@ result<typename interpreter<node>::update_plan>
 		result<std::vector<candidate>> r;
 		std::vector<candidate> chis;
 		trefs p_alws, p_sts, u_alws, u_sts;
+		// a choice of the running part is asked like its goals: with
+		// them, or given up with them
 		const bool of_statements = clause
-			&& statements(revised_part, p_alws, p_sts)
+			&& statements(revised_part, p_alws, p_sts, &p_sts)
 			&& statements(clause, u_alws, u_sts)
-			&& !p_alws.empty() && !u_alws.empty()
-			&& [&] {
-				size_t k = 0;
-				for ([[maybe_unused]] tref c
-					: expression_paths<node>(revised_part))
-						if (++k > 1) return false;
-				return true; }();
+			&& !p_alws.empty() && !u_alws.empty();
 		if (!of_statements) {
 			LOG_DEBUG << "The running part or the update clause is no "
 				"conjunction of always and sometimes statements: the "
@@ -12217,7 +12250,8 @@ result<typename interpreter<node>::update_plan>
 	// with its start (running_goals); a goal the candidate does not keep
 	// is counted too, which can only refuse. A goal of the update starts at
 	// the revision step, and an obligation that is no top-level sometimes
-	// statement has no start of its own here: either one refuses.
+	// statement, nor one a top-level disjunction offers, has no start of its
+	// own here: either one refuses.
 	auto reads_before_a_goal_start = [&](const data_game_strategy<node>& g,
 		tref fm)
 	{
@@ -12225,10 +12259,10 @@ result<typename interpreter<node>::update_plan>
 			|| sat_has_ltl_operators<node>(fm)) return true;
 		trefs cs;
 		::idni::tau_lang::gather_top_conjuncts<node>(fm, cs);
-		const size_t top = static_cast<size_t>(std::ranges::count_if(cs,
-			[](tref c) {
-				return tau::get(c).child_is(tau::wff_sometimes); }));
-		size_t all = 0;
+		// a goal a top-level disjunction offers has a start too
+		size_t top = 0, all = 0;
+		for (tref c : cs) for (tref goal : get_dnf_wff_clauses<node>(c))
+			if (tau::get(goal).child_is(tau::wff_sometimes)) ++top;
 		for ([[maybe_unused]] tref n : tau::get(fm).select_all(
 			is_child<node, tau::wff_sometimes>)) ++all;
 		if (top != all) return true;

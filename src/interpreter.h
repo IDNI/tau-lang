@@ -1917,8 +1917,8 @@ private:
 	/// time_point for an update that looks back @p warm_up steps, are asked
 	/// at: the end of the deepest lookback of both.
 	int_t whole_from_of(const htrefs& ctn, int_t warm_up) const;
-	/// @brief The top-level `sometimes` statements of the running spec,
-	/// each with the step it counts from: the data game's specs when the
+	/// @brief The top-level `sometimes` statements of the running spec, those
+	/// a top-level disjunction offers too, each with the step it counts from: the data game's specs when the
 	/// run plays one, else the parts of original_spec.
 	std::vector<std::pair<tref, int_t>> running_goals() const;
 	/// @brief Keep the records of the running goals only, adding a fresh
@@ -1932,7 +1932,8 @@ private:
 	/// @brief Whether the goal @p st counting from @p start is met.
 	bool goal_fulfilled(tref st, int_t start) const;
 	/// @brief @p alt without its top-level `sometimes` statements that
-	/// are met, counting from @p start.
+	/// are met, counting from @p start, and without the disjunctions one
+	/// of whose `sometimes` statements is.
 	tref drop_fulfilled_goals(tref alt, int_t start) const;
 	/// @brief Run bintree<node>::gc(keep) if the trigger condition is met.
 	/// @param pin Optional caller-held map whose nodes must survive the

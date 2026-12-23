@@ -1755,7 +1755,9 @@ the values already played (or, when the run has no value of a step it
 reads, its game is won from the revision step and it restarts). So a goal
 the update rules out,
 alone or with the values already played, does not take the others with it.
-A goal whose game is not won, or not decided, gives way. A revised specification whose strategy
+A goal whose game is not won, or not decided, gives way. A choice between goals,
+`(F a) || (F b)`, is one statement: it is kept as it is where the revision with it is
+won, and met when one of its goals is. A revised specification whose strategy
 another procedure gives as a safety formula (a `qlt` update such as
 `always o1[t]:qlt = {5}:qlt`, which the algebra's own synthesis decides),
 and which the game does not decide, runs as that formula from the revision
@@ -2152,7 +2154,8 @@ output variables (`o__ltl_ms0__`, `o__ltl_ms1__`, …) that hold the state in
 binary, ⌈log₂ k⌉ of them for k states.  An encoding deeper than 2048 tree
 nodes, or with a conjunction or disjunction of more than 1024 operands, is
 refused with an error that names its size rather than risk the stack; the
-self-check of a realizable verdict then says that it did not run.
+self-check of a realizable verdict then says that it did not run. It says so too for a
+set of programs that reads `this`, whose program has no text of its own to give for it.
 
 ### Operator precedence
 

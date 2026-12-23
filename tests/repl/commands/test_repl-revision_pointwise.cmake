@@ -377,6 +377,14 @@ add_multiline_repl_test(revision_pointwise-this_after_a_fixed_complement_choice_
 	FAIL_REGEX "o3\\[2\\] *:= [^\n]*o2\\[t\\]|w_ps|Assertion|Aborted"
 	REQUIRES bv)
 
+# An update by a complement, `{ always o2 = 0 }'`, compiles to a choice between
+# two goals. The next update changes the rule of o4: the rules of u and o1
+# stay. Before, the second update took the place of every rule.
+add_multiline_repl_test(revision_pointwise-an_update_after_a_complement_keeps_the_other_rules
+	"o4\\[1\\] *:= 0\n.*o1\\[2\\] *:= 1\n.*o4\\[2\\] *:= 1\n.*u\\[2\\] *:= always o5.*o1\\[3\\] *:= 1\n.*o5\\[3\\] *:= 1\n"
+	STDIN "run 4 steps G(u[t] = i1[t] && o1[t]:bv[1] = 1 && o4[t]:bv[1] = 0)\\n{ always o2[t]:bv[1] = 0 }:tau'\\nalways o4[t]:bv[1] = 1\\nalways o5[t]:bv[1] = 1\\nF\\nq\\nq\\n"
+	FAIL_REGEX "o1\\[[0-9]\\] *:= 0|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
+
 # UNVERIFIED (hand derivation, not run; 21 Dec 2026). A union update: `this`
 # and the "Updated specification" line show the same value, the union as
 # written, never only the operand the run chose.

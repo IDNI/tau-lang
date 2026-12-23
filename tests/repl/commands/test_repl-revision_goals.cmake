@@ -157,3 +157,22 @@ add_multiline_repl_test(revision_goals-played_values_give_no_witness_before_its_
 	ENV "TAU_OUTPUT_PREFER=o1=0,o2=0,o3=0,o4=0"
 	FAIL_REGEX "o2\\[2\\] *:= 1|Error|Assertion|Aborted|no update was performed"
 	REQUIRES ltlsynt)
+
+# A choice between goals, `(F o2 = 1) || (F o3 = 1)`, is one statement of the
+# running specification: an update of o4 changes the rule of o4, and the rules
+# of o1 and u and the choice stay. Before, the running specification was
+# revised path by path of the choice, no path held with the update, and the
+# update took the place of every rule: o1 was no longer played 1, and u took
+# no update any more.
+add_multiline_repl_test(revision_goals-a_choice_of_goals_keeps_the_other_rules
+	"o4\\[1\\] *:= 1\n.*o1\\[2\\] *:= 1\n.*o4\\[2\\] *:= 0\n.*o1\\[3\\] *:= 1\n"
+	STDIN "run 4 steps G(u[t] = i1[t] && o1[t]:bv[1] = 1 && o4[t]:bv[1] = 0) && ((F o2[t]:bv[1] = 1) || (F o3[t]:bv[1] = 1))\\nG(o4[t]:bv[1] = 1)\\nG(o4[t]:bv[1] = 0)\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "o1\\[[0-9]\\] *:= 0|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
+
+# The same with a choice that shares an output with the update: the update keeps
+# o2 at 1 and gives o5 another value, so the rules of o2 and o5 give way to it,
+# and the choice, still unmet, is met by o3.
+add_multiline_repl_test(revision_goals-a_choice_of_goals_is_kept_with_the_update
+	"o3\\[[123]\\] *:= 1\n"
+	STDIN "run 4 steps G(u[t] = i1[t] && o1[t]:bv[1] = 1 && o2[t]:bv[1] = o5[t]:bv[1] && o5[t]:bv[1] = 1 && o3[0]:bv[1] = 0) && ((F ([t > 0] && o2[t]:bv[1] = 0)) || (F ([t > 0] && o3[t]:bv[1] = 1)))\\nG(o2[t]:bv[1] = 1 && o5[t]:bv[1] = 0)\\nF\\nF\\nF\\nq\\nq\\n"
+	FAIL_REGEX "o1\\[[0-9]\\] *:= 0|Error|Assertion|Aborted|no update was performed" REQUIRES bv)
