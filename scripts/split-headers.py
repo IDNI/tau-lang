@@ -23,12 +23,14 @@ What is taken out is decided by the text alone; no list has to be kept:
 * a helper that no other header, source or test names is not even declared in
   OUT/src: it stands in the units that use it.
 
-The functions are instantiated for the configured pack. For the packs inside it
-(KINDS) the build needs only some of them: --inner names the file that holds
-these, one `name kind` a line, written by --missing from the undefined symbols
-of a build.
+The functions are instantiated for the configured pack. The packs inside it (KINDS)
+need only some of them, and which ones a build shows: with --finish LIBRARY the
+script reads what the archived library refers to and does not hold, compiles that
+once over the headers with all bodies, adds it to the library, and leaves the names
+in OUT/inner_found.txt for the units of the next build. The file --inner names may
+hold them beforehand, one `name kind` a line.
 """
-import argparse, hashlib, json, multiprocessing, os, pickle, re, sys, time
+import argparse, hashlib, json, multiprocessing, os, pickle, re, shlex, shutil, subprocess, sys, time
 
 LIMIT = 400          # characters of a body, spacing aside
 UNIT = 60000         # characters of bodies in one unit, about
@@ -194,24 +196,35 @@ SYMBOLS = {'Bool': 'idni::tau_lang::node<idni::tau_lang::Bool>',
 	'bv_Bool': 'idni::tau_lang::node<cvc5::Term, idni::tau_lang::Bool>',
 	'sbf_Bool': 'idni::tau_lang::node<idni::tau_lang::sbf_ba, idni::tau_lang::Bool>'}
 
-def missing(objects, inner, nm):
-	"adds the functions for the packs of KINDS that objects need and none of them defines to the file inner"
-	import subprocess
-	def names(*f):
-		r = subprocess.run([nm, '-C', '-j', *f, *objects], capture_output=True, text=True).stdout
-		return {l.strip().replace('> >', '>>').replace('> >', '>>') for l in r.split('\n') if 'idni::' in l}
-	left = names('--undefined-only') - names('--defined-only'); add, other = set(), set()
-	for l in left:
+def missing(objects, nm):
+	"the functions for the packs of KINDS that objects refer to and none of them defines, as (name, kind), and the other undefined symbols of the engine"
+	def names(*f): return set(subprocess.run([nm, *f, *objects], capture_output=True, text=True, check=True).stdout.split('\n'))
+	def symbols(ls): return {l.split()[-1] for l in ls if l.strip() and not l.endswith(':')}
+	left = {x for x in symbols(names('--undefined-only')) - symbols(names('--defined-only')) if '4idni' in x}; found, other = set(), set()
+	if not left: return found, other
+	for l in subprocess.run([nm[:-2] + 'c++filt' if nm.endswith('nm') and os.path.exists(nm[:-2] + 'c++filt') else 'c++filt'], input='\n'.join(sorted(left)), capture_output=True, text=True, check=True).stdout.split('\n'):
+		l = l.replace('> >', '>>').replace('> >', '>>')
 		for k, t in SYMBOLS.items():
 			q = re.escape(t); m = re.search(rf'(\w+)<{q}>::(~?\w+|operator\W+)\(', l) or re.search(rf'(\w+)<{q}>\(', l)
-			if m: add.add(('::'.join(m.groups()), k)); break
-		else: other.add(l)
-	head = [l for l in open(inner).read().split('\n') if l.startswith('#')] if os.path.exists(inner) else []
-	have = {tuple(l.split()) for l in open(inner) if l.strip() and not l.startswith('#')} if os.path.exists(inner) else set()
-	write(inner, '\n'.join(head + [f'{n} {k}' for n, k in sorted(have | add)]) + '\n')
-	print(f'{len(left)} undefined symbols of the engine: {len(add - have)} functions added to {os.path.basename(inner)}, {len(add & have)} there already, {len(other)} of another kind')
-	for l in sorted(other)[:40]: print('  ', l[:260])
-	for n, k in sorted(add & have)[:20]: print('   in the file, but not defined:', n, k)
+			if m: found.add(('::'.join(m.groups()), k)); break
+		else:
+			if l: other.add(l)
+	return found, other
+
+def read_inner(*paths):
+	"the functions the files of inner instances name, each with its kinds"
+	r = {}
+	for q in paths:
+		if q and os.path.exists(q):
+			for l in open(q):
+				if l.strip() and not l.startswith('#'): n, k = l.split(); r.setdefault(n, set()).add(k)
+	return r
+
+def add_inner(path, found):
+	"writes found into the file path, whose comment lines stay"
+	old = open(path).read().split('\n') if os.path.exists(path) else []
+	have = {tuple(l.split()) for l in old if l.strip() and not l.startswith('#')}
+	write(path, '\n'.join([l for l in old if l.startswith('#')] + [f'{n} {k}' for n, k in sorted(have | found)]) + '\n')
 
 def listed(h):
 	"the function an instance line `result name<arguments>(parameters)` names, or '' for a class"
@@ -247,13 +260,41 @@ def own_pack_tests(src, tests):
 		return any(own(os.path.basename(i), seen) for i in re.findall(r'#include "([^"]+)"', text[x]))
 	return sorted(x[:-4] for x in text if x.startswith('test_') and x.endswith('.cpp') and own(x, set()))
 
+def finish(a, src, out, found, other, moved, files, headers, context, insts, kind):
+	"compiles the functions of found into one object of the archive, over whole headers, and leaves their names for the units of the next build"
+	whole = out + '/whole'; headers(whole + '/src', True); kinds = {}; at = {}
+	for n, k in found: kinds.setdefault(n, set()).add(k)
+	for q in os.listdir(src):
+		if q.endswith('.def'): write(f'{whole}/src/{q}', open(f'{src}/{q}').read())
+	write(whole + '/include/tau.h', open(out + '/include/tau.h').read().replace(out + '/src/', whole + '/src/'))
+	for p, i in moved:
+		if kind(files[p][i][1]) in kinds: at.setdefault(p, set()).add(i)
+	o = ['// Written by scripts/split-headers.py: instances for the packs inside the configured one that no unit holds yet', '#include "pack_pch.h"']
+	for p in files:
+		if p in at: o += context(p, at[p], insts(kinds))
+	unit = whole + '/split_found.cpp'; write(unit, '\n'.join(o) + '\n')
+	c = next(c for c in json.load(open(a.commands)) if c['file'].endswith('/units/split_rest_0.cpp')); w = shlex.split(c['command']); r = []; i = 0
+	while i < len(w):   # the same command without the precompiled header, over the whole headers
+		if w[i] == '-Xclang' and w[i + 1] in ('-include-pch', '-include'): i += 4; continue
+		if w[i] in ('-c', '-o', '-include', '-MF', '-MT'): i += 2; continue
+		if w[i] not in (c['file'], '-MD'): r.append(w[i].replace(out + '/include', whole + '/include').replace(out + '/src', whole + '/src'))
+		i += 1
+	print(f'split-headers: {len(found)} functions for inner packs have no unit yet; compiling them now', flush=True)
+	if subprocess.run([*r, '-c', unit, '-o', whole + '/split_found.o'], cwd=c['directory']).returncode: sys.exit('split-headers: the instances above do not compile: ' + ', '.join(f'{n} {k}' for n, k in sorted(found)[:20]))
+	subprocess.run([a.ar, 'rs', a.finish, whole + '/split_found.o'], check=True, stderr=subprocess.DEVNULL); add_inner(a.out + '/inner_found.txt', found)
+	left, _ = missing([a.finish], a.nm)
+	if left: sys.exit('split-headers: still not defined: ' + ', '.join(f'{n} {k}' for n, k in sorted(left)[:20]))
+
 def main():
-	if '--missing' in sys.argv[1:2]:   # --missing INNER NM OBJECT...
-		return missing(sys.argv[4:], sys.argv[2], sys.argv[3])
 	ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
 	ap.add_argument('--src', required=True); ap.add_argument('--out', required=True); ap.add_argument('--tests', nargs='*', default=[])
 	ap.add_argument('--inner', required=True); ap.add_argument('--pack', required=True, help='the algebras of the pack inside tau_ba, as C++ text')
-	ap.add_argument('--units', type=int, default=40); ap.add_argument('--rest', type=int, default=8); a = ap.parse_args(); t0 = time.time()
+	ap.add_argument('--units', type=int, default=40); ap.add_argument('--rest', type=int, default=8)
+	ap.add_argument('--finish', help='an archive of the units: adds the instances it refers to and does not hold'); ap.add_argument('--nm', default='nm'); ap.add_argument('--ar', default='ar'); ap.add_argument('--commands', help='compile_commands.json, for --finish')
+	a = ap.parse_args(); t0 = time.time(); found = set()
+	if a.finish:
+		found, other = missing([a.finish], a.nm)
+		if not found: return
 	src, out = os.path.abspath(a.src), os.path.abspath(a.out)
 	def walk(r, ends): return sorted(os.path.join(d, x) for d, _, l in os.walk(r) for x in l if x.endswith(ends))
 	heads = [p for p in walk(src, '.h') if '/tests/' not in p]; other = walk(src, '.cpp') + [p for t in a.tests for p in walk(t, ('.cpp', '.h'))]
@@ -261,10 +302,7 @@ def main():
 	with multiprocessing.Pool(min(8, os.cpu_count() or 1)) as pool: got = pool.map(load, todo, chunksize=2) if len(todo) > 40 and not os.path.exists(out + '/cache') else None
 	got = got or [load(x) for x in todo]
 	files = {os.path.relpath(p, src): g[0] for p, g in zip(heads, got)}; read = sum(g[1] for g in got)
-	inner = {}
-	if os.path.exists(a.inner):
-		for l in open(a.inner):
-			if l.strip() and not l.startswith('#'): n, k = l.split(); inner.setdefault(n, set()).add(k)
+	inner = read_inner(a.inner, a.out + '/inner_found.txt')
 	# what is compiled in a unit of its own
 	F = [(p, f) for p, ev in files.items() for f in (e[1] for e in ev if e[0] == 'f')]
 	seen = {}
@@ -300,26 +338,53 @@ def main():
 				for w in ws: count[w] -= 1
 	free = {n for p, f in F if id(f) in mv and not f.cls for n in [f.name]}
 	def unstatic(x, n): return re.sub(r'\bstatic\s+', '', x, count=1) if n in free else x
-	# the shared headers
-	wrote = 0
-	for p, ev in files.items():
+	def headers(to, whole):
+		"writes the headers to the folder to: the shared ones, or whole ones, in which nothing is missing"
+		n_wrote = 0
+		for p, ev in files.items():
+			o = []
+			for e in ev:
+				if e[0] == 'p': o.append(re.sub(r'"((?:\.\./)+[^"]*)"', lambda m: m[0] if os.path.normpath(os.path.join(os.path.dirname(p), m[1]))[:2] != '..' else '"' + os.path.normpath(os.path.join(src, os.path.dirname(p), m[1])) + '"', e[1]))
+				elif e[0] == 'open': o.append(e[2] + ' {')
+				elif e[0] == 'close': o.append('}')
+				elif e[0] == 't':
+					n = declaration(e[1])
+					if whole or n not in private: o.append(unstatic(e[1], n) if n else e[1])
+				else:
+					f = e[1]
+					if not whole and not f.cls and f.name in private: continue
+					if whole or id(f) not in mv: o.append(unstatic(f.head, f.name if id(f) in mv else None) + ' ' + f.body)
+					elif not f.cls: o.append(unstatic(f.head, f.name) + ';')
+			x = '\n'.join(o) + '\n'
+			if p == 'undefs.h': x = '#ifndef TAU_SPLIT_UNIT\n' + x + '#endif\n'   # a unit's bodies still use these macros
+			if p == 'pack_pch.h': x = '#define TAU_SPLIT_UNIT\n' + x
+			n_wrote += write(f'{to}/{p}', x)
+		return n_wrote
+	def context(p, chosen, emit):
+		"the preprocessor lines and namespaces of header p around emit(i, event) of the chosen events"
+		ev = files[p]; pp = [i for i, e in enumerate(ev) if e[0] == 'p']; guard = set()
+		if len(pp) > 2 and ev[pp[0]][1].startswith('#ifndef') and ev[pp[1]][1].split()[:2] == ['#define', ev[pp[0]][1].split()[1]]: guard = {pp[0], pp[1], pp[-1]}
 		o = []
-		for e in ev:
-			if e[0] == 'p': o.append(re.sub(r'"((?:\.\./)+[^"]*)"', lambda m: m[0] if os.path.normpath(os.path.join(os.path.dirname(p), m[1]))[:2] != '..' else '"' + os.path.normpath(os.path.join(src, os.path.dirname(p), m[1])) + '"', e[1]))
+		for i, e in enumerate(ev):
+			if e[0] == 'p' and i not in guard and not re.match(r'#\s*(include|pragma)', e[1]): o.append(e[1])
 			elif e[0] == 'open': o.append(e[2] + ' {')
-			elif e[0] == 'close': o.append('}')
-			elif e[0] == 't':
-				n = declaration(e[1])
-				if n not in private: o.append(unstatic(e[1], n) if n else e[1])
-			else:
-				f = e[1]
-				if not f.cls and f.name in private: continue
-				if id(f) not in mv: o.append(unstatic(f.head, None) + ' ' + f.body)
-				elif not f.cls: o.append(unstatic(f.head, f.name) + ';')
-		x = '\n'.join(o) + '\n'
-		if p == 'undefs.h': x = '#ifndef TAU_SPLIT_UNIT\n' + x + '#endif\n'   # a unit's bodies still use these macros
-		if p == 'pack_pch.h': x = '#define TAU_SPLIT_UNIT\n' + x
-		wrote += write(f'{out}/src/{p}', x)
+			elif e[0] == 'close':
+				if o and o[-1].endswith(' {') and 'namespace' in o[-1] and '(' not in o[-1]: o.pop()
+				else: o.append('}')
+			elif i in chosen: o += emit(i, e)
+		return o
+	where = {id(e[1]): (p, i) for p, ev in files.items() for i, e in enumerate(ev) if e[0] == 'f'}
+	kind = lambda f: (f.cls + '::' if f.cls else '') + f.name
+	def insts(kinds):
+		"the explicit instantiations of a moved function for the inner kinds, and for the pack itself where it is asked for"
+		def put(i, e):
+			f = e[1]; ks = [instance(f, KINDS[k]) for k in sorted(kinds.get(kind(f), ()))] if f.kind == 'node' else []
+			if kinds is not inner: return ks
+			return [instance(f, a.pack if f.kind == 'pack' else NODE)] + ks
+		return put
+	if a.finish: return finish(a, src, out, found, other, [(p, i) for p, i in where.values() if id(files[p][i][1]) in mv], files, headers, context, insts, kind)
+	wrote = headers(out + '/src', False)
+	if not os.path.exists(out + '/inner_found.txt'): write(out + '/inner_found.txt', '# Written by scripts/split-headers.py --finish\n')
 	for q in walk(src, '.cpp'):   # a source finds the headers beside it first, so it is copied beside the written ones
 		if '/tests/' not in q: wrote += write(f'{out}/src/{os.path.relpath(q, src)}', f'#line 1 "{q}"\n' + open(q, errors='replace').read())
 	# instances of the list that are not moved: classes, and templates with other parameters
@@ -352,21 +417,6 @@ def main():
 			if e[0] == 't': decls.setdefault(n, []).append((p, i, unstatic(e[1], n)))
 			elif id(e[1]) in mv: decls.setdefault(n, []).append((p, i, unstatic(e[1].head, n) + ';'))
 			else: small.setdefault(n, []).append((p, i))
-	def context(p, chosen, emit):
-		"the preprocessor lines and namespaces of header p around emit(i, event) of the chosen events"
-		ev = files[p]; pp = [i for i, e in enumerate(ev) if e[0] == 'p']; guard = set()
-		if len(pp) > 2 and ev[pp[0]][1].startswith('#ifndef') and ev[pp[1]][1].split()[:2] == ['#define', ev[pp[0]][1].split()[1]]: guard = {pp[0], pp[1], pp[-1]}
-		o = []
-		for i, e in enumerate(ev):
-			if e[0] == 'p' and i not in guard and not re.match(r'#\s*(include|pragma)', e[1]): o.append(e[1])
-			elif e[0] == 'open': o.append(e[2] + ' {')
-			elif e[0] == 'close':
-				if o and o[-1].endswith(' {') and 'namespace' in o[-1] and '(' not in o[-1]: o.pop()
-				else: o.append('}')
-			elif i in chosen: o += emit(i, e)
-		return o
-	where = {id(e[1]): (p, i) for p, ev in files.items() for i, e in enumerate(ev) if e[0] == 'f'}
-	kind = lambda f: (f.cls + '::' if f.cls else '') + f.name
 	for u in range(a.units):
 		mine = [(p, f) for p, f in M if plan[key(p, f)] == u]; ws = set().union(*(f.words for p, f in mine)) if mine else set(); need, new = set(), {w for w in ws if w in private}
 		while new:
@@ -377,7 +427,7 @@ def main():
 		byfile = {}
 		for n in need:
 			for p, i, x in decls.get(n, ()): byfile.setdefault(p, {})[i] = [x]
-			for p, i in small.get(n, ()): byfile.setdefault(p, {})[i] = [unstatic(without_all(files[p][i][1].head), n) + ';']
+			for p, i in small.get(n, ()): byfile.setdefault(p, {})[i] = [unstatic(files[p][i][1].head, n) + ';']
 		for p in files:
 			if p in byfile: o += context(p, byfile[p], lambda i, e: byfile[p][i])
 		sm = {}
@@ -389,12 +439,8 @@ def main():
 		for p, f in mine: at.setdefault(p, set()).add(where[id(f)][1])
 		for p in files:
 			if p in at: o.append(f'// {p}'); o += context(p, at[p], lambda i, e: [re.sub(r'\bstatic\s+', '', template_line(e[1].head)[0] + without_defaults(template_line(e[1].head)[1]), count=1) + ' ' + e[1].body])
-		def insts(i, e):
-			f = e[1]
-			if f.kind == 'pack': return [instance(f, a.pack)]
-			return [instance(f, NODE)] + [instance(f, KINDS[k]) for k in sorted(inner.get(kind(f), ()))]
 		for p in files:
-			if p in at: o += context(p, at[p], insts)
+			if p in at: o += context(p, at[p], insts(inner))
 		wrote += write(f'{out}/units/split_{u:02d}.cpp', '\n'.join(o) + '\n')
 	ro = old.get('rest', {}); T, s = sum(w for _, w in rest) or 1, 0; rp, last = {}, 0
 	for i, w in rest: last = rp[i] = ro.get(i, last) if ro else min(a.rest - 1, (2 * s + w) * a.rest // (2 * T)); s += w
@@ -403,10 +449,6 @@ def main():
 	write(q, json.dumps({'n': [a.units, a.rest], 'plan': plan, 'rest': rp}))
 	print(f'split-headers: {len(files)} headers, {read} read; {len(M)} functions in {a.units} units, {len(private)} private helpers, {len(rest)} other instances; {wrote} files written, {time.time() - t0:.1f} s')
 
-def without_all(h):
-	return without_defaults_keep(h)
-def without_defaults_keep(h):
-	t, r = template_line(h); return t + r
 def without_static_defaults(h):
 	t, r = template_line(h); return t + without_defaults(r)
 

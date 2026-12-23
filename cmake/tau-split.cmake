@@ -82,6 +82,7 @@ function(tau_split_rules)
 		COMMAND ${TAU_SPLIT_COMMAND}
 		DEPENDS ${_dep} ${_tests} "${PROJECT_SOURCE_DIR}/scripts/split-headers.py"
 			"${PROJECT_SOURCE_DIR}/src/pack_inner_instances.txt"
+			"${TAU_SPLIT_DIR}/inner_found.txt"
 		COMMENT "Splitting the headers of src" VERBATIM)
 	# the amalgamated header over the written ones
 	set(_core "")
@@ -103,6 +104,19 @@ function(tau_split_rules)
 		COMMENT "Building the split tau.h")
 	add_custom_target(tau_split ALL DEPENDS ${_out} "${TAU_SPLIT_DIR}/include/tau.h")
 	add_dependencies(tau_split tau_header)
+endfunction()
+
+# tau_split_finish(<library>): once the library is archived, the script adds the
+# instances for the packs inside the configured one that the archive refers to and
+# no unit holds yet, and the units hold them from the next build on. So a new
+# function needs no entry anywhere; src/pack_inner_instances.txt only saves a
+# fresh build that step.
+function(tau_split_finish t)
+	add_custom_command(TARGET ${t} POST_BUILD
+		COMMAND ${TAU_SPLIT_COMMAND} --finish "$<TARGET_FILE:${t}>"
+			--nm "${CMAKE_NM}" --ar "${CMAKE_AR}"
+			--commands "${CMAKE_BINARY_DIR}/compile_commands.json"
+		VERBATIM)
 endfunction()
 
 # tau_split_sources(<variable>): the sources of src in the list, by their

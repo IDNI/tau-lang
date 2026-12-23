@@ -1,4 +1,5 @@
 # To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
-# The functions of the engine that the packs inside the configured one need, for
-# scripts/split-headers.py: `name kind`, or `class::name kind` for a member. Written
-# by scripts/split-headers.py --missing from the undefined symbols of a build.
+# The functions of the engine that the packs inside the configured one need:
+# `name kind`, or `class::name kind` for a member. A build finds a missing one by
+# itself (scripts/split-headers.py --finish) and lists it in its folder under
+# generated/split/inner_found.txt; this file only saves a fresh build that step.
