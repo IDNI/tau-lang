@@ -370,8 +370,10 @@ tref push_negation_into_constants(tref fm) {
 		if (t.is(tau::bf_neg) && t[0].child_is(tau::ba_constant)
 			&& !pack_type_is_non_aba_omcat<node>(t[0][0].get_ba_type()))
 		{
+			// the constant's own type: a term of a tau value as written
+			// has untyped nodes around its literals
 			const auto c = ~*t[0][0].get_ba_constant_shared();
-			return tau::get_ba_constant(c, t.get_ba_type());
+			return tau::get_ba_constant(c, t[0][0].get_ba_type());
 		}
 		// Push negations in
 		n = push_negation_one_in<node, false>(n);
