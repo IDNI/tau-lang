@@ -579,6 +579,9 @@ tref nso_rr_apply(const rewriter::rules& rs, tref n) {
 	return nn;
 }
 
+template <NodeType node>
+result<tref> apply_rules_until_repeat(const rewriter::rules& rules, tref fm);
+
 // Bottom-up tree transformer that finds fixpoint calls in a formula (an
 // offset-free reference to a recurrence defined with offsets, e.g. `g(y)`
 // for `g[n](x) := ...`), runs calculate_fixed_point on each, and records
@@ -617,10 +620,12 @@ struct fixed_point_transformer {
 		if (auto fpopt = fpcall(sig); fpopt) { // is fp call
 			auto offset_arity = fpopt.value().offset_arity;
 			auto typ = t.get_type();
+			tref call = expand_arguments(n);
+			if (!call) return nullptr;
 			// calculate_fixed_point narrows `defs` to the rules
 			// this call reaches, via call_sig.
 			auto fp = outcome.merge_take(calculate_fixed_point<node>(
-				defs, n, typ, offset_arity,
+				defs, call, typ, offset_arity,
 				get_fallback(typ, ref), fpopt.value()));
 			if (!fp) return nullptr;
 			LOG_DEBUG << "Fixed point call " << LOG_FM(n) << " calculated: "
@@ -630,6 +635,61 @@ struct fixed_point_transformer {
 		// `changes` is only ever keyed by the wrapping parent nodes, so a
 		// non-call reference needs no propagation.
 		return n;
+	}
+
+	// The fixpoint call @p n with the calls in its arguments expanded, or
+	// nullptr with the cause in `outcome`. The enumeration reads only the
+	// rules the called relation reaches (rules_reached_by_call) and reads any
+	// other call as opaque, so the arguments of `q(f(x))` need their values
+	// before; a call no rule rewrites stays as it is.
+	tref expand_arguments(tref n) {
+		tref args = tt(n) | tt::only_child | tau::ref | tau::ref_args
+			| tt::ref;
+		if (!args || !tau::get(args).find_top(is<node, tau::ref>))
+			return n;
+		trefs expanded;
+		for (size_t k = 0; k != tau::get(args).children_size(); ++k) {
+			const auto& arg = tau::get(args)[k];
+			tref value = expand_term(arg.first());
+			if (!value) return nullptr;
+			expanded.push_back(tau::get_typed(tau::ref_arg, value,
+				arg.get_ba_type()));
+		}
+		subtree_map<node, tref> with_values{
+			{ args, tau::get(tau::ref_args, expanded) }};
+		return rewriter::replace<node>(n, with_values);
+	}
+
+	// @p term with its calls expanded, the fixpoint calls first, as
+	// nso_rr_apply expands a formula: a value can bring in a fixpoint call
+	// again (`f(x) := h(x)` for `h[n](x) := ...`), so both go on until none is
+	// left or the term repeats. nullptr on a failure.
+	tref expand_term(tref term) {
+		std::unordered_set<tref> seen;
+		for (;;) {
+			check_limits();
+			if (holds_fpcall(term)) {
+				if (!rewriter::post_order_traverser<node,
+					fixed_point_transformer<node>,
+					decltype(all)>(*this, all)(term))
+						return nullptr;
+				term = rewriter::replace<node>(term, changes);
+			}
+			auto value = outcome.merge_take(
+				apply_rules_until_repeat<node>(
+					defs.rec_relations, term));
+			if (!value) return nullptr;
+			term = *value;
+			if (!holds_fpcall(term) || !seen.insert(term).second)
+				return term;
+		}
+	}
+
+	// Whether @p fm holds a call the fixpoint pass calculates.
+	bool holds_fpcall(tref fm) const {
+		for (tref ref : tau::get(fm).select_all(is<node, tau::ref>))
+			if (fpcalls.contains(get_rr_sig<node>(ref))) return true;
+		return false;
 	}
 
 	// The value calculate_fixed_point returns when the enumeration loops:
@@ -1489,15 +1549,9 @@ result<tref> nso_rr_apply(const rr<node>& nso_rr) {
 	// expand what their values bring in, until no call is left to
 	// calculate (or a formula repeats).
 	{
-		// the calls the fixpoint pass computes, by their offset-free signature
-		const auto fpcalls = fixed_point_transformer<node>(rr_).fpcalls;
-		auto has_fpcall = [&fpcalls](tref fm) {
-			for (tref ref : tau::get(fm).select_all(is<node, tau::ref>))
-				if (fpcalls.contains(get_rr_sig<node>(ref))) return true;
-			return false;
-		};
+		const fixed_point_transformer<node> fpt(rr_);
 		std::unordered_set<tref> seen{ new_main };
-		while (has_fpcall(new_main)) {
+		while (fpt.holds_fpcall(new_main)) {
 			check_limits();
 			// the fixpoint calculation expects canonical ids
 			if (new_main != main)

@@ -4571,6 +4571,8 @@ we can call the fix point by typing into [REPL](#the-tau-repl) `normalize h(x,y,
 A relation with a type takes it on the call: after the `rotate` rules above,
 `rotate(x,y,z):sbf` is a fixpoint call, while `rotate(x,y,z)` is refused with "the
 call disagrees with the argument types of its definition".
+The calls in the arguments of a fixpoint call are expanded first: after
+`c(z) := z'`, `normalize h(c(x),y,z,w)` is `normalize h(x',y,z,w)`.
 The call of a relation with several indexes follows its first index, its other
 indexes at 0: after `g[0, 0](Y) := Y = 0` and `g[n, 0](Y) := g[n-1, 0](Y)`,
 `normalize g(Y)` gives `Y = 0`, the value of `g[i, 0](Y)` at every `i`.

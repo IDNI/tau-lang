@@ -535,6 +535,39 @@ add_repl_test(definitions-fixed_point_unrelated_initial_condition
 add_repl_test(definitions-fixed_point_unrelated_cycle
 	"${_rec_alt}. c[n](y) := c[n](y) || y = 0. n h(1) fallback first" ": F")
 
+# A fixed point call whose rule changes its argument, with a call of another
+# relation in that argument. The enumeration follows only the relations the
+# called one reaches, so it met f(x) as a call without a definition and the
+# command was refused, while q(x) and q[2](f(x)) had their answers. The value
+# of f(x) is put in first; so is that of a call at an index, and of one that is
+# a fixed point call again. q(v) is v = 0 || v = 1, and r(v) is 1.
+set(_fp_grow "q[0](v:sbf) := v = 0. q[n](v:sbf) := q[n-1](v') || q[n-1](v)")
+add_repl_test(definitions-fixed_point_call_of_a_function_in_its_argument
+	"${_fp_grow}. f(z:sbf) := z'. valid all x:sbf (q(f(x)) <-> x = 0 || x = 1)"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "rror|unresolved" TIMEOUT 60)
+add_repl_test(definitions-fixed_point_call_of_an_index_in_its_argument
+	"${_fp_grow}. k[0](v:sbf) := v & <:c>:sbf. k[n](v:sbf) := k[n-1](v)'. n q(k[1](0:sbf))"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "rror|unresolved" TIMEOUT 60)
+add_repl_test(definitions-fixed_point_call_of_a_fixed_point_in_its_argument
+	"${_fp_grow}. h[0](v:sbf) := 0. h[n](v:sbf) := h[n-1](v) | v. w(z:sbf) := h(z). valid all x:sbf (q(w(x)) <-> x = 0 || x = 1)"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "rror|unresolved" TIMEOUT 60)
+add_repl_test(definitions-fixed_point_term_call_of_a_function_in_its_argument
+	"r[0](v:sbf) := v. r[n](v:sbf) := r[n-1](v') | r[n-1](v). f(z:sbf) := z'. valid all x:sbf r(f(x)) = 1"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "rror|unresolved" TIMEOUT 60)
+add_repl_test(definitions-fixed_point_call_over_bitvectors
+	"p[0](v:bv[2]) := v = 0. p[n](v:bv[2]) := p[n-1](v') || p[n-1](v). f(z:bv[2]) := z + z. valid all x:bv[2] (p(f(x)) <-> x = 0 || x = { 2 }:bv[2])"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "rror|unresolved" TIMEOUT 60)
+# A fixed point in the argument was read as opaque as well. s alternates at a
+# value it knows nothing of, so s(h(x)) was the F of a loop, while h(x) is
+# x + x, which is even, and s holds at every even value.
+add_repl_test(definitions-fixed_point_call_reads_the_fixed_point_in_its_argument
+	"s[0](v:bv[2]) := v != { 1 }. s[n](v:bv[2]) := s[n-1](v * { 3 }). h[0](v:bv[2]) := v + v. h[n](v:bv[2]) := h[n-1](v). valid all x:bv[2] s(h(x))"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|rror|unresolved" TIMEOUT 60)
+# a control: a call without a definition is refused as before
+add_repl_test(definitions-fixed_point_call_undefined_in_its_argument
+	"${_fp_grow}. n q(u(x:sbf))"
+	"no definition applies" FAIL_REGEX "%[0-9]+: " TIMEOUT 60)
+
 # sat and valid decide a fixed point call as normalize reads it. Their time
 # check writes the calls out with the hooks off; the enumeration there
 # refused the index of a step as no number (value=g[2-1](y)), and the
